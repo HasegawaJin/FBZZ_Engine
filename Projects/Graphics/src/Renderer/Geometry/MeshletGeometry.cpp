@@ -706,9 +706,8 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         }
         if (m_ownerInstanceId == 0) {
             m_ownerInstanceId = resources.GetInstanceId();
-            m_resetVersion = resources.GetResetVersion();
-        } else if (m_ownerInstanceId != resources.GetInstanceId() ||
-                   m_resetVersion != resources.GetResetVersion()) {
+        } else if (m_ownerInstanceId != resources.GetInstanceId()) {
+            // Reset では ResourceManager が Release してからこのキャッシュを作り直すので、世代は比べない。
             FBZZ_LOG_ERROR("MeshletGeometryCache: called with a different ResourceManager lifetime");
             return false;
         }
@@ -773,8 +772,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
         bool rememberedFailure = false;
         {
             std::lock_guard lock(m_mutex);
-            if (!m_releasing && m_ownerInstanceId == resources.GetInstanceId() &&
-                m_resetVersion == resources.GetResetVersion()) {
+            if (!m_releasing && m_ownerInstanceId == resources.GetInstanceId()) {
                 auto found = m_entries.find(key);
                 if (found != m_entries.end() &&
                     found->second.vertexVersion == vertexMetadata.contentVersion &&
@@ -872,8 +870,7 @@ bool MeshletGeometryCache::PrepareImpl(ResourceManager& resources,
     bool accepted = false;
     {
         std::lock_guard lock(m_mutex);
-        if (!m_releasing && m_ownerInstanceId == resources.GetInstanceId() &&
-            m_resetVersion == resources.GetResetVersion()) {
+        if (!m_releasing && m_ownerInstanceId == resources.GetInstanceId()) {
             auto found = m_entries.find(key);
             if (found != m_entries.end() &&
                 found->second.vertexVersion == vertexMetadata.contentVersion &&
@@ -967,20 +964,17 @@ void MeshletGeometryCache::Release(ResourceManager& resources)
             FBZZ_LOG_ERROR("MeshletGeometryCache: refused release through a different ResourceManager");
             return;
         }
-        const bool sameReset = m_ownerInstanceId == 0 ||
-                               m_resetVersion == resources.GetResetVersion();
         m_releasing = true;
         releaseHandles.reserve(m_entries.size());
         for (const auto& [key, entry] : m_entries) {
             static_cast<void>(key);
-            if (sameReset && entry.geometry.blob.IsValid()) {
+            if (entry.geometry.blob.IsValid()) {
                 releaseHandles.push_back(entry.geometry.blob);
             }
         }
         m_entries.clear();
         m_cachedBytes = 0;
         m_ownerInstanceId = 0;
-        m_resetVersion = 0;
         m_useStamp = 0;
     }
     ReleaseBlobs(resources, releaseHandles);

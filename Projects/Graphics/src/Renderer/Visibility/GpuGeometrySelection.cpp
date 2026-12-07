@@ -173,7 +173,6 @@ public:
             }
         }
         m_buckets.clear();
-        m_resetVersion = resources.GetResetVersion();
         m_frame = std::numeric_limits<uint64_t>::max();
         m_lane = 0;
     }
@@ -188,10 +187,6 @@ private:
 
     void ResetForResources(ResourceManager& resources)
     {
-        if (m_resetVersion != resources.GetResetVersion()) {
-            m_resetVersion = resources.GetResetVersion();
-            m_buckets.clear();
-        }
         if (m_frame != resources.FrameStamp()) {
             m_frame = resources.FrameStamp();
             m_lane = static_cast<size_t>(m_frame % kFramesInFlight);
@@ -214,7 +209,6 @@ private:
 
     std::vector<Bucket> m_buckets;
     uint64_t m_frame = std::numeric_limits<uint64_t>::max();
-    uint64_t m_resetVersion = 0;
     size_t m_lane = 0;
 };
 
@@ -226,8 +220,16 @@ struct GpuGeometrySelection::State {
     WritableStructuredBufferPool decisions;
     WritableStructuredBufferPool arguments;
     ResourceHandle<ShaderTag> computeShader{};
-    uint64_t resourceOwnerId = 0;
-    uint64_t resetVersion = 0;
+
+    /// @brief 持ち主の ReleaseResources から呼ぶ。プールの GPU バッファを返し、シェーダーの控えを空にする。
+    void ReleaseAll(ResourceManager& resources)
+    {
+        candidateInputs.ReleaseAll(resources);
+        viewInputs.ReleaseAll(resources);
+        decisions.ReleaseAll(resources);
+        arguments.ReleaseAll(resources);
+        computeShader = {};
+    }
 };
 
 GpuGeometrySelection::GpuGeometrySelection()
@@ -235,7 +237,23 @@ GpuGeometrySelection::GpuGeometrySelection()
 {
 }
 
-GpuGeometrySelection::~GpuGeometrySelection() = default;
+GpuGeometrySelection::~GpuGeometrySelection()
+{
+    // メンバーの破棄前に登録を外し、ReleaseResources が破棄済みの State に触れないようにする。
+    m_binding.Unbind();
+}
+
+void GpuGeometrySelection::CreateResources(ResourceManager&)
+{
+    // バッファとシェーダーは使う時に確保する。作り直しは ReleaseResources 後の最初の Prepare が行う。
+}
+
+void GpuGeometrySelection::ReleaseResources(ResourceManager& resources)
+{
+    if (m_state) {
+        m_state->ReleaseAll(resources);
+    }
+}
 
 bool GpuGeometrySelection::Prepare(IRenderer& renderer, ResourceManager& resources,
     const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
@@ -260,13 +278,8 @@ bool GpuGeometrySelection::PrepareDispatch(IRenderer& renderer, ResourceManager&
         return false;
     }
 
-    if (m_state->resourceOwnerId != resources.GetInstanceId()
-        || m_state->resetVersion != resources.GetResetVersion()) {
-        // Reset invalidates the old handles; a different manager must never receive their Release calls.
-        m_state = std::make_unique<State>();
-        m_state->resourceOwnerId = resources.GetInstanceId();
-        m_state->resetVersion = resources.GetResetVersion();
-    }
+    // 寿命は持ち主のフックが持つ。Reset や Manager の付け替えでは ReleaseResources が先に呼ばれる。
+    m_binding.Bind(resources, *this);
     State& state = *m_state;
     if (!resources.Get(state.computeShader)) {
         state.computeShader = resources.LoadShader(kSelectionShaderPath);
@@ -339,17 +352,10 @@ void GpuGeometrySelection::Release(ResourceManager& resources)
     if (!m_state) {
         return;
     }
-    if (m_state->resourceOwnerId != resources.GetInstanceId()
-        || m_state->resetVersion != resources.GetResetVersion()) {
-        m_state = std::make_unique<State>();
+    if (!m_binding.IsBoundTo(resources.GetInstanceId())) {
         return;
     }
-    m_state->candidateInputs.ReleaseAll(resources);
-    m_state->viewInputs.ReleaseAll(resources);
-    m_state->decisions.ReleaseAll(resources);
-    m_state->arguments.ReleaseAll(resources);
-    m_state->computeShader = {};
-    m_state->resetVersion = resources.GetResetVersion();
+    ReleaseResources(resources);
 }
 
 } // namespace fbzz::renderer

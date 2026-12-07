@@ -8,6 +8,8 @@
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderCpuTrace.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Visibility/GpuInstanceCulling.hpp>
 #include <cstdlib>
 #include <cstring>
@@ -20,11 +22,31 @@ namespace fbzz::renderer {
 
 namespace {
 
-/// @note インスタンスバッファの貸出プール。フレームごとに列を分ける規則は DynamicBufferPool.hpp。
-/// @note 下限を 64 にするのは、束ねる価値が出るのが数十個からで、2 個の束に 16 個ぶんの枠を
-/// @note 何十本も抱えるより、少数の大きい枠を回した方が確保の本数が減るため。
-renderer::DynamicStructuredBufferPool s_instancePool{ 64 };
-GpuInstanceCulling s_instanceCulling;
+/// @brief インスタンス束ねが ResourceManager ごとに持つ GPU 資源の持ち主。
+/// @note 寿命は IGpuResourceOwner のフックが持つ。Reset では ReleaseResources で返し、次の使用で作り直す。
+struct InstanceBatchGpu final : IGpuResourceOwner {
+    /// @note インスタンスバッファの貸出プール。フレームごとに列を分ける規則は DynamicBufferPool.hpp。
+    /// @note 下限を 64 にするのは、束ねる価値が出るのが数十個からで、2 個の束に 16 個ぶんの枠を
+    /// @note 何十本も抱えるより、少数の大きい枠を回した方が確保の本数が減るため。
+    renderer::DynamicStructuredBufferPool instancePool{ 64 };
+    GpuInstanceCulling instanceCulling; ///< 自分自身も持ち主として登録される。
+    std::array<ResourceHandle<ShaderTag>, 3> deformedShaders{}; ///< GBuffer・Shadow・ObjectMask の変形インスタンス用シェーダー。
+    bool deformedShadersLoaded = false; ///< deformedShaders を読み込み済みか。
+
+    void CreateResources(ResourceManager&) override
+    {
+        // 使う時に作る。ReleaseResources 後は空の状態から始まる。
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        instancePool.ReleaseAll(resources);
+        instanceCulling.Release(resources);
+        deformedShaders = {};
+        deformedShadersLoaded = false;
+    }
+};
+
 struct DeformedInstanceData {
     math::Matrix4 world;
     math::Matrix4 normal;
@@ -51,21 +73,17 @@ ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<
     if (index == 3) {
         return {};
     }
-    struct Cache { uint64_t owner = 0, epoch = UINT64_MAX; std::array<ResourceHandle<ShaderTag>,3> shaders{}; bool loaded = false; };
-    static Cache cache;
-    if (cache.owner != ctx.resources.GetInstanceId() || cache.epoch != ctx.resources.GetResetVersion()) {
-        cache = {}; cache.owner = ctx.resources.GetInstanceId(); cache.epoch = ctx.resources.GetResetVersion();
-    }
-    if (!cache.loaded) {
+    InstanceBatchGpu& cache = ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>();
+    if (!cache.deformedShadersLoaded) {
         const char* paths[] = {"Assets/Shaders/Pipeline/Deferred/GBufferDeformedInstanced.hlsl",
             "Assets/Shaders/Pipeline/Shadow/ShadowMapDeformedInstanced.hlsl",
             "Assets/Shaders/Pipeline/Mask/ObjectMaskDeformedInstanced.hlsl"};
         for (size_t i = 0; i < 3; ++i) {
-            cache.shaders[i] = ctx.resources.LoadShader(paths[i]);
+            cache.deformedShaders[i] = ctx.resources.LoadShader(paths[i]);
         }
-        cache.loaded = true;
+        cache.deformedShadersLoaded = true;
     }
-    return ctx.resources.Get(cache.shaders[index]) ? cache.shaders[index] : ResourceHandle<ShaderTag>{};
+    return ctx.resources.Get(cache.deformedShaders[index]) ? cache.deformedShaders[index] : ResourceHandle<ShaderTag>{};
 }
 
 /// @brief この束を Instanced Draw として出す価値があるか。
@@ -287,7 +305,7 @@ void InstanceBatcher::Flush()
         renderer::DrawCall gpuCall = m_prototype;
         gpuCall.shader = m_instancedShader;
         BindObjectConstants(gpuCall, PerObjectCB{});
-        if (s_instanceCulling.SubmitStatic(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
+        if (m_ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
             // SubmitStatic already enqueued the draw; only publish candidate statistics here.
             if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall); }
             else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(gpuCall); m_ctx.statsTriangleCount += DrawCallTriangleCount(gpuCall); }
@@ -308,7 +326,7 @@ void InstanceBatcher::Flush()
         call.indirectReadBuffers = vertices;
         if (ready) {
             BindObjectConstants(call, PerObjectCB{});
-            if (s_instanceCulling.SubmitDeformed(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
+            if (m_ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
                 if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call); }
                 else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(call); m_ctx.statsTriangleCount += DrawCallTriangleCount(call); }
                 return;
@@ -340,7 +358,7 @@ void InstanceBatcher::Flush()
             return buffer && buffer->GetContentVersion() && buffer->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
         }));
     if (canUploadBatch) {
-        instanceBuffer = s_instancePool.Acquire(
+        instanceBuffer = m_ctx.resources.AcquireOwnedSystem<InstanceBatchGpu>().instancePool.Acquire(
             m_ctx.resources, pending.size(), static_cast<std::uint32_t>(deformedBatch ? sizeof(DeformedInstanceData) : sizeof(PerInstanceData)));
     }
 
@@ -420,8 +438,10 @@ void InstanceBatcher::BindObjectConstants(renderer::DrawCall& call, const PerObj
 
 void ReleaseInstanceBatchCaches(renderer::ResourceManager& resources)
 {
-    s_instancePool.ReleaseAll(resources);
-    s_instanceCulling.Release(resources);
+    // 終了処理など、持ち主を新しく作らずに返したい呼び出し側のための入口。Reset では持ち主のフックが返す。
+    if (auto* gpu = resources.TryGetOwnedSystem<InstanceBatchGpu>()) {
+        gpu->ReleaseResources(resources);
+    }
 }
 
 } // namespace fbzz::renderer

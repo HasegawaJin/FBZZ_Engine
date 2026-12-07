@@ -12,6 +12,7 @@
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
@@ -43,12 +44,29 @@ struct HiZBuildConstants {
 };
 static_assert(sizeof(HiZBuildConstants) == 48);
 
-struct HiZResources {
-    DynamicRWStructuredBufferPool depths;
-    std::array<ResourceHandle<ConstantBufferTag>, MAX_DISPATCHES> constants;
-    ResourceHandle<ShaderTag> shader;
-    uint64_t owner = 0;
-    uint64_t epoch = 0;
+/// @brief HiZ 構築が ResourceManager ごとに持つ GPU 資源の持ち主。
+/// @note 寿命は IGpuResourceOwner のフックが持つ。Reset では ReleaseResources で返し、次の構築で作り直す。
+struct HiZResources final : IGpuResourceOwner {
+    DynamicRWStructuredBufferPool depths; ///< 階層の深度を書き出すバッファの貸出プール。
+    std::array<ResourceHandle<ConstantBufferTag>, MAX_DISPATCHES> constants; ///< Dispatch ごとの定数バッファ。
+    ResourceHandle<ShaderTag> shader; ///< 階層構築のコンピュートシェーダー。
+
+    void CreateResources(ResourceManager&) override
+    {
+        // 使う時に作る。ReleaseResources 後は空の状態から始まる。
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        depths.ReleaseAll(resources);
+        for (const auto handle : constants) {
+            if (handle.IsValid()) {
+                resources.Release(handle);
+            }
+        }
+        constants = {};
+        shader = {};
+    }
 };
 
 uint32_t RoundUpDivide(uint32_t value, uint32_t divisor)
@@ -65,7 +83,6 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     if (!renderer.SupportsIndirectDraw() || !source.IsValid()) {
         return {};
     }
-    const auto epoch = resources.GetResetVersion();
     const auto frame = resources.FrameStamp();
     const auto* target = resources.Get(source);
     if (!target) {
@@ -113,21 +130,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     }
 
     // 同じ CPU フレームの別ビュー・別光源には別のバッファを貸し出す。
-    static HiZResources cache;
-    if (cache.owner != resources.GetInstanceId() || cache.epoch != epoch) {
-        if (auto* previous = ResourceManager::FindOwner(cache.owner);
-            previous && previous->GetResetVersion() == cache.epoch) {
-            for (const auto constants : cache.constants) {
-                if (constants.IsValid()) {
-                    previous->Release(constants);
-                }
-            }
-        }
-        cache.constants = {};
-        cache.shader = {};
-        cache.owner = resources.GetInstanceId();
-        cache.epoch = epoch;
-    }
+    HiZResources& cache = resources.AcquireOwnedSystem<HiZResources>();
     if (!resources.Get(cache.shader)) {
         cache.shader = resources.LoadShader("Assets/Shaders/Pipeline/GpuHiZ.cs.hlsl");
     }
@@ -137,7 +140,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     const auto output = cache.depths.Acquire(resources, depthCount, sizeof(float));
     const auto* buffer = resources.Get(output);
     if (!buffer || buffer->GetBindlessIndex() == INVALID_BINDLESS_INDEX
-        || buffer->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX || resources.GetResetVersion() != epoch
+        || buffer->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX
         || resources.FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
         return {};
     }
@@ -177,8 +180,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
         compute.dispatchX = RoundUpDivide(levels[first].width, THREAD_GROUP_SIDE);
         compute.dispatchY = RoundUpDivide(levels[first].height, THREAD_GROUP_SIDE);
     }
-    if (resources.GetResetVersion() != epoch || resources.FrameStamp() != frame
-        || resources.GetDepthTexture(source) != depth) {
+    if (resources.FrameStamp() != frame || resources.GetDepthTexture(source) != depth) {
         return {};
     }
 
@@ -192,7 +194,7 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
         renderer.SetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
     }
     if (std::find(recorded.begin(), recorded.end(), uint8_t{0}) != recorded.end()
-        || resources.GetResetVersion() != epoch || resources.FrameStamp() != frame) {
+        || resources.FrameStamp() != frame) {
         return {};
     }
     return {output, viewportWidth, viewportHeight, reversedZ};

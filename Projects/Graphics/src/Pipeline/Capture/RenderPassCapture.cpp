@@ -129,14 +129,8 @@ void RenderPassCapture::CollectImages(RenderPassContext& ctx, const std::string&
 
 bool RenderPassCapture::EnsurePreviewPipeline(RenderPassContext& ctx)
 {
-    if (m_resetVersion != ctx.resources.GetResetVersion()) {
-        m_shader = {};
-        m_pipelineState = {};
-        m_constants = {};
-        // 返さずに捨てる。デバイスリセットで実体はもう無く、古いハンドルを返却すると同じ枠に作り直された別物を巻き込んで解放してしまう。
-        m_gallery.clear();
-        m_resetVersion = ctx.resources.GetResetVersion();
-    }
+    // 寿命は持ち主のフックが持つ。Reset では ReleaseResources が先に呼ばれ、ここへは空の状態で来る。
+    m_binding.Bind(ctx.resources, *this);
     if (!ctx.resources.Get(m_shader)) {
         m_shader = ctx.resources.LoadShader("Assets/Shaders/Debug/RenderPassPreview.hlsl");
     }
@@ -389,30 +383,46 @@ void RenderPassCapture::Finish(const renderer::RenderGraph::ExecutionReport& rep
 
 void RenderPassCapture::ReleaseGallery(renderer::ResourceManager& resources)
 {
-    const bool live = m_resetVersion == resources.GetResetVersion();
     for (auto& tile : m_gallery) {
         tile.image.Release(resources);
-        if (live) {
-            resources.Release(tile.constants);
-        }
+        resources.Release(tile.constants);
         tile.constants = {};
     }
     m_gallery.clear();
 }
 
-void RenderPassCapture::Release(renderer::ResourceManager& resources)
+RenderPassCapture::RenderPassCapture() = default;
+
+RenderPassCapture::~RenderPassCapture()
+{
+    // メンバーの破棄前に登録を外し、ReleaseResources が破棄済みのメンバーに触れないようにする。
+    m_binding.Unbind();
+}
+
+void RenderPassCapture::CreateResources(renderer::ResourceManager&)
+{
+    // シェーダーと PSO は使う時に作る。作り直しは ReleaseResources 後の最初の EnsurePreviewPipeline が行う。
+}
+
+void RenderPassCapture::ReleaseResources(renderer::ResourceManager& resources)
 {
     ReleaseGallery(resources);
     m_preview.Release(resources);
-    if (m_resetVersion == resources.GetResetVersion()) {
-        resources.Release(m_pipelineState);
-        resources.Release(m_constants);
-    }
+    resources.Release(m_pipelineState);
+    resources.Release(m_constants);
     // LoadShader のキャッシュは ResourceManager が所有する。
     m_shader = {};
     m_pipelineState = {};
     m_constants = {};
-    m_resetVersion = 0;
+    Invalidate();
+}
+
+void RenderPassCapture::Release(renderer::ResourceManager& resources)
+{
+    if (m_binding.IsBoundTo(resources.GetInstanceId())) {
+        ReleaseResources(resources);
+        return;
+    }
     Invalidate();
 }
 

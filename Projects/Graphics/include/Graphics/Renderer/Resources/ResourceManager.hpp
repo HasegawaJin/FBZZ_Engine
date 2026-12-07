@@ -162,6 +162,15 @@ public:
         AdoptOwnedSystem(key, std::move(created));
         return system;
     }
+    /// @brief AcquireOwnedSystem で作った T が既にあれば返す。無ければ作らず null を返す。
+    /// @tparam T AcquireOwnedSystem に渡した型。
+    /// @return Manager が所有する T、または null。解放だけを頼む呼び出し側 (終了処理) が、無駄に作らないために使う。
+    template<class T>
+    [[nodiscard]] T* TryGetOwnedSystem() const
+    {
+        static_assert(std::is_base_of_v<IGpuResourceOwner, T>, "T must implement IGpuResourceOwner");
+        return static_cast<T*>(FindOwnedSystem(std::type_index{typeid(T)}));
+    }
     /// @note プロセス内で単調に割り当てる所有者 ID。アドレス再利用と Reset 世代を区別する。
     [[nodiscard]] uint64_t GetInstanceId() const { return m_instanceId; }
     /// @brief flipGreen は法線画像の G を GPU 転送前に反転し、生画像とは別にキャッシュする。

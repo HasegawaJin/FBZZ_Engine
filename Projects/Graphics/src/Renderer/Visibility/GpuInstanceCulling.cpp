@@ -107,8 +107,6 @@ IndexedArguments MakeEmptyDrawArguments(const DrawCall& call)
 } // namespace
 
 struct GpuInstanceCulling::State {
-    uint64_t owner = 0;
-    uint64_t resetVersion = 0;
     ResourceHandle<ShaderTag> shader;
     ResourceHandle<ShaderTag> deformedShader;
     ResourceHandle<ShaderTag> queuedShader;
@@ -121,9 +119,20 @@ struct GpuInstanceCulling::State {
     DynamicRWStructuredBufferPool outputs{64};
     DynamicRWStructuredBufferPool arguments{1};
 
-    [[nodiscard]] bool BelongsTo(const ResourceManager& resources) const
+    /// @brief 持ち主の ReleaseResources から呼ぶ。プールの GPU バッファを返し、シェーダーの控えを空にする。
+    void ReleaseAll(ResourceManager& resources)
     {
-        return owner == resources.GetInstanceId() && resetVersion == resources.GetResetVersion();
+        queuedInputs.ReleaseAll(resources);
+        deformedInputs.ReleaseAll(resources);
+        queuedBounds.ReleaseAll(resources);
+        deformedOutputs.ReleaseAll(resources);
+        inputs.ReleaseAll(resources);
+        views.ReleaseAll(resources);
+        outputs.ReleaseAll(resources);
+        arguments.ReleaseAll(resources);
+        shader = {};
+        deformedShader = {};
+        queuedShader = {};
     }
 
     /// @note Prepare packs bounds with each instance. Queued draws upload a separate bounds buffer for either layout.
@@ -137,11 +146,7 @@ struct GpuInstanceCulling::State {
             return false;
         }
 
-        if (!storage->BelongsTo(resources)) {
-            storage = std::make_unique<State>();
-            storage->owner = resources.GetInstanceId();
-            storage->resetVersion = resources.GetResetVersion();
-        }
+        // 寿命は持ち主のフック (CreateResources / ReleaseResources) が持つ。ここでは世代を比べない。
         auto& state = *storage;
 
         constexpr bool queued = !std::is_same_v<Instance, GpuCullInstance>;
@@ -241,7 +246,21 @@ struct GpuInstanceCulling::State {
 };
 
 GpuInstanceCulling::GpuInstanceCulling() : m_state(std::make_unique<State>()) {}
-GpuInstanceCulling::~GpuInstanceCulling() = default;
+GpuInstanceCulling::~GpuInstanceCulling()
+{
+    // メンバーの破棄前に登録を外し、ReleaseResources が破棄済みの State に触れないようにする。
+    m_binding.Unbind();
+}
+
+void GpuInstanceCulling::CreateResources(ResourceManager&)
+{
+    // バッファとシェーダーは使う時に確保する。作り直しは ReleaseResources 後の最初の Cull が行う。
+}
+
+void GpuInstanceCulling::ReleaseResources(ResourceManager& resources)
+{
+    m_state->ReleaseAll(resources);
+}
 
 bool GpuInstanceCulling::Prepare(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
     std::span<const GpuCullInstance> instances, DrawCall& call)
@@ -261,6 +280,7 @@ bool GpuInstanceCulling::Prepare(IRenderer& renderer, ResourceManager& resources
         }
     }
 
+    m_binding.Bind(resources, *this);
     return State::Cull(m_state, renderer, resources, frustum, instances, {}, call);
 }
 
@@ -280,6 +300,7 @@ bool GpuInstanceCulling::SubmitDeformed(IRenderer& renderer, ResourceManager& re
         }
     }
 
+    m_binding.Bind(resources, *this);
     return State::Cull(m_state, renderer, resources, frustum, instances, bounds, call);
 }
 
@@ -309,22 +330,15 @@ bool GpuInstanceCulling::SubmitStatic(IRenderer& renderer, ResourceManager& reso
         }
     }
 
+    m_binding.Bind(resources, *this);
     return State::Cull(m_state, renderer, resources, frustum, std::span<const PerInstanceData>(transforms), spheres, call);
 }
 
 void GpuInstanceCulling::Release(ResourceManager& resources)
 {
-    if (!m_state->BelongsTo(resources)) {
+    if (!m_binding.IsBoundTo(resources.GetInstanceId())) {
         return;
     }
-
-    m_state->queuedInputs.ReleaseAll(resources);
-    m_state->deformedInputs.ReleaseAll(resources);
-    m_state->queuedBounds.ReleaseAll(resources);
-    m_state->deformedOutputs.ReleaseAll(resources);
-    m_state->inputs.ReleaseAll(resources);
-    m_state->views.ReleaseAll(resources);
-    m_state->outputs.ReleaseAll(resources);
-    m_state->arguments.ReleaseAll(resources);
+    ReleaseResources(resources);
 }
 } // namespace fbzz::renderer

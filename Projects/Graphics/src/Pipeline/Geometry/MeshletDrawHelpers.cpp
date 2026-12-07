@@ -54,14 +54,7 @@ MeshletDrawResources& StateFor(ResourceManager& resources)
 {
     MeshletDrawResources& state = resources.Rendering().Shared().meshletDraw;
 
-    const uint64_t resetVersion = resources.GetResetVersion();
-    if (state.ownerId != resources.GetInstanceId() || state.resetVersion != resetVersion) {
-        // Reset invalidates every old handle; never release one through a different owner or device generation.
-        state = {};
-        state.ownerId = resources.GetInstanceId();
-        state.resetVersion = resetVersion;
-    }
-
+    // 状態は RenderResources が持つ。Reset では ResourceManager が RenderResources ごと作り直すので、世代は比べない。
     const uint64_t shaderVersion = resources.GetShaderVersion();
     if (state.shaderVersion != shaderVersion) {
         state.shaderVersion = shaderVersion;

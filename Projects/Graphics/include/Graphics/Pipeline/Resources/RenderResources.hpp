@@ -212,8 +212,6 @@ struct RenderViewResources {
 /// @brief Shared shader and metadata-buffer state for static meshlet draws.
 /// @note GPU 実体は ResourceManager が所有し、この状態も同じ Manager の Reset/終了時に破棄する。
 struct MeshletDrawResources {
-    uint64_t ownerId = 0;
-    uint64_t resetVersion = 0;
     uint64_t shaderVersion = 0;
     bool gbufferShaderAttempted = false;
     bool shadowShaderAttempted = false;

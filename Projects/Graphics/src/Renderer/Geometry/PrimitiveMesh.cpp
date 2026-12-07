@@ -7,6 +7,7 @@
 #include "Graphics/Renderer/Geometry/PrimitiveMesh.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include <Core/Memory/Allocators/MakeUnique.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <cmath>
 #include <memory>
@@ -28,26 +29,55 @@ void UploadPrimitiveMesh(ResourceManager& resources, Mesh& mesh)
         mesh.cpuIndices.data(), static_cast<uint32_t>(mesh.cpuIndices.size()));
 }
 
-/// @note 管理者ごとに GPU ハンドルを分離し、Reset をまたいで Mesh のアドレスを保つ。
-class PrimitiveMeshCache {
+/// @brief キャッシュする形状の種類。Sphere 以降は分割数ごとに別のメッシュを持つ。
+enum class PrimitiveKind : uint32_t {
+    CUBE,
+    SPHERE,
+    PLANE,
+    QUAD,
+    CYLINDER,
+    CONE,
+    TORUS,
+    CAPSULE,
+};
+
+/// @brief 手続き生成メッシュを ResourceManager ごとに持つ持ち主。
+/// @note CPU 側の形状と Mesh のアドレスは Reset をまたいで保つ。GPU バッファの寿命は IGpuResourceOwner のフックが持つ。
+/// @note Reset では ReleaseResources でバッファを返し、CreateResources で同じ Mesh へ作り直す。
+class PrimitiveMeshes final : public IGpuResourceOwner {
 public:
-    std::unique_ptr<Mesh>& For(ResourceManager& resources)
+    /// @brief 形状と分割数に対応するキャッシュの格納先を返す。無ければ空の格納先を作る。
+    /// @param[in] kind 形状の種類。
+    /// @param[in] segments 分割数。分割数を持たない形状は 0。
+    /// @return 生成済みなら Mesh を持つ格納先。未生成なら空。
+    std::unique_ptr<Mesh>& Slot(PrimitiveKind kind, int segments)
     {
-        auto& entry = m_entries[resources.GetInstanceId()];
-        if (entry.mesh && entry.resetVersion != resources.GetResetVersion()) {
-            UploadPrimitiveMesh(resources, *entry.mesh);
+        const uint64_t key = (static_cast<uint64_t>(kind) << 32) | static_cast<uint32_t>(segments);
+        return m_meshes[key];
+    }
+
+    void CreateResources(ResourceManager& resources) override
+    {
+        for (auto& [key, mesh] : m_meshes) {
+            static_cast<void>(key);
+            if (mesh) {
+                UploadPrimitiveMesh(resources, *mesh);
+            }
         }
-        entry.resetVersion = resources.GetResetVersion();
-        return entry.mesh;
+    }
+
+    void ReleaseResources(ResourceManager& resources) override
+    {
+        for (auto& [key, mesh] : m_meshes) {
+            static_cast<void>(key);
+            if (mesh) {
+                resources.ReleaseMeshBuffers(*mesh);
+            }
+        }
     }
 
 private:
-    struct Entry {
-        std::unique_ptr<Mesh> mesh; ///< 管理者に対応するメッシュの単独所有。
-        uint64_t resetVersion = 0; ///< バッファを最後に取得した管理者の世代。
-    };
-
-    std::unordered_map<uint64_t, Entry> m_entries; ///< ResourceManager のインスタンス ID で引くメッシュ。
+    std::unordered_map<uint64_t, std::unique_ptr<Mesh>> m_meshes; ///< 形状と分割数で引くメッシュの単独所有。
 };
 
 /// @brief 初回の GPU 転送と境界計算を行ってキャッシュに格納する。
@@ -79,8 +109,7 @@ Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& res
 
 Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
 {
-    static PrimitiveMeshCache s_cache;
-    auto& cachedMesh = s_cache.For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CUBE, 0);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -141,8 +170,7 @@ Mesh* PrimitiveMesh::Cube(ResourceManager& resources)
 
 Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
 {
-    static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& cachedMesh = s_cache[segments].For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::SPHERE, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -193,8 +221,7 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
 {
-    static PrimitiveMeshCache s_cache;
-    auto& cachedMesh = s_cache.For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::PLANE, 0);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -212,8 +239,7 @@ Mesh* PrimitiveMesh::Plane(ResourceManager& resources)
 
 Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
 {
-    static PrimitiveMeshCache s_cache;
-    auto& cachedMesh = s_cache.For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::QUAD, 0);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -231,8 +257,7 @@ Mesh* PrimitiveMesh::Quad(ResourceManager& resources)
 
 Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
 {
-    static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& cachedMesh = s_cache[segments].For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CYLINDER, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -303,8 +328,7 @@ Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 {
-    static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& cachedMesh = s_cache[segments].For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CONE, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -361,8 +385,7 @@ Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
 {
-    static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& cachedMesh = s_cache[segments].For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::TORUS, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }
@@ -414,8 +437,7 @@ Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
 
 Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
 {
-    static std::unordered_map<int, PrimitiveMeshCache> s_cache;
-    auto& cachedMesh = s_cache[segments].For(resources);
+    auto& cachedMesh = resources.AcquireOwnedSystem<PrimitiveMeshes>().Slot(PrimitiveKind::CAPSULE, segments);
     if (cachedMesh) {
         return cachedMesh.get();
     }

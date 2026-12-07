@@ -93,6 +93,7 @@ public:
 };
 
 /// @brief ResourceManager-scoped cache for static meshlet blobs.
+/// @note ResourceManager が所有し、Reset では Release の後に作り直される。世代の比較は持たない。
 class MeshletGeometryCache {
 public:
     /// @brief Reuses a blob while source handle generations and content versions match.
@@ -158,7 +159,6 @@ private:
     std::unordered_map<InputKey, Entry, InputKeyHash> m_entries; ///< 入力ハンドルと形式の組でメッシュレット情報を引くキャッシュ。
     mutable std::mutex m_mutex; ///< キャッシュの検索、更新、退役処理を同期するロック。
     uint64_t m_ownerInstanceId = 0; ///< キャッシュの GPU データを所有する ResourceManager の識別番号。
-    uint64_t m_resetVersion = 0; ///< 各キャッシュ項目を構築した資源のリセット世代。
     uint64_t m_useStamp = 0; ///< キャッシュ項目の参照順を示す内部の単調増加番号。
     size_t m_cachedBytes = 0; ///< キャッシュに保持中の GPU データの容量合計 [byte]。
     bool m_releasing = false; ///< 資源の一括解放中に再入する無効化処理を抑止するフラグ。

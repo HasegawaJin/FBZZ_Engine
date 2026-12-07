@@ -12,7 +12,9 @@
 
 #include <Graphics/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Renderer/Diagnostics/GpuProfiler.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 
 #include <string>
 #include <vector>
@@ -21,9 +23,13 @@ namespace fbzz::renderer {
 
 struct RenderPassContext;
 
-class RenderPassCapture {
+/// @note 自分自身が持ち主として ResourceManager に登録され、Reset の通知で GPU 資源を返す (IGpuResourceOwner)。
+/// @note 登録後はアドレスを動かさないこと (コピー・移動は禁止済み)。
+class RenderPassCapture : private renderer::IGpuResourceOwner {
 public:
-    RenderPassCapture() = default;
+    /// @note 仮想関数を持つので、コンストラクターとデストラクターは DLL 内で定義する (vtable を DLL の外へ出さない)。
+    FBZZ_GRAPHICS_API RenderPassCapture();
+    FBZZ_GRAPHICS_API ~RenderPassCapture();
     RenderPassCapture(const RenderPassCapture&) = delete;
     RenderPassCapture& operator=(const RenderPassCapture&) = delete;
 
@@ -114,7 +120,7 @@ public:
     FBZZ_GRAPHICS_API void Finish(const renderer::RenderGraph::ExecutionReport& report,
                 const GpuProfilerSnapshot& gpuSnapshot,
                 const GpuProfilerViewMetadata& capturedView);
-    /// @note ResourceManager が生存している間に所有者が呼ぶ。
+    /// @note ResourceManager が生存している間に所有者が呼ぶ古い入口。登録先の Manager と同じときだけ GPU 資源を返す。
     FBZZ_GRAPHICS_API void Release(renderer::ResourceManager& resources);
 
     const std::vector<PassInfo>& Passes() const { return m_passes; }
@@ -135,12 +141,15 @@ public:
     uint32_t Height() const { return m_preview.Height(); }
 
 private:
+    void CreateResources(renderer::ResourceManager& resources) override;
+    void ReleaseResources(renderer::ResourceManager& resources) override;
+
     /// @note 論理リソース名 1 つを «表示できる 2D 画像» へ展開する。
     /// @note RenderTarget なら MRT スライスと (深度を持つなら) 深度、Texture ならそれ 1 枚。
     FBZZ_GRAPHICS_API void CollectImages(RenderPassContext& ctx, const std::string& name,
                        std::vector<OutputInfo>& out) const;
 
-    /// @note 診断シェーダーと PSO を用意する。ResourceManager のリセットを跨いでも作り直す。
+    /// @note 診断シェーダーと PSO を用意する。リセットでは ReleaseResources が先に呼ばれ、ここで作り直す。
     FBZZ_GRAPHICS_API bool EnsurePreviewPipeline(RenderPassContext& ctx);
 
     FBZZ_GRAPHICS_API void CapturePreview(size_t graphIndex, RenderPassContext& ctx);
@@ -167,12 +176,12 @@ private:
     size_t m_selectedIndex = static_cast<size_t>(-1); ///< キャプチャ対象のパスを指すグラフ内の添字。
     /// @note 実行順の最後のパス。ここでフレーム末尾の状態として一覧を焼く。
     size_t m_lastExecutedIndex = static_cast<size_t>(-1);
+    renderer::ResourceOwnerBinding m_binding; ///< 登録先の Manager との結び付き。GPU 資源のメンバーより先に宣言して後に破棄する。
     renderer::SizedRenderTarget m_preview; ///< 選択したパスの出力を表示用に変換した描画ターゲット。
     renderer::ResourceHandle<renderer::ShaderTag> m_shader; ///< リソースを診断表示用の色に変換するシェーダー。
     renderer::ResourceHandle<renderer::PipelineStateTag> m_pipelineState; ///< 診断表示の描画に使うパイプライン状態。
     renderer::ResourceHandle<renderer::ConstantBufferTag> m_constants; ///< プレビューの露出と表示範囲を渡す定数バッファ。
     std::vector<GalleryTile> m_gallery; ///< フレーム末尾に取得したリソース別の診断情報とサムネイル。
-    uint64_t m_resetVersion = 0; ///< キャプチャ用 GPU 資源を作成した時点の管理器の世代。
 };
 
 } // namespace fbzz::renderer

@@ -10,7 +10,9 @@
 #include <memory>
 #include <span>
 
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 
 namespace fbzz::renderer {
 
@@ -97,7 +99,9 @@ struct GpuGeometryDispatch {
 /// @note 透明候補の順序を保ち、視錐台外候補は instanceCount=0 の引数を残す。
 /// @note 間接出力は `{instanceOffset, DRAW_INDEXED_ARGUMENTS}` の 24 byte。DrawCall は indirectInstanceOffset を有効にする。
 /// @note CPU への結果読み戻しは行わない。LOD の投影密度は任意メッシュの幾何誤差を保証しない。
-class GpuGeometrySelection {
+/// @note 自分自身が持ち主として ResourceManager に登録され、Reset の通知で GPU 資源を返す (IGpuResourceOwner)。
+/// @note 登録後はアドレスを動かさないこと。
+class GpuGeometrySelection : private IGpuResourceOwner {
 public:
     FBZZ_GRAPHICS_API GpuGeometrySelection();
     FBZZ_GRAPHICS_API ~GpuGeometrySelection();
@@ -122,11 +126,16 @@ public:
         uint32_t indexCapacityElements, uint32_t vertexCapacityElements, ComputeCall& compute, GpuGeometryDispatch& out);
 
     /// @brief service が保持する GPU buffer pool を解放する。
+    /// @note 呼び出し側が明示的に返す古い入口。登録先の Manager と同じときだけ ReleaseResources と同じ処理をする。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
 
 private:
+    void CreateResources(ResourceManager& resources) override;
+    void ReleaseResources(ResourceManager& resources) override;
+
     struct State;
-    std::unique_ptr<State> m_state;
+    ResourceOwnerBinding m_binding; ///< 登録先の Manager との結び付き。State より先に宣言して後に破棄する。
+    std::unique_ptr<State> m_state; ///< プールとシェーダー。
 };
 
 } // namespace fbzz::renderer

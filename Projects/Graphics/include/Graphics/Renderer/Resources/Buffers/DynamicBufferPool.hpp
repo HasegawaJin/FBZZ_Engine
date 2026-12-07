@@ -92,6 +92,9 @@ public:
         }
 
         // 別 Manager へ移る場合は旧所有者へ返す。Reset 済みの世代は既に破棄されている。
+        // 世代の比較は、まだ持ち主のフックへ移っていない呼び出し側のために残している。持ち主は自分の
+        // ReleaseResources から ReleaseAll(resources) を呼べば、この比較に頼らない (Reset の前に返される)。
+        // 全員の移行後にこの世代の比較を削除する。
         if (m_owner != resources.GetInstanceId() || m_resetVersion != resources.GetResetVersion()) {
             ReleaseAll();
             m_owner = resources.GetInstanceId();

@@ -1367,6 +1367,8 @@ bool SizedRenderTarget::Ensure(ResourceManager& resources,
                                Where where)
 {
     const uint64_t resetVersion = resources.GetResetVersion();
+    // 世代の比較は、まだ持ち主のフックへ移っていない呼び出し側のために残している。持ち主は自分の
+    // ReleaseResources から Release(resources) を呼べば、この比較に頼らない。全員の移行後に削除する。
     if (m_resetVersion != resetVersion) {
         // 返さず捨てる理由: リセットではマネージャーが実体ごと畳んでおり、こちらの
         // ハンドルは無効で返しても意味が無い (最悪、同じスロットへ入ってきた別の実体を

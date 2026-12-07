@@ -4,7 +4,9 @@
 /// @date    2026-10-10
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/Renderer/Resources/GpuResourceOwner.hpp>
 #include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceOwnerBinding.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <memory>
@@ -32,7 +34,9 @@ struct GpuDeformedInstance {
 static_assert(sizeof(GpuDeformedInstance) == 144);
 
 /// @note Compaction may reorder instances and is restricted to opaque, depth-writing batches without LOD fades.
-class GpuInstanceCulling {
+/// @note 自分自身が持ち主として ResourceManager に登録され、Reset の通知で GPU 資源を返す (IGpuResourceOwner)。
+/// @note 登録後はアドレスを動かさないこと。
+class GpuInstanceCulling : private IGpuResourceOwner {
 public:
     FBZZ_GRAPHICS_API GpuInstanceCulling();
     FBZZ_GRAPHICS_API ~GpuInstanceCulling();
@@ -51,9 +55,14 @@ public:
     /// @note Queues static culling and drawing together. Index ranges are validated on the native thread before GPU work.
     [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitStatic(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
         std::span<const GpuCullInstance> instances, DrawCall& call);
+    /// @note 呼び出し側が明示的に返す古い入口。登録先の Manager と同じときだけ ReleaseResources と同じ処理をする。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
 private:
+    void CreateResources(ResourceManager& resources) override;
+    void ReleaseResources(ResourceManager& resources) override;
+
     struct State;
-    std::unique_ptr<State> m_state;
+    ResourceOwnerBinding m_binding; ///< 登録先の Manager との結び付き。State より先に宣言して後に破棄する。
+    std::unique_ptr<State> m_state; ///< プールとシェーダー。
 };
 } // namespace fbzz::renderer
