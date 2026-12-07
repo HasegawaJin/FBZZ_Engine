@@ -4,6 +4,7 @@
 /// @date    2026-09-21
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <cmath>

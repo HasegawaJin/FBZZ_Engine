@@ -7,7 +7,15 @@
 #include <TestKit/Graphics/ShaderPath.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Logger/ILogSink.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <cstdint>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>

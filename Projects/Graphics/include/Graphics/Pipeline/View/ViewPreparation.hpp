@@ -6,6 +6,7 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <functional>
 
 namespace fbzz::renderer {

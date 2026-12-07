@@ -5,7 +5,7 @@
 #pragma once
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <cstdint>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
 #include <array>
 #include <memory>

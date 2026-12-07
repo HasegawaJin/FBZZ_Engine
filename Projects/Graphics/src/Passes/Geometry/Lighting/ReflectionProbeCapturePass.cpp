@@ -17,6 +17,7 @@
 #include <Graphics/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>
 #include <Graphics/Renderer/Resources/Textures/IRenderTarget.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>

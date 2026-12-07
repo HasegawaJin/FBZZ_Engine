@@ -21,6 +21,7 @@
 #include <Graphics/Pipeline/Geometry/InstanceBatch.hpp>
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <algorithm>
 #include <array>

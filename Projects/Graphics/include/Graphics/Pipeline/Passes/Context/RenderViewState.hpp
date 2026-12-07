@@ -5,7 +5,12 @@
 #pragma once
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/Geometry/Frustum.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <cstdint>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
 #include <array>
 #include <memory>

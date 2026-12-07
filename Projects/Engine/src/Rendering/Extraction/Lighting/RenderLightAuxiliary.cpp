@@ -4,7 +4,8 @@
 /// @date    2026-11-21
 
 #include "RenderLightExtraction.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>

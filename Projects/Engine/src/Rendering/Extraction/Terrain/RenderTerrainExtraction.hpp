@@ -9,6 +9,7 @@
 #include <array>
 #include <unordered_map>
 #include <vector>
+#include <Graphics/Renderer/IRenderer.hpp>
 
 namespace fbzz::scene { struct RenderPassContext; struct TerrainGridComponent; }
 

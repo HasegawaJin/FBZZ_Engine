@@ -4,7 +4,8 @@
 /// @date    2026-06-18
 
 #include "RenderParticleExtraction.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
 #include <Graphics/Effects/Particles/ParticleGpuSort.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderParticleExtractor.hpp>

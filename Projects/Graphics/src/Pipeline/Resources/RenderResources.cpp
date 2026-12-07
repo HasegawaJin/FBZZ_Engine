@@ -7,6 +7,11 @@
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/DecalConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/SelectionConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

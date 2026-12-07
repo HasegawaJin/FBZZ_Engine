@@ -30,7 +30,15 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ShadowConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>

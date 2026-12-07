@@ -5,7 +5,10 @@
 
 #include <Graphics/RenderData/EffectRenderInputs.hpp>
 #include "../RenderCandidateLease.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include "../RenderExtractionPhases.hpp"
 #include "RenderTerrainExtraction.hpp"
 #include "../../Passes/Debug/SelectionPasses.hpp"

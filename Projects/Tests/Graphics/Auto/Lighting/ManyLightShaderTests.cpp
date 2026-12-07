@@ -10,7 +10,14 @@
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Renderer/Shaders/ShaderPathResolver.hpp>
 #include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Core/Util/FileSystem.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

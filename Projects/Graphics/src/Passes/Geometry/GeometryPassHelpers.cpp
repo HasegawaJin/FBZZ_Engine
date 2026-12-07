@@ -13,6 +13,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Renderer/Geometry/Mesh.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <algorithm>
 #include <bit>
 #include <cmath>

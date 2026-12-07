@@ -18,6 +18,8 @@
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
 #include <Math/Geometry/Frustum.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

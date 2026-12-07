@@ -6,6 +6,7 @@
 #include <Engine/Api.hpp>
 #include <Engine/Scene/References/Entity.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
 namespace fbzz::scene {
 class Scene;
 struct RenderLightExtraction : renderer::RenderLightingInput {

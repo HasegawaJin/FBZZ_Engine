@@ -52,6 +52,7 @@
 #include <Graphics/Renderer/View/Camera.hpp>
 #include <Graphics/Renderer/View/RenderSettings.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <cstring>
 #include <array>
 #include <cmath>

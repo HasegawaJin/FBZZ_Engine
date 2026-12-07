@@ -10,6 +10,7 @@
 #include <Graphics/Renderer/IRenderer.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <bit>
 #include <cmath>

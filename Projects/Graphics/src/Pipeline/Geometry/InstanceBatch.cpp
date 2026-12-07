@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <Graphics/Renderer/Resources/Buffers/IBuffer.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include <array>
 #include <algorithm>
 

@@ -6,7 +6,10 @@
 /// @note 明示リクエストで間引く。昼夜変化だけを追う用途には DynamicSky、室内・配置物の反射には
 /// @note DynamicScene を使う。
 #include "SceneGeometryPasses.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AtmosphereConstantsCB.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>

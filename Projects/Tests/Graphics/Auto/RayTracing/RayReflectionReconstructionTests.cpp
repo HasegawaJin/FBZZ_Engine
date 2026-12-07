@@ -14,6 +14,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/RayTracing/RayReflectionReconstructionPass.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

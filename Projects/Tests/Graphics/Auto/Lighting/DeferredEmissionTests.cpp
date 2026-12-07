@@ -3,7 +3,23 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ShadowConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/PassResources.hpp>
+#include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector2.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>

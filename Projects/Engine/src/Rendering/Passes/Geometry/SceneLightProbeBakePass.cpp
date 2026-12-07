@@ -7,7 +7,10 @@
 /// @note 射影 CS は生のボリュームへ書き、膨張 CS が壁に埋まったプローブを周りで埋めて描画用ボリュームを作る。
 /// @see Docs/design/light-probe-gi.md
 #include "SceneGeometryPasses.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <Graphics/RenderData/RenderProbeInput.hpp>
 #include <Graphics/Pipeline/Capture/RenderProbeCapture.hpp>
 #include <Graphics/Renderer/Resources/Textures/ITexture.hpp>

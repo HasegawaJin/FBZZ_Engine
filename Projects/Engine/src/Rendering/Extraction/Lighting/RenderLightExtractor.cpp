@@ -4,7 +4,12 @@
 /// @date    2026-09-21
 
 #include "RenderLightExtraction.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>

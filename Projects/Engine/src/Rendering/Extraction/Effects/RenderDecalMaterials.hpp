@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Effects/Decals/RenderDecalInput.hpp>
 

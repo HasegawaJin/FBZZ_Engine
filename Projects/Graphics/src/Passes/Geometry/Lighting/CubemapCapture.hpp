@@ -8,6 +8,7 @@
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
 #include <Graphics/Renderer/View/CubemapFaces.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 
 namespace fbzz::renderer {
 

@@ -3,7 +3,14 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Api.hpp>
+#include <Graphics/Pipeline/Resources/Constants/WaterConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Vector2.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <cstdint>
+#include <vector>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
 #include <array>
 #include <memory>

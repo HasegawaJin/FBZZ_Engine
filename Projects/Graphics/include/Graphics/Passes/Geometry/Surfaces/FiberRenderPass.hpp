@@ -7,6 +7,7 @@
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
 #include <Graphics/Pipeline/Passes/IRenderPass.hpp>
 #include <Graphics/Effects/Fiber/RenderFiberInput.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 namespace fbzz::renderer {
 /// @note Forward は不透明と半透明が同じパスなので、その間から同じ描画関数を呼ぶ。
 /// @see Docs/design/fiber-rendering.md

@@ -3,7 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <TestKit/TestKit.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/LinearAlgebra/Vector2.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <TestKit/Support/TempDir.hpp>

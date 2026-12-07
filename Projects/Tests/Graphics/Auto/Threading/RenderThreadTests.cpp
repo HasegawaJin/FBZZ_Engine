@@ -21,6 +21,7 @@
 #include <Graphics/Renderer/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
 #include "../../../../Graphics/src/Renderer/Materials/MaterialTransferPayload.hpp"
 #include "../../../../Graphics/src/Renderer/Resources/Buffers/BufferStateReadScope.hpp"
 #include "../../../../Graphics/src/Renderer/Commands/QueuedComputeComposite.hpp"

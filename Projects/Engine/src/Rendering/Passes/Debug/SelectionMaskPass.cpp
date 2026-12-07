@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Graphics/Renderer/Commands/ShaderBindingSlots.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/PassResources.hpp>
 #include "SelectionPasses.hpp"
 #include "../RenderViewExtensions.hpp"
 #include <Graphics/Passes/Geometry/Surfaces/FiberRenderPass.hpp>

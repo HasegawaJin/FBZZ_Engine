@@ -3,7 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AtmosphereConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <cstdint>
+#include <array>
 namespace fbzz::renderer {
 inline constexpr size_t kLightProbeProjectCBSize = 448;
 inline constexpr size_t kLightProbeDilateCBSize = 16;

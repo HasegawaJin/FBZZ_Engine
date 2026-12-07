@@ -13,6 +13,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Resources/OwnedResource.hpp>
+#include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <algorithm>
 #include <memory>
 #include <unordered_map>

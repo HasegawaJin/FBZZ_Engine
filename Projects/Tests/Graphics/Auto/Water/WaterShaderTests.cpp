@@ -4,7 +4,19 @@
 /// @date    2026-10-07
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Graphics/ShaderPath.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/FroxelFogConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ShadowConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/WaterConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector2.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Passes/Geometry/Surfaces/WaterRenderPass.hpp>

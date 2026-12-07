@@ -3,7 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <array>
+#include <cstdint>
+#include <vector>
 #include <memory>
 namespace fbzz::renderer {
 inline constexpr size_t TERRAIN_FAR_LOD_INDEX = 3;

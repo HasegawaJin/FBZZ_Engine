@@ -9,6 +9,7 @@
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include "../../Pipeline/View/TaaDepthWitness.hpp"
 #include "PostProcessGraphPasses.hpp"
 #include <array>

@@ -14,6 +14,8 @@
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <bit>
 #include "../Instancing/InstanceShadowBatch.hpp"

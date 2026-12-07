@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-06
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
 #include <cstdint>
 #include <vector>
 

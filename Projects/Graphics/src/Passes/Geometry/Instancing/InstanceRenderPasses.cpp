@@ -13,6 +13,7 @@
 #include <Graphics/Pipeline/Geometry/MeshletDrawHelpers.hpp>
 #include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

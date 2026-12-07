@@ -12,6 +12,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/SelectionConstantsCB.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
 

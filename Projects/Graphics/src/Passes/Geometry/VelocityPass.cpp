@@ -14,6 +14,7 @@
 #include "Graphics/Renderer/Commands/DrawCall.hpp"
 #include "Graphics/Renderer/Resources/ResourceManager.hpp"
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 

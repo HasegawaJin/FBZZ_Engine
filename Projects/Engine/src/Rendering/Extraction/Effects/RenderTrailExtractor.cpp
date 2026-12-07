@@ -5,7 +5,7 @@
 
 #include "../ActiveRenderComponents.hpp"
 #include "RenderTrailSampling.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>

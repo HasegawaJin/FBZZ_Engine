@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include "DebugPasses.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/PassResources.hpp>
+#include <Graphics/Renderer/IRenderer.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>

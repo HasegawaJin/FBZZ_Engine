@@ -14,6 +14,8 @@
 #include <Graphics/Renderer/Commands/ComputeCall.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <bit>

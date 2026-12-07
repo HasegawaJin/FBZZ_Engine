@@ -13,6 +13,9 @@
 #include <Graphics/RayTracing/AccelerationStructure.hpp>
 #include <Graphics/Renderer/RendererFactory.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassInjectionPoint.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <cstdio>
 #define WIN32_LEAN_AND_MEAN

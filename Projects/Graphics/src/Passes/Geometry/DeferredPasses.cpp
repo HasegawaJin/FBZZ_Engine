@@ -15,6 +15,7 @@
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
 #include <Graphics/RayTracing/RayResourceNames.hpp>
 #include <Graphics/Renderer/View/RenderPassNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <array>

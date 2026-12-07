@@ -3,7 +3,12 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <cstdint>
+#include <vector>
 #include <Graphics/Effects/Particles/ParticleDrawTypes.hpp>
 namespace fbzz::renderer {
 struct ParticleDrawSettings {

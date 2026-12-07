@@ -4,7 +4,9 @@
 /// @date    2026-11-22
 #include <Graphics/Effects/Particles/ParticleBillboards.hpp>
 #include <Graphics/Passes/Geometry/GeometryPasses.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 
 namespace fbzz::renderer {

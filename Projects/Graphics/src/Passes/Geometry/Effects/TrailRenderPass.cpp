@@ -9,7 +9,9 @@
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Renderer/Resources/Buffers/DynamicBufferPool.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TrailConstantsCB.hpp>
 #include <Math/Scalar/MathUtils.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
 #include <cmath>
 namespace fbzz::renderer {

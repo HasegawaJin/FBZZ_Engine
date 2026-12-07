@@ -18,6 +18,7 @@
 #include <Graphics/RenderData/RenderInputs.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Passes/RenderPassInjectionPoint.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Core/Logger/Logger.hpp>
 #include "../../Passes/PostProcess/PostProcessGraphPasses.hpp"

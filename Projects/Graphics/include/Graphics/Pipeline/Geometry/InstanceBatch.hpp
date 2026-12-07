@@ -9,6 +9,8 @@
 #include <Graphics/Api.hpp>
 #include <Graphics/Renderer/Commands/DrawCall.hpp>
 #include <Graphics/Pipeline/Passes/RenderPassContext.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/TerrainConstantsCB.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <vector>
 

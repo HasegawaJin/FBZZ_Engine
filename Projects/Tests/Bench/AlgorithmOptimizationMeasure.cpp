@@ -4,7 +4,17 @@
 /// @date    2026-10-24
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/PassResources.hpp>
+#include <Graphics/RenderGraph/RenderGraph.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/Geometry/Frustum.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <Psapi.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>

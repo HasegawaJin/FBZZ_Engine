@@ -10,7 +10,10 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <array>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
 
 namespace fbzz::tests {
 namespace {

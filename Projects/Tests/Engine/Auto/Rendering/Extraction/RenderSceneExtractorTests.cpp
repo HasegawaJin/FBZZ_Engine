@@ -4,7 +4,15 @@
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/MaterialAuthoring.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ObjectConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ParticleConstantsCB.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/Camera.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/Geometry/Frustum.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
 #include "../../../Fixtures/SceneMeshInputs.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"

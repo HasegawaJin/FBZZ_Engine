@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include "Engine/Rendering/RenderSystem.hpp"
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Culling/OcclusionCuller.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
 #include "Engine/Scene/Hierarchy/SceneUtils.hpp"
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include "../Scene/Systems/Water/WaterfallFluidRuntime.hpp"

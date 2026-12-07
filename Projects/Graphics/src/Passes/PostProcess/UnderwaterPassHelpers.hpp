@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PostProcessConstantsCB.hpp>
 #include <Graphics/Renderer/View/Lighting/RenderEnvironment.hpp>
 #include <Graphics/RenderData/RenderInputs.hpp>
 

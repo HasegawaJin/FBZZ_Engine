@@ -5,7 +5,11 @@
 #pragma once
 #include <Graphics/Renderer/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Renderer/Geometry/SurfacePatchLod.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/FroxelFogConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/EnvironmentResources.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <cstdint>
 #include <Graphics/Effects/Animation/RenderSkinningInput.hpp>
 #include <array>
 #include <functional>

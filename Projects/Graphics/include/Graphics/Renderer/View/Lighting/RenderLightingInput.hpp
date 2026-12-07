@@ -3,7 +3,16 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-21
 #pragma once
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ClusterLightConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/PunctualShadowConstantsCB.hpp>
+#include <Graphics/Pipeline/Resources/Constants/ShadowConstantsCB.hpp>
+#include <Graphics/Renderer/View/Lighting/LightSystem.hpp>
+#include <Graphics/Renderer/View/RenderSettings.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <cstdint>
+#include <vector>
 #include <Graphics/RayTracing/Scene/RayLightInput.hpp>
 #include <array>
 namespace fbzz::renderer {

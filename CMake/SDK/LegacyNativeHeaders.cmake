@@ -188,7 +188,7 @@ fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Pipeline/Passes
     IRenderPass.hpp RenderPassContext.hpp RenderPassInjectionPoint.hpp)
 
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Pipeline/Resources
-    EnvironmentResources.hpp PassResources.hpp RenderConstants.hpp RenderResources.hpp)
+    EnvironmentResources.hpp PassResources.hpp RenderResources.hpp)
 
 fbzz_install_legacy_headers(Graphics/Pipeline Graphics/Pipeline/View
     ResolvedRenderPlan.hpp ViewPipeline.hpp ViewPreparation.hpp)

@@ -4,7 +4,11 @@
 /// @date    2026-06-18
 #pragma once
 #include <Engine/Api.hpp>
-#include <Graphics/Pipeline/Resources/RenderConstants.hpp>
+#include <Graphics/Pipeline/Resources/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/Renderer/IRenderer.hpp>
+#include <Graphics/Renderer/Resources/ResourceHandle.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Graphics/Renderer/Materials/Material.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>

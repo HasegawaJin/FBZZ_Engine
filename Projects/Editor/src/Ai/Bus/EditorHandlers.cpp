@@ -13,6 +13,7 @@
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Graphics/Renderer/Diagnostics/RenderDebugOverlay.hpp>
+#include <Graphics/Renderer/Resources/ResourceManager.hpp>
 #include <Graphics/Renderer/Shaders/IShader.hpp>
 #include <Graphics/Renderer/Shaders/ShaderCompileDiagnostics.hpp>
 #include <Engine/Asset/AssetManager.hpp>

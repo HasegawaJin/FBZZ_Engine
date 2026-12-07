@@ -8,6 +8,7 @@
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Renderer/Geometry/FiberGeometry.hpp>
 #include <Graphics/Pipeline/Resources/ResourceNames.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <algorithm>
 #include <cstring>
 #include <map>

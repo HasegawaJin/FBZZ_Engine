@@ -62,6 +62,7 @@
 #include <Graphics/Effects/Animation/PreparedSkinning.hpp>
 #include <Graphics/Effects/Animation/ComputedSkinningOutput.hpp>
 #include <Graphics/Pipeline/Resources/RenderPassHandles.hpp>
+#include <Graphics/Pipeline/Resources/Constants/CameraConstantsCB.hpp>
 #include <Core/Util/ExternalCallbackBoundary.hpp>
 
 namespace fbzz::tests {
