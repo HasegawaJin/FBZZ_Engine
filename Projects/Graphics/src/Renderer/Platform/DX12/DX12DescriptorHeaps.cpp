@@ -1,49 +1,21 @@
-/// @file    DX12ContextDescriptors.cpp
-/// @brief   DirectX 12 の記述子ヒープの作成と、ImGui・CPU 資源・bindless の記述子の確保。
+/// @file    DX12DescriptorHeaps.cpp
+/// @brief   DirectX 12 の SRV 記述子ヒープの作成と、ImGui・CPU 資源・bindless の記述子の確保。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
-#include "DX12Context.hpp"
-#include "DX12ContextSupport.hpp"
-#include "Commands/DX12FenceCompletion.hpp"
-#include <Graphics/Effects/Animation/PreparedSkinning.hpp>
-#include <Core/Profiler/FrameTimeline.hpp>
-
-#include "../GpuValidation.hpp"
-
+#include "DX12DescriptorHeaps.hpp"
+#include "DX12CheckResult.hpp"
+#include "DX12FrameSync.hpp"
 #include <Core/Logger/Logger.hpp>
-#include <Core/Profiler/ProfileScope.hpp>
-#include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
-#include <Core/Util/StringUtils.hpp>
-#include "GraphicsRuntimeContract.hpp"
-#include <cstring>
-#include <cwchar>
-#include <algorithm>
-#include <iterator>
-#include <vector>
-#include <pix3.h>
-#if defined(FBZZ_GPU_VALIDATION)
-#include <d3d12sdklayers.h>
-#endif
 
 namespace fbzz::renderer {
 
 using dx12_context_detail::CheckResult;
 
-bool DX12Context::CreateDescriptorHeaps()
+bool DX12DescriptorHeaps::Initialize(ID3D12Device* device, DX12FrameSync& frameSync)
 {
-    D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
-    rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    rtvDesc.NumDescriptors = BACK_BUFFER_COUNT;
-    if (!CheckResult(m_device->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&m_rtvHeap)), "RTV Heap の生成")) {
-        return false;
-    }
-
-    D3D12_DESCRIPTOR_HEAP_DESC dsvDesc{};
-    dsvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-    dsvDesc.NumDescriptors = 1;
-    if (!CheckResult(m_device->CreateDescriptorHeap(&dsvDesc, IID_PPV_ARGS(&m_dsvHeap)), "DSV Heap の生成")) {
-        return false;
-    }
+    m_device = device;
+    m_frameSync = &frameSync;
+    m_bindless.Reset(BINDLESS_DESCRIPTOR_CAPACITY);
 
     D3D12_DESCRIPTOR_HEAP_DESC srvDesc{};
     srvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
@@ -64,36 +36,52 @@ bool DX12Context::CreateDescriptorHeaps()
     // null ビューは要らない。
 
     m_srvIncrement = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    m_rtvIncrement = m_device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     return true;
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE DX12Context::GetImGuiSrvCpu() const
+void DX12DescriptorHeaps::Shutdown()
+{
+    m_imguiSrvHeap.Reset();
+    m_resourceSrvHeap.Reset();
+    m_cpuResourceDescriptorPages.clear();
+    m_cpuResourceDescriptorFreeList.clear();
+    m_cpuResourceDescriptorNext = 0;
+    // 永続 bindless の台帳もヒープと一緒に捨てる (DX12BindlessSlotAllocator::Reset の理由を参照)。
+    m_bindless.Reset(BINDLESS_DESCRIPTOR_CAPACITY);
+    m_frameSync = nullptr;
+    m_device = nullptr;
+}
+
+void DX12DescriptorHeaps::CollectCompletedFrees(uint64_t completedFenceValue)
+{
+    m_bindless.CollectCompleted(completedFenceValue);
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE DX12DescriptorHeaps::GetImGuiSrvCpu() const
 {
     return m_imguiSrvHeap->GetCPUDescriptorHandleForHeapStart();
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE DX12Context::GetImGuiSrvCpu(uint32_t index) const
+D3D12_CPU_DESCRIPTOR_HANDLE DX12DescriptorHeaps::GetImGuiSrvCpu(uint32_t index) const
 {
     auto handle = GetImGuiSrvCpu();
     handle.ptr += static_cast<SIZE_T>(index) * m_srvIncrement;
     return handle;
 }
 
-D3D12_GPU_DESCRIPTOR_HANDLE DX12Context::GetImGuiSrvGpu() const
+D3D12_GPU_DESCRIPTOR_HANDLE DX12DescriptorHeaps::GetImGuiSrvGpu() const
 {
     return m_imguiSrvHeap->GetGPUDescriptorHandleForHeapStart();
 }
 
-D3D12_GPU_DESCRIPTOR_HANDLE DX12Context::GetImGuiSrvGpu(uint32_t index) const
+D3D12_GPU_DESCRIPTOR_HANDLE DX12DescriptorHeaps::GetImGuiSrvGpu(uint32_t index) const
 {
     auto handle = GetImGuiSrvGpu();
     handle.ptr += static_cast<UINT64>(index) * m_srvIncrement;
     return handle;
 }
 
-uint32_t DX12Context::AllocateCpuResourceDescriptor()
+uint32_t DX12DescriptorHeaps::AllocateCpuResourceDescriptor()
 {
     if (!m_device) {
         return INVALID_BINDLESS_INDEX;
@@ -123,7 +111,7 @@ uint32_t DX12Context::AllocateCpuResourceDescriptor()
     return m_cpuResourceDescriptorNext++;
 }
 
-void DX12Context::FreeCpuResourceDescriptor(uint32_t index)
+void DX12DescriptorHeaps::FreeCpuResourceDescriptor(uint32_t index)
 {
     if (index == INVALID_BINDLESS_INDEX || index >= m_cpuResourceDescriptorNext) {
         return;
@@ -131,7 +119,7 @@ void DX12Context::FreeCpuResourceDescriptor(uint32_t index)
     m_cpuResourceDescriptorFreeList.push_back(index);
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE DX12Context::GetCpuResourceDescriptor(uint32_t index) const
+D3D12_CPU_DESCRIPTOR_HANDLE DX12DescriptorHeaps::GetCpuResourceDescriptor(uint32_t index) const
 {
     if (index == INVALID_BINDLESS_INDEX || index >= m_cpuResourceDescriptorNext) {
         return {};
@@ -141,40 +129,18 @@ D3D12_CPU_DESCRIPTOR_HANDLE DX12Context::GetCpuResourceDescriptor(uint32_t index
     return handle;
 }
 
-uint32_t DX12Context::AllocateBindlessSlot()
+uint32_t DX12DescriptorHeaps::AllocateBindlessSlot()
 {
-    if (!m_bindlessFreeList.empty()) {
-        const uint32_t reused = m_bindlessFreeList.back();
-        m_bindlessFreeList.pop_back();
-        return reused;
-    }
-    if (m_bindlessNextSlot >= BINDLESS_DESCRIPTOR_CAPACITY) {
-        // 枯渇は縮退であって異常終了ではない。ログの洪水を避けて一度だけ報告する。
-        if (!m_bindlessExhaustionReported) {
-            FBZZ_LOG_ERROR("DX12Context: bindless ディスクリプタ枯渇 (capacity=%u)。"
-                           "以降のテクスチャはディスクリプタテーブル経路で描画します",
-                           BINDLESS_DESCRIPTOR_CAPACITY);
-            m_bindlessExhaustionReported = true;
-        }
-        return INVALID_BINDLESS_INDEX;
-    }
-    return m_bindlessNextSlot++;
+    return m_bindless.Allocate();
 }
 
-void DX12Context::FreeBindlessSlot(uint32_t index)
+void DX12DescriptorHeaps::FreeBindlessSlot(uint32_t index)
 {
-    if (index == INVALID_BINDLESS_INDEX || index >= BINDLESS_DESCRIPTOR_CAPACITY) {
-        return;
-    }
-    // 直前まで記録したコマンドリストがこの添字を読む可能性があるため、フェンスを
-    // 通過するまで再利用させない。寿命規則は `DeferRelease` と完全に揃える
-    // (フレーム記録中は次に Signal される値、フレーム外は最後に Signal 済みの値)。
-    const uint64_t fenceValue = IsFrameOpen() ? m_nextFenceValue
-        : (m_nextFenceValue > 0 ? m_nextFenceValue - 1 : 0);
-    m_bindlessPendingFrees.push_back({index, fenceValue});
+    // 寿命規則は `DeferRelease` と完全に揃える (フレーム記録中は次に Signal される値、フレーム外は最後に Signal 済みの値)。
+    m_bindless.Free(index, m_frameSync->GetRetirementFenceValue());
 }
 
-uint32_t DX12Context::PublishBindlessDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source)
+uint32_t DX12DescriptorHeaps::PublishBindlessDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE source)
 {
     if (source.ptr == 0) {
         return INVALID_BINDLESS_INDEX;
@@ -188,7 +154,7 @@ uint32_t DX12Context::PublishBindlessDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE sour
     return slot;
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE DX12Context::GetBindlessCpu(uint32_t index) const
+D3D12_CPU_DESCRIPTOR_HANDLE DX12DescriptorHeaps::GetBindlessCpu(uint32_t index) const
 {
     auto handle = m_resourceSrvHeap->GetCPUDescriptorHandleForHeapStart();
     if (index == INVALID_BINDLESS_INDEX || index >= BINDLESS_DESCRIPTOR_CAPACITY) {

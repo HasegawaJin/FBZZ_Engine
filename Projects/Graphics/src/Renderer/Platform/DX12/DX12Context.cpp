@@ -1,26 +1,24 @@
 /// @file    DX12Context.cpp
-/// @brief   デバイスの作成・コマンド基盤とフェンスの作成・終了処理。
+/// @brief   デバイスと機能判定の作成、部品の初期化・終了の順序、フレームの開始・終了・リサイズの組み立て。
 /// @author  Hasegawa Jin
 /// @date    2026-07-15
 #include "DX12Context.hpp"
-#include "DX12ContextSupport.hpp"
-#include "Commands/DX12FenceCompletion.hpp"
-#include <Graphics/Effects/Animation/PreparedSkinning.hpp>
-#include <Core/Profiler/FrameTimeline.hpp>
+#include "DX12CheckResult.hpp"
+#include <Core/Profiler/ProfileScope.hpp>
+#include <Windows.h>
 
 #include "../GpuValidation.hpp"
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Profiler/ProfileScope.hpp>
 #include <Graphics/Renderer/Platform/RuntimePackageValidation.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include "GraphicsRuntimeContract.hpp"
 #include <cstring>
 #include <cwchar>
-#include <algorithm>
+#include <filesystem>
 #include <iterator>
+#include <string>
 #include <vector>
-#include <pix3.h>
 #if defined(FBZZ_GPU_VALIDATION)
 #include <d3d12sdklayers.h>
 #endif
@@ -28,12 +26,8 @@
 namespace fbzz::renderer {
 
 using dx12_context_detail::CheckResult;
-using dx12_context_detail::EmitPixEvent;
 
 namespace {
-
-/// @note 描画用定数の容量を圧迫しないよう、バッファ転送の常駐枠を分ける。
-constexpr size_t BUFFER_COPY_ARENA_BYTES_PER_FRAME = 4u * 1024u * 1024u;
 
 /// @note 診断は既存モジュールの観測だけに限定し、Core の選択を変えない。
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12Redistributable.html#using-the-redist OS runtime selection.
@@ -70,8 +64,6 @@ DX12Context::~DX12Context()
 
 bool DX12Context::Initialize(HWND hwnd, uint32_t width, uint32_t height)
 {
-    m_width = width;
-    m_height = height;
     FBZZ_LOG_INFO("DX12Context::Initialize: 開始 (%ux%u)", width, height);
 
     wchar_t hostPath[32768]{};
@@ -96,28 +88,39 @@ bool DX12Context::Initialize(HWND hwnd, uint32_t width, uint32_t height)
 
     // 各ステップの成否をログに残す。起動時サイレントクラッシュの切り分け用に、
     // 「直前に出た INFO の次の段階で落ちている」と特定できるようにする。
-    if (!CreateFactoryAndDevice(hwnd)) { FBZZ_LOG_ERROR("DX12Context: CreateFactoryAndDevice 失敗"); return false; }
-    FBZZ_LOG_INFO("DX12Context: [1/6] Factory/Device/Queue OK");
-    if (!CreateSwapChain(hwnd))        { FBZZ_LOG_ERROR("DX12Context: CreateSwapChain 失敗"); return false; }
-    FBZZ_LOG_INFO("DX12Context: [2/6] SwapChain OK");
-    if (!CreateDescriptorHeaps())      { FBZZ_LOG_ERROR("DX12Context: CreateDescriptorHeaps 失敗"); return false; }
-    FBZZ_LOG_INFO("DX12Context: [3/6] Descriptor Heaps OK");
-    if (!CreateBackBuffers())          { FBZZ_LOG_ERROR("DX12Context: CreateBackBuffers 失敗"); return false; }
-    FBZZ_LOG_INFO("DX12Context: [4/6] Back Buffers OK");
-    if (!CreateDepthBuffer())          { FBZZ_LOG_ERROR("DX12Context: CreateDepthBuffer 失敗"); return false; }
-    FBZZ_LOG_INFO("DX12Context: [5/6] Depth Buffer OK");
-    if (!CreateCommandsAndFence())     { FBZZ_LOG_ERROR("DX12Context: CreateCommandsAndFence 失敗"); return false; }
-    // 確保できないときは転送ごとの Upload Heap で継続する。
-    // バッファー転送は固定予算を保ち、超過分は従来どおりフェンス付きの一時転送へ回す。
-    (void)m_bufferCopyArena.Initialize(m_device.Get(), BUFFER_COPY_ARENA_BYTES_PER_FRAME,
-        BUFFER_COPY_ARENA_BYTES_PER_FRAME);
-    FBZZ_LOG_INFO("DX12Context: [6/6] Commands/Fence OK — Initialize 完了");
+    // 順序は部品の依存で決まる: SwapChain は FrameSync の DIRECT キューを、DescriptorHeaps と UploadQueue は FrameSync を借用する。
+    if (!CreateFactoryAndDevice()) {
+        FBZZ_LOG_ERROR("DX12Context: CreateFactoryAndDevice 失敗");
+        return false;
+    }
+    FBZZ_LOG_INFO("DX12Context: [1/6] Factory/Device OK");
+    if (!m_frameSync.Initialize(m_device.Get())) {
+        FBZZ_LOG_ERROR("DX12Context: FrameSync 初期化失敗");
+        return false;
+    }
+    FBZZ_LOG_INFO("DX12Context: [2/6] Queue/CommandList/Fence OK");
+    if (!m_swapChain.Initialize(m_device.Get(), m_factory.Get(), m_frameSync.GetCommandQueue(), hwnd, width, height)) {
+        FBZZ_LOG_ERROR("DX12Context: SwapChain 初期化失敗");
+        return false;
+    }
+    FBZZ_LOG_INFO("DX12Context: [3/6] SwapChain/Back Buffers/Depth Buffer OK");
+    if (!m_descriptors.Initialize(m_device.Get(), m_frameSync)) {
+        FBZZ_LOG_ERROR("DX12Context: DescriptorHeaps 初期化失敗");
+        return false;
+    }
+    FBZZ_LOG_INFO("DX12Context: [4/6] Descriptor Heaps OK");
+    if (!m_uploads.Initialize(m_device.Get(), m_frameSync)) {
+        FBZZ_LOG_ERROR("DX12Context: UploadQueue 初期化失敗");
+        return false;
+    }
+    FBZZ_LOG_INFO("DX12Context: [5/6] Upload Queue OK");
+    CreateCommandSignatures();
+    FBZZ_LOG_INFO("DX12Context: [6/6] Command Signatures OK — Initialize 完了");
     return true;
 }
 
-bool DX12Context::CreateFactoryAndDevice(HWND hwnd)
+bool DX12Context::CreateFactoryAndDevice()
 {
-    (void)hwnd;
     UINT flags = 0;
 #if defined(FBZZ_GPU_VALIDATION)
     if (gpuvalidation::IsActive()) {
@@ -305,22 +308,10 @@ bool DX12Context::CreateFactoryAndDevice(HWND hwnd)
     }
 #endif
 
-    D3D12_COMMAND_QUEUE_DESC queueDesc{};
-    queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
-    if (!CheckResult(m_device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&m_commandQueue)),
-                     "Direct Queue の生成")) {
-        return false;
-    }
-
-    BOOL tearing = FALSE;
-    m_allowTearing = SUCCEEDED(m_factory->CheckFeatureSupport(
-        DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof(tearing))) && tearing;
-    FBZZ_LOG_INFO("DX12Context: Present VSync=%s / tearing=%s",
-                  m_vsync ? "ON" : "OFF", m_allowTearing ? "ON" : "OFF");
     return true;
 }
 
-bool DX12Context::CreateCommandsAndFence()
+void DX12Context::CreateCommandSignatures()
 {
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcommandsignature Command signature arguments and byte stride.
     D3D12_INDIRECT_ARGUMENT_DESC indexedArgument{};
@@ -345,158 +336,22 @@ bool DX12Context::CreateCommandsAndFence()
             FBZZ_LOG_WARN("DX12Context: DISPATCH_MESH command signature を作成できません");
         }
     }
-
-    for (FrameResource& frame : m_frames) {
-        if (!CheckResult(m_device->CreateCommandAllocator(
-                D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&frame.allocator)), "CommandAllocator の生成")) {
-            return false;
-        }
-    }
-    if (!CheckResult(m_device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-            m_frames[0].allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList)), "CommandList の生成")) {
-        return false;
-    }
-    if (!CheckResult(m_commandList->Close(), "CommandList::Close (初期化)")) {
-        return false;
-    }
-    if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)), "Fence の生成")) {
-        return false;
-    }
-    m_fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (m_fenceEvent == nullptr) {
-        return false;
-    }
-    if (!CheckResult(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE,
-            IID_PPV_ARGS(&m_synchronousFence)), "Synchronous Fence の生成")) {
-        return false;
-    }
-    m_synchronousFenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (m_synchronousFenceEvent == nullptr) {
-        return false;
-    }
-    m_nextSynchronousFenceValue = 1;
-
-    // 非同期テクスチャ転送の専用コピーキュー。作れなくても起動は止めず、描画キューでの転送へ倒す。
-    // `FBZZ_COPY_QUEUE=0` で使わない構成を試せる (検証レイヤーでの切り分け用)。
-    D3D12_COMMAND_QUEUE_DESC copyDesc{};
-    copyDesc.Type = D3D12_COMMAND_LIST_TYPE_COPY;
-    if (SUCCEEDED(m_device->CreateCommandQueue(&copyDesc, IID_PPV_ARGS(&m_copyQueue)))
-        && SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_copyFence)))) {
-        wchar_t value[8]{};
-        if (GetEnvironmentVariableW(L"FBZZ_COPY_QUEUE", value, 8) > 0 && value[0] == L'0') {
-            m_useCopyQueue = false;
-        }
-        FBZZ_LOG_INFO("DX12Context: コピーキュー %s", m_useCopyQueue ? "有効" : "無効 (FBZZ_COPY_QUEUE=0)");
-    } else {
-        m_copyQueue.Reset();
-        m_copyFence.Reset();
-        FBZZ_LOG_WARN("DX12Context: コピーキューを作れません。テクスチャ転送は描画キューで行います");
-    }
-
-    // 画面空間 Compute をジオメトリ描画と重ねるためのキュー。使うかどうかを決めるのは
-    // RenderSettings::asyncCompute (既定 false) で、ここは «機械が持っているか» だけを見る。
-    // `FBZZ_ASYNC_COMPUTE=0` は機械側の強制停止 (検証レイヤーでの切り分け用)。
-    /// @see Docs/design/async-compute.md
-    D3D12_COMMAND_QUEUE_DESC computeDesc{};
-    computeDesc.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
-    bool computeReady = SUCCEEDED(m_device->CreateCommandQueue(&computeDesc, IID_PPV_ARGS(&m_computeQueue)))
-                     && SUCCEEDED(m_device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_computeFence)));
-    if (computeReady) {
-        for (auto& allocator : m_computeAllocators) {
-            if (FAILED(m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COMPUTE,
-                                                        IID_PPV_ARGS(&allocator)))) {
-                computeReady = false;
-                break;
-            }
-        }
-    }
-    if (computeReady) {
-        computeReady = SUCCEEDED(m_device->CreateCommandList(
-            0, D3D12_COMMAND_LIST_TYPE_COMPUTE, m_computeAllocators[0].Get(), nullptr,
-            IID_PPV_ARGS(&m_computeList)));
-    }
-    if (computeReady) {
-        computeReady = CheckResult(m_computeList->Close(), "ComputeList::Close (初期化)");
-    }
-    if (computeReady) {
-        wchar_t value[8]{};
-        if (GetEnvironmentVariableW(L"FBZZ_ASYNC_COMPUTE", value, 8) > 0 && value[0] == L'0') {
-            m_useAsyncCompute = false;
-        }
-        FBZZ_LOG_INFO("DX12Context: コンピュートキュー %s",
-                      m_useAsyncCompute ? "利用可" : "無効 (FBZZ_ASYNC_COMPUTE=0)");
-    } else {
-        m_computeQueue.Reset();
-        m_computeFence.Reset();
-        m_computeList.Reset();
-        for (auto& allocator : m_computeAllocators) {
-            allocator.Reset();
-        }
-        FBZZ_LOG_WARN("DX12Context: コンピュートキューを作れません。Compute は描画キューで行います");
-    }
-    return true;
 }
 
 void DX12Context::Shutdown()
 {
-    m_computePixEvents.Discard([this](bool begin, uint64_t color, const std::string& name) {
-        EmitPixEvent(m_computeList.Get(), begin, color, name);
-    });
-    m_graphicsPixEvents.Discard([this](bool begin, uint64_t color, const std::string& name) {
-        EmitPixEvent(m_commandList.Get(), begin, color, name);
-    });
-    if (m_commandQueue) {
-        Flush();
+    // 記録中のリストに PIX スコープを残さない。リストを手放す前に閉じる。
+    m_frameSync.DiscardPixEvents();
+    // 提出済みの仕事の完了を待ってから、GPU 資源を依存の浅い順 (転送 → 記述子 → バックバッファ → キュー) に手放す。
+    if (m_frameSync.HasCommandQueue()) {
+        m_frameSync.Flush();
     }
-    FlushCopyQueue();
-    m_pendingPostCopyBarriers.clear();
-    m_copyFence.Reset();
-    m_copyQueue.Reset();
-    if (m_fenceEvent) {
-        CloseHandle(m_fenceEvent);
-        m_fenceEvent = nullptr;
-    }
-    if (m_synchronousFenceEvent) {
-        CloseHandle(m_synchronousFenceEvent);
-        m_synchronousFenceEvent = nullptr;
-    }
-    m_recordingPhase = RecordingPhase::IDLE;
-    m_computeSubmissionPending = false;
-    m_depthBuffer.Reset();
+    m_uploads.Shutdown();
+    m_descriptors.Shutdown();
+    m_swapChain.Shutdown();
+    m_frameSync.Shutdown();
     m_dispatchMeshCommandSignature.Reset();
     m_drawIndexedCommandSignature.Reset();
-    for (auto& buffer : m_backBuffers) {
-        buffer.Reset();
-    }
-    m_imguiSrvHeap.Reset();
-    m_resourceSrvHeap.Reset();
-    m_cpuResourceDescriptorPages.clear();
-    m_cpuResourceDescriptorFreeList.clear();
-    m_cpuResourceDescriptorNext = 0;
-    m_dsvHeap.Reset();
-    m_rtvHeap.Reset();
-    m_fence.Reset();
-    m_synchronousFence.Reset();
-    m_commandList.Reset();
-    for (auto& frame : m_frames) {
-        frame.preparedSkinning.clear();
-        frame.allocator.Reset();
-        frame.fenceValue = 0;
-    }
-    for (auto& uploads : m_frameResources) {
-        uploads.clear();
-    }
-    m_bufferCopyArena.Shutdown();
-    m_deferredResources.clear();
-    m_pendingUploads.clear();
-    // 永続 bindless の台帳もヒープと一緒に捨てる。残すと再初期化後に «存在しないヒープの
-    // 添字» を配ってしまい、デバイスロストからの復帰で真っ黒に描画される形で出る。
-    m_bindlessNextSlot = 0;
-    m_bindlessExhaustionReported = false;
-    m_bindlessFreeList.clear();
-    m_bindlessPendingFrees.clear();
-    m_swapChain.Reset();
-    m_commandQueue.Reset();
 
 #if defined(FBZZ_GPU_VALIDATION)
     // デバイスを手放す前に、溜まった検証メッセージを回収する。
@@ -515,6 +370,88 @@ void DX12Context::Shutdown()
 #if defined(FBZZ_GPU_VALIDATION)
     gpuvalidation::ReportLiveObjects(DXGI_DEBUG_D3D12, "D3D12");
 #endif
+}
+
+void DX12Context::RetireCompletedWork()
+{
+    // 3 つの台帳を同じ描画フェンスの完了値で回収する。遅延解放 → 転送 → bindless 枠の順。
+    m_frameSync.CollectDeferredReleases();
+    m_uploads.CollectCompletedUploads();
+    m_descriptors.CollectCompletedFrees(m_frameSync.GetCompletedFenceValue());
+}
+
+bool DX12Context::BeginFrame()
+{
+    FBZZ_PROFILE_SCOPE("DX12Frame::Begin");
+    if (!m_frameSync.IsIdle() || !m_swapChain.CanBeginFrame()) {
+        return false;
+    }
+    uint32_t pendingWidth = 0;
+    uint32_t pendingHeight = 0;
+    if (m_swapChain.TakePendingResize(pendingWidth, pendingHeight) && !ApplyResize(pendingWidth, pendingHeight)) {
+        return false;
+    }
+    if (!m_frameSync.WaitForFrameSlot()) {
+        return false;
+    }
+    {
+        FBZZ_PROFILE_SCOPE("DX12Frame::RetireResources");
+        RetireCompletedWork();
+    }
+    if (!m_frameSync.BeginRecording()) {
+        return false;
+    }
+
+    // リストが開いたので、このスロットの保持資源を手放し、コピー完了した転送先の遷移を積む。
+    m_uploads.BeginFrame(m_frameSync.GetFrameIndex());
+    m_swapChain.RecordFrameStart(m_frameSync.GetCommandList());
+    m_frameSync.EnterGraphicsPhase();
+    return true;
+}
+
+uint64_t DX12Context::EndFrame()
+{
+    FBZZ_PROFILE_SCOPE("DX12Frame::End");
+    if (!m_frameSync.IsFrameOpen()) {
+        return 0;
+    }
+    if (m_frameSync.IsComputeListOpen()) {
+        m_frameSync.AbortUnfinishedCompute();
+        return 0;
+    }
+    m_swapChain.RecordFrameEnd(m_frameSync.GetCommandList());
+    const uint64_t fenceValue = m_frameSync.SubmitFrame();
+    if (fenceValue == 0) {
+        return 0;
+    }
+    // 画面外出力を継続する呼び手では、表示更新のないフレームも GPU 送信とフェンス更新は完了させる。
+    /// @see https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present Present submits the next image for display.
+    if (m_swapChain.GetRenderWhenOccluded() && !m_frameSync.WasBackBufferWritten()) {
+        m_frameSync.AdvanceFrame();
+        return fenceValue;
+    }
+    m_swapChain.Present();
+    m_frameSync.AdvanceFrame();
+    return fenceValue;
+}
+
+void DX12Context::Resize(uint32_t width, uint32_t height)
+{
+    if (!m_swapChain.RequestResize(width, height, m_frameSync.IsFrameOpen())) {
+        return;
+    }
+    (void)ApplyResize(width, height);
+}
+
+bool DX12Context::ApplyResize(uint32_t width, uint32_t height)
+{
+    if (!m_swapChain.IsCreated() || m_frameSync.IsFailed() || width == 0 || height == 0) {
+        return false;
+    }
+    if (!m_frameSync.TryFlush()) {
+        return false;
+    }
+    return m_swapChain.ResizeBuffers(width, height);
 }
 
 } // namespace fbzz::renderer

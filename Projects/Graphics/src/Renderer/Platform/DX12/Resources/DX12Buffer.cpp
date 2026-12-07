@@ -29,12 +29,12 @@ DX12Buffer::~DX12Buffer()
         m_tracker->Remove(m_resource.Get());
     }
     if (m_context) {
-        m_context->FreeCpuResourceDescriptor(m_uavCpuIndex);
+        m_context->GetDescriptors().FreeCpuResourceDescriptor(m_uavCpuIndex);
         // リソース本体と同じフェンスで守る (DX12Texture のデストラクタと同じ理由)。
-        m_context->FreeBindlessSlot(m_bindlessUavIndex);
-        m_context->FreeBindlessSlot(m_bindlessSrvIndex);
-        m_context->DeferRelease(m_srvResource);
-        m_context->DeferRelease(m_resource);
+        m_context->GetDescriptors().FreeBindlessSlot(m_bindlessUavIndex);
+        m_context->GetDescriptors().FreeBindlessSlot(m_bindlessSrvIndex);
+        m_context->GetFrameSync().DeferRelease(m_srvResource);
+        m_context->GetFrameSync().DeferRelease(m_resource);
     }
 }
 
@@ -89,13 +89,13 @@ bool DX12Buffer::InitGpuWritableVertex(DX12Context* context, DX12StateTracker* t
 
     // CreateDefaultBuffer は ALLOW_UNORDERED_ACCESS 付きで DEFAULT ヒープへ作る。
     // data=nullptr なので初期状態は COMMON。CPU からは触らない (m_mapped は null のまま)。
-    if (!context->CreateDefaultBuffer(nullptr, sizeBytes, m_resource)) {
+    if (!context->GetUploads().CreateDefaultBuffer(nullptr, sizeBytes, m_resource)) {
         return false;
     }
     tracker->Register(m_resource.Get(), D3D12_RESOURCE_STATE_COMMON);
 
     ID3D12Device* device = context->GetDevice();
-    m_uavCpuIndex = context->AllocateCpuResourceDescriptor();
+    m_uavCpuIndex = context->GetDescriptors().AllocateCpuResourceDescriptor();
     if (m_uavCpuIndex == INVALID_BINDLESS_INDEX) {
         return false;
     }
@@ -112,7 +112,7 @@ bool DX12Buffer::InitGpuWritableVertex(DX12Context* context, DX12StateTracker* t
 
 D3D12_CPU_DESCRIPTOR_HANDLE DX12Buffer::GetUav() const
 {
-    return m_context ? m_context->GetCpuResourceDescriptor(m_uavCpuIndex) : D3D12_CPU_DESCRIPTOR_HANDLE{};
+    return m_context ? m_context->GetDescriptors().GetCpuResourceDescriptor(m_uavCpuIndex) : D3D12_CPU_DESCRIPTOR_HANDLE{};
 }
 
 uint32_t DX12Buffer::GetBindlessUavIndex() const
@@ -124,13 +124,13 @@ uint32_t DX12Buffer::GetBindlessUavIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
-    const uint32_t slot = m_context->AllocateBindlessSlot();
-    if (slot == DX12Context::INVALID_BINDLESS_INDEX) {
+    const uint32_t slot = m_context->GetDescriptors().AllocateBindlessSlot();
+    if (slot == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
         return INVALID_BINDLESS_INDEX;
     }
 
     m_context->GetDevice()->CopyDescriptorsSimple(
-        1, m_context->GetBindlessCpu(slot), GetUav(),
+        1, m_context->GetDescriptors().GetBindlessCpu(slot), GetUav(),
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     m_bindlessUavIndex = slot;
     return slot;
@@ -156,7 +156,7 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     if (!CreateRawReadSnapshot(readableBytes, readable)) {
         return INVALID_BINDLESS_INDEX;
     }
-    const uint32_t slot = m_context->AllocateBindlessSlot();
+    const uint32_t slot = m_context->GetDescriptors().AllocateBindlessSlot();
     if (slot == INVALID_BINDLESS_INDEX) {
         return INVALID_BINDLESS_INDEX;
     }
@@ -167,9 +167,9 @@ uint32_t DX12Buffer::GetBindlessSrvIndex() const
     srv.Buffer.NumElements = static_cast<UINT>(readableBytes / sizeof(uint32_t));
     srv.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_buffer_srv Raw buffer SRV layout
-    m_context->GetDevice()->CreateShaderResourceView(readable.Get(), &srv, m_context->GetBindlessCpu(slot));
-    m_context->FreeBindlessSlot(m_bindlessSrvIndex);
-    m_context->DeferRelease(m_srvResource);
+    m_context->GetDevice()->CreateShaderResourceView(readable.Get(), &srv, m_context->GetDescriptors().GetBindlessCpu(slot));
+    m_context->GetDescriptors().FreeBindlessSlot(m_bindlessSrvIndex);
+    m_context->GetFrameSync().DeferRelease(m_srvResource);
     m_srvResource = std::move(readable);
     m_bindlessSrvIndex = slot;
     m_srvContentVersion = m_contentVersion;

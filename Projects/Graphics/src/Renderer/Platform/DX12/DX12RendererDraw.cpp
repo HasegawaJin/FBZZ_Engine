@@ -177,7 +177,7 @@ void DX12Renderer::Submit(const DrawCall& call, ResourceManager& resources)
 
 bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resources)
 {
-    if (!m_context.IsFrameOpen()) {
+    if (!m_context.GetFrameSync().IsFrameOpen()) {
         return false;
     }
 
@@ -214,21 +214,21 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
             return false;
         }
     }
-    if (IsCurrentRenderTargetLost(&resources)) {
-        ReportLostRenderTarget("Submit");
+    if (m_recording.IsRenderTargetLost(&resources)) {
+        m_recording.ReportLostRenderTarget("Submit");
         return false;
     }
-    const auto* currentTarget = ResolveCurrentRenderTarget(&resources);
+    const auto* currentTarget = m_recording.ResolveRenderTarget(&resources);
     if (!ValidateDrawColorReads(call, resources)) {
         return false;
     }
 
     // 描画先の形式に合う PSO と、要求されたコマンドを記録できるリストを選ぶ。
-    auto* pipeline = ResolveDrawPipeline(call, *shader, *state, currentTarget);
+    auto* pipeline = m_pipelines.ResolveDraw(call, *shader, *state, currentTarget, m_recording.GetColorAttachmentCount());
     if (!pipeline) {
         return false;
     }
-    ID3D12GraphicsCommandList* commands = m_context.GetCommandList();
+    ID3D12GraphicsCommandList* commands = m_context.GetFrameSync().GetCommandList();
     if (!commands) {
         FBZZ_LOG_ERROR("DX12Renderer::Submit: graphics command list is unavailable");
         return false;
@@ -241,13 +241,14 @@ bool DX12Renderer::TrySubmitDraw(const DrawCall& call, ResourceManager& resource
     }
 
     // メインビュー外の Probe・Sky キャプチャも、PIX から面とシェーダーを追えるようにする。
-    const std::string cubeEventName = m_currentCubeRtv.ptr != 0
-        ? "CubeCapture target=" + std::to_string(m_currentRenderTargetHandle.id)
-            + ":" + std::to_string(m_currentRenderTargetHandle.gen)
-            + " face=" + std::to_string(m_currentCubeFace)
-            + " mip=" + std::to_string(m_currentCubeMip) + " shader=" + shader->GetPath()
+    const auto boundTarget = m_recording.GetRenderTargetHandle();
+    const std::string cubeEventName = m_recording.HasCubeFace()
+        ? "CubeCapture target=" + std::to_string(boundTarget.id)
+            + ":" + std::to_string(boundTarget.gen)
+            + " face=" + std::to_string(m_recording.GetCubeFace())
+            + " mip=" + std::to_string(m_recording.GetCubeMip()) + " shader=" + shader->GetPath()
         : std::string{};
-    DX12ScopedPixEvent cubeEvent(m_context, cubeEventName.empty() ? nullptr : commands,
+    DX12ScopedPixEvent cubeEvent(m_context.GetFrameSync(), cubeEventName.empty() ? nullptr : commands,
                                  cubeEventName, PIX_CUBE_CAPTURE_COLOR);
 
     // 定数・添字・頂点入力がそろった要求から、GPU が実行する描画命令を記録する。
@@ -320,7 +321,7 @@ bool DX12Renderer::RecordDraw(ID3D12GraphicsCommandList& commands, ID3D12Graphic
         return false;
     }
     if (usesBackBuffer) {
-        m_context.MarkBackBufferWritten();
+        m_context.GetFrameSync().MarkBackBufferWritten();
     }
 
     // GPU 引数、直接 Mesh dispatch、通常の IA 描画の順に記録経路を選ぶ。
@@ -467,7 +468,7 @@ ID3D12CommandSignature* DX12Renderer::ResolveIndirectSignature(const DrawCall& c
         return m_context.GetDispatchMeshCommandSignature();
     }
     if (call.indirectInstanceOffset) {
-        return m_psoCache.GetIndexedInstanceOffsetCommandSignature();
+        return m_pipelines.GetCache().GetIndexedInstanceOffsetCommandSignature();
     }
     return m_context.GetDrawIndexedCommandSignature();
 }
@@ -525,7 +526,7 @@ bool DX12Renderer::ValidateIndirectDraw(const DrawCall& call, ResourceManager& r
 
 bool DX12Renderer::ValidateDrawColorReads(const DrawCall& call, ResourceManager& resources) const
 {
-    if (m_currentColorAttachmentCount == 0) {
+    if (m_recording.GetColorAttachmentCount() == 0) {
         return true;
     }
 
@@ -535,9 +536,9 @@ bool DX12Renderer::ValidateDrawColorReads(const DrawCall& call, ResourceManager&
             return false;
         }
         const auto* input = static_cast<const DX12Texture*>(textureBase)->GetResource();
-        for (uint32_t index = 0; index < m_currentColorAttachmentCount; ++index) {
-            if (input == ResolveCurrentColorAttachment(index, &resources)->GetColorResource(
-                m_currentColorAttachments[index].colorIndex)) {
+        for (uint32_t index = 0; index < m_recording.GetColorAttachmentCount(); ++index) {
+            if (input == m_recording.ResolveColorAttachment(index, &resources)->GetColorResource(
+                m_recording.GetColorAttachments()[index].colorIndex)) {
                 return true;
             }
         }
@@ -554,23 +555,20 @@ bool DX12Renderer::ValidateDrawColorReads(const DrawCall& call, ResourceManager&
 void DX12Renderer::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12PipelineState& pipeline)
 {
     // 共有コマンドリストへ他所 (ImGui / IblBaker) が記録していたら状態キャッシュを捨てる。
-    if (m_seenPipelineStateGeneration != m_context.GetPipelineStateGeneration()) {
-        InvalidateRootCbvCache();
-        m_seenPipelineStateGeneration = m_context.GetPipelineStateGeneration();
-    }
+    m_recording.SyncExternalPipelineGeneration(m_context.GetFrameSync().GetPipelineStateGeneration());
 
-    ID3D12RootSignature* rootSignature = m_psoCache.GetRootSignature();
-    const bool signatureChanged = m_lastGraphicsRootSignature != rootSignature;
+    ID3D12RootSignature* rootSignature = m_pipelines.GetCache().GetRootSignature();
+    const bool signatureChanged = m_recording.NeedsGraphicsRootSignature(rootSignature);
     if (signatureChanged) {
-        InvalidateRootCbvCache();
+        m_recording.InvalidateRootBindings();
     }
     // 直接索引するルートシグネチャは、先に CBV/SRV/UAV ヒープを束縛する必要がある。
-    if (ID3D12DescriptorHeap* srvHeap = m_context.GetResourceSrvHeap();
-        m_lastDescriptorHeap != srvHeap)
+    if (ID3D12DescriptorHeap* srvHeap = m_context.GetDescriptors().GetResourceSrvHeap();
+        m_recording.NeedsDescriptorHeap(srvHeap))
     {
         ID3D12DescriptorHeap* heaps[] = {srvHeap};
         commands.SetDescriptorHeaps(1, heaps);
-        m_lastDescriptorHeap = srvHeap;
+        m_recording.NoteDescriptorHeap(srvHeap);
     }
 
     // ルートシグネチャは変化したときだけ設定する。SetGraphicsRootSignature は全ルート引数を
@@ -579,12 +577,12 @@ void DX12Renderer::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12P
         // 順序に注意: 無効化はルート引数のキャッシュを捨てると同時に直前値も nullptr へ戻すため、
         // 先に無効化してから「今設定した」ことを記録する。
         commands.SetGraphicsRootSignature(rootSignature);
-        m_lastGraphicsRootSignature = rootSignature;
+        m_recording.NoteGraphicsRootSignature(rootSignature);
     }
-    if (m_lastPipelineState != &pipeline) {
+    if (m_recording.NeedsPipelineState(&pipeline)) {
         commands.SetPipelineState(&pipeline);
         commands.OMSetStencilRef(0);
-        m_lastPipelineState = &pipeline;
+        m_recording.NotePipelineState(&pipeline);
     }
 }
 
@@ -653,8 +651,8 @@ void DX12Renderer::CollectDrawVertexIndices(const DrawCall& call, ResourceManage
 bool DX12Renderer::BindDrawBindingIndices(ID3D12GraphicsCommandList& commands,
                                              const BindlessIndicesConstants& indices)
 {
-    if (m_invalidBindlessAddress != 0 && indices.IsEmpty()) {
-        commands.SetGraphicsRootConstantBufferView(kBindlessIndicesRootParam, m_invalidBindlessAddress);
+    if (m_recording.GetInvalidBindlessAddress() != 0 && indices.IsEmpty()) {
+        commands.SetGraphicsRootConstantBufferView(kBindlessIndicesRootParam, m_recording.GetInvalidBindlessAddress());
         if (m_bindingDiagnostics) {
             ++m_emptyBindingReuses;
         }
@@ -699,7 +697,7 @@ void DX12Renderer::QueueDrawVertexReads(const DrawCall& call, ResourceManager& r
         if (skinning.UsesRawOutput(handle)) {
             m_stateTracker.QueueTransition(skinning.resource,
                 D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            m_context.RetainPreparedSkinning(call.preparedSkinning);
+            m_context.GetFrameSync().RetainPreparedSkinning(call.preparedSkinning);
             continue;
         }
         if (auto* bufferBase = resources.Get(handle)) {
@@ -759,7 +757,7 @@ bool DX12Renderer::BindDrawInputAssembler(ID3D12GraphicsCommandList& commands, c
         if (view.BufferLocation == 0) {
             return false;
         }
-        m_context.RetainPreparedSkinning(call.preparedSkinning);
+        m_context.GetFrameSync().RetainPreparedSkinning(call.preparedSkinning);
         commands.IASetVertexBuffers(0, 1, &view);
     } else if (auto* vertexBase = resources.Get(call.vertexBuffer)) {
         auto* vertexBuffer = static_cast<DX12Buffer*>(vertexBase);
@@ -802,13 +800,13 @@ bool DX12Renderer::BindDrawConstants(ID3D12GraphicsCommandList& commands, const 
             }
             return false;
         }
-        if (m_rootCbvCacheValid && m_lastRootCbv[slot] == address) {
+        if (!m_recording.NeedsRootCbv(slot, address)) {
             continue;
         }
         commands.SetGraphicsRootConstantBufferView(slot, address);
-        m_lastRootCbv[slot] = address;
+        m_recording.NoteRootCbv(slot, address);
     }
-    m_rootCbvCacheValid = true;
+    m_recording.NoteRootCbvsComplete();
     return true;
 }
 
@@ -816,7 +814,7 @@ D3D12_GPU_VIRTUAL_ADDRESS DX12Renderer::ResolveConstantAddress(ResourceHandle<Co
                                                               ResourceManager& resources) const
 {
     if (!handle.IsValid()) {
-        return m_nullConstantAddress;
+        return m_recording.GetNullConstantAddress();
     }
     auto* buffer = resources.Get(handle);
     if (!buffer) {
@@ -850,7 +848,7 @@ void DX12Renderer::WarnDrawVertexStride(const DrawCall& call, ResourceManager& r
 bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<RenderTargetTag> target,
                                       ResourceManager& resources)
 {
-    if (!m_context.IsFrameOpen()) {
+    if (!m_context.GetFrameSync().IsFrameOpen()) {
         return false;
     }
     auto* previewTarget = static_cast<DX12RenderTarget*>(resources.Get(target));
@@ -859,20 +857,20 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
     if (!previewTarget || !previewShader || !previewState) {
         return false;
     }
-    if (!m_psoCache.GetOrCreate(*previewShader, previewState->GetDesc(), call.topology,
+    if (!m_pipelines.GetCache().GetOrCreate(*previewShader, previewState->GetDesc(), call.topology,
                                previewTarget->GetColorFormat(), previewTarget->GetColorCount(),
                                previewTarget->IsReversedZ(), previewTarget->HasStencil())) {
         return false;
     }
-    const auto previous = m_currentRenderTargetHandle;
-    const auto previousOwner = m_currentRenderTargetOwner;
-    const auto previousColors = m_currentColorAttachments;
-    const auto previousColorCount = m_currentColorAttachmentCount;
-    const auto viewport = m_currentViewport;
-    const auto scissor = m_currentScissor;
-    const bool cube = m_currentCubeRtv.ptr != 0;
-    const uint32_t face = m_currentCubeFace;
-    const uint32_t mip = m_currentCubeMip;
+    const auto previous = m_recording.GetRenderTargetHandle();
+    const auto previousOwner = m_recording.GetRenderTargetOwner();
+    const auto previousColors = m_recording.GetColorAttachments();
+    const auto previousColorCount = m_recording.GetColorAttachmentCount();
+    const auto viewport = m_recording.GetViewport();
+    const auto scissor = m_recording.GetScissor();
+    const bool cube = m_recording.HasCubeFace();
+    const uint32_t face = m_recording.GetCubeFace();
+    const uint32_t mip = m_recording.GetCubeMip();
 
     SetRenderTarget(target, resources);
     const bool submitted = TrySubmitDraw(call, resources);
@@ -890,9 +888,8 @@ bool DX12Renderer::RenderDebugPreview(const DrawCall& call, ResourceHandle<Rende
     } else {
         SetRenderTarget(previous, *previousResources);
     }
-    m_currentViewport = viewport;
-    m_currentScissor = scissor;
-    ApplyRasterRegion(*m_context.GetCommandList());
+    m_recording.RestoreRasterRegion(viewport, scissor);
+    m_recording.ApplyRasterRegion(*m_context.GetFrameSync().GetCommandList());
     return submitted;
 }
 

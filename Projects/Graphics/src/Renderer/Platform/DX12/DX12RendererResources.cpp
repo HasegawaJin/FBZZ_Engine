@@ -56,12 +56,12 @@ bool DX12Renderer::BakeSkyLight(
     if (!target || !target->IsCubemap()) {
         return false;
     }
-    DX12ScopedPixEvent bakeEvent(m_context, m_context.GetCommandList(),
+    DX12ScopedPixEvent bakeEvent(m_context.GetFrameSync(), m_context.GetFrameSync().GetCommandList(),
         "Probe/Sky IBL Convolve target=" + std::to_string(handle.id)
             + ":" + std::to_string(handle.gen), 0xff65b891u);
     if (!m_iblBaker) {
         m_iblBaker = std::make_unique<DX12IblBaker>(
-            &m_context, &m_stateTracker, &m_psoCache, &m_uploadArena);
+            &m_context, &m_stateTracker, &m_pipelines.GetCache(), &m_uploadArena);
     }
     std::unique_ptr<DX12Texture> irradiance;
     std::unique_ptr<DX12Texture> prefilter;
@@ -76,7 +76,7 @@ bool DX12Renderer::BakeSkyLight(
 
 std::unique_ptr<IIblBaker> DX12Renderer::CreateIblBaker()
 {
-    return std::make_unique<DX12HdriBaker>(m_context.GetDevice(), m_psoCache.GetComputeRootSignature());
+    return std::make_unique<DX12HdriBaker>(m_context.GetDevice(), m_pipelines.GetCache().GetComputeRootSignature());
 }
 
 /// @note RT のカラーを CPU 側 ScratchImage として掴む。PNG 化と数値評価で同じ読み戻しを共有する。
@@ -97,7 +97,7 @@ static bool CaptureDX12RenderTargetImage(DX12Context& context, const DX12StateTr
         return false;
     }
     // 非表示ビューは ImGui がサンプリングしない。実際の状態を渡し、同期読み戻し後に同じ状態へ戻す。
-    const HRESULT result = DirectX::CaptureTexture(context.GetCommandQueue(), resource, false, outImage, state, state);
+    const HRESULT result = DirectX::CaptureTexture(context.GetFrameSync().GetCommandQueue(), resource, false, outImage, state, state);
     if (FAILED(result)) {
         FBZZ_LOG_ERROR("DX12Renderer: Render target readback failed (0x%08X)", static_cast<unsigned>(result));
     }
@@ -222,7 +222,7 @@ bool DX12Renderer::IsUploadComplete(uint64_t uploadToken) const
 
 UploadStatus DX12Renderer::GetUploadStatus(uint64_t uploadToken) const
 {
-    return m_context.GetUploadStatus(uploadToken);
+    return m_context.GetUploads().GetUploadStatus(uploadToken);
 }
 
 std::unique_ptr<ITexture> DX12Renderer::CreateNativeTexture3DFromData(

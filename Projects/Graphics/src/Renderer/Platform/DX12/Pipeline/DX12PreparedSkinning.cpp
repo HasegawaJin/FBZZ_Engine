@@ -103,8 +103,8 @@ D3D12_RESOURCE_BARRIER Transition(ID3D12Resource* resource, D3D12_RESOURCE_STATE
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/CPUEfficiency.html Command lists do not retain resource references.
 class DX12PreparedSkinningPool final {
 public:
-    explicit DX12PreparedSkinningPool(DX12Context& context) : device(context.GetDevice()), queue(context.GetCommandQueue()),
-        computeQueue(context.GetComputeCommandQueue()), frameFence(context.GetFrameRetirementFence()), heap(context.GetResourceSrvHeap())
+    explicit DX12PreparedSkinningPool(DX12Context& context) : device(context.GetDevice()), queue(context.GetFrameSync().GetCommandQueue()),
+        computeQueue(context.GetFrameSync().GetComputeCommandQueue()), frameFence(context.GetFrameSync().GetFrameRetirementFence()), heap(context.GetDescriptors().GetResourceSrvHeap())
     { for (auto& marker : frameMarkers) marker = std::make_shared<FrameRetirement>(); }
     std::atomic<bool> alive{true};
     ComPtr<ID3D12Device> device;
@@ -208,7 +208,7 @@ private:
 std::shared_ptr<DX12PreparedSkinningPool> CreatePreparedSkinningPool(DX12Context& context)
 {
     auto pool = std::make_shared<DX12PreparedSkinningPool>(context);
-    if (context.IsFrameOpen()) {
+    if (context.GetFrameSync().IsFrameOpen()) {
         BeginPreparedSkinningFrame(pool);
     }
     return pool;
@@ -256,7 +256,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
     std::span<const math::Matrix4> matrices)
 {
     if (!pool || !pool->alive.load(std::memory_order_acquire) || !context.SupportsBindless()
-        || !context.IsFrameOpen() || context.IsComputeListOpen() || requests.empty() || requests.size() > 256) {
+        || !context.GetFrameSync().IsFrameOpen() || context.GetFrameSync().IsComputeListOpen() || requests.empty() || requests.size() > 256) {
         return {};
     }
     bool callbackObserved = false;
@@ -499,7 +499,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             }
             if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) { valid = false; break; }
             if (output.srv != INVALID_BINDLESS_INDEX) {
-                context.FreeBindlessSlot(output.srv);
+                context.GetDescriptors().FreeBindlessSlot(output.srv);
             }
             tracker.Remove(output.resource.Get());
             output = {};
@@ -512,7 +512,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             output.owner = owner;
             output.version = buffer->RetainPreparedWriteVersion();
             output.bytes = required;
-            output.srv = context.AllocateBindlessSlot();
+            output.srv = context.GetDescriptors().AllocateBindlessSlot();
             if (output.srv == INVALID_BINDLESS_INDEX) { valid = false; break; }
             D3D12_SHADER_RESOURCE_VIEW_DESC raw{};
             raw.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -520,7 +520,7 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             raw.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             raw.Buffer.NumElements = required / sizeof(uint32_t);
             raw.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
-            device->CreateShaderResourceView(output.resource.Get(), &raw, context.GetBindlessCpu(output.srv));
+            device->CreateShaderResourceView(output.resource.Get(), &raw, context.GetDescriptors().GetBindlessCpu(output.srv));
         }
         const uint64_t previous = output.version->value.load(std::memory_order_acquire);
         if (previous == (std::numeric_limits<uint64_t>::max)()) { valid = false; break; }

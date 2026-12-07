@@ -301,7 +301,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         desc.RTVFormats[index] = renderTargetFormat;
     }
-    desc.DSVFormat = withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DX12Context::DEPTH_FORMAT;
+    desc.DSVFormat = withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DX12SwapChain::DEPTH_FORMAT;
     desc.PrimitiveTopologyType = topology == PrimitiveTopology::LINE_LIST
         ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_index_buffer_strip_cut_value D3D12_INDEX_BUFFER_STRIP_CUT_VALUE.
@@ -413,7 +413,7 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(cons
     stream.sampleMask.value = UINT_MAX;
     stream.primitiveTopology.value = topology == PrimitiveTopology::LINE_LIST
         ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    stream.depthFormat.value = withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DX12Context::DEPTH_FORMAT;
+    stream.depthFormat.value = withStencil ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : DX12SwapChain::DEPTH_FORMAT;
     stream.sampleDesc.value.Count = 1;
     stream.renderTargets.value.NumRenderTargets = renderTargetCount;
     for (uint32_t index = 0; index < renderTargetCount; ++index) {

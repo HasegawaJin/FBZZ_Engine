@@ -81,11 +81,11 @@ DX12AccelerationStructure::~DX12AccelerationStructure()
         m_tracker->Remove(m_scratch.Get());
     }
     if (m_context) {
-        m_context->FreeBindlessSlot(m_bindlessIndex);
-        m_context->DeferRelease(m_result);
-        m_context->DeferRelease(m_scratch);
+        m_context->GetDescriptors().FreeBindlessSlot(m_bindlessIndex);
+        m_context->GetFrameSync().DeferRelease(m_result);
+        m_context->GetFrameSync().DeferRelease(m_scratch);
         for (auto& bottomLevel : m_bottomLevels) {
-            m_context->DeferRelease(bottomLevel);
+            m_context->GetFrameSync().DeferRelease(bottomLevel);
         }
     }
 }
@@ -234,7 +234,7 @@ bool DX12AccelerationStructure::Init(DX12Context& context, DX12StateTracker& tra
     tracker.Register(m_result.Get(), D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
     tracker.Register(m_scratch.Get(), D3D12_RESOURCE_STATE_COMMON);
     if (!bottomLevel) {
-        m_bindlessIndex = context.AllocateBindlessSlot();
+        m_bindlessIndex = context.GetDescriptors().AllocateBindlessSlot();
         if (m_bindlessIndex == UINT32_MAX) {
             return false;
         }
@@ -242,7 +242,7 @@ bool DX12AccelerationStructure::Init(DX12Context& context, DX12StateTracker& tra
         view.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
         view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         view.RaytracingAccelerationStructure.Location = m_result->GetGPUVirtualAddress();
-        device->CreateShaderResourceView(nullptr, &view, context.GetBindlessCpu(m_bindlessIndex));
+        device->CreateShaderResourceView(nullptr, &view, context.GetDescriptors().GetBindlessCpu(m_bindlessIndex));
     }
     return true;
 }
@@ -272,7 +272,7 @@ bool DX12AccelerationStructure::Build(ID3D12GraphicsCommandList4& commands,
                     return false;
                 }
                 m_tracker->QueueTransition(resource, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                m_context->RetainPreparedSkinning(source.preparedSkinning);
+                m_context->GetFrameSync().RetainPreparedSkinning(source.preparedSkinning);
                 continue;
             }
             auto* vertices = static_cast<DX12Buffer*>(resources.Get(source.vertices));

@@ -65,12 +65,12 @@ void DX12ImGuiRenderer::ImGuiInit(void* hwnd)
     FBZZ_LOG_INFO("DX12ImGuiRenderer: ImGui_ImplWin32_Init = %d", win32Initialized ? 1 : 0);
     ImGui_ImplDX12_InitInfo info{};
     info.Device = m_context->GetDevice();
-    info.CommandQueue = m_context->GetCommandQueue();
-    info.NumFramesInFlight = DX12Context::FRAME_COUNT;
-    info.RTVFormat = DX12Context::BACK_BUFFER_FORMAT;
-    info.DSVFormat = DX12Context::DEPTH_FORMAT;
+    info.CommandQueue = m_context->GetFrameSync().GetCommandQueue();
+    info.NumFramesInFlight = DX12FrameSync::FRAME_COUNT;
+    info.RTVFormat = DX12SwapChain::BACK_BUFFER_FORMAT;
+    info.DSVFormat = DX12SwapChain::DEPTH_FORMAT;
     info.UserData = this;
-    info.SrvDescriptorHeap = m_context->GetImGuiSrvHeap();
+    info.SrvDescriptorHeap = m_context->GetDescriptors().GetImGuiSrvHeap();
     info.SrvDescriptorAllocFn = AllocateSrv;
     info.SrvDescriptorFreeFn = FreeSrv;
     const bool dx12Initialized = ImGui_ImplDX12_Init(&info);
@@ -100,7 +100,7 @@ void DX12ImGuiRenderer::ImGuiShutdown()
     // (EXECUTION ERROR #921) → Debug Layer の BREAK で終了時クラッシュになる。破棄前に
     // 必ず GPU 完了を待つ (DX11 はランタイムが参照を保持するため不要だった同期点)。
     if (m_context) {
-        m_context->Flush();
+        m_context->GetFrameSync().Flush();
     }
     ImGui_ImplDX12_Shutdown();
     ImGui_ImplWin32_Shutdown();
@@ -160,15 +160,15 @@ void DX12ImGuiRenderer::ImGuiPrepareTextures(ImDrawData& data)
 
 void DX12ImGuiRenderer::ImGuiRenderDrawData(ImDrawData& data)
 {
-    if (!m_imguiInitialized || !m_context->IsFrameOpen()) {
+    if (!m_imguiInitialized || !m_context->GetFrameSync().IsFrameOpen()) {
         return;
     }
     // ImGui はここから自前のルートシグネチャ・PSO・ヒープを共有コマンドリストへ設定する。
     // DX12Renderer::Submit が持つ「直前に束縛した状態」のキャッシュを無効化させる。
-    m_context->MarkPipelineStateDirty();
-    ID3D12DescriptorHeap* heaps[] = {m_context->GetImGuiSrvHeap()};
-    m_context->GetCommandList()->SetDescriptorHeaps(1, heaps);
-    ImGui_ImplDX12_RenderDrawData(&data, m_context->GetCommandList());
+    m_context->GetFrameSync().MarkPipelineStateDirty();
+    ID3D12DescriptorHeap* heaps[] = {m_context->GetDescriptors().GetImGuiSrvHeap()};
+    m_context->GetFrameSync().GetCommandList()->SetDescriptorHeaps(1, heaps);
+    ImGui_ImplDX12_RenderDrawData(&data, m_context->GetFrameSync().GetCommandList());
 }
 
 /// @note ImGui DX12 backend が追加 Window ごとに管理する SwapChain と CommandList を描画する。
@@ -223,7 +223,7 @@ void DX12ImGuiRenderer::SweepReleasedDescriptors()
     // CPU は FRAME_COUNT フレームより先へは進めないので、それを越えたものだけ返す。
     size_t reclaimed = 0;
     while (reclaimed < m_retiredDescriptors.size()
-           && m_frameCounter >= m_retiredDescriptors[reclaimed].frame + DX12Context::FRAME_COUNT + 1) {
+           && m_frameCounter >= m_retiredDescriptors[reclaimed].frame + DX12FrameSync::FRAME_COUNT + 1) {
         m_freeDescriptors.push_back(m_retiredDescriptors[reclaimed].index);
         ++reclaimed;
     }
@@ -237,7 +237,7 @@ bool DX12ImGuiRenderer::AllocateDescriptor(
     // 定期回収を待たずに枯渇したときの最後の一手。回収分が再利用可能になるまで数フレーム
     // かかるので今回の割り当ては失敗しうるが、恒久的な «絵が出ない» 状態にはならない。
     if (m_freeDescriptors.empty() && m_context
-        && m_nextDescriptor >= m_context->GetImGuiDescriptorCapacity()) {
+        && m_nextDescriptor >= m_context->GetDescriptors().GetImGuiDescriptorCapacity()) {
         SweepReleasedDescriptors();
     }
 
@@ -245,10 +245,10 @@ bool DX12ImGuiRenderer::AllocateDescriptor(
         index = m_freeDescriptors.back();
         m_freeDescriptors.pop_back();
     } else {
-        if (m_nextDescriptor >= m_context->GetImGuiDescriptorCapacity()) {
+        if (m_nextDescriptor >= m_context->GetDescriptors().GetImGuiDescriptorCapacity()) {
             if (!m_reportedHeapExhaustion) {
                 FBZZ_LOG_ERROR("DX12ImGuiRenderer: 永続SRVヒープが枯渇しました (%u)",
-                               m_context->GetImGuiDescriptorCapacity());
+                               m_context->GetDescriptors().GetImGuiDescriptorCapacity());
                 m_reportedHeapExhaustion = true;
             }
             cpu = {};
@@ -257,18 +257,18 @@ bool DX12ImGuiRenderer::AllocateDescriptor(
         }
         index = m_nextDescriptor++;
     }
-    cpu = m_context->GetImGuiSrvCpu(index);
-    gpu = m_context->GetImGuiSrvGpu(index);
+    cpu = m_context->GetDescriptors().GetImGuiSrvCpu(index);
+    gpu = m_context->GetDescriptors().GetImGuiSrvGpu(index);
     return true;
 }
 
 void DX12ImGuiRenderer::FreeDescriptor(D3D12_CPU_DESCRIPTOR_HANDLE cpu)
 {
-    if (!m_context || cpu.ptr < m_context->GetImGuiSrvCpu().ptr) {
+    if (!m_context || cpu.ptr < m_context->GetDescriptors().GetImGuiSrvCpu().ptr) {
         return;
     }
-    const SIZE_T delta = cpu.ptr - m_context->GetImGuiSrvCpu().ptr;
-    const uint32_t increment = m_context->GetSrvDescriptorIncrement();
+    const SIZE_T delta = cpu.ptr - m_context->GetDescriptors().GetImGuiSrvCpu().ptr;
+    const uint32_t increment = m_context->GetDescriptors().GetSrvDescriptorIncrement();
     if (increment == 0 || delta % increment != 0) {
         return;
     }
@@ -285,7 +285,7 @@ void* DX12ImGuiRenderer::CacheDescriptor(const CacheKey& key, D3D12_CPU_DESCRIPT
     }
     uint32_t index = 0;
     if (const auto found = m_textureCache.find(key); found != m_textureCache.end()) {
-        return std::bit_cast<void*>(m_context->GetImGuiSrvGpu(found->second).ptr);
+        return std::bit_cast<void*>(m_context->GetDescriptors().GetImGuiSrvGpu(found->second).ptr);
     } else {
         D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
         D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
@@ -294,10 +294,10 @@ void* DX12ImGuiRenderer::CacheDescriptor(const CacheKey& key, D3D12_CPU_DESCRIPT
         }
         m_textureCache.emplace(key, index);
     }
-    const auto destination = m_context->GetImGuiSrvCpu(index);
+    const auto destination = m_context->GetDescriptors().GetImGuiSrvCpu(index);
     m_context->GetDevice()->CopyDescriptorsSimple(
         1, destination, source, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    return std::bit_cast<void*>(m_context->GetImGuiSrvGpu(index).ptr);
+    return std::bit_cast<void*>(m_context->GetDescriptors().GetImGuiSrvGpu(index).ptr);
 }
 
 void* DX12ImGuiRenderer::GetImTextureID(
@@ -311,8 +311,8 @@ void* DX12ImGuiRenderer::GetImTextureID(
     if (static_cast<uint32_t>(slot) >= target->GetColorCount()) {
         return nullptr;
     }
-    if (m_context->IsFrameOpen()) {
-        target->TransitionColorForRead(m_context->GetCommandList(), static_cast<uint32_t>(slot));
+    if (m_context->GetFrameSync().IsFrameOpen()) {
+        target->TransitionColorForRead(m_context->GetFrameSync().GetCommandList(), static_cast<uint32_t>(slot));
     }
     return CacheDescriptor({handle.id, handle.gen, static_cast<uint16_t>(slot),
                             CACHE_KIND_RENDER_TARGET, handle.owner},
@@ -327,8 +327,8 @@ void* DX12ImGuiRenderer::GetImTextureID(
         return nullptr;
     }
     auto* texture = static_cast<DX12Texture*>(textureBase);
-    if (m_context->IsFrameOpen()) {
-        texture->TransitionForPixelRead(m_context->GetCommandList());
+    if (m_context->GetFrameSync().IsFrameOpen()) {
+        texture->TransitionForPixelRead(m_context->GetFrameSync().GetCommandList());
     }
     return CacheDescriptor({handle.id, handle.gen, 0, CACHE_KIND_TEXTURE, handle.owner}, texture->GetSrvCpu());
 }

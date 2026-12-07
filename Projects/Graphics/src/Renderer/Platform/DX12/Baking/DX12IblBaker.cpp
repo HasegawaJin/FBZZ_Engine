@@ -126,13 +126,13 @@ bool DX12IblBaker::DispatchIrradiance(DX12RenderTarget& environment, CubeOutput&
     if (!pso) {
         return false;
     }
-    ID3D12GraphicsCommandList* commands = m_context->GetCommandList();
+    ID3D12GraphicsCommandList* commands = m_context->GetFrameSync().GetCommandList();
     // 共有コマンドリストへ compute のルートシグネチャ・PSO を設定するため、
     // DX12Renderer::Submit 側の状態キャッシュを無効化させる。
-    m_context->MarkPipelineStateDirty();
+    m_context->GetFrameSync().MarkPipelineStateDirty();
     commands->SetComputeRootSignature(m_psoCache->GetComputeRootSignature());
     commands->SetPipelineState(pso);
-    ID3D12DescriptorHeap* heaps[] = {m_context->GetResourceSrvHeap()};
+    ID3D12DescriptorHeap* heaps[] = {m_context->GetDescriptors().GetResourceSrvHeap()};
     commands->SetDescriptorHeaps(1, heaps);
     m_tracker->Transition(commands, environment.GetCubeResource(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     for (uint32_t face = 0; face < 6; ++face) {
@@ -158,7 +158,7 @@ bool DX12IblBaker::DispatchIrradiance(DX12RenderTarget& environment, CubeOutput&
         }
         std::memcpy(indexBlock.cpu, &indices, sizeof(indices));
         commands->SetComputeRootConstantBufferView(kBindlessIndicesRootParam, indexBlock.gpu);
-        DX12ScopedPixEvent event(*m_context, commands,
+        DX12ScopedPixEvent event(m_context->GetFrameSync(), commands,
             "IBL Irradiance face=" + std::to_string(face), 0xff65b891u);
         commands->Dispatch((output.size + 7) / 8, (output.size + 7) / 8, 1);
     }
@@ -172,10 +172,10 @@ bool DX12IblBaker::DispatchPrefilter(
     if (!pso) {
         return false;
     }
-    ID3D12GraphicsCommandList* commands = m_context->GetCommandList();
+    ID3D12GraphicsCommandList* commands = m_context->GetFrameSync().GetCommandList();
     // 共有コマンドリストへ compute のルートシグネチャ・PSO を設定するため、
     // DX12Renderer::Submit 側の状態キャッシュを無効化させる。
-    m_context->MarkPipelineStateDirty();
+    m_context->GetFrameSync().MarkPipelineStateDirty();
     commands->SetComputeRootSignature(m_psoCache->GetComputeRootSignature());
     commands->SetPipelineState(pso);
     for (uint32_t mip = 0; mip < output.mipCount; ++mip) {
@@ -203,7 +203,7 @@ bool DX12IblBaker::DispatchPrefilter(
             }
             std::memcpy(indexBlock.cpu, &indices, sizeof(indices));
             commands->SetComputeRootConstantBufferView(kBindlessIndicesRootParam, indexBlock.gpu);
-            DX12ScopedPixEvent event(*m_context, commands,
+            DX12ScopedPixEvent event(m_context->GetFrameSync(), commands,
                 "IBL Prefilter face=" + std::to_string(face) + " mip=" + std::to_string(mip),
                 0xff65b891u);
             commands->Dispatch((mipSize + 7) / 8, (mipSize + 7) / 8, 1);
@@ -214,8 +214,8 @@ bool DX12IblBaker::DispatchPrefilter(
 
 uint32_t DX12IblBaker::PublishTransient(D3D12_CPU_DESCRIPTOR_HANDLE source)
 {
-    const uint32_t slot = m_context->PublishBindlessDescriptor(source);
-    if (slot != DX12Context::INVALID_BINDLESS_INDEX) {
+    const uint32_t slot = m_context->GetDescriptors().PublishBindlessDescriptor(source);
+    if (slot != DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
         m_transientBindless.push_back(slot);
     }
     return slot;
@@ -226,7 +226,7 @@ void DX12IblBaker::ReleaseTransients()
     // FreeBindlessSlot はフェンス通過まで再利用させないので、記録済みの Dispatch が
     // まだこの添字を読んでいても安全。
     for (const uint32_t slot : m_transientBindless) {
-        m_context->FreeBindlessSlot(slot);
+        m_context->GetDescriptors().FreeBindlessSlot(slot);
     }
     m_transientBindless.clear();
 }
@@ -237,7 +237,7 @@ bool DX12IblBaker::Convolve(
 {
     // 3 つの要因を 1 行にまとめると、IBL が焼かれない理由が画面からも Console からも
     // 分からなくなる。環境光が丸ごと落ちる経路なので、どれで抜けたかは残す。
-    if (!m_context->IsFrameOpen()) {
+    if (!m_context->GetFrameSync().IsFrameOpen()) {
         FBZZ_LOG_WARN("DX12IblBaker: フレーム外から呼ばれたため IBL を焼けません");
         return false;
     }
@@ -264,8 +264,8 @@ bool DX12IblBaker::Convolve(
         || !DispatchPrefilter(environment, prefilterOutput, sampleCount)) {
         m_tracker->Remove(irradianceOutput.resource.Get());
         m_tracker->Remove(prefilterOutput.resource.Get());
-        m_context->DeferRelease(irradianceOutput.resource);
-        m_context->DeferRelease(prefilterOutput.resource);
+        m_context->GetFrameSync().DeferRelease(irradianceOutput.resource);
+        m_context->GetFrameSync().DeferRelease(prefilterOutput.resource);
         return false;
     }
     D3D12_RESOURCE_BARRIER barriers[2]{};
@@ -274,9 +274,9 @@ bool DX12IblBaker::Convolve(
     }
     barriers[0].UAV.pResource = irradianceOutput.resource.Get();
     barriers[1].UAV.pResource = prefilterOutput.resource.Get();
-    m_context->GetCommandList()->ResourceBarrier(2, barriers);
-    m_tracker->Transition(m_context->GetCommandList(), irradianceOutput.resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    m_tracker->Transition(m_context->GetCommandList(), prefilterOutput.resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    m_context->GetFrameSync().GetCommandList()->ResourceBarrier(2, barriers);
+    m_tracker->Transition(m_context->GetFrameSync().GetCommandList(), irradianceOutput.resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    m_tracker->Transition(m_context->GetFrameSync().GetCommandList(), prefilterOutput.resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     irradiance = std::make_unique<DX12Texture>();
     prefilter = std::make_unique<DX12Texture>();
     if (!irradiance->InitCubeFromResource(m_context, irradianceOutput.resource.Get(),
@@ -286,8 +286,8 @@ bool DX12IblBaker::Convolve(
     {
         m_tracker->Remove(irradianceOutput.resource.Get());
         m_tracker->Remove(prefilterOutput.resource.Get());
-        m_context->DeferRelease(irradianceOutput.resource);
-        m_context->DeferRelease(prefilterOutput.resource);
+        m_context->GetFrameSync().DeferRelease(irradianceOutput.resource);
+        m_context->GetFrameSync().DeferRelease(prefilterOutput.resource);
         return false;
     }
     irradiance->RegisterState(m_tracker, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

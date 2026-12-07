@@ -4,14 +4,14 @@
 
 ## 1. 今の形
 
-DX12 のキューは 2 本ある (`DX12Context.hpp:208, :239)`。
+DX12 のキューは 2 本ある (`DX12FrameSync.hpp` の `GetCommandQueue` / `GetComputeCommandQueue`)。
 
 | キュー | 用途 |
 |-------|------|
 | `m_commandQueue` (DIRECT) | **このフレームの描画・Compute のすべて** |
 | `m_copyQueue` (COPY) | テクスチャの非同期転送だけ |
 
-描画は 1 フレーム 1 本のコマンドリストに直列記録し、`EndFrame` でまとめて 1 回投入する (`DX12ContextFrame.cpp` の `DX12Context::EndFrame`)。SSAO / GTAO / Bloom / SSR / MotionBlur / ContactShadows / VolumetricLight はすべて CS だが、全部この 1 本に並ぶので**ジオメトリ描画と重ならない**。
+描画は 1 フレーム 1 本のコマンドリストに直列記録し、`EndFrame` でまとめて 1 回投入する (`DX12Context.cpp` の `DX12Context::EndFrame` と `DX12FrameSync::SubmitFrame`)。SSAO / GTAO / Bloom / SSR / MotionBlur / ContactShadows / VolumetricLight はすべて CS だが、全部この 1 本に並ぶので**ジオメトリ描画と重ならない**。
 
 ## 2. 重ねるには列を割る必要がある
 
@@ -36,7 +36,7 @@ DX12 のキューは 2 本ある (`DX12Context.hpp:208, :239)`。
 `ID3D12GraphicsCommandList::Reset` はパイプライン状態を全部落とす。**描画先・ビューポート・シザー・
 ルートシグネチャ・PSO・ディスクリプタヒープが既定へ戻る**。`DX12Renderer` は「直前に何を束縛したか」を
 覚えて冗長な設定を省いているので、割った直後にその記憶を捨てないと、束縛していない状態を「設定済み」と
-誤認して描画が壊れる。`BeginFrame` が既に同じ後始末 (`InvalidateRootCbvCache`) を持っているので、
+誤認して描画が壊れる。`BeginFrame` が既に同じ後始末 (`DX12RecordingState::InvalidateRootBindings`) を持っているので、
 割った後も同じ経路を通す。
 
 ## 3. キューをまたぐリソースの状態

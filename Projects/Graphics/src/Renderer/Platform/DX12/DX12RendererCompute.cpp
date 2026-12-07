@@ -77,7 +77,7 @@ void DX12Renderer::Dispatch(const ComputeCall& call, ResourceManager& resources)
 
 bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resources)
 {
-    if (!m_context.IsFrameOpen()) {
+    if (!m_context.GetFrameSync().IsFrameOpen()) {
         return false;
     }
     const bool hasWorkgroups = call.dispatchX > 0 && call.dispatchY > 0 && call.dispatchZ > 0;
@@ -100,7 +100,7 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
         return false;
     }
 
-    ID3D12PipelineState* pipeline = m_psoCache.GetOrCreateCompute(*shader);
+    ID3D12PipelineState* pipeline = m_pipelines.GetCache().GetOrCreateCompute(*shader);
     if (!pipeline) {
         return false;
     }
@@ -133,16 +133,16 @@ bool DX12Renderer::TryDispatch(const ComputeCall& call, ResourceManager& resourc
     std::memcpy(indicesBlock.cpu, &indices, sizeof(indices));
     commands->SetComputeRootConstantBufferView(kBindlessIndicesRootParam, indicesBlock.gpu);
 
-    const std::string computeEventName = (m_context.IsComputeListOpen() ? "ComputeQueue " : "ComputeDirect ")
-        + m_pixViewName + " shader=" + shader->GetPath();
-    DX12ScopedPixEvent computeEvent(m_context, commands, computeEventName, PIX_COMPUTE_COLOR);
+    const std::string computeEventName = (m_context.GetFrameSync().IsComputeListOpen() ? "ComputeQueue " : "ComputeDirect ")
+        + m_gpuProfiler.GetViewName() + " shader=" + shader->GetPath();
+    DX12ScopedPixEvent computeEvent(m_context.GetFrameSync(), commands, computeEventName, PIX_COMPUTE_COLOR);
     // 読み書きに必要な遷移をまとめて記録してから Dispatch する。
     m_stateTracker.FlushBarriers(commands);
     commands->Dispatch(call.dispatchX, call.dispatchY, call.dispatchZ);
     ++m_recordedDispatches;
 
     // 描画キュー上で書き込む頂点バッファを通知し、後続アクセスと UAV の書き込みを同期する。
-    if (auto* output = resources.Get(call.uavVertexBuffer); output && !m_context.IsComputeListOpen()) {
+    if (auto* output = resources.Get(call.uavVertexBuffer); output && !m_context.GetFrameSync().IsComputeListOpen()) {
         output->NotifyGpuWrite();
     }
     for (const auto handle : call.indirectWriteVertexBuffers) {
@@ -156,13 +156,13 @@ void DX12Renderer::BindComputePipeline(ID3D12GraphicsCommandList& commands, ID3D
     std::span<const D3D12_GPU_VIRTUAL_ADDRESS> constantAddresses)
 {
     // 次の Draw は Compute が設定した PSO やヒープを引き継ぐため、グラフィクス側の束縛を設定し直す。
-    InvalidateRootCbvCache();
+    m_recording.InvalidateRootBindings();
 
     // 添字で直接参照するヒープは、Compute のルートシグネチャより先に束縛する。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#setting-and-changing-descriptor-heaps-and-root-signatures Setting and Changing Descriptor Heaps and Root Signatures
-    ID3D12DescriptorHeap* heaps[] = {m_context.GetResourceSrvHeap()};
+    ID3D12DescriptorHeap* heaps[] = {m_context.GetDescriptors().GetResourceSrvHeap()};
     commands.SetDescriptorHeaps(1, heaps);
-    commands.SetComputeRootSignature(m_psoCache.GetComputeRootSignature());
+    commands.SetComputeRootSignature(m_pipelines.GetCache().GetComputeRootSignature());
     commands.SetPipelineState(&pipeline);
     for (uint32_t slot = 0; slot < constantAddresses.size(); ++slot) {
         commands.SetComputeRootConstantBufferView(slot, constantAddresses[slot]);
@@ -205,7 +205,7 @@ bool DX12Renderer::ValidateComputeRawRead(ResourceHandle<BufferTag> handle,
     ResourceHandle<BufferTag> vertexOutput, ResourceManager& resources) const
 {
     const auto* buffer = resources.Get(handle);
-    const bool canReadBuffer = !m_context.IsComputeListOpen() && buffer && handle != vertexOutput;
+    const bool canReadBuffer = !m_context.GetFrameSync().IsComputeListOpen() && buffer && handle != vertexOutput;
     const bool hasSrv = canReadBuffer && buffer->GetBindlessSrvIndex() != INVALID_BINDLESS_INDEX;
     if (!hasSrv) {
         FBZZ_LOG_ERROR("DX12Renderer: invalid or stale raw buffer dispatch binding");
@@ -222,7 +222,7 @@ bool DX12Renderer::ValidateComputeRayBindings(const ComputeCall& call, ResourceM
             continue;
         }
         const auto* structure = resources.Get(handle);
-        const bool canQueryRays = !m_context.IsComputeListOpen() && m_context.SupportsInlineRaytracing();
+        const bool canQueryRays = !m_context.GetFrameSync().IsComputeListOpen() && m_context.SupportsInlineRaytracing();
         const bool isBuiltTlas = structure && structure->IsBuilt()
             && structure->GetKind() == AccelerationStructureKind::TOP_LEVEL;
         const bool slotAlreadyUsed = call.srvInputs[slot].IsValid() || call.srvBuffers[slot].IsValid()
@@ -242,7 +242,7 @@ bool DX12Renderer::ValidateComputeIndirectResources(const ComputeCall& call, Res
     for (auto current = writeBuffers.begin(); current != writeBuffers.end(); ++current) {
         const auto handle = *current;
         const auto* buffer = static_cast<const DX12Buffer*>(resources.Get(handle));
-        const bool canWriteOnThisQueue = !m_context.IsComputeListOpen() && m_context.SupportsBindless();
+        const bool canWriteOnThisQueue = !m_context.GetFrameSync().IsComputeListOpen() && m_context.SupportsBindless();
         // ディスクリプタは遅延発行される。使用できるキュー・バッファを確かめてから引く。
         const bool hasWritableDescriptor = canWriteOnThisQueue && buffer && buffer->IsGpuWritable()
             && buffer->GetBindlessUavIndex() != INVALID_BINDLESS_INDEX;
@@ -259,7 +259,7 @@ bool DX12Renderer::ValidateComputeIndirectResources(const ComputeCall& call, Res
     }
     for (const auto handle : call.indirectReadTextures) {
         const auto* texture = resources.Get(handle);
-        if (m_context.IsComputeListOpen() || !texture || texture->GetBindlessIndex() == INVALID_BINDLESS_INDEX
+        if (m_context.GetFrameSync().IsComputeListOpen() || !texture || texture->GetBindlessIndex() == INVALID_BINDLESS_INDEX
             || ContainsBinding(call.uavOutputs, handle)) {
             FBZZ_LOG_ERROR("DX12Renderer: invalid, stale or writable indirect texture dispatch binding");
             return false;
@@ -441,17 +441,17 @@ bool DX12Renderer::BuildAccelerationStructure(
     ResourceHandle<AccelerationStructureTag> handle, ResourceManager& resources)
 {
     auto* structure = static_cast<DX12AccelerationStructure*>(resources.Get(handle));
-    if (!m_context.IsFrameOpen() || m_context.IsComputeListOpen() || m_computeBatchActive
+    if (!m_context.GetFrameSync().IsFrameOpen() || m_context.GetFrameSync().IsComputeListOpen() || m_computeBatchActive
         || !m_context.SupportsInlineRaytracing() || !structure || structure->IsBuilt()) {
         FBZZ_LOG_ERROR("DX12Renderer: acceleration structure build rejected");
         return false;
     }
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> commands;
-    FBZZ_HR_CHECK(m_context.GetCommandList()->QueryInterface(IID_PPV_ARGS(&commands)));
+    FBZZ_HR_CHECK(m_context.GetFrameSync().GetCommandList()->QueryInterface(IID_PPV_ARGS(&commands)));
     const std::string buildName = std::string(structure->GetKind() == AccelerationStructureKind::BOTTOM_LEVEL
         ? "AS Prepare BLAS " : "AS Prepare TLAS ")
         + std::to_string(handle.id) + ":" + std::to_string(handle.gen);
-    DX12ScopedPixEvent buildEvent(m_context, m_context.GetCommandList(), buildName, 0xffe8ad58u);
+    DX12ScopedPixEvent buildEvent(m_context.GetFrameSync(), m_context.GetFrameSync().GetCommandList(), buildName, 0xffe8ad58u);
     if (!structure->Build(*commands.Get(), m_uploadArena, resources)) {
         FBZZ_LOG_ERROR("DX12Renderer: acceleration structure inputs are unavailable");
         return false;
@@ -475,7 +475,7 @@ void DX12Renderer::EndComputeBatch()
         return;
     }
 
-    if (m_context.IsFrameOpen() && !m_computeBatchWrittenResources.empty()) {
+    if (m_context.GetFrameSync().IsFrameOpen() && !m_computeBatchWrittenResources.empty()) {
         // Dispatch を積んだリストへ、パス全体の書き込みを確定する UAV バリアを積む。
         if (auto* commands = RecordingList()) {
             RecordUavBarriers(*commands, m_computeBatchWrittenResources);
@@ -488,10 +488,10 @@ void DX12Renderer::EndComputeBatch()
 
 bool DX12Renderer::BeginAsyncCompute(ResourceManager& resources)
 {
-    if (m_context.IsComputeListOpen()) {
+    if (m_context.GetFrameSync().IsComputeListOpen()) {
         return true;
     }
-    if (!m_context.IsFrameOpen() || !m_context.SupportsAsyncCompute()) {
+    if (!m_context.GetFrameSync().IsFrameOpen() || !m_context.GetFrameSync().SupportsAsyncCompute()) {
         return false;
     }
 
@@ -499,30 +499,30 @@ bool DX12Renderer::BeginAsyncCompute(ResourceManager& resources)
     // 区間へ渡す前に、描画キュー側で追跡中のリソースをまとめて COMMON へ落とす。
     /// @see Docs/design/async-compute.md §3
     m_stateTracker.QueueTransitionAllToCommon();
-    m_stateTracker.FlushBarriers(m_context.GetCommandList());
+    m_stateTracker.FlushBarriers(m_context.GetFrameSync().GetCommandList());
 
     // ここで描画の列を割る。直前までの描画が GPU へ投入され、その完了をコンピュートが待つ。
-    const uint64_t waitValue = m_context.SplitGraphicsList();
+    const uint64_t waitValue = m_context.GetFrameSync().SplitGraphicsList();
     if (waitValue == 0) {
         return false;
     }
 
     // 列を割ると Reset で全パイプライン状態が落ちる。束縛の記憶を捨て、描画先を張り直す。
-    InvalidateRootCbvCache();
+    m_recording.InvalidateRootBindings();
     RestoreGraphicsTargetState(resources);
 
-    return m_context.BeginComputeList(waitValue) != nullptr;
+    return m_context.GetFrameSync().BeginComputeList(waitValue) != nullptr;
 }
 
 void DX12Renderer::EndAsyncCompute()
 {
-    if (!m_context.IsComputeListOpen()) {
+    if (!m_context.GetFrameSync().IsComputeListOpen()) {
         return;
     }
-    m_context.EndComputeList();
+    m_context.GetFrameSync().EndComputeList();
     // コンピュート側で束縛したルートシグネチャ・ヒープは描画リストには載っていない。
     // 区間の前後で記憶が食い違わないよう、ここでも捨てる。
-    InvalidateRootCbvCache();
+    m_recording.InvalidateRootBindings();
 }
 
 } // namespace fbzz::renderer

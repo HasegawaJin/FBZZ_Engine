@@ -24,10 +24,10 @@ DX12RenderTarget::~DX12RenderTarget()
     }
     if (m_context) {
         for (auto& color : m_colors) {
-            m_context->DeferRelease(color);
+            m_context->GetFrameSync().DeferRelease(color);
         }
-        m_context->DeferRelease(m_depth);
-        m_context->DeferRelease(m_cube);
+        m_context->GetFrameSync().DeferRelease(m_depth);
+        m_context->GetFrameSync().DeferRelease(m_cube);
     }
 }
 

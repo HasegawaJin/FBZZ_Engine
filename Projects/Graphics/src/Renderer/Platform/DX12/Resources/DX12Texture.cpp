@@ -27,16 +27,16 @@ DX12Texture::~DX12Texture()
     if (m_context) {
         // リソース本体と同じフェンスで守る。先に枠を返すと、まだこのテクスチャを読む
         // 記録済みコマンドが、再利用された別テクスチャを読むことになる。
-        m_context->FreeBindlessSlot(m_bindlessIndex);
-        m_context->FreeBindlessSlot(m_bindlessUavIndex);
-        m_context->DeferRelease(m_resource);
+        m_context->GetDescriptors().FreeBindlessSlot(m_bindlessIndex);
+        m_context->GetDescriptors().FreeBindlessSlot(m_bindlessUavIndex);
+        m_context->GetFrameSync().DeferRelease(m_resource);
     }
 }
 
 /// @note 無効値は RHI 側の契約 (ITexture.hpp) とバックエンド側の台帳 (DX12Context) で
 /// @note 同じでなければならない。ずれると «無効» が有効な添字として解釈され、無関係な
 /// @note テクスチャが引かれる。片方だけ直したときにコンパイルで落とす。
-static_assert(INVALID_BINDLESS_INDEX == DX12Context::INVALID_BINDLESS_INDEX,
+static_assert(INVALID_BINDLESS_INDEX == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX,
               "ITexture と DX12Context の bindless 無効値が食い違っています");
 
 uint32_t DX12Texture::GetBindlessIndex() const
@@ -48,13 +48,13 @@ uint32_t DX12Texture::GetBindlessIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
-    const uint32_t slot = m_context->AllocateBindlessSlot();
-    if (slot == DX12Context::INVALID_BINDLESS_INDEX) {
+    const uint32_t slot = m_context->GetDescriptors().AllocateBindlessSlot();
+    if (slot == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
         return INVALID_BINDLESS_INDEX;
     }
 
     m_context->GetDevice()->CopyDescriptorsSimple(
-        1, m_context->GetBindlessCpu(slot), GetSrvCpu(),
+        1, m_context->GetDescriptors().GetBindlessCpu(slot), GetSrvCpu(),
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     m_bindlessIndex = slot;
     return slot;
@@ -71,13 +71,13 @@ uint32_t DX12Texture::GetBindlessUavIndex() const
         return INVALID_BINDLESS_INDEX;
     }
 
-    const uint32_t slot = m_context->AllocateBindlessSlot();
-    if (slot == DX12Context::INVALID_BINDLESS_INDEX) {
+    const uint32_t slot = m_context->GetDescriptors().AllocateBindlessSlot();
+    if (slot == DX12DescriptorHeaps::INVALID_BINDLESS_INDEX) {
         return INVALID_BINDLESS_INDEX;
     }
 
     m_context->GetDevice()->CopyDescriptorsSimple(
-        1, m_context->GetBindlessCpu(slot), GetUavCpu(),
+        1, m_context->GetDescriptors().GetBindlessCpu(slot), GetUavCpu(),
         D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     m_bindlessUavIndex = slot;
     return slot;
@@ -137,7 +137,7 @@ bool DX12Texture::InitDdsCube(DX12Context* context, const std::string& path)
     }
 
     auto* device = context->GetDevice();
-    if (!device || !context->GetCommandQueue()) {
+    if (!device || !context->GetFrameSync().GetCommandQueue()) {
         return false;
     }
     // Native cube/SampleLevel の形式能力を要求し、planar と非 shader-readable view を発行前に拒否する。
@@ -162,7 +162,7 @@ bool DX12Texture::InitDdsCube(DX12Context* context, const std::string& path)
         return false;
     }
     Microsoft::WRL::ComPtr<ID3D12Resource> texture;
-    if (!context->UploadTextureSubresources(description, sources, texture)) {
+    if (!context->GetUploads().UploadTextureSubresources(description, sources, texture)) {
         return false;
     }
     if (!InitCubeFromResource(context, texture.Get(), metadata.format,
@@ -180,7 +180,7 @@ bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipDa
     if (!context || !mips || mipCount == 0) {
         return false;
     }
-    std::vector<DX12Context::TextureMip> levels;
+    std::vector<DX12UploadQueue::TextureMip> levels;
     levels.reserve(mipCount);
     for (uint32_t level = 0; level < mipCount; ++level) {
         if (!mips[level].rgba || mips[level].width == 0 || mips[level].height == 0) {
@@ -189,7 +189,7 @@ bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipDa
         levels.push_back({ mips[level].rgba, mips[level].width, mips[level].height,
                            static_cast<std::size_t>(mips[level].width) * 4u });
     }
-    if (!context->UploadTexture2DMipsAsync(levels, m_resource, outUploadFence)) {
+    if (!context->GetUploads().UploadTexture2DMipsAsync(levels, m_resource, outUploadFence)) {
         FBZZ_LOG_ERROR("DX12Texture: 非同期テクスチャ転送の投入に失敗しました (%ux%u, %u 段)",
                        mips[0].width, mips[0].height, mipCount);
         return false;
@@ -208,7 +208,7 @@ bool DX12Texture::InitFromDataMipsAsync(DX12Context* context, const TextureMipDa
 bool DX12Texture::InitFromData(
     DX12Context* context, const uint8_t* rgba, uint32_t width, uint32_t height)
 {
-    if (!context || !context->UploadTexture2D(rgba, width, height, m_resource)) {
+    if (!context || !context->GetUploads().UploadTexture2D(rgba, width, height, m_resource)) {
         FBZZ_LOG_ERROR("DX12Texture: RGBA8 テクスチャ転送に失敗しました (%ux%u)", width, height);
         return false;
     }
@@ -228,7 +228,7 @@ bool DX12Texture::InitFromDataMips(
     if (!context || !mips || mipCount == 0) {
         return false;
     }
-    std::vector<DX12Context::TextureMip> levels;
+    std::vector<DX12UploadQueue::TextureMip> levels;
     levels.reserve(mipCount);
     for (uint32_t level = 0; level < mipCount; ++level) {
         if (!mips[level].rgba || mips[level].width == 0 || mips[level].height == 0) {
@@ -237,7 +237,7 @@ bool DX12Texture::InitFromDataMips(
         levels.push_back({ mips[level].rgba, mips[level].width, mips[level].height,
                            static_cast<std::size_t>(mips[level].width) * 4u });
     }
-    if (!context->UploadTexture2DMips(levels, m_resource)) {
+    if (!context->GetUploads().UploadTexture2DMips(levels, m_resource)) {
         FBZZ_LOG_ERROR("DX12Texture: ミップ付き RGBA8 テクスチャ転送に失敗しました (%ux%u, %u 段)",
                        mips[0].width, mips[0].height, mipCount);
         return false;
@@ -261,7 +261,7 @@ bool DX12Texture::InitFromData3D(
     }
     m_context = context;
     ID3D12Device* device = context->GetDevice();
-    if (!device || !context->GetCommandQueue()) {
+    if (!device || !context->GetFrameSync().GetCommandQueue()) {
         return false;
     }
 
@@ -280,7 +280,7 @@ bool DX12Texture::InitFromData3D(
 
     const auto rowPitch = static_cast<LONG_PTR>(width) * 4;
     const D3D12_SUBRESOURCE_DATA source{rgba, rowPitch, rowPitch * height};
-    if (!context->UploadTextureSubresources(desc, std::span(&source, 1), m_resource)) {
+    if (!context->GetUploads().UploadTextureSubresources(desc, std::span(&source, 1), m_resource)) {
         return false;
     }
 
@@ -610,7 +610,7 @@ bool DX12Texture::UpdateRegion(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
     // 前のパスがコンピュートで読んだ場合も、実際に記録した状態から転送へ移行する。
     auto currentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    if (m_tracker && !m_context->IsFrameOpen()) {
+    if (m_tracker && !m_context->GetFrameSync().IsFrameOpen()) {
         (void)m_tracker->ReadState(m_resource.Get(), currentState);
     }
     if (!UploadRegionInternal(x, y, width, height, pixels, srcRowPitch, currentState)) {
@@ -682,8 +682,8 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
 
     // 描画中の更新は同じリストへ記録し、前後の描画がそれぞれの時点の画素を読むようにする。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/uploading-resources Upload storage must outlive GPU consumption.
-    if (m_context->IsFrameOpen() && !m_context->IsComputeListOpen() && m_tracker) {
-        auto* commands = m_context->GetCommandList();
+    if (m_context->GetFrameSync().IsFrameOpen() && !m_context->GetFrameSync().IsComputeListOpen() && m_tracker) {
+        auto* commands = m_context->GetFrameSync().GetCommandList();
         if (!commands) {
             return false;
         }
@@ -698,7 +698,7 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
         commands->CopyTextureRegion(&destination, x, y, 0, &source, nullptr);
         m_tracker->Transition(commands, m_resource.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
             | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        m_context->DeferRelease(upload);
+        m_context->GetFrameSync().DeferRelease(upload);
         return true;
     }
 
@@ -741,7 +741,7 @@ bool DX12Texture::UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, u
     }
 
     // ゲーム更新からの転送は同じ描画キューに積み、資源の寿命はフェンスで管理する。
-    if (!m_context->SubmitTextureRegionUpload(std::move(allocator), std::move(list), std::move(upload), m_resource)) {
+    if (!m_context->GetUploads().SubmitTextureRegionUpload(std::move(allocator), std::move(list), std::move(upload), m_resource)) {
         return false;
     }
 

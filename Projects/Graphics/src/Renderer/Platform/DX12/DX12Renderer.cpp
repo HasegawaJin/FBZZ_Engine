@@ -35,7 +35,6 @@
 namespace fbzz::renderer {
 
 namespace {
-std::atomic<uint64_t> gpuProfilerDeviceEpoch{1}; ///< 初期化ごとに割り当てる GPU 計測デバイスの世代。
 auto ReadUploadArenaSizing()
 {
     char* configuredMiB = nullptr;
@@ -62,7 +61,7 @@ DX12Renderer::~DX12Renderer()
     prepared_skinning_detail::UnregisterBackend(*this);
     StopPreparedSkinningPool(m_preparedSkinningPool);
     if (m_preparedSkinningPool) {
-        m_context.Flush();
+        m_context.GetFrameSync().Flush();
     }
 }
 
@@ -81,27 +80,21 @@ bool DX12Renderer::Init(HWND hwnd, uint32_t width, uint32_t height)
         return false;
     }
     // 確保した Upload Heap の容量を記録する。明示設定時は INFO ログ無効でも確認できるようにする。
-    const size_t totalUploadBytes = uploadSizing.bytesPerFrame * DX12Context::FRAME_COUNT;
+    const size_t totalUploadBytes = uploadSizing.bytesPerFrame * DX12FrameSync::FRAME_COUNT;
     FBZZ_LOG_INFO("DX12Renderer: UploadArena initialized (%zu bytes/frame, %u frames, %zu bytes total)",
-        uploadSizing.bytesPerFrame, DX12Context::FRAME_COUNT, totalUploadBytes);
+        uploadSizing.bytesPerFrame, DX12FrameSync::FRAME_COUNT, totalUploadBytes);
     if (uploadSizing.specified) {
         std::fprintf(stderr, "UPLOAD_ARENA_CONFIG bytesPerFrame=%zu frameCount=%u totalBytes=%zu\n",
-            uploadSizing.bytesPerFrame, DX12Context::FRAME_COUNT, totalUploadBytes);
+            uploadSizing.bytesPerFrame, DX12FrameSync::FRAME_COUNT, totalUploadBytes);
     }
-    if (!m_psoCache.Initialize(m_context.GetDevice(), m_context.SupportsBindless())) {
+    if (!m_pipelines.Initialize(m_context.GetDevice(), m_context.SupportsBindless())) {
         FBZZ_LOG_ERROR("DX12Renderer::Init: PsoCache/RootSignature 初期化失敗");
         m_uploadArena.Shutdown();
         m_context.Shutdown();
         return false;
     }
-    m_gpuDeviceEpoch = gpuProfilerDeviceEpoch.fetch_add(1, std::memory_order_relaxed);
-    m_gpuPhysicalFrameSerial = 0;
-    m_gpuProfilerRecording = false;
-    const bool profilerReady = InitializeGpuProfiler();
-    m_gpuProfilerLedger.Reset(m_gpuDeviceEpoch, profilerReady);
-    if (!profilerReady) {
-        FBZZ_LOG_WARN("DX12Renderer: GPUプロファイラーを初期化できませんでした");
-    }
+    // 計測を初期化できなくても描画は続ける (台帳は非対応として初期化される)。
+    (void)m_gpuProfiler.Initialize(m_context.GetDevice(), m_context.GetFrameSync());
     prepared_skinning_detail::RegisterBackend(*this, PrepareCapturedNative);
     return true;
 }
@@ -111,13 +104,13 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> DX12Renderer::PrepareCaptu
     std::span<const CapturedSkinningRequest> requests, std::span<const math::Matrix4> matrices)
 {
     auto& renderer = static_cast<DX12Renderer&>(native);
-    if (renderer.m_context.IsComputeListOpen()) {
+    if (renderer.m_context.GetFrameSync().IsComputeListOpen()) {
         return {};
     }
     if (!renderer.m_preparedSkinningPool) {
         renderer.m_preparedSkinningPool = CreatePreparedSkinningPool(renderer.m_context);
     }
-    return PrepareDX12Skinning(renderer.m_preparedSkinningPool, renderer.m_context, renderer.m_psoCache,
+    return PrepareDX12Skinning(renderer.m_preparedSkinningPool, renderer.m_context, renderer.m_pipelines.GetCache(),
         renderer.m_stateTracker, resources, shader, requests, matrices);
 }
 
@@ -126,31 +119,14 @@ void DX12Renderer::Shutdown()
     prepared_skinning_detail::UnregisterBackend(*this);
     StopPreparedSkinningPool(m_preparedSkinningPool);
     EndComputeBatch();
-    m_context.Flush();
+    m_context.GetFrameSync().Flush();
     m_preparedSkinningPool.reset();
     m_iblBaker.reset();
-    if (m_gpuReadback && m_gpuMappedTimestamps) {
-        m_gpuReadback->Unmap(0, nullptr);
-    }
-    m_gpuMappedTimestamps = nullptr;
-    m_gpuReadback.Reset();
-    m_gpuQueryHeap.Reset();
-    m_gpuTimestampFrequency = 0;
-    m_gpuProfilerRecording = false;
-    m_gpuProfilerLedger.Reset(m_gpuDeviceEpoch, false);
-    m_psoCache.Shutdown();
+    m_gpuProfiler.Shutdown();
+    m_pipelines.Shutdown();
     m_stateTracker.Clear();
     m_uploadArena.Shutdown();
     m_context.Shutdown();
-}
-
-void DX12Renderer::InvalidateRootCbvCache()
-{
-    m_lastRootCbv.fill(0);
-    m_rootCbvCacheValid = false;
-    m_lastGraphicsRootSignature = nullptr;
-    m_lastPipelineState = nullptr;
-    m_lastDescriptorHeap = nullptr;
 }
 
 } // namespace fbzz::renderer
