@@ -8,8 +8,7 @@
 #include <Engine/Input/Input.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Input/Gamepad.hpp>
-#include "CursorControlPolicy.hpp"
-#include "LockedMouseMotion.hpp"
+#include "CursorContext.hpp"
 #include "WindowClientCursor.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -44,47 +43,45 @@
 
 namespace fbzz::core {
 
-CursorPolicy Cursor::s_base{};
-bool Cursor::s_osVisible = true;
-bool Cursor::s_windowActive = true;
-bool Cursor::s_suppressed = false;
-bool Cursor::s_clipActive = false;
-bool Cursor::s_hasClipRegion = false;
-float Cursor::s_clipX = 0.0f;
-float Cursor::s_clipY = 0.0f;
-float Cursor::s_clipWidth = 0.0f;
-float Cursor::s_clipHeight = 0.0f;
-CursorShape Cursor::s_shape = CursorShape::Default;
+namespace cursor_detail {
+namespace {
+/// @note プロセス既定のカーソル状態。テストが ScopedCursorContext で差し替えない限りこれが現在になる。
+CursorContext g_defaultContext;
+CursorContext* g_currentContext = &g_defaultContext;
+} // namespace
+
+CursorContext& CurrentCursorContext()
+{
+    return *g_currentContext;
+}
+
+CursorContext* SetCurrentCursorContext(CursorContext* context)
+{
+    CursorContext* const previous = g_currentContext;
+    g_currentContext = context ? context : &g_defaultContext;
+    return previous;
+}
+} // namespace cursor_detail
 
 namespace {
 
-cursor_detail::CursorControlPolicy g_control;
-cursor_detail::LockedMouseMotion g_lockedMouseMotion;
-CursorLockMode g_appliedLock = CursorLockMode::None;
-bool g_targetAvailable = true;
-bool g_recenterPending = true;
-RECT g_appliedClip{};
+using Request = cursor_detail::CursorRequest;
 
-/// @brief 積まれている要求。
-/// @note Cursor は dllexport されたクラスで、std::vector/std::string を静的メンバーに置くと
-/// @note «DLL と利用者で同じアロケーターを共有していること» が前提になるため、要求の実体は
-/// @note この翻訳単位に閉じ、境界を越えるのは値のコピー (CursorRequestInfo) だけにする。
-struct Request {
-    CursorRequestId id = kInvalidCursorRequest;
-    int             priority = 0;
-    CursorPolicy    policy{};
-    std::uint32_t   owner = 0;
-    std::string     label;
-};
+RECT ToRect(const cursor_detail::ScreenRect& rect)
+{
+    return RECT{rect.left, rect.top, rect.right, rect.bottom};
+}
 
-std::vector<Request> g_requests;
-CursorRequestId      g_nextId = 1;
+cursor_detail::ScreenRect FromRect(const RECT& rect)
+{
+    return cursor_detail::ScreenRect{rect.left, rect.top, rect.right, rect.bottom};
+}
 
-/// @note 種類ごとのカーソル画像。未設定 (nullptr) なら OS の既定矢印を使う。
-HCURSOR g_shapeCursors[kCursorShapeCount]{};
-/// @note WM_SETCURSOR が参照するハンドルは g_shapeCursors が所有する。
-HWND g_cursorWindow = nullptr;
-HCURSOR g_appliedCursor = nullptr;
+/// @brief 現在の状態。Cursor の static 関数はここへ転送する。
+cursor_detail::CursorContext& Context()
+{
+    return cursor_detail::CurrentCursorContext();
+}
 
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroycursor 使用中と共有カーソルの破棄制約。
 void DestroyShapeCursor(HCURSOR retired)
@@ -111,7 +108,7 @@ std::size_t ShapeIndex(CursorShape shape)
 const Request* WinningRequest()
 {
     const Request* best = nullptr;
-    for (const Request& r : g_requests)
+    for (const Request& r : Context().requests)
         if (!best || r.priority >= best->priority) {
             best = &r;
         }
@@ -163,7 +160,7 @@ bool ResolveClipRect(bool hasRegion, float rx, float ry, float rw, float rh, REC
 
 void ReleaseClip(bool& clipActive)
 {
-    g_lockedMouseMotion = {};
+    Context().lockedMouseMotion = {};
     // 既に外していれば触らない。ClipCursor(nullptr) は «誰の拘束でも» 外す API なので、
     // 自分が張っていないときに毎フレーム呼ぶと他アプリの拘束まで剥がしてしまう。
     if (!clipActive) {
@@ -172,11 +169,12 @@ void ReleaseClip(bool& clipActive)
     RECT current{};
     // ClipCursor は他のアプリケーションと共有される。後から他の所有者が設定した領域は解除しない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-clipcursor カーソルのクリップ領域を所有するアプリケーションの責務。
-    if (GetClipCursor(&current) && EqualRect(&current, &g_appliedClip)) {
+    const RECT applied = ToRect(Context().appliedClip);
+    if (GetClipCursor(&current) && EqualRect(&current, &applied)) {
         ClipCursor(nullptr);
     }
     clipActive = false;
-    g_appliedLock = CursorLockMode::None;
+    Context().appliedLock = CursorLockMode::None;
 }
 
 /// @note PNG / TGA / BMP から HCURSOR を作る。失敗したら nullptr。
@@ -289,13 +287,13 @@ const char* ToString(CursorShape shape)
 
 void Cursor::SetVisible(bool visible)
 {
-    s_base.visible = visible;
+    Context().base.visible = visible;
     Refresh();
 }
 
 bool Cursor::Effective()
 {
-    return g_control.OwnsGameInput() && s_windowActive && !s_suppressed;
+    return Context().control.OwnsGameInput() && Context().windowActive && !Context().suppressed;
 }
 
 CursorPolicy Cursor::GetRequestedPolicy()
@@ -303,7 +301,7 @@ CursorPolicy Cursor::GetRequestedPolicy()
     if (const Request* winner = WinningRequest()) {
         return winner->policy;
     }
-    return s_base;
+    return Context().base;
 }
 
 CursorPolicy Cursor::GetEffectivePolicy()
@@ -313,54 +311,54 @@ CursorPolicy Cursor::GetEffectivePolicy()
 
 CursorState Cursor::GetState()
 {
-    auto state = g_control.Resolve(GetRequestedPolicy(), s_suppressed, g_targetAvailable);
-    state.effective = {g_appliedLock, s_osVisible};
+    auto state = Context().control.Resolve(GetRequestedPolicy(), Context().suppressed, Context().targetAvailable);
+    state.effective = {Context().appliedLock, Context().osVisible};
     return state;
 }
 
-bool Cursor::IsGameInputOwned() { return g_control.OwnsGameInput(); }
-bool Cursor::CanReadGameInput() { return g_control.OwnsGameInput(); }
+bool Cursor::IsGameInputOwned() { return Context().control.OwnsGameInput(); }
+bool Cursor::CanReadGameInput() { return Context().control.OwnsGameInput(); }
 
-bool Cursor::IsPhysicalInputAllowed() { return g_control.IsPhysicalInputAllowed(); }
+bool Cursor::IsPhysicalInputAllowed() { return Context().control.IsPhysicalInputAllowed(); }
 
 void Cursor::SetPhysicalInputAllowed(bool allowed)
 {
-    const bool wasOwned = g_control.OwnsGameInput();
-    g_control.SetPhysicalInputAllowed(allowed);
+    const bool wasOwned = Context().control.OwnsGameInput();
+    Context().control.SetPhysicalInputAllowed(allowed);
     if (wasOwned && !allowed) {
         input::Input::CancelGameInput();
         input::InputActionMap::ResetRuntime();
         input::Gamepad::StopAllVibration();
     }
-    g_recenterPending = true;
+    Context().recenterPending = true;
     Refresh();
 }
 
 bool Cursor::AcquireGameInput()
 {
-    if (g_control.OwnsGameInput()) {
+    if (Context().control.OwnsGameInput()) {
         return true;
     }
-    if (!g_control.Acquire()) {
+    if (!Context().control.Acquire()) {
         return false;
     }
     input::Input::ConsumeGameInput();
     input::InputActionMap::ResetRuntime();
-    g_recenterPending = true;
+    Context().recenterPending = true;
     Refresh();
     return true;
 }
 
 void Cursor::ReleaseGameInput(CursorSuspendReason reason)
 {
-    const bool wasOwned = g_control.OwnsGameInput();
-    g_control.Release(reason);
+    const bool wasOwned = Context().control.OwnsGameInput();
+    Context().control.Release(reason);
     if (wasOwned) {
         input::Input::CancelGameInput();
         input::InputActionMap::ResetRuntime();
         input::Gamepad::StopAllVibration();
     }
-    g_recenterPending = true;
+    Context().recenterPending = true;
     Refresh();
 }
 
@@ -387,7 +385,7 @@ const char* ToString(CursorSuspendReason reason)
 
 CursorPolicy Cursor::GetBasePolicy()
 {
-    return s_base;
+    return Context().base;
 }
 
 void Cursor::Refresh()
@@ -401,11 +399,11 @@ void Cursor::ApplyVisibility(bool force)
 {
     // 効かせない状況では隠したままにしない。ShowCursor はスレッド単位なので実害は薄いが、
     // 復帰失敗でカーソルが消えたまま残る事故を構造的に潰しておく。
-    const bool wanted = g_control.Resolve(GetRequestedPolicy(), s_suppressed, g_targetAvailable).effective.visible;
-    if (!force && wanted == s_osVisible) {
+    const bool wanted = Context().control.Resolve(GetRequestedPolicy(), Context().suppressed, Context().targetAvailable).effective.visible;
+    if (!force && wanted == Context().osVisible) {
         return;
     }
-    s_osVisible = wanted;
+    Context().osVisible = wanted;
 
     // ShowCursor は内部カウンタ式の API なので目的の表示状態になるまで補正する。Editor と
     // GameView の両方がカーソルを触るため、1 回呼ぶだけでは実表示状態とずれることがある。
@@ -428,10 +426,10 @@ bool Cursor::IsVisible()
 
 void Cursor::SetLockMode(CursorLockMode mode)
 {
-    if (s_base.lockMode != mode) {
-        g_recenterPending = true;
+    if (Context().base.lockMode != mode) {
+        Context().recenterPending = true;
     }
-    s_base.lockMode = mode;
+    Context().base.lockMode = mode;
     Refresh();
 }
 
@@ -442,29 +440,29 @@ CursorLockMode Cursor::GetLockMode()
 
 void Cursor::Apply(const CursorPolicy& policy)
 {
-    if (s_base.lockMode != policy.lockMode) {
-        g_recenterPending = true;
+    if (Context().base.lockMode != policy.lockMode) {
+        Context().recenterPending = true;
     }
-    s_base = policy;
+    Context().base = policy;
     Refresh();
 }
 
 CursorRequestId Cursor::Push(const CursorPolicy& policy, int priority,
                              std::uint32_t owner, const char* label)
 {
-    assert(g_nextId != kInvalidCursorRequest && "Cursor request identity exhausted");
-    if (g_nextId == kInvalidCursorRequest) {
+    assert(Context().nextRequestId != kInvalidCursorRequest && "Cursor request identity exhausted");
+    if (Context().nextRequestId == kInvalidCursorRequest) {
         std::abort();
     }
     Request request{};
-    request.id       = g_nextId++;
+    request.id       = Context().nextRequestId++;
     request.priority = priority;
     request.policy   = policy;
     request.owner    = owner;
     request.label    = label ? label : "";
-    g_requests.push_back(std::move(request));
+    Context().requests.push_back(std::move(request));
     Refresh();
-    return g_requests.back().id;
+    return Context().requests.back().id;
 }
 
 void Cursor::UpdateRequest(CursorRequestId id, const CursorPolicy& policy)
@@ -472,7 +470,7 @@ void Cursor::UpdateRequest(CursorRequestId id, const CursorPolicy& policy)
     if (id == kInvalidCursorRequest) {
         return;
     }
-    for (Request& r : g_requests) {
+    for (Request& r : Context().requests) {
         if (r.id != id) {
             continue;
         }
@@ -490,44 +488,44 @@ void Cursor::Release(CursorRequestId id)
     if (id == kInvalidCursorRequest) {
         return;
     }
-    const auto it = std::find_if(g_requests.begin(), g_requests.end(),
+    const auto it = std::find_if(Context().requests.begin(), Context().requests.end(),
                                  [id](const Request& r) { return r.id == id; });
-    if (it == g_requests.end()) {
+    if (it == Context().requests.end()) {
         return;
     }
-    g_requests.erase(it);
+    Context().requests.erase(it);
     Refresh();
 }
 
 bool Cursor::IsRequestActive(CursorRequestId id)
 {
-    return id != kInvalidCursorRequest && std::any_of(g_requests.begin(), g_requests.end(),
+    return id != kInvalidCursorRequest && std::any_of(Context().requests.begin(), Context().requests.end(),
         [id](const Request& request) { return request.id == id; });
 }
 
 void Cursor::ClearRequests()
 {
-    g_requests.clear();
-    s_base = CursorPolicy{};
-    s_shape = CursorShape::Default;
+    Context().requests.clear();
+    Context().base = CursorPolicy{};
+    Context().shape = CursorShape::Default;
     Refresh();
 }
 
 std::size_t Cursor::GetRequestCount()
 {
-    return g_requests.size();
+    return Context().requests.size();
 }
 
 bool Cursor::GetRequest(std::size_t index, CursorRequestInfo& out)
 {
-    if (index >= g_requests.size()) {
+    if (index >= Context().requests.size()) {
         return false;
     }
 
     // 優先度の高い順・同値なら後から積んだ順。実効値を決めている要求が必ず先頭に来る。
     std::vector<const Request*> sorted;
-    sorted.reserve(g_requests.size());
-    for (const Request& r : g_requests) {
+    sorted.reserve(Context().requests.size());
+    for (const Request& r : Context().requests) {
         sorted.push_back(&r);
     }
     std::stable_sort(sorted.begin(), sorted.end(),
@@ -563,8 +561,8 @@ bool Cursor::SetShapeImage(CursorShape shape, const char* path, float hotspotX, 
         return false;
     }
 
-    const HCURSOR retired = g_shapeCursors[index];
-    g_shapeCursors[index] = created;
+    const HCURSOR retired = Context().shapeCursors[index];
+    Context().shapeCursors[index] = created;
     ApplyShape();
     DestroyShapeCursor(retired);
     return created != nullptr;
@@ -573,8 +571,8 @@ bool Cursor::SetShapeImage(CursorShape shape, const char* path, float hotspotX, 
 void Cursor::ClearShapeImages()
 {
     std::array<HCURSOR, kCursorShapeCount> retired{};
-    std::copy_n(g_shapeCursors, retired.size(), retired.begin());
-    std::fill_n(g_shapeCursors, retired.size(), nullptr);
+    std::copy_n(Context().shapeCursors, retired.size(), retired.begin());
+    std::fill_n(Context().shapeCursors, retired.size(), nullptr);
     ApplyShape();
     for (const HCURSOR cursor : retired) {
         DestroyShapeCursor(cursor);
@@ -583,37 +581,37 @@ void Cursor::ClearShapeImages()
 
 void Cursor::SetShape(CursorShape shape)
 {
-    if (s_shape == shape) {
+    if (Context().shape == shape) {
         return;
     }
-    s_shape = shape;
+    Context().shape = shape;
     ApplyShape();
 }
 
 CursorShape Cursor::GetShape()
 {
-    return s_shape;
+    return Context().shape;
 }
 
 bool cursor_detail::TrySetWindowClientCursor(HWND window)
 {
-    if (!g_appliedCursor || window != g_cursorWindow) {
+    if (!Context().appliedCursor || window != Context().cursorWindow) {
         return false;
     }
-    SetCursor(g_appliedCursor);
+    SetCursor(Context().appliedCursor);
     return true;
 }
 
 void Cursor::ApplyShape()
 {
-    const HCURSOR wanted = Effective() ? g_shapeCursors[ShapeIndex(s_shape)] : nullptr;
-    if (!wanted && !g_appliedCursor) {
+    const HCURSOR wanted = Effective() ? Context().shapeCursors[ShapeIndex(Context().shape)] : nullptr;
+    if (!wanted && !Context().appliedCursor) {
         return;
     }
 
-    const HWND window = wanted ? Application::Get().GetWindow().GetHandle() : g_cursorWindow;
-    g_cursorWindow = wanted ? window : nullptr;
-    g_appliedCursor = window ? wanted : nullptr;
+    const HWND window = wanted ? Application::Get().GetWindow().GetHandle() : Context().cursorWindow;
+    Context().cursorWindow = wanted ? window : nullptr;
+    Context().appliedCursor = window ? wanted : nullptr;
 
     // ポインターが停止中でも、対象のクライアント領域ではゲームの形状変更を即時反映する。
     /// @see https://learn.microsoft.com/en-us/windows/win32/menurc/wm-setcursor クライアント判定と既定処理。
@@ -626,58 +624,58 @@ void Cursor::ApplyShape()
     if (!ScreenToClient(window, &client) || !GetClientRect(window, &bounds) || !PtInRect(&bounds, client)) {
         return;
     }
-    SetCursor(g_appliedCursor ? g_appliedCursor : LoadCursor(nullptr, IDC_ARROW));
+    SetCursor(Context().appliedCursor ? Context().appliedCursor : LoadCursor(nullptr, IDC_ARROW));
 }
 
 void Cursor::SetClipRegion(float x, float y, float width, float height)
 {
-    if (!s_hasClipRegion || s_clipX != x || s_clipY != y || s_clipWidth != width || s_clipHeight != height) {
-        g_recenterPending = true;
+    if (!Context().hasClipRegion || Context().clipX != x || Context().clipY != y || Context().clipWidth != width || Context().clipHeight != height) {
+        Context().recenterPending = true;
     }
-    s_hasClipRegion = true;
-    s_clipX      = x;
-    s_clipY      = y;
-    s_clipWidth  = width;
-    s_clipHeight = height;
+    Context().hasClipRegion = true;
+    Context().clipX      = x;
+    Context().clipY      = y;
+    Context().clipWidth  = width;
+    Context().clipHeight = height;
 }
 
 void Cursor::ClearClipRegion()
 {
-    if (s_hasClipRegion) {
-        g_recenterPending = true;
+    if (Context().hasClipRegion) {
+        Context().recenterPending = true;
     }
-    s_hasClipRegion = false;
+    Context().hasClipRegion = false;
 }
 
 void Cursor::SetWindowActive(bool active)
 {
-    if (s_windowActive == active) {
+    if (Context().windowActive == active) {
         return;
     }
-    s_windowActive = active;
-    g_control.SetWindowActive(active);
+    Context().windowActive = active;
+    Context().control.SetWindowActive(active);
     if (!active) {
         input::Input::ResetNativeState();
         input::InputActionMap::ResetRuntime();
         input::Gamepad::StopAllVibration();
     }
-    g_recenterPending = true;
+    Context().recenterPending = true;
     Refresh();
 }
 
 void Cursor::SetSuppressed(bool suppressed)
 {
-    if (s_suppressed == suppressed) {
+    if (Context().suppressed == suppressed) {
         return;
     }
-    s_suppressed = suppressed;
-    g_recenterPending = true;
+    Context().suppressed = suppressed;
+    Context().recenterPending = true;
     Refresh();
 }
 
 bool Cursor::IsSuppressed()
 {
-    return s_suppressed;
+    return Context().suppressed;
 }
 
 namespace {
@@ -689,7 +687,7 @@ bool RecenterLockedCursor(const RECT& clip, bool sampleMovement)
     const int centerY = (clip.top + clip.bottom) / 2;
     math::Vector2 delta{};
     POINT position{};
-    const auto relative = g_lockedMouseMotion.Take();
+    const auto relative = Context().lockedMouseMotion.Take();
     if (sampleMovement) {
         if (relative) {
             delta = *relative;
@@ -710,64 +708,65 @@ bool RecenterLockedCursor(const RECT& clip, bool sampleMovement)
 
 void cursor_detail::HandleRelativeMouseMotion(int x, int y)
 {
-    if (g_appliedLock == CursorLockMode::Locked && !g_recenterPending) {
-        g_lockedMouseMotion.Add(x, y);
+    if (Context().appliedLock == CursorLockMode::Locked && !Context().recenterPending) {
+        Context().lockedMouseMotion.Add(x, y);
     }
 }
 
 void Cursor::SampleLockedMouseDelta()
 {
-    if (g_appliedLock != CursorLockMode::Locked || g_recenterPending || !Effective()) {
+    if (Context().appliedLock != CursorLockMode::Locked || Context().recenterPending || !Effective()) {
         return;
     }
-    g_recenterPending = !RecenterLockedCursor(g_appliedClip, true);
+    Context().recenterPending = !RecenterLockedCursor(ToRect(Context().appliedClip), true);
 }
 
 void Cursor::ApplyLock()
 {
     const CursorLockMode lockMode = GetRequestedPolicy().lockMode;
-    g_targetAvailable = true;
+    Context().targetAvailable = true;
     if (!Effective() || lockMode == CursorLockMode::None) {
-        ReleaseClip(s_clipActive);
-        g_appliedLock = CursorLockMode::None;
-        g_recenterPending = true;
+        ReleaseClip(Context().clipActive);
+        Context().appliedLock = CursorLockMode::None;
+        Context().recenterPending = true;
         ApplyVisibility();
         return;
     }
 
     RECT clipRect{};
-    if (!ResolveClipRect(s_hasClipRegion, s_clipX, s_clipY, s_clipWidth, s_clipHeight, clipRect)) {
-        ReleaseClip(s_clipActive);
-        g_targetAvailable = false;
-        g_recenterPending = true;
+    if (!ResolveClipRect(Context().hasClipRegion, Context().clipX, Context().clipY, Context().clipWidth, Context().clipHeight, clipRect)) {
+        ReleaseClip(Context().clipActive);
+        Context().targetAvailable = false;
+        Context().recenterPending = true;
         ApplyVisibility();
         return;
     }
 
-    const bool modeChanged = g_appliedLock != lockMode || !EqualRect(&clipRect, &g_appliedClip);
+    const RECT previousClip = ToRect(Context().appliedClip);
+    const bool modeChanged = Context().appliedLock != lockMode || !EqualRect(&clipRect, &previousClip);
     if (modeChanged) {
-        g_lockedMouseMotion = {};
+        Context().lockedMouseMotion = {};
     }
     if (!ClipCursor(&clipRect)) {
-        ReleaseClip(s_clipActive);
-        g_targetAvailable = false;
-        g_recenterPending = true;
+        ReleaseClip(Context().clipActive);
+        Context().targetAvailable = false;
+        Context().recenterPending = true;
         ApplyVisibility();
         return;
     }
-    g_appliedClip = clipRect;
-    s_clipActive = true;
-    g_appliedLock = lockMode;
+    Context().appliedClip = FromRect(clipRect);
+    Context().clipActive = true;
+    Context().appliedLock = lockMode;
 
-    if (lockMode == CursorLockMode::Locked && (modeChanged || g_recenterPending)) {
+    if (lockMode == CursorLockMode::Locked && (modeChanged || Context().recenterPending)) {
         if (!RecenterLockedCursor(clipRect, false)) {
-            ReleaseClip(s_clipActive);
-            g_targetAvailable = false;
-            g_recenterPending = true;
+            ReleaseClip(Context().clipActive);
+            Context().targetAvailable = false;
+            Context().recenterPending = true;
             ApplyVisibility();
             return;
         }
-        g_recenterPending = false;
+        Context().recenterPending = false;
     }
     ApplyVisibility();
 }
@@ -777,15 +776,15 @@ void Cursor::ResetForEditor()
     // 安全復元なので、追跡している状態が実際とずれていても必ず表示へ戻す。
     // ここが «カーソルが消えたまま帰ってこない» の最後の砦。要求そのものを畳むので、
     // 一時的な取り上げ (SetSuppressed) とは別物。Play の終了時にだけ呼ぶこと。
-    g_control.Release(CursorSuspendReason::NOT_PLAYING);
+    Context().control.Release(CursorSuspendReason::NOT_PLAYING);
     input::Input::CancelGameInput();
     input::InputActionMap::ResetRuntime();
     input::Gamepad::StopAllVibration();
-    g_recenterPending = true;
-    s_suppressed = false;
-    g_requests.clear();
-    s_base = CursorPolicy{};
-    s_shape = CursorShape::Default;
+    Context().recenterPending = true;
+    Context().suppressed = false;
+    Context().requests.clear();
+    Context().base = CursorPolicy{};
+    Context().shape = CursorShape::Default;
     ClearShapeImages();
     ClearClipRegion();
     ApplyLock();

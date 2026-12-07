@@ -4,16 +4,15 @@
 /// @date    2026-05-21
 /// @note /// Window の Win32 メッセージから現在状態を更新し、Update で前フレーム状態を保存する。
 /// @note KeyDown は 1 フレームだけ true になる。
+/// @note 状態は input_detail::InputState にあり、static 関数は現在の InputState へ転送する入口。
 #pragma once
 #include <Engine/Api.hpp>
 #include "KeyCode.hpp"
 #include "Math/LinearAlgebra/Vector2.hpp"
 
-#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 namespace fbzz::core { struct Cursor; class Window; }
 namespace fbzz::scene { struct ScriptInputProxy; }
@@ -100,32 +99,11 @@ private:
     FBZZ_ENGINE_API static math::Vector2 GameMouseDelta();
     FBZZ_ENGINE_API static math::Vector2 GameMousePosition();
     FBZZ_ENGINE_API static float GameMouseScrollDelta();
-    static std::array<bool, 256> s_previousPhysicalKeys;
-    static std::array<bool, 3> s_previousPhysicalMouseButtons;
-    FBZZ_ENGINE_API static std::string s_gameTextInput;
-    static std::array<bool, 256> s_previousInjectedKeys;
-    static std::array<bool, 3> s_previousInjectedMouseButtons;
-    FBZZ_ENGINE_API static math::Vector2 s_injectedMouseDelta;
-    FBZZ_ENGINE_API static math::Vector2 s_injectedMousePosition;
-    FBZZ_ENGINE_API static float s_injectedMouseScroll;
-    FBZZ_ENGINE_API static bool s_hasInjectedMouseDelta;
-    FBZZ_ENGINE_API static bool s_hasInjectedMousePosition;
+    /// @note 注入済みで未消化のキーがあるか。ゲーム入力の消費判定が使う。
+    FBZZ_ENGINE_API static bool InjectedKeyPending(KeyCode key);
+    FBZZ_ENGINE_API static bool InjectedMouseButtonHeld(int button);
+    /// @note 状態は input_detail::InputState (src/Input/InputState.hpp) が持ち、この型は状態を持たない。
     static constexpr int KEY_COUNT = 256;
-
-    static std::array<bool, KEY_COUNT> s_current;
-    static std::array<bool, KEY_COUNT> s_previous;
-    static std::array<bool, 3>         s_mouseCurrent;
-    static std::array<bool, 3>         s_mousePrevious;
-    FBZZ_ENGINE_API static math::Vector2               s_mousePos;
-    FBZZ_ENGINE_API static math::Vector2               s_prevMousePos;
-    FBZZ_ENGINE_API static math::Vector2               s_overrideMouseDelta;
-    FBZZ_ENGINE_API static float                       s_scrollDelta;
-    FBZZ_ENGINE_API static bool                        s_hasOverrideMouseDelta;
-    static std::array<bool, KEY_COUNT> s_injectedKeys;
-    static std::array<bool, 3>         s_injectedMouseButtons;
-    static std::unordered_map<std::string, float> s_virtualAxes;
-    static std::unordered_map<std::string, bool> s_virtualButtons;
-    FBZZ_ENGINE_API static std::string s_textInput;
 };
 
 } // namespace fbzz::input

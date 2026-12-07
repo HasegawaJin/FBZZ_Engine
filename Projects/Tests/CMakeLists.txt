@@ -218,6 +218,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Texture/TextureMipmapTests.cpp
         Engine/Auto/Asset/Texture/TexDescSerializerRoundTripTests.cpp
         Engine/Auto/Asset/Animation/SequenceAssetRoundTripTests.cpp
+        Engine/Auto/Serialization/ReflectorFieldsTests.cpp
         Engine/Auto/Serialization/TomlReflectorTypeMismatchTests.cpp
         Engine/Auto/Asset/Naming/EnumNameTableTests.cpp
         Engine/Auto/Asset/Streaming/AssetStreamingIntegrationTests.cpp
@@ -292,6 +293,8 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Format/FzAssetFormatTests.cpp
         Engine/Auto/Input/InputActionMapTests.cpp
         Engine/Auto/Core/Platform/CursorControlPolicyTests.cpp
+        Engine/Auto/Core/Platform/CursorContextTests.cpp
+        Engine/Auto/Input/InputStateTests.cpp
         Engine/Auto/Scene/UI/UIInputPolicyTests.cpp
         Engine/Auto/Rendering/Pipeline/RenderPipelineAssetTests.cpp
         Engine/Auto/Scene/Systems/Physics/JointComponentTests.cpp
@@ -436,6 +439,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Asset/Storage/AssetDirtyRegistryTests.cpp
     Editor/Auto/Op/HotkeyManagerTests.cpp
     Editor/Auto/Op/EditorEnumNameTableTests.cpp
+    Editor/Auto/App/EditorRequestQueueTests.cpp
     Editor/Auto/BuildPipeline/BuildOutputTests.cpp
     Editor/Auto/Inspector/Widgets/PropertyControlsTests.cpp
     Editor/Auto/Panels/EditorPanelToolbarTests.cpp
@@ -648,6 +652,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Geometry/SurfacePatchMorphTests.cpp
         Graphics/Auto/Lighting/ProbeCaptureBudgetTests.cpp
         Graphics/Auto/Pipeline/ConstantBufferLayoutTests.cpp
+        Graphics/Auto/Pipeline/PipelineRequestTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
         Graphics/Auto/RayTracing/RayGameContractTests.cpp
@@ -658,6 +663,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/RayTracing/RaySceneBuilderTests.cpp
         Graphics/Auto/Resources/DX12UploadArenaSizingTests.cpp
         Graphics/Auto/Resources/DeferredDirtySetTests.cpp
+        Graphics/Auto/Resources/ResourceOwnerLifetimeTests.cpp
         Graphics/Auto/Standalone/GraphicsStandaloneCpuTests.cpp
         Graphics/Auto/Threading/RenderThreadTests.cpp
         Graphics/Auto/Water/WaterFarRenderPassTests.cpp

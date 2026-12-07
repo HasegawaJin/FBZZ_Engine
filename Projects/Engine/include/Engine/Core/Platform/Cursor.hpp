@@ -203,18 +203,7 @@ private:
 
     /// @brief OS へ効かせてよいか。ウィンドウが非アクティブでも Editor が取り上げていても効かせない。
     [[nodiscard]] FBZZ_ENGINE_API static bool Effective();
-
-    FBZZ_ENGINE_API static CursorPolicy s_base;
-    FBZZ_ENGINE_API static bool s_osVisible;
-    FBZZ_ENGINE_API static bool s_windowActive;
-    FBZZ_ENGINE_API static bool s_suppressed;
-    FBZZ_ENGINE_API static bool s_clipActive;
-    FBZZ_ENGINE_API static bool s_hasClipRegion;
-    FBZZ_ENGINE_API static float s_clipX;
-    FBZZ_ENGINE_API static float s_clipY;
-    FBZZ_ENGINE_API static float s_clipWidth;
-    FBZZ_ENGINE_API static float s_clipHeight;
-    FBZZ_ENGINE_API static CursorShape s_shape;
+    /// @note 可変状態は cursor_detail::CursorContext (src/Core/Platform/CursorContext.hpp) が持ち、この型は状態を持たない。
 };
 
 } // namespace fbzz::core

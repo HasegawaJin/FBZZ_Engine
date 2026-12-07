@@ -7,7 +7,7 @@
 #include "Engine/Input/Input.hpp"
 #include "Engine/Input/Gamepad.hpp"
 #include <Engine/Core/Platform/Cursor.hpp>
-#include "GameInputConsumption.hpp"
+#include "InputState.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +20,14 @@
 #include <windowsx.h>
 
 namespace fbzz::input {
+
+namespace {
+/// @brief 現在の入力状態。static API はここへ転送する。
+input_detail::InputState& State()
+{
+    return input_detail::CurrentInputState();
+}
+} // namespace
 
 /// @note KeyCode.hpp は <Windows.h> を引かないため、VK_* との一致は Win32 を見る
 /// @note この翻訳単位で検証する。KeyCode に値を足したらここにも 1 行足す。
@@ -62,36 +70,28 @@ static_assert(Matches(KeyCode::MouseMiddle, VK_MBUTTON));
 static_assert(std::is_same_v<UINT, unsigned int>);
 static_assert(std::is_same_v<WPARAM, std::uintptr_t>);
 
-std::array<bool, Input::KEY_COUNT> Input::s_current      = {};
-std::array<bool, Input::KEY_COUNT> Input::s_previous     = {};
-std::array<bool, 3>                Input::s_mouseCurrent  = {};
-std::array<bool, 3>                Input::s_mousePrevious = {};
-math::Vector2                      Input::s_mousePos      = {};
-math::Vector2                      Input::s_prevMousePos  = {};
-math::Vector2                      Input::s_overrideMouseDelta = {};
-float                              Input::s_scrollDelta   = 0.0f;
-bool                               Input::s_hasOverrideMouseDelta = false;
-std::array<bool, Input::KEY_COUNT> Input::s_injectedKeys = {};
-std::array<bool, 3>                Input::s_injectedMouseButtons = {};
-std::unordered_map<std::string, float> Input::s_virtualAxes;
-std::unordered_map<std::string, bool> Input::s_virtualButtons;
-std::string Input::s_textInput;
-std::array<bool, 256> Input::s_previousPhysicalKeys{};
-std::array<bool, 3> Input::s_previousPhysicalMouseButtons{};
-std::string Input::s_gameTextInput;
-std::array<bool, 256> Input::s_previousInjectedKeys{};
-std::array<bool, 3> Input::s_previousInjectedMouseButtons{};
-math::Vector2 Input::s_injectedMouseDelta{};
-math::Vector2 Input::s_injectedMousePosition{};
-float Input::s_injectedMouseScroll = 0.0f;
-bool Input::s_hasInjectedMouseDelta = false;
-bool Input::s_hasInjectedMousePosition = false;
-
 namespace input_detail {
+namespace {
+/// @note プロセス既定の入力状態。テストが ScopedInputState で差し替えない限りこれが現在になる。
+InputState g_defaultState;
+InputState* g_currentState = &g_defaultState;
+} // namespace
+
+InputState& CurrentInputState()
+{
+    return *g_currentState;
+}
+
+InputState* SetCurrentInputState(InputState* state)
+{
+    InputState* const previous = g_currentState;
+    g_currentState = state ? state : &g_defaultState;
+    return previous;
+}
+
 GameInputConsumption& GameInputConsumptionState()
 {
-    static GameInputConsumption state;
-    return state;
+    return CurrentInputState().consumption;
 }
 } // namespace input_detail
 
@@ -106,11 +106,11 @@ void Input::ConsumeGameInput()
 {
     auto& consumed = input_detail::GameInputConsumptionState();
     consumed.CancelInteractions();
-    for (std::size_t key = 0; key < s_current.size(); ++key) {
-        consumed.BlockKey(key, s_current[key] || s_previous[key] || s_injectedKeys[key]);
+    for (std::size_t key = 0; key < State().current.size(); ++key) {
+        consumed.BlockKey(key, State().current[key] || State().previous[key] || State().injectedKeys[key]);
     }
-    for (std::size_t button = 0; button < s_mouseCurrent.size(); ++button) {
-        consumed.BlockMouse(button, s_mouseCurrent[button] || s_mousePrevious[button] || s_injectedMouseButtons[button]);
+    for (std::size_t button = 0; button < State().mouseCurrent.size(); ++button) {
+        consumed.BlockMouse(button, State().mouseCurrent[button] || State().mousePrevious[button] || State().injectedMouseButtons[button]);
     }
     for (int pad = 0; pad < Gamepad::MAX_PADS; ++pad) {
         for (std::size_t button = 0; button < input_detail::GameInputConsumption::PAD_BUTTON_COUNT; ++button) {
@@ -126,28 +126,39 @@ void Input::ConsumeGameInput()
 void Input::CancelGameInput()
 {
     input_detail::GameInputConsumptionState().CancelInteractions();
-    s_gameTextInput.clear();
+    State().gameTextInput.clear();
 }
 
 std::string_view Input::GameTextInput()
 {
     return core::Cursor::CanReadGameInput() && !input_detail::GameInputConsumptionState().MotionBlocked()
-        ? std::string_view{s_gameTextInput} : std::string_view{};
+        ? std::string_view{State().gameTextInput} : std::string_view{};
+}
+
+bool Input::InjectedKeyPending(KeyCode key)
+{
+    const auto index = static_cast<std::size_t>(key);
+    return index < KEY_COUNT && (State().injectedKeys[index] || State().previousInjectedKeys[index]);
+}
+
+bool Input::InjectedMouseButtonHeld(int button)
+{
+    return button >= 0 && button < 3 && State().injectedMouseButtons[button];
 }
 
 bool Input::PhysicalKeyHeld(KeyCode key)
 {
     const auto index = static_cast<std::size_t>(key);
-    return index < KEY_COUNT && s_current[index];
+    return index < KEY_COUNT && State().current[index];
 }
 bool Input::PhysicalKeyDown(KeyCode key)
 {
     const auto index = static_cast<std::size_t>(key);
-    return index < KEY_COUNT && s_current[index] && !s_previousPhysicalKeys[index];
+    return index < KEY_COUNT && State().current[index] && !State().previousPhysicalKeys[index];
 }
 bool Input::PhysicalMouseButtonDown(int button)
 {
-    return button >= 0 && button < 3 && s_mouseCurrent[button] && !s_previousPhysicalMouseButtons[button];
+    return button >= 0 && button < 3 && State().mouseCurrent[button] && !State().previousPhysicalMouseButtons[button];
 }
 
 void Input::Init()
@@ -158,30 +169,30 @@ void Input::Init()
 void Input::Reset()
 {
     input_detail::GameInputConsumptionState().Clear();
-    s_previousPhysicalKeys.fill(false);
-    s_previousPhysicalMouseButtons.fill(false);
-    s_previousInjectedKeys.fill(false);
-    s_previousInjectedMouseButtons.fill(false);
-    s_injectedMouseDelta = {};
-    s_injectedMousePosition = {};
-    s_injectedMouseScroll = 0.0f;
-    s_hasInjectedMouseDelta = false;
-    s_hasInjectedMousePosition = false;
-    s_current.fill(false);
-    s_previous.fill(false);
-    s_mouseCurrent.fill(false);
-    s_mousePrevious.fill(false);
-    s_mousePos     = {};
-    s_prevMousePos = {};
-    s_overrideMouseDelta = {};
-    s_scrollDelta  = 0.0f;
-    s_hasOverrideMouseDelta = false;
-    s_injectedKeys.fill(false);
-    s_injectedMouseButtons.fill(false);
-    s_virtualAxes.clear();
-    s_virtualButtons.clear();
-    s_textInput.clear();
-    s_gameTextInput.clear();
+    State().previousPhysicalKeys.fill(false);
+    State().previousPhysicalMouseButtons.fill(false);
+    State().previousInjectedKeys.fill(false);
+    State().previousInjectedMouseButtons.fill(false);
+    State().injectedMouseDelta = {};
+    State().injectedMousePosition = {};
+    State().injectedMouseScroll = 0.0f;
+    State().hasInjectedMouseDelta = false;
+    State().hasInjectedMousePosition = false;
+    State().current.fill(false);
+    State().previous.fill(false);
+    State().mouseCurrent.fill(false);
+    State().mousePrevious.fill(false);
+    State().mousePos     = {};
+    State().prevMousePos = {};
+    State().overrideMouseDelta = {};
+    State().scrollDelta  = 0.0f;
+    State().hasOverrideMouseDelta = false;
+    State().injectedKeys.fill(false);
+    State().injectedMouseButtons.fill(false);
+    State().virtualAxes.clear();
+    State().virtualButtons.clear();
+    State().textInput.clear();
+    State().gameTextInput.clear();
 
     // ゲームパッドの押下状態も一緒に落とす。Play モードの開始・終了で Input だけリセットすると、
     // パッドのボタンが押されたままの状態で持ち越され、Play 開始直後に意図しない入力が発火する。
@@ -190,18 +201,18 @@ void Input::Reset()
 
 void Input::ResetNativeState()
 {
-    s_previousPhysicalKeys.fill(false);
-    s_previousPhysicalMouseButtons.fill(false);
-    s_current.fill(false);
-    s_mouseCurrent.fill(false);
-    s_previous.fill(false);
-    s_mousePrevious.fill(false);
-    s_prevMousePos = s_mousePos;
-    s_overrideMouseDelta = {};
-    s_scrollDelta = s_injectedMouseScroll;
-    s_hasOverrideMouseDelta = false;
-    s_textInput.clear();
-    s_gameTextInput.clear();
+    State().previousPhysicalKeys.fill(false);
+    State().previousPhysicalMouseButtons.fill(false);
+    State().current.fill(false);
+    State().mouseCurrent.fill(false);
+    State().previous.fill(false);
+    State().mousePrevious.fill(false);
+    State().prevMousePos = State().mousePos;
+    State().overrideMouseDelta = {};
+    State().scrollDelta = State().injectedMouseScroll;
+    State().hasOverrideMouseDelta = false;
+    State().textInput.clear();
+    State().gameTextInput.clear();
     input_detail::GameInputConsumptionState().Clear();
     Gamepad::Reset();
 }
@@ -212,7 +223,7 @@ bool Input::GameKeyHeld(KeyCode key)
     if (index >= KEY_COUNT) {
         return false;
     }
-    return input_detail::GameInputConsumption::ResolveButton(s_current[index], s_injectedKeys[index],
+    return input_detail::GameInputConsumption::ResolveButton(State().current[index], State().injectedKeys[index],
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().KeyBlocked(index));
 }
 bool Input::GameKeyDown(KeyCode key)
@@ -221,7 +232,7 @@ bool Input::GameKeyDown(KeyCode key)
     if (index >= KEY_COUNT) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(s_previous[index], s_previousInjectedKeys[index],
+    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().previous[index], State().previousInjectedKeys[index],
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().KeyBlocked(index));
     return GameKeyHeld(key) && !previous;
 }
@@ -231,7 +242,7 @@ bool Input::GameKeyUp(KeyCode key)
     if (index >= KEY_COUNT) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(s_previous[index], s_previousInjectedKeys[index],
+    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().previous[index], State().previousInjectedKeys[index],
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().KeyBlocked(index));
     return !GameKeyHeld(key) && previous;
 }
@@ -240,7 +251,7 @@ bool Input::GameMouseButton(int button)
     if (button < 0 || button >= 3) {
         return false;
     }
-    return input_detail::GameInputConsumption::ResolveButton(s_mouseCurrent[button], s_injectedMouseButtons[button],
+    return input_detail::GameInputConsumption::ResolveButton(State().mouseCurrent[button], State().injectedMouseButtons[button],
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
 }
 bool Input::GameMouseButtonDown(int button)
@@ -248,7 +259,7 @@ bool Input::GameMouseButtonDown(int button)
     if (button < 0 || button >= 3) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(s_mousePrevious[button], s_previousInjectedMouseButtons[button],
+    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().mousePrevious[button], State().previousInjectedMouseButtons[button],
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
     return GameMouseButton(button) && !previous;
 }
@@ -257,28 +268,28 @@ bool Input::GameMouseButtonUp(int button)
     if (button < 0 || button >= 3) {
         return false;
     }
-    const bool previous = input_detail::GameInputConsumption::ResolveButton(s_mousePrevious[button], s_previousInjectedMouseButtons[button],
+    const bool previous = input_detail::GameInputConsumption::ResolveButton(State().mousePrevious[button], State().previousInjectedMouseButtons[button],
         core::Cursor::CanReadGameInput(), input_detail::GameInputConsumptionState().MouseBlocked(button));
     return !GameMouseButton(button) && previous;
 }
 math::Vector2 Input::GameMouseDelta()
 {
-    if (s_hasInjectedMouseDelta) {
-        return s_injectedMouseDelta;
+    if (State().hasInjectedMouseDelta) {
+        return State().injectedMouseDelta;
     }
     return core::Cursor::CanReadGameInput() && !input_detail::GameInputConsumptionState().MotionBlocked() ? MouseDelta() : math::Vector2{};
 }
 math::Vector2 Input::GameMousePosition()
 {
-    if (!core::Cursor::CanReadGameInput() && s_hasInjectedMousePosition) {
-        return s_injectedMousePosition;
+    if (!core::Cursor::CanReadGameInput() && State().hasInjectedMousePosition) {
+        return State().injectedMousePosition;
     }
     return core::Cursor::CanReadGameInput() ? MousePosition() : math::Vector2{};
 }
 float Input::GameMouseScrollDelta()
 {
-    return s_injectedMouseScroll + (core::Cursor::CanReadGameInput() && !input_detail::GameInputConsumptionState().MotionBlocked()
-        ? s_scrollDelta - s_injectedMouseScroll : 0.0f);
+    return State().injectedMouseScroll + (core::Cursor::CanReadGameInput() && !input_detail::GameInputConsumptionState().MotionBlocked()
+        ? State().scrollDelta - State().injectedMouseScroll : 0.0f);
 }
 
 void Input::Update()
@@ -286,11 +297,11 @@ void Input::Update()
     auto& consumed = input_detail::GameInputConsumptionState();
     consumed.BeginFrame();
     // ポーリング前の生の状態を確認し、操作を離したフレームも消費の対象に含める。
-    for (std::size_t key = 0; key < s_current.size(); ++key) {
-        consumed.ReleaseKey(key, s_current[key] || s_injectedKeys[key]);
+    for (std::size_t key = 0; key < State().current.size(); ++key) {
+        consumed.ReleaseKey(key, State().current[key] || State().injectedKeys[key]);
     }
-    for (std::size_t button = 0; button < s_mouseCurrent.size(); ++button) {
-        consumed.ReleaseMouse(button, s_mouseCurrent[button] || s_injectedMouseButtons[button]);
+    for (std::size_t button = 0; button < State().mouseCurrent.size(); ++button) {
+        consumed.ReleaseMouse(button, State().mouseCurrent[button] || State().injectedMouseButtons[button]);
     }
     for (int pad = 0; pad < Gamepad::MAX_PADS; ++pad) {
         for (std::size_t button = 0; button < input_detail::GameInputConsumption::PAD_BUTTON_COUNT; ++button) {
@@ -306,54 +317,54 @@ void Input::Update()
     Gamepad::Update();
 
     // 物理入力とAI注入を合成した値を前フレームへ保存し、注入でもDown/Upを正しく生成する。
-    for (size_t index = 0; index < s_current.size(); ++index) {
-        s_previousPhysicalKeys[index] = s_current[index];
-        s_previousInjectedKeys[index] = s_injectedKeys[index];
-        s_previous[index] = s_current[index] || s_injectedKeys[index];
+    for (size_t index = 0; index < State().current.size(); ++index) {
+        State().previousPhysicalKeys[index] = State().current[index];
+        State().previousInjectedKeys[index] = State().injectedKeys[index];
+        State().previous[index] = State().current[index] || State().injectedKeys[index];
     }
-    for (size_t index = 0; index < s_mouseCurrent.size(); ++index) {
-        s_previousPhysicalMouseButtons[index] = s_mouseCurrent[index];
-        s_previousInjectedMouseButtons[index] = s_injectedMouseButtons[index];
-        s_mousePrevious[index] = s_mouseCurrent[index] || s_injectedMouseButtons[index];
+    for (size_t index = 0; index < State().mouseCurrent.size(); ++index) {
+        State().previousPhysicalMouseButtons[index] = State().mouseCurrent[index];
+        State().previousInjectedMouseButtons[index] = State().injectedMouseButtons[index];
+        State().mousePrevious[index] = State().mouseCurrent[index] || State().injectedMouseButtons[index];
     }
-    s_injectedMouseDelta = {};
-    s_injectedMouseScroll = 0.0f;
-    s_hasInjectedMouseDelta = false;
-    s_prevMousePos  = s_mousePos;
-    s_overrideMouseDelta = {};
-    s_scrollDelta   = 0.0f;
-    s_hasOverrideMouseDelta = false;
-    s_textInput.clear();
-    s_gameTextInput.clear();
+    State().injectedMouseDelta = {};
+    State().injectedMouseScroll = 0.0f;
+    State().hasInjectedMouseDelta = false;
+    State().prevMousePos  = State().mousePos;
+    State().overrideMouseDelta = {};
+    State().scrollDelta   = 0.0f;
+    State().hasOverrideMouseDelta = false;
+    State().textInput.clear();
+    State().gameTextInput.clear();
 }
 
 bool Input::KeyDown(KeyCode key)
 {
     const int k = static_cast<int>(key);
-    return (s_current[k] || s_injectedKeys[k]) && !s_previous[k];
+    return (State().current[k] || State().injectedKeys[k]) && !State().previous[k];
 }
 
 bool Input::KeyHeld(KeyCode key)
 {
     const int k = static_cast<int>(key);
-    return s_current[k] || s_injectedKeys[k];
+    return State().current[k] || State().injectedKeys[k];
 }
 
-bool Input::MouseButton    (int button) { return  s_mouseCurrent[button] || s_injectedMouseButtons[button]; }
+bool Input::MouseButton    (int button) { return  State().mouseCurrent[button] || State().injectedMouseButtons[button]; }
 
-math::Vector2 Input::MousePosition() { return s_mousePos; }
+math::Vector2 Input::MousePosition() { return State().mousePos; }
 math::Vector2 Input::MouseDelta()
 {
-    if (s_hasOverrideMouseDelta) {
-        return s_overrideMouseDelta;
+    if (State().hasOverrideMouseDelta) {
+        return State().overrideMouseDelta;
     }
-    return { s_mousePos.x - s_prevMousePos.x, s_mousePos.y - s_prevMousePos.y };
+    return { State().mousePos.x - State().prevMousePos.x, State().mousePos.y - State().prevMousePos.y };
 }
 
 void Input::OverrideMouseDelta(const math::Vector2& delta)
 {
-    s_overrideMouseDelta = delta;
-    s_hasOverrideMouseDelta = true;
+    State().overrideMouseDelta = delta;
+    State().hasOverrideMouseDelta = true;
 }
 
 void Input::HandleKeyMessage(unsigned int msg, std::uintptr_t wParam)
@@ -361,20 +372,20 @@ void Input::HandleKeyMessage(unsigned int msg, std::uintptr_t wParam)
     if (wParam >= static_cast<std::uintptr_t>(KEY_COUNT)) {
         return;
     }
-    s_current[wParam] = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
+    State().current[wParam] = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN);
 }
 
 void Input::HandleMouseMove(int x, int y)
 {
-    s_mousePos = { static_cast<float>(x), static_cast<float>(y) };
+    State().mousePos = { static_cast<float>(x), static_cast<float>(y) };
 }
 
 float Input::MouseScrollDelta()
 {
-    return s_scrollDelta;
+    return State().scrollDelta;
 }
 
-void Input::HandleMouseScroll(float delta) { s_scrollDelta += delta; }
+void Input::HandleMouseScroll(float delta) { State().scrollDelta += delta; }
 
 void Input::HandleTextInput(wchar_t character)
 {
@@ -390,9 +401,9 @@ void Input::HandleTextInput(wchar_t character, std::uint32_t physicalKey)
         return;
     }
     if (character == L'\b') {
-        s_textInput.push_back('\b');
+        State().textInput.push_back('\b');
         if (gameText) {
-            s_gameTextInput.push_back('\b');
+            State().gameTextInput.push_back('\b');
         }
         return;
     }
@@ -401,28 +412,28 @@ void Input::HandleTextInput(wchar_t character, std::uint32_t physicalKey)
     const int count = WideCharToMultiByte(CP_UTF8, 0, &character, 1, buffer,
                                            static_cast<int>(sizeof(buffer)), nullptr, nullptr);
     if (count > 0) {
-        s_textInput.append(buffer, static_cast<size_t>(count));
+        State().textInput.append(buffer, static_cast<size_t>(count));
         if (gameText) {
-            s_gameTextInput.append(buffer, static_cast<size_t>(count));
+            State().gameTextInput.append(buffer, static_cast<size_t>(count));
         }
     }
 }
 
 std::string_view Input::TextInput()
 {
-    return s_textInput;
+    return State().textInput;
 }
 
 void Input::HandleMouseButton(unsigned int msg)
 {
     switch (msg)
     {
-    case WM_LBUTTONDOWN: s_mouseCurrent[0] = true;  s_current[VK_LBUTTON] = true;  break;
-    case WM_LBUTTONUP:   s_mouseCurrent[0] = false; s_current[VK_LBUTTON] = false; break;
-    case WM_RBUTTONDOWN: s_mouseCurrent[1] = true;  s_current[VK_RBUTTON] = true;  break;
-    case WM_RBUTTONUP:   s_mouseCurrent[1] = false; s_current[VK_RBUTTON] = false; break;
-    case WM_MBUTTONDOWN: s_mouseCurrent[2] = true;  s_current[VK_MBUTTON] = true;  break;
-    case WM_MBUTTONUP:   s_mouseCurrent[2] = false; s_current[VK_MBUTTON] = false; break;
+    case WM_LBUTTONDOWN: State().mouseCurrent[0] = true;  State().current[VK_LBUTTON] = true;  break;
+    case WM_LBUTTONUP:   State().mouseCurrent[0] = false; State().current[VK_LBUTTON] = false; break;
+    case WM_RBUTTONDOWN: State().mouseCurrent[1] = true;  State().current[VK_RBUTTON] = true;  break;
+    case WM_RBUTTONUP:   State().mouseCurrent[1] = false; State().current[VK_RBUTTON] = false; break;
+    case WM_MBUTTONDOWN: State().mouseCurrent[2] = true;  State().current[VK_MBUTTON] = true;  break;
+    case WM_MBUTTONUP:   State().mouseCurrent[2] = false; State().current[VK_MBUTTON] = false; break;
     }
 }
 
@@ -431,39 +442,39 @@ bool Input::InjectKey(uint32_t virtualKey, bool pressed)
     if (virtualKey >= static_cast<uint32_t>(KEY_COUNT)) {
         return false;
     }
-    s_injectedKeys[virtualKey] = pressed;
+    State().injectedKeys[virtualKey] = pressed;
     return true;
 }
 
 bool Input::InjectMouseButton(int button, bool pressed)
 {
-    if (button < 0 || button >= static_cast<int>(s_mouseCurrent.size())) {
+    if (button < 0 || button >= static_cast<int>(State().mouseCurrent.size())) {
         return false;
     }
     const size_t index = static_cast<size_t>(button);
-    s_injectedMouseButtons[index] = pressed;
+    State().injectedMouseButtons[index] = pressed;
     const uint32_t virtualKey = button == 0 ? VK_LBUTTON : (button == 1 ? VK_RBUTTON : VK_MBUTTON);
     return InjectKey(virtualKey, pressed);
 }
 
 void Input::InjectMousePosition(const math::Vector2& position)
 {
-    s_injectedMousePosition = position;
-    s_hasInjectedMousePosition = true;
-    s_mousePos = position;
+    State().injectedMousePosition = position;
+    State().hasInjectedMousePosition = true;
+    State().mousePos = position;
 }
 
 void Input::InjectMouseDelta(const math::Vector2& delta)
 {
-    s_injectedMouseDelta = delta;
-    s_hasInjectedMouseDelta = true;
+    State().injectedMouseDelta = delta;
+    State().hasInjectedMouseDelta = true;
     OverrideMouseDelta(delta);
 }
 
 void Input::InjectMouseScroll(float delta)
 {
-    s_injectedMouseScroll += delta;
-    s_scrollDelta += delta;
+    State().injectedMouseScroll += delta;
+    State().scrollDelta += delta;
 }
 
 bool Input::SetVirtualAxis(std::string_view name, float value)
@@ -471,14 +482,14 @@ bool Input::SetVirtualAxis(std::string_view name, float value)
     if (name.empty() || name.size() > 64 || !std::isfinite(value)) {
         return false;
     }
-    s_virtualAxes[std::string(name)] = std::clamp(value, -1.0f, 1.0f);
+    State().virtualAxes[std::string(name)] = std::clamp(value, -1.0f, 1.0f);
     return true;
 }
 
 float Input::GetVirtualAxis(std::string_view name)
 {
-    const auto iterator = s_virtualAxes.find(std::string(name));
-    return iterator != s_virtualAxes.end() ? iterator->second : 0.0f;
+    const auto iterator = State().virtualAxes.find(std::string(name));
+    return iterator != State().virtualAxes.end() ? iterator->second : 0.0f;
 }
 
 bool Input::SetVirtualButton(std::string_view name, bool pressed)
@@ -486,32 +497,32 @@ bool Input::SetVirtualButton(std::string_view name, bool pressed)
     if (name.empty() || name.size() > 64) {
         return false;
     }
-    s_virtualButtons[std::string(name)] = pressed;
+    State().virtualButtons[std::string(name)] = pressed;
     return true;
 }
 
 bool Input::GetVirtualButton(std::string_view name)
 {
-    const auto iterator = s_virtualButtons.find(std::string(name));
-    return iterator != s_virtualButtons.end() && iterator->second;
+    const auto iterator = State().virtualButtons.find(std::string(name));
+    return iterator != State().virtualButtons.end() && iterator->second;
 }
 
 void Input::ClearInjected()
 {
-    s_injectedMouseDelta = {};
-    s_injectedMousePosition = {};
-    s_injectedMouseScroll = 0.0f;
-    s_hasInjectedMouseDelta = false;
-    s_hasInjectedMousePosition = false;
-    s_injectedKeys.fill(false);
-    s_injectedMouseButtons.fill(false);
-    s_virtualAxes.clear();
-    s_virtualButtons.clear();
-    s_overrideMouseDelta = {};
-    s_scrollDelta = 0.0f;
-    s_hasOverrideMouseDelta = false;
-    s_textInput.clear();
-    s_gameTextInput.clear();
+    State().injectedMouseDelta = {};
+    State().injectedMousePosition = {};
+    State().injectedMouseScroll = 0.0f;
+    State().hasInjectedMouseDelta = false;
+    State().hasInjectedMousePosition = false;
+    State().injectedKeys.fill(false);
+    State().injectedMouseButtons.fill(false);
+    State().virtualAxes.clear();
+    State().virtualButtons.clear();
+    State().overrideMouseDelta = {};
+    State().scrollDelta = 0.0f;
+    State().hasOverrideMouseDelta = false;
+    State().textInput.clear();
+    State().gameTextInput.clear();
 }
 
 } // namespace fbzz::input

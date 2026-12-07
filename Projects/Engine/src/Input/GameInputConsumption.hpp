@@ -81,8 +81,7 @@ struct GameInputAccess final {
     static std::uint64_t InteractionRevision() { return GameInputConsumptionState().InteractionRevision(); }
     static bool InjectedKeyPending(KeyCode key)
     {
-        const auto index = static_cast<std::size_t>(key);
-        return index < Input::KEY_COUNT && (Input::s_injectedKeys[index] || Input::s_previousInjectedKeys[index]);
+        return Input::InjectedKeyPending(key);
     }
     static bool PointerAvailable()
     {
@@ -92,7 +91,7 @@ struct GameInputAccess final {
     static bool PointerPressed(bool viewportPressed)
     {
         const auto& consumed = GameInputConsumptionState();
-        return GameInputConsumption::ResolveButton(viewportPressed, Input::s_injectedMouseButtons[0],
+        return GameInputConsumption::ResolveButton(viewportPressed, Input::InjectedMouseButtonHeld(0),
             core::Cursor::CanReadGameInput(), consumed.MouseBlocked(0) || consumed.MotionBlocked());
     }
     static bool PadButtonHeld(GamepadButton button, int pad)
