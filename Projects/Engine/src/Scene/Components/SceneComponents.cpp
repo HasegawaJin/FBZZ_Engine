@@ -9,9 +9,6 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <algorithm>
-#include <atomic>
-#include <cassert>
-#include <cstdlib>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -19,7 +16,6 @@
 namespace fbzz::scene {
 
 namespace {
-std::atomic<uint64_t> s_componentLifetime{0};
 
 void ResetCopiedWaterRuntime(Scene& scene, EntityID destination)
 {
@@ -49,25 +45,6 @@ void RemapCopiedRuntimeMeshBindings(const Scene& source, EntityID src, Scene& de
 }
 
 }
-
-uint64_t AllocateComponentLifetime()
-{
-    const uint64_t lifetime = s_componentLifetime.fetch_add(1, std::memory_order_relaxed) + 1;
-    assert(lifetime != 0 && "Component lifetime identity exhausted");
-    if (lifetime == 0) {
-        std::abort();
-    }
-    return lifetime;
-}
-
-ComponentChunkStorage::ComponentChunkStorage() = default;
-ComponentChunkStorage::~ComponentChunkStorage() = default;
-ComponentChunkStorage::ComponentChunkStorage(ComponentChunkStorage&& other) noexcept = default;
-ComponentChunkStorage& ComponentChunkStorage::operator=(ComponentChunkStorage&& other) noexcept = default;
-void ComponentChunkStorage::Add(void* memory, void (*deleter)(void*)) { m_chunks.emplace_back(memory, deleter); }
-void ComponentChunkStorage::Clear() { m_chunks.clear(); }
-size_t ComponentChunkStorage::Count() const { return m_chunks.size(); }
-void* ComponentChunkStorage::Get(size_t index) const { return m_chunks[index].get(); }
 
 Scene::ComponentStorage::ComponentStorage() = default;
 Scene::ComponentStorage::~ComponentStorage() = default;

@@ -431,6 +431,4 @@ TEST_F(SchedulerBatchingTest, LateUpdateReportsHowFarTheFixedStepHasProgressed)
     EXPECT_NEAR(lateSystem->observedAlpha, 0.5f, testkit::kLooseTolerance);
 }
 
-/// @name デバッグ出力
-
 } /// @note namespace fbzz::tests

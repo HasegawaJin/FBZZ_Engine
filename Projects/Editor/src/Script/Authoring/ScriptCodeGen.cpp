@@ -426,6 +426,4 @@ std::string ScriptCodeGen::CreateHlsl(const std::string& name,
     return outPath;
 }
 
-/// @name 内部実装
-
 } // namespace fbzz::editor

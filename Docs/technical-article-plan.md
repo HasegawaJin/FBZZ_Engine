@@ -149,7 +149,7 @@ Deferred では、面の材質情報を GBuffer に保存して後段で照明�
 
 ### #16　FBZZEngineのクロスシミュレーション！（FBZZPhysics・前提 #15）
 
-布の一辺を2頂点だけ取り出す。片方をピン留めし、もう片方を自然長より遠くに置く。`ClothSolver::SolveDistances` は現在長と自然長の差から補正量を計算し、各頂点の逆質量に応じて配る。ピン側の逆質量が0なら、そこは動かない。XPBD のコンプライアンスは拘束がどれだけ変形を許すかを表し、式には `compliance / (h * h)` として入る。`h` はサブステップの秒数。 [布の距離・曲げ拘束](../Projects/Physics/src/Cloth/ClothConstraints.cpp#L66) · [XPBD ソルバー](../Projects/Physics/src/Solver/XPBD/XPBDSolver.cpp) · [布の設計](design/cloth.md)
+布の一辺を2頂点だけ取り出す。片方をピン留めし、もう片方を自然長より遠くに置く。`ClothSolver::SolveDistances` は現在長と自然長の差から補正量を計算し、各頂点の逆質量に応じて配る。ピン側の逆質量が0なら、そこは動かない。XPBD のコンプライアンスは拘束がどれだけ変形を許すかを表し、式には `compliance / (h * h)` として入る。`h` はサブステップの秒数。 [布の距離・曲げ拘束](../Projects/Physics/src/Cloth/ClothSolver_Constraints.cpp#L66) · [XPBD ソルバー](../Projects/Physics/src/Solver/XPBD/XPBDSolver.cpp) · [布の設計](design/cloth.md)
 
 **記事の手計算**は初回の累積値 `lambda=0`、可動側の逆質量1、伸び0.2で試す。`compliance / h²` が0なら伸びの補正量は0.2、1なら0.1。布全体に戻り、伸び用と曲げ用に別の値を持つ理由を説明する。ピンの位置と伸びの上限は既存テストで確かめられる。 [ピンと伸びのテスト](../Projects/Tests/Physics/Auto/Cloth/ClothSolverTests.cpp#L75)
 
@@ -165,7 +165,7 @@ Deferred では、面の材質情報を GBuffer に保存して後段で照明�
 
 位置が A=(1, 2, 3)、B=(4, 5, 6) の2個を選び、Inspector の一括設定で X を9にする。`DrawTransformSetMode` は変更された軸だけを各個体に適用し、編集を終えた時点で前後の値を `PushBulkTransformUndo` に渡す。これでドラッグ中に何回値が動いても、一操作として戻せる。 [軸の判定と履歴の確定](../Projects/Editor/src/Panels/Inspector/InspectorMultiEdit.cpp#L333) · [履歴を戻す処理](../Projects/Editor/src/Scene/Editing/UndoStack.cpp#L64)
 
-**記事の比較表**に「編集前・編集後・Undo 後」の2個の座標を書く。次にメニューとパレットが呼ぶ `edit.undo` を登録側までたどる。操作 ID ごとに実行条件と本体を共有する理由を、同じ履歴が空の場合にも当てはめる。 [Undo の登録](../Projects/Editor/src/Op/BuiltinOperators.cpp#L153) · [メニューの呼出し口](../Projects/Editor/src/App/EditorApp_MenuBar.cpp#L370) · [パレットの呼出し口](../Projects/Editor/src/App/EditorApp_CommandPalette.cpp#L161) · [共通の実行条件](../Projects/Editor/src/Op/OperatorRegistry.cpp#L162)
+**記事の比較表**に「編集前・編集後・Undo 後」の2個の座標を書く。次にメニューとパレットが呼ぶ `edit.undo` を登録側までたどる。操作 ID ごとに実行条件と本体を共有する理由を、同じ履歴が空の場合にも当てはめる。 [Undo の登録](../Projects/Editor/src/Op/BuiltinOperators.cpp#L153) · [メニューの呼出し口](../Projects/Editor/src/App/EditorApp_MenuBar.cpp#L370) · [パレットの呼出し口](../Projects/Editor/src/App/EditorApp_CommandPalette.cpp#L161) · [共通の実行条件](../Projects/Editor/src/Op/EditorOperator.cpp#L162)
 
 ### #19　FBZZEngineのピッキングとギズモ！（Editor・前提 #13・#18）
 
@@ -175,9 +175,9 @@ Deferred では、面の材質情報を GBuffer に保存して後段で照明�
 
 ### #20　FBZZEngineの非同期サムネイル生成！（Editor・前提 #04）
 
-Asset Browser に見えてきた画像を一枚追う。ワーカーがデコードと縮小を行い、パネル側は完了を待たずに他の表示を進める。結果が戻ったとき、要求時のパス・チケット・更新時刻を照合し、受理した画素だけを GPU テクスチャにする。遅い読み込みが、後から更新された画像を上書きするのを防ぐためだ。 [完了結果の照合と GPU 転送](../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserItems.cpp#L1869) · [画像のデコード](../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserThumbnail.cpp#L61) · [表示対象と処理量の設計](design/asset-browser-thumbnails.md)
+Asset Browser に見えてきた画像を一枚追う。ワーカーがデコードと縮小を行い、パネル側は完了を待たずに他の表示を進める。結果が戻ったとき、要求時のパス・チケット・更新時刻を照合し、受理した画素だけを GPU テクスチャにする。遅い読み込みが、後から更新された画像を上書きするのを防ぐためだ。 [完了結果の照合と GPU 転送](../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Items.cpp#L1869) · [画像のデコード](../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserThumbnail.cpp#L61) · [表示対象と処理量の設計](design/asset-browser-thumbnails.md)
 
-**記事の時系列**に「要求 → 元画像を更新 → 古い結果が到着」を置き、どの条件で結果を捨てるかに印を付ける。画像単体の縮小で縦横比とアルファを保つテストは別に示せる。3D 材質のサムネイルでは、#04 で見た材質プレビュー用の GPU データを使う。 [縮小のテスト](../Projects/Tests/Editor/Auto/Asset/Browser/AssetBrowserThumbnailTests.cpp#L48) · [材質サムネイルの入口](../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserItems.cpp#L278)
+**記事の時系列**に「要求 → 元画像を更新 → 古い結果が到着」を置き、どの条件で結果を捨てるかに印を付ける。画像単体の縮小で縦横比とアルファを保つテストは別に示せる。3D 材質のサムネイルでは、#04 で見た材質プレビュー用の GPU データを使う。 [縮小のテスト](../Projects/Tests/Editor/Auto/Asset/Browser/AssetBrowserThumbnailTests.cpp#L48) · [材質サムネイルの入口](../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Items.cpp#L278)
 
 ### #21　FBZZEngineのPrefabマージ！（Editor・前提 #18）
 

@@ -55,7 +55,4 @@ struct StaticSceneGeometry {
 /// @note マテリアルなどのコールバックをまたいで戻り値を保持しない。再入した抽出がスロットを更新し得る。
 [[nodiscard]] StaticSceneGeometry* FindStaticGeometry(Scene& scene, bool create);
 
-/// @brief 登録・削除・並び替え後の初回に、描画候補の格納位置と寿命を確定する。
-/// @note Component のポインターは保持しない。抽出の間は Scene の構造を変更しない。
-
 }

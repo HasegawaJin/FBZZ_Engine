@@ -921,7 +921,7 @@ Project Settings > Graphics には要求の編集と、Game / Scene View の最�
 
 追加検証では `RayReflectionTest` の 7 件を含む関連 130 件が RTX 4070 上ですべて成功した。発光・Fresnel・roughness・補間法線、far / orthographic / jitter、画面外の方向光遮蔽、部分 shadowStrength、実 IBL cube / LUT / 強度、裏面・未対応・半精度 overflow の無効値、SSR / IBL の排他性、Scene / 内容版 / 材質版 / LOD 所属と複数ビューを確認した。D3D12 debug layer と strict resource declarations を有効にし、GPU-Based Validation は無効。IBL テストの意図的な HDR クリアに伴う性能メタデータ警告 ID 820 だけを限定して除外し、RT / barrier / descriptor の警告は除外しない。
 
-Reflection 段の変更単位コンパイル・Graphics / Engine 自動テスト・Development Editor ビルドと AgentLint が成功した。その時点で残った `AssetBrowserImport.cpp` の C4834 警告 3 件は、保存結果を確認し失敗を通知する修正を追加した。元の CornellBox をコピーして旧バイナリで撮影した基準画像は、ガラス・Area Light を含む原本の Raster fallback である。shader errorCount=0、撮影前後で元シーン・meta・PostProcess・ProjectSettings の SHA256 一致を確認した。
+Reflection 段の変更単位コンパイル・Graphics / Engine 自動テスト・Development Editor ビルドと AgentLint が成功した。その時点で残った `AssetBrowserPanel_Import.cpp` の C4834 警告 3 件は、保存結果を確認し失敗を通知する修正を追加した。元の CornellBox をコピーして旧バイナリで撮影した基準画像は、ガラス・Area Light を含む原本の Raster fallback である。shader errorCount=0、撮影前後で元シーン・meta・PostProcess・ProjectSettings の SHA256 一致を確認した。
 
 ### Hybrid のゲーム向け安定化
 

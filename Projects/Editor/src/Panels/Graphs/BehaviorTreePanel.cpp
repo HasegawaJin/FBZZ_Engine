@@ -125,10 +125,6 @@ const char* AbortModeName(fbzz::ai::AbortMode mode)
     return "None";
 }
 
-/// @note IsDescendant と、追加・削除・親付け・複製の実体は `BehaviorTreeOps.hpp` へ移した。
-/// @note EditorBusDispatcher にも同じ規則が手書きで複製されており、Editor の TryReparent と
-/// @note 食い違わないよう手で揃え続けていたが、実際には文言が既にずれていた。
-
 }
 
 

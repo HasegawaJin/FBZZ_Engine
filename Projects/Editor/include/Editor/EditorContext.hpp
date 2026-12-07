@@ -137,7 +137,7 @@ struct EditorContext {
     bool              sceneDirty = false; ///< 編集シーンに保存されていない変更があるか。
 
     /// @note  OSエクスプローラーからの外部ドラッグ&ドロップ受け渡しチャンネル (プラットフォーム層 → AssetBrowser)。
-    /// @note AssetBrowserImport がドロップ確定を遅延処理するため、ドラッグ中のライブ位置と確定ファイル群をフレーム跨ぎで共有する。空のままなら AssetBrowser は何もしない。
+    /// @note AssetBrowserPanel_Import がドロップ確定を遅延処理するため、ドラッグ中のライブ位置と確定ファイル群をフレーム跨ぎで共有する。空のままなら AssetBrowser は何もしない。
     bool                     externalDragActive = false; ///< OS からファイルをドラッグ中で、ドロップ領域を強調表示するか。
     float                    externalDragX = 0.0f; ///< OS からドラッグ中のカーソルの X 座標。画面座標 [px]。
     float                    externalDragY = 0.0f; ///< OS からドラッグ中のカーソルの Y 座標。画面座標 [px]。

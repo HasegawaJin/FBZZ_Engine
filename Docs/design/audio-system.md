@@ -175,9 +175,9 @@ seed           = 7
 | ファイル | 変更 |
 |---|---|
 | [AssetDatabase.cpp:188](../../Projects/Engine/src/Asset/AssetDatabase.cpp#L188) | `ShouldHaveMeta` に `.synth` と `.flac` を追加 |
-| [AssetBrowserCreate.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserCreate.cpp) | Create メニューにプリセット選択付き `.synth` 生成 |
-| [AssetBrowserImport.cpp:49](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserImport.cpp#L49) | native 扱い (インポート対象外) に追加 |
-| [AssetBrowserItems.cpp:260](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserItems.cpp#L260) | バッジ `SYNTH` と色 |
+| [AssetBrowserPanel_Create.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Create.cpp) | Create メニューにプリセット選択付き `.synth` 生成 |
+| [AssetBrowserPanel_Import.cpp:49](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Import.cpp#L49) | native 扱い (インポート対象外) に追加 |
+| [AssetBrowserPanel_Items.cpp:260](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Items.cpp#L260) | バッジ `SYNTH` と色 |
 | [AssetBrowserPanel.cpp:49](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel.cpp#L49) | `TypeFilter::Audio` に `.synth` を追加 |
 | [ImGuiReflector.hpp:87](../../Projects/Editor/include/Editor/Inspector/ImGuiReflector.hpp#L87) / [:542](../../Projects/Editor/include/Editor/Inspector/ImGuiReflector.hpp#L542) | `clipPath` フィルタを `.wav,.mp3,.ogg,.flac,.synth` に**統一** (現在 2 種類ある) |
 | [ImportSettingsSchema.cpp:37](../../Projects/Editor/src/Import/Settings/ImportSettingsSchema.cpp#L37) | `ImportCategory::Native` へ。`.flac` は `Audio` へ |
@@ -470,7 +470,7 @@ RMS 周波数 `fs/(2π)·√(Σ(Δx)²/Σx²)`。必要なのは「明るいか�
 | 5 | Mixer Bus | `Audio/AudioBus.hpp` (新規), `IAudioDevice.hpp`, `XAudio2Device.hpp/.cpp`, `AudioManager.hpp/.cpp` |
 | 6 | ProjectSettings 結線 (課題 3 の解消) | `ProjectSettings.hpp/.cpp`, `Application.cpp`, `ProjectSettingsPanel.cpp` |
 | 7 | AudioSourceComponent の bus 対応 | `AudioSourceComponent.hpp`, `AudioSystem.cpp` |
-| 8 | ScriptProxy API | `ScriptAudioProxy.hpp`, `ScriptAudioProxies.cpp` |
+| 8 | ScriptProxy API | `ScriptAudioProxy.hpp`, `ScriptAudioProxy.cpp` |
 | 9 | Editor 統合 (AssetBrowser / Inspector) | §5.1 の一覧 |
 | 10 | SFX Editor パネル | `Panels/SfxEditorPanel.hpp/.cpp` (新規), `EditorApp.cpp` |
 | 11 | AI 連携 (§9.1 / §9.2) | `Op/SfxOperators.cpp` (新規), `Audio/Synth.cpp` の `Analyze`, `EditorBusDispatcher.cpp`, `EditorMcp/src/tools.ts` |

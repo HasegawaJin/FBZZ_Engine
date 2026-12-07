@@ -36,7 +36,7 @@
 namespace fbzz::editor {
 
 /// @note ファイルアイコンのポリゴン + ドッグイアを描画する共通ヘルパー。
-/// @note DrawFileIconAt (AssetBrowserItems) と drawSubIcon (AssetBrowserCreate) の重複コードをここに集約した。ラベルは呼び出し側で描画する。
+/// @note DrawFileIconAt (AssetBrowserPanel_Items) と drawSubIcon (AssetBrowserPanel_Create) の重複コードをここに集約した。ラベルは呼び出し側で描画する。
 inline void DrawFileIconPolygon(ImDrawList* dl, ImVec2 origin, float sz, ImU32 cFill, ImU32 cDark)
 {
     const float bodyH = sz * 0.85f;

@@ -112,8 +112,6 @@ void ScriptMeshProxy::SetProceduralMaterial(std::string_view path) const
     procedural->materialPath = std::string(path);
 }
 
-/// @brief スクリプトから IK を操作する。
-
 void ScriptGraphicsProxy::SetBrightness(float value) const
 {
     if (auto* settings = ActiveRenderSettings()) {
