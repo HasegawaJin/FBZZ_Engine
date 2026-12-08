@@ -364,7 +364,7 @@ int Run()
     } else {
         // Editor も起動時プロジェクトの renderer 設定に従う。レンダラーはプロジェクト
         // 読込前に生成するため設定をここで先読みしてバックエンドを渡す (`--renderer=`
-        // があれば優先)。Load 失敗時は既定の DX12 で開く (本読込は `OpenProject` が行う)。
+        // があれば優先)。Load 失敗時は既定の DX12 で開く (本読込は `ProjectSession::Open` が行う)。
         ProjectSettings settings;
         settings.Load(StringUtils::PathToUtf8(project.settingsFile));
         if (args.pixCapture.requested && settings.app.rendererBackend != renderer::RendererBackend::DX12) {
@@ -403,7 +403,7 @@ int Run()
         if (!editorApp.Init(renderer, imguiRenderer, resources, app.GetWindow(), args.enableViewports)) {
             return startupFailure;
         }
-        if (!editorApp.OpenProject(StringUtils::PathToUtf8(project.root),
+        if (!editorApp.GetProjectSession().Open(StringUtils::PathToUtf8(project.root),
                                    StringUtils::PathToUtf8(project.settingsFile),
                                    StringUtils::PathToUtf8(project.sceneFile))) {
             return startupFailure;

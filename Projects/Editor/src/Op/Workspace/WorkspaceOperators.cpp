@@ -146,7 +146,7 @@ void EditorApp::RegisterWorkspaceOperators()
             ini.type = OpParamType::String;
             op.params.push_back(std::move(ini));
         }
-        op.poll = [this](const OpContext&, const OpArgs&) { return !m_imguiIniPath.empty() && !m_ctx.mapEditingMode && !m_playViewportLayoutActive; };
+        op.poll = [this](const OpContext&, const OpArgs&) { return !m_project->ImGuiIniPath().empty() && !m_ctx.mapEditingMode && !m_playMode.IsViewportLayoutActive(); };
         op.exec = [this, name](OpContext&, const OpArgs& args) {
             if (name == "configure") {
                 const std::string ini = args.GetString("ini");
@@ -156,13 +156,13 @@ void EditorApp::RegisterWorkspaceOperators()
                 ImGui::LoadIniSettingsFromMemory(ini.c_str(), ini.size());
             }
             if (name == "save") {
-                ImGui::SaveIniSettingsToDisk(m_imguiIniPath.c_str());
+                ImGui::SaveIniSettingsToDisk(m_project->ImGuiIniPath().c_str());
             }
             std::size_t size = 0;
             const char* ini = ImGui::SaveIniSettingsToMemory(&size);
             OpData data = OpData::MakeObject();
             data.Set("ini", OpData(std::string(ini, size)));
-            data.Set("path", OpData(m_imguiIniPath));
+            data.Set("path", OpData(m_project->ImGuiIniPath()));
             return OpResult::Data(std::move(data));
         };
         m_operators.Register(std::move(op));

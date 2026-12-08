@@ -21,6 +21,12 @@ Editor 内 Play は既存の実行用 Scene コピーを使い、編集 Scene �
 
 Editor 内の Play / Pause 中は Scene View でオブジェクトを選択し、Gizmo で移動・回転・拡縮できる。ドラッグは実行中の Scene にだけ反映し、剛体の位置・回転は次の物理ステップで取り込む。Stop で実行用 Scene を破棄し、操作前の編集 Scene に戻る。Play / Pause 中の Gizmo 操作は保存・Undo の対象外とする。
 
+## 実装の持ち主
+
+Editor 内 Play と Standalone Play の状態と進行は `PlayModeController` が持つ。`EditorApp` は起動時に `PlayModeHost` で協調相手 (EditorContext・保存・Standalone セッションなど) を結び、フレームごとに `TickPendingShadowBake` / `TickStandalone` / `TickScriptQuit` / `UpdateCursorControls` / `FinishPendingRestore` / `UpdateViewportLayout` を呼ぶだけにする。開始・停止・切り替えは `StartSession` / `StopSession` / `ToggleSession` を使い、メニュー・ホットキー・Operator も同じ入口を通る。実装は `Projects/Editor/src/Play/PlayModeController_Session.cpp` (開始・停止・影ベイク待ち・復元)、`_Cursor.cpp` (カーソル拘束)、`_Layout.cpp` (Game View 最大化レイアウト)、`_Standalone.cpp` (別プロセス Play) に分かれる。状態遷移は `PlayModeControllerTests` で検証する。
+
+Play が触れるシーンの保存・未保存状態・editor-only 非表示・ディスク上の書き換えの検出は `SceneDocumentService` (`Editor/Scene/Persistence/SceneDocumentService.hpp`) が持ち、`PlayModeHost` の保存系フックはそのメソッドを呼ぶ。Play 中のシーンの読み書きはこのサービスが拒否する (`SceneDocumentServiceTests` で保存と読み直しの往復を検証する)。
+
 ## Standalone を開始する
 
 1. Game View のセレクターで **Standalone Game** を選び、Play を押す。
@@ -82,7 +88,7 @@ FBZZEditor.exe --standalone --editor-play --project "<absolute project>" --play-
 リポジトリルートから、共通ビルドを直列に実行する。`check` には変更した C++ ファイルを指定する。次はプロセスサービスと起動経路を確認する例となる。
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 check Projects/Editor/src/Play/StandalonePlaySession.cpp Projects/Editor/src/App/EditorApp_StandalonePlay.cpp Projects/EditorLauncher/src/main.cpp Projects/Engine/src/Scene/Runtime/StandaloneProjectModule.cpp
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 check Projects/Editor/src/Play/StandalonePlaySession.cpp Projects/Editor/src/Play/PlayModeController_Standalone.cpp Projects/EditorLauncher/src/main.cpp Projects/Engine/src/Scene/Runtime/StandaloneProjectModule.cpp
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 build FBZZTestsEditorAuto
 powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 test -Filter "StandalonePlaySessionTest|EditorSettingsTest"
 ```

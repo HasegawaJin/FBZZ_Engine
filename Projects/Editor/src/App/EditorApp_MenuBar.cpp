@@ -572,7 +572,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
     const char* playTooltip = "Play";
     if (managedBuildBusy) {
         playTooltip = "Play is available after C# or shader builds finish";
-    } else if (m_pendingShadowBakePlayScene) {
+    } else if (m_playMode.IsShadowBakePending()) {
         playTooltip = "Preparing baked shadows before Play";
     } else if (isPaused) {
         playTooltip = "Resume from Play Mode";
@@ -596,10 +596,10 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
     ImGui::SameLine();
     if (PlayToolbarButton(
         "##PlayModeStop",
-        m_pendingShadowBakePlayScene ? "Cancel pending Play" : "Stop",
+        m_playMode.IsShadowBakePending() ? "Cancel pending Play" : "Stop",
         PlayToolbarIcon::Stop,
         CanInvokeOperator("play.stop"),
-        m_pendingShadowBakePlayScene != 0,
+        m_playMode.IsShadowBakePending(),
         stopColor,
         BUTTON_SIZE)) {
         InvokeOperator("play.stop");
@@ -707,7 +707,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
                         ImGui::SetTooltip("%s\nClick to open the session log", m_standalonePlay.Diagnostic().c_str());
                     }
                     if (standaloneActive && ImGui::IsItemClicked()) {
-                        OpenStandalonePlayLog();
+                        m_playMode.OpenStandaloneLog();
                     }
                 }
             }
@@ -801,187 +801,6 @@ void EditorApp::DrawGuidConflictBar(EditorContext&)
 }
 
 /// @note  ホットキー登録
-
-void EditorApp::StartPlayMode(bool shadowBakePrepared, bool allowPhysicalInput)
-{
-    if (RejectWhileSceneSaving()) {
-        return;
-    }
-    if (m_packageBuild.IsRunning() || m_pendingShadowBakePlayScene) {
-        return;
-    }
-    // Play ツールバーボタンと Ctrl+P ホットキーの共通経路。
-    // ガード条件をここに集約し、どの入力経路でも同じ前提チェックを通す。
-    const bool managedBuildBusy = m_ctx.managedBuildBusy;
-    if (!m_ctx.activeScene || !m_playMode.IsInEditor() || m_standalonePlay.IsActive() || managedBuildBusy) {
-        return;
-    }
-    // Prefab 編集面には「シーン」が無い (カメラもライトも無い、プレファブ単体)。
-    // そのまま Play すると空舞台で動き出し、Stop 時の復元も Prefab 内容に対して行われるため、
-    // 編集面から出るまで開始させない。
-    if (m_ctx.InPrefabEditMode()) {
-        FBZZ_LOG_WARN("Play: close the prefab edit mode first");
-        return;
-    }
-
-    m_playAllowsPhysicalInput = allowPhysicalInput;
-    if (m_ctx.playExecutionMode == PlayExecutionMode::STANDALONE) {
-        StartStandalonePlayMode(allowPhysicalInput);
-        return;
-    }
-
-    if (!shadowBakePrepared) {
-        const auto cacheDir = util::FileSystem::PathFromUtf8(m_ctx.projectRoot) / "Library" / "DirectionalShadowBake";
-        const auto status = scene::RequestDirectionalShadowBake(*m_scene, cacheDir, Time::frameCount);
-        if (status == scene::DirectionalShadowBakeStatus::PENDING) {
-            m_pendingShadowBakePlayScene = m_scene->GetRenderSceneGeneration();
-            m_pendingShadowBakeAllowPhysicalInput = allowPhysicalInput;
-            Toast::Info("Preparing baked shadows before Play");
-            return;
-        }
-        if (status == scene::DirectionalShadowBakeStatus::UNAVAILABLE) {
-            Toast::Warning("Shadow bake unavailable. Play will use realtime shadows.");
-        }
-    }
-
-    // 一覧と同じ検証を行う。Awake による設定を許すため、開始可否はランタイムで再判定する。
-    OpArgs requirementArgs;
-    requirementArgs.Set("showPanel", false);
-    editor::InvokeOperator(m_ctx, "script.requirements.validate", requirementArgs);
-    const auto& requirementReview = m_ctx.scriptRequirementReview;
-    if (!requirementReview.rows.empty()) {
-        for (const auto& row : requirementReview.rows)
-            FBZZ_LOG_ERROR("Script requirement: %s",
-                           scene::FormatScriptRequirementIssue(row.issue).c_str());
-        Toast::Error(std::to_string(requirementReview.rows.size()) +
-                     " required setting issue(s) — Script Requirements / Console");
-    }
-
-    std::vector<std::string> selected;
-    for (const auto id : m_ctx.selectedEntities) if (auto* object = m_scene->GetGameObject(id)) selected.push_back(object->instanceId);
-    // Apply before clone callbacks so an automated start cannot briefly capture the host cursor.
-    m_playPreviousPhysicalInputAllowed = core::Cursor::IsPhysicalInputAllowed();
-    m_playInputPolicyApplied = true;
-    core::Cursor::SetPhysicalInputAllowed(allowPhysicalInput);
-    m_ctx.requests.Cancel<request::FocusGameViewport>();
-    m_ctx.requests.Cancel<request::CaptureGameCursor>();
-    m_playMode.Play(*m_scene, m_ctx.currentScenePath, m_resources);
-    if (!m_playMode.IsPlaying()) {
-        core::Cursor::SetPhysicalInputAllowed(m_playPreviousPhysicalInputAllowed);
-        m_playInputPolicyApplied = false;
-        Toast::Error(m_playMode.Diagnostic());
-        return;
-    }
-    if (m_managedScripts) {
-        m_managedScripts->BeginPlaySession();
-    }
-    m_ctx.activeScene = m_playMode.PlayScene();
-    m_ctx.runtime = m_playMode.PlayRuntime();
-    m_ctx.undoStack = m_playMode.TemporaryUndo();
-    std::vector<scene::EntityID> restored;
-    for (const auto& guid : selected) if (auto* object = m_ctx.activeScene->FindByGuid(guid)) restored.push_back(object->GetID());
-    RestoreEntitySelection(m_ctx, std::move(restored));
-    // Restore editor-only visibility on the clone, leaving original authoring objects untouched.
-    RemoveEditorHiding();
-    auto& runtime = ActiveRuntime();
-    runtime.ApplySettings(m_ctx.projectSettings);
-    runtime.GetSceneManager().SetAudioManager(core::Application::Get().GetAudioManager());
-    runtime.RegisterScenes(util::FileSystem::PathFromUtf8(m_ctx.projectRoot), *m_resources);
-    core::Cursor::ClearRequests(); m_ctx.projectSettings.cursor.Apply(m_ctx.projectRoot);
-    runtime.ActivateScriptRuntime(core::Application::Get().GetRenderer(),
-        static_cast<uint32_t>(m_ctx.gameViewportWidth), static_cast<uint32_t>(m_ctx.gameViewportHeight));
-    m_scriptQuitSceneLifetime = 0;
-    ActiveRuntime().SetScriptQuitHandler([](void* context, uint64_t lifetime) {
-        static_cast<EditorApp*>(context)->m_scriptQuitSceneLifetime = lifetime;
-    }, this);
-    // 実行中の品質変更は専用コピーへ限定し、アセットと編集側の自動保存を汚さない。
-    (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
-        m_ctx.projectSettings.renderPipelineAssetPath, m_playRenderSettings);
-    m_playDebugView = m_ctx.projectSettings.debugView;
-    core::Application::Get().SetActiveRenderSettings(&m_playRenderSettings);
-    // Play 中の増加も Stop 後の残りも、この 1 つの基準から測る。
-    if (m_ctx.resources != nullptr) {
-        m_memoryLeakDiff.CaptureBaseline(*m_ctx.resources, "Play");
-        // 最初の Play だけ «セッション基準» も置く。キャッシュの初回充填と、
-        // 往復のたびに積むリークを、1 往復ぶんの差分だけでは区別できないため。
-        m_memoryLeakDiff.CaptureSessionBaselineIfAbsent(*m_ctx.resources);
-    }
-    if (m_playMode.IsPlaying() && allowPhysicalInput && m_ctx.playFocusMode != EditorContext::PlayFocusMode::Unfocused) {
-        m_ctx.requests.Post(request::FocusGameViewport{});
-    }
-}
-
-void EditorApp::TickPendingShadowBakePlay()
-{
-    if (!m_pendingShadowBakePlayScene) {
-        return;
-    }
-    if (!m_scene || m_scene->GetRenderSceneGeneration() != m_pendingShadowBakePlayScene) {
-        m_pendingShadowBakePlayScene = 0;
-        return;
-    }
-    if (!m_playMode.IsInEditor() || m_ctx.InPrefabEditMode()) {
-        scene::CancelDirectionalShadowBake(*m_scene);
-        m_pendingShadowBakePlayScene = 0;
-        return;
-    }
-    if (m_packageBuild.IsRunning() || m_ctx.managedBuildBusy) {
-        return;
-    }
-
-    renderer::RenderSettings settings;
-    (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
-        m_ctx.projectSettings.renderPipelineAssetPath, settings);
-    settings.StripDebugVisualization();
-    scene::ProcessDirectionalShadowBake(*m_scene, *m_renderer, *m_resources, settings, Time::frameCount);
-    const auto status = scene::GetDirectionalShadowBakeStatus(*m_scene);
-    if (status == scene::DirectionalShadowBakeStatus::PENDING) {
-        return;
-    }
-
-    m_pendingShadowBakePlayScene = 0;
-    if (status == scene::DirectionalShadowBakeStatus::UNAVAILABLE) {
-        Toast::Warning("Shadow bake unavailable. Play will use realtime shadows.");
-    }
-    StartPlayMode(true, m_pendingShadowBakeAllowPhysicalInput);
-}
-
-void EditorApp::StopPlayMode()
-{
-    if (m_pendingShadowBakePlayScene) {
-        if (m_scene && m_scene->GetRenderSceneGeneration() == m_pendingShadowBakePlayScene) {
-            scene::CancelDirectionalShadowBake(*m_scene);
-        }
-        m_pendingShadowBakePlayScene = 0;
-        return;
-    }
-    ResetSpatialDebugCapture();
-    if (m_standalonePlay.IsActive()) {
-        m_standalonePlay.Stop();
-        return;
-    }
-    m_scriptQuitSceneLifetime = 0;
-    if (!m_ctx.activeScene || m_playMode.IsInEditor()) {
-        return;
-    }
-    // 実行用コピーを切り離す。ProjectSettings は Play 中も編集側の正本を保持する。
-    core::Application::Get().SetActiveRenderSettings(nullptr);
-    // AudioSystemはSimOnlyのため、EditModeへ戻った後ではループVoiceを停止できない。
-    // PauseではなくPlay終了時だけ一括停止し、BGMがEditor操作中まで残ることを防ぐ。
-    if (auto* audioManager = core::Application::Get().GetAudioManager()) {
-        audioManager->StopAllVoices();
-    }
-    m_playMode.Stop(*m_ctx.activeScene);
-}
-
-void EditorApp::TogglePlayMode(bool allowPhysicalInput)
-{
-    if (m_playMode.IsInEditor() && !m_standalonePlay.IsActive() && !m_pendingShadowBakePlayScene) {
-        StartPlayMode(false, allowPhysicalInput);
-    } else {
-        StopPlayMode();
-    }
-}
 
 /// @note  operator をメニュー項目として描く
 /// @note  表示名・ショートカット文字列・実行可否・実体の 4 つとも登録済みの情報から引く。
@@ -1179,7 +998,7 @@ void EditorApp::RegisterDefaultHotkeys()
     m_hotkeys.RegisterInfo("Undo document edit", "Ctrl+Z", Cat::Edit, Scope::Sequence | Scope::BehaviorTree);
     m_hotkeys.RegisterInfo("Redo document edit", "Ctrl+Y / Ctrl+Shift+Z", Cat::Edit, Scope::Sequence | Scope::BehaviorTree);
 
-    // 保存済みリバインドの適用は EditorApp::OpenProject が行う (設定を読むのがそこ)。
+    // 保存済みリバインドの適用は ProjectSession::Open が行う (設定を読むのがそこ)。
     // Rebind は既定値を全部積んだ後でないと対象を引けないので、順序はここより後。
 
     // scope の判定は EditorContext のフォーカス状態から答える。パネルは描画中にしか

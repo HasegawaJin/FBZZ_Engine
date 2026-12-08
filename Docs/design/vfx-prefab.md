@@ -275,8 +275,8 @@ struct VFXComponent {
 
 ### 8.2 VFX プレビューシーン = 既存の Prefab 編集モード
 
-**新しく作るものは無かった。** `EnterPrefabEditMode` / `SavePrefabEdit` / `ExitPrefabEditMode` /
-`DrawPrefabEditBar` が既にあり、いずれも拡張子を見ずに `PrefabSerializer` を呼んでいる。
+**新しく作るものは無かった。** `PrefabEditSession::Enter` / `Save` / `Exit` /
+`PrefabEditSession::DrawBar` が既にあり、いずれも拡張子を見ずに `PrefabSerializer` を呼んでいる。
 `.vfx` はプレハブなので、**振り分けを 1 箇所直すだけ**でそのまま乗る。
 
 - `asset.open` の `.vfx` 分岐: 旧 DAG 形式なら旧 VFX Editor、プレハブ形式なら Prefab 編集モード

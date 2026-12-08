@@ -8,6 +8,8 @@
 #include <Editor/Play/PlaySettingsAdoption.hpp>
 #include <Editor/Play/PlayChangesAdoption.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Rendering/DebugViewSettings.hpp>
+#include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Runtime/ProjectRuntime.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
@@ -21,7 +23,11 @@
 #include <algorithm>
 #include <limits>
 namespace fbzz::editor {
-PlayModeController::PlayModeController() = default;
+PlayModeController::PlayModeController()
+    : m_runRenderSettings(std::make_unique<renderer::RenderSettings>())
+    , m_runDebugView(std::make_unique<scene::DebugViewSettings>())
+{
+}
 PlayModeController::~PlayModeController() { Cancel(); m_adoptionDrafts.clear(); }
 void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath, renderer::ResourceManager* resources)
 {

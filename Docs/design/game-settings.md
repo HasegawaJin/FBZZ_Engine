@@ -518,7 +518,7 @@ cbuffer のレイアウトは変わらない。
 `RenderSettings` の実体は `ProjectSettings::render` で、それを持つのが Editor か
 Standalone かで違う。Application は composition root として参照だけ預かる。
 - Standalone (`StandaloneProjectModule` / `EditorLauncher::StandaloneApp`) は起動時に登録。
-- **Editor は Play 中だけ登録し、`StopPlayMode` でスナップショットへ戻す。**
+- **Editor は Play 中だけ登録し、`PlayModeController::StopSession` でスナップショットへ戻す。**
   EditorApp は終了時に `ProjectSettings.toml` を保存するため、Play 中の画質変更が
   そのままプロジェクトの既定値になってしまう。選択状態だけは編集の続きなので復元から外す。
 

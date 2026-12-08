@@ -6,6 +6,7 @@
 /// @note パネル・メニュー階層が多く、目的の操作へ到達する導線が深い。VSCode / Unity のコマンド
 /// @note パレット同様、キーボードだけで検索→実行できる横断的な入口を用意して発見性を上げる。
 #include <Editor/EditorApp.hpp>
+#include <Editor/Scene/Persistence/SceneDocumentService.hpp>
 #include <Editor/Op/EditorMenuCatalog.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Panels/IPanel.hpp>
@@ -120,7 +121,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
         for (const std::string& sp : m_settings.sceneFile.recent) {
             const bool exists = util::FileSystem::Exists(sp);
             add("Recent", util::FileSystem::GetFilename(sp),
-                [this, sp] { RequestOpenScenePath(sp); }, exists, util::FileSystem::GetDirectory(sp));
+                [this, sp] { m_sceneDocument->RequestOpenScenePath(sp); }, exists, util::FileSystem::GetDirectory(sp));
         }
     }
 

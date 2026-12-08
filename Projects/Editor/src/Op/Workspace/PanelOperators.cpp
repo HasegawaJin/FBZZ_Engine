@@ -346,8 +346,8 @@ void EditorApp::CaptureNormalPanelVisibility()
     // Map Mode / Play Maximized 中は panel->visible がその一時レイアウト用に潰されている。
     // 入る前に控えたスナップショットがあるなら、そちらが「通常の開閉状態」。
     const std::vector<bool>* snapshot = nullptr;
-    if (m_playViewportLayoutActive && m_playPanelVisibility.size() == m_panels.size()) {
-        snapshot = &m_playPanelVisibility;
+    if (m_playMode.IsViewportLayoutActive() && m_playMode.PanelVisibilityBeforeLayout().size() == m_panels.size()) {
+        snapshot = &m_playMode.PanelVisibilityBeforeLayout();
     } else if (m_ctx.mapEditingMode && m_normalPanelVisibility.size() == m_panels.size()) {
         snapshot = &m_normalPanelVisibility;
     }

@@ -1,8 +1,9 @@
-/// @file    EditorApp_SceneReload.cpp
+/// @file    SceneDocumentService_DiskReload.cpp
 /// @brief   開いているシーンがディスク上で書き換わったときの追従と、上書き事故の防止。
 /// @author  Hasegawa Jin
-/// @date    2026-08-21
-#include <Editor/EditorApp.hpp>
+/// @date    2026-12-08
+#include <Editor/Scene/Persistence/SceneDocumentService.hpp>
+#include <Editor/EditorContext.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
@@ -18,27 +19,27 @@
 
 namespace fbzz::editor {
 
-void EditorApp::CaptureSceneDiskStamp()
+void SceneDocumentService::CaptureDiskStamp()
 {
-    if (m_ctx.currentScenePath.empty()) {
+    if (Ctx().currentScenePath.empty()) {
         m_sceneDiskStampValid = false;
         m_sceneDiskChanged    = false;
         return;
     }
     m_sceneDiskStamp = util::FileSystem::LastWriteTime(
-        util::FileSystem::PathFromUtf8(m_ctx.currentScenePath));
+        util::FileSystem::PathFromUtf8(Ctx().currentScenePath));
     m_sceneDiskStampValid = m_sceneDiskStamp != std::filesystem::file_time_type{};
     m_sceneDiskChanged    = false;
 }
 
-bool EditorApp::IsSceneStaleOnDisk() const
+bool SceneDocumentService::IsStaleOnDisk() const
 {
-    if (!m_sceneDiskStampValid || m_ctx.currentScenePath.empty()) {
+    if (!m_sceneDiskStampValid || Ctx().currentScenePath.empty()) {
         return false;
     }
 
     const auto now = util::FileSystem::LastWriteTime(
-        util::FileSystem::PathFromUtf8(m_ctx.currentScenePath));
+        util::FileSystem::PathFromUtf8(Ctx().currentScenePath));
     // 読めない (削除・排他中) ときは「変わった」と言わない。保存を止める理由にならず、
     // 止めると復旧手段まで塞いでしまう。
     if (now == std::filesystem::file_time_type{}) {
@@ -47,9 +48,9 @@ bool EditorApp::IsSceneStaleOnDisk() const
     return now != m_sceneDiskStamp;
 }
 
-bool EditorApp::ReloadSceneFromDisk()
+bool SceneDocumentService::ReloadFromDisk()
 {
-    const std::string path = m_ctx.currentScenePath;
+    const std::string path = Ctx().currentScenePath;
     if (path.empty()) {
         return false;
     }
@@ -60,7 +61,7 @@ bool EditorApp::ReloadSceneFromDisk()
         Toast::Error("Reload failed: " + util::FileSystem::GetFilename(path));
         return false;
     }
-    CaptureSceneDiskStamp();
+    CaptureDiskStamp();
     ReportUnresolvedSceneRefs(path);
     return true;
 }
@@ -68,7 +69,7 @@ bool EditorApp::ReloadSceneFromDisk()
 /// @brief シーンファイルに書かれた guid 参照のうち、どのアセットにも解決できないものを報告する。
 /// @note SceneSerializer は解決できない参照を空として復元するため、読み込み後のシーンでは
 ///       「元々空だったのか、参照が切れたのか」を区別できない。テキストを直接見て検出する。
-void EditorApp::ReportUnresolvedSceneRefs(const std::string& path) const
+void SceneDocumentService::ReportUnresolvedSceneRefs(const std::string& path) const
 {
     std::string text;
     if (!util::FileSystem::ReadText(path, text)) {
@@ -125,7 +126,7 @@ void EditorApp::ReportUnresolvedSceneRefs(const std::string& path) const
     Toast::Warning(std::to_string(missing.size()) + " unresolved reference(s) - see Console");
 }
 
-void EditorApp::ProcessSceneDiskReload()
+void SceneDocumentService::ProcessDiskReload()
 {
     if (m_pendingSceneSave.result.valid()) {
         return;
@@ -133,7 +134,7 @@ void EditorApp::ProcessSceneDiskReload()
     // SaveScene が立てた上書き確認を、モーダル描画の外であるここで開く。
     if (m_staleSaveConfirmPending) {
         m_staleSaveConfirmPending = false;
-        const std::string name = util::FileSystem::GetFilename(m_ctx.currentScenePath);
+        const std::string name = util::FileSystem::GetFilename(Ctx().currentScenePath);
         ModalDialog::OpenUnsavedChanges(
             "Scene changed on disk",
             name + " was modified outside the editor after you opened it.\n\n"
@@ -142,21 +143,21 @@ void EditorApp::ProcessSceneDiskReload()
             [this] {
                 // 上書きを選んだ = ディスクの版は捨ててよい。基準時刻を今の値へ
                 // 進めてから保存し直し、同じ確認を繰り返さないようにする。
-                CaptureSceneDiskStamp();
+                CaptureDiskStamp();
                 return SaveScene(true);
             },
-            [this] { (void)ReloadSceneFromDisk(); });
+            [this] { (void)ReloadFromDisk(); });
     }
 
     // 開いているシーン以外への通知と、1 回の保存で複数回届く通知はここで畳む。
     bool touched = false;
-    for (const std::string& path : m_ctx.pendingSceneReloads) {
-        touched = touched || util::FileSystem::SamePathText(path, m_ctx.currentScenePath);
+    for (const std::string& path : Ctx().pendingSceneReloads) {
+        touched = touched || util::FileSystem::SamePathText(path, Ctx().currentScenePath);
     }
-    m_ctx.pendingSceneReloads.clear();
+    Ctx().pendingSceneReloads.clear();
 
     const auto now = std::chrono::steady_clock::now();
-    if (touched && IsSceneStaleOnDisk()) {
+    if (touched && IsStaleOnDisk()) {
         m_sceneDiskChanged   = true;
         // 通知が続く間は待ち時間を延ばす
         m_sceneDiskChangedAt = now;
@@ -167,12 +168,12 @@ void EditorApp::ProcessSceneDiskReload()
 
     // Play 中とプレファブ編集中は保留する。シーンを作り直すと実行中の状態と
     // 編集面が壊れるため、抜けたフレームで改めて同じ判定を通す。
-    if (!m_playMode.IsInEditor() || m_ctx.InPrefabEditMode()) {
+    if (!IsEditMode() || Ctx().InPrefabEditMode()) {
         return;
     }
 
     // 未保存の変更があるなら勝手に捨てない。通知バーを出して人に選ばせる。
-    if (m_ctx.sceneDirty) {
+    if (Ctx().sceneDirty) {
         return;
     }
 
@@ -184,22 +185,22 @@ void EditorApp::ProcessSceneDiskReload()
     }
 
     m_sceneDiskChanged = false;
-    FBZZ_LOG_INFO("Scene changed on disk, reloading: %s", m_ctx.currentScenePath.c_str());
-    (void)ReloadSceneFromDisk();
+    FBZZ_LOG_INFO("Scene changed on disk, reloading: %s", Ctx().currentScenePath.c_str());
+    (void)ReloadFromDisk();
 }
 
-void EditorApp::DrawSceneReloadBar(EditorContext& ctx)
+void SceneDocumentService::DrawReloadBar()
 {
     if (!m_sceneDiskChanged) {
         return;
     }
     // Play 中とプレファブ編集中の保留はここでは出さない。押せば壊れるボタンを
     // 並べることになるし、抜けた時点で自動的に片付く。
-    if (!m_playMode.IsInEditor() || ctx.InPrefabEditMode()) {
+    if (!IsEditMode() || Ctx().InPrefabEditMode()) {
         return;
     }
 
-    const std::string name = util::FileSystem::GetFilename(ctx.currentScenePath);
+    const std::string name = util::FileSystem::GetFilename(Ctx().currentScenePath);
 
     const float barH = ImGui::GetFrameHeight() + 4.0f;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::Color(ThemeColor::SurfaceRaised));
@@ -215,7 +216,7 @@ void EditorApp::DrawSceneReloadBar(EditorContext& ctx)
     ImGui::SameLine(ImGui::GetWindowWidth() - btnW);
     if (ImGui::SmallButton("Reload")) {
         m_sceneDiskChanged = false;
-        (void)ReloadSceneFromDisk();
+        (void)ReloadFromDisk();
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Discard the unsaved changes here and load the file from disk");

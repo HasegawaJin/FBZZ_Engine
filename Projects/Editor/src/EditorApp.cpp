@@ -4,10 +4,16 @@
 /// @date    2026-05-21
 
 /// @note  ファイル構成:
-/// @note  EditorApp.cpp         - Init / Shutdown / OpenProject / BeginFrame / EndFrame / RenderPanels
-/// @note  EditorApp_Scene.cpp   - シーン I/O・ダーティ追跡・ホットリロード
+/// @note  EditorApp.cpp         - Init / Shutdown / BeginFrame / EndFrame / RenderPanels
+/// @note  プロジェクトの開閉は ProjectSession、シーンの入出力は SceneDocumentService が担う。
 /// @note  EditorApp_MenuBar.cpp - メインメニューバーの構築・ホットキー登録
 #include <Editor/EditorApp.hpp>
+#include <Editor/BuildPipeline/ShaderHotReloadService.hpp>
+#include <Editor/Project/ProjectSettingsAutoSave.hpp>
+#include <Editor/Scene/Persistence/SceneAutoSaveService.hpp>
+#include <Editor/Scene/Persistence/SceneDocumentService.hpp>
+#include <Editor/Project/ProjectSession.hpp>
+#include <Editor/Prefab/PrefabEditSession.hpp>
 #include <Editor/Diagnostics/Rendering/SpatialDebugOverlay.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
@@ -73,6 +79,7 @@
 #include <Editor/Panels/Project/AiSettingsPanel.hpp>
 #include <Editor/Import/Settings/ImportCacheStore.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include "Tools/TerrainInstancePaint.hpp"
 #include "Tools/TerrainTool.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -130,196 +137,18 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace fbzz::editor {
 
-/// @note  デフォルトレイアウトをファイルスコープで定義し、OpenProject() から参照する。
-/// @note io.IniFilename は projectRoot 確定後にセットするため Init() では設定しない。
-static constexpr const char* DEFAULT_IMGUI_LAYOUT =
-    "[Window][##statusbar]\n"
-    "Pos=0,970\n"
-    "Size=1904,32\n"
-    "Collapsed=0\n"
-    "\n"
-    "[Window][##DockSpaceHost]\n"
-    "Pos=0,0\n"
-    "Size=1904,993\n"
-    "Collapsed=0\n"
-    "\n"
-    "[Window][Debug##Default]\n"
-    "Pos=60,60\n"
-    "Size=400,400\n"
-    "Collapsed=0\n"
-    "\n"
-    "[Window][Scene Hierarchy]\n"
-    "Pos=0,19\n"
-    "Size=209,974\n"
-    "Collapsed=0\n"
-    "DockId=0x00000001,0\n"
-    "\n"
-    "[Window][Inspector]\n"
-    "Pos=1675,19\n"
-    "Size=229,974\n"
-    "Collapsed=0\n"
-    "DockId=0x00000004,0\n"
-    "\n"
-    "[Window][Scene]\n"
-    "Pos=211,19\n"
-    "Size=1462,667\n"
-    "Collapsed=0\n"
-    "DockId=0x00000007,0\n"
-    "\n"
-    "[Window][Game]\n"
-    "Pos=211,19\n"
-    "Size=1462,667\n"
-    "Collapsed=0\n"
-    "DockId=0x00000007,2\n"
-    "\n"
-    "[Window][UI]\n"
-    "Pos=211,19\n"
-    "Size=1462,667\n"
-    "Collapsed=0\n"
-    "DockId=0x00000007,1\n"
-    "\n"
-    "[Window][Console]\n"
-    "Pos=211,688\n"
-    "Size=1462,305\n"
-    "Collapsed=0\n"
-    "DockId=0x00000005,1\n"
-    "\n"
-    "[Window][Asset Browser]\n"
-    "Pos=211,688\n"
-    "Size=1462,305\n"
-    "Collapsed=0\n"
-    "DockId=0x00000005,0\n"
-    "\n"
-    "[Window][Project Settings]\n"
-    "Pos=211,19\n"
-    "Size=1462,594\n"
-    "Collapsed=0\n"
-    "DockId=0x00000007,3\n"
-    "\n"
-    "[Window][New Scene]\n"
-    "Pos=820,459\n"
-    "Size=264,75\n"
-    "Collapsed=0\n"
-    "\n"
-    "[Docking][Data]\n"
-    "DockSpace       ID=0xFF535877 Window=0xE26AC72C Pos=0,19 Size=1904,974 Split=X\n"
-    "  DockNode      ID=0x00000001 Parent=0xFF535877 SizeRef=209,1042 HiddenTabBar=1 Selected=0xB8729153\n"
-    "  DockNode      ID=0x00000006 Parent=0xFF535877 SizeRef=1703,1042 Split=X\n"
-    "    DockNode    ID=0x00000003 Parent=0x00000006 SizeRef=1478,1042 Split=Y\n"
-    "      DockNode  ID=0x00000007 Parent=0x00000003 SizeRef=1464,683 CentralNode=1 Selected=0xD1EB2482\n"
-    "      DockNode  ID=0x00000005 Parent=0x00000003 SizeRef=1464,305 Selected=0x36AF052B\n"
-    "    DockNode    ID=0x00000004 Parent=0x00000006 SizeRef=229,1042 HiddenTabBar=1 Selected=0x36DC96AB\n";
-
-
-namespace {
-
-bool IsEditorUICanvas(const scene::UICanvas& canvas)
-{
-    return canvas.enabled
-        && (canvas.renderMode == scene::UIRenderMode::ScreenSpaceOverlay
-            || canvas.renderMode == scene::UIRenderMode::ScreenSpaceCamera);
-}
-
-std::string ResolveScenePathForProject(const std::string& projectRoot, const std::string& scenePath)
-{
-    if (scenePath.empty()) {
-        return {};
-    }
-    const std::filesystem::path rootPath = util::FileSystem::PathFromUtf8(projectRoot);
-    std::filesystem::path candidate = util::FileSystem::PathFromUtf8(scenePath);
-    if (!candidate.is_absolute()) {
-        candidate = rootPath / candidate;
-    }
-    return util::FileSystem::PathToUtf8(util::FileSystem::MakeAbsolute(candidate));
-}
-
-bool IsScenePathInsideProject(const std::string& projectRoot, const std::string& scenePath)
-{
-    if (projectRoot.empty() || scenePath.empty()) {
-        return false;
-    }
-    if (asset::ClassifyAssetPath(scenePath) != asset::AssetKind::Scene) {
-        return false;
-    }
-    if (!util::FileSystem::Exists(scenePath)) {
-        return false;
-    }
-
-    const std::filesystem::path rootPath = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(projectRoot));
-    const std::filesystem::path sceneFs  = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(scenePath));
-    return util::FileSystem::IsChildPathText(
-        util::FileSystem::PathToUtf8(sceneFs),
-        util::FileSystem::PathToUtf8(rootPath));
-}
-
-std::filesystem::path SelectedSdkEnvironmentRoot()
-{
-    const DWORD size = GetEnvironmentVariableW(L"FBZZ_SDK_ROOT", nullptr, 0);
-    if (size <= 1) {
-        return {};
-    }
-    std::wstring value(size, L'\0');
-    const DWORD written = GetEnvironmentVariableW(L"FBZZ_SDK_ROOT", value.data(), size);
-    if (!written || written >= size) {
-        return {};
-    }
-    value.resize(written);
-    return std::filesystem::path(value);
-}
-
-void LoadRuntimeBuildMetadata(EditorContext& ctx, const ManagedSdkBinding& binding)
-{
-    ctx.engineRoot = util::FileSystem::PathToUtf8(binding.root);
-    ctx.projectBuildRoot.clear();
-    ctx.standaloneTargetName = "SandboxStandalone";
-    if (ctx.projectRoot.empty()) {
-        return;
-    }
-
-    std::string projectText;
-    if (!util::FileSystem::ReadText(ctx.projectRoot + "/.fbzz_proj", projectText)) {
-        return;
-    }
-
-    toml::parse_result result = toml::parse(projectText);
-    if (!result) {
-        return;
-    }
-
-    const toml::table& table = result.table();
-    const std::string buildRoot = table["project"]["build_root"].value_or(std::string{});
-    if (!buildRoot.empty() && buildRoot.rfind("{{", 0) != 0) {
-        std::filesystem::path path = util::FileSystem::PathFromUtf8(buildRoot);
-        if (!path.is_absolute()) {
-            path = util::FileSystem::PathFromUtf8(ctx.projectRoot) / path;
-        }
-        ctx.projectBuildRoot = util::FileSystem::PathToUtf8(path.lexically_normal());
-    }
-
-    const std::string standaloneTarget = table["project"]["standalone_target_name"].value_or(std::string{});
-    if (!standaloneTarget.empty() && standaloneTarget.rfind("{{", 0) != 0) {
-        ctx.standaloneTargetName = standaloneTarget;
-    }
-
-    const std::string targetName = table["project"]["target_name"].value_or(std::string{});
-    if (!targetName.empty() && targetName.rfind("{{", 0) != 0) {
-        if (standaloneTarget.empty()) {
-            ctx.standaloneTargetName = targetName + "Standalone";
-        }
-        ctx.projectTargetName    = targetName;
-    }
-
-
-}
-
-} // namespace
-
 /// @note  初期化 / 終了
 
 /// @note  コンストラクタ・デストラクタをここで定義する。EditorApp.hpp は TerrainTool を
 /// @note  前方宣言だけにしており、unique_ptr のデストラクタは完全型を要求するため。
 EditorApp::EditorApp()
     : m_implotContext(nullptr, ImPlot::DestroyContext)
+    , m_shaderHotReload(std::make_unique<ShaderHotReloadService>())
+    , m_projectSettingsAutoSave(std::make_unique<ProjectSettingsAutoSave>())
+    , m_sceneAutoSave(std::make_unique<SceneAutoSaveService>())
+    , m_sceneDocument(std::make_unique<SceneDocumentService>())
+    , m_project(std::make_unique<ProjectSession>())
+    , m_prefabEdit(std::make_unique<PrefabEditSession>())
 {
     SceneIO::SetEditorSceneState(&m_ctx.editorSceneState);
 }
@@ -395,7 +224,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
             return true;
         }
         if (msg == WM_CLOSE) {
-            RequestExit();
+            m_sceneDocument->RequestExit();
             return true;
         }
         return false;
@@ -449,7 +278,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     // ゲーム画面全体が «ウィンドウの空き地» になる。Play 中にクリックした瞬間ウィンドウ移動が
     // 始まり、カーソル中央戻しと共鳴して窓が暴走するため、掴む場所をタイトルバー/タブへ限る。
     io.ConfigWindowsMoveFromTitleBarOnly = true;
-    // IniFilename は OpenProject() で projectRoot が確定してから設定する。Init() 時点
+    // IniFilename は ProjectSession::Open() で projectRoot が確定してから設定する。Init() 時点
     // では projectRoot が空なので nullptr にし、最初の NewFrame() での自動ロードを防ぐ。
     io.IniFilename = nullptr;
 
@@ -469,11 +298,82 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     m_ctx.buildConsole = &m_buildConsole;
     m_ctx.packageBuild = &m_packageBuild;
     m_ctx.packageOtherBuildBusy = [this] {
-        return (m_managedScripts && m_managedScripts->IsBusy()) || m_hlslCompilePending
-            || m_hlslCompiler.GetState() == Compiler::State::Building;
+        return (m_project->ManagedScripts() && m_project->ManagedScripts()->IsBusy()) || m_shaderHotReload->IsBusy();
     };
     m_ctx.playMode    = &m_playMode;
     m_ctx.standalonePlay = &m_standalonePlay;
+    // 編集シーンの入出力・未保存追跡・タイトルは SceneDocumentService が持つ。ここで Editor の状態と連動処理を結ぶ。
+    SceneDocumentHooks documentHooks;
+    documentHooks.ctx           = &m_ctx;
+    documentHooks.undoStack     = &m_undoStack;
+    documentHooks.settings      = &m_settings;
+    documentHooks.window        = &window;
+    documentHooks.hwnd          = m_hwnd;
+    documentHooks.savePrefabEdit = [this]() { return m_prefabEdit->Save(m_ctx); };
+    documentHooks.backupSaved    = [this]() { m_sceneAutoSave->WriteSessionLock(m_ctx); };
+    documentHooks.sceneSaved     = [this]() { m_projectSettingsAutoSave->SaveNow(m_ctx); };
+    m_sceneDocument->Bind(std::move(documentHooks));
+    SceneDocumentService* document = m_sceneDocument.get();
+    // Play の開始・停止・復元が Editor の各部へ届く経路をここで結ぶ。委譲先は遅れて作られるものがあるため、呼び出しのたびに引く。
+    PlayModeHost playHost;
+    playHost.ctx                    = &m_ctx;
+    playHost.editRuntime            = &m_runtime;
+    playHost.editUndoStack          = &m_undoStack;
+    playHost.renderer               = &renderer;
+    playHost.resources              = &resources;
+    playHost.packageBuild           = &m_packageBuild;
+    playHost.standalone             = &m_standalonePlay;
+    playHost.memoryLeakDiff         = &m_memoryLeakDiff;
+    playHost.hwnd                   = m_hwnd;
+    playHost.editScene              = [this]() { return m_scene.get(); };
+    playHost.managedScripts         = [this]() { return m_project->ManagedScripts(); };
+    playHost.projectRoot            = [this]() -> const std::string& { return m_ctx.projectRoot; };
+    playHost.rejectWhileSceneSaving = [document]() { return document->RejectWhileSceneSaving(); };
+    playHost.removeEditorHiding     = [document]() { document->RemoveEditorHiding(); };
+    playHost.refreshSceneDirty      = [document]() { document->RefreshSceneDirty(); };
+    playHost.saveScene              = [document](bool background, std::function<void()> afterSave) { return document->SaveScene(background, std::move(afterSave)); };
+    playHost.isSceneStaleOnDisk     = [document]() { return document->IsStaleOnDisk(); };
+    playHost.saveProjectSettingsNow = [this]() { return m_projectSettingsAutoSave->SaveNow(m_ctx); };
+    m_playMode.Bind(std::move(playHost));
+    SceneAutoSaveHooks autoSaveHooks;
+    autoSaveHooks.isSceneSaving       = [document]() { return document->IsSaving(); };
+    autoSaveHooks.startBackgroundSave = [document](const std::string& path) { return document->StartBackup(path); };
+    autoSaveHooks.restoreScene        = [document](const std::string& path) { document->RestoreAutoSavedScene(path); };
+    m_sceneAutoSave->Bind(std::move(autoSaveHooks));
+    PrefabEditHooks prefabHooks;
+    prefabHooks.rejectWhileSceneSaving = [document]() { return document->RejectWhileSceneSaving(); };
+    prefabHooks.captureViewState       = [document]() { document->CaptureViewState(); };
+    prefabHooks.applyViewState         = [document]() { document->ApplyViewState(); };
+    prefabHooks.removeEditorHiding     = [document]() { document->RemoveEditorHiding(); };
+    prefabHooks.restoreEditorHiding    = [document]() { document->RestoreEditorHiding(); };
+    prefabHooks.clearUndo              = [this]() { m_undoStack.Clear(); };
+    prefabHooks.rebuildEditorUi        = [document]() { document->RebuildEditorUi(); };
+    prefabHooks.updateWindowTitle      = [document]() { document->UpdateWindowTitle(); };
+    prefabHooks.markSceneDirty         = [document]() { document->MarkSceneDirty(); };
+    m_prefabEdit->Bind(std::move(prefabHooks));
+    // プロジェクトの開閉が、設定・パネル・各サービスへ届く経路を結ぶ。
+    ProjectSessionHooks projectHooks;
+    projectHooks.ctx             = &m_ctx;
+    projectHooks.settings        = &m_settings;
+    projectHooks.standalonePlay  = &m_standalonePlay;
+    projectHooks.packageBuild    = &m_packageBuild;
+    projectHooks.sceneDocument   = document;
+    projectHooks.projectSettings = m_projectSettingsAutoSave.get();
+    projectHooks.sceneAutoSave   = m_sceneAutoSave.get();
+    projectHooks.shaderHotReload = m_shaderHotReload.get();
+    projectHooks.applyEditorSettings = [this]() { ApplyEditorSettingsToContext(false); };
+    projectHooks.setAssetBrowserRoots = [this](const std::string& assetsRoot) {
+        for (AssetBrowserPanel* browser : m_assetBrowserPanels) {
+            browser->SetRootPath(assetsRoot);
+        }
+    };
+    projectHooks.loadPanelSettings = [this]() {
+        for (auto& panel : m_panels) {
+            panel->OnLoadSettings(m_settings);
+        }
+        RestorePanelVisibility();
+    };
+    m_project->Bind(std::move(projectHooks));
     m_ctx.startAiCommandBus = [this]() { return StartAiCommandBus(); };
     m_ctx.stopAiCommandBus = [this]() { StopAiCommandBus(); };
     m_ctx.playtest      = &m_playtest;
@@ -492,13 +392,13 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     m_runtime.GetSceneManager().SetAudioManager(application.GetAudioManager());
     m_terrainTool     = std::make_unique<TerrainTool>();
     m_ctx.terrainTool = m_terrainTool.get();
-    m_ctx.markSceneDirty  = [this]() { MarkSceneDirty(); };
-    m_ctx.requestOpenScene = [this](const std::string& path) { RequestOpenScenePath(path); };
+    m_ctx.markSceneDirty  = [document]() { document->MarkSceneDirty(); };
+    m_ctx.requestOpenScene = [document](const std::string& path) { document->RequestOpenScenePath(path); };
     // AI (Command Bus) からの入出力はモーダル確認を挟まない実体を直接呼ぶ。
     // 未保存変更の扱いは EditorBusDispatcher 側が discardUnsaved 引数で判定する。
-    m_ctx.openScenePathImmediate = [this](const std::string& path) { return OpenScenePath(path); };
-    m_ctx.saveScenePathImmediate = [this](const std::string& path) {
-        return path.empty() ? SaveScene() : SaveScenePath(path);
+    m_ctx.openScenePathImmediate = [document](const std::string& path) { return document->OpenScenePath(path); };
+    m_ctx.saveScenePathImmediate = [document](const std::string& path) {
+        return path.empty() ? document->SaveScene() : document->SaveScenePath(path);
     };
 
     m_panels.push_back(std::make_unique<SceneHierarchyPanel>());
@@ -686,7 +586,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         panel->OnRegisterOperators(m_operators);
     }
     RegisterDefaultHotkeys();
-    // 保存済みオーバーライドの適用は OpenProject()。ここではまだ設定を読んでいない。
+    // 保存済みオーバーライドの適用は ProjectSession::Open()。ここではまだ設定を読んでいない。
 
     if (m_viewportsEnabled) {
         // 初回はパネルのサイズが確定していないため、ウィンドウの寸法で確保する。
@@ -713,7 +613,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     }
 
     // シーンはここで生成し activeScene にバインドする。
-    // OpenProject() が activeScene を参照するため Init() で確立しておく必要がある。
+    // ProjectSession::Open() が activeScene を参照するため Init() で確立しておく必要がある。
     m_scene = std::make_unique<scene::Scene>();
     m_scene->SetResourceManager(m_resources);
     m_ctx.activeScene = m_scene.get();
@@ -725,32 +625,28 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     // VFX Preview は編集 Scene と別の SceneManager で駆動し、生成物を Scene 保存・Undo から隔離する。
 
     FBZZ_LOG_INFO("EditorApp init done");
-    UpdateWindowTitle();
+    m_sceneDocument->UpdateWindowTitle();
     return true;
 }
 
 void EditorApp::Shutdown()
 {
-    if (m_pendingSceneSave.result.valid()) {
-        m_pendingSceneSave.afterSave = {};
-        m_pendingSceneSave.result.wait();
-        PollSceneSave();
-    }
+    m_sceneDocument->WaitForPendingSave();
     m_standalonePlay.Shutdown();
     m_ctx.undoStack = &m_undoStack;
     m_playMode.Cancel();
     m_ctx.activeScene = m_scene.get();
     m_ctx.runtime = &m_runtime;
     m_runtime.SetScriptQuitHandler(nullptr, nullptr);
-    m_scriptQuitSceneLifetime = 0;
+    m_playMode.ClearScriptQuitRequest();
     m_packageBuild.Cancel();
     // 接続中の AI ワーカーを Scene / Panel より先に停止し、破棄済み状態への要求を防ぐ。
     StopAiCommandBus();
     if (m_ctx.waitForModelImports) {
         m_ctx.waitForModelImports();
     }
-    // 正常終了の印。ここまで来なかった起動は次回の OpenProject が異常終了とみなす。
-    ClearSessionLock();
+    // 正常終了の印。ここまで来なかった起動は次回の ProjectSession::Open が異常終了とみなす。
+    m_sceneAutoSave->ClearSessionLock(m_ctx);
     // AI が止まった後に、レンダラーと ResourceManager が生きているうちに GPU 資源を返す。
     if (m_fluidBake) {
         m_fluidBake->Shutdown(m_ctx);
@@ -773,11 +669,7 @@ void EditorApp::Shutdown()
 
     // 編集 document と保存 callback は管理 generation の終了前に解放する。パネルの終了処理でも再度安全に解除する。
     InspectorPanel::ResetPendingDataAssetSaves();
-    if (m_managedScripts) {
-        m_managedScripts->Shutdown(m_ctx.activeScene);
-    }
-    m_ctx.managedScripts = nullptr;
-    m_ctx.managedBuildBusy = false;
+    m_project->Close();
 
     for (auto& panel : m_panels) {
         panel->OnShutdown();
@@ -787,7 +679,7 @@ void EditorApp::Shutdown()
     CaptureEditorSettingsFromContext();
 
     m_settings.Save(m_ctx.projectRoot + "/Assets/EditorConfig/editor_settings.toml", m_ctx.projectRoot);
-    SaveProjectSettingsNow();
+    m_projectSettingsAutoSave->SaveNow(m_ctx);
     m_sceneViewportRT = {};
     m_gameViewportRT  = {};
     m_imguiRenderer->ImGuiShutdown();
@@ -904,7 +796,7 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
         m_terrainTool->SetPaintLayer(m_settings.terrainTool.paintLayer);
     }
 
-    // 設定を読むのはこの OpenProject なので、適用もここで行う。Init 時点の
+    // 設定を読むのはこの ProjectSession::Open なので、適用もここで行う。Init 時点の
     // m_settings は既定値のままで、上書きしたキーが戻らない。
     for (const auto& ov : m_settings.hotkeys.overrides) {
         m_hotkeys.Rebind(ov.name, ov.key, ov.ctrl, ov.shift, ov.alt);
@@ -1089,283 +981,26 @@ void EditorApp::PersistEditorSettings()
                     m_ctx.projectRoot);
 }
 
-bool EditorApp::OpenProject(const std::string& projectRoot, const std::string& projectSettingsPath, const std::string& scenePath)
+void EditorApp::CheckHotReload()
 {
-    if (RejectWhileSceneSaving()) {
-        return false;
-    }
-    if (m_ctx.modelImportBusy && m_ctx.modelImportBusy()) {
-        FBZZ_LOG_WARN("Project switch waits for model imports to finish.");
-        return false;
-    }
-    m_standalonePlay.Shutdown();
-    scene::ScriptProfiler::AdvanceRuntimeEpoch();
-    scene::ScriptProfiler::SetExecutionMode(false);
-    ResetProfilerHistory();
-    ResetProfilerWidgets();
-    if (!m_ctx.activeScene || !m_resources) {
-        return false;
-    }
-    ManagedSdkBinding sdkBinding;
-    std::string sdkDiagnostic;
-    if (!ResolveProjectManagedSdkBinding(ManagedEditorExecutable(), util::FileSystem::PathFromUtf8(projectRoot),
-        SelectedSdkEnvironmentRoot(), FBZZ_CMAKE_CONFIG, sdkBinding, sdkDiagnostic)) {
-        FBZZ_LOG_ERROR("Editor SDK selection rejected: %s", sdkDiagnostic.c_str());
-        return false;
-    }
-    m_packageBuild.Cancel();
-    m_packageBuild.Reset();
-    // 前プロジェクトの編集 document と保存 callback を、管理 runtime と context の切替より先に破棄する。
-    InspectorPanel::ResetPendingDataAssetSaves();
-    if (m_managedScripts) {
-        m_managedScripts->Shutdown(m_ctx.activeScene);
-    }
-    m_ctx.managedScripts = nullptr;
+    // シーン監視の早期 return より先に、進行中のシェーダーコンパイルを進める。
+    m_shaderHotReload->TickCompile(m_ctx);
 
-    m_projectRoot      = projectRoot;
-    m_ctx.projectRoot  = projectRoot;
-    m_ctx.gameViewportLayout = EditorContext::GameViewportLayout::AUTOMATIC;
-    m_ctx.editorSceneState.Clear();
-
-    // EditorConfig を Assets/EditorConfig/ からロード
-    // Init() では projectRoot が未確定なのでここで読む。lastScenePath を OpenProject 内で
-    // 参照するため、他の初期化より前に済ませる。
-    {
-        const std::string configDir = projectRoot + "/Assets/EditorConfig";
-        util::FileSystem::EnsureDirectory(configDir);
-        m_settings.Load(configDir + "/editor_settings.toml", projectRoot);
-        m_ctx.inspectorSectionState = m_settings.panelState.inspectorSections;
-
-        // EditorSettings → EditorContext への全フィールド適用。EditorSettings は TOML の
-        // raw 値、EditorContext はライブ値を保持し、OpenProject で一括コピー、Shutdown で
-        // 逆方向に書き戻す。
-        ApplyEditorSettingsToContext(false);
-
-        // ImGui レイアウトファイルも同ディレクトリに配置する。io.IniFilename は const
-        // char* を保持するため、メンバ文字列のアドレスを渡して寿命を保証する。
-        m_imguiIniPath = configDir + "/imgui_layout.ini";
-        ImGui::GetIO().IniFilename = m_imguiIniPath.c_str();
-        if (!util::FileSystem::Exists(m_imguiIniPath)) {
-            // LoadIniSettingsFromMemory は SettingsLoaded フラグを立てるため、
-            // その後の NewFrame() でファイルから上書きされることはない。
-            ImGui::LoadIniSettingsFromMemory(DEFAULT_IMGUI_LAYOUT);
-        }
-
-        SceneIO::SetProjectRoot(projectRoot);
-    }
-
-    // 参照を失った import 生成物を片付ける。ルートを配ると Asset Browser が未 import の
-    // 走査を始めるため、それより前に孤児を落としておかないと数え直しになる。
-    if (m_settings.general.sweepOrphanedBakedOnOpen) {
-        const auto sweep = asset::AssetDatabase::SweepOrphanedBaked(false);
-        if (sweep.aborted) {
-            FBZZ_LOG_WARN("EditorApp: baked sweep skipped (%s)", sweep.abortReason.c_str());
-        } else if (sweep.removed > 0) {
-            // 生成物と fingerprint はキーが同じ guid。片方だけ残すと «記録はあるのに
-            // 焼き上がりが無い» 状態になり、再インポートの判定が狂う。
-            ImportCacheStore::Forget(sweep.removedGuids);
-            Toast::Info("Cleaned " + std::to_string(sweep.removed)
-                        + " unused import cache folders ("
-                        + std::to_string(sweep.bytesFreed / (1024 * 1024)) + " MB)");
+    // 表示タイマーは下の早期 return より前で進める。後ろに置くとシーン未保存・Play 中に «Reload OK» が消えなくなる。
+    if (m_ctx.hotReloadDoneTimer > 0.0f) {
+        m_ctx.hotReloadDoneTimer -= ImGui::GetIO().DeltaTime;
+        if (m_ctx.hotReloadDoneTimer <= 0.0f) {
+            m_ctx.hotReloadDoneTimer = 0.0f;
+            m_ctx.hotReloadState    = EditorContext::HotReloadState::Idle;
+            m_ctx.hotReloadMessage.clear();
+            m_ctx.hotReloadProgress = -1.0f;
         }
     }
 
-    LoadRuntimeBuildMetadata(m_ctx, sdkBinding);
-    // ルートは開いている枚数ぶん全部に配る。1 枚目だけだと 2 枚目以降が前のプロジェクトの
-    // Assets を指したままになり、消えたパスを一覧しようとする。
-    if (!m_projectRoot.empty()) {
-        for (AssetBrowserPanel* browser : m_assetBrowserPanels) {
-            browser->SetRootPath(asset::ProjectAssetsDirText(m_projectRoot));
-        }
-    }
-
-    // パネル固有の設定を適用する。Asset Browser は前回のフォルダをルート配下かどうかで
-    // 検証するため、SetRootPath より後でないと必ず捨てられる。
-    for (auto& panel : m_panels) {
-        panel->OnLoadSettings(m_settings);
-    }
-    RestorePanelVisibility();
-
-    if (!projectSettingsPath.empty()) {
-        m_projectSettingsPath = projectSettingsPath;
-        m_ctx.projectSettings.Load(m_projectSettingsPath);
-        m_ctx.projectSettingsPath = m_projectSettingsPath;
-        Time::targetFps = m_ctx.projectSettings.app.targetFps;
-        if (auto* audioManager = core::Application::Get().GetAudioManager()) {
-            audioManager->SetVoiceLimit(
-                static_cast<size_t>(m_ctx.projectSettings.audio.voiceLimit));
-            audioManager->ApplyBusLayout(m_ctx.projectSettings.audio.BuildBusLayout());
-        }
-    }
-
-    // Debug メニューのレンダリング設定はエディター個人設定であり projectSettings より
-    // 優先する。projectSettings.Load() の後に上書きし、プロジェクト共有値に左右されない。
-    m_ctx.projectSettings.debugView.showColliders        = m_settings.debugOverlay.showColliders;
-    m_ctx.projectSettings.debugView.showUIRects          = m_settings.debugOverlay.showUIRects;
-    m_ctx.projectSettings.debugView.showTerrainCollision = m_settings.debugOverlay.showTerrainCollision;
-    m_ctx.projectSettings.debugView.showDecalBounds      = m_settings.debugOverlay.showDecalBounds;
-    m_ctx.projectSettings.debugView.showNavMesh          = m_settings.debugOverlay.showNavMesh;
-    m_ctx.projectSettings.debugView.showNavSensors       = m_settings.debugOverlay.showNavSensors;
-    m_ctx.projectSettings.debugView.navMeshDrawMode =
-        static_cast<scene::NavMeshDrawMode>(std::clamp(m_settings.debugOverlay.navMeshDrawMode, 0, 4));
-    m_ctx.projectSettings.debugView.navMeshDrawDistance  = m_settings.debugOverlay.navMeshDrawDistance;
-    m_ctx.projectSettings.render.viewMode = static_cast<renderer::ViewMode>(m_settings.debugOverlay.viewMode);
-
-    // 上書きの後で «保存済み» を採る。ファイルの本文ではなく今の値を基準にしないと、
-    // 開いただけで (表記揺れ・個人設定の上書きで) 未保存扱いになり即座に書き直す。
-    m_projectSettingsSavedToml = m_ctx.projectSettings.ToToml();
-    m_projectSettingsLastToml  = m_projectSettingsSavedToml;
-    m_projectSettingsFailedToml.clear();
-    m_ctx.projectSettingsSaveState = EditorContext::SettingsSaveState::Saved;
-    m_ctx.projectSettingsSavedClock.clear();
-
-    m_ctx.scriptsSourceDir = util::FileSystem::PathToUtf8(
-        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)) / L"Scripts");
-    InitHlslHotReload();
-    m_managedScripts = std::make_unique<ManagedScriptEditor>();
-    m_managedScripts->Init(util::FileSystem::PathFromUtf8(projectRoot),
-        util::FileSystem::PathFromUtf8(m_ctx.engineRoot));
-    m_ctx.managedScripts = m_managedScripts.get();
-    m_ctx.managedBuildBusy = m_managedScripts->IsBusy();
-
-    // PrefabSerializer は Editor 側にあり Engine から直接呼べないので、実装を注入する。
-    // PrefabRef::path は "Assets/..." 起点の相対パスなので絶対パスへ直してから渡す。
-    const std::string capturedRoot = projectRoot;
-    scene::Script::SetPrefabInstantiationCallback([capturedRoot](scene::Scene& s, const std::string& path,
-                                                   std::vector<scene::EntityID>& roots) {
-        const std::string diskPath = ToProjectAssetDiskPath(capturedRoot, path);
-        return PrefabSerializer::Instantiate(s, diskPath, roots);
-    });
-
-    std::string sceneToOpen = scenePath;
-    const std::string lastScenePath = ResolveScenePathForProject(projectRoot, m_settings.sceneFile.lastPath);
-    if (IsScenePathInsideProject(projectRoot, lastScenePath)) {
-        sceneToOpen = lastScenePath;
-    } else if (sceneToOpen.empty() && !m_ctx.projectSettings.game.runtime.startScene.empty()) {
-        sceneToOpen = ResolveScenePathForProject(projectRoot, m_ctx.projectSettings.game.runtime.startScene);
-    }
-
-    if (!sceneToOpen.empty()) {
-        const core::Window::LoadingScope loading(*m_window,
-            L"Loading " + util::StringUtils::ToWide(util::FileSystem::GetFilename(sceneToOpen)));
-        if (!SceneIO::Load(*m_ctx.editScene, sceneToOpen, &core::Window::LoadingScope::Pump)) {
-            FBZZ_LOG_ERROR("Open project scene failed: %s", sceneToOpen.c_str());
-            return false;
-        }
-        // SceneSerializer はローカル position のみ復元し worldPosition はゼロのまま。
-        // OnInit の WarmupRenderResources がスケジューラより前に描画するため、
-        // ここで即時フラッシュしてロード直後の最初のフレームも正しい位置で表示する。
-        scene::FlushWorldTransforms(*m_ctx.editScene);
-        m_settings.sceneFile.lastPath = sceneToOpen;
-        m_ctx.currentScenePath   = sceneToOpen;
-        ClearEntitySelection(m_ctx);
-        ApplyEditorViewStateFromSceneMeta();
-        RebuildEditorUIFromScene();
-        core::Window::LoadingScope::Pump();
-        CaptureCleanScene();
-    }
-
-    // 印を書く前に前回の印を見る。書いた後だと毎回 «異常終了» に見える。
-    DetectCrashRecovery();
-    WriteSessionLock();
-
-    FBZZ_LOG_INFO("Opened project: %s", m_projectRoot.c_str());
-    UpdateWindowTitle();
-
-    if (m_ctx.aiCommandBusEnabled && !StartAiCommandBus()) {
-        // プロジェクト自体は開けるため失敗を致命扱いにせず、AI Settings から再試行可能にする。
-        FBZZ_LOG_ERROR("保存済み設定から AI Command Bus を開始できませんでした");
-    } else if (!m_ctx.aiCommandBusEnabled) {
-        // プロジェクト切替で自動開始設定が無効になった場合は、前プロジェクトの待受を残さない。
-        StopAiCommandBus();
-    }
-
-    return true;
-}
-
-void EditorApp::RebuildEditorUIFromScene()
-{
-    // UI Viewport の編集対象は EditorContext の一時状態であり、.fbzz には保存しない。
-    // シーン読込直後に Scene 内の UICanvas から復元しないと、初回表示で UI 編集ガイドや
-    // pick 対象が前シーンの無効 ID のままになり、Canvas をクリックするまで再構築されない。
-    m_ctx.activeUICanvas = scene::EntityID::INVALID;
-    if (!m_ctx.activeScene) {
+    if (!m_ctx.hotReloadEnabled) {
         return;
     }
-
-    for (auto& go : m_ctx.activeScene->GameObjects()) {
-        auto* canvas = go.GetComponent<scene::UICanvas>();
-        if (!canvas || !IsEditorUICanvas(*canvas)) {
-            continue;
-        }
-
-        m_ctx.activeUICanvas = go.GetID();
-        FBZZ_LOG_DEBUG("EditorUI: active Canvas restored from scene data");
-        return;
-    }
-}
-
-/// @note  ウィンドウタイトル
-
-void EditorApp::UpdateWindowTitle()
-{
-    if (!m_hwnd) {
-        return;
-    }
-
-    // Prefab 編集モード中は編集対象がシーンではなくアセットなので、タイトルもそちらを出す。
-    // タイトルバーがシーン名のままだと、編集モードに入っていることを見落として
-    // 「シーンを壊してしまった」と誤解する。
-    const bool inPrefabEdit = m_ctx.InPrefabEditMode();
-    const std::string displayName = inPrefabEdit
-        ? util::FileSystem::GetFilename(m_ctx.prefabEditPath)
-        : (m_ctx.currentScenePath.empty()
-               ? "Untitled"
-               : util::FileSystem::GetFilename(m_ctx.currentScenePath));
-    const bool dirty = inPrefabEdit ? m_ctx.prefabEditDirty : m_ctx.sceneDirty;
-
-    // Play 中は「開いているシーン」と「走っているシーン」が食い違いうる。遷移したなら
-    // 走っている方の名前も出す。保存先は常に開いている方であることを見失わせない。
-    std::string playTag;
-    if (const PlayState state = m_playMode.GetState(); state != PlayState::Editor) {
-        playTag = (state == PlayState::Paused) ? " [Paused" : " [Playing";
-        if (!m_ctx.playSceneName.empty()) {
-            playTag += ": " + m_ctx.playSceneName;
-        }
-        playTag += "]";
-    }
-
-    // 変化検知のキーにはモードを含める (同名でもモードが違えば描き直す)。
-    const std::string titleKey =
-        (inPrefabEdit ? "prefab:" : "scene:") +
-        (inPrefabEdit ? m_ctx.prefabEditPath : m_ctx.currentScenePath) + playTag;
-
-    if (m_titleInitialized &&
-        m_lastTitleDirty     == dirty &&
-        m_lastTitleScenePath == titleKey) {
-        return;
-    }
-
-    m_titleInitialized   = true;
-    m_lastTitleDirty     = dirty;
-    m_lastTitleScenePath = titleKey;
-
-    std::string title = inPrefabEdit
-        ? "FBZZ Editor - [Prefab] " + displayName
-        : "FBZZ Editor - " + displayName;
-    if (dirty) {
-        title += "*";
-    }
-    title += playTag;
-    // 使用中の描画バックエンド (DirectX 11/12) をタイトルに付す。app 起動時に付けた
-    // タイトルは本メソッドで上書きされるため、ここでも同じタグを付け直す。バックエンド名は
-    // IRenderer 抽象越しに取得しダウンキャストしない。
-    if (m_ctx.renderer) {
-        title += std::string(" [") + m_ctx.renderer->GetBackendName() + "]";
-    }
-    if (m_window) {
-        m_window->SetTitle(util::StringUtils::ToWide(title));
-    }
+    m_sceneDocument->PollSceneFileHotReload();
 }
 
 /// @note  フレーム
@@ -1422,13 +1057,13 @@ void EditorApp::BeginFrame()
     {
         FBZZ_PROFILE_SCOPE("EditorBegin::HotReload");
         CheckHotReload();
-        CheckHlslDirty();
-        if (m_managedScripts) {
+        m_shaderHotReload->PollSources(m_ctx);
+        if (ManagedScriptEditor* managedScripts = m_project->ManagedScripts()) {
             const bool otherBuildRunning = m_packageBuild.IsRunning()
-                || m_hlslCompiler.GetState() == Compiler::State::Building;
-            m_managedScripts->Tick(m_ctx.activeScene, m_playMode.IsInEditor() && !m_playMode.HasPendingRestore(),
+                || m_shaderHotReload->IsCompiling();
+            managedScripts->Tick(m_ctx.activeScene, m_playMode.IsInEditor() && !m_playMode.HasPendingRestore(),
                 ImGui::GetIO().DeltaTime, otherBuildRunning);
-            m_ctx.managedBuildBusy = m_managedScripts->IsBusy();
+            m_ctx.managedBuildBusy = managedScripts->IsBusy();
         } else {
             m_ctx.managedBuildBusy = false;
         }
@@ -1464,15 +1099,15 @@ void EditorApp::BeginFrame()
         // Prefab 編集モードの帯はツールバー直下・DockSpace の上に置く。パネルの中に
         // 埋めるとレイアウト次第で見えなくなり、「今アセットを直している」という
         // 一番外してはいけない前提が伝わらない。
-        DrawPrefabEditBar(m_ctx);
-        DrawSceneReloadBar(m_ctx);
+        PrefabEditSession::DrawBar(m_ctx);
+        m_sceneDocument->DrawReloadBar();
         DrawBuildNotificationBar(m_ctx);
         DrawGuidConflictBar(m_ctx);
         DrawAboutDialog();
 
         ImGuiID dockId = ImGui::GetID("MainDockSpace");
         ProcessMapEditingModeTransition(static_cast<uint32_t>(dockId));
-        ProcessPlayViewportLayoutTransition(static_cast<uint32_t>(dockId));
+        m_playMode.UpdateViewportLayout(static_cast<uint32_t>(dockId), m_panels, m_gameViewportPanel);
         // StatusBar一段分を残してDockSpaceを描き、ドロワーボタンを常に画面下端へ置く。
         const float statusBarHeight = ImGui::GetFrameHeight() + 2.0f;
         ImGui::DockSpace(dockId, { 0.0f, -statusBarHeight },
@@ -1541,10 +1176,15 @@ void EditorApp::RenderPanels(EditorContext& ctx)
             InvokeOperator("scene.save");
         }
     }
-    TickProjectSettingsAutoSave(ImGui::GetIO().DeltaTime);
-    TickAutoSave(ImGui::GetIO().DeltaTime);
-    DrawAutoSaveNotice();
-    ProcessCrashRecovery();
+    m_projectSettingsAutoSave->Tick(m_ctx, ImGui::GetIO().DeltaTime, ImGui::IsAnyItemActive());
+    // ドラッグや文字入力の最中に保存で引っかかると操作が飛ぶため、操作中かどうかをオートセーブへ渡す。
+    const ImGuiIO& autoSaveIo = ImGui::GetIO();
+    const bool autoSaveInteracting = ImGui::IsAnyItemActive()
+        || autoSaveIo.MouseDown[ImGuiMouseButton_Left] || autoSaveIo.MouseDown[ImGuiMouseButton_Right]
+        || autoSaveIo.MouseDown[ImGuiMouseButton_Middle] || autoSaveIo.WantTextInput;
+    m_sceneAutoSave->Tick(m_ctx, ImGui::GetIO().DeltaTime, autoSaveInteracting);
+    m_sceneAutoSave->DrawNotice(m_ctx);
+    m_sceneAutoSave->ProcessCrashRecovery();
 
     // アセット参照欄 (widgets::AssetPathField) のクリック → 参照先アセットを辿る。
     // ・Inspector の表示対象を移す — ここで即座に確定させる
@@ -1696,24 +1336,10 @@ void EditorApp::ProcessMapEditingModeTransition(uint32_t dockId)
         ExitMapEditingMode(dockId);
     } else if (m_playMode.IsInEditor() && m_ctx.activeScene) {
         m_ctx.gameViewportLayout = EditorContext::GameViewportLayout::AUTOMATIC;
-        if (m_playViewportLayoutActive) {
-            ExitPlayViewportLayout(dockId);
+        if (m_playMode.IsViewportLayoutActive()) {
+            m_playMode.ExitViewportLayout(dockId, m_panels);
         }
         EnterMapEditingMode(dockId);
-    }
-}
-
-void EditorApp::ProcessPlayViewportLayoutTransition(uint32_t dockId)
-{
-    const bool shouldExpandGameView = m_ctx.gameViewportLayout == EditorContext::GameViewportLayout::MAXIMIZED
-        || (m_ctx.gameViewportLayout == EditorContext::GameViewportLayout::AUTOMATIC && m_playAllowsPhysicalInput
-        && m_ctx.playFocusMode == EditorContext::PlayFocusMode::Maximized
-        && !m_playMode.IsInEditor()
-        && !m_playMode.HasPendingRestore());
-    if (shouldExpandGameView && !m_playViewportLayoutActive) {
-        EnterPlayViewportLayout(dockId);
-    } else if (!shouldExpandGameView && m_playViewportLayoutActive) {
-        ExitPlayViewportLayout(dockId);
     }
 }
 
@@ -1784,67 +1410,6 @@ void EditorApp::ExitMapEditingMode(uint32_t dockId)
     }
 }
 
-void EditorApp::EnterPlayViewportLayout(uint32_t dockId)
-{
-    if (m_playViewportLayoutActive) {
-        return;
-    }
-
-    size_t iniSize = 0;
-    const char* iniData = ImGui::SaveIniSettingsToMemory(&iniSize);
-    m_playLayoutIni.assign(iniData, iniSize);
-
-    m_playPanelVisibility.clear();
-    m_playPanelVisibility.reserve(m_panels.size());
-    for (const auto& panel : m_panels) {
-        m_playPanelVisibility.push_back(panel->visible);
-    }
-
-    // Unity の Maximize On Play に近い挙動として、Play 中だけ Game View を中央 Dock
-    // 全体へ広げる。Stop 時に保存済みレイアウトを復元し、ユーザーの通常レイアウトは変更しない。
-    m_playViewportLayoutActive = true;
-    m_ctx.gameViewportMaximized = true;
-    m_playIniFilename = ImGui::GetIO().IniFilename;
-    ImGui::GetIO().IniFilename = nullptr;
-
-    for (auto& panel : m_panels) {
-        panel->visible = (panel.get() == m_gameViewportPanel);
-    }
-
-    if (m_gameViewportPanel) {
-        m_gameViewportPanel->visible = true;
-    }
-    if (m_playAllowsPhysicalInput && m_ctx.gameViewportLayout == EditorContext::GameViewportLayout::AUTOMATIC) {
-        m_ctx.requests.Post(request::FocusGameViewport{});
-    }
-
-    BuildPlayViewportLayout(dockId);
-}
-
-void EditorApp::ExitPlayViewportLayout(uint32_t dockId)
-{
-    if (!m_playViewportLayoutActive) {
-        return;
-    }
-
-    m_playViewportLayoutActive = false;
-    m_ctx.gameViewportMaximized = false;
-    ImGui::GetIO().IniFilename = m_playIniFilename;
-
-    if (m_playPanelVisibility.size() == m_panels.size()) {
-        for (size_t index = 0; index < m_panels.size(); ++index) {
-            m_panels[index]->visible = m_playPanelVisibility[index];
-        }
-    }
-
-    ImGui::DockBuilderRemoveNode(static_cast<ImGuiID>(dockId));
-    if (!m_playLayoutIni.empty()) {
-        ImGui::ClearIniSettings();
-        ImGui::LoadIniSettingsFromMemory(
-            m_playLayoutIni.data(), m_playLayoutIni.size());
-    }
-}
-
 void EditorApp::BuildMapEditingLayout(uint32_t dockId)
 {
     const ImGuiID root = static_cast<ImGuiID>(dockId);
@@ -1877,118 +1442,6 @@ void EditorApp::BuildMapEditingLayout(uint32_t dockId)
     ImGui::DockBuilderDockWindow("Asset Browser", assets);
     ImGui::DockBuilderDockWindow("Scene", center);
     ImGui::DockBuilderFinish(root);
-}
-
-void EditorApp::BuildPlayViewportLayout(uint32_t dockId)
-{
-    const ImGuiID root = static_cast<ImGuiID>(dockId);
-    ImGui::DockBuilderRemoveNode(root);
-    ImGui::DockBuilderAddNode(
-        root, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
-    ImGui::DockBuilderSetNodeSize(root, ImGui::GetMainViewport()->WorkSize);
-    ImGui::DockBuilderDockWindow("Game", root);
-    ImGui::DockBuilderFinish(root);
-}
-
-void EditorApp::UpdatePlayCursorControls()
-{
-    const bool playing = !m_playMode.IsInEditor() && !m_playMode.HasPendingRestore();
-    if (!playing) {
-        if (m_playCursorApplied) {
-            core::Cursor::ResetForEditor();
-        }
-        if (m_playInputPolicyApplied) {
-            // Restore ordinary Editor focus behavior, while a batch host keeps its process policy.
-            core::Cursor::SetPhysicalInputAllowed(m_playPreviousPhysicalInputAllowed);
-            m_playInputPolicyApplied = false;
-        }
-        m_playCursorApplied = false;
-        m_playCursorReleased = false;
-        m_playCursorAcquireAttempts = 0;
-        m_ctx.requests.Cancel<request::CaptureGameCursor>();
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::NOT_PLAYING);
-        core::Cursor::SetSuppressed(true);
-        return;
-    }
-
-    const bool firstFrame = !m_playCursorApplied;
-    m_playCursorApplied = true;
-    if (!m_playAllowsPhysicalInput) {
-        m_playCursorAcquireAttempts = 0;
-        m_ctx.requests.Cancel<request::CaptureGameCursor>();
-        m_ctx.requests.Cancel<request::FocusGameViewport>();
-        core::Cursor::SetSuppressed(true);
-        return;
-    }
-    if (firstFrame && m_ctx.playFocusMode != EditorContext::PlayFocusMode::Unfocused) {
-        m_playCursorAcquireAttempts = 2;
-    }
-    if (m_ctx.gameViewportRectValid) {
-        core::Cursor::SetClipRegion(m_ctx.gameViewportOriginX, m_ctx.gameViewportOriginY,
-                                   m_ctx.gameViewportWidth, m_ctx.gameViewportHeight);
-    } else {
-        core::Cursor::ClearClipRegion();
-    }
-
-    const bool captureRequested = m_ctx.requests.Has<request::CaptureGameCursor>();
-    m_ctx.requests.Cancel<request::CaptureGameCursor>();
-    const auto* imguiContext = ImGui::GetCurrentContext();
-    const bool movingWindow = imguiContext && imguiContext->MovingWindow != nullptr;
-    const bool paused = m_playMode.IsPaused();
-    const bool gameFocused = m_ctx.gameViewportFocused;
-    const bool freeOverride = m_ctx.playCursorOverride == EditorContext::PlayCursorOverride::Free;
-    const bool textInput = imguiContext && ImGui::GetIO().WantTextInput;
-    const bool releaseRequested = !textInput && input::Input::PhysicalKeyHeld(input::KeyCode::SHIFT)
-        && input::Input::PhysicalKeyDown(input::KeyCode::F1);
-    const auto cursorState = core::Cursor::GetState();
-    if (releaseRequested || !cursorState.windowActive || paused || movingWindow
-        || (!firstFrame && cursorState.suspendedReason == core::CursorSuspendReason::RELEASED)) {
-        m_playCursorAcquireAttempts = 0;
-    }
-
-    core::Cursor::SetSuppressed(freeOverride || paused || !gameFocused
-                               || movingWindow || !m_ctx.gameViewportRectValid);
-    if (releaseRequested) {
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::RELEASED);
-        m_playCursorReleased = true;
-    } else if (paused) {
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::PAUSED);
-    } else if (!m_ctx.gameViewportRectValid) {
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::TARGET_UNAVAILABLE);
-    } else if (movingWindow) {
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::WINDOW_MOVING);
-    } else if (!gameFocused) {
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::GAME_VIEW_UNFOCUSED);
-    } else if (captureRequested || m_playCursorAcquireAttempts > 0) {
-        if (core::Cursor::AcquireGameInput()) {
-            m_playCursorReleased = false;
-            m_playCursorAcquireAttempts = 0;
-        }
-    }
-    if (m_playCursorAcquireAttempts > 0) {
-        --m_playCursorAcquireAttempts;
-    }
-    core::Cursor::ApplyLock();
-    if (releaseRequested || !m_ctx.activeScene || textInput
-        || !input::Input::PhysicalKeyDown(input::KeyCode::ESCAPE)) {
-        return;
-    }
-
-    // Keep the existing Escape release/stop behavior for compatibility; Shift+F1 only releases.
-    if (core::Cursor::IsGameInputOwned() && !core::Cursor::IsSuppressed()
-        && core::Cursor::GetRequestedPolicy().CapturesCursor()) {
-        core::Cursor::ReleaseGameInput(core::CursorSuspendReason::RELEASED);
-        m_playCursorReleased = true;
-        return;
-    }
-    if (!m_playCursorReleased && m_ctx.playFocusMode != EditorContext::PlayFocusMode::Focused) {
-        return;
-    }
-    StopPlayMode();
-    core::Cursor::ResetForEditor();
-    m_playCursorApplied = false;
-    m_playCursorReleased = false;
-    m_playCursorAcquireAttempts = 0;
 }
 
 void EditorApp::EndFrame(renderer::IImGuiRenderer& imguiRenderer)
@@ -2067,14 +1520,14 @@ void EditorApp::ResizeViewportRTsIfNeeded()
 
 bool EditorApp::OnInit()
 {
-    // Init() と OpenProject() は app::Run() の前に呼ばれているため、
+    // Init() と ProjectSession::Open() は app::Run() の前に呼ばれているため、
     // ここでは Post-project セットアップだけを担う。
     m_runtime.ApplySettings(m_ctx.projectSettings);
     m_runtime.ApplyAdditionalUIContext(m_ctx.projectSettings, m_sceneUICtx);
     m_runtime.BindExternalScene(m_scene.get());
     m_runtime.RegisterScenes(util::FileSystem::PathFromUtf8(m_ctx.projectRoot), *m_resources);
 
-    // OpenProject() 時点では editorCamera が nullptr なので、確定した OnInit() で適用する。
+    // ProjectSession::Open() 時点では editorCamera が nullptr なので、確定した OnInit() で適用する。
     // EditorSettings の既定値は従来のハードコード値 {0,2.5,-8} と一致する。
     m_debugCamera.camera.m_position = { m_settings.camera.lastPx, m_settings.camera.lastPy, m_settings.camera.lastPz };
     m_debugCamera.camera.m_rotation = { m_settings.camera.lastRx, m_settings.camera.lastRy, m_settings.camera.lastRz, m_settings.camera.lastRw };
@@ -2132,9 +1585,9 @@ void EditorApp::TickPlaytest()
             return;
         }
         const fs::path output = m_batch.reportPath.empty()
-            ? fs::path(m_projectRoot) / "Library" / "Playtests" / m_batch.scenarioPath.stem().stem()
+            ? fs::path(m_ctx.projectRoot) / "Library" / "Playtests" / m_batch.scenarioPath.stem().stem()
             : m_batch.reportPath.parent_path();
-        if (!m_playtest.Start(*scenario, m_batch.scenarioPath, m_projectRoot, output, m_batch.playtest, error)) {
+        if (!m_playtest.Start(*scenario, m_batch.scenarioPath, m_ctx.projectRoot, output, m_batch.playtest, error)) {
             failToStart(error);
             return;
         }
@@ -2173,10 +1626,10 @@ void EditorApp::TickPlaytest()
             return false;
         }
         const fs::path assetsRoot = util::FileSystem::MakeAbsolute(
-            asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(m_projectRoot)));
+            asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(m_ctx.projectRoot)));
         const fs::path relativePath = util::FileSystem::PathFromUtf8(fluidPath);
         const fs::path diskPath = util::FileSystem::MakeAbsolute(
-            util::FileSystem::PathFromUtf8(m_projectRoot) / relativePath);
+            util::FileSystem::PathFromUtf8(m_ctx.projectRoot) / relativePath);
         if (relativePath.is_absolute() || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(relativePath.extension())) != asset::AssetKind::Fluid
             || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(diskPath),
                                                    util::FileSystem::PathToUtf8(assetsRoot))) {
@@ -2233,15 +1686,9 @@ void EditorApp::OnUpdate(float dt)
         core::Application::Get().Quit();
     }
     CompleteAnimationPreviewRequests(m_ctx);
-    TickStandalonePlay(dt);
+    m_playMode.TickStandalone(dt);
     const uint64_t timelineEditor = profiler::frame_timeline::Begin(profiler::frame_timeline::Event::EDITOR_UPDATE);
-    if (m_scriptQuitSceneLifetime) {
-        const uint64_t requested = std::exchange(m_scriptQuitSceneLifetime, uint64_t{0});
-        scene::Scene* active = ActiveRuntime().GetActiveScene();
-        if (active && active->GetRenderSceneGeneration() == requested && !m_playMode.IsInEditor()) {
-            StopPlayMode();
-        }
-    }
+    m_playMode.TickScriptQuit();
     // 完成品の書き出しはパネルが閉じた状態やhidden batchでも進める。
     m_packageBuild.Tick();
     TickProfilerHistory(m_ctx);
@@ -2250,7 +1697,7 @@ void EditorApp::OnUpdate(float dt)
 
     // Prefab 編集モードの出入りはシーンの中身を丸ごと差し替える。パネル描画の途中で
     // やると、その後のパネルが破棄済みの GameObject を掴むため、フレーム先頭で処理する。
-    ProcessPrefabEditRequests();
+    m_prefabEdit->ProcessRequests(m_ctx);
 
     // アセットの中身を差し替えると、その版を読むパネルと既に読み終えたパネルが
     // 同じフレームで食い違うため、パネル描画に入る前に済ませる。
@@ -2261,9 +1708,9 @@ void EditorApp::OnUpdate(float dt)
     asset::AssetDatabase::FlushIndexFile();
     // シーンを開き直すと、その中で参照されるアセットを新しい版で読み直せる。逆順だと
     // 「開き直した直後だけ古いアセットを掴む」1 フレームができるため、アセットより後に行う。
-    PollSceneSave();
-    ProcessSceneDiskReload();
-    TickPendingShadowBakePlay();
+    m_sceneDocument->PollSave();
+    m_sceneDocument->ProcessDiskReload();
+    m_playMode.TickPendingShadowBake();
 
     if (m_aiPipeServer && m_aiPipeServer->IsRunning() && m_aiDispatcher) {
         m_aiDispatcher->SetSceneViewportRT(m_sceneViewportRT);
@@ -2275,36 +1722,13 @@ void EditorApp::OnUpdate(float dt)
 
     // アクション層の評価後に読むので、このフレームにゲームが見た入力と一致する。
     // Resolve command-bus Play changes and cursor ownership before gameplay input is read.
-    UpdatePlayCursorControls();
+    m_playMode.UpdateCursorControls();
     if (m_inputRecorder.IsRecording() && !m_playMode.IsInEditor()) {
         m_inputRecorder.Capture();
     }
 
+    m_playMode.FinishPendingRestore();
     auto* playMode = m_ctx.playMode;
-    if (playMode->HasPendingRestore()) {
-        m_ctx.undoStack = &m_undoStack;
-        std::vector<std::string> selected;
-        if (m_ctx.activeScene) for (const auto id : m_ctx.selectedEntities)
-            if (const auto* object = m_ctx.activeScene->GetGameObject(id)) {
-                selected.push_back(object->instanceId);
-            }
-        if (playMode->ApplyPendingRestore(*m_scene)) {
-            m_scriptQuitSceneLifetime = 0;
-            if (m_managedScripts) {
-                m_managedScripts->EndPlaySession();
-            }
-            m_ctx.activeScene = m_scene.get();
-            m_ctx.editScene = m_scene.get();
-            m_ctx.runtime = &m_runtime;
-            m_undoStack.SetRecordingEnabled(true);
-            m_runtime.ActivateScriptRuntime(*m_renderer, static_cast<uint32_t>(m_ctx.gameViewportWidth), static_cast<uint32_t>(m_ctx.gameViewportHeight));
-            std::vector<scene::EntityID> restored;
-            for (const auto& guid : selected) if (auto* object = m_scene->FindByGuid(guid)) restored.push_back(object->GetID());
-            RestoreEntitySelection(m_ctx, std::move(restored));
-            m_ctx.playSceneName.clear();
-            m_memoryLeakDiff.ScheduleCompare(3, "Play -> Stop");
-        }
-    }
     if (m_ctx.resources != nullptr) {
         static_cast<void>(m_memoryLeakDiff.Tick(*m_ctx.resources));
     }
@@ -2332,7 +1756,7 @@ void EditorApp::OnUpdate(float dt)
     if (playMode->IsPlaying()) {
         // ビューポートリサイズに追従するため毎フレーム更新する。ProjectRuntime が所有
         // する ScriptRuntime を更新すれば ScriptProxy 全体へ反映される。
-        ActiveRuntime().UpdateScriptViewport(
+        m_playMode.ActiveRuntime().UpdateScriptViewport(
             static_cast<uint32_t>(m_ctx.gameViewportWidth),
             static_cast<uint32_t>(m_ctx.gameViewportHeight));
     }
@@ -2342,15 +1766,15 @@ void EditorApp::OnUpdate(float dt)
     // ため、playing は分けて渡す。
     profiler::frame_timeline::End(timelineEditor);
     const profiler::frame_timeline::Scope timelineSimulation(profiler::frame_timeline::Event::SIMULATION);
-    scene::Scene* const spatialScene = (!m_playMode.IsInEditor() && ActiveRuntime().GetActiveScene())
-        ? ActiveRuntime().GetActiveScene() : m_scene.get();
+    scene::Scene* const spatialScene = (!m_playMode.IsInEditor() && m_playMode.ActiveRuntime().GetActiveScene())
+        ? m_playMode.ActiveRuntime().GetActiveScene() : m_scene.get();
     UpdateSpatialDebugRequests(m_ctx, spatialScene, !m_playMode.IsInEditor(),
         m_sceneViewportRT.id, m_sceneViewportRT.gen);
     const ImVec2 uiPointer = ImGui::GetIO().MousePos;
-    ActiveRuntime().SetUIPointerPosition(m_ctx.gameViewportRectValid
+    m_playMode.ActiveRuntime().SetUIPointerPosition(m_ctx.gameViewportRectValid
         ? math::Vector2{uiPointer.x - m_ctx.gameViewportOriginX, uiPointer.y - m_ctx.gameViewportOriginY}
         : math::Vector2{-1.0e30f, -1.0e30f});
-    ActiveRuntime().Update(m_simulationDt, m_ctx.projectSettings,
+    m_playMode.ActiveRuntime().Update(m_simulationDt, m_ctx.projectSettings,
                      playMode->IsPlaying() || stepFrame, stepFrame,
                      !playMode->IsInEditor());
 }
@@ -2358,7 +1782,7 @@ void EditorApp::OnUpdate(float dt)
 void EditorApp::OnLateUpdate(float dt)
 {
     (void)dt;
-    ActiveRuntime().LateUpdate(m_simulationDt);
+    m_playMode.ActiveRuntime().LateUpdate(m_simulationDt);
 }
 
 void EditorApp::OnRender()
@@ -2378,8 +1802,8 @@ void EditorApp::OnRender()
     // Play 中に LoadScene が発生すると m_scene は遷移前のシーンのままになる。カメラ解決・
     // カリングマスク計算は新シーンのコンポーネントを参照する必要があるため、Play 中は
     // SceneManager::GetActive() を優先する。
-    scene::Scene* const resolveScene     = (!m_playMode.IsInEditor() && ActiveRuntime().GetActiveScene())
-                                              ? ActiveRuntime().GetActiveScene() : m_scene.get();
+    scene::Scene* const resolveScene     = (!m_playMode.IsInEditor() && m_playMode.ActiveRuntime().GetActiveScene())
+                                              ? m_playMode.ActiveRuntime().GetActiveScene() : m_scene.get();
     std::string gameCameraId;
     const renderer::Camera  gameCamera       = scene::ResolveEditorGameCamera(*resolveScene, m_debugCamera.camera, gameAspect, &gameCameraId);
     const fbzz::LayerMask   gameCullingMask  = scene::ResolveGameCullingMask(*resolveScene);
@@ -2411,7 +1835,7 @@ void EditorApp::OnRender()
     const bool needGameView = m_viewportsEnabled && !fluidPlaybackCapture
         && (isViewportShowing(m_gameViewportPanel)
             || isViewportShowing(m_uiViewportPanel)
-            || m_pendingShadowBakePlayScene
+            || m_playMode.IsShadowBakePending()
             || aiViewportCaptureActive
             || m_gameViewportRTRecreated
             || (m_renderPassViewerPanel && m_renderPassViewerPanel->CaptureForView(true)));
@@ -2448,7 +1872,7 @@ void EditorApp::OnRender()
     // 必要があるため GetActive() で解決する。
     {
         scene::Scene* const nextActive = !m_playMode.IsInEditor()
-            ? ActiveRuntime().GetActiveScene()
+            ? m_playMode.ActiveRuntime().GetActiveScene()
             : m_scene.get();
         // シーン遷移を検知したら旧シーンの EntityID を持つ selectedEntities をクリアする。
         // 遷移後シーンで同じ index を持つ別 Entity が選択状態に見えるのを防ぐため。
@@ -2460,10 +1884,10 @@ void EditorApp::OnRender()
         // これが出ていない限り、保存先は currentScenePath のまま動いていない。
         m_ctx.playSceneName = m_playMode.IsInEditor()
             ? std::string{}
-            : ActiveRuntime().ActiveSceneName();
+            : m_playMode.ActiveRuntime().ActiveSceneName();
         // Play / Pause の切り替えと Play 中の遷移はイベントを持たないので、ここで叩く。
         // UpdateWindowTitle は前回と同じ内容なら何もしない。
-        UpdateWindowTitle();
+        m_sceneDocument->UpdateWindowTitle();
     }
     // Animation Preview はウィンドウが閉じていても選択対象と再生時刻を保持する。Preview
     // パネルの OnRenderContent だけに任せると、非表示タブや Inspector の初回表示では
@@ -2564,7 +1988,7 @@ void EditorApp::WarmupRenderResources()
         uiOptions.viewportWidth  = w;
         uiOptions.viewportHeight = h;
         uiOptions.targetView    = scene::UIRenderTargetView::GameViewport;
-        uiOptions.context       = &ActiveRuntime().GetGameUIContext();
+        uiOptions.context       = &m_playMode.ActiveRuntime().GetGameUIContext();
         // 本番の Game View と同じ設定で温める (RenderGameView と同じく診断表示を外す)。
         renderer::RenderSettings gameRenderSettings;
         (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
@@ -2691,7 +2115,7 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
             m_ctx.projectSettings.renderPipelineAssetPath, sceneRenderSettings);
     } else {
-        sceneRenderSettings = m_playRenderSettings;
+        sceneRenderSettings = m_playMode.RunRenderSettings();
         sceneRenderSettings.CopyDebugVisualizationFrom(m_ctx.projectSettings.render);
     }
     // Scene View の診断表示は Play 中も ProjectSettings の現在値から始める (編集中と同じ出どころ)。
@@ -2746,8 +2170,8 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         sceneDebugView.showLODBounds     = m_ctx.showLODBounds;
         // NavMesh は Play 中も Scene View で出せる (経路の穴を実行中に確かめるため)。Game View は Strip で消える。
         // Play 中の LoadScene 後は m_scene が遷移前のままなので、実行中シーンを描く。
-        scene::Scene* const sceneViewScene = (!m_playMode.IsInEditor() && ActiveRuntime().GetActiveScene())
-            ? ActiveRuntime().GetActiveScene() : m_scene.get();
+        scene::Scene* const sceneViewScene = (!m_playMode.IsInEditor() && m_playMode.ActiveRuntime().GetActiveScene())
+            ? m_playMode.ActiveRuntime().GetActiveScene() : m_scene.get();
         // ゲームカメラのカリング設定は持ち込まない。オクルージョンだけ Overlays から切り替える。
         scene::CameraCullingSettings sceneViewCulling{};
         sceneViewCulling.occlusionCulling = m_ctx.sceneViewOcclusionCulling;
@@ -2755,18 +2179,18 @@ void EditorApp::RenderSceneView(const renderer::Camera&, fbzz::LayerMask,
         renderer::Camera sceneViewCamera = m_debugCamera.camera;
         sceneViewCamera.m_backgroundColor = scene::ResolveGameBackgroundColor(*sceneViewScene);
         if (m_ctx.terrainTool) {
-            uiOptions.instancePreviews = m_ctx.terrainTool->PaintPreviewInputs(*sceneViewScene);
+            uiOptions.instancePreviews = m_ctx.terrainTool->InstancePaint().PreviewInputs(*sceneViewScene);
         }
         std::vector<scene::ScriptDebugDrawCommand> spatialDebugCommands;
         BuildSpatialDebugOverlay(m_ctx, *sceneViewScene, sceneRT.id, sceneRT.gen,
             m_resources->Lifetime().FrameStamp(), spatialDebugCommands, sceneRenderSettings.shadowEnabled);
         uiOptions.spatialDebugCommands = spatialDebugCommands;
         auto captureFrame = BeginCaptureFrame(m_ctx, *sceneViewScene, sceneRT, sceneViewCamera, false, {},
-            m_playMode.IsInEditor() ? std::string{} : ActiveRuntime().ActiveSceneName());
+            m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());
         scene::RenderSystem(*sceneViewScene, *m_renderer, *m_resources,
                             sceneViewCamera, sceneRT, &sceneRenderSettings,
                         fbzz::Layer::Everything,
-                        { .ui = &uiOptions, .physicsWorld = &ActiveRuntime().GetPhysicsWorld(),
+                        { .ui = &uiOptions, .physicsWorld = &m_playMode.ActiveRuntime().GetPhysicsWorld(),
                           .culling = &sceneViewCulling,
                           .capture = m_renderPassViewerPanel ? m_renderPassViewerPanel->CaptureForView(false) : nullptr,
                           .frameGeometry = frameGeometry, .surfacePatchPlans = m_surfacePatchPlans,
@@ -2791,7 +2215,7 @@ void EditorApp::RenderGameView(const renderer::Camera& gameCamera, fbzz::LayerMa
     // Play 中に LoadScene でシーン遷移すると SceneManager が新シーンを所有するため、
     // m_scene (遷移前) ではなく GetActive() を参照してゲームビューに正しいシーンを描く。
     scene::Scene* renderScene = !m_playMode.IsInEditor()
-        ? ActiveRuntime().GetActiveScene()
+        ? m_playMode.ActiveRuntime().GetActiveScene()
         : m_scene.get();
     if (!renderScene) {
         return;
@@ -2820,21 +2244,21 @@ void EditorApp::RenderGameView(const renderer::Camera& gameCamera, fbzz::LayerMa
     uiOptions.mousePressed       = mouseOverViewport && ImGui::GetIO().MouseDown[0];
     uiOptions.gameplayInput      = !m_playMode.IsInEditor();
     uiOptions.targetView         = scene::UIRenderTargetView::GameViewport;
-    uiOptions.context            = &ActiveRuntime().GetGameUIContext();
+    uiOptions.context            = &m_playMode.ActiveRuntime().GetGameUIContext();
     // Debug メニューの診断表示は Scene View 専用。Game View はゲームの見た目だけを描く。
     renderer::RenderSettings gameRenderSettings;
     if (m_playMode.IsInEditor()) {
         (void)asset::ResolveRenderPipelineSettings(m_ctx.projectSettings.render,
             m_ctx.projectSettings.renderPipelineAssetPath, gameRenderSettings);
     } else {
-        gameRenderSettings = m_playRenderSettings;
+        gameRenderSettings = m_playMode.RunRenderSettings();
     }
     gameRenderSettings.StripDebugVisualization();
     // Play 中は開始時に固めた値から作る (showUIRects と描き方のモードだけが残る)。編集中は ProjectSettings の現在値。
     const scene::DebugViewSettings gameDebugView =
-        (m_playMode.IsInEditor() ? m_ctx.projectSettings.debugView : m_playDebugView).ForGameView();
+        (m_playMode.IsInEditor() ? m_ctx.projectSettings.debugView : m_playMode.RunDebugView()).ForGameView();
     auto captureFrame = BeginCaptureFrame(m_ctx, *renderScene, gameRT, gameCamera, true, cameraId,
-        m_playMode.IsInEditor() ? std::string{} : ActiveRuntime().ActiveSceneName());
+        m_playMode.IsInEditor() ? std::string{} : m_playMode.ActiveRuntime().ActiveSceneName());
     scene::RenderSystem(*renderScene, *m_renderer, *m_resources,
                         gameCamera, gameRT,
                         &gameRenderSettings,

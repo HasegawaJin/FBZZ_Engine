@@ -1,11 +1,8 @@
-/// @file    EditorApp_Prefab.cpp
+/// @file    PrefabEditSession.cpp
 /// @brief   Prefab 編集モード — .prefab を隔離状態で開いて直接編集する。
 /// @author  Hasegawa Jin
-/// @date    2026-08-12
-///
-/// @note Scene オブジェクトは差し替えず m_scene の中身だけを入れ替える。ProjectRuntime /
-/// @note SceneManager / レンダーパスが握るポインタを一切張り替えずに済ませるため。
-#include <Editor/EditorApp.hpp>
+/// @date    2026-12-07
+#include <Editor/Prefab/PrefabEditSession.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
@@ -13,6 +10,7 @@
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
+#include <Editor/Play/PlayModeController.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -21,15 +19,12 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace fbzz::editor {
 
-namespace {
-
-/// @brief 編集シーンのルート GO をすべて集める。
-/// @note プレファブは複数ルートを持ちうるため、保存対象は「親を持たない全 GO」とする。
-std::vector<scene::EntityID> CollectRoots(scene::Scene& scene)
+std::vector<scene::EntityID> PrefabEditSession::CollectRoots(scene::Scene& scene)
 {
     std::vector<scene::EntityID> roots;
     for (auto& go : scene.GameObjects()) {
@@ -43,28 +38,26 @@ std::vector<scene::EntityID> CollectRoots(scene::Scene& scene)
     return roots;
 }
 
-} // namespace
-
-void EditorApp::EnterPrefabEditMode(const std::string& assetRelPath)
+void PrefabEditSession::Enter(EditorContext& ctx, const std::string& assetRelPath)
 {
-    if (RejectWhileSceneSaving()) {
+    if (m_hooks.rejectWhileSceneSaving()) {
         return;
     }
-    if (assetRelPath.empty() || !m_ctx.activeScene) {
+    if (assetRelPath.empty() || !ctx.activeScene) {
         return;
     }
 
     // Play 中の編集は状態が混ざるので受け付けない。
-    if (!m_playMode.IsInEditor()) {
+    if (ctx.playMode && !ctx.playMode->IsInEditor()) {
         FBZZ_LOG_WARN("Prefab edit: stop play mode first");
         return;
     }
     // 既に編集中なら、いったん保存して閉じてから開き直す。
-    if (m_ctx.InPrefabEditMode()) {
-        ExitPrefabEditMode(true);
+    if (ctx.InPrefabEditMode()) {
+        Exit(ctx, true);
     }
 
-    const std::string diskPath = ToProjectAssetDiskPath(m_ctx.projectRoot, assetRelPath);
+    const std::string diskPath = ToProjectAssetDiskPath(ctx.projectRoot, assetRelPath);
     if (!util::FileSystem::Exists(diskPath)) {
         FBZZ_LOG_ERROR("Prefab edit: asset not found: %s", diskPath.c_str());
         return;
@@ -74,165 +67,165 @@ void EditorApp::EnterPrefabEditMode(const std::string& assetRelPath)
     // 保存を強制せず「メモリ上に退避」し、閉じたときに dirty も含め元の状態へ戻す。
     // 非表示を外してから採るのは、隠す前の activeSelf を記録するため —
     // 隠したまま false を焼くと表示へ戻す手立てが無くなる。
-    CaptureEditorViewStateToSceneMeta();
-    RemoveEditorHiding();
-    m_prefabEditStashedScene     = SceneIO::Serialize(*m_ctx.activeScene);
-    RestoreEditorHiding();
-    if (m_prefabEditStashedScene.empty()) {
+    m_hooks.captureViewState();
+    m_hooks.removeEditorHiding();
+    m_stashedScene     = SceneIO::Serialize(*ctx.activeScene);
+    m_hooks.restoreEditorHiding();
+    if (m_stashedScene.empty()) {
         FBZZ_LOG_ERROR("Prefab edit: failed to snapshot the current scene");
         return;
     }
-    m_prefabEditStashedScenePath = m_ctx.currentScenePath;
-    m_prefabEditStashedDirty     = m_ctx.sceneDirty;
-    m_prefabEditStashedSelection.clear();
-    for (const scene::EntityID id : m_ctx.selectedEntities)
-        if (auto* go = m_ctx.activeScene->GetGameObject(id)) {
-            m_prefabEditStashedSelection.push_back(go->instanceId);
+    m_stashedScenePath = ctx.currentScenePath;
+    m_stashedDirty     = ctx.sceneDirty;
+    m_stashedSelection.clear();
+    for (const scene::EntityID id : ctx.selectedEntities)
+        if (auto* go = ctx.activeScene->GetGameObject(id)) {
+            m_stashedSelection.push_back(go->instanceId);
         }
 
     // プレファブだけの状態にする
-    m_ctx.activeScene->Clear();
-    ClearEntitySelection(m_ctx);
-    m_ctx.lockedEntities.clear();
-    m_ctx.editorHiddenGuids.clear();
-    m_undoStack.Clear();
+    ctx.activeScene->Clear();
+    ClearEntitySelection(ctx);
+    ctx.lockedEntities.clear();
+    ctx.editorHiddenGuids.clear();
+    m_hooks.clearUndo();
 
     std::vector<scene::EntityID> roots;
-    if (!PrefabSerializer::Instantiate(*m_ctx.activeScene, diskPath, roots) || roots.empty()) {
+    if (!PrefabSerializer::Instantiate(*ctx.activeScene, diskPath, roots) || roots.empty()) {
         FBZZ_LOG_ERROR("Prefab edit: failed to open %s", assetRelPath.c_str());
         // 開けなかったので退避したシーンを戻す。
-        SceneIO::Deserialize(*m_ctx.activeScene, m_prefabEditStashedScene);
-        m_prefabEditStashedScene.clear();
-        ApplyEditorViewStateFromSceneMeta();
-        RebuildEditorUIFromScene();
+        SceneIO::Deserialize(*ctx.activeScene, m_stashedScene);
+        m_stashedScene.clear();
+        m_hooks.applyViewState();
+        m_hooks.rebuildEditorUi();
         return;
     }
 
     // 編集面は「プレファブ本体」を触るため prefabAssetPath は消す (残すと自インスタンスに
     // 見え Apply/Revert/Overrides が壊れる)。prefabSourceId は残す — SaveSelection が
     // 保存時に「アセットへ書く id」として使うため、消すと override の対応付けが切れる。
-    for (auto& go : m_ctx.activeScene->GameObjects()) {
+    for (auto& go : ctx.activeScene->GameObjects()) {
         go.prefabAssetPath.clear();
         go.prefabSourceSnapshot.clear();
     }
 
-    m_ctx.prefabEditPath  = assetRelPath;
-    m_ctx.prefabEditDirty = false;
-    m_prefabEditSaved     = false;
-    m_prefabEditDiskPath  = diskPath;
-    SelectEntity(m_ctx, roots.front());
+    ctx.prefabEditPath  = assetRelPath;
+    ctx.prefabEditDirty = false;
+    m_saved     = false;
+    m_diskPath  = diskPath;
+    SelectEntity(ctx, roots.front());
 
-    RebuildEditorUIFromScene();
-    UpdateWindowTitle();
+    m_hooks.rebuildEditorUi();
+    m_hooks.updateWindowTitle();
     FBZZ_LOG_INFO("Editing prefab: %s", assetRelPath.c_str());
 }
 
-bool EditorApp::SavePrefabEdit()
+bool PrefabEditSession::Save(EditorContext& ctx)
 {
-    if (!m_ctx.InPrefabEditMode() || !m_ctx.activeScene) {
+    if (!ctx.InPrefabEditMode() || !ctx.activeScene) {
         return false;
     }
 
-    const std::vector<scene::EntityID> roots = CollectRoots(*m_ctx.activeScene);
+    const std::vector<scene::EntityID> roots = CollectRoots(*ctx.activeScene);
     if (roots.empty()) {
         FBZZ_LOG_WARN("Prefab edit: nothing to save (no root objects)");
         return false;
     }
 
-    if (!PrefabSerializer::SaveSelection(*m_ctx.activeScene, roots, m_prefabEditDiskPath)) {
-        FBZZ_LOG_ERROR("Prefab edit: save failed: %s", m_prefabEditDiskPath.c_str());
+    if (!PrefabSerializer::SaveSelection(*ctx.activeScene, roots, m_diskPath)) {
+        FBZZ_LOG_ERROR("Prefab edit: save failed: %s", m_diskPath.c_str());
         return false;
     }
 
-    m_ctx.prefabEditDirty = false;
-    m_prefabEditSaved     = true;
-    UpdateWindowTitle();
+    ctx.prefabEditDirty = false;
+    m_saved     = true;
+    m_hooks.updateWindowTitle();
     return true;
 }
 
-void EditorApp::ExitPrefabEditMode(bool save)
+void PrefabEditSession::Exit(EditorContext& ctx, bool save)
 {
-    if (!m_ctx.InPrefabEditMode() || !m_ctx.activeScene) {
+    if (!ctx.InPrefabEditMode() || !ctx.activeScene) {
         return;
     }
 
-    const std::string editedPath = m_ctx.prefabEditPath;
+    const std::string editedPath = ctx.prefabEditPath;
     if (save) {
-        SavePrefabEdit();
+        Save(ctx);
     }
     // このセッション中に一度でも保存していれば、アセットは既に変わっている。
-    const bool saved = m_prefabEditSaved;
+    const bool saved = m_saved;
 
     // 退避していたシーンを戻す
-    m_ctx.activeScene->Clear();
-    ClearEntitySelection(m_ctx);
-    m_undoStack.Clear();
+    ctx.activeScene->Clear();
+    ClearEntitySelection(ctx);
+    m_hooks.clearUndo();
 
-    if (!m_prefabEditStashedScene.empty() &&
-        !SceneIO::Deserialize(*m_ctx.activeScene, m_prefabEditStashedScene)) {
+    if (!m_stashedScene.empty() &&
+        !SceneIO::Deserialize(*ctx.activeScene, m_stashedScene)) {
         // ここで失敗すると編集中だったシーンを失う。握り潰さず必ず知らせる。
         FBZZ_LOG_ERROR("Prefab edit: failed to restore the previous scene");
     }
 
-    m_ctx.currentScenePath = m_prefabEditStashedScenePath;
-    m_ctx.sceneDirty       = m_prefabEditStashedDirty;
+    ctx.currentScenePath = m_stashedScenePath;
+    ctx.sceneDirty       = m_stashedDirty;
     // 編集に入るとき退避した非表示 / ロックをシーンごと戻す。
-    ApplyEditorViewStateFromSceneMeta();
+    m_hooks.applyViewState();
 
     // 選択は EntityID ではなく GUID で戻す (再構築で ID が変わるため)。
     {
         std::vector<scene::EntityID> restored;
-        for (const std::string& guid : m_prefabEditStashedSelection)
-            if (auto* go = m_ctx.activeScene->FindByGuid(guid)) {
+        for (const std::string& guid : m_stashedSelection)
+            if (auto* go = ctx.activeScene->FindByGuid(guid)) {
                 restored.push_back(go->GetID());
             }
-        SelectEntities(m_ctx, std::move(restored), SelectionReveal::Skip);
+        SelectEntities(ctx, std::move(restored), SelectionReveal::Skip);
     }
 
-    m_ctx.prefabEditPath.clear();
-    m_ctx.prefabEditDirty = false;
-    m_prefabEditStashedScene.clear();
-    m_prefabEditStashedSelection.clear();
-    m_prefabEditDiskPath.clear();
-    m_prefabEditSaved = false;
+    ctx.prefabEditPath.clear();
+    ctx.prefabEditDirty = false;
+    m_stashedScene.clear();
+    m_stashedSelection.clear();
+    m_diskPath.clear();
+    m_saved = false;
 
     // 保存したなら、戻ってきたシーンのインスタンスへ反映する
     // 反映しないと「直したのに変わらない」ことになる。各インスタンスの個別調整は保つ。
     if (saved) {
         const int updated = PrefabSerializer::PropagateToInstances(
-            *m_ctx.activeScene, editedPath, scene::EntityID{}, m_ctx.projectRoot);
+            *ctx.activeScene, editedPath, scene::EntityID{}, ctx.projectRoot);
         if (updated > 0) {
-            MarkSceneDirty();
+            m_hooks.markSceneDirty();
             FBZZ_LOG_INFO("Prefab saved: %s (%d instance(s) updated)",
                           editedPath.c_str(), updated);
         }
-        m_ctx.requests.Post(request::RefreshAssetBrowser{});
+        ctx.requests.Post(request::RefreshAssetBrowser{});
     }
 
-    RebuildEditorUIFromScene();
-    UpdateWindowTitle();
+    m_hooks.rebuildEditorUi();
+    m_hooks.updateWindowTitle();
 }
 
 /// @note ディスク上で書き換わった .prefab を、シーン内のインスタンスへ反映する。
-void EditorApp::ProcessPrefabDiskReloads()
+void PrefabEditSession::ProcessDiskReloads(EditorContext& ctx)
 {
-    if (m_ctx.pendingPrefabReloads.empty()) {
+    if (ctx.pendingPrefabReloads.empty()) {
         return;
     }
 
     // 監視イベントは 1 回の保存で複数回来ることがあるので、まとめてから処理する。
     std::vector<std::string> paths;
-    paths.swap(m_ctx.pendingPrefabReloads);
+    paths.swap(ctx.pendingPrefabReloads);
     std::sort(paths.begin(), paths.end());
     paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
 
     // 編集モード中は「編集面のシーン」しか開いていないので、反映する相手がいない。
-    // 抜けたときに ExitPrefabEditMode が伝播する。
-    if (m_ctx.InPrefabEditMode() || !m_ctx.activeScene) {
+    // 抜けたときに Exit が伝播する。
+    if (ctx.InPrefabEditMode() || !ctx.activeScene) {
         return;
     }
     // Play 中にシーンを作り直すと実行中の状態が壊れる。
-    if (!m_playMode.IsInEditor()) {
+    if (ctx.playMode && !ctx.playMode->IsInEditor()) {
         return;
     }
 
@@ -243,58 +236,58 @@ void EditorApp::ProcessPrefabDiskReloads()
         }
 
         const std::string relPath = NormalizeAssetPath(diskPath);
-        if (PrefabSerializer::CountInstances(*m_ctx.activeScene, relPath) == 0) {
+        if (PrefabSerializer::CountInstances(*ctx.activeScene, relPath) == 0) {
             continue;
         }
 
         const int updated = PrefabSerializer::PropagateToInstances(
-            *m_ctx.activeScene, relPath, scene::EntityID{}, m_ctx.projectRoot);
+            *ctx.activeScene, relPath, scene::EntityID{}, ctx.projectRoot);
         if (updated > 0) {
             // 作り直しで EntityID が変わるため、古い ID を掴んだままの選択は捨てる。
-            ClearEntitySelection(m_ctx);
-            MarkSceneDirty();
+            ClearEntitySelection(ctx);
+            m_hooks.markSceneDirty();
             FBZZ_LOG_INFO("Prefab changed on disk: %s (%d instance(s) updated)",
                           relPath.c_str(), updated);
         }
     }
 }
 
-void EditorApp::ProcessPrefabEditRequests()
+void PrefabEditSession::ProcessRequests(EditorContext& ctx)
 {
-    ProcessPrefabDiskReloads();
+    ProcessDiskReloads(ctx);
 
-    if (const auto openRequest = m_ctx.requests.Take<request::OpenPrefabEdit>();
+    if (const auto openRequest = ctx.requests.Take<request::OpenPrefabEdit>();
         openRequest && !openRequest->path.empty()) {
-        EnterPrefabEditMode(openRequest->path);
+        Enter(ctx, openRequest->path);
         // 開いた直後に保存/終了要求まで処理しない
         return;
     }
-    if (m_ctx.requests.Take<request::SavePrefabEdit>()) {
-        SavePrefabEdit();
+    if (ctx.requests.Take<request::SavePrefabEdit>()) {
+        Save(ctx);
     }
-    if (m_ctx.requests.Take<request::ClosePrefabEdit>()) {
+    if (ctx.requests.Take<request::ClosePrefabEdit>()) {
         // 未保存の変更があるなら黙って捨てない。「戻る」だけで作業が消えるのは取り返しがつかない。
-        if (m_ctx.prefabEditDirty) {
-            const std::string name = util::FileSystem::GetFilename(m_ctx.prefabEditPath);
+        if (ctx.prefabEditDirty) {
+            const std::string name = util::FileSystem::GetFilename(ctx.prefabEditPath);
             ModalDialog::OpenUnsavedChanges(
                 "Close Prefab",
                 "The prefab '" + name + "' has unsaved changes.",
-                [this]() {
-                    if (!SavePrefabEdit()) {
+                [this, &ctx]() {
+                    if (!Save(ctx)) {
                         return false;
                     }
                     // 保存済みなので再保存はしない
-                    ExitPrefabEditMode(false);
+                    Exit(ctx, false);
                     return true;
                 },
-                [this]() { ExitPrefabEditMode(false); });
+                [this, &ctx]() { Exit(ctx, false); });
         } else {
-            ExitPrefabEditMode(false);
+            Exit(ctx, false);
         }
     }
 }
 
-void EditorApp::DrawPrefabEditBar(EditorContext& ctx)
+void PrefabEditSession::DrawBar(EditorContext& ctx)
 {
     if (!ctx.InPrefabEditMode()) {
         return;
@@ -339,5 +332,6 @@ void EditorApp::DrawPrefabEditBar(EditorContext& ctx)
     ImGui::EndChild();
     ImGui::PopStyleColor();
 }
+
 
 } // namespace fbzz::editor

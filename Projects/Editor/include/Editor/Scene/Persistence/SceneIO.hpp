@@ -42,7 +42,7 @@ public:
     static bool AppendObjects(scene::Scene& scene, const std::string& toml,
                               std::vector<scene::EntityID>& outRoots);
 
-    /// @brief スナップショット用作業ディレクトリを設定する (OpenProject で呼ぶ)。
+    /// @brief スナップショット用作業ディレクトリを設定する (ProjectSession::Open で呼ぶ)。
     static void SetProjectRoot(const std::string& projectRoot);
 
     /// @brief Editor 専用サイドカーを保存・復元する状態を接続する。SceneIO は非所有で参照する。
