@@ -5,6 +5,8 @@
 #ifndef FBZZ_WATER_SURFACE_FLOW_HLSLI
 #define FBZZ_WATER_SURFACE_FLOW_HLSLI
 
+#include "Common/Math.hlsli"
+
 /// @note WaterSurface.hlsli から読み込む。
 /// @note 形の Gaussian の実効半径 / 影響半径。C++ の kWaterSurfaceFlowShapeRatio と同じ値。
 static const float kWaterFlowShapeRatio = 0.4f;
@@ -17,13 +19,6 @@ static const float kWaterFlowReference = 4.0f;
 /// @note Uniform の «風の足跡» と Curl の «ざわつき» がさざ波の強度を持ち上げる上限。
 static const float kWaterWindDetailGain = 0.6f;
 static const float kWaterCurlDetailGain = 0.5f;
-
-/// @brief クォータニオン q でベクトル v を回す。CPU の math::Quaternion::operator* と同じ式。
-float3 WaterQuatRotate(float4 q, float3 v)
-{
-    const float3 t = 2.0f * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
-}
 
 /// @brief 速度場アトラスからタイル 1 枚ぶんを引く。
 /// @param local 場のローカル正規化座標 [0,1]³。
@@ -62,12 +57,12 @@ float3 WaterBakedVelocity(int i, float2 baseXZ)
                             g_surfaceFlowE[i].w,
                             baseXZ.y - g_surfaceFlowA[i].y);
     float4 invRot = g_surfaceFlowD[i];
-    float3 uvw = WaterQuatRotate(invRot, toPoint) / g_surfaceFlowE[i].xyz * 0.5f + 0.5f;
+    float3 uvw = QuatRotate(invRot, toPoint) / g_surfaceFlowE[i].xyz * 0.5f + 0.5f;
     if (any(uvw < 0.0f) || any(uvw > 1.0f)) return float3(0.0f, 0.0f, 0.0f);
 
     float3 value = WaterSampleVelocityField((uint)g_surfaceFlowC[i].z, uvw, g_surfaceFlowC[i].w);
     /// @note 場は «場のローカル» で焼かれているのでワールドへ戻す。strength は無次元の倍率。
-    return WaterQuatRotate(float4(-invRot.xyz, invRot.w), value) * g_surfaceFlowB[i].x;
+    return QuatRotate(float4(-invRot.xyz, invRot.w), value) * g_surfaceFlowB[i].x;
 }
 
 /// @brief 焼いた場 1 枚が作るへこみ [m] (0 以下)。Bernoulli を XZ 成分だけに掛ける。

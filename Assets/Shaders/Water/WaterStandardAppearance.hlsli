@@ -1,5 +1,5 @@
 /// @file    WaterStandardAppearance.hlsli
-/// @brief   Default water pixel appearance, reusable by a project without duplicating shared surface geometry.
+/// @brief   既定の水面ピクセル外観。共有の表面形状を複製せずにプロジェクトから再利用できる。
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #include "Common/Binding.hlsli"

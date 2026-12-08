@@ -1,5 +1,5 @@
 /// @file    ClusterMeshletCompact.cs.hlsl
-/// @brief   Packs visible meshlets and emits a single indirect mesh dispatch.
+/// @brief   可視メッシュレットを詰め、間接メッシュディスパッチを 1 本だけ出力する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-13
 #include "Common/Binding.hlsli"

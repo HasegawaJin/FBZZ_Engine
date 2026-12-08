@@ -36,4 +36,13 @@ float3 SafeNormalize(float3 value, float3 fallback)
     return lenSq > EPSILON * EPSILON ? value * rsqrt(lenSq) : fallback;
 }
 
+/// @brief クォータニオン q でベクトル v を回す。CPU の math::Quaternion::operator* と同じ式。
+/// @param q 単位クォータニオン (xyz = 虚部、w = 実部)。
+/// @note Rendering/FlowField.hlsli (粒子の速度場) と Water/WaterSurfaceFlow.hlsli (水面の流れ) が共有する。
+float3 QuatRotate(float4 q, float3 v)
+{
+    const float3 t = 2.0f * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
 #endif

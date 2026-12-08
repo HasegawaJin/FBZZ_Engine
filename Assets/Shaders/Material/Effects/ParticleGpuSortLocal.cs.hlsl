@@ -1,13 +1,12 @@
-// FBZZ Engine
-// Material/Effects/ParticleGpuSortLocal.cs.hlsl | Compute Shader
-// bitonic sort の内側全段 (比較距離 j がグループ幅の半分以下) をグループ共有メモリで一気に回す
-//
-// dispatch: ceil(paddedCount / 256) × 1 × 1 を、外側ステージ k ごとに 1 回だけ
-// スロット: b0 = GpuParticleSortCB / u3 = RWStructuredBuffer<uint2>
-//
-// WHY: j <= BLOCK/2 のとき比較相手 (i ^ j) は必ず同じ 256 要素ブロック内に収まる。
-//      この範囲は 1 グループで閉じるので、j を 1 まで下げる全段をグローバル往復なしに処理できる。
-//      素朴な実装では毎段ディスパッチが要り、10 万粒子で 150 回超になってソート自体が重くなる。
+/// @file    ParticleGpuSortLocal.cs.hlsl
+/// @brief   bitonic sort の内側全段 (比較距離 j がグループ幅の半分以下) をグループ共有メモリで一気に回す
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note dispatch: ceil(paddedCount / 256) × 1 × 1 を、外側ステージ k ごとに 1 回だけ
+/// @note スロット: b0 = GpuParticleSortCB / u3 = RWStructuredBuffer<uint2>
+/// @note j <= BLOCK/2 のとき比較相手 (i ^ j) は必ず同じ 256 要素ブロック内に収まる。
+/// @note この範囲は 1 グループで閉じるので、j を 1 まで下げる全段をグローバル往復なしに処理できる。
+/// @note 素朴な実装では毎段ディスパッチが要り、10 万粒子で 150 回超になってソート自体が重くなる。
 
 #include "Common/Binding.hlsli"
 #include "Rendering/ParticleSortCommon.hlsli"

@@ -1,5 +1,5 @@
 /// @file    Waterfall.hlsl
-/// @brief   Waterfall surface, breakup, and downstream foam over the transparent mesh path.
+/// @brief   透明メッシュ経路で、滝の表面・分裂・下流の泡を描く。
 /// @author  Hasegawa Jin
 /// @date    2026-11-06
 /// @see Docs/design/water-foundation.md Height-field water remains separate from visual curtains.

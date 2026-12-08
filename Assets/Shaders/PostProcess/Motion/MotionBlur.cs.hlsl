@@ -10,6 +10,7 @@
 ///      McGuire, Hennessy, Bukowski, Osman, "A Reconstruction Filter for Plausible Motion Blur", I3D 2012
 #include "Common/Constants.hlsli"
 #include "Common/Space.hlsli"
+#include "Common/Random.hlsli"
 #include "Platform/Backend.hlsli"
 #include "Common/BindlessIndices.hlsli"
 
@@ -97,14 +98,6 @@ float Cone(float distance, float blurLength)
 float Cylinder(float distance, float blurLength)
 {
     return 1.0f - smoothstep(0.95f * blurLength, 1.05f * blurLength, distance);
-}
-
-/// @brief 画素ごとに散らす 0～1 の値。標本の並びを画素ごとにずらし、少ない標本数の縞を TAA で消せるノイズに変える。
-/// @see https://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare/
-///      Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014 (Interleaved Gradient Noise)
-float InterleavedGradientNoise(float2 pixel)
-{
-    return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
 }
 
 [numthreads(16, 16, 1)]

@@ -1,5 +1,5 @@
 /// @file    TerrainNormalCone.hlsli
-/// @brief   Conservative back-face tests against terrain meshlet normal cones.
+/// @brief   地形メッシュレットの法線コーンに対する、保守的な背面判定。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #ifndef FBZZ_TERRAIN_NORMAL_CONE_HLSLI

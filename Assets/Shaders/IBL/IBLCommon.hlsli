@@ -1,18 +1,18 @@
-// FBZZ Engine
-// IBL/IBLCommon.hlsli | IBL Baking
-// IBL ベイク用 CS 間の共通関数群
-//
-// 含まれる機能:
-//   - CubeTexelToDirection  : Cubemap テクセル座標 → ワールド方向ベクトル
-//   - Hammersley            : 低差異列 (GGX IS 用)
-//   - ImportanceSampleGGX   : GGX 重要度サンプリング (接線空間 H を返す)
-//   - TangentToWorld        : TBN 行列で接線空間 → ワールド空間変換
-//
-// 依存: Common/Math.hlsli (PI / TWO_PI / HALF_PI / EPSILON)
+/// @file    IBLCommon.hlsli
+/// @brief   IBL ベイク用 CS 間の共通関数群
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note 含まれる機能:
+/// @note - CubeTexelToDirection  : Cubemap テクセル座標 → ワールド方向ベクトル
+/// @note - Hammersley            : 低差異列 (GGX IS 用。Common/LowDiscrepancy.hlsli から取り込む)
+/// @note - ImportanceSampleGGX   : GGX 重要度サンプリング (接線空間 H を返す)
+/// @note - TangentToWorld        : TBN 行列で接線空間 → ワールド空間変換
+/// @note 依存: Common/Math.hlsli (PI / TWO_PI / HALF_PI / EPSILON)
 #ifndef IBL_COMMON_HLSLI
 #define IBL_COMMON_HLSLI
 
 #include "Common/Math.hlsli"
+#include "Common/LowDiscrepancy.hlsli"
 
 // 1 / (2π) — Math.hlsli に INV_TWO_PI がないため定義
 static const float INV_TWO_PI = 0.15915494309189f;
@@ -48,21 +48,6 @@ float2 DirToEquirectUV(float3 dir)
     float phi   = atan2(dir.z, dir.x);
     float theta = asin(clamp(dir.y, -1.0f, 1.0f));
     return float2(phi * INV_TWO_PI + 0.5f, theta * INV_PI + 0.5f);
-}
-
-// Hammersley 低差異列 (Van der Corput 基数 2)
-// i: サンプルインデックス [0, N)
-// 返り値: [0,1)^2
-float2 Hammersley(uint i, uint N)
-{
-    uint bits = i;
-    bits = (bits << 16u) | (bits >> 16u);
-    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
-    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
-    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
-    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
-    float vdc = float(bits) * 2.3283064365386963e-10f; // 1 / 2^32
-    return float2(float(i) / float(N), vdc);
 }
 
 // GGX 分布による重要度サンプリング (接線空間)

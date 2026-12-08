@@ -1,14 +1,13 @@
-// FBZZ Engine
-// Material/UIPanel.hlsl | UI
-// 角丸パネル。枠線・内側グラデーション・落ち影をテクスチャ無しで描く。
-//
-// UI マテリアルの書き方の見本でもある。守るのは 3 点だけ:
-//   1. UI/UICommon.hlsli を include する (Common/Constants.hlsli は不可)
-//   2. パラメータは cbuffer MaterialConstants : register(CB_MATERIAL) に置く
-//      — 名前を変えるとリフレクションが見つけられず .mat の params が効かない
-//   3. VSMain は UIVertexMain をそのまま返す
-//
-// 対応する .mat は render_path = "ui" を宣言する。
+/// @file    UIPanel.hlsl
+/// @brief   角丸パネル。枠線・内側グラデーション・落ち影をテクスチャ無しで描く。
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note UI マテリアルの書き方の見本でもある。守るのは 3 点だけ:
+/// @note 1. UI/UICommon.hlsli を include する (Common/Constants.hlsli は不可)
+/// @note 2. パラメータは cbuffer MaterialConstants : register(CB_MATERIAL) に置く
+/// @note — 名前を変えるとリフレクションが見つけられず .mat の params が効かない
+/// @note 3. VSMain は UIVertexMain をそのまま返す
+/// @note 対応する .mat は render_path = "ui" を宣言する。
 #include "UI/UICommon.hlsli"
 #include "UI/UIShading.hlsli"
 

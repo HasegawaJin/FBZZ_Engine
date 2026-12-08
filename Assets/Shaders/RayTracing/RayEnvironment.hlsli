@@ -1,5 +1,5 @@
 /// @file    RayEnvironment.hlsli
-/// @brief   Raw linear HDR cube lookup and shared importance sampling PDF.
+/// @brief   生のリニア HDR キューブの参照と、共有の重要度サンプリング PDF。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include "Common/Binding.hlsli"

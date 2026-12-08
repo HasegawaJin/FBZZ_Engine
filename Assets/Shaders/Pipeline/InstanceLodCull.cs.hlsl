@@ -1,5 +1,5 @@
 /// @file    InstanceLodCull.cs.hlsl
-/// @brief   Persistent instance visibility and LOD produce IDs and part draw counts without readback.
+/// @brief   常駐インスタンスの可視判定と LOD から、読み戻し無しで ID とパーツ描画数を作る。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include "Common/Binding.hlsli"

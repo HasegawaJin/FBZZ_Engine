@@ -1,14 +1,13 @@
-// FBZZ Engine
-// Material/Effects/ParticleGpuSortStep.cs.hlsl | Compute Shader
-// bitonic sort のグローバル 1 段 (比較距離 j がグループ幅を超える場合)
-//
-// dispatch: ceil(paddedCount / 256) × 1 × 1 を (k, j) の組ごとに 1 回
-// スロット: b0 = GpuParticleSortCB / u3 = RWStructuredBuffer<uint2>
-//
-// WHY: j がグループ幅の半分を超えると比較相手が別グループへ出るため、
-//      グループ共有メモリでは同期が取れずグローバルメモリを往復するしかない。
-//      j がグループ内へ収まったら ParticleGpuSortLocal.cs.hlsl へ切り替える
-//      (残り全段を LDS で回すので、ディスパッチ数が log2(n)^2/2 から大幅に減る)。
+/// @file    ParticleGpuSortStep.cs.hlsl
+/// @brief   bitonic sort のグローバル 1 段 (比較距離 j がグループ幅を超える場合)
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note dispatch: ceil(paddedCount / 256) × 1 × 1 を (k, j) の組ごとに 1 回
+/// @note スロット: b0 = GpuParticleSortCB / u3 = RWStructuredBuffer<uint2>
+/// @note j がグループ幅の半分を超えると比較相手が別グループへ出るため、
+/// @note グループ共有メモリでは同期が取れずグローバルメモリを往復するしかない。
+/// @note j がグループ内へ収まったら ParticleGpuSortLocal.cs.hlsl へ切り替える
+/// @note (残り全段を LDS で回すので、ディスパッチ数が log2(n)^2/2 から大幅に減る)。
 
 #include "Common/Binding.hlsli"
 #include "Rendering/ParticleSortCommon.hlsli"

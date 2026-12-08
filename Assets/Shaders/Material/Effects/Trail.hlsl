@@ -1,7 +1,8 @@
-// FBZZ Engine
-// Material/Effects/Trail.hlsl | Material
-// TrailComponent 用リボンメッシュシェーダー
-// PSO: SOLID_NOCULL + ALPHA_BLEND + DEPTH_READ
+/// @file    Trail.hlsl
+/// @brief   TrailComponent 用リボンメッシュシェーダー
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note PSO: SOLID_NOCULL + ALPHA_BLEND + DEPTH_READ
 
 #include "Common/Binding.hlsli"
 

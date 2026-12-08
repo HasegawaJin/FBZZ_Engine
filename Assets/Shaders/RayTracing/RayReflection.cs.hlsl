@@ -16,6 +16,7 @@
 #include "RayTracing/RayDielectricInterface.hlsli"
 #include "RayTracing/RayShape.hlsli"
 #include "RayTracing/RayLight.hlsli"
+#include "RayTracing/RayRandom.hlsli"
 #define FBZZ_RAY_ENV_TEXTURE_SLOT SRV_RAY_REFLECTION_ENVIRONMENT_SLOT
 #define FBZZ_RAY_ENV_TABLE_SLOT SRV_RAY_REFLECTION_ENV_TABLE_SLOT
 #include "RayTracing/RayEnvironment.hlsli"
@@ -459,19 +460,6 @@ float3 LegacyHitRadiance(SurfaceHit hit, float3 view)
     return result;
 }
 
-uint Hash(uint value)
-{
-    value ^= value >> 16;
-    value *= 0x7feb352du;
-    value ^= value >> 15;
-    value *= 0x846ca68bu;
-    return value ^ (value >> 16);
-}
-float Random(inout uint state)
-{
-    state = Hash(state + 0x9e3779b9u);
-    return ((state >> 9) + 0.5f) * (1.0f / 8388608.0f);
-}
 
 /// @note isotropic GGX visible-normal sampling。PDF の D と G1(V) が BRDF と相殺する。
 /// @see https://jcgt.org/published/0007/04/01/ Heitz, Sampling the GGX Distribution of Visible Normals, Listing 1
@@ -497,15 +485,6 @@ float SmithLambda(float nDotX, float alpha)
     return 0.5f * (sqrt(1.0f + alpha * alpha * max(0, 1.0f - cosineSquared) / cosineSquared) - 1.0f);
 }
 
-float DistanceRangeWindow(float distance, float range)
-{
-    if (range == 0) return 1;
-    if (distance >= range) return 0;
-    float ratio = distance / range;
-    float squared = ratio * ratio;
-    float window = 1 - squared * squared;
-    return window * window;
-}
 bool EmitterEndpoint(uint instance, uint primitive, float distance, uint targetInstance, uint targetPrimitive,
     float targetDistance, float error)
 {

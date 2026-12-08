@@ -12,16 +12,7 @@
 #include "Platform/Backend.hlsli"
 #include "Common/BindlessIndices.hlsli"
 
-/// @note t7 = 完成したシーン深度 (Reversed-Z)。静止物は速度を描かないので、Velocity RT 自身の深度には居ない。
-FBZZ_TEX2D_T(float, texSceneDepth, TEX_DEPTH_SLOT);
-
-/// @brief 静止物の裏に隠れた画素を捨てる。捨てないと手前の壁に奥の物体の速度が書かれ、壁がぶれる。
-/// @note 本描画はジッター込み、速度はジッター無しで描くので深度がわずかにずれる。視空間で 1% + 2 cm の余裕を取る。
-void DiscardIfOccludedByScene(float4 svPosition)
-{
-    const float sceneDepth = texSceneDepth.Load(int3(int2(svPosition.xy), 0));
-    if (VelocitySceneOccluded(svPosition.z, sceneDepth, nearZ, farZ, isOrthographic)) discard;
-}
+#include "Motion/VelocityScene.hlsli"
 
 cbuffer PrevSkinningConstants : register(CB_PREV_SKINNING)
 {

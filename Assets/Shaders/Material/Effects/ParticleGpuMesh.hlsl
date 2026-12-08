@@ -1,16 +1,15 @@
-// FBZZ Engine
-// Material/Effects/ParticleGpuMesh.hlsl | VS + PS
-// GPU シミュレーションのメッシュパーティクル描画 (インスタンシング)
-// PSO: SOLID or SOLID_NOCULL + ALPHA_BLEND/ADDITIVE + DEPTH_READ
-//
-// VS: 通常のメッシュ頂点を読み、SV_InstanceID で StructuredBuffer<GpuParticle> を引いて
-//     位置・サイズ・回転から TRS を組み立てる。
-//
-// WHY: メッシュパーティクル (破片・瓦礫) は CPU 経路だと粒子 1 個につき DrawCall 1 本で、
-//      MeshTrailRenderPass が emitter->particles を舐めて発行していた。
-//      GPU シミュレーションでは CPU 側に粒子配列が存在しないので描きようがなく、
-//      meshParticlePath があるだけで CPU へ縮退していた。
-//      粒子データは既に StructuredBuffer にあるので、インスタンス描画 1 本へ畳める。
+/// @file    ParticleGpuMesh.hlsl
+/// @brief   GPU シミュレーションのメッシュパーティクル描画 (インスタンシング)
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note PSO: SOLID or SOLID_NOCULL + ALPHA_BLEND/ADDITIVE + DEPTH_READ
+/// @note VS: 通常のメッシュ頂点を読み、SV_InstanceID で StructuredBuffer<GpuParticle> を引いて
+/// @note 位置・サイズ・回転から TRS を組み立てる。
+/// @note メッシュパーティクル (破片・瓦礫) は CPU 経路だと粒子 1 個につき DrawCall 1 本で、
+/// @note MeshTrailRenderPass が emitter->particles を舐めて発行していた。
+/// @note GPU シミュレーションでは CPU 側に粒子配列が存在しないので描きようがなく、
+/// @note meshParticlePath があるだけで CPU へ縮退していた。
+/// @note 粒子データは既に StructuredBuffer にあるので、インスタンス描画 1 本へ畳める。
 
 // 構造体・StructuredBuffer・定数バッファは契約ヘッダーが供給する。
 // ビルボードではなくメッシュをインスタンス描画するので、VS は自前で書く。

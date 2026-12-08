@@ -1,6 +1,7 @@
-// FBZZ Engine
-// DX12.hlsli | Platform
-// DirectX 12 シェーダーバックエンドの機能フラグ
+/// @file    DX12.hlsli
+/// @brief   DirectX 12 シェーダーバックエンドの機能フラグ
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 #ifndef FBZZ_PLATFORM_DX12_HLSLI
 #define FBZZ_PLATFORM_DX12_HLSLI
 

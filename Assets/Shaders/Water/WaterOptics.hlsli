@@ -1,5 +1,5 @@
 /// @file    WaterOptics.hlsli
-/// @brief   Homogeneous water transmittance and single-scattering helpers.
+/// @brief   一様な水の透過率と単散乱のヘルパー。
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #ifndef FBZZ_WATER_OPTICS_HLSLI

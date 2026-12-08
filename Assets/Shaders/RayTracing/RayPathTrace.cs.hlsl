@@ -9,6 +9,7 @@
 #include "RayTracing/RayMaterial.hlsli"
 #include "RayTracing/RayShape.hlsli"
 #include "RayTracing/RayLight.hlsli"
+#include "RayTracing/RayRandom.hlsli"
 #define FBZZ_RAY_ENV_TEXTURE_SLOT SRV_RAY_PATH_ENVIRONMENT_SLOT
 #define FBZZ_RAY_ENV_TABLE_SLOT SRV_RAY_PATH_ENV_TABLE_SLOT
 #include "RayTracing/RayEnvironment.hlsli"
@@ -85,18 +86,6 @@ struct RayPathHistoryRecord { float3 radianceSum; uint sampleCount; };
 SamplerState linearClamp : register(SAMPLER_LINEAR_CLAMP);
 static const float kInfiniteDistance = 3.402823466e38f;
 
-uint Hash(uint value)
-{
-    value ^= value >> 16; value *= 0x7feb352du;
-    value ^= value >> 15; value *= 0x846ca68bu;
-    return value ^ (value >> 16);
-}
-float Random(inout uint state)
-{
-    state = Hash(state + 0x9e3779b9u);
-    /// @note 23-bit midpoint は FP32 で厳密な開区間 (0,1)。24-bit の最大 midpoint は 1 へ丸められる。
-    return ((state >> 9) + 0.5f) * (1.0f / 8388608.0f);
-}
 float2 Random2(inout uint state)
 {
     float first = Random(state);
@@ -665,16 +654,6 @@ float3 VisibilityThroughThin(float3 origin, float3 direction, float distance, fl
 float3 Environment(float3 direction)
 {
     return RayEnvironmentRadiance(direction, environmentMode, environmentRadiance.rgb, envRotation, envIntensity);
-}
-/// @note Cutoff の外を先に返すため、d/r とその四乗は [0,1) に収まり range^2 の overflow を避ける。
-float DistanceRangeWindow(float distance, float range)
-{
-    if (range == 0) return 1;
-    if (distance >= range) return 0;
-    float ratio = distance / range;
-    float squared = ratio * ratio;
-    float window = 1 - squared * squared;
-    return window * window;
 }
 /// @note 同 owner の Area proxy が放射を所有する場合、材質 emission は加算しない。他 primitive も emission=0。
 float3 HitEmission(PathHit hit, float distance)

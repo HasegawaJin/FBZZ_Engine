@@ -1,5 +1,5 @@
 /// @file    SouthForkRiverAppearance.hlsl
-/// @brief   Standard river lighting with a short visual handoff to the island's sea.
+/// @brief   標準の川のライティングで、島の海へ短い区間で見た目を引き継ぐ。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
 #include "Water/WaterSurface.hlsli"

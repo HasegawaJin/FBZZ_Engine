@@ -1,11 +1,11 @@
-// FBZZ Engine
-// Material/Effects/MeshTrail.hlsl | Material
-// MeshTrailComponent 用 Static Mesh 残像シェーダー (組み込みの既定)
-// PSO: SOLID_NOCULL or SOLID + ALPHA_BLEND + DEPTH_READ
-//
-// 見た目を差し替えたいときはこれを直さず、.mat に自分の .hlsl を宣言する
-// (契約は Material/Effects/MeshTrailMaterial.hlsli)。ここは «何も足さない» 既定で
-// あり続ける ─ 直すと、材質を持たない全ての残像の絵が黙って変わる。
+/// @file    MeshTrail.hlsl
+/// @brief   MeshTrailComponent 用 Static Mesh 残像シェーダー (組み込みの既定)
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note PSO: SOLID_NOCULL or SOLID + ALPHA_BLEND + DEPTH_READ
+/// @note 見た目を差し替えたいときはこれを直さず、.mat に自分の .hlsl を宣言する
+/// @note (契約は Material/Effects/MeshTrailMaterial.hlsli)。ここは «何も足さない» 既定で
+/// @note あり続ける ─ 直すと、材質を持たない全ての残像の絵が黙って変わる。
 
 #include "Material/Effects/MeshTrailMaterial.hlsli"
 

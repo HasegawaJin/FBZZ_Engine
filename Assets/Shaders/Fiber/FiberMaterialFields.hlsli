@@ -1,5 +1,5 @@
 /// @file    FiberMaterialFields.hlsli
-/// @brief   Stable 128-byte engine-owned material prefix for project Fiber shaders.
+/// @brief   プロジェクト用 Fiber シェーダーへ渡す、エンジン所有の固定 128 バイトの材質先頭部。
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
     float4 rootColor;

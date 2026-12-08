@@ -1,5 +1,5 @@
 /// @file    RayShape.hlsli
-/// @brief   World-space emissive sphere/capsule intersection and uniform surface sampling.
+/// @brief   ワールド空間の発光球/カプセルとの交差判定と、表面の一様サンプリング。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #ifndef FBZZ_RAY_SHAPE_HLSLI

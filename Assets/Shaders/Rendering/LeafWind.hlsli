@@ -1,5 +1,5 @@
 /// @file    LeafWind.hlsli
-/// @brief   Material-scoped leaf motion shared by color, shadow, selection and velocity.
+/// @brief   材質単位の葉の揺れを、色・影・選択・速度の各パスで共有する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
 #ifndef FBZZ_LEAF_WIND_HLSLI

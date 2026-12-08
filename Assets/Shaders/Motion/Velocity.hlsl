@@ -11,21 +11,12 @@
 #include "Common/BindlessIndices.hlsli"
 #include "Common/ObjectInstance.hlsli"
 #include "Rendering/LeafWind.hlsli"
+#include "Motion/VelocityScene.hlsli"
 
-/// @note t7 = 完成したシーン深度 (Reversed-Z)。静止物は速度を描かないので、Velocity RT 自身の深度には居ない。
-FBZZ_TEX2D_T(float, texSceneDepth, TEX_DEPTH_SLOT);
 #ifdef FBZZ_VELOCITY_ALPHA
 FBZZ_TEX2D(velocityAlbedo, TEX_ALBEDO_SLOT);
 SamplerState velocitySampler : register(SAMPLER_DEFAULT);
 #endif
-
-/// @brief 静止物の裏に隠れた画素を捨てる。捨てないと手前の壁に奥の物体の速度が書かれ、壁がぶれる。
-/// @note 本描画はジッター込み、速度はジッター無しで描くので深度がわずかにずれる。視空間で 1% + 2 cm の余裕を取る。
-void DiscardIfOccludedByScene(float4 svPosition)
-{
-    const float sceneDepth = texSceneDepth.Load(int3(int2(svPosition.xy), 0));
-    if (VelocitySceneOccluded(svPosition.z, sceneDepth, nearZ, farZ, isOrthographic)) discard;
-}
 
 struct VelocityVSInput
 {

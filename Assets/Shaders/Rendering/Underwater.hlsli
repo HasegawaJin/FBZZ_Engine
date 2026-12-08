@@ -1,5 +1,5 @@
 /// @file    Underwater.hlsli
-/// @brief   Shared water-volume clipping and optical-coordinate helpers.
+/// @brief   水ボリュームのクリップと光学座標の共有ヘルパー。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #ifndef FBZZ_UNDERWATER_HLSLI

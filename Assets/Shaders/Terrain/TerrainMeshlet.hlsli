@@ -1,5 +1,5 @@
 /// @file    TerrainMeshlet.hlsli
-/// @brief   Terrain mesh emission with the indexed passes' vertex and material contracts.
+/// @brief   インデックス描画のパスと同じ頂点・材質の契約で、地形メッシュを出力する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #ifndef FBZZ_TERRAIN_MESHLET_HLSLI

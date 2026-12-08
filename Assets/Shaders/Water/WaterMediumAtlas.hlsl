@@ -1,5 +1,5 @@
 /// @file    WaterMediumAtlas.hlsl
-/// @brief   Capture shared Water surface height, physical depth and wave Jacobian into the view atlas.
+/// @brief   共有の水面高さ・物理深度・波のヤコビアンを、ビューアトラスへ取り込む。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include "Common/Binding.hlsli"

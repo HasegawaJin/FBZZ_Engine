@@ -1,5 +1,5 @@
 /// @file    ClusterMeshletSkinning.hlsli
-/// @brief   Reads the standard skinned vertex and palette from a mesh shader.
+/// @brief   Mesh Shader から標準のスキンド頂点とパレットを読む。
 /// @author  Hasegawa Jin
 /// @date    2026-11-13
 #ifndef FBZZ_CLUSTER_MESHLET_SKINNING_HLSLI

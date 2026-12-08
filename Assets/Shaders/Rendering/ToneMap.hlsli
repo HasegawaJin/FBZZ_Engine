@@ -1,6 +1,7 @@
-// FBZZ Engine
-// ToneMap.hlsli | Rendering
-// HDR → LDR トーンマッピング
+/// @file    ToneMap.hlsli
+/// @brief   HDR → LDR トーンマッピング
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 #ifndef TONEMAP_HLSLI
 #define TONEMAP_HLSLI
 

@@ -18,6 +18,7 @@
 /// @note 煙は散乱する霧、液体は gLiquidThreshold を跨ぐ密度面を法線の陰影で描く。
 #include "Common/Fullscreen.hlsli"
 #include "Common/Color.hlsli"
+#include "Common/Random.hlsli"
 /// @note FbmNoise3D
 #include "Rendering/ParticleNoise.hlsli"
 #include "Common/BindlessIndices.hlsli"
@@ -148,12 +149,6 @@ float3 WarpForDetail(float3 position)
 
 /// @note 画素ごとの標本位置のずれ [0,1)。固定の 0.5 だと、行進の刻みの境目が等高線の縞として残る。
 static float gPixelJitter = 0.5f;
-
-/// @note Interleaved Gradient Noise (Jimenez 2014)。隣の画素と相関が低く、縮めたときに縞が消える。
-float InterleavedGradientNoise(float2 pixel)
-{
-    return frac(52.9829189f * frac(dot(pixel, float2(0.06711056f, 0.00583715f))));
-}
 
 /// @note 格子より細かい起伏。ノイズの座標を «その場の速度» で 2 層ずらし、半周期ずらして混ぜる
 /// @note (Neyret 2003, Advected Textures)。流れと一緒に動くので、止まったノイズが煙の上を滑らない。

@@ -1,5 +1,5 @@
 /// @file    ClusterMeshletVisibility.hlsli
-/// @brief   Visibility shared by direct mesh draws and GPU candidate compaction.
+/// @brief   直接のメッシュ描画と GPU 候補詰めが共有する可視判定。
 /// @author  Hasegawa Jin
 /// @date    2026-11-13
 #include "Common/Binding.hlsli"

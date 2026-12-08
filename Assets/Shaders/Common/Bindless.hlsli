@@ -1,15 +1,13 @@
-// FBZZ Engine
-// Bindless.hlsli | Common
-// ResourceDescriptorHeap を添字で引くためのアクセサ。テーブル経路との縮退規則もここに置く
-//
-// WHY このヘッダーがあるか: ResourceDescriptorHeap[i] を直接書くと、非対応機への縮退と
-//     «無効な添字» の扱いが各シェーダーへ散らばる。読み替えの規則を 1 か所へ集約する。
-//
-// 使い方:
-//   Texture2D albedo = BindlessTexture2D(material.albedoIndex);
-//   if (IsBindlessValid(material.albedoIndex)) { ... } else { 従来の t0 を読む }
-//
-// @see Docs/design/bindless.md
+/// @file    Bindless.hlsli
+/// @brief   ResourceDescriptorHeap を添字で引くためのアクセサ。テーブル経路との縮退規則もここに置く
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note ResourceDescriptorHeap[i] を直接書くと、非対応機への縮退と
+/// @note «無効な添字» の扱いが各シェーダーへ散らばる。読み替えの規則を 1 か所へ集約する。
+/// @note 使い方:
+/// @note Texture2D albedo = BindlessTexture2D(material.albedoIndex);
+/// @note if (IsBindlessValid(material.albedoIndex)) { ... } else { 従来の t0 を読む }
+/// @see Docs/design/bindless.md
 #ifndef FBZZ_COMMON_BINDLESS_HLSLI
 #define FBZZ_COMMON_BINDLESS_HLSLI
 

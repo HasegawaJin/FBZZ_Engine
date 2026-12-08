@@ -1,5 +1,5 @@
 /// @file    GpuInstanceCull.cs.hlsl
-/// @brief   Opaque instance sphere culling, compaction and GPU draw-count generation.
+/// @brief   不透明インスタンスの球カリング・詰め込み・GPU 描画数の生成。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include "Common/Binding.hlsli"

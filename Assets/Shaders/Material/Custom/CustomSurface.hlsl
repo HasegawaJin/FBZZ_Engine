@@ -1,27 +1,24 @@
-// FBZZ Engine
-// Material/Custom/CustomSurface.hlsl | Material
-// カスタムマテリアルのスターターテンプレート (Blinn-Phong ベース)
-//
-// 使い方:
-//   1. このファイルを別名でコピーする (例: MyMaterial.hlsl)
-//   2. MaterialConstants の変数を目的に合わせて追加・変更する
-//   3. PSMain を編集して見た目を実装する
-//   4. 保存後はEditor/CMakeが自動収集し、compile_shaders.ps1が差分だけをコンパイルする
-//   5. .mat ファイルを作成し、shader フィールドにこのパスを指定する
-//
-// 共通ヘルパー (Rendering/SurfaceCommon.hlsli):
-//   SurfaceTransformUv / SurfaceSampleAlbedo / SurfaceSampleNormal
-//   SurfaceSampleMetallicRoughness / SurfaceSampleOcclusion / SurfaceSampleEmissive
-//   SurfaceSafeNormalize
-//   エンジン標準のテクスチャ規約を使いながら、PSMain のライティングと合成は自由に書ける。
-//
-// バインディング早見表 (Binding.hlsli より):
-//   cbuffer スロット: b0=Camera  b1=Object  b2=Material  b3=Light  b4=Shadow
-//   テクスチャ:       t0=Albedo  t1=Normal  t2=MetallicRough  t3=Emissive  t4=AO
-//                    t8=Shadow
-//   サンプラー:       s0=Default (Aniso)  s1=Shadow (Comparison)
-//
-// PBR にグレードアップする場合は Material/Surface/PBR.hlsl を参照。
+/// @file    CustomSurface.hlsl
+/// @brief   カスタムマテリアルのスターターテンプレート (Blinn-Phong ベース)
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note 使い方:
+/// @note 1. このファイルを別名でコピーする (例: MyMaterial.hlsl)
+/// @note 2. MaterialConstants の変数を目的に合わせて追加・変更する
+/// @note 3. PSMain を編集して見た目を実装する
+/// @note 4. 保存後はEditor/CMakeが自動収集し、compile_shaders.ps1が差分だけをコンパイルする
+/// @note 5. .mat ファイルを作成し、shader フィールドにこのパスを指定する
+/// @note 共通ヘルパー (Rendering/SurfaceCommon.hlsli):
+/// @note SurfaceTransformUv / SurfaceSampleAlbedo / SurfaceSampleNormal
+/// @note SurfaceSampleMetallicRoughness / SurfaceSampleOcclusion / SurfaceSampleEmissive
+/// @note SurfaceSafeNormalize
+/// @note エンジン標準のテクスチャ規約を使いながら、PSMain のライティングと合成は自由に書ける。
+/// @note バインディング早見表 (Binding.hlsli より):
+/// @note cbuffer スロット: b0=Camera  b1=Object  b2=Material  b3=Light  b4=Shadow
+/// @note テクスチャ:       t0=Albedo  t1=Normal  t2=MetallicRough  t3=Emissive  t4=AO
+/// @note t8=Shadow
+/// @note サンプラー:       s0=Default (Aniso)  s1=Shadow (Comparison)
+/// @note PBR にグレードアップする場合は Material/Surface/PBR.hlsl を参照。
 
 #define FBZZ_MATERIAL_CONSTANTS
 #include "Common/Constants.hlsli"

@@ -1,6 +1,7 @@
-// FBZZ Engine
-// Fog.hlsli | Rendering
-// 指数フォグ・高度フォグ
+/// @file    Fog.hlsli
+/// @brief   指数フォグ・高度フォグ
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 #ifndef FOG_HLSLI
 #define FOG_HLSLI
 

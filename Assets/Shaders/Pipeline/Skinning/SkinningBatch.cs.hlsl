@@ -1,5 +1,5 @@
 /// @file    SkinningBatch.cs.hlsl
-/// @brief   Independent skeletal palettes and outputs for one shared input mesh.
+/// @brief   1 つの共有入力メッシュに対し、個体ごとの骨パレットと出力を作る。
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include "Common/Binding.hlsli"

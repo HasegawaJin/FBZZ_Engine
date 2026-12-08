@@ -1,6 +1,7 @@
-// FBZZ Engine
-// Debug/SelectionMaskParticleGPU.hlsl | fbzz::renderer
-// GPUパーティクルの可視ピクセルをSelection Outline用マスクへ合成する
+/// @file    SelectionMaskParticleGPU.hlsl
+/// @brief   GPUパーティクルの可視ピクセルをSelection Outline用マスクへ合成する
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 
 // 構造体・StructuredBuffer・定数バッファ・ビルボード VS は契約ヘッダーが供給する。
 // ParticleGPU.hlsl とまったく同じ展開を使うことで、輪郭が本体からずれない。

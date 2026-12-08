@@ -1,5 +1,5 @@
 /// @file    ObjectInstance.hlsli
-/// @brief   Shared ordinary and resident instance access for color, depth and motion passes.
+/// @brief   通常インスタンスと常駐インスタンスへのアクセスを、色・深度・速度の各パスで共有する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-20
 #include "Common/Binding.hlsli"

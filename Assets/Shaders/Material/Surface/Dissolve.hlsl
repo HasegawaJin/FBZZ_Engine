@@ -1,5 +1,5 @@
 /// @file    Dissolve.hlsl
-/// @brief   Procedural dissolve PBR shading with an emissive transition edge.
+/// @brief   手続き的な PBR ディゾルブ。遷移の縁を発光させる。
 /// @author  Hasegawa Jin
 /// @date    2026-05-19
 

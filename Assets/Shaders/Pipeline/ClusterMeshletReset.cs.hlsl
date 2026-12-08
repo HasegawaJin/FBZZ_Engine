@@ -1,5 +1,5 @@
 /// @file    ClusterMeshletReset.cs.hlsl
-/// @brief   Initializes the indirect mesh dispatch before cluster selection.
+/// @brief   クラスタ選別の前に、間接メッシュディスパッチを初期化する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-13
 #include "Common/Binding.hlsli"

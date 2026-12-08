@@ -1,5 +1,5 @@
 /// @file    StripeFurFinSkinned.hlsl
-/// @brief   Project Fiber family wrapper sharing engine geometry, wind and coverage.
+/// @brief   エンジンの形状・風・被覆を共有する、プロジェクト用 Fiber ファミリーのラッパー。
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 #define FIBER_FIN 1

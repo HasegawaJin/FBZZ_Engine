@@ -1,5 +1,5 @@
 /// @file    MeshletGeometry.hlsli
-/// @brief   Meshlet raw-buffer ABI, conservative world-frustum culling, and shared static-vertex loading.
+/// @brief   メッシュレットの生バッファ ABI、保守的なワールド錐台カリング、静的頂点の共有ロード。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #ifndef FBZZ_PIPELINE_MESHLET_GEOMETRY_HLSLI

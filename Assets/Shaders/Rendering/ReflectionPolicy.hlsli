@@ -1,5 +1,5 @@
 /// @file    ReflectionPolicy.hlsli
-/// @brief   Hybrid reflection provider quality rules shared by tracing and resolve.
+/// @brief   トレースとリゾルブが共有する、Hybrid 反射の提供元の品質規則。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #ifndef REFLECTION_POLICY_HLSLI

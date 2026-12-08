@@ -1,5 +1,5 @@
 /// @file    AlphaShadow.hlsl
-/// @brief   Standard masked geometry uses the same albedo alpha and UV contract as color.
+/// @brief   標準のマスク形状で、色パスと同じアルバードのアルファと UV の契約を使う。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #include "Common/Constants.hlsli"

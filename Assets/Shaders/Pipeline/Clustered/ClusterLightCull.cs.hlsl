@@ -12,6 +12,7 @@
 #include "Common/ClusterConstants.hlsli"
 #include "Platform/Backend.hlsli"
 #include "Common/BindlessIndices.hlsli"
+#include "Common/IntegerHash.hlsli"
 
 FBZZ_SBUFFER_T(PunctualLight, gLights, SB_CLUSTER_LIGHTS_CS_SLOT); /// @note t14
 FBZZ_RWSBUFFER_T(uint, gClusterLights, UAV_CLUSTER_LIGHTS_SLOT);  /// @note u2
@@ -87,15 +88,6 @@ float ManyLightProposal(float2 powerRange, float distanceSq)
 {
     const float score = powerRange.x * rcp(1.0f + max(distanceSq, 0.0f));
     return isfinite(score) ? max(score, 0.0f) : 1.0f;
-}
-
-uint ManyLightHash(uint value)
-{
-    value ^= value >> 16u;
-    value *= 0x7FEB352Du;
-    value ^= value >> 15u;
-    value *= 0x846CA68Bu;
-    return value ^ (value >> 16u);
 }
 
 [numthreads(CLUSTER_CULL_GROUP_SIZE, 1, 1)]
@@ -192,7 +184,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID, uint groupIndex : SV_GroupIn
         /// @see https://www.pbr-book.org/4ed/Light_Sources/Light_Sampling Section 12.6: inverse light-selection probability preserves expected radiance.
         /// @note クラスタごとの一様な回転を保ち、時間方向は基数2の radical inverse で候補範囲を均等に覆う。
         /// @see https://www.pbr-book.org/4ed/Sampling_and_Reconstruction/Halton_Sampler Section 8.6.1: van der Corput sequence.
-        const uint temporalShift = ManyLightHash(clusterIndex) + reversebits(manyLightControl >> 6u);
+        const uint temporalShift = HashLowBias32(clusterIndex) + reversebits(manyLightControl >> 6u);
         const float shift = (float)(temporalShift >> 8u) * (1.0f / 16777216.0f);
         float cumulative = 0.0f;
         uint pool = 0u;

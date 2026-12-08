@@ -1,5 +1,5 @@
 /// @file    GBufferResident.hlsl
-/// @brief   Persistent source rows and per-view visible instance IDs.
+/// @brief   常駐する元データの行と、ビューごとの可視インスタンス ID を読む。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #define FBZZ_INSTANCED 1

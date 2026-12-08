@@ -1,58 +1,33 @@
-// FBZZ Engine
-// PostProcess/AmbientOcclusion/BRDFIntegration.cs.hlsl | PostProcess
-// BRDF 積分テーブル (LUT) をスタートアップ時に GPU でベイクする Compute Shader
-//
-// 出力テクスチャ (UAV): RWTexture2D<float4> at u0 (UAV_BRDF_LUT)
-//   UV (x=NdotV 0→1, y=roughness 0→1) → (scale=brdf.r, bias=brdf.g)
-//
-// アルゴリズム:
-//   UE4 / Epic Games の split-sum 近似に基づく BRDF 積分。
-//   Hammersley quasi-random シーケンスで N=1024 サンプルを生成し、
-//   GGX 重要度サンプリング (IS) でハーフベクトル H を引き、
-//   Cook-Torrance BRDF を数値積分する。
-//
-//   積分式:
-//     ∫ f(l,v) cos(θ_l) dl ≈ (1/N) Σ G(v,h) * VdotH / (NdotH * NdotV)  × [F0 + (1-F0)*(1-VdotH)^5]
-//   これを F0×scale + bias に分解して LUT に格納する。
-//
-// ディスパッチ: Dispatch(LUT_SIZE/8, LUT_SIZE/8, 1)
-//   推奨 LUT_SIZE = 512 (精度と速度のバランス)
-//
-// 参考: Brian Karis, "Real Shading in Unreal Engine 4" (SIGGRAPH 2013 Course Notes)
+/// @file    BRDFIntegration.cs.hlsl
+/// @brief   BRDF 積分テーブル (LUT) をスタートアップ時に GPU でベイクする Compute Shader
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note 出力テクスチャ (UAV): RWTexture2D<float4> at u0 (UAV_BRDF_LUT)
+/// @note UV (x=NdotV 0→1, y=roughness 0→1) → (scale=brdf.r, bias=brdf.g)
+/// @note アルゴリズム:
+/// @note UE4 / Epic Games の split-sum 近似に基づく BRDF 積分。
+/// @note Hammersley quasi-random シーケンスで N=1024 サンプルを生成し、
+/// @note GGX 重要度サンプリング (IS) でハーフベクトル H を引き、
+/// @note Cook-Torrance BRDF を数値積分する。
+/// @note 積分式:
+/// @note ∫ f(l,v) cos(θ_l) dl ≈ (1/N) Σ G(v,h) * VdotH / (NdotH * NdotV)  × [F0 + (1-F0)*(1-VdotH)^5]
+/// @note これを F0×scale + bias に分解して LUT に格納する。
+/// @note ディスパッチ: Dispatch(LUT_SIZE/8, LUT_SIZE/8, 1)
+/// @note 推奨 LUT_SIZE = 512 (精度と速度のバランス)
+/// @note 参考: Brian Karis, "Real Shading in Unreal Engine 4" (SIGGRAPH 2013 Course Notes)
 #ifndef BRDF_INTEGRATION_CS_HLSL
 #define BRDF_INTEGRATION_CS_HLSL
 
 #include "Common/Binding.hlsli"
 #include "Common/Math.hlsli"
+#include "Common/LowDiscrepancy.hlsli"
+#include "Rendering/BRDF.hlsli"
 #include "Common/BindlessIndices.hlsli"
 
 // BRDF LUT 出力 UAV
 // WHY: 実行時の汎用 ComputeTexture は R16G16B16A16_FLOAT のため、typed UAV の
 //      コンポーネント数を一致させる。利用側は RG の scale/bias のみ読む。
 FBZZ_RWTEX2D_T(float4, outBRDFLut, UAV_BRDF_LUT_SLOT);  // u0
-
-// =========================================================================
-// Hammersley 低差異列
-//
-// i 番目のサンプル (0 ≤ i < N) を [0,1)^2 に写像する。
-// x 成分は等差、y 成分は Van der Corput 基数2列 (ビット反転)。
-// GGX 重要度サンプリングの入力として使う。
-//   i: サンプルインデックス
-//   N: 総サンプル数
-// =========================================================================
-float2 Hammersley(uint i, uint N)
-{
-    // Van der Corput: ビットを反転して [0,1) に正規化
-    uint bits = i;
-    bits = (bits << 16u) | (bits >> 16u);
-    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
-    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
-    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
-    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
-    float vdc = (float)bits * 2.3283064365386963e-10f; // / 0x100000000
-
-    return float2((float)i / (float)N, vdc);
-}
 
 // =========================================================================
 // GGX 重要度サンプリング
@@ -74,23 +49,6 @@ float3 ImportanceSampleGGX(float2 Xi, float roughness)
 
     // 球面座標 → デカルト座標 (接線空間)
     return float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
-}
-
-// =========================================================================
-// IBL 用 Smith-Schlick 幾何減衰 (k = roughness^2 / 2)
-//
-// BRDF LUT のベイクでは IBL 用リマッピングを使う。
-// (ダイレクトライティング用の k=(r+1)^2/8 とは異なる)
-// =========================================================================
-float G_SchlickGGX_IBL_Bake(float NdotX, float roughness)
-{
-    float k = roughness * roughness * 0.5f;
-    return NdotX / (NdotX * (1.0f - k) + k + EPSILON);
-}
-
-float G_Smith_IBL_Bake(float NdotV, float NdotL, float roughness)
-{
-    return G_SchlickGGX_IBL_Bake(NdotV, roughness) * G_SchlickGGX_IBL_Bake(NdotL, roughness);
 }
 
 // =========================================================================
@@ -133,7 +91,7 @@ float2 IntegrateBRDF(float NdotV, float roughness)
         if (NdotL > 0.0f)
         {
             // 幾何減衰 G (IBL 用リマッピング)
-            float G      = G_Smith_IBL_Bake(NdotV, NdotL, roughness);
+            float G      = G_Smith_IBL(NdotV, NdotL, roughness);
             // 重要度サンプリングの重みを含むサンプル寄与
             // G_vis = G * VdotH / (NdotH * NdotV)
             float G_Vis  = G * VdotH / (NdotH * NdotV + EPSILON);

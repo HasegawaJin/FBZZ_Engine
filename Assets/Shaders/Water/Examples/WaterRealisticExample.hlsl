@@ -1,5 +1,5 @@
 /// @file    WaterRealisticExample.hlsl
-/// @brief   Project entry point reusing the default optical appearance without copying water geometry.
+/// @brief   水の形状を複製せず、既定の光学外観を再利用するプロジェクトの入口。
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 /// @note Replace the second include with project MaterialConstants and PSMain to author another appearance.

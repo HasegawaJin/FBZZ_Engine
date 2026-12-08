@@ -1,5 +1,5 @@
 /// @file    WaterInterface.hlsl
-/// @brief   Capture the nearest visible water interface using the shared view atlas.
+/// @brief   共有のビューアトラスで、最も手前に見える水界面を取り込む。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #define PSMain WaterLitPSMain

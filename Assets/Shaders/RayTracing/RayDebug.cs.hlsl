@@ -1,8 +1,9 @@
 /// @file    RayDebug.cs.hlsl
-/// @brief   Static opaque Ray Scene intersection distance, geometric normal and object identity.
+/// @brief   静的な不透明 Ray Scene との交差距離・幾何法線・オブジェクト識別子を出力する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-30
 #include "Common/BindlessIndices.hlsli"
+#include "Common/IntegerHash.hlsli"
 
 /// @note LAYOUT: Graphics/Features/RayTracing/Passes/RayDebugPass.hpp; right/up.w store half screen extents.
 cbuffer RayDebugConstants : register(FBZZ_REGISTER(b, CB_RAY_DEBUG_SLOT))
@@ -42,15 +43,6 @@ float3 LoadPosition(RayHitRecord hit, uint vertex)
 {
     ByteAddressBuffer vertices = ResourceDescriptorHeap[NonUniformResourceIndex(hit.vertexSrv)];
     return asfloat(vertices.Load3((hit.firstVertex + vertex) * hit.vertexStride + hit.positionOffset));
-}
-
-uint HashId(uint value)
-{
-    value ^= value >> 16;
-    value *= 0x7FEB352Du;
-    value ^= value >> 15;
-    value *= 0x846CA68Bu;
-    return value ^ (value >> 16);
 }
 
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#rayquery-intrinsics RayQuery status and object-to-world transform.
@@ -102,8 +94,8 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID)
             }
             else
             {
-                uint id = HashId(hit.objectIndex ^ HashId(hit.objectGeneration)
-                    ^ HashId(hit.sceneGenerationLow) ^ HashId(hit.sceneGenerationHigh));
+                uint id = HashLowBias32(hit.objectIndex ^ HashLowBias32(hit.objectGeneration)
+                    ^ HashLowBias32(hit.sceneGenerationLow) ^ HashLowBias32(hit.sceneGenerationHigh));
                 color = 0.25 + 0.75 * float3(id & 255u, (id >> 8) & 255u, (id >> 16) & 255u) / 255.0;
             }
         }

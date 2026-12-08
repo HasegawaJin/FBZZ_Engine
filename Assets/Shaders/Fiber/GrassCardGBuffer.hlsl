@@ -1,5 +1,5 @@
 /// @file    GrassCardGBuffer.hlsl
-/// @brief   Shared Fiber pass for textured grass cards.
+/// @brief   テクスチャ付き草カード向けの共有 Fiber パス。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
 #define FIBER_FIN 2

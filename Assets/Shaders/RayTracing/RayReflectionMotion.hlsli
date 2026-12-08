@@ -1,5 +1,5 @@
 /// @file    RayReflectionMotion.hlsli
-/// @brief   Conservative single-terminal reflection and thin-transmission correspondence guides.
+/// @brief   単一終端の反射と薄膜透過について、保守的な対応ガイドを作る。
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #ifndef FBZZ_RAY_REFLECTION_MOTION_HLSLI

@@ -1,5 +1,5 @@
 /// @file    ShadowMapMesh.ms.hlsl
-/// @brief   Static meshlet path that reuses the standard shadow vertex evaluation and depth pixel shader.
+/// @brief   標準の影の頂点評価と深度ピクセルシェーダーを使い回す、静的メッシュレット経路。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html - mesh output limits and SetMeshOutputCounts.

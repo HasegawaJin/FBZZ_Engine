@@ -1,5 +1,5 @@
 /// @file    DeformedInstance.hlsli
-/// @brief   Independent compute-deformed geometry indexed by instance and vertex IDs.
+/// @brief   Compute で独立に変形した形状を、インスタンス ID と頂点 ID で引く。
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #ifndef FBZZ_DEFORMED_INSTANCE_HLSLI

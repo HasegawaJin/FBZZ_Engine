@@ -1,5 +1,5 @@
 /// @file    Constants.hlsli
-/// @brief   Shared constant-buffer declarations for shaders.
+/// @brief   シェーダー共通の定数バッファ宣言。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #ifndef CONSTANTS_HLSLI

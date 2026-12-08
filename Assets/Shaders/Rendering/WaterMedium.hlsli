@@ -1,5 +1,5 @@
 /// @file    WaterMedium.hlsli
-/// @brief   View-local water atlas/table lookup and RGB Beer transmittance helpers.
+/// @brief   ビューごとの水アトラス/テーブルの参照と、RGB の Beer 透過率ヘルパー。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #ifndef FBZZ_RENDERING_WATER_MEDIUM_HLSLI

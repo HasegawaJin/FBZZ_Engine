@@ -1,5 +1,5 @@
 /// @file    AppearanceFields.hlsli
-/// @brief   Typed project parameters appended after the stable Fiber prefix.
+/// @brief   固定の Fiber 先頭部の後ろへ足す、プロジェクト固有の型付きパラメータ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
     float4 accentColor;

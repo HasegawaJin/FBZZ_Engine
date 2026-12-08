@@ -1,5 +1,5 @@
 /// @file    RayLight.hlsli
-/// @brief   Shared finite light distance and IEEE inverse-square evaluation.
+/// @brief   有限な光源距離と、IEEE 準拠の逆二乗評価の共有処理。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #ifndef FBZZ_RAY_LIGHT_HLSLI
@@ -69,5 +69,16 @@ bool InverseSquareIrradiance(float intensity, float distance, out float irradian
     if (exponent < -125) return true;
     irradiance = asfloat((asuint(mantissa) & 0x007FFFFFu) | (uint(exponent + 126) << 23));
     return true;
+}
+/// @brief 光源の有効距離 range で滑らかに 0 へ落とす窓関数 (range == 0 は無制限で 1)。
+/// @note Cutoff の外を先に返すため、d/r とその四乗は [0,1) に収まり range^2 の overflow を避ける。
+float DistanceRangeWindow(float distance, float range)
+{
+    if (range == 0) return 1;
+    if (distance >= range) return 0;
+    float ratio = distance / range;
+    float squared = ratio * ratio;
+    float window = 1 - squared * squared;
+    return window * window;
 }
 #endif

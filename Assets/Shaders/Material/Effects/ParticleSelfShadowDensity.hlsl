@@ -1,15 +1,14 @@
-// FBZZ Engine
-// Material/Effects/ParticleSelfShadowDensity.hlsl | VS + PS
-// パーティクルの自己影用: 光源から見た密度を専用 RT へ加算する
-// PSO: SOLID_NOCULL + ADDITIVE + DEPTH_NONE
-//
-// b0 (CameraConstants) には「光源の view / viewProjection」が入っている。
-// WHY: 頂点展開のロジックを Particle.hlsl と共有したいので、行列だけを差し替える。
-//      こうするとビルボードが自動的に光源へ正対し、シャドウマップと同じ扱いになる。
-//
-// 出力: RGB = (α, α × 光源側深度, 0)、A = 1
-//   ADDITIVE の SrcBlend は SRC_ALPHA なので、A=1 にすることで RGB がそのまま積算される
-//   (Debug/ParticleOverdraw.hlsl と同じ理由)。
+/// @file    ParticleSelfShadowDensity.hlsl
+/// @brief   パーティクルの自己影用: 光源から見た密度を専用 RT へ加算する
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note PSO: SOLID_NOCULL + ADDITIVE + DEPTH_NONE
+/// @note b0 (CameraConstants) には「光源の view / viewProjection」が入っている。
+/// @note 頂点展開のロジックを Particle.hlsl と共有したいので、行列だけを差し替える。
+/// @note こうするとビルボードが自動的に光源へ正対し、シャドウマップと同じ扱いになる。
+/// @note 出力: RGB = (α, α × 光源側深度, 0)、A = 1
+/// @note ADDITIVE の SrcBlend は SRC_ALPHA なので、A=1 にすることで RGB がそのまま積算される
+/// @note (Debug/ParticleOverdraw.hlsl と同じ理由)。
 
 // ParticleCommon.hlsli を最初に include する (b11 の cbuffer / ParticleVSIn /
 // ParticlePSIn / ParticleBillboardVS を供給し、b2 を材質へ空ける)。

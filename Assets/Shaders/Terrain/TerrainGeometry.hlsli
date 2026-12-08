@@ -1,5 +1,5 @@
 /// @file    TerrainGeometry.hlsli
-/// @brief   Height samples generate terrain position, normal, tangent and UV on the GPU.
+/// @brief   高さサンプルから、地形の位置・法線・接線・UV を GPU で生成する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #ifndef FBZZ_TERRAIN_GEOMETRY_HLSLI

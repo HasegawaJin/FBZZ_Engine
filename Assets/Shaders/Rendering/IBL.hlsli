@@ -14,22 +14,6 @@
 #include "Rendering/DiffuseIndirect.hlsli"
 #include "Rendering/LightProbeGI.hlsli"
 
-/// @brief IBL 用 Smith-Schlick の片側項。
-/// @param NdotX 0 クランプ済みの dot(N, V) または dot(N, L)。
-/// @param roughness α = roughness^2 にする前の粗さ [0,1]。
-/// @note 直接光の k は光源の立体角を考慮した補正値で、重要度サンプリングの積分と合わせるには k = roughness^2/2 を使う。
-float G_SchlickGGX_IBL(float NdotX, float roughness)
-{
-    float k = roughness * roughness * 0.5f;
-    return NdotX / (NdotX * (1.0f - k) + k + EPSILON);
-}
-
-/// @brief Smith の双方向幾何減衰 (IBL 版)。
-float G_Smith_IBL(float NdotV, float NdotL, float roughness)
-{
-    return G_SchlickGGX_IBL(NdotV, roughness) * G_SchlickGGX_IBL(NdotL, roughness);
-}
-
 /// @brief 拡散環境光の引き結果。
 struct DiffuseGI
 {

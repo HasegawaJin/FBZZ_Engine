@@ -1,5 +1,5 @@
 /// @file    RayHybridGlass.hlsli
-/// @brief   Bounded deterministic or single-path Hybrid glass transport over verified ray surfaces.
+/// @brief   検証済みのレイ表面上で行う、打ち切り付きの決定的または単一経路の Hybrid ガラス輸送。
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include "Common/Binding.hlsli"

@@ -6,6 +6,7 @@
 #ifndef FBZZ_RENDERING_FLOW_FIELD_HLSLI
 #define FBZZ_RENDERING_FLOW_FIELD_HLSLI
 
+#include "Common/Math.hlsli"
 #include "Rendering/ParticleNoise.hlsli"
 
 /// @brief 流れ 1 本分 (96 bytes)。StructuredBuffer で渡すので本数に上限が無い。
@@ -61,13 +62,6 @@ float3 TurbulenceSamplePoint(float3 position, float frequency, float speed, floa
 {
     float scroll = time * speed;
     return position * frequency + float3(scroll, scroll * 0.35f, scroll * 0.7f);
-}
-
-/// @brief クォータニオン q でベクトル v を回す。CPU の math::Quaternion::operator* と同じ式。
-float3 QuatRotate(float4 q, float3 v)
-{
-    const float3 t = 2.0f * cross(q.xyz, v);
-    return v + q.w * t + cross(q.xyz, t);
 }
 
 /// @brief 速度場アトラスからタイル 1 枚ぶんを引く。

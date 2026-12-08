@@ -1,5 +1,5 @@
 /// @file    HybridGlassPolicy.hlsli
-/// @brief   Typed Hybrid receiver markers, reflection result kinds and resolve stages.
+/// @brief   型付きの Hybrid 受光マーカー、反射結果の種別、リゾルブ段階。
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #ifndef FBZZ_HYBRID_GLASS_POLICY_HLSLI

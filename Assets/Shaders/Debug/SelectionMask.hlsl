@@ -1,6 +1,7 @@
-// FBZZ Engine
-// Debug/SelectionMask.hlsl | fbzz::renderer
-// Editor selection mask for post-process outline
+/// @file    SelectionMask.hlsl
+/// @brief   Editor の選択物をポストプロセスの輪郭線用マスクへ描く。
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 
 #include "Common/Constants.hlsli"
 

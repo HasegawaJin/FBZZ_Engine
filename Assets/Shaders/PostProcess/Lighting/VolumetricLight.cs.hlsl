@@ -7,6 +7,7 @@
 #include "Rendering/CloudVolume.hlsli"
 #include "Common/Space.hlsli"
 #include "Common/Math.hlsli"
+#include "Common/Random.hlsli"
 #include "Common/BindlessIndices.hlsli"
 #include "Rendering/Underwater.hlsli"
 #include "Rendering/WaterLocalLights.hlsli"
@@ -24,12 +25,6 @@ float HG(float cosTheta, float g)
     float g2 = g * g;
     float denom = 1.0f + g2 - 2.0f * g * cosTheta;
     return (1.0f - g2) / (4.0f * 3.14159265f * pow(max(denom, 1e-6f), 1.5f));
-}
-
-/// @note TAA のないフレームでは時間変化を加えず、固定ディザにする。
-float InterleavedGradientNoise(float2 p)
-{
-    return frac(52.9829189f * frac(dot(p, float2(0.06711056f, 0.00583715f))));
 }
 
 /// @brief 低解像度の区画で最も手前の深度と、その画素を取る。

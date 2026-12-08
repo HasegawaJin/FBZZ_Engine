@@ -1,5 +1,5 @@
 /// @file    ParallaxOcclusion.hlsli
-/// @brief   Per-pixel height-field intersection for standard PBR materials.
+/// @brief   標準 PBR 材質向けの、画素ごとの高さ場との交差判定。
 /// @author  Hasegawa Jin
 /// @date    2026-11-13
 #ifndef FBZZ_PARALLAX_OCCLUSION_HLSLI

@@ -1,5 +1,5 @@
 /// @file    GpuDeformedInstanceCull.cs.hlsl
-/// @brief   Stable deformed-instance filtering and GPU indexed-draw counts.
+/// @brief   変形インスタンスの安定した選別と、GPU のインデックス描画数の生成。
 /// @author  Hasegawa Jin
 /// @date    2026-10-19
 #include "Common/Binding.hlsli"

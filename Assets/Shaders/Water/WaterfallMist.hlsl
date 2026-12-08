@@ -1,5 +1,5 @@
 /// @file    WaterfallMist.hlsl
-/// @brief   Texture-free soft spray with the existing CPU/GPU particle contract.
+/// @brief   既存の CPU/GPU パーティクル契約に沿った、テクスチャ無しの柔らかい水しぶき。
 /// @author  Hasegawa Jin
 /// @date    2026-11-06
 /// @see Docs/design/particle-authoring.md Particle lifetime, depth fading and distance budgets.

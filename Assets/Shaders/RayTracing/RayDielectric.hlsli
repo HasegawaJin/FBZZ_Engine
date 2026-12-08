@@ -1,5 +1,5 @@
 /// @file    RayDielectric.hlsli
-/// @brief   Radiance-mode smooth/thin and GGX solid dielectric evaluation and sampling.
+/// @brief   Radiance モードでの、滑らか/薄膜と GGX 固体の誘電体の評価とサンプリング。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #ifndef FBZZ_RAY_DIELECTRIC_HLSLI

@@ -1,5 +1,5 @@
 /// @file    InstanceSelection.hlsl
-/// @brief   Whole-set selection follows resident transforms and masked material coverage.
+/// @brief   集合全体の選択マスクを、常駐の変換行列とマスク材質の被覆に合わせて描く。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #define FBZZ_INSTANCED 1

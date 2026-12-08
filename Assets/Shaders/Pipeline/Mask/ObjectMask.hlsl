@@ -1,5 +1,5 @@
 /// @file    ObjectMask.hlsl
-/// @brief   Render declared silhouette payload with scene-depth visibility.
+/// @brief   宣言されたシルエットの内容を、シーン深度による可視判定付きで描く。
 /// @author  Hasegawa Jin
 /// @date    2026-08-28
 /// @note b2 belongs to the request payload; the mask target can read scene depth independently.

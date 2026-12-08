@@ -1,5 +1,5 @@
 /// @file    WaterLocalLights.hlsli
-/// @brief   Shared Point/Spot inputs provide shadowed, attenuated sources for water-volume scattering.
+/// @brief   共有の Point/Spot 入力から、影と減衰を含む光源を作り、水ボリュームの散乱へ渡す。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include "Common/Binding.hlsli"

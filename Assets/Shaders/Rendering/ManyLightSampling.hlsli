@@ -1,18 +1,11 @@
 /// @file    ManyLightSampling.hlsli
-/// @brief   Receiver-guided stratified sampling bounds light evaluations while preserving expected radiance.
+/// @brief   受光点で誘導する層別サンプリングで、期待放射輝度を保ったままライト評価回数を抑える。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #ifndef FBZZ_MANY_LIGHT_SAMPLING_HLSLI
 #define FBZZ_MANY_LIGHT_SAMPLING_HLSLI
 
-uint FBZZ_ManyLightHash(uint value)
-{
-    value ^= value >> 16u;
-    value *= 0x7FEB352Du;
-    value ^= value >> 15u;
-    value *= 0x846CA68Bu;
-    return value ^ (value >> 16u);
-}
+#include "Common/IntegerHash.hlsli"
 
 uint FBZZ_PunctualEvaluationCount(uint count)
 {
@@ -101,7 +94,7 @@ PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sample
         const int2 lower = (int2)floor(coordinates);
         const float2 fraction = frac(coordinates);
         /// @note Keep the overlapping pool stable across phases so its low-discrepancy temporal sequence is not broken by switching pools.
-        const uint selection = FBZZ_ManyLightHash(seed ^ phase ^ 0xA511E9B3u);
+        const uint selection = HashLowBias32(seed ^ phase ^ 0xA511E9B3u);
         const float2 randomPool = float2(selection & 65535u, selection >> 16u) * (1.0f / 65536.0f);
         const uint2 neighbor = (uint2)clamp(lower + (int2)(randomPool < fraction), int2(0, 0),
             int2(FBZZ_CLUSTER_GRID_X - 1, FBZZ_CLUSTER_GRID_Y - 1));
@@ -120,7 +113,7 @@ PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sample
         PunctualLight empty = (PunctualLight)0;
         return empty;
     }
-    const uint stratumSeed = FBZZ_ManyLightHash(seed ^ (sampleIndex * 0xD1B54A35u));
+    const uint stratumSeed = HashLowBias32(seed ^ (sampleIndex * 0xD1B54A35u));
     uint slot = first;
     float selectedScore = 0.0f;
     float scoreSum = 0.0f;
@@ -132,16 +125,16 @@ PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sample
             const float estimate = asfloat(gClusterIndices[base + FBZZ_MANY_LIGHT_POOL_SIZE + candidate]);
             const float score = FBZZ_ManyLightReceiverImportance(proposed, lookupPosition, receiver, estimate);
             scoreSum += score;
-            const float random = (float)(FBZZ_ManyLightHash(stratumSeed ^ (candidate * 0x9E3779B9u)) >> 8u)
+            const float random = (float)(HashLowBias32(stratumSeed ^ (candidate * 0x9E3779B9u)) >> 8u)
                 * (1.0f / 16777216.0f);
             if (score > 0.0f && random * scoreSum < score) {
                 slot = candidate;
                 selectedScore = score;
             }
         }
-        const uint mixture = FBZZ_ManyLightHash(stratumSeed ^ 0x68BC21EBu);
+        const uint mixture = HashLowBias32(stratumSeed ^ 0x68BC21EBu);
         if (scoreSum <= 0.0f || (float)(mixture >> 8u) * (1.0f / 16777216.0f) < 0.05f) {
-            const float random = (float)(FBZZ_ManyLightHash(stratumSeed ^ 0x02E5BE93u) >> 8u) * (1.0f / 16777216.0f);
+            const float random = (float)(HashLowBias32(stratumSeed ^ 0x02E5BE93u) >> 8u) * (1.0f / 16777216.0f);
             slot = first + min((uint)(random * (float)length), length - 1u);
             const PunctualLight proposed = FBZZ_PunctualAt(base, slot);
             selectedScore = FBZZ_ManyLightReceiverImportance(proposed, lookupPosition, receiver,

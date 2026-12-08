@@ -1,6 +1,7 @@
-// FBZZ Engine
-// SurfaceCommon.hlsli | Rendering
-// カスタムサーフェスシェーダーが共有できるテクスチャ・法線・UV の標準処理
+/// @file    SurfaceCommon.hlsli
+/// @brief   カスタムサーフェスシェーダーが共有できるテクスチャ・法線・UV の標準処理
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 #ifndef SURFACE_COMMON_HLSLI
 #define SURFACE_COMMON_HLSLI
 

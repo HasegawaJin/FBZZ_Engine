@@ -1,5 +1,5 @@
 /// @file    SkinningCompute.cs.hlsl
-/// @brief   Compute skinning with either standalone or offset shared GPU palettes.
+/// @brief   単独またはオフセット付き共有の GPU パレットを使う Compute スキニング。
 /// @author  Hasegawa Jin
 /// @date    2026-08-14
 /// @note WHY: これまでスキニングは各マテリアルの VS 内で行っていた。つまり同じキャラクターを

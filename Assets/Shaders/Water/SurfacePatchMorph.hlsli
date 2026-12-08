@@ -1,5 +1,5 @@
 /// @file    SurfacePatchMorph.hlsli
-/// @brief   Shared center-fan parent maps and continuous surface LOD morph sampling.
+/// @brief   中心ファンの親対応表と、連続的な水面 LOD モーフの共有サンプリング。
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #ifndef FBZZ_SURFACE_PATCH_MORPH_HLSLI

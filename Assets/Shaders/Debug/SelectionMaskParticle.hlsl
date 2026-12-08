@@ -1,6 +1,7 @@
-// FBZZ Engine
-// Debug/SelectionMaskParticle.hlsl | fbzz::renderer
-// CPUパーティクルの可視ピクセルをSelection Outline用マスクへ合成する
+/// @file    SelectionMaskParticle.hlsl
+/// @brief   CPUパーティクルの可視ピクセルをSelection Outline用マスクへ合成する
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 
 // ParticleCommon.hlsli を最初に include する (b11 の cbuffer / ParticleVSIn /
 // ParticlePSIn / ParticleBillboardVS を供給し、b2 を材質へ空ける)。

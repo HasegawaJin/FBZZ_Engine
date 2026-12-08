@@ -1,5 +1,5 @@
 /// @file    RayMaterial.hlsli
-/// @brief   Canonical PBR textures and candidate opacity with explicit ray LOD.
+/// @brief   レイ用 LOD を明示した、正規の PBR テクスチャと候補の不透明度。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 #include "Common/Binding.hlsli"

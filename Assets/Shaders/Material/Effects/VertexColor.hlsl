@@ -1,12 +1,11 @@
-// FBZZ Engine
-// Material/Effects/VertexColor.hlsl | Material
-// 頂点カラーを乗せる Unlit — MeshBuilder で組んだ手続きメッシュ用
-//
-// WHY 専用シェーダーが要るか:
-//   renderer::Vertex は色を末尾に持つが、COLOR を宣言しないシェーダーの入力レイアウトには
-//   その要素が現れない (DX11Shader / DX12Shader がリフレクション結果を宣言順に詰めるため)。
-//   つまり «頂点カラーが効くかどうか» はシェーダー側の宣言で決まる。Surface/* を使う限り
-//   色は無視されるので、効かせたいメッシュにはこのマテリアルを当てる。
+/// @file    VertexColor.hlsl
+/// @brief   頂点カラーを乗せる Unlit — MeshBuilder で組んだ手続きメッシュ用
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note renderer::Vertex は色を末尾に持つが、COLOR を宣言しないシェーダーの入力レイアウトには
+/// @note その要素が現れない (DX11Shader / DX12Shader がリフレクション結果を宣言順に詰めるため)。
+/// @note つまり «頂点カラーが効くかどうか» はシェーダー側の宣言で決まる。Surface/* を使う限り
+/// @note 色は無視されるので、効かせたいメッシュにはこのマテリアルを当てる。
 
 #define FBZZ_MATERIAL_CONSTANTS
 #include "Common/Constants.hlsli"

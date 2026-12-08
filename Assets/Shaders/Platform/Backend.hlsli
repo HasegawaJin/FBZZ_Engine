@@ -1,13 +1,9 @@
-// FBZZ Engine
-// Backend.hlsli | Platform
-// バックエンド機能フラグの唯一の入口。シェーダーはこれだけを include する
-//
-// WHY このファイルがあるか: 以前は各シェーダー (および ScriptCodeGen の生成物) が
-//     "Platform/DX11.hlsli" を直接 include していたため、バックエンドを変えると
-//     全シェーダーを書き換える必要があった。選択をここへ集約してある。
-// NOTE: DirectX 11 サポートは v1.0 で終了した (Docs/design/dx11-removal.md)。
-//       DX12 / SM 6.x が唯一のターゲットだが、次のバックエンドを足すときに
-//       再びここだけで済むよう、この間接層は意図的に残している。
+/// @file    Backend.hlsli
+/// @brief   バックエンド機能フラグの唯一の入口。シェーダーはこれだけを include する
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note バックエンドの選択をここへ集約し、各シェーダーが個別のバックエンド用ヘッダーを include しないようにする。
+/// @note 現在のターゲットは DX12 / SM 6.x のみ (Docs/design/dx11-removal.md)。次のバックエンドを足すときにここだけで済むよう、この間接層を残している。
 #ifndef FBZZ_PLATFORM_BACKEND_HLSLI
 #define FBZZ_PLATFORM_BACKEND_HLSLI
 

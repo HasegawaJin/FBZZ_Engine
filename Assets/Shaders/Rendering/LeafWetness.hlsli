@@ -1,5 +1,5 @@
 /// @file    LeafWetness.hlsli
-/// @brief   Material-controlled wet reflection for leaf and needle surfaces.
+/// @brief   葉と針葉の表面に、材質で制御する濡れた反射を足す。
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
 #ifndef FBZZ_LEAF_WETNESS_HLSLI

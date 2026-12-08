@@ -55,13 +55,6 @@ PSInput VSMain(SkinnedVSInput v)
     return TransformSkinnedMaterialVertex(v);
 }
 
-float KajiyaKaySpec(float3 T, float3 H, float shininess)
-{
-    float TdotH = dot(T, H);
-    float sinTH = sqrt(max(0.0f, 1.0f - TdotH * TdotH));
-    return pow(sinTH, shininess);
-}
-
 float4 PSMain(PSInput p) : SV_Target0
 {
     float2 uv = p.uv * uvTiling + uvOffset;

@@ -47,17 +47,6 @@ FBZZ_MATERIAL_TEX(texAO, texAOIndex);
 SamplerState           sampDefault      : register(SAMPLER_DEFAULT);
 SamplerComparisonState sampShadow       : register(SAMPLER_SHADOW);
 
-/// @note Kajiya-Kay 異方性スペキュラ項。
-/// @note T  : ファイバー方向 (法線シフト済みタンジェント)
-/// @note H  : ハーフベクトル
-/// @note shininess : 集中度
-float KajiyaKaySpec(float3 T, float3 H, float shininess)
-{
-    float TdotH = dot(T, H);
-    float sinTH = sqrt(max(0.0f, 1.0f - TdotH * TdotH));
-    return pow(sinTH, shininess);
-}
-
 PSInput VSMain(VSInput v)
 {
     return TransformMaterialVertex(v);

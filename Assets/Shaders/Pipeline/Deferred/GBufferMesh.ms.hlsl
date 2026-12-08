@@ -1,5 +1,5 @@
 /// @file    GBufferMesh.ms.hlsl
-/// @brief   Static meshlet path that reuses the standard GBuffer vertex evaluation and pixel shader.
+/// @brief   標準 GBuffer の頂点評価とピクセルシェーダーを使い回す、静的メッシュレット経路。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html - mesh output limits and SetMeshOutputCounts.

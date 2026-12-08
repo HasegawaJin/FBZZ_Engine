@@ -1,5 +1,5 @@
 /// @file    UIDepthCopy.hlsl
-/// @brief   Scene depth resampling for world-space UI on the final output.
+/// @brief   最終出力上のワールド空間 UI のために、シーン深度を再サンプリングする。
 /// @author  Hasegawa Jin
 /// @date    2026-10-27
 #include "Common/Binding.hlsli"

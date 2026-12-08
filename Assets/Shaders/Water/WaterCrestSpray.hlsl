@@ -1,10 +1,11 @@
 /// @file    WaterCrestSpray.hlsl
-/// @brief   Draws airborne droplets from strong crossing crests in world space.
+/// @brief   交差する強い波頭から舞う水滴を、ワールド空間で描く。
 /// @author  Hasegawa Jin
 /// @date    2026-11-10
 #define VSMain WaterSurfaceVSMain
 #include "Water/WaterSurface.hlsli"
 #undef VSMain
+#include "Common/IntegerHash.hlsli"
 
 /// @note The procedural grid width matches WaterRenderPass.cpp. Fade before its edges can enter the view.
 static const uint SPRAY_GRID_WIDTH = 21u;
@@ -22,11 +23,7 @@ struct WaterSprayInput
 
 float WaterSprayRandom(uint seed)
 {
-    seed ^= seed >> 16u;
-    seed *= 0x7feb352du;
-    seed ^= seed >> 15u;
-    seed *= 0x846ca68bu;
-    seed ^= seed >> 16u;
+    seed = HashLowBias32(seed);
     return float(seed >> 8u) * (1.0f / 16777216.0f);
 }
 

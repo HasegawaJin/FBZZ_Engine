@@ -1,15 +1,14 @@
-// FBZZ Engine
-// Material/Effects/ParticleGpuSortKeys.cs.hlsl | Compute Shader
-// GPU パーティクルのソートキー (カメラ距離) を作る
-//
-// dispatch: ceil(paddedCount / 256) × 1 × 1
-// スロット:
-//   b0  = GpuParticleSortCB
-//   t14 = StructuredBuffer<GpuParticle>  (シミュレーション結果を読むだけ)
-//   u3  = RWStructuredBuffer<uint2>      (key, particleIndex)
-//
-// WHY: 半透明パーティクルは描画順で結果が変わるため、大量に出すなら GPU 側で並べ替えるしかない。
-//      CPU へ読み戻して並べると、GPU シミュレーションの意味が消える (毎フレームの同期待ちになる)。
+/// @file    ParticleGpuSortKeys.cs.hlsl
+/// @brief   GPU パーティクルのソートキー (カメラ距離) を作る
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note dispatch: ceil(paddedCount / 256) × 1 × 1
+/// @note スロット:
+/// @note b0  = GpuParticleSortCB
+/// @note t14 = StructuredBuffer<GpuParticle>  (シミュレーション結果を読むだけ)
+/// @note u3  = RWStructuredBuffer<uint2>      (key, particleIndex)
+/// @note 半透明パーティクルは描画順で結果が変わるため、大量に出すなら GPU 側で並べ替えるしかない。
+/// @note CPU へ読み戻して並べると、GPU シミュレーションの意味が消える (毎フレームの同期待ちになる)。
 
 #include "Common/Binding.hlsli"
 #include "Rendering/ParticleSortCommon.hlsli"

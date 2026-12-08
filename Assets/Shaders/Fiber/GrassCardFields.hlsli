@@ -1,5 +1,5 @@
 /// @file    GrassCardFields.hlsli
-/// @brief   Grass-card values appended to the shared Fiber material layout.
+/// @brief   共有 Fiber 材質レイアウトの後ろへ足す草カードの値。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
     float cardAlphaCutoff;

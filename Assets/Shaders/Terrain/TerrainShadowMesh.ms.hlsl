@@ -1,5 +1,5 @@
 /// @file    TerrainShadowMesh.ms.hlsl
-/// @brief   Terrain meshlets using the indexed shadow pass's depth projection.
+/// @brief   インデックス描画の影パスと同じ深度投影を使う、地形メッシュレット。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #define FBZZ_TERRAIN_MESHLET_SHADOW 1

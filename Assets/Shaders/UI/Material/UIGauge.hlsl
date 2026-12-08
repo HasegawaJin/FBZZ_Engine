@@ -1,12 +1,12 @@
-// FBZZ Engine
-// Material/UIGauge.hlsl | UI
-// 角丸ゲージ。充填量を UIImage.fillAmount ではなくマテリアル側で解釈する。
-//
-// WHY fillAmount を使わないか:
-//   UISystem の fillAmount は矩形と UV を切り落とす実装で、角丸の内側でも
-//   まっすぐ切れる。ゲージの先端が角を跨いだときに角の形が消えるうえ、
-//   先端を光らせる・目盛りを刻むといった表現の入る余地が無い。
-//   充填量をパラメータで受け取れば、先端の形も発光も距離場の中で決められる。
+/// @file    UIGauge.hlsl
+/// @brief   角丸ゲージ。充填量を UIImage.fillAmount ではなくマテリアル側で解釈する。
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note fillAmount を使わないか:
+/// @note UISystem の fillAmount は矩形と UV を切り落とす実装で、角丸の内側でも
+/// @note まっすぐ切れる。ゲージの先端が角を跨いだときに角の形が消えるうえ、
+/// @note 先端を光らせる・目盛りを刻むといった表現の入る余地が無い。
+/// @note 充填量をパラメータで受け取れば、先端の形も発光も距離場の中で決められる。
 #include "UI/UICommon.hlsli"
 #include "UI/UIShading.hlsli"
 

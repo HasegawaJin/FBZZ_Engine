@@ -1,6 +1,7 @@
-// FBZZ Engine
-// BRDF.hlsli | Rendering
-// Cook-Torrance 物理ベースBRDF (GGX / Smith-Schlick / Schlick Fresnel)
+/// @file    BRDF.hlsli
+/// @brief   Cook-Torrance 物理ベースBRDF (GGX / Smith-Schlick / Schlick Fresnel)
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
 #ifndef BRDF_HLSLI
 #define BRDF_HLSLI
 
@@ -36,6 +37,22 @@ float G_SchlickGGX(float NdotX, float roughness)
 float G_Smith(float NdotV, float NdotL, float roughness)
 {
     return G_SchlickGGX(NdotV, roughness) * G_SchlickGGX(NdotL, roughness);
+}
+
+/// @brief IBL 用 Smith-Schlick の片側項。
+/// @param NdotX 0 クランプ済みの dot(N, V) または dot(N, L)。
+/// @param roughness α = roughness^2 にする前の粗さ [0,1]。
+/// @note Rendering/IBL.hlsli と BRDF LUT ベイク (BRDFIntegration.cs.hlsl) が共有する。直接光の k は光源の立体角を考慮した補正値で、重要度サンプリングの積分と合わせるには k = roughness^2/2 を使う。
+float G_SchlickGGX_IBL(float NdotX, float roughness)
+{
+    float k = roughness * roughness * 0.5f;
+    return NdotX / (NdotX * (1.0f - k) + k + EPSILON);
+}
+
+/// @brief Smith の双方向幾何減衰 (IBL 版)。
+float G_Smith_IBL(float NdotV, float NdotL, float roughness)
+{
+    return G_SchlickGGX_IBL(NdotV, roughness) * G_SchlickGGX_IBL(NdotL, roughness);
 }
 
 // =========================================================================
@@ -152,6 +169,19 @@ float D_GGX_Anisotropic(float3 N, float3 H, float3 T, float3 B,
     const float3 h = float3(dot(H, T), dot(H, B), dot(H, N));
     const float d = Sq(h.x / ax) + Sq(h.y / ay) + Sq(h.z);
     return 1.0f / max(PI * ax * ay * Sq(d), EPSILON);
+}
+
+/// @brief Kajiya-Kay 異方性スペキュラ項 (髪・ブラシ金属向け)。
+/// @param T ファイバー方向 (法線シフト済みタンジェント)。
+/// @param H ハーフベクトル。
+/// @param shininess 集中度。大きいほどハイライトが細くなる。
+/// @note Anisotropic.hlsl / SkinnedAnisotropic.hlsl が共有する。
+/// @see https://doi.org/10.1145/74333.74361 Kajiya and Kay, Rendering Fur with Three Dimensional Textures (SIGGRAPH 1989)
+float KajiyaKaySpec(float3 T, float3 H, float shininess)
+{
+    float TdotH = dot(T, H);
+    float sinTH = sqrt(max(0.0f, 1.0f - TdotH * TdotH));
+    return pow(sinTH, shininess);
 }
 
 float3 BRDF_SpecularAdvanced(float3 N, float3 V, float3 L, float3 F0,

@@ -1,5 +1,5 @@
 /// @file    RayDielectricInterface.hlsli
-/// @brief   Shared smooth dielectric interfaces and closed-medium attenuation.
+/// @brief   滑らかな誘電体界面と、閉じた媒質の減衰の共有処理。
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #ifndef FBZZ_RAY_DIELECTRIC_INTERFACE_HLSLI

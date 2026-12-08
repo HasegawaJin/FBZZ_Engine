@@ -1,14 +1,13 @@
-// FBZZ Engine
-// Debug/ParticleOverdraw.hlsl | Debug
-// パーティクルの重なり回数 (overdraw) を可視化するための計数シェーダー
-// PSO: SOLID_NOCULL + ADDITIVE + DEPTH_READ
-//
-// WHY: パーティクルの実コストは粒子数ではなく fill rate で決まる。
-//      「budget 内なのに重い」の原因はほぼ画面上の重なりで、それは通常の絵を
-//      見ていても分からない。1 フラグメントにつき一定量を加算するだけの
-//      シェーダーで描き直すと、加算結果がそのまま重なり回数になる。
-//
-// 通常の Particle.hlsl と同じ頂点入力・同じビルボード展開を使う。
+/// @file    ParticleOverdraw.hlsl
+/// @brief   パーティクルの重なり回数 (overdraw) を可視化するための計数シェーダー
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+/// @note PSO: SOLID_NOCULL + ADDITIVE + DEPTH_READ
+/// @note パーティクルの実コストは粒子数ではなく fill rate で決まる。
+/// @note 「budget 内なのに重い」の原因はほぼ画面上の重なりで、それは通常の絵を
+/// @note 見ていても分からない。1 フラグメントにつき一定量を加算するだけの
+/// @note シェーダーで描き直すと、加算結果がそのまま重なり回数になる。
+/// @note 通常の Particle.hlsl と同じ頂点入力・同じビルボード展開を使う。
 
 // ParticleCommon.hlsli を最初に include する (b11 の cbuffer / ParticleVSIn /
 // ParticlePSIn / ParticleBillboardVS を供給し、b2 を材質へ空ける)。

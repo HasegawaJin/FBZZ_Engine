@@ -1,5 +1,5 @@
 /// @file    SkinnedDissolve.hlsl
-/// @brief   Skinned PBR dissolve shading with an emissive transition edge.
+/// @brief   スキンドメッシュ向けの PBR ディゾルブ。遷移の縁を発光させる。
 /// @author  Hasegawa Jin
 /// @date    2026-05-28
 

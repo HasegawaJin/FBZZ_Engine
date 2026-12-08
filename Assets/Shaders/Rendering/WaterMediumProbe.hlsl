@@ -1,5 +1,5 @@
 /// @file    WaterMediumProbe.hlsl
-/// @brief   Water medium lookup test shader that writes probe results into an HDR target.
+/// @brief   水媒質の参照を試し、結果を HDR ターゲットへ書くテスト用シェーダー。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include "Common/Binding.hlsli"

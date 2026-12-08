@@ -1,5 +1,5 @@
 /// @file    BakedBoneReplay.cs.hlsl
-/// @brief   Shared local-TRS bone bake replay into independent GPU palettes.
+/// @brief   ローカル TRS のボーンベイクを再生し、個体ごとに独立した GPU パレットへ書く共有処理。
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #include "Common/Binding.hlsli"

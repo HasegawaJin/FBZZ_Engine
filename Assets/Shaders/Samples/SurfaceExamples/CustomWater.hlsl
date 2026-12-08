@@ -1,5 +1,5 @@
 /// @file    CustomWater.hlsl
-/// @brief   Project-owned banded water pixel appearance over unchanged shared water geometry.
+/// @brief   共有の水形状は変えずに、プロジェクトが所有する段階分けの水面ピクセル外観を与える。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 /// @see Docs/design/water-appearance-authoring.md Shared vertex, view/depth and reflected material contracts.

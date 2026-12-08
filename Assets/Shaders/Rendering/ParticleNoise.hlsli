@@ -16,13 +16,12 @@
 #ifndef FBZZ_PARTICLE_NOISE_INCLUDED
 #define FBZZ_PARTICLE_NOISE_INCLUDED
 
+#include "Common/IntegerHash.hlsli"
+
 /// @note 整数ハッシュ (PCG 系)。格子点から再現可能な擬似乱数を作る。
 uint PcgHash(uint x)
 {
-    x ^= x >> 16; x *= 0x7feb352du;
-    x ^= x >> 15; x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
+    return HashLowBias32(x);
 }
 
 /// @note 格子点 (整数座標) → [-1, 1] の擬似乱数値

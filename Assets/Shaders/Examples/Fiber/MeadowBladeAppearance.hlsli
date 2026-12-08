@@ -1,5 +1,5 @@
 /// @file    MeadowBladeAppearance.hlsli
-/// @brief   User-authored appearance example; no vertex or coverage changes.
+/// @brief   ユーザーが書く外観の例。頂点と被覆は変えない。
 /// @author  Hasegawa Jin
 /// @date    2026-10-21
 FBZZ_MATERIAL_TEX(appearanceTexture, texAlbedoIndex);

@@ -1,5 +1,5 @@
 /// @file    RayReflectionReconstruction.cs.hlsl
-/// @brief   Actual-terminal camera-motion validation and edge-aware HDR reflection reconstruction.
+/// @brief   実際の終端でのカメラ移動の検証と、エッジを考慮した HDR 反射の再構成。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
 /// @note Content changes reset globally. Camera motion requires a planar reflected terminal or a proven direct thin transmission; receiver velocity never substitutes for transport motion.

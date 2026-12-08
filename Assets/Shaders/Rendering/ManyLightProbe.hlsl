@@ -1,5 +1,5 @@
 /// @file    ManyLightProbe.hlsl
-/// @brief   Actual clustered culling and shared PBR light iteration expose HDR energy and evaluation count.
+/// @brief   実際のクラスタカリングと共有 PBR ライト反復で、HDR エネルギーと評価回数を可視化する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include "Common/Binding.hlsli"
