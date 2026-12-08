@@ -1,45 +1,65 @@
-/// @file    TerrainToolInstances.cpp
-/// @brief   個体の選択・ギズモ・範囲操作と配置診断の操作画面。
+/// @file    TerrainInstanceEditor.cpp
+/// @brief   配置済みの個体の選択・ギズモ編集・範囲調整の実装。
 /// @author  Hasegawa Jin
-/// @date    2026-11-05
-#include "TerrainTool.hpp"
+/// @date    2026-12-07
+/// @see Docs/design/terrain-scatter.md
+#include "TerrainInstanceEditor.hpp"
+#include "TerrainInstancePaint.hpp"
+#include "TerrainScatterSection.hpp"
+#include "TerrainToolWidgets.hpp"
 #include "TerrainInstanceEditing.hpp"
-#include <Editor/EditorContext.hpp>
-#include <Engine/Asset/AssetManager.hpp>
-#include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
-#include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Core/Util/FileSystem.hpp>
-#include <Math/Scalar/MathUtils.hpp>
 #include <ImGuizmo.h>
+#include "TerrainAuthoring.hpp"
+#include "TerrainHistory.hpp"
+#include "TerrainScatter.hpp"
+#include "WorldAuthoring.hpp"
+#include <Editor/EditorContext.hpp>
+#include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/Asset/Browser/AssetSearch.hpp>
+#include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Engine/Scene/Scene.hpp>
+#include <Engine/Scene/Hierarchy/Transform.hpp>
+#include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
+#include <Engine/Scene/Components/VFX/FiberComponent.hpp>
+#include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
+#include <Engine/Asset/AssetDatabase.hpp>
+#include <Engine/Asset/AssetManager.hpp>
+#include <Engine/Asset/Terrain/TerrainPaintAsset.hpp>
+#include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
+#include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
+#include <Graphics/Frame/View/Camera.hpp>
+#include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Math/LinearAlgebra/Vector3.hpp>
+#include <Math/LinearAlgebra/Vector4.hpp>
+#include <Math/Geometry/Ray.hpp>
+#include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <cstdio>
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
 #include <limits>
+#include <memory>
+#include <imgui.h>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
-namespace terrain_tool_instances {
-ImVec2 Project(const renderer::Camera& camera,const ImVec2& origin,const ImVec2& size,const math::Vector3& point)
-{
-    const auto clip=camera.GetViewProjection()*math::Vector4{point,1};
-    if(clip.w<=0.00001f) {
-        return {-100000,-100000};
-    }
-    return {origin.x+(clip.x/clip.w+1)*0.5f*size.x,origin.y+(1-clip.y/clip.w)*0.5f*size.y};
-}
-ImU32 Color(TerrainPaintReason reason)
-{
-    switch(reason){
-    case TerrainPaintReason::WATER:return IM_COL32(99,169,223,210);
-    case TerrainPaintReason::PATH:return IM_COL32(223,185,101,210);
-    case TerrainPaintReason::SLOPE:return IM_COL32(218,125,109,210);
-    case TerrainPaintReason::SPACING:case TerrainPaintReason::OCCUPIED:return IM_COL32(190,151,213,210);
-    default:return IM_COL32(179,185,189,180);
-    }
-}
+
+namespace terrain_instance_editor_math {
 bool RayBox(const math::Vector3& origin,const math::Vector3& direction,const math::Vector3& center,const math::Vector3& extents,float& near)
 {
     const float p[]{origin.x-center.x,origin.y-center.y,origin.z-center.z},d[]{direction.x,direction.y,direction.z},e[]{extents.x,extents.y,extents.z};
@@ -59,21 +79,65 @@ bool ValidScale(const math::Vector3& p)
 {
     return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&std::abs(p.x)>=0.00001f&&std::abs(p.y)>=0.00001f&&std::abs(p.z)>=0.00001f;
 }
-} // namespace terrain_tool_instances
+} // namespace terrain_instance_editor_math
 
-void TerrainTool::RefreshInstanceSelection(EditorContext& context)
+TerrainInstanceEditor::TerrainInstanceEditor(TerrainToolState& state, TerrainInstancePaint& paint, TerrainScatterSection& scatter)
+    : m_state(state)
+    , m_paint(paint)
+    , m_scatter(scatter)
+{
+}
+
+bool TerrainInstanceEditor::IsSelectable(EditorContext& context, const std::string& ownerId, std::uint32_t id) const
+{
+    auto* owner = context.activeScene ? context.activeScene->FindByGuid(ownerId) : nullptr;
+    const auto* component = owner ? owner->GetComponent<scene::InstancedMeshComponent>() : nullptr;
+    const auto snapshot = component ? component->Snapshot() : nullptr;
+    if (!snapshot) {
+        return false;
+    }
+    return std::any_of(snapshot->placements.begin(), snapshot->placements.end(), [&](const auto& p) { return p.active && p.id == id; });
+}
+
+void TerrainInstanceEditor::BeginSelection(EditorContext& context, const std::string& ownerId, std::uint32_t id)
+{
+    auto* owner = context.activeScene->FindByGuid(ownerId);
+    m_instanceOwner = ownerId;
+    m_instanceId = id;
+    m_instanceRevision = 0;
+    m_instanceDragging = false;
+    m_instanceLifetime = context.activeScene->GetComponentLifetime<scene::InstancedMeshComponent>(owner->GetID());
+
+    // 個体の選択は配置ブラシの "Select object" モードとして扱うため、ツールをそのモードで有効にする。
+    m_state.active = true;
+    m_state.mode = TerrainToolMode::Paint;
+    m_state.paintTarget = TerrainPaintTarget::Instances;
+    m_paint.m_instanceMode = 1;
+    m_editScope = 3;
+    RefreshSelection(context);
+    PublishPreview(context);
+}
+
+void TerrainInstanceEditor::ClearSelection()
+{
+    m_instanceOwner.clear();
+    m_instanceId = 0;
+    m_instanceDragging = false;
+}
+
+void TerrainInstanceEditor::RefreshSelection(EditorContext& context)
 {
     auto* owner=context.activeScene?context.activeScene->FindByGuid(m_instanceOwner):nullptr;
     const auto* component=owner?owner->GetComponent<scene::InstancedMeshComponent>():nullptr;
     const auto snapshot=component?component->Snapshot():nullptr;
     // 配置を編集できる所有者を確認してから、点を選択したときと同じコンポーネントか照合する。
     const bool hasEditablePlacement = owner && owner->activeInHierarchy() && component && component->m_enabled
-        && snapshot && terrain_tool_instances::ValidScale(owner->transform.worldScale);
+        && snapshot && terrain_instance_editor_math::ValidScale(owner->transform.worldScale);
     if (!hasEditablePlacement
         || context.activeScene->GetComponentLifetime<scene::InstancedMeshComponent>(owner->GetID()) != m_instanceLifetime) {
         m_instanceOwner.clear();
         m_instanceId=0;
-        m_paintPreviewInputs.clear();
+        m_paint.m_paintPreviewInputs.clear();
         return;
     }
     if(snapshot->revision==m_instanceRevision) {
@@ -83,53 +147,20 @@ void TerrainTool::RefreshInstanceSelection(EditorContext& context)
     if(found==snapshot->placements.end()) {
         m_instanceOwner.clear();
         m_instanceId=0;
-        m_paintPreviewInputs.clear();
+        m_paint.m_paintPreviewInputs.clear();
         return;
     }
     if(m_instanceDragging) {
         m_instanceDragging=false;
-        m_scatterStatus="Placement changed; the pending transform was cancelled.";
+        m_scatter.Status()="Placement changed; the pending transform was cancelled.";
     }
     m_instanceDraft=m_instanceOriginal=*found;
     m_instanceRevision=snapshot->revision;
 }
 
-bool TerrainTool::SelectPaintInstance(EditorContext& context,const std::string& ownerId,uint32_t id)
+void TerrainInstanceEditor::PublishPreview(EditorContext& context)
 {
-    auto* owner=context.activeScene?context.activeScene->FindByGuid(ownerId):nullptr;
-    const auto* component=owner?owner->GetComponent<scene::InstancedMeshComponent>():nullptr;
-    const auto snapshot=component?component->Snapshot():nullptr;
-    if(!snapshot||!std::any_of(snapshot->placements.begin(),snapshot->placements.end(),[&](const auto& p){return p.active&&p.id==id;})) {
-        return false;
-    }
-    const auto generation=context.activeScene->GetRenderSceneGeneration();
-    if(m_strokeSceneGeneration!=generation){
-        m_strokeSceneGeneration=generation;
-        m_strokeBeforeTerrains.clear();
-        m_scatterStroke.clear();
-        m_paintArea.clear();
-        m_paintPreviewTerrainId.clear();
-        m_hitTerrain=nullptr;
-        m_strokeActive=m_rampDragging=m_flattenLocked=false;
-    }
-    m_instanceOwner=ownerId;
-    m_instanceId=id;
-    m_instanceRevision=0;
-    m_instanceDragging=false;
-    m_instanceLifetime=context.activeScene->GetComponentLifetime<scene::InstancedMeshComponent>(owner->GetID());
-    m_active=true;
-    m_mode=Mode::Paint;
-    m_paintTarget=PaintTarget::Instances;
-    m_instanceMode=1;
-    m_editScope=3;
-    RefreshInstanceSelection(context);
-    PublishInstancePreview(context);
-    return true;
-}
-
-void TerrainTool::PublishInstancePreview(EditorContext& context)
-{
-    m_paintPreviewInputs.clear();
+    m_paint.m_paintPreviewInputs.clear();
     auto* owner=context.activeScene?context.activeScene->FindByGuid(m_instanceOwner):nullptr;
     const auto* component=owner?owner->GetComponent<scene::InstancedMeshComponent>():nullptr;
     if(!component||!m_instanceId) {
@@ -143,37 +174,37 @@ void TerrainTool::PublishInstancePreview(EditorContext& context)
     const bool changed=m_instanceDraft.position!=m_instanceOriginal.position||m_instanceDraft.eulerRadians!=m_instanceOriginal.eulerRadians||m_instanceDraft.scale!=m_instanceOriginal.scale;
     auto data=std::make_shared<renderer::InstanceSetData>();
     data->placements.push_back(m_instanceDraft);
-    m_paintPreviewInputs.push_back({component->m_instanceSetRef.path,data,owner->transform.GetWorldMatrix(),0x7fffffffffffffffull,!changed,true});
-    m_paintPreviewGeneration=context.activeScene->GetRenderSceneGeneration();
+    m_paint.m_paintPreviewInputs.push_back({component->m_instanceSetRef.path,data,owner->transform.GetWorldMatrix(),0x7fffffffffffffffull,!changed,true});
+    m_paint.m_paintPreviewGeneration=context.activeScene->GetRenderSceneGeneration();
 }
 
-void TerrainTool::ApplyInstanceAdjustment(EditorContext& context,const std::string& action)
+void TerrainInstanceEditor::ApplyAdjustment(EditorContext& context,const std::string& action)
 {
-    if(m_heightMapTargetId.empty()) {
-        m_scatterStatus="Choose a terrain first.";
+    if(m_state.targetTerrainId.empty()) {
+        m_scatter.Status()="Choose a terrain first.";
         return;
     }
     OpArgs args;
-    args.Set("terrain",m_heightMapTargetId);
+    args.Set("terrain",m_state.targetTerrainId);
     args.Set("action",action);
     auto sources=OpData::MakeArray();
-    for(const auto& source:m_paintPalette) {
+    for(const auto& source:m_paint.m_paintPalette) {
         sources.Push(OpData(source.reference));
     }
     args.Set("sources",std::move(sources));
     const bool single=m_editScope==3||action=="transform";
     if(single){
         if(m_instanceOwner.empty()||!m_instanceId) {
-            m_scatterStatus="Select an object in the viewport first.";
+            m_scatter.Status()="Select an object in the viewport first.";
             return;
         }
         args.Set("owner",m_instanceOwner);
         args.Set("instanceId",static_cast<int>(m_instanceId));
         args.Set("expectedRevision",std::to_string(m_instanceRevision));
     }else if(m_editScope!=2){
-        const auto points=m_editScope==1?std::span<const math::Vector3>(m_paintArea):std::span<const math::Vector3>(&m_paintPreviewCenter,1);
-        if((m_editScope==1&&points.size()<3)||(m_editScope==0&&m_paintPreviewTerrainId!=m_heightMapTargetId)) {
-            m_scatterStatus="Mark an area or point the brush at the terrain first.";
+        const auto points=m_editScope==1?std::span<const math::Vector3>(m_paint.m_paintArea):std::span<const math::Vector3>(&m_paint.m_paintPreviewCenter,1);
+        if((m_editScope==1&&points.size()<3)||(m_editScope==0&&m_paint.m_paintPreviewTerrainId!=m_state.targetTerrainId)) {
+            m_scatter.Status()="Mark an area or point the brush at the terrain first.";
             return;
         }
         auto stroke=OpData::MakeArray();
@@ -181,19 +212,19 @@ void TerrainTool::ApplyInstanceAdjustment(EditorContext& context,const std::stri
             stroke.Push(OpData(p));
         }
         args.Set("stroke",std::move(stroke));
-        args.Set("brushRadius",m_brush.radius);
+        args.Set("brushRadius",m_state.brush.radius);
         args.Set("polygon",m_editScope==1);
     }
     args.Set("keep",m_editKeep);
     args.Set("scaleFactor",m_editScale);
     args.Set("heightFactor",m_editHeight);
-    args.Set("seed",m_scatterSeed);
+    args.Set("seed",m_scatter.Params().seed);
     if(action=="replace"){
-        if(m_paintPalette.empty()) {
-            m_scatterStatus="Choose the replacement asset first.";
+        if(m_paint.m_paintPalette.empty()) {
+            m_scatter.Status()="Choose the replacement asset first.";
             return;
         }
-        args.Set("replacement",m_paintPalette.front().reference);
+        args.Set("replacement",m_paint.m_paintPalette.front().reference);
     }
     if(action=="transform") {
         args.Set("position",OpData(m_instanceDraft.position));
@@ -201,46 +232,18 @@ void TerrainTool::ApplyInstanceAdjustment(EditorContext& context,const std::stri
         args.Set("scale",OpData(m_instanceDraft.scale));
     }
     const auto result=InvokeOperator(context,"terrain.edit_instances",args);
-    m_scatterStatus=result.ok?result.message:"Error: "+result.message;
-    m_nextPaintPreviewTime=0;
+    m_scatter.Status()=result.ok?result.message:"Error: "+result.message;
+    m_paint.m_nextPaintPreviewTime=0;
     if(result.ok) {
         m_instanceRevision=0;
-        RefreshInstanceSelection(context);
-        PublishInstancePreview(context);
+        RefreshSelection(context);
+        PublishPreview(context);
     }
 }
 
-void TerrainTool::DrawInstanceWorkspace(EditorContext& context,scene::GameObject*)
+void TerrainInstanceEditor::DrawSelectionControls(EditorContext& context)
 {
-    const char* names[]{"Paint","Select object","Outline area"};
-    for(int i=0;i<3;++i){if(i)ImGui::SameLine();if(ImGui::RadioButton(names[i],m_instanceMode==i)){
-        m_instanceMode=i;
-        m_scatterStroke.clear();
-        m_paintPreviewInputs.clear();
-        m_nextPaintPreviewTime=0;
-        if(i==1) {
-            m_editScope=3;
-        } else if(i==2) {
-            m_editScope=1;
-        } else {
-            m_editScope=0;
-        }
-    }}
-    if(m_instanceMode==2){
-        ImGui::TextWrapped("Click corners on the terrain. Enter fills the outline. Backspace removes a corner; Esc clears it.");
-        ImGui::Text("Area corners: %zu",m_paintArea.size());
-        ImGui::BeginDisabled(m_paintArea.size()<3||m_paintPalette.empty());
-        if(ImGui::Button("Fill Area")){
-            auto args=ScatterStrokeArguments(m_heightMapTargetId,m_paintArea,m_brush.radius,m_scatterErase!=ImGui::GetIO().KeyCtrl);
-            const auto result=InvokeOperator(context,"terrain.paint_instances",args);
-            m_scatterStatus=result.message;
-            m_nextPaintPreviewTime=0;
-        }ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button("Clear Area")){m_paintArea.clear();m_nextPaintPreviewTime=0;}
-    }
-    if(m_instanceMode!=1) {
-        return;
-    }
-    RefreshInstanceSelection(context);
+    RefreshSelection(context);
     ImGui::TextWrapped("Click a tree, grass clump or stone. The selected palette filters picking. W / E / R: move / rotate / scale.");
     if(m_instanceOwner.empty()) {
         return;
@@ -253,24 +256,24 @@ void TerrainTool::DrawInstanceWorkspace(EditorContext& context,scene::GameObject
     }
     ImGui::DragFloat3("Scale",&m_instanceDraft.scale.x,0.01f);
     if(ImGui::Button("Apply Transform")) {
-        ApplyInstanceAdjustment(context,"transform");
+        ApplyAdjustment(context,"transform");
     }
     ImGui::SameLine();if(ImGui::Button("Reset Preview"))m_instanceDraft=m_instanceOriginal;
     if(ImGui::Button("Delete Object")) {
         const float previous=m_editKeep;
         m_editKeep=0;
-        ApplyInstanceAdjustment(context,"thin");
+        ApplyAdjustment(context,"thin");
         m_editKeep=previous;
     }
     const char* gizmos[]{"Move","Rotate","Scale"};
     for(int i=0;i<3;++i){if(i)ImGui::SameLine();if(ImGui::RadioButton(gizmos[i],m_instanceGizmo==i))m_instanceGizmo=i;}
-    PublishInstancePreview(context);
-    if(m_paintPalette.empty()) {
-        DrawInstanceAdjustments(context,nullptr);
+    PublishPreview(context);
+    if(m_paint.m_paintPalette.empty()) {
+        DrawAdjustments(context);
     }
 }
 
-void TerrainTool::DrawInstanceAdjustments(EditorContext& context,scene::GameObject*)
+void TerrainInstanceEditor::DrawAdjustments(EditorContext& context)
 {
     if(!ImGui::CollapsingHeader("Adjust existing objects")) {
         return;
@@ -280,9 +283,9 @@ void TerrainTool::DrawInstanceAdjustments(EditorContext& context,scene::GameObje
     if(m_editScope!=3) {
         ImGui::TextWrapped("Applies to the selected palette within this scope. Whole terrain includes all its matching objects.");
     }
-    ImGui::BeginDisabled((m_editScope!=3&&m_paintPalette.empty())||m_heightMapTargetId.empty());
+    ImGui::BeginDisabled((m_editScope!=3&&m_paint.m_paintPalette.empty())||m_state.targetTerrainId.empty());
     if(ImGui::Button("Reground Objects")) {
-        ApplyInstanceAdjustment(context,"reground");
+        ApplyAdjustment(context,"reground");
     }
     ImGui::SetItemTooltip("Fits roots to edited ground. IDs and size stay fixed; asset rules control slope alignment.");
     float percent=m_editKeep*100;
@@ -290,78 +293,25 @@ void TerrainTool::DrawInstanceAdjustments(EditorContext& context,scene::GameObje
         m_editKeep=percent/100;
     }
     if(ImGui::Button("Thin Objects")) {
-        ApplyInstanceAdjustment(context,"thin");
+        ApplyAdjustment(context,"thin");
     }
     ImGui::DragFloat("Size multiplier",&m_editScale,0.01f,0.01f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
     ImGui::DragFloat("Height multiplier",&m_editHeight,0.01f,0.01f,100,"%.2f",ImGuiSliderFlags_AlwaysClamp);
     if(ImGui::Button("Resize Objects")) {
-        ApplyInstanceAdjustment(context,"scale");
+        ApplyAdjustment(context,"scale");
     }
-    ImGui::BeginDisabled(m_paintPalette.empty());
+    ImGui::BeginDisabled(m_paint.m_paintPalette.empty());
     if(ImGui::Button("Replace With First Palette Asset")) {
-        ApplyInstanceAdjustment(context,"replace");
+        ApplyAdjustment(context,"replace");
     }
     ImGui::EndDisabled();
     ImGui::EndDisabled();
 }
 
-void TerrainTool::DrawPaintDiagnostics(const renderer::Camera& camera,const ImVec2& origin,const ImVec2& size) const
+void TerrainInstanceEditor::UpdateSelection(EditorContext& context,const renderer::Camera& camera,const ImVec2& origin,const ImVec2& size,bool hovered)
 {
-    if(!m_paintShowDiagnostics||!m_showPaintPreview) {
-        return;
-    }
-    auto* draw=ImGui::GetForegroundDrawList();draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
-    for(const auto& point:m_paintDiagnostics.points){
-        const auto screen=terrain_tool_instances::Project(camera,origin,size,point.position+math::Vector3{0,0.05f,0});
-        const auto color=terrain_tool_instances::Color(point.reason);
-        draw->AddLine({screen.x-3,screen.y-3},{screen.x+3,screen.y+3},color,1.5f);
-        draw->AddLine({screen.x-3,screen.y+3},{screen.x+3,screen.y-3},color,1.5f);
-    }draw->PopClipRect();
-}
-
-void TerrainTool::DrawPaintDiagnosticSummary() const
-{
-    if(!m_paintShowDiagnostics||m_instanceMode==1) {
-        return;
-    }
-    for(size_t i=1;i<static_cast<size_t>(TerrainPaintReason::COUNT);++i)if(m_paintDiagnostics.counts[i])
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(terrain_tool_instances::Color(static_cast<TerrainPaintReason>(i))),"%s: %zu",TerrainPaintReasonLabel(static_cast<TerrainPaintReason>(i)),m_paintDiagnostics.counts[i]);
-}
-
-void TerrainTool::UpdatePaintArea(EditorContext& context,const renderer::Camera& camera,const ImVec2& origin,const ImVec2& size,bool pressed,bool hovered)
-{
-    if(pressed&&m_hitTerrain&&m_hitTerrain->instanceId==m_heightMapTargetId&&m_paintArea.size()<TERRAIN_SCATTER_STROKE_LIMIT) {
-        m_paintArea.push_back(m_hitPoint);
-        m_paintPreviewTerrainId=m_heightMapTargetId;
-        m_nextPaintPreviewTime=0;
-    }
-    const bool keyboard=hovered&&!ImGui::GetIO().WantTextInput;
-    if(keyboard&&ImGui::IsKeyPressed(ImGuiKey_Backspace)&&!m_paintArea.empty()) {
-        m_paintArea.pop_back();
-        m_nextPaintPreviewTime=0;
-    }
-    if(keyboard&&ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        m_paintArea.clear();
-        m_nextPaintPreviewTime=0;
-    }
-    if(keyboard&&ImGui::IsKeyPressed(ImGuiKey_Enter)&&m_paintArea.size()>=3&&!m_paintPalette.empty()){
-        const auto result=InvokeOperator(context,"terrain.paint_instances",ScatterStrokeArguments(m_heightMapTargetId,m_paintArea,m_brush.radius,m_scatterErase!=ImGui::GetIO().KeyCtrl));
-        m_scatterStatus=result.message;
-        m_nextPaintPreviewTime=0;
-    }
-    auto* draw=ImGui::GetForegroundDrawList();draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
-    for(size_t i=0;i<m_paintArea.size();++i){const auto a=terrain_tool_instances::Project(camera,origin,size,m_paintArea[i]);draw->AddCircleFilled(a,4,IM_COL32(99,181,138,255));
-        if(m_paintArea.size()>1) {
-            const auto b=terrain_tool_instances::Project(camera,origin,size,m_paintArea[(i+1)%m_paintArea.size()]);
-            draw->AddLine(a,b,IM_COL32(99,181,138,220),2);
-        }}
-    draw->PopClipRect();
-}
-
-void TerrainTool::UpdateInstanceSelection(EditorContext& context,const renderer::Camera& camera,const ImVec2& origin,const ImVec2& size,bool hovered)
-{
-    using namespace terrain_tool_instances;
-    scene::FlushWorldTransforms(*context.activeScene);RefreshInstanceSelection(context);
+    using namespace terrain_instance_editor_math;
+    scene::FlushWorldTransforms(*context.activeScene);RefreshSelection(context);
     if(hovered&&!ImGui::GetIO().WantTextInput&&!ImGui::IsMouseDown(ImGuiMouseButton_Right)){
         if(ImGui::IsKeyPressed(ImGuiKey_W)) {
             m_instanceGizmo=0;
@@ -387,7 +337,7 @@ void TerrainTool::UpdateInstanceSelection(EditorContext& context,const renderer:
             const bool usingGizmo=ImGuizmo::IsUsing();
             if(usingGizmo){auto candidate=m_instanceDraft;const auto local=math::Matrix4::Inverse(owner->transform.GetWorldMatrix())*math::Matrix4::Transpose(matrix);
                 if(DecomposeTerrainPlacement(local,candidate))m_instanceDraft=candidate;}
-            if(m_instanceDragging&&!usingGizmo){m_instanceDragging=false;if(ImGui::IsMouseReleased(ImGuiMouseButton_Left))ApplyInstanceAdjustment(context,"transform");else m_instanceDraft=m_instanceOriginal;}
+            if(m_instanceDragging&&!usingGizmo){m_instanceDragging=false;if(ImGui::IsMouseReleased(ImGuiMouseButton_Left))ApplyAdjustment(context,"transform");else m_instanceDraft=m_instanceOriginal;}
             m_instanceDragging=usingGizmo;
         }ImGuizmo::PopID();
     }
@@ -410,8 +360,8 @@ void TerrainTool::UpdateInstanceSelection(EditorContext& context,const renderer:
             }
             const auto file=asset::AssetManager::ResolveAssetPath(component->m_instanceSetRef.path);
             const auto* stored=asset::ClassifyAssetPath(file) == asset::AssetKind::MeshInstances?asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(file)):nullptr;
-            bool eligible=m_paintPalette.empty();
-            for(const auto& source:m_paintPalette){
+            bool eligible=m_paint.m_paintPalette.empty();
+            for(const auto& source:m_paint.m_paintPalette){
                 if(stored&&!stored->terrainPaintRef.empty()){
                     const auto sourcePath=asset::AssetManager::ResolveAssetPath(source.reference),storedPath=asset::AssetManager::ResolveAssetPath(stored->terrainPaintRef);
                     eligible=eligible||(!sourcePath.empty()&&!storedPath.empty()&&util::FileSystem::SamePathText(sourcePath,storedPath));
@@ -463,8 +413,9 @@ void TerrainTool::UpdateInstanceSelection(EditorContext& context,const renderer:
         if(auto* owner=context.activeScene->FindByGuid(picked)) {
             m_instanceLifetime=context.activeScene->GetComponentLifetime<scene::InstancedMeshComponent>(owner->GetID());
         }
-        RefreshInstanceSelection(context);
+        RefreshSelection(context);
     }
-    PublishInstancePreview(context);
+    PublishPreview(context);
 }
+
 } // namespace fbzz::editor

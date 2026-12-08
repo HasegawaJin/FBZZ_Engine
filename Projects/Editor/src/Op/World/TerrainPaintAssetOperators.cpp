@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
 #include "Tools/TerrainPaintEditing.hpp"
+#include "Tools/TerrainInstancePaint.hpp"
 #include "Tools/TerrainTool.hpp"
 #include "Panels/Authoring/MapToolCommon.hpp"
 #include <Editor/EditorContext.hpp>
@@ -234,7 +235,7 @@ void RegisterTerrainPaintAssetOperators(OperatorRegistry& registry)
     open.params = {Parameter("directory", OpParamType::String, std::string{"Assets/Terrain/Paint"})};
     open.poll = [](const OpContext& ctx, const OpArgs&) { return ctx.ctx.terrainTool && (!ctx.ctx.playMode || ctx.ctx.playMode->IsInEditor()); };
     open.exec = [](OpContext& ctx, const OpArgs& args) {
-        ctx.ctx.terrainTool->OpenPaintAssetCreation(args.GetString("directory", "Assets/Terrain/Paint"));
+        ctx.ctx.terrainTool->InstancePaint().OpenAssetCreation(args.GetString("directory", "Assets/Terrain/Paint"));
         if (ctx.ctx.mapEditingMode) {
             ActivateMapTool(ctx.ctx, EditorContext::MapTool::TerrainPaint);
         } else {

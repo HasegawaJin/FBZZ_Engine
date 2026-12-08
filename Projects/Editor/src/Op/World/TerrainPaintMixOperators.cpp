@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
 #include "Tools/TerrainPaintMix.hpp"
+#include "Tools/TerrainInstancePaint.hpp"
 #include "Tools/TerrainTool.hpp"
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -51,7 +52,7 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
                 return OpResult::Err("BAD_PATH", "配合はプロジェクトの Assets 内の .terrainmix を指定してください。");
             }
             if (save) {
-                const auto mix = ctx.terrainTool->CapturePaintMix(args.GetString("name", "New Mix"));
+                const auto mix = ctx.terrainTool->InstancePaint().CaptureMix(args.GetString("name", "New Mix"));
                 if (!SaveTerrainPaintMix(absolute, mix)) {
                     return OpResult::Err("WRITE_FAILED", "配合または保存先を確認してください。");
                 }
@@ -68,7 +69,7 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
                     if (!asset::ResolveMeshInstanceDefinition(source.reference)) {
                         return OpResult::Err("NO_TEMPLATE", "配合に含まれる素材を解決できません。現在の配合は保持しています。");
                     }
-                ctx.terrainTool->ApplyPaintMix(mix);
+                ctx.terrainTool->InstancePaint().ApplyMix(mix);
             }
             auto result = OpResult::Ok();
             result.message = save ? "配合を保存しました。" : "配合を読み込みました。";

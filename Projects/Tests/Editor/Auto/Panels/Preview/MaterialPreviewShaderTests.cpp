@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
+#include <Tools/TerrainInstancePaint.hpp>
 #include <Tools/TerrainTool.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
@@ -303,14 +304,14 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
     const std::array<renderer::InstancePlacement,2> points{{{7,{10,0,4},{},{1,1,1},true},{93,{0,0,4},{},{1,1,1},true}}};
     ASSERT_TRUE(placements.instances.Replace(cube.definition.Parts(),cube.definition.LodHeights(),points));const auto file=(m_project/"Assets/Pick.meshinstances").generic_string();ASSERT_TRUE(asset::SaveMeshInstancesAsset(file,placements));
     auto& owner=world.CreateGameObject("Painted cubes");owner.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path=file;
-    editor::TerrainTool tool;tool.SetPaintPalette({references[0]},false);ASSERT_TRUE(tool.SelectPaintInstance(context,owner.instanceId,7));
+    editor::TerrainTool tool;tool.InstancePaint().SetPalette({references[0]},false);ASSERT_TRUE(tool.SelectPaintInstance(context,owner.instanceId,7));
     renderer::Camera camera;camera.m_position={0,2,-8};camera.m_aspect=1;camera.LookAt({0,0,4});
     for(int frame=0;frame<3;++frame){
         io.AddMousePosEvent(128,128);io.AddMouseButtonEvent(ImGuiMouseButton_Left,frame==1);
         m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGuizmo::BeginFrame();ImGui::Begin("Scene");
         tool.Update(context,camera,1.0f/60,true,{0,0},{256,256});ImGui::End();ImGui::Render();m_bundle.renderer->EndFrame();m_frameOpen=false;
     }
-    const auto preview=tool.PaintPreviewInputs(world);ASSERT_EQ(preview.size(),1u);ASSERT_EQ(preview[0].data->placements.size(),1u);EXPECT_EQ(preview[0].data->placements[0].id,93u);
+    const auto preview=tool.InstancePaint().PreviewInputs(world);ASSERT_EQ(preview.size(),1u);ASSERT_EQ(preview[0].data->placements.size(),1u);EXPECT_EQ(preview[0].data->placements[0].id,93u);
     EXPECT_TRUE(preview[0].erase);EXPECT_TRUE(preview[0].highlight);EXPECT_EQ(owner.GetComponent<scene::InstancedMeshComponent>()->Snapshot()->placements.size(),2u);
     context.activeScene=nullptr;
 }

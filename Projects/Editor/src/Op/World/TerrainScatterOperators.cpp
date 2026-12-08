@@ -7,6 +7,7 @@
 #include "Tools/TerrainPaintEditing.hpp"
 #include "Tools/TerrainPaintMix.hpp"
 #include "Tools/TerrainInstanceEditing.hpp"
+#include "Tools/TerrainInstancePaint.hpp"
 #include "Tools/TerrainPaintClearance.hpp"
 #include "Panels/Authoring/MapToolCommon.hpp"
 #include <Editor/EditorContext.hpp>
@@ -1184,7 +1185,7 @@ void RegisterTerrainScatterOperators(OperatorRegistry& registry)
         } else {
             ctx.showTerrainTool = true;
         }
-        ctx.terrainTool->SetPaintPalette(std::move(references), !ctx.mapEditingMode);
+        ctx.terrainTool->InstancePaint().SetPalette(std::move(references), !ctx.mapEditingMode);
         OpArgs panel;
         panel.Set("panel", std::string("Scene"));
         (void)InvokeOperator(ctx, "panel.focus", panel);

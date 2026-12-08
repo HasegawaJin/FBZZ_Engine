@@ -11,6 +11,7 @@
 #include <Tools/TerrainPaintEditing.hpp>
 #include <Tools/TerrainScatter.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
+#include <Tools/TerrainInstancePaint.hpp>
 #include <Tools/TerrainTool.hpp>
 #include <Tools/TerrainPaintMix.hpp>
 #include <Tools/TerrainInstanceEditing.hpp>
@@ -488,7 +489,7 @@ TEST_F(TerrainPaintAssetTest, PaintMixRoundTripsRulesAndUseRejectsMissingSources
     editor::TerrainPaintMix mix; mix.name = "Riverbank"; mix.sources = {{source, 37}};
     mix.radius = 1024.0f; mix.settings.seed = 71; mix.settings.minimumDistance = 2.5f;
     mix.settings.minHeight = 3; mix.settings.maxHeight = 42; mix.excludedLayer = 2; mix.avoidWater = true; mix.avoidPaths = false;
-    tool.ApplyPaintMix(mix);
+    tool.InstancePaint().ApplyMix(mix);
     editor::OpArgs args; args.Set("path", std::string("Assets/Terrain/Mixes/Riverbank.terrainmix")); args.Set("name", mix.name);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "terrain.paint_mix.save", args).ok);
     editor::TerrainPaintMix loaded;
@@ -496,15 +497,15 @@ TEST_F(TerrainPaintAssetTest, PaintMixRoundTripsRulesAndUseRejectsMissingSources
     EXPECT_EQ(loaded.sources[0].reference, source); EXPECT_FLOAT_EQ(loaded.sources[0].weight, 37);
     EXPECT_EQ(loaded.settings.seed, 71u); EXPECT_FLOAT_EQ(loaded.settings.minimumDistance, 2.5f);
     EXPECT_FLOAT_EQ(loaded.radius, 1024.0f); EXPECT_EQ(loaded.excludedLayer, 2); EXPECT_FALSE(loaded.avoidPaths);
-    tool.SetPaintPalette({source}, false);
+    tool.InstancePaint().SetPalette({source}, false);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "terrain.paint_mix.use", args).ok);
-    EXPECT_FLOAT_EQ(tool.CapturePaintMix("Current").sources[0].weight, 37);
+    EXPECT_FLOAT_EQ(tool.InstancePaint().CaptureMix("Current").sources[0].weight, 37);
     loaded.sources[0].reference = "guid:00000000000000000000000000000001";
     const auto missing = util::FileSystem::PathToUtf8(File("Assets/Terrain/Mixes/Missing.terrainmix"));
     ASSERT_TRUE(editor::SaveTerrainPaintMix(missing, loaded));
     args.Set("path", missing);
     EXPECT_FALSE(editor::InvokeOperator(Context(), "terrain.paint_mix.use", args).ok);
-    EXPECT_EQ(tool.CapturePaintMix("Current").sources[0].reference, source);
+    EXPECT_EQ(tool.InstancePaint().CaptureMix("Current").sources[0].reference, source);
     ASSERT_TRUE(util::FileSystem::WriteText(missing, "format='fbzz.terrainmix'\nversion=2\n"));
     EXPECT_FALSE(editor::LoadTerrainPaintMix(missing, loaded)); EXPECT_EQ(loaded.name, "Riverbank");
     Context().terrainTool = nullptr;
@@ -770,7 +771,7 @@ TEST_F(TerrainPaintLibraryTest, GuidOnlyPaletteUsesTheAssetsNameAndPlacementRule
     const auto guid = asset::AssetDatabase::GuidFromRef(created.data.Find("reference")->AsString());
     MakeTerrain();
     editor::TerrainTool tool;
-    tool.SetPaintPalette({"guid:" + guid}, false);
+    tool.InstancePaint().SetPalette({"guid:" + guid}, false);
     for (int frame = 0; frame < 2; ++frame) {
         ImGui::NewFrame();
         ImGui::SetNextWindowSize({900, 1200});

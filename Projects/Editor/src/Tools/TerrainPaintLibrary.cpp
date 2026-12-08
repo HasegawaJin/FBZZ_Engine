@@ -5,6 +5,7 @@
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
 #include "TerrainPaintLibrary.hpp"
 #include "TerrainPaintEditing.hpp"
+#include "TerrainInstancePaint.hpp"
 #include "TerrainTool.hpp"
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
@@ -663,7 +664,7 @@ void TerrainPaintLibrary::DrawInspector(EditorContext& context, const std::strin
 void DrawTerrainPaintAssetInspector(EditorContext& context, const std::string& path)
 {
     if (context.terrainTool) {
-        context.terrainTool->DrawPaintAssetInspector(context, path);
+        context.terrainTool->InstancePaint().DrawAssetInspector(context, path);
         return;
     }
     // Inspector 側は GPU キャッシュを作らず、共通の編集フォームだけを使う。

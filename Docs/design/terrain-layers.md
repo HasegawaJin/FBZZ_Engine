@@ -22,6 +22,7 @@ bindless 化 ([bindless.md](bindless.md)) で「テクスチャはスロット 3
 | 物理・経路 | `Physics/HeightFieldCollider`、`Systems/ColliderSync.cpp`、`Systems/NavMeshBakeSystem.cpp` |
 | 草 | `FiberComponent` の `terrainLayer`、`FiberSurfaceSources.hpp` |
 | ブラシ | `Editor/src/Tools/TerrainBrush.*` (人と AI バスが共有する唯一の実装) |
+| ブラシ操作 (人) | `Editor/src/Tools/TerrainTool.*` が入力とモード切替を担い、`TerrainSculptMode` / `TerrainPaintMode` / `TerrainHoleMode` が各モードの適用と画面、`TerrainStrokeRecorder` がストロークの変更前の記録と 1 件の Undo を持つ |
 
 ---
 

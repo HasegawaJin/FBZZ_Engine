@@ -361,8 +361,7 @@ void MapEditorPanel::OnRenderContent(EditorContext& ctx)
     switch (ctx.mapActiveTool) {
     case EditorContext::MapTool::TerrainSculpt:
         if (ctx.terrainTool) {
-            ctx.terrainTool->DrawSculptContent(
-                *ctx.activeScene, ctx.undoStack, ctx.markSceneDirty);
+            ctx.terrainTool->DrawSculptContent();
             ctx.terrainTool->DrawBrushSettings();
         }
         break;
@@ -374,8 +373,7 @@ void MapEditorPanel::OnRenderContent(EditorContext& ctx)
         break;
     case EditorContext::MapTool::TerrainHole:
         if (ctx.terrainTool) {
-            ctx.terrainTool->DrawHoleContent(
-                *ctx.activeScene, ctx.undoStack, ctx.markSceneDirty);
+            ctx.terrainTool->DrawHoleContent(*ctx.activeScene);
             ctx.terrainTool->DrawBrushSettings();
         }
         break;

@@ -12,6 +12,21 @@
 4. Sculpt・Paint・Ramp・Hole で形と分布を調整し、必要な範囲の制作を繰り返す。
 5. Scene と地形・配置アセットを通常の保存経路で保存する。
 
+## 画面の実装構成
+
+`TerrainTool` (`Editor/src/Tools/TerrainTool.*`) は入力・モード切替・ウィンドウだけを持ち、次の部品を所有して共有状態 (`TerrainToolState`: 有効状態・モード・ブラシ・カーソルの当たり・操作対象の地形) を渡す。
+
+| 部品 | 責務 |
+|---|---|
+| `TerrainSculptMode` / `TerrainPaintMode` / `TerrainHoleMode` | モードごとのブラシ適用 (`ApplyDab`) とパネル。Ramp と Flatten の基準高さは Sculpt が持つ |
+| `TerrainStrokeRecorder` | ストロークで触れた地形の変更前、確定時の差分 Undo |
+| `TerrainRaycast` | 高さ場とレイの交差 (DDA)。ブラシとクリック選択が共用する |
+| `TerrainHeightStampPaint` / `TerrainGrassSection` | Paint の対象のうち高さ画像のスタンプと草の層 |
+| `TerrainInstancePaint` / `TerrainInstanceEditor` | 配置ブラシ (パレット・Mix・プレビュー・範囲) と、置いた個体の選択・ギズモ・調整 |
+| `TerrainHeightMapSection` / `TerrainBiomeSection` / `TerrainMapsSection` / `TerrainFlowSection` / `TerrainRecipeSection` / `TerrainScatterSection` | Terrain Authoring パネルの各節。ImGui の ID 文字列と PushID の入れ子は分割前と同じ |
+
+配置物まわりの操作 (Paint アセット画面・Mix・パレット・描画プレビュー) は `TerrainTool::InstancePaint()` から届ける。
+
 ## 地形の塗り分け
 
 `terrain.biome.bake` は既存の異なる三層を指定し、高さ場全体のスプラットを置換する。高さと穴・追加メッシュ・材質ファイルは変更しない。標高は world Y のメートル、傾斜は world 上方向からの度数。平滑法線は既存 Terrain の有限差分を逆転置で変換する。
