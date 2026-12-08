@@ -54,10 +54,7 @@ FiberMaterialSettings ResolveFiberMaterial(const MaterialAssetAuthoring& values)
     result.m_specular = ReadFiberFloat(asset, "specularStrength", result.m_specular, 0.0f, 1.0f);
     result.m_transmission = ReadFiberFloat(asset, "transmission", result.m_transmission, 0.0f, 1.0f);
     result.m_rootOcclusion = ReadFiberFloat(asset, "rootOcclusion", result.m_rootOcclusion, 0.0f, 1.0f);
-    // 新キーを優先し、保存前の旧材質も同じ照明モデルへ解決する。
-    const char* shadingKey = asset && (asset->params.contains("planarShading") || asset->integerParams.contains("planarShading"))
-        ? "planarShading" : "grassShading";
-    result.m_planarShading = ReadFiberFloat(asset, shadingKey, result.m_planarShading, 0.0f, 1.0f);
+    result.m_planarShading = ReadFiberFloat(asset, "planarShading", result.m_planarShading, 0.0f, 1.0f);
     result.m_worldMapping = ReadFiberFloat(asset, "worldMapping", result.m_worldMapping, 0.0f, 1.0f);
     result.m_finWidth = ReadFiberFloat(asset, "finSilhouetteWidth", result.m_finWidth, 0.01f, 1.0f);
     result.m_specularShift = ReadFiberFloat(asset, "specularShift", result.m_specularShift, 0.0f, 0.5f);

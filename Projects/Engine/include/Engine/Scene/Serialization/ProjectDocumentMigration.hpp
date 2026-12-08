@@ -1,5 +1,5 @@
 /// @file    ProjectDocumentMigration.hpp
-/// @brief   プロジェクトの Assets 配下の旧形式の文書 (.scene / .prefab / .vfx / .terrain / .meta / .animctrl) を現行形式へ一括で書き換える。
+/// @brief   プロジェクトの Assets 配下の旧形式の文書 (.scene / .prefab / .vfx / .terrain / .mat / .meta / .animctrl) を現行形式へ一括で書き換える。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 #pragma once
@@ -33,7 +33,9 @@ struct ProjectMigrationReport {
 /// @param[in] apply false なら書き換えず、移行が要る文書を数えて返すだけ (dry-run)。
 /// @note 対象と、中身の移行を持つ関数:
 /// @note - .scene / .prefab / .vfx: MigrateSceneDocument (Scene / Prefab / Fragment)。
-/// @note - .terrain: MigrateTerrainDocument。
+/// @note - .terrain (TOML): MigrateTerrainDocument。
+/// @note - .terrain (バイナリ FZTN): 先頭 4 バイトで TOML と見分け、v1 を MigrateFzTerrain で現行版へ書き直す。
+/// @note - .mat: MigrateMaterialDocument (旧キー grassShading を planarShading へ)。
 /// @note - .meta: MigrateAssetMeta (FBX の旧 import 記録 [cache] を取り除く)。
 /// @note - .animctrl: 中身は .animcontroller と同じ。.meta (GUID) ごと .animcontroller へ改名する。
 /// @note 書き直した文書の TOML コメントは失われる。移行が要る文書だけを書き直し、現行形式の文書には触れない。

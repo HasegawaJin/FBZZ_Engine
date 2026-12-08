@@ -1,5 +1,5 @@
 /// @file    ProjectDocumentMigration.cpp
-/// @brief   プロジェクトの Assets 配下の旧形式の文書 (.scene / .prefab / .vfx / .terrain / .meta / .animctrl) を現行形式へ一括で書き換える。
+/// @brief   プロジェクトの Assets 配下の旧形式の文書 (.scene / .prefab / .vfx / .terrain / .mat / .meta / .animctrl) を現行形式へ一括で書き換える。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 #include <Engine/Scene/Serialization/ProjectDocumentMigration.hpp>
@@ -8,17 +8,22 @@
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/References/AssetMetaMigration.hpp>
+#include <Engine/Asset/Material/MaterialDocumentMigration.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
+#include <Engine/Asset/Terrain/FzTerrainMigration.hpp>
 #include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Terrain/TerrainDocumentMigration.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <fstream>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace fbzz::scene {
 namespace {
@@ -28,7 +33,8 @@ enum class DocumentFormat {
     Scene,     ///< .scene
     Prefab,    ///< .prefab
     Fragment,  ///< .vfx
-    Terrain,   ///< .terrain
+    Terrain,   ///< .terrain (TOML)
+    Material,  ///< .mat
     AssetMeta, ///< .meta
 };
 
@@ -60,6 +66,9 @@ std::optional<DocumentFormat> FormatOf(const std::filesystem::path& path)
     if (extension == ".terrain") {
         return DocumentFormat::Terrain;
     }
+    if (extension == ".mat") {
+        return DocumentFormat::Material;
+    }
     if (extension == asset::META_EXTENSION) {
         return DocumentFormat::AssetMeta;
     }
@@ -77,6 +86,8 @@ bool NeedsMigration(const toml::table& document, DocumentFormat format)
         return SceneDocumentNeedsMigration(document, SceneDocumentKind::Fragment);
     case DocumentFormat::Terrain:
         return TerrainDocumentNeedsMigration(document);
+    case DocumentFormat::Material:
+        return asset::MaterialDocumentNeedsMigration(document);
     case DocumentFormat::AssetMeta:
         return asset::AssetMetaNeedsMigration(document);
     }
@@ -98,6 +109,9 @@ void Migrate(toml::table& document, DocumentFormat format)
     case DocumentFormat::Terrain:
         (void)MigrateTerrainDocument(document);
         break;
+    case DocumentFormat::Material:
+        (void)asset::MigrateMaterialDocument(document);
+        break;
     case DocumentFormat::AssetMeta:
         (void)asset::MigrateAssetMeta(document);
         break;
@@ -116,8 +130,11 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
         entry.error = "読み込めません";
         return entry;
     }
-    // .meta は数が多い。旧形式の目印の語を含まないものは TOML として読むまでもない。
+    // .meta と .mat は数が多い。旧形式の目印の語を含まないものは TOML として読むまでもない。
     if (format == DocumentFormat::AssetMeta && text.find("cache") == std::string::npos) {
+        return std::nullopt;
+    }
+    if (format == DocumentFormat::Material && text.find("grassShading") == std::string::npos) {
         return std::nullopt;
     }
     toml::parse_result parsed = toml::parse(text);
@@ -147,6 +164,50 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
         return entry;
     }
     if (!util::file_io::WriteTextAtomic(entry.path, migrated)) {
+        entry.error = "書き込めません";
+        return entry;
+    }
+    entry.rewritten = true;
+    return entry;
+}
+
+/// @brief .terrain がバイナリ (FZTN) か。TOML の .terrain と拡張子が同じなので、先頭 4 バイトで見分ける。
+bool IsBinaryTerrainFile(const std::filesystem::path& file)
+{
+    std::ifstream stream(file, std::ios::binary);
+    char magic[4]{};
+    stream.read(magic, sizeof(magic));
+    return stream.gcount() == 4 && magic[0] == 'F' && magic[1] == 'Z' && magic[2] == 'T' && magic[3] == 'N';
+}
+
+/// @brief バイナリの .terrain (FZTN) を調べ、旧版 (v1) なら (apply のとき) 現行版で書き直す。現行版なら entry を返さない。
+std::optional<DocumentMigrationEntry> MigrateBinaryTerrain(const std::filesystem::path& file, bool apply)
+{
+    DocumentMigrationEntry entry;
+    entry.path = util::path_util::ToUtf8(file);
+
+    std::vector<std::uint8_t> bytes;
+    if (!util::file_io::ReadBinary(file, bytes)) {
+        entry.error = "読み込めません";
+        return entry;
+    }
+    if (!asset::FzTerrainNeedsMigration(bytes)) {
+        return std::nullopt;
+    }
+    if (!apply) {
+        return entry;
+    }
+
+    std::vector<std::uint8_t> migrated;
+    if (!asset::MigrateFzTerrain(bytes, migrated)) {
+        entry.error = "FZTN v1 として読み切れないため書き込みません";
+        return entry;
+    }
+    if (asset::FzTerrainNeedsMigration(migrated) || !asset::IsFzTerrainBinary(migrated)) {
+        entry.error = "移行後も旧版のままのため書き込みません";
+        return entry;
+    }
+    if (!util::file_io::WriteBinaryAtomic(file, migrated.data(), migrated.size())) {
         entry.error = "書き込めません";
         return entry;
     }
@@ -208,7 +269,9 @@ ProjectMigrationReport MigrateProjectDocuments(const std::filesystem::path& proj
         if (LowerExtension(it->path()) == kOldControllerExtension) {
             entry = MigrateOldController(it->path(), apply);
         } else if (const auto format = FormatOf(it->path())) {
-            entry = MigrateOne(it->path(), *format, apply);
+            entry = *format == DocumentFormat::Terrain && IsBinaryTerrainFile(it->path())
+                ? MigrateBinaryTerrain(it->path(), apply)
+                : MigrateOne(it->path(), *format, apply);
         } else {
             continue;
         }

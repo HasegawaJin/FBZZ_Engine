@@ -329,4 +329,4 @@ Fiber の色パスは `iblIntensity > 0` の場合、定数の ambientColor を�
 | HLSL / `.mat` の `grassShading` | `planarShading` | 照明モデルの選択を用途名から分離 |
 | HLSL の `fur` / `furDiffuse` | `strandWeight` / `strandDiffuse` | 繊維側の照明項 |
 
-読込と保存で旧 `.mat` キーを正規化し、両方ある場合は新キーを優先する。C# の Material API の署名は維持し、旧 property 文字列による照会・取得・設定・解除も同じ正本値に接続する。旧・新シェーダーへの描画束縛と個体 override にも互換を設ける。定数バッファの順序・サイズは変えない。`Fur.mat` / `Grass.mat` / `TallGrass.mat` は実際の外観を表すプリセット名として保持し、GUID を変更しない。
+旧 `.mat` キー `grassShading` は読み込み側では読まない。`asset.migrate.apply` (MaterialDocumentMigration) が `planarShading` へ書き換え、両方ある場合は新キーを優先して旧キーを捨てる。C# の Material API の署名は維持し、旧 property 文字列による照会・取得・設定・解除も同じ正本値に接続する。旧・新シェーダーへの描画束縛と個体 override にも互換を設ける。定数バッファの順序・サイズは変えない。`Fur.mat` / `Grass.mat` / `TallGrass.mat` は実際の外観を表すプリセット名として保持し、GUID を変更しない。

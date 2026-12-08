@@ -13,12 +13,14 @@
 #include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Hierarchy/SceneForest.hpp>
+#include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <toml++/toml.hpp>
 #include <cmath>
 #include <initializer_list>
 #include <memory>
@@ -369,18 +371,43 @@ TEST_F(SceneForestTest, InvalidSavedScriptIdentityIsRejectedDuringPassivePrepara
     ExpectRejected(destination, document);
 }
 
-/// @brief Legacy parent names are canonicalized only when unambiguous inside the forest.
-TEST_F(SceneForestTest, LegacyParentNamesAreCanonicalizedOnlyWhenUnambiguousInsideTheForest)
+/// @brief A parent referenced only by name is rejected until the document is migrated, and then keeps the same hierarchy.
+TEST_F(SceneForestTest, NameOnlyParentIsRejectedUntilMigratedAndThenKeepsTheSameHierarchy)
 {
     scene::Scene destination;
     AddExisting(destination);
+    const auto legacy = ForestDocument({{"root", "Root", {}, {}}, {"child", "Child", {}, "Root"}});
+    ExpectRejected(destination, legacy);
+
+    toml::parse_result parsed = toml::parse(legacy);
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    toml::table& document = parsed.table();
+    ASSERT_TRUE(scene::SceneDocumentNeedsMigration(document, scene::SceneDocumentKind::Scene));
+    ASSERT_TRUE(scene::MigrateSceneDocument(document, scene::SceneDocumentKind::Scene));
+    EXPECT_FALSE(scene::SceneDocumentNeedsMigration(document, scene::SceneDocumentKind::Scene));
+    EXPECT_FALSE(scene::MigrateSceneDocument(document, scene::SceneDocumentKind::Scene)) << "移行は冪等";
+    std::ostringstream migrated;
+    migrated << document;
+
     std::vector<scene::EntityID> roots, entities;
     std::string error;
-    const auto document = ForestDocument({{"root", "Root", {}, {}}, {"child", "Child", {}, "Root"}});
-    ASSERT_TRUE(scene::AppendSceneForest(destination, document, {}, nullptr, roots, entities, error)) << error;
+    ASSERT_TRUE(scene::AppendSceneForest(destination, migrated.str(), {}, nullptr, roots, entities, error)) << error;
     EXPECT_EQ(destination.FindByGuid("child")->GetParent(), destination.FindByGuid("root"));
     destination.DestroyGameObjects(roots);
-    ExpectRejected(destination, ForestDocument({{"a", "SameName", {}, {}}, {"b", "SameName", {}, {}}, {"c", "Child", {}, "SameName"}}));
+}
+
+/// @brief A name-only parent that is not unique stays in the old format and is not guessed.
+TEST_F(SceneForestTest, AmbiguousNameOnlyParentIsNotMigratedAndStaysRejected)
+{
+    scene::Scene destination;
+    AddExisting(destination);
+    const auto legacy = ForestDocument({{"a", "SameName", {}, {}}, {"b", "SameName", {}, {}}, {"c", "Child", {}, "SameName"}});
+    toml::parse_result parsed = toml::parse(legacy);
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    toml::table& document = parsed.table();
+    EXPECT_FALSE(scene::MigrateSceneDocument(document, scene::SceneDocumentKind::Scene));
+    EXPECT_TRUE(scene::SceneDocumentNeedsMigration(document, scene::SceneDocumentKind::Scene));
+    ExpectRejected(destination, legacy);
 }
 
 /// @brief Project relative terrain assets use the cell source path.

@@ -418,18 +418,13 @@ bool MigrateIKSolverComponent(toml::table& object, const std::unordered_map<std:
     return changed;
 }
 
-/// @brief プレハブに、永続 ID の無い GameObject と、親を名前でしか指さない子があるか。
-bool PrefabIdentityNeedsMigration(const toml::array& objects)
+/// @brief 親を名前でしか指さない (parent はあるが parentInstanceId が無い) GameObject があるか。
+/// @note 現行形式は親を ID (parentInstanceId) だけで指す。名前は表示用に併記されるだけ。
+bool HasNameOnlyParent(const toml::array& objects)
 {
     for (const auto& node : objects) {
         const auto* object = node.as_table();
-        if (object == nullptr) {
-            continue;
-        }
-        if ((*object)["instanceId"].value_or(std::string{}).empty()) {
-            return true;
-        }
-        if ((*object)["parentInstanceId"].value_or(std::string{}).empty()
+        if (object != nullptr && (*object)["parentInstanceId"].value_or(std::string{}).empty()
             && !(*object)["parent"].value_or(std::string{}).empty()) {
             return true;
         }
@@ -437,11 +432,23 @@ bool PrefabIdentityNeedsMigration(const toml::array& objects)
     return false;
 }
 
-/// @brief プレハブの GameObject へ永続 ID を与え、名前だけで指された親を ID で指し直す。
-/// @note 名前が一意でない親は決められないので書かない (移行後も旧形式として残り、一括移行が失敗として報告する)。
-bool MigratePrefabIdentity(toml::array& objects)
+/// @brief 永続 ID の無い GameObject があるか。
+bool HasObjectWithoutId(const toml::array& objects)
 {
-    if (!PrefabIdentityNeedsMigration(objects)) {
+    for (const auto& node : objects) {
+        const auto* object = node.as_table();
+        if (object != nullptr && (*object)["instanceId"].value_or(std::string{}).empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief プレハブの GameObject へ永続 ID を与える。
+/// @note 旧読み込みが振っていた値 (legacy-prefab-object:<配列の添字>) と同じにする。保存済みの prefabSourceId との対応を保つため。
+bool MigratePrefabObjectIds(toml::array& objects)
+{
+    if (!HasObjectWithoutId(objects)) {
         return false;
     }
     std::unordered_set<std::string> usedIds;
@@ -464,7 +471,18 @@ bool MigratePrefabIdentity(toml::array& objects)
         usedIds.insert(id);
         object->insert_or_assign("instanceId", std::move(id));
     }
+    return true;
+}
 
+/// @brief 名前だけで指された親を、親の ID (parentInstanceId) で指し直す。シーン・プレハブ・断片のどれにも使う。
+/// @note 名前が一意でない・文書に無い・親が instanceId を持たないときは決められないので書かない
+/// @note (移行後も旧形式として残り、一括移行が失敗として報告する)。旧読み込み (SceneForest) も同じ条件で拒否していた。
+bool MigrateNameOnlyParents(toml::array& objects)
+{
+    if (!HasNameOnlyParent(objects)) {
+        return false;
+    }
+    bool changed = false;
     const auto idsByName = UniqueIdsByName(objects);
     for (auto& node : objects) {
         auto* object = node.as_table();
@@ -478,9 +496,10 @@ bool MigratePrefabIdentity(toml::array& objects)
         const auto found = idsByName.find(parentName);
         if (found != idsByName.end() && !found->second.empty()) {
             object->insert_or_assign("parentInstanceId", found->second);
+            changed = true;
         }
     }
-    return true;
+    return changed;
 }
 
 } // namespace
@@ -512,7 +531,7 @@ bool SceneDocumentNeedsMigration(const toml::table& document, SceneDocumentKind 
             return true;
         }
     }
-    return kind == SceneDocumentKind::Prefab && PrefabIdentityNeedsMigration(*objects);
+    return HasNameOnlyParent(*objects) || (kind == SceneDocumentKind::Prefab && HasObjectWithoutId(*objects));
 }
 
 bool MigrateSceneDocument(toml::table& document, SceneDocumentKind kind)
@@ -526,8 +545,9 @@ bool MigrateSceneDocument(toml::table& document, SceneDocumentKind kind)
 
     // 永続 ID を先に確定する。IK の名前解決と親の指し直しはこの ID を使う。
     if (kind == SceneDocumentKind::Prefab) {
-        changed |= MigratePrefabIdentity(*objects);
+        changed |= MigratePrefabObjectIds(*objects);
     }
+    changed |= MigrateNameOnlyParents(*objects);
     const auto idsByName = UniqueIdsByName(*objects);
 
     for (auto& node : *objects) {

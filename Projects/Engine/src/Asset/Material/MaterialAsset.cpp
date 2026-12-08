@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Asset/Material/MaterialDocumentMigration.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -18,24 +19,6 @@
 namespace fbzz::asset {
 
 namespace {
-
-/// @note 旧 Fiber キーは読込と保存の両方で正規化する。両方あれば新キーの値を保持する。
-void NormalizeFiberShading(MaterialAssetAuthoring& asset)
-{
-    const bool hasCanonical = asset.params.contains("planarShading") || asset.integerParams.contains("planarShading");
-    auto legacyFloat = asset.params.extract("grassShading");
-    auto legacyInteger = asset.integerParams.extract("grassShading");
-    if (hasCanonical) {
-        return;
-    }
-    if (!legacyFloat.empty()) {
-        legacyFloat.key() = "planarShading";
-        asset.params.insert(std::move(legacyFloat));
-    } else if (!legacyInteger.empty()) {
-        legacyInteger.key() = "planarShading";
-        asset.integerParams.insert(std::move(legacyInteger));
-    }
-}
 
 /// @note GeometryPassHelpers の kTextureSlotNames (t0-t7) と一致させる。
 /// @note t5-t7 は "tex5"/"tex6"/"tex7" という汎用キーでカスタムシェーダーが自由に利用できる。
@@ -527,10 +510,14 @@ bool LoadMaterialAssetFromFile(std::string_view path, MaterialAssetAuthoring& ou
         }
     }
 
+    // 旧キー grassShading は読まない。MaterialDocumentMigration (asset.migrate.apply) が planarShading へ書き換える。
+    if (MaterialDocumentNeedsMigration(table)) {
+        FBZZ_LOG_ERROR("MaterialAsset: 旧形式のマテリアルです (params.grassShading は planarShading へ改名されました)。"
+                       "Editor の asset.migrate.apply でプロジェクトを移行してください [%s]", pathString.c_str());
+    }
     if (auto* params = table["params"].as_table()) {
         ReadParamsTable(*params, asset);
     }
-    NormalizeFiberShading(asset);
 
     // 未記載のキーは既定値のまま (テーブルごと無くても壊れない)。
     if (auto* particle = table["particle"].as_table()) {
@@ -597,10 +584,8 @@ bool SaveMaterialAssetToFile(std::string_view path, const MaterialAssetAuthoring
     }
     table.insert("textures", std::move(textures));
 
-    MaterialAssetAuthoring canonical = asset;
-    NormalizeFiberShading(canonical);
     toml::table params;
-    for (const auto& [name, values] : canonical.params) {
+    for (const auto& [name, values] : asset.params) {
         if (values.size() == 1) {
             params.insert(name, static_cast<double>(values[0]));
         }
@@ -608,7 +593,7 @@ bool SaveMaterialAssetToFile(std::string_view path, const MaterialAssetAuthoring
             params.insert(name, FloatArrayToToml(values));
         }
     }
-    for (const auto& [name, values] : canonical.integerParams) {
+    for (const auto& [name, values] : asset.integerParams) {
         if (values.size() == 1) {
             params.insert_or_assign(name, values[0]);
         }

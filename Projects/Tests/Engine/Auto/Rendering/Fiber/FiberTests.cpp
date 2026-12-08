@@ -6,6 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
+#include <Engine/Asset/Material/MaterialDocumentMigration.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/RHI/Geometry/FiberGeometry.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
@@ -15,8 +16,10 @@
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <toml++/toml.hpp>
 #include <cstring>
 #include <limits>
+#include <sstream>
 
 namespace fbzz::tests {
 class FiberTest : public testkit::EngineFixture {};
@@ -101,13 +104,32 @@ TEST_F(FiberTest, LegacyShaderAndOverridesKeepTheirValuesWithCanonicalPriority)
     }
 }
 
-/// @brief Legacy shading key loads and saves canonically without changing its value.
-TEST_F(FiberTest, LegacyShadingKeyLoadsAndSavesCanonicallyWithoutChangingItsValue)
+/// @brief Legacy shading key migrates to the canonical key without changing its value, and the reader no longer reads it.
+TEST_F(FiberTest, LegacyShadingKeyMigratesToCanonicalKeyWithoutChangingItsValue)
 {
     testkit::TempDir temp{"fiber-shading-migration"};
     ASSERT_TRUE(temp.IsValid());
     const auto path = temp.File("Legacy.mat").generic_string();
-    ASSERT_TRUE(util::file_io::WriteText(path, "version=1\n[params]\ngrassShading=0.75\n"));
+    const std::string legacyText = "version=1\n[params]\ngrassShading=0.75\n";
+    ASSERT_TRUE(util::file_io::WriteText(path, legacyText));
+
+    // 読み込みは旧キーを読まない (既定値のまま)。
+    asset::MaterialAssetAuthoring unmigrated;
+    ASSERT_TRUE(asset::LoadMaterialAssetFromFile(path, unmigrated));
+    EXPECT_FALSE(unmigrated.params.contains("planarShading"));
+    EXPECT_FLOAT_EQ(asset::ResolveFiberMaterial(unmigrated).m_planarShading, 0.0f);
+
+    // 移行を通すと、旧読み込みと同じ値 (0.75) になる。
+    toml::parse_result parsedLegacy = toml::parse(legacyText);
+    ASSERT_TRUE(static_cast<bool>(parsedLegacy));
+    toml::table& document = parsedLegacy.table();
+    ASSERT_TRUE(asset::MaterialDocumentNeedsMigration(document));
+    EXPECT_TRUE(asset::MigrateMaterialDocument(document));
+    EXPECT_FALSE(asset::MaterialDocumentNeedsMigration(document));
+    EXPECT_FALSE(asset::MigrateMaterialDocument(document));
+    std::ostringstream migrated;
+    migrated << document;
+    ASSERT_TRUE(util::file_io::WriteText(path, migrated.str()));
     asset::MaterialAssetAuthoring material;
     ASSERT_TRUE(asset::LoadMaterialAssetFromFile(path, material));
     EXPECT_FALSE(material.params.contains("grassShading"));
@@ -122,12 +144,34 @@ TEST_F(FiberTest, LegacyShadingKeyLoadsAndSavesCanonicallyWithoutChangingItsValu
     EXPECT_FLOAT_EQ(asset::ResolveFiberMaterial(reloaded).m_planarShading, 0.75f);
 }
 
-/// @brief Canonical shading key wins over legacy and invalid values use the default.
-TEST_F(FiberTest, CanonicalShadingKeyWinsOverLegacyAndInvalidValuesUseTheDefault)
+/// @brief Migration keeps the canonical key over the legacy one and keeps an integer value as an integer.
+TEST_F(FiberTest, MigrationKeepsCanonicalShadingKeyOverLegacyAndKeepsIntegerValues)
+{
+    toml::parse_result parsedBoth = toml::parse("[params]\ngrassShading=0.9\nplanarShading=0.2\n");
+    ASSERT_TRUE(static_cast<bool>(parsedBoth));
+    toml::table& both = parsedBoth.table();
+    ASSERT_TRUE(asset::MigrateMaterialDocument(both));
+    EXPECT_FALSE(both["params"].as_table()->contains("grassShading"));
+    EXPECT_DOUBLE_EQ(both["params"]["planarShading"].value_or(-1.0), 0.2);
+
+    toml::parse_result parsedInteger = toml::parse("[params]\ngrassShading=1\n");
+    ASSERT_TRUE(static_cast<bool>(parsedInteger));
+    toml::table& integer = parsedInteger.table();
+    ASSERT_TRUE(asset::MigrateMaterialDocument(integer));
+    EXPECT_TRUE(integer["params"]["planarShading"].is_integer());
+    EXPECT_EQ(integer["params"]["planarShading"].value_or(int64_t{-1}), 1);
+
+    toml::parse_result parsedCurrent = toml::parse("[params]\nplanarShading=0.5\n");
+    ASSERT_TRUE(static_cast<bool>(parsedCurrent));
+    toml::table& current = parsedCurrent.table();
+    EXPECT_FALSE(asset::MaterialDocumentNeedsMigration(current));
+    EXPECT_FALSE(asset::MigrateMaterialDocument(current));
+}
+
+/// @brief Canonical shading key is clamped and invalid values use the default.
+TEST_F(FiberTest, CanonicalShadingKeyIsClampedAndInvalidValuesUseTheDefault)
 {
     asset::MaterialAssetAuthoring material;
-    material.params["grassShading"] = {0.9f};
-    EXPECT_FLOAT_EQ(asset::ResolveFiberMaterial(material).m_planarShading, 0.9f);
     material.params["planarShading"] = {0.2f};
     EXPECT_FLOAT_EQ(asset::ResolveFiberMaterial(material).m_planarShading, 0.2f);
     material.params["planarShading"] = {std::numeric_limits<float>::quiet_NaN()};

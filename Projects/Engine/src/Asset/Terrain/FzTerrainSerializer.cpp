@@ -50,42 +50,6 @@ std::vector<uint32_t> SanitizeHoles(const std::vector<uint32_t>& holes, size_t c
     return result;
 }
 
-/// @brief v1 の密な重み (index = 頂点 × layerCount + 層) を上位 4 層の正準形へ畳む。
-/// @note Canonicalize と同じ重み降順・同重み番号昇順で先に 4 層を選び、作業枠を超える層数も畳む。
-void FoldDenseWeights(const uint8_t* dense, uint32_t layerCount, size_t vertexCount,
-                      std::vector<uint8_t>& outIndices, std::vector<uint8_t>& outWeights)
-{
-    outIndices.assign(vertexCount * SLOTS, 0u);
-    outWeights.assign(vertexCount * SLOTS, 0u);
-    struct Candidate { int layer; float weight; };
-    std::vector<Candidate> candidates;
-    candidates.reserve(layerCount);
-    const auto before = [](const Candidate& a, const Candidate& b) {
-        return a.weight != b.weight ? a.weight > b.weight : a.layer < b.layer;
-    };
-
-    for (size_t v = 0; v < vertexCount; ++v) {
-        candidates.clear();
-        for (uint32_t li = 0; li < layerCount && li < static_cast<uint32_t>(scene::TERRAIN_MAX_LAYERS); ++li) {
-            const uint8_t w = dense[v * layerCount + li];
-            if (w > 0) {
-                candidates.push_back({ static_cast<int>(li), static_cast<float>(w) });
-            }
-        }
-        const size_t kept = (std::min)(candidates.size(), SLOTS);
-        std::partial_sort(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(kept),
-                          candidates.end(), before);
-        int layers[scene::TERRAIN_SPLAT_SLOTS]{};
-        float weights[scene::TERRAIN_SPLAT_SLOTS]{};
-        for (size_t i = 0; i < kept; ++i) {
-            layers[i] = candidates[i].layer;
-            weights[i] = candidates[i].weight;
-        }
-        scene::terrain_splat::Canonicalize(layers, weights, static_cast<int>(kept),
-                                           &outIndices[v * SLOTS], &outWeights[v * SLOTS]);
-    }
-}
-
 } // namespace
 
 bool FzTerrainSerializer::Save(const TerrainAsset& asset, const std::string& absPath) const
@@ -208,7 +172,12 @@ bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsse
         FBZZ_LOG_ERROR("FzTerrainSerializer: bad magic [%s]", absPath.c_str());
         return false;
     }
-    if (hdr.version < 1 || hdr.version > FZTERRAIN_VERSION) {
+    if (hdr.version == 1) {
+        FBZZ_LOG_ERROR("FzTerrainSerializer: 旧版 (v1) の地形です。Editor の asset.migrate.apply でプロジェクトを移行してください [%s]",
+                       absPath.c_str());
+        return false;
+    }
+    if (hdr.version < 2 || hdr.version > FZTERRAIN_VERSION) {
         FBZZ_LOG_ERROR("FzTerrainSerializer: unsupported version %u [%s]", hdr.version, absPath.c_str());
         return false;
     }
@@ -218,7 +187,7 @@ bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsse
     candidate.cellSize         = hdr.cellSize;
     candidate.maxHeight        = hdr.maxHeight;
     candidate.chunkSize        = hdr.chunkSize;
-    candidate.heightBlendDepth = hdr.version >= 2 ? hdr.heightBlendDepth : 0.2f;
+    candidate.heightBlendDepth = hdr.heightBlendDepth;
 
     if (!fits(hdr.layerCount, FZTERRAIN_PATH_LEN)) {
         FBZZ_LOG_ERROR("FzTerrainSerializer: truncated layer paths [%s]", absPath.c_str());
@@ -250,20 +219,6 @@ bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsse
     candidate.surfacePositions.clear();
     candidate.surfaceIndices.clear();
     candidate.surfaceMaterial.clear();
-    if (hdr.version == 1) {
-        if (hdr.layerCount != 0 && !fits(heightCount, hdr.layerCount)) {
-            FBZZ_LOG_ERROR("FzTerrainSerializer: truncated splat data [%s]", absPath.c_str());
-            return false;
-        }
-        std::vector<uint8_t> dense(heightCount * hdr.layerCount);
-        if (!readBytes(dense.data(), dense.size())) {
-            return false;
-        }
-        FoldDenseWeights(dense.data(), hdr.layerCount, heightCount, candidate.splatIndices, candidate.splatWeights);
-        outAsset = std::move(candidate);
-        return true;
-    }
-
     const size_t slotCount = heightCount * SLOTS;
     if (!fits(slotCount, 2u)) {
         FBZZ_LOG_ERROR("FzTerrainSerializer: truncated splat data [%s]", absPath.c_str());

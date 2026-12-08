@@ -8,13 +8,14 @@
 ///       → columns × rows × 4 (splatWeights) → holeCount × uint32 (穴セルの添字)。
 /// @note v1 はパスと高さの後に columns × rows × layerCount の密な重み
 ///       (index = (z * columns + x) * layerCount + 層) が続き、穴は無い。
+///       v1 を知っているのは移行 (FzTerrainMigration) だけで、読み込み (FzTerrainSerializer) は v2 以降だけを読む。
 /// @see Docs/design/terrain-layers.md (§7 保存形式)
 #pragma once
 #include <cstdint>
 
 namespace fbzz::asset {
 
-/// @brief 書き出す版。読み込みは 1〜3 を受け付ける。
+/// @brief 書き出す版。読み込みは 2〜3 を受け付ける (v1 は移行ツールが現行版へ書き換える)。
 constexpr uint32_t FZTERRAIN_VERSION  = 3;
 constexpr uint32_t FZTERRAIN_PATH_LEN = 256;
 

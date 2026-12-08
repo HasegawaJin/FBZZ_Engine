@@ -1,5 +1,5 @@
 /// @file    AssetMigrationOperators.cpp
-/// @brief   旧形式の文書 (.scene / .prefab / .vfx / .terrain / .meta / .animctrl) の照会と、現行形式への一括移行を Operator として公開する。
+/// @brief   旧形式の文書 (.scene / .prefab / .vfx / .terrain / .mat / .meta / .animctrl) の照会と、現行形式への一括移行を Operator として公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 /// @note 移行の中身は Engine の MigrateProjectDocuments が持つ。ここは dry-run と適用の 2 つの口を足すだけ。
@@ -54,7 +54,7 @@ void RegisterAssetMigrationOperators(OperatorRegistry& registry)
         op.label = op.id;
         op.category = "Asset Maintenance";
         op.kind = apply ? OpKind::Action : OpKind::Query;
-        op.desc = "Assets 配下の旧形式の .scene / .prefab / .vfx / .terrain / .meta を一覧する (inspect)。applyは現行形式で書き直す。"
+        op.desc = "Assets 配下の旧形式の .scene / .prefab / .vfx / .terrain (TOML・バイナリ) / .mat / .meta を一覧する (inspect)。applyは現行形式で書き直す。"
                   "旧拡張子 .animctrl は .meta ごと .animcontroller へ改名する。"
                   "旧キーは移行時に取り除かれ、読み込み側は旧キーを読まない。";
         if (apply) {

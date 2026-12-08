@@ -1,5 +1,5 @@
 /// @file    TerrainSplatTests.cpp
-/// @brief   地形スプラットの正準形・塗り・層操作・保存 (.terrain v1/v2, FZTN v1/v2) が見た目を保つことを検証する。
+/// @brief   地形スプラットの正準形・塗り・層操作・保存 (.terrain v1/v2, FZTN v1/v2 は移行経由) が見た目を保つことを検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 /// @see Docs/design/terrain-layers.md
@@ -8,6 +8,7 @@
 #include <TestKit/Engine/TerrainSurface.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Terrain/FzTerrainFormat.hpp>
+#include <Engine/Asset/Terrain/FzTerrainMigration.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -553,8 +554,8 @@ TEST_F(TerrainAssetSerializerTest, FztnFailedReplacementPreservesOriginalAsset)
     EXPECT_EQ(util::dir_util::ListAll(util::path_util::ToUtf8(m_temp.Path())).size(), 1u);
 }
 
-/// @brief Fztn v 1 dense weights fold into top four layers.
-TEST_F(TerrainAssetSerializerTest, FztnV1DenseWeightsFoldIntoTopFourLayers)
+/// @brief Fztn v 1 is rejected by the reader and migrates to the same folded top four layers.
+TEST_F(TerrainAssetSerializerTest, FztnV1IsRejectedByTheReaderAndMigratesToTheSameFoldedTopFourLayers)
 {
     ASSERT_TRUE(m_temp.IsValid());
     const std::string path = m_temp.File("legacy.fztn").string();
@@ -567,21 +568,41 @@ TEST_F(TerrainAssetSerializerTest, FztnV1DenseWeightsFoldIntoTopFourLayers)
     hdr.layerCount = layerCount;
     // 頂点 0 は 6 層すべてに重み、頂点 1 は層 5 だけ。v1 の並びは [頂点][層]。
     const std::uint8_t dense[layerCount * 2] = { 10, 20, 60, 40, 50, 75,  0, 0, 0, 0, 0, 255 };
-    {
-        std::ofstream f(path, std::ios::binary);
-        f.write(static_cast<const char*>(static_cast<void*>(&hdr)), sizeof(hdr));
-        const std::vector<char> paths(layerCount * asset::FZTERRAIN_PATH_LEN, '\0');
-        f.write(paths.data(), static_cast<std::streamsize>(paths.size()));
-        const float heights[2] = { 0.0f, 0.0f };
-        f.write(static_cast<const char*>(static_cast<const void*>(heights)), sizeof(heights));
-        f.write(static_cast<const char*>(static_cast<const void*>(dense)), sizeof(dense));
-    }
+    std::vector<std::uint8_t> legacy;
+    const auto append = [&](const void* data, std::size_t size) {
+        const auto* bytes = static_cast<const std::uint8_t*>(data);
+        legacy.insert(legacy.end(), bytes, bytes + size);
+    };
+    append(&hdr, sizeof(hdr));
+    std::vector<char> paths(layerCount * asset::FZTERRAIN_PATH_LEN, '\0');
+    std::memcpy(paths.data(), "Assets/Layer0.mat", 17);
+    append(paths.data(), paths.size());
+    const float heights[2] = { 0.25f, 0.5f };
+    append(heights, sizeof(heights));
+    append(dense, sizeof(dense));
+    ASSERT_TRUE(util::file_io::WriteBinary(path, legacy.data(), legacy.size()));
     asset::TerrainAsset loaded;
+
+    // 読み込みは v1 を読まない。
+    EXPECT_FALSE(asset::FzTerrainSerializer{}.Load(path, loaded));
+    ASSERT_TRUE(asset::IsFzTerrainBinary(legacy));
+    ASSERT_TRUE(asset::FzTerrainNeedsMigration(legacy));
+
+    std::vector<std::uint8_t> migrated;
+    ASSERT_TRUE(asset::MigrateFzTerrain(legacy, migrated));
+    EXPECT_FALSE(asset::FzTerrainNeedsMigration(migrated));
+    EXPECT_TRUE(asset::IsFzTerrainBinary(migrated));
+    std::vector<std::uint8_t> again;
+    EXPECT_FALSE(asset::MigrateFzTerrain(migrated, again)) << "現行版は移行の対象ではない";
+    ASSERT_TRUE(util::file_io::WriteBinary(path, migrated.data(), migrated.size()));
 
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Load(path, loaded));
 
     ASSERT_EQ(loaded.splatIndices.size(), 8u);
     EXPECT_EQ(loaded.layerMaterialPaths.size(), layerCount);
+    EXPECT_EQ(loaded.layerMaterialPaths[0], "Assets/Layer0.mat");
+    EXPECT_EQ(loaded.heightData, (std::vector<float>{ 0.25f, 0.5f }));
+    EXPECT_FLOAT_EQ(loaded.heightBlendDepth, 0.2f);
     EXPECT_TRUE(IsCanonical(&loaded.splatIndices[0], &loaded.splatWeights[0]));
     EXPECT_EQ((Slots{ loaded.splatIndices[0], loaded.splatIndices[1], loaded.splatIndices[2], loaded.splatIndices[3] }),
               (Slots{ 5, 2, 4, 3 }));
@@ -589,8 +610,26 @@ TEST_F(TerrainAssetSerializerTest, FztnV1DenseWeightsFoldIntoTopFourLayers)
                 75.0f / 225.0f, kSplatStep);
     EXPECT_FLOAT_EQ(scene::terrain_splat::WeightOf(&loaded.splatIndices[4], &loaded.splatWeights[4], 5), 1.0f);
     EXPECT_TRUE(loaded.holeCells.empty());
+    EXPECT_TRUE(loaded.surfacePositions.empty());
+    EXPECT_TRUE(loaded.surfaceMaterial.empty());
 }
 
+/// @brief A truncated fztn v 1 is not migrated and the current version is not mistaken for v 1.
+TEST_F(TerrainAssetSerializerTest, TruncatedFztnV1IsNotMigrated)
+{
+    asset::FzTerrainHeader hdr{};
+    std::memcpy(hdr.magic, "FZTN", 4);
+    hdr.version = 1;
+    hdr.columns = 4096;
+    hdr.rows = 4096;
+    hdr.layerCount = 4;
+    std::vector<std::uint8_t> bytes(sizeof(hdr));
+    std::memcpy(bytes.data(), &hdr, sizeof(hdr));
+    std::vector<std::uint8_t> migrated{ 1, 2, 3 };
+    EXPECT_FALSE(asset::MigrateFzTerrain(bytes, migrated));
+    EXPECT_TRUE(migrated.empty());
+    EXPECT_FALSE(asset::FzTerrainNeedsMigration(std::vector<std::uint8_t>{ 'N', 'O', 'P', 'E' }));
+}
 
 /// @brief Cave floor does not select exterior ground and ceiling is separate.
 TEST_F(TerrainAssetSerializerTest, CaveFloorDoesNotSelectExteriorGroundAndCeilingIsSeparate)

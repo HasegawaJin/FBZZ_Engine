@@ -210,7 +210,6 @@ bool ValidateDocument(toml::table& document,
         return false;
     }
     std::unordered_map<std::string, size_t> ids;
-    std::unordered_map<std::string, std::vector<size_t>> names;
     objects.reserve(entries->size());
     for (const auto& entry : *entries) {
         const auto* table = entry.as_table();
@@ -254,7 +253,6 @@ bool ValidateDocument(toml::table& document,
                 return false;
             }
         }
-        names[name].push_back(objects.size());
         objects.push_back({*id, name, (*table)["parentInstanceId"].value_or(std::string{})});
     }
 
@@ -262,16 +260,10 @@ bool ValidateDocument(toml::table& document,
     for (size_t index = 0; index < objects.size(); ++index) {
         auto& object = objects[index];
         auto* table = (*entries)[index].as_table();
-        if (object.parent.empty()) {
-            const auto legacyName = (*table)["parent"].value_or(std::string{});
-            if (!legacyName.empty()) {
-                const auto found = names.find(legacyName);
-                if (found == names.end() || found->second.size() != 1) {
-                    error = "A legacy parent name must identify exactly one object inside the forest.";
-                    return false;
-                }
-                object.parent = objects[found->second.front()].id;
-            }
+        // 親は ID (parentInstanceId) だけで指す。名前だけの旧形式は読まず、MigrateSceneDocument (asset.migrate.apply) が ID を補う。
+        if (object.parent.empty() && !(*table)["parent"].value_or(std::string{}).empty()) {
+            error = "A parent referenced only by name is an old format. Run asset.migrate.apply to migrate the project.";
+            return false;
         }
         if (!object.parent.empty()) {
             const auto parent = ids.find(object.parent);

@@ -103,12 +103,12 @@ TEST_F(MaterialPreviewFiberTest, UnsupportedVertexInputsTakePrecedenceOverTheRen
     EXPECT_STREQ(mp::UnsupportedBadge(material), "PARTICLE");
 }
 
-/// @brief Legacy shading key keeps its preview shape and canonical key wins.
-TEST_F(MaterialPreviewFiberTest, LegacyShadingKeyKeepsItsPreviewShapeAndCanonicalKeyWins)
+/// @brief Planar shading key selects the preview shape.
+TEST_F(MaterialPreviewFiberTest, PlanarShadingKeySelectsThePreviewShape)
 {
     asset::MaterialAssetAuthoring material;
     material.shaderPath = ShaderPath("Shell.hlsl");
-    material.params["grassShading"] = {1.0f};
+    material.params["planarShading"] = {1.0f};
     EXPECT_EQ(mp::ThumbnailShape(material, mp::Flavor::Fiber), mp::Shape::Plane);
     material.params["planarShading"] = {0.0f};
     EXPECT_EQ(mp::ThumbnailShape(material, mp::Flavor::Fiber), mp::Shape::Sphere);

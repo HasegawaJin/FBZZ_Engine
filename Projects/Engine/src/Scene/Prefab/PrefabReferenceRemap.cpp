@@ -140,6 +140,12 @@ public:
         }
     }
 
+    /// @brief GameObject 参照 (EntityRef) を移し先の実体へ付け替える。
+    /// @note guid が空で id だけを持つ参照は旧文書の形式ではなく、実行中のメモリ上の状態。EntityRef は EntityID から
+    /// @note 暗黙に作れ (guid は空のまま)、C++ のコードが id だけを代入した参照が実際に生まれる。保存側
+    /// @note (SceneWriteReflector) も同じ参照を id から guid へ引いて書くので、保存された文書は常に guid を持つ。
+    /// @note 文書の読み込みは guid から id を解決するため、この経路は文書の移行では消せない。置き換え前の Scene から
+    /// @note guid を引いておかないと、付け替えで id が失われ参照が切れる。
     void Remap(EntityRef& value) const
     {
         if (value.guid.empty() && m_sourceScene && value.id.IsValid()) {

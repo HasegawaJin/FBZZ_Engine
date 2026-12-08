@@ -284,7 +284,7 @@ columns × rows × 4       splatWeights
 holeCount × uint32       穴セルの添字
 ```
 
-v1 (層数 × 頂点の密な重み) は読み込み時に上位 4 層へ畳む。
+v1 (層数 × 頂点の密な重み) は読まない。`asset.migrate.apply` が `MigrateFzTerrain` (FzTerrainMigration) で上位 4 層へ畳み、現行版へ書き直す。.terrain は TOML 形式と同じ拡張子なので、先頭 4 バイトが `FZTN` かで見分ける。
 
 ---
 
