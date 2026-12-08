@@ -4,7 +4,7 @@
 /// @date    2026-05-21
 #include <Engine/Asset/Model/Import/ModelImporter.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include "ModelImporterInternal.hpp"
 #include <assimp/Importer.hpp>
@@ -45,7 +45,7 @@ std::unique_ptr<Model> ModelImporter::Import(
 {
     // ベイク経路と揃え、OBJ の原本数値と glTF/GLB のメートル単位へ FBX の cm 換算を適用しない。
     /// @see https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#coordinate-system-and-units glTF 2.0 Coordinate System and Units
-    const auto extension = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(path));
+    const auto extension = util::StringUtils::ToLowerCopy(util::path_util::GetExtension(path));
     const bool preserveSourceUnits = extension == ".obj" || extension == ".gltf" || extension == ".glb";
     // 静的メッシュの頂点結合でスキンを壊さないよう、骨の有無を先に調べる。
     Assimp::Importer probeImporter;

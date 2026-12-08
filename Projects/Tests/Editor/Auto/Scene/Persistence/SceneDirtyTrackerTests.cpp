@@ -17,7 +17,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <array>
 
 namespace fbzz::tests {
@@ -217,15 +217,15 @@ TEST_F(SceneDirtyTrackerTest, PreparedSaveRejectsAnExternalFileCreatedWhileSavin
     const auto path = diskPath.generic_string();
     scene::Scene scene;
     scene.CreateGameObject("Editor object");
-    auto save = editor::SceneIO::PrepareSave(scene, path, false, util::FileSystem::LastWriteTime(diskPath));
+    auto save = editor::SceneIO::PrepareSave(scene, path, false, util::file_io::LastWriteTime(diskPath));
     ASSERT_TRUE(save);
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "external content"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "external content"));
 
     const auto result = save();
     EXPECT_FALSE(result.succeeded);
     EXPECT_TRUE(result.diskChanged);
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, text));
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
     EXPECT_EQ(text, "external content");
 }
 

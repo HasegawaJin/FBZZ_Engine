@@ -11,7 +11,6 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>

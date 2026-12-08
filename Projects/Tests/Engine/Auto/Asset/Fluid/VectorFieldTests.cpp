@@ -14,7 +14,8 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldImporter.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <TestKit/Support/TempDir.hpp>
 
 namespace fbzz::tests {
@@ -29,15 +30,15 @@ TEST_F(VectorFieldTest, UnsupportedExtensionsDoNotReadOrOverwriteFiles)
 {
     testkit::TempDir temp{ "vector-format" };
     ASSERT_TRUE(temp.IsValid());
-    const auto path = util::FileSystem::PathToUtf8(temp.File("Velocity.bin"));
+    const auto path = util::path_util::ToUtf8(temp.File("Velocity.bin"));
     fluid::VectorFieldAsset field;
     fluid::BakeVectorField(fluid::VectorFieldRecipe::Vortex, 8, { 1.0f, 1.0f, 1.0f }, 1, 1.0f, field);
     EXPECT_FALSE(asset::SaveVectorField(path, field));
-    EXPECT_FALSE(util::FileSystem::Exists(path));
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "unchanged"));
+    EXPECT_FALSE(util::file_io::Exists(path));
+    ASSERT_TRUE(util::file_io::WriteText(path, "unchanged"));
     EXPECT_FALSE(asset::SaveVectorField(path, field));
     std::string contents;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, contents));
+    ASSERT_TRUE(util::file_io::ReadText(path, contents));
     EXPECT_EQ(contents, "unchanged");
     field.maxMagnitude = 123.0f;
     EXPECT_FALSE(asset::LoadVectorFieldFile(path, field));
@@ -50,8 +51,8 @@ TEST_F(VectorFieldTest, UnsupportedExtensionsDoNotReadOrOverwriteFiles)
 TEST_F(VectorFieldTest, ExternalFgaImportRemainsAvailable)
 {
     testkit::TempDir temp{ "vector-fga" };
-    const auto path = util::FileSystem::PathToUtf8(temp.File("External.fga"));
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "1,1,1,-100,-100,-100,100,100,100,1,2,3,"));
+    const auto path = util::path_util::ToUtf8(temp.File("External.fga"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "1,1,1,-100,-100,-100,100,100,100,1,2,3,"));
     fluid::VectorFieldAsset field;
     ASSERT_TRUE(asset::ImportFgaFile(path, field));
     EXPECT_VEC3_NEAR(field.boundsMin, (math::Vector3{ -1.0f, -1.0f, -1.0f }), testkit::kTolerance);
@@ -67,11 +68,11 @@ TEST_F(VectorFieldTest, PngRoundTripPreservesSignedVelocityBoundsAndGuid)
 {
     testkit::TempDir temp{ "vectorpng" };
     ASSERT_TRUE(temp.IsValid());
-    const auto path = util::FileSystem::PathToUtf8(temp.File("Velocity.png"));
+    const auto path = util::path_util::ToUtf8(temp.File("Velocity.png"));
     fluid::VectorFieldAsset source;
     fluid::BakeVectorField(fluid::VectorFieldRecipe::Vortex, 8, { 2.0f, 4.0f, 6.0f }, 3, -2.5f, source);
     const std::string identity = "[meta]\nguid = 'preserved-field-guid'\n";
-    ASSERT_TRUE(util::FileSystem::WriteText(path + ".meta", identity));
+    ASSERT_TRUE(util::file_io::WriteText(path + ".meta", identity));
     ASSERT_TRUE(asset::SaveVectorField(path, source));
     EXPECT_TRUE(asset::IsVectorFieldPng(path));
     fluid::VectorFieldAsset decoded;
@@ -83,7 +84,7 @@ TEST_F(VectorFieldTest, PngRoundTripPreservesSignedVelocityBoundsAndGuid)
     for (size_t i = 0; i < decoded.data.size(); i += 31)
         EXPECT_VEC3_NEAR(decoded.data[i], source.data[i], testkit::kTolerance);
     std::string meta;
-    ASSERT_TRUE(util::FileSystem::ReadText(path + ".meta", meta));
+    ASSERT_TRUE(util::file_io::ReadText(path + ".meta", meta));
     EXPECT_NE(meta.find("preserved-field-guid"), std::string::npos);
     // 通常のテクスチャ設定を保存しても格子情報を失わない。
     asset::TextureAsset texture;
@@ -100,10 +101,10 @@ TEST_F(VectorFieldTest, PngRoundTripPreservesSignedVelocityBoundsAndGuid)
 TEST_F(VectorFieldTest, PngWithoutFieldMetadataFailsWithoutChangingOutput)
 {
     testkit::TempDir temp{ "vectorpng-invalid" };
-    const auto path = util::FileSystem::PathToUtf8(temp.File("Color.png"));
+    const auto path = util::path_util::ToUtf8(temp.File("Color.png"));
     fluid::VectorFieldAsset decoded;
     decoded.maxMagnitude = 123.0f;
-    ASSERT_TRUE(util::FileSystem::WriteText(path + ".meta", "[texture]\nsrgb = true\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path + ".meta", "[texture]\nsrgb = true\n"));
     EXPECT_FALSE(asset::IsVectorFieldPng(path));
     EXPECT_FALSE(asset::LoadVectorFieldFile(path, decoded));
     EXPECT_FLOAT_EQ(decoded.maxMagnitude, 123.0f);
@@ -113,7 +114,7 @@ TEST_F(VectorFieldTest, PngWithoutFieldMetadataFailsWithoutChangingOutput)
 TEST_F(VectorFieldTest, PngImporterDoesNotRenormalizeZeroFieldQuantization)
 {
     testkit::TempDir temp{ "vectorpng-zero" };
-    const auto path = util::FileSystem::PathToUtf8(temp.File("Zero.png"));
+    const auto path = util::path_util::ToUtf8(temp.File("Zero.png"));
     fluid::VectorFieldAsset source;
     source.sizeX = source.sizeY = source.sizeZ = 2;
     source.data.resize(8);

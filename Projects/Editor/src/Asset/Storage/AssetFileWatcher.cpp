@@ -8,7 +8,7 @@
 #include <Windows.h>
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 
@@ -187,7 +187,7 @@ void AssetFileWatcher::ParseBuffer(std::uint32_t bytesTransferred)
         const auto* info = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(ptr);
 
         // wchar_t パス → UTF-8 相対パス
-        const std::string relPath = util::FileSystem::NormalizePathSeparators(
+        const std::string relPath = util::path_util::NormalizePathSeparators(
             util::StringUtils::ToNarrow(info->FileName, static_cast<int>(info->FileNameLength / sizeof(wchar_t))));
 
         FileEvent ev;

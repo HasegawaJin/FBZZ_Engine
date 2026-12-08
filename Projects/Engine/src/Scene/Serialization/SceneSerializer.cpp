@@ -85,7 +85,9 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -350,14 +352,14 @@ std::string ResolveTerrainLayerWritePath(const std::string& scenePath, const std
     if (path.empty()) {
         return {};
     }
-    const auto disk = util::FileSystem::PathFromUtf8(path);
+    const auto disk = util::path_util::FromUtf8(path);
     std::error_code error;
     if (!std::filesystem::is_regular_file(disk, error) || error) {
         return {};
     }
     const auto assetsRoot = asset::AssetDatabase::AssetsRoot();
     if (!assetsRoot.empty()) {
-        const auto relative = std::filesystem::relative(disk, util::FileSystem::PathFromUtf8(assetsRoot), error);
+        const auto relative = std::filesystem::relative(disk, util::path_util::FromUtf8(assetsRoot), error);
         if (error || relative.empty() || *relative.begin() == "..") {
             return {};
         }
@@ -373,8 +375,8 @@ bool SceneSerializer::Save(Scene& scene, const std::string& path)
     if (text.empty()) {
         return false;
     }
-    util::FileSystem::EnsureDirectory(util::FileSystem::GetDirectory(path));
-    return util::FileSystem::WriteTextAtomic(path, text);
+    util::dir_util::EnsureDirectory(util::path_util::GetDirectory(path));
+    return util::file_io::WriteTextAtomic(path, text);
 }
 
 std::string SceneSerializer::SaveToText(Scene& scene, const std::string& scenePath)
@@ -451,7 +453,7 @@ bool WriteTerrainComponent(GameObject& go, toml::table& goTbl, size_t objectInde
                 found->second.data = *tc;
             }
             else sink.externalTerrains.emplace(diskPath, ExternalTerrain{*tc,
-                util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(diskPath))});
+                util::file_io::LastWriteTime(util::path_util::FromUtf8(diskPath))});
         }
         toml::array layerMatArr;
         for (const std::string& layerMaterial : tc->layerMaterials) {
@@ -464,7 +466,7 @@ bool WriteTerrainComponent(GameObject& go, toml::table& goTbl, size_t objectInde
                 auto matHandle = asset::AssetManager::Load<asset::MaterialAsset>(layerMaterial);
                 if (auto snapshot = asset::ReadMaterialAuthoring(matHandle)) {
                     sink.externalMaterials.emplace(matDiskPath, ExternalMaterial{std::move(snapshot),
-                        util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(matDiskPath))});
+                        util::file_io::LastWriteTime(util::path_util::FromUtf8(matDiskPath))});
                 }
             }
         }
@@ -481,7 +483,7 @@ std::function<bool()> MakeAssetWriter(std::unordered_map<std::string, ExternalTe
 {
     return [terrains = std::move(externalTerrains), materials = std::move(externalMaterials)] {
         const auto unchanged = [](const std::string& path, std::filesystem::file_time_type expected) {
-            if (util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(path)) == expected) {
+            if (util::file_io::LastWriteTime(util::path_util::FromUtf8(path)) == expected) {
                 return true;
             }
             FBZZ_LOG_WARN("SceneSerializer: asset changed during save: %s", path.c_str());
@@ -493,11 +495,11 @@ std::function<bool()> MakeAssetWriter(std::unordered_map<std::string, ExternalTe
                 return false;
             }
             std::string existing;
-            const bool same = util::FileSystem::ReadText(path, existing) && existing == text;
+            const bool same = util::file_io::ReadText(path, existing) && existing == text;
             if (!unchanged(path, terrain.writeTime)) {
                 return false;
             }
-            if (!same && !util::FileSystem::WriteTextAtomic(path, text)) {
+            if (!same && !util::file_io::WriteTextAtomic(path, text)) {
                 return false;
             }
         }
@@ -751,7 +753,7 @@ std::unique_ptr<Scene> SceneSerializer::LoadWithProgress(
 {
     auto parsed = detail::RunSceneLoadWork([&path]() -> std::optional<toml::parse_result> {
         std::string text;
-        if (!util::FileSystem::ReadText(path, text)) {
+        if (!util::file_io::ReadText(path, text)) {
             return std::nullopt;
         }
         return toml::parse(text);

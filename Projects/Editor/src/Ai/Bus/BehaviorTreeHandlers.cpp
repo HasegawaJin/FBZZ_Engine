@@ -15,7 +15,7 @@
 #include <Engine/AI/BehaviorTreeAsset.hpp>
 #include <Engine/AI/BehaviorTreeRuntime.hpp>
 #include <Engine/AI/BehaviorTreeTypes.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/AI/BehaviorTreeComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -908,7 +908,7 @@ OpResult DoBehaviorTreeTemplateCatalog(editor::EditorContext& ctx)
             if (!file.is_regular_file(errorCode)) {
                 continue;
             }
-            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
+            if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
                 continue;
             }
             const std::string name = file.path().stem().generic_string();

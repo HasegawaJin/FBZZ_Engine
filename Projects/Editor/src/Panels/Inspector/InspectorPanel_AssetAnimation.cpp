@@ -59,7 +59,8 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -164,22 +165,22 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
     ImGui::Separator();
     {
         namespace fs = std::filesystem;
-        const fs::path animPath  = util::FileSystem::PathFromUtf8(absPath);
+        const fs::path animPath  = util::path_util::FromUtf8(absPath);
         const fs::path parentDir = animPath.parent_path();
         // "Model@Clip.anim" → "Model" が FBX stem
-        const std::string stem = util::FileSystem::PathToUtf8(animPath.stem());
+        const std::string stem = util::path_util::ToUtf8(animPath.stem());
         const std::string baseStem = stem.find('@') != std::string::npos
             ? stem.substr(0, stem.find('@')) : stem;
         std::string fbxCandidate;
         for (const auto* fbxExt : {".fbx", ".FBX", ".obj", ".OBJ", ".gltf", ".GLTF", ".glb", ".GLB"}) {
             const fs::path c = parentDir / (baseStem + fbxExt);
-            if (util::FileSystem::Exists(c)) {
-                fbxCandidate = util::FileSystem::PathToUtf8(c);
+            if (util::file_io::Exists(c)) {
+                fbxCandidate = util::path_util::ToUtf8(c);
                 break;
             }
             const fs::path cp = parentDir.parent_path() / (baseStem + fbxExt);
-            if (util::FileSystem::Exists(cp)) {
-                fbxCandidate = util::FileSystem::PathToUtf8(cp);
+            if (util::file_io::Exists(cp)) {
+                fbxCandidate = util::path_util::ToUtf8(cp);
                 break;
             }
         }
@@ -187,7 +188,7 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
             ImGui::TextDisabled("Source: (not found)");
         } else {
             const std::string label =
-                "Reimport from " + util::FileSystem::GetFilename(fbxCandidate);
+                "Reimport from " + util::path_util::GetFilename(fbxCandidate);
             if (ImGui::Button(label.c_str())) {
                 ctx.requests.Post(request::OpenImportModal{ fbxCandidate });
             }

@@ -36,7 +36,6 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui_internal.h>
 #include <string_view>

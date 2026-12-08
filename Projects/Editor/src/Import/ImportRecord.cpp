@@ -6,7 +6,8 @@
 #include <Editor/Import/Fbx/FbxImportTool.hpp>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
 #include <Editor/Import/Settings/ImportCacheStore.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
@@ -22,18 +23,18 @@ namespace {
 
 std::filesystem::path GetExistingImportedModelPath(const std::filesystem::path& sourcePath)
 {
-    const std::string stem = util::FileSystem::PathToUtf8(sourcePath.stem());
+    const std::string stem = util::path_util::ToUtf8(sourcePath.stem());
 
     // 論理パッケージパスからの逆引きは FBX を仮定するため、原本 GUID からインポータと同じ保存先を引く。
     const std::string guid = asset::AssetDatabase::TryGetGuidFromPath(
-        util::FileSystem::PathToUtf8(sourcePath));
+        util::path_util::ToUtf8(sourcePath));
     const std::string projectRoot = asset::AssetDatabase::ProjectRoot();
     if (guid.empty() || projectRoot.empty()) {
         return {};
     }
     const std::string resolved = projectRoot + "Library/Baked/" + guid + "/" + stem + asset::FZASSET_EXTENSION;
-    if (util::FileSystem::Exists(resolved)) {
-        return util::FileSystem::PathFromUtf8(resolved);
+    if (util::file_io::Exists(resolved)) {
+        return util::path_util::FromUtf8(resolved);
     }
 
     return {};
@@ -69,12 +70,12 @@ bool IsOutdated(const std::string& absPath, ImportRecordUpdate& recordUpdate)
 {
     namespace fs = std::filesystem;
     recordUpdate = ImportRecordUpdate::None;
-    const fs::path p = util::FileSystem::PathFromUtf8(absPath);
-    const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+    const fs::path p = util::path_util::FromUtf8(absPath);
+    const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
 
     if (asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext))) {
-        const fs::path texFile = util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(absPath));
-        if (!util::FileSystem::Exists(texFile)) {
+        const fs::path texFile = util::path_util::FromUtf8(asset::MetaSidecarPath(absPath));
+        if (!util::file_io::Exists(texFile)) {
             return false;
         }
         std::error_code ec;
@@ -196,10 +197,10 @@ void ApplyImportRecordUpdate(const std::string& absPath, ImportRecordUpdate upda
 bool IsAlreadyImported(const std::string& absPath)
 {
     namespace fs = std::filesystem;
-    const fs::path p = util::FileSystem::PathFromUtf8(absPath);
-    const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+    const fs::path p = util::path_util::FromUtf8(absPath);
+    const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
     if (asset::IsImportableImageKind(asset::ClassifyAssetExtension(ext))) {
-        return util::FileSystem::Exists(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(absPath)));
+        return util::file_io::Exists(util::path_util::FromUtf8(asset::MetaSidecarPath(absPath)));
     }
 
     return !GetExistingImportedModelPath(p).empty();

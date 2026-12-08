@@ -7,7 +7,8 @@
 #include <Editor/Ai/Serialization/Json.hpp>
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include "../../../../../Editor/src/Script/Managed/ManagedScriptMetadata.hpp"
 #include <filesystem>
 #include <string>
@@ -55,19 +56,19 @@ protected:
     {
         testkit::EngineFixture::SetUp();
         ASSERT_TRUE(m_temp.IsValid());
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_temp.File("Assets/Scripts")));
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_temp.File("Library/Candidate")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(m_temp.File("Assets/Scripts")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(m_temp.File("Library/Candidate")));
     }
 
     void Write(const std::string& relative, const std::string& contents)
     {
-        ASSERT_TRUE(util::FileSystem::WriteText(m_temp.File(relative), contents));
+        ASSERT_TRUE(util::file_io::WriteText(m_temp.File(relative), contents));
     }
 
     std::string Read(const std::string& relative)
     {
         std::string value;
-        EXPECT_TRUE(util::FileSystem::ReadText(m_temp.File(relative), value));
+        EXPECT_TRUE(util::file_io::ReadText(m_temp.File(relative), value));
         return value;
     }
 
@@ -122,8 +123,8 @@ TEST_F(ManagedScriptMetadataTest, PartialRequiresOneExplicitPrimaryAndDoesNotGue
     const std::vector types{ Type("PartialActor", { Declaration("Assets/Scripts/A.cs"), Declaration("Assets/Scripts/Z.cs") }) };
     EXPECT_FALSE(Prepare(types));
     EXPECT_NE(m_diagnostic.find("explicit primary"), std::string::npos);
-    EXPECT_FALSE(util::FileSystem::Exists(m_temp.File("Assets/Scripts/A.cs.meta")));
-    EXPECT_FALSE(util::FileSystem::Exists(m_temp.File("Assets/Scripts/Z.cs.meta")));
+    EXPECT_FALSE(util::file_io::Exists(m_temp.File("Assets/Scripts/A.cs.meta")));
+    EXPECT_FALSE(util::file_io::Exists(m_temp.File("Assets/Scripts/Z.cs.meta")));
     Write("Assets/Scripts/Z.cs.meta", Metadata("PartialActor"));
     ASSERT_TRUE(Prepare(types)) << m_diagnostic;
     const auto manifest = Manifest();
@@ -209,7 +210,7 @@ TEST_F(ManagedScriptMetadataTest, Utf8BomIsPartOfTheCompiledChecksum)
 TEST_F(ManagedScriptMetadataTest, SourceOutsideAssetsCannotCreateMetadata)
 {
     EXPECT_FALSE(Prepare({ Type("Actor", { Declaration("Assets/../Actor.cs") }) }));
-    EXPECT_FALSE(util::FileSystem::Exists(m_temp.File("Actor.cs.meta")));
+    EXPECT_FALSE(util::file_io::Exists(m_temp.File("Actor.cs.meta")));
 }
 
 /// @brief Rename history cannot ambiguously own another type name.

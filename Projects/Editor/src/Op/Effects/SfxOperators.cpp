@@ -14,7 +14,8 @@
 #include <Engine/Audio/AudioManager.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Engine/Application.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <iterator>
@@ -457,7 +458,7 @@ void RegisterSfxOperators(OperatorRegistry& registry)
 
             const std::string target =
                 c.ctx.sfxEditorPath.substr(0, c.ctx.sfxEditorPath.rfind('.')) + ".wav";
-            if (!util::FileSystem::WriteBinary(util::FileSystem::PathFromUtf8(target),
+            if (!util::file_io::WriteBinary(util::path_util::FromUtf8(target),
                                                wav.data(), wav.size())) {
                 return OpResult::Err("WRITE_FAILED", "書き出せません: " + target);
             }

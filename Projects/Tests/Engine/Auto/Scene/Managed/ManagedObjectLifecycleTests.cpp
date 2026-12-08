@@ -15,7 +15,9 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Physics/World/World.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectLifecycle.hpp"
 #include <array>
@@ -43,7 +45,7 @@ protected:
     {
         EngineFixture::SetUp();
         ASSERT_TRUE(m_temp.IsValid());
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_temp.File("Assets")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(m_temp.File("Assets")));
         asset::AssetDatabase::Init(m_temp.File("Assets").generic_string());
         m_previousPlay = scene::Script::IsInPlayMode();
         scene::Script::SetPrefabInstantiationCallback({});
@@ -69,7 +71,7 @@ protected:
         child.transform.position = {1, 0, 0};
         child.SetParent(root);
         const std::string path = m_temp.File(std::string("Assets/") + name).generic_string();
-        EXPECT_TRUE(util::FileSystem::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
+        EXPECT_TRUE(util::file_io::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
         return path;
     }
 
@@ -291,14 +293,14 @@ TEST_F(ManagedObjectLifecycleKernelTest, BulkInjectedDelegateUsesAnAssetChangedD
     replacementChild.SetParent(replacementRoot);
     const std::string replacementText = scene::SceneSerializer::SaveToText(replacement);
     std::error_code error;
-    const auto originalStamp = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(prefab), error);
+    const auto originalStamp = std::filesystem::last_write_time(util::path_util::FromUtf8(prefab), error);
     ASSERT_FALSE(error);
     int calls = 0;
     scene::Script::SetPrefabInstantiationCallback([&](scene::Scene& destination, const std::string& path,
         std::vector<scene::EntityID>& roots) {
         if (++calls == 2) {
-            EXPECT_TRUE(util::FileSystem::WriteText(prefab, replacementText));
-            std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(prefab),
+            EXPECT_TRUE(util::file_io::WriteText(prefab, replacementText));
+            std::filesystem::last_write_time(util::path_util::FromUtf8(prefab),
                 originalStamp + std::chrono::seconds{1}, error);
             EXPECT_FALSE(error);
         }
@@ -400,10 +402,10 @@ TEST_F(ManagedObjectLifecycleKernelTest, PrefabMalformedFailuresKeepTheSceneAndV
     const size_t count = m_scene.GameObjectCount();
     scene::GameObject* output = &caller;
     const std::string multiple = m_temp.File("Assets/Multiple.prefab").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(multiple, "[[gameobjects]]\nname='A'\n[[gameobjects]]\nname='B'\n"));
+    ASSERT_TRUE(util::file_io::WriteText(multiple, "[[gameobjects]]\nname='A'\n[[gameobjects]]\nname='B'\n"));
     EXPECT_EQ(Lifecycle::Instantiate(m_scene, multiple, output), Status::INVALID_ARGUMENT);
     const std::string malformed = m_temp.File("Assets/Invalid.prefab").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(malformed, "[[gameobjects]\n"));
+    ASSERT_TRUE(util::file_io::WriteText(malformed, "[[gameobjects]\n"));
     EXPECT_EQ(Lifecycle::Instantiate(m_scene, malformed, output), Status::INVALID_ARGUMENT);
     EXPECT_EQ(Lifecycle::Instantiate(m_scene, "guid:ffffffffffffffffffffffffffffffff", output), Status::NOT_FOUND);
     EXPECT_EQ(m_scene.GameObjectCount(), count);
@@ -456,7 +458,7 @@ TEST_F(ManagedObjectLifecycleKernelTest, PrefabWorldOverflowRollsBackTheNewHiera
         child.transform.position = childPosition;
         child.SetParent(root);
         const std::string path = m_temp.File(std::string("Assets/") + name).generic_string();
-        EXPECT_TRUE(util::FileSystem::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
+        EXPECT_TRUE(util::file_io::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
         return path;
     };
     const std::string posed = writePrefab("PoseOverflow.prefab", {1, 1, 1}, {large, 0, 0});
@@ -566,7 +568,7 @@ protected:
         scene::Script::SetInPlayMode(false);
         scene::Script::SetPrefabInstantiationCallback({});
         ASSERT_TRUE(m_temp.IsValid());
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_temp.File("Assets")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(m_temp.File("Assets")));
         asset::AssetDatabase::Init(m_temp.File("Assets").generic_string());
         auto& runtime = scene::ManagedScriptRuntime::Instance();
         ASSERT_TRUE(runtime.Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY)) << runtime.LastDiagnostic();
@@ -638,7 +640,7 @@ protected:
         if (!adapter) { ADD_FAILURE() << "Cannot create managed Prefab Script"; return {}; }
         EXPECT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"target":"managed-source-child"})"));
         const std::string path = m_temp.File("Assets/Managed.prefab").generic_string();
-        EXPECT_TRUE(util::FileSystem::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
+        EXPECT_TRUE(util::file_io::WriteText(path, scene::SceneSerializer::SaveToText(definition)));
         definition.Clear();
         return scene::CanonicalPrefabAssetRef(path);
     }

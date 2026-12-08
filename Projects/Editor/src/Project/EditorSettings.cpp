@@ -6,7 +6,9 @@
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <toml++/toml.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cmath>
@@ -45,7 +47,7 @@ void OverlayEditorLocalState(const std::string& projectRoot, toml::table& tbl)
     }
 
     std::string text;
-    if (!util::FileSystem::ReadText(localPath, text)) {
+    if (!util::file_io::ReadText(localPath, text)) {
         return;
     }
 
@@ -79,8 +81,8 @@ bool SaveEditorLocalState(const std::string& projectRoot, const std::string& loc
           "# 共有ファイルへ置くと、同じプロジェクトを触る全員がこの行で衝突し続ける。\n\n";
     ss << localText;
 
-    util::FileSystem::EnsureDirectory(util::FileSystem::GetDirectory(localPath));
-    if (util::FileSystem::WriteText(localPath, ss.str())) {
+    util::dir_util::EnsureDirectory(util::path_util::GetDirectory(localPath));
+    if (util::file_io::WriteText(localPath, ss.str())) {
         return true;
     }
     FBZZ_LOG_WARN("EditorSettings: local state write failed: %s", localPath.c_str());
@@ -242,10 +244,10 @@ void ToAbsolutePaths(EditorSettings& s, const std::string& projectRoot)
         if (projectRoot.empty() || path.empty()) {
             return;
         }
-        const std::filesystem::path fp = util::FileSystem::PathFromUtf8(path);
+        const std::filesystem::path fp = util::path_util::FromUtf8(path);
         if (fp.is_relative()) {
-            const auto abs = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(projectRoot) / fp);
-            path = util::FileSystem::PathToUtf8(abs);
+            const auto abs = util::path_util::MakeAbsolute(util::path_util::FromUtf8(projectRoot) / fp);
+            path = util::path_util::ToUtf8(abs);
         }
     };
     toAbs(s.sceneFile.lastPath);
@@ -270,8 +272,8 @@ void ToRelativePaths(EditorSettings& s, const std::string& projectRoot)
         if (projectRoot.empty() || path.empty()) {
             return;
         }
-        const std::filesystem::path rel = util::FileSystem::RelativePath(
-            util::FileSystem::PathFromUtf8(path), util::FileSystem::PathFromUtf8(projectRoot));
+        const std::filesystem::path rel = util::path_util::RelativePath(
+            util::path_util::FromUtf8(path), util::path_util::FromUtf8(projectRoot));
         if (!rel.empty()) {
             path = rel.generic_string();
         }
@@ -301,7 +303,7 @@ bool EditorSettings::Load(const std::string& path, const std::string& projectRoo
     bool sharedLoaded = false;
 
     std::string text;
-    if (util::FileSystem::ReadText(path, text)) {
+    if (util::file_io::ReadText(path, text)) {
         // TOML_EXCEPTIONS=0 なので parse_result で受ける
         auto result = toml::parse(text);
         if (!result) {
@@ -371,7 +373,7 @@ bool EditorSettings::Save(const std::string& path, const std::string& projectRoo
     std::string shared, local;
     SerializeToml(shared, local, projectRoot);
     const bool localSaved = projectRoot.empty() || SaveEditorLocalState(projectRoot, local);
-    const bool sharedSaved = util::FileSystem::WriteText(path, shared);
+    const bool sharedSaved = util::file_io::WriteText(path, shared);
     return localSaved && sharedSaved;
 }
 

@@ -6,7 +6,8 @@
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Scene/Persistence/SceneAutoSaveService.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -22,7 +23,7 @@ protected:
         EditorFixture::SetUp();
         AttachScene();
         Context().editScene = AttachedScene();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
         Context().currentScenePath = "Assets/Scenes/Main.scene";
         Context().sceneAutoSaveEnabled = true;
         Context().sceneAutoSaveIntervalSec = 120;
@@ -42,7 +43,7 @@ protected:
     }
     /// @brief 指定したパスへ中身の無いファイルを作り、親ディレクトリも作る。
     void Touch(const std::string& path) {
-        const auto filesystemPath = util::FileSystem::PathFromUtf8(path);
+        const auto filesystemPath = util::path_util::FromUtf8(path);
         std::filesystem::create_directories(filesystemPath.parent_path());
         std::ofstream stream(filesystemPath, std::ios::binary | std::ios::trunc);
         stream << "x";
@@ -176,17 +177,17 @@ TEST_F(SceneAutoSaveServiceTests, SaveNowRequiresEditSceneAndResetsTimer) {
 TEST_F(SceneAutoSaveServiceTests, DetectsCrashRecoveryWhenAutoSaveIsNewerThanScene) {
     const std::string lock = SceneAutoSaveService::SessionLockPath(Context().projectRoot);
     const std::string autosave = SceneAutoSaveService::ScenePath(Context().projectRoot, Context().currentScenePath);
-    const std::string scene = util::FileSystem::PathToUtf8(File("Main.scene"));
+    const std::string scene = util::path_util::ToUtf8(File("Main.scene"));
     Touch(lock);
     Touch(autosave);
     Touch(scene);
     Context().currentScenePath = scene;
     const auto now = std::filesystem::file_time_type::clock::now();
-    std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(scene), now - std::chrono::seconds(60));
-    std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(autosave), now);
+    std::filesystem::last_write_time(util::path_util::FromUtf8(scene), now - std::chrono::seconds(60));
+    std::filesystem::last_write_time(util::path_util::FromUtf8(autosave), now);
     const std::string expectedAutosave = SceneAutoSaveService::ScenePath(Context().projectRoot, scene);
     Touch(expectedAutosave);
-    std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(expectedAutosave), now);
+    std::filesystem::last_write_time(util::path_util::FromUtf8(expectedAutosave), now);
 
     m_service.DetectCrashRecovery(Context());
     EXPECT_EQ(m_service.PendingRecoveryPath(), expectedAutosave);
@@ -194,7 +195,7 @@ TEST_F(SceneAutoSaveServiceTests, DetectsCrashRecoveryWhenAutoSaveIsNewerThanSce
 
 /// @brief 本体を後から保存していれば、古い退避を復旧として出さない。
 TEST_F(SceneAutoSaveServiceTests, IgnoresAutoSaveOlderThanScene) {
-    const std::string scene = util::FileSystem::PathToUtf8(File("Main.scene"));
+    const std::string scene = util::path_util::ToUtf8(File("Main.scene"));
     Context().currentScenePath = scene;
     const std::string lock = SceneAutoSaveService::SessionLockPath(Context().projectRoot);
     const std::string autosave = SceneAutoSaveService::ScenePath(Context().projectRoot, scene);
@@ -202,8 +203,8 @@ TEST_F(SceneAutoSaveServiceTests, IgnoresAutoSaveOlderThanScene) {
     Touch(autosave);
     Touch(scene);
     const auto now = std::filesystem::file_time_type::clock::now();
-    std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(autosave), now - std::chrono::seconds(60));
-    std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(scene), now);
+    std::filesystem::last_write_time(util::path_util::FromUtf8(autosave), now - std::chrono::seconds(60));
+    std::filesystem::last_write_time(util::path_util::FromUtf8(scene), now);
 
     m_service.DetectCrashRecovery(Context());
     EXPECT_TRUE(m_service.PendingRecoveryPath().empty());
@@ -220,7 +221,7 @@ TEST_F(SceneAutoSaveServiceTests, IgnoresAutoSaveWithoutSessionLock) {
 TEST_F(SceneAutoSaveServiceTests, ClearSessionLockRemovesLockAndAutoSavesOnly) {
     m_service.WriteSessionLock(Context());
     const std::string lock = SceneAutoSaveService::SessionLockPath(Context().projectRoot);
-    EXPECT_TRUE(util::FileSystem::Exists(lock));
+    EXPECT_TRUE(util::file_io::Exists(lock));
 
     const std::string autosave = SceneAutoSaveService::ScenePath(Context().projectRoot, Context().currentScenePath);
     const std::string other = SceneAutoSaveService::Directory(Context().projectRoot) + "/keep.txt";
@@ -228,9 +229,9 @@ TEST_F(SceneAutoSaveServiceTests, ClearSessionLockRemovesLockAndAutoSavesOnly) {
     Touch(other);
 
     m_service.ClearSessionLock(Context());
-    EXPECT_FALSE(util::FileSystem::Exists(lock));
-    EXPECT_FALSE(util::FileSystem::Exists(autosave));
-    EXPECT_TRUE(util::FileSystem::Exists(other));
+    EXPECT_FALSE(util::file_io::Exists(lock));
+    EXPECT_FALSE(util::file_io::Exists(autosave));
+    EXPECT_TRUE(util::file_io::Exists(other));
 }
 } // namespace
 } // namespace fbzz::tests

@@ -20,7 +20,9 @@
 #include <Engine/Scene/Systems/Animation/SequenceSystem.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
 #include <Graphics/Features/RayTracing/RayTracingExtensionState.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -35,7 +37,9 @@
 
 namespace fbzz::editor {
 namespace {
-using util::FileSystem;
+namespace dir_util = util::dir_util;
+namespace file_io = util::file_io;
+namespace path_util = util::path_util;
 constexpr uint32_t MOVIE_VIEW = renderer::RenderSettings::SEQUENCE_MOVIE_VIEW;
 constexpr uint32_t SAMPLE_BATCH = 4;
 constexpr uint32_t MAX_STALLED_ATTEMPTS = 90;
@@ -49,13 +53,13 @@ bool IsMovieName(std::string_view name)
 
 std::filesystem::path ResolveMovieAsset(const std::string& project, const char* input, const char* extension)
 {
-    const auto root = FileSystem::PathFromUtf8(project);
+    const auto root = path_util::FromUtf8(project);
     std::error_code error;
     const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
     if (error) {
         return {};
     }
-    const auto path = std::filesystem::weakly_canonical(root / FileSystem::PathFromUtf8(input), error);
+    const auto path = std::filesystem::weakly_canonical(root / path_util::FromUtf8(input), error);
     const auto relative = path.lexically_relative(assets);
     if (error || relative.empty() || *relative.begin() == ".." || path.extension() != extension) {
         return {};
@@ -130,7 +134,7 @@ SequenceMoviePanel::~SequenceMoviePanel() = default;
 bool SequenceMoviePanel::StartFromSettings(EditorContext& ctx, const std::filesystem::path& path)
 {
     std::string source;
-    if (!FileSystem::ReadText(path, source)) {
+    if (!file_io::ReadText(path, source)) {
         m_message = "Could not read the movie settings file.";
         return false;
     }
@@ -151,7 +155,7 @@ bool SequenceMoviePanel::StartFromSettings(EditorContext& ctx, const std::filesy
     if (!copyText(m_scenePath, values["scene"].value_or(std::string{}))
         || !copyText(m_sequencePath, values["sequence"].value_or(std::string{}))
         || !copyText(m_camera, values["camera"].value_or(std::string{}))
-        || !copyText(m_name, values["name"].value_or(FileSystem::PathToUtf8(path.stem())))) {
+        || !copyText(m_name, values["name"].value_or(path_util::ToUtf8(path.stem())))) {
         m_message = "A movie setting exceeds its text limit.";
         return false;
     }
@@ -194,8 +198,8 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
     std::string sceneText;
     std::string sequenceText;
     asset::SequenceAsset sequence;
-    if (scenePath.empty() || sequencePath.empty() || !FileSystem::ReadText(scenePath, sceneText)
-        || !FileSystem::ReadText(sequencePath, sequenceText) || !asset::LoadSequenceAssetFromToml(sequenceText, sequence)) {
+    if (scenePath.empty() || sequencePath.empty() || !file_io::ReadText(scenePath, sceneText)
+        || !file_io::ReadText(sequencePath, sequenceText) || !asset::LoadSequenceAssetFromToml(sequenceText, sequence)) {
         m_message = "Select a readable scene and Sequence under Assets.";
         return false;
     }
@@ -208,7 +212,7 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
         m_message = "The selected frame range exceeds the Sequence duration.";
         return false;
     }
-    job->scene = scene::SceneSerializer::LoadPassiveDataFromText(sceneText, FileSystem::PathToUtf8(scenePath));
+    job->scene = scene::SceneSerializer::LoadPassiveDataFromText(sceneText, path_util::ToUtf8(scenePath));
     if (!job->scene) {
         m_message = "Could not load the capture scene.";
         return false;
@@ -220,7 +224,7 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
             continue;
         }
         std::error_code error;
-        const auto path = FileSystem::PathFromUtf8(asset::AssetManager::ResolveAssetPath(player->sequencePath));
+        const auto path = path_util::FromUtf8(asset::AssetManager::ResolveAssetPath(player->sequencePath));
         if (!std::filesystem::equivalent(sequencePath, path, error) || error) {
             continue;
         }
@@ -251,20 +255,20 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
     job->render.passOverrides.clear();
 
     // ジョブ別の保存先を作る。途中までの画像は確認でき、MP4 は完了後に公開する。
-    const auto parent = FileSystem::PathFromUtf8(job->project) / "Library/Movies";
-    job->directory = parent / FileSystem::PathFromUtf8(m_name.data());
+    const auto parent = path_util::FromUtf8(job->project) / "Library/Movies";
+    job->directory = parent / path_util::FromUtf8(m_name.data());
     std::error_code error;
-    if (!FileSystem::EnsureDirectory(parent) || !std::filesystem::create_directory(job->directory, error)) {
+    if (!dir_util::EnsureDirectory(parent) || !std::filesystem::create_directory(job->directory, error)) {
         m_message = "Use a new output name under Library/Movies.";
         return false;
     }
     const auto settings = std::format(
         "scene = \"{}\"\nsequence = \"{}\"\ncamera = \"{}\"\nwidth = {}\nheight = {}\nfps = {}\nfirstFrame = {}\nframeCount = {}\nsamples = {}\n",
-        scenePath.lexically_relative(FileSystem::PathFromUtf8(job->project)).generic_string(),
-        sequencePath.lexically_relative(FileSystem::PathFromUtf8(job->project)).generic_string(),
+        scenePath.lexically_relative(path_util::FromUtf8(job->project)).generic_string(),
+        sequencePath.lexically_relative(path_util::FromUtf8(job->project)).generic_string(),
         job->fixedCamera, job->width, job->height, job->clock.fps, job->clock.firstFrame,
         job->clock.frameCount, job->clock.samples);
-    if (!FileSystem::WriteText(job->directory / "Settings.toml", settings)
+    if (!file_io::WriteText(job->directory / "Settings.toml", settings)
         || !job->encoder.Open(job->directory / "Encoding.mp4", job->width, job->height, job->clock.fps)) {
         m_message = "Could not start the H.264 output.";
         job.reset();
@@ -272,7 +276,7 @@ bool SequenceMoviePanel::Start(EditorContext& ctx, bool preview)
         return false;
     }
     job->target = ctx.resources->RenderTargets().Create(job->width, job->height);
-    m_output = FileSystem::PathToUtf8(job->directory);
+    m_output = path_util::ToUtf8(job->directory);
     m_saved = 0;
     m_total = job->clock.frameCount;
     m_committed = 0;
@@ -394,7 +398,7 @@ void SequenceMoviePanel::CompleteFrame(EditorContext& ctx)
     if (!ctx.renderer->CaptureRenderTargetToPng(job.target, *job.resources, pixels, width, height)
         || width != job.width || height != job.height
         || !job.encoder.Append(pixels)
-        || !FileSystem::WriteBinaryAtomic(job.directory / filename, pixels.data(), pixels.size())) {
+        || !file_io::WriteBinaryAtomic(job.directory / filename, pixels.data(), pixels.size())) {
         Finish("failed", "Frame readback, PNG write or H.264 encode failed.");
         return;
     }
@@ -408,7 +412,7 @@ void SequenceMoviePanel::CompleteFrame(EditorContext& ctx)
     if (!job.clock.IsFinished()) {
         return;
     }
-    if (!job.encoder.Finish() || !FileSystem::Rename(job.directory / "Encoding.mp4", job.directory / "Movie.mp4")) {
+    if (!job.encoder.Finish() || !file_io::Rename(job.directory / "Encoding.mp4", job.directory / "Movie.mp4")) {
         Finish("failed", "Could not finalize the MP4.");
         return;
     }
@@ -424,7 +428,7 @@ void SequenceMoviePanel::Finish(const char* state, const char* message)
     }
     auto& job = *m_job;
     m_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - job.started).count();
-    if (!FileSystem::WriteText(job.directory / "Frames.csv", job.frames)) {
+    if (!file_io::WriteText(job.directory / "Frames.csv", job.frames)) {
         m_message += " Could not save the frame log.";
     }
     job.resources->Lifetime().AcquireOwnedSystem<renderer::RenderResources>().ReleaseView(MOVIE_VIEW);

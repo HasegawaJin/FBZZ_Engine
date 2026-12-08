@@ -4,7 +4,8 @@
 /// @date    2026-11-05
 #include "TerrainPaintMix.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cmath>
@@ -95,7 +96,7 @@ bool SaveTerrainPaintMix(const std::string& path, const TerrainPaintMix& mix)
     }
     table.insert("settings", std::move(settings));
     std::ostringstream text; text << table;
-    return util::FileSystem::WriteTextAtomic(path, text.str());
+    return util::file_io::WriteTextAtomic(path, text.str());
 }
 
 bool LoadTerrainPaintMix(const std::string& path, TerrainPaintMix& out)
@@ -103,8 +104,8 @@ bool LoadTerrainPaintMix(const std::string& path, TerrainPaintMix& out)
     using namespace terrain_paint_mix_detail;
     std::string text;
     std::error_code error;
-    const auto size = std::filesystem::file_size(util::FileSystem::PathFromUtf8(path), error);
-    if (error || size > 1024 * 1024 || !util::FileSystem::ReadText(path, text)) {
+    const auto size = std::filesystem::file_size(util::path_util::FromUtf8(path), error);
+    if (error || size > 1024 * 1024 || !util::file_io::ReadText(path, text)) {
         return false;
     }
     const auto parsed = toml::parse(text, path);

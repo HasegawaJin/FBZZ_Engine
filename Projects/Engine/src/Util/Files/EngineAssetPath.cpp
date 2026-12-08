@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-02
 #include <Engine/Util/Files/EngineAssetPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -61,7 +61,7 @@ std::filesystem::path Discover()
         }
     }
 
-    const std::filesystem::path executableDirectory = FileSystem::GetExecutableDirectory();
+    const std::filesystem::path executableDirectory = dir_util::GetExecutableDirectory();
     if (executableDirectory.empty()) {
         return {};
     }

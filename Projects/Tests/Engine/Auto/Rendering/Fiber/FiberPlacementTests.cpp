@@ -9,7 +9,7 @@
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/Geometry/FiberPlacement.hpp>
 #include <limits>
 #include <set>
@@ -171,7 +171,7 @@ TEST_F(FiberPlacementTest, SavesPaintAndRejectsMalformedDataWithoutOverwritingOu
     asset::FiberPaintAsset restored;
     ASSERT_TRUE(asset::LoadFiberPaintAssetFromFile(file,restored));
     EXPECT_TRUE(source.data == restored.data); EXPECT_NE(restored.revision,0u);
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(file,"version=99\n"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(file,"version=99\n"));
     const auto before = restored;
     EXPECT_FALSE(asset::LoadFiberPaintAssetFromFile(file,restored));
     EXPECT_TRUE(restored.data == before.data); EXPECT_EQ(restored.revision,before.revision);

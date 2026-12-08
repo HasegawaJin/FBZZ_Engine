@@ -6,7 +6,7 @@
 #include "InspectorCommon.hpp"
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
@@ -52,7 +52,7 @@ bool SyncTextureDraft(TextureImportInspectorState& state, const std::string& abs
             asset::TexDescSerializer ser;
             if (!ser.Load(absPath, *textureDraft)) {
                 textureDraft->settings = asset::DefaultSettingsForType(
-                    asset::GuessTextureType(util::FileSystem::GetFilename(sourcePath)));
+                    asset::GuessTextureType(util::path_util::GetFilename(sourcePath)));
             }
             textureDraft->sourcePath = sourcePath;
             texJustLoaded = true;
@@ -87,8 +87,8 @@ void DrawSpriteEditorShortcut(EditorContext& ctx, const std::string& absPath, co
             if (s.sprites.empty()) {
                 asset::SpriteRect sprite;
                 sprite.id = util::GenerateUUID();
-                sprite.name = util::FileSystem::PathToUtf8(
-                    util::FileSystem::PathFromUtf8(sourcePath).stem());
+                sprite.name = util::path_util::ToUtf8(
+                    util::path_util::FromUtf8(sourcePath).stem());
                 s.sprites.push_back(std::move(sprite));
             }
             asset::TexDescSerializer serializer;
@@ -128,8 +128,8 @@ bool DrawSpriteSettings(EditorContext& ctx, TextureImportInspectorState& state, 
 
     const std::string imagePath =
         absPath.size() > 5 ? absPath.substr(0, absPath.size() - 5) : std::string{};
-    const std::string baseName = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(imagePath).stem());
+    const std::string baseName = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(imagePath).stem());
     if (s.sprites.empty()) {
         asset::SpriteRect sprite;
         sprite.id = util::GenerateUUID();
@@ -392,7 +392,7 @@ void DrawTextureApplyBar(EditorContext& ctx, const std::string& absPath, const s
     if (dirty) {
         AssetDirtyRegistry::RegisterDraft(
             absPath,
-            util::FileSystem::GetFilename(absPath),
+            util::path_util::GetFilename(absPath),
             "TEX", textureDraft,
             [path = absPath](const asset::TextureAsset& textureAsset) {
                 asset::TexDescSerializer ser;
@@ -413,7 +413,7 @@ void DrawTextureApplyBar(EditorContext& ctx, const std::string& absPath, const s
         s_texAsset = {};
         if (!ser.Load(absPath, s_texAsset)) {
             s_texAsset.settings = asset::DefaultSettingsForType(
-                asset::GuessTextureType(util::FileSystem::GetFilename(sourcePath)));
+                asset::GuessTextureType(util::path_util::GetFilename(sourcePath)));
         }
         s_texAsset.sourcePath = sourcePath;
         AssetDirtyRegistry::MarkClean(absPath);
@@ -447,7 +447,7 @@ void DrawTextureImportSettings(EditorContext& ctx, const std::string& absPath, c
     // 並べると .hdr に sRGB/BC7 のような効きようがない設定が出る。表示の絞り込みと
     // 保存値の整合 (Sanitize) を同じ判定表から導く。
     const ImportCategory texCategory = CategoryForExtension(
-        util::StringUtils::ToLower(util::FileSystem::GetExtension(sourcePath)));
+        util::StringUtils::ToLower(util::path_util::GetExtension(sourcePath)));
     if (texJustLoaded) {
         SanitizeTextureSettings(texCategory, s);
     }

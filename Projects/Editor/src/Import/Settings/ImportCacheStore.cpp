@@ -6,7 +6,8 @@
 
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <toml++/toml.hpp>
 
@@ -52,7 +53,7 @@ std::string EnsureImportCacheLoaded()
 
     const std::string path = ImportCacheFilePath(projectRoot);
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return projectRoot;
     }
 
@@ -116,9 +117,9 @@ bool WriteImportCacheFile(const std::string& projectRoot)
             << ", mtime = " << entry.mtime << " }\n";
     }
 
-    util::FileSystem::EnsureDirectory(projectRoot + "Library");
+    util::dir_util::EnsureDirectory(projectRoot + "Library");
     const std::string path = ImportCacheFilePath(projectRoot);
-    if (util::FileSystem::WriteText(path, out.str())) {
+    if (util::file_io::WriteText(path, out.str())) {
         return true;
     }
     FBZZ_LOG_WARN("ImportCacheStore: write failed [%s]", path.c_str());

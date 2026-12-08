@@ -15,7 +15,8 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
@@ -69,12 +70,12 @@ std::string ResolveCreationPrefabPath(const EditorContext& ctx, const std::strin
     if (key.empty()) {
         return {};
     }
-    if (util::FileSystem::Exists(key)) {
+    if (util::file_io::Exists(key)) {
         return key;
     }
     if (!ctx.projectRoot.empty()) {
         const std::string candidate = ctx.projectRoot + "/" + key;
-        if (util::FileSystem::Exists(candidate)) {
+        if (util::file_io::Exists(candidate)) {
             return candidate;
         }
     }
@@ -319,7 +320,7 @@ bool ValidateCreateObjectRequest(const EditorContext& ctx, const CreateObjectReq
         }
         break;
     case CreateObjectSource::Prefab: {
-        const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(request.key));
+        const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(request.key));
         if (!IsInstantiableAssetExtension(ext)) {
             outCode = "BAD_ARG";
             outMessage = "Prefab は .prefab / .vfx を指定してください: " + request.key;
@@ -364,7 +365,7 @@ std::string CreateObjectLabel(const CreateObjectRequest& request)
         }
         return "Create GameObject";
     case CreateObjectSource::Prefab: {
-        std::string file = util::FileSystem::GetFilename(request.key);
+        std::string file = util::path_util::GetFilename(request.key);
         const std::size_t dot = file.rfind('.');
         if (dot != std::string::npos) {
             file.resize(dot);

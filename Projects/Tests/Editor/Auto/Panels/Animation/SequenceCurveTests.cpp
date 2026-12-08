@@ -8,7 +8,7 @@
 #include <Editor/Panels/Animation/SequenceMovieClock.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include "../../../../../Editor/src/Panels/Animation/SequenceCurveEditing.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -156,7 +156,7 @@ TEST_F(SequenceCurveTest, SaveLoadRetainsTangentsAndAllLegacyInterpolationModes)
 TEST_F(SequenceCurveTest, LegacyMissingTangentsLoadFlatAndInvalidKeysNeverReachSampling)
 {
     const auto path = File("legacy.sequence").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path, R"(version = 1
+    ASSERT_TRUE(util::file_io::WriteText(path, R"(version = 1
 [sequence]
 duration = 2.0
 [[tracks]]
@@ -183,13 +183,13 @@ TEST_F(SequenceCurveTest, InvalidSavePreservesTheLastGoodFile)
     auto source = MakeCurve();
     ASSERT_TRUE(asset::SaveSequenceAsset(path, source));
     std::string before;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, before));
+    ASSERT_TRUE(util::file_io::ReadText(path, before));
     source.tracks[0].property.floatKeys[0].outTangent = std::numeric_limits<float>::infinity();
 
     EXPECT_FALSE(asset::SaveSequenceAsset(path, source));
 
     std::string after;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, after));
+    ASSERT_TRUE(util::file_io::ReadText(path, after));
     EXPECT_EQ(before, after);
 }
 

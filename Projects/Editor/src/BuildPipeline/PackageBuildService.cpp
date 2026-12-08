@@ -11,7 +11,8 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Project/StandaloneLauncher.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -31,10 +32,10 @@ bool NormalizeScene(const std::string& projectRoot, const std::string& source, s
     if (projectRoot.empty() || source.empty()) {
         return false;
     }
-    const auto raw = util::FileSystem::PathFromUtf8(source);
+    const auto raw = util::path_util::FromUtf8(source);
     for (const auto& part : raw) if (part == L"..") return false;
     std::error_code error;
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(projectRoot), error);
+    const auto root = std::filesystem::weakly_canonical(util::path_util::FromUtf8(projectRoot), error);
     if (error) {
         return false;
     }
@@ -61,7 +62,7 @@ bool NormalizeScene(const std::string& projectRoot, const std::string& source, s
     if (relative.empty() || relative.is_absolute()) {
         return false;
     }
-    result = util::FileSystem::PathToUtf8(relative);
+    result = util::path_util::ToUtf8(relative);
     return true;
 }
 
@@ -101,13 +102,13 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
         m_checks.push_back({ Check::Level::FAILED, "Version", "Version must not contain quotes, backslashes or line breaks." });
     }
 
-    const std::filesystem::path root = util::FileSystem::PathFromUtf8(ctx.projectRoot);
+    const std::filesystem::path root = util::path_util::FromUtf8(ctx.projectRoot);
     std::filesystem::path managedProject;
     std::string managedReason;
     if (!scene::FindManagedGameProject(root, managedProject, managedReason)) {
         m_checks.push_back({ Check::Level::FAILED, "C# project", managedReason });
     } else if (!managedProject.empty()) {
-        m_checks.push_back({ Check::Level::OK, "C# project", util::FileSystem::PathToUtf8(managedProject) });
+        m_checks.push_back({ Check::Level::OK, "C# project", util::path_util::ToUtf8(managedProject) });
     }
     for (const SceneEntry& entry : settings.scenes) {
         std::string normalized;
@@ -123,7 +124,7 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
         std::string reason;
         if (settings.ValidateOutputPath(ctx.projectRoot, reason)) {
             m_checks.push_back({ Check::Level::OK, "Output",
-                util::FileSystem::PathToUtf8(settings.ResolveOutputPath(ctx.projectRoot)) });
+                util::path_util::ToUtf8(settings.ResolveOutputPath(ctx.projectRoot)) });
         } else {
             m_checks.push_back({ Check::Level::FAILED, "Output", reason });
         }
@@ -161,22 +162,22 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
     std::string runtimeConfiguration = settings.developmentBuild ? "Development" : "Release";
     bool dx12Enabled = false;
     const ToolchainLocator::Result toolchain =
-        ToolchainLocator::Locate(util::FileSystem::PathFromUtf8(ctx.projectBuildRoot));
+        ToolchainLocator::Locate(util::path_util::FromUtf8(ctx.projectBuildRoot));
     if (!toolchain.found) {
         m_checks.push_back({ Check::Level::FAILED, "Toolchain", toolchain.error });
     } else {
         m_checks.push_back({ Check::Level::OK, "Toolchain",
-                             util::FileSystem::PathToUtf8(toolchain.buildDir) });
+                             util::path_util::ToUtf8(toolchain.buildDir) });
 
         const std::filesystem::path exe = settings.developmentBuild
             ? (!toolchain.exeDevelopment.empty() ? toolchain.exeDevelopment : toolchain.exeDebug)
             : toolchain.exeRelease;
-        m_standaloneExeDir = util::FileSystem::PathToUtf8(exe.parent_path());
+        m_standaloneExeDir = util::path_util::ToUtf8(exe.parent_path());
         std::string runtimeReason;
         runtimeConfiguration = settings.developmentBuild
             ? (!toolchain.exeDevelopment.empty() ? "Development" : "Debug") : "Release";
-        if (util::FileSystem::Exists(exe)) {
-            if (BuildPipeline::ValidateRuntimePackage(exe, util::FileSystem::PathFromUtf8(ctx.engineRoot),
+        if (util::file_io::Exists(exe)) {
+            if (BuildPipeline::ValidateRuntimePackage(exe, util::path_util::FromUtf8(ctx.engineRoot),
                                                       runtimeConfiguration, false, runtimeReason, &dx12Enabled)) {
                 m_checks.push_back({ Check::Level::OK, "Graphics runtime",
                     dx12Enabled ? "Agility SDK, DXC and runtime notices" : "Graphics backend disabled" });
@@ -188,11 +189,11 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
 
     // 初回ゲームビルド前も SDK 版 Editor で選択構成の公開契約と必須配置を確認する。
     if (!ctx.engineRoot.empty()) {
-        const auto sdkRoot = util::FileSystem::PathFromUtf8(ctx.engineRoot);
+        const auto sdkRoot = util::path_util::FromUtf8(ctx.engineRoot);
         const auto sdkEditor = sdkRoot / "tools" / runtimeConfiguration / "Editor/FBZZEditor.exe";
         std::string sdkReason;
-        if (util::FileSystem::Exists(sdkRoot / "bin" / runtimeConfiguration)
-            && util::FileSystem::Exists(sdkRoot / "lib" / runtimeConfiguration)
+        if (util::file_io::Exists(sdkRoot / "bin" / runtimeConfiguration)
+            && util::file_io::Exists(sdkRoot / "lib" / runtimeConfiguration)
             && BuildPipeline::ValidateRuntimePackage(sdkEditor, sdkRoot, runtimeConfiguration, false, sdkReason, &dx12Enabled)) {
             m_checks.push_back({ Check::Level::OK, "SDK", runtimeConfiguration + " runtime contract validated" });
         } else {
@@ -208,8 +209,8 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
     // 置くため、1 度もビルドしていない状態でエラーにすると「DLL が無いからビルドできない /
     // ビルドしないと DLL が来ない」で詰む。
     if (!m_standaloneExeDir.empty()) {
-        const std::filesystem::path exeDir = util::FileSystem::PathFromUtf8(m_standaloneExeDir);
-        const bool builtOnce = util::FileSystem::Exists(exeDir);
+        const std::filesystem::path exeDir = util::path_util::FromUtf8(m_standaloneExeDir);
+        const bool builtOnce = util::file_io::Exists(exeDir);
 
         if (!builtOnce) {
             m_checks.push_back({ Check::Level::WARNING, "Runtime DLLs",
@@ -228,13 +229,13 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
 
             std::string missing;
             for (const std::wstring& dll : required) {
-                if (util::FileSystem::Exists(exeDir / dll)) {
+                if (util::file_io::Exists(exeDir / dll)) {
                     continue;
                 }
                 if (!missing.empty()) {
                     missing += ", ";
                 }
-                missing += util::FileSystem::PathToUtf8(std::filesystem::path(dll));
+                missing += util::path_util::ToUtf8(std::filesystem::path(dll));
             }
 
             if (missing.empty()) {
@@ -247,7 +248,7 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
                                      "the SDK was not published for this configuration)" });
             }
 
-            if (util::FileSystem::Exists(exeDir / L"EngineAssets")) {
+            if (util::file_io::Exists(exeDir / L"EngineAssets")) {
                 m_checks.push_back({ Check::Level::OK, "EngineAssets", "will be packaged" });
             } else {
                 m_checks.push_back({ Check::Level::WARNING, "EngineAssets",
@@ -258,7 +259,7 @@ void PackageBuildService::RefreshChecks(const EditorContext& ctx, const BuildSet
     }
 
     // Library/Baked (FBX 由来の実体)
-    if (util::FileSystem::Exists(root / L"Library" / L"Baked")) {
+    if (util::file_io::Exists(root / L"Library" / L"Baked")) {
         m_checks.push_back({ Check::Level::OK, "Library/Baked", "will be packaged" });
     } else {
         m_checks.push_back({ Check::Level::WARNING, "Library/Baked",
@@ -317,7 +318,7 @@ bool PackageBuildService::Start(EditorContext& ctx, const BuildSettings& setting
         return false;
     }
     std::filesystem::path managedProject;
-    if (!scene::FindManagedGameProject(util::FileSystem::PathFromUtf8(ctx.projectRoot), managedProject, reason)) {
+    if (!scene::FindManagedGameProject(util::path_util::FromUtf8(ctx.projectRoot), managedProject, reason)) {
         code = "PACKAGE_PREFLIGHT_FAILED";
         return false;
     }
@@ -340,7 +341,7 @@ bool PackageBuildService::Start(EditorContext& ctx, const BuildSettings& setting
     m_launchAttempted = false;
     m_launched = false;
     m_managedRequired = !managedProject.empty();
-    m_lastOutputDir = util::FileSystem::PathToUtf8(settings.ResolveOutputPath(ctx.projectRoot));
+    m_lastOutputDir = util::path_util::ToUtf8(settings.ResolveOutputPath(ctx.projectRoot));
     ctx.requests.Post(request::SaveEditorSettings{});
     m_pipeline.Start(normalized, ctx.projectRoot, ctx.projectBuildRoot,
         ctx.standaloneTargetName, ctx.engineRoot, runAfterBuild);
@@ -389,9 +390,9 @@ OpData PackageBuildService::Status() const
     } else if (state == BuildPipeline::State::Failed) name = m_cancelled ? "cancelled" : "failed";
     const std::string exe = m_requestId.empty() ? std::string{} : m_pipeline.GetOutputExePath();
     const std::filesystem::path managedManifest = m_requestId.empty() ? std::filesystem::path{}
-        : util::FileSystem::PathFromUtf8(m_pipeline.GetOutputDir()) / L"Managed" / L"game.managed.toml";
+        : util::path_util::FromUtf8(m_pipeline.GetOutputDir()) / L"Managed" / L"game.managed.toml";
     std::error_code error;
-    const bool exeExists = !exe.empty() && std::filesystem::is_regular_file(util::FileSystem::PathFromUtf8(exe), error) && !error;
+    const bool exeExists = !exe.empty() && std::filesystem::is_regular_file(util::path_util::FromUtf8(exe), error) && !error;
     error.clear();
     const bool manifestExists = !managedManifest.empty() && std::filesystem::is_regular_file(managedManifest, error) && !error;
     OpData data = OpData::MakeObject();
@@ -409,7 +410,7 @@ OpData PackageBuildService::Status() const
     data.Set("outputExe", exe);
     data.Set("outputExeExists", exeExists);
     data.Set("managedRequired", m_managedRequired);
-    data.Set("managedManifest", util::FileSystem::PathToUtf8(managedManifest));
+    data.Set("managedManifest", util::path_util::ToUtf8(managedManifest));
     data.Set("managedManifestExists", manifestExists);
     // 失敗時に残った前回の成果物を今回の完了と誤認させない。
     data.Set("outputReady", state == BuildPipeline::State::Done && exeExists && (!m_managedRequired || manifestExists));

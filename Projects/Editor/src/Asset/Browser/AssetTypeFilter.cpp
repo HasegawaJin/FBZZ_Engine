@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include <Editor/Asset/Browser/AssetTypeFilter.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <algorithm>
 #include <array>
@@ -161,7 +161,7 @@ bool IsInstanceSetFile(const std::string& path)
         return true;
     }
     // Native writers place the top-level type before arrays or at the end. Avoid reading all placements for filtering.
-    std::ifstream file(util::FileSystem::PathFromUtf8(path), std::ios::binary | std::ios::ate);
+    std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary | std::ios::ate);
     if (!file) {
         return false;
     }

@@ -4,7 +4,9 @@
 /// @date    2026-06-02
 #include <Editor/BuildPipeline/ToolchainLocator.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Windows.h>
 #include <filesystem>
@@ -16,7 +18,7 @@ namespace {
 
 std::filesystem::path NormalizeConfigPath(const std::filesystem::path& configPath, const std::string& value)
 {
-    std::filesystem::path path = util::FileSystem::PathFromUtf8(value);
+    std::filesystem::path path = util::path_util::FromUtf8(value);
     if (!path.is_absolute()) {
         path = configPath.parent_path() / path;
     }
@@ -33,13 +35,13 @@ std::filesystem::path FindBuildConfigUnderRoot(const std::filesystem::path& buil
     }
 
     const std::filesystem::path direct = buildRoot / L"build.config";
-    if (util::FileSystem::Exists(direct)) {
+    if (util::file_io::Exists(direct)) {
         return direct;
     }
 
-    for (const auto& dir : util::FileSystem::ListDirectories(buildRoot)) {
+    for (const auto& dir : util::dir_util::ListDirectories(buildRoot)) {
         const std::filesystem::path candidate = dir / L"build.config";
-        if (util::FileSystem::Exists(candidate)) {
+        if (util::file_io::Exists(candidate)) {
             return candidate;
         }
     }
@@ -49,7 +51,7 @@ std::filesystem::path FindBuildConfigUnderRoot(const std::filesystem::path& buil
 bool ReadBuildConfig(const std::filesystem::path& path, ToolchainLocator::Result& out)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return false;
     }
 
@@ -95,7 +97,7 @@ std::filesystem::path FindVisualStudioCMake()
 
     const std::filesystem::path vswhere =
         std::filesystem::path(programFilesX86) / L"Microsoft Visual Studio" / L"Installer" / L"vswhere.exe";
-    if (!util::FileSystem::Exists(vswhere)) {
+    if (!util::file_io::Exists(vswhere)) {
         return {};
     }
 
@@ -149,9 +151,9 @@ std::filesystem::path FindVisualStudioCMake()
     }
 
     const std::filesystem::path cmake =
-        util::FileSystem::PathFromUtf8(output) /
+        util::path_util::FromUtf8(output) /
         L"Common7" / L"IDE" / L"CommonExtensions" / L"Microsoft" / L"CMake" / L"CMake" / L"bin" / L"cmake.exe";
-    return util::FileSystem::Exists(cmake) ? cmake : std::filesystem::path{};
+    return util::file_io::Exists(cmake) ? cmake : std::filesystem::path{};
 }
 
 } // namespace
@@ -167,36 +169,36 @@ ToolchainLocator::Result ToolchainLocator::Locate(const std::filesystem::path& b
     }
 
     const std::filesystem::path configPath = FindBuildConfigUnderRoot(buildRoot);
-    if (configPath.empty() || !util::FileSystem::Exists(configPath)) {
-        result.error = "build.config が " + util::FileSystem::PathToUtf8(buildRoot)
+    if (configPath.empty() || !util::file_io::Exists(configPath)) {
+        result.error = "build.config が " + util::path_util::ToUtf8(buildRoot)
                      + " 内に見つかりません。cmake --preset fbzz-vs を実行して Configure してください。";
         return result;
     }
 
     if (!ReadBuildConfig(configPath, result)) {
         result.error = "build.config の解析に失敗しました (build_dir / exe_debug / exe_release が未設定): "
-                     + util::FileSystem::PathToUtf8(configPath);
+                     + util::path_util::ToUtf8(configPath);
         return result;
     }
 
-    if (result.cmakeExe.empty() || !util::FileSystem::Exists(result.cmakeExe)) {
+    if (result.cmakeExe.empty() || !util::file_io::Exists(result.cmakeExe)) {
         result.cmakeExe = FindCMakeOnPath();
     }
-    if (result.cmakeExe.empty() || !util::FileSystem::Exists(result.cmakeExe)) {
+    if (result.cmakeExe.empty() || !util::file_io::Exists(result.cmakeExe)) {
         result.cmakeExe = FindVisualStudioCMake();
     }
 
     result.found = !result.cmakeExe.empty()
-                && util::FileSystem::Exists(result.cmakeExe)
-                && util::FileSystem::Exists(result.buildDir);
+                && util::file_io::Exists(result.cmakeExe)
+                && util::file_io::Exists(result.buildDir);
     if (!result.found) {
         result.error = "build.config は見つかりましたが cmake.exe または build_dir を解決できません。";
         FBZZ_LOG_WARN("ToolchainLocator: %s", result.error.c_str());
     } else {
         FBZZ_LOG_DEBUG("ToolchainLocator: cmake=%s build=%s exe_debug=%s",
-            util::FileSystem::PathToUtf8(configPath).c_str(),
-            util::FileSystem::PathToUtf8(result.buildDir).c_str(),
-            util::FileSystem::PathToUtf8(result.exeDebug).c_str());
+            util::path_util::ToUtf8(configPath).c_str(),
+            util::path_util::ToUtf8(result.buildDir).c_str(),
+            util::path_util::ToUtf8(result.exeDebug).c_str());
     }
 
     return result;

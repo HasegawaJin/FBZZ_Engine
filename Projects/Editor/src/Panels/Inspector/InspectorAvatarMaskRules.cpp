@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #include "InspectorAvatarMaskEditor.hpp"
 #include <Engine/Asset/AssetManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -57,7 +57,7 @@ std::string BuildSourceSignature(const std::string& sourcePath)
         return std::string{};
     }
     std::error_code error;
-    const std::filesystem::path path = util::FileSystem::PathFromUtf8(resolved);
+    const std::filesystem::path path = util::path_util::FromUtf8(resolved);
     if (!std::filesystem::exists(path, error) || error) {
         return std::string{};
     }

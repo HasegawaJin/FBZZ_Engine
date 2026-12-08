@@ -18,7 +18,8 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -268,7 +269,7 @@ void ExpectRampEq(const fluid::FluidColorRamp& actual, const fluid::FluidColorRa
 /// @brief 保存して読み直す。
 fluid::FluidRecipe RoundTrip(const testkit::TempDir& temp, const char* fileName, const fluid::FluidRecipe& recipe)
 {
-    const std::string path = util::FileSystem::PathToUtf8(temp.File(fileName));
+    const std::string path = util::path_util::ToUtf8(temp.File(fileName));
     EXPECT_TRUE(asset::SaveFluidRecipe(path, recipe));
     fluid::FluidRecipe loaded;
     EXPECT_TRUE(asset::LoadFluidRecipe(path, loaded));
@@ -279,9 +280,9 @@ fluid::FluidRecipe RoundTrip(const testkit::TempDir& temp, const char* fileName,
 fluid::FluidRecipe LoadText(const testkit::TempDir& temp, const char* fileName, const std::string& text)
 {
     const std::filesystem::path file = temp.File(fileName);
-    EXPECT_TRUE(util::FileSystem::WriteText(file, text));
+    EXPECT_TRUE(util::file_io::WriteText(file, text));
     fluid::FluidRecipe loaded;
-    EXPECT_TRUE(asset::LoadFluidRecipe(util::FileSystem::PathToUtf8(file), loaded));
+    EXPECT_TRUE(asset::LoadFluidRecipe(util::path_util::ToUtf8(file), loaded));
     return loaded;
 }
 
@@ -307,7 +308,7 @@ bool WriteTgaRgba8(const std::filesystem::path& file, int width, int height, con
         bytes.push_back(rgba[i + 0]);
         bytes.push_back(rgba[i + 3]);
     }
-    return util::FileSystem::WriteBinary(file, bytes.data(), bytes.size());
+    return util::file_io::WriteBinary(file, bytes.data(), bytes.size());
 }
 
 }
@@ -320,7 +321,7 @@ TEST(FluidRecipeBakeTest, BakeSectionRoundTripsThroughToml)
 
     fluid::FluidRecipe recipe = asset::MakeFluidPreset(asset::FluidPreset::Smoke);
     recipe.bake = NonDefaultBake();
-    const std::string path = util::FileSystem::PathToUtf8(temp.File("smoke.fluid"));
+    const std::string path = util::path_util::ToUtf8(temp.File("smoke.fluid"));
     ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
     fluid::FluidRecipe loaded;
     ASSERT_TRUE(asset::LoadFluidRecipe(path, loaded));
@@ -334,9 +335,9 @@ TEST(FluidRecipeBakeTest, FileWithoutBakeSectionLoadsAs2D)
     ASSERT_TRUE(temp.IsValid());
 
     const std::filesystem::path file = temp.File("old.fluid");
-    ASSERT_TRUE(util::FileSystem::WriteText(file, "version = 1\nkind = \"gas\"\n\n[output]\ncolumns = 4\n"));
+    ASSERT_TRUE(util::file_io::WriteText(file, "version = 1\nkind = \"gas\"\n\n[output]\ncolumns = 4\n"));
     fluid::FluidRecipe loaded;
-    ASSERT_TRUE(asset::LoadFluidRecipe(util::FileSystem::PathToUtf8(file), loaded));
+    ASSERT_TRUE(asset::LoadFluidRecipe(util::path_util::ToUtf8(file), loaded));
     EXPECT_EQ(loaded.output.columns, 4);
     EXPECT_EQ(loaded.bake.mode, fluid::FluidBakeMode::Flat2D);
     ExpectBakeEq(loaded.bake, fluid::FluidBakeSettings{});
@@ -406,7 +407,7 @@ TEST(FluidRecipeBakeTest, ReflectNamesAreTheTomlKeys)
     recipe.bake = NonDefaultBake();
 
     const std::filesystem::path file = temp.File("keys.fluid");
-    ASSERT_TRUE(asset::SaveFluidRecipe(util::FileSystem::PathToUtf8(file), recipe));
+    ASSERT_TRUE(asset::SaveFluidRecipe(util::path_util::ToUtf8(file), recipe));
     std::ifstream stream(file, std::ios::binary);
     ASSERT_TRUE(stream.good());
     std::stringstream text;
@@ -614,7 +615,7 @@ TEST(FluidRecipeBakeTest, SaveWritesVersion2WithoutLegacyLists)
     ASSERT_TRUE(temp.IsValid());
 
     const std::filesystem::path file = temp.File("v2.fluid");
-    ASSERT_TRUE(asset::SaveFluidRecipe(util::FileSystem::PathToUtf8(file),
+    ASSERT_TRUE(asset::SaveFluidRecipe(util::path_util::ToUtf8(file),
                                        asset::MakeFluidPreset(asset::FluidPreset::WaterSplash)));
     std::ifstream stream(file, std::ios::binary);
     std::stringstream text;
@@ -888,7 +889,7 @@ TEST(FluidRecipeBakeTest, VolumeSettingsComeFromOutputAndRender)
     recipe.gas.detailPeriod = 0.6f;
     recipe.bake = NonDefaultBake();
 
-    const std::string path = util::FileSystem::PathToUtf8(temp.File("MySmoke.fluid"));
+    const std::string path = util::path_util::ToUtf8(temp.File("MySmoke.fluid"));
     const asset::VolumeFlipbookBakeSettings settings = asset::MakeVolumeBakeSettings(recipe, path);
     EXPECT_EQ(settings.source.frameCount, 30);
     EXPECT_FLOAT_EQ(settings.source.frameDt, 0.1f);
@@ -909,7 +910,7 @@ TEST(FluidRecipeBakeTest, VolumeSettingsComeFromOutputAndRender)
     EXPECT_FLOAT_EQ(settings.halfExtent, 1.4f);
     EXPECT_TRUE(settings.blackbodyEmission);
     // path は gtest の表示でコンテナ扱いされるので、比較だけして文字列で報告する。
-    EXPECT_TRUE(util::FileSystem::PathFromUtf8(settings.outputDirectory).lexically_normal()
+    EXPECT_TRUE(util::path_util::FromUtf8(settings.outputDirectory).lexically_normal()
                 == temp.Path().lexically_normal())
         << settings.outputDirectory;
     EXPECT_EQ(settings.baseName, "MySmoke");
@@ -1180,7 +1181,7 @@ TEST(FluidSourceMaskTest, ValueIsLuminanceTimesAlphaWithTopRowFirst)
 
     fluid::FluidSourceMask mask;
     std::string error;
-    ASSERT_TRUE(asset::LoadFluidSourceMask(util::FileSystem::PathToUtf8(file), mask, &error)) << error;
+    ASSERT_TRUE(asset::LoadFluidSourceMask(util::path_util::ToUtf8(file), mask, &error)) << error;
     ASSERT_TRUE(mask.IsValid());
     // 白・不透明
     EXPECT_NEAR(fluid::SampleFluidSourceMask(mask, 0.1f, 0.1f), 1.0f, 1.0e-3f);
@@ -1222,7 +1223,7 @@ TEST(FluidSourceMaskTest, ShrinkingKeepsThinLines)
     ASSERT_TRUE(WriteTgaRgba8(file, kWidth, kHeight, rgba));
 
     fluid::FluidSourceMask mask;
-    ASSERT_TRUE(asset::LoadFluidSourceMask(util::FileSystem::PathToUtf8(file), mask));
+    ASSERT_TRUE(asset::LoadFluidSourceMask(util::path_util::ToUtf8(file), mask));
     for (const float u : { 0.1f, 0.37f, 0.5f, 0.83f })
         EXPECT_NEAR(fluid::SampleFluidSourceMask(mask, u, 0.5f), 0.25f, 1.0e-3f) << u;
 }
@@ -1235,15 +1236,15 @@ TEST(FluidSourceMaskTest, MissingOrBrokenFileLeavesTheMaskInvalid)
 
     fluid::FluidSourceMask mask;
     std::string error;
-    EXPECT_FALSE(asset::LoadFluidSourceMask(util::FileSystem::PathToUtf8(temp.File("missing.png")), mask, &error));
+    EXPECT_FALSE(asset::LoadFluidSourceMask(util::path_util::ToUtf8(temp.File("missing.png")), mask, &error));
     EXPECT_FALSE(mask.IsValid());
     EXPECT_FALSE(error.empty());
     // 読めていないマスクは 1 (板の形のまま湧く)。
     EXPECT_FLOAT_EQ(fluid::SampleFluidSourceMask(mask, 0.3f, 0.7f), 1.0f);
 
     const std::filesystem::path broken = temp.File("broken.png");
-    ASSERT_TRUE(util::FileSystem::WriteText(broken, std::string("not an image")));
-    EXPECT_FALSE(asset::LoadFluidSourceMask(util::FileSystem::PathToUtf8(broken), mask));
+    ASSERT_TRUE(util::file_io::WriteText(broken, std::string("not an image")));
+    EXPECT_FALSE(asset::LoadFluidSourceMask(util::path_util::ToUtf8(broken), mask));
     EXPECT_FALSE(mask.IsValid());
     EXPECT_FALSE(asset::LoadFluidSourceMask(std::string{}, mask));
 }
@@ -1270,7 +1271,7 @@ TEST(FluidSourceMaskTest, SpriteReferenceUsesOnlyThatCell)
     }
     const std::filesystem::path file = temp.File("atlas.tga");
     ASSERT_TRUE(WriteTgaRgba8(file, kWidth, kHeight, rgba));
-    ASSERT_TRUE(util::FileSystem::WriteText(
+    ASSERT_TRUE(util::file_io::WriteText(
         temp.File("atlas.tga.meta"),
         std::string(R"([texture]
 type = "sprite"
@@ -1281,7 +1282,7 @@ sprites = [
 ]
 )")));
 
-    const std::string image = util::FileSystem::PathToUtf8(file);
+    const std::string image = util::path_util::ToUtf8(file);
     fluid::FluidSourceMask mask;
     std::string error;
 

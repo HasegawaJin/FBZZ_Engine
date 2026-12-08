@@ -7,7 +7,7 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -86,7 +86,7 @@ const CachedMeta* AcquireMeta(const std::string& metaPath)
 
     std::error_code ec;
     const auto writeTime = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(metaPath), ec);
+        util::path_util::FromUtf8(metaPath), ec);
 
     // 読めなかった場合の writeTime は既定値。「無いまま」も同じ値で一致するので、
     //       存在しない .meta を毎フレーム開き直さずに済む。
@@ -362,8 +362,8 @@ ResolvedSprite ResolveSpriteReference(
     if (sprite == nullptr
         && IsSpriteTexture(meta->settings.type)
         && meta->settings.spriteMode == SpriteMode::Single) {
-        implicitSingle.name = util::FileSystem::PathToUtf8(
-            util::FileSystem::PathFromUtf8(result.texturePath).stem());
+        implicitSingle.name = util::path_util::ToUtf8(
+            util::path_util::FromUtf8(result.texturePath).stem());
         if (implicitSingle.name == result.spriteId) {
             sprite = &implicitSingle;
             result.status = SpriteResolveStatus::ResolvedAsImplicitSingle;

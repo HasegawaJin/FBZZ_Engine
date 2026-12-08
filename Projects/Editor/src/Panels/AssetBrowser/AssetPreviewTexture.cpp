@@ -7,6 +7,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -54,7 +55,7 @@ bool PaintTexturePreview(AssetThumbnailService& service, EditorContext& ctx, con
                     asset::TextureAsset textureAsset;
                     asset::TexDescSerializer serializer;
                     std::error_code error;
-                    const auto bytes = std::filesystem::file_size(util::FileSystem::PathFromUtf8(metaPath), error);
+                    const auto bytes = std::filesystem::file_size(util::path_util::FromUtf8(metaPath), error);
                     if (!error && bytes <= 1024 * 1024 && serializer.Load(metaPath, textureAsset)) {
                         spritePreview.settings = std::move(textureAsset.settings);
                     }

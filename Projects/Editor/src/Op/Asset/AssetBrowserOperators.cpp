@@ -12,7 +12,7 @@
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
 
 #include <Editor/EditorContext.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -38,7 +38,7 @@ std::string FormatAssetBrowserFolderColor(std::uint32_t color)
 
 namespace {
 
-using util::FileSystem;
+namespace path_util = util::path_util;
 namespace fs = std::filesystem;
 
 OpParam AssetPathParam(const char* description)
@@ -61,16 +61,16 @@ std::optional<ColorFolder> ResolveColorFolder(const EditorContext& ctx, const st
     if (ctx.projectRoot.empty() || input.empty() || input.find('\0') != std::string::npos) {
         return std::nullopt;
     }
-    const auto project = FileSystem::PathFromUtf8(ctx.projectRoot);
-    auto path = FileSystem::PathFromUtf8(input);
+    const auto project = path_util::FromUtf8(ctx.projectRoot);
+    auto path = path_util::FromUtf8(input);
     if (!path.is_absolute()) {
         if (path.has_root_path()) {
             return std::nullopt;
         }
         path = project / path;
     }
-    const auto absolute = FileSystem::NormalizePathSeparators(FileSystem::PathToUtf8(path.lexically_normal()));
-    path = FileSystem::PathFromUtf8(absolute);
+    const auto absolute = path_util::NormalizePathSeparators(path_util::ToUtf8(path.lexically_normal()));
+    path = path_util::FromUtf8(absolute);
     std::error_code error;
     if (!fs::is_directory(path, error)) {
         return std::nullopt;
@@ -80,12 +80,12 @@ std::optional<ColorFolder> ResolveColorFolder(const EditorContext& ctx, const st
         return std::nullopt;
     }
 
-    const auto assetsRoot = FileSystem::PathToUtf8((asset::ProjectAssetsDirPath(project)).lexically_normal());
+    const auto assetsRoot = path_util::ToUtf8((asset::ProjectAssetsDirPath(project)).lexically_normal());
     std::string root = assetsRoot;
-    if (!FileSystem::IsChildPathText(absolute, root)) {
+    if (!path_util::IsChildPathText(absolute, root)) {
         const auto mounts = ResolveAssetBrowserMounts(ctx, assetsRoot);
         const auto mount = std::find_if(mounts.begin(), mounts.end(), [&](const AssetMount& entry) {
-            return FileSystem::IsChildPathText(absolute, entry.path);
+            return path_util::IsChildPathText(absolute, entry.path);
         });
         if (mount == mounts.end()) {
             return std::nullopt;
@@ -93,16 +93,16 @@ std::optional<ColorFolder> ResolveColorFolder(const EditorContext& ctx, const st
         root = mount->path;
     }
 
-    const auto canonicalRoot = fs::canonical(FileSystem::PathFromUtf8(root), error);
-    if (error || !FileSystem::IsChildPathText(FileSystem::PathToUtf8(canonicalPath),
-                                              FileSystem::PathToUtf8(canonicalRoot))) {
+    const auto canonicalRoot = fs::canonical(path_util::FromUtf8(root), error);
+    if (error || !path_util::IsChildPathText(path_util::ToUtf8(canonicalPath),
+                                              path_util::ToUtf8(canonicalRoot))) {
         return std::nullopt;
     }
 
     // 非表示のフォルダの配下も一覧とツリーから到達できない。
-    for (auto current = path; !FileSystem::SamePathText(FileSystem::PathToUtf8(current), root);
+    for (auto current = path; !path_util::SamePathText(path_util::ToUtf8(current), root);
          current = current.parent_path()) {
-        if (!IsVisibleAssetBrowserFolder(FileSystem::PathToUtf8(current))) {
+        if (!IsVisibleAssetBrowserFolder(path_util::ToUtf8(current))) {
             return std::nullopt;
         }
     }
@@ -126,7 +126,7 @@ std::optional<std::uint32_t> ParseFolderColor(const std::string& text)
 std::vector<std::string> CollectColorFolders(const ColorFolder& folder, bool recursive,
                                              std::error_code& error)
 {
-    std::vector<std::string> keys{AssetBrowserFolderKey(FileSystem::PathToUtf8(folder.path))};
+    std::vector<std::string> keys{AssetBrowserFolderKey(path_util::ToUtf8(folder.path))};
     if (!recursive) {
         return keys;
     }
@@ -139,13 +139,13 @@ std::vector<std::string> CollectColorFolders(const ColorFolder& folder, bool rec
         if (!isDirectory) {
             continue;
         }
-        const auto path = FileSystem::PathToUtf8(entry->path());
+        const auto path = path_util::ToUtf8(entry->path());
         if (IsVisibleAssetBrowserFolder(path)) {
             // ジャンクションやシンボリックリンクから別の枝や祖先へ再帰しない。
             const auto canonical = fs::canonical(entry->path(), error);
             const auto expected = folder.canonicalPath / entry->path().lexically_relative(folder.path);
-            if (!error && FileSystem::SamePathText(FileSystem::PathToUtf8(canonical),
-                                                  FileSystem::PathToUtf8(expected))) {
+            if (!error && path_util::SamePathText(path_util::ToUtf8(canonical),
+                                                  path_util::ToUtf8(expected))) {
                 keys.push_back(AssetBrowserFolderKey(path));
                 continue;
             }
@@ -202,7 +202,7 @@ OpResult UpdateFolderColor(EditorContext& ctx, const ColorFolder& folder,
         ctx.requests.Post(request::SaveEditorSettings{});
     }
     auto data = OpData::MakeObject();
-    data.Set("path", OpData(FileSystem::PathToUtf8(folder.path)));
+    data.Set("path", OpData(path_util::ToUtf8(folder.path)));
     data.Set("color", color ? OpData(FormatAssetBrowserFolderColor(*color)) : OpData{});
     data.Set("changedCount", OpData(changedCount));
     auto result = OpResult::Data(std::move(data));
@@ -249,7 +249,7 @@ void RegisterFolderColorOperators(OperatorRegistry& registry)
                 }
                 return UpdateFolderColor(ctx, *folder, color, args.GetBool("recursive"));
             }
-            const auto path = FileSystem::PathToUtf8(folder->path);
+            const auto path = path_util::ToUtf8(folder->path);
             const auto found = ctx.assetBrowserFolderColors.find(AssetBrowserFolderKey(path));
             OpData data = OpData::MakeObject();
             data.Set("path", OpData(path));

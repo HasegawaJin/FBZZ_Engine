@@ -26,7 +26,9 @@
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/RendererFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
@@ -108,16 +110,16 @@ protected:
         asset::AssetDatabase::Init(projectAssets, (m_root / "Assets").generic_string());
         const auto texture = asset::AssetManager::ResolveAssetPath("guid:5a3f2a1eacdc4fd8add33d31f66254cb");
         ASSERT_TRUE(std::filesystem::equivalent(m_project / "Assets/Textures/Particles/light_02.png",
-            util::FileSystem::PathFromUtf8(texture), error));
+            util::path_util::FromUtf8(texture), error));
         ASSERT_FALSE(error);
         ASSERT_TRUE(m_resources->Textures().Load(texture).IsValid());
         const auto particleShader = asset::AssetManager::ResolveAssetPath("guid:3d413c28f00c4f6e95937aabdbf71ee5");
         ASSERT_TRUE(std::filesystem::equivalent(m_root / "Assets/Shaders/Material/Effects/Particle.hlsl",
-            util::FileSystem::PathFromUtf8(particleShader), error));
+            util::path_util::FromUtf8(particleShader), error));
         ASSERT_FALSE(error);
         const auto waterShader = asset::AssetManager::ResolveAssetPath("guid:c496f8e37c024b17aac1fce28730e300");
         ASSERT_TRUE(std::filesystem::equivalent(m_root / "Assets/Shaders/Water/Water.hlsl",
-            util::FileSystem::PathFromUtf8(waterShader), error));
+            util::path_util::FromUtf8(waterShader), error));
         ASSERT_FALSE(error);
         m_target = m_resources->RenderTargets().Create(256, 256, renderer::CameraDepthTargetDesc(1));
         ASSERT_TRUE(m_target.IsValid());
@@ -172,7 +174,7 @@ protected:
             std::error_code error;
             std::filesystem::create_directories(path.parent_path(), error);
             EXPECT_FALSE(error);
-            EXPECT_TRUE(util::FileSystem::WriteBinary(path, png.data(), png.size()));
+            EXPECT_TRUE(util::file_io::WriteBinary(path, png.data(), png.size()));
         }
         preview::ResetGpuData(gpu, m_resources.get());
         return pixels;
@@ -246,8 +248,8 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
         std::vector<uint8_t> png;
         if (m_bundle.renderer->CaptureRenderTargetToPng(ids.target, *m_resources, png, width, height)) {
             const auto path = m_root / "Scratch/TerrainPaintLibrary" / (std::string(name) + ".png");
-            EXPECT_TRUE(util::FileSystem::EnsureParentDirectory(path));
-            EXPECT_TRUE(util::FileSystem::WriteBinary(path, png.data(), png.size()));
+            EXPECT_TRUE(util::dir_util::EnsureParentDirectory(path));
+            EXPECT_TRUE(util::file_io::WriteBinary(path, png.data(), png.size()));
         }
         return pixels;
     };
@@ -291,7 +293,7 @@ TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPic
         std::vector<float> pixels;uint32_t width=0,height=0;
         EXPECT_TRUE(ids.target.IsValid());EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(ids.target,*m_resources,pixels,width,height));
         std::vector<uint8_t> png;if(m_bundle.renderer->CaptureRenderTargetToPng(ids.target,*m_resources,png,width,height)){
-            const auto path=m_root/"Scratch/TerrainPaintLibrary"/(std::string(name)+".png");EXPECT_TRUE(util::FileSystem::EnsureParentDirectory(path));EXPECT_TRUE(util::FileSystem::WriteBinary(path,png.data(),png.size()));}
+            const auto path=m_root/"Scratch/TerrainPaintLibrary"/(std::string(name)+".png");EXPECT_TRUE(util::dir_util::EnsureParentDirectory(path));EXPECT_TRUE(util::file_io::WriteBinary(path,png.data(),png.size()));}
         return pixels;
     };
     const auto red=capture({100,0},"MixRed"),blue=capture({0,100},"MixBlue");ASSERT_EQ(red.size(),blue.size());ASSERT_FALSE(red.empty());
@@ -321,7 +323,7 @@ TEST_F(MaterialPreviewShaderTest, SunHasNaturalAngularSizeAndFollowsTheObserverH
 {
     const auto shaderRoot=m_project/"Assets/Shaders";
     for(const auto* relative:{"Common/Math.hlsli","Rendering/Atmosphere.hlsli"}){
-        const auto destination=shaderRoot/relative;ASSERT_TRUE(util::FileSystem::EnsureParentDirectory(destination));
+        const auto destination=shaderRoot/relative;ASSERT_TRUE(util::dir_util::EnsureParentDirectory(destination));
         std::error_code error;ASSERT_TRUE(std::filesystem::copy_file(m_root/"Assets/Shaders"/relative,destination,error));ASSERT_FALSE(error);
     }
     const auto path=(shaderRoot/"SolarProbe.hlsl").generic_string();
@@ -343,7 +345,7 @@ float4 PSMain(float4 pixel:SV_POSITION):SV_Target0
     return float4(SunDisk(ray,sun,1.0,sampleSettings.y,6371.0),1);
 }
 )HLSL";
-    ASSERT_TRUE(util::FileSystem::WriteText(path,source));
+    ASSERT_TRUE(util::file_io::WriteText(path,source));
     const auto shader=m_resources->Shaders().Load(path);
     const auto state=m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});
     const auto settings=m_resources->Buffers().CreateConstant(sizeof(math::Vector4));ASSERT_TRUE(shader.IsValid()&&state.IsValid()&&settings.IsValid());
@@ -366,10 +368,10 @@ TEST_F(MaterialPreviewShaderTest, HighlightCompressionKeepsWhiteAndBrightnessOrd
 {
     const auto shaderRoot=m_project/"Assets/Shaders";
     for(const auto* relative:{"Common/Color.hlsli","Common/Math.hlsli"}){
-        const auto destination=shaderRoot/relative;ASSERT_TRUE(util::FileSystem::EnsureParentDirectory(destination));
+        const auto destination=shaderRoot/relative;ASSERT_TRUE(util::dir_util::EnsureParentDirectory(destination));
         std::error_code error;ASSERT_TRUE(std::filesystem::copy_file(m_root/"Assets/Shaders"/relative,destination,error));ASSERT_FALSE(error);
     }
-    std::string production;ASSERT_TRUE(util::FileSystem::ReadText(m_root/"Assets/Shaders/Rendering/PostProcess.hlsli",production));
+    std::string production;ASSERT_TRUE(util::file_io::ReadText(m_root/"Assets/Shaders/Rendering/PostProcess.hlsli",production));
     const auto begin=production.find("float3 ApplyShadowHighlight("),end=production.find("float3 ApplyColorFilter(",begin);ASSERT_NE(begin,std::string::npos);ASSERT_NE(end,std::string::npos);
     const auto path=(shaderRoot/"HighlightProbe.hlsl").generic_string();
     const std::string prefix=R"HLSL(/// @file    HighlightProbe.hlsl
@@ -383,7 +385,7 @@ cbuffer Probe : register(b13) { float4 strength; };
 float4 VSMain(uint id:SV_VertexID):SV_POSITION { float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1); }
 float4 PSMain(float4 pixel:SV_POSITION):SV_Target0 { float value=saturate((pixel.x-0.5)/255.0);return float4(ApplyShadowHighlight(value.xxx,0.015,strength.x),1); }
 )HLSL";
-    ASSERT_TRUE(util::FileSystem::WriteText(path,prefix+production.substr(begin,end-begin)+suffix));
+    ASSERT_TRUE(util::file_io::WriteText(path,prefix+production.substr(begin,end-begin)+suffix));
     const auto shader=m_resources->Shaders().Load(path);const auto settings=m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
     const auto state=m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});ASSERT_TRUE(shader.IsValid()&&settings.IsValid()&&state.IsValid());
     for(float amount:{0.0f,0.3f,1.0f}){
@@ -405,7 +407,7 @@ TEST_F(MaterialPreviewShaderTest, BuiltinParticleMaterialPreservesTintLightingAn
     EXPECT_GT(RgbEnergy(lit), 1.0f);
     const auto sourcePath = m_root / "Assets/Shaders/Material/Effects/Particle.hlsl";
     std::string sourceBefore;
-    ASSERT_TRUE(util::FileSystem::ReadText(sourcePath, sourceBefore));
+    ASSERT_TRUE(util::file_io::ReadText(sourcePath, sourceBefore));
     ASSERT_TRUE(sourceBefore.starts_with("/// @file"));
     particle.shaderPath = "guid:3d413c28f00c4f6e95937aabdbf71ee5|Assets/Shaders/Material/Effects/Particle.hlsl";
     const auto explicitShader = Capture(particle, "BubblesExplicitShader");
@@ -414,7 +416,7 @@ TEST_F(MaterialPreviewShaderTest, BuiltinParticleMaterialPreservesTintLightingAn
     for (size_t index = 0; index < lit.size(); ++index) difference += std::abs(explicitShader[index] - lit[index]);
     EXPECT_LT(difference, 0.01);
     std::string sourceAfter;
-    ASSERT_TRUE(util::FileSystem::ReadText(sourcePath, sourceAfter));
+    ASSERT_TRUE(util::file_io::ReadText(sourcePath, sourceAfter));
     EXPECT_EQ(sourceAfter, sourceBefore);
     particle.particle.emissiveScale = 0.0f;
     const auto dark = Capture(particle, "BubblesZeroGain");
@@ -510,11 +512,11 @@ float4 PSMain(Pixel p) : SV_Target0 { return unsafeColor; }
         const auto& declaration = declarations[index];
         SCOPED_TRACE(declaration.name);
         const auto path = directory / (std::string(declaration.name) + ".hlsl");
-        ASSERT_TRUE(util::FileSystem::WriteText(path, source));
+        ASSERT_TRUE(util::file_io::WriteText(path, source));
         const std::string metadata = "[meta]\nguid = '413223aaaf6e46858df8926edeeffff" + std::to_string(index)
             + "'\n[shader]\nversion = 1\nvertex = '" + declaration.vertex + "'\nsurface = '"
             + declaration.surface + "'\nopacity = 'custom'\nvariants = 'none'\npreview = 'water'\n";
-        ASSERT_TRUE(util::FileSystem::WriteText(std::filesystem::path(path.string() + ".meta"), metadata));
+        ASSERT_TRUE(util::file_io::WriteText(std::filesystem::path(path.string() + ".meta"), metadata));
         water.shaderPath = path.generic_string();
         ASSERT_EQ(editor::matpreview::DetectFlavor(water), editor::matpreview::Flavor::Water);
         ASSERT_FALSE(asset::ResolveShaderCapabilities(water.shaderPath).SupportsWaterGeometry());
@@ -526,7 +528,7 @@ float4 PSMain(Pixel p) : SV_Target0 { return unsafeColor; }
         const std::string expectedShaderReference = "Assets/Shaders/" + std::string(declaration.name) + ".hlsl";
         EXPECT_EQ(reloaded.shaderPath, expectedShaderReference);
         const std::string resolvedShaderPath = asset::AssetManager::ResolveAssetPath(reloaded.shaderPath);
-        ASSERT_TRUE(std::filesystem::equivalent(util::FileSystem::PathFromUtf8(resolvedShaderPath), path, error));
+        ASSERT_TRUE(std::filesystem::equivalent(util::path_util::FromUtf8(resolvedShaderPath), path, error));
         ASSERT_FALSE(error);
         EXPECT_FALSE(asset::ResolveShaderCapabilities(reloaded.shaderPath).SupportsWaterGeometry());
         EXPECT_EQ(reloaded.params.at("unsafeColor"), water.params.at("unsafeColor"));
@@ -743,17 +745,17 @@ TEST_F(MaterialPreviewShaderTest, HybridPreviewUsesTheIndependentProjectFinAppea
             + rgb + "); }\nfloat3 FiberAppearanceLighting(FiberPixel p, FiberStrand s, float3 c) { return float3("
             + rgb + "); }\n";
     };
-    ASSERT_TRUE(util::FileSystem::WriteText(appearancePath, finCode("1.0f,0.02f,0.02f")));
+    ASSERT_TRUE(util::file_io::WriteText(appearancePath, finCode("1.0f,0.02f,0.02f")));
     for (int skin = 0; skin < 2; ++skin) {
         for (const char* suffix : {"", "GBuffer", "Velocity", "Shadow", "Selection"}) {
             const auto wrapper = familyRoot / (std::string("StripeFurFin") + (skin ? "Skinned" : "") + suffix + ".hlsl");
             std::string source;
-            ASSERT_TRUE(util::FileSystem::ReadText(wrapper, source));
+            ASSERT_TRUE(util::file_io::ReadText(wrapper, source));
             const std::string original = "#define FBZZ_FIBER_APPEARANCE \"Examples/Fiber/StripeFurAppearance.hlsli\"";
             const auto offset = source.find(original);
             ASSERT_NE(offset, std::string::npos);
             source.replace(offset, original.size(), "#define FBZZ_FIBER_APPEARANCE \"Examples/Fiber/PreviewFinAppearance.hlsli\"");
-            ASSERT_TRUE(util::FileSystem::WriteText(wrapper, source));
+            ASSERT_TRUE(util::file_io::WriteText(wrapper, source));
         }
     }
     asset::MaterialAssetAuthoring material;
@@ -765,7 +767,7 @@ TEST_F(MaterialPreviewShaderTest, HybridPreviewUsesTheIndependentProjectFinAppea
     material.params["maxBend"] = {0.0f};
     const auto shellBefore = Capture(material, "IndependentFinShellBefore", preview::FiberMode::Shell);
     const auto hybridRed = Capture(material, "IndependentFinHybridRed", preview::FiberMode::Hybrid);
-    ASSERT_TRUE(util::FileSystem::WriteText(appearancePath, finCode("0.02f,0.02f,1.0f")));
+    ASSERT_TRUE(util::file_io::WriteText(appearancePath, finCode("0.02f,0.02f,1.0f")));
     ASSERT_TRUE(m_resources->Shaders().ReloadAll());
     const auto hybridBlue = Capture(material, "IndependentFinHybridBlue", preview::FiberMode::Hybrid);
     const auto shellAfter = Capture(material, "IndependentFinShellAfter", preview::FiberMode::Shell);

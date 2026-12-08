@@ -6,7 +6,7 @@
 /// 本体は .ragdoll を読むだけで書き出さない。テストが読み込み経路へ与える入力を作るために、ここだけが書く。
 #pragma once
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #include <sstream>
@@ -68,7 +68,7 @@ inline bool WriteRagdollDefinition(const std::string& path, const scene::Ragdoll
     }
     root.insert("collision_exclusions",std::move(exclusions));
     std::ostringstream stream; stream<<root;
-    return util::FileSystem::WriteTextAtomic(path,stream.str()) || ragdoll_file_detail::Fail(error,"Cannot save "+path);
+    return util::file_io::WriteTextAtomic(path,stream.str()) || ragdoll_file_detail::Fail(error,"Cannot save "+path);
 }
 
 } // namespace fbzz::tests

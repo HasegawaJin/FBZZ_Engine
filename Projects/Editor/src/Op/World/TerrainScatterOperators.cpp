@@ -37,7 +37,8 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -204,7 +205,7 @@ private:
         size_t createCount = 0;
         for (const auto& change : m_changes) {
             if (after) {
-                if (!util::FileSystem::Exists(util::FileSystem::PathFromUtf8(change.diskPath))
+                if (!util::file_io::Exists(util::path_util::FromUtf8(change.diskPath))
                     || (!change.beforeAsset && change.after.Snapshot() != change.afterSnapshot)) {
                     reason = "生成した配置アセットが削除または変更されています。";
                     return false;
@@ -345,7 +346,7 @@ std::optional<OpResult> StageSet(EditorContext& ctx, const asset::InstanceSetAss
     const scene::InstancedMeshComponent* previous, ScatterChange& change, const std::string& source = {}, bool reusable = true)
 {
     asset::MeshInstancesAsset staged;
-    bool reuse = reusable && previous && util::FileSystem::IsChildPathText(
+    bool reuse = reusable && previous && util::path_util::IsChildPathText(
             asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path), asset::ProjectAssetsDirText(ctx.projectRoot))
         && asset::ClassifyAssetPath(asset::AssetManager::ResolveAssetPath(previous->m_instanceSetRef.path)) == asset::AssetKind::MeshInstances;
     if (reuse) {
@@ -376,7 +377,7 @@ std::optional<OpResult> StageSet(EditorContext& ctx, const asset::InstanceSetAss
     staged.terrainPaintRef = source;
     if (!reuse) {
         const auto relative = folder + asset::AssetDatabase::GenerateGuid() + ".meshinstances";
-        change.diskPath = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(ctx.projectRoot) / relative);
+        change.diskPath = util::path_util::ToUtf8(util::path_util::FromUtf8(ctx.projectRoot) / relative);
         if (!asset::SaveMeshInstancesAsset(change.diskPath, staged)) {
             return OpResult::Err("WRITE_FAILED", "生成した配置を保存できませんでした: " + change.diskPath);
         }
@@ -573,7 +574,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         const auto sourcePath = asset::AssetDatabase::PathFromGuid(guid);
         const auto* definition = sourcePath.empty() ? nullptr : ResolveSet(reference);
         if (!definition || !definition->Snapshot()
-            || util::FileSystem::IsChildPathText(sourcePath, ctx.projectRoot + "/Assets/Terrain/Scatter/Painted")) {
+            || util::path_util::IsChildPathText(sourcePath, ctx.projectRoot + "/Assets/Terrain/Scatter/Painted")) {
             return OpResult::Err("NO_TEMPLATE", "有効な Terrain Paint 素材を選んでください。");
         }
         if (std::any_of(palette.begin(), palette.end(), [&](const PaintSet& set) { return set.guid == guid; })) {
@@ -587,7 +588,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         }
         set.sourceIndex = index;
         set.weight = weight;
-        set.name = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(sourcePath).stem());
+        set.name = util::path_util::ToUtf8(util::path_util::FromUtf8(sourcePath).stem());
         if (set.paintAsset) {
             set.name = set.paintAsset->name;
         }
@@ -769,7 +770,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         if (args.GetBool("avoidPaths", true)) for (int i = 0; i < terrain->LayerCount(); ++i) {
             auto name = asset::AssetManager::ResolveAssetPath(terrain->layerMaterials[i]);
             std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            const auto stem = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(name).stem());
+            const auto stem = util::path_util::ToUtf8(util::path_util::FromUtf8(name).stem());
             if (stem.find("path") != std::string::npos || stem.find("road") != std::string::npos || stem.find("trail") != std::string::npos) {
                 excludedLayers.push_back(i);
             }
@@ -786,7 +787,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
                 const auto path=asset::AssetManager::ResolveAssetPath(ref.AsString());
                 for(int i=0;i<terrain->LayerCount();++i) {
                     if((!guid.empty()&&asset::AssetDatabase::GuidFromRef(terrain->layerMaterials[i])==guid)
-                        ||(!path.empty()&&util::FileSystem::SamePathText(asset::AssetManager::ResolveAssetPath(terrain->layerMaterials[i]),path))) {
+                        ||(!path.empty()&&util::path_util::SamePathText(asset::AssetManager::ResolveAssetPath(terrain->layerMaterials[i]),path))) {
                         excludedLayers.push_back(i);
                     }
                 }

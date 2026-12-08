@@ -6,7 +6,7 @@
 #include <Core/Util/AtomicFileReplace.hpp>
 #include "AtomicChunkFileWrite.hpp"
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -154,7 +154,7 @@ void ReportAtomicFailure(const std::string& path, const NativeAtomicChunkIo& io,
                          const detail::AtomicWriteResult& result)
 {
     const std::string target = path;
-    const std::string temporary = util::FileSystem::PathToUtf8(io.TemporaryPath());
+    const std::string temporary = util::path_util::ToUtf8(io.TemporaryPath());
     const auto report = [&](const char* stage, const detail::AtomicWriteError& error) {
         if (!error) {
             return;
@@ -209,7 +209,7 @@ bool ChunkFileWriter::WriteAtomically(const std::string& path, uint32_t contentK
         offset += m_chunks[i].bytes.size();
     }
 
-    NativeAtomicChunkIo io(util::FileSystem::PathFromUtf8(path));
+    NativeAtomicChunkIo io(util::path_util::FromUtf8(path));
     const auto result = detail::WriteAtomicChunkFile(io, [&](NativeAtomicChunkIo& output) {
         auto error = output.Write(&header, sizeof(header));
         if (!error) {
@@ -235,7 +235,7 @@ bool BinaryReader::OpenReplaceableChunkStream(const std::string& path)
     data.clear();
     pos = 0;
     bytesRead = 0;
-    const auto nativePath = util::FileSystem::PathFromUtf8(path);
+    const auto nativePath = util::path_util::FromUtf8(path);
     // リーダーは削除や名前変更を許可し、元のファイルへの直接書き込みを禁止する。置換後も開いていた元のファイルを読み続ける。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew FILE_SHARE_DELETE による名前変更の許可。
     const HANDLE file = ::CreateFileW(nativePath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,

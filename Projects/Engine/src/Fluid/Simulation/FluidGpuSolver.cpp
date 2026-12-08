@@ -14,7 +14,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -68,7 +68,7 @@ bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const flui
     for (std::size_t i = 0; i < KernelCount; ++i) {
         if (!m_kernels[i].IsValid()) {
             m_kernels[i] = resources.Shaders().Load(
-                util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kKernelPaths[i])));
+                util::path_util::ToUtf8(util::ResolveEngineAssetPath(kKernelPaths[i])));
         }
         if (!m_kernels[i].IsValid()) {
             outError = std::string("流体の Compute シェーダーを読み込めません: ") + kKernelPaths[i];

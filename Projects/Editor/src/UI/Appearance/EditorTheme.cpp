@@ -5,7 +5,9 @@
 
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Appearance/EditorIcons.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <imnodes.h>
 
@@ -28,15 +30,15 @@ constexpr float FONT_SIZE = 14.0f;
     // 現在ディレクトリから親方向へたどり FBZZ_Engine 直下の ThirdParty を探索する。
     constexpr const char* RELATIVE_FONT_PATH = "ThirdParty/ImGui/misc/fonts/Roboto-Medium.ttf";
 
-    std::filesystem::path current = util::FileSystem::GetCurrentDirectory();
+    std::filesystem::path current = util::dir_util::GetCurrentDirectory();
     if (current.empty()) {
         return {};
     }
 
     while (!current.empty()) {
         const std::filesystem::path candidate = current / RELATIVE_FONT_PATH;
-        if (util::FileSystem::Exists(candidate)) {
-            return util::FileSystem::PathToUtf8(candidate);
+        if (util::file_io::Exists(candidate)) {
+            return util::path_util::ToUtf8(candidate);
         }
 
         const std::filesystem::path parent = current.parent_path();
@@ -59,7 +61,7 @@ constexpr float FONT_SIZE = 14.0f;
     };
 
     for (const char* path : CANDIDATES) {
-        if (util::FileSystem::Exists(path)) {
+        if (util::file_io::Exists(path)) {
             return path;
         }
     }
@@ -77,7 +79,7 @@ constexpr float FONT_SIZE = 14.0f;
     };
 
     for (const char* path : CANDIDATES) {
-        if (util::FileSystem::Exists(path)) {
+        if (util::file_io::Exists(path)) {
             return path;
         }
     }
@@ -94,7 +96,7 @@ constexpr float FONT_SIZE = 14.0f;
     };
 
     for (const char* path : CANDIDATES) {
-        if (util::FileSystem::Exists(path)) {
+        if (util::file_io::Exists(path)) {
             return path;
         }
     }
@@ -109,7 +111,7 @@ constexpr float FONT_SIZE = 14.0f;
     };
 
     for (const char* path : CANDIDATES) {
-        if (util::FileSystem::Exists(path)) {
+        if (util::file_io::Exists(path)) {
             return path;
         }
     }

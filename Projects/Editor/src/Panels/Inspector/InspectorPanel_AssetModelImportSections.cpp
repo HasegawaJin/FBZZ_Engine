@@ -6,7 +6,7 @@
 #include "InspectorCommon.hpp"
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
@@ -279,7 +279,7 @@ void DrawModelApplyBar(EditorContext& ctx, ModelImportInspectorState& state, con
     if (dirty) {
         AssetDirtyRegistry::RegisterDraft(
             absPath,
-            util::FileSystem::GetFilename(absPath),
+            util::path_util::GetFilename(absPath),
             "MODEL META", modelDraft,
             [sourcePath](const FbxImportOptions& options) {
                 return FbxMetaSerializer::SaveOptions(sourcePath, options);

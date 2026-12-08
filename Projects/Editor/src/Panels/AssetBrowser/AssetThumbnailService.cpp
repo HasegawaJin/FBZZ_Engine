@@ -6,7 +6,7 @@
 #include <Editor/Panels/AssetBrowser/AssetPreviewPaths.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Panels/Preview/FontPreview.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -26,14 +26,14 @@ namespace assetthumbnail {
 std::filesystem::file_time_type ReadLastWriteTime(const std::string& path)
 {
     std::error_code ec;
-    const auto time = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), ec);
+    const auto time = std::filesystem::last_write_time(util::path_util::FromUtf8(path), ec);
     return ec ? std::filesystem::file_time_type{} : time;
 }
 
 std::string ToTextureLoadPath(const std::string& path, const std::string& projectRoot)
 {
-    const std::string normalized = util::FileSystem::NormalizePathSeparators(path);
-    const std::string normalizedRoot = util::FileSystem::NormalizePathSeparators(projectRoot);
+    const std::string normalized = util::path_util::NormalizePathSeparators(path);
+    const std::string normalizedRoot = util::path_util::NormalizePathSeparators(projectRoot);
 
     // .mat 内のテクスチャ参照は Assets/ 相対で保存されるため、
     // ResourceManager が読める実ファイルパスに変換してからサムネイルを読み込む。
@@ -89,8 +89,8 @@ void EvictOutsideFolder(Cache& cache, const std::string& normalizedFolder, rende
     std::vector<std::string> staleKeys;
     staleKeys.reserve(cache.size());
     for (const auto& [key, preview] : cache) {
-        const bool inFolder = util::FileSystem::IsChildPathText(
-            util::FileSystem::NormalizePathSeparators(key), normalizedFolder);
+        const bool inFolder = util::path_util::IsChildPathText(
+            util::path_util::NormalizePathSeparators(key), normalizedFolder);
         if (!inFolder) {
             staleKeys.push_back(key);
         }
@@ -243,9 +243,9 @@ void AssetThumbnailService::StartNextDecode(EditorContext& ctx)
         m_decodeJobPath = path;
         m_decodeJobTicket = it->second.ticket;
         m_decodeJobWriteTime = assetthumbnail::ReadLastWriteTime(path);
-        const auto diskPath = util::FileSystem::PathFromUtf8(assetthumbnail::ToTextureLoadPath(path, ctx.projectRoot));
+        const auto diskPath = util::path_util::FromUtf8(assetthumbnail::ToTextureLoadPath(path, ctx.projectRoot));
         m_decodeFuture = std::async(std::launch::async, [diskPath] {
-            const std::string extension = util::StringUtils::ToLower(util::FileSystem::PathToUtf8(diskPath.extension()));
+            const std::string extension = util::StringUtils::ToLower(util::path_util::ToUtf8(diskPath.extension()));
             if (asset::ClassifyAssetExtension(extension) == asset::AssetKind::Font) {
                 assetthumbnail::Image out;
                 std::error_code error;
@@ -258,7 +258,7 @@ void AssetThumbnailService::StartNextDecode(EditorContext& ctx)
                     return out;
                 }
                 FontPreviewImage font;
-                if (RasterizeFontPreview(util::FileSystem::PathToUtf8(diskPath), false, font)) {
+                if (RasterizeFontPreview(util::path_util::ToUtf8(diskPath), false, font)) {
                     out.width = out.sourceWidth = font.width;
                     out.height = out.sourceHeight = font.height;
                     out.rgba = std::move(font.rgba);
@@ -375,7 +375,7 @@ void AssetThumbnailService::ClearAll()
 void AssetThumbnailService::PruneForFolder(const std::string& currentFolder)
 {
     // フォルダー移動を繰り返すとキャッシュが無制限に増えるので、ディレクトリ更新のたびに表示中のフォルダー外を解放する。
-    const std::string normalizedFolder = util::FileSystem::NormalizePathSeparators(currentFolder);
+    const std::string normalizedFolder = util::path_util::NormalizePathSeparators(currentFolder);
     renderer::ResourceManager* const resources = m_resources;
     EvictOutsideFolder(m_caches.textures, normalizedFolder, resources);
     EvictOutsideFolder(m_caches.materials, normalizedFolder, resources);
@@ -389,7 +389,7 @@ void AssetThumbnailService::PruneForFolder(const std::string& currentFolder)
     EvictOutsideFolder(m_caches.models, normalizedFolder, resources);
     EvictOutsideFolder(m_caches.textureDescriptors, normalizedFolder, resources);
     m_accessLog.EraseIf([&](const std::string& key) {
-        return !util::FileSystem::IsChildPathText(util::FileSystem::NormalizePathSeparators(key), normalizedFolder);
+        return !util::path_util::IsChildPathText(util::path_util::NormalizePathSeparators(key), normalizedFolder);
     });
 
     // 失敗は「まだ書き込み途中」のことが多い。素材を一括で入れた直後はファイル監視が毎フレームここを呼ぶので、
@@ -461,8 +461,8 @@ void* AssetThumbnailService::TypeIconTextureId(assetthumbnail::Icon icon, float 
     if (!m_typeIconAttempted[index]) {
         m_typeIconAttempted[index] = true;
         const std::string name = std::string(assetthumbnail::IconName(icon)) + std::to_string(sizes[scaleIndex]) + ".png";
-        const auto root = util::FileSystem::PathFromUtf8(m_typeIconRoot);
-        auto source = util::FileSystem::PathFromUtf8(__FILE__);
+        const auto root = util::path_util::FromUtf8(m_typeIconRoot);
+        auto source = util::path_util::FromUtf8(__FILE__);
         for (int parent = 0; parent < 6; ++parent) {
             source = source.parent_path();
         }

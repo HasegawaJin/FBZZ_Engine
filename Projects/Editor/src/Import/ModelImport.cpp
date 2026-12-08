@@ -4,7 +4,7 @@
 /// @date    2026-11-03
 #include <Editor/Import/ModelImport.hpp>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <mutex>
 
@@ -30,8 +30,8 @@ ModelSettingsWriteResult SaveModelImportOptions(const std::string& path, const F
 ModelImportResult ImportModelSource(const std::string& path, const FbxImportOptions& options)
 {
     std::lock_guard lock(ImportMutex());
-    const std::filesystem::path source = util::FileSystem::PathFromUtf8(path);
-    const std::string output = util::FileSystem::PathToUtf8(source.parent_path() / source.stem());
+    const std::filesystem::path source = util::path_util::FromUtf8(path);
+    const std::string output = util::path_util::ToUtf8(source.parent_path() / source.stem());
     ModelImportResult result;
     result.imported = FbxImportTool::Import(path, output, path, options);
     if (result.imported) {

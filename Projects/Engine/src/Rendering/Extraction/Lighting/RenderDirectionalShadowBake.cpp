@@ -13,7 +13,7 @@
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/Features/Pipeline/Capture/DirectionalShadowBake.hpp>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
@@ -525,7 +525,7 @@ bool PreparePreset(renderer::IRenderer& renderer, renderer::ResourceManager& res
     }
     DirectionalBakeData data;
     const char* label = preset == 0 ? "day" : "evening";
-    const auto path = util::FileSystem::PathToUtf8(s_pending.directory / (s_pending.diskOwner + "-" + label + ".fzshadow"));
+    const auto path = util::path_util::ToUtf8(s_pending.directory / (s_pending.diskOwner + "-" + label + ".fzshadow"));
     bool fromDisk = ReadBake(path, key, expected, data);
     renderer::OwnedResource<renderer::TextureTag> texture;
     if (fromDisk) {

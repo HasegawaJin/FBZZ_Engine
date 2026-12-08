@@ -6,7 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <limits>
 
 namespace fbzz::tests {
@@ -139,10 +139,10 @@ TEST_F(ClothAssetTest, FailedSaveAndLoadPreservePreviousContent)
     EXPECT_FALSE(asset::SaveClothAssetToFile(path, cloth));
     ASSERT_TRUE(asset::LoadClothAssetFromFile(path, cloth));
     EXPECT_EQ(cloth.indices[0], 0u);
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "version = 99\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "version = 99\n"));
     EXPECT_FALSE(asset::LoadClothAssetFromFile(path, cloth));
     EXPECT_EQ(cloth.particles.size(), 4u);
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "version = 1\nparticles = [[0,0,0]]\nvertices=[]\nindices=[-1]\nrender_to_particle=[]\npins=[]\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "version = 1\nparticles = [[0,0,0]]\nvertices=[]\nindices=[-1]\nrender_to_particle=[]\npins=[]\n"));
     EXPECT_FALSE(asset::LoadClothAssetFromFile(path, cloth));
     EXPECT_EQ(cloth.particles.size(), 4u);
 }
@@ -234,11 +234,11 @@ TEST_F(ClothAssetTest, VersionOneStaticClothRemainsReadable)
     const auto path = temp.File("legacy.cloth").generic_string();
     ASSERT_TRUE(asset::SaveClothAssetToFile(path, cloth));
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, text));
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
     const auto version = text.find("version = 3");
     ASSERT_NE(version, std::string::npos);
     text.replace(version, 11, "version = 1");
-    ASSERT_TRUE(util::FileSystem::WriteText(path, text));
+    ASSERT_TRUE(util::file_io::WriteText(path, text));
     asset::ClothAsset loaded;
     ASSERT_TRUE(asset::LoadClothAssetFromFile(path, loaded));
     EXPECT_TRUE(loaded.skinWeights.empty());

@@ -11,7 +11,8 @@
 #include <Engine/Scene/World/WorldPartition.hpp>
 #include <Engine/Scene/Components/World/WorldPartitionComponent.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -68,21 +69,21 @@ bool ProjectAssetPath(const EditorContext& ctx, std::string reference, std::stri
     if (reference.starts_with("guid:")) {
         reference = asset::AssetManager::ResolveAssetPath(reference);
     }
-    auto path = util::FileSystem::PathFromUtf8(reference);
+    auto path = util::path_util::FromUtf8(reference);
     if (!path.is_absolute()) {
-        path = util::FileSystem::PathFromUtf8(ctx.projectRoot) / path;
+        path = util::path_util::FromUtf8(ctx.projectRoot) / path;
     }
     path = path.lexically_normal();
     std::error_code ec;
-    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), ec);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), ec);
     if (ec) {
         return false;
     }
     const auto resolved = std::filesystem::weakly_canonical(path, ec);
-    if (ec || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(resolved), util::FileSystem::PathToUtf8(root))) {
+    if (ec || !util::path_util::IsChildPathText(util::path_util::ToUtf8(resolved), util::path_util::ToUtf8(root))) {
         return false;
     }
-    absolute = util::FileSystem::PathToUtf8(resolved);
+    absolute = util::path_util::ToUtf8(resolved);
     return true;
 }
 
@@ -134,7 +135,7 @@ OpData PartitionData(EditorContext& ctx, const scene::GameObject& node, const Pa
     data.Set("maxCommitsPerUpdate", c.maxPublishesPerFrame);
     data.Set("streamInEditor", c.streamInEditor);
     std::string path, text, error; scene::WorldPartitionManifest manifest;
-    const bool saved = ProjectAssetPath(ctx, c.manifestPath, path) && util::FileSystem::ReadText(path, text)
+    const bool saved = ProjectAssetPath(ctx, c.manifestPath, path) && util::file_io::ReadText(path, text)
         && scene::DeserializeWorldPartitionManifest(text, manifest, error);
     data.Set("persisted", saved);
     data.Set("cells", static_cast<int>(saved ? manifest.cells.size() : 0));
@@ -204,7 +205,7 @@ OpResult ConfigureWorldCells(OpContext& context, const OpArgs& args)
         return OpResult::Err("BAD_ARG", error);
     }
     std::string path;
-    if (!ProjectAssetPath(ctx, after.manifestPath, path) || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension())) != asset::AssetKind::WorldCells) {
+    if (!ProjectAssetPath(ctx, after.manifestPath, path) || asset::ClassifyAssetExtension(util::path_util::ToUtf8(util::path_util::FromUtf8(path).extension())) != asset::AssetKind::WorldCells) {
         return OpResult::Err("BAD_PATH", "Manifest must be a .worldcells asset inside this project's Assets directory");
     }
     if (!created && ConfigKey(before) == ConfigKey(after)) {

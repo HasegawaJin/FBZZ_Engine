@@ -4,7 +4,7 @@
 /// @date    2026-05-31
 #include <Editor/BuildPipeline/BuildSettings.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
@@ -71,11 +71,11 @@ std::vector<std::string> BuildSettings::EnabledScenes() const
 std::filesystem::path BuildSettings::ResolveOutputPath(const std::string& projectRoot) const
 {
     // 絶対/相対パスどちらも受け付け、保存時は相対パスを優先する (別 PC へ移しても動くように)。
-    std::filesystem::path out = util::FileSystem::PathFromUtf8(outputDirectory);
+    std::filesystem::path out = util::path_util::FromUtf8(outputDirectory);
     if (out.is_absolute()) {
         return out;
     }
-    return util::FileSystem::PathFromUtf8(projectRoot) / out;
+    return util::path_util::FromUtf8(projectRoot) / out;
 }
 
 std::filesystem::path BuildSettings::ResolveIconPath(const std::string& projectRoot) const
@@ -83,11 +83,11 @@ std::filesystem::path BuildSettings::ResolveIconPath(const std::string& projectR
     if (iconPath.empty()) {
         return {};
     }
-    std::filesystem::path icon = util::FileSystem::PathFromUtf8(iconPath);
+    std::filesystem::path icon = util::path_util::FromUtf8(iconPath);
     if (icon.is_absolute()) {
         return icon;
     }
-    return util::FileSystem::PathFromUtf8(projectRoot) / icon;
+    return util::path_util::FromUtf8(projectRoot) / icon;
 }
 
 bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::string& outReason) const
@@ -109,7 +109,7 @@ bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::stri
 
     std::filesystem::path root;
     std::filesystem::path out;
-    if (!CanonicalPath(util::FileSystem::PathFromUtf8(projectRoot), root, outReason)
+    if (!CanonicalPath(util::path_util::FromUtf8(projectRoot), root, outReason)
         || !CanonicalPath(ResolveOutputPath(projectRoot), out, outReason)) {
         return false;
     }
@@ -122,12 +122,12 @@ bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::stri
 
     if (!out.has_relative_path()) {
         outReason = "Output Directory is a drive root: "
-                  + util::FileSystem::PathToUtf8(out);
+                  + util::path_util::ToUtf8(out);
         return false;
     }
     if (ContainsOrEquals(out, root)) {
         outReason = "Output Directory contains the project itself ("
-                  + util::FileSystem::PathToUtf8(out) + ") — committing the build would delete it.";
+                  + util::path_util::ToUtf8(out) + ") — committing the build would delete it.";
         return false;
     }
     for (const char* name : kProtectedDirs) {
@@ -193,7 +193,7 @@ bool BuildSettings::ValidateOutputPath(const std::string& projectRoot, std::stri
         if (!previousBuild) {
             outReason = "Output Directory is not empty and is not a previous build "
                         "(no game.manifest.toml): "
-                      + util::FileSystem::PathToUtf8(out)
+                      + util::path_util::ToUtf8(out)
                       + " — the build deletes it entirely. Pick an empty or dedicated folder.";
             return false;
         }

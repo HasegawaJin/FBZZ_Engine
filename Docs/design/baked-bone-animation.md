@@ -12,7 +12,7 @@
 
 ## 採用と互換性
 
-`.bba` は version / skeleton と clip の内容指紋 / サンプルレート / 全 mesh LOD の頂点半径 / node parent / inverse bind / checksum を持つ派生キャッシュ。little endian の長さを検証し、破損・旧内容・不一致は原本から作り直す。既存 FileSystem の atomic writer で `<Project>/Library/StreamCache/BoneBakes` に保存する。AssetManager の世代更新で CPU と GPU の共有キャッシュを失効する。FBX / `.anim` が正本であり、生成キャッシュは再 import の代わりにならない。プロジェクト外の基点では保存せずメモリ内だけを使う。
+`.bba` は version / skeleton と clip の内容指紋 / サンプルレート / 全 mesh LOD の頂点半径 / node parent / inverse bind / checksum を持つ派生キャッシュ。little endian の長さを検証し、破損・旧内容・不一致は原本から作り直す。既存 file_io の atomic writer で `<Project>/Library/StreamCache/BoneBakes` に保存する。AssetManager の世代更新で CPU と GPU の共有キャッシュを失効する。FBX / `.anim` が正本であり、生成キャッシュは再 import の代わりにならない。プロジェクト外の基点では保存せずメモリ内だけを使う。
 
 設定済みの Animator は asset load / Edit preparation の段階でベイクを準備する。原本更新後の最初の準備にはベイクの費用があるため、測定では cold preparation と定常再生を分ける。古い hash のディスクファイルは読まないが自動削除しない。
 

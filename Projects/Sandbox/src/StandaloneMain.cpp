@@ -8,7 +8,7 @@
 #include <Engine/Project/ProjectResolver.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Project/StandaloneProjectModule.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Application.hpp>
 #include <Engine/Core/Diagnostics/CrashHandler.hpp>
@@ -26,7 +26,7 @@ namespace fbzz::sandbox {
 namespace {
 
 using fbzz::util::StringUtils;
-using fbzz::util::FileSystem;
+namespace dir_util = fbzz::util::dir_util;
 
 /// @brief プロジェクトをゲームとして起動する。
 /// @param[in,out] app ウィンドウと描画を初期化し、ゲームループを実行するアプリケーション。
@@ -87,7 +87,7 @@ int Run()
     const LaunchProject& project = resolver.Get();
 
     // 作業ディレクトリを実行ファイルの隣へ移し、クラッシュレポートはプロジェクトのルートに置く。
-    SetCurrentDirectoryW(FileSystem::GetExecutableDirectory().wstring().c_str());
+    SetCurrentDirectoryW(dir_util::GetExecutableDirectory().wstring().c_str());
 
     const std::string crashAppName = StringUtils::PathToUtf8(project.root.filename());
     core::CrashHandler::Install(project.root, crashAppName);

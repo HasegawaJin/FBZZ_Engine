@@ -10,7 +10,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -48,14 +48,14 @@ constexpr std::chrono::milliseconds kPollInterval{ 500 };
 std::int64_t DiskStamp(const std::string& path)
 {
     std::error_code error;
-    const auto stamp = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), error);
+    const auto stamp = std::filesystem::last_write_time(util::path_util::FromUtf8(path), error);
     return error ? 0 : static_cast<std::int64_t>(stamp.time_since_epoch().count());
 }
 
 /// @note 同じファイルを «C:\a\b.fluid» と «c:/a/b.fluid» で持ち合っても 1 つに寄せる (Windows は大文字小文字を区別しない)。
 std::string RegistryKey(const std::string& path)
 {
-    std::string key = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).lexically_normal());
+    std::string key = util::path_util::ToUtf8(util::path_util::FromUtf8(path).lexically_normal());
     for (char& c : key) {
         if (c == '\\') {
             c = '/';

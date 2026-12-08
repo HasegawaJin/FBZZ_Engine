@@ -38,7 +38,6 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Terrain/TerrainPaintAsset.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
 #include <Graphics/Frame/View/Camera.hpp>

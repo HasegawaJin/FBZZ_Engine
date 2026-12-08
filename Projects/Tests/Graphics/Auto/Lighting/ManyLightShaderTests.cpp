@@ -18,7 +18,6 @@
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
-#include <Core/Util/FileSystem.hpp>
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <objbase.h>

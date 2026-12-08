@@ -15,7 +15,7 @@
 #include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <bit>
 #include <cctype>
@@ -62,7 +62,7 @@ bool PreviewPanel::DrawIconPreview(EditorContext& ctx, std::string_view assetPat
     if (!m_iconPreview.resolved) {
         m_iconPreview.resolved = true;
         IcoImage image;
-        if (DecodeIcoFile(util::FileSystem::PathFromUtf8(path), image, m_iconPreview.error) &&
+        if (DecodeIcoFile(util::path_util::FromUtf8(path), image, m_iconPreview.error) &&
             image.IsValid()) {
             m_iconPreview.width      = image.width;
             m_iconPreview.height     = image.height;

@@ -8,7 +8,7 @@
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <cmath>
 #include <string_view>
@@ -90,7 +90,7 @@ bool ResolveUIThemeStyle(const std::string& reference, UIThemeStyle& out)
     }
     const std::string absolute = AssetManager::ResolveAssetPath(reference);
     // 再読込に失敗すると最後に正常だった値がレジストリに残る。ファイルが削除済みの場合はインラインの代替値を選ぶ。
-    if (absolute.empty() || !util::FileSystem::Exists(absolute)) {
+    if (absolute.empty() || !util::file_io::Exists(absolute)) {
         return false;
     }
     const auto* theme = TryAsExactDataAsset<UIThemeAsset>(DataAssetRegistry::Resolve(reference));

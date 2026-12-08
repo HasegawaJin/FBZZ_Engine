@@ -7,7 +7,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Prefab/PrefabEditSession.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <filesystem>
@@ -25,7 +25,7 @@ protected:
         AttachScene();
         Context().activeScene = AttachedScene();
         Context().editScene = AttachedScene();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
         Context().currentScenePath = "Assets/Scenes/Main.scene";
         Context().sceneDirty = true;
         editor::PrefabEditHooks hooks;
@@ -54,7 +54,7 @@ protected:
         auto prefabScene = std::make_unique<scene::Scene>();
         prefabScene->CreateGameObject(rootName);
         const auto roots = PrefabEditSession::CollectRoots(*prefabScene);
-        EXPECT_TRUE(editor::PrefabSerializer::SaveSelection(*prefabScene, roots, util::FileSystem::PathToUtf8(disk)));
+        EXPECT_TRUE(editor::PrefabSerializer::SaveSelection(*prefabScene, roots, util::path_util::ToUtf8(disk)));
         return relative;
     }
     PrefabEditSession m_session; ///< 検査対象の Prefab 編集セッション。

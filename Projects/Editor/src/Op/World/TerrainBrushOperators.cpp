@@ -15,7 +15,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 
@@ -598,7 +598,7 @@ void RegisterSetLayerMaterialOperator(OperatorRegistry& registry)
             std::filesystem::path resolved;
             std::string relative;
             if (!ResolveProjectFile(ctx, materialPath, resolved, relative)
-                || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Material) {
+                || asset::ClassifyAssetExtension(util::path_util::ToUtf8(resolved.extension())) != asset::AssetKind::Material) {
                 return OpResult::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
             }
             std::error_code ec;

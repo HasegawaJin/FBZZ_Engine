@@ -11,7 +11,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 
 namespace fbzz::asset::texturecache {
@@ -115,7 +115,7 @@ renderer::DecodedTextureRGBA8 SelectQuality(const renderer::DecodedTextureRGBA8&
 bool BakeDistributionTexture(const std::string& sourcePath, std::string& outError,
                              const std::string& settingsSourcePath)
 {
-    const auto path = util::FileSystem::PathFromUtf8(sourcePath);
+    const auto path = util::path_util::FromUtf8(sourcePath);
     auto extension = path.extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(),
         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

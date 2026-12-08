@@ -5,7 +5,8 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
@@ -79,12 +80,12 @@ bool MakeEntry(const std::filesystem::path& absolutePath,
                AssetSearchEntry& out)
 {
     const std::string extension = util::StringUtils::ToLower(
-        util::FileSystem::PathToUtf8(absolutePath.extension()));
+        util::path_util::ToUtf8(absolutePath.extension()));
     if (ExcludedExtensions().contains(extension)) {
         return false;
     }
 
-    const std::string filename = util::FileSystem::PathToUtf8(absolutePath.filename());
+    const std::string filename = util::path_util::ToUtf8(absolutePath.filename());
     // ドット始まりは隠しファイル扱いで索引しない (.gitignore / .fbzz_proj 等)。.fbzz_proj はプロジェクトファイルでアセットスロットへの割り当て対象になり得ないため同様に除く。
     if (!filename.empty() && filename[0] == '.') {
         return false;
@@ -93,9 +94,9 @@ bool MakeEntry(const std::filesystem::path& absolutePath,
     std::error_code error;
     const std::filesystem::path relative = std::filesystem::relative(absolutePath, root, error);
 
-    out.absolutePath = util::FileSystem::PathToUtf8(absolutePath);
+    out.absolutePath = util::path_util::ToUtf8(absolutePath);
     out.relativePath = error ? out.absolutePath
-                             : NormalizeSlashes(util::FileSystem::PathToUtf8(relative));
+                             : NormalizeSlashes(util::path_util::ToUtf8(relative));
     out.filename  = filename;
     out.extension = extension;
     return true;
@@ -167,8 +168,8 @@ void AssetSearch::Rebuild()
     }
 
     namespace fs = std::filesystem;
-    const fs::path root = util::FileSystem::PathFromUtf8(context.projectRoot);
-    if (!util::FileSystem::Exists(root)) {
+    const fs::path root = util::path_util::FromUtf8(context.projectRoot);
+    if (!util::file_io::Exists(root)) {
         return;
     }
 
@@ -193,7 +194,7 @@ void AssetSearch::Rebuild()
         const fs::directory_entry& entry = *iterator;
 
         if (entry.is_directory(error)) {
-            const std::string name = util::FileSystem::PathToUtf8(entry.path().filename());
+            const std::string name = util::path_util::ToUtf8(entry.path().filename());
             // 除外ディレクトリはその配下ごと降りない: 中へ入ってから弾くと build/ 以下の数万ファイルを走査するコストを払うことになる。
             if (ExcludedDirectories().contains(name) || (!name.empty() && name[0] == '.')) {
                 iterator.disable_recursion_pending();
@@ -241,7 +242,7 @@ void AssetSearch::ApplyFileEvents(std::span<const AssetFileWatcher::FileEvent> e
     }
 
     namespace fs = std::filesystem;
-    const fs::path root = util::FileSystem::PathFromUtf8(context.projectRoot);
+    const fs::path root = util::path_util::FromUtf8(context.projectRoot);
 
     // 監視は Assets/ を起点にしているため、イベントの相対パスもそこからになる。
     // 索引はプロジェクトルート基準なので、突き合わせは絶対パスで行う。
@@ -255,14 +256,14 @@ void AssetSearch::ApplyFileEvents(std::span<const AssetFileWatcher::FileEvent> e
     const auto watcherRoot = [&]() -> fs::path {
         // AssetFileWatcher は Assets/ を監視する。相対パスの起点を合わせる。
         const fs::path assets = asset::ProjectAssetsDirPath(root);
-        return util::FileSystem::Exists(assets) ? assets : root;
+        return util::file_io::Exists(assets) ? assets : root;
     }();
 
     bool dirty = false;
 
     for (const AssetFileWatcher::FileEvent& event : events) {
-        const fs::path absolute = watcherRoot / util::FileSystem::PathFromUtf8(event.path);
-        const std::string absoluteUtf8 = util::FileSystem::PathToUtf8(absolute);
+        const fs::path absolute = watcherRoot / util::path_util::FromUtf8(event.path);
+        const std::string absoluteUtf8 = util::path_util::ToUtf8(absolute);
 
         switch (event.type) {
         case AssetFileWatcher::EventType::Removed: {
@@ -276,8 +277,8 @@ void AssetSearch::ApplyFileEvents(std::span<const AssetFileWatcher::FileEvent> e
         case AssetFileWatcher::EventType::Renamed: {
             if (!event.oldPath.empty()) {
                 const fs::path oldAbsolute = watcherRoot
-                    / util::FileSystem::PathFromUtf8(event.oldPath);
-                const auto it = findEntry(util::FileSystem::PathToUtf8(oldAbsolute));
+                    / util::path_util::FromUtf8(event.oldPath);
+                const auto it = findEntry(util::path_util::ToUtf8(oldAbsolute));
                 if (it != context.entries.end()) {
                     context.entries.erase(it);
                     dirty = true;

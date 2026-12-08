@@ -5,6 +5,9 @@
 #include "AssetBrowserCommon.hpp"
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <filesystem>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -14,16 +17,16 @@ namespace {
 /// @note エクスプローラーからの取り込みで既存アセットを黙って上書きしないよう、Unity 同様に採番する。
 std::filesystem::path MakeUniqueDestPath(const std::filesystem::path& desired)
 {
-    if (!util::FileSystem::Exists(desired)) {
+    if (!util::file_io::Exists(desired)) {
         return desired;
     }
     const std::filesystem::path dir  = desired.parent_path();
-    const std::string           stem = util::FileSystem::PathToUtf8(desired.stem());
-    const std::string           ext  = util::FileSystem::PathToUtf8(desired.extension());
+    const std::string           stem = util::path_util::ToUtf8(desired.stem());
+    const std::string           ext  = util::path_util::ToUtf8(desired.extension());
     for (int i = 1; i < 10000; ++i) {
         const std::filesystem::path candidate =
             dir / (stem + " (" + std::to_string(i) + ")" + ext);
-        if (!util::FileSystem::Exists(candidate)) {
+        if (!util::file_io::Exists(candidate)) {
             return candidate;
         }
     }
@@ -97,42 +100,42 @@ void AssetBrowserPanel::CopyExternalFilesInto(
     namespace fs = std::filesystem;
     // 取り込み先が無効ならルートへフォールバック。
     const std::string destUtf8 =
-        util::FileSystem::IsDirectory(destDirUtf8) ? destDirUtf8 : m_rootPath;
-    const fs::path destDir = util::FileSystem::PathFromUtf8(destUtf8);
+        util::dir_util::IsDirectory(destDirUtf8) ? destDirUtf8 : m_rootPath;
+    const fs::path destDir = util::path_util::FromUtf8(destUtf8);
 
     int  copiedCount = 0;
     bool anyCopied = false;
     for (const std::string& src : sources) {
-        if (!util::FileSystem::Exists(src)) {
+        if (!util::file_io::Exists(src)) {
             continue;
         }
         // 既に Assets 配下にあるものはコピーしない (自分自身への複製を防ぐ)。
-        if (util::FileSystem::IsChildPathText(src, m_rootPath)) {
+        if (util::path_util::IsChildPathText(src, m_rootPath)) {
             continue;
         }
 
-        const fs::path srcPath = util::FileSystem::PathFromUtf8(src);
+        const fs::path srcPath = util::path_util::FromUtf8(src);
         const fs::path dest    = MakeUniqueDestPath(destDir / srcPath.filename());
 
-        const bool ok = util::FileSystem::IsDirectory(src)
-            ? util::FileSystem::CopyDirectoryRecursive(srcPath, dest, false)
-            : util::FileSystem::CopyFile(srcPath, dest, false);
+        const bool ok = util::dir_util::IsDirectory(src)
+            ? util::dir_util::CopyDirectoryRecursive(srcPath, dest, false)
+            : util::file_io::CopyFile(srcPath, dest, false);
 
         if (ok) {
             anyCopied = true;
             ++copiedCount;
             FBZZ_LOG_INFO("Imported dropped asset: %s -> %s",
                           src.c_str(),
-                          util::FileSystem::PathToUtf8(dest).c_str());
+                          util::path_util::ToUtf8(dest).c_str());
         } else {
             FBZZ_LOG_WARN("Failed to import dropped asset: %s", src.c_str());
-            Toast::Error("Import failed: " + util::FileSystem::GetFilename(src));
+            Toast::Error("Import failed: " + util::path_util::GetFilename(src));
         }
     }
 
     // ウォッチャーが Added を拾ってインポート設定モーダルを自動表示するが、 表示中フォルダのグリッドは即座に反映されるよう明示的に更新する。
     if (anyCopied) {
-        const std::string where = util::FileSystem::GetFilename(destUtf8);
+        const std::string where = util::path_util::GetFilename(destUtf8);
         Toast::Success(std::to_string(copiedCount) +
                        (copiedCount == 1 ? " asset imported" : " assets imported") +
                        (where.empty() ? "" : "  \xE2\x86\x92 " + where));

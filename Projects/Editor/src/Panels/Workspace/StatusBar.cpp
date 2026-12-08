@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <cstdio>
 #include <cmath>
@@ -233,7 +233,7 @@ void StatusBar::Draw(EditorContext& ctx, bool* assetBrowserVisible, bool* consol
     // シーン未保存の橙ドットと未保存アセット件数を集約する。
     const std::string sceneName = ctx.currentScenePath.empty()
         ? "Untitled"
-        : util::FileSystem::GetFilename(ctx.currentScenePath);
+        : util::path_util::GetFilename(ctx.currentScenePath);
     ImGui::Text("Scene: %s", sceneName.c_str());
     // Play 中に LoadScene で移った先は「今走っているシーン」であって編集対象ではない。
     // 名前を並べておかないと、遷移したこと自体が画面のどこにも出ない。

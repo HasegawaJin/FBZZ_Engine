@@ -10,7 +10,9 @@
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <charconv>
 #include <filesystem>
 namespace fbzz::editor {
@@ -43,7 +45,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
             } else {
                 const auto& pipeline = service->Pipeline();
                 const auto& exe = pipeline.GetOutputExePath();
-                if (pipeline.GetState() != BuildPipeline::State::Done || !util::FileSystem::Exists(exe)) {
+                if (pipeline.GetState() != BuildPipeline::State::Done || !util::file_io::Exists(exe)) {
                     return OpResult::Err("NO_PACKAGE", "実行可能な配布がありません。");
                 }
                 if (!StandaloneLauncher::LaunchExe(exe, "")) {
@@ -167,15 +169,15 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
             if (save) {
                 const auto name = args.GetString("name", "McpRenderPlan.txt");
                 if (context.ctx.projectRoot.empty() || name.empty() || name.size() > 128 || name.find_first_of("/\\:*?\"<>|") != std::string::npos || name.find('\0') != std::string::npos
-                    || util::FileSystem::PathFromUtf8(name).extension() != ".txt") {
+                    || util::path_util::FromUtf8(name).extension() != ".txt") {
                     return OpResult::Err("BAD_ARG", "nameは.txtファイル名です。");
                 }
-                const auto directory = util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / "Artifacts/RenderGraph";
-                const auto path = directory / util::FileSystem::PathFromUtf8(name);
-                if (!util::FileSystem::EnsureDirectory(directory) || !util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(path), text)) {
+                const auto directory = util::path_util::FromUtf8(context.ctx.projectRoot) / "Artifacts/RenderGraph";
+                const auto path = directory / util::path_util::FromUtf8(name);
+                if (!util::dir_util::EnsureDirectory(directory) || !util::file_io::WriteTextAtomic(util::path_util::ToUtf8(path), text)) {
                     return OpResult::Err("SAVE_FAILED", "描画計画を保存できません。");
                 }
-                data.Set("path", OpData(util::FileSystem::PathToUtf8(path)));
+                data.Set("path", OpData(util::path_util::ToUtf8(path)));
             }
             return OpResult::Data(std::move(data));
         }; registry.Register(std::move(op));

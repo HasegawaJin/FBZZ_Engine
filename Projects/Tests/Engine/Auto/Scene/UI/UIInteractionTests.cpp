@@ -15,7 +15,7 @@
 #include <Engine/Scene/Systems/UI/UIInteraction.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Scene/UI/UIPointer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <array>
@@ -84,7 +84,7 @@ TEST_F(UIInteractionTest, TextMetricsResolveWithoutPageTexturesAndDefineTheInter
     testkit::TempDir temp("ui-cpu-font");
     ASSERT_TRUE(temp.IsValid());
     const auto base = temp.File("Metrics").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(base + ".fnt",
+    ASSERT_TRUE(util::file_io::WriteText(base + ".fnt",
         "info face=\"Test\" size=20\ncommon lineHeight=20 base=15 scaleW=32 scaleH=32 pages=1\n"
         "page id=0 file=\"Missing.png\"\nchars count=2\n"
         "char id=65 x=0 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=8 page=0 chnl=15\n"
@@ -128,7 +128,7 @@ TEST_F(UIInteractionTest, DrawsFilledImageThenTextBeforeAndAfterResourceReset)
     testkit::TempDir temp("ui-render-font");
     ASSERT_TRUE(temp.IsValid());
     const auto fontBasePath = temp.File("Font").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(fontBasePath + ".fnt",
+    ASSERT_TRUE(util::file_io::WriteText(fontBasePath + ".fnt",
         "info face=\"Test\" size=20\ncommon lineHeight=20 base=15 scaleW=32 scaleH=32 pages=1\n"
         "page id=0 file=\"Glyphs.png\"\nchars count=1\n"
         "char id=65 x=0 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=8 page=0 chnl=15\n"));

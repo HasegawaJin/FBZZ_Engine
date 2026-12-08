@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include <Editor/Script/Managed/ManagedSdkBinding.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <array>
 #include <fstream>
@@ -78,8 +79,8 @@ bool ValidHash(const std::string& hash)
 bool ValidateSdk(const ManagedSdkBinding& binding, const std::filesystem::path& executable, std::string& reason)
 {
     std::string text; const auto path = binding.root / "fbzz-sdk.toml";
-    if (!util::FileSystem::ReadText(path, text)) {
-        return Fail(reason, "SDK manifest unavailable: " + util::FileSystem::PathToUtf8(path));
+    if (!util::file_io::ReadText(path, text)) {
+        return Fail(reason, "SDK manifest unavailable: " + util::path_util::ToUtf8(path));
     }
     const auto parsed = toml::parse(text);
     if (!parsed || parsed.table()["sdk"]["schema"].value_or(0) != 2) {
@@ -97,12 +98,12 @@ bool ValidateSdk(const ManagedSdkBinding& binding, const std::filesystem::path& 
     const auto check = [&](const std::string& relative) {
         const auto expected = files[relative].value_or(std::string{});
         std::string actual;
-        if (!ValidHash(expected) || !Hash(binding.root / util::FileSystem::PathFromUtf8(relative), actual) || actual != expected) {
+        if (!ValidHash(expected) || !Hash(binding.root / util::path_util::FromUtf8(relative), actual) || actual != expected) {
             return Fail(reason, "SDK managed publication mismatch: " + relative);
         }
         return true;
     };
-    if (!Equal(executable, Canonical(binding.root / util::FileSystem::PathFromUtf8(editorPrefix + "FBZZEditor.exe")))) {
+    if (!Equal(executable, Canonical(binding.root / util::path_util::FromUtf8(editorPrefix + "FBZZEditor.exe")))) {
         return Fail(reason, "SDK executable does not match its published layout");
     }
     if (!check(editorPrefix + "FBZZEditor.exe")) {
@@ -228,14 +229,14 @@ bool ResolveProjectManagedSdkBinding(const std::filesystem::path& executable, co
     std::filesystem::path explicitRoot = environmentRoot;
     if (explicitRoot.empty()) {
         std::string text;
-        if (util::FileSystem::ReadText(project / ".fbzz_proj", text)) {
+        if (util::file_io::ReadText(project / ".fbzz_proj", text)) {
             const auto parsed = toml::parse(text);
             if (!parsed) {
                 return Fail(diagnostic, "Project metadata is invalid");
             }
             const std::string value = parsed.table()["engine"]["sdk_root"].value_or(parsed.table()["engine"]["root"].value_or(std::string{}));
             if (!value.starts_with("{{")) {
-                explicitRoot = util::FileSystem::PathFromUtf8(value);
+                explicitRoot = util::path_util::FromUtf8(value);
             }
         }
     }

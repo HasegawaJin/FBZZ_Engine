@@ -18,7 +18,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui_internal.h>
 #include <algorithm>
 #include <charconv>
@@ -922,7 +922,7 @@ bool ManagedSettingsReflector::DrawTypedAssetReference(ImGuiReflector& ui, const
     bool accepted = path.empty();
     if (!path.empty()) {
         std::string absolute = path;
-        if (!util::FileSystem::PathFromUtf8(path).is_absolute()) {
+        if (!util::path_util::FromUtf8(path).is_absolute()) {
             absolute = asset::AssetDatabase::ProjectRoot() + path;
         }
         accepted = assetKind == 0 ? asset::AssetManager::Load<asset::MaterialAsset>(absolute).IsValid()

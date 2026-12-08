@@ -13,7 +13,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <chrono>
@@ -67,13 +68,13 @@ std::chrono::steady_clock::time_point s_bakeStarted;
 
 std::string FileNameOf(const std::string& path)
 {
-    return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).filename());
+    return util::path_util::ToUtf8(util::path_util::FromUtf8(path).filename());
 }
 
 std::filesystem::file_time_type FileStamp(const std::string& path)
 {
     std::error_code error;
-    const auto stamp = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), error);
+    const auto stamp = std::filesystem::last_write_time(util::path_util::FromUtf8(path), error);
     return error ? std::filesystem::file_time_type{} : stamp;
 }
 
@@ -173,11 +174,11 @@ void RefreshSiblingOutputs()
     s_state.outputs.clear();
 
     const std::string base =
-        util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(s_state.path).replace_extension());
+        util::path_util::ToUtf8(util::path_util::FromUtf8(s_state.path).replace_extension());
     const auto addFirst = [&base](const char* label, std::initializer_list<const char*> suffixes) {
         for (const char* suffix : suffixes) {
             std::string candidate = base + suffix;
-            if (util::FileSystem::Exists(candidate)) {
+            if (util::file_io::Exists(candidate)) {
                 s_state.outputs.emplace_back(label, std::move(candidate));
                 return;
             }
@@ -190,7 +191,7 @@ void RefreshSiblingOutputs()
     addFirst("6-way -", { "_6wayN.dds", "_6wayN.png" });
     addFirst("Vector Field", { "_Velocity.png" });
     addFirst("VFX", { ".vfx" });
-    if (std::string material = SiblingMaterialPath(s_state.path); util::FileSystem::Exists(material)) {
+    if (std::string material = SiblingMaterialPath(s_state.path); util::file_io::Exists(material)) {
         s_state.outputs.emplace_back("Material", std::move(material));
     }
 }

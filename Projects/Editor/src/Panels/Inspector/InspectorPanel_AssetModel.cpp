@@ -59,7 +59,8 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -84,11 +85,11 @@ namespace fbzz::editor {
 void InspectorPanel::DrawModelSourceAssetInspector(EditorContext& ctx, const std::string& absPath, const std::string& ext)
 {
     namespace fs = std::filesystem;
-    const fs::path    p         = util::FileSystem::PathFromUtf8(absPath);
-    const std::string stem      = util::FileSystem::PathToUtf8(p.stem());
+    const fs::path    p         = util::path_util::FromUtf8(absPath);
+    const std::string stem      = util::path_util::ToUtf8(p.stem());
     // 物理 .fzasset は Library/Baked に隔離されているため、論理パスの解決を通して確認する。
-    const bool imported = util::FileSystem::Exists(
-        asset::AssetManager::ResolveAssetPath(util::FileSystem::PathToUtf8(
+    const bool imported = util::file_io::Exists(
+        asset::AssetManager::ResolveAssetPath(util::path_util::ToUtf8(
             p.parent_path() / p.stem() / (stem + asset::FZASSET_EXTENSION))));
 
     ImGui::TextDisabled("Type: 3D Model Source (%s)", ext.c_str());
@@ -198,19 +199,19 @@ void InspectorPanel::DrawBakedModelAssetInspector(EditorContext& ctx, const std:
     ImGui::Separator();
     {
         namespace fs = std::filesystem;
-        const fs::path modelPath = util::FileSystem::PathFromUtf8(absPath);
-        const std::string stem   = util::FileSystem::PathToUtf8(modelPath.stem());
+        const fs::path modelPath = util::path_util::FromUtf8(absPath);
+        const std::string stem   = util::path_util::ToUtf8(modelPath.stem());
         const fs::path parentDir = modelPath.parent_path();
         std::string fbxCandidate;
         for (const auto* fbxExt : {".fbx", ".FBX", ".obj", ".OBJ", ".gltf", ".GLTF", ".glb", ".GLB"}) {
             const fs::path c = parentDir / (stem + fbxExt);
-            if (util::FileSystem::Exists(c)) {
-                fbxCandidate = util::FileSystem::PathToUtf8(c);
+            if (util::file_io::Exists(c)) {
+                fbxCandidate = util::path_util::ToUtf8(c);
                 break;
             }
             const fs::path cp = parentDir.parent_path() / (stem + fbxExt);
-            if (util::FileSystem::Exists(cp)) {
-                fbxCandidate = util::FileSystem::PathToUtf8(cp);
+            if (util::file_io::Exists(cp)) {
+                fbxCandidate = util::path_util::ToUtf8(cp);
                 break;
             }
         }
@@ -218,7 +219,7 @@ void InspectorPanel::DrawBakedModelAssetInspector(EditorContext& ctx, const std:
             ImGui::TextDisabled("Source: (not found)");
         } else {
             const std::string label =
-                "Reimport from " + util::FileSystem::GetFilename(fbxCandidate);
+                "Reimport from " + util::path_util::GetFilename(fbxCandidate);
             if (ImGui::Button(label.c_str())) {
                 ctx.requests.Post(request::OpenImportModal{ fbxCandidate });
             }

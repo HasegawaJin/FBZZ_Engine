@@ -8,7 +8,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/Model/Model.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <sstream>
@@ -262,7 +262,7 @@ bool SaveAnimatorControllerAsset(const std::string& path,
 
     std::ostringstream stream;
     stream << root;
-    return util::FileSystem::WriteTextAtomic(
+    return util::file_io::WriteTextAtomic(
         AssetManager::ResolveAssetPath(path), stream.str());
 }
 
@@ -270,7 +270,7 @@ bool LoadAnimatorControllerAsset(const std::string& path,
                                  AnimatorControllerAsset& outAsset)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(
+    if (!util::file_io::ReadText(
             AssetManager::ResolveAssetPath(path), text)) {
         return false;
     }

@@ -11,7 +11,7 @@
 #include "Engine/Core/Platform/Cursor.hpp"
 #include <Core/Logger/Logger.hpp>
 #include "Engine/Input/Input.hpp"
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include "LockedMouseMotion.hpp"
 #include "WindowClientCursor.hpp"
 
@@ -209,7 +209,7 @@ namespace
                 }
                 std::wstring wpath(len, L'\0');
                 DragQueryFileW(hdrop, i, wpath.data(), len + 1);
-                paths.push_back(fbzz::util::FileSystem::PathToUtf8(std::filesystem::path(wpath)));
+                paths.push_back(fbzz::util::path_util::ToUtf8(std::filesystem::path(wpath)));
             }
             GlobalUnlock(stg.hGlobal);
         }

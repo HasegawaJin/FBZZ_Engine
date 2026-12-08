@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #include "AnimationWorkTrace.hpp"
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
 #include <Engine/Core/Timing/Time.hpp>
@@ -118,7 +118,7 @@ void WriteAnimationCpuCapture(AnimationWorkCapture& capture)
         // CPU 側の計測であり、GPU 転送バイト数やベイク・キャッシュ再生で評価されたボーン数は含めない。
         text << ",0,,0,\n";
     }
-    if (!util::FileSystem::WriteTextAtomic(capture.path + ".cpu.csv", text.str()))
+    if (!util::file_io::WriteTextAtomic(capture.path + ".cpu.csv", text.str()))
         FBZZ_LOG_WARN("AnimationWorkTrace: unable to save completed CPU capture");
     std::ostringstream metadata;
     metadata << "samples=" << capture.cpuCount << "\nwarmed=" << capture.warmed
@@ -138,7 +138,7 @@ void WriteAnimationCpuCapture(AnimationWorkCapture& capture)
                 "\nnearPromotionAvailable=0\nresetHistoryCountersAvailable=0\ninterpolationWorkAvailable=0"
                 "\nsourceIdentityIncompleteRowsExcludedFromCpuGpuAndSkinJoins=1\n";
     metadata << AnimationPhaseDistributionConditions();
-    util::FileSystem::WriteTextAtomic(capture.path + ".conditions.txt", metadata.str());
+    util::file_io::WriteTextAtomic(capture.path + ".conditions.txt", metadata.str());
     capture.cpuWritten = true;
 }
 void WriteAnimationGpuCapture(AnimationWorkCapture& capture)
@@ -152,7 +152,7 @@ void WriteAnimationGpuCapture(AnimationWorkCapture& capture)
              << ',' << row.sourceResourceEpoch << ',' << row.viewId << ',' << row.milliseconds
              << ',' << row.complete << ',' << row.dropped << ',' << row.part << '\n';
     }
-    if (!util::FileSystem::WriteTextAtomic(capture.path + ".gpu.csv", text.str()))
+    if (!util::file_io::WriteTextAtomic(capture.path + ".gpu.csv", text.str()))
         FBZZ_LOG_WARN("AnimationWorkTrace: unable to save completed GPU capture");
     capture.gpuWritten = true;
 }
@@ -453,7 +453,7 @@ void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
         text<<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
             <<','<<entry.sourceLookupNonNullBasePathSlots<<','<<entry.sourceLookupNonNullMorphPathSlots<<','<<entry.sourceLookupNullSlots
             <<','<<entry.sourceNativeVersionZeroSlots<<','<<entry.boneBakeQueuedReplayRows<<'\n';}
-    if(!util::FileSystem::WriteTextAtomic(capture.path+".skin-cpu.csv",text.str()))FBZZ_LOG_WARN("AnimationWorkTrace: unable to save skinning CPU capture");
+    if(!util::file_io::WriteTextAtomic(capture.path+".skin-cpu.csv",text.str()))FBZZ_LOG_WARN("AnimationWorkTrace: unable to save skinning CPU capture");
 }
 namespace animation_actor_detail {
 struct ActorFrameRow {
@@ -568,8 +568,8 @@ void WriteActorCapture(animation_actor_detail::ActorCapture& c)
             <<','<<f.refreshActors<<','<<f.heldActors<<','<<f.dueActors<<','<<f.forcedRefreshActors<<','<<f.sameDesiredAvailable<<','<<f.sameDesiredActors
             <<','<<f.consecutiveHeldAvailable<<','<<f.consecutiveHeldActors<<','<<f.heldSameDesiredActors<<','<<f.compareArgumentBytes<<",0,,0\n";
     }
-    const bool actorsSaved=util::FileSystem::WriteTextAtomic(c.path+".actor.csv",actors.str());
-    const bool framesSaved=util::FileSystem::WriteTextAtomic(c.path+".frame.csv",frames.str());
+    const bool actorsSaved=util::file_io::WriteTextAtomic(c.path+".actor.csv",actors.str());
+    const bool framesSaved=util::file_io::WriteTextAtomic(c.path+".frame.csv",frames.str());
     const bool complete=c.sampleCount==c.samples && !c.pendingOverflow && !c.actorOverflow && !c.historyOverflow
         && !c.duplicateFrames && !c.rejectedOverlapFrames.load() && !c.incompleteActors && !c.incompleteFrames && actorsSaved && framesSaved;
     std::ostringstream summary;
@@ -586,7 +586,7 @@ void WriteActorCapture(animation_actor_detail::ActorCapture& c)
         <<",\"actorCsvSaved\":"<<(actorsSaved?"true":"false")<<",\"frameCsvSaved\":"<<(framesSaved?"true":"false")
         <<",\"actualNativeSkipAvailable\":false,\"actualNativeSkip\":null,\"nativePublicationProofAvailable\":false"
            ",\"actualGpuBytesAvailable\":false,\"actualGpuBytes\":null,\"comparisonTimingAvailable\":false,\"actorRowCoverage\":\"active enabled animators; other loop entries have frame exclusion counts\",\"heldSuffixUnit\":\"unique contiguous animation updates\"\n}\n";
-    if(!util::FileSystem::WriteTextAtomic(c.path+".summary.json",summary.str()) || !actorsSaved || !framesSaved)
+    if(!util::file_io::WriteTextAtomic(c.path+".summary.json",summary.str()) || !actorsSaved || !framesSaved)
         FBZZ_LOG_WARN("AnimationActorTrace: unable to save complete actor diagnostic capture");
     c.written=true;
 }

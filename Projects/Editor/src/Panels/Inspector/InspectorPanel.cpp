@@ -33,6 +33,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <imgui_internal.h>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -325,7 +326,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
             ImGui::TextDisabled("Locked: %s", go->name.c_str());
         } else if (wasLocked && assetLocked) {
             ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x);
-            const std::string lockedAssetName = util::FileSystem::GetFilename(m_inspectedAssetPath);
+            const std::string lockedAssetName = util::path_util::GetFilename(m_inspectedAssetPath);
             ImGui::TextDisabled("Locked: %s", lockedAssetName.c_str());
         }
     }
@@ -422,7 +423,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         const std::string displayPath = !diskPath.empty() ? diskPath
             : (!pathHint.empty() ? pathHint : (asset::AssetDatabase::IsGuidRef(go->prefabAssetPath)
                 ? "Missing Prefab" : go->prefabAssetPath));
-        const std::string displayName = util::FileSystem::GetFilename(displayPath);
+        const std::string displayName = util::path_util::GetFilename(displayPath);
         const auto revertWithUndo = [&](const PrefabOverrideSet* kept = nullptr) {
             const scene::EntityID entity = go->GetID();
             bool reverted = false;

@@ -8,7 +8,9 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Project/EditorSettings.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -64,10 +66,10 @@ protected:
         m_request.project = m_temp.Path() / L"Project With Spaces";
         m_request.scene = m_request.project / L"Assets" / L"Scenes" / L"Current Scene.scene";
         m_request.log = m_request.project / L"Library" / L"StandalonePlay" / L"session.log";
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_request.scene.parent_path()));
-        ASSERT_TRUE(util::FileSystem::WriteText(m_request.executable, "process seam executable"));
-        ASSERT_TRUE(util::FileSystem::WriteText(m_request.project / L".fbzz_proj", "project fixture"));
-        ASSERT_TRUE(util::FileSystem::WriteText(m_request.scene, "scene fixture remains unchanged"));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(m_request.scene.parent_path()));
+        ASSERT_TRUE(util::file_io::WriteText(m_request.executable, "process seam executable"));
+        ASSERT_TRUE(util::file_io::WriteText(m_request.project / L".fbzz_proj", "project fixture"));
+        ASSERT_TRUE(util::file_io::WriteText(m_request.scene, "scene fixture remains unchanged"));
     }
     std::unique_ptr<editor::IStandalonePlayProcess> Process() { return std::make_unique<ProcessSeam>(m_observation); }
     testkit::TempDir m_temp{"standaloneplaysession"};
@@ -85,7 +87,7 @@ TEST_F(StandalonePlaySessionTest, MissingExecutableRejectsBeforeLaunchingAndDoes
     EXPECT_FALSE(session.IsActive());
     EXPECT_EQ(m_observation->starts, 0);
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(m_request.scene, text));
+    ASSERT_TRUE(util::file_io::ReadText(m_request.scene, text));
     EXPECT_EQ(text, "scene fixture remains unchanged");
 }
 
@@ -248,13 +250,13 @@ TEST_F(StandalonePlaySessionTest, AutomatedInputPolicyReachesProcessWithoutChang
 TEST_F(StandalonePlaySessionTest, SettingsKeepExecutionModeIndependentOfMaximizedDisplayPolicy)
 {
     const auto config = m_request.project / L"Assets" / L"EditorConfig" / L"editor_settings.toml";
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(config.parent_path()));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(config.parent_path()));
     editor::EditorSettings original;
     original.gameView.playFocusMode = 1;
     original.gameView.playExecutionMode = static_cast<int>(editor::PlayExecutionMode::STANDALONE);
-    ASSERT_TRUE(original.Save(util::FileSystem::PathToUtf8(config), util::FileSystem::PathToUtf8(m_request.project)));
+    ASSERT_TRUE(original.Save(util::path_util::ToUtf8(config), util::path_util::ToUtf8(m_request.project)));
     editor::EditorSettings restored;
-    ASSERT_TRUE(restored.Load(util::FileSystem::PathToUtf8(config), util::FileSystem::PathToUtf8(m_request.project)));
+    ASSERT_TRUE(restored.Load(util::path_util::ToUtf8(config), util::path_util::ToUtf8(m_request.project)));
     EXPECT_EQ(restored.gameView.playFocusMode, 1);
     EXPECT_EQ(restored.gameView.playExecutionMode, 1);
 }

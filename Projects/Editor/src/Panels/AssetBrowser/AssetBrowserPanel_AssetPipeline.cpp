@@ -10,6 +10,8 @@
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 #include <chrono>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -24,7 +26,7 @@ bool IsHotReloadableAsset(const std::string& absPath)
         return true;
     }
     return asset::AssetManager::IsHotReloadableExtension(
-        util::FileSystem::GetExtension(absPath));
+        util::path_util::GetExtension(absPath));
 }
 
 } // namespace
@@ -67,24 +69,24 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
     for (const auto& ev : watcherEvents)
     {
         // 文字列連結では m_rootPath 末尾に '/' がない場合、監視パスが壊れる。
-        const std::filesystem::path watcherRoot = util::FileSystem::PathFromUtf8(m_rootPath);
-        const std::string absPath = util::FileSystem::PathToUtf8(
-            (watcherRoot / util::FileSystem::PathFromUtf8(ev.path)).lexically_normal());
+        const std::filesystem::path watcherRoot = util::path_util::FromUtf8(m_rootPath);
+        const std::string absPath = util::path_util::ToUtf8(
+            (watcherRoot / util::path_util::FromUtf8(ev.path)).lexically_normal());
         const std::string oldAbsPath = ev.oldPath.empty()
             ? std::string{}
-            : util::FileSystem::PathToUtf8(
-                (watcherRoot / util::FileSystem::PathFromUtf8(ev.oldPath)).lexically_normal());
+            : util::path_util::ToUtf8(
+                (watcherRoot / util::path_util::FromUtf8(ev.oldPath)).lexically_normal());
 
         // 中身が変わったアセットのサムネイルは作り直させる。プレビューは「まだ書き込み途中」「まだインポートされていない」を失敗として抱え込む。素材を一括で入れた直後は必ずその状態を通るので、書き終わりの通知でキャッシュを捨てないと直ったこと自体に気付けずアイコンのまま残る。
         {
-            const std::string touched = util::FileSystem::NormalizePathSeparators(absPath);
+            const std::string touched = util::path_util::NormalizePathSeparators(absPath);
             m_thumbnails.Reset(touched);
             // `<原本>.meta` の更新は原本の見た目 (Sprite 切り抜き / インポート設定) に効く。
             if (asset::ClassifyAssetPath(touched) == asset::AssetKind::Meta) {
                 m_thumbnails.Reset(touched.substr(0, touched.size() - 5));
             }
             if (!oldAbsPath.empty()) {
-                m_thumbnails.Reset(util::FileSystem::NormalizePathSeparators(oldAbsPath));
+                m_thumbnails.Reset(util::path_util::NormalizePathSeparators(oldAbsPath));
             }
         }
 
@@ -103,27 +105,27 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
             }
 
             // 変更が起きたディレクトリのツリーキャッシュを無効化
-            InvalidateTreeCache(util::FileSystem::GetDirectory(absPath));
+            InvalidateTreeCache(util::path_util::GetDirectory(absPath));
             if (!oldAbsPath.empty()) {
-                InvalidateTreeCache(util::FileSystem::GetDirectory(oldAbsPath));
+                InvalidateTreeCache(util::path_util::GetDirectory(oldAbsPath));
             }
 
             // 移動元・移動先、または表示中フォルダ自体の変化ならグリッドも再スキャンする。
-            if (util::FileSystem::IsChildPathText(absPath, m_currentPath) ||
-                util::FileSystem::IsChildPathText(m_currentPath, absPath) ||
+            if (util::path_util::IsChildPathText(absPath, m_currentPath) ||
+                util::path_util::IsChildPathText(m_currentPath, absPath) ||
                 (!oldAbsPath.empty() &&
-                 (util::FileSystem::IsChildPathText(oldAbsPath, m_currentPath) ||
-                  util::FileSystem::IsChildPathText(m_currentPath, oldAbsPath)))) {
+                 (util::path_util::IsChildPathText(oldAbsPath, m_currentPath) ||
+                  util::path_util::IsChildPathText(m_currentPath, oldAbsPath)))) {
                 needsDirectoryRefresh = true;
             }
         }
 
         if (ev.type == AssetFileWatcher::EventType::Added) {
-            m_importQueue.QueueNewSource(util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(m_rootPath) / util::FileSystem::PathFromUtf8(ev.path)));
+            m_importQueue.QueueNewSource(util::path_util::ToUtf8(
+                util::path_util::FromUtf8(m_rootPath) / util::path_util::FromUtf8(ev.path)));
             // 追加された対象に guid (.meta) を発行する。フォルダもここを通る。生成箇所 (Create メニュー / ツリー右クリック / エクスプローラー D&D / OS 側の操作) ごとに .meta 発行を書くと必ずどれかが抜けるため、ウォッチャーの Added という全経路が合流する唯一の地点に集約する。ただしモデル原本は Import ボタンまで原本の .meta を作らない。
             const std::string addedExt = util::StringUtils::ToLower(
-                util::FileSystem::GetExtension(absPath));
+                util::path_util::GetExtension(absPath));
             if (asset::ClassifyAssetExtension(addedExt) != asset::AssetKind::Model) {
                 (void)asset::AssetDatabase::GuidFromPath(absPath);
             }
@@ -172,7 +174,7 @@ void AssetBrowserPanel::OnBeforeBegin(EditorContext& ctx)
 
     if (needsDirectoryRefresh) {
         // 表示中フォルダ自体が移動・削除された場合は Assets ルートへ戻す。
-        if (!util::FileSystem::IsDirectory(m_currentPath)) {
+        if (!util::dir_util::IsDirectory(m_currentPath)) {
             m_currentPath = m_rootPath;
         }
         RefreshDirectory();

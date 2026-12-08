@@ -6,7 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Input/InputActionMap.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/Features/RayTracing/RayRenderPlanResolver.hpp>
 #include <fstream>
@@ -29,7 +29,7 @@ protected:
     }
     std::string File() const
     {
-        return util::FileSystem::PathToUtf8(m_temp.File("ProjectSettings.toml"));
+        return util::path_util::ToUtf8(m_temp.File("ProjectSettings.toml"));
     }
     void Write(const char* text) const
     {

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-13
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -882,7 +882,7 @@ bool WriteCsvAfterStop()
         contents = output.str();
         capture.exporting = true;
     }
-    const bool written = util::FileSystem::WriteTextAtomic(outputPath, contents);
+    const bool written = util::file_io::WriteTextAtomic(outputPath, contents);
     {
         std::lock_guard lock(state.mutex);
         state.capture->exporting = false;

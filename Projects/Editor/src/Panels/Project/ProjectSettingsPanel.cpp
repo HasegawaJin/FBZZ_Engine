@@ -34,7 +34,8 @@
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/Features/Pipeline/Resources/RenderResources.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <imgui.h>
@@ -185,15 +186,15 @@ bool ConfirmPopup(const char* id, const char* message, const char* confirmLabel)
 std::string ImportPresetsDir(const EditorContext& ctx)
 {
     const std::string root = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
-    return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(root) / ".import_presets");
+    return util::path_util::ToUtf8(util::path_util::FromUtf8(root) / ".import_presets");
 }
 
 std::vector<ImportPresetEntry> LoadImportPresets(const std::string& presetsDir)
 {
     std::vector<ImportPresetEntry> result;
     namespace fs = std::filesystem;
-    const fs::path dir = util::FileSystem::PathFromUtf8(presetsDir);
-    if (!util::FileSystem::Exists(dir)) {
+    const fs::path dir = util::path_util::FromUtf8(presetsDir);
+    if (!util::file_io::Exists(dir)) {
         return result;
     }
     std::error_code ec;
@@ -202,12 +203,12 @@ std::vector<ImportPresetEntry> LoadImportPresets(const std::string& presetsDir)
             continue;
         }
         const std::string ext = util::StringUtils::ToLower(
-            util::FileSystem::PathToUtf8(entry.path().extension()));
+            util::path_util::ToUtf8(entry.path().extension()));
         if (ext != ".toml") {
             continue;
         }
         std::string text;
-        if (!util::FileSystem::ReadText(util::FileSystem::PathToUtf8(entry.path()), text)) {
+        if (!util::file_io::ReadText(util::path_util::ToUtf8(entry.path()), text)) {
             continue;
         }
         std::istringstream ss(text);
@@ -216,8 +217,8 @@ std::vector<ImportPresetEntry> LoadImportPresets(const std::string& presetsDir)
             continue;
         }
         ImportPresetEntry p;
-        p.name = util::FileSystem::PathToUtf8(entry.path().stem());
-        p.path = util::FileSystem::PathToUtf8(entry.path());
+        p.name = util::path_util::ToUtf8(entry.path().stem());
+        p.path = util::path_util::ToUtf8(entry.path());
         const auto& tbl = parsed.table();
         if (auto v = tbl["options"]["source_dcc"].value<int64_t>()) {
             p.options.sourceDcc = static_cast<FbxSourceDcc>(*v);
@@ -254,8 +255,8 @@ std::vector<ImportPresetEntry> LoadImportPresets(const std::string& presetsDir)
 std::string InputActionsPath(const EditorContext& ctx)
 {
     const std::string root = ctx.projectRoot.empty() ? "." : ctx.projectRoot;
-    return util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(root) / "ProjectSettings" / "Input.inputactions");
+    return util::path_util::ToUtf8(
+        util::path_util::FromUtf8(root) / "ProjectSettings" / "Input.inputactions");
 }
 
 /// @brief バインド 1 件の行。
@@ -888,10 +889,10 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
             std::string destination;
             if (FileDialog::SaveFile(nullptr, {{"Render Pipeline Asset", "*.fzdata"}}, destination)) {
                 std::error_code error;
-                auto absolute = util::FileSystem::PathFromUtf8(destination);
+                auto absolute = util::path_util::FromUtf8(destination);
                 absolute.replace_extension(".fzdata");
                 const auto assetsRoot = std::filesystem::weakly_canonical(
-                    asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+                    asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
                 const auto canonical = error ? std::filesystem::path{}
                     : std::filesystem::weakly_canonical(absolute, error);
                 const auto relative = error ? std::filesystem::path{} : canonical.lexically_relative(assetsRoot);
@@ -900,9 +901,9 @@ void ProjectSettingsPanel::DrawPipelineAsset(EditorContext& ctx)
                 if (!insideAssets) {
                     m_pipelineAssetError = "Destination must be inside this project's Assets directory.";
                 } else {
-                    const std::string assetPath = "Assets/" + util::FileSystem::PathToUtf8(relative);
+                    const std::string assetPath = "Assets/" + util::path_util::ToUtf8(relative);
                     if (asset::CreateRenderPipelineAsset(assetPath, resolved)) {
-                        const std::string diskPath = util::FileSystem::PathToUtf8(canonical);
+                        const std::string diskPath = util::path_util::ToUtf8(canonical);
                         (void)asset::AssetDatabase::GuidFromPath(diskPath);
                         settings.renderPipelineAssetPath = asset::EncodeGuidRef(assetPath);
                         valid = asset::ResolveRenderPipelineSettings(settings.render,
@@ -2007,7 +2008,7 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
             if (deleteIndex >= 0) {
                 const std::string path = m_importPresets[static_cast<std::size_t>(deleteIndex)].path;
                 std::error_code ec;
-                if (std::filesystem::remove(util::FileSystem::PathFromUtf8(path), ec)) {
+                if (std::filesystem::remove(util::path_util::FromUtf8(path), ec)) {
                     FBZZ_LOG_INFO("Deleted import preset: %s", path.c_str());
                     m_importPresets.erase(m_importPresets.begin() + deleteIndex);
                 } else {

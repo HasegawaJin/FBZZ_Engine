@@ -22,6 +22,9 @@
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
 #include <filesystem>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -40,7 +43,7 @@ void NotifyAssetCreated(const std::string& path)
     // RefreshDirectory() 側では掃除しない。あちらはファイル監視や各操作の後に高頻度で走り、そこで掃除すると壊れているアセットの再インポートを延々と試み続けるため、「実体が増えた瞬間」だけに絞る。
     asset::AssetManager::FlushFailed();
 
-    Toast::Success("Created " + util::FileSystem::GetFilename(path));
+    Toast::Success("Created " + util::path_util::GetFilename(path));
 }
 
 } // namespace
@@ -55,17 +58,17 @@ void AssetBrowserPanel::BeginRenameForPath(const std::string& path, EditorContex
     m_pendingRenamePath.clear();
     m_selectedPaths.clear();
 
-    if (ctx && !util::FileSystem::IsDirectory(path)) {
+    if (ctx && !util::dir_util::IsDirectory(path)) {
         SelectAsset(*ctx, path);
     }
 
     // 編集させるのは拡張子より前だけ。拡張子は m_renameExtension に退避して固定表示する。拡張子はアセットの種類そのものなので、名前を直すついでに変えられると困る。ここは新規作成・複製・F2・遅延リネームの全経路が通る唯一の開始地点なので、分割をここでやれば呼び出し側に手を入れずに全リネームへ効く。
     // フォルダと、先頭がドットのファイル (.gitignore 等) は分割しない。後者は「拡張子だけの名前」であり、切り出すと編集できる部分が無くなる。
-    const std::string fileName = util::FileSystem::GetFilename(path);
+    const std::string fileName = util::path_util::GetFilename(path);
     std::string       stem     = fileName;
     m_renameExtension.clear();
 
-    if (!util::FileSystem::IsDirectory(path)) {
+    if (!util::dir_util::IsDirectory(path)) {
         const std::size_t dot = fileName.rfind('.');
         if (dot != std::string::npos && dot > 0) {
             stem              = fileName.substr(0, dot);
@@ -85,7 +88,7 @@ void AssetBrowserPanel::DrawFbxContents(EditorContext& ctx)
     }
 
     ImGui::Separator();
-    ImGui::TextDisabled("  %s", util::FileSystem::GetFilename(m_selectedFbxPath).c_str());
+    ImGui::TextDisabled("  %s", util::path_util::GetFilename(m_selectedFbxPath).c_str());
     ImGui::Spacing();
 
     if (!m_selectedModel) {
@@ -147,7 +150,7 @@ void AssetBrowserPanel::DrawFbxContents(EditorContext& ctx)
             const std::string payloadPath = ToAssetDragPayloadPath(payload, ctx);
             ImGui::SetDragDropPayload("ASSET_PATH", payloadPath.c_str(), payloadPath.size() + 1);
             ImGui::Text("%s: %s", label,
-                util::FileSystem::GetFilename(payloadPath).c_str());
+                util::path_util::GetFilename(payloadPath).c_str());
             ImGui::EndDragDropSource();
         }
 
@@ -204,7 +207,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
         std::string newDir = directory + "/New Folder";
         // 重複回避
         int suffix = 1;
-        while (util::FileSystem::Exists(newDir)) {
+        while (util::file_io::Exists(newDir)) {
             newDir = directory + "/New Folder " + std::to_string(suffix++);
         }
         if (!CreateEditorAsset("folder", newDir)) {
@@ -216,7 +219,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Scene")) {
         std::string newPath = directory + "/New Scene.scene";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath)) {
+        while (util::file_io::Exists(newPath)) {
             newPath = directory + "/New Scene " + std::to_string(suffix++) + ".scene";
         }
         if (!CreateEditorAsset("scene", newPath)) {
@@ -227,7 +230,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Material")) {
         std::string newPath = directory + "/New Material.mat";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath)) {
+        while (util::file_io::Exists(newPath)) {
             newPath = directory + "/New Material " + std::to_string(suffix++) + ".mat";
         }
         if (!CreateEditorAsset("material", newPath)) {
@@ -238,7 +241,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Vector Field")) {
         std::string newPath = directory + "/New Vector Field.png";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath)) {
+        while (util::file_io::Exists(newPath)) {
             newPath = directory + "/New Vector Field " + std::to_string(suffix++) + ".png";
         }
         // 既定は 32³ のカールノイズ。空のグリッドを置くと «貼っても何も起きない» という
@@ -250,7 +253,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Fluid Effect")) {
         std::string newPath = directory + "/New Fluid.fluid";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath)) {
+        while (util::file_io::Exists(newPath)) {
             newPath = directory + "/New Fluid " + std::to_string(suffix++) + ".fluid";
         }
         // 既定は煙のプリセット。空のレシピだと焼いても何も写らず、«壊れている» のか
@@ -262,7 +265,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Post Process Profile")) {
         std::string newPath = directory + "/New Post Process Profile.fzdata";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath))
+        while (util::file_io::Exists(newPath))
             newPath = directory + "/New Post Process Profile " +
                 std::to_string(suffix++) + ".fzdata";
 
@@ -276,7 +279,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Animator Controller")) {
         std::string newPath = directory + "/New Animator Controller.animcontroller";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath))
+        while (util::file_io::Exists(newPath))
             newPath = directory + "/New Animator Controller " +
                 std::to_string(suffix++) + ".animcontroller";
         if (!CreateEditorAsset("animator_controller", newPath)) {
@@ -289,7 +292,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Sequence")) {
         std::string newPath = directory + "/New Sequence.sequence";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath)) {
+        while (util::file_io::Exists(newPath)) {
             newPath = directory + "/New Sequence " + std::to_string(suffix++) + ".sequence";
         }
         if (!CreateEditorAsset("sequence", newPath)) {
@@ -302,7 +305,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Avatar Mask")) {
         std::string newPath = directory + "/New Avatar Mask.mask";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath)) {
+        while (util::file_io::Exists(newPath)) {
             newPath = directory + "/New Avatar Mask " + std::to_string(suffix++) + ".mask";
         }
         if (!CreateEditorAsset("avatar_mask", newPath)) {
@@ -314,7 +317,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
     if (ImGui::MenuItem("Behavior Tree")) {
         std::string newPath = directory + "/New Behavior Tree.behaviortree";
         int suffix = 1;
-        while (util::FileSystem::Exists(newPath))
+        while (util::file_io::Exists(newPath))
             newPath = directory + "/New Behavior Tree " + std::to_string(suffix++)
                     + ".behaviortree";
 
@@ -337,7 +340,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
 
             std::string newPath = directory + "/" + presetName + ".physmat";
             int suffix = 1;
-            while (util::FileSystem::Exists(newPath))
+            while (util::file_io::Exists(newPath))
                 newPath = directory + "/" + presetName + " " +
                     std::to_string(suffix++) + ".physmat";
 
@@ -362,7 +365,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
 
             std::string newPath = directory + "/" + presetName + ".synth";
             int suffix = 1;
-            while (util::FileSystem::Exists(newPath))
+            while (util::file_io::Exists(newPath))
                 newPath = directory + "/" + presetName + " " +
                     std::to_string(suffix++) + ".synth";
 
@@ -391,7 +394,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
             if (ImGui::MenuItem(typeName.c_str())) {
                 std::string newPath = directory + "/New " + typeName + ".fzdata";
                 int suffix = 1;
-                while (util::FileSystem::Exists(newPath))
+                while (util::file_io::Exists(newPath))
                     newPath = directory + "/New " + typeName + " " +
                         std::to_string(suffix++) + ".fzdata";
                 if (typeName == asset::RenderPipelineAsset::TYPE_NAME) {
@@ -399,7 +402,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
                         FBZZ_LOG_ERROR("Pipeline asset creation failed: %s", newPath.c_str());
                         continue;
                     }
-                } else if (!util::FileSystem::WriteText(newPath, "type = \"" + typeName + "\"\n")) {
+                } else if (!util::file_io::WriteText(newPath, "type = \"" + typeName + "\"\n")) {
                     FBZZ_LOG_ERROR("Data asset creation failed: %s", newPath.c_str());
                     continue;
                 }
@@ -471,7 +474,7 @@ void AssetBrowserPanel::DrawCreateMenu(EditorContext& ctx, const std::string& di
                     return;
                 }
                 NotifyAssetCreated(path->AsString());
-                m_pendingNavigate = util::FileSystem::GetDirectory(path->AsString());
+                m_pendingNavigate = util::path_util::GetDirectory(path->AsString());
                 RefreshDirectory();
             };
         };

@@ -15,7 +15,8 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -42,7 +43,7 @@ bool IsAssembly(const std::filesystem::path& directory, const std::filesystem::p
 
 bool IsManagedSource(const std::filesystem::path& path, bool includeMetadata)
 {
-    std::string name = util::FileSystem::PathToUtf8(path.filename());
+    std::string name = util::path_util::ToUtf8(path.filename());
     for (char& character : name)
         if (character >= 'A' && character <= 'Z') {
             character = static_cast<char>(character + ('a' - 'A'));
@@ -52,7 +53,7 @@ bool IsManagedSource(const std::filesystem::path& path, bool includeMetadata)
 
 bool IsManagedConfiguration(const std::filesystem::path& path)
 {
-    std::string name = util::FileSystem::PathToUtf8(path.filename());
+    std::string name = util::path_util::ToUtf8(path.filename());
     for (char& value : name) if (value >= 'A' && value <= 'Z') value = static_cast<char>(value + ('a' - 'A'));
     return name.ends_with(".csproj") || name.ends_with(".props") || name.ends_with(".targets") ||
         name == "global.json" || name == "nuget.config" || name == ".editorconfig";
@@ -60,7 +61,7 @@ bool IsManagedConfiguration(const std::filesystem::path& path)
 
 bool SkipManagedDirectory(const std::filesystem::path& path)
 {
-    std::string name = util::FileSystem::PathToUtf8(path.filename());
+    std::string name = util::path_util::ToUtf8(path.filename());
     for (char& value : name) if (value >= 'A' && value <= 'Z') value = static_cast<char>(value + ('a' - 'A'));
     return name == "obj" || name == "bin" || name == "library" || name == "build" ||
         name == ".git" || name == ".vs" || name == "scratch";
@@ -114,7 +115,7 @@ std::string OwnedGenerationLedger(const std::vector<std::filesystem::path>& path
 {
     std::string text;
     for (const auto& path : paths) {
-        text += util::FileSystem::PathToUtf8(path) + '\n';
+        text += util::path_util::ToUtf8(path) + '\n';
     }
     return text;
 }
@@ -227,7 +228,7 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
                 importDirectories.push_back(path);
             } else if (line[0] == 'R') {
                 recursiveImportDirectories.push_back(path);
-            } else if (includeMetadata || !util::FileSystem::PathToUtf8(path.filename()).ends_with(".cs.meta")) {
+            } else if (includeMetadata || !util::path_util::ToUtf8(path.filename()).ends_with(".cs.meta")) {
                 sources.push_back(path);
             }
         }
@@ -419,9 +420,9 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
         if (cancellation.stop_requested()) {
             return false;
         }
-        metadata = util::FileSystem::PathToUtf8(source.filename()).ends_with(".cs.meta");
+        metadata = util::path_util::ToUtf8(source.filename()).ends_with(".cs.meta");
         rootInput = std::binary_search(rootInputs.begin(), rootInputs.end(), source);
-        for (const unsigned char value : util::FileSystem::PathToUtf8(source)) {
+        for (const unsigned char value : util::path_util::ToUtf8(source)) {
             append(value);
         }
         append(0);
@@ -1025,7 +1026,7 @@ void ManagedScriptEditor::SaveOwnedGenerations()
     // 新しいビルドの所有を同期保存する前に、古い非同期 ledger 保存を完了させて上書きの逆転を防ぐ。
     CompleteGenerationCleanup(true);
     FBZZ_PROFILE_SCOPE("ManagedHotReload::SaveOwnership");
-    if (!util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(m_outputRoot / "owned-generations.txt"),
+    if (!util::file_io::WriteTextAtomic(util::path_util::ToUtf8(m_outputRoot / "owned-generations.txt"),
             OwnedGenerationLedger(m_ownedGenerations)))
         FBZZ_LOG_WARN("C# Scripts: generation ownership could not be recorded");
 }
@@ -1064,7 +1065,7 @@ void ManagedScriptEditor::CleanupOwnedGenerations()
         }
         for (const auto& candidate : candidates) {
             const std::filesystem::path path = std::filesystem::weakly_canonical(candidate, error);
-            const std::string name = util::FileSystem::PathToUtf8(candidate.filename());
+            const std::string name = util::path_util::ToUtf8(candidate.filename());
             if (error || path.parent_path() != root || !IsOwnedManagedGenerationName(name)) {
                 error.clear();
                 completed.push_back(candidate);
@@ -1101,7 +1102,7 @@ void ManagedScriptEditor::CompleteGenerationCleanup(bool wait)
             // 回収後の ledger 書き込みもフレームへ同期 I/O を持ち込まない。次の回収とビルド保存はこの完了を確認する。
             m_generationOwnershipSave = TaskSystem::Submit([outputRoot = m_outputRoot,
                     text = OwnedGenerationLedger(m_ownedGenerations)] {
-                return util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(outputRoot / "owned-generations.txt"), text);
+                return util::file_io::WriteTextAtomic(util::path_util::ToUtf8(outputRoot / "owned-generations.txt"), text);
             });
         }
     }
@@ -1247,7 +1248,7 @@ void ManagedScriptEditor::ApplyPending(scene::Scene* scene)
     m_builds.MarkApplied(m_pendingRequestId, m_appliedGeneration);
     if (!runtime.LastDiagnostic().empty())
         FBZZ_LOG_WARN("C# Scripts: %s", runtime.LastDiagnostic().c_str());
-    if (!util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(m_outputRoot / "current.txt"),
+    if (!util::file_io::WriteTextAtomic(util::path_util::ToUtf8(m_outputRoot / "current.txt"),
         m_pendingAssembly.parent_path().filename().string() + '\n'))
         FBZZ_LOG_WARN("C# Scripts: applied generation could not be recorded for the next launch");
     FBZZ_LOG_INFO("C# Scripts: generation applied");

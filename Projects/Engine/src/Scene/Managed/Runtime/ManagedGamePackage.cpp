@@ -4,7 +4,8 @@
 /// @date    2026-10-04
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -22,14 +23,14 @@ bool File(const std::filesystem::path& path, std::string& diagnostic)
     if (std::filesystem::is_regular_file(path, error) && !error) {
         return true;
     }
-    return Fail(diagnostic, "Managed file is missing or unreadable: " + util::FileSystem::PathToUtf8(path));
+    return Fail(diagnostic, "Managed file is missing or unreadable: " + util::path_util::ToUtf8(path));
 }
 bool Leaf(const std::string& value)
 {
     if (value.empty() || value == "." || value == ".." || value.find('\0') != std::string::npos) {
         return false;
     }
-    const std::filesystem::path path = util::FileSystem::PathFromUtf8(value);
+    const std::filesystem::path path = util::path_util::FromUtf8(value);
     return !path.has_parent_path() && !path.has_root_path() && value.find(':') == std::string::npos;
 }
 } // namespace
@@ -40,7 +41,7 @@ bool FindManagedGameProject(const std::filesystem::path& root, std::filesystem::
     std::error_code error;
     std::filesystem::directory_iterator iterator(root, error);
     if (error) {
-        return Fail(diagnostic, "Managed project directory is unreadable: " + util::FileSystem::PathToUtf8(root));
+        return Fail(diagnostic, "Managed project directory is unreadable: " + util::path_util::ToUtf8(root));
     }
     for (; iterator != std::filesystem::directory_iterator(); iterator.increment(error)) {
         if (error) {
@@ -89,7 +90,7 @@ bool ResolveManagedGameAssembly(const std::filesystem::path& root, std::string_v
     }
     if (exists) {
         std::string text;
-        if (!util::FileSystem::ReadText(manifest, text)) {
+        if (!util::file_io::ReadText(manifest, text)) {
             return Fail(diagnostic, "Managed package manifest could not be read");
         }
         auto parsed = toml::parse(text);
@@ -100,7 +101,7 @@ bool ResolveManagedGameAssembly(const std::filesystem::path& root, std::string_v
         if (!Leaf(name)) {
             return Fail(diagnostic, "Managed package assembly must be a filename inside Managed");
         }
-        resolved = manifest.parent_path() / util::FileSystem::PathFromUtf8(name);
+        resolved = manifest.parent_path() / util::path_util::FromUtf8(name);
     } else {
         std::filesystem::path project;
         if (!FindManagedGameProject(root, project, diagnostic)) {
@@ -109,7 +110,7 @@ bool ResolveManagedGameAssembly(const std::filesystem::path& root, std::string_v
         if (project.empty()) { assembly.clear(); diagnostic.clear(); return true; }
         const std::filesystem::path output = root / L"Library" / L"ManagedScripts" / std::string(configuration);
         std::string generation;
-        if (!util::FileSystem::ReadText(output / L"current.txt", generation)) {
+        if (!util::file_io::ReadText(output / L"current.txt", generation)) {
             return Fail(diagnostic, "C# has no applied generation; build scripts in the Editor first");
         }
         while (!generation.empty() && (generation.back() == '\n' || generation.back() == '\r')) {

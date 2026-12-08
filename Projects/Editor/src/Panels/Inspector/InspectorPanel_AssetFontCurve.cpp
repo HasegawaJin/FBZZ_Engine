@@ -59,7 +59,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -94,7 +94,7 @@ void InspectorPanel::DrawCurveAssetInspector(const std::string& absPath, const s
     auto& preview = inspectorState.curvePreview;
     std::error_code ec;
     const auto writeTime = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(absPath), ec);
+        util::path_util::FromUtf8(absPath), ec);
     const auto resolvedTime = ec ? std::filesystem::file_time_type{} : writeTime;
     if (preview.path != absPath || preview.lastWriteTime != resolvedTime) {
         preview = {};

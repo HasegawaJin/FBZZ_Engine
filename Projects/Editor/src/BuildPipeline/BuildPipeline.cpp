@@ -13,7 +13,9 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Graphics/RHI/Platform/RuntimePackageValidation.hpp>
 #include <toml++/toml.hpp>
@@ -71,7 +73,7 @@ std::string TodayString()
 
 std::string LowerUtf8(const std::filesystem::path& path)
 {
-    return util::StringUtils::ToLower(util::FileSystem::PathToUtf8(path));
+    return util::StringUtils::ToLower(util::path_util::ToUtf8(path));
 }
 
 /// @note Windows 7 以降の CNG 管理バッファを使い、SHA256 の所有権をこの関数へ閉じる。
@@ -79,7 +81,7 @@ std::string LowerUtf8(const std::filesystem::path& path)
 bool FileSha256(const std::filesystem::path& path, std::string& result)
 {
     std::vector<std::uint8_t> bytes;
-    if (!util::FileSystem::ReadBinary(path, bytes)) {
+    if (!util::file_io::ReadBinary(path, bytes)) {
         return false;
     }
     struct HashHandles {
@@ -207,16 +209,16 @@ bool BuildPipeline::ValidateRuntimePackage(const std::filesystem::path& exePath,
     // 共有 SDK があれば SDK の契約を使い、同梱構成では実行ファイル隣のマニフェストを読む。
     const auto runtimeDir = exePath.parent_path();
     const auto sdkManifest = sdkRoot / L"fbzz-sdk.toml";
-    const bool sharedSdk = !sdkRoot.empty() && util::FileSystem::Exists(sdkManifest);
+    const bool sharedSdk = !sdkRoot.empty() && util::file_io::Exists(sdkManifest);
     const auto manifestPath = sharedSdk ? sdkManifest : runtimeDir / L"fbzz-runtime.toml";
     std::string manifestText;
-    if (!util::FileSystem::ReadText(manifestPath, manifestText)) {
-        reason = "Runtime manifest not found: " + util::FileSystem::PathToUtf8(manifestPath);
+    if (!util::file_io::ReadText(manifestPath, manifestText)) {
+        reason = "Runtime manifest not found: " + util::path_util::ToUtf8(manifestPath);
         return false;
     }
     const auto parsed = toml::parse(manifestText);
     if (!parsed || parsed.table()["sdk"]["schema"].value_or(0) != 2) {
-        reason = "Unsupported runtime manifest schema: " + util::FileSystem::PathToUtf8(manifestPath);
+        reason = "Unsupported runtime manifest schema: " + util::path_util::ToUtf8(manifestPath);
         return false;
     }
     const auto& manifest = parsed.table();
@@ -265,14 +267,14 @@ bool BuildPipeline::ValidateRuntimePackage(const std::filesystem::path& exePath,
     if (!finalDistribution && configuration != "Release") {
         required.emplace_back(L"D3D12/d3d12SDKLayers.dll", "layers_sha256");
     }
-    if (finalDistribution && util::FileSystem::Exists(runtimeDir / L"D3D12/d3d12SDKLayers.dll")) {
+    if (finalDistribution && util::file_io::Exists(runtimeDir / L"D3D12/d3d12SDKLayers.dll")) {
         reason = "Final distribution must exclude D3D12/d3d12SDKLayers.dll";
         return false;
     }
     for (const auto& [relativePath, hashField] : required) {
         const auto file = runtimeDir / relativePath;
-        if (!util::FileSystem::Exists(file)) {
-            reason = "Required runtime file not found: " + util::FileSystem::PathToUtf8(file);
+        if (!util::file_io::Exists(file)) {
+            reason = "Required runtime file not found: " + util::path_util::ToUtf8(file);
             return false;
         }
         const auto expectedHash = manifest["runtime"][hashField].value_or(std::string{});
@@ -283,7 +285,7 @@ bool BuildPipeline::ValidateRuntimePackage(const std::filesystem::path& exePath,
         if (finalDistribution) {
             std::string actualHash;
             if (!FileSha256(file, actualHash) || actualHash != expectedHash) {
-                reason = "Runtime SHA256 mismatch: " + util::FileSystem::PathToUtf8(file);
+                reason = "Runtime SHA256 mismatch: " + util::path_util::ToUtf8(file);
                 return false;
             }
         }
@@ -297,8 +299,8 @@ bool BuildPipeline::ValidateRuntimePackage(const std::filesystem::path& exePath,
     }) {
         for (const auto& name : notices) {
             const auto file = runtimeDir / L"EngineLicenses" / package / name;
-            if (!util::FileSystem::Exists(file)) {
-                reason = "Required runtime notice not found: " + util::FileSystem::PathToUtf8(file);
+            if (!util::file_io::Exists(file)) {
+                reason = "Required runtime notice not found: " + util::path_util::ToUtf8(file);
                 return false;
             }
             if (finalDistribution) {
@@ -308,7 +310,7 @@ bool BuildPipeline::ValidateRuntimePackage(const std::filesystem::path& exePath,
                     : manifest["notices"][(std::filesystem::path(package) / name).generic_string()].value_or(std::string{});
                 std::string actualHash;
                 if (expectedHash.size() != 64 || !FileSha256(file, actualHash) || actualHash != expectedHash) {
-                    reason = "Runtime notice SHA256 mismatch: " + util::FileSystem::PathToUtf8(file);
+                    reason = "Runtime notice SHA256 mismatch: " + util::path_util::ToUtf8(file);
                     return false;
                 }
             }
@@ -368,7 +370,7 @@ void BuildPipeline::Start(const BuildSettings& settings,
 
     ResolveProjectLayout();
 
-    FBZZ_LOG_INFO("BuildPipeline: Start → %s", util::FileSystem::PathToUtf8(m_outputDir).c_str());
+    FBZZ_LOG_INFO("BuildPipeline: Start → %s", util::path_util::ToUtf8(m_outputDir).c_str());
 }
 
 void BuildPipeline::Tick()
@@ -384,7 +386,7 @@ void BuildPipeline::Tick()
     // Compile は CMake 子プロセスが複数フレーム継続するため、専用処理で状態を監視する。
     if (m_step == Step::Compile) {
         if (!m_compileStarted) {
-            ToolchainLocator::Result toolchain = ToolchainLocator::Locate(util::FileSystem::PathFromUtf8(m_buildRoot));
+            ToolchainLocator::Result toolchain = ToolchainLocator::Locate(util::path_util::FromUtf8(m_buildRoot));
             if (!toolchain.found) {
                 SetFailed("RuntimeBuild toolchain not found: " + toolchain.error);
                 return;
@@ -408,8 +410,8 @@ void BuildPipeline::Tick()
             m_runtimeConfiguration = config.configuration;
 
             FBZZ_LOG_DEBUG("BuildPipeline: cmake=%s build=%s target=%s config=%s",
-                util::FileSystem::PathToUtf8(config.cmakeExe).c_str(),
-                util::FileSystem::PathToUtf8(config.buildDir).c_str(),
+                util::path_util::ToUtf8(config.cmakeExe).c_str(),
+                util::path_util::ToUtf8(config.buildDir).c_str(),
                 config.target.c_str(),
                 config.configuration.c_str());
 
@@ -430,7 +432,7 @@ void BuildPipeline::Tick()
 
         if (m_compiler.GetState() == Compiler::State::Done) {
             m_exeSrcPath = m_compiler.GetOutputExePath();
-            FBZZ_LOG_DEBUG("BuildPipeline: compile done → %s", util::FileSystem::PathToUtf8(m_exeSrcPath).c_str());
+            FBZZ_LOG_DEBUG("BuildPipeline: compile done → %s", util::path_util::ToUtf8(m_exeSrcPath).c_str());
             m_step = Step::PrepareTempDir;
         } else if (m_compiler.GetState() == Compiler::State::Failed) {
             SetFailed("RuntimeBuild compile failed. Exit code: " + std::to_string(m_compiler.GetExitCode()));
@@ -474,7 +476,7 @@ void BuildPipeline::Tick()
         m_state    = State::Done;
         m_progress = 1.0f;
         m_status   = "Build complete";
-        FBZZ_LOG_INFO("BuildPipeline: Done → %s", util::FileSystem::PathToUtf8(m_outputDir).c_str());
+        FBZZ_LOG_INFO("BuildPipeline: Done → %s", util::path_util::ToUtf8(m_outputDir).c_str());
     }
 }
 
@@ -482,7 +484,7 @@ void BuildPipeline::TickManagedBuild()
 {
     if (!m_managedCompileStarted) {
         std::string diagnostic;
-        const auto root = util::FileSystem::PathFromUtf8(m_projectRoot);
+        const auto root = util::path_util::FromUtf8(m_projectRoot);
         if (!scene::FindManagedGameProject(root, m_managedProject, diagnostic)) {
             SetFailed(diagnostic);
             return;
@@ -493,8 +495,8 @@ void BuildPipeline::TickManagedBuild()
         }
         const std::array<std::filesystem::path, 3> hosts{
             m_exeSrcPath.parent_path() / L"Managed",
-            util::FileSystem::PathFromUtf8(m_engineRoot) / L"bin" / m_runtimeConfiguration / L"Managed",
-            util::FileSystem::GetExecutableDirectory() / L"Managed"
+            util::path_util::FromUtf8(m_engineRoot) / L"bin" / m_runtimeConfiguration / L"Managed",
+            util::dir_util::GetExecutableDirectory() / L"Managed"
         };
         for (const auto& host : hosts) {
             std::error_code error;
@@ -507,7 +509,7 @@ void BuildPipeline::TickManagedBuild()
             SetFailed("Managed Host package was not found for " + m_runtimeConfiguration);
             return;
         }
-        std::filesystem::path entry = FindManagedBuildEntry(util::FileSystem::PathFromUtf8(m_engineRoot));
+        std::filesystem::path entry = FindManagedBuildEntry(util::path_util::FromUtf8(m_engineRoot));
         if (entry.empty()) {
             entry = FindManagedBuildEntry(root);
         }
@@ -549,7 +551,7 @@ void BuildPipeline::TickManagedBuild()
         SetFailed("C# package metadata discovery failed: " + runtime.LastDiagnostic());
         return;
     }
-    if (!PrepareManagedScriptManifest(util::FileSystem::PathFromUtf8(m_projectRoot), assembly, discovery, diagnostic)
+    if (!PrepareManagedScriptManifest(util::path_util::FromUtf8(m_projectRoot), assembly, discovery, diagnostic)
         || !scene::ValidateManagedGameFiles(assembly, diagnostic)) {
         SetFailed("C# package metadata rejected: " + diagnostic);
         return;
@@ -564,7 +566,7 @@ bool BuildPipeline::CopyManagedPackage(std::string& diagnostic)
         return true;
     }
     const std::filesystem::path destination = m_tmpDir / L"Managed";
-    if (!util::FileSystem::CopyDirectoryRecursive(m_managedHostDirectory, destination)) {
+    if (!util::dir_util::CopyDirectoryRecursive(m_managedHostDirectory, destination)) {
         diagnostic = "Managed Host package could not be copied";
         return false;
     }
@@ -597,8 +599,8 @@ bool BuildPipeline::CopyManagedPackage(std::string& diagnostic)
         if (name.starts_with("Fbzz.ScriptApi.") || name.starts_with("Fbzz.ManagedHost.") || name.starts_with("Fbzz.ScriptGenerator.")) {
             continue;
         }
-        if (!util::FileSystem::EnsureParentDirectory(destination / relative)
-            || !util::FileSystem::CopyFile(iterator->path(), destination / relative)) {
+        if (!util::dir_util::EnsureParentDirectory(destination / relative)
+            || !util::file_io::CopyFile(iterator->path(), destination / relative)) {
             diagnostic = "Managed game dependency could not be copied: " + relative.generic_string();
             return false;
         }
@@ -617,7 +619,7 @@ bool BuildPipeline::CopyManagedPackage(std::string& diagnostic)
     manifest.insert("configuration", m_runtimeConfiguration);
     std::ostringstream text;
     text << manifest;
-    if (!util::FileSystem::WriteText(destination / L"game.managed.toml", text.str())) {
+    if (!util::file_io::WriteText(destination / L"game.managed.toml", text.str())) {
         diagnostic = "Managed game manifest could not be written";
         return false;
     }
@@ -650,12 +652,12 @@ void BuildPipeline::Cancel()
 std::string BuildPipeline::GetOutputExePath() const
 {
     const std::filesystem::path exePath = m_outputDir / (m_settings.productName + ".exe");
-    return util::FileSystem::PathToUtf8(exePath);
+    return util::path_util::ToUtf8(exePath);
 }
 
 std::string BuildPipeline::GetOutputDir() const
 {
-    return util::FileSystem::PathToUtf8(m_outputDir);
+    return util::path_util::ToUtf8(m_outputDir);
 }
 
 /// @note プロジェクト構成の解決
@@ -667,7 +669,7 @@ void BuildPipeline::ResolveProjectLayout()
     m_startSceneRel.clear();
     m_rendererBackend.clear();
 
-    const std::filesystem::path root = util::FileSystem::PathFromUtf8(m_projectRoot);
+    const std::filesystem::path root = util::path_util::FromUtf8(m_projectRoot);
 
     // 絶対パスをプロジェクトルート相対 (/ 区切り) に変換する。GameHub Creator が
     // settings_path を絶対パスで書き込むことがあり、そのまま配布物へ入れると
@@ -676,18 +678,18 @@ void BuildPipeline::ResolveProjectLayout()
         if (rawPath.empty()) {
             return rawPath;
         }
-        std::filesystem::path p = util::FileSystem::PathFromUtf8(rawPath);
+        std::filesystem::path p = util::path_util::FromUtf8(rawPath);
         if (!p.is_absolute()) {
             return p.generic_string();
         }
-        const auto rel = util::FileSystem::RelativePath(p, root);
+        const auto rel = util::path_util::RelativePath(p, root);
         return !rel.empty() ? rel.generic_string() : rawPath;
     };
 
     // standard テンプレートの settings_path は "{{SETTINGS_PATH}}" のまま残る場合が
     // あり、"{{" で始まる値はプレースホルダと判断してデフォルトを使う。
     std::string projectText;
-    if (util::FileSystem::ReadText(root / L".fbzz_proj", projectText)) {
+    if (util::file_io::ReadText(root / L".fbzz_proj", projectText)) {
         auto parsed = toml::parse(projectText);
         if (parsed) {
             const auto settingsPath = parsed.table()["project"]["settings_path"].value<std::string>();
@@ -705,10 +707,10 @@ void BuildPipeline::ResolveProjectLayout()
     // .fbzz_proj の default_scene は実体と拡張子がずれていることがある
     // (GameHub が生成した ".fbzz" のまま等)。そのまま配布物へ書くと
     // ランタイムの開始シーン解決が失敗して起動できない。
-    if (!util::FileSystem::Exists(root / util::FileSystem::PathFromUtf8(m_defaultSceneRel))) {
-        std::filesystem::path fixed = util::FileSystem::PathFromUtf8(m_defaultSceneRel);
+    if (!util::file_io::Exists(root / util::path_util::FromUtf8(m_defaultSceneRel))) {
+        std::filesystem::path fixed = util::path_util::FromUtf8(m_defaultSceneRel);
         fixed.replace_extension(L".scene");
-        if (util::FileSystem::Exists(root / fixed)) {
+        if (util::file_io::Exists(root / fixed)) {
             FBZZ_LOG_WARN("BuildPipeline: .fbzz_proj default_scene [%s] does not exist; using [%s]",
                           m_defaultSceneRel.c_str(), fixed.generic_string().c_str());
             m_defaultSceneRel = fixed.generic_string();
@@ -716,7 +718,7 @@ void BuildPipeline::ResolveProjectLayout()
     }
 
     std::string settingsText;
-    if (util::FileSystem::ReadText(root / util::FileSystem::PathFromUtf8(m_settingsRelPath), settingsText)) {
+    if (util::file_io::ReadText(root / util::path_util::FromUtf8(m_settingsRelPath), settingsText)) {
         auto parsed = toml::parse(settingsText);
         if (parsed) {
             // ProjectSettings の renderer は [app] テーブルにあるため先に読む。
@@ -764,8 +766,8 @@ bool BuildPipeline::ExecuteStep()
     case Step::CopyExecutable: {
         m_status = "Copying executable...";
         const std::filesystem::path dst = m_tmpDir / (m_settings.productName + ".exe");
-        if (!util::FileSystem::CopyFile(m_exeSrcPath, dst)) {
-            SetFailed("Failed to copy exe: " + util::FileSystem::PathToUtf8(m_exeSrcPath));
+        if (!util::file_io::CopyFile(m_exeSrcPath, dst)) {
+            SetFailed("Failed to copy exe: " + util::path_util::ToUtf8(m_exeSrcPath));
             return false;
         }
         m_progress = 0.10f;
@@ -780,8 +782,8 @@ bool BuildPipeline::ExecuteStep()
 
         m_status = "Applying icon...";
         const std::filesystem::path icon = m_settings.ResolveIconPath(m_projectRoot);
-        if (!util::FileSystem::Exists(icon)) {
-            SetFailed("Icon image not found: " + util::FileSystem::PathToUtf8(icon));
+        if (!util::file_io::Exists(icon)) {
+            SetFailed("Icon image not found: " + util::path_util::ToUtf8(icon));
             return false;
         }
 
@@ -794,7 +796,7 @@ bool BuildPipeline::ExecuteStep()
             return false;
         }
         FBZZ_LOG_INFO("BuildPipeline: icon applied from %s",
-                      util::FileSystem::PathToUtf8(icon).c_str());
+                      util::path_util::ToUtf8(icon).c_str());
         return true;
     }
 
@@ -803,7 +805,7 @@ bool BuildPipeline::ExecuteStep()
         const std::filesystem::path exeDir = m_exeSrcPath.parent_path();
         std::string runtimeReason;
         bool dx12Enabled = false;
-        if (!ValidateRuntimePackage(m_exeSrcPath, util::FileSystem::PathFromUtf8(m_engineRoot),
+        if (!ValidateRuntimePackage(m_exeSrcPath, util::path_util::FromUtf8(m_engineRoot),
                                     m_runtimeConfiguration, false, runtimeReason, &dx12Enabled)) {
             SetFailed(runtimeReason);
             return false;
@@ -816,7 +818,7 @@ bool BuildPipeline::ExecuteStep()
         // 固定リストで列挙すると SDK が 1 つ増やすたびに配布物だけ欠けるため、
         // exe 隣を丸ごと同期する。
         std::vector<std::filesystem::path> runtimeDlls;
-        for (const std::filesystem::path& file : util::FileSystem::ListFiles(exeDir)) {
+        for (const std::filesystem::path& file : util::dir_util::ListFiles(exeDir)) {
             if (LowerUtf8(file.extension()) != ".dll") {
                 continue;
             }
@@ -846,8 +848,8 @@ bool BuildPipeline::ExecuteStep()
 
         for (const std::wstring& dllName : required) {
             const std::filesystem::path src = exeDir / dllName;
-            if (!util::FileSystem::Exists(src)) {
-                SetFailed("Required runtime DLL not found: " + util::FileSystem::PathToUtf8(src));
+            if (!util::file_io::Exists(src)) {
+                SetFailed("Required runtime DLL not found: " + util::path_util::ToUtf8(src));
                 return false;
             }
         }
@@ -856,32 +858,32 @@ bool BuildPipeline::ExecuteStep()
         if (dx12Enabled) {
             for (const wchar_t* name : { L"LICENSE", L"VERSION", L"ThirdPartyNotices.txt" }) {
                 const auto src = exeDir / L"EngineLicenses" / L"WinPixEventRuntime" / name;
-                if (!util::FileSystem::Exists(src)) {
-                    SetFailed("Required runtime notice not found: " + util::FileSystem::PathToUtf8(src));
+                if (!util::file_io::Exists(src)) {
+                    SetFailed("Required runtime notice not found: " + util::path_util::ToUtf8(src));
                     return false;
                 }
             }
         }
 
         for (const std::filesystem::path& src : runtimeDlls) {
-            if (!util::FileSystem::CopyFile(src, m_tmpDir / src.filename())) {
-                SetFailed("Failed to copy DLL: " + util::FileSystem::PathToUtf8(src));
+            if (!util::file_io::CopyFile(src, m_tmpDir / src.filename())) {
+                SetFailed("Failed to copy DLL: " + util::path_util::ToUtf8(src));
                 return false;
             }
         }
         if (dx12Enabled) {
             const auto core = exeDir / L"D3D12" / L"D3D12Core.dll";
-            if (!util::FileSystem::CopyFile(core, m_tmpDir / L"D3D12" / L"D3D12Core.dll")) {
-                SetFailed("Failed to copy Agility runtime: " + util::FileSystem::PathToUtf8(core));
+            if (!util::file_io::CopyFile(core, m_tmpDir / L"D3D12" / L"D3D12Core.dll")) {
+                SetFailed("Failed to copy Agility runtime: " + util::path_util::ToUtf8(core));
                 return false;
             }
             // 最終ゲームは Core だけを指定して運び、開発レイヤーや PDB を含めない。
             /// @see https://microsoft.github.io/DirectX-Specs/d3d/D3D12Redistributable.html#d3d12-debug-layer
         }
         const auto localManifest = exeDir / L"fbzz-runtime.toml";
-        if (util::FileSystem::Exists(localManifest) &&
-            !util::FileSystem::CopyFile(localManifest, m_tmpDir / L"fbzz-runtime.toml")) {
-            SetFailed("Failed to copy runtime manifest: " + util::FileSystem::PathToUtf8(localManifest));
+        if (util::file_io::Exists(localManifest) &&
+            !util::file_io::CopyFile(localManifest, m_tmpDir / L"fbzz-runtime.toml")) {
+            SetFailed("Failed to copy runtime manifest: " + util::path_util::ToUtf8(localManifest));
             return false;
         }
         FBZZ_LOG_DEBUG("BuildPipeline: copied %zu runtime DLLs", runtimeDlls.size());
@@ -905,16 +907,16 @@ bool BuildPipeline::ExecuteStep()
     case Step::CopyProjectFiles: {
         m_status = "Copying project files...";
 
-        const std::filesystem::path root = util::FileSystem::PathFromUtf8(m_projectRoot);
+        const std::filesystem::path root = util::path_util::FromUtf8(m_projectRoot);
         const auto makeRelative = [&root](const std::string& rawPath) -> std::string {
             if (rawPath.empty()) {
                 return rawPath;
             }
-            std::filesystem::path p = util::FileSystem::PathFromUtf8(rawPath);
+            std::filesystem::path p = util::path_util::FromUtf8(rawPath);
             if (!p.is_absolute()) {
                 return p.generic_string();
             }
-            const auto rel = util::FileSystem::RelativePath(p, root);
+            const auto rel = util::path_util::RelativePath(p, root);
             return !rel.empty() ? rel.generic_string() : rawPath;
         };
 
@@ -929,7 +931,7 @@ bool BuildPipeline::ExecuteStep()
             proj << "settings_path = \"" << m_settingsRelPath << "\"\n";
             proj << "default_scene = \"" << m_defaultSceneRel << "\"\n";
             const std::filesystem::path dst = m_tmpDir / L".fbzz_proj";
-            if (!util::FileSystem::WriteText(dst, proj.str())) {
+            if (!util::file_io::WriteText(dst, proj.str())) {
                 SetFailed("Failed to write .fbzz_proj");
                 return false;
             }
@@ -939,11 +941,11 @@ bool BuildPipeline::ExecuteStep()
         // default_scene / start_scene が絶対パスで保存されている場合、パースして
         // 絶対パスフィールドのみ相対変換し、それ以外は元の値を保持する。
         {
-            const std::filesystem::path src = root / util::FileSystem::PathFromUtf8(m_settingsRelPath);
-            const std::filesystem::path dst = m_tmpDir / util::FileSystem::PathFromUtf8(m_settingsRelPath);
-            if (util::FileSystem::Exists(src)) {
+            const std::filesystem::path src = root / util::path_util::FromUtf8(m_settingsRelPath);
+            const std::filesystem::path dst = m_tmpDir / util::path_util::FromUtf8(m_settingsRelPath);
+            if (util::file_io::Exists(src)) {
                 std::string settingsText;
-                util::FileSystem::ReadText(src, settingsText);
+                util::file_io::ReadText(src, settingsText);
                 auto settingsParsed = toml::parse(settingsText);
 
                 bool modified = false;
@@ -970,19 +972,19 @@ bool BuildPipeline::ExecuteStep()
                     if (modified) {
                         std::ostringstream ss;
                         ss << settingsTbl;
-                        if (!util::FileSystem::WriteText(dst, ss.str())) {
-                            SetFailed("Failed to write patched ProjectSettings: " + util::FileSystem::PathToUtf8(src));
+                        if (!util::file_io::WriteText(dst, ss.str())) {
+                            SetFailed("Failed to write patched ProjectSettings: " + util::path_util::ToUtf8(src));
                             return false;
                         }
                     } else {
-                        if (!util::FileSystem::CopyFile(src, dst)) {
-                            SetFailed("Failed to copy settings file: " + util::FileSystem::PathToUtf8(src));
+                        if (!util::file_io::CopyFile(src, dst)) {
+                            SetFailed("Failed to copy settings file: " + util::path_util::ToUtf8(src));
                             return false;
                         }
                     }
                 } else {
-                    if (!util::FileSystem::CopyFile(src, dst)) {
-                        SetFailed("Failed to copy settings file: " + util::FileSystem::PathToUtf8(src));
+                    if (!util::file_io::CopyFile(src, dst)) {
+                        SetFailed("Failed to copy settings file: " + util::path_util::ToUtf8(src));
                         return false;
                     }
                 }
@@ -995,12 +997,12 @@ bool BuildPipeline::ExecuteStep()
         // ファイルが無くても失敗にしない。
         {
             const std::filesystem::path settingsDir =
-                util::FileSystem::PathFromUtf8(m_settingsRelPath).parent_path();
+                util::path_util::FromUtf8(m_settingsRelPath).parent_path();
             const std::filesystem::path relative = settingsDir / L"Input.inputactions";
             const std::filesystem::path src = root / relative;
-            if (util::FileSystem::Exists(src)) {
-                if (!util::FileSystem::CopyFile(src, m_tmpDir / relative)) {
-                    SetFailed("Failed to copy input bindings: " + util::FileSystem::PathToUtf8(src));
+            if (util::file_io::Exists(src)) {
+                if (!util::file_io::CopyFile(src, m_tmpDir / relative)) {
+                    SetFailed("Failed to copy input bindings: " + util::path_util::ToUtf8(src));
                     return false;
                 }
             }
@@ -1025,19 +1027,19 @@ bool BuildPipeline::ExecuteStep()
             autoAdd(m_defaultSceneRel);
 
             for (const auto& scenePath : scenesToCopy) {
-                const std::filesystem::path src = root / util::FileSystem::PathFromUtf8(scenePath);
-                const std::filesystem::path dst = m_tmpDir / util::FileSystem::PathFromUtf8(scenePath);
-                if (!util::FileSystem::Exists(src)) {
+                const std::filesystem::path src = root / util::path_util::FromUtf8(scenePath);
+                const std::filesystem::path dst = m_tmpDir / util::path_util::FromUtf8(scenePath);
+                if (!util::file_io::Exists(src)) {
                     // シーンが見つからなくてもビルドは続行する (警告のみ)
-                    FBZZ_LOG_WARN("BuildPipeline: scene not found, skipping: %s", util::FileSystem::PathToUtf8(src).c_str());
+                    FBZZ_LOG_WARN("BuildPipeline: scene not found, skipping: %s", util::path_util::ToUtf8(src).c_str());
                     continue;
                 }
                 // CopyFiles でコピー済み
-                if (util::FileSystem::Exists(dst)) {
+                if (util::file_io::Exists(dst)) {
                     continue;
                 }
-                if (!util::FileSystem::CopyFile(src, dst)) {
-                    SetFailed("Failed to copy scene: " + util::FileSystem::PathToUtf8(src));
+                if (!util::file_io::CopyFile(src, dst)) {
+                    SetFailed("Failed to copy scene: " + util::path_util::ToUtf8(src));
                     return false;
                 }
             }
@@ -1051,7 +1053,7 @@ bool BuildPipeline::ExecuteStep()
         m_status = "Writing manifest...";
         std::string runtimeReason;
         if (!ValidateRuntimePackage(m_tmpDir / (m_settings.productName + ".exe"),
-                                    util::FileSystem::PathFromUtf8(m_engineRoot), m_runtimeConfiguration,
+                                    util::path_util::FromUtf8(m_engineRoot), m_runtimeConfiguration,
                                     true, runtimeReason)) {
             SetFailed(runtimeReason);
             return false;
@@ -1072,7 +1074,7 @@ bool BuildPipeline::ExecuteStep()
         }
 
         const std::filesystem::path dst = m_tmpDir / L"game.manifest.toml";
-        if (!util::FileSystem::WriteText(dst, ss.str())) {
+        if (!util::file_io::WriteText(dst, ss.str())) {
             SetFailed("Failed to write game.manifest.toml");
             return false;
         }
@@ -1094,9 +1096,9 @@ bool BuildPipeline::ExecuteStep()
             return false;
         }
         // アトミックな rename で旧ビルドを保持する。rename の前に旧出力先の削除が要る。
-        if (!util::FileSystem::RemoveAll(m_outputDir) ||
-            !util::FileSystem::Rename(m_tmpDir, m_outputDir)) {
-            SetFailed("Failed to rename output: " + util::FileSystem::PathToUtf8(m_outputDir));
+        if (!util::dir_util::RemoveAll(m_outputDir) ||
+            !util::file_io::Rename(m_tmpDir, m_outputDir)) {
+            SetFailed("Failed to rename output: " + util::path_util::ToUtf8(m_outputDir));
             return false;
         }
         m_tmpOwned = false;
@@ -1117,7 +1119,7 @@ void BuildPipeline::BeginEnumerateFiles()
     m_copyJobs.clear();
     m_copyIdx = 0;
 
-    const std::filesystem::path root = util::FileSystem::PathFromUtf8(m_projectRoot);
+    const std::filesystem::path root = util::path_util::FromUtf8(m_projectRoot);
 
     struct TreeStats {
         size_t filtered = 0;   ///< 配布対象外として落とした数
@@ -1130,8 +1132,8 @@ void BuildPipeline::BeginEnumerateFiles()
                                     bool applyFilter,
                                     const std::filesystem::path& shadowRoot = {}) -> TreeStats {
         TreeStats stats;
-        for (const std::filesystem::path& src : util::FileSystem::ListFilesRecursive(srcDir)) {
-            const std::filesystem::path rel = util::FileSystem::RelativePath(src, srcDir);
+        for (const std::filesystem::path& src : util::dir_util::ListFilesRecursive(srcDir)) {
+            const std::filesystem::path rel = util::path_util::RelativePath(src, srcDir);
             if (rel.empty()) {
                 continue;
             }
@@ -1143,7 +1145,7 @@ void BuildPipeline::BeginEnumerateFiles()
                 ++stats.filtered;
                 continue;
             }
-            if (!shadowRoot.empty() && util::FileSystem::Exists(shadowRoot / rel)) {
+            if (!shadowRoot.empty() && util::file_io::Exists(shadowRoot / rel)) {
                 ++stats.shadowed;
                 continue;
             }
@@ -1163,7 +1165,7 @@ void BuildPipeline::BeginEnumerateFiles()
     // .animcontroller は `` "guid:<derived>|Library/Baked/..." `` でこれらを参照し、
     // 導出 GUID は Library/Baked の走査でしか索引に載らないため、無いと参照が全部切れる。
     const std::filesystem::path bakedDir = root / L"Library" / L"Baked";
-    if (util::FileSystem::Exists(bakedDir)) {
+    if (util::file_io::Exists(bakedDir)) {
         enqueueTree(bakedDir, m_tmpDir / L"Library" / L"Baked", false);
     } else {
         FBZZ_LOG_WARN("BuildPipeline: Library/Baked not found; imported models and clips "
@@ -1176,7 +1178,7 @@ void BuildPipeline::BeginEnumerateFiles()
     // 無ければ EngineAssets/ を見る» というフォールバックでプロジェクト側が常に勝つため、
     // 同じ相対パスがプロジェクトにある分は複製を配布物へ入れない。
     const std::filesystem::path engineAssetsDir = m_exeSrcPath.parent_path() / L"EngineAssets";
-    if (util::FileSystem::Exists(engineAssetsDir)) {
+    if (util::file_io::Exists(engineAssetsDir)) {
         const TreeStats engineStats = enqueueTree(
             engineAssetsDir, m_tmpDir / L"EngineAssets", m_settings.stripEditorAssets, assetsDir);
         if (engineStats.shadowed > 0)
@@ -1189,7 +1191,7 @@ void BuildPipeline::BeginEnumerateFiles()
 
     // Runtime notices are not assets and must survive editor-source stripping and project shadowing.
     const std::filesystem::path engineLicensesDir = m_exeSrcPath.parent_path() / L"EngineLicenses";
-    if (util::FileSystem::Exists(engineLicensesDir)) {
+    if (util::file_io::Exists(engineLicensesDir)) {
         enqueueTree(engineLicensesDir, m_tmpDir / L"EngineLicenses", false);
     }
 
@@ -1203,13 +1205,13 @@ bool BuildPipeline::TickCopyOneFile()
     }
 
     const CopyJob& job = m_copyJobs[m_copyIdx];
-    if (!util::FileSystem::CopyFile(job.src, job.dst)) {
-        SetFailed("Failed to copy file: " + util::FileSystem::PathToUtf8(job.src));
+    if (!util::file_io::CopyFile(job.src, job.dst)) {
+        SetFailed("Failed to copy file: " + util::path_util::ToUtf8(job.src));
         return false;
     }
     std::string cacheError;
-    if (!asset::texturecache::BakeDistributionTexture(util::FileSystem::PathToUtf8(job.dst), cacheError,
-                                                     util::FileSystem::PathToUtf8(job.src))) {
+    if (!asset::texturecache::BakeDistributionTexture(util::path_util::ToUtf8(job.dst), cacheError,
+                                                     util::path_util::ToUtf8(job.src))) {
         SetFailed("Failed to bake streaming texture: " + cacheError);
         return false;
     }
@@ -1272,7 +1274,7 @@ void BuildPipeline::CleanupOwnedTemp()
     if (!m_tmpOwned || m_tmpDir.empty()) {
         return;
     }
-    static_cast<void>(util::FileSystem::RemoveAll(m_tmpDir));
+    static_cast<void>(util::dir_util::RemoveAll(m_tmpDir));
     m_tmpOwned = false;
     m_tmpDir.clear();
 }

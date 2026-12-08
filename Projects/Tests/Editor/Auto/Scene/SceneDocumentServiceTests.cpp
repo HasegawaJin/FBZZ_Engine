@@ -8,7 +8,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Scene/Persistence/SceneDocumentService.hpp>
 #include <Editor/Scene/Persistence/SceneIO.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <chrono>
@@ -25,7 +25,7 @@ protected:
         AttachScene();
         Context().activeScene = AttachedScene();
         Context().editScene = AttachedScene();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
         Context().undoStack = &m_undo;
         editor::SceneIO::SetProjectRoot(Context().projectRoot);
         editor::SceneIO::SetEditorSceneState(&Context().editorSceneState);
@@ -44,7 +44,7 @@ protected:
     std::string ScenePath(const std::string& name) {
         const auto disk = ProjectRoot() / "Assets" / "Scenes" / (name + ".scene");
         std::filesystem::create_directories(disk.parent_path());
-        return util::FileSystem::PathToUtf8(disk);
+        return util::path_util::ToUtf8(disk);
     }
     /// @return 編集シーンの GameObject の数。
     std::size_t CountObjects() {
@@ -70,7 +70,7 @@ TEST_F(SceneDocumentServiceTests, SaveScenePathWritesFileAndUpdatesDocumentState
 
     EXPECT_TRUE(m_service.SaveScenePath(path));
 
-    EXPECT_TRUE(std::filesystem::exists(util::FileSystem::PathFromUtf8(path)));
+    EXPECT_TRUE(std::filesystem::exists(util::path_util::FromUtf8(path)));
     EXPECT_EQ(Context().currentScenePath, path);
     EXPECT_EQ(m_settings.sceneFile.lastPath, path);
     ASSERT_FALSE(m_settings.sceneFile.recent.empty());
@@ -113,7 +113,7 @@ TEST_F(SceneDocumentServiceTests, ExternalWriteIsDetectedAndBlocksOverwrite) {
     ASSERT_TRUE(m_service.SaveScenePath(path));
     EXPECT_FALSE(m_service.IsStaleOnDisk());
 
-    const auto disk = util::FileSystem::PathFromUtf8(path);
+    const auto disk = util::path_util::FromUtf8(path);
     std::filesystem::last_write_time(disk, std::filesystem::last_write_time(disk) + std::chrono::seconds(5));
     EXPECT_TRUE(m_service.IsStaleOnDisk());
     EXPECT_FALSE(m_service.SaveScenePath(path));

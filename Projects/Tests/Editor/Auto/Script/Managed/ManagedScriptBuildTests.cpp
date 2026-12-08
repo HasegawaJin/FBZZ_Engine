@@ -13,7 +13,9 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <algorithm>
 #include <string>
@@ -142,19 +144,19 @@ TEST_F(ManagedScriptBuildTest, SupersededCompilationCannotPublishOrReviveTheOldR
 /// @brief Content fingerprint ignores output and detects same timestamp imports.
 TEST_F(ManagedScriptBuildTest, ContentFingerprintIgnoresOutputAndDetectsSameTimestampImports)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Library/Candidate")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Library/Candidate")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     const std::filesystem::path source = File("Assets/Scripts/Probe.cs");
-    ASSERT_TRUE(util::FileSystem::WriteText(source, "class One {}"));
+    ASSERT_TRUE(util::file_io::WriteText(source, "class One {}"));
     std::uint64_t initial = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(File("Fixture.Scripts.csproj"), File("inputs.txt"), initial));
     const auto modified = std::filesystem::last_write_time(source);
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Library/Candidate/Generated.cs"), "class Output {}"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Library/Candidate/Generated.cs"), "class Output {}"));
     std::uint64_t unchanged = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(File("Fixture.Scripts.csproj"), File("inputs.txt"), unchanged));
     EXPECT_EQ(initial, unchanged);
-    ASSERT_TRUE(util::FileSystem::WriteText(source, "class Two {}"));
+    ASSERT_TRUE(util::file_io::WriteText(source, "class Two {}"));
     std::filesystem::last_write_time(source, modified);
     std::uint64_t changed = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(File("Fixture.Scripts.csproj"), File("inputs.txt"), changed));
@@ -164,27 +166,27 @@ TEST_F(ManagedScriptBuildTest, ContentFingerprintIgnoresOutputAndDetectsSameTime
 /// @brief Evaluated reference sources and imported props invalidate the fingerprint.
 TEST_F(ManagedScriptBuildTest, EvaluatedReferenceSourcesAndImportedPropsInvalidateTheFingerprint)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Game/Assets")));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Utility")));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Imports")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Game/Assets")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Utility")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Imports")));
     const auto project = File("Game/Fixture.Scripts.csproj");
     const auto dependency = File("Utility/Utility.csproj");
     const auto props = File("Imports/Custom.props");
-    ASSERT_TRUE(util::FileSystem::WriteText(project, "<Project />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(dependency, "<Project />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Utility/Helper.cs"), "class Helper {}"));
-    ASSERT_TRUE(util::FileSystem::WriteText(props, "<Project />"));
-    const std::string manifest = "P|" + util::FileSystem::PathToUtf8(project) + "\nP|" +
-        util::FileSystem::PathToUtf8(dependency) + "\nF|" + util::FileSystem::PathToUtf8(props) + "\n";
-    ASSERT_TRUE(util::FileSystem::WriteText(File("inputs.txt"), manifest));
+    ASSERT_TRUE(util::file_io::WriteText(project, "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(dependency, "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Utility/Helper.cs"), "class Helper {}"));
+    ASSERT_TRUE(util::file_io::WriteText(props, "<Project />"));
+    const std::string manifest = "P|" + util::path_util::ToUtf8(project) + "\nP|" +
+        util::path_util::ToUtf8(dependency) + "\nF|" + util::path_util::ToUtf8(props) + "\n";
+    ASSERT_TRUE(util::file_io::WriteText(File("inputs.txt"), manifest));
     std::uint64_t initial = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), initial));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Utility/NewHelper.cs"), "class NewHelper {}"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Utility/NewHelper.cs"), "class NewHelper {}"));
     std::uint64_t added = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), added));
     EXPECT_NE(initial, added);
     const auto modified = std::filesystem::last_write_time(props);
-    ASSERT_TRUE(util::FileSystem::WriteText(props, "<Project><PropertyGroup /></Project>"));
+    ASSERT_TRUE(util::file_io::WriteText(props, "<Project><PropertyGroup /></Project>"));
     std::filesystem::last_write_time(props, modified);
     std::uint64_t imported = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), imported));
@@ -201,28 +203,28 @@ TEST_F(ManagedScriptBuildTest, EvaluatedReferenceSourcesAndImportedPropsInvalida
 /// @brief Import directory descriptors are bounded and case insensitive.
 TEST_F(ManagedScriptBuildTest, ImportDirectoryDescriptorsAreBoundedAndCaseInsensitive)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Game")));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Imports/Nested")));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Imports/obj")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Game")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Imports/Nested")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Imports/obj")));
     const auto project = File("Game/Fixture.Scripts.csproj");
-    ASSERT_TRUE(util::FileSystem::WriteText(project, "<Project />"));
-    const std::string directory = util::FileSystem::PathToUtf8(File("Imports"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("inputs.txt"), "D|" + directory + "\n"));
+    ASSERT_TRUE(util::file_io::WriteText(project, "<Project />"));
+    const std::string directory = util::path_util::ToUtf8(File("Imports"));
+    ASSERT_TRUE(util::file_io::WriteText(File("inputs.txt"), "D|" + directory + "\n"));
     std::uint64_t before = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), before));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Imports/Nested/New.props"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Imports/Nested/New.props"), "<Project />"));
     std::uint64_t nested = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), nested));
     EXPECT_EQ(before, nested);
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Imports/NEW.PROPS"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Imports/NEW.PROPS"), "<Project />"));
     std::uint64_t direct = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), direct));
     EXPECT_NE(nested, direct);
-    ASSERT_TRUE(util::FileSystem::WriteText(File("inputs.txt"), "R|" + directory + "\n"));
+    ASSERT_TRUE(util::file_io::WriteText(File("inputs.txt"), "R|" + directory + "\n"));
     std::uint64_t recursive = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), recursive));
     EXPECT_NE(direct, recursive);
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Imports/obj/Generated.targets"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Imports/obj/Generated.targets"), "<Project />"));
     std::uint64_t generated = 0;
     ASSERT_TRUE(editor::ComputeManagedSourceFingerprint(project, File("inputs.txt"), generated));
     EXPECT_EQ(recursive, generated);
@@ -331,32 +333,32 @@ TEST_F(ManagedScriptBuildTest, GeneratedMetadataChangesEffectiveVersionWithoutCh
 /// @brief Evaluated graph expansion preserves root input version but same mtime root edits do not.
 TEST_F(ManagedScriptBuildTest, EvaluatedGraphExpansionPreservesRootInputVersionButSameMtimeRootEditsDoNot)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
     const auto project = File("Fixture.Scripts.csproj");
     const auto source = File("Assets/Scripts/Probe.cs");
     const auto manifest = File("inputs.txt");
-    ASSERT_TRUE(util::FileSystem::WriteText(project, "<Project />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(source, "class Probe { int first; }"));
+    ASSERT_TRUE(util::file_io::WriteText(project, "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(source, "class Probe { int first; }"));
     testkit::TempDir external{"managed-cold-dependency"}; ASSERT_TRUE(external.IsValid());
     const auto referenced = external.File("Dependency.csproj");
     const auto referencedSource = external.File("Dependency.cs");
-    ASSERT_TRUE(util::FileSystem::WriteText(referenced, "<Project />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(referencedSource, "class Dependency { int first; }"));
+    ASSERT_TRUE(util::file_io::WriteText(referenced, "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(referencedSource, "class Dependency { int first; }"));
     editor::ManagedSourceSnapshot cold;
     ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, cold)); EXPECT_FALSE(cold.hasInputManifest);
-    ASSERT_TRUE(util::FileSystem::WriteText(manifest, "P|" + util::FileSystem::PathToUtf8(project) + "\nP|" + util::FileSystem::PathToUtf8(referenced) + "\n"));
+    ASSERT_TRUE(util::file_io::WriteText(manifest, "P|" + util::path_util::ToUtf8(project) + "\nP|" + util::path_util::ToUtf8(referenced) + "\n"));
     editor::ManagedSourceSnapshot graph;
     ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, graph)); EXPECT_TRUE(graph.hasInputManifest);
     EXPECT_NE(graph.fingerprint, cold.fingerprint); EXPECT_EQ(graph.rootInputFingerprint, cold.rootInputFingerprint);
     const auto referencedTime = std::filesystem::last_write_time(referencedSource);
-    ASSERT_TRUE(util::FileSystem::WriteText(referencedSource, "class Dependency { int other; }"));
+    ASSERT_TRUE(util::file_io::WriteText(referencedSource, "class Dependency { int other; }"));
     std::filesystem::last_write_time(referencedSource, referencedTime);
     editor::ManagedSourceSnapshot dependencyChanged;
     ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, dependencyChanged));
     EXPECT_NE(dependencyChanged.fingerprint, graph.fingerprint);
     EXPECT_EQ(dependencyChanged.rootInputFingerprint, graph.rootInputFingerprint);
     const auto sourceTime = std::filesystem::last_write_time(source);
-    ASSERT_TRUE(util::FileSystem::WriteText(source, "class Probe { int other; }"));
+    ASSERT_TRUE(util::file_io::WriteText(source, "class Probe { int other; }"));
     std::filesystem::last_write_time(source, sourceTime);
     editor::ManagedSourceSnapshot rootChanged;
     ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, rootChanged));
@@ -470,9 +472,9 @@ TEST_F(ManagedScriptBuildTest, MissingManagedServiceAndUnknownRequestAreExplicit
 /// @brief Default managed build op returns the request that status observes.
 TEST_F(ManagedScriptBuildTest, DefaultManagedBuildOpReturnsTheRequestThatStatusObserves)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}\n"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}\n"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     editor::ManagedScriptEditor service(std::make_unique<ManualManagedSourceWatcher>());
     service.Init(ProjectRoot(), FBZZ_SOURCE_DIR);
@@ -511,9 +513,9 @@ TEST_F(ManagedScriptBuildTest, DefaultManagedBuildOpReturnsTheRequestThatStatusO
 /// @brief Automatic source monitoring supersedes the explicit request before starting any build.
 TEST_F(ManagedScriptBuildTest, AutomaticSourceMonitoringSupersedesTheExplicitRequestBeforeStartingAnyBuild)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}\n"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}\n"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     editor::ManagedScriptEditor service(std::make_unique<ManualManagedSourceWatcher>());
     service.Init(ProjectRoot(), FBZZ_SOURCE_DIR);
@@ -522,7 +524,7 @@ TEST_F(ManagedScriptBuildTest, AutomaticSourceMonitoringSupersedesTheExplicitReq
     ASSERT_TRUE(service.RequestBuild(explicitRequest));
     service.Tick(nullptr, false, 0.0f, true);
     const std::uint64_t requestedVersion = service.Builds().Find(explicitRequest)->sourceFingerprint;
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe { int changed; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe { int changed; }\n"));
     // コンパイルを保留したまま自動監視だけを進め、明示要求の版固定を検証する。
     service.Tick(nullptr, false, 0.5f, true);
     const editor::ManagedBuildRequest* old = service.Builds().Find(explicitRequest);
@@ -544,9 +546,9 @@ TEST_F(ManagedScriptBuildTest, AutomaticSourceMonitoringSupersedesTheExplicitReq
 /// @brief Source request waits for its refresh ticket and never starts from an older snapshot.
 TEST_F(ManagedScriptBuildTest, SourceRequestWaitsForItsRefreshTicketAndNeverStartsFromAnOlderSnapshot)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     auto watcher = std::make_unique<ManualManagedSourceWatcher>();
     ManualManagedSourceWatcher* control = watcher.get();
@@ -576,9 +578,9 @@ TEST_F(ManagedScriptBuildTest, SourceRequestWaitsForItsRefreshTicketAndNeverStar
 /// @brief Stop requires explicit edit apply for scanning and queued play requests.
 TEST_F(ManagedScriptBuildTest, StopRequiresExplicitEditApplyForScanningAndQueuedPlayRequests)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/Scripts/Probe.cs"), "class Probe {}"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     for (const bool queued : {false, true}) {
         auto watcher = std::make_unique<ManualManagedSourceWatcher>();
@@ -717,19 +719,19 @@ protected:
 /// @brief Generation cleanup does not wait for disk and removes only recorded outputs inside the exact output root.
 TEST_F(ManagedGenerationCleanupTest, GenerationCleanupDoesNotWaitForDiskAndRemovesOnlyRecordedOutputsInsideTheExactOutputRoot)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     const std::filesystem::path output = File("Library/ManagedScripts") /
         std::filesystem::path(FBZZ_MANAGED_HOST_TEST_DIRECTORY).parent_path().filename();
     const std::filesystem::path retired = output / "generation-1-1";
     const std::filesystem::path pending = output / "generation-1-1.pending";
     const std::filesystem::path unowned = output / "generation-9-9";
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(retired));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(pending));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(unowned));
-    const std::string ledger = util::FileSystem::PathToUtf8(retired) + '\n' +
-        util::FileSystem::PathToUtf8(pending) + '\n' + util::FileSystem::PathToUtf8(File("Assets")) + '\n';
-    ASSERT_TRUE(util::FileSystem::WriteText(output / "owned-generations.txt", ledger));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(retired));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(pending));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(unowned));
+    const std::string ledger = util::path_util::ToUtf8(retired) + '\n' +
+        util::path_util::ToUtf8(pending) + '\n' + util::path_util::ToUtf8(File("Assets")) + '\n';
+    ASSERT_TRUE(util::file_io::WriteText(output / "owned-generations.txt", ledger));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     auto watcher = std::make_unique<ManualManagedSourceWatcher>();
     watcher->hold = true;
@@ -753,24 +755,24 @@ TEST_F(ManagedGenerationCleanupTest, GenerationCleanupDoesNotWaitForDiskAndRemov
         });
     };
     EXPECT_FALSE(cleanupRecorded());
-    EXPECT_TRUE(util::FileSystem::Exists(retired));
-    EXPECT_TRUE(util::FileSystem::Exists(pending));
+    EXPECT_TRUE(util::file_io::Exists(retired));
+    EXPECT_TRUE(util::file_io::Exists(pending));
     profiler::Profiler::BeginFrame();
     service.Tick(nullptr, true, 1.0f, true);
     profiler::Profiler::EndFrame();
     EXPECT_FALSE(cleanupRecorded());
-    EXPECT_TRUE(util::FileSystem::Exists(retired));
-    EXPECT_TRUE(util::FileSystem::Exists(pending));
+    EXPECT_TRUE(util::file_io::Exists(retired));
+    EXPECT_TRUE(util::file_io::Exists(pending));
     service.Tick(nullptr, true, 10.0f, true);
     EXPECT_EQ(TaskSystem::GetStats().queuedCount, 1);
     resume.release();
     blocker.get();
     // 単一 worker の FIFO 後続タスクで削除完了を確定し、実時間や sleep で推測しない。
     DrainCleanup(service);
-    EXPECT_FALSE(util::FileSystem::Exists(retired));
-    EXPECT_FALSE(util::FileSystem::Exists(pending));
-    EXPECT_TRUE(util::FileSystem::Exists(unowned));
-    EXPECT_TRUE(util::FileSystem::Exists(File("Assets")));
+    EXPECT_FALSE(util::file_io::Exists(retired));
+    EXPECT_FALSE(util::file_io::Exists(pending));
+    EXPECT_TRUE(util::file_io::Exists(unowned));
+    EXPECT_TRUE(util::file_io::Exists(File("Assets")));
     // 保存された所有世代が空になれば、待機フレームに削除・再確認の区間を記録しない。
     for (int idleFrame = 0; idleFrame < 3; ++idleFrame) {
         profiler::Profiler::BeginFrame();
@@ -786,15 +788,15 @@ TEST_F(ManagedGenerationCleanupTest, GenerationCleanupDoesNotWaitForDiskAndRemov
 /// @brief Locked generation remains owned and is retried after the file closes.
 TEST_F(ManagedGenerationCleanupTest, LockedGenerationRemainsOwnedAndIsRetriedAfterTheFileCloses)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     const std::filesystem::path output = File("Library/ManagedScripts") /
         std::filesystem::path(FBZZ_MANAGED_HOST_TEST_DIRECTORY).parent_path().filename();
     const std::filesystem::path retired = output / "generation-2-1";
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(retired));
-    ASSERT_TRUE(util::FileSystem::WriteText(retired / "Locked.dll", "fixture"));
-    const std::string ledger = util::FileSystem::PathToUtf8(retired) + '\n';
-    ASSERT_TRUE(util::FileSystem::WriteText(output / "owned-generations.txt", ledger));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(retired));
+    ASSERT_TRUE(util::file_io::WriteText(retired / "Locked.dll", "fixture"));
+    const std::string ledger = util::path_util::ToUtf8(retired) + '\n';
+    ASSERT_TRUE(util::file_io::WriteText(output / "owned-generations.txt", ledger));
     std::ifstream locked(retired / "Locked.dll", std::ios::binary);
     ASSERT_TRUE(locked.is_open());
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
@@ -806,16 +808,16 @@ TEST_F(ManagedGenerationCleanupTest, LockedGenerationRemainsOwnedAndIsRetriedAft
 
     service.Tick(nullptr, true, 1.0f, true);
     DrainCleanup(service);
-    EXPECT_TRUE(util::FileSystem::Exists(retired / "Locked.dll"));
+    EXPECT_TRUE(util::file_io::Exists(retired / "Locked.dll"));
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(output / "owned-generations.txt", saved));
+    ASSERT_TRUE(util::file_io::ReadText(output / "owned-generations.txt", saved));
     EXPECT_EQ(saved, ledger);
 
     locked.close();
     service.Tick(nullptr, true, 1.0f, true);
     DrainCleanup(service);
-    EXPECT_FALSE(util::FileSystem::Exists(retired));
-    ASSERT_TRUE(util::FileSystem::ReadText(output / "owned-generations.txt", saved));
+    EXPECT_FALSE(util::file_io::Exists(retired));
+    ASSERT_TRUE(util::file_io::ReadText(output / "owned-generations.txt", saved));
     EXPECT_TRUE(saved.empty());
     service.Shutdown(nullptr);
 }
@@ -823,17 +825,17 @@ TEST_F(ManagedGenerationCleanupTest, LockedGenerationRemainsOwnedAndIsRetriedAft
 /// @brief Shutdown drains queued cleanup before returning.
 TEST_F(ManagedGenerationCleanupTest, ShutdownDrainsQueuedCleanupBeforeReturning)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     const std::filesystem::path output = File("Library/ManagedScripts") /
         std::filesystem::path(FBZZ_MANAGED_HOST_TEST_DIRECTORY).parent_path().filename();
     const std::filesystem::path retired = output / "generation-3-1";
     const std::filesystem::path unowned = output / "generation-3-2";
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(retired));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(unowned));
-    ASSERT_TRUE(util::FileSystem::WriteText(retired / "Retired.dll", "fixture"));
-    ASSERT_TRUE(util::FileSystem::WriteText(output / "owned-generations.txt",
-        util::FileSystem::PathToUtf8(retired) + '\n'));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(retired));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(unowned));
+    ASSERT_TRUE(util::file_io::WriteText(retired / "Retired.dll", "fixture"));
+    ASSERT_TRUE(util::file_io::WriteText(output / "owned-generations.txt",
+        util::path_util::ToUtf8(retired) + '\n'));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     auto watcher = std::make_unique<ManualManagedSourceWatcher>();
     watcher->hold = true;
@@ -844,10 +846,10 @@ TEST_F(ManagedGenerationCleanupTest, ShutdownDrainsQueuedCleanupBeforeReturning)
     service.Tick(nullptr, true, 1.0f, true);
     service.Shutdown(nullptr);
 
-    EXPECT_FALSE(util::FileSystem::Exists(retired));
-    EXPECT_TRUE(util::FileSystem::Exists(unowned));
+    EXPECT_FALSE(util::file_io::Exists(retired));
+    EXPECT_TRUE(util::file_io::Exists(unowned));
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(output / "owned-generations.txt", saved));
+    ASSERT_TRUE(util::file_io::ReadText(output / "owned-generations.txt", saved));
     EXPECT_TRUE(saved.empty());
 }
 
@@ -869,12 +871,12 @@ TEST_F(ManagedScriptBuildTest, ContentReceiptFailureRetriesTheRequestAndPreserve
 /// @brief Project added after initialization becomes available without restart.
 TEST_F(ManagedScriptBuildTest, ProjectAddedAfterInitializationBecomesAvailableWithoutRestart)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scripts")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scripts")));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     editor::ManagedScriptEditor service(std::make_unique<ManualManagedSourceWatcher>());
     service.Init(ProjectRoot(), FBZZ_SOURCE_DIR);
     EXPECT_FALSE(service.IsAvailable());
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     service.Tick(nullptr, false, 0.5f, true);
     EXPECT_TRUE(service.IsAvailable());
     service.Shutdown(nullptr);
@@ -884,7 +886,7 @@ TEST_F(ManagedScriptBuildTest, ProjectAddedAfterInitializationBecomesAvailableWi
 TEST_F(ManagedScriptBuildTest, DefaultCacheScopeKeepsLegacyManifestRoot)
 {
     ScopedManagedCacheEnvironment environment(nullptr);
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     auto watcher = std::make_unique<ManualManagedSourceWatcher>();
     auto* control = watcher.get();
@@ -901,12 +903,12 @@ TEST_F(ManagedScriptBuildTest, DefaultCacheScopeKeepsLegacyManifestRoot)
 TEST_F(ManagedScriptBuildTest, ExplicitCacheScopeUsesSeparateManifestAndPreservesLegacyReceipt)
 {
     ScopedManagedCacheEnvironment environment(L"world-ui-preview");
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     const auto legacy = File("Library/ManagedScripts") /
         std::filesystem::path(FBZZ_MANAGED_HOST_TEST_DIRECTORY).parent_path().filename();
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(legacy));
-    ASSERT_TRUE(util::FileSystem::WriteText(legacy / "inputs.txt", "legacy inputs"));
-    ASSERT_TRUE(util::FileSystem::WriteText(legacy / "current.txt", "legacy-generation"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(legacy));
+    ASSERT_TRUE(util::file_io::WriteText(legacy / "inputs.txt", "legacy inputs"));
+    ASSERT_TRUE(util::file_io::WriteText(legacy / "current.txt", "legacy-generation"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     auto watcher = std::make_unique<ManualManagedSourceWatcher>();
     auto* control = watcher.get();
@@ -915,9 +917,9 @@ TEST_F(ManagedScriptBuildTest, ExplicitCacheScopeUsesSeparateManifestAndPreserve
     ASSERT_TRUE(service.IsAvailable()) << service.AvailabilityDiagnostic();
     EXPECT_EQ(control->startedManifest, legacy / "world-ui-preview" / "inputs.txt");
     std::string value;
-    ASSERT_TRUE(util::FileSystem::ReadText(legacy / "inputs.txt", value));
+    ASSERT_TRUE(util::file_io::ReadText(legacy / "inputs.txt", value));
     EXPECT_EQ(value, "legacy inputs");
-    ASSERT_TRUE(util::FileSystem::ReadText(legacy / "current.txt", value));
+    ASSERT_TRUE(util::file_io::ReadText(legacy / "current.txt", value));
     EXPECT_EQ(value, "legacy-generation");
     service.Shutdown(nullptr);
 }
@@ -925,7 +927,7 @@ TEST_F(ManagedScriptBuildTest, ExplicitCacheScopeUsesSeparateManifestAndPreserve
 /// @brief Invalid cache scope never starts the source watcher.
 TEST_F(ManagedScriptBuildTest, InvalidCacheScopeNeverStartsTheSourceWatcher)
 {
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     for (const std::wstring scope : {std::wstring(L".."), std::wstring(L"../outside"), std::wstring(L"a\\b"),
             std::wstring(L"K:\\outside"), std::wstring(L"a/b"), std::wstring(L"bad scope"),
@@ -946,18 +948,18 @@ TEST_F(ManagedScriptBuildTest, InvalidCacheScopeNeverStartsTheSourceWatcher)
 TEST_F(ManagedGenerationCleanupTest, ScopedCleanupNeverRemovesAnotherEditorsLegacyGeneration)
 {
     ScopedManagedCacheEnvironment environment(L"world-ui-preview");
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     const auto legacy = File("Library/ManagedScripts") /
         std::filesystem::path(FBZZ_MANAGED_HOST_TEST_DIRECTORY).parent_path().filename();
     const auto output = legacy / "world-ui-preview";
     const auto legacyGeneration = legacy / "generation-8-1";
     const auto scopedGeneration = output / "generation-9-1";
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(legacyGeneration));
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(scopedGeneration));
-    const auto legacyLedger = util::FileSystem::PathToUtf8(legacyGeneration) + '\n';
-    ASSERT_TRUE(util::FileSystem::WriteText(legacy / "owned-generations.txt", legacyLedger));
-    ASSERT_TRUE(util::FileSystem::WriteText(output / "owned-generations.txt",
-        legacyLedger + util::FileSystem::PathToUtf8(scopedGeneration) + '\n'));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(legacyGeneration));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(scopedGeneration));
+    const auto legacyLedger = util::path_util::ToUtf8(legacyGeneration) + '\n';
+    ASSERT_TRUE(util::file_io::WriteText(legacy / "owned-generations.txt", legacyLedger));
+    ASSERT_TRUE(util::file_io::WriteText(output / "owned-generations.txt",
+        legacyLedger + util::path_util::ToUtf8(scopedGeneration) + '\n'));
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
     auto watcher = std::make_unique<ManualManagedSourceWatcher>();
     watcher->hold = true;
@@ -966,10 +968,10 @@ TEST_F(ManagedGenerationCleanupTest, ScopedCleanupNeverRemovesAnotherEditorsLega
     ASSERT_TRUE(service.IsAvailable()) << service.AvailabilityDiagnostic();
     service.Tick(nullptr, true, 10.0f, true);
     DrainCleanup(service);
-    EXPECT_FALSE(util::FileSystem::Exists(scopedGeneration));
-    EXPECT_TRUE(util::FileSystem::Exists(legacyGeneration));
+    EXPECT_FALSE(util::file_io::Exists(scopedGeneration));
+    EXPECT_TRUE(util::file_io::Exists(legacyGeneration));
     std::string value;
-    ASSERT_TRUE(util::FileSystem::ReadText(legacy / "owned-generations.txt", value));
+    ASSERT_TRUE(util::file_io::ReadText(legacy / "owned-generations.txt", value));
     EXPECT_EQ(value, legacyLedger);
     service.Shutdown(nullptr);
 }

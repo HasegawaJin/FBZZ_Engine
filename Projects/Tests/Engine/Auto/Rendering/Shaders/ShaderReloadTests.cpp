@@ -40,7 +40,9 @@
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <chrono>
 #include <filesystem>
 #include <string_view>
@@ -356,7 +358,7 @@ protected:
         std::error_code error;
         std::filesystem::create_directories(path.parent_path(), error);
         ASSERT_FALSE(error);
-        ASSERT_TRUE(util::FileSystem::WriteText(path, source));
+        ASSERT_TRUE(util::file_io::WriteText(path, source));
         std::filesystem::last_write_time(path, m_time + std::chrono::seconds(newer ? 2 : -2), error);
         ASSERT_FALSE(error);
     }
@@ -553,7 +555,7 @@ protected:
         if (error) {
             return false;
         }
-        if (!util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")) {
+        if (!util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")) {
             return false;
         }
         uint64_t hash = 14695981039346656037ull;
@@ -562,7 +564,7 @@ protected:
         const std::string guid = std::string(32 - suffix.size(), '0') + suffix;
         const std::string meta = "[meta]\nguid='" + guid + "'\n[shader]\n"
                                + std::string(declaration);
-        if (!util::FileSystem::WriteText(path + ".meta", meta)) {
+        if (!util::file_io::WriteText(path + ".meta", meta)) {
             return false;
         }
         if (hadMeta) {
@@ -1011,7 +1013,7 @@ TEST_F(MaterialScriptIntegrationTest, MissingAndUnassignedMaterialsUseEmbeddedFa
 TEST_F(MaterialScriptIntegrationTest, MalformedMaterialRecoversAfterReimportAndEmptyShaderUsesFallback)
 {
     const auto path = m_temp.File("broken.mat").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "[params\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "[params\n"));
     m_material->SetMaterialPath(path);
     EXPECT_EQ(SyncThenPrepareMaterialSlot(*m_material, 0, *m_resources, false, 0.0f, nullptr), m_resources->Shaders().GetErrorMaterial(false));
     asset::MaterialAssetAuthoring authored;
@@ -1335,8 +1337,8 @@ TEST_F(MaterialScriptIntegrationTest, ShaderReloadInvalidatesPreviouslyValidProp
 TEST_F(MaterialScriptIntegrationTest, ExplicitCapabilityNormalizesDifferent96ByteConstantLayouts)
 {
     const auto shaderPath = m_temp.File("RenamedSurface.hlsl").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(shaderPath + ".meta", "[shader]\n" + std::string(kSurfaceShaderDeclaration)));
+    ASSERT_TRUE(util::file_io::WriteText(shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(shaderPath + ".meta", "[shader]\n" + std::string(kSurfaceShaderDeclaration)));
     m_backend.shaderSize = 96;
     m_backend.shaderVars = {
         {"albedo", 32, 16, 1, 4, r::ShaderVarClass::Vector, r::ShaderVarType::Float},
@@ -1397,8 +1399,8 @@ TEST_F(MaterialScriptIntegrationTest, ExtractsRoughSolidAndSmoothThinRuntimeValu
     m_backend.shaderVars = StandardPbrVariables();
     asset::MaterialAssetAuthoring glass;
     glass.shaderPath = m_temp.File("GlassSurface.hlsl").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(glass.shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(glass.shaderPath + ".meta", "[shader]\n" + std::string(kSurfaceShaderDeclaration)));
+    ASSERT_TRUE(util::file_io::WriteText(glass.shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(glass.shaderPath + ".meta", "[shader]\n" + std::string(kSurfaceShaderDeclaration)));
     glass.params["albedo"] = {1, 1, 1, 1};
     glass.params["metallic"] = {0};
     glass.params["roughness"] = {0};
@@ -3030,7 +3032,7 @@ TEST_F(MaterialExtractionSharingTest, ShaderReloadAndResourceResetCannotReusePre
 TEST_F(MaterialExtractionSharingTest, ShaderCapabilitiesReconsiderNonGuidProjectPriorityAfterRawFallbackWasPrepared)
 {
     const auto rawRoot = m_temp.File("RawFallback");
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(rawRoot));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(rawRoot));
     std::error_code error;
     const auto previousDirectory = std::filesystem::current_path(error);
     ASSERT_FALSE(error);
@@ -3048,9 +3050,9 @@ TEST_F(MaterialExtractionSharingTest, ShaderCapabilitiesReconsiderNonGuidProject
     const auto rawPath = rawRoot / reference;
     const auto projectPath = m_temp.File(reference);
     const auto writeShader = [](const std::filesystem::path& path, std::string_view declaration) {
-        const std::string source = util::FileSystem::PathToUtf8(path);
-        return util::FileSystem::WriteText(source, "float4 PSMain() : SV_Target { return 1; }\n")
-            && util::FileSystem::WriteText(source + ".meta", "[shader]\n" + std::string(declaration));
+        const std::string source = util::path_util::ToUtf8(path);
+        return util::file_io::WriteText(source, "float4 PSMain() : SV_Target { return 1; }\n")
+            && util::file_io::WriteText(source + ".meta", "[shader]\n" + std::string(declaration));
     };
     ASSERT_TRUE(writeShader(rawPath, kSurfaceShaderDeclaration));
     ASSERT_EQ(asset::AssetManager::ResolveAssetPath(reference), reference);

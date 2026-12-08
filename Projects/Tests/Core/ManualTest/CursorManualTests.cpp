@@ -10,7 +10,7 @@
 
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Application.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <array>
 #include <bit>
@@ -193,7 +193,7 @@ TEST_F(CursorManualTest, CustomShapePreservesWindowClassAndFallbackCursor)
         0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 32, 0x28,
         16, 32, 64, 128, 32, 64, 128, 255, 0, 0, 0, 0, 0, 0, 0, 255
     };
-    ASSERT_TRUE(util::FileSystem::WriteBinary(path, tga.data(), tga.size()));
+    ASSERT_TRUE(util::file_io::WriteBinary(path, tga.data(), tga.size()));
 
     core::Cursor::SetWindowActive(true);
     ASSERT_TRUE(core::Cursor::AcquireGameInput());

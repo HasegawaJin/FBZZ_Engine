@@ -6,7 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -124,30 +124,30 @@ void IblBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                         return OpResult::Err("BAD_ARG", "source/outputDirectory/baseNameが必要です。");
                     }
                     std::error_code error;
-                    auto path = util::FileSystem::PathFromUtf8(source);
+                    auto path = util::path_util::FromUtf8(source);
                     if (path.is_relative()) {
-                        path = util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / path;
+                        path = util::path_util::FromUtf8(context.ctx.projectRoot) / path;
                     }
                     if (!std::filesystem::is_regular_file(path, error)) {
                         return OpResult::Err("BAD_PATH", "HDRIが見つかりません。");
                     }
-                    source = util::FileSystem::PathToUtf8(path);
-                    auto destination = util::FileSystem::PathFromUtf8(output);
+                    source = util::path_util::ToUtf8(path);
+                    auto destination = util::path_util::FromUtf8(output);
                     if (destination.is_relative()) {
-                        destination = util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / destination;
+                        destination = util::path_util::FromUtf8(context.ctx.projectRoot) / destination;
                     }
                     if (context.source == OpInvocationSource::AUTOMATION) {
                         destination = std::filesystem::weakly_canonical(destination, error);
                         if (error) {
                             return OpResult::Err("BAD_PATH", "出力先を解決できません。");
                         }
-                        const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)), error);
+                        const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)), error);
                         const auto relative = destination.lexically_relative(root);
                         if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                             return OpResult::Err("BAD_PATH", "出力先はAssets配下です。");
                         }
                     }
-                    output = util::FileSystem::PathToUtf8(destination);
+                    output = util::path_util::ToUtf8(destination);
                     if (source.size() >= m_hdriPath.size() || output.size() >= m_outputDir.size()) {
                         return OpResult::Err("BAD_PATH", "パスが長すぎます。");
                     }

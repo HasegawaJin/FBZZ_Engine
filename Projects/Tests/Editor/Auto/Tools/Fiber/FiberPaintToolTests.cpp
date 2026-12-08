@@ -15,7 +15,7 @@
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 
 namespace fbzz::tests {
@@ -66,8 +66,8 @@ protected:
     {
         EditorFixture::SetUp();
         editor::AssetDirtyRegistry::DiscardAll(); editor::SynchronizeFiberPaintDrafts();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
-        asset::AssetManager::Init(m_resources,util::FileSystem::PathToUtf8(ProjectRoot()/"Assets"));
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
+        asset::AssetManager::Init(m_resources,util::path_util::ToUtf8(ProjectRoot()/"Assets"));
         auto& scene = AttachScene();
         m_mesh.cpuVertices.resize(4);
         m_mesh.cpuVertices[0].position = {-2,0,-2}; m_mesh.cpuVertices[1].position = {2,0,-2};

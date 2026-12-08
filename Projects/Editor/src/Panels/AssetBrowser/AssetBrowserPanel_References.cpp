@@ -9,6 +9,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <memory>
 #include <string>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 namespace {
@@ -59,7 +60,7 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
     ImGui::Separator();
     if (!m_findRefs.scan) {
         ImGui::TextDisabled("No reference snapshot.");
-    } else if (!util::FileSystem::SamePathText(ctx.projectRoot, m_findRefs.scan->Result().projectRoot)) {
+    } else if (!util::path_util::SamePathText(ctx.projectRoot, m_findRefs.scan->Result().projectRoot)) {
         ImGui::TextWrapped("The project changed. Close this window and request references for the current project.");
     } else {
         if (ImGui::Button("Refresh saved references")) {
@@ -105,9 +106,9 @@ void AssetBrowserPanel::DrawFindRefsPopup(EditorContext& ctx)
         }
         for (const auto& owner : report.owners) {
             ImGui::PushID(owner.path.c_str());
-            const auto relative = util::FileSystem::PathFromUtf8(owner.path).lexically_relative(
-                util::FileSystem::PathFromUtf8(report.projectRoot));
-            const std::string label = relative.empty() ? owner.path : util::FileSystem::PathToUtf8(relative);
+            const auto relative = util::path_util::FromUtf8(owner.path).lexically_relative(
+                util::path_util::FromUtf8(report.projectRoot));
+            const std::string label = relative.empty() ? owner.path : util::path_util::ToUtf8(relative);
             ImGui::TextDisabled("%s", owner.kind.c_str());
             if (ImGui::Selectable(label.c_str())) {
                 // 既存 reveal 経路でフォルダ移動・選択・ping を行い、scene 自体は開かない。

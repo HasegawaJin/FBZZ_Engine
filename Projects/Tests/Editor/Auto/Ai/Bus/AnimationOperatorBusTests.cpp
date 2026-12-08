@@ -6,7 +6,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/Ai/Bus/EditorBusDispatcher.hpp>
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
 #include <Editor/Ai/Serialization/Json.hpp>
@@ -248,7 +248,7 @@ TEST_F(AnimationOperatorBusTest, DirectCommandDryRunValidatesAndPreviewsWithoutC
 
     testkit::TempDir project{"avatar-mask-dry-run"};
     ASSERT_TRUE(project.IsValid());
-    Context().projectRoot = util::FileSystem::PathToUtf8(project.Path());
+    Context().projectRoot = util::path_util::ToUtf8(project.Path());
     JsonValue create = JsonValue::MakeObject();
     create.Set("t", JsonValue("avatarMask.write"));
     create.Set("path", JsonValue("Masks/dry.mask"));
@@ -569,7 +569,7 @@ TEST_F(AnimationOperatorBusTest, AvatarMaskWriteCreatesAndEditsTheAsset)
 {
     testkit::TempDir project{"avatar-mask"};
     ASSERT_TRUE(project.IsValid());
-    Context().projectRoot = util::FileSystem::PathToUtf8(project.Path());
+    Context().projectRoot = util::path_util::ToUtf8(project.Path());
     const std::filesystem::path file = project.Path() / "Masks" / "upper.mask";
 
     auto maskPayload = [](const std::string& path, const std::string& action) {

@@ -8,7 +8,9 @@
 #include <Editor/UI/Localization.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cfloat>
@@ -36,8 +38,8 @@ std::string SceneAutoSaveService::ScenePath(const std::string& projectRoot, cons
     // 現在シーン名を基にした固定パス。無題シーンは "Untitled" を使う。 path::string() は非 ASCII で例外を投げうるため、UTF-8 変換ユーティリティを使う。
     const std::string base = currentScenePath.empty()
         ? std::string("Untitled")
-        : util::FileSystem::PathToUtf8(
-              util::FileSystem::PathFromUtf8(currentScenePath).stem());
+        : util::path_util::ToUtf8(
+              util::path_util::FromUtf8(currentScenePath).stem());
     return dir + "/" + base + ".autosave.scene";
 }
 
@@ -56,27 +58,27 @@ void SceneAutoSaveService::WriteSessionLock(const EditorContext& ctx)
     if (dir.empty()) {
         return;
     }
-    util::FileSystem::EnsureDirectory(dir);
+    util::dir_util::EnsureDirectory(dir);
     // 生存しているセッションの印。クリーンシャットダウンで消す。残っていればクラッシュとみなす。
-    util::FileSystem::WriteText(SessionLockPath(ctx.projectRoot), ctx.currentScenePath);
+    util::file_io::WriteText(SessionLockPath(ctx.projectRoot), ctx.currentScenePath);
 }
 
 void SceneAutoSaveService::ClearSessionLock(const EditorContext& ctx)
 {
     const std::string lock = SessionLockPath(ctx.projectRoot);
-    if (!lock.empty() && util::FileSystem::Exists(lock)) {
-        util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(lock));
+    if (!lock.empty() && util::file_io::Exists(lock)) {
+        util::dir_util::RemoveAll(util::path_util::FromUtf8(lock));
     }
     // 正常終了時は中間ファイルを全部消す。途中で開き直したシーンの分も残すと次回誤検知する。
     const std::string dir = Directory(ctx.projectRoot);
-    if (dir.empty() || !util::FileSystem::Exists(dir)) {
+    if (dir.empty() || !util::file_io::Exists(dir)) {
         return;
     }
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(util::FileSystem::PathFromUtf8(dir), ec)) {
-        const std::string name = util::FileSystem::PathToUtf8(entry.path().filename());
+    for (const auto& entry : std::filesystem::directory_iterator(util::path_util::FromUtf8(dir), ec)) {
+        const std::string name = util::path_util::ToUtf8(entry.path().filename());
         if (name.ends_with(".autosave.scene")) {
-            util::FileSystem::RemoveAll(entry.path());
+            util::dir_util::RemoveAll(entry.path());
         }
     }
 }
@@ -91,14 +93,14 @@ void SceneAutoSaveService::DetectCrashRecovery(const EditorContext& ctx)
     if (lock.empty() || autosave.empty()) {
         return;
     }
-    if (!util::FileSystem::Exists(lock) || !util::FileSystem::Exists(autosave)) {
+    if (!util::file_io::Exists(lock) || !util::file_io::Exists(autosave)) {
         return;
     }
 
     // 本体を後から保存していれば、オートセーブの方が古い。古いものを «復旧» として出さない。
-    if (!ctx.currentScenePath.empty() && util::FileSystem::Exists(ctx.currentScenePath)) {
-        const auto sceneTime    = util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(ctx.currentScenePath));
-        const auto autosaveTime = util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(autosave));
+    if (!ctx.currentScenePath.empty() && util::file_io::Exists(ctx.currentScenePath)) {
+        const auto sceneTime    = util::file_io::LastWriteTime(util::path_util::FromUtf8(ctx.currentScenePath));
+        const auto autosaveTime = util::file_io::LastWriteTime(util::path_util::FromUtf8(autosave));
         if (autosaveTime <= sceneTime) {
             return;
         }

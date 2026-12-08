@@ -11,7 +11,8 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <stb_rect_pack.h>
 #include <stb_truetype.h>
@@ -140,8 +141,8 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
 
     // PathFromUtf8 を通す理由: Windows の filesystem::path は std::string を ANSI
     // コードページとして解釈するため、日本語パスは直接渡すと開けない。
-    const std::filesystem::path fsPath = util::FileSystem::PathFromUtf8(fontPath);
-    if (!util::FileSystem::ReadBinary(fsPath, m_impl->fontData) || m_impl->fontData.empty()) {
+    const std::filesystem::path fsPath = util::path_util::FromUtf8(fontPath);
+    if (!util::file_io::ReadBinary(fsPath, m_impl->fontData) || m_impl->fontData.empty()) {
         FBZZ_LOG_ERROR("DynamicFontSource: フォントファイルを読めません: %s", fontPath.c_str());
         return false;
     }

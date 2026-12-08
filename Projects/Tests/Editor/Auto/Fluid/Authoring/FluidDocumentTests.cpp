@@ -12,7 +12,7 @@
 #include <Editor/Fluid/Authoring/FluidDocument.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -85,7 +85,7 @@ protected:
 
     std::string WriteRecipe(const std::string& name, const fluid::FluidRecipe& recipe)
     {
-        const std::string path = util::FileSystem::PathToUtf8(File(name));
+        const std::string path = util::path_util::ToUtf8(File(name));
         EXPECT_TRUE(asset::SaveFluidRecipe(path, recipe)) << path;
         return path;
     }
@@ -102,7 +102,7 @@ protected:
     static void WriteExternally(const std::string& path, const fluid::FluidRecipe& recipe)
     {
         ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
-        const std::filesystem::path file = util::FileSystem::PathFromUtf8(path);
+        const std::filesystem::path file = util::path_util::FromUtf8(path);
         std::error_code error;
         const auto stamp = std::filesystem::last_write_time(file, error);
         ASSERT_FALSE(error);
@@ -147,7 +147,7 @@ TEST_F(FluidDocumentTest, OpenFailsForMissingFile)
 {
     FluidDocument doc;
     std::string error;
-    EXPECT_FALSE(doc.Open(util::FileSystem::PathToUtf8(File("Missing.fluid")), error));
+    EXPECT_FALSE(doc.Open(util::path_util::ToUtf8(File("Missing.fluid")), error));
     EXPECT_FALSE(doc.IsOpen());
     EXPECT_FALSE(error.empty());
 }

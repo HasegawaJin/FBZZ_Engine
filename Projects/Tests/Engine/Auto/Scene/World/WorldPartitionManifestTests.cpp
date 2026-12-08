@@ -4,7 +4,8 @@
 /// @date    2026-11-07
 #include <TestKit/TestKit.hpp>
 #include <Engine/Scene/World/WorldPartitionManifest.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <limits>
 #include <string>
@@ -217,24 +218,24 @@ TEST_F(WorldPartitionManifestTest, SaveAndLoadPreserveThePriorFileWhenReplacemen
 {
     testkit::TempDir temp("WorldPartitionManifest");
     ASSERT_TRUE(temp.IsValid());
-    const auto path = util::FileSystem::PathToUtf8(temp.File("World/Island.world"));
+    const auto path = util::path_util::ToUtf8(temp.File("World/Island.world"));
     const auto source = Example();
     std::string diagnostic;
     ASSERT_TRUE(scene::SaveWorldPartitionManifest(path, source, diagnostic)) << diagnostic;
     std::string before;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, before));
+    ASSERT_TRUE(util::file_io::ReadText(path, before));
     auto invalid = source;
     invalid.cells.front().revision = 0;
     EXPECT_FALSE(scene::SaveWorldPartitionManifest(path, invalid, diagnostic));
     std::string after;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, after));
+    ASSERT_TRUE(util::file_io::ReadText(path, after));
     EXPECT_EQ(after, before);
     scene::WorldPartitionManifest restored;
     ASSERT_TRUE(scene::LoadWorldPartitionManifest(path, restored, diagnostic)) << diagnostic;
     ASSERT_EQ(restored.cells.size(), 1u);
     EXPECT_EQ(restored.cells.front().revision, source.cells.front().revision);
     auto unchanged = source;
-    EXPECT_FALSE(scene::LoadWorldPartitionManifest(util::FileSystem::PathToUtf8(temp.File("missing.world")), unchanged, diagnostic));
+    EXPECT_FALSE(scene::LoadWorldPartitionManifest(util::path_util::ToUtf8(temp.File("missing.world")), unchanged, diagnostic));
     EXPECT_EQ(unchanged.revision, source.revision);
 }
 

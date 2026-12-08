@@ -9,7 +9,7 @@
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <fstream>
 
 namespace fbzz::tests {
@@ -73,7 +73,7 @@ TEST_F(AssetFileOperatorTest, TrashKeepsBodyAndGuidTogetherAndRemovesTheLiveInde
 {
     const std::string guid = asset::AssetDatabase::GuidFromPath(File("Assets/Color.png").generic_string());
     const auto result = Invoke("asset.trash", "Assets/Color.png"); ASSERT_TRUE(result.ok);
-    const auto trash = util::FileSystem::PathFromUtf8(result.data.Find("trashRoot")->AsString());
+    const auto trash = util::path_util::FromUtf8(result.data.Find("trashRoot")->AsString());
     EXPECT_TRUE(std::filesystem::exists(trash / "0_Color.png"));
     EXPECT_TRUE(std::filesystem::exists(trash / "0_Color.png.meta"));
     EXPECT_TRUE(asset::AssetDatabase::PathFromGuid(guid).empty());

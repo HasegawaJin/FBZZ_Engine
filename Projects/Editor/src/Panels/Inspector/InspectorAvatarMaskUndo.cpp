@@ -60,7 +60,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -108,7 +108,7 @@ void AvatarMaskEditor::PushUndoCommand(const asset::AvatarMaskAsset& before, con
         }
         *draft = value;
         AssetDirtyRegistry::RegisterDraft(capturedPath,
-            util::FileSystem::GetFilename(capturedPath), "MASK", draft,
+            util::path_util::GetFilename(capturedPath), "MASK", draft,
             [capturedPath](const asset::AvatarMaskAsset& mask) {
                 return asset::SaveAvatarMaskAsset(capturedPath, mask);
             });
@@ -183,7 +183,7 @@ void AvatarMaskEditor::DrawApplyBar()
     if (m_dirty) {
         PrepareForSave();
         AssetDirtyRegistry::RegisterDraft(
-            m_absPath, util::FileSystem::GetFilename(m_absPath), "MASK",
+            m_absPath, util::path_util::GetFilename(m_absPath), "MASK",
             m_state.draft, [path = m_absPath, livePath = &m_state.path,
              liveWriteTime = &m_state.writeTime](const asset::AvatarMaskAsset& maskCopy) {
                 const bool saved = asset::SaveAvatarMaskAsset(path, maskCopy);

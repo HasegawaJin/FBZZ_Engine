@@ -8,7 +8,8 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/LogSinks.hpp>
 #include "../../../../../Engine/src/Asset/Storage/AtomicChunkFileWrite.hpp"
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <Engine/Asset/Storage/BinaryReader.hpp>
 #include <Engine/Asset/Storage/ChunkFile.hpp>
@@ -377,7 +378,7 @@ TEST_F(AssetPartialIoTest, ChunkFileFailedIndexDoesNotPublishEarlierValidEntries
     std::vector<uint8_t> chunk;
     EXPECT_FALSE(reader.ReadChunk(7, chunk));
     EXPECT_EQ(reader.Header().chunkCount, 0u);
-    EXPECT_TRUE(util::FileSystem::WriteBinary(util::FileSystem::PathFromUtf8(path), payload.data(), payload.size()));
+    EXPECT_TRUE(util::file_io::WriteBinary(util::path_util::FromUtf8(path), payload.data(), payload.size()));
 }
 
 /// @brief Chunk file rejects payload inside index and inconsistent stored size.
@@ -427,7 +428,7 @@ TEST_F(AssetPartialIoTest, ChunkFileFailedReopenClearsOldHeaderAndReleasesReject
     EXPECT_EQ(reader.Header().sourceStamp, 0u);
     EXPECT_EQ(reader.Header().chunkCount, 0u);
     EXPECT_EQ(reader.Find(7), nullptr);
-    EXPECT_TRUE(util::FileSystem::WriteBinary(util::FileSystem::PathFromUtf8(badPath), bytes.data(), bytes.size()));
+    EXPECT_TRUE(util::file_io::WriteBinary(util::path_util::FromUtf8(badPath), bytes.data(), bytes.size()));
     ASSERT_TRUE(reader.Open(goodPath));
     std::vector<uint8_t> chunk;
     ASSERT_TRUE(reader.ReadChunk(7, chunk));
@@ -515,7 +516,7 @@ TEST_F(AssetPartialIoTest, AtomicWriteKeepsValidTargetAndUnrelatedTemporaryWhenA
     const auto unrelated = m_temp.File("other.fztc.tmp123_456");
     WriteFileBytes(unrelated.string(), Bytes({42}));
     std::FILE* raw = nullptr;
-    ASSERT_EQ(_wfopen_s(&raw, util::FileSystem::PathFromUtf8(path).c_str(), L"rb"), 0);
+    ASSERT_EQ(_wfopen_s(&raw, util::path_util::FromUtf8(path).c_str(), L"rb"), 0);
     ASSERT_NE(raw, nullptr);
     const std::unique_ptr<std::FILE, decltype(&std::fclose)> blocker(raw, &std::fclose);
     asset::ChunkFileWriter replacement;
@@ -535,7 +536,7 @@ TEST_F(AssetPartialIoTest, AtomicWriteKeepsValidTargetAndUnrelatedTemporaryWhenA
     EXPECT_NE(failure->message.find("externally-locked.fztc"), std::string::npos);
     EXPECT_EQ(TemporaryCount(m_temp.Path()), 1u);
     std::vector<uint8_t> preserved;
-    ASSERT_TRUE(util::FileSystem::ReadBinary(unrelated, preserved));
+    ASSERT_TRUE(util::file_io::ReadBinary(unrelated, preserved));
     EXPECT_EQ(preserved, Bytes({42}));
 }
 
@@ -550,11 +551,11 @@ TEST_F(AssetPartialIoTest, AtomicWriteReportsParentCreationFailureWithoutOpening
     asset::ChunkFileWriter writer;
     writer.AddChunk(1, Bytes({2}));
 
-    EXPECT_FALSE(writer.WriteAtomically(util::FileSystem::PathToUtf8(parentFile / "blocked.fztc"), 1, 1));
+    EXPECT_FALSE(writer.WriteAtomically(util::path_util::ToUtf8(parentFile / "blocked.fztc"), 1, 1));
 
     ASSERT_NE(sink.Find("stage=create-parent"), nullptr);
     std::vector<uint8_t> preserved;
-    ASSERT_TRUE(util::FileSystem::ReadBinary(parentFile, preserved));
+    ASSERT_TRUE(util::file_io::ReadBinary(parentFile, preserved));
     EXPECT_EQ(preserved, Bytes({1, 3, 5}));
     EXPECT_EQ(TemporaryCount(m_temp.Path()), 0u);
 }
@@ -566,10 +567,10 @@ TEST_F(AssetPartialIoTest, AtomicWriteSupportsUnicodePathsWithoutChangingThePubl
     asset::ChunkFileWriter writer;
     writer.AddChunk(1, Bytes({0, 128, 255}));
 
-    ASSERT_TRUE(writer.WriteAtomically(util::FileSystem::PathToUtf8(path), 1, 91));
+    ASSERT_TRUE(writer.WriteAtomically(util::path_util::ToUtf8(path), 1, 91));
 
     asset::ChunkFileReader reader;
-    ASSERT_TRUE(reader.Open(util::FileSystem::PathToUtf8(path)));
+    ASSERT_TRUE(reader.Open(util::path_util::ToUtf8(path)));
     std::vector<uint8_t> bytes;
     ASSERT_TRUE(reader.ReadChunk(1, bytes));
     EXPECT_EQ(bytes, Bytes({0, 128, 255}));

@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 
 #include "FrameTimelineCapture.hpp"
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -142,7 +142,7 @@ void WriteMetadata(std::ostream& output, const Capture& capture, uint64_t eventC
 bool PublishCaptureFiles(const Capture& capture, const std::string& outputFile)
 {
     const bool complete = IsCaptureComplete(capture);
-    const auto outputPath = util::FileSystem::PathFromUtf8(outputFile);
+    const auto outputPath = util::path_util::FromUtf8(outputFile);
     auto pendingPath = outputPath;
     pendingPath += ".pending";
     auto metadataPath = outputPath;

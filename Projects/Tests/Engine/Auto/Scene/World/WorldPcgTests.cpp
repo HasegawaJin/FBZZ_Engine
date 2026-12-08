@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <algorithm>
@@ -797,8 +797,8 @@ TEST_F(WorldPcgTest, AtomicFileProfileRoundTripsAndFailedSavePreservesExistingFi
     testkit::TempDir temporary{"WorldPcg"};ASSERT_TRUE(temporary.IsValid());const auto path=temporary.File("Profiles/Woodland.pcg").generic_string();
     ASSERT_TRUE(scene::SaveWorldPcgProfile(path,m_profile,m_diagnostic))<<m_diagnostic;scene::WorldPcgProfile loaded;
     ASSERT_TRUE(scene::LoadWorldPcgProfile(path,loaded,m_diagnostic));EXPECT_EQ(loaded.key,m_profile.key);
-    std::string before,after;ASSERT_TRUE(util::FileSystem::ReadText(path,before));m_profile.rules[0].maxScale=-1;
-    EXPECT_FALSE(scene::SaveWorldPcgProfile(path,m_profile,m_diagnostic));ASSERT_TRUE(util::FileSystem::ReadText(path,after));EXPECT_EQ(after,before);
+    std::string before,after;ASSERT_TRUE(util::file_io::ReadText(path,before));m_profile.rules[0].maxScale=-1;
+    EXPECT_FALSE(scene::SaveWorldPcgProfile(path,m_profile,m_diagnostic));ASSERT_TRUE(util::file_io::ReadText(path,after));EXPECT_EQ(after,before);
     loaded.key="Unchanged";EXPECT_FALSE(scene::LoadWorldPcgProfile(temporary.File("Missing.pcg").generic_string(),loaded,m_diagnostic));EXPECT_EQ(loaded.key,"Unchanged");
 }
 

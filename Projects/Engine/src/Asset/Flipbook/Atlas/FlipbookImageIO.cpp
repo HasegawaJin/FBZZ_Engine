@@ -9,7 +9,8 @@
 
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -93,7 +94,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
         const bool temporaryExists = std::filesystem::exists(temporaryPath, temporaryError);
         if (temporaryError) {
             outError = "PNG の一時ファイル名を確認できません: "
-                + util::FileSystem::PathToUtf8(temporaryPath) + " (" + temporaryError.message() + ")";
+                + util::path_util::ToUtf8(temporaryPath) + " (" + temporaryError.message() + ")";
             return false;
         }
         if (temporaryExists) {
@@ -108,7 +109,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
     if (FAILED(hr)) {
         char code[11]{};
         std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(hr));
-        outError = "PNG を書き出せません: " + util::FileSystem::PathToUtf8(path) + " (HRESULT " + code + ")";
+        outError = "PNG を書き出せません: " + util::path_util::ToUtf8(path) + " (HRESULT " + code + ")";
         std::error_code cleanupError;
         std::filesystem::remove(temporaryPath, cleanupError);
         if (cleanupError) {
@@ -121,7 +122,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
         const DWORD win32Error = GetLastError();
         char code[11]{};
         std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(win32Error));
-        outError = "PNG を置き換えられません: " + util::FileSystem::PathToUtf8(path) + " (Win32 " + code + ")";
+        outError = "PNG を置き換えられません: " + util::path_util::ToUtf8(path) + " (Win32 " + code + ")";
         std::error_code cleanupError;
         std::filesystem::remove(temporaryPath, cleanupError);
         if (cleanupError) {
@@ -138,11 +139,11 @@ bool SaveTextureMeta(const std::filesystem::path& sourcePath, TextureType type,
                      bool mipmaps, std::string& outError)
 {
     TextureAsset texture;
-    texture.sourcePath = util::FileSystem::PathToUtf8(sourcePath);
-    const std::string metaPath = MetaSidecarPath(util::FileSystem::PathToUtf8(sourcePath));
+    texture.sourcePath = util::path_util::ToUtf8(sourcePath);
+    const std::string metaPath = MetaSidecarPath(util::path_util::ToUtf8(sourcePath));
     TexDescSerializer serializer;
     TextureAsset existing;
-    const bool hasExistingSettings = util::FileSystem::Exists(metaPath) && serializer.Load(metaPath, existing);
+    const bool hasExistingSettings = util::file_io::Exists(metaPath) && serializer.Load(metaPath, existing);
     texture.settings = hasExistingSettings ? existing.settings : DefaultSettingsForType(type);
     texture.settings.type = type;
     if (!hasExistingSettings) {

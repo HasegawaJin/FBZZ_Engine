@@ -20,7 +20,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Application.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
@@ -418,7 +418,7 @@ TEST_F(ManagedServicesRuntimeTest, PublicStructuredStorePreservesLargeArraysUnic
 {
     auto& app = core::Application::Get(); util::SaveStore previous = std::move(app.GetSaveStore());
     testkit::TempDir files("portable-clr"); ASSERT_TRUE(files.IsValid());
-    app.GetSaveStore() = util::SaveStore(util::FileSystem::PathToUtf8(files.File("profile.toml")));
+    app.GetSaveStore() = util::SaveStore(util::path_util::ToUtf8(files.File("profile.toml")));
     struct Restore { core::Application& app; util::SaveStore& previous; ~Restore() { app.GetSaveStore() = std::move(previous); } } restore{app, previous};
     const std::string text = std::string(2 * 1024 * 1024, 'x') + "\xE3\x81\x82";
     ASSERT_TRUE(Configure("{\"operation\":28,\"text\":\"" + text + "\\u0000tail\"}")); ASSERT_TRUE(Call());

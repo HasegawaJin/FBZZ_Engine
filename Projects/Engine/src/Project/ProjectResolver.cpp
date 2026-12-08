@@ -4,7 +4,8 @@
 /// @date    2026-06-03
 #include <Engine/Project/ProjectResolver.hpp>
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <toml++/toml.hpp>
@@ -31,10 +32,10 @@ std::filesystem::path ResolvePathUnderRoot(const std::filesystem::path& filePath
                                            const std::filesystem::path& root)
 {
     if (!filePath.is_absolute()) {
-        return util::FileSystem::MakeAbsolute(root / filePath);
+        return util::path_util::MakeAbsolute(root / filePath);
     }
 
-    if (util::FileSystem::Exists(filePath)) {
+    if (util::file_io::Exists(filePath)) {
         return filePath;
     }
 
@@ -45,12 +46,12 @@ std::filesystem::path ResolvePathUnderRoot(const std::filesystem::path& filePath
         const auto component = p.filename();
         suffix = suffix.empty() ? component : (component / suffix);
         p = p.parent_path();
-        const auto candidate = util::FileSystem::MakeAbsolute(root / suffix);
-        if (util::FileSystem::Exists(candidate)) {
+        const auto candidate = util::path_util::MakeAbsolute(root / suffix);
+        if (util::file_io::Exists(candidate)) {
             return candidate;
         }
     }
-    return util::FileSystem::MakeAbsolute(root / filePath);
+    return util::path_util::MakeAbsolute(root / filePath);
 }
 
 } // namespace
@@ -60,19 +61,19 @@ bool ProjectResolver::Resolve(const std::filesystem::path& projectPath)
     m_project = {};
     m_errorMessage.clear();
 
-    m_project.root = util::FileSystem::MakeAbsolute(projectPath);
+    m_project.root = util::path_util::MakeAbsolute(projectPath);
     if (m_project.root.empty()) {
         m_errorMessage = L"Project path was not specified.\n\n--project <path>";
         return false;
     }
-    if (!util::FileSystem::Exists(m_project.root)) {
+    if (!util::file_io::Exists(m_project.root)) {
         m_errorMessage = L"Project folder was not found.\n\n" + m_project.root.wstring();
         return false;
     }
 
     m_project.projectFile = m_project.root / L".fbzz_proj";
     std::string projectText;
-    if (!util::FileSystem::ReadText(m_project.projectFile, projectText)) {
+    if (!util::file_io::ReadText(m_project.projectFile, projectText)) {
         m_errorMessage = L".fbzz_proj could not be read.\n\n" + m_project.projectFile.wstring();
         return false;
     }
@@ -95,13 +96,13 @@ bool ProjectResolver::Resolve(const std::filesystem::path& projectPath)
     }
 
     m_project.settingsFile = ResolvePathUnderRoot(settingsPath, m_project.root);
-    if (!util::FileSystem::Exists(m_project.settingsFile)) {
+    if (!util::file_io::Exists(m_project.settingsFile)) {
         m_errorMessage = L"ProjectSettings file was not found.\n\n" + m_project.settingsFile.wstring();
         return false;
     }
 
     std::string settingsText;
-    if (!util::FileSystem::ReadText(m_project.settingsFile, settingsText)) {
+    if (!util::file_io::ReadText(m_project.settingsFile, settingsText)) {
         m_errorMessage = L"ProjectSettings file could not be read.\n\n" + m_project.settingsFile.wstring();
         return false;
     }
@@ -123,7 +124,7 @@ bool ProjectResolver::Resolve(const std::filesystem::path& projectPath)
     }
 
     m_project.sceneFile = ResolvePathUnderRoot(scenePath, m_project.root);
-    if (!util::FileSystem::Exists(m_project.sceneFile)) {
+    if (!util::file_io::Exists(m_project.sceneFile)) {
         m_errorMessage = L"Start scene file was not found.\n\n" + m_project.sceneFile.wstring();
         return false;
     }

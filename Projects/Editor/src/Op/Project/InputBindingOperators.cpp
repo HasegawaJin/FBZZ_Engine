@@ -8,7 +8,8 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Project/InputBindingsEditing.hpp>
 #include <Engine/Input/InputActionMap.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -84,7 +85,7 @@ bool ValidDocument(const input::InputBindingsDocument& document)
 
 std::string InputPath(const EditorContext& context)
 {
-    return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(context.projectRoot) / "ProjectSettings" / "Input.inputactions");
+    return util::path_util::ToUtf8(util::path_util::FromUtf8(context.projectRoot) / "ProjectSettings" / "Input.inputactions");
 }
 
 OpData State(const EditorContext& context)
@@ -164,7 +165,7 @@ void RegisterInputBindingOperators(OperatorRegistry& registry)
                 } else {
                     std::string text;
                     if (actionName == "reload") {
-                        if (!util::FileSystem::ReadText(InputPath(context.ctx), text)) {
+                        if (!util::file_io::ReadText(InputPath(context.ctx), text)) {
                             return OpResult::Err("INPUT_READ_FAILED", "入力設定を読み取れません。");
                         }
                     } else {

@@ -10,7 +10,9 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -60,7 +62,7 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
 
     const std::string assetTexture = NormalizeAssetPath(texturePath);
     const std::string textureDisk = ToProjectAssetDiskPath(projectRoot, assetTexture);
-    if (!util::FileSystem::Exists(textureDisk)) {
+    if (!util::file_io::Exists(textureDisk)) {
         return fail("テクスチャが見つかりません");
     }
 
@@ -74,11 +76,11 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
     const std::string materialDisk = ToProjectAssetDiskPath(projectRoot, assetMaterial);
 
     // 既存ならそのまま使う。上書きすると担当者が手で調整した .mat を壊す。
-    if (util::FileSystem::Exists(materialDisk)) {
+    if (util::file_io::Exists(materialDisk)) {
         return assetMaterial;
     }
 
-    if (!util::FileSystem::EnsureDirectory(
+    if (!util::dir_util::EnsureDirectory(
             ToProjectAssetDiskPath(projectRoot, kParticleMaterialDir))) {
         return fail("Assets/Materials/Particles を作成できません");
     }
@@ -116,7 +118,7 @@ std::string EnsureParticleMaterial(const std::string& projectRoot,
     body += "\n[params]\n";
     body += "albedo = [1.0, 1.0, 1.0, 1.0]\n";
 
-    if (!util::FileSystem::WriteText(materialDisk, body)) {
+    if (!util::file_io::WriteText(materialDisk, body)) {
         return fail("マテリアルを書き出せません");
     }
 
@@ -167,8 +169,8 @@ bool ParticleMaterialField(const char* label, std::string& materialPath,
         return true;
     }
     materialPath = material;
-    Toast::Success(util::FileSystem::GetFilename(texture) + " -> "
-                   + util::FileSystem::GetFilename(material));
+    Toast::Success(util::path_util::GetFilename(texture) + " -> "
+                   + util::path_util::GetFilename(material));
     return true;
 }
 

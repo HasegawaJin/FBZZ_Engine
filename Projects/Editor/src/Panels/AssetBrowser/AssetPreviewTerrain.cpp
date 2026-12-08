@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "AssetPreviewPaint.hpp"
 #include <toml++/toml.hpp>
+#include <Core/Util/FileIO.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -32,7 +33,7 @@ bool PaintTerrainPreview(AssetThumbnailService& service, EditorContext& ctx, con
             if (!preview.parsed) {
                 preview.parsed = true;
                 std::string text;
-                if (util::FileSystem::ReadText(target.path, text)) {
+                if (util::file_io::ReadText(target.path, text)) {
                     toml::parse_result result = toml::parse(text);
                     if (result) {
                         const toml::table* terrainTbl = result.table()["terrain"].as_table();

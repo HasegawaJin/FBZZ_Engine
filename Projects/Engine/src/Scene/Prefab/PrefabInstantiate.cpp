@@ -17,7 +17,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -77,7 +78,7 @@ std::string UniqueName(const std::string& base, std::unordered_set<std::string>&
 bool ReadToml(const std::string& path, toml::table& outTable)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return false;
     }
 
@@ -167,12 +168,12 @@ std::string ResolvePrefabAssetPath(const std::string& reference, const std::stri
     if (asset::AssetDatabase::IsGuidRef(reference)) {
         return asset::AssetManager::ResolveAssetPath(reference);
     }
-    std::string path = util::FileSystem::NormalizePathSeparators(reference);
-    if (util::FileSystem::GetExtension(path).empty()) {
+    std::string path = util::path_util::NormalizePathSeparators(reference);
+    if (util::path_util::GetExtension(path).empty()) {
         path += ".prefab";
     }
     const std::string root = projectRoot.empty() ? asset::AssetDatabase::ProjectRoot() : projectRoot;
-    if (!root.empty() && !util::FileSystem::PathFromUtf8(path).is_absolute()) {
+    if (!root.empty() && !util::path_util::FromUtf8(path).is_absolute()) {
         path = root + "/" + path;
     }
     return asset::AssetManager::ResolveAssetPath(path);
@@ -185,8 +186,8 @@ std::string CanonicalPrefabAssetRef(const std::string& reference)
     }
     const std::string diskPath = ResolvePrefabAssetPath(reference);
     const std::string assetsRoot = asset::AssetDatabase::AssetsRoot();
-    if (!diskPath.empty() && !assetsRoot.empty() && util::FileSystem::IsChildPathText(diskPath, assetsRoot) &&
-        util::FileSystem::Exists(diskPath)) {
+    if (!diskPath.empty() && !assetsRoot.empty() && util::path_util::IsChildPathText(diskPath, assetsRoot) &&
+        util::file_io::Exists(diskPath)) {
         (void)asset::AssetDatabase::GuidFromPath(diskPath);
     }
     return diskPath.empty() ? reference : asset::EncodeGuidRef(diskPath);
@@ -198,7 +199,7 @@ std::string PrefabAssetKey(const std::string& reference)
     if (asset::AssetDatabase::IsGuidRef(canonical)) {
         return std::string(asset::AssetDatabase::kGuidPrefix) + asset::AssetDatabase::GuidFromRef(canonical);
     }
-    return util::FileSystem::NormalizePathSeparators(canonical);
+    return util::path_util::NormalizePathSeparators(canonical);
 }
 
 const toml::node* FindNodeAtPath(const toml::table& table, const std::string& path)

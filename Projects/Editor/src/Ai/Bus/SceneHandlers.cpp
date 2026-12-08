@@ -22,7 +22,7 @@
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -526,7 +526,7 @@ OpResult DoSceneValidate(editor::EditorContext& ctx)
         if (auto* material = go.GetComponent<scene::MaterialComponent>(); material != nullptr && !material->GetMaterialPath().empty()) {
             const auto materialPath = asset::AssetManager::ResolveAssetPath(material->GetMaterialPath());
             std::error_code ec;
-            if (materialPath.empty() || !fs::is_regular_file(util::FileSystem::PathFromUtf8(materialPath), ec)) {
+            if (materialPath.empty() || !fs::is_regular_file(util::path_util::FromUtf8(materialPath), ec)) {
                 AddValidationIssue(issues, "error", "BROKEN_MATERIAL", go, "Material 参照が見つかりません: " + material->GetMaterialPath());
                 ++errors;
             }
@@ -599,7 +599,7 @@ OpResult DoSceneList(editor::EditorContext& ctx)
             }
             continue;
         }
-        if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(path.extension())) != asset::AssetKind::Scene) {
+        if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(path.extension())) != asset::AssetKind::Scene) {
             continue;
         }
         const fs::path relative = fs::relative(path, root, ec);

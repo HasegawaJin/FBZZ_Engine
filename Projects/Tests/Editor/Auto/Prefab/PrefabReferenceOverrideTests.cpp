@@ -14,7 +14,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <algorithm>
 #include <memory>
 #include <sstream>
@@ -40,7 +40,7 @@ protected:
     std::string CreateRegisteredModel(const std::string& name)
     {
         const std::string path = File("Assets/" + name).generic_string();
-        if (!util::FileSystem::WriteText(path, "CPU comparison fixture")) {
+        if (!util::file_io::WriteText(path, "CPU comparison fixture")) {
             return {};
         }
         if (asset::AssetDatabase::GuidFromPath(path).empty()) {
@@ -186,8 +186,8 @@ TEST_F(PrefabReferenceOverrideTest, RenamedAssetHintDoesNotCreateAnOverrideForTh
     const std::string oldReference = asset::EncodeGuidRef(oldPath);
     ASSERT_TRUE(asset::AssetDatabase::IsGuidRef(oldReference));
     const std::string newPath = File("Assets/RenamedModel.fbx").generic_string();
-    ASSERT_TRUE(util::FileSystem::Rename(oldPath, newPath));
-    ASSERT_TRUE(util::FileSystem::Rename(oldPath + ".meta", newPath + ".meta"));
+    ASSERT_TRUE(util::file_io::Rename(oldPath, newPath));
+    ASSERT_TRUE(util::file_io::Rename(oldPath + ".meta", newPath + ".meta"));
     asset::AssetDatabase::OnAssetMoved(oldPath, newPath);
     const std::string newReference = asset::EncodeGuidRef(newPath);
     ASSERT_NE(oldReference, newReference);

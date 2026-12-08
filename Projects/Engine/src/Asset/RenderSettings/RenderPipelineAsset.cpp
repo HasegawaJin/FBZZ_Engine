@@ -6,7 +6,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
@@ -249,7 +250,7 @@ bool ResolveRenderPipelineSettings(const renderer::RenderSettings& inlineFallbac
     const std::string reference(assetReference);
     // 不正な再読込では最後に正常だった値をキャッシュから使う。割り当て先のファイルが削除された場合はインラインの代替設定を選ぶ。
     const std::string absolute = AssetManager::ResolveAssetPath(reference);
-    if (absolute.empty() || !util::FileSystem::Exists(absolute)) {
+    if (absolute.empty() || !util::file_io::Exists(absolute)) {
         return false;
     }
     const auto* pipeline = TryAsExactDataAsset<RenderPipelineAsset>(DataAssetRegistry::Resolve(reference));
@@ -274,7 +275,7 @@ bool CreateRenderPipelineAsset(std::string_view path, const renderer::RenderSett
         return false;
     }
     std::error_code error;
-    if (std::filesystem::exists(util::FileSystem::PathFromUtf8(absolute), error) || error) {
+    if (std::filesystem::exists(util::path_util::FromUtf8(absolute), error) || error) {
         return false;
     }
     toml::table table;
@@ -283,7 +284,7 @@ bool CreateRenderPipelineAsset(std::string_view path, const renderer::RenderSett
     }
     std::ostringstream text;
     text << table;
-    if (!util::FileSystem::WriteTextAtomic(absolute, text.str())) {
+    if (!util::file_io::WriteTextAtomic(absolute, text.str())) {
         return false;
     }
     (void)DataAssetRegistry::ReloadFile(absolute);

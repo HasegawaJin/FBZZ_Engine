@@ -12,7 +12,7 @@
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Input/InputBinding.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -148,11 +148,11 @@ TEST_F(InputActionMapTest, ProjectLoadsAttackBindingsFromJapaneseExportDirectory
               "[[action]]\nname = 'EmitPlus'\n"
               "bindings = [{ source = 'MouseButton', code = 0 }]\n");
     ASSERT_TRUE(input::InputActionMap::LoadFromFile(File("attack.inputactions")));
-    const auto directory = util::FileSystem::PathFromUtf8(File("export"))
+    const auto directory = util::path_util::FromUtf8(File("export"))
                          / u8"GreenWare_実行ファイル" / "ProjectSettings";
-    const auto inputPath = util::FileSystem::PathToUtf8(directory / "Input.inputactions");
+    const auto inputPath = util::path_util::ToUtf8(directory / "Input.inputactions");
     ASSERT_TRUE(input::InputActionMap::SaveToFile(inputPath));
-    const auto projectPath = util::FileSystem::PathToUtf8(directory / "ProjectSettings.toml");
+    const auto projectPath = util::path_util::ToUtf8(directory / "ProjectSettings.toml");
     ProjectSettings settings;
     ASSERT_TRUE(settings.Save(projectPath));
 

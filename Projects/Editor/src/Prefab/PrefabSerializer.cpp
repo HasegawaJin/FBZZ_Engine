@@ -27,7 +27,8 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -49,7 +50,7 @@ std::string WithPrefabExtension(const std::string& path)
     if (path.empty()) {
         return {};
     }
-    if (!util::FileSystem::GetExtension(path).empty()) {
+    if (!util::path_util::GetExtension(path).empty()) {
         return path;
     }
     return path + ".prefab";
@@ -242,7 +243,7 @@ bool ValidatePointReferenceClosure(const std::unordered_map<std::string, scene::
 
 bool SamePrefabPath(const std::string& lhs, const std::string& rhs)
 {
-    return util::FileSystem::SamePathText(scene::PrefabAssetKey(lhs), scene::PrefabAssetKey(rhs));
+    return util::path_util::SamePathText(scene::PrefabAssetKey(lhs), scene::PrefabAssetKey(rhs));
 }
 
 /// @brief 同じプレファブのインスタンスが入れ子になっている場合、外側だけを対象にする。
@@ -285,7 +286,7 @@ bool UpdatePrefabSourceTracking(scene::Scene& scene,
                                  const std::string& diskPath)
 {
     std::string sourceSnapshot;
-    if (!util::FileSystem::ReadText(diskPath, sourceSnapshot)) {
+    if (!util::file_io::ReadText(diskPath, sourceSnapshot)) {
         return false;
     }
     std::unordered_set<std::string> hierarchyIds;
@@ -452,7 +453,7 @@ bool PrefabSerializer::SaveSelection(const scene::Scene& scene,
     std::ostringstream ss;
     ss << doc;
     const std::string outputPath = WithPrefabExtension(path);
-    if (!util::FileSystem::WriteText(outputPath, ss.str())) {
+    if (!util::file_io::WriteText(outputPath, ss.str())) {
         FBZZ_LOG_ERROR("Prefab save failed: %s", outputPath.c_str());
         return false;
     }
@@ -532,7 +533,7 @@ bool PrefabSerializer::Apply(scene::Scene& scene, scene::EntityID rootEntity,
         return false;
     }
     std::string sourceText;
-    if (!util::FileSystem::ReadText(diskPath, sourceText)) {
+    if (!util::file_io::ReadText(diskPath, sourceText)) {
         return false;
     }
     const auto sourceParsed = toml::parse(sourceText);

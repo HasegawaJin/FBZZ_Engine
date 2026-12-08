@@ -7,7 +7,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Fluid/Rendering/FluidRenderMath.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -63,11 +63,11 @@ VolumeColorRamp ToVolumeRamp(const fluid::FluidColorRamp& ramp)
 /// @note Assets 相対と guid: 参照だけを AssetManager に解かせる (実パスは初期化前でもそのまま使える)。
 std::filesystem::path RecipeFile(const std::string& fluidRecipePath)
 {
-    const std::filesystem::path direct = util::FileSystem::PathFromUtf8(fluidRecipePath);
+    const std::filesystem::path direct = util::path_util::FromUtf8(fluidRecipePath);
     if (fluidRecipePath.empty() || direct.is_absolute()) {
         return direct;
     }
-    return util::FileSystem::PathFromUtf8(AssetManager::ResolveAssetPath(fluidRecipePath));
+    return util::path_util::FromUtf8(AssetManager::ResolveAssetPath(fluidRecipePath));
 }
 
 }
@@ -175,8 +175,8 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
     }
 
     const std::filesystem::path file = RecipeFile(fluidRecipePath);
-    settings.outputDirectory = util::FileSystem::PathToUtf8(file.parent_path());
-    settings.baseName = util::FileSystem::PathToUtf8(file.stem());
+    settings.outputDirectory = util::path_util::ToUtf8(file.parent_path());
+    settings.baseName = util::path_util::ToUtf8(file.stem());
     // .fluid から焼くときは必ず同じ名前へ上書きする。
     // 出力名が変わると同じレシピから同じ出力を得られず、追従させた .mat も前の世代を指したままになる。
     settings.overwriteOutputs = true;

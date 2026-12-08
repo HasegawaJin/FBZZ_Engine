@@ -9,7 +9,7 @@
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <array>
 #include <string>
 #include <type_traits>
@@ -48,8 +48,8 @@ protected:
     bool WriteShader(const std::string& name, const std::string& vertex)
     {
         const std::string path = ShaderPath(name);
-        return util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
-            && util::FileSystem::WriteText(path + ".meta", "[shader]\nversion=1\nvertex='" + vertex
+        return util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
+            && util::file_io::WriteText(path + ".meta", "[shader]\nversion=1\nvertex='" + vertex
                 + "'\nsurface='metallic_roughness_v1'\nopacity='alpha_clip_v1'\nvariants='" + vertex + "'\n");
     }
 

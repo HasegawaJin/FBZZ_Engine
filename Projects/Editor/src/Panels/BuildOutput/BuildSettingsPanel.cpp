@@ -17,7 +17,9 @@
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <imgui.h>
@@ -84,7 +86,7 @@ bool BrowseForFolder(HWND hwnd, std::string& outPath)
     SHGetPathFromIDListW(pidl, path);
     CoTaskMemFree(pidl);
 
-    outPath = util::FileSystem::PathToUtf8(std::filesystem::path(path));
+    outPath = util::path_util::ToUtf8(std::filesystem::path(path));
     return !outPath.empty();
 }
 
@@ -94,7 +96,7 @@ void RevealInExplorer(const std::string& path)
     if (path.empty()) {
         return;
     }
-    const std::wstring wpath = util::FileSystem::PathFromUtf8(path).wstring();
+    const std::wstring wpath = util::path_util::FromUtf8(path).wstring();
     ShellExecuteW(nullptr, L"open", L"explorer.exe", wpath.c_str(), nullptr, SW_SHOWNORMAL);
 }
 
@@ -104,11 +106,11 @@ bool SceneExists(const std::string& projectRoot, const std::string& relativePath
     if (projectRoot.empty() || relativePath.empty()) {
         return false;
     }
-    const std::filesystem::path p = util::FileSystem::PathFromUtf8(relativePath);
+    const std::filesystem::path p = util::path_util::FromUtf8(relativePath);
     if (p.is_absolute()) {
-        return util::FileSystem::Exists(p);
+        return util::file_io::Exists(p);
     }
-    return util::FileSystem::Exists(util::FileSystem::PathFromUtf8(projectRoot) / p);
+    return util::file_io::Exists(util::path_util::FromUtf8(projectRoot) / p);
 }
 
 /// @note アイコン 1 枚ぶんのプレビュー枠。texId が無ければ emptyLabel を枠の中央に出す。
@@ -338,10 +340,10 @@ void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
     ImGui::BeginDisabled(ctx.projectRoot.empty());
     if (ImGui::Button("Add All Scenes")) {
         const std::filesystem::path scenesDir =
-            asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot));
-        for (const std::filesystem::path& file : util::FileSystem::ListFilesRecursive(scenesDir)) {
+            asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot));
+        for (const std::filesystem::path& file : util::dir_util::ListFilesRecursive(scenesDir)) {
             if (file.extension() == L".scene") {
-                AddScene(ctx, util::FileSystem::PathToUtf8(file));
+                AddScene(ctx, util::path_util::ToUtf8(file));
             }
         }
     }
@@ -367,9 +369,9 @@ bool BuildSettingsPanel::AddScene(const EditorContext& ctx, const std::string& a
     }
 
     // 相対パスで持つ: プロジェクトを別 PC へ持っていっても同じ構成でビルドできる。
-    const std::filesystem::path scene = util::FileSystem::PathFromUtf8(absolutePath);
-    const std::filesystem::path root  = util::FileSystem::PathFromUtf8(ctx.projectRoot);
-    const std::filesystem::path rel   = util::FileSystem::RelativePath(scene, root);
+    const std::filesystem::path scene = util::path_util::FromUtf8(absolutePath);
+    const std::filesystem::path root  = util::path_util::FromUtf8(ctx.projectRoot);
+    const std::filesystem::path rel   = util::path_util::RelativePath(scene, root);
     const std::string relPath = rel.empty() ? absolutePath : rel.generic_string();
 
     const bool exists = std::any_of(
@@ -408,7 +410,7 @@ void BuildSettingsPanel::DrawOutputSettings(EditorContext& ctx)
     // 解決後のパスを出す: 出力先は相対でも絶対でも書けるため、「Builds/MyGame」が実際どこへ
     // 出るのかを押す前に確定させる。
     const std::string resolved =
-        util::FileSystem::PathToUtf8(m_settings.ResolveOutputPath(ctx.projectRoot));
+        util::path_util::ToUtf8(m_settings.ResolveOutputPath(ctx.projectRoot));
     ImGui::TextDisabled("→ %s", resolved.c_str());
 
     ImGui::SetNextItemWidth(200.0f);
@@ -484,7 +486,7 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
     // パス文字列だけでは «どの絵が exe に付くのか» を確かめられないため、プレビューを出す。
     const std::string previewPath = m_settings.iconPath.empty()
         ? std::string{}
-        : util::FileSystem::PathToUtf8(m_settings.ResolveIconPath(ctx.projectRoot));
+        : util::path_util::ToUtf8(m_settings.ResolveIconPath(ctx.projectRoot));
     if (ctx.resources && !m_resourceBinding.IsBoundTo(ctx.resources->GetInstanceId())) {
         // 別の Manager へ移った。前の Manager が残っていれば外す時に ReleaseResources が返し、無ければ古いハンドルを捨てる。
         m_resourceBinding.Unbind();
@@ -509,7 +511,7 @@ void BuildSettingsPanel::DrawIconSetting(EditorContext& ctx)
                 // exe に焼かれるのは «中の全サイズ» なので、代表として面積最大のフレームを自前で展開する。
                 IcoImage image;
                 std::string error;
-                if (DecodeIcoFile(util::FileSystem::PathFromUtf8(previewPath), image, error) &&
+                if (DecodeIcoFile(util::path_util::FromUtf8(previewPath), image, error) &&
                     image.IsValid()) {
                     m_iconPreviewTexture = ctx.resources->Textures().Create(
                         image.rgba.data(), static_cast<std::uint32_t>(image.width),
@@ -651,7 +653,7 @@ void BuildSettingsPanel::DrawProgressAndActions(EditorContext& ctx)
 
     if (!m_lastOutputDir.empty()) {
         ImGui::SameLine();
-        ImGui::BeginDisabled(!util::FileSystem::Exists(m_lastOutputDir));
+        ImGui::BeginDisabled(!util::file_io::Exists(m_lastOutputDir));
         if (ImGui::Button("Open Output Folder")) {
             RevealInExplorer(m_lastOutputDir);
         }

@@ -9,7 +9,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 
@@ -38,14 +38,14 @@ protected:
 TEST_F(AssetTypeBoundaryTest, ClientLoadsVectorFieldRegisteredByEngineAndReloadsTheSameHandle)
 {
     const auto path = m_temp.File("Field.fga").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "1,1,1,-100,-100,-100,100,100,100,1,2,3,"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "1,1,1,-100,-100,-100,100,100,100,1,2,3,"));
     const auto handle = asset::AssetManager::Load<fluid::VectorFieldAsset>(path);
     ASSERT_TRUE(handle.IsValid());
     const auto* initial = asset::AssetManager::Get(handle);
     ASSERT_NE(initial, nullptr);
     EXPECT_EQ(initial->sizeX, fluid::kVelocityFieldTileResolution);
     const auto magnitude = initial->maxMagnitude;
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "1,1,1,-100,-100,-100,100,100,100,4,5,6,"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "1,1,1,-100,-100,-100,100,100,100,4,5,6,"));
     EXPECT_EQ(asset::AssetManager::ReloadPath(path), 1);
     EXPECT_EQ(asset::AssetManager::Load<fluid::VectorFieldAsset>(path), handle);
     ASSERT_NE(asset::AssetManager::Get(handle), nullptr);
@@ -94,7 +94,7 @@ TEST_F(AssetTypeBoundaryTest, ClientImporterRegistrationIsUsedByEngineReload)
     };
     int imports = 0;
     const auto path = m_temp.File("Custom.fga").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "custom"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "custom"));
     asset::AssetManager::RegisterImporter<fluid::VectorFieldAsset>(std::make_unique<Importer>(imports));
     const auto handle = asset::AssetManager::Load<fluid::VectorFieldAsset>(path);
     ASSERT_NE(asset::AssetManager::Get(handle), nullptr);

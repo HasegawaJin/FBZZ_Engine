@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <optional>
 #include <cmath>
 
@@ -180,7 +180,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
                 }
             }
             const auto relative = "Assets/Fiber/"+asset::AssetDatabase::GenerateGuid()+".fiberpaint";
-            const auto disk = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(c.ctx.projectRoot)/relative);
+            const auto disk = util::path_util::ToUtf8(util::path_util::FromUtf8(c.ctx.projectRoot)/relative);
             if (!asset::SaveFiberPaintAssetToFile(disk,paint)) {
                 return OpResult::Err("WRITE_FAILED","草のペイントを保存できませんでした。");
             }

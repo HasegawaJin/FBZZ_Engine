@@ -19,7 +19,8 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -56,7 +57,7 @@ std::string FindImportedMaterialPath(const std::string& modelPath,
     const bool isFbx =
         asset::IsModelSourcePath(modelPath);
     const std::filesystem::path modelFilePath =
-        util::FileSystem::PathFromUtf8(modelPath);
+        util::path_util::FromUtf8(modelPath);
     const std::filesystem::path modelDir = isFbx
         ? modelFilePath.parent_path() / modelFilePath.stem()
         : modelFilePath.parent_path();
@@ -74,8 +75,8 @@ std::string FindImportedMaterialPath(const std::string& modelPath,
     // Scene にはモデル原本 から導出した論理パスを保存し、.mat の実体は AssetManager が Assets 側または Library/Baked 側から解決する。
     const std::filesystem::path matFsPath =
         modelDir / "materials" / (fileStem + ".mat");
-    const std::string normalized = util::FileSystem::NormalizePathSeparators(
-        util::FileSystem::PathToUtf8(matFsPath));
+    const std::string normalized = util::path_util::NormalizePathSeparators(
+        util::path_util::ToUtf8(matFsPath));
     const std::string lower = util::StringUtils::ToLower(normalized);
     std::string logicalPath = normalized;
     const size_t assetsPos = lower.rfind("/assets/");
@@ -87,13 +88,13 @@ std::string FindImportedMaterialPath(const std::string& modelPath,
 
     if (isFbx) {
         // FBX はシーンに保存する論理パスであり、実体の .mat は Library/Baked にある。Assets 側の物理パスだけを確認すると現在の隔離配置を見失って常に Fallback.mat へ落ち、D&D 直後のモデルが元材質を失う。
-        if (!util::FileSystem::Exists(asset::AssetManager::ResolveAssetPath(logicalPath))) {
+        if (!util::file_io::Exists(asset::AssetManager::ResolveAssetPath(logicalPath))) {
             return {};
         }
         return logicalPath;
     }
 
-    if (!util::FileSystem::Exists(matFsPath)) {
+    if (!util::file_io::Exists(matFsPath)) {
         return {};
     }
 
@@ -323,7 +324,7 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
     }
 
     const std::string stemName =
-        util::FileSystem::PathFromUtf8(modelPath).stem().string();
+        util::path_util::FromUtf8(modelPath).stem().string();
     auto* created = ctx.activeScene->TryCreateGameObject(stemName.empty() ? "Model" : stemName);
     if (!created) {
         return scene::EntityID::INVALID;
@@ -459,8 +460,8 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
 std::string ResolveOrImportFbxModel(const std::string& fbxAssetPath)
 {
     namespace fs = std::filesystem;
-    const fs::path fbxLogical = util::FileSystem::PathFromUtf8(fbxAssetPath);
-    const std::string stem = util::FileSystem::PathToUtf8(fbxLogical.stem());
+    const fs::path fbxLogical = util::path_util::FromUtf8(fbxAssetPath);
+    const std::string stem = util::path_util::ToUtf8(fbxLogical.stem());
 
     // インポート済みなら FBX 自身を返す。`Load<Model>` / `Load<ModelAsset>` が Library コンテナへ解決する。
     if (asset::AssetManager::Load<asset::ModelAsset>(fbxAssetPath).IsValid()) {
@@ -469,12 +470,12 @@ std::string ResolveOrImportFbxModel(const std::string& fbxAssetPath)
 
     // 未インポート: デフォルト設定でその場インポートする (Unity のドロップと同じ体験)。
     const std::string fbxAbs = asset::AssetManager::ResolveAssetPath(fbxAssetPath);
-    if (!util::FileSystem::Exists(fbxAbs)) {
+    if (!util::file_io::Exists(fbxAbs)) {
         FBZZ_LOG_WARN("ResolveOrImportFbxModel: fbx not found [%s]", fbxAssetPath.c_str());
         return {};
     }
-    const std::string outputDir = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(fbxAbs).parent_path() / stem);
+    const std::string outputDir = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(fbxAbs).parent_path() / stem);
     FbxImportOptions options{};
     // .meta を持たない新規 FBX は既定オプションでインポートするため、読み込み失敗は正常系。
     (void)FbxMetaSerializer::LoadOptions(fbxAbs, options);

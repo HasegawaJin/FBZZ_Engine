@@ -11,7 +11,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <filesystem>
 #include <initializer_list>
@@ -33,7 +33,7 @@ protected:
         std::filesystem::create_directories(m_temp.File("Assets/Materials"), error);
         ASSERT_FALSE(error);
         m_assetPath = m_temp.File("Assets/Materials/Benchmark.mat").generic_string();
-        ASSERT_TRUE(util::FileSystem::WriteText(m_assetPath,
+        ASSERT_TRUE(util::file_io::WriteText(m_assetPath,
             "version = 1\nshader = 'Assets/Shaders/Material/Surface/Phong.hlsl'\n"
             "render_path = 'auto'\nmesh_type = 'surface'\n[params]\nalbedo = [1.0, 1.0, 1.0, 1.0]\n"));
         asset::AssetDatabase::Init(m_temp.File("Assets").generic_string());
@@ -112,7 +112,7 @@ TEST_F(ManagedScriptAssetPersistenceTest, MissingManagedSettingsKeepGuidValuesAn
     const std::string path = m_temp.File("Assets/Benchmark.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(source, path));
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, text));
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
     ExpectNativeReferenceEncoded(text);
 
     auto loaded = scene::SceneSerializer::Load(path, nullptr);

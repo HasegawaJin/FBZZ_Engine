@@ -4,7 +4,7 @@
 /// @date    2026-11-03
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
 #include <Engine/Asset/References/AssetPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #include <cmath>
@@ -129,7 +129,7 @@ bool ValidateRagdollDefinition(const RagdollDefinition& value, std::string* erro
 bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out, std::string* error)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(asset::ResolveAssetPath(reference),text)) {
+    if (!util::file_io::ReadText(asset::ResolveAssetPath(reference),text)) {
         return Fail(error,"Cannot read "+reference);
     }
     const auto parsed=toml::parse(text);

@@ -12,7 +12,7 @@
 
 #include <Editor/Import/HdriLoader.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -24,7 +24,7 @@ namespace {
 
 std::string LowerExt(const std::string& absPath)
 {
-    std::string ext = fbzz::util::FileSystem::GetExtension(absPath);
+    std::string ext = fbzz::util::path_util::GetExtension(absPath);
     for (char& c : ext) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }

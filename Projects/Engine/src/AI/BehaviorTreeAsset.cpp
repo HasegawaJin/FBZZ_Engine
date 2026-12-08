@@ -4,7 +4,7 @@
 /// @date    2026-08-12
 ///
 /// @note TOML の規約:
-/// @note - Save は EncodeGuidRefs → FileSystem::WriteText(AssetManager::ResolveAssetPath(path))
+/// @note - Save は EncodeGuidRefs → file_io::WriteText(AssetManager::ResolveAssetPath(path))
 /// @note - Load は ReadText(ResolveAssetPath(path)) → toml::parse → DecodeGuidRefs
 /// @note - int / enum は std::int64_t へキャストして書く
 /// @note - 読み込みは全て value_or で既定値を持たせる (フィールド追加で既存アセットが壊れない)
@@ -12,7 +12,7 @@
 
 #include <Engine/Asset/References/AssetPath.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <toml++/toml.hpp>
 
@@ -400,7 +400,7 @@ bool SaveBehaviorTreeAsset(const std::string& path, const BehaviorTreeAsset& ass
     stream << root;
     stream << '\n';
 
-    if (!util::FileSystem::WriteText(asset::ResolveAssetPath(path), stream.str())) {
+    if (!util::file_io::WriteText(asset::ResolveAssetPath(path), stream.str())) {
         SetError(outError, "Behavior Tree を書き込めませんでした: " + path);
         return false;
     }
@@ -411,7 +411,7 @@ bool ParseBehaviorTreeAsset(const std::string& path, BehaviorTreeAsset& out,
                             std::string* outError)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(asset::ResolveAssetPath(path), text)) {
+    if (!util::file_io::ReadText(asset::ResolveAssetPath(path), text)) {
         SetError(outError, "Behavior Tree を読み取れませんでした: " + path);
         return false;
     }

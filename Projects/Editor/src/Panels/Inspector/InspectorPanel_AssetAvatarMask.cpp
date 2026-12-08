@@ -60,7 +60,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -112,7 +112,7 @@ void InspectorPanel::DrawAvatarMaskAssetInspector(EditorContext& ctx, const std:
         if (!maskDraft) {
             maskDraft = std::make_shared<asset::AvatarMaskAsset>();
             if (!asset::LoadAvatarMaskAsset(absPath, *maskDraft)) {
-                maskDraft->name = util::FileSystem::GetFilename(absPath);
+                maskDraft->name = util::path_util::GetFilename(absPath);
             }
         }
         s_maskWriteTime = currentMaskWriteTime;

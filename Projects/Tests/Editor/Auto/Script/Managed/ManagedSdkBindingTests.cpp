@@ -5,7 +5,9 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Script/Managed/ManagedSdkBinding.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <array>
 #include <fstream>
 #include <sstream>
@@ -15,8 +17,8 @@ protected:
     const std::string m_emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     void Write(const std::filesystem::path& path, std::string_view bytes = {})
     {
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(path.parent_path()));
-        ASSERT_TRUE(util::FileSystem::WriteText(path, std::string(bytes)));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(path.parent_path()));
+        ASSERT_TRUE(util::file_io::WriteText(path, std::string(bytes)));
     }
     std::filesystem::path Repository(const char* name)
     {
@@ -34,21 +36,21 @@ protected:
         std::ostringstream text;
         text << "[sdk]\nschema=2\nid='fixture'\n[runtime]\nfingerprint='" << std::string(64, 'a')
             << "'\n[configurations.Debug]\nvalidated=true\nfingerprint='" << std::string(64, 'a') << "'\n[files.Debug]\n";
-        for (const auto& relative : files) { Write(root / util::FileSystem::PathFromUtf8(relative)); text << '\"' << relative << "\"='" << m_emptyHash << "'\n"; }
+        for (const auto& relative : files) { Write(root / util::path_util::FromUtf8(relative)); text << '\"' << relative << "\"='" << m_emptyHash << "'\n"; }
         Write(root / "fbzz-sdk.toml", text.str()); return root / "tools/Debug/Editor/FBZZEditor.exe";
     }
     void Remove(const std::filesystem::path& path)
     { std::error_code error; ASSERT_TRUE(std::filesystem::remove(path, error)); ASSERT_FALSE(error); }
     void Replace(const std::filesystem::path& path, const std::string& before, const std::string& after)
     {
-        std::string text; ASSERT_TRUE(util::FileSystem::ReadText(path, text)); const auto offset = text.find(before); ASSERT_NE(offset, std::string::npos);
+        std::string text; ASSERT_TRUE(util::file_io::ReadText(path, text)); const auto offset = text.find(before); ASSERT_NE(offset, std::string::npos);
         text.replace(offset, before.size(), after); Write(path, text);
     }
 };
 /// @brief Published editor infers own unicode SDK and actual configuration inside repository.
 TEST_F(ManagedSdkBindingTest, PublishedEditorInfersOwnUnicodeSdkAndActualConfigurationInsideRepository)
 {
-    const auto repo = Repository("Repo"); const auto root = repo / util::FileSystem::PathFromUtf8("SDK/工房/0.9.1"); const auto executable = Sdk(root);
+    const auto repo = Repository("Repo"); const auto root = repo / util::path_util::FromUtf8("SDK/工房/0.9.1"); const auto executable = Sdk(root);
     editor::ManagedSdkBinding result; std::string diagnostic;
     ASSERT_TRUE(editor::ResolveManagedSdkBinding(executable, repo / "Game", {}, "Development", result, diagnostic)) << diagnostic;
     EXPECT_TRUE(result.published); EXPECT_EQ(result.root, std::filesystem::weakly_canonical(root)); EXPECT_EQ(result.configuration, "Debug");

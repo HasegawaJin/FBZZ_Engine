@@ -6,7 +6,9 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cmath>
 #include <filesystem>
 
@@ -181,19 +183,19 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
                 const std::string filename = args.GetString("name", "RenderPass.png");
                 if (filename.empty() || filename.size() > 128 || filename.find_first_of("/\\:*?\"<>|") != std::string::npos
-                    || util::FileSystem::PathFromUtf8(filename).extension() != ".png") {
+                    || util::path_util::FromUtf8(filename).extension() != ".png") {
                     return OpResult::Err("BAD_ARG", "nameはPNGファイル名です。");
                 }
                 std::vector<uint8_t> png; uint32_t width = 0, height = 0;
                 if (!ctx.renderer->CaptureRenderTargetToPng(target, *ctx.resources, png, width, height) || png.empty()) {
                     return OpResult::Err("CAPTURE_FAILED", "画像を読み戻せません。");
                 }
-                const auto directory = util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Library/Captures";
-                if (!util::FileSystem::EnsureDirectory(directory) || !util::FileSystem::WriteBinaryAtomic(directory / util::FileSystem::PathFromUtf8(filename), png.data(), png.size())) {
+                const auto directory = util::path_util::FromUtf8(ctx.projectRoot) / "Library/Captures";
+                if (!util::dir_util::EnsureDirectory(directory) || !util::file_io::WriteBinaryAtomic(directory / util::path_util::FromUtf8(filename), png.data(), png.size())) {
                     return OpResult::Err("CAPTURE_WRITE_FAILED", "PNGを保存できません。");
                 }
                 OpData data = OpData::MakeObject();
-                data.Set("path", OpData(util::FileSystem::PathToUtf8(directory / util::FileSystem::PathFromUtf8(filename))));
+                data.Set("path", OpData(util::path_util::ToUtf8(directory / util::path_util::FromUtf8(filename))));
                 data.Set("width", OpData(width));
                 data.Set("height", OpData(height));
                 data.Set("provenance", source.Describe<OpData>(resource.empty() ? captured.passName : "FrameEnd",

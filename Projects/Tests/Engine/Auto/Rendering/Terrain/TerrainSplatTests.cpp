@@ -25,7 +25,9 @@
 #include <Physics/Dynamics/PhysicsMaterial.hpp>
 #include "../../../../../Engine/src/Rendering/Extraction/Terrain/TerrainSurfacePatch.hpp"
 #include <limits>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -417,7 +419,7 @@ TEST_F(TerrainAssetSerializerTest, V1FileMigratesRgbaSplatWithoutChangingWeights
 {
     ASSERT_TRUE(m_temp.IsValid());
     const std::string path = m_temp.File("legacy.terrain").string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path,
+    ASSERT_TRUE(util::file_io::WriteText(path,
         "[terrain_asset]\nformat_version = 1\n\n"
         "[terrain]\ncolumns = 2\nrows = 2\ncellSize = 1.0\nmaxHeight = 10.0\nchunkSize = 32\n"
         "layerMaterials = [\"Terrain/G\", \"Terrain/S\", \"Terrain/R\", \"\"]\n"
@@ -471,7 +473,7 @@ TEST_F(TerrainAssetSerializerTest, FztnCurrentRoundTripPreservesLayersSplatAndHo
 TEST_F(TerrainAssetSerializerTest, FztnReplacesUnicodeAssetWithoutLeavingTemporaryFiles)
 {
     const auto file = m_temp.Path() / L"地形.terrain";
-    const auto path = util::FileSystem::PathToUtf8(file);
+    const auto path = util::path_util::ToUtf8(file);
     asset::TerrainAsset source;
     source.columns = source.rows = 2;
     source.heightData = {0, .25f, .5f, 1};
@@ -480,18 +482,18 @@ TEST_F(TerrainAssetSerializerTest, FztnReplacesUnicodeAssetWithoutLeavingTempora
 
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Save(source, path));
 
-    ASSERT_TRUE(util::FileSystem::Exists(file));
+    ASSERT_TRUE(util::file_io::Exists(file));
     asset::TerrainAsset loaded;
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Load(path, loaded));
     EXPECT_EQ(loaded.heightData, source.heightData);
-    EXPECT_EQ(util::FileSystem::ListAll(util::FileSystem::PathToUtf8(m_temp.Path())).size(), 1u);
+    EXPECT_EQ(util::dir_util::ListAll(util::path_util::ToUtf8(m_temp.Path())).size(), 1u);
 }
 
 /// @brief Fztn failed replacement preserves original asset.
 TEST_F(TerrainAssetSerializerTest, FztnFailedReplacementPreservesOriginalAsset)
 {
     const auto file = m_temp.File("locked.terrain");
-    const auto path = util::FileSystem::PathToUtf8(file);
+    const auto path = util::path_util::ToUtf8(file);
     asset::TerrainAsset source;
     source.columns = source.rows = 2;
     source.heightData = {0, .25f, .5f, 1};
@@ -508,7 +510,7 @@ TEST_F(TerrainAssetSerializerTest, FztnFailedReplacementPreservesOriginalAsset)
     asset::TerrainAsset loaded;
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Load(path, loaded));
     EXPECT_EQ(loaded.heightData, originalHeights);
-    EXPECT_EQ(util::FileSystem::ListAll(util::FileSystem::PathToUtf8(m_temp.Path())).size(), 1u);
+    EXPECT_EQ(util::dir_util::ListAll(util::path_util::ToUtf8(m_temp.Path())).size(), 1u);
 }
 
 /// @brief Fztn v 1 dense weights fold into top four layers.

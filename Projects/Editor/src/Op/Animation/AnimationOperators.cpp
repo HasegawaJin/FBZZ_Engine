@@ -16,7 +16,8 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -78,7 +79,7 @@ OpResult CreateControllerFromCurrent(OpContext& c, const OpArgs& args)
 
     // 保存先: <projectRoot>/Assets/Animation/<name>.animcontroller (重複時は連番付き)。
     const std::string directory = c.ctx.projectRoot + "/Assets/Animation";
-    util::FileSystem::EnsureDirectory(directory);
+    util::dir_util::EnsureDirectory(directory);
     std::string safeName = owner->name.empty() ? "Animator" : owner->name;
     for (char& character : safeName) {
         const bool valid = std::isalnum(static_cast<unsigned char>(character)) || character == '_' || character == '-';
@@ -87,7 +88,7 @@ OpResult CreateControllerFromCurrent(OpContext& c, const OpArgs& args)
         }
     }
     std::string path = directory + "/" + safeName + ".animcontroller";
-    for (int suffix = 1; util::FileSystem::Exists(path) && suffix < 10000; ++suffix) {
+    for (int suffix = 1; util::file_io::Exists(path) && suffix < 10000; ++suffix) {
         path = directory + "/" + safeName + " " + std::to_string(suffix) + ".animcontroller";
     }
 

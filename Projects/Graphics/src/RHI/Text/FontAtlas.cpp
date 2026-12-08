@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Text/DynamicFontSource.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/Utf8.hpp>
 #include <algorithm>
 #include <cctype>
@@ -269,7 +269,7 @@ bool FontAtlas::LoadImpl(const std::string& path, ResourceManager* resources, fl
     // 旧実装から順序を変更: BMFont はページ PNG のファイル名を .fnt 内の
     // `page ... file="..."` で宣言するため、テクスチャより先にメタデータを読む必要がある。
     std::string fntText;
-    if (!util::FileSystem::ReadText(fntPath, fntText)) {
+    if (!util::file_io::ReadText(fntPath, fntText)) {
         FBZZ_LOG_ERROR("FontAtlas: failed to load FNT file: %s", fntPath.c_str());
         return false;
     }

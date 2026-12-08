@@ -5,7 +5,8 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <toml++/toml.hpp>
@@ -71,8 +72,8 @@ TEST_F(TexDescSerializerRoundTripTest, WriteReadWriteKeepsEveryValue)
 {
     testkit::TempDir dir("texdesc");
     ASSERT_TRUE(dir.IsValid());
-    const std::string first = util::FileSystem::PathToUtf8(dir.File("First.png.meta"));
-    const std::string second = util::FileSystem::PathToUtf8(dir.File("Second.png.meta"));
+    const std::string first = util::path_util::ToUtf8(dir.File("First.png.meta"));
+    const std::string second = util::path_util::ToUtf8(dir.File("Second.png.meta"));
     const asset::TextureAsset source = MakeDistinctSprite();
     const asset::TexDescSerializer serializer;
 
@@ -103,8 +104,8 @@ TEST_F(TexDescSerializerRoundTripTest, WriteReadWriteKeepsEveryValue)
     ASSERT_TRUE(serializer.Save(restored, second));
     std::string firstText;
     std::string secondText;
-    ASSERT_TRUE(util::FileSystem::ReadText(first, firstText));
-    ASSERT_TRUE(util::FileSystem::ReadText(second, secondText));
+    ASSERT_TRUE(util::file_io::ReadText(first, firstText));
+    ASSERT_TRUE(util::file_io::ReadText(second, secondText));
     EXPECT_EQ(secondText, firstText);
 }
 
@@ -113,10 +114,10 @@ TEST_F(TexDescSerializerRoundTripTest, FileKeepsLegacyKeysAndTypes)
 {
     testkit::TempDir dir("texdesc");
     ASSERT_TRUE(dir.IsValid());
-    const std::string path = util::FileSystem::PathToUtf8(dir.File("Keys.png.meta"));
+    const std::string path = util::path_util::ToUtf8(dir.File("Keys.png.meta"));
     ASSERT_TRUE(asset::TexDescSerializer{}.Save(MakeDistinctSprite(), path));
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, text));
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
     const auto parsed = toml::parse(text);
     ASSERT_TRUE(parsed);
     const toml::table* tex = parsed.table()["texture"].as_table();
@@ -146,13 +147,13 @@ TEST_F(TexDescSerializerRoundTripTest, NonSpriteOmitsSpriteKeysAndKeepsGuid)
 {
     testkit::TempDir dir("texdesc");
     ASSERT_TRUE(dir.IsValid());
-    const std::string path = util::FileSystem::PathToUtf8(dir.File("Plain.png.meta"));
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path, std::string("[meta]\nguid = '") + GUID + "'\n"));
+    const std::string path = util::path_util::ToUtf8(dir.File("Plain.png.meta"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(path, std::string("[meta]\nguid = '") + GUID + "'\n"));
     asset::TextureAsset texture;
     texture.settings.type = asset::TextureType::Normal;
     ASSERT_TRUE(asset::TexDescSerializer{}.Save(texture, path));
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, text));
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
     const auto parsed = toml::parse(text);
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed.table()["meta"]["guid"].value<std::string>(), std::string(GUID));
@@ -168,12 +169,12 @@ TEST_F(TexDescSerializerRoundTripTest, LoadSanitizesSpritesAndAppliesTypeDefault
 {
     testkit::TempDir dir("texdesc");
     ASSERT_TRUE(dir.IsValid());
-    const std::string path = util::FileSystem::PathToUtf8(dir.File("Legacy.png.meta"));
+    const std::string path = util::path_util::ToUtf8(dir.File("Legacy.png.meta"));
     const std::string text = std::string("[meta]\nguid = '") + GUID + "'\n"
         "[texture]\ntype = 'normal'\npixels_per_unit = -5.0\n"
         "[[texture.sprites]]\nname = 'Keep'\npivot_x = 3.0\nborder_left = -1.0\nx = -4\n"
         "[[texture.sprites]]\npivot_x = 0.5\n";
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path, text));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(path, text));
     asset::TextureAsset loaded;
     ASSERT_TRUE(asset::TexDescSerializer{}.Load(path, loaded));
     const asset::TextureImportSettings expectedDefaults = asset::DefaultSettingsForType(asset::TextureType::Normal);

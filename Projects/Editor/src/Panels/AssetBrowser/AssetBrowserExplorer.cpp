@@ -7,7 +7,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/Util/ComScope.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -62,7 +63,7 @@ AssetBrowserExplorerTarget ResolveAssetBrowserExplorerTarget(
         }
     }
 
-    std::filesystem::path path = util::FileSystem::PathFromUtf8(diskPath);
+    std::filesystem::path path = util::path_util::FromUtf8(diskPath);
     if (path.empty() || (path.has_root_path() && !path.is_absolute())) {
         return {};
     }
@@ -70,26 +71,26 @@ AssetBrowserExplorerTarget ResolveAssetBrowserExplorerTarget(
         if (projectRoot.empty()) {
             return {};
         }
-        path = util::FileSystem::PathFromUtf8(std::string(projectRoot)) / path;
+        path = util::path_util::FromUtf8(std::string(projectRoot)) / path;
     }
     std::error_code error;
     path = std::filesystem::absolute(path, error).lexically_normal();
     if (error) {
         return {};
     }
-    if (!isGuid && !util::FileSystem::Exists(path)) {
+    if (!isGuid && !util::file_io::Exists(path)) {
         // 旧論理パスの生成物は既存の import 解決規則で Library/Baked の実体を探す。
-        diskPath = asset::AssetManager::ResolveAssetPath(util::FileSystem::PathToUtf8(path));
+        diskPath = asset::AssetManager::ResolveAssetPath(util::path_util::ToUtf8(path));
         if (diskPath.empty()) {
             return {};
         }
-        path = util::FileSystem::PathFromUtf8(diskPath);
+        path = util::path_util::FromUtf8(diskPath);
     }
     const auto status = std::filesystem::status(path, error);
     if (error || (!std::filesystem::is_regular_file(status) && !std::filesystem::is_directory(status))) {
         return {};
     }
-    return { util::FileSystem::PathToUtf8(path), std::filesystem::is_directory(status) };
+    return { util::path_util::ToUtf8(path), std::filesystem::is_directory(status) };
 }
 
 bool RevealAssetBrowserInExplorer(std::string_view projectRoot, std::string_view assetPath)
@@ -104,7 +105,7 @@ bool RevealAssetBrowserInExplorer(std::string_view projectRoot, std::string_view
         return ReportExplorerFailure(target.path, "COM initialization failed", static_cast<unsigned long>(com.Result()));
     }
 
-    const std::wstring path = util::FileSystem::PathFromUtf8(target.path).make_preferred().wstring();
+    const std::wstring path = util::path_util::FromUtf8(target.path).make_preferred().wstring();
     if (target.isDirectory) {
         /// @see https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecuteexw ShellExecuteExW のフォルダー起動と失敗判定。
         SHELLEXECUTEINFOW info{};

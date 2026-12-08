@@ -8,7 +8,7 @@
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/Geometry/InstancedMeshComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
@@ -225,11 +225,11 @@ TEST_F(InstanceSetTest, CanonicalPathAliasesShareReloadsAndRestoredSnapshots)
 /// @note UTF-8 and spaces retain the general conversion path and distinct persistent identities.
 TEST_F(InstanceSetTest, FallbackPathsPreserveUtf8AndDistinctAssetIdentity)
 {
-    const auto name = util::FileSystem::PathFromUtf8("Special Dir/Utf8-\xE6\x97\xA5\xE6\x9C\xAC.fzdata");
+    const auto name = util::path_util::FromUtf8("Special Dir/Utf8-\xE6\x97\xA5\xE6\x9C\xAC.fzdata");
     const auto full = m_temp.Path() / name;
-    const auto firstPath = util::FileSystem::PathToUtf8(full);
-    const auto secondPath = util::FileSystem::PathToUtf8(full.parent_path() / "Other.fzdata");
-    const auto alias = util::FileSystem::PathToUtf8(full.parent_path() / "." / full.filename());
+    const auto firstPath = util::path_util::ToUtf8(full);
+    const auto secondPath = util::path_util::ToUtf8(full.parent_path() / "Other.fzdata");
+    const auto alias = util::path_util::ToUtf8(full.parent_path() / "." / full.filename());
     ASSERT_TRUE(asset::DataAssetRegistry::Create(firstPath, asset::InstanceSetAsset::TYPE_NAME));
     ASSERT_TRUE(asset::DataAssetRegistry::Create(secondPath, asset::InstanceSetAsset::TYPE_NAME));
     auto* first = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(firstPath));

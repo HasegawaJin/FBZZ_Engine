@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/UI/UIImage.hpp>
 #include <Engine/Scene/Components/UI/UIText.hpp>
 #include <Engine/Scene/Components/UI/UILayoutGroup.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include "../../../../../Engine/src/Scene/Systems/UI/UIInputPolicy.hpp"
 #include <filesystem>
 #include <fstream>
@@ -390,7 +390,7 @@ TEST_F(UIThemeAssetTest, RegisteredFontFileGuidSurvivesThemeSaveAndResolvesToOne
     style.fontPath = font;
     Create(File(), style);
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(File(), saved));
+    ASSERT_TRUE(util::file_io::ReadText(File(), saved));
     EXPECT_NE(saved.find(reference), std::string::npos);
     asset::DataAssetRegistry::ClearCache();
     auto* reloaded = Resolve(File());
@@ -415,7 +415,7 @@ TEST_F(UIThemeAssetTest, FontPickerAtlasBaseSavesGuidAndSurvivesFontMoveAfterRel
     style.fontPath = fontBase;
     Create(File(), style);
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(File(), saved));
+    ASSERT_TRUE(util::file_io::ReadText(File(), saved));
     EXPECT_NE(saved.find(reference), std::string::npos);
     auto* theme = Resolve(File());
     ASSERT_NE(theme, nullptr);

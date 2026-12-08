@@ -13,7 +13,7 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
@@ -402,7 +402,7 @@ OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     int sourceWidth = 0;
     int sourceHeight = 0;
     int channels = 0;
-    stbi_uc* pixels = stbi_load(util::FileSystem::PathToUtf8(file).c_str(),
+    stbi_uc* pixels = stbi_load(util::path_util::ToUtf8(file).c_str(),
                                 &sourceWidth, &sourceHeight, &channels, 4);
     if (pixels == nullptr || sourceWidth <= 0 || sourceHeight <= 0) {
         if (pixels) {

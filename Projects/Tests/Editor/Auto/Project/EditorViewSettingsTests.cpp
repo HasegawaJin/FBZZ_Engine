@@ -17,7 +17,6 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
-#include <Core/Util/FileSystem.hpp>
 
 namespace fbzz::tests {
 class EditorViewSettingsTest : public testkit::EditorFixture {

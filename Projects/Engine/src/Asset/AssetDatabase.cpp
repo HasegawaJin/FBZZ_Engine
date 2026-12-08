@@ -9,7 +9,9 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -98,7 +100,7 @@ std::string PathKey(const std::string& absPath)
 std::string ReadGuidFromMeta(const std::string& metaPath)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(metaPath, text)) {
+    if (!util::file_io::ReadText(metaPath, text)) {
         return {};
     }
 
@@ -120,7 +122,7 @@ bool WriteGuidToMeta(const std::string& metaPath, const std::string& guid)
 {
     toml::table root;
     std::string existing;
-    if (util::FileSystem::ReadText(metaPath, existing)) {
+    if (util::file_io::ReadText(metaPath, existing)) {
         std::istringstream iss(existing);
         const auto parsed = toml::parse(iss);
         if (parsed) {
@@ -148,7 +150,7 @@ bool WriteGuidToMeta(const std::string& metaPath, const std::string& guid)
 bool IsGeneratedModelPackageDir(const std::filesystem::path& dir)
 {
     namespace fs = std::filesystem;
-    const std::string stem = util::FileSystem::PathToUtf8(dir.filename());
+    const std::string stem = util::path_util::ToUtf8(dir.filename());
     if (stem.empty()) {
         return false;
     }
@@ -156,7 +158,7 @@ bool IsGeneratedModelPackageDir(const std::filesystem::path& dir)
     // 兄弟に同名のモデル原本があれば、このフォルダはその出力先。
     static constexpr const char* kModelExts[] = { ".fbx", ".obj", ".gltf", ".glb" };
     for (const char* ext : kModelExts) {
-        if (util::FileSystem::Exists(dir.parent_path() / (stem + ext))) {
+        if (util::file_io::Exists(dir.parent_path() / (stem + ext))) {
             return true;
         }
     }
@@ -174,9 +176,9 @@ bool IsGeneratedModelPackageDir(const std::filesystem::path& dir)
 /// @note 作り直すと残った guid を引き継ぐ (ファイル入れ替えなら望ましい挙動として受け入れる)。
 bool IsOrphanMeta(const std::filesystem::path& metaPath)
 {
-    const std::string metaUtf8 = util::FileSystem::PathToUtf8(metaPath);
+    const std::string metaUtf8 = util::path_util::ToUtf8(metaPath);
     // "Foo.png.meta" → "Foo.png" / "Textures.meta" → "Textures" (ディレクトリ)
-    return !util::FileSystem::Exists(metaUtf8.substr(0, metaUtf8.size() - 5));
+    return !util::file_io::Exists(metaUtf8.substr(0, metaUtf8.size() - 5));
 }
 
 /// @brief ロック取得済み前提。同じ (guid, 弾かれたパス) を二重に積まない。
@@ -246,9 +248,9 @@ bool IsUnderSharedAssetsLocked(const std::string& absPath)
         return false;
     }
     std::error_code error;
-    const auto path = util::FileSystem::PathFromUtf8(absPath);
+    const auto path = util::path_util::FromUtf8(absPath);
     const auto canonical = std::filesystem::weakly_canonical(path, error);
-    const std::string key = PathKey(util::FileSystem::PathToUtf8(
+    const std::string key = PathKey(util::path_util::ToUtf8(
         error ? path.lexically_normal() : canonical));
     const std::string root = util::StringUtils::ToLowerCopy(Db().sharedAssetsRoot);
     return key == root.substr(0, root.size() - 1) || key.rfind(root, 0) == 0;
@@ -267,8 +269,8 @@ void RegisterSharedLocked(const std::string& guid, const std::string& absPath)
         const std::string projectKey = PathKey(project->second);
         std::error_code equivalentError;
         const bool sameFile = std::filesystem::equivalent(
-            util::FileSystem::PathFromUtf8(project->second),
-            util::FileSystem::PathFromUtf8(absPath), equivalentError) && !equivalentError;
+            util::path_util::FromUtf8(project->second),
+            util::path_util::FromUtf8(absPath), equivalentError) && !equivalentError;
         if (projectKey == key || sameFile
             || IsSameAssetCopyLocked(project->second, absPath)) {
             SetMappingLocked(Db().sharedPathToGuid, key, guid, false);
@@ -285,8 +287,8 @@ void RegisterSharedLocked(const std::string& guid, const std::string& absPath)
     const auto it = Db().sharedGuidToPath.find(guid);
     if (it != Db().sharedGuidToPath.end() && PathKey(it->second) != key) {
         if (std::error_code error; std::filesystem::equivalent(
-                util::FileSystem::PathFromUtf8(it->second),
-                util::FileSystem::PathFromUtf8(absPath), error) && !error) {
+                util::path_util::FromUtf8(it->second),
+                util::path_util::FromUtf8(absPath), error) && !error) {
             SetMappingLocked(Db().sharedPathToGuid, key, guid, false);
             return;
         }
@@ -321,7 +323,7 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
         // 外部ツールの移動で Renamed 通知が欠落した場合、古い実体が消えていれば
         // 新しいパスを同じアセットとして受け入れる。両方が存在する場合は本当の
         // GUID 重複なので、先勝ちを維持して誤った参照の乗っ取りを防ぐ。
-        if (!util::FileSystem::Exists(it->second)) {
+        if (!util::file_io::Exists(it->second)) {
             EraseMappingLocked(Db().pathToGuid, PathKey(it->second));
             SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
             SetMappingLocked(Db().pathToGuid, key, guid, primary);
@@ -332,8 +334,8 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
         // どれも «違う文字列で同じファイル» を作り、PathKey の正規化 (小文字化と区切りの
         // 統一) では吸収できないため、ファイルシステムに «同じものか» を直接聞く。
         if (std::error_code ec; std::filesystem::equivalent(
-                util::FileSystem::PathFromUtf8(it->second),
-                util::FileSystem::PathFromUtf8(absPath), ec) && !ec) {
+                util::path_util::FromUtf8(it->second),
+                util::path_util::FromUtf8(absPath), ec) && !ec) {
             // 実体は 1 つ。guid→path は先に入った表記を保ち、逆引きだけ増やす。
             SetMappingLocked(Db().pathToGuid, key, guid, primary);
             return;
@@ -505,8 +507,8 @@ static void IndexBakedLibraryLocked(const std::string& libraryBakedRoot)
     if (libraryBakedRoot.empty()) {
         return;
     }
-    const fs::path root = util::FileSystem::PathFromUtf8(libraryBakedRoot);
-    if (!util::FileSystem::Exists(root)) {
+    const fs::path root = util::path_util::FromUtf8(libraryBakedRoot);
+    if (!util::file_io::Exists(root)) {
         return;
     }
 
@@ -522,15 +524,15 @@ static void IndexBakedLibraryLocked(const std::string& libraryBakedRoot)
         }
 
         const std::string sourceGuid =
-            util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(it->path().filename()));
+            util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(it->path().filename()));
         // guid ディレクトリ以外は無視
         if (sourceGuid.size() != 32) {
             continue;
         }
 
-        for (const fs::path& file : util::FileSystem::ListFilesRecursive(it->path())) {
-            const std::string absPath = NormalizePath(util::FileSystem::PathToUtf8(file));
-            const std::string ext = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(absPath));
+        for (const fs::path& file : util::dir_util::ListFilesRecursive(it->path())) {
+            const std::string absPath = NormalizePath(util::path_util::ToUtf8(file));
+            const std::string ext = util::StringUtils::ToLowerCopy(util::path_util::GetExtension(absPath));
             // 参照されうるものだけ索引する。.fzasset/.mesh/.skel は原本の GUID から
             // 引かれるので個別の GUID を持たない。
             // 画像は .mat が guid: で参照するため索引が要る。
@@ -543,8 +545,8 @@ static void IndexBakedLibraryLocked(const std::string& libraryBakedRoot)
             // 専用の error_code を使う。外側のイテレータ用 ec を使い回すと、relative の
             // 失敗でループ条件 (!ec) が偽になり走査が途中で止まる。
             std::error_code relEc;
-            const std::string subKey = util::FileSystem::NormalizePathSeparators(
-                util::FileSystem::PathToUtf8(fs::relative(file, it->path(), relEc)));
+            const std::string subKey = util::path_util::NormalizePathSeparators(
+                util::path_util::ToUtf8(fs::relative(file, it->path(), relEc)));
             if (relEc || subKey.empty()) {
                 continue;
             }
@@ -574,7 +576,7 @@ std::string NormalizeSharedAssetsRoot(const std::string& sharedAssetsRoot)
         return {};
     }
 
-    std::filesystem::path root = util::FileSystem::PathFromUtf8(sharedAssetsRoot);
+    std::filesystem::path root = util::path_util::FromUtf8(sharedAssetsRoot);
     std::error_code error;
     const std::filesystem::path nestedAssets = ProjectAssetsDirPath(root);
     if (std::filesystem::is_directory(nestedAssets, error) && !error) {
@@ -585,7 +587,7 @@ std::string NormalizeSharedAssetsRoot(const std::string& sharedAssetsRoot)
     const auto canonical = std::filesystem::weakly_canonical(root, error);
     root = error ? root.lexically_normal() : canonical;
 
-    std::string normalized = NormalizePath(util::FileSystem::PathToUtf8(root));
+    std::string normalized = NormalizePath(util::path_util::ToUtf8(root));
     if (!normalized.empty() && normalized.back() != '/') {
         normalized.push_back('/');
     }
@@ -601,7 +603,7 @@ void IndexSharedAssetsLocked()
         return;
     }
 
-    const fs::path root = util::FileSystem::PathFromUtf8(Db().sharedAssetsRoot);
+    const fs::path root = util::path_util::FromUtf8(Db().sharedAssetsRoot);
     std::error_code error;
     if (!fs::is_directory(root, error) || error) {
         FBZZ_LOG_WARN("AssetDatabase: shared Engine assets unavailable [%s]",
@@ -610,7 +612,7 @@ void IndexSharedAssetsLocked()
     }
 
     const auto indexFile = [](const std::string& absPath) {
-        const std::string filename = util::StringUtils::ToLowerCopy(util::FileSystem::GetFilename(absPath));
+        const std::string filename = util::StringUtils::ToLowerCopy(util::path_util::GetFilename(absPath));
         if (!AssetDatabase::ShouldHaveMeta(filename)) {
             return;
         }
@@ -627,7 +629,7 @@ void IndexSharedAssetsLocked()
         const fs::directory_entry& entry = *it;
         if (entry.is_regular_file(error) && !error) {
             const std::string absPath =
-                NormalizePath(util::FileSystem::PathToUtf8(entry.path()));
+                NormalizePath(util::path_util::ToUtf8(entry.path()));
             if (!IsMetaSidecarPath(absPath)) {
                 indexFile(absPath);
             }
@@ -650,13 +652,13 @@ void IndexSharedAssetsLocked()
         const fs::directory_entry& entry = *dirIt;
         std::error_code directoryError;
         if (entry.is_directory(directoryError) && !directoryError) {
-            const std::string name = util::FileSystem::PathToUtf8(entry.path().filename());
+            const std::string name = util::path_util::ToUtf8(entry.path().filename());
             if (!AssetDatabase::ShouldHaveFolderMeta(name)
                 || IsGeneratedModelPackageDir(entry.path())) {
                 dirIt.disable_recursion_pending();
             } else {
                 const std::string absPath =
-                    NormalizePath(util::FileSystem::PathToUtf8(entry.path()));
+                    NormalizePath(util::path_util::ToUtf8(entry.path()));
                 const std::string guid = ReadGuidFromMeta(MetaSidecarPath(absPath));
                 if (!guid.empty()) {
                     RegisterSharedLocked(guid, absPath);
@@ -683,8 +685,8 @@ void AssetDatabase::Init(const std::string& assetsRoot,
                          const std::string& sharedAssetsRoot)
 {
     namespace fs = std::filesystem;
-    const fs::path root = util::FileSystem::PathFromUtf8(assetsRoot);
-    const auto files = util::FileSystem::ListFilesRecursive(root);
+    const fs::path root = util::path_util::FromUtf8(assetsRoot);
+    const auto files = util::dir_util::ListFilesRecursive(root);
     struct MetaRead {
         std::string path;
         std::string guid;
@@ -692,8 +694,8 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     std::vector<MetaRead> metaReads;
     metaReads.reserve(files.size());
     for (const auto& file : files) {
-        const std::string path = NormalizePath(util::FileSystem::PathToUtf8(file));
-        if (ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::FileSystem::GetFilename(path)))) {
+        const std::string path = NormalizePath(util::path_util::ToUtf8(file));
+        if (ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(path)))) {
             metaReads.push_back({path, {}});
         }
     }
@@ -732,7 +734,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     }
     Db().sharedAssetsRoot = NormalizeSharedAssetsRoot(sharedAssetsRoot);
 
-    if (!util::FileSystem::Exists(root)) {
+    if (!util::file_io::Exists(root)) {
         FBZZ_LOG_WARN("AssetDatabase: assets root not found [%s]", assetsRoot.c_str());
         IndexSharedAssetsLocked();
         Db().initialized = true;
@@ -764,7 +766,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
 
     size_t metaIndex = 0;
     for (const fs::path& p : files) {
-        const std::string absPath = NormalizePath(util::FileSystem::PathToUtf8(p));
+        const std::string absPath = NormalizePath(util::path_util::ToUtf8(p));
         // 孤児 .meta の検出は索引構築と同じ 1 パスで行う (件数はログにだけ出す)。
         if (IsMetaSidecarPath(absPath)) {
             if (IsOrphanMeta(p)) {
@@ -773,7 +775,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
             continue;
         }
 
-        if (!ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::FileSystem::GetFilename(absPath)))) {
+        if (!ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(absPath)))) {
             continue;
         }
         indexTarget(absPath, std::move(metaReads[metaIndex++].guid));
@@ -795,14 +797,14 @@ void AssetDatabase::Init(const std::string& assetsRoot,
             std::error_code dirEc;
             if (entry.is_directory(dirEc) && !dirEc) {
                 const fs::path&   dir  = entry.path();
-                const std::string name = util::FileSystem::PathToUtf8(dir.filename());
+                const std::string name = util::path_util::ToUtf8(dir.filename());
                 // 除外フォルダと、モデルインポートの従属フォルダは配下ごと辿らない。
                 if (!ShouldHaveFolderMeta(name) || IsGeneratedModelPackageDir(dir)) {
                     it.disable_recursion_pending();
                 }
                 else {
-                    indexTarget(NormalizePath(util::FileSystem::PathToUtf8(dir)),
-                        ReadGuidFromMeta(MetaSidecarPath(util::FileSystem::PathToUtf8(dir))));
+                    indexTarget(NormalizePath(util::path_util::ToUtf8(dir)),
+                        ReadGuidFromMeta(MetaSidecarPath(util::path_util::ToUtf8(dir))));
                 }
             }
 
@@ -898,20 +900,20 @@ std::string AssetDatabase::GuidFromPath(const std::string& absPath)
 
     // 未登録: インデックス構築後に追加されたアセット。自己修復して登録する。
     // 実在しないパスに .meta を作らないよう必ず存在確認する。
-    if (!util::FileSystem::Exists(absPath)) {
+    if (!util::file_io::Exists(absPath)) {
         return {};
     }
 
-    if (util::FileSystem::IsDirectory(absPath)) {
-        const std::filesystem::path dir = util::FileSystem::PathFromUtf8(absPath);
-        if (!ShouldHaveFolderMeta(util::FileSystem::PathToUtf8(dir.filename()))) {
+    if (util::dir_util::IsDirectory(absPath)) {
+        const std::filesystem::path dir = util::path_util::FromUtf8(absPath);
+        if (!ShouldHaveFolderMeta(util::path_util::ToUtf8(dir.filename()))) {
             return {};
         }
         if (IsGeneratedModelPackageDir(dir)) {
             return {};
         }
     } else {
-        if (!ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::FileSystem::GetFilename(absPath)))) {
+        if (!ShouldHaveMeta(util::StringUtils::ToLowerCopy(util::path_util::GetFilename(absPath)))) {
             return {};
         }
     }
@@ -938,7 +940,7 @@ std::string AssetDatabase::EnsureGuidMetaUnindexed(const std::string& absPath)
             return ReadGuidFromMeta(MetaSidecarPath(absPath));
         }
     }
-    if (!util::FileSystem::Exists(absPath)) {
+    if (!util::file_io::Exists(absPath)) {
         return {};
     }
     const std::string metaPath = MetaSidecarPath(absPath);
@@ -971,7 +973,7 @@ std::string AssetDatabase::TryGetGuidFromPath(const std::string& absPath)
     }
 
     // 参照系では .meta を新規作成しない。既存の .meta だけを読む。
-    if (!util::FileSystem::Exists(absPath)) {
+    if (!util::file_io::Exists(absPath)) {
         return {};
     }
     const std::string guid = ReadGuidFromMeta(MetaSidecarPath(absPath));
@@ -1003,7 +1005,7 @@ void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::strin
         ++Db().revision;
         RegisterLocked(guid, NormalizePath(newAbsPath));
         // ファイルの移動ならここで完了。ディレクトリなら配下も続けて更新する。
-        if (!util::FileSystem::IsDirectory(newAbsPath)) {
+        if (!util::dir_util::IsDirectory(newAbsPath)) {
             return;
         }
     }
@@ -1128,18 +1130,18 @@ bool MoveBakedContainer(const std::string& oldGuid, const std::string& newGuid)
                                 + "Library/Baked/";
     const std::string src = bakedRoot + oldGuid;
     const std::string dst = bakedRoot + newGuid;
-    if (!util::FileSystem::Exists(src)) {
+    if (!util::file_io::Exists(src)) {
         return true;
     }
 
     // 新 guid は 128bit 乱数。既に居るのは «移送済み» か本物の衝突かの区別が付かない。
     // どちらにせよ上書きは生成物を壊すので、振り直しごと失敗させる。
-    if (util::FileSystem::Exists(dst)) {
+    if (util::file_io::Exists(dst)) {
         return false;
     }
 
-    return util::FileSystem::Rename(util::FileSystem::PathFromUtf8(src),
-                                    util::FileSystem::PathFromUtf8(dst));
+    return util::file_io::Rename(util::path_util::FromUtf8(src),
+                                    util::path_util::FromUtf8(dst));
 }
 
 }
@@ -1154,7 +1156,7 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
             return false;
         }
     }
-    if (!util::FileSystem::Exists(absPath)) {
+    if (!util::file_io::Exists(absPath)) {
         return false;
     }
 
@@ -1210,7 +1212,7 @@ bool AssetDatabase::ReassignGuid(const std::string& absPath, std::string& outNew
             }
         }
         for (const std::string& path : pending) {
-            if (util::FileSystem::Exists(path)) {
+            if (util::file_io::Exists(path)) {
                 RegisterLocked(oldGuid, path);
             }
         }
@@ -1249,7 +1251,7 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
             result.abortReason = "assets root not resolved";
             return result;
         }
-        if (!util::FileSystem::Exists(Db().assetsRoot)) {
+        if (!util::file_io::Exists(Db().assetsRoot)) {
             result.aborted = true;
             result.abortReason = "assets root missing on disk";
             return result;
@@ -1262,7 +1264,7 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
                   + "Library/Baked";
     }
 
-    if (!util::FileSystem::Exists(bakedRoot)) {
+    if (!util::file_io::Exists(bakedRoot)) {
         return result;
     }
 
@@ -1276,7 +1278,7 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
 
         // ディレクトリ名が原本の guid。それ以外の名前には触らない。
         const std::string name =
-            util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(it->path().filename()));
+            util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(it->path().filename()));
         if (name.size() != 32) {
             continue;
         }
@@ -1299,22 +1301,22 @@ AssetDatabase::BakedSweepResult AssetDatabase::SweepOrphanedBaked(bool dryRun)
 
     for (const fs::path& dir : doomed) {
         uint64_t bytes = 0;
-        for (const fs::path& file : util::FileSystem::ListFilesRecursive(dir)) {
+        for (const fs::path& file : util::dir_util::ListFilesRecursive(dir)) {
             std::error_code sizeEc;
             const uintmax_t size = fs::file_size(file, sizeEc);
             if (!sizeEc) {
                 bytes += static_cast<uint64_t>(size);
             }
         }
-        if (!dryRun && !util::FileSystem::RemoveAll(dir)) {
+        if (!dryRun && !util::dir_util::RemoveAll(dir)) {
             FBZZ_LOG_WARN("AssetDatabase: cannot remove baked container [%s]",
-                          util::FileSystem::PathToUtf8(dir).c_str());
+                          util::path_util::ToUtf8(dir).c_str());
             continue;
         }
         ++result.removed;
         result.bytesFreed += bytes;
         result.removedGuids.push_back(
-            util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(dir.filename())));
+            util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(dir.filename())));
     }
 
     if (result.removed > 0)
@@ -1449,8 +1451,8 @@ void AssetDatabase::SaveIndexFile()
     }
 
     const std::string path = projectRoot + "Library/AssetIndex.toml";
-    util::FileSystem::EnsureDirectory(projectRoot + "Library");
-    if (!util::FileSystem::WriteText(path, out.str()))
+    util::dir_util::EnsureDirectory(projectRoot + "Library");
+    if (!util::file_io::WriteText(path, out.str()))
         FBZZ_LOG_WARN("AssetDatabase: index write failed [%s]", path.c_str());
 }
 

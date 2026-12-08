@@ -2,7 +2,8 @@
 /// @brief   画面を開かない文書編集・ログ選択・時刻固定・グリッド操作を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Panels/FluidEditor/FluidEditorPanel.hpp>
@@ -64,7 +65,7 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     ASSERT_TRUE(std::filesystem::create_directories(folder / ".Hidden" / "Child"));
     ASSERT_TRUE(std::filesystem::create_directories(File("MountedShaders/Tools")));
     ASSERT_TRUE(std::filesystem::create_directories(File("Library/OutsideAssets")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/NotAFolder.txt").generic_string(), "test"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/NotAFolder.txt").generic_string(), "test"));
     Context().hlslSourceDir = File("MountedShaders").generic_string();
     Context().operators = &m_registry;
     editor::RegisterAssetBrowserOperators(m_registry);
@@ -260,12 +261,12 @@ TEST_F(DirectPanelOperatorTest, InvalidClientPermissionIsRejectedBeforeExternalC
 /// @brief Codex 用設定に空白と日本語を含むパス、待受先、指定した権限が入る。
 TEST_F(DirectPanelOperatorTest, CodexMcpConfigUsesResolvedEntryPointAndReadDefault)
 {
-    const auto sdk = ProjectRoot() / util::FileSystem::PathFromUtf8("Codex 設定 [test]");
+    const auto sdk = ProjectRoot() / util::path_util::FromUtf8("Codex 設定 [test]");
     const auto stdio = sdk / "Projects" / "EditorMcp" / "dist" / "stdio.js";
     ASSERT_TRUE(std::filesystem::create_directories(stdio.parent_path()));
-    const std::string stdioPath = util::FileSystem::PathToUtf8(stdio);
-    ASSERT_TRUE(util::FileSystem::WriteText(stdioPath, "// Test entry point"));
-    Context().engineRoot = util::FileSystem::PathToUtf8(sdk);
+    const std::string stdioPath = util::path_util::ToUtf8(stdio);
+    ASSERT_TRUE(util::file_io::WriteText(stdioPath, "// Test entry point"));
+    Context().engineRoot = util::path_util::ToUtf8(sdk);
 
     const auto result = Invoke("ai.setup.codex_config");
     ASSERT_TRUE(result.ok) << result.message;
@@ -275,7 +276,7 @@ TEST_F(DirectPanelOperatorTest, CodexMcpConfigUsesResolvedEntryPointAndReadDefau
     ASSERT_TRUE(parsed);
     const auto server = parsed["mcp_servers"]["fbzz_editor"];
     EXPECT_EQ(server["command"].value_or(""), std::string("node"));
-    EXPECT_TRUE(util::FileSystem::SamePathText(server["args"][0].value_or(std::string{}), stdioPath));
+    EXPECT_TRUE(util::path_util::SamePathText(server["args"][0].value_or(std::string{}), stdioPath));
     EXPECT_EQ(server["env"]["FBZZ_MCP_PERMISSION"].value_or(""), std::string("read"));
     EXPECT_EQ(server["env"]["FBZZ_EDITOR_PIPE"].value_or(""), std::string(R"(\\.\pipe\FBZZEditorCommandBus)"));
 
@@ -330,20 +331,20 @@ TEST_F(DirectPanelOperatorTest, ProceduralFlipbookAssignsGuidAndMaterialUndoKeep
     const auto guid = asset::AssetDatabase::GuidFromRef(reference);
     ASSERT_EQ(guid.size(), 32u);
     ASSERT_FALSE(output.empty());
-    EXPECT_TRUE(util::FileSystem::SamePathText(asset::AssetDatabase::PathFromGuid(guid), output));
-    EXPECT_TRUE(std::filesystem::is_regular_file(util::FileSystem::PathFromUtf8(output)));
+    EXPECT_TRUE(util::path_util::SamePathText(asset::AssetDatabase::PathFromGuid(guid), output));
+    EXPECT_TRUE(std::filesystem::is_regular_file(util::path_util::FromUtf8(output)));
     asset::MaterialAssetAuthoring material; ASSERT_TRUE(asset::LoadMaterialAssetFromFile(File("Assets/Particle.mat").generic_string(), material));
     std::string savedMaterial;
-    ASSERT_TRUE(util::FileSystem::ReadText(File("Assets/Particle.mat").generic_string(), savedMaterial));
+    ASSERT_TRUE(util::file_io::ReadText(File("Assets/Particle.mat").generic_string(), savedMaterial));
     EXPECT_NE(savedMaterial.find(reference), std::string::npos);
     const auto albedo = material.textures.find("albedo");
     ASSERT_NE(albedo, material.textures.end());
-    const auto albedoPath = ProjectRoot() / util::FileSystem::PathFromUtf8(albedo->second);
-    EXPECT_TRUE(util::FileSystem::SamePathText(util::FileSystem::PathToUtf8(albedoPath), output));
+    const auto albedoPath = ProjectRoot() / util::path_util::FromUtf8(albedo->second);
+    EXPECT_TRUE(util::path_util::SamePathText(util::path_util::ToUtf8(albedoPath), output));
     EXPECT_EQ(material.particle.flipbook.spriteColumns, 2);
     ASSERT_TRUE(m_undo.Undo()); ASSERT_TRUE(asset::LoadMaterialAssetFromFile(File("Assets/Particle.mat").generic_string(), material));
     EXPECT_TRUE(material.textures["albedo"].empty());
-    EXPECT_TRUE(std::filesystem::is_regular_file(util::FileSystem::PathFromUtf8(output)));
+    EXPECT_TRUE(std::filesystem::is_regular_file(util::path_util::FromUtf8(output)));
 }
 /// @brief Sequence scan orders numbers and atlas rejects single frame before writing.
 TEST_F(DirectPanelOperatorTest, SequenceScanOrdersNumbersAndAtlasRejectsSingleFrameBeforeWriting)
@@ -369,14 +370,14 @@ TEST_F(DirectPanelOperatorTest, AtlasWithAConflictingGuidLeavesTheMaterialAndUnd
     ASSERT_TRUE(asset::SaveVectorField(File("Assets/Frame_2.png").generic_string(), field));
     const auto existingGuid = asset::AssetDatabase::GuidFromPath(firstFrame);
     ASSERT_FALSE(existingGuid.empty());
-    ASSERT_TRUE(util::FileSystem::SamePathText(asset::AssetDatabase::PathFromGuid(existingGuid), firstFrame));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Atlas.png.meta").generic_string(),
+    ASSERT_TRUE(util::path_util::SamePathText(asset::AssetDatabase::PathFromGuid(existingGuid), firstFrame));
+    ASSERT_TRUE(util::file_io::WriteText(File("Assets/Atlas.png.meta").generic_string(),
         "[meta]\nguid = '" + existingGuid + "'\n"));
 
     const auto materialPath = File("Assets/Particle.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(materialPath, asset::MaterialAssetAuthoring{}));
     std::string original;
-    ASSERT_TRUE(util::FileSystem::ReadText(materialPath, original));
+    ASSERT_TRUE(util::file_io::ReadText(materialPath, original));
     auto frames = editor::OpData::MakeArray();
     frames.Push(editor::OpData("Assets/Frame_1.png"));
     frames.Push(editor::OpData("Assets/Frame_2.png"));
@@ -390,10 +391,10 @@ TEST_F(DirectPanelOperatorTest, AtlasWithAConflictingGuidLeavesTheMaterialAndUnd
     const auto result = Invoke("asset.flipbook.bake_atlas", args);
 
     EXPECT_TRUE(std::filesystem::is_regular_file(File("Assets/Atlas.png")));
-    EXPECT_TRUE(util::FileSystem::SamePathText(asset::AssetDatabase::PathFromGuid(existingGuid), firstFrame));
+    EXPECT_TRUE(util::path_util::SamePathText(asset::AssetDatabase::PathFromGuid(existingGuid), firstFrame));
     EXPECT_FALSE(result.ok) << result.message;
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(materialPath, saved));
+    ASSERT_TRUE(util::file_io::ReadText(materialPath, saved));
     EXPECT_EQ(saved, original);
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
 }

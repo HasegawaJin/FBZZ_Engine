@@ -13,7 +13,7 @@
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -249,7 +249,7 @@ TEST(FluidRecipeTest, RoundTripsThroughToml)
     gas.output.columns = 6;
     gas.output.vectorField = true;
     gas.output.vectorFieldExtents = { 3.0f, 5.0f, 3.0f };
-    const std::string gasPath = util::FileSystem::PathToUtf8(temp.File("explosion.fluid"));
+    const std::string gasPath = util::path_util::ToUtf8(temp.File("explosion.fluid"));
     ASSERT_TRUE(asset::SaveFluidRecipe(gasPath, gas));
     fluid::FluidRecipe loaded;
     ASSERT_TRUE(asset::LoadFluidRecipe(gasPath, loaded));
@@ -267,7 +267,7 @@ TEST(FluidRecipeTest, RoundTripsThroughToml)
     EXPECT_FLOAT_EQ(loaded.output.vectorFieldExtents.y, 5.0f);
 
     const fluid::FluidRecipe liquid = asset::MakeFluidPreset(asset::FluidPreset::BloodBurst);
-    const std::string liquidPath = util::FileSystem::PathToUtf8(temp.File("blood.fluid"));
+    const std::string liquidPath = util::path_util::ToUtf8(temp.File("blood.fluid"));
     ASSERT_TRUE(asset::SaveFluidRecipe(liquidPath, liquid));
     fluid::FluidRecipe loadedLiquid;
     ASSERT_TRUE(asset::LoadFluidRecipe(liquidPath, loadedLiquid));

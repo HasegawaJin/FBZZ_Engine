@@ -30,7 +30,9 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <fstream>
@@ -94,10 +96,10 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
         editor::AssetDirtyRegistry::DiscardAll();
         editor::InspectorPanel::ResetPendingDataAssetSaves();
-        asset::AssetManager::Init(m_resources, util::FileSystem::PathToUtf8(ProjectRoot() / "Assets"));
+        asset::AssetManager::Init(m_resources, util::path_util::ToUtf8(ProjectRoot() / "Assets"));
         Context().resources = &m_resources;
         m_previous = ImGui::GetCurrentContext();
         m_imgui = ImGui::CreateContext();
@@ -121,10 +123,10 @@ protected:
         EditorFixture::TearDown();
     }
     std::string Path(const char* name) const
-    { return util::FileSystem::PathToUtf8(ProjectRoot() / "Assets" / name); }
+    { return util::path_util::ToUtf8(ProjectRoot() / "Assets" / name); }
     std::string Bytes(const std::string& path) const
     {
-        std::ifstream file(util::FileSystem::PathFromUtf8(path), std::ios::binary);
+        std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary);
         std::ostringstream output;
         output << file.rdbuf();
         return output.str();
@@ -219,7 +221,7 @@ TEST_F(AssetInspectorPersistenceTest, ImportsGltfGlbAndObjWithoutFbxUnitConversi
                 bytes += binary;
             }
         }
-        { std::ofstream out(util::FileSystem::PathFromUtf8(source), std::ios::binary); out << bytes; }
+        { std::ofstream out(util::path_util::FromUtf8(source), std::ios::binary); out << bytes; }
         ASSERT_TRUE(editor::FbxImportTool::Import(source, Path(stem.c_str()), source, {})) << extension;
         const auto* model = asset::AssetManager::LoadAndGet<asset::ModelAsset>(source);
         ASSERT_NE(model, nullptr) << extension;
@@ -244,27 +246,27 @@ TEST_F(AssetInspectorPersistenceTest, AllModelSourcesResolveTheirOwnBakedContain
     for (const std::string extension : { ".fbx", ".gltf", ".glb", ".obj", ".GLTF", ".GLB", ".OBJ" }) {
         const std::string stem = "Model_" + std::to_string(sourceIndex++);
         const std::string source = Path((stem + extension).c_str());
-        ASSERT_TRUE(util::FileSystem::WriteText(source, "source"));
+        ASSERT_TRUE(util::file_io::WriteText(source, "source"));
         const std::string guid = asset::AssetDatabase::GuidFromPath(source);
         ASSERT_FALSE(guid.empty());
         const std::string baked = asset::AssetManager::BakedDirForSource(source);
         ASSERT_FALSE(baked.empty()) << source;
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(baked + "/materials"));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(baked + "/materials"));
         const std::string model = baked + "/" + stem + ".fzasset";
         const std::string material = baked + "/materials/Surface.mat";
-        ASSERT_TRUE(util::FileSystem::WriteText(model, "cached container"));
-        ASSERT_TRUE(util::FileSystem::WriteText(material, "cached material"));
-        EXPECT_TRUE(util::FileSystem::SamePathText(
+        ASSERT_TRUE(util::file_io::WriteText(model, "cached container"));
+        ASSERT_TRUE(util::file_io::WriteText(material, "cached material"));
+        EXPECT_TRUE(util::path_util::SamePathText(
             asset::AssetManager::ResolveImportPath(source, true), model)) << extension;
-        EXPECT_TRUE(util::FileSystem::SamePathText(
+        EXPECT_TRUE(util::path_util::SamePathText(
             asset::AssetManager::ResolveImportPath("Assets/" + stem + extension, true), model)) << extension;
-        EXPECT_TRUE(util::FileSystem::SamePathText(
+        EXPECT_TRUE(util::path_util::SamePathText(
             asset::AssetManager::ResolveAssetPath("Assets/" + stem + "/materials/Surface.mat"), material)) << extension;
         const std::string extracted = Path((stem + "/materials/Surface.mat").c_str());
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(
-            util::FileSystem::PathFromUtf8(extracted).parent_path()));
-        ASSERT_TRUE(util::FileSystem::WriteText(extracted, "extracted material"));
-        EXPECT_TRUE(util::FileSystem::SamePathText(
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(
+            util::path_util::FromUtf8(extracted).parent_path()));
+        ASSERT_TRUE(util::file_io::WriteText(extracted, "extracted material"));
+        EXPECT_TRUE(util::path_util::SamePathText(
             asset::AssetManager::ResolveAssetPath("Assets/" + stem + "/materials/Surface.mat"), extracted)) << extension;
     }
 }
@@ -298,8 +300,8 @@ TEST_F(AssetInspectorPersistenceTest, SaveAllKeepsDistinctTerrainValuesAfterSele
 TEST_F(AssetInspectorPersistenceTest, TextureDraftSurvivesRevisitAndApply)
 {
     const auto first = Path("First.png"), second = Path("Second.png");
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(first, "source"));
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(second, "source"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(first, "source"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(second, "source"));
     (void)asset::AssetDatabase::GuidFromPath(first);
     (void)asset::AssetDatabase::GuidFromPath(second);
     asset::TextureAsset texture;
@@ -324,8 +326,8 @@ TEST_F(AssetInspectorPersistenceTest, TextureDraftSurvivesRevisitAndApply)
 TEST_F(AssetInspectorPersistenceTest, ModelDraftSurvivesRevisitAndApply)
 {
     const auto first = Path("First.obj"), second = Path("Second.obj");
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(first, "# source\n"));
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(second, "# source\n"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(first, "# source\n"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(second, "# source\n"));
     (void)asset::AssetDatabase::GuidFromPath(first);
     (void)asset::AssetDatabase::GuidFromPath(second);
     editor::FbxImportOptions options;
@@ -387,7 +389,7 @@ TEST_F(AssetInspectorPersistenceTest, PhysicsFailureKeepsDirtyValueAndSaveAllRet
     ASSERT_TRUE(asset::SavePhysicsMaterialAssetToFile(first, material));
     ASSERT_TRUE(asset::SavePhysicsMaterialAssetToFile(second, material));
     const auto original = Bytes(first);
-    HANDLE lock = CreateFileW(util::FileSystem::PathFromUtf8(first).c_str(), GENERIC_READ,
+    HANDLE lock = CreateFileW(util::path_util::FromUtf8(first).c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(lock, INVALID_HANDLE_VALUE);
     // FloatRange の ID は field key → RangeField label → slider の順に入れ子になる。
@@ -456,8 +458,8 @@ TEST_F(AssetInspectorPersistenceTest, EveryAssetSerializerPreservesLockedOrigina
         SCOPED_TRACE(name);
         const auto path = Path(name.c_str());
         const std::string original = "# original\r\n";
-        ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path, original));
-        HANDLE lock = CreateFileW(util::FileSystem::PathFromUtf8(path).c_str(), GENERIC_READ,
+        ASSERT_TRUE(util::file_io::WriteTextAtomic(path, original));
+        HANDLE lock = CreateFileW(util::path_util::FromUtf8(path).c_str(), GENERIC_READ,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         ASSERT_NE(lock, INVALID_HANDLE_VALUE);
         const bool saved = save(path);
@@ -585,7 +587,7 @@ TEST_F(AssetInspectorPersistenceTest, MaterialUiRejectsAStaleDraftAfterNativeSha
 {
     const auto path = Path("UiNativeConflict.mat");
     const auto shader = Path("UiNativeConflict.hlsl");
-    ASSERT_TRUE(util::FileSystem::WriteText(shader, "float4 PSMain() : SV_Target { return 1; }"));
+    ASSERT_TRUE(util::file_io::WriteText(shader, "float4 PSMain() : SV_Target { return 1; }"));
     asset::MaterialAssetAuthoring values;
     values.shaderPath = shader;
     values.doubleSided = false;
@@ -658,7 +660,7 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsSceneSwitchDuringNa
     const std::string id = original.instanceId;
     const auto path = Path("AiSceneSwitch.mat");
     const auto shader = Path("AiSceneSwitch.hlsl");
-    ASSERT_TRUE(util::FileSystem::WriteText(shader, "float4 PSMain() : SV_Target { return 1; }"));
+    ASSERT_TRUE(util::file_io::WriteText(shader, "float4 PSMain() : SV_Target { return 1; }"));
     asset::MaterialAssetAuthoring values;
     values.shaderPath = shader;
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, values));
@@ -706,7 +708,7 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsReplacementOwnerDur
     const std::string id = object.instanceId;
     const auto path = Path("AiOwnerReplace.mat");
     const auto shader = Path("AiOwnerReplace.hlsl");
-    ASSERT_TRUE(util::FileSystem::WriteText(shader, "float4 PSMain() : SV_Target { return 1; }"));
+    ASSERT_TRUE(util::file_io::WriteText(shader, "float4 PSMain() : SV_Target { return 1; }"));
     asset::MaterialAssetAuthoring values;
     values.shaderPath = shader;
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, values));

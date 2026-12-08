@@ -15,7 +15,8 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/VFX/Textures/ProceduralVFXTextures.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cmath>
 #include <filesystem>
 namespace fbzz::editor {
@@ -31,8 +32,8 @@ std::string Path(const EditorContext& ctx, std::string value, const char* extens
     if (value.empty()) {
         return {};
     }
-    auto file = util::FileSystem::PathFromUtf8(value);
-    const auto root = util::FileSystem::PathFromUtf8(ctx.projectRoot);
+    auto file = util::path_util::FromUtf8(value);
+    const auto root = util::path_util::FromUtf8(ctx.projectRoot);
     if (file.is_relative()) {
         file = root / file;
     }
@@ -41,7 +42,7 @@ std::string Path(const EditorContext& ctx, std::string value, const char* extens
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == ".." || (*extension && file.extension() != extension)) {
         return {};
     }
-    return util::FileSystem::PathToUtf8(file);
+    return util::path_util::ToUtf8(file);
 }
 } // namespace
 void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
@@ -96,7 +97,7 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
             const auto materialPath = requestedMaterial.empty() ? "" : Path(ctx, requestedMaterial, ".mat");
             asset::MaterialAssetAuthoring material; std::string before;
             if (!requestedMaterial.empty() && (materialPath.empty() || AssetDirtyRegistry::IsDirty(materialPath)
-                || !asset::LoadMaterialAssetFromFile(materialPath, material) || !util::FileSystem::ReadText(materialPath, before))) {
+                || !asset::LoadMaterialAssetFromFile(materialPath, material) || !util::file_io::ReadText(materialPath, before))) {
                 return OpResult::Err("MATERIAL_NOT_READY", "Assets内の保存済み材質を指定してください。");
             }
             std::string output; int columns = 0, rows = 0, frameCount = 0;
@@ -202,8 +203,8 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
             const auto resolvedPath = asset::AssetDatabase::PathFromGuid(guid);
             std::error_code referenceError;
             // 重複した GUID の索引は先に登録された画像を指すため、材質の保存前に実体を照合する。
-            if (resolvedPath.empty() || !std::filesystem::equivalent(util::FileSystem::PathFromUtf8(output),
-                    util::FileSystem::PathFromUtf8(resolvedPath), referenceError)) {
+            if (resolvedPath.empty() || !std::filesystem::equivalent(util::path_util::FromUtf8(output),
+                    util::path_util::FromUtf8(resolvedPath), referenceError)) {
                 return OpResult::Err("META_FAILED", "画像は生成済みですが GUID が生成先に解決しません: " + output);
             }
 
@@ -224,15 +225,15 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                     result.message = "画像は生成済みですが材質を保存できません。";
                     return result;
                 }
-                std::string after; if (!util::FileSystem::ReadText(materialPath, after)) return OpResult::Err("READ_FAILED", "保存した材質を検証できません。");
+                std::string after; if (!util::file_io::ReadText(materialPath, after)) return OpResult::Err("READ_FAILED", "保存した材質を検証できません。");
                 const std::string project = ctx.projectRoot;
                 const auto apply = [&ctx, project, materialPath](const std::string& expected, const std::string& text, std::string& reason) {
                     std::string current;
-                    if (ctx.projectRoot != project || !util::FileSystem::ReadText(materialPath, current) || current != expected) {
+                    if (ctx.projectRoot != project || !util::file_io::ReadText(materialPath, current) || current != expected) {
                         reason = "Material changed.";
                         return false;
                     }
-                    if (!util::FileSystem::WriteTextAtomic(materialPath, text)) {
+                    if (!util::file_io::WriteTextAtomic(materialPath, text)) {
                         reason = "Material write failed.";
                         return false;
                     }

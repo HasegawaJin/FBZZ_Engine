@@ -12,7 +12,7 @@
 #include <Engine/Asset/Streaming/TextureStreamCache.hpp>
 #include <Engine/Asset/Streaming/TextureStreamChannel.hpp>
 #include <Engine/Scene/SceneManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
@@ -280,7 +280,7 @@ TEST_F(TextureMipmapTest, LetsVisibleDemandChooseQualityWhileSceneAndMaterialRet
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(materialPath, material));
 
     const auto scenePath = m_temp.File("Assets/retained.scene").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(scenePath, "texture = \"Assets/retained.png\"\n"));
+    ASSERT_TRUE(util::file_io::WriteText(scenePath, "texture = \"Assets/retained.png\"\n"));
     scene::SceneManager scenes;
     scenes.RegisterFromFile("Retained", scenePath, m_resources);
     ASSERT_TRUE(scenes.PrefetchScene("Retained"));

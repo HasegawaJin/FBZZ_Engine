@@ -10,7 +10,9 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cmath>
 #include <filesystem>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -65,8 +67,8 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
             if (ctx.projectRoot.empty() || requested.empty()) {
                 return OpResult::Err("BAD_PATH", "Assets内の速度場を指定してください。");
             }
-            const auto root = util::FileSystem::PathFromUtf8(ctx.projectRoot);
-            auto file = util::FileSystem::PathFromUtf8(requested);
+            const auto root = util::path_util::FromUtf8(ctx.projectRoot);
+            auto file = util::path_util::FromUtf8(requested);
             if (file.is_relative()) {
                 file = root / file;
             }
@@ -84,10 +86,10 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
             if (bake && extension != ".png") {
                 return OpResult::Err("BAD_PATH", "出力先は.pngです。");
             }
-            if (!bake && extension != ".png" && asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(extension)) != asset::AssetKind::VelocityField) {
+            if (!bake && extension != ".png" && asset::ClassifyAssetExtension(util::path_util::ToUtf8(extension)) != asset::AssetKind::VelocityField) {
                 return OpResult::Err("BAD_PATH", INVALID_ASSET_PATH);
             }
-            const auto path = util::FileSystem::PathToUtf8(file);
+            const auto path = util::path_util::ToUtf8(file);
             fluid::VectorFieldAsset field;
             if (bake) {
                 // サンプルの解像度、乱数シード、強さ、各軸の大きさを検査してからベイクする。
@@ -109,21 +111,21 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                     return OpResult::Err("BAD_ARG", INVALID_BAKE_SETTINGS);
                 }
 
-                if (util::FileSystem::Exists(file) && (!args.GetBool("overwrite") || !asset::IsVectorFieldPng(path))) {
+                if (util::file_io::Exists(file) && (!args.GetBool("overwrite") || !asset::IsVectorFieldPng(path))) {
                     return OpResult::Err("EXISTS", "既存の速度場だけoverwrite=trueで焼き直せます。");
                 }
-                if (!util::FileSystem::Exists(file) && util::FileSystem::Exists(asset::MetaSidecarPath(path))) {
+                if (!util::file_io::Exists(file) && util::file_io::Exists(asset::MetaSidecarPath(path))) {
                     return OpResult::Err("EXISTS", "出力先にmetaが残っています。");
                 }
                 const auto recipe = args.GetString("recipe");
                 fluid::VectorFieldRecipe selected = fluid::VectorFieldRecipe::Curl;
                 for (int i = 0; i < 5; ++i) if (recipe == fluid::VectorFieldRecipeName(static_cast<fluid::VectorFieldRecipe>(i))) selected = static_cast<fluid::VectorFieldRecipe>(i);
                 fluid::BakeVectorField(selected, static_cast<std::uint32_t>(resolution), extents, static_cast<std::uint32_t>(seed), strength, field);
-                if (!util::FileSystem::EnsureDirectory(file.parent_path()) || !asset::SaveVectorField(path, field)) {
+                if (!util::dir_util::EnsureDirectory(file.parent_path()) || !asset::SaveVectorField(path, field)) {
                     return OpResult::Err("SAVE_FAILED", "速度場を保存できません。");
                 }
                 asset::AssetManager::Unload<fluid::VectorFieldAsset>(path); asset::AssetManager::BumpAssetGeneration(); ctx.requests.Post(request::RefreshAssetBrowser{});
-            } else if (!(asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) == asset::AssetKind::VelocityField ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
+            } else if (!(asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) == asset::AssetKind::VelocityField ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
                 return OpResult::Err("READ_FAILED", "速度場を読み取れません。");
             }
             const auto guid = bake ? asset::AssetDatabase::GuidFromPath(path) : asset::AssetDatabase::TryGetGuidFromPath(path);

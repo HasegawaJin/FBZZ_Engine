@@ -15,7 +15,7 @@
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/Frame/View/Lighting/ColorTemperature.hpp>
 #include <Graphics/RHI/Commands/ComputeCall.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
@@ -419,10 +419,10 @@ bool VolumeFlipbookBaker::EnsureGpu(renderer::ResourceManager& resources, std::u
     BindGpuOwner(resources);
 
     if (!m_fillShader.IsValid()) {
-        m_fillShader = resources.Shaders().Load(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kFillShaderPath)));
+        m_fillShader = resources.Shaders().Load(util::path_util::ToUtf8(util::ResolveEngineAssetPath(kFillShaderPath)));
     }
     if (!m_raymarchShader.IsValid()) {
-        m_raymarchShader = resources.Shaders().Load(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kRaymarchShaderPath)));
+        m_raymarchShader = resources.Shaders().Load(util::path_util::ToUtf8(util::ResolveEngineAssetPath(kRaymarchShaderPath)));
     }
     if (!m_fillShader.IsValid() || !m_raymarchShader.IsValid()) {
         outError = "ベイク用シェーダーを読み込めません (Assets/Shaders/Bake/VolumeFlipbook)";
@@ -696,7 +696,7 @@ bool VolumeFlipbookBaker::EnsureFluidGpu(renderer::ResourceManager& resources, s
                                          std::string& outError)
 {
     if (!m_uploadShader.IsValid()) {
-        m_uploadShader = resources.Shaders().Load(util::FileSystem::PathToUtf8(util::ResolveEngineAssetPath(kUploadShaderPath)));
+        m_uploadShader = resources.Shaders().Load(util::path_util::ToUtf8(util::ResolveEngineAssetPath(kUploadShaderPath)));
     }
     if (!m_uploadConstants.IsValid()) {
         m_uploadConstants = resources.Buffers().CreateConstant(sizeof(UploadConstants));

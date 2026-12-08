@@ -25,7 +25,9 @@
 #include <Editor/Script/Managed/ManagedSdkBinding.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -130,12 +132,12 @@ std::string ResolveScenePathForProject(const std::string& projectRoot, const std
     if (scenePath.empty()) {
         return {};
     }
-    const std::filesystem::path rootPath = util::FileSystem::PathFromUtf8(projectRoot);
-    std::filesystem::path candidate = util::FileSystem::PathFromUtf8(scenePath);
+    const std::filesystem::path rootPath = util::path_util::FromUtf8(projectRoot);
+    std::filesystem::path candidate = util::path_util::FromUtf8(scenePath);
     if (!candidate.is_absolute()) {
         candidate = rootPath / candidate;
     }
-    return util::FileSystem::PathToUtf8(util::FileSystem::MakeAbsolute(candidate));
+    return util::path_util::ToUtf8(util::path_util::MakeAbsolute(candidate));
 }
 
 bool IsScenePathInsideProject(const std::string& projectRoot, const std::string& scenePath)
@@ -146,15 +148,15 @@ bool IsScenePathInsideProject(const std::string& projectRoot, const std::string&
     if (asset::ClassifyAssetPath(scenePath) != asset::AssetKind::Scene) {
         return false;
     }
-    if (!util::FileSystem::Exists(scenePath)) {
+    if (!util::file_io::Exists(scenePath)) {
         return false;
     }
 
-    const std::filesystem::path rootPath = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(projectRoot));
-    const std::filesystem::path sceneFs  = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(scenePath));
-    return util::FileSystem::IsChildPathText(
-        util::FileSystem::PathToUtf8(sceneFs),
-        util::FileSystem::PathToUtf8(rootPath));
+    const std::filesystem::path rootPath = util::path_util::MakeAbsolute(util::path_util::FromUtf8(projectRoot));
+    const std::filesystem::path sceneFs  = util::path_util::MakeAbsolute(util::path_util::FromUtf8(scenePath));
+    return util::path_util::IsChildPathText(
+        util::path_util::ToUtf8(sceneFs),
+        util::path_util::ToUtf8(rootPath));
 }
 
 std::filesystem::path SelectedSdkEnvironmentRoot()
@@ -185,7 +187,7 @@ void ProjectSession::Bind(ProjectSessionHooks hooks)
 
 void ProjectSession::LoadBuildMetadata(EditorContext& ctx, const std::filesystem::path& engineRoot)
 {
-    ctx.engineRoot = util::FileSystem::PathToUtf8(engineRoot);
+    ctx.engineRoot = util::path_util::ToUtf8(engineRoot);
     ctx.projectBuildRoot.clear();
     ctx.standaloneTargetName = "SandboxStandalone";
     if (ctx.projectRoot.empty()) {
@@ -193,7 +195,7 @@ void ProjectSession::LoadBuildMetadata(EditorContext& ctx, const std::filesystem
     }
 
     std::string projectText;
-    if (!util::FileSystem::ReadText(ctx.projectRoot + "/.fbzz_proj", projectText)) {
+    if (!util::file_io::ReadText(ctx.projectRoot + "/.fbzz_proj", projectText)) {
         return;
     }
 
@@ -205,11 +207,11 @@ void ProjectSession::LoadBuildMetadata(EditorContext& ctx, const std::filesystem
     const toml::table& table = result.table();
     const std::string buildRoot = table["project"]["build_root"].value_or(std::string{});
     if (!buildRoot.empty() && buildRoot.rfind("{{", 0) != 0) {
-        std::filesystem::path path = util::FileSystem::PathFromUtf8(buildRoot);
+        std::filesystem::path path = util::path_util::FromUtf8(buildRoot);
         if (!path.is_absolute()) {
-            path = util::FileSystem::PathFromUtf8(ctx.projectRoot) / path;
+            path = util::path_util::FromUtf8(ctx.projectRoot) / path;
         }
-        ctx.projectBuildRoot = util::FileSystem::PathToUtf8(path.lexically_normal());
+        ctx.projectBuildRoot = util::path_util::ToUtf8(path.lexically_normal());
     }
 
     const std::string standaloneTarget = table["project"]["standalone_target_name"].value_or(std::string{});
@@ -252,7 +254,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     }
     ManagedSdkBinding sdkBinding;
     std::string sdkDiagnostic;
-    if (!ResolveProjectManagedSdkBinding(ManagedEditorExecutable(), util::FileSystem::PathFromUtf8(projectRoot),
+    if (!ResolveProjectManagedSdkBinding(ManagedEditorExecutable(), util::path_util::FromUtf8(projectRoot),
         SelectedSdkEnvironmentRoot(), FBZZ_CMAKE_CONFIG, sdkBinding, sdkDiagnostic)) {
         FBZZ_LOG_ERROR("Editor SDK selection rejected: %s", sdkDiagnostic.c_str());
         return false;
@@ -272,7 +274,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     // 参照するため、他の初期化より前に済ませる。
     {
         const std::string configDir = projectRoot + "/Assets/EditorConfig";
-        util::FileSystem::EnsureDirectory(configDir);
+        util::dir_util::EnsureDirectory(configDir);
         settings.Load(configDir + "/editor_settings.toml", projectRoot);
         ctx.inspectorSectionState = settings.panelState.inspectorSections;
 
@@ -285,7 +287,7 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
         // char* を保持するため、メンバ文字列のアドレスを渡して寿命を保証する。
         m_imguiIniPath = configDir + "/imgui_layout.ini";
         ImGui::GetIO().IniFilename = m_imguiIniPath.c_str();
-        if (!util::FileSystem::Exists(m_imguiIniPath)) {
+        if (!util::file_io::Exists(m_imguiIniPath)) {
             // LoadIniSettingsFromMemory は SettingsLoaded フラグを立てるため、
             // その後の NewFrame() でファイルから上書きされることはない。
             ImGui::LoadIniSettingsFromMemory(PROJECT_SESSION_DEFAULT_IMGUI_LAYOUT);
@@ -350,12 +352,12 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     // 開いただけで (表記揺れ・個人設定の上書きで) 未保存扱いになり即座に書き直す。
     m_hooks.projectSettings->CaptureBaseline(ctx);
 
-    ctx.scriptsSourceDir = util::FileSystem::PathToUtf8(
-        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)) / L"Scripts");
+    ctx.scriptsSourceDir = util::path_util::ToUtf8(
+        asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)) / L"Scripts");
     m_hooks.shaderHotReload->OnProjectOpened(ctx);
     m_managedScripts = std::make_unique<ManagedScriptEditor>();
-    m_managedScripts->Init(util::FileSystem::PathFromUtf8(projectRoot),
-        util::FileSystem::PathFromUtf8(ctx.engineRoot));
+    m_managedScripts->Init(util::path_util::FromUtf8(projectRoot),
+        util::path_util::FromUtf8(ctx.engineRoot));
     ctx.managedScripts = m_managedScripts.get();
     ctx.managedBuildBusy = m_managedScripts->IsBusy();
 

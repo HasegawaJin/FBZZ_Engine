@@ -15,7 +15,9 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Project/StandaloneProjectModule.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
@@ -30,14 +32,16 @@
 namespace fbzz {
 namespace {
 
-using fbzz::util::FileSystem;
+namespace dir_util = fbzz::util::dir_util;
+namespace file_io = fbzz::util::file_io;
+namespace path_util = fbzz::util::path_util;
 
 /// @note 開発ビルドでは exe から最大 6 段親を遡って .fbzz_proj を探す。
 std::filesystem::path FindDefaultProjectPath()
 {
-    std::filesystem::path dir = FileSystem::GetExecutableDirectory();
+    std::filesystem::path dir = dir_util::GetExecutableDirectory();
     for (int i = 0; i < 6 && !dir.empty(); ++i) {
-        if (FileSystem::Exists(dir / L".fbzz_proj")) {
+        if (file_io::Exists(dir / L".fbzz_proj")) {
             return dir;
         }
         dir = dir.parent_path();
@@ -65,8 +69,8 @@ std::filesystem::path ParseProjectPath()
     }
 
     if (projectPath.empty()) {
-        const std::filesystem::path exeDir = FileSystem::GetExecutableDirectory();
-        projectPath = FileSystem::Exists(exeDir / L".fbzz_proj") ? exeDir : FindDefaultProjectPath();
+        const std::filesystem::path exeDir = dir_util::GetExecutableDirectory();
+        projectPath = file_io::Exists(exeDir / L".fbzz_proj") ? exeDir : FindDefaultProjectPath();
     }
     return projectPath;
 }
@@ -95,7 +99,7 @@ struct FileLogSink final : fbzz::core::ILogSink {
 
 void OpenGameLog(FileLogSink& sink, const char* applicationName)
 {
-    sink.file = FileSystem::OpenBinaryWriter(FileSystem::GetExecutableDirectory() / L"game.log");
+    sink.file = file_io::OpenBinaryWriter(dir_util::GetExecutableDirectory() / L"game.log");
     if (!sink.file.is_open()) {
         return;
     }
@@ -112,7 +116,7 @@ void OpenGameLog(FileLogSink& sink, const char* applicationName)
 [[nodiscard]] int RunStandalone(fbzz::core::Application& app, const fbzz::LaunchProject& project)
 {
     fbzz::ProjectSettings settings;
-    if (!settings.Load(FileSystem::PathToUtf8(project.settingsFile))) {
+    if (!settings.Load(path_util::ToUtf8(project.settingsFile))) {
         MessageBoxW(nullptr, L"Failed to load ProjectSettings.", L"FBZZ Runtime", MB_OK | MB_ICONERROR);
         return 1;
     }
@@ -125,7 +129,7 @@ void OpenGameLog(FileLogSink& sink, const char* applicationName)
     auto& renderer = app.GetRenderer();
     fbzz::renderer::ResourceManager resources(renderer);
     app.SetResourceManager(&resources);
-    fbzz::asset::AssetSession assets(resources, FileSystem::PathToUtf8(asset::ProjectAssetsDirPath(project.root)) + "/");
+    fbzz::asset::AssetSession assets(resources, path_util::ToUtf8(asset::ProjectAssetsDirPath(project.root)) + "/");
 
     fbzz::scene::StandaloneProjectModule module(
         renderer, resources, project.root, project.sceneFile, settings);
@@ -158,8 +162,8 @@ int RunStandaloneApplication(const char* applicationName)
     // 配布物は exe 隣に Assets があるため exeDir を CWD にする。Editor の Tools > Standalone から
     // Binaries/Development の exe を起動する場合は Assets が project.root にあるため、相対 shader path が
     // 解決できるよう CWD を切り替える。
-    const std::filesystem::path executableDirectory = FileSystem::GetExecutableDirectory();
-    const std::filesystem::path workingDirectory = FileSystem::Exists(executableDirectory / L".fbzz_proj")
+    const std::filesystem::path executableDirectory = dir_util::GetExecutableDirectory();
+    const std::filesystem::path workingDirectory = file_io::Exists(executableDirectory / L".fbzz_proj")
         ? executableDirectory
         : project.root;
     SetCurrentDirectoryW(workingDirectory.wstring().c_str());

@@ -10,7 +10,7 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <DirectXTex.h>
 #ifndef WIN32_LEAN_AND_MEAN
@@ -176,7 +176,7 @@ bool SaveHeightMapToFile(
         *dst, DirectX::WIC_FLAGS_NONE,
         DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG),
         png);
-    return SUCCEEDED(hr) && util::FileSystem::WriteBinaryAtomic(fsPath, png.GetBufferPointer(), png.GetBufferSize());
+    return SUCCEEDED(hr) && util::file_io::WriteBinaryAtomic(fsPath, png.GetBufferPointer(), png.GetBufferSize());
 }
 
 } // namespace fbzz::scene

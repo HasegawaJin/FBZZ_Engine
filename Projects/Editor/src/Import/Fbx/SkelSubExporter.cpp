@@ -9,7 +9,9 @@
 /// アニメーショントラック名と骨ノード名を対応付けるだけの骨階層を提供する。
 #include <Editor/Import/Fbx/SkelSubExporter.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include "SkeletonExport.hpp"
 #include <assimp/scene.h>
 #include <algorithm>
@@ -195,15 +197,15 @@ bool SkelSubExporter::Export(FbxImportContext& ctx)
         return true;
     }
 
-    const std::string outputPath = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(ctx.manifestDir) / (ctx.baseName + ".skel"));
+    const std::string outputPath = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(ctx.manifestDir) / (ctx.baseName + ".skel"));
     const std::string tempPath = outputPath + ".tmp";
 
     struct TempGuard {
         std::string path; bool committed = false;
         ~TempGuard() {
             if (!committed && !path.empty()) {
-                util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(path));
+                util::dir_util::RemoveAll(util::path_util::FromUtf8(path));
             }
         }
     } guard{ tempPath };
@@ -214,10 +216,10 @@ bool SkelSubExporter::Export(FbxImportContext& ctx)
     }
     out.close();
 
-    util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(outputPath));
-    if (!util::FileSystem::Rename(util::FileSystem::PathFromUtf8(tempPath),
-                                   util::FileSystem::PathFromUtf8(outputPath))) {
-        util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(tempPath));
+    util::dir_util::RemoveAll(util::path_util::FromUtf8(outputPath));
+    if (!util::file_io::Rename(util::path_util::FromUtf8(tempPath),
+                                   util::path_util::FromUtf8(outputPath))) {
+        util::dir_util::RemoveAll(util::path_util::FromUtf8(tempPath));
         return false;
     }
     guard.committed = true;

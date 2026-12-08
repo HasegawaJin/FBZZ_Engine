@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-02
 #include <Engine/Asset/Model/LightmapBaker.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <DirectXTex.h>
 #include <algorithm>
 #include <bit>
@@ -105,7 +106,7 @@ bool SaveLightmapAtlas(const LightmapBakeInput& input, const LightmapBakeResult&
             DirectX::DDS_FLAGS_FORCE_DX10_EXT, dds))) {
         return false;
     }
-    if (!util::FileSystem::WriteBinaryAtomic(util::FileSystem::PathFromUtf8(outputPath),
+    if (!util::file_io::WriteBinaryAtomic(util::path_util::FromUtf8(outputPath),
             dds.GetBufferPointer(), dds.GetBufferSize())) {
         return false;
     }

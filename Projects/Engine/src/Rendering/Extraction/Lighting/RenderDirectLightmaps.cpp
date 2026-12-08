@@ -9,7 +9,8 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -66,7 +67,7 @@ struct LightmapManifest {
 std::optional<LightmapManifest> ReadManifest(const std::string& path)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text) || text.size() > 1024 * 1024) {
+    if (!util::file_io::ReadText(path, text) || text.size() > 1024 * 1024) {
         return std::nullopt;
     }
     const auto document = toml::parse(text, path);
@@ -138,7 +139,7 @@ std::shared_ptr<DirectLightmapRuntime> GetRuntime(MeshRenderer& component)
 {
     const auto path = asset::AssetManager::ResolveAssetPath(component.directLightmap);
     std::error_code error;
-    const auto writeTime = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), error);
+    const auto writeTime = std::filesystem::last_write_time(util::path_util::FromUtf8(path), error);
     if (error) {
         component.lightmapRuntime.reset();
         return {};
@@ -259,7 +260,7 @@ void CollectDirectLightmapInputs(RenderPassContext& context, const renderer::Mes
             continue;
         }
         const auto atlasPath = asset::AssetManager::ResolveAssetPath(manifest.atlas);
-        if (!util::FileSystem::Exists(atlasPath)) {
+        if (!util::file_io::Exists(atlasPath)) {
             ReportBinding(*runtime, *owner, "atlas missing");
             continue;
         }

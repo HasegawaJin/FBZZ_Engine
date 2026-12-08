@@ -4,7 +4,8 @@
 /// @date    2026-10-11
 #include "Panels/AssetBrowser/AssetBrowserExplorer.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <TestKit/TestKit.hpp>
@@ -21,7 +22,7 @@ protected:
     {
         EngineFixture::SetUp();
         ASSERT_TRUE(m_temp.IsValid());
-        m_root = m_temp.Path() / util::FileSystem::PathFromUtf8("日本語 Project");
+        m_root = m_temp.Path() / util::path_util::FromUtf8("日本語 Project");
         std::error_code error;
         std::filesystem::create_directories(m_root / "Assets", error);
         ASSERT_FALSE(error);
@@ -33,18 +34,18 @@ protected:
         EngineFixture::TearDown();
     }
 
-    std::string Root() const { return util::FileSystem::PathToUtf8(m_root); }
+    std::string Root() const { return util::path_util::ToUtf8(m_root); }
     std::string Path(const std::string& relative) const
     {
-        return util::FileSystem::PathToUtf8(m_root / util::FileSystem::PathFromUtf8(relative));
+        return util::path_util::ToUtf8(m_root / util::path_util::FromUtf8(relative));
     }
 
     bool WriteFile(const std::string& relative)
     {
-        const auto path = util::FileSystem::PathFromUtf8(Path(relative));
+        const auto path = util::path_util::FromUtf8(Path(relative));
         std::error_code error;
         std::filesystem::create_directories(path.parent_path(), error);
-        return !error && util::FileSystem::WriteText(path, "source\n");
+        return !error && util::file_io::WriteText(path, "source\n");
     }
 
     testkit::TempDir m_temp{"asset-browser-explorer"};
@@ -61,8 +62,8 @@ TEST_F(AssetBrowserExplorerTest, ResolvesUnicodeSpacesAndCommasRelativeToProject
 
     ASSERT_FALSE(target.path.empty());
     EXPECT_FALSE(target.isDirectory);
-    EXPECT_TRUE(util::FileSystem::SamePathText(target.path, Path(relative)));
-    EXPECT_TRUE(util::FileSystem::PathFromUtf8(target.path).is_absolute());
+    EXPECT_TRUE(util::path_util::SamePathText(target.path, Path(relative)));
+    EXPECT_TRUE(util::path_util::FromUtf8(target.path).is_absolute());
 }
 
 /// @brief Resolves backslashes and dot segments from project.
@@ -73,7 +74,7 @@ TEST_F(AssetBrowserExplorerTest, ResolvesBackslashesAndDotSegmentsFromProject)
     const auto target = editor::ResolveAssetBrowserExplorerTarget(
         Root(), ".\\Assets\\日本語 Folder\\..\\日本語 Folder\\対象 File.png");
 
-    EXPECT_TRUE(util::FileSystem::SamePathText(target.path, Path("Assets/日本語 Folder/対象 File.png")));
+    EXPECT_TRUE(util::path_util::SamePathText(target.path, Path("Assets/日本語 Folder/対象 File.png")));
     EXPECT_FALSE(target.isDirectory);
 }
 
@@ -86,7 +87,7 @@ TEST_F(AssetBrowserExplorerTest, OpensSelectedFolderIncludingAssetsRootAndTraili
         const auto target = editor::ResolveAssetBrowserExplorerTarget(Root(), relative);
         ASSERT_FALSE(target.path.empty());
         EXPECT_TRUE(target.isDirectory);
-        EXPECT_TRUE(util::FileSystem::SamePathText(target.path, Path(relative)));
+        EXPECT_TRUE(util::path_util::SamePathText(target.path, Path(relative)));
     }
 }
 
@@ -95,17 +96,17 @@ TEST_F(AssetBrowserExplorerTest, PreservesExternalAbsoluteMountInsteadOfMatching
 {
     ASSERT_TRUE(WriteFile("Assets/日本語 Folder/File.txt"));
     const std::string external = Path("../Other Project/Assets/日本語 Folder/File.txt");
-    const auto externalPath = util::FileSystem::PathFromUtf8(external);
+    const auto externalPath = util::path_util::FromUtf8(external);
     std::error_code error;
     std::filesystem::create_directories(externalPath.parent_path(), error);
     ASSERT_FALSE(error);
-    ASSERT_TRUE(util::FileSystem::WriteText(externalPath, "external\n"));
+    ASSERT_TRUE(util::file_io::WriteText(externalPath, "external\n"));
 
     const auto target = editor::ResolveAssetBrowserExplorerTarget(Root(), external);
 
-    EXPECT_TRUE(util::FileSystem::SamePathText(target.path,
-        util::FileSystem::PathToUtf8(externalPath.lexically_normal())));
-    EXPECT_FALSE(util::FileSystem::SamePathText(target.path, Path("Assets/日本語 Folder/File.txt")));
+    EXPECT_TRUE(util::path_util::SamePathText(target.path,
+        util::path_util::ToUtf8(externalPath.lexically_normal())));
+    EXPECT_FALSE(util::path_util::SamePathText(target.path, Path("Assets/日本語 Folder/File.txt")));
 }
 
 /// @brief Preserves imported cache file for absolute and project relative selections.
@@ -117,7 +118,7 @@ TEST_F(AssetBrowserExplorerTest, PreservesImportedCacheFileForAbsoluteAndProject
     const auto relativeTarget = editor::ResolveAssetBrowserExplorerTarget(Root(), relative);
     const auto absoluteTarget = editor::ResolveAssetBrowserExplorerTarget(Root(), Path(relative));
 
-    EXPECT_TRUE(util::FileSystem::SamePathText(relativeTarget.path, Path(relative)));
+    EXPECT_TRUE(util::path_util::SamePathText(relativeTarget.path, Path(relative)));
     EXPECT_EQ(relativeTarget.path, absoluteTarget.path);
     EXPECT_FALSE(relativeTarget.isDirectory);
 }
@@ -133,8 +134,8 @@ TEST_F(AssetBrowserExplorerTest, ResolvesVirtualMeshAndSpriteToTheirSourceFiles)
     const auto sprite = editor::ResolveAssetBrowserExplorerTarget(
         Root(), "Assets/Images/日本語 Image.png::sprite::Sprite 1");
 
-    EXPECT_TRUE(util::FileSystem::SamePathText(mesh.path, Path("Assets/Models/日本語 Model.fbx")));
-    EXPECT_TRUE(util::FileSystem::SamePathText(sprite.path, Path("Assets/Images/日本語 Image.png")));
+    EXPECT_TRUE(util::path_util::SamePathText(mesh.path, Path("Assets/Models/日本語 Model.fbx")));
+    EXPECT_TRUE(util::path_util::SamePathText(sprite.path, Path("Assets/Images/日本語 Image.png")));
     EXPECT_FALSE(mesh.isDirectory);
     EXPECT_FALSE(sprite.isDirectory);
 }
@@ -146,20 +147,20 @@ TEST_F(AssetBrowserExplorerTest, UsesIndexedGuidAfterMoveAndIgnoresExistingStale
     asset::AssetDatabase::Init(Path("Assets"));
     const std::string guid = asset::AssetDatabase::TryGetGuidFromPath(Path("Assets/Original.prefab"));
     ASSERT_FALSE(guid.empty());
-    const auto before = util::FileSystem::PathFromUtf8(Path("Assets/Original.prefab"));
-    const auto after = util::FileSystem::PathFromUtf8(Path("Assets/移動 Renamed.prefab"));
-    ASSERT_TRUE(util::FileSystem::Rename(before, after));
-    ASSERT_TRUE(util::FileSystem::Rename(
-        util::FileSystem::PathFromUtf8(Path("Assets/Original.prefab.meta")),
-        util::FileSystem::PathFromUtf8(Path("Assets/移動 Renamed.prefab.meta"))));
+    const auto before = util::path_util::FromUtf8(Path("Assets/Original.prefab"));
+    const auto after = util::path_util::FromUtf8(Path("Assets/移動 Renamed.prefab"));
+    ASSERT_TRUE(util::file_io::Rename(before, after));
+    ASSERT_TRUE(util::file_io::Rename(
+        util::path_util::FromUtf8(Path("Assets/Original.prefab.meta")),
+        util::path_util::FromUtf8(Path("Assets/移動 Renamed.prefab.meta"))));
     asset::AssetDatabase::OnAssetMoved(
-        util::FileSystem::PathToUtf8(before), util::FileSystem::PathToUtf8(after));
+        util::path_util::ToUtf8(before), util::path_util::ToUtf8(after));
     ASSERT_TRUE(WriteFile("Assets/Original.prefab"));
 
     const auto target = editor::ResolveAssetBrowserExplorerTarget(
         Root(), "guid:" + guid + "|Assets/Original.prefab");
 
-    EXPECT_TRUE(util::FileSystem::SamePathText(target.path, util::FileSystem::PathToUtf8(after)));
+    EXPECT_TRUE(util::path_util::SamePathText(target.path, util::path_util::ToUtf8(after)));
     EXPECT_TRUE(editor::ResolveAssetBrowserExplorerTarget(
         Root(), "guid:ffffffffffffffffffffffffffffffff|Assets/Original.prefab").path.empty());
 }
@@ -178,8 +179,8 @@ TEST_F(AssetBrowserExplorerTest, RejectsMissingEmptyAndUnanchoredTargets)
     EXPECT_TRUE(editor::ResolveAssetBrowserExplorerTarget(Root(), "C:Assets/Existing.txt").path.empty());
     EXPECT_TRUE(editor::ResolveAssetBrowserExplorerTarget(Root(), "\\Assets\\Existing.txt").path.empty());
     EXPECT_TRUE(editor::ResolveAssetBrowserExplorerTarget(Root(), embeddedNull).path.empty());
-    EXPECT_TRUE(util::FileSystem::Exists(Path("Assets/Existing.txt")));
-    EXPECT_FALSE(util::FileSystem::Exists(Path("Assets/Existing.txt.meta")));
+    EXPECT_TRUE(util::file_io::Exists(Path("Assets/Existing.txt")));
+    EXPECT_FALSE(util::file_io::Exists(Path("Assets/Existing.txt.meta")));
 }
 
 } /// @note namespace fbzz::tests

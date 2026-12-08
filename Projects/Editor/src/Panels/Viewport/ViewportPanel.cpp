@@ -20,6 +20,7 @@
 #include <iterator>
 #include <string_view>
 #include <Engine/Asset/Registry/AssetKind.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -1129,7 +1130,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
             std::string assetPath;
             if (ReadAssetPayload(payload, assetPath)) {
                 const std::string ext =
-                    util::StringUtils::ToLower(util::FileSystem::GetExtension(assetPath));
+                    util::StringUtils::ToLower(util::path_util::GetExtension(assetPath));
                 if (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Material) {
                     materialDragHandled = true;
                     // 仮適用 → (リリース) → 確定。ビューポート外から入ってきて

@@ -27,7 +27,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -47,7 +47,7 @@ constexpr float kVfxFallbackDuration = 1.0f;
 std::filesystem::file_time_type ReadVfxWriteTime(const std::string& path)
 {
     std::error_code ec;
-    const auto time = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), ec);
+    const auto time = std::filesystem::last_write_time(util::path_util::FromUtf8(path), ec);
     return ec ? std::filesystem::file_time_type{} : time;
 }
 

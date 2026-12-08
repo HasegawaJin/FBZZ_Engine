@@ -6,7 +6,8 @@
 #include <Editor/Op/Graph/BehaviorTreeDocument.hpp>
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 #include "Op/Asset/ProjectFileResolve.hpp"
@@ -203,7 +204,7 @@ std::vector<std::filesystem::path> TemplateRoots(const EditorContext& ctx)
     if (!ctx.engineRoot.empty()) {
         roots.push_back(fs::path(ctx.engineRoot) / kRelative);
     }
-    const fs::path executableDirectory = util::FileSystem::GetExecutableDirectory();
+    const fs::path executableDirectory = util::dir_util::GetExecutableDirectory();
     roots.push_back(executableDirectory / "assets/AI/Templates");
     roots.push_back(executableDirectory / kRelative);
     return roots;
@@ -240,7 +241,7 @@ bool ResolveTemplate(const EditorContext& ctx, const std::string& requested,
             if (!file.is_regular_file(errorCode)) {
                 continue;
             }
-            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
+            if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
                 continue;
             }
             if (file.path().stem().generic_string() != requested) {

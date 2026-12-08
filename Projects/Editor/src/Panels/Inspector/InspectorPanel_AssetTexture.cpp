@@ -59,7 +59,8 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -88,12 +89,12 @@ void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::st
 
     // 元画像の隣に "<画像>.meta" サイドカーが存在するか確認 (二重拡張子)
     const std::string texDescPath = asset::MetaSidecarPath(absPath);
-    const bool hasTexDesc = util::FileSystem::Exists(
-        util::FileSystem::PathFromUtf8(texDescPath));
+    const bool hasTexDesc = util::file_io::Exists(
+        util::path_util::FromUtf8(texDescPath));
 
     if (hasTexDesc) {
         ImGui::TextColored({0.3f, 0.9f, 0.3f, 1.0f}, ".meta sidecar: found");
-        ImGui::TextDisabled("%s", util::FileSystem::GetFilename(texDescPath).c_str());
+        ImGui::TextDisabled("%s", util::path_util::GetFilename(texDescPath).c_str());
         ImGui::Spacing();
         if (ImGui::Button("Open .meta Inspector")) {
             SelectAsset(ctx, texDescPath);
@@ -130,7 +131,7 @@ void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::st
         if (ImGui::Button("Create .meta...")) {
             // GuessTextureType でデフォルト設定を生成して "<画像>.meta" を書き出す
             const asset::TextureType guessedType =
-                asset::GuessTextureType(util::FileSystem::GetFilename(absPath));
+                asset::GuessTextureType(util::path_util::GetFilename(absPath));
             asset::TextureAsset newAsset;
             newAsset.settings   = asset::DefaultSettingsForType(guessedType);
             asset::TexDescSerializer ser;

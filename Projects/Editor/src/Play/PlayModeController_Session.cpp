@@ -27,7 +27,7 @@
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <utility>
 
 namespace fbzz::editor {
@@ -61,7 +61,7 @@ void PlayModeController::StartSession(bool shadowBakePrepared, bool allowPhysica
     }
 
     if (!shadowBakePrepared) {
-        const auto cacheDir = util::FileSystem::PathFromUtf8(Ctx().projectRoot) / "Library" / "DirectionalShadowBake";
+        const auto cacheDir = util::path_util::FromUtf8(Ctx().projectRoot) / "Library" / "DirectionalShadowBake";
         const auto status = scene::RequestDirectionalShadowBake(*EditScene(), cacheDir, Time::frameCount);
         if (status == scene::DirectionalShadowBakeStatus::PENDING) {
             m_pendingShadowBakeScene = EditScene()->GetRenderSceneGeneration();
@@ -116,7 +116,7 @@ void PlayModeController::StartSession(bool shadowBakePrepared, bool allowPhysica
     auto& runtime = ActiveRuntime();
     runtime.ApplySettings(Ctx().projectSettings);
     runtime.GetSceneManager().SetAudioManager(core::Application::Get().GetAudioManager());
-    runtime.RegisterScenes(util::FileSystem::PathFromUtf8(Ctx().projectRoot), *m_host.resources);
+    runtime.RegisterScenes(util::path_util::FromUtf8(Ctx().projectRoot), *m_host.resources);
     core::Cursor::ClearRequests();
     Ctx().projectSettings.cursor.Apply(Ctx().projectRoot);
     runtime.ActivateScriptRuntime(core::Application::Get().GetRenderer(),

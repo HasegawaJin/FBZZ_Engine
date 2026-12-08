@@ -8,13 +8,13 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::scene {
 
 void ScriptAssetReference::SetPath(std::string_view assetPath)
 {
-    path = util::FileSystem::NormalizePathSeparators(std::string(assetPath));
+    path = util::path_util::NormalizePathSeparators(std::string(assetPath));
     std::string guidPath = path;
     std::string spriteTexturePath;
     std::string spriteToken;

@@ -56,7 +56,9 @@
 #include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstring>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Physics/Collision/Shapes/CapsuleCollider.hpp>
 #include <Physics/Collision/Shapes/OBBCollider.hpp>
@@ -299,11 +301,11 @@ std::string UniqueAssetPath(const EditorContext& ctx, const std::string& objectN
 {
     const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     const std::string directory = assetRoot + "/" + subDirectory;
-    util::FileSystem::EnsureDirectory(directory);
+    util::dir_util::EnsureDirectory(directory);
 
     const std::string base = directory + "/" + SanitizePrefabFileName(objectName);
     std::string path = base + extension;
-    for (int i = 1; util::FileSystem::Exists(path) && i < 10000; ++i) {
+    for (int i = 1; util::file_io::Exists(path) && i < 10000; ++i) {
         path = base + " " + std::to_string(i) + extension;
     }
     return path;
@@ -367,7 +369,7 @@ void QueueAssetDrop(EditorContext& ctx, const std::string& payloadPath,
     std::vector<OpArgs>      instantiate;
     std::string              materialPath;
     for (const std::string& path : dragdrop::DraggedAssetPaths(payloadPath)) {
-        const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
+        const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(path));
         if (asset::IsModelSourcePath(ext)) {
             fbxPaths.push_back(path);
         } else if (IsInstantiableAssetExtension(ext)) {

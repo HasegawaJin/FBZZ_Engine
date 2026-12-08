@@ -535,7 +535,7 @@ SFX Editor のプレビュー再生ぶんが Play を開始するまで解放さ
 `AudioManager::LoadWav` が `std::ifstream(path)` へ論理パスを直接渡していたため、
 カレントディレクトリがプロジェクト直下でない場合と、日本語を含むパスで読み込みに
 失敗していた (Media Foundation 経由の .mp3 だけが `ToWide` で対応済みだった)。
-`AssetManager::ResolveAssetPath` → `FileSystem::PathFromUtf8` を通す形へ統一した。
+`AssetManager::ResolveAssetPath` → `path_util::FromUtf8` を通す形へ統一した。
 
 **バス構成の編集はグラフを組み直さない**
 音量とフィルターだけの変更なら submix を作り直さず値だけ送る (§7.2 の

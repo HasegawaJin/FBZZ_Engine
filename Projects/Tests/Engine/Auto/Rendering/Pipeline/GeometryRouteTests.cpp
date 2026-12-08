@@ -8,7 +8,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <string>
 
 #include <Engine/Rendering/Passes/GeometryRoute.hpp>
@@ -47,8 +47,8 @@ protected:
                      const std::string& surface, const std::string& variants)
     {
         const std::string path = ShaderPath(name);
-        return util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
-            && util::FileSystem::WriteText(path + ".meta", "[shader]\nversion=1\nvertex='" + vertex
+        return util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
+            && util::file_io::WriteText(path + ".meta", "[shader]\nversion=1\nvertex='" + vertex
                 + "'\nsurface='" + surface + "'\nopacity='alpha_clip_v1'\nvariants='" + variants + "'\n");
     }
 

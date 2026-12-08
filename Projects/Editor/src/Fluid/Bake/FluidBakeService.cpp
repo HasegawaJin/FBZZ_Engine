@@ -21,7 +21,8 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <DirectXTex.h>
 #include <Editor/Util/ComScope.hpp>
@@ -71,7 +72,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
     image.slicePitch = image.rowPitch * height;
     image.pixels = pixels.data();
     if (FAILED(DirectX::SaveToWICFile(image, DirectX::WIC_FLAGS_NONE, GUID_ContainerFormatPng, path.c_str()))) {
-        outError = "PNG を書き出せません: " + util::FileSystem::PathToUtf8(path);
+        outError = "PNG を書き出せません: " + util::path_util::ToUtf8(path);
         return false;
     }
     return true;
@@ -79,7 +80,7 @@ bool SavePngRgba8(const std::filesystem::path& path, std::uint32_t width, std::u
 
 std::string PathKey(const std::string& path)
 {
-    std::string key = util::FileSystem::NormalizePathSeparators(path);
+    std::string key = util::path_util::NormalizePathSeparators(path);
     for (char& c : key) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -88,7 +89,7 @@ std::string PathKey(const std::string& path)
 
 std::string StemOf(const std::string& path)
 {
-    return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).stem());
+    return util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
 }
 
 /// @brief 既存 GUID と材質の編集値を仮出力へ引き継ぐ。
@@ -139,7 +140,7 @@ bool PrepareFluidBakeStage(const std::filesystem::path& finalDirectory,
         }
     }
     if (includeDerived && !vfxPath.empty()) {
-        const auto vfx = util::FileSystem::PathFromUtf8(vfxPath);
+        const auto vfx = util::path_util::FromUtf8(vfxPath);
         for (const auto& source : { vfx, std::filesystem::path(asset::MetaSidecarPath(vfx.string())) }) {
             if (!std::filesystem::exists(source, error)) {
                 error.clear();
@@ -177,18 +178,18 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
             continue;
         }
         const auto name = it->path().filename();
-        const std::string file = util::FileSystem::PathToUtf8(name);
+        const std::string file = util::path_util::ToUtf8(name);
         if (file.ends_with(".meta")) {
-            const auto assetFile = stage / util::FileSystem::PathFromUtf8(file.substr(0, file.size() - 5));
+            const auto assetFile = stage / util::path_util::FromUtf8(file.substr(0, file.size() - 5));
             if (!std::filesystem::exists(assetFile, error)) {
                 error.clear();
                 continue;
             }
         }
-        const bool isVfx = !vfxPath.empty() && (file == util::FileSystem::GetFilename(vfxPath)
-            || file == asset::MetaSidecarPath(util::FileSystem::GetFilename(vfxPath)));
+        const bool isVfx = !vfxPath.empty() && (file == util::path_util::GetFilename(vfxPath)
+            || file == asset::MetaSidecarPath(util::path_util::GetFilename(vfxPath)));
         const auto target = isVfx
-            ? util::FileSystem::PathFromUtf8(vfxPath + (file.ends_with(".meta") ? ".meta" : ""))
+            ? util::path_util::FromUtf8(vfxPath + (file.ends_with(".meta") ? ".meta" : ""))
             : finalDirectory / name;
         entries.push_back({ it->path(), target, stage / "backup" / name });
     }
@@ -222,7 +223,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
         }
         if (exists && !std::filesystem::is_regular_file(entry.target, error)) {
             outError = "Bake 出力先がファイルではありません: "
-                + util::FileSystem::PathToUtf8(entry.target);
+                + util::path_util::ToUtf8(entry.target);
             return false;
         }
         if (error) {
@@ -255,7 +256,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
             break;
         }
         entry.published = true;
-        outPaths.push_back(util::FileSystem::PathToUtf8(entry.target));
+        outPaths.push_back(util::path_util::ToUtf8(entry.target));
     }
     if (!error) {
         return true;
@@ -275,7 +276,7 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
         }
     }
     if (outRollbackIncomplete) {
-        outError += " / 復旧用ファイル: " + util::FileSystem::PathToUtf8(stage / "backup");
+        outError += " / 復旧用ファイル: " + util::path_util::ToUtf8(stage / "backup");
     }
     outPaths.clear();
     return false;
@@ -601,15 +602,15 @@ struct FluidBakeService::Impl {
     bool PrepareStage(Job& job)
     {
         job.finalDirectory = job.volume
-            ? util::FileSystem::PathFromUtf8(job.volumeSettings.outputDirectory)
-            : util::FileSystem::PathFromUtf8(job.fluidAbs).parent_path();
+            ? util::path_util::FromUtf8(job.volumeSettings.outputDirectory)
+            : util::path_util::FromUtf8(job.fluidAbs).parent_path();
         job.outputStem = job.volume ? job.volumeSettings.baseName : StemOf(job.fluidAbs);
         std::filesystem::path stageParent = job.finalDirectory;
         if (!job.projectRoot.empty()) {
-            const auto assets = asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(job.projectRoot));
-            if (util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(job.finalDirectory),
-                                                   util::FileSystem::PathToUtf8(assets))) {
-                stageParent = util::FileSystem::PathFromUtf8(job.projectRoot) / "Library" / "FluidBakeStage";
+            const auto assets = asset::ProjectAssetsDirPath(util::path_util::FromUtf8(job.projectRoot));
+            if (util::path_util::IsChildPathText(util::path_util::ToUtf8(job.finalDirectory),
+                                                   util::path_util::ToUtf8(assets))) {
+                stageParent = util::path_util::FromUtf8(job.projectRoot) / "Library" / "FluidBakeStage";
             }
         }
         std::string error;
@@ -627,8 +628,8 @@ struct FluidBakeService::Impl {
         if (staged.empty()) {
             return {};
         }
-        return util::FileSystem::PathToUtf8(job.finalDirectory
-            / util::FileSystem::PathFromUtf8(staged).filename());
+        return util::path_util::ToUtf8(job.finalDirectory
+            / util::path_util::FromUtf8(staged).filename());
     }
 
     bool PublishStage(Job& job, std::string& outError)
@@ -642,7 +643,7 @@ struct FluidBakeService::Impl {
             return false;
         }
         for (const std::string& file : files) {
-            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(std::filesystem::path(file).extension())) == asset::AssetKind::Meta) {
+            if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(std::filesystem::path(file).extension())) == asset::AssetKind::Meta) {
                 continue;
             }
             job.status.outputs.push_back(file);
@@ -661,13 +662,13 @@ struct FluidBakeService::Impl {
     {
         const std::string sibling = SiblingMaterialPath(job.fluidAbs);
         const std::filesystem::path stagedMaterial = job.stageDirectory
-            / util::FileSystem::PathFromUtf8(sibling).filename();
+            / util::path_util::FromUtf8(sibling).filename();
         bool created = false;
         std::string error;
-        if (WriteFluidParticleMaterial(util::FileSystem::PathToUtf8(stagedMaterial), source, created, error,
+        if (WriteFluidParticleMaterial(util::path_util::ToUtf8(stagedMaterial), source, created, error,
                                        false)) {
             if (asset::AssetDatabase::EnsureGuidMetaUnindexed(
-                    util::FileSystem::PathToUtf8(stagedMaterial)).empty()) {
+                    util::path_util::ToUtf8(stagedMaterial)).empty()) {
                 job.status.message += "\n.mat の GUID を仮出力へ保存できません";
                 return false;
             }
@@ -679,18 +680,18 @@ struct FluidBakeService::Impl {
             return false;
         }
         if (!job.bakeRequest.vfxPath.empty()) {
-            const std::filesystem::path vfx = util::FileSystem::PathFromUtf8(job.bakeRequest.vfxPath);
+            const std::filesystem::path vfx = util::path_util::FromUtf8(job.bakeRequest.vfxPath);
             const std::string rootName = job.bakeRequest.vfxRootName.empty() ? StemOf(job.fluidAbs)
                                                                               : job.bakeRequest.vfxRootName;
             const std::filesystem::path stagedVfx = job.stageDirectory / vfx.filename();
             if (WriteSingleEmitterVfx(stagedVfx, rootName,
                                       NormalizeAssetPath(job.status.materialPath), lifetime)) {
                 if (asset::AssetDatabase::EnsureGuidMetaUnindexed(
-                        util::FileSystem::PathToUtf8(stagedVfx)).empty()) {
+                        util::path_util::ToUtf8(stagedVfx)).empty()) {
                     job.status.message += "\n.vfx の GUID を仮出力へ保存できません";
                     return false;
                 }
-                job.status.vfxPath = util::FileSystem::PathToUtf8(vfx);
+                job.status.vfxPath = util::path_util::ToUtf8(vfx);
                 job.status.message += "\n.vfx を書きました: " + NormalizeAssetPath(job.status.vfxPath);
             } else {
                 job.status.message += "\n.vfx を書き出せません: " + job.bakeRequest.vfxPath;
@@ -773,7 +774,7 @@ struct FluidBakeService::Impl {
                 return;
             }
             std::string error;
-            const auto file = util::FileSystem::PathFromUtf8(job.effectVfxPath);
+            const auto file = util::path_util::FromUtf8(job.effectVfxPath);
             if (!WriteLayeredFluidVfx(file, StemOf(job.effectVfxPath), job.effectLayers, job.effectMaterials, error)) {
                 Fail(job, error);
                 return;
@@ -862,7 +863,7 @@ struct FluidBakeService::Impl {
             return;
         }
         asset::VolumeFlipbookBakeSettings working = job.volumeSettings;
-        working.outputDirectory = util::FileSystem::PathToUtf8(job.stageDirectory);
+        working.outputDirectory = util::path_util::ToUtf8(job.stageDirectory);
         std::string error;
         if (!baker.Begin(working, *ctx.resources, error)) {
             Fail(job, error);
@@ -937,7 +938,7 @@ struct FluidBakeService::Impl {
                     pixels[i] = 255;
                 }
                 std::string error;
-                const std::filesystem::path png = util::FileSystem::PathFromUtf8(job.status.previewPngPath);
+                const std::filesystem::path png = util::path_util::FromUtf8(job.status.previewPngPath);
                 if (!SavePngRgba8(png, width, height, pixels, error)) {
                     Fail(job, error);
                     return;
@@ -983,7 +984,7 @@ struct FluidBakeService::Impl {
                 return;
             }
             const std::filesystem::path base = job.stageDirectory / job.outputStem;
-            const std::string basePath = util::FileSystem::PathToUtf8(base);
+            const std::string basePath = util::path_util::ToUtf8(base);
             job.status.message = job.effectLayers.empty() ? "焼いています"
                 : "素材 " + std::to_string(job.effectIndex + 1) + "/" + std::to_string(job.effectLayers.size())
                   + ": " + job.effectLayers[job.effectIndex].name;
@@ -993,7 +994,7 @@ struct FluidBakeService::Impl {
             return;
         }
         const FluidPreviewRequest request = job.previewRequest;
-        const std::filesystem::path png = util::FileSystem::PathFromUtf8(job.status.previewPngPath);
+        const std::filesystem::path png = util::path_util::FromUtf8(job.status.previewPngPath);
         job.status.message = "プレビューを解いています";
         job.flatPreview = std::async(std::launch::async, [recipe, request, png, progress, cancel]() {
             return RunFlatPreview(recipe, request, png, *progress, *cancel);
@@ -1005,14 +1006,14 @@ struct FluidBakeService::Impl {
                                     fluid::FluidRecipe& outRecipe, FluidJobError& outError) const
     {
         std::string abs = path.empty() ? std::string{} : asset::AssetManager::ResolveAssetPath(path);
-        if ((abs.empty() || !util::FileSystem::Exists(abs)) && !path.empty()) {
-            if (util::FileSystem::Exists(path)) {
+        if ((abs.empty() || !util::file_io::Exists(abs)) && !path.empty()) {
+            if (util::file_io::Exists(path)) {
                 abs = path;
             } else if (!ctx.projectRoot.empty()) {
                 abs = ToProjectAssetDiskPath(ctx.projectRoot, path);
             }
         }
-        if (abs.empty() || !util::FileSystem::Exists(abs)) {
+        if (abs.empty() || !util::file_io::Exists(abs)) {
             outError = { "FLUID_NOT_FOUND", ".fluid が見つかりません: " + path };
             return false;
         }
@@ -1026,7 +1027,7 @@ struct FluidBakeService::Impl {
             outError = { "FLUID_BUSY", "この .fluid は焼いている / 焼く予定です: " + abs };
             return false;
         }
-        outAbs = util::FileSystem::NormalizePathSeparators(abs);
+        outAbs = util::path_util::NormalizePathSeparators(abs);
         return true;
     }
 };
@@ -1076,10 +1077,10 @@ std::uint32_t FluidBakeService::EnqueueBake(const EditorContext& ctx, const Flui
         ApplyFluidDraftQuality(job->recipe);
         const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
         const std::size_t sourceHash = std::hash<std::string>{}(job->key);
-        const std::filesystem::path draft = util::FileSystem::PathFromUtf8(ctx.projectRoot)
-            / "Library" / "FluidDraft" / util::FileSystem::PathFromUtf8(
+        const std::filesystem::path draft = util::path_util::FromUtf8(ctx.projectRoot)
+            / "Library" / "FluidDraft" / util::path_util::FromUtf8(
                 StemOf(abs) + "_" + std::to_string(sourceHash) + "_" + std::to_string(stamp) + ".fluid");
-        const std::string draftPath = util::FileSystem::PathToUtf8(draft);
+        const std::string draftPath = util::path_util::ToUtf8(draft);
         std::error_code directoryError;
         std::filesystem::create_directories(draft.parent_path(), directoryError);
         if (directoryError || !asset::SaveFluidRecipe(draftPath, job->recipe)) {
@@ -1102,7 +1103,7 @@ std::uint32_t FluidBakeService::EnqueueBake(const EditorContext& ctx, const Flui
         : asset::EstimateFluidBakeBudget(job->recipe);
     std::string budgetError;
     if (!asset::ValidateFluidBakeBudget(budget,
-             util::FileSystem::PathFromUtf8(job->fluidAbs).parent_path(), budgetError)) {
+             util::path_util::FromUtf8(job->fluidAbs).parent_path(), budgetError)) {
         outError = { "FLUID_BUDGET", budgetError };
         return 0;
     }
@@ -1119,18 +1120,18 @@ std::uint32_t FluidBakeService::EnqueueEffectTemplate(const EditorContext& ctx, 
     }
     std::error_code error;
     const auto assets = std::filesystem::weakly_canonical(
-        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+        asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
     if (error) {
         outError = { "BAD_PATH", "Assets の場所を解決できません" };
         return 0;
     }
-    auto folder = util::FileSystem::PathFromUtf8(directory);
+    auto folder = util::path_util::FromUtf8(directory);
     if (!folder.is_absolute()) {
-        folder = util::FileSystem::PathFromUtf8(ctx.projectRoot) / folder;
+        folder = util::path_util::FromUtf8(ctx.projectRoot) / folder;
     }
     folder = std::filesystem::weakly_canonical(folder, error);
-    if (error || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(folder),
-                                                   util::FileSystem::PathToUtf8(assets))) {
+    if (error || !util::path_util::IsChildPathText(util::path_util::ToUtf8(folder),
+                                                   util::path_util::ToUtf8(assets))) {
         outError = { "BAD_PATH", "作成先はプロジェクトの Assets 内にしてください" };
         return 0;
     }
@@ -1145,11 +1146,11 @@ std::uint32_t FluidBakeService::EnqueueEffectTemplate(const EditorContext& ctx, 
     auto job = std::make_unique<Impl::Job>();
     job->effectLayers = std::move(layers);
     job->projectRoot = ctx.projectRoot;
-    job->effectVfxPath = util::FileSystem::PathToUtf8(folder / (folder.filename().wstring() + L".vfx"));
+    job->effectVfxPath = util::path_util::ToUtf8(folder / (folder.filename().wstring() + L".vfx"));
     job->key = PathKey(job->effectVfxPath);
     for (const auto& layer : job->effectLayers) {
-        const auto file = folder / util::FileSystem::PathFromUtf8(layer.name + ".fluid");
-        const std::string path = util::FileSystem::PathToUtf8(file);
+        const auto file = folder / util::path_util::FromUtf8(layer.name + ".fluid");
+        const std::string path = util::path_util::ToUtf8(file);
         if (!asset::SaveFluidRecipe(path, layer.recipe)) {
             outError = { "WRITE_FAILED", "素材レシピを書けません: " + path + " (作成済みの素材は残します)" };
             return 0;
@@ -1214,9 +1215,9 @@ std::uint32_t FluidBakeService::EnqueuePreview(const EditorContext& ctx, const F
     }
     Impl::Job& added = m_impl->Add(std::move(job), FluidJobKind::Preview);
     const std::string root = ctx.projectRoot.empty() ? std::string(".") : ctx.projectRoot;
-    const std::filesystem::path png = util::FileSystem::PathFromUtf8(root) / "Library" / "FluidPreview"
-        / util::FileSystem::PathFromUtf8(StemOf(abs) + "_" + std::to_string(added.status.id) + ".png");
-    added.status.previewPngPath = util::FileSystem::NormalizePathSeparators(util::FileSystem::PathToUtf8(png));
+    const std::filesystem::path png = util::path_util::FromUtf8(root) / "Library" / "FluidPreview"
+        / util::path_util::FromUtf8(StemOf(abs) + "_" + std::to_string(added.status.id) + ".png");
+    added.status.previewPngPath = util::path_util::NormalizePathSeparators(util::path_util::ToUtf8(png));
     return added.status.id;
 }
 
@@ -1286,7 +1287,7 @@ bool FluidBakeService::IsBusy(const std::string& fluidPath) const
         return false;
     }
     std::string abs = asset::AssetManager::ResolveAssetPath(fluidPath);
-    if (abs.empty() || !util::FileSystem::Exists(abs)) {
+    if (abs.empty() || !util::file_io::Exists(abs)) {
         abs = fluidPath;
     }
     return m_impl->KeyBusy(PathKey(abs));

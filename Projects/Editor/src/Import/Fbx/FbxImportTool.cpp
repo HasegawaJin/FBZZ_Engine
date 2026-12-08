@@ -14,7 +14,9 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <cctype>
 #include <cmath>
@@ -412,7 +414,7 @@ bool FbxImportTool::Import(const std::string& fbxPath,
     }
 
     const bool hasSkin = HasSkinning(scene);
-    const bool isFbx = util::StringUtils::ToLower(util::FileSystem::GetExtension(fbxPath)) == ".fbx";
+    const bool isFbx = util::StringUtils::ToLower(util::path_util::GetExtension(fbxPath)) == ".fbx";
     // Blender の FBX 書き出し補正は、同じ Blender が生成した glTF/OBJ には適用しない。
     const FbxSourceDcc sourceDcc = isFbx ? ResolveSourceDcc(options.sourceDcc, scene) : FbxSourceDcc::Maya;
 
@@ -429,8 +431,8 @@ bool FbxImportTool::Import(const std::string& fbxPath,
         }
     }
 
-    const fs::path fbxFsPath    = util::FileSystem::PathFromUtf8(fbxPath);
-    const fs::path outDirPath   = util::FileSystem::PathFromUtf8(outputDir);
+    const fs::path fbxFsPath    = util::path_util::FromUtf8(fbxPath);
+    const fs::path outDirPath   = util::path_util::FromUtf8(outputDir);
 
     // baked (.fzasset/.mesh/.skel) は `Library/Baked/<fbx-guid>/` に隔離する。再生成可能な派生
     // バイナリを Assets から出し、Assets には著作物 (.mat/.anim/.meta) だけを残す。guid キーなので
@@ -441,18 +443,18 @@ bool FbxImportTool::Import(const std::string& fbxPath,
         // AssetDatabase が保持する Assets ルートを基準にし、outputDir には一切書き込まない。
         const std::string projectRoot = asset::AssetDatabase::ProjectRoot();
         const std::string fbxGuid = asset::AssetDatabase::GuidFromPath(
-            util::FileSystem::NormalizePathSeparators(fbxPath));
+            util::path_util::NormalizePathSeparators(fbxPath));
         if (projectRoot.empty() || fbxGuid.empty()) {
             return false;
         }
-        manifestDir = util::FileSystem::PathFromUtf8(projectRoot)
+        manifestDir = util::path_util::FromUtf8(projectRoot)
                     / "Library" / "Baked" / fbxGuid;
     }
 
     // 出力ディレクトリを作成
     // 生成物の親ディレクトリは Library 側だけを作る。Assets/Foo/ は作成しない。
-    const bool existingGeneration = util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(manifestDir));
-    if (!util::FileSystem::EnsureDirectory(manifestDir)) {
+    const bool existingGeneration = util::dir_util::IsDirectory(util::path_util::ToUtf8(manifestDir));
+    if (!util::dir_util::EnsureDirectory(manifestDir)) {
         return false;
     }
 
@@ -462,7 +464,7 @@ bool FbxImportTool::Import(const std::string& fbxPath,
     bool success = false;
     auto cleanup = [&] {
         if (!success && !existingGeneration) {
-            util::FileSystem::RemoveAll(manifestDir);
+            util::dir_util::RemoveAll(manifestDir);
         }
     };
     struct Guard { std::function<void()> fn; ~Guard() { fn(); } } guard{ cleanup };
@@ -471,11 +473,11 @@ bool FbxImportTool::Import(const std::string& fbxPath,
     ctx.scene                   = scene;
     ctx.meshScene               = meshScene;
     ctx.fbxPath                 = fbxPath;
-    ctx.fbxDir                  = util::FileSystem::PathToUtf8(fbxFsPath.parent_path());
-    ctx.baseName                = util::FileSystem::PathToUtf8(fbxFsPath.stem());
+    ctx.fbxDir                  = util::path_util::ToUtf8(fbxFsPath.parent_path());
+    ctx.baseName                = util::path_util::ToUtf8(fbxFsPath.stem());
     // outputDir は互換のため受け取るが、実体の出力先は常に Library 側へ統一する。
-    ctx.outputDir               = util::FileSystem::PathToUtf8(manifestDir);
-    ctx.manifestDir             = util::FileSystem::PathToUtf8(manifestDir);
+    ctx.outputDir               = util::path_util::ToUtf8(manifestDir);
+    ctx.manifestDir             = util::path_util::ToUtf8(manifestDir);
     ctx.unitScale               = ReadUnitScale(meshScene, isFbx) * options.unitScaleMultiplier;
     ctx.hasSkin                 = hasSkin;
     ctx.normalMapConvention     = options.normalMapConvention;
@@ -517,11 +519,11 @@ bool FbxImportTool::Import(const std::string& fbxPath,
     // どちらが使われているか不明・再生成物が git に載り続ける、という状態が残る。隔離が有効な
     // ときだけ成功した import の最後に旧実体を消す (失敗時に消さないよう success の直前に置く)。
     if (manifestDir != outDirPath) {
-        const std::string baseName = util::FileSystem::PathToUtf8(fbxFsPath.stem());
+        const std::string baseName = util::path_util::ToUtf8(fbxFsPath.stem());
         for (const char* bakedExt : { ".fzasset", ".mesh", ".skel" }) {
             const fs::path stale = outDirPath / (baseName + bakedExt);
-            if (util::FileSystem::Exists(stale)) {
-                util::FileSystem::RemoveAll(util::FileSystem::PathToUtf8(stale));
+            if (util::file_io::Exists(stale)) {
+                util::dir_util::RemoveAll(util::path_util::ToUtf8(stale));
             }
         }
         // anims/ と materials/ は Library 側へ出力するようになった。Assets 側の旧実体とその
@@ -531,14 +533,14 @@ bool FbxImportTool::Import(const std::string& fbxPath,
         // 原本 FBX から導出されるため、参照は Inspector / Animation Graph で貼り直す必要がある。
         for (const char* generatedDir : { "anims", "materials", "textures" }) {
             const std::string stale =
-                util::FileSystem::PathToUtf8(outDirPath / generatedDir);
-            if (util::FileSystem::IsDirectory(stale)) {
-                util::FileSystem::RemoveAll(stale);
+                util::path_util::ToUtf8(outDirPath / generatedDir);
+            if (util::dir_util::IsDirectory(stale)) {
+                util::dir_util::RemoveAll(stale);
             }
             // ディレクトリの .meta も道連れにする (残すと孤児 meta になる)。
             const std::string staleMeta = asset::MetaSidecarPath(stale);
-            if (util::FileSystem::Exists(staleMeta)) {
-                util::FileSystem::RemoveAll(staleMeta);
+            if (util::file_io::Exists(staleMeta)) {
+                util::dir_util::RemoveAll(staleMeta);
             }
         }
 
@@ -546,7 +548,7 @@ bool FbxImportTool::Import(const std::string& fbxPath,
         // 中身がある既存フォルダはユーザー作成物の可能性があるため削除しない。
         std::error_code emptyDirEc;
         if (fs::is_empty(outDirPath, emptyDirEc) && !emptyDirEc) {
-            util::FileSystem::RemoveAll(outDirPath);
+            util::dir_util::RemoveAll(outDirPath);
         }
     }
 
@@ -564,7 +566,7 @@ FbxScanResult FbxImportTool::Scan(const std::string& fbxPath)
         return result;
     }
 
-    result.detectedSourceDcc = util::StringUtils::ToLower(util::FileSystem::GetExtension(fbxPath)) == ".fbx"
+    result.detectedSourceDcc = util::StringUtils::ToLower(util::path_util::GetExtension(fbxPath)) == ".fbx"
         ? DetectSourceDcc(scene) : FbxSourceDcc::Maya;
     for (uint32_t i = 0; i < scene->mNumMeshes; ++i) {
         result.meshNames.emplace_back(scene->mMeshes[i]->mName.C_Str());

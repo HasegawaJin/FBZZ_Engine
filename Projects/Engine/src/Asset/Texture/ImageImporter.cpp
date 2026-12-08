@@ -11,7 +11,8 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cctype>
 #include <utility>
 
@@ -35,14 +36,14 @@ std::unique_ptr<TextureAsset> ImageImporter::Import(
     //       無ければファイル名からタイプを推定してデフォルト設定を適用する。
     const std::string metaPath = MetaSidecarPath(sourcePath);
     bool settingsLoaded = false;
-    if (util::FileSystem::Exists(metaPath)) {
+    if (util::file_io::Exists(metaPath)) {
         // guid のみの .meta ([texture] セクションなし) は false が返り、デフォルト設定に落ちる。
         //       破損 TOML の警告は TexDescSerializer 側が出すためここでは扱わない。
         TexDescSerializer ser;
         settingsLoaded = ser.Load(metaPath, *asset);
     }
     if (!settingsLoaded) {
-        const TextureType guessed = GuessTextureType(util::FileSystem::GetFilename(sourcePath));
+        const TextureType guessed = GuessTextureType(util::path_util::GetFilename(sourcePath));
         asset->settings = DefaultSettingsForType(guessed);
     }
 

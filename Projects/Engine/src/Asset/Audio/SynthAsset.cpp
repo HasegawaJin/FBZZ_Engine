@@ -6,7 +6,9 @@
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <sstream>
 
@@ -61,7 +63,7 @@ bool LoadSynthAssetFromFile(std::string_view path, SynthAsset& outAsset)
 {
     const std::string pathString(path);
     std::string text;
-    if (!util::FileSystem::ReadText(pathString, text)) {
+    if (!util::file_io::ReadText(pathString, text)) {
         FBZZ_LOG_WARN("SynthAsset: cannot open [%s]", pathString.c_str());
         return false;
     }
@@ -168,14 +170,14 @@ bool SaveSynthAssetToFile(std::string_view path, const SynthAsset& asset)
     toml::table root;
     root.insert("synth", std::move(table));
 
-    if (!util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(pathString))) {
+    if (!util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(pathString))) {
         FBZZ_LOG_ERROR("SynthAsset: cannot create dir for [%s]", pathString.c_str());
         return false;
     }
 
     std::ostringstream oss;
     oss << root;
-    if (!util::FileSystem::WriteText(pathString, oss.str())) {
+    if (!util::file_io::WriteText(pathString, oss.str())) {
         FBZZ_LOG_ERROR("SynthAsset: write failed [%s]", pathString.c_str());
         return false;
     }

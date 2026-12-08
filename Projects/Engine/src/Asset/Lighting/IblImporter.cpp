@@ -7,7 +7,7 @@
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <cstring>
 
@@ -42,10 +42,10 @@ std::unique_ptr<IblAsset> IblImporter::Import(
 
     // DDS パスは .ibl と同一ディレクトリからの相対パスで格納されている
     namespace fs = std::filesystem;
-    const fs::path dir = util::FileSystem::PathFromUtf8(absPath).parent_path();
+    const fs::path dir = util::path_util::FromUtf8(absPath).parent_path();
 
     auto resolve = [&](const char* rel) -> std::string {
-        return util::FileSystem::PathToUtf8(dir / util::FileSystem::PathFromUtf8(rel));
+        return util::path_util::ToUtf8(dir / util::path_util::FromUtf8(rel));
     };
 
     const std::string envPath      = resolve(header.envCubemapPath);

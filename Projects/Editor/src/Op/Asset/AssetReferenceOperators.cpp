@@ -8,7 +8,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <memory>
@@ -37,20 +37,20 @@ std::string ResolveTarget(EditorContext& ctx, const std::string& input)
     if (path.empty()) {
         return {};
     }
-    auto absolute = util::FileSystem::PathFromUtf8(path);
+    auto absolute = util::path_util::FromUtf8(path);
     if (absolute.is_relative()) {
-        absolute = util::FileSystem::PathFromUtf8(ctx.projectRoot) / absolute;
+        absolute = util::path_util::FromUtf8(ctx.projectRoot) / absolute;
     }
     std::error_code error; absolute = std::filesystem::weakly_canonical(absolute, error);
     if (error || !std::filesystem::is_regular_file(absolute, error)) {
         return {};
     }
-    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
     const auto relative = absolute.lexically_relative(root);
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
         return {};
     }
-    return util::FileSystem::PathToUtf8(absolute);
+    return util::path_util::ToUtf8(absolute);
 }
 
 OpData Count(std::size_t value)
@@ -205,7 +205,7 @@ void RegisterAssetDependencyGraph(OperatorRegistry& registry)
         const auto id = args.GetInt("job");
         const auto found = std::find_if(state->jobs.begin(), state->jobs.end(), [id](const auto& candidate) { return candidate->id == id; });
         if (found == state->jobs.end() ||
-            !util::FileSystem::SamePathText(context.ctx.projectRoot, (*found)->scan.Result().projectRoot)) {
+            !util::path_util::SamePathText(context.ctx.projectRoot, (*found)->scan.Result().projectRoot)) {
             return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "現在のプロジェクトで新しい参照調査を開始してください。");
         }
         auto& current = **found;
@@ -275,7 +275,7 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
                 if (!job) {
                     return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "その参照検索ジョブはありません。");
                 }
-                if (util::FileSystem::SamePathText(ctx.projectRoot, job->scan.Result().projectRoot)) {
+                if (util::path_util::SamePathText(ctx.projectRoot, job->scan.Result().projectRoot)) {
                     job->scan.Advance(static_cast<std::size_t>(args.GetInt("maxFiles", 4)));
                 }
             }

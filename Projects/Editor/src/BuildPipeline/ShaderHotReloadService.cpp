@@ -12,7 +12,9 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
@@ -111,7 +113,7 @@ bool ShaderHotReloadService::SyncCompiledToRuntimeAssets(const std::filesystem::
     }
 
     const std::filesystem::path shaderDestination =
-        util::FileSystem::GetCurrentDirectory() / L"Assets" / L"shaders";
+        util::dir_util::GetCurrentDirectory() / L"Assets" / L"shaders";
     if (shaderDestination.empty()) {
         return false;
     }
@@ -119,11 +121,11 @@ bool ShaderHotReloadService::SyncCompiledToRuntimeAssets(const std::filesystem::
     for (const std::filesystem::path directory : {L"compiled", L"compiled_dx12"}) {
         const std::filesystem::path src = hlslSourceDir / directory;
         const std::filesystem::path dst = shaderDestination / directory;
-        if (!util::FileSystem::Exists(src)) {
+        if (!util::file_io::Exists(src)) {
             continue;
         }
-        if (!util::FileSystem::SamePath(src, dst)
-            && !util::FileSystem::CopyDirectoryRecursive(src, dst)) {
+        if (!util::path_util::SamePath(src, dst)
+            && !util::dir_util::CopyDirectoryRecursive(src, dst)) {
             return false;
         }
         copiedAny = true;
@@ -154,27 +156,27 @@ void ShaderHotReloadService::OnProjectOpened(EditorContext& ctx)
     // 未作成の Shaders も監視する。書き込み先がリンクでプロジェクト外へ転送される場合は受け付けない。
     std::error_code error;
     const auto projectRoot = std::filesystem::weakly_canonical(
-        util::FileSystem::PathFromUtf8(ctx.projectRoot), error);
+        util::path_util::FromUtf8(ctx.projectRoot), error);
     if (error) {
         return;
     }
     const auto shaderDir = asset::ProjectAssetsDirPath(projectRoot) / L"Shaders";
     const auto realShaderDir = std::filesystem::weakly_canonical(shaderDir, error);
-    if (error || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(realShaderDir),
-                                                  util::FileSystem::PathToUtf8(projectRoot))) {
+    if (error || !util::path_util::IsChildPathText(util::path_util::ToUtf8(realShaderDir),
+                                                  util::path_util::ToUtf8(projectRoot))) {
         FBZZ_LOG_WARN("HLSL: cannot monitor project shader directory: %s",
-                      util::FileSystem::PathToUtf8(shaderDir).c_str());
+                      util::path_util::ToUtf8(shaderDir).c_str());
         return;
     }
 
     auto script = shaderDir / L"compile_shaders.ps1";
-    if (!util::FileSystem::Exists(script)) {
-        const auto engineRoot = util::FileSystem::PathFromUtf8(ctx.engineRoot);
+    if (!util::file_io::Exists(script)) {
+        const auto engineRoot = util::path_util::FromUtf8(ctx.engineRoot);
         script = engineRoot / L"share/fbzz/Assets/Shaders/compile_shaders.ps1";
-        if (!util::FileSystem::Exists(script)) {
+        if (!util::file_io::Exists(script)) {
             script = engineRoot / L"Assets/Shaders/compile_shaders.ps1";
         }
-        if (!util::FileSystem::Exists(script)) {
+        if (!util::file_io::Exists(script)) {
             FBZZ_LOG_WARN("HLSL: compiler script missing in SDK or source tree: %s", ctx.engineRoot.c_str());
             return;
         }
@@ -188,8 +190,8 @@ void ShaderHotReloadService::OnProjectOpened(EditorContext& ctx)
     // 起動していない間に削除されたソースの CSO も差分スクリプトで掃除する。
     m_sourceFingerprint = ComputeSourceFingerprint(m_sourceDir);
     m_compilePending = m_sourceFingerprint != 0
-        || util::FileSystem::Exists(m_sourceDir / L"compiled_dx12");
-    FBZZ_LOG_INFO("HLSL: hot reload is on for %s", util::FileSystem::PathToUtf8(m_sourceDir).c_str());
+        || util::file_io::Exists(m_sourceDir / L"compiled_dx12");
+    FBZZ_LOG_INFO("HLSL: hot reload is on for %s", util::path_util::ToUtf8(m_sourceDir).c_str());
 }
 
 void ShaderHotReloadService::PollSources(EditorContext& ctx)
@@ -240,7 +242,7 @@ void ShaderHotReloadService::PollSources(EditorContext& ctx)
     m_compilePending = true;
     m_debounceTimer  = 0.5f;
     FBZZ_LOG_DEBUG("HLSL: change detected in %s; recompiling after 500 ms debounce",
-                   util::FileSystem::PathToUtf8(m_sourceDir).c_str());
+                   util::path_util::ToUtf8(m_sourceDir).c_str());
 }
 
 void ShaderHotReloadService::TickCompile(EditorContext& ctx)
@@ -265,7 +267,7 @@ void ShaderHotReloadService::TickCompile(EditorContext& ctx)
         m_compilePending = false;
 
         // ホットリロードは未 Configure のゲームプロジェクトでも動く必要があるため、 正式ビルド用 CMake ターゲットを経由せず、差分対応 PowerShell を直接非同期実行する。
-        if (!util::FileSystem::Exists(m_compileScript)) {
+        if (!util::file_io::Exists(m_compileScript)) {
             SetHotReloadState(ctx, EditorContext::HotReloadState::Failed, "HLSL: compile_shaders.ps1 not found");
             return;
         }

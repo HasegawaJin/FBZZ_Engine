@@ -7,7 +7,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -52,11 +52,11 @@ Parts Split(std::string value)
 std::string PathKey(std::string value, const std::string& root)
 {
     std::replace(value.begin(), value.end(), '\\', '/');
-    auto path = util::FileSystem::PathFromUtf8(value);
+    auto path = util::path_util::FromUtf8(value);
     if (!path.is_absolute()) {
-        path = util::FileSystem::PathFromUtf8(root) / path;
+        path = util::path_util::FromUtf8(root) / path;
     }
-    return util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(path.lexically_normal()));
+    return util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(path.lexically_normal()));
 }
 
 bool IsImage(std::string_view path)
@@ -108,7 +108,7 @@ enum class ReadResult { OK, UNREADABLE, OVERSIZED };
 
 ReadResult ReadBounded(const std::string& path, size_t limit, std::string& text)
 {
-    const auto native = util::FileSystem::PathFromUtf8(path);
+    const auto native = util::path_util::FromUtf8(path);
     std::error_code error;
     const auto size = std::filesystem::file_size(native, error);
     if (error) {
@@ -140,7 +140,7 @@ ImportMetadata ReadMetadata(const std::string& base)
     ImportMetadata metadata;
     const std::string path = asset::MetaSidecarPath(base);
     std::error_code error;
-    if (!std::filesystem::exists(util::FileSystem::PathFromUtf8(path), error) && !error) {
+    if (!std::filesystem::exists(util::path_util::FromUtf8(path), error) && !error) {
         return metadata;
     }
     std::string text;
@@ -315,7 +315,7 @@ void Scan::Begin(Request request)
 bool Scan::MatchesSnapshot(const std::string& projectRoot,
                             uint64_t searchRevision, uint64_t databaseRevision) const
 {
-    return util::FileSystem::SamePathText(projectRoot, m_report.projectRoot)
+    return util::path_util::SamePathText(projectRoot, m_report.projectRoot)
         && m_report.searchRevision == searchRevision && m_report.databaseRevision == databaseRevision;
 }
 
@@ -356,10 +356,10 @@ void Scan::Advance(size_t maxFiles)
                 return nullptr;
             }
             const Parts path = Split(value);
-            const std::string normalized = util::FileSystem::NormalizePathSeparators(path.base);
+            const std::string normalized = util::path_util::NormalizePathSeparators(path.base);
             const std::string lower = util::StringUtils::ToLowerCopy(normalized);
             if (!lower.starts_with("assets/") && !lower.starts_with("library/")
-                && !util::FileSystem::PathFromUtf8(normalized).is_absolute()) {
+                && !util::path_util::FromUtf8(normalized).is_absolute()) {
                 return nullptr;
             }
             if (!m_targetSuffix.empty() && m_targetSuffix != path.suffix) {
@@ -399,15 +399,15 @@ std::string CanonicalPath(const std::string& path)
         return {};
     }
     std::error_code error;
-    const auto canonical = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(path), error);
-    return error ? "" : util::FileSystem::PathToUtf8(canonical);
+    const auto canonical = std::filesystem::weakly_canonical(util::path_util::FromUtf8(path), error);
+    return error ? "" : util::path_util::ToUtf8(canonical);
 }
 
 std::string DisplayPath(const std::string& path, const std::string& project)
 {
-    const auto relative = util::FileSystem::PathFromUtf8(path).lexically_relative(util::FileSystem::PathFromUtf8(project));
+    const auto relative = util::path_util::FromUtf8(path).lexically_relative(util::path_util::FromUtf8(project));
     if (!relative.empty() && !relative.is_absolute() && *relative.begin() != "..") {
-        return util::FileSystem::PathToUtf8(relative);
+        return util::path_util::ToUtf8(relative);
     }
     return path;
 }
@@ -417,7 +417,7 @@ const char* GraphKind(const std::string& path)
     if (path.empty()) {
         return "Unknown";
     }
-    if (const auto* kind = Kind(util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(path)))) {
+    if (const auto* kind = Kind(util::StringUtils::ToLowerCopy(util::path_util::GetExtension(path)))) {
         return kind;
     }
     return "Asset";
@@ -429,7 +429,7 @@ GraphNodeState FileState(const std::string& path)
         return GraphNodeState::MISSING_PATH;
     }
     std::error_code error;
-    const auto status = std::filesystem::status(util::FileSystem::PathFromUtf8(path), error);
+    const auto status = std::filesystem::status(util::path_util::FromUtf8(path), error);
     if (status.type() == std::filesystem::file_type::not_found) {
         return GraphNodeState::MISSING_PATH;
     }
@@ -601,7 +601,7 @@ size_t GraphScan::AddPathNode(const std::string& path)
     } else if (state == GraphNodeState::RESOLVED) {
         // 保存済み meta を読むだけ。索引に別アセットが登録された GUID は owner に割り当てない。
         const auto guid = StoredGuid(resolved);
-        if (!guid.empty() && util::FileSystem::SamePathText(CanonicalPath(asset::AssetDatabase::PathFromGuid(guid)), resolved)) {
+        if (!guid.empty() && util::path_util::SamePathText(CanonicalPath(asset::AssetDatabase::PathFromGuid(guid)), resolved)) {
             const auto existing = FindGuidNode(guid);
             index = existing ? *existing : AddGuidNode(guid);
         }
@@ -640,7 +640,7 @@ void GraphScan::Advance(size_t maxFiles)
                 return false;
             }
             const bool guidReference = asset::AssetDatabase::IsGuidRef(value);
-            const auto normalized = util::FileSystem::NormalizePathSeparators(value);
+            const auto normalized = util::path_util::NormalizePathSeparators(value);
             const auto lower = util::StringUtils::ToLowerCopy(normalized);
             const bool projectPath = lower.starts_with("assets/") || lower.starts_with("library/baked/");
             if (value.size() > MAX_REFERENCE_BYTES) {
@@ -669,16 +669,16 @@ void GraphScan::Advance(size_t maxFiles)
                 }
                 const auto parts = Split(normalized);
                 const auto base = SourceBase(parts.base);
-                auto absolute = util::FileSystem::PathFromUtf8(base);
+                auto absolute = util::path_util::FromUtf8(base);
                 if (absolute.is_relative()) {
                     if (!projectPath || absolute.has_root_path()) {
                         return true;
                     }
-                    absolute = util::FileSystem::PathFromUtf8(m_projectDirectory) / absolute;
+                    absolute = util::path_util::FromUtf8(m_projectDirectory) / absolute;
                 }
-                const auto target = util::FileSystem::PathToUtf8(absolute.lexically_normal());
+                const auto target = util::path_util::ToUtf8(absolute.lexically_normal());
                 const auto key = PathKey(target, m_projectDirectory);
-                const auto extension = util::StringUtils::ToLowerCopy(util::FileSystem::GetExtension(target));
+                const auto extension = util::StringUtils::ToLowerCopy(util::path_util::GetExtension(target));
                 if ((!key.starts_with(m_assetsDirectory) && !key.starts_with(m_bakedDirectory))
                     || extension.size() < 2 || extension.size() > 17 || asset::ClassifyAssetExtension(extension) == asset::AssetKind::Meta
                     || !std::all_of(extension.begin() + 1, extension.end(), [](unsigned char c) { return std::isalnum(c) != 0; })) {

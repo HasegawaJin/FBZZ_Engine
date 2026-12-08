@@ -4,7 +4,8 @@
 /// @date    2026-11-06
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
 #include <string_view>
@@ -36,7 +37,7 @@ bool MetaFile::Save(const std::string& path, const std::string& text)
         return false;
     }
 
-    const auto nativePath = util::FileSystem::PathFromUtf8(path);
+    const auto nativePath = util::path_util::FromUtf8(path);
     std::error_code error;
     const bool exists = std::filesystem::exists(nativePath, error);
     if (error) {
@@ -44,7 +45,7 @@ bool MetaFile::Save(const std::string& path, const std::string& text)
     }
     if (exists) {
         std::string existing;
-        if (!util::FileSystem::ReadText(nativePath, existing)) {
+        if (!util::file_io::ReadText(nativePath, existing)) {
             return false;
         }
         const auto parsed = toml::parse(existing);
@@ -59,7 +60,7 @@ bool MetaFile::Save(const std::string& path, const std::string& text)
             return true;
         }
     }
-    return util::FileSystem::WriteTextAtomic(path, output);
+    return util::file_io::WriteTextAtomic(path, output);
 }
 
 } // namespace fbzz::asset

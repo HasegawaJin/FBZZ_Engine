@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <charconv>
 #include <sstream>
@@ -84,8 +84,8 @@ void RegisterClothOperators(OperatorRegistry& registry)
             asset::ClothAsset simulation, bound;
             const auto reference = asset::AssetDatabase::IsGuidRef(simulationPath)
                 ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(simulationPath)) : simulationPath;
-            const auto path = util::FileSystem::PathFromUtf8(context.ctx.projectRoot) / util::FileSystem::PathFromUtf8(reference);
-            if (reference.empty() || !asset::LoadClothAssetFromFile(util::FileSystem::PathToUtf8(path),simulation)) {
+            const auto path = util::path_util::FromUtf8(context.ctx.projectRoot) / util::path_util::FromUtf8(reference);
+            if (reference.empty() || !asset::LoadClothAssetFromFile(util::path_util::ToUtf8(path),simulation)) {
                 return OpResult::Err("INVALID_SIMULATION", "低解像度の .cloth を読み込めませんでした。");
             }
             renderer::Mesh renderMesh;
@@ -96,9 +96,9 @@ void RegisterClothOperators(OperatorRegistry& registry)
             }
             cloth = std::move(bound);
         }
-        const auto path = asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)) / "Cloth"
+        const auto path = asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)) / "Cloth"
             / (asset::AssetDatabase::GenerateGuid() + ".cloth");
-        const std::string filename = util::FileSystem::PathToUtf8(path);
+        const std::string filename = util::path_util::ToUtf8(path);
         if (!asset::SaveClothAssetToFile(filename, cloth)) {
             return OpResult::Err("WRITE_FAILED", "布アセットを保存できませんでした。");
         }

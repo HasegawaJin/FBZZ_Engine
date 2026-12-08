@@ -7,7 +7,6 @@
 #include "../Asset/SpriteMetaOperatorsInternal.hpp"
 
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/GameObject.hpp>

@@ -6,7 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Util/LocalClock.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <utility>
 
 namespace fbzz::editor {
@@ -26,7 +26,7 @@ bool ProjectSettingsAutoSave::SaveNow(EditorContext& ctx)
         return false;
     }
     std::string toml = ctx.projectSettings.ToToml();
-    if (!util::FileSystem::WriteText(m_path, toml)) {
+    if (!util::file_io::WriteText(m_path, toml)) {
         ctx.projectSettingsSaveState = EditorContext::SettingsSaveState::Failed;
         m_lastToml   = toml;
         m_failedToml = std::move(toml);

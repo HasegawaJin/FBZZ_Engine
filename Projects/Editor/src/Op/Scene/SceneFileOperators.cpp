@@ -7,7 +7,7 @@
 
 #include "Op/Asset/ProjectFileResolve.hpp"
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -95,7 +95,7 @@ OpResult OpenSceneImmediate(OpContext& c, const OpArgs& args)
     if (!ResolveProjectFile(ctx, requested, absolute, relative)) {
         return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
     }
-    if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(absolute.extension())) != asset::AssetKind::Scene) {
+    if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(absolute.extension())) != asset::AssetKind::Scene) {
         return OpResult::Err("BAD_PATH", ".scene を指定してください: " + relative);
     }
     std::error_code ec;
@@ -154,7 +154,7 @@ OpResult SaveSceneImmediate(OpContext& c, const OpArgs& args)
         if (!ResolveProjectFile(ctx, requested, resolved, relative)) {
             return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
         }
-        if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Scene) {
+        if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(resolved.extension())) != asset::AssetKind::Scene) {
             return OpResult::Err("BAD_PATH", ".scene を指定してください: " + relative);
         }
         absolute = resolved.generic_string();

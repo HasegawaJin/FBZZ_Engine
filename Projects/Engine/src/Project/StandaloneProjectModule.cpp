@@ -16,7 +16,8 @@
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
@@ -57,7 +58,7 @@ bool StandaloneProjectModule::OnInit()
     // 開発保留中の RayTracing は拡張として登録する。登録しなければ RT は一切走らない (実際の使用は開発者モードが別に許可する)。
     RegisterRayTracingRenderExtensions();
     std::string diagnostic;
-    if (!InitializeManagedGame(m_projectRoot, util::FileSystem::GetExecutableDirectory() / L"Managed",
+    if (!InitializeManagedGame(m_projectRoot, util::dir_util::GetExecutableDirectory() / L"Managed",
         FBZZ_CMAKE_CONFIG, m_managedLoaded, diagnostic)) {
         FBZZ_LOG_ERROR("Standalone C# startup failed: %s", diagnostic.c_str());
         return false;
@@ -66,8 +67,8 @@ bool StandaloneProjectModule::OnInit()
     m_runtime.RegisterScenes(m_projectRoot, m_resources);
     if (m_exactStartScene) {
         // 同じ拡張子なしファイル名のシーンが複数ある場合も、選択された正確なパスを優先するため最後に登録する。
-        const std::string name = util::FileSystem::PathToUtf8(m_startSceneFile.stem());
-        m_runtime.GetSceneManager().RegisterFromFile(name, util::FileSystem::PathToUtf8(m_startSceneFile), m_resources);
+        const std::string name = util::path_util::ToUtf8(m_startSceneFile.stem());
+        m_runtime.GetSceneManager().RegisterFromFile(name, util::path_util::ToUtf8(m_startSceneFile), m_resources);
     }
     m_runtime.LoadScene(m_startSceneFile);
     auto& app = core::Application::Get();
@@ -84,7 +85,7 @@ bool StandaloneProjectModule::OnInit()
     m_settings.render = std::move(resolvedSettings);
     app.SetActiveRenderSettings(&m_settings.render);
     // カーソルの拘束と表示はスクリプトが名乗る (cursor.Push)。設定が持つのは «絵» だけ。
-    m_settings.cursor.Apply(util::FileSystem::PathToUtf8(m_projectRoot));
+    m_settings.cursor.Apply(util::path_util::ToUtf8(m_projectRoot));
     m_runtime.ActivateScriptRuntime(
         m_renderer, app.GetWindow().GetWidth(), app.GetWindow().GetHeight());
     core::Cursor::SetSuppressed(false);

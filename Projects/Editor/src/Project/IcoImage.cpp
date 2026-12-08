@@ -4,7 +4,8 @@
 /// @date    2026-09-16
 #include <Editor/Project/IcoImage.hpp>
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <stb_image.h>
 
@@ -261,8 +262,8 @@ bool DecodeIcoBytes(const std::uint8_t* bytes, std::size_t size, IcoImage& out, 
 bool DecodeIcoFile(const std::filesystem::path& path, IcoImage& out, std::string& outError)
 {
     std::vector<std::uint8_t> fileBytes;
-    if (!util::FileSystem::ReadBinary(path, fileBytes) || fileBytes.empty()) {
-        outError = "cannot read " + util::FileSystem::PathToUtf8(path);
+    if (!util::file_io::ReadBinary(path, fileBytes) || fileBytes.empty()) {
+        outError = "cannot read " + util::path_util::ToUtf8(path);
         return false;
     }
     return DecodeIcoBytes(fileBytes.data(), fileBytes.size(), out, outError);

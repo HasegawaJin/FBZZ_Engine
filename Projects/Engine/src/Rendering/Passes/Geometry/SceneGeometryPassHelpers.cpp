@@ -27,7 +27,6 @@
 #include "Graphics/RHI/Resources/Textures/ITexture.hpp"
 #include "Graphics/RHI/Resources/ResourceManager.hpp"
 #include "Graphics/RHI/State/RenderState.hpp"
-#include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>

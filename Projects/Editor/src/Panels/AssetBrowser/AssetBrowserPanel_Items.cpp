@@ -37,19 +37,22 @@
 #include <string_view>
 #include <system_error>
 #include <vector>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 namespace {
 
 std::string ResolveMoveSourcePath(const std::string& payloadPath, const EditorContext& ctx)
 {
-    const std::string normalized = util::FileSystem::NormalizePathSeparators(payloadPath);
+    const std::string normalized = util::path_util::NormalizePathSeparators(payloadPath);
     if (normalized.empty()) {
         return {};
     }
 
     // 外部マウントの ASSET_PATH は絶対パスのまま渡されるため、projectRoot を二重付与しない。
-    if (util::FileSystem::PathFromUtf8(normalized).is_absolute()) {
+    if (util::path_util::FromUtf8(normalized).is_absolute()) {
         return normalized;
     }
     return ToProjectAssetDiskPath(ctx.projectRoot, normalized);
@@ -66,15 +69,15 @@ bool MoveProjectAssetToDirectory(const std::string& srcProjectPath,
     }
 
     const std::string srcAbs = ResolveMoveSourcePath(srcProjectPath, ctx);
-    const std::string dstAbs = util::FileSystem::NormalizePathSeparators(
-        dstDir + "/" + util::FileSystem::GetFilename(srcAbs));
-    if (srcAbs.empty() || !util::FileSystem::IsDirectory(dstDir) ||
-        util::FileSystem::SamePathText(srcAbs, dstAbs) ||
-        util::FileSystem::Exists(dstAbs) || util::FileSystem::Exists(asset::MetaSidecarPath(dstAbs))) {
+    const std::string dstAbs = util::path_util::NormalizePathSeparators(
+        dstDir + "/" + util::path_util::GetFilename(srcAbs));
+    if (srcAbs.empty() || !util::dir_util::IsDirectory(dstDir) ||
+        util::path_util::SamePathText(srcAbs, dstAbs) ||
+        util::file_io::Exists(dstAbs) || util::file_io::Exists(asset::MetaSidecarPath(dstAbs))) {
         return false;
     }
-    if (util::FileSystem::IsDirectory(srcAbs) &&
-        util::FileSystem::IsChildPathText(dstDir, srcAbs)) {
+    if (util::dir_util::IsDirectory(srcAbs) &&
+        util::path_util::IsChildPathText(dstDir, srcAbs)) {
         return false;
     }
 
@@ -239,7 +242,7 @@ void AssetBrowserPanel::PublishAssetDrag(const Entry& e, EditorContext& ctx)
     if (grabbedSelected) {
         paths.reserve(m_selectedPaths.size() + 1);
         // フォルダの主選択は選択として描かれないので運ばない。
-        if (!ctx.selectedAssetPath.empty() && !util::FileSystem::IsDirectory(ctx.selectedAssetPath)) {
+        if (!ctx.selectedAssetPath.empty() && !util::dir_util::IsDirectory(ctx.selectedAssetPath)) {
             paths.push_back(ToAssetDragPayloadPath(ctx.selectedAssetPath, ctx));
         }
         for (const std::string& path : m_selectedPaths) {
@@ -272,26 +275,26 @@ void AssetBrowserPanel::FinalizePendingAssetMove(EditorContext& ctx)
         std::string srcAbs;
         std::string dstAbs;
         // 移動先フォルダ自身は運ばれていても動かさない (自分の中へは入れられない)。
-        if (util::FileSystem::SamePathText(ToAssetDragPayloadPath(request.targetDir, ctx), sourcePath)) {
+        if (util::path_util::SamePathText(ToAssetDragPayloadPath(request.targetDir, ctx), sourcePath)) {
             continue;
         }
         if (!MoveProjectAssetToDirectory(sourcePath, request.targetDir, ctx, srcAbs, dstAbs)) {
             Toast::Error("Move failed: " + sourcePath);
             continue;
         }
-        if (util::FileSystem::SamePathText(ctx.selectedAssetPath, srcAbs)) {
+        if (util::path_util::SamePathText(ctx.selectedAssetPath, srcAbs)) {
             ClearAssetSelection(ctx);
         }
         // 追加選択に古いパスを残すと、次の操作が存在しないファイルを指す。
         for (auto it = m_selectedPaths.begin(); it != m_selectedPaths.end();) {
-            if (util::FileSystem::SamePathText(*it, srcAbs)) {
+            if (util::path_util::SamePathText(*it, srcAbs)) {
                 it = m_selectedPaths.erase(it);
             } else {
                 ++it;
             }
         }
         m_thumbnails.Reset(srcAbs);
-        InvalidateTreeCache(util::FileSystem::GetDirectory(srcAbs));
+        InvalidateTreeCache(util::path_util::GetDirectory(srcAbs));
         lastMoved = dstAbs;
         ++movedCount;
     }
@@ -304,7 +307,7 @@ void AssetBrowserPanel::FinalizePendingAssetMove(EditorContext& ctx)
     RefreshDirectory();
     ctx.requests.Cancel<request::RefreshAssetBrowser>();
     if (movedCount == 1) {
-        Toast::Success("Moved " + util::FileSystem::GetFilename(lastMoved));
+        Toast::Success("Moved " + util::path_util::GetFilename(lastMoved));
     } else {
         Toast::Success("Moved " + std::to_string(movedCount) + " items");
     }
@@ -504,23 +507,23 @@ bool AssetBrowserPanel::DrawFolderNode(const char* id, const char* name, ImGuiTr
 
 void AssetBrowserPanel::DrawFolderTree(const std::string& dirPath, EditorContext& ctx)
 {
-    const std::string normDir = util::FileSystem::NormalizePathSeparators(dirPath);
+    const std::string normDir = util::path_util::NormalizePathSeparators(dirPath);
     auto it = m_treeCache.find(normDir);
     if (it == m_treeCache.end()) {
         // フォルダとファイルの両方を積む。ファイルを描くかどうかは m_treeShowFiles が決めるが、
         // キャッシュには常に入れておく。トグルのたびに捨てると開き直すたびに再走査が走るが、
         // 走査するのは «展開済みのフォルダ» だけなので持っておく方が安い。
         std::vector<Entry> newEntries;
-        for (const auto& p : util::FileSystem::ListAll(normDir)) {
+        for (const auto& p : util::dir_util::ListAll(normDir)) {
             Entry e;
-            e.path  = util::FileSystem::NormalizePathSeparators(p);
-            e.name  = util::FileSystem::GetFilename(p);
-            e.isDir = util::FileSystem::IsDirectory(p);
+            e.path  = util::path_util::NormalizePathSeparators(p);
+            e.name  = util::path_util::GetFilename(p);
+            e.isDir = util::dir_util::IsDirectory(p);
             if (!ShouldDisplayEntry(e.path, e.name, e.isDir)) {
                 continue;
             }
             if (!e.isDir) {
-                e.ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(e.path));
+                e.ext = util::StringUtils::ToLower(util::path_util::GetExtension(e.path));
             }
             newEntries.push_back(std::move(e));
         }
@@ -550,7 +553,7 @@ void AssetBrowserPanel::DrawFolderTree(const std::string& dirPath, EditorContext
         }
         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow
                                  | ImGuiTreeNodeFlags_SpanAvailWidth;
-        const bool isCurrent = util::FileSystem::SamePathText(dir.path, m_currentPath);
+        const bool isCurrent = util::path_util::SamePathText(dir.path, m_currentPath);
         if (isCurrent) {
             flags |= ImGuiTreeNodeFlags_Selected;
         }
@@ -679,8 +682,8 @@ void AssetBrowserPanel::DrawTreeFileRow(const Entry& e, EditorContext& ctx)
     // ダブルクリックはグリッドと同じ「開く」。加えて、そのファイルのフォルダへ移動して
     // グリッド側の表示も揃える (木とグリッドが別々の場所を指したままにならない)。
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        const std::string folder = util::FileSystem::GetDirectory(e.path);
-        if (!util::FileSystem::SamePathText(folder, m_currentPath)) {
+        const std::string folder = util::path_util::GetDirectory(e.path);
+        if (!util::path_util::SamePathText(folder, m_currentPath)) {
             m_pendingNavigate = folder;
             m_scrollToPath    = e.path;
         }
@@ -767,10 +770,10 @@ void AssetBrowserPanel::ResyncAfterWatcherOverflow()
     // GuidFromPath は .meta を持つべき拡張子だけを対象に、無ければ発行して索引へ入れる
     // (FBX は Import まで原本の .meta を作らないため除く)。
     for (const std::filesystem::path& p :
-         util::FileSystem::ListFilesRecursive(util::FileSystem::PathFromUtf8(m_rootPath))) {
-        const std::string absPath = util::FileSystem::NormalizePathSeparators(
-            util::FileSystem::PathToUtf8(p));
-        const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+         util::dir_util::ListFilesRecursive(util::path_util::FromUtf8(m_rootPath))) {
+        const std::string absPath = util::path_util::NormalizePathSeparators(
+            util::path_util::ToUtf8(p));
+        const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
         const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
         if (kind == asset::AssetKind::Meta || kind == asset::AssetKind::Model) {
             continue;
@@ -779,7 +782,7 @@ void AssetBrowserPanel::ResyncAfterWatcherOverflow()
     }
 
     AssetSearch::Rebuild();
-    if (!util::FileSystem::IsDirectory(m_currentPath)) {
+    if (!util::dir_util::IsDirectory(m_currentPath)) {
         m_currentPath = m_rootPath;
     }
     RefreshDirectory();
@@ -1010,15 +1013,15 @@ void AssetBrowserPanel::CopySelectionToClipboard()
     m_clipboardPaths.clear();
     if (!m_selectedPaths.empty()) {
         m_clipboardPaths.assign(m_selectedPaths.begin(), m_selectedPaths.end());
-    } else if (!m_lastClickedPath.empty() && util::FileSystem::Exists(m_lastClickedPath)) {
+    } else if (!m_lastClickedPath.empty() && util::file_io::Exists(m_lastClickedPath)) {
         m_clipboardPaths.push_back(m_lastClickedPath);
     }
 }
 
 bool AssetBrowserPanel::CanPasteClipboardPath(const std::string& path, const std::string& destination) const
 {
-    return !m_packageAssetPaths.contains(path) && util::FileSystem::Exists(path)
-        && (!util::FileSystem::IsDirectory(path) || !util::FileSystem::IsChildPathText(destination, path));
+    return !m_packageAssetPaths.contains(path) && util::file_io::Exists(path)
+        && (!util::dir_util::IsDirectory(path) || !util::path_util::IsChildPathText(destination, path));
 }
 
 /// @brief 指定したフォルダへクリップボードの内容を複製する。
@@ -1027,7 +1030,7 @@ bool AssetBrowserPanel::CanPasteClipboardPath(const std::string& path, const std
 /// @brief これを取り出しの正式な動線として認め、そう説明する。
 void AssetBrowserPanel::PasteClipboardAssets(EditorContext& ctx, const std::string& destination)
 {
-    if (m_clipboardPaths.empty() || !util::FileSystem::IsDirectory(destination)) {
+    if (m_clipboardPaths.empty() || !util::dir_util::IsDirectory(destination)) {
         return;
     }
 
@@ -1037,7 +1040,7 @@ void AssetBrowserPanel::PasteClipboardAssets(EditorContext& ctx, const std::stri
         if (!CanPasteClipboardPath(srcPath, destination)) {
             continue;
         }
-        const bool isDir = util::FileSystem::IsDirectory(srcPath);
+        const bool isDir = util::dir_util::IsDirectory(srcPath);
         const std::string dstPath = UniqueDestPath(srcPath, destination, isDir);
         if (dstPath.empty()) {
             continue;
@@ -1098,7 +1101,7 @@ bool AssetBrowserPanel::IsBakedLibraryPath(const std::string& absPath)
     // 取り出し対象かどうかは拡張子ではなく「どこに居るか」で決まる。
     // Library/Baked = 再インポートで作り直される生成物、Assets = 人の著作物。
     const std::string normalized = util::StringUtils::ToLower(
-        util::FileSystem::NormalizePathSeparators(absPath));
+        util::path_util::NormalizePathSeparators(absPath));
     return normalized.find("/library/baked/") != std::string::npos;
 }
 
@@ -1114,7 +1117,7 @@ bool AssetBrowserPanel::IsExtractableSubAsset(const Entry& e)
     if (e.path.find("::mesh::") != std::string::npos) {
         return false;
     }
-    if (!util::FileSystem::Exists(e.path)) {
+    if (!util::file_io::Exists(e.path)) {
         return false;
     }
 
@@ -1133,7 +1136,7 @@ std::string AssetBrowserPanel::ExtractSubAsset(const Entry& e, EditorContext& ct
     // 分からなくなると使い道が消えるため、原本と同じ場所に置いて対応を保つ。
     std::string destDir = m_currentPath;
     if (!e.sourceAssetPath.empty()) {
-        destDir = util::FileSystem::GetDirectory(e.sourceAssetPath);
+        destDir = util::path_util::GetDirectory(e.sourceAssetPath);
     }
     if (destDir.empty()) {
         destDir = asset::ProjectAssetsDirText(ctx.projectRoot);
@@ -1142,20 +1145,20 @@ std::string AssetBrowserPanel::ExtractSubAsset(const Entry& e, EditorContext& ct
     while (!destDir.empty() && (destDir.back() == '/' || destDir.back() == '\\')) {
         destDir.pop_back();
     }
-    if (!util::FileSystem::EnsureDirectory(destDir)) {
+    if (!util::dir_util::EnsureDirectory(destDir)) {
         return {};
     }
 
-    const std::string fileName = util::FileSystem::GetFilename(e.path);
+    const std::string fileName = util::path_util::GetFilename(e.path);
     std::string destPath = destDir + "/" + fileName;
     // 既存を黙って上書きしない。2 回目の Extract は別名で残す。
-    if (util::FileSystem::Exists(destPath)) {
+    if (util::file_io::Exists(destPath)) {
         const std::size_t dot = fileName.rfind('.');
         const std::string stem = dot == std::string::npos ? fileName : fileName.substr(0, dot);
         const std::string ext  = dot == std::string::npos ? std::string{} : fileName.substr(dot);
         for (int suffix = 1; suffix < 10000; ++suffix) {
             destPath = destDir + "/" + stem + " " + std::to_string(suffix) + ext;
-            if (!util::FileSystem::Exists(destPath)) {
+            if (!util::file_io::Exists(destPath)) {
                 break;
             }
         }
@@ -1189,21 +1192,21 @@ void AssetBrowserPanel::RenameMenuAsset(EditorContext& ctx, const std::string& p
 
 bool AssetBrowserPanel::CanModifyAssetPath(const std::string& path) const
 {
-    return !util::FileSystem::SamePathText(path, m_rootPath) && !IsMountedRoot(path)
+    return !util::path_util::SamePathText(path, m_rootPath) && !IsMountedRoot(path)
         && !m_packageAssetPaths.contains(path) && !IsBakedLibraryPath(path)
-        && util::FileSystem::Exists(path);
+        && util::file_io::Exists(path);
 }
 
 void AssetBrowserPanel::DrawFolderDestinationMenu(EditorContext& ctx, const std::string& directory)
 {
-    const bool available = util::FileSystem::IsDirectory(directory);
+    const bool available = util::dir_util::IsDirectory(directory);
     if (ImGui::BeginMenu(LOC("Create Here"), available)) {
         DrawCreateMenu(ctx, directory);
         ImGui::EndMenu();
     }
     const bool canPaste = available && std::any_of(m_clipboardPaths.begin(), m_clipboardPaths.end(),
         [&](const std::string& path) { return CanPasteClipboardPath(path, directory); });
-    const char* shortcut = util::FileSystem::SamePathText(directory, m_currentPath) ? "Ctrl+V" : nullptr;
+    const char* shortcut = util::path_util::SamePathText(directory, m_currentPath) ? "Ctrl+V" : nullptr;
     if (ImGui::MenuItem(LOC("Paste Here"), shortcut, false, canPaste)) {
         m_pendingMenuAction = [this, &ctx, directory] { PasteClipboardAssets(ctx, directory); };
     }
@@ -1211,7 +1214,7 @@ void AssetBrowserPanel::DrawFolderDestinationMenu(EditorContext& ctx, const std:
 
 void AssetBrowserPanel::DrawAssetLocationMenu(EditorContext& ctx, const std::string& path)
 {
-    if (ImGui::MenuItem(LOC("Reveal in Explorer"), nullptr, false, util::FileSystem::Exists(path))) {
+    if (ImGui::MenuItem(LOC("Reveal in Explorer"), nullptr, false, util::file_io::Exists(path))) {
         RevealAssetBrowserInExplorer(ctx.projectRoot, path);
     }
     if (ImGui::BeginMenu(LOC("Copy Path"))) {
@@ -1231,7 +1234,7 @@ void AssetBrowserPanel::DrawAssetTrashItem(EditorContext& ctx, std::vector<std::
     if (!ImGui::MenuItem(LOC("Move to Trash"), nullptr, false, enabled)) {
         return;
     }
-    const std::string target = paths.size() == 1 ? util::FileSystem::GetFilename(paths.front()) :
+    const std::string target = paths.size() == 1 ? util::path_util::GetFilename(paths.front()) :
         std::to_string(paths.size()) + " " + LOCT("selected items");
     ModalDialog::OpenConfirm(LOCT("Move to Trash"), target + "\n" +
         LOCT("Move these items and their contents to .fbzz/Trash?"),
@@ -1239,7 +1242,7 @@ void AssetBrowserPanel::DrawAssetTrashItem(EditorContext& ctx, std::vector<std::
             TrashAssets(paths, ctx);
             for (const auto& path : paths) {
                 const auto parent = AssetDirectory(path);
-                if (util::FileSystem::IsChildPathText(m_currentPath, path) && !util::FileSystem::Exists(path)) {
+                if (util::path_util::IsChildPathText(m_currentPath, path) && !util::file_io::Exists(path)) {
                     m_currentPath = parent;
                 }
                 m_thumbnails.Reset(path);
@@ -1251,7 +1254,7 @@ void AssetBrowserPanel::DrawAssetTrashItem(EditorContext& ctx, std::vector<std::
 
 void AssetBrowserPanel::DrawAssetEditItems(const Entry& e, EditorContext& ctx, bool canModify)
 {
-    if (!e.isPackageAsset && !e.isMount && util::FileSystem::Exists(e.path)) {
+    if (!e.isPackageAsset && !e.isMount && util::file_io::Exists(e.path)) {
         const bool generated = IsBakedLibraryPath(e.path);
         if (ImGui::MenuItem(LOC(generated ? "Copy Generated Asset" : "Copy"))) {
             m_clipboardPaths = { e.path };
@@ -1272,7 +1275,7 @@ void AssetBrowserPanel::DrawAssetEditItems(const Entry& e, EditorContext& ctx, b
             if (!duplicate.empty() && CopyAssetPath(path, duplicate, isDir)) {
                 RenameMenuAsset(ctx, duplicate);
             } else {
-                Toast::Error(std::string(LOCT("Could not duplicate")) + " " + util::FileSystem::GetFilename(path));
+                Toast::Error(std::string(LOCT("Could not duplicate")) + " " + util::path_util::GetFilename(path));
             }
         };
     }
@@ -1280,7 +1283,7 @@ void AssetBrowserPanel::DrawAssetEditItems(const Entry& e, EditorContext& ctx, b
 
 void AssetBrowserPanel::DrawFolderContextItems(const Entry& folder, EditorContext& ctx)
 {
-    const bool available = util::FileSystem::IsDirectory(folder.path);
+    const bool available = util::dir_util::IsDirectory(folder.path);
     if (ImGui::MenuItem(LOC("Open Folder"), nullptr, false, available)) {
         m_pendingMenuAction = [this, path = folder.path] { OpenMenuFolder(path); };
     }
@@ -1298,14 +1301,14 @@ void AssetBrowserPanel::DrawFolderContextItems(const Entry& folder, EditorContex
     }
     const auto& bookmarks = ctx.assetBrowserBookmarks;
     const bool favorite = std::any_of(bookmarks.begin(), bookmarks.end(), [&](const auto& path) {
-        return util::FileSystem::SamePathText(path, folder.path);
+        return util::path_util::SamePathText(path, folder.path);
     });
     if (ImGui::MenuItem(LOC(favorite ? "Remove from Favorites" : "Add to Favorites"), nullptr, false,
                          favorite || available)) {
         m_pendingMenuAction = [&ctx, path = folder.path, favorite] {
             auto& current = ctx.assetBrowserBookmarks;
             if (favorite) {
-                std::erase_if(current, [&](const auto& entry) { return util::FileSystem::SamePathText(entry, path); });
+                std::erase_if(current, [&](const auto& entry) { return util::path_util::SamePathText(entry, path); });
             } else {
                 current.push_back(path);
             }
@@ -1332,7 +1335,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         ImGui::Separator();
         const bool canCopy = std::all_of(paths.begin(), paths.end(), [&](const std::string& path) {
             return !m_packageAssetPaths.contains(path) && !IsMountedRoot(path)
-                && util::FileSystem::Exists(path);
+                && util::file_io::Exists(path);
         });
         const bool canModify = std::all_of(paths.begin(), paths.end(), [&](const std::string& path) {
             return CanModifyAssetPath(path);
@@ -1343,12 +1346,12 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         if (ImGui::MenuItem(LOC("Duplicate"), nullptr, false, canModify)) {
             m_pendingMenuAction = [this, paths] {
                 for (const auto& source : paths) {
-                    const bool isDir = util::FileSystem::IsDirectory(source);
+                    const bool isDir = util::dir_util::IsDirectory(source);
                     const auto duplicate = UniqueDuplicatePath(source, isDir);
                     if (!duplicate.empty() && CopyAssetPath(source, duplicate, isDir)) {
                         InvalidateTreeCache(AssetDirectory(source));
                     } else {
-                        Toast::Error(std::string(LOCT("Could not duplicate")) + " " + util::FileSystem::GetFilename(source));
+                        Toast::Error(std::string(LOCT("Could not duplicate")) + " " + util::path_util::GetFilename(source));
                     }
                 }
                 RefreshDirectory();
@@ -1404,7 +1407,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
             if (extracted.empty()) {
                 Toast::Error("Extract failed: " + e.name);
             } else {
-                Toast::Success("Extracted " + util::FileSystem::GetFilename(extracted));
+                Toast::Success("Extracted " + util::path_util::GetFilename(extracted));
                 // 取り出した実体を選択状態にする。Ctrl+V は貼った項目を選択するため、
                 // 同じ «出して続けて編集する» 結果になる操作で選択の扱いが違うと迷う。
                 m_pendingMenuAction = [this, &ctx, extracted] {
@@ -1482,8 +1485,8 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
                 if (textureAsset.settings.sprites.empty()) {
                     asset::SpriteRect sprite;
                     sprite.id = util::GenerateUUID();
-                    sprite.name = util::FileSystem::PathToUtf8(
-                        util::FileSystem::PathFromUtf8(e.path).stem());
+                    sprite.name = util::path_util::ToUtf8(
+                        util::path_util::FromUtf8(e.path).stem());
                     textureAsset.settings.sprites.push_back(std::move(sprite));
                 }
                 if (serializer.Save(textureAsset, metaPath)) {
@@ -1509,7 +1512,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         ImGui::Separator();
     }
     const bool canModify = !e.isMount && !e.isPackageAsset && CanModifyAssetPath(e.path);
-    if (canModify || (!e.isPackageAsset && util::FileSystem::Exists(e.path))) {
+    if (canModify || (!e.isPackageAsset && util::file_io::Exists(e.path))) {
         DrawAssetEditItems(e, ctx, canModify);
         ImGui::Separator();
     }
@@ -1519,8 +1522,8 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
         m_findRefs.open = true;
     }
     const auto folder = AssetDirectory(e.path);
-    if ((IsGlobalSearchActive() || !util::FileSystem::SamePathText(folder, m_currentPath))
-        && ImGui::MenuItem(LOC("Go to Containing Folder"), nullptr, false, util::FileSystem::IsDirectory(folder))) {
+    if ((IsGlobalSearchActive() || !util::path_util::SamePathText(folder, m_currentPath))
+        && ImGui::MenuItem(LOC("Go to Containing Folder"), nullptr, false, util::dir_util::IsDirectory(folder))) {
         m_pendingMenuAction = [this, folder] { OpenMenuFolder(folder); };
     }
     DrawAssetLocationMenu(ctx, e.path);
@@ -1569,7 +1572,7 @@ void AssetBrowserPanel::DrawEntryRenameLabel(const Entry& e, EditorContext& ctx)
 
         if (enterPressed) {
             if (m_renameBuffer[0] != '\0') {
-                const std::string dir     = util::FileSystem::GetDirectory(e.path);
+                const std::string dir     = util::path_util::GetDirectory(e.path);
                 const std::string newPath = dir + m_renameBuffer + m_renameExtension;
                 if (newPath != e.path) {
                     auto doRename = [this, oldPath = e.path, newPath, context = &ctx]() {
@@ -1588,9 +1591,9 @@ void AssetBrowserPanel::DrawEntryRenameLabel(const Entry& e, EditorContext& ctx)
                             RefreshDirectory();
                         }
                     };
-                    if (util::FileSystem::Exists(newPath)) {
+                    if (util::file_io::Exists(newPath)) {
                         ModalDialog::OpenConfirm("Rename",
-                            "\"" + util::FileSystem::GetFilename(newPath) + "\" already exists. Overwrite?",
+                            "\"" + util::path_util::GetFilename(newPath) + "\" already exists. Overwrite?",
                             std::move(doRename));
                     } else {
                         doRename();

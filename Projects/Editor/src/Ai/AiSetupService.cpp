@@ -6,7 +6,7 @@
 
 #include <Editor/Ai/Bus/NamedPipeServer.hpp>
 #include <Editor/Ai/Serialization/Json.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <toml++/toml.hpp>
 #include <filesystem>
@@ -69,11 +69,11 @@ std::string ResolveMcpStdioPath(const std::string& engineRootHint)
         if (!fs::is_regular_file(candidate, ec)) {
             return {};
         }
-        return util::FileSystem::PathToUtf8(candidate);
+        return util::path_util::ToUtf8(candidate);
     };
 
     if (!engineRootHint.empty()) {
-        if (std::string found = probe(util::FileSystem::PathFromUtf8(engineRootHint)); !found.empty()) {
+        if (std::string found = probe(util::path_util::FromUtf8(engineRootHint)); !found.empty()) {
             return found;
         }
     }

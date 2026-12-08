@@ -17,7 +17,8 @@
 #include <Engine/Application.hpp>
 #include <Engine/Util/Math/Random.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
@@ -584,13 +585,13 @@ TEST_F(ManagedServicesBridgeTest, MaterialNeverFallsBackResizesOrAcceptsUnknownS
 TEST_F(ManagedServicesBridgeTest, SaveLoadPreservesDirtyValuesOnCorruptUnreadableFilesAndBorrowedViews)
 {
     testkit::TempDir files("managed-store"); ASSERT_TRUE(files.IsValid());
-    const std::string file = util::FileSystem::PathToUtf8(files.File("save.toml"));
+    const std::string file = util::path_util::ToUtf8(files.File("save.toml"));
     util::SaveStore store(file); store.SetInt("score", 5); ASSERT_TRUE(store.Load()); EXPECT_FALSE(store.Has("score")); EXPECT_FALSE(store.IsDirty());
     store.SetInt("score", INT32_MIN); ASSERT_TRUE(store.Save()); EXPECT_FALSE(store.IsDirty());
     store.SetInt("score", 7); ASSERT_TRUE(store.Load()); EXPECT_EQ(store.GetInt("score"), INT32_MIN);
-    store.SetInt("score", 99); ASSERT_TRUE(util::FileSystem::WriteText(file, "malformed = ["));
+    store.SetInt("score", 99); ASSERT_TRUE(util::file_io::WriteText(file, "malformed = ["));
     EXPECT_FALSE(store.Load()); EXPECT_EQ(store.GetInt("score"), 99); EXPECT_TRUE(store.IsDirty());
-    store.SetPath(util::FileSystem::PathToUtf8(files.Path()));
+    store.SetPath(util::path_util::ToUtf8(files.Path()));
     EXPECT_FALSE(store.Load()); EXPECT_EQ(store.GetInt("score"), 99); EXPECT_TRUE(store.IsDirty());
     store.SetString("large", std::string(18 * 1024 * 1024, 'z'));
     std::string_view first = "sentinel", second = "unchanged";
@@ -632,7 +633,7 @@ TEST_F(ManagedServicesBridgeTest, StoreReceptionPublishesOnceAndFailedOrExpiredP
     auto& target = m_scene.CreateGameObject("ReceptionOwner"); auto& app = core::Application::Get();
     util::SaveStore previous = std::move(app.GetSaveStore());
     testkit::TempDir files("store-reception"); ASSERT_TRUE(files.IsValid());
-    app.GetSaveStore() = util::SaveStore(util::FileSystem::PathToUtf8(files.File("save.toml")));
+    app.GetSaveStore() = util::SaveStore(util::path_util::ToUtf8(files.File("save.toml")));
     struct Restore { core::Application& app; util::SaveStore& previous; ~Restore() { app.GetSaveStore() = std::move(previous); } } restore{app, previous};
     auto& store = app.GetSaveStore(); store.SetString("value", "old"); ASSERT_TRUE(store.Save()); ASSERT_FALSE(store.IsDirty());
     const auto op = scene::ManagedBridgeOp::SERVICE_SAVE;
@@ -659,7 +660,7 @@ TEST_F(ManagedServicesBridgeTest, StoreReceptionPublishesOnceAndFailedOrExpiredP
     const uint64_t wrongOwner = begin(1); EXPECT_EQ(StorePacket(target, 25, wrongOwner, 0, {}, 13, 10), scene::ManagedBridgeStatus::INVALID_SCOPE);
     EXPECT_EQ(StorePacket(target, 25, wrongOwner), scene::ManagedBridgeStatus::OK);
     const uint64_t expired = begin(1); m_services.EndCall(13); EXPECT_EQ(StorePacket(target, 24, expired), scene::ManagedBridgeStatus::NOT_FOUND);
-    const uint64_t changedPath = begin(0); store.SetPath(util::FileSystem::PathToUtf8(files.File("other.toml")));
+    const uint64_t changedPath = begin(0); store.SetPath(util::path_util::ToUtf8(files.File("other.toml")));
     EXPECT_EQ(StorePacket(target, 24, changedPath), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(store.GetString("value"), "old"); EXPECT_FALSE(store.IsDirty());
 }
@@ -667,7 +668,7 @@ TEST_F(ManagedServicesBridgeTest, StoreReceptionPublishesOnceAndFailedOrExpiredP
 TEST_F(ManagedServicesBridgeTest, PortableDocumentsRejectMalformedCandidatesAndPreserveOldValueRevisionAndDirty)
 {
     testkit::TempDir files("portable-store"); ASSERT_TRUE(files.IsValid());
-    util::SaveStore store(util::FileSystem::PathToUtf8(files.File("save.toml")));
+    util::SaveStore store(util::path_util::ToUtf8(files.File("save.toml")));
     const std::string type = "Game:Profile", schema(64, 'a');
     const auto envelope = [&](std::string_view value) { return "{\"formatVersion\":1,\"type\":\"" + type + "\",\"schema\":\"" + schema + "\",\"value\":" + std::string(value) + "}"; };
     const std::string original = envelope("{\"score\":7,\"text\":\"あ\\u0000tail\"}");

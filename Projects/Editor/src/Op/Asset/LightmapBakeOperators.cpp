@@ -10,7 +10,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <atomic>
@@ -156,7 +157,7 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
     }
 
     // 公開済みのアトラスを上書きせず、DDS と GUID がそろってから対応表を保存する。
-    const auto project = util::FileSystem::PathFromUtf8(editor.projectRoot);
+    const auto project = util::path_util::FromUtf8(editor.projectRoot);
     std::error_code error;
     const auto assetRoot = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(project), error);
     if (error) {
@@ -172,7 +173,7 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
     }
     const std::string basename = name + "-" + asset::AssetDatabase::GenerateGuid();
     const auto dds = directory / (basename + ".dds");
-    const auto ddsPath = util::FileSystem::PathToUtf8(dds);
+    const auto ddsPath = util::path_util::ToUtf8(dds);
     asset::LightmapAtlasLayout layout;
     if (!asset::SaveLightmapAtlas(job->Input(), job->m_result, ddsPath, layout)) {
         return OpResult::Err("DDS_FAILED", "HDR アトラスの保存に失敗しました。");
@@ -206,8 +207,8 @@ OpResult SaveBake(OpContext& context, const OpArgs& args, const LightmapJob* job
         {"lights", std::move(lights)}, {"occluders", std::move(occluders)}};
     std::ostringstream text;
     text << description;
-    const auto descriptionPath = util::FileSystem::PathToUtf8(directory / (basename + ".lightmap.toml"));
-    if (!util::FileSystem::WriteTextAtomic(descriptionPath, text.str())) {
+    const auto descriptionPath = util::path_util::ToUtf8(directory / (basename + ".lightmap.toml"));
+    if (!util::file_io::WriteTextAtomic(descriptionPath, text.str())) {
         return OpResult::Err("MANIFEST_FAILED", "ライトとアトラスの対応表を保存できません。");
     }
     const auto manifestGuid = asset::AssetDatabase::GuidFromPath(descriptionPath);

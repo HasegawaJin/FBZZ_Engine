@@ -5,6 +5,7 @@
 #include "AssetPreviewPaint.hpp"
 #include <toml++/toml.hpp>
 #include <limits>
+#include <Core/Util/FileIO.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -31,7 +32,7 @@ bool PaintVfxPreview(AssetThumbnailService& service, EditorContext& ctx, const P
             preview.parsed = true;
             preview.failed = true;
             std::string text;
-            if (util::FileSystem::ReadText(target.path, text)) {
+            if (util::file_io::ReadText(target.path, text)) {
                 toml::parse_result result = toml::parse(text);
                 if (result) {
                     preview.failed = false;

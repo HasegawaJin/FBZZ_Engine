@@ -8,7 +8,9 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <sstream>
@@ -26,7 +28,7 @@ constexpr std::string_view kEditorTable = "editor";
 toml::table ReadSidecar(const std::string& path)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return {};
     }
     std::istringstream stream(text);
@@ -134,7 +136,7 @@ bool EditorSerializer::Save(const EditorSceneState& state, const std::string& sc
     editorTable.insert("locked_objects", ToIdArray(state.GetLockedObjects()));
 
     const std::string path = MetadataPath(scenePath);
-    if (!util::FileSystem::EnsureDirectory(util::FileSystem::GetDirectory(path))) {
+    if (!util::dir_util::EnsureDirectory(util::path_util::GetDirectory(path))) {
         FBZZ_LOG_ERROR("EditorSerializer: failed to create metadata directory: %s", path.c_str());
         return false;
     }
@@ -163,7 +165,7 @@ bool EditorSerializer::Load(EditorSceneState& state, const std::string& scenePat
 
     const std::string path = MetadataPath(scenePath);
     std::string text;
-    if (util::FileSystem::ReadText(path, text)) {
+    if (util::file_io::ReadText(path, text)) {
         auto result = toml::parse(text);
         if (!result) {
             FBZZ_LOG_WARN("EditorSerializer: failed to parse metadata: %s", path.c_str());
@@ -189,7 +191,7 @@ bool EditorSerializer::Load(EditorSceneState& state, const std::string& scenePat
     }
 
     // サイドカーが無い場合だけScene本体の旧設定を移行する。
-    if (!util::FileSystem::ReadText(scenePath, text))
+    if (!util::file_io::ReadText(scenePath, text))
         // 旧 Scene / 初回利用ではどちらも無い。
         return true;
 

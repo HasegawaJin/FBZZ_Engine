@@ -22,7 +22,8 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Engine/Core/Platform/Window.hpp>
@@ -48,7 +49,7 @@ const FileFilter SCENE_FILTER{ "Scene", "*.scene" };
 /// @brief 拡張子がなければ ".scene" を付与する
 std::string WithFbzzExtension(const std::string& path)
 {
-    if (path.empty() || !util::FileSystem::GetExtension(path).empty()) {
+    if (path.empty() || !util::path_util::GetExtension(path).empty()) {
         return path;
     }
     return path + ".scene";
@@ -82,7 +83,7 @@ int ReconcileStalePrefabInstances(scene::Scene& scene,
                                   const std::string& projectRoot)
 {
     std::uint64_t sceneTime = 0;
-    if (!TryGetWriteTime(util::FileSystem::PathFromUtf8(scenePath), sceneTime)) {
+    if (!TryGetWriteTime(util::path_util::FromUtf8(scenePath), sceneTime)) {
         return 0;
     }
 
@@ -103,7 +104,7 @@ int ReconcileStalePrefabInstances(scene::Scene& scene,
         core::Window::LoadingScope::Pump();
         const std::string diskPath = ToProjectAssetDiskPath(projectRoot, assetPath);
         std::uint64_t assetTime = 0;
-        if (!TryGetWriteTime(util::FileSystem::PathFromUtf8(diskPath), assetTime)) {
+        if (!TryGetWriteTime(util::path_util::FromUtf8(diskPath), assetTime)) {
             continue;
         }
         if (assetTime <= sceneTime) {
@@ -322,7 +323,7 @@ bool SceneDocumentService::OpenScenePath(const std::string& path)
     // ウィンドウが無い (テスト) ときは読み込み中表示を省く。
     std::optional<core::Window::LoadingScope> loading;
     if (m_hooks.window) {
-        loading.emplace(*m_hooks.window, L"Loading " + util::StringUtils::ToWide(util::FileSystem::GetFilename(path)));
+        loading.emplace(*m_hooks.window, L"Loading " + util::StringUtils::ToWide(util::path_util::GetFilename(path)));
     }
     if (!SceneIO::Load(*Ctx().editScene, path, &core::Window::LoadingScope::Pump)) {
         FBZZ_LOG_ERROR("Open scene failed: %s", path.c_str());
@@ -355,7 +356,7 @@ bool SceneDocumentService::OpenScenePath(const std::string& path)
     }
 
     AddRecentScene(path);
-    Toast::Info("Opened: " + util::FileSystem::GetFilename(path));
+    Toast::Info("Opened: " + util::path_util::GetFilename(path));
     FBZZ_LOG_INFO("Opened scene: %s", path.c_str());
     return true;
 }
@@ -419,11 +420,11 @@ bool SceneDocumentService::SaveScenePath(const std::string& requestedPath, bool 
     const std::string path = WithFbzzExtension(requestedPath);
 
     // 別名保存は衝突しない。同じファイルを上書きするときだけ、読み込み後に他人が 書いていないかを見る。モーダルは出さない — この関数は AI (scene.save) も通り、 クリック待ちにするとバスの drain が止まるため、黙って踏むより失敗を返す。
-    if (util::FileSystem::SamePathText(path, Ctx().currentScenePath) && IsStaleOnDisk()) {
+    if (util::path_util::SamePathText(path, Ctx().currentScenePath) && IsStaleOnDisk()) {
         FBZZ_LOG_ERROR("Save refused: %s changed on disk after it was opened. "
                        "Reload it, or save through Ctrl+S to choose which version wins.",
-                       util::FileSystem::GetFilename(path).c_str());
-        Toast::Error("Save refused: " + util::FileSystem::GetFilename(path) +
+                       util::path_util::GetFilename(path).c_str());
+        Toast::Error("Save refused: " + util::path_util::GetFilename(path) +
                      " changed on disk");
         return false;
     }
@@ -444,7 +445,7 @@ bool SceneDocumentService::StartSceneSave(const std::string& path, bool backup, 
 {
     FBZZ_PROFILE_SCOPE("SceneSave::Capture");
     const auto expectedWriteTime = backup ? std::nullopt : std::optional{
-        util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(path))};
+        util::file_io::LastWriteTime(util::path_util::FromUtf8(path))};
     CaptureViewState();
     RemoveEditorHiding();
     auto save = SceneIO::PrepareSave(*Ctx().editScene, path, backup, expectedWriteTime);
@@ -462,7 +463,7 @@ bool SceneDocumentService::StartSceneSave(const std::string& path, bool backup, 
     m_pendingSceneSave = {TaskSystem::Submit(std::move(save)), path, std::move(afterSave),
                           editRevision, undoRevision, backup};
     if (!backup) {
-        Toast::Info("Saving: " + util::FileSystem::GetFilename(path));
+        Toast::Info("Saving: " + util::path_util::GetFilename(path));
     }
     return true;
 }
@@ -501,7 +502,7 @@ bool SceneDocumentService::FinishSceneSave(const std::string& path, bool backup,
     }
     if (!result.succeeded) {
         if (result.writeTime != std::filesystem::file_time_type{} &&
-            util::FileSystem::SamePathText(path, Ctx().currentScenePath)) {
+            util::path_util::SamePathText(path, Ctx().currentScenePath)) {
             m_sceneDiskStamp = result.writeTime;
             m_sceneDiskStampValid = true;
             CacheSceneWriteTime();
@@ -527,7 +528,7 @@ bool SceneDocumentService::FinishSceneSave(const std::string& path, bool backup,
         m_hooks.sceneSaved();
     }
     AddRecentScene(path);
-    Toast::Success("Saved: " + util::FileSystem::GetFilename(path));
+    Toast::Success("Saved: " + util::path_util::GetFilename(path));
     FBZZ_LOG_INFO("Saved scene: %s", path.c_str());
     return true;
 }
@@ -542,7 +543,7 @@ void SceneDocumentService::AddRecentScene(const std::string& path)
     auto& recent = Settings().sceneFile.recent;
     // 同一パス (大小・区切り無視) を除去してから先頭へ差し込む。
     recent.erase(std::remove_if(recent.begin(), recent.end(),
-        [&](const std::string& p) { return util::FileSystem::SamePathText(p, path); }),
+        [&](const std::string& p) { return util::path_util::SamePathText(p, path); }),
         recent.end());
     recent.insert(recent.begin(), path);
     if (static_cast<int>(recent.size()) > SceneFileSettings::kMaxRecent) {
@@ -797,7 +798,7 @@ bool SceneDocumentService::LoadInitialScene(const std::string& path)
     // ウィンドウが無い (テスト) ときは読み込み中表示を省く。
     std::optional<core::Window::LoadingScope> loading;
     if (m_hooks.window) {
-        loading.emplace(*m_hooks.window, L"Loading " + util::StringUtils::ToWide(util::FileSystem::GetFilename(path)));
+        loading.emplace(*m_hooks.window, L"Loading " + util::StringUtils::ToWide(util::path_util::GetFilename(path)));
     }
     if (!SceneIO::Load(*Ctx().editScene, path, &core::Window::LoadingScope::Pump)) {
         FBZZ_LOG_ERROR("Open project scene failed: %s", path.c_str());
@@ -866,10 +867,10 @@ void SceneDocumentService::UpdateWindowTitle()
     // 「シーンを壊してしまった」と誤解する。
     const bool inPrefabEdit = Ctx().InPrefabEditMode();
     const std::string displayName = inPrefabEdit
-        ? util::FileSystem::GetFilename(Ctx().prefabEditPath)
+        ? util::path_util::GetFilename(Ctx().prefabEditPath)
         : (Ctx().currentScenePath.empty()
                ? "Untitled"
-               : util::FileSystem::GetFilename(Ctx().currentScenePath));
+               : util::path_util::GetFilename(Ctx().currentScenePath));
     const bool dirty = inPrefabEdit ? Ctx().prefabEditDirty : Ctx().sceneDirty;
 
     // Play 中は「開いているシーン」と「走っているシーン」が食い違いうる。遷移したなら

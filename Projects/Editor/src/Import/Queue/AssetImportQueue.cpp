@@ -8,7 +8,9 @@
 #include <Editor/Import/ModelImport.hpp>
 #include <Editor/UI/EditorTaskOverlay.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
@@ -23,7 +25,7 @@ namespace fbzz::editor {
 bool IsExcludedFromAutoImport(const std::string& absPath)
 {
     const std::string stem = util::StringUtils::ToLower(
-        util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(absPath).stem()));
+        util::path_util::ToUtf8(util::path_util::FromUtf8(absPath).stem()));
     static constexpr const char* kExcludeSuffixes[] = {
         "_backup", "_old", "_wip", "_ref", "_tmp", "_test", "_unused", "_bak"
     };
@@ -58,7 +60,7 @@ bool AssetImportQueue::IsQueuedAnywhere(const std::string& absPath) const
 
 bool AssetImportQueue::QueueNewSource(const std::string& absPath)
 {
-    const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+    const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
     const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
     const bool isModelSource = kind == asset::AssetKind::Model;
     const bool isTextureSource = asset::IsImportableImageKind(kind);
@@ -88,9 +90,9 @@ void AssetImportQueue::ScanAndQueueUnimported(const std::string& dirAbsPath)
 {
     // ここで m_inFlightSources は空にしない。この集合は「キュー投入済み / 焼き直し中の印」で、
     // マウント追加でも呼ばれるため、走行中のバッチの印まで消すと同じ原本を二重に積んでしまう。
-    for (const auto& path : util::FileSystem::ListFilesRecursive(util::FileSystem::PathFromUtf8(dirAbsPath))) {
-        const std::string absPath = util::FileSystem::PathToUtf8(path);
-        const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+    for (const auto& path : util::dir_util::ListFilesRecursive(util::path_util::FromUtf8(dirAbsPath))) {
+        const std::string absPath = util::path_util::ToUtf8(path);
+        const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
         const asset::AssetKind kind = asset::ClassifyAssetExtension(ext);
         if (kind != asset::AssetKind::Model && !asset::IsImportableImageKind(kind)) {
             continue;
@@ -121,7 +123,7 @@ void AssetImportQueue::ScanAndQueueUnimported(const std::string& dirAbsPath)
 
 void AssetImportQueue::QueueAutomaticReimport(const std::string& absPath)
 {
-    const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+    const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
     if (asset::ClassifyAssetExtension(ext) != asset::AssetKind::Model || IsExcludedFromAutoImport(absPath) ||
         !importrecord::IsAlreadyImported(absPath)) {
         return;
@@ -160,12 +162,12 @@ void AssetImportQueue::NotifyAssetTouched(const std::string& absPath, std::chron
     // `<原本>.meta` への変更は原本の import 設定変更。原本側へ読み替えて判定に回す。
     // Inspector の Import Settings もテキストエディタでの直接編集も、最終的に書き換わるのは .meta だけで、
     // ここを拾わないと「設定を変えたのに生成物が変わらない」ので結局 Reimport を手で押す運用に戻ってしまう。
-    const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(source));
+    const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(source));
     if (asset::ClassifyAssetExtension(ext) == asset::AssetKind::Meta) {
         source = source.substr(0, source.size() - 5);
     }
 
-    const std::string sourceExt = util::StringUtils::ToLower(util::FileSystem::GetExtension(source));
+    const std::string sourceExt = util::StringUtils::ToLower(util::path_util::GetExtension(source));
     if (asset::ClassifyAssetExtension(sourceExt) != asset::AssetKind::Model) {
         return;
     }
@@ -214,7 +216,7 @@ void AssetImportQueue::FlushScheduledReimports(std::chrono::steady_clock::time_p
     }
     for (const std::string& path : TakeDueReimports(now)) {
         // 待っている間に消された / 別名になったファイルは黙って落とす。
-        if (!util::FileSystem::Exists(util::FileSystem::PathFromUtf8(path))) {
+        if (!util::file_io::Exists(util::path_util::FromUtf8(path))) {
             continue;
         }
         // 実際に作り直しが要るかは QueueAutomaticReimport の IsOutdated が決める。
@@ -331,7 +333,7 @@ void AssetImportQueue::StartBatch()
         for (const PendingModelImport& pending : imports) {
             {
                 std::lock_guard<std::mutex> lock(m_statusMutex);
-                m_statusText = util::FileSystem::GetFilename(pending.path);
+                m_statusText = util::path_util::GetFilename(pending.path);
             }
 
             const ModelImportResult importResult = ImportModelSource(pending.path, pending.options);

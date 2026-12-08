@@ -7,7 +7,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <functional>
 #include <string>
 #include <vector>
@@ -149,7 +149,7 @@ TEST_F(SaveStoreReflectionTest, MissingFieldsAndNonTableSourcesPreserveDefaults)
 TEST_F(SaveStoreReflectionTest, ReadKeepsItsSnapshotWhenReflectionLoadsAnotherDiskRevision)
 {
     ASSERT_TRUE(m_temp.IsValid());
-    util::SaveStore store(util::FileSystem::PathToUtf8(m_temp.File("save.toml")));
+    util::SaveStore store(util::path_util::ToUtf8(m_temp.File("save.toml")));
     ReentrantSaveValue disk;
     ASSERT_TRUE(store.Write("profile", disk));
     ASSERT_TRUE(store.Save());

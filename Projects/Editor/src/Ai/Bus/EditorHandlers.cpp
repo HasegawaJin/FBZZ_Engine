@@ -22,7 +22,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -267,7 +267,7 @@ OpResult DoEditorState(const editor::EditorContext& ctx)
         result.Set("standaloneStopping", JsonValue(ctx.standalonePlay->IsStopping()));
         result.Set("standaloneFailed", JsonValue(ctx.standalonePlay->Failed()));
         result.Set("standaloneExitCode", JsonValue(static_cast<int64_t>(ctx.standalonePlay->ExitCode())));
-        result.Set("standaloneLog", JsonValue(util::FileSystem::PathToUtf8(ctx.standalonePlay->LogPath())));
+        result.Set("standaloneLog", JsonValue(util::path_util::ToUtf8(ctx.standalonePlay->LogPath())));
         result.Set("standaloneDiagnostic", JsonValue(ctx.standalonePlay->Diagnostic()));
     }
     result.Set("restorePending", JsonValue(ctx.playMode->HasPendingRestore()));

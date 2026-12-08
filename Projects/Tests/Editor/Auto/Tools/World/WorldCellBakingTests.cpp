@@ -29,7 +29,9 @@
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/World/WorldPartition.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -79,12 +81,12 @@ protected:
     {
         EditorFixture::SetUp();
         editor::AssetDirtyRegistry::DiscardAll();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
-        asset::AssetManager::Init(m_resources, util::FileSystem::PathToUtf8(ProjectRoot() / "Assets"));
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
+        asset::AssetManager::Init(m_resources, util::path_util::ToUtf8(ProjectRoot() / "Assets"));
         auto& scene = AttachScene();
         Context().editScene = &scene;
         Context().undoStack = &m_undo;
-        m_manifestPath = util::FileSystem::PathToUtf8(ProjectRoot() / "Assets/World/Forest.worldcells");
+        m_manifestPath = util::path_util::ToUtf8(ProjectRoot() / "Assets/World/Forest.worldcells");
     }
 
     void TearDown() override
@@ -144,7 +146,7 @@ protected:
         rule.lodHeights = {0.0f};
         rule.spacing = 4.0f;
         profile.rules.push_back(rule);
-        const auto profilePath = util::FileSystem::PathToUtf8(ProjectRoot() / "Assets/Profiles/Forest.pcg");
+        const auto profilePath = util::path_util::ToUtf8(ProjectRoot() / "Assets/Profiles/Forest.pcg");
         std::string diagnostic;
         ASSERT_TRUE(scene::SaveWorldPcgProfile(profilePath, profile, diagnostic)) << diagnostic;
         ASSERT_FALSE(asset::AssetDatabase::GuidFromPath(profilePath).empty());
@@ -206,7 +208,7 @@ protected:
     std::string Read(const std::string& relative)
     {
         std::string text;
-        EXPECT_TRUE(util::FileSystem::ReadText(ProjectRoot() / util::FileSystem::PathFromUtf8(relative), text)) << relative;
+        EXPECT_TRUE(util::file_io::ReadText(ProjectRoot() / util::path_util::FromUtf8(relative), text)) << relative;
         return text;
     }
 
@@ -230,7 +232,7 @@ protected:
         for (const auto& cell : manifest.cells) {
             const auto& path = hlod ? cell.hlodPath : cell.nearPath;
             auto prepared = scene::SceneSerializer::LoadPassiveDataFromText(Read(path),
-                util::FileSystem::PathToUtf8(ProjectRoot() / util::FileSystem::PathFromUtf8(path)));
+                util::path_util::ToUtf8(ProjectRoot() / util::path_util::FromUtf8(path)));
             EXPECT_NE(prepared, nullptr);
             if (!prepared) {
                 continue;
@@ -253,8 +255,8 @@ protected:
     std::vector<std::string> WorldFiles() const
     {
         std::vector<std::string> result;
-        for (const auto& path : util::FileSystem::ListFilesRecursive(ProjectRoot() / "Assets/World"))
-            result.push_back(util::FileSystem::PathToUtf8(path));
+        for (const auto& path : util::dir_util::ListFilesRecursive(ProjectRoot() / "Assets/World"))
+            result.push_back(util::path_util::ToUtf8(path));
         std::sort(result.begin(), result.end());
         return result;
     }
@@ -536,7 +538,7 @@ TEST_F(WorldCellBakingTest, HlodRebuildPreservesRenderOnlyTerrainNearProbesAndAu
     ASSERT_EQ(manifest.cells.size(), 1u);
     const auto& cell = manifest.cells.front();
     auto nearScene = scene::SceneSerializer::LoadPassiveDataFromText(Read(cell.nearPath),
-        util::FileSystem::PathToUtf8(ProjectRoot() / util::FileSystem::PathFromUtf8(cell.nearPath)));
+        util::path_util::ToUtf8(ProjectRoot() / util::path_util::FromUtf8(cell.nearPath)));
     ASSERT_NE(nearScene, nullptr);
     EXPECT_EQ(nearScene->GetEntities<scene::TerrainColliderComponent>().size(), 1u);
     EXPECT_EQ(nearScene->GetEntities<scene::LightProbeVolumeComponent>().size(), 1u);
@@ -627,7 +629,7 @@ TEST_F(WorldCellBakingTest, CellAndInstanceBudgetFailuresDoNotPublishFilesOrRepl
     EXPECT_FALSE(rejected.ok);
     EXPECT_EQ(rejected.errorCode, "BUDGET_EXCEEDED");
     EXPECT_EQ(WorldFiles(), initialFiles);
-    EXPECT_FALSE(util::FileSystem::Exists(m_manifestPath));
+    EXPECT_FALSE(util::file_io::Exists(m_manifestPath));
     auto instances = PartitionArgs();
     instances.Set("maxInstances", 1);
     rejected = Call(editor::BakeWorldCells, instances);
@@ -663,7 +665,7 @@ TEST_F(WorldCellBakingTest, InvalidManifestMetadataCannotPublishAReplacementMani
     edited->transform.position.x += 64.0f;
     scene::FlushWorldTransforms(*AttachedScene());
     const auto authored = Capture();
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(m_manifestPath + ".meta", "invalid metadata ]\n"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(m_manifestPath + ".meta", "invalid metadata ]\n"));
     auto failed = Bake();
     EXPECT_FALSE(failed.ok);
     EXPECT_FALSE(failed.message.empty());
@@ -680,8 +682,8 @@ TEST_F(WorldCellBakingTest, MalformedPersistedNearIsRejectedBeforeTerrainGridAll
     const auto manifest = LoadManifest();
     ASSERT_FALSE(manifest.cells.empty());
     const auto saved = Read("Assets/World/Forest.worldcells");
-    const auto path = ProjectRoot() / util::FileSystem::PathFromUtf8(manifest.cells.front().nearPath);
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(path),
+    const auto path = ProjectRoot() / util::path_util::FromUtf8(manifest.cells.front().nearPath);
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(util::path_util::ToUtf8(path),
         "[[gameobjects]]\ninstanceId='invalid-grid'\nname='Grid'\n"
         "[gameobjects.TerrainGridComponent]\ncellCountX=-1\ncellCountZ=1\n"));
     const auto files = WorldFiles();

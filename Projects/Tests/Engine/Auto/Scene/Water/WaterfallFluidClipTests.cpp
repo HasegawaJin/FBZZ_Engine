@@ -3,7 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
 #include <Engine/Asset/Water/WaterfallFluidClip.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <TestKit/TestKit.hpp>
 #include <algorithm>
@@ -37,7 +38,7 @@ TEST_F(WaterfallFluidClipTest, BakeStreamsAnAnimatedThreeDimensionalSurface)
 {
     auto input = MakeInput();
     input.obstacles.push_back({{0.0f, -0.05f, 0.0f}, {}, {}, 0.15f});
-    const auto path = util::FileSystem::PathToUtf8(m_temp.File("impact.wfall"));
+    const auto path = util::path_util::ToUtf8(m_temp.File("impact.wfall"));
     std::atomic<bool> cancel{false};
     std::atomic<int> progress{0};
     ASSERT_EQ(asset::BakeWaterfallFluidClip(input, path, cancel, progress), "");
@@ -67,13 +68,13 @@ TEST_F(WaterfallFluidClipTest, BakeStreamsAnAnimatedThreeDimensionalSurface)
 TEST_F(WaterfallFluidClipTest, CancelLeavesAnExistingAssetUntouched)
 {
     const auto file = m_temp.File("impact.wfall");
-    const auto path = util::FileSystem::PathToUtf8(file);
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path, "existing"));
+    const auto path = util::path_util::ToUtf8(file);
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(path, "existing"));
     std::atomic<bool> cancel{true};
     std::atomic<int> progress{0};
     EXPECT_FALSE(asset::BakeWaterfallFluidClip(MakeInput(), path, cancel, progress).empty());
     std::vector<std::uint8_t> bytes;
-    ASSERT_TRUE(util::FileSystem::ReadBinary(file, bytes));
+    ASSERT_TRUE(util::file_io::ReadBinary(file, bytes));
     EXPECT_EQ(std::string(bytes.begin(), bytes.end()), "existing");
 }
 } /// @note namespace fbzz::tests

@@ -8,7 +8,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
@@ -209,7 +209,7 @@ ManagedBridgeStatus InspectPrefab(Scene& scene, const std::string& reference, si
 {
     const std::string path = ResolvePrefabAssetPath(reference);
     std::string text;
-    if (path.empty() || !util::FileSystem::ReadText(path, text)) {
+    if (path.empty() || !util::file_io::ReadText(path, text)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
     const toml::parse_result document = toml::parse(text);

@@ -30,7 +30,8 @@
 #include <Engine/Scene/World/WorldPartitionManifest.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 #include <array>
@@ -90,12 +91,12 @@ std::string ProfilePath(EditorContext& context,const std::string& input,bool all
     if(value.empty()) {
         return {};
     }
-    auto path=util::FileSystem::PathFromUtf8(value);
+    auto path=util::path_util::FromUtf8(value);
     if(path.is_relative()) {
-        path=util::FileSystem::PathFromUtf8(context.projectRoot)/path;
+        path=util::path_util::FromUtf8(context.projectRoot)/path;
     }
-    std::error_code error;path=std::filesystem::weakly_canonical(path,error);if(error||asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(path.extension())) != asset::AssetKind::Pcg)return {};
-    const auto root=std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.projectRoot)),error);
+    std::error_code error;path=std::filesystem::weakly_canonical(path,error);if(error||asset::ClassifyAssetExtension(util::path_util::ToUtf8(path.extension())) != asset::AssetKind::Pcg)return {};
+    const auto root=std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.projectRoot)),error);
     if(error) {
         return {};
     }
@@ -109,7 +110,7 @@ std::string ProfilePath(EditorContext& context,const std::string& input,bool all
     if(error) {
         return {};
     }
-    return util::FileSystem::PathToUtf8(path);
+    return util::path_util::ToUtf8(path);
 }
 
 bool ReadWorld(const scene::GameObject& object,scene::Transform& out)
@@ -1465,7 +1466,7 @@ struct PcgChange {
 
 bool ReadPlacementBytes(const std::string& path, std::string& bytes)
 {
-    std::ifstream file(util::FileSystem::PathFromUtf8(path), std::ios::binary | std::ios::ate);
+    std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary | std::ios::ate);
     if (!file) {
         return false;
     }
@@ -1520,7 +1521,7 @@ bool MatchesPersistedPlacement(const std::string& path, PcgChange::Persisted& pe
 
 std::string PlacementPathKey(std::string path)
 {
-    path = util::FileSystem::NormalizePathSeparators(std::move(path));
+    path = util::path_util::NormalizePathSeparators(std::move(path));
     for (auto& c : path) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -1872,7 +1873,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             change.beforeMetadata=*owned->metadata;
             change.beforeSignature=owned->signature;
             change.path=owned->path;
-            change.reuse=util::FileSystem::IsChildPathText(change.path,asset::ProjectAssetsDirText(ctx.projectRoot));
+            change.reuse=util::path_util::IsChildPathText(change.path,asset::ProjectAssetsDirText(ctx.projectRoot));
             if (change.reuse) {
                 if (!references) {
                     references = CountPlacementReferences(scene);
@@ -1887,7 +1888,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             change.after=*owned->component;
         }
         if(!change.reuse){const auto file=asset::AssetDatabase::GenerateGuid();const auto folder=asset::AssetDatabase::DeriveGuid(plan.volume->instanceId,"PCG Assets");change.path=ctx.projectRoot+"/Assets/World/PCG/"+folder+"/"+file+".meshinstances";
-            if(util::FileSystem::Exists(util::FileSystem::PathFromUtf8(change.path)))return OpResult::Err("PCG_FILE_CONFLICT","PCG output path already exists without exclusive ownership: "+change.path);}
+            if(util::file_io::Exists(util::path_util::FromUtf8(change.path)))return OpResult::Err("PCG_FILE_CONFLICT","PCG output path already exists without exclusive ownership: "+change.path);}
         changes.push_back(std::move(change));
     }
     if(changes.empty()) {
@@ -1912,7 +1913,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             if(guid.empty()) {
                 return OpResult::Err("META_FAILED","PCG output metadata could not be staged: "+change.path);
             }
-            const auto relative=util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(change.path).lexically_relative(util::FileSystem::PathFromUtf8(ctx.projectRoot)));
+            const auto relative=util::path_util::ToUtf8(util::path_util::FromUtf8(change.path).lexically_relative(util::path_util::FromUtf8(ctx.projectRoot)));
             change.reference="guid:"+guid+"|"+relative;
             const auto* loaded=PlacementAsset(change.path);
             if(!loaded) {
@@ -1965,7 +1966,7 @@ bool SameWorldPcgProfile(EditorContext& context, const std::string& first, const
         return true;
     }
     std::error_code error;
-    return std::filesystem::equivalent(util::FileSystem::PathFromUtf8(path), util::FileSystem::PathFromUtf8(other), error);
+    return std::filesystem::equivalent(util::path_util::FromUtf8(path), util::path_util::FromUtf8(other), error);
 }
 OpResult GenerateWorldPcg(OpContext& context,const OpArgs& args) {return world_pcg_authoring::BakePcg(context,args);}
 
@@ -2209,19 +2210,19 @@ namespace world_pcg_profile_draft {
 bool ReadProfileBytes(const std::string& path, std::string& bytes)
 {
     // The filesystem::path overload is binary; the string overload normalizes CRLF on Windows.
-    std::error_code error;const auto size=std::filesystem::file_size(util::FileSystem::PathFromUtf8(path),error);
+    std::error_code error;const auto size=std::filesystem::file_size(util::path_util::FromUtf8(path),error);
     if(error||size>8*1024*1024) {
         return false;
     }
-    return util::FileSystem::ReadText(util::FileSystem::PathFromUtf8(path), bytes);
+    return util::file_io::ReadText(util::path_util::FromUtf8(path), bytes);
 }
 
 std::string ExistingReference(const std::string& path)
 {
     const auto guid=asset::AssetDatabase::TryGetGuidFromPath(path);
-    const auto relative=util::FileSystem::PathFromUtf8(path).lexically_relative(
-        util::FileSystem::PathFromUtf8(asset::AssetDatabase::ProjectRoot()));
-    const auto hint=util::FileSystem::PathToUtf8(relative);
+    const auto relative=util::path_util::FromUtf8(path).lexically_relative(
+        util::path_util::FromUtf8(asset::AssetDatabase::ProjectRoot()));
+    const auto hint=util::path_util::ToUtf8(relative);
     return guid.empty()?hint:"guid:"+guid+"|"+hint;
 }
 
@@ -2540,7 +2541,7 @@ OpResult SaveWorldPcgProfile(OpContext& context,const OpArgs& args)
         return OpResult::Err("BAD_PROFILE",diagnostic);
     }
     std::string canonical;if(!scene::SerializeWorldPcgProfile(profile,canonical,diagnostic))return OpResult::Err("BAD_PROFILE",diagnostic);
-    std::error_code error;const bool exists=std::filesystem::exists(util::FileSystem::PathFromUtf8(path),error);
+    std::error_code error;const bool exists=std::filesystem::exists(util::path_util::FromUtf8(path),error);
     if(error) {
         return OpResult::Err("IO_FAILED","Cannot inspect the current profile file");
     }

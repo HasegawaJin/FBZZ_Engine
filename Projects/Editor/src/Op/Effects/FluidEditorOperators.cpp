@@ -14,7 +14,9 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cmath>
 #include <filesystem>
 #include <limits>
@@ -32,16 +34,16 @@ std::string ResolveFluid(const EditorContext& ctx, std::string path, bool create
     if (path.empty()) {
         return {};
     }
-    auto file = util::FileSystem::PathFromUtf8(path);
-    const auto root = util::FileSystem::PathFromUtf8(ctx.projectRoot);
+    auto file = util::path_util::FromUtf8(path);
+    const auto root = util::path_util::FromUtf8(ctx.projectRoot);
     if (file.is_relative()) {
         file = root / file;
     }
     std::error_code error; file = std::filesystem::weakly_canonical(file, error);
-    if (error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) != asset::AssetKind::Fluid || (!create && !std::filesystem::is_regular_file(file, error))) {
+    if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::Fluid || (!create && !std::filesystem::is_regular_file(file, error))) {
         return {};
     }
-    if (create && (util::FileSystem::Exists(file) || util::FileSystem::Exists(asset::MetaSidecarPath(file.string())))) {
+    if (create && (util::file_io::Exists(file) || util::file_io::Exists(asset::MetaSidecarPath(file.string())))) {
         return {};
     }
     const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
@@ -49,7 +51,7 @@ std::string ResolveFluid(const EditorContext& ctx, std::string path, bool create
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
         return {};
     }
-    return util::FileSystem::PathToUtf8(file);
+    return util::path_util::ToUtf8(file);
 }
 FluidSelectionKind SelectionKind(const std::string& name)
 {
@@ -202,8 +204,8 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     if (path.empty()) {
                         return OpResult::Err("BAD_PATH", "Assets内の未使用.fluidを指定してください。");
                     }
-                    const auto file = util::FileSystem::PathFromUtf8(path);
-                    if (!util::FileSystem::EnsureDirectory(file.parent_path()) || !util::FileSystem::WriteTextAtomic(path, asset::SerializeFluidRecipe(document.Recipe()))) {
+                    const auto file = util::path_util::FromUtf8(path);
+                    if (!util::dir_util::EnsureDirectory(file.parent_path()) || !util::file_io::WriteTextAtomic(path, asset::SerializeFluidRecipe(document.Recipe()))) {
                         return OpResult::Err("SAVE_FAILED", "コピーを保存できません。");
                     }
                     static_cast<void>(asset::AssetDatabase::GuidFromPath(path));

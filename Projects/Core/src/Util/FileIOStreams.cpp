@@ -1,13 +1,14 @@
-/// @file    FileSystemStreams.cpp
+/// @file    FileIOStreams.cpp
 /// @brief   Win32 パスを使ったテキストとバイナリの入出力。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <sstream>
 
-namespace fbzz::util {
+namespace fbzz::util::file_io {
 
 namespace {
 
@@ -35,7 +36,7 @@ bool WriteStreamText(std::ofstream& stream, const std::string& text)
 
 }
 
-bool FileSystem::ReadText(const std::string& path, std::string& outText)
+bool ReadText(const std::string& path, std::string& outText)
 {
     const std::wstring widePath = StringUtils::ToWide(path);
     if (widePath.empty()) {
@@ -47,7 +48,7 @@ bool FileSystem::ReadText(const std::string& path, std::string& outText)
     return ReadStreamText(stream, outText);
 }
 
-bool FileSystem::WriteText(const std::string& path, const std::string& text)
+bool WriteText(const std::string& path, const std::string& text)
 {
     const std::wstring widePath = StringUtils::ToWide(path);
     if (widePath.empty()) {
@@ -59,34 +60,34 @@ bool FileSystem::WriteText(const std::string& path, const std::string& text)
     return WriteStreamText(stream, text);
 }
 
-bool FileSystem::ReadText(const std::filesystem::path& path, std::string& outText)
+bool ReadText(const std::filesystem::path& path, std::string& outText)
 {
     std::ifstream stream(path, std::ios::binary);
     return ReadStreamText(stream, outText);
 }
 
-bool FileSystem::WriteText(const std::filesystem::path& path, const std::string& text)
+bool WriteText(const std::filesystem::path& path, const std::string& text)
 {
-    if (!EnsureParentDirectory(path)) {
+    if (!dir_util::EnsureParentDirectory(path)) {
         return false;
     }
     std::ofstream stream(path, std::ios::binary);
     return WriteStreamText(stream, text);
 }
 
-std::ofstream FileSystem::OpenBinaryWriter(const std::filesystem::path& path)
+std::ofstream OpenBinaryWriter(const std::filesystem::path& path)
 {
-    if (!EnsureParentDirectory(path)) {
+    if (!dir_util::EnsureParentDirectory(path)) {
         return {};
     }
     return std::ofstream(path, std::ios::binary);
 }
 
-bool FileSystem::ReadBinary(const std::filesystem::path& path, std::vector<uint8_t>& outBytes)
+bool ReadBinary(const std::filesystem::path& path, std::vector<uint8_t>& outBytes)
 {
     outBytes.clear();
 
-    // バイナリアセットの読み込み経路を FileSystem に集約し、Hub/Editor/Engine で
+    // バイナリアセットの読み込み経路を file_io に集約し、Hub/Editor/Engine で
     // Windows の wchar_t パス対応と失敗時 bool 戻り値の方針を揃える。
     std::ifstream stream(path, std::ios::binary | std::ios::ate);
     if (!stream.is_open()) {
@@ -109,7 +110,7 @@ bool FileSystem::ReadBinary(const std::filesystem::path& path, std::vector<uint8
     return true;
 }
 
-bool FileSystem::WriteBinary(const std::filesystem::path& path, const void* data, size_t byteCount)
+bool WriteBinary(const std::filesystem::path& path, const void* data, size_t byteCount)
 {
     if (!data && byteCount > 0) {
         return false;
@@ -122,4 +123,4 @@ bool FileSystem::WriteBinary(const std::filesystem::path& path, const void* data
     return stream.good();
 }
 
-}
+} // namespace fbzz::util::file_io

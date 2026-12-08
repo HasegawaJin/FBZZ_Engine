@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include <Engine/Asset/Material/FiberPaintAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <atomic>
 #include <charconv>
@@ -36,7 +38,7 @@ bool LoadFiberPaintAssetFromFile(std::string_view path, FiberPaintAsset& out)
 {
     std::string text;
     const std::string filename(path);
-    if (!util::FileSystem::ReadText(filename,text)) {
+    if (!util::file_io::ReadText(filename,text)) {
         return false;
     }
     const auto parsed = toml::parse(text,filename);
@@ -95,7 +97,7 @@ bool SaveFiberPaintAssetToFile(std::string_view path, const FiberPaintAsset& ass
     std::ostringstream text;
     text << table;
     const std::string filename(path);
-    return util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(filename))
-        && util::FileSystem::WriteTextAtomic(filename,text.str());
+    return util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(filename))
+        && util::file_io::WriteTextAtomic(filename,text.str());
 }
 } // namespace fbzz::asset

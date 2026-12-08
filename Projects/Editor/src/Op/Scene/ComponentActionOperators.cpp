@@ -14,7 +14,9 @@
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 namespace fbzz::editor {
@@ -143,21 +145,21 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             if (ctx.projectRoot.empty()) {
                 return OpResult::Err("NO_PROJECT", "プロジェクトがありません。");
             }
-            const auto root = util::FileSystem::PathFromUtf8(ctx.projectRoot);
-            auto file = util::FileSystem::PathFromUtf8(args.GetString("path"));
+            const auto root = util::path_util::FromUtf8(ctx.projectRoot);
+            auto file = util::path_util::FromUtf8(args.GetString("path"));
             if (file.is_relative()) {
                 file = root / file;
             }
             std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = file.lexically_relative(assets);
-            if (error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) != asset::AssetKind::AnimatorController || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
-                || util::FileSystem::Exists(file) || util::FileSystem::Exists(asset::MetaSidecarPath(file.string()))) {
+            if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::AnimatorController || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
+                || util::file_io::Exists(file) || util::file_io::Exists(asset::MetaSidecarPath(file.string()))) {
                 return OpResult::Err("BAD_PATH", "Assets内の未使用.animcontrollerを指定してください。");
             }
-            if (!util::FileSystem::EnsureDirectory(file.parent_path())) {
+            if (!util::dir_util::EnsureDirectory(file.parent_path())) {
                 return OpResult::Err("SAVE_FAILED", "フォルダを作成できません。");
             }
-            const auto output = util::FileSystem::PathToUtf8(file);
+            const auto output = util::path_util::ToUtf8(file);
             const auto controller = asset::MakeAnimatorControllerAsset(*animator);
             if (!asset::SaveAnimatorControllerAsset(output, controller)) {
                 return OpResult::Err("SAVE_FAILED", "Controllerを保存できません。");

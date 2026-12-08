@@ -14,7 +14,8 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -58,7 +59,7 @@ void PrefabEditSession::Enter(EditorContext& ctx, const std::string& assetRelPat
     }
 
     const std::string diskPath = ToProjectAssetDiskPath(ctx.projectRoot, assetRelPath);
-    if (!util::FileSystem::Exists(diskPath)) {
+    if (!util::file_io::Exists(diskPath)) {
         FBZZ_LOG_ERROR("Prefab edit: asset not found: %s", diskPath.c_str());
         return;
     }
@@ -268,7 +269,7 @@ void PrefabEditSession::ProcessRequests(EditorContext& ctx)
     if (ctx.requests.Take<request::ClosePrefabEdit>()) {
         // 未保存の変更があるなら黙って捨てない。「戻る」だけで作業が消えるのは取り返しがつかない。
         if (ctx.prefabEditDirty) {
-            const std::string name = util::FileSystem::GetFilename(ctx.prefabEditPath);
+            const std::string name = util::path_util::GetFilename(ctx.prefabEditPath);
             ModalDialog::OpenUnsavedChanges(
                 "Close Prefab",
                 "The prefab '" + name + "' has unsaved changes.",
@@ -295,7 +296,7 @@ void PrefabEditSession::DrawBar(EditorContext& ctx)
 
     // 編集モードは「今どのシーンを触っているか」の認識が最も狂いやすい。
     // 画面上部の帯で対象と戻り道を常時明示する (Unity のパンくずと同じ役割)。
-    const std::string name = util::FileSystem::GetFilename(ctx.prefabEditPath);
+    const std::string name = util::path_util::GetFilename(ctx.prefabEditPath);
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::Color(ThemeColor::AccentSoft));
     ImGui::BeginChild("##prefab_edit_bar", { 0.0f, ImGui::GetFrameHeight() + 8.0f }, false);

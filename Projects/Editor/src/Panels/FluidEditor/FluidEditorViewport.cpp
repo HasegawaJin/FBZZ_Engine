@@ -15,7 +15,8 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -278,7 +279,7 @@ void FluidViewportScanBakedAtlas(State& state, FluidViewportBakedAtlas& baked)
     }
 
     const std::string stem =
-        util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(fluidPath).replace_extension());
+        util::path_util::ToUtf8(util::path_util::FromUtf8(fluidPath).replace_extension());
 
     struct Candidate {
         std::string path;
@@ -295,7 +296,7 @@ void FluidViewportScanBakedAtlas(State& state, FluidViewportBakedAtlas& baked)
     candidates.push_back({ stem + "_Flipbook.png", false });
     candidates.push_back({ stem + "_Flipbook.dds", false });
     for (const Candidate& candidate : candidates) {
-        if (!util::FileSystem::Exists(candidate.path)) {
+        if (!util::file_io::Exists(candidate.path)) {
             continue;
         }
         baked.atlasPath = candidate.path;
@@ -307,7 +308,7 @@ void FluidViewportScanBakedAtlas(State& state, FluidViewportBakedAtlas& baked)
         return;
     }
     baked.atlasAssetPath = NormalizeAssetPath(baked.atlasPath);
-    baked.stamp = util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(baked.atlasPath));
+    baked.stamp = util::file_io::LastWriteTime(util::path_util::FromUtf8(baked.atlasPath));
 
     // 焼いたときの値はディスクの .fluid から読む。編集中のレシピは «焼いた後に変えたぶん» だけずれており、
     // そのずれこそ並置で見たいもの。
@@ -325,7 +326,7 @@ void FluidViewportScanBakedAtlas(State& state, FluidViewportBakedAtlas& baked)
     // 隣の .mat は «焼いた結果そのもの» を持っている (Baked タブと同じ読み方)。
     const std::string materialPath = SiblingMaterialPath(fluidPath);
     asset::MaterialAssetAuthoring material;
-    if (materialPath.empty() || !util::FileSystem::Exists(materialPath)
+    if (materialPath.empty() || !util::file_io::Exists(materialPath)
         || !asset::LoadMaterialAssetFromFile(materialPath, material)) {
         return;
     }
@@ -352,8 +353,8 @@ FluidViewportBakedAtlas& FluidViewportRefreshBakedAtlas(EditorContext& ctx, Stat
         if (baked.pollTimer >= kFluidCompareRescanInterval) {
             baked.pollTimer = 0.0f;
             // まだ焼かれていない間も見直す。焼けた瞬間に並びたい。
-            rescan = !baked.found || !util::FileSystem::Exists(baked.atlasPath)
-                  || util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(baked.atlasPath))
+            rescan = !baked.found || !util::file_io::Exists(baked.atlasPath)
+                  || util::file_io::LastWriteTime(util::path_util::FromUtf8(baked.atlasPath))
                          != baked.stamp;
         }
     }

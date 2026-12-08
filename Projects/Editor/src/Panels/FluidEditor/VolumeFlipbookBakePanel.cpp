@@ -19,7 +19,7 @@
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -176,7 +176,7 @@ std::string DescribeFrameRange(const std::vector<std::uint8_t>& issues, std::uin
 
 std::string StemOf(const std::string& path)
 {
-    return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).stem());
+    return util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
 }
 
 } // namespace

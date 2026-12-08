@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include "../../../../Engine/src/Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Graphics/Features/Geometry/Lighting/SkyResources.hpp>
 #include <Graphics/Features/Geometry/Lighting/ShadowResources.hpp>
@@ -759,7 +759,7 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceCamerasSampleIndependentMovingViewsAnd
 {
     const auto materialPath = m_assets.File("OpticalGlass.mat").generic_string();
     const auto shaderPath = (std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT) / "Material/Surface/Unlit.hlsl").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(materialPath, "version=1\nshader='" + shaderPath
+    ASSERT_TRUE(util::file_io::WriteText(materialPath, "version=1\nshader='" + shaderPath
         + "'\n[params]\nalbedo=[1.0,1.0,1.0,1.0]\nreceiveLighting=0\n"));
     scene::Scene world;
     const std::array<scene::EntityID, 2> eyes{world.CreateGameObject("Left").GetID(), world.CreateGameObject("Right").GetID()};

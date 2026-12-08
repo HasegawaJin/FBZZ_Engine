@@ -17,7 +17,9 @@
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -31,7 +33,9 @@
 namespace fbzz::editor {
 namespace {
 namespace fs = std::filesystem;
-using util::FileSystem;
+namespace dir_util = util::dir_util;
+namespace file_io = util::file_io;
+namespace path_util = util::path_util;
 
 struct AssetKind { const char* name; const char* extension; };
 constexpr AssetKind KINDS[] = {{"folder", ""}, {"scene", ".scene"}, {"material", ".mat"}, {"vector_field", ".png"},
@@ -48,16 +52,16 @@ std::string ResolvePath(EditorContext& ctx, const std::string& input, bool missi
     if (resolved.empty()) {
         return {};
     }
-    auto path = util::FileSystem::PathFromUtf8(resolved);
+    auto path = util::path_util::FromUtf8(resolved);
     if (path.is_relative()) {
-        path = util::FileSystem::PathFromUtf8(ctx.projectRoot) / path;
+        path = util::path_util::FromUtf8(ctx.projectRoot) / path;
     }
     std::error_code error;
     path = std::filesystem::weakly_canonical(path, error);
     if (error || path.extension() == ".meta") {
         return {};
     }
-    const auto root = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(ctx.projectRoot) / (baked ? "Library/Baked" : asset::ASSETS_DIRECTORY_NAME), error);
+    const auto root = std::filesystem::weakly_canonical(util::path_util::FromUtf8(ctx.projectRoot) / (baked ? "Library/Baked" : asset::ASSETS_DIRECTORY_NAME), error);
     if (error) {
         return {};
     }
@@ -72,12 +76,12 @@ std::string ResolvePath(EditorContext& ctx, const std::string& input, bool missi
         || std::filesystem::exists(asset::MetaSidecarPath(path.string()), error))) {
         return {};
     }
-    return error ? std::string{} : util::FileSystem::PathToUtf8(path);
+    return error ? std::string{} : util::path_util::ToUtf8(path);
 }
 bool HasDirtyAssets(const std::string& path)
 {
     for (const auto& entry : AssetDirtyRegistry::GetAll())
-        if (util::FileSystem::SamePathText(path, entry.path) || util::FileSystem::IsChildPathText(entry.path, path)) {
+        if (util::path_util::SamePathText(path, entry.path) || util::path_util::IsChildPathText(entry.path, path)) {
             return true;
         }
     return false;
@@ -136,7 +140,7 @@ fs::path ResolveBatchPath(const fs::path& project, std::string input, bool isSou
         return {};
     }
     if (isSource && asset::AssetDatabase::IsGuidRef(input)) {
-        const auto indexed = FileSystem::PathFromUtf8(asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(input)));
+        const auto indexed = path_util::FromUtf8(asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(input)));
         if (indexed.empty()) {
             return {};
         }
@@ -145,14 +149,14 @@ fs::path ResolveBatchPath(const fs::path& project, std::string input, bool isSou
         if (error) {
             return {};
         }
-        input = FileSystem::PathToUtf8(relative);
+        input = path_util::ToUtf8(relative);
     }
 
     if (input.find_first_of(":*?\"<>|") != std::string::npos ||
         std::any_of(input.begin(), input.end(), [](unsigned char value) { return value < 32; })) {
         return {};
     }
-    const auto relative = FileSystem::PathFromUtf8(input);
+    const auto relative = path_util::FromUtf8(input);
     if (relative.has_root_path() || !relative.has_filename() || relative.parent_path().empty() ||
         !SameFilePath(*relative.begin(), asset::ASSETS_DIRECTORY_NAME)) {
         return {};
@@ -229,7 +233,7 @@ bool ReadMoveSnapshot(ReviewedAssetMove& move)
     if (indexed.empty()) {
         return false;
     }
-    const auto owner = fs::weakly_canonical(FileSystem::PathFromUtf8(indexed), error);
+    const auto owner = fs::weakly_canonical(path_util::FromUtf8(indexed), error);
     return !error && SameFilePath(owner, move.source);
 }
 
@@ -243,13 +247,13 @@ OpResult BuildMoveReview(EditorContext& ctx, const OpData* request, AssetMoveRev
     }
 
     std::error_code error;
-    review.project = fs::canonical(FileSystem::PathFromUtf8(ctx.projectRoot), error);
+    review.project = fs::canonical(path_util::FromUtf8(ctx.projectRoot), error);
     if (error) {
         return OpResult::Err("BAD_PATH", "Cannot open the project directory.");
     }
     fs::path openScene;
     if (!ctx.currentScenePath.empty()) {
-        const auto current = FileSystem::PathFromUtf8(ctx.currentScenePath);
+        const auto current = path_util::FromUtf8(ctx.currentScenePath);
         openScene = fs::weakly_canonical(current.is_absolute() ? current : review.project / current, error);
         if (error) {
             return OpResult::Err("BAD_PATH", "Cannot resolve the open scene.");
@@ -270,8 +274,8 @@ OpResult BuildMoveReview(EditorContext& ctx, const OpData* request, AssetMoveRev
             !SameFilePath(move.source.extension(), move.destination.extension()))
             return OpResult::Err("BAD_PATH", "Use paths under Assets with existing parent folders and the same extension: " +
                 source->AsString() + " -> " + destination->AsString());
-        const auto sourceName = FileSystem::PathToUtf8(move.source);
-        if (!asset::AssetDatabase::ShouldHaveMeta(util::StringUtils::ToLowerCopy(FileSystem::PathToUtf8(move.source.filename()))) ||
+        const auto sourceName = path_util::ToUtf8(move.source);
+        if (!asset::AssetDatabase::ShouldHaveMeta(util::StringUtils::ToLowerCopy(path_util::ToUtf8(move.source.filename()))) ||
             asset::IsModelSourcePath(sourceName) || SameFilePath(move.source, openScene)) {
             return OpResult::Err("UNSUPPORTED_ASSET", "Use a registered asset file outside the open scene and model import pipeline: " + source->AsString());
         }
@@ -298,7 +302,7 @@ OpResult BuildMoveReview(EditorContext& ctx, const OpData* request, AssetMoveRev
 OpData MoveReviewData(const AssetMoveReview& review)
 {
     const auto relative = [&review](const fs::path& path) {
-        return FileSystem::PathToUtf8(path.lexically_relative(review.project));
+        return path_util::ToUtf8(path.lexically_relative(review.project));
     };
     OpData moves = OpData::MakeArray();
     for (const auto& move : review.moves) {
@@ -328,18 +332,18 @@ OpResult ApplyMoveReview(EditorContext& ctx, const AssetMoveReview& review)
     if (result.systemError != 0) {
         std::string message = "Move failed after " + std::to_string(result.movedCount / 2) + " prior pair(s). ";
         message += result.unrestored.empty() ? "All moved files were restored. " : "Some files could not be restored. ";
-        message += "Failed file: " + FileSystem::PathToUtf8(files[result.movedCount].source) +
+        message += "Failed file: " + path_util::ToUtf8(files[result.movedCount].source) +
             " (Windows error " + std::to_string(result.systemError) + ").";
         for (const auto index : result.unrestored) {
-            message += " Restore " + FileSystem::PathToUtf8(files[index].destination) +
-                " to " + FileSystem::PathToUtf8(files[index].source) + ".";
+            message += " Restore " + path_util::ToUtf8(files[index].destination) +
+                " to " + path_util::ToUtf8(files[index].source) + ".";
         }
         ctx.requests.Post(request::RefreshAssetBrowser{});
         return OpResult::Err(result.unrestored.empty() ? "MOVE_FAILED" : "ROLLBACK_INCOMPLETE", std::move(message));
     }
 
     for (const auto& move : review.moves) {
-        asset::AssetDatabase::OnAssetMoved(FileSystem::PathToUtf8(move.source), FileSystem::PathToUtf8(move.destination));
+        asset::AssetDatabase::OnAssetMoved(path_util::ToUtf8(move.source), path_util::ToUtf8(move.destination));
     }
     asset::AssetManager::FlushFailed();
     ctx.requests.Post(request::RefreshAssetBrowser{});
@@ -471,9 +475,9 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
                 type = ScriptCodeGen::HlslKind::ComputeCS;
             }
             const std::string directory = context.ctx.projectRoot + "/Assets/Shaders";
-            const auto root = util::FileSystem::PathFromUtf8(context.ctx.projectRoot);
+            const auto root = util::path_util::FromUtf8(context.ctx.projectRoot);
             std::error_code error;
-            const auto destination = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(directory), error);
+            const auto destination = std::filesystem::weakly_canonical(util::path_util::FromUtf8(directory), error);
             const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = destination.lexically_relative(assets);
             if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
@@ -483,7 +487,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             const auto candidate = std::filesystem::weakly_canonical(destination / subdirectory / (name + (kind == "compute" ? ".cs.hlsl" : ".hlsl")), error);
             const auto outputRelative = candidate.lexically_relative(assets);
             if (error || outputRelative.empty() || outputRelative.is_absolute() || *outputRelative.begin() == ".."
-                || util::FileSystem::Exists(asset::MetaSidecarPath(candidate.string()))) {
+                || util::file_io::Exists(asset::MetaSidecarPath(candidate.string()))) {
                 return OpResult::Err("BAD_PATH", "出力先と既存metaを確認してください。");
             }
             const auto path = ScriptCodeGen::CreateHlsl(name, directory, type);
@@ -552,7 +556,7 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             std::string destination;
             if (name == "create") {
                 const std::string kind = args.GetString("kind");
-                const std::string extension = util::StringUtils::ToLower(util::FileSystem::GetExtension(source));
+                const std::string extension = util::StringUtils::ToLower(util::path_util::GetExtension(source));
                 for (const auto& entry : KINDS) if (kind == entry.name && extension != entry.extension && kind != "folder")
                     return OpResult::Err("BAD_PATH", "kindと拡張子が一致しません。");
                 if (!CreateEditorAsset(kind, source, args.GetString("preset"))) {
@@ -567,23 +571,23 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
                 return OpResult::Data(std::move(data));
             } else {
                 std::string requested = args.GetString("destination");
-                const bool directory = util::FileSystem::IsDirectory(source);
+                const bool directory = util::dir_util::IsDirectory(source);
                 if (name == "rename") {
                     const std::string stem = args.GetString("name");
                     if (stem.empty() || stem == "." || stem == ".." || stem.find_first_of("/\\:*?\"<>|") != std::string::npos) {
                         return OpResult::Err("BAD_ARG", "名前が不正です。");
                     }
-                    const auto original = util::FileSystem::PathFromUtf8(source);
-                    requested = util::FileSystem::PathToUtf8(original.parent_path() / util::FileSystem::PathFromUtf8(stem + (directory ? "" : util::FileSystem::PathToUtf8(original.extension()))));
+                    const auto original = util::path_util::FromUtf8(source);
+                    requested = util::path_util::ToUtf8(original.parent_path() / util::path_util::FromUtf8(stem + (directory ? "" : util::path_util::ToUtf8(original.extension()))));
                 } else if (name == "duplicate" && requested.empty()) {
                     requested = UniqueDuplicatePath(source, directory);
                 }
                 destination = ResolvePath(ctx, requested, true);
-                if (destination.empty() || (directory && util::FileSystem::IsChildPathText(destination, source))) {
+                if (destination.empty() || (directory && util::path_util::IsChildPathText(destination, source))) {
                     return OpResult::Err("BAD_PATH", "出力先が不正、存在済み、または元フォルダ内です。");
                 }
                 if (name == "move" || name == "rename") {
-                    if (!directory && util::FileSystem::PathFromUtf8(source).extension() != util::FileSystem::PathFromUtf8(destination).extension()) {
+                    if (!directory && util::path_util::FromUtf8(source).extension() != util::path_util::FromUtf8(destination).extension()) {
                         return OpResult::Err("BAD_PATH", "移動でアセット形式は変更できません。");
                     }
                     if (!MoveAssetWithSidecar(source, destination)) {

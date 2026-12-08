@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -73,11 +73,11 @@ public:
     [[nodiscard]] std::vector<std::string> KeysAffectedBy(const std::string& changedPath) const
     {
         std::vector<std::string> affected;
-        const std::string normalized = util::FileSystem::NormalizePathSeparators(changedPath);
+        const std::string normalized = util::path_util::NormalizePathSeparators(changedPath);
         for (const auto& [key, serial] : m_serials) {
-            const std::string candidate = util::FileSystem::NormalizePathSeparators(key);
-            if (util::FileSystem::SamePathText(candidate, normalized) ||
-                util::FileSystem::IsChildPathText(candidate, normalized) ||
+            const std::string candidate = util::path_util::NormalizePathSeparators(key);
+            if (util::path_util::SamePathText(candidate, normalized) ||
+                util::path_util::IsChildPathText(candidate, normalized) ||
                 candidate.starts_with(normalized + "::")) {
                 affected.push_back(key);
             }

@@ -40,7 +40,7 @@ Physics    Fluid          ← 兄弟。互いを知らない
 
 - `IRenderer` / `ComputeCall` / `ResourceManager` / `ResourceHandle` — 実行は Engine
 - `AssetManager` / `AssetDatabase` / `TextureAsset` — 読み込みは Engine
-- `IReflector` / TOML / `FileSystem` / `Logger` — **Fluid はファイル形式を知らない。** 失敗は `bool` で返す (Physics と同じ)
+- `IReflector` / TOML / `file_io` (`Core/Util/FileIO.hpp`) / `Logger` — **Fluid はファイル形式を知らない。** 失敗は `bool` で返す (Physics と同じ)
 - `RigidBody` / `Collider` — 結合は Physics。Fluid は「体」を知らない
 - `Scene` / `GameObject` / `Transform`
 
@@ -67,7 +67,7 @@ HLSL (`ParticleNoise.hlsli`) との一対一の契約はそのまま。
 **2. `FluidRecipe` を割る。** ヘッダーの struct 群 (`FluidKind` / 形 / `FluidSource` / `FluidForce` / `FluidCollider` /
 `FluidGasSettings` / `FluidLiquidSettings` / `FluidRenderSettings` / `FluidOutputSettings` / `FluidRecipe`) と
 `ResolveGasResolution` は Math しか見ないので Fluid へ。`.cpp` の TOML 読み書き・`ReflectFluidRecipe`・
-プリセット (`FluidPreset` / `MakeFluidPreset` / `FluidPresetName`) は `IReflector` と `FileSystem` に依存するので
+プリセット (`FluidPreset` / `MakeFluidPreset` / `FluidPresetName`) は `IReflector` と `file_io` に依存するので
 Engine に `FluidRecipeCodec` として残す。**設定型とファイル形式を分ける**、それだけ。
 
 **3. `SourceMask` と `VectorField` の向きを逆にする。** 今は Fluid 側の演算子評価が「画像を読むマスク」を include し、

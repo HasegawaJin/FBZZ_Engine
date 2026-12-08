@@ -8,7 +8,8 @@
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include "../../../../Editor/src/Op/Asset/ProjectFileResolve.hpp"
 #include <filesystem>
 #include <memory>
@@ -22,7 +23,7 @@ protected:
     {
         EditorFixture::SetUp();
         Context().projectRoot = ProjectRoot().generic_string();
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scenes")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scenes")));
     }
 
     bool Resolve(const std::string& requested, std::filesystem::path& path, std::string& relative)
@@ -73,7 +74,7 @@ TEST_F(EditorProjectFileTest, ResolvesMissingParentDirectoriesWithoutCreatingThe
 TEST_F(EditorProjectFileTest, ResolvesExistingOutputAndNormalizesInternalDotDot)
 {
     const std::string requested = "Assets/Scenes/Existing.scene";
-    ASSERT_TRUE(util::FileSystem::WriteText(File(requested), "existing scene"));
+    ASSERT_TRUE(util::file_io::WriteText(File(requested), "existing scene"));
     std::filesystem::path path;
     std::string relative;
     ASSERT_TRUE(Resolve(requested, path, relative));

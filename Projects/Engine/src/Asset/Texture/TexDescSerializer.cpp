@@ -6,7 +6,8 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <toml++/toml.hpp>
@@ -193,8 +194,8 @@ void PrepareSettingsForSave(TextureImportSettings& s, const std::string& sourceP
     }
     if (s.sprites.empty()) {
         SpriteRect sprite;
-        sprite.name = util::FileSystem::PathToUtf8(
-            util::FileSystem::PathFromUtf8(sourcePath).stem());
+        sprite.name = util::path_util::ToUtf8(
+            util::path_util::FromUtf8(sourcePath).stem());
         if (sprite.name.empty()) {
             sprite.name = "Sprite";
         }
@@ -250,7 +251,7 @@ bool TexDescSerializer::Save(const TextureAsset& asset, const std::string& absPa
     toml::table root;
     std::string spriteIdentity = absPath;
     std::string existing;
-    if (util::FileSystem::ReadText(absPath, existing)) {
+    if (util::file_io::ReadText(absPath, existing)) {
         std::istringstream iss(existing);
         const auto parsed = toml::parse(iss);
         if (parsed) {
@@ -283,7 +284,7 @@ bool TexDescSerializer::Save(const TextureAsset& asset, const std::string& absPa
 bool TexDescSerializer::Load(const std::string& absPath, TextureAsset& outAsset) const
 {
     std::string text;
-    if (!util::FileSystem::ReadText(absPath, text)) {
+    if (!util::file_io::ReadText(absPath, text)) {
         FBZZ_LOG_WARN("TexDescSerializer: cannot read [%s]", absPath.c_str());
         return false;
     }
@@ -343,7 +344,7 @@ bool TexDescSerializer::ResolveSourcePath(
     outSourcePath = inputPath.substr(0, inputPath.size() - std::string_view(META_EXTENSION).size());
 
     // メタの入れ子 ("Foo.meta.meta") や拡張子なしは不正。元画像拡張子が再び .meta なら失敗させる。
-    const std::string sourceExtension = util::FileSystem::GetExtension(outSourcePath);
+    const std::string sourceExtension = util::path_util::GetExtension(outSourcePath);
     if (sourceExtension.empty() || IsMetaSidecarPath(outSourcePath)) {
         FBZZ_LOG_ERROR("TexDescSerializer: invalid .meta source path [%s]", inputPath.c_str());
         outSourcePath.clear();

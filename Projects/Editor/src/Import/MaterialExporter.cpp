@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #include <Editor/Import/MaterialExporter.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <DirectXTex.h>
 #include <wincodec.h>
@@ -90,8 +92,8 @@ std::string DumpEmbeddedAsPng(const aiTexture* texture,
                               const std::string& texturesDir)
 {
     // 元名を残すことで normal/roughness 等の型推定を維持し、index で同名衝突を避ける。
-    std::string fileStem = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(texture->mFilename.C_Str()).stem());
+    std::string fileStem = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(texture->mFilename.C_Str()).stem());
     if (fileStem.empty()) {
         fileStem = "embedded";
     }
@@ -103,8 +105,8 @@ std::string DumpEmbeddedAsPng(const aiTexture* texture,
     }
     const std::string filename =
         fileStem + "_" + std::to_string(textureIndex) + ".png";
-    const std::filesystem::path outPath = util::FileSystem::PathFromUtf8(texturesDir) / filename;
-    if (util::FileSystem::Exists(outPath)) {
+    const std::filesystem::path outPath = util::path_util::FromUtf8(texturesDir) / filename;
+    if (util::file_io::Exists(outPath)) {
         return filename;
     }
 
@@ -148,7 +150,7 @@ std::string DumpEmbeddedAsPng(const aiTexture* texture,
 
     // textures/ の作成はここまで遅延させる。先に掘ると、埋め込みテクスチャが無い/デコード失敗の
     // FBX でも空フォルダだけが残るため、書き出す直前に親を用意する。
-    if (!util::FileSystem::EnsureParentDirectory(outPath)) {
+    if (!util::dir_util::EnsureParentDirectory(outPath)) {
         return {};
     }
 
@@ -167,7 +169,7 @@ std::string ResolveTexture(const aiScene* scene,
                             const std::string& texturesDir)
 {
     // ここで texturesDir を掘らない。参照が解決できなければ空フォルダだけが残るため、書き出しを行う
-    // DumpEmbeddedAsPng と FileSystem::CopyFile 側で書き込み直前に親ディレクトリを作る。
+    // DumpEmbeddedAsPng と file_io::CopyFile 側で書き込み直前に親ディレクトリを作る。
 
     // Assimp は埋め込みを "*0" または元ファイル名で返すため、両形式を公式 API で解決する。
     const auto [embedded, embeddedIndex] = scene->GetEmbeddedTextureAndIndex(rawPath.c_str());
@@ -176,21 +178,21 @@ std::string ResolveTexture(const aiScene* scene,
     }
 
     // 外部ファイル → texturesDir にコピー
-    fs::path srcPath = util::FileSystem::PathFromUtf8(rawPath);
+    fs::path srcPath = util::path_util::FromUtf8(rawPath);
     if (srcPath.is_relative()) {
-        srcPath = util::FileSystem::PathFromUtf8(fbxDir) / srcPath;
+        srcPath = util::path_util::FromUtf8(fbxDir) / srcPath;
     }
-    if (!util::FileSystem::Exists(srcPath)) {
+    if (!util::file_io::Exists(srcPath)) {
         // DCC が絶対パスを書いた FBX では原本の場所を再現できない。実体は FBX の隣か、
         // FBX SDK が埋め込みメディアを展開した `"<FBX名>.fbm/"` のどちらかに残っている。
-        const fs::path fbxFsDir = util::FileSystem::PathFromUtf8(fbxDir);
+        const fs::path fbxFsDir = util::path_util::FromUtf8(fbxDir);
         const fs::path candidates[] = {
             fbxFsDir / srcPath.filename(),
-            fbxFsDir / util::FileSystem::PathFromUtf8(fbxBaseName + ".fbm") / srcPath.filename(),
+            fbxFsDir / util::path_util::FromUtf8(fbxBaseName + ".fbm") / srcPath.filename(),
         };
         bool resolved = false;
         for (const fs::path& candidate : candidates) {
-            if (!util::FileSystem::Exists(candidate)) {
+            if (!util::file_io::Exists(candidate)) {
                 continue;
             }
             srcPath  = candidate;
@@ -202,12 +204,12 @@ std::string ResolveTexture(const aiScene* scene,
         }
     }
 
-    const std::string filename = util::FileSystem::PathToUtf8(srcPath.filename());
-    const fs::path dest = util::FileSystem::PathFromUtf8(texturesDir) / srcPath.filename();
-    if (util::FileSystem::Exists(dest)) {
+    const std::string filename = util::path_util::ToUtf8(srcPath.filename());
+    const fs::path dest = util::path_util::FromUtf8(texturesDir) / srcPath.filename();
+    if (util::file_io::Exists(dest)) {
         return filename;
     }
-    return util::FileSystem::CopyFile(srcPath, dest) ? filename : std::string{};
+    return util::file_io::CopyFile(srcPath, dest) ? filename : std::string{};
 }
 
 } // namespace
@@ -285,7 +287,7 @@ bool MaterialExporter::Export(const aiMaterial* material,
 
     std::ostringstream out;
     out << tbl << '\n';
-    if (!util::FileSystem::WriteText(util::FileSystem::PathFromUtf8(outputPath), out.str())) {
+    if (!util::file_io::WriteText(util::path_util::FromUtf8(outputPath), out.str())) {
         return false;
     }
     return true;

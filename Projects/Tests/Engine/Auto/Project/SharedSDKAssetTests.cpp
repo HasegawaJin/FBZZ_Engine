@@ -9,7 +9,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Scene/Geometry/MeshResolver.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/ShaderDependencyTracker.hpp>
 #include <Graphics/RHI/Shaders/ShaderPathResolver.hpp>
@@ -56,8 +56,8 @@ TEST_F(SharedSDKAssetTest, LoadsSharedObjWithoutProjectCopyOrBakedContainer)
     const std::string meta = "[meta]\nguid = '" + guid + "'\n";
     const std::string obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
     std::filesystem::create_directories(shared.parent_path());
-    ASSERT_TRUE(util::FileSystem::WriteText(shared, obj));
-    ASSERT_TRUE(util::FileSystem::WriteText(shared.string() + ".meta", meta));
+    ASSERT_TRUE(util::file_io::WriteText(shared, obj));
+    ASSERT_TRUE(util::file_io::WriteText(shared.string() + ".meta", meta));
     asset::AssetDatabase::Init(m_temp.File("Project/Assets").generic_string(),
         m_temp.File("SDK/Assets").generic_string());
     const auto handle = asset::AssetManager::Load<asset::ModelAsset>("guid:" + guid);
@@ -80,7 +80,7 @@ TEST_F(SharedSDKAssetTest, LoadsSharedObjWithoutProjectCopyOrBakedContainer)
     EXPECT_FALSE(std::filesystem::exists(m_temp.File("Project/Assets/Models/Triangle.obj")));
     EXPECT_FALSE(std::filesystem::exists(m_temp.File("Project/Library/Baked") / guid));
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(shared.string() + ".meta", saved));
+    ASSERT_TRUE(util::file_io::ReadText(shared.string() + ".meta", saved));
     EXPECT_EQ(saved, meta);
 }
 
@@ -97,7 +97,7 @@ TEST_F(SharedSDKAssetTest, SourceGltfPreservesMeterGeometryAndBakedNodeTranslati
         "nodes":[{"mesh":0,"translation":[0,2,0]}],
         "scenes":[{"nodes":[0]}],"scene":0
     })";
-    ASSERT_TRUE(util::FileSystem::WriteText(source, text));
+    ASSERT_TRUE(util::file_io::WriteText(source, text));
     const auto handle = asset::AssetManager::Load<asset::ModelAsset>(source.generic_string());
     const auto* model = asset::AssetManager::Get(handle);
     ASSERT_NE(model, nullptr);
@@ -119,9 +119,9 @@ TEST_F(SharedSDKAssetTest, SharedIncludesRemainCacheableAndTrackSdkChanges)
     const auto binary = m_temp.File("Surface.cso");
     std::filesystem::create_directories(source.parent_path());
     std::filesystem::create_directories(include.parent_path());
-    ASSERT_TRUE(util::FileSystem::WriteText(source, "#include \"Common/Shared.hlsli\"\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(include, "float Value = 1;\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(binary, "compiled"));
+    ASSERT_TRUE(util::file_io::WriteText(source, "#include \"Common/Shared.hlsli\"\n"));
+    ASSERT_TRUE(util::file_io::WriteText(include, "float Value = 1;\n"));
+    ASSERT_TRUE(util::file_io::WriteText(binary, "compiled"));
     renderer::SetShaderPathResolver(&ResolveSharedShader);
     const auto timestamp = std::filesystem::file_time_type{} + std::chrono::hours(24);
     std::filesystem::last_write_time(source, timestamp);

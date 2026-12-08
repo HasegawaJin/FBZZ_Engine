@@ -1,9 +1,11 @@
-/// @file    FileSystemAtomicWrite.cpp
+/// @file    FileIOAtomicWrite.cpp
 /// @brief   一時ファイルへの書き込みと同一ディレクトリ内での公開。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/AtomicFileReplace.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -172,19 +174,21 @@ std::error_code ReplaceFileAtomic(const std::filesystem::path& temporaryPath, co
     return {static_cast<int>(statusCode), std::system_category()};
 }
 
-bool FileSystem::WriteTextAtomic(const std::string& path, const std::string& text)
+namespace file_io {
+
+bool WriteTextAtomic(const std::string& path, const std::string& text)
 {
-    return WriteBinaryAtomic(PathFromUtf8(path), text.data(), text.size());
+    return WriteBinaryAtomic(path_util::FromUtf8(path), text.data(), text.size());
 }
 
-bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount)
+bool WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount)
 {
     std::error_code error;
     std::string failedStep;
     return WriteBinaryAtomic(path, data, byteCount, error, failedStep);
 }
 
-bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount,
+bool WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount,
                                    std::error_code& error, std::string& failedStep)
 {
     error.clear();
@@ -206,7 +210,7 @@ bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void
     if (step) {
         return fail("absolute-path", step);
     }
-    if (!EnsureParentDirectory(targetPath)) {
+    if (!dir_util::EnsureParentDirectory(targetPath)) {
         return fail("create-directory", {});
     }
 
@@ -248,4 +252,6 @@ bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void
     return fail("rename", renameError);
 }
 
-}
+} // namespace file_io
+
+} // namespace fbzz::util

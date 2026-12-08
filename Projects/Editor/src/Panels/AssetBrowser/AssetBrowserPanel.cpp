@@ -18,6 +18,8 @@
 #include <fstream>
 #include <utility>
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -543,7 +545,7 @@ void AssetBrowserPanel::OnRenderContent(EditorContext& ctx)
 
     // ループ外でナビゲートを処理
     if (!m_pendingNavigate.empty()) {
-        m_currentPath = util::FileSystem::NormalizePathSeparators(std::move(m_pendingNavigate));
+        m_currentPath = util::path_util::NormalizePathSeparators(std::move(m_pendingNavigate));
         m_pendingNavigate.clear();
         RefreshDirectory();
     }
@@ -624,16 +626,16 @@ void AssetBrowserPanel::DrawFolderNavigator(EditorContext& ctx)
         sectionHeader("FAVORITES");
         for (const auto& bk : ctx.assetBrowserBookmarks) {
             ImGui::PushID(bk.c_str());
-            const std::string label = util::FileSystem::GetFilename(bk).empty()
-                ? bk : util::FileSystem::GetFilename(bk);
-            const bool sel = util::FileSystem::SamePathText(m_currentPath, bk);
+            const std::string label = util::path_util::GetFilename(bk).empty()
+                ? bk : util::path_util::GetFilename(bk);
+            const bool sel = util::path_util::SamePathText(m_currentPath, bk);
             // 先頭に星を付けてお気に入りであることを示す。
             ImGui::PushStyleColor(ImGuiCol_Text, sel
                 ? ImGui::GetStyleColorVec4(ImGuiCol_Text)
                 : EditorTheme::Color(ThemeColor::Warning));
             const std::string row = "\xe2\x98\x85 " + label;
             if (ImGui::Selectable(row.c_str(), sel, ImGuiSelectableFlags_SpanAllColumns)) {
-                if (util::FileSystem::Exists(bk)) {
+                if (util::file_io::Exists(bk)) {
                     m_currentPath = bk;
                     RefreshDirectory();
                 }
@@ -677,7 +679,7 @@ void AssetBrowserPanel::DrawFolderNavigator(EditorContext& ctx)
     ImGuiTreeNodeFlags rootFlags = ImGuiTreeNodeFlags_OpenOnArrow
                                  | ImGuiTreeNodeFlags_SpanAvailWidth
                                  | ImGuiTreeNodeFlags_DefaultOpen;
-    const bool rootIsCurrent = util::FileSystem::SamePathText(m_currentPath, m_rootPath);
+    const bool rootIsCurrent = util::path_util::SamePathText(m_currentPath, m_rootPath);
     if (rootIsCurrent) {
         rootFlags |= ImGuiTreeNodeFlags_Selected;
     }
@@ -727,7 +729,7 @@ void AssetBrowserPanel::DrawFolderNavigator(EditorContext& ctx)
             ImGui::PushID(mount.path.c_str());
             ImGuiTreeNodeFlags mflags = ImGuiTreeNodeFlags_OpenOnArrow
                                       | ImGuiTreeNodeFlags_SpanAvailWidth;
-            const bool mCurrent = util::FileSystem::SamePathText(m_currentPath, mount.path);
+            const bool mCurrent = util::path_util::SamePathText(m_currentPath, mount.path);
             if (mCurrent) {
                 mflags |= ImGuiTreeNodeFlags_Selected;
             }
@@ -805,19 +807,19 @@ void AssetBrowserPanel::DrawBreadcrumb(EditorContext&)
     struct Crumb { std::string label; std::string path; };
     std::vector<Crumb> crumbs;
 
-    const std::string cur = util::FileSystem::NormalizePathSeparators(m_currentPath);
-    const std::string root = util::FileSystem::NormalizePathSeparators(m_rootPath);
+    const std::string cur = util::path_util::NormalizePathSeparators(m_currentPath);
+    const std::string root = util::path_util::NormalizePathSeparators(m_rootPath);
 
     std::string walk = cur;
     while (true) {
-        if (util::FileSystem::SamePathText(walk, root)) {
+        if (util::path_util::SamePathText(walk, root)) {
             crumbs.push_back({ "Assets", root });
             break;
         }
         // 外部マウントはディスク上の親へ辿らず、Assets の直下へ接続する。
         bool isMountRoot = false;
         for (const AssetMount& mount : m_mounts) {
-            if (util::FileSystem::SamePathText(walk, mount.path)) {
+            if (util::path_util::SamePathText(walk, mount.path)) {
                 crumbs.push_back({ mount.name, walk });
                 crumbs.push_back({ "Assets", root });
                 isMountRoot = true;
@@ -827,7 +829,7 @@ void AssetBrowserPanel::DrawBreadcrumb(EditorContext&)
         if (isMountRoot) {
             break;
         }
-        crumbs.push_back({ util::FileSystem::GetFilename(walk), walk });
+        crumbs.push_back({ util::path_util::GetFilename(walk), walk });
         const size_t pos = walk.find_last_of('/');
         if (pos == std::string::npos) {
             break;
@@ -906,7 +908,7 @@ void AssetBrowserPanel::DrawTerrainPaintAction(EditorContext& ctx)
     }
     std::vector<std::string> paths;
     const auto add = [&](const std::string& path) {
-        if (!util::FileSystem::IsChildPathText(path, m_rootPath)) {
+        if (!util::path_util::IsChildPathText(path, m_rootPath)) {
             return;
         }
         if (!asset::IsInstanceSetCandidateKind(asset::ClassifyAssetPath(path))) {
@@ -998,7 +1000,7 @@ const AssetBrowserPanel::ListMetadata& AssetBrowserPanel::ListMetadataFor(const 
         return it->second;
     }
     auto& metadata = it->second;
-    const auto path = util::FileSystem::PathFromUtf8(entry.path);
+    const auto path = util::path_util::FromUtf8(entry.path);
     std::error_code error;
     if (!entry.isDir) {
         metadata.size = std::filesystem::file_size(path, error);
@@ -1234,7 +1236,7 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
                 ImGui::SameLine();
                 const std::string folder = AssetDirectory(e.path);
                 std::string relative = folder;
-                if (util::FileSystem::IsChildPathText(folder, m_rootPath)) {
+                if (util::path_util::IsChildPathText(folder, m_rootPath)) {
                     relative = folder.size() > m_rootPath.size()
                         ? "Assets/" + folder.substr(m_rootPath.size() + 1)
                         : "Assets";

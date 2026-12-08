@@ -4,7 +4,7 @@
 /// @date    2026-10-11
 #include <Editor/Panels/AssetBrowser/AssetBrowserThumbnail.hpp>
 #include <Editor/Project/IcoImage.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <DirectXTex.h>
 #include <stb_image.h>
 #include <algorithm>
@@ -72,7 +72,7 @@ Image Decode(const std::filesystem::path& path)
         out.state = State::UNSUPPORTED;
         return out;
     }
-    std::string extension = util::FileSystem::PathToUtf8(path.extension());
+    std::string extension = util::path_util::ToUtf8(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     const asset::AssetKind kind = asset::ClassifyAssetExtension(extension);

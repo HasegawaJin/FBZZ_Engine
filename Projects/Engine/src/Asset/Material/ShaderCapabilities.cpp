@@ -6,7 +6,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
 #include <mutex>
@@ -93,7 +94,7 @@ PreparedShaderReference& PrepareShaderReference(std::string_view reference)
     if (prepared.path != resolvedPath) {
         prepared.path = std::move(resolvedPath);
         prepared.metaPath = MetaSidecarPath(prepared.path);
-        prepared.nativeSourcePath = util::FileSystem::PathFromUtf8(prepared.path);
+        prepared.nativeSourcePath = util::path_util::FromUtf8(prepared.path);
         prepared.nativeMetaPath.clear();
     }
     return prepared;
@@ -103,7 +104,7 @@ renderer::ShaderCapabilities ReadCapabilities(const std::string& path)
 {
     using namespace renderer;
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return {};
     }
     auto parsed = toml::parse(text);
@@ -197,7 +198,7 @@ renderer::ShaderCapabilities ResolveShaderCapabilities(std::string_view shaderRe
     auto& prepared = PrepareShaderReference(shaderReference);
     // ネイティブパスのオーバーロードでも、入力のシンボリックリンクを含め GetFileAttributesW と同じ存在確認の契約を使う。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfileattributesw GetFileAttributesW のシンボリックリンクに対する挙動。
-    if (prepared.path.empty() || !util::FileSystem::Exists(prepared.nativeSourcePath)) {
+    if (prepared.path.empty() || !util::file_io::Exists(prepared.nativeSourcePath)) {
         return {};
     }
     // 入力が存在しない場合も変換順を保つ。ネイティブのメタデータパスが空なら、まだ変換していないことだけを表す。

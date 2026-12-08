@@ -17,7 +17,8 @@
 #include <Core/Profiler/Profiler.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -61,7 +62,7 @@ bool StandaloneApp::OnInit()
     // Standalone は WIN32 サブシステムのためコンソールがなく printf が見えない。OutputDebugString もデバッガが
     // デバッガがない場合にも game.log を exe 隣に生成し Debug・Release 両方でログを残す。
     const std::filesystem::path logPath =
-        util::FileSystem::GetExecutableDirectory() / L"game.log";
+        util::dir_util::GetExecutableDirectory() / L"game.log";
     m_logSink.file.open(logPath, std::ios::out | std::ios::trunc);
     if (m_logSink.file.is_open()) {
         // 起動時刻をヘッダとして書く
@@ -91,7 +92,7 @@ bool StandaloneApp::OnInit()
     app.SetActiveRenderSettings(&m_settings.render);
     m_runtime.ActivateScriptRuntime(
         m_renderer, app.GetWindow().GetWidth(), app.GetWindow().GetHeight());
-    m_settings.cursor.Apply(util::FileSystem::PathToUtf8(m_project.root));
+    m_settings.cursor.Apply(util::path_util::ToUtf8(m_project.root));
     core::Cursor::SetSuppressed(false);
     core::Cursor::ClearClipRegion();
     (void)core::Cursor::AcquireGameInput();

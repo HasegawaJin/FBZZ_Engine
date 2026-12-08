@@ -13,7 +13,7 @@
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -232,13 +232,13 @@ std::string ResolveModelSource(const EditorContext& ctx, const std::string& inpu
         return {};
     }
     std::error_code error;
-    fs::path source = util::FileSystem::PathFromUtf8(path);
-    const fs::path root = fs::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+    fs::path source = util::path_util::FromUtf8(path);
+    const fs::path root = fs::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
     if (error) {
         return {};
     }
     if (source.is_relative()) {
-        source = util::FileSystem::PathFromUtf8(ctx.projectRoot) / source;
+        source = util::path_util::FromUtf8(ctx.projectRoot) / source;
     }
     source = fs::weakly_canonical(source, error);
     if (error || !fs::is_regular_file(source, error) || error) {
@@ -249,17 +249,17 @@ std::string ResolveModelSource(const EditorContext& ctx, const std::string& inpu
         return {};
     }
     for (const auto& part : relative) if (part == "..") return {};
-    if (!asset::IsModelSourcePath(util::FileSystem::PathToUtf8(source))) {
+    if (!asset::IsModelSourcePath(util::path_util::ToUtf8(source))) {
         return {};
     }
-    return util::FileSystem::PathToUtf8(source);
+    return util::path_util::ToUtf8(source);
 }
 
 OpData Outputs(const std::string& projectRoot, const std::string& sourceGuid)
 {
     namespace fs = std::filesystem;
     OpData outputs = OpData::MakeArray();
-    const fs::path root = util::FileSystem::PathFromUtf8(projectRoot) / "Library" / "Baked" / sourceGuid;
+    const fs::path root = util::path_util::FromUtf8(projectRoot) / "Library" / "Baked" / sourceGuid;
     std::error_code error;
     std::vector<std::string> keys;
     for (fs::recursive_directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
@@ -270,12 +270,12 @@ OpData Outputs(const std::string& projectRoot, const std::string& sourceGuid)
         if (error) {
             break;
         }
-        keys.push_back(util::FileSystem::PathToUtf8(relative));
+        keys.push_back(util::path_util::ToUtf8(relative));
     }
     std::sort(keys.begin(), keys.end());
     for (const auto& key : keys) {
         OpData row = OpData::MakeObject();
-        row.Set("path", OpData(util::FileSystem::PathToUtf8(root / util::FileSystem::PathFromUtf8(key))));
+        row.Set("path", OpData(util::path_util::ToUtf8(root / util::path_util::FromUtf8(key))));
         row.Set("subKey", OpData(key));
         const std::string extension = fs::path(key).extension().string();
         const asset::AssetKind kind = asset::ClassifyAssetExtension(extension);

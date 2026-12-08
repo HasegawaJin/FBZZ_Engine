@@ -7,7 +7,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cctype>
@@ -18,7 +18,7 @@ namespace {
 
 std::string PrefabKey(const std::string& path)
 {
-    return util::StringUtils::ToLowerCopy(util::FileSystem::NormalizePathSeparators(scene::PrefabAssetKey(path)));
+    return util::StringUtils::ToLowerCopy(util::path_util::NormalizePathSeparators(scene::PrefabAssetKey(path)));
 }
 } // namespace
 

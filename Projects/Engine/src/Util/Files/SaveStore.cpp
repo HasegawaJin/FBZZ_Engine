@@ -5,7 +5,9 @@
 #include <Engine/Util/Files/SaveStore.hpp>
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include "PortableStoreValidation.hpp"
 
@@ -42,13 +44,13 @@ struct SaveStore::Impl {
 
     [[nodiscard]] std::string ResolveAbsolutePath() const
     {
-        const std::filesystem::path slot = FileSystem::PathFromUtf8(path);
+        const std::filesystem::path slot = path_util::FromUtf8(path);
         if (slot.is_absolute()) {
-            return FileSystem::PathToUtf8(slot);
+            return path_util::ToUtf8(slot);
         }
         // カレントディレクトリはエディタ/GameHub/スタンドアロンで異なるため、実行ファイルの
         // ディレクトリを基準にし、保存先が起動元依存で別ファイルになるのを避ける。
-        return FileSystem::PathToUtf8(FileSystem::GetExecutableDirectory() / slot);
+        return path_util::ToUtf8(dir_util::GetExecutableDirectory() / slot);
     }
 };
 
@@ -268,14 +270,14 @@ std::vector<std::string> SaveStore::Keys() const
 bool SaveStore::Save()
 {
     const std::string absPath = m_impl->ResolveAbsolutePath();
-    if (!FileSystem::EnsureParentDirectory(FileSystem::PathFromUtf8(absPath))) {
+    if (!dir_util::EnsureParentDirectory(path_util::FromUtf8(absPath))) {
         FBZZ_LOG_ERROR("SaveStore: could not create directory -> %s", absPath.c_str());
         return false;
     }
 
     std::ostringstream oss;
     oss << m_impl->table;
-    if (!FileSystem::WriteTextAtomic(absPath, oss.str())) {
+    if (!file_io::WriteTextAtomic(absPath, oss.str())) {
         FBZZ_LOG_ERROR("SaveStore: write failed -> %s", absPath.c_str());
         return false;
     }
@@ -289,7 +291,7 @@ bool SaveStore::Load()
 {
     const std::string absPath = m_impl->ResolveAbsolutePath();
     std::error_code error;
-    const bool exists = std::filesystem::exists(FileSystem::PathFromUtf8(absPath), error);
+    const bool exists = std::filesystem::exists(path_util::FromUtf8(absPath), error);
     if (error) {
         FBZZ_LOG_ERROR("SaveStore: could not inspect save file -> %s: %s", absPath.c_str(), error.message().c_str());
         return false;
@@ -301,7 +303,7 @@ bool SaveStore::Load()
         return true;
     }
     std::string text;
-    if (!FileSystem::ReadText(absPath, text)) {
+    if (!file_io::ReadText(absPath, text)) {
         FBZZ_LOG_ERROR("SaveStore: read failed; previous values retained -> %s", absPath.c_str());
         return false;
     }

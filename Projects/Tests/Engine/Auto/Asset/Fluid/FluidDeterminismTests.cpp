@@ -17,7 +17,8 @@
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <cstdint>
 #include <numeric>
@@ -232,14 +233,14 @@ TEST(FluidRecipeWriteTest, SavingTwiceGivesTheSameBytes)
 {
     testkit::TempDir temp{ "fluiddeterminism" };
     ASSERT_TRUE(temp.IsValid());
-    const std::string path = util::FileSystem::PathToUtf8(temp.File("Determinism.fluid"));
+    const std::string path = util::path_util::ToUtf8(temp.File("Determinism.fluid"));
     const fluid::FluidRecipe recipe = SmallGasRecipe();
     ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
     std::string first;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, first));
+    ASSERT_TRUE(util::file_io::ReadText(path, first));
     ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
     std::string second;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, second));
+    ASSERT_TRUE(util::file_io::ReadText(path, second));
     EXPECT_EQ(first, second);
 }
 
@@ -249,21 +250,21 @@ TEST(FluidRecipeWriteTest, RoundTripKeepsTheBytesStable)
     // 読んで書き戻しただけで行が動くと、AI が 1 項目直した差分に無関係な行が混ざる。
     testkit::TempDir temp{ "fluiddeterminism" };
     ASSERT_TRUE(temp.IsValid());
-    const std::string path = util::FileSystem::PathToUtf8(temp.File("RoundTrip.fluid"));
+    const std::string path = util::path_util::ToUtf8(temp.File("RoundTrip.fluid"));
     fluid::FluidRecipe recipe = SmallGasRecipe();
     // float では 0.10000000149011612 になる値
     recipe.gas.buoyancy = 0.1f;
     recipe.render.opacity = 1.3f;
     ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
     std::string first;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, first));
+    ASSERT_TRUE(util::file_io::ReadText(path, first));
     EXPECT_NE(first.find("buoyancy = 0.1"), std::string::npos) << first;
 
     fluid::FluidRecipe loaded;
     ASSERT_TRUE(asset::LoadFluidRecipe(path, loaded));
     ASSERT_TRUE(asset::SaveFluidRecipe(path, loaded));
     std::string second;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, second));
+    ASSERT_TRUE(util::file_io::ReadText(path, second));
     EXPECT_EQ(first, second);
 }
 

@@ -3,10 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 /// @note ModelAssetImporter / AnimationImporter が共有する一括読み込みと範囲読み込み。
-/// @note Open は FileSystem::ReadBinary の Unicode path を使い、MSVC の ANSI narrow path を避ける。
+/// @note Open は file_io::ReadBinary の Unicode path を使い、MSVC の ANSI narrow path を避ける。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -30,7 +31,7 @@ struct BinaryReader {
     bool Open(const std::string& path) {
         Close();
         pos = 0;
-        const bool ok = util::FileSystem::ReadBinary(util::FileSystem::PathFromUtf8(path), data);
+        const bool ok = util::file_io::ReadBinary(util::path_util::FromUtf8(path), data);
         bytesRead = ok ? data.size() : 0;
         return ok;
     }
@@ -43,7 +44,7 @@ struct BinaryReader {
         data.clear();
         pos = 0;
         bytesRead = 0;
-        const std::wstring wide = util::FileSystem::PathFromUtf8(path).wstring();
+        const std::wstring wide = util::path_util::FromUtf8(path).wstring();
         if (_wfopen_s(&m_file, wide.c_str(), L"rb") != 0 || !m_file) {
             m_file = nullptr;
             return false;

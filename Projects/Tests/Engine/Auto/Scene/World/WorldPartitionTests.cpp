@@ -11,7 +11,9 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Asset/Streaming/AssetStreamChannel.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -103,11 +105,11 @@ protected:
             + std::to_string(x) + ",0," + std::to_string(z) + "]\nrotation = [0,0,0,1]\nscale = [1,1,1]\n";
     }
 
-    std::string ProjectRoot() const { return util::FileSystem::PathToUtf8(m_temp.Path()); }
+    std::string ProjectRoot() const { return util::path_util::ToUtf8(m_temp.Path()); }
     bool Write(const std::string& relative, const std::string& text) const
     {
         const auto path = m_temp.File(relative);
-        return util::FileSystem::EnsureParentDirectory(path) && util::FileSystem::WriteText(path, text);
+        return util::dir_util::EnsureParentDirectory(path) && util::file_io::WriteText(path, text);
     }
 
     bool Configure()

@@ -8,7 +8,9 @@
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Engine/Asset/Model/Format/FzModelFormat.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include "SkeletonExport.hpp"
 #include <assimp/scene.h>
 #include <assimp/mesh.h>
@@ -571,7 +573,7 @@ bool WriteMergedMesh(
         bool committed = false;
         ~TempFileGuard() {
             if (!committed && !path.empty()) {
-                util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(path));
+                util::dir_util::RemoveAll(util::path_util::FromUtf8(path));
             }
         }
     } tempGuard{ tempOutputPath };
@@ -607,10 +609,10 @@ bool WriteMergedMesh(
     }
     out.close();
 
-    util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(outputPath));
-    if (!util::FileSystem::Rename(util::FileSystem::PathFromUtf8(tempOutputPath),
-                                  util::FileSystem::PathFromUtf8(outputPath))) {
-        util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(tempOutputPath));
+    util::dir_util::RemoveAll(util::path_util::FromUtf8(outputPath));
+    if (!util::file_io::Rename(util::path_util::FromUtf8(tempOutputPath),
+                                  util::path_util::FromUtf8(outputPath))) {
+        util::dir_util::RemoveAll(util::path_util::FromUtf8(tempOutputPath));
         return false;
     }
 
@@ -656,10 +658,10 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
     namespace fs = std::filesystem;
     // .fzasset も materials/anims/textures と同じ import 生成物フォルダ内へ置く。Foo/Foo.fzasset
     // 構造に統一すると、移動・削除・再 import の単位が Foo/ だけで完結する。
-    const std::string outputPath = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(ctx.manifestDir) / (ctx.baseName + asset::FZASSET_EXTENSION));
-    const std::string mergedMeshPath = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(ctx.manifestDir) / (ctx.baseName + ".mesh"));
+    const std::string outputPath = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(ctx.manifestDir) / (ctx.baseName + asset::FZASSET_EXTENSION));
+    const std::string mergedMeshPath = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(ctx.manifestDir) / (ctx.baseName + ".mesh"));
     ctx.outputModelPath = outputPath;
     const std::string tempOutputPath = outputPath + ".tmp";
     struct TempFileGuard {
@@ -667,7 +669,7 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
         bool committed = false;
         ~TempFileGuard() {
             if (!committed && !path.empty()) {
-                util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(path));
+                util::dir_util::RemoveAll(util::path_util::FromUtf8(path));
             }
         }
     } tempGuard{ tempOutputPath };
@@ -930,10 +932,10 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
     }
     out.close();
 
-    util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(outputPath));
-    if (!util::FileSystem::Rename(util::FileSystem::PathFromUtf8(tempOutputPath),
-                                  util::FileSystem::PathFromUtf8(outputPath))) {
-        util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(tempOutputPath));
+    util::dir_util::RemoveAll(util::path_util::FromUtf8(outputPath));
+    if (!util::file_io::Rename(util::path_util::FromUtf8(tempOutputPath),
+                                  util::path_util::FromUtf8(outputPath))) {
+        util::dir_util::RemoveAll(util::path_util::FromUtf8(tempOutputPath));
         return false;
     }
     tempGuard.committed = true;

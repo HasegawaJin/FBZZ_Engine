@@ -15,7 +15,6 @@
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <algorithm>
 #include <sstream>
 

@@ -8,7 +8,8 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 /// @note プレビューの実装は Editor 内へ閉じ、Graphics DLL の第三者ライブラリシンボルへ依存しない。
 #define STBTT_STATIC
@@ -116,7 +117,7 @@ bool RasterizeFontPreview(std::string_view path, bool large, FontPreviewImage& o
 {
     out = {};
     std::vector<std::uint8_t> fontBytes;
-    if (!util::FileSystem::ReadBinary(util::FileSystem::PathFromUtf8(std::string(path)), fontBytes)
+    if (!util::file_io::ReadBinary(util::path_util::FromUtf8(std::string(path)), fontBytes)
         || fontBytes.empty()) {
         return false;
     }
@@ -227,7 +228,7 @@ void FontPreviewView::Draw(EditorContext& ctx, std::string_view path, float prev
     if (now >= m_nextFileCheck) {
         std::error_code error;
         const auto writeTime = std::filesystem::last_write_time(
-            util::FileSystem::PathFromUtf8(m_path), error);
+            util::path_util::FromUtf8(m_path), error);
         const bool exists = !error;
         const std::int64_t revision = exists
             ? static_cast<std::int64_t>(writeTime.time_since_epoch().count()) : 0;

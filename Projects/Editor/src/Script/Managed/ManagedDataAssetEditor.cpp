@@ -17,7 +17,9 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/AtomicFileReplace.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -64,7 +66,7 @@ bool ReadFileBytes(const std::filesystem::path& path, std::string& bytes)
 std::string DiskGuid(const std::string& path)
 {
     std::string bytes;
-    if (!util::FileSystem::ReadText(asset::MetaSidecarPath(path), bytes)) {
+    if (!util::file_io::ReadText(asset::MetaSidecarPath(path), bytes)) {
         return {};
     }
     auto parsed = toml::parse(bytes);
@@ -81,8 +83,8 @@ std::string StepFailure(const char* step, DWORD error)
 bool WriteNewFile(const std::string& path, const std::string& bytes, std::string& failure)
 {
     failure.clear();
-    const auto target = util::FileSystem::PathFromUtf8(path);
-    if (!util::FileSystem::EnsureParentDirectory(target)) {
+    const auto target = util::path_util::FromUtf8(path);
+    if (!util::dir_util::EnsureParentDirectory(target)) {
         failure = StepFailure("create-directory", GetLastError());
         return false;
     }
@@ -134,7 +136,7 @@ bool WriteNewFile(const std::string& path, const std::string& bytes, std::string
 bool WriteSpillFile(const std::string& path, const std::string& bytes, DWORD& lastError)
 {
     lastError = 0;
-    const auto target = util::FileSystem::PathFromUtf8(path);
+    const auto target = util::path_util::FromUtf8(path);
     HANDLE file = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         lastError = GetLastError();
@@ -170,17 +172,17 @@ bool ResolvePath(const EditorContext& context, const std::string& input, std::st
         return Fail(reason, "DataAsset GUID is missing.");
     }
     std::error_code error;
-    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.projectRoot)), error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.projectRoot)), error);
     if (error) {
         return Fail(reason, "Assets root cannot be resolved.");
     }
-    auto candidate = util::FileSystem::PathFromUtf8(resolved);
+    auto candidate = util::path_util::FromUtf8(resolved);
     if (!candidate.is_absolute()) {
-        candidate = util::FileSystem::PathFromUtf8(context.projectRoot) / candidate;
+        candidate = util::path_util::FromUtf8(context.projectRoot) / candidate;
     }
     candidate = std::filesystem::weakly_canonical(candidate, error);
-    path = util::FileSystem::PathToUtf8(candidate);
-    if (error || candidate.extension() != ".fzdata" || !util::FileSystem::IsChildPathText(path, util::FileSystem::PathToUtf8(root))) {
+    path = util::path_util::ToUtf8(candidate);
+    if (error || candidate.extension() != ".fzdata" || !util::path_util::IsChildPathText(path, util::path_util::ToUtf8(root))) {
         return Fail(reason, "DataAsset target must remain inside project Assets and have .fzdata extension.");
     }
     return true;
@@ -216,7 +218,7 @@ public:
             m_lastError = static_cast<DWORD>(error.value());
             return false;
         }
-        if (!WriteSpillFile(util::FileSystem::PathToUtf8(candidate), bytes, m_lastError)) {
+        if (!WriteSpillFile(util::path_util::ToUtf8(candidate), bytes, m_lastError)) {
             return false;
         }
         m_spillPath = candidate;
@@ -238,7 +240,7 @@ public:
     /// @note 大きい履歴をすべてメモリに戻さず、ディスク上の現在の内容と同じ長さ・同じバイト列かを調べる。
     bool Matches(const std::string& path) const
     {
-        std::ifstream current(util::FileSystem::PathFromUtf8(path), std::ios::binary);
+        std::ifstream current(util::path_util::FromUtf8(path), std::ios::binary);
         if (!current) {
             return false;
         }
@@ -432,7 +434,7 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
     }
     std::string bytes, source;
     if (create) {
-        if (util::FileSystem::Exists(plan->m_assetPath) || util::FileSystem::Exists(asset::MetaSidecarPath(plan->m_assetPath))) {
+        if (util::file_io::Exists(plan->m_assetPath) || util::file_io::Exists(asset::MetaSidecarPath(plan->m_assetPath))) {
             Fail(reason, "DataAsset file/meta already exists; create cannot replace it.");
             return {};
         }
@@ -440,12 +442,12 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
         plan->m_scriptType = args.GetString("type");
         toml::table meta; meta.insert("meta", toml::table{{"guid", plan->m_assetGuid}}); std::ostringstream serialized; serialized << meta; plan->m_metaBytes = serialized.str();
     } else {
-        if (!ReadFileBytes(util::FileSystem::PathFromUtf8(plan->m_assetPath), bytes) || !SourceJson(bytes, plan->m_scriptType, source)) {
+        if (!ReadFileBytes(util::path_util::FromUtf8(plan->m_assetPath), bytes) || !SourceJson(bytes, plan->m_scriptType, source)) {
             Fail(reason, "Managed .fzdata format is invalid or unavailable.");
             return {};
         }
         plan->m_assetGuid = DiskGuid(plan->m_assetPath);
-        if (plan->m_assetGuid.empty() || !util::FileSystem::ReadText(asset::MetaSidecarPath(plan->m_assetPath), plan->m_metaBytes) || !plan->m_beforeEdit.Capture(bytes)) {
+        if (plan->m_assetGuid.empty() || !util::file_io::ReadText(asset::MetaSidecarPath(plan->m_assetPath), plan->m_metaBytes) || !plan->m_beforeEdit.Capture(bytes)) {
             Fail(reason, "DataAsset requires intact stable meta identity and owned history storage.");
             return {};
         }
@@ -516,7 +518,7 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
     return plan;
 }
 bool MatchMeta(const DataAssetEditPlan& plan)
-{ std::string current; return util::FileSystem::ReadText(asset::MetaSidecarPath(plan.m_assetPath), current) && current == plan.m_metaBytes; }
+{ std::string current; return util::file_io::ReadText(asset::MetaSidecarPath(plan.m_assetPath), current) && current == plan.m_metaBytes; }
 bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::string& reason)
 {
     if (!Editable(context) || context.projectRoot != plan.m_projectRoot) {
@@ -542,8 +544,8 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
             previous->clear();
         }
         if (plan.m_isCreation) {
-            const auto original = util::FileSystem::PathFromUtf8(plan.m_assetPath);
-            const auto meta = util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(plan.m_assetPath));
+            const auto original = util::path_util::FromUtf8(plan.m_assetPath);
+            const auto meta = util::path_util::FromUtf8(asset::MetaSidecarPath(plan.m_assetPath));
             const auto nonce = util::GenerateUUID();
             plan.m_metaRecoveryPath = original.parent_path() / (".fbzz-asset-undo-meta-" + nonce + ".tmp");
             plan.m_dataRecoveryPath = original.parent_path() / (".fbzz-asset-undo-data-" + nonce + ".tmp");
@@ -557,7 +559,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
                 plan.m_dataRecoveryPath.clear();
                 if (!MoveFileExW(plan.m_metaRecoveryPath.c_str(), meta.c_str(), MOVEFILE_WRITE_THROUGH)) {
                     plan.m_needsManualRecovery = true;
-                    return Fail(reason, "DataAsset Undo requires meta repair from owned recovery file: " + util::FileSystem::PathToUtf8(plan.m_metaRecoveryPath));
+                    return Fail(reason, "DataAsset Undo requires meta repair from owned recovery file: " + util::path_util::ToUtf8(plan.m_metaRecoveryPath));
                 }
                 plan.m_metaRecoveryPath.clear();
                 return Fail(reason, "Created DataAsset data is locked; meta rename was rolled back and Undo cursor is unchanged.");
@@ -565,7 +567,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
             asset::AssetDatabase::OnAssetRemoved(plan.m_assetPath);
         } else {
             std::string before;
-            if (!plan.m_beforeEdit.Read(before) || !util::FileSystem::WriteTextAtomic(plan.m_assetPath, before)) {
+            if (!plan.m_beforeEdit.Read(before) || !util::file_io::WriteTextAtomic(plan.m_assetPath, before)) {
                 return Fail(reason, "DataAsset Undo atomic write failed; old file remains.");
             }
         }
@@ -575,7 +577,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
             return Fail(reason, "DataAsset candidate already applied.");
         }
         if (plan.m_isCreation) {
-            if (util::FileSystem::Exists(plan.m_assetPath) || util::FileSystem::Exists(asset::MetaSidecarPath(plan.m_assetPath))) {
+            if (util::file_io::Exists(plan.m_assetPath) || util::file_io::Exists(asset::MetaSidecarPath(plan.m_assetPath))) {
                 return Fail(reason, "DataAsset create file/meta conflict.");
             }
             std::string writeFailure;
@@ -589,7 +591,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
         if (!plan.m_afterEdit.Read(after)) {
             if (plan.m_isCreation && MatchMeta(plan)) {
                 std::error_code error;
-                std::filesystem::remove(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(plan.m_assetPath)), error);
+                std::filesystem::remove(util::path_util::FromUtf8(asset::MetaSidecarPath(plan.m_assetPath)), error);
             }
             return Fail(reason, "DataAsset candidate history could not be read back for saving (read-history); no successful save was exposed.");
         }
@@ -599,7 +601,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
             dataWritten = WriteNewFile(plan.m_assetPath, after, dataFailure);
         } else {
             std::error_code atomicError;
-            dataWritten = util::FileSystem::WriteBinaryAtomic(util::FileSystem::PathFromUtf8(plan.m_assetPath), after.data(), after.size(), atomicError, dataFailure);
+            dataWritten = util::file_io::WriteBinaryAtomic(util::path_util::FromUtf8(plan.m_assetPath), after.data(), after.size(), atomicError, dataFailure);
             if (!dataWritten) {
                 dataFailure += " (Win32 error " + std::to_string(atomicError.value()) + ")";
             }
@@ -607,7 +609,7 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
         if (!dataWritten) {
             if (plan.m_isCreation && MatchMeta(plan)) {
                 std::error_code error;
-                std::filesystem::remove(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(plan.m_assetPath)), error);
+                std::filesystem::remove(util::path_util::FromUtf8(asset::MetaSidecarPath(plan.m_assetPath)), error);
             }
             return Fail(reason, "DataAsset atomic data write failed; no successful save was exposed: " + dataFailure + ".");
         }
@@ -695,7 +697,7 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
     inspect.params = {Parameter("path", OpParamType::String, true), Parameter("page", OpParamType::Data, false)};
     inspect.exec = [](OpContext& context, const OpArgs& args) {
         std::string path, reason, bytes, type, json; if (!ResolvePath(context.ctx, args.GetString("path"), path, reason)) return OpResult::Err("BAD_ASSET_PATH", reason);
-        if (!util::FileSystem::ReadText(path, bytes) || !SourceJson(bytes, type, json)) {
+        if (!util::file_io::ReadText(path, bytes) || !SourceJson(bytes, type, json)) {
             return OpResult::Err("BAD_ASSET_FORMAT", "Managed .fzdata requires its portable format2 value document.");
         }
         const auto guid = DiskGuid(path);
@@ -1017,18 +1019,18 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
             if (widgets::AssetPathField("##asset", selected, extensions, context.projectRoot)) {
                 bool accepted = selected.empty();
                 if (!selected.empty()) {
-                    auto absolute = util::FileSystem::PathFromUtf8(selected);
+                    auto absolute = util::path_util::FromUtf8(selected);
                     if (!absolute.is_absolute()) {
-                        absolute = util::FileSystem::PathFromUtf8(context.projectRoot) / absolute;
+                        absolute = util::path_util::FromUtf8(context.projectRoot) / absolute;
                     }
-                    const std::string path = util::FileSystem::PathToUtf8(absolute);
+                    const std::string path = util::path_util::ToUtf8(absolute);
                     if (kind == "materialAssetRef") {
                         accepted = asset::AssetManager::Load<asset::MaterialAsset>(path).IsValid();
                     } else if (kind == "textureAssetRef") {
                         accepted = asset::AssetManager::Load<asset::TextureAsset>(path).IsValid();
                     } else if (kind == "modelAssetRef") {
                         accepted = asset::AssetManager::Load<asset::ModelAsset>(path).IsValid();
-                    } else { std::string bytes, type, json; OpData selectedSchema; accepted = util::FileSystem::ReadText(path, bytes) && SourceJson(bytes, type, json)
+                    } else { std::string bytes, type, json; OpData selectedSchema; accepted = util::file_io::ReadText(path, bytes) && SourceJson(bytes, type, json)
                         && TypeSchema(type, selectedSchema) && Text(selectedSchema, "displayName") == Text(schema, "targetType"); }
                     if (accepted) { const auto guid = asset::AssetDatabase::GuidFromPath(path); accepted = !guid.empty(); if (accepted) value = OpData("guid:" + guid); }
                 } else {
@@ -1052,7 +1054,7 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
 bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& input)
 {
     std::string path, reason; if (!ResolvePath(context, input, path, reason)) return false;
-    std::error_code error; const auto native = util::FileSystem::PathFromUtf8(path); const auto stamp = std::filesystem::last_write_time(native, error);
+    std::error_code error; const auto native = util::path_util::FromUtf8(path); const auto stamp = std::filesystem::last_write_time(native, error);
     if (error) {
         return false;
     }
@@ -1087,7 +1089,7 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         return view.m_lastWriteTime != stamp || view.m_fileSizeBytes != size || view.m_assetGuid != currentGuid;
     };
     if (!pending && needsReload()) {
-        std::string bytes, type, json; if (!util::FileSystem::ReadText(path, bytes) || !SourceJson(bytes, type, json)) return false;
+        std::string bytes, type, json; if (!util::file_io::ReadText(path, bytes) || !SourceJson(bytes, type, json)) return false;
         auto openedView = std::make_shared<DataAssetInspectorState>();
         auto& view = *openedView;
         view.m_projectRoot = context.projectRoot;
@@ -1176,7 +1178,7 @@ void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& d
         }
         std::string name = label.substr(label.find_last_of('.') == std::string::npos ? 0 : label.find_last_of('.') + 1);
         std::string path = directory + "/New " + name + ".fzdata"; int suffix = 1;
-        while (util::FileSystem::Exists(path) || util::FileSystem::Exists(asset::MetaSidecarPath(path))) {
+        while (util::file_io::Exists(path) || util::file_io::Exists(asset::MetaSidecarPath(path))) {
             path = directory + "/New " + name + " " + std::to_string(suffix++) + ".fzdata";
         }
         OpArgs create;

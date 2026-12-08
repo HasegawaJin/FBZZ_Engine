@@ -18,7 +18,7 @@
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Physics/World/World.hpp>
 #include <algorithm>
 #include <bit>
@@ -271,7 +271,7 @@ TEST_F(ManagedScriptRuntimeTest, RejectsInvalidSaveFieldsWithoutChangingEarlierS
     const std::string secondSaved = secondEntry.serialized->fieldsToml;
     ASSERT_NE(firstSaved.find("futureSetting"), std::string::npos);
     std::string originalFile;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, originalFile));
+    ASSERT_TRUE(util::file_io::ReadText(path, originalFile));
     ASSERT_TRUE(testkit::WriteManagedSettings(*first, "{\"speed\":4}"));
 
     // Mode 7 is malformed UTF-16, not a valid large string; total field length is no longer a save rejection criterion.
@@ -291,7 +291,7 @@ TEST_F(ManagedScriptRuntimeTest, RejectsInvalidSaveFieldsWithoutChangingEarlierS
         EXPECT_EQ(secondEntry.serialized->fieldsToml, secondSaved);
         EXPECT_FALSE(scene::SceneSerializer::Save(m_scene, path));
         std::string afterFailure;
-        ASSERT_TRUE(util::FileSystem::ReadText(path, afterFailure));
+        ASSERT_TRUE(util::file_io::ReadText(path, afterFailure));
         EXPECT_EQ(afterFailure, originalFile);
     }
     ASSERT_TRUE(runtime.RestoreSettingsToml(*second, secondSaved)) << runtime.LastDiagnostic();

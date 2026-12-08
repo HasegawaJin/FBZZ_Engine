@@ -9,7 +9,8 @@
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -33,7 +34,7 @@ bool IsImageExtension(const std::string& ext)
 
 std::string LowerExt(const std::string& path)
 {
-    std::string ext = util::FileSystem::GetExtension(path);
+    std::string ext = util::path_util::GetExtension(path);
     for (char& c : ext) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
@@ -52,9 +53,9 @@ bool TexSubExporter::Export(FbxImportContext& ctx)
         return true;
     }
 
-    const fs::path texDir = util::FileSystem::PathFromUtf8(ctx.manifestDir) / "textures";
+    const fs::path texDir = util::path_util::FromUtf8(ctx.manifestDir) / "textures";
     // テクスチャなし
-    if (!util::FileSystem::Exists(texDir)) {
+    if (!util::file_io::Exists(texDir)) {
         return true;
     }
 
@@ -66,7 +67,7 @@ bool TexSubExporter::Export(FbxImportContext& ctx)
         if (!entry.is_regular_file()) {
             continue;
         }
-        const std::string absPath = util::FileSystem::PathToUtf8(entry.path());
+        const std::string absPath = util::path_util::ToUtf8(entry.path());
         const std::string ext = LowerExt(absPath);
         if (!IsImageExtension(ext)) {
             continue;
@@ -76,11 +77,11 @@ bool TexSubExporter::Export(FbxImportContext& ctx)
         // (replace_extension は末尾拡張子を置換してしまうため)。
         const std::string metaPath = asset::MetaSidecarPath(absPath);
         // 既存はスキップ
-        if (util::FileSystem::Exists(metaPath)) {
+        if (util::file_io::Exists(metaPath)) {
             continue;
         }
 
-        const std::string filename = util::FileSystem::GetFilename(absPath);
+        const std::string filename = util::path_util::GetFilename(absPath);
         const TextureType type = GuessTextureType(filename);
         TextureImportSettings settings = DefaultSettingsForType(type);
 

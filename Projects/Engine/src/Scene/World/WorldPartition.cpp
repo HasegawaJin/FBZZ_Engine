@@ -24,7 +24,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <atomic>
@@ -65,7 +65,7 @@ bool Inside(const std::filesystem::path& root, const std::filesystem::path& path
 {
     auto r = root.begin(), p = path.begin();
     for (; r != root.end(); ++r, ++p)
-        if (p == path.end() || FoldPath(util::FileSystem::PathToUtf8(*r)) != FoldPath(util::FileSystem::PathToUtf8(*p))) {
+        if (p == path.end() || FoldPath(util::path_util::ToUtf8(*r)) != FoldPath(util::path_util::ToUtf8(*p))) {
             return false;
         }
     return true;
@@ -74,11 +74,11 @@ bool Inside(const std::filesystem::path& root, const std::filesystem::path& path
 bool ResolvePayload(const std::string& projectRoot, const std::string& relative, std::string& out, std::string& diagnostic)
 {
     std::error_code error;
-    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)), error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
     if (error) { diagnostic = "Cannot resolve project Assets root"; return false; }
-    const auto path = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(projectRoot) / util::FileSystem::PathFromUtf8(relative), error);
+    const auto path = std::filesystem::weakly_canonical(util::path_util::FromUtf8(projectRoot) / util::path_util::FromUtf8(relative), error);
     if (error || !Inside(root, path) || root == path) { diagnostic = "Cell payload escapes project Assets: " + relative; return false; }
-    out = util::FileSystem::PathToUtf8(path);
+    out = util::path_util::ToUtf8(path);
     return true;
 }
 
@@ -87,7 +87,7 @@ bool ReadBounded(const std::string& path, uint64_t limit, const std::atomic<bool
     if (canceled.load(std::memory_order_relaxed)) {
         return false;
     }
-    std::ifstream file(util::FileSystem::PathFromUtf8(path), std::ios::binary | std::ios::ate);
+    std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary | std::ios::ate);
     if (!file) { diagnostic = "Cannot open cell payload: " + path; return false; }
     const auto size = file.tellg();
     if (size <= 0 || static_cast<uint64_t>(size) > limit || static_cast<uint64_t>(size) > static_cast<uint64_t>((std::numeric_limits<std::streamsize>::max)())) {
@@ -457,11 +457,11 @@ struct WorldPartitionRuntime::Impl {
                 if (!ResolvePayload(projectRoot, reference, path, cell.diagnostic)) { Fail(cell, cell.diagnostic); return true; }
             } else {
                 std::error_code error;
-                const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(projectRoot)), error);
-                const auto source = util::FileSystem::PathFromUtf8(cell.pendingPath).parent_path();
-                const auto resolved = std::filesystem::weakly_canonical(source / util::FileSystem::PathFromUtf8(reference), error);
+                const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
+                const auto source = util::path_util::FromUtf8(cell.pendingPath).parent_path();
+                const auto resolved = std::filesystem::weakly_canonical(source / util::path_util::FromUtf8(reference), error);
                 if (error || !Inside(assets, resolved)) { Fail(cell, "Terrain reference escapes project Assets"); return true; }
-                path = util::FileSystem::PathToUtf8(resolved);
+                path = util::path_util::ToUtf8(resolved);
             }
             if (path.empty()) { Fail(cell, "Terrain reference cannot be resolved: " + reference); return true; }
             paths.emplace_back(index, std::move(path));
@@ -524,7 +524,7 @@ struct WorldPartitionRuntime::Impl {
         }
         for (const auto& reference : instanceReferences) {
             const auto path = asset::AssetManager::ResolveAssetPath(reference);
-            const auto extension = FoldPath(util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension()));
+            const auto extension = FoldPath(util::path_util::ToUtf8(util::path_util::FromUtf8(path).extension()));
             if (asset::ClassifyAssetExtension(extension) == asset::AssetKind::MeshInstances) {
                 dependencies.emplace(ChannelName("MeshInstancesAsset"), reference);
                 cell.pendingInstanceReferences.push_back(reference);
@@ -535,7 +535,7 @@ struct WorldPartitionRuntime::Impl {
         for (const auto& reference : cell.pendingInstanceReferences) {
             const auto path = asset::AssetManager::ResolveAssetPath(reference);
             std::error_code error;
-            const auto bytes = path.empty() ? uintmax_t{0} : std::filesystem::file_size(util::FileSystem::PathFromUtf8(path), error);
+            const auto bytes = path.empty() ? uintmax_t{0} : std::filesystem::file_size(util::path_util::FromUtf8(path), error);
             if (path.empty() || error || bytes == 0 || bytes > settings.maxCellBytes) {
                 Fail(cell, "Placement asset is missing or exceeds maxCellBytes: " + reference); return false;
             }
@@ -716,11 +716,11 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
     }
     if (!manifest.sourceInstanceIds.empty() && !settings.retireSourceObjects) { diagnostic = "Authored source retirement is allowed only in an isolated Play scene"; return false; }
     std::error_code error;
-    const auto suppliedRoot = util::FileSystem::PathFromUtf8(projectRoot);
+    const auto suppliedRoot = util::path_util::FromUtf8(projectRoot);
     if (!suppliedRoot.is_absolute()) { diagnostic = "World partition requires an absolute projectRoot"; return false; }
     const auto root = std::filesystem::weakly_canonical(suppliedRoot, error);
     if (error || root.empty() || !root.is_absolute()) { diagnostic = "World partition requires an absolute projectRoot"; return false; }
-    const auto rootText = util::FileSystem::PathToUtf8(root);
+    const auto rootText = util::path_util::ToUtf8(root);
     for (const auto& cell : manifest.cells) {
         std::string resolved;
         if (!ResolvePayload(rootText, cell.nearPath, resolved, diagnostic) || (!cell.hlodPath.empty() && !ResolvePayload(rootText, cell.hlodPath, resolved, diagnostic))) {

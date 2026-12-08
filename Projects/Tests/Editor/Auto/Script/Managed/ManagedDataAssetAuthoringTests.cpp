@@ -12,7 +12,9 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -32,9 +34,9 @@ protected:
     editor::UndoStack m_undo;
     void SetUp() override
     {
-        EditorFixture::SetUp(); Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(ProjectRoot() / "Assets"));
-        asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(ProjectRoot() / "Assets"));
+        EditorFixture::SetUp(); Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(ProjectRoot() / "Assets"));
+        asset::AssetDatabase::Init(util::path_util::ToUtf8(ProjectRoot() / "Assets"));
         Context().operators = &m_registry; Context().undoStack = &m_undo; editor::RegisterManagedDataAssetOperators(m_registry);
         auto& runtime = scene::ManagedScriptRuntime::Instance(); ASSERT_TRUE(runtime.Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY));
         ASSERT_TRUE(runtime.Load(FBZZ_MANAGED_FIXTURE_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
@@ -47,7 +49,7 @@ protected:
     }
     editor::OpResult Invoke(const char* name, const editor::OpArgs& args = {})
     { editor::OpContext context{Context(), m_undo}; return m_registry.Invoke(name, context, args); }
-    std::string Path(const char* name) { return util::FileSystem::PathToUtf8(ProjectRoot() / "Assets" / name); }
+    std::string Path(const char* name) { return util::path_util::ToUtf8(ProjectRoot() / "Assets" / name); }
     editor::OpResult Preview(const std::string& path, bool create, int amount = 7, const char* type = "cs-internal:ManagedFixtures.PortableProfileDataAsset")
     {
         editor::OpData fields = editor::OpData::MakeObject(); fields.Set("amount", amount);
@@ -64,12 +66,12 @@ protected:
     { editor::OpArgs args; args.Set("plan", preview.data.Find("plan")->AsString()); return Invoke("asset.data.commit", args); }
     editor::OpData Document(const std::string& path)
     {
-        std::string bytes; EXPECT_TRUE(util::FileSystem::ReadText(path, bytes)); auto data = toml::parse(bytes); EXPECT_TRUE(data);
+        std::string bytes; EXPECT_TRUE(util::file_io::ReadText(path, bytes)); auto data = toml::parse(bytes); EXPECT_TRUE(data);
         editor::OpData value; EXPECT_TRUE(editor::ReadManagedSettingsJson(data.table()["json"].value_or(std::string{}), value)); return value;
     }
     std::string Bytes(const std::string& path)
     {
-        std::ifstream file(util::FileSystem::PathFromUtf8(path), std::ios::binary);
+        std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary);
         EXPECT_TRUE(file.good());
         std::ostringstream output;
         output << file.rdbuf();
@@ -211,7 +213,7 @@ TEST_F(ManagedDataAssetInspectorTest, FailedSaveSurvivesSelectionChangeAndCanRet
     ASSERT_TRUE(Commit(Preview(second, true)).ok);
     EditAmount(first, "55");
     const auto original = Bytes(first);
-    HANDLE lock = CreateFileW(util::FileSystem::PathFromUtf8(first).c_str(), GENERIC_READ,
+    HANDLE lock = CreateFileW(util::path_util::FromUtf8(first).c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(lock, INVALID_HANDLE_VALUE);
     const bool saved = editor::AssetDirtyRegistry::Save(first);
@@ -255,7 +257,7 @@ TEST_F(ManagedDataAssetInspectorTest, LongTextUsesObservedPageBoundariesAndKeeps
     SelectAllTextPage(path, tailStart);
     ImGui::GetIO().AddInputCharactersUTF8("TAIL"); DrawTextPage(path);
 
-    HANDLE lock = CreateFileW(util::FileSystem::PathFromUtf8(path).c_str(), GENERIC_READ,
+    HANDLE lock = CreateFileW(util::path_util::FromUtf8(path).c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(lock, INVALID_HANDLE_VALUE);
     EXPECT_FALSE(editor::AssetDirtyRegistry::Save(path));
@@ -328,7 +330,7 @@ TEST_F(ManagedDataAssetAuthoringTest, SavesCrlfAssetsAndUndoRestoresExactResiden
             crlf += character;
         }
         if (large) crlf += "\r\n#" + std::string(1024U * 1024U, 'x') + "\r\n";
-        ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path, crlf));
+        ASSERT_TRUE(util::file_io::WriteTextAtomic(path, crlf));
         const auto edited = Preview(path, false, 55);
         ASSERT_TRUE(edited.ok) << edited.message;
         ASSERT_TRUE(Commit(edited).ok);
@@ -345,13 +347,13 @@ TEST_F(ManagedDataAssetAuthoringTest, CreatesNormalizesReopensAndRestoresExactFi
 {
     const std::string path = Path("profile.fzdata"); auto created = Preview(path, true, 900); ASSERT_TRUE(created.ok) << created.message;
     ASSERT_TRUE(Commit(created).ok); const auto guid = asset::AssetDatabase::TryGetGuidFromPath(path); ASSERT_FALSE(guid.empty());
-    std::string first; ASSERT_TRUE(util::FileSystem::ReadText(path, first)); auto data = Document(path);
+    std::string first; ASSERT_TRUE(util::file_io::ReadText(path, first)); auto data = Document(path);
     EXPECT_EQ(data.Find("fields")->Find("amount")->AsInt64(), 100); EXPECT_EQ(data.Find("fields")->Find("resetCount")->AsInt64(), 1);
     auto edited = Preview(path, false, -20); ASSERT_TRUE(edited.ok) << edited.message; ASSERT_TRUE(Commit(edited).ok);
-    std::string second; ASSERT_TRUE(util::FileSystem::ReadText(path, second)); data = Document(path);
+    std::string second; ASSERT_TRUE(util::file_io::ReadText(path, second)); data = Document(path);
     EXPECT_EQ(data.Find("fields")->Find("amount")->AsInt64(), 0); EXPECT_EQ(data.Find("fields")->Find("validateCount")->AsInt64(), 2);
-    ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic(); std::string actual; ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, first);
-    ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic(); ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, second);
+    ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic(); std::string actual; ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, first);
+    ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic(); ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, second);
     EXPECT_EQ(asset::AssetDatabase::TryGetGuidFromPath(path), guid);
     editor::OpArgs inspect; inspect.Set("path", "guid:" + guid); auto page = Invoke("asset.data.inspect", inspect); ASSERT_TRUE(page.ok) << page.message;
     EXPECT_EQ(page.data.Find("type")->AsString(), "cs-internal:ManagedFixtures.PortableProfileDataAsset");
@@ -360,48 +362,48 @@ TEST_F(ManagedDataAssetAuthoringTest, CreatesNormalizesReopensAndRestoresExactFi
 TEST_F(ManagedDataAssetAuthoringTest, FileAndMetaConflictsPreserveDiskAndHistoryCursor)
 {
     const auto path = Path("conflict.fzdata"); auto create = Preview(path, true); ASSERT_TRUE(create.ok); ASSERT_TRUE(Commit(create).ok);
-    auto edit = Preview(path, false, 80); ASSERT_TRUE(edit.ok); std::string original; ASSERT_TRUE(util::FileSystem::ReadText(path, original));
-    ASSERT_TRUE(util::FileSystem::WriteText(path, original + "\n# external editor\n")); const auto revision = m_undo.GetRevision();
+    auto edit = Preview(path, false, 80); ASSERT_TRUE(edit.ok); std::string original; ASSERT_TRUE(util::file_io::ReadText(path, original));
+    ASSERT_TRUE(util::file_io::WriteText(path, original + "\n# external editor\n")); const auto revision = m_undo.GetRevision();
     EXPECT_FALSE(Commit(edit).ok); EXPECT_EQ(m_undo.GetRevision(), revision); EXPECT_FALSE(m_undo.Undo()); EXPECT_EQ(m_undo.GetRevision(), revision);
-    std::string actual; ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, original + "\n# external editor\n");
+    std::string actual; ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, original + "\n# external editor\n");
     const auto other = Path("other.fzdata"); auto planned = Preview(other, true); ASSERT_TRUE(planned.ok);
-    const std::string foreign = "[meta]\nguid = 'foreign'\n"; ASSERT_TRUE(util::FileSystem::WriteText(other + ".meta", foreign));
-    EXPECT_FALSE(Commit(planned).ok); EXPECT_FALSE(util::FileSystem::Exists(other)); ASSERT_TRUE(util::FileSystem::ReadText(other + ".meta", actual)); EXPECT_EQ(actual, foreign);
+    const std::string foreign = "[meta]\nguid = 'foreign'\n"; ASSERT_TRUE(util::file_io::WriteText(other + ".meta", foreign));
+    EXPECT_FALSE(Commit(planned).ok); EXPECT_FALSE(util::file_io::Exists(other)); ASSERT_TRUE(util::file_io::ReadText(other + ".meta", actual)); EXPECT_EQ(actual, foreign);
 }
 /// @brief Locked meta and failed atomic replacement preserve original files and cursor.
 TEST_F(ManagedDataAssetAuthoringTest, LockedMetaAndFailedAtomicReplacementPreserveOriginalFilesAndCursor)
 {
     const auto path = Path("locked.fzdata"); auto create = Preview(path, true); ASSERT_TRUE(create.ok); ASSERT_TRUE(Commit(create).ok);
-    std::string original, meta; ASSERT_TRUE(util::FileSystem::ReadText(path, original)); ASSERT_TRUE(util::FileSystem::ReadText(path + ".meta", meta));
+    std::string original, meta; ASSERT_TRUE(util::file_io::ReadText(path, original)); ASSERT_TRUE(util::file_io::ReadText(path + ".meta", meta));
     const auto revision = m_undo.GetRevision();
-    HANDLE lock = CreateFileW(util::FileSystem::PathFromUtf8(path + ".meta").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE lock = CreateFileW(util::path_util::FromUtf8(path + ".meta").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(lock, INVALID_HANDLE_VALUE); EXPECT_FALSE(m_undo.Undo()); CloseHandle(lock); EXPECT_EQ(m_undo.GetRevision(), revision);
-    std::string actual; ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, original); ASSERT_TRUE(util::FileSystem::ReadText(path + ".meta", actual)); EXPECT_EQ(actual, meta);
+    std::string actual; ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, original); ASSERT_TRUE(util::file_io::ReadText(path + ".meta", actual)); EXPECT_EQ(actual, meta);
     auto edit = Preview(path, false, 55); ASSERT_TRUE(edit.ok);
-    lock = CreateFileW(util::FileSystem::PathFromUtf8(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    lock = CreateFileW(util::path_util::FromUtf8(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(lock, INVALID_HANDLE_VALUE); EXPECT_FALSE(Commit(edit).ok); CloseHandle(lock); EXPECT_EQ(m_undo.GetRevision(), revision);
-    ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, original);
-    ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic(); EXPECT_FALSE(util::FileSystem::Exists(path)); EXPECT_FALSE(util::FileSystem::Exists(path + ".meta"));
-    ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic(); ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, original);
+    ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, original);
+    ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic(); EXPECT_FALSE(util::file_io::Exists(path)); EXPECT_FALSE(util::file_io::Exists(path + ".meta"));
+    ASSERT_TRUE(m_undo.Redo()) << m_undo.LastDiagnostic(); ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, original);
 }
 /// @brief Identical data with new meta GUID rejects stale displayed identity.
 TEST_F(ManagedDataAssetAuthoringTest, IdenticalDataWithNewMetaGuidRejectsStaleDisplayedIdentity)
 {
     const auto path = Path("identity.fzdata"); auto create = Preview(path, true); ASSERT_TRUE(create.ok); ASSERT_TRUE(Commit(create).ok);
-    const auto guid = asset::AssetDatabase::TryGetGuidFromPath(path); std::string before; ASSERT_TRUE(util::FileSystem::ReadText(path, before));
-    ASSERT_TRUE(util::FileSystem::WriteText(path + ".meta", "[meta]\nguid = 'new-identity'\n"));
+    const auto guid = asset::AssetDatabase::TryGetGuidFromPath(path); std::string before; ASSERT_TRUE(util::file_io::ReadText(path, before));
+    ASSERT_TRUE(util::file_io::WriteText(path + ".meta", "[meta]\nguid = 'new-identity'\n"));
     editor::OpData fields = editor::OpData::MakeObject(); fields.Set("amount", 5); editor::OpArgs request;
     request.Set("path", path); request.Set("fields", fields); request.Set("expectedAssetGuid", guid);
     const auto revision = m_undo.GetRevision(); const auto rejected = Invoke("asset.data.configure.preview", request);
     EXPECT_FALSE(rejected.ok); EXPECT_NE(rejected.message.find("ASSET_IDENTITY_CHANGED"), std::string::npos); EXPECT_EQ(m_undo.GetRevision(), revision);
-    std::string actual; ASSERT_TRUE(util::FileSystem::ReadText(path, actual)); EXPECT_EQ(actual, before);
+    std::string actual; ASSERT_TRUE(util::file_io::ReadText(path, actual)); EXPECT_EQ(actual, before);
 }
 /// @brief Large asset save reopen later leaf and undo retain beyond 16 mi b.
 TEST_F(ManagedDataAssetAuthoringTest, LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB)
 {
     const auto path = Path("large.fzdata"); auto create = Preview(path, true, 7, "cs-internal:ManagedFixtures.LargePortableProfileDataAsset"); ASSERT_TRUE(create.ok) << create.message;
     const auto committed = Commit(create); ASSERT_TRUE(committed.ok) << committed.message;
-    ASSERT_GT(std::filesystem::file_size(util::FileSystem::PathFromUtf8(path)), 18U * 1024U * 1024U);
+    ASSERT_GT(std::filesystem::file_size(util::path_util::FromUtf8(path)), 18U * 1024U * 1024U);
     editor::OpData page = editor::OpData::MakeObject(); page.Set("path", "/values"); page.Set("start", 40000); page.Set("count", 1);
     editor::OpArgs inspect; inspect.Set("path", path); inspect.Set("page", page); auto tail = Invoke("asset.data.inspect", inspect); ASSERT_TRUE(tail.ok); EXPECT_EQ(tail.data.Find("items")->AsArray()[0].AsInt64(), 40000);
     editor::OpData patches = editor::OpData::MakeArray(); editor::OpData patch = editor::OpData::MakeObject(); patch.Set("path", "/values/40000"); patch.Set("value", 77); patches.Push(patch);

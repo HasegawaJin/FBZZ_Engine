@@ -13,7 +13,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -67,7 +67,7 @@ bool DrawAnimationMaskPreviewWidget(EditorContext& ctx,
         return false;
     }
     target.modelPath = NormalizeAssetPath(std::string(modelPath));
-    target.label = util::FileSystem::GetFilename(target.modelPath);
+    target.label = util::path_util::GetFilename(target.modelPath);
 
     const std::string normalizedMaskPath = NormalizeAssetPath(std::string(maskPath));
     const bool targetChanged = g_maskPreview.modelPath != target.modelPath
@@ -145,7 +145,7 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
 
     const std::string selected = NormalizeAssetPath(ctx.selectedAssetPath);
     const std::string selectedExt = util::StringUtils::ToLower(
-        util::FileSystem::GetExtension(selected));
+        util::path_util::GetExtension(selected));
     if (selected != lastSelectedAsset) {
         lastSelectedAsset = selected;
         if (asset::IsModelSourcePath(selectedExt) || selectedExt == asset::FZASSET_EXTENSION || asset::ClassifyAssetExtension(selectedExt) == asset::AssetKind::GenericAsset) {
@@ -214,7 +214,7 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry)
         op.exec = [action](OpContext& context, const OpArgs& args) {
             if (action == "open") {
                 const auto path = NormalizeAssetPath(args.GetString("mask"));
-                const auto extension = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
+                const auto extension = util::StringUtils::ToLower(util::path_util::GetExtension(path));
                 if (asset::ClassifyAssetExtension(extension) != asset::AssetKind::AvatarMask && asset::ClassifyAssetExtension(extension) != asset::AssetKind::AvatarMaskPreset) {
                     return OpResult::Err("BAD_ARG", "mask");
                 }
@@ -236,7 +236,7 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry)
                 g_maskPreview.modelPath = model;
                 g_maskPreview.maskPath = path;
                 target.modelPath = model;
-                target.label = util::FileSystem::GetFilename(model);
+                target.label = util::path_util::GetFilename(model);
                 g_state.target = std::move(target);
                 g_state.origin = TargetOrigin::Manual;
                 g_state.time = 0.0f;

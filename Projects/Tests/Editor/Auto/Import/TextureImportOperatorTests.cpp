@@ -7,7 +7,7 @@
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Playtest/ImageCompare.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <fstream>
@@ -126,7 +126,7 @@ TEST_F(TextureImportOperatorTest, TrimUsesDecodedAlphaAndKeepsSpriteIdentityThro
     editor::playtest::RgbaImage image; image.width = 8; image.height = 8; image.pixels.resize(8 * 8 * 4, 0);
     for (std::size_t y = 1; y < 7; ++y) for (std::size_t x = 2; x < 6; ++x) image.pixels[(y * 8 + x) * 4 + 3] = 255;
     std::vector<uint8_t> png; ASSERT_TRUE(editor::playtest::EncodePng(image, png));
-    ASSERT_TRUE(util::FileSystem::WriteBinaryAtomic(File("Assets/Color.png"), png.data(), png.size()));
+    ASSERT_TRUE(util::file_io::WriteBinaryAtomic(File("Assets/Color.png"), png.data(), png.size()));
     asset::TextureAsset texture; texture.settings = asset::DefaultSettingsForType(asset::TextureType::Sprite);
     asset::SpriteRect sprite; sprite.id = "frame-id"; sprite.name = "Frame"; sprite.pivotX = 0.25f; sprite.borderLeft = 6;
     texture.settings.sprites.push_back(sprite);

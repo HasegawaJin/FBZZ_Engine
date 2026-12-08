@@ -15,7 +15,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <stb_image.h>
@@ -59,8 +59,8 @@ bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& t
         || !settings.sprites.empty()) {
         return false;
     }
-    return token == util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(texturePath).stem());
+    return token == util::path_util::ToUtf8(
+        util::path_util::FromUtf8(texturePath).stem());
 }
 
 namespace {
@@ -185,14 +185,14 @@ void RegisterSliceOperator(OperatorRegistry& registry)
         const asset::TextureImportSettings before = settings;
 
         // 生成も畳み込みも Sprite Editor と同じ実装を通す (`Editor/Asset/Authoring/SpriteSlicer.hpp`)。
-        const std::string imagePath = util::FileSystem::PathToUtf8(absolute);
+        const std::string imagePath = util::path_util::ToUtf8(absolute);
         const std::string modeName = args.GetString("mode");
         const spriteslice::ExistingMode mode =
             modeName == "replace" ? spriteslice::ExistingMode::DeleteExisting
           : modeName == "safe"    ? spriteslice::ExistingMode::Safe
                                   : spriteslice::ExistingMode::Smart;
         const std::string prefix = args.GetString("prefix").empty()
-            ? util::FileSystem::PathToUtf8(absolute.stem()) + "_"
+            ? util::path_util::ToUtf8(absolute.stem()) + "_"
             : args.GetString("prefix");
 
         spriteslice::Result generated;

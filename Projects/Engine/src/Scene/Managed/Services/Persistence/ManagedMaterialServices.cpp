@@ -16,7 +16,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -34,7 +34,7 @@ bool ResolveTypedAsset(std::string_view reference, bool material, std::string& p
     if (path.empty()) {
         return false;
     }
-    std::string extension = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension());
+    std::string extension = util::path_util::ToUtf8(util::path_util::FromUtf8(path).extension());
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (material) {
         return asset::ClassifyAssetExtension(extension) == asset::AssetKind::Material && asset::AssetManager::Load<asset::MaterialAsset>(path).IsValid();

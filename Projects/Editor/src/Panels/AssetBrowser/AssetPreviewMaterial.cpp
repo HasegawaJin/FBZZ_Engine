@@ -4,6 +4,7 @@
 /// @date    2026-12-07
 #include "AssetPreviewPaint.hpp"
 #include <Editor/Asset/Storage/AssetPath.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -59,7 +60,7 @@ bool PaintMaterialPreview(AssetThumbnailService& service, EditorContext& ctx, co
                 ? "Assets/Shaders/Material/Surface/Fallback.hlsl"
                 : preview.asset.shaderPath;
             const auto shaderWriteTime = ReadLastWriteTime(
-                util::FileSystem::NormalizePathSeparators(ctx.projectRoot + "/" + resolvedShader));
+                util::path_util::NormalizePathSeparators(ctx.projectRoot + "/" + resolvedShader));
             if (shaderWriteTime != preview.shaderLastWriteTime && shaderWriteTime != std::filesystem::file_time_type{}) {
                 preview.shaderLastWriteTime = shaderWriteTime;
                 ResetMaterialPreviewGpuState(preview, service.Resources());

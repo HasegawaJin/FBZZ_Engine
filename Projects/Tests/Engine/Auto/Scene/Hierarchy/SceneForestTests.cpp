@@ -18,7 +18,7 @@
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <cmath>
 #include <initializer_list>
 #include <memory>
@@ -424,7 +424,7 @@ TEST_F(SceneForestTest, MissingOrInvalidTerrainNeverPublishesFallbackGeometry)
     ExpectRejected(destination, ForestDocument({{"ground", "Ground", {}, {}}})
         + "[gameobjects.TerrainComponent.inlineData]\ncolumns=2\nrows=2\nheightData=[0.0]\n");
     const auto broken = m_temp.File("Broken.terrain");
-    ASSERT_TRUE(util::FileSystem::WriteText(broken, "[terrain]\ncolumns=2147483647\nrows=2147483647\nheightData=[0.0]\n"));
+    ASSERT_TRUE(util::file_io::WriteText(broken, "[terrain]\ncolumns=2147483647\nrows=2147483647\nheightData=[0.0]\n"));
     ExpectRejected(destination, ForestDocument({{"ground", "Ground", {}, {}}})
         + "[gameobjects.TerrainComponent]\nterrainAssetPath=\"" + broken.generic_string() + "\"\n");
 }

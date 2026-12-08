@@ -19,7 +19,9 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <imgui.h>
@@ -41,8 +43,8 @@ void EditorApp::RefreshPaletteAssetIndex()
     }
 
     const std::filesystem::path assetsDir =
-        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(m_ctx.projectRoot));
-    if (!util::FileSystem::Exists(assetsDir)) {
+        asset::ProjectAssetsDirPath(util::path_util::FromUtf8(m_ctx.projectRoot));
+    if (!util::file_io::Exists(assetsDir)) {
         return;
     }
 
@@ -55,13 +57,13 @@ void EditorApp::RefreshPaletteAssetIndex()
         ".wav", ".mp3", ".ogg", ".flac", ".synth",
         ".terrain", ".asset", ".fzdata", ".physmat",
     };
-    for (const auto& p : util::FileSystem::ListFilesRecursive(assetsDir)) {
+    for (const auto& p : util::dir_util::ListFilesRecursive(assetsDir)) {
         const std::string ext = util::StringUtils::ToLower(
-            util::FileSystem::PathToUtf8(p.extension()));
+            util::path_util::ToUtf8(p.extension()));
         if (!kIncludeExt.contains(ext)) {
             continue;
         }
-        m_paletteAssetPaths.push_back(util::FileSystem::PathToUtf8(p));
+        m_paletteAssetPaths.push_back(util::path_util::ToUtf8(p));
         // 暴走防止の上限
         if (m_paletteAssetPaths.size() >= 5000) {
             break;
@@ -119,9 +121,9 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
     // クエリが空のときは Recent Scenes を先頭に提示し、素早い再オープンを可能にする。
     if (m_commandPaletteQuery[0] == '\0') {
         for (const std::string& sp : m_settings.sceneFile.recent) {
-            const bool exists = util::FileSystem::Exists(sp);
-            add("Recent", util::FileSystem::GetFilename(sp),
-                [this, sp] { m_sceneDocument->RequestOpenScenePath(sp); }, exists, util::FileSystem::GetDirectory(sp));
+            const bool exists = util::file_io::Exists(sp);
+            add("Recent", util::path_util::GetFilename(sp),
+                [this, sp] { m_sceneDocument->RequestOpenScenePath(sp); }, exists, util::path_util::GetDirectory(sp));
         }
     }
 
@@ -233,7 +235,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
             if (assetHits >= 50) {
                 break;
             }
-            const std::string name = util::FileSystem::GetFilename(path);
+            const std::string name = util::path_util::GetFilename(path);
             if (!util::StringUtils::ContainsCI(pathQuery ? path : name, query)) {
                 continue;
             }
@@ -242,7 +244,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
                 OpArgs args;
                 args.Set("path", path);
                 InvokeOperator("asset.open", args);
-            }, true, util::FileSystem::GetDirectory(path));
+            }, true, util::path_util::GetDirectory(path));
         }
         // GameObject (名前の部分一致)。選択してビューをフォーカスする。
         if (ctx.activeScene) {

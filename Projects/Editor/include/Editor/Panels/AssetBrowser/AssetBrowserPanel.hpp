@@ -40,6 +40,7 @@
 #include <vector>
 #include <array>
 #include <imgui.h>
+#include <Core/Util/DirectoryUtil.hpp>
 
 namespace fbzz::renderer { class ResourceManager; class IImGuiRenderer; }
 
@@ -410,7 +411,7 @@ private:
 
     /// @name 左ペインツリーキャッシュ
     /// @{
-    /// @note DrawFolderTree が毎フレーム FileSystem::ListAll を呼ぶ問題を解消する。
+    /// @note DrawFolderTree が毎フレーム dir_util::ListAll を呼ぶ問題を解消する。
     /// @note RefreshDirectory() や AssetFileWatcher イベントで対象ディレクトリを無効化する。
     std::unordered_map<std::string, std::vector<Entry>> m_treeCache; ///< フォルダーパスごとのツリーの子エントリー。ファイル通知で失効する。
 

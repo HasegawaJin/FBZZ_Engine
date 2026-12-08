@@ -8,6 +8,7 @@
 
 #include <filesystem>
 #include <system_error>
+#include <Core/Util/DirectoryUtil.hpp>
 
 namespace fbzz::testkit {
 
@@ -22,7 +23,7 @@ void EditorFixture::SetUp()
     // シーンの直列化を使う側 (プレハブ保存・変更検知) は «保存できない» でなく «変更が無い» と誤って見えるので原因を追いにくい。
     editor::SceneIO::SetProjectRoot(m_temp.Path().generic_string());
 
-    // 置き場所を «実運用と同じ形» まで作っておく。FileSystem::EnsureDirectory は CreateDirectoryW 1 回で中間ディレクトリを作らないため、空の一時ディレクトリからだと Assets/EditorConfig を作れず直列化が黙って空文字を返す。
+    // 置き場所を «実運用と同じ形» まで作っておく。dir_util::EnsureDirectory は CreateDirectoryW 1 回で中間ディレクトリを作らないため、空の一時ディレクトリからだと Assets/EditorConfig を作れず直列化が黙って空文字を返す。
     std::error_code ec;
     std::filesystem::create_directories(m_temp.Path() / "Assets" / "EditorConfig", ec);
     ASSERT_FALSE(ec) << "作業ディレクトリを用意できません: " << ec.message();

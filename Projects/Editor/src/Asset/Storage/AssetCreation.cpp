@@ -16,20 +16,22 @@
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 
 namespace fbzz::editor {
 bool CreateEditorAsset(std::string_view kind, const std::string& path, const std::string& preset)
 {
-    if (path.empty() || util::FileSystem::Exists(path) || util::FileSystem::Exists(asset::MetaSidecarPath(path))) {
+    if (path.empty() || util::file_io::Exists(path) || util::file_io::Exists(asset::MetaSidecarPath(path))) {
         return false;
     }
     if (kind == "folder") {
-        return util::FileSystem::EnsureDirectory(path);
+        return util::dir_util::EnsureDirectory(path);
     }
     if (kind == "scene") {
-        return util::FileSystem::WriteTextAtomic(path, "# FBZZ Scene\n");
+        return util::file_io::WriteTextAtomic(path, "# FBZZ Scene\n");
     }
     if (kind == "material") {
         const char* materialTemplate =
@@ -54,7 +56,7 @@ bool CreateEditorAsset(std::string_view kind, const std::string& path, const std
             "normal_strength = 1.0\n"
             "emissive_color = [1.0, 1.0, 1.0]\n"
             "emissive_scale = 0.0\n";
-        return util::FileSystem::WriteTextAtomic(path, materialTemplate);
+        return util::file_io::WriteTextAtomic(path, materialTemplate);
     }
     if (kind == "vector_field") {
         fluid::VectorFieldAsset field;
@@ -71,7 +73,7 @@ bool CreateEditorAsset(std::string_view kind, const std::string& path, const std
         return asset::SaveAnimatorControllerAsset(path, asset::AnimatorControllerAsset{});
     }
     if (kind == "sequence") {
-        asset::SequenceAsset sequence; sequence.name = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).stem()); sequence.duration = 3.0;
+        asset::SequenceAsset sequence; sequence.name = util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem()); sequence.duration = 3.0;
         asset::SequenceTrack cues; cues.type = asset::SequenceTrackType::Event; cues.name = "Cues";
         sequence.tracks.push_back(std::move(cues));
         return asset::SaveSequenceAsset(path, sequence);

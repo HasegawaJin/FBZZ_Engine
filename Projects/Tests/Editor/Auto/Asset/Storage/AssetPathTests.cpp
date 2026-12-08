@@ -8,7 +8,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <filesystem>
 #include <string>
@@ -118,7 +118,7 @@ TEST_F(AssetPathGuidTest, GuidResolvesMovedPrefabInsteadOfOldHint)
     std::filesystem::create_directories(assets);
     const std::string before = temp.File("Assets/Original.prefab").generic_string();
     const std::string after = temp.File("Assets/Renamed.prefab").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(before, "version = 1\n"));
+    ASSERT_TRUE(util::file_io::WriteText(before, "version = 1\n"));
     asset::AssetDatabase::Init(assets.generic_string());
     const auto guid = asset::AssetDatabase::TryGetGuidFromPath(before);
     ASSERT_FALSE(guid.empty());

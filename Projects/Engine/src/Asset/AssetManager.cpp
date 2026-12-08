@@ -53,7 +53,8 @@
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Util/Files/EngineAssetPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/Logger.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -78,7 +79,7 @@ namespace {
 /// @brief util::EngineAssetRoot が持ち、シェーダーのパス解決と同じ結果を共有する。
 std::string DiscoverEngineAssetRoot()
 {
-    return util::FileSystem::PathToUtf8(util::EngineAssetRoot());
+    return util::path_util::ToUtf8(util::EngineAssetRoot());
 }
 
 /// @brief 壊れた guid 参照は解決のたびに (= 毎フレーム) 通るため、同じ参照は 1 度だけ報告する。
@@ -247,8 +248,8 @@ std::unique_ptr<Model> LoadFzMeshModel(
     // .mesh は単一メッシュを結合済みで持つ形式なので、階層は常にルート 1 個。
     // 配置側にノード有無の分岐を持たせないため、その 1 個を明示的に作る。
     ModelNode root;
-    root.name = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(absPath).stem());
+    root.name = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(absPath).stem());
     if (root.name.empty()) {
         root.name = "Mesh";
     }
@@ -366,7 +367,7 @@ std::string AssetManager::CacheKey(const std::string& path)
         return key;
     }
     std::error_code error;
-    const auto absolute = std::filesystem::absolute(util::FileSystem::PathFromUtf8(resolved), error);
+    const auto absolute = std::filesystem::absolute(util::path_util::FromUtf8(resolved), error);
     if (error) {
         return key;
     }
@@ -379,12 +380,12 @@ std::string AssetManager::CacheKey(const std::string& path)
         }
         return value;
     };
-    const std::string canonical = fold(util::FileSystem::PathToUtf8(absolute.lexically_normal()));
-    const auto rootPath = std::filesystem::absolute(util::FileSystem::PathFromUtf8(S_base()), error);
+    const std::string canonical = fold(util::path_util::ToUtf8(absolute.lexically_normal()));
+    const auto rootPath = std::filesystem::absolute(util::path_util::FromUtf8(S_base()), error);
     if (error) {
         return canonical;
     }
-    std::string root = fold(util::FileSystem::PathToUtf8(rootPath.lexically_normal()));
+    std::string root = fold(util::path_util::ToUtf8(rootPath.lexically_normal()));
     if (!root.empty() && root.back() != '/') {
         root += '/';
     }
@@ -448,14 +449,14 @@ static std::string LibraryBakedPath(const std::string& absPath, const std::strin
         return {};
     }
 
-    const fs::path p = util::FileSystem::PathFromUtf8(absPath);
+    const fs::path p = util::path_util::FromUtf8(absPath);
     fs::path pkgDir  = p.parent_path();
 
     // anims/ と materials/ は 1 階層深い。Library 側でも同じサブディレクトリを維持することで、
     // 同名クリップ・同名マテリアルを持つ別モデルどうしがぶつからない。
     std::string subDir;
     {
-        std::string leaf = util::FileSystem::PathToUtf8(pkgDir.filename());
+        std::string leaf = util::path_util::ToUtf8(pkgDir.filename());
         std::transform(leaf.begin(), leaf.end(), leaf.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (leaf == "anims" || leaf == "materials" || leaf == "textures") {
@@ -464,11 +465,11 @@ static std::string LibraryBakedPath(const std::string& absPath, const std::strin
         }
     }
 
-    const std::string pkg  = util::FileSystem::PathToUtf8(pkgDir.filename());
+    const std::string pkg  = util::path_util::ToUtf8(pkgDir.filename());
     std::string guid;
     for (const auto extension : asset::MODEL_SOURCE_EXTENSIONS) {
         const fs::path source = pkgDir.parent_path() / (pkg + std::string(extension));
-        guid = AssetDatabase::TryGetGuidFromPath(util::FileSystem::PathToUtf8(source));
+        guid = AssetDatabase::TryGetGuidFromPath(util::path_util::ToUtf8(source));
         if (!guid.empty()) {
             break;
         }
@@ -480,7 +481,7 @@ static std::string LibraryBakedPath(const std::string& absPath, const std::strin
     // "assets/" を除去
     const std::string projectRoot = basePath.substr(0, basePath.size() - 7);
     return projectRoot + "Library/Baked/" + guid + "/" + subDir +
-           util::FileSystem::PathToUtf8(p.filename());
+           util::path_util::ToUtf8(p.filename());
 }
 
 /// @brief モデル原本 の恒久 GUID から Library/Baked 内のモデルコンテナを引く。
@@ -498,11 +499,11 @@ static std::string LibraryBakedModelPathFromFbx(const std::string& fbxAbsPath, c
         return {};
     }
 
-    const fs::path fbxPath = util::FileSystem::PathFromUtf8(fbxAbsPath);
+    const fs::path fbxPath = util::path_util::FromUtf8(fbxAbsPath);
     // "assets/" を除去
     const std::string projectRoot = basePath.substr(0, basePath.size() - 7);
     return projectRoot + "Library/Baked/" + guid + "/" +
-           util::FileSystem::PathToUtf8(fbxPath.stem()) + FZASSET_EXTENSION;
+           util::path_util::ToUtf8(fbxPath.stem()) + FZASSET_EXTENSION;
 }
 
 static std::string ResolveModelAssetPath(const std::string& key, const std::string& basePath)
@@ -528,7 +529,7 @@ static std::string ResolveModelAssetPath(const std::string& key, const std::stri
     }
 
     const std::string lib = LibraryBakedModelPathFromFbx(fbxFull, basePath);
-    if (!lib.empty() && util::FileSystem::Exists(lib)) {
+    if (!lib.empty() && util::file_io::Exists(lib)) {
         return lib;
     }
 
@@ -544,7 +545,7 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
         // GuidFromRef が併記されたパスヒントとサブアセット接尾辞を落とす。
         std::string p = AssetDatabase::PathFromGuid(AssetDatabase::GuidFromRef(key));
         // 索引を引けても実体が消えていれば参照は切れている。どちらも同じ「パス切れ」として報告する。
-        if ((p.empty() || !util::FileSystem::Exists(p)) && ShouldReportBrokenRef(key)) {
+        if ((p.empty() || !util::file_io::Exists(p)) && ShouldReportBrokenRef(key)) {
             const std::string hint = AssetDatabase::HintFromRef(key);
             FBZZ_LOG_ERROR("AssetManager: broken guid reference [%s]%s%s",
                            key.c_str(),
@@ -577,12 +578,12 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
     // そのまま Library へ落ちる。.fzasset / .mesh / .skel は取り出しの対象外なので常に
     // Library が先。
     if (IsBakedModelExt(key) || IsExtractableBaked(key)) {
-        if (IsExtractableBaked(key) && util::FileSystem::Exists(full)) {
+        if (IsExtractableBaked(key) && util::file_io::Exists(full)) {
             return full;
         }
 
         const std::string lib = LibraryBakedPath(full, basePath);
-        if (!lib.empty() && util::FileSystem::Exists(lib)) {
+        if (!lib.empty() && util::file_io::Exists(lib)) {
             return lib;
         }
     }
@@ -595,7 +596,7 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
         !movedGuid.empty()) {
         const std::string movedPath = AssetDatabase::PathFromGuid(movedGuid);
         if (!movedPath.empty() && movedPath != full
-            && util::FileSystem::Exists(movedPath)) {
+            && util::file_io::Exists(movedPath)) {
             return movedPath;
         }
     }
@@ -603,7 +604,7 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
     if (IsAbsPath(key)) {
         return key;
     }
-    if (util::FileSystem::Exists(full)) {
+    if (util::file_io::Exists(full)) {
         return full;
     }
     if (!Mgr().engineBasePath.empty()) {
@@ -616,11 +617,11 @@ std::string AssetManager::ResolvePath(const std::string& key, const std::string&
             relative = relative.substr(7);
         }
         enginePath += relative;
-        if (util::FileSystem::Exists(enginePath)) {
+        if (util::file_io::Exists(enginePath)) {
             return enginePath;
         }
     }
-    if (util::FileSystem::Exists(key)) {
+    if (util::file_io::Exists(key)) {
         return key;
     }
     return full;
@@ -880,7 +881,7 @@ void AssetManager::BumpAssetGeneration() { ++Mgr().assetGeneration; }
 /// @note 取りこぼしが経路ごとに出る。
 static bool SameFilePathCI(const std::string& a, const std::string& b)
 {
-    return util::FileSystem::SamePathText(a, b, false);
+    return util::path_util::SamePathText(a, b, false);
 }
 
 template<typename T>

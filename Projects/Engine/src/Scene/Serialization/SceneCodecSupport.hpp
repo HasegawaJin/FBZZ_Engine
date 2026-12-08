@@ -39,7 +39,7 @@ std::string TomlTableToString(const toml::table& table);
 toml::table TomlTableFromString(const std::string& text);
 
 /// @note SceneSerializer が扱う Asset パスを、現在保存/読込している Scene の場所から解決する。
-/// @note FileSystem はプロジェクトルートを知らないので、"Assets/..." をそのまま読むと
+/// @note file_io はプロジェクトルートを知らないので、"Assets/..." をそのまま読むと
 /// @note カレントディレクトリ次第で見失う。Scene が Assets 配下にある前提から逆算する。
 std::string ResolveAssetDiskPathForScene(const std::string& scenePath, const std::string& assetPath);
 

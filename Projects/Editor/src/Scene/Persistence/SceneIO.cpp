@@ -9,7 +9,9 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <utility>
 #include <vector>
 
@@ -65,9 +67,9 @@ std::function<SceneSaveResult()> SceneIO::PrepareSave(scene::Scene& scene,
 
     return [path, save = std::move(save), metadata = std::move(metadata), expectedWriteTime, backup]() mutable {
         SceneSaveResult result;
-        const auto diskPath = util::FileSystem::PathFromUtf8(path);
+        const auto diskPath = util::path_util::FromUtf8(path);
         const auto changed = [&] {
-            return expectedWriteTime && util::FileSystem::LastWriteTime(diskPath) != *expectedWriteTime;
+            return expectedWriteTime && util::file_io::LastWriteTime(diskPath) != *expectedWriteTime;
         };
         if (changed()) {
             result.diskChanged = true;
@@ -88,10 +90,10 @@ std::function<SceneSaveResult()> SceneIO::PrepareSave(scene::Scene& scene,
             result.diskChanged = true;
             return result;
         }
-        if (!util::FileSystem::WriteTextAtomic(path, text)) {
+        if (!util::file_io::WriteTextAtomic(path, text)) {
             return result;
         }
-        result.writeTime = util::FileSystem::LastWriteTime(diskPath);
+        result.writeTime = util::file_io::LastWriteTime(diskPath);
         result.succeeded = !metadata || EditorSerializer::Save(*metadata, path);
         if (result.succeeded && !backup) {
             result.contentHash = std::hash<std::string>{}(text);
@@ -140,8 +142,8 @@ bool SceneIO::Deserialize(scene::Scene& scene, const std::string& toml)
         FBZZ_LOG_ERROR("SceneIO::Deserialize rejected an empty snapshot");
         return false;
     }
-    (void)util::FileSystem::EnsureDirectory(s_snapshotDir);
-    if (!util::FileSystem::WriteText(s_snapshotPath, toml)) {
+    (void)util::dir_util::EnsureDirectory(s_snapshotDir);
+    if (!util::file_io::WriteText(s_snapshotPath, toml)) {
         FBZZ_LOG_ERROR("SceneIO::Deserialize write failed: %s", s_snapshotPath.c_str());
         return false;
     }

@@ -27,7 +27,8 @@
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -96,13 +97,13 @@ class WorldPcgAuthoringTest:public testkit::EditorFixture {
 protected:
     void SetUp() override
     {
-        EditorFixture::SetUp();editor::AssetDirtyRegistry::DiscardAll();Context().projectRoot=util::FileSystem::PathToUtf8(ProjectRoot());
-        asset::AssetManager::Init(m_resources,util::FileSystem::PathToUtf8(ProjectRoot()/"Assets"));
+        EditorFixture::SetUp();editor::AssetDirtyRegistry::DiscardAll();Context().projectRoot=util::path_util::ToUtf8(ProjectRoot());
+        asset::AssetManager::Init(m_resources,util::path_util::ToUtf8(ProjectRoot()/"Assets"));
         auto& scene=AttachScene();Context().editScene=&scene;Context().undoStack=&m_undo;
         auto& ground=scene.CreateGameObject("Ground");auto& terrain=ground.AddComponent<scene::TerrainComponent>();terrain.Resize(17,17);terrain.cellSize=2;terrain.InitFlat();m_terrain=ground.instanceId;
         m_profile.grid.cellSize=16;m_profile.bounds={{0,0,0},{32,0,32}};
         scene::WorldPcgRule rule;rule.key="trees";rule.parts={{"primitive:cone","guid:test-material",0}};rule.lodHeights={0};rule.spacing=4;m_profile.rules.push_back(rule);
-        m_path=util::FileSystem::PathToUtf8(ProjectRoot()/"Assets"/"Profiles"/"Forest.pcg");std::string diagnostic;
+        m_path=util::path_util::ToUtf8(ProjectRoot()/"Assets"/"Profiles"/"Forest.pcg");std::string diagnostic;
         ASSERT_TRUE(scene::SaveWorldPcgProfile(m_path,m_profile,diagnostic))<<diagnostic;ASSERT_FALSE(asset::AssetDatabase::GuidFromPath(m_path).empty());
         editor::OpArgs configure;configure.Set("profile",m_path);auto configured=Call(editor::ConfigureWorldPcgVolume,configure);ASSERT_TRUE(configured.ok)<<configured.message;
         ASSERT_NE(configured.data.Find("volume"),nullptr);m_volume=configured.data.Find("volume")->AsString();
@@ -432,7 +433,7 @@ TEST_F(WorldPcgAuthoringTest, TerrainStampRefreshesNaturalPlacementAndSharesItsU
     const auto manualBefore = authoredSet.Snapshot();
     ASSERT_NE(manualBefore, nullptr);
 
-    const auto stampPath = util::FileSystem::PathToUtf8(File("TerrainPlacementStamp.png"));
+    const auto stampPath = util::path_util::ToUtf8(File("TerrainPlacementStamp.png"));
     scene::TerrainComponent image;
     image.columns = 9;
     image.rows = 17;
@@ -532,7 +533,7 @@ TEST_F(WorldPcgAuthoringTest, TerrainMaterialPaintUpdatesNaturalPlacementWithout
     ASSERT_EQ(before.size(), 64u);
     const auto heights = terrain->heightData;
 
-    const auto maskPath = util::FileSystem::PathToUtf8(File("TerrainPlacementMask.png"));
+    const auto maskPath = util::path_util::ToUtf8(File("TerrainPlacementMask.png"));
     scene::TerrainComponent mask = *terrain;
     mask.heightData.assign(mask.VertexCount(), 1.0f);
     ASSERT_TRUE(scene::SaveHeightMapToFile(maskPath, mask));
@@ -584,7 +585,7 @@ TEST_F(WorldPcgAuthoringTest, LocalTerrainRefreshMatchesFullQuotaAcrossCellBound
     ASSERT_GT(distantSnapshots.size(), 64u);
     ASSERT_EQ(editor::AssetDirtyRegistry::SaveAll(), 0);
 
-    const auto stampPath = util::FileSystem::PathToUtf8(File("QuotaBoundaryStamp.png"));
+    const auto stampPath = util::path_util::ToUtf8(File("QuotaBoundaryStamp.png"));
     scene::TerrainComponent image;
     image.Resize(17, 21);
     image.heightData.assign(image.VertexCount(), 1.0f);
@@ -667,7 +668,7 @@ TEST_F(WorldPcgAuthoringTest, TerrainRefreshUndoRejectsExternalPlacementChanges)
     const auto path = asset::AssetManager::ResolveAssetPath(instances->m_instanceSetRef.path);
     ASSERT_EQ(editor::AssetDirtyRegistry::SaveAll(), 0);
     const auto before = Placements();
-    const auto stampPath = util::FileSystem::PathToUtf8(File("ExternalPlacementStamp.png"));
+    const auto stampPath = util::path_util::ToUtf8(File("ExternalPlacementStamp.png"));
     scene::TerrainComponent image;
     image.Resize(17, 17);
     image.heightData.assign(image.VertexCount(), 1.0f);
@@ -722,7 +723,7 @@ TEST_F(WorldPcgAuthoringTest, ReopenedTerrainRefreshKeepsGeneratedOwnership)
     ASSERT_NE(legacy, metadata->signature);
     metadata->signature = legacy;
     const auto before = Placements();
-    const auto scenePath = util::FileSystem::PathToUtf8(File("TerrainRefresh.scene"));
+    const auto scenePath = util::path_util::ToUtf8(File("TerrainRefresh.scene"));
     ASSERT_TRUE(editor::SceneIO::Save(*AttachedScene(), scenePath));
     m_undo.Clear();
     ASSERT_TRUE(editor::SceneIO::Load(*AttachedScene(), scenePath));
@@ -737,7 +738,7 @@ TEST_F(WorldPcgAuthoringTest, ReopenedTerrainRefreshKeepsGeneratedOwnership)
     ASSERT_TRUE(same.ok) << same.message;
     EXPECT_TRUE(same.noChange);
 
-    const auto stampPath = util::FileSystem::PathToUtf8(File("ReopenPlacementStamp.png"));
+    const auto stampPath = util::path_util::ToUtf8(File("ReopenPlacementStamp.png"));
     scene::TerrainComponent image;
     image.Resize(17, 17);
     image.heightData.assign(image.VertexCount(), 1.0f);
@@ -763,7 +764,7 @@ TEST_F(WorldPcgAuthoringTest, ReopenedTerrainRefreshKeepsGeneratedOwnership)
     EXPECT_EQ(Placements(), before);
 
     // An unrelated asset with the same rows cannot claim the legacy signature.
-    const auto differentPath = util::FileSystem::PathToUtf8(ProjectRoot() / "Assets" / "DifferentOwner.meshinstances");
+    const auto differentPath = util::path_util::ToUtf8(ProjectRoot() / "Assets" / "DifferentOwner.meshinstances");
     ASSERT_TRUE(asset::SaveMeshInstancesAsset(differentPath, ownerAsset));
     ASSERT_FALSE(asset::AssetDatabase::GuidFromPath(differentPath).empty());
     owner->GetComponent<scene::InstancedMeshComponent>()->m_instanceSetRef.path = differentPath;
@@ -1000,18 +1001,18 @@ TEST_F(WorldPcgAuthoringTest, ProfileSaveUsesByteCompareAndSwap)
 {
     editor::OpArgs inspect;inspect.Set("path",m_path);auto current=Call(editor::InspectWorldPcgProfile,inspect);ASSERT_TRUE(current.ok);
     const auto expected=current.data.Find("fingerprint")->AsString();std::string authored=current.data.Find("text")->AsString();authored+="\n";
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(m_path,authored));m_profile.name="New name";std::string updated,diagnostic;ASSERT_TRUE(scene::SerializeWorldPcgProfile(m_profile,updated,diagnostic));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(m_path,authored));m_profile.name="New name";std::string updated,diagnostic;ASSERT_TRUE(scene::SerializeWorldPcgProfile(m_profile,updated,diagnostic));
     editor::OpArgs save;save.Set("path",m_path);save.Set("text",updated);save.Set("expected",expected);auto rejected=Call(editor::SaveWorldPcgProfile,save);
-    EXPECT_FALSE(rejected.ok);EXPECT_EQ(rejected.errorCode,"CONFLICT");std::string after;ASSERT_TRUE(util::FileSystem::ReadText(util::FileSystem::PathFromUtf8(m_path),after));EXPECT_EQ(after,authored);
+    EXPECT_FALSE(rejected.ok);EXPECT_EQ(rejected.errorCode,"CONFLICT");std::string after;ASSERT_TRUE(util::file_io::ReadText(util::path_util::FromUtf8(m_path),after));EXPECT_EQ(after,authored);
 }
 
 /// @brief Replacing a profile requires fingerprint while identical save is no change.
 TEST_F(WorldPcgAuthoringTest, ReplacingAProfileRequiresFingerprintWhileIdenticalSaveIsNoChange)
 {
-    std::string before;ASSERT_TRUE(util::FileSystem::ReadText(util::FileSystem::PathFromUtf8(m_path),before));
+    std::string before;ASSERT_TRUE(util::file_io::ReadText(util::path_util::FromUtf8(m_path),before));
     m_profile.name="Replacement";std::string updated,diagnostic;ASSERT_TRUE(scene::SerializeWorldPcgProfile(m_profile,updated,diagnostic));
     editor::OpArgs save;save.Set("path",m_path);save.Set("text",updated);auto rejected=Call(editor::SaveWorldPcgProfile,save);
-    EXPECT_FALSE(rejected.ok);EXPECT_EQ(rejected.errorCode,"CONFLICT");std::string after;ASSERT_TRUE(util::FileSystem::ReadText(util::FileSystem::PathFromUtf8(m_path),after));EXPECT_EQ(after,before);
+    EXPECT_FALSE(rejected.ok);EXPECT_EQ(rejected.errorCode,"CONFLICT");std::string after;ASSERT_TRUE(util::file_io::ReadText(util::path_util::FromUtf8(m_path),after));EXPECT_EQ(after,before);
     const auto cursor=m_undo.GetCursor();save.Set("text",before);auto identical=Call(editor::SaveWorldPcgProfile,save);ASSERT_TRUE(identical.ok)<<identical.message;
     EXPECT_TRUE(identical.noChange);EXPECT_EQ(m_undo.GetCursor(),cursor);
 }
@@ -1046,7 +1047,7 @@ TEST_F(WorldPcgAuthoringTest, PartialVolumeConfigurationPreservesOmittedValuesAn
 TEST_F(WorldPcgAuthoringTest, ProfileSaveWorksWithoutAnAttachedSceneButRefusesManagedBuilds)
 {
     std::string text,diagnostic;ASSERT_TRUE(scene::SerializeWorldPcgProfile(m_profile,text,diagnostic));editor::OpArgs save;
-    save.Set("path",util::FileSystem::PathToUtf8(ProjectRoot()/"Assets"/"NoScene.pcg"));save.Set("text",text);
+    save.Set("path",util::path_util::ToUtf8(ProjectRoot()/"Assets"/"NoScene.pcg"));save.Set("text",text);
     auto* active=Context().activeScene;auto* edit=Context().editScene;Context().activeScene=nullptr;Context().editScene=nullptr;
     auto saved=Call(editor::SaveWorldPcgProfile,save);EXPECT_TRUE(saved.ok)<<saved.message;
     Context().managedBuildBusy=true;auto busy=Call(editor::SaveWorldPcgProfile,save);EXPECT_FALSE(busy.ok);EXPECT_EQ(busy.errorCode,"NOT_EDITABLE");

@@ -10,7 +10,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <assimp/config.h>
 #include <assimp/anim.h>
 #include <assimp/scene.h>
@@ -339,7 +340,7 @@ bool AnimSubExporter::Export(FbxImportContext& ctx)
     // (乱数 GUID + .meta のまま Library へ移すと、再インポートのたびに .animcontroller の参照が切れる)。
     // 選択的インポート (selectedAnimNames) で全クリップが除外された場合や 1 本も書き出されな
     // かった場合に空の anims/ が残るため、ディレクトリ作成は書く直前まで遅延させる。
-    const fs::path animDir = util::FileSystem::PathFromUtf8(ctx.manifestDir) / "anims";
+    const fs::path animDir = util::path_util::FromUtf8(ctx.manifestDir) / "anims";
 
     std::unordered_map<std::string, uint32_t> usedClipStems;
     for (uint32_t ai = 0; ai < scene->mNumAnimations; ++ai) {
@@ -389,10 +390,10 @@ bool AnimSubExporter::Export(FbxImportContext& ctx)
         ++sameNameCount;
 
         const fs::path     animFsPath = animDir / (clipStem + ".anim");
-        const std::string  animPath   = util::FileSystem::PathToUtf8(animFsPath);
+        const std::string  animPath   = util::path_util::ToUtf8(animFsPath);
 
         // 実際に書き出すクリップが確定したこの時点で初めて anims/ を作る。
-        if (!util::FileSystem::EnsureParentDirectory(animFsPath)) {
+        if (!util::dir_util::EnsureParentDirectory(animFsPath)) {
             return false;
         }
 

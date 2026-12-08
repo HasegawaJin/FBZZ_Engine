@@ -9,7 +9,8 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -26,8 +27,8 @@ void SceneDocumentService::CaptureDiskStamp()
         m_sceneDiskChanged    = false;
         return;
     }
-    m_sceneDiskStamp = util::FileSystem::LastWriteTime(
-        util::FileSystem::PathFromUtf8(Ctx().currentScenePath));
+    m_sceneDiskStamp = util::file_io::LastWriteTime(
+        util::path_util::FromUtf8(Ctx().currentScenePath));
     m_sceneDiskStampValid = m_sceneDiskStamp != std::filesystem::file_time_type{};
     m_sceneDiskChanged    = false;
 }
@@ -38,8 +39,8 @@ bool SceneDocumentService::IsStaleOnDisk() const
         return false;
     }
 
-    const auto now = util::FileSystem::LastWriteTime(
-        util::FileSystem::PathFromUtf8(Ctx().currentScenePath));
+    const auto now = util::file_io::LastWriteTime(
+        util::path_util::FromUtf8(Ctx().currentScenePath));
     // 読めない (削除・排他中) ときは「変わった」と言わない。保存を止める理由にならず、
     // 止めると復旧手段まで塞いでしまう。
     if (now == std::filesystem::file_time_type{}) {
@@ -58,7 +59,7 @@ bool SceneDocumentService::ReloadFromDisk()
     // OpenScenePath が lastScenePath / Recent / クリーン状態まで面倒を見る。
     // 「開き直す」と「外部変更に追従する」で経路を分けると、片方だけ手当てが漏れる。
     if (!OpenScenePath(path)) {
-        Toast::Error("Reload failed: " + util::FileSystem::GetFilename(path));
+        Toast::Error("Reload failed: " + util::path_util::GetFilename(path));
         return false;
     }
     CaptureDiskStamp();
@@ -72,7 +73,7 @@ bool SceneDocumentService::ReloadFromDisk()
 void SceneDocumentService::ReportUnresolvedSceneRefs(const std::string& path) const
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return;
     }
 
@@ -102,7 +103,7 @@ void SceneDocumentService::ReportUnresolvedSceneRefs(const std::string& path) co
         if (hintSep != std::string::npos && hintSep < valueEnd) {
             const std::string hint = text.substr(hintSep + 1, valueEnd - hintSep - 1);
             if (!hint.empty() &&
-                util::FileSystem::Exists(asset::AssetDatabase::ProjectRoot() + hint)) {
+                util::file_io::Exists(asset::AssetDatabase::ProjectRoot() + hint)) {
                 continue;
             }
         }
@@ -120,7 +121,7 @@ void SceneDocumentService::ReportUnresolvedSceneRefs(const std::string& path) co
     // 誤検出することがある。断定せず、確認先まで書いておく。
     FBZZ_LOG_WARN("Scene has %zu guid reference(s) that resolve to nothing: %s "
                   "(the asset was deleted, or its guid was written by hand)",
-                  missing.size(), util::FileSystem::GetFilename(path).c_str());
+                  missing.size(), util::path_util::GetFilename(path).c_str());
     for (const std::string& guid : missing)
         FBZZ_LOG_WARN("  guid:%s -> no asset", guid.c_str());
     Toast::Warning(std::to_string(missing.size()) + " unresolved reference(s) - see Console");
@@ -134,7 +135,7 @@ void SceneDocumentService::ProcessDiskReload()
     // SaveScene が立てた上書き確認を、モーダル描画の外であるここで開く。
     if (m_staleSaveConfirmPending) {
         m_staleSaveConfirmPending = false;
-        const std::string name = util::FileSystem::GetFilename(Ctx().currentScenePath);
+        const std::string name = util::path_util::GetFilename(Ctx().currentScenePath);
         ModalDialog::OpenUnsavedChanges(
             "Scene changed on disk",
             name + " was modified outside the editor after you opened it.\n\n"
@@ -152,7 +153,7 @@ void SceneDocumentService::ProcessDiskReload()
     // 開いているシーン以外への通知と、1 回の保存で複数回届く通知はここで畳む。
     bool touched = false;
     for (const std::string& path : Ctx().pendingSceneReloads) {
-        touched = touched || util::FileSystem::SamePathText(path, Ctx().currentScenePath);
+        touched = touched || util::path_util::SamePathText(path, Ctx().currentScenePath);
     }
     Ctx().pendingSceneReloads.clear();
 
@@ -200,7 +201,7 @@ void SceneDocumentService::DrawReloadBar()
         return;
     }
 
-    const std::string name = util::FileSystem::GetFilename(Ctx().currentScenePath);
+    const std::string name = util::path_util::GetFilename(Ctx().currentScenePath);
 
     const float barH = ImGui::GetFrameHeight() + 4.0f;
     ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::Color(ThemeColor::SurfaceRaised));

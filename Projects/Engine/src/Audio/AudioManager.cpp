@@ -7,7 +7,8 @@
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/References/AssetPath.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -68,7 +69,7 @@ std::string LowerExtension(const std::string& path)
 std::string ResolveClipPath(const std::string& path)
 {
     const std::string resolved = asset::ResolveAssetPath(path);
-    if (!resolved.empty() && util::FileSystem::Exists(resolved)) {
+    if (!resolved.empty() && util::file_io::Exists(resolved)) {
         return resolved;
     }
     return path;
@@ -741,7 +742,7 @@ bool AudioManager::LoadSynth(const std::string& path,
 bool AudioManager::LoadWav(const std::string& path,
                            WaveFormat& outFmt, std::vector<uint8_t>& outPcm)
 {
-    std::ifstream file(util::FileSystem::PathFromUtf8(path), std::ios::binary);
+    std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary);
     if (!file) {
         return false;
     }

@@ -4,7 +4,8 @@
 /// @date    2026-10-04
 #include "ManagedDataAssets.hpp"
 #include <Engine/Asset/AssetManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <sstream>
 #include <toml++/toml.hpp>
@@ -17,8 +18,8 @@ ManagedBridgeStatus ReadDataAsset(std::string_view reference, std::string& json)
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const auto resolved = asset::AssetManager::ResolveAssetPath(std::string(reference));
-    const auto resolvedPath = util::FileSystem::PathFromUtf8(resolved);
-    if (resolved.empty() || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolvedPath.extension())) != asset::AssetKind::DataAsset) {
+    const auto resolvedPath = util::path_util::FromUtf8(resolved);
+    if (resolved.empty() || asset::ClassifyAssetExtension(util::path_util::ToUtf8(resolvedPath.extension())) != asset::AssetKind::DataAsset) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     std::error_code error;
@@ -27,7 +28,7 @@ ManagedBridgeStatus ReadDataAsset(std::string_view reference, std::string& json)
         return ManagedBridgeStatus::NOT_FOUND;
     }
     std::string text;
-    if (!util::FileSystem::ReadText(resolved, text)) {
+    if (!util::file_io::ReadText(resolved, text)) {
         return ManagedBridgeStatus::NOT_FOUND;
     }
     auto parsed = toml::parse(text);

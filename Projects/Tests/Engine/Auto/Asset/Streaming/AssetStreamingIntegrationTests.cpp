@@ -4,7 +4,8 @@
 /// @date    2026-09-21
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/MaterialAuthoring.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -246,8 +247,8 @@ protected:
     std::string MakeMaterialShader()
     {
         const auto shaderPath = m_temp.File("MaterialPathScratchFixture.hlsl").generic_string();
-        EXPECT_TRUE(util::FileSystem::WriteText(shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
-        EXPECT_TRUE(util::FileSystem::WriteText(shaderPath + ".meta",
+        EXPECT_TRUE(util::file_io::WriteText(shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
+        EXPECT_TRUE(util::file_io::WriteText(shaderPath + ".meta",
             "[meta]\nguid='00000000000000000000000000000011'\n[shader]\nversion=1\n"
             "vertex='standard_surface_v1'\nsurface='lambert_v1'\nopacity='opaque_v1'\nvariants='standard_surface_v1'\n"));
         return shaderPath;
@@ -692,11 +693,11 @@ TEST_F(AssetStreamingIntegrationTest, CachePublicationFailureStillUploadsAndPubl
     asset::AssetJobInput input;
     std::string error;
     ASSERT_TRUE(channel->Snapshot(key, input, error)) << error;
-    const auto cachePath = util::FileSystem::PathFromUtf8(asset::AssetManager::StreamCacheDir())
+    const auto cachePath = util::path_util::FromUtf8(asset::AssetManager::StreamCacheDir())
         / asset::texturecache::CacheFileName(input.resolvedPath);
     ASSERT_TRUE(std::filesystem::create_directories(cachePath));
     const auto sentinel = cachePath / "untouched.txt";
-    ASSERT_TRUE(util::FileSystem::WriteText(sentinel.generic_string(), "keep"));
+    ASSERT_TRUE(util::file_io::WriteText(sentinel.generic_string(), "keep"));
 
     auto decoded = channel->Decode(input);
 
@@ -721,7 +722,7 @@ TEST_F(AssetStreamingIntegrationTest, CachePublicationFailureStillUploadsAndPubl
     EXPECT_EQ(m_renderer.memoryLoads, 1);
     EXPECT_EQ(m_renderer.fileLoads, 0);
     std::string preserved;
-    ASSERT_TRUE(util::FileSystem::ReadText(sentinel.generic_string(), preserved));
+    ASSERT_TRUE(util::file_io::ReadText(sentinel.generic_string(), preserved));
     EXPECT_EQ(preserved, "keep");
     std::size_t temporaries = 0;
     for (const auto& entry : std::filesystem::directory_iterator(cachePath.parent_path()))
@@ -952,8 +953,8 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
     const auto first = MakeTexture("TemplateFirst.tga"), previous = MakeTexture("TemplatePrevious.tga");
     const auto handle = MakeMaterial("TemplateReentry.mat");
     const auto shaderPath = m_temp.File("MaterialPathScratchFixture.hlsl").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(shaderPath + ".meta",
+    ASSERT_TRUE(util::file_io::WriteText(shaderPath, "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(shaderPath + ".meta",
         "[meta]\nguid='00000000000000000000000000000011'\n[shader]\nversion=1\n"
         "vertex='standard_surface_v1'\nsurface='lambert_v1'\nopacity='opaque_v1'\nvariants='standard_surface_v1'\n"));
     auto* source = asset::AssetManager::Get<asset::MaterialAsset>(handle);

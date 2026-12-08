@@ -12,7 +12,9 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <array>
 #include <functional>
 #include <memory>
@@ -63,8 +65,8 @@ protected:
     {
         EngineFixture::SetUp();
         ASSERT_TRUE(m_temp.IsValid());
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_temp.File("Assets")));
-        asset::AssetManager::Init(m_resources, util::FileSystem::PathToUtf8(m_temp.File("Assets")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(m_temp.File("Assets")));
+        asset::AssetManager::Init(m_resources, util::path_util::ToUtf8(m_temp.File("Assets")));
         m_streamer = std::make_unique<asset::AssetStreamer>([this](std::function<void()> job) {
             m_jobs.push_back(std::move(job));
         });
@@ -95,7 +97,7 @@ protected:
         EngineFixture::TearDown();
     }
 
-    std::string Path() const { return util::FileSystem::PathToUtf8(m_temp.File("Assets/Cells/Plants.meshinstances")); }
+    std::string Path() const { return util::path_util::ToUtf8(m_temp.File("Assets/Cells/Plants.meshinstances")); }
     void RunQueued()
     {
         auto jobs = std::move(m_jobs);
@@ -218,7 +220,7 @@ TEST_F(CellAssetStreamingTest, CancellationDropsAWorkerResultWithoutPublishingOr
 /// @brief Invalid placement data fails without publishing and can be explicitly retired.
 TEST_F(CellAssetStreamingTest, InvalidPlacementDataFailsWithoutPublishingAndCanBeExplicitlyRetired)
 {
-    ASSERT_TRUE(util::FileSystem::WriteText(Path(), "format = 'fbzz.meshinstances'\nversion = 99\n"));
+    ASSERT_TRUE(util::file_io::WriteText(Path(), "format = 'fbzz.meshinstances'\nversion = 99\n"));
     auto lease = m_streamer->Request<asset::MeshInstancesAsset>(Path());
     const auto handle = lease.Handle();
     Drive();

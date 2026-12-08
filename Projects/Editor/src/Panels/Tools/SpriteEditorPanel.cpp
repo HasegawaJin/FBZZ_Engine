@@ -14,7 +14,8 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/UI/UIImage.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -62,14 +63,14 @@ void InvalidateSpriteUsers(EditorContext& ctx, const std::string& editedTextureP
         return;
     }
     const std::filesystem::path editedTexture =
-        util::FileSystem::PathFromUtf8(editedTexturePath).lexically_normal();
+        util::path_util::FromUtf8(editedTexturePath).lexically_normal();
     for (auto [image] : ctx.activeScene->View<scene::UIImage>()) {
         std::string texturePath;
         std::string spriteToken;
         // 状態別スプライトで差し替え中なら、今描いている絵のほうを見る。
         (void)asset::ParseSpriteReference(
             image.EffectiveTexturePath(), texturePath, spriteToken);
-        const std::filesystem::path resolvedTexture = util::FileSystem::PathFromUtf8(
+        const std::filesystem::path resolvedTexture = util::path_util::FromUtf8(
             asset::AssetManager::ResolveAssetPath(texturePath)).lexically_normal();
         std::error_code pathError;
         const bool sameTexture = std::filesystem::equivalent(
@@ -146,7 +147,7 @@ bool SpriteEditorPanel::LoadWorkingCopy()
     asset::TextureAsset working;
     std::string loadedMeta;
     asset::TexDescSerializer serializer;
-    if (!util::FileSystem::ReadText(m_metaPath, loadedMeta) || !serializer.Load(m_metaPath, working)) {
+    if (!util::file_io::ReadText(m_metaPath, loadedMeta) || !serializer.Load(m_metaPath, working)) {
         m_status = "Failed to load Texture .meta.";
         return false;
     }
@@ -157,8 +158,8 @@ bool SpriteEditorPanel::LoadWorkingCopy()
     if (m_working.settings.sprites.empty()) {
         asset::SpriteRect sprite;
         sprite.id = util::GenerateUUID();
-        sprite.name = util::FileSystem::PathToUtf8(
-            util::FileSystem::PathFromUtf8(m_texturePath).stem());
+        sprite.name = util::path_util::ToUtf8(
+            util::path_util::FromUtf8(m_texturePath).stem());
         m_working.settings.sprites.push_back(std::move(sprite));
     }
     m_selected = m_working.settings.sprites.empty() ? -1 : 0;
@@ -191,7 +192,7 @@ bool SpriteEditorPanel::Apply(EditorContext& ctx)
         return false;
     }
     std::string current;
-    if (!util::FileSystem::ReadText(m_metaPath, current) || current != m_loadedMeta) {
+    if (!util::file_io::ReadText(m_metaPath, current) || current != m_loadedMeta) {
         m_status = "Texture .meta changed. Revert and reopen before saving.";
         return false;
     }
@@ -211,7 +212,7 @@ bool SpriteEditorPanel::Apply(EditorContext& ctx)
         m_status = "Apply failed.";
         return false;
     }
-    util::FileSystem::ReadText(m_metaPath, m_loadedMeta);
+    util::file_io::ReadText(m_metaPath, m_loadedMeta);
 
     InvalidateSpriteUsers(ctx, m_texturePath);
     AssetDirtyRegistry::MarkClean(m_metaPath);
@@ -341,8 +342,8 @@ void SpriteEditorPanel::SliceGrid(uint32_t textureWidth, uint32_t textureHeight)
     params.pivotX         = m_slicePivotX;
     params.pivotY         = m_slicePivotY;
     params.keepEmptyRects = m_keepEmptyRects;
-    params.baseName       = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(m_texturePath).stem()) + "_";
+    params.baseName       = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(m_texturePath).stem()) + "_";
 
     const spriteslice::Result generated =
         spriteslice::GenerateGrid(m_texturePath, textureWidth, textureHeight, params);
@@ -367,8 +368,8 @@ void SpriteEditorPanel::AutoTrim(uint32_t textureWidth, uint32_t textureHeight)
     spriteslice::AutoTrimParams params;
     params.pivotX   = m_slicePivotX;
     params.pivotY   = m_slicePivotY;
-    params.baseName = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(m_texturePath).stem()) + "_";
+    params.baseName = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(m_texturePath).stem()) + "_";
 
     const spriteslice::Result generated =
         spriteslice::GenerateAutoTrim(m_texturePath, params);
@@ -472,7 +473,7 @@ void SpriteEditorPanel::RefreshReferrerCount(const EditorContext& ctx)
 
     std::error_code ec;
     const std::filesystem::path assetsRoot =
-        asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot));
+        asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot));
     for (std::filesystem::recursive_directory_iterator
              it(assetsRoot, std::filesystem::directory_options::skip_permission_denied, ec), end;
          it != end; it.increment(ec)) {
@@ -484,7 +485,7 @@ void SpriteEditorPanel::RefreshReferrerCount(const EditorContext& ctx)
             continue;
         }
         const std::string ext = util::StringUtils::ToLower(
-            util::FileSystem::PathToUtf8(it->path().extension()));
+            util::path_util::ToUtf8(it->path().extension()));
         if (std::find(kTextExtensions.begin(), kTextExtensions.end(), ext)
             == kTextExtensions.end()) {
             continue;
@@ -494,7 +495,7 @@ void SpriteEditorPanel::RefreshReferrerCount(const EditorContext& ctx)
         }
 
         std::string text;
-        if (!util::FileSystem::ReadText(util::FileSystem::PathToUtf8(it->path()), text)) {
+        if (!util::file_io::ReadText(util::path_util::ToUtf8(it->path()), text)) {
             continue;
         }
         int hits = 0;
@@ -1004,8 +1005,8 @@ void SpriteEditorPanel::DrawCanvas(EditorContext& ctx, void* textureId,
     if (m_dragMode != DragMode::None && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         if (m_dragMode == DragMode::Create
             && (m_createPreview.width > 1 || m_createPreview.height > 1)) {
-            const std::string baseName = util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(m_texturePath).stem());
+            const std::string baseName = util::path_util::ToUtf8(
+                util::path_util::FromUtf8(m_texturePath).stem());
             m_createPreview.name =
                 baseName + "_" + std::to_string(m_working.settings.sprites.size());
             m_createPreview.id = util::GenerateUUID();
@@ -1197,8 +1198,8 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
 
     if (openRenamePopup) {
         if (m_renamePrefix[0] == '\0') {
-            const std::string stem = util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(m_texturePath).stem());
+            const std::string stem = util::path_util::ToUtf8(
+                util::path_util::FromUtf8(m_texturePath).stem());
             std::snprintf(m_renamePrefix, sizeof(m_renamePrefix), "%s_", stem.c_str());
         }
         ImGui::OpenPopup("##sprite_rename_popup");

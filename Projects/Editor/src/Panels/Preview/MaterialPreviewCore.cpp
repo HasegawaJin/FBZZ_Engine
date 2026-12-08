@@ -50,7 +50,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Memory/Allocators/MakeUnique.hpp>
 
 #include <algorithm>
@@ -2141,11 +2141,11 @@ std::string RepresentativeTexturePath(const asset::MaterialAssetAuthoring& mater
 
 std::string TextureLoadPath(const std::string& path, std::string_view projectRoot)
 {
-    const std::string normalized = util::FileSystem::NormalizePathSeparators(path);
+    const std::string normalized = util::path_util::NormalizePathSeparators(path);
     if (normalized.starts_with("guid:")) {
         return asset::AssetManager::ResolveAssetPath(normalized);
     }
-    const std::string root = util::FileSystem::NormalizePathSeparators(std::string(projectRoot));
+    const std::string root = util::path_util::NormalizePathSeparators(std::string(projectRoot));
     // .mat 内のテクスチャ参照は Assets/ 相対で保存される。
     if (normalized.starts_with("Assets/") && !root.empty()) {
         return root + "/" + normalized;

@@ -7,7 +7,7 @@
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
@@ -66,7 +66,7 @@ void RegisterAssetMigrationOperators(OperatorRegistry& registry)
         };
         op.exec = [apply](OpContext& context, const OpArgs&) {
             const scene::ProjectMigrationReport report = scene::MigrateProjectDocuments(
-                util::FileSystem::PathFromUtf8(context.ctx.projectRoot), apply);
+                util::path_util::FromUtf8(context.ctx.projectRoot), apply);
             if (apply) {
                 context.ctx.requests.Post(request::RefreshAssetBrowser{});
             }

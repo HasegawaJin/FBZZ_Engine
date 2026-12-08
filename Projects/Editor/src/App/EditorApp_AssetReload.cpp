@@ -8,7 +8,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cctype>
 #include <string>
@@ -23,7 +23,7 @@ constexpr std::chrono::milliseconds kAssetReloadQuietTime{ 250 };
 /// @note 監視イベントのパスと、レジストリが持つパスを区切り文字・大小を無視して比べる。
 bool SamePathCI(const std::string& a, const std::string& b)
 {
-    return util::FileSystem::SamePathText(a, b, false);
+    return util::path_util::SamePathText(a, b, false);
 }
 
 /// @note エディター側に未保存の編集が残っているアセットか。
@@ -73,7 +73,7 @@ void EditorApp::ProcessAssetDiskReloads()
         }
 
         ++acceptedFiles;
-        lastName = util::FileSystem::GetFilename(absPath);
+        lastName = util::path_util::GetFilename(absPath);
 
         // 戻り値は「キャッシュに載っていた実体を差し替えた件数」。まだ誰もロードして
         // いないアセットなら 0 になるが、それは失敗ではないので握って進む。

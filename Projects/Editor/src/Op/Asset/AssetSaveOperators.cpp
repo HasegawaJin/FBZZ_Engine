@@ -9,7 +9,8 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -69,11 +70,11 @@ OpResult SaveSelectionAsPrefab(OpContext& context, const OpArgs&)
     // 保存先: <projectRoot>/Assets/Prefabs/<name>.prefab (重複時は連番付き)。
     const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(editor.projectRoot);
     const std::string prefabDir = assetRoot + "/Prefabs";
-    util::FileSystem::EnsureDirectory(prefabDir);
+    util::dir_util::EnsureDirectory(prefabDir);
 
     const std::string base = prefabDir + "/" + SanitizePrefabFileName(primary->name, "Prefab");
     std::string savePath = base + ".prefab";
-    for (int i = 1; util::FileSystem::Exists(savePath) && i < 10000; ++i) {
+    for (int i = 1; util::file_io::Exists(savePath) && i < 10000; ++i) {
         savePath = base + " " + std::to_string(i) + ".prefab";
     }
 

@@ -19,7 +19,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -545,7 +545,7 @@ bool PreviewPrefabStructureMerge(scene::Scene& scene, scene::EntityID rootEntity
         Conflict(out.merge, root->prefabSourceId, "baseline", "No saved baseline; structural changes cannot be inferred safely");
         return false;
     }
-    if (out.diskPath.empty() || !util::FileSystem::ReadText(out.diskPath, out.sourceText)) {
+    if (out.diskPath.empty() || !util::file_io::ReadText(out.diskPath, out.sourceText)) {
         Conflict(out.merge, {}, "template", "Source Prefab is missing or unreadable");
         return false;
     }

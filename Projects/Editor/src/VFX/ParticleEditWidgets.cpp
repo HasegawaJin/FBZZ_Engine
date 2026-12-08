@@ -10,7 +10,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <imgui.h>
 #include <algorithm>
@@ -63,10 +64,10 @@ bool CurveAssetMenuItems(const char* label, scene::ParticleCurve* curve,
             out.hasCurve    = true;
         }
 
-        util::FileSystem::EnsureDirectory(dir);
+        util::dir_util::EnsureDirectory(dir);
         const std::string base = dir + "/" + CurveAssetFileName(label);
         std::string path = base + extension;
-        for (int suffix = 1; util::FileSystem::Exists(path) && suffix < 1000; ++suffix) {
+        for (int suffix = 1; util::file_io::Exists(path) && suffix < 1000; ++suffix) {
             path = base + " " + std::to_string(suffix) + extension;
         }
 
@@ -76,7 +77,7 @@ bool CurveAssetMenuItems(const char* label, scene::ParticleCurve* curve,
 
     if (ImGui::BeginMenu("Load")) {
         // 走査は «メニューを開いている間だけ»。数十ファイルの列挙なので毎フレームでも軽い。
-        const std::vector<std::string> files = util::FileSystem::ListFiles(dir, extension);
+        const std::vector<std::string> files = util::dir_util::ListFiles(dir, extension);
         if (files.empty()) {
             ImGui::TextDisabled("Assets/Curves に %s がありません", extension);
         }

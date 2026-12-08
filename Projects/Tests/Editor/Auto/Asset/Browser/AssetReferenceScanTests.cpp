@@ -5,7 +5,8 @@
 #include "Panels/AssetBrowser/AssetReferenceScan.hpp"
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/TestKit.hpp>
 #include <filesystem>
@@ -34,22 +35,22 @@ protected:
         EngineFixture::TearDown();
     }
 
-    std::string Root() const { return util::FileSystem::PathToUtf8(m_temp.Path()); }
+    std::string Root() const { return util::path_util::ToUtf8(m_temp.Path()); }
     std::string Path(const std::string& relative) const
     {
-        return util::FileSystem::PathToUtf8(m_temp.Path() / util::FileSystem::PathFromUtf8(relative));
+        return util::path_util::ToUtf8(m_temp.Path() / util::path_util::FromUtf8(relative));
     }
     bool Write(const std::string& relative, const std::string& text)
     {
-        const auto path = util::FileSystem::PathFromUtf8(Path(relative));
+        const auto path = util::path_util::FromUtf8(Path(relative));
         std::error_code error;
         std::filesystem::create_directories(path.parent_path(), error);
-        return !error && util::FileSystem::WriteText(path, text);
+        return !error && util::file_io::WriteText(path, text);
     }
     editor::AssetSearchEntry Entry(const std::string& relative) const
     {
-        return {Path(relative), relative, util::FileSystem::GetFilename(relative),
-            util::FileSystem::GetExtension(relative)};
+        return {Path(relative), relative, util::path_util::GetFilename(relative),
+            util::path_util::GetExtension(relative)};
     }
     editor::assetrefs::Request Request(const std::string& target, std::vector<editor::AssetSearchEntry> entries) const
     {
@@ -240,7 +241,7 @@ TEST_F(AssetReferenceScanTest, ResolvesTextureSidecarAliasesAndKeepsSelectedSpri
     ASSERT_EQ(scan.Result().owners.size(), 1u);
     ASSERT_EQ(scan.Result().owners[0].evidence.size(), 1u);
     EXPECT_EQ(scan.Result().owners[0].evidence[0].field, "first");
-    EXPECT_FALSE(util::FileSystem::Exists(Path("Assets/Atlas.png.meta")));
+    EXPECT_FALSE(util::file_io::Exists(Path("Assets/Atlas.png.meta")));
 }
 
 /// @brief Reports only recorded import metadata without filename classification.
@@ -312,7 +313,7 @@ TEST_F(AssetReferenceScanTest, ReportsMissingMalformedAndOversizedFilesWithoutCr
     EXPECT_TRUE(scan.Result().limited);
     EXPECT_EQ(scan.Result().unreadable, 1u);
     EXPECT_TRUE(scan.Result().owners.empty());
-    EXPECT_FALSE(util::FileSystem::Exists(Path("Assets/Boat.png.meta")));
+    EXPECT_FALSE(util::file_io::Exists(Path("Assets/Boat.png.meta")));
 }
 
 /// @brief Uses existing derived GUID mapping for a direct generated target.
@@ -333,7 +334,7 @@ TEST_F(AssetReferenceScanTest, UsesExistingDerivedGuidMappingForADirectGenerated
 
     ASSERT_EQ(scan.Result().owners.size(), 1u);
     EXPECT_EQ(scan.Result().owners[0].evidence[0].kind, "GUID value");
-    EXPECT_FALSE(util::FileSystem::Exists(Path(generated + ".meta")));
+    EXPECT_FALSE(util::file_io::Exists(Path(generated + ".meta")));
 }
 
 } /// @note namespace fbzz::tests

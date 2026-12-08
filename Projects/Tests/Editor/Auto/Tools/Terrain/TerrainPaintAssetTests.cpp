@@ -32,7 +32,9 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <array>
 #include <algorithm>
@@ -46,9 +48,9 @@ protected:
     {
         EditorFixture::SetUp();
         AttachScene();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
-        ASSERT_TRUE(util::FileSystem::EnsureParentDirectory(File("Assets/Marker")));
-        asset::AssetManager::Init(m_resources, util::FileSystem::PathToUtf8(File("Assets")));
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
+        ASSERT_TRUE(util::dir_util::EnsureParentDirectory(File("Assets/Marker")));
+        asset::AssetManager::Init(m_resources, util::path_util::ToUtf8(File("Assets")));
         Context().operators = &m_operators; Context().undoStack = &m_undo;
         editor::RegisterTerrainOperators(m_operators);
     }
@@ -100,7 +102,7 @@ protected:
     {
         asset::MeshInstancesAsset value;value.terrainPaintRef=provenance;
         EXPECT_TRUE(value.instances.Replace(definition.Parts(),definition.LodHeights(),placements));
-        const auto path=util::FileSystem::PathToUtf8(File("Assets/World/"+name+".meshinstances"));
+        const auto path=util::path_util::ToUtf8(File("Assets/World/"+name+".meshinstances"));
         EXPECT_TRUE(asset::SaveMeshInstancesAsset(path,value));
         const auto reference="guid:"+asset::AssetDatabase::GuidFromPath(path)+"|Assets/World/"+name+".meshinstances";
         auto& node=AttachedScene()->CreateGameObject(name);node.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path=reference;
@@ -131,13 +133,13 @@ TEST_F(TerrainPaintAssetTest, DedicatedDefinitionRoundTripsAppearanceAndPlacemen
     EXPECT_EQ(loaded.definition.Parts().size(), 3u);
     EXPECT_TRUE(loaded.definition.Snapshot()->placements.empty());
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, text));
+    ASSERT_TRUE(util::file_io::ReadText(path, text));
     EXPECT_NE(text.find("fbzz.terrainpaint"), std::string::npos);
     EXPECT_EQ(text.find("type ="), std::string::npos);
     source.placement.spacing = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(asset::SaveTerrainPaintAsset(path, source));
     std::string preserved;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, preserved));
+    ASSERT_TRUE(util::file_io::ReadText(path, preserved));
     EXPECT_EQ(preserved, text);
 }
 
@@ -161,7 +163,7 @@ TEST_F(TerrainPaintAssetTest, DedicatedPlacementsRoundTripIdsTransformsAndReject
     const auto before = editor::TerrainPaintAssetFingerprint(definition);
     EXPECT_FALSE(asset::LoadTerrainPaintAsset(path, definition));
     EXPECT_EQ(editor::TerrainPaintAssetFingerprint(definition), before);
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "format='fbzz.meshinstances'\nversion=2\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "format='fbzz.meshinstances'\nversion=2\n"));
     EXPECT_FALSE(asset::LoadMeshInstancesAsset(path, loaded));
     EXPECT_TRUE(asset::MeshInstancesAssetsEqual(source, loaded));
 }
@@ -216,7 +218,7 @@ TEST_F(TerrainPaintAssetTest, PaintingAddsToOneDedicatedFileAndUndoRedoSurviveIt
     ASSERT_TRUE(result.ok) << result.message;
     const auto path = result.data.Find("assetPath")->AsString();
     const auto disk = asset::AssetManager::ResolveAssetPath(path);
-    EXPECT_EQ(util::FileSystem::GetExtension(disk), ".meshinstances");
+    EXPECT_EQ(util::path_util::GetExtension(disk), ".meshinstances");
     auto* first = asset::AssetManager::Get(asset::AssetManager::Load<asset::MeshInstancesAsset>(path));
     ASSERT_NE(first, nullptr);
     const auto firstCount = first->instances.Snapshot()->placements.size(); ASSERT_GT(firstCount, 0u);
@@ -422,7 +424,7 @@ TEST_F(TerrainPaintAssetTest, MigratedPlacementsEraseInWorldSpaceAndPreserveIdsT
     const std::array<renderer::InstancePlacement, 2> items{{{41, {1, 0, 2}, {0.1f, 0.2f, 0.3f}, {2, 3, 2}, true},
         {93, {5, 0, 2}, {0, 0.7f, 0}, {3, 3, 3}, true}}};
     ASSERT_TRUE(migrated.instances.Replace(definition.definition.Parts(), definition.definition.LodHeights(), items));
-    const auto disk = util::FileSystem::PathToUtf8(File("Assets/World/Migrated.meshinstances"));
+    const auto disk = util::path_util::ToUtf8(File("Assets/World/Migrated.meshinstances"));
     ASSERT_TRUE(asset::SaveMeshInstancesAsset(disk, migrated));
     const auto reference = "guid:" + asset::AssetDatabase::GuidFromPath(disk) + "|Assets/World/Migrated.meshinstances";
     auto& owner = AttachedScene()->CreateGameObject("Existing Forest"); const auto ownerId = owner.instanceId;
@@ -467,7 +469,7 @@ TEST_F(TerrainPaintAssetTest, PreviewAndCommitExcludeWaterSavedPathsAndExistingM
         EXPECT_FALSE(sample.insideSurface);
     }
     asset::MaterialAssetAuthoring puddle; puddle.blendMode = renderer::BlendMode::ALPHA_BLEND;
-    const auto puddlePath = util::FileSystem::PathToUtf8(File("Assets/Puddle.mat"));
+    const auto puddlePath = util::path_util::ToUtf8(File("Assets/Puddle.mat"));
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(puddlePath, puddle));
     obstacle.AddComponent<scene::MaterialComponent>().SetMaterialPath(puddlePath);
     ASSERT_TRUE(editor::BuildTerrainPaintPreview(Context(), args, preview, count, reason)) << reason;
@@ -493,7 +495,7 @@ TEST_F(TerrainPaintAssetTest, PaintMixRoundTripsRulesAndUseRejectsMissingSources
     editor::OpArgs args; args.Set("path", std::string("Assets/Terrain/Mixes/Riverbank.terrainmix")); args.Set("name", mix.name);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "terrain.paint_mix.save", args).ok);
     editor::TerrainPaintMix loaded;
-    ASSERT_TRUE(editor::LoadTerrainPaintMix(util::FileSystem::PathToUtf8(File("Assets/Terrain/Mixes/Riverbank.terrainmix")), loaded));
+    ASSERT_TRUE(editor::LoadTerrainPaintMix(util::path_util::ToUtf8(File("Assets/Terrain/Mixes/Riverbank.terrainmix")), loaded));
     EXPECT_EQ(loaded.sources[0].reference, source); EXPECT_FLOAT_EQ(loaded.sources[0].weight, 37);
     EXPECT_EQ(loaded.settings.seed, 71u); EXPECT_FLOAT_EQ(loaded.settings.minimumDistance, 2.5f);
     EXPECT_FLOAT_EQ(loaded.radius, 1024.0f); EXPECT_EQ(loaded.excludedLayer, 2); EXPECT_FALSE(loaded.avoidPaths);
@@ -501,12 +503,12 @@ TEST_F(TerrainPaintAssetTest, PaintMixRoundTripsRulesAndUseRejectsMissingSources
     ASSERT_TRUE(editor::InvokeOperator(Context(), "terrain.paint_mix.use", args).ok);
     EXPECT_FLOAT_EQ(tool.InstancePaint().CaptureMix("Current").sources[0].weight, 37);
     loaded.sources[0].reference = "guid:00000000000000000000000000000001";
-    const auto missing = util::FileSystem::PathToUtf8(File("Assets/Terrain/Mixes/Missing.terrainmix"));
+    const auto missing = util::path_util::ToUtf8(File("Assets/Terrain/Mixes/Missing.terrainmix"));
     ASSERT_TRUE(editor::SaveTerrainPaintMix(missing, loaded));
     args.Set("path", missing);
     EXPECT_FALSE(editor::InvokeOperator(Context(), "terrain.paint_mix.use", args).ok);
     EXPECT_EQ(tool.InstancePaint().CaptureMix("Current").sources[0].reference, source);
-    ASSERT_TRUE(util::FileSystem::WriteText(missing, "format='fbzz.terrainmix'\nversion=2\n"));
+    ASSERT_TRUE(util::file_io::WriteText(missing, "format='fbzz.terrainmix'\nversion=2\n"));
     EXPECT_FALSE(editor::LoadTerrainPaintMix(missing, loaded)); EXPECT_EQ(loaded.name, "Riverbank");
     Context().terrainTool = nullptr;
 }
@@ -628,7 +630,7 @@ TEST_F(TerrainPaintAssetTest, WaterMarginDiagnosticsAndMaterialReferenceMasksUse
     EXPECT_GT(diagnostics.counts[static_cast<size_t>(editor::TerrainPaintReason::WATER)],0u);EXPECT_EQ(diagnostics.sources[0],count);
     const auto expected=points;
     for(const auto& p:points)EXPECT_LT(p.position.x,8.0f);
-    asset::MaterialAssetAuthoring material;const auto file=util::FileSystem::PathToUtf8(File("Assets/Soil.mat"));ASSERT_TRUE(asset::SaveMaterialAssetToFile(file,material));
+    asset::MaterialAssetAuthoring material;const auto file=util::path_util::ToUtf8(File("Assets/Soil.mat"));ASSERT_TRUE(asset::SaveMaterialAssetToFile(file,material));
     const auto groundRef="guid:"+asset::AssetDatabase::GuidFromPath(file)+"|Assets/Soil.mat";
     ground.GetComponent<scene::TerrainComponent>()->layerMaterials[0]=groundRef;
     auto excluded=editor::OpData::MakeArray();excluded.Push(editor::OpData(groundRef));args.Set("excludedMaterials",std::move(excluded));
@@ -646,7 +648,7 @@ TEST_F(TerrainPaintAssetTest, PathClearanceAndMaterialReferenceMasksSurviveLayer
     auto source=MakeAsset();source.placement.spacing=1;source.placement.pathClearance=2;
     const auto created=editor::InvokeOperator(Context(),"terrain.paint_asset.create",editor::TerrainPaintAssetArguments("Assets/PathRules.terrainpaint",source));ASSERT_TRUE(created.ok);
     const auto ref=created.data.Find("reference")->AsString();auto& ground=MakeTerrain();auto* terrain=ground.GetComponent<scene::TerrainComponent>();
-    asset::MaterialAssetAuthoring material;const auto soil=util::FileSystem::PathToUtf8(File("Assets/Soil.mat")),clearing=util::FileSystem::PathToUtf8(File("Assets/Clearing.mat"));
+    asset::MaterialAssetAuthoring material;const auto soil=util::path_util::ToUtf8(File("Assets/Soil.mat")),clearing=util::path_util::ToUtf8(File("Assets/Clearing.mat"));
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(soil,material));ASSERT_TRUE(asset::SaveMaterialAssetToFile(clearing,material));
     terrain->layerMaterials[0]="guid:"+asset::AssetDatabase::GuidFromPath(soil);terrain->layerMaterials[1]="guid:"+asset::AssetDatabase::GuidFromPath(clearing);
     for(int z=0;z<terrain->rows;++z)for(int x=4;x<terrain->columns;++x){const auto slot=static_cast<size_t>(z*terrain->columns+x)*4;
@@ -680,13 +682,13 @@ TEST_F(TerrainPaintAssetTest, RegroundedRocksFollowTheEditedNormalAndAssetEmbedd
 TEST_F(TerrainPaintAssetTest, PaintAndMixVersionTwoRoundTripNewRulesAndVersionOneRemainsReadable)
 {
     auto paint=MakeAsset();paint.placement.waterClearance=3;paint.placement.pathClearance=1.5f;
-    const auto path=util::FileSystem::PathToUtf8(File("Assets/Rules.terrainpaint"));ASSERT_TRUE(asset::SaveTerrainPaintAsset(path,paint));asset::TerrainPaintAsset loaded;ASSERT_TRUE(asset::LoadTerrainPaintAsset(path,loaded));EXPECT_TRUE(asset::TerrainPaintAssetsEqual(paint,loaded));
+    const auto path=util::path_util::ToUtf8(File("Assets/Rules.terrainpaint"));ASSERT_TRUE(asset::SaveTerrainPaintAsset(path,paint));asset::TerrainPaintAsset loaded;ASSERT_TRUE(asset::LoadTerrainPaintAsset(path,loaded));EXPECT_TRUE(asset::TerrainPaintAssetsEqual(paint,loaded));
     editor::TerrainPaintMix mix;mix.name="Mask mix";mix.sources={{CreateAsset(),50}};mix.excludedMaterials={"guid:00000000000000000000000000000002"};mix.feather=0.6f;
-    const auto file=util::FileSystem::PathToUtf8(File("Assets/Mask.terrainmix"));ASSERT_TRUE(editor::SaveTerrainPaintMix(file,mix));editor::TerrainPaintMix roundtrip;ASSERT_TRUE(editor::LoadTerrainPaintMix(file,roundtrip));
+    const auto file=util::path_util::ToUtf8(File("Assets/Mask.terrainmix"));ASSERT_TRUE(editor::SaveTerrainPaintMix(file,mix));editor::TerrainPaintMix roundtrip;ASSERT_TRUE(editor::LoadTerrainPaintMix(file,roundtrip));
     EXPECT_EQ(roundtrip.excludedMaterials,mix.excludedMaterials);EXPECT_FLOAT_EQ(roundtrip.feather,0.6f);
-    std::string text;ASSERT_TRUE(util::FileSystem::ReadText(path,text));const auto version=text.find("version = 2");ASSERT_NE(version,std::string::npos);text.replace(version,11,"version = 1");ASSERT_TRUE(util::FileSystem::WriteText(path,text));ASSERT_TRUE(asset::LoadTerrainPaintAsset(path,loaded));EXPECT_FLOAT_EQ(loaded.placement.waterClearance,0);
-    ASSERT_TRUE(util::FileSystem::ReadText(file,text));const auto mixVersion=text.find("version = 2");ASSERT_NE(mixVersion,std::string::npos);text.replace(mixVersion,11,"version = 1");
-    ASSERT_TRUE(util::FileSystem::WriteText(file,text));ASSERT_TRUE(editor::LoadTerrainPaintMix(file,roundtrip));EXPECT_TRUE(roundtrip.excludedMaterials.empty());EXPECT_FLOAT_EQ(roundtrip.feather,0);
+    std::string text;ASSERT_TRUE(util::file_io::ReadText(path,text));const auto version=text.find("version = 2");ASSERT_NE(version,std::string::npos);text.replace(version,11,"version = 1");ASSERT_TRUE(util::file_io::WriteText(path,text));ASSERT_TRUE(asset::LoadTerrainPaintAsset(path,loaded));EXPECT_FLOAT_EQ(loaded.placement.waterClearance,0);
+    ASSERT_TRUE(util::file_io::ReadText(file,text));const auto mixVersion=text.find("version = 2");ASSERT_NE(mixVersion,std::string::npos);text.replace(mixVersion,11,"version = 1");
+    ASSERT_TRUE(util::file_io::WriteText(file,text));ASSERT_TRUE(editor::LoadTerrainPaintMix(file,roundtrip));EXPECT_TRUE(roundtrip.excludedMaterials.empty());EXPECT_FLOAT_EQ(roundtrip.feather,0);
 }
 
 class TerrainPaintLibraryTest : public TerrainPaintAssetTest {
@@ -757,7 +759,7 @@ TEST_F(TerrainPaintLibraryTest, CreationFormExplainsTheRequiredModelWithoutCreat
     EXPECT_NE(m_text.find("Placement Defaults"), std::string::npos) << m_text;
     EXPECT_NE(m_text.find("Assign every mesh and material"), std::string::npos) << m_text;
     EXPECT_TRUE(m_selected.empty());
-    EXPECT_FALSE(util::FileSystem::Exists(File("Assets/Terrain/Paint/New Paint.terrainpaint")));
+    EXPECT_FALSE(util::file_io::Exists(File("Assets/Terrain/Paint/New Paint.terrainpaint")));
 }
 
 /// @brief GUID only palette uses the assets name and placement rules.

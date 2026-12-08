@@ -5,7 +5,7 @@
 #include <Editor/Op/Script/ScriptApiCatalog.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
 
 namespace fbzz::editor {
 void RegisterScriptApiCatalogOperator(OperatorRegistry& registry)
@@ -21,7 +21,7 @@ void RegisterScriptApiCatalogOperator(OperatorRegistry& registry)
         std::string text;
         if (!runtime.GetApiCatalog(text)) {
             // C# 型をまだ作っていない native-only project でも SDK の補完情報は取得できる。
-            if (!runtime.Initialize(util::FileSystem::GetExecutableDirectory() / L"Managed") || !runtime.GetApiCatalog(text)) {
+            if (!runtime.Initialize(util::dir_util::GetExecutableDirectory() / L"Managed") || !runtime.GetApiCatalog(text)) {
                 return OpResult::Err("SDK_API_UNAVAILABLE", runtime.LastDiagnostic());
             }
         }

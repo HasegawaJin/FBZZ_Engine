@@ -11,7 +11,8 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <chrono>
 #include <filesystem>
@@ -41,7 +42,7 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
-        asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(ProjectRoot() / "Assets"));
+        asset::AssetDatabase::Init(util::path_util::ToUtf8(ProjectRoot() / "Assets"));
     }
 
     void TearDown() override
@@ -52,33 +53,33 @@ protected:
 
     std::string Path(const char* name) const
     {
-        return util::FileSystem::PathToUtf8(
-            ProjectRoot() / util::FileSystem::PathFromUtf8(std::string("Assets/") + name));
+        return util::path_util::ToUtf8(
+            ProjectRoot() / util::path_util::FromUtf8(std::string("Assets/") + name));
     }
 
     std::string Bytes(const std::string& path) const
     {
         std::string result;
-        EXPECT_TRUE(util::FileSystem::ReadText(util::FileSystem::PathFromUtf8(path), result));
+        EXPECT_TRUE(util::file_io::ReadText(util::path_util::FromUtf8(path), result));
         return result;
     }
 
     void Write(const std::string& path, const std::string& text) const
     {
-        ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path, text));
+        ASSERT_TRUE(util::file_io::WriteTextAtomic(path, text));
     }
 
     void PinWriteTime(const std::string& path) const
     {
         std::error_code error;
-        std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), Marker(), error);
+        std::filesystem::last_write_time(util::path_util::FromUtf8(path), Marker(), error);
         ASSERT_FALSE(error) << error.message();
     }
 
     void ExpectUnchanged(const std::string& path, const std::string& expected) const
     {
         EXPECT_EQ(Bytes(path), expected);
-        EXPECT_EQ(std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path)), Marker());
+        EXPECT_EQ(std::filesystem::last_write_time(util::path_util::FromUtf8(path)), Marker());
     }
 
     void ExpectIdentity(const std::string& path) const

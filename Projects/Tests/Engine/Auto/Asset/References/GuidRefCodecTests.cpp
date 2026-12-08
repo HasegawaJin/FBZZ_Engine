@@ -13,7 +13,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -65,16 +66,16 @@ protected:
             std::ofstream meta(full.string() + ".meta", std::ios::binary);
             meta << "[meta]\nguid = '" << guid << "'\n";
         }
-        return util::FileSystem::PathToUtf8(full);
+        return util::path_util::ToUtf8(full);
     }
 
     /// @brief Initializes a project index with an optional read-only Engine root.
     void InitDatabase(const std::filesystem::path& sharedRoot = {})
     {
-        asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(AssetsRoot()),
+        asset::AssetDatabase::Init(util::path_util::ToUtf8(AssetsRoot()),
                                    sharedRoot.empty()
                                        ? std::string{}
-                                       : util::FileSystem::PathToUtf8(sharedRoot));
+                                       : util::path_util::ToUtf8(sharedRoot));
     }
 
 private:
@@ -187,8 +188,8 @@ TEST_F(GuidRefCodecTest, SharedGuidDecodePreservesSubassetSuffixAndSurvivesAProj
     const std::filesystem::path cloneAssets = AssetsRoot().parent_path() / "Clone" / "Assets";
     std::filesystem::create_directories(cloneAssets);
     asset::AssetDatabase::Shutdown();
-    asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(cloneAssets),
-                               util::FileSystem::PathToUtf8(SharedRoot()));
+    asset::AssetDatabase::Init(util::path_util::ToUtf8(cloneAssets),
+                               util::path_util::ToUtf8(SharedRoot()));
 
     EXPECT_EQ(asset::DecodeGuidRef(encoded), shared + ":2");
 }
@@ -274,12 +275,12 @@ TEST_F(GuidRefCodecTest, ReassigningSharedGuidLeavesMetadataAndBakedContainerUnc
 
     EXPECT_FALSE(asset::AssetDatabase::ReassignGuid(shared, replacement));
     const auto alias = AssetsRoot() / ".." / ".." / "EngineAssets" / "Assets" / "Models" / "Immutable.fbx";
-    EXPECT_FALSE(asset::AssetDatabase::ReassignGuid(util::FileSystem::PathToUtf8(alias), replacement));
+    EXPECT_FALSE(asset::AssetDatabase::ReassignGuid(util::path_util::ToUtf8(alias), replacement));
     EXPECT_EQ(replacement, "untouched");
     EXPECT_EQ(asset::EncodeGuidRef(shared), "guid:" + guid);
     EXPECT_TRUE(std::filesystem::exists(baked / "payload.fzasset"));
     std::string metadata;
-    ASSERT_TRUE(util::FileSystem::ReadText(shared + ".meta", metadata));
+    ASSERT_TRUE(util::file_io::ReadText(shared + ".meta", metadata));
     EXPECT_EQ(metadata, "[meta]\nguid = '" + guid + "'\n");
 }
 

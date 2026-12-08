@@ -16,7 +16,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cctype>
@@ -391,14 +391,14 @@ struct ImGuiReflector : scene::IReflector {
             m_changed |= assetChanged;
             if (assetChanged && std::strcmp(PersistentKey(name), "fontPath") == 0) {
                 // .fnt と PNG は 2 枚組で FontAtlas は共通ベースパスを受け取るため拡張子を落とす。.ttf/.ttc/.otf は動的モードでパスが実体を指すため落とすと壊れる。
-                std::filesystem::path path = util::FileSystem::PathFromUtf8(v);
+                std::filesystem::path path = util::path_util::FromUtf8(v);
                 std::string ext = path.extension().string();
                 for (char& c : ext) {
                     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 }
                 if (ext == ".png" || asset::ClassifyAssetExtension(ext) == asset::AssetKind::BitmapFont) {
                     path.replace_extension();
-                    v = util::FileSystem::PathToUtf8(path);
+                    v = util::path_util::ToUtf8(path);
                 }
             }
         } else {

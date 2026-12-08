@@ -11,7 +11,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Editor/Scene/Persistence/SceneIO.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -227,7 +227,7 @@ void RegisterPrefabApply(OperatorRegistry& registry)
                 if (!*captured) {
                     // Apply 前のアセット内容とシーンを退避して undo で書き戻せるようにする。
                     const std::string disk = ToProjectAssetDiskPath(projectRoot, target->prefabAssetPath);
-                    *existedBefore = util::FileSystem::ReadText(disk, *beforeContent);
+                    *existedBefore = util::file_io::ReadText(disk, *beforeContent);
                     *beforeScene = SceneIO::Serialize(*scene);
                     // Apply だけでは同じ .prefab の他インスタンスが新定義へ揃わず、画面の実体だけ古いままになる。
                     (void)PrefabSerializer::ApplyAndPropagate(*scene, target->GetID(), projectRoot);
@@ -243,7 +243,7 @@ void RegisterPrefabApply(OperatorRegistry& registry)
                 if (GameObject* target = scene->FindByGuid(id); target != nullptr && !target->prefabAssetPath.empty()) {
                     const std::string disk = ToProjectAssetDiskPath(projectRoot, target->prefabAssetPath);
                     if (*existedBefore) {
-                        util::FileSystem::WriteText(disk, *beforeContent);
+                        util::file_io::WriteText(disk, *beforeContent);
                     } else {
                         std::filesystem::remove(std::filesystem::path(disk));
                     }

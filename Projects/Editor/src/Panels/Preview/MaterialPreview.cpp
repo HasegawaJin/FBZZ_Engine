@@ -15,7 +15,7 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/AssetPathService.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <imgui.h>
 
@@ -57,7 +57,7 @@ TextureFileRevision ReadTextureFileRevision(const std::string& path)
 
     std::error_code error;
     const auto writeTime = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(sourcePath), error);
+        util::path_util::FromUtf8(sourcePath), error);
     if (error) {
         return {};
     }

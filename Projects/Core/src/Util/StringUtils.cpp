@@ -11,6 +11,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <Windows.h>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::util {
 
@@ -168,7 +169,7 @@ std::string StringUtils::ToNarrow(const wchar_t* wide, int charCount)
 std::string StringUtils::PathToUtf8(const std::filesystem::path& path)
 {
     // Windows の filesystem::path は '\' 区切りを返すため '/' に正規化する。
-    // FileSystem::PathToUtf8 と挙動を統一し、アセット管理の文字列比較を一致させる。
+    // path_util::ToUtf8 と挙動を統一し、アセット管理の文字列比較を一致させる。
     std::string s = ToNarrow(path.wstring());
     std::replace(s.begin(), s.end(), '\\', '/');
     return s;

@@ -24,7 +24,8 @@
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -147,9 +148,9 @@ TEST_F(SceneMaterialValidationTest, ResolvesBuiltInMaterialAndReportsMissingGuid
     const auto engineAssets = File("EngineAssets");
     const auto materialPath = engineAssets / "Materials" / "Water" / "WaterfallSurface.mat";
     std::filesystem::create_directories(materialPath.parent_path());
-    const auto materialFile = util::FileSystem::PathToUtf8(materialPath);
-    ASSERT_TRUE(util::FileSystem::WriteText(materialFile, "version = 1\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(materialFile + ".meta",
+    const auto materialFile = util::path_util::ToUtf8(materialPath);
+    ASSERT_TRUE(util::file_io::WriteText(materialFile, "version = 1\n"));
+    ASSERT_TRUE(util::file_io::WriteText(materialFile + ".meta",
         "[meta]\nguid = '4d940c1f438a4b968274ef36d2da9598'\n"));
     asset::AssetDatabase::Init(File("Assets").generic_string(), engineAssets.generic_string());
 

@@ -12,6 +12,9 @@
 #include <Engine/Asset/Model/ModelAsset.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -97,10 +100,10 @@ void AssetBrowserPanel::OnRegisterOperators(OperatorRegistry& registry)
 
 std::string UniquePrefabPathInDir(const std::string& dir, const std::string& objectName)
 {
-    util::FileSystem::EnsureDirectory(dir);
+    util::dir_util::EnsureDirectory(dir);
     const std::string base = dir + "/" + SanitizePrefabFileName(objectName);
     std::string path = base + ".prefab";
-    for (int i = 1; util::FileSystem::Exists(path) && i < 10000; ++i) {
+    for (int i = 1; util::file_io::Exists(path) && i < 10000; ++i) {
         path = base + " " + std::to_string(i) + ".prefab";
     }
     return path;
@@ -175,10 +178,10 @@ ImVec4 Lighten(ImVec4 c) {
 std::string ToProjectAssetPath(const std::string& path, const EditorContext& ctx)
 {
     // Asset Browser の内部パスは実ファイル操作のため絶対パスを保持するが、Scene / Prefab に保存する payload は配布後も壊れない Assets 起点の相対パスにする。
-    const std::string normalized = util::FileSystem::NormalizePathSeparators(path);
-    const std::string projectAssets = util::FileSystem::NormalizePathSeparators(
+    const std::string normalized = util::path_util::NormalizePathSeparators(path);
+    const std::string projectAssets = util::path_util::NormalizePathSeparators(
         asset::ProjectAssetsDirText(ctx.projectRoot));
-    if (util::FileSystem::IsChildPathText(normalized, projectAssets)) {
+    if (util::path_util::IsChildPathText(normalized, projectAssets)) {
         return NormalizeAssetPath(normalized);
     }
 
@@ -211,7 +214,7 @@ bool ReadAssetDragPayload(const ImGuiPayload* payload, std::string& outPath)
 
 std::filesystem::path GetPackageModelPath(const std::filesystem::path& dirPath)
 {
-    const std::string stem = util::FileSystem::PathToUtf8(dirPath.filename());
+    const std::string stem = util::path_util::ToUtf8(dirPath.filename());
     return dirPath / (stem + asset::FZASSET_EXTENSION);
 }
 
@@ -220,32 +223,32 @@ bool IsModelPackageDirectory(const std::filesystem::path& dirPath)
     // Foo.fbx の従属生成物フォルダ Foo/ は Browser では隠し、FBX ノードの展開で見せる。ユーザーの正規アセットは原本 .fbx であり、内部コンテナ .fzasset や従属フォルダを第一級アセットとして操作させない。
     const bool haveSource = std::any_of(asset::MODEL_SOURCE_EXTENSIONS.begin(), asset::MODEL_SOURCE_EXTENSIONS.end(),
         [&](const std::string_view extension) {
-            const auto source = dirPath.parent_path() / (util::FileSystem::PathToUtf8(dirPath.filename()) + std::string(extension));
-            return util::FileSystem::Exists(source);
+            const auto source = dirPath.parent_path() / (util::path_util::ToUtf8(dirPath.filename()) + std::string(extension));
+            return util::file_io::Exists(source);
         });
     if (!haveSource) {
         return false;
     }
-    const std::string logical = util::FileSystem::PathToUtf8(GetPackageModelPath(dirPath));
-    return util::FileSystem::Exists(asset::AssetManager::ResolveAssetPath(logical));
+    const std::string logical = util::path_util::ToUtf8(GetPackageModelPath(dirPath));
+    return util::file_io::Exists(asset::AssetManager::ResolveAssetPath(logical));
 }
 
 std::string AssetBrowserFolderKey(const std::string& path)
 {
-    return util::StringUtils::ToLower(util::FileSystem::NormalizePathSeparators(path));
+    return util::StringUtils::ToLower(util::path_util::NormalizePathSeparators(path));
 }
 
 bool IsVisibleAssetBrowserFolder(const std::string& path)
 {
-    const auto name = util::FileSystem::GetFilename(path);
+    const auto name = util::path_util::GetFilename(path);
     return !name.starts_with('.') &&
            !AssetBrowserFolderKey(path).ends_with("/shaders/compiled") &&
-           !IsModelPackageDirectory(util::FileSystem::PathFromUtf8(path));
+           !IsModelPackageDirectory(util::path_util::FromUtf8(path));
 }
 
 AssetBrowserPanel::AssetBrowserPanel(const std::string& rootPath, std::size_t instanceIndex)
-    : m_rootPath(util::FileSystem::NormalizePathSeparators(rootPath)),
-      m_currentPath(util::FileSystem::NormalizePathSeparators(rootPath)),
+    : m_rootPath(util::path_util::NormalizePathSeparators(rootPath)),
+      m_currentPath(util::path_util::NormalizePathSeparators(rootPath)),
       m_instanceIndex(instanceIndex)
 {
     // 2 枚目以降は "Asset Browser 2" のように番号を付ける。ImGui はウィンドウを名前で識別するので、同名のパネルが 2 枚あるとドッキング配置も可視状態も混ざる。
@@ -296,10 +299,10 @@ void AssetBrowserPanel::OnLoadSettings(const EditorSettings& settings)
     // プロジェクトを開き直した直後は SetRootPath がルートへ戻した状態なので、
     // 解決できない保存値は黙って捨ててルート表示のままにする。
     const std::string folder =
-        util::FileSystem::NormalizePathSeparators(state.currentFolder);
+        util::path_util::NormalizePathSeparators(state.currentFolder);
     if (!folder.empty() && !m_rootPath.empty()
         && folder.rfind(m_rootPath, 0) == 0
-        && util::FileSystem::Exists(folder)) {
+        && util::file_io::Exists(folder)) {
         m_currentPath = folder;
         RefreshDirectory();
     }
@@ -324,7 +327,7 @@ void AssetBrowserPanel::SetRootPath(const std::string& rootPath)
     if (rootPath.empty() || rootPath == m_rootPath) {
         return;
     }
-    m_rootPath = util::FileSystem::NormalizePathSeparators(rootPath);
+    m_rootPath = util::path_util::NormalizePathSeparators(rootPath);
     m_currentPath = m_rootPath;
     m_pendingNavigate.clear();
     m_mounts.clear();
@@ -357,9 +360,9 @@ void AssetBrowserPanel::HandleRevealRequest(EditorContext& ctx)
     (void)asset::ParseSpriteReference(request, logicalPath, spriteName);
 
     // 参照欄が持つのは Assets 起点の相対パス、ブラウザは実ファイル操作のため絶対パス。
-    const std::string absolute = util::FileSystem::NormalizePathSeparators(
+    const std::string absolute = util::path_util::NormalizePathSeparators(
         asset::AssetManager::ResolveAssetPath(logicalPath));
-    if (absolute.empty() || !util::FileSystem::Exists(absolute)) {
+    if (absolute.empty() || !util::file_io::Exists(absolute)) {
         FBZZ_LOG_WARN("AssetBrowser: reveal target not found [%s]", request.c_str());
         return;
     }
@@ -383,7 +386,7 @@ void AssetBrowserPanel::HandleRevealRequest(EditorContext& ctx)
     // FBX の従属アセット (Foo/materials/*.mat 等) は Foo/ フォルダ自体が非表示で、
     // 原本 .fbx を展開したときだけサブアセットとして並ぶ。親を特定して展開しておく。
     std::string navigateDir = AssetDirectory(absolute);
-    for (std::filesystem::path dir = util::FileSystem::PathFromUtf8(navigateDir);
+    for (std::filesystem::path dir = util::path_util::FromUtf8(navigateDir);
          !dir.empty() && dir.has_parent_path() && dir != dir.parent_path();
          dir = dir.parent_path()) {
         if (!IsModelPackageDirectory(dir)) {
@@ -391,11 +394,11 @@ void AssetBrowserPanel::HandleRevealRequest(EditorContext& ctx)
         }
         std::string fbxPath;
         for (const auto extension : asset::MODEL_SOURCE_EXTENSIONS) {
-            const auto source = dir.parent_path() / (util::FileSystem::PathToUtf8(dir.filename()) + std::string(extension));
-            if (!util::FileSystem::Exists(source)) {
+            const auto source = dir.parent_path() / (util::path_util::ToUtf8(dir.filename()) + std::string(extension));
+            if (!util::file_io::Exists(source)) {
                 continue;
             }
-            fbxPath = util::FileSystem::NormalizePathSeparators(util::FileSystem::PathToUtf8(source));
+            fbxPath = util::path_util::NormalizePathSeparators(util::path_util::ToUtf8(source));
             break;
         }
         m_expandedAssets.insert(fbxPath);
@@ -403,7 +406,7 @@ void AssetBrowserPanel::HandleRevealRequest(EditorContext& ctx)
         break;
     }
 
-    if (!util::FileSystem::SamePathText(navigateDir, m_currentPath)) {
+    if (!util::path_util::SamePathText(navigateDir, m_currentPath)) {
         m_currentPath = navigateDir;
     }
     // 展開状態を反映した一覧に組み直す
@@ -431,19 +434,19 @@ namespace {
 
 std::string ResolveFallbackAssetDir(const std::string& assetsRoot, const char* childDirName)
 {
-    auto current = util::FileSystem::PathFromUtf8(assetsRoot);
+    auto current = util::path_util::FromUtf8(assetsRoot);
 
     // ホットリロードが無効でも、祖先の Assets から Scripts / Shaders を探して表示する。
     for (int depth = 0; depth < 8 && !current.empty(); ++depth) {
         const auto candidate = asset::ProjectAssetsDirPath(current) / childDirName;
-        if (util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(candidate))) {
-            return util::FileSystem::PathToUtf8(candidate);
+        if (util::dir_util::IsDirectory(util::path_util::ToUtf8(candidate))) {
+            return util::path_util::ToUtf8(candidate);
         }
 
         if (current.filename() == asset::ASSETS_DIRECTORY_NAME) {
             const auto sibling = current / childDirName;
-            if (util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(sibling))) {
-                return util::FileSystem::PathToUtf8(sibling);
+            if (util::dir_util::IsDirectory(util::path_util::ToUtf8(sibling))) {
+                return util::path_util::ToUtf8(sibling);
             }
         }
         current = current.parent_path();
@@ -458,23 +461,23 @@ std::vector<AssetMount> ResolveAssetBrowserMounts(const EditorContext& ctx, cons
     std::vector<AssetMount> next;
 
     auto addMount = [&](const std::string& name, const std::string& path) {
-        if (name.empty() || path.empty() || !util::FileSystem::IsDirectory(path)) {
+        if (name.empty() || path.empty() || !util::dir_util::IsDirectory(path)) {
             return;
         }
 
-        const std::string normalizedPath = util::FileSystem::NormalizePathSeparators(path);
-        const std::string rootChild = util::FileSystem::NormalizePathSeparators(assetsRoot + "/" + name);
+        const std::string normalizedPath = util::path_util::NormalizePathSeparators(path);
+        const std::string rootChild = util::path_util::NormalizePathSeparators(assetsRoot + "/" + name);
 
         // プロジェクト Assets 側に実フォルダがある場合はそれを正とする。ただし空フォルダだけがあるケースでは、実体側 Scripts/HLSL が見えなくなるためマウントを許可する。
-        if (util::FileSystem::IsDirectory(rootChild) &&
-            !util::FileSystem::ListAll(rootChild).empty()) {
+        if (util::dir_util::IsDirectory(rootChild) &&
+            !util::dir_util::ListAll(rootChild).empty()) {
             return;
         }
-        if (util::FileSystem::IsChildPathText(assetsRoot, normalizedPath)) {
+        if (util::path_util::IsChildPathText(assetsRoot, normalizedPath)) {
             return;
         }
         for (const AssetMount& mount : next) {
-            if (util::FileSystem::SamePathText(mount.path, normalizedPath) || mount.name == name) {
+            if (util::path_util::SamePathText(mount.path, normalizedPath) || mount.name == name) {
                 return;
             }
         }
@@ -499,7 +502,7 @@ void AssetBrowserPanel::UpdateMounts(const EditorContext& ctx)
     const bool changed = next.size() != m_mounts.size()
         || !std::equal(next.begin(), next.end(), m_mounts.begin(),
             [](const AssetMount& a, const AssetMount& b) {
-                return a.name == b.name && util::FileSystem::SamePathText(a.path, b.path);
+                return a.name == b.name && util::path_util::SamePathText(a.path, b.path);
             });
     if (!changed) {
         return;
@@ -522,7 +525,7 @@ void AssetBrowserPanel::RefreshDirectory()
     InvalidateListCache();
     m_resetScroll = true;
     m_entries.clear();
-    m_treeCache.erase(util::FileSystem::NormalizePathSeparators(m_currentPath));
+    m_treeCache.erase(util::path_util::NormalizePathSeparators(m_currentPath));
     m_selectedFbxPath.clear();
     m_selectedModel = nullptr;
     m_selectedPaths.clear();
@@ -531,14 +534,14 @@ void AssetBrowserPanel::RefreshDirectory()
 
     // フォルダー外のプレビューを破棄して GPU リソースを解放し、失敗の記録と読み込み待ちを初期化する。
     m_thumbnails.PruneForFolder(m_currentPath);
-    const std::string currentPath = util::FileSystem::NormalizePathSeparators(m_currentPath);
-    for (const auto& p : util::FileSystem::ListAll(currentPath)) {
-        const std::filesystem::path fsPath = util::FileSystem::PathFromUtf8(p);
+    const std::string currentPath = util::path_util::NormalizePathSeparators(m_currentPath);
+    for (const auto& p : util::dir_util::ListAll(currentPath)) {
+        const std::filesystem::path fsPath = util::path_util::FromUtf8(p);
         Entry e;
-        e.path  = util::FileSystem::NormalizePathSeparators(p);
-        e.name  = util::FileSystem::GetFilename(p);
-        e.ext   = util::StringUtils::ToLower(util::FileSystem::GetExtension(p));
-        e.isDir = util::FileSystem::IsDirectory(p);
+        e.path  = util::path_util::NormalizePathSeparators(p);
+        e.name  = util::path_util::GetFilename(p);
+        e.ext   = util::StringUtils::ToLower(util::path_util::GetExtension(p));
+        e.isDir = util::dir_util::IsDirectory(p);
         if (!ShouldDisplayEntry(e.path, e.name, e.isDir)) {
             continue;
         }
@@ -553,7 +556,7 @@ void AssetBrowserPanel::RefreshDirectory()
         m_entries.push_back(std::move(e));
     }
 
-    if (util::FileSystem::SamePathText(currentPath, m_rootPath)) {
+    if (util::path_util::SamePathText(currentPath, m_rootPath)) {
         for (const AssetMount& mount : m_mounts) {
             Entry e;
             e.path = mount.path;
@@ -645,7 +648,7 @@ bool AssetBrowserPanel::ShouldDisplayEntry(
 void AssetBrowserPanel::InvalidateTreeCache(const std::string& dirPath)
 {
     InvalidateListCache();
-    const std::string norm = util::FileSystem::NormalizePathSeparators(dirPath);
+    const std::string norm = util::path_util::NormalizePathSeparators(dirPath);
     m_treeCache.erase(norm);
     // also invalidate ancestors so the tree reflects the change
     std::string cur = norm;
@@ -656,7 +659,7 @@ void AssetBrowserPanel::InvalidateTreeCache(const std::string& dirPath)
         }
         cur = cur.substr(0, pos);
         m_treeCache.erase(cur);
-        if (util::FileSystem::SamePathText(cur, m_rootPath)) {
+        if (util::path_util::SamePathText(cur, m_rootPath)) {
             break;
         }
     }
@@ -664,21 +667,21 @@ void AssetBrowserPanel::InvalidateTreeCache(const std::string& dirPath)
 
 std::string AssetBrowserPanel::DisplayPath() const
 {
-    const std::string currentPath = util::FileSystem::NormalizePathSeparators(m_currentPath);
-    if (util::FileSystem::SamePathText(currentPath, m_rootPath)) {
+    const std::string currentPath = util::path_util::NormalizePathSeparators(m_currentPath);
+    if (util::path_util::SamePathText(currentPath, m_rootPath)) {
         return "Assets";
     }
 
-    const std::string rootPrefix = util::FileSystem::NormalizePathSeparators(m_rootPath) + "/";
+    const std::string rootPrefix = util::path_util::NormalizePathSeparators(m_rootPath) + "/";
     if (currentPath.rfind(rootPrefix, 0) == 0) {
         return "Assets/" + currentPath.substr(rootPrefix.size());
     }
 
     for (const AssetMount& mount : m_mounts) {
-        if (!util::FileSystem::IsChildPathText(currentPath, mount.path)) {
+        if (!util::path_util::IsChildPathText(currentPath, mount.path)) {
             continue;
         }
-        if (util::FileSystem::SamePathText(currentPath, mount.path)) {
+        if (util::path_util::SamePathText(currentPath, mount.path)) {
             return "Assets/" + mount.name;
         }
         return "Assets/" + mount.name + "/" + currentPath.substr(mount.path.size() + 1);
@@ -689,8 +692,8 @@ std::string AssetBrowserPanel::DisplayPath() const
 
 std::string AssetBrowserPanel::ParentPath() const
 {
-    const std::string currentPath = util::FileSystem::NormalizePathSeparators(m_currentPath);
-    if (util::FileSystem::SamePathText(currentPath, m_rootPath)) {
+    const std::string currentPath = util::path_util::NormalizePathSeparators(m_currentPath);
+    if (util::path_util::SamePathText(currentPath, m_rootPath)) {
         return m_rootPath;
     }
     if (IsMountedRoot(currentPath)) {
@@ -703,8 +706,8 @@ std::string AssetBrowserPanel::ParentPath() const
     }
     const std::string parent = currentPath.substr(0, pos);
     for (const AssetMount& mount : m_mounts) {
-        if (util::FileSystem::IsChildPathText(currentPath, mount.path) &&
-            !util::FileSystem::IsChildPathText(parent, mount.path)) {
+        if (util::path_util::IsChildPathText(currentPath, mount.path) &&
+            !util::path_util::IsChildPathText(parent, mount.path)) {
             return m_rootPath;
         }
     }
@@ -714,17 +717,17 @@ std::string AssetBrowserPanel::ParentPath() const
 bool AssetBrowserPanel::IsMountedRoot(const std::string& path) const
 {
     return std::any_of(m_mounts.begin(), m_mounts.end(), [&](const AssetMount& mount) {
-        return util::FileSystem::SamePathText(path, mount.path);
+        return util::path_util::SamePathText(path, mount.path);
     });
 }
 
 bool AssetBrowserPanel::IsRootOrMountedPath(const std::string& path) const
 {
-    if (util::FileSystem::IsChildPathText(path, m_rootPath)) {
+    if (util::path_util::IsChildPathText(path, m_rootPath)) {
         return true;
     }
     return std::any_of(m_mounts.begin(), m_mounts.end(), [&](const AssetMount& mount) {
-        return util::FileSystem::IsChildPathText(path, mount.path);
+        return util::path_util::IsChildPathText(path, mount.path);
     });
 }
 
@@ -733,13 +736,13 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
 {
     AssetSubItems& cached = m_assetSubItemsCache[sourceAssetPath];
 
-    const std::string modelExt = util::StringUtils::ToLower(util::FileSystem::GetExtension(sourceAssetPath));
+    const std::string modelExt = util::StringUtils::ToLower(util::path_util::GetExtension(sourceAssetPath));
     const asset::AssetKind sourceKind = asset::ClassifyAssetExtension(modelExt);
     const bool isModelSource = sourceKind == asset::AssetKind::Model;
     if (asset::IsImageSourceKind(sourceKind)) {
         const std::string metaPath = asset::MetaSidecarPath(sourceAssetPath);
-        const auto metaWriteTime = util::FileSystem::LastWriteTime(
-            util::FileSystem::PathFromUtf8(metaPath));
+        const auto metaWriteTime = util::file_io::LastWriteTime(
+            util::path_util::FromUtf8(metaPath));
         if (cached.lastWriteTime == metaWriteTime && !cached.items.empty()) {
             return cached.items;
         }
@@ -778,26 +781,26 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     }
 
     // .fbx は Unity のように展開可能なモデルノードとして扱う。内部 .fzasset コンテナは Library の再生成物であり、UI と保存パスは原本 .fbx に一本化する。
-    const std::filesystem::path sourcePath = util::FileSystem::PathFromUtf8(sourceAssetPath);
+    const std::filesystem::path sourcePath = util::path_util::FromUtf8(sourceAssetPath);
     const std::filesystem::path packageDir = isModelSource
         ? sourcePath.parent_path() / sourcePath.stem()
         : sourcePath.parent_path();
     std::string modelWritePath = asset::AssetManager::ResolveAssetPath(sourceAssetPath);
     if (isModelSource) {
-        const std::string containerLogical = util::FileSystem::NormalizePathSeparators(
-            util::FileSystem::PathToUtf8(packageDir / (util::FileSystem::PathToUtf8(sourcePath.stem()) + asset::FZASSET_EXTENSION)));
+        const std::string containerLogical = util::path_util::NormalizePathSeparators(
+            util::path_util::ToUtf8(packageDir / (util::path_util::ToUtf8(sourcePath.stem()) + asset::FZASSET_EXTENSION)));
         const std::string containerResolved = asset::AssetManager::ResolveAssetPath(containerLogical);
-        if (util::FileSystem::Exists(containerResolved)) {
+        if (util::file_io::Exists(containerResolved)) {
             modelWritePath = containerResolved;
         }
     }
     // ファイル更新時刻でキャッシュ有効性を確認する。未インポート時の空展開 cache を、Library コンテナ生成後に必ず更新するため。
     const std::filesystem::file_time_type currentWriteTime =
-        util::FileSystem::LastWriteTime(util::FileSystem::PathFromUtf8(modelWritePath));
+        util::file_io::LastWriteTime(util::path_util::FromUtf8(modelWritePath));
     // .mesh の物理実体も Library に居る可能性があるため論理パスを解決してから存在確認する。
-    const std::filesystem::path mergedMeshPath = util::FileSystem::PathFromUtf8(
-        asset::AssetManager::ResolveAssetPath(util::FileSystem::PathToUtf8(
-            packageDir / (util::FileSystem::PathToUtf8(sourcePath.stem()) + ".mesh"))));
+    const std::filesystem::path mergedMeshPath = util::path_util::FromUtf8(
+        asset::AssetManager::ResolveAssetPath(util::path_util::ToUtf8(
+            packageDir / (util::path_util::ToUtf8(sourcePath.stem()) + ".mesh"))));
     // anims/ と materials/ は `Library/Baked/<fbx-guid>/` へ隔離済み。隔離を入れる前にインポートしたモデルは Assets 側にこれらを持ったままなので、再インポートするまでは旧配置もフォールバックで見ないとクリップとマテリアルが一覧から消える。Extract で Assets へ取り出した実体はモデル原本 の隣に置かれるため、通常のエントリとして並びこの経路では出てこない。
     const auto resolveGeneratedDir = [&](const char* name) {
         std::filesystem::path dir = packageDir / name;
@@ -807,37 +810,37 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         const std::string bakedDir =
             asset::AssetManager::BakedDirForSource(sourceAssetPath);
         if (!bakedDir.empty() &&
-            util::FileSystem::IsDirectory(bakedDir + "/" + name)) {
-            dir = util::FileSystem::PathFromUtf8(bakedDir + "/" + name);
+            util::dir_util::IsDirectory(bakedDir + "/" + name)) {
+            dir = util::path_util::FromUtf8(bakedDir + "/" + name);
         }
         return dir;
     };
     const std::filesystem::path animDir     = resolveGeneratedDir("anims");
     const std::filesystem::path materialDir = resolveGeneratedDir("materials");
     const std::filesystem::path textureDir  = resolveGeneratedDir("textures");
-    const std::string animDirStr = util::FileSystem::NormalizePathSeparators(
-        util::FileSystem::PathToUtf8(animDir));
-    const std::string materialDirStr = util::FileSystem::NormalizePathSeparators(
-        util::FileSystem::PathToUtf8(materialDir));
-    const std::string textureDirStr = util::FileSystem::NormalizePathSeparators(
-        util::FileSystem::PathToUtf8(textureDir));
+    const std::string animDirStr = util::path_util::NormalizePathSeparators(
+        util::path_util::ToUtf8(animDir));
+    const std::string materialDirStr = util::path_util::NormalizePathSeparators(
+        util::path_util::ToUtf8(materialDir));
+    const std::string textureDirStr = util::path_util::NormalizePathSeparators(
+        util::path_util::ToUtf8(textureDir));
 
     std::filesystem::file_time_type animDirTime{};
     std::filesystem::file_time_type materialDirTime{};
     std::filesystem::file_time_type textureDirTime{};
     std::filesystem::file_time_type mergedMeshTime{};
-    if (util::FileSystem::Exists(mergedMeshPath)) {
-        mergedMeshTime = util::FileSystem::LastWriteTime(mergedMeshPath);
+    if (util::file_io::Exists(mergedMeshPath)) {
+        mergedMeshTime = util::file_io::LastWriteTime(mergedMeshPath);
     }
-    if (util::FileSystem::IsDirectory(animDirStr))
-        animDirTime = util::FileSystem::LastWriteTime(
-            util::FileSystem::PathFromUtf8(animDirStr));
-    if (util::FileSystem::IsDirectory(materialDirStr))
-        materialDirTime = util::FileSystem::LastWriteTime(
-            util::FileSystem::PathFromUtf8(materialDirStr));
-    if (util::FileSystem::IsDirectory(textureDirStr))
-        textureDirTime = util::FileSystem::LastWriteTime(
-            util::FileSystem::PathFromUtf8(textureDirStr));
+    if (util::dir_util::IsDirectory(animDirStr))
+        animDirTime = util::file_io::LastWriteTime(
+            util::path_util::FromUtf8(animDirStr));
+    if (util::dir_util::IsDirectory(materialDirStr))
+        materialDirTime = util::file_io::LastWriteTime(
+            util::path_util::FromUtf8(materialDirStr));
+    if (util::dir_util::IsDirectory(textureDirStr))
+        textureDirTime = util::file_io::LastWriteTime(
+            util::path_util::FromUtf8(textureDirStr));
 
     if (!cached.items.empty() &&
         cached.lastWriteTime == currentWriteTime &&
@@ -855,11 +858,11 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     cached.textureDirTime = textureDirTime;
     cached.mergedMeshTime = mergedMeshTime;
 
-    if (util::FileSystem::Exists(mergedMeshPath)) {
+    if (util::file_io::Exists(mergedMeshPath)) {
         Entry e;
-        e.path = util::FileSystem::NormalizePathSeparators(
-            util::FileSystem::PathToUtf8(mergedMeshPath));
-        e.name = util::FileSystem::GetFilename(e.path);
+        e.path = util::path_util::NormalizePathSeparators(
+            util::path_util::ToUtf8(mergedMeshPath));
+        e.name = util::path_util::GetFilename(e.path);
         e.ext = ".mesh";
         e.isDir = false;
         e.isSubAsset = true;
@@ -891,10 +894,10 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         }
     }
 
-    for (const std::string& absPath : util::FileSystem::ListFiles(materialDirStr, ".mat")) {
+    for (const std::string& absPath : util::dir_util::ListFiles(materialDirStr, ".mat")) {
         Entry e;
-        e.path       = util::FileSystem::NormalizePathSeparators(absPath);
-        e.name       = util::FileSystem::GetFilename(absPath);
+        e.path       = util::path_util::NormalizePathSeparators(absPath);
+        e.name       = util::path_util::GetFilename(absPath);
         e.ext        = ".mat";
         e.isDir      = false;
         e.isSubAsset = true;
@@ -903,11 +906,11 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         cached.items.push_back(std::move(e));
     }
 
-    for (const std::string& absPath : util::FileSystem::ListFiles(animDirStr, ".anim")) {
+    for (const std::string& absPath : util::dir_util::ListFiles(animDirStr, ".anim")) {
         Entry e;
-        e.path      = util::FileSystem::NormalizePathSeparators(absPath);
+        e.path      = util::path_util::NormalizePathSeparators(absPath);
         // 拡張子込み: rename バッファに使われるため
-        e.name      = util::FileSystem::GetFilename(absPath);
+        e.name      = util::path_util::GetFilename(absPath);
         e.ext       = ".anim";
         e.isDir     = false;
         e.isSubAsset = true;
@@ -922,10 +925,10 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     };
     for (const asset::AssetKind textureKind : kTextureKinds) {
         for (const std::string_view imageExt : asset::SupportedExtensions(textureKind)) {
-            for (const std::string& absPath : util::FileSystem::ListFiles(textureDirStr, std::string(imageExt))) {
+            for (const std::string& absPath : util::dir_util::ListFiles(textureDirStr, std::string(imageExt))) {
                 Entry e;
-                e.path       = util::FileSystem::NormalizePathSeparators(absPath);
-                e.name       = util::FileSystem::GetFilename(absPath);
+                e.path       = util::path_util::NormalizePathSeparators(absPath);
+                e.name       = util::path_util::GetFilename(absPath);
                 e.ext        = std::string(imageExt);
                 e.isDir      = false;
                 e.isSubAsset = true;

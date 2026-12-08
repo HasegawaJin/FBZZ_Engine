@@ -6,7 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Project/ProjectSettingsEditing.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 namespace fbzz::editor {
 
@@ -43,7 +43,7 @@ void RegisterProjectSettingsOperators(OperatorRegistry& registry)
                 } else {
                     std::string text;
                     if (actionName == "reload") {
-                        if (!util::FileSystem::ReadText(ctx.projectSettingsPath, text)) {
+                        if (!util::file_io::ReadText(ctx.projectSettingsPath, text)) {
                             return OpResult::Err("SETTINGS_READ_FAILED", "プロジェクト設定を読み取れません。");
                         }
                     } else {

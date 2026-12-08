@@ -6,7 +6,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
 #include <Editor/Ai/Bus/EditorBusDispatcher.hpp>
 #include <Editor/Ai/Bus/EditorBusProtocol.hpp>
 #include <Editor/Ai/Serialization/Json.hpp>
@@ -51,7 +51,7 @@ protected:
         EditorFixture::SetUp();
         Context().projectRoot = ProjectRoot().generic_string();
         Context().undoStack = &m_undo;
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/AI")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/AI")));
         m_dispatcher = std::make_unique<editor::ai::EditorBusDispatcher>(Context());
     }
 
@@ -335,7 +335,7 @@ TEST_F(BehaviorTreeBusTest, FailuresKeepTheWireErrorCodes)
 /// @brief テンプレートの取り込みは新規ファイルを作り、Undo で消す。上書きなら Undo で元へ戻す。
 TEST_F(BehaviorTreeBusTest, TemplateApplyCreatesTheFileAndUndoRemovesIt)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/AI/Templates")));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/AI/Templates")));
     SeedTree("Assets/AI/Templates/Basic.behaviortree");
     const std::string output = "Assets/AI/FromTemplate.behaviortree";
 

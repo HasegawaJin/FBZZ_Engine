@@ -24,7 +24,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Terrain/TerrainPaintAsset.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -536,7 +536,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             auto& source=m_paintPalette[index];
             const auto* paint=IsTerrainPaintReference(source.reference)?asset::AssetManager::Get(asset::AssetManager::Load<asset::TerrainPaintAsset>(source.reference)):nullptr;
             const auto path=asset::AssetManager::ResolveAssetPath(source.reference);
-            const std::string name=paint?paint->name:util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).stem());
+            const std::string name=paint?paint->name:util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
             ImGui::PushID(static_cast<int>(index));
             if(ImGui::BeginTable("##SourceCard",2,ImGuiTableFlags_SizingStretchProp)){
                 ImGui::TableSetupColumn("Preview",ImGuiTableColumnFlags_WidthFixed,64);ImGui::TableSetupColumn("Settings");ImGui::TableNextRow();ImGui::TableNextColumn();
@@ -626,7 +626,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
                 ImGui::SameLine();
             }
             const auto path=asset::AssetManager::ResolveAssetPath(reference);
-            const auto name=util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).stem());
+            const auto name=util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
             if(ImGui::Checkbox(name.empty()?reference.c_str():name.c_str(),&checked)){
                 if(checked) {
                     m_paintExcludedMaterials.push_back(reference);

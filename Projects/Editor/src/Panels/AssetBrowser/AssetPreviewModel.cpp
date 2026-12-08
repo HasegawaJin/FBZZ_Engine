@@ -8,6 +8,8 @@
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <limits>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -22,7 +24,7 @@ std::filesystem::path ResolveModelGeneratedDir(const std::string& sourcePath, co
     if (bakedDir.empty()) {
         return {};
     }
-    return util::FileSystem::PathFromUtf8(bakedDir) / generatedName;
+    return util::path_util::FromUtf8(bakedDir) / generatedName;
 }
 
 } // namespace
@@ -46,17 +48,17 @@ bool PaintModelPreview(AssetThumbnailService& service, EditorContext& ctx, const
         ModelAssetPreview& preview = caches.models[previewModelPath];
         std::string previewWritePath = previewModelPath;
         if (kind == asset::AssetKind::Model) {
-            const std::filesystem::path p = util::FileSystem::PathFromUtf8(target.path);
-            const std::string stem = util::FileSystem::PathToUtf8(p.stem());
+            const std::filesystem::path p = util::path_util::FromUtf8(target.path);
+            const std::string stem = util::path_util::ToUtf8(p.stem());
             const std::string fbxGuid = asset::AssetDatabase::TryGetGuidFromPath(
-                util::FileSystem::NormalizePathSeparators(target.path));
+                util::path_util::NormalizePathSeparators(target.path));
             if (!fbxGuid.empty()) {
                 const std::filesystem::path bakedPath =
-                    util::FileSystem::PathFromUtf8(ctx.projectRoot)
+                    util::path_util::FromUtf8(ctx.projectRoot)
                     / "Library" / "Baked" / fbxGuid / (stem + asset::FZASSET_EXTENSION);
-                const std::string resolved = util::FileSystem::NormalizePathSeparators(
-                    util::FileSystem::PathToUtf8(bakedPath));
-                if (util::FileSystem::Exists(resolved)) {
+                const std::string resolved = util::path_util::NormalizePathSeparators(
+                    util::path_util::ToUtf8(bakedPath));
+                if (util::file_io::Exists(resolved)) {
                     previewWritePath = resolved;
                 }
             }
@@ -83,8 +85,8 @@ bool PaintModelPreview(AssetThumbnailService& service, EditorContext& ctx, const
         // マテリアルスロットを初回ロード (materials/slotName.mat -> per-slot MaterialPreview)
         if (asset::AssetStreamer::Engine().TryGet(preview.lease.Handle()) && !preview.materialsLoaded) {
             preview.materialsLoaded = true;
-            const std::string matDir = util::FileSystem::NormalizePathSeparators(
-                util::FileSystem::PathToUtf8(
+            const std::string matDir = util::path_util::NormalizePathSeparators(
+                util::path_util::ToUtf8(
                     ResolveModelGeneratedDir(previewModelPath, "materials")));
             if (const asset::ModelAsset* m0 = asset::AssetStreamer::Engine().TryGet(preview.lease.Handle())) {
                 preview.slotMaterials.resize(m0->materialSlotNames.size());

@@ -9,7 +9,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -41,7 +42,7 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
         outError = "焼いたテクスチャのパスがありません";
         return false;
     }
-    if (!util::FileSystem::Exists(diskPath)) {
+    if (!util::file_io::Exists(diskPath)) {
         outError = "焼いたテクスチャがありません: " + diskPath;
         return false;
     }
@@ -49,7 +50,7 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
     // 同じ GUID の別アセットと誤判定されるので、既存 GUID は sidecar から読む。
     std::string guid;
     std::string metaText;
-    if (util::FileSystem::ReadText(asset::MetaSidecarPath(diskPath), metaText)) {
+    if (util::file_io::ReadText(asset::MetaSidecarPath(diskPath), metaText)) {
         std::istringstream stream(metaText);
         const auto parsed = toml::parse(stream);
         if (parsed) {
@@ -68,14 +69,14 @@ bool GuidReference(const std::string& diskPath, bool allowEmpty, std::string& ou
 
 std::string PreferPngSibling(const std::string& bakedPath)
 {
-    std::filesystem::path pngPath = util::FileSystem::PathFromUtf8(bakedPath);
+    std::filesystem::path pngPath = util::path_util::FromUtf8(bakedPath);
     const std::string extension = pngPath.extension().string();
     if (asset::ClassifyAssetExtension(extension) != asset::AssetKind::CompressedTexture) {
         return bakedPath;
     }
     pngPath.replace_extension(".png");
-    const std::string png = util::FileSystem::PathToUtf8(pngPath);
-    return util::FileSystem::Exists(png) ? png : bakedPath;
+    const std::string png = util::path_util::ToUtf8(pngPath);
+    return util::file_io::Exists(png) ? png : bakedPath;
 }
 
 std::string TomlEscape(const std::string& text)
@@ -277,9 +278,9 @@ FluidMaterialSource FluidMaterialSource::FromVolume(const asset::VolumeFlipbookB
 
 std::string SiblingMaterialPath(const std::string& fluidPath)
 {
-    std::filesystem::path path = util::FileSystem::PathFromUtf8(fluidPath);
+    std::filesystem::path path = util::path_util::FromUtf8(fluidPath);
     path.replace_extension(".mat");
-    return util::FileSystem::PathToUtf8(path);
+    return util::path_util::ToUtf8(path);
 }
 
 asset::MaterialAssetAuthoring NewFluidParticleMaterial()
@@ -308,7 +309,7 @@ bool WriteFluidParticleMaterial(const std::string& materialPath, const FluidMate
     outCreated = false;
     bool created = false;
     asset::MaterialAssetAuthoring material;
-    if (util::FileSystem::Exists(materialPath)) {
+    if (util::file_io::Exists(materialPath)) {
         // 読めない .mat を既定で上書きすると、人が手で直している途中のファイルを消す。
         if (!asset::LoadMaterialAssetFromFile(materialPath, material)) {
             outError = "既存のマテリアルを読み込めません: " + materialPath;
@@ -383,7 +384,7 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
     };
     std::error_code error;
     if (std::filesystem::exists(file, error) || error) {
-        return fail("既存の VFX は上書きしません: " + util::FileSystem::PathToUtf8(file));
+        return fail("既存の VFX は上書きしません: " + util::path_util::ToUtf8(file));
     }
     if (layers.empty() || layers.size() != materialPaths.size()) {
         return fail("素材とレイヤーの数が一致しません");
@@ -407,7 +408,7 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
         if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z)) {
             return fail(INVALID_LAYER);
         }
-        if (!util::FileSystem::Exists(materialPaths[i])) {
+        if (!util::file_io::Exists(materialPaths[i])) {
             return fail("素材がありません: " + materialPaths[i]);
         }
         std::string reference;
@@ -417,8 +418,8 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
         materialReferences.push_back(std::move(reference));
     }
     const std::string rootId = util::GenerateUUID();
-    const auto temporary = util::FileSystem::PathFromUtf8(
-        util::FileSystem::PathToUtf8(file) + "." + rootId + ".tmp");
+    const auto temporary = util::path_util::FromUtf8(
+        util::path_util::ToUtf8(file) + "." + rootId + ".tmp");
     std::ofstream out(temporary, std::ios::binary);
     if (!out) {
         return fail("VFX を書き出せません");
@@ -458,9 +459,9 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
     if (!written || error) {
         std::error_code cleanup;
         std::filesystem::remove(temporary, cleanup);
-        return fail("VFX の保存を完了できません: " + util::FileSystem::PathToUtf8(file));
+        return fail("VFX の保存を完了できません: " + util::path_util::ToUtf8(file));
     }
-    (void)asset::AssetDatabase::GuidFromPath(util::FileSystem::PathToUtf8(file));
+    (void)asset::AssetDatabase::GuidFromPath(util::path_util::ToUtf8(file));
     outError.clear();
     return true;
 }

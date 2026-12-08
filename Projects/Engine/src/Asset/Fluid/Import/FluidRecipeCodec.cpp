@@ -6,7 +6,8 @@
 
 #include "FluidRecipeLabels.hpp"
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <charconv>
@@ -724,7 +725,7 @@ void AddEditablePartDefaults(toml::table& root, const char* partName, bool hasAm
 
 bool LoadFluidRecipe(const std::string& absPath, FluidRecipe& outRecipe, std::string* outError)
 {
-    std::ifstream stream(util::FileSystem::PathFromUtf8(absPath), std::ios::binary);
+    std::ifstream stream(util::path_util::FromUtf8(absPath), std::ios::binary);
     if (!stream) {
         if (outError != nullptr) {
             *outError = "開けません: " + absPath;
@@ -765,7 +766,7 @@ bool LoadFluidRecipeFromToml(std::string_view text, FluidRecipe& outRecipe, std:
 
 bool SaveFluidRecipe(const std::string& absPath, const FluidRecipe& recipe)
 {
-    return util::FileSystem::WriteText(absPath, SerializeFluidRecipe(recipe));
+    return util::file_io::WriteText(absPath, SerializeFluidRecipe(recipe));
 }
 
 std::string SerializeFluidRecipe(const FluidRecipe& recipe, bool explicitDefaults)

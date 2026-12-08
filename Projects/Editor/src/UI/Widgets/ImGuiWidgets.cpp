@@ -17,7 +17,7 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <imgui.h>
@@ -198,7 +198,7 @@ const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
 {
     std::error_code ec;
     const auto writeTime = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(absPath)), ec);
+        util::path_util::FromUtf8(asset::MetaSidecarPath(absPath)), ec);
 
     auto found = s_spriteCache.find(absPath);
     if (found != s_spriteCache.end() && found->second.writeTime == writeTime) {
@@ -215,8 +215,8 @@ const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
             // sprites を持たない Single Texture の «全面 1 枚»。ID は無く、
             // 参照は画像名で書く (ResolveSpriteReference の暗黙 Single と対)。
             asset::SpriteRect sprite;
-            sprite.name = util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(absPath).stem());
+            sprite.name = util::path_util::ToUtf8(
+                util::path_util::FromUtf8(absPath).stem());
             entry.sprites.push_back(std::move(sprite));
         }
     }
@@ -242,7 +242,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     const std::string metaPath = asset::MetaSidecarPath(absPath);
     std::error_code ec;
     const auto metaWriteTime = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(metaPath), ec);
+        util::path_util::FromUtf8(metaPath), ec);
 
     AssignedSpriteThumb& cached =
         s_thumbnailResources->Lifetime().AcquireOwnedSystem<AssignedSpriteThumbOwner>().cache[reference];
@@ -342,7 +342,7 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
     }
 
     const std::string ext =
-        util::StringUtils::ToLower(util::FileSystem::GetExtension(texturePath));
+        util::StringUtils::ToLower(util::path_util::GetExtension(texturePath));
     if (!asset::IsImageSourceKind(asset::ClassifyAssetExtension(ext))) {
         return {};
     }
@@ -529,7 +529,7 @@ bool AcceptAssetPathDrop(std::string& outPath, const char* filterExts)
             std::string spriteName;
             (void)asset::ParseSpriteReference(candidate, texturePath, spriteName);
             const std::string extension = util::StringUtils::ToLower(
-                util::FileSystem::GetExtension(texturePath));
+                util::path_util::GetExtension(texturePath));
             if (allowed.empty()
                 || std::find(allowed.begin(), allowed.end(), extension) != allowed.end()) {
                 outPath = candidate;
@@ -706,12 +706,12 @@ bool AssetPathField(const char* label, std::string& path,
         std::string spriteName;
         const bool isSprite = asset::ParseSpriteReference(path, texturePath, spriteName);
         const std::string ext =
-            util::StringUtils::ToLower(util::FileSystem::GetExtension(texturePath));
+            util::StringUtils::ToLower(util::path_util::GetExtension(texturePath));
         const AssignedSpriteThumb& spriteThumb = ResolveAssignedSpriteThumb(path);
         const std::string stem = isSprite
             ? (spriteThumb.displayName.empty() ? spriteName : spriteThumb.displayName)
-            : util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(texturePath).stem());
+            : util::path_util::ToUtf8(
+                util::path_util::FromUtf8(texturePath).stem());
         // 参照が切れているなら、それ自体を表示にする: 解決に失敗した Sprite はアトラス全面で描かれ画面だけでは «そういう絵» と区別が付かないため、割り当てた本人に見える場所で言う。
         const bool spriteBroken = isSprite && !spriteThumb.brokenReason.empty();
         std::string badge = isSprite ? (spriteBroken ? "MISSING" : "SPRITE")

@@ -9,7 +9,7 @@
 #include <Editor/Project/EditorSettings.hpp>
 #include <Editor/Project/ProjectSession.hpp>
 #include <Editor/Scene/Persistence/SceneDocumentService.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -39,7 +39,7 @@ protected:
         std::filesystem::create_directories(disk.parent_path());
         std::ofstream stream(disk, std::ios::binary | std::ios::trunc);
         stream << text;
-        return util::FileSystem::PathToUtf8(disk);
+        return util::path_util::ToUtf8(disk);
     }
     ProjectSession m_session; ///< 検査対象のプロジェクトセッション。
     editor::EditorSettings m_settings; ///< 読み込み先の設定。
@@ -52,7 +52,7 @@ protected:
 /// @brief 編集シーンが無いと開けず、プロジェクトの状態は何も書き換わらない。
 TEST_F(ProjectSessionTests, OpenWithoutActiveSceneFailsAndKeepsState) {
     Context().activeScene = nullptr;
-    const std::string root = util::FileSystem::PathToUtf8(ProjectRoot());
+    const std::string root = util::path_util::ToUtf8(ProjectRoot());
 
     EXPECT_FALSE(m_session.Open(root, "", ""));
 
@@ -67,7 +67,7 @@ TEST_F(ProjectSessionTests, OpenWaitsWhileModelImportIsBusy) {
     AttachScene();
     Context().activeScene = AttachedScene();
     Context().modelImportBusy = []() { return true; };
-    const std::string root = util::FileSystem::PathToUtf8(ProjectRoot());
+    const std::string root = util::path_util::ToUtf8(ProjectRoot());
 
     EXPECT_FALSE(m_session.Open(root, "", ""));
 
@@ -89,36 +89,36 @@ TEST_F(ProjectSessionTests, CloseClearsContextAndIsIdempotent) {
 
 /// @brief 前回のシーンがプロジェクト内に実在すれば、指定より優先して開く。
 TEST_F(ProjectSessionTests, ChooseInitialScenePrefersExistingLastScene) {
-    const std::string root = util::FileSystem::PathToUtf8(ProjectRoot());
+    const std::string root = util::path_util::ToUtf8(ProjectRoot());
     const std::string last = WriteProjectFile("Assets/Scenes/Last.scene", "x");
 
     const std::string chosen = ProjectSession::ChooseInitialScene(root, "Requested.scene", "Assets/Scenes/Last.scene", "");
 
-    EXPECT_TRUE(util::FileSystem::SamePathText(chosen, last));
+    EXPECT_TRUE(util::path_util::SamePathText(chosen, last));
 }
 
 /// @brief 前回のシーンが無ければ指定を使い、指定も無ければ開始シーンを使う。何も無ければ空。
 TEST_F(ProjectSessionTests, ChooseInitialSceneFallsBackToRequestedThenStartScene) {
-    const std::string root = util::FileSystem::PathToUtf8(ProjectRoot());
+    const std::string root = util::path_util::ToUtf8(ProjectRoot());
 
     EXPECT_EQ(ProjectSession::ChooseInitialScene(root, "Requested.scene", "Assets/Scenes/Gone.scene", "Assets/Start.scene"),
               "Requested.scene");
 
-    const std::string start = util::FileSystem::PathToUtf8(
-        util::FileSystem::MakeAbsolute(ProjectRoot() / "Assets/Start.scene"));
+    const std::string start = util::path_util::ToUtf8(
+        util::path_util::MakeAbsolute(ProjectRoot() / "Assets/Start.scene"));
     const std::string chosen = ProjectSession::ChooseInitialScene(root, "", "", "Assets/Start.scene");
-    EXPECT_TRUE(util::FileSystem::SamePathText(chosen, start));
+    EXPECT_TRUE(util::path_util::SamePathText(chosen, start));
 
     EXPECT_TRUE(ProjectSession::ChooseInitialScene(root, "", "", "").empty());
 }
 
 /// @brief .fbzz_proj が無ければビルド先は空で、Standalone のターゲット名は既定になる。
 TEST_F(ProjectSessionTests, LoadBuildMetadataUsesDefaultsWithoutProjectFile) {
-    Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+    Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
 
     ProjectSession::LoadBuildMetadata(Context(), "C:/Sdk");
 
-    EXPECT_EQ(Context().engineRoot, util::FileSystem::PathToUtf8(std::filesystem::path("C:/Sdk")));
+    EXPECT_EQ(Context().engineRoot, util::path_util::ToUtf8(std::filesystem::path("C:/Sdk")));
     EXPECT_TRUE(Context().projectBuildRoot.empty());
     EXPECT_EQ(Context().standaloneTargetName, "SandboxStandalone");
 }
@@ -129,11 +129,11 @@ TEST_F(ProjectSessionTests, LoadBuildMetadataReadsProjectFile) {
         "[project]\n"
         "build_root = \"Build\"\n"
         "target_name = \"Game\"\n");
-    Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+    Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
 
     ProjectSession::LoadBuildMetadata(Context(), "C:/Sdk");
 
-    const std::string expectedBuildRoot = util::FileSystem::PathToUtf8((ProjectRoot() / "Build").lexically_normal());
+    const std::string expectedBuildRoot = util::path_util::ToUtf8((ProjectRoot() / "Build").lexically_normal());
     EXPECT_EQ(Context().projectBuildRoot, expectedBuildRoot);
     EXPECT_EQ(Context().projectTargetName, "Game");
     EXPECT_EQ(Context().standaloneTargetName, "GameStandalone");

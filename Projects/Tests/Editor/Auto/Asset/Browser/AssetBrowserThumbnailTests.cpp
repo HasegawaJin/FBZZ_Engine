@@ -3,7 +3,6 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include <Editor/Panels/AssetBrowser/AssetBrowserThumbnail.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <TestKit/TestKit.hpp>

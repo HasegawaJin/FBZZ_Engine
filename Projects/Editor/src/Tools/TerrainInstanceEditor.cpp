@@ -32,7 +32,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Terrain/TerrainPaintAsset.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
@@ -364,7 +364,7 @@ void TerrainInstanceEditor::UpdateSelection(EditorContext& context,const rendere
             for(const auto& source:m_paint.m_paintPalette){
                 if(stored&&!stored->terrainPaintRef.empty()){
                     const auto sourcePath=asset::AssetManager::ResolveAssetPath(source.reference),storedPath=asset::AssetManager::ResolveAssetPath(stored->terrainPaintRef);
-                    eligible=eligible||(!sourcePath.empty()&&!storedPath.empty()&&util::FileSystem::SamePathText(sourcePath,storedPath));
+                    eligible=eligible||(!sourcePath.empty()&&!storedPath.empty()&&util::path_util::SamePathText(sourcePath,storedPath));
                     continue;
                 }
                 const auto* candidate=asset::ResolveMeshInstanceDefinition(source.reference);

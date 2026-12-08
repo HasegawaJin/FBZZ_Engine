@@ -7,7 +7,7 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Editor/Panels/Preview/MaterialPreviewCore.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -40,8 +40,8 @@ protected:
     bool WritePreviewShader(const std::string& name, const std::string& preview)
     {
         const std::string path = ShaderPath(name);
-        return util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
-            && util::FileSystem::WriteText(path + ".meta",
+        return util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
+            && util::file_io::WriteText(path + ".meta",
                 "[shader]\nversion=1\nvertex='custom'\nsurface='custom'\nopacity='custom'\nvariants='none'\npreview='" + preview + "'\n");
     }
 

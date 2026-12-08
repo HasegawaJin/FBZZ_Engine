@@ -108,7 +108,8 @@
 #include <Engine/Input/Input.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -1215,9 +1216,9 @@ void EditorApp::RenderPanels(EditorContext& ctx)
             std::string logicalPath;
             std::string spriteToken;
             (void)asset::ParseSpriteReference(reveal.path, logicalPath, spriteToken);
-            std::string absolute = util::FileSystem::NormalizePathSeparators(
+            std::string absolute = util::path_util::NormalizePathSeparators(
                 asset::AssetManager::ResolveAssetPath(logicalPath));
-            if (!absolute.empty() && util::FileSystem::Exists(absolute)) {
+            if (!absolute.empty() && util::file_io::Exists(absolute)) {
                 SelectAsset(ctx, std::move(absolute));
             }
         }
@@ -1536,7 +1537,7 @@ bool EditorApp::OnInit()
     m_runtime.ApplySettings(m_ctx.projectSettings);
     m_runtime.ApplyAdditionalUIContext(m_ctx.projectSettings, m_sceneUICtx);
     m_runtime.BindExternalScene(m_scene.get());
-    m_runtime.RegisterScenes(util::FileSystem::PathFromUtf8(m_ctx.projectRoot), *m_resources);
+    m_runtime.RegisterScenes(util::path_util::FromUtf8(m_ctx.projectRoot), *m_resources);
 
     // ProjectSession::Open() 時点では editorCamera が nullptr なので、確定した OnInit() で適用する。
     // EditorSettings の既定値は従来のハードコード値 {0,2.5,-8} と一致する。
@@ -1636,18 +1637,18 @@ void EditorApp::TickPlaytest()
             error = "fluidBaked の bakeMode、frame、motionStrength が不正です";
             return false;
         }
-        const fs::path assetsRoot = util::FileSystem::MakeAbsolute(
-            asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(m_ctx.projectRoot)));
-        const fs::path relativePath = util::FileSystem::PathFromUtf8(fluidPath);
-        const fs::path diskPath = util::FileSystem::MakeAbsolute(
-            util::FileSystem::PathFromUtf8(m_ctx.projectRoot) / relativePath);
-        if (relativePath.is_absolute() || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(relativePath.extension())) != asset::AssetKind::Fluid
-            || !util::FileSystem::IsChildPathText(util::FileSystem::PathToUtf8(diskPath),
-                                                   util::FileSystem::PathToUtf8(assetsRoot))) {
+        const fs::path assetsRoot = util::path_util::MakeAbsolute(
+            asset::ProjectAssetsDirPath(util::path_util::FromUtf8(m_ctx.projectRoot)));
+        const fs::path relativePath = util::path_util::FromUtf8(fluidPath);
+        const fs::path diskPath = util::path_util::MakeAbsolute(
+            util::path_util::FromUtf8(m_ctx.projectRoot) / relativePath);
+        if (relativePath.is_absolute() || asset::ClassifyAssetExtension(util::path_util::ToUtf8(relativePath.extension())) != asset::AssetKind::Fluid
+            || !util::path_util::IsChildPathText(util::path_util::ToUtf8(diskPath),
+                                                   util::path_util::ToUtf8(assetsRoot))) {
             error = "fluidPath はプロジェクトの Assets 配下の .fluid を指定してください";
             return false;
         }
-        return fluideditor::PrepareFluidPlaybackCapture(m_ctx, util::FileSystem::PathToUtf8(diskPath),
+        return fluideditor::PrepareFluidPlaybackCapture(m_ctx, util::path_util::ToUtf8(diskPath),
                                                         mode == "3d", static_cast<float>(frame),
                                                         static_cast<float>(strength), error);
     };

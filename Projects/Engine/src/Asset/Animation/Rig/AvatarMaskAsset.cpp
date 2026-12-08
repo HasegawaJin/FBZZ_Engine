@@ -5,7 +5,8 @@
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -357,7 +358,7 @@ bool SaveAvatarMaskAsset(const std::string& path, const AvatarMaskAsset& asset)
 
     std::ostringstream ss;
     ss << root;
-    if (!util::FileSystem::WriteTextAtomic(path, ss.str())) {
+    if (!util::file_io::WriteTextAtomic(path, ss.str())) {
         FBZZ_LOG_ERROR("AvatarMask: save failed [%s]", path.c_str());
         return false;
     }
@@ -367,7 +368,7 @@ bool SaveAvatarMaskAsset(const std::string& path, const AvatarMaskAsset& asset)
 bool LoadAvatarMaskAsset(const std::string& path, AvatarMaskAsset& outAsset)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         return false;
     }
 
@@ -388,7 +389,7 @@ bool LoadAvatarMaskAsset(const std::string& path, AvatarMaskAsset& outAsset)
             (*header)["skeleton_source_signature"].value_or(std::string{});
     }
     if (outAsset.name.empty()) {
-        outAsset.name = util::FileSystem::GetFilename(path);
+        outAsset.name = util::path_util::GetFilename(path);
     }
 
     if (const auto* entries = table["entries"].as_array()) {

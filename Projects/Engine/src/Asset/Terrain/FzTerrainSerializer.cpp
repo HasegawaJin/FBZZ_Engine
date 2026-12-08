@@ -6,7 +6,8 @@
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Asset/Terrain/FzTerrainFormat.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <algorithm>
@@ -159,7 +160,7 @@ bool FzTerrainSerializer::Save(const TerrainAsset& asset, const std::string& abs
         return false;
     }
     const std::string bytes = std::move(f).str();
-    if (util::FileSystem::WriteBinaryAtomic(util::FileSystem::PathFromUtf8(absPath), bytes.data(), bytes.size())) {
+    if (util::file_io::WriteBinaryAtomic(util::path_util::FromUtf8(absPath), bytes.data(), bytes.size())) {
         return true;
     }
     FBZZ_LOG_ERROR("FzTerrainSerializer: cannot publish [%s]", absPath.c_str());
@@ -169,7 +170,7 @@ bool FzTerrainSerializer::Save(const TerrainAsset& asset, const std::string& abs
 bool FzTerrainSerializer::Load(const std::string& absPath, TerrainAsset& outAsset) const
 {
     TerrainAsset candidate;
-    std::ifstream f(util::FileSystem::PathFromUtf8(absPath), std::ios::binary | std::ios::ate);
+    std::ifstream f(util::path_util::FromUtf8(absPath), std::ios::binary | std::ios::ate);
     if (!f) {
         FBZZ_LOG_ERROR("FzTerrainSerializer: cannot open [%s]", absPath.c_str());
         return false;

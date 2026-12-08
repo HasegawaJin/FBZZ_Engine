@@ -11,7 +11,9 @@
 #include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <cmath>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include "../../Util/Files/TomlFloatNormalization.hpp"
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -332,12 +334,12 @@ bool TerrainAssetSerializer::Save(const TerrainComponent& component, const std::
     if (path.empty() || !Serialize(component, text)) {
         return false;
     }
-    const std::string dir = util::FileSystem::GetDirectory(path);
+    const std::string dir = util::path_util::GetDirectory(path);
     if (!dir.empty()) {
-        util::FileSystem::EnsureDirectory(dir);
+        util::dir_util::EnsureDirectory(dir);
     }
 
-    if (!util::FileSystem::WriteTextAtomic(path, text)) {
+    if (!util::file_io::WriteTextAtomic(path, text)) {
         FBZZ_LOG_ERROR("TerrainAssetSerializer: save failed: %s", path.c_str());
         return false;
     }
@@ -371,7 +373,7 @@ bool TerrainAssetSerializer::LoadCore(const std::string& path, TerrainComponent&
     bool hasLayers = false;
     const bool decoded = detail::RunSceneLoadWork([&] {
         std::string text;
-        if (!util::FileSystem::ReadText(path, text)) {
+        if (!util::file_io::ReadText(path, text)) {
             FBZZ_LOG_ERROR("TerrainAssetSerializer: read failed: %s", path.c_str());
             return false;
         }

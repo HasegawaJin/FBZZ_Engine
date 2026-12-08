@@ -16,7 +16,7 @@
 #include <Fluid/Stepping/FluidGpuStep.hpp>
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -229,7 +229,7 @@ TEST(FluidSegmentShapeTest, ShapesRoundTripThroughTheirTomlLabels)
     recipe.colliders.push_back(MakeSegmentCollider(FluidColliderShape::Capsule, { 0.0f, 0.0f, 1.0f }));
     recipe.colliders.push_back(MakeSegmentCollider(FluidColliderShape::Cylinder));
 
-    const std::string path = util::FileSystem::PathToUtf8(temp.File("segment.fluid"));
+    const std::string path = util::path_util::ToUtf8(temp.File("segment.fluid"));
     ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
     fluid::FluidRecipe loaded;
     std::string error;

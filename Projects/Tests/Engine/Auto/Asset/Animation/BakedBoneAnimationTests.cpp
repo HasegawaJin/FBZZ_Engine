@@ -35,7 +35,7 @@
 #include <Engine/Format/FzAssetFormat.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
@@ -187,7 +187,7 @@ bool WriteBoneBakeTestClip(const std::string& path, const asset::AnimationClip& 
     }
     std::string payload(bytes.size(),'\0');
     for (size_t i=0;i<bytes.size();++i) payload[i]=std::bit_cast<char>(bytes[i]);
-    return util::FileSystem::WriteTextAtomic(path,payload);
+    return util::file_io::WriteTextAtomic(path,payload);
 }
 
 struct BoneBakeRuntimeTestAssets {

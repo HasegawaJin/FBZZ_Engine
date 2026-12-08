@@ -4,7 +4,7 @@
 /// @date    2026-12-08
 #include "Op/Animation/AnimatorOperatorSupport.hpp"
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -255,17 +255,17 @@ bool ResolveAvatarMaskPath(const EditorContext& ctx, const std::string& path, st
         error = OpResult::Err("BAD_ARG", "path が必要です");
         return false;
     }
-    const std::string lower = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
+    const std::string lower = util::StringUtils::ToLower(util::path_util::GetExtension(path));
     if (lower != ".mask") {
         error = OpResult::Err("BAD_ARG", "path は .mask である必要があります: " + path);
         return false;
     }
     // "Assets/..." 相対も絶対も受ける。projectRoot 配下へ閉じ込める。
-    outAbsPath = util::FileSystem::IsChildPathText(path, ctx.projectRoot)
+    outAbsPath = util::path_util::IsChildPathText(path, ctx.projectRoot)
         ? path
-        : util::FileSystem::PathToUtf8(
-              util::FileSystem::PathFromUtf8(ctx.projectRoot) /
-              util::FileSystem::PathFromUtf8(path));
+        : util::path_util::ToUtf8(
+              util::path_util::FromUtf8(ctx.projectRoot) /
+              util::path_util::FromUtf8(path));
     return true;
 }
 

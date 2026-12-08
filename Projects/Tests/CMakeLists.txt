@@ -191,7 +191,7 @@ fbzz_add_test_suite(PhysicsAuto
 # @note --- Fluid ------------------------------------------------------------------
 # @note 専用の TestKit を作らないか: Fluid は Math しか見ない。FBZZTestKit が既に FBZZMath を
 # @note 公開でリンクしているので、足すのは FBZZFluid 1 つで足りる。
-# @note .fluid の読み書き (FileSystem / TOML) や焼き (FluidBaker) に触るテストは
+# @note .fluid の読み書き (file_io / TOML) や焼き (FluidBaker) に触るテストは
 # @note Engine 依存が残るため EngineAuto に置いたまま。
 fbzz_add_test_suite(FluidAuto
     SOURCES

@@ -6,7 +6,8 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedGamePackage.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 
 namespace fbzz::tests {
 class ManagedGamePackageTest : public testkit::EngineFixture {
@@ -14,8 +15,8 @@ protected:
     testkit::TempDir m_temp{"managed-package"};
     void Write(const std::filesystem::path& path, const std::string& text = "fixture")
     {
-        ASSERT_TRUE(util::FileSystem::EnsureParentDirectory(path));
-        ASSERT_TRUE(util::FileSystem::WriteText(path, text));
+        ASSERT_TRUE(util::dir_util::EnsureParentDirectory(path));
+        ASSERT_TRUE(util::file_io::WriteText(path, text));
     }
     void Assembly(const std::filesystem::path& path)
     {

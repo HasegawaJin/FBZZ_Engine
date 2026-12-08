@@ -14,7 +14,8 @@
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <cmath>
 #include <cstddef>
@@ -353,7 +354,7 @@ TEST(FluidAmountEnvelopeTest, AmountKeysRoundTripThroughToml)
     force.amount = Envelope({ { 0.1f, 0.0f }, { 0.9f, 2.5f } });
     recipe.forces.push_back(force);
 
-    const std::string path = util::FileSystem::PathToUtf8(temp.File("amount.fluid"));
+    const std::string path = util::path_util::ToUtf8(temp.File("amount.fluid"));
     ASSERT_TRUE(asset::SaveFluidRecipe(path, recipe));
     fluid::FluidRecipe loaded;
     ASSERT_TRUE(asset::LoadFluidRecipe(path, loaded));
@@ -380,13 +381,13 @@ TEST(FluidAmountEnvelopeTest, AmountlessPartsWriteNoAmountSection)
     recipe.sources.emplace_back();
     recipe.forces.emplace_back();
     const std::filesystem::path file = temp.File("plain.fluid");
-    ASSERT_TRUE(asset::SaveFluidRecipe(util::FileSystem::PathToUtf8(file), recipe));
+    ASSERT_TRUE(asset::SaveFluidRecipe(util::path_util::ToUtf8(file), recipe));
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(file, text));
+    ASSERT_TRUE(util::file_io::ReadText(file, text));
     EXPECT_EQ(text.find("amount"), std::string::npos) << text;
 
     fluid::FluidRecipe loaded;
-    ASSERT_TRUE(asset::LoadFluidRecipe(util::FileSystem::PathToUtf8(file), loaded));
+    ASSERT_TRUE(asset::LoadFluidRecipe(util::path_util::ToUtf8(file), loaded));
     ASSERT_EQ(loaded.sources.size(), 1u);
     EXPECT_TRUE(loaded.sources[0].amount.keys.empty());
     EXPECT_TRUE(loaded.forces[0].amount.keys.empty());
@@ -405,9 +406,9 @@ TEST(FluidAmountEnvelopeTest, HandWrittenKeysAreSortedAndCapped)
               + "\nscale = " + std::to_string(static_cast<float>(i)) + "\n";
     }
     const std::filesystem::path file = temp.File("hand.fluid");
-    ASSERT_TRUE(util::FileSystem::WriteText(file, text));
+    ASSERT_TRUE(util::file_io::WriteText(file, text));
     fluid::FluidRecipe loaded;
-    ASSERT_TRUE(asset::LoadFluidRecipe(util::FileSystem::PathToUtf8(file), loaded));
+    ASSERT_TRUE(asset::LoadFluidRecipe(util::path_util::ToUtf8(file), loaded));
 
     ASSERT_EQ(loaded.sources.size(), 1u);
     const std::vector<fluid::FluidAmountKey>& keys = loaded.sources[0].amount.keys;

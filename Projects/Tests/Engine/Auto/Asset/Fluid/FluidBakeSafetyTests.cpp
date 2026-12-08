@@ -10,7 +10,8 @@
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMips.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include "Asset/Flipbook/Atlas/FlipbookImageIO.hpp"
 
@@ -57,7 +58,7 @@ TEST_F(FluidBakeSafetyTest, CancelledFlatBakeDoesNotWriteOutput)
     ASSERT_TRUE(temp.IsValid());
     fluid::FluidRecipe recipe = asset::MakeFluidPreset(asset::FluidPreset::Fire);
     std::atomic<bool> cancel{ true };
-    const std::string base = util::FileSystem::PathToUtf8(temp.File("Cancelled"));
+    const std::string base = util::path_util::ToUtf8(temp.File("Cancelled"));
     const asset::FluidBakeResult result = asset::BakeFluid(recipe, base, nullptr, nullptr, &cancel);
     EXPECT_FALSE(result.success);
     EXPECT_FALSE(std::filesystem::exists(temp.File("Cancelled_Flipbook.png")));
@@ -70,19 +71,19 @@ TEST_F(FluidBakeSafetyTest, StagedGuidIsIndexedOnlyAfterPublication)
     ASSERT_TRUE(temp.IsValid());
     const auto staged = temp.File("Staged.png");
     const auto published = temp.File("Published.png");
-    ASSERT_TRUE(util::FileSystem::WriteText(util::FileSystem::PathToUtf8(staged), "test"));
-    const std::string stagedPath = util::FileSystem::PathToUtf8(staged);
+    ASSERT_TRUE(util::file_io::WriteText(util::path_util::ToUtf8(staged), "test"));
+    const std::string stagedPath = util::path_util::ToUtf8(staged);
     const std::string guid = asset::AssetDatabase::EnsureGuidMetaUnindexed(stagedPath);
     ASSERT_FALSE(guid.empty());
     EXPECT_TRUE(asset::AssetDatabase::PathFromGuid(guid).empty());
     std::error_code error;
     std::filesystem::rename(staged, published, error);
     ASSERT_FALSE(error) << error.message();
-    std::filesystem::rename(stagedPath + ".meta", util::FileSystem::PathToUtf8(published) + ".meta", error);
+    std::filesystem::rename(stagedPath + ".meta", util::path_util::ToUtf8(published) + ".meta", error);
     ASSERT_FALSE(error) << error.message();
-    EXPECT_EQ(asset::AssetDatabase::GuidFromPath(util::FileSystem::PathToUtf8(published)), guid);
-    EXPECT_EQ(asset::AssetDatabase::PathFromGuid(guid), util::FileSystem::PathToUtf8(published));
-    asset::AssetDatabase::OnAssetRemoved(util::FileSystem::PathToUtf8(published));
+    EXPECT_EQ(asset::AssetDatabase::GuidFromPath(util::path_util::ToUtf8(published)), guid);
+    EXPECT_EQ(asset::AssetDatabase::PathFromGuid(guid), util::path_util::ToUtf8(published));
+    asset::AssetDatabase::OnAssetRemoved(util::path_util::ToUtf8(published));
 }
 
 /// @brief Cancellable compression keeps DDS blocks identical.

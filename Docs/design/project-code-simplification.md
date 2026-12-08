@@ -92,7 +92,7 @@ C++ / C# / TypeScript / JavaScript / HLSL を本体比較対象にした。Power
 | Shaders | Fullscreen 三角形頂点変換 | 2 | 1 | `Common/Fullscreen.hlsli（既存）` |
 | Shaders | DissolveMask のノイズ積和 | 2 | 1 | `Rendering/DissolveNoise.hlsli` |
 | Shaders | atlas UV を直接渡す UI 頂点変換 | 2 | 1 | `UI/UICommon.hlsli` |
-| Core/Util | 区切り末尾の契約を保持するパス比較 | 3 | 1 | `Core/Util/FileSystem.hpp` |
+| Core/Util | 区切り末尾の契約を保持するパス比較 | 3 | 1 | `Core/Util/PathUtil.hpp` |
 | Engine/Scene/Managed | packet の境界検査と POD 読み取り | 4 | 1 | `src/Scene/Managed/ManagedPacketRead.hpp` |
 | Graphics/Features/Geometry | ForwardDraw | 2 | 1 | `Projects/Graphics/src/Passes/Geometry/RenderSceneDraw.cpp` |
 | Engine/Scene/Systems | WriteWorldPoseToTransform | 2 | 1 | `Projects/Engine/src/Scene/Systems/Transform/WorldPoseHelpers.cpp` |

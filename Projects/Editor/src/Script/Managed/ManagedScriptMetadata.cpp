@@ -8,7 +8,8 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -74,7 +75,7 @@ std::string LowerHex(std::string value)
 
 bool IsScriptMetadataPath(const std::filesystem::path& path)
 {
-    std::string name = util::FileSystem::PathToUtf8(path.filename());
+    std::string name = util::path_util::ToUtf8(path.filename());
     for (char& character : name)
         if (character >= 'A' && character <= 'Z') {
             character = static_cast<char>(character + ('a' - 'A'));
@@ -87,7 +88,7 @@ bool IsScriptMetadataPath(const std::filesystem::path& path)
 bool SourceSha256(const std::filesystem::path& path, std::string& result)
 {
     std::vector<std::uint8_t> bytes;
-    if (!util::FileSystem::ReadBinary(path, bytes)) {
+    if (!util::file_io::ReadBinary(path, bytes)) {
         return false;
     }
     struct HashHandles {
@@ -129,8 +130,8 @@ bool SourceSha256(const std::filesystem::path& path, std::string& result)
 
 bool IsSourcePath(const std::string& relative)
 {
-    const std::filesystem::path path = util::FileSystem::PathFromUtf8(relative);
-    std::string extension = util::FileSystem::PathToUtf8(path.extension());
+    const std::filesystem::path path = util::path_util::FromUtf8(relative);
+    std::string extension = util::path_util::ToUtf8(path.extension());
     for (char& character : extension)
         if (character >= 'A' && character <= 'Z') {
             character = static_cast<char>(character + ('a' - 'A'));
@@ -167,8 +168,8 @@ bool ReadMetadata(const std::filesystem::path& path, const std::filesystem::path
     file.path = path;
     std::filesystem::path source = path;
     source.replace_extension();
-    file.relativeSource = util::FileSystem::NormalizePathSeparators(
-        util::FileSystem::PathToUtf8(source.lexically_relative(root)));
+    file.relativeSource = util::path_util::NormalizePathSeparators(
+        util::path_util::ToUtf8(source.lexically_relative(root)));
     std::error_code error;
     file.existed = std::filesystem::exists(path, error);
     if (error || (file.existed && std::filesystem::is_symlink(path, error)) || error) {
@@ -176,7 +177,7 @@ bool ReadMetadata(const std::filesystem::path& path, const std::filesystem::path
         return false;
     }
     if (file.existed) {
-        if (!util::FileSystem::ReadText(path, file.original)) {
+        if (!util::file_io::ReadText(path, file.original)) {
             diagnostic = "Script metadata could not be read: " + file.relativeSource + ".meta";
             return false;
         }
@@ -276,7 +277,7 @@ bool CommitFiles(std::vector<MetadataFile>& files, std::string& diagnostic)
         std::error_code error;
         const bool exists = std::filesystem::exists(file.path, error);
         if (error || exists != file.existed ||
-            (exists && (!util::FileSystem::ReadText(file.path, current) || current != file.original))) {
+            (exists && (!util::file_io::ReadText(file.path, current) || current != file.original))) {
             diagnostic = "Script metadata changed during import: " + file.relativeSource + ".meta";
             return false;
         }
@@ -289,7 +290,7 @@ bool CommitFiles(std::vector<MetadataFile>& files, std::string& diagnostic)
         }
         std::ostringstream stream;
         stream << file.root;
-        if (asset::MetaFile::Save(util::FileSystem::PathToUtf8(file.path), stream.str())) {
+        if (asset::MetaFile::Save(util::path_util::ToUtf8(file.path), stream.str())) {
             committed.push_back(index);
             continue;
         }
@@ -298,7 +299,7 @@ bool CommitFiles(std::vector<MetadataFile>& files, std::string& diagnostic)
             MetadataFile& written = files[previous];
             // ロールバックは失敗前の原本バイト列を正確に復元する。
             if (written.existed) {
-                restored = util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(written.path), written.original) && restored;
+                restored = util::file_io::WriteTextAtomic(util::path_util::ToUtf8(written.path), written.original) && restored;
             } else {
                 std::error_code error;
                 restored = std::filesystem::remove(written.path, error) && !error && restored;
@@ -404,7 +405,7 @@ bool PrepareManagedScriptManifest(const std::filesystem::path& projectRoot,
     }
     JsonValue manifest = JsonValue::MakeObject();
     manifest.Set("schemaVersion", JsonValue(1));
-    manifest.Set("assemblyName", JsonValue(util::FileSystem::PathToUtf8(assembly.stem())));
+    manifest.Set("assemblyName", JsonValue(util::path_util::ToUtf8(assembly.stem())));
     JsonValue types = JsonValue::MakeArray();
     std::set<std::string> currentNames;
     std::map<std::string, std::string> sourceHashes;
@@ -447,7 +448,7 @@ bool PrepareManagedScriptManifest(const std::filesystem::path& projectRoot,
                 return invalidDeclaration();
             }
 
-            const std::filesystem::path absolute = projectRoot / util::FileSystem::PathFromUtf8(path->AsString());
+            const std::filesystem::path absolute = projectRoot / util::path_util::FromUtf8(path->AsString());
             if (!IsUnlinkedSource(projectRoot, absolute)) {
                 diagnostic = "Script declaration is absent or linked outside the project: " + path->AsString();
                 return false;
@@ -519,7 +520,7 @@ bool PrepareManagedScriptManifest(const std::filesystem::path& projectRoot,
         return false;
     }
     const std::filesystem::path sidecar = std::filesystem::path(assembly.wstring() + L".scripts.json");
-    if (!util::FileSystem::WriteTextAtomic(util::FileSystem::PathToUtf8(sidecar), ai::SerializeJson(manifest))) {
+    if (!util::file_io::WriteTextAtomic(util::path_util::ToUtf8(sidecar), ai::SerializeJson(manifest))) {
         diagnostic = "Cannot write candidate Script GUID manifest";
         return false;
     }

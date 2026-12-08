@@ -20,7 +20,7 @@
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 #include <algorithm>
@@ -82,7 +82,7 @@ const std::string& TextureSlot(const asset::MaterialAssetAuthoring& material, co
 
 std::string FileNameOf(const std::string& path)
 {
-    return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).filename());
+    return util::path_util::ToUtf8(util::path_util::FromUtf8(path).filename());
 }
 
 struct AtlasPreview {
@@ -678,14 +678,14 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
 {
     namespace fs = std::filesystem;
     std::vector<std::string> frames;
-    const fs::path first = util::FileSystem::PathFromUtf8(firstFrameDiskPath);
+    const fs::path first = util::path_util::FromUtf8(firstFrameDiskPath);
     std::string prefix;
     std::string digits;
-    if (!SplitSequenceStem(util::FileSystem::PathToUtf8(first.stem()), prefix, digits)) {
+    if (!SplitSequenceStem(util::path_util::ToUtf8(first.stem()), prefix, digits)) {
         error = "ファイル名の末尾が番号ではありません (例: Explosion_000.png)";
         return frames;
     }
-    const std::string extension = util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(first.extension()));
+    const std::string extension = util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(first.extension()));
 
     std::vector<std::pair<long long, std::string>> numbered;
     std::error_code ec;
@@ -695,12 +695,12 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
             continue;
         }
         const fs::path& path = it->path();
-        if (util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(path.extension())) != extension) {
+        if (util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(path.extension())) != extension) {
             continue;
         }
         std::string candidatePrefix;
         std::string candidateDigits;
-        if (!SplitSequenceStem(util::FileSystem::PathToUtf8(path.stem()), candidatePrefix, candidateDigits)) {
+        if (!SplitSequenceStem(util::path_util::ToUtf8(path.stem()), candidatePrefix, candidateDigits)) {
             continue;
         }
         // 桁が多すぎる番号は日付などで、連番ではない。
@@ -711,7 +711,7 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
         for (const char c : candidateDigits) {
             number = number * 10 + (c - '0');
         }
-        numbered.emplace_back(number, util::FileSystem::PathToUtf8(path));
+        numbered.emplace_back(number, util::path_util::ToUtf8(path));
     }
     if (ec) {
         error = "フォルダーを読めませんでした: " + ec.message();
@@ -733,10 +733,10 @@ std::string SequenceAtlasOutputPath(const std::string& firstFrameDiskPath)
     if (firstFrameDiskPath.empty()) {
         return {};
     }
-    const std::filesystem::path first = util::FileSystem::PathFromUtf8(firstFrameDiskPath);
+    const std::filesystem::path first = util::path_util::FromUtf8(firstFrameDiskPath);
     std::string prefix;
     std::string digits;
-    if (!SplitSequenceStem(util::FileSystem::PathToUtf8(first.stem()), prefix, digits)) {
+    if (!SplitSequenceStem(util::path_util::ToUtf8(first.stem()), prefix, digits)) {
         return {};
     }
     while (!prefix.empty() && (prefix.back() == '_' || prefix.back() == '-' || prefix.back() == ' ' || prefix.back() == '.')) {
@@ -745,7 +745,7 @@ std::string SequenceAtlasOutputPath(const std::string& firstFrameDiskPath)
     if (prefix.empty()) {
         prefix = "Sequence";
     }
-    return util::FileSystem::PathToUtf8(first.parent_path() / util::FileSystem::PathFromUtf8(prefix + "_Atlas.png"));
+    return util::path_util::ToUtf8(first.parent_path() / util::path_util::FromUtf8(prefix + "_Atlas.png"));
 }
 
 bool DrawSequenceBaker(FlipbookInspectorState& st, asset::MaterialAssetAuthoring& material, const std::string& projectRoot)

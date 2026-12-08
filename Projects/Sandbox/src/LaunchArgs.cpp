@@ -4,14 +4,18 @@
 /// @date    2026-06-02
 #include "LaunchArgs.hpp"
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <Windows.h>
 #include <shellapi.h>
 
 namespace fbzz::sandbox {
 
-using fbzz::util::FileSystem;
+namespace dir_util = fbzz::util::dir_util;
+namespace file_io = fbzz::util::file_io;
+namespace path_util = fbzz::util::path_util;
 
 namespace {
 
@@ -25,7 +29,7 @@ std::filesystem::path FindTemplateProject(std::filesystem::path directory)
     // 指定されたディレクトリから親をたどり、開発ツリー内の標準テンプレートを探す。
     for (int depth = 0; depth < TEMPLATE_SEARCH_DEPTH && !directory.empty(); ++depth) {
         const std::filesystem::path candidate = directory / L"Projects" / L"GameHub" / L"Templates" / L"standard";
-        if (FileSystem::Exists(candidate / L".fbzz_proj")) {
+        if (file_io::Exists(candidate / L".fbzz_proj")) {
             return candidate;
         }
         directory = directory.parent_path();
@@ -41,7 +45,7 @@ std::filesystem::path FindDefaultSandboxProjectPath(const std::filesystem::path&
 {
     // 配布用に実行ファイルの隣へ配置されたサンプルを優先する。
     const std::filesystem::path executableProject = executableDirectory / L"SandboxProject";
-    if (FileSystem::Exists(executableProject / L".fbzz_proj")) {
+    if (file_io::Exists(executableProject / L".fbzz_proj")) {
         return executableProject;
     }
 
@@ -51,7 +55,7 @@ std::filesystem::path FindDefaultSandboxProjectPath(const std::filesystem::path&
         return executableTemplate;
     }
 
-    return FindTemplateProject(FileSystem::MakeAbsolute(std::filesystem::current_path()));
+    return FindTemplateProject(path_util::MakeAbsolute(std::filesystem::current_path()));
 }
 
 } // namespace
@@ -82,8 +86,8 @@ LaunchArgs LaunchArgs::Parse()
     }
 
     // 配布時は実行ファイルとプロジェクトのマーカーが同じディレクトリにある。
-    const std::filesystem::path executableDirectory = FileSystem::GetExecutableDirectory();
-    if (FileSystem::Exists(executableDirectory / L".fbzz_proj")) {
+    const std::filesystem::path executableDirectory = dir_util::GetExecutableDirectory();
+    if (file_io::Exists(executableDirectory / L".fbzz_proj")) {
         args.projectPath = executableDirectory;
         return args;
     }

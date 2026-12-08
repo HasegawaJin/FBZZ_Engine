@@ -31,7 +31,6 @@
 #include <Editor/Inspector/Editing/InspectorValueSnapshot.hpp>
 #include <Editor/Inspector/Editing/InspectorEditSession.hpp>
 #include <Editor/Inspector/Authoring/WaterAuthoringValues.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>

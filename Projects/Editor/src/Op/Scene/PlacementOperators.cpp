@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -425,11 +425,11 @@ OpResult AuthoringContext(OpContext& context)
     auto managed = OpData::MakeObject();
     ManagedSdkBinding binding;
     std::string diagnostic;
-    const bool resolved = ResolveManagedSdkBinding(ManagedEditorExecutable(), util::FileSystem::PathFromUtf8(context.ctx.projectRoot),
-        util::FileSystem::PathFromUtf8(context.ctx.engineRoot), FBZZ_CMAKE_CONFIG, binding, diagnostic);
+    const bool resolved = ResolveManagedSdkBinding(ManagedEditorExecutable(), util::path_util::FromUtf8(context.ctx.projectRoot),
+        util::path_util::FromUtf8(context.ctx.engineRoot), FBZZ_CMAKE_CONFIG, binding, diagnostic);
     std::error_code error;
     const bool available = resolved && std::filesystem::is_regular_file(binding.apiPath, error) && !error;
-    managed.Set("apiPath", available ? OpData(util::FileSystem::PathToUtf8(binding.apiPath)) : OpData{});
+    managed.Set("apiPath", available ? OpData(util::path_util::ToUtf8(binding.apiPath)) : OpData{});
     managed.Set("diagnostic", available ? "" : diagnostic.empty() ? "Script API assembly is unavailable" : diagnostic);
     data.Set("managed", std::move(managed));
     return OpResult::Data(std::move(data));

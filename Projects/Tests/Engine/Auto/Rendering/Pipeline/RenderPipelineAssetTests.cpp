@@ -10,7 +10,7 @@
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -109,7 +109,7 @@ protected:
     std::string Text(const std::string& path) const
     {
         std::string text;
-        EXPECT_TRUE(util::FileSystem::ReadText(path, text));
+        EXPECT_TRUE(util::file_io::ReadText(path, text));
         return text;
     }
     asset::RenderPipelineAsset* Resolve(const std::string& path) const

@@ -44,7 +44,7 @@
 #include "Graphics/RHI/Resources/ResourceManager.hpp"
 #include "Engine/Asset/AssetDatabase.hpp"
 #include "Engine/Scene/Serialization/SceneAssetReferences.hpp"
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <fstream>
@@ -163,7 +163,7 @@ bool SceneManager::AcquireSceneLeases(const std::string& name, asset::AssetPrior
         return false;
     }
 
-    std::ifstream file(util::FileSystem::PathFromUtf8(pathIt->second), std::ios::binary);
+    std::ifstream file(util::path_util::FromUtf8(pathIt->second), std::ios::binary);
     if (!file) {
         return false;
     }

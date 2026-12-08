@@ -13,7 +13,7 @@
 #include <Engine/Asset/Fluid/Import/FluidSourceMaskLoader.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <array>
@@ -68,7 +68,7 @@ void Tooltip(const char* text)
 std::filesystem::file_time_type FileStamp(const std::string& path)
 {
     std::error_code error;
-    const auto stamp = std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), error);
+    const auto stamp = std::filesystem::last_write_time(util::path_util::FromUtf8(path), error);
     return error ? std::filesystem::file_time_type{} : stamp;
 }
 

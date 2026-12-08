@@ -31,7 +31,7 @@
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
@@ -717,8 +717,8 @@ TEST_F(SceneSerializerTest, SavingTwiceProducesTheSameFile)
 
     std::string first;
     std::string second;
-    ASSERT_TRUE(util::FileSystem::ReadText(ScenePath("a.scene"), first));
-    ASSERT_TRUE(util::FileSystem::ReadText(ScenePath("b.scene"), second));
+    ASSERT_TRUE(util::file_io::ReadText(ScenePath("a.scene"), first));
+    ASSERT_TRUE(util::file_io::ReadText(ScenePath("b.scene"), second));
     EXPECT_EQ(first, second);
 }
 

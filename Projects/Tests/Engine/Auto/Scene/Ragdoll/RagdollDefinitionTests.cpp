@@ -7,7 +7,7 @@
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
 #include "../../../Fixtures/RagdollDefinitionFile.hpp"
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Physics/Collision/Shapes/Collider.hpp>
 #include <Physics/Collision/Shapes/OBBCollider.hpp>
 #include <Physics/Collision/Shapes/HeightFieldCollider.hpp>
@@ -52,7 +52,7 @@ TEST_F(RagdollDefinitionTest, RoundTripRetainsShapesMassJointFramesExclusionsAnd
         EXPECT_EQ(loaded.bodies[i].drive.space,scene::RagdollDriveSpace::WORLD);
         EXPECT_NEAR(loaded.bodies[i].drive.maxForce,500,1.0e-6f);
     }
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path,"[ragdoll]\nversion=99\n"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(path,"[ragdoll]\nversion=99\n"));
     EXPECT_FALSE(scene::LoadRagdollDefinition(path,loaded,&error));
     EXPECT_EQ(loaded.name,"Test");
     EXPECT_EQ(loaded.bodies.size(),3U);

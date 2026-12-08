@@ -17,7 +17,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -190,16 +190,16 @@ bool Resolve(EditorContext& ctx, const std::string& input, std::string& output)
         return false;
     }
     const std::string resolved = input.starts_with("guid:") ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(input)) : input;
-    auto path = util::FileSystem::PathFromUtf8(resolved);
+    auto path = util::path_util::FromUtf8(resolved);
     if (path.is_relative()) {
-        path = util::FileSystem::PathFromUtf8(ctx.projectRoot) / path;
+        path = util::path_util::FromUtf8(ctx.projectRoot) / path;
     }
     std::error_code error;
     path = std::filesystem::weakly_canonical(path, error);
     if (error || !std::filesystem::is_regular_file(path, error)) {
         return false;
     }
-    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
     if (error) {
         return false;
     }
@@ -207,14 +207,14 @@ bool Resolve(EditorContext& ctx, const std::string& input, std::string& output)
     if (relative.empty() || *relative.begin() == "..") {
         return false;
     }
-    output = util::FileSystem::PathToUtf8(path);
+    output = util::path_util::ToUtf8(path);
     return IsTextureCategory(CategoryForExtension(util::StringUtils::ToLower(path.extension().string())));
 }
 TextureImportSettings LoadSettings(const std::string& path)
 {
     TextureImportSettings settings = asset::DefaultSettingsForType(asset::GuessTextureType(path));
     static_cast<void>(asset::GetCachedTextureImportSettings(path, settings));
-    SanitizeTextureSettings(CategoryForExtension(util::StringUtils::ToLower(util::FileSystem::GetExtension(path))), settings);
+    SanitizeTextureSettings(CategoryForExtension(util::StringUtils::ToLower(util::path_util::GetExtension(path))), settings);
     return settings;
 }
 bool SaveSettings(const std::string& path, const TextureImportSettings& settings)
@@ -376,7 +376,7 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
             auto after = before;
             OpResult result;
             if (name == "configure" || name == "reset" || name == "trim") {
-                const auto category = CategoryForExtension(util::StringUtils::ToLower(util::FileSystem::GetExtension(path)));
+                const auto category = CategoryForExtension(util::StringUtils::ToLower(util::path_util::GetExtension(path)));
                 if (name == "reset") {
                     after = asset::DefaultSettingsForType(asset::GuessTextureType(path));
                     SanitizeTextureSettings(category, after);

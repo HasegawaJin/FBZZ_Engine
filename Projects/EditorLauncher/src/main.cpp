@@ -24,7 +24,9 @@
 #include <Engine/Rendering/Extension/RayTracingExtensionSet.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Editor/EditorApp.hpp>
 
@@ -48,7 +50,9 @@ namespace fbzz::editor_launcher {
 
 namespace {
 
-using fbzz::util::FileSystem;
+namespace dir_util = fbzz::util::dir_util;
+namespace file_io = fbzz::util::file_io;
+namespace path_util = fbzz::util::path_util;
 using fbzz::util::StringUtils;
 
 /// @brief コマンドライン引数の解析結果。
@@ -74,21 +78,21 @@ std::filesystem::path FindDefaultEditorProjectPath()
 {
     // `build/Release/Binaries/Release/FBZZEditor.exe` を直接起動する開発導線では
     // exe 隣に `.fbzz_proj` が存在しない。配布物と区別し、標準テンプレートを Editor で開く。
-    std::filesystem::path current = FileSystem::GetExecutableDirectory();
+    std::filesystem::path current = dir_util::GetExecutableDirectory();
     for (int i = 0; i < 8 && !current.empty(); ++i) {
         const std::filesystem::path candidate =
             current / L"Projects" / L"GameHub" / L"Templates" / L"standard";
-        if (FileSystem::Exists(candidate / L".fbzz_proj")) {
+        if (file_io::Exists(candidate / L".fbzz_proj")) {
             return candidate;
         }
         current = current.parent_path();
     }
 
-    current = FileSystem::MakeAbsolute(std::filesystem::current_path());
+    current = path_util::MakeAbsolute(std::filesystem::current_path());
     for (int i = 0; i < 8 && !current.empty(); ++i) {
         const std::filesystem::path candidate =
             current / L"Projects" / L"GameHub" / L"Templates" / L"standard";
-        if (FileSystem::Exists(candidate / L".fbzz_proj")) {
+        if (file_io::Exists(candidate / L".fbzz_proj")) {
             return candidate;
         }
         current = current.parent_path();
@@ -133,15 +137,15 @@ LaunchArgs ParseArgs()
                 args.playLog = path;
             }
         } else if (arg == L"--batch" && hasOperand) {
-            args.batchScenario = FileSystem::MakeAbsolute(std::filesystem::path(argv[++i]));
+            args.batchScenario = path_util::MakeAbsolute(std::filesystem::path(argv[++i]));
         } else if (arg == L"--movie-settings") {
             if (!hasOperand) {
                 args.argumentError = "Missing --movie-settings path.";
                 continue;
             }
-            args.movieSettings = FileSystem::MakeAbsolute(std::filesystem::path(argv[++i]));
+            args.movieSettings = path_util::MakeAbsolute(std::filesystem::path(argv[++i]));
         } else if (arg == L"--report" && hasOperand) {
-            args.batchReport = FileSystem::MakeAbsolute(std::filesystem::path(argv[++i]));
+            args.batchReport = path_util::MakeAbsolute(std::filesystem::path(argv[++i]));
         } else if (arg == L"--update-baselines") {
             args.updateBaselines = true;
         } else if (arg == L"--skip-images") {
@@ -174,8 +178,8 @@ LaunchArgs ParseArgs()
 
     // プロジェクトを省略した場合は配布物の配置を優先し、見つからなければ開発用テンプレートを探す。
     if (args.projectPath.empty()) {
-        const std::filesystem::path exeDir = FileSystem::GetExecutableDirectory();
-        if (FileSystem::Exists(exeDir / L".fbzz_proj")) {
+        const std::filesystem::path exeDir = dir_util::GetExecutableDirectory();
+        if (file_io::Exists(exeDir / L".fbzz_proj")) {
             args.projectPath = exeDir;
         } else {
             args.projectPath = FindDefaultEditorProjectPath();
@@ -282,8 +286,8 @@ int Run()
         }
         project.sceneFile = args.playScene;
     }
-    const std::filesystem::path executableDirectory = FileSystem::GetExecutableDirectory();
-    const std::filesystem::path workingDirectory = FileSystem::Exists(executableDirectory / L".fbzz_proj")
+    const std::filesystem::path executableDirectory = dir_util::GetExecutableDirectory();
+    const std::filesystem::path workingDirectory = file_io::Exists(executableDirectory / L".fbzz_proj")
         ? executableDirectory
         : project.root;
     // 配布物は exe 隣に Assets があるため exeDir を CWD にする。Editor から別プロジェクトを

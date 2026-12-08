@@ -6,7 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 
@@ -39,7 +39,7 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
                 const std::string guid = args.GetString("guid");
                 std::error_code error;
-                const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)), error);
+                const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)), error);
                 if (error) {
                     return OpResult::Err("BAD_PATH", "Assetsのルートを解決できません。");
                 }
@@ -48,7 +48,7 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                         continue;
                     }
                     for (std::size_t i = 1; i < group.entries.size(); ++i) {
-                        const auto path = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(group.entries[i].path), error);
+                        const auto path = std::filesystem::weakly_canonical(util::path_util::FromUtf8(group.entries[i].path), error);
                         const auto relative = path.lexically_relative(root);
                         if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                             return OpResult::Err("READ_ONLY_ASSET", "共有SDKのアセットは再発行できません。");

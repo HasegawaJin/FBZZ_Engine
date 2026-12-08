@@ -25,7 +25,8 @@
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Physics/World/World.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Interop/ManagedFieldCodec.hpp"
 #include <array>
@@ -533,7 +534,7 @@ TEST_F(ManagedCompletionTest, ReloadKeepsFaultLatchedUntilExplicitResumeAndLongD
 TEST_F(ManagedCompletionTest, LoadsDataAssetAndRoundTripsStructuredSettingsThroughTheRealHost)
 {
     const auto path = m_temp.Path() / "weapon.fzdata";
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "type = 'ManagedFixtures.WeaponData'\ndamage = 12\nrotation = [0.0, 0.0, 0.0, 1.0]\nweights = [4.0, 5.0]\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "type = 'ManagedFixtures.WeaponData'\ndamage = 12\nrotation = [0.0, 0.0, 0.0, 1.0]\nweights = [4.0, 5.0]\n"));
     auto& object = m_scene.CreateGameObject("Owner");
     auto* adapter = Add(object, "cs-internal:ManagedFixtures.CompletionComponent");
     ASSERT_NE(adapter, nullptr);
@@ -1249,10 +1250,10 @@ TEST_F(ManagedCompletionTest, RuntimeDataAssetLoadStreamsLargeJapanesePathWithou
     data.insert("text", std::string(18U * 1024U * 1024U, 'x') + "終端");
     toml::array values; for (int index = 0; index <= 40000; ++index) values.push_back(index); data.insert("values", std::move(values));
     std::ostringstream file; file << data; ASSERT_GT(file.str().size(), 16U * 1024U * 1024U);
-    ASSERT_TRUE(util::FileSystem::WriteText(path, file.str()));
+    ASSERT_TRUE(util::file_io::WriteText(path, file.str()));
     auto& owner = m_scene.CreateGameObject("LargeAssetReader");
     auto* adapter = Add(owner, "cs-internal:ManagedFixtures.LargeDataAssetLoadComponent"); ASSERT_NE(adapter, nullptr);
-    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"profile\":\"" + util::FileSystem::PathToUtf8(path) + "\"}"));
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"profile\":\"" + util::path_util::ToUtf8(path) + "\"}"));
     Tick();
     EXPECT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
     EXPECT_EQ(Read(*adapter, "textLength").integer, 18 * 1024 * 1024 + 2);

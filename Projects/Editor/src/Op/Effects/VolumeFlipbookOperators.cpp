@@ -10,7 +10,7 @@
 #include <Engine/Fluid/Flipbook/VolumeFlipbookSources.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <cmath>
 #include <cstdio>
@@ -325,8 +325,8 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
                 if (name == "apply") {
                     std::error_code error;
-                    const auto output = std::filesystem::weakly_canonical(util::FileSystem::PathFromUtf8(m_lastBakeSettings.outputDirectory), error);
-                    const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+                    const auto output = std::filesystem::weakly_canonical(util::path_util::FromUtf8(m_lastBakeSettings.outputDirectory), error);
+                    const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
                     const auto relative = output.lexically_relative(assets);
                     if (ctx.projectRoot.empty() || error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
                         return OpResult::Err("NO_BAKE", "現在のプロジェクトでベイクしてください。");
@@ -336,18 +336,18 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (requested.starts_with("guid:")) {
                     requested = asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(requested));
                 }
-                auto file = util::FileSystem::PathFromUtf8(requested);
+                auto file = util::path_util::FromUtf8(requested);
                 if (file.is_relative()) {
-                    file = util::FileSystem::PathFromUtf8(ctx.projectRoot) / file;
+                    file = util::path_util::FromUtf8(ctx.projectRoot) / file;
                 }
                 std::error_code error;
                 file = std::filesystem::weakly_canonical(file, error);
-                const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+                const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
                 const auto relative = file.lexically_relative(root);
 
                 // プロジェクトに属するマテリアルを指定した場合だけ、既存ファイルを調べる。
                 constexpr char INVALID_MATERIAL[] = "Assets内の.matを指定してください。";
-                if (ctx.projectRoot.empty() || requested.empty() || error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) != asset::AssetKind::Material) {
+                if (ctx.projectRoot.empty() || requested.empty() || error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::Material) {
                     return OpResult::Err("BAD_PATH", INVALID_MATERIAL);
                 }
                 if (relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
@@ -357,7 +357,7 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                     return OpResult::Err("BAD_PATH", INVALID_MATERIAL);
                 }
 
-                m_materialPath = util::FileSystem::PathToUtf8(file);
+                m_materialPath = util::path_util::ToUtf8(file);
                 if (name == "apply") {
                     ApplyToMaterial(ctx);
                 } else {

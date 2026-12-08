@@ -22,7 +22,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <cstring>
 #include <Graphics/RHI/Resources/Buffers/IBuffer.hpp>
 #include <Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp>
@@ -286,15 +286,15 @@ TEST_F(GBufferParameterReuseTest, MissingViewBufferRetainsCreationFailureAndNext
 TEST_F(GraphicsQualityShaderTest, PreparedMaterialKeepsPerInstanceOverridesAndRejectsStaleResourceGenerations)
 {
     const auto shaderPath = m_temp.File("PreparedMaterial.hlsl").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(shaderPath,
+    ASSERT_TRUE(util::file_io::WriteText(shaderPath,
         "cbuffer MaterialConstants : register(b2) { float4 albedo; uint code; float roughness; float2 padding; float metallic; float alphaCutoff; float2 uvTiling; float2 uvOffset; float2 tail; };\n"
         "float4 VSMain(uint id : SV_VertexID) : SV_Position { return float4(-1, -1, 0, 1); }\n"
         "float4 PSMain() : SV_Target { return albedo + float4(roughness + metallic + alphaCutoff + uvTiling.x + uvOffset.x, (float)(code & 1u), 0, 0); }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(shaderPath + ".meta",
+    ASSERT_TRUE(util::file_io::WriteText(shaderPath + ".meta",
         "[meta]\nguid='e9b2effacadb4498988de8262f913ca2'\n[shader]\nversion=1\n"
         "vertex='standard_surface_v1'\nsurface='metallic_roughness_v1'\nopacity='alpha_clip_v1'\nvariants='standard_surface_v1'\n"));
     const auto materialPath = m_temp.File("PreparedMaterial.mat").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(materialPath, "version=1\nshader='" + shaderPath
+    ASSERT_TRUE(util::file_io::WriteText(materialPath, "version=1\nshader='" + shaderPath
         + "'\n[params]\nalbedo=[0.1,0.2,0.3,1.0]\nroughness=0.5\n"));
     asset::AssetManager::Init(*m_resources, m_temp.Path().generic_string() + "/");
     struct AssetLifetime { ~AssetLifetime() { asset::AssetManager::UnloadAll(); } } lifetime;

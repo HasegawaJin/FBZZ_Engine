@@ -14,7 +14,7 @@
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <string>
@@ -40,13 +40,13 @@ OpParam PathParam(const char* description)
 ///       持つ。片方しか受けないと、呼び出し元によって「ファイルが無い」と言われてしまう。
 std::string ResolveExistingPath(const EditorContext& context, const std::string& path)
 {
-    if (util::FileSystem::Exists(path)) {
+    if (util::file_io::Exists(path)) {
         return path;
     }
 
     const std::string assetPath = NormalizeAssetPath(path);
     const std::string diskPath  = ToProjectAssetDiskPath(context.projectRoot, assetPath);
-    if (util::FileSystem::Exists(diskPath)) {
+    if (util::file_io::Exists(diskPath)) {
         return diskPath;
     }
 

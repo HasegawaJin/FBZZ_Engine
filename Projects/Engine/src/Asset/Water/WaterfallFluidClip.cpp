@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::asset {
 namespace {
@@ -364,7 +365,7 @@ bool LoadWaterfallFluidFrame(const std::string& path, std::uint64_t stamp, int r
     std::vector<std::uint8_t> bytes;
     ClipInfo clip{};
     std::error_code error;
-    const auto fileBytes = std::filesystem::file_size(util::FileSystem::PathFromUtf8(path), error);
+    const auto fileBytes = std::filesystem::file_size(util::path_util::FromUtf8(path), error);
     // ファイルを開く前にフレーム番号とファイルの大きさを調べる。
     constexpr std::size_t MAX_CLIP_CONTAINER_OVERHEAD = 8192;
     if (requestedFrame < 0 || error || fileBytes > MAX_CLIP_BYTES + MAX_CLIP_CONTAINER_OVERHEAD) {

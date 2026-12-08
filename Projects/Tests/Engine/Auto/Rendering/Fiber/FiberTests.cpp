@@ -14,7 +14,7 @@
 #include <Engine/Scene/Components/VFX/FiberComponent.hpp>
 #include <Engine/Scene/Components/VFX/FiberInteractorComponent.hpp>
 #include <Graphics/Features/Geometry/Surfaces/FiberRenderPass.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <cstring>
 #include <limits>
 
@@ -107,14 +107,14 @@ TEST_F(FiberTest, LegacyShadingKeyLoadsAndSavesCanonicallyWithoutChangingItsValu
     testkit::TempDir temp{"fiber-shading-migration"};
     ASSERT_TRUE(temp.IsValid());
     const auto path = temp.File("Legacy.mat").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "version=1\n[params]\ngrassShading=0.75\n"));
+    ASSERT_TRUE(util::file_io::WriteText(path, "version=1\n[params]\ngrassShading=0.75\n"));
     asset::MaterialAssetAuthoring material;
     ASSERT_TRUE(asset::LoadMaterialAssetFromFile(path, material));
     EXPECT_FALSE(material.params.contains("grassShading"));
     EXPECT_FLOAT_EQ(asset::ResolveFiberMaterial(material).m_planarShading, 0.75f);
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, material));
     std::string saved;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, saved));
+    ASSERT_TRUE(util::file_io::ReadText(path, saved));
     EXPECT_EQ(saved.find("grassShading"), std::string::npos);
     EXPECT_NE(saved.find("planarShading"), std::string::npos);
     asset::MaterialAssetAuthoring reloaded;
@@ -272,12 +272,12 @@ TEST_F(FiberTest, PreservesFiberModesAndMaterialThroughSceneSave)
     EXPECT_EQ(loaded->m_maskPath, fiber.m_maskPath);
 
     std::string legacyText;
-    ASSERT_TRUE(util::FileSystem::ReadText(path, legacyText));
+    ASSERT_TRUE(util::file_io::ReadText(path, legacyText));
     const std::string shadowFlag = "castShadows = false";
     const auto shadowFlagAt = legacyText.find(shadowFlag);
     ASSERT_NE(shadowFlagAt, std::string::npos);
     legacyText.erase(shadowFlagAt, shadowFlag.size());
-    ASSERT_TRUE(util::FileSystem::WriteText(path, legacyText));
+    ASSERT_TRUE(util::file_io::WriteText(path, legacyText));
     const auto legacy = scene::SceneSerializer::Load(path, nullptr);
     ASSERT_NE(legacy, nullptr);
     const auto legacyEntities = legacy->GetEntities<scene::FiberComponent>();

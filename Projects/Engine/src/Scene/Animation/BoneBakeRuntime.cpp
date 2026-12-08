@@ -12,7 +12,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -51,15 +52,15 @@ bool LoadBoneBakeCache(const std::string& path, const asset::Skeleton& skeleton,
     if (path.empty()) {
         return false;
     }
-    const auto file = util::FileSystem::PathFromUtf8(path);
+    const auto file = util::path_util::FromUtf8(path);
     std::error_code error;
     const auto size = std::filesystem::file_size(file, error);
-    // FileSystem が配列を確保する前に上限を確認し、不正なキャッシュは元アセットから作り直す。
+    // file_io が配列を確保する前に上限を確認し、不正なキャッシュは元アセットから作り直す。
     if (error || size > 257ull * 1024ull * 1024ull) {
         return false;
     }
     std::vector<uint8_t> bytes;
-    if (!util::FileSystem::ReadBinary(file, bytes)
+    if (!util::file_io::ReadBinary(file, bytes)
         || asset::DecodeBoneBake(std::as_bytes(std::span(bytes)), output) != asset::BoneBakeStatus::OK) {
         return false;
     }
@@ -81,7 +82,7 @@ void SaveBoneBakeCache(const std::string& path, const asset::BakedBoneAnimation&
         payload[i] = std::bit_cast<char>(bytes[i]);
     }
     // 既存の原子的な書き込みは NUL を含むバイト列を保持し、自身の一時ファイルを片付ける。
-    if (!util::FileSystem::WriteTextAtomic(path, payload))
+    if (!util::file_io::WriteTextAtomic(path, payload))
         FBZZ_LOG_WARN("BoneBake: unable to save derived cache '%s'; using in-memory bake", path.c_str());
 }
 

@@ -10,7 +10,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -29,7 +30,7 @@ long long MetaWriteTicks(const std::string& assetPath)
 {
     std::error_code ec;
     const auto ft = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(assetPath)), ec);
+        util::path_util::FromUtf8(asset::MetaSidecarPath(assetPath)), ec);
     return ec ? 0 : static_cast<long long>(ft.time_since_epoch().count());
 }
 
@@ -37,7 +38,7 @@ std::string MetaWriteText(const std::string& assetPath)
 {
     std::error_code ec;
     const auto ft = std::filesystem::last_write_time(
-        util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(assetPath)), ec);
+        util::path_util::FromUtf8(asset::MetaSidecarPath(assetPath)), ec);
     if (ec) {
         return "-";
     }
@@ -53,7 +54,7 @@ std::string MetaWriteText(const std::string& assetPath)
 std::string ToRelativeForDisplay(const std::string& absPath)
 {
     const std::string root = asset::AssetDatabase::ProjectRoot();
-    const std::string norm = util::FileSystem::NormalizePathSeparators(absPath);
+    const std::string norm = util::path_util::NormalizePathSeparators(absPath);
     if (!root.empty() && norm.size() > root.size() && norm.compare(0, root.size(), root) == 0) {
         return norm.substr(root.size());
     }
@@ -73,8 +74,8 @@ void AssetMaintenancePanel::Rescan()
     std::unordered_map<std::string, std::unordered_set<std::string>> byGuid;
     for (const auto& c : asset::AssetDatabase::GuidConflicts()) {
         auto& paths = byGuid[c.guid];
-        paths.insert(util::FileSystem::NormalizePathSeparators(c.keptPath));
-        paths.insert(util::FileSystem::NormalizePathSeparators(c.duplicatePath));
+        paths.insert(util::path_util::NormalizePathSeparators(c.keptPath));
+        paths.insert(util::path_util::NormalizePathSeparators(c.duplicatePath));
     }
 
     for (auto& [guid, paths] : byGuid) {
@@ -82,7 +83,7 @@ void AssetMaintenancePanel::Rescan()
         group.guid = guid;
         for (const std::string& path : paths) {
             group.entries.push_back({ path, ToRelativeForDisplay(path), MetaWriteText(path),
-                                      util::FileSystem::Exists(path) });
+                                      util::file_io::Exists(path) });
         }
         // .meta が古い順。同時刻ならパスで決める (毎回同じ並びにして、押すたびに
         // 残る側が入れ替わらないようにする)。

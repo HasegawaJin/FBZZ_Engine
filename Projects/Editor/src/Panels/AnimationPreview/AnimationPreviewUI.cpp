@@ -13,7 +13,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <bit>
 #include <cfloat>
@@ -1189,7 +1189,7 @@ void DrawSourceRow(bool hasGeometry)
     const float modelWidth = showClip ? avail * 0.52f : avail;
 
     const std::string geoName = hasGeometry
-        ? util::FileSystem::GetFilename(g_state.target.modelPath)
+        ? util::path_util::GetFilename(g_state.target.modelPath)
         : std::string("Drop a skinned model here");
     if (!hasGeometry) {
         ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(120, 64, 48, 255));
@@ -1218,7 +1218,7 @@ void DrawSourceRow(bool hasGeometry)
 
     std::string currentLabel = "<bind pose>";
     if (!g_state.target.animAssetPath.empty()) {
-        currentLabel = util::FileSystem::GetFilename(g_state.target.animAssetPath);
+        currentLabel = util::path_util::GetFilename(g_state.target.animAssetPath);
     } else if (const asset::AnimationClip* c = FindModelClip(model, g_state.target.clipName)) {
         currentLabel = c->name;
     }
@@ -1250,7 +1250,7 @@ void DrawSourceRow(bool hasGeometry)
             }
         }
         for (const auto& animPath : anims) {
-            const std::string name = util::FileSystem::GetFilename(animPath);
+            const std::string name = util::path_util::GetFilename(animPath);
             const bool selected = animPath == g_state.target.animAssetPath;
             // 埋め込みクリップと同名の .anim や、別フォルダの同名ファイルがありうる。
             ImGui::PushID(animPath.c_str());

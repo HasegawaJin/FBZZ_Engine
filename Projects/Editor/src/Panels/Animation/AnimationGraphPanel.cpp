@@ -34,7 +34,7 @@
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -373,8 +373,8 @@ bool IsAnimationSourceAsset(const std::string& path)
 /// @note       ファイル名そのままだとどの State も "Player@..." で始まり、グラフ上で見分けられない。
 std::string StateNameFromAssetPath(const std::string& path)
 {
-    std::string stem = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(path).stem());
+    std::string stem = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(path).stem());
     if (const auto at = stem.find_last_of('@'); at != std::string::npos && at + 1 < stem.size()) {
         stem = stem.substr(at + 1);
     }
@@ -2777,7 +2777,7 @@ void AnimationGraphPanel::DrawControllerDocument(
     ClearInvalidSelection(animator);
     ImGui::BeginDisabled(!allowEditing);
     ImGui::TextUnformatted(
-        util::FileSystem::GetFilename(docPath).c_str());
+        util::path_util::GetFilename(docPath).c_str());
     ImGui::SameLine();
     if (m_openBlendTreeState < 0 && ImGui::Button("+ Node")) {
         AddState(ctx, animator, "NewNode");
@@ -2823,7 +2823,7 @@ void AnimationGraphPanel::DrawControllerDocument(
             // ユーザーからは「押しても保存できない」としか見えず、原因を絞る手がかりが残らない。
             FBZZ_LOG_ERROR("Animator Controller save failed: %s", docPath.c_str());
             Toast::Error("Failed to save " +
-                         util::FileSystem::GetFilename(docPath));
+                         util::path_util::GetFilename(docPath));
         }
     }
     // 未保存であることを常に見せる。Material の "Modified" / "Saved" 表示と同じ規約。

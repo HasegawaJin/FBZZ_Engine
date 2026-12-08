@@ -29,7 +29,6 @@
 #include <Engine/Scene/Components/UI/UIText.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/Geometry/Ray.hpp>

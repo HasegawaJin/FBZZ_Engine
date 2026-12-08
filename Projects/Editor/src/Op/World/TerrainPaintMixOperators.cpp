@@ -13,7 +13,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <filesystem>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 
@@ -42,13 +42,13 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
         };
         op.exec = [save](OpContext& context, const OpArgs& args) {
             auto& ctx = context.ctx;
-            auto path = util::FileSystem::PathFromUtf8(args.GetString("path"));
+            auto path = util::path_util::FromUtf8(args.GetString("path"));
             if (path.is_relative()) {
-                path = util::FileSystem::PathFromUtf8(ctx.projectRoot) / path;
+                path = util::path_util::FromUtf8(ctx.projectRoot) / path;
             }
             path = path.lexically_normal();
-            const auto absolute = util::FileSystem::PathToUtf8(path);
-            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(path.extension())) != asset::AssetKind::TerrainMix || !util::FileSystem::IsChildPathText(absolute, asset::ProjectAssetsDirText(ctx.projectRoot))) {
+            const auto absolute = util::path_util::ToUtf8(path);
+            if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(path.extension())) != asset::AssetKind::TerrainMix || !util::path_util::IsChildPathText(absolute, asset::ProjectAssetsDirText(ctx.projectRoot))) {
                 return OpResult::Err("BAD_PATH", "配合はプロジェクトの Assets 内の .terrainmix を指定してください。");
             }
             if (save) {

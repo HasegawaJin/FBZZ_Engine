@@ -13,7 +13,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -81,7 +81,7 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
         const bool applyToMaterial = !args.GetString("materialPath").empty();
         if (applyToMaterial) {
             if (!ResolveProjectFile(ctx, args.GetString("materialPath"), materialFile, materialPath)
-                || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material
+                || asset::ClassifyAssetExtension(util::path_util::ToUtf8(materialFile.extension())) != asset::AssetKind::Material
                 || !fs::is_regular_file(materialFile)) {
                 return OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
             }

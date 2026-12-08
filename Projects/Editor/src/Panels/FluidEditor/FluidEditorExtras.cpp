@@ -36,7 +36,9 @@
 #include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/ResourceOwnerBinding.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Physics/World/World.hpp>
 #include <imgui.h>
@@ -112,13 +114,13 @@ struct FluidExtrasImage {
 /// @note PNG / DDS を RGBA8 で読む。DDS は BC を展開する。読めなければ false。
 bool FluidExtrasLoadRgba8(const std::filesystem::path& file, FluidExtrasImage& out)
 {
-    if (!util::FileSystem::Exists(util::FileSystem::PathToUtf8(file))) {
+    if (!util::file_io::Exists(util::path_util::ToUtf8(file))) {
         return false;
     }
 
     const ComScope com;
     const std::wstring native = file.wstring();
-    const std::string extension = util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(file.extension()));
+    const std::string extension = util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(file.extension()));
     DirectX::ScratchImage loaded;
     DirectX::TexMetadata metadata{};
     const HRESULT hr = asset::ClassifyAssetExtension(extension) == asset::AssetKind::CompressedTexture
@@ -168,7 +170,7 @@ bool FluidExtrasLoadFirst(const std::vector<std::filesystem::path>& candidates, 
         if (!FluidExtrasLoadRgba8(file, out)) {
             continue;
         }
-        outPath = util::FileSystem::PathToUtf8(file);
+        outPath = util::path_util::ToUtf8(file);
         return true;
     }
     return false;
@@ -454,16 +456,16 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
 
     if (!ctx.projectRoot.empty()) {
         const std::filesystem::path folder =
-            util::FileSystem::PathFromUtf8(ctx.projectRoot) / kFluidTemplateFolder;
-        if (util::FileSystem::IsDirectory(util::FileSystem::PathToUtf8(folder))) {
-            for (const std::filesystem::path& file : util::FileSystem::ListFilesRecursive(folder)) {
-                if (util::StringUtils::ToLowerCopy(util::FileSystem::PathToUtf8(file.extension())) != kFluidExtension) {
+            util::path_util::FromUtf8(ctx.projectRoot) / kFluidTemplateFolder;
+        if (util::dir_util::IsDirectory(util::path_util::ToUtf8(folder))) {
+            for (const std::filesystem::path& file : util::dir_util::ListFilesRecursive(folder)) {
+                if (util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(file.extension())) != kFluidExtension) {
                     continue;
                 }
                 FluidGalleryEntry entry;
                 entry.section = FluidGallerySection::User;
-                entry.label = util::FileSystem::PathToUtf8(file.stem());
-                entry.sourcePath = util::FileSystem::PathToUtf8(file);
+                entry.label = util::path_util::ToUtf8(file.stem());
+                entry.sourcePath = util::path_util::ToUtf8(file);
                 std::string error;
                 entry.valid = asset::LoadFluidRecipe(entry.sourcePath, entry.recipe, &error);
                 entry.description = entry.valid ? NormalizeAssetPath(entry.sourcePath)
@@ -614,16 +616,16 @@ std::string FluidExtrasWriteNewRecipe(EditorContext& ctx, const fluid::FluidReci
         outError = "Enter the folder to create the .fluid in.";
         return {};
     }
-    const std::filesystem::path directory = util::FileSystem::PathFromUtf8(directoryText);
+    const std::filesystem::path directory = util::path_util::FromUtf8(directoryText);
     std::error_code directoryError;
     std::filesystem::create_directories(directory, directoryError);
     if (directoryError) {
         outError = "Cannot create the folder: " + directoryText;
         return {};
     }
-    const std::filesystem::path target = directory / util::FileSystem::PathFromUtf8(file);
-    const std::string absPath = util::FileSystem::PathToUtf8(target);
-    if (util::FileSystem::Exists(absPath)) {
+    const std::filesystem::path target = directory / util::path_util::FromUtf8(file);
+    const std::string absPath = util::path_util::ToUtf8(target);
+    if (util::file_io::Exists(absPath)) {
         // 上書きは «作る» 操作の顔をして人の作業を消す。名前を変えてもらう。
         outError = "A file with that name already exists.";
         return {};
@@ -640,13 +642,13 @@ std::string FluidExtrasWriteNewRecipe(EditorContext& ctx, const fluid::FluidReci
 /// @note そのまま確定できる名前 (同じフォルダに無くなるまで連番を足す)。
 std::string FluidExtrasUniqueName(const std::string& stem, const std::string& directory)
 {
-    const std::filesystem::path folder = util::FileSystem::PathFromUtf8(FluidExtrasTrim(directory));
+    const std::filesystem::path folder = util::path_util::FromUtf8(FluidExtrasTrim(directory));
     const std::string base = stem.empty() ? std::string("NewFluid") : stem;
     std::string candidate = base;
     for (int suffix = 1; suffix < 1000; ++suffix) {
         const std::filesystem::path target =
-            folder / util::FileSystem::PathFromUtf8(candidate + kFluidExtension);
-        if (!util::FileSystem::Exists(util::FileSystem::PathToUtf8(target))) {
+            folder / util::path_util::FromUtf8(candidate + kFluidExtension);
+        if (!util::file_io::Exists(util::path_util::ToUtf8(target))) {
             break;
         }
         candidate = base + " " + std::to_string(suffix);
@@ -817,7 +819,7 @@ std::filesystem::file_time_type FluidExtrasCaptureStamp(const std::string& path)
 {
     std::error_code error;
     return path.empty() ? std::filesystem::file_time_type{}
-        : std::filesystem::last_write_time(util::FileSystem::PathFromUtf8(path), error);
+        : std::filesystem::last_write_time(util::path_util::FromUtf8(path), error);
 }
 
 /// @brief Baked タブの GPU 転送量を抑える。診断は縮小前の画像で行う。
@@ -998,10 +1000,10 @@ void FluidExtrasInspectVfxLoop(FluidBakedState& baked)
         baked.vfxLoopReport = "Final Bake の .vfx で検査してください (Draft はコマ数が違います)。";
         return;
     }
-    std::filesystem::path vfx = util::FileSystem::PathFromUtf8(baked.sourceFluidPath);
+    std::filesystem::path vfx = util::path_util::FromUtf8(baked.sourceFluidPath);
     vfx.replace_extension(".vfx");
-    const std::string vfxPath = util::FileSystem::PathToUtf8(vfx);
-    if (!util::FileSystem::Exists(vfxPath)) {
+    const std::string vfxPath = util::path_util::ToUtf8(vfx);
+    if (!util::file_io::Exists(vfxPath)) {
         baked.vfxLoopReport = "隣に .vfx がありません。Bake & Make VFX で作成してください。";
         return;
     }
@@ -1054,17 +1056,17 @@ void FluidExtrasInspectVfxLoop(FluidBakedState& baked)
 std::vector<std::filesystem::path> FluidExtrasOutputCandidates(const std::filesystem::path& base,
                                                                bool volume, bool motion)
 {
-    const std::string stem = util::FileSystem::PathToUtf8(base);
+    const std::string stem = util::path_util::ToUtf8(base);
     if (volume) {
-        if (motion) return { util::FileSystem::PathFromUtf8(stem + "_mv.png"),
-                             util::FileSystem::PathFromUtf8(stem + "_mv.dds") };
-        return { util::FileSystem::PathFromUtf8(stem + ".png"),
-                 util::FileSystem::PathFromUtf8(stem + ".dds") };
+        if (motion) return { util::path_util::FromUtf8(stem + "_mv.png"),
+                             util::path_util::FromUtf8(stem + "_mv.dds") };
+        return { util::path_util::FromUtf8(stem + ".png"),
+                 util::path_util::FromUtf8(stem + ".dds") };
     }
-    if (motion) return { util::FileSystem::PathFromUtf8(stem + "_MV.png"),
-                         util::FileSystem::PathFromUtf8(stem + "_MV.dds") };
-    return { util::FileSystem::PathFromUtf8(stem + "_Flipbook.png"),
-             util::FileSystem::PathFromUtf8(stem + "_Flipbook.dds") };
+    if (motion) return { util::path_util::FromUtf8(stem + "_MV.png"),
+                         util::path_util::FromUtf8(stem + "_MV.dds") };
+    return { util::path_util::FromUtf8(stem + "_Flipbook.png"),
+             util::path_util::FromUtf8(stem + "_Flipbook.dds") };
 }
 
 /// @note 焼いたときのコマ割り・再生速度・MV の強さ。隣の .mat が «焼いた結果そのもの» を持っているので
@@ -1132,7 +1134,7 @@ void FluidExtrasLoadBaked(EditorContext& ctx, FluidBakedState& baked)
         baked.vfxLoopReport.clear();
         baked.vfxLoopWarning = false;
         auto channel = std::make_shared<FluidBakedLoadChannel>();
-        const std::filesystem::path base = util::FileSystem::PathFromUtf8(baked.fluidPath).replace_extension();
+        const std::filesystem::path base = util::path_util::FromUtf8(baked.fluidPath).replace_extension();
         const bool volume = baked.volume;
         const fluid::FluidRecipe recipe = baked.recipe;
         const fluid::FluidShading shading = baked.shading;
@@ -1269,11 +1271,11 @@ bool FluidExtrasAnalyzeAppearance(const std::filesystem::path& base, const std::
         || !material.particle.sixWayMaps) {
         return false;
     }
-    const std::string stem = util::FileSystem::PathToUtf8(base);
+    const std::string stem = util::path_util::ToUtf8(base);
     const auto loadMap = [&](const char* suffix, FluidExtrasImage& image) {
         std::string found;
-        if (!FluidExtrasLoadFirst({ util::FileSystem::PathFromUtf8(stem + suffix + ".png"),
-                                    util::FileSystem::PathFromUtf8(stem + suffix + ".dds") }, image, found)) {
+        if (!FluidExtrasLoadFirst({ util::path_util::FromUtf8(stem + suffix + ".png"),
+                                    util::path_util::FromUtf8(stem + suffix + ".dds") }, image, found)) {
             return false;
         }
         FluidExtrasShrinkPreview(image, grid);
@@ -1496,8 +1498,8 @@ bool IsFluidTemplatePath(const EditorContext& ctx, const std::string& absPath)
         return false;
     }
     const std::string root =
-        util::FileSystem::NormalizePathSeparators(ctx.projectRoot) + "/" + kFluidTemplateRoot;
-    return util::FileSystem::IsChildPathText(absPath, root);
+        util::path_util::NormalizePathSeparators(ctx.projectRoot) + "/" + kFluidTemplateRoot;
+    return util::path_util::IsChildPathText(absPath, root);
 }
 
 /// @name 名前を付けて保存
@@ -1507,7 +1509,7 @@ void OpenFluidSaveAsModal(EditorContext& ctx, const std::string& sourcePath, con
     FluidSaveAsState& saveAs = FluidExtras(ctx).saveAs;
     saveAs.directory = defaultDirectory;
     saveAs.name = FluidExtrasUniqueName(
-        util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(sourcePath).stem()), saveAs.directory);
+        util::path_util::ToUtf8(util::path_util::FromUtf8(sourcePath).stem()), saveAs.directory);
     saveAs.sourceLabel = NormalizeAssetPath(sourcePath);
     saveAs.error.clear();
     // 開くのは次に描くとき。呼び手は ImGui の ID スタックがどこにあるか分からない所 (ModalDialog の
@@ -1682,7 +1684,7 @@ void SetFluidBakedResult(EditorContext& ctx, const std::string& fluidPath,
     baked.volume = baked.recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
     baked.shading = fluid::EffectiveShading(baked.recipe);
     baked.materialPath = SiblingMaterialPath(fluidPath);
-    if (!util::FileSystem::Exists(baked.materialPath)) {
+    if (!util::file_io::Exists(baked.materialPath)) {
         baked.materialPath.clear();
     }
     // タブを開いてから裏で読み、完了したフレームで表示する。
@@ -1917,7 +1919,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
     // レシピの Bake mode と別の Atlas を撮るとき、隣の材質は別モードの設定を保持している。
     if (volume == (baked.recipe.bake.mode == fluid::FluidBakeMode::Volume3D)) {
         baked.materialPath = SiblingMaterialPath(fluidPath);
-        if (!util::FileSystem::Exists(baked.materialPath)) {
+        if (!util::file_io::Exists(baked.materialPath)) {
             baked.materialPath.clear();
         }
     }
@@ -1933,7 +1935,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
         return false;
     }
 
-    const std::filesystem::path base = util::FileSystem::PathFromUtf8(fluidPath).replace_extension();
+    const std::filesystem::path base = util::path_util::FromUtf8(fluidPath).replace_extension();
     FluidExtrasImage color;
     FluidExtrasImage motion;
     std::string colorPath;

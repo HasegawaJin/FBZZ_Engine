@@ -15,7 +15,8 @@
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
@@ -52,11 +53,11 @@ std::string UniqueGridTerrainAssetPath(const EditorContext& ctx, const std::stri
     // Grid Terrain はセル単位で独立編集されるため、Scene に埋め込まず Assets/Terrain/Grid 配下の外部 .terrain として管理する。
     const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     const std::string terrainDir = assetRoot + "/Terrain/Grid";
-    util::FileSystem::EnsureDirectory(terrainDir);
+    util::dir_util::EnsureDirectory(terrainDir);
 
     const std::string base = terrainDir + "/" + SanitizeTerrainAssetName(objectName);
     std::string path = base + ".terrain";
-    for (int i = 1; util::FileSystem::Exists(path) && i < 10000; ++i) {
+    for (int i = 1; util::file_io::Exists(path) && i < 10000; ++i) {
         path = base + " " + std::to_string(i) + ".terrain";
     }
     return NormalizeAssetPath(path);

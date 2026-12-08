@@ -8,7 +8,8 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cstdio>
@@ -172,7 +173,7 @@ std::string ComputeSettingsHash(const FbxImportOptions& options)
 /// @note 両方を動かすため、それらだけで判定すると 1 バイトも違わない FBX でも全件焼き直しが走る。
 std::string ComputeContentHash(const std::string& fbxAbsPath)
 {
-    std::ifstream in(util::FileSystem::PathFromUtf8(fbxAbsPath), std::ios::binary);
+    std::ifstream in(util::path_util::FromUtf8(fbxAbsPath), std::ios::binary);
     if (!in) {
         return {};
     }
@@ -201,7 +202,7 @@ std::string ComputeLegacyStampHash(const std::string& fbxAbsPath)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path path = util::FileSystem::PathFromUtf8(fbxAbsPath);
+    const fs::path path = util::path_util::FromUtf8(fbxAbsPath);
     const uintmax_t size = fs::file_size(path, ec);
     if (ec) {
         return {};
@@ -211,7 +212,7 @@ std::string ComputeLegacyStampHash(const std::string& fbxAbsPath)
         return {};
     }
 
-    uint64_t hash = Fnv1a(util::FileSystem::NormalizePathSeparators(fbxAbsPath));
+    uint64_t hash = Fnv1a(util::path_util::NormalizePathSeparators(fbxAbsPath));
     hash = Fnv1a(std::to_string(size), hash);
     hash = Fnv1a(std::to_string(writeTime.time_since_epoch().count()), hash);
     return Hex64(hash);
@@ -221,7 +222,7 @@ toml::table LoadExistingRoot(const std::string& metaPath)
 {
     toml::table root;
     std::string text;
-    if (!util::FileSystem::ReadText(metaPath, text)) {
+    if (!util::file_io::ReadText(metaPath, text)) {
         return root;
     }
 
@@ -396,7 +397,7 @@ bool FbxMetaSerializer::SourceStamp(const std::string& fbxAbsPath,
 {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path path = util::FileSystem::PathFromUtf8(fbxAbsPath);
+    const fs::path path = util::path_util::FromUtf8(fbxAbsPath);
     const uintmax_t size = fs::file_size(path, ec);
     if (ec) {
         return false;

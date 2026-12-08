@@ -6,7 +6,7 @@
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 
@@ -426,7 +426,7 @@ const char* SequenceTrackTypeName(SequenceTrackType type)
 bool LoadSequenceAsset(const std::string& path, SequenceAsset& outAsset)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(AssetManager::ResolveAssetPath(path), text)) {
+    if (!util::file_io::ReadText(AssetManager::ResolveAssetPath(path), text)) {
         return false;
     }
     return LoadSequenceAssetFromToml(text, outAsset);
@@ -460,7 +460,7 @@ bool SaveSequenceAsset(const std::string& path, const SequenceAsset& asset)
 {
     std::string text;
     return SerializeSequenceAsset(asset, text)
-        && util::FileSystem::WriteTextAtomic(AssetManager::ResolveAssetPath(path), text);
+        && util::file_io::WriteTextAtomic(AssetManager::ResolveAssetPath(path), text);
 }
 
 bool SerializeSequenceAsset(const SequenceAsset& asset, std::string& text)

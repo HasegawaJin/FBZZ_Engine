@@ -13,6 +13,9 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <toml++/toml.hpp>
 #include <sstream>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -20,16 +23,16 @@ namespace {
 
 std::string GetPresetsDir(const std::string& rootPath)
 {
-    return util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(rootPath) / ".import_presets");
+    return util::path_util::ToUtf8(
+        util::path_util::FromUtf8(rootPath) / ".import_presets");
 }
 
 std::vector<ImportPreset> LoadPresetsFromDir(const std::string& presetsDir)
 {
     std::vector<ImportPreset> result;
     namespace fs = std::filesystem;
-    const fs::path dir = util::FileSystem::PathFromUtf8(presetsDir);
-    if (!util::FileSystem::Exists(dir)) {
+    const fs::path dir = util::path_util::FromUtf8(presetsDir);
+    if (!util::file_io::Exists(dir)) {
         return result;
     }
     try {
@@ -38,12 +41,12 @@ std::vector<ImportPreset> LoadPresetsFromDir(const std::string& presetsDir)
                 continue;
             }
             const std::string ext = util::StringUtils::ToLower(
-                util::FileSystem::PathToUtf8(entry.path().extension()));
+                util::path_util::ToUtf8(entry.path().extension()));
             if (ext != ".toml") {
                 continue;
             }
             std::string text;
-            if (!util::FileSystem::ReadText(util::FileSystem::PathToUtf8(entry.path()), text)) {
+            if (!util::file_io::ReadText(util::path_util::ToUtf8(entry.path()), text)) {
                 continue;
             }
             std::istringstream ss(text);
@@ -88,7 +91,7 @@ std::vector<ImportPreset> LoadPresetsFromDir(const std::string& presetsDir)
 
 bool SavePreset(const std::string& presetsDir, const std::string& name, const FbxImportOptions& opts)
 {
-    util::FileSystem::EnsureDirectory(presetsDir);
+    util::dir_util::EnsureDirectory(presetsDir);
     toml::table optTbl;
     optTbl.insert("source_dcc",                static_cast<int64_t>(opts.sourceDcc));
     optTbl.insert("up_axis",                   static_cast<int64_t>(opts.upAxis));
@@ -102,9 +105,9 @@ bool SavePreset(const std::string& presetsDir, const std::string& name, const Fb
     root.insert("options", std::move(optTbl));
     std::ostringstream ss;
     ss << root;
-    const std::string path = util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(presetsDir) / (name + ".toml"));
-    return util::FileSystem::WriteText(path, ss.str());
+    const std::string path = util::path_util::ToUtf8(
+        util::path_util::FromUtf8(presetsDir) / (name + ".toml"));
+    return util::file_io::WriteText(path, ss.str());
 }
 
 /// @name テクスチャメタデータ (.tex descriptor)
@@ -120,17 +123,17 @@ bool LoadTexMeta(const std::string& texAbsPath, asset::TextureImportSettings& se
         return true;
     }
     // fallback: 旧 stem.asset [texture] セクション形式
-    const std::filesystem::path p = util::FileSystem::PathFromUtf8(texAbsPath);
-    const std::string oldPath = util::FileSystem::PathToUtf8(
-        p.parent_path() / (util::FileSystem::PathToUtf8(p.stem()) + ".asset"));
+    const std::filesystem::path p = util::path_util::FromUtf8(texAbsPath);
+    const std::string oldPath = util::path_util::ToUtf8(
+        p.parent_path() / (util::path_util::ToUtf8(p.stem()) + ".asset"));
     std::string text;
-    if (util::FileSystem::ReadText(oldPath, text)) {
+    if (util::file_io::ReadText(oldPath, text)) {
         std::istringstream iss(text);
         const auto parsed = toml::parse(iss);
         if (parsed && parsed.table()["texture"]) {
             const auto& tbl = parsed.table();
             settings = asset::DefaultSettingsForType(asset::GuessTextureType(
-                util::FileSystem::GetFilename(texAbsPath)));
+                util::path_util::GetFilename(texAbsPath)));
             if (auto v = tbl["texture"]["srgb"].value<bool>()) {
                 settings.srgb      = *v;
             }
@@ -145,14 +148,14 @@ bool LoadTexMeta(const std::string& texAbsPath, asset::TextureImportSettings& se
     }
     // .meta も .asset もない: ファイル名からデフォルトを生成
     settings = asset::DefaultSettingsForType(asset::GuessTextureType(
-        util::FileSystem::GetFilename(texAbsPath)));
+        util::path_util::GetFilename(texAbsPath)));
     return true;
 }
 
 bool SaveTexMeta(const std::string& texAbsPath, const asset::TextureImportSettings& settings)
 {
     asset::TextureAsset texAsset;
-    texAsset.sourcePath = util::FileSystem::GetFilename(texAbsPath);
+    texAsset.sourcePath = util::path_util::GetFilename(texAbsPath);
     texAsset.settings   = settings;
     asset::TexDescSerializer ser;
     return ser.Save(texAsset, asset::MetaSidecarPath(texAbsPath));
@@ -173,7 +176,7 @@ void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
         const std::string requestedPath = importRequest->path;
         // 拡張子の分類で開くウィンドウを決める。以前は「テクスチャでなければモデル」という二分岐だったため、.mat や .wav に Reimport をかけると Model Import Settings が開き、Source DCC などそのアセットに存在しない項目が並んでいた。分類外は単に無視する。
         const ImportCategory reqCategory = CategoryForExtension(util::StringUtils::ToLower(
-            util::FileSystem::GetExtension(requestedPath)));
+            util::path_util::GetExtension(requestedPath)));
         if (IsTextureCategory(reqCategory)) {
             m_textureImportSettings.path        = requestedPath;
             m_textureImportSettings.open        = true;
@@ -199,7 +202,7 @@ void AssetBrowserPanel::DrawImportSettingsModal(EditorContext& ctx)
         && !m_importSettings.open
         && !m_importSettings.visible) {
         const std::string ext = util::StringUtils::ToLower(
-            util::FileSystem::GetExtension(modelConfirm.paths.front()));
+            util::path_util::GetExtension(modelConfirm.paths.front()));
         m_importSettings.path        = modelConfirm.paths.front();
         m_importSettings.options     = ctx.defaultImportOptions;
         m_importSettings.open        = true;
@@ -291,7 +294,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
                 }
                 ImGui::SameLine();
                 ImGui::TextUnformatted(
-                    util::FileSystem::GetFilename(textureConfirm.paths[i]).c_str());
+                    util::path_util::GetFilename(textureConfirm.paths[i]).c_str());
                 if (ImGui::IsItemHovered()) {
                     ImGui::SetTooltip("%s", textureConfirm.paths[i].c_str());
                 }
@@ -303,7 +306,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             const std::string displayPath = m_textureImportSettings.fromWatcher
                 ? textureConfirm.paths.front()
                 : m_textureImportSettings.path;
-            ImGui::TextUnformatted(util::FileSystem::GetFilename(displayPath).c_str());
+            ImGui::TextUnformatted(util::path_util::GetFilename(displayPath).c_str());
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s", displayPath.c_str());
             }
@@ -319,7 +322,7 @@ void AssetBrowserPanel::DrawTextureImportWindow()
             ? textureConfirm.paths.front()
             : m_textureImportSettings.path;
         const ImportCategory category = CategoryForExtension(
-            util::StringUtils::ToLower(util::FileSystem::GetExtension(categoryPath)));
+            util::StringUtils::ToLower(util::path_util::GetExtension(categoryPath)));
         if (initTexturePanel) {
             SanitizeTextureSettings(category, s);
         }
@@ -433,13 +436,13 @@ void AssetBrowserPanel::DrawTextureImportWindow()
         // 保存前に、その 1 枚の拡張子に照らして設定を正す。一括適用では .png と .hdr が同じチェックリストに混在しうる。画面上の値をそのまま全ファイルへ書くと、.hdr の .meta に sRGB=true のような「その拡張子ではありえない設定」が残る。
         auto saveSanitized = [](const std::string& path, asset::TextureImportSettings settings) {
             const ImportCategory perFile = CategoryForExtension(
-                util::StringUtils::ToLower(util::FileSystem::GetExtension(path)));
+                util::StringUtils::ToLower(util::path_util::GetExtension(path)));
             SanitizeTextureSettings(perFile, settings);
             if (SaveTexMeta(path, settings)) {
                 return true;
             }
             FBZZ_LOG_ERROR("AssetBrowser: texture import settings could not be saved [%s]", path.c_str());
-            Toast::Error("Texture import settings could not be saved: " + util::FileSystem::GetFilename(path));
+            Toast::Error("Texture import settings could not be saved: " + util::path_util::GetFilename(path));
             return false;
         };
         auto applyTextureSettings = [&]() {
@@ -504,7 +507,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
 
         if (!modelConfirm.paths.empty()) {
             const std::string ext = util::StringUtils::ToLower(
-                util::FileSystem::GetExtension(modelConfirm.paths.front()));
+                util::path_util::GetExtension(modelConfirm.paths.front()));
             m_importSettings.path        = modelConfirm.paths.front();
             m_importSettings.options     = ctx.defaultImportOptions;
             m_importSettings.open        = true;
@@ -550,8 +553,8 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
 
     // このウィンドウが扱えるのはモデルソースだけ。Inspector の Reimport は拡張子を問わずここへ流れてくるため、モデルでないアセットに対して Source DCC / Normal Map Convention / Contents といったまったく無関係な項目が並んでいた。開く前に弾いて誤操作の余地をなくす。
     if (CategoryForExtension(util::StringUtils::ToLower(
-            util::FileSystem::GetExtension(m_importSettings.path))) != ImportCategory::Model) {
-        ImGui::TextUnformatted(util::FileSystem::GetFilename(m_importSettings.path).c_str());
+            util::path_util::GetExtension(m_importSettings.path))) != ImportCategory::Model) {
+        ImGui::TextUnformatted(util::path_util::GetFilename(m_importSettings.path).c_str());
         ImGui::Separator();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
                            "このアセットにはモデルインポート設定がありません。");
@@ -642,7 +645,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             ImGui::SameLine();
 
             // 拡張子バッジ（色付き）
-            const std::string rawExt = util::FileSystem::GetExtension(modelConfirm.paths[i]);
+            const std::string rawExt = util::path_util::GetExtension(modelConfirm.paths[i]);
             std::string badge = rawExt.size() > 1 ? rawExt.substr(1) : rawExt;
             for (char& c : badge) {
                 c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -650,7 +653,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             ImGui::TextDisabled("[%s]", badge.c_str());
             ImGui::SameLine();
 
-            const std::string fname = util::FileSystem::GetFilename(modelConfirm.paths[i]);
+            const std::string fname = util::path_util::GetFilename(modelConfirm.paths[i]);
             if (!inc) {
                 ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Color(ThemeColor::TextFaint));
             }
@@ -669,7 +672,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         ImGui::TextDisabled("Settings below apply to all checked files.");
     } else {
         // 単一ファイルヘッダー
-        ImGui::TextUnformatted(util::FileSystem::GetFilename(m_importSettings.path).c_str());
+        ImGui::TextUnformatted(util::path_util::GetFilename(m_importSettings.path).c_str());
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", m_importSettings.path.c_str());
         }
@@ -710,10 +713,10 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         }
         ImGui::SameLine();
         if (canLoad && ImGui::SmallButton("Delete")) {
-            const std::string delPath = util::FileSystem::PathToUtf8(
-                util::FileSystem::PathFromUtf8(presetsDir)
+            const std::string delPath = util::path_util::ToUtf8(
+                util::path_util::FromUtf8(presetsDir)
                 / (m_importPresets[m_importPresetSel].name + ".toml"));
-            util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(delPath));
+            util::dir_util::RemoveAll(util::path_util::FromUtf8(delPath));
             m_importPresets = LoadPresetsFromDir(presetsDir);
             m_importPresetSel = -1;
         }

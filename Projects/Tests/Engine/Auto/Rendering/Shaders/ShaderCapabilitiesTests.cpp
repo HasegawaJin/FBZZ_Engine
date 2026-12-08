@@ -7,7 +7,9 @@
 #include <TestKit/Support/TempDir.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Material/ShaderCapabilities.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/ILogSink.hpp>
 #include <algorithm>
 #include <chrono>
@@ -82,7 +84,7 @@ protected:
                      std::string_view guid = {})
     {
         const std::string path = ShaderPath(name);
-        if (!util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n"))
+        if (!util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n"))
             return false;
         std::string identifier(guid);
         if (identifier.empty()) {
@@ -92,7 +94,7 @@ protected:
             identifier = std::string(32 - suffix.size(), '0') + suffix;
         }
         const std::string meta = "[meta]\nguid = '" + identifier + "'\n[shader]\n" + std::string(declaration);
-        return util::FileSystem::WriteText(path + ".meta", meta);
+        return util::file_io::WriteText(path + ".meta", meta);
     }
 
     void InitDatabase() { asset::AssetDatabase::Init(AssetsRoot().generic_string()); }
@@ -126,9 +128,9 @@ TEST_F(ShaderCapabilitiesTest, SharedWaterAndFiberGeometryRequireExplicitVertexC
 /// @brief Filename does not grant capabilities without a declaration.
 TEST_F(ShaderCapabilitiesTest, FilenameDoesNotGrantCapabilitiesWithoutADeclaration)
 {
-    ASSERT_TRUE(util::FileSystem::WriteText(ShaderPath("PBR.hlsl"), "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(ShaderPath("PBR_Skinned.hlsl"), "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(ShaderPath("PBR_Skinned.hlsl") + ".meta", "guid='1123456789abcdef0123456789abcdef'\n"));
+    ASSERT_TRUE(util::file_io::WriteText(ShaderPath("PBR.hlsl"), "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(ShaderPath("PBR_Skinned.hlsl"), "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(ShaderPath("PBR_Skinned.hlsl") + ".meta", "guid='1123456789abcdef0123456789abcdef'\n"));
 
     ExpectUnknown(asset::ResolveShaderCapabilities(ShaderPath("PBR.hlsl")));
     ExpectUnknown(asset::ResolveShaderCapabilities(ShaderPath("PBR_Skinned.hlsl")));
@@ -242,8 +244,8 @@ TEST_F(ShaderCapabilitiesTest, MovingShaderAndMetaKeepsTheGuidCapabilities)
     ExpectStandardSurface(asset::ResolveShaderCapabilities(reference));
     const std::string before = ShaderPath("Original.hlsl");
     const std::string after = ShaderPath("Renamed.hlsl");
-    ASSERT_TRUE(util::FileSystem::Rename(before, after));
-    ASSERT_TRUE(util::FileSystem::Rename(before + ".meta", after + ".meta"));
+    ASSERT_TRUE(util::file_io::Rename(before, after));
+    ASSERT_TRUE(util::file_io::Rename(before + ".meta", after + ".meta"));
     asset::AssetDatabase::OnAssetMoved(before, after);
 
     EXPECT_EQ(asset::AssetDatabase::PathFromGuid(std::string(kStandardGuid)), after);
@@ -290,24 +292,24 @@ TEST_F(ShaderCapabilitiesTest, MetaTimestampChangesAndRemovedFilesInvalidateCach
 TEST_F(ShaderCapabilitiesTest, UnicodePreparedPathsKeepMetadataDeletionAndRestorationFresh)
 {
     const auto nativePath = AssetsRoot() / L"\u6D77\u6D41\u30B7\u30A7\u30FC\u30C0\u30FC.hlsl";
-    const std::string path = util::FileSystem::PathToUtf8(nativePath);
+    const std::string path = util::path_util::ToUtf8(nativePath);
     const std::string metaPath = path + ".meta";
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(metaPath, "[shader]\n" + std::string(kSurfaceDeclaration)));
+    ASSERT_TRUE(util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(metaPath, "[shader]\n" + std::string(kSurfaceDeclaration)));
     ExpectStandardSurface(asset::ResolveShaderCapabilities(path));
     ExpectStandardSurface(asset::ResolveShaderCapabilities(path));
     std::error_code error;
-    const auto nativeMetaPath = util::FileSystem::PathFromUtf8(metaPath);
+    const auto nativeMetaPath = util::path_util::FromUtf8(metaPath);
     const auto originalTime = std::filesystem::last_write_time(nativeMetaPath, error);
     ASSERT_FALSE(error);
     ASSERT_TRUE(std::filesystem::remove(nativeMetaPath, error));
     ASSERT_FALSE(error);
     ExpectUnknown(asset::ResolveShaderCapabilities(path));
-    ASSERT_TRUE(util::FileSystem::WriteText(metaPath, "[shader]\n" + std::string(kCustomDeclaration)));
+    ASSERT_TRUE(util::file_io::WriteText(metaPath, "[shader]\n" + std::string(kCustomDeclaration)));
     std::filesystem::last_write_time(nativeMetaPath, originalTime + std::chrono::seconds(2), error);
     ASSERT_FALSE(error);
     ExpectUnknown(asset::ResolveShaderCapabilities(path));
-    ASSERT_TRUE(util::FileSystem::WriteText(metaPath, "[shader]\n" + std::string(kSurfaceDeclaration)));
+    ASSERT_TRUE(util::file_io::WriteText(metaPath, "[shader]\n" + std::string(kSurfaceDeclaration)));
     std::filesystem::last_write_time(nativeMetaPath, originalTime + std::chrono::seconds(4), error);
     ASSERT_FALSE(error);
     ExpectStandardSurface(asset::ResolveShaderCapabilities(path));
@@ -344,17 +346,17 @@ TEST_F(ShaderCapabilitiesTest, GuidPreparedPathsFollowRemovalRemappingAndDatabas
     ExpectUnknown(asset::ResolveShaderCapabilities(reference));
 
     const auto replacementRoot = m_temp.File("ReplacementAssets");
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(replacementRoot));
-    const std::string replacementPath = util::FileSystem::PathToUtf8(replacementRoot / "Third.hlsl");
-    ASSERT_TRUE(util::FileSystem::WriteText(replacementPath, "float4 PSMain() : SV_Target { return 1; }\n"));
-    ASSERT_TRUE(util::FileSystem::WriteText(replacementPath + ".meta",
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(replacementRoot));
+    const std::string replacementPath = util::path_util::ToUtf8(replacementRoot / "Third.hlsl");
+    ASSERT_TRUE(util::file_io::WriteText(replacementPath, "float4 PSMain() : SV_Target { return 1; }\n"));
+    ASSERT_TRUE(util::file_io::WriteText(replacementPath + ".meta",
         "[meta]\nguid='" + std::string(kStandardGuid) + "'\n[shader]\n" + std::string(kSurfaceDeclaration)));
     asset::AssetDatabase::Shutdown();
-    asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(replacementRoot));
+    asset::AssetDatabase::Init(util::path_util::ToUtf8(replacementRoot));
     ExpectStandardSurface(asset::ResolveShaderCapabilities(reference));
     asset::AssetDatabase::Shutdown();
     ExpectUnknown(asset::ResolveShaderCapabilities(reference));
-    asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(replacementRoot));
+    asset::AssetDatabase::Init(util::path_util::ToUtf8(replacementRoot));
     ExpectStandardSurface(asset::ResolveShaderCapabilities(reference));
 }
 
@@ -381,20 +383,20 @@ TEST_F(ShaderCapabilitiesTest, ManyDistinctGuidHintsKeepMetadataQueriesFreshAfte
 TEST_F(ShaderCapabilitiesTest, PreparedSharedGuidBecomesUnknownWhenTheIndexMakesItAmbiguous)
 {
     const auto sharedRoot = m_temp.File("Shared/Assets");
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(sharedRoot));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(sharedRoot));
     const auto writeSharedShader = [&](const std::string& name, std::string_view declaration) {
-        const std::string path = util::FileSystem::PathToUtf8(sharedRoot / name);
-        return util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
-            && util::FileSystem::WriteText(path + ".meta",
+        const std::string path = util::path_util::ToUtf8(sharedRoot / name);
+        return util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
+            && util::file_io::WriteText(path + ".meta",
                 "[meta]\nguid='" + std::string(kStandardGuid) + "'\n[shader]\n" + std::string(declaration));
     };
     ASSERT_TRUE(writeSharedShader("First.hlsl", kSurfaceDeclaration));
-    asset::AssetDatabase::Init(AssetsRoot().generic_string(), util::FileSystem::PathToUtf8(sharedRoot));
+    asset::AssetDatabase::Init(AssetsRoot().generic_string(), util::path_util::ToUtf8(sharedRoot));
     const std::string reference = "guid:" + std::string(kStandardGuid);
     ExpectStandardSurface(asset::ResolveShaderCapabilities(reference));
     const auto previousRevision = asset::AssetDatabase::Revision();
     ASSERT_TRUE(writeSharedShader("Second.hlsl", kCustomDeclaration));
-    EXPECT_TRUE(asset::AssetDatabase::GuidFromPath(util::FileSystem::PathToUtf8(sharedRoot / "Second.hlsl")).empty());
+    EXPECT_TRUE(asset::AssetDatabase::GuidFromPath(util::path_util::ToUtf8(sharedRoot / "Second.hlsl")).empty());
     EXPECT_GT(asset::AssetDatabase::Revision(), previousRevision);
     ExpectUnknown(asset::ResolveShaderCapabilities(reference));
 }

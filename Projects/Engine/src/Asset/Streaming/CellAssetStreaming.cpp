@@ -7,7 +7,7 @@
 #include <Engine/Asset/Instances/MeshInstancesAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <cctype>
 #include <filesystem>
 #include <set>
@@ -20,7 +20,7 @@ constexpr uint64_t MAX_PLACEMENT_FILE_BYTES = 256ull * 1024ull * 1024ull;
 bool PlacementFileFits(const std::string& path)
 {
     std::error_code error;
-    const auto size = std::filesystem::file_size(util::FileSystem::PathFromUtf8(path), error);
+    const auto size = std::filesystem::file_size(util::path_util::FromUtf8(path), error);
     return !error && size != 0 && size <= MAX_PLACEMENT_FILE_BYTES;
 }
 

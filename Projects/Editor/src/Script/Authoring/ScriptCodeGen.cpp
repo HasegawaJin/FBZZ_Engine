@@ -4,7 +4,8 @@
 /// @date    2026-06-03
 #include <Editor/Script/Authoring/ScriptCodeGen.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <algorithm>
 #include <ctime>
 #include <sstream>
@@ -347,11 +348,11 @@ std::string ScriptCodeGen::CreateCSharpClass(const std::string& name,
     }
 
     const std::string filePath = scriptsDir + "/" + className + ".cs";
-    if (util::FileSystem::Exists(filePath)) {
+    if (util::file_io::Exists(filePath)) {
         FBZZ_LOG_WARN("ScriptCodeGen: %s already exists", filePath.c_str());
         return {};
     }
-    if (!util::FileSystem::EnsureDirectory(scriptsDir)) {
+    if (!util::dir_util::EnsureDirectory(scriptsDir)) {
         FBZZ_LOG_ERROR("ScriptCodeGen: failed to create Scripts directory: %s", scriptsDir.c_str());
         return {};
     }
@@ -364,7 +365,7 @@ std::string ScriptCodeGen::CreateCSharpClass(const std::string& name,
         }
         return std::string{};
     }();
-    if (source.empty() || !util::FileSystem::WriteText(filePath, source)) {
+    if (source.empty() || !util::file_io::WriteText(filePath, source)) {
         FBZZ_LOG_ERROR("ScriptCodeGen: failed to write file: %s", filePath.c_str());
         return {};
     }
@@ -406,18 +407,18 @@ std::string ScriptCodeGen::CreateHlsl(const std::string& name,
         break;
     }
 
-    if (!util::FileSystem::EnsureDirectory(subDir)) {
+    if (!util::dir_util::EnsureDirectory(subDir)) {
         FBZZ_LOG_ERROR("ScriptCodeGen: failed to create HLSL directory: %s", subDir.c_str());
         return {};
     }
     const std::string outPath = subDir + "/" + fileName;
 
-    if (util::FileSystem::Exists(outPath)) {
+    if (util::file_io::Exists(outPath)) {
         FBZZ_LOG_WARN("ScriptCodeGen: %s already exists", outPath.c_str());
         return {};
     }
 
-    if (!util::FileSystem::WriteText(outPath, content)) {
+    if (!util::file_io::WriteText(outPath, content)) {
         FBZZ_LOG_ERROR("ScriptCodeGen: failed to write file: %s", outPath.c_str());
         return {};
     }

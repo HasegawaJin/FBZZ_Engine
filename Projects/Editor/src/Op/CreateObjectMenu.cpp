@@ -14,7 +14,8 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <imgui.h>
@@ -103,15 +104,15 @@ void DrawCreateMenuPrefabs(EditorContext& ctx, const std::string& parentGuid, Pe
 
     const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     bool anyFound = false;
-    for (const std::string& path : util::FileSystem::ListAll(assetRoot + "/Prefabs")) {
-        const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
+    for (const std::string& path : util::dir_util::ListAll(assetRoot + "/Prefabs")) {
+        const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(path));
         if (asset::ClassifyAssetExtension(ext) != asset::AssetKind::Prefab) {
             continue;
         }
         anyFound = true;
         OpArgs args = MakeCreateMenuArgs(parentGuid);
         args.Set("path", path);
-        DrawCreateMenuEntry(ctx, util::FileSystem::GetFilename(path).c_str(), nullptr,
+        DrawCreateMenuEntry(ctx, util::path_util::GetFilename(path).c_str(), nullptr,
                             "prefab.instantiate", std::move(args), out);
     }
     if (!anyFound) {

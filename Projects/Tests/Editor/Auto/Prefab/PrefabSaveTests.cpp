@@ -32,7 +32,7 @@
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <toml++/toml.hpp>
 
@@ -763,7 +763,7 @@ TEST_F(PrefabSaveTest, RevertRejectsCyclicHierarchyBeforeTouchingExistingObjects
     auto& root = scene.CreateGameObject("Existing");
     const auto id = root.GetID();
     root.prefabAssetPath = PrefabPathUtf8();
-    ASSERT_TRUE(util::FileSystem::WriteText(PrefabPathUtf8(),
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8(),
         "[[gameobjects]]\ninstanceId='a'\nparentInstanceId='b'\nparent='B'\nname='A'\n"
         "[[gameobjects]]\ninstanceId='b'\nparentInstanceId='a'\nparent='A'\nname='B'\n"));
     std::vector<scene::EntityID> replaced;
@@ -821,8 +821,8 @@ TEST_F(PrefabSaveTest, RenamingAPrefabKeepsItsGuidSourceConnection)
     ASSERT_TRUE(PrefabSerializer::SaveSelectionAndConnect(scene, {root.GetID()}, oldPath.generic_string(), connected));
     EXPECT_TRUE(asset::AssetDatabase::IsGuidRef(root.prefabAssetPath));
     const std::string key = scene::PrefabAssetKey(root.prefabAssetPath);
-    ASSERT_TRUE(util::FileSystem::Rename(oldPath, newPath));
-    ASSERT_TRUE(util::FileSystem::Rename(oldPath.generic_string() + ".meta", newPath.generic_string() + ".meta"));
+    ASSERT_TRUE(util::file_io::Rename(oldPath, newPath));
+    ASSERT_TRUE(util::file_io::Rename(oldPath.generic_string() + ".meta", newPath.generic_string() + ".meta"));
     asset::AssetDatabase::OnAssetMoved(oldPath.generic_string(), newPath.generic_string());
     std::vector<scene::EntityID> replaced;
 
@@ -941,7 +941,7 @@ TEST_F(PrefabSaveTest, AutomaticPropagationKeepsLocallyReparentedChildren)
 /// @brief Legacy name parents receive stable source IDs and keep their hierarchy.
 TEST_F(PrefabSaveTest, LegacyNameParentsReceiveStableSourceIdsAndKeepTheirHierarchy)
 {
-    ASSERT_TRUE(util::FileSystem::WriteText(PrefabPathUtf8(),
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8(),
         "[[gameobjects]]\nname='Root'\nparent=''\n"
         "[[gameobjects]]\nname='Child'\nparent='Root'\n"));
     scene::Scene scene;
@@ -968,7 +968,7 @@ TEST_F(PrefabSaveTest, LegacyNameCyclesAndAmbiguousParentsDoNotChangeTheScene)
     auto& existing = scene.CreateGameObject("Existing");
     existing.prefabAssetPath = PrefabPathUtf8("Cycle.prefab");
     const auto id = existing.GetID();
-    ASSERT_TRUE(util::FileSystem::WriteText(PrefabPathUtf8("Cycle.prefab"),
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8("Cycle.prefab"),
         "[[gameobjects]]\nname='Root'\n"
         "[[gameobjects]]\nname='A'\nparent='B'\n"
         "[[gameobjects]]\nname='B'\nparent='A'\n"));
@@ -978,7 +978,7 @@ TEST_F(PrefabSaveTest, LegacyNameCyclesAndAmbiguousParentsDoNotChangeTheScene)
     EXPECT_EQ(scene.GetGameObject(id), &existing);
 
     existing.prefabAssetPath = PrefabPathUtf8("Ambiguous.prefab");
-    ASSERT_TRUE(util::FileSystem::WriteText(PrefabPathUtf8("Ambiguous.prefab"),
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8("Ambiguous.prefab"),
         "[[gameobjects]]\nname='Parent'\n"
         "[[gameobjects]]\nname='Parent'\n"
         "[[gameobjects]]\nname='Child'\nparent='Parent'\n"));

@@ -6,6 +6,7 @@
 #include <Editor/Asset/Browser/AssetKindPreview.hpp>
 #include <filesystem>
 #include <system_error>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor::assetthumbnail {
 
@@ -77,7 +78,7 @@ PreviewPaintResult PaintAssetPreviewIcon(AssetThumbnailService& service, EditorC
     // 本文を読んで解析する種別は、大きすぎるファイルを読まずに諦める。
     if (textPreview) {
         std::error_code error;
-        const auto bytes = std::filesystem::file_size(util::FileSystem::PathFromUtf8(target.path), error);
+        const auto bytes = std::filesystem::file_size(util::path_util::FromUtf8(target.path), error);
         if (error || bytes > 1024 * 1024) {
             result.showBadge = true;
             result.badge = error ? State::FAILED : State::UNSUPPORTED;

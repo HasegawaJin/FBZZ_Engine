@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <Engine/Scene/World/WorldPcg.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -1475,7 +1477,7 @@ bool SaveWorldPcgProfile(std::string_view path,const WorldPcgProfile& profile,st
         return world_pcg_detail::Fail(diagnostic,"PCG profile path is empty");
     }
     const std::string filename(path);
-    if(!util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(filename))||!util::FileSystem::WriteTextAtomic(filename,text)) {
+    if(!util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(filename))||!util::file_io::WriteTextAtomic(filename,text)) {
         return world_pcg_detail::Fail(diagnostic,"PCG profile atomic write failed: "+filename);
     }
     diagnostic.clear();return true;
@@ -1484,8 +1486,8 @@ bool SaveWorldPcgProfile(std::string_view path,const WorldPcgProfile& profile,st
 bool LoadWorldPcgProfile(std::string_view path,WorldPcgProfile& out,std::string& diagnostic)
 {
     std::string text;std::error_code error;
-    const auto size=std::filesystem::file_size(util::FileSystem::PathFromUtf8(std::string(path)),error);
-    if(error||size>8*1024*1024||!util::FileSystem::ReadText(std::string(path),text)) {
+    const auto size=std::filesystem::file_size(util::path_util::FromUtf8(std::string(path)),error);
+    if(error||size>8*1024*1024||!util::file_io::ReadText(std::string(path),text)) {
         return world_pcg_detail::Fail(diagnostic,"PCG profile read failed or exceeds 8 MiB");
     }
     return DeserializeWorldPcgProfile(text,out,diagnostic);

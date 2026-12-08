@@ -6,7 +6,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <array>
@@ -473,14 +473,14 @@ bool LoadMaterialAssetFromFile(std::string_view path, MaterialAssetAuthoring& ou
 {
     const std::string pathString(path);
     std::string text;
-    if (!util::FileSystem::ReadText(pathString, text)) {
+    if (!util::file_io::ReadText(pathString, text)) {
         FBZZ_LOG_WARN("MaterialAsset: cannot open [%s]", pathString.c_str());
         return false;
     }
 
     // `toml::parse_file(std::string_view)` に Editor 側の一時パス表現を直接渡すと、
     // Windows パス / string_view の寿命 / 終端 NUL の前提が呼び出し先へ漏れるため、
-    // Engine の FileSystem で UTF-8/Win32 パスを解決してから本文を parse する。
+    // Core の path_util / file_io で UTF-8/Win32 パスを解決してから本文を parse する。
     toml::parse_result parsed = toml::parse(text, pathString);
     if (!parsed) {
         FBZZ_LOG_WARN("MaterialAsset: parse failed [%s]", pathString.c_str());
@@ -643,7 +643,7 @@ bool SaveMaterialAssetToFile(std::string_view path, const MaterialAssetAuthoring
 
     std::ostringstream out;
     out << table << '\n';
-    if (!util::FileSystem::WriteTextAtomic(pathString, out.str())) {
+    if (!util::file_io::WriteTextAtomic(pathString, out.str())) {
         FBZZ_LOG_ERROR("MaterialAsset: cannot open [%s]", pathString.c_str());
         return false;
     }

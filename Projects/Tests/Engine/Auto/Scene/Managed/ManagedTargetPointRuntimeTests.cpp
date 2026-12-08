@@ -20,7 +20,8 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <string>
 #include <string_view>
@@ -39,7 +40,7 @@ protected:
     {
         EngineFixture::SetUp(); m_previousPlay = scene::Script::IsInPlayMode(); scene::Script::SetInPlayMode(true);
         scene::Script::SetPrefabInstantiationCallback({});
-        ASSERT_TRUE(m_temp.IsValid()); ASSERT_TRUE(util::FileSystem::EnsureDirectory(m_temp.File("Assets")));
+        ASSERT_TRUE(m_temp.IsValid()); ASSERT_TRUE(util::dir_util::EnsureDirectory(m_temp.File("Assets")));
         asset::AssetDatabase::Init(m_temp.File("Assets").generic_string());
         auto& runtime = scene::ManagedScriptRuntime::Instance();
         ASSERT_TRUE(runtime.Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY)) << runtime.LastDiagnostic();
@@ -78,7 +79,7 @@ protected:
     {
         scene::Scene definition; definition.CreateGameObject("TargetPointSpawnRoot");
         const auto path = m_temp.File("Assets/Placement.prefab").generic_string();
-        if (!util::FileSystem::WriteText(path, scene::SceneSerializer::SaveToText(definition))) {
+        if (!util::file_io::WriteText(path, scene::SceneSerializer::SaveToText(definition))) {
             return {};
         }
         return scene::CanonicalPrefabAssetRef(path);

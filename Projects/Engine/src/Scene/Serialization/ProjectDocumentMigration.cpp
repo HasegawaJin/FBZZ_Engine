@@ -5,7 +5,8 @@
 #include <Engine/Scene/Serialization/ProjectDocumentMigration.hpp>
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <toml++/toml.hpp>
@@ -22,7 +23,7 @@ namespace {
 /// @brief 拡張子から文書の種類を決める。対象外なら nullopt。
 std::optional<SceneDocumentKind> KindOf(const std::filesystem::path& path)
 {
-    std::string extension = util::FileSystem::PathToUtf8(path.extension());
+    std::string extension = util::path_util::ToUtf8(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (extension == ".scene") {
@@ -39,10 +40,10 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
                                                  SceneDocumentKind kind, bool apply)
 {
     DocumentMigrationEntry entry;
-    entry.path = util::FileSystem::PathToUtf8(file);
+    entry.path = util::path_util::ToUtf8(file);
 
     std::string text;
-    if (!util::FileSystem::ReadText(file, text)) {
+    if (!util::file_io::ReadText(file, text)) {
         entry.error = "読み込めません";
         return entry;
     }
@@ -72,7 +73,7 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
         entry.error = "移行結果が TOML として読めないため書き込みません";
         return entry;
     }
-    if (!util::FileSystem::WriteTextAtomic(entry.path, migrated)) {
+    if (!util::file_io::WriteTextAtomic(entry.path, migrated)) {
         entry.error = "書き込めません";
         return entry;
     }
@@ -118,7 +119,7 @@ ProjectMigrationReport MigrateProjectDocuments(const std::filesystem::path& proj
         std::error_code relativeError;
         const std::filesystem::path relative = std::filesystem::relative(it->path(), projectRoot, relativeError);
         if (!relativeError) {
-            entry->path = util::FileSystem::PathToUtf8(relative);
+            entry->path = util::path_util::ToUtf8(relative);
             std::replace(entry->path.begin(), entry->path.end(), '\\', '/');
         }
         report.entries.push_back(std::move(*entry));

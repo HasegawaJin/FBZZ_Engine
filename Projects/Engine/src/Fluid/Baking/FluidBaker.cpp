@@ -21,7 +21,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Asset/Fluid/Import/VectorFieldFile.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <DirectXTex.h>
 #include <Windows.h>
@@ -309,7 +309,7 @@ bool SaveRgbaPng(const std::vector<std::uint8_t>& pixels, int width, int height,
     hr = DirectX::SaveToWICFile(*destination, DirectX::WIC_FLAGS_NONE,
                                 DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), path.wstring().c_str());
     if (FAILED(hr)) {
-        outError = "PNG を書き出せません: " + util::FileSystem::PathToUtf8(path);
+        outError = "PNG を書き出せません: " + util::path_util::ToUtf8(path);
         return false;
     }
     return true;
@@ -320,7 +320,7 @@ bool SaveAtlasMeta(const std::filesystem::path& path, TextureType type, TextureC
                    AlphaMode alphaMode, std::string& outError)
 {
     TextureAsset texture;
-    texture.sourcePath = util::FileSystem::PathToUtf8(path);
+    texture.sourcePath = util::path_util::ToUtf8(path);
     texture.settings = DefaultSettingsForType(type);
     texture.settings.compression = compression;
     texture.settings.alphaMode = alphaMode;
@@ -840,7 +840,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     }
     std::string budgetError;
     if (!ValidateFluidBakeBudget(EstimateFluidBakeBudget(recipe),
-                                 util::FileSystem::PathFromUtf8(basePath).parent_path(), budgetError)) {
+                                 util::path_util::FromUtf8(basePath).parent_path(), budgetError)) {
         return Fail(budgetError);
     }
     const bool gas = IsGasKind(recipe.kind);
@@ -955,8 +955,8 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         }
     }
 
-    const std::filesystem::path albedoPath = util::FileSystem::PathFromUtf8(basePath + "_Flipbook.png");
-    const std::filesystem::path motionPath = util::FileSystem::PathFromUtf8(basePath + "_MV.png");
+    const std::filesystem::path albedoPath = util::path_util::FromUtf8(basePath + "_Flipbook.png");
+    const std::filesystem::path motionPath = util::path_util::FromUtf8(basePath + "_MV.png");
     std::error_code directoryError;
     if (const std::filesystem::path parent = albedoPath.parent_path(); !parent.empty()) {
         std::filesystem::create_directories(parent, directoryError);
@@ -990,8 +990,8 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         }
     }
     // 実行時に使うのはコマを跨がないミップ付きの DDS。PNG は 1 段しか読まれず、遠くの粒子がちらつく。
-    const std::filesystem::path albedoDds = util::FileSystem::PathFromUtf8(basePath + "_Flipbook.dds");
-    const std::filesystem::path motionDds = util::FileSystem::PathFromUtf8(basePath + "_MV.dds");
+    const std::filesystem::path albedoDds = util::path_util::FromUtf8(basePath + "_Flipbook.dds");
+    const std::filesystem::path motionDds = util::path_util::FromUtf8(basePath + "_MV.dds");
     const FlipbookMipContent albedoContent = GetTextureTypeTraits(albedoType).ldrLinearData ? FlipbookMipContent::Plain
         : premultiplied                                                    ? FlipbookMipContent::PremultipliedSrgb
                                                                            : FlipbookMipContent::StraightSrgb;
@@ -1072,9 +1072,9 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
         return Fail("キャンセルしました");
     }
     result.success = true;
-    result.albedoPath = util::FileSystem::PathToUtf8(albedoDds);
+    result.albedoPath = util::path_util::ToUtf8(albedoDds);
     if (writeMotion) {
-        result.motionVectorPath = util::FileSystem::PathToUtf8(motionDds);
+        result.motionVectorPath = util::path_util::ToUtf8(motionDds);
     }
     result.columns = output.columns;
     result.rows = output.rows;

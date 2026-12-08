@@ -10,7 +10,7 @@
 #include <Engine/Input/InputBindingsDocument.hpp>
 #include <sstream>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <toml++/toml.hpp>
 
@@ -133,7 +133,7 @@ void ArrayToBindings(const toml::node* node, std::vector<InputBinding>& out)
 bool InputActionMap::LoadFromFile(const std::string& path)
 {
     std::error_code error;
-    const std::filesystem::path filePath = util::FileSystem::PathFromUtf8(path);
+    const std::filesystem::path filePath = util::path_util::FromUtf8(path);
     if (!std::filesystem::exists(filePath, error)) {
         FBZZ_LOG_INFO("InputActionMap: %s が見つかりません — 既定バインドを使用します",
                       path.c_str());
@@ -169,7 +169,7 @@ bool InputActionMap::SaveToFile(const std::string& path)
     document.actions = GetActions();
     // 親ディレクトリが無い場合は作る (新規プロジェクトの初回保存)。
     std::error_code error;
-    const std::filesystem::path filePath = util::FileSystem::PathFromUtf8(path);
+    const std::filesystem::path filePath = util::path_util::FromUtf8(path);
     if (filePath.has_parent_path()) {
         std::filesystem::create_directories(filePath.parent_path(), error);
     }

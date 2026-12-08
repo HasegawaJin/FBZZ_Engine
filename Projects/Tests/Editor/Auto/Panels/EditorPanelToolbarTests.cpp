@@ -6,7 +6,7 @@
 #include <Editor/Panels/AssetBrowser/AssetBrowserPanel.hpp>
 #include <Editor/Panels/Diagnostics/ConsolePanel.hpp>
 #include <Editor/Project/EditorSettings.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <fstream>
 #include <Editor/Panels/Project/HotkeyEditorPanel.hpp>
@@ -151,7 +151,7 @@ TEST_F(EditorPanelToolbarTest, NarrowAssetBrowserOpensFoldersOnDemand)
 {
     const auto root = File("Assets");
     std::filesystem::create_directories(root / "Materials");
-    editor::AssetBrowserPanel panel(util::FileSystem::PathToUtf8(root));
+    editor::AssetBrowserPanel panel(util::path_util::ToUtf8(root));
     Frame(panel, 336);
     Frame(panel, 336);
     const auto* panelWindow = ImGui::FindWindowByName("Asset Browser###Asset Browser");
@@ -170,9 +170,9 @@ TEST_F(EditorPanelToolbarTest, DeepAssetBreadcrumbFitsTheDock)
     const auto root = File("Assets");
     const auto nested = root / "Environment" / "Rivers" / "WaterMaterials" / "Riverbed" / "Summer" / "RiverFoam";
     std::filesystem::create_directories(nested);
-    editor::AssetBrowserPanel panel(util::FileSystem::PathToUtf8(root));
+    editor::AssetBrowserPanel panel(util::path_util::ToUtf8(root));
     editor::EditorSettings settings;
-    settings.assetBrowser.PanelAt(0).currentFolder = util::FileSystem::PathToUtf8(nested);
+    settings.assetBrowser.PanelAt(0).currentFolder = util::path_util::ToUtf8(nested);
     panel.OnLoadSettings(settings);
     Frame(panel, 336);
     Frame(panel, 336);
@@ -190,8 +190,8 @@ TEST_F(EditorPanelToolbarTest, DeepAssetBreadcrumbFitsTheDock)
     ImGui::ActivateItemByID(ImHashStr("WaterMaterials", 0, menu->GetID(3)));
     Frame(panel, 336);
     panel.OnSaveSettings(settings);
-    EXPECT_TRUE(util::FileSystem::SamePathText(settings.assetBrowser.PanelAt(0).currentFolder,
-        util::FileSystem::PathToUtf8(root / "Environment" / "Rivers" / "WaterMaterials")));
+    EXPECT_TRUE(util::path_util::SamePathText(settings.assetBrowser.PanelAt(0).currentFolder,
+        util::path_util::ToUtf8(root / "Environment" / "Rivers" / "WaterMaterials")));
 }
 
 /// @brief ショートカット一覧を割り当て文字列で検索すると該当する操作だけが残る。
@@ -220,7 +220,7 @@ TEST_F(EditorPanelToolbarTest, OrdersAssetGridByModificationTime)
     const auto stamp = std::filesystem::file_time_type{} + std::chrono::hours(48);
     std::filesystem::last_write_time(oldFile, stamp - std::chrono::hours(1));
     std::filesystem::last_write_time(newFile, stamp);
-    const std::string root = util::FileSystem::PathToUtf8(directory);
+    const std::string root = util::path_util::ToUtf8(directory);
     editor::AssetBrowserPanel panel(root, 1);
     editor::EditorSettings settings;
     auto& state = settings.assetBrowser.PanelAt(1);
@@ -241,11 +241,11 @@ TEST_F(EditorPanelToolbarTest, LongAssetCaptionRetainsTheWholeUtf8Name)
 {
     const auto root = File("Assets");
     const std::string name = "河口の浅瀬にある濡れた岩のマテリアル.mat";
-    std::ofstream(root / util::FileSystem::PathFromUtf8(name)).put('x');
-    editor::AssetBrowserPanel panel(util::FileSystem::PathToUtf8(root));
+    std::ofstream(root / util::path_util::FromUtf8(name)).put('x');
+    editor::AssetBrowserPanel panel(util::path_util::ToUtf8(root));
     editor::EditorSettings settings;
     auto& state = settings.assetBrowser.PanelAt(0);
-    state.currentFolder = util::FileSystem::PathToUtf8(root);
+    state.currentFolder = util::path_util::ToUtf8(root);
     state.treeShowFiles = false;
     state.iconSize = 56;
     panel.OnLoadSettings(settings);
@@ -266,8 +266,8 @@ TEST_F(EditorPanelToolbarTest, ClickingGridCaptionSelectsTheAsset)
 
     constexpr float PANEL_WIDTH = 800.0f;
     constexpr float ICON_SIZES[] = {64.0f, 112.0f};
-    const std::string rootPath = util::FileSystem::PathToUtf8(root);
-    const std::string path = util::FileSystem::NormalizePathSeparators(util::FileSystem::PathToUtf8(file));
+    const std::string rootPath = util::path_util::ToUtf8(root);
+    const std::string path = util::path_util::NormalizePathSeparators(util::path_util::ToUtf8(file));
     editor::AssetBrowserPanel panel(rootPath);
     editor::EditorSettings settings;
     auto& state = settings.assetBrowser.PanelAt(0);
@@ -322,7 +322,7 @@ TEST_F(EditorPanelToolbarTest, ClickingGridCaptionSelectsTheAsset)
         EXPECT_TRUE(Context().selectedAssetPath.empty());
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
         Frame(panel, PANEL_WIDTH);
-        EXPECT_TRUE(util::FileSystem::SamePathText(Context().selectedAssetPath, path));
+        EXPECT_TRUE(util::path_util::SamePathText(Context().selectedAssetPath, path));
     }
 }
 

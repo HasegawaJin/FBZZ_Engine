@@ -9,7 +9,8 @@
 #include <Editor/Prefab/PrefabSerializer.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <array>
 #include <fstream>
 #include <span>
@@ -24,7 +25,7 @@ protected:
     {
         EditorFixture::SetUp();
         AttachScene();
-        asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(File("Assets")));
+        asset::AssetDatabase::Init(util::path_util::ToUtf8(File("Assets")));
     }
     void TearDown() override
     {
@@ -35,9 +36,9 @@ protected:
     {
         std::error_code error;
         std::filesystem::create_directories(path.parent_path(), error);
-        const auto absolute = util::FileSystem::PathToUtf8(path);
-        return !error && util::FileSystem::WriteText(path, "version = 1\n")
-            && util::FileSystem::WriteText(absolute + ".meta",
+        const auto absolute = util::path_util::ToUtf8(path);
+        return !error && util::file_io::WriteText(path, "version = 1\n")
+            && util::file_io::WriteText(absolute + ".meta",
                 "[meta]\nguid = \"" + std::string(guid) + "\"\n");
     }
     editor::SceneQueryIndex m_index;
@@ -111,7 +112,7 @@ TEST_F(EditorQueryCacheTest, AssetCacheReusesOwnedResultsAndUpdatesAfterIndexReb
 {
     std::filesystem::create_directories(File("Assets"));
     { std::ofstream output(File("Assets/Player.mat")); output << "material"; }
-    const auto root = util::FileSystem::PathToUtf8(ProjectRoot());
+    const auto root = util::path_util::ToUtf8(ProjectRoot());
     editor::AssetSearch::SetProjectRoot(root);
     editor::AssetQueryCache cache;
     ASSERT_TRUE(cache.Update("Player", {}, 200));
@@ -132,8 +133,8 @@ TEST_F(EditorQueryCacheTest, AssetCacheReusesOwnedResultsAndUpdatesAfterIndexReb
 TEST_F(EditorQueryCacheTest, AssetCacheOwnsQueryAndExtensionInputsFromItsPreviousResults)
 {
     const auto path = File("Assets/PlayerWithANameLongEnoughForOwnedAllocation.mat");
-    ASSERT_TRUE(util::FileSystem::WriteText(path, "material"));
-    editor::AssetSearch::SetProjectRoot(util::FileSystem::PathToUtf8(ProjectRoot()));
+    ASSERT_TRUE(util::file_io::WriteText(path, "material"));
+    editor::AssetSearch::SetProjectRoot(util::path_util::ToUtf8(ProjectRoot()));
     editor::AssetQueryCache cache;
     ASSERT_TRUE(cache.Update("Player", {}, 200));
     ASSERT_EQ(cache.Results().size(), 1u);
@@ -153,7 +154,7 @@ TEST_F(EditorQueryCacheTest, PrefabFileRegistrationRefreshesTheSameFrameWithoutR
 {
     constexpr std::string_view GUID = "11111111111111111111111111111111";
     const auto path = File("Assets/Tree.prefab");
-    const auto absolute = util::FileSystem::PathToUtf8(path);
+    const auto absolute = util::path_util::ToUtf8(path);
     auto& source = *AttachedScene();
     auto& object = source.CreateGameObject("Tree");
     object.prefabAssetPath = absolute;
@@ -177,7 +178,7 @@ TEST_F(EditorQueryCacheTest, FirstPrefabCountRegistersAJustCreatedFileWithoutAnE
 {
     constexpr std::string_view GUID = "22222222222222222222222222222222";
     const auto path = File("Assets/Tree.prefab");
-    const auto absolute = util::FileSystem::PathToUtf8(path);
+    const auto absolute = util::path_util::ToUtf8(path);
     auto& source = *AttachedScene();
     auto& object = source.CreateGameObject("Tree");
     object.prefabAssetPath = absolute;
@@ -199,7 +200,7 @@ TEST_F(EditorQueryCacheTest, LazyRegistrationDuringRefreshCommitsTheFinalAssetRe
 {
     constexpr std::string_view GUID = "33333333333333333333333333333333";
     const auto path = File("Assets/Tree.prefab");
-    const auto absolute = util::FileSystem::PathToUtf8(path);
+    const auto absolute = util::path_util::ToUtf8(path);
     auto& source = *AttachedScene();
     auto& object = source.CreateGameObject("Tree");
     object.prefabAssetPath = absolute;
@@ -227,7 +228,7 @@ TEST_F(EditorQueryCacheTest, GuidReassignmentRekeysUnchangedPrefabPathsInTheSame
 {
     constexpr std::string_view GUID = "44444444444444444444444444444444";
     const auto path = File("Assets/Tree.prefab");
-    const auto absolute = util::FileSystem::PathToUtf8(path);
+    const auto absolute = util::path_util::ToUtf8(path);
     ASSERT_TRUE(WritePrefab(path, GUID));
     ASSERT_EQ(asset::AssetDatabase::TryGetGuidFromPath(absolute), GUID);
     auto& source = *AttachedScene();
@@ -262,7 +263,7 @@ TEST_F(EditorQueryCacheTest, ProjectSwitchRekeysRelativePrefabPathsWithoutReplac
     const auto nameRevision = m_index.NameRevision();
     const auto sceneGeneration = source.GetRenderSceneGeneration();
 
-    asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(File("ProjectB/Assets")));
+    asset::AssetDatabase::Init(util::path_util::ToUtf8(File("ProjectB/Assets")));
     m_index.Refresh(source, 1);
 
     EXPECT_EQ(source.GetRenderSceneGeneration(), sceneGeneration);
@@ -280,11 +281,11 @@ TEST_F(EditorQueryCacheTest, SharedRegistrationAdvancesResolutionRevisionButRepe
     std::error_code error;
     std::filesystem::create_directories(sharedRoot, error);
     ASSERT_FALSE(error);
-    asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(File("Assets")),
-                              util::FileSystem::PathToUtf8(sharedRoot));
+    asset::AssetDatabase::Init(util::path_util::ToUtf8(File("Assets")),
+                              util::path_util::ToUtf8(sharedRoot));
     const auto path = sharedRoot / "Tree.prefab";
     ASSERT_TRUE(WritePrefab(path, GUID));
-    const auto absolute = util::FileSystem::PathToUtf8(path);
+    const auto absolute = util::path_util::ToUtf8(path);
     const auto revision = asset::AssetDatabase::Revision();
 
     ASSERT_EQ(asset::AssetDatabase::TryGetGuidFromPath(absolute), GUID);
@@ -305,13 +306,13 @@ TEST_F(EditorQueryCacheTest, RegistrationMoveRemovalAndShutdownAdvanceOnlyWhenRe
     const auto after = File("Assets/After.prefab");
     ASSERT_TRUE(WritePrefab(before, GUID));
     const auto revision = asset::AssetDatabase::Revision();
-    const auto beforePath = util::FileSystem::PathToUtf8(before);
-    const auto afterPath = util::FileSystem::PathToUtf8(after);
+    const auto beforePath = util::path_util::ToUtf8(before);
+    const auto afterPath = util::path_util::ToUtf8(after);
     ASSERT_EQ(asset::AssetDatabase::GuidFromPath(beforePath), GUID);
     ASSERT_GT(asset::AssetDatabase::Revision(), revision);
     auto currentRevision = asset::AssetDatabase::Revision();
     EXPECT_EQ(asset::AssetDatabase::GuidFromPath(beforePath), GUID);
-    asset::AssetDatabase::OnAssetRemoved(util::FileSystem::PathToUtf8(File("Assets/Missing.prefab")));
+    asset::AssetDatabase::OnAssetRemoved(util::path_util::ToUtf8(File("Assets/Missing.prefab")));
     EXPECT_EQ(asset::AssetDatabase::Revision(), currentRevision);
     std::error_code error;
     std::filesystem::rename(before, after, error);

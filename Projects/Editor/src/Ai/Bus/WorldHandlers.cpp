@@ -41,7 +41,6 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor::ai::bus {

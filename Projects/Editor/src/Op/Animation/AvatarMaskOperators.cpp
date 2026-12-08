@@ -11,7 +11,9 @@
 #include "Op/Animation/AnimationOperatorsInternal.hpp"
 #include "Op/Animation/AnimatorOperatorSupport.hpp"
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 
@@ -87,7 +89,7 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
         return OpResult::Err("BAD_ARG", std::string("action が必要です: ") + AVATAR_MASK_ACTIONS);
     }
 
-    const bool exists = util::FileSystem::Exists(absPath);
+    const bool exists = util::file_io::Exists(absPath);
     if (action == "create") {
         if (exists && !ArgBool(args, "overwrite").value_or(false)) {
             return OpResult::Err("ALREADY_EXISTS", "既に存在します (overwrite=true で上書き): " + absPath);
@@ -105,7 +107,7 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
 
     if (action == "create") {
         mask = asset::AvatarMaskAsset{};
-        mask.name = util::FileSystem::GetFilename(absPath);
+        mask.name = util::path_util::GetFilename(absPath);
         if (const auto name = ArgString(args, "name")) {
             mask.name = *name;
         }
@@ -136,7 +138,7 @@ OpResult ExecWriteMask(OpContext& context, const OpArgs& args)
         return DryRunResult("avatarMask." + action);
     }
 
-    util::FileSystem::EnsureDirectory(util::FileSystem::GetDirectory(absPath));
+    util::dir_util::EnsureDirectory(util::path_util::GetDirectory(absPath));
     if (!asset::SaveAvatarMaskAsset(absPath, mask)) {
         return OpResult::Err("SAVE_FAILED", "マスクを保存できません: " + absPath);
     }

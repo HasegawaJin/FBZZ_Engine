@@ -11,7 +11,7 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -99,14 +99,14 @@ void PlayModeController::LaunchStandalone(bool allowPhysicalInput)
 
     // セッションごとにログを分け、起動時の診断と実行時の出力を同じファイルで追う。
     static uint64_t nextSession = 0;
-    const auto project = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(m_host.projectRoot()));
+    const auto project = util::path_util::MakeAbsolute(util::path_util::FromUtf8(m_host.projectRoot()));
     const auto logName = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64())
         + L"-" + std::to_wstring(++nextSession) + L".log";
     StandalonePlayRequest request;
     request.allowPhysicalInput = allowPhysicalInput;
     request.executable = std::move(executable);
     request.project = project;
-    request.scene = util::FileSystem::MakeAbsolute(util::FileSystem::PathFromUtf8(Ctx().currentScenePath));
+    request.scene = util::path_util::MakeAbsolute(util::path_util::FromUtf8(Ctx().currentScenePath));
     request.log = project / L"Library" / L"StandalonePlay" / logName;
     if (!m_host.standalone->Start(request)) {
         FBZZ_LOG_ERROR("%s", m_host.standalone->Diagnostic().c_str());

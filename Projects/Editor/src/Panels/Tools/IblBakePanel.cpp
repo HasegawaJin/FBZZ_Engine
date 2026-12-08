@@ -4,7 +4,7 @@
 /// @date    2026-06-23
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
 #include <Editor/Op/EditorOperator.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Editor/Panels/Tools/IblBakePanel.hpp>
 #include <Editor/Import/HdriLoader.hpp>
 #include <Editor/UI/Widgets/FileDialog.hpp>
@@ -249,7 +249,7 @@ void IblBakePanel::StartBake(EditorContext& ctx)
             result.message = "IBL bake failed. See Console for details.";
             return result;
         }
-        const auto descriptor = util::FileSystem::PathFromUtf8(directory) / (name + ".ibl");
+        const auto descriptor = util::path_util::FromUtf8(directory) / (name + ".ibl");
         result.success = asset::WriteIblDescriptor(descriptor, result.output);
         result.message = result.success ? name + ".ibl" : "Could not save the IBL descriptor.";
         return result;

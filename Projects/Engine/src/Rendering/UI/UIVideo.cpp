@@ -6,7 +6,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/Resources/OwnedResource.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
@@ -246,7 +246,7 @@ private:
         }
         if (SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) {
             if (!ReadLoop(stop, path) && !stop.stop_requested()) {
-                FBZZ_LOG_WARN("UI video playback stopped: %s", util::FileSystem::PathToUtf8(path).c_str());
+                FBZZ_LOG_WARN("UI video playback stopped: %s", util::path_util::ToUtf8(path).c_str());
             }
             MFShutdown();
         }
@@ -372,7 +372,7 @@ renderer::ResourceHandle<renderer::TextureTag> ResolveUIVideoFrame(
     }
     auto [entry, inserted] = context.video->sources.try_emplace(path);
     if (inserted) {
-        const auto absolute = util::FileSystem::PathFromUtf8(asset::AssetManager::ResolveAssetPath(path));
+        const auto absolute = util::path_util::FromUtf8(asset::AssetManager::ResolveAssetPath(path));
         if (absolute.empty() || absolute.extension() != ".mp4") {
             context.video->sources.erase(entry);
             return {};

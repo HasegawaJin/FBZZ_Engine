@@ -57,7 +57,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Physics/World/World.hpp>
@@ -286,8 +286,8 @@ protected:
         const std::string declaration = supportsGBuffer
             ? "[shader]\nversion=1\nvertex='standard_surface_v1'\nsurface='metallic_roughness_v1'\nopacity='alpha_clip_v1'\nvariants='standard_surface_v1'\n"
             : "[shader]\nversion=1\nvertex='custom'\nsurface='custom'\nopacity='custom'\nvariants='none'\n";
-        return util::FileSystem::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
-            && util::FileSystem::WriteText(path + ".meta", declaration);
+        return util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")
+            && util::file_io::WriteText(path + ".meta", declaration);
     }
 
     asset::AssetHandle<asset::MaterialAsset> LoadMaterial(const std::string& name, const asset::MaterialAssetAuthoring& material)
@@ -2874,7 +2874,7 @@ protected:
         }
         for (int i = 0; i < faces; ++i)
             ply += "3 " + std::to_string(i * 3) + " " + std::to_string(i * 3 + 1) + " " + std::to_string(i * 3 + 2) + "\n";
-        EXPECT_TRUE(util::FileSystem::WriteText(path, ply));
+        EXPECT_TRUE(util::file_io::WriteText(path, ply));
     }
     testkit::TempDir m_temp{ "guid-mesh-resolution" };
     ExtractionCpuRenderer m_renderer;
@@ -2907,7 +2907,7 @@ TEST_F(GuidMeshResolutionTest, RepeatedDirectMeshLoadsSkipPathResolutionAndObser
         std::array<uint32_t, 6> indices{0, 1, 2, 2, 1, 0}; ///< 再ロード時の件数変更用に 2 三角形を保持する。
     } file;
     const auto meshFile = m_temp.File("placed.mesh");
-    ASSERT_TRUE(util::FileSystem::WriteBinary(meshFile, &file, sizeof(file)));
+    ASSERT_TRUE(util::file_io::WriteBinary(meshFile, &file, sizeof(file)));
     const std::string reference = "Assets/placed.mesh";
     const auto* first = scene::ResolveMeshPath(reference, *m_resources);
     ASSERT_NE(first, nullptr);
@@ -2929,7 +2929,7 @@ TEST_F(GuidMeshResolutionTest, RepeatedDirectMeshLoadsSkipPathResolutionAndObser
     // 明示的にアンロードした場合は古いメッシュを返さず、ディスクの現在値を読み直す。
     asset::AssetManager::Unload<asset::Model>(reference);
     file.header.indexCount = 6u;
-    ASSERT_TRUE(util::FileSystem::WriteBinary(meshFile, &file, sizeof(file)));
+    ASSERT_TRUE(util::file_io::WriteBinary(meshFile, &file, sizeof(file)));
     const auto* reloaded = scene::ResolveMeshPath(reference, *m_resources);
     ASSERT_NE(reloaded, nullptr);
     EXPECT_EQ(reloaded->indexCount, 6u);

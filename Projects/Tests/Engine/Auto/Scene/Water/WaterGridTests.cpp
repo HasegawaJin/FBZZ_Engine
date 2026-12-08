@@ -11,7 +11,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <algorithm>
@@ -342,7 +342,7 @@ TEST_F(WaterGridPersistenceTest, KeepsFocusedGridSettingsAcrossSceneSaveAndReloa
 TEST_F(WaterGridPersistenceTest, LoadsLegacyScenesWithUniformGridDefaults)
 {
     const auto path = m_temp.File("legacy.scene").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path,
+    ASSERT_TRUE(util::file_io::WriteText(path,
         "[scene]\nformat_version = 2\n\n[[gameobjects]]\nname = 'LegacyWater'\n"
         "[gameobjects.WaterComponent]\nenabled = true\n"));
 

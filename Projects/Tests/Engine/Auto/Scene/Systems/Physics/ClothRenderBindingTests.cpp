@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Physics/ClothAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <limits>
 
 namespace fbzz::tests {
@@ -99,11 +99,11 @@ TEST_F(ClothRenderBindingTest, VersionTwoKeepsSkinWeights)
     const auto path = temp.File("legacy.cloth").generic_string();
     ASSERT_TRUE(asset::SaveClothAssetToFile(path,m_low));
     std::string text;
-    ASSERT_TRUE(util::FileSystem::ReadText(path,text));
+    ASSERT_TRUE(util::file_io::ReadText(path,text));
     const auto version = text.find("version = 3");
     ASSERT_NE(version,std::string::npos);
     text.replace(version,11,"version = 2");
-    ASSERT_TRUE(util::FileSystem::WriteText(path,text));
+    ASSERT_TRUE(util::file_io::WriteText(path,text));
     asset::ClothAsset loaded;
     ASSERT_TRUE(asset::LoadClothAssetFromFile(path,loaded));
     EXPECT_EQ(loaded.skinBones.size(),1u);

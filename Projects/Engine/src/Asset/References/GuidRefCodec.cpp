@@ -7,7 +7,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <cctype>
 #include <unordered_map>
@@ -176,7 +177,7 @@ std::string ReconcileSpriteSuffix(const std::string& absTexturePath,
 
 bool IsAssetReferenceCandidate(const AssetReferenceParts& parts)
 {
-    const std::string name = util::StringUtils::ToLowerCopy(util::FileSystem::GetFilename(parts.base));
+    const std::string name = util::StringUtils::ToLowerCopy(util::path_util::GetFilename(parts.base));
     return AssetDatabase::ShouldHaveMeta(name);
 }
 
@@ -239,7 +240,7 @@ std::string DecodeGuidRef(const std::string& ref)
 
     const std::string abs = AssetDatabase::PathFromGuid(guid);
     // 索引だけで成功扱いにすると空のアセットで描画が壊れるため、実体の有無も確認する。
-    if (!abs.empty() && util::FileSystem::Exists(abs)) {
+    if (!abs.empty() && util::file_io::Exists(abs)) {
         return ToRuntimeRef(abs, ReconcileSpriteSuffix(abs, suffix, hintSpriteName));
     }
 
@@ -247,7 +248,7 @@ std::string DecodeGuidRef(const std::string& ref)
     // ヒントの実体が残っているなら、そちらで拾い直して参照を生かす。
     if (!hint.empty()) {
         const std::string recovered = AssetDatabase::ProjectRoot() + hint;
-        if (util::FileSystem::Exists(recovered)) {
+        if (util::file_io::Exists(recovered)) {
             FBZZ_LOG_WARN("GuidRefCodec: guid unresolved, recovered by path hint [%s]",
                           hint.c_str());
             return ToRuntimeRef(recovered,

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 #include <Editor/Script/Authoring/SourceOpen.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 /// @note ShellExecuteW / SearchPathW の呼び出しに使う。
@@ -32,11 +32,11 @@ bool IsWithinSourceRoot(const std::string& file, const std::string& root)
         return false;
     }
     std::error_code error;
-    const fs::path absoluteFile = fs::absolute(util::FileSystem::PathFromUtf8(file), error).lexically_normal();
+    const fs::path absoluteFile = fs::absolute(util::path_util::FromUtf8(file), error).lexically_normal();
     if (error) {
         return false;
     }
-    const fs::path absoluteRoot = fs::absolute(util::FileSystem::PathFromUtf8(root), error).lexically_normal();
+    const fs::path absoluteRoot = fs::absolute(util::path_util::FromUtf8(root), error).lexically_normal();
     if (error) {
         return false;
     }
@@ -46,8 +46,8 @@ bool IsWithinSourceRoot(const std::string& file, const std::string& root)
         if (filePart == absoluteFile.end()) {
             return false;
         }
-        const std::string fileKey = util::StringUtils::ToLower(util::FileSystem::PathToUtf8(*filePart));
-        const std::string rootKey = util::StringUtils::ToLower(util::FileSystem::PathToUtf8(*rootPart));
+        const std::string fileKey = util::StringUtils::ToLower(util::path_util::ToUtf8(*filePart));
+        const std::string rootKey = util::StringUtils::ToLower(util::path_util::ToUtf8(*rootPart));
         if (fileKey != rootKey) {
             return false;
         }
@@ -152,10 +152,10 @@ std::string ResolveSourceFilePath(const std::string& filePath,
         return {};
     }
     std::error_code error;
-    const fs::path requested = util::FileSystem::PathFromUtf8(filePath);
+    const fs::path requested = util::path_util::FromUtf8(filePath);
     if (fs::is_regular_file(requested, error) && !error) {
         const fs::path absolute = fs::absolute(requested, error);
-        return error ? std::string{} : util::FileSystem::PathToUtf8(absolute);
+        return error ? std::string{} : util::path_util::ToUtf8(absolute);
     }
     if (requested.is_absolute()) {
         return {};
@@ -164,14 +164,14 @@ std::string ResolveSourceFilePath(const std::string& filePath,
         if (root.empty()) {
             continue;
         }
-        const fs::path candidate = util::FileSystem::PathFromUtf8(root) / requested;
+        const fs::path candidate = util::path_util::FromUtf8(root) / requested;
         error.clear();
         if (!fs::is_regular_file(candidate, error) || error) {
             continue;
         }
         const fs::path absolute = fs::absolute(candidate, error);
         if (!error) {
-            return util::FileSystem::PathToUtf8(absolute);
+            return util::path_util::ToUtf8(absolute);
         }
     }
     return {};

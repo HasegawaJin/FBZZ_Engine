@@ -13,7 +13,8 @@
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Fluid/Authoring/FluidDocument.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -224,7 +225,7 @@ FluidFileSnapshot CaptureFluidFile(const std::filesystem::path& file)
     std::error_code ec;
     snapshot.existed = std::filesystem::is_regular_file(file, ec);
     if (snapshot.existed) {
-        (void)util::FileSystem::ReadText(file, snapshot.text);
+        (void)util::file_io::ReadText(file, snapshot.text);
     }
     const std::filesystem::path metaFile = asset::MetaSidecarFsPath(file);
     snapshot.metaExisted = std::filesystem::exists(metaFile, ec);
@@ -234,7 +235,7 @@ FluidFileSnapshot CaptureFluidFile(const std::filesystem::path& file)
 void RestoreFluidFile(const std::filesystem::path& file, const FluidFileSnapshot& snapshot)
 {
     if (snapshot.existed) {
-        (void)util::FileSystem::WriteText(file, snapshot.text);
+        (void)util::file_io::WriteText(file, snapshot.text);
         return;
     }
     std::error_code ec;
@@ -367,7 +368,7 @@ std::string FluidPresetIdList()
 
 std::string FluidAbsolutePath(const std::filesystem::path& path)
 {
-    std::string text = util::FileSystem::PathToUtf8(path);
+    std::string text = util::path_util::ToUtf8(path);
     std::replace(text.begin(), text.end(), '\\', '/');
     return text;
 }
@@ -380,7 +381,7 @@ std::string FluidProjectRelative(const EditorContext& ctx, const std::string& ab
     }
     std::error_code ec;
     const fs::path root = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
-    const fs::path path = fs::weakly_canonical(util::FileSystem::PathFromUtf8(absolute), ec);
+    const fs::path path = fs::weakly_canonical(util::path_util::FromUtf8(absolute), ec);
     const fs::path relative = fs::relative(path, root, ec);
     if (ec || relative.empty() || relative.begin()->generic_string() == "..") {
         return absolute;
@@ -401,7 +402,7 @@ bool ResolveFluidPath(const EditorContext& ctx, const std::string& requested,
         err = OpResult::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
         return false;
     }
-    if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(outFile.extension())) != asset::AssetKind::Fluid) {
+    if (asset::ClassifyAssetExtension(util::path_util::ToUtf8(outFile.extension())) != asset::AssetKind::Fluid) {
         err = OpResult::Err("BAD_PATH", ".fluid のパスを指定してください: " + requested);
         return false;
     }

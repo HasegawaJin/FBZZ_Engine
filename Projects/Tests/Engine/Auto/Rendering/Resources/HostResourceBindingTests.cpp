@@ -11,7 +11,7 @@
 #include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Scene/Components/Geometry/ProceduralMeshComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -118,7 +118,7 @@ TEST_F(HostResourceBindingTest, RegisteredSceneFilesUseTheCurrentExplicitManager
     renderer::ResourceManager first(device), second(otherDevice);
     testkit::TempDir root{"bound-scene-file"}; ASSERT_TRUE(root.IsValid());
     const auto path = root.File("bound.scene").generic_string();
-    ASSERT_TRUE(util::FileSystem::WriteText(path,
+    ASSERT_TRUE(util::file_io::WriteText(path,
         "version = 1\n[[gameobjects]]\nname = 'Cube'\n[gameobjects.MeshRenderer]\nmesh = 'primitive:cube'\n"));
     physics::World world;
     scene::SceneManager manager;

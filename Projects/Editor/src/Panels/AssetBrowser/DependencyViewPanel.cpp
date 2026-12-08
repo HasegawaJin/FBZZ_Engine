@@ -11,7 +11,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 #include <algorithm>
@@ -53,7 +54,7 @@ std::string ToProjectRelative(const std::string& absPath)
         return {};
     }
     const std::string lower = util::StringUtils::ToLower(
-        util::FileSystem::NormalizePathSeparators(absPath));
+        util::path_util::NormalizePathSeparators(absPath));
     if (lower.rfind(root, 0) != 0) {
         return {};
     }
@@ -114,26 +115,26 @@ void DependencyViewPanel::UpdateScan()
 
     m_cancel = std::make_shared<std::atomic_bool>(false);
     const std::string selfKey = util::StringUtils::ToLower(
-        util::FileSystem::NormalizePathSeparators(m_scannedPath));
+        util::path_util::NormalizePathSeparators(m_scannedPath));
     // パネルを捕捉せず、一度に一件だけ走らせる。選択切替で古い結果は公開しない。
     m_scan = TaskSystem::Submit([root = m_rootPath, guid = m_scannedGuid, relative, selfKey, cancel = m_cancel] {
         std::vector<RefHit> results;
         namespace fs = std::filesystem;
         std::error_code ec;
-        fs::recursive_directory_iterator it(util::FileSystem::PathFromUtf8(root),
+        fs::recursive_directory_iterator it(util::path_util::FromUtf8(root),
             fs::directory_options::skip_permission_denied, ec);
         const fs::recursive_directory_iterator end;
         for (; !ec && it != end && !cancel->load(std::memory_order_relaxed); it.increment(ec)) {
             if (!it->is_regular_file(ec)) {
                 continue;
             }
-            const std::string path = util::FileSystem::NormalizePathSeparators(util::FileSystem::PathToUtf8(it->path()));
-            const auto extension = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
+            const std::string path = util::path_util::NormalizePathSeparators(util::path_util::ToUtf8(it->path()));
+            const auto extension = util::StringUtils::ToLower(util::path_util::GetExtension(path));
             if (!IsReferrerExt(extension) || util::StringUtils::ToLower(path) == selfKey) {
                 continue;
             }
             std::string content;
-            if (!util::FileSystem::ReadText(path, content)) {
+            if (!util::file_io::ReadText(path, content)) {
                 continue;
             }
             const auto lower = util::StringUtils::ToLower(content);
@@ -163,7 +164,7 @@ void DependencyViewPanel::OnRenderContent(EditorContext& ctx)
         return;
     }
 
-    const std::string name = util::FileSystem::GetFilename(m_scannedPath);
+    const std::string name = util::path_util::GetFilename(m_scannedPath);
     ImGui::TextUnformatted(name.c_str());
     ImGui::SameLine();
     ImGui::TextDisabled("(%zu ref(s))", m_results.size());
@@ -194,7 +195,7 @@ void DependencyViewPanel::OnRenderContent(EditorContext& ctx)
 
     ImGui::BeginChild("##depview_list", { 0.0f, ImGui::GetContentRegionAvail().y }, false);
     for (const auto& hit : m_results) {
-        const std::string label = util::FileSystem::GetFilename(hit.path);
+        const std::string label = util::path_util::GetFilename(hit.path);
         const asset::AssetKind kind = asset::ClassifyAssetPath(hit.path);
 
         const char* badge      = "?";

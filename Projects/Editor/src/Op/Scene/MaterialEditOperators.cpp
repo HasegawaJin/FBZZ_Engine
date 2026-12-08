@@ -10,7 +10,7 @@
 #include "Op/Asset/ProjectFileResolve.hpp"
 
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -50,7 +50,7 @@ constexpr std::size_t MAX_OVERRIDE_ELEMENTS = 16384;
 bool ResolveMaterialFile(const EditorContext& ctx, const std::string& requested, std::filesystem::path& file, std::string& relative)
 {
     return ResolveProjectFile(ctx, requested, file, relative)
-        && asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) == asset::AssetKind::Material
+        && asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) == asset::AssetKind::Material
         && std::filesystem::is_regular_file(file);
 }
 

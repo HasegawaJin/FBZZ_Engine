@@ -21,7 +21,6 @@
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
-#include <Core/Util/FileSystem.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>

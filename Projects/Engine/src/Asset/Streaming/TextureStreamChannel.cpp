@@ -12,7 +12,8 @@
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Resources/Textures/TextureFileDecoder.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <filesystem>
 #include <system_error>
@@ -112,13 +113,13 @@ public:
         TextureAsset scratch;
         const std::string metaPath = MetaSidecarPath(sourcePath);
         bool settingsLoaded = false;
-        if (util::FileSystem::Exists(metaPath)) {
+        if (util::file_io::Exists(metaPath)) {
             TexDescSerializer serializer;
             settingsLoaded = serializer.Load(metaPath, scratch);
         }
         context->settings = settingsLoaded
             ? scratch.settings
-            : DefaultSettingsForType(GuessTextureType(util::FileSystem::GetFilename(sourcePath)));
+            : DefaultSettingsForType(GuessTextureType(util::path_util::GetFilename(sourcePath)));
         context->gpuAlreadyResident = IsResidentAtQuality(sourcePath, out.quality,
                                                           context->settings.flipGreen);
 
@@ -127,7 +128,7 @@ public:
         {
             const std::string cacheDir = AssetManager::StreamCacheDir();
             std::error_code error;
-            const auto path = util::FileSystem::PathFromUtf8(sourcePath);
+            const auto path = util::path_util::FromUtf8(sourcePath);
             const auto size = std::filesystem::file_size(path, error);
             const auto writeTime = error ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(path, error);
             if (!error) {

@@ -4,7 +4,9 @@
 /// @date    2026-08-16
 #include <Engine/Asset/Physics/PhysicsMaterialAsset.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <toml++/toml.hpp>
 
@@ -45,7 +47,7 @@ bool LoadPhysicsMaterialAssetFromFile(std::string_view path, PhysicsMaterialAsse
 {
     const std::string pathString(path);
     std::string text;
-    if (!util::FileSystem::ReadText(pathString, text)) {
+    if (!util::file_io::ReadText(pathString, text)) {
         FBZZ_LOG_WARN("PhysicsMaterialAsset: cannot open [%s]", pathString.c_str());
         return false;
     }
@@ -95,14 +97,14 @@ bool SavePhysicsMaterialAssetToFile(std::string_view path, const PhysicsMaterial
         table.insert("preset", asset.presetName);
     }
 
-    if (!util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(pathString))) {
+    if (!util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(pathString))) {
         FBZZ_LOG_ERROR("PhysicsMaterialAsset: cannot create directory for [%s]", pathString.c_str());
         return false;
     }
 
     std::ostringstream oss;
     oss << table;
-    if (!util::FileSystem::WriteTextAtomic(pathString, oss.str())) {
+    if (!util::file_io::WriteTextAtomic(pathString, oss.str())) {
         FBZZ_LOG_ERROR("PhysicsMaterialAsset: write failed [%s]", pathString.c_str());
         return false;
     }

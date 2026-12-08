@@ -13,7 +13,8 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 
@@ -298,7 +299,7 @@ protected:
         asset::DataAssetRegistry::ClearCache();
         m_panel.OnShutdown();
         Context().projectRoot = ProjectRoot().generic_string();
-        asset::AssetManager::Init(m_resources, util::FileSystem::PathToUtf8(ProjectRoot() / "Assets"));
+        asset::AssetManager::Init(m_resources, util::path_util::ToUtf8(ProjectRoot() / "Assets"));
         m_imgui.Frame(1, false);
         editor::InspectorPanel::FlushPendingDataAssetSaves(Context());
     }
@@ -341,7 +342,7 @@ protected:
     std::string Text(const std::string& path) const
     {
         std::string text;
-        EXPECT_TRUE(util::FileSystem::ReadText(path, text));
+        EXPECT_TRUE(util::file_io::ReadText(path, text));
         return text;
     }
     void Write(const std::string& path, const std::string& text) const
@@ -366,8 +367,8 @@ TEST_F(InspectorDataAssetSaveTest, RelativeAbsoluteAndGuidPathsShareEditsSavesAn
     asset::DataAssetRegistry::ClearCache();
     const std::string relative = "Assets/Aliases.fzdata";
     std::error_code error;
-    ASSERT_TRUE(std::filesystem::equivalent(util::FileSystem::PathFromUtf8(absolute),
-        util::FileSystem::PathFromUtf8(asset::AssetManager::ResolveAssetPath(relative)), error));
+    ASSERT_TRUE(std::filesystem::equivalent(util::path_util::FromUtf8(absolute),
+        util::path_util::FromUtf8(asset::AssetManager::ResolveAssetPath(relative)), error));
     ASSERT_FALSE(error);
     const auto assetGuid = asset::AssetDatabase::GuidFromPath(absolute);
     ASSERT_FALSE(assetGuid.empty());

@@ -12,7 +12,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -45,21 +45,21 @@ std::string ResolveSequence(EditorContext& ctx, const std::string& input)
     if (path.empty() || ctx.projectRoot.empty()) {
         return {};
     }
-    auto absolute = util::FileSystem::PathFromUtf8(path);
+    auto absolute = util::path_util::FromUtf8(path);
     if (absolute.is_relative()) {
-        absolute = util::FileSystem::PathFromUtf8(ctx.projectRoot) / absolute;
+        absolute = util::path_util::FromUtf8(ctx.projectRoot) / absolute;
     }
     std::error_code error;
     absolute = std::filesystem::weakly_canonical(absolute, error);
-    if (error || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(absolute.extension())) != asset::AssetKind::Sequence || !std::filesystem::is_regular_file(absolute, error)) {
+    if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(absolute.extension())) != asset::AssetKind::Sequence || !std::filesystem::is_regular_file(absolute, error)) {
         return {};
     }
-    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(ctx.projectRoot)), error);
+    const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(ctx.projectRoot)), error);
     const auto relative = absolute.lexically_relative(root);
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..") {
         return {};
     }
-    return util::FileSystem::PathToUtf8(absolute);
+    return util::path_util::ToUtf8(absolute);
 }
 } // namespace
 void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)

@@ -5,7 +5,8 @@
 /// @note タグ・レイヤーなどエディタとランタイムで共有する設定を読み書きする。失敗時は bool を返す。
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Input/InputActionMap.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
@@ -460,7 +461,7 @@ ProjectSettings ProjectSettings::Default()
 bool ProjectSettings::Load(const std::string& path)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(path, text)) {
+    if (!util::file_io::ReadText(path, text)) {
         // Load 失敗時に既存設定を代入で破棄すると、呼び出し側が保持していた設定や UI 参照まで巻き戻る。
         // 失敗は bool で伝え、現在の設定はそのまま残す。
         FBZZ_LOG_WARN("ProjectSettings: read failed: %s", path.c_str());
@@ -478,7 +479,7 @@ bool ProjectSettings::Load(const std::string& path)
     // 読めなくても Load 全体は失敗させない。入力ファイルは無くて当然 (既定バインドで動く) で、
     // ここで false を返すとプロジェクト設定自体が読めなかった扱いになる。
     {
-        const std::filesystem::path settingsPath = util::FileSystem::PathFromUtf8(path);
+        const std::filesystem::path settingsPath = util::path_util::FromUtf8(path);
         const std::filesystem::path inputPath =
             settingsPath.has_parent_path()
                 ? settingsPath.parent_path() / "Input.inputactions"
@@ -491,9 +492,9 @@ bool ProjectSettings::Load(const std::string& path)
             FBZZ_LOG_WARN("ProjectSettings: %s が見つかりません。"
                           "入力は既定バインドへ落ちます (Submit / Cancel は既定に無いため、"
                           "メニューの決定・戻るが効かなくなります)",
-                          util::FileSystem::PathToUtf8(inputPath).c_str());
+                          util::path_util::ToUtf8(inputPath).c_str());
         } else {
-            (void)input::InputActionMap::LoadFromFile(util::FileSystem::PathToUtf8(inputPath));
+            (void)input::InputActionMap::LoadFromFile(util::path_util::ToUtf8(inputPath));
         }
     }
 
@@ -588,7 +589,7 @@ bool ProjectSettings::Save(const std::string& path) const
         FBZZ_LOG_WARN("ProjectSettings: invalid Hybrid quality cannot be saved: %s", path.c_str());
         return false;
     }
-    return util::FileSystem::WriteText(path, ToToml());
+    return util::file_io::WriteText(path, ToToml());
 }
 
 std::string ProjectSettings::ToToml() const

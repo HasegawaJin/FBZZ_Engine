@@ -14,7 +14,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <algorithm>
 #include <cmath>
@@ -45,7 +45,7 @@ bool Matches(const asset::InstanceSetAsset& definition, const std::string& prove
         if (!provenance.empty()) {
             const auto guid=asset::AssetDatabase::GuidFromRef(ref),other=asset::AssetDatabase::GuidFromRef(provenance);
             const auto path=asset::AssetManager::ResolveAssetPath(ref),expected=asset::AssetManager::ResolveAssetPath(provenance);
-            if((!guid.empty()&&guid==other)||(!path.empty()&&!expected.empty()&&util::FileSystem::SamePathText(path,expected))) {
+            if((!guid.empty()&&guid==other)||(!path.empty()&&!expected.empty()&&util::path_util::SamePathText(path,expected))) {
                 return true;
             }
             continue;

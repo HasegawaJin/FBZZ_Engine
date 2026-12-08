@@ -11,7 +11,8 @@
 #include <Tools/TerrainAuthoring.hpp>
 #include <Tools/TerrainSnapshotCommand.hpp>
 #include <Tools/WorldAuthoring.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -203,11 +204,11 @@ std::string UniqueTerrainAssetPath(const EditorContext& ctx, const std::string& 
 {
     const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
     const std::string terrainDir = assetRoot + "/Terrain";
-    util::FileSystem::EnsureDirectory(terrainDir);
+    util::dir_util::EnsureDirectory(terrainDir);
 
     const std::string base = terrainDir + "/" + SanitizeTerrainAssetName(objectName);
     std::string path = base + ".terrain";
-    for (int i = 1; util::FileSystem::Exists(path) && i < 10000; ++i) {
+    for (int i = 1; util::file_io::Exists(path) && i < 10000; ++i) {
         path = base + " " + std::to_string(i) + ".terrain";
     }
     return NormalizeAssetPath(path);

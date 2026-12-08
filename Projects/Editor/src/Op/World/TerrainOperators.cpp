@@ -39,7 +39,8 @@
 #include <Engine/Scene/Geometry/MeshBuilder.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1018,11 +1019,11 @@ std::filesystem::path TerrainAuthoringAssetPath(const EditorContext& context, co
     if (context.projectRoot.empty()) {
         return {};
     }
-    const auto path = util::FileSystem::PathFromUtf8(requested);
-    if ((!allowAbsolute && path.has_root_path()) || !util::FileSystem::PathToUtf8(path.filename()).ends_with(suffix)) {
+    const auto path = util::path_util::FromUtf8(requested);
+    if ((!allowAbsolute && path.has_root_path()) || !util::path_util::ToUtf8(path.filename()).ends_with(suffix)) {
         return {};
     }
-    const auto project = util::FileSystem::PathFromUtf8(context.projectRoot);
+    const auto project = util::path_util::FromUtf8(context.projectRoot);
     std::error_code error;
     const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(project), error);
     if (error) {
@@ -1264,7 +1265,7 @@ OpResult RunTerrainMap(OpContext& context, const OpArgs& args, OpKind kind)
         return result;
     }
     if (kind == OpKind::Action) {
-        const auto path = util::FileSystem::PathToUtf8(exportPath);
+        const auto path = util::path_util::ToUtf8(exportPath);
         scene::TerrainComponent image;
         image.columns = raster.width;
         image.rows = raster.height;
@@ -2596,7 +2597,7 @@ OpResult RunTerrainRecipe(OpContext& context, const OpArgs& args, bool save)
     if (file.empty()) {
         return OpResult::Err("BAD_PATH", "Choose an Assets path ending in .terrainrecipe.toml.");
     }
-    const auto path = util::FileSystem::PathToUtf8(file);
+    const auto path = util::path_util::ToUtf8(file);
     const auto node = args.GetString("node");
     const auto* owner = !node.empty() ? ResolveTerrainNode(context, node) : nullptr;
     const auto* terrain = owner ? owner->GetScene()->GetComponent<scene::TerrainComponent>(owner->GetID()) : nullptr;
@@ -2622,7 +2623,7 @@ OpResult RunTerrainRecipe(OpContext& context, const OpArgs& args, bool save)
         std::string content;
         std::error_code error;
         const auto size = std::filesystem::file_size(file, error);
-        if (error || size > MAX_BYTES || !util::FileSystem::ReadText(path, content)) {
+        if (error || size > MAX_BYTES || !util::file_io::ReadText(path, content)) {
             return OpResult::Err("READ_FAILED", "Could not read the recipe.");
         }
         const auto parsed = toml::parse(content, path);
@@ -2645,7 +2646,7 @@ OpResult RunTerrainRecipe(OpContext& context, const OpArgs& args, bool save)
         std::ostringstream output;
         output << table;
         const auto content = output.str();
-        if (content.size() > MAX_BYTES || !util::FileSystem::WriteTextAtomic(path, content)) {
+        if (content.size() > MAX_BYTES || !util::file_io::WriteTextAtomic(path, content)) {
             return OpResult::Err("WRITE_FAILED", "Could not save the terrain recipe.");
         }
         context.ctx.requests.Post(request::RefreshAssetBrowser{});

@@ -13,7 +13,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <filesystem>
 #include <bit>
@@ -108,13 +108,13 @@ bool Store(const std::string& path, const asset::TerrainPaintAsset& value)
 OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
 {
     const auto path = ToProjectAssetDiskPath(context.ctx.projectRoot, args.GetString("path"));
-    const auto assets = util::FileSystem::PathToUtf8(asset::ProjectAssetsDirPath(util::FileSystem::PathFromUtf8(context.ctx.projectRoot)));
-    if (path.empty() || !util::FileSystem::IsChildPathText(path, assets)
+    const auto assets = util::path_util::ToUtf8(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.ctx.projectRoot)));
+    if (path.empty() || !util::path_util::IsChildPathText(path, assets)
         || asset::ClassifyAssetPath(path) != asset::AssetKind::TerrainPaint) {
         return OpResult::Err("BAD_PATH", "プロジェクト Assets 内の .terrainpaint 保存先を指定してください。");
     }
     std::error_code error;
-    const bool exists = std::filesystem::exists(util::FileSystem::PathFromUtf8(path), error);
+    const bool exists = std::filesystem::exists(util::path_util::FromUtf8(path), error);
     if (error || exists == create) {
         return OpResult::Err("BAD_PATH", create ? "同名の素材が存在します。別の保存名を指定してください。" : "編集する素材がありません。");
     }

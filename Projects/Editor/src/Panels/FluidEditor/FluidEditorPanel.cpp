@@ -22,7 +22,9 @@
 #include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <imgui.h>
 
@@ -65,8 +67,8 @@ void NextToolbarItem(const char* label)
 
 std::string DisplayPath(const EditorContext& ctx, const std::string& path)
 {
-    std::string shown = util::FileSystem::NormalizePathSeparators(path);
-    const std::string root = util::FileSystem::NormalizePathSeparators(ctx.projectRoot);
+    std::string shown = util::path_util::NormalizePathSeparators(path);
+    const std::string root = util::path_util::NormalizePathSeparators(ctx.projectRoot);
     if (!root.empty() && shown.size() > root.size() + 1 && shown.compare(0, root.size(), root) == 0
         && (shown[root.size()] == '/' || shown[root.size()] == '\\')) {
         shown = shown.substr(root.size() + 1);
@@ -125,15 +127,15 @@ std::string TrimFileName(std::string name)
 /// @note 選んでいるアセット (フォルダならそれ、ファイルならその親) を使い、Assets の外なら既定の置き場へ戻す。
 std::string DefaultNewFolder(const EditorContext& ctx)
 {
-    const std::string assetsRoot = asset::ProjectAssetsDirTextOrRelative(util::FileSystem::NormalizePathSeparators(ctx.projectRoot));
+    const std::string assetsRoot = asset::ProjectAssetsDirTextOrRelative(util::path_util::NormalizePathSeparators(ctx.projectRoot));
     if (!ctx.selectedAssetPath.empty()) {
-        std::string folder = util::FileSystem::IsDirectory(ctx.selectedAssetPath)
+        std::string folder = util::dir_util::IsDirectory(ctx.selectedAssetPath)
             ? ctx.selectedAssetPath
-            : util::FileSystem::GetDirectory(ctx.selectedAssetPath);
-        folder = util::FileSystem::NormalizePathSeparators(folder, true);
+            : util::path_util::GetDirectory(ctx.selectedAssetPath);
+        folder = util::path_util::NormalizePathSeparators(folder, true);
         if (!folder.empty()
-            && (util::FileSystem::SamePathText(folder, assetsRoot)
-                || util::FileSystem::IsChildPathText(folder, assetsRoot))) {
+            && (util::path_util::SamePathText(folder, assetsRoot)
+                || util::path_util::IsChildPathText(folder, assetsRoot))) {
             return folder;
         }
     }
@@ -241,7 +243,7 @@ void FluidEditorPanel::RequestOpen(EditorContext& ctx, const std::string& absPat
     }
     fluideditor::State& state = *m_state;
     FluidDocument& document = state.document;
-    if (document.IsOpen() && util::FileSystem::SamePathText(document.Path(), absPath)) {
+    if (document.IsOpen() && util::path_util::SamePathText(document.Path(), absPath)) {
         return;
     }
 
@@ -252,8 +254,8 @@ void FluidEditorPanel::RequestOpen(EditorContext& ctx, const std::string& absPat
         const std::string target = absPath;
         ModalDialog::OpenUnsavedChanges(
             "Fluid Editor - Unsaved Changes",
-            "\"" + util::FileSystem::GetFilename(document.Path()) + "\" に未保存の変更があります。\n"
-                + util::FileSystem::GetFilename(target) + " を開く前に保存しますか?",
+            "\"" + util::path_util::GetFilename(document.Path()) + "\" に未保存の変更があります。\n"
+                + util::path_util::GetFilename(target) + " を開く前に保存しますか?",
             [this, context, target]() {
                 if (!SaveDocument(*context)) {
                     return false;
@@ -281,7 +283,7 @@ void FluidEditorPanel::OpenNow(EditorContext& ctx, const std::string& absPath)
     std::string error;
     if (!document.Open(absPath, error)) {
         SetStatus(state, "開けません: " + DisplayPath(ctx, absPath) + " (" + error + ")", true);
-        Toast::Error("Fluid Editor: 開けません " + util::FileSystem::GetFilename(absPath));
+        Toast::Error("Fluid Editor: 開けません " + util::path_util::GetFilename(absPath));
         return;
     }
     document.selection = FluidSelection{ FluidSelectionKind::Simulation, -1 };
@@ -302,8 +304,8 @@ void FluidEditorPanel::RememberRecent(EditorContext& ctx, const std::string& abs
         return;
     }
     // 表記の違い (区切り文字) で «同じファイルが 2 本» にならないよう、入れる形を揃えてから持つ。
-    const std::string normalized = util::FileSystem::NormalizePathSeparators(absPath);
-    if (!m_recentFluids.empty() && util::FileSystem::SamePathText(m_recentFluids.front(), normalized)) {
+    const std::string normalized = util::path_util::NormalizePathSeparators(absPath);
+    if (!m_recentFluids.empty() && util::path_util::SamePathText(m_recentFluids.front(), normalized)) {
         return;
     }
     ForgetRecent(normalized);
@@ -318,7 +320,7 @@ void FluidEditorPanel::RememberRecent(EditorContext& ctx, const std::string& abs
 void FluidEditorPanel::ForgetRecent(const std::string& absPath)
 {
     const auto same = [&absPath](const std::string& entry) {
-        return util::FileSystem::SamePathText(entry, absPath);
+        return util::path_util::SamePathText(entry, absPath);
     };
     m_recentFluids.erase(std::remove_if(m_recentFluids.begin(), m_recentFluids.end(), same), m_recentFluids.end());
 }
@@ -339,7 +341,7 @@ void FluidEditorPanel::FollowAssetSelection(EditorContext& ctx)
         return;
     }
     FluidDocument& document = m_state->document;
-    if (document.IsOpen() && util::FileSystem::SamePathText(document.Path(), picked)) {
+    if (document.IsOpen() && util::path_util::SamePathText(document.Path(), picked)) {
         return;
     }
 
@@ -367,7 +369,7 @@ bool FluidEditorPanel::SaveDocument(EditorContext& ctx)
         SetStatus(state, "テンプレートです。名前を付けて保存してください", false);
         // ステータス行はパネルが描かれないと読めない。終了時の一括保存やダイアログ経由でも
 // «保存しなかった» ことだけは必ず届くようにする。
-        Toast::Warning("テンプレートは上書きしません: " + util::FileSystem::GetFilename(document.Path())
+        Toast::Warning("テンプレートは上書きしません: " + util::path_util::GetFilename(document.Path())
                        + " (名前を付けて保存してください)");
         return false;
     }
@@ -390,13 +392,13 @@ bool FluidEditorPanel::WriteDocumentToDisk(EditorContext& ctx)
     AssetDirtyRegistry::MarkClean(document.Path());
     m_registeredDirtyPath.clear();
     SetStatus(state, "保存しました: " + DisplayPath(ctx, document.Path()), false);
-    Toast::Success("Saved " + util::FileSystem::GetFilename(document.Path()));
+    Toast::Success("Saved " + util::path_util::GetFilename(document.Path()));
     return true;
 }
 
 void FluidEditorPanel::BeginSaveAs(EditorContext& ctx)
 {
-    const std::string assetsRoot = asset::ProjectAssetsDirTextOrRelative(util::FileSystem::NormalizePathSeparators(ctx.projectRoot));
+    const std::string assetsRoot = asset::ProjectAssetsDirTextOrRelative(util::path_util::NormalizePathSeparators(ctx.projectRoot));
     std::string folder = DefaultNewFolder(ctx);
     // 既定がテンプレート置き場のままだと、そのまま確定したときに原本がもう 1 本増えるだけになる。
     if (folder.empty() || fluideditor::IsFluidTemplatePath(ctx, folder)) {
@@ -425,7 +427,7 @@ void FluidEditorPanel::FinishSaveAs(EditorContext& ctx, const fluideditor::Fluid
     // 書いた先へ持ち替える。ここから先はただの .fluid なので、Save も自動保存もそのまま通る。
     OpenNow(ctx, result.path);
     SetStatus(state, "名前を付けて保存しました: " + DisplayPath(ctx, result.path), false);
-    Toast::Success("Saved " + util::FileSystem::GetFilename(result.path));
+    Toast::Success("Saved " + util::path_util::GetFilename(result.path));
 }
 
 void FluidEditorPanel::SyncDirtyRegistry(EditorContext& ctx)
@@ -471,13 +473,13 @@ void FluidEditorPanel::CreateFromPreset(EditorContext& ctx, const std::string& r
         return;
     }
     const std::string folder = DefaultNewFolder(ctx);
-    if (!util::FileSystem::EnsureDirectory(folder)) {
+    if (!util::dir_util::EnsureDirectory(folder)) {
         SetStatus(state, "フォルダを作れません: " + DisplayPath(ctx, folder), true);
         return;
     }
     std::string path = folder + "/" + name + ".fluid";
     int suffix = 1;
-    while (util::FileSystem::Exists(path)) {
+    while (util::file_io::Exists(path)) {
         path = folder + "/" + name + " " + std::to_string(suffix++) + ".fluid";
     }
 
@@ -511,11 +513,11 @@ void FluidEditorPanel::StartBake(EditorContext& ctx, bool makeVfx, bool draft)
         request.recipeOverride = std::make_shared<fluid::FluidRecipe>(document.Recipe());
     }
     if (makeVfx) {
-        const std::filesystem::path fluidFile = util::FileSystem::PathFromUtf8(document.Path());
+        const std::filesystem::path fluidFile = util::path_util::FromUtf8(document.Path());
         std::filesystem::path vfxFile = fluidFile;
         vfxFile.replace_extension(".vfx");
-        request.vfxPath = util::FileSystem::PathToUtf8(vfxFile);
-        request.vfxRootName = util::FileSystem::PathToUtf8(fluidFile.stem());
+        request.vfxPath = util::path_util::ToUtf8(vfxFile);
+        request.vfxRootName = util::path_util::ToUtf8(fluidFile.stem());
     }
 
     FluidJobError error;
@@ -578,7 +580,7 @@ void FluidEditorPanel::PollBakeJob(EditorContext& ctx)
                                                    : "焼きました → " + DisplayPath(ctx, materialPath),
                       false);
         }
-        Toast::Success("Fluid baked: " + util::FileSystem::GetFilename(state.document.Path()));
+        Toast::Success("Fluid baked: " + util::path_util::GetFilename(state.document.Path()));
         break;
     }
     case FluidJobState::Failed:
@@ -702,8 +704,8 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
     for (std::size_t i = 0; i < m_recentFluids.size(); ++i) {
         const std::string& path = m_recentFluids[i];
         // 実体を見るのはメニューを開いている間だけ (閉じていれば 1 回も叩かない)。
-        const bool exists = util::FileSystem::Exists(path);
-        const bool current = document.IsOpen() && util::FileSystem::SamePathText(document.Path(), path);
+        const bool exists = util::file_io::Exists(path);
+        const bool current = document.IsOpen() && util::path_util::SamePathText(document.Path(), path);
         std::string label = DisplayPath(ctx, path);
         if (!exists) {
             label += "   (見つかりません)";
@@ -734,7 +736,7 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
 
     if (pruneMissing) {
         const std::size_t before = m_recentFluids.size();
-        const auto missing = [](const std::string& entry) { return !util::FileSystem::Exists(entry); };
+        const auto missing = [](const std::string& entry) { return !util::file_io::Exists(entry); };
         m_recentFluids.erase(std::remove_if(m_recentFluids.begin(), m_recentFluids.end(), missing),
                              m_recentFluids.end());
         SetStatus(state, "履歴から " + std::to_string(before - m_recentFluids.size()) + " 件外しました", false);
@@ -752,13 +754,13 @@ void FluidEditorPanel::OpenRecent(EditorContext& ctx, const std::string& picked)
     if (picked.empty()) {
         return;
     }
-    if (!util::FileSystem::Exists(picked)) {
+    if (!util::file_io::Exists(picked)) {
         // 押しても何も起きないのが一番困る。理由を出したうえで、次からは並べない。
         ForgetRecent(picked);
         ctx.requests.Post(request::SaveEditorSettings{});
         SetStatus(*m_state, "開けません: " + DisplayPath(ctx, picked) + " (もうありません。履歴から外しました)",
                   true);
-        Toast::Error("Fluid Editor: 見つかりません " + util::FileSystem::GetFilename(picked));
+        Toast::Error("Fluid Editor: 見つかりません " + util::path_util::GetFilename(picked));
         return;
     }
     RequestOpen(ctx, picked);
@@ -927,7 +929,7 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     // ウィンドウのタイトルは保存済みの配置とフォーカス操作の識別子なので、ファイル名はここへ出す。
     if (open) {
         const std::string name =
-            util::FileSystem::GetFilename(document.Path()) + (document.IsDirty() ? " *" : "");
+            util::path_util::GetFilename(document.Path()) + (document.IsDirty() ? " *" : "");
         ImGui::TextWrapped("%s", name.c_str());
         ImGui::SetItemTooltip("%s", DisplayPath(ctx, document.Path()).c_str());
     } else {

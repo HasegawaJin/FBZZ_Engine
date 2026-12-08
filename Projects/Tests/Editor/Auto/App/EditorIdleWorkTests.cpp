@@ -21,7 +21,8 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include "Panels/Inspector/InspectorCommon.hpp"
 #include "Panels/Inspector/InspectorTerrainWaterState.hpp"
 #include "Panels/Viewport/ViewportCommon.hpp"
@@ -147,7 +148,7 @@ TEST_F(EditorIdleWorkTest, StatusBarShowsManagedBuildProgressWithConsoleClosed)
     };
     EXPECT_EQ(Frame(draw).find("C#"), std::string::npos);
 
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Fixture.Scripts.csproj"), "<Project />"));
     editor::ManagedScriptEditor scripts;
     scripts.Init(ProjectRoot(), FBZZ_SOURCE_DIR);
     ASSERT_TRUE(scripts.IsAvailable()) << scripts.AvailabilityDiagnostic();
@@ -374,12 +375,12 @@ TEST_F(EditorIdleWorkTest, DependencyViewPublishesOnlyTheLatestSelection)
 {
     auto& context = Context();
     const auto assets = ProjectRoot() / "Assets";
-    const auto first = util::FileSystem::PathToUtf8(assets / "first.mat");
-    const auto second = util::FileSystem::PathToUtf8(assets / "second.mat");
+    const auto first = util::path_util::ToUtf8(assets / "first.mat");
+    const auto second = util::path_util::ToUtf8(assets / "second.mat");
     { std::ofstream output(assets / "FirstOwner.scene"); output << "ref = 'Assets/first.mat'"; }
     { std::ofstream output(assets / "SecondOwner.scene"); output << "ref = 'Assets/second.mat'"; }
-    context.projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
-    asset::AssetDatabase::Init(util::FileSystem::PathToUtf8(assets));
+    context.projectRoot = util::path_util::ToUtf8(ProjectRoot());
+    asset::AssetDatabase::Init(util::path_util::ToUtf8(assets));
     TaskSystem::Init(1);
     {
         editor::DependencyViewPanel panel;
@@ -451,7 +452,7 @@ TEST_F(EditorIdleWorkTest, AssetMetadataRemainsCachedUntilRefreshAndThenUpdates)
     std::filesystem::create_directories(directory);
     const auto asset = directory / "Idle.txt";
     { std::ofstream output(asset); output << "abc"; }
-    const auto root = util::FileSystem::PathToUtf8(directory);
+    const auto root = util::path_util::ToUtf8(directory);
     IdleAssetBrowser browser(root);
     editor::EditorSettings settings;
     auto& state = settings.assetBrowser.PanelAt(1);
@@ -476,7 +477,7 @@ TEST_F(EditorIdleWorkTest, AssetBrowserMenusDistinguishFileFolderAndBackground)
     const auto directory = File("Assets/Menu");
     std::filesystem::create_directories(directory / "Destination");
     std::ofstream(directory / "Source.txt") << "data";
-    const auto root = util::FileSystem::PathToUtf8(directory);
+    const auto root = util::path_util::ToUtf8(directory);
     IdleAssetBrowser browser(root);
     editor::EditorSettings settings;
     auto& state = settings.assetBrowser.PanelAt(1);

@@ -16,7 +16,8 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Water/Waterfall/WaterfallFluid.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -106,8 +107,8 @@ void PollWaterfallFluidBake(EditorContext& ctx)
         return;
     }
     const std::string relative = "Assets/Generated/Waterfalls/" + g_bake.assetName;
-    const auto output = util::FileSystem::PathFromUtf8(ctx.projectRoot) / relative;
-    if (!util::FileSystem::EnsureDirectory(output.parent_path())) {
+    const auto output = util::path_util::FromUtf8(ctx.projectRoot) / relative;
+    if (!util::dir_util::EnsureDirectory(output.parent_path())) {
         g_bake.status = "Could not create Assets/Generated/Waterfalls.";
         RemoveStaged();
         return;
@@ -119,7 +120,7 @@ void PollWaterfallFluidBake(EditorContext& ctx)
         RemoveStaged();
         return;
     }
-    const auto guid = asset::AssetDatabase::GuidFromPath(util::FileSystem::PathToUtf8(output));
+    const auto guid = asset::AssetDatabase::GuidFromPath(util::path_util::ToUtf8(output));
     if (guid.empty()) {
         g_bake.status = "Could not register the baked 3D fluid asset.";
         return;
@@ -225,8 +226,8 @@ void RegisterWaterfallFluidOperators(OperatorRegistry& registry)
             BakeJob job;
             job.progress = std::make_shared<Progress>();
             job.assetName = "Waterfall-" + asset::AssetDatabase::GenerateGuid() + ".wfall";
-            const auto stage = util::FileSystem::PathFromUtf8(ctx.projectRoot) / "Library" / "WaterfallBake";
-            if (!util::FileSystem::EnsureDirectory(stage)) {
+            const auto stage = util::path_util::FromUtf8(ctx.projectRoot) / "Library" / "WaterfallBake";
+            if (!util::dir_util::EnsureDirectory(stage)) {
                 return OpResult::Err("WATERFALL_STAGE", "Could not create the waterfall bake staging directory.");
             }
             job.staged = stage / job.assetName;
@@ -237,7 +238,7 @@ void RegisterWaterfallFluidOperators(OperatorRegistry& registry)
             job.lifetime = ctx.activeScene->GetComponentLifetime<scene::WaterfallComponent>(owner->GetID());
             job.originalClip = waterfall->fluidClip;
             job.stamp = input.stamp;
-            job.result = TaskSystem::Submit([input = std::move(input), path = util::FileSystem::PathToUtf8(job.staged),
+            job.result = TaskSystem::Submit([input = std::move(input), path = util::path_util::ToUtf8(job.staged),
                 progress = job.progress] {
                 return asset::BakeWaterfallFluidClip(input, path, progress->cancel, progress->percent);
             });

@@ -4,7 +4,8 @@
 /// @date    2026-09-15
 #include <Editor/Project/AppIconWriter.hpp>
 
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <stb_image.h>
@@ -74,7 +75,7 @@ struct IconGroupEntry {
 
 std::string IconPathUtf8(const std::filesystem::path& path)
 {
-    return util::FileSystem::PathToUtf8(path);
+    return util::path_util::ToUtf8(path);
 }
 
 bool IsIcoPath(const std::filesystem::path& path)
@@ -365,7 +366,7 @@ bool AppIconWriter::Inspect(const std::filesystem::path& imagePath,
     out = {};
 
     std::vector<std::uint8_t> fileBytes;
-    if (!util::FileSystem::ReadBinary(imagePath, fileBytes) || fileBytes.empty()) {
+    if (!util::file_io::ReadBinary(imagePath, fileBytes) || fileBytes.empty()) {
         outError = "cannot read " + IconPathUtf8(imagePath);
         return false;
     }
@@ -397,7 +398,7 @@ bool AppIconWriter::Apply(const std::filesystem::path& imagePath,
                           std::string& outError)
 {
     std::vector<std::uint8_t> fileBytes;
-    if (!util::FileSystem::ReadBinary(imagePath, fileBytes) || fileBytes.empty()) {
+    if (!util::file_io::ReadBinary(imagePath, fileBytes) || fileBytes.empty()) {
         outError = "cannot read " + IconPathUtf8(imagePath);
         return false;
     }

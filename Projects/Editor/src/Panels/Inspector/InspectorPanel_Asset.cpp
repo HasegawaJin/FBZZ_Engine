@@ -62,7 +62,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -109,9 +109,9 @@ void InspectorPanel::DrawAssetInspector(EditorContext& ctx, const std::string& a
     // 非表示 sidecar を選び直す操作や別ウィンドウを挟まず、全 raw 形式で同じ編集体験にする。
     const std::string absPath =
         (isModelSource || isTextureSource) ? asset::MetaSidecarPath(assetPath) : assetPath;
-    const std::string filename = util::FileSystem::GetFilename(assetPath);
+    const std::string filename = util::path_util::GetFilename(assetPath);
     const std::string ext =
-        util::StringUtils::ToLower(util::FileSystem::GetExtension(absPath));
+        util::StringUtils::ToLower(util::path_util::GetExtension(absPath));
     const asset::AssetKind kind = asset::ClassifyAssetPath(absPath);
 
     // deselect 自動保存: 前回の .mat が dirty のまま別アセットへ移動したときに保存する。

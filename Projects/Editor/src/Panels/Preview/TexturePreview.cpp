@@ -9,7 +9,7 @@
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <imgui.h>
 #include <algorithm>
@@ -94,7 +94,7 @@ void TexturePreviewView::Draw(EditorContext& ctx,
     if (now >= m_nextFileCheck) {
         std::error_code error;
         const auto writeTime = std::filesystem::last_write_time(
-            util::FileSystem::PathFromUtf8(m_sourcePath), error);
+            util::path_util::FromUtf8(m_sourcePath), error);
         const bool exists = !error;
         const std::int64_t revision = exists
             ? static_cast<std::int64_t>(writeTime.time_since_epoch().count()) : 0;

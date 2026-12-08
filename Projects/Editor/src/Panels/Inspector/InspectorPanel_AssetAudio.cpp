@@ -59,7 +59,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -112,7 +112,7 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
 
     std::error_code sizeError;
     const auto fileBytes =
-        std::filesystem::file_size(util::FileSystem::PathFromUtf8(absPath), sizeError);
+        std::filesystem::file_size(util::path_util::FromUtf8(absPath), sizeError);
     const uintmax_t sizeOnDisk = sizeError ? 0 : fileBytes;
     ImGui::Text("File: %.1f KB", static_cast<double>(sizeOnDisk) / 1024.0);
 

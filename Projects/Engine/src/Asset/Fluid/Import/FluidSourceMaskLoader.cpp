@@ -7,7 +7,8 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -53,13 +54,13 @@ std::filesystem::path MaskImageFile(const std::string& path)
     // guid: は AssetDatabase を直に引く。ResolveAssetPath の guid 分岐は «切れた参照» の報告済み集合を
     //       ロックなしで書くので、焼きのワーカーから呼ぶと競合する (AssetDatabase の参照系はロックで守られている)。
     if (AssetDatabase::IsGuidRef(path)) {
-        return util::FileSystem::PathFromUtf8(AssetDatabase::PathFromGuid(AssetDatabase::GuidFromRef(path)));
+        return util::path_util::FromUtf8(AssetDatabase::PathFromGuid(AssetDatabase::GuidFromRef(path)));
     }
-    const std::filesystem::path direct = util::FileSystem::PathFromUtf8(path);
+    const std::filesystem::path direct = util::path_util::FromUtf8(path);
     if (direct.is_absolute()) {
         return direct;
     }
-    return util::FileSystem::PathFromUtf8(AssetManager::ResolveAssetPath(path));
+    return util::path_util::FromUtf8(AssetManager::ResolveAssetPath(path));
 }
 
 /// sRGB のまま重みを掛ける。マスクは «どれだけ湧くか» の目安で、見た目の明るさと揃っていれば足りる。
@@ -104,7 +105,7 @@ bool SpriteCrop(const std::string& imageFile, const std::string& token, MaskCrop
     // sprites を 1 つも持たない Single は «全面 1 枚» を画像名で参照する (ResolveSpriteReference と同じ規約)。
     if (settings.sprites.empty() && IsSpriteTexture(settings.type)
         && settings.spriteMode == SpriteMode::Single
-        && token == util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(imageFile).stem())) {
+        && token == util::path_util::ToUtf8(util::path_util::FromUtf8(imageFile).stem())) {
         out = {};
         return true;
     }
@@ -173,7 +174,7 @@ bool LoadFluidSourceMask(const std::string& path, fluid::FluidSourceMask& out, s
 
     const std::filesystem::path file = MaskImageFile(imagePath);
     std::vector<uint8_t> bytes;
-    if (file.empty() || !util::FileSystem::ReadBinary(file, bytes) || bytes.empty()) {
+    if (file.empty() || !util::file_io::ReadBinary(file, bytes) || bytes.empty()) {
         return fail("開けません: " + path);
     }
     if (bytes.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
@@ -193,7 +194,7 @@ bool LoadFluidSourceMask(const std::string& path, fluid::FluidSourceMask& out, s
     MaskCrop crop;
     if (isSprite) {
         std::string reason;
-        if (!SpriteCrop(util::FileSystem::PathToUtf8(file), spriteToken, crop, reason)) {
+        if (!SpriteCrop(util::path_util::ToUtf8(file), spriteToken, crop, reason)) {
             return fail(std::move(reason));
         }
     }

@@ -6,7 +6,7 @@
 
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <cctype>
 #include <utility>
@@ -44,7 +44,7 @@ std::string SanitizePrefabFileName(const std::string& name)
 
 std::string AssetDirectory(const std::string& path)
 {
-    std::string directory = util::FileSystem::GetDirectory(path);
+    std::string directory = util::path_util::GetDirectory(path);
     while (directory.size() > 1 && (directory.back() == '/' || directory.back() == '\\')) {
         directory.pop_back();
     }
@@ -56,7 +56,7 @@ std::string NormalizeAssetPath(std::string path)
     if (asset::AssetDatabase::IsGuidRef(path)) {
         return path;
     }
-    path = util::FileSystem::NormalizePathSeparators(std::move(path));
+    path = util::path_util::NormalizePathSeparators(std::move(path));
 
     if (path.rfind("Assets/", 0) == 0) {
         return path;

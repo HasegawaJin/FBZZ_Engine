@@ -9,7 +9,7 @@
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
 #include <cmath>
@@ -24,7 +24,7 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
     }
 
     std::string Read(const std::filesystem::path& file)
@@ -54,18 +54,18 @@ TEST_F(FluidEffectTemplateTest, EveryTemplateCreatesIndependentRecipesAndReserve
         for (std::size_t j = 0; j < layers.size(); ++j) {
             const auto path = ProjectRoot() / folder / (layers[j].name + ".fluid");
             fluid::FluidRecipe recipe;
-            ASSERT_TRUE(asset::LoadFluidRecipe(util::FileSystem::PathToUtf8(path), recipe));
+            ASSERT_TRUE(asset::LoadFluidRecipe(util::path_util::ToUtf8(path), recipe));
             EXPECT_FALSE(recipe.output.loop);
             EXPECT_EQ(recipe.bake.mode, fluid::FluidBakeMode::Flat2D);
             EXPECT_GT(recipe.output.duration, 0.0f);
             EXPECT_FALSE(recipe.sources.empty());
-            EXPECT_TRUE(service.IsBusy(util::FileSystem::PathToUtf8(path)));
+            EXPECT_TRUE(service.IsBusy(util::path_util::ToUtf8(path)));
             if (j > 0) EXPECT_GT(layers[j].startDelay, layers[j - 1].startDelay);
         }
         EXPECT_TRUE(service.Cancel(id));
         EXPECT_EQ(service.Find(id)->state, editor::FluidJobState::Cancelled);
         for (const auto& layer : layers) {
-            EXPECT_FALSE(service.IsBusy(util::FileSystem::PathToUtf8(ProjectRoot() / folder / (layer.name + ".fluid"))));
+            EXPECT_FALSE(service.IsBusy(util::path_util::ToUtf8(ProjectRoot() / folder / (layer.name + ".fluid"))));
         }
         EXPECT_EQ(service.EnqueueEffectTemplate(Context(), preset, folder, error), 0u);
         EXPECT_EQ(error.code, "ALREADY_EXISTS");
@@ -94,7 +94,7 @@ TEST_F(FluidEffectTemplateTest, VfxPreservesLayerTimingSingleBurstsAndDistinctMa
     std::vector<std::string> materials;
     for (const auto& layer : layers) {
         const auto path = File(layer.name + ".mat");
-        const std::string name = util::FileSystem::PathToUtf8(path);
+        const std::string name = util::path_util::ToUtf8(path);
         ASSERT_TRUE(asset::SaveMaterialAssetToFile(name, editor::NewFluidParticleMaterial()));
         materials.push_back(name);
     }
@@ -144,9 +144,9 @@ TEST_F(FluidEffectTemplateTest, NewMaterialPresetsRoundTripAndInjectFiniteDensit
         SCOPED_TRACE(asset::FluidPresetName(preset));
         const auto recipe = asset::MakeFluidPreset(preset);
         const auto file = File("Material.fluid");
-        ASSERT_TRUE(asset::SaveFluidRecipe(util::FileSystem::PathToUtf8(file), recipe));
+        ASSERT_TRUE(asset::SaveFluidRecipe(util::path_util::ToUtf8(file), recipe));
         fluid::FluidRecipe loaded;
-        ASSERT_TRUE(asset::LoadFluidRecipe(util::FileSystem::PathToUtf8(file), loaded));
+        ASSERT_TRUE(asset::LoadFluidRecipe(util::path_util::ToUtf8(file), loaded));
         EXPECT_EQ(loaded.sources.size(), recipe.sources.size());
         EXPECT_EQ(loaded.forces.size(), recipe.forces.size());
         EXPECT_EQ(loaded.bake.mode, fluid::FluidBakeMode::Volume3D);

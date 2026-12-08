@@ -13,7 +13,9 @@
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Project/EditorSettings.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 #include <string>
 
@@ -24,8 +26,8 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
-        Context().projectRoot = util::FileSystem::PathToUtf8(ProjectRoot());
-        Context().projectBuildRoot = util::FileSystem::PathToUtf8(File("NativeBuild"));
+        Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
+        Context().projectBuildRoot = util::path_util::ToUtf8(File("NativeBuild"));
         Context().engineRoot.clear();
         Context().projectSettings.game.project.defaultScene = "Assets/Scenes/Main.scene";
         Context().packageBuild = &m_package;
@@ -33,12 +35,12 @@ protected:
         Context().undoStack = &m_undo;
         Context().operators = &m_operators;
         editor::RegisterPackageBuildOperators(m_operators);
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Assets/Scenes")));
-        ASSERT_TRUE(util::FileSystem::WriteText(File("Assets/Scenes/Main.scene"), "scene = []\n"));
-        ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("NativeBuild")));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Assets/Scenes")));
+        ASSERT_TRUE(util::file_io::WriteText(File("Assets/Scenes/Main.scene"), "scene = []\n"));
+        ASSERT_TRUE(util::dir_util::EnsureDirectory(File("NativeBuild")));
         // 有効なディスク事前確認を作るだけ。実CMakeを起動せず初回Tickの起動失敗を確認する。
-        ASSERT_TRUE(util::FileSystem::WriteText(File("NativeBuild/cmake.exe"), "not an executable"));
-        ASSERT_TRUE(util::FileSystem::WriteText(File("NativeBuild/build.config"),
+        ASSERT_TRUE(util::file_io::WriteText(File("NativeBuild/cmake.exe"), "not an executable"));
+        ASSERT_TRUE(util::file_io::WriteText(File("NativeBuild/build.config"),
             "cmake_exe=cmake.exe\nbuild_dir=.\nexe_debug=Debug/Game.exe\nexe_release=Release/Game.exe\n"));
         m_package.Settings().outputDirectory = "Builds/Package";
         m_package.Settings().productName = "PackageGame";
@@ -93,7 +95,7 @@ TEST_F(PackageBuildTest, UnsafeOutputAndFilenameAreRejectedWithoutChangingSettin
     EXPECT_EQ(m_package.Settings().outputDirectory, before);
     EXPECT_TRUE(m_package.RequestId().empty());
     EXPECT_FALSE(m_package.IsRunning());
-    EXPECT_TRUE(util::FileSystem::Exists(File("Assets/Scenes/Main.scene")));
+    EXPECT_TRUE(util::file_io::Exists(File("Assets/Scenes/Main.scene")));
     for (const char* name : { "../outside", "CON", "x\"y", "trailing." }) {
         editor::OpArgs args;
         args.Set("productName", std::string(name));
@@ -139,10 +141,10 @@ TEST_F(PackageBuildTest, SharedPanelSettingsStartCancelAndExactRequestIdsUseOneP
 /// @brief Editor tick without rendering terminates failure and preserves previous output.
 TEST_F(PackageBuildTest, EditorTickWithoutRenderingTerminatesFailureAndPreservesPreviousOutput)
 {
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(File("Builds/Package/Managed")));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Builds/Package/game.manifest.toml"), "previous package"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Builds/Package/PackageGame.exe"), "previous executable"));
-    ASSERT_TRUE(util::FileSystem::WriteText(File("Builds/Package/Managed/game.managed.toml"), "previous managed manifest"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(File("Builds/Package/Managed")));
+    ASSERT_TRUE(util::file_io::WriteText(File("Builds/Package/game.manifest.toml"), "previous package"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Builds/Package/PackageGame.exe"), "previous executable"));
+    ASSERT_TRUE(util::file_io::WriteText(File("Builds/Package/Managed/game.managed.toml"), "previous managed manifest"));
     ASSERT_TRUE(Invoke("build.package").ok);
     // 描画やOnRenderContentは呼ばず、Editor updateと同じTickだけで進行する。
     m_package.Tick();
@@ -155,7 +157,7 @@ TEST_F(PackageBuildTest, EditorTickWithoutRenderingTerminatesFailureAndPreserves
     EXPECT_FALSE(status.data.Find("outputReady")->AsBool());
     EXPECT_FALSE(status.data.Find("error")->AsString().empty());
     std::string content;
-    ASSERT_TRUE(util::FileSystem::ReadText(File("Builds/Package/PackageGame.exe"), content));
+    ASSERT_TRUE(util::file_io::ReadText(File("Builds/Package/PackageGame.exe"), content));
     EXPECT_EQ(content, "previous executable");
 }
 
@@ -237,11 +239,11 @@ TEST_F(PackageBuildTest, SharedManagedBusyAndShaderBusyBlockChecksAndStartWithou
 TEST_F(PackageBuildTest, UnownedLegacyTempIsPreservedAndNewTempDirectoriesAreExclusive)
 {
     const auto foreign = File("Builds/Package_tmp");
-    ASSERT_TRUE(util::FileSystem::EnsureDirectory(foreign));
-    ASSERT_TRUE(util::FileSystem::WriteText(foreign / L"keep.txt", "user document"));
+    ASSERT_TRUE(util::dir_util::EnsureDirectory(foreign));
+    ASSERT_TRUE(util::file_io::WriteText(foreign / L"keep.txt", "user document"));
     ASSERT_TRUE(Invoke("build.package").ok);
     m_package.Cancel();
-    EXPECT_TRUE(util::FileSystem::Exists(foreign / L"keep.txt"));
+    EXPECT_TRUE(util::file_io::Exists(foreign / L"keep.txt"));
     std::filesystem::path first;
     std::filesystem::path second;
     std::string reason;
@@ -249,10 +251,10 @@ TEST_F(PackageBuildTest, UnownedLegacyTempIsPreservedAndNewTempDirectoriesAreExc
     ASSERT_TRUE(editor::BuildPipeline::CreateOwnedTempDirectory(File("Builds/Package"), second, reason)) << reason;
     EXPECT_NE(first, second);
     EXPECT_NE(first, foreign);
-    EXPECT_TRUE(util::FileSystem::Exists(first));
-    EXPECT_TRUE(util::FileSystem::Exists(second));
+    EXPECT_TRUE(util::file_io::Exists(first));
+    EXPECT_TRUE(util::file_io::Exists(second));
     std::string document;
-    ASSERT_TRUE(util::FileSystem::ReadText(foreign / L"keep.txt", document));
+    ASSERT_TRUE(util::file_io::ReadText(foreign / L"keep.txt", document));
     EXPECT_EQ(document, "user document");
 }
 
@@ -262,13 +264,13 @@ TEST_F(PackageBuildTest, ProjectLocalAbsoluteScenesAreNormalizedAndExternalOrTra
     editor::OpArgs args;
     editor::OpData scenes = editor::OpData::MakeArray();
     editor::OpData entry = editor::OpData::MakeObject();
-    entry.Set("path", util::FileSystem::PathToUtf8(File("Assets/Scenes/Main.scene")));
+    entry.Set("path", util::path_util::ToUtf8(File("Assets/Scenes/Main.scene")));
     scenes.Push(entry);
     args.Set("scenes", scenes);
     ASSERT_TRUE(Invoke("build.package", args).ok);
     ASSERT_EQ(m_package.Settings().scenes.size(), 1u);
-    EXPECT_FALSE(util::FileSystem::PathFromUtf8(m_package.Settings().scenes[0].path).is_absolute());
-    EXPECT_EQ(util::FileSystem::PathFromUtf8(m_package.Settings().scenes[0].path).generic_string(), "Assets/Scenes/Main.scene");
+    EXPECT_FALSE(util::path_util::FromUtf8(m_package.Settings().scenes[0].path).is_absolute());
+    EXPECT_EQ(util::path_util::FromUtf8(m_package.Settings().scenes[0].path).generic_string(), "Assets/Scenes/Main.scene");
     m_package.Cancel();
     for (const char* path : { "../outside.scene", "Assets/Scenes/../Scenes/Main.scene", "C:/outside.scene" }) {
         editor::OpData invalid = editor::OpData::MakeArray();

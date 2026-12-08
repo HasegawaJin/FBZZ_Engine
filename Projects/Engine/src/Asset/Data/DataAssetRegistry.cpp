@@ -13,7 +13,8 @@
 #include "../RenderSettings/RenderPipelineAssetCodec.hpp"
 /// @note scene::IReflector / DataAssetRef を使う。
 #include <Engine/Reflection/Reflection.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
@@ -59,13 +60,13 @@ std::string NormalizeKey(const std::string& path)
         key = found->second;
     }
     else {
-        const auto native = util::FileSystem::PathFromUtf8(resolved);
+        const auto native = util::path_util::FromUtf8(resolved);
         std::error_code error;
         const auto absolute = std::filesystem::absolute(native, error);
         if (error) {
             return {};
         }
-        key = util::FileSystem::PathToUtf8(absolute.lexically_normal());
+        key = util::path_util::ToUtf8(absolute.lexically_normal());
         // 相対参照の表記はカレントディレクトリに依存する。失敗や相対入力はパス文字列だけを扱う有限のキャッシュに入れない。
         if (native.is_absolute() && absoluteKeys.size() < 4096) {
             absoluteKeys.emplace(resolved, key);
@@ -125,7 +126,7 @@ CacheEntry LoadFromDisk(const std::string& path)
 
     const std::string absPath = AssetManager::ResolveAssetPath(path);
     std::string text;
-    if (!util::FileSystem::ReadText(absPath, text)) {
+    if (!util::file_io::ReadText(absPath, text)) {
         FBZZ_LOG_WARN("DataAssetRegistry: file not found -> %s", path.c_str());
         return failed;
     }
@@ -189,7 +190,7 @@ bool WriteTableToDisk(const std::string& path, const toml::table& table)
     }
 
     // 自動保存中の中途半端なファイルを原本にしないよう、旧版か新版へアトミックに置き換える。
-    if (!util::FileSystem::WriteTextAtomic(absPath, oss.str())) {
+    if (!util::file_io::WriteTextAtomic(absPath, oss.str())) {
         FBZZ_LOG_ERROR("DataAssetRegistry: save failed -> %s", absPath.c_str());
         return false;
     }
@@ -275,7 +276,7 @@ bool DataAssetRegistry::Save(const std::string& path)
     if (it->second.typeName == RenderPipelineAsset::TYPE_NAME) {
         // ディスク上の版が非互換または不正なら、最後に正常に読み込んだ値でディスクを上書きしない。
         std::string text;
-        if (!util::FileSystem::ReadText(AssetManager::ResolveAssetPath(key), text)) {
+        if (!util::file_io::ReadText(AssetManager::ResolveAssetPath(key), text)) {
             return false;
         }
         auto parsed = toml::parse(text);
@@ -299,7 +300,7 @@ bool DataAssetRegistry::Create(const std::string& path, const std::string& typeN
 {
     const std::string key = NormalizeKey(path);
     const std::string absPath = AssetManager::ResolveAssetPath(key);
-    if (util::FileSystem::Exists(util::FileSystem::PathFromUtf8(absPath))) {
+    if (util::file_io::Exists(util::path_util::FromUtf8(absPath))) {
         FBZZ_LOG_WARN("DataAssetRegistry: already exists -> %s", path.c_str());
         return false;
     }
@@ -406,7 +407,7 @@ int DataAssetRegistry::ReloadFile(const std::string& absPath)
         }
 
         std::string text;
-        if (!util::FileSystem::ReadText(resolved, text)) {
+        if (!util::file_io::ReadText(resolved, text)) {
             continue;
         }
 

@@ -4,7 +4,9 @@
 /// @date    2026-11-05
 #pragma once
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <filesystem>
 #include <sstream>
@@ -14,8 +16,8 @@ namespace fbzz::asset::mesh_instances_serialization {
 inline bool ReadFile(std::string_view path, std::string& text, uint64_t limit = 512ull * 1024 * 1024)
 {
     std::error_code error;
-    const auto size = std::filesystem::file_size(util::FileSystem::PathFromUtf8(std::string(path)), error);
-    return !error && size <= limit && util::FileSystem::ReadText(std::string(path), text);
+    const auto size = std::filesystem::file_size(util::path_util::FromUtf8(std::string(path)), error);
+    return !error && size <= limit && util::file_io::ReadText(std::string(path), text);
 }
 
 inline bool WriteFile(std::string_view path, const toml::table& table)
@@ -23,8 +25,8 @@ inline bool WriteFile(std::string_view path, const toml::table& table)
     std::ostringstream text;
     text << table;
     const std::string filename(path);
-    return util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(filename))
-        && util::FileSystem::WriteTextAtomic(filename, text.str());
+    return util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(filename))
+        && util::file_io::WriteTextAtomic(filename, text.str());
 }
 
 inline bool ReadDefinition(const toml::table& table, std::vector<InstanceMeshPart>& parts, std::vector<float>& heights)

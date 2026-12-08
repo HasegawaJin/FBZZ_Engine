@@ -39,7 +39,8 @@
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <algorithm>
 #include <bit>
@@ -1397,7 +1398,7 @@ bool IsPreviewableGeometry(const asset::Model* model)
 
 bool LoadsAsPreviewableGeometry(const std::string& path)
 {
-    if (!util::FileSystem::Exists(path)) {
+    if (!util::file_io::Exists(path)) {
         return false;
     }
     return IsPreviewableGeometry(asset::AssetManager::LoadAndGet<asset::Model>(path));
@@ -1414,11 +1415,11 @@ std::string FindGeometryForAnim(const std::string& animPath)
     namespace fs = std::filesystem;
     static constexpr const char* kExts[] = { ".fbx", ".FBX", ".fzasset", ".asset",
                                              ".gltf", ".GLTF", ".glb", ".GLB", ".obj", ".OBJ" };
-    fs::path dir = util::FileSystem::PathFromUtf8(animPath).parent_path();
+    fs::path dir = util::path_util::FromUtf8(animPath).parent_path();
 
     // anims/ → クリップパッケージ → モデルパッケージ … と最大 5 階層遡る
     for (int depth = 0; depth < 5 && !dir.empty(); ++depth) {
-        const std::string dirName = util::FileSystem::PathToUtf8(dir.filename());
+        const std::string dirName = util::path_util::ToUtf8(dir.filename());
         if (!dirName.empty()) {
             // `Library/Baked/<guid>/anims` のクリップは、コンテナ名の GUID から原本へ戻す。
             const std::string source = asset::AssetDatabase::PathFromGuid(dirName);
@@ -1427,7 +1428,7 @@ std::string FindGeometryForAnim(const std::string& animPath)
             }
             for (const char* ext : kExts) {
                 const std::string candidate =
-                    util::FileSystem::PathToUtf8(dir.parent_path() / (dirName + ext));
+                    util::path_util::ToUtf8(dir.parent_path() / (dirName + ext));
                 if (LoadsAsPreviewableGeometry(candidate)) {
                     return NormalizeAssetPath(candidate);
                 }
@@ -1463,9 +1464,9 @@ const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath
     cachedKey = modelPath;
     cached.clear();
 
-    const fs::path model = util::FileSystem::PathFromUtf8(modelPath);
+    const fs::path model = util::path_util::FromUtf8(modelPath);
     const fs::path packageDir = model.parent_path() /
-                                util::FileSystem::PathToUtf8(model.stem());
+                                util::path_util::ToUtf8(model.stem());
     std::error_code ec;
 
     // パッケージ直下の anims/ と、その 1 階層下 (クリップパッケージ) の anims/ を見る。
@@ -1481,16 +1482,16 @@ const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath
                 continue;
             }
             if (util::StringUtils::ToLower(
-                    util::FileSystem::PathToUtf8(e.path().extension())) != ".anim") {
+                    util::path_util::ToUtf8(e.path().extension())) != ".anim") {
                 continue;
             }
-            cached.push_back(NormalizeAssetPath(util::FileSystem::PathToUtf8(e.path())));
+            cached.push_back(NormalizeAssetPath(util::path_util::ToUtf8(e.path())));
         }
     };
     const std::string bakedDir = asset::AssetManager::BakedDirForSource(
         asset::AssetManager::ResolveAssetPath(modelPath));
     if (!bakedDir.empty()) {
-        scanAnimsDir(util::FileSystem::PathFromUtf8(bakedDir) / "anims");
+        scanAnimsDir(util::path_util::FromUtf8(bakedDir) / "anims");
     }
     if (fs::exists(packageDir, ec)) {
         scanAnimsDir(packageDir / "anims");
@@ -1500,11 +1501,11 @@ const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath
             }
             if (e.is_directory(ec)) {
                 scanAnimsDir(e.path() / "anims");
-            } else if (asset::IsModelSourcePath(util::FileSystem::PathToUtf8(e.path()))) {
+            } else if (asset::IsModelSourcePath(util::path_util::ToUtf8(e.path()))) {
                 const std::string clipBakedDir = asset::AssetManager::BakedDirForSource(
-                    util::FileSystem::PathToUtf8(e.path()));
+                    util::path_util::ToUtf8(e.path()));
                 if (!clipBakedDir.empty()) {
-                    scanAnimsDir(util::FileSystem::PathFromUtf8(clipBakedDir) / "anims");
+                    scanAnimsDir(util::path_util::FromUtf8(clipBakedDir) / "anims");
                 }
             }
         }
@@ -1524,7 +1525,7 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
     if (asset::ClassifyAssetPath(lower) == asset::AssetKind::Animation) {
         out.mode = PreviewTarget::Mode::Clip;
         out.animAssetPath = path;
-        out.label = util::FileSystem::GetFilename(path);
+        out.label = util::path_util::GetFilename(path);
 
         // ジオメトリは (1) パッケージ規約から自動発見 (2) ユーザー指定の使い回し の順。どちらも無ければ modelPath は空のままにし、UI がドロップ待ち表示を出す (ここで false を返すとプレビューごと消える)。
         out.modelPath = g_state.attachedModelPath.empty()
@@ -1548,7 +1549,7 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
             out.clipName = g_state.target.clipName;
             out.animAssetPath = g_state.target.animAssetPath;
         }
-        out.label = util::FileSystem::GetFilename(path);
+        out.label = util::path_util::GetFilename(path);
         return true;
     }
     return false;
@@ -1583,7 +1584,7 @@ void SwapPreviewGeometry(const std::string& modelPath)
         g_state.target.mode = PreviewTarget::Mode::Clip;
     }
     if (g_state.target.label.empty()) {
-        g_state.target.label = util::FileSystem::GetFilename(modelPath);
+        g_state.target.label = util::path_util::GetFilename(modelPath);
     }
     g_state.origin = TargetOrigin::Manual;
     g_state.needsFraming = true;

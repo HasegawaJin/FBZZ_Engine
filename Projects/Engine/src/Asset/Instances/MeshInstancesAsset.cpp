@@ -14,6 +14,7 @@
 #include <cctype>
 #include <unordered_map>
 #include <Engine/Asset/Registry/AssetKind.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::asset {
 namespace {
@@ -222,7 +223,7 @@ const InstanceSetAsset* ResolveMeshInstanceDefinition(const std::string& referen
     if (path.empty()) {
         path = AssetDatabase::HintFromRef(reference);
     }
-    auto extension = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(path).extension());
+    auto extension = util::path_util::ToUtf8(util::path_util::FromUtf8(path).extension());
     std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     if (ClassifyAssetExtension(extension) == AssetKind::MeshInstances) {
         AssetHandle<MeshInstancesAsset> handle;

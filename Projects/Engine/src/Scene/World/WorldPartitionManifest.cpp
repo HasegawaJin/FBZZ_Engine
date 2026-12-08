@@ -3,7 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <Engine/Scene/World/WorldPartitionManifest.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <charconv>
@@ -416,12 +418,12 @@ bool LoadWorldPartitionManifest(std::string_view path, WorldPartitionManifest& o
     }
     const std::string filename(path);
     std::error_code error;
-    const auto size = std::filesystem::file_size(util::FileSystem::PathFromUtf8(filename), error);
+    const auto size = std::filesystem::file_size(util::path_util::FromUtf8(filename), error);
     if (error || size == 0 || size > MAX_MANIFEST_BYTES) {
         return Fail(diagnostic, "Manifest file is missing, empty, or exceeds 64 MiB.");
     }
     std::string text;
-    if (!util::FileSystem::ReadText(filename, text)) {
+    if (!util::file_io::ReadText(filename, text)) {
         return Fail(diagnostic, "Manifest file could not be read.");
     }
     return DeserializeWorldPartitionManifest(text, out, diagnostic);
@@ -437,8 +439,8 @@ bool SaveWorldPartitionManifest(std::string_view path, const WorldPartitionManif
         return false;
     }
     const std::string filename(path);
-    if (!util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(filename))
-        || !util::FileSystem::WriteTextAtomic(filename, text)) {
+    if (!util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(filename))
+        || !util::file_io::WriteTextAtomic(filename, text)) {
         return Fail(diagnostic, "Manifest could not be saved atomically.");
     }
     diagnostic.clear();

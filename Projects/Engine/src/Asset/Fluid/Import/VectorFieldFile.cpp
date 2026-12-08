@@ -6,7 +6,8 @@
 #include <Engine/Asset/Registry/MetaFile.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include "../../Flipbook/Atlas/FlipbookImageIO.hpp"
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -40,7 +41,7 @@ bool EnsureCom()
 
 bool HasPngExtension(const std::string& path)
 {
-    std::string ext = util::FileSystem::PathFromUtf8(path).extension().string();
+    std::string ext = util::path_util::FromUtf8(path).extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
@@ -50,7 +51,7 @@ bool HasPngExtension(const std::string& path)
 bool ReadFieldMeta(const std::string& path, toml::table& root)
 {
     std::string text;
-    if (!util::FileSystem::ReadText(MetaSidecarPath(path), text)) {
+    if (!util::file_io::ReadText(MetaSidecarPath(path), text)) {
         return false;
     }
     const auto parsed = toml::parse(text);
@@ -87,7 +88,7 @@ bool SaveVectorFieldPng(const std::string& path, const fluid::VectorFieldAsset& 
         pixels[i * 4 + 2] = fluid::EncodeVectorFieldByte(field.data[i].z, field.maxMagnitude);
     }
     toml::table root;
-    if (util::FileSystem::Exists(MetaSidecarPath(path)) && !ReadFieldMeta(path, root)) {
+    if (util::file_io::Exists(MetaSidecarPath(path)) && !ReadFieldMeta(path, root)) {
         return false;
     }
     toml::table descriptor;
@@ -105,7 +106,7 @@ bool SaveVectorFieldPng(const std::string& path, const fluid::VectorFieldAsset& 
         return false;
     }
     std::string error;
-    if (!detail::SavePngRgba8(util::FileSystem::PathFromUtf8(path), field.sizeX,
+    if (!detail::SavePngRgba8(util::path_util::FromUtf8(path), field.sizeX,
                              field.sizeY * field.sizeZ, pixels, error)) {
         FBZZ_LOG_ERROR("VectorField: %s", error.c_str());
         return false;
@@ -157,7 +158,7 @@ bool LoadVectorFieldPng(const std::string& path, fluid::VectorFieldAsset& outFie
         return false;
     }
     DirectX::ScratchImage image;
-    const auto imagePath = util::FileSystem::PathFromUtf8(path);
+    const auto imagePath = util::path_util::FromUtf8(path);
     if (FAILED(DirectX::LoadFromWICFile(imagePath.c_str(),
         DirectX::WIC_FLAGS_FORCE_RGB | DirectX::WIC_FLAGS_IGNORE_SRGB, nullptr, image))) {
         return false;

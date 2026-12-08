@@ -6,7 +6,9 @@
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <Engine/Format/ClothFormat.hpp>
 #include <Core/Logger/Logger.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Physics/Cloth/ClothSolver.hpp>
 #include <toml++/toml.hpp>
 #include <atomic>
@@ -529,7 +531,7 @@ bool LoadClothAssetFromFile(std::string_view path, ClothAsset& out)
 {
     const std::string filename(path);
     std::string text;
-    if (!util::FileSystem::ReadText(filename, text)) {
+    if (!util::file_io::ReadText(filename, text)) {
         return false;
     }
     const auto parsed = toml::parse(text, filename);
@@ -708,7 +710,7 @@ bool SaveClothAssetToFile(std::string_view path, const ClothAsset& asset)
     std::ostringstream text;
     text << table;
     const std::string filename(path);
-    return util::FileSystem::EnsureParentDirectory(util::FileSystem::PathFromUtf8(filename))
-        && util::FileSystem::WriteTextAtomic(filename, text.str());
+    return util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(filename))
+        && util::file_io::WriteTextAtomic(filename, text.str());
 }
 }

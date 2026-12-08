@@ -7,7 +7,7 @@
 #include <Editor/Import/Fbx/MatSubExporter.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Import/MaterialExporter.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <assimp/config.h>
 #include <assimp/material.h>
 #include <assimp/scene.h>
@@ -51,8 +51,8 @@ bool MatSubExporter::Export(FbxImportContext& ctx)
     // materials/ と textures/ はここで事前に掘らない。書き込み側 (WriteText / DumpEmbeddedAsPng /
     // CopyFile) が書き込み直前に親ディレクトリを作るため、先に掘るとテクスチャ 0 枚の FBX で
     // 空の textures/ が残ってしまう。
-    const fs::path matDir = util::FileSystem::PathFromUtf8(ctx.manifestDir) / "materials";
-    const fs::path texDir = util::FileSystem::PathFromUtf8(ctx.manifestDir) / "textures";
+    const fs::path matDir = util::path_util::FromUtf8(ctx.manifestDir) / "materials";
+    const fs::path texDir = util::path_util::FromUtf8(ctx.manifestDir) / "textures";
 
     std::unordered_map<std::string, uint32_t> usedNames;
     for (uint32_t matIdx = 0; matIdx < ms->mNumMaterials; ++matIdx) {
@@ -65,7 +65,7 @@ bool MatSubExporter::Export(FbxImportContext& ctx)
         if (duplicateCount > 0) {
             fileStem += "_" + std::to_string(duplicateCount);
         }
-        const std::string matPath = util::FileSystem::PathToUtf8(
+        const std::string matPath = util::path_util::ToUtf8(
             matDir / (fileStem + ".mat"));
 
         if (!MaterialExporter::Export(
@@ -73,7 +73,7 @@ bool MatSubExporter::Export(FbxImportContext& ctx)
                 ms,
                 ctx.fbxDir,
                 ctx.baseName,
-                util::FileSystem::PathToUtf8(texDir),
+                util::path_util::ToUtf8(texDir),
                 matPath,
                 skinned)) {
             return false;

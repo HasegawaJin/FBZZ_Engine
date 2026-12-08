@@ -11,7 +11,7 @@
 #include <Engine/Scene/Prefab/PrefabPool.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 
 #include <filesystem>
 #include <optional>
@@ -28,7 +28,7 @@ protected:
         ASSERT_TRUE(m_temp.IsValid());
         std::filesystem::create_directories(m_temp.File("Assets"));
         m_path = m_temp.File("Assets/Original.prefab").generic_string();
-        ASSERT_TRUE(util::FileSystem::WriteText(m_path, "version = 1\n"));
+        ASSERT_TRUE(util::file_io::WriteText(m_path, "version = 1\n"));
         asset::AssetDatabase::Init(m_temp.File("Assets").generic_string());
         m_reference = scene::CanonicalPrefabAssetRef(m_path);
         ASSERT_TRUE(asset::AssetDatabase::IsGuidRef(m_reference));

@@ -9,7 +9,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/AssetManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -210,7 +210,7 @@ TEST_F(RagdollSystemTest, PhysicsAssetReloadIsTransactionalAndSerializedReferenc
     ASSERT_EQ(Ragdoll().runtimeStatus,scene::RagdollStatus::Running);
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),7,1.0e-6f);
     auto* original=Ragdoll().runtime.rig.get();
-    ASSERT_TRUE(util::FileSystem::WriteTextAtomic(path,"[ragdoll]\nversion=99\n"));
+    ASSERT_TRUE(util::file_io::WriteTextAtomic(path,"[ragdoll]\nversion=99\n"));
     asset::AssetManager::BumpAssetGeneration(); Tick();
     EXPECT_EQ(Ragdoll().runtime.rig.get(),original);
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),7,1.0e-6f);

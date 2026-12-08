@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <Engine/Asset/Registry/AssetKind.hpp>
+#include <Core/Util/PathUtil.hpp>
 
 namespace fbzz::editor {
 
@@ -205,7 +206,7 @@ bool InstantiatePrefabAsset(EditorContext& ctx, const std::string& assetPath)
         return false;
     }
     if (!IsInstantiableAssetExtension(
-            util::StringUtils::ToLower(util::FileSystem::GetExtension(assetPath)))) {
+            util::StringUtils::ToLower(util::path_util::GetExtension(assetPath)))) {
         return false;
     }
 
@@ -226,7 +227,7 @@ bool InstantiateAssetAtViewport(EditorContext& ctx,
         return false;
     }
     const math::Vector3 position = PrefabDropPosition(ctx, viewportMin);
-    const std::string ext = util::StringUtils::ToLower(util::FileSystem::GetExtension(assetPath));
+    const std::string ext = util::StringUtils::ToLower(util::path_util::GetExtension(assetPath));
 
     // モデル原本は直接ドロップ可能。未インポートならその場で自動インポートする。
     std::string modelPath;

@@ -13,7 +13,9 @@
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -63,30 +65,30 @@ AssetFileMoveResult MoveAssetFilesWithRollback(std::span<const AssetFileMove> fi
 bool MoveAssetWithSidecar(const std::string& fromAbs, const std::string& toAbs, bool updateIndex)
 {
     if (fromAbs.empty() || toAbs.empty() ||
-        util::FileSystem::SamePathText(fromAbs, toAbs) ||
-        !util::FileSystem::Exists(fromAbs) || util::FileSystem::Exists(toAbs)) {
+        util::path_util::SamePathText(fromAbs, toAbs) ||
+        !util::file_io::Exists(fromAbs) || util::file_io::Exists(toAbs)) {
         return false;
     }
 
     const std::string fromMeta = asset::MetaSidecarPath(fromAbs);
     const std::string toMeta = asset::MetaSidecarPath(toAbs);
-    const bool hasMeta = util::FileSystem::Exists(fromMeta);
+    const bool hasMeta = util::file_io::Exists(fromMeta);
     // 本体だけ移動して既存の .meta と結び付くと GUID の所有者が変わるため、先に拒否する。
-    if (util::FileSystem::Exists(toMeta)) {
+    if (util::file_io::Exists(toMeta)) {
         return false;
     }
 
     const std::array<AssetFileMove, 2> files{{
-        {util::FileSystem::PathFromUtf8(fromAbs), util::FileSystem::PathFromUtf8(toAbs)},
-        {util::FileSystem::PathFromUtf8(fromMeta), util::FileSystem::PathFromUtf8(toMeta)},
+        {util::path_util::FromUtf8(fromAbs), util::path_util::FromUtf8(toAbs)},
+        {util::path_util::FromUtf8(fromMeta), util::path_util::FromUtf8(toMeta)},
     }};
-    if (!util::FileSystem::EnsureParentDirectory(files.front().destination)) {
+    if (!util::dir_util::EnsureParentDirectory(files.front().destination)) {
         return false;
     }
     const auto moved = MoveFilesWithRollback(std::span(files).first(hasMeta ? 2 : 1), MOVEFILE_COPY_ALLOWED);
     if (moved.systemError != 0) {
         for (const std::size_t index : moved.unrestored) {
-            const auto recoveryPath = util::FileSystem::PathToUtf8(files[index].destination);
+            const auto recoveryPath = util::path_util::ToUtf8(files[index].destination);
             FBZZ_LOG_ERROR("AssetBrowser: move rollback failed [%s]", recoveryPath.c_str());
         }
         FBZZ_LOG_WARN("AssetBrowser: move failed [%s] (%lu)",
@@ -111,7 +113,7 @@ void ForgetDeletedAsset(const std::string& absPath, EditorContext& ctx)
     asset::AssetDatabase::OnAssetRemoved(absPath);
 
     // キャッシュのキーは Assets/ 起点の相対パス。projectRoot 分を落として合わせる。
-    std::string relative = util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(absPath));
+    std::string relative = util::path_util::ToUtf8(util::path_util::FromUtf8(absPath));
     std::replace(relative.begin(), relative.end(), '\\', '/');
     std::string root = ctx.projectRoot;
     std::replace(root.begin(), root.end(), '\\', '/');
@@ -133,7 +135,7 @@ void ForgetDeletedAsset(const std::string& absPath, EditorContext& ctx)
     }
 
     // .mat はテクスチャ参照を抱えたまま別ストアに載っている。パス一致で外す。
-    const std::string lowerExt = util::StringUtils::ToLower(util::FileSystem::GetExtension(relative));
+    const std::string lowerExt = util::StringUtils::ToLower(util::path_util::GetExtension(relative));
     if (asset::ClassifyAssetExtension(lowerExt) == asset::AssetKind::Material) {
         asset::AssetManager::Unload<asset::MaterialAsset>(relative);
     }
@@ -164,13 +166,13 @@ std::size_t TrashAssets(const std::vector<std::string>& paths, EditorContext& ct
     }
     std::size_t moved = 0;
     for (std::size_t i = 0; i < paths.size(); ++i) {
-        if (!util::FileSystem::Exists(paths[i])) {
+        if (!util::file_io::Exists(paths[i])) {
             continue;
         }
 
         const std::string dest =
-            trashRoot + std::to_string(i) + "_" + util::FileSystem::GetFilename(paths[i]);
-        util::FileSystem::EnsureDirectory(util::FileSystem::GetDirectory(dest));
+            trashRoot + std::to_string(i) + "_" + util::path_util::GetFilename(paths[i]);
+        util::dir_util::EnsureDirectory(util::path_util::GetDirectory(dest));
         if (!MoveAssetWithSidecar(paths[i], dest, false)) {
             FBZZ_LOG_ERROR("AssetBrowser: delete failed [%s]", paths[i].c_str());
             continue;
@@ -190,17 +192,17 @@ std::size_t TrashAssets(const std::vector<std::string>& paths, EditorContext& ct
 
 std::string UniqueDuplicatePath(const std::string& srcPath, bool isDir)
 {
-    const std::string dir = util::FileSystem::GetDirectory(srcPath);
+    const std::string dir = util::path_util::GetDirectory(srcPath);
     const std::string name = isDir
-        ? util::FileSystem::GetFilename(srcPath)
+        ? util::path_util::GetFilename(srcPath)
         : std::filesystem::path(srcPath).stem().string();
     const std::string ext = isDir ? std::string{} : util::StringUtils::ToLower(
-        util::FileSystem::GetExtension(srcPath));
+        util::path_util::GetExtension(srcPath));
 
     for (int n = 2; n <= 999; ++n) {
-        const std::string dstPath = util::FileSystem::NormalizePathSeparators(
+        const std::string dstPath = util::path_util::NormalizePathSeparators(
             dir + name + "(" + std::to_string(n) + ")" + ext);
-        if (!util::FileSystem::Exists(dstPath)) {
+        if (!util::file_io::Exists(dstPath)) {
             return dstPath;
         }
     }
@@ -213,25 +215,25 @@ std::string UniqueDuplicatePath(const std::string& srcPath, bool isDir)
 std::string UniqueDestPath(const std::string& srcPath, const std::string& destDir, bool isDir)
 {
     const std::string name = isDir
-        ? util::FileSystem::GetFilename(srcPath)
+        ? util::path_util::GetFilename(srcPath)
         : std::filesystem::path(srcPath).stem().string();
     const std::string ext = isDir ? std::string{} : util::StringUtils::ToLower(
-        util::FileSystem::GetExtension(srcPath));
-    std::string dir = util::FileSystem::NormalizePathSeparators(destDir);
+        util::path_util::GetExtension(srcPath));
+    std::string dir = util::path_util::NormalizePathSeparators(destDir);
     if (!dir.empty() && dir.back() != '/') {
         dir += "/";
     }
 
-    const std::string plain = util::FileSystem::NormalizePathSeparators(dir + name + ext);
-    if (util::FileSystem::NormalizePathSeparators(srcPath) != plain &&
-        !util::FileSystem::Exists(plain)) {
+    const std::string plain = util::path_util::NormalizePathSeparators(dir + name + ext);
+    if (util::path_util::NormalizePathSeparators(srcPath) != plain &&
+        !util::file_io::Exists(plain)) {
         return plain;
     }
 
     for (int n = 2; n <= 999; ++n) {
-        const std::string candidate = util::FileSystem::NormalizePathSeparators(
+        const std::string candidate = util::path_util::NormalizePathSeparators(
             dir + name + "(" + std::to_string(n) + ")" + ext);
-        if (!util::FileSystem::Exists(candidate)) {
+        if (!util::file_io::Exists(candidate)) {
             return candidate;
         }
     }
@@ -244,7 +246,7 @@ std::string UniqueDestPath(const std::string& srcPath, const std::string& destDi
 /// @note guid が原本と衝突して «複製への参照が原本へ吸われる»。設定は残し guid だけ新しくする。
 void ReassignCopiedGuid(const std::string& assetAbsPath)
 {
-    if (!util::FileSystem::Exists(asset::MetaSidecarPath(assetAbsPath))) {
+    if (!util::file_io::Exists(asset::MetaSidecarPath(assetAbsPath))) {
         return;
     }
     std::string newGuid;
@@ -258,12 +260,12 @@ void ReassignCopiedGuidsRecursive(const std::string& dirAbsPath)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
-    fs::recursive_directory_iterator it(util::FileSystem::PathFromUtf8(dirAbsPath),
+    fs::recursive_directory_iterator it(util::path_util::FromUtf8(dirAbsPath),
                                         fs::directory_options::skip_permission_denied, ec);
     const fs::recursive_directory_iterator last;
     while (!ec && it != last) {
-        const std::string p = util::FileSystem::NormalizePathSeparators(
-            util::FileSystem::PathToUtf8(it->path()));
+        const std::string p = util::path_util::NormalizePathSeparators(
+            util::path_util::ToUtf8(it->path()));
         if (p.size() > 5 && asset::IsMetaSidecarPath(p)) {
             ReassignCopiedGuid(p.substr(0, p.size() - 5));
         }
@@ -280,26 +282,26 @@ bool CopyAssetPath(const std::string& srcPath, const std::string& dstPath, bool 
     }
 
     if (isDir) {
-        if (!util::FileSystem::CopyDirectoryRecursive(
-                util::FileSystem::PathFromUtf8(srcPath),
-                util::FileSystem::PathFromUtf8(dstPath))) {
+        if (!util::dir_util::CopyDirectoryRecursive(
+                util::path_util::FromUtf8(srcPath),
+                util::path_util::FromUtf8(dstPath))) {
             return false;
         }
         ReassignCopiedGuidsRecursive(dstPath);
         return true;
     }
 
-    if (!util::FileSystem::CopyFile(util::FileSystem::PathFromUtf8(srcPath),
-                                    util::FileSystem::PathFromUtf8(dstPath))) {
+    if (!util::file_io::CopyFile(util::path_util::FromUtf8(srcPath),
+                                    util::path_util::FromUtf8(dstPath))) {
         return false;
     }
 
     // モデル原本のサイドカーは持ち込まない。原本の隣の .meta は «Import 済み» の印で、
     // 複製に付けて回ると Baked 生成物を持たないまま Import 済みに見える (AssetDatabase.hpp)。
     if (!asset::IsModelSourcePath(srcPath)
-        && util::FileSystem::Exists(asset::MetaSidecarPath(srcPath))) {
-        util::FileSystem::CopyFile(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(srcPath)),
-                                   util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(dstPath)));
+        && util::file_io::Exists(asset::MetaSidecarPath(srcPath))) {
+        util::file_io::CopyFile(util::path_util::FromUtf8(asset::MetaSidecarPath(srcPath)),
+                                   util::path_util::FromUtf8(asset::MetaSidecarPath(dstPath)));
         ReassignCopiedGuid(dstPath);
     }
     return true;

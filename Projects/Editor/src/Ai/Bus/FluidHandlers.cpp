@@ -12,7 +12,8 @@
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/Fluid/Bake/WaterfallFluidBake.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
+#include <Core/Util/PathUtil.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -334,7 +335,7 @@ OpResult DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
     if (includeImage && status->kind == editor::FluidJobKind::Preview
         && status->state == editor::FluidJobState::Done && !status->previewPngPath.empty()) {
         std::vector<std::uint8_t> bytes;
-        if (util::FileSystem::ReadBinary(util::FileSystem::PathFromUtf8(status->previewPngPath), bytes)
+        if (util::file_io::ReadBinary(util::path_util::FromUtf8(status->previewPngPath), bytes)
             && !bytes.empty() && bytes.size() <= 16u * 1024u * 1024u) {
             // asset.thumbnail と同じ形。MCP 側はこれをそのまま image content へ移す。
             JsonValue image = JsonValue::MakeObject();

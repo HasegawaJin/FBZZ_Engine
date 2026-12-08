@@ -9,7 +9,7 @@
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/DirectoryUtil.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -385,7 +385,7 @@ int Run(int argc, char** argv)
 
     // 作業ディレクトリをビルド時に実行用 Assets を配置した場所へ揃える。
     std::error_code error;
-    std::filesystem::current_path(util::FileSystem::GetExecutableDirectory(), error);
+    std::filesystem::current_path(util::dir_util::GetExecutableDirectory(), error);
     if (error) {
         FBZZ_LOG_ERROR("Sandbox could not locate its runtime assets: %s", error.message().c_str());
         return 1;

@@ -13,7 +13,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Core/Util/FileSystem.hpp>
+#include <Core/Util/FileIO.hpp>
 #include <Core/Util/StringUtils.hpp>
 
 #include <algorithm>
@@ -228,7 +228,7 @@ bool ComputePrefabOverrides(scene::Scene& scene,
     // プレファブ定義を読む
     const std::string diskPath = ToProjectAssetDiskPath(projectRoot, root->prefabAssetPath);
     std::string prefabText = root->prefabSourceSnapshot;
-    if (prefabText.empty() && !util::FileSystem::ReadText(diskPath, prefabText)) {
+    if (prefabText.empty() && !util::file_io::ReadText(diskPath, prefabText)) {
         return false;
     }
 
