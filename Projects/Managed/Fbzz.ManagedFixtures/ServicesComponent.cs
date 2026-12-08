@@ -8,7 +8,8 @@ namespace ManagedFixtures;
 
 public sealed class ServicesComponent : Script
 {
-    [System.Serializable] sealed class SavedProfile
+    [System.Serializable]
+    sealed class SavedProfile
     {
         public int coins;
         public int[] scores = [];

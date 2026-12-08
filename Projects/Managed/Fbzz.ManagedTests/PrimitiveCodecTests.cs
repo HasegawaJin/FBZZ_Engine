@@ -27,8 +27,10 @@ internal static class PrimitiveCodecTests
     enum Signed32 : int { LOW = int.MinValue }
     enum Unsigned32 : uint { HIGH = uint.MaxValue }
     enum Signed64 : long { LOW = long.MinValue, ABOVE_JS_PRECISION = 9007199254740993 }
-    [Flags] enum Unsigned64 : ulong { NONE = 0, LOW = 1, HIGH = 1UL << 63 }
-    [Serializable] sealed class Values
+    [Flags]
+    enum Unsigned64 : ulong { NONE = 0, LOW = 1, HIGH = 1UL << 63 }
+    [Serializable]
+    sealed class Values
     {
         public long signed = long.MinValue;
         public ulong unsigned = ulong.MaxValue;
@@ -40,11 +42,16 @@ internal static class PrimitiveCodecTests
     }
     sealed class Bounds : Script
     {
-        [ValueRange(long.MaxValue - 1, long.MaxValue)] public long signed = long.MaxValue;
-        [ValueRange(ulong.MaxValue - 1, ulong.MaxValue)] public ulong unsigned = ulong.MaxValue;
-        [ValueRange("0.1", "0.5")] public decimal money = 0.3m;
-        [ValueRange(9007199254740993L, 9007199254740995L)] public double precise = 9007199254740994d;
-        [ValueRange(16777217, 16777219)] public float single = 16777218f;
+        [ValueRange(long.MaxValue - 1, long.MaxValue)]
+        public long signed = long.MaxValue;
+        [ValueRange(ulong.MaxValue - 1, ulong.MaxValue)]
+        public ulong unsigned = ulong.MaxValue;
+        [ValueRange("0.1", "0.5")]
+        public decimal money = 0.3m;
+        [ValueRange(9007199254740993L, 9007199254740995L)]
+        public double precise = 9007199254740994d;
+        [ValueRange(16777217, 16777219)]
+        public float single = 16777218f;
     }
     static object? Decode(string json, Type type)
     { using JsonDocument document = JsonDocument.Parse(json); return StructuredFieldCodec.DecodeValue(document.RootElement, type, _ => throw new InvalidDataException("Unexpected reference.")); }

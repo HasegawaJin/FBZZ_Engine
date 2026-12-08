@@ -11,12 +11,19 @@ using System.Text;
 
 namespace Fbzz;
 
+/// @brief 入力サービス。Script.Input から取得する。
 public sealed class ScriptInput
 {
     internal ScriptInput(ScriptBinding owner) { m_owner = owner; }
     readonly ScriptBinding m_owner;
+    /// @brief キーが押されている間 true。
+    /// @param key 対象のキー。
     public bool GetKey(KeyCode key) => Read(key, ScriptInputValue.HELD);
+    /// @brief キーが押された瞬間に true。
+    /// @param key 対象のキー。
     public bool GetKeyDown(KeyCode key) => Read(key, ScriptInputValue.DOWN);
+    /// @brief キーが離された瞬間に true。
+    /// @param key 対象のキー。
     public bool GetKeyUp(KeyCode key) => Read(key, ScriptInputValue.UP);
     /// @brief パッドの低域・高域モーターを指定時間動かす。同じパッドへの次の要求で強さと残り時間を更新する。
     /// @param[in] lowFrequency 低域モーターの強さ（0～1）。

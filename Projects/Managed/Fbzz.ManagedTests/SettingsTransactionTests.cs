@@ -25,7 +25,8 @@ internal static class SettingsTransactionTests
         ("SettingsLedgerCompactsAndDiscardReclaimsBudget", LedgerBudget),
         ("PreparedReviewBudgetsAllTargetsAndKeepsImmutableLargeDetails", BoundedReview)
     ];
-    [Serializable] sealed class Nested
+    [Serializable]
+    sealed class Nested
     {
         public int value = 2;
         public int sibling = 3;
@@ -35,7 +36,8 @@ internal static class SettingsTransactionTests
     sealed class Candidate : Script
     {
         public Candidate() { ConstructorCalls++; }
-        [ValueRange(0, 10)] public int amount = 2;
+        [ValueRange(0, 10)]
+        public int amount = 2;
         public int coupled = 4;
         public int probe = 0;
         public int unrelated = 0;
@@ -45,7 +47,8 @@ internal static class SettingsTransactionTests
         public Nested? optional = null;
         public string large = "";
         public Vector3 position = new(1, 2, 3);
-        [ValueRange(1, 10)] public List<uint> counts = [];
+        [ValueRange(1, 10)]
+        public List<uint> counts = [];
         public GameObject[] targets = [];
         int m_cache = 99;
         protected override void Reset() { ResetCalls++; amount = 3; }

@@ -22,11 +22,16 @@ namespace Fbzz.ManagedBuildTasks;
 /// @see https://learn.microsoft.com/dotnet/api/microsoft.build.framework.ibuildengine6.getglobalproperties IBuildEngine6.GetGlobalProperties
 public sealed class ManagedReadImports : Task
 {
-    [Required] public string ProjectPath { get; set; } = "";
-    [Required] public string CacheDirectory { get; set; } = "";
-    [Output] public ITaskItem[] Imports { get; set; } = [];
-    [Output] public ITaskItem[] ImportDirectories { get; set; } = [];
-    [Output] public ITaskItem[] RecursiveImportDirectories { get; set; } = [];
+    [Required]
+    public string ProjectPath { get; set; } = "";
+    [Required]
+    public string CacheDirectory { get; set; } = "";
+    [Output]
+    public ITaskItem[] Imports { get; set; } = [];
+    [Output]
+    public ITaskItem[] ImportDirectories { get; set; } = [];
+    [Output]
+    public ITaskItem[] RecursiveImportDirectories { get; set; } = [];
 
     public override bool Execute()
     {

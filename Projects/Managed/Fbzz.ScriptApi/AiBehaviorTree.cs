@@ -156,7 +156,8 @@ public static class Bt
     /// @note Exit runs once for a started action, including its terminal result or abort. IDLE is not a valid callback result. Exceptions reach the enclosing Script callback after cleanup.
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "null_or_async_callback_throws")]
     public static BtNode Action([SynchronousCallback] Func<BtContext, BtStatus> execute,
-        [SynchronousCallback] Action<BtContext, BtExitReason>? onExit = null, string name = "Action")
+        [SynchronousCallback]
+        Action<BtContext, BtExitReason>? onExit = null, string name = "Action")
     {
         ArgumentNullException.ThrowIfNull(execute);
         ScriptCallbackSafety.RequireSynchronous(execute, nameof(execute));

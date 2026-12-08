@@ -221,7 +221,8 @@ internal static class AuthoringReferenceTests
             ("moved ambiguous GUID", "{\"settings\":{\"target\":\"target-guid\",\"targets\":[\"target-guid\"],\"list\":[null,\"target-guid\"],\"speed\":4}}", null, false),
             ("removed ambiguous duplicate", "{\"settings\":{\"target\":\"target-guid\",\"targets\":[],\"list\":[\"target-guid\"],\"speed\":4}}", null, false),
             ("explicit rebind of every ambiguous leaf", "{\"settings\":{\"target\":\"target-guid\",\"targets\":[\"target-guid\"],\"list\":[null,\"target-guid\"],\"speed\":4}}",
-                ["/settings/list/1", "/settings/target", "/settings/targets/0"], true),
+                ["/settings/list/1", "/settings/target", "/settings/targets/0"]
+                , true),
             ("unknown setting", "{\"missing\":1}", null, false),
             ("rebind path that is not a delta leaf", SETTINGS, ["/settings/missing"], false),
             ("duplicate rebind path", SETTINGS, ["/settings/target", "/settings/target"], false),

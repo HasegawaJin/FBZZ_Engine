@@ -16,8 +16,10 @@ using Microsoft.Build.Utilities;
 /// @note SDK のコードや属性コンストラクターを実行せず、コンパイル済み宣言の metadata だけを読む。
 public sealed class FbzzNormalizeSdkDocumentation : Task
 {
-    [Required] public string AssemblyPath { get; set; } = "";
-    [Required] public string DocumentationPath { get; set; } = "";
+    [Required]
+    public string AssemblyPath { get; set; } = "";
+    [Required]
+    public string DocumentationPath { get; set; } = "";
 
     public override bool Execute()
     {

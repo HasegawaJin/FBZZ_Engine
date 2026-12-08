@@ -8,26 +8,41 @@ namespace Fbzz;
 public abstract partial class Script : Component
 {
     static readonly ScriptGizmos s_gizmos = new();
+    /// @brief デバッグ用 Gizmo 描画サービス。全 Script で共有する。
     public ScriptGizmos Gizmos => s_gizmos;
+    /// @brief 時間サービス。DeltaSeconds を提供する。
     public ScriptTime Time => RequireBinding().Time;
+    /// @brief 入力サービス。キー・ボタン・軸・振動を扱う。
     public ScriptInput Input => RequireBinding().Input;
+    /// @brief Scene サービス。GameObject の生成・破棄を扱う。
     public ScriptScene Scene => RequireBinding().Scene;
+    /// @brief GameObject の検索・一括操作サービス。
     public ScriptObjects Objects => RequireBinding().Objects;
+    /// @brief 物理サービス。レイキャストなどの問い合わせを扱う。
     public ScriptPhysics Physics => RequireBinding().Physics;
+    /// @brief アプリケーション制御サービス。
     public ScriptApplication App => RequireBinding().App;
+    /// @brief セーブデータサービス。
     public ScriptSave Save => RequireBinding().Save;
+    /// @brief 設定サービス。
     public ScriptConfig Config => RequireBinding().Config;
+    /// @brief 描画設定サービス。
     public ScriptRender Render => RequireBinding().Render;
+    /// @brief ディスプレイ設定サービス。
     public ScriptDisplay Display => RequireBinding().Display;
+    /// @brief アセット参照サービス。
     public ScriptAssets Assets => RequireBinding().Assets;
     [ApiContract(Read = "subscription")]
     public ScriptCursor Cursor => RequireBinding().Cursor;
+    /// @brief この Script の GameObject に属するオーディオサービス。
     public ScriptAudio Audio => GameObject.Audio;
+    /// @brief この Script の GameObject に属する UI サービス。
     public UI UI => GameObject.UI;
     [ApiContract(Read = "subscription")]
     public ScriptJobs Jobs => RequireBinding().Jobs;
     [ApiContract(Read = "subscription", Summary = "Gets this script event service; Connect may use it to register subscriptions.")]
     public ScriptEvents Events => RequireBinding().Events;
+    /// @brief データアセットサービス。
     public ScriptDataAssets DataAssets => RequireBinding().DataAssets;
 
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Lifetime = "anchor_exact_current_scene_entity; spawned_object_has_independent_lifetime", Summary = "Instantiates one prefab root at a live anchor's world pose captured within the synchronous callback. Later anchor changes do not move the spawned object.", Failure = "missing_prefab_or_capacity_returns_null; expired_foreign_scene_anchor_or_scope_throws_before_creation")]

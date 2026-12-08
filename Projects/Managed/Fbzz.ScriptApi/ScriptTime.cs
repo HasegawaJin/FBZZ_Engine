@@ -11,6 +11,7 @@ using System.Text;
 
 namespace Fbzz;
 
+/// @brief 時間サービス。Script.Time から取得する。
 public sealed class ScriptTime
 {
     internal ScriptTime(ScriptBinding owner) { m_owner = owner; }

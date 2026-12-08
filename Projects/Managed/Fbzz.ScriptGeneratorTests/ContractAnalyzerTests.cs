@@ -205,14 +205,21 @@ internal static class ContractAnalyzerTests
             using Fbzz;
             public class Actor : Script
             {
-                [Setting] Dictionary<string,int> map = new();
-                [KeepOnReload] Action retained = () => { };
-                [Setting] readonly float fixedValue = 1;
-                [Setting, NonSerialized] float conflict;
-                [RequiredReference] public int invalidReference;
-                [ValueRange(0, 1)] public Vector3 invalidRange;
+                [Setting]
+                Dictionary<string,int> map = new();
+                [KeepOnReload]
+                Action retained = () => { };
+                [Setting]
+                readonly float fixedValue = 1;
+                [Setting, NonSerialized]
+                float conflict;
+                [RequiredReference]
+                public int invalidReference;
+                [ValueRange(0, 1)]
+                public Vector3 invalidRange;
                 public Dictionary<string,int> runtimeMap = new();
-                [NonSerialized] public Dictionary<string,int> transient = new();
+                [NonSerialized]
+                public Dictionary<string,int> transient = new();
             }
             """;
         ImmutableArray<Diagnostic> diagnostics = Analyze(Compile(source));
@@ -229,23 +236,31 @@ internal static class ContractAnalyzerTests
             using System;
             using System.Collections.Generic;
             using Fbzz;
-            [Serializable] public class Options { public float speed = 1; [Setting] int count; }
+            [Serializable]
+            public class Options { public float speed = 1; [Setting] int count; }
             public class Actor : Script
             {
                 public Options options = new();
-                [RequiredReference] public GameObject? target;
-                [RequiredReference] public GameObject[] targets = [];
-                [RequiredReference] public List<GameObject> path = [];
-                [ValueRange(0, 10)] public float[] weights = [];
+                [RequiredReference]
+                public GameObject? target;
+                [RequiredReference]
+                public GameObject[] targets = [];
+                [RequiredReference]
+                public List<GameObject> path = [];
+                [ValueRange(0, 10)]
+                public float[] weights = [];
                 public Quaternion rotation;
                 public Vector2 screen;
                 public Vector4 color;
                 public Vector2[] screenPath = [];
                 public List<Vector4> colors = [];
                 public uint mask;
-                [ValueRange(0, 10)] public List<uint> counts = [];
-                [KeepOnReload] float state;
-                [NonSerialized] public Action? runtimeCallback;
+                [ValueRange(0, 10)]
+                public List<uint> counts = [];
+                [KeepOnReload]
+                float state;
+                [NonSerialized]
+                public Action? runtimeCallback;
                 protected override void Update() { }
             }
             """;
@@ -280,13 +295,20 @@ internal static class ContractAnalyzerTests
             {
                 public sbyte signed8; public byte unsigned8; public short signed16; public ushort unsigned16;
                 public long[] signedPath = []; public List<ulong> unsignedPath = []; public char code;
-                [ValueRange(0, 100)] public int amount = 2;
-                [ValueRange(0u, uint.MaxValue)] public uint mask;
-                [ValueRange(long.MaxValue - 1, long.MaxValue)] public long signed = long.MaxValue;
-                [ValueRange(ulong.MaxValue - 1, ulong.MaxValue)] public ulong unsigned = ulong.MaxValue;
-                [ValueRange(0f, 100f)] public float single;
-                [ValueRange(1d, double.MaxValue)] public double real = 2;
-                [ValueRange("0.1", "0.5")] public decimal money = 0.3m;
+                [ValueRange(0, 100)]
+                public int amount = 2;
+                [ValueRange(0u, uint.MaxValue)]
+                public uint mask;
+                [ValueRange(long.MaxValue - 1, long.MaxValue)]
+                public long signed = long.MaxValue;
+                [ValueRange(ulong.MaxValue - 1, ulong.MaxValue)]
+                public ulong unsigned = ulong.MaxValue;
+                [ValueRange(0f, 100f)]
+                public float single;
+                [ValueRange(1d, double.MaxValue)]
+                public double real = 2;
+                [ValueRange("0.1", "0.5")]
+                public decimal money = 0.3m;
                 public Wide mode = Wide.HIGH;
             }
             """;
@@ -297,12 +319,18 @@ internal static class ContractAnalyzerTests
             using Fbzz;
             public class Bad : Script
             {
-                [ValueRange(9007199254740995L, 9007199254740993L)] public long reversed;
-                [ValueRange(ulong.MaxValue, 0UL)] public ulong unsigned;
-                [ValueRange("0.5", "0.1")] public decimal reversedMoney;
-                [ValueRange(0, 1)] public decimal binaryBounds;
-                [ValueRange("oops", "2")] public decimal malformed;
-                [ValueRange(double.NaN, 2d)] public double nonfinite;
+                [ValueRange(9007199254740995L, 9007199254740993L)]
+                public long reversed;
+                [ValueRange(ulong.MaxValue, 0UL)]
+                public ulong unsigned;
+                [ValueRange("0.5", "0.1")]
+                public decimal reversedMoney;
+                [ValueRange(0, 1)]
+                public decimal binaryBounds;
+                [ValueRange("oops", "2")]
+                public decimal malformed;
+                [ValueRange(double.NaN, 2d)]
+                public double nonfinite;
             }
             """;
         ImmutableArray<Diagnostic> diagnostics = Analyze(Compile(invalid)).Where(value => value.Id == "FBZZ2007").ToImmutableArray();
@@ -339,12 +367,18 @@ internal static class ContractAnalyzerTests
     {
         const string source = """
             using Fbzz;
-            [RequireComponent(typeof(Camera))] [ExecutionOrder(-100)] public abstract class ValidBase : Script { }
+            [RequireComponent(typeof(Camera))]
+            [ExecutionOrder(-100)]
+            public abstract class ValidBase : Script { }
             public abstract class PeerBase : Script { }
-            [RequireComponent(typeof(PeerBase))] public class Valid : ValidBase { }
-            [RequireComponent(typeof(string))] public class WrongType : Script { }
-            [RequireComponent] public class Empty : Script { }
-            [ExecutionOrder(2)] public class WrongOwner : DataAsset { }
+            [RequireComponent(typeof(PeerBase))]
+            public class Valid : ValidBase { }
+            [RequireComponent(typeof(string))]
+            public class WrongType : Script { }
+            [RequireComponent]
+            public class Empty : Script { }
+            [ExecutionOrder(2)]
+            public class WrongOwner : DataAsset { }
             """;
         Compilation compilation = Compile(source);
         Check(!compilation.GetDiagnostics().Any(value => value.Severity == DiagnosticSeverity.Error), "The attribute probe must compile as ordinary C#.");
@@ -364,11 +398,16 @@ internal static class ContractAnalyzerTests
             {
                 public int amount;
                 int cache;
-                [EditorAction("valid")] void Valid() { amount *= 2; }
-                [EditorAction("bad")] void Bad() { amount = cache; File.WriteAllText("bad", "bad"); }
-                [EditorAction("async")] async void Async() { await Task.Yield(); }
-                [EditorAction("args")] void Args(int value) { }
-                [EditorAction("static")] static void Static() { }
+                [EditorAction("valid")]
+                void Valid() { amount *= 2; }
+                [EditorAction("bad")]
+                void Bad() { amount = cache; File.WriteAllText("bad", "bad"); }
+                [EditorAction("async")]
+                async void Async() { await Task.Yield(); }
+                [EditorAction("args")]
+                void Args(int value) { }
+                [EditorAction("static")]
+                static void Static() { }
             }
             """;
         Compilation compilation = Compile(source);

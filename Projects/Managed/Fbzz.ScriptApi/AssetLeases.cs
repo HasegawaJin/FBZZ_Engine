@@ -19,14 +19,22 @@ public readonly struct AssetLoadStatus
         State = state; Error = error; PublishedRevision = publishedRevision; UpdateFailed = updateFailed;
         ResidentQuality = residentQuality; DesiredQuality = desiredQuality; ResidentBytes = residentBytes; Diagnostic = diagnostic;
     }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public AssetLoadState State { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public AssetLoadError Error { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public uint PublishedRevision { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public bool UpdateFailed { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public int ResidentQuality { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public int DesiredQuality { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Units = "bytes")] public ulong ResidentBytes { get; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public string Diagnostic { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public AssetLoadState State { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public AssetLoadError Error { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public uint PublishedRevision { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public bool UpdateFailed { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public int ResidentQuality { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public int DesiredQuality { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Units = "bytes")]
+    public ulong ResidentBytes { get; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public string Diagnostic { get; }
 }
 /// @note 非保存handle。disable/fault/requirementsBlocked/destroy/reloadでnative解放とmanaged失効を行う。completion callbackは持たない。
 public sealed class AssetLease : IDisposable
@@ -47,8 +55,10 @@ public sealed class AssetLease : IDisposable
     public bool IsReleased => m_released || !m_owner.Active;
     [ApiContract(RunModes = new[] { "Play" }, Read = "read", Failure = "released_or_retired_returns_none; malformed_reply_or_wrong_scope_throws", Summary = "Reads the actual async lease. UpdateFailed can coexist with READY while the previously published asset remains usable.")]
     public AssetLoadStatus Status => IsReleased ? new(AssetLoadState.NONE, AssetLoadError.NONE, 0, false, 0, 0, 0, "released") : ParseStatus(Call(AssetsSelector.GET_LEASE_STATUS));
-    [ApiContract(RunModes = new[] { "Play" }, Read = "read")] public bool IsReady => !IsReleased && Status.State == AssetLoadState.READY;
-    [ApiContract(RunModes = new[] { "Play" }, Read = "read")] public bool IsFailed => !IsReleased && Status.State == AssetLoadState.FAILED;
+    [ApiContract(RunModes = new[] { "Play" }, Read = "read")]
+    public bool IsReady => !IsReleased && Status.State == AssetLoadState.READY;
+    [ApiContract(RunModes = new[] { "Play" }, Read = "read")]
+    public bool IsFailed => !IsReleased && Status.State == AssetLoadState.FAILED;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Failure = "released_returns_false; wrong_scope_throws")]
     public bool Retry() => !IsReleased && Call(AssetsSelector.RETRY_LEASE).Flag;
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", ParameterUnits = new[] { "quality=quality_0_to_255" }, Failure = "released_or_invalid_quality_throws_without_changes")]

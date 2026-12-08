@@ -8,8 +8,10 @@ using Fbzz;
 
 namespace ManagedFixtures;
 
-[Flags] public enum PrimitiveWideOptions : ulong { NONE = 0, LOW = 1, HIGH = 1UL << 63 }
-[Serializable] public sealed class PrimitiveValues
+[Flags]
+public enum PrimitiveWideOptions : ulong { NONE = 0, LOW = 1, HIGH = 1UL << 63 }
+[Serializable]
+public sealed class PrimitiveValues
 {
     public long signed = long.MinValue;
     public ulong unsigned = ulong.MaxValue;
@@ -32,5 +34,6 @@ public class PrimitiveSettingsComponent : Script
     public long[] signedPath = [long.MinValue, long.MaxValue];
     public List<ulong> unsignedPath = [0, ulong.MaxValue];
     public List<PrimitiveValues> groups = [new()];
-    [ValueRange(0, 100)] public float single = 1f;
+    [ValueRange(0, 100)]
+    public float single = 1f;
 }

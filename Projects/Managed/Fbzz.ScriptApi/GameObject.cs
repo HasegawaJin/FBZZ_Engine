@@ -19,14 +19,18 @@ public sealed partial class GameObject
     internal ulong ObjectId { get; }
     internal ulong SceneLifetime { get; }
     internal string Guid { get; }
+    /// @brief この GameObject の Transform。
     public Transform Transform { get; }
     UI? m_ui;
     ScriptAudio? m_audio;
     Dictionary<uint, Component>? m_nativeComponents;
     /// @note この所有者を対象に UI サービスを照会する。個々の widget の寿命は型付き Component で扱う。
     public UI UI => m_ui ??= new UI(this);
+    /// @brief この GameObject を対象にしたオーディオサービス。
     public ScriptAudio Audio => m_audio ??= new ScriptAudio(this);
+    /// @brief GameObject の名前。現在の callback の scope で Engine から読み出す。
     public string Name => ScriptApiRuntime.RequireScope().Bridge.GetObjectName(ScriptApiRuntime.RequireScope(), ObjectId);
+    /// @brief この GameObject が現在の Scene で有効なら true。破棄済み・失効した参照は false。
     [ApiContract(Failure = "false_for_unresolved_or_expired_identity; invalid_callback_scope_throws")]
     public bool IsAlive
    {

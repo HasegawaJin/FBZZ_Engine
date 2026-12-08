@@ -12,7 +12,8 @@ namespace ManagedFixtures;
 public sealed class InspectorPresentationSettings
 {
     public Vector2 point = new(1, 2);
-    [Setting(Visible = false)] public int generatedValue = 23;
+    [Setting(Visible = false)]
+    public int generatedValue = 23;
 }
 
 public sealed class InspectorPresentationComponent : Script
@@ -22,13 +23,19 @@ public sealed class InspectorPresentationComponent : Script
     public ComponentRef<Component> component;
     public GameObject[] targets = [];
     public InspectorPresentationSettings nested = new();
-    [Setting(Visible = false)] public int hiddenValue = 17;
-    [NonSerialized, KeepOnReload] public int[] observedCounts = [1, 2];
-    [NonSerialized] public List<GameObject> observedTargets = [];
-    [NonSerialized] public InspectorPresentationSettings observedNested = new();
-    [NonSerialized] public InspectorPresentationSettings observedNull;
+    [Setting(Visible = false)]
+    public int hiddenValue = 17;
+    [NonSerialized, KeepOnReload]
+    public int[] observedCounts = [1, 2];
+    [NonSerialized]
+    public List<GameObject> observedTargets = [];
+    [NonSerialized]
+    public InspectorPresentationSettings observedNested = new();
+    [NonSerialized]
+    public InspectorPresentationSettings observedNull;
     public readonly string status = "idle";
-    [Setting(Label = "Authored Gain")] private float m_authoredGain = 1.5f;
+    [Setting(Label = "Authored Gain")]
+    private float m_authoredGain = 1.5f;
     private Vector3 m_cachedDirection = Vector3.FORWARD;
     private object m_unsupportedCache = new();
     public static int getterReads;

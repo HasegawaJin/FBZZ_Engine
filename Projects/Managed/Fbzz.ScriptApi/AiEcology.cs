@@ -8,7 +8,8 @@ using System.Text.Json.Serialization;
 namespace Fbzz.AI;
 
 public enum AiEcologyTier { PRODUCER, PRIMARY_CONSUMER, SMALL_PREDATOR, APEX_PREDATOR, SCAVENGER }
-[Flags] public enum AiEcologyFoodTags : ulong { NONE = 0, PLANKTON = 1, PLANT = 2, GRAZER = 4, PREDATOR = 8, CARRION = 16, CUSTOM_0 = 32, CUSTOM_1 = 64 }
+[Flags]
+public enum AiEcologyFoodTags : ulong { NONE = 0, PLANKTON = 1, PLANT = 2, GRAZER = 4, PREDATOR = 8, CARRION = 16, CUSTOM_0 = 32, CUSTOM_1 = 64 }
 public enum AiEcologySlotState { FREE, ALIVE, DORMANT, CORPSE, PENDING_SPAWN }
 public enum AiEcologyIntent { WANDER, CHASE, FLEE, HOLD }
 public enum AiEcologyEventKind { HUNT_STARTED, HUNT_FAILED, ESCAPED, CONSUMED, DIED, RESOURCE, SPAWN_REQUESTED, BORN, SPAWN_CANCELLED, DESPAWNED }

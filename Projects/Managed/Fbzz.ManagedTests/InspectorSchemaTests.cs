@@ -27,7 +27,8 @@ internal static class InspectorSchemaTests
     ];
 
     enum Mode { NEGATIVE = -3, ZERO = 0, SPARSE = 12 }
-    [Flags] enum Options { NONE = 0, FIRST = 1, FOURTH = 8, HIGH = int.MinValue }
+    [Flags]
+    enum Options { NONE = 0, FIRST = 1, FOURTH = 8, HIGH = int.MinValue }
     sealed class Settings : Script
     {
         public Mode mode = Mode.ZERO;
@@ -36,16 +37,20 @@ internal static class InspectorSchemaTests
         public Options[] optionArray = [];
         public uint mask = uint.MaxValue;
         public GameObject[] targets = [];
-        [ValueRange(0, 10)] public List<uint> counts = [];
+        [ValueRange(0, 10)]
+        public List<uint> counts = [];
     }
-    [Serializable] sealed class Nested
+    [Serializable]
+    sealed class Nested
     {
         [Setting(Label = "速度", Help = "秒速", Group = "移動", Unit = "m/s", Visible = false)]
-        [ValueRange(1, 5)] public float speed = 2;
+        [ValueRange(1, 5)]
+        public float speed = 2;
         public Mode mode = Mode.NEGATIVE;
         public Options options = Options.FIRST | Options.FOURTH;
     }
-    [Serializable] struct ValueSettings { public float speed; }
+    [Serializable]
+    struct ValueSettings { public float speed; }
 
     static ScriptFieldDescriptor Field(string name)
     {
@@ -114,7 +119,8 @@ internal static class InspectorSchemaTests
         Program.Check(((ValueSettings)StructuredFieldCodec.Decode(value, typeof(ValueSettings), _ => throw new InvalidDataException())!).speed == 3,
             "A value-type setting must restore as a value, preserving its nonnull contract.");
     }
-    [Serializable] sealed class AuthoringSettings
+    [Serializable]
+    sealed class AuthoringSettings
     {
         public Vector2 point = new(1.25f, -2);
         public Vector4 color = new(0.25f, 1, 2, 0.5f);
@@ -168,11 +174,13 @@ internal static class InspectorSchemaTests
             "Changing exact token order must change snapshot revision even when all saved GUIDs remain identical.");
     }
     enum Wide : ulong { HIGH = ulong.MaxValue }
-    [Serializable] sealed class ConstructorProbe
+    [Serializable]
+    sealed class ConstructorProbe
     {
         internal static int Calls;
         public ConstructorProbe() { Calls++; throw new InvalidOperationException("Schema must never construct this helper."); }
-        [ValueRange(1, 5)] public int count = 3;
+        [ValueRange(1, 5)]
+        public int count = 3;
         public ConstructorProbe? next = null;
     }
     /// @brief Discovery is inert.

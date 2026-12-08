@@ -90,7 +90,8 @@ internal static class DataAssetDocumentTests
             && runtime.ReadPreparedDataAssetBytes(1, id, 0, 64, out _, out _).Status == BridgeStatus.STALE_GENERATION,
             "Retirement closes owned documents/snapshots and invalidates old handles without pinning the collectible type graph.");
     }
-    [Serializable] public sealed class SceneCarrier { public ComponentRef<Camera> camera = default; }
+    [Serializable]
+    public sealed class SceneCarrier { public ComponentRef<Camera> camera = default; }
     /// @brief Nested scene-bound refs require an actionable asset portability diagnostic, not unresolved-null persistence.
     static void PortableSchema()
     {

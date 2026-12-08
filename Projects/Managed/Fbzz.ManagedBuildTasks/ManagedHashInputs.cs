@@ -16,9 +16,11 @@ namespace Fbzz.ManagedBuildTasks;
 /// @see https://learn.microsoft.com/dotnet/api/system.security.cryptography.sha256.hashdata SHA256.HashData(Stream)
 public sealed class ManagedHashInputs : Task
 {
-    [Required] public ITaskItem[] Files { get; set; } = [];
+    [Required]
+    public ITaskItem[] Files { get; set; } = [];
     public ITaskItem[] Expected { get; set; } = [];
-    [Output] public ITaskItem[] Items { get; set; } = [];
+    [Output]
+    public ITaskItem[] Items { get; set; } = [];
 
     public override bool Execute()
     {

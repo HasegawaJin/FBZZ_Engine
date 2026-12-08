@@ -340,7 +340,8 @@ internal static class CompletionContractsTests
     [Serializable]
     class SavedBase
     {
-        [Setting, FieldKey("baseSetting")] float m_baseSetting = 2f;
+        [Setting, FieldKey("baseSetting")]
+        float m_baseSetting = 2f;
         public int value = 7;
         public float ReadBaseSetting() => m_baseSetting;
     }

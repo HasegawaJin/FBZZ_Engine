@@ -25,7 +25,8 @@ internal static class SettingsCapacityTests
         ("SettingsCapacityLaterLeafAndSpilledHistoryUndoWithoutLoss", Transactions),
         ("SettingsSnapshotStorageCleanupAndCollectibleTypes", StorageAndTypes)
     ];
-    [Serializable] sealed class Large
+    [Serializable]
+    sealed class Large
     {
         public int[] values = Enumerable.Range(0, 40001).ToArray();
         public List<int> list = Enumerable.Range(0, 40001).ToList();

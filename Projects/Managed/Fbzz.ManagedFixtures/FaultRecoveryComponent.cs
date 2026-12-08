@@ -10,7 +10,8 @@ namespace ManagedFixtures;
 
 public sealed class FaultRecoveryComponent : Script
 {
-    [RequiredReference] public GameObject target;
+    [RequiredReference]
+    public GameObject target;
     public int failPhase;
     public bool longMessage;
     public bool invalidMessage;

@@ -94,7 +94,8 @@ public sealed class CompletionComponent : CompletionCacheBase
         actionCoupled = actionValue + 1;
         if (failAction) throw new InvalidOperationException("Intentional editor action failure.");
     }
-    [FieldKey("array/~values")] public int[] observationArray = [];
+    [FieldKey("array/~values")]
+    public int[] observationArray = [];
     public int shadowedCache = 7;
     public CompletionSettings settings = new();
     public Quaternion rotation = Quaternion.IDENTITY;
@@ -118,7 +119,8 @@ public sealed class CompletionComponent : CompletionCacheBase
     public int cacheChecks;
     public int cacheFailures;
     public bool cacheScriptExpired;
-    [KeepOnReload] float m_elapsed;
+    [KeepOnReload]
+    float m_elapsed;
     float m_transient;
     GameObject m_target;
     Transform m_targetTransform;

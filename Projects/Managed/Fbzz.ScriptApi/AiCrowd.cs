@@ -9,8 +9,10 @@ namespace Fbzz.AI;
 
 public enum AiCrowdIntent : uint { WANDER, SEEK, ARRIVE, PURSUE, FLEE, HOLD, EXTERNAL }
 public enum AiCrowdMode : uint { CRUISE, FLEE, PURSUE, ARRIVE, HOLD }
-[Flags] public enum AiCrowdFlags : uint { NONE = 0, ACTIVE = 1, REQUEST_DECISION = 2, OVERRIDE_STEERING = 4 }
-[Flags] public enum AiCrowdEvents : uint { NONE = 0, MODE_CHANGED = 1, THREAT_ENTERED = 2, THREAT_LEFT = 4, ARRIVED = 8, CONSTRAINED = 16, RECOVERED = 32 }
+[Flags]
+public enum AiCrowdFlags : uint { NONE = 0, ACTIVE = 1, REQUEST_DECISION = 2, OVERRIDE_STEERING = 4 }
+[Flags]
+public enum AiCrowdEvents : uint { NONE = 0, MODE_CHANGED = 1, THREAT_ENTERED = 2, THREAT_LEFT = 4, ARRIVED = 8, CONSTRAINED = 16, RECOVERED = 32 }
 
 /// @note Distances are world meters, intervals seconds and velocities meters per second; one crowd has one habitat.
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -134,17 +136,28 @@ public sealed class AiCrowd
         for (int index = 0; index < agentCount; index++) m_agents[index] = AiCrowdAgent.Create(default, seed: (uint)index + 1);
     }
 
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public int Count => m_agents.Length;
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public int ProfileCount => m_profiles.Length;
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public int ThreatCount => m_threatCount;
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public int ObstacleCount => m_obstacleCount;
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Write = "any")] public AiCrowdSettings Settings { get => m_settings; set { RequireIdle(); m_settings = value; } }
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")] public AiCrowdStats Stats => m_stats;
-    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Lifetime = "borrowed_until_next_successful_Step")] public ReadOnlySpan<AiCrowdAgent> Snapshot => m_agents;
-    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")] public AiCrowdAgent GetAgent(int index) => m_agents[Slot(index, Count)];
-    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")] public void SetAgent(int index, AiCrowdAgent agent) { RequireIdle(); m_agents[Slot(index, Count)] = agent; }
-    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")] public AiCrowdProfile GetProfile(int index) => m_profiles[Slot(index, ProfileCount)];
-    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")] public void SetProfile(int index, AiCrowdProfile profile) { RequireIdle(); m_profiles[Slot(index, ProfileCount)] = profile; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public int Count => m_agents.Length;
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public int ProfileCount => m_profiles.Length;
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public int ThreatCount => m_threatCount;
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public int ObstacleCount => m_obstacleCount;
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Write = "any")]
+    public AiCrowdSettings Settings { get => m_settings; set { RequireIdle(); m_settings = value; } }
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
+    public AiCrowdStats Stats => m_stats;
+    [ApiContract(Purity = ApiPurity.MANAGED, Read = "any", Lifetime = "borrowed_until_next_successful_Step")]
+    public ReadOnlySpan<AiCrowdAgent> Snapshot => m_agents;
+    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")]
+    public AiCrowdAgent GetAgent(int index) => m_agents[Slot(index, Count)];
+    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")]
+    public void SetAgent(int index, AiCrowdAgent agent) { RequireIdle(); m_agents[Slot(index, Count)] = agent; }
+    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")]
+    public AiCrowdProfile GetProfile(int index) => m_profiles[Slot(index, ProfileCount)];
+    [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "ArgumentOutOfRangeException_for_invalid_slot")]
+    public void SetProfile(int index, AiCrowdProfile profile) { RequireIdle(); m_profiles[Slot(index, ProfileCount)] = profile; }
 
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "false_over_64_without_changes")]
     public bool SetThreats(ReadOnlySpan<AiCrowdThreat> threats)

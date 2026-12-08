@@ -14,10 +14,15 @@ namespace Fbzz;
 [AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]
 public sealed class SettingAttribute : Attribute
 {
+    /// @brief Inspector に表示する名前。
     public string? Label { get; set; }
+    /// @brief Inspector に表示する説明。
     public string? Help { get; set; }
+    /// @brief Inspector で同じ見出しにまとめるグループ名。
     public string? Group { get; set; }
+    /// @brief 値の単位の表示。
     public string? Unit { get; set; }
+    /// @brief Inspector に表示するか。既定は true。
     public bool Visible { get; set; } = true;
 }
 
@@ -26,7 +31,10 @@ public sealed class SettingAttribute : Attribute
 [AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]
 public sealed class FieldKeyAttribute : Attribute
 {
+    /// @brief 保存キーを指定する。
+    /// @param key 保存に使うキー。
     public FieldKeyAttribute(string key) { Key = key; }
+    /// @brief 保存キー。
     public string Key { get; }
 }
 
@@ -35,7 +43,10 @@ public sealed class FieldKeyAttribute : Attribute
 [AttributeUsage(AttributeTargets.Field, AllowMultiple = true, Inherited = false)]
 public sealed class PreviousFieldKeyAttribute : Attribute
 {
+    /// @brief 改名前の保存キーを指定する。
+    /// @param key 以前の保存キー。
     public PreviousFieldKeyAttribute(string key) { Key = key; }
+    /// @brief 改名前の保存キー。
     public string Key { get; }
 }
 
@@ -51,7 +62,10 @@ public sealed class ExecuteAlwaysAttribute : Attribute { }
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class RequireComponentAttribute : Attribute
 {
+    /// @brief 必要な型を指定する。
+    /// @param types 同じ GameObject に必要な型。
     public RequireComponentAttribute(params Type[] types) { Types = types; }
+    /// @brief 必要な型の一覧。
     public Type[] Types { get; }
 }
 
@@ -59,7 +73,10 @@ public sealed class RequireComponentAttribute : Attribute
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
 public sealed class ExecutionOrderAttribute : Attribute
 {
+    /// @brief 配送順を指定する。
+    /// @param order 小さい値ほど先に配送する。
     public ExecutionOrderAttribute(int order) { Order = order; }
+    /// @brief 配送順。
     public int Order { get; }
 }
 
@@ -67,8 +84,13 @@ public sealed class ExecutionOrderAttribute : Attribute
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
 public sealed class EditorActionAttribute : Attribute
 {
+    /// @brief Editor から呼べる action を宣言する。
+    /// @param key action の識別キー。
+    /// @param label 表示名。null なら既定の表示。
     public EditorActionAttribute(string key, string? label = null) { Key = key; Label = label; }
+    /// @brief action の識別キー。
     public string Key { get; }
+    /// @brief action の表示名。
     public string? Label { get; }
 }
 
@@ -76,15 +98,35 @@ public sealed class EditorActionAttribute : Attribute
 [AttributeUsage(AttributeTargets.Field, AllowMultiple = false, Inherited = false)]
 public sealed class ValueRangeAttribute : Attribute
 {
+    /// @brief float の許容範囲を指定する。
+    /// @param minimum 最小値。
+    /// @param maximum 最大値。
     public ValueRangeAttribute(float minimum, float maximum) { Minimum = minimum; Maximum = maximum; }
+    /// @brief double の許容範囲を指定する。
+    /// @param minimum 最小値。
+    /// @param maximum 最大値。
     public ValueRangeAttribute(double minimum, double maximum) { Minimum = minimum; Maximum = maximum; }
+    /// @brief int の許容範囲を指定する。
+    /// @param minimum 最小値。
+    /// @param maximum 最大値。
     public ValueRangeAttribute(int minimum, int maximum) { Minimum = minimum; Maximum = maximum; }
+    /// @brief uint の許容範囲を指定する。
+    /// @param minimum 最小値。
+    /// @param maximum 最大値。
     public ValueRangeAttribute(uint minimum, uint maximum) { Minimum = minimum; Maximum = maximum; }
+    /// @brief long の許容範囲を指定する。
+    /// @param minimum 最小値。
+    /// @param maximum 最大値。
     public ValueRangeAttribute(long minimum, long maximum) { Minimum = minimum; Maximum = maximum; }
+    /// @brief ulong の許容範囲を指定する。
+    /// @param minimum 最小値。
+    /// @param maximum 最大値。
     public ValueRangeAttribute(ulong minimum, ulong maximum) { Minimum = minimum; Maximum = maximum; }
     /// @note Decimal bounds use invariant strings because decimal is not a C# attribute argument type.
     public ValueRangeAttribute(string minimum, string maximum) { Minimum = minimum; Maximum = maximum; }
+    /// @brief 許容する最小値。
     public object Minimum { get; }
+    /// @brief 許容する最大値。
     public object Maximum { get; }
 }
 
@@ -97,10 +139,19 @@ public sealed class RequiredReferenceAttribute : Attribute { }
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
 public sealed class ScriptSourceAttribute : Attribute
 {
+    /// @brief 型と宣言元の対応を記録する。
+    /// @param clrName CLR 型名。
+    /// @param sourcePath 宣言元のソースパス。
+    /// @param line 宣言の行番号。
+    /// @param contentHash ソース内容のハッシュ。
     public ScriptSourceAttribute(string clrName, string sourcePath, int line, string contentHash)
     { ClrName = clrName; SourcePath = sourcePath; Line = line; ContentHash = contentHash; }
+    /// @brief CLR 型名。
     public string ClrName { get; }
+    /// @brief 宣言元のソースパス。
     public string SourcePath { get; }
+    /// @brief 宣言の行番号。
     public int Line { get; }
+    /// @brief ソース内容のハッシュ。
     public string ContentHash { get; }
 }

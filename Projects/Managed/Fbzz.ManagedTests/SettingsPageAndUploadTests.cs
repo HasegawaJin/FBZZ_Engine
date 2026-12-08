@@ -27,7 +27,8 @@ internal static class SettingsPageAndUploadTests
         ("SettingsAdoptionSurvivesSourceReleaseAndOwnsIndependentCheckedUndo", AdoptionImport),
         ("SettingsReconnectPathsHaveNoTotalArrayCutoff", ReconnectPaths)
     ];
-    [Serializable] sealed class Node { public Node? next = null; public int value = 7; }
+    [Serializable]
+    sealed class Node { public Node? next = null; public int value = 7; }
     sealed class Actor : Script
     {
         public int[] values = Enumerable.Range(0, 40001).ToArray();
@@ -246,7 +247,8 @@ internal static class SettingsPageAndUploadTests
     {
         using World world = new();
         using SettingsAdoptionCapture capture = SettingsAdoptionCapture.Capture(world.Record.Type, world.Value,
-            ["/values/40000", "/text"], new(ResidentBytes: 65536));
+            ["/values/40000", "/text"]
+            , new(ResidentBytes: 65536));
         Program.Check(capture.ResidentBytes <= 65536 && capture.StorageBytes > 1024 * 1024 && capture.Leaves.Single(leaf => leaf.Path == "/text").Value.IsSpooled,
             "Selected adoption values have an aggregate resident budget and spill large data without rejecting its total size.");
         long residentBytes = capture.ResidentBytes;

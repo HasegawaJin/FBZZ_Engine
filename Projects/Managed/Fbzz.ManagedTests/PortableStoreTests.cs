@@ -12,7 +12,8 @@ using Fbzz.ManagedHost;
 namespace Fbzz.ManagedTests;
 internal static class PortableStoreTests
 {
-    [Serializable] sealed class Profile
+    [Serializable]
+    sealed class Profile
     {
         public int coins;
         public List<int> scores = [];
@@ -21,7 +22,8 @@ internal static class PortableStoreTests
         public int ExplosiveGetter => throw new InvalidOperationException("Saved getter must never run.");
         public Profile() { ConstructorCalls++; }
     }
-    [Serializable] sealed class SceneBound { public GameObject? owner = default; }
+    [Serializable]
+    sealed class SceneBound { public GameObject? owner = default; }
     static int ConstructorCalls;
     /// @brief Portable 保存値の large graph・資産 GUID・passive 復元・失敗 defaults 保護。
     internal static void Run()

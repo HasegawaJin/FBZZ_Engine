@@ -14,7 +14,8 @@ public sealed class FaultInspectionSettings
     public static int constructorCalls;
     public static int getterCalls;
     public int constructorSnapshot;
-    [FieldKey("$version")] public int version = 23;
+    [FieldKey("$version")]
+    public int version = 23;
     public string label = "before";
     public List<float> weights = [1f, 2f];
     public Quaternion[] rotations = [Quaternion.IDENTITY];

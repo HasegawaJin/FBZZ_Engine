@@ -11,7 +11,8 @@ namespace ManagedFixtures;
 
 public sealed class AuthoringTransactionComponent : Script
 {
-    [ValueRange(0, 10)] public int amount = 2;
+    [ValueRange(0, 10)]
+    public int amount = 2;
     public int coupled = 4;
     public GameObject? target = null;
     public bool touchEngine = false;

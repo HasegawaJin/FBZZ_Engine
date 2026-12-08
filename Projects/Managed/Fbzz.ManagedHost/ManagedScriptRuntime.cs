@@ -353,7 +353,8 @@ public sealed partial class ManagedScriptRuntime : IDisposable, IScriptComponent
         return matches;
     }
     bool MatchesComponent(ScriptExecutionScope scope, GameObject target, ulong id, HashSet<ScriptTypeDescriptor> types,
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ScriptInstance? value)
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)]
+        out ScriptInstance? value)
         => TryInstance(scope.Generation, id, out value) && value.Binding.Active
             && value.Binding.GameObject.ObjectId == target.ObjectId && value.Binding.GameObject.SceneLifetime == scope.SceneLifetime
             && types.Contains(value.Type);

@@ -136,26 +136,39 @@ public static class GeneratorTests
             using Fbzz;
             internal enum Mode { Idle }
             internal enum WideMode : long { Idle }
-             [Serializable] internal class Values { public float speed = 2f; }
-             [Serializable] internal class NeedsArgument { public NeedsArgument(int value) {} }
-             [Serializable] internal class SavedScript : Script {}
-             [Serializable] internal class DictionaryValue : Dictionary<string, int> {}
-             [Serializable] internal class ListValue : List<float> {}
-             [Serializable] internal class FrameworkBasedValue : EventArgs {}
-             [Serializable] internal class ReservedTokenValue { [FieldKey("$go")] public string text = "source-object"; }
-             [Serializable] internal class ReservedPreviousTokenValue { [PreviousFieldKey("$go")] public string text = "source-object"; }
-             [Serializable] internal class SavedBase { [Setting] private float configured = 2f; public float Read() => configured; }
-             [Serializable] internal class SavedDerived : SavedBase { public int child = 3; }
-             [Serializable] internal struct SavedValue { public int count; }
+             [Serializable]
+             internal class Values { public float speed = 2f; }
+             [Serializable]
+             internal class NeedsArgument { public NeedsArgument(int value) {} }
+             [Serializable]
+             internal class SavedScript : Script {}
+             [Serializable]
+             internal class DictionaryValue : Dictionary<string, int> {}
+             [Serializable]
+             internal class ListValue : List<float> {}
+             [Serializable]
+             internal class FrameworkBasedValue : EventArgs {}
+             [Serializable]
+             internal class ReservedTokenValue { [FieldKey("$go")] public string text = "source-object"; }
+             [Serializable]
+             internal class ReservedPreviousTokenValue { [PreviousFieldKey("$go")] public string text = "source-object"; }
+             [Serializable]
+             internal class SavedBase { [Setting] private float configured = 2f; public float Read() => configured; }
+             [Serializable]
+             internal class SavedDerived : SavedBase { public int child = 3; }
+             [Serializable]
+             internal struct SavedValue { public int count; }
             internal class Actor : Script
             {
                 public GameObject target;
-                [Setting] private GameObject configured;
+                [Setting]
+                private GameObject configured;
                 public float speed;
                 public int[] counts;
                 public Mode mode;
                 private GameObject runtime;
-                [NonSerialized] public GameObject transient;
+                [NonSerialized]
+                public GameObject transient;
                 private readonly GameObject fixedReference;
                 private static float shared;
                 public object unsupported;

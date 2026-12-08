@@ -13,8 +13,10 @@ namespace Fbzz;
 
 internal static class ScriptApiRuntime
 {
-    [ThreadStatic] internal static ScriptExecutionScope? Current;
-    [ThreadStatic] static ulong s_lastScopeIdentity;
+    [ThreadStatic]
+    internal static ScriptExecutionScope? Current;
+    [ThreadStatic]
+    static ulong s_lastScopeIdentity;
     /// @note The per-thread identity is never reset, reused or silently wrapped, including after generation reload.
     internal static ulong NextScopeIdentity()
     {

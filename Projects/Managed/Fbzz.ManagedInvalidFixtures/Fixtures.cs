@@ -15,5 +15,6 @@ class LifecycleComponent : Script
 /// @note constructor は正常。旧世代の awakeCount=1 を復元すると候補の設定契約に違反する。
 class CompletionComponent : Script
 {
-    [ValueRange(0, 0)] public int awakeCount = 0;
+    [ValueRange(0, 0)]
+    public int awakeCount = 0;
 }

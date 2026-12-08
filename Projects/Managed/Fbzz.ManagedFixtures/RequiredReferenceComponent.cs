@@ -11,16 +11,21 @@ namespace ManagedFixtures;
 [Serializable]
 public sealed class RequiredReferenceSettings
 {
-    [RequiredReference] public GameObject target;
-    [RequiredReference] public GameObject[] targets = [];
-    [RequiredReference] public List<GameObject> list = [];
-    [ValueRange(0f, 10f)] public float speed = 1f;
+    [RequiredReference]
+    public GameObject target;
+    [RequiredReference]
+    public GameObject[] targets = [];
+    [RequiredReference]
+    public List<GameObject> list = [];
+    [ValueRange(0f, 10f)]
+    public float speed = 1f;
 }
 
 [Serializable]
 public struct RequiredReferenceLeaf
 {
-    [RequiredReference] public GameObject target;
+    [RequiredReference]
+    public GameObject target;
 }
 
 [Serializable]
@@ -33,7 +38,8 @@ public sealed class RequiredReferenceComponent : Script
 {
     public RequiredReferenceSettings settings = new();
     public RequiredReferenceBranch[] branches = [];
-    [RequiredReference] public List<GameObject> requiredList = [];
+    [RequiredReference]
+    public List<GameObject> requiredList = [];
     public GameObject optional;
     public List<GameObject> optionalList = [];
     public bool clearTargetInAwake;
