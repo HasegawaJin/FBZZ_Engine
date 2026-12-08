@@ -35,6 +35,9 @@ namespace fbzz::physics
 
         /// @brief スケールを含むワールド変換で再構築する (Static 初期化時に明示的に呼ぶ)。
         /// @note Transform が変わっていなければ内部で再構築をスキップする。
+        /// @param[in] worldPosition ワールド位置 [m]。
+        /// @param[in] worldRotation ワールド姿勢。
+        /// @param[in] worldScale 軸別スケール。
         FBZZ_PHYSICS_API void UpdateWithScale(const math::Vector3&    worldPosition,
                              const math::Quaternion& worldRotation,
                              const math::Vector3&    worldScale);
@@ -52,6 +55,10 @@ namespace fbzz::physics
         math::Quaternion m_lastRot; ///< BVH に最後に反映したワールド姿勢。
         math::Vector3    m_lastScale = {1.0f, 1.0f, 1.0f}; ///< BVH に最後に反映した軸別スケール。
 
+        /// @brief 局所頂点を変換して BVH を一から構築し直す。
+        /// @param[in] worldPosition ワールド位置 [m]。
+        /// @param[in] worldRotation ワールド姿勢。
+        /// @param[in] worldScale 軸別スケール。
         FBZZ_PHYSICS_API void RebuildBVH(const math::Vector3&    worldPosition,
                         const math::Quaternion& worldRotation,
                         const math::Vector3&    worldScale);
@@ -61,4 +68,4 @@ namespace fbzz::physics
         FBZZ_PHYSICS_API void RefitTransform(const math::Vector3& pos, const math::Quaternion& rot);
     };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

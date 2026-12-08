@@ -15,19 +15,25 @@ class ExternalCallbackScope final {
 public:
     using Handler = bool (*)(void*);
 
+    /// @param[in] handler 外部コールバックの直前に呼ぶ通知関数。成功なら true を返す。
+    /// @param[in] context handler に渡す非所有のコンテキスト。スコープの間だけ有効であること。
     FBZZ_CORE_API ExternalCallbackScope(Handler handler, void* context) noexcept;
+    /// @brief スコープを外し、直前の外側スコープへスレッドの先頭を戻す。
     FBZZ_CORE_API ~ExternalCallbackScope();
     ExternalCallbackScope(const ExternalCallbackScope&) = delete;
     ExternalCallbackScope& operator=(const ExternalCallbackScope&) = delete;
 
 private:
     friend FBZZ_CORE_API bool NotifyBeforeExternalCallback() noexcept;
+    /// @brief 外側のスコープから先にハンドラーを呼び、最後に自身を呼ぶ。
+    /// @return すべて成功すれば true。
     FBZZ_CORE_API bool NotifyOuterFirst() noexcept;
     Handler m_handler = nullptr; ///< 外部コールバックの直前に呼ぶ内部通知関数。
     void* m_context = nullptr; ///< 通知関数に渡す非所有のコンテキスト。
     ExternalCallbackScope* m_previous = nullptr; ///< 同じスレッドの直前の外側スコープ。なければ nullptr。
 };
 
+/// @brief 現在のスレッドで有効な全ハンドラーを外側から内側の順に呼ぶ。
 /// @return 全ハンドラーが成功すれば true。失敗したハンドラーも、戻る前に失敗状態を公開する。
 /// @note ロックの取得前に呼ぶ。ハンドラーの再入を抑止して未確定の状態を隠す仕組みは設けない。
 [[nodiscard]] FBZZ_CORE_API bool NotifyBeforeExternalCallback() noexcept;

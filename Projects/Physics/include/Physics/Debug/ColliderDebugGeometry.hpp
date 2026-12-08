@@ -20,7 +20,6 @@ namespace fbzz::physics
     };
 
     /// @note 可視化の視点。BVH を持つコライダー (TriangleMesh / HeightField) の詳細度をカメラで決める。
-
     /// @note BVH コライダーは 1 個で 10 万三角形を超える。視点なしでは全域から等間隔に間引く以外の
     /// @note 選びようがなく、地形いっぱいに繋がらない三角形が散るだけで、面の形もカメラ手前の
     /// @note 当たり判定も読めなかった。
@@ -43,8 +42,8 @@ namespace fbzz::physics
 
     FBZZ_PHYSICS_API ColliderDebugGeometry BuildColliderDebugGeometry(const Collider& collider);
 
-    /// @note カメラ視点つき。BVH を持たない形状では視点は無視され、上の版と同じ結果になる。
+    /// @brief カメラ視点つき。BVH を持たない形状では視点は無視され、上の版と同じ結果になる。
     FBZZ_PHYSICS_API ColliderDebugGeometry BuildColliderDebugGeometry(const Collider& collider,
                                                      const ColliderDebugView& view);
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

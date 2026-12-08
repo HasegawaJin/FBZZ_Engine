@@ -24,28 +24,45 @@ struct FluidStepPlan {
     int frameCount = 1; ///< 焼くコマ数 (columns × rows)。
     int loopOverlap = 0; ///< ループのために末尾へ余分に解くコマ数 (ループしなければ 0)。
 
+    /// @return 1 サブステップの刻み [秒] (= frameDt ÷ substeps)。
     [[nodiscard]] float StepDt() const { return frameDt / static_cast<float>(substeps); }
-    /// @note 焼き始めから frame コマ目の時刻 [秒]。
+    /// @brief 焼き始めから frame コマ目の時刻 [秒]。
+    /// @param[in] seconds 焼き始めからの時刻 [秒]。
+    /// @return 吸着したコマ番号。
+    /// @param[in] frame コマ番号。0 が焼き始め。
     [[nodiscard]] float TimeOfFrame(int frame) const { return static_cast<float>(frame) * frameDt; }
-    /// @note 秒をコマ番号へ吸着させる ([0, frameCount + loopOverlap - 1] に収める)。
+    /// @brief 秒をコマ番号へ吸着させる ([0, frameCount + loopOverlap - 1] に収める)。
     /// @note プレビューの time 指定はここを通し、コマ境界に乗らない «どのコマでもない状態» を作らない。
     [[nodiscard]] FBZZ_FLUID_API int FrameOfTime(float seconds) const;
 };
 
-/// @note output の値域を揃える。焼き・プレビュー・3D が別々にクランプすると、境目の値で刻みがずれる。
+/// @brief output の値域を揃える。焼き・プレビュー・3D が別々にクランプすると、境目の値で刻みがずれる。
+/// @param[in,out] output 値域へ丸める出力設定。
 FBZZ_FLUID_API void NormalizeFluidOutput(FluidOutputSettings& output);
 
 /// @brief 2D / 3D 共通のループ重ねコマ数。0 はクロスフェードしない。
+/// @param[in] frameCount 焼くコマ数。
+/// @param[in] loop ループするなら true。
+/// @param[in] blendFraction 全コマ数に対する重ねの割合。0 から 0.5 へ丸める。
+/// @return 重ねるコマ数。0 または 1 以上 frameCount / 2 以下。
 [[nodiscard]] FBZZ_FLUID_API int FluidLoopOverlapFrames(int frameCount, bool loop, float blendFraction);
 
 /// @brief 続きのコマから元の先頭へ戻す重み。混合区間の両端で重みの傾きを 0 にする。
+/// @param[in] index 重なり区間の先頭からのコマ番号。
+/// @param[in] overlap 重ねるコマ数。0 以下なら 1。
+/// @return 元の先頭へ戻す重み [0,1]。
 [[nodiscard]] FBZZ_FLUID_API float FluidLoopKeepWeight(int index, int overlap);
 
-/// @note warmup [秒] を «コマ数» へ切り上げる。コマ間隔をレシピから導かない経路 (3D の焼き設定) も
+/// @brief warmup [秒] を «コマ数» へ切り上げる。コマ間隔をレシピから導かない経路 (3D の焼き設定) も
+/// @param[in] warmupSeconds 焼き始めの前に進める時間 [秒]。
+/// @param[in] frameDt コマ間隔 [秒]。0 以下なら 0 コマ。
+/// @return 切り上げたコマ数。
 /// @note ここを通し、warmup の長さが経路ごとに 1 コマずれるのを防ぐ。
 [[nodiscard]] FBZZ_FLUID_API int FluidWarmupFrames(float warmupSeconds, float frameDt);
 
-/// @note レシピから刻みを組む (recipe は書き換えない)。
+/// @brief レシピから刻みを組む (recipe は書き換えない)。
+/// @param[in] recipe 出力設定を読むレシピ。
+/// @return 正規化した出力設定から組んだ刻み。
 [[nodiscard]] FBZZ_FLUID_API FluidStepPlan MakeFluidStepPlan(const FluidRecipe& recipe);
 
 /// @brief 同じ刻みで指定したコマ数だけ進める。
@@ -68,6 +85,10 @@ template <class AdvanceStep>
 }
 
 /// @brief ソルバーを指定したコマ数だけ進める。
+/// @tparam Solver Advance(float) を持つソルバー。
+/// @param[in,out] solver 進めるソルバー。
+/// @param[in] plan コマ間隔とサブステップ数。
+/// @param[in] frames 進めるコマ数。
 template <class Solver>
 void AdvanceFluidFrames(Solver& solver, const FluidStepPlan& plan, int frames)
 {
@@ -78,17 +99,23 @@ void AdvanceFluidFrames(Solver& solver, const FluidStepPlan& plan, int frames)
 }
 
 /// @brief ソルバーを 1 コマ進める。
+/// @tparam Solver Advance(float) を持つソルバー。
+/// @param[in,out] solver 進めるソルバー。
+/// @param[in] plan コマ間隔とサブステップ数。
 template <class Solver>
 void AdvanceFluidFrame(Solver& solver, const FluidStepPlan& plan)
 {
     AdvanceFluidFrames(solver, plan, 1);
 }
 
-/// @note Reset 直後の場を «焼き始め» の状態まで進める。
+/// @brief Reset 直後の場を «焼き始め» の状態まで進める。
+/// @tparam Solver Advance(float) を持つソルバー。
+/// @param[in,out] solver 進めるソルバー。
+/// @param[in] plan warmupFrames を読む刻み。
 template <class Solver>
 void AdvanceFluidWarmup(Solver& solver, const FluidStepPlan& plan)
 {
     AdvanceFluidFrames(solver, plan, plan.warmupFrames);
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

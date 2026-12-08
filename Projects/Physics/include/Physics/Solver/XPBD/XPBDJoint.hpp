@@ -14,7 +14,7 @@
 
 namespace fbzz::physics
 {
-    /// @note 関節の可動域 [rad]。すべて «たわみ 0» からの符号付きの量。
+    /// @brief 関節の可動域 [rad]。すべて «たわみ 0» からの符号付きの量。
     struct XPBDJointLimits
     {
         bool  enabled = false; ///< 親子の相対角度を可動域に制限するかどうか。
@@ -27,7 +27,7 @@ namespace fbzz::physics
         float compliance = 0.0f; ///< 0 で «そこで止まる»。大きくすると止まり際に食い込む (ゴムの止まり方)。
     };
 
-    /// @note 目標姿勢へ引き戻すサーボ。
+    /// @brief 目標姿勢へ引き戻すサーボの設定。
     struct XPBDJointDrive
     {
         bool  enabled = false; ///< false で完全に脱力する (Passive ラグドール)。
@@ -37,46 +37,63 @@ namespace fbzz::physics
         math::Quaternion target = math::Quaternion::Identity(); ///< 関節フレームでの目標相対姿勢。Identity で «たわみ 0 の姿勢»。
     };
 
+    /// @brief 親子 2 つの剛体をアンカーでつなぎ、可動域とサーボを持たせる XPBD 関節。
     class XPBDJoint final : public XPBDConstraint
     {
     public:
-        /// @param[in] parent null なら «ワールドへ固定» になる。ローカル量はワールド量として扱う。
+        /// @brief 親子の剛体を指定して関節を構築する。姿勢はまだ組まないので Build を呼ぶ。
+        /// @param[in] parent 親の剛体。null なら «ワールドへ固定» になる。ローカル量はワールド量として扱う。
+        /// @param[in] child 子の剛体。
         FBZZ_PHYSICS_API XPBDJoint(RigidBody* parent, RigidBody* child);
 
-        /// @note 今の両者の姿勢を «たわみ 0» として、アンカーと関節フレームを組む。
-
+        /// @brief 今の両者の姿勢を «たわみ 0» として、アンカーと関節フレームを組む。
         /// @param[in] worldAnchor 関節の位置 (ワールド)。
         /// @param[in] worldFrame  関節フレームの姿勢 (ワールド)。X が骨の向きになるように渡す。
         FBZZ_PHYSICS_API void Build(const math::Vector3& worldAnchor, const math::Quaternion& worldFrame);
 
+        /// @return 可動域の設定。
         [[nodiscard]] XPBDJointLimits& Limits() { return m_limits; }
+        /// @return サーボの設定。
         [[nodiscard]] XPBDJointDrive&  Drive()  { return m_drive;  }
         [[nodiscard]] const XPBDJointLimits& Limits() const { return m_limits; }
         [[nodiscard]] const XPBDJointDrive&  Drive()  const { return m_drive;  }
 
-        /// @note ソケットの柔らかさ [m/N]。0 で «伸びない»。
+        /// @brief ソケットの柔らかさ [m/N]。0 で «伸びない»。
+        /// @param[in] compliance ソケットの柔らかさ [m/N]。
         void SetSocketCompliance(float compliance) { m_socketCompliance = compliance; }
 
+        /// @return 親の剛体。null ならワールド固定。
         [[nodiscard]] RigidBody* GetParent() const { return m_parent; }
+        /// @return 子の剛体。
         [[nodiscard]] RigidBody* GetChild()  const { return m_child;  }
 
-        /// @note Build() が組んだ関節フレーム (各剛体ローカル)。
+        /// @brief Build() が組んだ関節フレーム (各剛体ローカル)。
         /// @note ドライブの目標を «別の姿勢» から計算する側と、可動域のデバッグ表示が使う。
         [[nodiscard]] math::Quaternion GetFrameParent() const { return m_frameParent; }
         [[nodiscard]] math::Quaternion GetFrameChild()  const { return m_frameChild;  }
         [[nodiscard]] math::Vector3    GetAnchorChild() const { return m_anchorChild;  }
 
-        /// @note 可動域を «今どこを向いているか» ごと描くための、ワールドでの関節フレーム。
+        /// @brief 可動域を «今どこを向いているか» ごと描くための、ワールドでの関節フレーム。
         [[nodiscard]] math::Quaternion GetParentFrameWorld() const { return ParentFrameWorld(); }
         [[nodiscard]] math::Quaternion GetChildFrameWorld()  const { return ChildFrameWorld();  }
         [[nodiscard]] math::Vector3    GetAnchorParentWorld() const { return ParentAnchorWorld(); }
 
+        /// @brief ソケット・ねじり・曲げ・ドライブの λ とドライブ力積を捨てる。
         FBZZ_PHYSICS_API void ResetLambda() override;
+        /// @brief ドライブ、可動域、ソケットの順に位置を補正する。後に解くものが勝つ。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolvePosition(float substepDuration) override;
+        /// @brief ドライブと、compliance が正の可動域・ソケットだけを解く。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolvePhysicalPosition(float substepDuration) override;
+        /// @brief compliance が 0 以下の可動域とソケットを硬い補正として解く。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveCorrectionPosition(float substepDuration) override;
+        /// @brief ドライブの減衰を速度へ反映し、ソケットと可動域の速度射影を行う。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveVelocity(float substepDuration) override;
 
+        /// @brief ソケットと可動域の速度射影に必要な、位置から決まる作業値。
         class VelocityProjection
         {
             friend class XPBDJoint;
@@ -98,16 +115,19 @@ namespace fbzz::physics
             int m_limitCount = 0; ///< m_limits に格納した角度制限の数。
         };
 
-        /// @note 硬いソケットと可動域の速度射影を準備する。モーターの減衰は SolveVelocity が扱う。
+        /// @brief 硬いソケットと可動域の速度射影を準備する。モーターの減衰は SolveVelocity が扱う。
+        /// @return 現在の姿勢から作った速度射影の作業値。
         [[nodiscard]] FBZZ_PHYSICS_API VelocityProjection PrepareVelocityProjection() const;
+        /// @brief 準備した作業値で、ソケットと可動域の侵入方向の速度を取り除く。
+        /// @param[in] projection PrepareVelocityProjection が返した作業値。
         /// @pre 準備時と同じ関節、姿勢、可動域、有効逆質量・逆慣性を使うこと。速度は変更してよい。
         FBZZ_PHYSICS_API void ProjectVelocity(const VelocityProjection& projection);
 
-        /// @note 直前の substep で測ったたわみ [rad]。可動域の調整と、崩れ方の診断に使う。
+        /// @brief 直前の substep で測ったたわみ [rad]。可動域の調整と、崩れ方の診断に使う。
         [[nodiscard]] float GetTwistAngle() const { return m_twistAngle; }
         [[nodiscard]] float GetSwingAngleY() const { return m_swingAngleY; }
         [[nodiscard]] float GetSwingAngleZ() const { return m_swingAngleZ; }
-        /// @note 直前の substep で位置追従または合算出力がトルク上限に達したか。減衰で出力が減っても位置追従の力不足を残す。
+        /// @brief 直前の substep で位置追従または合算出力がトルク上限に達したか。減衰で出力が減っても位置追従の力不足を残す。
         [[nodiscard]] bool  IsDriveSaturated() const { return m_driveSaturated; }
         /// @brief 可動域に食い込んで押し戻されているか。
         /// @note 飽和と分ける理由: «アニメーションどおりに動かない» の原因は «力が足りない»
@@ -119,23 +139,34 @@ namespace fbzz::physics
         /// @note 押し戻し側と同じクラスに置く理由: 学習側と検査側で «角度の測り方» が
         /// @note 1 つでも違うと «広げたはずなのに押し戻される» という形でしか現れない。
         /// @note どちらも SolveLimits と同じ分解 (DecomposeSwingTwist + TwistAngle) を通す。
-
         /// @param[in] relativeRotation 親フレームから見た子フレームの相対回転。
         /// @param[in] margin    測った角へ足す余裕 [rad]。押されて少し越える分を吸収する。
         FBZZ_PHYSICS_API void LearnLimits(const math::Quaternion& relativeRotation, float margin);
 
-        /// @note 今の姿勢をそのまま可動域へ取り込む。
+        /// @brief 今の姿勢をそのまま可動域へ取り込む。
+        /// @param[in] margin 測った角へ足す余裕 [rad]。
         /// @note クリップの要求値だけを学習すると、捕獲直後の «実際の角» が範囲外に残ることがある。
         FBZZ_PHYSICS_API void LearnLimitsFromCurrentPose(float margin);
 
     private:
+        /// @return 親の関節フレームのワールド姿勢。親が null なら保存したフレームそのまま。
         [[nodiscard]] FBZZ_PHYSICS_API math::Quaternion ParentFrameWorld() const;
+        /// @return 子の関節フレームのワールド姿勢。
         [[nodiscard]] FBZZ_PHYSICS_API math::Quaternion ChildFrameWorld()  const;
+        /// @return 親側アンカーのワールド座標。親が null なら保存したアンカーそのまま。
         [[nodiscard]] FBZZ_PHYSICS_API math::Vector3    ParentAnchorWorld() const;
 
+        /// @brief サーボの目標姿勢へ近づける角度補正を行う。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveDrive(float substepDuration);
+        /// @brief サーボの減衰を角速度の補正として反映する。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveDriveVelocity(float substepDuration);
+        /// @brief 可動域を超えたねじりと曲げを範囲内へ戻す。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveLimits(float substepDuration);
+        /// @brief 親子のアンカーを一致させる位置補正を行う。
+        /// @param[in] substepDuration substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveSocket(float substepDuration);
 
         RigidBody* m_parent = nullptr; ///< 関節の親剛体の非所有参照。nullptr はワールド固定。
@@ -162,4 +193,4 @@ namespace fbzz::physics
         bool  m_driveSaturated = false; ///< 直近のサブステップでドライブが出力上限に達したかどうか。
         bool  m_limited        = false; ///< 直近のサブステップで可動域からはみ出したかどうか。
     };
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

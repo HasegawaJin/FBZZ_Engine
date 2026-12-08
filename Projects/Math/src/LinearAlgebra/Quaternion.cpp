@@ -34,7 +34,7 @@ Quaternion FromDominantDiagonal(const Vector3& right, const Vector3& up, const V
 }
 
 Quaternion Quaternion::FromAxisAngle(const Vector3& axis, float angleRad) {
-    // 回転は q とその逆で向きを両側から変換する。角度 θ の回転は、軸に sin(θ/2) を掛けた 3 成分と cos(θ/2) で表す。
+    // 角度 θ の回転は、単位軸に sin(θ/2) を掛けた 3 成分と cos(θ/2) で表す。
     const float halfAngle = angleRad * 0.5f;
     const float sinHalfAngle = std::sin(halfAngle);
     const float cosHalfAngle = std::cos(halfAngle);

@@ -15,7 +15,7 @@ namespace {
 /// @note 読み手が無い経路ではテクスチャ発生源を板の形として解く。
 FluidSourceMaskResolver g_resolver = nullptr;
 
-} /// @note namespace
+} // namespace
 
 void SetFluidSourceMaskResolver(FluidSourceMaskResolver resolver)
 {
@@ -80,4 +80,4 @@ float SampleFluidSourceMask(const FluidSourceMask& mask, float u, float v)
     return top + (bottom - top) * ty;
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

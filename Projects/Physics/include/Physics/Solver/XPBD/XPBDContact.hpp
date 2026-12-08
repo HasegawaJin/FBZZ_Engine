@@ -13,9 +13,11 @@
 
 namespace fbzz::physics
 {
+    /// @brief NarrowPhase が作った接触点 1 個を substep の中で解く拘束。
     class XPBDContact final : public XPBDConstraint
     {
     public:
+        /// @brief 接触点 1 個ぶんの条件を設定し、前回の累積状態を初期化する。
         /// @param[in] body        法線 (+normal) の向きへ押し出される剛体。null にはしない。
         /// @param[in] other       相手。null で «動かない世界» (静的コライダー)。
         /// @param[in] solveOther  true で相手も動かす。false なら反作用を力積として溜める。
@@ -33,46 +35,71 @@ namespace fbzz::physics
                  float                friction,
                  float                restitution);
 
-        /// @note 同じ連続接触の固着点だけを引き継ぐ。法線 λ や衝撃速度は持ち越さない。
+        /// @brief 同じ連続接触の固着点だけを引き継ぐ。法線 λ や衝撃速度は持ち越さない。
+        /// @param[in] previous 前回の substep で同じ接触だった拘束。
         FBZZ_PHYSICS_API void ContinueFrictionFrom(const XPBDContact& previous);
+        /// @brief 静摩擦係数を設定する。
+        /// @param[in] friction 静摩擦係数。
         void SetStaticFriction(float friction) { m_staticFriction=friction; }
+        /// @brief 近接した予測接触を法線拘束として維持する許容幅を設定する。
+        /// @param[in] slop 許容幅 [m]。負の値は 0 にする。
         /// @pre slop は有限かつ非負の m。近接点の法線拘束を維持する数値許容。
         void SetContactSlop(float slop) { m_contactSlop=slop>0.0f ? slop : 0.0f; }
+        /// @return 離隔が接触許容幅以下なら true。
         [[nodiscard]] bool IsTouching() const { return m_separation<=m_contactSlop; }
+        /// @brief 蓄積した法線と摩擦の λ を捨てる。
         FBZZ_PHYSICS_API void ResetLambda() override;
+        /// @brief 貫通があれば法線方向へ押し出し、続けて摩擦を解く。
+        /// @param[in] h substep の刻み [s]。
         FBZZ_PHYSICS_API void SolvePosition(float h) override;
+        /// @brief 接触は硬い補正として扱うので、物理パスでは何もしない。
         void SolvePhysicalPosition(float) override {}
+        /// @brief 補正パスでも SolvePosition と同じ処理を行う。
+        /// @param[in] h substep の刻み [s]。
         void SolveCorrectionPosition(float h) override { SolvePosition(h); }
+        /// @brief 反発と動摩擦を速度として反映する。
+        /// @param[in] h substep の刻み [s]。
         FBZZ_PHYSICS_API void SolveVelocity(float h) override;
 
 
-        /// @note 解かなかった相手へ返すべき力積 [N·s]。**符号は «相手が受ける» 向き**。
+        /// @brief 解かなかった相手へ返すべき力積 [N·s]。**符号は «相手が受ける» 向き**。
         /// @note 次の substep が相手の更新済み速度を読む前に ApplyImpulseAtPoint へ一度だけ渡す。
         [[nodiscard]] math::Vector3 ReactionImpulse() const { return m_reaction; }
-        /// @note 未反映の反作用を消費する。返値を相手へ反映してから次の速度パスを呼ぶ。
+        /// @brief 未反映の反作用を消費する。返値を相手へ反映してから次の速度パスを呼ぶ。
         [[nodiscard]] math::Vector3 TakeReactionImpulse() {
             const auto impulse=m_reaction;
             m_reaction=math::Vector3::ZERO;
             return impulse;
         }
+        /// @return 接触点のワールド座標。
         [[nodiscard]] math::Vector3 ContactPointWorld() const { return m_worldPoint; }
-        /// @note other → body の向き。デバッグ表示が «どちらへ押し返しているか» を出すのに使う。
+        /// @brief other → body の向き。デバッグ表示が «どちらへ押し返しているか» を出すのに使う。
+        /// @param[in] position 候補の剛体ワールド位置。
+        /// @param[in] rotation 候補の剛体ワールド姿勢。
         [[nodiscard]] math::Vector3 GetNormal() const { return m_normal; }
         [[nodiscard]] RigidBody*    GetBody() const { return m_body; }
         [[nodiscard]] RigidBody*    GetOther() const { return m_other; }
         [[nodiscard]] bool          IsOtherSolved() const { return m_solveOther; }
-        /// @note 直前の substep の貫通深さ [m]。0 は貫通なし。接触許容内かは IsTouching で判定する。
+        /// @brief 直前の substep の貫通深さ [m]。0 は貫通なし。接触許容内かは IsTouching で判定する。
         [[nodiscard]] float GetPenetration() const { return m_penetration; }
-        /// @note 候補のワールド姿勢が相手との貫通や継続した静的接触の滑りを増やすかを調べる。
+        /// @brief 候補のワールド姿勢が相手との貫通や継続した静的接触の滑りを増やすかを調べる。
         /// @param[in] additionalSlip 姿勢復帰のため許容する追加の接線変位 [m]。
         /// @param[in] smoothSlipTolerance 接触許容幅を固着点の残差へ連続的に加える。
+        /// @return 候補を採用しても貫通や滑りが許容を超えなければ true。
         [[nodiscard]] FBZZ_PHYSICS_API bool AllowsPoseCorrection(const math::Vector3& position,
             const math::Quaternion& rotation, float additionalSlip, bool smoothSlipTolerance) const;
 
     private:
+        /// @return body 側のアンカーのワールド座標。
         [[nodiscard]] FBZZ_PHYSICS_API math::Vector3 AnchorA() const;
+        /// @return other 側のアンカーのワールド座標。other を解かない場合は保存した相手側アンカー。
         [[nodiscard]] FBZZ_PHYSICS_API math::Vector3 AnchorB() const;
+        /// @brief 反発の基準にする法線方向の接近速度を、位置補正の前に一度だけ記録する。
         FBZZ_PHYSICS_API void CaptureApproachSpeed();
+        /// @brief 静摩擦で接線方向のずれを打ち消す。
+        /// @param[in] h substep の刻み [s]。
+        /// @param[in] rA body の重心からアンカーへのワールドベクトル。未使用。
+        /// @param[in] rB other の重心からアンカーへのワールドベクトル。未使用。
         FBZZ_PHYSICS_API void SolveFriction(float h, const math::Vector3& rA, const math::Vector3& rB);
 
         RigidBody*    m_body  = nullptr; ///< 法線の向きに押し出す剛体の非所有参照。
@@ -105,4 +132,4 @@ namespace fbzz::physics
 
 
     };
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

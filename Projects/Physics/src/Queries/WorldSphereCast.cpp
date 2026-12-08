@@ -56,4 +56,4 @@ bool WorldQuery::SphereCastImpl(const math::Vector3& origin, float radius, const
     return nearestHit.WriteResult(path->maxDistance, outHit);
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

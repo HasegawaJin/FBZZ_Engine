@@ -10,13 +10,13 @@
 
 namespace fbzz::physics::registration_detail {
 
-/// @note 0 は未登録の世代値なので、最大値の次は 1 に戻す。
+/// @brief 0 は未登録の世代値なので、最大値の次は 1 に戻す。
 [[nodiscard]] inline uint32_t NextRegistrationGeneration(uint32_t generation)
 {
     return generation == std::numeric_limits<uint32_t>::max() ? 1u : generation + 1u;
 }
 
-/// @note 古いハンドルからも寿命切れを検出できるよう、番号だけで参照する。
+/// @brief 古いハンドルからも寿命切れを検出できるよう、番号だけで参照する。
 template<typename Slots, typename Handle>
 [[nodiscard]] auto* FindSlotAtHandleIndex(Slots& slots, Handle handle)
 {
@@ -48,4 +48,4 @@ template<typename Handle>
     return {static_cast<uint32_t>(slotIndex + 1u), generation};
 }
 
-} /// @note namespace fbzz::physics::registration_detail
+} // namespace fbzz::physics::registration_detail

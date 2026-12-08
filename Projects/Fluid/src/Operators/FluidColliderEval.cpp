@@ -39,7 +39,7 @@ math::Vector3 BoxFaceDistances(const math::Vector3& offset, const math::Vector3&
     };
 }
 
-} /// @note namespace
+} // namespace
 
 float FluidColliderDistance(const FluidCollider& collider, const math::Vector3& center, const math::Vector3& point,
                             float minimumSize, bool isVolumetric)
@@ -151,4 +151,4 @@ math::Vector3 FluidColliderNormal(const FluidCollider& collider, const math::Vec
     return normal;
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

@@ -62,6 +62,7 @@ struct Frustum {
     /// @brief ビュープロジェクション行列から 6 平面を抽出する (Gribb-Hartmann 法)。
     /// @param[in] viewProjection ワールド座標からクリップ座標への変換行列。
     /// @pre DirectX 左手系、深度 [0,1] (Reversed-Z 可)、列ベクトル規則 (M * v)。
+    /// @see https://www8.cs.umu.se/kurser/5DV051/HT12/lab/plane_extraction.pdf Gribb & Hartmann, Fast Extraction of Viewing Frustum Planes from the World-View-Projection Matrix。
     FBZZ_MATH_API static Frustum FromViewProjection(const Matrix4& viewProjection);
 
 private:
@@ -69,6 +70,9 @@ private:
     static constexpr int LANE_COUNT = 8; ///< 6 平面の係数とパディングを含む SIMD 配列の要素数。
     static constexpr int PLANE_MASK = (1 << PLANE_COUNT) - 1; ///< 各ビットが実在する平面を示すマスク。
 
+    /// @brief 添字 i の平面を SoA 配列へ書き込む。生成関数だけが使う。
+    /// @param[in] i 平面の添字。GetPlane と同じ並び。
+    /// @param[in] plane 書き込む平面。
     void SetPlane(int i, const Plane& plane);
 
     /// @brief 4 平面ぶんの符号付き距離 dot(n, p) + d。加算の順序は Plane::SignedDistanceTo と同じ。

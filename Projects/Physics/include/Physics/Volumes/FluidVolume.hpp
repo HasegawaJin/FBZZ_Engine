@@ -37,10 +37,10 @@ namespace fbzz::physics
         std::function<bool(float worldX, float worldZ, float time)> containsXZ; ///< 変位後のワールド XZ 座標が水域内かを判定する。空なら包絡矩形を使う。
         std::function<float(float worldX, float worldZ, float time)> depthLimitAt; ///< ワールド XZ の浮力限界深さ [m]。空なら depthLimit を使う。
         std::function<math::Vector3(const math::Vector3& worldPosition)> flowVelocity; ///< ワールド空間の流速 [m/s]。空なら流れなし。
-        /// @brief Exclude a 3D world-space point from per-probe forces.
-        /// @note With allowProbeIntersection, Contains does not reject a candidate from its center; Apply checks the center and every probe independently.
+        /// @brief ワールド空間の 3D 点を、サンプル位置ごとの力の対象から外すか判定する。
+        /// @note allowProbeIntersection が true のとき、Contains は中心の位置だけでは候補を除外しない。Apply が中心と各サンプル位置を個別に調べる。
         std::function<bool(const math::Vector3& worldPosition)> pointAllowed; ///< 各サンプル位置が力を受ける領域に含まれるかを判定する。
-        /// @brief Allow a body whose center is outside the point membership to be tested at its probes.
+        /// @brief 重心が所属の外にある剛体でも、各サンプル位置の所属を調べて力を加える。
         bool allowProbeIntersection = false; ///< 重心が領域の外にあっても、各サンプル位置の所属を調べるかどうか。
 
         math::Vector3 center = math::Vector3::ZERO; ///< 所属判定の軸平行包絡矩形の中心。y が表面の基準面。
@@ -57,27 +57,46 @@ namespace fbzz::physics
     };
 
     /// @brief 包絡矩形・所属 callback・深さで切った流体。等価球の水平 4 点で表面と比べ、沈み率ぶんの揚力・
-    /// @brief トルク・流れの抵抗を掛ける。
+    ///        トルク・流れの抵抗を掛ける。
     /// @note 順序 3 で密度ベースの法則 (rho * g * V_sub) とコライダーごとの標本点へ置き換える予定。
     /// @see Docs/design/buoyancy.md
     class FluidVolume final : public Volume
     {
     public:
+        /// @brief 流体領域の Volume を構築する。
+        /// @param[in] desc 水面、流れ、所属、浮力の設定とコールバック。
         FBZZ_PHYSICS_API explicit FluidVolume(FluidVolumeDesc desc);
 
-        /// @brief Test the broadphase vertical and rectangular bounds before per-probe membership.
+        /// @brief サンプル位置ごとの所属判定の前に、包絡矩形と鉛直方向の範囲で候補を絞り込む。
+        /// @param[in] position ワールド座標の点。
+        /// @return 候補として残すなら true。
         [[nodiscard]] FBZZ_PHYSICS_API bool Contains(const math::Vector3& position) const override;
+        /// @brief 沈み率に応じた浮力、流れへの抵抗、回転の減衰を剛体へ加える。
+        /// @param[in,out] body 流体の中にある剛体。
+        /// @param[in] dt 未使用。
         FBZZ_PHYSICS_API void Apply(RigidBody& body, float dt) override;
+        /// @brief 水面と流れのコールバックへ渡す時刻を進める。
+        /// @param[in] dt 時間刻み [s]。
         FBZZ_PHYSICS_API void Tick(float dt) override;
 
     private:
         /// @brief 表面のワールド Y。
+        /// @param[in] worldX ワールド X 座標。
+        /// @param[in] worldZ ワールド Z 座標。
+        /// @return その位置の水面のワールド Y。
         FBZZ_PHYSICS_API float SurfaceY(float worldX, float worldZ) const;
+        /// @brief 位置ごとに浮力が届く深さの上限を求める。
+        /// @param[in] worldX ワールド X 座標。
+        /// @param[in] worldZ ワールド Z 座標。
+        /// @return 表面からの深さの上限 [m]。depthLimitAt が未設定なら depthLimit。
         FBZZ_PHYSICS_API float DepthLimitAt(float worldX, float worldZ) const;
+        /// @brief 剛体の等価球半径を求める。
+        /// @param[in] body 対象の剛体。
+        /// @return 半径 [m]。登録が無ければ DEFAULT_BODY_RADIUS。
         FBZZ_PHYSICS_API float RadiusOf(const RigidBody& body) const;
 
         FluidVolumeDesc m_desc; ///< 水面、流れ、所属と浮力を決める設定とコールバック。
         float m_maxRadius = DEFAULT_BODY_RADIUS; ///< 問い合わせ候補を広げるために保持する剛体の等価球半径の上限 [m]。
         float m_time = 0.0f; ///< 水面と流れのコールバックに渡す現在の時刻 [秒]。
     };
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

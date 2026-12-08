@@ -183,7 +183,7 @@ math::Vector3 SampleSegment2D(const SegmentFrame& frame, bool capped, float u0, 
     return { offset.x, offset.y, 0.0f };
 }
 
-} /// @note namespace
+} // namespace
 
 math::Vector3 SampleFluidSourcePoint(const FluidSource& source, const math::Vector3& center,
                                      float u0, float u1, float u2, bool volumetric)
@@ -276,4 +276,4 @@ bool SampleFluidTextureSourcePoint(const FluidSource& source, const math::Vector
     return true;
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

@@ -75,4 +75,4 @@ struct GerstnerWaveGenerationSettings {
 [[nodiscard]] FBZZ_FLUID_API bool LimitGerstnerWaveContraction(
     std::span<GerstnerWave> waves, float grouping, float spread, float maximumContraction);
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

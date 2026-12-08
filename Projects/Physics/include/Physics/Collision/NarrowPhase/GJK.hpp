@@ -28,20 +28,32 @@ namespace fbzz::physics
         std::array<Vertex, 4> verts; ///< 差空間の支持点と元の支持点を格納する単体の頂点配列。
         int size = 0; ///< verts の先頭から有効な頂点の個数。
 
+        /// @brief 頂点を空にする。
         void Clear()              { size = 0; }
+        /// @brief 頂点を末尾へ追加する。4 頂点を超えないこと。
+        /// @param[in] v 追加する頂点。
         void Add(const Vertex& v) { verts[size++] = v; }
 
+        /// @brief 単体を 1 頂点（点）に置き換える。
+        /// @param[in] a 新しい頂点。
         void Set(const Vertex& a)
         {
             verts[0] = a;
             size = 1;
         }
+        /// @brief 単体を 2 頂点（線分）に置き換える。
+        /// @param[in] a 1 番目の頂点。
+        /// @param[in] b 2 番目の頂点。
         void Set(const Vertex& a, const Vertex& b)
         {
             verts[0] = a;
             verts[1] = b;
             size = 2;
         }
+        /// @brief 単体を 3 頂点（三角形）に置き換える。
+        /// @param[in] a 1 番目の頂点。
+        /// @param[in] b 2 番目の頂点。
+        /// @param[in] c 3 番目の頂点。
         void Set(const Vertex& a, const Vertex& b, const Vertex& c)
         {
             verts[0] = a;
@@ -49,6 +61,11 @@ namespace fbzz::physics
             verts[2] = c;
             size = 3;
         }
+        /// @brief 単体を 4 頂点（四面体）に置き換える。
+        /// @param[in] a 1 番目の頂点。
+        /// @param[in] b 2 番目の頂点。
+        /// @param[in] c 3 番目の頂点。
+        /// @param[in] d 4 番目の頂点。
         void Set(const Vertex& a, const Vertex& b, const Vertex& c, const Vertex& d)
         {
             verts[0] = a;
@@ -77,6 +94,7 @@ namespace fbzz::physics
     /// @note 距離を出さない理由: NarrowPhase が毎フレーム呼ぶ経路で、必要なのは真偽と貫通量 (EPA の仕事) だけ。
     /// @note «当たっていない» と分かった時点で打ち切れるので、隙間の距離まで詰める反復を全ペアに払わせない。
     /// @note 距離が要る場合は GJK_Distance を使う。
+    /// @see https://realtimecollisiondetection.net/ Ericson, Real-Time Collision Detection, §9.5 The Gilbert-Johnson-Keerthi Algorithm。
     FBZZ_PHYSICS_API GJKResult GJK_Intersect(
         const void* shapeA, SupportFn supportA,
         const void* shapeB, SupportFn supportB,
@@ -98,4 +116,4 @@ namespace fbzz::physics
     /// @return 原点を含む場合 true。
     FBZZ_PHYSICS_API bool DoSimplex(Simplex& simplex, math::Vector3& direction);
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

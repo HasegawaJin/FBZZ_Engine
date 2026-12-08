@@ -16,6 +16,8 @@ struct LogEntry {
     std::string message; ///< 書式展開後の本文。呼び出し位置付き API ではファイル名と行番号も含む。
 };
 
+/// @brief Logger が出力を配信する先の抽象。
+/// @note 通知は Logger の再帰ミューテックスを保持したまま呼ばれるため、時間のかかる処理を避ける。
 class ILogSink {
 public:
     virtual ~ILogSink() = default;

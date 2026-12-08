@@ -40,4 +40,4 @@ namespace fbzz::physics
         m_bodyA->ApplyForce(-force);
         m_bodyB->ApplyForce(force);
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

@@ -24,4 +24,4 @@ Plane Plane::FromNormalAndPoint(const Vector3& normal, const Vector3& point)
     return { nn, -Vector3::Dot(nn, point) };
 }
 
-} /// @note namespace fbzz::math
+} // namespace fbzz::math

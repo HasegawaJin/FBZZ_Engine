@@ -16,7 +16,9 @@ struct Matrix3 {
 
     constexpr Matrix3() = default;
 
+    /// @brief 単位行列を返す。
     static Matrix3 Identity();
+    /// @brief 転置行列を返す。
     static Matrix3 Transpose(const Matrix3& mat);
     /// @brief Matrix4 の左上 3x3 を取り出す。
     /// @note 非一様スケールを含む行列の法線変換には Matrix4::InverseTransposeAffine を使う。

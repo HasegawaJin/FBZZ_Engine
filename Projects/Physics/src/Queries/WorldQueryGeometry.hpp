@@ -27,4 +27,4 @@ bool SphereOverlapsInstance(const math::Vector3& center, float radius, const Col
 void RaycastExpandedCollider(const math::Vector3& origin, const math::Vector3& unitDirection, float maxDistance,
     const ColliderInstance& instance, float expansionRadius, float& hitDistance, math::Vector3& hitNormal);
 
-} /// @note namespace fbzz::physics::world_query_detail
+} // namespace fbzz::physics::world_query_detail

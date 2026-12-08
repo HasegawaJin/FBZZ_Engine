@@ -116,7 +116,7 @@ public:
     [[nodiscard]] const std::vector<math::Vector3>& Positions() const { return m_positions; }
     [[nodiscard]] const std::vector<math::Vector3>& Velocities() const { return m_velocities; }
     [[nodiscard]] const ClothSettings& Settings() const { return m_settings; }
-    /// @note 直近の成功 Step の入力 contact と同順。Step 失敗・Reset・初期化成功で空になる。
+    /// @brief 直近の成功 Step の入力 contact と同順。Step 失敗・Reset・初期化成功で空になる。
     [[nodiscard]] const std::vector<ClothContactResponse>& ContactResponses() const { return m_contactResponses; }
     /// @brief 布同士の質点球と任意の面・辺接触を解き、最後に移動制限を適用する。
     /// @param[in,out] cloths 布ごとの衝突設定を参照し、各 solver の位置と速度を更新する。同じ solver は一度だけ指定する。
@@ -146,7 +146,7 @@ private:
     FBZZ_PHYSICS_API void SolveContacts(std::span<const ClothContact> contacts, float substepDuration);
     FBZZ_PHYSICS_API void SolveMotion(std::span<const ClothMotionConstraint> motion, float fraction, float substepDuration, bool updateVelocity);
     FBZZ_PHYSICS_API bool SolveSelfContacts();
-    /// @note 開始位置 m_previous から現在位置までの掃引 AABB で候補を作る。候補数が上限を超えたら false。
+    /// @brief 開始位置 m_previous から現在位置までの掃引 AABB で候補を作る。候補数が上限を超えたら false。
     FBZZ_PHYSICS_API bool BuildPrimitivePairs(float inflation);
     FBZZ_PHYSICS_API void SolvePrimitiveProximity();
     /// @return 交差を補正したら true。

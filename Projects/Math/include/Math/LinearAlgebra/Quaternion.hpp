@@ -19,13 +19,26 @@ struct Quaternion {
     float w = 1.0f; ///< クォータニオンのスカラー部。
 
     constexpr Quaternion() = default;
+    /// @param[in] x ベクトル部の X 成分。
+    /// @param[in] y ベクトル部の Y 成分。
+    /// @param[in] z ベクトル部の Z 成分。
+    /// @param[in] w スカラー部。
     constexpr Quaternion(float x, float y, float z, float w) : x(x), y(y), z(z), w(w) {}
 
+    /// @brief 回転なしを表す単位クォータニオン (0, 0, 0, 1) を返す。
     static Quaternion Identity();
+    /// @brief 軸まわりの回転を表すクォータニオンを返す。
+    /// @param[in] axis 回転軸。長さ 0 でないこと（内部で正規化する）。
+    /// @param[in] angleRad 回転角（ラジアン）。
     FBZZ_MATH_API static Quaternion FromAxisAngle(const Vector3& axis, float angleRad);
+    /// @brief オイラー角から回転を求める。
     /// @note 内因回転は Yaw → Pitch → Roll (Qy * Qx * Qz)。
+    /// @param[in] eulerRad X = ピッチ、Y = ヨー、Z = ロール（ラジアン）。
     FBZZ_MATH_API static Quaternion FromEuler(const Vector3& eulerRad);
+    /// @brief forward を前方、up を上方向の目安とする回転を求める。
     /// @note forward がほぼゼロなら単位回転。up が forward とほぼ平行なら RIGHT、次に FORWARD を代替軸に試す。
+    /// @param[in] forward 向けたい前方ベクトル。
+    /// @param[in] up 上方向の目安。
     FBZZ_MATH_API static Quaternion LookRotation(const Vector3& forward, const Vector3& up = Vector3::UP);
     /// @brief 回転行列からクォータニオンを抽出する。
     /// @param[in] matrix 各列に回転後の基底を持つ行列。左上 3×3 を使う。
@@ -43,15 +56,31 @@ struct Quaternion {
     Quaternion& operator*=(const Quaternion& rhs);
     bool        operator==(const Quaternion& rhs) const;
 
+    /// @brief 4 成分のユークリッド長を返す。
     float      Length()     const;
+    /// @brief 単位長にしたクォータニオンを返す。
+    /// @note 長さがほぼ 0 なら契約違反を報告して単位クォータニオンを返す。
     FBZZ_MATH_API Quaternion Normalized() const;
+    /// @brief 共役 (ベクトル部の符号反転) を返す。単位クォータニオンでは逆回転になる。
     Quaternion Conjugate()  const;
+    /// @brief 逆回転を返す。単位長でなくても使える。
+    /// @note ほぼ 0 のクォータニオンは契約違反を報告して単位クォータニオンを返す。
     FBZZ_MATH_API Quaternion Inverse()    const;
 
     /// @brief NLerp (正規化線形補間)。
     /// @note 等角速度ではないが Slerp より軽量。短弧補間には Slerp を使う。
+    /// @param[in] a t = 0 に対応する回転。
+    /// @param[in] b t = 1 に対応する回転。
+    /// @param[in] t 補間の割合。
     FBZZ_MATH_API static Quaternion Lerp(const Quaternion& a, const Quaternion& b, float t);
+    /// @brief 球面線形補間。a から b へ一定の角速度で短い側の弧をたどる。
+    /// @param[in] a t = 0 に対応する回転。
+    /// @param[in] b t = 1 に対応する回転。
+    /// @param[in] t 補間の割合。
+    /// @note ほぼ同じ向きの場合は数値が不安定になるため Lerp に切り替える。
+    /// @see https://en.wikipedia.org/wiki/Slerp Slerp
     FBZZ_MATH_API static Quaternion Slerp(const Quaternion& a, const Quaternion& b, float t);
+    /// @brief 4 成分の内積を返す。単位クォータニオンでは、2 つの回転の近さ（1 で同じ向き）を表す。
     static float      Dot(const Quaternion& a, const Quaternion& b);
 };
 

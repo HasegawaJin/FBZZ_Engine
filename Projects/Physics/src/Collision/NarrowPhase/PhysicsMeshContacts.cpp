@@ -155,7 +155,7 @@ namespace fbzz::physics
 
             return bestDistSq;
         }
-    } /// @note namespace
+    } // namespace
 
     bool PhysicsSolver::TestSphereTriangle(const SphereCollider& s,
                                             const Triangle& tri,

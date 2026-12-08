@@ -18,21 +18,49 @@ struct Matrix4 {
 
     constexpr Matrix4() = default;
 
+    /// @brief 単位行列を返す。
     static Matrix4 Identity();
+    /// @brief 全要素が 0 の行列を返す。
     static Matrix4 Zero();
 
+    /// @brief 平行移動行列を返す。移動量は列ベクトル規則で第 4 列に入る。
+    /// @param[in] t 移動量。
     static Matrix4 Translate(const Vector3& t);
+    /// @brief クォータニオンの回転を表す行列を返す。
+    /// @param[in] rotation 単位クォータニオン。
     FBZZ_MATH_API static Matrix4 Rotate(const Quaternion& rotation);
+    /// @brief 各軸のスケール行列を返す。
+    /// @param[in] s 軸ごとの拡大率。
     static Matrix4 Scale(const Vector3& s);
+    /// @brief 平行移動・回転・スケールを合成した行列を返す。
     /// @note 列ベクトルにスケール、回転、平行移動の順で適用する。
+    /// @param[in] translation 平行移動量。
+    /// @param[in] rotation 回転。
+    /// @param[in] scale 軸ごとの拡大率。
     FBZZ_MATH_API static Matrix4 TRS(const Vector3& translation, const Quaternion& rotation, const Vector3& scale);
 
+    /// @brief eye から target を向くビュー行列を返す。
     /// @note DirectX 左手系。
+    /// @param[in] eye 視点の位置。
+    /// @param[in] target 注視点。
+    /// @param[in] up 上方向の目安。視線と平行でないこと。
     FBZZ_MATH_API static Matrix4 LookAt(const Vector3& eye, const Vector3& target, const Vector3& up);
+    /// @brief 透視投影行列を返す。
     /// @note DirectX 左手系、深度 [0,1]。
     /// @note 縮退したアスペクト比や不正な深度範囲は契約違反を報告し、aspect = 1 または farZ = nearZ + 1 に補正する。
+    /// @param[in] fovY 垂直方向の視野角（ラジアン）。
+    /// @param[in] aspect 幅 / 高さ。
+    /// @param[in] nearZ 近クリップ面までの距離。
+    /// @param[in] farZ 遠クリップ面までの距離。
     FBZZ_MATH_API static Matrix4 Perspective(float fovY, float aspect, float nearZ, float farZ);
+    /// @brief 正射影行列を返す。
     /// @note DirectX 左手系、深度 [0,1]。
+    /// @param[in] left ビュー空間の左端。
+    /// @param[in] right ビュー空間の右端。
+    /// @param[in] bottom ビュー空間の下端。
+    /// @param[in] top ビュー空間の上端。
+    /// @param[in] nearZ 近クリップ面までの距離。
+    /// @param[in] farZ 遠クリップ面までの距離。
     FBZZ_MATH_API static Matrix4 Orthographic(float left, float right,
                                              float bottom, float top,
                                              float nearZ, float farZ);
@@ -40,8 +68,18 @@ struct Matrix4 {
     /// @note 深度 1 付近で粗い float の刻みを遠景へ回さず、遠景の Z-fighting を抑える。
     /// @note 1 - Perspective の深度を後から計算すると、その引き算で精度を失うため直接組む。
     /// @see https://developer.nvidia.com/content/depth-precision-visualized (NVIDIA, "Depth Precision Visualized")
+    /// @param[in] fovY 垂直方向の視野角（ラジアン）。
+    /// @param[in] aspect 幅 / 高さ。
+    /// @param[in] nearZ 近クリップ面までの距離。
+    /// @param[in] farZ 遠クリップ面までの距離。
     FBZZ_MATH_API static Matrix4 PerspectiveReversedZ(float fovY, float aspect, float nearZ, float farZ);
     /// @brief Orthographic の深度を反転した射影 (Reversed-Z)。near → 1、far → 0。
+    /// @param[in] left ビュー空間の左端。
+    /// @param[in] right ビュー空間の右端。
+    /// @param[in] bottom ビュー空間の下端。
+    /// @param[in] top ビュー空間の上端。
+    /// @param[in] nearZ 近クリップ面までの距離。
+    /// @param[in] farZ 遠クリップ面までの距離。
     FBZZ_MATH_API static Matrix4 OrthographicReversedZ(float left, float right,
                                                       float bottom, float top,
                                                       float nearZ, float farZ);
@@ -49,8 +87,11 @@ struct Matrix4 {
     Matrix4 operator*(const Matrix4& rhs) const;
     Vector4 operator*(const Vector4& v)   const;
 
+    /// @brief 転置行列を返す。
     static Matrix4 Transpose(const Matrix4& mat);
+    /// @brief 逆行列を返す。
     /// @note ほぼ特異な行列は契約違反を報告して単位行列を返す。Transform のスケールが 0 の場合などに起きる。
+    /// @param[in] matrix 逆行列を求める行列。
     FBZZ_MATH_API static Matrix4 Inverse(const Matrix4& matrix);
 
     /// @brief 法線変換行列 (逆転置) をアフィン行列限定で安く求める。
@@ -93,7 +134,7 @@ inline Matrix4 Matrix4::Scale(const Vector3& s) {
     return result;
 }
 
-/// @note 結果の行 r = Σk m[r][k] * rhs の行 k。k = 0 から順に足すので、スカラーの三重ループと加算の順序が同じで値も一致する。
+/// @brief 結果の行 r = Σk m[r][k] * rhs の行 k。k = 0 から順に足すので、スカラーの三重ループと加算の順序が同じで値も一致する。
 inline Matrix4 Matrix4::operator*(const Matrix4& rhs) const {
     const simd::Vec rhsRow0 = simd::Load4(rhs.m[0]);
     const simd::Vec rhsRow1 = simd::Load4(rhs.m[1]);
@@ -111,7 +152,7 @@ inline Matrix4 Matrix4::operator*(const Matrix4& rhs) const {
     return result;
 }
 
-/// @note 行優先に列ベクトルを掛けるので、転置して列を取り出し «列 j × v[j]» を j 順に足す。加算の順序はスカラーの内積と同じで値も一致する。
+/// @brief 行優先に列ベクトルを掛けるので、転置して列を取り出し «列 j × v[j]» を j 順に足す。加算の順序はスカラーの内積と同じで値も一致する。
 inline Vector4 Matrix4::operator*(const Vector4& v) const {
     simd::Vec c0 = simd::Load4(m[0]);
     simd::Vec c1 = simd::Load4(m[1]);

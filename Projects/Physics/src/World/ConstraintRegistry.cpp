@@ -133,4 +133,4 @@ bool ConstraintRegistry::RetireExpired()
     return constraintsRetired;
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

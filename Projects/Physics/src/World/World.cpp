@@ -493,4 +493,4 @@ const std::vector<CollisionEvent>& World::GetExitEvents() const
     return m_exitEvents;
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

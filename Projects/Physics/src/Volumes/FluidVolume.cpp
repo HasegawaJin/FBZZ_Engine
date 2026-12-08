@@ -179,4 +179,4 @@ namespace fbzz::physics
         const auto it = m_desc.radii->find(&body);
         return it != m_desc.radii->end() ? it->second : DEFAULT_BODY_RADIUS;
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

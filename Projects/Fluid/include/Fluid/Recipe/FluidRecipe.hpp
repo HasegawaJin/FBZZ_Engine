@@ -386,6 +386,8 @@ struct FluidRecipe {
 };
 
 /// @brief 2D ベイクで実際に使う格子の 1 辺 (Auto を解決した値)。
+/// @param[in] recipe 気体の格子設定を持つレシピ。
+/// @return 格子の 1 辺のセル数。
 [[nodiscard]] FBZZ_FLUID_API int ResolveGasResolution(const FluidRecipe& recipe);
 
 /// @brief 描画に実際に使う着色方式を返す。
@@ -408,4 +410,4 @@ struct FluidRecipe {
     return (std::max)(recipe.output.columns, 1) * (std::max)(recipe.output.rows, 1);
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

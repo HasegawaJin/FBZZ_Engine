@@ -17,4 +17,4 @@ struct ColliderLifetime {
     { return !shape.expired() && (!instance.body || !body.expired()); }
 };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

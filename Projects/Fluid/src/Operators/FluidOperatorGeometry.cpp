@@ -71,4 +71,4 @@ FlatSegment MakeFlatSegment(const SegmentFrame& frame, bool capped)
     return widthSquared > 0.0f ? std::sqrt(widthSquared) : 0.0f;
 }
 
-} /// @note namespace fbzz::fluid::operator_geometry_detail
+} // namespace fbzz::fluid::operator_geometry_detail

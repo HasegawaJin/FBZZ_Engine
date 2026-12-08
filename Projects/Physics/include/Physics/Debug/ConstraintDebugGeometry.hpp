@@ -18,4 +18,4 @@ namespace fbzz::physics
 
     FBZZ_PHYSICS_API ConstraintDebugGeometry BuildConstraintDebugGeometry(const Constraint& constraint);
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

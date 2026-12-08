@@ -16,7 +16,13 @@ struct Vector4 {
     float w = 0.0f; ///< 同次座標の尺度成分、または色の不透明度。
 
     constexpr Vector4() = default;
+    /// @param[in] x X 成分または赤。
+    /// @param[in] y Y 成分または緑。
+    /// @param[in] z Z 成分または青。
+    /// @param[in] w W 成分または不透明度。
     constexpr Vector4(float x, float y, float z, float w) : x(x), y(y), z(z), w(w) {}
+    /// @param[in] v x, y, z に入れる 3 成分。
+    /// @param[in] w W 成分。
     constexpr Vector4(const Vector3& v, float w) : x(v.x), y(v.y), z(v.z), w(w) {}
 
     Vector4 operator+(const Vector4& rhs) const;
@@ -24,12 +30,16 @@ struct Vector4 {
     Vector4 operator*(float s)            const;
     bool    operator==(const Vector4& rhs) const;
 
+    /// @brief ベクトルの長さを返す。
     float   Length()     const;
+    /// @brief 4 成分を長さで割ったベクトルを返す。
+    /// @note 長さがほぼ 0 なら契約違反を報告して ZERO を返す。
     FBZZ_MATH_API Vector4 Normalized() const;
 
+    /// @brief x, y, z 成分だけを Vector3 として返す。w は捨てる。
     Vector3 XYZ() const;
 
-    /// @note t を制限せず外挿を許す。各成分の減算・乗算・加算順序を維持する。
+    /// @brief t を制限せず外挿を許す。各成分の減算・乗算・加算順序を維持する。
     static Vector4 Lerp(const Vector4& a, const Vector4& b, float t);
 
     static const Vector4 ZERO; ///< 全成分が 0 のベクトル。
@@ -49,7 +59,7 @@ inline const Vector4 Vector4::RED   = {1.0f, 0.0f, 0.0f, 1.0f};
 inline const Vector4 Vector4::GREEN = {0.0f, 1.0f, 0.0f, 1.0f};
 inline const Vector4 Vector4::BLUE  = {0.0f, 0.0f, 1.0f, 1.0f};
 
-/// @note FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
+/// @brief FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
 inline Vector4 Vector4::operator+(const Vector4& rhs) const { return {x + rhs.x, y + rhs.y, z + rhs.z, w + rhs.w}; }
 inline Vector4 Vector4::operator-(const Vector4& rhs) const { return {x - rhs.x, y - rhs.y, z - rhs.z, w - rhs.w}; }
 inline Vector4 Vector4::operator*(float s)            const { return {x * s, y * s, z * s, w * s}; }

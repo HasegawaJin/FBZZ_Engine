@@ -26,7 +26,7 @@ math::Vector3 ApplyAxisLock(const math::Vector3& value,
     };
 }
 
-} /// @note namespace
+} // namespace
 
 void RigidBody::ApplyForce(const math::Vector3& force)
 {
@@ -384,4 +384,4 @@ math::Vector3 RigidBody::ApplyRotationFreeze(const math::Vector3& value) const
     return ApplyAxisLock(value, m_freezeRotation, math::Vector3::ZERO);
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

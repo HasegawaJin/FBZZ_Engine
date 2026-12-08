@@ -27,7 +27,7 @@ FBZZ_MATH_API void SetContractHandler(ContractHandler handler);
 /// @note alreadyReported が立っていれば何もしない。同じ箇所からの連続報告で Console が埋まるのを防ぐ。
 FBZZ_MATH_API void ReportContract(const ContractViolation& violation, std::atomic<bool>& alreadyReported);
 
-} /// @note namespace fbzz::math
+} // namespace fbzz::math
 
 /// @brief 契約違反を報告する (実行は止めない)。呼び出し側は直後に安全な値を返すこと。
 /// @note 抑止フラグは展開ごとに別実体になるため、報告は呼び出し位置ごとに 1 度になる。

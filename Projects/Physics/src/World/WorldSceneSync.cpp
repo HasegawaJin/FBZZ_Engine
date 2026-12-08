@@ -42,4 +42,4 @@ void World::RetireExpiredRegistrations()
     m_pendingBroadPhaseDebugSnapshot.reset();
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

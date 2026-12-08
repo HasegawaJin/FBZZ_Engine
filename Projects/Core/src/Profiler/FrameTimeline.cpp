@@ -415,7 +415,7 @@ void BeginApplicationFrame(uint64_t applicationFrameSerial, uint64_t resourceFra
         return;
     }
 
-    // 選外のフレームも通過順に数え、スレッド内のイベントを正しいフレーム番号と関連付ける。
+    // 選択外のフレームも通過順に数え、スレッド内のイベントを正しいフレーム番号と関連付ける。
     const auto role = capture.window.Next();
     s_context = {capture.window.Seen(), applicationFrameSerial, resourceFrameSerial};
     if (role == detail::FrameRole::UNSELECTED || role == detail::FrameRole::FINISHED) {

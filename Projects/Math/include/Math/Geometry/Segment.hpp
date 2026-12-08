@@ -34,4 +34,4 @@ namespace fbzz::math {
     return (point - closest).Length();
 }
 
-} /// @note namespace fbzz::math
+} // namespace fbzz::math

@@ -42,4 +42,4 @@ private:
     mutable std::shared_ptr<const void> m_token; ///< 登録対象が生存している間に保持するトークンの共有所有。
 };
 
-} /// @note namespace fbzz::physics::detail
+} // namespace fbzz::physics::detail

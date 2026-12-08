@@ -9,7 +9,7 @@
 
 namespace fbzz::profiler::frame_timeline::detail {
 
-/// @note 容量を超えた要求も試行数と欠落数に含め、配列の添字に使えない UINT64_MAX を返す。
+/// @brief 容量を超えた要求も試行数と欠落数に含め、配列の添字に使えない UINT64_MAX を返す。
 [[nodiscard]] inline uint64_t ReserveBounded(std::atomic<uint64_t>& attempted, uint64_t capacity,
     std::atomic<uint64_t>& dropped)
 {
@@ -27,6 +27,8 @@ enum class FrameRole : uint8_t { UNSELECTED, LEADING, SAMPLE, CLOSING_ANCHOR, FI
 class FrameWindow final {
 public:
     FrameWindow(uint64_t warmup, uint64_t samples) : m_warmup(warmup), m_samples(samples) {}
+    /// @brief 次に通過するフレームの役割を決め、通過数を 1 進める。
+    /// @return ウォームアップ中は UNSELECTED（最終フレームのみ LEADING）、続く samples 個は SAMPLE、その次が CLOSING_ANCHOR、以降は FINISHED。
     [[nodiscard]] FrameRole Next()
     {
         const uint64_t frameIndex = m_seen++;

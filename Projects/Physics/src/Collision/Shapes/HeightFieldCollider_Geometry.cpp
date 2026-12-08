@@ -116,4 +116,4 @@ void HeightFieldCollider::UpdateWorldTriangles(std::vector<Triangle>& worldTrian
     }
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

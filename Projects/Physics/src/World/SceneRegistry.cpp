@@ -177,4 +177,4 @@ const std::vector<Constraint*>& SceneRegistry::GetConstraints() const
     return m_constraints.Active();
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

@@ -38,10 +38,10 @@ namespace fbzz::physics
         /// @note 保存したインパルスを現在の基底に射影し、蓄積値に設定して剛体の速度にも反映する。
         FBZZ_PHYSICS_API void WarmStart(std::vector<ContactPoint>& contacts);
 
-        /// @note 最終サブステップの Resolve 後に呼ぶ。cacheImpulse が false の接触はペアごと削除する。
+        /// @brief 最終サブステップの Resolve 後に呼ぶ。cacheImpulse が false の接触はペアごと削除する。
         FBZZ_PHYSICS_API void UpdateCache(const std::vector<ContactPoint>& contacts);
 
-        /// @note フレーム末尾で呼ぶ。WarmStart で進んだ age が閾値を超えたエントリを削除する。
+        /// @brief フレーム末尾で呼ぶ。WarmStart で進んだ age が閾値を超えたエントリを削除する。
         /// @note Collider のポインタをキーにするため、古いエントリを残し続けない。
         FBZZ_PHYSICS_API void PurgeStale();
 

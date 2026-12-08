@@ -25,17 +25,36 @@ public:
     FBZZ_CORE_API PoolAllocator(PoolAllocator&& other) noexcept;
     FBZZ_CORE_API PoolAllocator& operator=(PoolAllocator&& other) noexcept;
 
+    /// @brief blockCount 個の固定長ブロックを確保し、すべて空きリストへ載せる。
+    /// @param[in] blockSize 1 ブロックに利用者が書き込める最大バイト数。0 は無効。
+    /// @param[in] blockCount ブロックの総数。0 は無効。
+    /// @param[in] alignment ブロック先頭の整列境界（バイト）。2 のべき乗であること。
+    /// @return 確保に成功したら true。サイズの算術がオーバーフローする場合も false。
+    /// @note 空きリストの節を置くため、実際の境界とブロック間隔は sizeof/alignof(FreeNode) 以上に切り上がる。
     [[nodiscard]] FBZZ_CORE_API bool Initialize(std::size_t blockSize,
                                   std::size_t blockCount,
                                   std::size_t alignment = alignof(std::max_align_t));
+    /// @brief プール領域を解放し、状態を未初期化へ戻す。
     FBZZ_CORE_API void Shutdown();
 
+    /// @brief 空きブロックを 1 つ返す。
+    /// @param[in] size 利用者が使う大きさ。BlockSize() 以下であること。
+    /// @param[in] alignment 要求する整列境界。初期化時の境界以下の 2 のべき乗であること。
+    /// @return ブロックの先頭。条件を満たさない、または空きが無ければ nullptr。
     [[nodiscard]] FBZZ_CORE_API void* Allocate(std::size_t size,
                                  std::size_t alignment = alignof(std::max_align_t)) override;
+    /// @brief 大きさと境界の検査を省き、空きリストの先頭ブロックを取り出す。
+    /// @return ブロックの先頭。空きが無ければ nullptr。
     [[nodiscard]] FBZZ_CORE_API void* AllocateBlock();
+    /// @brief ブロックを空きリストの先頭へ戻す。
+    /// @param[in] ptr Allocate / AllocateBlock が返したブロック。nullptr は何もしない。
     FBZZ_CORE_API void Free(void* ptr) override;
+    /// @brief すべてのブロックを空きリストへ戻し、使用量と確保回数を 0 にする。
     FBZZ_CORE_API void Reset() override;
 
+    /// @brief ptr がこのプールのブロック先頭かを返す。
+    /// @param[in] ptr 判定するポインター。
+    /// @return 領域内でブロック間隔の整数倍の位置なら true。ブロックの途中を指す場合は false。
     [[nodiscard]] FBZZ_CORE_API bool Owns(const void* ptr) const override;
     [[nodiscard]] MemoryStats GetStats() const override { return m_stats; }
     [[nodiscard]] bool IsInitialized() const { return m_memory != nullptr; }

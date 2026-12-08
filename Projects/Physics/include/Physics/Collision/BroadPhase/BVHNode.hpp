@@ -37,15 +37,15 @@ namespace fbzz::physics
         std::vector<BVHNode> nodes; ///< メッシュの BVH ノード。先頭は根、子は配列の添字で参照する。
         std::vector<Triangle> triangles; ///< BVH の葉が添字で参照するワールド空間の三角形。
 
-        /// @note ワールド変換済み三角形リストから中点分割で BVH を構築する。
+        /// @brief ワールド変換済み三角形リストから中点分割で BVH を構築する。
         /// @note maxLeafTris は、葉ノードに格納する最大三角形数。
         FBZZ_PHYSICS_API void Build(std::vector<Triangle>&& worldTriangles, int maxLeafTris = 8);
 
-        /// @note triangles の頂点を書き換えた後に、木の構造はそのままノード AABB だけ測り直す。
+        /// @brief triangles の頂点を書き換えた後に、木の構造はそのままノード AABB だけ測り直す。
         /// @note 三角形の所属する葉を保持し、葉から根への一巡で境界だけを更新する。
         FBZZ_PHYSICS_API void Refit();
 
-        /// @note 個々の境界が検索範囲と重なる三角形を、左の子を先にたどる深さ優先順で列挙する。
+        /// @brief 個々の境界が検索範囲と重なる三角形を、左の子を先にたどる深さ優先順で列挙する。
         template<typename TriangleVisitor>
         void Query(const AABB& queryBounds, TriangleVisitor&& visitTriangle) const;
 
@@ -98,4 +98,4 @@ namespace fbzz::physics
         }
     }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

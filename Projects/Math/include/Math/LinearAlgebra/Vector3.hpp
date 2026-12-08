@@ -15,6 +15,9 @@ struct Vector3 {
     float z = 0.0f; ///< 座標または変位の Z 成分。
 
     constexpr Vector3() = default;
+    /// @param[in] x X 成分。
+    /// @param[in] y Y 成分。
+    /// @param[in] z Z 成分。
     constexpr Vector3(float x, float y, float z) : x(x), y(y), z(z) {}
 
     Vector3  operator+(const Vector3& rhs) const;
@@ -27,8 +30,9 @@ struct Vector3 {
     bool     operator==(const Vector3& rhs) const;
     bool     operator!=(const Vector3& rhs) const;
 
+    /// @brief ベクトルの長さを返す。
     float   Length()     const;
-    /// @note 長さの二乗。距離の大小だけを比べるときは、半径も二乗すると平方根を求めずに済む。
+    /// @brief 長さの二乗。距離の大小だけを比べるときは、半径も二乗すると平方根を求めずに済む。
     float   LengthSq()   const;
     /// @brief 正規化したベクトルを返す。
     /// @pre 長さが 0 でないこと。
@@ -62,7 +66,7 @@ inline const Vector3 Vector3::UP      = {0.0f, 1.0f, 0.0f};
 inline const Vector3 Vector3::RIGHT   = {1.0f, 0.0f, 0.0f};
 inline const Vector3 Vector3::FORWARD = {0.0f, 0.0f, 1.0f};
 
-/// @note FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
+/// @brief FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
 inline Vector3 Vector3::operator+(const Vector3& rhs) const { return {x + rhs.x, y + rhs.y, z + rhs.z}; }
 inline Vector3 Vector3::operator-(const Vector3& rhs) const { return {x - rhs.x, y - rhs.y, z - rhs.z}; }
 inline Vector3 Vector3::operator*(float s)            const { return {x * s, y * s, z * s}; }

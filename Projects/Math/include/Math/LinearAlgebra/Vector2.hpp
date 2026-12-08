@@ -14,6 +14,8 @@ struct Vector2 {
     float y = 0.0f; ///< 座標または変位の Y 成分。
 
     constexpr Vector2() = default;
+    /// @param[in] x X 成分。
+    /// @param[in] y Y 成分。
     constexpr Vector2(float x, float y) : x(x), y(y) {}
 
     Vector2  operator+(const Vector2& rhs) const;
@@ -25,11 +27,15 @@ struct Vector2 {
     bool     operator==(const Vector2& rhs) const;
     bool     operator!=(const Vector2& rhs) const;
 
+    /// @brief ベクトルの長さを返す。
     float   Length()     const;
+    /// @brief 長さの二乗を返す。平方根を避けて距離を比べるときに使う。
     float   LengthSq()   const;
+    /// @brief 正規化したベクトルを返す。
+    /// @note 長さがほぼ 0 なら契約違反を報告して ZERO を返す。
     FBZZ_MATH_API Vector2 Normalized() const;
 
-    /// @note 単位方向との内積は、その向きに沿った長さ。負なら反対側を向いている。
+    /// @brief 単位方向との内積は、その向きに沿った長さ。負なら反対側を向いている。
     static float   Dot(const Vector2& a, const Vector2& b);
     /// @brief 2 点を結ぶ直線上の位置を求める。
     /// @param[in] a t = 0 に対応する始点。
@@ -44,7 +50,7 @@ struct Vector2 {
 inline const Vector2 Vector2::ZERO = {0.0f, 0.0f};
 inline const Vector2 Vector2::ONE  = {1.0f, 1.0f};
 
-/// @note FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
+/// @brief FBZZMath は DLL のため、.cpp に置くと呼び出しごとに DLL 境界を越えてインライン化されない。契約を報告しない小関数はヘッダーで定義する。
 inline Vector2 Vector2::operator+(const Vector2& rhs) const { return {x + rhs.x, y + rhs.y}; }
 inline Vector2 Vector2::operator-(const Vector2& rhs) const { return {x - rhs.x, y - rhs.y}; }
 inline Vector2 Vector2::operator*(float s)            const { return {x * s, y * s}; }

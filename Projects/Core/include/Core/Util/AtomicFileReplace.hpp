@@ -12,6 +12,9 @@
 namespace fbzz::util {
 
 /// @brief 同一ボリュームの一時ファイルを既存の対象と原子的に置き換える。
+/// @param[in] temporary 置き換え元の一時ファイル。target と同じボリュームにあること。
+/// @param[in] target 置き換えられる対象のファイル。
+/// @return 成功なら空のエラー。失敗時は原因のエラーコード。
 /// @note 削除共有で開いた読み手は古いファイルをそのまま読める。失敗時は一時ファイルを保持する。
 [[nodiscard]] FBZZ_CORE_API std::error_code ReplaceFileAtomic(const std::filesystem::path& temporary,
                                                                const std::filesystem::path& target);

@@ -18,7 +18,12 @@ namespace fbzz::physics
 class HeightFieldCollider : public Collider
 {
 public:
+    /// @brief 高さサンプルの格子から高さ場を作り、BVH を構築する。
     /// @param[in] heightSamples 行優先、値域 [-1, 1]。maxHeight を掛けた値がローカル高さ。
+    /// @param[in] rowCount 行数（ローカル Z 方向）。
+    /// @param[in] columnCount 列数（ローカル X 方向）。
+    /// @param[in] cellSize 高さサンプル間の間隔 [m]。
+    /// @param[in] maxHeight 正規化した高さへ掛ける尺度 [m]。
     /// @param[in] holeMask セルの行優先配列。非 0 が穴で、空またはセル数と違う配列は穴なしとして扱う。
     /// @see Docs/design/terrain-layers.md §4 穴
     FBZZ_PHYSICS_API HeightFieldCollider(const std::vector<float>& heightSamples,
@@ -29,14 +34,24 @@ public:
     AABB         GetAABB() const override { return m_worldAABB; }
     ColliderType GetType() const override { return ColliderType::HEIGHT_FIELD; }
 
-    /// @note 姿勢だけの変更は、格子と三角形の対応を保ったまま BVH の境界を更新する。
+    /// @brief 姿勢だけの変更は、格子と三角形の対応を保ったまま BVH の境界を更新する。
     FBZZ_PHYSICS_API void Update(const math::Vector3& worldPosition,
                                 const math::Quaternion& worldRotation) override;
+    /// @brief スケールを含むワールド変換を反映して BVH を更新する。
+    /// @param[in] worldPosition 高さ場のワールド位置 [m]。
+    /// @param[in] worldRotation 高さ場のワールド姿勢。
+    /// @param[in] worldScale 軸別スケール。
     FBZZ_PHYSICS_API void UpdateWithScale(const math::Vector3& worldPosition,
                                          const math::Quaternion& worldRotation,
                                          const math::Vector3& worldScale);
 
+    /// @brief 高さサンプルを置き換え、BVH を再構築する。
     /// @note 高さや穴が変わったときは格子を置き換えて BVH を再構築する。
+    /// @param[in] heightSamples 新しい高さサンプル。規約はコンストラクタと同じ。
+    /// @param[in] rowCount 行数（ローカル Z 方向）。
+    /// @param[in] columnCount 列数（ローカル X 方向）。
+    /// @param[in] cellSize 高さサンプル間の間隔 [m]。
+    /// @param[in] maxHeight 正規化した高さへ掛ける尺度 [m]。
     /// @param[in] holeMask コンストラクタと同じ規約。空なら穴なし。
     FBZZ_PHYSICS_API void Rebuild(const std::vector<float>& heightSamples,
                                  int rowCount, int columnCount,
@@ -71,12 +86,16 @@ private:
     math::Quaternion m_worldRotation; ///< 高さ場の局所軸を回転するワールド姿勢。
     math::Vector3    m_worldScale = { 1.f, 1.f, 1.f }; ///< 高さ場の局所位置に掛ける軸別スケール。
 
+    /// @brief 格子点のローカル座標を返す。
+    /// @param[in] vertexColumn 頂点の列番号。
+    /// @param[in] vertexRow 頂点の行番号。
     FBZZ_PHYSICS_API math::Vector3 LocalVertex(int vertexColumn, int vertexRow) const;
     /// @brief ローカル座標へ scale → rotation → translation を掛ける。
     FBZZ_PHYSICS_API math::Vector3 ToWorld(const math::Vector3& localPosition) const;
 
+    /// @brief 穴を除いた全セルを、現在の変換でワールド空間の三角形へ展開する。
     [[nodiscard]] std::vector<Triangle> BuildWorldTriangles() const;
-    /// @note 三角形の入力上の番号から格子を逆算し、BVH の葉への所属を維持する。
+    /// @brief 三角形の入力上の番号から格子を逆算し、BVH の葉への所属を維持する。
     void UpdateWorldTriangles(std::vector<Triangle>& worldTriangles) const;
 
     /// @brief 穴マスクの大きさがセル数と違う、または穴が 1 つも無いなら空にする。
@@ -87,4 +106,4 @@ private:
     FBZZ_PHYSICS_API void RefitTransform();
 };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

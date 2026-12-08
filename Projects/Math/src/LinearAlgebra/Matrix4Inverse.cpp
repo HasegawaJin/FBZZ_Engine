@@ -33,7 +33,7 @@ inline simd::Vec MultiplyRightAdjugate(simd::Vec left, simd::Vec right) {
                                  _mm_shuffle_ps(right, right, _MM_SHUFFLE(1, 2, 1, 2))));
 }
 
-} /// @note namespace
+} // namespace
 
 /// @brief 2x2 ブロック [A B; C D] の余因子で 4x4 逆行列を求める。
 /// @note |M| = |A||D| + |B||C| - tr(adj(A)B adj(D)C)。各ブロックの余因子を 1 レジスタ (2x2) ずつ並列に作る。
@@ -132,4 +132,4 @@ Matrix4 Matrix4::InverseTransposeAffine(const Matrix4& matrix) {
     return result;
 }
 
-} /// @note namespace fbzz::math
+} // namespace fbzz::math

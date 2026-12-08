@@ -31,6 +31,9 @@ inline constexpr uint32_t kMaxVectorFieldResolution = 128;
 inline constexpr uint32_t kVelocityFieldTileResolution = 32;
 
 /// @brief 場の 1 成分を RGBA8 の 1 バイトへ詰める。GPU が読むバイトそのもの。
+/// @param[in] value 場の 1 成分。
+/// @param[in] maxMagnitude 1 バイトで表す最大の絶対値。
+/// @return 詰めた 1 バイト。0 が -maxMagnitude、255 が +maxMagnitude。
 /// @note HLSL 側の復元は (rgb * 2 - 1) * maxMagnitude で、この式と対になっている。
 [[nodiscard]] inline uint8_t EncodeVectorFieldByte(float value, float maxMagnitude)
 {
@@ -41,6 +44,9 @@ inline constexpr uint32_t kVelocityFieldTileResolution = 32;
 }
 
 /// @brief EncodeVectorFieldByte の丸めを通した後に復元される値。CPU 側の data はこれを保持する。
+/// @param[in] value 場の値。
+/// @param[in] maxMagnitude 1 バイトで表す最大の絶対値。
+/// @return 各成分を符号化し直して復元した値。
 /// @note 力場の式は CPU と GPU で一致させる規約になっている。片方だけ float 精度で読むと、
 /// @note 同じ場なのに «CPU では回るのに GPU では違う軌跡» になり、しかも見比べないと気付けない。
 /// @note 丸めごと合わせてしまうのが唯一確実。
@@ -64,6 +70,9 @@ enum class VectorFieldRecipe : uint8_t {
     Turbulence, ///< @brief 多オクターブのカールノイズ
 };
 
+/// @brief レシピの表示名を返す。
+/// @param[in] recipe 名前を引くレシピ。
+/// @return 静的に確保された文字列。
 [[nodiscard]] FBZZ_FLUID_API const char* VectorFieldRecipeName(VectorFieldRecipe recipe);
 
 /// @brief 焼かれた速度場 1 枚。
@@ -78,7 +87,9 @@ struct VectorFieldAsset {
     std::vector<math::Vector3> data; ///< x が最も速く変わる順 (index = (z * sizeY + y) * sizeX + x)。
     float maxMagnitude = 1.0f; ///< RGBA8 へ詰めるときの正規化係数。復元は (rgb * 2 - 1) * maxMagnitude。
 
+    /// @brief 格子が空、または 1 軸でも点数が 0 かを返す。
     [[nodiscard]] bool Empty() const { return data.empty() || sizeX == 0 || sizeY == 0 || sizeZ == 0; }
+    /// @brief 格子点 (x, y, z) の data 内の添字を返す。範囲は検査しない。
     [[nodiscard]] size_t Index(uint32_t x, uint32_t y, uint32_t z) const
     {
         return (static_cast<size_t>(z) * sizeY + y) * sizeX + x;
@@ -111,4 +122,4 @@ FBZZ_FLUID_API void BakeVectorField(VectorFieldRecipe recipe, uint32_t resolutio
 /// @note 変わった» が起きなくなる。GPU を持たない経路 (テスト・静的検査) も同じ値を見る。
 FBZZ_FLUID_API void NormalizeVectorField(VectorFieldAsset& field);
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

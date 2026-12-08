@@ -109,4 +109,4 @@ void World::CaptureBroadPhaseDebugSnapshot()
     m_pendingBroadPhaseDebugSnapshot = std::move(snapshot);
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

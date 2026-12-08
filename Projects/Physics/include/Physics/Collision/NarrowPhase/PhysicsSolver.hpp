@@ -28,6 +28,7 @@ namespace fbzz::physics
     class PhysicsSolver
     {
     public:
+        /// @brief 広域判定の索引を空にしたソルバーを作る。
         FBZZ_PHYSICS_API PhysicsSolver();
         FBZZ_PHYSICS_API ~PhysicsSolver();
         /// @param[in] other 広域判定の索引を複製するコピー元。
@@ -67,7 +68,7 @@ namespace fbzz::physics
 
     private:
         friend class World;
-        /// @note 同じ接線基底を WarmStart の前と単独の Resolve 呼び出しで使う。
+        /// @brief 同じ接線基底を WarmStart の前と単独の Resolve 呼び出しで使う。
         static void PrepareContactTangents(std::vector<ContactPoint>& contacts);
 
         /// @brief 直近の広域判定の索引と候補対から診断データを作る。
@@ -83,72 +84,216 @@ namespace fbzz::physics
         struct BroadPhaseState;
         std::unique_ptr<BroadPhaseState> m_broadPhase; ///< 衝突候補の絞り込みに再利用する空間索引を、このソルバーが所有する。剛体の現在の状態は呼び出しごとに入力から読む。
 
+        /// @brief 球（第 1 引数）と球（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereSphere(const SphereCollider& a, const SphereCollider& b,
                             ContactPoint& out);
+        /// @brief AABB（第 1 引数）とAABB（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBAABB    (const AABBCollider&   a, const AABBCollider&   b,
                             ContactPoint& out);
+        /// @brief OBB（第 1 引数）とOBB（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestOBBOBB      (const OBBCollider&    a, const OBBCollider&    b,
                             ContactPoint& out);
+        /// @brief 球（第 1 引数）とOBB（第 2 引数）の接触を判定する。
+        /// @param[in] s 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereOBB   (const SphereCollider& s, const OBBCollider&    b,
                             ContactPoint& out);
+        /// @brief AABB（第 1 引数）とOBB（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBOBB     (const AABBCollider&   a, const OBBCollider&    b,
                             ContactPoint& out);
+        /// @brief 球（第 1 引数）とAABB（第 2 引数）の接触を判定する。
+        /// @param[in] s 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereAABB  (const SphereCollider& s, const AABBCollider&   b,
                             ContactPoint& out);
+        /// @brief 球（第 1 引数）とカプセル（第 2 引数）の接触を判定する。
+        /// @param[in] s 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereCapsule(const SphereCollider& s, const CapsuleCollider& c,
                             ContactPoint& out);
+        /// @brief AABB（第 1 引数）とカプセル（第 2 引数）の接触を判定する。
+        /// @param[in] b 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBCapsule(const AABBCollider& b, const CapsuleCollider& c,
                             ContactPoint& out);
+        /// @brief OBB（第 1 引数）とカプセル（第 2 引数）の接触を判定する。
+        /// @param[in] b 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestOBBCapsule (const OBBCollider& b, const CapsuleCollider& c,
                             ContactPoint& out);
+        /// @brief カプセル（第 1 引数）とカプセル（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCapsuleCapsule(const CapsuleCollider& a, const CapsuleCollider& b,
                             ContactPoint& out);
 
         /// @name Cylinder 用テスト関数。球以外は解析解の場合分けが増えすぎるため GJK + EPA に委譲する。
         /// @{
+        /// @brief 球（第 1 引数）と円柱（第 2 引数）の接触を判定する。
+        /// @param[in] s 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereCylinder (const SphereCollider&  s, const CylinderCollider& c,
                             ContactPoint& out);
+        /// @brief AABB（第 1 引数）と円柱（第 2 引数）の接触を判定する。
+        /// @param[in] b 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBCylinder   (const AABBCollider&    b, const CylinderCollider& c,
                             ContactPoint& out);
+        /// @brief OBB（第 1 引数）と円柱（第 2 引数）の接触を判定する。
+        /// @param[in] b 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestOBBCylinder    (const OBBCollider&     b, const CylinderCollider& c,
                             ContactPoint& out);
+        /// @brief カプセル（第 1 引数）と円柱（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] c 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCapsuleCylinder(const CapsuleCollider& a, const CylinderCollider& c,
                             ContactPoint& out);
+        /// @brief 円柱（第 1 引数）と円柱（第 2 引数）の接触を判定する。
+        /// @param[in] a 第 1 形状。
+        /// @param[in] b 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCylinderCylinder(const CylinderCollider& a, const CylinderCollider& b,
                             ContactPoint& out);
         /// @}
 
         /// @name TriangleMesh 用テスト関数。メッシュ全体ではなく BVH で候補三角形を絞ってから呼ぶ。
         /// @{
+        /// @brief 球（第 1 引数）と三角形（第 2 引数）の接触を判定する。
+        /// @param[in] s 第 1 形状。
+        /// @param[in] tri 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereTriangle  (const SphereCollider&  s, const Triangle& tri, ContactPoint& out);
+        /// @brief AABB（第 1 引数）と三角形（第 2 引数）の接触を判定する。
+        /// @param[in] b 第 1 形状。
+        /// @param[in] tri 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBTriangle    (const AABBCollider&    b, const Triangle& tri, ContactPoint& out);
+        /// @brief カプセル（第 1 引数）と三角形（第 2 引数）の接触を判定する。
+        /// @param[in] c 第 1 形状。
+        /// @param[in] tri 第 2 形状。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCapsuleTriangle (const CapsuleCollider& c, const Triangle& tri, ContactPoint& out);
 
+        /// @brief 球（第 1 引数）と三角形メッシュ（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereTriangleMesh  (const SphereCollider&,  const TriangleMeshCollider&, ContactPoint& out);
+        /// @brief AABB（第 1 引数）と三角形メッシュ（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBTriangleMesh    (const AABBCollider&,    const TriangleMeshCollider&, ContactPoint& out);
+        /// @brief カプセル（第 1 引数）と三角形メッシュ（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCapsuleTriangleMesh (const CapsuleCollider&, const TriangleMeshCollider&, ContactPoint& out);
+        /// @brief OBB（第 1 引数）と三角形メッシュ（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestOBBTriangleMesh     (const OBBCollider&,      const TriangleMeshCollider&, ContactPoint& out);
+        /// @brief 凸包（第 1 引数）と三角形メッシュ（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestConvexHullTriangleMesh(const ConvexHullCollider&, const TriangleMeshCollider&, ContactPoint& out);
+        /// @brief 円柱（第 1 引数）と三角形メッシュ（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCylinderTriangleMesh  (const CylinderCollider&,   const TriangleMeshCollider&, ContactPoint& out);
         /// @}
 
         /// @name HeightField 用テスト関数。内部 BVH に対して TriangleMesh と同一アルゴリズムを適用する。
         /// @{
+        /// @brief 球（第 1 引数）と高さフィールド（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereHeightField    (const SphereCollider&,  const HeightFieldCollider&, ContactPoint& out);
+        /// @brief AABB（第 1 引数）と高さフィールド（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBHeightField      (const AABBCollider&,    const HeightFieldCollider&, ContactPoint& out);
+        /// @brief カプセル（第 1 引数）と高さフィールド（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCapsuleHeightField   (const CapsuleCollider&, const HeightFieldCollider&, ContactPoint& out);
+        /// @brief OBB（第 1 引数）と高さフィールド（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestOBBHeightField       (const OBBCollider&,     const HeightFieldCollider&, ContactPoint& out);
+        /// @brief 凸包（第 1 引数）と高さフィールド（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestConvexHullHeightField(const ConvexHullCollider&, const HeightFieldCollider&, ContactPoint& out);
+        /// @brief 円柱（第 1 引数）と高さフィールド（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCylinderHeightField  (const CylinderCollider&,   const HeightFieldCollider&, ContactPoint& out);
         /// @}
 
         /// @name ConvexHull 用テスト関数 (GJK + EPA)。形状差分をサポート関数で抽象化する。
         /// @{
+        /// @brief 凸包（第 1 引数）と凸包（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestConvexConvex  (const ConvexHullCollider&, const ConvexHullCollider&, ContactPoint& out);
+        /// @brief 球（第 1 引数）と凸包（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestSphereConvex  (const SphereCollider&,     const ConvexHullCollider&, ContactPoint& out);
+        /// @brief AABB（第 1 引数）と凸包（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestAABBConvex    (const AABBCollider&,        const ConvexHullCollider&, ContactPoint& out);
+        /// @brief OBB（第 1 引数）と凸包（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestOBBConvex     (const OBBCollider&,         const ConvexHullCollider&, ContactPoint& out);
+        /// @brief カプセル（第 1 引数）と凸包（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCapsuleConvex (const CapsuleCollider&,     const ConvexHullCollider&, ContactPoint& out);
+        /// @brief 円柱（第 1 引数）と凸包（第 2 引数）の接触を判定する。
+        /// @param[out] out 接触があれば法線（第 2 形状から第 1 形状へ向く）・貫通の深さ・接触点を書く。接触がなければ未確定。
+        /// @return 接触していれば true。
         FBZZ_PHYSICS_API bool TestCylinderConvex(const CylinderCollider&,    const ConvexHullCollider&, ContactPoint& out);
         /// @}
 
@@ -164,4 +309,4 @@ namespace fbzz::physics
         static constexpr float BAUMGARTE     = 0.8f; ///< 許容分を超えた貫通に掛ける位置補正の係数。
     };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

@@ -85,18 +85,29 @@ static_assert(sizeof(FluidGpuStepConstants)
                   == 128 + 96 * kMaxFluidGpuSources + 48 * kMaxFluidGpuForces + 64 * kMaxFluidGpuColliders,
               "FluidGpuCommon.hlsli の FluidStepConstants と一致させること");
 
-/// @note seed → ノイズ格子の切り出し位置 (FluidGasSolver::Reset と同じ式)。
+/// @brief seed → ノイズ格子の切り出し位置 (FluidGasSolver::Reset と同じ式)。
+/// @param[in] seed レシピの乱数の種。
+/// @return ノイズ格子の切り出し位置。
 [[nodiscard]] FBZZ_FLUID_API math::Vector3 FluidNoiseOffset(std::uint32_t seed);
 
-/// @note 立方体の格子 (1 辺 resolution) で、time から dt 秒進める刻みの定数を作る。
+/// @brief 立方体の格子 (1 辺 resolution) で、time から dt 秒進める刻みの定数を作る。
+/// @param[in] recipe 部品を持つレシピ。
+/// @param[in] resolution 格子の 1 辺のセル数。
+/// @param[in] time 刻みの開始時刻 [秒]。
+/// @param[in] dt 進める時間 [秒]。
+/// @param[in] densityScale 書き出し時に密度へ掛ける倍率。
+/// @param[in] temperatureScale 書き出し時に温度へ掛ける倍率。
+/// @return GPU の定数バッファへそのまま渡せる定数。
 /// @note densityScale / temperatureScale は結果をボリュームへ書き出すときの倍率 (FluidVolumeScale と同じ意味)。
 /// @note 無効 (enabled = false) の部品は詰めない。上限を超えた部品は捨てる (レシピ側で上限を守らせる)。
 /// @note テクスチャ発生源のタイル番号は FluidGpuMaskPaths が返す順と同じ。
 [[nodiscard]] FBZZ_FLUID_API FluidGpuStepConstants PackFluidGpuStep(const FluidRecipe& recipe, int resolution, float time,
                                                      float dt, float densityScale, float temperatureScale);
 
-/// @note GPU に詰める発生源のうち Texture のものの画像パスを、アトラスのタイル番号の順 (0, 1, ...) に返す。
+/// @brief GPU に詰める発生源のうち Texture のものの画像パスを、アトラスのタイル番号の順 (0, 1, ...) に返す。
+/// @param[in] recipe 発生源を持つレシピ。
+/// @return Texture 発生源の画像パス。アトラスのタイル番号の順。
 /// @note FluidGpuSolver はこの順にマスクを読み、タイル (t % 4, t / 4) × kFluidSourceMaskSize に置く。
 [[nodiscard]] FBZZ_FLUID_API std::vector<std::string> FluidGpuMaskPaths(const FluidRecipe& recipe);
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

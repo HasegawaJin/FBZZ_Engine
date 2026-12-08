@@ -94,4 +94,4 @@ namespace fbzz::physics
         bool pairsTruncated = false; ///< 上限によって採取するペアを省いたかどうか。
         bool workLimitReached = false; ///< 採取のために調べられる項目数の上限へ達したかどうか。
     };
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

@@ -10,6 +10,7 @@
 
 namespace fbzz::physics::mesh_bvh_detail
 {
+    /// @brief 何も含まない境界を返す。最小を最大値、最大を最小値で初期化するので、最初の IncludePoint で点そのものになる。
     inline AABB MakeEmptyBounds()
     {
         constexpr float HIGHEST_COORDINATE = std::numeric_limits<float>::max();
@@ -18,6 +19,9 @@ namespace fbzz::physics::mesh_bvh_detail
                 {LOWEST_COORDINATE, LOWEST_COORDINATE, LOWEST_COORDINATE}};
     }
 
+    /// @brief 点を含むように境界を広げる。
+    /// @param[in,out] bounds 広げる境界。
+    /// @param[in] point 含める点。
     inline void IncludePoint(AABB& bounds, const math::Vector3& point)
     {
         bounds.min = {(std::min)(bounds.min.x, point.x), (std::min)(bounds.min.y, point.y),
@@ -26,6 +30,8 @@ namespace fbzz::physics::mesh_bvh_detail
                       (std::max)(bounds.max.z, point.z)};
     }
 
+    /// @brief 三角形の 3 頂点を含む最小の境界を返す。
+    /// @param[in] vertices 三角形の 3 頂点。
     inline AABB TriangleBounds(const math::Vector3 (&vertices)[3])
     {
         AABB bounds{vertices[0], vertices[0]};

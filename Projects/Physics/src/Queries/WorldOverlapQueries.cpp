@@ -24,4 +24,4 @@ std::vector<const ColliderInstance*> WorldQuery::OverlapSphere(
     return overlappingColliders;
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

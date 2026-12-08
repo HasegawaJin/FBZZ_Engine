@@ -13,8 +13,9 @@ namespace fbzz::math::simd {
 
 using Vec = __m128;
 
-/// @note 保存用の型は 16B 整列を約束しないので、常に非整列ロード・ストアを使う。
+/// @brief 保存用の型は 16B 整列を約束しないので、常に非整列ロード・ストアを使う。
 inline Vec  Load4(const float* p)   { return _mm_loadu_ps(p); }
+/// @brief 4 レーンを p から始まる 4 要素へ非整列で書き込む。
 inline void Store4(float* p, Vec v) { _mm_storeu_ps(p, v); }
 
 /// @brief v の成分 i を 4 レーンへ複製する。

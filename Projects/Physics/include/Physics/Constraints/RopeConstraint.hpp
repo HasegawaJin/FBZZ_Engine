@@ -12,11 +12,17 @@ namespace fbzz::physics
     class RopeConstraint : public Constraint
     {
     public:
+        /// @brief 最大長を超えて離れないロープ拘束を構築する。
+        /// @param[in] bodyA 一端の剛体。
+        /// @param[in] bodyB もう一端の剛体。
+        /// @param[in] maxLength 両端の最大距離 [m]。
         FBZZ_PHYSICS_API RopeConstraint(RigidBody* bodyA, RigidBody* bodyB, float maxLength);
 
+        /// @brief 距離が最大長を超えたときだけ両端を引き寄せる。
+        /// @param[in] dt 未使用。
         FBZZ_PHYSICS_API void SolvePosition(float dt) override;
         ConstraintType GetType() const override { return ConstraintType::ROPE; }
 
         float m_maxLength = 1.0f; ///< 両剛体の位置の間に許す最大距離 [m]。
     };
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

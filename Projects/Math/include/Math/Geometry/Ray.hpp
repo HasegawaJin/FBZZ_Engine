@@ -17,6 +17,8 @@ struct Ray {
     Vector3 direction; ///< レイが進む向き。球との交差判定では正規化済みであること。
 
     constexpr Ray() = default;
+    /// @param[in] o レイの始点。
+    /// @param[in] d レイが進む向き。
     constexpr Ray(const Vector3& o, const Vector3& d) : origin(o), direction(d) {}
 
     /// @brief t パラメータにおける点を返す。
@@ -35,6 +37,7 @@ struct Ray {
 
     /// @brief 三角形との交差判定 (Möller-Trumbore アルゴリズム)。
     /// @param[out] outT レイ始点から交点までのパラメータ。交差がなければ未変更。
+    /// @see https://www.graphics.cornell.edu/pubs/1997/MT97.html Möller & Trumbore, Fast, Minimum Storage Ray/Triangle Intersection (1997)。
     FBZZ_MATH_API bool IntersectTriangle(const Vector3& vertexA, const Vector3& vertexB, const Vector3& vertexC,
                                         float& outT) const;
 

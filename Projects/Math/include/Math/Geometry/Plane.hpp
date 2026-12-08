@@ -20,6 +20,8 @@ struct Plane {
     float   distance = 0.0f; ///< @note dot(normal, p) + distance = 0 を満たす値。
 
     constexpr Plane() = default;
+    /// @param[in] n 法線。
+    /// @param[in] d dot(n, p) + d = 0 を満たす定数項。
     constexpr Plane(const Vector3& n, float d) : normal(n), distance(d) {}
 
     /// @brief 法線・距離を正規化した平面を返す。
@@ -47,4 +49,4 @@ inline bool Plane::IsOnPositiveSide(const Vector3& point) const
     return SignedDistanceTo(point) >= 0.0f;
 }
 
-} /// @note namespace fbzz::math
+} // namespace fbzz::math

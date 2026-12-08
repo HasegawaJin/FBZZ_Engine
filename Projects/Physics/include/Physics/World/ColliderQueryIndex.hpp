@@ -27,7 +27,7 @@ public:
     [[nodiscard]] bool MatchesColliders(const std::vector<ColliderInstance>& colliders,
                                         const std::vector<ColliderLifetime>& lifetimes) const;
 
-    /// @note 作業状態を書き換えず、visit 内の再入問い合わせと複数スレッドの読み取りを許す。
+    /// @brief 作業状態を書き換えず、visit 内の再入問い合わせと複数スレッドの読み取りを許す。
     /// @param[in] preparedIndex バッチ開始時の索引の有効性。nullptr の場合はこの問い合わせで照合する。
     template<typename Callback>
     void ForEachCandidate(const AABB& queryBounds, const std::vector<ColliderInstance>& colliders,
@@ -77,4 +77,4 @@ private:
     alignas(std::atomic_ref<bool>::required_alignment) mutable bool m_refreshRequested = false; ///< World の move を保ちつつ、並行 read query から次の安全点での refit 要求だけを記録する。
 };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

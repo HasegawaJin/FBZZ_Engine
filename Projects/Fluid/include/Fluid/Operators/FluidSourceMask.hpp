@@ -22,6 +22,7 @@ inline constexpr int kFluidSourceMaskAtlasColumns = 4;
 struct FluidSourceMask {
     std::vector<float> values; ///< kFluidSourceMaskSize² 個。行は上から下、値は [0,1] = 輝度 × α。空なら読めていない。
 
+    /// @brief values が kFluidSourceMaskSize² 個そろっていて、マスクとして引けるかを返す。
     [[nodiscard]] bool IsValid() const
     {
         return values.size() == static_cast<std::size_t>(kFluidSourceMaskSize) * kFluidSourceMaskSize;
@@ -29,6 +30,9 @@ struct FluidSourceMask {
 };
 
 /// @brief u, v ∈ [0,1] (v は上が 0) を双線形で引く。範囲外は縁の値。
+/// @param[in] mask 引くマスク。
+/// @param[in] u 横方向の位置 [0,1]。
+/// @param[in] v 縦方向の位置 [0,1]。上が 0。
 /// @note GPU と同じテクセル中心規約 x = u × size − 0.5 (y も同じ) を使い、添字は [0, size − 1] に丸める。
 /// @return 無効なマスクは 1 (画像が無くても板の形には湧く — «何も起きない» より原因に気付きやすい)。
 [[nodiscard]] FBZZ_FLUID_API float SampleFluidSourceMask(const FluidSourceMask& mask, float u, float v);
@@ -38,16 +42,21 @@ struct FluidSourceMask {
 using FluidSourceMaskResolver = bool (*)(const std::string& texture, FluidSourceMask& out);
 
 /// @brief 差し込み口を差し替える。nullptr で «誰も埋めない» へ戻す。
+/// @param[in] resolver 差し込む読み手。nullptr なら誰も埋めない。
 /// @warning スレッドセーフではない。挿すのは起動時の 1 回だけ。
 FBZZ_FLUID_API void SetFluidSourceMaskResolver(FluidSourceMaskResolver resolver);
 
 /// @brief 差し込まれた読み手でマスクを埋める。
+/// @param[in] texture 発生源の texture 参照。
+/// @param[out] out 埋めるマスク。
 /// @return 読み手が居ない・読めなかったときは false (out は空)。
 /// @note 空のマスクは SampleFluidSourceMask が 1 を返すので、板の形にそのまま湧く。
 [[nodiscard]] FBZZ_FLUID_API bool ResolveFluidSourceMask(const std::string& texture, FluidSourceMask& out);
 
 /// @brief 発生源と同じ添字でマスクを解決する。
+/// @param[in] sources マスクを引く発生源の配列。
+/// @param[out] outMasks sources と同じ添字で並ぶマスク。
 /// @note テクスチャ以外・参照なし・解決失敗は空のマスクとし、発生源の形へのフォールバックを保つ。
 FBZZ_FLUID_API void ResolveFluidSourceMasks(const std::vector<FluidSource>& sources, std::vector<FluidSourceMask>& outMasks);
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

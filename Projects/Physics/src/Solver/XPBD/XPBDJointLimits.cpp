@@ -107,4 +107,4 @@ namespace fbzz::physics
     {
         LearnLimits((ParentFrameWorld().Inverse() * ChildFrameWorld()).Normalized(), margin);
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

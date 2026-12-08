@@ -16,7 +16,7 @@ namespace {
 using operator_geometry_detail::NormalizeOr;
 using operator_geometry_detail::ScalarDot;
 
-} /// @note namespace
+} // namespace
 
 math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& center,
                               const math::Vector3& position, const math::Vector3& velocity, float time,
@@ -88,4 +88,4 @@ math::Vector3 FluidForceDelta(const FluidForce& force, const math::Vector3& cent
     return velocityDelta;
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

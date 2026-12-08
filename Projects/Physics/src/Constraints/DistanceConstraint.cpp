@@ -35,4 +35,4 @@ namespace fbzz::physics
         m_bodyA->SetPosition(m_bodyA->GetPosition() + correction * (invA / invSum));
         m_bodyB->SetPosition(m_bodyB->GetPosition() - correction * (invB / invSum));
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

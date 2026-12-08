@@ -114,4 +114,4 @@ namespace fbzz::physics
                         slip, 0.0f, h, m_lambdaFriction,
                         m_friction * std::abs(m_lambda));
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

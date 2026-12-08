@@ -25,7 +25,7 @@ FluidOperatorPose ApplyOperatorMotion(const math::Vector3& center, const FluidMo
              motion.inheritVelocity ? sample.velocity : math::Vector3{ 0.0f, 0.0f, 0.0f } };
 }
 
-} /// @note namespace
+} // namespace
 
 /// @note FluidGpuCommon.hlsli と演算の順序を揃え、CPU と GPU の丸めの差を避ける。
 FluidMotionSample SampleFluidMotion(const FluidMotion& motion, float time)
@@ -134,4 +134,4 @@ bool FluidColliderActive(const FluidCollider& collider, float time)
     return InWindow(collider.enabled, collider.startTime, collider.duration, time);
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

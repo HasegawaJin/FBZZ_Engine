@@ -84,7 +84,7 @@ bool ValidGenerationSettings(const GerstnerWaveGenerationSettings& settings)
         && settings.maximumPhaseOffsetRadians >= settings.minimumPhaseOffsetRadians;
 }
 
-} /// @note namespace
+} // namespace
 
 bool GenerateGerstnerWaves(const GerstnerWaveGenerationSettings& settings,
                            std::array<GerstnerWave, MAX_BASE_GERSTNER_WAVES>& out)
@@ -200,4 +200,4 @@ bool LimitGerstnerWaveContraction(std::span<GerstnerWave> waves, float grouping,
     return true;
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

@@ -29,7 +29,7 @@ struct CastPath {
     return CastPath{origin, direction.Normalized(), maxDistance};
 }
 
-/// @note 球キャストの point は接触時点の球の中心を表す。
+/// @brief 球キャストの point は接触時点の球の中心を表す。
 [[nodiscard]] inline RaycastHit MakeCastHit(const CastPath& path,
     const ColliderInstance& candidate, float hitDistance, const math::Vector3& hitNormal)
 {
@@ -44,7 +44,7 @@ struct CastPath {
 
 class NearestCastHit {
 public:
-    /// @note BVH の走査順に依存せず、同距離では先に登録されたコライダーを選ぶ。
+    /// @brief BVH の走査順に依存せず、同距離では先に登録されたコライダーを選ぶ。
     void Consider(const CastPath& path, size_t colliderIndex, const ColliderInstance& candidate,
         float hitDistance, const math::Vector3& hitNormal)
     {
@@ -68,4 +68,4 @@ private:
     size_t m_colliderIndex = SIZE_MAX; ///< 同距離のヒット間で登録順を決めるコライダーの添字。
 };
 
-} /// @note namespace fbzz::physics::world_query_detail
+} // namespace fbzz::physics::world_query_detail

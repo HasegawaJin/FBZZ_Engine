@@ -16,7 +16,7 @@ math::Vector3 LerpV(const math::Vector3& a, const math::Vector3& b, float t)
     return { math::Lerp(a.x, b.x, t), math::Lerp(a.y, b.y, t), math::Lerp(a.z, b.z, t) };
 }
 
-} /// @note namespace
+} // namespace
 
 const char* VectorFieldRecipeName(VectorFieldRecipe recipe)
 {
@@ -233,4 +233,4 @@ void NormalizeVectorField(VectorFieldAsset& field)
     }
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

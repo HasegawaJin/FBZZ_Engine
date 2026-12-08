@@ -24,6 +24,7 @@ namespace fbzz::physics
     /// @param[in] maxIter 反復上限。
     /// @param[in] tolerance 新しいサポート点とポリトープ面の距離差が、この値未満なら収束する。
     /// @return 単体の頂点不足や実体のある面の消失は valid=false。接触法線は B→A の向き。
+    /// @see https://dyn4j.org/2010/05/epa-expanding-polytope-algorithm/ dyn4j, Collision Detection: Expanding Polytope Algorithm (EPA)。
     FBZZ_PHYSICS_API EPAResult EPA_GetContactInfo(
         const void* shapeA, SupportFn supportA,
         const void* shapeB, SupportFn supportB,
@@ -31,4 +32,4 @@ namespace fbzz::physics
         int   maxIter   = 64,
         float tolerance = 1e-4f);
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

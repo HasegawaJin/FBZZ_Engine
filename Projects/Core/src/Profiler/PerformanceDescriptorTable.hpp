@@ -10,6 +10,8 @@
 
 namespace fbzz::profiler::detail {
 
+/// @brief 計測対象の名前・分類・色に ID を割り当て、文字列を所有する登録表。
+/// @note 一つのスレッドが所有し、他スレッドからは触らない。
 class PerformanceDescriptorTable {
 public:
     static constexpr size_t MAX_DESCRIPTORS = 8192; ///< 同時に保持できる計測対象の上限。
@@ -24,8 +26,12 @@ public:
     [[nodiscard]] uint64_t Resolve(const ProfilerMarker& marker);
     /// @param[in] publishedDescriptors 直近のフレームが参照している登録項目。登録 ID の昇順。
     void RetireIfNeeded(const std::vector<PerformanceDescriptor>& publishedDescriptors);
+    /// @brief 登録と索引をすべて消す。発行済みの ID は再利用しないため、採番値は保つ。
     void Clear();
 
+    /// @brief ID から登録表の添字を引く。
+    /// @param[in] sampleKey Resolve が返した計測対象の ID。
+    /// @return 登録表の添字。表に無ければ INVALID_INDEX。
     [[nodiscard]] uint32_t FindIndex(uint64_t sampleKey) const;
     [[nodiscard]] const std::vector<PerformanceDescriptor>& Entries() const { return m_descriptors; }
 

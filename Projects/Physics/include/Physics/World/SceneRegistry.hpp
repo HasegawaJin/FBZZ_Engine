@@ -23,14 +23,25 @@ namespace fbzz::physics {
 /// @note この登録簿の寿命切れ処理と、それを参照し得るシミュレーション状態の破棄を一緒に行う。
 class SceneRegistry {
 public:
-    /// @note RigidBody の所有権は RigidBodyComponent (unique_ptr) が持つ。
+    /// @brief RigidBody の所有権は RigidBodyComponent (unique_ptr) が持つ。
+    /// @param[in] previousHandle 前回の同期で受け取ったハンドル。
+    /// @param[in] body 登録する剛体。非所有。
+    /// @return 今回の同期で有効なハンドル。
     /// @note 登録簿はフレーム中の参照を非所有ポインタとして受け取るだけ。
     FBZZ_PHYSICS_API BodyHandle SyncBody(BodyHandle previousHandle, RigidBody* body);
+    /// @brief コライダーを今回の同期で申告する。
+    /// @param[in] previousHandle 前回の同期で受け取ったハンドル。
+    /// @param[in] collider 登録するコライダーと、その剛体への紐づけ。
+    /// @return 今回の同期で有効なハンドル。
     FBZZ_PHYSICS_API ColliderHandle SyncCollider(ColliderHandle previousHandle, ColliderInstance collider);
-    /// @note Volume は PhysicsSystem が毎フレーム生成する使い捨てオブジェクト。
+    /// @brief Volume は PhysicsSystem が毎フレーム生成する使い捨てオブジェクト。
+    /// @param[in] previousHandle 前回の同期で受け取ったハンドル。
+    /// @param[in] volume 登録する Volume。所有権を受け取る。
+    /// @return 今回の同期で有効なハンドル。
     /// @note 登録簿が unique_ptr で所有し、同期の確定で未参照のものを自動破棄する。
     FBZZ_PHYSICS_API VolumeHandle SyncVolume(VolumeHandle previousHandle, std::unique_ptr<Volume> volume);
-    /// @note Constraint は AddConstraint 呼び出し側が生成して登録簿へ移譲する。
+    /// @brief Constraint は AddConstraint 呼び出し側が生成して登録簿へ移譲する。
+    /// @param[in] constraint 登録する制約。所有権を受け取る。
     /// @note 登録簿が唯一の所有者となり、World 破棄時に一括解放される。
     FBZZ_PHYSICS_API void AddConstraint(std::unique_ptr<Constraint> constraint);
 
@@ -44,10 +55,15 @@ public:
     /// @{
     FBZZ_PHYSICS_API ConstraintHandle SyncConstraint(ConstraintHandle handle, std::unique_ptr<Constraint> constraint);
     /// @brief 既存の制約をそのまま今フレームも生かす申告。作り直しが要らないときに使う。
+    /// @param[in] handle 維持する制約のハンドル。
     /// @return false ならそのハンドルは既に無効 (作り直しが必要)。
     FBZZ_PHYSICS_API bool KeepConstraint(ConstraintHandle handle);
     /// @brief 同期で張った制約への非所有参照。パラメーターだけを書き換えるために使う。
+    /// @param[in] handle 探す制約のハンドル。
+    /// @return 制約。ハンドルが無効なら nullptr。
     [[nodiscard]] FBZZ_PHYSICS_API Constraint* FindConstraint(ConstraintHandle handle) const;
+    /// @brief 同期で張った制約を外す。
+    /// @param[in] handle 外す制約のハンドル。無効なら何もしない。
     FBZZ_PHYSICS_API void RemoveConstraint(ConstraintHandle handle);
     /// @}
 
@@ -76,7 +92,7 @@ public:
     [[nodiscard]] std::vector<RigidBody*>& Bodies() { return m_bodies; }
     [[nodiscard]] const std::vector<ColliderInstance>& Colliders() const { return m_colliders; }
     [[nodiscard]] std::vector<ColliderInstance>& Colliders() { return m_colliders; }
-    /// @note Colliders() と同じ添字で形状と剛体の寿命を検証する並び。
+    /// @brief Colliders() と同じ添字で形状と剛体の寿命を検証する並び。
     [[nodiscard]] const std::vector<ColliderLifetime>& ColliderLifetimes() const { return m_colliderLifetimes; }
     [[nodiscard]] std::vector<Volume*>& Volumes() { return m_volumes; }
     [[nodiscard]] const std::vector<Volume*>& Volumes() const { return m_volumes; }
@@ -121,4 +137,4 @@ private:
     bool m_retirementPending = false; ///< 借用した個体の登録を解除したが、依存する状態の破棄を World が未処理かどうか。
 };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

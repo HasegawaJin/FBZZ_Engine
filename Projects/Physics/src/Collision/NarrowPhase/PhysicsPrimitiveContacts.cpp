@@ -423,7 +423,7 @@ namespace fbzz::physics
             }
             return best;
         }
-    } /// @note namespace
+    } // namespace
 
     bool PhysicsSolver::TestAABBCapsule(const AABBCollider& b,
                                         const CapsuleCollider& c,

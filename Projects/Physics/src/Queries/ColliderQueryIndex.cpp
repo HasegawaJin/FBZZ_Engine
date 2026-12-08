@@ -27,7 +27,7 @@ bool BoundsMatchExactly(const AABB& indexedBounds, const AABB& currentBounds)
         && indexedBounds.max.z == currentBounds.max.z;
 }
 
-} /// @note namespace
+} // namespace
 
 void ColliderQueryIndex::Refresh(const std::vector<ColliderInstance>& colliders,
                                  const std::vector<ColliderLifetime>& lifetimes)
@@ -188,4 +188,4 @@ size_t ColliderQueryIndex::BuildNode(size_t rangeBegin, size_t rangeEnd)
     return nodeIndex;
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

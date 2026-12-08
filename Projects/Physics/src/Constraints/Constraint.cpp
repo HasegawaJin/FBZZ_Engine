@@ -12,4 +12,4 @@ namespace fbzz::physics
         , m_bodyA(bodyA), m_bodyB(bodyB)
     {
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

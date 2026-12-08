@@ -43,4 +43,4 @@ void HeightFieldCollider::SanitizeHoles()
     }
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

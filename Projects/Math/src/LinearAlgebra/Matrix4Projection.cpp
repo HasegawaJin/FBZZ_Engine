@@ -75,4 +75,4 @@ Matrix4 Matrix4::OrthographicReversedZ(float left, float right,
     return result;
 }
 
-} /// @note namespace fbzz::math
+} // namespace fbzz::math

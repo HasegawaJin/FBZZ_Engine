@@ -22,6 +22,8 @@ public:
     FBZZ_CORE_API void Reset();
 
     /// @brief 確保した実体を台帳へ載せる。
+    /// @param[in] ptr 台帳から外す実体のアドレス。
+    /// @param[in] info 台帳へ載せる確保情報。
     /// @return 台帳の枠が尽きている場合は false。実体は呼び出し側が保持する。
     [[nodiscard]] FBZZ_CORE_API bool Track(const AllocationInfo& info);
     /// @brief 返した実体を台帳から外す。
@@ -29,9 +31,12 @@ public:
     [[nodiscard]] FBZZ_CORE_API bool Untrack(const void* ptr);
 
     [[nodiscard]] std::size_t GetLiveCount() const { return m_liveCount; }
-    /// @note 生存中の実体が申告したバイト数の合計。フレーム単位の増加を見張るために O(1) で持つ。
+    /// @brief 生存中の実体が申告したバイト数の合計。フレーム単位の増加を見張るために O(1) で持つ。
     [[nodiscard]] std::size_t GetLiveBytes() const { return m_liveBytes; }
     [[nodiscard]] std::size_t GetDroppedCount() const { return m_droppedCount; }
+    /// @brief 生存中の実体を台帳の順に数えて取り出す。
+    /// @param[in] liveIndex 生存中の実体としての 0 始まりの順番。
+    /// @return 該当する追跡情報。範囲外なら nullptr。呼ぶたび台帳を先頭から走る。
     [[nodiscard]] FBZZ_CORE_API const AllocationInfo* GetLive(std::size_t liveIndex) const;
     /// @brief 生存中の追跡情報をまとめて列挙する。
     /// @param[in,out] out 台帳で生存している実体の追跡情報を末尾へ追加する配列。
@@ -39,6 +44,8 @@ public:
     FBZZ_CORE_API void CollectLive(std::vector<AllocationInfo>& out) const;
 
 private:
+    /// @brief ptr に対応する生存中の台帳エントリを返す。見つからなければ nullptr。
+    /// @param[in] ptr 探す実体のアドレス。
     [[nodiscard]] FBZZ_CORE_API AllocationInfo* FindEntry(const void* ptr);
 
     std::vector<AllocationInfo> m_entries; ///< 返却済みの枠を再利用する確保台帳。実体は所有しない。

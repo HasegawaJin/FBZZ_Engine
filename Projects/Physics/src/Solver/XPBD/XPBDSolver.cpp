@@ -286,4 +286,4 @@ namespace fbzz::physics
         }
         body->SetAngularVelocity(angularVelocity);
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

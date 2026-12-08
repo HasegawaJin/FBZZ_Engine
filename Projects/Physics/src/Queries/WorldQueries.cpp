@@ -41,7 +41,7 @@ bool RaycastCandidate(const CastPath& path, const ColliderInstance& candidate, c
             path.origin, path.unitDirection, path.maxDistance, candidate, hitDistance, hitNormal);
 }
 
-} /// @note namespace
+} // namespace
 
 using world_query_detail::MakeCastHit;
 using world_query_detail::MakeCastPath;
@@ -92,4 +92,4 @@ std::vector<RaycastHit> WorldQuery::RaycastAll(const math::Vector3& origin, cons
     return hits;
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

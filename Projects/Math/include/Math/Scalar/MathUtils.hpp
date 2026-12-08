@@ -34,14 +34,14 @@ inline float Clamp01(float v)                { return Clamp(v, 0.0f, 1.0f); }
 /// @param[in] value 調べる値。
 /// @return 有限なら true。NaN または ±無限大なら false。
 inline bool IsFinite(float value) { return std::isfinite(value); }
-/// @note t は移動の割合。0 なら a、1 なら b、範囲外なら同じ直線上で区間の外を指す。
+/// @brief t は移動の割合。0 なら a、1 なら b、範囲外なら同じ直線上で区間の外を指す。
 inline float Lerp(float a, float b, float t) { return a + (b - a) * t; }
 /// @brief 区間 [a,b] における v の正規化位置を返す。
 /// @note 区間の幅 b − a が EPSILON 未満なら 0 を返す。逆順の区間もこの扱いになる。
 inline float InverseLerp(float a, float b, float v) {
     return (b - a) < EPSILON ? 0.0f : (v - a) / (b - a);
 }
-/// @note 入力範囲での割合を出力範囲に移す。例えば 0～100 の 25 は、0～8 に写すと 2 になる。
+/// @brief 入力範囲での割合を出力範囲に移す。例えば 0～100 の 25 は、0～8 に写すと 2 になる。
 inline float Remap(float v, float inMin, float inMax, float outMin, float outMax) {
     return Lerp(outMin, outMax, InverseLerp(inMin, inMax, v));
 }
@@ -57,15 +57,22 @@ inline float Sign(float value)
     }
     return 0.0f;
 }
+/// @brief base の exp 乗を返す。
 inline float Pow(float base, float exp) { return std::pow(base, exp); }
 inline float Sqrt(float v)         { return std::sqrt(v); }
 inline float Floor(float v)        { return std::floor(v); }
 inline float Ceil(float v)         { return std::ceil(v); }
 inline float Round(float v)        { return std::round(v); }
+/// @brief 小さい方を返す。
 inline float Min(float a, float b) { return a < b ? a : b; }
+/// @brief 大きい方を返す。
 inline float Max(float a, float b) { return a > b ? a : b; }
 
+/// @brief 差の絶対値が eps 未満なら等しいとみなす。
+/// @param[in] eps 許容する差。
 inline bool NearlyEqual(float a, float b, float eps = EPSILON) { return Abs(a - b) < eps; }
+/// @brief 絶対値が eps 未満なら 0 とみなす。
+/// @param[in] eps 許容する大きさ。
 inline bool NearlyZero(float v,           float eps = EPSILON) { return Abs(v) < eps; }
 
 } // namespace fbzz::math

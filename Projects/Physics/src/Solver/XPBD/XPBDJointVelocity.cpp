@@ -122,7 +122,7 @@ namespace fbzz::physics
             parent.SetVelocity(parentLinearVelocity);
             parent.SetAngularVelocity(parentAngularVelocity);
         }
-    } /// @note namespace
+    } // namespace
 
     XPBDJoint::VelocityProjection XPBDJoint::PrepareVelocityProjection() const
     {
@@ -277,4 +277,4 @@ namespace fbzz::physics
             }
         }
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

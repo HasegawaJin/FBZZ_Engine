@@ -35,12 +35,25 @@ public:
     Allocator(const Allocator&)            = delete;
     Allocator& operator=(const Allocator&) = delete;
 
+    /// @brief size バイトの領域を alignment 境界で確保する。
+    /// @param[in] size 要求バイト数。0 は無効。
+    /// @param[in] alignment 返す先頭の整列境界（バイト）。2 のべき乗であること。
+    /// @return 確保した領域の先頭。容量不足や不正な引数では nullptr。
     [[nodiscard]] virtual void* Allocate(std::size_t size,
                                          std::size_t alignment = alignof(std::max_align_t)) = 0;
+    /// @brief Allocate で得た領域を返す。
+    /// @param[in] ptr Allocate が返したポインター。nullptr は何もしない。
+    /// @note 実際に再利用されるかは実装による（LinearAllocator は Reset まで再利用しない）。
     virtual void Free(void* ptr) = 0;
+    /// @brief 確保済みの領域をすべて破棄し、初期化直後の状態へ戻す。
     virtual void Reset() = 0;
 
+    /// @brief ptr がこのアロケータの管理領域に含まれるかを返す。
+    /// @param[in] ptr 判定するポインター。
+    /// @return 管理領域内なら true。未初期化または nullptr なら false。
     [[nodiscard]] virtual bool Owns(const void* ptr) const = 0;
+    /// @brief 現在の使用量と確保回数の統計を返す。
+    /// @return 呼び出し時点の統計のコピー。
     [[nodiscard]] virtual MemoryStats GetStats() const = 0;
 
 protected:
@@ -50,17 +63,26 @@ protected:
 };
 
 /// @brief 2 の累乗アラインメントかを調べる共通ヘルパー。
+/// @param[in] value 調べる値。
+/// @return value が 2 の累乗なら true。0 は false。
 /// @note std::align とビット丸めは 2 の累乗を前提とするため、assert と戻り値の両方で防御する。
 [[nodiscard]] FBZZ_CORE_API bool IsPowerOfTwo(std::size_t value);
 
 /// @brief size を alignment 境界へ切り上げる。固定長プールの stride 計算など、次要素の先頭も正しく整列させたい場面で使う。
+/// @param[in] size 切り上げる前のバイト数。
+/// @param[in] alignment 境界のバイト数。2 の累乗であること。
+/// @return alignment の倍数へ切り上げたバイト数。
 [[nodiscard]] FBZZ_CORE_API std::size_t AlignSize(std::size_t size, std::size_t alignment);
 
 /// @brief 統計のピーク使用量を更新する。
+/// @param[in,out] stats 現在の使用量を読み、ピークがそれを下回れば更新する統計。
 /// @note 各アロケータで同じピーク計算を重複させず、意味を統一する。
 FBZZ_CORE_API void UpdatePeak(MemoryStats& stats);
 
 /// @brief allocator からメモリを確保して T を構築する。
+/// @param[in,out] allocator 領域を確保するアロケータ。
+/// @param[in] args T のコンストラクタへ転送する引数。
+/// @return 構築した T。確保に失敗したら nullptr。破棄は DestroyObject で行う。
 /// @note 直接 new を使わず、アロケータ所有の領域へオブジェクトを配置できるようにする。
 template <class T, class... Args>
 [[nodiscard]] T* CreateObject(Allocator& allocator, Args&&... args)
@@ -74,6 +96,8 @@ template <class T, class... Args>
 }
 
 /// @brief T のデストラクタを呼んでから、対応するアロケータへメモリを返す。
+/// @param[in,out] allocator 領域を返す先のアロケータ。確保したものと同じであること。
+/// @param[in] ptr 破棄する T。nullptr なら何もしない。
 /// @note LinearAllocator の Free は no-op なので、破棄だけ行い実メモリは Reset で再利用される。
 template <class T>
 void DestroyObject(Allocator& allocator, T* ptr)

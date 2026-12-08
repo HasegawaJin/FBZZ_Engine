@@ -57,6 +57,10 @@ struct FrameRow {
 };
 /// @brief 一回の収集で使う固定容量の記録領域と、記録の完全性を判定するための統計。
 struct Capture {
+    /// @param[in] session この収集を開始した観測セッションの ID。
+    /// @param[in] warmupCount 計測前に進めるウォームアップのフレーム数。
+    /// @param[in] requestedSamples 計測対象のフレーム数。
+    /// @param[in] maxEvents イベント行の容量。開始時に確保して以後は増やさない。
     Capture(uint64_t session, size_t warmupCount, size_t requestedSamples, size_t maxEvents)
         : observerSession(session),
           warmup(warmupCount),
@@ -100,13 +104,16 @@ struct Capture {
     bool exported = false; ///< CSV とメタデータをともに書き出せたとき true。
 };
 
-/// @note スレッドの CPU カウンターを要求しない場合、この高頻度イベント群に限り 5 マイクロ秒未満の区間を省略する。
+/// @brief スレッドの CPU カウンターを要求しない場合、この高頻度イベント群に限り 5 マイクロ秒未満の区間を省略する。
 inline bool IsFineSpan(Event event)
 {
     return event == Event::EXECUTION_MUTEX || event == Event::THREAD_MUTEX
         || event == Event::WAIT_SLOT || event == Event::PACKET_DESTROY;
 }
 
+/// @brief 短い区間として省略する長さの上限を QPC ティックで返す。
+/// @param[in] capture 周波数 frequency を読み取る収集。
+/// @return 1 秒を FINE_SPANS_PER_SECOND で割った長さを切り上げたティック数。
 inline uint64_t FineThresholdTicks(const Capture& capture)
 {
     return capture.frequency / FINE_SPANS_PER_SECOND + (capture.frequency % FINE_SPANS_PER_SECOND != 0);

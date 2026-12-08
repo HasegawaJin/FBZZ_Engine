@@ -70,4 +70,4 @@ namespace fbzz::physics
         m_driveSaturated = m_driveSaturated
             || (maxDriveImpulse > 0.0f && requestedImpulseMagnitude >= maxDriveImpulse * 0.9999f);
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

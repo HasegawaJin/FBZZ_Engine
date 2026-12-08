@@ -30,4 +30,4 @@ void HeightFieldCollider::RefitTransform()
     m_worldAABB = m_bvh.nodes.empty() ? AABB{} : m_bvh.nodes.front().aabb;
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

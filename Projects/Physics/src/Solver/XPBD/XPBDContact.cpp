@@ -22,7 +22,7 @@ namespace fbzz::physics
             }
             return body->GetVelocity() + math::Vector3::Cross(body->GetAngularVelocity(), r);
         }
-    } /// @note namespace
+    } // namespace
 
     void XPBDContact::Set(RigidBody*           body,
                           RigidBody*           other,
@@ -336,4 +336,4 @@ namespace fbzz::physics
         applyImpulse(accumulated-m_velocityFriction);
         m_velocityFriction=accumulated;
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

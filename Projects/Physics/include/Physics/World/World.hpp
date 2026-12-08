@@ -86,6 +86,7 @@ namespace fbzz::physics
         { return WorldQuery(m_scene.Colliders(), m_scene.ColliderLifetimes(), m_queryIndex); }
 
         /// @brief サブステップ、Volume、制約、衝突検出、衝突解決、イベント分類をこの順で実行する。
+        /// @param[in] dt 進める時間 [s]。サブステップ数で等分して処理する。
         /// @param[in] layerFilter 渡すとその 1 回だけ使い、渡さなければ SetCollisionMatrix の値が効く。
         FBZZ_PHYSICS_API void Step(float dt, std::function<bool(int, int)> layerFilter = nullptr);
 
@@ -94,7 +95,7 @@ namespace fbzz::physics
         /// @pre 所有スレッドで Step の外から呼ぶ。UI からは所有システムを通す。
         FBZZ_PHYSICS_API void SetBroadPhaseDebugRequest(const BroadPhaseDebugRequest& request);
         [[nodiscard]] uint64_t GetBroadPhaseDebugWorldEpoch() const { return m_debugEpoch.value; }
-        /// @note 所有スレッドで取得する。取得した値は不変で、削除・リセット・World の破棄後も共有参照で保持できる。
+        /// @brief 所有スレッドで取得する。取得した値は不変で、削除・リセット・World の破棄後も共有参照で保持できる。
         [[nodiscard]] std::shared_ptr<const BroadPhaseDebugSnapshot> GetBroadPhaseDebugSnapshot() const
         { return m_broadPhaseDebugSnapshot; }
 
@@ -127,9 +128,15 @@ namespace fbzz::physics
             return !m_hasCollisionMatrix || m_collisionMatrix.CanCollide(a, b);
         }
 
+        /// @brief 重力加速度を設定する。
+        /// @param[in] gravity 重力加速度 [m/s²]。
         FBZZ_PHYSICS_API void          SetGravity(const math::Vector3& gravity);
+        /// @return 現在の重力加速度 [m/s²]。
         math::Vector3 GetGravity() const { return m_gravity; }
+        /// @brief Step を分割するサブステップ数を設定する。
+        /// @param[in] substeps サブステップ数。1 から 32 の範囲へ丸める。
         FBZZ_PHYSICS_API void SetSubsteps(int substeps);
+        /// @return 現在のサブステップ数。
         int  GetSubsteps() const { return m_substeps; }
 
         /// @name Step() 後に参照する衝突イベント
@@ -144,7 +151,10 @@ namespace fbzz::physics
         /// @}
 
     private:
+        /// @brief 寿命が尽きた登録を外し、外れた場合は接触・イベント・問い合わせ索引を破棄する。
+        /// @note アドレスを再利用した別個体へ前回の状態を持ち越さないための処理。
         FBZZ_PHYSICS_API void RetireExpiredRegistrations();
+        /// @return 新しい診断用 World 識別値。
         FBZZ_PHYSICS_API static uint64_t NextDebugWorldEpoch();
         struct DebugEpoch
         {
@@ -160,6 +170,7 @@ namespace fbzz::physics
                 return *this;
             }
         };
+        /// @brief 現在の広域判定結果から診断スナップショットを作り、公開待ちとして保持する。
         FBZZ_PHYSICS_API void CaptureBroadPhaseDebugSnapshot();
         DebugEpoch m_debugEpoch; ///< この World の診断値を別の World と区別する識別子。
         uint64_t m_broadPhaseDebugSequence = 0; ///< この World でスナップショットを発行するたびに進める連番。
@@ -168,20 +179,43 @@ namespace fbzz::physics
         std::shared_ptr<const BroadPhaseDebugSnapshot> m_pendingBroadPhaseDebugSnapshot; ///< 最後のサブステップで構築し、Step 終了時に公開するスナップショット。
         ColliderQueryIndex m_queryIndex; ///< 空間クエリ用に登録済みコライダーの境界を束ねる BVH。
 
+        /// @brief 破棄済みまたは期限切れの Volume を一覧から外す。
         FBZZ_PHYSICS_API void RemoveExpiredVolumes();
+        /// @brief 時間スケール、Volume の作用、重力を剛体ごとに適用する。
+        /// @param[in] dt サブステップの時間刻み [s]。
+        /// @param[out] effectiveDts 剛体ごとの実効時間刻み。剛体ビューと同じ添字で並ぶ。
         FBZZ_PHYSICS_API void ApplyForcesAndVolumes(float dt, std::vector<float>& effectiveDts);
+        /// @brief 登録済みの拘束へ力ベースの処理を呼ぶ。
+        /// @param[in] dt サブステップの時間刻み [s]。
         FBZZ_PHYSICS_API void ApplyConstraintForces(float dt);
+        /// @brief 万有引力の発生源に指定された剛体どうしへ引力を加える。
         FBZZ_PHYSICS_API void ApplyGravitationalAttraction();
+        /// @brief 加わった力から全剛体の速度と位置を進める。
+        /// @param[in] effectiveDts 剛体ごとの実効時間刻み。ApplyForcesAndVolumes が埋めた値。
         FBZZ_PHYSICS_API void IntegrateBodies(const std::vector<float>& effectiveDts);
+        /// @brief 登録済みの拘束へ位置ベースの補正を呼ぶ。
+        /// @param[in] dt サブステップの時間刻み [s]。
         FBZZ_PHYSICS_API void SolveConstraintPositions(float dt);
+        /// @brief 剛体の位置と姿勢をコライダーのワールド形状へ反映する。
         FBZZ_PHYSICS_API void UpdateColliders();
+        /// @brief 広域判定で衝突候補のペアを作り直す。
         FBZZ_PHYSICS_API void BroadPhase();
+        /// @brief 候補ペアから接触点を求め直す。
+        /// @param[in] doWarmStart true なら前フレームのインパルスを接触点へ引き継ぐ。
         FBZZ_PHYSICS_API void NarrowPhase(bool doWarmStart = false);
+        /// @brief 現在の接触点に対して衝突解決を実行する。
         FBZZ_PHYSICS_API void Resolve();
+        /// @brief 動いている剛体と接触した休止中の剛体を起こす。トリガーは対象外。
         FBZZ_PHYSICS_API void WakeSleepingContacts();
+        /// @brief 各剛体の休止判定を進める。
+        /// @param[in] dt サブステップの時間刻み [s]。
         FBZZ_PHYSICS_API void UpdateSleepStates(float dt);
+        /// @brief 今回の接触を前回のペア集合と比べ、Enter・Stay・Exit のイベントへ振り分ける。
         FBZZ_PHYSICS_API void ClassifyCollisions();
+        /// @brief 高速な剛体のトンネリングを防ぐ連続衝突判定を行う。
+        /// @param[in] dt サブステップの時間刻み [s]。0 以下なら何もしない。
         FBZZ_PHYSICS_API void CCDPhase(float dt);    ///< @note 高速物体のトンネリング防止 (IntegrateBodies の前)
+        /// @return 静的でも休止中でもない剛体が 1 つでもあれば true。
         FBZZ_PHYSICS_API bool HasActiveSimulationBodies() const;
         /// @brief Resolve の直前に呼ぶ。接触点の相対速度 (= 衝突直前の勢い) を記録する。
         FBZZ_PHYSICS_API void RecordApproachVelocities();
@@ -220,4 +254,4 @@ namespace fbzz::physics
         std::map<ColliderPair, ContactImpact> m_frameImpacts; ///< 今のステップで観測したコライダーペアごとの衝突の強さ。
     };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

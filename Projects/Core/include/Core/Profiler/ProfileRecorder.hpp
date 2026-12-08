@@ -93,31 +93,66 @@ public:
     using ClockFn = double (*)();
     static constexpr size_t MAX_SAMPLES = 8192; ///< 1 フレームの保存サンプル数と抑制中の復元位置数の上限。
     static constexpr size_t MAX_DEPTH = 128; ///< 通常スタックで追跡する未終了区間数の上限。
+    /// @param[in] recording 初期状態で記録するなら true。
+    /// @param[in] clock 単調時計をミリ秒で返す関数。nullptr なら NowMs。テストは同じ契約の関数を渡す。
     FBZZ_CORE_API explicit ProfileRecorder(bool recording = true, ClockFn clock = nullptr);
     ProfileRecorder(const ProfileRecorder&) = delete;
     ProfileRecorder& operator=(const ProfileRecorder&) = delete;
+    /// @brief 単調時計（steady_clock）の現在時刻をミリ秒で返す。
     FBZZ_CORE_API static double NowMs();
+    /// @brief 注入された時計から現在時刻をミリ秒で読む。
     FBZZ_CORE_API double ReadClock() const;
+    /// @brief 現在記録中かを返す。
     bool IsRecording() const { return m_recording; }
+    /// @brief 保留中の要求を含めた記録状態を返す。
     /// @note 次のフレーム境界に適用する記録要求があれば、その値を現在値より優先する。
     bool IsRecordingRequested() const { return m_hasPendingRecording ? m_pendingRecording : m_recording; }
+    /// @brief BeginFrame で開いたフレームがまだ閉じていないかを返す。
     bool IsFrameOpen() const { return m_frameOpen; }
+    /// @brief 次の BeginFrame で記録を切り替えるよう要求する。
+    /// @param[in] recording 切り替え後の記録状態。現在値と違えば新しい収集セッションになる。
     FBZZ_CORE_API void RequestRecording(bool recording);
+    /// @brief 次の BeginFrame で保存済みの結果と計測器の状態を破棄するよう要求する。
     FBZZ_CORE_API void RequestClear();
+    /// @brief フレーム境界を待たず記録を切り替え、発行済みのトークンと公開結果を失効させる。
+    /// @param[in] recording 切り替え後の記録状態。
     /// @note 旧 API 専用の即時失効。新しい UI は RequestRecording を使う。
     FBZZ_CORE_API void SetRecordingImmediate(bool recording);
+    /// @brief 前のフレームが開いていれば閉じ、保留中の要求を適用して新しいフレームを開く。
+    /// @param[in] applicationFrameSerial 呼び出し側が採番したフレーム番号。
+    /// @param[in] frameStartMs NowMs と同じ時計でのフレーム開始時刻（ミリ秒）。
     FBZZ_CORE_API void BeginFrame(uint64_t applicationFrameSerial, double frameStartMs);
+    /// @brief フレームを確定し、自身のスナップショットへ結果を公開する。
     FBZZ_CORE_API void EndFrame();
+    /// @brief 区間を開始し、終了時に照合するトークンを返す。
     /// @note collect が false なら時計を読まず、サンプルも保存しない。入れ子は追跡し、子区間は個別に選択できる。
+    /// @param[in] sampleKey 記述子を引くキー。collect が true で 0 のときは記録できない区間として抑制する。
+    /// @param[in] collect false なら時計を読まず保存もしない。
+    /// @return 終了に使うトークン。記録中でないかフレームが開いていなければ無効なトークン。
     FBZZ_CORE_API ProfileToken Begin(uint64_t sampleKey, bool collect = true);
+    /// @brief 区間を閉じ、所要時間と自身の時間を保存する。
+    /// @param[in] token Begin が返したトークン。フレームや入れ子の順序が合わなければ無視する。
+    /// @param[in] status 終了の種別。COMPLETE 以外ではそのフレームを不完全として扱う。
     FBZZ_CORE_API void End(ProfileToken token, ProfileSampleStatus status = ProfileSampleStatus::COMPLETE);
+    /// @brief 入れ子を作らない 1 件のサンプル（瞬間イベントまたは外部計測の所要時間）を保存する。
+    /// @param[in] sampleKey 記述子を引くキー。0 は記録できない。
+    /// @param[in] durationMs 所要時間（ミリ秒）。負値は 0。INSTANT では使わない。
+    /// @param[in] kind サンプルの種別。
+    /// @param[in] collect false なら保存せず、時間を持つ種別では祖先の自身の時間を求められなくする。
     FBZZ_CORE_API void Push(uint64_t sampleKey, double durationMs, ProfileSampleKind kind, bool collect = true);
+    /// @brief 開いている区間の位置を保存する。
+    /// @return 復元位置。フレームが開いていない、または抑制中の保持上限を超えると無効な値。
     /// @note 抑制中に保持できる復元位置は MAX_SAMPLES 件。上限を超えた要求には無効な値を返し、外側の復元位置を維持する。
     FBZZ_CORE_API ProfileCheckpoint Checkpoint() const;
+    /// @brief 保存した位置まで開いている区間を ABORTED として閉じる。
+    /// @param[in] checkpoint Checkpoint の戻り値。
+    /// @return 同じフレームの有効な位置へ戻せたら true。
     FBZZ_CORE_API bool Recover(ProfileCheckpoint checkpoint);
+    /// @brief 直近に確定したスナップショットを返す。
     const ProfileSnapshot& GetSnapshot() const { return m_snapshot; }
 private:
     friend class Profiler;
+    /// @brief フレームを確定し、結果を destination へ渡す。
     /// @note Profiler が所有するスナップショットへ直接結果を渡し、サンプル配列の二重コピーを避ける。
     /// @param[in,out] destination 確定フレームの受け取り先。保持済みの配列は次のフレーム収集に再利用できる。
     FBZZ_CORE_API void EndFrameTo(ProfileSnapshot& destination);
@@ -137,8 +172,14 @@ private:
         uint64_t scopeId = 0; ///< 復元位置が属する抑制区間の ID。同じ深さの別区間と区別する。
         uint32_t depth = 0;   ///< 復元位置を保存したときの抑制区間の入れ子の数。
     };
+    /// @brief トークンまたは復元位置が、現在開いているフレームのこの計測器のものかを判定する。
+    /// @param[in] recorderId 発行元の計測器 ID。
+    /// @param[in] generation 発行時の世代。
+    /// @param[in] frame 発行時のフレーム番号。
     FBZZ_CORE_API bool Matches(uint64_t recorderId, uint64_t generation, uint64_t frame) const;
+    /// @brief 現在のフレームを不完全にし、開いている区間の自身の時間も求められないとする。
     FBZZ_CORE_API void MarkIncomplete();
+    /// @brief 世代を進めて発行済みのトークンを失効させ、スタックと保存済みのサンプルを空にする。
     FBZZ_CORE_API void Reset();
     ClockFn m_clock = nullptr; ///< 単調時計をミリ秒で読む関数。テストは同じ契約の関数を渡す。
     uint64_t m_recorderId = 0; ///< 別の計測器が発行したトークンを排除するための ID。

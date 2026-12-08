@@ -14,7 +14,7 @@ namespace fbzz::physics
 
     namespace contact_geometry_detail
     {
-        /// @note ほぼ平行で重なる線分では重なり区間の中央を代表点に選ぶ。
+        /// @brief ほぼ平行で重なる線分では重なり区間の中央を代表点に選ぶ。
         void ClosestPointsOnSegments(const math::Vector3& startA,
                                      const math::Vector3& endA,
                                      const math::Vector3& startB,

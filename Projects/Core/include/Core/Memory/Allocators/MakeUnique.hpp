@@ -13,14 +13,18 @@
 
 namespace fbzz::core {
 
-/// @note 失敗したら nullptr を返す make_unique。
+/// @brief 失敗したら nullptr を返す make_unique。
+/// @param[in] args T のコンストラクタへ転送する引数。
+/// @return 構築した T。メモリ確保に失敗したら nullptr。
 template <class T, class... Args>
 [[nodiscard]] std::unique_ptr<T> MakeUnique(Args&&... args)
 {
     return std::unique_ptr<T>(new (std::nothrow) T(std::forward<Args>(args)...));
 }
 
-/// @note 配列版。要素は値初期化される。
+/// @brief 配列版。要素は値初期化される。
+/// @param[in] count 要素数。
+/// @return 値初期化した配列。メモリ確保に失敗したら nullptr。
 template <class T>
 [[nodiscard]] std::unique_ptr<T[]> MakeUniqueArray(std::size_t count)
 {

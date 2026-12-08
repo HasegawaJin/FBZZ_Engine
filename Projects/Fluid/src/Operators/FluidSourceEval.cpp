@@ -176,7 +176,7 @@ constexpr float EMISSION_PACKING = 2.0f;
     return std::fabs(outPlateX) < 1.0f && std::fabs(outPlateY) < 1.0f && std::fabs(outPlateDepth) < 1.0f;
 }
 
-} /// @note namespace
+} // namespace
 
 float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, const math::Vector3& point,
                         float minimumSize, bool volumetric)
@@ -284,7 +284,7 @@ float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, 
         if (radius <= 0.0f) {
             return 0.0f;
         }
-        // 旧ソルバーと同じく軸ごとに割ってから 2 乗和を取る (焼き結果を 1 ビットも変えない)。
+        // 軸ごとに半径で割ってから 2 乗和を取る。この順序を変えると焼き結果が丸め誤差の分だけ変わる。
         const float dx = centerOffset.x / radius;
         const float dy = centerOffset.y / radius;
         const float dz = centerOffset.z / radius;
@@ -346,4 +346,4 @@ float FluidLiquidEmitScale(const FluidSource& source, const FluidLiquidSettings&
     return isVolumetric ? std::cbrt(requiredMeasure / measure) : std::sqrt(requiredMeasure / measure);
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

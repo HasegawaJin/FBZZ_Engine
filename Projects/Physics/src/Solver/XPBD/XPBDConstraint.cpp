@@ -44,7 +44,7 @@ namespace fbzz::physics
                 body->SetRotation(IntegrateRotation(body->GetRotation(), angular, 1.0f));
             }
         }
-    } /// @note namespace
+    } // namespace
 
     math::Quaternion IntegrateRotation(const math::Quaternion& q,
                                        const math::Vector3&    angular,
@@ -273,4 +273,4 @@ namespace fbzz::physics
             : math::Quaternion{ q.x / length, 0.0f, 0.0f, q.w / length };
         swing = q * twist.Conjugate();
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

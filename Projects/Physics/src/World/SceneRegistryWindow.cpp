@@ -21,7 +21,7 @@ void ResetSyncMarks(Slots& slots)
     }
 }
 
-} /// @note namespace
+} // namespace
 
 void SceneRegistry::BeginSync()
 {
@@ -133,4 +133,4 @@ void SceneRegistry::RebuildViews()
     }
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

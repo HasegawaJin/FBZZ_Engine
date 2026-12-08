@@ -104,4 +104,4 @@ private:
     bool m_useIndex; ///< バッチ開始時に BVH の有効性を照合した結果。
 };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

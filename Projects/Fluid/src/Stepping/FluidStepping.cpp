@@ -77,4 +77,4 @@ FluidStepPlan MakeFluidStepPlan(const FluidRecipe& recipe)
     return plan;
 }
 
-} /// @note namespace fbzz::fluid
+} // namespace fbzz::fluid

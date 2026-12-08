@@ -29,7 +29,7 @@ inline uint64_t ParticlePairKey(uint32_t firstParticle, uint32_t secondParticle)
     return (static_cast<uint64_t>(std::min(firstParticle, secondParticle)) << 32) | std::max(firstParticle, secondParticle);
 }
 
-/// @note 整数変換と隣接セルの加算を安全な範囲に限定する。
+/// @brief 整数変換と隣接セルの加算を安全な範囲に限定する。
 inline bool TryGetCollisionCell(const Vector3& position, float cellSize, std::array<int64_t, 3>& outCell)
 {
     const double coordinates[]{

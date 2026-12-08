@@ -15,35 +15,50 @@
 
 namespace fbzz::physics
 {
+    /// @brief 剛体 1 個を目標のワールド姿勢へ引き止める拘束。
     class XPBDPoseAnchor final : public XPBDConstraint
     {
     public:
+        /// @param[in] body 目標姿勢へ近づける剛体。非所有。
         explicit XPBDPoseAnchor(RigidBody* body) : m_body(body) {}
 
-        /// @note false で «繋ぎ止めない»。脱力して倒れる間は切る。
+        /// @brief false で «繋ぎ止めない»。脱力して倒れる間は切る。
+        /// @param[in] enabled false なら引き止めない。
         void SetEnabled(bool enabled) { m_enabled = enabled; }
+        /// @return 引き止めが有効なら true。
         [[nodiscard]] bool IsEnabled() const { return m_enabled; }
 
+        /// @brief 引き止める目標のワールド位置と姿勢を設定する。
+        /// @param[in] position 目標位置 [m]。
+        /// @param[in] rotation 目標姿勢。
         void SetTarget(const math::Vector3& position, const math::Quaternion& rotation)
         {
             m_targetPosition = position;
             m_targetRotation = rotation;
         }
 
+        /// @brief 力とトルクの上限と、上限を出し切るまでのずれから柔らかさを決める。
         /// @param[in] maxForce  出せる力の上限 [N]。0 以下で無制限。
         /// @param[in] maxTorque 出せるトルクの上限 [N·m]。0 以下で無制限。
         /// @param[in] sag       上限の力を出し切るまでに沈む距離 [m]。
         /// @param[in] tilt      上限のトルクを出し切るまでに傾く角 [rad]。
         FBZZ_PHYSICS_API void SetStrength(float maxForce, float maxTorque, float sag, float tilt);
-        /// @note 有限出力用。0 以下の軸は解かない。単位は SetStrength と同じ。
+        /// @brief 有限出力用。0 以下の軸は解かない。単位は SetStrength と同じ。
+        /// @param[in] maxForce 出せる力の上限 [N]。
+        /// @param[in] maxTorque 出せるトルクの上限 [N·m]。
+        /// @param[in] sag 上限の力を出し切るまでに沈む距離 [m]。
+        /// @param[in] tilt 上限のトルクを出し切るまでに傾く角 [rad]。
         FBZZ_PHYSICS_API void SetFiniteStrength(float maxForce, float maxTorque, float sag, float tilt);
 
+        /// @brief 蓄積した並進と回転の λ を捨てる。
         FBZZ_PHYSICS_API void ResetLambda() override;
+        /// @brief 目標位置と姿勢へ近づける補正を行う。
+        /// @param[in] h substep の刻み [s]。
         FBZZ_PHYSICS_API void SolvePosition(float h) override;
 
-        /// @note 直前の substep で目標からどれだけ離れていたか [m]。
+        /// @brief 直前の substep で目標からどれだけ離れていたか [m]。
         [[nodiscard]] float GetOffset() const { return m_offset; }
-        /// @note 力・トルクの上限に張り付いているか ＝ 引き止め切れていない。
+        /// @brief 力・トルクの上限に張り付いているか ＝ 引き止め切れていない。
         [[nodiscard]] bool IsSaturated() const { return m_saturated; }
 
     private:
@@ -63,4 +78,4 @@ namespace fbzz::physics
         float m_offset    = 0.0f; ///< 位置補正を加える前の剛体重心とワールド目標位置の距離 [m]。
         bool  m_saturated = false; ///< 補正に必要な出力が設定上限に達したかどうか。
     };
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

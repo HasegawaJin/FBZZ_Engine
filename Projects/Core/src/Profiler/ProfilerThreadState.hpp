@@ -12,6 +12,7 @@ namespace fbzz::profiler::detail {
 
 /// @brief トークンを返さない旧 API で開始と終了を対応付けるスタック。
 struct LegacyScopeStack {
+    /// @brief トークン列と上限超過の退避情報を空にする。
     void Clear()
     {
         m_tokens.clear();
@@ -37,6 +38,8 @@ struct ProfilerThreadState {
     uint64_t m_nextHostFrameSerial = 0;           ///< 引数なしの BeginFrame がフレーム番号を採番するためのカウンター。
 };
 
+/// @brief 呼び出したスレッドの計測状態を返す。
+/// @return スレッドごとに 1 つ持つ状態への参照。寿命はスレッドの終了まで。
 [[nodiscard]] ProfilerThreadState& CurrentThreadState();
 
 }

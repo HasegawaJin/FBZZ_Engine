@@ -12,10 +12,14 @@ namespace fbzz::physics
     /// @note 回転しない箱形状。地面や壁のようにワールド軸へ固定したい衝突に使う。
     class AABBCollider : public Collider {
     public:
+        /// @param[in] halfExtents 各軸の半幅 [m]。
         FBZZ_PHYSICS_API explicit AABBCollider(const math::Vector3& halfExtents);
 
         FBZZ_PHYSICS_API AABB         GetAABB() const override;
         ColliderType GetType() const override { return ColliderType::AABB; }
+        /// @brief 剛体の Transform から世界姿勢を取り込む。回転は無視し、中心位置だけを更新する。
+        /// @param[in] worldPos 剛体のワールド位置 [m]。
+        /// @param[in] worldRot 剛体のワールド姿勢。
         FBZZ_PHYSICS_API void Update(const math::Vector3& worldPos,
                     const math::Quaternion& worldRot) override;
         /// @note 8 * hx * hy * hz
@@ -27,4 +31,4 @@ namespace fbzz::physics
         math::Vector3 m_worldCenter; ///< ワールド空間に変換済みのコライダーの中心 [m]。
     };
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

@@ -103,7 +103,7 @@ namespace fbzz::physics {
             const int splitAxis = LongestAxis(centerSize);
             const int split = start + count / 2;
 
-            // Rebuild on membership changes or quality degradation uses median splitting instead of SAH.
+            // 構成の変化や品質低下で作り直すときは、SAH ではなく中央値で分割する。
             // 構築を O(n log n) に抑えつつ、総当たりより候補ペア数を安定して削減する。
             std::nth_element(proxyOrder.begin() + start,
                              proxyOrder.begin() + split,

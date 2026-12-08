@@ -99,8 +99,10 @@ namespace fbzz::physics
             return;
         }
 
+        // 接触法線と摩擦の接線基底を決める。
         PrepareContactTangents(contacts);
 
+        // 接触が 1 点だけなら島に分けず、そのまま解く。
         if (contacts.size() == 1)
         {
             ContactPoint& contact = contacts.front();
@@ -131,6 +133,7 @@ namespace fbzz::physics
         bodyToIsland.clear();
         bodyToIsland.reserve(contacts.size() * 2);
 
+        // 接触を、動く剛体でつながる島ごとに振り分ける。
         for (size_t contactIndex = 0; contactIndex < contacts.size(); ++contactIndex)
         {
             const ContactPoint& contact = contacts[contactIndex];
@@ -183,6 +186,7 @@ namespace fbzz::physics
             islands[islandIndex].push_back(contactIndex);
         }
 
+        // 島ごとに、速度と摩擦を反復して解いてから位置を補正する。
         for (const auto& island : islands)
         {
             if (island.empty()) {

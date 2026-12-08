@@ -79,4 +79,4 @@ void HeightFieldCollider::Rebuild(const std::vector<float>& heightSamples,
     RebuildBVH();
 }
 
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics

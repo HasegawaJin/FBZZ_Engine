@@ -60,36 +60,68 @@ struct ProfilerCheckpoint {
 /// @pre 計測の開始・終了・チェックポイントからの復元は同じスレッドで行うこと。
 class Profiler {
 public:
+    /// @brief 現在のスレッドの記録を即時に切り替える。
+    /// @param[in] enabled true で記録を有効にする。すでに有効なら何もしない。
     /// @note トークンと公開データを即時に失効させる旧 API。フレーム境界での切り替えには RequestRecording を使う。
     FBZZ_CORE_API static void SetEnabled(bool enabled);
+    /// @brief 現在のスレッドで記録中かを返す。
     FBZZ_CORE_API static bool IsEnabled();
+    /// @brief 現在のスレッドが記録を要求されているかを返す。
     /// @note 次のフレーム境界への適用を待っている要求も含め、記録が要求されているかを返す。
     FBZZ_CORE_API static bool IsRecordingRequested();
+    /// @brief 次のフレーム境界で記録を切り替えるよう要求する。
+    /// @param[in] recording true なら記録を開始、false なら停止する。切り替え時は新しい収集セッションになる。
     FBZZ_CORE_API static void RequestRecording(bool recording);
+    /// @brief 次のフレーム境界で収集済みの結果を破棄するよう要求する。
     FBZZ_CORE_API static void RequestClear();
+    /// @brief 全スレッド共通の収集条件を設定する。
     /// @param[in] filter 全スレッドで共有する分類と区間名の条件。
     /// @note 各計測スレッドの次の BeginFrame で適用する。条件が変わると新しい収集セッションを開始する。
     /// @return category が 128 バイト、または scope が 256 バイトを超えた場合は設定を維持して false。
     FBZZ_CORE_API static bool RequestCaptureFilter(PerformanceCaptureFilter filter);
+    /// @brief 最後に受理した収集条件を返す。
+    /// @return 各スレッドが次の BeginFrame で適用する条件のコピー。
     FBZZ_CORE_API static PerformanceCaptureFilter GetRequestedCaptureFilter();
+    /// @brief フレームを開始する。番号はスレッドごとに 1 から採番し、時刻は単調時計の現在値を使う。
     FBZZ_CORE_API static void BeginFrame();
+    /// @brief 前のフレームの状態を整理し、保留中の記録設定と収集条件を適用して新しいフレームを開始する。
     /// @param[in] applicationFrameSerial 呼び出し側が採番したフレーム番号。他の計測結果との照合に使う。
     /// @param[in] frameStartMs ProfileRecorder::NowMs() と同じ単調時計上のフレーム開始時刻（ミリ秒）。
     FBZZ_CORE_API static void BeginFrame(uint64_t applicationFrameSerial, double frameStartMs);
+    /// @brief 開いているフレームを確定し、結果と参照された記述子を公開する。フレームが開いていなければ何もしない。
     FBZZ_CORE_API static void EndFrame();
+    /// @brief トークンを返さずに区間を開始する。対応する EndSample を同じスレッドで呼ぶこと。
+    /// @param[in] marker 区間の名前・分類・色。
     FBZZ_CORE_API static void BeginSample(const ProfilerMarker& marker);
+    /// @brief 最後に開始した BeginSample の区間を閉じる。開始が無ければ何もしない。
     FBZZ_CORE_API static void EndSample();
+    /// @brief 区間を開始し、終了時に照合するトークンを返す。
+    /// @param[in] marker 区間の名前・分類・色。収集条件に合わなければ時間を測らず入れ子だけを追跡する。
+    /// @return EndScope に渡すトークン。記録が無効、またはフレームが開いていなければ無効なトークン。
     FBZZ_CORE_API static ProfileToken BeginScope(const ProfilerMarker& marker);
+    /// @brief BeginScope が返したトークンの区間を閉じる。
+    /// @param[in] token BeginScope の戻り値。別フレームや別の計測器のトークンは無視する。
     FBZZ_CORE_API static void EndScope(ProfileToken token);
+    /// @brief 時間を持たない瞬間イベントを現在の区間の子として記録する。
+    /// @param[in] marker イベントの名前・分類・色。
     FBZZ_CORE_API static void PushMarker(const ProfilerMarker& marker);
-    /// @note 外部で計測した所要時間だけを登録するため、開始位置と子区間を除いた所要時間は取得できない。
+    /// @brief 外部で測った所要時間を 1 件のサンプルとして記録する。
+    /// @param[in] marker 区間の名前・分類・色。
     /// @param[in] elapsedMs 外部で計測した所要時間（ミリ秒）。負値は 0 として扱う。
+    /// @note 外部で計測した所要時間だけを登録するため、開始位置と子区間を除いた所要時間は取得できない。
     FBZZ_CORE_API static void PushSample(const ProfilerMarker& marker, double elapsedMs);
+    /// @brief 例外や非局所脱出から巻き戻すための現在の区間位置を保存する。
+    /// @return 計測器と互換 API の復元位置。
     FBZZ_CORE_API static ProfilerCheckpoint Checkpoint();
+    /// @brief 保存した位置まで開いている区間を ABORTED として閉じ、互換 API の状態も戻す。
+    /// @param[in] checkpoint Checkpoint の戻り値。同じフレームで無効になっていれば何もしない。
     FBZZ_CORE_API static void Recover(ProfilerCheckpoint checkpoint);
+    /// @brief 直近に確定したフレームを旧 API 向けのレコード列で返す。
     /// @return 現在のスレッドの確定結果から終了順で組み立てた旧 API 向けのレコード。
     FBZZ_CORE_API static const std::vector<ProfileRecord>& GetLastFrameRecords();
+    /// @brief 直近に確定したフレームの通し番号を返す。
     FBZZ_CORE_API static uint64_t GetLastFrameIndex();
+    /// @brief 現在のスレッドが公開している最新の計測結果を返す。
     /// @return 現在のスレッドが保持する公開結果への参照。以後のフレーム境界や記録設定の適用で内容は更新される。
     FBZZ_CORE_API static const PerformanceSnapshot& GetSnapshot();
 };

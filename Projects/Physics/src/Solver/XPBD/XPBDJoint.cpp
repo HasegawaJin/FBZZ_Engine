@@ -120,4 +120,4 @@ namespace fbzz::physics
         SolveDriveVelocity(substepDuration);
         ProjectVelocity(PrepareVelocityProjection());
     }
-} /// @note namespace fbzz::physics
+} // namespace fbzz::physics
