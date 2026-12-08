@@ -4,6 +4,7 @@
 /// @date    2026-09-17
 #pragma once
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
@@ -113,8 +114,8 @@ inline bool FiberTerrainWindow(const TerrainComponent& terrain, const Transform&
 inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, int x, int z, int nx, int nz,
     int layer, const std::array<uint32_t, 7>& metadata, uint64_t& signature, math::Vector3& center)
 {
-    signature = 1469598103934665603ull;
-    const auto add = [&](uint64_t value) { signature = (std::rotl(signature, 29) ^ value) * 1099511628211ull; };
+    signature = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+    const auto add = [&](uint64_t value) { signature = (std::rotl(signature, 29) ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
     for (const auto value : metadata) {
         add(value);
     }

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
 #include "WaterControlPointCases.hpp"
+#include <Core/Util/Fnv1a.hpp>
 
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -272,7 +273,7 @@ bool ConfigureScenario(Workset& workset, const Scenario& scenario)
 
 bool ResolveAll(Workset& workset)
 {
-    std::uint64_t checksum = 14695981039346656037ull;
+    std::uint64_t checksum = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (std::size_t ownerIndex = 0; ownerIndex < workset.owners.size(); ++ownerIndex) {
         const WaterOwner& owner = workset.owners[ownerIndex];
         scene::WaterComponent* water = workset.world.GetComponent<scene::WaterComponent>(owner.entity);
@@ -284,8 +285,8 @@ bool ResolveAll(Workset& workset)
         if (!snapshot.valid) {
             return false;
         }
-        checksum = (checksum ^ snapshot.inputSignature) * 1099511628211ull;
-        checksum = (checksum ^ static_cast<std::uint64_t>(snapshot.points.size())) * 1099511628211ull;
+        checksum = (checksum ^ snapshot.inputSignature) * ::fbzz::util::FNV1A_64_PRIME;
+        checksum = (checksum ^ static_cast<std::uint64_t>(snapshot.points.size())) * ::fbzz::util::FNV1A_64_PRIME;
         workset.resolvedPoints[ownerIndex] = std::move(snapshot.points);
     }
     Consume(checksum);

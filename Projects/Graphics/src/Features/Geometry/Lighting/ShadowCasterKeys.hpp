@@ -5,6 +5,7 @@
 /// @note 光源方向の深度キーと、静的な深度の再利用を判定する 64bit 署名の混ぜ方だけを持つ。
 #pragma once
 #include <Math/LinearAlgebra/Matrix4.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <bit>
 #include <cstdint>
@@ -13,7 +14,7 @@ namespace fbzz::renderer::shadow_detail {
 
 /// @brief 署名の初期値 (FNV-1a 64bit の offset basis)。
 /// @see https://datatracker.ietf.org/doc/html/draft-eastlake-fnv-17 The FNV Non-Cryptographic Hash Algorithm, Section 2 (FNV offset basis / FNV prime)。
-inline constexpr uint64_t CONTENT_HASH_OFFSET = 14695981039346656037ull;
+inline constexpr uint64_t CONTENT_HASH_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
 
 /// @brief 署名へ 1 つの値を混ぜる。
 /// @param[in,out] key 混ぜる先の署名。
@@ -22,7 +23,7 @@ inline constexpr uint64_t CONTENT_HASH_OFFSET = 14695981039346656037ull;
 /// @see https://datatracker.ietf.org/doc/html/draft-eastlake-fnv-17 The FNV Non-Cryptographic Hash Algorithm, Section 2。
 inline void AppendContentHash(uint64_t& key, uint64_t value)
 {
-    constexpr uint64_t CONTENT_HASH_PRIME = 1099511628211ull;
+    constexpr uint64_t CONTENT_HASH_PRIME = ::fbzz::util::FNV1A_64_PRIME;
     key = (key ^ value) * CONTENT_HASH_PRIME;
 }
 

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include "Graphics/RHI/Materials/Material.hpp"
 #include "Graphics/RHI/Resources/ResourceManager.hpp"
 #include "Graphics/RHI/Resources/Buffers/IConstantBuffer.hpp"
@@ -35,9 +36,9 @@ thread_local MaterialTransferPayloadScope* s_currentMaterialTransfer = nullptr;
 
 uint64_t PayloadHash(std::span<const uint8_t> bytes)
 {
-    uint64_t hash = 14695981039346656037ull;
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (const uint8_t value : bytes) {
-        hash = (hash ^ value) * 1099511628211ull;
+        hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
     }
     return hash;
 }

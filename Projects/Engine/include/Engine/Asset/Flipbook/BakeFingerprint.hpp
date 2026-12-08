@@ -7,6 +7,7 @@
 /// @note 文字列比較で判定できる。契約は «同じ環境で» に限る (GPU 結果はドライバが変わると変わりうる)。
 #pragma once
 #include <Engine/Api.hpp>
+#include <Core/Util/Fnv1a.hpp>
 
 #include <cstdint>
 #include <span>
@@ -28,7 +29,7 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API std::string Finish() const;
 
 private:
-    std::uint64_t m_hash = 1469598103934665603ull; ///< ベイク入力を順番に追加して更新する内容ハッシュの途中値。
+    std::uint64_t m_hash = ::fbzz::util::FBZZ_STABLE_HASH_BASIS; ///< ベイク入力を順番に追加して更新する内容ハッシュの途中値。
 };
 
 [[nodiscard]] FBZZ_ENGINE_API std::string BakeFingerprintOf(std::span<const std::uint8_t> bytes);

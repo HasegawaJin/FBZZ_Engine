@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #include <Engine/Asset/Animation/Clips/BakedBoneAnimation.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationSampling.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
 #include <algorithm>
@@ -19,8 +20,8 @@ constexpr uint32_t BONE_BAKE_MAX_NODES = 1024;
 constexpr uint32_t BONE_BAKE_MAX_FRAMES = 65536;
 constexpr uint64_t BONE_BAKE_MAX_BYTES = 256ull * 1024ull * 1024ull;
 constexpr uint32_t BONE_BAKE_MAGIC = 0x31414242u;
-constexpr uint64_t BONE_BAKE_FNV_OFFSET = 14695981039346656037ull;
-constexpr uint64_t BONE_BAKE_FNV_PRIME = 1099511628211ull;
+constexpr uint64_t BONE_BAKE_FNV_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+constexpr uint64_t BONE_BAKE_FNV_PRIME = ::fbzz::util::FNV1A_64_PRIME;
 
 struct BoneBakeHash {
     uint64_t value = BONE_BAKE_FNV_OFFSET; ///< FNV-1a のハッシュ値。

@@ -33,6 +33,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 #include <array>
@@ -80,7 +81,7 @@ bool Editable(EditorContext& context);
 
 void AddHash(uint64_t& hash, uint64_t value)
 {
-    hash = (hash ^ value) * 1099511628211ull;
+    hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
 }
 void AddHash(uint64_t& hash,std::string_view value) {
     for(unsigned char c:value)AddHash(hash,c);AddHash(hash,0);
@@ -104,7 +105,7 @@ std::string Hex(uint64_t hash)
 
 std::string HashText(std::string_view text)
 {
-    uint64_t hash = 1469598103934665603ull;
+    uint64_t hash = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     for (unsigned char c : text) {
         AddHash(hash, c);
     }
@@ -199,7 +200,7 @@ std::string OwnerSignature(scene::GameObject& owner, const scene::WorldPcgGenera
     const scene::InstancedMeshComponent& component, const asset::MeshInstancesAsset& asset,
     const scene::Transform& world, const renderer::InstanceSetData& snapshot, std::string_view placementRef)
 {
-    uint64_t hash=1469598103934665603ull;
+    uint64_t hash=::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     AddHash(hash,owner.instanceId);
     AddHash(hash,owner.name);
     AddHash(hash,owner.tag);
@@ -882,7 +883,7 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
     std::vector<Ground> grounds;
     std::vector<Water> waters;
     std::vector<Biome> biomes;
-    uint64_t guard=1469598103934665603ull;
+    uint64_t guard=::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     if (!plan.terrainRefresh) {
         AddHash(guard,scene.GetRenderSceneGeneration());
         AddHash(guard,context.undo.GetRevision());

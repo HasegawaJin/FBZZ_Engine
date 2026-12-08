@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-25
 #include <Core/Profiler/Profiler.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
@@ -88,11 +89,11 @@ bool Parse(int argc, char** argv, Options& options)
         || options.family == "shadow_views" || options.family == "hierarchy";
 }
 struct Hash {
-    uint64_t value = 14695981039346656037ULL;
+    uint64_t value = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     void Word(uint64_t word)
     {
         for (int byte = 0; byte < 8; ++byte) {
-            value = (value ^ (word & 255)) * 1099511628211ULL;
+            value = (value ^ (word & 255)) * ::fbzz::util::FNV1A_64_PRIME;
             word >>= 8;
         }
     }
@@ -100,7 +101,7 @@ struct Hash {
     {
         Word(text.size());
         for (const unsigned char byte : text) {
-            value = (value ^ byte) * 1099511628211ULL;
+            value = (value ^ byte) * ::fbzz::util::FNV1A_64_PRIME;
         }
     }
     void Scalar(float scalar) { Word(std::bit_cast<uint32_t>(scalar)); }
@@ -189,7 +190,7 @@ struct Result {
     renderer::ShadowBounds lastBounds;
     size_t operationsPerSample = 1;
     bool hasBounds = false;
-    uint64_t checksum = 14695981039346656037ULL;
+    uint64_t checksum = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     bool valid = true, complete = true;
     explicit Result(int samples)
     {
@@ -209,7 +210,7 @@ struct Result {
         operation.push_back(operationUs);
         update.push_back(updateUs);
         hashes.push_back(hash);
-        checksum = (checksum ^ hash) * 1099511628211ULL;
+        checksum = (checksum ^ hash) * ::fbzz::util::FNV1A_64_PRIME;
     }
 };
 bool Selected(const Options& options, std::string_view family, std::string_view name)

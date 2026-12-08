@@ -12,6 +12,7 @@
 #include "Engine/Scene/Systems/Navigation/NavMeshQuery.hpp"
 #include "Engine/Scene/Systems/Navigation/NavMeshPatrolSystem.hpp"
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include "Engine/Scene/Scene.hpp"
 #include "Engine/Scene/GameObject.hpp"
 #include "Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp"
@@ -199,16 +200,16 @@ BucketKey BucketKeyFor(const math::Vector3& pos, float bucketSize)
 
 std::uint64_t TargetDiagnosticSignature(const EntityRef& target, std::uint64_t reason)
 {
-    std::uint64_t hash = 14695981039346656037ull;
+    std::uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     const auto mix = [&hash](std::uint64_t value) {
         for (std::size_t byte = 0; byte < sizeof(value); ++byte) {
             hash ^= static_cast<std::uint8_t>(value >> (byte * 8));
-            hash *= 1099511628211ull;
+            hash *= ::fbzz::util::FNV1A_64_PRIME;
         }
     };
     for (const unsigned char character : target.guid) {
         hash ^= character;
-        hash *= 1099511628211ull;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     }
     mix(target.id.index);
     mix(target.id.generation);

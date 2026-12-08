@@ -4,6 +4,7 @@
 /// @date    2026-06-01
 #pragma once
 #include <Engine/Api.hpp>
+#include <Core/Util/Fnv1a.hpp>
 
 #include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/References/ScriptAssetRef.hpp>
@@ -43,10 +44,10 @@ struct MaterialPropertyId {
 private:
     [[nodiscard]] static constexpr uint64_t Hash(std::string_view value)
     {
-        uint64_t result = 14695981039346656037ull;
+        uint64_t result = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
         for (const char c : value) {
             result ^= static_cast<uint8_t>(c);
-            result *= 1099511628211ull;
+            result *= ::fbzz::util::FNV1A_64_PRIME;
         }
         return result;
     }

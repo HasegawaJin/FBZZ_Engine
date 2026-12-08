@@ -8,6 +8,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Serialization/ReflectorFields.hpp>
 #include <Engine/Serialization/TomlReflector.hpp>
 #include <toml++/toml.hpp>
@@ -26,7 +27,7 @@ std::uint64_t HashSpriteIdentity(std::string_view value, std::uint64_t seed)
     std::uint64_t hash = seed;
     for (const unsigned char c : value) {
         hash ^= c;
-        hash *= 1099511628211ULL;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     }
     return hash;
 }
@@ -41,8 +42,8 @@ std::string MakeSpriteId(
     key.append(name);
     key.push_back('|');
     key.append(std::to_string(index));
-    const std::uint64_t high = HashSpriteIdentity(key, 1469598103934665603ULL);
-    const std::uint64_t low = HashSpriteIdentity(key, 1099511628211ULL);
+    const std::uint64_t high = HashSpriteIdentity(key, ::fbzz::util::FBZZ_STABLE_HASH_BASIS);
+    const std::uint64_t low = HashSpriteIdentity(key, ::fbzz::util::FNV1A_64_PRIME);
     char buffer[40];
     std::snprintf(buffer, sizeof(buffer), "sprite-%016llx%016llx",
         static_cast<unsigned long long>(high),

@@ -30,6 +30,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -90,10 +91,10 @@ struct CellDraft {
 
 uint64_t Hash(std::string_view text)
 {
-    uint64_t h = 14695981039346656037ull;
+    uint64_t h = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (const unsigned char c : text) {
         h ^= c;
-        h *= 1099511628211ull;
+        h *= ::fbzz::util::FNV1A_64_PRIME;
     }
     return h ? h : 1;
 }

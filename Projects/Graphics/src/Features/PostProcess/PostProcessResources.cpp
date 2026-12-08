@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Graphics/Features/PostProcess/PostProcessResources.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Graphics/Frame/Resources/OwnerHandles.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
@@ -20,10 +21,10 @@ constexpr uint32_t PROCEDURAL_LUT_SIZE = 32u;
 
 uint64_t HashLutSettings(const renderer::LUTColorGradingSettings& settings)
 {
-    uint64_t hash = 1469598103934665603ull;
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     const auto append = [&](float value) {
         hash ^= std::bit_cast<uint32_t>(value);
-        hash *= 1099511628211ull;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     };
     append(settings.contrast);
     append(settings.saturation);

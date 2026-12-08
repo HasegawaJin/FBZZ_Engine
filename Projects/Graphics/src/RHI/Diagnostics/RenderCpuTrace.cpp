@@ -4,6 +4,7 @@
 /// @date    2026-10-13
 #include <Graphics/RHI/Diagnostics/RenderCpuTrace.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -229,7 +230,7 @@ uint16_t InternApi(Capture& capture, const char* api)
 
 uint64_t Mix(uint64_t hash, uint64_t value)
 {
-    return (hash ^ value) * 1099511628211ULL;
+    return (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
 }
 bool SameDomain(const Context& a, const Context& b)
 {
@@ -239,7 +240,7 @@ bool SameDomain(const Context& a, const Context& b)
 
 uint32_t Domain(Capture& capture, const Context& context)
 {
-    uint64_t hash = Mix(Mix(Mix(1469598103934665603ULL, context.threadId), context.token), context.viewOrdinal);
+    uint64_t hash = Mix(Mix(Mix(::fbzz::util::FNV1A_64_OFFSET_BASIS, context.threadId), context.token), context.viewOrdinal);
     hash = Mix(Mix(Mix(Mix(Mix(hash, static_cast<uint8_t>(context.phase)), static_cast<uint8_t>(context.source)),
         context.api), static_cast<uint8_t>(context.waitKind)), context.worker);
     for (uint32_t probe = 0; probe < DOMAIN_TABLE_SIZE; ++probe) {

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-25
 #include "../../Engine/src/Rendering/Extraction/MaterialDemandTrace.hpp"
+#include <Core/Util/Fnv1a.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -21,8 +22,8 @@ namespace fbzz::bench {
 namespace {
 namespace demand = scene::material_demand_detail;
 using Clock = std::chrono::steady_clock;
-constexpr uint64_t HASH_SEED = 14695981039346656037ULL;
-constexpr uint64_t HASH_FACTOR = 1099511628211ULL;
+constexpr uint64_t HASH_SEED = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+constexpr uint64_t HASH_FACTOR = ::fbzz::util::FNV1A_64_PRIME;
 
 struct Options {
     std::string selected = "all", label = "unlabelled", output;

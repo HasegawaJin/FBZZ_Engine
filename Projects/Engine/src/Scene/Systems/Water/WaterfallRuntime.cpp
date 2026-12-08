@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
 #include "WaterfallRuntime.hpp"
+#include <Core/Util/Fnv1a.hpp>
 #include "WaterfallFluidRuntime.hpp"
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
@@ -465,8 +466,8 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         return;
     }
 
-    constexpr uint64_t HASH_BASIS = 1469598103934665603ull;
-    const auto hash = [](uint64_t& value, uint64_t word) { value = (value ^ word) * 1099511628211ull; };
+    constexpr uint64_t HASH_BASIS = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+    const auto hash = [](uint64_t& value, uint64_t word) { value = (value ^ word) * ::fbzz::util::FNV1A_64_PRIME; };
     uint64_t terrainRevision = HASH_BASIS;
     std::vector<WaterfallTerrainSource> sources;
     const auto terrains = scene.GetEntities<TerrainComponent>();

@@ -5,6 +5,7 @@
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Data/DataAssetFactory.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <cmath>
 #include <bit>
 #include <limits>
@@ -78,8 +79,8 @@ bool InstanceSetAsset::Rebuild()
         }
         previous=value;
     }
-    uint64_t hash=1469598103934665603ull;
-    const auto add = [&](uint64_t value) { hash = (hash ^ value) * 1099511628211ull; };
+    uint64_t hash=::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+    const auto add = [&](uint64_t value) { hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
     const auto vector = [&](math::Vector3 value) { add(std::bit_cast<uint32_t>(value.x)); add(std::bit_cast<uint32_t>(value.y)); add(std::bit_cast<uint32_t>(value.z)); };
     std::unordered_set<int> ids;
     for (size_t i=0; i<count; ++i) {

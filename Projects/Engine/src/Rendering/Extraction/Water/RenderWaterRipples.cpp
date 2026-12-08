@@ -5,6 +5,7 @@
 
 #include "RenderWaterResources.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
@@ -34,16 +35,16 @@ const bool USE_TILED_RIPPLE_BAKE = [] {
 uint64_t ComputeRippleInputSignature(const WaterComponent& water, const math::Matrix4& surfaceToWorld,
     const math::Vector2& localExtent)
 {
-    uint64_t signature = 1469598103934665603ull;
+    uint64_t signature = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     const auto mix = [&signature](float value) {
         signature ^= std::bit_cast<uint32_t>(value);
-        signature *= 1099511628211ull;
+        signature *= ::fbzz::util::FNV1A_64_PRIME;
     };
     for (const auto& row : surfaceToWorld.m) for (float value : row) mix(value);
     mix(localExtent.x);
     mix(localExtent.y);
     signature ^= water.ripples.size();
-    signature *= 1099511628211ull;
+    signature *= ::fbzz::util::FNV1A_64_PRIME;
     for (const auto& ripple : water.ripples) {
         mix(ripple.center.x);
         mix(ripple.center.y);

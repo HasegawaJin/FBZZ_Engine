@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "TerrainShadowBatch.hpp"
+#include <Core/Util/Fnv1a.hpp>
 #include "TerrainChunkCulling.hpp"
 #include "TerrainGpuResources.hpp"
 #include "TerrainGpuSelection.hpp"
@@ -27,14 +28,14 @@ bool IsStaticShadowTerrain(const RenderPassContext& ctx, const RenderTerrainInpu
 
 std::array<uint64_t, kMaxShadowCascades> TerrainShadowCacheContentKeys(const RenderPassContext& ctx, uint32_t mask)
 {
-    constexpr uint64_t HASH_OFFSET = 14695981039346656037ull;
+    constexpr uint64_t HASH_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     std::array<uint64_t, kMaxShadowCascades> keys;
     keys.fill(HASH_OFFSET);
     mask &= (1u << kMaxShadowCascades) - 1u;
     if (!ctx.renderInputs || mask == 0) {
         return keys;
     }
-    const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * 1099511628211ull; };
+    const auto append = [](uint64_t& key, uint64_t value) { key = (key ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
     for (const auto& input : ctx.renderInputs->View().terrains) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0
             || !IsStaticShadowTerrain(ctx, input)) {

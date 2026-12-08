@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Engine/Reflection/Reflection.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointModes.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>
@@ -20,8 +21,8 @@
 
 namespace fbzz::scene::control_point_detail {
 
-inline constexpr std::uint64_t FNV_OFFSET = 14695981039346656037ull;
-inline constexpr std::uint64_t FNV_PRIME = 1099511628211ull;
+inline constexpr std::uint64_t FNV_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+inline constexpr std::uint64_t FNV_PRIME = ::fbzz::util::FNV1A_64_PRIME;
 
 inline void HashByte(std::uint64_t& hash, std::uint8_t value)
 {

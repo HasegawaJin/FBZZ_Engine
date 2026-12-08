@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Water/Surface/WaterSplineMesh.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
@@ -27,8 +28,8 @@ constexpr std::uint32_t MINIMUM_SAMPLES_PER_SEGMENT = 1;
 constexpr std::uint32_t MAXIMUM_SAMPLES_PER_SEGMENT = WATER_SPLINE_MAX_SAMPLES_PER_SEGMENT;
 constexpr std::size_t MAXIMUM_CONTROL_POINTS = WATER_SPLINE_MAX_CONTROL_POINTS;
 constexpr std::size_t MAXIMUM_SNAPSHOT_VERTICES = WATER_SPLINE_MAX_VERTICES;
-constexpr std::uint64_t HASH_OFFSET = 14695981039346656037ULL;
-constexpr std::uint64_t HASH_PRIME = 1099511628211ULL;
+constexpr std::uint64_t HASH_OFFSET = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+constexpr std::uint64_t HASH_PRIME = ::fbzz::util::FNV1A_64_PRIME;
 constexpr std::size_t BVH_LEAF_TRIANGLE_COUNT = 8;
 
 struct Point2 {

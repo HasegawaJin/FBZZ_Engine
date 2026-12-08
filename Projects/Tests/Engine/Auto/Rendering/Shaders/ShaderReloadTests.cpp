@@ -43,6 +43,7 @@
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <chrono>
 #include <filesystem>
 #include <string_view>
@@ -572,10 +573,10 @@ protected:
         if (!util::file_io::WriteText(path, "float4 PSMain() : SV_Target { return 1; }\n")) {
             return false;
         }
-        uint64_t hash = 14695981039346656037ull;
+        uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
         for (const unsigned char character : name) {
             hash ^= character;
-            hash *= 1099511628211ull;
+            hash *= ::fbzz::util::FNV1A_64_PRIME;
         }
         const std::string suffix = std::to_string(hash);
         const std::string guid = std::string(32 - suffix.size(), '0') + suffix;

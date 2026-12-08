@@ -8,6 +8,7 @@
 /// @note 対応: Voxelize (歩行可否判定) → Erode (agentRadius ぶん内側へ削る) → Triangulate →
 /// @note Hertel-Mehlhorn 凸合成 → Polygon Mesh (NavMeshPolygon 構築 + Portal 接続)。
 #include "Engine/Core/Concurrency/TaskSystem.hpp"
+#include <Core/Util/Fnv1a.hpp>
 #include "Engine/Scene/Systems/Navigation/NavMeshBakeSystem.hpp"
 #include "Engine/Scene/Systems/Navigation/NavMeshQuery.hpp"
 #include "Engine/Scene/ControlPoints/NavigationControlPoints.hpp"
@@ -880,8 +881,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
 
 namespace {
 
-constexpr uint64_t kFnvOffset = 1469598103934665603ull;
-constexpr uint64_t kFnvPrime  = 1099511628211ull;
+constexpr uint64_t kFnvOffset = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+constexpr uint64_t kFnvPrime  = ::fbzz::util::FNV1A_64_PRIME;
 
 /// @note FNV-1a を 8 byte ずつ回したもの。求めるのは「前回のベイク以降に変わったか」だけなので、
 /// @note 暗号強度ではなく Terrain の heightData 数 MB を数百 µs で畳めることを優先する。

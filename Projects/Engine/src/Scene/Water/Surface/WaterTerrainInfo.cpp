@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #include <Engine/Scene/Water/Surface/WaterTerrainInfo.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -21,14 +22,14 @@
 
 namespace fbzz::scene {
 namespace {
-constexpr uint64_t HASH_BASIS = 14695981039346656037ull;
+constexpr uint64_t HASH_BASIS = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
 
 /// @see https://www.ietf.org/archive/id/draft-eastlake-fnv-25.html FNV Basics, section 2（作業草案）。
 void Mix(uint64_t& hash, uint64_t value)
 {
     for (unsigned byte = 0; byte < 8; ++byte) {
         hash ^= (value >> (byte * 8u)) & 255u;
-        hash *= 1099511628211ull;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     }
 }
 void MixFloat(uint64_t& hash, float value)

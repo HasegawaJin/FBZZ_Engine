@@ -11,6 +11,7 @@
 #include <Graphics/Frame/RenderData/RenderInputs.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Graphics/RHI/Commands/RenderBindingGuard.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -261,7 +262,7 @@ void RenderPipeline::GraphFingerprint::MixBytes(const void* data, size_t size)
     for (size_t i = 0; i < size; ++i) {
         m_value ^= bytes[i];
         // FNV-1a prime
-        m_value *= 1099511628211ull;
+        m_value *= ::fbzz::util::FNV1A_64_PRIME;
     }
 }
 

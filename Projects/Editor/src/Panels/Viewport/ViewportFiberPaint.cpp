@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include "ViewportCommon.hpp"
 #include <Editor/Tools/FiberPaintTool.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -23,8 +24,8 @@ std::vector<std::string> TargetIds(EditorContext& ctx, bool all)
 }
 uint64_t TargetSignature(EditorContext& ctx, bool all)
 {
-    uint64_t value = 1469598103934665603ull;
-    const auto hash = [&value](uint64_t part) { value = (value ^ part) * 1099511628211ull; };
+    uint64_t value = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+    const auto hash = [&value](uint64_t part) { value = (value ^ part) * ::fbzz::util::FNV1A_64_PRIME; };
     for (auto* go : FiberPaintTargets(ctx,all)) {
         const auto* fiber = go->GetComponent<scene::FiberComponent>();
         const auto* mesh = go->GetComponent<scene::MeshRenderer>()->mesh;

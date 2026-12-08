@@ -37,6 +37,7 @@
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
@@ -129,8 +130,8 @@ std::vector<math::Matrix4> SampleBoneBakeTestReference(const asset::Skeleton& s,
 }
 void RepairBoneBakeTestChecksum(std::vector<std::byte>& bytes)
 {
-    uint64_t h = 14695981039346656037ull;
-    for (size_t i = 0; i < bytes.size() - 8; ++i) h = (h ^ std::to_integer<uint8_t>(bytes[i])) * 1099511628211ull;
+    uint64_t h = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+    for (size_t i = 0; i < bytes.size() - 8; ++i) h = (h ^ std::to_integer<uint8_t>(bytes[i])) * ::fbzz::util::FNV1A_64_PRIME;
     for (int i = 0; i < 8; ++i) bytes[bytes.size() - 8 + i] = static_cast<std::byte>((h >> (8 * i)) & 255);
 }
 

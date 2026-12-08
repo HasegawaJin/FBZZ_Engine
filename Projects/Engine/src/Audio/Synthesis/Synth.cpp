@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-23
 #include <Engine/Audio/Synthesis/Synth.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -125,7 +126,7 @@ uint64_t HashBytes(uint64_t hash, const void* data, size_t bytes)
     const auto* p = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < bytes; ++i) {
         hash ^= p[i];
-        hash *= 1099511628211ull;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     }
     return hash;
 }
@@ -450,7 +451,7 @@ std::vector<uint8_t> EncodeWav(const void* pcmData, size_t bytes, const WaveForm
 
 uint64_t HashSpec(const SynthSpec& spec)
 {
-    uint64_t h = 14695981039346656037ull;
+    uint64_t h = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     const auto wave = static_cast<uint8_t>(spec.wave);
     h = HashBytes(h, &wave, sizeof(wave));
     for (const float v : { spec.attack, spec.sustain, spec.decay, spec.punch,

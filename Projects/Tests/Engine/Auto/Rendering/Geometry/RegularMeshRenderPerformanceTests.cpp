@@ -17,6 +17,7 @@
 #include <fstream>
 #include <Core/Profiler/Profiler.hpp>
 #include <Core/Profiler/FrameTimeline.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
@@ -959,8 +960,8 @@ protected:
         ASSERT_EQ(captureWidth, kWidth);
         ASSERT_EQ(captureHeight, kHeight);
         ASSERT_EQ(pixels.size(), static_cast<size_t>(kWidth) * kHeight * 4);
-        m_pixelHash = 14695981039346656037ULL;
-        for (float value : pixels) m_pixelHash = (m_pixelHash ^ std::bit_cast<uint32_t>(value)) * 1099511628211ULL;
+        m_pixelHash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+        for (float value : pixels) m_pixelHash = (m_pixelHash ^ std::bit_cast<uint32_t>(value)) * ::fbzz::util::FNV1A_64_PRIME;
         for (size_t index = 0; index < pixels.size(); index += 4) {
             ASSERT_TRUE(std::isfinite(pixels[index]) && std::isfinite(pixels[index + 1]) && std::isfinite(pixels[index + 2]));
             const float difference = std::abs(pixels[index] - pixels[0])

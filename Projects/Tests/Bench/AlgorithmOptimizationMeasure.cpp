@@ -21,6 +21,7 @@
 #include <wrl/client.h>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Profiler/Profiler.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <optional>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Rendering/Extension/IRenderExtractionExtension.hpp>
@@ -112,8 +113,8 @@ struct Result {
 };
 uint64_t GeometryHash(const renderer::RenderInputs& value)
 {
-    uint64_t hash = 14695981039346656037ULL;
-    const auto word = [&](uint32_t item) { hash = (hash ^ item) * 1099511628211ULL; };
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+    const auto word = [&](uint32_t item) { hash = (hash ^ item) * ::fbzz::util::FNV1A_64_PRIME; };
     const auto scalar = [&](float item) { word(std::bit_cast<uint32_t>(item)); };
     for (const auto& object : value.Objects()) {
         word(object.sourceIndex);
@@ -431,9 +432,9 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     }
     // ハッシュは計測区間の外で求める。寿命と再入は専用の回帰テストで検証する。
     result.valid = result.valid && cache.rayTracingInputs == ray;
-    result.checksum = 14695981039346656037ULL;
+    result.checksum = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (int view = retireFirst ? 1 : 0; view < views; ++view)
-        result.checksum = (result.checksum ^ GeometryHash(*held[view])) * 1099511628211ULL;
+        result.checksum = (result.checksum ^ GeometryHash(*held[view])) * ::fbzz::util::FNV1A_64_PRIME;
     result.retainedBytes = cache.itemGeometry.capacity() * sizeof(cache.itemGeometry.front());
     result.probes = sizeof(renderer::RenderMeshItem);
     result.candidates = sizeof(renderer::RenderMeshGeometry);
@@ -514,12 +515,12 @@ Result BvhCase(const std::string& name, int count, int warmup, int samples)
 
 void HashWord(uint64_t& hash, uint32_t word)
 {
-    hash = (hash ^ word) * 1099511628211ull;
+    hash = (hash ^ word) * ::fbzz::util::FNV1A_64_PRIME;
 }
 
 uint64_t WaterMeshHash(const scene::WaterSplineSnapshot& snapshot)
 {
-    uint64_t hash = 14695981039346656037ull;
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (const auto& vertex : snapshot.vertices) {
         for (float value : {vertex.worldPosition.x, vertex.worldPosition.y, vertex.worldPosition.z,
                 vertex.depth, vertex.worldVelocity.x, vertex.worldVelocity.z})
@@ -684,7 +685,7 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
         }
         Append(result, i, warmup, Us(begin, end));
         if (i >= warmup) {
-            uint64_t hash = 14695981039346656037ull;
+            uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
             for (const auto& input : water) {
                 HashWord(hash, static_cast<uint32_t>(input.medium.stableOwnerKey));
                 HashWord(hash, static_cast<uint32_t>(input.horizonReceiverKey));
@@ -750,7 +751,7 @@ Result WaterMediumCase(const std::string& scenario, int count, int warmup, int s
         }
         Append(result, i, warmup, Us(begin, end));
         if (i >= warmup) {
-            uint64_t hash = 14695981039346656037ull;
+            uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
             for (uint64_t key : disabled) HashWord(hash, static_cast<uint32_t>(key));
             result.checksum += hash;
         }
@@ -1063,8 +1064,8 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
     std::array<math::Vector4, renderer::OcclusionCuller::kGpuRows> occlusionRows{};
     Reserve(result, samples);
     result.operationsPerSample = count;
-    result.checksum = 14695981039346656037ULL;
-    const auto hash = [&](uint32_t item) { result.checksum = (result.checksum ^ item) * 1099511628211ULL; };
+    result.checksum = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+    const auto hash = [&](uint32_t item) { result.checksum = (result.checksum ^ item) * ::fbzz::util::FNV1A_64_PRIME; };
     for (int sample = -warmup; sample < samples; ++sample) {
         resources.Lifetime().AdvanceFrame();
         const int phase = (sample % 24 + 24) % 24;
@@ -1184,7 +1185,7 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
     renderer::EffectRenderInputs output;
     Reserve(result, samples);
     result.operationsPerSample = count;
-    result.checksum = 14695981039346656037ULL;
+    result.checksum = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (int sample = -warmup; sample < samples; ++sample) {
         resources.Lifetime().AdvanceFrame();
         const int phase = (sample % 24 + 24) % 24;
@@ -1213,9 +1214,9 @@ Result TerrainExtractionCase(const std::string& scenario, uint32_t count, int wa
                 if (!patch.occlusion) {
                     continue;
                 }
-                result.checksum = (result.checksum ^ patch.indexCountLOD[0]) * 1099511628211ULL;
+                result.checksum = (result.checksum ^ patch.indexCountLOD[0]) * ::fbzz::util::FNV1A_64_PRIME;
                 for (float height : patch.occlusion->heights)
-                    result.checksum = (result.checksum ^ std::bit_cast<uint32_t>(height)) * 1099511628211ULL;
+                    result.checksum = (result.checksum ^ std::bit_cast<uint32_t>(height)) * ::fbzz::util::FNV1A_64_PRIME;
                 ++result.recorded;
             }
         }
@@ -1270,7 +1271,7 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
         }
     }
     Reserve(result, samples);
-    result.checksum = 14695981039346656037ULL;
+    result.checksum = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (int sample = -warmup; sample < samples; ++sample) {
         const scene::ExtractionExtensionContext extensionContext{scene, &resources, nullptr, true, Time::frameCount};
         const auto begin = Clock::now();
@@ -1285,7 +1286,7 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
         result.recorded += unsupportedEffects.size();
         for (const auto& effect : unsupportedEffects)
             for (uint32_t key : {effect.sourceIndex, effect.sourceGeneration, effect.layerMask})
-                result.checksum = (result.checksum ^ key) * 1099511628211ULL;
+                result.checksum = (result.checksum ^ key) * ::fbzz::util::FNV1A_64_PRIME;
     }
     assets.reset();
     std::filesystem::remove(materialPath, error);

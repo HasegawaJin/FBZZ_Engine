@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 #include "Lighting/RenderShadowPreparation.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include "../Passes/Geometry/SceneGeometryPasses.hpp"
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -195,7 +196,7 @@ void AppendTerrainShadowRevision(uint64_t& revision, EntityID id, const DynamicS
     if (!bounds.hasTerrain) {
         return;
     }
-    constexpr uint64_t TERRAIN_REVISION_PRIME = 1099511628211ull;
+    constexpr uint64_t TERRAIN_REVISION_PRIME = ::fbzz::util::FNV1A_64_PRIME;
     revision = revision * TERRAIN_REVISION_PRIME + id.index;
     revision = revision * TERRAIN_REVISION_PRIME + bounds.terrainRevision;
 }

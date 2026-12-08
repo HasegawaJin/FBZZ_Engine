@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
 #include <Editor/Tools/ControlPointEditing.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Play/PlayModeController.hpp>
@@ -228,7 +229,7 @@ std::vector<AffectedObjectStamp> CaptureAffectedObjects(scene::Scene& scene,
         stamp.activeSelf = object.activeSelf();
         stamp.affectedTarget = target;
         if (const auto* marker = object.GetComponent<scene::TargetPointComponent>()) {
-            uint64_t signature = 14695981039346656037ull;
+            uint64_t signature = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
             const std::array<uint64_t, 6> values{
                 static_cast<uint64_t>(marker->visible),
                 static_cast<uint64_t>(std::bit_cast<uint32_t>(marker->color.x)),
@@ -237,7 +238,7 @@ std::vector<AffectedObjectStamp> CaptureAffectedObjects(scene::Scene& scene,
                 static_cast<uint64_t>(std::bit_cast<uint32_t>(marker->color.w)),
                 static_cast<uint64_t>(std::bit_cast<uint32_t>(marker->screenSize))};
             for (const uint64_t value : values) {
-                signature = (signature ^ value) * 1099511628211ull;
+                signature = (signature ^ value) * ::fbzz::util::FNV1A_64_PRIME;
             }
             stamp.markerConfigSignature = signature;
         }
@@ -541,7 +542,7 @@ public:
 private:
     void Number(uint64_t value)
     {
-        m_signature = (m_signature ^ value) * 1099511628211ull;
+        m_signature = (m_signature ^ value) * ::fbzz::util::FNV1A_64_PRIME;
     }
     void Text(std::string_view value)
     {
@@ -611,14 +612,14 @@ private:
 
     scene::Scene& m_scene; ///< 署名を計算するシーン。
     const AffectedTargets* m_affected = nullptr; ///< 影響を受ける対象。署名に含める参照の判定に使う。所有しない。
-    uint64_t m_signature = 14695981039346656037ull; ///< FNV-1a 64 ビットのオフセット基準値から始める署名の累積値。
+    uint64_t m_signature = ::fbzz::util::FNV1A_64_OFFSET_BASIS; ///< FNV-1a 64 ビットのオフセット基準値から始める署名の累積値。
     bool m_referencesAffected = false; ///< 影響を受ける対象への参照を見つけたか。
 };
 
 uint64_t ClothSignature(const scene::ClothComponent& cloth)
 {
-    uint64_t signature = 14695981039346656037ull;
-    const auto number = [&signature](uint64_t value) { signature = (signature ^ value) * 1099511628211ull; };
+    uint64_t signature = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+    const auto number = [&signature](uint64_t value) { signature = (signature ^ value) * ::fbzz::util::FNV1A_64_PRIME; };
     const auto text = [&number](const std::string& value) { number(value.size()); for (const unsigned char byte : value) number(byte); };
     text(cloth.clothAssetPath);
     number(static_cast<uint64_t>(cloth.segments));
@@ -924,13 +925,13 @@ bool CaptureOwner(scene::Scene& scene, scene::GameObject& owner,
     std::sort(result.consumers.begin(), result.consumers.end(), [](const auto& lhs, const auto& rhs) {
         return lhs.type < rhs.type;
     });
-    uint64_t identity = 14695981039346656037ull;
+    uint64_t identity = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (const auto& consumer : result.consumers) {
         for (const unsigned char byte : consumer.type) {
-            identity = (identity ^ byte) * 1099511628211ull;
+            identity = (identity ^ byte) * ::fbzz::util::FNV1A_64_PRIME;
         }
-        identity = (identity ^ consumer.lifetime) * 1099511628211ull;
-        identity = (identity ^ consumer.signature) * 1099511628211ull;
+        identity = (identity ^ consumer.lifetime) * ::fbzz::util::FNV1A_64_PRIME;
+        identity = (identity ^ consumer.signature) * ::fbzz::util::FNV1A_64_PRIME;
     }
     result.identitySignature = identity;
     hasReferences = !result.consumers.empty();

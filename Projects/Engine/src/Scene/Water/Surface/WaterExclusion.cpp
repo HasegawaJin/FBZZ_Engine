@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-09
 #include <Engine/Scene/Water/Surface/WaterExclusion.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -20,8 +21,8 @@
 namespace fbzz::scene {
 namespace {
 
-constexpr std::uint64_t kFnvOffset = 1469598103934665603ull;
-constexpr std::uint64_t kFnvPrime = 1099511628211ull;
+constexpr std::uint64_t kFnvOffset = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+constexpr std::uint64_t kFnvPrime = ::fbzz::util::FNV1A_64_PRIME;
 
 struct ExclusionSource {
     WaterExclusionBox box;

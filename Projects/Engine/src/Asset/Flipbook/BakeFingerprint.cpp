@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-14
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
+#include <Core/Util/Fnv1a.hpp>
 
 #include <bit>
 #include <cmath>
@@ -10,7 +11,7 @@
 namespace fbzz::asset {
 namespace {
 
-constexpr std::uint64_t kPrime = 1099511628211ull;
+constexpr std::uint64_t kPrime = ::fbzz::util::FNV1A_64_PRIME;
 
 std::uint64_t MixByte(std::uint64_t hash, std::uint8_t byte)
 {

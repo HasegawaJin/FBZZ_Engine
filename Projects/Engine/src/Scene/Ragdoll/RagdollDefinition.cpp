@@ -5,6 +5,7 @@
 #include <Engine/Scene/Ragdoll/RagdollDefinition.hpp>
 #include <Engine/Asset/References/AssetPath.hpp>
 #include <Core/Util/FileIO.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #include <cmath>
@@ -227,10 +228,10 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
         b.rotation = b.rotation.Normalized();
         b.jointRotation = b.jointRotation.Normalized();
     }
-    value.signature=14695981039346656037ull;
+    value.signature=::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (unsigned char c : text) {
         value.signature ^= c;
-        value.signature *= 1099511628211ull;
+        value.signature *= ::fbzz::util::FNV1A_64_PRIME;
     }
     out=std::move(value);
     return true;

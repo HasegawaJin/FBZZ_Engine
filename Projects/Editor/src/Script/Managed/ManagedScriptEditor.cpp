@@ -17,6 +17,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -401,18 +402,18 @@ static bool ComputeManagedSourceFingerprintImpl(const std::filesystem::path& pro
     rootInputs.erase(std::unique(rootInputs.begin(), rootInputs.end()), rootInputs.end());
     std::sort(sources.begin(), sources.end());
     sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
-    std::uint64_t hash = 14695981039346656037ULL;
+    std::uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     std::uint64_t sourceHash = hash;
     std::uint64_t rootHash = hash;
     bool metadata = false;
     bool rootInput = false;
     const auto append = [&hash, &sourceHash, &metadata, &rootHash, &rootInput](unsigned char value) {
-        hash = (hash ^ value) * 1099511628211ULL;
+        hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
         if (!metadata) {
-            sourceHash = (sourceHash ^ value) * 1099511628211ULL;
+            sourceHash = (sourceHash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
         }
         if (rootInput) {
-            rootHash = (rootHash ^ value) * 1099511628211ULL;
+            rootHash = (rootHash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
         }
     };
     std::array<char, 8192> buffer{};

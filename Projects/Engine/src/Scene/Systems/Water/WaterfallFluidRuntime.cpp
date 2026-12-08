@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
 #include "WaterfallFluidRuntime.hpp"
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetPath.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
@@ -32,8 +33,8 @@ constexpr std::size_t FLUID_PART = 5;
 constexpr char SURFACE_MATERIAL[] = "guid:4d940c1f438a4b968274ef36d2da9598|Assets/Materials/Water/WaterfallSurface.mat";
 
 struct InputStamp {
-    std::uint64_t value = 1469598103934665603ull;
-    void Add(std::uint64_t word) { value = (value ^ word) * 1099511628211ull; }
+    std::uint64_t value = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+    void Add(std::uint64_t word) { value = (value ^ word) * ::fbzz::util::FNV1A_64_PRIME; }
     void AddFloat(float number)
     {
         // 1 mm 未満の許容差を設け、シーンの保存・復元でクリップが不用意に無効にならないようにする。

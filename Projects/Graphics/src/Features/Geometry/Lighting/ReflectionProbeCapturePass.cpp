@@ -6,6 +6,7 @@
 /// @note 明示リクエストで間引く。昼夜変化だけを追う用途には DynamicSky、室内・配置物の反射には
 /// @note DynamicScene を使う。
 #include "CubemapCapture.hpp"
+#include <Core/Util/Fnv1a.hpp>
 #include "../RenderScenePassHelpers.hpp"
 #include <Graphics/Features/Geometry/Instancing/InstanceRenderPasses.hpp>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
@@ -216,7 +217,7 @@ DrawCall ResolveStaticCaptureDraw(RenderPassContext& context, const CaptureDrawI
 
     // Entity の世代を含める。キー衝突時も、入力が一致したコマンドだけを再利用する。
     const uint64_t entity = (static_cast<uint64_t>(object.sourceGeneration) << 32u) | object.sourceIndex;
-    const uint64_t key = (entity * 1099511628211ull) ^ geometry.sourceSubmesh;
+    const uint64_t key = (entity * ::fbzz::util::FNV1A_64_PRIME) ^ geometry.sourceSubmesh;
     const auto found = cache.draws.find(key);
     if (found != cache.draws.end() && found->second.inputs == input
         && context.resources.Get(found->second.draw.pipelineState)) {

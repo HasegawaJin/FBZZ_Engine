@@ -13,6 +13,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <algorithm>
 #include <filesystem>
@@ -205,8 +206,8 @@ OpArgs TerrainPaintAssetArguments(const std::string& path, const asset::TerrainP
 
 std::string TerrainPaintAssetFingerprint(const asset::TerrainPaintAsset& asset)
 {
-    uint64_t hash = 1469598103934665603ull;
-    const auto add = [&](uint64_t value) { hash = (hash ^ value) * 1099511628211ull; };
+    uint64_t hash = util::FNV1A_64_OFFSET_BASIS;
+    const auto add = [&](uint64_t value) { hash = (hash ^ value) * util::FNV1A_64_PRIME; };
     const auto text = [&](const std::string& value) { add(value.size()); for (unsigned char character : value) add(character); };
     text(asset.name);
     add(static_cast<uint64_t>(asset.category));

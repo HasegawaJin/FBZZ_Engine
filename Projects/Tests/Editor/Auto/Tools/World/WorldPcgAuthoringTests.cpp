@@ -29,6 +29,7 @@
 #include <Engine/Scene/World/WorldPcg.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -46,7 +47,7 @@ namespace {
 std::string LegacyPcgSignature(std::string_view signature, std::string_view reference,
     const asset::MeshInstancesAsset& asset)
 {
-    constexpr uint64_t PRIME = 1099511628211ull;
+    constexpr uint64_t PRIME = ::fbzz::util::FNV1A_64_PRIME;
     constexpr uint64_t INVERSE_PRIME = 14886173955864302971ull;
     uint64_t hash = 0;
     const auto [end, error] = std::from_chars(signature.data(), signature.data() + signature.size(), hash, 16);

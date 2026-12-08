@@ -11,6 +11,7 @@
 /// @note Execute() の冒頭で登録簿へ流し、パスは PassResources から名前で引く。
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include "Graphics/Frame/Passes/IRenderPass.hpp"
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
@@ -115,7 +116,7 @@ public:
         /// @note 末尾に区切りを足す。"ab"+"c" と "a"+"bc" を別の鍵にするため。
         FBZZ_GRAPHICS_API void MixString(std::string_view text);
 
-        uint64_t m_value = 1469598103934665603ull; ///< 資源・出力・パス宣言を混ぜた FNV-1a の累積値。
+        uint64_t m_value = ::fbzz::util::FNV1A_64_OFFSET_BASIS; ///< 資源・出力・パス宣言を混ぜた FNV-1a の累積値。
     };
 
     /// @note 上書きを «このフレームの確定した申告» へ畳み込む。

@@ -11,6 +11,7 @@
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
 #include <Core/Logger/ILogSink.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
@@ -88,10 +89,10 @@ protected:
             return false;
         std::string identifier(guid);
         if (identifier.empty()) {
-            uint64_t hash = 14695981039346656037ull;
+            uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
             for (const unsigned char character : name) {
                 hash ^= character;
-                hash *= 1099511628211ull;
+                hash *= ::fbzz::util::FNV1A_64_PRIME;
             }
             const std::string suffix = std::to_string(hash);
             identifier = std::string(32 - suffix.size(), '0') + suffix;

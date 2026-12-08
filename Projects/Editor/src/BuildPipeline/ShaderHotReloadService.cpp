@@ -15,6 +15,7 @@
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
@@ -40,7 +41,7 @@ void MixShaderFingerprint(std::uint64_t& fingerprint, std::uint64_t value)
 {
     for (int byteIndex = 0; byteIndex < 8; ++byteIndex) {
         fingerprint ^= static_cast<std::uint8_t>(value >> (byteIndex * 8));
-        fingerprint *= 1099511628211ull;
+        fingerprint *= ::fbzz::util::FNV1A_64_PRIME;
     }
 }
 
@@ -84,7 +85,7 @@ std::uint64_t ShaderHotReloadService::ComputeSourceFingerprint(const std::filesy
     }
 
     std::sort(sourcePaths.begin(), sourcePaths.end());
-    std::uint64_t fingerprint = 1469598103934665603ull;
+    std::uint64_t fingerprint = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     MixShaderFingerprint(fingerprint, sourcePaths.size());
     for (const std::filesystem::path& path : sourcePaths) {
         const std::wstring relativePath = path.lexically_relative(root).generic_wstring();

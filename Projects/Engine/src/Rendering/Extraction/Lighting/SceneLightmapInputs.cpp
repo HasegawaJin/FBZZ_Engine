@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-02
 #include <Engine/Rendering/Extraction/Lighting/SceneLightmapInputs.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
@@ -23,7 +24,7 @@ public:
     {
         for (uint32_t shift = 0; shift < 32; shift += 8) {
             m_value ^= (value >> shift) & 255u;
-            m_value *= 1099511628211ull;
+            m_value *= ::fbzz::util::FNV1A_64_PRIME;
         }
     }
 
@@ -42,7 +43,7 @@ public:
     int64_t Value() const { return std::bit_cast<int64_t>(m_value); }
 
 private:
-    uint64_t m_value = 14695981039346656037ull; ///< FNV-1a の途中のハッシュ値。
+    uint64_t m_value = ::fbzz::util::FNV1A_64_OFFSET_BASIS; ///< FNV-1a の途中のハッシュ値。
 };
 
 const MeshRenderer* GetStaticMeshRenderer(GameObject& owner)

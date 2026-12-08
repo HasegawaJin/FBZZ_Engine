@@ -5,6 +5,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <Core/Profiler/Profiler.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
@@ -28,7 +29,7 @@ namespace fbzz::bench {
 namespace {
 void HashWord(uint64_t& hash, uint32_t value)
 {
-    hash = (hash ^ value) * 1099511628211ULL;
+    hash = (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
 }
 void HashFloat(uint64_t& hash, float value)
 {
@@ -36,7 +37,7 @@ void HashFloat(uint64_t& hash, float value)
 }
 uint64_t HashGeometry(const renderer::RenderInputs& snapshot)
 {
-    uint64_t hash = 14695981039346656037ULL;
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (const auto& object : snapshot.Objects()) {
         HashWord(hash, object.sourceIndex);
         HashWord(hash, object.sourceGeneration);

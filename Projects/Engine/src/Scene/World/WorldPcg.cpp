@@ -6,6 +6,7 @@
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -25,8 +26,8 @@
 namespace fbzz::scene {
 namespace world_pcg_detail {
 
-constexpr uint64_t HASH_OFFSET = 1469598103934665603ull;
-constexpr uint64_t HASH_PRIME = 1099511628211ull;
+constexpr uint64_t HASH_OFFSET = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
+constexpr uint64_t HASH_PRIME = ::fbzz::util::FNV1A_64_PRIME;
 constexpr uint32_t MAX_PCG_PLACEMENTS = 1048576;
 constexpr uint64_t MAX_COMPETITION_DISTANCE_TESTS = 16000000;
 constexpr uint64_t MAX_CANOPY_DISTANCE_TESTS = 16000000;

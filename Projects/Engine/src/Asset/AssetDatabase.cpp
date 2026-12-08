@@ -2,6 +2,7 @@
 /// @brief   GUID ⇄ アセットパスの双方向インデックス実装。
 /// @author  Hasegawa Jin
 /// @date    2026-07-08
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Asset/Model/Import/ModelSource.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -481,7 +482,7 @@ std::string AssetDatabase::DeriveGuid(std::string_view sourceGuid, std::string_v
     // FNV-1a を 2 系統 (offset basis 違い) で回して 128bit を作る。GuidRefCodec /
     // FbxMetaSerializer が既に FNV-1a を使っており、新しいハッシュを持ち込まずに済み
     // 実装の妥当性を読み手が確かめやすい。
-    constexpr uint64_t kPrime = 1099511628211ull;
+    constexpr uint64_t kPrime = ::fbzz::util::FNV1A_64_PRIME;
     auto fold = [&](uint64_t hash) {
         for (const char c : sourceGuid) {
             hash ^= static_cast<unsigned char>(c);
@@ -495,8 +496,8 @@ std::string AssetDatabase::DeriveGuid(std::string_view sourceGuid, std::string_v
         }
         return hash;
     };
-    const uint64_t hi = fold(14695981039346656037ull);
-    const uint64_t lo = fold(1469598103934665603ull);
+    const uint64_t hi = fold(::fbzz::util::FNV1A_64_OFFSET_BASIS);
+    const uint64_t lo = fold(::fbzz::util::FBZZ_STABLE_HASH_BASIS); // 128 ビットの下位は別の種で畳む。保存済みの導出 GUID と同じ値を保つ
 
     char buf[33];
     std::snprintf(buf, sizeof(buf), "%016llx%016llx",

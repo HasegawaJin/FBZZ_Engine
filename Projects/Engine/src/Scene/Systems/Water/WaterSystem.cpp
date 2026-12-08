@@ -11,6 +11,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Water/WaterWavesAsset.hpp>
 #include <Core/Logger/Logger.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -145,7 +146,7 @@ WaterMaterialPreparation PrepareWaterMaterial(const asset::MaterialAsset::Author
 
 std::uint64_t HashByte(std::uint64_t hash, std::uint8_t value)
 {
-    return (hash ^ value) * 1099511628211ULL;
+    return (hash ^ value) * ::fbzz::util::FNV1A_64_PRIME;
 }
 
 std::uint64_t HashU32(std::uint64_t hash, std::uint32_t value)
@@ -167,7 +168,7 @@ std::uint64_t HashString(std::uint64_t hash, std::string_view value)
 std::uint64_t WaveSettingsSignature(std::string_view path,
     const fluid::GerstnerWaveGenerationSettings& settings, float grouping, float spread)
 {
-    std::uint64_t hash = 14695981039346656037ULL;
+    std::uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     hash = HashString(hash, path);
     hash = HashU32(hash, settings.algorithmVersion);
     hash = HashU32(hash, settings.seed);
@@ -560,7 +561,7 @@ std::uint64_t HashZoneWater(std::uint64_t hash, const WaterComponent& water,
 std::uint64_t WaterZoneInputSignature(const WaterZoneComponent& zone, EntityID ownerID,
     const WaterComponent& owner, const Transform& ownerTransform, Scene& scene)
 {
-    std::uint64_t hash = 14695981039346656037ULL;
+    std::uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     hash = HashZoneU64(hash, (static_cast<std::uint64_t>(ownerID.generation) << 32) | ownerID.index);
     hash = HashZoneU32(hash, zone.enabled ? 1u : 0u);
     hash = HashZoneU32(hash, zone.blendMaterials ? 1u : 0u);

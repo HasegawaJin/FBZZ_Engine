@@ -13,6 +13,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -89,10 +90,10 @@ bool ProjectAssetPath(const EditorContext& ctx, std::string reference, std::stri
 
 uint64_t Fingerprint(std::string_view value)
 {
-    uint64_t hash = 14695981039346656037ull;
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
     for (const unsigned char c : value) {
         hash ^= c;
-        hash *= 1099511628211ull;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     }
     return hash;
 }

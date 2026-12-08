@@ -10,6 +10,7 @@
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cstdio>
@@ -117,11 +118,11 @@ std::vector<AnimationClipImportSettings> ReadClipSettings(const toml::array* arr
     return clips;
 }
 
-uint64_t Fnv1a(std::string_view text, uint64_t hash = 1469598103934665603ull)
+uint64_t Fnv1a(std::string_view text, uint64_t hash = ::fbzz::util::FBZZ_STABLE_HASH_BASIS)
 {
     for (unsigned char c : text) {
         hash ^= static_cast<uint64_t>(c);
-        hash *= 1099511628211ull;
+        hash *= ::fbzz::util::FNV1A_64_PRIME;
     }
     return hash;
 }
@@ -180,14 +181,14 @@ std::string ComputeContentHash(const std::string& fbxAbsPath)
         return {};
     }
 
-    uint64_t hash  = 1469598103934665603ull;
+    uint64_t hash  = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     uint64_t total = 0;
     char buffer[64 * 1024];
     while (in.read(buffer, sizeof(buffer)) || in.gcount() > 0) {
         const std::streamsize read = in.gcount();
         for (std::streamsize i = 0; i < read; ++i) {
             hash ^= static_cast<unsigned char>(buffer[i]);
-            hash *= 1099511628211ull;
+            hash *= ::fbzz::util::FNV1A_64_PRIME;
         }
         total += static_cast<uint64_t>(read);
         // 最終ブロックを読み終えた (eofbit が立っている)

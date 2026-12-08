@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
 #include <TestKit/TestKit.hpp>
+#include <Core/Util/Fnv1a.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Engine/ResourceTrackingRenderer.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -72,8 +73,8 @@ using TerrainFiberPatchMap = std::map<std::pair<int, int>, TerrainFiberPatchSnap
 
 uint64_t PayloadHash(const std::vector<uint8_t>& bytes)
 {
-    uint64_t hash = 14695981039346656037ull;
-    for (uint8_t byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
+    uint64_t hash = ::fbzz::util::FNV1A_64_OFFSET_BASIS;
+    for (uint8_t byte : bytes) hash = (hash ^ byte) * ::fbzz::util::FNV1A_64_PRIME;
     return hash;
 }
 
