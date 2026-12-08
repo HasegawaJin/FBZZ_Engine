@@ -13,9 +13,15 @@
 #include <Editor/GraphEditor/GraphLayout.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
+#include <Editor/Scene/Editing/Selection.hpp>
+#include <Core/Util/FileSystem.hpp>
+#include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
+#include <Engine/Scene/GameObject.hpp>
+#include <Engine/Scene/Scene.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <memory>
 #include <string>
 #include <utility>
@@ -44,6 +50,63 @@ scene::AnimatorComponent* OpenController(const OpContext& c, std::string* pathOu
 bool HasOpenController(const OpContext& c, const OpArgs&)
 {
     return OpenController(c, nullptr) != nullptr;
+}
+
+/// @brief node 引数 (空なら選択中) の Animator を返す。見つからなければ nullptr。
+scene::GameObject* ResolveAnimatorOwner(const OpContext& c, const OpArgs& args)
+{
+    const std::string nodeId = args.GetString("node");
+    if (nodeId.empty()) {
+        return c.ctx.GetSelectedGO();
+    }
+    return c.ctx.activeScene ? c.ctx.activeScene->FindByGuid(nodeId) : nullptr;
+}
+
+/// @brief Controller 未設定の Animator の現在の設定から .animcontroller を作り、その Animator へ割り当てる。
+OpResult CreateControllerFromCurrent(OpContext& c, const OpArgs& args)
+{
+    scene::GameObject* owner = ResolveAnimatorOwner(c, args);
+    auto* animator = owner ? owner->GetComponent<scene::AnimatorComponent>() : nullptr;
+    if (animator == nullptr) {
+        return OpResult::Err("NO_ANIMATOR", "対象に AnimatorComponent がありません");
+    }
+    if (!animator->controllerPath.empty()) {
+        return OpResult::Err("ALREADY_ASSIGNED", "すでに Controller が設定されています: " + animator->controllerPath);
+    }
+
+    // 保存先: <projectRoot>/Assets/Animation/<name>.animcontroller (重複時は連番付き)。
+    const std::string directory = c.ctx.projectRoot + "/Assets/Animation";
+    util::FileSystem::EnsureDirectory(directory);
+    std::string safeName = owner->name.empty() ? "Animator" : owner->name;
+    for (char& character : safeName) {
+        const bool valid = std::isalnum(static_cast<unsigned char>(character)) || character == '_' || character == '-';
+        if (!valid) {
+            character = '_';
+        }
+    }
+    std::string path = directory + "/" + safeName + ".animcontroller";
+    for (int suffix = 1; util::FileSystem::Exists(path) && suffix < 10000; ++suffix) {
+        path = directory + "/" + safeName + " " + std::to_string(suffix) + ".animcontroller";
+    }
+
+    // ファイルへ書けたときだけ Animator へ結ぶ。失敗時は何も変えない。
+    const auto controller = asset::MakeAnimatorControllerAsset(*animator);
+    if (!asset::SaveAnimatorControllerAsset(path, controller)) {
+        return OpResult::Err("SAVE_FAILED", "Controller を保存できません: " + path);
+    }
+    animator->controllerPath = NormalizeAssetPath(path);
+    animator->loadedControllerPath = animator->controllerPath;
+    SelectAsset(c.ctx, path);
+    c.ctx.requests.Post(request::RefreshAssetBrowser{});
+    if (c.ctx.markSceneDirty) {
+        c.ctx.markSceneDirty();
+    }
+
+    OpResult result;
+    auto data = OpData::MakeObject();
+    data.Set("controllerPath", animator->controllerPath);
+    result.data = std::move(data);
+    return result;
 }
 
 } // namespace
@@ -157,6 +220,30 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
                 });
             return result;
         };
+        registry.Register(std::move(op));
+    }
+
+    {
+        EditorOperator op;
+        op.id       = "animator.controller.create";
+        op.label    = "Create Animator Controller From Current";
+        op.category = "Animation";
+        op.desc     = "Controller 未設定の Animator の現在の設定から .animcontroller を Assets/Animation に作り、その Animator へ割り当てる。";
+        op.caution  = "ファイルを作る。Undo ではファイルは消えない。";
+        op.kind     = OpKind::Action;
+        OpParam nodeParam;
+        nodeParam.name     = "node";
+        nodeParam.type     = OpParamType::NodeId;
+        nodeParam.desc     = "対象の Animator を持つ GameObject。省略時は選択中";
+        nodeParam.required = false;
+        nodeParam.defaultValue = std::string{};
+        op.params = { nodeParam };
+        op.poll = [](const OpContext& c, const OpArgs& args) {
+            scene::GameObject* owner = ResolveAnimatorOwner(c, args);
+            const auto* animator = owner ? owner->GetComponent<scene::AnimatorComponent>() : nullptr;
+            return animator != nullptr && animator->controllerPath.empty();
+        };
+        op.exec = CreateControllerFromCurrent;
         registry.Register(std::move(op));
     }
 }

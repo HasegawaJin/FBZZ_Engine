@@ -54,6 +54,15 @@ struct ImGuiReflector : scene::IReflector {
     /// @note  各 Field はこれが false (閉) の間は描画をスキップする。グループ前の項目は true (既定)。
     bool m_groupOpen = true;
     bool m_rowDisabled = false;
+    /// @note 既定は false。マネージドスクリプトの設定など、別の宣言経路が同じ範囲・名前を持つ呼び出し元の見た目を変えないため、Component の Reflect() を描く入口だけが true にする。
+    bool m_honorFieldSpec = false; ///< true のとき、Reflect() が宣言した表示名・範囲・単位・区切り見出しを描画へ反映する。
+    /// @note 呼び出し側が自分で描く項目の保存キー。BeginRow はこれらの行を描かずに false を返す。Reflect() の宣言を残したまま、専用ウィジェットへ差し替えるために使う。
+    std::vector<std::string> m_selfDrawnKeys; ///< 汎用の描画を飛ばす保存キーの一覧。
+    /// @note 行を 1 つ描き終えるたびに保存キーを渡して呼ぶ。宣言の途中へ専用の部品 (解決済みの値の表示・プリセットなど) を差し込むために使う。
+    std::function<void(const char* key)> m_afterRow; ///< 各行の直後に呼ぶ関数。空なら何もしない。
+    std::string m_rowKey; ///< 直前に BeginRow した行の保存キー。m_afterRow を渡すためだけに保持する。
+    /// @note ゲージのように説明をウィジェット側へ渡した行は、直後の Tooltip() が同じ説明をもう一度出さないよう印を付ける。
+    bool m_tooltipHandled = false; ///< true のとき、次の Tooltip() 呼び出しは何もしない。BeginRow で下ろす。
     bool m_changed = false;
     bool m_mixedValue = false;
 
@@ -162,12 +171,52 @@ struct ImGuiReflector : scene::IReflector {
     bool m_focusScrollRequested = false;
     bool m_focusFound = false;
 
+    /// @brief 行の見出し文字列。宣言された表示名があればそれを、無ければ保存キーから整形した名前を返す。
+    /// @param[in] name Field に渡された名前 (保存キーの既定)。
+    std::string RowCaption(const char* name) const
+    {
+        if (m_honorFieldSpec) {
+            const char* key = PersistentKey(name);
+            const char* display = DisplayName(key);
+            if (std::strcmp(display, key) != 0) {
+                return IsNonAscii(display) ? std::string(display) : std::string(loc::Text(display));
+            }
+        }
+        return HumanizeName(name);
+    }
+
+    /// @brief ベクトルの各成分に適用する下限。宣言が無い (または上限が無い) ときは 0 で、DragAxes は範囲なしとして扱う。
+    float AxisMin() const
+    {
+        return m_honorFieldSpec && HasFieldMin() && HasFieldMax() ? FieldMin() : 0.0f;
+    }
+
+    /// @brief ベクトルの各成分に適用する上限。AxisMin と対で、宣言が無ければ 0。
+    float AxisMax() const
+    {
+        return m_honorFieldSpec && HasFieldMin() && HasFieldMax() ? FieldMax() : 0.0f;
+    }
+
+    /// @brief ベクトルの各成分に使う表示書式。宣言を読まない経路は従来どおり "%.3f"。
+    std::string AxisFormat() const
+    {
+        return m_honorFieldSpec ? NumberFormat(3) : std::string("%.3f");
+    }
+
     bool BeginRow(const char* name)
     {
         if (!m_groupOpen || !FieldVisible()) {
             return false;
         }
+        if (!m_selfDrawnKeys.empty()
+            && std::find(m_selfDrawnKeys.begin(), m_selfDrawnKeys.end(), PersistentKey(name)) != m_selfDrawnKeys.end()) {
+            return false;
+        }
         ImGui::PushID(PersistentKey(name));
+        m_tooltipHandled = false;
+        if (m_afterRow) {
+            m_rowKey = PersistentKey(name);
+        }
 
         // 行のホバー地色を中身より先に敷く。実測高さは EndRow が記録する。
         m_row = widgets::BeginPropertyRow();
@@ -181,7 +230,7 @@ struct ImGuiReflector : scene::IReflector {
             }
         }
 
-        auto caption = HumanizeName(name);
+        auto caption = RowCaption(name);
         if (m_mixedValue) {
             caption += std::string(" · ") + LOCT("Mixed values");
         }
@@ -204,6 +253,9 @@ struct ImGuiReflector : scene::IReflector {
                 {m_focusRowStart.x + m_focusRowWidth, ImGui::GetCursorScreenPos().y},
                 IM_COL32(255, 184, 64, 255), 3.0f, 0, 2.0f);
         ImGui::PopID();
+        if (m_afterRow) {
+            m_afterRow(m_rowKey.c_str());
+        }
     }
     /// @}
 
@@ -218,7 +270,10 @@ struct ImGuiReflector : scene::IReflector {
         // 刻みが宣言されていなければ現在値の大きさに合わせる (固定 0.1 は 0〜1 のブレンド率には粗く、数百 m の距離には細かすぎた)。
         const float speed = FieldStep() > 0.0f ? FieldStep() : widgets::AdaptiveDragSpeed(v);
         const float minimum = HasFieldMin() ? FieldMin() : 0.0f;
-        if (ImGui::DragFloat("##v", &v, speed, 0.0f, 0.0f, "%.3f", ImGuiSliderFlags_AlignValueLeft)) {
+        const bool bounded = m_honorFieldSpec && HasFieldMin() && HasFieldMax();
+        const std::string format = m_honorFieldSpec ? NumberFormat(3) : std::string("%.3f");
+        if (ImGui::DragFloat("##v", &v, speed, bounded ? FieldMin() : 0.0f, bounded ? FieldMax() : 0.0f,
+                             format.c_str(), ImGuiSliderFlags_AlignValueLeft)) {
             if (HasFieldMin()) {
                 v = (std::max)(v, minimum);
             }
@@ -234,7 +289,10 @@ struct ImGuiReflector : scene::IReflector {
         }
         const int speed = FieldStep() > 0.0f ? (std::max)(1, static_cast<int>(FieldStep())) : 1;
         const int minimum = HasFieldMin() ? static_cast<int>(FieldMin()) : 0;
-        if (ImGui::DragInt("##v", &v, static_cast<float>(speed), 0, 0, "%d", ImGuiSliderFlags_AlignValueLeft)) {
+        const bool bounded = m_honorFieldSpec && HasFieldMin() && HasFieldMax();
+        const std::string format = m_honorFieldSpec ? NumberFormat(-1) : std::string("%d");
+        if (ImGui::DragInt("##v", &v, static_cast<float>(speed), bounded ? static_cast<int>(FieldMin()) : 0,
+                           bounded ? static_cast<int>(FieldMax()) : 0, format.c_str(), ImGuiSliderFlags_AlignValueLeft)) {
             if (HasFieldMin()) {
                 v = (std::max)(v, minimum);
             }
@@ -260,7 +318,7 @@ struct ImGuiReflector : scene::IReflector {
             return;
         }
         float arr[2] = { v.x, v.y };
-        if (widgets::DragAxes("##v", arr, 2, FieldStep())) {
+        if (widgets::DragAxes("##v", arr, 2, FieldStep(), AxisMin(), AxisMax(), AxisFormat().c_str())) {
             v = { arr[0], arr[1] };
             m_changed = true;
         }
@@ -276,7 +334,7 @@ struct ImGuiReflector : scene::IReflector {
         // 色として宣言された Vector3 はカラーピッカーで扱う (RGB を数値で合わせるのは非現実的)。
         const bool edited = CurrentFieldHint() == FieldHint::Color
             ? ImGui::ColorEdit3("##v", arr)
-            : widgets::DragAxes("##v", arr, 3, FieldStep());
+            : widgets::DragAxes("##v", arr, 3, FieldStep(), AxisMin(), AxisMax(), AxisFormat().c_str());
         if (edited) {
             v = { arr[0], arr[1], arr[2] };
             m_changed = true;
@@ -292,7 +350,7 @@ struct ImGuiReflector : scene::IReflector {
         float arr[4] = { v.x, v.y, v.z, v.w };
         const bool edited = CurrentFieldHint() == FieldHint::Color
             ? ImGui::ColorEdit4("##v", arr)
-            : widgets::DragAxes("##v", arr, 4, FieldStep());
+            : widgets::DragAxes("##v", arr, 4, FieldStep(), AxisMin(), AxisMax(), AxisFormat().c_str());
         if (edited) {
             v = { arr[0], arr[1], arr[2], arr[3] };
             m_changed = true;
@@ -1303,11 +1361,21 @@ struct ImGuiReflector : scene::IReflector {
             return;
         }
         const float step = FieldStep();
-        if (step > 0.0f) {
-            m_changed |= widgets::DragFloatExpr("##v", v, step, min, max, "%.4f",
+        // 宣言を読む経路だけが書式・説明・素のスライダー指定に従う。それ以外は従来の見た目のまま。
+        const int defaultDecimals = step > 0.0f ? 4 : 3;
+        std::string format = defaultDecimals == 4 ? "%.4f" : "%.3f";
+        if (m_honorFieldSpec) {
+            format = NumberFormat(defaultDecimals);
+        }
+        const char* tooltip = m_honorFieldSpec && !FieldTooltip().empty() ? FieldTooltip().c_str() : nullptr;
+        if (m_honorFieldSpec && CurrentFieldHint() == FieldHint::Slider) {
+            m_changed |= ImGui::SliderFloat("##v", &v, min, max, format.c_str(), ImGuiSliderFlags_AlignValueLeft);
+        } else if (step > 0.0f) {
+            m_changed |= widgets::DragFloatExpr("##v", v, step, min, max, format.c_str(),
                                                 ImGuiSliderFlags_AlwaysClamp);
         } else {
-            m_changed |= widgets::RangeField("##v", v, min, max);
+            m_changed |= widgets::RangeField("##v", v, min, max, format.c_str(), tooltip);
+            m_tooltipHandled = tooltip != nullptr;
         }
         EndRow();
     }
@@ -1318,7 +1386,15 @@ struct ImGuiReflector : scene::IReflector {
             return;
         }
         // float 版と同じ「塗り付きゲージ + 数値ボックス」にそろえる (以前は素の SliderInt で見た目の違うレンジ入力が混在していた)。
-        m_changed |= widgets::RangeField("##v", v, min, max);
+        const std::string format = m_honorFieldSpec ? NumberFormat(-1) : std::string("%d");
+        const char* tooltip = m_honorFieldSpec && !FieldTooltip().empty() ? FieldTooltip().c_str() : nullptr;
+        if (m_honorFieldSpec && CurrentFieldHint() == FieldHint::Slider) {
+            // 宣言が素のスライダーを求めたときだけ旧 Inspector の SliderInt と同じ見た目にする。
+            m_changed |= ImGui::SliderInt("##v", &v, min, max, format.c_str(), ImGuiSliderFlags_AlignValueLeft);
+        } else {
+            m_changed |= widgets::RangeField("##v", v, min, max, format.c_str(), tooltip);
+            m_tooltipHandled = tooltip != nullptr;
+        }
         EndRow();
     }
 
@@ -1326,7 +1402,7 @@ struct ImGuiReflector : scene::IReflector {
     /// @note  直前に描画したアイテム (= 対象フィールド) にホバー中だけ表示する。
     void Tooltip(const char* text) override
     {
-        if (!m_groupOpen) {
+        if (!m_groupOpen || m_tooltipHandled) {
             return;
         }
         if (text && text[0] && ImGui::IsItemHovered()) {
@@ -1394,6 +1470,24 @@ struct ImGuiReflector : scene::IReflector {
             ImGui::GetWindowDrawList()->AddLine({ ruleX, ruleY }, { rowMax.x, ruleY },
                                                 EditorTheme::ColorU32(ThemeColor::Border));
         }
+    }
+
+    /// @note 折りたたまない区切り見出し。Component の Reflect() が宣言した節を、手書き Inspector の SeparatorText と同じ見た目で描く。
+    void Section(const char* label) override
+    {
+        if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject()) {
+            return;
+        }
+        ImGui::SeparatorText(loc::Text(label));
+    }
+
+    /// @note 項目群への補足文。保存・他のリフレクタには影響しない。
+    void Remark(const char* text) override
+    {
+        if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject()) {
+            return;
+        }
+        ImGui::TextDisabled("%s", loc::Text(text));
     }
 
     void Field(const char* name, input::KeyCode& v) override

@@ -6,6 +6,7 @@
 /// @note 重力・渦・爆風などの VolumeType と効果パラメーターを保持する。
 /// @note 具体的な力の適用は physics / system 側で処理する。
 #pragma once
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Physics/World/BodyHandle.hpp>
@@ -45,19 +46,22 @@ struct VolumeComponent {
         type = static_cast<physics::VolumeType>(typeValue);
 
         r.Field("enabled", enabled);
-        r.Field("gravity", gravity);
-        r.Field("magneticField", magneticField);
-        r.Field("swirlStrength", swirlStrength);
-        r.Field("inwardStrength", inwardStrength);
-        r.Field("liftStrength", liftStrength);
+        // 表示名・刻み・範囲は Inspector が読む。保存キーと並びは変えない。
+        SpecField(r, "gravity", gravity, FieldSpec{}.Label("Gravity").Step(0.05f));
+        SpecField(r, "magneticField", magneticField, FieldSpec{}.Label("Magnetic Field").Step(0.05f));
+        SpecField(r, "swirlStrength", swirlStrength, FieldSpec{}.Label("Swirl").Step(0.05f).Range(0.0f, 1000.0f));
+        SpecField(r, "inwardStrength", inwardStrength, FieldSpec{}.Label("Inward").Step(0.05f).Range(0.0f, 1000.0f));
+        SpecField(r, "liftStrength", liftStrength, FieldSpec{}.Label("Lift").Step(0.05f).Range(0.0f, 1000.0f));
         // 旧キー drag は書かない。どの VolumeType も読んでいなかった死んだノブで、
         // 流れの抵抗は physics::FlowVolume と剛体側の flowCoupling が持つ。
         // 旧シーンの drag は «Reflect が尋ねないキー» として黙って落ちる。
         /// @see Docs/design/flow-field.md
-        r.Field("explosionImpulse", explosionImpulse);
-        r.Field("timeScale", timeScale);
-        r.Field("duration", duration);
-        r.Field("elapsed", elapsed);
+        SpecField(r, "explosionImpulse", explosionImpulse,
+                  FieldSpec{}.Label("Explosion Impulse").Step(0.05f).Range(0.0f, 1000.0f));
+        SpecField(r, "timeScale", timeScale, FieldSpec{}.Label("Time Scale").Step(0.01f).Range(0.0f, 10.0f));
+        SpecField(r, "duration", duration, FieldSpec{}.Label("Duration").Step(0.05f).Range(-1.0f, 1000.0f));
+        // 経過時間は実行時の値で、手書き Inspector でも出していなかった。保存と AI バスだけが扱う。
+        SpecField(r, "elapsed", elapsed, FieldSpec{}.VisibleIf(false));
     }
 };
 

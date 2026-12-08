@@ -5,8 +5,10 @@
 /// @note 既定値 NotWalkable は旧 NavMeshObstacleComponent と同じ障害物指定。
 /// @note Terrain を伴わない室内床や足場のコライダーは Walkable で歩行面に加えられる。
 #pragma once
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <cstdint>
+#include <span>
 
 namespace fbzz::scene {
 
@@ -26,11 +28,19 @@ struct NavMeshModifierComponent {
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
-        int modeValue = static_cast<int>(mode);
-        r.Field("mode", modeValue);
-        modeValue = modeValue < 0 ? 0 : (modeValue > 1 ? 1 : modeValue);
-        mode = static_cast<NavMeshModifierMode>(modeValue);
-        r.Field("areaType", areaType);
+        // 保存は従来どおり整数。ラベルは Inspector のコンボにだけ使われる。
+        static constexpr const char* MODE_LABELS[] = { "Not Walkable", "Walkable" };
+        SpecEnum(r, "mode", mode, std::span<const char* const>(MODE_LABELS), FieldSpec{}.Label("Mode"));
+        const bool walkable = mode == NavMeshModifierMode::Walkable;
+        if (walkable) {
+            r.Remark("Adds this GameObject's Collider as a walkable surface source.");
+        } else {
+            r.Remark("Carves a hole in the NavMesh using this GameObject's Collider.");
+        }
+        SpecField(r, "areaType", areaType, FieldSpec{}.Label("Area Type").Range(0.0f, 31.0f).VisibleIf(walkable));
+        if (walkable) {
+            r.Remark("Re-bake NavMesh after changing Area Type.");
+        }
     }
 };
 

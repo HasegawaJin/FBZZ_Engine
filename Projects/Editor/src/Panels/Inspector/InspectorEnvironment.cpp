@@ -18,192 +18,13 @@ namespace fbzz::editor {
 
 void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType)
 {
-    DrawComponentSection<scene::SkyRenderer>(go, ctx, m_componentClipboard, m_componentClipboardType, "Sky Renderer",
-        [](scene::SkyRenderer& sr, EditorContext&) {
-            ImGui::SeparatorText("Atmosphere");
-            widgets::DragVec3("Rayleigh", sr.rayleighScattering, 0.0001f, 0.0f, 1.0f);
-            property::DragFloat("Mie Scattering", &sr.mieScattering, 0.0001f, 0.0f, 1.0f);
-            property::DragFloat("Sky Scatter Intensity", &sr.skyScatterIntensity, 0.1f, 0.0f, 1000.0f);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("大気散乱そのものの明るさ。太陽ディスクの明るさは\n"
-                                  "Sun Moon Renderer の Sun Disk Intensity です。");
-            property::DragFloat("Planet Radius", &sr.planetRadius, 1.0f, 1.0f, 100000.0f);
-            property::DragFloat("Atmosphere Radius", &sr.atmosphereRadius, 1.0f, 1.0f, 100000.0f);
-            widgets::RangeField("Mie G", sr.mieG, -0.99f, 0.99f);
-
-            ImGui::SeparatorText("Day Night");
-            property::Checkbox("Day Night Enabled", &sr.dayNightEnabled);
-            if (sr.dayNightEnabled) {
-                // DayNight 有効時の Color / Intensity は空が上書きし、ライトは向きだけを指定する。
-                ImGui::TextDisabled("太陽の向きは Directional Light の Transform。\n"
-                                    "有効な間、そのライトの Color / Intensity はここが決めます。");
-
-                property::DragFloat("Day Altitude", &sr.dayAltitude, 0.5f, 0.1f, 90.0f, "%.1f\xc2\xb0");
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("太陽がこの高度まで昇ると完全な昼になります。\n"
-                                      "地平線 (0°) からここまでが夕方の帯です。");
-                property::DragFloat("Night Altitude", &sr.nightAltitude, 0.5f, 0.1f, 90.0f, "-%.1f\xc2\xb0");
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("太陽が地平線からこの角度だけ沈むと完全な夜になります。\n"
-                                      "地平線 (0°) からここまでが薄明の帯です。");
-
-                widgets::ColorEdit3("Day Color", sr.dayColor);
-                widgets::ColorEdit3("Sunset Color", sr.sunsetColor);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("太陽高度がちょうど 0° のときの色。\n"
-                                      "夕方を作るには Directional Light を水平へ向けます。");
-                widgets::ColorEdit3("Night Color", sr.nightColor);
-
-                // Intensity=1 は白い拡散面が albedo の明るさになる単位 (LIGHT_UNIT_SCALE)。
-                property::DragFloat("Day Intensity", &sr.dayIntensity, 0.01f, 0.0f, 20.0f);
-                property::DragFloat("Sunset Intensity", &sr.sunsetIntensity, 0.01f, 0.0f, 20.0f);
-                property::DragFloat("Night Intensity", &sr.nightIntensity, 0.01f, 0.0f, 5.0f);
-
-                // 空の倍率は地表への太陽光と独立し、Sky Scatter Intensity に乗算する。
-                property::DragFloat("Sky Day Brightness", &sr.skyDayBrightness, 0.01f, 0.0f, 20.0f);
-                property::DragFloat("Sky Sunset Brightness", &sr.skySunsetBrightness, 0.01f, 0.0f, 20.0f);
-                property::DragFloat("Sky Night Brightness", &sr.skyNightBrightness, 0.01f, 0.0f, 5.0f);
-            }
-
-            ImGui::SeparatorText("Cloud Shadow");
-            widgets::RangeField("Cloud Shadow Strength", sr.cloudShadowStrength, 0.0f, 1.0f);
-            widgets::RangeField("Cloud Shadow Coverage", sr.cloudShadowCoverage, 0.0f, 1.0f);
-            // 中身は world→ノイズ UV スケールだが、Inspector では「まだら 1 周期の大きさ」で扱う。
-            property::DragFloat("Cloud Shadow Size", &sr.cloudShadowSize, 1.0f, 1.0f, 10000.0f, "%.0f m");
-            property::DragFloat("Cloud Shadow Speed", &sr.cloudShadowSpeed, 0.01f, 0.0f, 10.0f);
-        });
-
-    DrawComponentSection<scene::SunMoonRenderer>(go, ctx, m_componentClipboard, m_componentClipboardType, "Sun Moon Renderer",
-        [](scene::SunMoonRenderer& smr, EditorContext&) {
-            ImGui::SeparatorText("Sun");
-            property::Checkbox("Sun Enabled", &smr.sunEnabled);
-            if (smr.sunEnabled) {
-                property::DragFloat("Sun Disk Intensity", &smr.sunDiskIntensity, 0.1f, 0.0f, 1000.0f);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("太陽ディスクの明るさ。空そのものの明るさは\n"
-                                      "Sky Renderer の Sky Scatter Intensity です。");
-            }
-
-            ImGui::SeparatorText("Moon");
-            property::Checkbox("Moon Enabled", &smr.moonEnabled);
-            if (smr.moonEnabled) {
-                property::DragFloat("Moon Size", &smr.moonSize, 0.01f, 0.0f, 10.0f);
-                property::DragFloat("Moon Brightness", &smr.moonBrightness, 0.01f, 0.0f, 10.0f);
-                widgets::ColorEdit3("Moon Color", smr.moonColor);
-            }
-        });
-
-    DrawComponentSection<scene::VolumetricCloudComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Volumetric Cloud",
-        [](scene::VolumetricCloudComponent& cloud, EditorContext&) {
-            // DragFloat 直後に付ける説明。RangeField はウィジェット側が tooltip 引数を持つ。
-            auto tip = [](const char* text) {
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("%s", text);
-                }
-            };
-
-            ImGui::SeparatorText("Layer");
-            property::DragFloat("Bottom Height", &cloud.bottomHeight, 5.0f, -10000.0f, 10000.0f);
-            property::DragFloat("Thickness", &cloud.thickness, 5.0f, 1.0f, 5000.0f);
-            widgets::RangeField("Coverage", cloud.coverage, 0.0f, 1.0f);
-            property::DragFloat("Density", &cloud.density, 0.01f, 0.0f, 8.0f);
-
-            ImGui::SeparatorText("Shape");
-            // world-to-noise の逆数をワールド寸法 [m] として編集する。
-            property::DragFloat("Cloud Size", &cloud.cloudSize, 5.0f, 50.0f, 100000.0f, "%.0f m");
-            tip(
-                "雲塊 1 周期の大きさ。大きいほど雄大な雲になります。\n"
-                "Shape ノイズはタイラブルな 3D テクスチャなので、\n"
-                "この距離ごとにまったく同じ雲が並びます。小さくすると\n"
-                "雲は細かくなりますが、繰り返しが視界内で目立ちます。");
-            property::DragFloat("Weather Size", &cloud.weatherSize, 25.0f, 100.0f, 1000000.0f, "%.0f m");
-            tip(
-                "晴れ間と厚い塊が入れ替わる周期。Cloud Size の 5〜10 倍にしてください。\n"
-                "Shape のタイル周期と十分ずらすことで、同じ雲が格子状に\n"
-                "並んで見える繰り返しを視覚的に解きます。");
-            widgets::RangeField("Weather Amount", cloud.weatherAmount, 0.0f, 1.0f, "%.2f",
-                "雲量ムラの強さ。0 で空一面が同じ雲量になり (旧挙動)、\n"
-                "タイリングがそのまま見えます。上げるほど晴れ間と\n"
-                "厚い塊の差が大きくなります。");
-            property::DragFloat("Detail Size", &cloud.detailSize, 1.0f, 1.0f, cloud.cloudSize, "%.0f m");
-            tip("雲の縁を侵食する細部ノイズの大きさ。Cloud Size より小さくします。");
-            widgets::RangeField("Detail Strength", cloud.detailStrength, 0.0f, 1.0f, "%.2f",
-                "高周波ノイズで雲の縁を侵食する量。上げるとちぎれた綿状になります。");
-            widgets::RangeField("Bottom Softness", cloud.bottomSoftness, 0.01f, 0.9f, "%.2f",
-                "雲底の丸み。小さいほど平らな底になります。");
-            widgets::RangeField("Top Softness", cloud.topSoftness, 0.01f, 0.9f, "%.2f",
-                "雲頂の散り方。大きいほど上へふわりと消えます。");
-            property::DragFloat("Evolution Speed", &cloud.evolutionSpeed, 0.05f, 0.0f, 20.0f);
-            tip("流れとは別に、雲の形そのものが変化する速さ。0 で形が固定されます。");
-
-            ImGui::SeparatorText("Wind");
-            property::DragFloat("Wind Speed", &cloud.windSpeed, 0.5f, 0.0f, 300.0f);
-            DragVec2("Wind Direction", cloud.windDirection, 0.01f, -1.0f, 1.0f);
-
-            ImGui::SeparatorText("Lighting");
-            property::DragFloat("Sun Intensity", &cloud.sunIntensity, 0.05f, 0.0f, 20.0f);
-            tip(
-                "太陽散乱の倍率。雲が暗くて見えないときはまずここを上げます。\n"
-                "空の明るさ (Sky Renderer の Sky Day Brightness) に対する相対値です。");
-            property::DragFloat("Extinction", &cloud.extinction, 0.001f, 0.001f, 0.5f, "%.4f");
-            tip(
-                "密度 → 消散係数のスケール。上げるほど不透明で締まった雲、\n"
-                "下げるほど薄く光を通す雲になります。Density と合わせて詰めます。");
-            property::DragFloat("Light Absorption", &cloud.lightAbsorption, 0.01f, 0.0f, 8.0f);
-            tip("雲内部のセルフシャドウの濃さ。大きいほど陰影が強く暗い雲になります。");
-            property::DragFloat("Ambient Strength", &cloud.ambientStrength, 0.01f, 0.0f, 4.0f);
-            tip("空から回り込む間接光の強さ。影側が黒く潰れるときに上げます。");
-            widgets::RangeField("Ambient Gradient", cloud.ambientGradient, 0.0f, 1.0f, "%.2f",
-                "雲底に届く間接光の割合。間接光は雲の天面から入るので、\n"
-                "0 にすると底が真っ黒に、1 にすると上下均一になります。");
-            widgets::RangeField("Multi Scatter", cloud.multiScatter, 0.0f, 1.0f, "%.2f",
-                "多重散乱オクターブの寄与。0 だと単散乱のみで雲の内側が\n"
-                "真っ黒に落ちます。上げるほど内部まで光が回ります。");
-            widgets::RangeField("Powder Strength", cloud.powderStrength, 0.0f, 1.0f, "%.2f",
-                "Beer-Powder。太陽側の縁を暗く落として立体感を出します。");
-            widgets::RangeField("Anisotropy", cloud.anisotropy, 0.0f, 0.95f, "%.2f",
-                "位相関数の前方散乱の鋭さ。上げるほど太陽の周りだけが強く光ります。");
-            property::DragFloat("Silver Lining", &cloud.silverLining, 0.01f, 0.0f, 4.0f);
-
-            ImGui::SeparatorText("Color");
-            widgets::ColorEdit3("Albedo", cloud.albedo);
-            tip("雲そのものの色。ふつうは白のままにします。");
-            widgets::ColorEdit3("Sun Tint", cloud.sunTint);
-            tip("太陽に照らされた側へ掛ける色。夕焼けの雲を暖色へ寄せるときに使います。");
-            widgets::ColorEdit3("Ambient Tint", cloud.ambientTint);
-            tip("影側 (空からの間接光) へ掛ける色。空の色に合わせると雲が空になじみます。");
-
-            ImGui::SeparatorText("Range");
-            property::DragFloat("Min Distance", &cloud.minDistance, 1.0f, 0.0f, cloud.maxDistance, "%.0f m");
-            tip("この距離までは雲を出しません。");
-            property::DragFloat("Fade Distance", &cloud.fadeDistance, 1.0f, 1.0f, 5000.0f, "%.0f m");
-            tip("Min Distance からこの距離をかけて雲を濃くしていきます。\n"
-                "カメラが雲層の高さまで上がると視線が雲の内部から始まり、\n"
-                "手前が濃すぎて画面が真っ白になります。ここを広げると\n"
-                "雲の中を通り抜けられるようになります。");
-            widgets::RangeField("Horizon Fade", cloud.horizonFade, 0.0f, 1.0f, "%.2f",
-                "水平線ぎわのフェード幅 (Max Distance に対する割合)。\n"
-                "視線を水平へ倒すと雲層に入る距離が伸び、Max Distance を\n"
-                "越えた瞬間に雲が消えます。その直前まで不透明なので、\n"
-                "地平線に硬い切れ目が出ます。ここを広げると溶けます。");
-            property::DragFloat("Max Distance", &cloud.maxDistance, 50.0f, 100.0f, 50000.0f, "%.0f m");
-
-            ImGui::SeparatorText("Light Shafts");
-            widgets::RangeField("Light Shaft Strength", cloud.lightShaftStrength, 0.0f, 1.0f, "%.2f",
-                "雲の切れ間から差す光の線 (ゴッドレイ) の濃さ。\n"
-                "体積光パスがこの雲の密度を直接引いて光芒を遮ります。\n"
-                "Post Process Volume の Volumetric Light を有効にし、\n"
-                "Max Distance を光芒を伸ばしたい距離まで上げてください。\n"
-                "0 で遮蔽をやめ、光芒は一様な靄に戻ります。");
-
-            ImGui::SeparatorText("Quality");
-            property::SliderInt("Step Count", &cloud.stepCount, 8, 96);
-            property::SliderInt("Light Step Count", &cloud.lightStepCount, 1, 8);
-            tip("太陽方向セルフシャドウのステップ数。上げると陰影が正確になりますが重くなります。");
-            property::Checkbox("Half Resolution", &cloud.halfResolution);
-            tip("半解像度でレイマーチしてから拡大合成します。\n"
-                "描画ピクセルが 1/4 になる代わりに輪郭が甘くなります。");
-        });
+    // 次の 3 つは本体を Reflect() の宣言から描く。カードの既定順 (Sky → Sun Moon → Cloud → Decal ...) を保つため、自動 Inspector ではなくここで呼ぶ。
+    DrawReflectedComponentSection<scene::SkyRenderer>(
+        go, ctx, m_componentClipboard, m_componentClipboardType, "Sky Renderer");
+    DrawReflectedComponentSection<scene::SunMoonRenderer>(
+        go, ctx, m_componentClipboard, m_componentClipboardType, "Sun Moon Renderer");
+    DrawReflectedComponentSection<scene::VolumetricCloudComponent>(
+        go, ctx, m_componentClipboard, m_componentClipboardType, "Volumetric Cloud");
 
     DrawComponentSection<scene::DecalComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Decal",
         [](scene::DecalComponent& dc, EditorContext& ctx) {
@@ -367,11 +188,11 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                 ImGui::TextDisabled("SkyRenderer の空を実行時に IBL へ焼き込みます。");
             }
 
-            ImGui::SeparatorText("Intensity");
-            property::DragFloat("Overall Intensity", &elc.intensity,    0.01f, 0.0f, 10.0f);
-            property::DragFloat("Diffuse Scale",     &elc.diffuseScale, 0.01f, 0.0f, 4.0f);
-            property::DragFloat("Specular Scale",    &elc.specularScale,0.01f, 0.0f, 4.0f);
-            property::SliderInt("Max Mip Level",     &elc.maxMipLevel,  1, 8, "%d (bake mips - 1)");
+            // 強度の節 (Overall Intensity から Max Mip Level まで) は Reflect() の宣言から描く。
+            // ソースと立方体マップは上で自分で描いたので、汎用の描画では飛ばす。
+            ReflectedFieldHooks hooks;
+            hooks.selfDrawnKeys = { "source", "irradiancePath", "prefilterPath", "rawEnvironmentPath", "rotationY" };
+            DrawReflectedFields(elc, ctx, hooks);
 
             if (elc.source == scene::IblSource::StaticDDS &&
                 (elc.irradiancePath.empty() || elc.prefilterPath.empty()))
@@ -383,20 +204,16 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
     DrawComponentSection<scene::ReflectionProbeComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Reflection Probe",
         [](scene::ReflectionProbeComponent& rpc, EditorContext& ctx) {
 
-            ImGui::SeparatorText("Cubemap (.dds)");
-            property::AssetPathField("Cubemap Path", rpc.cubemapPath, ".dds,.hdr", ctx.projectRoot);
-
-            ImGui::SeparatorText("Influence");
-            property::DragFloat("Intensity",        &rpc.intensity,       0.01f, 0.0f, 8.0f);
-            property::Checkbox("Box Influence",     &rpc.boxInfluence);
-            if (rpc.boxInfluence) {
-                float ext[3] = { rpc.boxExtents.x, rpc.boxExtents.y, rpc.boxExtents.z };
-                if (widgets::DragAxes("Box Extents (m)", ext, 3, 0.05f, 0.0f, 1000.0f)) {
-                    rpc.boxExtents = { ext[0], ext[1], ext[2] };
+            // 立方体マップ・強度・箱の影響は Reflect() の宣言から描く (節見出しも宣言側)。
+            // 球の影響半径だけは宣言の並びが旧 UI と違うため、Box Influence の行の直後に自分で描く。
+            ReflectedFieldHooks hooks;
+            hooks.selfDrawnKeys = { "influenceRadius" };
+            hooks.afterRow = [&rpc](const char* key) {
+                if (std::strcmp(key, "boxInfluence") == 0 && !rpc.boxInfluence) {
+                    property::DragFloat("Influence Radius (m)", &rpc.influenceRadius, 0.1f, 0.0f, 500.0f);
                 }
-            } else {
-                property::DragFloat("Influence Radius (m)", &rpc.influenceRadius, 0.1f, 0.0f, 500.0f);
-            }
+            };
+            DrawReflectedFields(rpc, ctx, hooks);
 
             ImGui::Spacing();
             ImGui::TextDisabled("(i) 局所反射ブレンドは将来の実装で有効になります");

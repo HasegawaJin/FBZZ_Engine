@@ -619,7 +619,7 @@ ImGui 製。主なパネルは以下のとおり。
 | `PlayModeController` | Play / Stop によるシーン状態のスナップショット復元 (`SceneSerializer` 往復) |
 | `BuildPipeline` / `Compiler` / `ToolchainLocator` | アセットパッキングを含むゲームビルドと MSVC ツールチェーンの呼び出し |
 | ManagedScriptRuntime | C# assembly の候補検証・実行・世代更新 |
-| `ImGuiReflector` | `TypeSchema` から Inspector UI を自動生成する |
+| `ImGuiReflector` | `Reflect()` の宣言 (表示名・範囲・単位・節・表示条件を `FieldSpec` で添える) から Inspector UI を生成する。[設計](Docs/design/reflect-inspector.md) |
 | ローカライズ | 鍵は英語原文。`"訳###原文"` 形式で日英を切り替える |
 
 ---

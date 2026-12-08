@@ -147,24 +147,12 @@ void DrawEffectsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
 
     DrawComponentSection<scene::MeshTrailComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Mesh Trail",
         [](scene::MeshTrailComponent& trail, EditorContext& ctx) {
-            property::DragFloat("Duration", &trail.duration, 0.01f, 0.01f, 30.0f);
-            property::DragFloat("Sample Interval", &trail.sampleInterval, 0.001f, 0.0f, 1.0f);
-            property::DragFloat("Min Vertex Dist", &trail.minVertexDist, 0.001f, 0.0f, 10.0f);
-            property::DragInt("Max Samples", &trail.maxSamples, 1, 1, 128);
-
-            float cs[4] = { trail.colorStart.x, trail.colorStart.y, trail.colorStart.z, trail.colorStart.w };
-            if (property::ColorEdit4("Color Start", cs)) {
-                trail.colorStart = { cs[0], cs[1], cs[2], cs[3] };
-            }
-            float ce[4] = { trail.colorEnd.x, trail.colorEnd.y, trail.colorEnd.z, trail.colorEnd.w };
-            if (property::ColorEdit4("Color End", ce)) {
-                trail.colorEnd = { ce[0], ce[1], ce[2], ce[3] };
-            }
-
-            property::Checkbox("Double Sided", &trail.doubleSided);
-            property::Checkbox("Clear On Disable", &trail.clearOnDisable);
-            // .mat アセット参照。albedo テクスチャと doubleSided を .mat から解決する。
-            // 変更時はキャッシュを無効化してレンダーパスに再ロードさせる。
+            // 数値・色・チェックボックスは Reflect() の宣言から描く。
+            // .mat アセット参照は変更時にキャッシュを無効化してレンダーパスに再ロードさせる副作用があるため、
+            // 宣言の最後の行をここで自分で描く (albedo テクスチャと doubleSided は .mat から解決される)。
+            ReflectedFieldHooks hooks;
+            hooks.selfDrawnKeys = { "materialPath" };
+            DrawReflectedFields(trail, ctx, hooks);
             if (property::AssetPathField("Material (.mat)", trail.materialPath, ".mat", ctx.projectRoot)) {
                 trail.loadedMaterialPath.clear();
                 trail.texture = {};

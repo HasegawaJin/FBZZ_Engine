@@ -30,6 +30,9 @@ void RegisterModelImportOperators(OperatorRegistry& registry);
 void RegisterTextureImportOperators(OperatorRegistry& registry);
 void RegisterAnimationPreviewOperators(OperatorRegistry& registry);
 void RegisterAssetFileOperators(OperatorRegistry& registry);
+/// @brief マテリアル (material.asset.save) とプレハブ (prefab.save_selection) のファイル保存。
+/// @note Inspector のボタンはこれを呼ぶだけで、ディレクトリ作成も書き込みも行わない。
+void RegisterAssetSaveOperators(OperatorRegistry& registry);
 void RegisterAssetReferenceOperators(OperatorRegistry& registry);
 
 /// @brief プロジェクト設定全体の照会と履歴付き編集。

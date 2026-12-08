@@ -6,6 +6,7 @@
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -82,18 +83,25 @@ struct MeshTrailComponent : TransientGpuState<MeshTrailComponentGpuState> {
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
-        r.Field("duration", duration);
-        r.Field("sampleInterval", sampleInterval);
-        r.Field("minVertexDist", minVertexDist);
-        r.Field("maxSamples", maxSamples);
-        r.ColorField("colorStart", colorStart);
-        r.ColorField("colorEnd", colorEnd);
-        r.Field("doubleSided", doubleSided);
-        r.Field("clearOnDisable", clearOnDisable);
-        r.Field("materialPath", materialPath);
+        // 表示名・刻み・範囲は Inspector が読む。保存キーと並びは変えない。
+        SpecField(r, "duration", duration, FieldSpec{}.Label("Duration").Step(0.01f).Range(0.01f, 30.0f));
+        SpecField(r, "sampleInterval", sampleInterval,
+                  FieldSpec{}.Label("Sample Interval").Step(0.001f).Range(0.0f, 1.0f));
+        SpecField(r, "minVertexDist", minVertexDist,
+                  FieldSpec{}.Label("Min Vertex Dist").Step(0.001f).Range(0.0f, 10.0f));
+        SpecField(r, "maxSamples", maxSamples, FieldSpec{}.Label("Max Samples").Range(1.0f, 128.0f));
+        SpecField(r, "colorStart", colorStart, FieldSpec{}.Label("Color Start").AsColor());
+        SpecField(r, "colorEnd", colorEnd, FieldSpec{}.Label("Color End").AsColor());
+        SpecField(r, "doubleSided", doubleSided, FieldSpec{}.Label("Double Sided"));
+        SpecField(r, "clearOnDisable", clearOnDisable, FieldSpec{}.Label("Clear On Disable"));
+        // .mat の変更はキャッシュの破棄を伴うため、Inspector がこの行だけ自分で描く。
+        SpecField(r, "materialPath", materialPath, FieldSpec{}.Label("Material (.mat)").Files(".mat"));
         // 保存はされていたのに Reflect に無く、AI バスと汎用 Inspector からだけ
-        // 見えない状態だった。キー名は保存済みシーンに合わせる。
+        // 見えない状態だった。キー名は保存済みシーンに合わせる。手書き Inspector では出していなかった。
+        r.BeginField("excludedMeshIndices", "Excluded Mesh Indices");
+        r.SetFieldVisible(false);
         r.ListField("excludedMeshIndices", excludedMeshIndices);
+        r.EndField();
     }
 };
 

@@ -6,6 +6,7 @@
 /// @note 太陽方向・散乱係数など、空描画に必要な値を Scene に保持する。
 /// @note 描画順やシェーダー実体は RenderSystem / Renderer が扱う。
 #pragma once
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 
@@ -79,28 +80,71 @@ struct SkyRenderer {
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
-        r.Field("rayleighScattering", rayleighScattering);
-        r.Field("mieScattering", mieScattering);
-        r.Field("skyScatterIntensity", skyScatterIntensity);
-        r.Field("planetRadius", planetRadius);
-        r.Field("atmosphereRadius", atmosphereRadius);
-        r.Field("mieG", mieG);
-        r.Field("dayNightEnabled", dayNightEnabled);
-        r.Field("dayAltitude", dayAltitude);
-        r.Field("nightAltitude", nightAltitude);
-        r.ColorField("dayColor", dayColor);
-        r.ColorField("sunsetColor", sunsetColor);
-        r.ColorField("nightColor", nightColor);
-        r.Field("dayIntensity", dayIntensity);
-        r.Field("sunsetIntensity", sunsetIntensity);
-        r.Field("nightIntensity", nightIntensity);
-        r.Field("skyDayBrightness", skyDayBrightness);
-        r.Field("skySunsetBrightness", skySunsetBrightness);
-        r.Field("skyNightBrightness", skyNightBrightness);
-        r.Field("cloudShadowStrength", cloudShadowStrength);
-        r.Field("cloudShadowCoverage", cloudShadowCoverage);
-        r.Field("cloudShadowSize", cloudShadowSize);
-        r.Field("cloudShadowSpeed", cloudShadowSpeed);
+        // 画面の並び (節・補足・表示条件) は Inspector が Reflect の宣言順に描く。保存キーと順序は変えない。
+        r.Section("Atmosphere");
+        SpecField(r, "rayleighScattering", rayleighScattering,
+            FieldSpec{}.Label("Rayleigh").Step(0.0001f).Range(0.0f, 1.0f));
+        SpecField(r, "mieScattering", mieScattering,
+            FieldSpec{}.Label("Mie Scattering").Step(0.0001f).Range(0.0f, 1.0f));
+        SpecField(r, "skyScatterIntensity", skyScatterIntensity,
+            FieldSpec{}.Label("Sky Scatter Intensity").Step(0.1f).Range(0.0f, 1000.0f)
+                .Tip("大気散乱そのものの明るさ。太陽ディスクの明るさは\n"
+                     "Sun Moon Renderer の Sun Disk Intensity です。"));
+        SpecField(r, "planetRadius", planetRadius,
+            FieldSpec{}.Label("Planet Radius").Step(1.0f).Range(1.0f, 100000.0f));
+        SpecField(r, "atmosphereRadius", atmosphereRadius,
+            FieldSpec{}.Label("Atmosphere Radius").Step(1.0f).Range(1.0f, 100000.0f));
+        SpecField(r, "mieG", mieG, FieldSpec{}.Label("Mie G").Gauge(-0.99f, 0.99f));
+
+        r.Section("Day Night");
+        SpecField(r, "dayNightEnabled", dayNightEnabled, FieldSpec{}.Label("Day Night Enabled"));
+        if (dayNightEnabled) {
+            // DayNight 有効時の Color / Intensity は空が上書きし、ライトは向きだけを指定する。
+            r.Remark("太陽の向きは Directional Light の Transform。\n"
+                   "有効な間、そのライトの Color / Intensity はここが決めます。");
+        }
+        const bool dayNight = dayNightEnabled;
+        SpecField(r, "dayAltitude", dayAltitude,
+            FieldSpec{}.Label("Day Altitude").Step(0.5f).Range(0.1f, 90.0f).Decimals(1).Unit("\xc2\xb0")
+                .VisibleIf(dayNight)
+                .Tip("太陽がこの高度まで昇ると完全な昼になります。\n"
+                     "地平線 (0°) からここまでが夕方の帯です。"));
+        SpecField(r, "nightAltitude", nightAltitude,
+            FieldSpec{}.Label("Night Altitude").Step(0.5f).Range(0.1f, 90.0f).Format("-%.1f\xc2\xb0")
+                .VisibleIf(dayNight)
+                .Tip("太陽が地平線からこの角度だけ沈むと完全な夜になります。\n"
+                     "地平線 (0°) からここまでが薄明の帯です。"));
+        SpecField(r, "dayColor", dayColor, FieldSpec{}.Label("Day Color").AsColor().VisibleIf(dayNight));
+        SpecField(r, "sunsetColor", sunsetColor,
+            FieldSpec{}.Label("Sunset Color").AsColor().VisibleIf(dayNight)
+                .Tip("太陽高度がちょうど 0° のときの色。\n"
+                     "夕方を作るには Directional Light を水平へ向けます。"));
+        SpecField(r, "nightColor", nightColor, FieldSpec{}.Label("Night Color").AsColor().VisibleIf(dayNight));
+        // Intensity=1 は白い拡散面が albedo の明るさになる単位 (LIGHT_UNIT_SCALE)。
+        SpecField(r, "dayIntensity", dayIntensity,
+            FieldSpec{}.Label("Day Intensity").Step(0.01f).Range(0.0f, 20.0f).VisibleIf(dayNight));
+        SpecField(r, "sunsetIntensity", sunsetIntensity,
+            FieldSpec{}.Label("Sunset Intensity").Step(0.01f).Range(0.0f, 20.0f).VisibleIf(dayNight));
+        SpecField(r, "nightIntensity", nightIntensity,
+            FieldSpec{}.Label("Night Intensity").Step(0.01f).Range(0.0f, 5.0f).VisibleIf(dayNight));
+        // 空の倍率は地表への太陽光と独立し、Sky Scatter Intensity に乗算する。
+        SpecField(r, "skyDayBrightness", skyDayBrightness,
+            FieldSpec{}.Label("Sky Day Brightness").Step(0.01f).Range(0.0f, 20.0f).VisibleIf(dayNight));
+        SpecField(r, "skySunsetBrightness", skySunsetBrightness,
+            FieldSpec{}.Label("Sky Sunset Brightness").Step(0.01f).Range(0.0f, 20.0f).VisibleIf(dayNight));
+        SpecField(r, "skyNightBrightness", skyNightBrightness,
+            FieldSpec{}.Label("Sky Night Brightness").Step(0.01f).Range(0.0f, 5.0f).VisibleIf(dayNight));
+
+        r.Section("Cloud Shadow");
+        SpecField(r, "cloudShadowStrength", cloudShadowStrength,
+            FieldSpec{}.Label("Cloud Shadow Strength").Gauge(0.0f, 1.0f));
+        SpecField(r, "cloudShadowCoverage", cloudShadowCoverage,
+            FieldSpec{}.Label("Cloud Shadow Coverage").Gauge(0.0f, 1.0f));
+        // 中身は world→ノイズ UV スケールだが、Inspector では「まだら 1 周期の大きさ」で扱う。
+        SpecField(r, "cloudShadowSize", cloudShadowSize,
+            FieldSpec{}.Label("Cloud Shadow Size").Step(1.0f).Range(1.0f, 10000.0f).Decimals(0).Unit(" m"));
+        SpecField(r, "cloudShadowSpeed", cloudShadowSpeed,
+            FieldSpec{}.Label("Cloud Shadow Speed").Step(0.01f).Range(0.0f, 10.0f));
         if (cloudShadowSize < 1.0f) {
             cloudShadowSize = 1.0f;
         }

@@ -10,10 +10,12 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Inspector/Authoring/TerrainWaterDefaults.hpp>
+#include <Tools/TerrainAssetFiles.hpp>
 #include <Tools/TerrainAuthoring.hpp>
 #include <Tools/TerrainBrush.hpp>
 #include <Tools/TerrainHistory.hpp>
 #include <Tools/TerrainPaintClearance.hpp>
+#include <Tools/TerrainSnapshotCommand.hpp>
 #include <Tools/WorldAuthoring.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -76,52 +78,6 @@ bool IsValidTerrainDimension(int value)
 {
     // Inspector と同じ上限に揃え、Undo と GPU 再構築の巨大な一時確保を防ぐ。
     return value >= 2 && value <= 4097;
-}
-
-std::unique_ptr<ICommand> MakeTerrainResizeCommand(
-    EditorContext& context,
-    std::string    nodeId,
-    scene::TerrainComponent before,
-    scene::TerrainComponent after,
-    std::string label = "Resize Terrain", bool geometry = true)
-{
-    EditorContext* editorContext = &context;
-    const auto generation = context.activeScene->GetRenderSceneGeneration();
-    const auto* owner = context.activeScene->FindByGuid(nodeId);
-    const auto lifetime = context.activeScene->GetComponentLifetime<scene::TerrainComponent>(owner->GetID());
-    const auto apply = [editorContext, nodeId, generation, lifetime, geometry](const scene::TerrainComponent& snapshot,
-        const scene::TerrainComponent& expected, std::string& reason) {
-        if (editorContext->activeScene == nullptr || editorContext->activeScene->GetRenderSceneGeneration() != generation) {
-            reason = "編集対象のシーンが変わりました";
-            return false;
-        }
-        scene::GameObject* go = editorContext->activeScene->FindByGuid(nodeId);
-        if (go == nullptr || editorContext->activeScene->GetComponentLifetime<scene::TerrainComponent>(go->GetID()) != lifetime) {
-            reason = "対象地形が削除または作り直されています";
-            return false;
-        }
-        auto* terrain = go->GetComponent<scene::TerrainComponent>();
-        if (terrain == nullptr) {
-            reason = "対象地形がありません";
-            return false;
-        }
-        if (!TerrainAuthoringValuesEqual(*terrain, expected)) {
-            reason = "対象地形の編集内容が変更されています";
-            return false;
-        }
-        ApplyTerrainAuthoringSnapshot(*terrain, snapshot, geometry);
-        if (editorContext->markSceneDirty) {
-            editorContext->markSceneDirty();
-        }
-        reason.clear();
-        return true;
-    };
-
-    const auto snapshots = std::make_shared<std::pair<scene::TerrainComponent, scene::TerrainComponent>>(std::move(before), std::move(after));
-    return std::make_unique<CheckedLambdaCommand>(
-        std::move(label),
-        [apply, snapshots](std::string& reason) { return apply(snapshots->second, snapshots->first, reason); },
-        [apply, snapshots](std::string& reason) { return apply(snapshots->first, snapshots->second, reason); });
 }
 
 OpParam TerrainParameter(std::string name, OpParamType type, std::string description, OpValue defaultValue = {})
@@ -911,7 +867,7 @@ OpResult CommitTerrain(OpContext& context, scene::GameObject& go, scene::Terrain
     OpResult result;
     std::vector<scene::WorldCellBounds> pcgBounds;
     CollectTerrainPcgBounds(go, terrain, after, pcgBounds);
-    auto command = MakeTerrainResizeCommand(context.ctx, go.instanceId, terrain, after, label, geometry);
+    auto command = MakeTerrainSnapshotCommand(context.ctx, go.instanceId, terrain, after, label, geometry);
     ApplyTerrainAuthoringSnapshot(terrain, after, geometry);
     result.command = RefreshTerrainPcg(context, pcgBounds, std::move(command));
     if (context.ctx.markSceneDirty) {
@@ -3307,6 +3263,7 @@ void RegisterTerrainOperators(OperatorRegistry& registry)
     RegisterTerrainMapOperators(registry);
     RegisterNaturalTerrainOperators(registry);
     RegisterTerrainScatterOperators(registry);
+    RegisterTerrainAssetOperators(registry);
     RegisterTerrainGrassOperators(registry);
 }
 

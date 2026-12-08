@@ -14,6 +14,7 @@
 #include <Editor/Prefab/PrefabStructureMerge.hpp>
 #include <Editor/Op/Diagnostics/ProfilerOperators.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/Scene/Persistence/SceneDocumentService.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
@@ -102,13 +103,13 @@ void EditorApp::RegisterBuiltinOperators()
     add("scene.new", "New Scene", "File",
         "編集中のシーンを閉じて新しいシーンを作る。未保存の変更があれば確認する。",
         OpKind::Action,
-        [this](OpContext&, const OpArgs&) { RequestNewScene(); return OpResult::Ok(); },
+        [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestNewScene(); return OpResult::Ok(); },
         [inPrefabEdit](const OpContext& c, const OpArgs& a) { return !inPrefabEdit(c, a); }, {}, OpDialog::POSSIBLE);
 
     add("scene.open", "Open Scene...", "File",
         "ファイルダイアログからシーンを開く。未保存の変更があれば確認する。",
         OpKind::Action,
-        [this](OpContext&, const OpArgs&) { RequestOpenSceneFromDialog(); return OpResult::Ok(); },
+        [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestOpenSceneFromDialog(); return OpResult::Ok(); },
         [hasScene, inPrefabEdit](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && !inPrefabEdit(c, a); },
         {}, OpDialog::REQUIRED);
 
@@ -118,11 +119,11 @@ void EditorApp::RegisterBuiltinOperators()
         "現在のシーンと未保存のアセットを保存する (Prefab 編集中は編集中の Prefab を保存する)。",
         OpKind::Action,
         [this](OpContext&, const OpArgs&) {
-            if (RejectWhileSceneSaving()) {
+            if (m_sceneDocument->RejectWhileSceneSaving()) {
                 return OpResult::Err("SCENE_SAVE_BUSY", "Scene save is in progress.");
             }
             const int failedAssets = AssetDirtyRegistry::SaveAll();
-            SaveScene(true);
+            m_sceneDocument->SaveScene(true);
             if (failedAssets != 0 || AssetDirtyRegistry::HasAny()) {
                 return OpResult::Err("ASSET_SAVE_FAILED", "Some assets could not be saved.");
             }
@@ -133,7 +134,7 @@ void EditorApp::RegisterBuiltinOperators()
     add("scene.save_as", "Save Scene As...", "File",
         "保存先を選び直してシーンを保存する。",
         OpKind::Action,
-        [this](OpContext&, const OpArgs&) { SaveSceneAsDialog(true); return OpResult::Ok(); },
+        [this](OpContext&, const OpArgs&) { m_sceneDocument->SaveSceneAsDialog(true); return OpResult::Ok(); },
         [hasScene, inPrefabEdit](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && !inPrefabEdit(c, a); },
         {}, OpDialog::REQUIRED);
 
@@ -151,7 +152,7 @@ void EditorApp::RegisterBuiltinOperators()
     add("app.exit", "Exit", "File",
         "エディターを終了する。未保存の変更があれば確認する。",
         OpKind::Action,
-        [this](OpContext&, const OpArgs&) { RequestExit(); return OpResult::Ok(); }, {}, {}, OpDialog::POSSIBLE);
+        [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestExit(); return OpResult::Ok(); }, {}, {}, OpDialog::POSSIBLE);
 
     // Edit
     add("edit.undo", "Undo", "Edit",
@@ -420,27 +421,27 @@ void EditorApp::RegisterBuiltinOperators()
     add("play.start", "Play", "Play",
         "Play モードを開始する。",
         OpKind::Action,
-        [this](OpContext& c, const OpArgs&) { StartPlayMode(false, c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); },
+        [this](OpContext& c, const OpArgs&) { m_playMode.StartSession(false, c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); },
         [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) {
             return hasScene(c, a) && inEditor(c, a) && !m_standalonePlay.IsActive()
-                && !m_pendingShadowBakePlayScene && !buildBusy(c, a);
+                && !m_playMode.IsShadowBakePending() && !buildBusy(c, a);
         });
 
     add("play.stop", "Stop", "Play",
         "Play モードを停止して編集状態へ戻す。",
         OpKind::Action,
-        [this](OpContext&, const OpArgs&) { StopPlayMode(); return OpResult::Ok(); },
+        [this](OpContext&, const OpArgs&) { m_playMode.StopSession(); return OpResult::Ok(); },
         [this, hasScene, inEditor](const OpContext& c, const OpArgs& a) {
-            return m_pendingShadowBakePlayScene || m_standalonePlay.IsActive() || (hasScene(c, a) && !inEditor(c, a));
+            return m_playMode.IsShadowBakePending() || m_standalonePlay.IsActive() || (hasScene(c, a) && !inEditor(c, a));
         });
 
     // 開始と停止を 1 キーへまとめたもの。停止は常に許し、開始だけ buildBusy を見る。
     add("play.toggle", "Play / Stop", "Play",
         "Play モードを開始/停止する。",
         OpKind::Action,
-        [this](OpContext& c, const OpArgs&) { TogglePlayMode(c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); },
+        [this](OpContext& c, const OpArgs&) { m_playMode.ToggleSession(c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); },
         [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) {
-            if (m_standalonePlay.IsActive() || m_pendingShadowBakePlayScene) {
+            if (m_standalonePlay.IsActive() || m_playMode.IsShadowBakePending()) {
                 return true;
             }
             if (!hasScene(c, a)) {
@@ -531,6 +532,7 @@ void EditorApp::RegisterBuiltinOperators()
     RegisterBehaviorTreeOperators(m_operators);
     RegisterAssetOperators(m_operators);
     RegisterAssetBrowserOperators(m_operators);
+    RegisterAssetSaveOperators(m_operators);
     RegisterDocumentOperators(m_operators);
     RegisterPrefabStructureMergeOperators(m_operators);
     RegisterTerrainOperators(m_operators);

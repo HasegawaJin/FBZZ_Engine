@@ -388,38 +388,8 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
                          + ImGui::GetStyle().FramePadding.x * 2.0f;
         ImGui::SetCursorPosX(ImGui::GetContentRegionMax().x - btnW);
         if (ImGui::SmallButton(kSaveLabel) && !ctx.selectedEntities.empty() && ctx.activeScene) {
-            // 保存先: `<projectRoot>/Assets/Prefabs/<name>.prefab` (重複時は連番付き)
-            const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
-            const std::string prefabDir = assetRoot + "/Prefabs";
-            util::FileSystem::EnsureDirectory(prefabDir);
-
-            // ファイル名として使えない文字をアンダースコアに置換する
-            std::string safeName;
-            for (char c : go->name) {
-                const bool ok = std::isalnum(static_cast<unsigned char>(c))
-                             || c == '_' || c == '-' || c == ' ';
-                safeName += ok ? c : '_';
-            }
-            if (safeName.empty()) {
-                safeName = "Prefab";
-            }
-
-            const std::string base = prefabDir + "/" + safeName;
-            std::string savePath = base + ".prefab";
-            for (int i = 1; util::FileSystem::Exists(savePath) && i < 10000; ++i) {
-                savePath = base + " " + std::to_string(i) + ".prefab";
-            }
-
-            // SaveSelection だけだと元の GO が通常オブジェクトのまま残り、Apply/Revert が
-            // 出ない「繋がっていない」状態になるため、保存と同時にインスタンスとして接続する。
-            std::vector<scene::EntityID> connectedRoots;
-            if (PrefabSerializer::SaveSelectionAndConnect(
-                    *ctx.activeScene, ctx.selectedEntities, savePath, connectedRoots)) {
-                ctx.requests.Post(request::RefreshAssetBrowser{});
-                if (ctx.markSceneDirty) {
-                    ctx.markSceneDirty();
-                }
-            }
+            // 保存先の決定 (Assets/Prefabs・連番) とファイルの書き込みは Operator が行う。
+            InvokeOperator(ctx, "prefab.save_selection", OpArgs{});
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Save selected object as prefab to Assets/Prefabs and link it");

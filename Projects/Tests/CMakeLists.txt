@@ -231,6 +231,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Asset/Texture/TexDescSerializerRoundTripTests.cpp
         Engine/Auto/Asset/Animation/SequenceAssetRoundTripTests.cpp
         Engine/Auto/Serialization/ReflectorFieldsTests.cpp
+        Engine/Auto/Serialization/FieldSpecTests.cpp
         Engine/Auto/Serialization/TomlReflectorTypeMismatchTests.cpp
         Engine/Auto/Asset/Naming/EnumNameTableTests.cpp
         Engine/Auto/Asset/Streaming/AssetStreamingIntegrationTests.cpp
@@ -253,6 +254,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Scene/Systems/Animation/AdditionalTargetPointUsageTests.cpp
         Engine/Auto/Scene/Systems/Transform/TransformSystemTests.cpp
         Engine/Auto/Scene/ControlPoints/ControlPointResolverTests.cpp
+        Engine/Auto/Scene/ControlPoints/ControlPointOwnerAdapterTests.cpp
         Engine/Auto/Scene/Hierarchy/SceneCapacityIntegrationTests.cpp
         Engine/Auto/Rendering/Shaders/ShaderCapabilitiesTests.cpp
         Engine/Auto/Scene/Prefab/PrefabIdentityTests.cpp
@@ -455,20 +457,30 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Tools/World/WorldCellBakingTests.cpp
     Editor/Auto/Panels/Animation/AnimatorMaskAuditTests.cpp
     Editor/Auto/Project/AppIconWriterTests.cpp
+    Editor/Auto/Project/ProjectSettingsAutoSaveTests.cpp
+    Editor/Auto/Scene/SceneAutoSaveServiceTests.cpp
+    Editor/Auto/Scene/SceneDocumentServiceTests.cpp
+    Editor/Auto/Project/ProjectSessionTests.cpp
     Editor/Auto/Asset/Browser/AssetBrowserExplorerTests.cpp
     Editor/Auto/Diagnostics/AnalysisProfilerGpuTests.cpp
     Editor/Auto/Diagnostics/ProfilerDisplayRowsTests.cpp
     Editor/Auto/Asset/Browser/AssetReferenceScanTests.cpp
     Editor/Auto/Prefab/PrefabStructureMergeTests.cpp
+    Editor/Auto/Prefab/PrefabEditSessionTests.cpp
     Editor/Auto/Play/PlayChangesAdoptionTests.cpp
+    Editor/Auto/Play/PlayModeControllerTests.cpp
     Editor/Auto/Panels/Animation/SequenceCurveTests.cpp
     Editor/Auto/Asset/Browser/AssetBrowserThumbnailTests.cpp
     Editor/Auto/Asset/Browser/AssetKindPreviewTests.cpp
+    Editor/Auto/Asset/Browser/AssetPreviewPolicyTests.cpp
+    Editor/Auto/Asset/Browser/AssetTypeFilterTests.cpp
+    Editor/Auto/Import/AssetImportQueueTests.cpp
     Editor/Auto/Asset/Storage/AssetDirtyRegistryTests.cpp
     Editor/Auto/Op/HotkeyManagerTests.cpp
     Editor/Auto/Op/EditorEnumNameTableTests.cpp
     Editor/Auto/App/EditorRequestQueueTests.cpp
     Editor/Auto/BuildPipeline/BuildOutputTests.cpp
+    Editor/Auto/BuildPipeline/ShaderHotReloadServiceTests.cpp
     Editor/Auto/Inspector/Widgets/PropertyControlsTests.cpp
     Editor/Auto/Panels/EditorPanelToolbarTests.cpp
     Editor/Auto/Inspector/Editing/AssetInspectorPersistenceTests.cpp
@@ -500,6 +512,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/App/EditorIdleWorkTests.cpp
     Editor/Auto/Asset/Browser/EditorQueryCacheTests.cpp
     Editor/Auto/Inspector/Editing/InspectorValueSnapshotTests.cpp
+    Editor/Auto/Inspector/Editing/ReflectedInspectorParityTests.cpp
     Editor/Auto/Panels/Animation/AnimationTrackTableTests.cpp
     Editor/Auto/GraphEditor/BehaviorTreeChildCountsTests.cpp
     Editor/Auto/Panels/Preview/MaterialPreviewCacheTests.cpp
@@ -558,6 +571,7 @@ fbzz_add_test_suite(EditorAuto
         Editor/Auto/Tools/Terrain/TerrainScatterTests.cpp
         Editor/Auto/Tools/Terrain/TerrainPaintAssetTests.cpp
         Editor/Auto/Tools/Terrain/TerrainToolAuthoringTests.cpp
+        Editor/Auto/Tools/Terrain/TerrainToolPartsTests.cpp
     Editor/Auto/Scene/Editing/UndoStackTests.cpp
     Editor/Auto/Inspector/Editing/WaterInspectorRuntimeTests.cpp
   LINKS
@@ -692,6 +706,7 @@ fbzz_add_test_suite(GraphicsAuto
         Graphics/Auto/Pipeline/PipelineRequestTests.cpp
         Graphics/Auto/Pipeline/PipelineTargetLayoutTests.cpp
         Graphics/Auto/Pipeline/PassPipelineRequestTests.cpp
+        Graphics/Auto/Pipeline/RenderPassContextNarrowingTests.cpp
         Graphics/Auto/Pipeline/ResolvedRenderPlanTests.cpp
         Graphics/Auto/RayTracing/RayEnvironmentTests.cpp
         Graphics/Auto/RayTracing/RayExtensionDemandsTests.cpp

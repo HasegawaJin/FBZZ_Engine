@@ -7,6 +7,7 @@
 /// @note 実際の衝突判定は physics モジュールに委譲する。
 #pragma once
 #include <Engine/Api.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Physics/Collision/Shapes/AABBCollider.hpp>
@@ -89,27 +90,37 @@ struct ColliderComponent {
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
-        r.Field("center", center);
-        r.Field("isTrigger", isTrigger);
-        r.Field("attachToParentBody", attachToParentBody);
-        r.Field("physicsMaterial", physicsMaterialPath);
+        // 表示名・刻み・範囲は Inspector が読む。保存キーと並びは変えない。
+        SpecField(r, "center", center, FieldSpec{}.Label("Center").Step(0.01f).Range(-1000.0f, 1000.0f));
+        SpecField(r, "isTrigger", isTrigger, FieldSpec{}.Label("Is Trigger"));
+        // 親の剛体への追従は手書き Inspector でも出していなかった。保存と AI バスだけが扱う。
+        SpecField(r, "attachToParentBody", attachToParentBody, FieldSpec{}.VisibleIf(false));
+        SpecField(r, "physicsMaterial", physicsMaterialPath,
+                  FieldSpec{}.Label("Physics Material").Files(".physmat"));
         // 共有アセット使用時もインライン値を保存し続ける。.physmat が見つからない場合に
         // 最後に解決できた値へフォールバックし、既定値への黙った復帰より穏やかに壊す。
-        r.Field("restitution", material.restitution);
-        r.Field("staticFriction", material.staticFriction);
-        r.Field("dynamicFriction", material.dynamicFriction);
-        r.Field("density", material.density);
+        // 共有アセットを参照している間、Inspector はインライン値の代わりに解決済みの値を読み取り専用で見せる。
+        const bool inlineMaterial = physicsMaterialPath.empty();
+        SpecField(r, "restitution", material.restitution,
+                  FieldSpec{}.Label("Restitution").Step(0.01f).Range(0.0f, 1.0f).VisibleIf(inlineMaterial));
+        SpecField(r, "staticFriction", material.staticFriction,
+                  FieldSpec{}.Label("Static Friction").Step(0.01f).Range(0.0f, 10.0f).VisibleIf(inlineMaterial));
+        SpecField(r, "dynamicFriction", material.dynamicFriction,
+                  FieldSpec{}.Label("Dynamic Friction").Step(0.01f).Range(0.0f, 10.0f).VisibleIf(inlineMaterial));
+        SpecField(r, "density", material.density,
+                  FieldSpec{}.Label("Density").Step(0.01f).Range(0.0f, 100000.0f).VisibleIf(inlineMaterial));
         // 合成規則。.scene には保存されていたのに Reflect に無く、AI バスと汎用
         // Inspector からだけ見えない状態だった («跳ね返りが噛み合わない» の原因を
         // 外から確かめられない)。
         int restitutionCombineValue = static_cast<int>(material.restitutionCombine);
-        r.Field("restitutionCombine", restitutionCombineValue);
+        // 合成規則は手書き Inspector からは編集できなかった (.physmat の割り当てで差し替わる値)。
+        SpecField(r, "restitutionCombine", restitutionCombineValue, FieldSpec{}.VisibleIf(false));
         // Average / GeometricMean / Minimum / Multiply / Maximum の 5 種。
         constexpr int kCombineMax = static_cast<int>(physics::PhysicsMaterialCombine::Maximum);
         material.restitutionCombine = static_cast<physics::PhysicsMaterialCombine>(
             std::clamp(restitutionCombineValue, 0, kCombineMax));
         int frictionCombineValue = static_cast<int>(material.frictionCombine);
-        r.Field("frictionCombine", frictionCombineValue);
+        SpecField(r, "frictionCombine", frictionCombineValue, FieldSpec{}.VisibleIf(false));
         material.frictionCombine = static_cast<physics::PhysicsMaterialCombine>(
             std::clamp(frictionCombineValue, 0, kCombineMax));
     }
@@ -150,7 +161,11 @@ struct AabbColliderComponent : public ColliderComponent {
     AabbColliderComponent& operator=(AabbColliderComponent&&) = default;
 
     const char* GetTypeName() const { return "AABB Collider"; }
-    void Reflect(IReflector& r) { ColliderComponent::Reflect(r); r.Field("size", size); }
+    void Reflect(IReflector& r)
+    {
+        ColliderComponent::Reflect(r);
+        SpecField(r, "size", size, FieldSpec{}.Label("Size").Step(0.01f).Range(0.001f, 1000.0f));
+    }
     void SetSize(const math::Vector3& v) { size = v; collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
 };
 
@@ -166,7 +181,11 @@ struct BoxColliderComponent : public ColliderComponent {
     BoxColliderComponent& operator=(BoxColliderComponent&&) = default;
 
     const char* GetTypeName() const { return "Box Collider"; }
-    void Reflect(IReflector& r) { ColliderComponent::Reflect(r); r.Field("size", size); }
+    void Reflect(IReflector& r)
+    {
+        ColliderComponent::Reflect(r);
+        SpecField(r, "size", size, FieldSpec{}.Label("Size").Step(0.01f).Range(0.001f, 1000.0f));
+    }
     void SetSize(const math::Vector3& v) { size = v; collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
 };
 
@@ -182,7 +201,11 @@ struct SphereColliderComponent : public ColliderComponent {
     SphereColliderComponent& operator=(SphereColliderComponent&&) = default;
 
     const char* GetTypeName() const { return "Sphere Collider"; }
-    void Reflect(IReflector& r) { ColliderComponent::Reflect(r); r.Field("radius", radius); }
+    void Reflect(IReflector& r)
+    {
+        ColliderComponent::Reflect(r);
+        SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
+    }
     void SetRadius(float v) { radius = v; collider = std::make_unique<physics::SphereCollider>(radius); }
 };
 
@@ -199,7 +222,12 @@ struct CapsuleColliderComponent : public ColliderComponent {
     CapsuleColliderComponent& operator=(CapsuleColliderComponent&&) = default;
 
     const char* GetTypeName() const { return "Capsule Collider"; }
-    void Reflect(IReflector& r) { ColliderComponent::Reflect(r); r.Field("radius", radius); r.Field("halfHeight", halfHeight); }
+    void Reflect(IReflector& r)
+    {
+        ColliderComponent::Reflect(r);
+        SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
+        SpecField(r, "halfHeight", halfHeight, FieldSpec{}.Label("Half Height").Step(0.01f).Range(0.001f, 1000.0f));
+    }
     void SetCapsule(float newRadius, float newHalfHeight)
     {
         radius = newRadius;
@@ -222,7 +250,12 @@ struct CylinderColliderComponent : public ColliderComponent {
     CylinderColliderComponent& operator=(CylinderColliderComponent&&) = default;
 
     const char* GetTypeName() const { return "Cylinder Collider"; }
-    void Reflect(IReflector& r) { ColliderComponent::Reflect(r); r.Field("radius", radius); r.Field("halfHeight", halfHeight); }
+    void Reflect(IReflector& r)
+    {
+        ColliderComponent::Reflect(r);
+        SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
+        SpecField(r, "halfHeight", halfHeight, FieldSpec{}.Label("Half Height").Step(0.01f).Range(0.001f, 1000.0f));
+    }
     void SetCylinder(float newRadius, float newHalfHeight)
     {
         radius = newRadius;
@@ -240,9 +273,9 @@ struct MeshColliderComponent : public ColliderComponent {
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
-        r.Field("meshPath", meshPath);
-        r.Field("meshIndex", meshIndex);
-        r.Field("useTransformScale", useTransformScale);
+        SpecField(r, "meshPath", meshPath, FieldSpec{}.Label("Mesh Path").Files(".fbx,.fzmodel,.obj,.gltf,.glb"));
+        SpecField(r, "meshIndex", meshIndex, FieldSpec{}.Label("Mesh Index").Range(0.0f, 1024.0f));
+        SpecField(r, "useTransformScale", useTransformScale, FieldSpec{}.Label("Use Transform Scale"));
     }
     void SetMesh(std::string path, int index)
     {
@@ -261,9 +294,9 @@ struct ConvexHullColliderComponent : public ColliderComponent {
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
-        r.Field("meshPath", meshPath);
-        r.Field("meshIndex", meshIndex);
-        r.Field("useTransformScale", useTransformScale);
+        SpecField(r, "meshPath", meshPath, FieldSpec{}.Label("Mesh Path").Files(".fbx,.fzmodel,.obj,.gltf,.glb"));
+        SpecField(r, "meshIndex", meshIndex, FieldSpec{}.Label("Mesh Index").Range(0.0f, 1024.0f));
+        SpecField(r, "useTransformScale", useTransformScale, FieldSpec{}.Label("Use Transform Scale"));
     }
     void SetMesh(std::string path, int index)
     {

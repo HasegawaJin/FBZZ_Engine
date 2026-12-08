@@ -5,6 +5,7 @@
 /// @note ProjectSettings の ibl はグローバル設定。RenderSystem は最初のアクティブな本コンポーネントを
 /// @note 採用して上書きし、シーンごとに異なる環境光を使い分けられるようにする。
 #pragma once
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <cstdint>
 #include <string>
@@ -47,10 +48,13 @@ struct EnvironmentLightComponent {
 
         r.Field("irradiancePath", irradiancePath);
         r.Field("prefilterPath",  prefilterPath);
-        r.Field("intensity",      intensity);
-        r.Field("diffuseScale",   diffuseScale);
-        r.Field("specularScale",  specularScale);
-        r.Field("maxMipLevel",    maxMipLevel);
+        // 強度の節だけは宣言から描く。ソースと立方体マップのパスは並びの都合で Inspector が自分で描く。
+        r.Section("Intensity");
+        SpecField(r, "intensity", intensity, FieldSpec{}.Label("Overall Intensity").Step(0.01f).Range(0.0f, 10.0f));
+        SpecField(r, "diffuseScale", diffuseScale, FieldSpec{}.Label("Diffuse Scale").Step(0.01f).Range(0.0f, 4.0f));
+        SpecField(r, "specularScale", specularScale, FieldSpec{}.Label("Specular Scale").Step(0.01f).Range(0.0f, 4.0f));
+        SpecField(r, "maxMipLevel", maxMipLevel,
+                  FieldSpec{}.Label("Max Mip Level").Slider(1.0f, 8.0f).Format("%d (bake mips - 1)"));
         r.Field("rawEnvironmentPath", rawEnvironmentPath);
         r.Field("rotationY", rotationY);
     }

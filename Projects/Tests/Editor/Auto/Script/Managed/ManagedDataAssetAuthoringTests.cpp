@@ -399,7 +399,8 @@ TEST_F(ManagedDataAssetAuthoringTest, IdenticalDataWithNewMetaGuidRejectsStaleDi
 /// @brief Large asset save reopen later leaf and undo retain beyond 16 mi b.
 TEST_F(ManagedDataAssetAuthoringTest, LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB)
 {
-    const auto path = Path("large.fzdata"); auto create = Preview(path, true, 7, "cs-internal:ManagedFixtures.LargePortableProfileDataAsset"); ASSERT_TRUE(create.ok) << create.message; ASSERT_TRUE(Commit(create).ok);
+    const auto path = Path("large.fzdata"); auto create = Preview(path, true, 7, "cs-internal:ManagedFixtures.LargePortableProfileDataAsset"); ASSERT_TRUE(create.ok) << create.message;
+    const auto committed = Commit(create); ASSERT_TRUE(committed.ok) << committed.message;
     ASSERT_GT(std::filesystem::file_size(util::FileSystem::PathFromUtf8(path)), 18U * 1024U * 1024U);
     editor::OpData page = editor::OpData::MakeObject(); page.Set("path", "/values"); page.Set("start", 40000); page.Set("count", 1);
     editor::OpArgs inspect; inspect.Set("path", path); inspect.Set("page", page); auto tail = Invoke("asset.data.inspect", inspect); ASSERT_TRUE(tail.ok); EXPECT_EQ(tail.data.Find("items")->AsArray()[0].AsInt64(), 40000);

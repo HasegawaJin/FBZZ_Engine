@@ -7,6 +7,7 @@
 #include <Physics/Collision/Filtering/Layer.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 #include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 
@@ -71,20 +72,51 @@ struct CameraComponent {
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
-        r.Field("isMain", isMain);
-        r.Field("fovY", fovY);
-        r.Field("aspectRatio", aspectRatio);
-        r.Field("nearZ", nearZ);
-        r.Field("farZ", farZ);
+        // 表示名・刻み・範囲・説明は Inspector が読む。保存キーと並びは変えない。
+        // Clear / Background / Culling Mask / Distance Mode は専用の部品が要るため、Inspector が行の合間に自分で描く。
+        SpecField(r, "isMain", isMain, FieldSpec{}.Label("Is Main"));
+        SpecField(r, "fovY", fovY, FieldSpec{}.Label("FOV").Step(0.5f).Range(1.0f, 170.0f));
+        // 縦横比は RenderSystem が毎フレーム同期する値で、手書き Inspector でも出していなかった。
+        SpecField(r, "aspectRatio", aspectRatio, FieldSpec{}.VisibleIf(false));
+        SpecField(r, "nearZ", nearZ, FieldSpec{}.Label("Near").Step(0.001f).Range(0.001f, 10.0f));
+        SpecField(r, "farZ", farZ, FieldSpec{}.Label("Far").Step(10.0f).Range(1.0f, 100000.0f).Decimals(0).Unit(" m"));
         int cullingMaskValue = static_cast<int>(cullingMask);
         r.Field("cullingMask", cullingMaskValue);
         cullingMask = static_cast<fbzz::LayerMask>(cullingMaskValue);
-        r.Field("frustumCulling", frustumCulling);
-        r.Field("occlusionCulling", occlusionCulling);
-        r.Field("cullingBoundsPadding", cullingBoundsPadding);
-        r.Field("maxDrawDistance", maxDrawDistance);
+        SpecField(r, "frustumCulling", frustumCulling,
+            FieldSpec{}.Label("Frustum Culling")
+                .Tip("Skip objects whose bounding sphere is outside the view frustum.\n"
+                     "Turn OFF to check whether a missing object was culled or failed for\n"
+                     "another reason (material / lodVisible / disabled renderer).\n"
+                     "Applies to meshes, skinned meshes, terrain and water chunks."));
+        SpecField(r, "occlusionCulling", occlusionCulling,
+            FieldSpec{}.Label("Occlusion Culling")
+                .Tip("Cull objects hidden behind opaque geometry in this view.\n"
+                     "Indirect and Mesh modes also use a GPU depth prepass and Hi-Z.\n"
+                     "Analysis > Rendering shows CPU rejections and GPU candidates."));
+        // 余白は「バインドポーズ球からはみ出すモーション」への実務的な逃げ道。
+        // Inspector からしか触れないと気付けないので、意図をツールチップに残す。
+        SpecField(r, "cullingBoundsPadding", cullingBoundsPadding,
+            FieldSpec{}.Label("Culling Bounds Padding").Step(0.05f).Range(0.0f, 50.0f).Decimals(2).Unit(" m")
+                .Tip("Extra radius added to every bounding sphere before culling.\n"
+                     "Skinned mesh bounds come from the bind pose, so poses that reach far\n"
+                     "out (big swings, long weapons) can pop out at the screen edge.\n"
+                     "0 = no padding. 0.5-2 m is usually enough for humanoid characters."));
+        SpecField(r, "maxDrawDistance", maxDrawDistance,
+            FieldSpec{}.Label("Max Draw Distance").Step(1.0f).Range(0.0f, 100000.0f).Decimals(0).Unit(" m")
+                .Tip("Stop drawing objects past this distance. 0 = draw up to Far.\n"
+                     "Kept separate from Far on purpose: shrinking Far changes how depth\n"
+                     "precision is distributed and moves Z-fighting and shadow quality with it.\n"
+                     "This only skips draws, the projection matrix is untouched."));
         r.Field("cullDistanceSpherical", cullDistanceSpherical);
-        r.Field("smallObjectScreenHeight", smallObjectScreenHeight);
+        SpecField(r, "smallObjectScreenHeight", smallObjectScreenHeight,
+            FieldSpec{}.Label("Small Object Culling").Step(0.0005f).Range(0.0f, 0.5f).Decimals(4)
+                .Tip("Skip objects whose bounding sphere covers less than this fraction of the\n"
+                     "screen height. Same unit as LOD Group's Screen Relative Height.\n"
+                     "LOD Groups only affect the objects you set them up on; this is the\n"
+                     "scene-wide safety net that stops un-LODed assets from issuing draw calls\n"
+                     "for sub-pixel geometry in the distance.\n"
+                     "0 = disabled. 0.002-0.01 is a usual starting range."));
         int clearModeValue = static_cast<int>(clearMode);
         static constexpr const char* CLEAR_MODES[] = { "Solid Color", "Depth Only" };
         r.Enum("clearMode", clearModeValue, CLEAR_MODES);

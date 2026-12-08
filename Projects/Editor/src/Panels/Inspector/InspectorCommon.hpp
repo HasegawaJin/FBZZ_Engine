@@ -1338,6 +1338,32 @@ struct ComponentImGuiReflector final : ImGuiReflector {
     }
 };
 
+/// @brief DrawReflectedFields が汎用の描画の途中へ専用の部品を差し込むための指定。
+struct ReflectedFieldHooks {
+    std::vector<std::string> selfDrawnKeys; ///< 呼び出し側が自分で描く保存キー。宣言は残るが、汎用の描画では飛ばす。
+    std::function<void(const char* key)> afterRow; ///< 保存キーの行を描き終えるたびに呼ぶ。宣言の途中へ部品を差し込む。
+};
+
+/// @brief Component の Reflect() が宣言したフィールドを、表示名・範囲・単位・節・補足つきで描く。
+/// @param[in,out] component  描く Component。編集結果が直接書き込まれる。
+/// @param[in]     editorContext アセットピッカーが使うプロジェクトルートの取得元。
+/// @param[in]     hooks      自分で描く項目と、行の間へ差し込む部品。既定は何も差し込まない。
+/// @note 自動 Inspector と、専用の描画を後ろへ足す Component の両方がこの 1 関数を通る。足す側は戻った後に自分の部品だけを描く。
+template<typename T>
+void DrawReflectedFields(T& component, EditorContext& editorContext, const ReflectedFieldHooks& hooks = {})
+{
+    ComponentImGuiReflector reflector;
+    reflector.m_honorFieldSpec = true;
+    reflector.m_selfDrawnKeys = hooks.selfDrawnKeys;
+    reflector.m_afterRow = hooks.afterRow;
+    reflector.managedControlPoints = std::is_same_v<T, scene::SplineComponent>
+        || std::is_same_v<T, scene::LineRendererComponent> || std::is_same_v<T, scene::NavMeshPatrolComponent>
+        || std::is_same_v<T, scene::NavMeshOffMeshLinkComponent>;
+    reflector.managedClothAnchors = std::is_same_v<T, scene::ClothComponent>;
+    reflector.m_projectRoot = editorContext.projectRoot;
+    component.Reflect(reflector);
+}
+
 /// @note Reflect()を持つコピー可能コンポーネントを、共通のヘッダー・Undo・本文描画へ接続する。
 template<typename T>
 void DrawReflectedComponentSection(scene::GameObject* go,
@@ -1349,13 +1375,7 @@ void DrawReflectedComponentSection(scene::GameObject* go,
     DrawComponentSection<T>(
         go, ctx, compClipboard, compClipboardType, label,
         [](T& component, EditorContext& editorContext) {
-            ComponentImGuiReflector reflector;
-            reflector.managedControlPoints = std::is_same_v<T, scene::SplineComponent>
-                || std::is_same_v<T, scene::LineRendererComponent> || std::is_same_v<T, scene::NavMeshPatrolComponent>
-                || std::is_same_v<T, scene::NavMeshOffMeshLinkComponent>;
-            reflector.managedClothAnchors = std::is_same_v<T, scene::ClothComponent>;
-            reflector.m_projectRoot = editorContext.projectRoot;
-            component.Reflect(reflector);
+            DrawReflectedFields(component, editorContext);
         });
 }
 
@@ -1835,35 +1855,6 @@ void SyncColliderPreview(scene::GameObject& go, T& col)
     }
     scene::UpdateColliderPose(go, col, useTransformScale);
 }
-inline std::string SanitizeTerrainAssetName(const std::string& name)
-{
-    std::string result = name.empty() ? "Terrain" : name;
-    for (char& c : result) {
-        const bool ok = std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == ' ';
-        if (!ok) {
-            c = '_';
-        }
-    }
-    return result;
-}
-inline std::string UniqueTerrainAssetPath(const EditorContext& ctx, const std::string& objectName)
-{
-    const std::string assetRoot = asset::ProjectAssetsDirTextOrRelative(ctx.projectRoot);
-    const std::string terrainDir = assetRoot + "/Terrain";
-    util::FileSystem::EnsureDirectory(terrainDir);
-
-    const std::string base = terrainDir + "/" + SanitizeTerrainAssetName(objectName);
-    std::string path = base + ".terrain";
-    for (int i = 1; util::FileSystem::Exists(path) && i < 10000; ++i) {
-        path = base + " " + std::to_string(i) + ".terrain";
-    }
-    return NormalizeAssetPath(path);
-}
-inline std::string TerrainAssetDiskPath(const EditorContext& ctx, const std::string& assetPath)
-{
-    return ToProjectAssetDiskPath(ctx.projectRoot, assetPath);
-}
-
 /// @brief .mat の assets/ 相対パスを保存 API に渡せるディスクパスへ変換する。
 /// @note MaterialComponent はポータブルな Assets 起点パスだけを保持するため、Editor の保存時だけ projectRoot を補完する。
 inline std::string MaterialAssetDiskPath(const EditorContext& ctx, const std::string& assetPath)

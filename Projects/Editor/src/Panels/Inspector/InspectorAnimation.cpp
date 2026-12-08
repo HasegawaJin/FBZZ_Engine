@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
@@ -534,34 +535,10 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                 ImGui::TextColored({ 0.9f, 0.55f, 0.2f, 1.0f },
                                    "Animator Controller が未設定です。");
                 if (ImGui::Button("Create Controller From Current", ImVec2(-1.0f, 0.0f))) {
-                    const std::string directory = ctx.projectRoot + "/Assets/Animation";
-                    util::FileSystem::EnsureDirectory(directory);
-                    std::string safeName = go->name.empty() ? "Animator" : go->name;
-                    for (char& character : safeName) {
-                        const bool valid =
-                            std::isalnum(static_cast<unsigned char>(character)) ||
-                            character == '_' || character == '-';
-                        if (!valid) {
-                            character = '_';
-                        }
-                    }
-                    std::string path = directory + "/" + safeName + ".animcontroller";
-                    for (int suffix = 1;
-                         util::FileSystem::Exists(path) && suffix < 10000;
-                         ++suffix) {
-                        path = directory + "/" + safeName + " " +
-                            std::to_string(suffix) + ".animcontroller";
-                    }
-                    const auto controller = asset::MakeAnimatorControllerAsset(anim);
-                    if (asset::SaveAnimatorControllerAsset(path, controller)) {
-                        anim.controllerPath = NormalizeAssetPath(path);
-                        anim.loadedControllerPath = anim.controllerPath;
-                        SelectAsset(ctx, path);
-                        ctx.requests.Post(request::RefreshAssetBrowser{});
-                        if (ctx.markSceneDirty) {
-                            ctx.markSceneDirty();
-                        }
-                    }
+                    // 保存先の決定とファイルの書き込みは Operator が行う。Inspector は書き込まない。
+                    OpArgs createArgs;
+                    createArgs.Set("node", go->instanceId);
+                    InvokeOperator(ctx, "animator.controller.create", createArgs);
                 }
                 return;
             }

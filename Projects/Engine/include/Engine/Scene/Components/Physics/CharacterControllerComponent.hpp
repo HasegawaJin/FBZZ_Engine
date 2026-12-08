@@ -17,6 +17,7 @@
 #pragma once
 
 #include <Engine/Scene/GameObject.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Scene/Physics/CollisionInfo.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
@@ -86,20 +87,19 @@ struct CharacterControllerComponent {
         }
 
         // 保存キー / 表示名 / 値 の 3 つ組。並べて書くと «キーだけ直し忘れる» が起きにくい。
-        const auto tuned = [&r](const char* key, const char* display, float& value) {
-            r.BeginField(key, display);
-            r.Field(display, value);
-            r.EndField();
+        // 範囲と刻みは Inspector のドラッグ入力が読む。保存キーは第 1 引数のまま。
+        const auto tuned = [&r](const char* key, const char* display, float& value, float step, float low, float high) {
+            SpecField(r, key, value, FieldSpec{}.Label(display).Step(step).Range(low, high));
         };
-        tuned("jumpMinAirTime",         "Jump Min Air Time",        jumpMinAirTime);
-        tuned("fallVelThreshold",       "Fall Vel Threshold",       fallVelThreshold);
-        tuned("groundVelThreshold",     "Ground Vel Threshold",     groundVelThreshold);
-        tuned("ledgeFallThreshold",     "Ledge Fall Threshold",     ledgeFallThreshold);
-        tuned("minGroundNormalY",       "Min Ground Normal Y",      minGroundNormalY);
-        tuned("groundContactGrace",     "Ground Contact Grace",     groundContactGrace);
-        tuned("jumpGroundIgnoreTime",   "Jump Ground Ignore Time",  jumpGroundIgnoreTime);
-        tuned("groundedVelSnap",        "Grounded Vel Snap",        groundedVelSnap);
-        tuned("intentionalJumpMaxTime", "Intentional Jump MaxTime", intentionalJumpMaxTime);
+        tuned("jumpMinAirTime",         "Jump Min Air Time",        jumpMinAirTime,         0.01f,  0.0f,  2.0f);
+        tuned("fallVelThreshold",       "Fall Vel Threshold",       fallVelThreshold,       0.1f,  -50.0f, 0.0f);
+        tuned("groundVelThreshold",     "Ground Vel Threshold",     groundVelThreshold,     0.01f,  0.0f,  5.0f);
+        tuned("ledgeFallThreshold",     "Ledge Fall Threshold",     ledgeFallThreshold,     0.1f,  -50.0f, 0.0f);
+        tuned("minGroundNormalY",       "Min Ground Normal Y",      minGroundNormalY,       0.01f,  0.0f,  1.0f);
+        tuned("groundContactGrace",     "Ground Contact Grace",     groundContactGrace,     0.01f,  0.0f,  1.0f);
+        tuned("jumpGroundIgnoreTime",   "Jump Ground Ignore Time",  jumpGroundIgnoreTime,   0.01f,  0.0f,  1.0f);
+        tuned("groundedVelSnap",        "Grounded Vel Snap",        groundedVelSnap,        0.01f,  0.0f,  5.0f);
+        tuned("intentionalJumpMaxTime", "Intentional Jump MaxTime", intentionalJumpMaxTime, 0.05f,  0.0f,  5.0f);
 
         // 接地は実行時の状態だが .scene に保存されていた。読む側が既定 true なので
         // 落としても実害は無いが、«保存されていたものが黙って消える» を避けて残す。

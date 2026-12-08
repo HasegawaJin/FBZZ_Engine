@@ -70,6 +70,7 @@ struct IReflector {
         Color,
         File,
         AudioBus, ///< @note ミキサーバス名。Inspector は ProjectSettings のバス一覧をドロップダウンで出す。綴りミスは Master へ黙って落ちるため自由入力のまま。
+        Slider,   ///< @note FloatRange / IntRange を塗りつぶしゲージではなく素のスライダーで描く。旧手書き Inspector の SliderInt / SliderFloat と見た目を揃えるための指定。
     };
 
     virtual ~IReflector() = default;
@@ -90,6 +91,10 @@ struct IReflector {
         m_fieldMax = 0.0f;
         m_hasFieldMax = false;
         m_fieldStep = 0.0f;
+        m_fieldUnit.clear();
+        m_fieldDecimals = -1;
+        m_fieldFormat.clear();
+        m_fieldTooltip.clear();
         m_fileExtensions.clear();
         m_fixedList = false;
         m_previousFieldKeys.clear();
@@ -115,6 +120,16 @@ struct IReflector {
     /// @note カーブの縦軸表示に使う。
     void SetFieldMax(float maximum) { m_fieldMax = maximum; m_hasFieldMax = true; }
     void SetFieldStep(float step) { m_fieldStep = step; }
+    /// @brief 数値の表示に付ける単位の接尾辞 (例: " m"、"°")。値や保存内容は変えない。
+    /// @note 書式文字列ではなく接尾辞だけを受け取る。'%' を含んでも Inspector 側で無害化する。
+    void SetFieldUnit(std::string_view suffix) { m_fieldUnit = suffix; }
+    /// @brief 小数の表示桁数。負の値は指定なし (Inspector の既定桁数)。
+    void SetFieldDecimals(int decimals) { m_fieldDecimals = decimals; }
+    /// @brief 数値の表示書式を printf 形式で丸ごと指定する。単位・桁数の指定より優先する。
+    /// @note 変換指定をちょうど 1 つ含むこと (例: "-%.1f°"、"%d px")。値や保存内容は変えない。
+    void SetFieldFormat(std::string_view format) { m_fieldFormat = format; }
+    /// @brief 直前に宣言したフィールドの説明文。ゲージのように 1 行に複数のウィジェットを並べる描画が、自分でホバー範囲を決めるために読む。
+    void SetFieldTooltip(std::string_view text) { m_fieldTooltip = text; }
     void SetFileExtensions(std::string_view extensions)
     {
         m_fileExtensions = extensions;
@@ -136,6 +151,34 @@ struct IReflector {
     [[nodiscard]] float FieldMax() const { return m_fieldMax; }
     [[nodiscard]] bool HasFieldMax() const { return m_hasFieldMax; }
     [[nodiscard]] float FieldStep() const { return m_fieldStep; }
+    [[nodiscard]] const std::string& FieldUnit() const { return m_fieldUnit; }
+    [[nodiscard]] int FieldDecimals() const { return m_fieldDecimals; }
+    [[nodiscard]] const std::string& FieldFormat() const { return m_fieldFormat; }
+    [[nodiscard]] const std::string& FieldTooltip() const { return m_fieldTooltip; }
+
+    /// @brief 宣言された書式・桁数・単位から、数値ウィジェットへ渡す printf 書式を作る。
+    /// @param[in] defaultDecimals 桁数の宣言が無いときの小数桁数。負の値なら整数書式 ("%d")。
+    /// @return 書式の完全指定があればそれ。無ければ "%.Nf" か "%d" に単位の接尾辞を足したもの。接尾辞の '%' は無害化する。
+    [[nodiscard]] std::string NumberFormat(int defaultDecimals) const
+    {
+        if (!m_fieldFormat.empty()) {
+            return m_fieldFormat;
+        }
+        std::string format;
+        if (defaultDecimals < 0) {
+            format = "%d";
+        } else {
+            const int decimals = m_fieldDecimals >= 0 ? m_fieldDecimals : defaultDecimals;
+            format = "%." + std::to_string(decimals) + "f";
+        }
+        for (const char c : m_fieldUnit) {
+            format += c;
+            if (c == '%') {
+                format += '%';
+            }
+        }
+        return format;
+    }
     [[nodiscard]] const std::string& FileExtensions() const { return m_fileExtensions; }
     [[nodiscard]] bool FixedList() const { return m_fixedList; }
 
@@ -309,6 +352,10 @@ struct IReflector {
     /// @brief 直前に描画したフィールドへ説明ツールチップを付ける (Inspector のみ表示、シリアライズ非対象)。
     virtual void Tooltip(const char* text) {}
     virtual void Group(const char* label) {}
+    /// @brief 折りたたまない区切り見出し。Inspector だけが描き、保存には影響しない。
+    virtual void Section(const char* label) { (void)label; }
+    /// @brief 直前の項目群への補足文。Inspector だけが描き、保存には影響しない。
+    virtual void Remark(const char* text) { (void)text; }
     /// @brief ファイルへ保存・読み込みするリフレクタ (TOML など) か。
     /// @return Inspector や差分検出など、画面表示を伴うリフレクタは false。
     /// @note 表示専用の項目 (プリセットの選択、列挙値のコンボなど) を、保存先のキーに混ぜないための判定。
@@ -426,6 +473,10 @@ private:
     float m_fieldMax = 0.0f;
     bool m_hasFieldMax = false;
     float m_fieldStep = 0.0f;
+    std::string m_fieldUnit; ///< 数値の後ろに付ける単位の接尾辞。
+    int m_fieldDecimals = -1; ///< 小数の表示桁数。負の値は指定なし。
+    std::string m_fieldFormat; ///< 完全指定の printf 書式。空なら単位と桁数から作る。
+    std::string m_fieldTooltip; ///< 宣言された説明文。空なら無し。
     std::string m_fileExtensions;
     bool m_fixedList = false;
     bool m_resolveObjectReferences = false;

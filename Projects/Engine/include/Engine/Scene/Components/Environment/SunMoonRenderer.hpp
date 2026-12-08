@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 #pragma once
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 
@@ -22,13 +23,23 @@ struct SunMoonRenderer {
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
-        r.Field("sunEnabled", sunEnabled);
-        r.Field("sunDiskIntensity", sunDiskIntensity);
-        r.Field("moonEnabled", moonEnabled);
-        r.Field("moonSize", moonSize);
-        r.Field("moonBrightness", moonBrightness);
-        r.ColorField("moonColor", moonColor);
-        r.Field("starBrightness", starBrightness);
+        // 画面の並び (節・表示条件) は Inspector が Reflect の宣言順に描く。保存キーと順序は変えない。
+        r.Section("Sun");
+        SpecField(r, "sunEnabled", sunEnabled, FieldSpec{}.Label("Sun Enabled"));
+        SpecField(r, "sunDiskIntensity", sunDiskIntensity,
+            FieldSpec{}.Label("Sun Disk Intensity").Step(0.1f).Range(0.0f, 1000.0f).VisibleIf(sunEnabled)
+                .Tip("太陽ディスクの明るさ。空そのものの明るさは\n"
+                     "Sky Renderer の Sky Scatter Intensity です。"));
+        r.Section("Moon");
+        SpecField(r, "moonEnabled", moonEnabled, FieldSpec{}.Label("Moon Enabled"));
+        SpecField(r, "moonSize", moonSize,
+            FieldSpec{}.Label("Moon Size").Step(0.01f).Range(0.0f, 10.0f).VisibleIf(moonEnabled));
+        SpecField(r, "moonBrightness", moonBrightness,
+            FieldSpec{}.Label("Moon Brightness").Step(0.01f).Range(0.0f, 10.0f).VisibleIf(moonEnabled));
+        SpecField(r, "moonColor", moonColor,
+            FieldSpec{}.Label("Moon Color").AsColor().VisibleIf(moonEnabled));
+        // 星の輝度は Inspector に出していなかった。保存と AI バスだけが扱う。
+        SpecField(r, "starBrightness", starBrightness, FieldSpec{}.VisibleIf(false));
     }
 };
 

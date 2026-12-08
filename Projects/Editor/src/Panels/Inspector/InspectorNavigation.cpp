@@ -90,21 +90,9 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             ImGui::TextDisabled("一覧・一括ベイク・診断は Tools > Navigation...");
         });
 
-    DrawComponentSection<scene::NavMeshModifierComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "NavMesh Modifier",
-        [](scene::NavMeshModifierComponent& modifier, EditorContext&) {
-            static constexpr const char* kModeNames[] = { "Not Walkable", "Walkable" };
-            int modeIdx = static_cast<int>(modifier.mode);
-            if (property::Combo("Mode", &modeIdx, kModeNames, 2)) {
-                modifier.mode = static_cast<scene::NavMeshModifierMode>(modeIdx);
-            }
-            if (modifier.mode == scene::NavMeshModifierMode::NotWalkable) {
-                ImGui::TextDisabled("Carves a hole in the NavMesh using this GameObject's Collider.");
-            } else {
-                ImGui::TextDisabled("Adds this GameObject's Collider as a walkable surface source.");
-                property::DragInt("Area Type", &modifier.areaType, 1, 0, 31);
-                ImGui::TextDisabled("Re-bake NavMesh after changing Area Type.");
-            }
-        });
+    // 本体は Reflect() の宣言から描く。カードの既定順 (Surface → Modifier → Agent) を保つため、自動 Inspector ではなくここで呼ぶ。
+    DrawReflectedComponentSection<scene::NavMeshModifierComponent>(
+        go, ctx, m_componentClipboard, m_componentClipboardType, "NavMesh Modifier");
 
     DrawComponentSection<scene::NavMeshAgentComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "NavMesh Agent",
         [go](scene::NavMeshAgentComponent& agent, EditorContext& ctx) {

@@ -4,6 +4,7 @@
 /// @date    2026-06-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include "InspectorCommon.hpp"
 #include "InspectorUI.hpp"
 #include "../../Material/MaterialAuthoringEditing.hpp"
@@ -303,29 +304,20 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                     edit.Change([&] { tc.terrainAssetPath = std::move(assetPath); });
                 }
 
+                // ファイルの読み書きと Undo は Operator が行う。ここはボタンから呼ぶだけ。
+                OpArgs assetArgs;
+                assetArgs.Set("node", go->instanceId);
                 if (tc.terrainAssetPath.empty()) {
                     if (ImGui::Button("Create Terrain Asset")) {
-                        const std::string path = UniqueTerrainAssetPath(ctx, go ? go->name : "Terrain");
-                        if (scene::TerrainAssetSerializer::Save(tc, TerrainAssetDiskPath(ctx, path))) {
-                            edit.Change([&] { tc.terrainAssetPath = path; });
-                            ctx.requests.Post(request::RefreshAssetBrowser{});
-                        }
+                        InvokeOperator(ctx, "terrain.asset.create", assetArgs);
                     }
                 } else {
                     if (ImGui::Button("Save Asset")) {
-                        scene::TerrainAssetSerializer::Save(tc, TerrainAssetDiskPath(ctx, tc.terrainAssetPath));
-                        ctx.requests.Post(request::RefreshAssetBrowser{});
+                        InvokeOperator(ctx, "terrain.asset.save", assetArgs);
                     }
                     ImGui::SameLine();
                     if (ImGui::Button("Load Asset")) {
-                        const bool enabled = tc.enabled;
-                        const std::string path = tc.terrainAssetPath;
-                        edit.Change([&] {
-                            if (scene::TerrainAssetSerializer::Load(TerrainAssetDiskPath(ctx, path), tc)) {
-                                tc.enabled = enabled;
-                                tc.terrainAssetPath = path;
-                            }
-                        });
+                        InvokeOperator(ctx, "terrain.asset.load", assetArgs);
                     }
                     ImGui::SameLine();
                     if (ImGui::Button("Unlink")) {
@@ -474,9 +466,10 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                         }
                         ImGui::BeginDisabled(result == material_edit_detail::CommitResult::CONFLICT);
                         if (ImGui::Button("Save .mat")) {
-                            if (material_edit_detail::SaveAssetSnapshot(MaterialAssetDiskPath(ctx, capturedMaterialPath), matHandle)) {
-                                ctx.requests.Post(request::RefreshAssetBrowser{});
-                            }
+                            // 保存はファイルを書く Operator に任せる。Inspector は書き込まない。
+                            OpArgs saveArgs;
+                            saveArgs.Set("path", capturedMaterialPath);
+                            InvokeOperator(ctx, "material.asset.save", saveArgs);
                         }
                         ImGui::EndDisabled();
                     } else {
@@ -617,7 +610,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
             };
             if (property::Combo("Shape", &surfaceShape, SHAPE_NAMES, 3)) {
                 water.surfaceShape = static_cast<scene::WaterSurfaceShape>(surfaceShape);
-                if (water.pointSourceMode == scene::ControlPointSourceMode::INLINE && water.splinePoints.empty()) {
+                if (scene::ControlPointTraitsOf(water).inlineNumeric && water.splinePoints.empty()) {
                     initializeSpline();
                 }
                 water.meshDirty = water.foamDirty = true;
@@ -635,7 +628,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                     ImGui::SetTooltip("水面内部の頂点間隔。小さくすると波を細かく描きます。\n物理が評価する波の高さは変わりません。");
                 }
-                if (water.pointSourceMode == scene::ControlPointSourceMode::INLINE) {
+                if (scene::ControlPointTraitsOf(water).inlineNumeric) {
                 if (ImGui::Button("Reset Shape")) {
                     initializeSpline();
                 }

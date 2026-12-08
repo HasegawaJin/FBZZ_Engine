@@ -13,6 +13,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
+#include <cstring>
 
 namespace fbzz::editor {
 
@@ -40,103 +41,103 @@ void DrawPhysicsMaterialPresetMenu(physics::PhysicsMaterial& material)
     ImGui::EndCombo();
 }
 
-/// @note go は同じ GameObject の RigidBody を見て density の効き方を注記するために取る。
-void DrawColliderCommon(scene::ColliderComponent& col, scene::GameObject& go,
-                        const std::string& projectRoot)
+/// @brief 物理マテリアルの参照欄の直後に出す、共有 .physmat 参照の状態表示とインライン値のプリセット。
+/// @param[in,out] col 対象のコライダー。共有アセットの解決結果が col.material へ反映される。
+/// @param[in]     go  同じ GameObject の RigidBody を見て density の効き方を注記するために取る。
+/// @note インライン値 (Restitution など) の数値行は Reflect() の宣言が描く。ここは宣言で表せない部分だけを受け持つ。
+void DrawColliderMaterialDetails(scene::ColliderComponent& col, scene::GameObject& go)
 {
-    widgets::DragVec3("Center", col.center, 0.01f, -1000.0f, 1000.0f);
-    property::Checkbox("Is Trigger", &col.isTrigger);
-
-    // 共有 .physmat スロット。割り当てるとインライン編集を閉じる。変更検知の戻り値は使わない。
-    // 参照がある間はどのみち毎フレーム解決するため、解決口を 1 つに絞る。
-    property::AssetPathField("Physics Material", col.physicsMaterialPath, ".physmat", projectRoot);
-
     const bool usesSharedAsset = !col.physicsMaterialPath.empty();
-    if (usesSharedAsset) {
-        // 解決済みの実効値を読み取り専用で見せる。.physmat を開き直さずに実効物性を
-        // 確認できるようにする。編集は共有アセット側で行う。
-        const bool resolved = col.ResolvePhysicsMaterial();
-
-        // 解決できなくても col.material には最後に解決できた値 (無ければ既定値) が残り続け、
-        // 数値だけでは正常時と区別が付かないため、失敗を明示する。
-        if (!resolved) {
-            ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f },
-                               "参照を解決できません。下の値は最後に解決できた値です");
-            ImGui::TextDisabled("パスの綴りとアセットの実在を確認してください");
-        }
-
-        ImGui::TextDisabled("Restitution %.3f  /  Friction %.3f (static %.3f)  /  Density %.3f",
-                            col.material.restitution,
-                            col.material.dynamicFriction,
-                            col.material.staticFriction,
-                            col.material.density);
-        if (resolved) {
-            ImGui::TextDisabled("値の編集は .physmat 側で行う (参照している全コライダーへ反映)");
-        }
-
-        // Density は RigidBody の Mass Mode が From Density のときだけ質量へ効く。既定の
-        // Manual では density をいくら変えても何も起きないため、ここで断る。
-        if (auto* rb = go.GetComponent<scene::RigidBodyComponent>();
-            rb && rb->massMode != scene::MassMode::FromDensity) {
-            ImGui::TextDisabled("Density は RigidBody の Mass Mode = From Density でのみ質量に反映されます");
-        }
+    if (!usesSharedAsset) {
+        DrawPhysicsMaterialPresetMenu(col.material);
         return;
     }
 
-    DrawPhysicsMaterialPresetMenu(col.material);
-    property::DragFloat("Restitution", &col.material.restitution, 0.01f, 0.0f, 1.0f);
-    property::DragFloat("Static Friction", &col.material.staticFriction, 0.01f, 0.0f, 10.0f);
-    property::DragFloat("Dynamic Friction", &col.material.dynamicFriction, 0.01f, 0.0f, 10.0f);
-    property::DragFloat("Density", &col.material.density, 0.01f, 0.0f, 100000.0f);
+    // 解決済みの実効値を読み取り専用で見せる。.physmat を開き直さずに実効物性を
+    // 確認できるようにする。編集は共有アセット側で行う。
+    const bool resolved = col.ResolvePhysicsMaterial();
+
+    // 解決できなくても col.material には最後に解決できた値 (無ければ既定値) が残り続け、
+    // 数値だけでは正常時と区別が付かないため、失敗を明示する。
+    if (!resolved) {
+        ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f },
+                           "参照を解決できません。下の値は最後に解決できた値です");
+        ImGui::TextDisabled("パスの綴りとアセットの実在を確認してください");
+    }
+
+    ImGui::TextDisabled("Restitution %.3f  /  Friction %.3f (static %.3f)  /  Density %.3f",
+                        col.material.restitution,
+                        col.material.dynamicFriction,
+                        col.material.staticFriction,
+                        col.material.density);
+    if (resolved) {
+        ImGui::TextDisabled("値の編集は .physmat 側で行う (参照している全コライダーへ反映)");
+    }
+
+    // Density は RigidBody の Mass Mode が From Density のときだけ質量へ効く。既定の
+    // Manual では density をいくら変えても何も起きないため、ここで断る。
+    if (auto* rb = go.GetComponent<scene::RigidBodyComponent>();
+        rb && rb->massMode != scene::MassMode::FromDensity) {
+        ImGui::TextDisabled("Density は RigidBody の Mass Mode = From Density でのみ質量に反映されます");
+    }
 }
 
-void DrawAabbCollider(scene::AabbColliderComponent& col, scene::GameObject& go, const std::string& projectRoot)
+/// @brief コライダーの共通項目と形状の項目を Reflect() の宣言から描く。
+/// @param[in,out] col 対象のコライダー。形状ごとの項目 (Size / Radius / Mesh Path など) も宣言に含まれる。
+/// @param[in,out] go  同じ GameObject。物理マテリアルの注記に使う。
+/// @param[in,out] ctx アセットピッカーが使うプロジェクトルートの取得元。
+/// @note 参照欄 (Physics Material) の直後に DrawColliderMaterialDetails を差し込む。形状固有のボタンや警告は呼び出し側が後ろへ足す。
+template<typename ColliderT>
+void DrawColliderFields(ColliderT& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, projectRoot);
-    widgets::DragVec3("Size", col.size, 0.01f, 0.001f, 1000.0f);
+    ReflectedFieldHooks hooks;
+    hooks.afterRow = [&col, &go](const char* key) {
+        if (std::strcmp(key, "physicsMaterial") == 0) {
+            DrawColliderMaterialDetails(col, go);
+        }
+    };
+    DrawReflectedFields(col, ctx, hooks);
+}
+
+void DrawAabbCollider(scene::AabbColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
+{
+    DrawColliderFields(col, go, ctx);
     // 形状パラメータの反映と姿勢同期は SyncColliderPreview (= ColliderSync) が行う。
     SyncColliderPreview(go, col);
 }
 
-void DrawBoxCollider(scene::BoxColliderComponent& col, scene::GameObject& go, const std::string& projectRoot)
+void DrawBoxCollider(scene::BoxColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, projectRoot);
-    widgets::DragVec3("Size", col.size, 0.01f, 0.001f, 1000.0f);
+    DrawColliderFields(col, go, ctx);
     SyncColliderPreview(go, col);
 }
 
-void DrawSphereCollider(scene::SphereColliderComponent& col, scene::GameObject& go, const std::string& projectRoot)
+void DrawSphereCollider(scene::SphereColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, projectRoot);
-    property::DragFloat("Radius", &col.radius, 0.01f, 0.001f, 1000.0f);
+    DrawColliderFields(col, go, ctx);
     SyncColliderPreview(go, col);
 }
 
 template<typename ColliderT>
-void DrawAxialCollider(ColliderT& col, scene::GameObject& go, const std::string& projectRoot)
+void DrawAxialCollider(ColliderT& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, projectRoot);
-    property::DragFloat("Radius", &col.radius, 0.01f, 0.001f, 1000.0f);
-    property::DragFloat("Half Height", &col.halfHeight, 0.01f, 0.001f, 1000.0f);
+    DrawColliderFields(col, go, ctx);
     SyncColliderPreview(go, col);
 }
 
-void DrawCapsuleCollider(scene::CapsuleColliderComponent& col, scene::GameObject& go, const std::string& projectRoot)
+void DrawCapsuleCollider(scene::CapsuleColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawAxialCollider(col, go, projectRoot);
+    DrawAxialCollider(col, go, ctx);
 }
 
-void DrawCylinderCollider(scene::CylinderColliderComponent& col, scene::GameObject& go, const std::string& projectRoot)
+void DrawCylinderCollider(scene::CylinderColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawAxialCollider(col, go, projectRoot);
+    DrawAxialCollider(col, go, ctx);
 }
 
 void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, ctx.projectRoot);
-    property::AssetPathField("Mesh Path", col.meshPath, ".fbx,.fzmodel,.obj,.gltf,.glb", ctx.projectRoot);
-    property::DragInt("Mesh Index", &col.meshIndex, 1.0f, 0, 1024);
-    property::Checkbox("Use Transform Scale", &col.useTransformScale);
+    DrawColliderFields(col, go, ctx);
     const auto rebuild = [&](const char* source) {
         OpArgs args;
         args.Set("node", go.instanceId);
@@ -158,9 +159,9 @@ void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, 
     SyncColliderPreview(go, col);
 }
 
-void DrawTerrainCollider(scene::TerrainColliderComponent& col, scene::GameObject& go, const std::string& projectRoot)
+void DrawTerrainCollider(scene::TerrainColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, projectRoot);
+    DrawColliderFields(col, go, ctx);
     if (!go.GetComponent<scene::TerrainComponent>()) {
         ImGui::TextColored({ 1.0f, 0.6f, 0.2f, 1.0f }, "TerrainComponent が同じ GO に必要です");
     }
@@ -169,10 +170,7 @@ void DrawTerrainCollider(scene::TerrainColliderComponent& col, scene::GameObject
 
 void DrawConvexHullCollider(scene::ConvexHullColliderComponent& col, scene::GameObject& go, EditorContext& ctx)
 {
-    DrawColliderCommon(col, go, ctx.projectRoot);
-    property::AssetPathField("Mesh Path", col.meshPath, ".fbx,.fzmodel,.obj,.gltf,.glb", ctx.projectRoot);
-    property::DragInt("Mesh Index", &col.meshIndex, 1.0f, 0, 1024);
-    property::Checkbox("Use Transform Scale", &col.useTransformScale);
+    DrawColliderFields(col, go, ctx);
     const auto rebuild = [&](const char* source) {
         OpArgs args;
         args.Set("node", go.instanceId);
@@ -374,27 +372,27 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
 {
     DrawComponentSection<scene::AabbColliderComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "AABB Collider",
         [go](scene::AabbColliderComponent& col, EditorContext& ctx2) {
-            DrawAabbCollider(col, *go, ctx2.projectRoot);
+            DrawAabbCollider(col, *go, ctx2);
         });
 
     DrawComponentSection<scene::BoxColliderComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Box Collider",
         [go](scene::BoxColliderComponent& col, EditorContext& ctx2) {
-            DrawBoxCollider(col, *go, ctx2.projectRoot);
+            DrawBoxCollider(col, *go, ctx2);
         });
 
     DrawComponentSection<scene::SphereColliderComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Sphere Collider",
         [go](scene::SphereColliderComponent& col, EditorContext& ctx2) {
-            DrawSphereCollider(col, *go, ctx2.projectRoot);
+            DrawSphereCollider(col, *go, ctx2);
         });
 
     DrawComponentSection<scene::CapsuleColliderComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Capsule Collider",
         [go](scene::CapsuleColliderComponent& col, EditorContext& ctx2) {
-            DrawCapsuleCollider(col, *go, ctx2.projectRoot);
+            DrawCapsuleCollider(col, *go, ctx2);
         });
 
     DrawComponentSection<scene::CylinderColliderComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Cylinder Collider",
         [go](scene::CylinderColliderComponent& col, EditorContext& ctx2) {
-            DrawCylinderCollider(col, *go, ctx2.projectRoot);
+            DrawCylinderCollider(col, *go, ctx2);
         });
 
     DrawComponentSectionCustom<scene::MeshColliderComponent, MeshColliderValue>(
@@ -415,7 +413,7 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
 
     DrawComponentSection<scene::TerrainColliderComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Terrain Collider",
         [go](scene::TerrainColliderComponent& col, EditorContext& ctx2) {
-            DrawTerrainCollider(col, *go, ctx2.projectRoot);
+            DrawTerrainCollider(col, *go, ctx2);
         });
 
     DrawComponentSection<scene::RigidBodyComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Rigid Body",
@@ -508,9 +506,9 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
         });
 
     DrawComponentSection<scene::VolumeComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Volume",
-        [](scene::VolumeComponent& volume, EditorContext&) {
+        [](scene::VolumeComponent& volume, EditorContext& editorContext) {
             // 列挙は廃止した Buoyancy (= 2) の枠を空けたままなので、整数をそのまま
-            // Combo の添字に使えない。並びと型を 1 対 1 の表で持つ。
+            // Combo の添字に使えない。並びと型を 1 対 1 の表で持ち、Type の行だけ自分で描く。
             static constexpr const char* kVolumeNames[] = {
                 "Gravity", "Vortex", "Explosion", "Time Dilation", "Magnetic"
             };
@@ -532,37 +530,34 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
                 volume.type = kVolumeTypes[std::clamp(typeIdx, 0, kVolumeTypeCount - 1)];
             }
 
-            widgets::DragVec3("Gravity", volume.gravity, 0.05f);
-            widgets::DragVec3("Magnetic Field", volume.magneticField, 0.05f);
-            property::DragFloat("Swirl", &volume.swirlStrength, 0.05f, 0.0f, 1000.0f);
-            property::DragFloat("Inward", &volume.inwardStrength, 0.05f, 0.0f, 1000.0f);
-            property::DragFloat("Lift", &volume.liftStrength, 0.05f, 0.0f, 1000.0f);
+            // 残りの項目 (Gravity から Duration まで) は Reflect() の宣言から描く。
             // Drag は撤去した。どの VolumeType も読んでいなかった死んだノブで、
             // 流れの抵抗は Rigid Body の Flow Coupling が持つ。
-            property::DragFloat("Explosion Impulse", &volume.explosionImpulse, 0.05f, 0.0f, 1000.0f);
-            property::DragFloat("Time Scale", &volume.timeScale, 0.01f, 0.0f, 10.0f);
-            property::DragFloat("Duration", &volume.duration, 0.05f, -1.0f, 1000.0f);
+            ReflectedFieldHooks hooks;
+            hooks.selfDrawnKeys = { "type" };
+            DrawReflectedFields(volume, editorContext, hooks);
         });
 
     DrawComponentSection<scene::CharacterControllerComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Character Controller",
-        [](scene::CharacterControllerComponent& cc, EditorContext&) {
+        [](scene::CharacterControllerComponent& cc, EditorContext& editorContext) {
+            // enabled の行は汎用の描画が出さないため、ここで先に描く。
             property::Checkbox("Enabled", &cc.enabled);
+
+            // Grounding Mode は変更時に isGrounded などの内部状態も更新するため、直接代入せず
+            // SetGroundingMode を通す。この 1 行だけ自分で描き、数値の項目は Reflect() の宣言から描く。
             static constexpr const char* kGroundingModeLabels[] = {
                 "Automatic", "Forced Grounded", "Forced Airborne"
             };
             int groundingMode = static_cast<int>(cc.groundingMode);
-            if (property::Combo("Grounding Mode", &groundingMode, kGroundingModeLabels, 3))
+            if (property::Combo("Grounding Mode", &groundingMode, kGroundingModeLabels, 3)) {
                 cc.SetGroundingMode(static_cast<scene::CharacterGroundingMode>(
                     std::clamp(groundingMode, 0, 2)));
-            property::DragFloat("Jump Min Air Time",        &cc.jumpMinAirTime,          0.01f, 0.0f, 2.0f);
-            property::DragFloat("Fall Vel Threshold",       &cc.fallVelThreshold,        0.1f, -50.0f, 0.0f);
-            property::DragFloat("Ground Vel Threshold",     &cc.groundVelThreshold,      0.01f, 0.0f, 5.0f);
-            property::DragFloat("Ledge Fall Threshold",     &cc.ledgeFallThreshold,      0.1f, -50.0f, 0.0f);
-            property::DragFloat("Min Ground Normal Y",      &cc.minGroundNormalY,        0.01f, 0.0f, 1.0f);
-            property::DragFloat("Ground Contact Grace",     &cc.groundContactGrace,      0.01f, 0.0f, 1.0f);
-            property::DragFloat("Jump Ground Ignore Time",  &cc.jumpGroundIgnoreTime,    0.01f, 0.0f, 1.0f);
-            property::DragFloat("Grounded Vel Snap",        &cc.groundedVelSnap,         0.01f, 0.0f, 5.0f);
-            property::DragFloat("Intentional Jump MaxTime", &cc.intentionalJumpMaxTime,  0.05f, 0.0f, 5.0f);
+            }
+            ReflectedFieldHooks hooks;
+            hooks.selfDrawnKeys = { "groundingMode" };
+            DrawReflectedFields(cc, editorContext, hooks);
+
+            // 実行時の読み取り専用の値。保存も編集もしないため宣言には含めない。
             ImGui::Spacing();
             ImGui::BeginDisabled();
             property::Checkbox("Is Grounded (runtime)", &cc.isGrounded);

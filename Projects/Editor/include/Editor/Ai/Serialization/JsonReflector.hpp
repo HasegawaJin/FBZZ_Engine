@@ -16,6 +16,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <functional>
 #include <initializer_list>
 #include <string>
@@ -666,8 +667,24 @@ private:
         if (HasFieldMin()) {
             field.Set("minimum", JsonValue(static_cast<double>(FieldMin())));
         }
+        if (HasFieldMax()) {
+            field.Set("maximum", JsonValue(static_cast<double>(FieldMax())));
+        }
         if (FieldStep() > 0.0f) {
             field.Set("step", JsonValue(static_cast<double>(FieldStep())));
+        }
+        if (!FieldUnit().empty()) {
+            field.Set("unit", JsonValue(FieldUnit()));
+        }
+        // 書式・桁数・単位のいずれかが宣言されたときだけ、Inspector が実際に使う printf 書式を載せる。
+        if (!FieldFormat().empty() || FieldDecimals() >= 0 || !FieldUnit().empty()) {
+            field.Set("format", JsonValue(NumberFormat(std::strcmp(type, "int") == 0 ? -1 : 3)));
+        }
+        // 数値を素のスライダーや色として描く宣言だけを載せる。それ以外は既定のウィジェット。
+        if (CurrentFieldHint() == FieldHint::Slider) {
+            field.Set("widget", JsonValue("slider"));
+        } else if (CurrentFieldHint() == FieldHint::Color) {
+            field.Set("widget", JsonValue("color"));
         }
         if (!FileExtensions().empty()) {
             field.Set("fileExtensions", JsonValue(FileExtensions()));

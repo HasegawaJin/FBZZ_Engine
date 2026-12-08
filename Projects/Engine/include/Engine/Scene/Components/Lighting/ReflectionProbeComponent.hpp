@@ -6,6 +6,7 @@
 /// @note 局所的に異なる反射環境が必要な場所には別のキューブマップが要る。
 #pragma once
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Graphics/Features/Pipeline/Resources/ReflectionProbeResources.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -68,22 +69,29 @@ struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuS
     void Reflect(IReflector& r)
     {
         r.Field("enabled",         enabled);
-        r.Field("cubemapPath",     cubemapPath);
+        r.Section("Cubemap (.dds)");
+        SpecField(r, "cubemapPath", cubemapPath, FieldSpec{}.Label("Cubemap Path").Files(".dds,.hdr"));
+        // 撮影の設定は手書き Inspector でも出していなかった。保存と AI バスだけが扱う。
+        const FieldSpec hidden = FieldSpec{}.VisibleIf(false);
         int captureModeValue = static_cast<int>(captureMode);
-        r.Field("captureMode",     captureModeValue);
+        SpecField(r, "captureMode", captureModeValue, hidden);
         captureMode = static_cast<ReflectionProbeCaptureMode>(captureModeValue);
         int captureResolutionValue = static_cast<int>(captureResolution);
-        r.Field("captureResolution", captureResolutionValue);
+        SpecField(r, "captureResolution", captureResolutionValue, hidden);
         captureResolution = static_cast<uint32_t>(captureResolutionValue);
-        r.Field("surfaceHeight", surfaceHeight);
-        r.Field("surfaceVerticalFov", surfaceVerticalFov);
-        r.Field("surfaceAspect", surfaceAspect);
-        r.Field("excludeParentHierarchy", excludeParentHierarchy);
-        r.Field("updateInterval",  updateInterval);
-        r.Field("influenceRadius", influenceRadius);
-        r.Field("intensity",       intensity);
-        r.Field("boxInfluence",    boxInfluence);
-        r.Field("boxExtents",      boxExtents);
+        SpecField(r, "surfaceHeight", surfaceHeight, hidden);
+        SpecField(r, "surfaceVerticalFov", surfaceVerticalFov, hidden);
+        SpecField(r, "surfaceAspect", surfaceAspect, hidden);
+        SpecField(r, "excludeParentHierarchy", excludeParentHierarchy, hidden);
+        SpecField(r, "updateInterval", updateInterval, hidden);
+        // 球の影響半径は箱の影響が無効なときだけ有効。Inspector は Box Influence の行の直後に自分で描く (並びを旧 UI に合わせるため)。
+        SpecField(r, "influenceRadius", influenceRadius,
+                  FieldSpec{}.Label("Influence Radius (m)").Step(0.1f).Range(0.0f, 500.0f).VisibleIf(!boxInfluence));
+        r.Section("Influence");
+        SpecField(r, "intensity", intensity, FieldSpec{}.Label("Intensity").Step(0.01f).Range(0.0f, 8.0f));
+        SpecField(r, "boxInfluence", boxInfluence, FieldSpec{}.Label("Box Influence"));
+        SpecField(r, "boxExtents", boxExtents,
+                  FieldSpec{}.Label("Box Extents (m)").Step(0.05f).Range(0.0f, 1000.0f).VisibleIf(boxInfluence));
     }
 };
 
