@@ -62,8 +62,13 @@ struct ScriptRagdollProxy {
                 float radius) const;
     /// @note ワールド空間の角速度を加算する [rad/s]。並進速度は変更しない。
     FBZZ_ENGINE_API void PushAngular(const math::Vector3& angularVelocity) const;
+    /// @brief 原点からの距離に応じて角速度を加算する。
+    /// @param[in] origin 影響の中心。
+    /// @param[in] angularVelocity 加算する角速度 [rad/s]。
+    /// @param[in] radius 影響が及ぶ半径 [m]。
     FBZZ_ENGINE_API void PushAngularAt(const math::Vector3& origin, const math::Vector3& angularVelocity, float radius) const;
 
+    /// @brief ラグドールが有効に動作中か返す。
     [[nodiscard]] FBZZ_ENGINE_API bool  IsActive() const;
     /// @note 筋力で支えている最中か。押されて崩れた瞬間に false へ落ちる。
     [[nodiscard]] FBZZ_ENGINE_API bool  IsStanding() const;
@@ -98,7 +103,12 @@ struct ScriptRagdollProxy {
 
     /// @note 落とし始める骨と、そこから何段まで落とすか (0 で葉まで)。
     FBZZ_ENGINE_API void SetRoot(const char* rootBoneName, int maxDepth = 0) const;
+    /// @brief ラグドールの重力の大きさを設定する。
+    /// @param[in] gravity 重力加速度 [m/s^2]。
     FBZZ_ENGINE_API void SetGravity(float gravity) const;
+    /// @brief アニメーションと物理の切り替えのブレンド時間を設定する。
+    /// @param[in] blendIn 物理へ移るブレンド時間 [s]。
+    /// @param[in] blendOut アニメーションへ戻るブレンド時間 [s]。
     FBZZ_ENGINE_API void SetBlend(float blendIn, float blendOut) const;
 
     /// @note サーボの効き方。**どれもプロファイルが与えた値への «倍率»** で、1 が既定。
@@ -116,13 +126,27 @@ struct ScriptRagdollProxy {
     FBZZ_ENGINE_API void SetCollapse(float distance) const;
     /// @note 根位置・骨長を保持し、目標からの変位[m]・回転[度]を制限する。他の設定は変更しない。
     FBZZ_ENGINE_API void SetStandingGuard(bool enabled, float maxDistance, float maxDegrees) const;
+    /// @brief ラグドールのプロファイルを切り替える。
+    /// @param[in] profile 使うプロファイル。
     FBZZ_ENGINE_API void SetProfile(ScriptRagdollProfile profile) const;
+    /// @brief ラグドール化から除外する枝を設定する。
+    /// @param[in] rootBoneNames 除外する枝の根のボーン名。
     FBZZ_ENGINE_API void SetExcludedBranches(const std::vector<std::string>& rootBoneNames) const;
     /// @note 自重比の支持倍率、たわみ[m]、傾き[度]。
     FBZZ_ENGINE_API void SetRootAnchor(float scale, float sag, float tiltDegrees) const;
+    /// @brief 接触の対象を設定する。
+    /// @param[in] world 世界の静的な形状と接触するか。
+    /// @param[in] dynamic 動的な剛体と接触するか。
+    /// @param[in] self 自己接触するか。
+    /// @param[in] whileActive 有効に動作している間も接触するか。
     FBZZ_ENGINE_API void SetContacts(bool world, bool dynamic, bool self, bool whileActive) const;
+    /// @brief 接地用の平面を設定する。
+    /// @param[in] enabled true なら平面を使う。
+    /// @param[in] offset 平面の高さの補正 [m]。
     FBZZ_ENGINE_API void SetGroundPlane(bool enabled, float offset = 0.0f) const;
 
+    /// @brief ラグドールを有効・無効にする。
+    /// @param[in] enabled true なら有効にする。
     FBZZ_ENGINE_API void SetEnabled(bool enabled) const;
 };
 

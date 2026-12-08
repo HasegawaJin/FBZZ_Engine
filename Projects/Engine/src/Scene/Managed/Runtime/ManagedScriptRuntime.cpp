@@ -94,12 +94,14 @@ void ManagedScriptRuntime::RetireObject(Scene& scene, EntityID entity)
 bool ManagedScriptRuntime::Initialize(const std::filesystem::path& hostDirectory)
 {
     m_impl->loader.collectionPending = false;
+    // メインスレッド専用。すでにホストの入口があれば初期化済みとして戻る。
     if (std::this_thread::get_id() != m_impl->loader.mainThread) {
         return false;
     }
     if (m_impl->loader.dispatch) {
         return true;
     }
+    // ホストの runtimeconfig とアセンブリの存在を確かめる。
     const auto runtimeConfig = hostDirectory / L"Fbzz.ManagedHost.runtimeconfig.json";
     const auto hostAssembly = hostDirectory / L"Fbzz.ManagedHost.dll";
     std::error_code error;
@@ -107,6 +109,7 @@ bool ManagedScriptRuntime::Initialize(const std::filesystem::path& hostDirectory
         m_impl->diagnostic = "Managed Host DLL/runtimeconfig was not found in " + hostDirectory.generic_string();
         return false;
     }
+    // .NET の hostfxr を探して読み込み、ランタイムを初期化して、アセンブリを読む関数 (delegate) を得る。
     size_t pathLength = 0;
     get_hostfxr_path(nullptr, &pathLength, nullptr);
     if (!pathLength) {
@@ -149,6 +152,7 @@ bool ManagedScriptRuntime::Initialize(const std::filesystem::path& hostDirectory
         m_impl->diagnostic = "hostfxr could not acquire the assembly loading delegate.";
         return false;
     }
+    // マネージドホストの Dispatch の入口を読み込む。
     const auto loadAssembly = std::bit_cast<load_assembly_and_get_function_pointer_fn>(delegate);
     void* entry = nullptr;
     const int loaded = loadAssembly(hostAssembly.c_str(), L"Fbzz.ManagedHost.EntryPoint, Fbzz.ManagedHost",
@@ -158,6 +162,7 @@ bool ManagedScriptRuntime::Initialize(const std::filesystem::path& hostDirectory
         return false;
     }
     m_impl->loader.dispatch = std::bit_cast<ManagedBridgeDispatch>(entry);
+    // 最初の呼び出しで、ブリッジのスキーマのハッシュと構造体の大きさ、ネイティブ側の入口を渡して整合を確かめる。合わなければ入口を捨てて失敗にする。
     ManagedBridgeRequest request;
     request.generation = kManagedBridgeSchemaHash;
     request.integer = std::bit_cast<int64_t>(&ManagedScriptRuntime::NativeDispatch);

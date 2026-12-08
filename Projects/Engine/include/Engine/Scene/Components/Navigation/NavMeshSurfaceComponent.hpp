@@ -63,12 +63,23 @@ struct OffMeshConnection {
 
 class NavMesh {
 public:
+    /// @brief ナビメッシュのポリゴン列を設定する。
+    /// @param[in] polygons 設定するポリゴン。
     FBZZ_ENGINE_API void SetPolygons(std::vector<NavMeshPolygon> polygons);
+    /// @brief オフメッシュリンクを設定する。
+    /// @param[in] links 設定するリンク。
     FBZZ_ENGINE_API void SetOffMeshLinks(std::vector<OffMeshConnection> links);
+    /// @brief ポリゴンのエリア種別を設定する。
+    /// @param[in] polygonIndex ポリゴンの添字。
+    /// @param[in] areaType エリア種別。
     void SetAreaType(size_t polygonIndex, int areaType) { m_polygons[polygonIndex].areaType = areaType; }
 
+    /// @brief ポリゴン列を返す。
     const std::vector<NavMeshPolygon>& Polygons() const { return m_polygons; }
+    /// @brief オフメッシュリンクを返す。
     const std::vector<OffMeshConnection>& OffMeshLinks() const { return m_offMeshLinks; }
+    /// @brief ポリゴンから出るオフメッシュリンクの添字を返す。
+    /// @param[in] polygonIndex ポリゴンの添字。
     std::span<const size_t> OffMeshLinksFrom(size_t polygonIndex) const
     {
         if (m_linksByPolygon.empty()) {
@@ -76,6 +87,7 @@ public:
         }
         return m_linksByPolygon[polygonIndex];
     }
+    /// @brief ポリゴンを 1 つ以上持つか返す。
     bool IsValid() const { return !m_polygons.empty(); }
 
     /// @note XZ 内包を優先し、同条件なら元のポリゴン順で選ぶ。
@@ -98,6 +110,11 @@ private:
         float DistanceSqXZ(const math::Vector3& pos) const;
     };
 
+    /// @brief ポリゴン範囲を束ねるノードを再帰的に作る。
+    /// @param[in,out] leaves 葉の配列。
+    /// @param[in] begin 範囲の先頭。
+    /// @param[in] end 範囲の末尾の次。
+    /// @return 作ったノードの添字。
     FBZZ_ENGINE_API size_t BuildPolygonNode(std::vector<PolygonNode>& leaves, size_t begin, size_t end);
 
     std::vector<NavMeshPolygon> m_polygons; ///< ベイク済みの歩行可能ポリゴンを所有する配列。
@@ -138,6 +155,7 @@ struct NavMeshBakeDebugGrid {
     std::vector<uint8_t> cells; ///< NavMeshBakeCell を uint8_t で保持。size = columns * rows
     std::vector<float>   cornerHeights; ///< 格子の角の高さ。size = (columns + 1) * (rows + 1)。面が無い角は -1e30f。
 
+    /// @brief 格子の大きさとセルが有効か返す。
     bool IsValid() const { return columns > 0 && rows > 0 && !cells.empty(); }
 
     NavMeshBakeCell CellAt(int x, int z) const

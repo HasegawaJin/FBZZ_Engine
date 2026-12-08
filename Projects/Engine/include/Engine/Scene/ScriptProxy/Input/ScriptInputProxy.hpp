@@ -18,8 +18,14 @@ class Script;
 struct ScriptInputProxy {
     Script* script = nullptr; ///< 入力操作で実行スコープを照合する、非所有の Script 参照。
 
+    /// @brief キーが押されている間 true を返す。
+    /// @param[in] key 対象のキー。
     FBZZ_ENGINE_API bool GetKey(input::KeyCode key) const;
+    /// @brief キーが押されたフレームだけ true を返す。
+    /// @param[in] key 対象のキー。
     FBZZ_ENGINE_API bool GetKeyDown(input::KeyCode key) const;
+    /// @brief キーが離されたフレームだけ true を返す。
+    /// @param[in] key 対象のキー。
     FBZZ_ENGINE_API bool GetKeyUp(input::KeyCode key) const;
 
 
@@ -27,6 +33,8 @@ struct ScriptInputProxy {
     /// @param[in] pad -1 は「接続中の最初のパッド」を意味する。
     FBZZ_ENGINE_API void SetVibration(float lowFrequency, float highFrequency,
                       float durationSeconds, int pad = -1) const;
+    /// @brief パッドの振動を止める。
+    /// @param[in] pad パッドの番号。負なら全パッド。
     FBZZ_ENGINE_API void StopVibration(int pad = -1) const;
 };
 

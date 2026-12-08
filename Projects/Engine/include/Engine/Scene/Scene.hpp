@@ -81,17 +81,26 @@ public:
 
     /// @brief 空の Scene を作る。
     FBZZ_ENGINE_API Scene();
+    /// @brief Scene を破棄し、所有する GameObject とコンポーネントを解放する。
     /// @note Component が個体ごとに確保した GPU リソースは ResourceManager 側の実体のため、Component 破棄だけでは返らない。畳むときに必ず返す口をここに置く。
     FBZZ_ENGINE_API ~Scene();
+    /// @brief コピーは禁止する。個体と ID の所有が一意でなくなるため。
     Scene(const Scene&) = delete;
     Scene& operator=(const Scene&) = delete;
+    /// @brief 別の Scene の所有物を引き取る。
+    /// @param[in,out] other 移動元。移動後は空の Scene として扱う。
     /// @pre 移動元と移動先で個体破棄コールバックを実行していないこと。
     FBZZ_ENGINE_API Scene(Scene&& other) noexcept;
+    /// @brief 別の Scene の所有物を引き取り、現在の内容を捨てる。
+    /// @param[in,out] other 移動元。移動後は空の Scene として扱う。
+    /// @return 自身への参照。
     /// @pre 移動元と移動先で個体破棄コールバックを実行していないこと。
     FBZZ_ENGINE_API Scene& operator=(Scene&& other) noexcept;
 
+    /// @brief Scene の作り直しを識別する世代番号を返す。
     /// @note 保存しない寿命識別値。Clear / 移動代入で更新し、再利用された EntityID と区別する。
     [[nodiscard]] uint64_t GetRenderSceneGeneration() const { return m_renderSceneGeneration; }
+    /// @brief 階層の変更ごとに進む版番号を返す。
     /// @note Scene 世代と組にして、ルート順・親子関係・生成物表示の索引を失効させる。
     [[nodiscard]] uint64_t GetHierarchyRevision() const { return m_hierarchyRevision; }
     /// @brief 描画側へ渡す実行時状態 (後処理の上書き・診断描画・静的な影の変更番号)。常に有効で、移動後も null にならない。
@@ -99,37 +108,55 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API SceneRenderState& RenderState();
     /// @brief 描画側へ渡す実行時状態 (const 版)。
     [[nodiscard]] FBZZ_ENGINE_API const SceneRenderState& RenderState() const;
+    /// @brief 描画資源を管理するホストの ResourceManager を接続する。
+    /// @param[in] resources 接続する資源管理。nullptr なら切断する。
     /// @note ホストの実行資源を寿命 ID で借用する。保存・個体複製の対象外で、Clear 後も同じホストへ接続する。
     FBZZ_ENGINE_API void SetResourceManager(renderer::ResourceManager* resources);
     /// @brief SetResourceManager で接続されたホストの資源管理を返す。
     /// @return 未接続、または所有者が終了していれば nullptr。
     [[nodiscard]] FBZZ_ENGINE_API renderer::ResourceManager* GetResourceManager() const;
+    /// @brief 実行の待機化を切り替える。
+    /// @param[in] parked true で待機化する。
     /// @note 待機化は制作時の active/enabled やキャッシュ済みランタイム個体を保ち、所有するイベントの配送を中断する。
     void SetExecutionParked(bool parked) { m_executionParked = parked; }
     /// @brief 実行が待機化されているか。
     [[nodiscard]] bool IsExecutionParked() const { return m_executionParked; }
 
+    /// @brief GameObject を 1 つ作成する。
+    /// @param[in] name 個体名。
     /// @return EntityID の数値表現限界なら nullptr。既存の割り当て状態は変更しない。
     /// @see Docs/design/scene-capacity.md
     [[nodiscard]] FBZZ_ENGINE_API GameObject* TryCreateGameObject(const std::string& name = "GameObject");
 
+    /// @brief GameObject を 1 つ作成する。失敗を許さない呼び出し向け。
+    /// @param[in] name 個体名。
+    /// @return 作成した GameObject への参照。
     /// @pre EntityID の数値表現内で作成できること。
     /// @note 外部入力や実行中の生成には TryCreateGameObject を使う。
     FBZZ_ENGINE_API GameObject& CreateGameObject(const std::string& name = "GameObject");
 
     /// @brief 作成できる GameObject の残り数。EntityID の数値表現限界までの余裕。
     [[nodiscard]] FBZZ_ENGINE_API size_t RemainingEntityCapacity() const;
+    /// @brief 添字領域の長さ (削除済みスロットを含む) を返す。
     /// @note 削除済みを含む index 領域の実際の長さ。Entity index を添字にする作業領域へ使う。
     [[nodiscard]] size_t EntitySlotCount() const { return m_nextIndex; }
+    /// @brief 指定数の GameObject を作成できるか確認する。
+    /// @param[in] count 作成したい個数。
+    /// @return 作成できるなら true。
     /// @note 単一スレッドでの事前確認。枠を予約しないため、生成前の別処理による消費は防がない。
     [[nodiscard]] FBZZ_ENGINE_API bool CanCreateGameObjects(size_t count = 1) const;
 
+    /// @brief 名前が一致する GameObject を返す。
+    /// @param[in] name 検索する名前。
+    /// @return 無ければ nullptr。
     /// @note ここは参照解決 (保存・プレハブ・エディター) 用で、無効な GameObject も返す。ゲームスクリプトは ScriptSceneProxy の Find 系 (既定で有効な物だけ) を使う。
     FBZZ_ENGINE_API GameObject*              Find(const std::string& name)     const;
     /// @brief GUID が一致する GameObject を返す。
     /// @param[in] guid 検索する GUID。
     /// @return 無ければ nullptr。
     FBZZ_ENGINE_API GameObject*              FindByGuid(const std::string& guid) const;
+    /// @brief コンポーネント T を持つ GameObject をすべて返す。
+    /// @tparam T 検索するコンポーネント型。
     template<typename T>
     std::vector<GameObject*> FindObjectsOfType()               const;
 
@@ -141,13 +168,22 @@ public:
     /// @brief 生存している GameObject の数。
     size_t GameObjectCount() const { return m_gameObjectCount; }
 
+    /// @brief GameObject を子孫ごと破棄する。
+    /// @param[in] id 破棄する個体。
+    /// @return 破棄できたら true。
     /// @note 保存・Undo のフラット順を維持する階層操作。
     FBZZ_ENGINE_API bool DestroyGameObject(EntityID id);
+    /// @brief 複数の GameObject をまとめて破棄する。
+    /// @param[in] ids 破棄する個体の ID。
     /// @note 入力順に子孫から退役し、所有配列は一度だけ整理する。失効 ID と重複 ID は無視する。
     /// @note コールバックが Scene 世代を変えた場合は旧要求の続きを実行しない。
     FBZZ_ENGINE_API void DestroyGameObjects(std::span<const EntityID> ids);
+    /// @brief 指定集合だけで破棄が完結するか事前に確認する。
+    /// @param[in] ids 所有集合に含まれる個体の ID。
     /// @note 無効になった ID は無視する。残っている子はすべて指定の所有集合に含まれていること。
     [[nodiscard]] FBZZ_ENGINE_API bool CanDestroyOwnedGameObjects(std::span<const EntityID> ids) const;
+    /// @brief 指定集合の個体を所有する子ごと破棄する。
+    /// @param[in] ids 所有集合に含まれる個体の ID。
     /// @note 所有する子を親より先に退役させる。破棄コールバックで付いたものも含め、所有外の子孫は拒否する。
     /// @return false のときも所有外の個体はすべて保持される。コールバックで一部の所有する子が退役済みの場合がある。
     [[nodiscard]] FBZZ_ENGINE_API bool DestroyOwnedGameObjects(std::span<const EntityID> ids);
@@ -163,6 +199,7 @@ public:
     /// @note シリアライザ (保存 / Undo スナップショット / Play 復元) は flat 順で SetParent を再生して子リストを再構築するため、flat 順の兄弟順序が正本になる。
     FBZZ_ENGINE_API bool SyncSiblingFlatOrder(EntityID id);
 
+    /// @brief コンポーネント Ts をすべて持つ個体の走査ビューを作る。
     template<typename... Ts>
     SceneView<Ts...> View();
 
@@ -170,16 +207,20 @@ public:
     /// @param[in] id 確認する EntityID。
     FBZZ_ENGINE_API bool IsValid(EntityID id) const;
 
+    /// @brief 予約済みの破棄を進め、時間が来た個体を破棄する。
+    /// @param[in] dt 経過時間 [s]。
     /// @note フレーム末尾で呼び、走査中の Component 参照を無効化しない。
     FBZZ_ENGINE_API void FlushDestroyQueue(float dt);
 
     /// @brief 全 GameObject とコンポーネントを破棄し、Scene を空に戻す。環境設定も既定値へ戻す。
     FBZZ_ENGINE_API void Clear();
 
+    /// @brief シーン全体の環境設定を返す。
     /// @note SceneSerializer の [environment] に保存する。同一フレーム内の変更は InvalidateFlowFrame が必要。
     [[nodiscard]] SceneEnvironment&       Environment()       { return m_environment; }
     [[nodiscard]] const SceneEnvironment& Environment() const { return m_environment; }
 
+    /// @brief このフレームの流れ場を返す。必要なら再収集する。
     /// @note スケジューラを回さない preview でも使えるよう、古いフレームは遅延収集する。
     [[nodiscard]] FBZZ_ENGINE_API FlowFieldFrame& FlowFrame();
     /// @brief 流れ場フレームを失効させ、次の FlowFrame で再収集させる。
@@ -188,15 +229,22 @@ public:
     /// @name GameObject と SceneView のテンプレート用内部 API
     /// @{
 
+    /// @brief id にコンポーネントを追加する。
+    /// @param[in] id 追加先の個体。
+    /// @param[in] component 追加する値。
+    /// @return 追加したコンポーネントへの参照。
     /// @note 追加は既存コンポーネントのアドレスを保つ。Entity の走査用 span は追加で失効し得る。
     template<typename T> T&   AddComponent(EntityID id, T component);
     /// @brief id の T コンポーネントを返す。
+    /// @param[in] id 対象の個体。
     /// @return 無ければ nullptr。
     template<typename T> T*   GetComponent(EntityID id);
     /// @return コンポーネントの追加時に割り当てた寿命 ID。コンポーネントが存在しないか、Entity が失効していれば 0。
     template<typename T> [[nodiscard]] uint64_t GetComponentLifetime(EntityID id) const { return GetArray<T>().GetLifetime(id); }
     /// @brief id が T コンポーネントを持つか。
     template<typename T> bool HasComponent(EntityID id) const;
+    /// @brief id の T コンポーネントを除去する。
+    /// @param[in] id 対象の個体。
     /// @note 未存在の Component と失効・無効な Entity の除去は何も変更しない。
     template<typename T> void RemoveComponent(EntityID id);
     /// @brief T コンポーネントを全て返す。
@@ -205,6 +253,8 @@ public:
     template<typename T> std::vector<const T*> GetComponents() const;
 
     /// @brief コンポーネントを受動的に複製する。スクリプトの実体化は複製対象の階層が揃うまで遅らせる。
+    /// @param[in] src 複製元の個体。
+    /// @param[in] dst 複製先の個体。
     FBZZ_ENGINE_API void DuplicateComponentsPassive(EntityID src, EntityID dst);
     /// @brief 別 Scene 上の src から dst へ全 Component をコピーする (Prefab / Clipboard 用)。
     /// @note Prefab は一時 Scene に通常ロードしてから現在の Scene へ追加するため、Scene 内複製だけでは全 Component 対応を共有できない。
@@ -216,11 +266,16 @@ public:
     /// @brief すべての参照を付け替えた後、マネージド参照を解決し、スクリプトのコールバックを実行する。
     FBZZ_ENGINE_API void FinalizePassiveCopiedScripts(std::span<const EntityID> owners);
 
+    /// @brief コンポーネント T を持つ個体の ID 列を返す。
+    /// @tparam T 対象のコンポーネント型。
     template<typename T>
     std::span<const EntityID> GetEntities() const;
 
     /// @pre コールバック中にコンポーネントを追加・削除したり、Clear を呼び出したりしないこと。
     /// @note 同じ添字の EntityID とコンポーネントを、チャンクごとの連続した span で渡す。
+    /// @brief コンポーネント T をチャンクごとに走査する。
+    /// @tparam T 対象のコンポーネント型。
+    /// @param[in] callback チャンクごとに呼ぶ関数。
     template<typename T, typename Fn>
     void ForEachComponentChunk(Fn&& callback) { GetArray<T>().ForEachChunk(std::forward<Fn>(callback)); }
     template<typename T, typename Fn>
@@ -229,14 +284,14 @@ public:
     /// @brief id に対応する GameObject を返す。
     /// @return 無ければ nullptr。
     FBZZ_ENGINE_API GameObject* GetGameObject(EntityID id) const;
+    /// @brief 個体 ID 列を Scene の並び順に整える。
+    /// @param[in,out] entities 並べ替える ID 列。
     /// @note GameObjects と同じ相対順に並べ、重複は保持する。失効 ID は末尾へ index・generation 順に置く。
     /// @pre 並べ替え中に Scene の生成・破棄・所有順の変更を行わないこと。
     FBZZ_ENGINE_API void SortEntitiesBySceneOrder(std::span<EntityID> entities) const;
+    /// @brief 描画候補の取得対象を表す。
     enum class RendererEntitySet : uint8_t { GEOMETRY, SKINNED, GEOMETRY_AND_TERRAIN };
-    /// @brief Scene 順の不変の描画候補を取得する。同じ所属と順序を共有する照会では配列を再利用する。
-    /// @param[in] set 取得するレンダラーの種類。無効な種類は空の所有参照を返す。
-    /// @note 描画候補は非アクティブ・無効の Renderer を含む。呼び出し後に Scene が変わっても取得済み ID 列は有効。
-    /// @pre 取得中に Component の所属や Scene の所有順を別スレッドから変更しないこと。
+    /// @brief 描画登録 1 件分の個体とコンポーネント格納位置。
     struct RegisteredMeshRenderer {
         EntityID entity; ///< この描画登録を持つ個体。
         uint32_t meshIndex = UINT32_MAX; ///< 静的メッシュコンポーネントの格納位置。
@@ -248,6 +303,10 @@ public:
     /// @brief 現在のコンポーネント配置に対応する描画登録を Scene の順で返す。
     [[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const std::vector<RegisteredMeshRenderer>> AcquireMeshRegistrations() const;
 
+    /// @brief Scene 順の不変の描画候補を取得する。同じ所属と順序を共有する照会では配列を再利用する。
+    /// @param[in] set 取得するレンダラーの種類。無効な種類は空の所有参照を返す。
+    /// @note 描画候補は非アクティブ・無効の Renderer を含む。呼び出し後に Scene が変わっても取得済み ID 列は有効。
+    /// @pre 取得中に Component の所属や Scene の所有順を別スレッドから変更しないこと。
     [[nodiscard]] FBZZ_ENGINE_API std::shared_ptr<const std::vector<EntityID>> AcquireRendererCandidates(
         RendererEntitySet set = RendererEntitySet::GEOMETRY) const;
     /// @}
@@ -285,9 +344,19 @@ private:
 
     FBZZ_ENGINE_API EntityID TryAllocateEntity();
     FBZZ_ENGINE_API bool     DestroyImmediate(EntityID id, const std::vector<EntityID>* ownership = nullptr);
+    /// @brief 予約済みの個体をまとめて破棄する。
+    /// @param[in] pending 破棄する個体の ID。
+    /// @param[in] ownership 所有集合。指定時は所有外の子孫を拒否する。
+    /// @return 破棄できたら true。
     bool DestroyBatch(std::span<const EntityID> pending, const std::vector<EntityID>* ownership = nullptr);
+    /// @brief 個体の子がすべて所有集合に含まれるか確認する。
+    /// @param[in] object 確認する個体。
+    /// @param[in] owned 所有集合。
     bool OwnedChildrenMatch(const GameObject& object, std::span<const EntityID> owned) const;
+    /// @brief 所有集合だけで破棄が完結するか確認する。
+    /// @param[in] owned 所有集合。
     bool ValidateOwnedDestruction(std::span<const EntityID> owned) const;
+    /// @brief Clear の前に全個体の破棄コールバックを呼ぶ。
     void InvokeClearDestroyScripts();
     /// @note 生存個体の相対順を保って空位置を詰め、所有位置を更新する。
     /// @see Docs/design/ecs-bulk-processing.md

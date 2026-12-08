@@ -208,11 +208,13 @@ bool DestinationAccepts(Scene& destination, const std::vector<ForestObject>& obj
 bool ValidateDocument(toml::table& document,
     std::vector<ForestObject>& objects, std::string& error)
 {
+    // 文書に gameobjects 配列があることを確かめる。
     auto* entries = document["gameobjects"].as_array();
     if (!entries || entries->empty()) {
         error = "Forest requires a nonempty gameobjects array.";
         return false;
     }
+    // 各オブジェクトの形と保存済み ID を検証し、ID・名前・親 ID を objects へ集める。
     std::unordered_map<std::string, size_t> ids;
     objects.reserve(entries->size());
     for (const auto& entry : *entries) {
@@ -260,6 +262,8 @@ bool ValidateDocument(toml::table& document,
         objects.push_back({*id, name, (*table)["parentInstanceId"].value_or(std::string{})});
     }
 
+    // 親を ID で引いて親の添字を求め、保存形式の parent (名前) と parentInstanceId を揃える。
+    // 名前だけで親を指す旧形式は読まず、移行を促して拒否する。
     std::vector<size_t> parents(objects.size(), objects.size());
     for (size_t index = 0; index < objects.size(); ++index) {
         auto& object = objects[index];
@@ -282,6 +286,7 @@ bool ValidateDocument(toml::table& document,
         }
         table->insert_or_assign("parentInstanceId", object.parent);
     }
+    // 親をたどって循環を検出する。印は 0 が未訪問、1 が探索中、2 が確認済みで、探索中の印へ戻れば循環。
     std::vector<uint8_t> marks(objects.size());
     for (size_t start = 0; start < objects.size(); ++start) {
         std::vector<size_t> path;

@@ -174,6 +174,8 @@ bool IsWaterPointExcluded(
 
 void PrepareWaterExclusionSnapshots(Scene& scene)
 {
+    // 除外ボックスの元になるコンポーネントを集める。無効な個体は診断だけ残して飛ばす。
+    // signature は設定と姿勢のハッシュで、変化の検出と同一内容の共有に使う。
     std::vector<ExclusionSource> sources;
     sources.reserve(scene.GetEntities<WaterExclusionComponent>().size());
     for (const EntityID sourceID : scene.GetEntities<WaterExclusionComponent>()) {
@@ -210,6 +212,7 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
                 && math::IsFinite(source.box.inverseWorldRotation)
                 && math::IsFinite(source.box.halfExtent);
         }
+        // 全水面を除外しないときは、対象にする水面の持ち主を解決する。
         if (!component->excludeAll) {
             ResolveSourceWaterOwners(scene, *component, source);
         }
@@ -220,6 +223,7 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
         sources.push_back(std::move(source));
     }
 
+    // 水面ごとの除外は、同じゾーンを束ねる持ち主 (zoneOwner、無ければ自身) 単位で決める。重複する持ち主は 1 度だけ数える。
     std::vector<EntityID> ownerIDs;
     ownerIDs.reserve(scene.GetEntities<WaterComponent>().size());
     std::unordered_set<std::uint64_t> seenOwners;
@@ -234,6 +238,8 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
         }
     }
 
+    // 持ち主ごとに、適用される除外ボックスから snapshot を作る。
+    // 前回と同じ signature なら作り直さず、同じ内容は signature で snapshot を共有する。
     std::unordered_map<std::uint64_t, std::shared_ptr<const WaterExclusionSnapshot>> snapshotsBySignature;
     snapshotsBySignature.reserve(ownerIDs.size());
     for (const EntityID ownerID : ownerIDs) {
@@ -288,6 +294,7 @@ void PrepareWaterExclusionSnapshots(Scene& scene)
         owner->exclusionSnapshotAttempted = true;
     }
 
+    // 持ち主以外の水面へ、持ち主の snapshot を写す。
     for (const EntityID waterID : scene.GetEntities<WaterComponent>()) {
         WaterComponent* water = scene.GetComponent<WaterComponent>(waterID);
         if (!water || !water->zoneOwner.IsValid()) {

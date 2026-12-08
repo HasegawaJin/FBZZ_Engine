@@ -321,6 +321,8 @@ bool RagdollContacts::AllowsSelfContact(int a, int b) const
 void RagdollContacts::MakeContacts()
 {
     FBZZ_PROFILE_SCOPE("RagdollContacts::MakeContacts");
+    // 物理ワールドから集めた接触点を、ラグドールのボディが関わるものだけソルバー用の接触へ変換する。
+    // トリガーと、どちらもラグドールのボディでない組は除き、接触数には上限を設ける。
     for (const physics::ContactPoint& point : m_contactPoints) {
         if (point.isTrigger) {
             continue;
@@ -347,6 +349,7 @@ void RagdollContacts::MakeContacts()
         const auto& ownLink=m_rig.m_bodies[static_cast<std::size_t>(indexA>=0 ? indexA : indexB)];
         const auto* ownCollider=indexA>=0 ? point.colliderA : point.colliderB;
         const auto* otherCollider = indexA >= 0 ? point.colliderB : point.colliderA;
+        // 箱のボディに外部との接触が来たとき、箱本体と補助球の接触を整合させる。面をまたいだ補助球は、箱本体と同じ側へ押し戻す。
         const bool externalBox = !solveOther && ownLink.shape == RagdollBodyShape::BOX;
         if (externalBox && ownCollider && ownCollider != ownLink.collider.get()
             && ownCollider->GetType() == physics::ColliderType::SPHERE) {
@@ -383,6 +386,7 @@ void RagdollContacts::MakeContacts()
             }
             depth -= box.m_probeMargin;
         }
+        // 箱自身の接触は、支持面を 1 点へ潰さず各頂点の高さで貫通の深さを評価し直す。地形との接触では底面の支持位置の平均を接触点にする。
         if (externalBox && ownCollider == ownLink.collider.get()) {
             // NarrowPhase の支持面を1点へ潰さない。自身の頂点なら、各頂点の高さで貫通を評価する。
             const auto corners=static_cast<const physics::OBBCollider&>(*ownCollider).GetCorners();
@@ -422,6 +426,7 @@ void RagdollContacts::MakeContacts()
             }
         }
 
+        // 双方の材質があれば摩擦・反発を合成し、無ければ接触設定の既定値を使う。
         const bool hasMaterials = point.materialA && point.materialB;
         const float friction = hasMaterials
             ? physics::PhysicsMaterial::CombineFriction(*point.materialA, *point.materialB)
@@ -433,11 +438,13 @@ void RagdollContacts::MakeContacts()
         const float staticFriction=hasMaterials
             ? physics::PhysicsMaterial::CombineStaticFriction(*point.materialA,*point.materialB)
             : m_contactSettings.surface.staticFriction;
+        // ソルバー用の接触を作る。
         m_contacts.emplace_back();
         auto& contact=m_contacts.back();
         contact.Set(body,other,solveOther,worldPoint,normal,depth,friction,restitution);
         contact.SetStaticFriction(staticFriction);
         contact.SetContactSlop(std::min(m_contactSettings.margin,0.001f));
+        // 前フレームの接触を、近い点どうしで対応付けて摩擦の状態を引き継ぐ。形状や剛体が破棄されていれば対応付けない。
         CachedContact cached;
         cached.a=indexA>=0 ? point.colliderA : point.colliderB;
         cached.b=indexA>=0 ? point.colliderB : point.colliderA;

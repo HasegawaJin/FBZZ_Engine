@@ -674,6 +674,7 @@ math::Vector3 ZoneSourceWorldPoint(const WaterSplinePoint& point, const Transfor
 
 void PrepareWaterZoneSnapshots(Scene& scene)
 {
+    // 前フレームのゾーン割り当てをすべて消し、ゾーンごとに引き直せるようにする。
     for (const EntityID waterID : scene.GetEntities<WaterComponent>()) {
         if (WaterComponent* water = scene.GetComponent<WaterComponent>(waterID)) {
             water->zoneSnapshot.reset();
@@ -682,6 +683,8 @@ void PrepareWaterZoneSnapshots(Scene& scene)
         }
     }
 
+    // ゾーンごとに、メンバーの検証 → スナップショットの作成 (入力が変わったときだけ) → メンバーへの割り当てを行う。
+    // claimed は、すでに別のゾーンのメンバーになった Water を記録し、二重所属を防ぐ。
     std::unordered_map<std::uint64_t, EntityID> claimed;
     for (const EntityID zoneID : scene.GetEntities<WaterZoneComponent>()) {
         WaterZoneComponent* zone = scene.GetComponent<WaterZoneComponent>(zoneID);
@@ -690,6 +693,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
         if (!zone) {
             continue;
         }
+        // 有効なゾーンの持ち主は、水面を自身で選ぶ側として印を付ける。無効なゾーンは前回の結果を捨てて飛ばす。
         if (zone->enabled && owner && ownerGO && ownerGO->activeInHierarchy()
             && !zone->members.empty()) {
             owner->zoneSurfaceSelected = true;
@@ -703,6 +707,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
             continue;
         }
 
+        // 入力の署名を求め、メンバーの参照が不正でないか (上限・入れ子・重複・他のゾーンとの競合) を検証する。
         const std::uint64_t signature = WaterZoneInputSignature(*zone, zoneID, *owner, ownerGO->transform, scene);
         const auto keyFor = [](EntityID id) { return (static_cast<std::uint64_t>(id.generation) << 32) | id.index; };
         std::vector<EntityID> memberIDs;
@@ -741,6 +746,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
             memberIDs.push_back(memberGO->GetID());
         }
 
+        // 検証に失敗したら、結果を捨てて診断を残す (同じ内容のログを繰り返さない)。
         if (!invalid.empty()) {
             zone->snapshot.reset();
             zone->attempted = false;
@@ -751,6 +757,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
             continue;
         }
 
+        // 前回と入力の署名が同じなら、作り直さず前回のスナップショットを再利用してメンバーへ割り当てる。
         if (zone->attempted && zone->attemptSignature == signature) {
             if (!zone->snapshot) {
                 continue;
@@ -767,6 +774,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
             continue;
         }
 
+        // 入力が変わっているので、ゾーンのスナップショットを作り直す。
         zone->attempted = true;
         zone->attemptSignature = signature;
         zone->snapshot.reset();
@@ -777,6 +785,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
             std::vector<EntityID> sourceIDs;
             sources.reserve(memberIDs.size() + 1);
             sourceIDs.reserve(memberIDs.size() + 1);
+            // ゾーンの持ち主とメンバーの形状 (矩形か、スプラインのスナップショット) を、優先度付きの入力として集める。
             const auto appendSource = [&](EntityID sourceID, int priority) {
                 WaterComponent* water = scene.GetComponent<WaterComponent>(sourceID);
                 GameObject* go = scene.GetGameObject(sourceID);
@@ -808,6 +817,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                     invalid = "a member geometry is invalid";
                 }
 
+            // 川の河口 (川の端が別の水面へ注ぐ点) を入力に変換する。参照・川であること・制御点・端点の向きが正しいかを順に確かめる。
             std::vector<WaterZoneMouthInput> mouthInputs;
             for (const auto& authoredMouth : zone->riverMouths) {
                 if (!invalid.empty()) {
@@ -871,6 +881,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                             sources[sourceIndex].geometry->outlineIndices.size() / 2u - 1u]].riverDistance});
             }
             if (invalid.empty()) {
+                // 数値のスナップショットを作る。成功すれば署名を付けて保持し、材質のブレンドが有効ならソースの一覧も残す。
                 WaterZoneSnapshot built;
                 if (!BuildWaterZoneSnapshot(sources, mouthInputs, ownerGO->transform,
                         owner->buoyancyDepth, zone->meshCellSize, built, invalid, zone->blendMaterials)) {
@@ -894,6 +905,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
             continue;
         }
 
+        // 成功したゾーンのスナップショットを持ち主へ渡し、メンバーを所属済みにして、メンバーの波紋と流れの状態を初期化する。
         owner->zoneSnapshot = zone->snapshot;
         for (const EntityID memberID : memberIDs) {
             claimed.emplace(keyFor(memberID), zoneID);

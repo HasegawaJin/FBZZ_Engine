@@ -385,6 +385,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
     Scene& scene = ctx.scene;
     renderer::ResourceManager& resources = *ctx.resources;
 
+    // 走査中のコンポーネント変更に備え、対象の個体 ID を写しておく。
     const auto span     = scene.GetEntities<SpringBoneComponent>();
     const auto entities = std::vector<EntityID>(span.begin(), span.end());
 
@@ -401,6 +402,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
         if (!spring) {
             continue;
         }
+        // 実行時の統計を更新し、無効・エディターで動かさない設定・スキンメッシュが無い個体を飛ばす。
         ++spring->runtimeUpdateCount;
         spring->runtimeSimulatedBoneCount  = 0;
         spring->runtimeActiveColliderCount = 0;
@@ -421,6 +423,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
         const math::Matrix4 ownerInv =
             math::Matrix4::Inverse(go->transform.GetWorldMatrix());
 
+        // 所有者が閾値より大きく瞬間移動した、または初回なら、揺れの履歴を捨てて静止姿勢から始める (飛び散りを防ぐ)。
         const math::Vector3 ownerPosition = go->transform.worldPosition;
         const bool teleported = spring->hasLastOwnerPosition &&
             (ownerPosition - spring->lastOwnerPosition).Length() >
@@ -429,6 +432,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
         spring->lastOwnerPosition    = ownerPosition;
         spring->hasLastOwnerPosition = true;
 
+        // コライダーをワールド空間の線分と半径へ解決する。ボーンに付いたものはそのボーンの姿勢を基準にする。
         colliders.clear();
         for (const SpringBoneCollider& collider : spring->colliders) {
             if (!collider.enabled || collider.radius <= 0.0f) {
@@ -463,6 +467,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
         }
         spring->runtimeActiveColliderCount = static_cast<int>(colliders.size());
 
+        // フレーム時間を固定の小さな刻みへ分割する (上限あり)。dt が 0 のときは分割せず後で 1 回だけ姿勢追従を行う。
         const float frameDt = std::max(ctx.dt, 0.0f);
         const int   subSteps = frameDt <= 0.0f
             ? 0
@@ -473,6 +478,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
             : 0.0f;
 
         bool anyChainSolved = false;
+        // 連鎖ごとに、FK の姿勢を凍結 → 揺れを計算 → 重みで混ぜてボーンへ書き戻す。
         for (SpringBoneChain& chain : spring->chains) {
             if (!chain.enabled || chain.rootBoneName.empty()) {
                 continue;
@@ -485,6 +491,8 @@ void SpringBoneSystem::Update(SystemContext& ctx)
             }
 
             // FK 姿勢の凍結。以降 Transform は読まず、このスナップショットだけを入力にする。
+            // 連鎖の各ノードの FK 姿勢を読み、以降は Transform を読まずこのスナップショットだけを入力にする。
+            // 解決できないボーンがあれば、その連鎖は飛ばす。
             fk.assign(chain.nodes.size(), FkSnapshot{});
             bool resolved = true;
             for (std::size_t i = 0; i < chain.nodes.size(); ++i) {
@@ -512,6 +520,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
                 fk[i].localRotation = (parentInverse * fk[i].rotation).Normalized();
             }
 
+            // 親に対するローカルのずれと回転を求め、静止姿勢の軸を初期化する。必要なら静止姿勢へ戻す。
             InitializeChainRestAxes(chain, fk);
             if (forceRest) {
                 ResetChainToRest(chain, fk);
@@ -525,6 +534,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
                 StepChain(chain, fk, colliders, 0.0f);
             }
 
+            // 連鎖の重みで FK と揺れの結果を混ぜ、ボーンのワールド姿勢として確定する。重みが 0 なら書き戻さない。
             const float chainWeight = math::Clamp01(chain.weight);
             if (chainWeight <= 0.0f) {
                 continue;
@@ -546,6 +556,7 @@ void SpringBoneSystem::Update(SystemContext& ctx)
             anyChainSolved = true;
         }
 
+        // 1 つでも書き戻したら、スキニング用のボーン行列を GPU へ送り直す。
         if (anyChainSolved && animator->skinningBuffer.IsValid()) {
             UploadBoneMatrices(*animator, resources);
         }

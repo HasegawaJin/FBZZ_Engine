@@ -32,34 +32,64 @@ public:
     std::string prefabSourceSnapshot; ///< ルートが最後に適用したプレファブ定義の TOML。個別差分を測る基準。
     __declspec(property(get=GetLayer, put=SetLayer)) int layer; ///< 描画・照会のレイヤーマスクに使うレイヤー番号。
     int GetLayer() const { return m_layer; }
+    /// @brief レイヤー番号を設定する。変更時は静的な影の入力を失効させる。
+    /// @param[in] layer 新しいレイヤー番号。
+    /// @return 設定後のレイヤー番号。
     FBZZ_ENGINE_API int SetLayer(int layer);
 
     /// @brief システムが実行時に作った GO か (VFX Graph のノード実体・Water splash 等)。生成側が必ず立てる。
     /// @note 名前 "__" 接頭辞での判別をやめ意図を型で持たせた。SceneSerializer が保存対象から除外し、Hierarchy も既定で隠す。
     [[nodiscard]] bool IsRuntimeGenerated() const { return m_runtimeGenerated; }
+    /// @brief 実行時生成フラグを設定する。
+    /// @param[in] generated システムが作った個体なら true。
     FBZZ_ENGINE_API void SetRuntimeGenerated(bool generated);
 
     Transform transform; ///< 個体が直接所有する位置・回転・スケール。階層同期に使う。
 
+    /// @brief 個体自身の有効状態を設定する。
+    /// @param[in] active 有効にするなら true。
     /// @note  自身の有効状態 (activeSelf) と、親の無効化を含めた実効状態 (activeInHierarchy) を扱う。
     FBZZ_ENGINE_API void SetActive(bool active);
+    /// @brief 個体自身の有効フラグを返す。親の状態は含まない。
     FBZZ_ENGINE_API bool activeSelf()        const;
+    /// @brief 親の無効化を含めた実効の有効状態を返す。
     FBZZ_ENGINE_API bool activeInHierarchy() const;
 
+    /// @brief コンポーネントを追加する。
+    /// @param[in] component 追加する値。
+    /// @return 追加したコンポーネントへの参照。
     /// @note  コンポーネントの追加・取得・削除と、同じ GameObject のスクリプトの取得。
     /// @note  template 本体は Scene.hpp の末尾で定義する (Scene が完全型である必要があるため)
     template<typename T> T& AddComponent(T component = {});
+    /// @brief コンポーネント T を返す。無ければ nullptr。
     template<typename T> T* GetComponent();
+    /// @brief コンポーネント T を除去する。
     template<typename T> void RemoveComponent();
+    /// @brief スクリプト T を返す。無ければ nullptr。
     template<typename T> T* GetScript();
 
+    /// @brief 親を設定する。不正な親子関係は assert で検出する。
+    /// @param[in] parent 新しい親。
     /// @note  親子関係の設定と、子の個数・添字による取得。
     FBZZ_ENGINE_API void        SetParent(GameObject& parent);
+    /// @brief 親を設定する。nullptr ならルートへ戻す。
+    /// @param[in] parent 新しい親。別 Scene・自身・自身の子孫は拒否する。
+    /// @return 設定できたら true。
     FBZZ_ENGINE_API bool        SetParent(GameObject* parent);
+    /// @brief 親を外してルートへ戻す。
+    /// @return 成功したら true。
     FBZZ_ENGINE_API bool        ClearParent();
+    /// @brief ancestor の子孫か判定する。
+    /// @param[in] ancestor 祖先候補。
+    /// @return 同じ Scene の子孫なら true。
     FBZZ_ENGINE_API bool        IsDescendantOf(const GameObject& ancestor) const;
+    /// @brief 親を返す。ルートなら nullptr。
     FBZZ_ENGINE_API GameObject* GetParent()         const;
+    /// @brief 直下の子の数を返す。
     FBZZ_ENGINE_API int         GetChildCount()     const;
+    /// @brief 添字で直下の子を返す。
+    /// @param[in] index 子の添字。
+    /// @return 範囲外なら nullptr。
     FBZZ_ENGINE_API GameObject* GetChild(int index) const;
 
     /// @note  自分を含む部分木を子の表示順に深さ優先で検索する。非アクティブも含む。
@@ -69,21 +99,35 @@ public:
     /// @brief 兄弟内の並び順の取得と設定。
     /// @note 兄弟内の表示順 (Hierarchy の並び)。親がいない場合はルート同士の並び順を指す。Hierarchy パネルのドラッグ並べ替え (挿入ライン) に使う。
     FBZZ_ENGINE_API int  GetSiblingIndex() const;
+    /// @param[in] index 新しい並び順。
+    /// @return 変更できたら true。
     FBZZ_ENGINE_API bool SetSiblingIndex(int index);
 
+    /// @brief アクティブな Scene から名前で GameObject を検索する。
+    /// @param[in] n 検索する名前。
+    /// @param[in] includeInactive true なら無効な個体も対象にする。
     /// @note  名前・GUID・型による検索。
     /// @note 既定では親ごと無効化された GameObject を返さない。FindByGuid は参照解決用なので無効な物も返す。
     FBZZ_ENGINE_API static GameObject*              Find(const std::string& n, bool includeInactive = false);
+    /// @brief アクティブな Scene から GUID で GameObject を検索する。
+    /// @param[in] guid 検索する GUID。
     FBZZ_ENGINE_API static GameObject*              FindByGuid(const std::string& guid);
+    /// @brief アクティブな Scene からコンポーネント T を持つ個体をすべて返す。
     template<typename T>
     static std::vector<GameObject*> FindObjectsOfType();
 
+    /// @brief 遅延破棄を予約する。
+    /// @param[in] go 破棄する個体。
+    /// @param[in] delay 破棄までの待ち時間 [s]。
     /// @note  遅延破棄を予約する。
     /// @note  delay=0 → 次フレーム末尾で削除 / delay>0 → 毎フレーム減算後に削除
     FBZZ_ENGINE_API static void Destroy(GameObject& go, float delay = 0.0f);
 
+    /// @brief 所属する Scene を返す。未所属なら nullptr。
     [[nodiscard]] Scene* GetScene() const { return m_scene; }
+    /// @brief 所属 Scene でまだ生存している個体か。
     FBZZ_ENGINE_API bool     IsValid() const;
+    /// @brief Scene 内の世代付き識別子を返す。
     EntityID GetID()   const { return m_id; }
 
 private:

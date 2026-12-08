@@ -470,6 +470,7 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
         if (!bt || !go) {
             continue;
         }
+        // 実行中の行動木を中断して、巡回の要求と直近の結果を初期化する。無効化・再読み込み・再起動・停止の前に呼ぶ。
         const auto abort = [&] {
             bt->patrolRequested = false;
             if (!bt->runtime) {
@@ -490,6 +491,7 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 全カメラから遠い個体は、評価の頻度を落とす (farTickRate)。カメラの位置は 1 フレームに 1 度だけ集める。
         float tickRate = bt->tickRate;
         if (std::isfinite(bt->farTickDistance) && bt->farTickDistance > 0.0f
             && std::isfinite(bt->farTickRate) && bt->farTickRate > tickRate) {
@@ -550,6 +552,7 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
         if (!bt->runtime) {
             continue;
         }
+        // 停止指定の個体は中断して評価しない。
         if (bt->startPaused) {
             abort();
             bt->tickElapsed = 0;
@@ -566,6 +569,7 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
         // tickRate による間引き
         bt->elapsedTime += ctx.dt;
         bt->tickElapsed += ctx.dt;
+        // 評価を間引く前に、評価を起こす理由を調べる。要求・センサーの検知対象の変化・Blackboard の更新があれば、間引き中でも評価する。
         bool sensorWake = false;
         if (const auto* sensor = scene.GetComponent<NavMeshSensorComponent>(eid)) {
             bool hadTarget = false;

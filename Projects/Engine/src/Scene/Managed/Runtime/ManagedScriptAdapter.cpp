@@ -565,6 +565,7 @@ bool ManagedScriptAdapter::ReflectForSerialization(IReflector& reflector, std::s
 
 bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std::string* diagnostic)
 {
+    // 失敗時は「型名.フィールド名: 理由」の診断を返し、開いているフィールドを閉じる。
     const auto fail = [&](const char* field, const char* reason) {
         if (diagnostic) {
             *diagnostic = m_typeName + "." + field + ": " + reason;
@@ -572,6 +573,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
         reflector.EndField();
         return false;
     };
+    // 所有者への接続を確かめてから、フィールドを 1 つずつ Reflector へ流す。
     if (!RefreshOwnerBinding()) {
         return fail("owner", m_runtime.LastDiagnostic().c_str());
     }
@@ -579,11 +581,13 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
         if (field.kind == ManagedValueKind::NONE) {
             continue;
         }
+        // 設定 (保存・編集する値) か観測 (表示だけの値) かを見て、対象外のフィールドを飛ばす。
         const bool setting = (field.flags & kManagedFieldSetting) != 0;
         if (!setting && (!(field.flags & kManagedFieldObservation)
             || !reflector.BeginObservation(field.name.c_str(), "managed field"))) {
             continue;
         }
+        // Managed 側から現在値を読む。読めないフィールドは、設定で診断が要るときだけ失敗にし、それ以外は飛ばす。
         ManagedBridgeRequest request;
         request.op = ManagedBridgeOp::READ_FIELD;
         request.generation = m_generation;
@@ -598,6 +602,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             }
             continue;
         }
+        // Reflector へフィールドの表示条件 (可視・読み取り専用・範囲) を伝える。
         reflector.BeginField(field.name.c_str(), field.label.c_str());
         reflector.SetFieldVisible(!(field.flags & kManagedFieldHidden));
         reflector.SetFieldReadOnly(!write || !setting);
@@ -606,6 +611,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             reflector.SetFieldMin(field.minimum);
             reflector.SetFieldMax(field.maximum);
         }
+        // 値の種類ごとに Reflector へ渡して編集し、変わったかを記録する。参照を持つ種類は、実行時 ID から参照を解決してから渡す。
         bool changed = false;
         switch (field.kind) {
         case ManagedValueKind::FLOAT: {
@@ -778,6 +784,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             }
             continue;
         }
+        // 書き込みが許され、設定で、値が変わったときだけ Managed 側へ書き戻す。
         if (!write || !setting || !changed) {
             continue;
         }

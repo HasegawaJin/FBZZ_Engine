@@ -639,6 +639,8 @@ void EvaluateDiscrete(PlayerContext& pc, double from, double to)
         return;
     }
 
+    // 時間 (from, to] の間に開始・終了を迎えた離散的なキー (イベント・音声・VFX) を発火する。
+    // 連続値の補間とは別に、フレームの境目をまたいだキーを取りこぼさないよう区間で判定する。
     for (size_t i = 0; i < pc.sequence.tracks.size(); ++i) {
         const asset::SequenceTrack& track = pc.sequence.tracks[i];
         if (track.muted) {
@@ -662,6 +664,7 @@ void EvaluateDiscrete(PlayerContext& pc, double from, double to)
             }
             break;
         }
+        // 音声トラック: クリップの開始で再生を始め、ループするクリップは終了時刻で止める。
         case asset::SequenceTrackType::Audio: {
             GameObject* target = TrackTarget(pc, i);
             auto* source = target ? target->GetComponent<AudioSourceComponent>() : nullptr;
@@ -694,6 +697,7 @@ void EvaluateDiscrete(PlayerContext& pc, double from, double to)
             }
             break;
         }
+        // VFX トラック: クリップの開始で再開 (または最初から再生) し、終了時刻で停止する。
         case asset::SequenceTrackType::VFX: {
             GameObject* target = TrackTarget(pc, i);
             auto* vfx = target ? target->GetComponent<VFXComponent>() : nullptr;

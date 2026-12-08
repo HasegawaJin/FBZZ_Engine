@@ -157,6 +157,7 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             || !patrol->enabled || !agent->enabled) {
             continue;
         }
+        // 追跡対象がある間は、追跡 (SetTarget) を優先して巡回を進めない。
         if (agent->target.IsAssigned()) {
             continue;
         }
@@ -165,6 +166,7 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 巡回点を解決する。入力が不正なら診断を出して目的地を止め、点が無ければ (参照を持つ設定のときだけ) 止めて飛ばす。
         const NavMeshPatrolPointSnapshot snapshot = ResolveNavMeshPatrolPoints(
             scene, eid, *patrol, ControlPointReadContext::RUNTIME);
         if (!snapshot.valid) {
@@ -180,6 +182,7 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             }
             continue;
         }
+        // 現在の巡回点を選ぶ。参照を持つ巡回点では、LIVE モードのときに参照先の移動へ追従する。
         const bool trackLiveBinding = hasStableBindings
             && patrol->pointRuntimeMode == ControlPointRuntimeMode::LIVE;
         const NavMeshPatrolPointValue* current = SelectCurrentPoint(
@@ -189,6 +192,7 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 待機中は時間を減らし、終わったら次の巡回点へ進めて目的地を出し直す。
         if (patrol->waiting) {
             patrol->waitTimer -= dt;
             if (patrol->waitTimer > 0.0f) {
@@ -204,12 +208,14 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 初回は現在の巡回点を目的地として出す。
         if (!patrol->started) {
             patrol->started = true;
             SubmitDestination(*patrol, *agent, *current, trackLiveBinding);
             continue;
         }
 
+        // LIVE の参照先が一定の間隔・距離以上動いたら、目的地を出し直して再パスさせる。
         if (trackLiveBinding) {
             patrol->liveRepathTimer += dt;
             const float minimumInterval = (std::max)(0.0f, patrol->liveRepathInterval);
@@ -224,6 +230,7 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             }
         }
 
+        // 目的地へ到達したら、待ち時間があれば待機へ移り、無ければ次の巡回点へ進めて目的地を出す。
         if (agent->destinationReached && !agent->hasDestination) {
             if (current->waitTime > 0.0f) {
                 patrol->waiting = true;

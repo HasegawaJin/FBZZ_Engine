@@ -69,46 +69,107 @@ public:
     FBZZ_ENGINE_API void OnNavMeshTargetSpotted() override;
     FBZZ_ENGINE_API void OnNavMeshTargetLost() override;
     FBZZ_ENGINE_API void Reflect(IReflector& reflector) override;
+    /// @brief 設定フィールドの値を読み取り専用で Reflector へ投影する。
+    /// @param[in,out] reflector 値を受け取る相手。
     /// @note FieldInfo の値だけを投影し、Inspector の変更を managed 個体へ書き戻さない。
     FBZZ_ENGINE_API void ReflectReadOnly(IReflector& reflector);
+    /// @brief 保存のために設定フィールドを Reflector へ書き出す。
+    /// @param[in,out] reflector 書き出し先。
+    /// @param[out] diagnostic 失敗の診断。
+    /// @param[in] invokeCallbacks true なら保存コールバックを呼ぶ。
     /// @note 保存 callback・設定の検証・取得に失敗した場合は false と診断を返す。既に停止した個体の callback は再実行しない。
     FBZZ_ENGINE_API bool ReflectForSerialization(IReflector& reflector, std::string& diagnostic, bool invokeCallbacks = true);
 
+    /// @brief Managed ホスト上の読み込み世代を返す。
     [[nodiscard]] uint64_t Generation() const { return m_generation; }
+    /// @brief Managed 側の実体の世代内識別子を返す。
     [[nodiscard]] uint64_t InstanceId() const { return m_instanceId; }
+    /// @brief Managed ホストのスコープで照合する所有者 ID を返す。
     [[nodiscard]] uint64_t OwnerId() const { return m_ownerId; }
+    /// @brief シーン保存で Script を識別する ID を返す。
     [[nodiscard]] const std::string& SavedScriptId() const { return m_savedScriptId; }
+    /// @brief 保存参照の寿命を識別する値を返す。
     [[nodiscard]] const std::string& ReferenceBirth() const { return m_referenceBirth; }
+    /// @brief この Script 型の設定フィールドの記述を返す。
     [[nodiscard]] const std::vector<ManagedFieldDescriptor>& Fields() const { return m_fields; }
+    /// @brief 個体を停止させた最初の失敗の診断を返す。
     /// @note 個体を停止させた最初の失敗。別個体の dispatch や観測では上書きしない。
     [[nodiscard]] const std::string& FaultDiagnostic() const { return m_faultDiagnostic; }
+    /// @brief 実行再開に失敗したときの診断を返す。
     [[nodiscard]] const std::string& ResumeDiagnostic() const { return m_resumeDiagnostic; }
+    /// @brief 所有する Scene と GameObject にまだ接続できているか返す。
     [[nodiscard]] FBZZ_ENGINE_API bool HasLiveContext() const;
+    /// @brief 所有する Scene と GameObject への接続を確かめ直す。
+    /// @return 接続できたら true。
     FBZZ_ENGINE_API bool RefreshOwnerBinding();
     enum class SettingsValidationPurpose : uint32_t { RUNTIME = 0, SNAPSHOT = 1, AUTHORING = 2 };
+    /// @brief 設定の JSON が現在の型に合うか検証する。
+    /// @param[in] json 検証する設定。
+    /// @param[in] purpose 検証の目的。
+    /// @param[in] rebindReferences 付け替える参照のキー。
     /// @note Authoring は未完成の必須参照を許容する。Runtime は開始・候補公開前の必須参照生存を要求する。
     FBZZ_ENGINE_API bool ValidateSettingsJson(std::string_view json, SettingsValidationPurpose purpose = SettingsValidationPurpose::RUNTIME,
         const std::vector<std::string>& rebindReferences = {});
+    /// @brief フィールドが持つ参照が生存しているか検証する。
+    /// @return 問題が無ければ true。
     FBZZ_ENGINE_API bool ValidateReferences();
+    /// @brief 保存から復元した未解決のコンポーネント参照を接続する。
+    /// @return 接続できたら true。
     /// @note Scene の全 entry 構築後、ディスクから復元した未解決 ComponentRef だけを明示的に接続する。
     FBZZ_ENGINE_API bool ResolveSavedComponentReferences();
+    /// @brief Managed 側のフィールドを既定値で初期化する。
+    /// @return 初期化できたら true。
     FBZZ_ENGINE_API bool InitializeFields();
+    /// @brief Managed 側のフィールドの値を取り出す。
+    /// @param[out] fields 取り出した値。
+    /// @param[in] includeReloadState true なら再読み込み用の状態も含める。
+    /// @return 取り出せたら true。
     FBZZ_ENGINE_API bool CaptureFields(std::vector<ManagedFieldValue>& fields, bool includeReloadState = false);
+    /// @brief 設定の現在値を JSON で取得する。
+    /// @param[out] json 設定の JSON。
     /// @note 設定・観測・path 別の exact 参照 identity を callback や保存 codec 投影なしで取得する。
     FBZZ_ENGINE_API bool ReadSettingsSnapshot(std::string& json);
+    /// @brief 設定のうちコレクション 1 ページ分を JSON で取得する。
+    /// @param[in] path 対象のフィールドのパス。
+    /// @param[in] start 先頭の要素の位置。
+    /// @param[in] count 取得する要素数。
+    /// @param[out] json ページの JSON。
     /// @note 表示中のページの読み取りでは、親コレクション全体のハッシュやコピーを行わない。
     FBZZ_ENGINE_API bool ReadSettingsPage(std::string_view path, uint64_t start, uint32_t count, std::string& json);
+    /// @brief 設定の編集セッションを開く。
+    /// @param[out] sessionId セッションの ID。
+    /// @param[out] revision 開いた時点の設定の版。
     FBZZ_ENGINE_API bool OpenSettingsEdit(uint64_t& sessionId, std::string& revision);
+    /// @brief 設定の編集セッションを閉じる。
+    /// @param[in] sessionId 閉じるセッションの ID。
+    /// @param[in] retainPrepared true なら準備済みの値を残す。
     FBZZ_ENGINE_API void CloseSettingsEdit(uint64_t sessionId, bool retainPrepared = false);
+    /// @brief 設定の版番号を取得する。
+    /// @param[out] revision 版番号。
     /// @note Host 経由の設定変更のみを数える。ユーザー callback 内の直接 field 変更は検出しない。
     FBZZ_ENGINE_API bool ReadSettingsRevision(uint64_t& revision);
+    /// @brief 作り直した Managed 側の実体を確定してアダプターへ接続する。
+    /// @param[in] generation 読み込み世代。
+    /// @param[in] instanceId 実体の識別子。
+    /// @param[in] fields 設定フィールドの記述。
+    /// @param[in] preserveLifecycle true ならライフサイクルの進行状態を保つ。
     FBZZ_ENGINE_API void CommitInstance(uint64_t generation, uint64_t instanceId, std::vector<ManagedFieldDescriptor> fields,
                         bool preserveLifecycle = false);
 
 private:
+    /// @brief 設定フィールドを Reflector へ読み書きする。
+    /// @param[in,out] reflector 読み書きの相手。
+    /// @param[in] write true なら Reflector の値を Managed 側へ書く。
+    /// @param[out] diagnostic 失敗の診断。不要なら nullptr。
     FBZZ_ENGINE_API bool ReflectFields(IReflector& reflector, bool write, std::string* diagnostic = nullptr);
+    /// @brief コールバックを Managed 側へ配送する。
+    /// @param[in] callback 呼ぶコールバック。
     FBZZ_ENGINE_API void Invoke(ManagedCallback callback);
+    /// @brief 衝突の情報を付けてコールバックを配送する。
+    /// @param[in] callback 呼ぶコールバック。
+    /// @param[in] collision 衝突の情報。
     FBZZ_ENGINE_API void InvokeCollision(ManagedCallback callback, const CollisionInfo& collision);
+    /// @brief 直近の失敗を記録し、個体を停止させる。
     FBZZ_ENGINE_API void RecordFault();
     ManagedScriptRuntime& m_runtime; ///< Managed Host と通信するランタイムへの非所有参照。
     std::string m_typeName; ///< このアダプターが実行する Managed Script 型の名前。

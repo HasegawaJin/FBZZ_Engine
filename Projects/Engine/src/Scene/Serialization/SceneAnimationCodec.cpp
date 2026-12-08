@@ -192,6 +192,7 @@ void ReadSkeletonComponents(GameObject& go, const toml::table& object, bool pass
 void ReadAnimatorComponent(GameObject& go, const toml::table& object)
 {
     if (auto* animTbl = object["AnimatorComponent"].as_table()) {
+        // 再生の基本設定 (速度・有効・外部姿勢) とボーンベイク、姿勢更新の LOD を読む。キーが無いときは既定値を使う。
         AnimatorComponent anim{};
         anim.speed     = (float)(*animTbl)["speed"].value_or(1.0);
         anim.enabled   = (*animTbl)["enabled"].value_or(true);
@@ -209,6 +210,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
             core::Logger::Warn("SceneSerializer: invalid Animator update LOD; using full-rate defaults");
         }
 
+        // ルートモーションの設定 (モード・取得元・軸ごとの上書き・倍率) を読む。
         const auto readEnum = [&animTbl](const char* key, int fallback) {
             return (int)(*animTbl)[key].value_or((int64_t)fallback);
         };
@@ -234,6 +236,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
         anim.rootMotion.rotationScale =
             (float)(*animTbl)["rootMotionRotationScale"].value_or(1.0);
 
+        // コントローラーのパスと既定ステート、ステート一覧、Any ステートからの遷移を読む。
         anim.controllerPath =
             (*animTbl)["controllerPath"].value_or(std::string{});
 
@@ -252,6 +255,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
 
         anim.anyStateTransitions = asset::animator_toml::ReadTransitions((*animTbl)["anyStateTransitions"].as_array());
 
+        // パラメーターを読む。トリガーは保存値に関わらず未発火から始める。
         if (const auto* paramsArr = (*animTbl)["parameters"].as_array()) {
             for (const auto& pElem : *paramsArr) {
                 const auto* pTbl = pElem.as_table();
@@ -271,6 +275,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
                 anim.parameters.push_back(std::move(p));
             }
         }
+        // レイヤー (名前・重み・モード・マスク・加算の基準・リターゲットの対応) を読む。
         if (const auto* layersArr = (*animTbl)["layers"].as_array()) {
             for (const auto& layerElem : *layersArr) {
                 const auto* layerTbl = layerElem.as_table();
@@ -321,6 +326,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
             }
         }
 
+        // 基本レイヤーのマスクを読み、読み終えたコンポーネントを追加する。
         anim.baseLayerMask.path =
             (*animTbl)["baseLayerMaskPath"].value_or(std::string{});
         go.AddComponent<AnimatorComponent>(std::move(anim));

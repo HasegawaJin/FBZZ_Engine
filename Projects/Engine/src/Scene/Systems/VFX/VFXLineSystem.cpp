@@ -58,6 +58,7 @@ void VFXLineSystem::Update(SystemContext& ctx)
     }
     FlushWorldTransforms(ctx.scene);
     const float dt = (std::max)(ctx.deltaTime, 0.0f);
+    // ラインごとに、端点の解決 → 形状 (電撃かビーム) の生成 → メッシュの組み立て → 材質の上書きを行う。
     std::vector<VFXLineStrand> strands;
     for (const EntityID id : ctx.scene.GetEntities<VFXLineComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
@@ -66,6 +67,7 @@ void VFXLineSystem::Update(SystemContext& ctx)
             continue;
         }
         VFXLineComponent& line = *linePtr;
+        // 無効なラインは非表示にして飛ばす。
         if (!go->activeInHierarchy() || !line.enabled) {
             Hide(*go);
             continue;
@@ -99,6 +101,7 @@ void VFXLineSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 時間を進める。電撃は一定間隔 (strikeRate) で打ち直しの番号を進め、その番号から乱数のシードを決める。
         line.time += dt;
         line.strikeClock += dt;
         if (line.mode == VFXLineMode::Lightning && line.strikeRate > 0.0f) {
@@ -116,6 +119,7 @@ void VFXLineSystem::Update(SystemContext& ctx)
             GenerateBeam(line, from, to, line.time, strands);
         }
 
+        // 生成した線を描画するため、ProceduralMeshComponent を用意して材質のパスを揃える。
         auto* procedural = go->GetComponent<ProceduralMeshComponent>();
         if (procedural == nullptr) {
             procedural = &go->AddComponent<ProceduralMeshComponent>();

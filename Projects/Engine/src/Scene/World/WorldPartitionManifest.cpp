@@ -337,6 +337,7 @@ bool SerializeWorldPartitionManifest(const WorldPartitionManifest& manifest, std
 
 bool DeserializeWorldPartitionManifest(std::string_view text, WorldPartitionManifest& out, std::string& diagnostic)
 {
+    // 入力の大きさと TOML の形式・版を確かめる。未知のキーは受け付けず、読み込みの前提を固定する。
     if (text.empty() || text.size() > MAX_MANIFEST_BYTES) {
         return Fail(diagnostic, "Manifest is empty or exceeds 64 MiB.");
     }
@@ -351,6 +352,8 @@ bool DeserializeWorldPartitionManifest(std::string_view text, WorldPartitionMani
     if (!Keys(table, {"format", "version", "revision", "grid", "cells", "sourceInstanceIds"})) {
         return Fail(diagnostic, "Unknown manifest field.");
     }
+    // 改ざんや破損で巨大な確保をしないよう、セル数・依存数・ID 数には上限を設けて読む。
+    // 途中で失敗しても out を汚さないよう、candidate へ読んでから最後に移す。
     const auto* grid = table["grid"].as_table();
     const auto* cells = table["cells"].as_array();
     WorldPartitionManifest candidate;
@@ -363,6 +366,7 @@ bool DeserializeWorldPartitionManifest(std::string_view text, WorldPartitionMani
         return Fail(diagnostic, "Grid cellSize is missing or invalid.");
     }
     candidate.grid.cellSize = *cellSize;
+    // 元になった個体の ID 一覧 (任意) を読む。
     if (const auto* sourceNode = table.get("sourceInstanceIds")) {
         const auto* sources = sourceNode->as_array();
         if (!sources || sources->size() > MAX_SOURCE_IDS) {
@@ -377,6 +381,7 @@ bool DeserializeWorldPartitionManifest(std::string_view text, WorldPartitionMani
             candidate.sourceInstanceIds.push_back(*id);
         }
     }
+    // セルごとに ID・範囲・版・ペイロードのパス・依存を読む。依存の総数にも上限を掛ける。
     candidate.cells.reserve(cells->size());
     std::size_t totalDependencies = 0;
     for (const auto& entry : *cells) {
@@ -412,6 +417,7 @@ bool DeserializeWorldPartitionManifest(std::string_view text, WorldPartitionMani
         }
         candidate.cells.push_back(std::move(cell));
     }
+    // 形が正しくても内容の整合 (重複や範囲など) が取れているかを検証し、通ったものだけを確定する。
     if (!ValidateWorldPartitionManifest(candidate, diagnostic)) {
         return false;
     }

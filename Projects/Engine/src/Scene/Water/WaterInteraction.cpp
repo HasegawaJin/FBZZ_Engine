@@ -498,6 +498,7 @@ void ClearWaterInteractions(Scene& scene)
 void WaterInteractionSystem::Update(SystemContext& context)
 {
     auto& scene = context.scene;
+    // Scene が作り直されていたら旧い保管庫を失効させ、現在の Scene の保管庫を引き直す。Play 中でなければ状態を全て片付けて終える。
     if (m_store && m_store->generation != scene.GetRenderSceneGeneration()) {
         m_store->invalidated = true;
     }
@@ -514,6 +515,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
         m_store = AcquireStore(scene);
     }
     const auto store = m_store;
+    // 退役が予約された行を片付けてから、所有元 (水面) の一覧を ID 順に並べる。順序を固定して処理を決定的にする。
     for (const auto& row : store->retired) {
         Retire(scene, row);
     }
@@ -524,6 +526,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
         owners.push_back(row.second);
     }
     std::sort(owners.begin(), owners.end(), [](const auto& a, const auto& b) { return Key(a.id) < Key(b.id); });
+    // 一時停止中 (時間が進まない) は状態を進めない。所有元が同じで有効なら保持し、無効になったものだけ退役させる。
     if (!context.simulating || !Positive(context.dt)) {
         for (const auto& owner : owners) {
             auto* water = scene.GetComponent<WaterComponent>(owner.id);
@@ -543,6 +546,8 @@ void WaterInteractionSystem::Update(SystemContext& context)
         }
         return;
     }
+    // このフレームに水面へ触れた剛体から、条件を満たすものに沈殿物 (SEDIMENT) の相互作用を発生させる。
+    // 速度または水面への接近速度が、水面ごとの最小速度以上のときだけ、間隔 (sedimentInterval) を空けて出す。
     for (auto& row : store->bodies) {
         auto& body = row.second;
         if (!body.hasContact) {
@@ -573,6 +578,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
             }
         }
     }
+    // 一時停止などで溜まった経過時間があればそれを使う。ただし 60 秒を上限にして更新を暴走させない。
     const float dt = static_cast<float>((std::min)(store->accumulatedDt > 0 ? store->accumulatedDt : context.dt, 60.0));
     const auto flowFields = scene.FlowFrame().fields;
     store->accumulatedDt = 0;
@@ -591,10 +597,13 @@ void WaterInteractionSystem::Update(SystemContext& context)
             store->owners.erase(Key(owner.id));
             continue;
         }
+        // 所有元ごとに、実行時の状態の準備と粒子の整理を行う。
         Runtime(scene, owner.id, *water);
         for (size_t index = 0; index < water->interactionRuntime.emitters.size(); ++index) {
             PruneParticles(scene, owner.id, index == 1u, dt, water->interactionRuntime.emitters[index]);
         }
+        // 進行中の相互作用 (プルーム) を進める。水面の外に出た・非有限な位置になったものは寿命を使い切らせ、密度は寿命に応じて減衰させる。
+        // 寿命切れや密度の低いものを取り除き、保留中の発生要求は取り出して次の処理へ回す。
         bool changed = false;
         std::vector<WaterInteractionImpulse> pending;
         {
@@ -620,6 +629,8 @@ void WaterInteractionSystem::Update(SystemContext& context)
             runtime.pending.clear();
             runtime.pending.reserve(WATER_INTERACTION_MAX_PENDING);
         }
+        // 保留していた発生要求を、許可されたものだけ有効な相互作用として登録する。
+        // あわせて波紋と粒子 (上限を超えない範囲) を出す。コンポーネントは途中で変わり得るので毎回取り直す。
         for (const auto& impulse : pending) {
             water = scene.GetComponent<WaterComponent>(owner.id);
             object = scene.GetGameObject(owner.id);
@@ -666,6 +677,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
             Publish(water->interactionRuntime);
         }
     }
+    // 古くなった剛体の記録 (最近見えていない・寿命が変わった・所有元が無い) を削除する。
     ++store->cleanupFrame;
     std::erase_if(store->bodies, [&](const auto& row) {
         const auto& body = row.second;

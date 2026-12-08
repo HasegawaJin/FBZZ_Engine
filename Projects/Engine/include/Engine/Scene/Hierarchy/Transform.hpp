@@ -34,8 +34,17 @@ struct Transform {
     const math::Vector3& GetWorldPosition() const { return m_world.position; }
     const math::Quaternion& GetWorldRotation() const { return m_world.rotation; }
     const math::Vector3& GetWorldScale() const { return m_world.scale; }
+    /// @brief ワールド位置を設定する。変化時は静的な影の入力を失効させる。
+    /// @param[in] value 新しいワールド位置 [m]。
+    /// @return 設定後の値。
     const math::Vector3& SetWorldPosition(const math::Vector3& value) { return m_world.Assign(m_world.position, value); }
+    /// @brief ワールド回転を設定する。変化時は静的な影の入力を失効させる。
+    /// @param[in] value 新しいワールド回転。
+    /// @return 設定後の値。
     const math::Quaternion& SetWorldRotation(const math::Quaternion& value) { return m_world.Assign(m_world.rotation, value); }
+    /// @brief ワールド倍率を設定する。変化時は静的な影の入力を失効させる。
+    /// @param[in] value 新しいワールド倍率。
+    /// @return 設定後の値。
     const math::Vector3& SetWorldScale(const math::Vector3& value) { return m_world.Assign(m_world.scale, value); }
     /// @}
 
@@ -43,7 +52,9 @@ struct Transform {
     /// @note `__declspec(property)` により `go.transform.forward` のように直接アクセスできる。
     /// @{
     FBZZ_ENGINE_API math::Vector3 Forward() const;
+    /// @brief ワールド上方向を返す。
     FBZZ_ENGINE_API math::Vector3 Up()      const;
+    /// @brief ワールド右方向を返す。
     FBZZ_ENGINE_API math::Vector3 Right()   const;
     /// @}
 
@@ -51,8 +62,16 @@ struct Transform {
     __declspec(property(get=Up)) math::Vector3 up; ///< ローカル上方をワールド回転で写した方向。
     __declspec(property(get=Right)) math::Vector3 right; ///< ローカル右方をワールド回転で写した方向。
 
+    /// @brief 位置を delta だけ動かす。
+    /// @param[in] delta 移動量 [m]。
+    /// @param[in] worldSpace true ならワールド軸、false なら自身の回転した軸で動かす。
     FBZZ_ENGINE_API void Translate(const math::Vector3& delta, bool worldSpace = false);
+    /// @brief オイラー角の回転を加える。
+    /// @param[in] eulerDegrees 回転量 [度]。
+    /// @param[in] worldSpace true ならワールド軸、false なら自身の軸で回す。
     FBZZ_ENGINE_API void Rotate(const math::Vector3& eulerDegrees, bool worldSpace = false);
+    /// @brief ワールド座標の対象へ前方を向ける。
+    /// @param[in] worldTarget 向く先のワールド座標。自身と同位置なら何もしない。
     FBZZ_ENGINE_API void LookAt(const math::Vector3& worldTarget);
 
     /// @brief 確定したワールド位置・回転・スケールから TRS 行列を作る。
@@ -73,6 +92,10 @@ private:
             return *this;
         }
 
+        /// @brief 値を代入し、バイト列が変わったら静的な影の入力を失効させる。
+        /// @param[out] destination 代入先。
+        /// @param[in] value 新しい値。
+        /// @return 代入後の destination。
         template<typename T>
         const T& Assign(T& destination, const T& value)
         {
@@ -88,6 +111,8 @@ private:
         math::Vector3 scale = math::Vector3::ONE; ///< ワールド空間の軸ごとの倍率。
         const GameObject* owner = nullptr; ///< この姿勢を静的な影に使う場合の個体への非所有参照。
     };
+    /// @brief 個体の Scene へ静的な影の入力変更を通知する。
+    /// @param[in] owner 変更した姿勢を持つ個体。
     static FBZZ_ENGINE_API void NotifyShadowBoundsChanged(const GameObject& owner);
     WorldPose m_world; ///< 描画用の姿勢。コピーで元個体の監視状態は引き継がない。
 };

@@ -55,7 +55,9 @@ struct ColliderComponent {
     /// @note 「親が剛体・子が静的」構成の意味を変えないため。
     bool attachToParentBody = false; ///< 同じオブジェクトに剛体がないとき、最も近い祖先の剛体へこの形状を付ける。
 
+    /// @brief 既定の値で作る。形状の実体は派生クラスが用意する。
     ColliderComponent() = default;
+    /// @brief コライダーを破棄する。
     ~ColliderComponent() = default;
     /// @note collider は abstract 型のため clone 不可。派生クラスのコピーコンストラクタが
     /// @note 適切な型で再生成する。colliderHandle は runtime 状態のためリセットする。
@@ -83,6 +85,7 @@ struct ColliderComponent {
         }
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     ColliderComponent(ColliderComponent&&)            = default;
     ColliderComponent& operator=(ColliderComponent&&) = default;
 
@@ -132,7 +135,11 @@ struct ColliderComponent {
     /// @note Proxy 側で public フィールドを直接触ると、将来 Collider 再生成や dirty 管理が
     /// @note 必要になったとき呼び出し側全てを修正する必要がある。
     void SetEnabled(bool v) { enabled = v; }
+    /// @brief トリガーかどうかを設定する。
+    /// @param[in] v true ならトリガー。
     void SetTrigger(bool v) { isTrigger = v; }
+    /// @brief 形状の中心オフセットを設定する。
+    /// @param[in] v ローカル空間の中心 [m]。
     void SetCenter(const math::Vector3& v) { center = v; }
     /// @note 共有アセットの参照を切り、インライン値で上書きする。
     void SetMaterial(const physics::PhysicsMaterial& v)
@@ -155,6 +162,7 @@ struct ColliderComponent {
 struct AabbColliderComponent : public ColliderComponent {
     math::Vector3 size = math::Vector3::ONE; ///< 軸平行ボックスの各辺の全長（ローカル m）。
 
+    /// @brief 既定の大きさで 軸平行ボックスのコライダーを作る。
     AabbColliderComponent() { collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
     AabbColliderComponent(const AabbColliderComponent& o) : ColliderComponent(o), size(o.size)
         { collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
@@ -165,6 +173,7 @@ struct AabbColliderComponent : public ColliderComponent {
         collider = std::make_unique<physics::AABBCollider>(size * 0.5f);
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     AabbColliderComponent(AabbColliderComponent&&)            = default;
     AabbColliderComponent& operator=(AabbColliderComponent&&) = default;
 
@@ -187,6 +196,7 @@ struct AabbColliderComponent : public ColliderComponent {
 struct BoxColliderComponent : public ColliderComponent {
     math::Vector3 size = math::Vector3::ONE; ///< オブジェクトの回転に追従するボックスの各辺の全長（ローカル m）。
 
+    /// @brief 既定の大きさで ボックスのコライダーを作る。
     BoxColliderComponent() { collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
     BoxColliderComponent(const BoxColliderComponent& o) : ColliderComponent(o), size(o.size)
         { collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
@@ -197,6 +207,7 @@ struct BoxColliderComponent : public ColliderComponent {
         collider = std::make_unique<physics::OBBCollider>(size * 0.5f);
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     BoxColliderComponent(BoxColliderComponent&&)            = default;
     BoxColliderComponent& operator=(BoxColliderComponent&&) = default;
 
@@ -219,6 +230,7 @@ struct BoxColliderComponent : public ColliderComponent {
 struct SphereColliderComponent : public ColliderComponent {
     float radius = 0.5f; ///< 球コライダーのローカル半径（m）。
 
+    /// @brief 既定の大きさで 球のコライダーを作る。
     SphereColliderComponent() { collider = std::make_unique<physics::SphereCollider>(radius); }
     SphereColliderComponent(const SphereColliderComponent& o) : ColliderComponent(o), radius(o.radius)
         { collider = std::make_unique<physics::SphereCollider>(radius); }
@@ -229,6 +241,7 @@ struct SphereColliderComponent : public ColliderComponent {
         collider = std::make_unique<physics::SphereCollider>(radius);
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     SphereColliderComponent(SphereColliderComponent&&)            = default;
     SphereColliderComponent& operator=(SphereColliderComponent&&) = default;
 
@@ -252,6 +265,7 @@ struct CapsuleColliderComponent : public ColliderComponent {
     float radius     = 0.5f; ///< カプセルの端球と胴のローカル半径（m）。
     float halfHeight = 1.0f; ///< カプセルの中心から端球中心までの軸方向距離（ローカル m）。
 
+    /// @brief 既定の大きさで カプセルのコライダーを作る。
     CapsuleColliderComponent() { collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight); }
     CapsuleColliderComponent(const CapsuleColliderComponent& o) : ColliderComponent(o), radius(o.radius), halfHeight(o.halfHeight)
         { collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight); }
@@ -263,6 +277,7 @@ struct CapsuleColliderComponent : public ColliderComponent {
         collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight);
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     CapsuleColliderComponent(CapsuleColliderComponent&&)            = default;
     CapsuleColliderComponent& operator=(CapsuleColliderComponent&&) = default;
 
@@ -289,6 +304,7 @@ struct CylinderColliderComponent : public ColliderComponent {
     float radius     = 0.5f; ///< 円柱の軸から側面までのローカル半径（m）。
     float halfHeight = 1.0f; ///< 円柱中心から上端または下端の平面までの距離（ローカル m）。
 
+    /// @brief 既定の大きさで 円柱のコライダーを作る。
     CylinderColliderComponent() { collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight); }
     CylinderColliderComponent(const CylinderColliderComponent& o) : ColliderComponent(o), radius(o.radius), halfHeight(o.halfHeight)
         { collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight); }
@@ -300,6 +316,7 @@ struct CylinderColliderComponent : public ColliderComponent {
         collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight);
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     CylinderColliderComponent(CylinderColliderComponent&&)            = default;
     CylinderColliderComponent& operator=(CylinderColliderComponent&&) = default;
 
@@ -373,13 +390,17 @@ struct ConvexHullColliderComponent : public ColliderComponent {
 /// @note MeshColliderComponent と違い地形と無関係なフィールドを持たない。PhysicsSystem が
 /// @note 同一 GO の TerrainComponent から heightData を読んで HeightFieldCollider を自動構築する。
 struct TerrainColliderComponent : public ColliderComponent {
+    /// @brief 既定の値で作る。
     TerrainColliderComponent() = default;
+    /// @brief 設定を複製する。高さフィールドの実体は複製しない。
+    /// @param[in] o 複製元。
     TerrainColliderComponent(const TerrainColliderComponent& o) : ColliderComponent(o) {}
     TerrainColliderComponent& operator=(const TerrainColliderComponent& o)
     {
         ColliderComponent::operator=(o);
         return *this;
     }
+    /// @brief 別のコンポーネントの内容を引き取る。
     TerrainColliderComponent(TerrainColliderComponent&&)            = default;
     TerrainColliderComponent& operator=(TerrainColliderComponent&&) = default;
 

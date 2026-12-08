@@ -193,6 +193,7 @@ void SetWaterTerrainDepth(WaterTerrainSample& sample, float meanWaterY, float de
 
 bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInputs& out)
 {
+    // Scene が作り直されていたら、前回の検証結果を捨てる。
     if (m_sceneGeneration != scene.GetRenderSceneGeneration()) {
         m_sceneGeneration = scene.GetRenderSceneGeneration();
         m_validations.clear();
@@ -200,6 +201,8 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
     WaterTerrainInfoInputs inputs;
     inputs.signature = HASH_BASIS;
     Mix(inputs.signature, m_sceneGeneration);
+    // 有効な地形ごとに、形状の検証と高さの範囲の計算を行い、入力の署名へ混ぜる。
+    // 検証結果は地形の寿命 ID で保持し、内容の署名が変わらない限り再利用する。無効な地形があれば false で終える。
     std::unordered_set<uint64_t> live;
     for (const EntityID id : scene.GetEntities<TerrainComponent>()) {
         auto* object = scene.GetGameObject(id);
@@ -230,6 +233,7 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
             const bool local = found != m_validations.end() && found->second.valid
                 && found->second.layout == layout && upright
                 && IsContiguousHeightPreview(*terrain, found->second.revision);
+            // 高さの値がすべて有限かを確かめながら、最小・最大の高さを更新する。
             const auto validate = [&](std::span<const float> values) {
                 for (const float value : values) {
                     const float height = value * terrain->maxHeight;
@@ -241,6 +245,8 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
                     validation.maxHeight = (std::max)(validation.maxHeight, height);
                 }
             };
+            // 連続した高さの編集 (プレビュー) で、地形の配置が変わらず傾いてもいないときは、前回の範囲を保守的な境界として使い、
+            // 変更された領域だけを検証する。それ以外は全体を検証し直す。
             if (local) {
                 // 従来の極値は引き続き保守的な境界として使える。傾きのない地形の XZ 境界は高さに依存しない。
                 validation.valid = true;
@@ -276,6 +282,7 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
         Mix(inputs.signature, content);
         MixTransform(inputs.signature, source.transform);
     }
+    // 存在しなくなった地形の検証結果を捨て、集めた入力を出力へ渡す。
     std::erase_if(m_validations, [&live](const auto& entry) { return !live.contains(entry.first); });
     out = std::move(inputs);
     return true;

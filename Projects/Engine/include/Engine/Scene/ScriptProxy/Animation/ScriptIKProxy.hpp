@@ -21,12 +21,16 @@ struct ScriptIKProxy {
     FBZZ_ENGINE_API void SetChainEnabled(std::string_view targetName, bool enabled) const;
     /// @return 名前が一致するチェーンが無ければ false。
     FBZZ_ENGINE_API bool IsChainEnabled(std::string_view targetName) const;
+    /// @brief 名前の IK 連鎖があるか返す。
+    /// @param[in] targetName 連鎖の名前。
     FBZZ_ENGINE_API bool HasChain(std::string_view targetName) const;
     /// @brief 全チェーンの有効/無効をまとめて切り替える。
     FBZZ_ENGINE_API void SetAllEnabled(bool enabled) const;
 
     /// @brief ブレンドウェイトを設定する [0, 1]。0 で FK のみ、1 で完全 IK 適用。
     FBZZ_ENGINE_API void SetChainWeight(std::string_view targetName, float weight) const;
+    /// @brief IK 連鎖の重みを返す。
+    /// @param[in] targetName 連鎖の名前。
     FBZZ_ENGINE_API float GetChainWeight(std::string_view targetName) const;
 
     /// @brief IK ターゲット GameObject を動的に差し替える。

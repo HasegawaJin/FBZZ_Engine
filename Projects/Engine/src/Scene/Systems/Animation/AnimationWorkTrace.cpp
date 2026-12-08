@@ -496,6 +496,7 @@ void AssignAnimationSkinningPassOrdinal(AnimationSkinningCpuRow& row)
 
 void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
 {
+    // 取得が有効なとき、対応する CPU 側の記録がある行だけを保持する。
     auto& capture = Capture();
     if (capture.path.empty()) {
         return;
@@ -516,6 +517,8 @@ void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
     if(capture.cpuCount!=capture.samples || row.resourceFrame!=capture.cpu[capture.cpuCount-1].resourceFrame) {
         return;
     }
+    // 予定の標本数がそろったら、CSV (ヘッダー行と各行) を組み立てて保存する。
+    // 列の順序は、ヘッダーと各行の出力で同じにする。
     std::ostringstream text;
     text<<"resourceFrame,sceneGeneration,resourceEpoch,totalNs,profilerBeginViewSyncNs,boneReplayCpuSubmitNs,vertexSkinningCpuSubmitNs"
           ",resourceInstanceId,passOrdinalWithinResourceFrame,renderersVisited,renderersEligible,alreadyCurrentReuse,requestedDispatches,requestedVertexCount"
@@ -579,6 +582,7 @@ void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
         text<<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
             <<','<<entry.sourceLookupNonNullBasePathSlots<<','<<entry.sourceLookupNonNullMorphPathSlots<<','<<entry.sourceLookupNullSlots
             <<','<<entry.sourceNativeVersionZeroSlots<<','<<entry.boneBakeQueuedReplayRows<<'\n';}
+    // 途中の状態が残らないよう、ファイルは原子的に書き込む。
     if (!util::file_io::WriteTextAtomic(capture.path + ".skin-cpu.csv", text.str())) {
         FBZZ_LOG_WARN("AnimationWorkTrace: unable to save skinning CPU capture");
     }

@@ -96,6 +96,7 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @note 不変キーは AssetManager が所有し、リロードやアンロード後は世代付きハンドルを解決し直す。
     using ClipReference = AnimatorClipReference; ///< 値型は AnimatorTypes.hpp。従来の AnimatorComponent::ClipReference の名前を残す別名。
     std::vector<ClipReference> sharedClips; ///< 独立したアセットまたはモデルが所有するクリップへの参照一覧。
+    /// @brief クリップ数を返す。個別に持たなければ共有クリップの数。
     [[nodiscard]] std::size_t ClipCount() const { return clips.empty() ? sharedClips.size() : clips.size(); }
     /// @return 無効なハンドルは空のクリップを返す。手動で渡したクリップは値の配列として扱う。
     [[nodiscard]] FBZZ_ENGINE_API const asset::AnimationClip& ClipAt(std::size_t index) const;
@@ -115,6 +116,7 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
         Iterator begin() const { return {owner, 0}; }
         Iterator end() const { return {owner, owner->ClipCount()}; }
     };
+    /// @brief クリップの範囲を返す。
     [[nodiscard]] ClipRange Clips() const { return {this}; }
     std::vector<std::string> clipSourcePaths; ///< clips と同じ添字でロード元を保持し、同名クリップを Source Path で識別する。
     bool clipsLoaded          = false; ///< 現在の設定からクリップ参照を構築済みかどうか。
@@ -213,19 +215,34 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
 
     /// @note AnimatorSystem が毎フレーム更新するため、Set* はフィールド書き換えのみで十分。
 
+    /// @brief float パラメーターを設定する。
+    /// @param[in] name パラメーター名。
+    /// @param[in] v 設定する値。
     FBZZ_ENGINE_API void SetFloat(std::string_view name, float v);
 
+    /// @brief int パラメーターを設定する。
+    /// @param[in] name パラメーター名。
+    /// @param[in] v 設定する値。
     FBZZ_ENGINE_API void SetInt(std::string_view name, int v);
 
+    /// @brief bool パラメーターを設定する。
+    /// @param[in] name パラメーター名。
+    /// @param[in] v 設定する値。
     FBZZ_ENGINE_API void SetBool(std::string_view name, bool v);
 
     /// @brief Trigger は true にセットする。消費は AnimatorSystem::ConsumeTriggers() が行う。
     FBZZ_ENGINE_API void SetTrigger(std::string_view name);
 
+    /// @brief float パラメーターを返す。
+    /// @param[in] name パラメーター名。
     [[nodiscard]] FBZZ_ENGINE_API float GetFloat(std::string_view name) const;
 
+    /// @brief int パラメーターを返す。
+    /// @param[in] name パラメーター名。
     [[nodiscard]] FBZZ_ENGINE_API int GetInt(std::string_view name) const;
 
+    /// @brief bool パラメーターを返す。
+    /// @param[in] name パラメーター名。
     [[nodiscard]] FBZZ_ENGINE_API bool GetBool(std::string_view name) const;
 
     /// @brief 現在ステートの名前を確認する。ステートマシン未使用時は常に false。
@@ -259,6 +276,9 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
         return nullptr;
     }
 
+    /// @brief レイヤーの重みを設定する。
+    /// @param[in] layerName レイヤー名。
+    /// @param[in] w 重み。
     FBZZ_ENGINE_API void SetLayerWeight(std::string_view layerName, float w);
 
     [[nodiscard]] float GetLayerWeight(std::string_view layerName) const
@@ -329,6 +349,7 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
     /// @note コンボのクロスフェード中は currentState が前段のままのため、次段の進行度確認に必要。
     [[nodiscard]] FBZZ_ENGINE_API float GetBlendToNormalizedTime() const;
 
+    /// @brief クロスフェード遷移先のステート名を返す。
     [[nodiscard]] const std::string& GetBlendToState() const { return blendToState; }
 
 private:

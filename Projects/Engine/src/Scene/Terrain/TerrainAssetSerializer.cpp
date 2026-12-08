@@ -153,6 +153,7 @@ void ReadHoles(const toml::table& terrainTbl, TerrainComponent& tc)
 
 bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool strictGeometry)
 {
+    // strictGeometry のときは、格子の大きさと高さデータの数が一致し、値がすべて有限であることを検証して、不正なら false で終える。
     const auto columns = terrainTbl["columns"].value<int64_t>();
     const auto rows = terrainTbl["rows"].value<int64_t>();
     const auto columnCount = columns.value_or(int64_t{129});
@@ -171,6 +172,7 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
         }
     }
 
+    // 格子の大きさ・セル幅・最大高さなどの基本設定を読む。
     tc.columns          = static_cast<int>(columnCount);
     tc.rows             = static_cast<int>(rowCount);
     tc.cellSize         = static_cast<float>(terrainTbl["cellSize"].value_or(1.0));
@@ -181,6 +183,7 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
         || !std::isfinite(tc.maxHeight) || !std::isfinite(tc.heightBlendDepth))) {
         return false;
     }
+    // 地形レイヤーの材質のパスを、上限までの数だけ読む。
     if (const auto* layerArr = terrainTbl["layerMaterials"].as_array()) {
         const size_t layerCount = (std::min)(layerArr->size(), static_cast<size_t>(TERRAIN_MAX_LAYERS));
         tc.layerMaterials.resize(layerCount);
@@ -189,6 +192,7 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
         }
     }
 
+    // 高さデータを読む。頂点数と合わなければ警告して平らに戻す。
     tc.heightData.clear();
     if (heightArr) {
         tc.heightData.reserve(heightArr->size());
@@ -209,11 +213,13 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
     }
 
     // splatData (旧形式の RGBA 4 層) は読まない。MigrateTerrainDocument が splatIndices / splatWeights へ直す。
+    // 材質のブレンド (splat) と穴を読む。旧形式 (RGBA 4 層) の splatData は読まず、読めなければ既定値にする。
     if (!ReadSplat(terrainTbl, tc)) {
         tc.InitDefaultSplat();
     }
 
     ReadHoles(terrainTbl, tc);
+    // 任意の地表メッシュ (位置と添字) を読む。位置と添字が揃っていて、形状として有効なときだけ受け付ける。
     tc.surfacePositions.clear();
     tc.surfaceIndices.clear();
     tc.surfaceMaterial = terrainTbl["surfaceMaterial"].value_or(std::string{});
@@ -243,6 +249,7 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
         }
     }
 
+    // 読み込んだ内容を描画・衝突へ反映させるため、各更新フラグを立てる。
     tc.heightDirty = true;
     tc.splatDirty = true;
     tc.materialParamDirty = true;

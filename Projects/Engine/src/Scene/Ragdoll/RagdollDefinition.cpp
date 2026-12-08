@@ -129,6 +129,7 @@ bool ValidateRagdollDefinition(const RagdollDefinition& value, std::string* erro
 
 bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out, std::string* error)
 {
+    // 定義ファイルを読み、TOML として解釈して version 1 のヘッダーを確かめる。
     std::string text;
     if (!util::file_io::ReadText(asset::ResolveAssetPath(reference),text)) {
         return Fail(error,"Cannot read "+reference);
@@ -146,6 +147,8 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
     value.name=(*header)["name"].value_or(std::string{});
     value.skeletonSource=(*header)["skeleton_source"].value_or(std::string{});
     value.definitionsOnly=(*header)["definitions_only"].value_or(true);
+    // 各ボディの定義を読む。数値・真偽値の型を先に検査し、形状と駆動空間の名前を列挙値へ変換する。
+    // 角度は度で保存されているので、読み込み時にラジアンへ換算する。
     const auto* bodies=root["bodies"].as_array();
     if (!bodies) {
         return Fail(error,"Missing bodies");
@@ -214,6 +217,7 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
         d.targetVelocityMultiplier=(*t)["target_velocity_multiplier"].value_or(d.targetVelocityMultiplier);
         value.bodies.push_back(std::move(b));
     }
+    // 衝突を除外するボディの組を読む。
     if (const auto* exclusions=root["collision_exclusions"].as_array()) for (const auto& node:*exclusions) {
         const auto* t=node.as_table();
         if (!t) {
@@ -221,6 +225,7 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
         }
         value.collisionExclusions.push_back({(*t)["body_a"].value_or(std::string{}),(*t)["body_b"].value_or(std::string{})});
     }
+    // ボーンの重複や非有限値・範囲外の値を検証し、問題がなければ回転を正規化する。署名は定義ファイル全文の FNV-1a 64 ビットで、変更検出に使う。
     if (!ValidateRagdollDefinition(value,error)) {
         return false;
     }

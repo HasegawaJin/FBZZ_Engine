@@ -1057,6 +1057,7 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
     const auto retained = RetainService(this);
     (void)retained;
     auto& state = *m_impl;
+    // 更新の再入を防ぐ。更新中に Reset が要求されたら、更新の終わりにまとめて実行する (UpdateScope)。
     if (state.inUpdate || state.inReset) {
         return;
     }
@@ -1076,6 +1077,7 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
     if (resources && state.Live()) {
         state.scene->SetResourceManager(resources);
     }
+    // 完了した読み込みを取り込み、Scene が生きているか・基準位置が有限かを確かめる。
     state.Drain();
     if (!state.Live()) {
         DetachRetiredScene();
@@ -1086,12 +1088,15 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
         return;
     }
     state.source = source;
+    // ソースの事前検査 (SubmitSourcePreflight) が終わるまではセルを読まない。未発行で診断が無ければ検査を依頼する。
     if (!state.sourcesReady) {
         if (!state.sourcePending && state.diagnostic.empty() && state.jobs < state.settings.maxConcurrentLoads) {
             state.SubmitSourcePreflight();
         }
         return;
     }
+    // セルごとに、基準位置からの距離で目標の表現 (NEAR / HLOD / UNLOADED) を決める。
+    // 現在の状態に応じてヒステリシスを足し引きし、境界付近で読み込みと破棄が繰り返されるのを防ぐ。
     std::vector<std::pair<float, size_t>> wanted;
     for (size_t i = 0; i < state.cells.size(); ++i) {
         auto& cell = state.cells[i];
@@ -1111,6 +1116,7 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
                 target = WorldCellRepresentation::HLOD;
             }
         }
+        // 目標が変わったセルは、進行中の読み込みを取り消して状態を戻す。隔離中のセルは失敗扱いにする。
         if (target != cell.desired) {
             state.Cancel(cell);
             cell.desired = target;
@@ -1125,6 +1131,7 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
             wanted.emplace_back(distance, i);
         }
     }
+    // 常駐できるセル数の上限内で、近いセルから採用する。上限を超えたセルは目標を UNLOADED にする。
     const size_t admitted = (std::min)(wanted.size(), static_cast<size_t>(state.settings.maxResidentCells));
     // 距離が同じときはマニフェスト順のセルインデックスで比較し、従来の安定順序を保つ。
     std::partial_sort(wanted.begin(), wanted.begin() + admitted, wanted.end());
@@ -1132,6 +1139,7 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
         state.cells[wanted[i].second].desired = WorldCellRepresentation::UNLOADED;
     }
     wanted.resize(admitted);
+    // 不要になったセルを破棄する。
     for (auto& cell : state.cells) {
         if (cell.desired == WorldCellRepresentation::UNLOADED && (cell.resident != WorldCellRepresentation::UNLOADED || cell.ticket || !cell.pendingText.empty())) {
             state.Unload(cell);
@@ -1140,6 +1148,8 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
             return;
         }
     }
+    // 採用したセルを近い順に、公開 (Publish) と読み込みの依頼 (SubmitCell) へ進める。
+    // 1 フレームに公開する数と、同時に準備する数には上限を設ける。
     uint32_t published = 0;
     auto preparing = static_cast<uint32_t>(std::count_if(state.cells.begin(), state.cells.end(), [](const auto& entry) {
         return entry.state == WorldCellLoadState::READING || entry.state == WorldCellLoadState::WAITING_ASSETS;
@@ -1442,6 +1452,7 @@ void TransferWorldPartitionRuntime(Scene& source, Scene& destination)
 }
 void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resources, bool playing)
 {
+    // 有効な制御コンポーネントを 1 つだけ探す。複数あると制御元が決まらないため、診断を残して何もしない。
     WorldPartitionComponent* component = nullptr;
     for (const auto id : scene.GetEntities<WorldPartitionComponent>()) {
         auto* owner = scene.GetGameObject(id);
@@ -1457,6 +1468,7 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         }
         component = candidate;
     }
+    // 制御コンポーネントが無い、マニフェスト未指定、またはエディターでストリーミングしない設定なら、実行状態を初期化して終える。
     if (!component || component->manifestPath.empty() || (!playing && !component->streamInEditor)) {
         const auto found = Services().find(&scene);
         if (found != Services().end()) {
@@ -1464,6 +1476,7 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         }
         return;
     }
+    // 以降で Scene が変わってもコンポーネントの値が変わらないよう、コピーを使う。
     auto componentSnapshot = *component;
     component = &componentSnapshot;
     auto& runtime = GetWorldPartitionRuntime(scene);
@@ -1473,6 +1486,7 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         runtime.m_impl->diagnostic.clear();
         runtime.m_impl->hostDiagnostic = false;
     }
+    // コンポーネントの設定をランタイムの設定へ写す。メガバイトの指定はバイトへ換算し、0 以下は無制限にする。
     WorldPartitionSettings settings;
     settings.nearDistance = component->nearDistance;
     settings.hlodDistance = component->hlodDistance;
@@ -1485,6 +1499,7 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
     settings.retireSourceObjects = playing;
     const auto& current = *runtime.m_impl;
     std::string error;
+    // 実行中のマニフェスト・設定・グリッドが変わったときだけ、マニフェストを読み直して構成し直す。
     const auto matchesGrid = [&](const WorldCellGrid& grid) {
         return grid.cellSize == component->cellSize && grid.origin.x == component->gridOrigin.x
             && grid.origin.y == component->gridOrigin.y && grid.origin.z == component->gridOrigin.z;
@@ -1510,6 +1525,8 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         runtime.m_impl->manifestPath = component->manifestPath;
     }
     FlushWorldTransforms(scene);
+    // ストリーミングの基準位置を決める。カメラ使用時は指定カメラ、未指定なら isMain のカメラの位置を使う。
+    // 指定したカメラが無効なら診断を残して中断する。
     auto source = component->sourcePosition;
     if (component->useMainCamera) {
         GameObject* sourceObject = component->sourceCamera.guid.empty() ? nullptr : scene.FindByGuid(component->sourceCamera.guid);

@@ -75,6 +75,7 @@ void LODSystem::Update(SystemContext& ctx)
             renderer->lodDither  = 0.0f;
         }
 
+    // 距離の基準にするメインカメラ (有効で isMain のもの) を探す。
     const CameraComponent* camera = nullptr;
     const Transform* cameraTransform = nullptr;
     for (EntityID id : ctx.scene.GetEntities<CameraComponent>()) {
@@ -87,6 +88,7 @@ void LODSystem::Update(SystemContext& ctx)
         }
     }
 
+    // LOD グループごとに、カメラからの見かけの大きさで表示する段を選び、段の切り替えをディザでフェードさせる。
     constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
     for (EntityID id : ctx.scene.GetEntities<LODGroupComponent>()) {
         auto* group = ctx.scene.GetComponent<LODGroupComponent>(id);
@@ -95,6 +97,7 @@ void LODSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // いったん全段を非表示にし、以降で表示する段だけを戻す。
         for (auto& level : group->levels)
             for (auto& renderer : level.renderers) {
                 SetRendererVisible(ctx.scene, renderer, false);
@@ -115,6 +118,7 @@ void LODSystem::Update(SystemContext& ctx)
         // 中心の入力元 (所有者の原点か TargetPoint 参照か) はアダプターが吸収し、ここでは解決済みの位置だけを受け取る。
         math::Vector3 center = go->transform.worldPosition;
         const bool centerValid = ResolveLODGroupCenter(ctx.scene, *go, *group, center);
+        // 中心が解決できない場合は、警告を (状態が変わったときだけ) 出し、全段を表示して LOD の判定を止める。
         if (!centerValid) {
             if (group->runtimeCenterValid || group->runtimeCenterDiagnosticGuid != group->centerTarget.guid)
                 FBZZ_LOG_WARN("LODGroup: center reference is missing, inactive or invalid on entity %u:%u.", id.index, id.generation);
@@ -131,6 +135,7 @@ void LODSystem::Update(SystemContext& ctx)
         }
         group->runtimeCenterValid = true;
         group->runtimeCenterDiagnosticGuid.clear();
+        // カメラからの距離と画角、グループの大きさ・スケールから、画面に対する見かけの高さの比を求める。
         const float distance = (center - cameraTransform->worldPosition).Length();
         const float halfFov = (std::max)(camera->fovY, 1.0f) * 0.5f * DEG_TO_RAD;
         const float worldScale = (std::max)(
@@ -142,6 +147,7 @@ void LODSystem::Update(SystemContext& ctx)
             : ((std::max)(group->size, 0.0f) * worldScale) /
               (2.0f * distance * std::tan(halfFov));
 
+        // 見かけの高さが各段のしきい値以上になる最初の段を選ぶ。どれにも満たなければ、カリング指定が無い限り最後の段にする。
         size_t selected = group->levels.size();
         for (size_t i = 0; i < group->levels.size(); ++i) {
             if (projectedHeight >= group->levels[i].screenRelativeHeight) {
@@ -165,6 +171,7 @@ void LODSystem::Update(SystemContext& ctx)
             group->fadeElapsed = 0.0f;
         }
 
+        // 段が切り替わった直後は、旧い段をフェードアウト、新しい段をフェードインさせる。フェードの進み具合 fadeT を経過時間から求める。
         const float fadeDuration = (std::max)(group->fadeDuration, 0.0f);
         float fadeT = 1.0f;
         if (group->fadingLevel >= 0 && fadeDuration > 0.0f) {
@@ -177,6 +184,7 @@ void LODSystem::Update(SystemContext& ctx)
 
         const bool fading = group->fadingLevel >= 0;
 
+        // 選んだ段 (出現側) と退場中の段を、逆向きのディザしきい値で表示する。
         if (selected < group->levels.size()) {
             // 出現中は正のしきい値。遷移していなければ 0 (全画素)。
             const float dither = fading ? fadeT : 0.0f;

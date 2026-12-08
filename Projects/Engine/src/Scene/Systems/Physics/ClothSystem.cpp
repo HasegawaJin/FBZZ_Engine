@@ -60,6 +60,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     auto& state = cloth.runtime;
     const auto& q = t.worldRotation;
     const float poseValues[]{t.worldPosition.x, t.worldPosition.y, t.worldPosition.z, q.x, q.y, q.z, q.w};
+    // 姿勢が有限で、回転が正規化されているか確かめる。外れていれば失敗にする。
     for (float v : poseValues) {
         if (!std::isfinite(v)) {
             Fail(cloth);
@@ -70,6 +71,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
         Fail(cloth);
         return false;
     }
+    // 形状を決める値 (寸法・分割・密度・ピン・スケール・移動距離) をまとめ、比較できるようにする。
     const std::array<float, 9> shape{cloth.width, cloth.height, static_cast<float>(cloth.segments),
         cloth.surfaceDensity, static_cast<float>((cloth.pinTop ? 1 : 0) | (cloth.pinLeft ? 2 : 0)),
         t.worldScale.x, t.worldScale.y, t.worldScale.z, cloth.teleportDistance};
@@ -97,6 +99,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
         Fail(cloth);
         return false;
     }
+    // 布のアセットを読み込む (指定が無ければ null)。読み込めなければ初期化済みの印を落として失敗にする。
     const asset::ClothAsset* source = nullptr;
     if (!cloth.clothAssetPath.empty()) {
         source = asset::AssetManager::Get(asset::AssetManager::Load<asset::ClothAsset>(cloth.clothAssetPath));
@@ -110,6 +113,7 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     if (outSource) {
         *outSource = source;
     }
+    // アセット・ピンの変更、瞬間移動、形状の変化があったときだけ、粒子とメッシュを作り直す。それ以外は現在の状態を使い続ける。
     const bool authoringChanged = state.appliedAsset != cloth.clothAssetPath || state.assetRevision != revision
         || state.appliedOverridePins != cloth.overridePins || state.appliedPins != cloth.pinnedParticles;
     const bool teleported = (t.worldPosition - state.lastOrigin).LengthSq() > cloth.teleportDistance * cloth.teleportDistance;
@@ -398,10 +402,13 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
 {
     ClothContacts result;
     const auto* clothGo = scene.GetGameObject(owner);
+    // 布が衝突できる相手の判定。レイヤーが範囲内で、布の衝突マスクと物理ワールドの衝突表の両方に合うものだけを受け付ける。
     const auto accepts = [&](const GameObject& go) {
         return go.layer >= 0 && go.layer < 32 && (cloth.collisionMask & (1u<<go.layer))
             && clothGo && world.LayersCollide(clothGo->layer,go.layer);
     };
+    // 接触 1 件を結果へ追加する。相手の剛体 (自身か、指定時は親) があればその速度と逆質量を使い、
+    // 無い (静的な) 相手は前フレームの姿勢との差から速度と角速度を推定する。
     const auto append = [&](physics::ClothContact contact, GameObject& go, bool attachToParentBody) {
         physics::RigidBody* body = nullptr;
         if (const auto* rb = go.GetComponent<RigidBodyComponent>(); rb && rb->enabled) {
@@ -453,6 +460,7 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
         result.shapes.push_back(contact);
         result.bodies.push_back(contact.inverseMass > 0 ? body : nullptr);
     };
+    // 地面の平面、球コライダー、カプセルコライダーの順に接触形状を集める。球・カプセルは自身と無効・トリガーを除く。
     if (cloth.groundEnabled) {
         physics::ClothContact contact;
         contact.type = physics::ClothContactType::PLANE;
@@ -507,9 +515,11 @@ void ClothSystem::Update(SystemContext& ctx)
     if (!ctx.simulating) {
         return;
     }
+    // 固定ステップが不正な値のときはソルバーを進めない (発散を避ける)。
     if (!std::isfinite(ctx.fixedDt) || ctx.fixedDt <= 0 || ctx.fixedDt > 0.1f) {
         return;
     }
+    // 布同士の相互衝突は全布のステップ後にまとめて解くため、参加する布をここへ集める。
     std::vector<physics::ClothInteraction> participants;
     std::vector<std::vector<physics::ClothMotionConstraint>> participantMotion;
     const auto entities = ctx.scene.GetEntities<ClothComponent>();
@@ -520,10 +530,12 @@ void ClothSystem::Update(SystemContext& ctx)
         if (!go || !go->activeInHierarchy() || !cloth->enabled) {
             continue;
         }
+        // 範囲外の設定値は失敗として記録し、その布は飛ばす (ソルバーへ不正値を渡さない)。
         if (go->layer < 0 || go->layer >= 32 || !std::isfinite(cloth->interCollisionDistance) || cloth->interCollisionDistance < 0 || cloth->interCollisionDistance > 100 || (cloth->interCollisionDistance > 0 && cloth->interCollisionDistance < 1.0e-6f)) {
             Fail(*cloth);
             continue;
         }
+    // 実行時状態をアセットと同期し、取り付け先への追従拘束 (motion) を現在の姿勢から作る。
         const asset::ClothAsset* source = nullptr;
         if (!SyncClothRuntime(*cloth, go->transform, false, &source)) {
             continue;
@@ -537,11 +549,13 @@ void ClothSystem::Update(SystemContext& ctx)
             Fail(*cloth);
             continue;
         }
+        // ステップ前の頂点位置を控え、ピン頂点の目標を現在のワールド姿勢へ合わせる。
         state.previous = state.solver.Positions();
         for (uint32_t pin : state.pins)
             if (!state.solver.SetPinTarget(pin, ToWorld(go->transform, state.restLocal[pin]))) {
                 Fail(*cloth);
             }
+        // 衝突形状と風を集めて 1 ステップ進める。失敗した布は Fail で記録する。
         const auto contacts = Contacts(ctx.scene, *cloth, id, ctx.world, ctx.fixedDt);
         const auto wind = MakeFlowSampler(ctx.scene.FlowFrame(),
             {cloth->receiveFlowFields, cloth->flowFieldChannels}, ctx.time);
@@ -549,6 +563,7 @@ void ClothSystem::Update(SystemContext& ctx)
             Fail(*cloth);
         }
         else {
+            // 成功したら、次フレームの再構築判定に使う適用済みの設定とコライダー姿勢を記録する。
             state.failed = false;
             state.appliedAttachments = cloth->attachments;
             state.attachmentCenters.clear();
@@ -560,6 +575,7 @@ void ClothSystem::Update(SystemContext& ctx)
             state.appliedSkinMaxDistance = cloth->skinMaxDistance;
             state.appliedMaxDistances = cloth->maxDistances;
             state.colliderPoses = contacts.poses;
+            // 布が受けた接触の反力を、相手の剛体へ衝撃として返す。
             const auto& responses = state.solver.ContactResponses();
             for (size_t i = 0; i < contacts.bodies.size(); ++i) if (auto* body = contacts.bodies[i]) {
                 if (responses[i].impulse.LengthSq() > 0) {
@@ -569,6 +585,7 @@ void ClothSystem::Update(SystemContext& ctx)
                     body->ApplyAngularImpulse(responses[i].angularImpulse);
                 }
             }
+            // 相互衝突を使う布は、物理ワールドで衝突し合えるレイヤーだけを残したマスクで参加者へ登録する。
             if (cloth->interCollisionDistance != 0) {
                 uint32_t mask = cloth->collisionMask;
                 for (int layer = 0; layer < 32; ++layer)
@@ -582,6 +599,7 @@ void ClothSystem::Update(SystemContext& ctx)
         }
         state.lastOrigin = go->transform.worldPosition;
     }
+    // 全布のステップが済んだ後で布同士の衝突を解く。失敗したら相互衝突を使う布を失敗扱いにする。
     if (!physics::ClothSolver::SolveInterCollision(participants,ctx.fixedDt))
         for (EntityID id : entities) {
             auto* cloth = ctx.scene.GetComponent<ClothComponent>(id);

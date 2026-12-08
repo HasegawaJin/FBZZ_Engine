@@ -87,7 +87,9 @@ public:
     std::unordered_map<uint64_t, uint8_t> propertyValidationCache; ///< プロパティ名のハッシュごとの検証結果のキャッシュ。
     const void* propertyValidationDescriptor = nullptr; ///< propertyValidationCache を作った時点のシェーダー記述子。変わると破棄する。非所有。
 
+    /// @brief 既定の値で作る。
     MaterialSlot() = default;
+    /// @brief スロットを破棄する。
     ~MaterialSlot() = default;
     /// @note コピーは設定値を引き継ぎ、編集とキャッシュ用の ID を新たに割り当てる。GPU 資源の所有権はコピーしない。
     MaterialSlot(const MaterialSlot& other)
@@ -138,6 +140,7 @@ public:
         return *this;
     }
 
+    /// @brief 制作データの現在のスナップショットを返す。
     [[nodiscard]] AuthoringSnapshotPtr ReadAuthoring() const { return m_authoring.Read(); }
     /// @pre 変更やコールバックをまたいで参照を使う場合は ReadAuthoring() の戻り値を保持すること。
     [[nodiscard]] const MaterialSlotAuthoring& Authoring() const
@@ -146,8 +149,11 @@ public:
         static const MaterialSlotAuthoring empty;
         return snapshot ? snapshot->Data() : empty;
     }
+    /// @brief 制作データの編集を始める。
     [[nodiscard]] AuthoringEdit BeginAuthoringEdit() { return m_authoring.BeginEdit(); }
+    /// @brief 材質アセットのパスを返す。
     [[nodiscard]] const std::string& GetMaterialPath() const { return Authoring().materialPath; }
+    /// @brief スロットが描画対象か返す。
     [[nodiscard]] bool IsVisible() const { return visible; }
     [[nodiscard]] asset::AssetHandle<asset::MaterialAsset> GetMaterialAsset() const
     {
@@ -321,11 +327,16 @@ private:
 /// @note スロット 0 は基底の MaterialSlot。追加スロットには既存のサブメッシュ用フォールバックを適用する。
 struct MaterialComponent : MaterialSlot {
 public:
+    /// @brief 既定の値で作る。
     MaterialComponent() = default;
     bool enabled = true; ///< 公開フラグは共通リフレクションとマネージド特性から直接読み取る。テンプレートのキャッシュ照合には使わない。
     std::vector<MaterialSlot> extraSlots;
+    /// @brief コンポーネントが有効か返す。
     [[nodiscard]] bool IsEnabled() const { return enabled; }
+    /// @brief コンポーネントの有効・無効を設定する。
+    /// @param[in] enabled 有効にするなら true。
     void SetEnabled(bool enabled) { this->enabled = enabled; }
+    /// @brief スロット数 (基本の 1 つと追加分) を返す。
     [[nodiscard]] size_t SlotCount() const { return 1u + extraSlots.size(); }
     [[nodiscard]] MaterialSlot& RawSlotAt(size_t index)
     {
@@ -360,6 +371,8 @@ public:
     /// @param[in] index 読み替えを行わないスロット番号。
     /// @return 解決済みの資産が使えるなら true。
     bool SyncRawMaterialAsset(size_t index) { return SyncIndexedMaterialAsset(index, true); }
+    /// @brief スロット数を変更する。
+    /// @param[in] count スロット数。基本の 1 つを含む。
     void ResizeSlots(size_t count) { extraSlots.resize(count > 0 ? count - 1u : 0u); }
     void SetOnlyVisibleSlot(int index)
     {

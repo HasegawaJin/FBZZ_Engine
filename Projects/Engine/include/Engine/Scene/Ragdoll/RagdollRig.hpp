@@ -88,15 +88,19 @@ struct RagdollOwnerPose {
 /// @note コンポーネントは配列の再確保で動くことがある。
 class RagdollRig {
 public:
+    /// @brief 空の Rig を作る。
     FBZZ_ENGINE_API RagdollRig();
     /// @brief 掴み・外力などの操作口を返す。寿命は RagdollRig と同じ。
     [[nodiscard]] RagdollControls& Controls() { return *m_controls; }
     /// @brief 掴み・外力などの操作口を返す (const 版)。
     [[nodiscard]] const RagdollControls& Controls() const { return *m_controls; }
+    /// @brief Rig と所有するボディ・ジョイントを破棄する。
     FBZZ_ENGINE_API ~RagdollRig();
 
+    /// @brief コピーは禁止する。ボディ・ソルバーの所有が重複するため。
     RagdollRig(const RagdollRig&)            = delete;
     RagdollRig& operator=(const RagdollRig&) = delete;
+    /// @brief ムーブは禁止する。ボディがソルバーと内部参照を持つため。
     RagdollRig(RagdollRig&&)                 = delete;
     RagdollRig& operator=(RagdollRig&&)      = delete;
 
@@ -130,7 +134,12 @@ public:
         math::Vector3& outPoint, math::Vector3& outNormal, const physics::Collider*& outCollider) const;
     /// @return 剛体が存在し設定が有効なとき true。失敗時は変更しない。
     [[nodiscard]] FBZZ_ENGINE_API bool SetBodyDrive(std::string_view bone, const RagdollBodyDrive& settings);
+    /// @brief ボディの個別の駆動上書きを解除する。
+    /// @param[in] bone ボーン名。
+    /// @return 解除できたら true。
     [[nodiscard]] FBZZ_ENGINE_API bool ClearBodyDrive(std::string_view bone);
+    /// @brief 駆動プロファイルを一括で適用する。
+    /// @param[in] entries 骨ごとの駆動の指定。
     /// @note 選択中のプロファイル全体を更新する。未指定の骨・項目は通常駆動へ戻り、個別上書きを優先する。
     /// @param[in] transitionSeconds 固定物理時間 [s]。0 は即時。再指示はその時点のプロファイル値から開始する。
     /// @return 不正な骨・重複・値が含まれる場合は false。駆動と進行中の補間は未変更。
@@ -160,6 +169,7 @@ public:
     /// @note 形状判定は既存の `PhysicsSolver::NarrowPhase` へ丸投げする ─ カプセル vs
     /// @note 三角メッシュも地形も、こちらで書き直す理由が無い。
 
+    /// @brief このフレームの接触を作り直す。
     /// @param[in] world null で «世界と当たらない» (自己衝突と接地面だけになる)。
     /// @note world は次の Step が返るまで生存すること。Step 中も各 substep の接触更新に参照する。
     FBZZ_ENGINE_API void RefreshContacts(physics::World* world);

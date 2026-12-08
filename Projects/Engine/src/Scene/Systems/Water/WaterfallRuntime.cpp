@@ -448,6 +448,7 @@ struct WaterfallTerrainSource {
 
 void UpdateWaterfallRuntime(Scene& scene, float dt)
 {
+    // 持ち主の滝から参照されなくなった部品 (WaterfallPart) の GameObject を先に片付ける。
     std::vector<EntityID> orphans;
     for (const EntityID id : scene.GetEntities<WaterfallPart>()) {
         const auto* child = scene.GetGameObject(id);
@@ -466,6 +467,8 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         return;
     }
 
+    // 地形の変化を検出するため、各地形の識別・面の版・有効状態・姿勢をハッシュする。
+    // 全体のハッシュ (terrainRevision) と、地形ごとの stamp (滝の依存判定用) の両方を作る。
     constexpr uint64_t HASH_BASIS = ::fbzz::util::FBZZ_STABLE_HASH_BASIS;
     const auto hash = [](uint64_t& value, uint64_t word) { value = (value ^ word) * ::fbzz::util::FNV1A_64_PRIME; };
     uint64_t terrainRevision = HASH_BASIS;
@@ -501,6 +504,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
             (static_cast<double>(terrain->columns) - 1) * terrain->cellSize,
             (static_cast<double>(terrain->rows) - 1) * terrain->cellSize, canReject});
     }
+    // 滝が地面の探査に使った範囲と重なる地形だけの版を合成する。関係の無い地形の変化では作り直さない。
     const auto curtainRevision = [&](const WaterfallComponent& waterfall) {
         uint64_t revision = HASH_BASIS;
         if (waterfall.hasGroundProbes || !waterfall.groundProbesFinite)
@@ -511,6 +515,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         return revision;
     };
 
+    // 滝ごとに、接続の解決・形状の再生成・部品の配置・粒子の設定を行う。
     for (const auto id : owners) {
         auto& owner = *scene.GetGameObject(id);
         auto& waterfall = *scene.GetComponent<WaterfallComponent>(id);
@@ -520,6 +525,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         const auto hide = [&] {
             for (const auto part : waterfall.parts) if (auto* child = scene.GetGameObject(part)) child->SetActive(false);
         };
+        // 上流の川と受け側の水面が解決できなければ、部品を隠して状態を書き、次の滝へ進む。
         if (!resolved) {
             hide();
             waterfall.prepared = false;
@@ -527,6 +533,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
             continue;
         }
         const float spray = FiniteAmount(waterfall.sprayAmount), mist = FiniteAmount(waterfall.mistAmount);
+        // 形状・地形の版が変わったときだけ作り直す。変化が無く不正な状態のままなら何もしない。
         const bool changed = !waterfall.prepared || waterfall.geometry != geometry
             || waterfall.terrainRevision != curtainRevision(waterfall);
         if (changed) {
@@ -538,6 +545,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         }
         const bool missing = std::any_of(waterfall.parts.begin(), waterfall.parts.begin() + PART_NAMES.size(),
             [&](EntityID part) { return !scene.IsValid(part); });
+        // 形状 (カーテン) を作り直す。地面の高さは探査関数で引き、探査した XZ 範囲を依存範囲として記録する。
         MeshBuilder builder;
         if (changed || missing) {
             waterfall.hasGroundProbes = false;
@@ -586,6 +594,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
             waterfall.status = "Connected";
         }
 
+        // 滝の高さ・幅・落下の着水速度と向きを求め、部品 (水面・飛沫・霧) の基準位置を決める。
         const Vector3 lip = Center(geometry.source), foot = Center(geometry.receiver);
         const float height = lip.y - foot.y;
         const float width = (geometry.source.right - geometry.source.left).Length();
@@ -595,6 +604,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         const auto yaw = math::Quaternion::FromAxisAngle(Vector3::UP, std::atan2(direction.x, direction.z));
         const std::array anchors{lip, foot + Vector3::UP * 0.08f, waterfall.midFall,
             lip + Vector3::UP * 0.04f, foot + Vector3::UP * 0.35f};
+        // 部品の姿勢を必要なときだけ更新し、飛沫・霧の量や形状が変わったときに粒子の設定を作り直す。
         for (std::size_t part = 0; part < PART_NAMES.size(); ++part) {
             auto& child = *scene.GetGameObject(waterfall.parts[part]);
             child.layer = owner.layer;
@@ -617,6 +627,7 @@ void UpdateWaterfallRuntime(Scene& scene, float dt)
         }
         waterfall.spray = spray;
         waterfall.mist = mist;
+        // 水の流体表現を更新する。
         UpdateWaterfallFluid(scene, owner, waterfall, terrainRevision, changed, dt);
     }
 }
