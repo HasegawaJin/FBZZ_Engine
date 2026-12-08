@@ -179,7 +179,9 @@ struct DepthOfFieldSettings {
     bool enabled = false;
     float focusDistance = 8.0f;
     float focusRange = 4.0f;
-    float blurRadius = 3.0f;
+    float blurRadius = 3.0f; ///< ぼけの半径の上限 [px]。aperture <= 0 では focusRange の外で使う半径。
+    float aperture = 0.0f; ///< 絞り値 (F 値)。正のとき画角から求めた焦点距離で物理的なぼけと玉ボケを描く。0 以下は従来の簡易ぼかし。
+    int autoFocus = 0; ///< 0 = focusDistance に合わせる、1 = 画面中央の最も近い面に合わせる。
 };
 
 struct LensSettings {
@@ -301,9 +303,18 @@ struct CustomPostProcessSettings {
     BlendMode blendMode = BlendMode::OPAQUE_BLEND;
 };
 
+/// @brief 最終合成で HDR を表示域へ収めるトーンマッパー。値は Rendering/ToneMap.hlsli の TONEMAPPER_* と一致させる。
+enum class ToneMapper : int {
+    ACES_NARKOWICZ = 0, ///< ACES の近似曲線 (Narkowicz 2016)。従来の既定。明るい赤が黄へ転びやすい。
+    PBR_NEUTRAL = 1,    ///< Khronos PBR Neutral。基準色をほぼ変えず、明るい所だけを白へ寄せる。
+    AGX = 2,            ///< AgX。明るい所が色相を保ったまま白へ抜ける。
+    GRAN_TURISMO = 3,   ///< 内村式 (グランツーリスモ SPORT)。暗部・直線部・肩を別々に決める。
+};
+
 struct PostProcessSettings {
     bool fxaaEnabled = true;
     float exposure = 1.0f;
+    int toneMapper = static_cast<int>(ToneMapper::ACES_NARKOWICZ); ///< ToneMapper の値。
     BloomSettings bloom;
     AmbientOcclusionSettings ambientOcclusion;
     FogSettings fog;

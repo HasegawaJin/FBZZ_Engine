@@ -71,11 +71,18 @@ void Color3(IReflector& r, const char* name, float (&color)[3])
 void ExposureOverride::Apply(renderer::VolumeSettings& target, float weight) const
 {
     target.post.exposure = BlendFloat(target.post.exposure, exposure, weight);
+    // トーンマッパーは列挙値なので閾値で切り替える。
+    target.post.toneMapper = BlendInt(target.post.toneMapper, toneMapper, weight);
 }
 
 void ExposureOverride::Reflect(IReflector& r)
 {
     Range(r, "exposure", exposure, 0.0f, 8.0f);
+    // 並びは renderer::ToneMapper と Rendering/ToneMap.hlsli の TONEMAPPER_* に一致させる。
+    static constexpr const char* kToneMappers[] = { "ACES (Narkowicz)", "PBR Neutral (Khronos)", "AgX", "Gran Turismo (Uchimura)" };
+    r.BeginField("toneMapper", "Tone Mapper");
+    r.Enum("Tone Mapper", toneMapper, kToneMappers);
+    r.Tooltip("PBR Neutral は基準色を保ち、AgX は明るい色を白へ自然に抜き、内村式は暗部と肩を別々に整えます。");
 }
 
 /// アンチエイリアシング
@@ -288,13 +295,21 @@ void DepthOfFieldOverride::Apply(renderer::VolumeSettings& target, float weight)
     v.focusDistance = BlendFloat(v.focusDistance, focusDistance, weight);
     v.focusRange    = BlendFloat(v.focusRange,    focusRange,    weight);
     v.blurRadius    = BlendFloat(v.blurRadius,    blurRadius,    weight);
+    v.aperture      = BlendFloat(v.aperture,      aperture,      weight);
+    // 合焦の方式は列挙値なので閾値で切り替える。
+    v.autoFocus     = BlendInt(v.autoFocus, autoFocus, weight);
 }
 
 void DepthOfFieldOverride::Reflect(IReflector& r)
 {
     Range(r, "focusDistance", focusDistance, 0.1f, 1000.0f);
     Range(r, "focusRange",    focusRange,    0.1f, 500.0f);
-    Range(r, "blurRadius",    blurRadius,    0.0f, 16.0f);
+    Range(r, "blurRadius",    blurRadius,    0.0f, 32.0f, "Max Blur Radius (px)");
+    Range(r, "aperture",      aperture,      0.0f, 22.0f, "Aperture (f-number)", 0.1f);
+    r.Tooltip("0 で従来の簡易ぼかし。正の値では画角から求めた焦点距離 (35 mm 判) と絞りでぼけを決め、玉ボケを描きます。望遠ほど背景が大きくぼけます。");
+    static constexpr const char* kFocusModes[] = { "Fixed Distance", "Screen Center" };
+    r.BeginField("autoFocus", "Focus");
+    r.Enum("Focus", autoFocus, kFocusModes);
 }
 
 void ChromaticAberrationOverride::Apply(renderer::VolumeSettings& target, float weight) const

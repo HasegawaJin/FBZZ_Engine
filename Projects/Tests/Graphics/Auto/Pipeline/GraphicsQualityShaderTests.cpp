@@ -859,5 +859,14 @@ TEST_F(GraphicsQualityShaderTest, CompilesTerrainReflectionAndProbeProductionSha
         EXPECT_TRUE(m_resources->Shaders().Load((root / file).generic_string()).IsValid());
     }
 }
+/// @brief タイル内の共有メモリで支配速度を求めるモーションブラーと、トーンマッパー選択・物理被写界深度を持つ合成がコンパイルできる。
+TEST_F(GraphicsQualityShaderTest, CompilesMotionBlurReconstructionAndCompositeLensShaders)
+{
+    const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
+    for (const auto* file : {"PostProcess/Motion/MotionBlur.cs.hlsl", "PostProcess/Color/Composite.hlsl"}) {
+        SCOPED_TRACE(file);
+        EXPECT_TRUE(m_resources->Shaders().Load((root / file).generic_string()).IsValid());
+    }
+}
 } /// @note namespace
 } /// @note namespace fbzz::tests

@@ -31,6 +31,7 @@ public:                                                                         
 class ExposureOverride final : public VolumeOverride {
     FBZZ_VOLUME_OVERRIDE_BODY("Exposure", "Exposure", Exposure)
     float exposure = 1.0f; ///< 後処理でシーン色の明るさに掛ける露出倍率。
+    int toneMapper = 0; ///< renderer::ToneMapper の値。0 = ACES 近似、1 = PBR Neutral、2 = AgX、3 = 内村式。
 };
 /// @}
 
@@ -137,7 +138,9 @@ class DepthOfFieldOverride final : public VolumeOverride {
     FBZZ_VOLUME_OVERRIDE_BODY("DepthOfField", "Depth of Field", Lens)
     float focusDistance = 8.0f; ///< カメラから合焦面までの距離 [m]。
     float focusRange    = 4.0f; ///< 合焦位置の周りでぼけを増やす距離の範囲 [m]。
-    float blurRadius    = 3.0f; ///< 被写界深度のぼかしで使う画面上の半径 [px]。
+    float blurRadius    = 3.0f; ///< 被写界深度のぼかしで使う画面上の半径 [px]。aperture > 0 ではぼけの半径の上限。
+    float aperture      = 0.0f; ///< 絞り値 (F 値)。正のとき画角から焦点距離を求め、物理的なぼけと玉ボケを描く。0 は従来の簡易ぼかし。
+    int   autoFocus     = 0; ///< 0 = focusDistance に合わせる、1 = 画面中央の最も近い面に合わせる。
 };
 
 class ChromaticAberrationOverride final : public VolumeOverride {

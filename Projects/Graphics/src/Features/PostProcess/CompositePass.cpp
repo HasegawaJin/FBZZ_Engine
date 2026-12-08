@@ -199,6 +199,9 @@ void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<rende
     postData.dofFocusDistance = pp.depthOfField.focusDistance;
     postData.dofFocusRange = pp.depthOfField.focusRange;
     postData.dofBlurRadius = pp.depthOfField.enabled && !ctx.rayPathViewActive ? pp.depthOfField.blurRadius : 0.0f;
+    postData.dofAperture = pp.depthOfField.aperture;
+    postData.dofAutoFocus = pp.depthOfField.autoFocus != 0 ? 1.0f : 0.0f;
+    postData.toneMapper = static_cast<float>(pp.toneMapper);
     postData.sepiaIntensity = pp.stylized.sepiaEnabled ? pp.stylized.sepiaIntensity : 0.0f;
     postData.invertIntensity = pp.stylized.invertEnabled ? pp.stylized.invertIntensity : 0.0f;
     postData.posterizeLevels = pp.stylized.posterizeEnabled ? pp.stylized.posterizeLevels : 0.0f;

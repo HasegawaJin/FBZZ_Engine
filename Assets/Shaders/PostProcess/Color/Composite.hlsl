@@ -56,6 +56,12 @@ float ResolveExposure()
     return exposure * exp2(ev);
 }
 
+/// @brief 露出 → このビューで選んだトーンマッパー → sRGB。Composite 内の LDR 化はすべてこれを通し、トーンマッパーを揃える。
+float3 ToneMapForView(float3 hdr, float exposureValue)
+{
+    return FinalOutputWith(hdr, exposureValue, (int)toneMapper);
+}
+
 FBZZFullscreenVertex VSMain(uint id : SV_VertexID)
 {
     return FBZZMakeFullscreenVertex(id);
@@ -422,10 +428,113 @@ float3 SampleHdrWithBloom(float2 uv)
     return color;
 }
 
+/// @note ループの中で読むため、微分を使わないミップ 0 固定で引く。
+float3 SampleHdrWithBloomLevel0(float2 uv)
+{
+    float3 color = texHDR.SampleLevel(sampLinearClamp, uv, 0.0f).rgb;
+    [branch]
+    if (bloomIntensity > 0.0f)
+        color += texBloom.SampleLevel(sampLinearClamp, uv, 0.0f).rgb * bloomIntensity;
+    return color;
+}
+
+/// @note ---- 物理的な被写界深度 (dofAperture > 0) ----
+/// @note 35 mm 判 (36×24 mm) の撮像素子を想定し、画角から焦点距離を求める。望遠ほど焦点距離が長く、背景が大きくぼける。
+static const float DOF_SENSOR_HEIGHT = 0.024f;
+/// @note 黄金角。標本を渦巻き状に並べ、どの半径でも方向が偏らないようにする。
+static const float DOF_GOLDEN_ANGLE = 2.39996323f;
+/// @note ぼけの最大半径まで並べる標本数の目安。半径の 2 乗が 1 標本ごとに一定量ずつ増える並べ方なので、面積あたり均等になる。
+static const float DOF_TARGET_SAMPLES = 64.0f;
+/// @note 標本数の上限。目安から外れても描画時間が際限なく伸びないようにする。
+static const int DOF_MAX_SAMPLES = 160;
+/// @note 自動合焦で画面中央の深度を調べる範囲 (画面の高さ・幅に対する割合)。
+static const float DOF_AUTO_FOCUS_SPREAD = 0.03f;
+
+/// @brief 合焦距離 [m]。自動合焦では画面中央 3×3 点のうち最も近い面に合わせる (中継の望遠は狙う車を画面中央に置く)。
+float DofFocusDistance()
+{
+    if (dofAutoFocus < 0.5f)
+        return dofFocusDistance;
+
+    float nearest = farZ;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            const float2 probeUv = 0.5f + float2(x, y) * DOF_AUTO_FOCUS_SPREAD;
+            const float probeNdc = texDepth.SampleLevel(sampPointClamp, probeUv, 0.0f).r;
+            if (!IsFarDepth(probeNdc))
+                nearest = min(nearest, LinearDepthFromNdc(probeNdc));
+        }
+    }
+    return nearest;
+}
+
+/// @brief 薄レンズの錯乱円の半径 [px]。奥が正、手前が負。
+/// @param[in] depth 視空間の距離 [m]。
+/// @param[in] focus 合焦距離 [m]。
+/// @note 錯乱円の直径 c = A·f·(D - S)/(D·(S - f))、開口の直径 A = f/N (f: 焦点距離、N: 絞り値、S: 合焦距離、D: 距離)。
+///       焦点距離は f = (撮像素子の高さ / 2) / tan(垂直画角 / 2) = (撮像素子の高さ / 2)·projection[1][1]。
+/// @see https://en.wikipedia.org/wiki/Circle_of_confusion#Determining_a_circle_of_confusion_diameter_from_the_object_field Circle of confusion
+float DofCocPixels(float depth, float focus)
+{
+    const float focalLength = DOF_SENSOR_HEIGHT * 0.5f * abs(projection[1][1]);
+    const float focusDistance = max(focus, focalLength * 1.05f);
+    const float apertureDiameter = focalLength / dofAperture;
+    const float cocDiameter = apertureDiameter * focalLength * (depth - focusDistance)
+        / (max(depth, 1.0e-3f) * (focusDistance - focalLength));
+    return 0.5f * cocDiameter / DOF_SENSOR_HEIGHT * screenSize.y;
+}
+
+/// @brief 物理的なぼけと玉ボケを 1 パスで集める。
+/// @note 中心から渦巻き状に標本を並べ、標本自身のぼけがその距離まで届くときだけ混ぜる (散らす代わりに集める)。
+///       奥の標本のぼけは中心のぼけの 2 倍までに抑え、ピントの合った手前の物の上へ背景がにじまないようにする。
+///       手前の標本はそのままのぼけで、ピントの合った奥の物の上へ広がる。HDR のまま混ぜるので、明るい点光源が丸い玉ボケになる。
+/// @see https://blog.voxagon.se/2018/05/04/bokeh-depth-of-field-in-single-pass.html Gustafsson, "Bokeh depth of field in a single pass"
+float3 ApplyBokehDepthOfFieldHDR(float3 hdr, float2 uv, float ndcDepth)
+{
+    if (isOrthographic > 0.5f)
+        return hdr;
+
+    const float focus = DofFocusDistance();
+    const float centerDepth = LinearDepthFromNdc(ndcDepth);
+    const float centerSize = min(abs(DofCocPixels(centerDepth, focus)), dofBlurRadius);
+    // 半径の 2 乗が 1 標本ごとに 2·radiusStep ずつ増えるので、最大半径まで約 DOF_TARGET_SAMPLES 点になる。
+    const float radiusStep = max(0.5f, dofBlurRadius * dofBlurRadius / (2.0f * DOF_TARGET_SAMPLES));
+
+    float3 color = hdr;
+    float total = 1.0f;
+    float radius = radiusStep;
+    float angle = 0.0f;
+    [loop]
+    for (int i = 0; i < DOF_MAX_SAMPLES && radius < dofBlurRadius; ++i)
+    {
+        const float2 sampleUv = saturate(uv + float2(cos(angle), sin(angle)) * texelSize * radius);
+        const float3 sampleColor = SampleHdrWithBloomLevel0(sampleUv);
+        const float sampleDepth = LinearDepthFromNdc(texDepth.SampleLevel(sampPointClamp, sampleUv, 0.0f).r);
+        float sampleSize = min(abs(DofCocPixels(sampleDepth, focus)), dofBlurRadius);
+        if (sampleDepth > centerDepth)
+            sampleSize = clamp(sampleSize, 0.0f, centerSize * 2.0f);
+
+        // 標本のぼけがこの半径まで届く度合い。届かない標本は今までの平均で埋め、明るさを保つ。
+        const float coverage = smoothstep(radius - 0.5f, radius + 0.5f, sampleSize);
+        color += lerp(color / total, sampleColor, coverage);
+        total += 1.0f;
+        angle += DOF_GOLDEN_ANGLE;
+        radius += radiusStep / radius;
+    }
+    return color / total;
+}
+
 float3 ApplyDepthOfFieldHDR(float3 hdr, float2 uv, float ndcDepth)
 {
     if (dofBlurRadius <= 0.0f)
         return hdr;
+    [branch]
+    if (dofAperture > 0.0f)
+        return ApplyBokehDepthOfFieldHDR(hdr, uv, ndcDepth);
 
     /// @note 焦点距離から離れたピクセルほど、固定 8 点サンプルのぼかしを強く混ぜる。
     /// @note 専用 CoC バッファを増やさない軽量版として、Composite 内で完結させる。
@@ -475,12 +584,12 @@ float3 ApplyClarity(float3 ldr, float2 uv)
     /// @note 完成した ldr と比べると、近傍に乗っていない霧・SSR・被写界深度まで «差» として強調される。
     const float  exposureValue = ResolveExposure();
     float2 r = texelSize * max(clarityRadius, 0.5f);
-    const float3 center = FinalOutput(SampleHdrWithBloom(uv), exposureValue);
+    const float3 center = ToneMapForView(SampleHdrWithBloom(uv), exposureValue);
     float3 blur =
-        FinalOutput(SampleHdrWithBloom(saturate(uv + float2( r.x, 0.0f))), exposureValue) +
-        FinalOutput(SampleHdrWithBloom(saturate(uv + float2(-r.x, 0.0f))), exposureValue) +
-        FinalOutput(SampleHdrWithBloom(saturate(uv + float2(0.0f,  r.y))), exposureValue) +
-        FinalOutput(SampleHdrWithBloom(saturate(uv + float2(0.0f, -r.y))), exposureValue);
+        ToneMapForView(SampleHdrWithBloom(saturate(uv + float2( r.x, 0.0f))), exposureValue) +
+        ToneMapForView(SampleHdrWithBloom(saturate(uv + float2(-r.x, 0.0f))), exposureValue) +
+        ToneMapForView(SampleHdrWithBloom(saturate(uv + float2(0.0f,  r.y))), exposureValue) +
+        ToneMapForView(SampleHdrWithBloom(saturate(uv + float2(0.0f, -r.y))), exposureValue);
     blur *= 0.25f;
 
     return saturate(ldr + (center - blur) * clarityStrength);
@@ -605,9 +714,9 @@ CompositeOutput PSMain(FBZZFullscreenVertex p)
     if (applyAirFog)
         hdr = ApplyFroxelFog(hdr, uv, airFogViewZ);
 
-    /// @note 露出 → ACES トーンマップ → sRGB ガンマ補正
+    /// @note 露出 → トーンマップ (toneMapper で選ぶ。既定は ACES 近似) → sRGB ガンマ補正
     const float resolvedExposure = ResolveExposure();
-    float3 ldr = FinalOutput(hdr, resolvedExposure);
+    float3 ldr = ToneMapForView(hdr, resolvedExposure);
     /// @note HDR 平均は非線形の画面変換より先。旧 LDR 霧・空間効果は従来の LDR 履歴を使う。
     /// @see https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/ Exposure before tone mapping and gamma afterwards.
     const bool hdrHistoryCompatible = (!applyAirFog || fogDensity <= 0.0f)
@@ -643,7 +752,7 @@ CompositeOutput PSMain(FBZZFullscreenVertex p)
                 float3 inscatter = ComputeAtmosphericScattering(
                     rayDir, sunDir, rayleighScattering, mieScattering, mieG, scaled) * lightColor;
                 /// @note フォグは LDR 空間で適用するため、in-scatter (HDR) を露出→トーンマップして合わせる。
-                col = FinalOutput(inscatter, ResolveExposure());
+                col = ToneMapForView(inscatter, ResolveExposure());
             }
             ldr = ApplyFog(ldr, factor, col);
         }
@@ -664,7 +773,7 @@ CompositeOutput PSMain(FBZZFullscreenVertex p)
         float wave = sin((uv.x + uv.y) * 28.0f + time * 2.4f) * 0.003f * underwaterStrength;
         float2 distortedUV = saturate(uv + float2(wave, wave * 0.5f));
         float3 distortedHdr = texHDR.Sample(sampLinearClamp, distortedUV).rgb;
-        float3 distortedLdr = FinalOutput(distortedHdr, ResolveExposure());
+        float3 distortedLdr = ToneMapForView(distortedHdr, ResolveExposure());
 
         ldr = lerp(ldr, distortedLdr, underwaterStrength * 0.25f);
         ldr = lerp(ldr, underwaterColor, depthFactor);

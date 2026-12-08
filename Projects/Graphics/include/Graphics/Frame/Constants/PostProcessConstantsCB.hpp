@@ -101,7 +101,10 @@ struct PostProcCB {
     float invertIntensity; ///< 反転色を元の色に混ぜる割合。
     float posterizeLevels; ///< ポスタライズで色を量子化する段階数。
     float pixelSize; ///< ピクセル化で一つの色にまとめる領域の大きさ。
-    float _stylizedPad[3]; ///< HLSL 側の定数配置に合わせて確保する予約領域。
+    /// @note 以下の 3 つは旧 _stylizedPad[3]。pixelSize と同じ 16 バイトの残りなので配置は変わらない。
+    float toneMapper; ///< ToneMapper の値 (0 = ACES 近似、1 = PBR Neutral、2 = AgX、3 = 内村式)。
+    float dofAperture; ///< 被写界深度の絞り値 (F 値)。0 以下は従来の簡易ぼかし。
+    float dofAutoFocus; ///< 1 = 画面中央の最も近い面に合焦する。0 = dofFocusDistance。
     float bloomThreshold; ///< ブルームに寄与する高輝度域の下限。
     float bloomSoftKnee; ///< しきい値付近の明るさをブルームへ滑らかにつなぐ幅。
     float clarityStrength; ///< 局所コントラストを強調する量。

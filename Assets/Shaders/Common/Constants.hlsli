@@ -99,7 +99,10 @@ cbuffer PostProcConstants : register(CB_POSTPROC)
     float  invertIntensity;
     float  posterizeLevels;
     float  pixelSize;
-    float3 _stylizedPad;
+    /// @note 以下の 3 つは旧 _stylizedPad (float3)。pixelSize と同じレジスタの残りなので配置は変わらない。
+    float  toneMapper;    /// @note 0 = ACES 近似、1 = PBR Neutral、2 = AgX、3 = 内村式 (ToneMap.hlsli の TONEMAPPER_*)
+    float  dofAperture;   /// @note 絞り値 (F 値)。0 以下は従来の簡易ぼかし
+    float  dofAutoFocus;  /// @note 1 = 画面中央の最も近い面に合焦
     float  bloomThreshold;
     float  bloomSoftKnee;
     float  clarityStrength;

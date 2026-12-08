@@ -22,6 +22,20 @@
 namespace fbzz::renderer {
 namespace {
 constexpr float CACHED_SHADOW_PADDING = 0.125f;
+constexpr float MOTION_BLUR_REFERENCE_SECONDS = 1.0f / 60.0f; ///< モーションブラーの強さ (シャッターの開く割合) を定義するフレーム時間 [s]。
+constexpr float MOTION_BLUR_MIN_FRAME_SCALE = 0.25f; ///< 15 Hz 未満の長いフレームでぶれを縮めすぎない下限。
+constexpr float MOTION_BLUR_MAX_FRAME_SCALE = 4.0f; ///< 240 Hz を超える短いフレームでぶれを伸ばしすぎない上限。
+
+/// @brief 画面の速度 (1 フレームの移動量) に掛け、ぶれの長さを 60 Hz で撮ったときの長さに揃える倍率。
+/// @param[in] frameSeconds 前回の描画からの実時間 [s]。0 以下 (停止中・初回) は補正しない。
+/// @return 60 Hz 基準のフレーム時間 ÷ 実際のフレーム時間。フレームレートが変わってもぶれの長さが変わらない。
+float MotionBlurFrameScale(float frameSeconds)
+{
+    if (frameSeconds <= 0.0f) {
+        return 1.0f;
+    }
+    return std::clamp(MOTION_BLUR_REFERENCE_SECONDS / frameSeconds, MOTION_BLUR_MIN_FRAME_SCALE, MOTION_BLUR_MAX_FRAME_SCALE);
+}
 
 float HaltonRadicalInverse(uint32_t index, uint32_t base)
 {
@@ -577,7 +591,8 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         agData.taaFeedback           = viewTargets.taa.valid ? rs.taa.feedback : 0.0f;
         agData.taaJitterX            = passCtx.taaJitterNdcX;
         agData.taaJitterY            = passCtx.taaJitterNdcY;
-        agData.motionBlurStrength    = rs.motionBlur.enabled ? rs.motionBlur.strength : 0.0f;
+        agData.motionBlurStrength    = rs.motionBlur.enabled
+            ? rs.motionBlur.strength * MotionBlurFrameScale(passCtx.unscaledDeltaTime) : 0.0f;
         agData.motionBlurSamples     = rs.motionBlur.samples;
         agData.screenWidth           = static_cast<float>(sHdrW);
         agData.screenHeight          = static_cast<float>(sHdrH);

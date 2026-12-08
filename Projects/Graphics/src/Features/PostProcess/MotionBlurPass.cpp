@@ -1,5 +1,5 @@
 /// @file    MotionBlurPass.cpp
-/// @brief   モーションブラー — 各ピクセルの移動量ぶんサンプルを積算してブレを表現する Compute パス。
+/// @brief   モーションブラー — タイルの支配的な速度の向きに標本を並べ、手前と奥を比べて混ぜる Compute パス。
 /// @author  Hasegawa Jin
 /// @date    2026-06-23
 
@@ -16,6 +16,10 @@
 #include "PostProcessGraphPasses.hpp"
 
 namespace fbzz::renderer {
+namespace {
+/// MotionBlur.cs.hlsl の numthreads と TILE_SIZE に一致させる、1 グループが受け持つタイルの一辺 [px]。
+constexpr uint32_t MOTION_BLUR_TILE_SIZE = 16;
+} // namespace
 
 void ExecuteMotionBlurPass(RenderPassContext& ctx)
 {
@@ -29,9 +33,11 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
         return;
     }
 
-    // 深度バッファ(t7)をサンプルしてピクセルのワールド位置を復元し、前フレームの
-    // ViewProjection 行列で再投影してモーションベクトルを計算する。ベクトル方向に
-    // motionBlurSamples 点を中心対称サンプルして UAV_MOTION_BLUR(u5) に書く。
+    // 1 グループが 16×16 画素のタイルを受け持つ。グループ内でタイルの周りの速度を見回して支配的な速度を求め、
+    // 各画素はその向きに motionBlurSamples 点を並べ、深度で手前と奥を比べて UAV_MOTION_BLUR(u5) に書く。
+    // 速度の無い画素は深度バッファ(t7)からワールド位置を復元し、前フレームの ViewProjection 行列で再投影する。
+    // @see https://casual-effects.com/research/McGuire2012Blur/index.html
+    //      McGuire et al., "A Reconstruction Filter for Plausible Motion Blur", I3D 2012
     renderer::ComputeCall mbDC;
     mbDC.shader             = h.motionBlurShader;
     // b0: CameraConstants (invViewProjection)
@@ -51,8 +57,8 @@ void ExecuteMotionBlurPass(RenderPassContext& ctx)
     }
     // u5: UAV_MOTION_BLUR
     mbDC.uavOutputs[uav::MOTION_BLUR]      = h.motionBlurResult;
-    mbDC.dispatchX          = (ctx.width  + 7) / 8;
-    mbDC.dispatchY          = (ctx.height + 7) / 8;
+    mbDC.dispatchX          = (ctx.width  + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
+    mbDC.dispatchY          = (ctx.height + MOTION_BLUR_TILE_SIZE - 1) / MOTION_BLUR_TILE_SIZE;
     mbDC.dispatchZ          = 1;
     r.Dispatch(mbDC, resources);
 }
