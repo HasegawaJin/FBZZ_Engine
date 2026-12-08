@@ -10,6 +10,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include "SelectionOperatorsInternal.hpp"
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Op/Script/ScriptConfigure.hpp>
 #include <Editor/Op/Script/ScriptApiCatalog.hpp>
@@ -233,6 +234,7 @@ std::string ResolveComponentSerializedName(std::string_view component)
 
 void RegisterInspectorOperators(OperatorRegistry& registry)
 {
+    RegisterSelectionOperators(registry);
     RegisterScriptRequirementOperators(registry);
     RegisterScriptConfigureOperators(registry);
     RegisterScriptApiCatalogOperator(registry);

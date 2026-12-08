@@ -3,6 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "OperatorBacked.hpp"
+
+#include <Editor/Op/OperatorGroups.hpp>
 
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -285,46 +288,6 @@ OpResult DoPlayControl(editor::EditorContext& ctx, const JsonValue& payload, boo
     return OkJson(std::move(result));
 }
 
-OpResult DoViewportCamera(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
-{
-    const std::string type = "viewport.camera";
-    if (ctx.editorCamera == nullptr) {
-        return OpResult::Err("NO_CAMERA", "Scene View カメラが未設定です");
-    }
-    math::Vector3 position;
-    math::Vector3 lookAt;
-    const bool hasPosition = ReadVec3(payload, "position", position);
-    bool hasLookAt = ReadVec3(payload, "lookAt", lookAt);
-    const std::string targetId = StringField(payload, "targetId");
-    if (!targetId.empty()) {
-        GameObject* target = ctx.activeScene != nullptr ? ctx.activeScene->FindByGuid(targetId) : nullptr;
-        if (target == nullptr) {
-            return OpResult::Err("NODE_NOT_FOUND", "targetId が見つかりません: " + targetId);
-        }
-        lookAt = target->transform.worldPosition;
-        hasLookAt = true;
-    }
-    if (!hasPosition && !hasLookAt) {
-        return OpResult::Err("BAD_ARG", "position / lookAt / targetId のいずれかが必要です");
-    }
-    if (dryRun) {
-        return DryRunPreview(type);
-    }
-    if (hasPosition) {
-        ctx.editorCamera->m_position = position;
-    }
-    if (hasLookAt) {
-        ctx.editorCamera->LookAt(lookAt);
-    }
-    JsonValue result = JsonValue::MakeObject();
-    result.Set("position", VectorToJson(ctx.editorCamera->m_position));
-    result.Set("forward", VectorToJson(ctx.editorCamera->GetForward()));
-    if (hasLookAt) {
-        result.Set("lookAt", VectorToJson(lookAt));
-    }
-    return OkJson(std::move(result));
-}
-
 OpResult ReadViewportFrame(BusCall& call, bool semantic)
 {
     auto& ctx = call.ctx;
@@ -388,6 +351,28 @@ OpResult ReadViewportFrame(BusCall& call, bool semantic)
 }
 } // namespace
 
+/// @brief viewport.camera の payload を Operator の引数へ写す。
+/// @note 従来どおり、3 つの数でない position / lookAt と、文字列でない targetId は «指定なし» として読み飛ばす。
+bool ReadViewportCameraArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload,
+                                 OpArgs& args, OpResult&)
+{
+    for (const char* key : { "position", "lookAt" }) {
+        math::Vector3 vector;
+        if (ReadVec3(payload, key, vector)) {
+            args.Set(key, vector);
+        }
+    }
+    if (const JsonValue* target = payload.Find("targetId"); target != nullptr && target->IsString()) {
+        args.Set("targetId", target->AsString());
+    }
+    return true;
+}
+
+/// @brief Scene View カメラの操作。実体は viewport.set_camera Operator。
+constexpr OperatorBinding VIEWPORT_CAMERA_BINDINGS[] = {
+    {"viewport.camera", "viewport.set_camera", {}, &RegisterGameViewportOperators, nullptr, nullptr, &ReadViewportCameraArguments},
+};
+
 void RegisterPlayHandlers(BusHandlerTable& table)
 {
     table.AddQuery("viewport.capture", [](BusCall& call) { return ReadViewportFrame(call, false); });
@@ -395,7 +380,7 @@ void RegisterPlayHandlers(BusHandlerTable& table)
 
     table.AddCommand("input.inject", [](BusCall& call) { return DoInputInject(call.ctx, call.payload, call.dryRun); });
     table.AddCommand("play.control", [](BusCall& call) { return DoPlayControl(call.ctx, call.payload, call.dryRun); });
-    table.AddCommand("viewport.camera", [](BusCall& call) { return DoViewportCamera(call.ctx, call.payload, call.dryRun); });
+    AddOperatorCommands(table, VIEWPORT_CAMERA_BINDINGS);
 }
 
 } // namespace fbzz::editor::ai::bus

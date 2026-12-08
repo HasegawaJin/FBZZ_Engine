@@ -3,6 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "OperatorBacked.hpp"
+
+#include <Editor/Op/OperatorGroups.hpp>
 
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
@@ -815,43 +818,6 @@ OpResult DoUndoRedo(editor::EditorContext& ctx, const std::string& type, bool dr
     return OkJson(std::move(result));
 }
 
-OpResult DoSelectionSet(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
-{
-    scene::Scene* activeScene = ctx.activeScene;
-    if (activeScene == nullptr) {
-        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-    }
-    const JsonValue* ids = payload.Find("ids");
-    if (ids == nullptr || !ids->IsArray()) {
-        return OpResult::Err("BAD_ARG", "ids 配列が必要です");
-    }
-    std::vector<EntityID> resolved;
-    int missing = 0;
-    for (const JsonValue& idValue : ids->AsArray()) {
-        if (!idValue.IsString()) {
-            continue;
-        }
-        if (GameObject* go = activeScene->FindByGuid(idValue.AsString())) {
-            resolved.push_back(go->GetID());
-        } else {
-            ++missing;
-        }
-    }
-    if (dryRun) {
-        JsonValue result = JsonValue::MakeObject();
-        result.Set("dryRun", JsonValue(true));
-        result.Set("resolved", JsonValue(static_cast<int>(resolved.size())));
-        result.Set("missing", JsonValue(missing));
-        return OkJson(std::move(result));
-    }
-    // AI が選んだものは人が確かめる対象なので、畳まれた親を開いてでも Hierarchy に出す。
-    editor::SelectEntities(ctx, std::move(resolved));
-    JsonValue result = JsonValue::MakeObject();
-    result.Set("selected", JsonValue(static_cast<int>(ctx.selectedEntities.size())));
-    result.Set("missing", JsonValue(missing));
-    return OkJson(std::move(result));
-}
-
 OpResult DoSceneSelectionQuery(editor::EditorContext& ctx)
 {
     scene::Scene* activeScene = ctx.activeScene;
@@ -868,6 +834,12 @@ OpResult DoSceneSelectionQuery(editor::EditorContext& ctx)
     return OkJson(std::move(result));
 }
 } // namespace
+
+/// @brief 選択の置き換え。実体は selection.set Operator。
+constexpr OperatorArgBinding SELECTION_SET_ARGUMENTS[] = { {"ids", "ids"} };
+constexpr OperatorBinding SELECTION_BINDINGS[] = {
+    {"selection.set", "selection.set", SELECTION_SET_ARGUMENTS, &RegisterInspectorOperators},
+};
 
 void RegisterEditorHandlers(BusHandlerTable& table)
 {
@@ -889,7 +861,7 @@ void RegisterEditorHandlers(BusHandlerTable& table)
     table.AddCommand("editor.op.invoke", [](BusCall& call) { return InvokeOperator(call.ctx, call.payload, call.dryRun); });
     table.AddCommand("editor.undo", [](BusCall& call) { return DoUndoRedo(call.ctx, call.type, call.dryRun); });
     table.AddCommand("editor.redo", [](BusCall& call) { return DoUndoRedo(call.ctx, call.type, call.dryRun); });
-    table.AddCommand("selection.set", [](BusCall& call) { return DoSelectionSet(call.ctx, call.payload, call.dryRun); });
+    AddOperatorCommands(table, SELECTION_BINDINGS);
     // シーンの中身の変更ではないため UndoStack へ載せない。
     table.AddCommand("build.run", [](BusCall& call) { return DoBuildRun(call.ctx, call.payload, call.dryRun); });
 }

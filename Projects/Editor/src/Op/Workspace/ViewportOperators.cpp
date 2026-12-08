@@ -2,6 +2,7 @@
 /// @brief   Game Viewの表示・Play設定をUIとMCPの共通操作へ公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-18
+#include "SceneCameraOperatorsInternal.hpp"
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/EditorContext.hpp>
@@ -14,6 +15,7 @@
 namespace fbzz::editor {
 void RegisterGameViewportOperators(OperatorRegistry& registry)
 {
+    RegisterSceneCameraOperators(registry);
     static_assert(GAME_VIEWPORT_ASPECT_OPTIONS.size() ==
         static_cast<size_t>(EditorContext::GameViewportAspect::iPhoneLandscape) + 1);
     for (const bool configure : {false, true}) {

@@ -2,6 +2,7 @@
 /// @brief   Bake a selected waterfall on a worker and publish the validated result with Undo.
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
+#include "FluidAssetSupport.hpp"
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
@@ -156,6 +157,9 @@ void PollWaterfallFluidBake(EditorContext& ctx)
 
 void RegisterWaterfallFluidOperators(OperatorRegistry& registry)
 {
+    // .fluid アセットの編集・焼きの Operator。AI バスの fluid.* はこの登録関数を standalone の登録元にする。
+    RegisterFluidAssetOperators(registry);
+    RegisterFluidBakeOperators(registry);
     for (const std::string action : {"bake", "cancel", "status"}) {
         EditorOperator op;
         op.id = "waterfall.fluid." + action;
