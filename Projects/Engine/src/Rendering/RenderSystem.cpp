@@ -231,6 +231,7 @@ void RenderSystem(Scene& scene,
         scene, renderer, resources, camera, rs,
         outputRT, cullingMask, passHandles
     };
+    passCtx.debugDraw         = &viewTargets.debugDraw;
     passCtx.frameCount        = frameCount;
     passCtx.time              = frameTime;
     passCtx.deltaTime         = frameDeltaTime;

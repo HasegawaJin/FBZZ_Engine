@@ -2,7 +2,7 @@
 /// @brief   Gizmo クラスの実装。DebugDraw の低レベル API を組み合わせて AI デバッグ向け複合プリミティブを描く。
 /// @author  Hasegawa Jin
 /// @date    2026-06-02
-/// @note BeginFrame/Flush の外から呼ばれた場合は DebugDraw の assert が検知する。
+/// @note BeginFrame/Flush の外から呼ばれた場合は DebugDraw の assert が検知する。描画先は引数の DebugDraw で、この型は状態を持たない。
 #include <Graphics/RHI/Diagnostics/Gizmo.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Math/Scalar/MathUtils.hpp>
@@ -38,7 +38,7 @@ void BuildOrthoBasis(const math::Vector3& dir,
 
 /// @note 汎用
 
-void Gizmo::TransformAxes(IRenderContext& r,
+void Gizmo::TransformAxes(DebugDraw& draw,
                             const math::Vector3& position,
                             const math::Quaternion& rotation,
                             float size)
@@ -50,14 +50,14 @@ void Gizmo::TransformAxes(IRenderContext& r,
     const float headLen = size * ARROW_HEAD_RATIO;
     const float headRad = size * ARROW_RADIUS_RATIO;
 
-    DebugDraw::Arrow(r, position, position + right * size, headLen, headRad, { 1.0f, 0.0f, 0.0f, 1.0f });
-    DebugDraw::Arrow(r, position, position + up    * size, headLen, headRad, { 0.0f, 1.0f, 0.0f, 1.0f });
-    DebugDraw::Arrow(r, position, position + fwd   * size, headLen, headRad, { 0.0f, 0.0f, 1.0f, 1.0f });
+    draw.Arrow(position, position + right * size, headLen, headRad, { 1.0f, 0.0f, 0.0f, 1.0f });
+    draw.Arrow(position, position + up    * size, headLen, headRad, { 0.0f, 1.0f, 0.0f, 1.0f });
+    draw.Arrow(position, position + fwd   * size, headLen, headRad, { 0.0f, 0.0f, 1.0f, 1.0f });
 }
 
 /// @note AI デバッグ
 
-void Gizmo::SightCone(IRenderContext& r,
+void Gizmo::SightCone(DebugDraw& draw,
                        const math::Vector3& position,
                        const math::Vector3& forward,
                        float fovDegrees,
@@ -85,7 +85,7 @@ void Gizmo::SightCone(IRenderContext& r,
         const float angle = -halfRad + step * static_cast<float>(i);
         const math::Vector3 cur = position
             + (forward * std::cos(angle) + right * std::sin(angle)) * range;
-        DebugDraw::Line(r, prev, cur, color);
+        draw.Line(prev, cur, color);
         prev = cur;
     }
 
@@ -95,15 +95,15 @@ void Gizmo::SightCone(IRenderContext& r,
     const math::Vector3 rightEdge = position
         + (forward * std::cos( halfRad) + right * std::sin( halfRad)) * range;
 
-    DebugDraw::Line(r, position, leftEdge,  color);
-    DebugDraw::Line(r, position, rightEdge, color);
+    draw.Line(position, leftEdge,  color);
+    draw.Line(position, rightEdge, color);
 
     // 注視方向の中心線 (短め)
     // 正面方向を一本引くことで、視野の中心がどこを向いているか一目で分かる。
-    DebugDraw::Line(r, position, position + forward * range, color);
+    draw.Line(position, position + forward * range, color);
 }
 
-void Gizmo::WaypointPath(IRenderContext& r,
+void Gizmo::WaypointPath(DebugDraw& draw,
                            std::span<const math::Vector3> waypoints,
                            bool loop,
                            const math::Vector4& color)
@@ -112,14 +112,14 @@ void Gizmo::WaypointPath(IRenderContext& r,
     if (count < 2) {
         // ウェイポイントが 1 つの場合は小球だけ描いて終了
         if (count == 1) {
-            DebugDraw::Sphere(r, waypoints[0], 0.15f, color);
+            draw.Sphere(waypoints[0], 0.15f, color);
         }
         return;
     }
 
     // 各ウェイポイントを小球でマーク
     for (const auto& wp : waypoints) {
-        DebugDraw::Sphere(r, wp, 0.12f, color);
+        draw.Sphere(wp, 0.12f, color);
     }
 
     // 連続する 2 点を矢印で繋ぐ
@@ -133,7 +133,7 @@ void Gizmo::WaypointPath(IRenderContext& r,
 
         const float headLen = std::min(0.3f, dist * ARROW_HEAD_RATIO);
         const float headRad = headLen * 0.25f;
-        DebugDraw::Arrow(r, from, to, headLen, headRad, color);
+        draw.Arrow(from, to, headLen, headRad, color);
     }
 
     // loop=true なら末尾→先頭も結ぶ
@@ -143,12 +143,12 @@ void Gizmo::WaypointPath(IRenderContext& r,
         const float dist = (to - from).Length();
         if (dist >= 1e-6f) {
             const float headLen = std::min(0.3f, dist * ARROW_HEAD_RATIO);
-            DebugDraw::Arrow(r, from, to, headLen, headLen * 0.25f, color);
+            draw.Arrow(from, to, headLen, headLen * 0.25f, color);
         }
     }
 }
 
-void Gizmo::DetectionRange(IRenderContext& r,
+void Gizmo::DetectionRange(DebugDraw& draw,
                              const math::Vector3& center,
                              float innerRadius,
                              float outerRadius,
@@ -157,14 +157,14 @@ void Gizmo::DetectionRange(IRenderContext& r,
 {
     // 2 種の球を別色で描くことで「攻撃範囲」と「索敵範囲」が色で区別できる。
     if (innerRadius > 1e-6f) {
-        DebugDraw::Sphere(r, center, innerRadius, innerColor);
+        draw.Sphere(center, innerRadius, innerColor);
     }
     if (outerRadius > innerRadius) {
-        DebugDraw::Sphere(r, center, outerRadius, outerColor);
+        draw.Sphere(center, outerRadius, outerColor);
     }
 }
 
-void Gizmo::TargetLine(IRenderContext& r,
+void Gizmo::TargetLine(DebugDraw& draw,
                         const math::Vector3& from,
                         const math::Vector3& to,
                         const math::Vector4& color)
@@ -178,10 +178,10 @@ void Gizmo::TargetLine(IRenderContext& r,
     const float headRad = headLen * 0.3f;
 
     // 矢印本体
-    DebugDraw::Arrow(r, from, to, headLen, headRad, color);
+    draw.Arrow(from, to, headLen, headRad, color);
 
     // ターゲット位置に小球を描いて「どこを狙っているか」を強調する
-    DebugDraw::Sphere(r, to, headRad * 1.5f, color);
+    draw.Sphere(to, headRad * 1.5f, color);
 }
 
 } // namespace fbzz::renderer

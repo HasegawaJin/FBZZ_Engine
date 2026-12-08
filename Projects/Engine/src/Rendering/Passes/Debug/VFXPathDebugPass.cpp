@@ -47,13 +47,13 @@ void DrawPath(RenderPassContext& ctx, const std::vector<math::Vector3>& points, 
     if (points.empty()) {
         return;
     }
-    renderer::DebugDraw::Polyline(ctx.commands, points, closed, kPathColor);
+    ctx.debugDraw->Polyline(points, closed, kPathColor);
     const float distance = (points.front() - ctx.camera.m_position).Length();
     const float marker = std::clamp(distance * 0.004f, 0.005f, 0.1f);
     for (const math::Vector3& point : points) {
-        renderer::DebugDraw::Box(ctx.commands, point, { marker, marker, marker }, kSampleColor);
+        ctx.debugDraw->Box(point, { marker, marker, marker }, kSampleColor);
     }
-    renderer::DebugDraw::Sphere(ctx.commands, points.front(), marker * 3.0f, kEndColor);
+    ctx.debugDraw->Sphere(points.front(), marker * 3.0f, kEndColor);
 }
 
 } // namespace
@@ -67,7 +67,7 @@ bool VFXPathDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void VFXPathDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (auto& go : ctx.scene.GameObjects()) {
         if (!go.activeInHierarchy() || !IsSelectedForDebug(go, ctx)) {
             continue;
@@ -142,7 +142,7 @@ void VFXPathDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
             DrawPath(ctx, m_points, false);
         }
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

@@ -85,7 +85,7 @@ math::Vector4 ColliderColor(GameObject& go, const ColliderComponent& collider)
 /// @note コライダー実体は SyncRenderSceneState が描画の前に同期済み (停止中は PhysicsSystem (SimOnly) が形状を作らないため)。ここは読むだけ。
 template<typename T>
 void DrawCollider(GameObject& go, T& collider,
-                  renderer::IRenderContext& renderer, const physics::ColliderDebugView& view)
+                  renderer::DebugDraw& draw, const physics::ColliderDebugView& view)
 {
     if (!collider.enabled) {
         return;
@@ -105,11 +105,11 @@ void DrawCollider(GameObject& go, T& collider,
         // detailLineCount 以降は BVH ノードの箱。輪郭として読ませるだけなので落とす。
         const math::Vector4 lineColor = i < geometry.detailLineCount ? color : CoarseColor(color);
         if (dashed) {
-            renderer::DebugDraw::LineDashed(renderer, line.from, line.to, lineColor,
+            draw.LineDashed(line.from, line.to, lineColor,
                                             DASH_LENGTH, DASH_MAX);
         }
         else {
-            renderer::DebugDraw::Line(renderer, line.from, line.to, lineColor);
+            draw.Line(line.from, line.to, lineColor);
         }
     }
 }
@@ -125,7 +125,7 @@ void DrawCollidersOfType(RenderPassContext& ctx, const physics::ColliderDebugVie
         if (!go || !col || !go->activeInHierarchy()) {
             continue;
         }
-        DrawCollider(*go, *col, ctx.commands, view);
+        DrawCollider(*go, *col, *ctx.debugDraw, view);
     }
 }
 
@@ -151,13 +151,13 @@ void DrawWheelColliders(RenderPassContext& ctx)
         tyre.Update(transform.worldPosition, transform.worldRotation * axleRotation);
         const auto geometry = physics::BuildColliderDebugGeometry(tyre);
         for (const auto& line : geometry.lines) {
-            renderer::DebugDraw::Line(ctx.commands, line.from, line.to, WHEEL_COLOR);
+            ctx.debugDraw->Line(line.from, line.to, WHEEL_COLOR);
         }
 
         if (wheel->simulateSuspension && wheel->suspensionTravel > 0.0f) {
             const auto rayEnd = transform.worldPosition
                 - transform.worldRotation * math::Vector3::UP * (wheel->radius + wheel->suspensionTravel);
-            renderer::DebugDraw::LineDashed(ctx.commands, transform.worldPosition, rayEnd,
+            ctx.debugDraw->LineDashed(transform.worldPosition, rayEnd,
                                             WHEEL_COLOR, DASH_LENGTH, DASH_MAX);
         }
     }
@@ -195,7 +195,7 @@ bool DebugCollidersPass::IsEnabled(const RenderPassContext& ctx) const
 
 void DebugCollidersPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 
     if (ctx.debugView.showColliders) {
         DrawStandardColliders(ctx);
@@ -203,7 +203,7 @@ void DebugCollidersPass::Execute(renderer::PassResources&, RenderPassContext& ct
     // 同じ場所に車体などのコライダーがあるときも、車輪の線が読めるように最後に描く。
     DrawWheelColliders(ctx);
 
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

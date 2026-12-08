@@ -28,7 +28,7 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
     const math::Vector4 kShape = kColor;
     const math::Vector4 kRange = { kColor.x, kColor.y, kColor.z, kColor.w * 0.45f };
 
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (auto& go : ctx.scene.GameObjects()) {
         if (!go.activeInHierarchy()) {
             continue;
@@ -40,9 +40,9 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
         const math::Vector3 pos = go.transform.worldPosition;
         switch (light->type) {
         case LightComponent::Type::Point:
-            renderer::DebugDraw::Sphere(ctx.commands, pos, light->range, kRange);
+            ctx.debugDraw->Sphere(pos, light->range, kRange);
             if (light->sourceRadius > 0.0f) {
-                renderer::DebugDraw::Sphere(ctx.commands, pos, light->sourceRadius, kShape);
+                ctx.debugDraw->Sphere(pos, light->sourceRadius, kShape);
             }
             break;
 
@@ -50,14 +50,14 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
             const math::Vector3 dir         = go.transform.forward;
             const float         outerRadius = std::tan(light->outerCone * kDeg2Rad) * light->range;
             const float         innerRadius = std::tan(light->innerCone * kDeg2Rad) * light->range;
-            renderer::DebugDraw::Cone(ctx.commands, pos, dir, light->range, outerRadius, kShape);
-            renderer::DebugDraw::Cone(ctx.commands, pos, dir, light->range, innerRadius, kRange);
+            ctx.debugDraw->Cone(pos, dir, light->range, outerRadius, kShape);
+            ctx.debugDraw->Cone(pos, dir, light->range, innerRadius, kRange);
             break;
         }
 
         case LightComponent::Type::Sphere:
-            renderer::DebugDraw::Sphere(ctx.commands, pos, light->range, kRange);
-            renderer::DebugDraw::Sphere(ctx.commands, pos,
+            ctx.debugDraw->Sphere(pos, light->range, kRange);
+            ctx.debugDraw->Sphere(pos,
                                         (std::max)(light->sourceRadius, 0.05f), kShape);
             break;
 
@@ -68,8 +68,8 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
             const math::Quaternion rot = go.transform.worldRotation * toX;
             const float half = (std::max)(light->sourceLength, 0.0f) * 0.5f;
             const float r    = (std::max)(light->sourceRadius, 0.02f);
-            renderer::DebugDraw::Capsule(ctx.commands, pos, r, half, rot, kShape);
-            renderer::DebugDraw::Capsule(ctx.commands, pos, light->range, half, rot, kRange);
+            ctx.debugDraw->Capsule(pos, r, half, rot, kShape);
+            ctx.debugDraw->Capsule(pos, light->range, half, rot, kRange);
             break;
         }
 
@@ -84,13 +84,13 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
                 pos - rt * hw - up * hh, pos + rt * hw - up * hh,
                 pos + rt * hw + up * hh, pos - rt * hw + up * hh,
             };
-            renderer::DebugDraw::Polyline(ctx.commands, quad, true, kShape);
+            ctx.debugDraw->Polyline(quad, true, kShape);
             const float arrow = (std::min)(light->range * 0.25f, 3.0f);
-            renderer::DebugDraw::Arrow(ctx.commands, pos, pos + n * arrow, 0.2f, 0.06f, kShape);
+            ctx.debugDraw->Arrow(pos, pos + n * arrow, 0.2f, 0.06f, kShape);
             if (light->areaTwoSided) {
-                renderer::DebugDraw::Arrow(ctx.commands, pos, pos - n * arrow, 0.2f, 0.06f, kShape);
+                ctx.debugDraw->Arrow(pos, pos - n * arrow, 0.2f, 0.06f, kShape);
             }
-            renderer::DebugDraw::Sphere(ctx.commands, pos, light->range, kRange);
+            ctx.debugDraw->Sphere(pos, light->range, kRange);
             break;
         }
 
@@ -99,7 +99,7 @@ void LightRangeDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
             break;
         }
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

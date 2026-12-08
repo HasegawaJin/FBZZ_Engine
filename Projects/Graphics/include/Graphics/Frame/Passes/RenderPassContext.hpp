@@ -18,6 +18,7 @@
 #include <Graphics/Frame/Passes/Context/RenderShadowState.hpp>
 #include <Graphics/Frame/Passes/Context/RenderEnvironmentState.hpp>
 #include <Graphics/Frame/Passes/Context/RenderFrameStats.hpp>
+#include <Graphics/Frame/Passes/Context/RenderDebugDrawState.hpp>
 namespace fbzz::renderer {
 
 /// @brief RenderGraph 注入パスと各描画パスが共有する実行コンテキスト。
@@ -43,7 +44,8 @@ struct RenderPassContext :
     RenderShadowState,
     RenderEnvironmentState,
     RenderSkinningState,
-    RenderFrameStats {};
+    RenderFrameStats,
+    RenderDebugDrawState {};
 
 /// @brief Execute 中に、水域の媒質 (テーブルと世界 XZ アトラス) を使えるかどうか。
 /// @param[in] ctx 当該ビューの文脈。

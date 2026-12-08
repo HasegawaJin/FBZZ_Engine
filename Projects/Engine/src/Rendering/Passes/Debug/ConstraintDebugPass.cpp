@@ -64,7 +64,7 @@ math::Vector3 PerpendicularTo(const math::Vector3& axis, const math::Vector3& hi
 
 void DrawAuthoredJoint(RenderPassContext& ctx, GameObject& go, const JointComponent& joint)
 {
-    auto& r = ctx.commands;
+    auto& draw = *ctx.debugDraw;
     const Transform& self = go.transform;
 
     if (joint.type == JointType::Chain) {
@@ -72,52 +72,52 @@ void DrawAuthoredJoint(RenderPassContext& ctx, GameObject& go, const JointCompon
         for (const EntityRef& ref : joint.chainBodies) {
             GameObject* body = ref.Resolve(ctx.scene);
             if (!body) {
-                renderer::DebugDraw::Sphere(r, points.back(), kMarker * 2.0f, kMissingColor);
+                draw.Sphere(points.back(), kMarker * 2.0f, kMissingColor);
                 break;
             }
             points.push_back(body->transform.worldPosition);
         }
-        renderer::DebugDraw::Polyline(r, points, false, kAuthorColor);
+        draw.Polyline(points, false, kAuthorColor);
         for (const math::Vector3& point : points) {
-            renderer::DebugDraw::Sphere(r, point, kMarker, kAuthorColor);
+            draw.Sphere(point, kMarker, kAuthorColor);
         }
         return;
     }
 
     GameObject* partner = FindAuthoredPartner(ctx.scene, go, joint);
     if (!partner || partner == &go) {
-        renderer::DebugDraw::Sphere(r, self.worldPosition, kMarker * 2.0f, kMissingColor);
+        draw.Sphere(self.worldPosition, kMarker * 2.0f, kMissingColor);
         return;
     }
     const Transform& other = partner->transform;
-    renderer::DebugDraw::LineDashed(r, self.worldPosition, other.worldPosition, kAuthorColor, 0.1f, 16);
+    draw.LineDashed(self.worldPosition, other.worldPosition, kAuthorColor, 0.1f, 16);
 
     const math::Vector3 axis = SafeAxis(joint.axis);
     switch (joint.type) {
     case JointType::Hinge: {
         const math::Vector3 anchorA = self.worldPosition + self.worldRotation * joint.anchor;
         const math::Vector3 anchorB = other.worldPosition + other.worldRotation * joint.connectedAnchor;
-        renderer::DebugDraw::Sphere(r, anchorA, kMarker, kAuthorColor);
-        renderer::DebugDraw::Sphere(r, anchorB, kMarker, kAuthorColor);
-        renderer::DebugDraw::Line(r, anchorA, anchorB, kMissingColor);
-        renderer::DebugDraw::Arrow(r, anchorA, anchorA + axis * 0.5f, 0.1f, 0.03f, kAxisColor);
+        draw.Sphere(anchorA, kMarker, kAuthorColor);
+        draw.Sphere(anchorB, kMarker, kAuthorColor);
+        draw.Line(anchorA, anchorB, kMissingColor);
+        draw.Arrow(anchorA, anchorA + axis * 0.5f, 0.1f, 0.03f, kAxisColor);
         if (joint.useLimits) {
             const math::Vector3 reference = PerpendicularTo(axis, self.worldPosition - anchorA);
             const math::Vector3 from =
                 math::Quaternion::FromAxisAngle(axis, math::ToRad(joint.lowerLimit)) * reference;
             const float sweep = math::ToRad(joint.upperLimit - joint.lowerLimit);
-            renderer::DebugDraw::Arc(r, anchorA, axis, from, 0.35f, sweep, kLimitColor);
-            renderer::DebugDraw::Line(r, anchorA, anchorA + from * 0.35f, kLimitColor);
+            draw.Arc(anchorA, axis, from, 0.35f, sweep, kLimitColor);
+            draw.Line(anchorA, anchorA + from * 0.35f, kLimitColor);
             const math::Vector3 to =
                 math::Quaternion::FromAxisAngle(axis, math::ToRad(joint.upperLimit)) * reference;
-            renderer::DebugDraw::Line(r, anchorA, anchorA + to * 0.35f, kLimitColor);
+            draw.Line(anchorA, anchorA + to * 0.35f, kLimitColor);
         }
         break;
     }
     case JointType::Slider:
-        renderer::DebugDraw::Arrow(r, self.worldPosition, self.worldPosition + axis * 0.5f, 0.1f, 0.03f, kAxisColor);
+        draw.Arrow(self.worldPosition, self.worldPosition + axis * 0.5f, 0.1f, 0.03f, kAxisColor);
         if (joint.useLimits) {
-            renderer::DebugDraw::Line(r, self.worldPosition + axis * joint.lowerLimit,
+            draw.Line(self.worldPosition + axis * joint.lowerLimit,
                                       self.worldPosition + axis * joint.upperLimit, kLimitColor);
         }
         break;
@@ -134,7 +134,7 @@ void DrawAuthoredJoint(RenderPassContext& ctx, GameObject& go, const JointCompon
             break;
         }
         const math::Vector3 restPoint = other.worldPosition + toSelf * ((std::max)(joint.distance, 0.0f) / gap);
-        renderer::DebugDraw::Sphere(r, restPoint, kMarker, kLimitColor);
+        draw.Sphere(restPoint, kMarker, kLimitColor);
         break;
     }
     case JointType::Fixed:
@@ -154,7 +154,7 @@ bool ConstraintDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 
     if (ctx.physicsWorld) {
         for (const auto* constraint : ctx.physicsWorld->Registry().GetConstraints()) {
@@ -164,7 +164,7 @@ void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
             const physics::ConstraintDebugGeometry geometry =
                 physics::BuildConstraintDebugGeometry(*constraint);
             for (const physics::DebugLine& line : geometry.lines) {
-                renderer::DebugDraw::Line(ctx.commands, line.from, line.to, kLiveColor);
+                ctx.debugDraw->Line(line.from, line.to, kLiveColor);
             }
         }
     }
@@ -182,7 +182,7 @@ void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
         DrawAuthoredJoint(ctx, *go, *joint);
     }
 
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

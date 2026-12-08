@@ -385,13 +385,15 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
         renderer::PassResources accesses(context.resourceRegistry, builder.Accesses(), pass.Name());
         pass.Execute(accesses, context);
     };
+    r::DebugDraw contextDraw;
+    context.debugDraw = &contextDraw;
     r::DebugDrawCapture capture;
     Begin();
     m_bundle.renderer->SetRenderTarget(target, *m_resources);
     m_bundle.renderer->Clear({0,0,0,1});
-    r::DebugDraw::BeginCapture(capture);
+    context.debugDraw->BeginCapture(capture);
     execute(grid);
-    r::DebugDraw::EndCapture();
+    context.debugDraw->EndCapture();
     End();
     ASSERT_EQ(capture.depthLines.size(), 164u);
     ASSERT_TRUE(capture.overlayLines.empty());
@@ -418,10 +420,11 @@ TEST_F(GraphicsQualityShaderTest, EditorDepthGridSharesModelJitterWhileOverlayRe
         if (reference) {
             const auto viewProjection = kind == Kind::OVERLAY_GIZMOS
                 ? m_camera.GetGpuViewProjection() : frame.viewProjection;
-            r::DebugDraw::BeginFrame(*m_bundle.renderer, *m_resources, viewProjection);
-            r::DebugDraw::Replay(*m_bundle.renderer, gizmos,
+            r::DebugDraw referenceDraw;
+            referenceDraw.BeginFrame(*m_bundle.renderer, *m_resources, viewProjection);
+            referenceDraw.Replay(gizmos,
                 kind == Kind::OVERLAY_GIZMOS ? r::DebugDrawLayer::Overlay : r::DebugDrawLayer::DepthTested);
-            r::DebugDraw::Flush();
+            referenceDraw.Flush();
         } else {
             switch (kind) {
             case Kind::GRID: execute(grid); break;

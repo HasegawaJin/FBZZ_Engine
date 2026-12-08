@@ -42,7 +42,7 @@ void DrawTerrainBounds(RenderPassContext& ctx)
         const float halfWidth = static_cast<float>((std::max)(terrain->columns - 1, 0)) * terrain->cellSize * 0.5f;
         const float halfDepth = static_cast<float>((std::max)(terrain->rows - 1, 0)) * terrain->cellSize * 0.5f;
         const math::Vector3 center = go->transform.worldPosition + math::Vector3{ halfWidth, 0.0f, halfDepth };
-        renderer::DebugDraw::Box(ctx.commands, center, { halfWidth, std::abs(terrain->maxHeight), halfDepth },
+        ctx.debugDraw->Box(center, { halfWidth, std::abs(terrain->maxHeight), halfDepth },
                                  kTerrainColor);
     }
 }
@@ -59,7 +59,7 @@ void DrawLodBounds(RenderPassContext& ctx)
         const math::Vector3& scale = go->transform.worldScale;
         const float maxScale = (std::max)({ std::abs(scale.x), std::abs(scale.y), std::abs(scale.z) });
         const float radius = lod->size * maxScale * 0.5f;
-        renderer::DebugDraw::Sphere(ctx.commands, go->transform.worldPosition, radius, LodColor(lod->activeLevel));
+        ctx.debugDraw->Sphere(go->transform.worldPosition, radius, LodColor(lod->activeLevel));
     }
 }
 
@@ -74,14 +74,14 @@ bool BoundsDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void BoundsDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     if (ctx.debugView.showTerrainBounds) {
         DrawTerrainBounds(ctx);
     }
     if (ctx.debugView.showLODBounds) {
         DrawLodBounds(ctx);
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

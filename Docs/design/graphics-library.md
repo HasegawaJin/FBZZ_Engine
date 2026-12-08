@@ -588,7 +588,7 @@ Engine をリンクしない `FBZZTestsGraphicsStandalone` を追加した。Eng
 - 切る側: `DebugViewSettings::StripForGameView()` は従来の Strip と同じで、`showUIRects` と描き方のモードを残す。切った複製は `ForGameView()` で作る。Game View、ウォームアップ、Sequence Movie、描画性能テストは切った値を明示して渡す。
 - 保存: `ProjectSettings::debugView` を新設した。TOML は `[render]` の `showColliders` / `showUIRects` / `showDecalBounds` を同じ鍵のまま読み書きする。パイプラインアセットの解決は従来どおり診断表示に触れない。Editor は Play 開始時に診断表示を `m_playDebugView` へ控え、Game View はそこから作る (従来の `m_playRenderSettings` と同じ寿命)。
 - 許可表: `DebugViewSettings.hpp` は ProjectSettings から読まれるため、`EngineModuleBoundaries.cmake` で RenderingContracts に分類した。
-- 線の描画: Debug パスは線と三角形を従来どおり Graphics の `DebugDraw` (static の即時描画 API) へ渡す。線・三角形を受ける契約は Graphics に残す方針で決まっており、置き換えや移動はしない。static な状態 (BeginFrame / Flush / Capture と共有バッチ) の扱いはフェーズ 6 の入口設計で決める。
+- 線の描画: Debug パスは線と三角形を Graphics の `DebugDraw` (インスタンス) へ渡す。実体はビュー 1 つにつき 1 つで、フレームをまたいで残る `RenderViewResources::debugDraw` が持ち (バッチの容量を保つ)、`RenderPassContext::debugDraw` (`RenderDebugDrawState`、借用のポインター) は RenderSystem がビューごとにそれを指す。パスは自分の Execute の中で `ctx.debugDraw->BeginFrame` から `Flush` までを完結させ、Capture (スクリプトのギズモ) も同じ実体の `BeginCapture` / `EndCapture` を使う。バッチ・記録先・深度テストの状態はこの実体のメンバーで、static は無い。シェーダー・パイプライン・頂点バッファのプールは従来どおり ResourceManager ごとの持ち主 (`DebugDrawGpu`) が持ち、`DebugDraw` は借りるだけ。スクリプトの `GizmoProxy` は `DebugDraw*` を借りて描画パスの区間でだけ使う。
 - 検証: 変更した C++ の AgentLint のみ実施。ビルド、clang-tidy、関連テスト、Playtest、CPU 時間は未実施。この記録を合格の根拠にしない。
 
 ### 8.6 パス文脈とパス資源の分割 (境界リファクタ フェーズ 3)

@@ -24,7 +24,7 @@ void DecalDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     constexpr math::Vector4 kBoxColor   = { 1.0f, 0.5f, 0.0f, 1.0f };
     constexpr math::Vector4 kArrowColor = { 1.0f, 0.8f, 0.0f, 1.0f };
 
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (auto& go : ctx.scene.GameObjects()) {
         if (!go.activeInHierarchy()) {
             continue;
@@ -41,14 +41,14 @@ void DecalDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
         //       (ローカル値を混ぜると親の下に置いたデカールで箱だけずれる)。
         const Transform& tf = go.transform;
         const math::Vector3 halfExtents = tf.worldScale * 0.5f;
-        renderer::DebugDraw::Box(ctx.commands, tf.worldPosition, halfExtents, tf.worldRotation, kBoxColor);
+        ctx.debugDraw->Box(tf.worldPosition, halfExtents, tf.worldRotation, kBoxColor);
 
         const math::Vector3 tip =
             tf.worldPosition - tf.worldRotation * math::Vector3{ 0.0f, halfExtents.y, 0.0f };
-        renderer::DebugDraw::Arrow(ctx.commands, tf.worldPosition, tip,
+        ctx.debugDraw->Arrow(tf.worldPosition, tip,
                                    halfExtents.y * 0.2f, halfExtents.y * 0.06f, kArrowColor);
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

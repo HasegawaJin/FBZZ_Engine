@@ -74,7 +74,7 @@ void CollectTrigger(RenderPassContext& ctx, GameObject& go, const math::Vector4&
 
     const physics::ColliderDebugGeometry geometry = physics::BuildColliderDebugGeometry(*col->collider, view);
     for (const physics::DebugLine& line : geometry.lines) {
-        renderer::DebugDraw::Line(ctx.commands, line.from, line.to, color);
+        ctx.debugDraw->Line(line.from, line.to, color);
     }
 
     const physics::AABB aabb = col->collider->GetAABB();
@@ -101,28 +101,28 @@ TriggerShape DrawTriggers(RenderPassContext& ctx, GameObject& go, const math::Ve
 }
 
 /// @brief トリガーが無い Volume の目印。物理側は何も言わずに効かないので、置いた場所に赤い印を出す。
-void DrawMissingTrigger(renderer::IRenderContext& r, const math::Vector3& position)
+void DrawMissingTrigger(renderer::DebugDraw& draw, const math::Vector3& position)
 {
     constexpr float s = 0.4f;
-    renderer::DebugDraw::Line(r, position + math::Vector3{ -s, -s, 0 }, position + math::Vector3{ s, s, 0 }, kWarningColor);
-    renderer::DebugDraw::Line(r, position + math::Vector3{ -s, s, 0 }, position + math::Vector3{ s, -s, 0 }, kWarningColor);
-    renderer::DebugDraw::Line(r, position + math::Vector3{ 0, -s, -s }, position + math::Vector3{ 0, s, s }, kWarningColor);
-    renderer::DebugDraw::Line(r, position + math::Vector3{ 0, s, -s }, position + math::Vector3{ 0, -s, s }, kWarningColor);
-    DrawDebugSphere(r, position, s, kWarningColor, true);
+    draw.Line(position + math::Vector3{ -s, -s, 0 }, position + math::Vector3{ s, s, 0 }, kWarningColor);
+    draw.Line(position + math::Vector3{ -s, s, 0 }, position + math::Vector3{ s, -s, 0 }, kWarningColor);
+    draw.Line(position + math::Vector3{ 0, -s, -s }, position + math::Vector3{ 0, s, s }, kWarningColor);
+    draw.Line(position + math::Vector3{ 0, s, -s }, position + math::Vector3{ 0, -s, s }, kWarningColor);
+    DrawDebugSphere(draw, position, s, kWarningColor, true);
 }
 
-void DrawArrow(renderer::IRenderContext& r, const math::Vector3& from, const math::Vector3& to,
+void DrawArrow(renderer::DebugDraw& draw, const math::Vector3& from, const math::Vector3& to,
                const math::Vector4& color)
 {
     const float length = (to - from).Length();
     if (length < 1.0e-4f) {
         return;
     }
-    renderer::DebugDraw::Arrow(r, from, to, length * 0.25f, length * 0.08f, color);
+    draw.Arrow(from, to, length * 0.25f, length * 0.08f, color);
 }
 
 /// @brief duration の残りを箱の天面の輪で示す。明るい弧が残り、暗い輪が全体。
-void DrawRemainingTime(renderer::IRenderContext& r, const VolumeComponent& volume, const physics::AABB& bounds,
+void DrawRemainingTime(renderer::DebugDraw& draw, const VolumeComponent& volume, const physics::AABB& bounds,
                        float ringRadius, const math::Vector4& color)
 {
     if (volume.duration < 0.0f) {
@@ -130,7 +130,7 @@ void DrawRemainingTime(renderer::IRenderContext& r, const VolumeComponent& volum
     }
     const math::Vector3 center = { (bounds.min.x + bounds.max.x) * 0.5f, bounds.max.y,
                                    (bounds.min.z + bounds.max.z) * 0.5f };
-    DrawDebugCircle(r, center, math::Vector3::UP, ringRadius, WithAlpha(color, 0.3f));
+    DrawDebugCircle(draw, center, math::Vector3::UP, ringRadius, WithAlpha(color, 0.3f));
     const float remaining = volume.duration > 0.0f
         ? std::clamp(1.0f - volume.elapsed / volume.duration, 0.0f, 1.0f) : 0.0f;
     if (remaining <= 0.0f) {
@@ -143,12 +143,12 @@ void DrawRemainingTime(renderer::IRenderContext& r, const VolumeComponent& volum
     for (int i = 1; i <= segments; ++i) {
         const float angle = kTwoPi * remaining * static_cast<float>(i) / static_cast<float>(segments);
         const math::Vector3 next = center + math::Vector3{ std::cos(angle), 0.0f, std::sin(angle) } * ringRadius;
-        renderer::DebugDraw::Line(r, prev, next, color);
+        draw.Line(prev, next, color);
         prev = next;
     }
 }
 
-void DrawEffect(renderer::IRenderContext& r, const VolumeComponent& volume, const physics::AABB& bounds,
+void DrawEffect(renderer::DebugDraw& draw, const VolumeComponent& volume, const physics::AABB& bounds,
                 const math::Vector4& color)
 {
     const math::Vector3 center = bounds.Center();
@@ -170,13 +170,13 @@ void DrawEffect(renderer::IRenderContext& r, const VolumeComponent& volume, cons
             math::Vector3{ 0.5f, 0, -0.5f }, math::Vector3{ -0.5f, 0, -0.5f } };
         for (const math::Vector3& o : kOffsets) {
             const math::Vector3 p = center + math::Vector3{ o.x * ext.x, 0.0f, o.z * ext.z };
-            DrawArrow(r, p - dir * (length * 0.5f), p + dir * (length * 0.5f), color);
+            DrawArrow(draw, p - dir * (length * 0.5f), p + dir * (length * 0.5f), color);
         }
         break;
     }
     case physics::VolumeType::Vortex: {
         const float ring = horizontal * 0.7f;
-        DrawDebugSwirl(r, center, math::Vector3::UP, ring, volume.swirlStrength, color);
+        DrawDebugSwirl(draw, center, math::Vector3::UP, ring, volume.swirlStrength, color);
         if (volume.inwardStrength != 0.0f) {
             const float sign = volume.inwardStrength > 0.0f ? 1.0f : -1.0f;
             static constexpr std::array<math::Vector3, 4> kDirs = {
@@ -184,12 +184,12 @@ void DrawEffect(renderer::IRenderContext& r, const VolumeComponent& volume, cons
             for (const math::Vector3& d : kDirs) {
                 const math::Vector3 outer = center + d * ring;
                 const math::Vector3 inner = center + d * (ring * 0.55f);
-                DrawArrow(r, sign > 0.0f ? outer : inner, sign > 0.0f ? inner : outer, color);
+                DrawArrow(draw, sign > 0.0f ? outer : inner, sign > 0.0f ? inner : outer, color);
             }
         }
         if (volume.liftStrength != 0.0f) {
             const float sign = volume.liftStrength > 0.0f ? 1.0f : -1.0f;
-            DrawArrow(r, center, center + math::Vector3::UP * (glyph * 0.7f * sign), color);
+            DrawArrow(draw, center, center + math::Vector3::UP * (glyph * 0.7f * sign), color);
         }
         break;
     }
@@ -198,15 +198,15 @@ void DrawEffect(renderer::IRenderContext& r, const VolumeComponent& volume, cons
             math::Vector3{ 1, 0, 0 }, math::Vector3{ -1, 0, 0 }, math::Vector3{ 0, 1, 0 },
             math::Vector3{ 0, -1, 0 }, math::Vector3{ 0, 0, 1 }, math::Vector3{ 0, 0, -1 } };
         for (const math::Vector3& d : kDirs) {
-            DrawArrow(r, center + d * (glyph * 0.2f), center + d * (glyph * 0.8f), color);
+            DrawArrow(draw, center + d * (glyph * 0.2f), center + d * (glyph * 0.8f), color);
         }
         break;
     }
     case physics::VolumeType::TimeDilation: {
         // 破線 = 等速 (1x)、実線 = この Volume の timeScale。内側なら遅く、外側なら速い。
         const float reference = horizontal * 0.4f;
-        DrawDebugCircle(r, center, math::Vector3::UP, reference, WithAlpha(color, 0.5f), true);
-        DrawDebugCircle(r, center, math::Vector3::UP, reference * std::clamp(volume.timeScale, 0.02f, 2.0f), color);
+        DrawDebugCircle(draw, center, math::Vector3::UP, reference, WithAlpha(color, 0.5f), true);
+        DrawDebugCircle(draw, center, math::Vector3::UP, reference * std::clamp(volume.timeScale, 0.02f, 2.0f), color);
         break;
     }
     case physics::VolumeType::Magnetic: {
@@ -219,7 +219,7 @@ void DrawEffect(renderer::IRenderContext& r, const VolumeComponent& volume, cons
         const float length = glyph * 0.8f;
         for (float k : { -1.0f, 0.0f, 1.0f }) {
             const math::Vector3 p = center + side * k;
-            DrawArrow(r, p - dir * (length * 0.5f), p + dir * (length * 0.5f), color);
+            DrawArrow(draw, p - dir * (length * 0.5f), p + dir * (length * 0.5f), color);
         }
         break;
     }
@@ -237,7 +237,7 @@ bool PhysicsVolumeDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<VolumeComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         const VolumeComponent* volume = ctx.scene.GetComponent<VolumeComponent>(id);
@@ -253,22 +253,21 @@ void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderPassContext
 
         const TriggerShape shape = DrawTriggers(ctx, *go, color);
         if (!shape.found) {
-            DrawMissingTrigger(ctx.commands, go->transform.worldPosition);
+            DrawMissingTrigger(*ctx.debugDraw, go->transform.worldPosition);
             continue;
         }
         if (!shape.supported) {
-            renderer::DebugDraw::Line(ctx.commands, shape.bounds.min, shape.bounds.max, kWarningColor);
-            renderer::DebugDraw::Line(ctx.commands,
-                { shape.bounds.min.x, shape.bounds.max.y, shape.bounds.min.z },
+            ctx.debugDraw->Line(shape.bounds.min, shape.bounds.max, kWarningColor);
+            ctx.debugDraw->Line({ shape.bounds.min.x, shape.bounds.max.y, shape.bounds.min.z },
                 { shape.bounds.max.x, shape.bounds.min.y, shape.bounds.max.z }, kWarningColor);
         }
 
-        DrawEffect(ctx.commands, *volume, shape.bounds, color);
+        DrawEffect(*ctx.debugDraw, *volume, shape.bounds, color);
         const math::Vector3 ext = shape.bounds.Extents();
-        DrawRemainingTime(ctx.commands, *volume, shape.bounds,
+        DrawRemainingTime(*ctx.debugDraw, *volume, shape.bounds,
                           (std::max)((std::min)(ext.x, ext.z) * 0.3f, 0.2f), color);
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

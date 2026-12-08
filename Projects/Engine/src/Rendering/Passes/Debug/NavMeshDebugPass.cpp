@@ -75,35 +75,35 @@ math::Vector4 VoxelColor(NavMeshBakeCell cell)
     }
 }
 
-void ReserveLines(size_t vertexCount)
+void ReserveLines(renderer::DebugDraw& draw, size_t vertexCount)
 {
-    if (renderer::DebugDraw::PendingLineVertices() + vertexCount
+    if (draw.PendingLineVertices() + vertexCount
         > renderer::DebugDraw::MaxBatchVertices()) {
-        renderer::DebugDraw::Flush();
+        draw.Flush();
     }
 }
 
-void ReserveFill(size_t polygonVertices)
+void ReserveFill(renderer::DebugDraw& draw, size_t polygonVertices)
 {
     if (polygonVertices < 3) {
         return;
     }
     const size_t needed = (polygonVertices - 2) * 3;
-    if (renderer::DebugDraw::PendingTriangleVertices() + needed
+    if (draw.PendingTriangleVertices() + needed
         > renderer::DebugDraw::MaxBatchVertices()) {
-        renderer::DebugDraw::Flush();
+        draw.Flush();
     }
 }
 
 /// @note 内部エッジと同じ 1px の線では NavMesh の「穴」と単なる分割線が同じ絵になるため、外周だけ手前へ立ち上げて輪郭を読めるようにする (Recast のデバッグ表示と同様)。
-void DrawBorderRim(renderer::IRenderContext& r, const math::Vector3& a, const math::Vector3& b)
+void DrawBorderRim(renderer::DebugDraw& draw, const math::Vector3& a, const math::Vector3& b)
 {
     const math::Vector3 up = { 0.0f, kRimRise, 0.0f };
-    ReserveLines(8);
-    renderer::DebugDraw::Line(r, a, b, kBorderEdge);
-    renderer::DebugDraw::Line(r, a + up, b + up, kBorderEdge);
-    renderer::DebugDraw::Line(r, a, a + up, kBorderEdge);
-    renderer::DebugDraw::Line(r, b, b + up, kBorderEdge);
+    ReserveLines(draw, 8);
+    draw.Line(a, b, kBorderEdge);
+    draw.Line(a + up, b + up, kBorderEdge);
+    draw.Line(a, a + up, kBorderEdge);
+    draw.Line(b, b + up, kBorderEdge);
 }
 
 bool EdgeHasPortal(const NavMeshPolygon& poly, const math::Vector3& a, const math::Vector3& b)
@@ -119,27 +119,27 @@ bool EdgeHasPortal(const NavMeshPolygon& poly, const math::Vector3& a, const mat
 }
 
 /// @note Off-Mesh Link の「飛び移り」を通常の直線経路と区別するため円弧で示す。
-void DrawLinkArc(renderer::IRenderContext& r, const math::Vector3& from, const math::Vector3& to,
+void DrawLinkArc(renderer::DebugDraw& draw, const math::Vector3& from, const math::Vector3& to,
                  const math::Vector4& color)
 {
     constexpr int kSegments = 12;
     const float   span      = (to - from).Length();
     const float   rise      = std::clamp(span * 0.35f, 0.3f, 3.0f);
-    ReserveLines(static_cast<size_t>(kSegments) * 2);
+    ReserveLines(draw, static_cast<size_t>(kSegments) * 2);
     math::Vector3 prev = from;
     for (int i = 1; i <= kSegments; ++i) {
         const float t = static_cast<float>(i) / kSegments;
         math::Vector3 p = from + (to - from) * t;
         p.y += std::sin(t * 3.14159265f) * rise;
-        renderer::DebugDraw::Line(r, prev, p, color);
+        draw.Line(prev, p, color);
         prev = p;
     }
-    renderer::DebugDraw::Sphere(r, from, 0.15f, color);
-    renderer::DebugDraw::Sphere(r, to,   0.15f, color);
+    draw.Sphere(from, 0.15f, color);
+    draw.Sphere(to,   0.15f, color);
 }
 
 /// @note 視野範囲は 3D 円錐 (DebugDraw::Cone) でなく XZ 平面上の扁平な扇のほうが分かりやすいため、Line の組み合わせで自作する。
-void DrawVisionFan(renderer::IRenderContext& renderer, const math::Vector3& origin,
+void DrawVisionFan(renderer::DebugDraw& draw, const math::Vector3& origin,
                    const math::Vector3& forward, float angleDeg, float distance,
                    const math::Vector4& color, int segments = 20)
 {
@@ -160,14 +160,14 @@ void DrawVisionFan(renderer::IRenderContext& renderer, const math::Vector3& orig
 
     const math::Vector3 leftEdge  = origin + rotateY(fwd,  halfAngleRad) * distance;
     const math::Vector3 rightEdge = origin + rotateY(fwd, -halfAngleRad) * distance;
-    renderer::DebugDraw::Line(renderer, origin, leftEdge,  color);
-    renderer::DebugDraw::Line(renderer, origin, rightEdge, color);
+    draw.Line(origin, leftEdge,  color);
+    draw.Line(origin, rightEdge, color);
 
     math::Vector3 prev = leftEdge;
     for (int i = 1; i <= segments; ++i) {
         const float t = halfAngleRad - (2.0f * halfAngleRad) * (static_cast<float>(i) / segments);
         const math::Vector3 p = origin + rotateY(fwd, t) * distance;
-        renderer::DebugDraw::Line(renderer, prev, p, color);
+        draw.Line(prev, p, color);
         prev = p;
     }
 }
@@ -187,11 +187,11 @@ void DrawSurfacePlaceholder(RenderPassContext& ctx, EntityID eid,
             const float hw = static_cast<float>(tc->columns - 1) * tc->cellSize * 0.5f;
             const float hd = static_cast<float>(tc->rows    - 1) * tc->cellSize * 0.5f;
             const math::Vector3 center = go.transform.worldPosition + math::Vector3(hw, 0.0f, hd);
-            renderer::DebugDraw::Box(ctx.commands, center, { hw, tc->maxHeight * 0.5f, hd }, color);
+            ctx.debugDraw->Box(center, { hw, tc->maxHeight * 0.5f, hd }, color);
             return;
         }
     }
-    renderer::DebugDraw::Box(ctx.commands, go.transform.worldPosition, surface.size * 0.5f, color);
+    ctx.debugDraw->Box(go.transform.worldPosition, surface.size * 0.5f, color);
 }
 
 void DrawPolygons(RenderPassContext& ctx, const NavMeshSurfaceComponent& surface,
@@ -228,22 +228,22 @@ void DrawPolygons(RenderPassContext& ctx, const NavMeshSurfaceComponent& surface
             ? kAreaFill[poly.areaType & 7]
             : kAreaFill[0];
         fill.w = fillAlpha;
-        ReserveFill(n);
-        renderer::DebugDraw::FilledPolygon(ctx.commands, lifted.data(), n, fill);
+        ReserveFill(*ctx.debugDraw, n);
+        ctx.debugDraw->FilledPolygon(lifted.data(), n, fill);
 
         for (size_t i = 0; i < n; ++i) {
             const math::Vector3& a = lifted[i];
             const math::Vector3& b = lifted[(i + 1) % n];
             if (EdgeHasPortal(poly, poly.vertices[i], poly.vertices[(i + 1) % n])) {
                 if (mode == NavMeshDrawMode::Portals) {
-                    ReserveLines(2);
-                    renderer::DebugDraw::Line(ctx.commands, a, b, kPortalEdge);
+                    ReserveLines(*ctx.debugDraw, 2);
+                    ctx.debugDraw->Line(a, b, kPortalEdge);
                 } else if (mode != NavMeshDrawMode::Areas) {
-                    ReserveLines(2);
-                    renderer::DebugDraw::Line(ctx.commands, a, b, kPolyEdge);
+                    ReserveLines(*ctx.debugDraw, 2);
+                    ctx.debugDraw->Line(a, b, kPolyEdge);
                 }
             } else {
-                DrawBorderRim(ctx.commands, a, b);
+                DrawBorderRim(*ctx.debugDraw, a, b);
             }
         }
 
@@ -257,8 +257,8 @@ void DrawPolygons(RenderPassContext& ctx, const NavMeshSurfaceComponent& surface
                 const math::Vector3 to =
                     navMesh.Polygons()[static_cast<size_t>(portal.neighbor)].Center()
                     + math::Vector3(0.0f, kLift + 0.05f, 0.0f);
-                ReserveLines(2);
-                renderer::DebugDraw::Line(ctx.commands, from, to, kPortalLink);
+                ReserveLines(*ctx.debugDraw, 2);
+                ctx.debugDraw->Line(from, to, kPortalLink);
             }
         }
     }
@@ -303,8 +303,8 @@ void DrawVoxelGrid(RenderPassContext& ctx, const NavMeshBakeDebugGrid& grid,
             quad[1] = { wx + cs, h10 + kLift, wz      };
             quad[2] = { wx + cs, h11 + kLift, wz + cs };
             quad[3] = { wx,      h01 + kLift, wz + cs };
-            ReserveFill(4);
-            renderer::DebugDraw::FilledPolygon(ctx.commands, quad, 4, VoxelColor(state));
+            ReserveFill(*ctx.debugDraw, 4);
+            ctx.debugDraw->FilledPolygon(quad, 4, VoxelColor(state));
             --budget;
         }
     }
@@ -321,7 +321,7 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
     // TAA 前の HDR 深度と同じ射影を使い、遮蔽と履歴の標本位置を揃える。
     const auto viewProjection = renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, viewProjection);
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, viewProjection);
 
     if (ctx.debugView.showNavMesh) {
         const NavMeshDrawMode mode        = ctx.debugView.navMeshDrawMode;
@@ -344,7 +344,7 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 
             if (surface->collectObjects == NavMeshCollectObjects::Volume) {
                 constexpr math::Vector4 kBoundsColor = { 0.20f, 0.60f, 1.00f, 0.25f };
-                renderer::DebugDraw::Box(ctx.commands, go->transform.worldPosition,
+                ctx.debugDraw->Box(go->transform.worldPosition,
                                          surface->size * 0.5f, kBoundsColor);
             }
 
@@ -356,9 +356,9 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
             }
 
             for (const auto& link : surface->navMesh.OffMeshLinks()) {
-                DrawLinkArc(ctx.commands, link.posA, link.posB, kOffMeshColor);
+                DrawLinkArc(*ctx.debugDraw, link.posA, link.posB, kOffMeshColor);
                 if (!link.bidirectional) {
-                    renderer::DebugDraw::Arrow(ctx.commands, link.posA, link.posB,
+                    ctx.debugDraw->Arrow(link.posA, link.posB,
                                                0.25f, 0.08f, kOffMeshColor);
                 }
             }
@@ -371,16 +371,15 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
                 continue;
             }
             if (agent->isStuck) {
-                renderer::DebugDraw::Sphere(ctx.commands,
-                    go->transform.worldPosition + math::Vector3::UP * 1.5f, 0.15f, kStuckColor);
+                ctx.debugDraw->Sphere(go->transform.worldPosition + math::Vector3::UP * 1.5f, 0.15f, kStuckColor);
             }
             if (agent->path.empty()) {
                 continue;
             }
             math::Vector3 prev = go->transform.worldPosition;
             for (size_t i = agent->currentWaypoint; i < agent->path.size(); ++i) {
-                ReserveLines(2);
-                renderer::DebugDraw::Line(ctx.commands, prev, agent->path[i], kPathColor);
+                ReserveLines(*ctx.debugDraw, 2);
+                ctx.debugDraw->Line(prev, agent->path[i], kPathColor);
                 prev = agent->path[i];
             }
         }
@@ -400,8 +399,8 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
             for (size_t i = 0; i < count; ++i) {
                 const math::Vector3& from = patrol->waypoints[i];
                 const math::Vector3& to   = patrol->waypoints[(i + 1) % patrol->waypoints.size()];
-                renderer::DebugDraw::Line(ctx.commands, from, to, patrolColor);
-                renderer::DebugDraw::Sphere(ctx.commands, from, 0.2f, patrolColor);
+                ctx.debugDraw->Line(from, to, patrolColor);
+                ctx.debugDraw->Sphere(from, 0.2f, patrolColor);
             }
         }
     }
@@ -414,18 +413,18 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
                 continue;
             }
             const math::Vector4& color = sensor->targetVisible ? kDangerColor : kSafeColor;
-            DrawVisionFan(ctx.commands, go->transform.worldPosition, go->transform.forward,
+            DrawVisionFan(*ctx.debugDraw, go->transform.worldPosition, go->transform.forward,
                          sensor->viewAngleDeg, sensor->viewDistance, color);
             if (sensor->targetVisible) {
                 if (auto* targetGo = ctx.scene.GetGameObject(sensor->detectedTarget)) {
-                    renderer::DebugDraw::Line(ctx.commands, go->transform.worldPosition,
+                    ctx.debugDraw->Line(go->transform.worldPosition,
                                               targetGo->transform.worldPosition, kDangerColor);
                 }
             }
         }
     }
 
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

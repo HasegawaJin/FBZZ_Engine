@@ -33,7 +33,6 @@ namespace {
 using math::Quaternion;
 using math::Vector3;
 using math::Vector4;
-using renderer::DebugDraw;
 
 constexpr Vector3 UP{0.0f, 1.0f, 0.0f};
 constexpr Vector3 SENSOR_CENTER{0.0f, 1.0f, 0.0f};
@@ -205,7 +204,7 @@ public:
         m_renderer.BeginFrame();
         m_renderer.Clear({0.018f, 0.042f, 0.073f, 1.0f});
         m_renderer.ClearDepth();
-        DebugDraw::BeginFrame(m_renderer, m_resources, camera.GetGpuViewProjection());
+        m_debugDraw.BeginFrame(m_renderer, m_resources, camera.GetGpuViewProjection());
         switch (m_lab) {
         case Lab::ORBIT:
             DrawOrbit();
@@ -217,7 +216,7 @@ public:
             DrawSmoke();
             break;
         }
-        DebugDraw::Flush();
+        m_debugDraw.Flush();
         m_renderer.EndFrame();
     }
 
@@ -277,9 +276,9 @@ private:
             .targetColor = AMBER,
             .markerRadius = 0.13f,
         };
-        DebugDraw::Orbit(m_renderer, satelliteOrbit);
-        DebugDraw::Orbit(m_renderer, moonOrbit);
-        DebugDraw::Sphere(m_renderer, center, 0.33f, {0.93f, 0.97f, 1.0f, 1.0f});
+        m_debugDraw.Orbit(satelliteOrbit);
+        m_debugDraw.Orbit(moonOrbit);
+        m_debugDraw.Sphere(center, 0.33f, {0.93f, 0.97f, 1.0f, 1.0f});
     }
 
     void DrawCollision()
@@ -293,10 +292,10 @@ private:
         }
 
         // 二つのワイヤー球と外接箱を一緒に見れば、候補だけ重なる状態が見える。
-        DebugDraw::Sphere(m_renderer, SENSOR_CENTER, SENSOR_RADIUS, {0.92f, 0.95f, 1.0f, 1.0f});
-        DebugDraw::Sphere(m_renderer, m_probeCenter, SENSOR_RADIUS, probeColor);
-        DebugDraw::Box(m_renderer, check.sensor.Center(), check.sensor.Extents(), Vector4{0.26f, 0.37f, 0.52f, 1.0f});
-        DebugDraw::Box(m_renderer, check.probe.Center(), check.probe.Extents(), probeColor);
+        m_debugDraw.Sphere(SENSOR_CENTER, SENSOR_RADIUS, {0.92f, 0.95f, 1.0f, 1.0f});
+        m_debugDraw.Sphere(m_probeCenter, SENSOR_RADIUS, probeColor);
+        m_debugDraw.Box(check.sensor.Center(), check.sensor.Extents(), Vector4{0.26f, 0.37f, 0.52f, 1.0f});
+        m_debugDraw.Box(check.probe.Center(), check.probe.Extents(), probeColor);
     }
 
     void DrawSmoke()
@@ -316,16 +315,17 @@ private:
                 const Vector3 corners[] = {{left, bottom, 0.0f}, {left + cellSize, bottom, 0.0f},
                     {left + cellSize, bottom + cellSize, 0.0f}, {left, bottom + cellSize, 0.0f}};
                 const Vector4 color{amount * amount, 0.62f * amount, 0.86f * amount, 1.0f};
-                DebugDraw::FilledPolygon(m_renderer, corners, 4, color);
+                m_debugDraw.FilledPolygon(corners, 4, color);
             }
         }
-        DebugDraw::Box(m_renderer, {}, {SMOKE_HALF_WIDTH, SMOKE_HALF_WIDTH, 0.0f},
+        m_debugDraw.Box({}, {SMOKE_HALF_WIDTH, SMOKE_HALF_WIDTH, 0.0f},
                        Vector4{0.30f, 0.47f, 0.61f, 1.0f});
     }
 
     core::Application& m_app; ///< Window と Renderer を所有する Application への借用。
     renderer::IRenderer& m_renderer; ///< フレーム提出に使う描画インターフェースへの借用。
     renderer::ResourceManager& m_resources; ///< 描画資源の管理器への借用。
+    renderer::DebugDraw m_debugDraw; ///< 線と面の記録器。このサンドボックスの 1 ビューだけが使う。
     Lab m_lab = Lab::ORBIT; ///< 現在の実験。
     OrbitScene m_orbit; ///< 軌道実験用の Scene と姿勢。
     Vector3 m_probeCenter = PROBE_START; ///< 操作する球のワールド中心 [m]。

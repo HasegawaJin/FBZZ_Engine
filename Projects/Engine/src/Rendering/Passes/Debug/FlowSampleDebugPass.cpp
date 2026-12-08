@@ -185,7 +185,7 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
 
     constexpr math::Vector4 kStillColor = { 0.6f, 0.6f, 0.65f, 0.8f };
     const float maxLength = spacing * 0.85f;
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (size_t i = 0; i < m_positions.size(); ++i) {
         const math::Vector3& p = m_positions[i];
         const math::Vector3& v = m_velocities[i];
@@ -193,8 +193,8 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
         if (speed < kStillSpeed || maxSpeed < kStillSpeed) {
             // 覆われているが流速 0 の点。«場の外» と区別するため小さな十字を置く。
             const float s = spacing * 0.05f;
-            renderer::DebugDraw::Line(ctx.commands, p - math::Vector3{ s, 0, 0 }, p + math::Vector3{ s, 0, 0 }, kStillColor);
-            renderer::DebugDraw::Line(ctx.commands, p - math::Vector3{ 0, 0, s }, p + math::Vector3{ 0, 0, s }, kStillColor);
+            ctx.debugDraw->Line(p - math::Vector3{ s, 0, 0 }, p + math::Vector3{ s, 0, 0 }, kStillColor);
+            ctx.debugDraw->Line(p - math::Vector3{ 0, 0, s }, p + math::Vector3{ 0, 0, s }, kStillColor);
             continue;
         }
         const float length = maxLength * (speed / maxSpeed);
@@ -203,9 +203,9 @@ void FlowSampleDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
         const math::Vector3 from = p - dir * (length * 0.5f);
         const math::Vector3 to   = p + dir * (length * 0.5f);
         const float head = (std::max)(length * 0.3f, spacing * 0.06f);
-        renderer::DebugDraw::Arrow(ctx.commands, from, to, head, head * 0.35f, SpeedColor(speed));
+        ctx.debugDraw->Arrow(from, to, head, head * 0.35f, SpeedColor(speed));
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

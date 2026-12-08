@@ -24,41 +24,40 @@ namespace fbzz::scene {
 
 namespace {
 
-void DrawQueuedCommand(renderer::IRenderContext& r, const ScriptDebugDrawCommand& command)
+void DrawQueuedCommand(renderer::DebugDraw& draw, const ScriptDebugDrawCommand& command)
 {
-    using renderer::DebugDraw;
-    DebugDraw::SetDepthTest(command.depthTest);
+    draw.SetDepthTest(command.depthTest);
     switch (command.type) {
     case ScriptDebugDrawType::Line:
     case ScriptDebugDrawType::Ray:
-        DebugDraw::Line(r, command.a, command.b, command.color);
+        draw.Line(command.a, command.b, command.color);
         break;
     case ScriptDebugDrawType::Sphere:
-        DebugDraw::Sphere(r, command.a, command.radius, command.color);
+        draw.Sphere(command.a, command.radius, command.color);
         break;
     case ScriptDebugDrawType::Box:
-        DebugDraw::Box(r, command.a, command.halfExtents, command.color);
+        draw.Box(command.a, command.halfExtents, command.color);
         break;
     case ScriptDebugDrawType::OrientedBox:
-        DebugDraw::Box(r, command.a, command.halfExtents, command.rotation, command.color);
+        draw.Box(command.a, command.halfExtents, command.rotation, command.color);
         break;
     case ScriptDebugDrawType::Arrow:
-        DebugDraw::Arrow(r, command.a, command.b, command.radius, command.halfExtents.x, command.color);
+        draw.Arrow(command.a, command.b, command.radius, command.halfExtents.x, command.color);
         break;
     case ScriptDebugDrawType::Cone:
-        DebugDraw::Cone(r, command.a, command.b, command.halfExtents.x, command.radius, command.color);
+        draw.Cone(command.a, command.b, command.halfExtents.x, command.radius, command.color);
         break;
     case ScriptDebugDrawType::Capsule:
-        DebugDraw::Capsule(r, command.a, command.radius, command.halfExtents.x, command.rotation, command.color);
+        draw.Capsule(command.a, command.radius, command.halfExtents.x, command.rotation, command.color);
         break;
     case ScriptDebugDrawType::Circle:
-        DebugDraw::Circle(r, command.a, command.b, command.radius, command.color);
+        draw.Circle(command.a, command.b, command.radius, command.color);
         break;
     case ScriptDebugDrawType::Arc:
-        DebugDraw::Arc(r, command.a, command.b, command.halfExtents, command.radius, command.angle, command.color);
+        draw.Arc(command.a, command.b, command.halfExtents, command.radius, command.angle, command.color);
         break;
     }
-    DebugDraw::SetDepthTest(false);
+    draw.SetDepthTest(false);
 }
 
 } // namespace
@@ -74,7 +73,7 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
     }
 
     Scene& scene = ctx.scene;
-    renderer::DebugDraw::BeginCapture(out);
+    ctx.debugDraw->BeginCapture(out);
 
     if (ctx.debugView.showScriptGizmos) {
         struct Target { EntityID entity; std::string entry; std::string instance; bool selected; };
@@ -115,27 +114,27 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
         // callback を越えて Script/Entry pointer を保持せず、追加は次描画 snapshot から参加する。
         for (const auto& target : targets) {
             if (Script* script = resolve(target)) {
-                script->gizmo.renderer = &ctx.commands;
+                script->gizmo.debugDraw = ctx.debugDraw;
                 script->ExecuteProfiledCallback(&Script::OnDrawGizmos, ScriptCallbackKind::DRAW_GIZMOS, "OnDrawGizmos");
             }
-            renderer::DebugDraw::SetDepthTest(false);
+            ctx.debugDraw->SetDepthTest(false);
             if (target.selected) if (Script* script = resolve(target)) {
-                script->gizmo.renderer = &ctx.commands;
+                script->gizmo.debugDraw = ctx.debugDraw;
                 script->ExecuteProfiledCallback(&Script::OnDrawGizmosSelected, ScriptCallbackKind::DRAW_GIZMOS_SELECTED, "OnDrawGizmosSelected");
             }
-            renderer::DebugDraw::SetDepthTest(false);
+            ctx.debugDraw->SetDepthTest(false);
             if (Script* script = resolve(target, false)) {
-                script->gizmo.renderer = nullptr;
+                script->gizmo.debugDraw = nullptr;
             }
         }
     }
 
     constexpr std::size_t MAX_SPATIAL_COMMANDS = 8192;
     for (const auto& command : spatialCommands.first((std::min)(spatialCommands.size(), MAX_SPATIAL_COMMANDS))) {
-        DrawQueuedCommand(ctx.commands, command);
+        DrawQueuedCommand(*ctx.debugDraw, command);
     }
 
-    renderer::DebugDraw::EndCapture();
+    ctx.debugDraw->EndCapture();
 }
 
 bool ScriptGizmoPass::IsEnabled(const RenderPassContext&) const
@@ -151,9 +150,9 @@ void ScriptGizmoPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     const auto viewProjection = m_layer == renderer::DebugDrawLayer::DepthTested
         ? renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY)
         : ctx.camera.GetGpuViewProjection();
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, viewProjection);
-    renderer::DebugDraw::Replay(ctx.commands, m_capture, m_layer);
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, viewProjection);
+    ctx.debugDraw->Replay(m_capture, m_layer);
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

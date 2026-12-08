@@ -50,11 +50,11 @@ math::Vector4 WithAlpha(const math::Vector4& color, float alpha)
     return { color.x, color.y, color.z, color.w * alpha };
 }
 
-void DrawWireBox(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& halfExtents,
+void DrawWireBox(renderer::DebugDraw& draw, const math::Vector3& center, const math::Vector3& halfExtents,
                  const math::Quaternion& rotation, const math::Vector4& color, bool dashed)
 {
     if (!dashed) {
-        renderer::DebugDraw::Box(r, center, halfExtents, rotation, color);
+        draw.Box(center, halfExtents, rotation, color);
         return;
     }
     std::array<math::Vector3, 8> corners;
@@ -69,13 +69,13 @@ void DrawWireBox(renderer::IRenderContext& r, const math::Vector3& center, const
     for (int i = 0; i < 8; ++i)
         for (int bit = 1; bit < 8; bit <<= 1)
             if ((i & bit) == 0) {
-                renderer::DebugDraw::LineDashed(r, corners[static_cast<size_t>(i)],
+                draw.LineDashed(corners[static_cast<size_t>(i)],
                                                 corners[static_cast<size_t>(i | bit)], color, 0.15f, 16);
             }
 }
 
 /// @brief 中心から外 (Source) または中 (Sink) へ向かう 6 本の矢印。
-void DrawRadialArrows(renderer::IRenderContext& r, const math::Vector3& center, float radius, bool outward,
+void DrawRadialArrows(renderer::DebugDraw& draw, const math::Vector3& center, float radius, bool outward,
                       const math::Vector4& color)
 {
     static constexpr std::array<math::Vector3, 6> kDirections = {
@@ -87,11 +87,11 @@ void DrawRadialArrows(renderer::IRenderContext& r, const math::Vector3& center, 
     for (const math::Vector3& dir : kDirections) {
         const math::Vector3 a = center + dir * inner;
         const math::Vector3 b = center + dir * outer;
-        renderer::DebugDraw::Arrow(r, outward ? a : b, outward ? b : a, head, head * 0.35f, color);
+        draw.Arrow(outward ? a : b, outward ? b : a, head, head * 0.35f, color);
     }
 }
 
-void DrawField(renderer::IRenderContext& r, const ActiveFlowField& field, const math::Quaternion& rotation,
+void DrawField(renderer::DebugDraw& draw, const ActiveFlowField& field, const math::Quaternion& rotation,
                const math::Vector4& baseColor, bool dashed)
 {
     const math::Vector3& center = field.position;
@@ -99,12 +99,11 @@ void DrawField(renderer::IRenderContext& r, const ActiveFlowField& field, const 
     if (field.type == FlowFieldType::Baked) {
         // 未割り当て・読めない 速度場 PNG は «箱はあるのに何も起きない» ので、赤い対角線で知らせる。
         const bool missing = field.vectorField == nullptr || field.vectorField->Empty();
-        DrawWireBox(r, center, field.extents, rotation, baseColor, dashed);
+        DrawWireBox(draw, center, field.extents, rotation, baseColor, dashed);
         if (missing) {
             const math::Vector4 warn = WithAlpha(kMissingFieldColor, baseColor.w);
-            renderer::DebugDraw::Line(r, center + rotation * -field.extents, center + rotation * field.extents, warn);
-            renderer::DebugDraw::Line(r,
-                center + rotation * math::Vector3{ -field.extents.x, field.extents.y, -field.extents.z },
+            draw.Line(center + rotation * -field.extents, center + rotation * field.extents, warn);
+            draw.Line(center + rotation * math::Vector3{ -field.extents.x, field.extents.y, -field.extents.z },
                 center + rotation * math::Vector3{ field.extents.x, -field.extents.y, field.extents.z }, warn);
         }
         return;
@@ -114,14 +113,14 @@ void DrawField(renderer::IRenderContext& r, const ActiveFlowField& field, const 
     const float glyphRadius = global ? kGlobalGlyphRadius : field.radius;
     if (global) {
         // 全体に効く場は二重の小球で «境界なし» を示す。
-        DrawDebugSphere(r, center, 0.15f, baseColor, dashed);
-        DrawDebugSphere(r, center, 0.25f, baseColor, dashed);
+        DrawDebugSphere(draw, center, 0.15f, baseColor, dashed);
+        DrawDebugSphere(draw, center, 0.25f, baseColor, dashed);
     } else {
-        DrawDebugSphere(r, center, field.radius, baseColor, dashed);
+        DrawDebugSphere(draw, center, field.radius, baseColor, dashed);
         const float guide = field.radius
             * (1.0f - std::pow(kFalloffGuideInfluence, 1.0f / field.falloffPower));
         if (guide > field.radius * 0.02f) {
-            DrawDebugSphere(r, center, guide, WithAlpha(baseColor, 0.4f), true);
+            DrawDebugSphere(draw, center, guide, WithAlpha(baseColor, 0.4f), true);
         }
     }
 
@@ -131,28 +130,28 @@ void DrawField(renderer::IRenderContext& r, const ActiveFlowField& field, const 
     case FlowFieldType::Uniform: {
         const float length = (std::max)(glyphRadius * 0.6f, 0.3f);
         const math::Vector3 dir = field.direction * sign;
-        renderer::DebugDraw::Arrow(r, center - dir * (length * 0.5f), center + dir * (length * 0.5f),
+        draw.Arrow(center - dir * (length * 0.5f), center + dir * (length * 0.5f),
                                    length * 0.2f, length * 0.07f, glyphColor);
         break;
     }
     case FlowFieldType::Sink:
     case FlowFieldType::Source: {
         const bool outward = (field.type == FlowFieldType::Source) == (sign > 0.0f);
-        DrawRadialArrows(r, center, glyphRadius, outward, glyphColor);
+        DrawRadialArrows(draw, center, glyphRadius, outward, glyphColor);
         break;
     }
     case FlowFieldType::Vortex: {
         const float length = (std::max)(glyphRadius * 0.6f, 0.3f);
-        renderer::DebugDraw::Line(r, center - field.direction * length, center + field.direction * length,
+        draw.Line(center - field.direction * length, center + field.direction * length,
                                   WithAlpha(baseColor, 0.6f));
-        DrawDebugSwirl(r, center, field.direction, glyphRadius * 0.5f, sign, glyphColor);
+        DrawDebugSwirl(draw, center, field.direction, glyphRadius * 0.5f, sign, glyphColor);
         break;
     }
     case FlowFieldType::Curl: {
         // 向きを持たない乱流。渦を逆向きに 2 つ並べて «ばらばら» を示す。実際の向きは Flow Samples で見る。
         const math::Vector3 offset = DebugPerpendicular(math::Vector3::UP) * (glyphRadius * 0.25f);
-        DrawDebugSwirl(r, center + offset, math::Vector3::UP, glyphRadius * 0.18f, 1.0f, glyphColor);
-        DrawDebugSwirl(r, center - offset, math::Vector3::UP, glyphRadius * 0.18f, -1.0f, glyphColor);
+        DrawDebugSwirl(draw, center + offset, math::Vector3::UP, glyphRadius * 0.18f, 1.0f, glyphColor);
+        DrawDebugSwirl(draw, center - offset, math::Vector3::UP, glyphRadius * 0.18f, -1.0f, glyphColor);
         break;
     }
     case FlowFieldType::Baked:
@@ -171,7 +170,7 @@ bool FlowFieldDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
+    ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<FlowField>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         const FlowField* component = ctx.scene.GetComponent<FlowField>(id);
@@ -188,11 +187,11 @@ void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             const ActiveFlowField field = ResolveFlowField(settings, go->transform.worldPosition, rotation);
             // channels を絞った場は一部のエミッターにしか効かないので破線にする。
             const bool restricted = settings.channels != 0xFFFFFFFFu;
-            DrawField(ctx.commands, field, rotation, WithAlpha(FlowFieldColor(settings.fieldType), alpha),
+            DrawField(*ctx.debugDraw, field, rotation, WithAlpha(FlowFieldColor(settings.fieldType), alpha),
                       restricted);
         }
     }
-    renderer::DebugDraw::Flush();
+    ctx.debugDraw->Flush();
 }
 
 } // namespace fbzz::scene

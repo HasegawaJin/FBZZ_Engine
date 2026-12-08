@@ -68,7 +68,7 @@ math::Vector3 DebugPerpendicular(const math::Vector3& axis)
     return math::Vector3::Cross(reference, axis).NormalizedOr(math::Vector3::RIGHT);
 }
 
-void DrawDebugCircle(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& axis,
+void DrawDebugCircle(renderer::DebugDraw& draw, const math::Vector3& center, const math::Vector3& axis,
                      float radius, const math::Vector4& color, bool dashed)
 {
     if (radius <= 0.0f) {
@@ -83,23 +83,23 @@ void DrawDebugCircle(renderer::IRenderContext& r, const math::Vector3& center, c
         const float angle = kTwoPi * static_cast<float>(i) / kCircleSegments;
         const math::Vector3 next = center + (u * std::cos(angle) + v * std::sin(angle)) * radius;
         if (!dashed) {
-            renderer::DebugDraw::Line(r, prev, next, color);
+            draw.Line(prev, next, color);
         }
         else if (i % 2 == 0)
-            renderer::DebugDraw::LineDashed(r, prev, next, color, dashLength, 2);
+            draw.LineDashed(prev, next, color, dashLength, 2);
         prev = next;
     }
 }
 
-void DrawDebugSphere(renderer::IRenderContext& r, const math::Vector3& center, float radius,
+void DrawDebugSphere(renderer::DebugDraw& draw, const math::Vector3& center, float radius,
                      const math::Vector4& color, bool dashed)
 {
-    DrawDebugCircle(r, center, math::Vector3::UP, radius, color, dashed);
-    DrawDebugCircle(r, center, math::Vector3::RIGHT, radius, color, dashed);
-    DrawDebugCircle(r, center, math::Vector3::FORWARD, radius, color, dashed);
+    DrawDebugCircle(draw, center, math::Vector3::UP, radius, color, dashed);
+    DrawDebugCircle(draw, center, math::Vector3::RIGHT, radius, color, dashed);
+    DrawDebugCircle(draw, center, math::Vector3::FORWARD, radius, color, dashed);
 }
 
-void DrawDebugSwirl(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& axis,
+void DrawDebugSwirl(renderer::DebugDraw& draw, const math::Vector3& center, const math::Vector3& axis,
                     float radius, float sign, const math::Vector4& color)
 {
     if (radius <= 0.0f || sign == 0.0f) {
@@ -117,14 +117,14 @@ void DrawDebugSwirl(renderer::IRenderContext& r, const math::Vector3& center, co
     math::Vector3 prev = pointAt(0.0f);
     for (int i = 1; i <= kSegments; ++i) {
         const math::Vector3 next = pointAt(direction * kSweep * static_cast<float>(i) / kSegments);
-        renderer::DebugDraw::Line(r, prev, next, color);
+        draw.Line(prev, next, color);
         prev = next;
     }
     // 矢じりは弧の終端の接線方向。弧の弦へ向けると半径が小さいとき内側へ倒れて見える。
     const float endAngle = direction * kSweep;
     const math::Vector3 tangent = (v * std::cos(endAngle) - u * std::sin(endAngle)) * direction;
     const float head = radius * 0.3f;
-    renderer::DebugDraw::Arrow(r, prev - tangent * head, prev, head, head * 0.35f, color);
+    draw.Arrow(prev - tangent * head, prev, head, head * 0.35f, color);
 }
 
 } // namespace fbzz::scene

@@ -1333,9 +1333,10 @@ TEST_F(ThreadedRhiTest, SphereCapturePreservesThreeClosed24SegmentCircles)
     const math::Vector3 y{0.0f, 1.0f, 0.0f};
     const math::Vector3 z{0.0f, 0.0f, 1.0f};
     renderer::DebugDrawCapture capture;
-    renderer::DebugDraw::BeginCapture(capture);
-    renderer::DebugDraw::Sphere(*m_bundle.renderer, center, radius, color);
-    renderer::DebugDraw::EndCapture();
+    renderer::DebugDraw draw;
+    draw.BeginCapture(capture);
+    draw.Sphere(center, radius, color);
+    draw.EndCapture();
 
     ASSERT_EQ(capture.overlayLines.size(), 144u);
     EXPECT_TRUE(capture.depthLines.empty());
@@ -1357,10 +1358,11 @@ TEST_F(ThreadedRhiTest, CircleCapturePreservesNonAxisNormalAndPerCallTransform)
     const float secondRadius = 1.45f;
     const math::Vector4 secondColor{0.15f, 0.8f, 0.35f, 1.0f};
     renderer::DebugDrawCapture capture;
-    renderer::DebugDraw::BeginCapture(capture);
-    renderer::DebugDraw::Circle(*m_bundle.renderer, firstCenter, firstNormal, firstRadius, firstColor);
-    renderer::DebugDraw::Circle(*m_bundle.renderer, secondCenter, secondNormal, secondRadius, secondColor);
-    renderer::DebugDraw::EndCapture();
+    renderer::DebugDraw draw;
+    draw.BeginCapture(capture);
+    draw.Circle(firstCenter, firstNormal, firstRadius, firstColor);
+    draw.Circle(secondCenter, secondNormal, secondRadius, secondColor);
+    draw.EndCapture();
 
     ASSERT_EQ(capture.overlayLines.size(), 96u);
     EXPECT_TRUE(capture.depthLines.empty());
@@ -1382,9 +1384,10 @@ TEST_F(ThreadedRhiTest, OrbitCapturePreservesGuideAndTarget)
         .markerRadius = 0.25f,
     };
     renderer::DebugDrawCapture capture;
-    renderer::DebugDraw::BeginCapture(capture);
-    renderer::DebugDraw::Orbit(*m_bundle.renderer, orbit);
-    renderer::DebugDraw::EndCapture();
+    renderer::DebugDraw draw;
+    draw.BeginCapture(capture);
+    draw.Orbit(orbit);
+    draw.EndCapture();
 
     // ガイド円・中心から対象への線・対象位置のワイヤー球を順に検証する。
     constexpr size_t CIRCLE_VERTICES = 48;
@@ -1415,10 +1418,11 @@ TEST_F(ThreadedRhiTest, OrbitCaptureKeepsDepthTestedLinkWithoutRingOrMarker)
         .radius = 0.0f,
     };
     renderer::DebugDrawCapture capture;
-    renderer::DebugDraw::BeginCapture(capture);
-    renderer::DebugDraw::SetDepthTest(true);
-    renderer::DebugDraw::Orbit(*m_bundle.renderer, orbit);
-    renderer::DebugDraw::EndCapture();
+    renderer::DebugDraw draw;
+    draw.BeginCapture(capture);
+    draw.SetDepthTest(true);
+    draw.Orbit(orbit);
+    draw.EndCapture();
 
     EXPECT_TRUE(capture.overlayLines.empty());
     EXPECT_TRUE(capture.triangles.empty());
@@ -1432,17 +1436,19 @@ TEST_F(ThreadedRhiTest, ArcAndCapsuleKeepTheirExistingSegmentCounts)
 {
     const float pi = std::acos(-1.0f);
     renderer::DebugDrawCapture arcCapture;
-    renderer::DebugDraw::BeginCapture(arcCapture);
-    renderer::DebugDraw::Arc(*m_bundle.renderer, {1.0f, 2.0f, 3.0f}, {0.0f, 1.0f, 0.0f},
+    renderer::DebugDraw arcDraw;
+    arcDraw.BeginCapture(arcCapture);
+    arcDraw.Arc({1.0f, 2.0f, 3.0f}, {0.0f, 1.0f, 0.0f},
                              {1.0f, 0.0f, 0.0f}, 0.75f, pi * 0.5f, {1.0f, 1.0f, 1.0f, 1.0f});
-    renderer::DebugDraw::EndCapture();
+    arcDraw.EndCapture();
     EXPECT_EQ(arcCapture.overlayLines.size(), 12u);
 
     renderer::DebugDrawCapture capsuleCapture;
-    renderer::DebugDraw::BeginCapture(capsuleCapture);
-    renderer::DebugDraw::Capsule(*m_bundle.renderer, {0.5f, -1.0f, 2.0f}, 0.75f, 1.25f,
+    renderer::DebugDraw capsuleDraw;
+    capsuleDraw.BeginCapture(capsuleCapture);
+    capsuleDraw.Capsule({0.5f, -1.0f, 2.0f}, 0.75f, 1.25f,
                                  math::Vector4{0.6f, 0.7f, 0.8f, 1.0f});
-    renderer::DebugDraw::EndCapture();
+    capsuleDraw.EndCapture();
     EXPECT_EQ(capsuleCapture.overlayLines.size(), 200u);
 }
 

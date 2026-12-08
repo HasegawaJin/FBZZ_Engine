@@ -23,12 +23,12 @@
 
 namespace fbzz::scene {
 
-#define GIZMO_ASSERT assert(renderer && "GizmoProxy is only valid inside OnDrawGizmos()")
+#define GIZMO_ASSERT assert(debugDraw && "GizmoProxy is only valid inside OnDrawGizmos()")
 
 void GizmoProxy::SetDepthTest(bool enabled) const
 {
     GIZMO_ASSERT;
-    renderer::DebugDraw::SetDepthTest(enabled);
+    debugDraw->SetDepthTest(enabled);
 }
 
 
@@ -36,7 +36,7 @@ void GizmoProxy::DrawLine(const math::Vector3& from, const math::Vector3& to,
                            const math::Vector4& color) const
 {
     GIZMO_ASSERT;
-    renderer::DebugDraw::Line(*renderer, from, to, color);
+    debugDraw->Line(from, to, color);
 }
 
 
@@ -44,7 +44,7 @@ void GizmoProxy::DrawSphere(const math::Vector3& center, float radius,
                               const math::Vector4& color) const
 {
     GIZMO_ASSERT;
-    renderer::DebugDraw::Sphere(*renderer, center, radius, color);
+    debugDraw->Sphere(center, radius, color);
 }
 
 
@@ -52,7 +52,7 @@ void GizmoProxy::DrawBox(const math::Vector3& center, const math::Vector3& halfE
                           const math::Vector4& color) const
 {
     GIZMO_ASSERT;
-    renderer::DebugDraw::Box(*renderer, center, halfExtents, color);
+    debugDraw->Box(center, halfExtents, color);
 }
 
 

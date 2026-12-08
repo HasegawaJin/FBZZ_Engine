@@ -32,16 +32,10 @@ constexpr float    PI                 = 3.14159265358979f;
 /// @brief 破線 1 周期のうち実線の割合。狭いと下の線が見えず、広いと破線側の形が読めない。
 constexpr float    DASH_DUTY          = 0.55f;
 
-IRenderContext*                        s_renderer  = nullptr;
-ResourceManager*                  s_resources = nullptr;
-std::vector<DebugDrawVertex>      s_batch;
-std::vector<DebugDrawVertex>      s_depthBatch;
-std::vector<DebugDrawVertex>      s_triBatch;
-bool                              s_depthTest = false;
-DebugDrawCapture*                 s_capture   = nullptr;
+} // namespace
 
 /// @brief 線・三角形の描画に使うシェーダー・定数バッファ・パイプライン状態を持つ持ち主。
-/// @note ResourceManager ごとに 1 つで、寿命は IGpuResourceOwner のフックが持つ。
+/// @note ResourceManager ごとに 1 つで、寿命は IGpuResourceOwner のフックが持つ。DebugDraw の実体はこれを借りるだけで所有しない。
 /// @note 頂点バッファのプールも持ち主が持ち、ReleaseResources で返す。
 struct DebugDrawGpu final : IGpuResourceOwner {
     ResourceHandle<ShaderTag>         shader;
@@ -92,10 +86,10 @@ struct DebugDrawGpu final : IGpuResourceOwner {
     }
 };
 
-/// @brief BeginFrame で引いた現在の持ち主。非所有。Manager の寿命は呼び出し側が保証する。
-DebugDrawGpu* s_gpu = nullptr;
+namespace {
 
-void SubmitBatch(std::vector<DebugDrawVertex>& batch,
+void SubmitBatch(IRenderContext& renderer, ResourceManager& resources, const DebugDrawGpu& gpu,
+                 std::vector<DebugDrawVertex>& batch,
                  DynamicVertexBufferPool& pool,
                  ResourceHandle<PipelineStateTag> pipelineState,
                  PrimitiveTopology topology)
@@ -105,69 +99,21 @@ void SubmitBatch(std::vector<DebugDrawVertex>& batch,
     }
 
     const ResourceHandle<BufferTag> vb =
-        pool.Acquire(*s_resources, batch.size(), sizeof(DebugDrawVertex));
+        pool.Acquire(resources, batch.size(), sizeof(DebugDrawVertex));
     if (vb.IsValid()) {
-        s_resources->Update(vb, batch.data(), batch.size() * sizeof(DebugDrawVertex));
+        resources.Update(vb, batch.data(), batch.size() * sizeof(DebugDrawVertex));
 
         DrawCall call;
         call.vertexBuffer       = vb;
-        call.shader             = s_gpu->shader;
+        call.shader             = gpu.shader;
         call.pipelineState      = pipelineState;
-        call.constantBuffers[cb::CAMERA] = s_gpu->cameraCB;
+        call.constantBuffers[cb::CAMERA] = gpu.cameraCB;
         call.vertexCount        = static_cast<uint32_t>(batch.size());
         call.topology           = topology;
 
-        s_renderer->Submit(call, *s_resources);
+        renderer.Submit(call, resources);
     }
     batch.clear();
-}
-
-[[nodiscard]] bool CanDraw()
-{
-    return s_renderer != nullptr || s_capture != nullptr;
-}
-
-/// @brief 記録中なら記録先へ、そうでなければバッチへ積む。満杯なら先に全バッチを Flush する。
-void PushPrimitive(std::vector<DebugDrawVertex>& batch, const DebugDrawVertex* vertices, size_t count)
-{
-    const bool appended = AppendDebugPrimitive(batch, MAX_DEBUG_VERTICES, vertices, count,
-                                               s_capture != nullptr, [] { DebugDraw::Flush(); });
-    if (!appended) {
-        FBZZ_LOG_WARN("DebugDraw: dropped a primitive of %zu vertices (no renderer to flush)", count);
-    }
-}
-
-void AddSegmentTo(bool depthTested, const math::Vector3& a, const math::Vector3& b, const math::Vector4& color)
-{
-    const DebugDrawVertex vertices[2] = { { a, color }, { b, color } };
-    if (s_capture) {
-        PushPrimitive(depthTested ? s_capture->depthLines : s_capture->overlayLines, vertices, 2);
-    }
-    else {
-        PushPrimitive(depthTested ? s_depthBatch : s_batch, vertices, 2);
-    }
-}
-
-void AddSegment(const math::Vector3& a, const math::Vector3& b, const math::Vector4& color)
-{
-    AddSegmentTo(s_depthTest, a, b, color);
-}
-
-/// @brief axis1 / axis2 が張る平面に円弧を積む。
-void AddArc(const math::Vector3& center,
-            const math::Vector3& axis1,
-            const math::Vector3& axis2,
-            float radius, const math::Vector4& color,
-            float fromAngle, float toAngle, int segments)
-{
-    const float step = (toAngle - fromAngle) / static_cast<float>(segments);
-    for (int i = 0; i < segments; ++i) {
-        const float a0 = fromAngle + step * static_cast<float>(i);
-        const float a1 = fromAngle + step * static_cast<float>(i + 1);
-        const math::Vector3 p0 = center + axis1 * (radius * std::cos(a0)) + axis2 * (radius * std::sin(a0));
-        const math::Vector3 p1 = center + axis1 * (radius * std::cos(a1)) + axis2 * (radius * std::sin(a1));
-        AddSegment(p0, p1, color);
-    }
 }
 
 /// @note AddArcと同じstep * indexを保ち、25点はthread-safeなlocal-static初期化後に不変となる。
@@ -186,10 +132,63 @@ const std::array<std::pair<float, float>, CIRCLE_SEGMENTS + 1>& CircleTrigonomet
     return points;
 }
 
-void AddCircle(const math::Vector3& center,
-               const math::Vector3& axis1,
-               const math::Vector3& axis2,
-               float radius, const math::Vector4& color)
+/// @brief n に直交する正規直交 2 軸。n は正規化済みであること。
+void BuildBasis(const math::Vector3& n, math::Vector3& outRight, math::Vector3& outUp)
+{
+    outRight = (std::abs(n.y) < 0.99f)
+        ? math::Vector3::Cross(n, { 0, 1, 0 }).Normalized()
+        : math::Vector3::Cross(n, { 1, 0, 0 }).Normalized();
+    outUp = math::Vector3::Cross(outRight, n).Normalized();
+}
+
+} // namespace
+
+void DebugDraw::PushPrimitive(std::vector<DebugDrawVertex>& batch, const DebugDrawVertex* vertices, size_t count)
+{
+    const bool appended = AppendDebugPrimitive(batch, MAX_DEBUG_VERTICES, vertices, count,
+                                               m_capture != nullptr, [this] { Flush(); });
+    if (!appended) {
+        FBZZ_LOG_WARN("DebugDraw: dropped a primitive of %zu vertices (no renderer to flush)", count);
+    }
+}
+
+void DebugDraw::AddSegmentTo(bool depthTested, const math::Vector3& a, const math::Vector3& b, const math::Vector4& color)
+{
+    const DebugDrawVertex vertices[2] = { { a, color }, { b, color } };
+    if (m_capture) {
+        PushPrimitive(depthTested ? m_capture->depthLines : m_capture->overlayLines, vertices, 2);
+    }
+    else {
+        PushPrimitive(depthTested ? m_depthBatch : m_batch, vertices, 2);
+    }
+}
+
+void DebugDraw::AddSegment(const math::Vector3& a, const math::Vector3& b, const math::Vector4& color)
+{
+    AddSegmentTo(m_depthTest, a, b, color);
+}
+
+/// @brief axis1 / axis2 が張る平面に円弧を積む。
+void DebugDraw::AddArc(const math::Vector3& center,
+                       const math::Vector3& axis1,
+                       const math::Vector3& axis2,
+                       float radius, const math::Vector4& color,
+                       float fromAngle, float toAngle, int segments)
+{
+    const float step = (toAngle - fromAngle) / static_cast<float>(segments);
+    for (int i = 0; i < segments; ++i) {
+        const float a0 = fromAngle + step * static_cast<float>(i);
+        const float a1 = fromAngle + step * static_cast<float>(i + 1);
+        const math::Vector3 p0 = center + axis1 * (radius * std::cos(a0)) + axis2 * (radius * std::sin(a0));
+        const math::Vector3 p1 = center + axis1 * (radius * std::cos(a1)) + axis2 * (radius * std::sin(a1));
+        AddSegment(p0, p1, color);
+    }
+}
+
+void DebugDraw::AddCircle(const math::Vector3& center,
+                          const math::Vector3& axis1,
+                          const math::Vector3& axis2,
+                          float radius, const math::Vector4& color)
 {
     const auto& points = CircleTrigonometry();
     const auto pointAt = [&](size_t index) {
@@ -203,113 +202,104 @@ void AddCircle(const math::Vector3& center,
     }
 }
 
-void AddFilledTriangle(const math::Vector3& a, const math::Vector3& b, const math::Vector3& c,
-                       const math::Vector4& color)
+void DebugDraw::AddFilledTriangle(const math::Vector3& a, const math::Vector3& b, const math::Vector3& c,
+                                  const math::Vector4& color)
 {
     const DebugDrawVertex vertices[3] = { { a, color }, { b, color }, { c, color } };
-    PushPrimitive(s_capture ? s_capture->triangles : s_triBatch, vertices, 3);
+    PushPrimitive(m_capture ? m_capture->triangles : m_triBatch, vertices, 3);
 }
 
-/// @brief n に直交する正規直交 2 軸。n は正規化済みであること。
-void BuildBasis(const math::Vector3& n, math::Vector3& outRight, math::Vector3& outUp)
-{
-    outRight = (std::abs(n.y) < 0.99f)
-        ? math::Vector3::Cross(n, { 0, 1, 0 }).Normalized()
-        : math::Vector3::Cross(n, { 1, 0, 0 }).Normalized();
-    outUp = math::Vector3::Cross(outRight, n).Normalized();
-}
-
-void ReplayInto(std::vector<DebugDrawVertex>& batch, const std::vector<DebugDrawVertex>& source,
-                size_t stride)
+void DebugDraw::ReplayInto(std::vector<DebugDrawVertex>& batch, const std::vector<DebugDrawVertex>& source,
+                           size_t stride)
 {
     for (size_t i = 0; i + stride <= source.size(); i += stride) {
         PushPrimitive(batch, source.data() + i, stride);
     }
 }
 
-} // namespace
-
-void DebugDraw::BeginFrame(IRenderContext& r, ResourceManager& resources, const math::Matrix4& viewProjection)
+void DebugDraw::BeginFrame(IRenderContext& renderer, ResourceManager& resources, const math::Matrix4& viewProjection)
 {
-    s_renderer  = &r;
-    s_resources = &resources;
-    s_gpu = &resources.Lifetime().AcquireOwnedSystem<DebugDrawGpu>();
+    m_renderer  = &renderer;
+    m_resources = &resources;
+    m_gpu = &resources.Lifetime().AcquireOwnedSystem<DebugDrawGpu>();
 
     DebugCamCB cb{ viewProjection };
-    resources.Update(s_gpu->cameraCB, &cb, sizeof(cb));
+    resources.Update(m_gpu->cameraCB, &cb, sizeof(cb));
 
-    s_batch.clear();
-    s_depthBatch.clear();
-    s_triBatch.clear();
-    s_depthTest = false;
+    m_batch.clear();
+    m_depthBatch.clear();
+    m_triBatch.clear();
+    m_depthTest = false;
 }
 
 void DebugDraw::Flush()
 {
-    if (!s_renderer) { s_batch.clear(); s_depthBatch.clear(); s_triBatch.clear(); return; }
+    if (!m_renderer) {
+        m_batch.clear();
+        m_depthBatch.clear();
+        m_triBatch.clear();
+        return;
+    }
 
     // 深度ありを先に描く。後に描く深度なしの線 (ギズモ) が重なりで勝つ。
-    SubmitBatch(s_depthBatch, s_gpu->depthLinePool, s_gpu->depthPso, PrimitiveTopology::LINE_LIST);
-    SubmitBatch(s_batch,      s_gpu->linePool,      s_gpu->pso,      PrimitiveTopology::LINE_LIST);
-    SubmitBatch(s_triBatch,   s_gpu->triPool,       s_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_depthBatch, m_gpu->depthLinePool, m_gpu->depthPso, PrimitiveTopology::LINE_LIST);
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_batch,      m_gpu->linePool,      m_gpu->pso,      PrimitiveTopology::LINE_LIST);
+    SubmitBatch(*m_renderer, *m_resources, *m_gpu, m_triBatch,   m_gpu->triPool,       m_gpu->triPso,   PrimitiveTopology::TRIANGLE_LIST);
 }
 
 void DebugDraw::BeginCapture(DebugDrawCapture& out)
 {
-    assert(!s_capture && "DebugDraw::BeginCapture does not nest");
-    s_capture   = &out;
-    s_depthTest = false;
+    assert(!m_capture && "DebugDraw::BeginCapture does not nest");
+    m_capture   = &out;
+    m_depthTest = false;
 }
 
 void DebugDraw::EndCapture()
 {
-    s_capture   = nullptr;
-    s_depthTest = false;
+    m_capture   = nullptr;
+    m_depthTest = false;
 }
 
-void DebugDraw::Replay(IRenderContext&, const DebugDrawCapture& capture, DebugDrawLayer layers)
+void DebugDraw::Replay(const DebugDrawCapture& capture, DebugDrawLayer layers)
 {
-    assert(s_renderer && !s_capture && "DebugDraw::Replay must be called between BeginFrame and Flush");
+    assert(m_renderer && !m_capture && "DebugDraw::Replay must be called between BeginFrame and Flush");
     const auto has = [layers](DebugDrawLayer layer) {
         return (static_cast<uint8_t>(layers) & static_cast<uint8_t>(layer)) != 0;
     };
     if (has(DebugDrawLayer::DepthTested)) {
-        ReplayInto(s_depthBatch, capture.depthLines, 2);
-        ReplayInto(s_triBatch,   capture.triangles,  3);
+        ReplayInto(m_depthBatch, capture.depthLines, 2);
+        ReplayInto(m_triBatch,   capture.triangles,  3);
     }
     if (has(DebugDrawLayer::Overlay)) {
-        ReplayInto(s_batch, capture.overlayLines, 2);
+        ReplayInto(m_batch, capture.overlayLines, 2);
     }
 }
 
-void DebugDraw::SetDepthTest(bool enabled) { s_depthTest = enabled; }
+void DebugDraw::SetDepthTest(bool enabled) { m_depthTest = enabled; }
 
-bool DebugDraw::IsDepthTest() { return s_depthTest; }
+bool DebugDraw::IsDepthTest() const { return m_depthTest; }
 
-size_t DebugDraw::PendingLineVertices() { return s_batch.size(); }
+size_t DebugDraw::PendingLineVertices() const { return m_batch.size(); }
 
-size_t DebugDraw::PendingTriangleVertices() { return s_triBatch.size(); }
+size_t DebugDraw::PendingTriangleVertices() const { return m_triBatch.size(); }
 
 size_t DebugDraw::MaxBatchVertices() { return MAX_DEBUG_VERTICES; }
 
-void DebugDraw::Line(IRenderContext&,
-                     const math::Vector3& from, const math::Vector3& to,
+void DebugDraw::Line(const math::Vector3& from, const math::Vector3& to,
                      const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
     AddSegment(from, to, color);
 }
 
-void DebugDraw::LineDepthTested(IRenderContext&,
-                                const math::Vector3& from, const math::Vector3& to,
+void DebugDraw::LineDepthTested(const math::Vector3& from, const math::Vector3& to,
                                 const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
     AddSegmentTo(true, from, to, color);
 }
 
-void DebugDraw::LineDashed(IRenderContext&,
-                           const math::Vector3& from, const math::Vector3& to,
+void DebugDraw::LineDashed(const math::Vector3& from, const math::Vector3& to,
                            const math::Vector4& color,
                            float dashLength, int maxDashes)
 {
@@ -337,7 +327,7 @@ size_t DebugDraw::DashedLineMaxVertices(int maxDashes)
     return static_cast<size_t>((std::max)(maxDashes, 1)) * 2u;
 }
 
-void DebugDraw::Polyline(IRenderContext&, std::span<const math::Vector3> points, bool closed,
+void DebugDraw::Polyline(std::span<const math::Vector3> points, bool closed,
                          const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
@@ -352,15 +342,13 @@ void DebugDraw::Polyline(IRenderContext&, std::span<const math::Vector3> points,
     }
 }
 
-void DebugDraw::Box(IRenderContext& r,
-                    const math::Vector3& center, const math::Vector3& h,
+void DebugDraw::Box(const math::Vector3& center, const math::Vector3& h,
                     const math::Vector4& color)
 {
-    Box(r, center, h, math::Quaternion::Identity(), color);
+    Box(center, h, math::Quaternion::Identity(), color);
 }
 
-void DebugDraw::Box(IRenderContext&,
-                    const math::Vector3& center, const math::Vector3& h,
+void DebugDraw::Box(const math::Vector3& center, const math::Vector3& h,
                     const math::Quaternion& rotation,
                     const math::Vector4& color)
 {
@@ -385,8 +373,7 @@ void DebugDraw::Box(IRenderContext&,
     AddSegment(c[2], c[6], color); AddSegment(c[3], c[7], color);
 }
 
-void DebugDraw::Sphere(IRenderContext&,
-                       const math::Vector3& center, float radius,
+void DebugDraw::Sphere(const math::Vector3& center, float radius,
                        const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
@@ -397,15 +384,13 @@ void DebugDraw::Sphere(IRenderContext&,
     AddCircle(center, Y, Z, radius, color);
 }
 
-void DebugDraw::Capsule(IRenderContext& r,
-                        const math::Vector3& center, float radius, float halfHeight,
+void DebugDraw::Capsule(const math::Vector3& center, float radius, float halfHeight,
                         const math::Vector4& color)
 {
-    Capsule(r, center, radius, halfHeight, math::Quaternion::Identity(), color);
+    Capsule(center, radius, halfHeight, math::Quaternion::Identity(), color);
 }
 
-void DebugDraw::Capsule(IRenderContext&,
-                        const math::Vector3& center, float radius, float halfHeight,
+void DebugDraw::Capsule(const math::Vector3& center, float radius, float halfHeight,
                         const math::Quaternion& rotation,
                         const math::Vector4& color)
 {
@@ -432,7 +417,7 @@ void DebugDraw::Capsule(IRenderContext&,
     AddSegment(top + Z * -radius, bottom + Z * -radius, color);
 }
 
-void DebugDraw::Circle(IRenderContext&, const math::Vector3& center, const math::Vector3& normal,
+void DebugDraw::Circle(const math::Vector3& center, const math::Vector3& normal,
                        float radius, const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
@@ -445,16 +430,16 @@ void DebugDraw::Circle(IRenderContext&, const math::Vector3& center, const math:
     AddCircle(center, right, up, radius, color);
 }
 
-void DebugDraw::Orbit(IRenderContext& renderer, const DebugOrbit& orbit)
+void DebugDraw::Orbit(const DebugOrbit& orbit)
 {
-    Circle(renderer, orbit.center, orbit.normal, orbit.radius, orbit.guideColor);
-    Line(renderer, orbit.center, orbit.target, orbit.targetColor);
+    Circle(orbit.center, orbit.normal, orbit.radius, orbit.guideColor);
+    Line(orbit.center, orbit.target, orbit.targetColor);
     if (orbit.markerRadius > 0.0f) {
-        Sphere(renderer, orbit.target, orbit.markerRadius, orbit.targetColor);
+        Sphere(orbit.target, orbit.markerRadius, orbit.targetColor);
     }
 }
 
-void DebugDraw::Arc(IRenderContext&, const math::Vector3& center, const math::Vector3& normal,
+void DebugDraw::Arc(const math::Vector3& center, const math::Vector3& normal,
                     const math::Vector3& fromDirection, float radius, float angleRadians,
                     const math::Vector4& color)
 {
@@ -477,8 +462,7 @@ void DebugDraw::Arc(IRenderContext&, const math::Vector3& center, const math::Ve
     AddArc(center, axis1, axis2, radius, color, 0.0f, angleRadians, segments);
 }
 
-void DebugDraw::Arrow(IRenderContext&,
-                      const math::Vector3& from, const math::Vector3& to,
+void DebugDraw::Arrow(const math::Vector3& from, const math::Vector3& to,
                       float headLength, float headRadius,
                       const math::Vector4& color)
 {
@@ -505,8 +489,7 @@ void DebugDraw::Arrow(IRenderContext&,
     AddSegment(to, shaftTip - up    * headRadius, color);
 }
 
-void DebugDraw::Cone(IRenderContext&,
-                     const math::Vector3& apex, const math::Vector3& direction,
+void DebugDraw::Cone(const math::Vector3& apex, const math::Vector3& direction,
                      float height, float baseRadius,
                      const math::Vector4& color)
 {
@@ -529,7 +512,7 @@ void DebugDraw::Cone(IRenderContext&,
     AddSegment(apex, baseCenter - up    * baseRadius, color);
 }
 
-void DebugDraw::FilledPolygon(IRenderContext&, const math::Vector3* verts, size_t count,
+void DebugDraw::FilledPolygon(const math::Vector3* verts, size_t count,
                               const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");

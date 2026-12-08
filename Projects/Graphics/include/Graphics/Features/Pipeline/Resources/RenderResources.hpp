@@ -8,6 +8,7 @@
 #include <array>
 #include <Graphics/Features/Pipeline/RenderPipeline.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>
+#include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/Frame/Resources/EnvironmentResources.hpp>
 #include <Graphics/Frame/Resources/RenderExtensionState.hpp>
@@ -113,6 +114,9 @@ struct RenderViewResources {
     /// @note View ごとの RenderGraph 計画と transient RT をフレーム間で保持する。
     /// @note スタック生成だと DX12 の descriptor heap を毎フレーム作り直し、CPU が詰まる。
     RenderPipeline pipeline;
+    /// @note このビューのデバッグ線・面の記録器。バッチの容量をフレーム間で保つため、文脈ではなくここに置く。
+    /// @note 文脈 (RenderPassContext::debugDraw) はこれを借りる。
+    DebugDraw debugDraw;
     CustomPostProcessLogState customPostProcessLog; ///< カスタム効果の個数ログの前回値。
     SizedRenderTarget staticShadowAtlas;
     std::array<ShadowCascadeCache, kMaxShadowCascades> shadowCascadeCaches;

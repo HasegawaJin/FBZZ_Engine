@@ -20,7 +20,7 @@ class IImGuiRenderer;
 class ResourceManager;
 
 /// @note パスごとの RT を ImGui ウィンドウにサムネイルタイルで表示するデバッグユーティリティ。
-/// @note DebugDraw と同様にスタティックユーティリティとして使い、所有権は持たない。
+/// @note スタティックユーティリティとして使い、所有権は持たない。
 class RenderDebugOverlay {
 public:
     /// @note 表示するレンダーターゲットとタイミングのスナップショット。
