@@ -21,9 +21,9 @@ namespace fbzz::renderer {
 
 /// @note LAYOUT: Assets/Shaders/Common/CameraConstants.hlsli と完全に一致させること。末尾の wireframeMode は HLSL の waterWireframeMode (cameraPassFlag と同じ枠)。
 struct WaterCameraCB {
-    math::Matrix4 view, projection, viewProjection, invViewProjection;
-    math::Vector3 cameraPos;
-    float nearZ, farZ, waterSsrEnabled, isOrthographic, wireframeMode;
+    math::Matrix4 view, projection, viewProjection, invViewProjection;  ///< ビュー・射影・ビュー射影・その逆行列。
+    math::Vector3 cameraPos;  ///< カメラの位置 (ワールド空間 [m])。
+    float nearZ, farZ, waterSsrEnabled, isOrthographic, wireframeMode;  ///< 近平面・遠平面・水面 SSR の有効フラグ・正射影フラグ・ワイヤーフレームモード。
 };
 static_assert(sizeof(WaterCameraCB) == 288);
 
@@ -31,18 +31,18 @@ static_assert(sizeof(WaterCameraCB) == 288);
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理し、作成・解放は IGpuResourceOwner のフックで行う。
 /// @note 描画関数は作られた資源を使うだけで、リセット世代は見ない。
 struct WaterDrawResources final : IGpuResourceOwner {
-    ResourceHandle<ShaderTag> waterShader, selectionShader, copyColorShader, depthCopyShader;
-    ResourceHandle<ShaderTag> mediumAtlasShader, interfaceShader, crestSprayShader;
-    ResourceHandle<PipelineStateTag> waterPSO, wireframePSO, selectionPSO;
-    ResourceHandle<PipelineStateTag> mediumAtlasPSO, interfacePSO, crestSprayPSO;
-    ResourceHandle<ConstantBufferTag> cameraCB, waterCB, effectCB, mediumCaptureCB, zoneAppearanceCB;
-    ResourceHandle<TextureTag> black, neutralRipple;
-    DynamicStructuredBufferPool patchInstances{16};
-    std::unique_ptr<GpuGeometrySelection> geometrySelection;
-    bool indirectPathReported = false;
-    std::unordered_set<uint64_t> rejectedGeometryWarnings;
-    uint64_t appearanceShaderVersion = 0;
-    std::unordered_map<uint64_t, bool> defaultWaterAppearances;
+    ResourceHandle<ShaderTag> waterShader, selectionShader, copyColorShader, depthCopyShader;  ///< 水面・選択・色コピー・深度コピーのシェーダー。
+    ResourceHandle<ShaderTag> mediumAtlasShader, interfaceShader, crestSprayShader;  ///< 水中アトラス・水面境界・波頭しぶきのシェーダー。
+    ResourceHandle<PipelineStateTag> waterPSO, wireframePSO, selectionPSO;  ///< 水面・ワイヤーフレーム・選択のパイプライン状態。
+    ResourceHandle<PipelineStateTag> mediumAtlasPSO, interfacePSO, crestSprayPSO;  ///< 水中アトラス・水面境界・波頭しぶきのパイプライン状態。
+    ResourceHandle<ConstantBufferTag> cameraCB, waterCB, effectCB, mediumCaptureCB, zoneAppearanceCB;  ///< カメラ・水面・効果・水中キャプチャ・領域外観の定数バッファ。
+    ResourceHandle<TextureTag> black, neutralRipple;  ///< 黒の代替テクスチャと、波紋の無い中立の波紋テクスチャ。
+    DynamicStructuredBufferPool patchInstances{16};  ///< パッチインスタンスの動的バッファプール。
+    std::unique_ptr<GpuGeometrySelection> geometrySelection;  ///< GPU によるジオメトリ選択。
+    bool indirectPathReported = false;  ///< 間接描画の経路を報告済みか。
+    std::unordered_set<uint64_t> rejectedGeometryWarnings;  ///< 警告を出した拒否済みジオメトリのキー。
+    uint64_t appearanceShaderVersion = 0;  ///< 外観シェーダーの版。
+    std::unordered_map<uint64_t, bool> defaultWaterAppearances;  ///< 既定の外観を使う水域のキャッシュ。
 
     void CreateResources(ResourceManager& resources) override;
     void ReleaseResources(ResourceManager& resources) override;

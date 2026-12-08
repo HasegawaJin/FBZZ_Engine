@@ -23,13 +23,13 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:
-    RaySceneGpu m_scene;
-    ResourceHandle<ConstantBufferTag> m_constants;
-    ResourceHandle<ShaderTag> m_shader;
-    bool m_incomplete = false;
-    RayReflectionLightingResources m_lighting;
-    RayReflectionReconstructionViewResources* m_reconstruction = nullptr;
-    ResourceHandle<TextureTag> m_halfRaw;
+    RaySceneGpu m_scene;  ///< GPU 側のシーン。
+    ResourceHandle<ConstantBufferTag> m_constants;  ///< 定数バッファ。
+    ResourceHandle<ShaderTag> m_shader;  ///< 反射のシェーダー。
+    bool m_incomplete = false;  ///< シーンが不完全か。
+    RayReflectionLightingResources m_lighting;  ///< 反射用のライティング資源。
+    RayReflectionReconstructionViewResources* m_reconstruction = nullptr;  ///< 再構築資源 (非所有)。使わなければ nullptr。
+    ResourceHandle<TextureTag> m_halfRaw;  ///< 半解像度の生の反射結果。
 };
 
 } // namespace fbzz::renderer

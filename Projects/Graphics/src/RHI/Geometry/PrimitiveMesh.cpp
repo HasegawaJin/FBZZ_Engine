@@ -469,7 +469,7 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
     // hemisphere rings
     int M = std::max(1, rings / 2);
 
-    // 人間大 (全高 2m = 半球 0.5 + 円柱 1.0 + 半球 0.5)。Unity の Capsule と同寸。
+    // 人間大 (全高 2m = 半球 0.5 + 円柱 1.0 + 半球 0.5)。
     // radius
     constexpr float rcap = 0.5f;
     // half cylinder length

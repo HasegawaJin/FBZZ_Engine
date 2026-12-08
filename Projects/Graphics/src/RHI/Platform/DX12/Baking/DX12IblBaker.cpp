@@ -25,11 +25,11 @@
 namespace fbzz::renderer {
 
 struct DX12IblBaker::CubeOutput {
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptors;
-    uint32_t size = 0;
-    uint32_t mipCount = 0;
-    uint32_t increment = 0;
+    Microsoft::WRL::ComPtr<ID3D12Resource> resource;  ///< 出力キューブマップの資源。
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptors;  ///< 出力キューブマップの面ごとの記述子ヒープ。
+    uint32_t size = 0;  ///< キューブ 1 面の解像度 [px]。
+    uint32_t mipCount = 0;  ///< mip 数。
+    uint32_t increment = 0;  ///< 記述子 1 個あたりのバイト数。
 };
 
 namespace {
@@ -261,7 +261,7 @@ bool DX12IblBaker::Convolve(
     // スコープガードにする理由: 以降の失敗経路が 3 つあり、どれかで返し忘れると
     // ベイクを繰り返すたびに bindless 枠が減り続ける (最後は枯渇して IBL が焼けなくなる)。
     struct TransientGuard {
-        DX12IblBaker* baker;
+        DX12IblBaker* baker;  ///< 一時資源を片付ける対象のベイカー。
         ~TransientGuard() { baker->ReleaseTransients(); }
     } transientGuard{this};
 

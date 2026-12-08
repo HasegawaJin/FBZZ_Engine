@@ -27,11 +27,11 @@ struct PostProcessPassHandles {
     renderer::ResourceHandle<renderer::TextureTag> bloomChain[kBloomMipCount];
     /// @note 足し戻しの書き先。読みながら書けないので、ダウンサンプル用とは別に持つ。
     renderer::ResourceHandle<renderer::TextureTag> bloomUpChain[kBloomMipCount];
-    uint32_t bloomChainWidth[kBloomMipCount]  = {};
-    uint32_t bloomChainHeight[kBloomMipCount] = {};
+    uint32_t bloomChainWidth[kBloomMipCount]  = {};  ///< ブルームチェーンの各 mip の幅 [px]。
+    uint32_t bloomChainHeight[kBloomMipCount] = {};  ///< ブルームチェーンの各 mip の高さ [px]。
     renderer::ResourceHandle<renderer::TextureTag> bloomHalf;   ///< = bloomChain[0]
-    renderer::ResourceHandle<renderer::TextureTag> fxaaInput;
-    renderer::ResourceHandle<renderer::TextureTag> postProcessInput;
+    renderer::ResourceHandle<renderer::TextureTag> fxaaInput;  ///< FXAA が読む入力テクスチャ。
+    renderer::ResourceHandle<renderer::TextureTag> postProcessInput;  ///< ポストプロセス段が読む入力テクスチャ。
     renderer::ResourceHandle<renderer::ShaderTag> bloomDownShader; ///< 高輝度成分の縮小と Bloom のミップ生成に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> bloomUpShader; ///< 小さいミップからの Bloom の合成に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> compositeShader; ///< 描画済みの各画像の最終合成に使うシェーダーのハンドル。
@@ -42,7 +42,7 @@ struct PostProcessPassHandles {
     renderer::ResourceHandle<renderer::ShaderTag> upscaleShader; ///< 描画した画像の出力解像度への拡大に使うシェーダーのハンドル。
     /// @note 内部解像度が出力より大きいとき (スーパーサンプリング) に、出力 1 画素の足跡を平均して縮める。
     renderer::ResourceHandle<renderer::ShaderTag> downscaleShader; ///< 描画結果の縮小に使うシェーダーのハンドル。
-    std::vector<renderer::ResourceHandle<renderer::ShaderTag>> customPostProcessShaders;
+    std::vector<renderer::ResourceHandle<renderer::ShaderTag>> customPostProcessShaders;  ///< カスタムポストプロセスのシェーダー。効果の登録順に並ぶ。
     renderer::ResourceHandle<renderer::PipelineStateTag> postprocPSO; ///< ポストプロセスによる画面効果の合成に使うパイプライン状態のハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> postprocCB; ///< ポストプロセスによる画面効果の合成に使う定数バッファのハンドル。
     /// @note モーションベクター
@@ -61,7 +61,7 @@ struct PostProcessPassHandles {
     /// @note どちらもビュー単位 (SceneView と GameView で順応の状態を共有すると、互いの明るさへ
     /// @note 引きずられて露出が振れる)。正本は RenderSystem の ViewRenderTargets。
     renderer::ResourceHandle<renderer::StructuredBufferTag> exposureHistogram;
-    renderer::ResourceHandle<renderer::StructuredBufferTag> exposureResult;
+    renderer::ResourceHandle<renderer::StructuredBufferTag> exposureResult;  ///< 自動露出の結果を保持する構造化バッファ。
     /// @note 最後に順応をリセットした世代。RequestAutoExposureReset() が全体の世代を進め、
     /// @note 各ビューは自分の値と食い違ったフレームで 1 度だけリセットする。0 = まだ一度も走っていない。
     /// @note この構造体はフレームごとに作り直されるので、正本は ViewRenderTargets が持つ。

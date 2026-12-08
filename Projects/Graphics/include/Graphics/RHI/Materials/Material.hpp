@@ -32,17 +32,21 @@ public:
     /// @note       参照している ConstantBuffer が解放される。
     Material(const Material&) = delete;
     Material& operator=(const Material&) = delete;
+    /// @brief 他の材質から GPU ハンドルを移し取る。
+    /// @param[in,out] other 移動元。
     FBZZ_GRAPHICS_API Material(Material&& other) noexcept;
+    /// @brief 他の材質から GPU ハンドルを移し取って代入する。
+    /// @param[in,out] other 移動元。
     FBZZ_GRAPHICS_API Material& operator=(Material&& other) noexcept;
 
-    ResourceHandle<ShaderTag>   shader;
+    ResourceHandle<ShaderTag>   shader;  ///< 材質が使うシェーダー。
     std::vector<ResourceHandle<TextureTag>> textures; ///< スロット番号でインデックス
 
-    ResourceHandle<ConstantBufferTag> paramsBuffer;
+    ResourceHandle<ConstantBufferTag> paramsBuffer;  ///< 材質パラメーターの定数バッファ。
     std::vector<uint8_t>              paramData; ///< CB_MATERIAL 生バイト列
 
-    std::string shaderPath;
-    SolidDielectricSettings dielectric;
+    std::string shaderPath;  ///< シェーダーのアセットパス。
+    SolidDielectricSettings dielectric;  ///< 誘電体 (固体) の質感設定。
 
     /// @note 設定だけを写した複製を作る。paramsBuffer は空のまま (次の Init が確保し直す)。
     /// @note コピーコンストラクタにしないのは、ConstantBuffer の所有者を 1 つに限るため。

@@ -31,11 +31,11 @@ enum class RayExecution : uint8_t {
 
 /// @note 要求は解決時に書き換えない。効果の要求は HYBRID のときだけ有効。
 struct RenderModeRequest {
-    RenderMode mode = RenderMode::RASTER;
-    PathTracingProfile pathProfile = PathTracingProfile::REFERENCE;
-    bool rayShadow = false;
-    bool rayReflection = false;
-    bool rayDiffuseGi = false;
+    RenderMode mode = RenderMode::RASTER;  ///< 描画方式 (ラスタライズ / レイトレースなど)。
+    PathTracingProfile pathProfile = PathTracingProfile::REFERENCE;  ///< パストレーシングのプロファイル。
+    bool rayShadow = false;  ///< レイトレースで影を求めるか。
+    bool rayReflection = false;  ///< レイトレースで反射を求めるか。
+    bool rayDiffuseGi = false;  ///< レイトレースで拡散 GI を求めるか。
 };
 
 }

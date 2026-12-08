@@ -24,7 +24,9 @@ public:
     /// @return 未対応バックエンドの既定値は false。
     virtual bool SupportsMeshShaders() const { return false; }
 
+    /// @brief 描画先の幅 [px] を返す。
     virtual uint32_t GetWidth() const = 0;
+    /// @brief 描画先の高さ [px] を返す。
     virtual uint32_t GetHeight() const = 0;
 
     /// @note Present の垂直同期の設定値。設定は IRenderFrameControl::SetVSync で行う。

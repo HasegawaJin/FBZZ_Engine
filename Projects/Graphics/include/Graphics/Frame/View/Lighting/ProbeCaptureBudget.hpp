@@ -33,6 +33,10 @@ public:
         return m_attempts < limit;
     }
 
+    /// @brief 試行を 1 回数え、カーソルを試行した対象へ進める。
+    /// @param[in] sceneGeneration 対象を含むシーンの描画世代。
+    /// @param[in] ownerIndex 対象の所有者番号。
+    /// @param[in] ownerGeneration 対象の所有者の世代。
     void MarkAttempt(uint64_t sceneGeneration, uint32_t ownerIndex, uint32_t ownerGeneration)
     {
         ++m_attempts;
@@ -42,6 +46,11 @@ public:
         m_hasCursor = true;
     }
 
+    /// @brief 対象がカーソルより後ろ (まだ試行していない側) にあるか。
+    /// @param[in] sceneGeneration 対象を含むシーンの描画世代。
+    /// @param[in] ownerIndex 対象の所有者番号。
+    /// @param[in] ownerGeneration 対象の所有者の世代。
+    /// @return カーソルが無い、シーン世代が違う、または番号・世代が大きければ true。
     [[nodiscard]] bool IsAfterCursor(uint64_t sceneGeneration, uint32_t ownerIndex, uint32_t ownerGeneration) const
     {
         return !m_hasCursor || sceneGeneration != m_sceneGeneration || ownerIndex > m_ownerIndex
@@ -52,8 +61,8 @@ private:
     ResourceEpoch m_resourceEpoch; ///< 窓を開いた時点の資源管理器の世代の印。
     uint64_t m_frameSerial = 0; ///< 窓を開いた物理フレームの通し番号。
     uint64_t m_sceneGeneration = 0; ///< カーソルを置いたシーンの描画世代。
-    uint32_t m_attempts = 0, m_ownerIndex = 0, m_ownerGeneration = 0;
-    bool m_hasFrame = false, m_hasCursor = false;
+    uint32_t m_attempts = 0, m_ownerIndex = 0, m_ownerGeneration = 0;  ///< 窓内の試行回数と、カーソル (最後に試行した対象) の所有者番号・世代。
+    bool m_hasFrame = false, m_hasCursor = false;  ///< 窓を開いたか、カーソルを置いたか。
 };
 
 } // namespace fbzz::renderer

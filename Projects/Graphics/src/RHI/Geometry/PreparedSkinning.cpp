@@ -17,12 +17,12 @@ namespace fbzz::renderer {
 namespace prepared_skinning_detail {
 namespace {
 struct BackendEntry {
-    IRenderer* native = nullptr;
-    NativeFactory factory = nullptr;
+    IRenderer* native = nullptr;  ///< 対象のネイティブレンダラー (非所有)。
+    NativeFactory factory = nullptr;  ///< ネイティブの作業を作る関数。
 };
 struct BackendRegistry {
-    std::mutex mutex;
-    std::array<BackendEntry, 16> entries;
+    std::mutex mutex;  ///< 登録簿を保護するミューテックス。
+    std::array<BackendEntry, 16> entries;  ///< 登録済みのバックエンド。
 };
 BackendRegistry& Backends()
 {
@@ -30,8 +30,8 @@ BackendRegistry& Backends()
     return registry;
 }
 struct OwnerRegistry {
-    std::mutex mutex;
-    std::array<std::weak_ptr<ResourceOwner>, 64> entries;
+    std::mutex mutex;  ///< 登録簿を保護するミューテックス。
+    std::array<std::weak_ptr<ResourceOwner>, 64> entries;  ///< 所有者の弱参照。
 };
 OwnerRegistry& Owners()
 {

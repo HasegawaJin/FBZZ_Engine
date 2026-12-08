@@ -13,8 +13,8 @@
 namespace fbzz::renderer {
 /// @note Asset 層が .meta と型の既定値から決め、ワーカーへは Snapshot 時点の値を渡す。
 struct TextureMipSettings {
-    bool enabled = true;
-    bool srgb = true;
+    bool enabled = true;  ///< 自動ミップ生成を行うか。
+    bool srgb = true;  ///< sRGB として読むか。
 };
 
 /// @return 自動ミップ生成を行う PNG / JPG / JPEG なら true。DDS の既存ミップは変更しない。
@@ -28,15 +28,16 @@ struct TextureMipSettings {
 /// @see Docs/design/asset-streaming.md «CPU 読み込み・依存関係»
 struct DecodedTextureRGBA8 {
     struct Mip {
-        std::uint32_t              width  = 0;
-        std::uint32_t              height = 0;
-        std::vector<std::uint8_t>  rgba;
+        std::uint32_t              width  = 0;  ///< この mip の幅 [px]。
+        std::uint32_t              height = 0;  ///< この mip の高さ [px]。
+        std::vector<std::uint8_t>  rgba;  ///< RGBA8 の詰めたピクセル列。
     };
-    std::vector<Mip> mips;
+    std::vector<Mip> mips;  ///< 展開済みの mip 列。0 番が最大。
     /// @note 元画像の 0 段目の寸法。上位 mip を落として展開しても元の値を持つ (スプライト矩形の換算に使う)。
     std::uint32_t    sourceWidth  = 0;
-    std::uint32_t    sourceHeight = 0;
+    std::uint32_t    sourceHeight = 0;  ///< 元画像の 0 段目の高さ [px]。
 
+    /// @brief 全 mip のピクセルの合計バイト数を返す。
     [[nodiscard]] FBZZ_GRAPHICS_API std::size_t ByteSize() const;
 
     /// @brief 転送 API へ渡すビューを作る。

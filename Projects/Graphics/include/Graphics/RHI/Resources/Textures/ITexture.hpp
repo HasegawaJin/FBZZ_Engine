@@ -36,7 +36,9 @@ namespace fbzz::renderer
         public:
         virtual ~ITexture() = default;
 
+        /// @brief 幅 [px] を返す。
         virtual std::uint32_t GetWidth() const = 0;
+        /// @brief 高さ [px] を返す。
         virtual std::uint32_t GetHeight() const = 0;
 
         /// @note シェーダーが ResourceDescriptorHeap[] へ渡す永続ディスクリプタ添字。ディスクリプタ

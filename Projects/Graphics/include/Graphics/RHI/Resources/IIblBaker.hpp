@@ -18,8 +18,8 @@ namespace fbzz::renderer {
 struct IblBakeInput {
     /// @brief RGBA float ピクセル配列 (stb_image stbi_loadf / TinyEXR LoadEXR の出力をそのまま渡す)。
     const float* pixels    = nullptr;
-    uint32_t     equirectW = 0;
-    uint32_t     equirectH = 0;
+    uint32_t     equirectW = 0;  ///< 正距円筒図の幅 [px]。
+    uint32_t     equirectH = 0;  ///< 正距円筒図の高さ [px]。
 
     /// @name 出力品質設定
     /// @{
@@ -45,7 +45,7 @@ struct IblBakeOutput {
     std::string irradiancePath;     ///< *_irr.dds
     std::string prefilteredPath;    ///< *_prefilter.dds
     std::string brdfLutPath;        ///< *_brdf.dds
-    uint32_t    prefilteredMipCount = 0;
+    uint32_t    prefilteredMipCount = 0;  ///< 出力したプリフィルターマップの mip 数。
 };
 
 /// @brief IBL ベイク処理の抽象インターフェース。具象実装は IRenderer::CreateIblBaker() が生成する。

@@ -38,10 +38,7 @@ FBZZ_GRAPHICS_API void RequestTerrainOccluderPipelines(PipelineRequestSink& sink
 [[nodiscard]] bool DrawTerrainOccluderDepth(RenderPassContext& ctx);
 
 /// @note 地形を «どこへ» 描くか。描き先とシェーダーだけが違い、収集と描画の手順は同じ。
-/// @note ctx.isDeferred で分けないのは、以前は Forward の GBuffer プリパスの間だけ
-/// @note isDeferred を立てて地形を «入れ子で» Execute しており、その経路では Setup が
-/// @note 呼ばれず申告をホスト側のラムダが代理していたため。描き先はパス自身の属性として
-/// @note 登録時に決めて持たせる。
+/// @note 描き先 (GBuffer / Forward) はパス自身の属性として登録時に決めて持たせ、ctx.isDeferred では分けない。
 enum class TerrainDrawMode {
     GBuffer,  ///< GBuffer へ書く (Deferred 本体 / Forward のプリパス)
     Forward,  ///< HDR へ直接ライティング結果を描く
@@ -63,7 +60,7 @@ public:
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& ctx) override;
 
 private:
-    TerrainDrawMode m_mode;
+    TerrainDrawMode m_mode;  ///< このパスが描く地形の描画モード。
 };
 
 }

@@ -23,6 +23,7 @@ struct RayHitRecord {
     uint32_t objectGeneration = 0; ///< ヒットしたオブジェクトの Entity ID の世代部。
     uint32_t sceneGenerationLow = 0; ///< ヒット元シーンを識別する世代番号の下位 32 bit。
     uint32_t sceneGenerationHigh = 0; ///< ヒット元シーンを識別する世代番号の上位 32 bit。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayHitRecord&) const = default;
 };
 static_assert(sizeof(RayHitRecord) == 48);

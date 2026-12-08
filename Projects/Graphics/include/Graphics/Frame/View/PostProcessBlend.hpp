@@ -17,7 +17,7 @@ namespace fbzz::renderer {
 [[nodiscard]] FBZZ_GRAPHICS_API float BlendFloat(float a, float b, float t);
 
 /// @note bool は連続量ではないため、重みが半分を超えた側を採用する。
-/// @note Unity の Volume framework 相当のフィールド単位 override を入れると全パラメーターが
+/// @note フィールド単位の override を入れると全パラメーターが
 /// @note       ラッパー型になりシェーダー転送まで波及する。オーバーライドをリスト化したことで
 /// @note       「触らない効果は素通しされる」ため、途中で ON/OFF が切り替わる限界の実害は小さい。
 [[nodiscard]] FBZZ_GRAPHICS_API bool BlendBool(bool a, bool b, float t);

@@ -34,9 +34,9 @@ namespace {
 /// @note 2 枠目の意味だけが worldInvTranspose から prevWorld へ変わる。
 /// @note b1 の末尾に前パスの値を残さないよう、PerObjectCB と同じサイズで更新する。
 struct VelocityObjectCB {
-    math::Matrix4 world;
-    math::Matrix4 prevWorld;
-    math::Vector4 objectParams;
+    math::Matrix4 world;  ///< 今フレームのワールド行列。
+    math::Matrix4 prevWorld;  ///< 前フレームのワールド行列。
+    math::Vector4 objectParams;  ///< オブジェクトごとの追加パラメーター。
 };
 static_assert(sizeof(VelocityObjectCB) == sizeof(PerObjectCB),
               "VelocityObjectCB must fit the ObjectConstants (b1) slot");

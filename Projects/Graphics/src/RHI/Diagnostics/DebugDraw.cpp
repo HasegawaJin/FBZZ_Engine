@@ -23,7 +23,7 @@ namespace fbzz::renderer {
 namespace {
 
 struct DebugCamCB {
-    math::Matrix4 viewProjection;
+    math::Matrix4 viewProjection;  ///< ビュー射影行列。
 };
 
 constexpr uint32_t MAX_DEBUG_VERTICES = 65536;
@@ -38,11 +38,11 @@ constexpr float    DASH_DUTY          = 0.55f;
 /// @note ResourceManager ごとに 1 つで、寿命は IGpuResourceOwner のフックが持つ。DebugDraw の実体はこれを借りるだけで所有しない。
 /// @note 頂点バッファのプールも持ち主が持ち、ReleaseResources で返す。
 struct DebugDrawGpu final : IGpuResourceOwner {
-    ResourceHandle<ShaderTag>         shader;
-    ResourceHandle<ConstantBufferTag> cameraCB;
-    ResourceHandle<PipelineStateTag>  pso;
-    ResourceHandle<PipelineStateTag>  depthPso;
-    ResourceHandle<PipelineStateTag>  triPso;
+    ResourceHandle<ShaderTag>         shader;  ///< デバッグ描画のシェーダー。
+    ResourceHandle<ConstantBufferTag> cameraCB;  ///< カメラの定数バッファ。
+    ResourceHandle<PipelineStateTag>  pso;  ///< 深度テストなしで線を描くパイプライン状態。
+    ResourceHandle<PipelineStateTag>  depthPso;  ///< 深度テストありで線を描くパイプライン状態。
+    ResourceHandle<PipelineStateTag>  triPso;  ///< 三角形を描くパイプライン状態。
     /// @brief Flush 1 回ぶんの頂点バッファを貸し出すプール。バッチ種別ごとに 1 つ。
     /// @see DynamicBufferPool.hpp
     DynamicVertexBufferPool           linePool;      ///< 深度テストしない線のプール。

@@ -28,26 +28,26 @@ constexpr uint32_t kMeshletMaximumDispatchGroups = 65535u;
 constexpr float kMinimumMeshletClippedFraction = 0.25f;
 
 struct MeshletGeometryConstants {
-    std::array<math::Vector4, math::Frustum::PLANE_COUNT> frustumPlanes{};
-    uint32_t meshletCount = 0;
-    uint32_t vertexStride = 0;
-    uint32_t positionOffset = 0;
-    uint32_t cullingEnabled = 0;
-    std::array<std::array<float, 4>, 4> clusterClipRows{};
-    std::array<float, 2> clusterViewportHalfSize{};
-    float clusterErrorPixels = 0;
-    uint32_t clusterNodeOffsetBytes = 0;
-    std::array<uint32_t, 2> hizSize{};
-    uint32_t hizPadding = 0;
-    float windPadding = 0.0f;
-    std::array<float, 4> clipPadding{};
-    uint32_t vertexSkinning = 0;
-    uint32_t nodeCount = 0;
-    uint32_t residentDepth = 0;
-    uint32_t instanceMode = 0;
-    uint32_t instanceCapacity = 0;
-    uint32_t argumentIndex = 0;
-    std::array<uint32_t, 2> instancePadding{};
+    std::array<math::Vector4, math::Frustum::PLANE_COUNT> frustumPlanes{};  ///< 視錐台の平面。
+    uint32_t meshletCount = 0;  ///< meshlet の数。
+    uint32_t vertexStride = 0;  ///< 頂点のストライド [byte]。
+    uint32_t positionOffset = 0;  ///< 位置のオフセット [byte]。
+    uint32_t cullingEnabled = 0;  ///< カリングを行うか (0/1)。
+    std::array<std::array<float, 4>, 4> clusterClipRows{};  ///< クラスターの投影誤差を求めるクリップ行。
+    std::array<float, 2> clusterViewportHalfSize{};  ///< ビューポートの半分のサイズ [px]。
+    float clusterErrorPixels = 0;  ///< クラスターの許容誤差 [px]。
+    uint32_t clusterNodeOffsetBytes = 0;  ///< クラスターノードの先頭のバイト位置。
+    std::array<uint32_t, 2> hizSize{};  ///< Hi-Z のサイズ [px]。
+    uint32_t hizPadding = 0;  ///< 16 バイト境界へ合わせる詰め物。
+    float windPadding = 0.0f;  ///< 16 バイト境界へ合わせる詰め物。
+    std::array<float, 4> clipPadding{};  ///< 16 バイト境界へ合わせる詰め物。
+    uint32_t vertexSkinning = 0;  ///< 頂点スキニングを行うか (0/1)。
+    uint32_t nodeCount = 0;  ///< クラスターノードの数。
+    uint32_t residentDepth = 0;  ///< 常駐させる階層の深さ。
+    uint32_t instanceMode = 0;  ///< インスタンスの扱いのモード。
+    uint32_t instanceCapacity = 0;  ///< インスタンスの容量。
+    uint32_t argumentIndex = 0;  ///< 間接引数の番号。
+    std::array<uint32_t, 2> instancePadding{};  ///< 16 バイト境界へ合わせる詰め物。
 };
 static_assert(sizeof(MeshletGeometryConstants) == 256);
 

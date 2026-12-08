@@ -1,5 +1,5 @@
 /// @file    MeshletGeometry.hpp
-/// @brief   Static geometry meshlet packing and ResourceManager-owned cache.
+/// @brief   静的ジオメトリの meshlet 詰め込みと、ResourceManager が所有するキャッシュ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-10
 #pragma once
@@ -29,7 +29,7 @@ struct MeshletStreamPage {
 
 inline constexpr uint32_t CLUSTER_MIN_TRIANGLES = 1024u;
 
-/// @note Import-owned packed geometry. The GPU blob is created only for a view using cluster LOD.
+/// @note インポート側が所有する詰め込み済みジオメトリ。GPU blob はクラスター LOD を使うビューがあるときだけ作る。
 struct MeshletClusterData {
     std::vector<uint8_t> bytes; ///< ページ分割を使わない場合のメッシュレットとクラスター階層のパック済みデータ。
     uint32_t meshletCount = 0; ///< 階層内のメッシュレット記述子の総数。
@@ -38,14 +38,14 @@ struct MeshletClusterData {
     std::vector<uint32_t> streamTable; ///< メッシュレット記述子の添字から、そのデータを含む streamPages の添字を引く表。
     std::vector<MeshletStreamPage> streamPages; ///< 深度ごとに分けたストリーミング用の形状ページ。
     uint32_t streamNodeOffsetBytes = 0; ///< streamMetadata 内のクラスター節点テーブル開始位置 [byte]。
-    /// @note Maximum root error in bind-local units, used to request detail before it becomes visible.
+    /// @note バインド座標系での最大のルート誤差。見えるようになる前に細部を要求するために使う。
     float streamRootError = 0.0f; ///< 可視になる前に詳細ページを要求するために保持するルートの最大誤差 [バインド姿勢のローカル単位]。
     math::Vector3 streamBoundsCenter{}; ///< ストリーミング対象を囲うローカル境界球の中心。
     float streamBoundsRadius = 0.0f; ///< ストリーミング対象を囲うローカル境界球の半径。
     float maximumSkinWeightError = 0.0f; ///< 頂点のスキン重み合計と 1 の差の絶対値の最大値。
 };
 
-/// @brief GPU meshlet descriptor shared with MeshletGeometry.hlsli.
+/// @brief MeshletGeometry.hlsli と共有する GPU 側の meshlet 記述子。
 struct MeshletDescriptor {
     float boundsMin[4]{}; ///< xyz はローカル AABB の最小点。w は経路に応じて法線コーンまたは階層節点の情報を格納。
     float boundsMax[4]{}; ///< xyz はローカル AABB の最大点。w は経路に応じて法線コーンまたはメッシュレットの情報を格納。
@@ -56,34 +56,34 @@ struct MeshletDescriptor {
 };
 static_assert(sizeof(MeshletDescriptor) == 48);
 
-/// @brief Uploaded geometry blob, source draw parameters, and aggregate local-space bounds.
+/// @brief アップロード済みのジオメトリ blob と、元の描画パラメーター、ローカル空間の境界の集計。
 struct MeshletGeometry {
     ResourceHandle<BufferTag> blob{}; ///< ResourceManager が所有するパック済み GPU データの非所有ハンドル。
     uint32_t meshletCount = 0; ///< blob に含まれるメッシュレット記述子の件数。
     uint32_t vertexCount = 0; ///< 元メッシュの頂点数。
     uint32_t vertexStride = 0; ///< 元頂点バッファでの頂点レコード間隔 [byte]。
     uint32_t indexCount = 0; ///< 元メッシュのインデックス数。
-    /// @note Aggregate position bounds use the source mesh's local space before world transform.
+    /// @note 位置の境界の集計は、ワールド変換の前の元メッシュのローカル空間で持つ。
     std::array<float, 3> boundsMin{}; ///< 元メッシュのワールド変換前に求めたローカル AABB の最小点。
     std::array<float, 3> boundsMax{}; ///< 元メッシュのワールド変換前に求めたローカル AABB の最大点。
     uint32_t clusterNodeOffsetBytes = 0; ///< blob 内のクラスター節点テーブル開始位置 [byte]。
 };
 
-/// @brief Deterministic greedy partitioner for indexed triangle geometry.
+/// @brief インデックス付き三角形ジオメトリを決定的な貪欲法で分割する。
 class MeshletGeometryBuilder {
 public:
-    /// @return False when the mesh cannot be safely simplified or exceeds packing limits.
+    /// @return 安全に簡略化できないメッシュ、または詰め込み上限を超えるメッシュなら false。
     [[nodiscard]] FBZZ_GRAPHICS_API static bool BuildClusters(std::span<const Vertex> vertices,
         std::span<const uint32_t> indices, MeshletClusterData& output);
     [[nodiscard]] FBZZ_GRAPHICS_API static bool BuildClusters(std::span<const SkinnedVertex> vertices,
         std::span<const uint32_t> indices, MeshletClusterData& output);
 
-    /// @brief Builds contiguous meshlets with at most 64 vertices and 126 triangles.
+    /// @brief 頂点 64 個・三角形 126 個以下の連続した meshlet を作る。
     /// @param[in] vertexData 頂点のバイト列。各頂点の先頭に位置の xyz 成分が並ぶ。
     /// @param[in] vertexStride 頂点間のバイト数。12 以上かつ 4 の倍数。
     /// @param[in] indexData リトルエンディアンの uint32 三角形インデックス列。
     /// @param[in] indexCount インデックス数。0 より大きい 3 の倍数。
-    /// @return False for invalid, non-finite, overflowing, or over-capacity input; outputs remain unchanged.
+    /// @return 不正・非有限・オーバーフロー・容量超過の入力なら false。出力は変更しない。
     /// @see https://github.com/microsoft/DirectXMesh/wiki/ComputeMeshlets «meshlet generation inputs and output streams»
     [[nodiscard]] FBZZ_GRAPHICS_API static bool Build(const uint8_t* vertexData, size_t vertexDataBytes,
                                     uint32_t vertexCount, uint32_t vertexStride,
@@ -93,18 +93,18 @@ public:
                                     uint32_t& outMeshletCount);
 };
 
-/// @brief ResourceManager-scoped cache for static meshlet blobs.
+/// @brief 静的 meshlet blob の、ResourceManager 単位のキャッシュ。
 /// @note ResourceManager が所有し、Reset では Release の後に作り直される。世代の比較は持たない。
 class MeshletGeometryCache {
 public:
-    /// @brief Reuses a blob while source handle generations and content versions match.
+    /// @brief 元ハンドルの世代と内容バージョンが一致する間は blob を再利用する。
     /// @param[in,out] resources 入力バッファと生成したメッシュレットデータを所有する資源管理器。キャッシュミス時に読み込みや資源の確保に使う。
     /// @param[in] vertexBuffer Raw SRV として読み取れる頂点バッファ。各頂点の先頭に位置の xyz 成分が並ぶ。
     /// @param[in] indexBuffer CPU から読み取れる uint32 のインデックスバッファ。
-    /// @return False when input metadata, CPU shadows, geometry, or GPU capacity is invalid; output remains unchanged.
-    /// @pre The caller selects static geometry with no GPU deformation.
-    /// @note Cache hits use mirrored metadata; misses synchronize through ResourceManager before reading CPU shadows.
-    /// @note Cached blobs are bounded by count and byte budget; least-recently-used entries are evicted.
+    /// @return 入力のメタデータ・CPU シャドウ・ジオメトリ・GPU 容量のいずれかが不正なら false。出力は変更しない。
+    /// @pre 呼び出し側は、GPU 変形を伴わない静的ジオメトリを選ぶこと。
+    /// @note キャッシュに当たったときはミラー済みのメタデータを使い、外れたときは CPU シャドウを読む前に ResourceManager と同期する。
+    /// @note キャッシュする blob は件数とバイト数の予算で制限し、最も長く使われていないものから退避する。
     [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(ResourceManager& resources,
                                ResourceHandle<BufferTag> vertexBuffer,
                                ResourceHandle<BufferTag> indexBuffer,
@@ -112,17 +112,17 @@ public:
                                uint32_t indexCount, MeshletGeometry& outGeometry,
                                const MeshletClusterData* clusters = nullptr, bool paged = false);
 
-    /// @brief Caches the selected terrain topology with conservative geometric normal cones.
-    /// @note The source terrain vertex buffer uses the 44-byte position/normal/tangent/UV layout.
+    /// @brief 選択した地形トポロジーを、保守的な幾何法線コーンとともにキャッシュする。
+    /// @note 元の地形頂点バッファは、位置・法線・接線・UV の 44 バイトのレイアウトを使う。
     [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareTerrain(ResourceManager& resources,
                                ResourceHandle<BufferTag> vertexBuffer,
                                ResourceHandle<BufferTag> indexBuffer,
                                uint32_t indexCount, MeshletGeometry& outGeometry);
 
-    /// @brief Invalidates entries that use a released source or blob handle.
+    /// @brief 解放された元ハンドルまたは blob ハンドルを使うエントリーを無効にする。
     FBZZ_GRAPHICS_API void Invalidate(ResourceRegistry& resources, ResourceHandle<BufferTag> buffer);
 
-    /// @brief Releases every cached blob through its owning ResourceRegistry.
+    /// @brief キャッシュしたすべての blob を、所有する ResourceRegistry 経由で解放する。
     FBZZ_GRAPHICS_API void Release(ResourceRegistry& resources);
 
 private:
@@ -141,6 +141,7 @@ private:
         bool clustered = false; ///< クラスター階層を含む経路かどうか。
         bool paged = false; ///< ストリーミング用のページ形式を使うかどうか。
 
+        /// @brief 全項目が等しいかを比較する。
         bool operator==(const InputKey&) const = default;
     };
 

@@ -28,7 +28,7 @@ struct LightingPassHandles {
     /// @note punctualLightBuffer は PS の t29 / CS の t14 へ、clusterIndexBuffer は PS の t30 /
     /// @note CS の u2 へ束縛する。clusterCB (b9) はモードとグリッド係数を運ぶ。
     renderer::ResourceHandle<renderer::StructuredBufferTag> punctualLightBuffer;
-    renderer::ResourceHandle<renderer::StructuredBufferTag> clusterIndexBuffer;
+    renderer::ResourceHandle<renderer::StructuredBufferTag> clusterIndexBuffer;  ///< クラスタごとのライト番号リスト。
     renderer::ResourceHandle<renderer::ConstantBufferTag>   clusterCB; ///< クラスター照明のタイル・深度分割に使う定数バッファのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag>           clusterCullCS; ///< クラスターごとの局所光源の選別に使うコンピュートシェーダーのハンドル。
     /// @note clusterCB と同じ内容で、供給モードだけ Linear に固定した版。
@@ -46,7 +46,7 @@ struct LightingPassHandles {
     /// @note 照明プローブボリューム
     /// @note このフレームのライティングが引く SH ボリューム。[0] = 内側 (t22)、[1] = 外側 (t21)。無効ハンドルなら束縛しない。
     renderer::ResourceHandle<renderer::TextureTag>        lightProbeSH[2];
-    renderer::ResourceHandle<renderer::TextureTag>        lightProbeVisibility[2];
+    renderer::ResourceHandle<renderer::TextureTag>        lightProbeVisibility[2];  ///< ライトプローブ可視性テクスチャ (2 枚)。
     /// @note 6 面を SH へ射影する CS と、その定数 (b0)。
     renderer::ResourceHandle<renderer::ShaderTag>         lightProbeProjectCS; ///< キャプチャ結果の照明プローブへの投影に使うコンピュートシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> lightProbeProjectCB; ///< キャプチャ結果の照明プローブへの投影に使う定数バッファのハンドル。

@@ -19,8 +19,8 @@ namespace fbzz::renderer {
 
 namespace {
 struct TerrainSeamVertex {
-    size_t patch = 0;
-    uint32_t vertex = 0;
+    size_t patch = 0;  ///< パッチの番号。
+    uint32_t vertex = 0;  ///< パッチ内の頂点番号。
 };
 
 template<class Visit>

@@ -102,8 +102,18 @@ struct ResourceTraits<BufferTag> {
 template<>
 struct ResourceTraits<ConstantBufferTag> {
     using Object = IConstantBuffer; ///< ConstantBufferTag のハンドルが指す実体の型。
+    /// @brief ハンドルが指す実体を返す。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。無効なハンドルなら nullptr。
     FBZZ_GRAPHICS_API static Object* Get(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle);
+    /// @brief ハンドルが生きている (世代が一致する) かを返す。
+    /// @param[in] registry 資源の登録簿。
+    /// @param[in] handle 調べるハンドル。
     FBZZ_GRAPHICS_API static bool IsLive(const ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle);
+    /// @brief ハンドルが指す実体を解放する。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 解放するハンドル。
     FBZZ_GRAPHICS_API static void Release(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle);
     /// @brief 内容を更新する。描画スレッド外では所有コピーを記録して描画スレッドで書く。
     FBZZ_GRAPHICS_API static void Update(ResourceRegistry& registry, ResourceHandle<ConstantBufferTag> handle,
@@ -113,15 +123,32 @@ struct ResourceTraits<ConstantBufferTag> {
 template<>
 struct ResourceTraits<PipelineStateTag> {
     using Object = IPipelineState; ///< PipelineStateTag のハンドルが指す実体の型。
+    /// @brief ハンドルが指す実体を返す。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。無効なハンドルなら nullptr。
     FBZZ_GRAPHICS_API static Object* Get(ResourceRegistry& registry, ResourceHandle<PipelineStateTag> handle);
+    /// @brief ハンドルが生きている (世代が一致する) かを返す。
+    /// @param[in] registry 資源の登録簿。
+    /// @param[in] handle 調べるハンドル。
     FBZZ_GRAPHICS_API static bool IsLive(const ResourceRegistry& registry, ResourceHandle<PipelineStateTag> handle);
+    /// @brief ハンドルが指す実体を解放する。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 解放するハンドル。
     FBZZ_GRAPHICS_API static void Release(ResourceRegistry& registry, ResourceHandle<PipelineStateTag> handle);
 };
 
 template<>
 struct ResourceTraits<RenderTargetTag> {
     using Object = IRenderTarget; ///< RenderTargetTag のハンドルが指す実体の型。
+    /// @brief ハンドルが指す実体を返す。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。無効なハンドルなら nullptr。
     FBZZ_GRAPHICS_API static Object* Get(ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle);
+    /// @brief ハンドルが生きている (世代が一致する) かを返す。
+    /// @param[in] registry 資源の登録簿。
+    /// @param[in] handle 調べるハンドル。
     FBZZ_GRAPHICS_API static bool IsLive(const ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle);
     /// @brief 描画スレッドで実体を返す。ビューの出力・色と深度の SRV ラッパーも先に返す。
     FBZZ_GRAPHICS_API static void Release(ResourceRegistry& registry, ResourceHandle<RenderTargetTag> handle);
@@ -130,8 +157,18 @@ struct ResourceTraits<RenderTargetTag> {
 template<>
 struct ResourceTraits<StructuredBufferTag> {
     using Object = IStructuredBuffer; ///< StructuredBufferTag のハンドルが指す実体の型。
+    /// @brief ハンドルが指す実体を返す。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。無効なハンドルなら nullptr。
     FBZZ_GRAPHICS_API static Object* Get(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle);
+    /// @brief ハンドルが生きている (世代が一致する) かを返す。
+    /// @param[in] registry 資源の登録簿。
+    /// @param[in] handle 調べるハンドル。
     FBZZ_GRAPHICS_API static bool IsLive(const ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle);
+    /// @brief ハンドルが指す実体を解放する。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 解放するハンドル。
     FBZZ_GRAPHICS_API static void Release(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle);
     /// @brief 内容を更新する。描画スレッド外では所有コピーを記録して描画スレッドで書く。
     FBZZ_GRAPHICS_API static void Update(ResourceRegistry& registry, ResourceHandle<StructuredBufferTag> handle,
@@ -141,8 +178,18 @@ struct ResourceTraits<StructuredBufferTag> {
 template<>
 struct ResourceTraits<AccelerationStructureTag> {
     using Object = IAccelerationStructure; ///< AccelerationStructureTag のハンドルが指す実体の型。
+    /// @brief ハンドルが指す実体を返す。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。無効なハンドルなら nullptr。
     FBZZ_GRAPHICS_API static Object* Get(ResourceRegistry& registry, ResourceHandle<AccelerationStructureTag> handle);
+    /// @brief ハンドルが生きている (世代が一致する) かを返す。
+    /// @param[in] registry 資源の登録簿。
+    /// @param[in] handle 調べるハンドル。
     FBZZ_GRAPHICS_API static bool IsLive(const ResourceRegistry& registry, ResourceHandle<AccelerationStructureTag> handle);
+    /// @brief ハンドルが指す実体を解放する。
+    /// @param[in,out] registry 資源の登録簿。
+    /// @param[in] handle 解放するハンドル。
     FBZZ_GRAPHICS_API static void Release(ResourceRegistry& registry, ResourceHandle<AccelerationStructureTag> handle);
 };
 
@@ -155,6 +202,7 @@ class ResourceRegistry {
 public:
     /// @param[in] renderer GPU 操作を委ねる非所有の描画先。終了通知 (PrepareRendererShutdown) 以降は使わない。
     FBZZ_GRAPHICS_API explicit ResourceRegistry(IRenderer& renderer);
+    /// @brief 登録簿が持つ全資源を解放する。
     FBZZ_GRAPHICS_API ~ResourceRegistry();
     ResourceRegistry(const ResourceRegistry&) = delete;
     ResourceRegistry& operator=(const ResourceRegistry&) = delete;

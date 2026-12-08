@@ -39,7 +39,7 @@ template <> struct DynamicBufferFactory<StructuredBufferTag> {
 };
 
 struct WritableStructuredBufferFactory {
-    static constexpr std::size_t kMinCapacity = 16;
+    static constexpr std::size_t kMinCapacity = 16;  ///< プールの最小容量 (要素数)。
     static ResourceHandle<StructuredBufferTag> Create(ResourceManager& resources, std::size_t capacity,
         std::uint32_t stride, Where where)
     {
@@ -190,9 +190,9 @@ private:
     /// @brief 同じ «容量 × stride» のバッファを並べた列。next はこのフレームで何本貸したか。
     struct Bucket {
         std::size_t   capacity = 0; ///< 要素数
-        std::uint32_t stride   = 0;
-        std::size_t   next     = 0;
-        std::array<std::vector<ResourceHandle<Tag>>, kFramesInFlight> lanes;
+        std::uint32_t stride   = 0;  ///< 要素 1 個のバイト数。
+        std::size_t   next     = 0;  ///< 次に使うレーンの位置。
+        std::array<std::vector<ResourceHandle<Tag>>, kFramesInFlight> lanes;  ///< フレームインフライトごとのバッファの列。
     };
 
     [[nodiscard]] Bucket& BucketFor(std::size_t capacity, std::uint32_t stride)

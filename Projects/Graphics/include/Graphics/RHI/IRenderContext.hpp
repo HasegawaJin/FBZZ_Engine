@@ -27,8 +27,13 @@ class IRenderContext {
 public:
     virtual ~IRenderContext() = default;
 
+    /// @brief 現在の描画先を指定色でクリアする。
+    /// @param[in] color クリア色 (リニア RGBA)。
     virtual void Clear(const math::Vector4& color) = 0;
 
+    /// @brief 描画コールを記録する。
+    /// @param[in] call 描画内容。
+    /// @param[in] resources call のハンドルを解決する管理器。
     virtual void Submit(const DrawCall& call, ResourceManager& resources) = 0;
     /// @note 診断画像を描き、呼び出し前の描画先・ビューポート・シザーへ戻す。
     /// @note パス境界でのみ呼ぶ。後続の Submit は自身の描画状態を束縛すること。
@@ -36,6 +41,9 @@ public:
     virtual bool RenderDebugPreview(const DrawCall&,
                                     ResourceHandle<RenderTargetTag>,
                                     ResourceManager&) { return false; }
+    /// @brief コンピュート Dispatch を記録する。
+    /// @param[in] call Dispatch の内容。
+    /// @param[in] resources call のハンドルを解決する管理器。
     virtual void Dispatch(const ComputeCall& call, ResourceManager& resources) = 0;
     /// @return true は Dispatch の記録済みを示し、GPU 完了やシェーダーの計算結果を保証しない。
     /// @note 未対応・無効な入力・記録不能では false。
@@ -44,6 +52,7 @@ public:
     /// @note スキニングのように各 Dispatch が別バッファへ書くパスでは、Dispatch ごとの
     /// @note       ResourceBarrier 呼び出しは不要。未対応バックエンドは既定の no-op でよい。
     virtual void BeginComputeBatch() {}
+    /// @brief BeginComputeBatch で始めたバッチを閉じ、まとめた UAV バリアを発行する。
     virtual void EndComputeBatch() {}
 
     /// @brief ここから EndAsyncCompute までの Dispatch を非同期コンピュートキューへ記録する。
@@ -70,6 +79,9 @@ public:
     /// @note 描画スレッドと同期するため診断・テスト専用。フレームの記録中には呼ばない。
     [[nodiscard]] virtual uint64_t GetLatePipelineBuildCount() const { return 0; }
 
+    /// @brief 描画先を束縛する。
+    /// @param[in] rt 束縛するレンダーターゲット。
+    /// @param[in] resources rt を解決する管理器。
     virtual void SetRenderTarget(ResourceHandle<RenderTargetTag> rt, ResourceManager& resources) = 0;
     /// @brief 同寸法・同形式の深度なしカラー面を 1〜8 面、MRT へ束縛する。
     /// @return 未対応・無効・重複する面では false。失敗時は既存の描画先を変更しない。
@@ -96,12 +108,11 @@ public:
     virtual void SetRenderTargetFace(ResourceHandle<RenderTargetTag>, uint32_t,
                                      uint32_t, ResourceManager&) {}
 
-    /// @note かつてここに SetSampler(slot, mode) があったが削除した。サンプラーはレジスタごとに
-    /// @note       意味を 1 つ固定する規約になり、正本は Assets/Shaders/Common/Binding.hlsli の SAMPLER_*
-    /// @note       とバックエンド側の固定テーブル (DX12 は Root Signature の静的サンプラー) の対。
-    /// @note DX12 は静的サンプラーを Root Signature へ焼き込むため 1 レジスタに 1 つの意味しか
-    /// @note       持てず、動的差し替えは no-op のまま誰も気づかなかった (全画面パスの s0 が DX12 では
-    /// @note       WRAP のせいで画面端が回り込む事故があった)。正本を 1 つにして構造的に防ぐ。
+    /// @note サンプラーはレジスタごとに意味を 1 つ固定する規約で、このインターフェースにサンプラー指定は無い。
+    /// @note       正本は Assets/Shaders/Common/Binding.hlsli の SAMPLER_* とバックエンド側の固定テーブルの対。
+    /// @note       (DX12 は Root Signature の静的サンプラー)。
+    /// @note DX12 は静的サンプラーを Root Signature へ焼き込むため 1 レジスタに 1 つの意味しか持てず、
+    /// @note       動的に差し替える API は no-op になり全画面パスの s0 が WRAP で画面端が回り込む事故を招く。正本を 1 つにして防ぐ。
 };
 
 } // namespace fbzz::renderer

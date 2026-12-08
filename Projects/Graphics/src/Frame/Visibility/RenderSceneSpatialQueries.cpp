@@ -22,9 +22,9 @@
 namespace fbzz::renderer::spatial_detail {
 namespace {
 struct Configuration {
-    IndexOptions options;
-    bool validate = false;
-    std::string tracePath;
+    IndexOptions options;  ///< 索引のオプション。
+    bool validate = false;  ///< 結果を検証するか。
+    std::string tracePath;  ///< トレース出力のパス。
 };
 
 std::string EnvironmentValue(const char* name)
@@ -123,7 +123,7 @@ const char* UpdateName(UpdateMode mode)
 /// @note Graphics の終了処理の前に記録側を停止する。記録行はシーンや資源を参照しない。
 class SpatialTraceCapture {
 public:
-    static constexpr size_t MAX_ROWS = 4096;
+    static constexpr size_t MAX_ROWS = 4096;  ///< 記録する行数の上限。
     explicit SpatialTraceCapture(const Configuration& config)
         : m_path(config.tracePath), m_mode(config.options.mode), m_dense(config.options.denseUpdate),
           m_updateMode(config.options.updateMode), m_validate(config.validate)
@@ -186,14 +186,14 @@ public:
     }
 
 private:
-    std::string m_path;
-    QueryMode m_mode;
-    DenseUpdate m_dense;
-    UpdateMode m_updateMode;
-    bool m_validate;
-    std::mutex m_mutex;
-    std::vector<SpatialTraceRow> m_rows;
-    uint64_t m_seen = 0, m_dropped = 0;
+    std::string m_path;  ///< トレース出力のパス。
+    QueryMode m_mode;  ///< 問い合わせの方式。
+    DenseUpdate m_dense;  ///< 変更が多いときの更新方式。
+    UpdateMode m_updateMode;  ///< 更新方式。
+    bool m_validate;  ///< 結果を検証するか。
+    std::mutex m_mutex;  ///< 行の記録を保護するミューテックス。
+    std::vector<SpatialTraceRow> m_rows;  ///< 記録した行。
+    uint64_t m_seen = 0, m_dropped = 0;  ///< 見た行数と、上限超過で捨てた行数。
 };
 
 SpatialTraceCapture& TraceCapture()

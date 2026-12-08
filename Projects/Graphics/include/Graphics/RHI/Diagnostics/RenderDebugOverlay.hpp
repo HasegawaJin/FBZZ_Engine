@@ -58,26 +58,26 @@ public:
         uint64_t skinningVertexCount = 0;
         /// @note SkinningComputePass の Dispatch 数
         uint32_t skinningDispatchCount = 0;
-        uint64_t skinningPaletteUploadBytes = 0;
-        uint32_t skinningPaletteUploads = 0;
-        uint64_t skinningDemandMode = 0;
-        uint64_t skinningDemandCandidates = 0;
-        uint64_t skinningDemandRequired = 0;
-        uint64_t skinningDemandPrepared = 0;
-        uint64_t skinningDemandSubmitted = 0;
-        uint64_t skinningDemandSkipped = 0;
+        uint64_t skinningPaletteUploadBytes = 0;  ///< ボーンパレットを GPU へ転送したバイト数。
+        uint32_t skinningPaletteUploads = 0;  ///< ボーンパレットの転送回数。
+        uint64_t skinningDemandMode = 0;  ///< スキニング要求の判定モード。
+        uint64_t skinningDemandCandidates = 0;  ///< スキニング要求の候補数。
+        uint64_t skinningDemandRequired = 0;  ///< スキニングが必要と判定した数。
+        uint64_t skinningDemandPrepared = 0;  ///< スキニングを事前に準備した数。
+        uint64_t skinningDemandSubmitted = 0;  ///< スキニングを提出した数。
+        uint64_t skinningDemandSkipped = 0;  ///< スキニングを省略した数。
         /// @note シャドウマップは同じジオメトリを光源視点で再描画する別パスのため、
         /// @note       カメラ統計に混ぜず内訳として分けて表示する。
         int shadowDrawCalls     = 0;
-        int shadowTriangleCount = 0;
-        uint32_t staticShadowUpdateMask = 0;
-        uint32_t staticShadowReadyMask = 0;
+        int shadowTriangleCount = 0;  ///< シャドウパスで描いた三角形数。
+        uint32_t staticShadowUpdateMask = 0;  ///< 静的シャドウを更新したタイルのビットマスク。
+        uint32_t staticShadowReadyMask = 0;  ///< 静的シャドウが使用可能なタイルのビットマスク。
         /// @note 束ねて発行した Instanced Draw の回数と、それで減ったドロー数。
         /// @see Docs/design/gpu-instancing.md
         int instancedBatches    = 0;
-        int instancedDrawsSaved = 0;
-        bool frustumCullingEnabled = false;
-        bool occlusionCullingEnabled = false;
+        int instancedDrawsSaved = 0;  ///< インスタンシングで減ったドロー数。
+        bool frustumCullingEnabled = false;  ///< 視錐台カリングが有効か。
+        bool occlusionCullingEnabled = false;  ///< オクルージョンカリングが有効か。
     };
 
     struct Snapshot {
@@ -94,8 +94,8 @@ public:
         /// @note 同じビュー・構成の完了済み非同期 sample。現在画像の計測値ではない。
         std::vector<std::pair<std::string, double>> gpuPassTimings;
 
-        uint32_t width  = 0;
-        uint32_t height = 0;
+        uint32_t width  = 0;  ///< 描画先の幅 [px]。
+        uint32_t height = 0;  ///< 描画先の高さ [px]。
 
         /// @note レンダリング統計 (Stats UI で使用)
         RenderStats renderStats;
@@ -106,8 +106,8 @@ public:
         /// @note       毎フレーム動く数値は混ぜない。パス構成が変わったフレームだけ更新されるため、
         /// @note       そのままでは前回の内容が残る。
         std::string planDescription;
-        GpuProfilerViewMetadata gpuCurrentView;
-        GpuProfilerSnapshot gpuProfiler;
+        GpuProfilerViewMetadata gpuCurrentView;  ///< GPU 計測の対象になっているビュー。
+        GpuProfilerSnapshot gpuProfiler;  ///< GPU プロファイラーのスナップショット。
     };
 
     /// @note 最後の UpdateSnapshot() で保存されたスナップショットを返す。

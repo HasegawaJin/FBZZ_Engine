@@ -53,11 +53,12 @@ private:
 
 /// @brief 水面メッシュの索引範囲 (三角形リストまたは面ストリップ) と、DrawCall への反映。
 struct WaterRasterIndices {
-    ResourceHandle<BufferTag> buffer;
-    uint32_t count = 0;
-    uint32_t stripTriangleCount = 0;
-    uint32_t startIndex = 0;
+    ResourceHandle<BufferTag> buffer;  ///< インデックスバッファ。
+    uint32_t count = 0;  ///< インデックス数。
+    uint32_t stripTriangleCount = 0;  ///< ストリップの三角形数。
+    uint32_t startIndex = 0;  ///< 開始インデックス。
 
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const WaterRasterIndices&) const = default;
 
     void Apply(DrawCall& call) const

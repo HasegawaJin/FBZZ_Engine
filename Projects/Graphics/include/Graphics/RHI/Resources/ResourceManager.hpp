@@ -54,7 +54,10 @@ class IRenderer;
 /// @note 生成と読み込みは種類ごとの窓口: `Textures().Load(path)`・`Buffers().CreateVertex(...)`・`RenderTargets().Create(...)` など。
 class ResourceManager : public ResourceRegistry {
 public:
+    /// @brief 描画先を委ねる非所有の IRenderer を束ねて構築する。
+    /// @param[in,out] renderer GPU 操作を委ねる描画先。ResourceManager より長く生きること。
     FBZZ_GRAPHICS_API explicit ResourceManager(IRenderer& renderer);
+    /// @brief 登録した資源を解放する。
     FBZZ_GRAPHICS_API ~ResourceManager();
 
     /// @name 部品の窓口

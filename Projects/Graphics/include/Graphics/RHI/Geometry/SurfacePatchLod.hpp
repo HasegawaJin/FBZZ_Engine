@@ -137,6 +137,7 @@ public:
         uint32_t view = 0; ///< 同じ資源管理元で独立したビューを区別する番号。
         uint32_t outputId = 0; ///< ビューの出力ターゲットのスロット添字。
         uint32_t outputGeneration = 0; ///< ビューの出力ターゲットのスロット世代。
+        /// @brief 全項目が等しいかを比較する。
         bool operator==(const ViewKey&) const = default;
     };
 private:

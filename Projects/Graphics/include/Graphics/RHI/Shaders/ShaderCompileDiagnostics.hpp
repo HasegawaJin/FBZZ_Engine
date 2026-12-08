@@ -14,12 +14,12 @@ namespace fbzz::renderer {
 /// @note 1回のシェーダーコンパイルが返した診断。
 /// @note Logger だけでは Console 生成前のエラーを拾えず、Console を持たないアプリでも表示できない。
 struct ShaderCompileDiagnostic {
-    std::uint64_t sequence = 0;
-    std::string path;
-    std::string entryPoint;
-    std::string target;
-    std::string message;
-    bool isError = true;
+    std::uint64_t sequence = 0;  ///< 診断の通し番号。
+    std::string path;  ///< コンパイルしたシェーダーのパス。
+    std::string entryPoint;  ///< エントリーポイント名。
+    std::string target;  ///< コンパイルターゲット (プロファイル)。
+    std::string message;  ///< コンパイラーのメッセージ。
+    bool isError = true;  ///< エラーなら true、警告なら false。
 };
 
 /// @note コンパイラ境界から診断を登録する。Renderer backend間で同じ表示面を使うための唯一の入口。

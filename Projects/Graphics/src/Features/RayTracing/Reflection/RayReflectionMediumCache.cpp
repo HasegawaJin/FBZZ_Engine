@@ -192,7 +192,7 @@ const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeo
     entry.minimumNormalizedProjection = 1;
     struct VertexInput {
         Components position, normal;
-        double normalLength = 0;
+        double normalLength = 0;  ///< 法線の長さ。
     };
     std::vector<VertexInput> input(key.vertexCount);
     for (uint32_t i = 0; i < key.vertexCount; ++i) {

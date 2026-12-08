@@ -19,14 +19,14 @@ namespace {
 
 /// @note b5 は診断専用。通常パスの定数を更新すると後続の描画まで変わってしまう。
 struct PreviewConstants {
-    float mode;
-    float exposure;
-    float rangeMin;
-    float rangeMax;
-    float nearPlane;
-    float farPlane;
-    float orthographic;
-    float gamma;
+    float mode;  ///< 表示モード。
+    float exposure;  ///< 露出。
+    float rangeMin;  ///< 値域の下限。
+    float rangeMax;  ///< 値域の上限。
+    float nearPlane;  ///< 近平面の距離。
+    float farPlane;  ///< 遠平面の距離。
+    float orthographic;  ///< 正射影なら 1。
+    float gamma;  ///< ガンマ。
 };
 static_assert(sizeof(PreviewConstants) == 32);
 

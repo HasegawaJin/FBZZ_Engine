@@ -31,7 +31,7 @@ class PreparedSkinningTicket;
 /// @note 描画スレッド専用。
 class DX12FrameSync final {
 public:
-    static constexpr uint32_t FRAME_COUNT = 2;
+    static constexpr uint32_t FRAME_COUNT = 2;  ///< 同時に飛ばせるフレーム数 (フレームインフライト数)。
     static_assert(FRAME_COUNT == DX12UploadArena::FRAME_COUNT);
 
     /// @brief コマンドリストの記録先。

@@ -64,26 +64,26 @@ public:
 private:
     FBZZ_GRAPHICS_API D3D12_GPU_VIRTUAL_ADDRESS PrepareForSubmit(DX12UploadArena& arena);
     FBZZ_GRAPHICS_API bool CreateRawReadSnapshot(size_t readableBytes, Microsoft::WRL::ComPtr<ID3D12Resource>& readable) const;
-    std::vector<uint8_t> m_cpuData;
-    size_t m_dataSize = 0;
-    uint64_t m_cachedEpoch = 0;
-    D3D12_GPU_VIRTUAL_ADDRESS m_cachedAddress = 0;
-    bool m_dirty = false;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;
-    uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;
+    std::vector<uint8_t> m_cpuData;  ///< CPU 側の内容。GPU への転送前に保持する。
+    size_t m_dataSize = 0;  ///< m_cpuData の有効なバイト数。
+    uint64_t m_cachedEpoch = 0;  ///< m_cachedAddress を配ったアップロードアリーナの世代。
+    D3D12_GPU_VIRTUAL_ADDRESS m_cachedAddress = 0;  ///< 前回配られた GPU アドレス。同じ世代なら使い回す。
+    bool m_dirty = false;  ///< GPU へ未転送の変更があるか。
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のバッファ資源。
+    uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;  ///< UAV の CPU 側記述子の番号。UAV が無ければ無効値。
     /// @note 永続 bindless 枠 (UAV)。初回参照で確保するため mutable。
     mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;
-    mutable uint32_t m_bindlessSrvIndex = INVALID_BINDLESS_INDEX;
-    mutable uint64_t m_srvContentVersion = 0;
-    mutable Microsoft::WRL::ComPtr<ID3D12Resource> m_srvResource;
-    uint64_t m_contentVersion = 0;
-    std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> m_preparedWriteVersion;
-    DX12StateTracker* m_tracker = nullptr;
-    uint8_t* m_mapped = nullptr;
-    size_t m_size = 0;
-    uint32_t m_stride = 0;
-    Kind m_kind = Kind::Vertex;
-    DX12Context* m_context = nullptr;
+    mutable uint32_t m_bindlessSrvIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (SRV)。初回参照で確保するため mutable。
+    mutable uint64_t m_srvContentVersion = 0;  ///< m_srvResource を作った時点の内容バージョン。
+    mutable Microsoft::WRL::ComPtr<ID3D12Resource> m_srvResource;  ///< SRV から読む資源。内容が変わったときに作り直す。
+    uint64_t m_contentVersion = 0;  ///< 内容を更新するたびに増えるバージョン。
+    std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> m_preparedWriteVersion;  ///< PreparedSkinning が書いた内容のバージョン共有状態。
+    DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
+    uint8_t* m_mapped = nullptr;  ///< CPU から直接書けるときのマップ済みアドレス。
+    size_t m_size = 0;  ///< バッファのサイズ [byte]。
+    uint32_t m_stride = 0;  ///< 要素のストライド [byte]。
+    Kind m_kind = Kind::Vertex;  ///< バッファの用途 (頂点・インデックスなど)。
+    DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
 };
 
 } // namespace fbzz::renderer

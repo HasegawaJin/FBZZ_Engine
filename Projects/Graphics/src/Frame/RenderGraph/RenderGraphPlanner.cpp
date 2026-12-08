@@ -508,8 +508,8 @@ std::vector<RenderGraphResourceLifetime> RenderGraphPlanner::AnalyzeLifetimes(
         });
 
     struct AliasGroupState {
-        int lastPass = (std::numeric_limits<int>::min)();
-        RenderGraphResourceDesc desc;
+        int lastPass = (std::numeric_limits<int>::min)();  ///< エイリアス群で最後に使うパスの番号。
+        RenderGraphResourceDesc desc;  ///< エイリアス群のリソース記述。
     };
     std::vector<AliasGroupState> groups;
     for (auto& lifetime : lifetimes) {

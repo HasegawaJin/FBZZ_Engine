@@ -25,9 +25,9 @@ enum class RenderResourceAccessPurpose {
 };
 
 struct RenderResourceAccess {
-    std::string name;
-    RenderResourceUsage usage = RenderResourceUsage::Read;
-    RenderResourceAccessPurpose purpose = RenderResourceAccessPurpose::UNSPECIFIED;
+    std::string name;  ///< アクセスするリソース名。
+    RenderResourceUsage usage = RenderResourceUsage::Read;  ///< 読み・書き・読み書きの別。
+    RenderResourceAccessPurpose purpose = RenderResourceAccessPurpose::UNSPECIFIED;  ///< アクセスの目的。
 };
 
 } // namespace fbzz::renderer

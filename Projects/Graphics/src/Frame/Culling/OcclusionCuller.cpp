@@ -13,10 +13,10 @@ namespace fbzz::renderer {
 namespace {
 
 struct ProjectedPoint {
-    double x, y, z;
+    double x, y, z;  ///< 投影した点の座標と深度。
 };
 struct ProjectedBounds {
-    double minX, minY, maxX, maxY, nearest;
+    double minX, minY, maxX, maxY, nearest;  ///< 投影後の画面矩形と、最も手前の深度。
 };
 
 bool ProjectPoint(const math::Vector3& vertex, const math::Matrix4& view, const math::Matrix4& projection,
@@ -367,7 +367,7 @@ bool RasterProjectedPolygon(const std::array<ProjectedPoint, COUNT>& points, flo
         (farthest - nearZ) / (farZ - nearZ), 0.0, 1.0)),
         std::numeric_limits<float>::infinity());
     struct CoverageEdge {
-        double x, y, constant, inset, deltaY, cornerX, cornerY;
+        double x, y, constant, inset, deltaY, cornerX, cornerY;  ///< 被覆判定の辺の係数。
     };
     std::array<CoverageEdge,COUNT> edges{};
     for (size_t e = 0; e < count; ++e) {

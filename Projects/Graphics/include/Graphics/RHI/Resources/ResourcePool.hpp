@@ -52,6 +52,9 @@ public:
         return { id, slot.gen, m_owner };
     }
 
+    /// @brief ハンドルが指す実体を返す。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。世代が合わないなど生きていなければ nullptr。
     T* Get(ResourceHandle<Tag> handle)
     {
         if (!IsLive(handle)) {
@@ -60,6 +63,9 @@ public:
         return m_slots[handle.id].resource.get();
     }
 
+    /// @brief ハンドルが指す実体を返す (const)。
+    /// @param[in] handle 引くハンドル。
+    /// @return 実体。世代が合わないなど生きていなければ nullptr。
     const T* Get(ResourceHandle<Tag> handle) const
     {
         if (!IsLive(handle)) {
@@ -100,6 +106,8 @@ public:
         return taken;
     }
 
+    /// @brief 実体を破棄してスロットを再利用へ回す。
+    /// @param[in] handle 破棄するハンドル。生きていなければ何もしない。
     void Remove(ResourceHandle<Tag> handle)
     {
         if (!IsLive(handle)) {
@@ -116,21 +124,26 @@ public:
         m_freeList.push_back(handle.id);
     }
 
+    /// @brief 生きている資源の数をデバッグ用に返す。
     [[nodiscard]] std::size_t GetLiveDebugCount() const
     {
         return m_debug.GetLiveCount();
     }
 
+    /// @brief 生きている資源のデバッグ情報を集める。
+    /// @param[in,out] out 情報の追加先。
     void CollectLiveDebugInfo(std::vector<core::AllocationInfo>& out) const
     {
         m_debug.CollectLive(out);
     }
 
+    /// @brief 生きている資源の合計バイト数をデバッグ用に返す。
     [[nodiscard]] std::size_t GetLiveDebugBytes() const
     {
         return m_debug.GetLiveBytes();
     }
 
+    /// @brief 終了時にすべての実体を返却済みとして破棄する。
     void ReleaseOwnedForShutdown()
     {
         // Remove() と同じく Untrack → reset の順。ここを通ったスロットは «意図して

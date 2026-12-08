@@ -47,13 +47,13 @@ inline constexpr int kLegacyShapedLightStride = 6;
 /// @note PunctualShadowConstantsCB — HLSL の PunctualShadowConstants (b12) と 1 対 1 で対応する。
 /// @note LAYOUT: Assets/Shaders/Common/PunctualShadowConstants.hlsli と完全に一致させること。
 struct PunctualShadowConstantsCB {
-    math::Matrix4 punctualShadowVP[kMaxPunctualShadows];
-    math::Vector4 punctualShadowRect[kMaxPunctualShadows];
+    math::Matrix4 punctualShadowVP[kMaxPunctualShadows];  ///< 各影スロットのライトビュー射影行列。
+    math::Vector4 punctualShadowRect[kMaxPunctualShadows];  ///< 各影スロットのアトラス矩形 (xy=UV オフセット、zw=UV スケール)。
     /// @note x = NDC 深度バイアス, y = 影の濃さ [0,1], zw = 予備。
     math::Vector4 punctualShadowParams[kMaxPunctualShadows];
 
-    math::Matrix4 lightCookieVP[kMaxLightCookies];
-    math::Vector4 lightCookieRect[kMaxLightCookies];
+    math::Matrix4 lightCookieVP[kMaxLightCookies];  ///< 各 Cookie スロットのライトビュー射影行列。
+    math::Vector4 lightCookieRect[kMaxLightCookies];  ///< 各 Cookie スロットのアトラス矩形 (xy=UV オフセット、zw=UV スケール)。
 
     /// @note レガシー経路 (b3 の固定長配列) 用のスロット番号。x = shadowIndex, y = cookieIndex。
     /// @note [0..7]  → LightConstantsCB::pointLights[0..7]
@@ -66,13 +66,13 @@ struct PunctualShadowConstantsCB {
     /// @note b3 には Area / Sphere / Tube の型そのものが無いので、番号ではなく実体を載せる。
     math::Vector4 legacyShapedLight[kMaxLegacyShapedLights * kLegacyShapedLightStride];
 
-    float         punctualShadowTexel[2];
-    int32_t       punctualShadowCount = 0;
-    int32_t       punctualShadowPcf   = 1;
+    float         punctualShadowTexel[2];  ///< 影アトラスの 1 テクセルの UV 幅 (xy)。
+    int32_t       punctualShadowCount = 0;  ///< 有効な影スロットの数。
+    int32_t       punctualShadowPcf   = 1;  ///< PCF カーネル半径 (0=ハード、1=3x3、2=5x5)。
 
-    float         lightCookieTexel[2];
-    int32_t       lightCookieCount       = 0;
-    int32_t       legacyShapedLightCount = 0;
+    float         lightCookieTexel[2];  ///< Cookie アトラスの 1 テクセルの UV 幅 (xy)。
+    int32_t       lightCookieCount       = 0;  ///< 有効な Cookie スロットの数。
+    int32_t       legacyShapedLightCount = 0;  ///< legacyShapedLight に載せた大きさを持つ光源の数。
 
     math::Vector4 _punctualShadowPad0{}; ///< HLSL 側の定数配置に合わせて確保する予約領域。
 };
@@ -101,7 +101,7 @@ struct PunctualShadowView {
     uint32_t      viewportSize = 0; ///< アトラス上の正方形の描画領域の一辺（画素）。
     /// @note 透視投影の深度レンジで正規化した NDC バイアスと影の濃さ。
     float         biasNDC        = 0.0f; ///< 投影後の深度に加えるバイアス（NDC 単位）。
-    float         shadowStrength = 1.0f;
+    float         shadowStrength = 1.0f;  ///< 影の濃さ [0,1]。
     /// @note 光源半径ぶんの半影の広がり [テクセル]。0 で従来どおり硬い縁。
     float         penumbraTexels = 0.0f;
     /// @note 1 テクセルが張る角度 [rad] = 2*tan(halfFov) / タイル一辺。
@@ -122,9 +122,9 @@ struct LightCookieView {
     uint32_t      viewportY = 0; ///< アトラス上の描画領域の上端（画素）。
     /// @note 焼き直しの要否を判定するキー。前フレームと同じならタイルをそのまま使う。
     std::string   sourcePath;
-    renderer::ResourceHandle<renderer::TextureTag> sourceTexture;
-    bool srgb = false;
-    float         rotationRad = 0.0f;
+    renderer::ResourceHandle<renderer::TextureTag> sourceTexture;  ///< Cookie の元テクスチャ。
+    bool srgb = false;  ///< 元テクスチャが sRGB エンコードされているか。
+    float         rotationRad = 0.0f;  ///< Cookie の回転角 [rad]。
 };
 
 }

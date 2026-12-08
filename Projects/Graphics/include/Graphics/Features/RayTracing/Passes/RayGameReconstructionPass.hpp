@@ -19,9 +19,9 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:
-    RayPathViewResources& m_state;
-    ResourceHandle<ShaderTag> m_shader;
-    bool m_spatial = false;
+    RayPathViewResources& m_state;  ///< ビューのパストレース資源 (非所有)。
+    ResourceHandle<ShaderTag> m_shader;  ///< 再構築のシェーダー。
+    bool m_spatial = false;  ///< 空間フィルターを使うか。
 };
 
 } // namespace fbzz::renderer

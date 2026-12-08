@@ -165,6 +165,7 @@ struct CaptureDrawInputs {
     bool doubleSided; ///< 両面を描画するか。
     int32_t depthBias; ///< パイプラインの深度バイアス。
     float depthBiasSlope; ///< パイプラインの傾き依存バイアス。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const CaptureDrawInputs&) const = default;
 };
 

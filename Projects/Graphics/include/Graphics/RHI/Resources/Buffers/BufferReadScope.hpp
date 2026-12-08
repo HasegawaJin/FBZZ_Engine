@@ -13,7 +13,11 @@ namespace fbzz::renderer::buffer_state_detail {
 /// @note Only the drain boundary is reused. Every read resolves current handles and native values, including writes through previously borrowed IBuffer pointers.
 class BufferStateReadScope final {
 public:
+    /// @brief バッファの状態を読み出し用へ切り替えるスコープを開始する。
+    /// @param[in,out] resources 対象の資源管理器。
+    /// @param[in,out] expectedFacade 呼び出し元と一致すべきレンダーコンテキスト。
     FBZZ_GRAPHICS_API BufferStateReadScope(ResourceManager& resources, IRenderContext& expectedFacade) noexcept;
+    /// @brief スコープを抜けて元の状態へ戻す。
     FBZZ_GRAPHICS_API ~BufferStateReadScope();
     /// @return True when returned native values have a current idle witness; false retains the ordinary full-drain result.
     FBZZ_GRAPHICS_API bool Read(std::span<const ResourceHandle<BufferTag>> handles, std::span<BufferResourceState> out);
@@ -30,13 +34,13 @@ public:
 private:
     friend class fbzz::renderer::BufferStore;
     FBZZ_GRAPHICS_API void CaptureReadBoundary();
-    ResourceManager& m_resources;
-    IRenderContext& m_facade;
-    BufferStateReadScope* m_previous = nullptr;
+    ResourceManager& m_resources;  ///< 対象の資源管理器。
+    IRenderContext& m_facade;  ///< スコープを開始したレンダーコンテキスト。
+    BufferStateReadScope* m_previous = nullptr;  ///< 1 つ外側のスコープ。
     ResourceEpoch m_epoch; ///< 読み取りの境界を取った時点の Manager と世代。
     uint64_t m_frame = 0; ///< 境界を取った時点のフレーム印。
     uint64_t m_submission = 0; ///< 境界を取った時点の投入番号。
     uint64_t m_revision = 0; ///< 境界を取った時点の改訂番号。
-    bool m_armed = false;
+    bool m_armed = false;  ///< 有効なスコープとして開始済みか。
 };
 } // namespace fbzz::renderer::buffer_state_detail

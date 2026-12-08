@@ -40,6 +40,7 @@ struct RenderAvailability {
 struct RayEffectPlan {
     bool enabled = false; ///< この効果で実際にレイ追跡を使うか。
     RenderPlanReason fallbackReason = RenderPlanReason::NONE; ///< 効果を要求した方式で実行できなかった理由。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayEffectPlan&) const = default;
 };
 
@@ -57,6 +58,7 @@ struct ResolvedRenderPlan {
     RayEffectPlan diffuseGi; ///< 間接拡散光のレイ追跡を実行できるかと、代替経路を使う理由。
     RenderPlanReason fallbackReason = RenderPlanReason::NONE; ///< 要求した方式から別の描画方式に切り替えた理由。
     RenderPlanReason failureReason = RenderPlanReason::REQUIRED_OUTPUT_UNAVAILABLE; ///< 代替を含めて描画計画を実行できない理由。NONE なら実行可能。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const ResolvedRenderPlan&) const = default;
 
     [[nodiscard]] bool IsValid() const { return failureReason == RenderPlanReason::NONE; }

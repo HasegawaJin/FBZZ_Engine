@@ -22,10 +22,14 @@ struct ResourceHandle {
     uint32_t gen = 0; ///< スロットを再利用したときに以前の参照を見分ける世代。
     uint64_t owner = 0; ///< 作成元 ResourceManager の寿命 ID。同じスロット番号と世代を持つ別の管理器と区別する。
 
+    /// @brief ハンドルが何かを指しているかを返す。
+    /// @return id が 0 でなければ true。
     [[nodiscard]] bool IsValid() const { return id != 0; }
     explicit operator bool() const { return IsValid(); }
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const ResourceHandle&) const = default;
 
+    /// @brief 何も指さない無効なハンドルを返す。
     static ResourceHandle Null() { return {}; }
 };
 

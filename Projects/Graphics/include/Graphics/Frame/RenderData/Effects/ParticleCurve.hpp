@@ -22,6 +22,7 @@ namespace fbzz::renderer {
 struct ParticleCurveKey {
     float time = 0.0f; ///< 呼び出し側が与える正規化時刻。0 と 1 は対象区間の始点と終点。
     float value = 0.0f; ///< このキーの値。単位と適用先はカーブの用途で決まる。
+    /// @brief キー全項目が等しいかを比較する。
     bool operator==(const ParticleCurveKey&) const = default;
 };
 
@@ -63,6 +64,9 @@ struct ParticleCurve {
     uint32_t keyCount = 2; ///< 配列の先頭から読み取るキー数。
     ParticleCurveInterpolation interpolation = ParticleCurveInterpolation::Linear; ///< 隣接するキー間の補間方式。
 
+    /// @brief 指定した時刻の曲線の値を返す。
+    /// @param[in] time 評価する時刻 (曲線の時間軸と同じ単位)。
+    /// @return 補間したカーブの値。
     float Evaluate(float time) const
     {
         // 保存されたキー数が範囲外でも先頭キーを使い、配列の末尾を越えない。

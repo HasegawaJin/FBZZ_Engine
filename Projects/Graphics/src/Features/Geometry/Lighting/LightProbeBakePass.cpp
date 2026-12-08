@@ -19,19 +19,19 @@ namespace {
 /// @brief LightProbeProject.cs.hlsl の b0。
 /// @note LAYOUT: Assets/Shaders/IBL/LightProbeProject.cs.hlsl の LightProbeProjectConstants と一致させること。
 struct LightProbeProjectCB {
-    math::Matrix4 faceInvViewProj[6];
-    math::Vector3 probePos;
-    uint32_t      faceSize;
-    uint32_t      probeCoord[3];
-    uint32_t      gridZ;
-    float         skyRadianceLimit;
-    float         surfaceRadianceLimit;
-    float         environmentMip;
-    uint32_t      hasEnvironment;
-    float         deringing;
-    uint32_t      hasFacing;
-    float         backfaceLimit;
-    float         visibilityFar;
+    math::Matrix4 faceInvViewProj[6];  ///< キューブ 6 面のクリップ座標からワールドへの逆行列。
+    math::Vector3 probePos;  ///< プローブの位置 (ワールド空間 [m])。
+    uint32_t      faceSize;  ///< キューブ 1 面の一辺 [px]。
+    uint32_t      probeCoord[3];  ///< プローブの格子座標。
+    uint32_t      gridZ;  ///< 格子の Z 方向の分割数。
+    float         skyRadianceLimit;  ///< 空の放射輝度の上限。
+    float         surfaceRadianceLimit;  ///< 表面の放射輝度の上限。
+    float         environmentMip;  ///< 環境マップを読む mip。
+    uint32_t      hasEnvironment;  ///< 環境マップがあるか。
+    float         deringing;  ///< リンギングを抑える強さ。
+    uint32_t      hasFacing;  ///< 面の向きの情報があるか。
+    float         backfaceLimit;  ///< 裏面の寄与の上限。
+    float         visibilityFar;  ///< 可視性を求める最大距離 [m]。
 };
 static_assert(sizeof(LightProbeProjectCB) == kLightProbeProjectCBSize,
               "LightProbeProjectCB must match LightProbeProjectConstants (448 bytes)");
@@ -39,8 +39,8 @@ static_assert(sizeof(LightProbeProjectCB) == kLightProbeProjectCBSize,
 /// @brief LightProbeDilate.cs.hlsl の b0。
 /// @note LAYOUT: Assets/Shaders/IBL/LightProbeDilate.cs.hlsl の LightProbeDilateConstants と一致させること。
 struct LightProbeDilateCB {
-    uint32_t grid[3];
-    float    validLimit;
+    uint32_t grid[3];  ///< ボリュームの格子数 (X, Y, Z)。
+    float    validLimit;  ///< 有効とみなす重みの下限。
 };
 static_assert(sizeof(LightProbeDilateCB) == kLightProbeDilateCBSize,
               "LightProbeDilateCB must match LightProbeDilateConstants (16 bytes)");
@@ -75,10 +75,10 @@ math::Vector3 ProbePosition(const math::Vector3& boxMin, const math::Vector3& bo
 
 /// @brief 捕捉で描く 1 物体ぶん。
 struct CaptureItem {
-    const renderer::RenderObject* object;
-    const renderer::RenderMeshItem* mesh;
-    const renderer::RenderMaterial* material;
-    renderer::ResourceHandle<renderer::PipelineStateTag> pso;
+    const renderer::RenderObject* object;  ///< 描画するオブジェクト。
+    const renderer::RenderMeshItem* mesh;  ///< 描画するメッシュ項目。
+    const renderer::RenderMaterial* material;  ///< 材質。
+    renderer::ResourceHandle<renderer::PipelineStateTag> pso;  ///< パイプライン状態。
 };
 
 /// @brief 視錐台に入る不透明・非スキンの MeshRenderer を集める。

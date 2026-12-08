@@ -25,21 +25,21 @@ constexpr size_t STATIC_CLUSTER_MAX_SOURCE_TRIANGLES = 1000000;
 constexpr size_t STATIC_CLUSTER_MAX_ROUNDS = 8;
 
 struct ClusterEdgeUse {
-    unsigned count = 0;
-    int orientation = 0;
+    unsigned count = 0;  ///< 辺を使う三角形の数。
+    int orientation = 0;  ///< 辺の向きの累計。
 };
 
 struct ClusterVertexUse {
-    std::vector<uint32_t> neighbors;
-    std::vector<size_t> faces;
-    bool locked = false;
-    bool reserved = false;
+    std::vector<uint32_t> neighbors;  ///< 隣接する頂点。
+    std::vector<size_t> faces;  ///< 頂点を使う面。
+    bool locked = false;  ///< ロックされた (簡略化で動かせない) 頂点か。
+    bool reserved = false;  ///< 予約済みの頂点か。
 };
 
 struct ClusterEdgeCandidate {
-    uint32_t first;
-    uint32_t second;
-    float lengthSquared;
+    uint32_t first;  ///< 辺の 1 つ目の頂点番号。
+    uint32_t second;  ///< 辺の 2 つ目の頂点番号。
+    float lengthSquared;  ///< 辺の長さの 2 乗。
 };
 
 [[nodiscard]] bool ClusterDegenerate(const ClusterTriangle& tri)
@@ -258,15 +258,15 @@ struct ClusterEdgeCandidate {
 }
 
 struct ClusterSourceTriangle {
-    ClusterTriangle indices;
-    std::array<float, 3> center;
-    size_t ordinal;
+    ClusterTriangle indices;  ///< 三角形の頂点番号。
+    std::array<float, 3> center;  ///< 三角形の重心。
+    size_t ordinal;  ///< 元の三角形の通し番号。
 };
 
 struct ClusterBranch {
-    std::vector<uint32_t> indices;
-    StaticClusterNode bounds;
-    std::vector<uint32_t> roots;
+    std::vector<uint32_t> indices;  ///< クラスターの index。
+    StaticClusterNode bounds;  ///< クラスターの境界情報。
+    std::vector<uint32_t> roots;  ///< ルートノードの番号。
 };
 
 void ExtendClusterBounds(StaticClusterNode& bounds, const Vector3& lo, const Vector3& hi)

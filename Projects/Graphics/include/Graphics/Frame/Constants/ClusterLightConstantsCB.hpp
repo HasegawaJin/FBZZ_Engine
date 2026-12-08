@@ -88,10 +88,10 @@ struct ClusterConstantsCB {
     /// @note CPU 側で割るのは、マテリアルパスが PostProcConstants (b5) を束縛せず
     /// @note シェーダー側で screenSize を参照できないため。
     float    clusterTilePx[2];
-    float    clusterSliceScale;
-    float    clusterSliceBias;
+    float    clusterSliceScale;  ///< 視点深度からスライス番号を求める対数式の係数 (傾き)。
+    float    clusterSliceBias;  ///< 視点深度からスライス番号を求める対数式の係数 (切片)。
     uint32_t clusterLightMode;   ///< ClusterLightMode
-    uint32_t punctualLightCount;
+    uint32_t punctualLightCount;  ///< クラスタ割り当て対象の点光源系ライトの数。
     uint32_t clusterDebugMode;   ///< 0=通常, 1=クラスタあたりライト数のヒートマップ
     /// @note 下位 6 ビットは評価する光源数の上限 (1〜32)、上位ビットは時間方向サンプリングのシード。0 なら全数を評価する。
     uint32_t manyLightControl = 0;

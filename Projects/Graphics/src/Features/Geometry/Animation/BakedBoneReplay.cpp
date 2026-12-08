@@ -22,8 +22,8 @@ struct ReplayProgram {
     ResourceHandle<ConstantBufferTag> constants; ///< 再生の定数バッファ。
 };
 struct ReplayConstants {
-    math::Matrix4 rootInverse;
-    uint32_t nodes, bones, samples, rows;
+    math::Matrix4 rootInverse;  ///< ルートの逆行列。
+    uint32_t nodes, bones, samples, rows;  ///< ノード数・骨数・サンプル数・行数。
 };
 static_assert(sizeof(ReplayConstants) == 80);
 

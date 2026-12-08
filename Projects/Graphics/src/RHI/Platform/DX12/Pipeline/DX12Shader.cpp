@@ -186,8 +186,8 @@ public:
         return S_OK;
     }
 private:
-    Microsoft::WRL::ComPtr<IDxcUtils> m_utils;
-    Microsoft::WRL::ComPtr<IDxcIncludeHandler> m_default;
+    Microsoft::WRL::ComPtr<IDxcUtils> m_utils;  ///< DXC のユーティリティー。
+    Microsoft::WRL::ComPtr<IDxcIncludeHandler> m_default;  ///< DXC の既定のインクルードハンドラー。
 };
 
 /// @note HLSLをDX12定義付きで SM 6.8 DXIL へコンパイルし、次回起動用に保存する。
@@ -605,10 +605,10 @@ ShaderDescriptor DX12Shader::BuildDescriptor(const std::vector<uint8_t>& psBlob)
         }
     }
 
-    // かつてここで D3D_SIT_TEXTURE の束縛 (t0〜t4) を列挙していた。bindless では
-    // ResourceDescriptorHeap から引くテクスチャが DXIL に束縛情報を残さないため、
-    // この経路は «どのシェーダーでもテクスチャ 0 件» になる。枠の正本は
-    // MaterialConstants の添字フィールドへ移した (上のループ)。
+        // D3D_SIT_TEXTURE の束縛 (t0〜t4) は列挙しない。bindless では
+        // ResourceDescriptorHeap から引くテクスチャが DXIL に束縛情報を残さないため、
+        // この経路は «どのシェーダーでもテクスチャ 0 件» になる。枠の正本は
+        // MaterialConstants の添字フィールドが持つ (上のループ)。
     std::sort(desc.textures.begin(), desc.textures.end(),
         [](const auto& a, const auto& b) { return a.slot < b.slot; });
 

@@ -19,14 +19,17 @@ enum class ShaderPreviewKind : uint8_t {
 /// @note 宣言の無い独自シェーダーは Forward のみ。ファイル名・配置・GUID のヒントは能力の根拠にしない。
 /// @see Docs/design/shader-capabilities.md
 struct ShaderCapabilities {
-    ShaderVertexContract vertex = ShaderVertexContract::UNKNOWN;
-    ShaderSurfaceContract surface = ShaderSurfaceContract::UNKNOWN;
-    ShaderOpacityContract opacity = ShaderOpacityContract::UNKNOWN;
-    ShaderVariantSet variants = ShaderVariantSet::NONE;
-    ShaderPreviewKind preview = ShaderPreviewKind::UNKNOWN;
+    ShaderVertexContract vertex = ShaderVertexContract::UNKNOWN;  ///< 頂点入力の契約。
+    ShaderSurfaceContract surface = ShaderSurfaceContract::UNKNOWN;  ///< サーフェスの契約。
+    ShaderOpacityContract opacity = ShaderOpacityContract::UNKNOWN;  ///< 不透明度の契約。
+    ShaderVariantSet variants = ShaderVariantSet::NONE;  ///< 持っているバリアント。
+    ShaderPreviewKind preview = ShaderPreviewKind::UNKNOWN;  ///< プレビューの種類。
 
+    /// @brief スキニング頂点の契約を満たすかを返す。
     [[nodiscard]] constexpr bool SupportsSkinning() const { return vertex == ShaderVertexContract::STANDARD_SKINNED; }
+    /// @brief 標準 PBR のサーフェスかを返す。
     [[nodiscard]] constexpr bool IsStandardPbr() const { return surface == ShaderSurfaceContract::STANDARD_PBR; }
+    /// @brief 不透明を出力する契約かを返す。
     [[nodiscard]] constexpr bool HasOpaqueOutput() const { return opacity == ShaderOpacityContract::OPAQUE_OUTPUT; }
     [[nodiscard]] constexpr bool HasStandardGeometry() const
     {

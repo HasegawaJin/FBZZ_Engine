@@ -60,6 +60,7 @@ struct RayPathEmitterRecord {
     /// @note Hybrid の直接光だけが使う artist shadow strength。通常の mesh emission と Reference は物理遮蔽を保つ。
     float shadowStrength = 1; ///< Hybrid の直接光で使う作者指定の遮蔽の強さ。
     std::array<uint32_t, 3> reserved{}; ///< GPU レコードの配置を保つ予約領域。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayPathEmitterRecord&) const = default;
 };
 static_assert(sizeof(RayPathEmitterRecord) == 112);
@@ -78,6 +79,7 @@ struct RayPathDeltaRecord {
     /// @note Hybrid のみが使用する。castShadows=false は 0、有限 strength は Raster と同じ [0,1] clamp。
     float shadowStrength = 1; ///< Hybrid で使う遮蔽の強さ [0,1]。影なしは 0。
     std::array<uint32_t, 2> reserved{}; ///< GPU レコードの配置を保つ予約領域。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayPathDeltaRecord&) const = default;
 };
 static_assert(sizeof(RayPathDeltaRecord) == 64);
@@ -103,6 +105,7 @@ struct RayPathShapeRecord {
     uint32_t objectGeneration = 0; ///< 形状光源を所有する Entity ID の世代部。
     uint32_t flags = 0; ///< シェーダーへ渡す形状光源のビットフラグ。
     float shadowStrength = 1; ///< Hybrid の直接光で使う作者指定の遮蔽の強さ。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayPathShapeRecord&) const = default;
 };
 static_assert(sizeof(RayPathShapeRecord) == 80);
@@ -130,6 +133,7 @@ struct RayPathSceneDiagnostic {
     uint32_t instanceId = UINT32_MAX; ///< 問題のあるインスタンスの密な添字。対象なしは `UINT32_MAX`。
     RayPathSceneIssue issue = RayPathSceneIssue::INVALID_INSTANCE; ///< 形状・材質・光源をパス積分できなかった理由。
     RayObjectId objectId; ///< 診断対象のオブジェクトまたは光源の完全 ID。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayPathSceneDiagnostic&) const = default;
 };
 

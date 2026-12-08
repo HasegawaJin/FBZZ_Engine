@@ -65,8 +65,8 @@ ClusterLightMode ResolvePunctualLightMode(const RenderPassContext& context, cons
 /// @note 8 頂点へ合わせるとカメラの回転で箱の大きさが変わり、影の精細度が脈動する。
 /// @note 外接球の半径は向きに依存しない。
 struct FrustumSliceSphere {
-    float centerDistance = 0.0f;
-    float radius         = 0.0f;
+    float centerDistance = 0.0f;  ///< スライス球の中心までの距離。
+    float radius         = 0.0f;  ///< スライス球の半径。
 };
 
 FrustumSliceSphere ComputeFrustumSliceSphere(const renderer::Camera& camera,

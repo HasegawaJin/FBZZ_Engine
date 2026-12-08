@@ -19,10 +19,15 @@ public:
     /// @note       ネイティブリソースを破棄する前に明示的な終了処理が要る。
     virtual void Shutdown() = 0;
 
+    /// @brief フレームの記録を開始する。
     virtual void BeginFrame() = 0;
+    /// @brief フレームの記録を終え、提出と Present を行う。
     virtual void EndFrame() = 0;
     /// @note バッチなど画面外の成果物も描く呼び手は true にし、DXGI occlusion 中も frame を記録する。
     virtual void SetRenderWhenOccluded(bool enabled) { (void)enabled; }
+    /// @brief 描画先をリサイズする。
+    /// @param[in] width 新しい幅 [px]。
+    /// @param[in] height 新しい高さ [px]。
     virtual void Resize(uint32_t width, uint32_t height) = 0;
 
     /// @note Present の垂直同期。既定は無効。

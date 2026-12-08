@@ -75,13 +75,13 @@ struct ClusteredSettings {
     /// @note 評価側のバグとカリング側のバグを切り分ける A/B スイッチ。true でレガシー経路と
     /// @note       絵が一致すれば評価側は正しいと確定できる。
     bool  forceAllLights = false;
-    bool manyLights = false;
-    int manyLightSamples = 8;
+    bool manyLights = false;  ///< 大量ライト用の評価経路を使うか。
+    int manyLightSamples = 8;  ///< 大量ライト時に 1 画素で評価するライト数の上限 (1〜32)。
 };
 
 struct RenderSelectionID {
-    uint32_t index = 0xFFFFFFFFu;
-    uint32_t generation = 0;
+    uint32_t index = 0xFFFFFFFFu;  ///< 選択対象のスロット番号。0xFFFFFFFF は無効。
+    uint32_t generation = 0;  ///< スロット再利用を見分ける世代番号。
 };
 
 /// @note オブジェクトマスクへの申告 1 件。selectedObjects (エディタ選択) とは別系統で、
@@ -93,7 +93,7 @@ struct RenderSelectionID {
 /// @note       消し忘れが起こりうる上、EntityID の index は世代を跨いで再利用されるため、
 /// @note       申告フレームだけ有効とみなして生存を判定する (IsObjectMaskRequestLive)。
 struct RenderObjectMaskRequest {
-    RenderSelectionID id;
+    RenderSelectionID id;  ///< マスクへ描く対象。
     /// @note マスクの RGB (輪郭=縁の色 / グロー=光らせる色 / シルエット=透視する色 / DoF=任意)。
     float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
     /// @note マスクの A へ入る 0〜1 のスカラー (輪郭=太さ / グロー=強さ / シルエット=濃さ / DoF=ボカすな重み)。
@@ -122,73 +122,73 @@ struct RenderObjectMaskRequest {
 }
 
 struct BloomSettings {
-    bool enabled = true;
-    float intensity = 0.8f;
-    float threshold = 0.7f;
-    float softKnee = 0.35f;
+    bool enabled = true;  ///< ブルームを有効にするか。
+    float intensity = 0.8f;  ///< ブルームの加算強度。
+    float threshold = 0.7f;  ///< ブルームへ回す輝度のしきい値。
+    float softKnee = 0.35f;  ///< しきい値付近を滑らかにつなぐ幅 (ソフトニー)。
 };
 
 struct AmbientOcclusionSettings {
-    bool enabled = true;
-    float intensity = 1.0f;
+    bool enabled = true;  ///< AO を有効にするか。
+    float intensity = 1.0f;  ///< AO の暗さの強度。
 };
 
 struct FogSettings {
-    bool enabled = false;
-    float density = 0.06f;
-    float farDistance = 10.0f;
-    float color[3] = { 0.01f, 0.01f, 0.04f };
+    bool enabled = false;  ///< 距離フォグを有効にするか。
+    float density = 0.06f;  ///< フォグ密度。
+    float farDistance = 10.0f;  ///< フォグが完全に効く距離 [m]。
+    float color[3] = { 0.01f, 0.01f, 0.04f };  ///< フォグ色 (リニア RGB)。source が Exponential のときに使う。
     /// @note フォグ色の出どころ。0=Exponential(固定 color), 1=Atmosphere(大気散乱)。
     int   source = 0;
 };
 
 struct ColorGradingSettings {
-    bool enabled = true;
-    float contrast = 0.0f;
-    float saturation = 1.0f;
-    float hueShift = 0.0f;
-    float temperature = 0.0f;
-    float tint = 0.0f;
+    bool enabled = true;  ///< カラーグレーディングを有効にするか。
+    float contrast = 0.0f;  ///< コントラスト調整量。0 で無加工。
+    float saturation = 1.0f;  ///< 彩度の倍率。1 で無加工。
+    float hueShift = 0.0f;  ///< 色相のずらし量。0 で無加工。
+    float temperature = 0.0f;  ///< 色温度の調整量。0 で無加工。
+    float tint = 0.0f;  ///< 緑〜マゼンタ方向の色かぶり調整量。0 で無加工。
 };
 
 struct VignetteSettings {
-    bool enabled = false;
-    float intensity = 0.25f;
-    float smoothness = 0.45f;
-    float roundness = 1.0f;
-    float color[3] = { 0.0f, 0.0f, 0.0f };
+    bool enabled = false;  ///< ビネットを有効にするか。
+    float intensity = 0.25f;  ///< 周辺を暗くする強さ。
+    float smoothness = 0.45f;  ///< 暗くなる領域の境界の滑らかさ。
+    float roundness = 1.0f;  ///< 暗くなる領域の丸さ。1 で円形。
+    float color[3] = { 0.0f, 0.0f, 0.0f };  ///< ビネットの色 (リニア RGB)。
 };
 
 struct FilmGrainSettings {
-    bool enabled = false;
-    float intensity = 0.03f;
-    float response = 0.8f;
+    bool enabled = false;  ///< フィルムグレインを有効にするか。
+    float intensity = 0.03f;  ///< 粒子ノイズの強さ。
+    float response = 0.8f;  ///< 明るさに対するグレインの応答の強さ。
 };
 
 /// @note SharpenSettings — 画面全体の輪郭を軽く強調するポストプロセス設定。
 /// @note モデルやテクスチャ側を変えず、最終出力だけで画の解像感を調整できるようにする。
 struct SharpenSettings {
-    bool enabled = false;
-    float strength = 0.35f;
-    float radius = 1.0f;
+    bool enabled = false;  ///< シャープを有効にするか。
+    float strength = 0.35f;  ///< 輪郭を強調する強さ。
+    float radius = 1.0f;  ///< 強調に使うサンプル半径 [px]。
 };
 
 /// @note DepthOfFieldSettings — 深度バッファを使った簡易被写界深度。
 /// @note 速度バッファを必要としない Composite 内の軽量実装に留め、既存 RenderGraph を複雑にしない。
 struct DepthOfFieldSettings {
-    bool enabled = false;
-    float focusDistance = 8.0f;
-    float focusRange = 4.0f;
+    bool enabled = false;  ///< 被写界深度を有効にするか。
+    float focusDistance = 8.0f;  ///< ピントが合う距離 [m]。
+    float focusRange = 4.0f;  ///< ピントが合っているとみなす奥行きの幅 [m]。
     float blurRadius = 3.0f; ///< ぼけの半径の上限 [px]。aperture <= 0 では focusRange の外で使う半径。
     float aperture = 0.0f; ///< 絞り値 (F 値)。正のとき画角から求めた焦点距離で物理的なぼけと玉ボケを描く。0 以下は従来の簡易ぼかし。
     int autoFocus = 0; ///< 0 = focusDistance に合わせる、1 = 画面中央の最も近い面に合わせる。
 };
 
 struct LensSettings {
-    bool chromaticAberrationEnabled = false;
-    bool distortionEnabled = false;
-    float chromaticAberration = 0.005f;
-    float distortion = 0.0f;
+    bool chromaticAberrationEnabled = false;  ///< 色収差を有効にするか。
+    bool distortionEnabled = false;  ///< レンズ歪みを有効にするか。
+    float chromaticAberration = 0.005f;  ///< 色収差のずれ量。
+    float distortion = 0.0f;  ///< レンズ歪みの量。0 で無歪み。
     /// @note 放射ブラー。画面中心から外へ引き伸ばす量 [0,1]。
     /// @note «その瞬間だけ» の演出のためボリューム側に既定値を持たせない。常時掛かっていると
     /// @note       画面端が常にぼける。供給源は VFXScreenEffect の加算だけ。
@@ -198,36 +198,36 @@ struct LensSettings {
     /// @note RenderSystem は加算せず «一番強い 1 枚» を採る。中心と半径を足し合わせると、
     /// @note       2 つの爆発が «画面のどこにも無い中心を持つ 1 つの輪» に化ける。
     float shockRingAmplitude = 0.0f;
-    float shockRingRadius = 0.0f;
-    float shockRingWidth = 0.12f;
-    float shockRingCenter[2] = { 0.5f, 0.5f };
+    float shockRingRadius = 0.0f;  ///< 衝撃波リングの半径 (画面正規化)。
+    float shockRingWidth = 0.12f;  ///< 衝撃波リングの幅 (画面正規化)。
+    float shockRingCenter[2] = { 0.5f, 0.5f };  ///< 衝撃波リングの中心 (画面 UV、0..1)。
 };
 
 /// @note StylizedPostProcessSettings — セピア、反転、ポスタライズ、ピクセル化を
 /// @note Composite パス内で順番に適用する演出寄りの色・解像度変換設定。
 struct StylizedPostProcessSettings {
-    bool sepiaEnabled = false;
-    bool invertEnabled = false;
-    bool posterizeEnabled = false;
-    bool pixelateEnabled = false;
-    float sepiaIntensity = 0.75f;
-    float invertIntensity = 1.0f;
-    float posterizeLevels = 6.0f;
-    float pixelSize = 4.0f;
+    bool sepiaEnabled = false;  ///< セピアを有効にするか。
+    bool invertEnabled = false;  ///< 色反転を有効にするか。
+    bool posterizeEnabled = false;  ///< ポスタライズを有効にするか。
+    bool pixelateEnabled = false;  ///< ピクセル化を有効にするか。
+    float sepiaIntensity = 0.75f;  ///< セピアの混合率。
+    float invertIntensity = 1.0f;  ///< 色反転の混合率。
+    float posterizeLevels = 6.0f;  ///< ポスタライズの階調数。
+    float pixelSize = 4.0f;  ///< ピクセル化の 1 ブロックの一辺 [px]。
 };
 
 /// @note ImageQualitySettings — 写実寄りの最終画質補正をまとめた設定。
 /// @note セピアや反転のような演出効果とは分け、通常のゲーム画面を自然に見やすくする調整を扱う。
 struct ImageQualitySettings {
-    bool clarityEnabled = true;
-    bool shadowHighlightEnabled = true;
-    bool colorFilterEnabled = false;
-    float clarityStrength = 0.12f;
-    float clarityRadius = 2.0f;
-    float shadowLift = 0.08f;
-    float highlightCompression = 0.08f;
-    float colorFilter[3] = { 1.0f, 1.0f, 1.0f };
-    float colorFilterIntensity = 0.0f;
+    bool clarityEnabled = true;  ///< 明瞭度 (局所コントラスト) 補正を有効にするか。
+    bool shadowHighlightEnabled = true;  ///< シャドウ持ち上げとハイライト圧縮を有効にするか。
+    bool colorFilterEnabled = false;  ///< カラーフィルターを有効にするか。
+    float clarityStrength = 0.12f;  ///< 明瞭度補正の強さ。
+    float clarityRadius = 2.0f;  ///< 明瞭度補正に使うぼかし半径 [px]。
+    float shadowLift = 0.08f;  ///< 暗部を持ち上げる量。
+    float highlightCompression = 0.08f;  ///< 明部を圧縮する量。
+    float colorFilter[3] = { 1.0f, 1.0f, 1.0f };  ///< カラーフィルターの色 (リニア RGB)。
+    float colorFilterIntensity = 0.0f;  ///< カラーフィルターを掛ける強さ。
 };
 
 /// @note ユーザーシェーダーのパスを «いつ» 走らせるか。
@@ -261,9 +261,9 @@ enum CustomPassInput : uint32_t {
 };
 
 struct CustomPostProcessSettings {
-    std::string name = "Custom";
-    bool enabled = false;
-    std::string shaderPath = "assets/shaders/PostProcess/Custom/CustomPostProcess.hlsl";
+    std::string name = "Custom";  ///< エディタに表示する効果名。
+    bool enabled = false;  ///< この効果を実行するか。
+    std::string shaderPath = "assets/shaders/PostProcess/Custom/CustomPostProcess.hlsl";  ///< カスタムシェーダー (HLSL) のパス。materialPath が解決できれば使われない。
 
     /// @note .mat を指すと、シェーダー・テクスチャ・名前付きパラメーター (b2) がそこから来る。
     /// @note materialPath が解決できたときは shaderPath より優先する。
@@ -272,8 +272,8 @@ struct CustomPostProcessSettings {
     /// @note       小さいものは shaderPath、育ったものは .mat へ移す。
     std::string materialPath;
 
-    float intensity = 1.0f;
-    float blend = 1.0f;
+    float intensity = 1.0f;  ///< 効果全体の強度。
+    float blend = 1.0f;  ///< 元画像との混合率。0 で元画像のまま。
     /// @note customParameters (0-3) / customParameters2 (4-7) として b5 へ届く。
     float parameters[8] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 
@@ -292,7 +292,7 @@ struct CustomPostProcessSettings {
     /// @note       縮小結果を置く 3 枚目が無い)。
     int downscale = 1;
 
-    CustomPassStage stage = CustomPassStage::PostProcess;
+    CustomPassStage stage = CustomPassStage::PostProcess;  ///< この効果を走らせる段。
 
     /// @note 出力の載せ方。HDR の段 (SceneHDR / AfterOpaque) のときだけ効く。PostProcess 段では
     /// @note 無視される (ping-pong する RT の直列チェーンで、各パスが «次の 1 枚» を丸ごと書く
@@ -312,21 +312,21 @@ enum class ToneMapper : int {
 };
 
 struct PostProcessSettings {
-    bool fxaaEnabled = true;
-    float exposure = 1.0f;
+    bool fxaaEnabled = true;  ///< FXAA を有効にするか。
+    float exposure = 1.0f;  ///< 露出の倍率。1 で無加工。
     int toneMapper = static_cast<int>(ToneMapper::ACES_NARKOWICZ); ///< ToneMapper の値。
-    BloomSettings bloom;
-    AmbientOcclusionSettings ambientOcclusion;
-    FogSettings fog;
-    ColorGradingSettings colorGrading;
-    VignetteSettings vignette;
-    FilmGrainSettings filmGrain;
-    SharpenSettings sharpen;
-    DepthOfFieldSettings depthOfField;
-    LensSettings lens;
-    StylizedPostProcessSettings stylized;
-    ImageQualitySettings imageQuality;
-    std::vector<CustomPostProcessSettings> customEffects;
+    BloomSettings bloom;  ///< ブルーム設定。
+    AmbientOcclusionSettings ambientOcclusion;  ///< AO 設定。
+    FogSettings fog;  ///< 距離フォグ設定。
+    ColorGradingSettings colorGrading;  ///< カラーグレーディング設定。
+    VignetteSettings vignette;  ///< ビネット設定。
+    FilmGrainSettings filmGrain;  ///< フィルムグレイン設定。
+    SharpenSettings sharpen;  ///< シャープ設定。
+    DepthOfFieldSettings depthOfField;  ///< 被写界深度設定。
+    LensSettings lens;  ///< レンズ効果の設定。
+    StylizedPostProcessSettings stylized;  ///< 演出寄りの画面効果の設定。
+    ImageQualitySettings imageQuality;  ///< 画質補正の設定。
+    std::vector<CustomPostProcessSettings> customEffects;  ///< ユーザーシェーダーによるカスタム効果のリスト。
 
     /// @note 画面フェード — 全ポストプロセス完了後の最終 lerp として適用する。
     /// @note alpha 0=透明(通常), 1=完全にフェード色で塗りつぶし。
@@ -406,9 +406,9 @@ struct ShadowSettings {
 /// @note       環境光を再現することで金属の映り込みが正しく現れる。
 struct IBLSettings {
     bool        enabled       = false;  ///< テクスチャ未ロード時は無効
-    float       intensity     = 1.0f;
-    float       diffuseScale  = 1.0f;
-    float       specularScale = 1.0f;
+    float       intensity     = 1.0f;  ///< 環境光全体の強度。
+    float       diffuseScale  = 1.0f;  ///< 拡散 IBL の倍率。
+    float       specularScale = 1.0f;  ///< 鏡面 IBL の倍率。
     int         maxMipLevel   = 6;      ///< prefilter キューブマップの最大 mip
     std::string irradiancePath;         ///< Diffuse irradiance cubemap (.dds)
     std::string prefilterPath;          ///< Specular prefiltered cubemap (.dds)
@@ -417,20 +417,20 @@ struct IBLSettings {
 /// @note SSRSettings — スクリーンスペース反射。金属・濡れた床・水面の映り込みをリアルタイムに表現。
 /// @note キューブマップでは静的シーンしか反射できないが、SSR は動的オブジェクトも映せる。
 struct SSRSettings {
-    bool  enabled     = false;
+    bool  enabled     = false;  ///< SSR を有効にするか。
     float maxDistance = 50.0f;  ///< 最大レイ距離
     float thickness   = 0.15f;  ///< 深度交差判定の厚み
-    int   steps       = 32;
-    float intensity   = 0.8f;
+    int   steps       = 32;  ///< レイマーチの最大ステップ数。
+    float intensity   = 0.8f;  ///< 反射の強度。
 };
 
 /// @note VolumetricLightSettings — レイマーチによる体積光（ゴッドレイ・霧中の光柱）。
 struct VolumetricLightSettings {
-    bool  enabled    = false;
-    int   steps      = 32;
+    bool  enabled    = false;  ///< 体積光を有効にするか。
+    int   steps      = 32;  ///< レイマーチのステップ数。
     float scattering = 0.3f;   ///< Henyey-Greenstein 散乱係数 g
-    float intensity  = 0.8f;
-    float maxDist    = 30.0f;
+    float intensity  = 0.8f;  ///< 光芒の強度。
+    float maxDist    = 30.0f;  ///< レイを積分する最大距離 [m]。
     /// @note この距離まではレイを積分しない。カメラ直前に薄い靄が張り付くのを避ける。
     float minDist    = 0.0f;
     /// @note 大気自身の消散係数。0 で減衰なし (光芒が距離に比例して増え続ける従来挙動)。
@@ -449,16 +449,16 @@ struct VolumetricLightSettings {
 /// @note しか扱えない。こちらは粗いグリッドへ一度焼くだけで、点光源やスポットも霧に映る。
 /// @note 両方有効にもできるが二重に霧が乗るので、普通はどちらか一方を使う。
 struct FroxelFogSettings {
-    bool enabled = false;
+    bool enabled = false;  ///< Froxel フォグを有効にするか。
     /// @note グリッド寸法。XY は画面を切るタイル数、Z は奥行きのスライス数。
     /// @note 既定 160x90x64 は 16:9 に合わせた粗さで、1 タイルが 1080p の 12x12 画素ぶん。
     /// @note       霧は低周波なのでこれで足り、RGBA16F 2 枚で約 14MB に収まる。
     uint32_t gridX = 160;
-    uint32_t gridY = 90;
-    uint32_t gridZ = 64;
+    uint32_t gridY = 90;  ///< 画面縦方向のグリッド分割数。
+    uint32_t gridZ = 64;  ///< 奥行き方向のスライス数。
     /// @note グリッドが覆う奥行き [m]。これより奥は最終スライスの値がそのまま伸びる。
     float nearDistance = 0.1f;
-    float farDistance  = 64.0f;
+    float farDistance  = 64.0f;  ///< グリッドが覆う最遠距離 [m]。
     /// @note 一様な消散係数 [1/m]。0.02 で 50m 先の背景が e^-1 まで霞む。
     float density = 0.02f;
     /// @note 散乱アルベド。霧そのものの色。
@@ -469,7 +469,7 @@ struct FroxelFogSettings {
     float anisotropy = 0.4f;
     /// @note 高度による密度減衰 [1/m]。0 で無効。地表付近ほど濃い霧になる。
     float heightFalloff = 0.0f;
-    float heightStart   = 0.0f;
+    float heightStart   = 0.0f;  ///< 減衰の基準高度 [world Y]。
     /// @note 環境光が霧へ寄与する倍率。
     float ambient = 1.0f;
     /// @note 直接光が霧へ散乱する倍率。1 が基準。
@@ -480,100 +480,100 @@ struct FroxelFogSettings {
 /// @note 単純平均だと空や光源のごく一部の超高輝度が支配する。対数輝度のヒストグラムを作り、
 /// @note 上下のパーセンタイルを捨てて「見ている物」の明るさに合わせる。
 struct AutoExposureSettings {
-    bool  enabled = false;
+    bool  enabled = false;  ///< 自動露出を有効にするか。
     /// @note ヒストグラムが覆う対数輝度の範囲 [EV]。この外の画素は端のビンへ丸める。
     float minEV = -6.0f;
-    float maxEV = 14.0f;
+    float maxEV = 14.0f;  ///< ヒストグラムが覆う対数輝度の上限 [EV]。
     /// @note 露出計算から外す明るさの割合。lowPercent 未満と highPercent 超のビンを捨てる。
     /// @note 暗部の黒つぶれと光源のハイライトはどちらも「見ている物」ではない。
     float lowPercent  = 0.45f;
-    float highPercent = 0.95f;
+    float highPercent = 0.95f;  ///< 露出計算から外す上側の割合。
     /// @note 順応速度 [1/秒]。明るい方へ / 暗い方へで別々に持つ。
     /// @note 実際の眼も明順応は速く暗順応は遅いため非対称。同じ速度にすると、
     /// @note       暗い場所へ入った瞬間に画面が白飛びして見え、体感と合わない。
     float speedUp   = 3.0f;
-    float speedDown = 1.0f;
+    float speedDown = 1.0f;  ///< 暗い方へ順応する速度 [1/秒]。
     /// @note 求まった露出への手動オフセット [EV]。絵作りの最終調整。
     float compensation = 0.0f;
     /// @note 露出の下限 / 上限 [EV]。真っ暗な画面で露出が無限に上がるのを防ぐ。
     float minExposureEV = -8.0f;
-    float maxExposureEV =  8.0f;
+    float maxExposureEV =  8.0f;  ///< 露出の上限 [EV]。
 };
 
 /// @note TAASettings — テンポラルアンチエイリアシング。FXAA より大幅に高品質でサブピクセルを安定させる。
 /// @note 前フレームの情報を蓄積してジャギーを消す。静止シーンはほぼ完璧になる。
 struct TAASettings {
-    bool  enabled  = false;
+    bool  enabled  = false;  ///< TAA を有効にするか。
     float feedback = 0.9f;  ///< 前フレームブレンド比 (0=無効, 0.9=標準, 1=完全履歴)
 };
 
 /// @note MotionBlurSettings — カメラモーションブラー。映像的な動きの残像表現。
 struct MotionBlurSettings {
-    bool  enabled  = false;
-    float strength = 0.5f;
-    int   samples  = 8;
+    bool  enabled  = false;  ///< モーションブラーを有効にするか。
+    float strength = 0.5f;  ///< ブラーの強さ。
+    int   samples  = 8;  ///< 速度方向のサンプル数。
 };
 
 /// @note GTAOSettings — Ground Truth AO (Horizon-Based AO)。SSAO より高品質で接触部の影が自然になる。
 struct GTAOSettings {
-    bool  enabled       = false;
-    float intensity     = 1.0f;
+    bool  enabled       = false;  ///< GTAO を有効にするか。
+    float intensity     = 1.0f;  ///< AO の強度。
     float radius        = 1.5f;  ///< サンプリング半径 (world space)
-    int   slices        = 3;
-    int   stepsPerSlice = 4;
+    int   slices        = 3;  ///< 水平線探索の方向 (スライス) 数。
+    int   stepsPerSlice = 4;  ///< 1 スライスあたりの探索ステップ数。
 };
 
 /// @note ContactShadowSettings — スクリーンスペースコンタクトシャドウ。
 /// @note シャドウマップが捉えられない小物直下の接触影を高精度に表現する。
 struct ContactShadowSettings {
-    bool  enabled   = false;
-    float strength  = 0.5f;
-    float rayLength = 1.5f;
-    int   steps     = 8;
-    float thickness = 0.2f;
+    bool  enabled   = false;  ///< コンタクトシャドウを有効にするか。
+    float strength  = 0.5f;  ///< 影の濃さ。
+    float rayLength = 1.5f;  ///< 画面空間レイの長さ [m]。
+    int   steps     = 8;  ///< レイマーチのステップ数。
+    float thickness = 0.2f;  ///< 深度交差判定の厚み [m]。
 };
 
 /// @note LensFlareSettings — スクリーンスペースレンズフレア。強いライトソースによる光学現象の表現。
 struct LensFlareSettings {
-    bool  enabled    = false;
-    float intensity  = 0.5f;
-    int   ghostCount = 4;
-    float haloWidth  = 0.4f;
-    float distortion = 1.0f;
+    bool  enabled    = false;  ///< レンズフレアを有効にするか。
+    float intensity  = 0.5f;  ///< フレアの強度。
+    int   ghostCount = 4;  ///< ゴーストの数。
+    float haloWidth  = 0.4f;  ///< ハローの幅。
+    float distortion = 1.0f;  ///< ゴーストの歪み量。
 };
 
 /// @note LUTColorGradingSettings — Renderer互換の32^3 LUTをCPU生成するカラーグレーディング設定。
 /// @note 外部DDSの色空間・RGB軸順・解像度差を排除し、全プロジェクトで同じルックを再現する。
 struct LUTColorGradingSettings {
-    bool        enabled     = false;
+    bool        enabled     = false;  ///< LUT カラーグレーディングを有効にするか。
     float       blend       = 1.0f;   ///< LUT とオリジナルのブレンド比
-    float       contrast    = 0.0f;
-    float       saturation  = 1.0f;
-    float       hueShift    = 0.0f;
-    float       temperature = 0.0f;
-    float       tint        = 0.0f;
+    float       contrast    = 0.0f;  ///< コントラスト調整量。0 で無加工。
+    float       saturation  = 1.0f;  ///< 彩度の倍率。1 で無加工。
+    float       hueShift    = 0.0f;  ///< 色相のずらし量。0 で無加工。
+    float       temperature = 0.0f;  ///< 色温度の調整量。0 で無加工。
+    float       tint        = 0.0f;  ///< 緑〜マゼンタ方向の色かぶり調整量。0 で無加工。
 };
 
 /// @note VolumeSettings — PostProcessVolume が上書きできる「シーンのルック」設定の全体。
 /// @note ポストプロセスも高度グラフィクスも「この場所ではどう見えるか」を決める設定なので、
-/// @note ブレンドできる単位を 1 つの型へ集約する (Unity の Volume と同じ考え方)。
+/// @note ブレンドできる単位を 1 つの型へ集約する。
 /// @note RenderSettings をそのまま使わないのは、pipeline / shadow / デバッグ表示が
 /// @note 「プロジェクトの構成」で、場所ごとに切り替えるものではないため。
 /// @note IBL も含めない ─ EnvironmentLightComponent が既に唯一の所有者になっている。
 struct VolumeSettings {
-    PostProcessSettings     post;
-    SSRSettings             ssr;
-    GTAOSettings            gtao;
-    ContactShadowSettings   contactShadow;
-    TAASettings             taa;
-    MotionBlurSettings      motionBlur;
-    VolumetricLightSettings volumetricLight;
+    PostProcessSettings     post;  ///< ポストプロセスの設定。
+    SSRSettings             ssr;  ///< SSR の設定。
+    GTAOSettings            gtao;  ///< GTAO の設定。
+    ContactShadowSettings   contactShadow;  ///< コンタクトシャドウの設定。
+    TAASettings             taa;  ///< TAA の設定。
+    MotionBlurSettings      motionBlur;  ///< モーションブラーの設定。
+    VolumetricLightSettings volumetricLight;  ///< 体積光の設定。
     /// @note グリッド寸法は Volume でブレンドしない。ApplyVolumeSettings が
     /// @note       RenderSettings 側の寸法を残す (解像度が変わるとボリュームの再確保が走る)。
     FroxelFogSettings       froxelFog;
-    AutoExposureSettings    autoExposure;
-    LensFlareSettings       lensFlare;
-    LUTColorGradingSettings lutColorGrading;
+    AutoExposureSettings    autoExposure;  ///< 自動露出の設定。
+    LensFlareSettings       lensFlare;  ///< レンズフレアの設定。
+    LUTColorGradingSettings lutColorGrading;  ///< LUT カラーグレーディングの設定。
 
     /// @note 既定は「全効果 OFF」。ルックの供給源は VolumeOverride のリストで、
     /// @note 「リストに入っている効果だけが効く」のが唯一の規則。
@@ -643,19 +643,19 @@ struct RenderSettings {
     static constexpr uint32_t SEQUENCE_MOVIE_VIEW = 64; ///< 動画出力専用の描画資源を識別するビュー番号。
     uint32_t sequenceMovieSamplesPerDispatch = 0; ///< 動画ビューの 1 ディスパッチあたりのサンプル数。0 は通常描画。
     bool projectRayQueryInputs = false; ///< Raster ビューでプロジェクトの照会パス用に材質と変形を抽出するフレームごとの要求。
-    RenderingPipeline pipeline  = RenderingPipeline::Forward;
-    ViewMode          viewMode  = ViewMode::Lit;
-    bool shadowEnabled = true;
-    ShadowSettings shadow;
+    RenderingPipeline pipeline  = RenderingPipeline::Forward;  ///< 描画パイプライン (Forward / Deferred など)。
+    ViewMode          viewMode  = ViewMode::Lit;  ///< 表示モード (Lit / Unlit / ワイヤーフレーム)。
+    bool shadowEnabled = true;  ///< 影を描くか。
+    ShadowSettings shadow;  ///< 影の設定。
     /// @note 同じメッシュ・同じマテリアルの連続する描画を 1 回の Instanced Draw へ束ねる。
     /// @note 切れるようにしておくのは、束ねても絵が変わらないことと、減ったドロー数が
     /// @note       本当に束ねによるものだということを同じシーンで確かめられるようにするため。
     /// @see Docs/design/gpu-instancing.md
     bool gpuInstancing = true;
-    /// @note View-local comparison switch; preserve balanced water topology and custom shader fallback.
+    /// @note ビュー単位で描画方式を比較するための切り替え。水面のトポロジー分割とカスタムシェーダーのフォールバックは方式によらず保つ。
     GeometryDrawMode geometryDrawMode = GeometryDrawMode::CPU;
-    RasterGeometryMode rasterGeometryMode = RasterGeometryMode::TRIANGLE_LIST;
-    /// @note Diagnostic comparison for the bulk placement renderer; authoring components do not expose backend choices.
+    RasterGeometryMode rasterGeometryMode = RasterGeometryMode::TRIANGLE_LIST;  ///< ラスタライズに渡すジオメトリの組み方。
+    /// @note 大量配置レンダラーの GPU カリングを切り替える診断用の比較スイッチ。オーサリング用コンポーネントはバックエンドの選択を公開しない。
     bool bulkInstanceGpuCulling = true;
     /// @note 画面空間 Compute (今は AO) を非同期コンピュートキューへ出し、描画と重ねる。
     /// @note 既定 false。絵が 1 ピクセルも変わらないことと、速くなることを測ってから入れる。
@@ -680,7 +680,7 @@ struct RenderSettings {
     std::vector<RenderPassOverride> passOverrides;
     /// @note 全Particleのフレーム予算。0以下は無制限。RenderPassがエミッター順に残量を配分する。
     int particleBudget = 20000;
-    bool particleBudgetEnabled = true;
+    bool particleBudgetEnabled = true;  ///< パーティクルのフレーム予算を適用するか。
     /// @note true のとき、パーティクル描画の上へ「重なり枚数」のヒートマップを上書きする診断表示。
     /// @note パーティクルの実コストは粒子数ではなく fill rate で決まるが、重なりは通常の
     /// @note       絵からは読めない。VFX Editor のプレビューから切り替えて使う。
@@ -692,7 +692,9 @@ struct RenderSettings {
     /// @note 読み戻しは GPU 同期でフレームを止めるので既定は false。
     bool particleOverdrawReadback = false;
 
+    /// @brief ワイヤーフレーム表示 (Lit または Unlit) か。
     bool IsWireframe() const { return viewMode == ViewMode::WireframeLit || viewMode == ViewMode::WireframeUnlit; }
+    /// @brief ライティングを使わない表示 (Unlit またはワイヤーフレーム Unlit) か。
     bool IsUnlit()     const { return viewMode == ViewMode::Unlit        || viewMode == ViewMode::WireframeUnlit; }
 
     /// @brief Graphics が描く診断表示 (ワイヤーフレーム・パスビューア・カスケード / ヒートマップ等) をすべて切る。
@@ -727,7 +729,7 @@ struct RenderSettings {
         clustered.forceAllLights      = source.clustered.forceAllLights;
     }
 
-    PostProcessSettings postProcess;
+    PostProcessSettings postProcess;  ///< ポストプロセスの設定。Volume が丸ごと差し替える。
 
     /// @note ユーザー設定レイヤー (Option 画面の「明るさ」)。Composite が画面フェードの
     /// @note 直前に 1 度だけ掛ける。1.0 で無加工、0.5〜2.0 を想定。
@@ -749,21 +751,21 @@ struct RenderSettings {
 
     /// @note 高度グラフィクス設定 — 追加コストが大きい機能はここでまとめて制御する。
     IBLSettings              ibl;
-    SSRSettings              ssr;
-    VolumetricLightSettings  volumetricLight;
-    FroxelFogSettings        froxelFog;
-    AutoExposureSettings     autoExposure;
-    TAASettings              taa;
-    MotionBlurSettings       motionBlur;
-    GTAOSettings             gtao;
-    ContactShadowSettings    contactShadow;
-    LensFlareSettings        lensFlare;
-    LUTColorGradingSettings  lutColorGrading;
-    ClusteredSettings        clustered;
+    SSRSettings              ssr;  ///< SSR の設定。
+    VolumetricLightSettings  volumetricLight;  ///< 体積光の設定。
+    FroxelFogSettings        froxelFog;  ///< Froxel フォグの設定。
+    AutoExposureSettings     autoExposure;  ///< 自動露出の設定。
+    TAASettings              taa;  ///< TAA の設定。
+    MotionBlurSettings       motionBlur;  ///< モーションブラーの設定。
+    GTAOSettings             gtao;  ///< GTAO の設定。
+    ContactShadowSettings    contactShadow;  ///< コンタクトシャドウの設定。
+    LensFlareSettings        lensFlare;  ///< レンズフレアの設定。
+    LUTColorGradingSettings  lutColorGrading;  ///< LUT カラーグレーディングの設定。
+    ClusteredSettings        clustered;  ///< クラスタードライティングの設定。
 
-    float outlineWidth = 0.045f;
-    float outlineColor[4] = { 1.0f, 0.82f, 0.22f, 1.0f };
-    std::vector<RenderSelectionID> selectedObjects;
+    float outlineWidth = 0.045f;  ///< 選択アウトラインの太さ。
+    float outlineColor[4] = { 1.0f, 0.82f, 0.22f, 1.0f };  ///< 選択アウトラインの色 (RGBA)。
+    std::vector<RenderSelectionID> selectedObjects;  ///< アウトラインを描く選択中のオブジェクト。
 
     /// @brief エディターで選択中か (selectedObjects は選択の子孫も含む)。
     [[nodiscard]] bool IsSelected(uint32_t index, uint32_t generation) const
@@ -782,7 +784,7 @@ struct RenderSettings {
 
     /// @note 保存する要求。GPU 能力による縮退結果はビューの Plan に置き、この値を変更しない。
     RenderModeRequest modeRequest;
-    HybridQualitySettings hybridQuality;
+    HybridQualitySettings hybridQuality;  ///< Hybrid 描画の品質設定。
 
     /// @note 排他的な論理スロットを正規化し、修正した競合をビットで返す。
     /// @note TOML・Inspector・ランタイムで別々の排他規則を持つと、設定経路によって

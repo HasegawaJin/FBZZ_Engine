@@ -28,12 +28,12 @@ namespace fbzz::renderer {
 namespace {
 thread_local skinning_trace_detail::RequestCounters* s_skinningWorkTrace=nullptr;
 struct SkinningRow {
-    uint32_t boneOffset, outputIndex, boneCount, padding;
+    uint32_t boneOffset, outputIndex, boneCount, padding;  ///< 骨パレットの先頭位置・出力の番号・骨数・詰め物。
 };
 static_assert(sizeof(SkinningRow) == 16);
 /// @note Forward the original factory unchanged; counts are observed at its real Create call, not inferred from pool sizes.
 struct SkinningRowBufferFactory {
-    static constexpr size_t kMinCapacity=detail::DynamicBufferFactory<StructuredBufferTag>::kMinCapacity;
+    static constexpr size_t kMinCapacity=detail::DynamicBufferFactory<StructuredBufferTag>::kMinCapacity;  ///< 行データを置く動的バッファの最小容量 (要素数)。
     static ResourceHandle<StructuredBufferTag> Create(ResourceManager& resources,size_t capacity,uint32_t stride,Where where)
     {
         auto* trace=s_skinningWorkTrace;
@@ -281,11 +281,11 @@ struct OwnedSkinningCache {
     /// @note The caller keeps this facade alive until ReleaseSkinningRequestCaches returns, including its serial worker release operation.
     const IRenderContext* facade = nullptr; ///< 同じキャッシュを使ってよい呼び出し元かを番地で照合するための、記録の窓口。
     IRenderResourceFactory* operations = nullptr; ///< 解放を同じ直列の列へ載せるための、同じデバイスの資源操作の窓口。
-    uint64_t owner = 0;
+    uint64_t owner = 0;  ///< 所有者の識別子。
     ResourceEpoch epoch; ///< キャッシュを作った時点の ResourceManager の世代。
-    bool transient = false;
-    DynamicStructuredBufferPool palettePool;
-    DynamicBufferPool<StructuredBufferTag, SkinningRowBufferFactory> rowPool;
+    bool transient = false;  ///< 一時的な作業の資源か。
+    DynamicStructuredBufferPool palettePool;  ///< 骨パレットを置く動的バッファプール。
+    DynamicBufferPool<StructuredBufferTag, SkinningRowBufferFactory> rowPool;  ///< 行データを置く動的バッファプール。
 };
 std::mutex s_ownedCacheRegistryMutex;
 std::array<std::shared_ptr<OwnedSkinningCache>, 16> s_ownedCacheRegistry;
@@ -349,16 +349,16 @@ void ReleaseOwnedSkinningCache(ResourceManager& resources)
 }
 
 struct OwnedSkinningWork {
-    std::vector<RenderSkinningInput> requests;
-    std::vector<math::Matrix4> matrices;
-    ResourceHandle<ShaderTag> computeShader, batchShader;
-    ResourceHandle<ConstantBufferTag> constants;
-    std::shared_ptr<OwnedSkinningCache> cache;
-    RenderSkinningBatchReceipt receipt;
-    uint64_t vertices = 0, paletteBytes = 0;
-    uint32_t dispatches = 0, paletteUploads = 0;
-    bool traceEnabled = false;
-    skinning_trace_detail::RequestCounters trace;
+    std::vector<RenderSkinningInput> requests;  ///< スキニング要求の列。
+    std::vector<math::Matrix4> matrices;  ///< 要求ごとの骨行列。
+    ResourceHandle<ShaderTag> computeShader, batchShader;  ///< スキニングのコンピュートシェーダーとバッチ用シェーダー。
+    ResourceHandle<ConstantBufferTag> constants;  ///< 定数バッファ。
+    std::shared_ptr<OwnedSkinningCache> cache;  ///< 所有するスキニング資源のキャッシュ。
+    RenderSkinningBatchReceipt receipt;  ///< 処理結果の受領情報。
+    uint64_t vertices = 0, paletteBytes = 0;  ///< 処理した頂点数と骨パレットの転送バイト数。
+    uint32_t dispatches = 0, paletteUploads = 0;  ///< Dispatch 回数と骨パレットの転送回数。
+    bool traceEnabled = false;  ///< 計測を有効にするか。
+    skinning_trace_detail::RequestCounters trace;  ///< 計測カウンター。
 };
 
 bool ConfirmOwnedSkinningWrite(OwnedSkinningWork& work, size_t index, ResourceManager& resources)
@@ -429,8 +429,8 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
     }
     // A full bounded registry uses uncached native work, retiring its pools after the batch closes instead of changing geometry/fallback behavior.
     struct TransientPoolScope {
-        OwnedSkinningWork& work;
-        ResourceManager& resources;
+        OwnedSkinningWork& work;  ///< 作業の対象。
+        ResourceManager& resources;  ///< 資源管理器。
         ~TransientPoolScope()
         {
             if (!work.cache->transient || !work.cache->epoch.IsCurrent(resources)) {
@@ -465,7 +465,7 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
     facade.BeginComputeBatch();
     // Close native UAV barriers even when validation/allocation/dispatch rejects every row.
     struct EndBatchScope {
-        IRenderContext& facade;
+        IRenderContext& facade;  ///< レンダーコンテキスト。
         ~EndBatchScope() { facade.EndComputeBatch(); }
     } endBatch{facade};
     for (size_t index = 0; index < work.requests.size(); ++index) {

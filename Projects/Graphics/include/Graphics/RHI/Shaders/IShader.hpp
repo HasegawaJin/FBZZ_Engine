@@ -17,7 +17,9 @@ namespace fbzz::renderer
     public:
         virtual ~IShader() = default;
 
+        /// @brief シェーダーのパスを返す。
         virtual const std::string&      GetPath()       const = 0;
+        /// @brief 定数バッファなどの記述を返す。
         virtual const ShaderDescriptor& GetDescriptor() const = 0;
         /// @return GetDescriptor() と同じ不変の記述子の共有所有権。共有できない実装では空を返す。
         /// @note 公開済みの記述子は変更せず、レイアウトを変更するときは新しい記述子を公開する。

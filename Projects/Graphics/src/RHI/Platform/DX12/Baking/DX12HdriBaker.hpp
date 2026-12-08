@@ -51,8 +51,8 @@ private:
 
     /// @note shader-visible ヒープから 1 スロット確保して CPU/GPU ハンドルと添字を返す。
     struct Descriptor {
-        D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
-        D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu{};  ///< CPU 側のディスクリプタハンドル。
+        D3D12_GPU_DESCRIPTOR_HANDLE gpu{};  ///< GPU 側のディスクリプタハンドル。
         /// @note 自前ヒープ内の添字。
         /// @note これがそのまま bindless の添字になる理由: ResourceDescriptorHeap[] は
         /// @note       «そのとき束縛されているヒープ» を引く。このベイカーは自分のヒープを
@@ -110,28 +110,28 @@ private:
 
     FBZZ_GRAPHICS_API static std::vector<uint8_t> LoadBinary(const std::string& path);
 
-    Microsoft::WRL::ComPtr<ID3D12Device> m_device;
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
-    Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_queue;
+    Microsoft::WRL::ComPtr<ID3D12Device> m_device;  ///< 所有する D3D12 デバイスへの参照。
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;  ///< ベイク用のルートシグネチャ (呼び出し側から受け取る)。
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_queue;  ///< ベイクのコマンドを実行するキュー。
 
-    Microsoft::WRL::ComPtr<ID3D12CommandAllocator>    m_allocator;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;
-    Microsoft::WRL::ComPtr<ID3D12Fence>               m_fence;
-    uint64_t m_fenceValue = 0;
+    Microsoft::WRL::ComPtr<ID3D12CommandAllocator>    m_allocator;  ///< ベイク用のコマンドアロケーター。
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_commandList;  ///< ベイク用のコマンドリスト。
+    Microsoft::WRL::ComPtr<ID3D12Fence>               m_fence;  ///< ベイクの完了待ちに使うフェンス。
+    uint64_t m_fenceValue = 0;  ///< 次に待つフェンス値。
 
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_descriptorHeap;
-    uint32_t m_descriptorIncrement = 0;
-    uint32_t m_descriptorOffset    = 0;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_descriptorHeap;  ///< ベイク用のシェーダー可視ディスクリプタヒープ。
+    uint32_t m_descriptorIncrement = 0;  ///< ディスクリプタ 1 個あたりのバイト数。
+    uint32_t m_descriptorOffset    = 0;  ///< ヒープ内で次に確保する枠の添字。
 
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_constantUpload;
-    uint8_t* m_constantMapped = nullptr;
-    size_t   m_constantOffset = 0;
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_constantUpload;  ///< 定数バッファ用のアップロード資源。
+    uint8_t* m_constantMapped = nullptr;  ///< m_constantUpload を CPU からマップしたアドレス。
+    size_t   m_constantOffset = 0;  ///< アップロード資源内で次に書き込むバイト位置。
 
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoEquirect;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoIrradiance;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoPrefilter;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoBrdf;
-    std::string m_loadedCompiledDir;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoEquirect;  ///< 正距円筒図からキューブマップへの変換用 PSO。
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoIrradiance;  ///< 放射照度の畳み込み用 PSO。
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoPrefilter;  ///< 鏡面プリフィルター用 PSO。
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_psoBrdf;  ///< BRDF LUT 生成用 PSO。
+    std::string m_loadedCompiledDir;  ///< コンパイル済みシェーダーを読み込んだディレクトリ。
 };
 
 } // namespace fbzz::renderer

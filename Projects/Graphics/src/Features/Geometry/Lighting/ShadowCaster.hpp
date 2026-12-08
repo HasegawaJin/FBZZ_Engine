@@ -68,23 +68,23 @@ struct ShadowCaster {
     /// @note このメッシュを描く Spot / Point シャドウスロットのビットマスク。cascadeMask とは判定
     /// @note 基準が違う (カスケードは正射影でワールド半径から一意、Spot/Point は透視投影で深度依存)。
     uint32_t punctualMask = 0;
-    renderer::ResourceHandle<renderer::BufferTag>         vertexBuffer;
-    renderer::ResourceHandle<renderer::BufferTag>         indexBuffer;
-    uint32_t                                              indexCount = 0;
-    const renderer::RenderMeshItem*                       item = nullptr;
-    bool                                                  skinned = false;
-    bool                                                  staticCache = false;
+    renderer::ResourceHandle<renderer::BufferTag>         vertexBuffer;  ///< 頂点バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         indexBuffer;  ///< インデックスバッファ。
+    uint32_t                                              indexCount = 0;  ///< インデックス数。
+    const renderer::RenderMeshItem*                       item = nullptr;  ///< 元のメッシュ項目 (非所有)。
+    bool                                                  skinned = false;  ///< スキンメッシュか。
+    bool                                                  staticCache = false;  ///< 静的シャドウキャッシュへ入れられるか。
     bool                                                  punctualCache = false; ///< 固定 Spot の静的深度へ入れられる形状か。
     bool                                                  directionalBatchable = false; ///< 動的な方向光の描画順を差し替えられる形状か。
-    renderer::ResourceHandle<renderer::ShaderTag>         shader;
+    renderer::ResourceHandle<renderer::ShaderTag>         shader;  ///< 影用のシェーダー。
     renderer::ResourceHandle<renderer::ConstantBufferTag> skinningCB; ///< 無効 = 静的メッシュ
-    math::Matrix4                                         world;
-    math::Vector4                                         worldSphere{0, 0, 0, -1};
+    math::Matrix4                                         world;  ///< ワールド行列。
+    math::Vector4                                         worldSphere{0, 0, 0, -1};  ///< ワールド空間の境界球 (xyz=中心、w=半径)。w が負なら未設定。
     /// @note LOD クロスフェード中のディザしきい値。影も本体と同じ市松で抜かないと、
     /// @note 遷移中だけ 2 レベルぶんの影が重なって濃くなる。
     float                                                 lodDither = 0.0f;
-    float                                                 skinClusterDisplacement = -1.0f;
-    RenderGpuBonePalette gpuBones;
+    float                                                 skinClusterDisplacement = -1.0f;  ///< スキンのクラスター変位。負なら未設定。
+    RenderGpuBonePalette gpuBones;  ///< GPU 側のボーンパレット。
 };
 
 enum class ShadowCasterFilter { ALL, STATIC_ONLY, DYNAMIC_ONLY }; ///< 提出する caster を静的キャッシュ対象で絞る種類。

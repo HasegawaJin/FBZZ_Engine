@@ -45,16 +45,16 @@ private:
     FBZZ_GRAPHICS_API static ShaderDescriptor BuildDescriptor(const std::vector<uint8_t>& psBlob);
     FBZZ_GRAPHICS_API bool ReflectVertexInput();
 
-    std::string m_path;
+    std::string m_path;  ///< 読み込んだシェーダーのパス。
     std::shared_ptr<const ShaderDescriptor> m_descriptor; ///< ピクセルシェーダーから公開した不変のレイアウト。リロード前の抽出が所有を継続できる。
-    std::vector<uint8_t> m_vertexBlob;
-    std::vector<uint8_t> m_meshBlob;
-    std::vector<uint8_t> m_pixelBlob;
-    std::vector<uint8_t> m_computeBlob;
-    std::vector<std::string> m_semanticNames;
-    std::vector<D3D12_INPUT_ELEMENT_DESC> m_inputElements;
-    uint32_t m_reflectedStride = 0;
-    uint64_t m_cacheIdentity = 0;
+    std::vector<uint8_t> m_vertexBlob;  ///< 頂点シェーダーのバイトコード。
+    std::vector<uint8_t> m_meshBlob;  ///< メッシュシェーダーのバイトコード。
+    std::vector<uint8_t> m_pixelBlob;  ///< ピクセルシェーダーのバイトコード。
+    std::vector<uint8_t> m_computeBlob;  ///< コンピュートシェーダーのバイトコード。
+    std::vector<std::string> m_semanticNames;  ///< 入力レイアウトのセマンティクス名。m_inputElements が文字列を借りるため保持する。
+    std::vector<D3D12_INPUT_ELEMENT_DESC> m_inputElements;  ///< 頂点シェーダーのリフレクションから得た入力レイアウト。
+    uint32_t m_reflectedStride = 0;  ///< リフレクションから得た頂点ストライド [byte]。
+    uint64_t m_cacheIdentity = 0;  ///< バイトコードの世代の識別子。PSO キャッシュのキーに使う。
 };
 
 } // namespace fbzz::renderer

@@ -46,11 +46,12 @@ private:
     static constexpr uint64_t SWEEP_INTERVAL_FRAMES = 30;
 
     struct CacheKey {
-        uint32_t id = 0;
-        uint32_t generation = 0;
-        uint16_t slot = 0;
-        uint8_t kind = 0;
-        uint64_t owner = 0;
+        uint32_t id = 0;  ///< ハンドルの ID。
+        uint32_t generation = 0;  ///< ハンドルの世代。
+        uint16_t slot = 0;  ///< ハンドルのスロット番号。
+        uint8_t kind = 0;  ///< ハンドルの種別 (CACHE_KIND_*)。
+        uint64_t owner = 0;  ///< ハンドルを持つ ResourceManager の識別子。
+        /// @brief 全項目が等しいかを比較する。
         bool operator==(const CacheKey&) const = default;
     };
     struct CacheKeyHash {
@@ -59,21 +60,21 @@ private:
 
     /// @note 回収済みディスクリプタ。GPU が読み終わるまで再利用へ回せない。
     struct RetiredDescriptor {
-        uint32_t index = 0;
+        uint32_t index = 0;  ///< 回収したディスクリプタの添字。
         uint64_t frame = 0;  ///< 回収した ImGui フレーム番号
     };
 
     FBZZ_GRAPHICS_API void* CacheDescriptor(const CacheKey& key, D3D12_CPU_DESCRIPTOR_HANDLE source);
     FBZZ_GRAPHICS_API void SweepReleasedDescriptors();
 
-    DX12Context* m_context = nullptr;
-    bool m_imguiInitialized = false;
-    uint32_t m_nextDescriptor = 0;
-    std::vector<uint32_t> m_freeDescriptors;
-    std::unordered_map<CacheKey, uint32_t, CacheKeyHash> m_textureCache;
-    std::vector<RetiredDescriptor> m_retiredDescriptors;
-    uint64_t m_frameCounter = 0;
-    bool m_reportedHeapExhaustion = false;
+    DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
+    bool m_imguiInitialized = false;  ///< ImGui のバックエンドを初期化済みか。
+    uint32_t m_nextDescriptor = 0;  ///< 次に使う未使用ディスクリプタの添字。
+    std::vector<uint32_t> m_freeDescriptors;  ///< 再利用できる解放済みディスクリプタの添字。
+    std::unordered_map<CacheKey, uint32_t, CacheKeyHash> m_textureCache;  ///< テクスチャのハンドルから ImGui 用ディスクリプタの添字へのキャッシュ。
+    std::vector<RetiredDescriptor> m_retiredDescriptors;  ///< 回収済みで GPU が読み終えるのを待つディスクリプタ。
+    uint64_t m_frameCounter = 0;  ///< ImGui のフレーム番号。回収の間隔判定に使う。
+    bool m_reportedHeapExhaustion = false;  ///< ヒープ枯渇を報告済みか。ログを 1 回にするために保持する。
 };
 
 } // namespace fbzz::renderer

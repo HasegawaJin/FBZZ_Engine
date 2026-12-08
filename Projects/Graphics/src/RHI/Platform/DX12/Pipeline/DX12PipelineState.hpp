@@ -14,7 +14,7 @@ public:
     const PipelineStateDesc& GetDesc() const override { return m_desc; }
 
 private:
-    PipelineStateDesc m_desc;
+    PipelineStateDesc m_desc;  ///< パイプライン状態の記述。
 };
 
 } // namespace fbzz::renderer

@@ -70,9 +70,9 @@ void ReportDisabledOwners(const RenderViewResources& viewTargets,
     ownerKeys.erase(std::unique(ownerKeys.begin(), ownerKeys.end()), ownerKeys.end());
 
     struct DiagnosticState {
-        const ResourceManager* resources = nullptr;
-        uint64_t sceneGeneration = 0;
-        std::vector<uint64_t> ownerKeys;
+        const ResourceManager* resources = nullptr;  ///< 診断の対象の資源管理器 (非所有)。
+        uint64_t sceneGeneration = 0;  ///< 診断したシーンの世代。
+        std::vector<uint64_t> ownerKeys;  ///< 診断対象の所有者キー。
     };
     static std::mutex diagnosticMutex;
     static std::unordered_map<const RenderViewResources*, DiagnosticState> diagnosticStates;

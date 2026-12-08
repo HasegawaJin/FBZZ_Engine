@@ -17,9 +17,9 @@ namespace fbzz::renderer::shadow_detail {
 
 /// @brief タイルの描画が参照する、可視性の準備結果。
 struct ShadowSelections {
-    const PreparedInstanceShadowBatch& instances;
-    const PreparedTerrainShadowBatch& terrain;
-    std::span<const uint8_t> receipts;
+    const PreparedInstanceShadowBatch& instances;  ///< 準備済みのインスタンスの影描画。
+    const PreparedTerrainShadowBatch& terrain;  ///< 準備済みの地形の影描画。
+    std::span<const uint8_t> receipts;  ///< 提出した描画の受領情報。
     std::span<const DirectionalShadowBatchEntry> directionalBatchOrder; ///< 方向光のカスケード間で共有するインスタンス描画順。
 };
 

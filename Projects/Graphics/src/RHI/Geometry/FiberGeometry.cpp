@@ -12,10 +12,10 @@
 namespace fbzz::renderer {
 namespace {
 struct FiberEdge {
-    uint32_t m_first = 0;
-    uint32_t m_second = 0;
-    math::Vector3 m_normals[2];
-    uint32_t m_faces = 0;
+    uint32_t m_first = 0;  ///< 辺の 1 つ目の頂点番号。
+    uint32_t m_second = 0;  ///< 辺の 2 つ目の頂点番号。
+    math::Vector3 m_normals[2];  ///< 辺を共有する 2 面の法線。
+    uint32_t m_faces = 0;  ///< 辺を共有する面の数。
 };
 
 } // namespace
@@ -96,10 +96,10 @@ bool BuildFiberFins(const Mesh& mesh, FiberFinMesh& out)
     }
 
     struct EdgeUse {
-        std::pair<uint32_t, uint32_t> m_key;
-        uint32_t m_first = 0;
-        uint32_t m_second = 0;
-        math::Vector3 m_normal;
+        std::pair<uint32_t, uint32_t> m_key;  ///< 辺の頂点の組をキーにした識別子。
+        uint32_t m_first = 0;  ///< 辺の 1 つ目の頂点番号。
+        uint32_t m_second = 0;  ///< 辺の 2 つ目の頂点番号。
+        math::Vector3 m_normal;  ///< 辺の法線。
     };
     std::vector<EdgeUse> uses;
     uses.reserve(mesh.cpuIndices.size());

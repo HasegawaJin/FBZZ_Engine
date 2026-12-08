@@ -33,10 +33,14 @@ public:
     /// @note 明示的に返す。以後の Ensure は作り直しから始まる。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);
 
+    /// @brief 保持している描画先のハンドルを返す。
     [[nodiscard]] ResourceHandle<RenderTargetTag> Handle() const { return m_handle; }
     operator ResourceHandle<RenderTargetTag>() const { return m_handle; }
+    /// @brief ハンドルが有効かを返す。
     [[nodiscard]] bool     IsValid() const { return m_handle.IsValid(); }
+    /// @brief 描画先の幅 [px] を返す。
     [[nodiscard]] uint32_t Width()   const { return m_width; }
+    /// @brief 描画先の高さ [px] を返す。
     [[nodiscard]] uint32_t Height()  const { return m_height; }
 
 private:

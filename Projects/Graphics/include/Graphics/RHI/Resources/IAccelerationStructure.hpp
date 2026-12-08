@@ -18,7 +18,9 @@ enum class AccelerationStructureKind : uint8_t {
 class IAccelerationStructure {
 public:
     virtual ~IAccelerationStructure() = default;
+    /// @brief 加速構造の種類を返す。
     [[nodiscard]] virtual AccelerationStructureKind GetKind() const = 0;
+    /// @brief 加速構造のサイズ [byte] を返す。
     [[nodiscard]] virtual size_t GetSize() const = 0;
     /// @note True after a successful build recording; completion follows the renderer's queue order.
     [[nodiscard]] virtual bool IsBuilt() const = 0;

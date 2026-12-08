@@ -21,7 +21,7 @@ namespace fbzz::renderer {
 
 /// @note 成功したベイクだけが、その後書き換えないテクスチャを公開できる。資源管理者・世代と正確なハンドルを照合する。
 struct RenderTexturePublication {
-    ResourceHandle<TextureTag> texture;
+    ResourceHandle<TextureTag> texture;  ///< 公開したテクスチャ。
     const ResourceManager* owner = nullptr; ///< 公開テクスチャを所有する ResourceManager への借用ポインター。
     ResourceEpoch resourceEpoch; ///< 公開時の ResourceManager の世代。
     [[nodiscard]] bool Matches(ResourceHandle<TextureTag> handle, const ResourceManager* resources) const
@@ -34,7 +34,7 @@ struct RenderTexturePublication {
 /// @note RenderPassContext が束ねる基底型の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct RenderEnvironmentState {
-    RenderTexturePublication iblIrradiancePublication, iblPrefilterPublication;
+    RenderTexturePublication iblIrradiancePublication, iblPrefilterPublication;  ///< IBL の放射照度マップとプリフィルターマップを公開した記録。
     /// @note フロクセル霧のフレーム間状態。実体は描画中のビューが持つ。
     /// @note 霧を走らせないフレームは null のことがある。
     FroxelFogViewState*           froxelFogState = nullptr; ///< ビューが所有する体積霧の履歴状態。未使用時は null。

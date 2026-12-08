@@ -29,16 +29,16 @@ struct WaterPassHandles {
     renderer::SizedRenderTarget* waterInterfaceRT = nullptr; ///< 水面境界の記録に使う描画ターゲットとその寸法への非所有参照。
     /// @note 水中データを読むパスでは、この表をピクセルシェーダーの t14 に、水中アトラスを t15 に束縛する。
     renderer::ResourceHandle<renderer::StructuredBufferTag> waterMediumTable;
-    uint32_t waterMediumBodyCount = 0;
-    uint32_t waterMediumTileResolution = 0;
+    uint32_t waterMediumBodyCount = 0;  ///< 媒体表に載せた水域の数。
+    uint32_t waterMediumTileResolution = 0;  ///< 水中アトラスの 1 タイルの解像度 [px]。
     /// @note 1 つの不変な RenderInputs スナップショット内で、表の行とアトラスタイルに同じ水域順を使う。
     struct WaterMediumViewBody {
-        uint32_t waterInputIndex = 0;
-        uint32_t tileX = 0;
-        uint32_t tileY = 0;
-        math::Vector4 worldBoundsXZ{};
+        uint32_t waterInputIndex = 0;  ///< RenderInputs 内の水域の番号。
+        uint32_t tileX = 0;  ///< 水中アトラスのタイル X 番号。
+        uint32_t tileY = 0;  ///< 水中アトラスのタイル Y 番号。
+        math::Vector4 worldBoundsXZ{};  ///< 水域のワールド XZ 境界 (xy=最小、zw=最大)。
     };
-    std::vector<WaterMediumViewBody> waterMediumBodies;
+    std::vector<WaterMediumViewBody> waterMediumBodies;  ///< このビューの媒体表に載せた水域。
     /// @note ビューの資源上限で省いた水域は、カラー、選択、水面境界の各パスでも描かない。
     std::vector<uint64_t> waterMediumDisabledOwnerKeys;
     /// @note 水域ごとの品質診断用に、縮小タイルを割り当てた水域を記録する。

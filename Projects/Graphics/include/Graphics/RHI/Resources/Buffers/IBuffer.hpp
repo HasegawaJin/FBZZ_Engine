@@ -21,6 +21,7 @@ namespace fbzz::renderer
         /// @brief CPU 側からデータを再書き込み (動的バッファ用)。
         virtual void Update(const void* data, size_t sizeBytes) = 0;
 
+        /// @brief バッファのサイズ [byte] を返す。
         virtual size_t GetSize() const = 0;
         /// @brief 頂点バッファのみ有効。インデックスバッファでは 0 を返す。
         virtual std::uint32_t GetStride() const = 0;

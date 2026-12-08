@@ -41,6 +41,9 @@ public:
                   RenderBlackboard* blackboard = nullptr)
         : m_registry(registry), m_accesses(accesses), m_passName(passName), m_blackboard(blackboard) {}
 
+    /// @brief 申告済みのレンダーターゲットのハンドルを名前で引く。未申告なら警告する。
+    /// @param[in] name リソース名。
+    /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::RenderTargetTag>
     Target(std::string_view name) const
     {
@@ -48,6 +51,9 @@ public:
         return m_registry.Target(name);
     }
 
+    /// @brief 申告済みのテクスチャのハンドルを名前で引く。未申告なら警告する。
+    /// @param[in] name リソース名。
+    /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::TextureTag>
     Texture(std::string_view name) const
     {
@@ -55,6 +61,9 @@ public:
         return m_registry.Texture(name);
     }
 
+    /// @brief 申告済みのバッファのハンドルを名前で引く。未申告なら警告する。
+    /// @param[in] name リソース名。
+    /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::BufferTag>
     Buffer(std::string_view name) const
     {
@@ -62,6 +71,9 @@ public:
         return m_registry.Buffer(name);
     }
 
+    /// @brief 申告済みの構造化バッファのハンドルを名前で引く。未申告なら警告する。
+    /// @param[in] name リソース名。
+    /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::StructuredBufferTag>
     StructuredBuffer(std::string_view name) const
     {
@@ -69,6 +81,9 @@ public:
         return m_registry.StructuredBuffer(name);
     }
 
+    /// @brief 申告済みの加速構造のハンドルを名前で引く。未申告なら警告する。
+    /// @param[in] name リソース名。
+    /// @return 束縛済みのハンドル。未束縛なら無効なハンドル。
     [[nodiscard]] renderer::ResourceHandle<renderer::AccelerationStructureTag>
     AccelerationStructure(std::string_view name) const
     {
@@ -86,6 +101,9 @@ public:
         return (m_blackboard ? *m_blackboard : OutsideGraphBlackboard()).Get(key);
     }
 
+    /// @brief リソース名をこのパスが申告しているかを調べる。
+    /// @param[in] name リソース名。
+    /// @return 申告済みなら true。
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsDeclared(std::string_view name) const;
 
     /// @brief ブラックボードのキーを申告しているかどうか。

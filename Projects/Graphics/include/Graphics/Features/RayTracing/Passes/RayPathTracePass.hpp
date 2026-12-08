@@ -19,8 +19,8 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext& context) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:
-    RayPathViewResources& m_state;
-    ResourceHandle<ShaderTag> m_shader;
+    RayPathViewResources& m_state;  ///< ビューのパストレース資源 (非所有)。
+    ResourceHandle<ShaderTag> m_shader;  ///< パストレースのシェーダー。
 };
 
 } // namespace fbzz::renderer

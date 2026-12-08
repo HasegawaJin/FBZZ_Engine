@@ -28,6 +28,7 @@ enum class SurfaceMaterialIssue : uint8_t {
 struct RayTextureBinding {
     ResourceHandle<TextureTag> texture; ///< レイ材質評価で読むテクスチャ資源の非所有ハンドル。
     uint64_t contentVersion = 0; ///< 同じハンドル上の更新を区別する内容版。0 は証明不能。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayTextureBinding&) const = default;
 };
 
@@ -79,6 +80,7 @@ struct RaySurfaceRecord {
     uint32_t dielectricFlags = 0; ///< 誘電体のフラグ。ビット 0 は薄板。
     float occlusionStrength = 1; ///< AO テクスチャの効果を混ぜる強さ。
     uint32_t reserved = 0; ///< GPU レコードの配置を保つ予約領域。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RaySurfaceRecord&) const = default;
 };
 static_assert(sizeof(RaySurfaceRecord) == 128);

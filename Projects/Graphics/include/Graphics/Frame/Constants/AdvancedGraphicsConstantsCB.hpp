@@ -19,7 +19,7 @@ struct ProbeVolumeParamsCB {
     float         intensity = 0.0f;             ///< 拡散 GI の倍率
     math::Vector3 invSize{ 1.0f, 1.0f, 1.0f };  ///< 1 / 箱の大きさ [1/m]
     float         fade = 0.0f;                  ///< 箱の縁で外側へ戻していく幅 [m]
-    uint32_t      grid[3] = { 1u, 1u, 1u };
+    uint32_t      grid[3] = { 1u, 1u, 1u };  ///< フロクセルのグリッド分割数 (X, Y, Z)。
     float         normalBias = 0.0f;            ///< 法線方向へずらして引く距離 [m]
 };
 static_assert(sizeof(ProbeVolumeParamsCB) == 48, "ProbeVolumeParamsCB must match ProbeVolumeParams (48 bytes)");

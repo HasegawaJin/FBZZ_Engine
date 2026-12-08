@@ -11,18 +11,18 @@ namespace fbzz::renderer {
 class Camera;
 /// @note LAYOUT: RayDebug.cs.hlsl b0。right/up の w は投影面の半幅/半高さ。
 struct RayDebugConstants {
-    math::Vector4 cameraPosition;
-    math::Vector4 cameraRight;
-    math::Vector4 cameraUp;
-    math::Vector4 cameraForward;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t mode = 0;
-    uint32_t instanceCount = 0;
-    uint32_t orthographic = 0;
-    uint32_t incomplete = 0;
-    float nearDistance = 0;
-    float farDistance = 0;
+    math::Vector4 cameraPosition;  ///< カメラの位置。
+    math::Vector4 cameraRight;  ///< カメラの右方向 (w=投影面の半幅)。
+    math::Vector4 cameraUp;  ///< カメラの上方向 (w=投影面の半高さ)。
+    math::Vector4 cameraForward;  ///< カメラの前方向。
+    uint32_t width = 0;  ///< 出力の幅 [px]。
+    uint32_t height = 0;  ///< 出力の高さ [px]。
+    uint32_t mode = 0;  ///< デバッグ表示のモード。
+    uint32_t instanceCount = 0;  ///< シーンのインスタンス数。
+    uint32_t orthographic = 0;  ///< 正射影なら 1。
+    uint32_t incomplete = 0;  ///< シーンが不完全なら 1。
+    float nearDistance = 0;  ///< 近平面の距離 [m]。
+    float farDistance = 0;  ///< 遠平面の距離 [m]。
 };
 static_assert(sizeof(RayDebugConstants) == 96);
 /// @note 一般 VP 逆行列の特異判定と遠方面の斉次除算を避け、Camera と同じ投影パラメーターを使う。
@@ -38,10 +38,10 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext&) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:
-    RaySceneGpu m_scene;
-    ResourceHandle<ConstantBufferTag> m_constants;
-    ResourceHandle<ShaderTag> m_shader;
-    bool m_incomplete = false;
+    RaySceneGpu m_scene;  ///< GPU 側のシーン。
+    ResourceHandle<ConstantBufferTag> m_constants;  ///< 定数バッファ。
+    ResourceHandle<ShaderTag> m_shader;  ///< デバッグ描画のシェーダー。
+    bool m_incomplete = false;  ///< シーンが不完全か。
 };
 
 class RayDebugCopyPass final : public IRenderPass {
@@ -52,8 +52,8 @@ public:
     FBZZ_GRAPHICS_API void Setup(PassBuilder& builder, const RenderPassContext&) const override;
     FBZZ_GRAPHICS_API void Execute(PassResources& resources, RenderPassContext& context) override;
 private:
-    std::string m_outputName;
-    ResourceHandle<ShaderTag> m_shader;
-    ResourceHandle<PipelineStateTag> m_state;
+    std::string m_outputName;  ///< 出力するリソース名。
+    ResourceHandle<ShaderTag> m_shader;  ///< 合成用シェーダー。
+    ResourceHandle<PipelineStateTag> m_state;  ///< 合成用パイプライン状態。
 };
 } // namespace fbzz::renderer

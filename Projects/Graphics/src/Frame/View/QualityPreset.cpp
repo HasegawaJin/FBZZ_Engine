@@ -15,20 +15,20 @@ namespace {
 /// @note 4 段を縦に並べて読めるよう構造体に切り出している。関数内の switch で個別代入を
 /// @note       書くと段ごとの差分が目で追えなくなる。
 struct PresetSpec {
-    uint32_t shadowMapResolution;
-    int      shadowCascades;
-    int      shadowPcfRadius;
-    bool     shadowPcss;
+    uint32_t shadowMapResolution;  ///< 影マップの解像度 [px]。
+    int      shadowCascades;  ///< カスケード数。
+    int      shadowPcfRadius;  ///< PCF の半径。
+    bool     shadowPcss;  ///< PCSS を使うか。
     bool     ssao;              ///< postProcess.ambientOcclusion (軽い方の AO)
     bool     gtao;              ///< 高品質 AO。ssao と排他
     bool     fxaa;              ///< 軽い方の AA
     bool     taa;               ///< 高品質 AA。fxaa と排他
-    bool     ssr;
-    bool     volumetricLight;
-    bool     contactShadow;
-    bool     motionBlur;
-    bool     lensFlare;
-    bool     bloom;
+    bool     ssr;  ///< SSR を使うか。
+    bool     volumetricLight;  ///< 体積光を使うか。
+    bool     contactShadow;  ///< コンタクトシャドウを使うか。
+    bool     motionBlur;  ///< モーションブラーを使うか。
+    bool     lensFlare;  ///< レンズフレアを使うか。
+    bool     bloom;  ///< ブルームを使うか。
 };
 
 constexpr PresetSpec kPresets[] = {

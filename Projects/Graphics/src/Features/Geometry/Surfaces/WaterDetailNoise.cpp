@@ -14,7 +14,7 @@ namespace {
 /// @note 作成 (焼き込み) は CreateResources だけで行う。Reset のたびに 1 回だけ焼き直すので、
 /// @note 失敗しても毎フレーム焼き続けない。
 struct WaterDetailNoiseOwner final : IGpuResourceOwner {
-    WaterDetailNoise noise;
+    WaterDetailNoise noise;  ///< 所有するノイズテクスチャ。
 
     void CreateResources(ResourceManager& resources) override;
 

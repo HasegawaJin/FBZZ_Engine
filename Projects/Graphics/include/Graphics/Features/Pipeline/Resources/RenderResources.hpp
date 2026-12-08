@@ -84,6 +84,7 @@ struct FarShadowCacheKey {
     uint64_t terrainRevision = 0; ///< 深度を生成したときの地形の版番号。
     uint64_t light = 0; ///< ベイク・描画条件の比較に使うライトの識別値。
     uint32_t cullingMask = 0; ///< 影に含めた描画レイヤーのビットマスク。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const FarShadowCacheKey&) const = default;
 };
 
@@ -118,42 +119,42 @@ struct RenderViewResources {
     /// @note 文脈 (RenderPassContext::debugDraw) はこれを借りる。
     DebugDraw debugDraw;
     CustomPostProcessLogState customPostProcessLog; ///< カスタム効果の個数ログの前回値。
-    SizedRenderTarget staticShadowAtlas;
-    std::array<ShadowCascadeCache, kMaxShadowCascades> shadowCascadeCaches;
+    SizedRenderTarget staticShadowAtlas;  ///< 固定シャドウの静的深度アトラス。
+    std::array<ShadowCascadeCache, kMaxShadowCascades> shadowCascadeCaches;  ///< カスケードごとのシャドウキャッシュ。
     SizedRenderTarget staticPunctualShadowAtlas; ///< 固定 Spot の静的深度のみを所有するビュー別アトラス。
     PunctualShadowTileHistory punctualShadowTiles; ///< このビューの固定 Spot と物理タイルの対応。
     std::array<uint64_t, kMaxPunctualShadows> staticPunctualShadowKeys{}; ///< 最後に公開したタイルの内容キー。
     uint32_t staticPunctualShadowReady = 0; ///< 前回の描画で公開したタイルのビット集合。
-    uint32_t nativeWidth = 0;
-    uint32_t nativeHeight = 0;
-    bool needsUpscale = false;
-    ResourceHandle<RenderTargetTag> output;
-    renderer::ResourceHandle<renderer::RenderTargetTag> hdr;
-    renderer::ResourceHandle<renderer::RenderTargetTag> ldr;
-    renderer::ResourceHandle<renderer::RenderTargetTag> selectionMask;
-    renderer::ResourceHandle<renderer::RenderTargetTag> outline;
+    uint32_t nativeWidth = 0;  ///< スケール前の描画解像度の幅 [px]。
+    uint32_t nativeHeight = 0;  ///< スケール前の描画解像度の高さ [px]。
+    bool needsUpscale = false;  ///< 出力先へ拡大する必要があるか。
+    ResourceHandle<RenderTargetTag> output;  ///< このビューの出力先。
+    renderer::ResourceHandle<renderer::RenderTargetTag> hdr;  ///< HDR のシーンカラー。
+    renderer::ResourceHandle<renderer::RenderTargetTag> ldr;  ///< LDR のシーンカラー。
+    renderer::ResourceHandle<renderer::RenderTargetTag> selectionMask;  ///< 選択マスク。
+    renderer::ResourceHandle<renderer::RenderTargetTag> outline;  ///< 選択アウトライン。
     /// @note ランタイム輪郭のシルエット (RGB=色 / A=太さ)。エディタ選択のマスクとは別物。
     renderer::ResourceHandle<renderer::RenderTargetTag> objectMask;
-    renderer::ResourceHandle<renderer::RenderTargetTag> customPostProcess[2];
+    renderer::ResourceHandle<renderer::RenderTargetTag> customPostProcess[2];  ///< カスタムポストプロセス用の ping-pong 描画先。
     /// @note ポストプロセスチェーンの終着点。描画スケールが等倍でないフレームだけ持ち、
     /// @note UpscalePass がここから出力先の実寸へ解像する。等倍なら確保しない。
     renderer::ResourceHandle<renderer::RenderTargetTag> upscaleSrc;
-    renderer::ResourceHandle<renderer::RenderTargetTag> gbuffer;
+    renderer::ResourceHandle<renderer::RenderTargetTag> gbuffer;  ///< G-Buffer。
     /// @note モーションベクター (RG=速度, B=書き込み済みフラグ)。TAA / MotionBlur が有効な
     /// @note フレームだけ描く。深度は自前で持つので、本描画の深度バッファとは共有しない。
     renderer::ResourceHandle<renderer::RenderTargetTag> velocity;
-    SizedRenderTarget occluderDepth;
-    renderer::ResourceHandle<renderer::RenderTargetTag> decalDepth;
-    renderer::ResourceHandle<renderer::RenderTargetTag> decalMask;
+    SizedRenderTarget occluderDepth;  ///< オクルージョン用の深度。
+    renderer::ResourceHandle<renderer::RenderTargetTag> decalDepth;  ///< デカール用の深度コピー。
+    renderer::ResourceHandle<renderer::RenderTargetTag> decalMask;  ///< デカールのマスク。
     /// @note Bloom のミップ連鎖。bloomChain[0] が半解像度で、以降 1/2 ずつ。
     /// @note bloomHalf は bloomChain[0] の別名 (Composite 側の参照名)。
     /// @note 1 枚のミップ付きにしないのは CreateComputeTexture がミップを持たないため。
     renderer::ResourceHandle<renderer::TextureTag> bloomChain[kBloomMipCount];
-    renderer::ResourceHandle<renderer::TextureTag> bloomUpChain[kBloomMipCount];
-    renderer::ResourceHandle<renderer::TextureTag> bloomHalf;
-    renderer::ResourceHandle<renderer::TextureTag> bloomFull;
-    renderer::ResourceHandle<renderer::TextureTag> ssaoRaw;
-    renderer::ResourceHandle<renderer::TextureTag> ssaoBlur;
+    renderer::ResourceHandle<renderer::TextureTag> bloomUpChain[kBloomMipCount];  ///< ブルームの足し戻し用ミップ連鎖。
+    renderer::ResourceHandle<renderer::TextureTag> bloomHalf;  ///< 半解像度のブルーム。
+    renderer::ResourceHandle<renderer::TextureTag> bloomFull;  ///< フル解像度のブルーム。
+    renderer::ResourceHandle<renderer::TextureTag> ssaoRaw;  ///< ノイズ除去前の SSAO。
+    renderer::ResourceHandle<renderer::TextureTag> ssaoBlur;  ///< ぼかし後の SSAO。
     /// @note Advanced Graphics (解像度依存・ビュー単位)
     /// @note 解像度非依存の LUT 等は機能ごとの持ち主 (ShadowResources など) が保持する。
     renderer::ResourceHandle<renderer::TextureTag>        ssrResult;           ///< SSR CS 出力
@@ -170,23 +171,23 @@ struct RenderViewResources {
     renderer::ResourceHandle<renderer::ConstantBufferTag> advancedGraphicsCB; ///< ビュー単位の描画効果の設定に使う定数バッファのハンドル。
     /// @note TAA 直前の feedback 更新は typed CPU snapshot から行い、別の照明定数を失わない。
     AdvancedGraphicsCB advancedGraphicsSnapshot{};
-    bool advancedGraphicsSnapshotValid = false;
+    bool advancedGraphicsSnapshotValid = false;  ///< advancedGraphicsSnapshot が有効か。
     /// @note 自動露出 (ビュー単位・解像度非依存)
     /// @note exposureResult は「順応済みの平均輝度」でフレームをまたぐ状態。static で共有すると
     /// @note SceneView と GameView が交互に順応を進め、互いの明るさへ引きずられて露出が振れる。
     renderer::ResourceHandle<renderer::StructuredBufferTag> exposureHistogram;
-    renderer::ResourceHandle<renderer::StructuredBufferTag> exposureResult;
-    uint32_t exposureResetGeneration = 0;
+    renderer::ResourceHandle<renderer::StructuredBufferTag> exposureResult;  ///< 自動露出の結果 (順応済みの平均輝度)。
+    uint32_t exposureResetGeneration = 0;  ///< 自動露出をリセットした世代。
     /// @note 体積雲の作業 RT (ビュー単位・解像度依存)
     renderer::SizedRenderTarget cloudRT; ///< 雲の体積散乱の評価に使う描画ターゲットとその寸法。
     renderer::SizedRenderTarget cloudDepthRT; ///< 雲の描画で参照する深度の記録に使う描画ターゲットとその寸法。
     /// @note 水面の屈折用コピー (ビュー単位・解像度依存)
     renderer::SizedRenderTarget waterSceneColorRT; ///< 水面の屈折で参照するシーン色の保持に使う描画ターゲットとその寸法。
     renderer::SizedRenderTarget waterSceneDepthRT; ///< 水面の下にあるシーン深度の保持に使う描画ターゲットとその寸法。
-    /// @note One view-local atlas and nearest visible interface mask shared by lighting and water composition.
+    /// @note ビュー単位の水中アトラスと、最前面の可視水面のマスク。ライティングと水面合成が共有する。
     renderer::SizedRenderTarget waterMediumAtlasRT; ///< 水中の媒体情報のアトラスへの記録に使う描画ターゲットとその寸法。
     renderer::SizedRenderTarget waterInterfaceRT; ///< 水面境界の記録に使う描画ターゲットとその寸法。
-    /// @note Reused per-view rows; the pool's frame lanes protect recorded views from later updates.
+    /// @note ビューごとに再利用する行データ。プールのフレーム別レーンが、記録済みビューを後の更新から守る。
     renderer::DynamicStructuredBufferPool waterMediumTablePool{ 16 };
     /// @note 歪みパーティクルの背景退避 / 重なり計数 / コースティクスの深度コピー
     /// @note 水面と同じくビュー単位。共有すると 2 ビューで寸法を取り合い、毎フレーム作り直す。
@@ -198,20 +199,20 @@ struct RenderViewResources {
     /// @note グリッドは視錐台に貼り付くので、共有すると互いの履歴を上書きして霧が明滅する。
     /// @note 寸法は設定値 (既定 160x90x64) で画面サイズと無関係なので、リサイズでは作り直さない。
     renderer::ResourceHandle<renderer::TextureTag> froxelScatter;
-    renderer::ResourceHandle<renderer::TextureTag> froxelScatterHistory;
-    renderer::ResourceHandle<renderer::TextureTag> froxelIntegrated;
-    uint32_t                     froxelGrid[3] = { 0u, 0u, 0u };
-    FroxelFogViewState           froxelState;
+    renderer::ResourceHandle<renderer::TextureTag> froxelScatterHistory;  ///< froxelScatter の前フレーム履歴。
+    renderer::ResourceHandle<renderer::TextureTag> froxelIntegrated;  ///< Z 方向へ積分した後のフロクセル霧。
+    uint32_t                     froxelGrid[3] = { 0u, 0u, 0u };  ///< フロクセルのグリッド寸法 (X, Y, Z)。
+    FroxelFogViewState           froxelState;  ///< フロクセル霧のビュー別の状態。
     math::Matrix4 prevViewProjection    = math::Matrix4::Identity(); ///< 現フレームのワールド位置を履歴画像上の位置へ投影する前フレームの行列。
     math::Matrix4 invPrevViewProjection = math::Matrix4::Identity(); ///< 前フレームのクリップ座標をワールド座標に戻す逆変換。
     /// @note 前回の VP と同じ射影の深度復元条件。
     float previousNearZ = 0.1f, previousFarZ = 1000.0f;
-    bool previousOrthographic = false;
+    bool previousOrthographic = false;  ///< 前回の射影が正射影だったか。
     /// @note TAA ジッター列の現在位置。ビュー別に持たないと SceneView と GameView が
     /// @note 同じ番号を取り合って、どちらもサンプル点が飛び飛びになる。
     uint32_t taaFrameIndex = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
+    uint32_t width = 0;  ///< ビューの幅 [px]。
+    uint32_t height = 0;  ///< ビューの高さ [px]。
     /// @note 当該ビューで最後に準備した構成。PrepareView の開始時に無効へ戻す。
     ResolvedRenderPlan renderPlan;
     /// @note 描画拡張 (IRenderExtension) がビュー単位で預ける状態。通常経路は中身を読まず、準備の開始・解放の通知だけを伝える。
@@ -268,7 +269,7 @@ private:
     [[nodiscard]] ResourceManager& Manager() const { return *m_resources; }
 
     ResourceManager* m_resources = nullptr; ///< 登録先の Manager。CreateResources で設定し、Manager の破棄まで有効。非所有。
-    std::unordered_map<uint32_t, RenderViewResources> m_views;
+    std::unordered_map<uint32_t, RenderViewResources> m_views;  ///< ビュー番号からビュー別資源への対応。
     bool m_experimentalFeaturesEnabled = false; ///< ホストが当該セッションで実験機能を許可したか。変わったときに拡張の準備を捨てる。
 };
 }

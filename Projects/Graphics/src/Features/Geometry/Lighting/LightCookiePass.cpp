@@ -23,11 +23,11 @@ namespace {
 /// @note スロットごとに前回焼いた内容。これと一致していればタイルはそのまま使える。
 /// @note ShadowPass と同じく、レンダースレッド 1 本からしか触られない。
 struct BakedCookie {
-    std::string path;
-    ResourceHandle<TextureTag> texture;
-    bool srgb = false;
-    float       rotationRad = 0.0f;
-    bool        valid       = false;
+    std::string path;  ///< Cookie の元アセットのパス。
+    ResourceHandle<TextureTag> texture;  ///< Cookie の元テクスチャ。
+    bool srgb = false;  ///< 元テクスチャが sRGB か。
+    float       rotationRad = 0.0f;  ///< 回転角 [rad]。
+    bool        valid       = false;  ///< 焼き付けが有効か。
 };
 std::array<BakedCookie, kMaxLightCookies> s_baked;
 

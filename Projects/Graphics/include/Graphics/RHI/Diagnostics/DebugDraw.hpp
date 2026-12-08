@@ -22,8 +22,8 @@ struct DebugDrawGpu;
 
 /// @brief デバッグ描画 1 頂点。DebugDraw.hlsl の頂点入力と一致させること。
 struct DebugDrawVertex {
-    math::Vector3 position;
-    math::Vector4 color;
+    math::Vector3 position;  ///< 頂点位置 (ワールド空間 [m])。
+    math::Vector4 color;  ///< 頂点色 (RGBA)。
 };
 
 /// @brief Replay で流し直す層。
@@ -35,16 +35,18 @@ enum class DebugDrawLayer : uint8_t {
 
 /// @brief BeginCapture〜EndCapture の間に積まれた頂点。GPU へは出していない。
 struct DebugDrawCapture {
-    std::vector<DebugDrawVertex> overlayLines;
-    std::vector<DebugDrawVertex> depthLines;
-    std::vector<DebugDrawVertex> triangles;
+    std::vector<DebugDrawVertex> overlayLines;  ///< 深度テストなしで手前に描く線の頂点。
+    std::vector<DebugDrawVertex> depthLines;  ///< 深度テストありの線の頂点。
+    std::vector<DebugDrawVertex> triangles;  ///< 三角形の頂点。
 
+    /// @brief 取り込んだ頂点をすべて消す。
     void Clear()
     {
         overlayLines.clear();
         depthLines.clear();
         triangles.clear();
     }
+    /// @brief 取り込んだ頂点が無いかを返す。
     [[nodiscard]] bool Empty() const
     {
         return overlayLines.empty() && depthLines.empty() && triangles.empty();

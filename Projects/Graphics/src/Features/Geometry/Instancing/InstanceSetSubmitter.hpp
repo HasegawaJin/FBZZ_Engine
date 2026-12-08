@@ -20,9 +20,9 @@ struct RenderPassContext;
 namespace fbzz::renderer::instancing {
 /// @brief GPU のカリング結果 (可視 ID と間接描画引数) と、その植生候補の内訳。
 struct InstanceSetSelection {
-    ResourceHandle<StructuredBufferTag> ids,arguments;
-    uint32_t firstArgument=0;
-    VegetationCandidates vegetation;
+    ResourceHandle<StructuredBufferTag> ids,arguments;  ///< 可視配置の ID と間接引数のバッファ。
+    uint32_t firstArgument=0;  ///< 間接引数の先頭の番号。
+    VegetationCandidates vegetation;  ///< 植生の候補数の内訳。
 };
 
 /// @brief 配置物 1 セットを、1 つの描画パス (G-buffer・Forward・影・選択・速度・撮影) へ送る。

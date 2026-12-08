@@ -15,8 +15,8 @@ namespace fbzz::renderer {
 
 class DX12UploadArena final {
 public:
-    static constexpr uint32_t FRAME_COUNT = 2;
-    static constexpr size_t MAX_BYTES_PER_FRAME = 128u * 1024u * 1024u;
+    static constexpr uint32_t FRAME_COUNT = 2;  ///< フレームインフライト数。
+    static constexpr size_t MAX_BYTES_PER_FRAME = 128u * 1024u * 1024u;  ///< 1 フレームに確保できるアップロードのバイト数の上限。
 
     struct Allocation {
         uint8_t* cpu = nullptr; ///< 割り当て先の CPU 書き込みアドレス。失敗時は null。
@@ -88,7 +88,7 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API FrameUsage GetFrameUsage(uint32_t frameIndex) const;
 
 private:
-    static constexpr size_t MAX_SPILL_PAGES = 16;
+    static constexpr size_t MAX_SPILL_PAGES = 16;  ///< 溢れ用の追加ページの最大数。
 
     struct Page {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource; ///< このページの Upload バッファ。

@@ -14,61 +14,63 @@ inline constexpr uint32_t FIBER_MAX_PAINT_CELLS = 1048576;
 inline constexpr uint32_t FIBER_MAX_PLACEMENT_BLADES = 2000000;
 
 struct FiberPaintValue {
-    float density = 1.0f;
-    float length = 1.0f;
+    float density = 1.0f;  ///< 草の密度の倍率。
+    float length = 1.0f;  ///< 草の長さの倍率。
+    /// @brief 同じペイント値かを比較する。
     bool operator==(const FiberPaintValue&) const = default;
 };
 /// @note セルは元三角形番号と重心座標の格子に結合する。位置・UV・GPU 資源を保存しない。
 struct FiberPaintData {
-    uint64_t meshSignature = 0;
-    float cellSize = 0.5f;
-    FiberPaintValue defaults;
-    std::map<uint64_t, FiberPaintValue> cells;
+    uint64_t meshSignature = 0;  ///< ペイント対象メッシュの署名。署名が違うデータは別メッシュのものとして扱う。
+    float cellSize = 0.5f;  ///< ペイントセル分割の目標辺長 [m] (メッシュのローカル空間)。
+    FiberPaintValue defaults;  ///< ペイントされていないセルに使う既定値。
+    std::map<uint64_t, FiberPaintValue> cells;  ///< 元三角形番号と重心座標格子から作ったキーごとのペイント値。
+    /// @brief 同じペイントデータかを比較する。
     bool operator==(const FiberPaintData&) const = default;
 };
 enum class FiberPaintMode { DENSITY, LENGTH, SMOOTH };
 struct FiberPaintStroke {
-    math::Vector3 from{}, to{};
-    float radius = 2.0f;
-    float target = 1.0f;
-    float softness = 0.35f;
-    float maxSlope = 55.0f;
-    FiberPaintMode mode = FiberPaintMode::DENSITY;
+    math::Vector3 from{}, to{};  ///< ストローク線分の始点と終点 (ワールド空間 [m])。
+    float radius = 2.0f;  ///< ブラシ半径 [m]。
+    float target = 1.0f;  ///< DENSITY / LENGTH で目標にする値 [0,1]。
+    float softness = 0.35f;  ///< 縁へ向かう重みの減衰幅 [0,1]。0 なら縁まで一定。
+    float maxSlope = 55.0f;  ///< 塗る面の最大傾斜角 [度、0..90]。
+    FiberPaintMode mode = FiberPaintMode::DENSITY;  ///< ストロークが変更する値の種類。
 };
 struct FiberPlacementOptions {
-    float density = 200.0f;
-    float width = 0.015f;
-    float chunkSize = 4.0f;
-    float maxSlope = 55.0f;
-    uint32_t seed = 1;
-    uint32_t maxBlades = 1000000;
-    math::Matrix4 world = math::Matrix4::Identity();
+    float density = 200.0f;  ///< ワールド面積 [m²] あたりの草の本数。
+    float width = 0.015f;  ///< 草 1 本の幅 [m]。
+    float chunkSize = 4.0f;  ///< 配置を再生成する単位となるチャンクの 1 辺 [m]。
+    float maxSlope = 55.0f;  ///< 草を生やす面の最大傾斜角 [度]。
+    uint32_t seed = 1;  ///< 決定的な乱数配置の種。
+    uint32_t maxBlades = 1000000;  ///< 配置する草の総本数の上限。
+    math::Matrix4 world = math::Matrix4::Identity();  ///< メッシュのローカル空間からワールド空間への変換。
 };
 /// @note タイルの原点・辺は Mesh のローカル空間。境界タイルは三角形、内部タイルは平行四辺形。
 struct FiberPlacementTile {
-    uint64_t key = 0;
-    uint32_t triangle = 0;
-    uint32_t divisions = 1;
-    math::Vector3 origin{}, edgeU{}, edgeV{}, normal{};
-    math::Vector2 uv{}, uvU{}, uvV{};
-    bool half = false;
+    uint64_t key = 0;  ///< タイルを識別するキー。
+    uint32_t triangle = 0;  ///< 元三角形の番号。
+    uint32_t divisions = 1;  ///< タイル辺の分割数。
+    math::Vector3 origin{}, edgeU{}, edgeV{}, normal{};  ///< タイルの原点・辺 U/V・法線 (メッシュのローカル空間)。
+    math::Vector2 uv{}, uvU{}, uvV{};  ///< タイル原点の UV と辺 U/V に沿った UV 差分。
+    bool half = false;  ///< true なら三角形タイル (平行四辺形の半分)。
 };
 struct FiberPlacementChunk {
-    std::array<int, 3> cell{};
-    std::vector<FiberPlacementTile> tiles;
-    std::vector<FiberBladeRoot> roots;
-    math::Vector3 center{};
-    float radius = 0;
-    uint64_t contentSignature = 0;
-    uint64_t revision = 0;
+    std::array<int, 3> cell{};  ///< チャンクの整数格子座標。
+    std::vector<FiberPlacementTile> tiles;  ///< チャンクに属するタイル。
+    std::vector<FiberBladeRoot> roots;  ///< タイルから生成した草の根元。
+    math::Vector3 center{};  ///< チャンクの境界球の中心。
+    float radius = 0;  ///< チャンクの境界球の半径。
+    uint64_t contentSignature = 0;  ///< タイルとペイント値から求めた内容署名。変わったときだけ根元を再生成する。
+    uint64_t revision = 0;  ///< チャンクを更新するたびに増える版番号。
 };
 /// @note 根元は派生キャッシュ。ペイント変更時は内容署名が変わったチャンクだけ再生成する。
 struct FiberPlacementCache {
-    uint64_t layoutSignature = 0;
-    uint64_t optionsSignature = 0;
-    uint64_t revision = 0;
-    uint32_t bladeCount = 0;
-    std::vector<FiberPlacementChunk> chunks;
+    uint64_t layoutSignature = 0;  ///< メッシュのレイアウト署名。
+    uint64_t optionsSignature = 0;  ///< 配置オプションの署名。
+    uint64_t revision = 0;  ///< キャッシュ全体の版番号。
+    uint32_t bladeCount = 0;  ///< キャッシュ内の草の総本数。
+    std::vector<FiberPlacementChunk> chunks;  ///< 配置済みのチャンク。
 };
 
 /// @return 不正または CPU 三角形なしなら 0。UV は署名へ含めない。

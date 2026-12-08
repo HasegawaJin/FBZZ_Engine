@@ -88,6 +88,7 @@ struct PipelineRequest {
     std::optional<PipelineTargetLayout> layout; ///< 描画先の構成の明示。無ければ target から決める。
     bool meshShader = false; ///< メッシュシェーダー経路の PSO か。
 
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const PipelineRequest&) const = default;
 };
 

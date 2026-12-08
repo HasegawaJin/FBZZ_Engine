@@ -39,7 +39,7 @@ struct SkyLightingBakeResult {
 
 class EnvironmentResources {
 public:
-    ProbeCaptureBudget probeCaptureBudget;
+    ProbeCaptureBudget probeCaptureBudget;  ///< プローブキャプチャの 1 フレームあたりの予算管理。
     /// @note SkySignature — 空の見た目を決めるパラメータの要約。
     /// @note 密度・照明設定は変更時、雲の時刻・位置は間引いて比較し、毎ビューの畳み込みを防ぐ。
     struct SkySignature {
@@ -48,17 +48,17 @@ public:
         /// @note Rayleigh 散乱係数
         math::Vector3 rayleigh         = math::Vector3::ZERO;
         float         mieScattering    = 0.0f; ///< 大気中の粒子によるミー散乱の係数。
-        float         skyScatterIntensity = 0.0f;
+        float         skyScatterIntensity = 0.0f;  ///< 空の散乱光の強度。
         float         mieG             = 0.0f; ///< ミー散乱の方向性を指定する位相関数の g。
         float         planetRadius     = 0.0f; ///< 大気の計算で地表とする球の半径。
         float         atmosphereRadius = 0.0f; ///< 大気の外縁までを表す球の半径。
-        math::Vector3 lightColor = math::Vector3::ONE;
-        math::Vector3 ambientColor = math::Vector3::ZERO;
+        math::Vector3 lightColor = math::Vector3::ONE;  ///< ライト色 (リニア RGB)。
+        math::Vector3 ambientColor = math::Vector3::ZERO;  ///< 環境光の色 (リニア RGB)。
         float skyDimmer = 0.0f; ///< 環境マップに映る空の明るさに掛ける倍率。
-        uint64_t shaderVersion = 0;
-        bool cloudEnabled = false;
-        RenderCloudConstants cloud{};
-        math::Vector3 capturePosition = math::Vector3::ZERO;
+        uint64_t shaderVersion = 0;  ///< シェーダーの版番号。変わるとキャプチャをやり直す。
+        bool cloudEnabled = false;  ///< 雲を描くか。
+        RenderCloudConstants cloud{};  ///< 雲の描画パラメーター。
+        math::Vector3 capturePosition = math::Vector3::ZERO;  ///< キャプチャ位置 (ワールド空間 [m])。
 
         /// @note 大気・照明の設定を比較する。太陽方向は ConsumeDirty の角度閾値で間引く。
         FBZZ_GRAPHICS_API bool AtmosphereApproxEquals(const SkySignature& o, float eps = 1.0e-4f) const;
@@ -111,11 +111,11 @@ public:
     /// @}
 
 private:
-    SkySignature m_lastSignature;
+    SkySignature m_lastSignature;  ///< 前回キャプチャ時の空の署名。変化の検出に使う。
     float        m_lastBakeTime = 0.0f;  ///< 最後に true を返した (= ベイクした) 時刻(秒)。最低間隔スロットル用
     bool         m_hasSignature = false; ///< 初回ベイク前は signature 未確定
     bool         m_forceDirty   = true;  ///< 初回は必ずベイクする
-    uint64_t     m_lastCaptureFrame = 0;
+    uint64_t     m_lastCaptureFrame = 0;  ///< 最後にキャプチャしたフレーム番号。
 };
 
 } // namespace fbzz::renderer

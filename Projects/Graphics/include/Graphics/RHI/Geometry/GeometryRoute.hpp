@@ -17,7 +17,7 @@ enum class GeometryRoute : std::uint8_t {
 /// @note submesh の材質スロット単位の値。Scene・アセットへの参照を保持しない。
 /// @note 描画方式を含まないため、同じ抽出結果を異なる方式のビューで使用できる。
 struct GeometryMaterialInput {
-    BlendMode blend = BlendMode::OPAQUE_BLEND;
+    BlendMode blend = BlendMode::OPAQUE_BLEND;  ///< 材質のブレンドモード。
     /// @note 未解決・未知の材質は false。標準 PBR へ勝手に置換しない。
     bool gbufferEquivalentShader = false;
     /// @note clearcoat / sheen / anisotropy / cloth は現在の GBuffer に収まらない。

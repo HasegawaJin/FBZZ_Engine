@@ -36,12 +36,12 @@ struct FontGlyph {
 
     /// @brief グリフ画像の寸法 (px)。空白文字は 0 になり、描画をスキップする目印になる。
     float width  = 0.0f;
-    float height = 0.0f;
+    float height = 0.0f;  ///< グリフの高さ [px]。
 
     /// @brief ペン位置 (行の左上) からグリフ画像の左上へのオフセット (px)。
     /// @note BMFont の xoffset / yoffset に対応し、yOffset は行の上端から下向きに測る。
     float xOffset = 0.0f;
-    float yOffset = 0.0f;
+    float yOffset = 0.0f;  ///< 描画時の縦方向のオフセット [px]。
 
     /// @brief 次グリフの原点までの水平移動量 (px)。BMFont の xadvance。
     float advance = 0.0f;
@@ -145,16 +145,16 @@ private:
         return (static_cast<std::uint64_t>(previous) << 32) | static_cast<std::uint32_t>(next);
     }
 
-    std::vector<ResourceHandle<TextureTag>> m_pages;
-    std::unordered_map<char32_t, FontGlyph> m_glyphs;
-    std::unordered_map<std::uint64_t, float> m_kernings;
+    std::vector<ResourceHandle<TextureTag>> m_pages;  ///< アトラスのページ (テクスチャ)。
+    std::unordered_map<char32_t, FontGlyph> m_glyphs;  ///< 文字コードからグリフ情報への対応。
+    std::unordered_map<std::uint64_t, float> m_kernings;  ///< 文字の組からカーニング量への対応。
 
     /// @note 動的モードのときだけ非 null。静的モードでは常に null。
     std::unique_ptr<DynamicFontSource> m_dynamic;
 
-    float m_lineHeight      = 0.0f;
-    float m_base            = 0.0f;
-    float m_fallbackAdvance = 0.0f;
+    float m_lineHeight      = 0.0f;  ///< 行の高さ [px]。
+    float m_base            = 0.0f;  ///< ベースラインの位置 [px]。
+    float m_fallbackAdvance = 0.0f;  ///< グリフが無い文字に使う送り幅 [px]。
 };
 
 } // namespace fbzz::renderer

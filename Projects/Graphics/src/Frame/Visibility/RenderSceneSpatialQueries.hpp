@@ -25,8 +25,8 @@ namespace fbzz::renderer { struct RenderPassContext; }
 namespace fbzz::renderer::spatial_detail {
 
 struct BvhDebugCaptureTicket {
-    RenderBvhDebugRequest request;
-    uint64_t revision = 0;
+    RenderBvhDebugRequest request;  ///< デバッグ取得の要求。
+    uint64_t revision = 0;  ///< 要求の版。
 };
 
 /// @brief ビュー別の BVH 診断要求と応答をスレッド間で同期する。
@@ -100,22 +100,22 @@ public:
     }
 
 private:
-    mutable std::mutex m_mutex;
-    std::atomic<bool> m_enabled{false};
-    RenderBvhDebugRequest m_request;
-    uint64_t m_revision = 1;
-    std::shared_ptr<const RenderBvhDebugSnapshot> m_snapshot;
+    mutable std::mutex m_mutex;  ///< デバッグ状態を保護するミューテックス。
+    std::atomic<bool> m_enabled{false};  ///< デバッグ取得が有効か。
+    RenderBvhDebugRequest m_request;  ///< 現在の要求。
+    uint64_t m_revision = 1;  ///< 現在の要求の版。
+    std::shared_ptr<const RenderBvhDebugSnapshot> m_snapshot;  ///< 最新のスナップショット。
 };
 
 /// @brief 候補を参照先のスナップショットとともに保持する。
 /// @note fullScan の場合は ordinals が空でも Objects() 全体が候補になる。
 struct CandidateBatch {
-    std::shared_ptr<const RenderInputs> snapshot;
-    std::vector<uint32_t> ordinals;
-    UpdateDiagnostics update;
-    QueryDiagnostics query;
-    bool fullScan = true, refreshed = false, validated = false, validationMismatch = false;
-    bool deltaApplied = false, geometryReused = false;
+    std::shared_ptr<const RenderInputs> snapshot;  ///< 問い合わせ対象のシーン (共有する不変値)。
+    std::vector<uint32_t> ordinals;  ///< 候補の物体の添字。
+    UpdateDiagnostics update;  ///< 更新の診断。
+    QueryDiagnostics query;  ///< 問い合わせの診断。
+    bool fullScan = true, refreshed = false, validated = false, validationMismatch = false;  ///< 全件走査したか・更新したか・検証したか・検証が食い違ったか。
+    bool deltaApplied = false, geometryReused = false;  ///< 差分を適用したか・形状を再利用したか。
 
     [[nodiscard]] size_t Size() const { return fullScan ? (snapshot ? snapshot->Objects().size() : 0) : ordinals.size(); }
     /// @pre position は [0, Size()) の候補列添字。戻り値は snapshot->Objects() の添字。
@@ -268,14 +268,14 @@ private:
     }
 
     struct Slot {
-        uint64_t generation = 0, serial = 0, frame = 0;
-        uint64_t geometryVersion = 0;
-        uint32_t padding = 0;
-        std::weak_ptr<const RenderInputs> owner;
-        IndexOptions options;
-        RenderMeshSpatialIndex index;
-        std::vector<MeshSource> sources;
-        UpdateDiagnostics update;
+        uint64_t generation = 0, serial = 0, frame = 0;  ///< 世代・通し番号・フレーム番号。
+        uint64_t geometryVersion = 0;  ///< 形状の版。
+        uint32_t padding = 0;  ///< 構造体の整列用の詰め物。
+        std::weak_ptr<const RenderInputs> owner;  ///< このスロットを作ったシーン (弱参照)。
+        IndexOptions options;  ///< 索引のオプション。
+        RenderMeshSpatialIndex index;  ///< 空間索引。
+        std::vector<MeshSource> sources;  ///< 索引へ登録した元の列。
+        UpdateDiagnostics update;  ///< 更新の診断。
     };
 
     Slot& SlotFor(uint64_t generation)
@@ -304,8 +304,8 @@ private:
         return slot;
     }
 
-    std::array<Slot, 4> m_slots;
-    size_t m_nextSlot = 0;
+    std::array<Slot, 4> m_slots;  ///< 空間索引のスロット。
+    size_t m_nextSlot = 0;  ///< 次に使うスロット。
 };
 
 /// @note 未設定・linear では境界変換と索引更新を省く。環境変数はプロセス内の初回呼び出しで確定する。

@@ -11,12 +11,12 @@
 namespace fbzz::renderer::prepared_skinning_detail {
 
 struct BufferWriteVersion {
-    std::atomic<uint64_t> value{0};
+    std::atomic<uint64_t> value{0};  ///< バッファの書き込みバージョン。
 };
 struct ResourceOwner {
-    uint64_t instance = 0;
+    uint64_t instance = 0;  ///< 資源管理インスタンスの識別子。
     ResourceEpoch epoch; ///< 持ち主を作った時点の世代。
-    std::atomic<bool> alive{true};
+    std::atomic<bool> alive{true};  ///< 所有者が生きているか。
 };
 FBZZ_GRAPHICS_API std::shared_ptr<ResourceOwner> AcquireResourceOwner(const ResourceManager& resources);
 FBZZ_GRAPHICS_API void InvalidateResourceOwner(uint64_t instance);
@@ -30,9 +30,9 @@ public:
     virtual uint32_t OutputBytes(size_t row) const noexcept = 0;
     virtual uint32_t OutputSrv(size_t row) const noexcept = 0;
     virtual const void* DeviceIdentity() const noexcept = 0;
-    uint64_t instance = 0, frame = 0;
+    uint64_t instance = 0, frame = 0;  ///< 資源管理インスタンスの識別子とフレーム番号。
     ResourceEpoch epoch; ///< 作業を記録した時点の世代。
-    std::vector<PreparedSkinningWrite> writes;
+    std::vector<PreparedSkinningWrite> writes;  ///< バッチ内の書き込み記録。
 };
 
 struct TicketFactory {

@@ -37,7 +37,7 @@ struct VfxPassHandles {
     renderer::SizedRenderTarget* particleOverdrawRT   = nullptr; ///< 粒子の重なりの診断表示に使う描画ターゲットとその寸法への非所有参照。
     /// @note TAA の反応マスク。ParticleReactive パスが書き、TAA が t9 で読む。書いたフレームだけ valid。
     renderer::SizedRenderTarget* particleReactiveRT   = nullptr; ///< 粒子が時間方向の合成に与える影響の記録に使う描画ターゲットとその寸法への非所有参照。
-    bool                         particleReactiveValid = false;
+    bool                         particleReactiveValid = false;  ///< パーティクルのリアクティブマスクが有効か。
     renderer::ResourceHandle<renderer::ShaderTag>         particleShader; ///< 粒子の描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::PipelineStateTag>  particlePSO; ///< 粒子の描画に使うパイプライン状態のハンドル。
     renderer::ResourceHandle<renderer::PipelineStateTag>  particleAlphaPSO; ///< アルファ合成による粒子描画に使うパイプライン状態のハンドル。

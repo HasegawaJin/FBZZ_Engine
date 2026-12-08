@@ -56,6 +56,7 @@ private:
         uint32_t generation; ///< ハンドルの世代。
         int slot; ///< 描画先の添字。テクスチャでは 0。
         bool target; ///< 描画先のハンドルなら true。
+        /// @brief 全項目が等しいかを比較する。
         bool operator==(const TextureKey&) const = default;
     };
     struct TextureKeyHash {

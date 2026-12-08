@@ -21,12 +21,16 @@ struct RenderViewData : MeshViewInputs, LightingRenderInputs, EffectRenderInputs
 /// @note GPU ハンドルは通常借用。変形済み頂点やベイク照度を保持する入力は資源の所有者を別に保持する。
 struct RenderInputs : MeshRenderInputs {
     RenderInputs() = default;
+    /// @brief コピーを作る。
+    /// @param[in] other コピー元。
     RenderInputs(const RenderInputs& other)
         : MeshRenderInputs(other), snapshotSerial(other.snapshotSerial), sceneGeneration(other.sceneGeneration),
           frameStamp(other.frameStamp), m_view(other.m_view ? std::make_shared<RenderViewData>(*other.m_view) : nullptr)
     {
     }
     RenderInputs(RenderInputs&&) noexcept = default;
+    /// @brief コピー代入する。
+    /// @param[in] other コピー元。
     RenderInputs& operator=(const RenderInputs& other)
     {
         if (this != &other) {

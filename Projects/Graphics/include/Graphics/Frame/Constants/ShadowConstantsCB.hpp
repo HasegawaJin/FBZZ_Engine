@@ -41,18 +41,18 @@ struct ShadowConstantsCB {
 
     /// @note 雲シャドウ (Phase C)
     float         cloudShadowStrength; ///< 0=無効
-    float         cloudShadowCoverage;
-    float         cloudShadowScale;
-    float         cloudShadowSpeed;
+    float         cloudShadowCoverage;  ///< 雲の被覆率。
+    float         cloudShadowScale;  ///< 雲パターンの空間スケール。
+    float         cloudShadowSpeed;  ///< 雲パターンが流れる速さ。
 
-    float         cloudShadowTime;
-    float         cloudShadowWindX;
-    float         cloudShadowWindZ;
+    float         cloudShadowTime;  ///< 雲パターンを動かす時刻 [s]。
+    float         cloudShadowWindX;  ///< 雲パターンの風向き X 成分。
+    float         cloudShadowWindZ;  ///< 雲パターンの風向き Z 成分。
     float         _shadowPad0 = 0.0f; ///< HLSL 側の定数配置に合わせて確保する予約領域。
     /// @note CSM の選択はライト空間の重なりでなく、このビューの前方距離で行う。
     math::Vector4 cascadeSplitFar;
-    math::Vector4 shadowCameraPosition;
-    math::Vector4 shadowCameraForward;
+    math::Vector4 shadowCameraPosition;  ///< カスケード選択に使うカメラのワールド位置 (xyz)。
+    math::Vector4 shadowCameraForward;  ///< カスケード選択に使うカメラの前方向 (xyz)。
 };
 static_assert(sizeof(ShadowConstantsCB) == 512,
     "ShadowConstantsCB must match ShadowConstants in Common/ShadowConstants.hlsli (512 bytes)");
@@ -80,7 +80,7 @@ struct ShadowCascade {
     float         biasNDC = 0.0f; ///< 投影後の深度に加えるバイアス（NDC 単位）。
     /// @note このカスケードの 1 テクセルが覆うワールド距離 [m]。caster の極小カリングに使う。
     float         texelWorldSize = 0.0f;
-    float         splitFar = 0.0f;
+    float         splitFar = 0.0f;  ///< このカスケードが担当する範囲の遠端 (カメラ前方距離 [m])。
 };
 
 }

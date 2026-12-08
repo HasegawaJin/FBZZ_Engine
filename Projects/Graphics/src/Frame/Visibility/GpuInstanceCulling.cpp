@@ -107,17 +107,17 @@ IndexedArguments MakeEmptyDrawArguments(const DrawCall& call)
 } // namespace
 
 struct GpuInstanceCulling::State {
-    ResourceHandle<ShaderTag> shader;
-    ResourceHandle<ShaderTag> deformedShader;
-    ResourceHandle<ShaderTag> queuedShader;
-    DynamicStructuredBufferPool deformedInputs{64};
-    DynamicStructuredBufferPool queuedBounds{64};
-    DynamicStructuredBufferPool queuedInputs{64};
-    DynamicRWStructuredBufferPool deformedOutputs{64};
-    DynamicStructuredBufferPool inputs{64};
-    DynamicStructuredBufferPool views{1};
-    DynamicRWStructuredBufferPool outputs{64};
-    DynamicRWStructuredBufferPool arguments{1};
+    ResourceHandle<ShaderTag> shader;  ///< 静的インスタンス用のカリングシェーダー。
+    ResourceHandle<ShaderTag> deformedShader;  ///< 変形メッシュ用のカリングシェーダー。
+    ResourceHandle<ShaderTag> queuedShader;  ///< キュー提出用のカリングシェーダー。
+    DynamicStructuredBufferPool deformedInputs{64};  ///< 変形インスタンスの入力バッファプール。
+    DynamicStructuredBufferPool queuedBounds{64};  ///< キュー提出用の境界バッファプール。
+    DynamicStructuredBufferPool queuedInputs{64};  ///< キュー提出用の入力バッファプール。
+    DynamicRWStructuredBufferPool deformedOutputs{64};  ///< 変形インスタンスの出力バッファプール。
+    DynamicStructuredBufferPool inputs{64};  ///< インスタンス入力のバッファプール。
+    DynamicStructuredBufferPool views{1};  ///< ビュー入力のバッファプール。
+    DynamicRWStructuredBufferPool outputs{64};  ///< 詰め直したインスタンスの出力バッファプール。
+    DynamicRWStructuredBufferPool arguments{1};  ///< 間接引数のバッファプール。
 
     /// @brief 持ち主の ReleaseResources から呼ぶ。プールの GPU バッファを返し、シェーダーの控えを空にする。
     void ReleaseAll(ResourceManager& resources)

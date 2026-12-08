@@ -49,9 +49,9 @@ public:
         friend class RenderThread;
         SubmissionReservation(RenderThread& owner, uint64_t serial, std::unique_lock<std::mutex> lock)
             : m_owner(&owner), m_serial(serial), m_lock(std::move(lock)) {}
-        RenderThread* m_owner = nullptr;
-        uint64_t m_serial = 0;
-        std::unique_lock<std::mutex> m_lock;
+        RenderThread* m_owner = nullptr;  ///< ロックを取得した RenderThread。
+        uint64_t m_serial = 0;  ///< ロックを取得した時点の通し番号。
+        std::unique_lock<std::mutex> m_lock;  ///< スレッドの状態を保護するロック。
     };
 
     /// @return ミューテックスまたはスロットが使用中、停止処理中、ワーカー側からの呼び出し、または連番が増加していなければ無効な予約。
@@ -98,18 +98,18 @@ private:
     [[nodiscard]] FBZZ_GRAPHICS_API bool CalledFromWorker() const;
     FBZZ_GRAPHICS_API void Wait(std::unique_lock<std::mutex>& lock, const std::function<bool()>& ready);
 
-    std::mutex m_mutex;
-    std::condition_variable m_wakeup;
-    std::condition_variable m_completed;
-    std::unique_ptr<IRenderFrame> m_frame;
-    profiler::frame_timeline::Context m_frameTimeline;
-    uint64_t m_submittedSerial = 0;
-    uint64_t m_completedSerial = 0;
-    bool m_busy = false;
-    bool m_stopping = false;
+    std::mutex m_mutex;  ///< 共有状態を保護するミューテックス。
+    std::condition_variable m_wakeup;  ///< ワーカーを起こす条件変数。
+    std::condition_variable m_completed;  ///< フレームの完了を知らせる条件変数。
+    std::unique_ptr<IRenderFrame> m_frame;  ///< 実行待ちのフレーム。
+    profiler::frame_timeline::Context m_frameTimeline;  ///< フレームのタイムライン計測の文脈。
+    uint64_t m_submittedSerial = 0;  ///< 提出済みのフレームの通し番号。
+    uint64_t m_completedSerial = 0;  ///< 完了済みのフレームの通し番号。
+    bool m_busy = false;  ///< ワーカーがフレームを処理中か。
+    bool m_stopping = false;  ///< 停止を要求したか。
     void (*m_waitPump)() = nullptr;
-    std::jthread m_thread;
-    const std::thread::id m_workerId;
+    std::jthread m_thread;  ///< 描画ワーカースレッド。
+    const std::thread::id m_workerId;  ///< ワーカースレッドの識別子。
 };
 
 } // namespace fbzz::renderer

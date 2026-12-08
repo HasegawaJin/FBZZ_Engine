@@ -2,7 +2,7 @@
 /// @brief   水中アトラスと水面境界のシェーダー資源の準備 (PrepareWaterMediumResources) と準備完了の判定。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note 以前は WaterRenderPass.hpp にまとめて宣言していた。名前と中身を合わせるために分けた。
+/// @note 水面パスごとに 1 ヘッダーへ分け、ファイル名と中身を一致させる。
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>

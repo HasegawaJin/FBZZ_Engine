@@ -34,8 +34,8 @@ constexpr uint32_t kTerrainVertexStride = 44;
 static_assert(sizeof(std::array<uint32_t, 3>) == 12);
 
 struct WorkingMeshlet {
-    std::vector<uint32_t> vertices;
-    std::vector<std::array<uint32_t, 3>> primitives;
+    std::vector<uint32_t> vertices;  ///< meshlet が参照する頂点番号。
+    std::vector<std::array<uint32_t, 3>> primitives;  ///< meshlet の三角形 (meshlet 内の頂点番号の組)。
     std::array<float, 3> boundsMin{
         (std::numeric_limits<float>::max)(),
         (std::numeric_limits<float>::max)(),

@@ -94,27 +94,27 @@ private:
     FBZZ_GRAPHICS_API bool UploadRegionInternal(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
                               const void* pixels, uint32_t srcRowPitch,
                               D3D12_RESOURCE_STATES currentState);
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
-    DX12StateTracker* m_tracker = nullptr;
-    DX12Context* m_context = nullptr;
-    uint32_t m_descriptorIncrement = 0;
-    bool m_hasUav = false;
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のテクスチャ資源。
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;  ///< SRV 用ディスクリプタヒープ。
+    DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
+    DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
+    uint32_t m_descriptorIncrement = 0;  ///< 記述子 1 個あたりのバイト数。
+    bool m_hasUav = false;  ///< UAV を持つか。
     /// @note InitDynamic で作られたときだけ true。UpdateRegion はこれを見て可否を判断する。
     bool m_isDynamic = false;
-    bool m_isCube = false;
-    uint32_t m_bytesPerPixel = 0;
-    DXGI_FORMAT m_format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    uint32_t m_width = 0;
+    bool m_isCube = false;  ///< キューブマップか。
+    uint32_t m_bytesPerPixel = 0;  ///< 1 ピクセルのバイト数。
+    DXGI_FORMAT m_format = DXGI_FORMAT_R8G8B8A8_UNORM;  ///< テクスチャのフォーマット。
+    uint32_t m_width = 0;  ///< 幅 [px]。
     /// @note SRV が見せるミップ段数。ファイルから読んだ DDS だけが 1 を超える。
     uint32_t m_mipLevels = 1;
-    uint32_t m_height = 0;
+    uint32_t m_height = 0;  ///< 高さ [px]。
     /// @note 3D テクスチャの奥行き。2D では 1 のまま。
     uint32_t m_depth = 1;
-    uint64_t m_contentVersion = 0;
+    uint64_t m_contentVersion = 0;  ///< 内容を更新するたびに増えるバージョン。
     /// @note 永続 bindless 枠。GetBindlessIndex() の初回呼び出しで確保するため mutable。
     mutable uint32_t m_bindlessIndex = INVALID_BINDLESS_INDEX;
-    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;
+    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (UAV)。初回参照で確保するため mutable。
 };
 
 } // namespace fbzz::renderer

@@ -51,6 +51,7 @@ struct TerrainPatchGridLocation {
     int32_t z = 0; ///< 格子上のパッチの Z 添字。
     uint32_t columns = 0; ///< パッチの X 方向サンプル数。
     uint32_t rows = 0; ///< パッチの Z 方向サンプル数。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const TerrainPatchGridLocation&) const = default;
 };
 

@@ -38,8 +38,8 @@ std::string_view TerrainRenderPass::Name() const
 void TerrainRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
     // 影と Cookie の束縛は GBuffer / Forward で分岐していない (Execute の t13 / t28 / t31)。
-    // 以前は Deferred のときだけ申告から抜けていて、依存辺が張られないまま
-    // «同じ GBuffer を書く DeferredGBuffer が先に走るから» という偶然で順序が保たれていた。
+        // Deferred でも申告から抜けないのは、依存辺が張られないと
+        // «同じ GBuffer を書く DeferredGBuffer が先に走るから» という偶然でしか順序が保たれないため。
     builder.Read(resname::SHADOW_MAP).Read(resname::PUNCTUAL_SHADOW_MAP).Read(resname::LIGHT_COOKIE_ATLAS);
 
     // GBuffer へ書けば DeferredLighting/GTAO/SSAO/SSR/ContactShadows に地形が含まれる。

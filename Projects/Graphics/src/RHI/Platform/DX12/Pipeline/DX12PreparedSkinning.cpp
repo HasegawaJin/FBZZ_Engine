@@ -31,45 +31,45 @@ size_t Align256(size_t bytes) { return (bytes + 255u) & ~size_t{255}; }
 
 /// @note 分割 list の途中 fence ではなく、physical frame の最後の提出だけが値を確定する。
 struct FrameRetirement {
-    std::atomic<uint64_t> actualFence{0};
+    std::atomic<uint64_t> actualFence{0};  ///< physical frame の最後の提出で確定した fence 値。
 };
 
 struct OutputLease {
-    ResourceHandle<BufferTag> handle;
-    ComPtr<ID3D12Resource> resource;
-    std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> version;
-    std::shared_ptr<prepared_skinning_detail::ResourceOwner> owner;
-    uint32_t bytes = 0, srv = INVALID_BINDLESS_INDEX;
+    ResourceHandle<BufferTag> handle;  ///< 出力バッファのハンドル。
+    ComPtr<ID3D12Resource> resource;  ///< 出力バッファの D3D12 資源。
+    std::shared_ptr<prepared_skinning_detail::BufferWriteVersion> version;  ///< 書き込みバージョンの共有状態。
+    std::shared_ptr<prepared_skinning_detail::ResourceOwner> owner;  ///< 資源の所有者。寿命を保つために共有する。
+    uint32_t bytes = 0, srv = INVALID_BINDLESS_INDEX;  ///< 出力のバイト数と SRV の bindless 番号。
 };
 
 /// @note Native 入力の完全一致世代だけを所有する。出力や GPU 成功状態は保持しない。
 struct SourceSnapshot {
-    ResourceHandle<BufferTag> source;
-    uint64_t resourceInstance = 0, contentVersion = 0;
-    ResourceEpoch resourceEpoch;
-    uint32_t vertexCount = 0, largestBone = 0;
-    std::vector<uint8_t> bytes;
+    ResourceHandle<BufferTag> source;  ///< 元頂点バッファのハンドル。
+    uint64_t resourceInstance = 0, contentVersion = 0;  ///< 資源インスタンスと内容バージョン。
+    ResourceEpoch resourceEpoch;  ///< 複製時点の資源世代。
+    uint32_t vertexCount = 0, largestBone = 0;  ///< 頂点数と最大のボーン番号。
+    std::vector<uint8_t> bytes;  ///< 複製した元頂点のバイト列。
 };
 
 struct PreparedSlot {
-    std::atomic<bool> leased{false};
-    std::atomic<uint32_t> submitted{0};
-    uint64_t fenceValue = 0, nextFenceValue = 1;
-    std::shared_ptr<prepared_skinning_detail::ResourceOwner> owner;
-    std::shared_ptr<FrameRetirement> frameRetirement;
-    ComPtr<ID3D12CommandAllocator> allocator;
-    ComPtr<ID3D12GraphicsCommandList> commands;
-    ComPtr<ID3D12Fence> fence;
-    ComPtr<ID3D12Resource> upload;
-    ComPtr<ID3D12DescriptorHeap> descriptors;
-    ComPtr<ID3D12PipelineState> pipeline;
-    ComPtr<ID3D12RootSignature> root;
-    size_t uploadCapacity = 0;
-    std::array<SourceSnapshot, 4> sourceSnapshots;
-    size_t nextSourceSnapshot = 0;
-    uint32_t descriptorCapacity = 0;
-    std::vector<OutputLease> outputs;
-    std::vector<PreparedSkinningWrite> writes;
+    std::atomic<bool> leased{false};  ///< スロットを呼び出し側へ貸し出し中か。
+    std::atomic<uint32_t> submitted{0};  ///< 提出済みの回数。
+    uint64_t fenceValue = 0, nextFenceValue = 1;  ///< 待つ対象の fence 値と、次に使う fence 値。
+    std::shared_ptr<prepared_skinning_detail::ResourceOwner> owner;  ///< 資源の所有者。実行が終わるまで資源の寿命を保つ。
+    std::shared_ptr<FrameRetirement> frameRetirement;  ///< フレーム終了時の fence 値を共有する印。
+    ComPtr<ID3D12CommandAllocator> allocator;  ///< コマンドアロケーター。
+    ComPtr<ID3D12GraphicsCommandList> commands;  ///< スキニングを記録するコマンドリスト。
+    ComPtr<ID3D12Fence> fence;  ///< 完了を待つフェンス。
+    ComPtr<ID3D12Resource> upload;  ///< ボーンパレットなどのアップロード資源。
+    ComPtr<ID3D12DescriptorHeap> descriptors;  ///< スキニング用のディスクリプタヒープ。
+    ComPtr<ID3D12PipelineState> pipeline;  ///< スキニングのコンピュート PSO。
+    ComPtr<ID3D12RootSignature> root;  ///< スキニングのルートシグネチャ。
+    size_t uploadCapacity = 0;  ///< upload の容量 [byte]。
+    std::array<SourceSnapshot, 4> sourceSnapshots;  ///< 元頂点の複製を保持する枠。
+    size_t nextSourceSnapshot = 0;  ///< 次に使う sourceSnapshots の位置。
+    uint32_t descriptorCapacity = 0;  ///< descriptors の容量 (ディスクリプタ数)。
+    std::vector<OutputLease> outputs;  ///< このスロットが書き込む出力バッファ。
+    std::vector<PreparedSkinningWrite> writes;  ///< このスロットの書き込み結果の記録。
 };
 
 bool CreateUpload(ID3D12Device* device, size_t bytes, ComPtr<ID3D12Resource>& resource)
@@ -112,16 +112,16 @@ public:
             marker = std::make_shared<FrameRetirement>();
         }
     }
-    std::atomic<bool> alive{true};
-    ComPtr<ID3D12Device> device;
-    ComPtr<ID3D12CommandQueue> queue;
-    ComPtr<ID3D12CommandQueue> computeQueue;
-    ComPtr<ID3D12Fence> frameFence;
-    ComPtr<ID3D12DescriptorHeap> heap;
-    std::array<PreparedSlot, MAX_SLOTS> slots;
-    std::array<std::shared_ptr<FrameRetirement>, MAX_SLOTS + 1> frameMarkers;
-    std::atomic<std::shared_ptr<FrameRetirement>> currentFrame;
-    std::atomic<bool> frameOpen{false};
+    std::atomic<bool> alive{true};  ///< プールが稼働中か。停止後は新しい作業を受け付けない。
+    ComPtr<ID3D12Device> device;  ///< D3D12 デバイス。
+    ComPtr<ID3D12CommandQueue> queue;  ///< 直接キュー。
+    ComPtr<ID3D12CommandQueue> computeQueue;  ///< コンピュートキュー。
+    ComPtr<ID3D12Fence> frameFence;  ///< フレーム終了を知らせるフェンス。
+    ComPtr<ID3D12DescriptorHeap> heap;  ///< ディスクリプタヒープ。
+    std::array<PreparedSlot, MAX_SLOTS> slots;  ///< 貸し出し用のスロット。
+    std::array<std::shared_ptr<FrameRetirement>, MAX_SLOTS + 1> frameMarkers;  ///< フレームの終了印。スロットごとに 1 つ多く持つ。
+    std::atomic<std::shared_ptr<FrameRetirement>> currentFrame;  ///< 現在のフレームの終了印。
+    std::atomic<bool> frameOpen{false};  ///< フレームが開いているか。
 };
 
 namespace {
@@ -214,8 +214,8 @@ public:
     const void* DeviceIdentity() const noexcept override { return m_pool->device.Get(); }
 
 private:
-    std::shared_ptr<DX12PreparedSkinningPool> m_pool;
-    size_t m_index;
+    std::shared_ptr<DX12PreparedSkinningPool> m_pool;  ///< 所属するプール。
+    size_t m_index;  ///< プール内のスロット番号。
 };
 } // namespace
 
@@ -331,11 +331,11 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
     }
     auto& slot = pool->slots[index];
     struct SourceLayout {
-        ResourceHandle<BufferTag> handle;
-        uint64_t version = 0;
-        uint32_t count = 0, largestBone = 0;
-        size_t offset = 0;
-        bool copied = false;
+        ResourceHandle<BufferTag> handle;  ///< 元頂点バッファのハンドル。
+        uint64_t version = 0;  ///< 元頂点の内容バージョン。
+        uint32_t count = 0, largestBone = 0;  ///< 頂点数と最大のボーン番号。
+        size_t offset = 0;  ///< アップロード資源内の書き込み位置 [byte]。
+        bool copied = false;  ///< アップロード資源へコピー済みか。
     };
     std::array<SourceLayout, 256> sources{};
     std::array<size_t, 256> requestSources{};
@@ -403,8 +403,8 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
         return {};
     }
     struct RecordingGuard {
-        ID3D12GraphicsCommandList* commands;
-        bool closed = false;
+        ID3D12GraphicsCommandList* commands;  ///< 記録中のコマンドリスト。
+        bool closed = false;  ///< コマンドリストを Close 済みか。
         ~RecordingGuard()
         {
             if (!closed) {

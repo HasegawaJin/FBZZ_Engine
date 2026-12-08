@@ -33,8 +33,8 @@ namespace fbzz::renderer {
 namespace {
 
 struct StoredState {
-    RenderDebugOverlay::Snapshot snap;
-    bool enabled = false;
+    RenderDebugOverlay::Snapshot snap;  ///< 最新の統計スナップショット。
+    bool enabled = false;  ///< オーバーレイを表示するか。
 };
 StoredState s_state;
 
@@ -93,8 +93,8 @@ void RenderDebugOverlay::Draw(IImGuiRenderer& imguiRenderer, ResourceManager& re
     // ループを 2 回回すと SRV が交互に切り替わり表示がちらつく。
     // 1 回だけ呼んで ImTextureID をキャッシュしてから ImGui に渡す。
     struct ResolvedSlot {
-        const char* label;
-        ImTextureID texID = 0;
+        const char* label;  ///< 表示ラベル。
+        ImTextureID texID = 0;  ///< ImGui のテクスチャ ID。
     };
     ResolvedSlot resolved[3];
     int validSlotCount = 0;

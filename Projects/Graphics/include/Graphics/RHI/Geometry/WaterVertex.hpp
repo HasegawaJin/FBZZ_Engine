@@ -12,8 +12,8 @@ namespace fbzz::renderer {
 
 /// @note WaterVertex — Assets/Shaders/Water/Water.hlsl の WaterVSInput と一致する頂点。
 struct WaterVertex {
-    math::Vector3 position;
-    math::Vector2 uv;
+    math::Vector3 position;  ///< 頂点位置 (ローカル空間 [m])。
+    math::Vector2 uv;  ///< テクスチャ座標。
     /// @note x=スプラインの水深 [m]、yz=ワールド XZ 流速 [m/s]、w=スプライン頂点なら 1。
     math::Vector4 splineData{};
     /// @note 三角形のプロファイル添字 3 個を詰めた値を 2 組と、頂点番号に 1 を足した値、供給元の重みを保持する。

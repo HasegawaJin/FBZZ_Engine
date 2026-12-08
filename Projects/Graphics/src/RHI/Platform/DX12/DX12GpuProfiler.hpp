@@ -68,7 +68,7 @@ public:
     [[nodiscard]] uint64_t GetPhysicalFrameSerial() const { return m_physicalFrameSerial; }
 
 private:
-    static constexpr uint32_t MAX_PASSES = GpuProfilerLedger::MAX_PASSES;
+    static constexpr uint32_t MAX_PASSES = GpuProfilerLedger::MAX_PASSES;  ///< 1 フレームで記録できるパスの上限。
     /// @brief 記録した GPU タイムスタンプを、フレームの最終提出で読み戻せるようにする。
     void ResolveFrameTimestamps();
     bool CreateQueryResources();

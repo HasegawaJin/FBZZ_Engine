@@ -19,6 +19,7 @@ struct SolidDielectricSettings {
     math::Vector3 attenuationColor{1, 1, 1}; ///< 基準距離を通過した光のシーン線形 RGB 透過率。
     float attenuationDistance = 1; ///< `attenuationColor` の透過率になる媒質内の距離 [m]。
     bool thinWalled = false; ///< 内側の体積を持たない薄板として境界を評価するか。
+    /// @brief 全項目が等しいかを比較する。
     [[nodiscard]] FBZZ_GRAPHICS_API bool operator==(const SolidDielectricSettings& other) const;
 };
 

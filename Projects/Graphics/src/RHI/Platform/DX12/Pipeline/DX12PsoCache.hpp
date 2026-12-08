@@ -80,15 +80,15 @@ private:
     struct Key {
         /// @note 資源の再作成後はシェーダーのアドレスが再利用され得るため、バイトコードの世代で識別する。
         uint64_t shaderIdentity = 0;
-        RasterizerMode rasterizer{};
-        BlendMode blend{};
-        DepthMode depth{};
-        PrimitiveTopology topology{};
-        DXGI_FORMAT renderTargetFormat{};
-        uint32_t renderTargetCount = 0;
-        bool reversedZ = false;
-        int32_t depthBias = 0;
-        float depthBiasSlope = 0.0f;
+        RasterizerMode rasterizer{};  ///< ラスタライザー設定。
+        BlendMode blend{};  ///< ブレンド設定。
+        DepthMode depth{};  ///< 深度設定。
+        PrimitiveTopology topology{};  ///< プリミティブのトポロジー。
+        DXGI_FORMAT renderTargetFormat{};  ///< レンダーターゲットのフォーマット。
+        uint32_t renderTargetCount = 0;  ///< レンダーターゲットの数。
+        bool reversedZ = false;  ///< 反転 Z を使うか。
+        int32_t depthBias = 0;  ///< 深度バイアス。
+        float depthBiasSlope = 0.0f;  ///< 傾きに対する深度バイアス。
         bool withStencil = false; ///< 束縛先の DSV が S8 を持つか。
         StencilMode stencil = StencilMode::OFF; ///< この描画で使うステンシル演算。
         bool operator==(const Key&) const = default;
@@ -114,16 +114,16 @@ private:
     /// @note bindless 非対応機では CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED を落とす。
     /// @note       非対応機で立てるとシリアライズが E_INVALIDARG で失敗し、起動できなくなる。
     FBZZ_GRAPHICS_API D3D12_ROOT_SIGNATURE_FLAGS BaseRootSignatureFlags() const;
-    Microsoft::WRL::ComPtr<ID3D12Device> m_device;
-    bool m_bindlessEnabled = false;
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_computeRootSignature;
-    Microsoft::WRL::ComPtr<ID3D12CommandSignature> m_indexedInstanceOffsetCommandSignature;
+    Microsoft::WRL::ComPtr<ID3D12Device> m_device;  ///< 所有する D3D12 デバイスへの参照。
+    bool m_bindlessEnabled = false;  ///< bindless 描画が使えるか。
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature;  ///< 描画用ルートシグネチャ。
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> m_computeRootSignature;  ///< コンピュート用ルートシグネチャ。
+    Microsoft::WRL::ComPtr<ID3D12CommandSignature> m_indexedInstanceOffsetCommandSignature;  ///< インスタンスオフセット付き間接描画のコマンドシグネチャ。
     PipelineBook m_graphicsBook; ///< 通常の Graphics PSO の台帳。
     PipelineBook m_meshBook; ///< メッシュシェーダー PSO の台帳。
     std::string m_diagnosticPassName; ///< 旧経路の作成を数えるパス名。描画スレッドで設定する。
     mutable std::map<std::string, uint32_t> m_lateBuildMerged; ///< GetLateBuildsByPass が返す、2 つの台帳を合算した表。
-    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> m_computeCache;
+    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID3D12PipelineState>> m_computeCache;  ///< シェーダー識別子からコンピュート PSO へのキャッシュ。
 };
 
 } // namespace fbzz::renderer

@@ -2,7 +2,7 @@
 /// @brief   ビューのパス計測と描画統計をデバッグ表示 (RenderDebugOverlay) へ公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note 以前は RenderDebugOverlay::PublishView だった。RHI の表示部が Features の描画状態を知らないよう、公開側をここへ分けた。
+/// @note RHI の表示部が Features の描画状態を知らないよう、公開側をこのヘッダーへ分けている。
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/RHI/IGpuProfiler.hpp>

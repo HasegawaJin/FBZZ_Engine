@@ -179,10 +179,10 @@ public:
 
 private:
     struct Bucket {
-        uint32_t capacity = 0;
-        uint32_t stride = 0;
-        size_t next = 0;
-        std::array<std::vector<ResourceHandle<StructuredBufferTag>>, kFramesInFlight> lanes;
+        uint32_t capacity = 0;  ///< バケットの容量 (要素数)。
+        uint32_t stride = 0;  ///< 要素のバイト数。
+        size_t next = 0;  ///< 次に使うバッファの位置。
+        std::array<std::vector<ResourceHandle<StructuredBufferTag>>, kFramesInFlight> lanes;  ///< フレームインフライトごとのバッファの列。
     };
 
     void ResetForResources(ResourceManager& resources)
@@ -207,19 +207,19 @@ private:
         return m_buckets.back();
     }
 
-    std::vector<Bucket> m_buckets;
-    uint64_t m_frame = std::numeric_limits<uint64_t>::max();
-    size_t m_lane = 0;
+    std::vector<Bucket> m_buckets;  ///< サイズ別のバケット。
+    uint64_t m_frame = std::numeric_limits<uint64_t>::max();  ///< 最後に使ったフレーム。
+    size_t m_lane = 0;  ///< 現在のレーン。
 };
 
 } // namespace
 
 struct GpuGeometrySelection::State {
-    DynamicStructuredBufferPool candidateInputs{1};
-    DynamicStructuredBufferPool viewInputs{1};
-    WritableStructuredBufferPool decisions;
-    WritableStructuredBufferPool arguments;
-    ResourceHandle<ShaderTag> computeShader{};
+    DynamicStructuredBufferPool candidateInputs{1};  ///< 候補入力の動的バッファプール。
+    DynamicStructuredBufferPool viewInputs{1};  ///< ビュー入力の動的バッファプール。
+    WritableStructuredBufferPool decisions;  ///< 選択結果のバッファプール。
+    WritableStructuredBufferPool arguments;  ///< 間接引数のバッファプール。
+    ResourceHandle<ShaderTag> computeShader{};  ///< 選択用のコンピュートシェーダー。
 
     /// @brief 持ち主の ReleaseResources から呼ぶ。プールの GPU バッファを返し、シェーダーの控えを空にする。
     void ReleaseAll(ResourceManager& resources)

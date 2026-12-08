@@ -18,14 +18,14 @@ struct WorldBounds {
 };
 
 struct RenderCullingView {
-    math::Vector3 position{};
-    math::Vector3 forward{ 0.0f, 0.0f, 1.0f };
+    math::Vector3 position{};  ///< カメラのワールド位置。
+    math::Vector3 forward{ 0.0f, 0.0f, 1.0f };  ///< カメラの前方向 (ワールド空間)。
     /// @note 非所有。判定中は有効であること。nullptr は視錐台判定なし。
     const math::Frustum* frustum = nullptr;
-    float projectionScaleY = 0.0f;
-    float smallObjectScreenHeight = 0.0f;
-    bool distanceSpherical = true;
-    bool orthographic = false;
+    float projectionScaleY = 0.0f;  ///< 射影行列がビュー空間の Y に掛ける係数の絶対値。0 なら小物カリングは行わない。
+    float smallObjectScreenHeight = 0.0f;  ///< 球の画面上の大きさ (半径 × projectionScaleY / 距離) がこの値未満なら小物としてカリングする。0 で無効。
+    bool distanceSpherical = true;  ///< 距離判定を球面距離で行うか (false なら前方距離)。
+    bool orthographic = false;  ///< 正射影カメラか。
 };
 
 struct RenderCullingItem {

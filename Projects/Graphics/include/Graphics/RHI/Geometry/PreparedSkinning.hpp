@@ -30,18 +30,18 @@ struct TicketFactory;
 /// @note source は元の SkinnedVertex バッファ。output は空を渡し、内部 pool の専用 Vertex 出力を取得する。
 /// @note sourceVersion は native 内容版であり、CPU 転送要求の受理版ではない。
 struct CapturedSkinningRequest {
-    ResourceHandle<BufferTag> sourceVertices;
-    ResourceHandle<BufferTag> outputVertices;
-    uint64_t sourceVersion = 0;
-    uint32_t vertexCount = 0, boneOffset = 0, boneCount = 0;
+    ResourceHandle<BufferTag> sourceVertices;  ///< スキニング前の頂点バッファ。
+    ResourceHandle<BufferTag> outputVertices;  ///< スキニング後の頂点の出力先。
+    uint64_t sourceVersion = 0;  ///< 元頂点の版番号。
+    uint32_t vertexCount = 0, boneOffset = 0, boneCount = 0;  ///< 頂点数・ボーンオフセット・ボーン数。
 };
 
 /// @note recorded は専用 DIRECT 列を投入したことを示す。GPU fence 完了を示さない。
 struct PreparedSkinningWrite {
-    ResourceHandle<BufferTag> output;
-    uint64_t previousVersion = 0, resultingVersion = 0;
-    bool recorded = false;
-    uint32_t vertexCount = 0;
+    ResourceHandle<BufferTag> output;  ///< 書き込んだ出力バッファ。
+    uint64_t previousVersion = 0, resultingVersion = 0;  ///< 書き込み前と書き込み後のバージョン。
+    bool recorded = false;  ///< 書き込みを記録できたか。
+    uint32_t vertexCount = 0;  ///< 処理した頂点数。
 };
 
 /// @note 元 pose/source/PSO/descriptor/output/allocator の寿命を持ち、Scene や Component を借用しない。
@@ -63,7 +63,7 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API uint64_t ResourceFrame() const noexcept;
 private:
     friend struct prepared_skinning_detail::TicketFactory;
-    std::unique_ptr<prepared_skinning_detail::NativeWork> m_native;
+    std::unique_ptr<prepared_skinning_detail::NativeWork> m_native;  ///< バックエンド固有の実行内容。
 };
 
 /// @note 通常の同期準備境界。失敗・未知 backend・上限超過は空を返し、呼出し元は元の全処理へ戻す。

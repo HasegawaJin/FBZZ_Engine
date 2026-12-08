@@ -82,17 +82,17 @@ public:
     FBZZ_GRAPHICS_API ResourceHandle<StructuredBufferTag> CreateRWStructured(const void* data, uint32_t elementCount,
                                                                              uint32_t stride,
                                                                              Where where = Where::current());
-    /// @return Null on unsupported hardware or invalid geometry; creation does not record GPU work.
+    /// @return 未対応ハードウェアまたは不正なジオメトリなら null。作成では GPU 作業を記録しない。
     FBZZ_GRAPHICS_API ResourceHandle<AccelerationStructureTag> CreateAccelerationStructure(
         const AccelerationStructureDesc& desc, Where where = Where::current());
     /// @}
 
     /// @name 状態とメタデータの読み取り
     /// @{
-    /// @brief Resolves adjacent native buffer reads after a single CPU-frame drain.
-    /// @pre Both spans have the same size and remain valid during wait-pump callbacks.
-    /// @note Invalid/stale handles receive empty states; an entirely invalid input does not wait.
-    /// @note Values belong to this read only; resource mutation or creation requires another read before reuse.
+    /// @brief CPU フレームを 1 回排出したあとに、隣り合うネイティブバッファの読み取りをまとめて解決する。
+    /// @pre 2 つの span は同じ大きさで、待機中のポンプのコールバックの間も有効であること。
+    /// @note 不正または古いハンドルには空の状態を返す。入力がすべて不正なら待機しない。
+    /// @note 値はこの読み取りだけのもの。資源の変更や作成のあとに再利用するには、もう一度読み取ること。
     FBZZ_GRAPHICS_API void GetStates(std::span<const ResourceHandle<BufferTag>> handles,
                                      std::span<BufferResourceState> out);
     /// @brief GPU や描画スレッドを待たずにバッファのメタデータを読む。
@@ -103,13 +103,13 @@ public:
     /// @note 添付した facade 上で、ネイティブのデータを読む前、または読みを置き換える証明の前に待つ。
     /// @param[in] nativeRead ネイティブのバッファを読む待ちか (計測の分類に使う)。
     FBZZ_GRAPHICS_API void SynchronizeAccess(bool nativeRead);
-    /// @brief Returns the manager-owned static meshlet geometry cache.
+    /// @brief Manager が所有する静的 meshlet ジオメトリのキャッシュを返す。
     [[nodiscard]] FBZZ_GRAPHICS_API MeshletGeometryCache& Meshlets();
     /// @}
 
     /// @name 更新と返却
     /// @{
-    /// @note The existing executor owns immutable bytes; no byte copy or new RHI operation is introduced.
+    /// @note 既存の実行側が不変のバイト列を所有する。バイトのコピーも新しい RHI 操作も増やさない。
     FBZZ_GRAPHICS_API void UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpdateBatch> batch);
     /// @brief 今のスレッドの更新が描画スレッドへ記録される (すぐは書かれない) か。描画スレッド外で true。
     [[nodiscard]] FBZZ_GRAPHICS_API bool DefersResourceUpdates() const;
@@ -126,9 +126,9 @@ public:
     /// @return 材質の転送の照合に使う、この Manager の renderer。転送の可否はこの参照で IsMaterialTransferProducer に問う。
     [[nodiscard]] FBZZ_GRAPHICS_API IRenderer& MaterialTransferRenderer() const noexcept;
     /// @return expectedFacade がこの Manager の renderer そのもので、かつ描画スレッド外なら true。
-    /// @note Called only after exact registered-facade proof; recheck the facade and producer for each Material upload.
+    /// @note 登録済みファサードの厳密な確認のあとにだけ呼ぶ。Material のアップロードごとに、ファサードと生産側を再確認すること。
     [[nodiscard]] FBZZ_GRAPHICS_API bool IsMaterialTransferProducer(const IRenderer* expectedFacade) const;
-    /// @note Each destination keeps its ordered update; the shared owner contains no GPU or manager reference.
+    /// @note 各転送先は順序つきの更新を保つ。共有する所有者は GPU も Manager も参照しない。
     /// @param[in] handle 書き込み先の定数バッファ。
     /// @param[in] payload 転送元のバイト列を共有で持つ不変データ。material_transfer_detail の内部型で、Material だけが作る。
     FBZZ_GRAPHICS_API void UpdateOwnedMaterialBytes(ResourceHandle<ConstantBufferTag> handle,
@@ -142,7 +142,7 @@ private:
     FBZZ_GRAPHICS_API void ReadStates(std::span<const ResourceHandle<BufferTag>> handles,
                                       std::span<BufferResourceState> out,
                                       buffer_state_detail::BufferStateReadScope* scope);
-    /// @note Re-resolves each generation between native getters because custom RHI getters can call back into resource mutation.
+    /// @note カスタム RHI のゲッターが資源の変更を呼び返しうるので、ネイティブのゲッターの間で世代ごとに引き直す。
     FBZZ_GRAPHICS_API void ReadNativeStates(std::span<const ResourceHandle<BufferTag>> handles,
                                             std::span<BufferResourceState> out);
     /// @brief 同期を挟まずにバッファの実体を引く。読み取りの境界を証明したスコープだけが呼ぶ。

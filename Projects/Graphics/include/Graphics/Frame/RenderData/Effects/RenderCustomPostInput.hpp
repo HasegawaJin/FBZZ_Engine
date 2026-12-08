@@ -9,11 +9,12 @@
 #include <vector>
 namespace fbzz::renderer {
 struct RenderCustomPostInput {
-    ResourceHandle<ShaderTag> shader;
-    ResourceHandle<ConstantBufferTag> paramsBuffer;
-    std::array<ResourceHandle<TextureTag>, 5> textures{};
-    std::vector<uint8_t> parameters;
-    BlendMode blendMode = BlendMode::OPAQUE_BLEND;
+    ResourceHandle<ShaderTag> shader;  ///< カスタム効果のシェーダー。
+    ResourceHandle<ConstantBufferTag> paramsBuffer;  ///< パラメーターの定数バッファ。
+    std::array<ResourceHandle<TextureTag>, 5> textures{};  ///< シェーダーへ渡すテクスチャ (最大 5 枚)。
+    std::vector<uint8_t> parameters;  ///< 定数バッファへ書くパラメーターのバイト列。
+    BlendMode blendMode = BlendMode::OPAQUE_BLEND;  ///< 出力の合成方法。
+    /// @brief シェーダーが設定されているかを返す。
     bool IsValid() const { return shader.IsValid(); }
 };
 }

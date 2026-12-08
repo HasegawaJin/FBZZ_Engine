@@ -37,16 +37,16 @@ enum class TerrainShadowCasterFilter { ALL, STATIC_ONLY, DYNAMIC_ONLY };
     const RenderPassContext& ctx, uint32_t mask);
 
 struct PreparedTerrainShadowSet {
-    ResourceHandle<ShaderTag> shader;
-    GpuGeometryDispatch dispatch;
-    size_t commandIndex = SIZE_MAX;
+    ResourceHandle<ShaderTag> shader;  ///< 影用のシェーダー。
+    GpuGeometryDispatch dispatch;  ///< GPU 選択の結果。
+    size_t commandIndex = SIZE_MAX;  ///< コマンドの番号。未設定は SIZE_MAX。
 };
 
 struct PreparedTerrainShadowBatch {
-    std::shared_ptr<const RenderInputs> scene;
+    std::shared_ptr<const RenderInputs> scene;  ///< 対象のシーン (共有する不変値)。
     ResourceEpoch resourceEpoch; ///< 準備時の ResourceManager の世代。
-    uint64_t resourceFrame = 0;
-    std::vector<PreparedTerrainShadowSet> sets;
+    uint64_t resourceFrame = 0;  ///< 資源のフレーム番号。
+    std::vector<PreparedTerrainShadowSet> sets;  ///< 準備した影の描画セット。
 };
 
 [[nodiscard]] PreparedTerrainShadowBatch PrepareTerrainShadowBatch(RenderPassContext& ctx,

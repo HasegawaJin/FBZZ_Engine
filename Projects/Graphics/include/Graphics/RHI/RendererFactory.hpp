@@ -30,8 +30,8 @@ class ResourceManager;
 /// @note       知る必要が出る。ペアで返すことで配線をファクトリ内部に閉じ込める。
 /// @note       生成失敗時は両ポインタが nullptr。
 struct RendererBundle {
-    std::unique_ptr<IRenderer>      renderer;
-    std::unique_ptr<IImGuiRenderer> imguiRenderer;
+    std::unique_ptr<IRenderer>      renderer;  ///< 生成したレンダラー。生成失敗時は nullptr。
+    std::unique_ptr<IImGuiRenderer> imguiRenderer;  ///< 同じデバイスに紐づけた ImGui バックエンド。生成失敗時は nullptr。
 };
 
 /// @brief 指定バックエンドの IRenderer を初期化し、同一デバイスへ紐づけた IImGuiRenderer を生成する。
@@ -46,24 +46,25 @@ FBZZ_GRAPHICS_API RendererBundle CreateRenderer(RendererBackend backend, void* h
 /// @see Docs/design/render-thread.md
 FBZZ_GRAPHICS_API RendererBundle EnableRenderThread(RendererBundle native);
 
-/// @brief Classifies one owned CPU-shadow Buffer/CB transfer for the exact renderer facade.
-/// @pre Construct the owned closure before this scope; its only call is RecordResourceUpdate with a moved closure.
-/// @pre The transfer touches no Scene data, frame-bound resource, mapped StructuredBuffer, or producer-read mutable native state.
-/// @note Only ResourceRegistry can classify its known transfer paths; public closures cannot create this scope.
-/// @note The first RecordResourceUpdate entry consumes the token before locks/allocations; nested calls are opaque.
+/// @brief 所有済みの CPU シャドウ Buffer/CB 転送 1 件を、対応するレンダラーのファサード向けに分類する。
+/// @pre 所有するクロージャーはこのスコープより前に作っておく。呼べるのは、クロージャーをムーブで渡す RecordResourceUpdate だけ。
+/// @pre 転送は Scene データ・フレームに束縛された資源・マップ済み StructuredBuffer・生産側が読む可変なネイティブ状態に触れないこと。
+/// @note 既知の転送経路を分類できるのは ResourceRegistry だけで、公開クロージャーからはこのスコープを作れない。
+/// @note 最初の RecordResourceUpdate がロックや確保より前にトークンを消費し、入れ子の呼び出しは分類しない。
 class CpuShadowTransferScope final {
 public:
+    /// @brief スコープを抜けて元の状態へ戻す。
     FBZZ_GRAPHICS_API ~CpuShadowTransferScope();
     CpuShadowTransferScope(const CpuShadowTransferScope&) = delete;
     CpuShadowTransferScope& operator=(const CpuShadowTransferScope&) = delete;
 private:
     friend class ResourceRegistry;
     FBZZ_GRAPHICS_API explicit CpuShadowTransferScope(IRenderer& renderer) noexcept;
-    IRenderer* m_previous;
+    IRenderer* m_previous;  ///< スコープに入る前の IRenderer。
 };
 
-/// @brief Attempts once to publish the whole pending known CPU-shadow transfer vector without waiting.
-/// @return False leaves pending commands, CPU-frame state and submission serial unchanged.
+/// @brief 保留中の既知の CPU シャドウ転送をまとめて、待たずに 1 回だけ公開を試みる。
+/// @return false のときは保留中のコマンド・CPU フレーム状態・提出シリアルを変えない。
 /// @pre The renderer and its resource managers remain alive until their existing completion barriers return.
 /// @note Accepted transfers are committed; CancelCpuFrame discards only commands that remain pending.
 /// @note Unknown/native renderers, opaque commands, reentry and any busy lock/slot fail closed.

@@ -24,6 +24,7 @@ struct RayObjectId {
     uint64_t sceneGeneration = 0; ///< 抽出元シーンの生存期間を識別する世代。
     uint32_t index = 0; ///< 抽出元 Entity ID の添字部。
     uint32_t generation = 0; ///< Entity ID の添字再利用を区別する世代部。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayObjectId&) const = default;
 };
 
@@ -42,6 +43,7 @@ struct RayGeometryKey {
     uint32_t indexCount = 0; ///< この形状が使うインデックス数。
     bool opaque = true; ///< アルファ被覆判定を省略できる形状として構築するか。
     bool doubleSided = false; ///< レイ交差時に裏面も候補となる形状か。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayGeometryKey&) const = default;
 };
 

@@ -40,20 +40,20 @@ public:
     FBZZ_GRAPHICS_API uint32_t GetBindlessUavIndex() const override;
 
 private:
-    DX12StateTracker* m_tracker = nullptr;
-    DX12Context* m_context = nullptr;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;
-    uint32_t m_srvCpuIndex = INVALID_BINDLESS_INDEX;
-    uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;
-    uint8_t* m_mapped = nullptr;
-    uint32_t m_elementCount = 0;
-    uint32_t m_stride = 0;
-    bool m_readWrite = false;
+    DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
+    DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_resource;  ///< GPU 側のバッファ資源。
+    uint32_t m_srvCpuIndex = INVALID_BINDLESS_INDEX;  ///< SRV の CPU 側記述子の番号。
+    uint32_t m_uavCpuIndex = INVALID_BINDLESS_INDEX;  ///< UAV の CPU 側記述子の番号。
+    uint8_t* m_mapped = nullptr;  ///< CPU から直接書けるときのマップ済みアドレス。
+    uint32_t m_elementCount = 0;  ///< 要素数。
+    uint32_t m_stride = 0;  ///< 要素 1 個のバイト数。
+    bool m_readWrite = false;  ///< GPU から書き込めるか。
     /// @note DEFAULT Heap 上の immutable SRV。生成時の upload 後は CPU Update を受け付けない。
     bool m_gpuLocalReadOnly = false;
     /// @note 永続 bindless 枠。GetBindlessIndex() の初回呼び出しで確保するため mutable。
     mutable uint32_t m_bindlessIndex = INVALID_BINDLESS_INDEX;
-    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;
+    mutable uint32_t m_bindlessUavIndex = INVALID_BINDLESS_INDEX;  ///< 永続 bindless 枠 (UAV)。初回参照で確保するため mutable。
 };
 
 } // namespace fbzz::renderer

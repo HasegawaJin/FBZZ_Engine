@@ -63,6 +63,7 @@ public:
         float rangeMax = 1.0f; ///< プレビュー上で表示範囲の上端に対応させる入力値。
         bool  gamma = false; ///< 表示時にガンマ変換を適用するか。
 
+        /// @brief 全項目が等しいかを比較する。
         bool operator==(const ViewSettings&) const = default;
     };
 

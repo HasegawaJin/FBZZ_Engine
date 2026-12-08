@@ -16,19 +16,19 @@ enum class ShaderVarClass { Scalar, Vector, Matrix, UNSUPPORTED };
 enum class ShaderVarType  { Float, Int, UInt, Bool, UNSUPPORTED };
 
 struct ShaderVarDesc {
-    std::string    name;
-    uint32_t       offset = 0;
-    uint32_t       size = 0;
-    uint8_t        rows = 1;
-    uint8_t        columns = 1;
-    ShaderVarClass varClass = ShaderVarClass::Scalar;
-    ShaderVarType  varType = ShaderVarType::Float;
+    std::string    name;  ///< 変数名。
+    uint32_t       offset = 0;  ///< 定数バッファ先頭からのバイト位置。
+    uint32_t       size = 0;  ///< 変数のバイト数。
+    uint8_t        rows = 1;  ///< 行数。
+    uint8_t        columns = 1;  ///< 列数。
+    ShaderVarClass varClass = ShaderVarClass::Scalar;  ///< 変数の種別 (スカラー・ベクトル・行列など)。
+    ShaderVarType  varType = ShaderVarType::Float;  ///< 要素の型。
     /// @note 非配列は 0。配列・行列のパディングは保存する値列に含めない。
     uint32_t elements = 0;
-    uint32_t arrayStride = 0;
-    uint32_t matrixStride = 16;
-    bool rowMajor = false;
-    std::string unsupportedReason;
+    uint32_t arrayStride = 0;  ///< 配列の要素間のバイト数。
+    uint32_t matrixStride = 16;  ///< 行列の行または列間のバイト数。
+    bool rowMajor = false;  ///< 行優先の行列か。
+    std::string unsupportedReason;  ///< 編集に対応していない場合の理由。
 
     [[nodiscard]] uint32_t ValueCount() const
     {
@@ -98,9 +98,10 @@ struct ShaderDescriptor {
     std::vector<ShaderVarDesc>     vars;               ///< textureMask・パディングを除いた編集可能変数
     std::vector<ShaderVarDesc>     postProcessVars;    ///< PostProcConstants (b5) の custom* 編集変数
     std::vector<ShaderTexBindDesc> textures;            ///< slot 昇順
-    uint32_t                       cbufferSize      = 0;
+    uint32_t                       cbufferSize      = 0;  ///< 定数バッファのバイト数。0 なら記述が無い。
     uint32_t                       textureMaskOffset = UINT32_MAX; ///< UINT32_MAX = 未存在
 
+    /// @brief 定数バッファの記述があるかを返す。
     bool IsValid() const { return cbufferSize > 0; }
 
     const ShaderVarDesc* FindVar(std::string_view name) const

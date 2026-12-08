@@ -7,10 +7,10 @@
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>
 namespace fbzz::renderer {
 struct OcclusionPasses {
-    bool meshGBuffer = true;
-    bool meshForward = true;
-    bool terrainGBuffer = true;
-    bool terrainForward = true;
+    bool meshGBuffer = true;  ///< メッシュの G-Buffer パスでオクルージョンを使うか。
+    bool meshForward = true;  ///< メッシュの Forward パスでオクルージョンを使うか。
+    bool terrainGBuffer = true;  ///< 地形の G-Buffer パスでオクルージョンを使うか。
+    bool terrainForward = true;  ///< 地形の Forward パスでオクルージョンを使うか。
 };
 /// @note 確定した実行計画の色・深度パスだけを登録する。影・別カメラへ深度を流用しない。
 FBZZ_GRAPHICS_API void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes = {});

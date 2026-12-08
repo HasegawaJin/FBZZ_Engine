@@ -13,8 +13,11 @@ namespace fbzz::renderer {
     public:
         virtual ~IRenderTarget() = default;
 
+        /// @brief 幅 [px] を返す。
         virtual uint32_t GetWidth()      const = 0;
+        /// @brief 高さ [px] を返す。
         virtual uint32_t GetHeight()     const = 0;
+        /// @brief カラー面の数を返す。
         virtual uint32_t GetColorCount() const = 0;
         /// @return 深度面と同じ解像度でステンシルテストを実行できるか。
         virtual bool HasStencil() const { return false; }

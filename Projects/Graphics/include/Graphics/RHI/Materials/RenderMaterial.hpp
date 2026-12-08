@@ -16,19 +16,19 @@ namespace fbzz::renderer {
 /// @brief 抽出時に解決した、このビューの材質入力。
 /// @note GPU ハンドルは非所有。材質の有効性は資源解放後の参照を保証しない。
 struct RenderMaterial {
-    ShaderCapabilities shaderCapabilities;
-    GeometryMaterialInput capabilities;
-    ResourceHandle<ShaderTag> shader;
-    ResourceHandle<ConstantBufferTag> paramsBuffer;
-    std::array<ResourceHandle<TextureTag>, 8> textures{};
-    std::array<uint8_t, 96> gbufferParams{};
+    ShaderCapabilities shaderCapabilities;  ///< シェーダーの機能宣言。
+    GeometryMaterialInput capabilities;  ///< ジオメトリ描画に必要な材質の機能。
+    ResourceHandle<ShaderTag> shader;  ///< 材質が使うシェーダー (非所有)。
+    ResourceHandle<ConstantBufferTag> paramsBuffer;  ///< パラメーターの定数バッファ (非所有)。
+    std::array<ResourceHandle<TextureTag>, 8> textures{};  ///< 材質のテクスチャ (最大 8 枚、非所有)。
+    std::array<uint8_t, 96> gbufferParams{};  ///< G-buffer 用に詰めた材質パラメーター (96 バイト)。
     /// @note paramsBuffer を同じ G-buffer 定数列として直接使える場合に true。
     bool directGBufferParams = false;
-    bool valid = false;
-    int32_t renderQueue = 2000;
-    bool doubleSided = false;
-    int32_t depthBias = 0;
-    float depthBiasSlope = 0.0f;
+    bool valid = false;  ///< この材質が有効か。
+    int32_t renderQueue = 2000;  ///< 描画キュー (小さいほど先に描く)。
+    bool doubleSided = false;  ///< 両面描画か。
+    int32_t depthBias = 0;  ///< 深度バイアス。
+    float depthBiasSlope = 0.0f;  ///< 傾きに対する深度バイアス。
     /// @note 拡張 (レイトレーシングなど) が抽出した材質入力。拡張を登録していなければ空。通常経路は読まない。
     RenderExtensionPayloads extensionPayloads;
     /// @note 拡張が材質を抽出したビューでだけ設定される。拡張が無いビューでは 0 のままで、切り抜きとして扱わない。

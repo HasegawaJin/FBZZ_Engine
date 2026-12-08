@@ -35,8 +35,8 @@ float ComputeInteriorRadius(const Mesh& mesh)
     }
     std::map<std::array<float, 3>, uint32_t> welded;
     struct Edge {
-        int count = 0;
-        int direction = 0;
+        int count = 0;  ///< 辺を共有する面の数。
+        int direction = 0;  ///< 辺の向きの累計。
     };
     std::map<std::array<uint32_t, 2>, Edge> edges;
     double radius = mesh.boundsRadius;

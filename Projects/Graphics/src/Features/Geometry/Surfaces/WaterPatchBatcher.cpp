@@ -15,9 +15,9 @@ namespace fbzz::renderer {
 namespace {
 /// @note Water.hlsl の WaterPatchInstance と192 byte単位で同期する。body/viewの定数は共有WaterCBに残す。
 struct WaterPatchInstance {
-    math::Vector4 rect, cellSize;
-    std::array<math::Vector4, 4> edgeCellSize, cornerCellSize;
-    math::Vector4 morphParams, morphCellSize;
+    math::Vector4 rect, cellSize;  ///< パッチの UV 矩形とセル幅。
+    std::array<math::Vector4, 4> edgeCellSize, cornerCellSize;  ///< 辺ごと・角ごとのセル幅。
+    math::Vector4 morphParams, morphCellSize;  ///< モーフのパラメーターとセル幅。
 };
 static_assert(sizeof(WaterPatchInstance) == 192);
 

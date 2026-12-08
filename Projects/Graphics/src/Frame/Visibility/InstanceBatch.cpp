@@ -48,10 +48,10 @@ struct InstanceBatchGpu final : IGpuResourceOwner {
 };
 
 struct DeformedInstanceData {
-    math::Matrix4 world;
-    math::Matrix4 normal;
-    uint32_t vertexIndex;
-    uint32_t padding[3]{};
+    math::Matrix4 world;  ///< ワールド行列。
+    math::Matrix4 normal;  ///< 法線行列。
+    uint32_t vertexIndex;  ///< 変形後頂点の先頭を指す頂点番号。
+    uint32_t padding[3]{};  ///< 144 バイトへ合わせる詰め物。
 };
 static_assert(sizeof(DeformedInstanceData) == 144);
 

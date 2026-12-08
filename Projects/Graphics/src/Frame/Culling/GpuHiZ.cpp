@@ -29,18 +29,18 @@ constexpr uint32_t MAX_LEVELS = std::numeric_limits<uint32_t>::digits;
 constexpr uint32_t MAX_DISPATCHES = (MAX_LEVELS + LEVELS_PER_DISPATCH - 1) / LEVELS_PER_DISPATCH;
 
 struct PyramidLevel {
-    uint32_t width;
-    uint32_t height;
-    uint32_t offset;
+    uint32_t width;  ///< 階層の 1 段の幅 [px]。
+    uint32_t height;  ///< 階層の 1 段の高さ [px]。
+    uint32_t offset;  ///< バッファ内の先頭位置。
 };
 
 struct HiZBuildConstants {
-    std::array<uint32_t, 4> sourceRect;
-    std::array<uint32_t, LEVELS_PER_DISPATCH> outputOffsets;
-    uint32_t sourceOffset;
-    uint32_t levelCount;
-    uint32_t readDepth;
-    uint32_t reversedZ;
+    std::array<uint32_t, 4> sourceRect;  ///< 元の深度の矩形。
+    std::array<uint32_t, LEVELS_PER_DISPATCH> outputOffsets;  ///< 1 回の Dispatch で書く各段の出力位置。
+    uint32_t sourceOffset;  ///< 元の深度の先頭位置。
+    uint32_t levelCount;  ///< この Dispatch で作る段数。
+    uint32_t readDepth;  ///< 深度バッファを読むか。
+    uint32_t reversedZ;  ///< 反転 Z か。
 };
 static_assert(sizeof(HiZBuildConstants) == 48);
 

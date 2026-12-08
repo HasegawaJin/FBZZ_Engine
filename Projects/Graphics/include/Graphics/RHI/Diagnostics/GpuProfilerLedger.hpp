@@ -226,20 +226,20 @@ public:
     const GpuProfilerSnapshot& GetSnapshot() const { return m_snapshot; }
 
 private:
-    static constexpr uint32_t INVALID_SLOT = std::numeric_limits<uint32_t>::max();
+    static constexpr uint32_t INVALID_SLOT = std::numeric_limits<uint32_t>::max();  ///< スロットが無いことを表す値。
     enum class State { EMPTY, RECORDING, FINISHED, SUBMITTED };
     struct Frame {
-        std::array<std::string, MAX_PASSES> names;
-        std::array<GpuProfilerViewMetadata, MAX_PASSES> views;
-        GpuProfilerViewMetadata metadata;
-        uint64_t serial = 0;
-        uint64_t fence = 0;
-        uint32_t count = 0;
-        uint32_t dropped = 0;
-        State state = State::EMPTY;
-        bool complete = false;
-        bool viewOpen = false;
-        bool passOpen = false;
+        std::array<std::string, MAX_PASSES> names;  ///< 記録したパス名。
+        std::array<GpuProfilerViewMetadata, MAX_PASSES> views;  ///< パスごとのビュー情報。
+        GpuProfilerViewMetadata metadata;  ///< フレーム全体のビュー情報。
+        uint64_t serial = 0;  ///< 物理フレームの通し番号。
+        uint64_t fence = 0;  ///< 提出後に完了を待つフェンス値。
+        uint32_t count = 0;  ///< 記録したパス数。
+        uint32_t dropped = 0;  ///< 上限超過で記録できなかったパス数。
+        State state = State::EMPTY;  ///< フレームの記録状態。
+        bool complete = false;  ///< 全パスの結果が揃ったか。
+        bool viewOpen = false;  ///< ビューの区間が開いているか。
+        bool passOpen = false;  ///< パスの区間が開いているか。
     };
 
     Frame* RecordingFrame()
@@ -265,12 +265,12 @@ private:
         frame.passOpen = false;
     }
 
-    std::vector<Frame> m_frames;
-    GpuProfilerSnapshot m_snapshot;
-    uint64_t m_lastBegunSerial = 0;
-    uint64_t m_deviceEpoch = 0;
-    uint32_t m_activeSlot = INVALID_SLOT;
-    bool m_supported = false;
+    std::vector<Frame> m_frames;  ///< フレームインフライトごとの記録枠。
+    GpuProfilerSnapshot m_snapshot;  ///< 最新の完了済みスナップショット。
+    uint64_t m_lastBegunSerial = 0;  ///< 最後に BeginFrame した物理フレームの通し番号。
+    uint64_t m_deviceEpoch = 0;  ///< 現在のデバイスの世代。
+    uint32_t m_activeSlot = INVALID_SLOT;  ///< 記録中の枠の番号。無ければ INVALID_SLOT。
+    bool m_supported = false;  ///< バックエンドが GPU 計測に対応しているか。
 };
 
 } // namespace fbzz::renderer

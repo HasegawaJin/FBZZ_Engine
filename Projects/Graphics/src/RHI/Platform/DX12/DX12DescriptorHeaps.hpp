@@ -25,7 +25,7 @@ class DX12DescriptorHeaps final {
 public:
     /// @brief 無効な枠を表す値。ITexture などの RHI 側の無効値と一致していること。
     static constexpr uint32_t INVALID_BINDLESS_INDEX = DX12BindlessSlotAllocator::INVALID_INDEX;
-    static constexpr uint32_t IMGUI_DESCRIPTOR_CAPACITY = 4096;
+    static constexpr uint32_t IMGUI_DESCRIPTOR_CAPACITY = 4096;  ///< ImGui 用 SRV ヒープの枠数。
     /// @note 永続 bindless レンジの枠数。1 テクスチャ = 1 枠で、シーン中の全テクスチャが同時に載る想定。
     /// @note 16384 の根拠: Stage_02 (最大シーン) の実測でテクスチャは 3 桁に収まる。Editor の
     /// @note       プレビューとフォントアトラスを足しても 1 桁余る規模を取り、枯渇時はテーブル経路へ縮退する。
@@ -96,10 +96,9 @@ public:
     /// @}
 
 private:
-    static constexpr uint32_t CPU_RESOURCE_DESCRIPTOR_PAGE_SIZE = 4096;
+    static constexpr uint32_t CPU_RESOURCE_DESCRIPTOR_PAGE_SIZE = 4096;  ///< CPU 側リソース記述子の 1 ページあたりの枠数。
     /// @note m_resourceSrvHeap は永続 bindless レンジだけを持つ。
-    /// @note かつて先頭 56 枠の null ディスクリプタと、その後ろにフレームごとの動的リング
-    /// @note (65536 x 2) が居たが、ディスクリプタテーブルの撤去でどちらも不要になった。
+    /// @note ヒープ先頭は永続 bindless 枠で、null ディスクリプタやフレームごとの動的リングは置かない。
     /// @note 添字がそのままヒープ先頭からの位置になるので、base は 0。
     static constexpr uint32_t BINDLESS_HEAP_BASE = 0;
 

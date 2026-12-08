@@ -33,8 +33,11 @@ public:
         return true;
     }
 
+    /// @brief 要素数を返す。
     virtual uint32_t GetElementCount() const = 0;
+    /// @brief 要素 1 個のバイト数を返す。
     virtual uint32_t GetStride()       const = 0;
+    /// @brief バッファ全体のサイズ [byte] を返す。
     virtual size_t   GetSize()         const = 0;
 
     /// @note Source rows are tightly packed. A failed copy may have staged earlier rows in this call.

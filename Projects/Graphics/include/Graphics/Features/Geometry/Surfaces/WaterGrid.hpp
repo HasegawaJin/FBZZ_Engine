@@ -15,8 +15,8 @@
 namespace fbzz::renderer {
 
 struct WaterGridAxisSample {
-    float position = 0.0f;
-    float cellSize = 0.0f;
+    float position = 0.0f;  ///< 軸上の位置 [m]。
+    float cellSize = 0.0f;  ///< その位置での格子の幅 [m]。
 };
 
 /// @brief 水面すぐ上ではカメラ直下、俯瞰では視線が当たる水面へ格子の中心を寄せる。

@@ -23,9 +23,9 @@
 namespace fbzz::renderer {
 namespace {
 struct Entry {
-    const renderer::RenderObject* object;
-    const renderer::RenderMeshItem* item;
-    float distanceSquared;
+    const renderer::RenderObject* object;  ///< 描画するオブジェクト。
+    const renderer::RenderMeshItem* item;  ///< 描画するメッシュ項目。
+    float distanceSquared;  ///< カメラからの距離の 2 乗。描画順の整列に使う。
 };
 }
 

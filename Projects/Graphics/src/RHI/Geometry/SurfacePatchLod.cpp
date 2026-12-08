@@ -29,7 +29,7 @@ constexpr size_t SELECTION_SIGNATURE_CAPACITY = 80;
 
 struct SelectionSignature {
     std::array<uint32_t, SELECTION_SIGNATURE_CAPACITY> words{};
-    uint32_t size = 0;
+    uint32_t size = 0;  ///< 使用中のワード数。
 };
 
 void Append(SelectionSignature& signature, uint32_t value)
@@ -444,8 +444,8 @@ void ResolveBoundaries(const SelectionContext& context, const LeafMap& leaves,
 }
 
 struct Candidate {
-    double score = 0.0;
-    uint64_t key = 0;
+    double score = 0.0;  ///< 選択の評価値。
+    uint64_t key = 0;  ///< 選択を識別するキー。
     bool operator<(const Candidate& other) const
     {
         return score == other.score ? key > other.key : score < other.score;

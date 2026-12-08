@@ -22,9 +22,9 @@ namespace fbzz::renderer {
 /// @note 描画スレッド専用。
 class DX12SwapChain final {
 public:
-    static constexpr uint32_t BACK_BUFFER_COUNT = 3;
-    static constexpr DXGI_FORMAT BACK_BUFFER_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
-    static constexpr DXGI_FORMAT DEPTH_FORMAT = DXGI_FORMAT_D32_FLOAT;
+    static constexpr uint32_t BACK_BUFFER_COUNT = 3;  ///< バックバッファの枚数。
+    static constexpr DXGI_FORMAT BACK_BUFFER_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;  ///< バックバッファのフォーマット。
+    static constexpr DXGI_FORMAT DEPTH_FORMAT = DXGI_FORMAT_D32_FLOAT;  ///< スワップチェーンの深度バッファのフォーマット。
 
     /// @brief スワップチェーン・RTV/DSV ヒープ・バックバッファ・深度バッファを作る。
     /// @param[in] device ビューの作成に使うデバイス。借用し、Shutdown まで生存していること。

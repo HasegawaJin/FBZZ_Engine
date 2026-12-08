@@ -34,17 +34,17 @@ constexpr D3D12_BLEND ToD3D12Blend(BlendFactor factor)
 /// @note SAMPLER_* 定義と 1:1 で対応させること。
 /// @note DX12 は Root Signature へ焼き込む静的サンプラーのため、レジスタごとに 1 つの意味に固定
 /// @note するしかない。両バックエンドをこの制約に合わせ、パス単位でサンプラーを差し替える API
-/// @note (旧 IRenderer::SetSampler) は廃止した。以前は SamplerMode の列挙順をそのままレジスタ
-/// @note 番号にしていたため、s1 が比較サンプラーでなく通常 Linear に、s4 が wrap でなく clamp に
-/// @note ずれ、前者は影が全面に出て後者は 3D ノイズが端に張り付いていた。配列の並びを崩さないこと。
+/// @note は持たない。SamplerMode の列挙順をそのままレジスタ
+/// @note 番号にすると、s1 が比較サンプラーでなく通常 Linear に、s4 が wrap でなく clamp に
+/// @note ずれ、前者は影が全面に出て後者は 3D ノイズが端に張り付く。配列の並びを崩さないこと。
 std::array<D3D12_STATIC_SAMPLER_DESC, 9> MakeStaticSamplers()
 {
     struct Preset {
-        UINT shaderRegister;
-        D3D12_FILTER filter;
-        D3D12_TEXTURE_ADDRESS_MODE address;
-        UINT maxAnisotropy;
-        D3D12_COMPARISON_FUNC comparison;
+        UINT shaderRegister;  ///< シェーダーレジスタ番号。
+        D3D12_FILTER filter;  ///< フィルター方式。
+        D3D12_TEXTURE_ADDRESS_MODE address;  ///< テクスチャアドレスモード。
+        UINT maxAnisotropy;  ///< 最大異方性。
+        D3D12_COMPARISON_FUNC comparison;  ///< 比較関数。
     };
     constexpr Preset kPresets[9] = {
         // s0 SAMPLER_DEFAULT      : メッシュテクスチャのタイリングが主用途
@@ -246,9 +246,9 @@ bool DX12PsoCache::CreateRootSignature()
     // param 0〜13 : 定数バッファ b0〜b13 (root CBV)
     // param 14    : bindless 添字ブロック b14 (root CBV)
     // param 15    : 間接 instance offset b15 (1 DWORD root constant)。
-    // かつてここに「ピクセル SRV テーブル (t0〜t31)」と「頂点 SRV テーブル」があったが、
-    // 全シェーダーが ResourceDescriptorHeap から直接引くようになったため撤去した。
-    // ディスクリプタテーブルが 1 つも無いので、ドローごとの CopyDescriptors も消えている。
+        // ピクセル SRV テーブルと頂点 SRV テーブルは持たない。
+        // 全シェーダーが ResourceDescriptorHeap から直接引くため、
+        // ディスクリプタテーブルが無く、ドローごとの CopyDescriptors も要らない。
     // @see Docs/design/bindless.md
     std::array<D3D12_ROOT_PARAMETER1, kIndirectInstanceOffsetRootParam + 1> parameters{};
     for (UINT slot = 0; slot < bindingCount::CONSTANT_BUFFERS; ++slot) {

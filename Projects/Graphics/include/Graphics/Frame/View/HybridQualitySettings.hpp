@@ -14,10 +14,10 @@ enum class HybridQualityPreset : uint8_t { CUSTOM, LOW, BALANCED, HIGH, PERFORMA
 /// @note Targets are not measurements or automatic quality changes. Shared preparation and overlapping queues must be reported separately.
 /// @see Docs/design/RayTracing.md Frame budgets, independent effect quality and bounded approximation.
 struct HybridQualitySettings {
-    uint32_t reflectionSamples = 4;
-    uint32_t historyLimit = 32;
-    uint32_t spatialRadius = 1;
-    uint32_t glassBoundaryLimit = 16;
+    uint32_t reflectionSamples = 4;  ///< 反射 1 画素あたりのサンプル数。
+    uint32_t historyLimit = 32;  ///< 時間方向の履歴を積むフレーム数の上限。
+    uint32_t spatialRadius = 1;  ///< 空間フィルターの半径 [px]。
+    uint32_t glassBoundaryLimit = 16;  ///< ガラスの境界を追跡する回数の上限。
     /// @note Rough opaque transport may use half extent; sharp reflection and dielectric overrides retain full-resolution samples.
     uint32_t reflectionResolutionDivisor = 1;
     /// @note Opt-in smooth Fresnel single-path estimator; unvisited branches are not validated and deterministic transport stays the default.
@@ -28,11 +28,12 @@ struct HybridQualitySettings {
     uint32_t maxHistoryMiB = 512;
     /// @note Shared across views in one resource-manager frame. Zero freezes refresh, not the last valid lighting; uncaptured probes fall back to global IBL.
     uint32_t maxProbeCapturesPerFrame = 1;
-    float frameBudgetMs = 1000.0f / 60.0f;
-    float asUpdateBudgetMs = 1;
-    float traceBudgetMs = 3;
-    float reconstructionBudgetMs = 1;
-    float probeUpdateBudgetMs = 1;
+    float frameBudgetMs = 1000.0f / 60.0f;  ///< 1 フレーム全体の GPU 時間の目標 [ms]。
+    float asUpdateBudgetMs = 1;  ///< 加速構造の更新に割く GPU 時間の目標 [ms]。
+    float traceBudgetMs = 3;  ///< レイトレースに割く GPU 時間の目標 [ms]。
+    float reconstructionBudgetMs = 1;  ///< 再構築 (ノイズ除去) に割く GPU 時間の目標 [ms]。
+    float probeUpdateBudgetMs = 1;  ///< プローブ更新に割く GPU 時間の目標 [ms]。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const HybridQualitySettings&) const = default;
 };
 

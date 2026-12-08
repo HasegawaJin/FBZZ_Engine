@@ -16,16 +16,16 @@ struct Mesh;
 
 /// @note FiberFin.hlsl の入力順と一致。position は変形前の根元、height は [0,1]。
 struct FiberFinVertex {
-    math::Vector3 m_position;
-    math::Vector3 m_normal;
-    math::Vector2 m_uv;
-    math::Vector3 m_faceNormal0;
-    math::Vector3 m_faceNormal1;
-    float m_height = 0.0f;
-    float m_edgeCoordinate = 0.0f;
-    math::Vector3 m_edgeVector;
-    uint32_t m_boneIndices[4] = {};
-    float m_boneWeights[4] = {1, 0, 0, 0};
+    math::Vector3 m_position;  ///< 根元の位置 (変形前)。
+    math::Vector3 m_normal;  ///< 頂点の法線。
+    math::Vector2 m_uv;  ///< テクスチャ座標。
+    math::Vector3 m_faceNormal0;  ///< 隣接する面の法線 (片側)。
+    math::Vector3 m_faceNormal1;  ///< 隣接する面の法線 (反対側)。
+    float m_height = 0.0f;  ///< 繊維に沿った相対高さ [0,1]。
+    float m_edgeCoordinate = 0.0f;  ///< エッジに沿った座標。
+    math::Vector3 m_edgeVector;  ///< エッジの方向ベクトル。
+    uint32_t m_boneIndices[4] = {};  ///< スキニングに使うボーン番号 (4 本)。
+    float m_boneWeights[4] = {1, 0, 0, 0};  ///< ボーンの重み (4 本、合計 1)。
 };
 static_assert(sizeof(FiberFinVertex) == 108);
 
@@ -33,14 +33,14 @@ static_assert(sizeof(FiberFinVertex) == 108);
 /// @note FiberSurface.hlsli の FiberBladeRoot と一致。座標・法線・幅ベクトルは元メッシュのローカル空間。
 /// @note side0 / side1 はリボン 0 / 1 の半幅ベクトル。height は葉の相対高さ [0.65,1]、rank は密度判定用の乱数 [0,1)。
 struct FiberBladeRoot {
-    math::Vector3 m_position;
-    float m_height = 1.0f;
-    math::Vector3 m_normal;
-    float m_rank = 0.0f;
-    math::Vector3 m_side0;
-    float m_u = 0.0f;
-    math::Vector3 m_side1;
-    float m_v = 0.0f;
+    math::Vector3 m_position;  ///< 葉の根元の位置 (元メッシュのローカル空間)。
+    float m_height = 1.0f;  ///< 葉の相対高さ [0.65,1]。
+    math::Vector3 m_normal;  ///< 根元の法線。
+    float m_rank = 0.0f;  ///< 密度判定用の乱数 [0,1)。
+    math::Vector3 m_side0;  ///< リボン 0 の半幅ベクトル。
+    float m_u = 0.0f;  ///< 根元の UV の U。
+    math::Vector3 m_side1;  ///< リボン 1 の半幅ベクトル。
+    float m_v = 0.0f;  ///< 根元の UV の V。
 };
 static_assert(sizeof(FiberBladeRoot) == 64);
 
@@ -50,9 +50,9 @@ inline constexpr uint32_t FIBER_BLADE_VERTICES = 72;
 inline constexpr uint32_t FIBER_MAX_BLADES = 32768;
 
 struct FiberFinMesh {
-    std::vector<FiberFinVertex> m_vertices;
-    std::vector<uint32_t> m_indices;
-    std::vector<uint32_t> m_sourceVertices;
+    std::vector<FiberFinVertex> m_vertices;  ///< フィン用の頂点。
+    std::vector<uint32_t> m_indices;  ///< フィン用のインデックス。
+    std::vector<uint32_t> m_sourceVertices;  ///< フィンの各頂点の元メッシュ頂点の番号。
 };
 
 /// @return 不正なインデックス / 非有限値 / 非多様体辺は false。失敗時 out は変更しない。

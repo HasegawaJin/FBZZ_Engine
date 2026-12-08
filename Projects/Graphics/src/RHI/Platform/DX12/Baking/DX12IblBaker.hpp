@@ -43,12 +43,12 @@ private:
     /// @brief PublishTransient で借りた枠をすべて返す。Convolve の出口で必ず呼ぶ。
     FBZZ_GRAPHICS_API void ReleaseTransients();
 
-    DX12Context* m_context = nullptr;
-    DX12StateTracker* m_tracker = nullptr;
-    DX12PsoCache* m_psoCache = nullptr;
-    DX12UploadArena* m_uploadArena = nullptr;
-    std::unique_ptr<DX12Shader> m_irradianceShader;
-    std::unique_ptr<DX12Shader> m_prefilterShader;
+    DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
+    DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
+    DX12PsoCache* m_psoCache = nullptr;  ///< 所有しない PSO キャッシュ。
+    DX12UploadArena* m_uploadArena = nullptr;  ///< 所有しないアップロードアリーナ。
+    std::unique_ptr<DX12Shader> m_irradianceShader;  ///< 放射照度の畳み込みシェーダー。
+    std::unique_ptr<DX12Shader> m_prefilterShader;  ///< 鏡面プリフィルターのシェーダー。
     /// @note ベイク中だけ借りている bindless 枠。Convolve の出口でまとめて返す。
     std::vector<uint32_t> m_transientBindless;
 

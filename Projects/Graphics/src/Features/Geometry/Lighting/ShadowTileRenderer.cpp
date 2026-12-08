@@ -22,8 +22,8 @@ namespace fbzz::renderer::shadow_detail {
 namespace {
 
 struct BakedDepthRestoreConstants {
-    math::Matrix4 cascadeToBakeClip;
-    math::Vector4 sampling;
+    math::Matrix4 cascadeToBakeClip;  ///< カスケード空間からベイク先のクリップ空間への変換。
+    math::Vector4 sampling;  ///< サンプリングのパラメーター。
 };
 static_assert(sizeof(BakedDepthRestoreConstants) == 80 && sizeof(BakedDepthRestoreConstants) <= sizeof(PerObjectCB));
 

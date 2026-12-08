@@ -16,15 +16,15 @@ namespace fbzz::renderer {
 struct RenderPassContext;
 
 struct InstanceShadowView {
-    math::Frustum frustum;
-    bool directional = false;
-    bool preserveVegetationDetail = false;
-    float texelWorldSize = 0.0f;
-    math::Matrix4 viewProjection;
-    uint32_t viewportX = 0;
-    uint32_t viewportY = 0;
-    uint32_t viewportSize = 0;
-    GpuHiZ hierarchy;
+    math::Frustum frustum;  ///< 視錐台。
+    bool directional = false;  ///< 方向光の影か。
+    bool preserveVegetationDetail = false;  ///< 植生の細部を省略せず残すか。
+    float texelWorldSize = 0.0f;  ///< 影マップの 1 テクセルのワールド寸法 [m]。
+    math::Matrix4 viewProjection;  ///< ビュー射影行列。
+    uint32_t viewportX = 0;  ///< アトラス上の描画領域の左端 [px]。
+    uint32_t viewportY = 0;  ///< アトラス上の描画領域の上端 [px]。
+    uint32_t viewportSize = 0;  ///< アトラス上の描画領域の一辺 [px]。
+    GpuHiZ hierarchy;  ///< Hi-Z 階層。
 };
 
 /// @note Each bit identifies a light view that may use a current-frame shadow depth hierarchy.
@@ -39,7 +39,7 @@ public:
 
 private:
     struct State;
-    std::unique_ptr<State> m_state;
+    std::unique_ptr<State> m_state;  ///< 実装の状態 (実体は .cpp)。
 
     friend PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext&,
         std::span<const InstanceShadowView>,std::vector<ComputeCall>&);

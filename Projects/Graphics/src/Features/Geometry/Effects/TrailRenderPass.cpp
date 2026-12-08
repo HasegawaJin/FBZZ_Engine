@@ -21,8 +21,8 @@ namespace fbzz::renderer {
 namespace {
 /// @note TrailDrawItem — Trail の透明描画をカメラから遠い順へ並べるための一時データ。
 struct TrailDrawItem {
-    renderer::DrawCall drawCall;
-    float distanceSq = 0.0f;
+    renderer::DrawCall drawCall;  ///< トレイルの描画コール。
+    float distanceSq = 0.0f;  ///< カメラからの距離の 2 乗。描画順の整列に使う。
 };
 
 /// @brief 軌跡の描画が ResourceManager ごとに 1 つ持つ帯の頂点バッファプールの持ち主。

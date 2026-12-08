@@ -26,8 +26,8 @@ struct AtmospherePassHandles {
     /// @note froxelScatter は散乱と消散の生値、froxelIntegrated は Z 積分後の
     /// @note 「加算する光 (rgb) と背景の透過率 (a)」。Composite は後者だけを読む。
     renderer::ResourceHandle<renderer::TextureTag>        froxelScatter;
-    renderer::ResourceHandle<renderer::TextureTag>        froxelScatterHistory;
-    renderer::ResourceHandle<renderer::TextureTag>        froxelIntegrated;
+    renderer::ResourceHandle<renderer::TextureTag>        froxelScatterHistory;  ///< froxelScatter の前フレーム履歴。
+    renderer::ResourceHandle<renderer::TextureTag>        froxelIntegrated;  ///< Z 方向へ積分した後の、加算する光 (rgb) と背景の透過率 (a)。
     renderer::ResourceHandle<renderer::ShaderTag>         froxelInjectCS; ///< フロクセルごとの散乱光の計算に使うコンピュートシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag>         froxelIntegrateCS; ///< フロクセル列に沿った散乱光の積分に使うコンピュートシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ConstantBufferTag> froxelFogCB; ///< カメラのフロクセル格子への霧の設定に使う定数バッファのハンドル。
@@ -36,9 +36,9 @@ struct AtmospherePassHandles {
     renderer::ResourceHandle<renderer::ShaderTag>         sunMoonShader; ///< 天空の太陽と月の描画に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::PipelineStateTag>  skyPSO; ///< スカイドームの描画に使うパイプライン状態のハンドル。
     renderer::ResourceHandle<renderer::PipelineStateTag>  sunMoonPSO; ///< 天空の太陽と月の描画に使うパイプライン状態のハンドル。
-    renderer::ResourceHandle<renderer::BufferTag>         skyVB;
-    renderer::ResourceHandle<renderer::BufferTag>         skyIB;
-    uint32_t                                              skyIndexCount = 0;
+    renderer::ResourceHandle<renderer::BufferTag>         skyVB;  ///< 空ドームの頂点バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         skyIB;  ///< 空ドームのインデックスバッファ。
+    uint32_t                                              skyIndexCount = 0;  ///< 空ドームのインデックス数。
     renderer::ResourceHandle<renderer::ConstantBufferTag> atmosphereCB; ///< 大気散乱の評価に使う定数バッファのハンドル。
     /// @note 空連動 IBL (環境システム Phase A): SkyCapture の描画先キューブマップと、
     /// @note 6 面それぞれの view/projection を渡す b0 用 CB (カメラ frameCB とは別に持つ)。
@@ -56,7 +56,7 @@ struct AtmospherePassHandles {
     /// @note shape  = 128³ 低周波 Perlin-Worley + Worley FBM 帯 (RGBA)
     /// @note detail = 32³  高周波 Worley FBM (縁の侵食用)
     renderer::ResourceHandle<renderer::TextureTag>        cloudShapeTex;
-    renderer::ResourceHandle<renderer::TextureTag>        cloudDetailTex;
+    renderer::ResourceHandle<renderer::TextureTag>        cloudDetailTex;  ///< 雲のディテール用ノイズテクスチャ。
 };
 
 }

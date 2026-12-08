@@ -78,7 +78,7 @@ struct RenderSkinningState {
 struct ParticleViewDraws {
     struct Bindings {
         ResourceHandle<ConstantBufferTag> renderCB; ///< 色パスの描画定数を後続パスで再利用する非所有ハンドル。
-        ResourceHandle<TextureTag> texture;
+        ResourceHandle<TextureTag> texture;  ///< 公開したテクスチャ。
         ResourceHandle<TextureTag> motionVectorTexture; ///< 後続パスで同じフリップブック補間を評価する速度テクスチャ。
     };
     struct Billboard {

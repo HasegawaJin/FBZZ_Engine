@@ -13,7 +13,7 @@ namespace fbzz::renderer {
 /// @note RenderPassHandles が 1 ビュー分に束ねる機能別資源の 1 つ。メンバー名は束ねる前と同じ。
 /// @see Docs/design/graphics-library.md
 struct ScreenSpacePassHandles {
-    renderer::ResourceHandle<renderer::TextureTag> ssaoRaw;
+    renderer::ResourceHandle<renderer::TextureTag> ssaoRaw;  ///< ノイズ除去前の SSAO テクスチャ。
     renderer::ResourceHandle<renderer::ShaderTag> ssaoShader; ///< 画面深度からの環境遮蔽の算出に使うシェーダーのハンドル。
     renderer::ResourceHandle<renderer::ShaderTag> ssaoBlurShader; ///< 画面空間の環境遮蔽の平滑化に使うシェーダーのハンドル。
     /// @note スクリーンスペース反射 (SSR)。

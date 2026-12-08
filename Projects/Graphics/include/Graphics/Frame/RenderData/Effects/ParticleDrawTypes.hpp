@@ -91,41 +91,41 @@ static_assert(sizeof(GpuSpawnEntry) == 96, "GpuSpawnEntry must match ParticleGpu
 inline constexpr int kMaxParticleTrailPoints = 8;
 
 struct Particle {
-    math::Vector3 position;
-    math::Vector3 velocity;
-    math::Vector4 color;
-    float         size;
-    float         age;
-    float         rotation = 0.0f;
-    float         angularVelocity = 0.0f;
-    float         lifetime = 1.0f;
-    float         startSize = 1.0f;
-    float         endSize = 0.0f;
-    float         spriteSeed = 0.0f;
-    math::Vector4 startColor = { 1, 1, 1, 1 };
-    math::Vector4 endColor = { 1, 1, 1, 0 };
+    math::Vector3 position;  ///< 位置 (シミュレーション空間 [m])。
+    math::Vector3 velocity;  ///< 速度 [m/s]。
+    math::Vector4 color;  ///< 現在の色 (RGBA)。
+    float         size;  ///< 現在のサイズ。
+    float         age;  ///< 発生してからの経過時間 [s]。
+    float         rotation = 0.0f;  ///< 回転角 [rad]。
+    float         angularVelocity = 0.0f;  ///< 角速度 [rad/s]。
+    float         lifetime = 1.0f;  ///< 寿命 [s]。
+    float         startSize = 1.0f;  ///< 発生時のサイズ。
+    float         endSize = 0.0f;  ///< 寿命の終わりでのサイズ。
+    float         spriteSeed = 0.0f;  ///< スプライトの選択に使う乱数の種。
+    math::Vector4 startColor = { 1, 1, 1, 1 };  ///< 発生時の色 (RGBA)。
+    math::Vector4 endColor = { 1, 1, 1, 0 };  ///< 寿命の終わりでの色 (RGBA)。
     /// @brief 発生時に配る色ゆらぎ倍率。毎フレーム作り直す色へ掛け直すため保持する。
     /// @note グラデーション使用時は毎フレーム color が上書きされるため、色そのものへ焼き込むと
     /// @note ゆらぎが翌フレームに消える。
     math::Vector3 colorScale = { 1.0f, 1.0f, 1.0f };
-    math::Vector4 uvRect = { 0.0f, 0.0f, 1.0f, 1.0f };
-    math::Vector4 nextUvRect = { 0.0f, 0.0f, 1.0f, 1.0f };
-    float spriteBlend = 0.0f;
+    math::Vector4 uvRect = { 0.0f, 0.0f, 1.0f, 1.0f };  ///< 現在のスプライトの UV 矩形 (xy=オフセット、zw=スケール)。
+    math::Vector4 nextUvRect = { 0.0f, 0.0f, 1.0f, 1.0f };  ///< 次のスプライトの UV 矩形 (xy=オフセット、zw=スケール)。
+    float spriteBlend = 0.0f;  ///< 現在と次のスプライトのブレンド率 [0,1]。
     /// @brief トレイル履歴。[0] が最新で、後ろほど古い (＝尾の先端側)。
     /// @brief 位置はシミュレーション空間で持ち、描画時に粒子本体と同じ変換を通す。
     std::array<math::Vector3, kMaxParticleTrailPoints> trailPoints{};
-    uint8_t trailCount = 0;
-    float   trailSampleTimer = 0.0f;
+    uint8_t trailCount = 0;  ///< trailPoints のうち有効な点の数。
+    float   trailSampleTimer = 0.0f;  ///< 次の履歴点を刻むまでの経過時間 [s]。
 };
 
 struct ParticleTrailSettings {
-    bool  trailEnabled        = false;
+    bool  trailEnabled        = false;  ///< トレイルを描くか。
     int   trailPointCount     = 6;      ///< @brief 使用する履歴点数 [1, kMaxParticleTrailPoints]
     float trailSampleInterval = 0.03f;  ///< @brief 履歴を刻む間隔 [秒]。短いほど滑らか
     float trailWidthScale     = 0.6f;   ///< @brief 尾の先端 (最古) 側のサイズ倍率
     float trailAlphaScale     = 0.5f;   ///< @brief 尾の先端側の不透明度倍率
-    math::Vector4 trailColorTint = { 1.0f, 1.0f, 1.0f, 1.0f };
-    bool  trailRibbon         = false;
+    math::Vector4 trailColorTint = { 1.0f, 1.0f, 1.0f, 1.0f };  ///< トレイルに掛ける色 (RGBA)。
+    bool  trailRibbon         = false;  ///< 帯状 (リボン) で描くか。
     /// @brief 帯の幅 [m]。0 以下なら粒子サイズをそのまま使う。
     /// @note 帯は粒子サイズと独立に太さを決めたいことが多い (小さな火の粉が太い軌跡を引く等)。
     float trailRibbonWidth    = 0.0f;

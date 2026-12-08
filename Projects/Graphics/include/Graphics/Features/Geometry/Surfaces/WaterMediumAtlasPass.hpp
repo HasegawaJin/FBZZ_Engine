@@ -2,7 +2,7 @@
 /// @brief   水面の波と深度の共通データを、ビュー専用のアトラスへ書き込むパス (WaterMediumAtlasPass)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note 以前は WaterRenderPass.hpp にまとめて宣言していた。名前と中身を合わせるために分けた。
+/// @note 水面パスごとに 1 ヘッダーへ分け、ファイル名と中身を一致させる。
 #pragma once
 #include <Graphics/Api.hpp>
 #include <Graphics/Frame/Passes/RenderPassContext.hpp>

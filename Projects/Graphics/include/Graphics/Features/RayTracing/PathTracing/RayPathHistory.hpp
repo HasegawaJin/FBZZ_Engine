@@ -21,6 +21,7 @@ struct RayPathIntegratorSettings {
     uint32_t integratorVersion = 3; ///< 積分器の意味が変わったときに履歴を切るための版。
     float maxDistance = 1000; ///< レイの距離上限を表す履歴キーの設定値。
     float radianceClamp = 0; ///< 履歴キーに含める放射輝度の制限設定。
+    /// @brief 全項目が等しいかを比較する。
     [[nodiscard]] FBZZ_GRAPHICS_API bool operator==(const RayPathIntegratorSettings& other) const;
 };
 
@@ -35,6 +36,7 @@ struct RayPathHistoryKey {
     uint32_t height = 0; ///< 蓄積画像の高さ [px]。
     std::array<uint32_t, 13> cameraWords{}; ///< ジッターを含まないカメラ姿勢と射影入力のビット列。
     RayPathIntegratorSettings integrator; ///< 蓄積済みサンプルと混ぜてよい積分器の設定。
+    /// @brief 全項目が等しいかを比較する。
     bool operator==(const RayPathHistoryKey&) const = default;
 };
 

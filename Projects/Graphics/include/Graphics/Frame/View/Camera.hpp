@@ -93,15 +93,18 @@ static_assert(GetProjectionModeTraits(ProjectionMode::Perspective).shaderFlag ==
 
 class Camera {
 public:
+    /// @brief ワールド空間からビュー空間への変換行列を返す。
     FBZZ_GRAPHICS_API math::Matrix4 GetViewMatrix()       const;
     /// @brief CPU 側で使う射影。深度は near → 0、far → 1 (視錐台・レイ・スクリーン座標変換の前提)。
     FBZZ_GRAPHICS_API math::Matrix4 GetProjectionMatrix() const;
+    /// @brief CPU 側で使う射影を掛けたビュー射影行列を返す。
     FBZZ_GRAPHICS_API math::Matrix4 GetViewProjection()   const;
     /// @brief GPU へ送る射影。カメラ視点の深度バッファは Reversed-Z なので near → 1、far → 0。
     /// @note xy と w は GetProjectionMatrix と同じ。深度バッファ (RenderTargetDesc::reversedZ) へ
     /// @note       描く・読むシェーダーに渡す行列はすべてこちらから作る。
     /// @see https://docs.unity3d.com/ScriptReference/GL.GetGPUProjectionMatrix.html (Unity, GL.GetGPUProjectionMatrix)
     FBZZ_GRAPHICS_API math::Matrix4 GetGpuProjectionMatrix() const;
+    /// @brief GPU へ送るビュー射影行列を返す。深度は GetGpuProjectionMatrix と同じ Reversed-Z。
     FBZZ_GRAPHICS_API math::Matrix4 GetGpuViewProjection()   const;
 
     /// @brief ビューポート内のピクセルを通るワールド空間の選択レイを作る。
@@ -111,10 +114,15 @@ public:
     [[nodiscard]] FBZZ_GRAPHICS_API math::Ray MakeScreenRay(
         const math::Vector2& pixel, const math::Vector2& viewportSize) const;
 
+    /// @brief カメラの前方向 (ワールド空間・正規化) を返す。
     FBZZ_GRAPHICS_API math::Vector3 GetForward() const;
+    /// @brief カメラの右方向 (ワールド空間・正規化) を返す。
     FBZZ_GRAPHICS_API math::Vector3 GetRight()   const;
+    /// @brief カメラの上方向 (ワールド空間・正規化) を返す。
     FBZZ_GRAPHICS_API math::Vector3 GetUp()      const;
 
+    /// @brief 指定したワールド位置を向くようにカメラの向きを変える。
+    /// @param[in] target 注視点 (ワールド空間 [m])。
     FBZZ_GRAPHICS_API void LookAt(const math::Vector3& target);
 
     /// @note ビュー行列の原点となる、世界空間での視点の位置。

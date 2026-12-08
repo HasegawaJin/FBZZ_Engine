@@ -14,15 +14,15 @@ namespace fbzz::renderer {
 struct ParticleVertex;
 
 struct ParticleBillboardTransform {
-    math::Vector3 position;
-    math::Quaternion rotation;
-    math::Vector3 scale;
+    math::Vector3 position;  ///< ビルボードの位置。
+    math::Quaternion rotation;  ///< ビルボードの向き。
+    math::Vector3 scale;  ///< ビルボードのスケール。
 };
 
 /// @note 並べ替えが必要なビューは、粒子本体をコピーせずに描画順のインデックスを渡す。
 struct ParticleDrawRange {
-    std::span<const Particle> particles;
-    std::span<const std::size_t> order;
+    std::span<const Particle> particles;  ///< 描画するパーティクル。
+    std::span<const std::size_t> order;  ///< particles の描画順 (添字)。
 
     [[nodiscard]] std::size_t Size() const { return order.empty() ? particles.size() : order.size(); }
     [[nodiscard]] const Particle& operator[](std::size_t index) const

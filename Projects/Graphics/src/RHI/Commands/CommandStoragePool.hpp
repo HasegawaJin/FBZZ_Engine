@@ -48,7 +48,7 @@ public:
         }
     }
 private:
-    static constexpr size_t MAX_COMMANDS = 16384;
+    static constexpr size_t MAX_COMMANDS = 16384;  ///< プールが保持できるコマンドの上限。
     std::array<CommandList, 3> m_recycled; ///< 再利用する空のコマンド列。容量の大きい順に貸し出す。
 };
 

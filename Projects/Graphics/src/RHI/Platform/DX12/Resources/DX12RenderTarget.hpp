@@ -18,7 +18,7 @@ class DX12StateTracker;
 
 class DX12RenderTarget final : public IRenderTarget {
 public:
-    static constexpr uint32_t MAX_COLOR = 8;
+    static constexpr uint32_t MAX_COLOR = 8;  ///< 同時に束縛できるカラー面の最大数。
     FBZZ_GRAPHICS_API ~DX12RenderTarget() override;
     FBZZ_GRAPHICS_API bool Init(DX12Context* context, DX12StateTracker* tracker,
               uint32_t width, uint32_t height, const RenderTargetDesc& desc);
@@ -52,24 +52,24 @@ public:
     ID3D12Resource* GetCubeResource() const { return m_cube.Get(); }
 
 private:
-    DX12StateTracker* m_tracker = nullptr;
-    DX12Context* m_context = nullptr;
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, MAX_COLOR> m_colors;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_depth;
-    Microsoft::WRL::ComPtr<ID3D12Resource> m_cube;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_dsvHeap;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;
-    uint32_t m_rtvIncrement = 0;
-    uint32_t m_dsvIncrement = 0;
-    uint32_t m_srvIncrement = 0;
-    uint32_t m_width = 0;
-    uint32_t m_height = 0;
-    uint32_t m_colorCount = 0;
-    DXGI_FORMAT m_colorFormat = DXGI_FORMAT_UNKNOWN;
-    uint32_t m_mipCount = 1;
-    bool m_isCubemap = false;
-    bool m_reversedZ = false;
+    DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
+    DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, MAX_COLOR> m_colors;  ///< カラー面の資源。
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_depth;  ///< 深度面の資源。
+    Microsoft::WRL::ComPtr<ID3D12Resource> m_cube;  ///< キューブマップの資源。
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_rtvHeap;  ///< RTV 用ディスクリプタヒープ。
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_dsvHeap;  ///< DSV 用ディスクリプタヒープ。
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_srvHeap;  ///< SRV 用ディスクリプタヒープ。
+    uint32_t m_rtvIncrement = 0;  ///< RTV 記述子 1 個あたりのバイト数。
+    uint32_t m_dsvIncrement = 0;  ///< DSV 記述子 1 個あたりのバイト数。
+    uint32_t m_srvIncrement = 0;  ///< SRV 記述子 1 個あたりのバイト数。
+    uint32_t m_width = 0;  ///< 幅 [px]。
+    uint32_t m_height = 0;  ///< 高さ [px]。
+    uint32_t m_colorCount = 0;  ///< カラー面の数。
+    DXGI_FORMAT m_colorFormat = DXGI_FORMAT_UNKNOWN;  ///< カラー面のフォーマット。
+    uint32_t m_mipCount = 1;  ///< mip 数。
+    bool m_isCubemap = false;  ///< キューブマップか。
+    bool m_reversedZ = false;  ///< 反転 Z の深度か。
     bool m_withStencil = false; ///< 深度面に S8 を併設しているか。
 };
 

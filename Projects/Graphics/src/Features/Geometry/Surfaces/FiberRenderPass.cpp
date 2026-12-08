@@ -19,41 +19,41 @@
 namespace fbzz::renderer {
 namespace {
 struct FiberMotionCB {
-    math::Matrix4 m_previousWorld;
-    math::Matrix4 m_previousNormal;
-    math::Vector4 m_previousWindTime;
-    math::Vector4 m_previousShape;
-    math::Vector4 m_previousGust;
-    math::Vector4 m_motion;
+    math::Matrix4 m_previousWorld;  ///< 前フレームのワールド行列。
+    math::Matrix4 m_previousNormal;  ///< 前フレームの法線行列。
+    math::Vector4 m_previousWindTime;  ///< 前フレームの風の時刻。
+    math::Vector4 m_previousShape;  ///< 前フレームの形状パラメーター。
+    math::Vector4 m_previousGust;  ///< 前フレームの突風パラメーター。
+    math::Vector4 m_motion;  ///< モーションベクター用の補助値。
 };
 static_assert(sizeof(FiberMotionCB) == 192);
 enum class FiberPassMode { COLOR, GBUFFER, VELOCITY, SHADOW, SELECTION };
 enum class FiberShape { SHELL, FIN, BLADE };
 
 struct FiberShaderSlot {
-    renderer::ResourceHandle<renderer::ShaderTag> m_handle;
-    uint64_t m_attempt = (std::numeric_limits<uint64_t>::max)();
+    renderer::ResourceHandle<renderer::ShaderTag> m_handle;  ///< シェーダーのハンドル。
+    uint64_t m_attempt = (std::numeric_limits<uint64_t>::max)();  ///< 最後にコンパイルを試みた世代。未試行は最大値。
 };
 template<typename T>
 struct FiberUpload {
-    T m_value{};
-    bool m_valid = false;
+    T m_value{};  ///< 最後にアップロードした値。
+    bool m_valid = false;  ///< m_value が有効か。
 };
 /// @brief 繊維パスが ResourceManager ごとに 1 つ持つ GPU 資源と描画履歴。
 /// @note 寿命は ResourceLifetime::AcquireOwnedSystem が管理する。作成・解放は IGpuResourceOwner のフックで行い、
 /// @note Execute はここで作られた資源を使うだけである。Reset では全ハンドルと履歴を捨てて作り直す。
 struct FiberResources final : IGpuResourceOwner {
-    ResourceHandle<ConstantBufferTag> m_material, m_frame, m_motion, m_contacts;
-    ResourceHandle<PipelineStateTag> m_pipeline, m_deferredPipeline;
-    std::array<ResourceHandle<BufferTag>, 6> m_bladeIndices;
-    std::array<FiberShaderSlot, 30> m_shaders;
-    FiberUpload<FiberMaterialSettings> m_uploadedMaterial;
-    FiberUpload<FiberFrameCB> m_uploadedFrame;
-    FiberUpload<FiberMotionCB> m_uploadedMotion;
-    FiberUpload<FiberContactCB> m_uploadedContacts;
-    ResourceHandle<ConstantBufferTag> m_appearanceMaterial;
-    std::vector<uint8_t> m_appearanceBytes;
-    std::map<std::array<uint64_t,3>, FiberMotionHistory> histories;
+    ResourceHandle<ConstantBufferTag> m_material, m_frame, m_motion, m_contacts;  ///< 材質・フレーム・モーション・接触の定数バッファ。
+    ResourceHandle<PipelineStateTag> m_pipeline, m_deferredPipeline;  ///< Forward 用とディファード用のパイプライン状態。
+    std::array<ResourceHandle<BufferTag>, 6> m_bladeIndices;  ///< 葉のインデックスバッファ。
+    std::array<FiberShaderSlot, 30> m_shaders;  ///< シェーダーのスロット。
+    FiberUpload<FiberMaterialSettings> m_uploadedMaterial;  ///< アップロード済みの材質設定。
+    FiberUpload<FiberFrameCB> m_uploadedFrame;  ///< アップロード済みのフレーム定数。
+    FiberUpload<FiberMotionCB> m_uploadedMotion;  ///< アップロード済みのモーション定数。
+    FiberUpload<FiberContactCB> m_uploadedContacts;  ///< アップロード済みの接触定数。
+    ResourceHandle<ConstantBufferTag> m_appearanceMaterial;  ///< 外観の材質の定数バッファ。
+    std::vector<uint8_t> m_appearanceBytes;  ///< 外観の材質のバイト列。
+    std::map<std::array<uint64_t,3>, FiberMotionHistory> histories;  ///< ビューと表面の組ごとの変形履歴。
 
     void CreateResources(ResourceManager& resources) override
     {

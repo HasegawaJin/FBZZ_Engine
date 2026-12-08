@@ -157,11 +157,11 @@ bool BakeLayerVisible(uint32_t layer, uint32_t mask)
 }
 
 struct StaticDepthDraw {
-    math::Matrix4 world;
-    ResourceHandle<BufferTag> vertices;
-    ResourceHandle<BufferTag> indices;
-    ResourceHandle<PipelineStateTag> pipeline;
-    uint32_t indexCount;
+    math::Matrix4 world;  ///< ワールド行列。
+    ResourceHandle<BufferTag> vertices;  ///< 頂点バッファ。
+    ResourceHandle<BufferTag> indices;  ///< インデックスバッファ。
+    ResourceHandle<PipelineStateTag> pipeline;  ///< パイプライン状態。
+    uint32_t indexCount;  ///< インデックス数。
 };
 
 bool CollectBakeDraws(ResourceManager& resources, const RenderInputs& scene, uint32_t mask, bool includeMeshes,

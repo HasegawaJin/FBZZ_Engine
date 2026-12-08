@@ -94,7 +94,7 @@ math::Vector2 CollapseVertex(int64_t x, int64_t z, uint8_t axisMask)
 }
 
 struct FanTriangle {
-    std::array<math::Vector2, 3> source{};
+    std::array<math::Vector2, 3> source{};  ///< 三角形の 3 頂点の座標。
     std::array<math::Vector2, 3> target{};
     std::array<float, 3> weight{};
 };

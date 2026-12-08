@@ -77,15 +77,15 @@ std::array<uint32_t, 96> CaptureOcclusionView(const RenderPassContext& ctx)
 }
 
 struct MeshOcclusionCandidate {
-    math::Vector4 bounds;
-    uint32_t indexCount;
-    uint32_t padding[3]{};
+    math::Vector4 bounds;  ///< ワールド空間の境界球 (xyz=中心、w=半径)。
+    uint32_t indexCount;  ///< メッシュのインデックス数。
+    uint32_t padding[3]{};  ///< GPU 構造体の 16 バイト境界へ合わせる詰め物。
 };
 static_assert(sizeof(MeshOcclusionCandidate) == 32);
 
 struct MeshOcclusionView {
-    math::Matrix4 viewProjection;
-    uint32_t width, height, candidateCount, padding = 0;
+    math::Matrix4 viewProjection;  ///< オクルージョン判定に使うビュー射影行列。
+    uint32_t width, height, candidateCount, padding = 0;  ///< 深度バッファの幅・高さ [px]、候補数と詰め物。
 };
 static_assert(sizeof(MeshOcclusionView) == 80);
 

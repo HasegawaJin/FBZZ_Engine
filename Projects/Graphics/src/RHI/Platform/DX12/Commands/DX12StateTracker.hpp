@@ -13,7 +13,12 @@ namespace fbzz::renderer {
 
 class DX12StateTracker final {
 public:
+    /// @brief リソースを追跡対象に加える。
+    /// @param[in] resource 追跡する資源。
+    /// @param[in] initialState 登録時点のリソース状態。
     FBZZ_GRAPHICS_API void Register(ID3D12Resource* resource, D3D12_RESOURCE_STATES initialState);
+    /// @brief リソースを追跡対象から外す。
+    /// @param[in] resource 外す資源。
     FBZZ_GRAPHICS_API void Remove(ID3D12Resource* resource);
 
     /// @note フレーム外の読み戻しは、現在の状態から遷移して同じ状態に復帰する。
@@ -35,6 +40,8 @@ public:
     /// @note Submit/Dispatch/SetRenderTarget はバインド地点ごとに複数リソースを遷移させるが、
     /// @note       1 件ずつ発行すると draw/dispatch 回数分の API 呼び出しが積み重なるため。
     FBZZ_GRAPHICS_API void QueueTransition(ID3D12Resource* resource, D3D12_RESOURCE_STATES requiredState);
+    /// @brief 保留中のバリアをコマンドリストへ発行して空にする。
+    /// @param[in,out] commands 発行先のコマンドリスト。
     FBZZ_GRAPHICS_API void FlushBarriers(ID3D12GraphicsCommandList* commands);
 
     /// @brief 追跡中のリソースをすべて COMMON へ移す遷移を溜める。
@@ -47,11 +54,12 @@ public:
     /// @see Docs/design/async-compute.md §3
     FBZZ_GRAPHICS_API void QueueTransitionAllToCommon();
 
+    /// @brief 追跡中の状態と保留中のバリアをすべて消す。
     FBZZ_GRAPHICS_API void Clear();
 
 private:
-    std::unordered_map<ID3D12Resource*, D3D12_RESOURCE_STATES> m_states;
-    std::vector<D3D12_RESOURCE_BARRIER> m_pendingBarriers;
+    std::unordered_map<ID3D12Resource*, D3D12_RESOURCE_STATES> m_states;  ///< リソースごとの現在のリソース状態。
+    std::vector<D3D12_RESOURCE_BARRIER> m_pendingBarriers;  ///< FlushBarriers でまとめて発行する保留中のバリア。
 };
 
 } // namespace fbzz::renderer

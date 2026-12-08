@@ -10,17 +10,17 @@
 #include <cstdint>
 namespace fbzz::renderer {
 struct RenderMeshTrailInput {
-    uint32_t layer = 0;
-    math::Vector3 boundsCenter{};
+    uint32_t layer = 0;  ///< 描画レイヤー。
+    math::Vector3 boundsCenter{};  ///< 残像の変形境界の中心 (ワールド空間 [m])。
     /// @note 0 は残像の変形境界が未確定。現在の本体や bind pose の境界で代用しない。
     float boundsRadius = 0;
-    PerObjectCB object{};
-    math::Vector4 color;
-    ResourceHandle<BufferTag> vertices, indices;
-    uint32_t indexCount = 0, vertexCount = 0;
-    ResourceHandle<ShaderTag> shader;
-    ResourceHandle<ConstantBufferTag> material, colorBuffer, skin;
-    ResourceHandle<TextureTag> texture;
-    bool doubleSided = false, skinned = false;
+    PerObjectCB object{};  ///< オブジェクト定数。
+    math::Vector4 color;  ///< 残像の色 (RGBA)。
+    ResourceHandle<BufferTag> vertices, indices;  ///< 頂点バッファとインデックスバッファ。
+    uint32_t indexCount = 0, vertexCount = 0;  ///< インデックス数と頂点数。
+    ResourceHandle<ShaderTag> shader;  ///< 残像の描画シェーダー。
+    ResourceHandle<ConstantBufferTag> material, colorBuffer, skin;  ///< 素材・色・スキン用の定数バッファ。
+    ResourceHandle<TextureTag> texture;  ///< 素材のテクスチャ。
+    bool doubleSided = false, skinned = false;  ///< 両面描画か・スキンメッシュか。
 };
 }

@@ -42,10 +42,10 @@
 namespace fbzz::renderer {
 namespace {
 struct MeshEntry {
-    const renderer::RenderObject* object;
-    const renderer::RenderMeshItem* item;
-    float distanceSquared;
-    std::array<uint8_t, 96> params{};
+    const renderer::RenderObject* object;  ///< 描画するオブジェクト。
+    const renderer::RenderMeshItem* item;  ///< 描画するメッシュ項目。
+    float distanceSquared;  ///< カメラからの距離の 2 乗。描画順の整列に使う。
+    std::array<uint8_t, 96> params{};  ///< G-Buffer 用に詰めた材質パラメーター (96 バイト)。
 };
 
 /// @param[in] rayReflectionRecorded レイ反射の結果で直接ライトマップの寄与を置き換えるかどうか。
