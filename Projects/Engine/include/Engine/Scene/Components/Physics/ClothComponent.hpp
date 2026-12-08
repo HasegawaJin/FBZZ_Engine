@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Geometry/MeshBuilder.hpp>
 #include <Engine/Asset/Physics/ClothAsset.hpp>
 #include <Physics/Cloth/ClothSolver.hpp>

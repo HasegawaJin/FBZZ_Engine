@@ -4,7 +4,7 @@
 /// @date    2026-10-10
 #include <Editor/Inspector/Editing/InspectorValueSnapshot.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
-#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterSettings.hpp>
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>

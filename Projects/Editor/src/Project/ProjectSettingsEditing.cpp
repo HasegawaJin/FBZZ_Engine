@@ -6,7 +6,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <algorithm>
 

@@ -11,7 +11,7 @@
 #include <Engine/Api.hpp>
 
 /// @note Particle* 列挙 (ParticleAlphaSource 等) を使うために ScriptParticleProxy.hpp を include する。
-#include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleTypes.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <string>
 #include <string_view>

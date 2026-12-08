@@ -6,7 +6,7 @@
 /// @note TOML の値比較」で取り、一時状態 (GPU ハンドル等) を自動的に無視しつつコンポーネント増加にも
 /// @note 差分ロジックの追加なしで対応する。Reflect() の無い手書きシリアライズにも等しく効く。
 #pragma once
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <toml++/toml.hpp>
 #include <string>

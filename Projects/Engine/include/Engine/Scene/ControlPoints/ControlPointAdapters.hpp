@@ -7,7 +7,7 @@
 
 #include <Engine/Scene/ControlPoints/ControlPointResolver.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointModes.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>

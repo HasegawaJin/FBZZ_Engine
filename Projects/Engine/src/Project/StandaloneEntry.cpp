@@ -4,7 +4,7 @@
 /// @date    2026-10-30
 #include <Engine/Standalone.hpp>
 #include <Engine/Asset/Registry/AssetSession.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Diagnostics/CrashHandler.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
@@ -14,7 +14,7 @@
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
-#include <Engine/Scene/Runtime/StandaloneProjectModule.hpp>
+#include <Engine/Project/StandaloneProjectModule.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #define WIN32_LEAN_AND_MEAN

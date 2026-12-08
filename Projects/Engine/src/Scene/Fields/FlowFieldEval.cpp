@@ -2,7 +2,7 @@
 /// @brief   流れの解決とサンプル、粒子の緩和。式は ParticleGpuSim.cs.hlsl と一致させること。
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 

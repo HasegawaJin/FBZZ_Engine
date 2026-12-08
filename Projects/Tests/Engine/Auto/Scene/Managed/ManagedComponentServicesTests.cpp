@@ -17,7 +17,7 @@
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedComponentServices.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/ManagedServiceSelectors.hpp"
 #include "../../../../../Engine/src/Scene/Managed/Services/Physics/ManagedRagdollTransfers.hpp"

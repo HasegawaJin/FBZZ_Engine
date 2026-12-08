@@ -15,7 +15,7 @@
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <algorithm>
 #include <cmath>

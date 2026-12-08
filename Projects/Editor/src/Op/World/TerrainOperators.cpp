@@ -31,7 +31,7 @@
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Engine/Scene/Terrain/TerrainHeightMapLoader.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Waterfall/Waterfall.hpp>

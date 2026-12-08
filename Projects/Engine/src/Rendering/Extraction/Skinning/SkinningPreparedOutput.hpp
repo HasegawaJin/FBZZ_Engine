@@ -6,7 +6,7 @@
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 
 #include <Core/Util/ExternalCallbackBoundary.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <memory>
 #include <vector>
 

@@ -10,7 +10,7 @@
 
 #include "Scenes/Scenes.hpp"
 
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Window.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <Graphics/RHI/IRenderer.hpp>

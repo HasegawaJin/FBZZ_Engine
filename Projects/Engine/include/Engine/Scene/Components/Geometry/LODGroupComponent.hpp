@@ -4,9 +4,9 @@
 /// @date    2026-07-15
 #pragma once
 
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointModes.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <string>
 #include <vector>

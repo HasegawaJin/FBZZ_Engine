@@ -9,7 +9,7 @@
 /// @note 時間の駆動元 (VFX) 側に置く。
 #pragma once
 #include <Engine/Scene/Components/VFX/VFXElement.hpp>
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 
 namespace fbzz::scene {

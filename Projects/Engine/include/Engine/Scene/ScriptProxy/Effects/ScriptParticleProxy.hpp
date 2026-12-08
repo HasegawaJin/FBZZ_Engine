@@ -4,10 +4,10 @@
 /// @date    2026-06-01
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
-/// @note ParticleColorSpace は別ヘッダーに置く。ParticleGradient (Engine/Scene/VFX/ParticleCurve.hpp)
+#include <Engine/Asset/VFX/Particles/ParticleTypes.hpp>
+/// @note ParticleColorSpace は別ヘッダーに置く。ParticleGradient (Engine/Reflection/ParticleCurve.hpp)
 /// @note がメンバーに持つため、Script.hpp のプロキシ群より先に読まれる必要がある。
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <cstdint>

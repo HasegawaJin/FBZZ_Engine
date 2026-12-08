@@ -13,7 +13,7 @@
 
 #include <TestKit/Output/Console.hpp>
 
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Window.hpp>
 #include <Graphics/RHI/Platform/RendererBackend.hpp>
 

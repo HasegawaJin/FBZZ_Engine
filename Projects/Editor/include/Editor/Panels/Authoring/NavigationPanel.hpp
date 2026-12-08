@@ -8,7 +8,7 @@
 ///       失敗理由を 1 か所へ集める。
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <cstdint>
 #include <unordered_map>
 

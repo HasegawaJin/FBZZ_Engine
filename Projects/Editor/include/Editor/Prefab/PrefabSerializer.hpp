@@ -4,7 +4,7 @@
 /// @date    2026-05-26
 #pragma once
 #include <Editor/Prefab/PrefabOverrides.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <string>
 #include <string_view>
 #include <vector>

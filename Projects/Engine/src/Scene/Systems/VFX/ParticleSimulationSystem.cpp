@@ -9,7 +9,7 @@
 #include <Engine/Core/Scheduler/SystemContext.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Animation/IKSystem.hpp>

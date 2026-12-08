@@ -16,7 +16,7 @@ bindless 化 ([bindless.md](bindless.md)) で「テクスチャはスロット 3
 
 | 何 | どこ |
 |---|---|
-| データと不変条件 | `Engine/Scene/Components/Terrain/TerrainComponent.hpp`、`Engine/Scene/Terrain/TerrainSplat.hpp` |
+| データと不変条件 | `Engine/Scene/Components/Terrain/TerrainComponent.hpp`、`Engine/Asset/Terrain/TerrainSplat.hpp` |
 | 描画 | `Graphics/src/Features/Geometry/Surfaces/TerrainRenderPass.cpp` (色・GBuffer)、`TerrainShadowCasters.cpp` (影)、`TerrainOccluderDepth.cpp`・`TerrainOcclusionRaster.cpp` (遮蔽)、`Assets/Shaders/Terrain/TerrainSurface.hlsli` |
 | 保存 | `Scene/TerrainAssetSerializer.cpp` (.terrain TOML)、`Asset/FzTerrainSerializer.cpp` (FZTN) |
 | 物理・経路 | `Physics/HeightFieldCollider`、`Systems/ColliderSync.cpp`、`Systems/NavMeshBakeSystem.cpp` |

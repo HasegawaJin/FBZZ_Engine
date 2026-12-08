@@ -11,13 +11,13 @@
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/Features/RayTracing/RayTracingPipeline.hpp>

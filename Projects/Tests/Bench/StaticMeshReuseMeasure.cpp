@@ -9,7 +9,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include "../Engine/Fixtures/SceneMeshInputs.hpp"
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include "../../Engine/src/Scene/Managed/Services/Rendering/ManagedRenderComponentServices.hpp"

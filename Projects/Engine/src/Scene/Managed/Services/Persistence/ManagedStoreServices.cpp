@@ -6,7 +6,7 @@
 #include "ManagedServiceText.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
 #include <limits>

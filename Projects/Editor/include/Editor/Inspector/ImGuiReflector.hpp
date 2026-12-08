@@ -11,7 +11,7 @@
 /// @note ParticleEditWidgets はカーブ / グラデーションのキャンバス編集を提供する。
 #include <Editor/VFX/ParticleEditWidgets.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Input/KeyCode.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>

@@ -4,7 +4,7 @@
 /// @date    2026-06-18
 #include "SceneGeometryPasses.hpp"
 #include <vector>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Graphics/RHI/Shaders/BuiltinShader.hpp>
 #include <Graphics/RHI/State/IPipelineState.hpp>

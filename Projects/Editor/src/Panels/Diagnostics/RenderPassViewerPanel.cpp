@@ -7,7 +7,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
 #include <algorithm>
 #include <cmath>

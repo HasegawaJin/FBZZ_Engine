@@ -9,8 +9,8 @@
 #include <Engine/Asset/VFX/Particles/ParticleMaterialSettings.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <array>
 #include <cstdint>
 #include <string>

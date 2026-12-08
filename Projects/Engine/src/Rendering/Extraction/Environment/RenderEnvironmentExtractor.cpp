@@ -11,7 +11,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
 #include <Engine/Scene/Components/Environment/SunMoonRenderer.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>

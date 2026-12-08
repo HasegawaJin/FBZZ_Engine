@@ -9,10 +9,10 @@
 #include "JobBreakaway.hpp"
 #include "StandaloneApp.hpp"
 #include "EditorPlayLog.hpp"
-#include <Engine/Scene/Runtime/StandaloneProjectModule.hpp>
+#include <Engine/Project/StandaloneProjectModule.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Registry/AssetSession.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Diagnostics/CrashHandler.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>

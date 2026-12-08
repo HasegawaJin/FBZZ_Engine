@@ -5,7 +5,7 @@
 
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterSettings.hpp>
 #include <Engine/Scene/Components/Particles/ParticleRuntime.hpp>
 #include <cstdint>
 

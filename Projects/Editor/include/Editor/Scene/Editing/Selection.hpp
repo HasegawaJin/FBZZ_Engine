@@ -9,7 +9,7 @@
 #pragma once
 
 #include <Editor/EditorContext.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <string>
 #include <vector>
 

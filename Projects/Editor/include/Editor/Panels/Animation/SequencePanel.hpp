@@ -7,7 +7,7 @@
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 
 #include <string>
 #include <vector>

@@ -11,7 +11,7 @@
 #include <string>
 #include <Graphics/RHI/Diagnostics/RenderDebugOverlay.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 
 namespace fbzz::renderer { class IRenderer; class ResourceManager; }
 

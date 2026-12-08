@@ -4,7 +4,7 @@
 /// @date    2026-11-07
 #pragma once
 #include <Engine/Reflection/Reflection.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <string>
 
 namespace fbzz::scene {

@@ -7,7 +7,7 @@
 #include <imgui.h>
 #include <algorithm>
 #include <Editor/UI/Localization.hpp>
-#include <Engine/Scene/References/ScriptAssetRef.hpp>
+#include <Engine/Reflection/References/ScriptAssetRef.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

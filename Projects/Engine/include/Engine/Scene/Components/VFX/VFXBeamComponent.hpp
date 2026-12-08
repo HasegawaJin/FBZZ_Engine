@@ -8,7 +8,7 @@
 /// @note beamStart/beamEnd (手で置いた固定値) とは別に持つ。同じフィールドに「毎フレーム引き直す
 /// @note 今の位置」も持たせると、いつ上書きされるか読めなくなる。
 #pragma once
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 

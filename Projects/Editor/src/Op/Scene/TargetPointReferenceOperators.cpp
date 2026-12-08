@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXBeamComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Animation/IKTargetReferences.hpp>
 #include <Engine/Scene/Scene.hpp>

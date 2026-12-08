@@ -6,7 +6,7 @@
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Fluid/Rendering/FluidRenderMath.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>

@@ -19,7 +19,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>

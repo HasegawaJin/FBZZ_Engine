@@ -21,7 +21,7 @@
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include "../../../../../Engine/src/Scene/Managed/Objects/ManagedObjectControls.hpp"
 #include <string>
 #include <string_view>

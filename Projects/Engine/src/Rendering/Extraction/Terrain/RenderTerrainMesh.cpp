@@ -7,7 +7,7 @@
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include "TerrainPatchIndices.hpp"
 #include <Engine/Asset/Flipbook/BakeFingerprint.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <Graphics/RHI/IRenderResourceFactory.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Geometry/SurfacePatchLod.hpp>

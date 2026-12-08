@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <functional>
 #include <vector>
 

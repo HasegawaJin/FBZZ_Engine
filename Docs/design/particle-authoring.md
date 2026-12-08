@@ -23,7 +23,7 @@
 ## Starter
 
 `Engine/Asset/VFX/Particles/ParticleEmitterPresets.hpp`に8種をまとめ、Inspectorとテストが同じfactoryを使う。
-オーサリング設定は`Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp`、GPU資源・粒子列・材質キャッシュなどの実行時状態は`ParticleRuntime.hpp`にあり、`ParticleEmitter.hpp`は両方を束ねる。設定だけを使うプリセット・codecは`ParticleEmitterSettings.hpp`だけを読む。
+オーサリング設定は`Engine/Asset/VFX/Particles/ParticleEmitterSettings.hpp`、GPU資源・粒子列・材質キャッシュなどの実行時状態は`ParticleRuntime.hpp`にあり、`ParticleEmitter.hpp`は両方を束ねる。設定だけを使うプリセット・codecは`ParticleEmitterSettings.hpp`だけを読む。
 
 | Starter | 表現 | 最大粒子数 | モード |
 |---|---|---:|---|

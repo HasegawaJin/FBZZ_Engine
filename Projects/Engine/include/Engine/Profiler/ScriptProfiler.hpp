@@ -6,7 +6,7 @@
 #include <Engine/Api.hpp>
 
 #include <Core/Profiler/Profiler.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Scripting/ScriptCallbackKind.hpp>
 #include <cstdint>
 #include <string>

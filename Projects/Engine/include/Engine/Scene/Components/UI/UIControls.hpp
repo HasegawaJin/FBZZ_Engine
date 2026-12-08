@@ -4,7 +4,7 @@
 /// @date    2026-08-12
 #pragma once
 
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <cstddef>

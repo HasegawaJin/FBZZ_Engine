@@ -8,7 +8,7 @@
 #include "StandaloneApp.hpp"
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>

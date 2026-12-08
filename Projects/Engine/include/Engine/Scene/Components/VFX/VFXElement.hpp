@@ -8,7 +8,7 @@
 /// @note エンベロープは VFX 専用にしない: DecalComponent の age 等からも進捗を解決できるため
 /// @note (VFXSystem::ResolveProgress)、VFXElement が無いオブジェクトでも使える。
 #pragma once
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <string>

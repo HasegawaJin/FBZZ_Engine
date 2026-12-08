@@ -4,7 +4,7 @@
 /// @date    2026-06-10
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <cstdint>
 #include <string>
 #include <utility>

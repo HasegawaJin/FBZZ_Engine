@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-07
 #pragma once
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <algorithm>

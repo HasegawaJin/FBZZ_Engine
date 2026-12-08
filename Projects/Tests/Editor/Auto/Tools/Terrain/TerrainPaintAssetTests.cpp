@@ -27,7 +27,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>

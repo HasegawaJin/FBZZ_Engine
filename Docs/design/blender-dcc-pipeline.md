@@ -76,7 +76,7 @@ WHY:
 | 項目 | 実装先 | 既存 / 新規 |
 |------|--------|------|
 | VFX グラフ構成 | `Projects/Editor/src/VFXEditor/` | 既存 |
-| Particle Spawn / Burst / Lifetime | [ParticleEmitterSettings.hpp](../../Projects/Engine/include/Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp) | 既存 |
+| Particle Spawn / Burst / Lifetime | [ParticleEmitterSettings.hpp](../../Projects/Engine/include/Engine/Asset/VFX/Particles/ParticleEmitterSettings.hpp) | 既存 |
 | Billboard / GPU Particle | `ParticleGpuSim.cs.hlsl` + `GpuParticle` | 既存 |
 | 再生制御・決定論スクラブ | [VFXPreviewController.hpp](https://github.com/HasegawaJin/FBZZ_Engine/blob/850eccc3d9e60d15e39cda34a8cd28d849b9716c/Projects/Editor/include/Editor/VFXEditor/Services/VFXPreviewController.hpp) | 既存 |
 | エンジン固有パラメータ | `MaterialAsset` / `VFXGraphAsset` | 既存 |

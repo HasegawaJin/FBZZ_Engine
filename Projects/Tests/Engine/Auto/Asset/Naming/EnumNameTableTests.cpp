@@ -9,7 +9,7 @@
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Input/InputBinding.hpp>
 #include <Engine/Input/KeyCode.hpp>
-#include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleTypes.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <optional>

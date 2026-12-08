@@ -9,7 +9,7 @@
 #include <Engine/Rendering/Extraction/Effects/RenderTrailExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>

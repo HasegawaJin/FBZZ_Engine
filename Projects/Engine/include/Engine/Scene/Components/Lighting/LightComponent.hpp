@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2025-06-12
 #pragma once
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

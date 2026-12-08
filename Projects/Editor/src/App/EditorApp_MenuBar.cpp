@@ -26,7 +26,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>

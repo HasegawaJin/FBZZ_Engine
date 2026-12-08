@@ -6,7 +6,7 @@
 
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <array>
 
 namespace fbzz::renderer { struct Mesh; }

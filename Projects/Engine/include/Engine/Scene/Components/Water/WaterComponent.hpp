@@ -8,16 +8,16 @@
 #pragma once
 
 #include <Engine/Api.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
-#include <Engine/Scene/References/DataAssetRef.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
+#include <Engine/Reflection/References/DataAssetRef.hpp>
 #include <Engine/Scene/Water/Surface/WaterDepthField.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
-#include <Engine/Scene/References/Entity.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Fluid/Fields/GerstnerWaves.hpp>
 #include <Math/Scalar/MathUtils.hpp>

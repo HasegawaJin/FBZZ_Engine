@@ -2,7 +2,7 @@
 /// @brief   Editor PlayとStandaloneで共有するプロジェクト実行パイプライン実装。
 /// @author  Hasegawa Jin
 /// @date    2026-06-22
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 
@@ -12,7 +12,7 @@
 #include <Engine/Scene/Hierarchy/SceneUtils.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Window.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>

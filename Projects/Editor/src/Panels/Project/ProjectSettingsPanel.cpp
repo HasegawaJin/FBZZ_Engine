@@ -21,7 +21,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>

@@ -20,7 +20,7 @@
 #include <Engine/Scene/Components/Physics/CharacterControllerComponent.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshAgentComponent.hpp>

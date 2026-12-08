@@ -7,7 +7,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Scene/GameObject.hpp>

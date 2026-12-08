@@ -50,7 +50,7 @@
 #include <Engine/Scene/ScriptProxy/Assets/ScriptMaterialProxy.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include <Engine/Rendering/RenderSceneSync.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>

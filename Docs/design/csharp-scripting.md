@@ -514,7 +514,7 @@ runtime 同梱、NativeAOT、コンソール対応は別の配布判断とする
 | 所有と Missing 保持 | `Projects/Engine/include/Engine/Scene/Scripting/ScriptComponent.hpp` |
 | 型登録と全解除 | `Projects/Engine/include/Engine/Scene/Scripting/ScriptFactory.hpp`、`Projects/Engine/src/Scene/Scripting/ScriptFactory.cpp` |
 | 更新・初期化 | `Projects/Engine/src/Scene/Systems/Scripting/ScriptSystem.cpp` |
-| managed 型取得と参照 | `Projects/Engine/include/Engine/Scene/Scene.hpp`、`Projects/Engine/include/Engine/Scene/References/Ref.hpp` |
+| managed 型取得と参照 | `Projects/Engine/include/Engine/Scene/Scene.hpp`、`Projects/Engine/include/Engine/Reflection/References/Ref.hpp` |
 | 反射・観測 | `Projects/Engine/include/Engine/Scene/Scripting/Script.hpp` |
 | 保存往復 | `Projects/Engine/src/Scene/Serialization/SceneSerializer.cpp` |
 | 階層と Prefab 内参照 | `Projects/Engine/include/Engine/Scene/GameObject.hpp`、`Projects/Engine/src/Scene/Prefab/PrefabInstantiate.cpp`、`Projects/Editor/src/Prefab/PrefabSerializer.cpp` |

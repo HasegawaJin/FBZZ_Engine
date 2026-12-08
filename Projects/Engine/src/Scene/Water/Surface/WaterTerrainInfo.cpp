@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <algorithm>

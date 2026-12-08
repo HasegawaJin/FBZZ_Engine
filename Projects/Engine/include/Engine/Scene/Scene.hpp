@@ -5,7 +5,7 @@
 /// @note Destroy は遅延キューを通し、フレーム中の参照破壊を避ける。
 #pragma once
 #include <Engine/Api.hpp>
-#include "Engine/Scene/References/Entity.hpp"
+#include "Engine/Reflection/References/Entity.hpp"
 #include "Engine/Scene/Components/ComponentArray.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"
 #include "GameObject.hpp"

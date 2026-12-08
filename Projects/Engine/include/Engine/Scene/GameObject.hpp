@@ -6,7 +6,7 @@
 /// @note  親子関係は EntityID で持ち、TransformSystem が world 値を更新する。
 #pragma once
 #include <Engine/Api.hpp>
-#include "Engine/Scene/References/Entity.hpp"
+#include "Engine/Reflection/References/Entity.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"
 #include "ManagedBridgeAbi.hpp"
 #include <bitset>

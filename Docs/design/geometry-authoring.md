@@ -29,7 +29,7 @@ TerrainTool をライブラリ化する方向は妥当である。ただし、�
 | [ViewportPanel.cpp](../../Projects/Editor/src/Panels/Viewport/ViewportPanel.cpp) | Scene View から activeScene、カメラ、入力、Scene dirty、共通 UndoStack を TerrainTool へ渡している |
 | [TerrainTool.cpp](../../Projects/Editor/src/Tools/TerrainTool.cpp) | Scene 内の地形検索、raycast、ストローク、全 TerrainComponent の before / after コピーをまとめて持つ |
 | [TerrainBrush.hpp](../../Projects/Editor/src/Tools/TerrainBrush.hpp) | 人と AI が共有する計算は分離済み。ただし TerrainComponent / scene::Transform が引数に入る |
-| [TerrainComponent.hpp](../../Projects/Engine/include/Engine/Scene/Components/Terrain/TerrainComponent.hpp) / [TerrainSplat.hpp](../../Projects/Engine/include/Engine/Scene/Terrain/TerrainSplat.hpp) | 高さ・穴・層重み・格子操作と、Component / asset path / dirty が混在する |
+| [TerrainComponent.hpp](../../Projects/Engine/include/Engine/Scene/Components/Terrain/TerrainComponent.hpp) / [TerrainSplat.hpp](../../Projects/Engine/include/Engine/Asset/Terrain/TerrainSplat.hpp) | 高さ・穴・層重み・格子操作と、Component / asset path / dirty が混在する |
 | [SceneSerializer.cpp](../../Projects/Engine/src/Scene/Serialization/SceneSerializer.cpp) | Scene 保存時に .terrain / .mat も保存する。ロード後には Scene の layerMaterials をアセットへ上書きする |
 | [InspectorPanel_AssetTerrain.cpp](../../Projects/Editor/src/Panels/Inspector/InspectorPanel_AssetTerrain.cpp) | .terrain を一時 TerrainComponent として開く経路がある。複数文書・専用 viewport の出発点になる |
 | [RenderInputs.hpp](../../Projects/Graphics/include/Graphics/Frame/RenderData/RenderInputs.hpp) / [ViewPipeline.hpp](../../Projects/Graphics/include/Graphics/Features/Pipeline/View/ViewPipeline.hpp) | Scene 非依存の描画入力と BuildViewPipeline が既にあり、専用ビューの基盤にできる |

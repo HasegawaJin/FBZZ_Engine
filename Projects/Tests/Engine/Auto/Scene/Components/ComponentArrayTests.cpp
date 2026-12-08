@@ -7,7 +7,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Engine/Scene/Components/ComponentArray.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 
 #include <algorithm>
 #include <cstdint>

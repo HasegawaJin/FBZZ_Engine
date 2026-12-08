@@ -1,5 +1,5 @@
 /// @file    ParticleCurve.hpp
-/// @brief   Graphics のエフェクト共通型との互換窓口。
+/// @brief   Reflection が値型として読み書きする Graphics のパーティクル曲線型を scene 名前空間へ取り込む。
 /// @author  Hasegawa Jin
 /// @date    2026-08-24
 #pragma once

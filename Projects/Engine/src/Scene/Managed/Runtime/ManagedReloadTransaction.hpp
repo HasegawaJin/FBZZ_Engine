@@ -6,7 +6,7 @@
 
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <filesystem>
 #include <memory>

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-14
 #pragma once
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <cstddef>
 #include <span>
 #include <string_view>

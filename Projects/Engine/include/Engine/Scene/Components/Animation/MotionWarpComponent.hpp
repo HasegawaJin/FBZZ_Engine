@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Engine/Reflection/Reflection.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 

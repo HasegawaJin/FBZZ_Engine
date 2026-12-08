@@ -9,7 +9,7 @@
 /// @note 明示的にアセット化する。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <string>
 
 namespace fbzz::asset {

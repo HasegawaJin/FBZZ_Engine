@@ -54,7 +54,7 @@
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Environment/WeatherComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Editor/Scene/Objects/ObjectPresets.hpp>
 
 #include <Editor/EditorContext.hpp>

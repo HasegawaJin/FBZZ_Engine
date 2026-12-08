@@ -2,11 +2,11 @@
 /// @brief   Standaloneプロジェクト共通のゲーム更新・描画モジュール実装。
 /// @author  Hasegawa Jin
 /// @date    2026-06-22
-#include <Engine/Scene/Runtime/StandaloneProjectModule.hpp>
+#include <Engine/Project/StandaloneProjectModule.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Core/Profiler/ProfileScope.hpp>

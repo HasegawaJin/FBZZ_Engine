@@ -9,7 +9,7 @@
 /// @note この型は Rendering を include しない。Scene → Rendering の依存を増やさないための置き場所。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <cstddef>
 #include <cstdint>
 

@@ -8,7 +8,7 @@
 /// @note このグリッドを参照してエッジ頂点を隣接 Terrain に合わせる。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <string>
 #include <vector>

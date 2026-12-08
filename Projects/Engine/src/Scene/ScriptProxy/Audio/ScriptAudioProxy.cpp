@@ -8,7 +8,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

@@ -34,7 +34,7 @@
 #include <Graphics/Features/Pipeline/View/ViewPreparation.hpp>
 #include <Graphics/Frame/Visibility/InstanceBatch.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
-#include "Engine/Core/Platform/Application.hpp"
+#include "Engine/Application.hpp"
 #include "Engine/Core/Timing/Time.hpp"
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Core/Logger/Logger.hpp>

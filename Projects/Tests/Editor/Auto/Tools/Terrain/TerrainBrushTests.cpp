@@ -12,7 +12,7 @@
 #include <Tools/TerrainBrush.hpp>
 
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

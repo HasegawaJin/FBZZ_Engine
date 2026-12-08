@@ -7,7 +7,7 @@
 #include "../../Interop/ManagedUtf8.hpp"
 #include "../ManagedServiceSelectors.hpp"
 #include "../ManagedServicesBridge.hpp"
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>

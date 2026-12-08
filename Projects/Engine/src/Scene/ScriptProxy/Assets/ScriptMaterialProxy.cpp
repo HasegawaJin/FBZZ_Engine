@@ -11,7 +11,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <limits>
 #include <type_traits>
 #include <string_view>

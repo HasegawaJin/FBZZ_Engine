@@ -6,7 +6,7 @@
 
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
-#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterSettings.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cstdint>

@@ -41,7 +41,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/LifetimeComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Components/Environment/WeatherComponent.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>

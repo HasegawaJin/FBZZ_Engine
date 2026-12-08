@@ -14,7 +14,7 @@
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/VFX/VFXComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <limits>
 #include <type_traits>

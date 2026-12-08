@@ -4,8 +4,8 @@
 /// @date    2026-05-30
 #pragma once
 
-#include <Engine/Scene/References/Entity.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

@@ -5,7 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Play/PlayModeController.hpp>
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
 namespace fbzz::tests {
 namespace {

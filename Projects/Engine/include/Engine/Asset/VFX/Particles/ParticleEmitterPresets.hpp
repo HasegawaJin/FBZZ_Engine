@@ -4,7 +4,7 @@
 /// @date    2026-10-11
 #pragma once
 
-#include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterSettings.hpp>
 #include <span>
 #include <string_view>
 

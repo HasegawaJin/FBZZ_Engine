@@ -7,7 +7,7 @@
 
 #include <Engine/Core/Platform/IModule.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 
 #include <filesystem>
 

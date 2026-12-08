@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Editor/Panels/Tools/EditorToolPanel.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 
 namespace fbzz::editor {
 

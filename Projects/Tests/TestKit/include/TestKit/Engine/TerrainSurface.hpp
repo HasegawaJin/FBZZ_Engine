@@ -4,7 +4,7 @@
 /// @date    2026-12-07
 #pragma once
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <cstdint>
 #include <string>
 #include <utility>

@@ -13,7 +13,7 @@
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Material/FiberMaterialSettings.hpp>
 #include <Graphics/RHI/Resources/Buffers/DynamicBufferPool.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include "FiberSurfaceSources.hpp"
 #include "FiberContacts.hpp"

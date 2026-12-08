@@ -8,7 +8,7 @@
 /// @note       グラフ Canvas ではなく時間軸だけの専用パネルにする。
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 
 #include <string>
 #include <vector>

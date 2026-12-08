@@ -10,7 +10,7 @@
 #include "ParticleRandom.hpp"
 #include "Engine/Scene/Hierarchy/Transform.hpp"
 #include "Engine/Scene/Components/Particles/ParticleEmitter.hpp"
-#include "Engine/Scene/Fields/FlowField.hpp"
+#include "Engine/Asset/VFX/Fields/FlowField.hpp"
 #include "Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp"
 #include "Engine/Scene/Components/Geometry/MeshRenderer.hpp"
 #include "Engine/Scene/Components/Animation/AnimatorComponent.hpp"

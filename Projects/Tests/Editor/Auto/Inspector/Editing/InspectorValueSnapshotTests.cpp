@@ -16,7 +16,7 @@
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/OwnedResources.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>

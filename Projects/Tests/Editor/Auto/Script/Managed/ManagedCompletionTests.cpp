@@ -24,7 +24,7 @@
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Scene/Scripting/ScriptEvent.hpp>
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>

@@ -10,9 +10,9 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Audio/Synthesis/SynthSpec.hpp>
-#include <Engine/Scene/References/ScriptAssetRef.hpp>
+#include <Engine/Reflection/References/ScriptAssetRef.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <memory>
 #include <cstdint>
 #include <string>

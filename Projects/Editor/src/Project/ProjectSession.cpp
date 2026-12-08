@@ -30,7 +30,7 @@
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>

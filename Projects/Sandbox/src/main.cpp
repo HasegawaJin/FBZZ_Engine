@@ -4,7 +4,7 @@
 /// @date    2026-05-21
 
 #include <Core/Logger/Logger.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/IModule.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/Scene.hpp>

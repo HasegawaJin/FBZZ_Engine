@@ -2,7 +2,7 @@
 /// @brief   Script用Asset参照のGUID・path相互解決。
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
-#include <Engine/Scene/References/ScriptAssetRef.hpp>
+#include <Engine/Reflection/References/ScriptAssetRef.hpp>
 
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/AssetManager.hpp>

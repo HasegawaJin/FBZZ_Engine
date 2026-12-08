@@ -10,7 +10,7 @@
 
 #include <Fluid/Recipe/FluidRecipe.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
-#include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleTypes.hpp>
 #include <atomic>
 #include <span>
 #include <string>

@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-30
 #pragma once
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Asset/AssetHandle.hpp>

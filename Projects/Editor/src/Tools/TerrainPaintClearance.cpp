@@ -6,7 +6,7 @@
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>

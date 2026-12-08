@@ -4,7 +4,7 @@
 /// @date    2026-09-21
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Frame/View/Camera.hpp>
 namespace fbzz::scene {

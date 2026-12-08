@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-26
 #pragma once
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <imgui.h>
 
 namespace fbzz::editor::curvepreview {

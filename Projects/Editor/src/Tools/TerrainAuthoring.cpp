@@ -7,7 +7,7 @@
 #include <Editor/Op/OpData.hpp>
 #include <Core/Profiler/ProfileScope.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Water/Surface/WaterSpline.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>

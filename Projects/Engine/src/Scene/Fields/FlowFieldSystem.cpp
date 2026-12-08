@@ -2,7 +2,7 @@
 /// @brief   流れのフレームキャッシュの更新。Scene::FlowFrame() の遅延更新もここに置く。
 /// @author  Hasegawa Jin
 /// @date    2026-09-16
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldSystem.hpp>
 
 #include <Engine/Core/Scheduler/SystemContext.hpp>

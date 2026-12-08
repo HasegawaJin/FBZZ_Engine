@@ -9,7 +9,7 @@
 #endif
 #include <Windows.h>
 #include <timeapi.h>
-#include "Engine/Core/Platform/Application.hpp"
+#include "Engine/Application.hpp"
 #include "Engine/Asset/Streaming/AssetStreaming.hpp"
 #include "Engine/Asset/Streaming/StreamedTextureResolver.hpp"
 #include "Engine/Core/Concurrency/TaskSystem.hpp"

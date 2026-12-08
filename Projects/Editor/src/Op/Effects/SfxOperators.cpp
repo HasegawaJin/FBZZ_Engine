@@ -13,7 +13,7 @@
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #include <algorithm>

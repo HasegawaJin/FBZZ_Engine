@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Physics/Collision/BroadPhase/BroadPhaseDebugSnapshot.hpp>
 #include <cstdint>
 #include <memory>

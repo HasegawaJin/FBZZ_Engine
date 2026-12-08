@@ -6,7 +6,7 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <filesystem>
 #include <memory>
 #include <string>

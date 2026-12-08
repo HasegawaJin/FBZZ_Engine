@@ -2,7 +2,7 @@
 /// @brief   地形スプラットの正準化・塗り・番号の付け替え。
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 
 #include <algorithm>
 #include <array>

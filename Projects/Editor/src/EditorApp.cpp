@@ -85,7 +85,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Rendering/DebugCamera.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>

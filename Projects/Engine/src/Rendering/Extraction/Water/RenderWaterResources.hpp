@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Rendering/SceneReleaseNotifier.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
 #include <Engine/Scene/Water/Surface/WaterTerrainInfo.hpp>

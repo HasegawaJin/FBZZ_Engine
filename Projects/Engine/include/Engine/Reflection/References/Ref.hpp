@@ -8,7 +8,7 @@
 ///       Inspector にドラッグ&ドロップスロットが出て、参照は ID 保持のためリネームに耐える。
 /// @note T にコンポーネントを指定する場合、解決は GetComponent<T> のため完全型の include が要る。
 #pragma once
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <type_traits>
 
 namespace fbzz::scene {

@@ -2,7 +2,7 @@
 /// @brief   格子布の初期化、固定点と接触の同期、描画補間。
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Systems/Physics/ClothSystem.hpp>
 #include "../Geometry/RuntimeMeshUpload.hpp"
 #include <Core/Logger/Logger.hpp>

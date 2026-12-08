@@ -36,7 +36,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Audio/AudioManager.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>

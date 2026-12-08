@@ -42,7 +42,7 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterZoneComponent.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Rendering/Extraction/Effects/RenderFiberExtractor.hpp>
 #include <Engine/Rendering/Extraction/Terrain/RenderTerrainExtractor.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>

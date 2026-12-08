@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Engine/Scene/ControlPoints/ControlPointModes.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>

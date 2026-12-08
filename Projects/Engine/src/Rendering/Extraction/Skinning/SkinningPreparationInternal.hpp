@@ -17,7 +17,7 @@
 #include "SkinningSignatureScratch.hpp"
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderSkinningInput.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>

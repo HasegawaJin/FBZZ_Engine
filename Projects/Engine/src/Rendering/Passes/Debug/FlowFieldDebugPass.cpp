@@ -8,7 +8,7 @@
 /// @see Docs/design/flow-field.md
 #include "DebugPasses.hpp"
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>

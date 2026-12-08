@@ -9,7 +9,7 @@
 
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Fluid/Solver/FluidSolver.hpp>
 #include <Fluid/Operators/FluidSourceMask.hpp>
 #include <Fluid/Stepping/FluidStepping.hpp>

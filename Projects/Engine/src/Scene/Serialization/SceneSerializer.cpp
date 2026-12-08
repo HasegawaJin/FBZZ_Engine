@@ -37,7 +37,7 @@
 #include <Engine/Scene/Serialization/ComponentReflectionCodec.hpp>
 #include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Environment/SceneEnvironment.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
 #include <Engine/Scene/Components/Rendering/DecalComponent.hpp>
@@ -69,7 +69,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSensorComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>

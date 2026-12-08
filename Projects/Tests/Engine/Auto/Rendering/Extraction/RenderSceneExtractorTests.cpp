@@ -31,7 +31,7 @@
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Engine/Rendering/RenderSceneSync.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Scene/Systems/Scripting/ScriptSystem.hpp>
 #include <Engine/Scene/Scene.hpp>

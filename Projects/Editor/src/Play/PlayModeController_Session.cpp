@@ -15,12 +15,12 @@
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Engine/Asset/RenderSettings/RenderPipelineAsset.hpp>
 #include <Engine/Audio/AudioManager.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptValidation.hpp>
 #include <Engine/Scene/Systems/Lighting/DirectionalShadowBakeSystem.hpp>

@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Rendering/Passes/IRenderPass.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <algorithm>

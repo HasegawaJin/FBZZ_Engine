@@ -9,7 +9,7 @@
 #include <Windows.h>
 
 #include <Engine/Core/Platform/Cursor.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Core/Util/FileSystem.hpp>
 
 #include <array>

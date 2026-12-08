@@ -11,7 +11,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
 #include "SceneMeshInputs.hpp"
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>

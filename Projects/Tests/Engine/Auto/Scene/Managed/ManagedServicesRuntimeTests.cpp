@@ -18,7 +18,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Scene/Scene.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>

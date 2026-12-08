@@ -10,7 +10,7 @@
 /// @note (骨追従・Transform 拘束の Animation カテゴリで、剛体の関節ではない)。
 /// @note Physics カテゴリは 1 型 1 ファイルの既存の分け方に揃える。
 #pragma once
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Physics/World/BodyHandle.hpp>

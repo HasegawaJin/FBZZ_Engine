@@ -14,7 +14,7 @@
 #include <Engine/Scene/Scripting/ScriptRuntime.hpp>
 #include <Engine/Scene/SceneManager.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Util/Math/Random.hpp>
 #include <Engine/Util/Files/SaveStore.hpp>
 #include <Core/Util/FileSystem.hpp>

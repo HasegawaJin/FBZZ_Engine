@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include "Engine/Core/Scheduler/ISystem.hpp"
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <vector>

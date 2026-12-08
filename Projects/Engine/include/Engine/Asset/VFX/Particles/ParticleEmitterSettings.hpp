@@ -6,11 +6,11 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Graphics/Frame/RenderData/Effects/ParticleDrawTypes.hpp>
-#include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
-#include <Engine/Scene/References/Entity.hpp>
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleTypes.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <algorithm>
 #include <array>

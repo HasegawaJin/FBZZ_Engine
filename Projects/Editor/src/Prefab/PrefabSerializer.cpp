@@ -7,8 +7,8 @@
 #include <Editor/Scene/Persistence/SceneIO.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/GameObject.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Engine/Scene/Prefab/PrefabInstantiate.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>

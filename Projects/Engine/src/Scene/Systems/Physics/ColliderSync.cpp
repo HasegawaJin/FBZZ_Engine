@@ -20,7 +20,7 @@
 #include <Physics/Collision/Shapes/ConvexHullCollider.hpp>
 #include <Physics/Collision/Shapes/HeightFieldCollider.hpp>
 #include <Physics/Collision/Shapes/TriangleMeshCollider.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <algorithm>
 #include <cmath>
 #include <memory>

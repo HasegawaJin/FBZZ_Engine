@@ -7,7 +7,7 @@
 /// @note 保存・Apply・Revert・差分算出はオーサリング操作なので Editor に残る。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <toml++/toml.hpp>
 #include <memory>
 #include <span>

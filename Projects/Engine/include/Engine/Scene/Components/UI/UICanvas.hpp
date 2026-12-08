@@ -6,7 +6,7 @@
 /// @note ScreenSpace と WorldSpace の変換基準を Scene に持たせる。
 /// @note UISystem は sortOrder と renderMode を見て描画順を決める。
 #pragma once
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

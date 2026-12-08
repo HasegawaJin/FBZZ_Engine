@@ -10,7 +10,7 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Reflection/Reflection.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <algorithm>

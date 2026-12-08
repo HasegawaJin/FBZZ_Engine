@@ -9,7 +9,7 @@
 /// @see Docs/design/flow-field.md
 #pragma once
 #include <Engine/Api.hpp>
-#include "Engine/Scene/Fields/FlowField.hpp"
+#include "Engine/Asset/VFX/Fields/FlowField.hpp"
 #include <cstdint>
 #include <functional>
 #include <span>

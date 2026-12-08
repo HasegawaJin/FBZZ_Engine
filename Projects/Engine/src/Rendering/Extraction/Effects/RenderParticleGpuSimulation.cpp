@@ -16,7 +16,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitterSpace.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Rendering/SceneRenderResources.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>

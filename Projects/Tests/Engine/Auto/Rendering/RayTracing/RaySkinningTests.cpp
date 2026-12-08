@@ -23,7 +23,7 @@
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Rendering/Extraction/ViewRenderInputs.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include "Rendering/Passes/Geometry/SceneGeometryPasses.hpp"
 #include "Rendering/Extraction/Skinning/SkinningSignatureScratch.hpp"
 #include "Rendering/Extraction/Skinning/SkinningOutputDemand.hpp"

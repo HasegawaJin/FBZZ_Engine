@@ -8,7 +8,7 @@
 #include "ManagedServicesBridge.hpp"
 #include <Engine/Util/Text/NumberParsing.hpp>
 #include "../Objects/ManagedObjectControls.hpp"
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/SceneManager.hpp>

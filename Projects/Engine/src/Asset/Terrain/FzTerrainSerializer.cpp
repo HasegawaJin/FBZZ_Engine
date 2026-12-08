@@ -7,8 +7,8 @@
 #include <Engine/Asset/Terrain/FzTerrainFormat.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <algorithm>
 #include <cstring>
 #include <fstream>

@@ -12,7 +12,7 @@
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 
 #include <toml++/toml.hpp>
 

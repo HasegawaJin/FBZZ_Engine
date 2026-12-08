@@ -7,7 +7,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/AI/BehaviorTreeTypes.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 
 #include <cstddef>

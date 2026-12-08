@@ -5,7 +5,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Assets/ScriptMeshProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptGraphicsProxy.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/GameObject.hpp>

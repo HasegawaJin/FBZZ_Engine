@@ -10,7 +10,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Physics/JointComponent.hpp>
 #include <Engine/Scene/Components/Physics/RigidBodyComponent.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Physics/Dynamics/RigidBody.hpp>
 #include <limits>
 #include <type_traits>

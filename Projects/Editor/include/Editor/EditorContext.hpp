@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Editor/Play/StandalonePlaySession.hpp>
 #include <Editor/GraphEditor/GraphLayout.hpp>
 #include <Editor/Import/Fbx/FbxImportTool.hpp>

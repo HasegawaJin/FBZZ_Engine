@@ -8,7 +8,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointResolver.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
 #include <vector>

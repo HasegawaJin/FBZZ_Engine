@@ -6,7 +6,7 @@
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 
 #include <Engine/Asset/Model/Model.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Graphics/RHI/Geometry/PreparedSkinning.hpp>

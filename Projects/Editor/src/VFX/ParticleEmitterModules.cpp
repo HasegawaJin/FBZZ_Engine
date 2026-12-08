@@ -6,7 +6,7 @@
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Editor/VFX/ParticleEmitterModules.hpp>
 
 #include <Editor/EditorContext.hpp>

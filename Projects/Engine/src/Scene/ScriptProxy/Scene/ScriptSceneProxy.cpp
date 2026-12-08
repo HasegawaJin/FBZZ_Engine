@@ -18,7 +18,7 @@
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
 #include <Engine/Scene/Components/UI/UIControls.hpp>
 #include <Engine/Scene/Components/Audio/AudioSpatialComponents.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Physics/World/World.hpp>
 #include <limits>
 #include <type_traits>

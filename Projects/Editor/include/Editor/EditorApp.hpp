@@ -24,7 +24,7 @@
 #include <Engine/Rendering/DebugViewSettings.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
-#include <Engine/Scene/Runtime/ProjectRuntime.hpp>
+#include <Engine/Project/ProjectRuntime.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

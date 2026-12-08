@@ -5,7 +5,7 @@
 /// @brief RigidBodyComponent と ColliderComponent を physics に反映し、Step 後に Transform へ戻す。
 /// @brief Scene から physics への依存方向を保つ。
 #include <Engine/Scene/Components/Water/WaterExclusionComponent.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include "Engine/Scene/Systems/Physics/PhysicsSystem.hpp"
 #include "../Transform/WorldPoseHelpers.hpp"
 #include "Engine/Scene/Systems/Physics/ColliderSync.hpp"

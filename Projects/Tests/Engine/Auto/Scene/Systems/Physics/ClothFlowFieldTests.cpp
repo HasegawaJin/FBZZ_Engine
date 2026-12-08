@@ -9,7 +9,7 @@
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
 #include <Engine/Scene/Environment/SceneEnvironment.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Fields/FlowFieldFrame.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Systems/Physics/ClothSystem.hpp>

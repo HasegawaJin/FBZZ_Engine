@@ -4,7 +4,7 @@
 /// @date    2026-10-31
 #pragma once
 #include <Graphics/Frame/RenderData/Effects/ParticleDrawTypes.hpp>
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Core/Util/EnumTable.hpp>
 #include <cstdint>
 namespace fbzz::scene {

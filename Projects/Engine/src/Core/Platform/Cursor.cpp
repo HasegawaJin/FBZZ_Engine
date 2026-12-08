@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-26
 #include <Engine/Core/Platform/Cursor.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Input/InputActionMap.hpp>

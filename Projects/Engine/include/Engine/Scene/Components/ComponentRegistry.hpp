@@ -8,7 +8,7 @@
 #include "Engine/Scene/Components/Geometry/MeshRenderer.hpp"
 #include "Engine/Scene/Components/Geometry/MaterialComponent.hpp"
 #include "Engine/Scene/Components/Particles/ParticleEmitter.hpp"
-#include "Engine/Scene/Fields/FlowField.hpp"
+#include "Engine/Asset/VFX/Fields/FlowField.hpp"
 #include "Engine/Scene/Components/Environment/WeatherComponent.hpp"
 #include "Engine/Scene/Components/Physics/ColliderComponent.hpp"
 #include "Engine/Scene/Components/Physics/WheelColliderComponent.hpp"

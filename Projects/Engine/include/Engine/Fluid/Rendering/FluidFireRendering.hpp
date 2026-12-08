@@ -4,7 +4,7 @@
 /// @date    2026-09-24
 #pragma once
 
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 
 #include <algorithm>

@@ -7,7 +7,7 @@
 ///       それらは掴んだ 1 件を受け取れば正しいため。集合を扱える受け側だけがここから引き出す。
 #pragma once
 
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <string>
 #include <vector>
 

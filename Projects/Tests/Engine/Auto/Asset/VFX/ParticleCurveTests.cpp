@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/ParticleCurve.hpp>
 
 #include <Math/LinearAlgebra/Vector4.hpp>
 

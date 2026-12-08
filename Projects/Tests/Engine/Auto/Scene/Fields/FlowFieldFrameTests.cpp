@@ -6,7 +6,7 @@
 /// @brief 収集を 1 か所へ畳んだ目的は «同じフレーム内では誰が引いても同じ値» にすること。
 /// @brief 同じフレームで集め直すと、CPU 粒子と GPU 粒子と描画パスが別々の場を見る余地が戻る。
 /// @brief 逆にフレームが進んでも集め直さないと、動く力場が 1 フレーム古いまま凍る。
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 

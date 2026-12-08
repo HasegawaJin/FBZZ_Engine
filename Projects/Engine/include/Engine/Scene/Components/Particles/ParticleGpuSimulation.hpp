@@ -12,7 +12,7 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Engine/Scene/Components/Particles/ParticleTypes.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleTypes.hpp>
 
 namespace fbzz::asset { struct ParticleMaterialSettings; }
 

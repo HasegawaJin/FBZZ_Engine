@@ -7,7 +7,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Hierarchy/Transform.hpp>
 #include <Math/Geometry/Ray.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <algorithm>
 #include <array>
 #include <bit>

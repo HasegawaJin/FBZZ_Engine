@@ -5,8 +5,8 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Engine/Scene/References/EntityRef.hpp>
-#include <Engine/Scene/References/ScriptAssetRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
+#include <Engine/Reflection/References/ScriptAssetRef.hpp>
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>

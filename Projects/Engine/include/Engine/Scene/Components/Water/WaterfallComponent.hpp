@@ -5,7 +5,7 @@
 #pragma once
 #include <Engine/Asset/Water/WaterfallFluidClip.hpp>
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Engine/Scene/Water/Waterfall/Waterfall.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

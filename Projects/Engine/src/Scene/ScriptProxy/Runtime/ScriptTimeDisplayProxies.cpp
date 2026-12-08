@@ -6,7 +6,7 @@
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Runtime/ScriptTimeProxy.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Core/Timing/Time.hpp>
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>

@@ -5,7 +5,7 @@
 /// @note DirectXTex の WIC コーデックに必要。
 #pragma comment(lib, "ole32.lib")
 
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
 
 #include "FlipbookImageIO.hpp"

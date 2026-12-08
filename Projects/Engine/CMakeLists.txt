@@ -124,7 +124,6 @@ function(fbzz_engine_module TARGET)
     endforeach()
     if(MODULE STREQUAL "Platform")
         list(REMOVE_ITEM PUBLIC_HEADERS
-            "${CMAKE_CURRENT_SOURCE_DIR}/include/Engine/Core/Platform/Application.hpp"
             "${CMAKE_CURRENT_SOURCE_DIR}/include/Engine/Profiler/ScriptProfiler.hpp")
     elseif(MODULE STREQUAL "Scene")
         list(FILTER PUBLIC_HEADERS EXCLUDE REGEX "/Scene/Managed/")
@@ -176,9 +175,8 @@ file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     src/Profiler/*.cpp src/Profiler/*.hpp
     src/Input/*.cpp src/Input/*.hpp
 )
-# @note ヘッダーは低層だが実装が Scene を要求する TU は FBZZEngine へ移す (Application は合成ルート、SaveStore は scene::IReflector を使う)。
+# @note ヘッダーは低層だが実装が上位層を要求する TU は FBZZEngine へ移す (Cursor は Application のウィンドウを読み、SaveStore は scene::IReflector を使う)。
 list(REMOVE_ITEM CORE_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/Application.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/Cursor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Util/Files/SaveStore.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Profiler/ScriptProfiler.cpp"
@@ -200,9 +198,7 @@ file(GLOB_RECURSE RENDERING_SOURCES CONFIGURE_DEPENDS src/Rendering/*.cpp src/Re
 # @note Scene の GPU 解放は描画抽出のキャッシュを操作するため Rendering がコンパイルする。
 set(SCENE_GPU_RESOURCE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/Rendering/SceneRenderResources.cpp")
 list(APPEND RENDERING_SOURCES "${SCENE_GPU_RESOURCE_SOURCE}")
-list(REMOVE_ITEM SCENE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/Runtime/StandaloneProjectModule.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/Runtime/ProjectRuntime.cpp"
-    "${SCENE_GPU_RESOURCE_SOURCE}")
+list(REMOVE_ITEM SCENE_SOURCES "${SCENE_GPU_RESOURCE_SOURCE}")
 file(GLOB_RECURSE MANAGED_SOURCES CONFIGURE_DEPENDS src/Scene/Managed/*.cpp src/Scene/Managed/*.hpp)
 list(REMOVE_ITEM SCENE_SOURCES ${MANAGED_SOURCES})
 
@@ -235,9 +231,6 @@ file(GLOB ENGINE_ROOT_SOURCES CONFIGURE_DEPENDS
 )
 list(APPEND ENGINE_SOURCES
     ${ENGINE_ROOT_SOURCES}
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/Runtime/ProjectRuntime.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Scene/Runtime/StandaloneProjectModule.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/Application.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Core/Platform/Cursor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/Util/Files/SaveStore.cpp"
 )

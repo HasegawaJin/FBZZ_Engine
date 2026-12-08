@@ -6,7 +6,7 @@
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include "TerrainBrush.hpp"
 
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Math/LinearAlgebra/Matrix4.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

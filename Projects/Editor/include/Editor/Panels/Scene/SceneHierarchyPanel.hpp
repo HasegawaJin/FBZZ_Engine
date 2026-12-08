@@ -5,7 +5,7 @@
 #pragma once
 #include <Editor/Panels/IPanel.hpp>
 #include <Editor/Scene/Editing/HierarchyTraversal.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <string>
 #include <unordered_map>
 #include <vector>

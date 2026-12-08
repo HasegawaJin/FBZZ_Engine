@@ -5,8 +5,8 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-#include <Engine/Scene/References/Entity.hpp>
-#include <Engine/Scene/References/ObjectReference.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
+#include <Engine/Reflection/References/ObjectReference.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>

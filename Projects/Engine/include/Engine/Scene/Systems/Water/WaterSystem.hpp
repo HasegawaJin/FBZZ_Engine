@@ -7,7 +7,7 @@
 
 #include <Engine/Core/Scheduler/ISystem.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/Fields/FlowFieldEval.hpp>
 #include <Fluid/Fields/GerstnerWaves.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>

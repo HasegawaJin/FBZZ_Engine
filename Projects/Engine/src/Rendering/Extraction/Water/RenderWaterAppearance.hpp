@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Engine/Asset/Material/MaterialAsset.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <span>
 

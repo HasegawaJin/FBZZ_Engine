@@ -5,7 +5,7 @@
 #include "../ManagedServicesBridge.hpp"
 #include "ManagedRenderService.hpp"
 #include "../ManagedServiceSelectors.hpp"
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptDisplayProxy.hpp>
 #include <Engine/Scene/ScriptProxy/Rendering/ScriptGraphicsProxy.hpp>

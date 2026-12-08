@@ -11,7 +11,7 @@
 #include <Engine/Asset/AssetHandle.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <any>
 #include <memory>
 #include <string>

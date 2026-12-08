@@ -9,7 +9,7 @@
 /// @note 任せる (VFXLine.hlsl) —— どのビューでも正対する。見た目の既定は VFXLine.mat、色・明るさ・
 /// @note 時刻は VFXLineSystem が paramOverrides へ毎フレーム書く。
 #pragma once
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>

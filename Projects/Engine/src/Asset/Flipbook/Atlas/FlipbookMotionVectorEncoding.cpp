@@ -4,7 +4,7 @@
 /// @date    2026-09-11
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectorEncoding.hpp>
 
-#include <Engine/Scene/Components/Particles/ParticleColorSpace.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 
 #include <algorithm>
 #include <cmath>

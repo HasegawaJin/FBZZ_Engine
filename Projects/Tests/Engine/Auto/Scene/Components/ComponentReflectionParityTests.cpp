@@ -38,7 +38,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshSensorComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/Environment/SceneEnvironment.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Scene/Components/Rendering/PostProcessVolumeComponent.hpp>
 #include <Engine/Scene/Components/Physics/RagdollComponent.hpp>
 #include <Engine/Scene/Components/Lighting/ReflectionProbeComponent.hpp>

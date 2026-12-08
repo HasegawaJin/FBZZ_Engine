@@ -7,8 +7,8 @@
 #include "../Serialization/SceneLoadWork.hpp"
 #include <Engine/Asset/References/GuidRefCodec.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
-#include <Engine/Scene/Terrain/TerrainSplat.hpp>
-#include <Engine/Scene/Terrain/TerrainSurfaceGeometry.hpp>
+#include <Engine/Asset/Terrain/TerrainSplat.hpp>
+#include <Engine/Asset/Terrain/TerrainSurfaceGeometry.hpp>
 #include <cmath>
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileSystem.hpp>

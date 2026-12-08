@@ -18,7 +18,7 @@
 #include <Engine/Scene/Systems/Water/WaterInteractionSystem.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Scene/Water/WaterInteraction.hpp>
-#include <Engine/Scene/Fields/FlowField.hpp>
+#include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Physics/Dynamics/RigidBody.hpp>
 #include <Physics/World/World.hpp>
 #include <algorithm>

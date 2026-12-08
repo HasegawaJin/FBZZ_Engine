@@ -14,7 +14,7 @@
 #include <Tools/TerrainBrush.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Engine/Core/Platform/Application.hpp>
+#include <Engine/Application.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 #include <Engine/Scene/Components/Audio/AudioListenerComponent.hpp>
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>

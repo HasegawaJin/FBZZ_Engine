@@ -6,7 +6,7 @@
 /// @note Entities の Span は追加で失効し得る。削除は swap される要素の参照先を変えるため EntityID から再取得する。
 #pragma once
 #include <Engine/Api.hpp>
-#include "Engine/Scene/References/Entity.hpp"
+#include "Engine/Reflection/References/Entity.hpp"
 #include <span>
 #include <cassert>
 #include <memory>

@@ -101,7 +101,7 @@ spawn用途は`InstantiateAt`へMarkerを渡す。永続参照はScriptのpublic
 
 ## FlowField、Light、LOD
 
-[FlowField.hpp](../../Projects/Engine/include/Engine/Scene/Fields/FlowField.hpp)の`Sink`が旧Attractの役割を持つ。シーン配置のFlowFieldは自分のGOで中心/向きを持ち、[FlowFieldEval.cpp](../../Projects/Engine/src/Scene/Fields/FlowFieldEval.cpp)がworld Transformを数値へ写し、[FlowFieldSystem.cpp](../../Projects/Engine/src/Scene/Fields/FlowFieldSystem.cpp)が`Scene::FlowFrame`を物理前に準備する。既存のParentまたはTransform ConstraintでMarkerに追従させられる。`FlowFieldSettings`、ParticleEmitterの内蔵`localForces`、速度場の格子は数値のままにし、粒子ごとにEntity参照を解決しない。
+[FlowField.hpp](../../Projects/Engine/include/Engine/Asset/VFX/Fields/FlowField.hpp)の`Sink`が旧Attractの役割を持つ。シーン配置のFlowFieldは自分のGOで中心/向きを持ち、[FlowFieldEval.cpp](../../Projects/Engine/src/Scene/Fields/FlowFieldEval.cpp)がworld Transformを数値へ写し、[FlowFieldSystem.cpp](../../Projects/Engine/src/Scene/Fields/FlowFieldSystem.cpp)が`Scene::FlowFrame`を物理前に準備する。既存のParentまたはTransform ConstraintでMarkerに追従させられる。`FlowFieldSettings`、ParticleEmitterの内蔵`localForces`、速度場の格子は数値のままにし、粒子ごとにEntity参照を解決しない。
 
 [LightComponent.hpp](../../Projects/Engine/include/Engine/Scene/Components/Lighting/LightComponent.hpp)の位置/方向は所有GOのTransformを読み、[RenderLightExtractor.cpp](../../Projects/Engine/src/Rendering/Extraction/Lighting/RenderLightExtractor.cpp)の`ExtractRenderLights`が数値GPU入力へ渡す。Markerを配置anchorにする場合、Parent/Position制約、SpotのAim/LookAt制約を使えばよい。ライト位置の第二のTargetPoint正本を無条件に追加しない。色・光度・範囲・影・flickerはLight固有の数値である。
 

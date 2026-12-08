@@ -4,7 +4,7 @@
 /// @date    2026-10-05
 #pragma once
 #include <Editor/Op/OpData.hpp>
-#include <Engine/Scene/References/Entity.hpp>
+#include <Engine/Reflection/References/Entity.hpp>
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <array>
 #include <cstdint>

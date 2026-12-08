@@ -5,7 +5,7 @@
 #pragma once
 
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
-#include <Engine/Scene/References/EntityRef.hpp>
+#include <Engine/Reflection/References/EntityRef.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 
 #include <cstdint>
