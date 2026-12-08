@@ -6,6 +6,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 #include <TestKit/Support/TempDir.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/AtomicFileReplace.hpp>
 #include <algorithm>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -206,6 +207,70 @@ TEST_F(FileSystemTest, AtomicBinaryReplacementPreservesBytesAndLockedOriginal)
 
     EXPECT_TRUE(FileSystem::WriteBinaryAtomic(target, nullptr, 0));
     EXPECT_EQ(std::filesystem::file_size(target), 0u);
+}
+
+/// @brief Transient sharing violations are retried with backoff until the attempt succeeds.
+TEST_F(FileSystemTest, TransientSharingViolationIsRetriedWithBackoffUntilSuccess)
+{
+    unsigned calls = 0;
+    std::vector<unsigned> sleeps;
+    const uint32_t status = util::RetryOnTransientSharingError(
+        [&]() -> uint32_t {
+            ++calls;
+            if (calls == 1) {
+                return ERROR_SHARING_VIOLATION;
+            }
+            if (calls == 2) {
+                return ERROR_ACCESS_DENIED;
+            }
+            return 0;
+        },
+        util::TransientRetryPolicy{6, 10, 200},
+        [&](unsigned delayMs) { sleeps.push_back(delayMs); });
+
+    EXPECT_EQ(status, 0u);
+    EXPECT_EQ(calls, 3u);
+    EXPECT_EQ(sleeps, (std::vector<unsigned>{10, 20}));
+}
+
+/// @brief Retry is bounded and does not retry errors other than sharing violations.
+TEST_F(FileSystemTest, TransientRetryIsBoundedAndIgnoresOtherErrors)
+{
+    unsigned calls = 0;
+    unsigned sleepCount = 0;
+    const auto countSleep = [&](unsigned) { ++sleepCount; };
+
+    const uint32_t exhausted = util::RetryOnTransientSharingError(
+        [&]() -> uint32_t { ++calls; return ERROR_SHARING_VIOLATION; }, util::TransientRetryPolicy{4, 1, 4}, countSleep);
+    EXPECT_EQ(exhausted, static_cast<uint32_t>(ERROR_SHARING_VIOLATION));
+    EXPECT_EQ(calls, 4u);
+    EXPECT_EQ(sleepCount, 3u);
+
+    calls = 0;
+    sleepCount = 0;
+    const uint32_t other = util::RetryOnTransientSharingError(
+        [&]() -> uint32_t { ++calls; return ERROR_DISK_FULL; }, util::TransientRetryPolicy{4, 1, 4}, countSleep);
+    EXPECT_EQ(other, static_cast<uint32_t>(ERROR_DISK_FULL));
+    EXPECT_EQ(calls, 1u);
+    EXPECT_EQ(sleepCount, 0u);
+}
+
+/// @brief MoveFileNoReplace publishes to a free name and refuses to overwrite an existing file.
+TEST_F(FileSystemTest, MoveFileNoReplacePublishesFreeNameAndKeepsExistingTarget)
+{
+    const auto source = m_temp.Path() / "source.tmp";
+    const auto target = m_temp.Path() / "target.bin";
+    ASSERT_TRUE(FileSystem::WriteText(source, "new"));
+    EXPECT_FALSE(util::MoveFileNoReplace(source, target));
+    EXPECT_FALSE(FileSystem::Exists(source));
+
+    ASSERT_TRUE(FileSystem::WriteText(source, "other"));
+    const std::error_code refused = util::MoveFileNoReplace(source, target);
+    EXPECT_TRUE(refused);
+    EXPECT_TRUE(FileSystem::Exists(source));
+    std::string loaded;
+    ASSERT_TRUE(FileSystem::ReadText(FileSystem::PathToUtf8(target), loaded));
+    EXPECT_EQ(loaded, "new");
 }
 
 } /// @note namespace fbzz::tests

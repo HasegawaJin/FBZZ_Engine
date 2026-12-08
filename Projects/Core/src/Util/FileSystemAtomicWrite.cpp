@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -82,6 +83,48 @@ bool WriteAndCloseTemporaryFile(HANDLE temporaryHandle, const char* data, size_t
 
 } // namespace
 
+bool IsTransientSharingError(uint32_t win32Error)
+{
+    return win32Error == ERROR_ACCESS_DENIED || win32Error == ERROR_SHARING_VIOLATION;
+}
+
+uint32_t RetryOnTransientSharingError(const std::function<uint32_t()>& attempt,
+                                      const TransientRetryPolicy& policy,
+                                      const std::function<void(unsigned)>& sleep)
+{
+    const unsigned maxAttempts = std::max(1U, policy.m_maxAttempts);
+    unsigned delayMs = policy.m_initialDelayMs;
+    uint32_t result = 0;
+    for (unsigned index = 0; index < maxAttempts; ++index) {
+        result = attempt();
+        if (result == 0 || !IsTransientSharingError(result)) {
+            return result;
+        }
+        if (index + 1 == maxAttempts) {
+            break;
+        }
+        if (sleep) {
+            sleep(delayMs);
+        } else {
+            ::Sleep(delayMs);
+        }
+        delayMs = std::min(delayMs * 2, policy.m_maxDelayMs);
+    }
+    return result;
+}
+
+std::error_code MoveFileNoReplace(const std::filesystem::path& source, const std::filesystem::path& destination)
+{
+    const uint32_t status = RetryOnTransientSharingError([&]() -> uint32_t {
+        /// @see https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-movefileexw 既存の作成先は MOVEFILE_REPLACE_EXISTING なしで失敗する。
+        if (::MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH)) {
+            return 0;
+        }
+        return ::GetLastError();
+    });
+    return {static_cast<int>(status), std::system_category()};
+}
+
 std::error_code ReplaceFileAtomic(const std::filesystem::path& temporaryPath, const std::filesystem::path& targetPath)
 {
     std::error_code error;
@@ -136,43 +179,73 @@ bool FileSystem::WriteTextAtomic(const std::string& path, const std::string& tex
 
 bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount)
 {
-    if (path.empty()) {
+    std::error_code error;
+    std::string failedStep;
+    return WriteBinaryAtomic(path, data, byteCount, error, failedStep);
+}
+
+bool FileSystem::WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount,
+                                   std::error_code& error, std::string& failedStep)
+{
+    error.clear();
+    failedStep.clear();
+    const auto fail = [&](const char* step, std::error_code cause) {
+        failedStep = step;
+        error = cause ? cause : std::error_code(static_cast<int>(::GetLastError()), std::system_category());
         return false;
+    };
+    if (path.empty()) {
+        return fail("empty-path", std::make_error_code(std::errc::invalid_argument));
     }
     if (!data && byteCount > 0) {
-        return false;
+        return fail("null-data", std::make_error_code(std::errc::invalid_argument));
     }
 
-    std::error_code error;
-    const auto targetPath = std::filesystem::absolute(path, error).lexically_normal();
-    if (error) {
-        return false;
+    std::error_code step;
+    const auto targetPath = std::filesystem::absolute(path, step).lexically_normal();
+    if (step) {
+        return fail("absolute-path", step);
     }
     if (!EnsureParentDirectory(targetPath)) {
-        return false;
+        return fail("create-directory", {});
     }
 
     const DWORD attributes = ::GetFileAttributesW(targetPath.c_str());
     const bool targetIsReparsePoint = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
     if (targetIsReparsePoint) {
-        return false;
+        return fail("target-is-reparse-point", std::make_error_code(std::errc::operation_not_permitted));
     }
 
     std::filesystem::path temporaryPath;
     const HANDLE temporaryHandle = CreateSiblingTemporaryFile(targetPath, temporaryPath);
     if (temporaryHandle == INVALID_HANDLE_VALUE) {
-        return false;
+        return fail("create-temp", {});
     }
 
     // 書き込みとハンドルの解放を終えてから、同一ディレクトリ内で対象名へ公開する。
     const bool written = WriteAndCloseTemporaryFile(temporaryHandle, static_cast<const char*>(data), byteCount);
+    if (!written) {
+        const auto cause = std::error_code(static_cast<int>(::GetLastError()), std::system_category());
+        std::filesystem::remove(temporaryPath, step);
+        return fail("write-flush-close", cause);
+    }
+    // 書いた直後の大きなファイルは、ウイルス対策やインデクサーが開いている間だけ改名に失敗することがある。共有違反だけを短く再試行する。
     /// @see https://github.com/microsoft/STL/blob/main/stl/src/filesystem.cpp MSVC 標準ライブラリのファイル名変更処理（__std_fs_rename）。
-    if (written && Rename(temporaryPath, targetPath)) {
+    std::error_code renameError;
+    const uint32_t renameStatus = RetryOnTransientSharingError([&]() -> uint32_t {
+        std::error_code attemptError;
+        std::filesystem::rename(temporaryPath, targetPath, attemptError);
+        renameError = attemptError;
+        if (!attemptError) {
+            return 0;
+        }
+        return attemptError.category() == std::system_category() ? static_cast<uint32_t>(attemptError.value()) : ERROR_GEN_FAILURE;
+    });
+    if (renameStatus == 0) {
         return true;
     }
-
-    std::filesystem::remove(temporaryPath, error);
-    return false;
+    std::filesystem::remove(temporaryPath, step);
+    return fail("rename", renameError);
 }
 
 }

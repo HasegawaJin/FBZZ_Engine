@@ -95,6 +95,10 @@ public:
     /// @param[in] byteCount data から書き込むバイト数。
     /// @return 書き込み、フラッシュ、クローズ、置換がすべて成功した場合に true。失敗時は旧版を保持する。
     FBZZ_CORE_API static bool WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount);
+    /// @brief WriteBinaryAtomic と同じ。失敗した段階と Win32 エラーを error に返す。
+    /// @param[out] error 成功なら空。失敗時は Win32 エラー (system_category)。
+    /// @param[out] failedStep 失敗した段階の名前 (create-temp / write / rename など)。成功なら空。
+    FBZZ_CORE_API static bool WriteBinaryAtomic(const std::filesystem::path& path, const void* data, size_t byteCount, std::error_code& error, std::string& failedStep);
     /// @note 逐次バイナリ書き込み用の ofstream を開く。
     /// @note メッシュ等は構造体を順に write するため、所有する stream を呼び出し側へ返す。
     FBZZ_CORE_API static std::ofstream OpenBinaryWriter(const std::filesystem::path& path);

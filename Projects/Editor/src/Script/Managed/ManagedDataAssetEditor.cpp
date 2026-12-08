@@ -18,6 +18,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Core/Util/FileSystem.hpp>
+#include <Core/Util/AtomicFileReplace.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <imgui.h>
@@ -69,35 +70,56 @@ std::string DiskGuid(const std::string& path)
     auto parsed = toml::parse(bytes);
     return parsed ? parsed.table()["meta"]["guid"].value_or(std::string{}) : std::string{};
 }
-/// @note 同じディレクトリに準備してから、作成先が空いているときだけ改名する。準備中に他の編集が作ったファイルを保護する。
-bool WriteNewFile(const std::string& path, const std::string& bytes)
+/// @brief 失敗した段階と Win32 エラーを「step (Win32 error N)」の形に整える。
+std::string StepFailure(const char* step, DWORD error)
 {
+    return std::string(step) + " (Win32 error " + std::to_string(error) + ")";
+}
+/// @note 同じディレクトリに準備してから、作成先が空いているときだけ改名する。準備中に他の編集が作ったファイルを保護する。
+/// @note 改名は、書いた直後の大きなファイルをウイルス対策やインデクサーが開いている間だけ共有違反で失敗する。MoveFileNoReplace が有限回だけ再試行する。
+/// @param[out] failure 失敗した段階と Win32 エラー。成功時は空。
+bool WriteNewFile(const std::string& path, const std::string& bytes, std::string& failure)
+{
+    failure.clear();
     const auto target = util::FileSystem::PathFromUtf8(path);
     if (!util::FileSystem::EnsureParentDirectory(target)) {
+        failure = StepFailure("create-directory", GetLastError());
         return false;
     }
     const auto temporary = target.parent_path() / (".fbzz-asset-" + util::GenerateUUID() + ".tmp");
     HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
+        failure = StepFailure("create-temp", GetLastError());
         return false;
     }
-    bool complete = true;
+    DWORD writeError = 0;
+    const char* writeStep = "";
     size_t offset = 0;
     while (offset < bytes.size()) {
-        const DWORD count = static_cast<DWORD>(std::min<size_t>(65536, bytes.size() - offset));
+        const DWORD count = static_cast<DWORD>(std::min<size_t>(1024U * 1024U, bytes.size() - offset));
         DWORD written = 0;
         if (!WriteFile(file, bytes.data() + offset, count, &written, nullptr) || written != count) {
-            complete = false;
+            writeError = GetLastError();
+            writeStep = "write";
             break;
         }
         offset += written;
     }
-    complete = complete && FlushFileBuffers(file);
-    CloseHandle(file);
-    if (complete && MoveFileExW(temporary.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) {
-        return true;
+    if (writeStep[0] == '\0' && !FlushFileBuffers(file)) {
+        writeError = GetLastError();
+        writeStep = "flush";
     }
+    CloseHandle(file);
     std::error_code error;
+    if (writeStep[0] == '\0') {
+        const std::error_code moved = util::MoveFileNoReplace(temporary, target);
+        if (!moved) {
+            return true;
+        }
+        failure = StepFailure("rename", static_cast<DWORD>(moved.value()));
+    } else {
+        failure = StepFailure(writeStep, writeError);
+    }
     std::filesystem::remove(temporary, error);
     return false;
 }
@@ -556,19 +578,38 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
             if (util::FileSystem::Exists(plan.m_assetPath) || util::FileSystem::Exists(asset::MetaSidecarPath(plan.m_assetPath))) {
                 return Fail(reason, "DataAsset create file/meta conflict.");
             }
-            if (!WriteNewFile(asset::MetaSidecarPath(plan.m_assetPath), plan.m_metaBytes)) {
-                return Fail(reason, "DataAsset owned meta write failed or conflicted.");
+            std::string writeFailure;
+            if (!WriteNewFile(asset::MetaSidecarPath(plan.m_assetPath), plan.m_metaBytes, writeFailure)) {
+                return Fail(reason, "DataAsset owned meta write failed or conflicted: " + writeFailure + ".");
             }
         } else if (!MatchMeta(plan) || !plan.m_beforeEdit.Matches(plan.m_assetPath)) {
             return Fail(reason, "DataAsset file/meta conflict; refresh before saving.");
         }
         std::string after;
-        if (!plan.m_afterEdit.Read(after) || !(plan.m_isCreation ? WriteNewFile(plan.m_assetPath, after) : util::FileSystem::WriteTextAtomic(plan.m_assetPath, after))) {
+        if (!plan.m_afterEdit.Read(after)) {
             if (plan.m_isCreation && MatchMeta(plan)) {
                 std::error_code error;
                 std::filesystem::remove(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(plan.m_assetPath)), error);
             }
-            return Fail(reason, "DataAsset atomic data write failed; no successful save was exposed.");
+            return Fail(reason, "DataAsset candidate history could not be read back for saving (read-history); no successful save was exposed.");
+        }
+        std::string dataFailure;
+        bool dataWritten = false;
+        if (plan.m_isCreation) {
+            dataWritten = WriteNewFile(plan.m_assetPath, after, dataFailure);
+        } else {
+            std::error_code atomicError;
+            dataWritten = util::FileSystem::WriteBinaryAtomic(util::FileSystem::PathFromUtf8(plan.m_assetPath), after.data(), after.size(), atomicError, dataFailure);
+            if (!dataWritten) {
+                dataFailure += " (Win32 error " + std::to_string(atomicError.value()) + ")";
+            }
+        }
+        if (!dataWritten) {
+            if (plan.m_isCreation && MatchMeta(plan)) {
+                std::error_code error;
+                std::filesystem::remove(util::FileSystem::PathFromUtf8(asset::MetaSidecarPath(plan.m_assetPath)), error);
+            }
+            return Fail(reason, "DataAsset atomic data write failed; no successful save was exposed: " + dataFailure + ".");
         }
         (void)asset::AssetDatabase::GuidFromPath(plan.m_assetPath);
         plan.m_isApplied = true;
