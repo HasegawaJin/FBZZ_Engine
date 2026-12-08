@@ -402,7 +402,7 @@ void FluidEditorPanel::BeginSaveAs(EditorContext& ctx)
     if (folder.empty() || fluideditor::IsFluidTemplatePath(ctx, folder)) {
         folder = assetsRoot + "/VFX/Fluid";
     }
-    fluideditor::OpenFluidSaveAsModal(m_state->document.Path(), folder);
+    fluideditor::OpenFluidSaveAsModal(ctx, m_state->document.Path(), folder);
 }
 
 void FluidEditorPanel::FinishSaveAs(EditorContext& ctx, const fluideditor::FluidSaveAsResult& result)
@@ -813,7 +813,7 @@ void FluidEditorPanel::DrawOpenMenu(EditorContext& ctx)
     }
 
     if (openGallery) {
-        fluideditor::OpenFluidTemplateGallery();
+        fluideditor::OpenFluidTemplateGallery(ctx);
     }
     if (appliedPreset >= 0) {
         const auto preset = static_cast<asset::FluidPreset>(appliedPreset);
@@ -1191,7 +1191,7 @@ void FluidEditorPanel::DrawEmptyState(EditorContext& ctx)
     ImGui::SetCursorPosX(ImGui::GetCursorPosX()
                          + (std::max)(0.0f, (ImGui::GetContentRegionAvail().x - galleryWidth) * 0.5f));
     if (ImGui::Button(galleryLabel)) {
-        fluideditor::OpenFluidTemplateGallery();
+        fluideditor::OpenFluidTemplateGallery(ctx);
     }
     ImGui::SetItemTooltip("絵の見本つきの一覧から選ぶ");
 }
@@ -1428,7 +1428,7 @@ void FluidEditorPanel::OnRenderContent(EditorContext& ctx)
                     fluideditor::DrawViewport(ctx, state);
                     ImGui::EndTabItem();
                 }
-                if (fluideditor::HasFluidBakedResult()) {
+                if (fluideditor::HasFluidBakedResult(ctx)) {
                     const ImGuiTabItemFlags flags = m_selectBakedTab ? ImGuiTabItemFlags_SetSelected : 0;
                     m_selectBakedTab = false;
                     if (ImGui::BeginTabItem("Baked###fe_tab_baked", nullptr, flags)) {

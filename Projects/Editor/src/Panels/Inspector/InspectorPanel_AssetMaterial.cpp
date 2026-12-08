@@ -121,8 +121,8 @@ void InspectorPanel::DrawMaterialAssetInspector(EditorContext& ctx, const std::s
     DrawMaterialAuthoringFields(mat, ctx.resources, ctx.projectRoot);
 
     // パーティクルの «見た目» はこの .mat が正本。ParticleEmitter からは編集できない。
-    if (mat.renderPath == asset::RenderPath::Particle) {
-        DrawParticleMaterialInspector(mat, ctx.projectRoot, ctx.resources, ctx.imguiRenderer);
+    if (mat.renderPath == asset::RenderPath::Particle && ctx.flipbookInspector != nullptr) {
+        DrawParticleMaterialInspector(*ctx.flipbookInspector, mat, ctx.projectRoot, ctx.resources, ctx.imguiRenderer);
     }
 
     const auto commit = material_edit_detail::FinishAssetEdit(materialHandle, *materialEdit);

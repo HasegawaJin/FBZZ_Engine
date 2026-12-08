@@ -20,6 +20,7 @@ namespace fbzz::tests {
 
 class ProfilerBenchmarkTest : public testkit::EditorFixture {
 protected:
+    editor::ProfilerHistoryStore m_history; ///< テストごとの Profiler 履歴。
     editor::PerformanceBenchmarkCapture m_capture;
     editor::OperatorRegistry m_registry;
     editor::UndoStack m_undo;
@@ -34,7 +35,8 @@ protected:
         profiler::Profiler::RequestCaptureFilter({});
         m_previousRecording = profiler::Profiler::IsEnabled();
         m_previousRecordingRequested = profiler::Profiler::IsRecordingRequested();
-        editor::ResetProfilerHistory();
+        m_history.Reset();
+        Context().profilerHistory = &m_history;
         Context().operators = &m_registry;
         Context().undoStack = &m_undo;
         editor::RegisterProfilerOperators(m_registry);
@@ -42,7 +44,7 @@ protected:
 
     void TearDown() override
     {
-        editor::ResetProfilerHistory();
+        m_history.Reset();
         profiler::Profiler::RequestCaptureFilter(m_previousFilter);
         profiler::Profiler::SetEnabled(m_previousRecording);
         profiler::Profiler::RequestRecording(m_previousRecordingRequested);
@@ -147,7 +149,7 @@ TEST_F(ProfilerBenchmarkTest, RetainsLongWindowsIndependentlyOfUiHistoryAndUsesN
     EXPECT_DOUBLE_EQ(m_capture.CpuSummary().p95Ms, 1710);
     EXPECT_DOUBLE_EQ(m_capture.CpuSummary().p99Ms, 1782);
     EXPECT_DOUBLE_EQ(m_capture.CpuSummary().maxMs, 1800);
-    EXPECT_TRUE(editor::GetPerformanceHistory().frames.empty());
+    EXPECT_TRUE(m_history.Performance().frames.empty());
 }
 
 /// @brief Preserves incomplete and unavailable metadata without fabricating timing or rendering.
@@ -379,27 +381,27 @@ TEST_F(ProfilerBenchmarkTest, ConsecutiveCapturesOverridePendingStopsAndRestoreT
     start.Set("label", std::string("cancelled_a")); start.Set("sampleFrames", 1);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).ok);
     EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
-    ASSERT_TRUE(editor::CancelPerformanceBenchmark());
+    ASSERT_TRUE(m_history.CancelBenchmark());
     EXPECT_FALSE(profiler::Profiler::IsRecordingRequested());
     EXPECT_TRUE(profiler::Profiler::IsEnabled());
-    ASSERT_TRUE(editor::StartPerformanceBenchmark("completed_b", 0, 1));
+    ASSERT_TRUE(m_history.StartBenchmark("completed_b", 0, 1));
     EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
     const auto& baseline = profiler::Profiler::GetSnapshot();
     const auto serial = baseline.applicationFrameSerial + 1;
-    editor::GetPerformanceBenchmarkCapture().Feed(Frame(serial, 1, baseline.captureSessionId), Rendering(serial));
-    EXPECT_EQ(editor::GetPerformanceBenchmarkCapture().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
-    editor::TickProfilerHistory(Context());
+    m_history.Benchmark().Feed(Frame(serial, 1, baseline.captureSessionId), Rendering(serial));
+    EXPECT_EQ(m_history.Benchmark().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
+    m_history.Tick(Context());
     EXPECT_FALSE(profiler::Profiler::IsRecordingRequested());
     EXPECT_TRUE(profiler::Profiler::IsEnabled());
-    ASSERT_TRUE(editor::StartPerformanceBenchmark("started_c", 0, 1));
+    ASSERT_TRUE(m_history.StartBenchmark("started_c", 0, 1));
     EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
-    ASSERT_TRUE(editor::CancelPerformanceBenchmark());
+    ASSERT_TRUE(m_history.CancelBenchmark());
     EXPECT_FALSE(profiler::Profiler::IsRecordingRequested());
 
     profiler::Profiler::SetEnabled(false);
     profiler::Profiler::RequestRecording(true);
-    ASSERT_TRUE(editor::StartPerformanceBenchmark("preserved_pending_enable", 0, 1));
-    ASSERT_TRUE(editor::CancelPerformanceBenchmark());
+    ASSERT_TRUE(m_history.StartBenchmark("preserved_pending_enable", 0, 1));
+    ASSERT_TRUE(m_history.CancelBenchmark());
     EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
     EXPECT_FALSE(profiler::Profiler::IsEnabled());
 }
@@ -420,7 +422,7 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeCheapStatusAndPaginatedRowsOnlyAfte
     auto status = editor::InvokeOperator(Context(), "profiler.benchmark.status");
     ASSERT_TRUE(status.ok);
     EXPECT_EQ(status.data.Find("rows"), nullptr);
-    auto& capture = editor::GetPerformanceBenchmarkCapture();
+    auto& capture = m_history.Benchmark();
     uint64_t serial = profiler::Profiler::GetSnapshot().applicationFrameSerial + 1;
     const uint64_t session = profiler::Profiler::GetSnapshot().captureSessionId;
     for (uint64_t index = 0; index < 3; ++index) {
@@ -538,7 +540,7 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeLossReasonsCollectionRangeAndIncomp
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.performance.set_capture_filter", filter).errorCode, "BENCHMARK_ACTIVE");
     auto frame = profiler::Profiler::GetSnapshot();
     ++frame.applicationFrameSerial;
-    editor::GetPerformanceBenchmarkCapture().Feed(frame, Rendering(frame.applicationFrameSerial));
+    m_history.Benchmark().Feed(frame, Rendering(frame.applicationFrameSerial));
     const auto result = editor::InvokeOperator(Context(), "profiler.benchmark.result");
     ASSERT_TRUE(result.ok);
     EXPECT_FALSE(result.data.Find("comparison")->Find("eligible")->AsBool());
@@ -546,7 +548,7 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeLossReasonsCollectionRangeAndIncomp
     EXPECT_EQ(result.data.Find("conditions")->Find("configuration")->AsString(), "dt=1/60 seed=42");
     EXPECT_TRUE(result.data.Find("summaryIncludesIncompleteFrames")->AsBool());
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.set_reference").ok);
-    EXPECT_TRUE(editor::GetPerformanceBenchmarkReference() != nullptr);
+    EXPECT_TRUE(m_history.BenchmarkReference() != nullptr);
     std::string json;
     EXPECT_TRUE(editor::WriteOpDataJson(result.data, json));
     EXPECT_NE(json.find("sampleCapacity"), std::string::npos);
@@ -694,7 +696,7 @@ TEST_F(ProfilerBenchmarkTest, UpdatesOwnedCpuHistoryThroughoutBenchmarkWarmupAnd
     profiler::Profiler::BeginFrame(9000, profiler::ProfileRecorder::NowMs());
     profiler::Profiler::PushSample(profiler::ProfilerMarker("AnimationPass", "Animation"), 5.0);
     profiler::Profiler::EndFrame();
-    editor::TickProfilerHistory(Context());
+    m_history.Tick(Context());
     editor::OpArgs args;
     args.Set("label", std::string("live cpu")); args.Set("warmupFrames", 2); args.Set("sampleFrames", 64);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", args).ok);
@@ -702,18 +704,18 @@ TEST_F(ProfilerBenchmarkTest, UpdatesOwnedCpuHistoryThroughoutBenchmarkWarmupAnd
         profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
         profiler::Profiler::PushSample(profiler::ProfilerMarker("AnimationPass", "Animation"), 5.0);
         profiler::Profiler::EndFrame();
-        editor::TickProfilerHistory(Context());
-        auto& history = editor::GetPerformanceHistory();
+        m_history.Tick(Context());
+        auto& history = m_history.Performance();
         ASSERT_NE(history.selected, nullptr);
         EXPECT_EQ(history.selected->applicationFrameSerial, serial);
         EXPECT_EQ(history.frames.size(), serial - 8999);
         const size_t count = history.frames.size();
-        editor::TickProfilerHistory(Context());
+        m_history.Tick(Context());
         EXPECT_EQ(history.frames.size(), count);
         EXPECT_EQ(history.selected->recordedSampleCount, 1u);
     }
-    EXPECT_EQ(editor::GetPerformanceBenchmarkCapture().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
-    EXPECT_EQ(editor::GetPerformanceBenchmarkCapture().Status().capturedFrames, 64u);
+    EXPECT_EQ(m_history.Benchmark().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
+    EXPECT_EQ(m_history.Benchmark().Status().capturedFrames, 64u);
 }
 
 /// @brief Keeps temporary recording enabled through sampling then restores the stopped state.
@@ -727,21 +729,21 @@ TEST_F(ProfilerBenchmarkTest, KeepsTemporaryRecordingEnabledThroughSamplingThenR
         profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
         profiler::Profiler::PushSample(profiler::ProfilerMarker("AnimationPass", "Animation"), 5.0);
         profiler::Profiler::EndFrame();
-        editor::TickProfilerHistory(Context());
+        m_history.Tick(Context());
         ASSERT_TRUE(profiler::Profiler::GetSnapshot().recording);
-        ASSERT_NE(editor::GetPerformanceHistory().selected, nullptr);
-        EXPECT_EQ(editor::GetPerformanceHistory().selected->applicationFrameSerial, serial);
+        ASSERT_NE(m_history.Performance().selected, nullptr);
+        EXPECT_EQ(m_history.Performance().selected->applicationFrameSerial, serial);
         if (serial < 10009) EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
     }
-    EXPECT_EQ(editor::GetPerformanceBenchmarkCapture().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
-    EXPECT_EQ(editor::GetPerformanceBenchmarkCapture().Status().capturedFrames, 8u);
+    EXPECT_EQ(m_history.Benchmark().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
+    EXPECT_EQ(m_history.Benchmark().Status().capturedFrames, 8u);
     EXPECT_FALSE(profiler::Profiler::IsRecordingRequested());
     profiler::Profiler::BeginFrame(10010, profiler::ProfileRecorder::NowMs());
     profiler::Profiler::EndFrame();
-    editor::TickProfilerHistory(Context());
+    m_history.Tick(Context());
     EXPECT_FALSE(profiler::Profiler::IsEnabled());
     EXPECT_FALSE(profiler::Profiler::GetSnapshot().available);
-    EXPECT_EQ(editor::GetPerformanceHistory().selected->applicationFrameSerial, 10009u);
+    EXPECT_EQ(m_history.Performance().selected->applicationFrameSerial, 10009u);
 }
 
 
@@ -885,7 +887,7 @@ TEST_F(ProfilerBenchmarkTest, PassiveCaptureRetainsAbortedTimingAndLeavesStaleOr
 /// @brief Checks passive operators paginate actual zero and null missing values without scope or physics zeros.
 TEST_F(ProfilerBenchmarkTest, PassiveOperatorsPaginateActualZeroAndNullMissingValuesWithoutScopeOrPhysicsZeros)
 {
-    auto& capture = editor::GetPassiveFrameElapsedCapture(); ASSERT_TRUE(capture.Start("ops", 0, 2, 17, PassiveMode(), PassiveConditions()));
+    auto& capture = m_history.PassiveCapture(); ASSERT_TRUE(capture.Start("ops", 0, 2, 17, PassiveMode(), PassiveConditions()));
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.result").errorCode, "NOT_COMPLETE");
     const auto status = editor::InvokeOperator(Context(), "profiler.frame_elapsed.status"); ASSERT_TRUE(status.ok);
     EXPECT_EQ(status.data.Find("rows"), nullptr); EXPECT_EQ(status.data.Find("instrumentationMode")->AsString(), editor::PASSIVE_FRAME_ELAPSED_MODE);
@@ -915,7 +917,7 @@ TEST_F(ProfilerBenchmarkTest, PassiveCaptureBoundsRequestsAndRejectsIncompleteRe
     EXPECT_FALSE(capture.CanStart("limits", 0, 1, invalid)); EXPECT_FALSE(capture.Start("zero-session", 0, 1, 0, PassiveMode()));
     ASSERT_TRUE(capture.Start("play", 0, 1, 17, PassiveMode(), PassiveConditions())); capture.Feed(PassiveFrame(1, 1), PassiveRendering(1), false);
     EXPECT_EQ(capture.Status().failure, editor::PassiveFrameElapsedFailure::PLAY_CHANGED);
-    EXPECT_FALSE(editor::SetPassiveFrameElapsedReference());
+    EXPECT_FALSE(m_history.SetPassiveReference());
     editor::OpArgs start; start.Set("label", std::string("ordinary")); start.Set("warmupFrames", 0); start.Set("sampleFrames", 1);
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.start", start).errorCode, "OFF_PLAY_REQUIRED");
 }
@@ -941,17 +943,17 @@ TEST_F(ProfilerBenchmarkTest, PassiveCancelAndOverlapNeverForceOrRestoreCollecto
 {
     const bool native = profiler::Profiler::IsEnabled(), requested = profiler::Profiler::IsRecordingRequested();
     const bool script = scene::ScriptProfiler::IsRecording(); const auto filter = profiler::Profiler::GetRequestedCaptureFilter();
-    auto& capture = editor::GetPassiveFrameElapsedCapture(); ASSERT_TRUE(capture.Start("overlap", 0, 1, 17, PassiveMode(), PassiveConditions()));
-    EXPECT_FALSE(editor::StartPerformanceBenchmark("legacy", 0, 1));
+    auto& capture = m_history.PassiveCapture(); ASSERT_TRUE(capture.Start("overlap", 0, 1, 17, PassiveMode(), PassiveConditions()));
+    EXPECT_FALSE(m_history.StartBenchmark("legacy", 0, 1));
     editor::OpArgs start; start.Set("label", std::string("next")); start.Set("warmupFrames", 0); start.Set("sampleFrames", 1);
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).errorCode, "BENCHMARK_ACTIVE");
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.start", start).errorCode, "BENCHMARK_ACTIVE");
-    EXPECT_TRUE(editor::CancelPassiveFrameElapsedCapture()); EXPECT_FALSE(capture.IsActive());
+    EXPECT_TRUE(m_history.CancelPassive()); EXPECT_FALSE(capture.IsActive());
     EXPECT_EQ(profiler::Profiler::IsEnabled(), native); EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested);
     EXPECT_EQ(scene::ScriptProfiler::IsRecording(), script); EXPECT_EQ(profiler::Profiler::GetRequestedCaptureFilter(), filter);
-    ASSERT_TRUE(editor::GetPerformanceBenchmarkCapture().Start("legacy-pure", 0, 1, {}));
+    ASSERT_TRUE(m_history.Benchmark().Start("legacy-pure", 0, 1, {}));
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.start", start).errorCode, "BENCHMARK_ACTIVE");
-    EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested); EXPECT_TRUE(editor::CancelPerformanceBenchmark());
+    EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested); EXPECT_TRUE(m_history.CancelBenchmark());
 }
 
 

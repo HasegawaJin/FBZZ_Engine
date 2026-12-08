@@ -3,12 +3,13 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-12
 ///
-/// @note パネル本体 (FluidEditorPanel.cpp) から呼ぶ。状態はこのモジュールの中に閉じる。
+/// @note パネル本体 (FluidEditorPanel.cpp) から呼ぶ。状態は FluidExtrasState に束ね、EditorContext::fluidExtras 経由で渡す。
 #pragma once
 
 #include <Editor/Fluid/Authoring/FluidDocument.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,10 @@ struct EditorContext;
 namespace fbzz::editor::fluideditor {
 
 struct State;
+struct FluidExtrasState;
+
+/// @brief 補助 UI の状態束を作る。EditorApp が所有し EditorContext::fluidExtras へ渡す。
+[[nodiscard]] std::shared_ptr<FluidExtrasState> CreateFluidExtrasState();
 
 
 /// @note プロジェクトの Assets/Templates 配下のファイルか (Fluid に限らず Templates 全体)。
@@ -41,13 +46,13 @@ struct FluidSaveAsResult {
 
 /// @note 次のフレームから «名前を付けて保存» のモーダルを開く。sourcePath は元の .fluid (名前の既定に使う)、
 /// @note defaultDirectory は保存先の既定 (実パス)。
-void OpenFluidSaveAsModal(const std::string& sourcePath, const std::string& defaultDirectory);
+void OpenFluidSaveAsModal(EditorContext& ctx, const std::string& sourcePath, const std::string& defaultDirectory);
 /// @note モーダルを描く (毎フレーム呼ぶ)。書くのは document の «今のレシピ»。
 [[nodiscard]] FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& document);
 
 
 /// @note 次のフレームからテンプレート一覧のモーダルを開く。
-void OpenFluidTemplateGallery();
+void OpenFluidTemplateGallery(EditorContext& ctx);
 /// @note モーダルを描く (毎フレーム呼ぶ)。テンプレートから .fluid を作ったら、その実パスを返す
 /// @note (呼び手が開く)。作っていなければ空。defaultDirectory は作る先の既定 (実パス)。
 [[nodiscard]] std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defaultDirectory);
@@ -60,7 +65,7 @@ void SetFluidBakedResult(EditorContext& ctx, const std::string& fluidPath,
 /// @note Baked タブの中身。焼いた結果が無ければ «まだ焼いていない» 案内だけを描く。
 void DrawFluidBakedTab(EditorContext& ctx, State& state);
 /// @note 焼いた結果を持っているか (タブを出すかの判断に使う)。
-[[nodiscard]] bool HasFluidBakedResult();
+[[nodiscard]] bool HasFluidBakedResult(const EditorContext& ctx);
 /// @note GPU 資源を返す (パネルの OnShutdown から)。
 void ShutdownFluidBakedTab(EditorContext& ctx);
 /// @brief Playtest 用に、指定した 2D / 3D Atlas と再生位置を GPU へ用意する。
@@ -84,19 +89,19 @@ bool TickFluidAutoSave(EditorContext& ctx, FluidDocument& document);
 void SetFluidAutoSaveEnabled(EditorContext& ctx, bool enabled);
 
 /// @note 部品 1 つを控える (元のレシピからの値のコピー。元の .fluid を閉じても残る)。
-/// @note 控えは翻訳単位の静的で持つ。FluidDocument 内に置くと、貼る先を開いた時点 (Open は hide/solo もろとも作り直す) で消える。
-void SetFluidPartClipboard(const fluid::FluidRecipe& recipe, FluidSelectionKind list, int index);
+/// @note 控えは EditorContext::fluidExtras が持つ。FluidDocument 内に置くと、貼る先を開いた時点 (Open は hide/solo もろとも作り直す) で消える。
+void SetFluidPartClipboard(EditorContext& ctx, const fluid::FluidRecipe& recipe, FluidSelectionKind list, int index);
 /// @note 控えを持っているか。
-[[nodiscard]] bool HasFluidPartClipboard();
+[[nodiscard]] bool HasFluidPartClipboard(const EditorContext& ctx);
 /// @note 控えがこの種別か (種別が違うものは貼れない — Source を Forces へ入れる意味が無い)。
-[[nodiscard]] bool FluidPartClipboardMatches(FluidSelectionKind list);
+[[nodiscard]] bool FluidPartClipboardMatches(const EditorContext& ctx, FluidSelectionKind list);
 /// @note 控えの種別 (無ければ None)。«選択がどこに居ても控えのリストへ貼る» の宛先に使う。
-[[nodiscard]] FluidSelectionKind FluidPartClipboardKind();
+[[nodiscard]] FluidSelectionKind FluidPartClipboardKind(const EditorContext& ctx);
 /// @note 控えの表示名 (メニューに出す)。控えが無ければ空。
-[[nodiscard]] std::string FluidPartClipboardLabel();
+[[nodiscard]] std::string FluidPartClipboardLabel(const EditorContext& ctx);
 /// @note 控えを recipe の list の at 番目へ挿す。at が範囲外なら末尾。種別違い・上限・控え無しなら false。
 /// @note 名前は貼る先で衝突しないよう連番を振り直す。
-bool PasteFluidPartClipboard(fluid::FluidRecipe& recipe, FluidSelectionKind list, int at);
+bool PasteFluidPartClipboard(EditorContext& ctx, fluid::FluidRecipe& recipe, FluidSelectionKind list, int at);
 
 /// @note 同じリストの中で衝突しない名前。base が空なら空のまま (既定の表示名は添字から作られるので衝突しない)。
 /// @note ignoreIndex はその部品自身の添字 (自分の名前を «衝突» と数えない。-1 で全部を見る)。

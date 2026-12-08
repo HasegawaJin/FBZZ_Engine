@@ -105,7 +105,7 @@ void DrawScriptCallTree(EditorContext& ctx, const scene::ScriptProfileSnapshot& 
 }
 void ScriptProfilerPanel::OnRenderContent(EditorContext& ctx)
 {
-    auto& history = GetScriptHistory();
+    auto& history = ctx.profilerHistory->Script();
     bool recording = scene::ScriptProfiler::IsRecording();
     if (ImGui::Checkbox("Record", &recording)) {
         OpArgs args;
@@ -121,7 +121,7 @@ void ScriptProfilerPanel::OnRenderContent(EditorContext& ctx)
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
-        ClearScriptHistory();
+        ctx.profilerHistory->ClearScript();
         return;
     }
     if (history.budgetBlocked) {

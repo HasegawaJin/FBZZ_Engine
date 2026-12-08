@@ -241,7 +241,9 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                 result.command = std::make_unique<CheckedLambdaCommand>("Apply Generated Flipbook", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
                 asset::AssetManager::ReloadPath(materialPath);
             }
-            InvalidateFlipbookAtlasPreview();
+            if (ctx.flipbookInspector != nullptr) {
+                InvalidateFlipbookAtlasPreview(*ctx.flipbookInspector);
+            }
             ctx.requests.Post(request::RefreshAssetBrowser{});
             return result;
         }; registry.Register(std::move(op));

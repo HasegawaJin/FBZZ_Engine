@@ -214,7 +214,7 @@ void RenderSystem(Scene& scene,
             }
         }
     }
-    renderer::PrepareCustomPostProcessing(resources, rs.postProcess.customEffects, passHandles, pipelineOptions);
+    renderer::PrepareCustomPostProcessing(resources, rs.postProcess.customEffects, passHandles, pipelineOptions, viewTargets.customPostProcessLog);
 
     PrepareReferencePoseBuffers(scene, resources);
     // Textures().Load が IBL テクスチャをキャッシュするため、ビューごとの参照解決で再読込しない。

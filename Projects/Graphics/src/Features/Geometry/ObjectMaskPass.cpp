@@ -23,15 +23,13 @@ namespace fbzz::renderer {
 
 namespace {
 
-/// @note このフレームでマスクへ描くと決まったメッシュの数。申告・描画・後段のどこで切れても
-/// @note 症状が同じ「何も見えない」になるため、RenderDoc を開かずに切り分けられるよう数える。
-/// @note 実際に GPU へ出た回数とは一致しない (束ねると 1 回に畳まれる)。発行回数が要るときは
-/// @note Analysis パネルの Draw calls / Draws saved を見ること。
-int g_objectMaskDraws = 0;
-
 /// @note 遮蔽判定はこのパスで完結させる。別 RT へ描くのでシーン深度 (HDR の深度) を自由に
 /// @note 読める。visibleOnly が偽の申告はこの深度テストを素通しにし、壁越しシルエットを許す。
-void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx, InstanceBatcher& batcher)
+/// @param[in,out] draws このフレームでマスクへ描くと決まったメッシュの数。申告・描画・後段のどこで切れても
+/// @param[in,out] draws 症状が同じ「何も見えない」になるため、RenderDoc を開かずに切り分けられるよう数える。
+/// @note 実際に GPU へ出た回数とは一致しない (束ねると 1 回に畳まれる)。発行回数が要るときは
+/// @note Analysis パネルの Draw calls / Draws saved を見ること。
+void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx, InstanceBatcher& batcher, int& draws)
 {
     if (!MatchesView(ctx, object)) {
         return;
@@ -77,13 +75,13 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
         } else {
             batcher.Add(dc, constants);
         }
-        ++g_objectMaskDraws;
+        ++draws;
     }
 }
 
 } // namespace
 
-void ExecuteObjectMaskPass(RenderPassContext& ctx)
+void ObjectMaskPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     if (!ctx.objectMaskEnabled || !ctx.Res().Target(resname::OBJECT_MASK).IsValid()) {
         return;
@@ -96,7 +94,7 @@ void ExecuteObjectMaskPass(RenderPassContext& ctx)
     r.SetRenderTarget(ctx.Res().Target(resname::OBJECT_MASK), resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
-    g_objectMaskDraws = 0;
+    int draws = 0;
     const auto& input = SceneInput(ctx);
     const int live = static_cast<int>(input.View().liveMaskRequests);
     const int resolved = static_cast<int>(input.View().maskGroups.size());
@@ -116,24 +114,19 @@ void ExecuteObjectMaskPass(RenderPassContext& ctx)
                                     : renderer::ResourceHandle<renderer::ShaderTag>{},
                                 false);
         for (uint32_t index : group.objectIndices) {
-            DrawObjectMask(input.Objects()[index], ctx, batcher);
+            DrawObjectMask(input.Objects()[index], ctx, batcher, draws);
         }
     }
 
     // 内訳が変わったときだけ 1 行。毎フレーム出すとログが埋まって本当のエラーが見えなくなる
     // (RenderSystem の «無視される設定» の報告と同じ扱い)。
-    {
-        static int sLive = -1;
-        static int sResolved = -1;
-        static int sDraws = -1;
-        if (live != sLive || resolved != sResolved || g_objectMaskDraws != sDraws) {
-            sLive = live;
-            sResolved = resolved;
-            sDraws = g_objectMaskDraws;
-            FBZZ_LOG_INFO("ObjectMask: live=%d resolved=%d draws=%d "
-                          "(live=0 なら申告が届いていない / draws=0 なら描く物が無い)",
-                          live, resolved, g_objectMaskDraws);
-        }
+    if (live != m_loggedLive || resolved != m_loggedResolved || draws != m_loggedDraws) {
+        m_loggedLive = live;
+        m_loggedResolved = resolved;
+        m_loggedDraws = draws;
+        FBZZ_LOG_INFO("ObjectMask: live=%d resolved=%d draws=%d "
+                      "(live=0 なら申告が届いていない / draws=0 なら描く物が無い)",
+                      live, resolved, draws);
     }
 
     r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
@@ -163,10 +156,5 @@ void ObjectMaskPass::RequestPipelines(PipelineRequestSink& sink, const RenderPas
     if (ctx.settings.gpuInstancing) {
         RequestDrawPipeline(sink, h.objectMaskInstancedShader, h.selectionMaskPSO, target);
     }
-}
-
-void ObjectMaskPass::Execute(PassResources&, RenderPassContext& ctx)
-{
-    ExecuteObjectMaskPass(ctx);
 }
 } // namespace fbzz::renderer

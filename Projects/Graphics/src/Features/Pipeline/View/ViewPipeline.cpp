@@ -718,7 +718,7 @@ void AddPresentationPasses(RenderPipeline& pipeline, RenderPassContext& context,
 /// @pre effects はビュー設定の所有するコピーで、シェーダー読込中のコールバックでも生存する。
 void PrepareCustomPostProcessing(ResourceManager& resources,
     const std::vector<CustomPostProcessSettings>& effects,
-    RenderPassHandles& passHandles, ViewPipelineOptions& options)
+    RenderPassHandles& passHandles, ViewPipelineOptions& options, CustomPostProcessLogState& log)
 {
     const profiler::ProfileScope profile(profiler::ProfilerMarker("RenderSystem::CustomPostProcessSetup", "Rendering"));
     passHandles.customPostProcessShaders.resize(effects.size());
@@ -743,25 +743,20 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
         }
     }
     // マスクの読み取りパスがない場合、RenderGraph はマスク生成を省く。
-    {
-        static size_t sAfterOpaque = SIZE_MAX;
-        static size_t sSceneHdr    = SIZE_MAX;
-        static size_t sPostProcess = SIZE_MAX;
-        if (options.customAfterOpaqueIndices.size() != sAfterOpaque
-            || options.customSceneHdrIndices.size() != sSceneHdr
-            || options.customPostProcessIndices.size() != sPostProcess) {
-            sAfterOpaque = options.customAfterOpaqueIndices.size();
-            sSceneHdr    = options.customSceneHdrIndices.size();
-            sPostProcess = options.customPostProcessIndices.size();
-            std::string names;
-            for (const auto& custom : effects) {
-                names += custom.name;
-                names += custom.enabled ? "(on) " : "(off) ";
-            }
-            FBZZ_LOG_INFO("CustomPass: afterOpaque=%zu sceneHdr=%zu postProcess=%zu / %s",
-                          sAfterOpaque, sSceneHdr, sPostProcess,
-                          names.empty() ? "(効果なし)" : names.c_str());
+    if (options.customAfterOpaqueIndices.size() != log.afterOpaque
+        || options.customSceneHdrIndices.size() != log.sceneHdr
+        || options.customPostProcessIndices.size() != log.postProcess) {
+        log.afterOpaque = options.customAfterOpaqueIndices.size();
+        log.sceneHdr    = options.customSceneHdrIndices.size();
+        log.postProcess = options.customPostProcessIndices.size();
+        std::string names;
+        for (const auto& custom : effects) {
+            names += custom.name;
+            names += custom.enabled ? "(on) " : "(off) ";
         }
+        FBZZ_LOG_INFO("CustomPass: afterOpaque=%zu sceneHdr=%zu postProcess=%zu / %s",
+                      log.afterOpaque, log.sceneHdr, log.postProcess,
+                      names.empty() ? "(効果なし)" : names.c_str());
     }
 }
 

@@ -44,6 +44,9 @@ namespace fbzz::editor {
 struct InspectorComponentDrawCollector;
 struct FiberPaintTransaction;
 struct ProfilerViewState;
+class ProfilerHistoryStore;
+struct FlipbookInspectorState;
+namespace fluideditor { struct FluidExtrasState; }
 
 struct EditorContext {
     /// @note  Animation Graph 上で選択中の編集対象をパネル間で共有する。
@@ -149,6 +152,26 @@ struct EditorContext {
     /// @note  Animation Graph Editor のノード配置。Editor 専用のため SceneSerializer には渡さない。
     /// @note AnimatorComponent はランタイム構造体なので、キャンバス座標は GO の instanceId または Controller アセットパスをキーにした別データとして保持する。
     std::unordered_map<std::string, GraphLayout> graphLayouts; ///< Animation Graph のエディター用配置。キーは Animator の instanceId または Controller アセットパス。
+    /// @note  Animation Graph パネルが編集の世代・Undo の束ね・ステート名の入力途中を持つ。
+    /// @note 編集が複数フレームにまたがるため、フレームを跨いで残す。エディターの生存期間と同じ。
+    struct AnimationGraphEditState {
+        /// @brief ドラッグ中などフレームを跨ぐ 1 回の編集を Undo 1 件へ束ねるための前状態。
+        struct UndoTracker {
+            std::string owner; ///< 束ねている編集の対象キー。
+            std::uint32_t activeId = 0; ///< 編集中の ImGui ウィジェット ID。
+            scene::EntityID entityId; ///< 編集対象の GameObject。
+            std::shared_ptr<scene::AnimatorComponent> assetAnimator; ///< アセット編集時の Animator。
+            scene::AnimatorComponent beforeAnimator; ///< 編集前の定義。
+            GraphLayout beforeLayout; ///< 編集前の配置。
+            bool active = false; ///< 束ねている最中か。
+        };
+        std::uint64_t generation = 0; ///< グラフを編集するたびに進む世代。1 フレーム内の変更検出に使う。
+        UndoTracker undoTracker; ///< 進行中の Undo 束ね。
+        std::string nameEditKey; ///< ステート名入力欄が今向いている対象。変わったら貼り直す。
+        std::string nameEditError; ///< ステート名入力欄の拒否理由。
+        char nameBuffer[128]{}; ///< ステート名入力欄の編集中テキスト。
+    };
+    AnimationGraphEditState animationGraphEdit; ///< Animation Graph パネルの編集途中の状態。
     AnimationGraphSelection animationGraphSelection; ///< Animation Graph、Inspector、プレビューが共有するグラフの選択状態。
     /// @note  Inspector で追加・改名したレイヤーを Graph 側で表示する要求。空なら通常の選択を維持する。
     std::string animationGraphLayerFocus; ///< Inspector から Graph へ表示を依頼したレイヤー名。空なら現在の表示を維持する。
@@ -558,6 +581,9 @@ struct EditorContext {
     /// @note  Util (非所有)
     HotkeyManager*      hotkeyManager = nullptr; ///< EditorApp が所有するショートカット管理器。
     UndoStack*          undoStack   = nullptr; ///< EditorApp が所有する現在の編集操作の Undo / Redo 履歴。
+    FlipbookInspectorState* flipbookInspector = nullptr; ///< EditorApp が所有する Flipbook Inspector の UI 状態。
+    fluideditor::FluidExtrasState* fluidExtras = nullptr; ///< EditorApp が所有する Fluid Editor 補助 UI (一覧・保存・Baked・部品の控え・撮影) の状態。
+    ProfilerHistoryStore* profilerHistory = nullptr; ///< EditorApp が所有する Performance / Script / Memory の履歴と benchmark 採取。Tick・Operator・パネルが共有する。
     ProfilerViewState*  profilerView = nullptr; ///< EditorApp が所有する Profiler / Memory 診断表示の UI 状態。パネル・Operator・Tick が共有する。
     /// @note  エディター操作の登録簿 (EditorApp 所有)。メニュー・ホットキー・パレットに加え、AI Command Bus の editor.op.list / editor.op.invoke がここを読む。
     /// @note AI 専用の実装経路を作らないための唯一の入口。

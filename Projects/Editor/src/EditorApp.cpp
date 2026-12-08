@@ -58,6 +58,7 @@
 #include <Editor/Panels/Diagnostics/ScriptProfilerPanel.hpp>
 #include <Editor/Panels/Diagnostics/MemoryDebugPanel.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
+#include <Editor/Fluid/Preview/FlipbookInspector.hpp>
 #include <Editor/Profiler/ProfilerWidgets.hpp>
 #include <Engine/Profiler/ScriptProfiler.hpp>
 #include <Editor/Panels/Diagnostics/RenderPassViewerPanel.hpp>
@@ -295,6 +296,12 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     m_ctx.hotkeyManager = &m_hotkeys;
     m_ctx.operators     = &m_operators;
     m_ctx.undoStack   = &m_undoStack;
+    m_flipbookInspector = CreateFlipbookInspectorState();
+    m_ctx.flipbookInspector = m_flipbookInspector.get();
+    m_fluidExtras = fluideditor::CreateFluidExtrasState();
+    m_ctx.fluidExtras = m_fluidExtras.get();
+    m_profilerHistory = std::make_shared<ProfilerHistoryStore>();
+    m_ctx.profilerHistory = m_profilerHistory.get();
     m_profilerView    = CreateProfilerViewState();
     m_ctx.profilerView = m_profilerView.get();
     m_ctx.buildConsole = &m_buildConsole;
@@ -373,6 +380,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         for (auto& panel : m_panels) {
             panel->OnLoadSettings(m_settings);
         }
+        m_profilerHistory->SetMemoryRecording(m_settings.profiler.memoryRecording);
         RestorePanelVisibility();
     };
     m_project->Bind(std::move(projectHooks));
@@ -807,6 +815,7 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
         for (auto& panel : m_panels) {
             panel->OnLoadSettings(m_settings);
         }
+        m_profilerHistory->SetMemoryRecording(m_settings.profiler.memoryRecording);
         RestorePanelVisibility();
         m_ctx.projectSettings.debugView.showColliders        = m_settings.debugOverlay.showColliders;
         m_ctx.projectSettings.debugView.showUIRects          = m_settings.debugOverlay.showUIRects;
@@ -937,6 +946,7 @@ void EditorApp::CaptureEditorSettingsFromContext()
     for (const auto& panel : m_panels) {
         panel->OnSaveSettings(m_settings);
     }
+    m_settings.profiler.memoryRecording = m_profilerHistory->IsMemoryRecording();
 
     // Inspector 折り畳み状態を ImGui StateStorage から回収して設定に書き戻す。
     // ImGuiStorage は key → 共用体 (int/float/void*) の平坦な表で型を覚えていないので、
@@ -1692,7 +1702,7 @@ void EditorApp::OnUpdate(float dt)
     m_playMode.TickScriptQuit();
     // 完成品の書き出しはパネルが閉じた状態やhidden batchでも進める。
     m_packageBuild.Tick();
-    TickProfilerHistory(m_ctx);
+    m_profilerHistory->Tick(m_ctx);
     TickProfilerWidgets(m_ctx);
     BeginFrame();
 
@@ -1910,7 +1920,7 @@ void EditorApp::OnShutdown()
     m_standalonePlay.Shutdown();
     m_ctx.undoStack = &m_undoStack;
     m_playMode.Cancel();
-    ResetProfilerHistory();
+    m_profilerHistory->Reset();
     ResetProfilerWidgets(*m_profilerView);
     // 窓を閉じて中断されたシナリオも «不合格» のレポートを残し、ロックステップを解く。
     m_playtest.Cancel("エディターが終了した");

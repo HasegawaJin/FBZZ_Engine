@@ -10,6 +10,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Panels/FluidEditor/FluidEditorPanel.hpp>
+#include <Panels/FluidEditor/FluidEditorExtras.hpp>
 #include <Editor/Panels/Tools/SfxEditorPanel.hpp>
 #include <Editor/Project/EditorSettings.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
@@ -27,6 +28,7 @@ protected:
         Context().projectRoot = ProjectRoot().generic_string();
         Context().undoStack = &m_undo;
         Context().operators = &m_registry;
+        Context().fluidExtras = m_fluidExtras.get();
         AttachScene();
         editor::RegisterRenderOperators(m_registry);
         m_fluid.OnInit(Context());
@@ -57,6 +59,7 @@ protected:
     }
     editor::OperatorRegistry m_registry;
     editor::UndoStack m_undo;
+    std::shared_ptr<editor::fluideditor::FluidExtrasState> m_fluidExtras = editor::fluideditor::CreateFluidExtrasState(); ///< Fluid 補助 UI の状態。
     editor::FluidEditorPanel m_fluid;
     editor::SfxEditorPanel m_sfx;
 };

@@ -363,12 +363,6 @@ private:
     }
 };
 
-FluidGalleryState& FluidExtrasGallery()
-{
-    static FluidGalleryState state;
-    return state;
-}
-
 const char* FluidExtrasPresetDescription(asset::FluidPreset preset)
 {
     switch (preset) {
@@ -819,12 +813,6 @@ struct FluidPlaybackCaptureState {
     FluidPlaybackCaptureEntry* current = nullptr;
 };
 
-FluidPlaybackCaptureState& FluidExtrasCapture()
-{
-    static FluidPlaybackCaptureState state;
-    return state;
-}
-
 std::filesystem::file_time_type FluidExtrasCaptureStamp(const std::string& path)
 {
     std::error_code error;
@@ -883,12 +871,6 @@ struct FluidBakedLoadChannel {
     int steadyStartFrame = -1;
     std::vector<float> frameCoverage;
 };
-
-FluidBakedState& FluidExtrasBaked()
-{
-    static FluidBakedState state;
-    return state;
-}
 
 /// @brief Atlas の各コマの見える面積・輝度と、最後から最初への画素差を測る。
 void FluidExtrasAnalyzeLoop(const FluidExtrasImage& image, const asset::FlipbookGrid& grid,
@@ -1430,12 +1412,6 @@ struct FluidSaveAsState {
     std::string error;
 };
 
-FluidSaveAsState& FluidExtrasSaveAs()
-{
-    static FluidSaveAsState state;
-    return state;
-}
-
 /// @name 自動保存
 
 struct FluidAutoSaveState {
@@ -1445,12 +1421,6 @@ struct FluidAutoSaveState {
     /// @note 最後に Revision が動いてからの秒。
     float idle = 0.0f;
 };
-
-FluidAutoSaveState& FluidExtrasAutoSave()
-{
-    static FluidAutoSaveState state;
-    return state;
-}
 
 /// @name 部品の控え
 
@@ -1462,12 +1432,6 @@ struct FluidPartClipboardState {
     fluid::FluidRecipe holder;
     std::string label;
 };
-
-FluidPartClipboardState& FluidExtrasPartClipboard()
-{
-    static FluidPartClipboardState clipboard;
-    return clipboard;
-}
 
 /// @note list が指す vector 1 本だけを見る (3 種類に同じ処理を書かないため)。
 /// @note 別のリストへ渡すのには使えない — 呼び手が switch で型を突き合わせる必要がある。
@@ -1501,6 +1465,29 @@ std::string FluidExtrasStripNameCounter(const std::string& name)
 
 } // namespace
 
+/// @brief Fluid Editor の補助 UI が持つ状態の束。EditorApp が所有し EditorContext::fluidExtras へ渡す。
+/// @note パネルの生死と無関係に Playtest の撮影も使うため、パネルではなく Editor 全体の持ち物にする。
+struct FluidExtrasState {
+    FluidGalleryState gallery; ///< テンプレート一覧モーダルの状態。
+    FluidPlaybackCaptureState capture; ///< Playtest 用の再生撮影の GPU 状態。
+    FluidBakedState baked; ///< Baked タブが読んだ焼き結果。
+    FluidSaveAsState saveAs; ///< 名前を付けて保存モーダルの状態。
+    FluidAutoSaveState autoSave; ///< 自動保存の設定と経過。
+    FluidPartClipboardState partClipboard; ///< 部品の控え。FluidDocument を開き直しても残す。
+};
+
+std::shared_ptr<FluidExtrasState> CreateFluidExtrasState()
+{
+    return std::make_shared<FluidExtrasState>();
+}
+
+namespace {
+FluidExtrasState& FluidExtras(const EditorContext& ctx)
+{
+    return *ctx.fluidExtras;
+}
+} // namespace
+
 /// @name テンプレートの置き場
 
 bool IsFluidTemplatePath(const EditorContext& ctx, const std::string& absPath)
@@ -1515,9 +1502,9 @@ bool IsFluidTemplatePath(const EditorContext& ctx, const std::string& absPath)
 
 /// @name 名前を付けて保存
 
-void OpenFluidSaveAsModal(const std::string& sourcePath, const std::string& defaultDirectory)
+void OpenFluidSaveAsModal(EditorContext& ctx, const std::string& sourcePath, const std::string& defaultDirectory)
 {
-    FluidSaveAsState& saveAs = FluidExtrasSaveAs();
+    FluidSaveAsState& saveAs = FluidExtras(ctx).saveAs;
     saveAs.directory = defaultDirectory;
     saveAs.name = FluidExtrasUniqueName(
         util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(sourcePath).stem()), saveAs.directory);
@@ -1530,7 +1517,7 @@ void OpenFluidSaveAsModal(const std::string& sourcePath, const std::string& defa
 
 FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& document)
 {
-    FluidSaveAsState& saveAs = FluidExtrasSaveAs();
+    FluidSaveAsState& saveAs = FluidExtras(ctx).saveAs;
     if (saveAs.openRequest) {
         saveAs.openRequest = false;
         saveAs.active = true;
@@ -1594,14 +1581,14 @@ FluidSaveAsResult DrawFluidSaveAsModal(EditorContext& ctx, FluidDocument& docume
 
 /// @name テンプレート一覧
 
-void OpenFluidTemplateGallery()
+void OpenFluidTemplateGallery(EditorContext& ctx)
 {
-    FluidExtrasGallery().openRequest = true;
+    FluidExtras(ctx).gallery.openRequest = true;
 }
 
 std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defaultDirectory)
 {
-    FluidGalleryState& gallery = FluidExtrasGallery();
+    FluidGalleryState& gallery = FluidExtras(ctx).gallery;
     if (gallery.openRequest) {
         gallery.openRequest = false;
         FluidExtrasBuildEntries(ctx, gallery);
@@ -1668,7 +1655,7 @@ std::string DrawFluidTemplateGallery(EditorContext& ctx, const std::string& defa
 void SetFluidBakedResult(EditorContext& ctx, const std::string& fluidPath,
                          const std::string& sourceFluidPath)
 {
-    FluidBakedState& baked = FluidExtrasBaked();
+    FluidBakedState& baked = FluidExtras(ctx).baked;
     if (ctx.resources != nullptr) {
         baked.compare.Release(*ctx.resources);
     }
@@ -1702,14 +1689,14 @@ void SetFluidBakedResult(EditorContext& ctx, const std::string& fluidPath,
     baked.pendingLoad = true;
 }
 
-bool HasFluidBakedResult()
+bool HasFluidBakedResult(const EditorContext& ctx)
 {
-    return FluidExtrasBaked().has;
+    return FluidExtras(ctx).baked.has;
 }
 
 void DrawFluidBakedTab(EditorContext& ctx, State& state)
 {
-    FluidBakedState& baked = FluidExtrasBaked();
+    FluidBakedState& baked = FluidExtras(ctx).baked;
     if (!baked.has) {
         ImGui::TextDisabled("Bake this recipe to compare the result here.");
         ImGui::TextDisabled("The bake writes the atlas next to the .fluid; this tab reads it back.");
@@ -1881,14 +1868,14 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
 
 void ShutdownFluidBakedTab(EditorContext& ctx)
 {
-    FluidBakedState& baked = FluidExtrasBaked();
+    FluidBakedState& baked = FluidExtras(ctx).baked;
     if (ctx.resources != nullptr) {
         baked.compare.Release(*ctx.resources);
     }
     baked.loaded = false;
     baked.pendingLoad = baked.has;
     // 一覧のサムネイルもここで返す。GPU 資源を持つのはこの 2 つだけで、返す口は他に無い。
-    FluidExtrasCloseGallery(ctx, FluidExtrasGallery());
+    FluidExtrasCloseGallery(ctx, FluidExtras(ctx).gallery);
 }
 
 bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPath,
@@ -1898,7 +1885,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
         error = "Fluid 再生画面用の renderer がありません";
         return false;
     }
-    FluidPlaybackCaptureState& capture = FluidExtrasCapture();
+    FluidPlaybackCaptureState& capture = FluidExtras(ctx).capture;
     capture.current = nullptr;
     for (const auto& cached : capture.entries) {
         if (cached->fluidPath == fluidPath && cached->volume == volume
@@ -2009,7 +1996,7 @@ bool PrepareFluidPlaybackCapture(EditorContext& ctx, const std::string& fluidPat
 
 void RenderFluidPlaybackCapture(EditorContext& ctx)
 {
-    FluidPlaybackCaptureState& capture = FluidExtrasCapture();
+    FluidPlaybackCaptureState& capture = FluidExtras(ctx).capture;
     FluidPlaybackCaptureEntry* entry = capture.current;
     if (entry == nullptr || ctx.renderer == nullptr || ctx.resources == nullptr) {
         return;
@@ -2028,7 +2015,7 @@ void RenderFluidPlaybackCapture(EditorContext& ctx)
 
 bool CaptureFluidPlayback(EditorContext& ctx, std::vector<std::uint8_t>& png)
 {
-    FluidPlaybackCaptureState& capture = FluidExtrasCapture();
+    FluidPlaybackCaptureState& capture = FluidExtras(ctx).capture;
     const FluidPlaybackCaptureEntry* entry = capture.current;
     if (entry == nullptr || entry->uploadPending || ctx.renderer == nullptr || ctx.resources == nullptr) {
         return false;
@@ -2041,7 +2028,7 @@ bool CaptureFluidPlayback(EditorContext& ctx, std::vector<std::uint8_t>& png)
 
 void ShutdownFluidPlaybackCapture(EditorContext& ctx)
 {
-    FluidPlaybackCaptureState& capture = FluidExtrasCapture();
+    FluidPlaybackCaptureState& capture = FluidExtras(ctx).capture;
     capture.current = nullptr;
     if (ctx.resources != nullptr)
         for (auto& entry : capture.entries) {
@@ -2054,7 +2041,7 @@ void ShutdownFluidPlaybackCapture(EditorContext& ctx)
 
 bool TickFluidAutoSave(EditorContext& ctx, FluidDocument& document)
 {
-    FluidAutoSaveState& autoSave = FluidExtrasAutoSave();
+    FluidAutoSaveState& autoSave = FluidExtras(ctx).autoSave;
     if (!document.IsOpen()) {
         autoSave.hasRevision = false;
         autoSave.idle = 0.0f;
@@ -2099,12 +2086,12 @@ bool TickFluidAutoSave(EditorContext& ctx, FluidDocument& document)
 bool FluidAutoSaveEnabled(const EditorContext& ctx)
 {
     (void)ctx;
-    return FluidExtrasAutoSave().enabled;
+    return FluidExtras(ctx).autoSave.enabled;
 }
 
 void SetFluidAutoSaveEnabled(EditorContext& ctx, bool enabled)
 {
-    FluidAutoSaveState& autoSave = FluidExtrasAutoSave();
+    FluidAutoSaveState& autoSave = FluidExtras(ctx).autoSave;
     if (autoSave.enabled == enabled) {
         return;
     }
@@ -2117,7 +2104,7 @@ void SetFluidAutoSaveEnabled(EditorContext& ctx, bool enabled)
 
 /// @name 部品の控え
 
-void SetFluidPartClipboard(const fluid::FluidRecipe& recipe, FluidSelectionKind list, int index)
+void SetFluidPartClipboard(EditorContext& ctx, const fluid::FluidRecipe& recipe, FluidSelectionKind list, int index)
 {
     if (index < 0) {
         return;
@@ -2149,17 +2136,17 @@ void SetFluidPartClipboard(const fluid::FluidRecipe& recipe, FluidSelectionKind 
     next.kind = list;
     // 表示名は «控えた時点» のものを持つ。元の .fluid を閉じた後でもメニューに何が入っているか出す。
     next.label = fluidui::PartDisplayName(recipe, list, index);
-    FluidExtrasPartClipboard() = std::move(next);
+    FluidExtras(ctx).partClipboard = std::move(next);
 }
 
-bool HasFluidPartClipboard()
+bool HasFluidPartClipboard(const EditorContext& ctx)
 {
-    return FluidPartClipboardMatches(FluidExtrasPartClipboard().kind);
+    return FluidPartClipboardMatches(ctx, FluidExtras(ctx).partClipboard.kind);
 }
 
-bool FluidPartClipboardMatches(FluidSelectionKind list)
+bool FluidPartClipboardMatches(const EditorContext& ctx, FluidSelectionKind list)
 {
-    const FluidPartClipboardState& clipboard = FluidExtrasPartClipboard();
+    const FluidPartClipboardState& clipboard = FluidExtras(ctx).partClipboard;
     if (clipboard.kind == FluidSelectionKind::None || clipboard.kind != list) {
         return false;
     }
@@ -2168,22 +2155,22 @@ bool FluidPartClipboardMatches(FluidSelectionKind list)
     return count > 0;
 }
 
-FluidSelectionKind FluidPartClipboardKind()
+FluidSelectionKind FluidPartClipboardKind(const EditorContext& ctx)
 {
-    return HasFluidPartClipboard() ? FluidExtrasPartClipboard().kind : FluidSelectionKind::None;
+    return HasFluidPartClipboard(ctx) ? FluidExtras(ctx).partClipboard.kind : FluidSelectionKind::None;
 }
 
-std::string FluidPartClipboardLabel()
+std::string FluidPartClipboardLabel(const EditorContext& ctx)
 {
-    return HasFluidPartClipboard() ? FluidExtrasPartClipboard().label : std::string{};
+    return HasFluidPartClipboard(ctx) ? FluidExtras(ctx).partClipboard.label : std::string{};
 }
 
-bool PasteFluidPartClipboard(fluid::FluidRecipe& recipe, FluidSelectionKind list, int at)
+bool PasteFluidPartClipboard(EditorContext& ctx, fluid::FluidRecipe& recipe, FluidSelectionKind list, int at)
 {
-    if (!FluidPartClipboardMatches(list)) {
+    if (!FluidPartClipboardMatches(ctx, list)) {
         return false;
     }
-    const FluidPartClipboardState& clipboard = FluidExtrasPartClipboard();
+    const FluidPartClipboardState& clipboard = FluidExtras(ctx).partClipboard;
 
     int count = 0;
     FluidExtrasVisitPartVector(recipe, list,

@@ -5,6 +5,7 @@
 #pragma once
 #include <ApplicationFrameElapsedObserver.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -69,12 +70,11 @@ private:
     uint64_t m_lastSerial = 0, m_lastOrdinal = 0;
     bool m_hasFrame = false;
 };
-PassiveFrameElapsedCapture& GetPassiveFrameElapsedCapture();
-bool StartPassiveFrameElapsedCapture(EditorContext& ctx, std::string label, size_t warmup, size_t samples,
-    PassiveFrameElapsedConditions conditions = {});
-bool CancelPassiveFrameElapsedCapture();
-bool SetPassiveFrameElapsedReference();
-const PassiveFrameElapsedReport* GetPassiveFrameElapsedReference();
+/// @brief ProfilerHistoryStore が持つ passive 採取と基準 report。
+struct PassiveFrameElapsedState {
+    PassiveFrameElapsedCapture capture;
+    std::optional<PassiveFrameElapsedReport> reference;
+};
 /// @note Strongly typed passive reports cannot be substituted for a legacy native benchmark report.
 [[nodiscard]] bool IsPassiveFrameElapsedEligible(const PassiveFrameElapsedReport& report);
 [[nodiscard]] bool ArePassiveFrameElapsedComparable(const PassiveFrameElapsedReport& reference,

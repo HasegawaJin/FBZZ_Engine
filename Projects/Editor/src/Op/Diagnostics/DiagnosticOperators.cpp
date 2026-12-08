@@ -67,7 +67,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
         p.name = "recording";
         p.type = OpParamType::Bool;
         op.params.push_back(p);
-        op.exec = [](OpContext&, const OpArgs& args) { SetMemoryHistoryRecording(args.GetBool("recording")); return OpResult::Ok(); };
+        op.exec = [](OpContext& context, const OpArgs& args) { context.ctx.profilerHistory->SetMemoryRecording(args.GetBool("recording")); return OpResult::Ok(); };
         registry.Register(std::move(op));
     }
     for (const bool baseline : {false, true}) {
@@ -154,7 +154,7 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                     return OpResult::Err("BAD_ARG", "session/serialの組を指定してください。");
                 }
                 bool found = false;
-                for (const auto& frame : GetPerformanceHistory().frames) if (frame->captureSessionId == session && frame->applicationFrameSerial == serial) { text = frame->rendering.planDescription; found = true; break; }
+                for (const auto& frame : context.ctx.profilerHistory->Performance().frames) if (frame->captureSessionId == session && frame->applicationFrameSerial == serial) { text = frame->rendering.planDescription; found = true; break; }
                 if (!found) {
                     return OpResult::Err("FRAME_NOT_FOUND", "保持されたフレームがありません。");
                 }

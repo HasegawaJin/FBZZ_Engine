@@ -598,9 +598,9 @@ void ClearDisplayRows(ProfilerViewState& st)
     st.renderHistory.selectedPassLabel.clear();
 }
 
-void SyncDisplayRows(ProfilerViewState& st)
+void SyncDisplayRows(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
-    const auto& history = GetPerformanceHistory();
+    const auto& history = store.Performance();
     if (!history.selected) { if (!st.cpuRows.Rows().empty() || !st.gpuRows.Rows().empty()) ClearDisplayRows(st); return; }
     const bool modeChanged = st.displayFrozen != history.frozen;
     if (st.displaySource.lock() == history.selected && !modeChanged) {
@@ -917,9 +917,9 @@ struct AnalysisProfSort {
     bool            descending = true;
 };
 
-void SyncPerformanceView(ProfilerViewState& st)
+void SyncPerformanceView(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
-    const auto& history = GetPerformanceHistory();
+    const auto& history = store.Performance();
     if (!history.selected || st.treeSource.lock() != history.selected) {
         st.profTree = {};
         if (history.selected) {
@@ -949,12 +949,12 @@ void SyncPerformanceView(ProfilerViewState& st)
     if (changed) {
         detail::UpdateAnalysisProfStats(st.profHistory);
     }
-    SyncDisplayRows(st);
+    SyncDisplayRows(st, store);
 }
 
-void SyncMemoryView(ProfilerViewState& st)
+void SyncMemoryView(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
-    ProjectSelectedHistory(GetMemoryHistory(), st.memHistory.cursor, MemoryHistoryState::kMaxFrames,
+    ProjectSelectedHistory(store.Memory(), st.memHistory.cursor, MemoryHistoryState::kMaxFrames,
         [&](const MemoryProfileSnapshot& frame) {
             for (const auto& tag : frame.tags) {
                 auto& values = st.memHistory.tagUsedMB[tag.name];
@@ -1009,9 +1009,9 @@ bool MakeRoomForGpuHistory(ProfilerViewState& st, size_t incomingBytes, size_t& 
     return true;
 }
 
-void SyncRenderingView(ProfilerViewState& st)
+void SyncRenderingView(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
-    ProjectSelectedHistory(GetPerformanceHistory(), st.renderHistory.cursor, RenderingHistoryState::kMaxFrames,
+    ProjectSelectedHistory(store.Performance(), st.renderHistory.cursor, RenderingHistoryState::kMaxFrames,
         [&](const PerformanceCapture& frame) {
             // 最大系列数を先に予約し、sample 挿入時の bucket 再確保による一時増幅を避ける。
             if (st.renderHistory.passGpuMs.bucket_count() < MAX_GPU_SERIES) {
@@ -1102,9 +1102,9 @@ void SyncRenderingView(ProfilerViewState& st)
         });
 }
 
-void DrawSelectedFrameTime(ProfilerViewState& st, float targetMs, float height)
+void DrawSelectedFrameTime(ProfilerViewState& st, ProfilerHistoryStore& store, float targetMs, float height)
 {
-    const auto& selected = GetPerformanceHistory().selected;
+    const auto& selected = store.Performance().selected;
     if (!selected) {
         ImGui::TextDisabled("No completed Performance capture.");
         return;
@@ -1963,12 +1963,13 @@ void DrawLeakDiff(ProfilerViewState& st, EditorContext& ctx)
 void DrawPerformanceCpu(EditorContext& ctx)
 {
     ProfilerViewState& st = *ctx.profilerView;
+    ProfilerHistoryStore& store = *ctx.profilerHistory;
     const ImGuiStyle& style = ImGui::GetStyle();
     const float       sp    = style.ItemSpacing.x;
     const float       fontH = ImGui::GetFontSize();
     const auto btnW = [&](const char* s) { return ImGui::CalcTextSize(s, nullptr, true).x + style.FramePadding.x * 2.0f; };
 
-    auto& performanceHistory = GetPerformanceHistory();
+    auto& performanceHistory = store.Performance();
     bool enabled = profiler::Profiler::IsEnabled();
     if (ImGui::Checkbox("Record", &enabled)) {
         OpArgs args;
@@ -2012,7 +2013,7 @@ void DrawPerformanceCpu(EditorContext& ctx)
         ImGui::DragFloat("##spikeThreshold", &st.profilerDisplay.spikeThresholdMs, 0.5f, 1.0f, 1000.0f, "%.1f ms");
         st.profilerDisplay.spikeThresholdMs = (std::max)(1.0f, st.profilerDisplay.spikeThresholdMs);
         if (ImGui::Button("Clear history")) {
-            ClearPerformanceHistory();
+            store.ClearPerformance();
             st.profTree = {};
             st.profHistory = {};
             st.renderHistory = {};
@@ -2034,8 +2035,8 @@ void DrawPerformanceCpu(EditorContext& ctx)
             performanceHistory.frozen = true;
         }
     }
-    SyncPerformanceView(st);
-    SyncRenderingView(st);
+    SyncPerformanceView(st, store);
+    SyncRenderingView(st, store);
     ImGui::BeginChild("##cpuCaptureSummary", {0.0f, fontH * 15.0f});
     ImGui::TextDisabled("Live values; sort refresh 100 ms. Missing rows retained for 120 application frames.");
     if (!enabled) {
@@ -2172,16 +2173,17 @@ void DrawPerformanceCpu(EditorContext& ctx)
 void DrawMemoryDebug(EditorContext& ctx)
 {
     ProfilerViewState& st = *ctx.profilerView;
+    ProfilerHistoryStore& store = *ctx.profilerHistory;
     if (ctx.memorySystem == nullptr || !ctx.memorySystem->IsInitialized()) {
         ImGui::TextDisabled("MemorySystem is not initialized.");
         return;
     }
 
     const core::MemoryTracker& tracker = ctx.memorySystem->GetTracker();
-    auto& memoryHistory = GetMemoryHistory();
-    bool recording = IsMemoryHistoryRecording();
+    auto& memoryHistory = store.Memory();
+    bool recording = store.IsMemoryRecording();
     if (ImGui::Checkbox("Record history", &recording)) {
-        SetMemoryHistoryRecording(recording);
+        store.SetMemoryRecording(recording);
     }
     ImGui::SameLine();
     if (ImGui::Checkbox("Freeze", &memoryHistory.frozen) && !memoryHistory.frozen && !memoryHistory.frames.empty()) {
@@ -2194,7 +2196,7 @@ void DrawMemoryDebug(EditorContext& ctx)
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
-        ClearMemoryHistory();
+        store.ClearMemory();
         st.memHistory = {};
         return;
     }
@@ -2210,7 +2212,7 @@ void DrawMemoryDebug(EditorContext& ctx)
             memoryHistory.frozen = true;
         }
     }
-    SyncMemoryView(st);
+    SyncMemoryView(st, store);
     if (memoryHistory.budgetBlocked) {
         ImGui::TextDisabled("History paused: retained snapshot budget reached.");
     }
@@ -2849,7 +2851,8 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
 void DrawPerformanceRendering(EditorContext& ctx)
 {
     ProfilerViewState& st = *ctx.profilerView;
-    auto& history = GetPerformanceHistory();
+    ProfilerHistoryStore& store = *ctx.profilerHistory;
+    auto& history = store.Performance();
     bool recording = profiler::Profiler::IsEnabled();
     if (ImGui::Checkbox("Record", &recording)) {
         OpArgs args;
@@ -2867,7 +2870,7 @@ void DrawPerformanceRendering(EditorContext& ctx)
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
-        ClearPerformanceHistory();
+        store.ClearPerformance();
         st.profTree = {};
         st.profHistory = {};
         st.renderHistory = {};
@@ -2884,8 +2887,8 @@ void DrawPerformanceRendering(EditorContext& ctx)
             history.frozen = true;
         }
     }
-    SyncPerformanceView(st);
-    SyncRenderingView(st);
+    SyncPerformanceView(st, store);
+    SyncRenderingView(st, store);
     if (history.budgetBlocked) {
         ImGui::TextDisabled("History paused: retained snapshot budget reached.");
     }
@@ -2901,7 +2904,7 @@ void DrawPerformanceRendering(EditorContext& ctx)
     ImGui::Text("Session %llu / application frame %llu", static_cast<unsigned long long>(selected->captureSessionId),
         static_cast<unsigned long long>(selected->applicationFrameSerial));
     ImGui::TextDisabled("CPU budget %.1f ms (%d fps)", targetMs, targetFps);
-    DrawSelectedFrameTime(st, targetMs, fontH * 3.0f);
+    DrawSelectedFrameTime(st, store, targetMs, fontH * 3.0f);
     ImGui::Spacing();
 
     if (snap.width != 0 && snap.height != 0) {
@@ -2965,7 +2968,8 @@ void DrawPerformanceRendering(EditorContext& ctx)
 void TickProfilerWidgets(EditorContext& ctx)
 {
     ProfilerViewState& st = *ctx.profilerView;
-    auto& history = GetPerformanceHistory();
+    ProfilerHistoryStore& store = *ctx.profilerHistory;
+    auto& history = store.Performance();
     for (const auto& frame : history.frames) {
         if (frame->captureSessionId < st.profilerDisplay.lastObservedSession ||
             (frame->captureSessionId == st.profilerDisplay.lastObservedSession && frame->applicationFrameSerial <= st.profilerDisplay.lastObservedSerial)) {
@@ -2978,9 +2982,9 @@ void TickProfilerWidgets(EditorContext& ctx)
             history.spike = frame;
         }
     }
-    SyncPerformanceView(st);
-    SyncMemoryView(st);
-    SyncRenderingView(st);
+    SyncPerformanceView(st, store);
+    SyncMemoryView(st, store);
+    SyncRenderingView(st, store);
 }
 
 void RegisterProfilerViewOperators(OperatorRegistry& registry)

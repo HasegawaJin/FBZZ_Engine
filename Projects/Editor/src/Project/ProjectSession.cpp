@@ -241,7 +241,9 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     m_hooks.standalonePlay->Shutdown();
     scene::ScriptProfiler::AdvanceRuntimeEpoch();
     scene::ScriptProfiler::SetExecutionMode(false);
-    ResetProfilerHistory();
+    if (ctx.profilerHistory) {
+        ctx.profilerHistory->Reset();
+    }
     if (ctx.profilerView) {
         ResetProfilerWidgets(*ctx.profilerView);
     }

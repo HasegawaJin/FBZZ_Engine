@@ -14,7 +14,9 @@
 #include <Editor/Fluid/Authoring/FluidDocument.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 
+#include <Editor/EditorContext.hpp>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -27,6 +29,13 @@ namespace {
 
 using editor::FluidDocument;
 using editor::FluidSelectionKind;
+
+/// @brief 部品の控えを持つ EditorContext。テストごとに空の控えから始める。
+struct ClipboardContext {
+    std::shared_ptr<fluidpanel::FluidExtrasState> extras = fluidpanel::CreateFluidExtrasState(); ///< 控えの持ち主。
+    editor::EditorContext ctx; ///< extras だけを繋いだ文脈。
+    ClipboardContext() { ctx.fluidExtras = extras.get(); }
+};
 
 fluid::FluidRecipe RecipeWithNamedSources(const std::vector<std::string>& names)
 {
@@ -67,17 +76,19 @@ TEST(FluidPartClipboardTest, UniqueNameAddsSerialWithinTheSameList)
 /// @brief Paste carries the part into another recipe.
 TEST(FluidPartClipboardTest, PasteCarriesThePartIntoAnotherRecipe)
 {
+    ClipboardContext holder;
+    editor::EditorContext& ctx = holder.ctx;
     const fluid::FluidRecipe from = RecipeWithNamedSources({ "Bystander", "Vortex" });
-    fluidpanel::SetFluidPartClipboard(from, FluidSelectionKind::Source, 1);
+    fluidpanel::SetFluidPartClipboard(ctx, from, FluidSelectionKind::Source, 1);
 
-    EXPECT_TRUE(fluidpanel::HasFluidPartClipboard());
-    EXPECT_TRUE(fluidpanel::FluidPartClipboardMatches(FluidSelectionKind::Source));
-    EXPECT_EQ(fluidpanel::FluidPartClipboardKind(), FluidSelectionKind::Source);
-    EXPECT_FALSE(fluidpanel::FluidPartClipboardLabel().empty());
+    EXPECT_TRUE(fluidpanel::HasFluidPartClipboard(ctx));
+    EXPECT_TRUE(fluidpanel::FluidPartClipboardMatches(ctx, FluidSelectionKind::Source));
+    EXPECT_EQ(fluidpanel::FluidPartClipboardKind(ctx), FluidSelectionKind::Source);
+    EXPECT_FALSE(fluidpanel::FluidPartClipboardLabel(ctx).empty());
 
     // 別の .fluid を開いたのと同じこと — 控えは元のレシピを参照しない。
     fluid::FluidRecipe into = RecipeWithNamedSources({ "Vortex" });
-    ASSERT_TRUE(fluidpanel::PasteFluidPartClipboard(into, FluidSelectionKind::Source, 1));
+    ASSERT_TRUE(fluidpanel::PasteFluidPartClipboard(ctx, into, FluidSelectionKind::Source, 1));
 
     ASSERT_EQ(into.sources.size(), 2u);
     EXPECT_FLOAT_EQ(into.sources[1].startTime, 1.0f);
@@ -86,7 +97,7 @@ TEST(FluidPartClipboardTest, PasteCarriesThePartIntoAnotherRecipe)
     EXPECT_EQ(into.sources[0].name, "Vortex");
 
     // 範囲外の位置は末尾へ寄せる。
-    ASSERT_TRUE(fluidpanel::PasteFluidPartClipboard(into, FluidSelectionKind::Source, 99));
+    ASSERT_TRUE(fluidpanel::PasteFluidPartClipboard(ctx, into, FluidSelectionKind::Source, 99));
     ASSERT_EQ(into.sources.size(), 3u);
     EXPECT_EQ(into.sources[2].name, "Vortex (2)");
 }
@@ -94,18 +105,20 @@ TEST(FluidPartClipboardTest, PasteCarriesThePartIntoAnotherRecipe)
 /// @brief Paste rejects other kinds and full lists.
 TEST(FluidPartClipboardTest, PasteRejectsOtherKindsAndFullLists)
 {
+    ClipboardContext holder;
+    editor::EditorContext& ctx = holder.ctx;
     const fluid::FluidRecipe from = RecipeWithNamedSources({ "Vortex" });
-    fluidpanel::SetFluidPartClipboard(from, FluidSelectionKind::Source, 0);
+    fluidpanel::SetFluidPartClipboard(ctx, from, FluidSelectionKind::Source, 0);
 
     fluid::FluidRecipe into = RecipeWithNamedSources({});
-    EXPECT_FALSE(fluidpanel::FluidPartClipboardMatches(FluidSelectionKind::Force));
-    EXPECT_FALSE(fluidpanel::PasteFluidPartClipboard(into, FluidSelectionKind::Force, 0));
-    EXPECT_FALSE(fluidpanel::PasteFluidPartClipboard(into, FluidSelectionKind::Collider, 0));
+    EXPECT_FALSE(fluidpanel::FluidPartClipboardMatches(ctx, FluidSelectionKind::Force));
+    EXPECT_FALSE(fluidpanel::PasteFluidPartClipboard(ctx, into, FluidSelectionKind::Force, 0));
+    EXPECT_FALSE(fluidpanel::PasteFluidPartClipboard(ctx, into, FluidSelectionKind::Collider, 0));
     EXPECT_TRUE(into.forces.empty());
     EXPECT_TRUE(into.colliders.empty());
 
     into.sources.resize(static_cast<std::size_t>(fluid::kMaxFluidSources));
-    EXPECT_FALSE(fluidpanel::PasteFluidPartClipboard(into, FluidSelectionKind::Source, 0));
+    EXPECT_FALSE(fluidpanel::PasteFluidPartClipboard(ctx, into, FluidSelectionKind::Source, 0));
     EXPECT_EQ(into.sources.size(), static_cast<std::size_t>(fluid::kMaxFluidSources));
 }
 

@@ -92,14 +92,13 @@ struct AtlasPreview {
     int           height       = 0;
 };
 
-/// @note Inspector が同時に開く .mat は 1 つなので、直近の 1 枚だけ覚えれば足りる。
-/// @note パス解決とハンドル引きを毎フレームやり直すと Inspector を開いているだけでファイル探索が走り続けるため、読めなかったことも覚え失敗の再試行を繰り返さない。
-AtlasPreview s_atlasPreview;
-
-/// @brief s_atlasPreview の持ち主。覚えた内容は ResourceManager のキャッシュを借りた ID なので、リセットでは忘れて読み直す。
-/// @note s_atlasPreview より後に宣言し、先に破棄して登録を外す。
+/// @brief 覚えた Atlas 画像の持ち主。覚えた内容は ResourceManager のキャッシュを借りた ID なので、リセットでは忘れて読み直す。
+/// @note 覚える対象 (AtlasPreview) より後に宣言し、先に破棄して登録を外す。
 class AtlasPreviewOwner final : private renderer::IGpuResourceOwner {
 public:
+    /// @param[in,out] preview 覚えた内容の置き場。この持ち主より長く生きる。
+    explicit AtlasPreviewOwner(AtlasPreview& preview) : m_preview(preview) {}
+
     ~AtlasPreviewOwner() { m_binding.Unbind(); }
 
     /// @brief この Manager の持ち主として登録する。別の Manager から移ったときは覚えた内容を捨てる。
@@ -109,7 +108,7 @@ public:
         if (m_binding.IsBoundTo(resources.GetInstanceId())) {
             return;
         }
-        s_atlasPreview = {};
+        m_preview = {};
         m_binding.Bind(resources, *this);
     }
 
@@ -121,21 +120,21 @@ private:
 
     void ReleaseResources(renderer::ResourceManager&) override
     {
-        s_atlasPreview = {};
+        m_preview = {};
     }
 
+    AtlasPreview& m_preview; ///< 覚えた内容の置き場。
     renderer::ResourceOwnerBinding m_binding; ///< 登録先の Manager との結び付き。
 };
 
-AtlasPreviewOwner s_atlasPreviewOwner;
-
 /// @note 生成ツールは同じパスへ上書きすることがある。寸法が変わるので覚えた値を捨てる。
-void InvalidateAtlasPreview()
+void InvalidateAtlasPreview(AtlasPreview& preview)
 {
-    s_atlasPreview = {};
+    preview = {};
 }
 
-const AtlasPreview& ResolveAtlasPreview(const std::string& reference,
+const AtlasPreview& ResolveAtlasPreview(AtlasPreview& cache, AtlasPreviewOwner& owner,
+                                        const std::string& reference,
                                         renderer::ResourceManager* resources,
                                         renderer::IImGuiRenderer* imguiRenderer)
 {
@@ -144,23 +143,23 @@ const AtlasPreview& ResolveAtlasPreview(const std::string& reference,
         return kNone;
     }
     // デバイスリセット後は過去のテクスチャ ID が全て無効になる。持ち主の ReleaseResources が覚えた内容を捨てる。
-    s_atlasPreviewOwner.Bind(*resources);
-    if (s_atlasPreview.reference == reference) {
-        return s_atlasPreview;
+    owner.Bind(*resources);
+    if (cache.reference == reference) {
+        return cache;
     }
 
-    s_atlasPreview           = {};
-    s_atlasPreview.reference = reference;
+    cache           = {};
+    cache.reference = reference;
     const auto handle = resources->Textures().Load(asset::AssetManager::ResolveAssetPath(reference));
     if (!handle.IsValid()) {
-        return s_atlasPreview;
+        return cache;
     }
-    s_atlasPreview.textureId = imguiRenderer->GetImTextureID(handle, *resources);
+    cache.textureId = imguiRenderer->GetImTextureID(handle, *resources);
     if (const renderer::ITexture* texture = resources->Get(handle)) {
-        s_atlasPreview.width  = static_cast<int>(texture->GetWidth());
-        s_atlasPreview.height = static_cast<int>(texture->GetHeight());
+        cache.width  = static_cast<int>(texture->GetWidth());
+        cache.height = static_cast<int>(texture->GetHeight());
     }
-    return s_atlasPreview;
+    return cache;
 }
 
 /// @name 描画の小道具
@@ -286,12 +285,28 @@ struct ProceduralState {
     bool        statusIsError = false;
 };
 
-PreviewState      s_preview;
-GridDetectState   s_gridDetect;
-SequenceBakeState s_sequenceBake;
-ProceduralState   s_procedural;
-std::string       s_motionVectorStatus;
-bool              s_motionVectorStatusIsError = false;
+} // namespace
+
+/// @brief Flipbook Inspector が持つ UI 状態の束。EditorApp が所有し EditorContext::flipbookInspector へ渡す。
+struct FlipbookInspectorState {
+    PreviewState      preview; ///< 再生プレビューの時間とシード。
+    GridDetectState   gridDetect; ///< コマ割り自動検出の結果。
+    SequenceBakeState sequenceBake; ///< 連番画像の Atlas 化の入力と結果。
+    ProceduralState   procedural; ///< 手続き生成の入力と結果。
+    std::string       motionVectorStatus; ///< Motion Vector 生成の結果文。
+    bool              motionVectorStatusIsError = false; ///< motionVectorStatus が失敗か。
+    /// @note Inspector が同時に開く .mat は 1 つなので、直近の 1 枚だけ覚えれば足りる。
+    /// @note パス解決とハンドル引きを毎フレームやり直すと Inspector を開いているだけでファイル探索が走り続けるため、読めなかったことも覚え失敗の再試行を繰り返さない。
+    AtlasPreview      atlasPreview;
+    AtlasPreviewOwner atlasPreviewOwner{atlasPreview}; ///< atlasPreview の持ち主。atlasPreview より後ろに置き、先に破棄して登録を外す。
+};
+
+std::shared_ptr<FlipbookInspectorState> CreateFlipbookInspectorState()
+{
+    return std::make_shared<FlipbookInspectorState>();
+}
+
+namespace {
 
 /// @name 概要
 
@@ -523,38 +538,38 @@ void DrawFramePreview(const AtlasPreview& atlas, const asset::FlipbookFrameRange
     drawList->AddRect(origin, end, ImGui::GetColorU32(ImGuiCol_Border));
 }
 
-void DrawPreviewControls(const asset::FlipbookFrameSample& live)
+void DrawPreviewControls(PreviewState& preview, const asset::FlipbookFrameSample& live)
 {
     ImGui::BeginGroup();
-    if (ImGui::SmallButton(s_preview.playing ? "Pause" : "Play")) {
-        s_preview.playing = !s_preview.playing;
+    if (ImGui::SmallButton(preview.playing ? "Pause" : "Play")) {
+        preview.playing = !preview.playing;
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Restart")) {
-        s_preview.time = 0.0f;
+        preview.time = 0.0f;
     }
 
     const float width    = ImGui::GetFontSize() * 9.0f;
-    const float lifetime = (std::max)(s_preview.lifetime, 0.05f);
-    const float cycleStart = std::floor(s_preview.time / lifetime) * lifetime;
-    float age = s_preview.time - cycleStart;
+    const float lifetime = (std::max)(preview.lifetime, 0.05f);
+    const float cycleStart = std::floor(preview.time / lifetime) * lifetime;
+    float age = preview.time - cycleStart;
     ImGui::SetNextItemWidth(width);
     if (ImGui::SliderFloat("##scrub", &age, 0.0f, lifetime, "Age %.2fs")) {
-        s_preview.playing = false;
-        s_preview.time    = cycleStart + age;
+        preview.playing = false;
+        preview.time    = cycleStart + age;
     }
     ImGui::SetNextItemWidth(width);
-    property::DragFloat("Lifetime##preview", &s_preview.lifetime, 0.01f, 0.05f, 30.0f, "%.2fs");
+    property::DragFloat("Lifetime##preview", &preview.lifetime, 0.01f, 0.05f, 30.0f, "%.2fs");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("プレビュー専用の寿命です。実際の寿命は ParticleEmitter の Lifetime が決めます。\n"
                           "Lifetime モードでは、この長さで再生範囲を 1 回流します。");
-    property::Checkbox("Lock Seed", &s_preview.lockSeed);
+    property::Checkbox("Lock Seed", &preview.lockSeed);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("外すと周回ごとに別の粒子として乱数を引き直します。\n"
                           "Random Row / Random Start / Random のばらけ方を確認するときは外したままにします。");
-    if (s_preview.lockSeed) {
+    if (preview.lockSeed) {
         ImGui::SetNextItemWidth(width);
-        property::SliderFloat("Seed##preview", &s_preview.seed, 0.0f, 1.0f, "%.2f");
+        property::SliderFloat("Seed##preview", &preview.seed, 0.0f, 1.0f, "%.2f");
     }
     if (live.blend > 0.0f) {
         ImGui::Text("Frame %d > %d  (%.0f%%)", live.frame, live.nextFrame, live.blend * 100.0f);
@@ -733,10 +748,10 @@ std::string SequenceAtlasOutputPath(const std::string& firstFrameDiskPath)
     return util::FileSystem::PathToUtf8(first.parent_path() / util::FileSystem::PathFromUtf8(prefix + "_Atlas.png"));
 }
 
-bool DrawSequenceBaker(asset::MaterialAssetAuthoring& material, const std::string& projectRoot)
+bool DrawSequenceBaker(FlipbookInspectorState& st, asset::MaterialAssetAuthoring& material, const std::string& projectRoot)
 {
     bool changed = false;
-    SequenceBakeState& state = s_sequenceBake;
+    SequenceBakeState& state = st.sequenceBake;
     ParticleFlipbookSettings& flipbook = material.particle.flipbook;
 
     property::AssetPathField("First Frame", state.firstFrame, widgets::kTextureAssetFilter, projectRoot);
@@ -786,7 +801,7 @@ bool DrawSequenceBaker(asset::MaterialAssetAuthoring& material, const std::strin
             flipbook.spriteStartFrame = 0;
             flipbook.spriteEndFrame   = 0;
             flipbook.spriteRandomRow  = false;
-            InvalidateAtlasPreview();
+            InvalidateAtlasPreview(st.atlasPreview);
             changed = true;
         }
     }
@@ -797,10 +812,10 @@ bool DrawSequenceBaker(asset::MaterialAssetAuthoring& material, const std::strin
 
 /// @name 手続き生成
 
-bool DrawProceduralGenerator(asset::MaterialAssetAuthoring& material, const std::string& projectRoot)
+bool DrawProceduralGenerator(FlipbookInspectorState& st, asset::MaterialAssetAuthoring& material, const std::string& projectRoot)
 {
     bool changed = false;
-    ProceduralState& procedural = s_procedural;
+    ProceduralState& procedural = st.procedural;
     auto& particle = material.particle;
     ParticleFlipbookSettings& flipbook = particle.flipbook;
 
@@ -882,7 +897,7 @@ bool DrawProceduralGenerator(asset::MaterialAssetAuthoring& material, const std:
                     }
                 }
             }
-            InvalidateAtlasPreview();
+            InvalidateAtlasPreview(st.atlasPreview);
             changed = true;
         }
     }
@@ -892,7 +907,7 @@ bool DrawProceduralGenerator(asset::MaterialAssetAuthoring& material, const std:
 
 /// @name Motion Vector
 
-bool DrawMotionVectorSection(asset::MaterialAssetAuthoring& material, const std::string& projectRoot)
+bool DrawMotionVectorSection(FlipbookInspectorState& st, asset::MaterialAssetAuthoring& material, const std::string& projectRoot)
 {
     bool changed = false;
     ParticleFlipbookSettings& flipbook = material.particle.flipbook;
@@ -925,8 +940,8 @@ bool DrawMotionVectorSection(asset::MaterialAssetAuthoring& material, const std:
             || flipbook.spriteRandomStartFrame;
         mvSettings.rowSequences = flipbook.spriteRandomRow;
         const auto result = asset::GenerateFlipbookMotionVectors(atlasPath, mvSettings);
-        s_motionVectorStatus        = result.message;
-        s_motionVectorStatusIsError = !result.success;
+        st.motionVectorStatus        = result.message;
+        st.motionVectorStatusIsError = !result.success;
         if (result.success) {
             material.textures["tex5"] = NormalizeAssetPath(result.outputPath);
             flipbook.motionVectorStrength = result.recommendedStrength;
@@ -939,7 +954,7 @@ bool DrawMotionVectorSection(asset::MaterialAssetAuthoring& material, const std:
     if (atlasPath.empty()) {
         ImGui::TextDisabled("albedo を設定すると生成できます。");
     }
-    DrawStatus(s_motionVectorStatus, s_motionVectorStatusIsError);
+    DrawStatus(st.motionVectorStatus, st.motionVectorStatusIsError);
     return changed;
 }
 
@@ -950,12 +965,12 @@ std::vector<std::string> CollectFlipbookSequenceFrames(const std::string& firstF
     return CollectSequenceFrames(firstFramePath, error);
 }
 
-void InvalidateFlipbookAtlasPreview()
+void InvalidateFlipbookAtlasPreview(FlipbookInspectorState& st)
 {
-    InvalidateAtlasPreview();
+    InvalidateAtlasPreview(st.atlasPreview);
 }
 
-bool DrawFlipbookInspector(asset::MaterialAssetAuthoring& material, const std::string& projectRoot,
+bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAuthoring& material, const std::string& projectRoot,
                            renderer::ResourceManager* resources,
                            renderer::IImGuiRenderer* imguiRenderer)
 {
@@ -966,26 +981,26 @@ bool DrawFlipbookInspector(asset::MaterialAssetAuthoring& material, const std::s
     ImGui::SeparatorText("Texture Sheet Animation");
 
     const std::string& albedo = TextureSlot(material, "albedo");
-    const AtlasPreview& atlas = ResolveAtlasPreview(albedo, resources, imguiRenderer);
+    const AtlasPreview& atlas = ResolveAtlasPreview(st.atlasPreview, st.atlasPreviewOwner, albedo, resources, imguiRenderer);
     const std::string albedoDiskPath = ResolveTextureDiskPath(projectRoot, albedo);
 
     // 概要とプレビュー
     DrawSummary(flipbook, asset::ResolveFlipbookRange(flipbook), atlas);
 
-    if (s_preview.playing) {
-        s_preview.time += ImGui::GetIO().DeltaTime;
+    if (st.preview.playing) {
+        st.preview.time += ImGui::GetIO().DeltaTime;
     }
     // 長時間開いたままでも float の精度が落ちないよう巻き戻す。
-    if (s_preview.time > 3600.0f) {
-        s_preview.time = 0.0f;
+    if (st.preview.time > 3600.0f) {
+        st.preview.time = 0.0f;
     }
-    const asset::FlipbookFrameSample live = SamplePreview(flipbook, s_preview);
+    const asset::FlipbookFrameSample live = SamplePreview(flipbook, st.preview);
 
     if (atlas.textureId != nullptr || flipbook.FrameCount() > 1) {
         changed |= DrawAtlasGrid(flipbook, atlas, live);
         DrawFramePreview(atlas, asset::ResolveFlipbookRange(flipbook), live, ImGui::GetFontSize() * 7.0f);
         ImGui::SameLine();
-        DrawPreviewControls(live);
+        DrawPreviewControls(st.preview, live);
     } else {
         ImGui::TextDisabled("albedo にアトラスを設定すると、コマ割りとアニメーションをここで確認できます。");
     }
@@ -1001,13 +1016,13 @@ bool DrawFlipbookInspector(asset::MaterialAssetAuthoring& material, const std::s
     ImGui::BeginDisabled(albedoDiskPath.empty());
     if (ImGui::SmallButton("Detect")) {
         const asset::TextureAnalysis analysis = asset::AnalyzeTexture(albedoDiskPath);
-        s_gridDetect            = {};
-        s_gridDetect.candidates = analysis.flipbookCandidates;
+        st.gridDetect            = {};
+        st.gridDetect.candidates = analysis.flipbookCandidates;
         if (!analysis.success) {
-            s_gridDetect.status        = analysis.message;
-            s_gridDetect.statusIsError = true;
-        } else if (s_gridDetect.candidates.empty()) {
-            s_gridDetect.status = "コマ割りは見つかりませんでした (1 枚絵として扱います)。";
+            st.gridDetect.status        = analysis.message;
+            st.gridDetect.statusIsError = true;
+        } else if (st.gridDetect.candidates.empty()) {
+            st.gridDetect.status = "コマ割りは見つかりませんでした (1 枚絵として扱います)。";
         } else {
             ImGui::OpenPopup("##gridCandidates");
         }
@@ -1018,7 +1033,7 @@ bool DrawFlipbookInspector(asset::MaterialAssetAuthoring& material, const std::s
     }
     if (ImGui::BeginPopup("##gridCandidates")) {
         ImGui::TextDisabled("Candidates (best first)");
-        for (const asset::FlipbookGridCandidate& candidate : s_gridDetect.candidates) {
+        for (const asset::FlipbookGridCandidate& candidate : st.gridDetect.candidates) {
             char label[96];
             std::snprintf(label, sizeof(label), "%d x %d    seam %.2f   uniformity %.2f",
                           candidate.columns, candidate.rows, candidate.seamScore, candidate.uniformity);
@@ -1032,7 +1047,7 @@ bool DrawFlipbookInspector(asset::MaterialAssetAuthoring& material, const std::s
         }
         ImGui::EndPopup();
     }
-    DrawStatus(s_gridDetect.status, s_gridDetect.statusIsError);
+    DrawStatus(st.gridDetect.status, st.gridDetect.statusIsError);
 
     // 再生範囲
     const asset::FlipbookFrameRange range = asset::ResolveFlipbookRange(flipbook);
@@ -1101,15 +1116,15 @@ bool DrawFlipbookInspector(asset::MaterialAssetAuthoring& material, const std::s
     changed |= DrawFlipbookIssues(flipbook, material, atlas);
 
     // Motion Vector
-    changed |= DrawMotionVectorSection(material, projectRoot);
+    changed |= DrawMotionVectorSection(st, material, projectRoot);
 
     // アトラスを作る
     if (ImGui::TreeNode("Bake Atlas From Image Sequence")) {
-        changed |= DrawSequenceBaker(material, projectRoot);
+        changed |= DrawSequenceBaker(st, material, projectRoot);
         ImGui::TreePop();
     }
     if (ImGui::TreeNode("Procedural Flipbook Generator")) {
-        changed |= DrawProceduralGenerator(material, projectRoot);
+        changed |= DrawProceduralGenerator(st, material, projectRoot);
         ImGui::TreePop();
     }
 

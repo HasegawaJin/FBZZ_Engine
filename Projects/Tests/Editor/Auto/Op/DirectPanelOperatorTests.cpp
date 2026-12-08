@@ -6,10 +6,12 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Panels/FluidEditor/FluidEditorPanel.hpp>
+#include <Panels/FluidEditor/FluidEditorExtras.hpp>
 #include <Editor/Panels/Diagnostics/ConsolePanel.hpp>
 #include <Editor/Panels/Tools/VFXTimelinePanel.hpp>
 #include <Editor/Panels/Authoring/MapEditorPanel.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
+#include <Editor/Fluid/Preview/FlipbookInspector.hpp>
 #include <Editor/Op/Diagnostics/ProfilerOperators.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -34,12 +36,12 @@ protected:
         EditorFixture::SetUp(); Context().projectRoot = ProjectRoot().generic_string(); Context().undoStack = &m_undo; AttachScene();
         m_fluid.visible = false; m_vfx.visible = false; m_map.visible = false; m_console.visible = false;
         m_fluid.OnRegisterOperators(m_registry); m_vfx.OnRegisterOperators(m_registry); m_map.OnRegisterOperators(m_registry);
-        m_console.OnRegisterOperators(m_registry); editor::RegisterProfilerOperators(m_registry); editor::RegisterComponentActionOperators(m_registry); editor::ResetProfilerHistory();
+        m_console.OnRegisterOperators(m_registry); editor::RegisterProfilerOperators(m_registry); editor::RegisterComponentActionOperators(m_registry); Context().profilerHistory = &m_history; Context().fluidExtras = m_fluidExtras.get(); Context().flipbookInspector = m_flipbook.get(); m_history.Reset();
         asset::AssetDatabase::Init(File("Assets").generic_string());
     }
     void TearDown() override {
         editor::OpArgs args; args.Set("discard", true); static_cast<void>(Invoke("fluid.editor.close", args));
-        m_registry.Clear(); m_fluid.OnShutdown(); editor::ResetProfilerHistory(); asset::AssetDatabase::Shutdown(); EditorFixture::TearDown();
+        m_registry.Clear(); m_fluid.OnShutdown(); m_history.Reset(); asset::AssetDatabase::Shutdown(); EditorFixture::TearDown();
     }
     editor::OpResult Invoke(const char* id, const editor::OpArgs& args = {}) { editor::OpContext context{Context(), m_undo}; return m_registry.Invoke(id, context, args); }
     editor::OpResult Patch(const char* id, editor::OpData settings) { editor::OpArgs args; args.Set("settings", std::move(settings)); return Invoke(id, args); }
@@ -49,6 +51,9 @@ protected:
     }
     editor::ConsoleSink m_sink; editor::ConsolePanel m_console{m_sink}; editor::FluidEditorPanel m_fluid;
     editor::VFXTimelinePanel m_vfx; editor::MapEditorPanel m_map; editor::OperatorRegistry m_registry; editor::UndoStack m_undo;
+    std::shared_ptr<editor::fluideditor::FluidExtrasState> m_fluidExtras = editor::fluideditor::CreateFluidExtrasState(); ///< Fluid 補助 UI の状態。
+    std::shared_ptr<editor::FlipbookInspectorState> m_flipbook = editor::CreateFlipbookInspectorState(); ///< Flipbook Inspector の UI 状態。
+    editor::ProfilerHistoryStore m_history; ///< テストごとの Profiler 履歴。
 };
 
 TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)

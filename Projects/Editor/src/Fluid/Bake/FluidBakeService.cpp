@@ -750,7 +750,9 @@ struct FluidBakeService::Impl {
             Retire(job, std::move(record));
             return;
         }
-        InvalidateFlipbookAtlasPreview();
+        if (ctx.flipbookInspector != nullptr) {
+            InvalidateFlipbookAtlasPreview(*ctx.flipbookInspector);
+        }
         asset::AssetManager::FlushFailed();
         ctx.requests.Post(request::RefreshAssetBrowser{});
         if (!job.effectLayers.empty()) {

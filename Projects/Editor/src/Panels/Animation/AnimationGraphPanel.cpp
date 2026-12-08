@@ -52,12 +52,6 @@ namespace fbzz::editor {
 
 namespace {
 
-std::uint64_t& AnimationGraphEditGeneration()
-{
-    static std::uint64_t generation = 0;
-    return generation;
-}
-
 /// @note Play Mode 中はグラフをランタイム監視専用にし、Scene/Undo データを書き換えない。
 bool CanEditAnimationGraph(const EditorContext& ctx)
 {
@@ -123,7 +117,7 @@ void MarkDirty(EditorContext& ctx)
         return;
     }
 
-    ++AnimationGraphEditGeneration();
+    ++ctx.animationGraphEdit.generation;
     // 編集対象は「パネルが開いているドキュメント」であってブラウザーの選択ではない。
     // selectedAssetPath を見ると、Source 欄へクリップをドラッグした瞬間に .anim へ移り、
     // dirty 登録も保存先も Modified 表示も同時に失われる。
@@ -134,16 +128,6 @@ void MarkDirty(EditorContext& ctx)
         ctx.markSceneDirty();
     }
 }
-
-struct AnimationGraphUndoTracker {
-    std::string owner;
-    ImGuiID activeId = 0;
-    scene::EntityID entityId;
-    std::shared_ptr<scene::AnimatorComponent> assetAnimator;
-    scene::AnimatorComponent beforeAnimator;
-    GraphLayout beforeLayout;
-    bool active = false;
-};
 
 /// @note Animation Graph が編集する定義だけを複製し、巨大な Clip トラックや骨行列を Undo へ含めない。
 /// @note AnimatorComponent 全体の毎フレーム深いコピーは、Clip 読込後に Editor 描画を大幅に重くする。
@@ -316,9 +300,9 @@ void TrackAnimationGraphUndo(EditorContext& ctx,
                              const GraphLayout& beforeLayout,
                              std::uint64_t generationBefore)
 {
-    static AnimationGraphUndoTracker tracker;
+    auto& tracker = ctx.animationGraphEdit.undoTracker;
     const ImGuiID activeId = ImGui::GetActiveID();
-    const bool changed = AnimationGraphEditGeneration() != generationBefore;
+    const bool changed = ctx.animationGraphEdit.generation != generationBefore;
 
     if (tracker.active && tracker.owner != owner) {
         tracker.active = false;
@@ -2784,7 +2768,7 @@ void AnimationGraphPanel::DrawControllerDocument(
         undoBeforeAnimator = MakeAnimationGraphSnapshot(animator);
         undoBeforeLayout = ctx.graphLayouts[docPath];
     }
-    const std::uint64_t undoGenerationBefore = AnimationGraphEditGeneration();
+    const std::uint64_t undoGenerationBefore = ctx.animationGraphEdit.generation;
 
     // 編集対象レイヤーを選ばせ、以降の描画中だけそのグラフへ差し替える。
     DrawLayerSelector(ctx, animator, allowEditing);
@@ -2935,7 +2919,7 @@ void AnimationGraphPanel::DrawSceneAnimator(EditorContext& ctx, bool allowEditin
         undoBeforeAnimator = MakeAnimationGraphSnapshot(*animator);
         undoBeforeLayout = ctx.graphLayouts[go->instanceId];
     }
-    const std::uint64_t undoGenerationBefore = AnimationGraphEditGeneration();
+    const std::uint64_t undoGenerationBefore = ctx.animationGraphEdit.generation;
 
     // シーン上の Animator でも、編集対象レイヤーを切り替えられるようにする。
     DrawLayerSelector(ctx, *animator, allowEditing);
@@ -3807,9 +3791,9 @@ static void DrawStateNameField(EditorContext& ctx,
 {
     // 編集中テキストは「確定するまで state.name と食い違う」ため、フレームを跨いで持つ。
     // 対象が変わったら (別ステート選択・別グラフ・改名確定後) 必ず貼り直す。
-    static std::string editingKey;
-    static std::string editError;
-    static char        nameBuffer[128]{};
+    auto& editingKey = ctx.animationGraphEdit.nameEditKey;
+    auto& editError = ctx.animationGraphEdit.nameEditError;
+    auto& nameBuffer = ctx.animationGraphEdit.nameBuffer;
 
     const std::string key = ownerKey + "|" + layerName + "|" + state.name;
     if (editingKey != key) {

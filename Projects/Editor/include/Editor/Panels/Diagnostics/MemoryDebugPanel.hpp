@@ -9,8 +9,6 @@ class MemoryDebugPanel final : public IPanel {
 public:
     const char* GetWindowName() const override { return "Memory Debug"; }
     bool GetDefaultVisibility() const override { return false; }
-    void OnLoadSettings(const EditorSettings& settings) override;
-    void OnSaveSettings(EditorSettings& settings) const override;
 protected:
     void OnRenderContent(EditorContext& ctx) override;
 };

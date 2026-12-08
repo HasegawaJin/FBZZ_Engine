@@ -99,12 +99,21 @@ struct ShadowCascadeCache {
     uint64_t contentKey = 0; ///< 公開する深度内容の一致を照合するキー。
 };
 
+/// @brief カスタムポストプロセスの段別個数ログを、内訳が変わったときだけ出すための前回値。
+/// @note 毎フレーム出すとログが埋まって本当のエラーが見えなくなる。ビューごとに持ち、ビューが消えれば初期値へ戻る。
+struct CustomPostProcessLogState {
+    size_t afterOpaque = SIZE_MAX; ///< 前回ログした AfterOpaque 段の個数。SIZE_MAX は未出力。
+    size_t sceneHdr = SIZE_MAX; ///< 前回ログした SceneHDR 段の個数。
+    size_t postProcess = SIZE_MAX; ///< 前回ログした PostProcess 段の個数。
+};
+
 /// @note Viewport ごとに解像度依存の中間リソースを保持する。
 /// @note static で共有すると SceneView と GameView が 1 フレーム内でリサイズし合う。
 struct RenderViewResources {
     /// @note View ごとの RenderGraph 計画と transient RT をフレーム間で保持する。
     /// @note スタック生成だと DX12 の descriptor heap を毎フレーム作り直し、CPU が詰まる。
     RenderPipeline pipeline;
+    CustomPostProcessLogState customPostProcessLog; ///< カスタム効果の個数ログの前回値。
     SizedRenderTarget staticShadowAtlas;
     std::array<ShadowCascadeCache, kMaxShadowCascades> shadowCascadeCaches;
     SizedRenderTarget staticPunctualShadowAtlas; ///< 固定 Spot の静的深度のみを所有するビュー別アトラス。

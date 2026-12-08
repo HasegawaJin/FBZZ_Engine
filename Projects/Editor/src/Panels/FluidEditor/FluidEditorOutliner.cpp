@@ -46,14 +46,14 @@ bool OutlinerEnsureListRoom(State& state, FluidSelectionKind list)
     return false;
 }
 
-void OutlinerCopyPart(State& state, FluidSelectionKind list, int index)
+void OutlinerCopyPart(EditorContext& ctx, State& state, FluidSelectionKind list, int index)
 {
     const FluidDocument& document = state.document;
     const std::string label = fluidui::PartDisplayName(document.Recipe(), list, index);
     if (label.empty()) {
         return;
     }
-    SetFluidPartClipboard(document.Recipe(), list, index);
+    SetFluidPartClipboard(ctx, document.Recipe(), list, index);
     SetStatus(state, "コピーしました: " + label, false);
 }
 
@@ -94,11 +94,11 @@ int OutlinerDuplicatePart(EditorContext& ctx, State& state, FluidSelectionKind l
 /// @brief at が負・大きすぎるときは末尾へ。挿した添字を返す (貼れなかったら -1)。
 int OutlinerPastePart(EditorContext& ctx, State& state, FluidSelectionKind list, int at)
 {
-    if (!FluidPartClipboardMatches(list)) {
-        if (!HasFluidPartClipboard()) {
+    if (!FluidPartClipboardMatches(ctx, list)) {
+        if (!HasFluidPartClipboard(ctx)) {
             SetStatus(state, "控えがありません (先に部品を Ctrl+C でコピーしてください)", true);
         } else
-            SetStatus(state, "種別が違うので貼れません (控えは " + std::string(ListTitle(FluidPartClipboardKind()))
+            SetStatus(state, "種別が違うので貼れません (控えは " + std::string(ListTitle(FluidPartClipboardKind(ctx)))
                                  + " の部品です)",
                       true);
         return -1;
@@ -109,8 +109,8 @@ int OutlinerPastePart(EditorContext& ctx, State& state, FluidSelectionKind list,
     FluidDocument& document = state.document;
     const int count = fluidui::PartCount(document.Recipe(), list);
     const int insertAt = (at < 0 || at > count) ? count : at;
-    const bool pasted = document.Edit(ctx, "Paste Fluid Part", [list, insertAt](fluid::FluidRecipe& recipe) {
-        (void)PasteFluidPartClipboard(recipe, list, insertAt);
+    const bool pasted = document.Edit(ctx, "Paste Fluid Part", [&ctx, list, insertAt](fluid::FluidRecipe& recipe) {
+        (void)PasteFluidPartClipboard(ctx, recipe, list, insertAt);
     });
     if (!pasted) {
         return -1;
@@ -148,7 +148,7 @@ void DrawSectionEntry(State& state, const char* label, FluidSelectionKind kind, 
     }
 }
 
-void DrawPartRow(State& state, FluidSelectionKind list, int index, int count, ImGuiID listId, RowAction& action)
+void DrawPartRow(EditorContext& ctx, State& state, FluidSelectionKind list, int index, int count, ImGuiID listId, RowAction& action)
 {
     FluidDocument& document = state.document;
     const fluid::FluidRecipe& recipe = document.Recipe();
@@ -248,9 +248,9 @@ void DrawPartRow(State& state, FluidSelectionKind list, int index, int count, Im
             action.index = index;
         }
         ImGui::SetItemTooltip("控えは別の .fluid を開いても残る");
-        const bool pastable = FluidPartClipboardMatches(list);
+        const bool pastable = FluidPartClipboardMatches(ctx, list);
         const std::string pasteLabel =
-            pastable ? "Paste \"" + FluidPartClipboardLabel() + "\"##paste" : std::string("Paste##paste");
+            pastable ? "Paste \"" + FluidPartClipboardLabel(ctx) + "\"##paste" : std::string("Paste##paste");
         if (ImGui::MenuItem(pasteLabel.c_str(), "Ctrl+V", false, pastable && room)) {
             action.kind = RowAction::Kind::Paste;
             action.index = index;
@@ -307,7 +307,7 @@ void ApplyRowAction(EditorContext& ctx, State& state, FluidSelectionKind list, c
         (void)OutlinerDuplicatePart(ctx, state, list, action.index);
         return;
     case RowAction::Kind::Copy:
-        OutlinerCopyPart(state, list, action.index);
+        OutlinerCopyPart(ctx, state, list, action.index);
         return;
     case RowAction::Kind::Paste:
         (void)OutlinerPastePart(ctx, state, list, action.to);
@@ -368,8 +368,8 @@ void DrawPartList(EditorContext& ctx, State& state, FluidSelectionKind list)
 
     if (ImGui::BeginPopup("add_part")) {
         // 行が 1 つも無いリストへ貼るための入口。行を右クリックできないので «+» から出す。
-        if (FluidPartClipboardMatches(list)) {
-            const std::string pasteLabel = "Paste \"" + FluidPartClipboardLabel() + "\"##paste";
+        if (FluidPartClipboardMatches(ctx, list)) {
+            const std::string pasteLabel = "Paste \"" + FluidPartClipboardLabel(ctx) + "\"##paste";
             if (ImGui::MenuItem(pasteLabel.c_str(), "Ctrl+V", false, count < MaxParts(list))) {
                 action.kind = RowAction::Kind::Paste;
                 action.to = count;
@@ -395,7 +395,7 @@ void DrawPartList(EditorContext& ctx, State& state, FluidSelectionKind list)
         const ImGuiID listId = widgets::ListScopeId();
         for (int i = 0; i < count; ++i) {
             ImGui::PushID(i);
-            DrawPartRow(state, list, i, count, listId, action);
+            DrawPartRow(ctx, state, list, i, count, listId, action);
             ImGui::PopID();
         }
         if (count == 0) {
@@ -436,13 +436,13 @@ void OutlinerHandleClipboardKeys(EditorContext& ctx, State& state)
             SetStatus(state, "コピーする部品を Outliner で選んでください", true);
             return;
         }
-        OutlinerCopyPart(state, selection.kind, selection.index);
+        OutlinerCopyPart(ctx, state, selection.kind, selection.index);
         return;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
         // 選択が別のリストに居ても、控えの種別のリストへ貼る (種別違いは貼れないため迷わない)。
-        const bool intoSelection = selection.IsPart() && FluidPartClipboardMatches(selection.kind);
-        const FluidSelectionKind list = intoSelection ? selection.kind : FluidPartClipboardKind();
+        const bool intoSelection = selection.IsPart() && FluidPartClipboardMatches(ctx, selection.kind);
+        const FluidSelectionKind list = intoSelection ? selection.kind : FluidPartClipboardKind(ctx);
         (void)OutlinerPastePart(ctx, state, list, intoSelection ? selection.index + 1 : -1);
         return;
     }

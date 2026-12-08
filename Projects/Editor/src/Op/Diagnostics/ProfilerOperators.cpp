@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-03
 #include <Editor/Op/Diagnostics/ProfilerOperators.hpp>
+#include <Editor/EditorContext.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Profiler/ProfilerWidgets.hpp>
 #include "Profiler/PassiveFrameElapsedCapture.hpp"
@@ -96,9 +97,10 @@ OpData CaptureFilter(const profiler::PerformanceCaptureFilter& filter)
     data.Set("match", OpData("category_exact_scope_case_sensitive_substring"));
     return data;
 }
-OpData BenchmarkComparison(const PerformanceBenchmarkReport& report)
+ProfilerHistoryStore& StoreOf(OpContext& context) { return *context.ctx.profilerHistory; }
+OpData BenchmarkComparison(ProfilerHistoryStore& store, const PerformanceBenchmarkReport& report)
 {
-    const auto* reference = GetPerformanceBenchmarkReference();
+    const auto* reference = store.BenchmarkReference();
     const auto comparison = ComparePerformanceBenchmarks(reference ? *reference : report, report);
     auto data = OpData::MakeObject();
     data.Set("referenceAvailable", OpData(reference != nullptr));
@@ -114,9 +116,9 @@ OpData BenchmarkComparison(const PerformanceBenchmarkReport& report)
     data.Set("warnings", std::move(warnings));
     return data;
 }
-OpResult PerformanceQuery(const OpArgs& args)
+OpResult PerformanceQuery(ProfilerHistoryStore& store, const OpArgs& args)
 {
-    const auto& history = GetPerformanceHistory();
+    const auto& history = store.Performance();
     bool valid = true;
     const auto* requested = RequestedFrame(history, args, valid);
     if (!valid) {
@@ -197,9 +199,9 @@ OpResult PerformanceQuery(const OpArgs& args)
     result.Set("rendering", std::move(stats));
     return OpResult::Data(std::move(result));
 }
-OpResult ScriptQuery(const OpArgs& args)
+OpResult ScriptQuery(ProfilerHistoryStore& store, const OpArgs& args)
 {
-    const auto& history = GetScriptHistory();
+    const auto& history = store.Script();
     bool valid = true;
     const auto* requested = RequestedFrame(history, args, valid);
     if (!valid) {
@@ -332,9 +334,9 @@ OpResult ScriptQuery(const OpArgs& args)
     result.Set("truncated", OpData(truncated));
     return OpResult::Data(std::move(result));
 }
-OpResult MemoryQuery(const OpArgs& args)
+OpResult MemoryQuery(ProfilerHistoryStore& store, const OpArgs& args)
 {
-    const auto& history = GetMemoryHistory();
+    const auto& history = store.Memory();
     bool valid = true;
     const auto* requested = RequestedFrame(history, args, valid);
     if (!valid) {
@@ -346,7 +348,7 @@ OpResult MemoryQuery(const OpArgs& args)
     MemoryProfileSnapshot empty;
     const auto& snapshot = requested != nullptr ? *requested : !history.frames.empty() ? *history.frames.back() : empty;
     auto result = Common(snapshot, history.historyEvictedFrameCount);
-    result.Set("recording", OpData(IsMemoryHistoryRecording()));
+    result.Set("recording", OpData(store.IsMemoryRecording()));
     result.Set("retainedFrameCount", OpData(static_cast<int>(history.frames.size())));
     result.Set("trackingScope", OpData("Tracked allocations and GPU resources; process-wide memory is not measured."));
     auto tags = OpData::MakeArray();
@@ -396,9 +398,9 @@ const char* BenchmarkFailure(PerformanceBenchmarkFailure failure)
     default: return "";
     }
 }
-OpData BenchmarkStatus()
+OpData BenchmarkStatus(ProfilerHistoryStore& store)
 {
-    const auto& capture = GetPerformanceBenchmarkCapture();
+    const auto& capture = store.Benchmark();
     const auto& status = capture.Status();
     auto data = OpData::MakeObject();
     data.Set("schemaVersion", OpData(1));
@@ -427,7 +429,7 @@ OpData BenchmarkStatus()
     conditions.Set("changedWhileSampling", OpData(report.renderingConditionsChanged));
     data.Set("conditions", std::move(conditions));
     data.Set("captureFilter", CaptureFilter(report.captureFilter));
-    data.Set("comparison", BenchmarkComparison(report));
+    data.Set("comparison", BenchmarkComparison(store, report));
     return data;
 }
 OpData BenchmarkDistribution(const PerformanceBenchmarkDistribution& value)
@@ -491,9 +493,9 @@ OpData BenchmarkPhysicsSummary(const PhysicsBenchmarkSummary& value)
     data.Set("scopes", std::move(scopes));
     return data;
 }
-OpResult BenchmarkResult(const OpArgs& args)
+OpResult BenchmarkResult(ProfilerHistoryStore& store, const OpArgs& args)
 {
-    const auto& capture = GetPerformanceBenchmarkCapture();
+    const auto& capture = store.Benchmark();
     if (capture.Status().state != PerformanceBenchmarkState::COMPLETE) {
         return OpResult::Err("NOT_COMPLETE", "The benchmark must complete before results are read.");
     }
@@ -501,7 +503,7 @@ OpResult BenchmarkResult(const OpArgs& args)
     if (offset < 0 || count <= 0 || static_cast<size_t>(offset) > capture.Rows().size()) {
         return OpResult::Err("BAD_ARG", "offset must address the result and count must be positive.");
     }
-    auto data = BenchmarkStatus();
+    auto data = BenchmarkStatus(store);
     data.Set("timingDefinition", OpData("Completed application CPU frames; wall intervals include frame pacing. The capture window is independent of C# callbacks."));
     data.Set("percentileMethod", OpData("nearest_rank"));
     data.Set("summaryIncludesIncompleteFrames", OpData(true));
@@ -582,9 +584,9 @@ const char* PassiveFailure(PassiveFrameElapsedFailure failure)
     default: return "";
     }
 }
-OpData PassiveStatus()
+OpData PassiveStatus(ProfilerHistoryStore& store)
 {
-    const auto& capture = GetPassiveFrameElapsedCapture();
+    const auto& capture = store.PassiveCapture();
     const auto& report = capture.Report();
     const auto& status = report.status;
     auto data = OpData::MakeObject();
@@ -618,7 +620,7 @@ OpData PassiveStatus()
     conditions.Set("renderingMetadata", report.renderingMetadataAvailable ? GpuMetadata(report.rendering) : OpData{});
     conditions.Set("changedWhileSampling", OpData(report.renderingConditionsChanged));
     data.Set("conditions", std::move(conditions));
-    const auto* reference = GetPassiveFrameElapsedReference();
+    const auto* reference = store.PassiveReference();
     const bool eligible = IsPassiveFrameElapsedEligible(report);
     const bool comparable = reference != nullptr && ArePassiveFrameElapsedComparable(*reference, report);
     auto comparison = OpData::MakeObject();
@@ -665,9 +667,9 @@ OpData PassiveDistribution(const PassiveFrameElapsedDistribution& value)
     if (!available) for (const char* field : {"p50Ms", "p95Ms", "p99Ms", "maxMs"}) data.Set(field, OpData{});
     return data;
 }
-OpResult PassiveResult(const OpArgs& args)
+OpResult PassiveResult(ProfilerHistoryStore& store, const OpArgs& args)
 {
-    const auto& capture = GetPassiveFrameElapsedCapture();
+    const auto& capture = store.PassiveCapture();
     const auto& report = capture.Report();
     if (report.status.state != PerformanceBenchmarkState::COMPLETE) {
         return OpResult::Err("NOT_COMPLETE", "Complete the passive capture before reading rows.");
@@ -676,7 +678,7 @@ OpResult PassiveResult(const OpArgs& args)
     if (offset < 0 || count < 1 || count > 256 || static_cast<size_t>(offset) > capture.Rows().size()) {
         return OpResult::Err("BAD_ARG", "offset must address the result; count must be 1..256.");
     }
-    auto data = PassiveStatus();
+    auto data = PassiveStatus(store);
     data.Set("timingDefinition", OpData("CPU: existing common Begin through after Script End, before Native End. Wall: consecutive real common Begin timestamps, including waits/pacing outside CPU boundaries."));
     data.Set("percentileMethod", OpData("nearest_rank"));
     data.Set("summaryIncludesIncompleteFrames", OpData(true));
@@ -739,11 +741,11 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
             }
             op.params.push_back(StringParam("captureSessionId"));
             op.params.push_back(StringParam("applicationFrameSerial"));
-            op.exec = [domain, control](OpContext&, const OpArgs& args) {
+            op.exec = [domain, control](OpContext& context, const OpArgs& args) {
                 const auto run = [&](auto& history) -> OpResult {
                     const auto action = args.GetString("action");
                     if (control) {
-                        if (domain == "performance" && GetPerformanceBenchmarkCapture().IsActive() && action == "clear") {
+                        if (domain == "performance" && StoreOf(context).Benchmark().IsActive() && action == "clear") {
                             return OpResult::Err("BENCHMARK_ACTIVE", "Cancel the benchmark before clearing its history.");
                         }
                         if (action == "select") {
@@ -766,11 +768,11 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
                             history.frozen = false;
                         } else if (action == "clear") {
                             if (domain == "performance") {
-                                ClearPerformanceHistory();
+                                StoreOf(context).ClearPerformance();
                             } else if (domain == "script") {
-                                ClearScriptHistory();
+                                StoreOf(context).ClearScript();
                             } else {
-                                ClearMemoryHistory();
+                                StoreOf(context).ClearMemory();
                             }
                         }
                     }
@@ -789,12 +791,12 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
                     return OpResult::Data(std::move(data));
                 };
                 if (domain == "performance") {
-                    return run(GetPerformanceHistory());
+                    return run(StoreOf(context).Performance());
                 }
                 if (domain == "script") {
-                    return run(GetScriptHistory());
+                    return run(StoreOf(context).Script());
                 }
-                return run(GetMemoryHistory());
+                return run(StoreOf(context).Memory());
             }; registry.Register(std::move(op));
         }
     }
@@ -808,8 +810,8 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         recording.name = "recording";
         recording.type = OpParamType::Bool;
         op.params.push_back(recording);
-        op.exec = [script](OpContext&, const OpArgs& args) {
-            if (!script && GetPerformanceBenchmarkCapture().IsActive() && !args.GetBool("recording")) {
+        op.exec = [script](OpContext& context, const OpArgs& args) {
+            if (!script && StoreOf(context).Benchmark().IsActive() && !args.GetBool("recording")) {
                 return OpResult::Err("BENCHMARK_ACTIVE", "Cancel the benchmark before stopping Performance recording.");
             }
             if (script) {
@@ -829,8 +831,8 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         op.kind = OpKind::Action;
         op.params.push_back(StringParam("category"));
         op.params.push_back(StringParam("scope"));
-        op.exec = [](OpContext&, const OpArgs& args) {
-            if (GetPerformanceBenchmarkCapture().IsActive()) {
+        op.exec = [](OpContext& context, const OpArgs& args) {
+            if (StoreOf(context).Benchmark().IsActive()) {
                 return OpResult::Err("BENCHMARK_ACTIVE", "Cancel the benchmark before changing its collection range.");
             }
             if (!profiler::Profiler::RequestCaptureFilter({args.GetString("category"), args.GetString("scope")})) {
@@ -846,11 +848,11 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         op.label = "Use Benchmark As Comparison Reference";
         op.category = "Profiler";
         op.kind = OpKind::Action;
-        op.exec = [](OpContext&, const OpArgs&) {
-            if (!SetPerformanceBenchmarkReference()) {
+        op.exec = [](OpContext& context, const OpArgs&) {
+            if (!StoreOf(context).SetBenchmarkReference()) {
                 return OpResult::Err("NOT_COMPLETE", "Complete a benchmark before retaining its comparison summary.");
             }
-            return OpResult::Data(BenchmarkStatus());
+            return OpResult::Data(BenchmarkStatus(StoreOf(context)));
         };
         registry.Register(std::move(op));
     }
@@ -880,7 +882,7 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
             op.params.push_back(StringParam("groupBy", {"type", "callback", "instance", "call_tree"}));
             op.params.push_back(StringParam("sort", {"self", "inclusive", "calls", "max_call", "name"}));
         }
-        op.exec = [domain](OpContext&, const OpArgs& args) { return domain == "script" ? ScriptQuery(args) : domain == "performance" ? PerformanceQuery(args) : MemoryQuery(args); };
+        op.exec = [domain](OpContext& context, const OpArgs& args) { return domain == "script" ? ScriptQuery(StoreOf(context), args) : domain == "performance" ? PerformanceQuery(StoreOf(context), args) : MemoryQuery(StoreOf(context), args); };
         registry.Register(std::move(op));
     }
     {
@@ -908,20 +910,20 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         frames.type = OpParamType::Int;
         frames.desc = "Number of completed frames to retain, greater than zero.";
         op.params.push_back(std::move(frames));
-        op.exec = [](OpContext&, const OpArgs& args) {
+        op.exec = [](OpContext& context, const OpArgs& args) {
             const int warmup = args.GetInt("warmupFrames"), frames = args.GetInt("sampleFrames");
             const std::string label = args.GetString("label");
             if (label.empty() || warmup < 0 || frames <= 0) {
                 return OpResult::Err("BAD_ARG", "label must be nonempty, warmupFrames nonnegative, and sampleFrames positive.");
             }
-            if (GetPerformanceBenchmarkCapture().IsActive() || GetPassiveFrameElapsedCapture().IsActive()) {
+            if (StoreOf(context).Benchmark().IsActive() || StoreOf(context).PassiveCapture().IsActive()) {
                 return OpResult::Err("BENCHMARK_ACTIVE", "A benchmark capture is already active.");
             }
             PerformanceBenchmarkConditions conditions{args.GetString("scenario"), args.GetString("camera"), args.GetString("configuration")};
-            if (!StartPerformanceBenchmark(label, static_cast<size_t>(warmup), static_cast<size_t>(frames), std::move(conditions))) {
+            if (!StoreOf(context).StartBenchmark(label, static_cast<size_t>(warmup), static_cast<size_t>(frames), std::move(conditions))) {
                 return OpResult::Err("BAD_ARG", "Warmup/sample count must be at most 60000; scenario/camera at most 256 bytes and configuration at most 1024 bytes.");
             }
-            return OpResult::Data(BenchmarkStatus());
+            return OpResult::Data(BenchmarkStatus(StoreOf(context)));
         };
         registry.Register(std::move(op));
     }
@@ -931,7 +933,7 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         op.label = "Benchmark Capture Status";
         op.category = "Profiler";
         op.kind = OpKind::Query;
-        op.exec = [](OpContext&, const OpArgs&) { return OpResult::Data(BenchmarkStatus()); };
+        op.exec = [](OpContext& context, const OpArgs&) { return OpResult::Data(BenchmarkStatus(StoreOf(context))); };
         registry.Register(std::move(op));
     }
     {
@@ -948,7 +950,7 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
             param.defaultValue = std::string_view(name) == "offset" ? 0 : 256;
             op.params.push_back(std::move(param));
         }
-        op.exec = [](OpContext&, const OpArgs& args) { return BenchmarkResult(args); };
+        op.exec = [](OpContext& context, const OpArgs& args) { return BenchmarkResult(StoreOf(context), args); };
         registry.Register(std::move(op));
     }
     {
@@ -957,7 +959,7 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         op.label = "Cancel Benchmark Capture";
         op.category = "Profiler";
         op.kind = OpKind::Action;
-        op.exec = [](OpContext&, const OpArgs&) { CancelPerformanceBenchmark(); return OpResult::Data(BenchmarkStatus()); };
+        op.exec = [](OpContext& context, const OpArgs&) { StoreOf(context).CancelBenchmark(); return OpResult::Data(BenchmarkStatus(StoreOf(context))); };
         registry.Register(std::move(op));
     }
 
@@ -986,17 +988,17 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
         op.exec = [](OpContext& context, const OpArgs& args) {
             const int warmup = args.GetInt("warmupFrames", 120), samples = args.GetInt("sampleFrames");
             const auto label = args.GetString("label");
-            if (GetPassiveFrameElapsedCapture().IsActive() || GetPerformanceBenchmarkCapture().IsActive()) {
+            if (StoreOf(context).PassiveCapture().IsActive() || StoreOf(context).Benchmark().IsActive()) {
                 return OpResult::Err("BENCHMARK_ACTIVE", "Cancel the existing capture before starting another mode.");
             }
             PassiveFrameElapsedConditions conditions{args.GetString("scenario"), args.GetString("camera"), args.GetString("configuration"), args.GetString("runtimeHash"), args.GetString("scenarioHash")};
-            if (warmup < 0 || samples <= 0 || !GetPassiveFrameElapsedCapture().CanStart(label, static_cast<size_t>(warmup), static_cast<size_t>(samples), conditions)) {
+            if (warmup < 0 || samples <= 0 || !StoreOf(context).PassiveCapture().CanStart(label, static_cast<size_t>(warmup), static_cast<size_t>(samples), conditions)) {
                 return OpResult::Err("BAD_ARG", "Bounded counts/labels/conditions and optional 64-digit hex runtime/scenario hashes are required.");
             }
-            if (!StartPassiveFrameElapsedCapture(context.ctx, label, static_cast<size_t>(warmup), static_cast<size_t>(samples), std::move(conditions))) {
+            if (!StoreOf(context).StartPassive(context.ctx, label, static_cast<size_t>(warmup), static_cast<size_t>(samples), std::move(conditions))) {
                 return OpResult::Err("OFF_PLAY_REQUIRED", "Ordinary unpaused Play with Native effective/requested OFF and Script effective OFF is required; this action changes none of those states.");
             }
-            return OpResult::Data(PassiveStatus());
+            return OpResult::Data(PassiveStatus(StoreOf(context)));
         }; registry.Register(std::move(op));
     }
     for (const char* operation : {"status", "result", "cancel", "set_reference"}) {
@@ -1014,17 +1016,17 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
             parameter.defaultValue = std::string_view(field) == "offset" ? 0 : 256;
             op.params.push_back(std::move(parameter));
         }
-        op.exec = [name](OpContext&, const OpArgs& args) {
+        op.exec = [name](OpContext& context, const OpArgs& args) {
             if (name == "result") {
-                return PassiveResult(args);
+                return PassiveResult(StoreOf(context), args);
             }
             if (name == "cancel") {
-                CancelPassiveFrameElapsedCapture();
+                StoreOf(context).CancelPassive();
             }
-            if (name == "set_reference" && !SetPassiveFrameElapsedReference()) {
+            if (name == "set_reference" && !StoreOf(context).SetPassiveReference()) {
                 return OpResult::Err("NOT_COMPLETE", "Complete a passive capture before retaining its reference summary.");
             }
-            return OpResult::Data(PassiveStatus());
+            return OpResult::Data(PassiveStatus(StoreOf(context)));
         }; registry.Register(std::move(op));
     }
 

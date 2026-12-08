@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-03
 #include <Editor/Panels/Diagnostics/PerformanceProfilerPanel.hpp>
+#include <Editor/EditorContext.hpp>
 #include <Editor/Profiler/ProfilerWidgets.hpp>
 #include <Editor/Profiler/ProfilerHistory.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -23,7 +24,7 @@ void DrawCollectionControls(EditorContext& ctx, PerformanceCollectionControlsSta
         std::snprintf(state.scope, sizeof(state.scope), "%s", requested.scope.c_str());
         state.observed = requested;
     }
-    ImGui::BeginDisabled(GetPerformanceBenchmarkCapture().IsActive());
+    ImGui::BeginDisabled(ctx.profilerHistory->Benchmark().IsActive());
     ImGui::InputTextWithHint("Category to collect", "Exact category; empty = all", state.category, sizeof(state.category));
     ImGui::InputTextWithHint("Scope to collect", "Case-sensitive name substring; empty = all", state.scope, sizeof(state.scope));
     if (ImGui::Button("Apply collection range")) {
@@ -48,7 +49,7 @@ void DrawBenchmarkControls(EditorContext& ctx, PerformanceBenchmarkControlsState
     if (!ImGui::CollapsingHeader("Same-condition benchmark")) {
         return;
     }
-    const auto& capture = GetPerformanceBenchmarkCapture();
+    const auto& capture = ctx.profilerHistory->Benchmark();
     const auto& status = capture.Status();
     ImGui::BeginDisabled(capture.IsActive());
     ImGui::InputText("Capture label", state.label, sizeof(state.label));
@@ -111,7 +112,7 @@ void DrawBenchmarkControls(EditorContext& ctx, PerformanceBenchmarkControlsState
             ImGui::SetClipboardText(json.c_str());
         }
     }
-    const auto* reference = GetPerformanceBenchmarkReference();
+    const auto* reference = ctx.profilerHistory->BenchmarkReference();
     const auto comparison = ComparePerformanceBenchmarks(reference ? *reference : report, report);
     for (const auto& warning : comparison.warnings) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.25f, 1.0f));

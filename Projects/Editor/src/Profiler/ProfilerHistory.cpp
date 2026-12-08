@@ -20,25 +20,6 @@ namespace {
 constexpr size_t MAX_HISTORY_FRAMES = 240;
 /// @note 既存表の文字列と集計索引へ 16 MiB を予約し、所有 snapshot と合計 64 MiB に収める。
 constexpr size_t MAX_HISTORY_BYTES = 48 * 1024 * 1024;
-PerformanceHistory s_performance;
-ScriptHistory s_script;
-MemoryHistory s_memory;
-PerformanceBenchmarkCapture s_benchmark;
-PassiveFrameElapsedCapture s_passiveFrameElapsed;
-std::optional<PassiveFrameElapsedReport> s_passiveFrameElapsedReference;
-std::optional<PerformanceBenchmarkReport> s_benchmarkReference;
-bool s_benchmarkEnabledRecording = false;
-bool s_memoryRecording = true;
-uint64_t s_memorySession = 1;
-size_t s_historyBytes = 0;
-void RestoreBenchmarkRecording()
-{
-    if (!s_benchmarkEnabledRecording) {
-        return;
-    }
-    profiler::Profiler::RequestRecording(false);
-    s_benchmarkEnabledRecording = false;
-}
 PerformanceBenchmarkDistribution Distribution(std::vector<double>& values)
 {
     PerformanceBenchmarkDistribution result;
@@ -177,7 +158,18 @@ size_t SnapshotBytes(const MemoryProfileSnapshot& snapshot)
     }
     return bytes;
 }
-template<class Snapshot> bool EvictOne(ProfilerCaptureHistory<Snapshot>& history)
+}
+ProfilerHistoryStore::ProfilerHistoryStore() : m_passive(std::make_unique<PassiveFrameElapsedState>()) {}
+ProfilerHistoryStore::~ProfilerHistoryStore() = default;
+void ProfilerHistoryStore::RestoreBenchmarkRecording()
+{
+    if (!m_benchmarkEnabledRecording) {
+        return;
+    }
+    profiler::Profiler::RequestRecording(false);
+    m_benchmarkEnabledRecording = false;
+}
+template<class Snapshot> bool ProfilerHistoryStore::EvictOne(ProfilerCaptureHistory<Snapshot>& history)
 {
     const auto it = std::find_if(history.frames.begin(), history.frames.end(), [&](const auto& frame) {
         return (!history.frozen || frame != history.selected) && frame != history.spike;
@@ -185,7 +177,7 @@ template<class Snapshot> bool EvictOne(ProfilerCaptureHistory<Snapshot>& history
     if (it == history.frames.end()) {
         return false;
     }
-    s_historyBytes -= SnapshotBytes(**it);
+    m_historyBytes -= SnapshotBytes(**it);
     if (*it == history.selected) {
         history.selected.reset();
     }
@@ -201,20 +193,20 @@ template<class Snapshot> uint64_t OldestEvictableSerial(const ProfilerCaptureHis
         }
     return (std::numeric_limits<uint64_t>::max)();
 }
-bool EvictOldest()
+bool ProfilerHistoryStore::EvictOldest()
 {
-    const uint64_t performance = OldestEvictableSerial(s_performance);
-    const uint64_t script = OldestEvictableSerial(s_script);
-    const uint64_t memory = OldestEvictableSerial(s_memory);
+    const uint64_t performance = OldestEvictableSerial(m_performance);
+    const uint64_t script = OldestEvictableSerial(m_script);
+    const uint64_t memory = OldestEvictableSerial(m_memory);
     if (performance == (std::numeric_limits<uint64_t>::max)() && script == performance && memory == performance) {
         return false;
     }
     if (performance <= script && performance <= memory) {
-        return EvictOne(s_performance);
+        return EvictOne(m_performance);
     }
-    return script <= memory ? EvictOne(s_script) : EvictOne(s_memory);
+    return script <= memory ? EvictOne(m_script) : EvictOne(m_memory);
 }
-template<class Snapshot> void Capture(ProfilerCaptureHistory<Snapshot>& history, Snapshot snapshot)
+template<class Snapshot> void ProfilerHistoryStore::Capture(ProfilerCaptureHistory<Snapshot>& history, Snapshot snapshot)
 {
     if (!snapshot.available || !snapshot.recording ||
         (history.lastSession == snapshot.captureSessionId && history.lastSerial == snapshot.applicationFrameSerial)) {
@@ -224,29 +216,30 @@ template<class Snapshot> void Capture(ProfilerCaptureHistory<Snapshot>& history,
     history.lastSerial = snapshot.applicationFrameSerial;
     while (history.frames.size() >= MAX_HISTORY_FRAMES && EvictOne(history)) {}
     const size_t bytes = SnapshotBytes(snapshot);
-    while (s_historyBytes + bytes > MAX_HISTORY_BYTES) {
+    while (m_historyBytes + bytes > MAX_HISTORY_BYTES) {
         if (!EvictOldest()) {
             break;
         }
     }
-    history.budgetBlocked = s_historyBytes + bytes > MAX_HISTORY_BYTES;
+    history.budgetBlocked = m_historyBytes + bytes > MAX_HISTORY_BYTES;
     if (history.budgetBlocked) {
         return;
     }
     auto owned = std::make_shared<const Snapshot>(std::move(snapshot));
-    s_historyBytes += SnapshotBytes(*owned);
+    m_historyBytes += SnapshotBytes(*owned);
     history.frames.push_back(owned);
     if (!history.frozen) {
         history.selected = std::move(owned);
     }
 }
-template<class Snapshot> void Clear(ProfilerCaptureHistory<Snapshot>& history)
+template<class Snapshot> void ProfilerHistoryStore::ClearHistory(ProfilerCaptureHistory<Snapshot>& history)
 {
     for (const auto& frame : history.frames) {
-        s_historyBytes -= SnapshotBytes(*frame);
+        m_historyBytes -= SnapshotBytes(*frame);
     }
     history = {};
 }
+namespace {
 std::string RowKey(const scene::ScriptProfileDescriptor& descriptor, const scene::ScriptProfileContext& context,
                    ScriptProfileGroup group, uint64_t session)
 {
@@ -525,15 +518,15 @@ PerformanceBenchmarkComparison ComparePerformanceBenchmarks(const PerformanceBen
     }
     return result;
 }
-bool SetPerformanceBenchmarkReference()
+bool ProfilerHistoryStore::SetBenchmarkReference()
 {
-    if (s_benchmark.Status().state != PerformanceBenchmarkState::COMPLETE) {
+    if (m_benchmark.Status().state != PerformanceBenchmarkState::COMPLETE) {
         return false;
     }
-    s_benchmarkReference = s_benchmark.Report();
+    m_benchmarkReference = m_benchmark.Report();
     return true;
 }
-const PerformanceBenchmarkReport* GetPerformanceBenchmarkReference() { return s_benchmarkReference ? &*s_benchmarkReference : nullptr; }
+const PerformanceBenchmarkReport* ProfilerHistoryStore::BenchmarkReference() const { return m_benchmarkReference ? &*m_benchmarkReference : nullptr; }
 bool PerformanceBenchmarkCapture::Cancel()
 {
     if (!IsActive()) {
@@ -542,58 +535,55 @@ bool PerformanceBenchmarkCapture::Cancel()
     m_status.state = PerformanceBenchmarkState::CANCELLED;
     return true;
 }
-PerformanceBenchmarkCapture& GetPerformanceBenchmarkCapture() { return s_benchmark; }
-bool StartPerformanceBenchmark(std::string label, size_t warmupFrames, size_t sampleFrames, PerformanceBenchmarkConditions conditions)
+bool ProfilerHistoryStore::StartBenchmark(std::string label, size_t warmupFrames, size_t sampleFrames, PerformanceBenchmarkConditions conditions)
 {
-    if (s_passiveFrameElapsed.IsActive()) {
+    if (m_passive->capture.IsActive()) {
         return false;
     }
     const bool priorRecordingRequested = profiler::Profiler::IsRecordingRequested();
-    if (!s_benchmark.Start(std::move(label), warmupFrames, sampleFrames, profiler::Profiler::GetSnapshot(), std::move(conditions))) {
+    if (!m_benchmark.Start(std::move(label), warmupFrames, sampleFrames, profiler::Profiler::GetSnapshot(), std::move(conditions))) {
         return false;
     }
-    s_benchmarkEnabledRecording = !priorRecordingRequested;
+    m_benchmarkEnabledRecording = !priorRecordingRequested;
     profiler::Profiler::RequestRecording(true);
     return true;
 }
-bool CancelPerformanceBenchmark()
+bool ProfilerHistoryStore::CancelBenchmark()
 {
-    const bool cancelled = s_benchmark.Cancel();
-    if (!s_benchmark.IsActive()) {
+    const bool cancelled = m_benchmark.Cancel();
+    if (!m_benchmark.IsActive()) {
         RestoreBenchmarkRecording();
     }
     return cancelled;
 }
-PerformanceHistory& GetPerformanceHistory() { return s_performance; }
-ScriptHistory& GetScriptHistory() { return s_script; }
-MemoryHistory& GetMemoryHistory() { return s_memory; }
-bool IsMemoryHistoryRecording() { return s_memoryRecording; }
-void SetMemoryHistoryRecording(bool recording)
+PassiveFrameElapsedCapture& ProfilerHistoryStore::PassiveCapture() { return m_passive->capture; }
+const PassiveFrameElapsedCapture& ProfilerHistoryStore::PassiveCapture() const { return m_passive->capture; }
+void ProfilerHistoryStore::SetMemoryRecording(bool recording)
 {
-    if (recording && !s_memoryRecording) {
-        ++s_memorySession;
+    if (recording && !m_memoryRecording) {
+        ++m_memorySession;
     }
-    s_memoryRecording = recording;
+    m_memoryRecording = recording;
 }
-void ClearMemoryHistory() { Clear(s_memory); ++s_memorySession; }
-void TickProfilerHistory(EditorContext& ctx)
+void ProfilerHistoryStore::ClearMemory() { ClearHistory(m_memory); ++m_memorySession; }
+void ProfilerHistoryStore::Tick(EditorContext& ctx)
 {
-    if (s_passiveFrameElapsed.IsActive()) {
+    if (m_passive->capture.IsActive()) {
         const auto elapsed = profiler::detail::ReadApplicationFrameElapsedObserver();
-        s_passiveFrameElapsed.Feed(elapsed, renderer::RenderDebugOverlay::GetLastSnapshot(),
+        m_passive->capture.Feed(elapsed, renderer::RenderDebugOverlay::GetLastSnapshot(),
             ctx.playMode != nullptr && ctx.playMode->IsPlaying());
-        if (!s_passiveFrameElapsed.IsActive()) {
+        if (!m_passive->capture.IsActive()) {
             profiler::detail::RequestStopApplicationFrameElapsedObserver();
-            if (s_passiveFrameElapsed.Status().state != PerformanceBenchmarkState::COMPLETE) {
+            if (m_passive->capture.Status().state != PerformanceBenchmarkState::COMPLETE) {
                 profiler::frame_timeline::CancelCapture(elapsed.observerSessionId);
             }
         }
     }
     const auto& performance = profiler::Profiler::GetSnapshot();
-    const bool benchmarking = s_benchmark.IsActive();
+    const bool benchmarking = m_benchmark.IsActive();
     if (benchmarking) {
-        s_benchmark.Feed(performance, renderer::RenderDebugOverlay::GetLastSnapshot(), profiler::Profiler::IsRecordingRequested());
-        if (!s_benchmark.IsActive()) {
+        m_benchmark.Feed(performance, renderer::RenderDebugOverlay::GetLastSnapshot(), profiler::Profiler::IsRecordingRequested());
+        if (!m_benchmark.IsActive()) {
             RestoreBenchmarkRecording();
         }
     }
@@ -601,11 +591,11 @@ void TickProfilerHistory(EditorContext& ctx)
         RestoreBenchmarkRecording();
     }
     if (performance.available && performance.recording &&
-        (performance.captureSessionId != s_performance.lastSession || performance.applicationFrameSerial != s_performance.lastSerial)) {
+        (performance.captureSessionId != m_performance.lastSession || performance.applicationFrameSerial != m_performance.lastSerial)) {
         PerformanceCapture capture;
         static_cast<profiler::PerformanceSnapshot&>(capture) = performance;
         capture.rendering = renderer::RenderDebugOverlay::GetLastSnapshot();
-        Capture(s_performance, std::move(capture));
+        Capture(m_performance, std::move(capture));
     }
     // scalar benchmark中もCPU画面は最新の確定frameを採る。Script/Memoryの複製は従来どおり抑える。
     if (benchmarking) {
@@ -613,14 +603,14 @@ void TickProfilerHistory(EditorContext& ctx)
     }
     const auto& script = scene::ScriptProfiler::GetSnapshot();
     if (script.available && script.recording &&
-        (script.captureSessionId != s_script.lastSession || script.applicationFrameSerial != s_script.lastSerial)) {
-        Capture(s_script, script);
+        (script.captureSessionId != m_script.lastSession || script.applicationFrameSerial != m_script.lastSerial)) {
+        Capture(m_script, script);
     }
-    if (s_memoryRecording && ctx.memorySystem != nullptr && ctx.memorySystem->IsInitialized()) {
+    if (m_memoryRecording && ctx.memorySystem != nullptr && ctx.memorySystem->IsInitialized()) {
         MemoryProfileSnapshot memory;
         memory.recording = true;
         memory.available = true;
-        memory.captureSessionId = s_memorySession;
+        memory.captureSessionId = m_memorySession;
         memory.applicationFrameSerial = ctx.resources != nullptr ? ctx.resources->Lifetime().FrameStamp() : (std::max)(performance.applicationFrameSerial, script.applicationFrameSerial);
         const auto& tracker = ctx.memorySystem->GetTracker();
         memory.frameAllocator = ctx.memorySystem->GetFrameAllocator().GetStats();
@@ -638,12 +628,12 @@ void TickProfilerHistory(EditorContext& ctx)
             stats.activeCount += count;
             stats.allocationCount += count;
         }
-        Capture(s_memory, std::move(memory));
+        Capture(m_memory, std::move(memory));
     }
 }
-void ResetProfilerHistory() { CancelPassiveFrameElapsedCapture(); s_passiveFrameElapsed = {}; s_passiveFrameElapsedReference.reset(); CancelPerformanceBenchmark(); s_benchmark = {}; s_benchmarkReference.reset(); Clear(s_performance); Clear(s_script); Clear(s_memory); ++s_memorySession; }
-void ClearPerformanceHistory() { Clear(s_performance); profiler::Profiler::RequestClear(); }
-void ClearScriptHistory() { Clear(s_script); scene::ScriptProfiler::RequestClear(); }
+void ProfilerHistoryStore::Reset() { CancelPassive(); m_passive->capture = {}; m_passive->reference.reset(); CancelBenchmark(); m_benchmark = {}; m_benchmarkReference.reset(); ClearHistory(m_performance); ClearHistory(m_script); ClearHistory(m_memory); ++m_memorySession; }
+void ProfilerHistoryStore::ClearPerformance() { ClearHistory(m_performance); profiler::Profiler::RequestClear(); }
+void ProfilerHistoryStore::ClearScript() { ClearHistory(m_script); scene::ScriptProfiler::RequestClear(); }
 const scene::ScriptProfileDescriptor* FindScriptDescriptor(const scene::ScriptProfileSnapshot& snapshot, uint64_t key)
 {
     for (const auto& value : snapshot.descriptors) if (value.sampleKey == key) return &value;
@@ -929,12 +919,11 @@ bool PassiveFrameElapsedCapture::Cancel()
     m_report.status.state = PerformanceBenchmarkState::CANCELLED;
     return true;
 }
-PassiveFrameElapsedCapture& GetPassiveFrameElapsedCapture() { return s_passiveFrameElapsed; }
-bool StartPassiveFrameElapsedCapture(EditorContext& ctx, std::string label, size_t warmup, size_t samples,
+bool ProfilerHistoryStore::StartPassive(EditorContext& ctx, std::string label, size_t warmup, size_t samples,
     PassiveFrameElapsedConditions conditions)
 {
-    if (s_benchmark.IsActive() || ctx.playMode == nullptr || !ctx.playMode->IsPlaying()
-        || !s_passiveFrameElapsed.CanStart(label, warmup, samples, conditions)) {
+    if (m_benchmark.IsActive() || ctx.playMode == nullptr || !ctx.playMode->IsPlaying()
+        || !m_passive->capture.CanStart(label, warmup, samples, conditions)) {
         return false;
     }
     const profiler::detail::ApplicationFrameElapsedModeWitness mode{profiler::Profiler::IsEnabled(),
@@ -945,31 +934,31 @@ bool StartPassiveFrameElapsedCapture(EditorContext& ctx, std::string label, size
         return false;
     }
     const uint64_t session = profiler::detail::ArmApplicationFrameElapsedObserver();
-    const bool started = s_passiveFrameElapsed.Start(std::move(label), warmup, samples, session, mode, std::move(conditions));
+    const bool started = m_passive->capture.Start(std::move(label), warmup, samples, session, mode, std::move(conditions));
     if (started) {
         (void)profiler::frame_timeline::ArmFromEnvironment(session, warmup, samples);
     }
     return started;
 }
-bool CancelPassiveFrameElapsedCapture()
+bool ProfilerHistoryStore::CancelPassive()
 {
-    const bool cancelled = s_passiveFrameElapsed.Cancel();
+    const bool cancelled = m_passive->capture.Cancel();
     if (cancelled) {
-        profiler::frame_timeline::CancelCapture(s_passiveFrameElapsed.Status().observerSessionId);
+        profiler::frame_timeline::CancelCapture(m_passive->capture.Status().observerSessionId);
     }
     profiler::detail::RequestStopApplicationFrameElapsedObserver(); return cancelled;
 }
-bool SetPassiveFrameElapsedReference()
+bool ProfilerHistoryStore::SetPassiveReference()
 {
-    if (s_passiveFrameElapsed.Status().state != PerformanceBenchmarkState::COMPLETE) {
+    if (m_passive->capture.Status().state != PerformanceBenchmarkState::COMPLETE) {
         return false;
     }
-    s_passiveFrameElapsedReference = s_passiveFrameElapsed.Report();
+    m_passive->reference = m_passive->capture.Report();
     return true;
 }
-const PassiveFrameElapsedReport* GetPassiveFrameElapsedReference()
+const PassiveFrameElapsedReport* ProfilerHistoryStore::PassiveReference() const
 {
-    return s_passiveFrameElapsedReference ? &*s_passiveFrameElapsedReference : nullptr;
+    return m_passive->reference ? &*m_passive->reference : nullptr;
 }
 bool IsPassiveFrameElapsedEligible(const PassiveFrameElapsedReport& report)
 {

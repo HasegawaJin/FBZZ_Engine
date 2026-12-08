@@ -10,10 +10,15 @@
 #include <array>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 namespace fbzz::editor {
 struct EditorContext;
+class PassiveFrameElapsedCapture;
+struct PassiveFrameElapsedState;
+struct PassiveFrameElapsedConditions;
+struct PassiveFrameElapsedReport;
 struct PerformanceCapture : profiler::PerformanceSnapshot {
     renderer::RenderDebugOverlay::Snapshot rendering;
 };
@@ -184,13 +189,6 @@ private:
     bool m_hasBaseline = false;
     bool m_hasAcceptedFrame = false;
 };
-PerformanceBenchmarkCapture& GetPerformanceBenchmarkCapture();
-/// @note recording が停止中なら測定の間だけ有効化し、終了時に元の停止状態へ戻す。
-bool StartPerformanceBenchmark(std::string label, size_t warmupFrames, size_t sampleFrames,
-    PerformanceBenchmarkConditions conditions = {});
-bool SetPerformanceBenchmarkReference();
-const PerformanceBenchmarkReport* GetPerformanceBenchmarkReference();
-bool CancelPerformanceBenchmark();
 enum class ScriptProfileGroup { TYPE, CALLBACK_KIND, INSTANCE };
 struct ScriptProfileFilter {
     std::string name;
@@ -219,17 +217,68 @@ struct ScriptProfileRow {
     bool selfAvailable = true;
     bool shareAvailable = true;
 };
-PerformanceHistory& GetPerformanceHistory();
-ScriptHistory& GetScriptHistory();
-MemoryHistory& GetMemoryHistory();
-bool IsMemoryHistoryRecording();
-void SetMemoryHistoryRecording(bool recording);
-void ClearMemoryHistory();
-/// @note 各 session/serial を一度だけ採る。選択中の値と DLL 内文字列を共有しない。
-void TickProfilerHistory(EditorContext& ctx);
-void ResetProfilerHistory();
-void ClearPerformanceHistory();
-void ClearScriptHistory();
+/// @brief Performance / Script / Memory の履歴と benchmark 採取を持つ。EditorApp が所有し EditorContext::profilerHistory へ渡す。
+/// @note 履歴バイト予算はこのオブジェクト内で 3 履歴が共有する。Reset で全採取と履歴を初期状態へ戻す。
+class ProfilerHistoryStore {
+public:
+    ProfilerHistoryStore();
+    ~ProfilerHistoryStore();
+    ProfilerHistoryStore(const ProfilerHistoryStore&) = delete;
+    ProfilerHistoryStore& operator=(const ProfilerHistoryStore&) = delete;
+
+    [[nodiscard]] PerformanceHistory& Performance() { return m_performance; }
+    [[nodiscard]] ScriptHistory& Script() { return m_script; }
+    [[nodiscard]] MemoryHistory& Memory() { return m_memory; }
+    [[nodiscard]] const PerformanceHistory& Performance() const { return m_performance; }
+    [[nodiscard]] const ScriptHistory& Script() const { return m_script; }
+    [[nodiscard]] const MemoryHistory& Memory() const { return m_memory; }
+
+    [[nodiscard]] bool IsMemoryRecording() const { return m_memoryRecording; }
+    void SetMemoryRecording(bool recording);
+    void ClearMemory();
+    void ClearPerformance();
+    void ClearScript();
+
+    /// @note 各 session/serial を一度だけ採る。選択中の値と DLL 内文字列を共有しない。
+    void Tick(EditorContext& ctx);
+    /// @brief 採取と履歴をすべて初期状態へ戻す。
+    void Reset();
+
+    [[nodiscard]] PerformanceBenchmarkCapture& Benchmark() { return m_benchmark; }
+    [[nodiscard]] const PerformanceBenchmarkCapture& Benchmark() const { return m_benchmark; }
+    /// @note recording が停止中なら測定の間だけ有効化し、終了時に元の停止状態へ戻す。
+    bool StartBenchmark(std::string label, size_t warmupFrames, size_t sampleFrames,
+        PerformanceBenchmarkConditions conditions = {});
+    bool SetBenchmarkReference();
+    [[nodiscard]] const PerformanceBenchmarkReport* BenchmarkReference() const;
+    bool CancelBenchmark();
+
+    [[nodiscard]] PassiveFrameElapsedCapture& PassiveCapture();
+    [[nodiscard]] const PassiveFrameElapsedCapture& PassiveCapture() const;
+    bool StartPassive(EditorContext& ctx, std::string label, size_t warmup, size_t samples,
+        PassiveFrameElapsedConditions conditions);
+    bool CancelPassive();
+    bool SetPassiveReference();
+    [[nodiscard]] const PassiveFrameElapsedReport* PassiveReference() const;
+
+private:
+    template<class Snapshot> bool EvictOne(ProfilerCaptureHistory<Snapshot>& history);
+    template<class Snapshot> void Capture(ProfilerCaptureHistory<Snapshot>& history, Snapshot snapshot);
+    template<class Snapshot> void ClearHistory(ProfilerCaptureHistory<Snapshot>& history);
+    bool EvictOldest();
+    void RestoreBenchmarkRecording();
+
+    PerformanceHistory m_performance; ///< CPU / 描画の履歴。
+    ScriptHistory m_script; ///< Script の履歴。
+    MemoryHistory m_memory; ///< Memory の履歴。
+    PerformanceBenchmarkCapture m_benchmark; ///< 同条件 benchmark の採取。
+    std::unique_ptr<PassiveFrameElapsedState> m_passive; ///< passive 採取と基準 report。
+    std::optional<PerformanceBenchmarkReport> m_benchmarkReference; ///< 比較基準に保持した benchmark report。
+    bool m_benchmarkEnabledRecording = false; ///< benchmark が recording を有効化したので終了時に戻す。
+    bool m_memoryRecording = true; ///< Memory 履歴を採るか。
+    uint64_t m_memorySession = 1; ///< Memory 履歴の採取 session。
+    size_t m_historyBytes = 0; ///< 3 履歴が保持する snapshot の合計バイト。
+};
 std::vector<ScriptProfileRow> AggregateScriptProfiles(
     const std::vector<const scene::ScriptProfileSnapshot*>& frames,
     ScriptProfileGroup group, const ScriptProfileFilter& filter = {});

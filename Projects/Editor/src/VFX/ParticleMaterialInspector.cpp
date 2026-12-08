@@ -14,7 +14,7 @@
 
 namespace fbzz::editor {
 
-bool DrawParticleMaterialInspector(asset::MaterialAssetAuthoring& material, const std::string& projectRoot,
+bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::MaterialAssetAuthoring& material, const std::string& projectRoot,
                                    renderer::ResourceManager* resources,
                                    renderer::IImGuiRenderer* imguiRenderer)
 {
@@ -72,7 +72,7 @@ bool DrawParticleMaterialInspector(asset::MaterialAssetAuthoring& material, cons
         }
     }
 
-    changed |= DrawFlipbookInspector(material, projectRoot, resources, imguiRenderer);
+    changed |= DrawFlipbookInspector(flipbook, material, projectRoot, resources, imguiRenderer);
 
     ImGui::SeparatorText("Distortion");
     {
