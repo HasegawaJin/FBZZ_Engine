@@ -61,6 +61,16 @@ struct ImGuiReflector : scene::IReflector {
     /// @note 行を 1 つ描き終えるたびに保存キーを渡して呼ぶ。宣言の途中へ専用の部品 (解決済みの値の表示・プリセットなど) を差し込むために使う。
     std::function<void(const char* key)> m_afterRow; ///< 各行の直後に呼ぶ関数。空なら何もしない。
     std::string m_rowKey; ///< 直前に BeginRow した行の保存キー。m_afterRow を渡すためだけに保持する。
+    /// @note 節の見出し (Section) の前後へ専用の部品を差し込む。見出しが描かれるときだけ呼ぶ。見出しの前に区切り線を足す・見出しの下に専用の行を足す・灰色の範囲を始める、といった用途。
+    std::function<void(const char* label)> m_beforeSection; ///< 節の見出しを描く直前に呼ぶ関数。空なら何もしない。
+    std::function<void(const char* label)> m_afterSection; ///< 節の見出しを描いた直後に呼ぶ関数。空なら何もしない。
+    /// @note 空でないとき、この保存キーの行だけを描く (ほかの行・節・補足・カーブは描かない)。Reflect() を宣言順に描く途中ではなく、手書きの部品の隣へ 1 行だけ宣言から描いた行を置くために使う。
+    std::string m_onlyKey; ///< 1 行だけ描くときの保存キー。空なら通常どおり全行を描く。
+    /// @note afterRow が行の直後に別の項目を描くと、続く Tooltip() の IsItemHovered() がその別の項目を指してしまう。afterRow を呼ぶ前にホバーを記録して、Tooltip() がそれを使う。
+    std::string m_hoverRowKey; ///< EndRow がホバーを記録した行の保存キー。Tooltip() が消費したら空に戻す。
+    bool m_hoverRowHovered = false; ///< m_hoverRowKey の行が afterRow を呼ぶ前にホバーされていたか。
+    /// @note 呼び出し側が自分で描く行・表示条件で隠した行・1 行だけ描く指定で飛ばした行は、何も描かれない。その直後の Tooltip() が直前の別の項目へ説明を付けないよう、飛ばしたことを覚えておく。
+    bool m_rowSkipped = false; ///< 直前のフィールドの行が描かれなかったか。BeginRow とカーブ・グラデーションの入口が更新する。
     /// @note ゲージのように説明をウィジェット側へ渡した行は、直後の Tooltip() が同じ説明をもう一度出さないよう印を付ける。
     bool m_tooltipHandled = false; ///< true のとき、次の Tooltip() 呼び出しは何もしない。BeginRow で下ろす。
     bool m_changed = false;
@@ -203,15 +213,23 @@ struct ImGuiReflector : scene::IReflector {
         return m_honorFieldSpec ? NumberFormat(3) : std::string("%.3f");
     }
 
+    /// @brief 1 行だけ描く指定 (m_onlyKey) があり、name がその行ではないか。
+    [[nodiscard]] bool IsOtherThanOnlyKey(const char* name) const
+    {
+        return !m_onlyKey.empty() && m_onlyKey != PersistentKey(name);
+    }
+
     bool BeginRow(const char* name)
     {
-        if (!m_groupOpen || !FieldVisible()) {
+        m_rowSkipped = true;
+        if (!m_groupOpen || !FieldVisible() || IsOtherThanOnlyKey(name)) {
             return false;
         }
         if (!m_selfDrawnKeys.empty()
             && std::find(m_selfDrawnKeys.begin(), m_selfDrawnKeys.end(), PersistentKey(name)) != m_selfDrawnKeys.end()) {
             return false;
         }
+        m_rowSkipped = false;
         ImGui::PushID(PersistentKey(name));
         m_tooltipHandled = false;
         if (m_afterRow) {
@@ -254,6 +272,9 @@ struct ImGuiReflector : scene::IReflector {
                 IM_COL32(255, 184, 64, 255), 3.0f, 0, 2.0f);
         ImGui::PopID();
         if (m_afterRow) {
+            // 差し込む部品が最後の項目を置き換える前に、この行のホバーを控える (Tooltip() が使う)。
+            m_hoverRowKey = m_rowKey;
+            m_hoverRowHovered = ImGui::IsItemHovered();
             m_afterRow(m_rowKey.c_str());
         }
     }
@@ -1321,7 +1342,8 @@ struct ImGuiReflector : scene::IReflector {
     /// @note  ラベルと補間モードの選択を自前で描く。プロパティ行には乗せず、そのまま流す。
     void Field(const char* name, scene::ParticleCurve& v) override
     {
-        if (!m_groupOpen || !FieldVisible()) {
+        m_rowSkipped = !m_groupOpen || !FieldVisible() || IsOtherThanOnlyKey(name);
+        if (m_rowSkipped) {
             return;
         }
         const bool disabled = !FieldEnabled();
@@ -1337,7 +1359,8 @@ struct ImGuiReflector : scene::IReflector {
 
     void Field(const char* name, scene::ParticleGradient& v) override
     {
-        if (!m_groupOpen || !FieldVisible()) {
+        m_rowSkipped = !m_groupOpen || !FieldVisible() || IsOtherThanOnlyKey(name);
+        if (m_rowSkipped) {
             return;
         }
         const bool disabled = !FieldEnabled();
@@ -1402,10 +1425,14 @@ struct ImGuiReflector : scene::IReflector {
     /// @note  直前に描画したアイテム (= 対象フィールド) にホバー中だけ表示する。
     void Tooltip(const char* text) override
     {
-        if (!m_groupOpen || m_tooltipHandled) {
+        if (!m_groupOpen || m_tooltipHandled || m_rowSkipped) {
             return;
         }
-        if (text && text[0] && ImGui::IsItemHovered()) {
+        // afterRow が行の直後に別の項目を描いていたら、IsItemHovered() はその項目を指す。控えておいたこの行のホバーを使う。
+        const bool hoverRecorded = !m_hoverRowKey.empty() && m_hoverRowKey == PersistentKey("");
+        const bool rowHovered = hoverRecorded ? m_hoverRowHovered : ImGui::IsItemHovered();
+        m_hoverRowKey.clear();
+        if (text && text[0] && rowHovered) {
             ImGui::SetTooltip("%s", text);
         }
     }
@@ -1475,16 +1502,22 @@ struct ImGuiReflector : scene::IReflector {
     /// @note 折りたたまない区切り見出し。Component の Reflect() が宣言した節を、手書き Inspector の SeparatorText と同じ見た目で描く。
     void Section(const char* label) override
     {
-        if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject()) {
+        if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject() || !m_onlyKey.empty()) {
             return;
         }
+        if (m_beforeSection) {
+            m_beforeSection(label);
+        }
         ImGui::SeparatorText(loc::Text(label));
+        if (m_afterSection) {
+            m_afterSection(label);
+        }
     }
 
     /// @note 項目群への補足文。保存・他のリフレクタには影響しない。
     void Remark(const char* text) override
     {
-        if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject()) {
+        if (!m_honorFieldSpec || !m_groupOpen || InsideCollapsedObject() || !m_onlyKey.empty()) {
             return;
         }
         ImGui::TextDisabled("%s", loc::Text(text));

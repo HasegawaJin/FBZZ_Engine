@@ -13,8 +13,120 @@
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
 #include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
+#include <algorithm>
+#include <cstring>
 
 namespace fbzz::editor {
+
+namespace {
+
+/// @brief 組み込みの値を 1 つの色として見せる行を描く。宣言は 4 つ (3 つ) の float なので、宣言からは描けない。
+/// @param[in,out] color 編集する RGBA 色。albedoR / G / B / A に対応する。
+void DrawDecalAlbedoColor(float (&color)[4])
+{
+    property::ColorEdit4("Albedo Color", color);
+}
+
+/// @brief 発光色の行。albedo と同じ理由で手書きする。
+/// @param[in,out] color 編集する RGB 色。emissiveR / G / B に対応する。
+void DrawDecalEmissiveColor(float (&color)[3])
+{
+    property::ColorEdit3("Emissive Color", color);
+}
+
+/// @brief 保存しない実行時の不透明度倍率。VFX / スクリプトが毎フレーム書くので、編集は止めて値だけ見せる。
+/// @param[in,out] dc 対象のデカール。
+void DrawDecalRuntimeOpacity(scene::DecalComponent& dc)
+{
+    ImGui::BeginDisabled();
+    property::DragFloat("Opacity", &dc.opacity, 0.0f, 0.0f, 0.0f, "%.2f");
+    ImGui::EndDisabled();
+}
+
+/// @brief フリップブックが有効なときの警告とアトラスの大きさを描く。
+/// @param[in] dc 対象のデカール。frameCount が 2 以上であること。
+void DrawDecalFlipbookSummary(const scene::DecalComponent& dc)
+{
+    if (dc.frameRate <= 0.0f && dc.lifetime < 0.0f) {
+        ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
+            "Permanent + Frame Rate 0 では 1 コマ目のまま止まります");
+    }
+    const int rows = (dc.frameCount + dc.framesPerRow - 1) / dc.framesPerRow;
+    ImGui::TextDisabled("アトラス %d x %d コマ", dc.framesPerRow, rows);
+}
+
+/// @brief 受けるレイヤーのマスクを、ビット 0〜7 のチェックボックスと 16 進入力で描く。
+/// @param[in,out] dc 対象のデカール。receiverLayerMask を書き換える。
+void DrawDecalReceiverLayerMask(scene::DecalComponent& dc)
+{
+    // ビット 0〜7 を個別チェックボックスで表示。残りは hex 入力で直接編集。
+    static constexpr const char* kLayerNames[] = {
+        "Default", "TransparentFX", "Ignore Raycast", "User Layer 3",
+        "Water",   "UI",            "User Layer 6",   "User Layer 7"
+    };
+    for (int i = 0; i < 8; ++i) {
+        bool checked = (dc.receiverLayerMask & (1u << i)) != 0;
+        if (ImGui::Checkbox(kLayerNames[i], &checked)) {
+            if (checked) {
+                dc.receiverLayerMask |=  (1u << i);
+            } else {
+                dc.receiverLayerMask &= ~(1u << i);
+            }
+        }
+        if (i % 2 == 0) {
+            ImGui::SameLine(160.0f);
+        }
+    }
+    ImGui::InputScalar("Mask (hex)", ImGuiDataType_U32, &dc.receiverLayerMask,
+                       nullptr, nullptr, "%08X",
+                       ImGuiInputTextFlags_CharsHexadecimal);
+}
+
+/// @brief Decal の本体を Reflect() の宣言から描く。節・範囲・値で変わる書式・フリップブックの表示条件は宣言 (DecalComponent::Reflect) が持つ。
+/// @param[in,out] dc  対象のデカール。
+/// @param[in]     ctx プロジェクトルートなどのエディタ文脈。
+/// @note 宣言の外に残すのは、4 つ (3 つ) の float を 1 色にまとめる行・保存しない opacity・レイヤーマスクのチェックボックス・フリップブックの警告、
+/// @note そして宣言順と画面の順が違う Fade Time の位置 (Fade In の下) と Frames Per Row の丸め。
+void DrawDecalInspector(scene::DecalComponent& dc, EditorContext& ctx)
+{
+    ReflectedFieldHooks hooks;
+    hooks.selfDrawnKeys = { "albedoR", "albedoG", "albedoB", "albedoA", "emissiveR", "emissiveG", "emissiveB",
+                            "fadeTime", "receiverLayerMask" };
+    hooks.beforeSection = [&dc](const char* label) {
+        // .mat 指定時は組み込みの値が渡らないので、Textures から Normal Strength までを見出しごと灰色にする。終わりは Normal Strength の直後。
+        if (std::strcmp(label, "Textures") == 0) {
+            ImGui::BeginDisabled(!dc.materialPath.empty());
+        }
+        // フリップブックの警告とアトラスの大きさは、Flipbook の行の最後 (= Sorting の見出しの前) に置く。
+        if (std::strcmp(label, "Sorting") == 0 && dc.frameCount > 1) {
+            DrawDecalFlipbookSummary(dc);
+        }
+    };
+    hooks.afterSection = [&dc](const char* label) {
+        if (std::strcmp(label, "Surface") == 0) {
+            DrawDecalAlbedoColor(dc.albedoColor);
+        } else if (std::strcmp(label, "Emissive") == 0) {
+            DrawDecalEmissiveColor(dc.emissiveColor);
+        } else if (std::strcmp(label, "Receiver Layer Mask") == 0) {
+            DrawDecalReceiverLayerMask(dc);
+        }
+    };
+    hooks.afterRow = [&dc, &ctx](const char* key) {
+        if (std::strcmp(key, "normalStrength") == 0) {
+            ImGui::EndDisabled();
+        } else if (std::strcmp(key, "fadeInTime") == 0) {
+            DrawReflectedRow(dc, ctx, "fadeTime");
+        } else if (std::strcmp(key, "age") == 0) {
+            DrawDecalRuntimeOpacity(dc);
+        } else if (std::strcmp(key, "framesPerRow") == 0) {
+            // 縦の段数を切り上げで決めるため、コマ数を超えない範囲へ丸める。
+            dc.framesPerRow = std::clamp(dc.framesPerRow, 1, dc.frameCount);
+        }
+    };
+    DrawReflectedFields(dc, ctx, hooks);
+}
+
+} // namespace
 
 void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType)
 {
@@ -28,138 +140,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
 
     DrawComponentSection<scene::DecalComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Decal",
         [](scene::DecalComponent& dc, EditorContext& ctx) {
-
-            ImGui::SeparatorText("Material");
-            property::AssetPathField("Material (.mat)", dc.materialPath, ".mat", ctx.projectRoot);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("render_path = \"decal\" の .mat だけが使えます。\n"
-                                  "空欄のときは下のテクスチャと色で組み込みシェーダーが描きます。");
-
-            // .mat 指定時に組込みの値は渡らないため、編集を無効にする。
-            const bool usesMaterial = !dc.materialPath.empty();
-            ImGui::BeginDisabled(usesMaterial);
-
-            ImGui::SeparatorText("Textures");
-            property::AssetPathField("Albedo (t0)", dc.albedoTexPath,
-                                    widgets::kTextureAssetFilter, ctx.projectRoot);
-            property::AssetPathField("Normal (t1)", dc.normalTexPath,
-                                    widgets::kTextureAssetFilter, ctx.projectRoot);
-            property::AssetPathField("Emissive (t3)", dc.emissiveTexPath,
-                                    widgets::kTextureAssetFilter, ctx.projectRoot);
-
-            ImGui::SeparatorText("Surface");
-            property::ColorEdit4("Albedo Color",     dc.albedoColor);
-            widgets::RangeField("Normal Strength", dc.normalStrength, 0.0f, 2.0f);
-
-            ImGui::EndDisabled();
-
-            ImGui::SeparatorText("Angle Fade");
-            // 行に複数アイテムがあるため、hover 説明は RangeField の内部で扱う。
-            widgets::RangeField("Angle Fade", dc.angleFadeStrength, 0.0f, 1.0f, "%.3f",
-                "受け面が投影軸から傾くほどデカールを薄くします (0 で無効)。\n"
-                "OBB 投影は斜めな面へ当てるとテクスチャが引き伸ばされ、長い筋になります。\n"
-                "着弾痕や血痕が壁と床の角をまたいだ瞬間に「伸びた汚れ」として露見する、\n"
-                "デカールで最も目立つ破綻がこれです。");
-            widgets::RangeField("Fade Limit (deg)", dc.angleFadeDegrees, 0.0f, 89.0f,
-                "%.0f\xc2\xb0", "これ以上寝た面ではデカールが完全に消えます。");
-
-            ImGui::SeparatorText("Emissive");
-            property::ColorEdit3("Emissive Color", dc.emissiveColor);
-            property::DragFloat("Emissive Scale",  &dc.emissiveScale, 0.01f, 0.0f, 100.0f);
-
-            ImGui::SeparatorText("Lifetime");
-            property::DragFloat("Lifetime (s)",  &dc.lifetime, 0.1f, -1.0f, 3600.0f, dc.lifetime < 0.0f ? "Permanent" : "%.1f s");
-            property::DragFloat("Fade In (s)",   &dc.fadeInTime, 0.05f, 0.0f, 60.0f,
-                             dc.fadeInTime <= 0.0f ? "Instant" : "%.2f s");
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("出現時に濃くなっていく時間。0 でいきなり全濃度 (従来の挙動)。\n"
-                                  "血だまりが広がる・焦げが焼き付く、といった «痕が付く» 過程を作ります。\n"
-                                  "Permanent なデカールでも効きます。");
-            }
-            if (dc.fadeInTime < 0.0f) {
-                dc.fadeInTime = 0.0f;
-            }
-            property::DragFloat("Fade Time (s)", &dc.fadeTime, 0.05f, 0.0f, 60.0f);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("消える前のフェード時間。Lifetime が Permanent のときは効きません。");
-            }
-            ImGui::BeginDisabled();
-            property::DragFloat("Age (s)", &dc.age, 0.0f, 0.0f, 0.0f, "%.2f s");
-            // VFX / script が指定する保存されないランタイム倍率。
-            property::DragFloat("Opacity", &dc.opacity, 0.0f, 0.0f, 0.0f, "%.2f");
-            ImGui::EndDisabled();
-
-            ImGui::SeparatorText("Flipbook");
-            property::DragInt("Frame Count", &dc.frameCount, 1.0f, 0, 4096,
-                           dc.frameCount > 1 ? "%d" : "Off");
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("アトラスに詰めたコマ数。0 または 1 で無効 (UV は素通し)。\n"
-                                  "焦げの広がり・血の乾き・亀裂の進行をテクスチャだけで作れます。\n"
-                                  "コマの境界はバイリニアが隣を拾うので、各コマの周囲に余白を作ってください。");
-            }
-            if (dc.frameCount < 0) {
-                dc.frameCount = 0;
-            }
-            if (dc.frameCount > 1) {
-                property::DragInt("Frames Per Row", &dc.framesPerRow, 1.0f, 1, dc.frameCount);
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("横方向のコマ数。縦の段数は Frame Count から切り上げで決まります。");
-                }
-                dc.framesPerRow = std::clamp(dc.framesPerRow, 1, dc.frameCount);
-
-                property::DragFloat("Frame Rate", &dc.frameRate, 0.5f, 0.0f, 240.0f,
-                                 dc.frameRate > 0.0f ? "%.1f fps" : "Fit lifetime");
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("0 なら Lifetime いっぱいで 1 周します (Permanent では進みません)。\n"
-                                      ">0 なら秒あたりのコマ数。");
-                }
-                if (dc.frameRate < 0.0f) {
-                    dc.frameRate = 0.0f;
-                }
-
-                property::Checkbox("Frame Loop", &dc.frameLoop);
-                if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("OFF: 最後のコマで止まる (焦げ・傷が «進んで残る»)\n"
-                                      "ON : 先頭へ戻って繰り返す (電気の走る痕)");
-                }
-                if (dc.frameRate <= 0.0f && dc.lifetime < 0.0f) {
-                    ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-                        "Permanent + Frame Rate 0 では 1 コマ目のまま止まります");
-                }
-                const int rows = (dc.frameCount + dc.framesPerRow - 1) / dc.framesPerRow;
-                ImGui::TextDisabled("アトラス %d x %d コマ", dc.framesPerRow, rows);
-            }
-
-            ImGui::SeparatorText("Sorting");
-            property::DragInt("Sort Order", &dc.sortOrder, 1.0f, -1024, 1024);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("小さいほど先に描く = 後ろになります。\n"
-                                  "デカールは深度を書かないので、合成する順番だけが重なりの前後を決めます。\n"
-                                  "同じ値のデカールは Hierarchy の並び順のままです。");
-            }
-
-            ImGui::SeparatorText("Receiver Layer Mask");
-            // ビット 0〜7 を個別チェックボックスで表示。残りは hex 入力で直接編集。
-            static constexpr const char* kLayerNames[] = {
-                "Default", "TransparentFX", "Ignore Raycast", "User Layer 3",
-                "Water",   "UI",            "User Layer 6",   "User Layer 7"
-            };
-            for (int i = 0; i < 8; ++i) {
-                bool checked = (dc.receiverLayerMask & (1u << i)) != 0;
-                if (ImGui::Checkbox(kLayerNames[i], &checked)) {
-                    if (checked) {
-                        dc.receiverLayerMask |=  (1u << i);
-                    } else {
-                        dc.receiverLayerMask &= ~(1u << i);
-                    }
-                }
-                if (i % 2 == 0) {
-                    ImGui::SameLine(160.0f);
-                }
-            }
-            ImGui::InputScalar("Mask (hex)", ImGuiDataType_U32, &dc.receiverLayerMask,
-                               nullptr, nullptr, "%08X",
-                               ImGuiInputTextFlags_CharsHexadecimal);
+            DrawDecalInspector(dc, ctx);
         });
 
     // EnvironmentLightComponent

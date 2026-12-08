@@ -6,6 +6,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
+#include <Graphics/Frame/View/Lighting/ColorTemperature.hpp>
 #include "InspectorCommon.hpp"
 #include <cstring>
 
@@ -136,6 +137,183 @@ void DrawCameraDistanceCulling(scene::CameraComponent& cc, EditorContext& c)
     ImGui::Spacing();
 }
 
+
+using LightType = scene::LightComponent::Type;
+
+/// @brief 強度の行の下に、種類ごとの単位の説明を出す。
+/// @param[in] lc 対象のライト。
+/// @note タイプごとに単位が違うことを、値を触る場所で明示する。Point の感覚のまま Area へ 10 を入れると albedo x 0.04 でほぼ見えず、«実装が壊れている» と読み違える (実例あり)。
+void DrawLightIntensityUnitNote(const scene::LightComponent& lc)
+{
+    switch (lc.type) {
+    case LightType::Directional:
+        ImGui::TextWrapped("放射照度 (1.0 = albedo そのまま)");
+        break;
+    case LightType::Area:
+        ImGui::TextColored({ 1.0f, 0.80f, 0.40f, 1.0f },
+                           "面の輝度。1/d^2 は掛からない — 天井照明なら 100〜200");
+        break;
+    default:
+        ImGui::TextWrapped("1m 地点の明るさ (1/d^2 減衰)。明るい屋外なら 15〜30");
+        break;
+    }
+}
+
+/// @brief 色温度から作った色を見せるボタンと、目安の一覧を描く。数値だけでは何色になるか分からないため。
+/// @param[in] lc 対象のライト。
+void DrawLightTemperaturePreview(const scene::LightComponent& lc)
+{
+    const math::Vector3 preview = renderer::ColorFromTemperature(lc.colorTemperature);
+    ImGui::ColorButton("##tempPreview",
+                       ImVec4(preview.x, preview.y, preview.z, 1.0f),
+                       ImGuiColorEditFlags_NoTooltip, ImVec2(0.0f, 0.0f));
+    ImGui::SameLine();
+    ImGui::TextDisabled("1900=ろうそく 2700=白熱灯 4000=蛍光灯 6500=昼光 10000=日陰");
+}
+
+/// @brief Transform の位置を編集する行。位置はライトの宣言ではなく GameObject が持つので、宣言からは描けない。
+/// @param[in,out] go 位置を持つ GameObject。
+void DrawLightPosition(scene::GameObject& go)
+{
+    float pos[3] = {
+        go.transform.position.x,
+        go.transform.position.y,
+        go.transform.position.z
+    };
+    if (widgets::DragAxes("Position", pos, 3, 0.1f)) {
+        go.transform.position = { pos[0], pos[1], pos[2] };
+    }
+}
+
+/// @brief 発光体の大きさ (Source Radius / Length) と、その補足を描く。Area は幅と高さがその役割なので出さない。
+/// @param[in,out] lc 対象のライト。
+/// @param[in]     c  行を宣言から描くためのエディタ文脈。
+void DrawLightSourceRows(scene::LightComponent& lc, EditorContext& c)
+{
+    if (lc.type == LightType::Directional || lc.type == LightType::Area) {
+        return;
+    }
+    DrawReflectedRow(lc, c, "sourceRadius");
+    if (lc.type == LightType::Tube) {
+        DrawReflectedRow(lc, c, "sourceLength");
+        ImGui::TextDisabled("管の軸は Transform の Right");
+    } else if (lc.sourceRadius <= 0.0f) {
+        ImGui::TextDisabled("0 = 厳密な点光源。上げるとハイライトと影の縁が柔らかくなる");
+    }
+}
+
+/// @brief Transform の前方向を読み取り専用で見せる。Point / Sphere は向きを持たないので出さない。
+/// @param[in] go ライトを持つ GameObject。
+/// @param[in] lc 対象のライト。
+void DrawLightForward(const scene::GameObject& go, const scene::LightComponent& lc)
+{
+    if (lc.type == LightType::Point || lc.type == LightType::Sphere) {
+        return;
+    }
+    auto fwd = go.transform.forward;
+    float dir[3] = { fwd.x, fwd.y, fwd.z };
+    property::InputFloat3("Forward", dir, "%.3f", ImGuiInputTextFlags_ReadOnly);
+}
+
+/// @brief Directional の影の方式 (Realtime / Auto Bake / Cached Far Cascade) と、方式ごとの補足・焼き込み方向を描く。
+/// @param[in,out] go ライトを持つ GameObject。「Use Current」が向きを読む。
+/// @param[in,out] lc 対象のライト。
+/// @note 保存は 5 つの値を持つが、Directional の画面には先頭の 3 つだけを出す (旧 Inspector と同じ)。
+void DrawDirectionalShadowMode(scene::GameObject& go, scene::LightComponent& lc)
+{
+    const char* shadowModes[] = {"Realtime", "Auto Bake", "Cached Far Cascade"};
+    int shadowMode = static_cast<int>(lc.shadowMode);
+    if (property::Combo("Shadow Mode", &shadowMode, shadowModes, IM_ARRAYSIZE(shadowModes))) {
+        lc.shadowMode = static_cast<scene::LightComponent::ShadowMode>(shadowMode);
+    }
+    if (lc.shadowMode == scene::LightComponent::ShadowMode::AUTO_BAKE) {
+        const auto drawBakeDirection = [&go](const char* label, math::Vector3& direction) {
+            ImGui::PushID(label);
+            widgets::DragAxes(label, direction, 0.01f, -1.0f, 1.0f);
+            if (ImGui::SmallButton("Use Current")) {
+                direction = go.transform.Forward();
+            }
+            ImGui::PopID();
+        };
+        drawBakeDirection("Day Direction", lc.shadowBakeDayDirection);
+        drawBakeDirection("Evening Direction", lc.shadowBakeEveningDirection);
+        ImGui::TextDisabled("Play prepares static far shadows for both directions.");
+    }
+    if (lc.shadowMode == scene::LightComponent::ShadowMode::CACHED_FAR_CASCADE) {
+        ImGui::TextDisabled("Play updates middle/far cascades every 4/8 frames with four cascades.");
+    }
+}
+
+/// @brief Point の影をステンシルボリュームにするチェックボックス。オンの間は対応するパスの補足を出す。
+/// @param[in,out] lc 対象のライト。shadowMode を Stencil Volume と Realtime の間で切り替える。
+void DrawPointStencilShadowToggle(scene::LightComponent& lc)
+{
+    bool stencil = lc.shadowMode == scene::LightComponent::ShadowMode::STENCIL_VOLUME;
+    if (property::Checkbox("Stencil Shadow Volume", &stencil)) {
+        lc.shadowMode = stencil ? scene::LightComponent::ShadowMode::STENCIL_VOLUME : scene::LightComponent::ShadowMode::REALTIME;
+    }
+    if (stencil) {
+        ImGui::TextDisabled("Deferred / Deferred+ : rigid opaque mesh casters");
+    }
+}
+
+/// @brief Light の本体を Reflect() の宣言から描く。種類・昼夜・クッキー・明滅による表示の分岐は宣言 (LightComponent::Reflect) が持つ。
+/// @param[in,out] go           ライトを持つ GameObject。位置と向きの行が読み書きする。
+/// @param[in,out] lc           対象のライト。
+/// @param[in]     c            プロジェクトルートなどのエディタ文脈。
+/// @param[in]     dayNightDriven SkyRenderer の昼夜カーブがこのライトの色と強度を上書きしている状態か。上書きは RenderSystem が毎フレーム行うので、編集しても画面は変わらない。出典を示さないと «ライトが壊れている» と読めてしまう。
+/// @note 宣言の外に残すのは、Transform を読み書きする行 (Position・Forward)、値から作る見た目 (色温度のプレビュー・種類ごとの単位の説明・昼夜の灰色)、1 つの enum を別の形で見せる行 (Directional の影の方式・Point のステンシル)。
+void DrawLightInspector(scene::GameObject& go, scene::LightComponent& lc, EditorContext& c, bool dayNightDriven)
+{
+    ReflectedFieldHooks hooks;
+    // Color・Source・Shadow Bias は画面の位置が宣言順と違うため、下の afterRow / beforeSection の中で宣言から 1 行ずつ描く。
+    // Shadow Mode と焼き込み方向は、enum を別の形 (3 択のコンボ・チェックボックス) で見せるので手書きに差し替える。
+    hooks.selfDrawnKeys = { "color", "sourceRadius", "sourceLength", "shadowMode", "shadowBakeDayDirection",
+                            "shadowBakeEveningDirection", "shadowBias" };
+    hooks.afterRow = [&go, &lc, &c, dayNightDriven](const char* key) {
+        const bool drivenBySky = IsLightDrivenBySky(lc, dayNightDriven);
+        if (std::strcmp(key, "type") == 0) {
+            // 昼夜に駆動される間、色・強度の行を灰色にする。終わりは intensity の行の直後。
+            // Type のコンボが書き換えた値は、この行の描画が終わるまでライトへ戻らない。種類を切り替えたフレームだけ、灰色の判定が 1 フレーム遅れる。
+            ImGui::BeginDisabled(drivenBySky);
+        } else if (std::strcmp(key, "useColorTemperature") == 0) {
+            if (!lc.useColorTemperature) {
+                DrawReflectedRow(lc, c, "color");
+            }
+        } else if (std::strcmp(key, "colorTemperature") == 0) {
+            DrawLightTemperaturePreview(lc);
+        } else if (std::strcmp(key, "intensity") == 0) {
+            DrawLightIntensityUnitNote(lc);
+            ImGui::EndDisabled();
+            if (drivenBySky) {
+                ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
+                                   "Sky Renderer の Day Night が上書き中 (向きはこのライトのまま)");
+            }
+            if (lc.type != LightType::Directional) {
+                DrawLightPosition(go);
+            }
+        } else if (std::strcmp(key, "shadowStrength") == 0) {
+            // 宣言は Bias が先だが、画面は Strength → Bias の順。続けて種類ごとの影の設定を置く。
+            DrawReflectedRow(lc, c, "shadowBias");
+            if (lc.type == LightType::Directional) {
+                DrawDirectionalShadowMode(go, lc);
+            } else if (lc.type == LightType::Point) {
+                DrawPointStencilShadowToggle(lc);
+            }
+        }
+    };
+    hooks.beforeSection = [&go, &lc, &c](const char* label) {
+        if (std::strcmp(label, "Shadow") == 0) {
+            // 発光体の大きさと向きは Shadow の見出しの前に置く。
+            DrawLightSourceRows(lc, c);
+            DrawLightForward(go, lc);
+        }
+        // 節の見出しの前に区切り線を引く (旧 Inspector の Separator + SeparatorText)。
+        ImGui::Separator();
+    };
+    DrawReflectedFields(lc, c, hooks);
+}
+
 } // namespace
 
 void DrawLightingInspectors(scene::GameObject* go, EditorContext& ctx, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType)
@@ -154,7 +332,7 @@ void DrawLightingInspectors(scene::GameObject* go, EditorContext& ctx, std::any&
                     break;
                 }
             }
-            DrawLightFields(*go, lc, dayNightDriven, c.projectRoot);
+            DrawLightInspector(*go, lc, c, dayNightDriven);
         });
 
     DrawComponentSection<scene::CameraComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Camera",

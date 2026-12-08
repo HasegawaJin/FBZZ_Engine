@@ -4,9 +4,11 @@
 /// @date    2025-06-12
 #pragma once
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <cstdint>
+#include <span>
 #include <string>
 
 namespace fbzz::scene {
@@ -133,29 +135,51 @@ struct LightComponent {
     const char* GetTypeName() const { return "Light"; }
     void Reflect(IReflector& r)
     {
-        int typeValue = static_cast<int>(type);
-        r.Field("type", typeValue);
-        if (typeValue < 0) {
-            typeValue = 0;
-        }
-        if (typeValue > 5) {
-            typeValue = 5;
-        }
-        type = static_cast<Type>(typeValue);
+        // 画面の並び (節・補足・種類ごとの表示条件と範囲) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。
+        // 画面の順が宣言順と違う行 (Color・Source Radius / Length・Shadow Bias・Shadow Mode) は、Inspector が selfDrawnKeys で飛ばして
+        // 手書きの部品の隣へ置く (InspectorLighting.cpp)。
+        static constexpr const char* kTypeNames[]{ "Directional", "Point", "Spot", "Area (Rect)", "Sphere", "Tube" };
+        SpecEnum(r, "type", type, std::span<const char* const>(kTypeNames), FieldSpec{}.Label("Type"));
+        // 以降の表示条件は、上のコンボが今のフレームで書き換えた値を読む。
+        const bool isDirectional = type == Type::Directional;
+        const bool isSpot = type == Type::Spot;
+        const bool isArea = type == Type::Area;
+        const bool isTube = type == Type::Tube;
+        const bool isCube = type == Type::Point || type == Type::Sphere || isTube;
         r.Field("enabled", enabled);
-        r.ColorField("color", color);
-        r.Field("useColorTemperature", useColorTemperature);
-        r.Field("colorTemperature",    colorTemperature);
-        r.Field("intensity", intensity);
-        r.Field("sourceRadius", sourceRadius);
-        r.Field("sourceLength", sourceLength);
-        r.Field("range", range);
-        r.Field("innerCone", innerCone);
-        r.Field("outerCone", outerCone);
-        r.Field("areaWidth",    areaWidth);
-        r.Field("areaHeight",   areaHeight);
-        r.Field("areaTwoSided", areaTwoSided);
-        r.Field("castShadows",    castShadows);
+        SpecField(r, "color", color, FieldSpec{}.Label("Color").AsColor().VisibleIf(!useColorTemperature));
+        SpecField(r, "useColorTemperature", useColorTemperature, FieldSpec{}.Label("Use Color Temperature"));
+        SpecField(r, "colorTemperature", colorTemperature,
+            FieldSpec{}.Label("Temperature").Step(25.0f).Range(1000.0f, 15000.0f).Decimals(0).Unit(" K")
+                .VisibleIf(useColorTemperature));
+        // Area は上限 200 では足りない。単位が「面の輝度」で、小さなパネルほど大きな値が要るため (intensity の説明を参照)。
+        SpecField(r, "intensity", intensity,
+            FieldSpec{}.Label("Intensity").Step(isArea ? 1.0f : 0.05f).Range(0.0f, isArea ? 2000.0f : 200.0f));
+        // 発光体の大きさ。Area は幅と高さがその役割なので出さない。
+        SpecField(r, "sourceRadius", sourceRadius,
+            FieldSpec{}.Label("Source Radius").Step(0.005f).Range(0.0f, 10.0f).Decimals(3).Unit(" m")
+                .VisibleIf(!isDirectional && !isArea));
+        SpecField(r, "sourceLength", sourceLength,
+            FieldSpec{}.Label("Source Length").Step(0.05f).Range(0.0f, 50.0f).Decimals(2).Unit(" m")
+                .VisibleIf(isTube));
+        SpecField(r, "range", range,
+            FieldSpec{}.Label("Range").Step(0.1f).Range(0.0f, 500.0f).VisibleIf(!isDirectional));
+        SpecField(r, "innerCone", innerCone,
+            FieldSpec{}.Label("Inner Cone").Step(0.5f).Range(0.0f, 89.0f).VisibleIf(isSpot));
+        SpecField(r, "outerCone", outerCone,
+            FieldSpec{}.Label("Outer Cone").Step(0.5f).Range(0.0f, 89.0f).VisibleIf(isSpot));
+        SpecField(r, "areaWidth", areaWidth,
+            FieldSpec{}.Label("Width").Step(0.05f).Range(0.01f, 100.0f).Decimals(2).Unit(" m").VisibleIf(isArea));
+        SpecField(r, "areaHeight", areaHeight,
+            FieldSpec{}.Label("Height").Step(0.05f).Range(0.01f, 100.0f).Decimals(2).Unit(" m").VisibleIf(isArea));
+        SpecField(r, "areaTwoSided", areaTwoSided, FieldSpec{}.Label("Two Sided").VisibleIf(isArea));
+        if (isArea) {
+            r.Remark("面の向きは Transform の Forward。板の裏は Two Sided で照らす");
+        }
+
+        r.Section("Shadow");
+        SpecField(r, "castShadows", castShadows, FieldSpec{}.Label("Cast Shadows"));
+        const bool shadowed = castShadows;
         {
             static constexpr const char* kShadowModes[]{"Realtime", "Auto Bake", "Cached Far Cascade", "Stencil Volume", "Cached Static"};
             int mode = static_cast<int>(shadowMode);
@@ -167,34 +191,90 @@ struct LightComponent {
         }
         r.Field("shadowBakeDayDirection", shadowBakeDayDirection);
         r.Field("shadowBakeEveningDirection", shadowBakeEveningDirection);
-        r.Field("shadowBias",     shadowBias);
-        r.Field("shadowStrength", shadowStrength);
-        r.Field("shadowDistance", shadowDistance);
-        r.Field("shadowNearPlane", shadowNearPlane);
-        r.Field("cookiePath",     cookiePath);
-        r.Field("cookieRotation", cookieRotation);
-        {
-            int mode = static_cast<int>(flickerMode);
-            r.Field("flickerMode", mode);
-            if (mode < 0) {
-                mode = 0;
+        SpecField(r, "shadowBias", shadowBias,
+            FieldSpec{}.Label("Shadow Bias").Step(0.05f).Range(0.1f, 10.0f).VisibleIf(shadowed));
+        SpecField(r, "shadowStrength", shadowStrength,
+            FieldSpec{}.Label("Shadow Strength").Step(0.01f).Range(0.0f, 1.0f).VisibleIf(shadowed));
+        // 0 以下は描画設定の距離を使うので、数字ではなく文字で見せる (数値の変換指定を含まない書式は許される)。
+        SpecField(r, "shadowDistance", shadowDistance,
+            FieldSpec{}.Label("Shadow Distance Override").Step(5.0f).Range(0.0f, 2000.0f)
+                .Format(shadowDistance <= 0.0f ? "Render Settings" : "%.1f m")
+                .Tip("カメラ前方への影の最大距離 [m]。正の値は描画設定より優先されます。\n"
+                     "0 にすると描画設定の Shadow Distance を使います。")
+                .VisibleIf(shadowed && isDirectional));
+        SpecField(r, "shadowNearPlane", shadowNearPlane,
+            FieldSpec{}.Label("Shadow Near Plane").Step(0.01f).Range(0.01f, 10.0f).Decimals(2).Unit(" m")
+                .VisibleIf(shadowed && !isDirectional));
+        if (shadowed && !isDirectional) {
+            // タイルの取り合いは «置いたのに影が出ない» の唯一の原因なので、この型が何枚使うかをその場で出す。
+            r.Remark(isCube ? "アトラスのタイルは 16 枚。この型は全方位なのでキューブ 6 面 = 6 枚"
+                            : "アトラスのタイルは 16 枚。この型は 1 枚");
+            r.Remark("割り当てはカメラに近い順。あふれた光源は影を落とさない");
+            if (isArea) {
+                r.Remark("Area は法線方向 75 度ぶんだけ。真横へは影が出ない");
             }
-            if (mode > 3) {
-                mode = 3;
+            if (isTube) {
+                r.Remark("管の長さは影の形に効かない (中心から焼く)。ぼけ幅は Source Radius");
             }
-            flickerMode = static_cast<FlickerMode>(mode);
         }
-        r.Field("flickerAmplitude", flickerAmplitude);
-        r.Field("flickerFrequency", flickerFrequency);
-        r.Field("flickerNoise",     flickerNoise);
-        r.Field("flickerPhase",     flickerPhase);
+
+        // Cookie は Spot だけ。節の見出しも Spot のときだけ出す (見出しは保存に影響しない)。
+        if (isSpot) {
+            r.Section("Cookie");
+        }
+        SpecField(r, "cookiePath", cookiePath,
+            FieldSpec{}.Label("Cookie").Files(".png,.jpg,.dds,.tga").VisibleIf(isSpot));
+        SpecField(r, "cookieRotation", cookieRotation,
+            FieldSpec{}.Label("Cookie Rotation").Step(1.0f).Range(-180.0f, 180.0f).Decimals(0).Unit(" deg")
+                .VisibleIf(isSpot && !cookiePath.empty()));
+
+        // 明滅。既定は Off なので、既存のライトでは «Flicker» の行 1 本しか増えない。
+        // «Play 中だけ» と書き添えるのは、駆動する LightFlickerSystem が intensity という保存されるフィールドを書き換えるため、編集中は動かさないため。
+        // 注記が無いと «設定したのに Scene ビューが揺れない = 壊れている» と読める。
+        r.Section("Flicker");
+        static constexpr const char* kFlickerModeNames[]{ "Off", "Sine", "Noise", "Curve" };
+        SpecEnum(r, "flickerMode", flickerMode, std::span<const char* const>(kFlickerModeNames),
+            FieldSpec{}.Label("Flicker Mode")
+                .Tip("Off   : 無効 (既定)。intensity はそのまま\n"
+                     "Sine  : 滑らかな脈動。呼吸する光・ボスの目\n"
+                     "Noise : 不規則な揺らぎ。たいまつ・壊れた蛍光灯\n"
+                     "Curve : 下のカーブを 1 周期として繰り返す。放電のような作り込んだ形"));
+        const bool flickering = flickerMode != FlickerMode::Off;
+        if (!flickering) {
+            r.Remark("intensity は揺れません");
+        }
+        SpecField(r, "flickerAmplitude", flickerAmplitude,
+            FieldSpec{}.Label("Flicker Amplitude").Gauge(0.0f, 1.0f).VisibleIf(flickering)
+                .Tip("揺れの深さ。倍率 = 1 - Amplitude * (1 - 波形)。\n"
+                     "0 で無効 (常に 1 倍)、1 で消灯まで落ちます。\n"
+                     "オーサリングした Intensity は «ピーク» として扱われ、上へは振れません。"));
+        SpecField(r, "flickerFrequency", flickerFrequency,
+            FieldSpec{}.Label("Flicker Frequency").Step(0.05f).Range(0.0f, 60.0f).Decimals(2).Unit(" Hz")
+                .VisibleIf(flickering)
+                .Tip("1 秒あたりの周期数。Curve モードではカーブ 1 周の速さです。"));
+        SpecField(r, "flickerNoise", flickerNoise,
+            FieldSpec{}.Label("Flicker Noise").Gauge(0.0f, 1.0f)
+                .VisibleIf(flickering && flickerMode != FlickerMode::Noise)
+                .Tip("波形へ混ぜるノイズの量。0 で純粋な波形、1 で完全にノイズ。\n"
+                     "きれいな脈動に «不安定さ» を足すのに使います。"));
+        SpecField(r, "flickerPhase", flickerPhase,
+            FieldSpec{}.Label("Flicker Phase").Gauge(0.0f, 1.0f).VisibleIf(flickering)
+                .Tip("位相オフセット。同じ設定のライトを並べたとき、揃って光らないようずらします。"));
         {
             // IReflector は uint32_t 非対応のため int 経由で往復させる。
             int seed = static_cast<int>(flickerSeed);
-            r.Field("flickerSeed", seed);
+            SpecField(r, "flickerSeed", seed,
+                FieldSpec{}.Label("Flicker Seed").Step(1.0f).Range(0.0f, 65535.0f).VisibleIf(flickering)
+                    .Tip("ノイズ列の種。同じ Seed と同じ Phase なら、何度走らせても同じ揺れになります。\n"
+                         "隣のたいまつと «違う揺れ» にしたいときだけ変えてください。"));
             flickerSeed = static_cast<std::uint32_t>(seed < 0 ? 0 : seed);
         }
-        r.Field("flickerCurve", flickerCurve);
+        // 縦軸は倍率。1 を超えると増幅になるので、上限は 2 まで取る (Range の上限がカーブの縦軸になる)。
+        SpecField(r, "flickerCurve", flickerCurve,
+            FieldSpec{}.Label("Flicker Curve").Range(0.0f, 2.0f).VisibleIf(flickerMode == FlickerMode::Curve));
+        if (flickering) {
+            r.Remark("揺れるのは Play 中だけです (保存値は Intensity のまま)");
+        }
     }
     /// @note Directional / Spot / Area の方向 → Transform::Forward()
     /// @note Point / Spot / Area の位置      → Transform::position

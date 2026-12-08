@@ -7,7 +7,9 @@
 /// @note テクスチャを投影する。lifetime < 0 で永続、>= 0 で時間経過によりフェードアウト→削除。
 #pragma once
 #include <Physics/Collision/Filtering/Layer.hpp>
+#include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -122,33 +124,98 @@ struct DecalComponent {
     const char* GetTypeName() const { return "Decal"; }
     void Reflect(IReflector& r)
     {
+        // 画面の並び (節・表示条件・値で変わる書式) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。
+        // 4 つの float を 1 つの色として見せる行 (albedo・emissive) と、保存しない opacity・レイヤーマスクのチェックボックスは
+        // Inspector が selfDrawnKeys で飛ばして手書きする (InspectorEnvironment.cpp)。fadeTime は画面で fadeInTime の下に置くため同じ扱い。
         r.Field("enabled",         enabled);
-        r.Field("materialPath",    materialPath);
-        r.Tooltip("デカールマテリアル (.mat)。空欄で組み込みのテクスチャ投影。"
-                  "render_path = \"decal\" のものだけが使えます");
-        r.Field("albedoTexPath",   albedoTexPath);
-        r.Field("normalTexPath",   normalTexPath);
-        r.Field("emissiveTexPath", emissiveTexPath);
+        r.Section("Material");
+        SpecField(r, "materialPath", materialPath,
+            FieldSpec{}.Label("Material (.mat)").Files(".mat")
+                .Tip("render_path = \"decal\" の .mat だけが使えます。\n"
+                     "空欄のときは下のテクスチャと色で組み込みシェーダーが描きます。"));
+
+        // .mat 指定時は組み込みの値が渡らない。Inspector はこの先 (Textures から Normal Strength まで) を灰色にする。
+        // 拡張子は Editor の widgets::kTextureAssetFilter と同じ並びにすること (ReflectedInspectorParityTests が突き合わせる)。
+        static constexpr const char* kTextureExtensions = ".fztex,.png,.jpg,.jpeg,.tga,.dds,.bmp,.hdr,.exr";
+        r.Section("Textures");
+        SpecField(r, "albedoTexPath", albedoTexPath, FieldSpec{}.Label("Albedo (t0)").Files(kTextureExtensions));
+        SpecField(r, "normalTexPath", normalTexPath, FieldSpec{}.Label("Normal (t1)").Files(kTextureExtensions));
+        SpecField(r, "emissiveTexPath", emissiveTexPath, FieldSpec{}.Label("Emissive (t3)").Files(kTextureExtensions));
+
+        r.Section("Surface");
         r.Field("albedoR",         albedoColor[0]);
         r.Field("albedoG",         albedoColor[1]);
         r.Field("albedoB",         albedoColor[2]);
         r.Field("albedoA",         albedoColor[3]);
-        r.Field("normalStrength",  normalStrength);
-        r.Field("angleFadeStrength", angleFadeStrength);
-        r.Field("angleFadeDegrees",  angleFadeDegrees);
+        SpecField(r, "normalStrength", normalStrength, FieldSpec{}.Label("Normal Strength").Gauge(0.0f, 2.0f));
+
+        // 行に複数アイテムがあるため、ホバーの説明はゲージ自身が扱う (FieldSpec の Tip)。
+        r.Section("Angle Fade");
+        SpecField(r, "angleFadeStrength", angleFadeStrength,
+            FieldSpec{}.Label("Angle Fade").Gauge(0.0f, 1.0f)
+                .Tip("受け面が投影軸から傾くほどデカールを薄くします (0 で無効)。\n"
+                     "OBB 投影は斜めな面へ当てるとテクスチャが引き伸ばされ、長い筋になります。\n"
+                     "着弾痕や血痕が壁と床の角をまたいだ瞬間に「伸びた汚れ」として露見する、\n"
+                     "デカールで最も目立つ破綻がこれです。"));
+        SpecField(r, "angleFadeDegrees", angleFadeDegrees,
+            FieldSpec{}.Label("Fade Limit (deg)").Gauge(0.0f, 89.0f).Format("%.0f\xc2\xb0")
+                .Tip("これ以上寝た面ではデカールが完全に消えます。"));
+
+        r.Section("Emissive");
         r.Field("emissiveR",       emissiveColor[0]);
         r.Field("emissiveG",       emissiveColor[1]);
         r.Field("emissiveB",       emissiveColor[2]);
-        r.Field("emissiveScale",   emissiveScale);
-        r.Field("lifetime",   lifetime);
-        r.Field("fadeTime",   fadeTime);
-        r.Field("fadeInTime", fadeInTime);
-        r.Field("age",        age);
-        r.Field("frameCount",   frameCount);
-        r.Field("framesPerRow", framesPerRow);
-        r.Field("frameRate",    frameRate);
-        r.Field("frameLoop",    frameLoop);
-        r.Field("sortOrder",    sortOrder);
+        SpecField(r, "emissiveScale", emissiveScale, FieldSpec{}.Label("Emissive Scale").Step(0.01f).Range(0.0f, 100.0f));
+
+        // 値で書式が変わる行 (永続・即時・自動) は、数字の代わりに意味を文字で見せる。数値の変換指定を含まない書式は許される。
+        r.Section("Lifetime");
+        SpecField(r, "lifetime", lifetime,
+            FieldSpec{}.Label("Lifetime (s)").Step(0.1f).Range(-1.0f, 3600.0f)
+                .Format(lifetime < 0.0f ? "Permanent" : "%.1f s"));
+        SpecField(r, "fadeTime", fadeTime,
+            FieldSpec{}.Label("Fade Time (s)").Step(0.05f).Range(0.0f, 60.0f)
+                .Tip("消える前のフェード時間。Lifetime が Permanent のときは効きません。"));
+        SpecField(r, "fadeInTime", fadeInTime,
+            FieldSpec{}.Label("Fade In (s)").Step(0.05f).Range(0.0f, 60.0f)
+                .Format(fadeInTime <= 0.0f ? "Instant" : "%.2f s")
+                .Tip("出現時に濃くなっていく時間。0 でいきなり全濃度 (従来の挙動)。\n"
+                     "血だまりが広がる・焦げが焼き付く、といった «痕が付く» 過程を作ります。\n"
+                     "Permanent なデカールでも効きます。"));
+        // 経過時間は DecalPass が進める値で、編集は止める。
+        SpecField(r, "age", age, FieldSpec{}.Label("Age (s)").Decimals(2).Unit(" s").Disabled());
+
+        r.Section("Flipbook");
+        SpecField(r, "frameCount", frameCount,
+            FieldSpec{}.Label("Frame Count").Step(1.0f).Range(0.0f, 4096.0f)
+                .Format(frameCount > 1 ? "%d" : "Off")
+                .Tip("アトラスに詰めたコマ数。0 または 1 で無効 (UV は素通し)。\n"
+                     "焦げの広がり・血の乾き・亀裂の進行をテクスチャだけで作れます。\n"
+                     "コマの境界はバイリニアが隣を拾うので、各コマの周囲に余白を作ってください。"));
+        // コマ送りが有効 (2 コマ以上) のときだけ、残りの行を出す。
+        const bool flipbook = frameCount > 1;
+        SpecField(r, "framesPerRow", framesPerRow,
+            FieldSpec{}.Label("Frames Per Row").Step(1.0f).Range(1.0f, static_cast<float>(std::max(frameCount, 1)))
+                .VisibleIf(flipbook)
+                .Tip("横方向のコマ数。縦の段数は Frame Count から切り上げで決まります。"));
+        SpecField(r, "frameRate", frameRate,
+            FieldSpec{}.Label("Frame Rate").Step(0.5f).Range(0.0f, 240.0f)
+                .Format(frameRate > 0.0f ? "%.1f fps" : "Fit lifetime")
+                .VisibleIf(flipbook)
+                .Tip("0 なら Lifetime いっぱいで 1 周します (Permanent では進みません)。\n"
+                     ">0 なら秒あたりのコマ数。"));
+        SpecField(r, "frameLoop", frameLoop,
+            FieldSpec{}.Label("Frame Loop").VisibleIf(flipbook)
+                .Tip("OFF: 最後のコマで止まる (焦げ・傷が «進んで残る»)\n"
+                     "ON : 先頭へ戻って繰り返す (電気の走る痕)"));
+
+        r.Section("Sorting");
+        SpecField(r, "sortOrder", sortOrder,
+            FieldSpec{}.Label("Sort Order").Step(1.0f).Range(-1024.0f, 1024.0f)
+                .Tip("小さいほど先に描く = 後ろになります。\n"
+                     "デカールは深度を書かないので、合成する順番だけが重なりの前後を決めます。\n"
+                     "同じ値のデカールは Hierarchy の並び順のままです。"));
+
+        r.Section("Receiver Layer Mask");
         // IReflector は uint32_t 非対応のため int 経由でシリアライズする。
         // ~0u (-1) も含め正しくラウンドトリップする。
         { int v = static_cast<int>(receiverLayerMask);

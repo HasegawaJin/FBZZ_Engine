@@ -1341,7 +1341,9 @@ struct ComponentImGuiReflector final : ImGuiReflector {
 /// @brief DrawReflectedFields が汎用の描画の途中へ専用の部品を差し込むための指定。
 struct ReflectedFieldHooks {
     std::vector<std::string> selfDrawnKeys; ///< 呼び出し側が自分で描く保存キー。宣言は残るが、汎用の描画では飛ばす。
-    std::function<void(const char* key)> afterRow; ///< 保存キーの行を描き終えるたびに呼ぶ。宣言の途中へ部品を差し込む。
+    std::function<void(const char* key)> afterRow; ///< 保存キーの行を描き終えるたびに呼ぶ。宣言の途中へ部品を差し込む。表示されなかった行 (VisibleIf が false・selfDrawnKeys) では呼ばれない。
+    std::function<void(const char* label)> beforeSection; ///< `IReflector::Section` の見出しを描く直前に呼ぶ。見出しの前の区切り線や、灰色の範囲の開始に使う。
+    std::function<void(const char* label)> afterSection; ///< 見出しを描いた直後に呼ぶ。見出しの下へ専用の行 (まとめて 1 行にする色・チェックボックスの並び) を差し込む。
 };
 
 /// @brief Component の Reflect() が宣言したフィールドを、表示名・範囲・単位・節・補足つきで描く。
@@ -1356,12 +1358,39 @@ void DrawReflectedFields(T& component, EditorContext& editorContext, const Refle
     reflector.m_honorFieldSpec = true;
     reflector.m_selfDrawnKeys = hooks.selfDrawnKeys;
     reflector.m_afterRow = hooks.afterRow;
+    reflector.m_beforeSection = hooks.beforeSection;
+    reflector.m_afterSection = hooks.afterSection;
     reflector.managedControlPoints = std::is_same_v<T, scene::SplineComponent>
         || std::is_same_v<T, scene::LineRendererComponent> || std::is_same_v<T, scene::NavMeshPatrolComponent>
         || std::is_same_v<T, scene::NavMeshOffMeshLinkComponent>;
     reflector.managedClothAnchors = std::is_same_v<T, scene::ClothComponent>;
     reflector.m_projectRoot = editorContext.projectRoot;
     component.Reflect(reflector);
+}
+
+/// @brief Reflect() が宣言した 1 行だけを、手書きの部品の隣へ描く。
+/// @param[in,out] component  描く Component。編集結果が直接書き込まれる。
+/// @param[in]     editorContext アセットピッカーが使うプロジェクトルートの取得元。
+/// @param[in]     key        描く行の保存キー。表示条件 (VisibleIf) が false なら何も描かない。
+/// @note 宣言順 (= 保存キーの順) と画面の順が違う Component が、`selfDrawnKeys` で飛ばした行を `afterRow` / `afterSection` の中で画面の位置へ置くために使う。ラベル・範囲・書式・ツールチップは宣言のものがそのまま使われ、手書きとの二重管理にならない。
+/// @note Reflect() を最初から最後まで走らせて key の行だけを描く。値を書き換える処理 (範囲の丸め) は毎フレームの描画でも走っているので、もう一度走っても結果は変わらない。カーブ・リストなど 1 行に収まらない項目には使わない。
+template<typename T>
+void DrawReflectedRow(T& component, EditorContext& editorContext, const char* key)
+{
+    ComponentImGuiReflector reflector;
+    reflector.m_honorFieldSpec = true;
+    reflector.m_onlyKey = key;
+    reflector.m_projectRoot = editorContext.projectRoot;
+    component.Reflect(reflector);
+}
+
+/// @brief SkyRenderer の昼夜カーブが、このライトの色と強度を上書きしているか。
+/// @param[in] light            調べるライト。
+/// @param[in] dayNightEnabled  先頭の有効な SkyRenderer が昼夜カーブを使っているか。
+/// @return 向きだけを持つ Directional が昼夜に駆動されているとき true。上書きは RenderSystem が毎フレーム行うので、Inspector で色と強度を編集しても画面は変わらない (Inspector は該当の行を灰色にして出典を示す)。
+[[nodiscard]] inline bool IsLightDrivenBySky(const scene::LightComponent& light, bool dayNightEnabled)
+{
+    return dayNightEnabled && light.type == scene::LightComponent::Type::Directional;
 }
 
 /// @note Reflect()を持つコピー可能コンポーネントを、共通のヘッダー・Undo・本文描画へ接続する。
@@ -1596,247 +1625,6 @@ void DrawComponentSectionCustom(
     }
 }
 
-/// @note 明滅 (Flicker)。既定は Off なので、既存のライトでは «Flicker» の行 1 本しか増えない。
-/// @note «Play 中だけ» と書き添えるのは、駆動する LightFlickerSystem は intensity という
-/// @note 保存されるフィールドを書き換えるため、編集中は動かさないため。注記が無いと
-/// @note «設定したのに Scene ビューが揺れない = 壊れている» と読める。
-inline void DrawLightFlickerFields(scene::LightComponent& lc)
-{
-    using Flicker = scene::LightComponent::FlickerMode;
-
-    ImGui::Separator();
-    ImGui::SeparatorText("Flicker");
-
-    static constexpr const char* kFlickerModeNames[] = { "Off", "Sine", "Noise", "Curve" };
-    int flickerMode = static_cast<int>(lc.flickerMode);
-    if (property::Combo("Flicker Mode", &flickerMode, kFlickerModeNames,
-                     IM_ARRAYSIZE(kFlickerModeNames))) {
-        lc.flickerMode = static_cast<Flicker>(flickerMode);
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip(
-            "Off   : 無効 (既定)。intensity はそのまま\n"
-            "Sine  : 滑らかな脈動。呼吸する光・ボスの目\n"
-            "Noise : 不規則な揺らぎ。たいまつ・壊れた蛍光灯\n"
-            "Curve : 下のカーブを 1 周期として繰り返す。放電のような作り込んだ形");
-    }
-
-    if (lc.flickerMode == Flicker::Off) {
-        ImGui::TextDisabled("intensity は揺れません");
-        return;
-    }
-
-    widgets::RangeField("Flicker Amplitude", lc.flickerAmplitude, 0.0f, 1.0f, "%.3f",
-        "揺れの深さ。倍率 = 1 - Amplitude * (1 - 波形)。\n"
-        "0 で無効 (常に 1 倍)、1 で消灯まで落ちます。\n"
-        "オーサリングした Intensity は «ピーク» として扱われ、上へは振れません。");
-    property::DragFloat("Flicker Frequency", &lc.flickerFrequency, 0.05f, 0.0f, 60.0f, "%.2f Hz");
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("1 秒あたりの周期数。Curve モードではカーブ 1 周の速さです。");
-    }
-    if (lc.flickerFrequency < 0.0f) {
-        lc.flickerFrequency = 0.0f;
-    }
-
-    if (lc.flickerMode != Flicker::Noise) {
-        widgets::RangeField("Flicker Noise", lc.flickerNoise, 0.0f, 1.0f, "%.3f",
-            "波形へ混ぜるノイズの量。0 で純粋な波形、1 で完全にノイズ。\n"
-            "きれいな脈動に «不安定さ» を足すのに使います。");
-    }
-
-    widgets::RangeField("Flicker Phase", lc.flickerPhase, 0.0f, 1.0f, "%.3f",
-        "位相オフセット。同じ設定のライトを並べたとき、揃って光らないようずらします。");
-
-    int flickerSeed = static_cast<int>(lc.flickerSeed);
-    if (property::DragInt("Flicker Seed", &flickerSeed, 1.0f, 0, 65535)) {
-        lc.flickerSeed = static_cast<std::uint32_t>(flickerSeed < 0 ? 0 : flickerSeed);
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip(
-            "ノイズ列の種。同じ Seed と同じ Phase なら、何度走らせても同じ揺れになります。\n"
-            "隣のたいまつと «違う揺れ» にしたいときだけ変えてください。");
-    }
-
-    if (lc.flickerMode == Flicker::Curve) {
-        // 縦軸は倍率。1 を超えると増幅になるので、上限は 2 まで取る。
-        widgets::CurveEditor("Flicker Curve", lc.flickerCurve, 2.0f);
-    }
-
-    ImGui::TextDisabled("揺れるのは Play 中だけです (保存値は Intensity のまま)");
-}
-
-/// @note dayNightDriven — SkyRenderer の昼夜カーブがこのライトの色/強度を上書きしている状態。
-/// @note 上書きは RenderSystem が毎フレーム行うので、Inspector の値を編集しても画面は変わらない。
-/// @note 引数で受けて出典を示さないと «ライトが壊れている» と読めてしまう。
-inline void DrawLightFields(scene::GameObject& go, scene::LightComponent& lc,
-                            bool dayNightDriven = false,
-                            const std::string& projectRoot = {})
-{
-    static constexpr const char* kTypeNames[] = {
-        "Directional", "Point", "Spot", "Area (Rect)", "Sphere", "Tube" };
-    int typeIdx = static_cast<int>(lc.type);
-    if (property::Combo("Type", &typeIdx, kTypeNames, IM_ARRAYSIZE(kTypeNames))) {
-        lc.type = static_cast<scene::LightComponent::Type>(typeIdx);
-    }
-
-    const bool drivenBySky = dayNightDriven && lc.type == scene::LightComponent::Type::Directional;
-    ImGui::BeginDisabled(drivenBySky);
-    property::Checkbox("Use Color Temperature", &lc.useColorTemperature);
-    if (lc.useColorTemperature) {
-        property::DragFloat("Temperature", &lc.colorTemperature, 25.0f, 1000.0f, 15000.0f, "%.0f K");
-        // 温度から作った色をそのまま見せる。数値だけでは何色になるか分からない。
-        const math::Vector3 preview = renderer::ColorFromTemperature(lc.colorTemperature);
-        ImGui::ColorButton("##tempPreview",
-                           ImVec4(preview.x, preview.y, preview.z, 1.0f),
-                           ImGuiColorEditFlags_NoTooltip, ImVec2(0.0f, 0.0f));
-        ImGui::SameLine();
-        ImGui::TextDisabled("1900=ろうそく 2700=白熱灯 4000=蛍光灯 6500=昼光 10000=日陰");
-    } else {
-        widgets::ColorEdit3("Color", lc.color);
-    }
-    // Area は上限 200 では足りない。単位が「面の輝度」で、小さなパネルほど
-    // 大きな値が要るため (LightComponent.hpp の intensity の説明を参照)。
-    const bool isArea = (lc.type == scene::LightComponent::Type::Area);
-    property::DragFloat("Intensity", &lc.intensity, isArea ? 1.0f : 0.05f,
-                     0.0f, isArea ? 2000.0f : 200.0f);
-    // タイプごとに単位が違うことを、値を触る場所で明示する。Point の感覚のまま Area へ
-    // 10 を入れると albedo x 0.04 でほぼ見えず、«実装が壊れている» と読み違える (実例あり)。
-    switch (lc.type) {
-    case scene::LightComponent::Type::Directional:
-        ImGui::TextWrapped("放射照度 (1.0 = albedo そのまま)"); break;
-    case scene::LightComponent::Type::Area:
-        ImGui::TextColored({ 1.0f, 0.80f, 0.40f, 1.0f },
-                           "面の輝度。1/d^2 は掛からない — 天井照明なら 100〜200");
-        break;
-    default:
-        ImGui::TextWrapped("1m 地点の明るさ (1/d^2 減衰)。明るい屋外なら 15〜30");
-        break;
-    }
-    ImGui::EndDisabled();
-    if (drivenBySky) {
-        ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-                           "Sky Renderer の Day Night が上書き中 (向きはこのライトのまま)");
-    }
-
-    if (lc.type != scene::LightComponent::Type::Directional) {
-        float pos[3] = {
-            go.transform.position.x,
-            go.transform.position.y,
-            go.transform.position.z
-        };
-        if (widgets::DragAxes("Position", pos, 3, 0.1f)) {
-            go.transform.position = { pos[0], pos[1], pos[2] };
-        }
-        property::DragFloat("Range", &lc.range, 0.1f, 0.0f, 500.0f);
-    }
-
-    if (lc.type == scene::LightComponent::Type::Spot) {
-        property::DragFloat("Inner Cone", &lc.innerCone, 0.5f, 0.0f, 89.0f);
-        property::DragFloat("Outer Cone", &lc.outerCone, 0.5f, 0.0f, 89.0f);
-    }
-
-    if (lc.type == scene::LightComponent::Type::Area) {
-        property::DragFloat("Width",  &lc.areaWidth,  0.05f, 0.01f, 100.0f, "%.2f m");
-        property::DragFloat("Height", &lc.areaHeight, 0.05f, 0.01f, 100.0f, "%.2f m");
-        property::Checkbox("Two Sided", &lc.areaTwoSided);
-        ImGui::TextDisabled("面の向きは Transform の Forward。板の裏は Two Sided で照らす");
-    }
-
-    // 発光体の大きさ。Area だけは幅と高さがその役割なので出さない。
-    if (lc.type != scene::LightComponent::Type::Directional &&
-        lc.type != scene::LightComponent::Type::Area) {
-        property::DragFloat("Source Radius", &lc.sourceRadius, 0.005f, 0.0f, 10.0f, "%.3f m");
-        if (lc.type == scene::LightComponent::Type::Tube) {
-            property::DragFloat("Source Length", &lc.sourceLength, 0.05f, 0.0f, 50.0f, "%.2f m");
-            ImGui::TextDisabled("管の軸は Transform の Right");
-        } else if (lc.sourceRadius <= 0.0f) {
-            ImGui::TextDisabled("0 = 厳密な点光源。上げるとハイライトと影の縁が柔らかくなる");
-        }
-    }
-
-    if (lc.type != scene::LightComponent::Type::Point &&
-        lc.type != scene::LightComponent::Type::Sphere) {
-        auto fwd = go.transform.forward;
-        float dir[3] = { fwd.x, fwd.y, fwd.z };
-        property::InputFloat3("Forward", dir, "%.3f", ImGuiInputTextFlags_ReadOnly);
-    }
-
-    ImGui::Separator();
-    ImGui::SeparatorText("Shadow");
-    property::Checkbox("Cast Shadows", &lc.castShadows);
-    if (lc.castShadows) {
-        property::DragFloat("Shadow Strength", &lc.shadowStrength, 0.01f, 0.0f, 1.0f);
-        property::DragFloat("Shadow Bias",     &lc.shadowBias,     0.05f, 0.1f, 10.0f);
-        if (lc.type == scene::LightComponent::Type::Directional) {
-            const char* shadowModes[] = {"Realtime", "Auto Bake", "Cached Far Cascade"};
-            int shadowMode = static_cast<int>(lc.shadowMode);
-            if (property::Combo("Shadow Mode", &shadowMode, shadowModes, IM_ARRAYSIZE(shadowModes))) {
-                lc.shadowMode = static_cast<scene::LightComponent::ShadowMode>(shadowMode);
-            }
-            if (lc.shadowMode == scene::LightComponent::ShadowMode::AUTO_BAKE) {
-                const auto drawBakeDirection = [&go](const char* label, math::Vector3& direction) {
-                    ImGui::PushID(label);
-                    widgets::DragAxes(label, direction, 0.01f, -1.0f, 1.0f);
-                    if (ImGui::SmallButton("Use Current")) {
-                        direction = go.transform.Forward();
-                    }
-                    ImGui::PopID();
-                };
-                drawBakeDirection("Day Direction", lc.shadowBakeDayDirection);
-                drawBakeDirection("Evening Direction", lc.shadowBakeEveningDirection);
-                ImGui::TextDisabled("Play prepares static far shadows for both directions.");
-            }
-            if (lc.shadowMode == scene::LightComponent::ShadowMode::CACHED_FAR_CASCADE) {
-                ImGui::TextDisabled("Play updates middle/far cascades every 4/8 frames with four cascades.");
-            }
-            const char* distFmt = (lc.shadowDistance <= 0.0f) ? "Render Settings" : "%.1f m";
-            property::DragFloat("Shadow Distance Override", &lc.shadowDistance,
-                             5.0f, 0.0f, 2000.0f, distFmt);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("カメラ前方への影の最大距離 [m]。正の値は描画設定より優先されます。\n"
-                                  "0 にすると描画設定の Shadow Distance を使います。");
-            }
-        } else {
-            if (lc.type == scene::LightComponent::Type::Point) {
-                bool stencil = lc.shadowMode == scene::LightComponent::ShadowMode::STENCIL_VOLUME;
-                if (property::Checkbox("Stencil Shadow Volume", &stencil)) {
-                    lc.shadowMode = stencil ? scene::LightComponent::ShadowMode::STENCIL_VOLUME : scene::LightComponent::ShadowMode::REALTIME;
-                }
-                if (stencil) {
-                    ImGui::TextDisabled("Deferred / Deferred+ : rigid opaque mesh casters");
-                }
-            }
-            property::DragFloat("Shadow Near Plane", &lc.shadowNearPlane,
-                             0.01f, 0.01f, 10.0f, "%.2f m");
-            // タイルの取り合いは «置いたのに影が出ない» の唯一の原因なので、
-            // この型が何枚使うかをその場で出す。
-            const bool cube = lc.type == scene::LightComponent::Type::Point
-                           || lc.type == scene::LightComponent::Type::Sphere
-                           || lc.type == scene::LightComponent::Type::Tube;
-            ImGui::TextDisabled(cube
-                ? "アトラスのタイルは 16 枚。この型は全方位なのでキューブ 6 面 = 6 枚"
-                : "アトラスのタイルは 16 枚。この型は 1 枚");
-            ImGui::TextDisabled("割り当てはカメラに近い順。あふれた光源は影を落とさない");
-            if (lc.type == scene::LightComponent::Type::Area) {
-                ImGui::TextDisabled("Area は法線方向 75 度ぶんだけ。真横へは影が出ない");
-            }
-            if (lc.type == scene::LightComponent::Type::Tube) {
-                ImGui::TextDisabled("管の長さは影の形に効かない (中心から焼く)。ぼけ幅は Source Radius");
-            }
-        }
-    }
-
-    if (lc.type == scene::LightComponent::Type::Spot) {
-        ImGui::Separator();
-        ImGui::SeparatorText("Cookie");
-        property::AssetPathField("Cookie", lc.cookiePath, ".png,.jpg,.dds,.tga", projectRoot);
-        if (!lc.cookiePath.empty()) {
-            property::DragFloat("Cookie Rotation", &lc.cookieRotation, 1.0f, -180.0f, 180.0f, "%.0f deg");
-        }
-    }
-
-    DrawLightFlickerFields(lc);
-}
 /// @note SyncColliderPreview — Inspector で形状を編集した直後に physics::Collider へ反映する。
 /// @note 姿勢の反映は Engine 側の ColliderSync に一本化する (独自コピーだと world とローカルを
 /// @note 取り違えて、親を持つオブジェクトでプレビューがずれる)。

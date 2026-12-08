@@ -30,6 +30,7 @@ struct FieldSpec {
     bool gauge = false;            ///< true なら min / max を持つ塗りつぶしゲージ (FloatRange / IntRange) で描く。
     bool slider = false;           ///< true なら min / max を持つ素のスライダー (FloatRange / IntRange + Slider ヒント) で描く。
     bool color = false;            ///< true なら Vector3 / Vector4 を色として扱う。
+    bool disabled = false;         ///< true なら Inspector で灰色の編集不可の行にする。保存と AI バスからの書き込みは変えない (経過時間のような実行時の値を見せる行に使う)。
 
     [[nodiscard]] FieldSpec Label(const char* text) const
     {
@@ -117,6 +118,13 @@ struct FieldSpec {
         spec.color = true;
         return spec;
     }
+    /// @brief 行を灰色の編集不可にする。値は保存され、読み込みや AI バスの書き込みも通る (Inspector での編集だけを止める)。
+    [[nodiscard]] FieldSpec Disabled() const
+    {
+        FieldSpec spec = *this;
+        spec.disabled = true;
+        return spec;
+    }
 };
 
 /// @brief printf 書式が、数値 1 つ以下だけを表示する安全な形かを調べる。
@@ -157,6 +165,9 @@ inline void ApplyFieldSpec(IReflector& reflector, const char* key, const FieldSp
 {
     reflector.BeginField(key, spec.label ? spec.label : key);
     reflector.SetFieldVisible(spec.visible);
+    if (spec.disabled) {
+        reflector.SetFieldEnabled(false);
+    }
     if (spec.hasMin) {
         reflector.SetFieldMin(spec.min);
     }
