@@ -1,12 +1,15 @@
 /// @file    BehaviorTreeHandlers.cpp
-/// @brief   .behaviortree の照会と Undo 可能な構造編集 (bt.*)。
+/// @brief   .behaviortree の照会 (bt.*) と、Undo 可能な構造編集を Operator へ委ねる対応表。
 /// @author  Hasegawa Jin
-/// @date    2026-09-17
+/// @date    2026-12-08
+/// @note 構造編集 (bt.node.* / bt.blackboard.* / bt.repair / bt.template.apply / bt.autoLayout) の実体は Op/Graph/BehaviorTreeEditOperators.cpp にある。ここは payload を Operator の引数へ写す表だけを持つ。
 #include "BusInternal.hpp"
+#include "OperatorBacked.hpp"
 
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
-#include <Editor/GraphEditor/BehaviorTreeOps.hpp>
+#include <Editor/Op/Graph/BehaviorTreeDocument.hpp>
+#include <Editor/Op/OperatorGroups.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
 #include <Engine/AI/BehaviorTreeRuntime.hpp>
 #include <Engine/AI/BehaviorTreeTypes.hpp>
@@ -34,115 +37,6 @@ namespace {
 
 /// @name Behavior Tree
 /// @note bt.* は vfx.* と同じ語彙 (読む→構造を知る→規約を読む→編集→検証) で揃える。
-
-/// @brief BT ノードのフィールド目録。受理集合を bt.schema で公開し、書き込み時も同じ表で弾く。
-/// @note appliesTo はランタイムが実際に読むかで決める (Inspector の見た目ではない)。
-struct BTFieldSpec {
-    const char* name;
-    const char* type;         ///< "float" | "int" | "bool" | "string" | "enum"
-    const char* description;
-    const char* enumValues;   ///< "" 以外なら | 区切りの受理値
-    float       minValue;     ///< minValue == maxValue なら範囲指定なし
-    float       maxValue;
-};
-
-const BTFieldSpec kBTFieldSpecs[] = {
-    { "name", "string", "表示名。空ならノード種別名が使われる", "", 0.0f, 0.0f },
-    { "editorX", "float", "エディタ Canvas 上の X 座標 (実行には影響しない)", "", 0.0f, 0.0f },
-    { "editorY", "float", "エディタ Canvas 上の Y 座標 (実行には影響しない)", "", 0.0f, 0.0f },
-    { "abortMode", "enum",
-      "Running 中の枝を中断する条件。lowerPriority が BT の中断機構の本体",
-      "none|self|lowerPriority|both", 0.0f, 0.0f },
-    { "duration", "float", "待機 / クールダウン / 制限時間 [s]", "", 0.0f, 600.0f },
-    { "durationRandom", "float",
-      "duration へ加える ±ランダム幅 [s]。0 だと同時スポーンした個体の待機が完全に同期する",
-      "", 0.0f, 60.0f },
-    { "repeatCount", "int", "繰り返し回数。0 = 無限", "", 0.0f, 0.0f },
-    { "repeatUntilFailure", "bool", "Failure が返るまで繰り返す", "", 0.0f, 0.0f },
-    { "successPolicy", "enum", "Parallel の成功条件", "requireOne|requireAll", 0.0f, 0.0f },
-    { "keyName", "string", "参照する Blackboard キー名 (bt.tree の blackboard に実在するもの)",
-      "", 0.0f, 0.0f },
-    { "compareOp", "enum", "比較演算子", "==|!=|<|<=|>|>=", 0.0f, 0.0f },
-    { "withinSeconds", "float", "「N 秒以内に書かれた値か」も条件に加える。0 = 時間条件なし",
-      "", 0.0f, 60.0f },
-    { "valueBool", "bool", "比較 / 代入する値 (Bool キー)", "", 0.0f, 0.0f },
-    { "valueInt", "int", "比較 / 代入する値 (Int キー)", "", 0.0f, 0.0f },
-    { "valueFloat", "float", "比較 / 代入する値 (Float キー)", "", 0.0f, 0.0f },
-    { "valueString", "string", "比較 / 代入する値 (String キー)", "", 0.0f, 0.0f },
-    { "moveTargetKey", "string", "移動目標を持つ Blackboard キー (Vector3 か Entity)",
-      "", 0.0f, 0.0f },
-    { "acceptanceRadius", "float", "到達とみなす距離 [m]", "", 0.0f, 20.0f },
-    { "chaseEntity", "bool",
-      "true なら Entity を追跡し続ける。false なら一度だけ目的地へ向かう", "", 0.0f, 0.0f },
-    { "repathInterval", "float", "経路再計算の間隔 [s]", "", 0.0f, 5.0f },
-    { "range", "float", "範囲内とみなす距離 [m]", "", 0.0f, 200.0f },
-    { "turnSpeedDeg", "float", "旋回速度 [deg/s]", "", 0.0f, 3600.0f },
-    { "animatorTrigger", "string", "Animator へ送るトリガー名", "", 0.0f, 0.0f },
-    { "waitForAnimation", "bool", "再生完了まで Running を維持する (段階 3 では未対応)",
-      "", 0.0f, 0.0f },
-    { "soundPath", "string", "再生する音声アセットのパス", "", 0.0f, 0.0f },
-    { "volume", "float", "音量", "", 0.0f, 2.0f },
-    { "scriptMethod", "string", "呼び出すスクリプトのメソッド名", "", 0.0f, 0.0f },
-    { "threshold01", "float", "HP 閾値 [0,1]", "", 0.0f, 1.0f },
-};
-
-const BTFieldSpec* FindBTFieldSpec(std::string_view field)
-{
-    for (const BTFieldSpec& spec : kBTFieldSpecs)
-        if (field == spec.name) {
-            return &spec;
-        }
-    return nullptr;
-}
-
-/// @brief そのフィールドをその種別のランタイムが読むか。
-bool BTFieldAppliesTo(std::string_view field, fbzz::ai::BTNodeType type)
-{
-    using T = fbzz::ai::BTNodeType;
-    if (field == "name" || field == "editorX" || field == "editorY") {
-        return true;
-    }
-    if (field == "abortMode") {
-        return fbzz::ai::BTNodeIsPureCondition(type) || type == T::BlackboardCondition;
-    }
-    if (field == "duration" || field == "durationRandom") {
-        return type == T::Wait || type == T::Cooldown || type == T::TimeLimit;
-    }
-    if (field == "repeatCount" || field == "repeatUntilFailure") {
-        return type == T::Repeat;
-    }
-    if (field == "successPolicy") {
-        return type == T::Parallel;
-    }
-    if (field == "keyName" || field == "compareOp" || field == "withinSeconds"
-        || field == "valueBool" || field == "valueInt" || field == "valueFloat"
-        || field == "valueString")
-        return type == T::BlackboardCondition || type == T::BlackboardCompare
-            || type == T::SetBlackboard;
-    if (field == "moveTargetKey" || field == "acceptanceRadius" || field == "chaseEntity"
-        || field == "repathInterval") {
-        return type == T::MoveTo;
-    }
-    if (field == "range") {
-        return type == T::IsTargetInRange;
-    }
-    if (field == "turnSpeedDeg") {
-        return type == T::LookAt;
-    }
-    if (field == "animatorTrigger" || field == "waitForAnimation") {
-        return type == T::PlayAnimation;
-    }
-    if (field == "soundPath" || field == "volume") {
-        return type == T::PlayAudio;
-    }
-    if (field == "scriptMethod") {
-        return type == T::RunScript;
-    }
-    if (field == "threshold01") {
-        return type == T::IsHealthBelow;
-    }
-    return false;
-}
 
 /// @brief ノードの現在値を JSON へ変換する。
 /// @note bt.node.setField の value と同じ表現で返すので、読んで一部だけ変えて書き戻せる。
@@ -362,66 +256,6 @@ OpResult DoBehaviorTree(editor::EditorContext& ctx, const JsonValue& payload)
     return OkJson(std::move(result));
 }
 
-/// @brief lint の code ごとに「どう直すか」を機械可読で持つ表 (vfx.lint の VFXFixHint と同役割)。
-/// @note code の正本は Engine の CollectBehaviorTreeWarnings。autoFixable=false は設計判断が要るため AI に残す。
-struct BTFixHint {
-    const char* code;
-    const char* severity;   ///< "error" 相当の実害があるものは "error"
-    bool        autoFixable;
-    const char* action;
-    const char* caution;
-};
-
-const BTFixHint* FindBTFixHint(std::string_view code)
-{
-    static constexpr BTFixHint kHints[] = {
-        { "no-lower-priority-abort", "error", true,
-          "bt_repair(fixAborts=true) で、その条件の abortMode を lowerPriority にする。"
-          "意図的に割り込ませたくない枝なら、その枝を Selector の最後へ回す (bt_node_set_order)。",
-          "lowerPriority を付けると、下位の枝が Running 中でも条件が真に立った瞬間に中断される。"
-          "中断されたくない不可分な行動 (再生中の攻撃モーション等) を含む枝には付けない。" },
-        { "unreachable-sibling", "error", false,
-          "後続の枝を活かすなら、塞いでいる子を bt_node_set_order で最後へ回すか、"
-          "無限 Repeat なら repeatCount を有限にする / repeatUntilFailure=true にする。"
-          "塞ぐのが意図なら、後続の枝は bt_node_remove で消す。",
-          "どちらが意図かは機械的に決められない。木に残っているだけで実行されない枝は、"
-          "読んだ人に「動いているはず」と誤解させ続ける。" },
-        { "empty-composite", "error", false,
-          "bt_node_add(parentId=<この id>) で子を足すか、まだ作らないなら "
-          "AlwaysSucceed / AlwaysFail で栓をする。", "" },
-        { "empty-decorator", "error", false,
-          "bt_node_add(parentId=<この id>) で子を 1 つ足す。Decorator は子が無いと何も修飾しない。", "" },
-        { "unresolved-key", "error", true,
-          "bt_repair(fixKeys=true) で、綴りの近い既存キーへ張り替える。"
-          "新しいキーが要るなら bt_blackboard_add で先に作る。",
-          "自動置換は名前の近さだけで選ぶため、置換後に bt_tree の該当ノードでキーを確認すること。" },
-        { "missing-key", "error", false,
-          "bt_node_set_field(field=\"keyName\") で参照先を設定する。"
-          "候補は bt_tree の blackboard にあるものだけ。", "" },
-        { "zero-cooldown", "warning", true,
-          "bt_repair(fixDurations=true) で duration を 1.0 秒にする。", "" },
-        { "zero-duration-wait", "warning", true,
-          "bt_repair(fixDurations=true) で duration を 1.0 秒にする。"
-          "「1 tick だけ譲る」意図なら Wait ではなく AlwaysSucceed を使う。", "" },
-        { "zero-weights", "warning", true,
-          "bt_repair(fixWeights=true) で全ての重みを 1 (等確率) へ戻す。",
-          "偏らせたい意図があった場合、その意図は復元できない。" },
-        { "empty-script-method", "warning", false,
-          "bt_node_set_field(field=\"scriptMethod\") でスクリプトのメソッド名を設定する。", "" },
-        { "empty-animator-trigger", "warning", false,
-          "bt_node_set_field(field=\"animatorTrigger\") でトリガー名を設定する。"
-          "実在するトリガー名は animation_get_graph の parameters で確認する。", "" },
-        { "empty-sound-path", "warning", false,
-          "bt_node_set_field(field=\"soundPath\") で音声アセットのパスを設定する。"
-          "実在パスは asset_list で調べる。", "" },
-    };
-    for (const auto& hint : kHints)
-        if (code == hint.code) {
-            return &hint;
-        }
-    return nullptr;
-}
-
 /// @brief bt.lint — 保存は通るが意図どおりに動かない構成を返す。
 OpResult DoBehaviorTreeLint(editor::EditorContext& ctx, const JsonValue& payload)
 {
@@ -440,7 +274,7 @@ OpResult DoBehaviorTreeLint(editor::EditorContext& ctx, const JsonValue& payload
         item.Set("nodeId", JsonValue(warning.nodeId));
         item.Set("code", JsonValue(warning.code));
         item.Set("message", JsonValue(warning.message));
-        if (const BTFixHint* hint = FindBTFixHint(warning.code); hint != nullptr) {
+        if (const btdoc::FixHint* hint = btdoc::FindFixHint(warning.code); hint != nullptr) {
             item.Set("severity", JsonValue(std::string(hint->severity)));
             item.Set("autoFixable", JsonValue(hint->autoFixable));
             item.Set("fix", JsonValue(std::string(hint->action)));
@@ -620,7 +454,7 @@ OpResult DoBehaviorTreeSchema(const JsonValue& payload)
     const std::string filter = StringField(payload, "nodeType");
 
     JsonValue fields = JsonValue::MakeArray();
-    for (const BTFieldSpec& spec : kBTFieldSpecs) {
+    for (const btdoc::FieldSpec& spec : btdoc::FieldSpecs()) {
         JsonValue entry = JsonValue::MakeObject();
         entry.Set("field", JsonValue(std::string(spec.name)));
         entry.Set("type", JsonValue(std::string(spec.type)));
@@ -649,7 +483,7 @@ OpResult DoBehaviorTreeSchema(const JsonValue& payload)
         JsonValue appliesTo = JsonValue::MakeArray();
         for (int index = 0; index < static_cast<int>(fbzz::ai::BTNodeType::Count); ++index) {
             const auto type = static_cast<fbzz::ai::BTNodeType>(index);
-            if (BTFieldAppliesTo(spec.name, type)) {
+            if (btdoc::FieldAppliesTo(spec.name, type)) {
                 appliesTo.Push(JsonValue(std::string(fbzz::ai::BTNodeTypeName(type))));
             }
         }
@@ -674,8 +508,8 @@ OpResult DoBehaviorTreeSchema(const JsonValue& payload)
         entry.Set("canAbort", JsonValue(fbzz::ai::BTNodeIsPureCondition(type)
                                         || type == fbzz::ai::BTNodeType::BlackboardCondition));
         JsonValue own = JsonValue::MakeArray();
-        for (const BTFieldSpec& spec : kBTFieldSpecs)
-            if (BTFieldAppliesTo(spec.name, type)) {
+        for (const btdoc::FieldSpec& spec : btdoc::FieldSpecs())
+            if (btdoc::FieldAppliesTo(spec.name, type)) {
                 own.Push(JsonValue(std::string(spec.name)));
             }
         entry.Set("fields", std::move(own));
@@ -717,19 +551,19 @@ OpResult DoBehaviorTreeNodeField(editor::EditorContext& ctx, const JsonValue& pa
     const std::string field = StringField(payload, "field");
     JsonValue values = JsonValue::MakeArray();
     if (!field.empty()) {
-        if (FindBTFieldSpec(field) == nullptr)
+        if (btdoc::FindFieldSpec(field) == nullptr)
             return OpResult::Err("BT_UNKNOWN_FIELD", "未知のフィールドです: " + field
                                 + " (bt.schema の fields を参照してください)");
         JsonValue entry = JsonValue::MakeObject();
         entry.Set("field", JsonValue(field));
         entry.Set("value", BTFieldValueJson(*node, field));
-        entry.Set("appliesToType", JsonValue(BTFieldAppliesTo(field, node->type)));
+        entry.Set("appliesToType", JsonValue(btdoc::FieldAppliesTo(field, node->type)));
         values.Push(std::move(entry));
     } else {
         // field 省略時は「その種別が実際に読むフィールド」だけを返す。
         // 全フィールドを返すと、大半が既定値のまま意味を持たない行になる。
-        for (const BTFieldSpec& spec : kBTFieldSpecs) {
-            if (!BTFieldAppliesTo(spec.name, node->type)) {
+        for (const btdoc::FieldSpec& spec : btdoc::FieldSpecs()) {
+            if (!btdoc::FieldAppliesTo(spec.name, node->type)) {
                 continue;
             }
             JsonValue entry = JsonValue::MakeObject();
@@ -981,13 +815,13 @@ OpResult DoBehaviorTreeDiff(editor::EditorContext& ctx, const JsonValue& payload
         }
         // 値の差分は「変更後の種別が読むフィールド」だけ見る。読まれない
         // フィールドの差分を並べても挙動は変わらず、差分の意味が薄まる。
-        for (const BTFieldSpec& spec : kBTFieldSpecs) {
+        for (const btdoc::FieldSpec& spec : btdoc::FieldSpecs()) {
             // 座標 (editorX/editorY) は挙動に無関係。
             if (spec.name == std::string_view("editorX")
                 || spec.name == std::string_view("editorY")) {
                 continue;
             }
-            if (!BTFieldAppliesTo(spec.name, node.type)) {
+            if (!btdoc::FieldAppliesTo(spec.name, node.type)) {
                 continue;
             }
             const JsonValue before = BTFieldValueJson(*previous, spec.name);
@@ -1048,71 +882,6 @@ OpResult DoBehaviorTreeDiff(editor::EditorContext& ctx, const JsonValue& payload
     return OkJson(std::move(result));
 }
 
-/// @name Behavior Tree のテンプレート
-/// @brief 探索順「Project → 開発 Engine → 実行ファイル同梱」でテンプレート候補ディレクトリを列挙する。
-/// @note Editor と揃えないと「AI では使えるのに Editor では出てこない」テンプレートが生まれる。
-std::vector<std::filesystem::path> BehaviorTreeTemplateRoots(const editor::EditorContext& ctx)
-{
-    namespace fs = std::filesystem;
-    constexpr const char* kRelative = "Assets/AI/Templates";
-    std::vector<fs::path> roots;
-    if (!ctx.projectRoot.empty()) {
-        roots.push_back(fs::path(ctx.projectRoot) / kRelative);
-    }
-    if (!ctx.engineRoot.empty()) {
-        roots.push_back(fs::path(ctx.engineRoot) / kRelative);
-    }
-    const fs::path executableDirectory = util::FileSystem::GetExecutableDirectory();
-    roots.push_back(executableDirectory / "assets/AI/Templates");
-    roots.push_back(executableDirectory / kRelative);
-    return roots;
-}
-
-/// @brief テンプレート名 (拡張子なし) かパスから実ファイルを解決する。
-bool ResolveBehaviorTreeTemplate(const editor::EditorContext& ctx, const std::string& requested,
-                                 std::filesystem::path& outPath)
-{
-    namespace fs = std::filesystem;
-    if (requested.empty()) {
-        return false;
-    }
-    std::error_code errorCode;
-    // パス指定ならそのまま (projectRoot 配下に限る)。
-    if (requested.find('/') != std::string::npos || requested.find('\\') != std::string::npos) {
-        std::string relative;
-        if (ResolveProjectFile(ctx, requested, outPath, relative)
-            && fs::is_regular_file(outPath, errorCode)) {
-            return true;
-        }
-    }
-    for (const fs::path& root : BehaviorTreeTemplateRoots(ctx)) {
-        if (!fs::is_directory(root, errorCode)) {
-            errorCode.clear();
-            continue;
-        }
-        for (fs::recursive_directory_iterator iterator(root, errorCode), end;
-             iterator != end; iterator.increment(errorCode)) {
-            if (errorCode) {
-                errorCode.clear();
-                break;
-            }
-            const fs::directory_entry& file = *iterator;
-            if (!file.is_regular_file(errorCode)) {
-                continue;
-            }
-            if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.path().extension())) != asset::AssetKind::BehaviorTree) {
-                continue;
-            }
-            if (file.path().stem().generic_string() != requested) {
-                continue;
-            }
-            outPath = file.path();
-            return true;
-        }
-    }
-    return false;
-}
-
 /// @brief bt.templateCatalog — 取り込める骨格の目録。
 /// @note bt.guide の recipes は文章で実体を持たないため、動く木があれば
 ///       取り込んで直すほうがゼロから積むより確実に速い。
@@ -1122,7 +891,7 @@ OpResult DoBehaviorTreeTemplateCatalog(editor::EditorContext& ctx)
     JsonValue templates = JsonValue::MakeArray();
     std::vector<std::string> seen;
     std::error_code errorCode;
-    for (const fs::path& root : BehaviorTreeTemplateRoots(ctx)) {
+    for (const fs::path& root : btdoc::TemplateRoots(ctx)) {
         if (!fs::is_directory(root, errorCode)) {
             errorCode.clear();
             continue;
@@ -1168,550 +937,62 @@ OpResult DoBehaviorTreeTemplateCatalog(editor::EditorContext& ctx)
     return OkJson(std::move(result));
 }
 
-/// @brief bt.node.* / bt.repair / bt.template.apply の Undo コマンドを組み立てる。
-/// @note VFX と同じ「アセット丸ごとスナップショット」方式にする。差分 Undo は
-///       「親を付け替えたら order も変わる」ような連動を取りこぼしやすい。
-std::unique_ptr<ICommand> BuildBehaviorTreeCommand(editor::EditorContext& ctx,
-                                                    const std::string& type,
-                                                    const JsonValue& payload,
-                                                    OpResult& err,
-                                                    JsonValue* detailSink)
+/// @brief payload を bt.* 編集 Operator の引数へ写す。Operator の引数名は payload のキーと同じ。
+/// @note 型の読み替えは従来のハンドラーと同じ寛容さにする (数値でない nodeId は 0、文字列でない name は空)。省略の判定と失敗の符号は Operator が持つ。
+/// @note バスは path を必ず明示させる。Operator の「path を省略すると開いているパネルの木」をバスから暗黙に使わせない。
+bool ReadBehaviorTreeArguments(const editor::EditorContext&, const EditorOperator& op, const JsonValue& payload,
+                               OpArgs& args, OpResult& err)
 {
-    namespace fs = std::filesystem;
-    fs::path absolute;
-    std::string relative;
-    if (!ResolveProjectFile(ctx, StringField(payload, "path"), absolute, relative)) {
+    if (StringField(payload, "path").empty()) {
         err = OpResult::Err("BT_NOT_FOUND", "projectRoot 配下の .behaviortree を指定してください");
-        return nullptr;
+        return false;
     }
-
-    // Template 取り込みだけは書き出し先が存在しなくてよい。以降の処理は
-    // 既存の木を読んで書き換える前提だが、取り込みは木そのものを差し替えるため
-    // 読み込みの成否条件が違う。
-    if (type == "bt.template.apply") {
-        fs::path templatePath;
-        const std::string requested = StringField(payload, "template");
-        if (!ResolveBehaviorTreeTemplate(ctx, requested, templatePath)) {
-            err = OpResult::Err("BT_TEMPLATE_NOT_FOUND",
-                "テンプレートが見つかりません: " + requested
-                + " (bt.templateCatalog で名前を確認してください)");
-            return nullptr;
+    for (const OpParam& param : op.params) {
+        const JsonValue* value = payload.Find(param.name.c_str());
+        if (value == nullptr) {
+            continue;
         }
-        fbzz::ai::BehaviorTreeAsset templateTree;
-        std::string templateError;
-        if (!fbzz::ai::ParseBehaviorTreeAsset(templatePath.generic_string(), templateTree,
-                                              &templateError)) {
-            err = OpResult::Err("BT_PARSE_FAILED", templateError);
-            return nullptr;
-        }
-        fbzz::ai::EnsureReservedBlackboardKeys(templateTree);
-        if (const JsonValue* value = payload.Find("name"); value != nullptr && value->IsString()) {
-            templateTree.name = value->AsString();
-        } else {
-            templateTree.name = absolute.stem().generic_string();
-        }
-        // 説明はテンプレートのもの。持ち越すと生成した全ての木が同じ説明を持つ。
-        if (const JsonValue* value = payload.Find("description");
-            value != nullptr && value->IsString()) {
-            templateTree.description = value->AsString();
-        } else {
-            templateTree.description.clear();
-        }
-
-        std::string validateError;
-        if (!fbzz::ai::ValidateBehaviorTreeAsset(templateTree, &validateError)) {
-            err = OpResult::Err("BT_INVALID", validateError);
-            return nullptr;
-        }
-
-        // 上書き先が既にあれば Undo で戻せるよう中身を控える。
-        const bool existed = fs::is_regular_file(absolute);
-        fbzz::ai::BehaviorTreeAsset previous;
-        if (existed) {
-            (void)fbzz::ai::ParseBehaviorTreeAsset(absolute.generic_string(), previous);
-        }
-
-        if (detailSink != nullptr) {
-            JsonValue report = JsonValue::MakeObject();
-            report.Set("template", JsonValue(templatePath.generic_string()));
-            report.Set("overwrote", JsonValue(existed));
-            report.Set("nodeCount", JsonValue(static_cast<int>(templateTree.nodes.size())));
-            // 取り込んだ直後に触る id が判らないと、必ず bt.tree を読み直すことになる。
-            JsonValue roots = JsonValue::MakeArray();
-            for (const int rootId : templateTree.FindRootIds()) {
-                roots.Push(JsonValue(rootId));
+        switch (param.type) {
+        case OpParamType::String:
+            if (value->IsString()) {
+                args.Set(param.name, value->AsString());
             }
-            report.Set("roots", std::move(roots));
-            *detailSink = std::move(report);
+            break;
+        case OpParamType::Int:
+            args.Set(param.name, value->AsInt());
+            break;
+        case OpParamType::Bool:
+            args.Set(param.name, value->AsBool());
+            break;
+        case OpParamType::Data:
+            args.Set(param.name, JsonToOpData(*value));
+            break;
+        default:
+            break;
         }
-
-        editor::EditorContext* context = &ctx;
-        const std::string target = absolute.generic_string();
-        return std::make_unique<LambdaCommand>("AI: Apply Behavior Tree Template",
-            [context, target, templateTree]() {
-                std::error_code createError;
-                fs::create_directories(fs::path(target).parent_path(), createError);
-                if (fbzz::ai::SaveBehaviorTreeAsset(target, templateTree)) {
-                    context->requests.Post(request::RefreshAssetBrowser{});
-                }
-            },
-            [context, target, existed, previous]() {
-                std::error_code removeError;
-                if (existed) {
-                    (void)fbzz::ai::SaveBehaviorTreeAsset(target, previous);
-                } else {
-                    fs::remove(target, removeError);
-                }
-                context->requests.Post(request::RefreshAssetBrowser{});
-            });
     }
-
-    if (!fs::is_regular_file(absolute)) {
-        err = OpResult::Err("BT_NOT_FOUND", "projectRoot 配下の .behaviortree を指定してください");
-        return nullptr;
-    }
-    fbzz::ai::BehaviorTreeAsset oldTree;
-    std::string error;
-    if (!fbzz::ai::ParseBehaviorTreeAsset(absolute.generic_string(), oldTree, &error)) {
-        err = OpResult::Err("BT_PARSE_FAILED", error);
-        return nullptr;
-    }
-    fbzz::ai::EnsureReservedBlackboardKeys(oldTree);
-    fbzz::ai::BehaviorTreeAsset newTree = oldTree;
-
-    // 子数上限などの検査規則は Editor/GraphEditor/BehaviorTreeOps.hpp が実体。
-    // 手で写すと Editor 側と黙ってずれる (Docs/design/editor-operator-model.md 参照)。
-    if (type == "bt.node.add") {
-        fbzz::ai::BTNodeType nodeType{};
-        const std::string typeName = StringField(payload, "nodeType");
-        if (!editor::btops::FindNodeType(typeName, nodeType)) {
-            err = OpResult::Err("BAD_ARG", "未知の BT nodeType です: " + typeName);
-            return nullptr;
-        }
-        const JsonValue* parentValue = payload.Find("parentId");
-        const int requestedParent = parentValue != nullptr ? parentValue->AsInt() : 0;
-
-        // orphanOnReject=false: API 経路なので、繋げないなら追加ごと取り消し、
-        // 呼び出しを成否で完結させる (孤立ノードが黙って増えない)。
-        const editor::btops::AddNodeResult added = editor::btops::AddNode(
-            newTree, nodeType, StringField(payload, "name"), requestedParent,
-            0.0f, 0.0f, false);
-        if (!added.rejectReason.empty()) {
-            const bool rootExists = added.rejectReason.rfind("ルートは既にあります", 0) == 0;
-            err = OpResult::Err(rootExists ? "BT_ROOT_EXISTS" : "BT_REPARENT_REJECTED",
-                               added.rejectReason);
-            return nullptr;
-        }
-    } else if (type == "bt.node.remove") {
-        const int nodeId = payload.Find("nodeId") != nullptr ? payload.Find("nodeId")->AsInt() : 0;
-        if (editor::btops::RemoveSubtree(newTree, nodeId) == 0) {
-            err = OpResult::Err("BT_NODE_NOT_FOUND", "ノードが見つかりません");
-            return nullptr;
-        }
-    } else if (type == "bt.node.setParent") {
-        const int nodeId = payload.Find("nodeId") != nullptr ? payload.Find("nodeId")->AsInt() : 0;
-        const int parentId = payload.Find("parentId") != nullptr ? payload.Find("parentId")->AsInt() : 0;
-        const std::string reason = editor::btops::TryReparentNode(newTree, nodeId, parentId);
-        if (!reason.empty()) {
-            err = OpResult::Err("BT_REPARENT_REJECTED", reason);
-            return nullptr;
-        }
-    } else if (type == "bt.node.setOrder") {
-        fbzz::ai::BTNodeDef* node = newTree.FindNode(
-            payload.Find("nodeId") != nullptr ? payload.Find("nodeId")->AsInt() : 0);
-        if (node == nullptr) {
-            err = OpResult::Err("BT_NODE_NOT_FOUND", "ノードが見つかりません");
-            return nullptr;
-        }
-        if (payload.Find("order") == nullptr) {
-            err = OpResult::Err("BAD_ARG", "order が必要です");
-            return nullptr;
-        }
-        node->order = payload.Find("order")->AsInt();
-    } else if (type == "bt.node.setField") {
-        fbzz::ai::BTNodeDef* node = newTree.FindNode(
-            payload.Find("nodeId") != nullptr ? payload.Find("nodeId")->AsInt() : 0);
-        if (node == nullptr) {
-            err = OpResult::Err("BT_NODE_NOT_FOUND", "ノードが見つかりません");
-            return nullptr;
-        }
-        const std::string field = StringField(payload, "field");
-        const JsonValue* value = payload.Find("value");
-        if (field.empty() || value == nullptr) {
-            err = OpResult::Err("BAD_ARG", "field と value が必要です");
-            return nullptr;
-        }
-        // 目録に無い名前と、実在するが種別が読まないフィールドを分けて弾く。
-        // 後者を拒否しないと保存も Validate も通り、「設定したのに行動が
-        // 変わらない」という気づきにくい形でしか壊れが現れない。
-        if (FindBTFieldSpec(field) == nullptr) {
-            err = OpResult::Err("BT_UNKNOWN_FIELD", "未知のフィールドです: " + field
-                               + " (bt.schema の fields を参照してください)");
-            return nullptr;
-        }
-        if (!BTFieldAppliesTo(field, node->type)) {
-            err = OpResult::Err("BT_FIELD_NOT_APPLICABLE",
-                std::string(fbzz::ai::BTNodeTypeName(node->type)) + " は " + field
-                + " を読みません (保存はできますが実行時に無視されます)。"
-                  "bt.schema(nodeType=\"" + fbzz::ai::BTNodeTypeName(node->type)
-                + "\") でそのノードが読むフィールドを確認してください");
-            return nullptr;
-        }
-        const auto asFloat = [value]() { return static_cast<float>(value->AsNumber()); };
-        if (field == "name") {
-            node->name = value->AsString();
-        } else if (field == "duration") {
-            node->duration = asFloat();
-        } else if (field == "durationRandom") {
-            node->durationRandom = asFloat();
-        } else if (field == "repeatCount") {
-            node->repeatCount = value->AsInt();
-        } else if (field == "repeatUntilFailure") {
-            node->repeatUntilFailure = value->AsBool();
-        } else if (field == "range") {
-            node->range = asFloat();
-        } else if (field == "threshold01") {
-            node->threshold01 = asFloat();
-        } else if (field == "acceptanceRadius") {
-            node->acceptanceRadius = asFloat();
-        } else if (field == "chaseEntity") {
-            node->chaseEntity = value->AsBool();
-        } else if (field == "repathInterval") {
-            node->repathInterval = asFloat();
-        } else if (field == "turnSpeedDeg") {
-            node->turnSpeedDeg = asFloat();
-        } else if (field == "keyName") {
-            node->keyName = value->AsString();
-        } else if (field == "moveTargetKey") {
-            node->moveTargetKey = value->AsString();
-        } else if (field == "animatorTrigger") {
-            node->animatorTrigger = value->AsString();
-        } else if (field == "waitForAnimation") {
-            node->waitForAnimation = value->AsBool();
-        } else if (field == "scriptMethod") {
-            node->scriptMethod = value->AsString();
-        } else if (field == "soundPath") {
-            node->soundPath = value->AsString();
-        } else if (field == "volume") {
-            node->volume = asFloat();
-        } else if (field == "withinSeconds") {
-            node->withinSeconds = asFloat();
-        } else if (field == "valueBool") {
-            node->valueBool = value->AsBool();
-        } else if (field == "valueInt") {
-            node->valueInt = value->AsInt();
-        } else if (field == "valueFloat") {
-            node->valueFloat = asFloat();
-        } else if (field == "valueString") {
-            node->valueString = value->AsString();
-        } else if (field == "editorX") {
-            node->editorX = asFloat();
-        } else if (field == "editorY") {
-            node->editorY = asFloat();
-        } else if (field == "abortMode") {
-            // 純粋条件以外へ付けると Validate が保存を拒否する。理由を先に返す。
-            const std::string mode = util::StringUtils::ToLowerCopy(value->AsString());
-            const bool canAbort = fbzz::ai::BTNodeIsPureCondition(node->type)
-                               || node->type == fbzz::ai::BTNodeType::BlackboardCondition;
-            if (!canAbort && mode != "none") {
-                err = OpResult::Err("BT_ABORT_NOT_ALLOWED",
-                    std::string(fbzz::ai::BTNodeTypeName(node->type))
-                    + " は副作用を持つため abortMode を設定できません "
-                      "(中断チェックのたびに世界が変わり木が非決定的になります)");
-                return nullptr;
-            }
-            if (mode == "none") {
-                node->abortMode = fbzz::ai::AbortMode::None;
-            } else if (mode == "self") {
-                node->abortMode = fbzz::ai::AbortMode::Self;
-            } else if (mode == "lowerpriority") {
-                node->abortMode = fbzz::ai::AbortMode::LowerPriority;
-            } else if (mode == "both") {
-                node->abortMode = fbzz::ai::AbortMode::Both;
-            } else {
-                err = OpResult::Err("BAD_ARG", "abortMode は none/self/lowerPriority/both");
-                return nullptr;
-            }
-        } else if (field == "compareOp") {
-            const std::string op = value->AsString();
-            const char* names[] = { "==", "!=", "<", "<=", ">", ">=" };
-            int found = -1;
-            for (int index = 0; index < 6; ++index) if (op == names[index]) found = index;
-            if (found < 0) {
-                err = OpResult::Err("BAD_ARG", "compareOp は == != < <= > >=");
-                return nullptr;
-            }
-            node->compareOp = static_cast<fbzz::ai::BTCompareOp>(found);
-        } else if (field == "successPolicy") {
-            // Parallel の成否。bt.schema が受理値として公開しているので、ここでも受ける。
-            const std::string policy = util::StringUtils::ToLowerCopy(value->AsString());
-            if (policy == "requireone") {
-                node->successPolicy = fbzz::ai::BTParallelPolicy::RequireOne;
-            } else if (policy == "requireall") {
-                node->successPolicy = fbzz::ai::BTParallelPolicy::RequireAll;
-            } else {
-                err = OpResult::Err("BAD_ARG", "successPolicy は requireOne / requireAll");
-                return nullptr;
-            }
-        } else {
-            err = OpResult::Err("BT_UNKNOWN_FIELD", "未知のフィールドです: " + field);
-            return nullptr;
-        }
-        // Blackboard キーは実在するものだけ。存在しない名前は保存も Compile も通り、
-        // 実行時に黙って無視される気づきにくい壊れ方をする。
-        if ((field == "keyName" || field == "moveTargetKey") && !value->AsString().empty()) {
-            const std::string key = value->AsString();
-            const bool known = std::any_of(newTree.blackboard.begin(), newTree.blackboard.end(),
-                [&key](const fbzz::ai::BlackboardDef& def) { return def.name == key; });
-            if (!known) {
-                err = OpResult::Err("BT_UNKNOWN_KEY",
-                    "Blackboard に存在しないキーです: " + key
-                    + " (bt.tree の blackboard を確認するか bt.blackboard.add で先に作ってください)");
-                return nullptr;
-            }
-        }
-    } else if (type == "bt.node.duplicate") {
-        // 部分木ごと複製する。Editor の Duplicate Subtree と同一実装なので、
-        // 「AI が作った木を人間が触ると形が変わる」食い違いが起きない。
-        const int nodeId = payload.Find("nodeId") != nullptr ? payload.Find("nodeId")->AsInt() : 0;
-        const fbzz::ai::BTNodeDef* source = newTree.FindNode(nodeId);
-        if (source == nullptr) {
-            err = OpResult::Err("BT_NODE_NOT_FOUND", "ノードが見つかりません");
-            return nullptr;
-        }
-        if (source->parentId == 0) {
-            err = OpResult::Err("BT_ROOT_EXISTS", "ルートは複製できません (木にルートは 1 つだけです)");
-            return nullptr;
-        }
-        // 複製先の親。省略すると元と同じ親の末尾へ兄弟として並ぶ。
-        const int requestedParent = payload.Find("parentId") != nullptr
-            ? payload.Find("parentId")->AsInt() : 0;
-
-        const editor::btops::DuplicateResult duplicated =
-            editor::btops::DuplicateSubtree(newTree, nodeId, 40.0f, 40.0f, requestedParent);
-        if (duplicated.newRootId == 0) {
-            err = OpResult::Err("BT_NODE_NOT_FOUND",
-                               duplicated.rejectReason.empty() ? "複製に失敗しました"
-                                                               : duplicated.rejectReason);
-            return nullptr;
-        }
-        if (!duplicated.rejectReason.empty()) {
-            err = OpResult::Err("BT_REPARENT_REJECTED", duplicated.rejectReason);
-            return nullptr;
-        }
-        if (detailSink != nullptr) {
-            JsonValue report = JsonValue::MakeObject();
-            report.Set("rootNodeId", JsonValue(duplicated.newRootId));
-            report.Set("copiedNodes", JsonValue(static_cast<int>(duplicated.idMap.size())));
-            // 新しい id を返さないと、複製直後に中身を編集するために
-            // もう一度 bt.tree を読み直すことになる。
-            JsonValue mapping = JsonValue::MakeArray();
-            for (const auto& entry : duplicated.idMap) {
-                JsonValue item = JsonValue::MakeObject();
-                item.Set("from", JsonValue(entry.first));
-                item.Set("to", JsonValue(entry.second));
-                mapping.Push(std::move(item));
-            }
-            report.Set("idMap", std::move(mapping));
-            *detailSink = std::move(report);
-        }
-    } else if (type == "bt.repair") {
-        // bt.lint が autoFixable=true と言った code だけを機械的に直す。
-        // 設計判断 (何をする木か) には触れない。
-        const auto flag = [&payload](const char* name) {
-            const JsonValue* value = payload.Find(name);
-            return value == nullptr || value->AsBool();
-        };
-        const bool fixAborts    = flag("fixAborts");
-        const bool fixDurations = flag("fixDurations");
-        const bool fixWeights   = flag("fixWeights");
-        const bool fixKeys      = flag("fixKeys");
-
-        JsonValue repaired = JsonValue::MakeArray();
-        const auto record = [&repaired](const char* code, int nodeId, std::string detail) {
-            JsonValue item = JsonValue::MakeObject();
-            item.Set("code", JsonValue(std::string(code)));
-            item.Set("nodeId", JsonValue(nodeId));
-            item.Set("detail", JsonValue(std::move(detail)));
-            repaired.Push(std::move(item));
-        };
-
-        // 修復対象は lint が指した nodeId をそのまま使う。同じ判定を書き直すと、
-        // lint が指摘した箇所と repair が直す箇所がずれていく。
-        const std::vector<fbzz::ai::BTWarning> warnings =
-            fbzz::ai::CollectBehaviorTreeWarnings(newTree);
-        for (const auto& warning : warnings) {
-            fbzz::ai::BTNodeDef* node = newTree.FindNode(warning.nodeId);
-            if (node == nullptr) {
-                continue;
-            }
-            if (fixAborts && warning.code == "no-lower-priority-abort") {
-                node->abortMode = fbzz::ai::AbortMode::LowerPriority;
-                record("no-lower-priority-abort", node->id, "abortMode を lowerPriority にしました");
-            } else if (fixDurations && warning.code == "zero-cooldown") {
-                node->duration = 1.0f;
-                record("zero-cooldown", node->id, "duration を 1.0 秒にしました");
-            } else if (fixDurations && warning.code == "zero-duration-wait") {
-                node->duration = 1.0f;
-                record("zero-duration-wait", node->id, "duration を 1.0 秒にしました");
-            } else if (fixWeights && warning.code == "zero-weights") {
-                for (float& weight : node->childWeights) {
-                    weight = 1.0f;
-                }
-                record("zero-weights", node->id, "全ての重みを 1 (等確率) に戻しました");
-            } else if (fixKeys && warning.code == "unresolved-key") {
-                // 綴り違いを既存キーへ寄せる。完全一致が無いので、最も近い名前
-                // (大文字小文字を無視した前方一致 → 部分一致) を選ぶ。
-                const auto nearest = [&newTree](const std::string& wanted) -> std::string {
-                    if (wanted.empty()) {
-                        return {};
-                    }
-                    const std::string lowered = util::StringUtils::ToLowerCopy(wanted);
-                    std::string best;
-                    for (const auto& def : newTree.blackboard) {
-                        const std::string candidate = util::StringUtils::ToLowerCopy(def.name);
-                        if (candidate == lowered) {
-                            return def.name;
-                        }
-                        const bool related = candidate.starts_with(lowered)
-                                          || lowered.starts_with(candidate)
-                                          || candidate.find(lowered) != std::string::npos
-                                          || lowered.find(candidate) != std::string::npos;
-                        // 同じくらい近いなら短い方 (余計な修飾が付いていない方) を採る。
-                        if (related && (best.empty() || def.name.size() < best.size())) {
-                            best = def.name;
-                        }
-                    }
-                    return best;
-                };
-                if (const std::string replacement = nearest(node->keyName);
-                    !replacement.empty() && replacement != node->keyName) {
-                    record("unresolved-key", node->id,
-                           "keyName \"" + node->keyName + "\" を \"" + replacement + "\" へ変更しました");
-                    node->keyName = replacement;
-                }
-                if (const std::string replacement = nearest(node->moveTargetKey);
-                    !replacement.empty() && replacement != node->moveTargetKey) {
-                    record("unresolved-key", node->id,
-                           "moveTargetKey \"" + node->moveTargetKey + "\" を \""
-                           + replacement + "\" へ変更しました");
-                    node->moveTargetKey = replacement;
-                }
-            }
-        }
-        if (detailSink != nullptr) {
-            JsonValue report = JsonValue::MakeObject();
-            report.Set("repaired", std::move(repaired));
-            // 直せなかったものを残す。空配列を返さないと「全部直った」と読まれる。
-            JsonValue remaining = JsonValue::MakeArray();
-            for (const auto& warning : fbzz::ai::CollectBehaviorTreeWarnings(newTree)) {
-                JsonValue item = JsonValue::MakeObject();
-                item.Set("nodeId", JsonValue(warning.nodeId));
-                item.Set("code", JsonValue(warning.code));
-                item.Set("message", JsonValue(warning.message));
-                const BTFixHint* hint = FindBTFixHint(warning.code);
-                item.Set("autoFixable", JsonValue(hint != nullptr && hint->autoFixable));
-                remaining.Push(std::move(item));
-            }
-            report.Set("remaining", std::move(remaining));
-            *detailSink = std::move(report);
-        }
-    } else if (type == "bt.blackboard.add") {
-        const std::string name = StringField(payload, "name");
-        if (name.empty()) {
-            err = OpResult::Err("BAD_ARG", "name が必要です");
-            return nullptr;
-        }
-        if (std::any_of(newTree.blackboard.begin(), newTree.blackboard.end(),
-                [&name](const fbzz::ai::BlackboardDef& def) { return def.name == name; })) {
-            err = OpResult::Err("BT_KEY_EXISTS", "同名のキーが既にあります: " + name);
-            return nullptr;
-        }
-        fbzz::ai::BlackboardDef def;
-        def.name = name;
-        const std::string typeName = util::StringUtils::ToLowerCopy(StringField(payload, "type"));
-        if (typeName == "int") {
-            def.type = fbzz::ai::BlackboardType::Int;
-        } else if (typeName == "float") {
-            def.type = fbzz::ai::BlackboardType::Float;
-        } else if (typeName == "vector3") {
-            def.type = fbzz::ai::BlackboardType::Vector3;
-        } else if (typeName == "entity") {
-            def.type = fbzz::ai::BlackboardType::Entity;
-        } else if (typeName == "string") {
-            def.type = fbzz::ai::BlackboardType::String;
-        } else {
-            def.type = fbzz::ai::BlackboardType::Bool;
-        }
-        newTree.blackboard.push_back(std::move(def));
-    } else if (type == "bt.blackboard.remove") {
-        const std::string name = StringField(payload, "name");
-        const auto found = std::find_if(newTree.blackboard.begin(), newTree.blackboard.end(),
-            [&name](const fbzz::ai::BlackboardDef& def) { return def.name == name; });
-        if (found == newTree.blackboard.end()) {
-            err = OpResult::Err("BT_KEY_NOT_FOUND", "キーが見つかりません: " + name);
-            return nullptr;
-        }
-        if (found->reserved) {
-            err = OpResult::Err("BT_KEY_RESERVED",
-                "予約キーは削除できません (固定添字で PerceptionSystem 等が書き込みます): " + name);
-            return nullptr;
-        }
-        newTree.blackboard.erase(found);
-    } else if (type == "bt.autoLayout") {
-        // 間隔の定数ごと共有実装が持つ。数値を写すとノード幅を変えた瞬間に黙ってずれる。
-        editor::btops::AutoLayout(newTree);
-    } else {
-        err = OpResult::Err("UNKNOWN_COMMAND", "未対応の BT コマンドです: " + type);
-        return nullptr;
-    }
-
-    // 保存前に検証する。壊れた木を書き出すと、次に開いたときに
-    // 「AI が壊した」のか「元から壊れていた」のか区別できなくなる。
-    std::string validateError;
-    if (!fbzz::ai::ValidateBehaviorTreeAsset(newTree, &validateError)) {
-        err = OpResult::Err("BT_INVALID", validateError);
-        return nullptr;
-    }
-
-    editor::EditorContext* context = &ctx;
-    const std::string target = absolute.generic_string();
-    // Undo 履歴に何をした操作か残す。全部が "Edit Behavior Tree" だと、
-    // editor_get_undo_history で自分の編集を識別できない。
-    std::string commandLabel = "AI: Edit Behavior Tree";
-    if (type == "bt.node.add") {
-        commandLabel = "AI: Add Behavior Tree Node";
-    } else if (type == "bt.node.remove") {
-        commandLabel = "AI: Remove Behavior Tree Node";
-    } else if (type == "bt.node.duplicate") {
-        commandLabel = "AI: Duplicate Behavior Tree Subtree";
-    } else if (type == "bt.node.setParent") {
-        commandLabel = "AI: Reparent Behavior Tree Node";
-    } else if (type == "bt.node.setOrder") {
-        commandLabel = "AI: Set Behavior Tree Priority";
-    } else if (type == "bt.node.setField") {
-        commandLabel = "AI: Set Behavior Tree Field";
-    } else if (type == "bt.blackboard.add") {
-        commandLabel = "AI: Add Blackboard Key";
-    } else if (type == "bt.blackboard.remove") {
-        commandLabel = "AI: Remove Blackboard Key";
-    } else if (type == "bt.autoLayout") {
-        commandLabel = "AI: Auto Layout Behavior Tree";
-    } else if (type == "bt.repair") {
-        commandLabel = "AI: Repair Behavior Tree";
-    }
-    return std::make_unique<LambdaCommand>(std::move(commandLabel),
-        [context, target, newTree]() {
-            if (fbzz::ai::SaveBehaviorTreeAsset(target, newTree)) {
-                context->requests.Post(request::RefreshAssetBrowser{});
-            }
-        },
-        [context, target, oldTree]() {
-            if (fbzz::ai::SaveBehaviorTreeAsset(target, oldTree)) {
-                context->requests.Post(request::RefreshAssetBrowser{});
-            }
-        });
+    return true;
 }
+
+constexpr OperatorBinding BindBehaviorTreeEdit(std::string_view busType, std::string_view operatorId)
+{
+    return { busType, operatorId, {}, &RegisterBehaviorTreeOperators, nullptr, nullptr, &ReadBehaviorTreeArguments };
+}
+
+/// @brief .behaviortree の構造編集。登録の順は従来と同じ。
+constexpr OperatorBinding BEHAVIOR_TREE_BINDINGS[] = {
+    BindBehaviorTreeEdit("bt.autoLayout",        "bt.auto_layout"),
+    BindBehaviorTreeEdit("bt.blackboard.add",    "bt.blackboard_add"),
+    BindBehaviorTreeEdit("bt.blackboard.remove", "bt.blackboard_remove"),
+    BindBehaviorTreeEdit("bt.node.add",          "bt.node_add"),
+    BindBehaviorTreeEdit("bt.node.duplicate",    "bt.node_duplicate"),
+    BindBehaviorTreeEdit("bt.node.remove",       "bt.node_remove"),
+    BindBehaviorTreeEdit("bt.node.setField",     "bt.node_set_field"),
+    BindBehaviorTreeEdit("bt.node.setOrder",     "bt.node_set_order"),
+    BindBehaviorTreeEdit("bt.node.setParent",    "bt.node_set_parent"),
+    BindBehaviorTreeEdit("bt.repair",            "bt.repair"),
+    BindBehaviorTreeEdit("bt.template.apply",    "bt.template_apply"),
+};
 } // namespace
 
 void RegisterBehaviorTreeHandlers(BusHandlerTable& table)
@@ -1725,16 +1006,8 @@ void RegisterBehaviorTreeHandlers(BusHandlerTable& table)
     table.AddQuery("bt.diff", [](BusCall& call) { return DoBehaviorTreeDiff(call.ctx, call.payload); });
     table.AddQuery("bt.templateCatalog", [](BusCall& call) { return DoBehaviorTreeTemplateCatalog(call.ctx); });
 
-    // .behaviortree の編集はアセット単体で完結し Scene を要らない。
-    const BuilderFn edit = [](editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
-                              OpResult& err, std::shared_ptr<std::string>, JsonValue* detailSink) {
-        return BuildBehaviorTreeCommand(ctx, type, payload, err, detailSink);
-    };
-    for (const char* type : { "bt.autoLayout", "bt.blackboard.add", "bt.blackboard.remove", "bt.node.add",
-                               "bt.node.duplicate", "bt.node.remove", "bt.node.setField", "bt.node.setOrder",
-                               "bt.node.setParent", "bt.repair", "bt.template.apply" }) {
-        table.AddBuilder(type, edit);
-    }
+    // .behaviortree の編集はアセット単体で完結し Scene を要らない。実体は Operator (Op/Graph/BehaviorTreeEditOperators.cpp)。
+    AddOperatorBuilders(table, BEHAVIOR_TREE_BINDINGS);
 }
 
 } // namespace fbzz::editor::ai::bus
