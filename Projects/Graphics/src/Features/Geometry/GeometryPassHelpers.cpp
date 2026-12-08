@@ -97,7 +97,7 @@ const RenderMaterial* MeshOcclusionMaterial(const RenderPassContext& ctx, const 
     }
 
     // 遮蔽用の深度を通常の不透明描画と同じ標準シェーダーで作れる材質に限る。
-    const bool standardOpaqueMaterial = material.valid && material.capabilities.blend == BlendMode::OPAQUE_BLEND
+    const bool standardOpaqueMaterial = material.valid && IsOpaqueBlend(material.capabilities.blend)
         && material.shaderCapabilities.vertex == ShaderVertexContract::STANDARD_SURFACE
         && material.shaderCapabilities.HasStandardGeometry();
     if (!standardOpaqueMaterial) {
@@ -194,7 +194,7 @@ void RasterMeshOccluder(RenderPassContext& ctx, const RenderObject& object, cons
 
     // ごく小さい投影はセルを十分に埋めにくいため、大きい遮蔽物へ三角形予算を使う。
     const float viewDepth = math::Vector3::Dot(bounds.center - ctx.camera.m_position, ctx.cullCameraForward);
-    const float nearestDepth = ctx.camera.m_projection == ProjectionMode::Orthographic
+    const float nearestDepth = IsOrthographicProjection(ctx.camera.m_projection)
         ? 1.0f : std::max(viewDepth - bounds.radius, ctx.camera.m_near);
     constexpr float MIN_OCCLUDER_CELLS = 8.0f;
     const float diameter = bounds.radius * scratch.projectionScaleY * OcclusionCuller::kHeight / nearestDepth;
@@ -601,7 +601,7 @@ void PrepareViewOcclusion(RenderPassContext& ctx, OcclusionPasses passes)
                 continue;
             }
             const auto& material = item.material;
-            if (material.capabilities.blend != BlendMode::OPAQUE_BLEND || material.depthBias != 0
+            if (!IsOpaqueBlend(material.capabilities.blend) || material.depthBias != 0
                 || material.depthBiasSlope != 0 || !HasOpaqueOccluderCoverage(ctx, object, material)) {
                 continue;
             }
@@ -708,7 +708,7 @@ renderer::ResourceHandle<renderer::PipelineStateTag> GetOrCreateMaterialPSO(
         ? (doubleSided ? renderer::RasterizerMode::WIREFRAME_NOCULL : renderer::RasterizerMode::WIREFRAME)
         : (doubleSided ? renderer::RasterizerMode::SOLID_NOCULL : renderer::RasterizerMode::SOLID);
     // 半透明・加算は深度書き込みをオフにし、背後のオブジェクトが透けて見えるようにする。
-    const renderer::DepthMode depth = (blend == renderer::BlendMode::OPAQUE_BLEND)
+    const renderer::DepthMode depth = (IsOpaqueBlend(blend))
         ? renderer::DepthMode::DEPTH_ON
         : renderer::DepthMode::DEPTH_READ;
 

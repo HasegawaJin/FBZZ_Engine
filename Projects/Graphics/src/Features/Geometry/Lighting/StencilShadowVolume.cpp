@@ -49,7 +49,7 @@ bool PrepareVolumeResources(ResourceManager& resources, ShadowResources& shadow)
 bool DrawCaster(RenderPassContext& context, const RenderObject& object, const RenderMeshItem& item,
     const ShadowResources& shadow)
 {
-    if (!item.visible || !item.slotVisible || item.material.capabilities.blend != BlendMode::OPAQUE_BLEND
+    if (!item.visible || !item.slotVisible || !IsOpaqueBlend(item.material.capabilities.blend)
         || item.material.partialCoverage) {
         return false;
     }

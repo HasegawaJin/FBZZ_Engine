@@ -112,7 +112,7 @@ bool BuildScreenTileRows(const RenderPassContext& ctx, const std::vector<BodyCan
         }
         bounds.minimum -= guard;
         bounds.maximum += guard;
-        if (ctx.camera.m_projection != ProjectionMode::Orthographic) {
+        if (!IsOrthographicProjection(ctx.camera.m_projection)) {
             const float limit = reach + padding;
             bounds.minimum = {(std::max)(bounds.minimum.x, origin.x - limit),
                               (std::max)(bounds.minimum.y, origin.y - limit),

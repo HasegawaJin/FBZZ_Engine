@@ -168,7 +168,7 @@ bool FluidVolumeStream::Open(const fluid::FluidRecipe& recipe, int resolution, f
     m_stepPlan.warmupFrames = fluid::FluidWarmupFrames(recipe.output.warmup, m_stepPlan.frameDt);
     m_scale.density = (std::max)(densityScale, 0.0f);
     m_scale.temperature = FluidRecipeTemperatureScale(recipe);
-    if (recipe.kind == fluid::FluidKind::Liquid) {
+    if (IsLiquidKind(recipe.kind)) {
         m_liquid = std::make_unique<fluid::FluidLiquidSolver>();
         m_liquidRadiusScale = recipe.render.liquidRadiusScale;
         m_liquidLifetime = recipe.liquid.particleLifetime;

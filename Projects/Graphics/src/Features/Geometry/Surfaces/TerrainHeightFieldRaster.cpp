@@ -133,7 +133,7 @@ bool NearPlaneAboveTerrainHeightField(RenderPassContext& ctx, const TerrainHeigh
 bool RasterTerrainHeightField(RenderPassContext& ctx)
 {
     // 正投影の平行レイは camera を共通始点とする領域進入の証明を満たさない。
-    if (ctx.camera.m_projection == ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(ctx.camera.m_projection)) {
         return false;
     }
     thread_local TerrainHeightFieldProof proof;
@@ -164,7 +164,7 @@ bool RasterTerrainHeightField(RenderPassContext& ctx)
     // 透視の外向き面は眼点が面の外側にある場合だけ表面。不確実な境界面は両方残す。
     /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_rasterizer_desc FrontCounterClockwise and back-face culling.
     constexpr double VIEW_TOLERANCE = 64.0 * std::numeric_limits<float>::epsilon();
-    bool selectFaces = ctx.camera.m_projection == ProjectionMode::Perspective
+    bool selectFaces = !IsOrthographicProjection(ctx.camera.m_projection)
         && ctx.camera.m_near > 0 && ctx.camera.m_far > ctx.camera.m_near
         && projection.m[0][0] > 0 && projection.m[1][1] > 0
         && projection.m[0][1] == 0 && projection.m[0][3] == 0

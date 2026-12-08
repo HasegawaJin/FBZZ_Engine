@@ -77,11 +77,11 @@ void DrawSpriteEditorShortcut(EditorContext& ctx, const std::string& absPath, co
         if (hasPendingInspectorEdits) {
             ImGui::BeginDisabled();
         }
-        const char* spriteEditorLabel = s.type == asset::TextureType::Sprite
+        const char* spriteEditorLabel = IsSpriteTexture(s.type)
             ? "Open Sprite Editor"
             : "Convert to Sprite & Open";
         if (ImGui::Button(spriteEditorLabel)) {
-            if (s.type != asset::TextureType::Sprite) {
+            if (!IsSpriteTexture(s.type)) {
                 s = asset::DefaultSettingsForType(asset::TextureType::Sprite);
             }
             if (s.sprites.empty()) {

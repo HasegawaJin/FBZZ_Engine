@@ -597,7 +597,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
         if (waterfalls && farStart < draw.indexCount) {
             const float frontDepth = math::Vector3::Dot(entry.object->boundsCenter - ctx.camera.m_position, viewForward)
                 - entry.object->boundsRadius;
-            const float divisor = ctx.camera.m_projection == ProjectionMode::Orthographic ? 1.0f
+            const float divisor = IsOrthographicProjection(ctx.camera.m_projection) ? 1.0f
                 : (std::max)(frontDepth, ctx.camera.m_near);
             const float diameterPx = entry.object->boundsRadius * projectionY * static_cast<float>(ctx.height) / divisor;
             if (diameterPx < 170.0f) {

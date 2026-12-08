@@ -306,7 +306,7 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
     view.projectionScalePixels = std::abs(projection.m[1][1]) * static_cast<float>((std::max)(lodViewportHeight, 1u)) * 0.5f;
     view.viewportHeight = lodViewportHeight;
     view.minProjectionDistance = (std::max)(lodCamera.m_near, 0.001f);
-    view.orthographic = lodCamera.m_projection == ProjectionMode::Orthographic;
+    view.orthographic = IsOrthographicProjection(lodCamera.m_projection);
     view.frustum = frustumEnabled ? frustum : nullptr;
     SurfacePatchView selectionView = view;
     selectionView.includeCulledPatches = true;

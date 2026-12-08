@@ -106,7 +106,7 @@ bool HasStandardPbrVariant(const RenderMeshItem& item)
 
 bool HasClusterLodMaterial(const RenderMeshItem& item)
 {
-    return item.Geometry().clusterLod && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
+    return item.Geometry().clusterLod && IsOpaqueBlend(item.material.capabilities.blend)
         && item.material.depthBias == 0 && item.material.depthBiasSlope == 0.0f;
 }
 
@@ -370,7 +370,7 @@ bool IsMeshletDrawCandidate(const RenderMeshItem& item, bool skinned, MeshletDra
         || MaterialGeometryParameter(item.material, 64u) > 0.0f
         || MaterialGeometryParameter(item.material, 68u) > 0.0f;
     return item.Geometry().vertexStride >= sizeof(math::Vector3) && item.Geometry().vertexStride % sizeof(uint32_t) == 0
-        && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
+        && IsOpaqueBlend(item.material.capabilities.blend)
         && (pass == MeshletDrawPass::SHADOW_MASKED
             ? item.Geometry().clusterLod && alphaOrWind && (skinned || item.Geometry().vertexStride == sizeof(Vertex)) : !alphaOrWind);
 }

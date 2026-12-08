@@ -127,7 +127,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
     view.cameraAndProjectionScale = {ctx.camera.m_position.x, ctx.camera.m_position.y,
         ctx.camera.m_position.z, projectionScale};
     view.projectionMetrics = {projectionScale, input.patchLod.targetCellPixels,
-        (std::max)(ctx.camera.m_near, 0.001f), ctx.camera.m_projection == ProjectionMode::Orthographic ? 1.0f : 0.0f};
+        (std::max)(ctx.camera.m_near, 0.001f), GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
     const auto& world = cb.worldMatrix;
     const uint32_t cells = input.patchLod.cellsPerPatch;
     if (cells < 2u || cells > 256u) {

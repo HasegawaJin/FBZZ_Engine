@@ -15,6 +15,21 @@ namespace fbzz::renderer {
 
 namespace {
 
+/// @brief BlendFactor を D3D12_BLEND へ翻訳する。ブレンド係数の一覧はここ以外に持たない。
+/// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_blend (D3D12_BLEND)
+constexpr D3D12_BLEND ToD3D12Blend(BlendFactor factor)
+{
+    switch (factor) {
+    case BlendFactor::ONE:
+        return D3D12_BLEND_ONE;
+    case BlendFactor::SRC_ALPHA:
+        return D3D12_BLEND_SRC_ALPHA;
+    case BlendFactor::INV_SRC_ALPHA:
+        return D3D12_BLEND_INV_SRC_ALPHA;
+    }
+    return D3D12_BLEND_ONE;
+}
+
 /// @note 静的サンプラーはシェーダーレジスタ (s0〜) 単位で決まる。Assets/Shaders/Common/Binding.hlsli の
 /// @note SAMPLER_* 定義と 1:1 で対応させること。
 /// @note DX12 は Root Signature へ焼き込む静的サンプラーのため、レジスタごとに 1 つの意味に固定
@@ -329,28 +344,14 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildGraphicsPipeline(
     for (uint32_t index = 0; index < renderTargetCount; ++index) {
         auto& blend = desc.BlendState.RenderTarget[index];
         blend.RenderTargetWriteMask = state.stencil == StencilMode::COUNT_DEPTH_FAIL ? 0 : D3D12_COLOR_WRITE_ENABLE_ALL;
-        if (state.blend != BlendMode::OPAQUE_BLEND) {
+        if (!IsOpaqueBlend(state.blend)) {
             blend.BlendEnable = TRUE;
-            // 方程式は RenderState.hpp の BlendMode が正本。ここはその翻訳でしかない。
-            // PREMULTIPLIED は src.rgb に alpha が乗った値なので SrcBlend=ONE、
-            // 背景側は (1-src.a) で残す (DX11 側の同名ケースと同じ方程式)。
-            switch (state.blend) {
-            case BlendMode::ADDITIVE:
-                // SrcBlend は ONE ではない。ONE にすると出力アルファがブレンド方程式から
-                // 消え、非事前乗算で書かれた PS (Particle.hlsl 等) が寿命フェードを失う。
-                blend.SrcBlend  = D3D12_BLEND_SRC_ALPHA;
-                blend.DestBlend = D3D12_BLEND_ONE;
-                break;
-            case BlendMode::PREMULTIPLIED:
-                blend.SrcBlend  = D3D12_BLEND_ONE;
-                blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-                break;
-            // ALPHA_BLEND
-            default:
-                blend.SrcBlend  = D3D12_BLEND_SRC_ALPHA;
-                blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-                break;
-            }
+            // 方程式は RenderState.hpp の BLEND_MODE_TRAITS が正本。ここはその翻訳でしかない。
+            // ADDITIVE の SrcBlend は ONE ではない (ONE にすると出力アルファがブレンド方程式から消え、
+            // 非事前乗算で書かれた PS (Particle.hlsl 等) が寿命フェードを失う)。
+            const BlendModeTraits& traits = GetBlendModeTraits(state.blend);
+            blend.SrcBlend  = ToD3D12Blend(traits.srcColor);
+            blend.DestBlend = ToD3D12Blend(traits.dstColor);
             blend.BlendOp = D3D12_BLEND_OP_ADD;
             blend.SrcBlendAlpha = D3D12_BLEND_ONE;
             blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
@@ -444,20 +445,13 @@ Microsoft::WRL::ComPtr<ID3D12PipelineState> DX12PsoCache::BuildMeshPipeline(cons
         blend.DestBlendAlpha = D3D12_BLEND_ZERO;
         blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
         blend.LogicOp = D3D12_LOGIC_OP_NOOP;
-        if (state.blend == BlendMode::OPAQUE_BLEND) {
+        if (IsOpaqueBlend(state.blend)) {
             continue;
         }
         blend.BlendEnable = TRUE;
-        if (state.blend == BlendMode::ADDITIVE) {
-            blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-            blend.DestBlend = D3D12_BLEND_ONE;
-        } else if (state.blend == BlendMode::PREMULTIPLIED) {
-            blend.SrcBlend = D3D12_BLEND_ONE;
-            blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-        } else {
-            blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-            blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-        }
+        const BlendModeTraits& traits = GetBlendModeTraits(state.blend);
+        blend.SrcBlend = ToD3D12Blend(traits.srcColor);
+        blend.DestBlend = ToD3D12Blend(traits.dstColor);
         blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
     }
 

@@ -60,7 +60,7 @@ bool PaintTexturePreview(AssetThumbnailService& service, EditorContext& ctx, con
                     }
                     spritePreview.loaded = true;
                 }
-                if (spritePreview.settings.type == asset::TextureType::Sprite) {
+                if (IsSpriteTexture(spritePreview.settings.type)) {
                     if (target.isSpriteSubAsset) {
                         const asset::SpriteRect* sprite =
                             target.spriteIndex < spritePreview.settings.sprites.size()

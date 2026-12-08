@@ -44,7 +44,7 @@ public:
     /// @note 突然欠けないようにする。ただし far の半分までは引かない: シャドウカスケードや
     /// @note 距離カリングは「カメラからの距離」で効くため、数百単位引くと影が丸ごと消える。
     [[nodiscard]] float ViewDistance() const noexcept {
-        if (camera.m_projection != ProjectionMode::Orthographic) {
+        if (!IsOrthographicProjection(camera.m_projection)) {
             return m_focusDistance;
         }
         const float pullback = camera.m_orthoHeight * 2.0f;

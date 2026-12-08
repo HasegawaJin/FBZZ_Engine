@@ -154,8 +154,7 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
         const auto shallowColor = getF3("shallowColor", { 0.20f, 0.60f, 0.70f });
         const auto deepColor    = getF3("deepColor",    { 0.00f, 0.10f, 0.30f });
         const asset::WaterOpticalSettings optics = (material ? asset::ResolveWaterOpticalSettings(*material) : asset::WaterOpticalSettings{});
-        const bool boundedRectangle = WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION)
-                == WaterSurfaceShape::RECTANGLE
+        const bool boundedRectangle = !IsSplineSurface(WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION))
             && !UsesWaterSurfaceGeometry(water, WaterSurfaceReadView::SIMULATION)
             && !WaterSurfaceUsesHorizon(water, WaterSurfaceReadView::SIMULATION);
         float cosYaw = 1.0f;
@@ -227,7 +226,7 @@ renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context)
         const Transform& transform = WaterSurfaceTransform(water, waterObject->transform,
             WaterSurfaceReadView::SIMULATION);
         // 旧Causticsは矩形マスクだけを持ち、Splineの輪郭外へ光を漏らすため対象にしない。
-        if (WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION) != WaterSurfaceShape::RECTANGLE
+        if (IsSplineSurface(WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION))
             || UsesWaterSurfaceGeometry(water, WaterSurfaceReadView::SIMULATION)) {
             continue;
         }

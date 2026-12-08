@@ -672,7 +672,7 @@ bool FluidGpuLiquidSolver::Initialize(renderer::ResourceManager& resources, cons
                                       float frameDt, float radiusScale, std::string& outError)
 {
     Impl& s = *m_impl;
-    if (recipe.kind != fluid::FluidKind::Liquid) {
+    if (!IsLiquidKind(recipe.kind)) {
         outError = "GPU の粒子ソルバーで解けるのは液体 (kind = liquid) のレシピだけです";
         return false;
     }

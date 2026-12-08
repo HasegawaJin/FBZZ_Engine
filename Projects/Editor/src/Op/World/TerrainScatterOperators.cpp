@@ -819,7 +819,7 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
                 }
                 const auto blend = values.hasBlendModeOverride ? values.blendModeOverride
                     : definition ? definition->Authoring().blendMode : renderer::BlendMode::OPAQUE_BLEND;
-                if (blend != renderer::BlendMode::OPAQUE_BLEND) {
+                if (!IsOpaqueBlend(blend)) {
                     continue;
                 }
             }

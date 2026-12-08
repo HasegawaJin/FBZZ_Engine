@@ -80,6 +80,43 @@ inline void EnumTableDefinitionError() {}
 
 } // namespace detail
 
+/// @brief traits 表 (添字が列挙値) から名前表の行を作る。種別の一覧を traits 表だけに書くための部品。
+/// @tparam E 対象の enum 型。添字を列挙値として static_cast する。
+/// @tparam Traits `serializedName` と `displayName` (どちらも const char*) を持つ行の型。
+/// @param[in] traits 添字が列挙値の traits 表。displayName が空なら保存名を表示に使う。
+/// @return 名前表の行の配列。
+template <typename E, typename Traits, std::size_t N>
+[[nodiscard]] constexpr std::array<EnumEntry<E>, N> EntriesFromTraits(const Traits (&traits)[N])
+{
+    std::array<EnumEntry<E>, N> entries{};
+    for (std::size_t i = 0; i < N; ++i) {
+        entries[i].value = static_cast<E>(i);
+        entries[i].saveName = traits[i].serializedName;
+        entries[i].displayName = traits[i].displayName;
+    }
+    return entries;
+}
+
+/// @brief 保存名を C 文字列の配列として持つ入れ物。リフレクタの Enum が受ける C 配列参照へ `.names` で渡す。
+template <std::size_t N>
+struct EnumNameList {
+    const char* names[N]; ///< 添字が列挙値の保存名。
+};
+
+/// @brief traits 表 (添字が列挙値) から保存名の配列を作る。
+/// @tparam Traits `serializedName` (const char*) を持つ行の型。
+/// @param[in] traits 添字が列挙値の traits 表。
+/// @return 保存名の配列。
+template <typename Traits, std::size_t N>
+[[nodiscard]] constexpr EnumNameList<N> SerializedNameList(const Traits (&traits)[N])
+{
+    EnumNameList<N> list{};
+    for (std::size_t i = 0; i < N; ++i) {
+        list.names[i] = traits[i].serializedName;
+    }
+    return list;
+}
+
 /// @brief enum の名前表。値・保存名・表示名・読み込み専用の別名を 1 か所に持つ。
 /// @tparam E 対象の enum 型。
 /// @tparam N 行数。

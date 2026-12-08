@@ -131,8 +131,8 @@ void SelectVisibleCaptureItems(std::span<const CaptureCandidate> candidates, con
     std::stable_sort(visible.begin(), visible.end(), [](const VisibleCaptureItem& first, const VisibleCaptureItem& second) {
         const auto& a = *first.candidate;
         const auto& b = *second.candidate;
-        const bool aTransparent = a.material->capabilities.blend != BlendMode::OPAQUE_BLEND;
-        const bool bTransparent = b.material->capabilities.blend != BlendMode::OPAQUE_BLEND;
+        const bool aTransparent = !IsOpaqueBlend(a.material->capabilities.blend);
+        const bool bTransparent = !IsOpaqueBlend(b.material->capabilities.blend);
         if (aTransparent != bTransparent) {
             return !aTransparent;
         }
@@ -290,7 +290,7 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
     };
     for (const auto& entry : items) {
         const auto& material = *entry.candidate->material;
-        if (!instancesDrawn && material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
+        if (!instancesDrawn && !IsOpaqueBlend(material.capabilities.blend)) {
             captureInstances();
         }
         if (!cache) {
@@ -588,7 +588,7 @@ bool AddAuxiliaryViewPass(RenderPipeline& pipeline, ResourceManager& resources, 
         if (!validClipRange || !std::isfinite(camera.m_aspect) || camera.m_aspect <= 0.0f) {
             return false;
         }
-        const bool validProjection = camera.m_projection == ProjectionMode::Orthographic
+        const bool validProjection = IsOrthographicProjection(camera.m_projection)
             ? std::isfinite(camera.m_orthoHeight) && camera.m_orthoHeight > 0.0f
             : std::isfinite(camera.m_fovY) && camera.m_fovY > 0.0f && camera.m_fovY < 180.0f;
         if (!validProjection) {

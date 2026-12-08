@@ -85,7 +85,7 @@ bool TexSubExporter::Export(FbxImportContext& ctx)
         TextureImportSettings settings = DefaultSettingsForType(type);
 
         // 法線マップのみ flipGreen を適用
-        if (flipGreenForNormal && type == TextureType::Normal) {
+        if (flipGreenForNormal && GetTextureTypeTraits(type).normalMap) {
             settings.flipGreen = true;
         }
 

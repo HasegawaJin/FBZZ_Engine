@@ -153,7 +153,7 @@ bool TryFootprint(const WaterComponent& water, const Transform& transform,
 
 bool WaterSurfaceUsesHorizon(const WaterComponent& water, WaterSurfaceReadView view)
 {
-    return water.farOceanEnabled && WaterSurfaceEffectiveShape(water, view) == WaterSurfaceShape::RECTANGLE
+    return water.farOceanEnabled && !IsSplineSurface(WaterSurfaceEffectiveShape(water, view))
         && !UsesWaterSurfaceGeometry(water, view);
 }
 
@@ -179,7 +179,7 @@ bool IsWaterSurfaceSupported(const WaterComponent& water, const Transform& trans
     // 矩形は寸法で、スプラインは水面の検索に使う幾何と境界で有効性を確かめる。
     const bool usesGeometry = UsesWaterSurfaceGeometry(water, view);
     const WaterSplineSnapshot* geometry = WaterSurfaceGeometry(water, view);
-    if (!usesGeometry && WaterSurfaceEffectiveShape(water, view) == WaterSurfaceShape::RECTANGLE) {
+    if (!usesGeometry && !IsSplineSurface(WaterSurfaceEffectiveShape(water, view))) {
         if (!std::isfinite(water.extentX) || water.extentX <= 0.0f
             || !std::isfinite(water.extentZ) || water.extentZ <= 0.0f
             || !std::isfinite(water.extentX * scale.x) || !std::isfinite(water.extentZ * scale.z)) {

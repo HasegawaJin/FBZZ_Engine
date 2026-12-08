@@ -58,7 +58,7 @@ void SetEditorCameraProjection(EditorContext& ctx, renderer::ProjectionMode mode
 bool IsEditorCameraOrthographic(const EditorContext& ctx)
 {
     return ctx.editorCamera
-        && ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic;
+        && IsOrthographicProjection(ctx.editorCamera->m_projection);
 }
 
 } // namespace fbzz::editor

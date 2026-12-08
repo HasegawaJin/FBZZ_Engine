@@ -222,7 +222,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     for (const auto& part : input.parts) {
         const auto& material = part.mesh.material;
         if (forwardPass) {
-            if (pass == InstancePass::FORWARD && (material.capabilities.blend != BlendMode::OPAQUE_BLEND
+            if (pass == InstancePass::FORWARD && (!IsOpaqueBlend(material.capabilities.blend)
                 || (ctx.isDeferred && material.shaderCapabilities.SupportsGBuffer()))) {
                 return true;
             }

@@ -364,7 +364,7 @@ void RequestWaterfallFluidForView(Scene& scene, const renderer::Camera& camera, 
         const float half = HalfSize(waterfall);
         const float radius = half * 1.733f;
         const auto center = PatchOrigin(waterfall.geometry, half);
-        const float depth = camera.m_projection == renderer::ProjectionMode::Orthographic ? 1.0f
+        const float depth = IsOrthographicProjection(camera.m_projection) ? 1.0f
             : (std::max)(Vector3::Dot(center - camera.m_position, camera.GetForward()) - radius, camera.m_near);
         waterfall.fluidViewDemand = radius * projection >= depth * 80.0f && frustum.IntersectsSphere(center, radius);
     }

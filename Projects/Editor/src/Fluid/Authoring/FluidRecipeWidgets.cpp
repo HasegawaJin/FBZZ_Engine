@@ -449,7 +449,7 @@ fluid::FluidSource MakeDefaultSource(FluidKind kind, fluid::FluidSourceShape sha
     using Shape = fluid::FluidSourceShape;
     fluid::FluidSource source;
     source.shape = shape;
-    const bool liquid = kind == FluidKind::Liquid;
+    const bool liquid = IsLiquidKind(kind);
     if (liquid) {
         // 旧 Emitter の既定。重なって生まれた粒子は押し返されて弾けるため、0.15 秒に均して出す。
         source.velocity = { 0.0f, 2.5f, 0.0f };
@@ -637,7 +637,7 @@ bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::Flu
                     const fluid::FluidRenderSettings& look, const std::string& projectRoot)
 {
     using Shape = fluid::FluidSourceShape;
-    const bool liquid = kind == FluidKind::Liquid;
+    const bool liquid = IsLiquidKind(kind);
     bool changed = false;
     changed |= widgets::InputString("Name", source.name, 64);
     Tooltip("見分けるための名前です (解き方には関係しません)。空なら «Source N (形)» と出します。");
@@ -827,7 +827,7 @@ bool EditForceBody(fluid::FluidForce& force)
 bool EditColliderBody(fluid::FluidCollider& collider, FluidKind kind)
 {
     using Shape = fluid::FluidColliderShape;
-    const bool liquid = kind == FluidKind::Liquid;
+    const bool liquid = IsLiquidKind(kind);
     bool changed = false;
     int shape = static_cast<int>(collider.shape);
     if (property::Combo("Shape", &shape, kColliderShapeNames, IM_ARRAYSIZE(kColliderShapeNames))) {
@@ -989,7 +989,7 @@ bool EditSimulation(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         }
         changed = true;
     }
-    if (recipe.kind == FluidKind::Gas) {
+    if (IsGasKind(recipe.kind)) {
         changed |= EditGasSettings(recipe);
     } else {
         changed |= EditLiquidSettings(recipe.liquid);
@@ -1044,7 +1044,7 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
     bool changed = false;
     ImGui::PushID("fluid_look");
     fluid::FluidRenderSettings& look = recipe.render;
-    if (recipe.kind == FluidKind::Gas) {
+    if (IsGasKind(recipe.kind)) {
         static constexpr const char* kShadings[] = { "Smoke", "Fire", "Glow", "Distortion" };
         int shading = static_cast<int>(fluid::EffectiveShading(recipe));
         if (property::Combo("Shading", &shading, kShadings, IM_ARRAYSIZE(kShadings))) {
@@ -1208,7 +1208,7 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
     changed |= property::Checkbox("Motion Vectors", &output.motionVectors);
     Tooltip("ソルバーの実速度から Motion Vector を焼きます。少ないコマ数でも滑らかに流れます\n"
             "(使うと GPU シミュレーションは CPU へ縮退します)。");
-    if (recipe.kind == FluidKind::Gas) {
+    if (IsGasKind(recipe.kind)) {
         changed |= property::Checkbox("Vector Field (PNG)", &output.vectorField);
         Tooltip("同じ流れを 3D で解き直し、時間平均した速度場を焼きます。\n"
                 "FlowField の Baked に割り当てると、火の粉や塵を煙と同じ流れに乗せられます。");
@@ -1275,7 +1275,7 @@ bool EditBake(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         Tooltip("Auto: GPU で解き、使えなければ CPU へ落とします (理由は焼きの結果に出ます)。\n"
                 "GPU: GPU で解けなければ焼きません。同じ .fluid から必ず同じ絵が欲しいときはこちら。\n"
                 "CPU: 同じレシピを CPU で解きます。GPU と見比べるときの基準です。");
-        if (recipe.kind == FluidKind::Liquid && bake.solver == fluid::FluidBakeSolver::Gpu)
+        if (IsLiquidKind(recipe.kind) && bake.solver == fluid::FluidBakeSolver::Gpu)
             ImGui::TextColored(kWarnColor, "液体の GPU ソルバーは新しく、CPU ほど実績がありません。\n"
                                            "粒子が多いほど CPU より速く焼けます。崩れ方が怪しければ CPU で焼き比べてください。");
         if (bake.solver == fluid::FluidBakeSolver::Cpu && bake.volumeResolution > kMaxCpuVolumeResolution)

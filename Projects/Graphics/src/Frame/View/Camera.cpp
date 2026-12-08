@@ -28,7 +28,7 @@ math::Matrix4 Camera::GetViewMatrix() const {
 }
 
 math::Matrix4 Camera::GetProjectionMatrix() const {
-    if (m_projection == ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(m_projection)) {
         const float halfH = OrthographicHalfHeight(m_orthoHeight);
         const float halfW = halfH * m_aspect;
         return math::Matrix4::Orthographic(-halfW, halfW, -halfH, halfH, m_near, m_far);
@@ -43,7 +43,7 @@ math::Matrix4 Camera::GetViewProjection() const {
 }
 
 math::Matrix4 Camera::GetGpuProjectionMatrix() const {
-    if (m_projection == ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(m_projection)) {
         const float halfH = OrthographicHalfHeight(m_orthoHeight);
         const float halfW = halfH * m_aspect;
         return math::Matrix4::OrthographicReversedZ(-halfW, halfW, -halfH, halfH, m_near, m_far);
@@ -60,7 +60,7 @@ math::Ray Camera::MakeScreenRay(const math::Vector2& pixel, const math::Vector2&
     // CPU の射影では近平面の深度が 0。ビューポートの下向き Y を NDC の上向き Y に変換する。
     const float normalizedX = pixel.x / viewportSize.x * 2.0f - 1.0f;
     const float normalizedY = 1.0f - pixel.y / viewportSize.y * 2.0f;
-    if (m_projection != ProjectionMode::Orthographic) {
+    if (!IsOrthographicProjection(m_projection)) {
         const math::Matrix4 inverseViewProjection = math::Matrix4::Inverse(GetViewProjection());
         return math::Ray::FromNDC(normalizedX, normalizedY, m_position, inverseViewProjection);
     }

@@ -32,8 +32,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
     auto& scene = context.scene;
     auto& resources = context.resources;
     for (auto [water, transform] : scene.View<WaterComponent, Transform>()) {
-        if (!water.enabled || WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION)
-                != WaterSurfaceShape::RECTANGLE
+        if (!water.enabled || IsSplineSurface(WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION))
             || !IsWaterSurfaceSupported(water, transform, WaterSurfaceReadView::SIMULATION)) {
             continue;
         }

@@ -679,7 +679,7 @@ void ReadRecipeParts(NodeView root, int64_t version, FluidRecipe& recipe)
     const auto maxSources = static_cast<std::size_t>(kMaxFluidSources);
     if (version < 2) {
         // 版 1 は保存時の kind の発生源だけを移し、非表示だった発生源の混入を防ぐ。
-        if (recipe.kind == FluidKind::Liquid) {
+        if (IsLiquidKind(recipe.kind)) {
             ReadTableArray(root["liquid_emitter"], maxSources, recipe.sources, ReadV1LiquidEmitter);
         } else {
             ReadTableArray(root["gas_source"], maxSources, recipe.sources, ReadV1GasSource);
@@ -751,7 +751,7 @@ bool LoadFluidRecipeFromToml(std::string_view text, FluidRecipe& outRecipe, std:
     FluidRecipe recipe;
     const int64_t version = view["version"].value_or(static_cast<int64_t>(1));
     const TomlFieldReader reader{ view };
-    reader.EnumValue("kind", recipe.kind, labels::KIND);
+    reader.EnumValue("kind", recipe.kind, labels::KIND.names);
     recipe.seed = static_cast<uint32_t>(view["seed"].value_or(static_cast<int64_t>(recipe.seed)));
     ReadGas(view["gas"], recipe.gas);
     ReadLiquid(view["liquid"], recipe.liquid);
@@ -772,7 +772,7 @@ std::string SerializeFluidRecipe(const FluidRecipe& recipe, bool explicitDefault
 {
     toml::table root;
     root.insert("version", FORMAT_VERSION);
-    root.insert("kind", std::string(LabelForEnum(recipe.kind, labels::KIND)));
+    root.insert("kind", std::string(LabelForEnum(recipe.kind, labels::KIND.names)));
     root.insert("seed", static_cast<int64_t>(recipe.seed));
     root.insert("gas", WriteGas(recipe.gas));
     root.insert("liquid", WriteLiquid(recipe.liquid));

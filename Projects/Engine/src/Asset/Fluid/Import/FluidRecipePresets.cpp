@@ -139,7 +139,7 @@ void FluidPresetBuilder::ConfigureBakeDefaults()
     bakeSettings.mode = FluidBakeMode::Volume3D;
     // 超解像で煙の縁のちらつきと液面のギザギザを抑える。設定は 2D / 3D で共通。
     m_recipe.output.supersampling = 2;
-    if (m_recipe.kind == FluidKind::Liquid) {
+    if (IsLiquidKind(m_recipe.kind)) {
         // 粒子の太さに対して 64³ で液面が足りる。粒子のプリセットは確認済みの CPU ソルバーを使う。
         bakeSettings.volumeResolution = 64;
         bakeSettings.solver = FluidBakeSolver::Cpu;

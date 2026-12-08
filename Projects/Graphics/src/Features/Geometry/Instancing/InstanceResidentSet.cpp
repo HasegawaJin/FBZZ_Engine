@@ -194,7 +194,7 @@ ResourceHandle<ShaderTag> InstanceResources::ForwardShader(ResourceManager& reso
         return shaders[RESIDENT_FORWARD_SHADER];
     }
     if (!material.shaderCapabilities.SupportsResidentForward()
-        || material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
+        || !IsOpaqueBlend(material.capabilities.blend)) {
         return {};
     }
     const auto* source = resources.Get(material.shader);

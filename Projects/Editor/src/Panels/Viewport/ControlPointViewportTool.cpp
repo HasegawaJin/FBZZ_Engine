@@ -111,7 +111,7 @@ math::Vector3 Offset(const scene::Transform& pose, const math::Vector3& point)
 bool OwnerReferencesPoint(scene::GameObject& owner, const std::string& guid)
 {
     if (const auto* water = owner.GetComponent<scene::WaterComponent>(); water
-        && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE
+        && IsSplineSurface(water->surfaceShape)
         && scene::DescribeControlPointSource(*water).ReferencesGuid(guid)) {
         return true;
     }
@@ -367,7 +367,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
                 if (Project(viewProjection, min, size, owner->transform.worldPosition, Offset(owner->transform, point.localPosition) + handle.axis * depth, handle.screen)) {
                     state.handles.push_back(handle);
                 }
-                if (water->surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER && points.points.size() > 1) {
+                if (IsRiverSurface(water->surfaceShape) && points.points.size() > 1) {
                     const auto prior = points.points[index > 0 ? index - 1 : index].localPosition;
                     const auto next = points.points[index + 1 < points.points.size() ? index + 1 : index].localPosition;
                     const math::Vector3 normal{-(next.z - prior.z), 0.0f, next.x - prior.x};
@@ -385,7 +385,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
             }
         }
     } else if (water && scene::ControlPointTraitsOf(*water).inlineNumeric
-        && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE) {
+        && IsSplineSurface(water->surfaceShape)) {
         for (const auto& point : water->splinePoints) {
             state.curve.push_back(point.localPosition);
         }
@@ -482,7 +482,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
         [](const auto& lhs, const auto& rhs) { return lhs.entity.index < rhs.entity.index; });
     auto* draw = ImGui::GetWindowDrawList();
     if (owner && state.curve.size() >= 2) {
-        const bool closed = spline ? spline->closed : water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE;
+        const bool closed = spline ? spline->closed : IsLakeSurface(water->surfaceShape);
         const size_t samples = water ? std::clamp(static_cast<size_t>(water->splineSamplesPerSegment), size_t{1}, size_t{64}) : size_t{12};
         const size_t segments = (std::min)(size_t{2048}, state.curve.size() * samples);
         for (size_t index = 0; index < segments; ++index) {
@@ -518,7 +518,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
     constexpr size_t MAX_POINT_LABELS = 32;
     draw->PushClipRect(min, {min.x + size.x, min.y + size.y}, true);
     if (water && scene::ControlPointTraitsOf(*water).inlineNumeric
-        && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE) {
+        && IsSplineSurface(water->surfaceShape)) {
         for (std::size_t index = 0; index < water->splinePoints.size(); ++index) {
             ImVec2 screen;
             if (!Project(viewProjection, min, size, owner->transform.worldPosition,
@@ -661,7 +661,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
         auto view = ToColumnMajor(ctx.editorCamera->GetViewMatrix() * math::Matrix4::Translate(state.origin));
         auto projection = ToColumnMajor(ctx.editorCamera->GetProjectionMatrix());
         auto gizmo = ToColumnMajor(state.gizmo);
-        ImGuizmo::SetDrawlist(); ImGuizmo::SetOrthographic(ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic);
+        ImGuizmo::SetDrawlist(); ImGuizmo::SetOrthographic(IsOrthographicProjection(ctx.editorCamera->m_projection));
         ImGuizmo::SetRect(min.x, min.y, size.x, size.y);
         const bool enable = !otherClaim && (!ImGuizmo::IsUsingAny() || ImGuizmo::IsUsing())
             && (state.move.Active() || canStart);

@@ -165,7 +165,7 @@ bool RenderPassCapture::BlitPreview(RenderPassContext& ctx, const OutputInfo& ou
         static_cast<float>(mode), std::exp2(view.exposure), view.rangeMin,
         std::max(view.rangeMax, view.rangeMin + 0.000001f),
         ctx.camera.m_near, ctx.camera.m_far,
-        ctx.camera.m_projection == renderer::ProjectionMode::Orthographic ? 1.0f : 0.0f,
+        GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag,
         view.gamma ? 1.0f : 0.0f
     };
     ctx.resources.Update(constants, &data, sizeof(data));

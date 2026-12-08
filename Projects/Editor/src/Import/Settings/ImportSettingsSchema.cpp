@@ -77,9 +77,7 @@ namespace {
 /// リニアデータとして扱う型。sRGB 変換もアルファ合成も意味を持たない。
 bool IsLinearDataType(asset::TextureType type)
 {
-    return type == asset::TextureType::Normal ||
-           type == asset::TextureType::Data ||
-           type == asset::TextureType::HDR;
+    return asset::GetTextureTypeTraits(type).linearData;
 }
 
 } // namespace
@@ -145,15 +143,15 @@ TextureFieldMask TextureFieldsFor(
     mask.mipmaps       = true;
     mask.mipDetail     = settings.mipmaps;
     // Normalize Mipmaps は縮小で崩れた法線を再正規化する処理。法線マップ専用。
-    mask.normalizeMips = settings.mipmaps && type == asset::TextureType::Normal;
+    mask.normalizeMips = settings.mipmaps && asset::GetTextureTypeTraits(type).normalMap;
     // G 反転は OpenGL 規約の法線マップを DirectX 規約へ直す処理。他の型では無意味。
-    mask.flipGreen     = type == asset::TextureType::Normal;
+    mask.flipGreen     = asset::GetTextureTypeTraits(type).normalMap;
     mask.compression   = true;
     mask.maxSize       = true;
     mask.sampling      = true;
     // 法線・データマスクのアルファはチャンネルとして使われるだけで、合成方式の概念がない。
     mask.alpha         = !IsLinearDataType(type);
-    mask.sprite        = type == asset::TextureType::Sprite;
+    mask.sprite        = IsSpriteTexture(type);
     return mask;
 }
 
@@ -162,12 +160,12 @@ bool IsTextureTypeAllowed(ImportCategory category, asset::TextureType type)
     switch (category) {
     case ImportCategory::Texture:
         // LDR ソースを HDR 型として扱っても情報は増えない。
-        return type != asset::TextureType::HDR;
+        return !asset::GetTextureTypeTraits(type).hdr;
     case ImportCategory::TextureHdr:
-        return type == asset::TextureType::HDR;
+        return asset::GetTextureTypeTraits(type).hdr;
     case ImportCategory::TexturePrebaked:
         // 圧縮済みブロックから矩形を切り出す経路を持たないため Sprite は除外する。
-        return type != asset::TextureType::Sprite;
+        return !IsSpriteTexture(type);
     default:
         return false;
     }
@@ -183,26 +181,13 @@ bool IsCompressionAllowed(
         return true;
     }
 
-    if (category == ImportCategory::TextureHdr || type == asset::TextureType::HDR) {
+    if (category == ImportCategory::TextureHdr || asset::GetTextureTypeTraits(type).hdr) {
         // 浮動小数を扱えるブロック圧縮は BC6H だけ。
         return compression == C::BC6H;
     }
 
-    switch (type) {
-    case asset::TextureType::Normal:
-        // 2 チャンネル法線は BC5、高品質が要るときだけ BC7。BC1/BC3 は破綻する。
-        return compression == C::BC5 || compression == C::BC7;
-    case asset::TextureType::Data:
-        // Roughness / Metallic / AO 等のマスク。単/2 チャンネルか BC7。
-        return compression == C::BC4 || compression == C::BC5 || compression == C::BC7;
-    case asset::TextureType::Color:
-    case asset::TextureType::UI:
-    case asset::TextureType::Sprite:
-        return compression == C::BC1 || compression == C::BC3 || compression == C::BC7;
-    case asset::TextureType::HDR:
-        return compression == C::BC6H;
-    }
-    return false;
+    // 型ごとの許可集合は TEXTURE_TYPE_TRAITS が持つ (法線は BC5 / BC7、データマスクは BC4 / BC5 / BC7 など)。
+    return (asset::GetTextureTypeTraits(type).allowedCompressions & asset::TextureCompressionBit(compression)) != 0;
 }
 
 bool SanitizeTextureSettings(ImportCategory category, asset::TextureImportSettings& settings)

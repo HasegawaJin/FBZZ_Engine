@@ -286,7 +286,7 @@ void SpriteEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             } else if (action == "configure") {
                 const auto before = m_working.settings;
                 auto after = before;
-                if (const auto* patch = args.GetData("settings"); patch && (!Patch(*patch, after) || after.type != asset::TextureType::Sprite)) {
+                if (const auto* patch = args.GetData("settings"); patch && (!Patch(*patch, after) || !IsSpriteTexture(after.type))) {
                     return OpResult::Err("BAD_ARG", "settings");
                 }
                 const int selected = args.GetInt("selected", std::min(m_selected, static_cast<int>(after.sprites.size()) - 1));

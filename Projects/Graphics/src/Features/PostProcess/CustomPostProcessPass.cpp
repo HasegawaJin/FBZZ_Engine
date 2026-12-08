@@ -98,7 +98,7 @@ void BindDeclaredInputs(renderer::DrawCall& dc, RenderPassContext& ctx,
 renderer::ResourceHandle<renderer::PipelineStateTag> CustomPassPSO(
     const RenderPassContext& ctx, renderer::BlendMode blend)
 {
-    if (blend == renderer::BlendMode::OPAQUE_BLEND) {
+    if (IsOpaqueBlend(blend)) {
         return ctx.handles.postprocPSO;
     }
 
@@ -157,7 +157,7 @@ void RequestCustomPostProcessPipelines(PipelineRequestSink& sink, const RenderPa
         if (!resolved.IsValid()) {
             continue;
         }
-        const bool replaces = resolved.blendMode == renderer::BlendMode::OPAQUE_BLEND;
+        const bool replaces = IsOpaqueBlend(resolved.blendMode);
         const bool reduced = effects[index].downscale > 1;
         const auto scratchA = h.customPostProcessRT[0];
         const auto scratchB = h.customPostProcessRT[1];
@@ -271,7 +271,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
     auto& r = ctx.commands;
     auto& resources = ctx.resources;
 
-    const bool replaces   = resolved.blendMode == renderer::BlendMode::OPAQUE_BLEND;
+    const bool replaces   = IsOpaqueBlend(resolved.blendMode);
     const int  iterations = std::clamp(custom.iterations, 1, kMaxCustomIterations);
     const int  downscale  = std::clamp(custom.downscale, 1, kMaxCustomDownscale);
     const bool reduced    = downscale > 1;

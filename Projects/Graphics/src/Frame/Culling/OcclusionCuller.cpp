@@ -196,7 +196,7 @@ void OcclusionCuller::Reset(const Camera& cam, float jitterX, float jitterY)
     m_proj = cam.GetProjectionMatrix();
     m_nearZ = cam.m_near;
     m_farZ = cam.m_far;
-    m_orthographic = cam.m_projection == ProjectionMode::Orthographic;
+    m_orthographic = IsOrthographicProjection(cam.m_projection);
     m_valid = std::isfinite(m_nearZ) && std::isfinite(m_farZ) && m_nearZ > 0 && m_farZ > m_nearZ
         && std::isfinite(jitterX) && std::isfinite(jitterY);
     for (int col = 0; col < 4; ++col) {

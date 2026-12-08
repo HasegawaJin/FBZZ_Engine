@@ -7,7 +7,9 @@
 #pragma once
 
 #include <Core/Util/EnumTable.hpp>
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 /// @note wingdi.h が OPAQUE=2 を定義するため、公開 API 名には接尾辞を付ける。
 /// @note `#undef` に依存すると include 順で再定義される危険が残るため、名前自体を衝突しない形にする。
@@ -41,18 +43,42 @@ namespace fbzz::renderer {
         PREMULTIPLIED, ///< ソース色にアルファを掛けた状態の入力を半透明合成する。
     };
 
+    /// @brief ブレンド係数。バックエンドが自分の API 語彙へ翻訳する、BlendMode 方程式の部品。
+    enum class BlendFactor : uint8_t {
+        ONE,           ///< 係数 1。
+        SRC_ALPHA,     ///< 係数 src.a。
+        INV_SRC_ALPHA, ///< 係数 1 - src.a。
+    };
+
+    /// @brief BlendMode ごとの性質。種別ごとの分岐はここから引き、呼び出し側で case / == を書かない。
+    /// @note rgb 方程式は out = src.rgb * srcColor + dst.rgb * dstColor。出力アルファは全モード共通で
+    /// @note a = src.a + dst.a * (1 - src.a) (SrcBlendAlpha = ONE, DestBlendAlpha = INV_SRC_ALPHA)。
+    struct BlendModeTraits {
+        bool        blends;       ///< false なら既存の出力色を置き換える (ブレンド無効)。
+        BlendFactor srcColor;     ///< ソース色に掛ける係数。
+        BlendFactor dstColor;     ///< 既存の出力色に掛ける係数。
+        bool        accumulates;  ///< 既存の出力色へ加算する (背景を隠さない) モードか。
+        int32_t     bridgeValue;  ///< マネージド API (C#) へ渡す整数。列挙値と一致させ、保存値と同じ番号を保つ。
+        const char* serializedName; ///< .mat の blend_mode へ書く綴り。ファイル形式の一部なので変えない。
+        const char* displayName;  ///< UI 表示名。空なら serializedName を使う。
+    };
+
+    /// @brief BlendMode の性質表。種別の一覧は BlendMode の定義とこの表の 2 か所だけに書く。
+    /// @note 添字は BlendMode の列挙値。列挙の並びを変えると static_assert が落ちる。
+    inline constexpr BlendModeTraits BLEND_MODE_TRAITS[4] = {
+        /* OPAQUE_BLEND  */ {false, BlendFactor::ONE,       BlendFactor::ONE,           false, 0, "Opaque", ""},
+        /* ALPHA_BLEND   */ {true,  BlendFactor::SRC_ALPHA, BlendFactor::INV_SRC_ALPHA, false, 1, "AlphaBlend", ""},
+        /* ADDITIVE      */ {true,  BlendFactor::SRC_ALPHA, BlendFactor::ONE,           true,  2, "Additive", ""},
+        /* PREMULTIPLIED */ {true,  BlendFactor::ONE,       BlendFactor::INV_SRC_ALPHA, false, 3, "Premultiplied", ""},
+    };
+
     /// @brief BlendMode の名前表。保存名は .mat の blend_mode に書く綴り、読み込みでは手書きの綴りの揺れも受け付ける。
-    /// @note 保存名・読み込み別名の唯一の定義。手書きの変換関数を足さず、この表から引く。
+    /// @note 保存名は BLEND_MODE_TRAITS の serializedName から作る。読み込み別名だけをここに書く。手書きの変換関数を足さず、この表から引く。
     /// @note 未知の綴りを読むと FromString は std::nullopt を返す。呼び出し側が Opaque に落とすと、
     /// @note 半透明のつもりで書いた .mat が不透明に描かれる (濃く出るだけで綴り違いに気付けない)。
     /// @note 手書きされる綴りの揺れは別名として足す。
     inline constexpr util::EnumTable<BlendMode, 4, 5> BLEND_MODE_TABLE{
-        {{
-            {BlendMode::OPAQUE_BLEND, "Opaque"},
-            {BlendMode::ALPHA_BLEND,  "AlphaBlend"},
-            {BlendMode::ADDITIVE,     "Additive"},
-            {BlendMode::PREMULTIPLIED, "Premultiplied"},
-        }},
+        util::EntriesFromTraits<BlendMode>(BLEND_MODE_TRAITS),
         util::EnumNameCase::Sensitive,
         {{
             {"Alpha Blend",        BlendMode::ALPHA_BLEND},
@@ -61,6 +87,33 @@ namespace fbzz::renderer {
             {"Add",                BlendMode::ADDITIVE},
             {"PremultipliedAlpha", BlendMode::PREMULTIPLIED},
         }}};
+
+    /// @brief 指定ブレンドモードの性質を返す。
+    constexpr const BlendModeTraits& GetBlendModeTraits(BlendMode mode) noexcept
+    {
+        return BLEND_MODE_TRAITS[static_cast<size_t>(mode)];
+    }
+
+    /// @brief ブレンドなし (出力色の置き換え) のモードか。不透明パス・深度書き込み可否の判定に使う。
+    constexpr bool IsOpaqueBlend(BlendMode mode) noexcept { return !GetBlendModeTraits(mode).blends; }
+
+    static_assert(static_cast<int>(BlendMode::OPAQUE_BLEND) == 0 && static_cast<int>(BlendMode::ALPHA_BLEND) == 1
+        && static_cast<int>(BlendMode::ADDITIVE) == 2 && static_cast<int>(BlendMode::PREMULTIPLIED) == 3,
+        "BlendMode の列挙値は保存値・マネージド API と一致させる");
+    static_assert(IsOpaqueBlend(BlendMode::OPAQUE_BLEND) && !IsOpaqueBlend(BlendMode::ALPHA_BLEND)
+        && !IsOpaqueBlend(BlendMode::ADDITIVE) && !IsOpaqueBlend(BlendMode::PREMULTIPLIED));
+    static_assert(std::string_view(GetBlendModeTraits(BlendMode::OPAQUE_BLEND).serializedName) == "Opaque"
+        && std::string_view(GetBlendModeTraits(BlendMode::ALPHA_BLEND).serializedName) == "AlphaBlend"
+        && std::string_view(GetBlendModeTraits(BlendMode::ADDITIVE).serializedName) == "Additive"
+        && std::string_view(GetBlendModeTraits(BlendMode::PREMULTIPLIED).serializedName) == "Premultiplied",
+        "BlendMode の保存名は .mat の形式。変えない");
+    static_assert(GetBlendModeTraits(BlendMode::ADDITIVE).accumulates && !GetBlendModeTraits(BlendMode::PREMULTIPLIED).accumulates);
+    static_assert(GetBlendModeTraits(BlendMode::PREMULTIPLIED).srcColor == BlendFactor::ONE
+        && GetBlendModeTraits(BlendMode::PREMULTIPLIED).dstColor == BlendFactor::INV_SRC_ALPHA);
+    static_assert(GetBlendModeTraits(BlendMode::ADDITIVE).srcColor == BlendFactor::SRC_ALPHA
+        && GetBlendModeTraits(BlendMode::ADDITIVE).dstColor == BlendFactor::ONE);
+    static_assert(GetBlendModeTraits(BlendMode::ALPHA_BLEND).srcColor == BlendFactor::SRC_ALPHA
+        && GetBlendModeTraits(BlendMode::ALPHA_BLEND).dstColor == BlendFactor::INV_SRC_ALPHA);
 
     /// @note 比較の向きは束縛中の RT が決める (RenderTargetDesc::reversedZ)。
     /// @note 通常の Z では LESS / LESS_EQUAL、Reversed-Z では GREATER / GREATER_EQUAL になる。

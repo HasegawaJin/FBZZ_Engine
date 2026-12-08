@@ -209,7 +209,7 @@ const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
     entry.writeTime = writeTime;
     asset::TextureImportSettings settings;
     if (!ec && asset::GetCachedTextureImportSettings(absPath, settings)
-        && settings.type == asset::TextureType::Sprite) {
+        && IsSpriteTexture(settings.type)) {
         entry.sprites = settings.sprites;
         if (entry.sprites.empty()) {
             // sprites を持たない Single Texture の «全面 1 枚»。ID は無く、

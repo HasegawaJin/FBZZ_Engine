@@ -131,7 +131,7 @@ void FluidLiquidSolver::Reset(const FluidRecipe& recipe, bool volumetric)
 /// @note 重力・粘性・まとまり・反復数・寿命は刻みごとに効くだけなので、途中から差し替えてよい。
 bool FluidLiquidSolver::ReplaceOperators(const FluidRecipe& recipe)
 {
-    if (recipe.kind != FluidKind::Liquid) {
+    if (!IsLiquidKind(recipe.kind)) {
         return false;
     }
     if (std::clamp(recipe.liquid.particleRadius, 0.002f, 0.1f) != m_particleRadius) {

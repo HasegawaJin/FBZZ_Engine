@@ -97,7 +97,7 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
         && ctx.info.SupportsMeshShaders();
     const auto& material = part.mesh.material;
     if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
-        && material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
+        && !IsOpaqueBlend(material.capabilities.blend)) {
         return;
     }
     const bool standard = material.shaderCapabilities.SupportsGBuffer();

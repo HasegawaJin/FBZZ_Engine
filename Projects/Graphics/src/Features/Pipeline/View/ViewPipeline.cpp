@@ -215,7 +215,7 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
         witness.push_back(item.visible);
         witness.push_back(item.slotVisible);
         witness.push_back(static_cast<uint64_t>(item.material.capabilities.blend));
-        const bool transparent = item.material.capabilities.blend != BlendMode::OPAQUE_BLEND;
+        const bool transparent = !IsOpaqueBlend(item.material.capabilities.blend);
         if (transparent) {
             continue;
         }

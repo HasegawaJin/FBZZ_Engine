@@ -50,7 +50,7 @@ bool ResolveWaterHorizonRectangle(const RenderWaterInput& input, const Camera& c
     for (float depth : {camera.m_near, camera.m_far}) {
         for (float y : {-1.0f, 1.0f}) {
             for (float x : {-1.0f, 1.0f}) {
-                const float perspectiveDepth = camera.m_projection == ProjectionMode::Orthographic ? 1.0f : depth;
+                const float perspectiveDepth = IsOrthographicProjection(camera.m_projection) ? 1.0f : depth;
                 const auto corner = camera.m_position + forward * depth
                     + right * (x * perspectiveDepth / projectionX) + up * (y * perspectiveDepth / projectionY);
                 const auto local = localAt(corner);

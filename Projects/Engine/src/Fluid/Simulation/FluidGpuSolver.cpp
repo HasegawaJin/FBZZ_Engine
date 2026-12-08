@@ -51,7 +51,7 @@ struct alignas(16) PassConstants {
 bool FluidGpuSolver::Initialize(renderer::ResourceManager& resources, const fluid::FluidRecipe& recipe, int resolution,
                                 float frameDt, float densityScale, std::string& outError)
 {
-    if (recipe.kind != fluid::FluidKind::Gas) {
+    if (!IsGasKind(recipe.kind)) {
         outError = "3D で解けるのは気体 (kind = gas) のレシピだけです";
         return false;
     }

@@ -123,7 +123,7 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
     settings.distortion = recipe.render.shading == fluid::FluidShading::Distortion;
     settings.glowEmission = recipe.render.shading == fluid::FluidShading::Glow;
     settings.distortionScale = kFluidDistortionScale;
-    settings.fireEmission = recipe.kind == fluid::FluidKind::Gas
+    settings.fireEmission = IsGasKind(recipe.kind)
         && recipe.render.shading == fluid::FluidShading::Fire;
     if (settings.fireEmission) {
         // render.fireIntensity は 2D Fire の強さを共有し、既定値 1 では 3D bake の校正値を保つ。
@@ -139,7 +139,7 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
 
     // albedo_ramp はリニアのまま写す (smoke_color / liquid_color は sRGB なので直す)。
     const bool albedoRamp = recipe.render.useAlbedoRamp;
-    if (recipe.kind == fluid::FluidKind::Liquid) {
+    if (IsLiquidKind(recipe.kind)) {
         settings.albedoRamp = albedoRamp ? ToVolumeRamp(recipe.render.albedoRamp)
                                          : UniformVolumeRamp(SrgbToLinear(recipe.render.liquidColor));
         // 2D の liquid_threshold は画面へ投影した場の等値線で、3D の体積密度とは目盛りが違う。

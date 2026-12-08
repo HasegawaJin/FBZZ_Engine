@@ -25,6 +25,7 @@
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,6 +36,56 @@ enum class FluidKind : uint8_t {
     Gas = 0,  ///< @brief 格子で解く気体 (煙・炎・爆発・蒸気・砂煙・インク・霞・陽炎)
     Liquid,   ///< @brief 粒子で解く液体 (水しぶき・噴流・血・溶岩)
 };
+
+/// @brief FluidKind ごとの性質。気体 / 液体の分岐はここから引き、呼び出し側で == を書かない。
+struct FluidKindTraits {
+    bool        particleBased;  ///< 粒子 (PBF) で解くか。false なら格子で解く。
+    const char* displayName;    ///< UI 表示用の要約名。
+    const char* serializedName; ///< .fluid の kind へ書く綴り。ファイル形式の一部なので変えない。
+};
+
+/// @brief FluidKind の性質表。添字は列挙値。種別の一覧は列挙の定義とこの表の 2 か所だけに書く。
+inline constexpr FluidKindTraits FLUID_KIND_TRAITS[2] = {
+    /* Gas    */ {false, "Gas (grid solver)", "gas"},
+    /* Liquid */ {true,  "Liquid (particles, PBF)", "liquid"},
+};
+
+/// @brief 指定種別の性質を返す。
+constexpr const FluidKindTraits& GetFluidKindTraits(FluidKind kind) noexcept
+{
+    return FLUID_KIND_TRAITS[static_cast<size_t>(kind)];
+}
+
+/// @brief 保存名を C 文字列の配列として持つ入れ物 (添字は列挙値)。リフレクタの Enum が受ける C 配列参照へ `.names` で渡す。
+struct FluidKindNameList {
+    const char* names[2]; ///< 添字が FluidKind の保存名。
+};
+
+/// @brief FLUID_KIND_TRAITS の保存名を配列にして返す。保存名の一覧を表以外に書かないための関数。
+constexpr FluidKindNameList MakeFluidKindNames() noexcept
+{
+    FluidKindNameList list{};
+    for (std::size_t i = 0; i < 2; ++i) {
+        list.names[i] = FLUID_KIND_TRAITS[i].serializedName;
+    }
+    return list;
+}
+
+/// @brief 粒子で解く液体か。
+constexpr bool IsLiquidKind(FluidKind kind) noexcept { return GetFluidKindTraits(kind).particleBased; }
+/// @brief 格子で解く気体か。
+constexpr bool IsGasKind(FluidKind kind) noexcept { return !GetFluidKindTraits(kind).particleBased; }
+
+static_assert(static_cast<int>(FluidKind::Gas) == 0 && static_cast<int>(FluidKind::Liquid) == 1,
+    "FluidKind の列挙値は .fluid の保存値と一致させる");
+static_assert(MakeFluidKindNames().names[0][0] == 'g' && MakeFluidKindNames().names[0][1] == 'a'
+    && MakeFluidKindNames().names[0][2] == 's' && MakeFluidKindNames().names[0][3] == '\0',
+    ".fluid の kind の保存名 gas は変えない");
+static_assert(MakeFluidKindNames().names[1][0] == 'l' && MakeFluidKindNames().names[1][1] == 'i'
+    && MakeFluidKindNames().names[1][5] == 'd' && MakeFluidKindNames().names[1][6] == '\0',
+    ".fluid の kind の保存名 liquid は変えない");
+static_assert(IsGasKind(FluidKind::Gas) && !IsLiquidKind(FluidKind::Gas));
+static_assert(IsLiquidKind(FluidKind::Liquid) && !IsGasKind(FluidKind::Liquid));
 
 /// @brief 焼いた絵の作り方。ブレンドと alpha の意味もここで決まる。
 enum class FluidShading : uint8_t {

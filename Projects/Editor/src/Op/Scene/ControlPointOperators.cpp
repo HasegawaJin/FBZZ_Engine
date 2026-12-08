@@ -759,7 +759,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
     std::vector<scene::SplineControlPointValue> splinePoints;
     if (plan->waterKind) {
         auto candidate = *owner->GetComponent<scene::WaterComponent>();
-        if (candidate.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE && desiredObjects && !candidate.splinePoints.empty()) {
+        if (IsLakeSurface(candidate.surfaceShape) && desiredObjects && !candidate.splinePoints.empty()) {
             candidate.lakePlaneHeight = candidate.splinePoints.front().localPosition.y;
         }
         auto resolved = scene::ResolveWaterControlPointAuthoring(scene, plan->ownerId, candidate, scene::ControlPointRuntimeMode::LIVE);
@@ -845,7 +845,7 @@ OpResult Add(OpContext& context, const OpArgs& args)
     if (count >= limit) {
         return OpResult::Err("LIMIT", "制御点の上限を越えています");
     }
-    if (plan->waterKind && owner->GetComponent<scene::WaterComponent>()->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+    if (plan->waterKind && IsLakeSurface(owner->GetComponent<scene::WaterComponent>()->surfaceShape)) {
         if (std::abs(position.y - plan->after.lakeHeight) > 1.0e-4f) {
             return OpResult::Err("LAKE_PLANE", "湖の点はSurface Heightと同じlocal Yを指定してください");
         }
@@ -948,7 +948,7 @@ OpResult Attributes(OpContext& context, const OpArgs& args)
     if (args.Has("flowSpeed")) {
         row->flowSpeed = args.GetFloat("flowSpeed");
     }
-    const bool river = context.ctx.activeScene->GetGameObject(plan->ownerId)->GetComponent<scene::WaterComponent>()->surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER;
+    const bool river = IsRiverSurface(context.ctx.activeScene->GetGameObject(plan->ownerId)->GetComponent<scene::WaterComponent>()->surfaceShape);
     if (!std::isfinite(row->width) || !std::isfinite(row->depth) || !std::isfinite(row->flowSpeed) || (river && (row->width <= 0.0f || row->depth < 0.0f))) {
         return OpResult::Err("BAD_ATTRIBUTES", "幅は正、水深は非負、流速は有限値です");
     }
@@ -973,7 +973,7 @@ OpResult Bake(OpContext& context, const OpArgs& args)
             return OpResult::Err("INVALID_POINTS", "現在の点をベイクできません");
         }
         plan->after.bakedLakeHeight = plan->before.SourceTraits().inlineNumeric
-            && plan->before.waterShape == scene::WaterSurfaceShape::SPLINE_LAKE && !result.points.empty()
+            && IsLakeSurface(plan->before.waterShape) && !result.points.empty()
             ? result.points.front().localPosition.y : plan->before.lakeHeight;
         plan->after.waterBake = std::move(result.points);
         plan->after.bakeSignature = result.inputSignature;
@@ -1004,7 +1004,7 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
     auto* owner = scene.GetGameObject(plan->ownerId);
     auto* water = owner->GetComponent<scene::WaterComponent>();
     const float height = args.GetFloat("height");
-    if (water->surfaceShape != scene::WaterSurfaceShape::SPLINE_LAKE || !std::isfinite(height)) {
+    if (!IsLakeSurface(water->surfaceShape) || !std::isfinite(height)) {
         return OpResult::Err("LAKE_REQUIRED", "湖と有限なowner-local高さが必要です");
     }
     if (!FiniteChain(owner)) {
@@ -1082,8 +1082,8 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
     auto& world = *context.ctx.activeScene;
     auto* owner = world.GetGameObject(plan->ownerId);
     auto& water = *owner->GetComponent<scene::WaterComponent>();
-    if (!water.enabled || water.farOceanEnabled || (water.surfaceShape != scene::WaterSurfaceShape::RECTANGLE
-        && water.surfaceShape != scene::WaterSurfaceShape::SPLINE_LAKE)) {
+    if (!water.enabled || water.farOceanEnabled || (IsSplineSurface(water.surfaceShape)
+        && !IsLakeSurface(water.surfaceShape))) {
         return OpResult::Err("LAKE_REQUIRED", "有限の矩形水域または Spline Lake を指定してください。");
     }
     std::vector<TerrainAnalysisSurface> surfaces;
@@ -1105,7 +1105,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
 
     TerrainShoreSettings settings;
     settings.seed = args.GetVec3("seed", pose.worldPosition);
-    float localHeight = water.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE && !water.splinePoints.empty()
+    float localHeight = IsLakeSurface(water.surfaceShape) && !water.splinePoints.empty()
         ? water.splinePoints.front().localPosition.y : 0.0f;
     settings.seed.y = pose.worldPosition.y + localHeight * pose.worldScale.y * up.y;
     settings.width = args.GetFloat("width", settings.width);
@@ -1184,8 +1184,8 @@ OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
     auto& world = *context.ctx.activeScene;
     auto* owner = world.GetGameObject(plan->ownerId);
     auto& water = *owner->GetComponent<scene::WaterComponent>();
-    if (!water.enabled || water.farOceanEnabled || (water.surfaceShape != scene::WaterSurfaceShape::RECTANGLE
-        && water.surfaceShape != scene::WaterSurfaceShape::SPLINE_RIVER)) {
+    if (!water.enabled || water.farOceanEnabled || (IsSplineSurface(water.surfaceShape)
+        && !IsRiverSurface(water.surfaceShape))) {
         return OpResult::Err("RIVER_REQUIRED", "有効な矩形水域または Spline River を指定してください。");
     }
     std::vector<TerrainAnalysisSurface> surfaces;

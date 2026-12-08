@@ -103,7 +103,7 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, NatureIns
                     const auto* node = context.activeScene->GetGameObject(id);
                     const auto* water = context.activeScene->GetComponent<scene::WaterComponent>(id);
                     if (node && node->activeInHierarchy() && water && water->enabled
-                        && water->surfaceShape != scene::WaterSurfaceShape::SPLINE_RIVER) {
+                        && !IsRiverSurface(water->surfaceShape)) {
                         choice(*node);
                     }
                 }
@@ -594,13 +594,13 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
             int surfaceShape = static_cast<int>(water.surfaceShape);
             const auto initializeSpline = [&water]() {
                 water.splinePoints.clear();
-                if (water.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+                if (IsLakeSurface(water.surfaceShape)) {
                     water.splinePoints = {
                         {1, {-10.0f, 0.0f, -10.0f}, 6.0f, 2.0f, 0.0f},
                         {2, { 10.0f, 0.0f, -10.0f}, 6.0f, 2.0f, 0.0f},
                         {3, { 10.0f, 0.0f,  10.0f}, 6.0f, 2.0f, 0.0f},
                         {4, {-10.0f, 0.0f,  10.0f}, 6.0f, 2.0f, 0.0f}};
-                } else if (water.surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER) {
+                } else if (IsRiverSurface(water.surfaceShape)) {
                     water.splinePoints = {
                         {1, {-10.0f,  0.0f, 0.0f}, 6.0f, 2.0f, 1.0f},
                         {2, {  0.0f, -0.5f, 2.0f}, 6.0f, 2.0f, 1.0f},
@@ -608,14 +608,14 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                 }
                 water.meshDirty = water.foamDirty = true;
             };
-            if (property::Combo("Shape", &surfaceShape, SHAPE_NAMES, 3)) {
+            if (property::Combo("Shape", &surfaceShape, scene::WATER_SURFACE_SHAPE_NAMES.names, 3)) {
                 water.surfaceShape = static_cast<scene::WaterSurfaceShape>(surfaceShape);
                 if (scene::ControlPointTraitsOf(water).inlineNumeric && water.splinePoints.empty()) {
                     initializeSpline();
                 }
                 water.meshDirty = water.foamDirty = true;
             }
-            const bool splineShape = water.surfaceShape != scene::WaterSurfaceShape::RECTANGLE;
+            const bool splineShape = IsSplineSurface(water.surfaceShape);
             if (splineShape) {
                 int samples = static_cast<int>(water.splineSamplesPerSegment);
                 if (property::SliderInt("Curve Detail", &samples, 1, 64)) {
@@ -632,7 +632,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                 if (ImGui::Button("Reset Shape")) {
                     initializeSpline();
                 }
-                if (water.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE && !water.splinePoints.empty()) {
+                if (IsLakeSurface(water.surfaceShape) && !water.splinePoints.empty()) {
                     float lakeHeight = water.splinePoints.front().localPosition.y;
                     if (property::DragFloat("Surface Height", &lakeHeight, 0.1f)) {
                         for (auto& point : water.splinePoints) {
@@ -648,7 +648,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                     const auto label = "Point " + std::to_string(i + 1);
                     if (ImGui::TreeNode(label.c_str())) {
                         bool changed = false;
-                        if (water.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+                        if (IsLakeSurface(water.surfaceShape)) {
                             float position[2] = {point.localPosition.x, point.localPosition.z};
                             if (property::DragFloat2("Position XZ", position, 0.1f)) {
                                 point.localPosition.x = position[0];
@@ -705,7 +705,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                     ImGui::TextDisabled("水面の細かさが上限に達しています。");
                 }
             }
-            if (water.surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER) {
+            if (IsRiverSurface(water.surfaceShape)) {
                 ImGui::SeparatorText("Horizontal Sea Connection");
                 ComponentImGuiReflector connection;
                 BindWaterObjectReferenceFields(connection, ctx.activeScene);

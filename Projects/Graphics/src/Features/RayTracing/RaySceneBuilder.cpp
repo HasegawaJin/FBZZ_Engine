@@ -83,7 +83,7 @@ RaySceneIssue GeometryIssue(const RenderObject& object, const RenderMeshItem& it
     if (!RayMaterialOf(item.material).capabilities.staticGeometry) {
         return RaySceneIssue::CUSTOM_GEOMETRY_UNSUPPORTED;
     }
-    if (item.material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
+    if (!IsOpaqueBlend(item.material.capabilities.blend)) {
         return RaySceneIssue::TRANSPARENT_UNSUPPORTED;
     }
     if (RayMaterialOf(item.material).capabilities.opacity != RayOpacity::OPAQUE_SURFACE
@@ -107,7 +107,7 @@ bool CanCollect(const RenderObject& object, const RenderMeshItem& item, const Ra
     const auto version = object.skinned ? item.Geometry().deformedContentVersion : item.Geometry().vertexContentVersion;
     const auto stride = object.skinned ? sizeof(Vertex) : item.Geometry().vertexStride;
     return (!object.skinned || deformed) && item.material.valid && RayMaterialOf(item.material).capabilities.staticGeometry
-        && item.material.capabilities.blend == BlendMode::OPAQUE_BLEND
+        && IsOpaqueBlend(item.material.capabilities.blend)
         && (RayMaterialOf(item.material).capabilities.opacity == RayOpacity::OPAQUE_SURFACE
             || (RayMaterialOf(item.material).capabilities.opacity == RayOpacity::ALPHA_TEST && RayMaterialOf(item.material).surface.standardSurfaceSupported))
         && (RayMaterialOf(item.material).surface.dielectric.transmission == 0

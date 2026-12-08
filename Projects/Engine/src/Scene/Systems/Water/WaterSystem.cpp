@@ -377,7 +377,7 @@ bool PrepareWaterSplineSnapshotFromPoints(WaterComponent& water,
     WaterSurfaceShape shape, std::span<const WaterSplinePoint> points, const Transform& transform,
     std::uint64_t sourceSignature, const Transform* horizon = nullptr)
 {
-    if (shape == WaterSurfaceShape::RECTANGLE) {
+    if (!IsSplineSurface(shape)) {
         ClearWaterSplineSnapshot(water);
         return true;
     }
@@ -397,7 +397,7 @@ bool PrepareWaterSplineSnapshotFromPoints(WaterComponent& water,
         water.splineSnapshot.reset();
         return false;
     }
-    if (horizon && snapshot.shape == WaterSurfaceShape::SPLINE_RIVER) {
+    if (horizon && IsRiverSurface(snapshot.shape)) {
         const auto& outline = snapshot.outlineIndices;
         const std::size_t left = water.horizonMaterialAtStart ? 0u : outline.size() / 2u - 1u;
         const auto& a = snapshot.vertices[outline[left]];
@@ -436,7 +436,7 @@ bool PrepareWaterSplineSnapshotFromPoints(WaterComponent& water,
 bool PrepareWaterSplineSnapshot(WaterComponent& water, const Transform& transform)
 {
     const WaterSurfaceShape shape = WaterSurfaceEffectiveShape(water);
-    if (shape == WaterSurfaceShape::RECTANGLE) {
+    if (!IsSplineSurface(shape)) {
         ClearWaterSplineSnapshot(water);
         return true;
     }
@@ -458,7 +458,7 @@ bool PrepareWaterSplineSnapshot(WaterComponent& water, const Transform& transfor
 bool PrepareWaterSplineSnapshot(Scene& scene, EntityID ownerId,
     WaterComponent& water, const Transform& transform)
 {
-    if (WaterSurfaceEffectiveShape(water) == WaterSurfaceShape::RECTANGLE) {
+    if (!IsSplineSurface(WaterSurfaceEffectiveShape(water))) {
         ClearWaterSplineSnapshot(water);
         return true;
     }
@@ -476,7 +476,7 @@ bool PrepareWaterSplineSnapshot(Scene& scene, EntityID ownerId,
     std::uint64_t geometrySourceSignature = water.pointRuntimeMode == ControlPointRuntimeMode::BAKED_STATIC
         ? water.bakedInputSignature : controls.inputSignature;
     const Transform* horizon = nullptr;
-    if (controls.surfaceShape == WaterSurfaceShape::SPLINE_RIVER
+    if (IsRiverSurface(controls.surfaceShape)
         && std::isfinite(water.horizonMaterialBlendLength) && water.horizonMaterialBlendLength > 0.0f) {
         const auto* receiver = water.horizonMaterialReceiver.Resolve(scene);
         const auto* ocean = receiver ? scene.GetComponent<WaterComponent>(receiver->GetID()) : nullptr;
@@ -784,7 +784,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                 }
                 std::shared_ptr<const WaterSplineSnapshot> geometry;
                 const WaterSurfaceShape shape = WaterSurfaceEffectiveShape(*water);
-                if (shape == WaterSurfaceShape::RECTANGLE) {
+                if (!IsSplineSurface(shape)) {
                     if (!BuildRectangleZoneSource(*water, go->transform, geometry)) {
                         return false;
                     }
@@ -823,7 +823,7 @@ void PrepareWaterZoneSnapshots(Scene& scene)
                     break;
                 }
                 WaterComponent* river = scene.GetComponent<WaterComponent>(riverGO->GetID());
-                if (!river || WaterSurfaceEffectiveShape(*river) != WaterSurfaceShape::SPLINE_RIVER) {
+                if (!river || !IsRiverSurface(WaterSurfaceEffectiveShape(*river))) {
                     invalid = "a river mouth source is not a valid spline river";
                     break;
                 }
@@ -910,7 +910,7 @@ void PrepareWaterSceneSurfaces(Scene& scene)
     PrepareWaterSplineSnapshots(scene);
     for (const EntityID id : scene.GetEntities<WaterComponent>()) {
         WaterComponent* water = scene.GetComponent<WaterComponent>(id);
-        if (!water || water->surfaceShape != WaterSurfaceShape::RECTANGLE) {
+        if (!water || IsSplineSurface(water->surfaceShape)) {
             continue;
         }
         const auto materialSnapshot = LoadWaterMaterialSnapshot(*water);

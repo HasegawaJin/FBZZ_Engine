@@ -364,7 +364,7 @@ void ReflectBake(FluidBakeSettings& bake, scene::IReflector& reflector)
 void ReflectFluidRecipe(FluidRecipe& recipe, scene::IReflector& reflector)
 {
     reflector.Group("Recipe");
-    ReflectEnum(reflector, "kind", recipe.kind, labels::KIND);
+    ReflectEnum(reflector, "kind", recipe.kind, labels::KIND.names);
     // IReflector に符号なしの Field は無い。読むだけのリフレクタで値を壊さないよう、変わったときだけ書き戻す。
     int seed = static_cast<int>(recipe.seed);
     reflector.Field("seed", seed);
@@ -372,7 +372,7 @@ void ReflectFluidRecipe(FluidRecipe& recipe, scene::IReflector& reflector)
         recipe.seed = static_cast<uint32_t>((std::max)(seed, 0));
     }
     // kind の読み替えで意味の変わる項目 (気体の注入量 / 液体の撃ち出し数) だけを出し分ける。
-    const bool isLiquid = recipe.kind == FluidKind::Liquid;
+    const bool isLiquid = IsLiquidKind(recipe.kind);
 
     reflector.Group("Gas");
     reflector.BeginObject("gas");

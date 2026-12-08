@@ -53,7 +53,7 @@ std::uint64_t WaterRawSignature(const WaterComponent& water,
     HashMode(hash, water.pointSourceMode, signatureRuntimeMode);
     HashValue(hash, water.surfaceShape);
     HashFloat(hash, water.lakePlaneHeight);
-    if (water.surfaceShape == WaterSurfaceShape::SPLINE_LAKE && !water.lakeIslandPoints.empty()) {
+    if (IsLakeSurface(water.surfaceShape) && !water.lakeIslandPoints.empty()) {
         HashValue(hash, static_cast<std::uint64_t>(water.lakeIslandPoints.size()));
         for (const auto& point : water.lakeIslandPoints) {
             HashValue(hash, static_cast<std::uint64_t>(point.ring));
@@ -152,8 +152,8 @@ void ReflectSplineValue(IReflector& reflector, SplineControlPointValue& point)
 bool ValidateWaterPoints(WaterSurfaceShape shape, float lakePlaneHeight, bool requireLakePlane,
     std::span<const WaterSplinePoint> points, ControlPointAdapterStatus& status)
 {
-    const bool lake = shape == WaterSurfaceShape::SPLINE_LAKE;
-    const bool river = shape == WaterSurfaceShape::SPLINE_RIVER;
+    const bool lake = IsLakeSurface(shape);
+    const bool river = IsRiverSurface(shape);
     if (!lake && !river) {
         status = ControlPointAdapterStatus::INVALID_NUMERIC_DATA;
         return false;
@@ -469,7 +469,7 @@ WaterControlPointSnapshot ResolveWaterControlPointAuthoring(
         snapshot.inputSignature = WaterRawSignature(water, signatureRuntimeMode);
     }
 
-    if (snapshot.surfaceShape == WaterSurfaceShape::SPLINE_LAKE
+    if (IsLakeSurface(snapshot.surfaceShape)
         && water.pointSourceMode == ControlPointSourceMode::INLINE && !snapshot.points.empty()) {
         snapshot.lakePlaneHeight = snapshot.points.front().localPosition.y;
     }

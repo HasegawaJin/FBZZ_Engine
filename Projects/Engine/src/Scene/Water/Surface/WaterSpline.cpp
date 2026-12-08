@@ -397,8 +397,8 @@ bool AddTriangle(WaterSplineSnapshot& snapshot, std::uint32_t a, std::uint32_t b
 bool ValidateAuthoring(WaterSurfaceShape shape, std::span<const WaterSplinePoint> points,
     std::uint32_t samplesPerSegment, float maximumWaterDepth, float maximumWorldCellSize)
 {
-    const bool lake = shape == WaterSurfaceShape::SPLINE_LAKE;
-    if (!lake && shape != WaterSurfaceShape::SPLINE_RIVER) {
+    const bool lake = IsLakeSurface(shape);
+    if (!lake && !IsRiverSurface(shape)) {
         return false;
     }
     const std::size_t minimumControlPoints = lake ? 3u : 2u;
@@ -426,7 +426,7 @@ bool ValidateAuthoring(WaterSurfaceShape shape, std::span<const WaterSplinePoint
             || !std::isfinite(point.depth) || point.depth < 0.0f || !std::isfinite(point.flowSpeed)) {
             return false;
         }
-        if (shape == WaterSurfaceShape::SPLINE_RIVER && point.width <= 0.0f) {
+        if (IsRiverSurface(shape) && point.width <= 0.0f) {
             return false;
         }
         if (!ids.insert(point.id).second) {
@@ -869,10 +869,10 @@ bool UsesWaterSurfaceGeometry(const WaterComponent& water, WaterSurfaceReadView 
         && water.simulationSurfacePublished) {
         return water.simulationZoneSurfaceSelected || water.simulationZoneSnapshot
             || water.simulationSplineSnapshot
-            || water.simulationSurfaceShape != WaterSurfaceShape::RECTANGLE;
+            || IsSplineSurface(water.simulationSurfaceShape);
     }
     return water.zoneSurfaceSelected || static_cast<bool>(water.zoneSnapshot)
-        || WaterSurfaceEffectiveShape(water, view) != WaterSurfaceShape::RECTANGLE;
+        || IsSplineSurface(WaterSurfaceEffectiveShape(water, view));
 }
 
 const WaterSplineSnapshot* WaterSurfaceGeometry(const WaterComponent& water, WaterSurfaceReadView view)
@@ -898,7 +898,7 @@ const WaterSplineSnapshot* WaterSurfaceGeometry(const WaterComponent& water, Wat
         return &water.zoneSnapshot->geometry;
     }
     const WaterSurfaceShape shape = WaterSurfaceEffectiveShape(water, view);
-    if (shape == WaterSurfaceShape::RECTANGLE || !water.splineSnapshot
+    if (!IsSplineSurface(shape) || !water.splineSnapshot
         || water.splineSnapshot->shape != shape) {
         return nullptr;
     }
@@ -972,7 +972,7 @@ std::uint64_t WaterSplineSnapshotSignature(WaterSurfaceShape shape,
         hash = HashFloat(hash, point.depth);
         hash = HashFloat(hash, point.flowSpeed);
     }
-    if (shape == WaterSurfaceShape::SPLINE_LAKE && !islands.empty()) {
+    if (IsLakeSurface(shape) && !islands.empty()) {
         hash = HashU32(hash, static_cast<std::uint32_t>(islands.size()));
         for (const auto& point : islands) {
             hash = HashU32(hash, static_cast<std::uint32_t>(point.ring));
@@ -1010,13 +1010,13 @@ bool BuildWaterSplineSnapshot(WaterSurfaceShape shape, std::span<const WaterSpli
     // 制御点間の水深、幅、符号付き流速は線形補間し、正の物理量がスプライン補間で範囲を超えないようにする。
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/water-body-actors-in-unreal-engine Epic Games, Water Body Actors: lake and river spline metadata.
     /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Engine/Components/USplineComponent Epic Games, USplineComponent spline evaluation.
-    const bool success = shape == WaterSurfaceShape::SPLINE_LAKE
+    const bool success = IsLakeSurface(shape)
         ? BuildLake(snapshot, points, samplesPerSegment, transform, maximumWaterDepth)
         : BuildRiver(snapshot, points, samplesPerSegment, transform, maximumWaterDepth);
     if (!success || !HasValidWaterSplineExtents(snapshot, transform)) {
         return false;
     }
-    if (shape == WaterSurfaceShape::SPLINE_LAKE && !islands.empty()
+    if (IsLakeSurface(shape) && !islands.empty()
         && !ApplyLakeIslands(snapshot, islands, transform, points.front().localPosition.y)) {
         return false;
     }

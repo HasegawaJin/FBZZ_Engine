@@ -188,7 +188,7 @@ void FinishLoadedSettings(TextureImportSettings& s, std::string_view spriteIdent
 void PrepareSettingsForSave(TextureImportSettings& s, const std::string& sourcePath,
                             std::string_view spriteIdentity, const std::string& absPath)
 {
-    if (s.type != TextureType::Sprite && s.sprites.empty()) {
+    if (!IsSpriteTexture(s.type) && s.sprites.empty()) {
         return;
     }
     if (s.sprites.empty()) {
@@ -230,7 +230,7 @@ toml::table SaveSettingsTable(TextureImportSettings settings)
     toml::table tex;
     util::TomlWriteReflector writer(tex);
     ReflectTextureImportSettings(writer, settings);
-    if (settings.type != TextureType::Sprite && settings.sprites.empty()) {
+    if (!IsSpriteTexture(settings.type) && settings.sprites.empty()) {
         tex.erase("sprite_mode");
         tex.erase("pixels_per_unit");
         tex.erase("sprites");

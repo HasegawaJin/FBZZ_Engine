@@ -50,7 +50,7 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
     view.cameraAndProjectionScale = {ctx.camera.m_position.x, ctx.camera.m_position.y,
         ctx.camera.m_position.z, projectionScale};
     view.projectionMetrics = {projectionScale, 16.0f, std::max(ctx.camera.m_near, 0.001f),
-        ctx.camera.m_projection == ProjectionMode::Orthographic ? 1.0f : 0.0f};
+        GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
     const auto& world = input.constants.worldMatrix;
     // The Frobenius norm bounds stretch under nonuniform scale, negative scale and shear.
     const float stretch = std::sqrt(world.m[0][0]*world.m[0][0] + world.m[0][2]*world.m[0][2]

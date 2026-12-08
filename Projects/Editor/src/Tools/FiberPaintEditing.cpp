@@ -199,7 +199,7 @@ bool PrepareFiberPaintEdits(EditorContext& ctx, const std::vector<renderer::Fibe
         std::function<bool(const math::Vector3&,uint32_t)> visible;
         if (visibleOnly) visible = [&ctx,go](const math::Vector3& point,uint32_t triangle) {
             auto from = ctx.editorCamera->m_position;
-            if (ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic) {
+            if (IsOrthographicProjection(ctx.editorCamera->m_projection)) {
                 const auto forward = ctx.editorCamera->GetForward();
                 from = point-forward*math::Vector3::Dot(point-from,forward);
             }

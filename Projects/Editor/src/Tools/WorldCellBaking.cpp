@@ -620,7 +620,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
                     || !values.textureOverrides.empty() || values.hasBlendModeOverride || values.hasDoubleSidedOverride
                     || values.hasRenderQueueOverride || values.hasPresentationDefaults;
                 // インスタンス化ではコンポーネント固有の設定を引き継げないため、不透明の共有マテリアルだけを使う。
-                if (hasLocalOverrides || material->GetBlendMode() != renderer::BlendMode::OPAQUE_BLEND) {
+                if (hasLocalOverrides || !IsOpaqueBlend(material->GetBlendMode())) {
                     ++pinned;
                     continue;
                 }

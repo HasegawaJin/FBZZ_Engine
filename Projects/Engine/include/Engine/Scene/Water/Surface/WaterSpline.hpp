@@ -5,12 +5,14 @@
 #pragma once
 #include <Math/LinearAlgebra/Vector4.hpp>
 #include <Engine/Api.hpp>
+#include <Core/Util/EnumTable.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace fbzz::scene {
@@ -46,6 +48,48 @@ enum class WaterSurfaceShape : std::uint8_t {
     SPLINE_LAKE = 1,
     SPLINE_RIVER = 2,
 };
+
+/// @brief WaterSurfaceShape ごとの性質。形状による分岐はここから引き、呼び出し側で == を書かない。
+struct WaterSurfaceShapeTraits {
+    bool        spline;       ///< 制御点から作るスプライン形状か。false なら矩形。
+    bool        closedLoop;   ///< 制御点が閉じた輪郭 (湖) か。
+    bool        flowing;      ///< 中心線に沿って流れる (河川) か。
+    const char* serializedName; ///< シーン保存と UI の選択肢に使う綴り。ファイル形式の一部なので変えない。
+};
+
+/// @brief WaterSurfaceShape の性質表。添字は列挙値。形状の一覧は列挙の定義とこの表の 2 か所だけに書く。
+inline constexpr WaterSurfaceShapeTraits WATER_SURFACE_SHAPE_TRAITS[3] = {
+    /* RECTANGLE    */ {false, false, false, "Rectangle"},
+    /* SPLINE_LAKE  */ {true,  true,  false, "Spline Lake"},
+    /* SPLINE_RIVER */ {true,  false, true,  "Spline River"},
+};
+
+/// @brief WaterSurfaceShape の保存名の配列 (添字は列挙値)。リフレクタ Enum と UI のコンボへ `.names` で渡す。
+inline constexpr util::EnumNameList<3> WATER_SURFACE_SHAPE_NAMES = util::SerializedNameList(WATER_SURFACE_SHAPE_TRAITS);
+
+/// @brief 指定形状の性質を返す。
+constexpr const WaterSurfaceShapeTraits& GetWaterSurfaceShapeTraits(WaterSurfaceShape shape) noexcept
+{
+    return WATER_SURFACE_SHAPE_TRAITS[static_cast<std::size_t>(shape)];
+}
+/// @brief スプライン形状 (湖または河川) か。
+constexpr bool IsSplineSurface(WaterSurfaceShape shape) noexcept { return GetWaterSurfaceShapeTraits(shape).spline; }
+/// @brief 閉じた輪郭の湖か。
+constexpr bool IsLakeSurface(WaterSurfaceShape shape) noexcept { return GetWaterSurfaceShapeTraits(shape).closedLoop; }
+/// @brief 中心線に沿う河川か。
+constexpr bool IsRiverSurface(WaterSurfaceShape shape) noexcept { return GetWaterSurfaceShapeTraits(shape).flowing; }
+
+static_assert(static_cast<int>(WaterSurfaceShape::RECTANGLE) == 0 && static_cast<int>(WaterSurfaceShape::SPLINE_LAKE) == 1
+    && static_cast<int>(WaterSurfaceShape::SPLINE_RIVER) == 2, "WaterSurfaceShape の列挙値はシーン保存値と一致させる");
+static_assert(std::string_view(WATER_SURFACE_SHAPE_TRAITS[0].serializedName) == "Rectangle"
+    && std::string_view(WATER_SURFACE_SHAPE_TRAITS[1].serializedName) == "Spline Lake"
+    && std::string_view(WATER_SURFACE_SHAPE_TRAITS[2].serializedName) == "Spline River", "WaterSurfaceShape の保存名はシーン形式。変えない");
+static_assert(!IsSplineSurface(WaterSurfaceShape::RECTANGLE) && IsSplineSurface(WaterSurfaceShape::SPLINE_LAKE)
+    && IsSplineSurface(WaterSurfaceShape::SPLINE_RIVER));
+static_assert(IsLakeSurface(WaterSurfaceShape::SPLINE_LAKE) && !IsLakeSurface(WaterSurfaceShape::SPLINE_RIVER)
+    && !IsLakeSurface(WaterSurfaceShape::RECTANGLE));
+static_assert(IsRiverSurface(WaterSurfaceShape::SPLINE_RIVER) && !IsRiverSurface(WaterSurfaceShape::SPLINE_LAKE)
+    && !IsRiverSurface(WaterSurfaceShape::RECTANGLE));
 
 /// @brief 湖の外周または河川の中心線を表す安定 ID 付きの制御点。
 struct WaterSplinePoint {

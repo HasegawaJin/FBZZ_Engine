@@ -291,7 +291,7 @@ void ApplySplineWaterConstants(const WaterComponent& water, const WaterSplineSna
     if (std::isfinite(maximumWorldEdge) && maximumWorldEdge > 0.0f) {
         constants.timeParams.x = constants.timeParams.y = maximumWorldEdge;
     }
-    if (spline.shape == WaterSurfaceShape::SPLINE_RIVER && water.enableGerstnerWaves && water.waveCount > 0) {
+    if (IsRiverSurface(spline.shape) && water.enableGerstnerWaves && water.waveCount > 0) {
         // ビュー間で位相の周期を揃え、共有メッシュ用には長い周期の帯域を確保する。
         const float referenceSpeed = (std::max)(spline.riverWaveReferenceSpeed, 0.4f);
         constants.riverWaveParams.x = (std::clamp)(3.8f * constants.timeParams.x / referenceSpeed,
@@ -299,7 +299,7 @@ void ApplySplineWaterConstants(const WaterComponent& water, const WaterSplineSna
         constants.riverWaveParams.z = WATER_RIVER_WAVE_REFERENCE_LENGTHS.x;
         constants.riverWaveParams.w = WATER_RIVER_WAVE_REFERENCE_LENGTHS.y;
     }
-    if (spline.shape == WaterSurfaceShape::SPLINE_RIVER && spline.outlineIndices.size() >= 4) {
+    if (IsRiverSurface(spline.shape) && spline.outlineIndices.size() >= 4) {
         const auto& outlineIndices = spline.outlineIndices;
         const size_t middleIndex = outlineIndices.size() / 2;
         const auto writeHorizonCap = [&](size_t capIndex, size_t leftOutlineIndex, size_t rightOutlineIndex) {

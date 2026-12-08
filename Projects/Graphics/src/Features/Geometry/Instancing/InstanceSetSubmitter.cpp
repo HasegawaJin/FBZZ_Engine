@@ -93,7 +93,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
     const auto& part=input.parts[partIndex];
     const auto& material=part.mesh.material;
     if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
-        && material.capabilities.blend != BlendMode::OPAQUE_BLEND) {
+        && !IsOpaqueBlend(material.capabilities.blend)) {
         return;
     }
     const bool standard=material.shaderCapabilities.SupportsGBuffer();

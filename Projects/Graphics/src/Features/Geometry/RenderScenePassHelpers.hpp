@@ -51,7 +51,7 @@ inline bool HasOpaqueOccluderCoverage(const RenderPassContext& ctx, const Render
     const RenderMaterial& material)
 {
     if (object.skinned || object.lodDither != 0 || object.leafWindBoundsPadding != 0 || ctx.settings.IsWireframe()
-        || !material.valid || material.capabilities.blend != BlendMode::OPAQUE_BLEND
+        || !material.valid || !IsOpaqueBlend(material.capabilities.blend)
         || material.shaderCapabilities.vertex != ShaderVertexContract::STANDARD_SURFACE
         || material.shaderCapabilities.opacity == ShaderOpacityContract::UNKNOWN
         || material.depthBias != 0 || material.depthBiasSlope != 0) {
@@ -200,7 +200,7 @@ inline DrawCall ForwardDrawWithBindings(RenderPassContext& ctx, const RenderObje
     draw.vertexCount = item.Geometry().vertexCount;
     draw.shader = material.shader;
     draw.pipelineState = MaterialPipeline(ctx, material);
-    draw.layer = material.capabilities.blend == BlendMode::OPAQUE_BLEND
+    draw.layer = IsOpaqueBlend(material.capabilities.blend)
         ? RenderLayer::OPAQUE_LAYER : RenderLayer::TRANSPARENT_LAYER;
     draw.constantBuffers[cb::MATERIAL] = material.paramsBuffer;
     if (object.skinned) { draw.constantBuffers[cb::SKINNING] = object.skinningPalette; BindGpuBonePalette(draw, object); }

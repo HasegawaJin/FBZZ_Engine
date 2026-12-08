@@ -53,8 +53,8 @@ OverlayState& State()
 bool HasPointOwner(scene::GameObject& object)
 {
     const auto* water = object.GetComponent<scene::WaterComponent>();
-    return (water && (water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE
-        || water->surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER))
+    return (water && (IsLakeSurface(water->surfaceShape)
+        || IsRiverSurface(water->surfaceShape)))
         || object.GetComponent<scene::SplineComponent>()
         || object.GetComponent<scene::LineRendererComponent>()
         || object.GetComponent<scene::NavMeshPatrolComponent>()
@@ -128,9 +128,9 @@ void CollectComponentViews(scene::Scene& world, scene::GameObject& owner,
         return resolveStatus && (resolveKind.empty() || resolveKind == kind);
     };
     if (auto* water = owner.GetComponent<scene::WaterComponent>(); water
-        && (water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE
-            || water->surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER)) {
-        const char* label = water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE
+        && (IsLakeSurface(water->surfaceShape)
+            || IsRiverSurface(water->surfaceShape))) {
+        const char* label = IsLakeSurface(water->surfaceShape)
             ? "Water Lake" : "Water River";
         views.push_back(MakeComponentView(world, owner, *water, "water", label, shouldResolveStatus("water")));
     }

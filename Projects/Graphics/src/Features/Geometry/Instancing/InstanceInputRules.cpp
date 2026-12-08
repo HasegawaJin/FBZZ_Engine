@@ -55,7 +55,7 @@ bool HasHiZMaterials(const RenderInstanceInput& input)
         if (!material.shaderCapabilities.SupportsGBuffer()) {
             return false;
         }
-        if (material.capabilities.blend!=BlendMode::OPAQUE_BLEND) {
+        if (!IsOpaqueBlend(material.capabilities.blend)) {
             continue;
         }
         // A depth-biased receiver may rasterize nearer than its geometric bounds.

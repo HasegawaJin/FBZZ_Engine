@@ -330,7 +330,7 @@ void TerrainInstanceEditor::UpdateSelection(EditorContext& context,const rendere
         if(!other){
             auto view=math::Matrix4::Transpose(camera.GetViewMatrix()),projection=math::Matrix4::Transpose(camera.GetProjectionMatrix());
             auto matrix=math::Matrix4::Transpose(owner->transform.GetWorldMatrix()*math::Matrix4::TRS(m_instanceDraft.position,math::Quaternion::FromEuler(m_instanceDraft.eulerRadians),m_instanceDraft.scale));
-            ImGuizmo::SetDrawlist();ImGuizmo::SetOrthographic(camera.m_projection==renderer::ProjectionMode::Orthographic);ImGuizmo::SetRect(origin.x,origin.y,size.x,size.y);
+            ImGuizmo::SetDrawlist();ImGuizmo::SetOrthographic(IsOrthographicProjection(camera.m_projection));ImGuizmo::SetRect(origin.x,origin.y,size.x,size.y);
             const ImGuizmo::OPERATION ops[]{ImGuizmo::TRANSLATE,ImGuizmo::ROTATE,ImGuizmo::SCALE};
             ImGuizmo::Manipulate(&view.m[0][0],&projection.m[0][0],ops[m_instanceGizmo],m_instanceGizmo==0?ImGuizmo::WORLD:ImGuizmo::LOCAL,&matrix.m[0][0]);
             over=ImGuizmo::IsOver();

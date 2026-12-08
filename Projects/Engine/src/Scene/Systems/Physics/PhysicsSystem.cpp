@@ -360,7 +360,7 @@ physics::FluidVolumeDesc MakeWaterFluidDesc(const WaterComponent& water,
         desc.halfX = std::numeric_limits<float>::infinity();
         desc.halfZ = std::numeric_limits<float>::infinity();
     } else if (!UsesWaterSurfaceGeometry(water, WaterSurfaceReadView::SIMULATION)
-        && WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION) == WaterSurfaceShape::RECTANGLE) {
+        && !IsSplineSurface(WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION))) {
         const auto extentX = transform.worldRotation
             * math::Vector3{water.extentX * 0.5f * transform.worldScale.x, 0.0f, 0.0f};
         const auto extentZ = transform.worldRotation

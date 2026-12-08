@@ -246,7 +246,7 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
         if constexpr (std::is_same_v<Component, scene::WaterComponent>) {
             if (!handled) {
                 float width = row.width, depth = row.depth, speed = row.flowSpeed;
-                if (component.surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER
+                if (IsRiverSurface(component.surfaceShape)
                     && property::InputFloat("幅 (ローカル)", &width, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                     action.Set("width", width);
                     handled = Invoke(ctx, state, "control_points.set_water_attributes", action);
@@ -267,7 +267,7 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
         }
     }
     if constexpr (std::is_same_v<Component, scene::WaterComponent>) {
-        if (component.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+        if (IsLakeSurface(component.surfaceShape)) {
             float position[]{state.newPosition.x, state.newPosition.z};
             ImGui::InputFloat2("新しい点のローカルXZ", position);
             state.newPosition = {position[0], component.lakePlaneHeight, position[1]};
@@ -434,7 +434,7 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     auto* water = object.GetComponent<scene::WaterComponent>();
     auto* spline = object.GetComponent<scene::SplineComponent>();
     auto* cloth = object.GetComponent<scene::ClothComponent>();
-    const bool splineWater = water && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE;
+    const bool splineWater = water && IsSplineSurface(water->surfaceShape);
     if (!water && !spline && !cloth) {
         return false;
     }
@@ -460,7 +460,7 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
         }
         handled = DrawPointOwner(ctx, object, *water, "water", state);
         if (!handled && scene::ControlPointTraitsOf(*water).targetObjects
-            && water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+            && IsLakeSurface(water->surfaceShape)) {
             float height = water->lakePlaneHeight;
             if (property::InputFloat("湖の高さ", &height, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                 auto args = OwnerArgs(object, "water");

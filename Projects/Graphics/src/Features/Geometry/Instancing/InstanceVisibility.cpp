@@ -48,7 +48,7 @@ InstanceView MakeInstanceView(const RenderPassContext& ctx,const RenderInstanceI
         distance=distance>0 ? std::min(distance,input.maxDistance) : input.maxDistance;
     }
     result.metrics={static_cast<float>(std::max(ctx.height,1u)),std::max(ctx.camera.m_near,0.001f),distance,
-        ctx.camera.m_projection==ProjectionMode::Orthographic ? 1.0f : 0.0f};
+        GetProjectionModeTraits(ctx.camera.m_projection).shaderFlag};
     result.heights={input.lodHeights[0],input.lodHeights[1],input.lodHeights[2],input.lodHeights[3]};
     result.counts={static_cast<uint32_t>(input.data->placements.size()),input.lodCount,static_cast<uint32_t>(input.parts.size()),shadow||ctx.frustumCullingEnabled ? 1u : 0u};
     result.firstParts.fill(UINT32_MAX);

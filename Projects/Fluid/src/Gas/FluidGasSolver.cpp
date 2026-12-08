@@ -103,7 +103,7 @@ void FluidGasSolver::Reset(const FluidRecipe& recipe, int requestedCellsX, int r
 /// @note 刻みごとに効くだけの浮力・散逸・床・圧力反復・燃焼は途中から差し替えてよい。
 bool FluidGasSolver::ReplaceOperators(const FluidRecipe& recipe)
 {
-    if (recipe.kind != FluidKind::Gas) {
+    if (!IsGasKind(recipe.kind)) {
         return false;
     }
     if (recipe.seed != m_seed) {

@@ -1474,7 +1474,7 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
                 asset::TextureAsset textureAsset;
                 asset::TexDescSerializer serializer;
                 (void)serializer.Load(metaPath, textureAsset);
-                if (textureAsset.settings.type != asset::TextureType::Sprite) {
+                if (!IsSpriteTexture(textureAsset.settings.type)) {
                     textureAsset.settings =
                         asset::DefaultSettingsForType(asset::TextureType::Sprite);
                 }

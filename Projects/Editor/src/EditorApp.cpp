@@ -875,8 +875,7 @@ void EditorApp::CaptureEditorSettingsFromContext()
         m_settings.camera.lastRy = m_ctx.editorCamera->m_rotation.y;
         m_settings.camera.lastRz = m_ctx.editorCamera->m_rotation.z;
         m_settings.camera.lastRw = m_ctx.editorCamera->m_rotation.w;
-        m_settings.camera.orthographic = m_ctx.editorCamera->m_projection
-                                      == renderer::ProjectionMode::Orthographic;
+        m_settings.camera.orthographic = IsOrthographicProjection(m_ctx.editorCamera->m_projection);
         m_settings.camera.orthoHeight  = m_ctx.editorCamera->m_orthoHeight;
     }
     m_settings.ui.scale         = m_ctx.editorUiScale;

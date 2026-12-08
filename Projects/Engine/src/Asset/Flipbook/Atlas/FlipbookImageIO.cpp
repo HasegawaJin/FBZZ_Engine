@@ -274,7 +274,7 @@ bool SaveFlipbookMeta(const std::filesystem::path& sourcePath, TextureType type,
     texture.settings.wrapU = TextureWrap::Clamp;
     texture.settings.wrapV = TextureWrap::Clamp;
     texture.settings.filter = TextureFilter::Trilinear;
-    if (type == TextureType::Data || type == TextureType::Normal) {
+    if (GetTextureTypeTraits(type).ldrLinearData) {
         texture.settings.srgb = false;
     }
 

@@ -62,7 +62,7 @@ Vector3 InnerCenter(const WaterfallSection& section) { return Midpoint(section.i
 bool GetWaterfallRiverSection(const WaterSplineSnapshot& snapshot, bool atStart, bool incoming, WaterfallSection& out)
 {
     const auto& outline = snapshot.outlineIndices;
-    if (snapshot.shape != WaterSurfaceShape::SPLINE_RIVER || outline.size() < 4 || outline.size() % 2 != 0) {
+    if (!IsRiverSurface(snapshot.shape) || outline.size() < 4 || outline.size() % 2 != 0) {
         return false;
     }
     const std::size_t count = outline.size() / 2;
@@ -266,7 +266,7 @@ bool ReadWaterfallConnections(Scene& scene, GameObject& owner, WaterfallComponen
     }
     geometry.breakup = FiniteAmount(waterfall.breakupAmount);
     geometry.rockAttached = waterfall.rockAttached;
-    if (receiver->splineSnapshot && receiver->splineSnapshot->shape == WaterSurfaceShape::SPLINE_RIVER) {
+    if (receiver->splineSnapshot && IsRiverSurface(receiver->splineSnapshot->shape)) {
         return GetWaterfallRiverSection(*receiver->splineSnapshot, waterfall.downstreamAtStart, false, geometry.receiver);
     }
 

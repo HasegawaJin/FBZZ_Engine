@@ -10,6 +10,7 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Math/LinearAlgebra/Vector2.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -26,16 +27,81 @@ enum class AlphaMode          { Straight, Premultiplied, None };
 enum class CompQuality        { Fast, Normal, High };
 enum class SpriteMode         { Single, Multiple };
 
-/// @brief TextureType の名前表。保存名は .tex に書く小文字、表示名は UI の見出し。
-/// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。
-inline constexpr util::EnumTable<TextureType, 6> TEXTURE_TYPE_TABLE{{{
-    {TextureType::Color,  "color",  "Color"},
-    {TextureType::Normal, "normal", "Normal"},
-    {TextureType::Data,   "data",   "Data"},
-    {TextureType::HDR,    "hdr",    "HDR"},
-    {TextureType::UI,     "ui",     "UI"},
-    {TextureType::Sprite, "sprite", "Sprite"},
-}}};
+/// @brief TextureCompression を許可集合のビットへ。
+constexpr uint32_t TextureCompressionBit(TextureCompression compression) noexcept
+{
+    return 1u << static_cast<uint32_t>(compression);
+}
+
+/// @brief TextureType ごとの性質と既定のインポート設定。種別による分岐・既定値はここから引く。
+/// @note Auto / None の圧縮はどの型でも選べるため allowedCompressions には含めない。
+struct TextureTypeTraits {
+    bool               linearData;          ///< リニアデータ (Normal / Data / HDR)。sRGB 変換もアルファ合成も意味を持たない。
+    bool               ldrLinearData;       ///< LDR のリニアデータ (Normal / Data)。HDR は含まない。
+    bool               normalMap;           ///< 法線マップ。G 反転・ミップ再正規化の対象。
+    bool               hdr;                 ///< HDR (浮動小数) 画像。
+    bool               sprite;              ///< 矩形サブアセットを持つ Sprite。
+    bool               mipStreamable;       ///< ミップ単位のストリーミング対象になりうるか (UI / Sprite は対象外)。
+    uint32_t           allowedCompressions; ///< 明示選択できるブロック圧縮の集合 (TextureCompressionBit の和)。
+    bool               defaultSrgb;         ///< 既定の sRGB 読み込み。
+    TextureCompression defaultCompression;  ///< 既定の圧縮。
+    bool               defaultMipmaps;      ///< 既定でミップを作るか。
+    MipFilter          defaultMipFilter;    ///< 既定のミップフィルター。
+    bool               defaultNormalizeMipmaps; ///< 既定でミップの法線を再正規化するか。
+    TextureFilter      defaultFilter;       ///< 既定のサンプリングフィルター。
+    bool               defaultClampWrap;    ///< 既定のラップが Clamp か (false なら Repeat)。
+    uint32_t           defaultAnisoLevel;   ///< 既定の異方性レベル。
+    const char*        serializedName;      ///< .tex の type へ書く小文字の綴り。ファイル形式の一部なので変えない。
+    const char*        displayName;         ///< UI の見出し。
+};
+
+/// @brief TextureType の性質表。添字は列挙値。種別の一覧は列挙の定義・名前表とこの表だけに書く。
+inline constexpr TextureTypeTraits TEXTURE_TYPE_TRAITS[6] = {
+    // linear ldrLin normal hdr    sprite stream allowedCompressions                                                                                                  srgb  compression                 mips  mipFilter          normMip filter                       clamp aniso
+    /* Color  */ {false, false, false, false, false, true,  TextureCompressionBit(TextureCompression::BC1) | TextureCompressionBit(TextureCompression::BC3) | TextureCompressionBit(TextureCompression::BC7), true,  TextureCompression::Auto, true,  MipFilter::Kaiser, false, TextureFilter::Anisotropic, false, 8, "color", "Color"},
+    /* Normal */ {true,  true,  true,  false, false, true,  TextureCompressionBit(TextureCompression::BC5) | TextureCompressionBit(TextureCompression::BC7),                                                   false, TextureCompression::BC5,  true,  MipFilter::Kaiser, true,  TextureFilter::Anisotropic, false, 8, "normal", "Normal"},
+    /* Data   */ {true,  true,  false, false, false, true,  TextureCompressionBit(TextureCompression::BC4) | TextureCompressionBit(TextureCompression::BC5) | TextureCompressionBit(TextureCompression::BC7), false, TextureCompression::BC4,  true,  MipFilter::Box,    false, TextureFilter::Bilinear,    false, 1, "data", "Data"},
+    /* HDR    */ {true,  false, false, true,  false, true,  TextureCompressionBit(TextureCompression::BC6H),                                                                                                  false, TextureCompression::BC6H, true,  MipFilter::Kaiser, false, TextureFilter::Trilinear,   false, 1, "hdr", "HDR"},
+    /* UI     */ {false, false, false, false, false, false, TextureCompressionBit(TextureCompression::BC1) | TextureCompressionBit(TextureCompression::BC3) | TextureCompressionBit(TextureCompression::BC7), true,  TextureCompression::BC3,  false, MipFilter::Kaiser, false, TextureFilter::Bilinear,    true,  1, "ui", "UI"},
+    /* Sprite */ {false, false, false, false, true,  false, TextureCompressionBit(TextureCompression::BC1) | TextureCompressionBit(TextureCompression::BC3) | TextureCompressionBit(TextureCompression::BC7), true,  TextureCompression::BC3,  false, MipFilter::Kaiser, false, TextureFilter::Bilinear,    true,  1, "sprite", "Sprite"},
+};
+
+/// @brief TextureType の名前表。保存名・表示名は TEXTURE_TYPE_TRAITS の serializedName / displayName から作る。
+/// @note 手書きの変換関数を足さず、この表から引く。
+inline constexpr util::EnumTable<TextureType, 6> TEXTURE_TYPE_TABLE{
+    util::EntriesFromTraits<TextureType>(TEXTURE_TYPE_TRAITS)};
+
+/// @brief 指定テクスチャ型の性質を返す。
+constexpr const TextureTypeTraits& GetTextureTypeTraits(TextureType type) noexcept
+{
+    return TEXTURE_TYPE_TRAITS[static_cast<std::size_t>(type)];
+}
+/// @brief Sprite 型か。
+constexpr bool IsSpriteTexture(TextureType type) noexcept { return GetTextureTypeTraits(type).sprite; }
+
+static_assert(static_cast<int>(TextureType::Color) == 0 && static_cast<int>(TextureType::Normal) == 1
+    && static_cast<int>(TextureType::Data) == 2 && static_cast<int>(TextureType::HDR) == 3
+    && static_cast<int>(TextureType::UI) == 4 && static_cast<int>(TextureType::Sprite) == 5,
+    "TextureType の列挙値は .tex の保存と一致させる");
+static_assert(std::string_view(TEXTURE_TYPE_TRAITS[0].serializedName) == "color"
+    && std::string_view(TEXTURE_TYPE_TRAITS[1].serializedName) == "normal"
+    && std::string_view(TEXTURE_TYPE_TRAITS[2].serializedName) == "data"
+    && std::string_view(TEXTURE_TYPE_TRAITS[3].serializedName) == "hdr"
+    && std::string_view(TEXTURE_TYPE_TRAITS[4].serializedName) == "ui"
+    && std::string_view(TEXTURE_TYPE_TRAITS[5].serializedName) == "sprite", ".tex の type の保存名は変えない");
+static_assert(std::string_view(TEXTURE_TYPE_TRAITS[0].displayName) == "Color" && std::string_view(TEXTURE_TYPE_TRAITS[3].displayName) == "HDR"
+    && std::string_view(TEXTURE_TYPE_TRAITS[4].displayName) == "UI" && std::string_view(TEXTURE_TYPE_TRAITS[5].displayName) == "Sprite");
+static_assert(IsSpriteTexture(TextureType::Sprite) && !IsSpriteTexture(TextureType::UI) && !IsSpriteTexture(TextureType::Color));
+static_assert(GetTextureTypeTraits(TextureType::Normal).normalMap && !GetTextureTypeTraits(TextureType::Data).normalMap);
+static_assert(GetTextureTypeTraits(TextureType::HDR).hdr && GetTextureTypeTraits(TextureType::HDR).linearData
+    && !GetTextureTypeTraits(TextureType::HDR).ldrLinearData);
+static_assert(GetTextureTypeTraits(TextureType::Data).ldrLinearData && GetTextureTypeTraits(TextureType::Normal).ldrLinearData
+    && !GetTextureTypeTraits(TextureType::Color).linearData);
+static_assert(!GetTextureTypeTraits(TextureType::UI).mipStreamable && !GetTextureTypeTraits(TextureType::Sprite).mipStreamable
+    && GetTextureTypeTraits(TextureType::Color).mipStreamable);
+static_assert(GetTextureTypeTraits(TextureType::HDR).allowedCompressions == TextureCompressionBit(TextureCompression::BC6H));
+static_assert(GetTextureTypeTraits(TextureType::Normal).defaultCompression == TextureCompression::BC5
+    && GetTextureTypeTraits(TextureType::Normal).defaultNormalizeMipmaps);
 
 /// @brief TextureCompression の名前表。保存名は .tex / .fbx.meta に書く綴り、表示名は UI の見出し。
 /// @note 保存名・表示名の唯一の定義。手書きの変換関数を足さず、この表から引く。

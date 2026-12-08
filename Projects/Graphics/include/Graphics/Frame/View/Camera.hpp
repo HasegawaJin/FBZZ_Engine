@@ -10,6 +10,7 @@
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
+#include <cstddef>
 #include <cstdint>
 
 namespace fbzz::math {
@@ -46,6 +47,37 @@ enum class ProjectionMode : uint8_t {
     /// @note m_fovY の代わりに m_orthoHeight が画角を決める。
     Orthographic = 1,
 };
+
+/// @brief ProjectionMode ごとの性質。射影の種別による分岐はここから引き、呼び出し側で == を書かない。
+struct ProjectionModeTraits {
+    bool  orthographic;     ///< 平行投影か。距離による拡縮・視線方向の求め方が変わる。
+    float shaderFlag;       ///< シェーダー定数 (isOrthographic 等) へ渡す 0 / 1。
+    const char* displayName; ///< UI 表示名。
+};
+
+/// @brief ProjectionMode の性質表。添字は列挙値。種別の一覧は列挙の定義とこの表の 2 か所だけに書く。
+inline constexpr ProjectionModeTraits PROJECTION_MODE_TRAITS[2] = {
+    /* Perspective  */ {false, 0.0f, "Perspective"},
+    /* Orthographic */ {true,  1.0f, "Orthographic"},
+};
+
+/// @brief 指定射影モードの性質を返す。
+constexpr const ProjectionModeTraits& GetProjectionModeTraits(ProjectionMode mode) noexcept
+{
+    return PROJECTION_MODE_TRAITS[static_cast<size_t>(mode)];
+}
+
+/// @brief 平行投影か。
+constexpr bool IsOrthographicProjection(ProjectionMode mode) noexcept
+{
+    return GetProjectionModeTraits(mode).orthographic;
+}
+
+static_assert(static_cast<int>(ProjectionMode::Perspective) == 0 && static_cast<int>(ProjectionMode::Orthographic) == 1,
+    "ProjectionMode の列挙値は保存値と一致させる");
+static_assert(!IsOrthographicProjection(ProjectionMode::Perspective) && IsOrthographicProjection(ProjectionMode::Orthographic));
+static_assert(GetProjectionModeTraits(ProjectionMode::Perspective).shaderFlag == 0.0f
+    && GetProjectionModeTraits(ProjectionMode::Orthographic).shaderFlag == 1.0f);
 
 /// @brief クリップ空間へ写す行列の深度を反転する (z' = w - z)。xy と w は変えない。
 /// @note Reversed-Z の深度バッファへ、通常の Z で組まれた行列 (UI のキャンバス等) を描くときに使う。

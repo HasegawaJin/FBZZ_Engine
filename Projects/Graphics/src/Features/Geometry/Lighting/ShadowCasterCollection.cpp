@@ -70,7 +70,7 @@ void ShadowCasterCollector::Collect(std::vector<ShadowCaster>& outCasters, bool 
         const float depthKey = ComputeLightDepthKey(sortView, hasBounds ? bounds.center : worldPosition);
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
-            if (!HasColorGeometry(item) || item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
+            if (!HasColorGeometry(item) || !IsOpaqueBlend(item.material.capabilities.blend)) {
                 continue;
             }
             const uint32_t itemCascadeMask = (cascadeMask & bakedCascadeBit) && IsDirectionalShadowBakeMesh(object, item)

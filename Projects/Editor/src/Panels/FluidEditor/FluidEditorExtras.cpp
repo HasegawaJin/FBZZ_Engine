@@ -224,7 +224,7 @@ void FluidExtrasSolveThumbnail(const fluid::FluidRecipe& recipe, asset::FluidFra
     // 山場が来るあたり (尺の半ば) の 1 コマを出す。頭のコマはどのプリセットもほぼ空。
     const float dt = recipe.output.duration / static_cast<float>(kFluidThumbSteps * 2);
     float warmup = std::clamp(recipe.output.warmup, 0.0f, kFluidThumbWarmupCap);
-    if (recipe.kind == fluid::FluidKind::Gas) {
+    if (IsGasKind(recipe.kind)) {
         fluid::FluidGasSolver solver;
         solver.Reset(recipe, kFluidThumbGrid, kFluidThumbGrid, 1);
         while (warmup > 1.0e-6f) {
@@ -453,7 +453,7 @@ void FluidExtrasBuildEntries(EditorContext& ctx, FluidGalleryState& gallery)
         entry.description = FluidExtrasPresetDescription(preset);
         entry.recipe = asset::MakeFluidPreset(preset);
         entry.shading = fluid::EffectiveShading(entry.recipe);
-        entry.section = entry.recipe.kind == fluid::FluidKind::Liquid ? FluidGallerySection::Liquid
+        entry.section = IsLiquidKind(entry.recipe.kind) ? FluidGallerySection::Liquid
                                                                      : FluidGallerySection::Gas;
         gallery.entries.push_back(std::move(entry));
     }

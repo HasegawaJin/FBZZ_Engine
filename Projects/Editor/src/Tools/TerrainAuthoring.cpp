@@ -1479,7 +1479,7 @@ std::vector<std::optional<float>> FindLakeFedNodes(const MapFlow& flow,
     std::vector<bool> submerged(nodes.size());
     std::vector<std::uint8_t> wetState(nodes.size());
     for (const auto& lake : lakes) {
-        if (lake.shape != scene::WaterSurfaceShape::SPLINE_LAKE) {
+        if (!IsLakeSurface(lake.shape)) {
             continue;
         }
         const auto gridIndex = [](float position, float origin, float step, int count) {

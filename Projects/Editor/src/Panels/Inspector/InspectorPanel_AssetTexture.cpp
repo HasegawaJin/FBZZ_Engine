@@ -111,7 +111,7 @@ void InspectorPanel::DrawTextureAssetInspector(EditorContext& ctx, const std::st
             asset::TextureAsset textureAsset;
             asset::TexDescSerializer serializer;
             s_cachedIsSprite = serializer.Load(texDescPath, textureAsset)
-                && textureAsset.settings.type == asset::TextureType::Sprite;
+                && IsSpriteTexture(textureAsset.settings.type);
         }
         if (s_cachedIsSprite && ctx.openSpriteEditor) {
             ImGui::SameLine();

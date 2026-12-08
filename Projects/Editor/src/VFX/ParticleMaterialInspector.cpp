@@ -47,7 +47,7 @@ bool DrawParticleMaterialInspector(asset::MaterialAssetAuthoring& material, cons
                 "素材を Alpha Blend にしたら黒い四角が出る場合は Luminance を選びます。\n"
                 "この選択肢は全マテリアル共通の語彙です (Rendering/Mask.hlsli)。");
         if (particle.alphaSource == scene::ParticleAlphaSource::TextureAlpha
-            && material.blendMode != renderer::BlendMode::ADDITIVE) {
+            && !renderer::GetBlendModeTraits(material.blendMode).accumulates) {
             ImGui::TextDisabled("黒い矩形が出る場合はアルファ無し素材です。Luminance を試してください。");
         }
 
@@ -168,7 +168,7 @@ bool DrawParticleMaterialInspector(asset::MaterialAssetAuthoring& material, cons
                 ImGui::SetTooltip("正で前方散乱。逆光のとき煙の縁が光ります。");
             }
             changed |= property::DragFloat("Noise Scale", &particle.volumetricNoiseScale, 0.05f, 0.0f, 32.0f);
-            if (material.blendMode == renderer::BlendMode::ADDITIVE) {
+            if (renderer::GetBlendModeTraits(material.blendMode).accumulates) {
                 ImGui::TextDisabled("出力は事前乗算アルファです。Premultiplied ブレンドを推奨します。");
             }
         }
@@ -183,7 +183,7 @@ bool DrawParticleMaterialInspector(asset::MaterialAssetAuthoring& material, cons
                               "発光エフェクト(加算)では通常オフのままにします。");
         if (particle.receiveShadows) {
             changed |= property::SliderFloat("Shadow Strength", &particle.shadowStrength, 0.0f, 1.0f);
-            if (material.blendMode == renderer::BlendMode::ADDITIVE)
+            if (renderer::GetBlendModeTraits(material.blendMode).accumulates)
                 ImGui::TextDisabled("加算ブレンドでは影が暗くしても見えにくくなります。"
                                     "煙は Alpha / Premultiplied を推奨。");
         }

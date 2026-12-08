@@ -102,7 +102,7 @@ bool SpriteCrop(const std::string& imageFile, const std::string& token, MaskCrop
         return true;
     }
     // sprites を 1 つも持たない Single は «全面 1 枚» を画像名で参照する (ResolveSpriteReference と同じ規約)。
-    if (settings.sprites.empty() && settings.type == TextureType::Sprite
+    if (settings.sprites.empty() && IsSpriteTexture(settings.type)
         && settings.spriteMode == SpriteMode::Single
         && token == util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(imageFile).stem())) {
         out = {};

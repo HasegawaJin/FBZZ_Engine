@@ -145,7 +145,7 @@ void LoadIfNeeded(const std::string& absPath)
 
 [[nodiscard]] const char* ShadingName(const fluid::FluidRecipe& recipe)
 {
-    if (recipe.kind == FluidKind::Liquid) {
+    if (IsLiquidKind(recipe.kind)) {
         return "Liquid";
     }
     switch (recipe.render.shading) {
@@ -252,7 +252,7 @@ void DrawRecipeSummary()
     if (ImGui::BeginTable("##summary", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 7.0f);
         ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
-        SummaryRow("Kind", "%s", recipe.kind == FluidKind::Gas ? "Gas (grid solver)" : "Liquid (particles, PBF)");
+        SummaryRow("Kind", "%s", fluid::GetFluidKindTraits(recipe.kind).displayName);
         SummaryRow("Shading", "%s", ShadingName(recipe));
 
         const auto partRow = [](const char* label, int count, int enabled, int limit) {
@@ -285,7 +285,7 @@ void DrawRecipeSummary()
         SummaryRow("Duration", "%.2f s  |  %.1f fps%s", output.duration,
                    static_cast<float>(frames) / (std::max)(output.duration, 0.05f), output.loop ? "  |  loop" : "");
         SummaryRow("Extras", "%s%s", output.motionVectors ? "Motion Vectors " : "",
-                   recipe.kind == FluidKind::Gas && output.vectorField ? "Vector Field" : "");
+                   IsGasKind(recipe.kind) && output.vectorField ? "Vector Field" : "");
         ImGui::EndTable();
     }
     if (recipe.sources.empty() || CountEnabled(recipe.sources) == 0) {

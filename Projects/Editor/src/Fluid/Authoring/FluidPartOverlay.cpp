@@ -786,7 +786,7 @@ void DrawSource(ImDrawList* drawList, const FluidViewMapping& mapping, const Flu
 {
     using Shape = fluid::FluidSourceShape;
     // 液体の Duration 0 は «一斉» なので、その瞬間だけ光らせても目で追えない。少しだけ幅を持たせる。
-    const bool active = recipe.kind == fluid::FluidKind::Liquid
+    const bool active = IsLiquidKind(recipe.kind)
         ? source.enabled && evalTime >= source.startTime
               && evalTime < source.startTime + (std::max)(source.duration, 0.1f)
         : fluid::FluidSourceEmitting(source, evalTime);

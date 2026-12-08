@@ -180,7 +180,7 @@ inline Result Evaluate(const View& view, const renderer::RenderObject& object, c
             result.reasons |= GPU_FRUSTUM_POTENTIAL;
         }
     }
-    const bool opaque = item.material.capabilities.blend == renderer::BlendMode::OPAQUE_BLEND;
+    const bool opaque = IsOpaqueBlend(item.material.capabilities.blend);
     const bool opaqueOrUnproven = opaque || !view.materialCoverageKnown;
     if ((result.reasons & (COLOR | GPU_FRUSTUM_POTENTIAL)) != 0 && opaqueOrUnproven
         && (!object.skinned || object.previousSkinningValid)) {
@@ -288,7 +288,7 @@ public:
             return result;
         }
         const auto& view = m_prepared.view;
-        const bool opaqueOrUnproven = item.material.capabilities.blend == renderer::BlendMode::OPAQUE_BLEND
+        const bool opaqueOrUnproven = IsOpaqueBlend(item.material.capabilities.blend)
             || !view.materialCoverageKnown;
         if ((result.reasons & (COLOR | GPU_FRUSTUM_POTENTIAL)) != 0 && opaqueOrUnproven
             && (!m_object.skinned || m_object.previousSkinningValid)) {

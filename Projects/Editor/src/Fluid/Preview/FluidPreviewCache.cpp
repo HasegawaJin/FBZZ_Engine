@@ -320,7 +320,7 @@ PreviewScale ScaleFor(const fluid::FluidRecipe& normalized, FluidPreviewQuality 
 /// @note 途中経過 1 つの大きさの見積もり。ソルバーのコピーは作業領域まで丸ごと写す。
 std::size_t EstimateSnapshotBytes(const fluid::FluidRecipe& normalized, int grid)
 {
-    if (normalized.kind == FluidKind::Gas) {
+    if (IsGasKind(normalized.kind)) {
         // 場 (密度・温度・燃料・色・速度 3・圧力・発散・膨張) + 作業領域 (前の速度 3・scratch 3・curl 4・
         // 固体の速度 3・細部の座標 4) でおよそ 30 本 + 固体フラグ。
         const std::size_t cells = static_cast<std::size_t>(grid) * static_cast<std::size_t>(grid);
@@ -519,7 +519,7 @@ void RunJob(const Job& job, Channel& channel)
         }
         Produced produced;
         produced.index = index;
-        if (job.kind == FluidKind::Gas) {
+        if (IsGasKind(job.kind)) {
             RenderWith(snapshot->gas, job, produced.image);
         } else {
             RenderWith(snapshot->liquid, job, produced.image);
@@ -529,7 +529,7 @@ void RunJob(const Job& job, Channel& channel)
         channel.Push(std::move(produced));
     }
     if (!channel.Cancelled() && job.lastIndex >= 0) {
-        if (job.kind == FluidKind::Gas) {
+        if (IsGasKind(job.kind)) {
             SolveStage<fluid::FluidGasSolver>(job, channel);
         } else {
             SolveStage<fluid::FluidLiquidSolver>(job, channel);
@@ -609,7 +609,7 @@ float FluidInvalidationTime(const fluid::FluidRecipe& before, const fluid::Fluid
         return 0.0f;
     }
     // 使っていない側の設定 (気体のときの liquid) は解きにも 2D の描画にも効かない。
-    const bool simulationChanged = after.kind == FluidKind::Gas ? GasDiffers(before.gas, after.gas)
+    const bool simulationChanged = IsGasKind(after.kind) ? GasDiffers(before.gas, after.gas)
                                                                 : LiquidDiffers(before.liquid, after.liquid);
     if (simulationChanged || OutputDiffers(before.output, after.output)) {
         return 0.0f;

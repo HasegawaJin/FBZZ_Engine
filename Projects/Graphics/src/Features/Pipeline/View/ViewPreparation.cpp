@@ -78,7 +78,7 @@ FrustumSliceSphere ComputeFrustumSliceSphere(const renderer::Camera& camera,
 
     // 平行投影は錐台ではなく直方体なので、対角の傾きという概念が無い。
     // スライスの外接球は「中央 + 半対角」でそのまま求まる。
-    if (camera.m_projection == renderer::ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(camera.m_projection)) {
         const float halfH = (std::max)(camera.m_orthoHeight, 0.01f) * 0.5f;
         const float halfW = halfH * camera.m_aspect;
         const float halfD = (farZ - nearZ) * 0.5f;
@@ -639,7 +639,7 @@ void PrepareAdvancedConstants(RenderPassContext& passCtx, RenderViewResources& v
         viewTargets.invPrevViewProjection = math::Matrix4::Inverse(viewTargets.prevViewProjection);
         viewTargets.previousNearZ = camera.m_near;
         viewTargets.previousFarZ = camera.m_far;
-        viewTargets.previousOrthographic = camera.m_projection == ProjectionMode::Orthographic;
+        viewTargets.previousOrthographic = IsOrthographicProjection(camera.m_projection);
     }
 }
 
@@ -674,7 +674,7 @@ void PrepareViewPassContext(RenderPassContext& context, RenderViewResources& vie
 {
     const auto& camera = context.camera;
     context.cullProjScaleY = camera.GetProjectionMatrix().m[1][1];
-    context.cullOrthographic = camera.m_projection == ProjectionMode::Orthographic;
+    context.cullOrthographic = IsOrthographicProjection(camera.m_projection);
     context.cullCameraForward = camera.GetForward();
     context.width = view.width;
     context.height = view.height;

@@ -94,7 +94,7 @@ PartSpan SpanOf(const fluid::FluidRecipe& recipe, const TimelineRow& row, const 
     VisitPart(recipe, row.list, row.index, [&](const auto& part) {
         span.enabled = part.enabled;
         span.start = part.startTime - g.warmup;
-        span.burst = row.list == FluidSelectionKind::Source && recipe.kind == fluid::FluidKind::Liquid
+        span.burst = row.list == FluidSelectionKind::Source && IsLiquidKind(recipe.kind)
                   && part.duration <= 0.0f;
         span.untilEnd = !span.burst && part.duration <= 0.0f;
         span.end = span.untilEnd ? g.duration : span.start + (std::max)(part.duration, 0.0f);
@@ -328,7 +328,7 @@ void UpdateTimelineDrag(State& state, const TrackGeometry& g)
     const bool snap = !io.KeyAlt;
     const auto snapTime = [&g, snap](float t) { return snap ? std::round(t / g.frameDt) * g.frameDt : t; };
     const bool liquidSource = drag.list == FluidSelectionKind::Source
-                           && document.Recipe().kind == fluid::FluidKind::Liquid;
+                           && IsLiquidKind(document.Recipe().kind);
 
     fluid::FluidRecipe working = document.Recipe();
     bool changed = false;
@@ -419,7 +419,7 @@ void DrawBarContextMenu(EditorContext& ctx, State& state, const TrackGeometry& g
     FluidDocument& document = state.document;
     const FluidSelection target = state.timelineContextTarget;
     const bool liquidSource = target.kind == FluidSelectionKind::Source
-                           && document.Recipe().kind == fluid::FluidKind::Liquid;
+                           && IsLiquidKind(document.Recipe().kind);
     bool hasKeys = false;
     VisitPart(document.Recipe(), target.kind, target.index,
               [&hasKeys](const auto& part) { hasKeys = !part.motion.keys.empty(); });

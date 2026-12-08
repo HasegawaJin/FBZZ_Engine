@@ -213,7 +213,7 @@ FluidComparePlacement FluidViewportResolveComparePlacement(bool wanted, ImVec2 r
 /// @note 液体は Liquid でしか描けず、気体に Liquid を指定しても描けない (FluidPreviewCache と同じ丸め)。
 fluid::FluidShading FluidViewportEffectiveShading(const fluid::FluidRecipe& recipe)
 {
-    if (recipe.kind == fluid::FluidKind::Liquid) {
+    if (IsLiquidKind(recipe.kind)) {
         return fluid::FluidShading::Liquid;
     }
     return recipe.render.shading == fluid::FluidShading::Liquid ? fluid::FluidShading::Smoke

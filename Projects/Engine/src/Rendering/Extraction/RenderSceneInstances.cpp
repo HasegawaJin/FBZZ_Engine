@@ -127,7 +127,7 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
             float windStrength = 0; std::memcpy(&windStrength, material.gbufferParams.data() + 68, sizeof(windStrength));
             windBounds = std::max(windBounds, std::abs(windStrength) * 2.0f);
             materialTimer.Finish();
-            if (!material.valid || material.capabilities.blend!=renderer::BlendMode::OPAQUE_BLEND) { input.parts.clear(); break; }
+            if (!material.valid || !IsOpaqueBlend(material.capabilities.blend)) { input.parts.clear(); break; }
             detail::RenderPhaseTimer<> boundsTimer(meshAndBoundsNs, collectInstancePhases);
             const auto partBoundsCenter=mesh->boundsCenter; const float partBoundsRadius=mesh->boundsRadius;
             const auto centerOffset=partBoundsCenter-boundsCenter; const float centerDistance=centerOffset.Length();

@@ -124,7 +124,7 @@ void WaterDrawResources::UpdateCamera(RenderPassContext& ctx, const Camera* came
     data.projection = MakeJitteredProjection(camera, cameraOverride ? 0.0f : ctx.taaJitterNdcX,
         cameraOverride ? 0.0f : ctx.taaJitterNdcY);
     data.viewProjection = data.projection * data.view;
-    if (cameraOverride && camera.m_projection == ProjectionMode::Orthographic) {
+    if (cameraOverride && IsOrthographicProjection(camera.m_projection)) {
         // 広域 atlas の正常な平行投影も determinant は小さい。対角投影を解析的に反転し、一般逆行列の特異判定を避ける。
         auto inverseProjection = data.projection;
         for (int axis = 0; axis < 3; ++axis) {
@@ -138,7 +138,7 @@ void WaterDrawResources::UpdateCamera(RenderPassContext& ctx, const Camera* came
     data.cameraPos = camera.m_position;
     data.nearZ = camera.m_near;
     data.farZ = camera.m_far;
-    data.isOrthographic = camera.m_projection == ProjectionMode::Orthographic ? 1.0f : 0.0f;
+    data.isOrthographic = GetProjectionModeTraits(camera.m_projection).shaderFlag;
 
     // 別カメラで描くときはメインビューの画面空間反射と診断表示を適用しない。
     if (!cameraOverride) {

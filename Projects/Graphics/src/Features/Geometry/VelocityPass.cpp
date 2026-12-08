@@ -106,7 +106,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
             if (!item.visible || !item.slotVisible || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid()
-                || item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
+                || !IsOpaqueBlend(item.material.capabilities.blend)) {
                 continue;
             }
             renderer::DrawCall dc;
@@ -175,7 +175,7 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
             if (!item.visible || !item.slotVisible || !item.Geometry().vertexBuffer.IsValid() || !item.Geometry().indexBuffer.IsValid() ||
-                item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
+                !IsOpaqueBlend(item.material.capabilities.blend)) {
                 continue;
             }
             renderer::DrawCall dc;
@@ -235,7 +235,7 @@ void VelocityPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassC
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& material = input.items[i].material;
-            if (material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND || material.alphaCutoff <= 0.0f) {
+            if (!IsOpaqueBlend(material.capabilities.blend) || material.alphaCutoff <= 0.0f) {
                 continue;
             }
             if (!ctx.resources.Get(velocity.velocityAlphaShader)) {

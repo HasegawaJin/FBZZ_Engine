@@ -12,7 +12,7 @@ RayMaterialCapabilities ResolveStaticRayMaterialCapabilities(
 {
     RayMaterialCapabilities result;
     result.staticGeometry = standardGeometry;
-    if (!standardGeometry || blend != BlendMode::OPAQUE_BLEND || !std::isfinite(alpha) || !std::isfinite(cutoff)) {
+    if (!standardGeometry || !IsOpaqueBlend(blend) || !std::isfinite(alpha) || !std::isfinite(cutoff)) {
         return result;
     }
     result.opacity = alphaTexture ? RayOpacity::ALPHA_TEST

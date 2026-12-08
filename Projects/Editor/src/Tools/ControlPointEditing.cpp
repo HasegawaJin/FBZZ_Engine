@@ -1362,7 +1362,7 @@ bool ControlPointMoveSession::SetWorldDelta(EditorContext& ctx, const math::Vect
     const auto* water = editOwner ? editOwner->GetComponent<scene::WaterComponent>() : nullptr;
     for (auto& record : state.records) {
         auto worldDelta = delta;
-        if (water && water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE
+        if (water && IsLakeSurface(water->surfaceShape)
             && std::any_of(water->pointBindings.begin(), water->pointBindings.end(), [&record](const auto& binding) { return binding.target.guid == record.guid; })) {
             if (!Invertible(editOwner->transform)) {
                 Cancel();

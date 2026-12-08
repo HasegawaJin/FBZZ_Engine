@@ -101,7 +101,7 @@ void CollectCaptureItems(RenderPassContext& ctx, const RenderLightProbeInput& vo
             const auto& item = input.items[i];
             const auto& material = item.material;
             if (!item.slotVisible || !HasColorGeometry(item) || !material.valid || !material.shader.IsValid()
-                || material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
+                || !IsOpaqueBlend(material.capabilities.blend)) {
                 continue;
             }
             items.push_back({ &object, &item, &material,

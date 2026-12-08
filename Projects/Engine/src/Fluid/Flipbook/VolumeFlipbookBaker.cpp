@@ -509,7 +509,7 @@ bool VolumeFlipbookBaker::Begin(const VolumeFlipbookBakeSettings& settings,
     if (fluid && !LoadBakeRecipe(m_settings, recipe, outError)) {
         return false;
     }
-    const bool liquid = fluid && recipe.kind == FluidKind::Liquid;
+    const bool liquid = fluid && IsLiquidKind(recipe.kind);
     m_bakeUsesGpu = false;
     m_bakeGpuLiquid = false;
     m_gpuFallbackNote.clear();
@@ -956,7 +956,7 @@ bool VolumeFlipbookBaker::ApplyPendingPreviewSwitch(renderer::ResourceManager& r
         }
         active = &loaded;
     }
-    const bool liquid = active->kind == FluidKind::Liquid;
+    const bool liquid = IsLiquidKind(active->kind);
     const float frameDt = (std::max)(key.frameDt, 1.0e-4f);
     int resolution = std::clamp(key.resolution, 16, kMaxVolumeResolution);
     // 気体は解像度が変わらなければ 3D テクスチャ (160³ で 300 MB) をそのまま使い回し、

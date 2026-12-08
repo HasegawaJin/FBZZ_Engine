@@ -215,7 +215,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
     auto* owner = ResolveTerrainNode(context, args.GetString("node"));
     auto* water = owner ? owner->GetComponent<scene::WaterComponent>() : nullptr;
     if (!water || !owner->activeInHierarchy() || !water->enabled
-        || water->surfaceShape != scene::WaterSurfaceShape::SPLINE_RIVER) {
+        || !IsRiverSurface(water->surfaceShape)) {
         return OpResult::Err("NO_RIVER", "有効な Spline River を指定してください。");
     }
 
@@ -366,13 +366,13 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
         auto* outlet = world->FindByGuid(outletId);
         auto* target = outlet ? outlet->GetComponent<scene::WaterComponent>() : nullptr;
         if (!target || !outlet->activeInHierarchy() || !target->enabled
-            || target->surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER) {
+            || IsRiverSurface(target->surfaceShape)) {
             return OpResult::Err("INVALID_OUTLET", "有効な湖・矩形水域・Horizon 海を流出先に指定してください。");
         }
 
         bool inside = false;
         float outletHeight = outlet->transform.worldPosition.y;
-        if (target->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+        if (IsLakeSurface(target->surfaceShape)) {
             scene::WaterControlPointSnapshot outletPoints;
             scene::WaterSplineSnapshot outletMesh;
             if (!BuildAuthoredWater(*outlet, *target, outletPoints, outletMesh)) {
@@ -2000,7 +2000,7 @@ OpResult RunTerrainFlowNetwork(OpContext& context, const OpArgs& args, bool prev
             const auto* node = world.GetGameObject(id);
             const auto* water = world.GetComponent<scene::WaterComponent>(id);
             if (node && water && node->activeInHierarchy() && water->enabled && !water->farOceanEnabled
-                && water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
+                && IsLakeSurface(water->surfaceShape)) {
                 lakeOwners.emplace(node->instanceId, id);
             }
         }
@@ -2824,7 +2824,7 @@ OpResult CarveTerrainRiver(OpContext& context, const OpArgs& args, bool preview)
         return OpResult::Err("NO_TERRAIN", "対象の Terrain を指定してください。");
     }
     if (!water || !water->enabled || !river->activeInHierarchy() || water->farOceanEnabled
-        || water->surfaceShape != scene::WaterSurfaceShape::SPLINE_RIVER) {
+        || !IsRiverSurface(water->surfaceShape)) {
         return OpResult::Err("NO_RIVER", "有効な Spline River を指定してください。");
     }
     scene::FlushWorldTransforms(*context.ctx.activeScene);

@@ -750,7 +750,7 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
         asset::TextureAsset textureAsset;
         asset::TexDescSerializer serializer;
         if (!serializer.Load(metaPath, textureAsset) ||
-            textureAsset.settings.type != asset::TextureType::Sprite) {
+            !IsSpriteTexture(textureAsset.settings.type)) {
             return cached.items;
         }
 

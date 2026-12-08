@@ -43,7 +43,7 @@ inline math::Matrix4 MakeJitteredProjection(const renderer::Camera& camera,
                                             float jitterNdcX, float jitterNdcY)
 {
     math::Matrix4 projection = camera.GetGpuProjectionMatrix();
-    if (camera.m_projection == renderer::ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(camera.m_projection)) {
         // 正投影は clip.w が常に 1 なので、平行移動成分へ直接足す。
         // 透視と同じ m[*][2] へ足すと、ずれ量が視空間 Z に比例してしまう。
         projection.m[0][3] += jitterNdcX;
@@ -83,7 +83,7 @@ inline PerFrameCB MakeCameraFrameCB(const renderer::Camera& camera,
     frameData.nearZ             = camera.m_near;
     frameData.farZ              = camera.m_far;
     frameData.isOrthographic =
-        camera.m_projection == renderer::ProjectionMode::Orthographic ? 1.0f : 0.0f;
+        GetProjectionModeTraits(camera.m_projection).shaderFlag;
     return frameData;
 }
 

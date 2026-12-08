@@ -330,7 +330,7 @@ bool SaveAtlasMeta(const std::filesystem::path& path, TextureType type, TextureC
     texture.settings.wrapV = TextureWrap::Clamp;
     texture.settings.filter = TextureFilter::Bilinear;
     // 速度・変位は色ではない。sRGB として読むと 0.5 (= 動かない) がずれる。
-    if (type == TextureType::Data) {
+    if (GetTextureTypeTraits(type).ldrLinearData) {
         texture.settings.srgb = false;
     }
     TexDescSerializer serializer;
@@ -672,7 +672,7 @@ bool RenderFluidBakeFrames(const fluid::FluidRecipe& source, std::span<const int
     fluid::NormalizeFluidOutput(output);
     const fluid::FluidStepPlan plan = fluid::MakeFluidStepPlan(recipe);
     const int frameSize = size > 0 ? std::clamp(size, 16, kMaxInternalFrameSize) : output.frameSize;
-    const bool gas = recipe.kind == fluid::FluidKind::Gas;
+    const bool gas = IsGasKind(recipe.kind);
     const fluid::FluidShading shading = gas ? EffectiveGasShading(recipe.render.shading) : fluid::FluidShading::Liquid;
     recipe.render.shading = shading;
     const bool premultiplied = FluidShadingIsPremultiplied(shading);
@@ -843,7 +843,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
                                  util::FileSystem::PathFromUtf8(basePath).parent_path(), budgetError)) {
         return Fail(budgetError);
     }
-    const bool gas = recipe.kind == fluid::FluidKind::Gas;
+    const bool gas = IsGasKind(recipe.kind);
     // 無効な発生源しか無いと、何も湧かないまま空のコマを焼き切ってしまう。
     if (std::none_of(recipe.sources.begin(), recipe.sources.end(),
                      [](const fluid::FluidSource& source) { return source.enabled; })) {
@@ -992,7 +992,7 @@ FluidBakeResult BakeFluid(const fluid::FluidRecipe& source, const std::string& b
     // 実行時に使うのはコマを跨がないミップ付きの DDS。PNG は 1 段しか読まれず、遠くの粒子がちらつく。
     const std::filesystem::path albedoDds = util::FileSystem::PathFromUtf8(basePath + "_Flipbook.dds");
     const std::filesystem::path motionDds = util::FileSystem::PathFromUtf8(basePath + "_MV.dds");
-    const FlipbookMipContent albedoContent = albedoType == TextureType::Data ? FlipbookMipContent::Plain
+    const FlipbookMipContent albedoContent = GetTextureTypeTraits(albedoType).ldrLinearData ? FlipbookMipContent::Plain
         : premultiplied                                                    ? FlipbookMipContent::PremultipliedSrgb
                                                                            : FlipbookMipContent::StraightSrgb;
     const auto tile = static_cast<std::uint32_t>(size);

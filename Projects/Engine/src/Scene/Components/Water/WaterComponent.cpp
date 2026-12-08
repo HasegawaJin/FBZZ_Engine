@@ -176,8 +176,7 @@ void WaterComponent::Reflect(IReflector& r)
     r.Field("extentX", extentX);
     r.Field("extentZ", extentZ);
     int shapeValue = static_cast<int>(surfaceShape);
-    static constexpr const char* SHAPES[] = { "Rectangle", "Spline Lake", "Spline River" };
-    r.Enum("surfaceShape", shapeValue, SHAPES);
+    r.Enum("surfaceShape", shapeValue, WATER_SURFACE_SHAPE_NAMES.names);
     surfaceShape = shapeValue < 0 || shapeValue > 2
         ? static_cast<WaterSurfaceShape>(0xffu) : static_cast<WaterSurfaceShape>(shapeValue);
     ReflectControlPointSourceMode(r, "pointSourceMode", pointSourceMode);
@@ -189,8 +188,7 @@ void WaterComponent::Reflect(IReflector& r)
     ReflectControlPointSignature(r, "bakedInputSignature", bakedInputSignature);
     ReflectControlPointSourceMode(r, "bakedSourceMode", bakedSourceMode);
     int bakedShapeValue = static_cast<int>(bakedSurfaceShape);
-    static constexpr const char* BAKED_SHAPES[] = { "Rectangle", "Spline Lake", "Spline River" };
-    r.Enum("bakedSurfaceShape", bakedShapeValue, BAKED_SHAPES);
+    r.Enum("bakedSurfaceShape", bakedShapeValue, WATER_SURFACE_SHAPE_NAMES.names);
     bakedSurfaceShape = bakedShapeValue < 0 || bakedShapeValue > 2
         ? static_cast<WaterSurfaceShape>(0xffu) : static_cast<WaterSurfaceShape>(bakedShapeValue);
     r.Field("bakedLakePlaneHeight", bakedLakePlaneHeight);

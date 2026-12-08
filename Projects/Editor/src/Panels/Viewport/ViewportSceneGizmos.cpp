@@ -352,7 +352,7 @@ void DrawWireSphere(EditorContext& ctx, ImDrawList* dl, const math::Vector3& cen
     DrawWorldCircle(ctx, dl, center, math::Vector3::RIGHT, math::Vector3::UP,      radius, vpMin, vpSize, axisColor, 1.0f);
     DrawWorldCircle(ctx, dl, center, math::Vector3::UP,    math::Vector3::FORWARD, radius, vpMin, vpSize, axisColor, 1.0f);
 
-    const bool ortho = ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic;
+    const bool ortho = IsOrthographicProjection(ctx.editorCamera->m_projection);
     math::Vector3 toCamera = ortho ? ctx.editorCamera->GetForward() * -1.0f
                                    : ctx.editorCamera->m_position - center;
     const float d = toCamera.Length();
@@ -1034,7 +1034,7 @@ void CollectSceneIcons(const EditorContext& ctx, const ImVec2& vpMin, const ImVe
     const math::Matrix4 viewProjection = ctx.editorCamera->GetProjectionMatrix()
                                        * ctx.editorCamera->GetViewMatrix();
 
-    const bool ortho = ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic;
+    const bool ortho = IsOrthographicProjection(ctx.editorCamera->m_projection);
     const math::Vector3 cameraPos = ctx.editorCamera->m_position;
     std::unordered_set<const scene::GameObject*> selection;
     selection.reserve(ctx.selectedEntities.size());
@@ -1588,7 +1588,7 @@ void DrawGizmo(EditorContext& ctx,
     }
     // Simulated objects can move between frames. Keep ImGuizmo's drag basis under the cursor.
     math::Matrix4 worldCol = ToColumnMajor(temporary && edit.active ? edit.playGizmoWorld : gizmoWorldRow);
-    const bool orthographic = ctx.editorCamera->m_projection == renderer::ProjectionMode::Orthographic;
+    const bool orthographic = IsOrthographicProjection(ctx.editorCamera->m_projection);
     if (temporary && !edit.active && !orthographic) {
         // ImGuizmo exits without popping its clip rect when a moving target passes behind the camera.
         const math::Vector4 origin{worldCol.m[3][0], worldCol.m[3][1], worldCol.m[3][2], 1.0f};

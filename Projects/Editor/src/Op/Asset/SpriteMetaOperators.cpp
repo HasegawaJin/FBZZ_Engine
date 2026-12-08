@@ -42,7 +42,7 @@ OpResult LoadSpriteTextureSettings(const EditorContext& ctx, const std::string& 
         return OpResult::Err("NO_SPRITE_META",
             "この画像に .meta がありません。Inspector で Texture Type を Sprite にしてください");
     }
-    if (outSettings.type != asset::TextureType::Sprite) {
+    if (!IsSpriteTexture(outSettings.type)) {
         return OpResult::Err("NOT_A_SPRITE", "Texture Type が Sprite ではありません: " + outRelative);
     }
     return OpResult::Ok();
@@ -54,7 +54,7 @@ bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& t
     if (!asset::GetCachedTextureImportSettings(texturePath, settings)) {
         return false;
     }
-    if (settings.type != asset::TextureType::Sprite
+    if (!IsSpriteTexture(settings.type)
         || settings.spriteMode != asset::SpriteMode::Single
         || !settings.sprites.empty()) {
         return false;

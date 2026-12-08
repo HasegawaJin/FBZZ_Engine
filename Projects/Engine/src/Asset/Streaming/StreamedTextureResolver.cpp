@@ -166,8 +166,8 @@ void StreamedTextureResolver::EndFrame()
             AssetQuality quality = 0;
             if (entry.screenSizeKnown) {
                 if (const TextureAsset* asset = streamer.TryGet(entry.lease.Handle()); asset
-                    && asset->settings.mipmaps && asset->settings.type != TextureType::UI
-                    && asset->settings.type != TextureType::Sprite) {
+                    && asset->settings.mipmaps
+                    && GetTextureTypeTraits(asset->settings.type).mipStreamable) {
                     quality = QualityForScreenSize(asset->sourceWidth, asset->sourceHeight,
                                                    entry.maxScreenPixels, kAutoQualityLowest);
                     if (quality != 0 && !renderer::SupportsAutomaticTextureMips(asset->sourcePath)) {

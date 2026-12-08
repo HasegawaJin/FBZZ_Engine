@@ -66,7 +66,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
         }
         for (uint32_t i = object.firstItem; i < object.firstItem + object.itemCount; ++i) {
             const auto& item = input.items[i];
-            if (!HasColorGeometry(item) || item.material.capabilities.blend != renderer::BlendMode::OPAQUE_BLEND) {
+            if (!HasColorGeometry(item) || !IsOpaqueBlend(item.material.capabilities.blend)) {
                 continue;
             }
             const bool masked = item.material.alphaCutoff > 0.0f || ReadShadowWindStrength(item.material) > 0.0f;

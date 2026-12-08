@@ -30,7 +30,7 @@ void DebugCamera::LookAt(const math::Vector3& target) {
     m_dollyVelocity = 0.0f;
     ApplyRotation();
     // 正投影は「引き」がそのまま near クリップの余裕なので、狙った点を中央へ置き直す。
-    if (camera.m_projection == ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(camera.m_projection)) {
         RepositionFromPivot();
     }
 }
@@ -57,7 +57,7 @@ void DebugCamera::SetProjection(ProjectionMode mode) {
     // 切り替えた瞬間に対象の大きさが変わると迷子になるため、画角を引き継ぎ
     //       ピボット位置での見かけの縦幅を保つ。
     const float halfTan = HalfFovTan(camera.m_fovY);
-    if (mode == ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(mode)) {
         camera.m_orthoHeight = math::Max(0.01f, 2.0f * m_focusDistance * halfTan);
     } else if (halfTan > math::EPSILON) {
         m_focusDistance = math::Max(0.1f, camera.m_orthoHeight * 0.5f / halfTan);
@@ -78,7 +78,7 @@ void DebugCamera::ApplyRotation() {
 void DebugCamera::ApplyDolly(float dt) {
     // 正投影は前後移動で見え方が変わらないため、ホイールはズーム (m_orthoHeight) が
     //       受け持つ。ここでドリーを効かせると「動いているのに何も起きない」操作になる。
-    if (camera.m_projection == ProjectionMode::Orthographic) {
+    if (IsOrthographicProjection(camera.m_projection)) {
         m_dollyVelocity = 0.0f;
         return;
     }
@@ -104,7 +104,7 @@ void DebugCamera::Update(float dt, bool viewportHovered) {
     const bool          rmb        = Input::MouseButton(1);
 
     const math::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
-    const bool          ortho   = camera.m_projection == ProjectionMode::Orthographic;
+    const bool          ortho   = IsOrthographicProjection(camera.m_projection);
 
     if (viewportHovered) {
         if (ortho) {

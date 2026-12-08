@@ -44,7 +44,7 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
     }
     right = right.Normalized();
     up = math::Vector3::Cross(forward, right);
-    const float halfHeight = camera.m_projection == ProjectionMode::Orthographic
+    const float halfHeight = IsOrthographicProjection(camera.m_projection)
         ? camera.m_orthoHeight * 0.5f : std::tan(math::ToRad(camera.m_fovY) * 0.5f);
     const float halfWidth = halfHeight * camera.m_aspect;
     if (!std::isfinite(halfWidth) || halfWidth <= 0 || !std::isfinite(halfHeight)
@@ -56,7 +56,7 @@ bool MakeRayDebugCameraConstants(const Camera& camera, RayDebugConstants& output
     output.cameraRight = {right.x, right.y, right.z, halfWidth};
     output.cameraUp = {up.x, up.y, up.z, halfHeight};
     output.cameraForward = {forward.x, forward.y, forward.z, 0};
-    output.orthographic = camera.m_projection == ProjectionMode::Orthographic;
+    output.orthographic = IsOrthographicProjection(camera.m_projection);
     output.nearDistance = camera.m_near;
     output.farDistance = camera.m_far;
     return true;

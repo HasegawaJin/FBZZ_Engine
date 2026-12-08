@@ -146,17 +146,7 @@ ManagedBridgeStatus MaterialOperation(Script& proxy, GameObject& target, const M
             } else if (currentRow.GetMaterialAsset().IsValid()) {
                 mode = currentRow.GetBlendMode();
             }
-            if (mode == renderer::BlendMode::OPAQUE_BLEND) {
-                out.integer = 0;
-            } else if (mode == renderer::BlendMode::ALPHA_BLEND) {
-                out.integer = 1;
-            } else if (mode == renderer::BlendMode::ADDITIVE) {
-                out.integer = 2;
-            } else if (mode == renderer::BlendMode::PREMULTIPLIED) {
-                out.integer = 3;
-            } else {
-                return ManagedBridgeStatus::UNSUPPORTED;
-            }
+            out.integer = renderer::GetBlendModeTraits(mode).bridgeValue;
         } else if (selector == MaterialSelector::IS_DOUBLE_SIDED) {
             out.integer = currentRow.IsDoubleSided();
         } else {

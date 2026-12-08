@@ -30,7 +30,7 @@ struct GeometryMaterialInput {
 [[nodiscard]] constexpr GeometryRoute ResolveGeometryRoute(
     const GeometryMaterialInput& material, bool gbufferPipeline)
 {
-    if (material.blend != BlendMode::OPAQUE_BLEND) {
+    if (!IsOpaqueBlend(material.blend)) {
         return GeometryRoute::ForwardTransparent;
     }
     if (!gbufferPipeline || !material.gbufferEquivalentShader || material.advancedLobe) {

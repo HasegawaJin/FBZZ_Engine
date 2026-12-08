@@ -1521,7 +1521,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
             material = {static_cast<std::uint32_t>(receiverIndex), static_cast<std::uint32_t>(mouthRiver),
                 static_cast<float>(mouthWeight)};
             const bool localReceiver = receiverIndex != 0 || (followsRiver
-                && sources[receiverIndex].geometry->shape == WaterSurfaceShape::SPLINE_RIVER);
+                && IsRiverSurface(sources[receiverIndex].geometry->shape));
             const WaterSplineSample& receiver = localReceiver && hasSample[receiverIndex]
                 ? samples[receiverIndex] : selectedMouth->receiverEndpoint;
             const WaterSplineSample& river = samples[mouthRiver];

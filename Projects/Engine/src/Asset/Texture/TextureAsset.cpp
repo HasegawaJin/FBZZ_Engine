@@ -153,81 +153,23 @@ void ReportBrokenSprite(std::string_view reference, const char* reason)
 
 TextureImportSettings DefaultSettingsForType(TextureType type)
 {
+    const TextureTypeTraits& traits = GetTextureTypeTraits(type);
     TextureImportSettings s;
-    switch (type) {
-    case TextureType::Color:
-        s.type        = TextureType::Color;
-        s.srgb        = true;
-        // アルファの有無に応じた BC1 または BC3。
-        s.compression = TextureCompression::Auto;
-        s.mipmaps     = true;
-        s.mipFilter   = MipFilter::Kaiser;
-        s.filter      = TextureFilter::Anisotropic;
-        s.anisoLevel  = 8;
-        s.flipGreen   = false;
-        break;
-
-    case TextureType::Normal:
-        s.type             = TextureType::Normal;
-        s.srgb             = false;
-        s.compression      = TextureCompression::BC5;
-        s.mipmaps          = true;
-        s.mipFilter        = MipFilter::Kaiser;
-        s.normalizeMipmaps = true;
-        s.filter           = TextureFilter::Anisotropic;
-        s.anisoLevel       = 8;
-        s.flipGreen        = false;
-        break;
-
-    case TextureType::Data:
-        s.type        = TextureType::Data;
-        s.srgb        = false;
-        s.compression = TextureCompression::BC4;
-        s.mipmaps     = true;
-        s.mipFilter   = MipFilter::Box;
-        s.filter      = TextureFilter::Bilinear;
-        s.anisoLevel  = 1;
-        s.flipGreen   = false;
-        break;
-
-    case TextureType::HDR:
-        s.type        = TextureType::HDR;
-        s.srgb        = false;
-        s.compression = TextureCompression::BC6H;
-        s.mipmaps     = true;
-        s.mipFilter   = MipFilter::Kaiser;
-        s.filter      = TextureFilter::Trilinear;
-        s.anisoLevel  = 1;
-        s.flipGreen   = false;
-        break;
-
-    case TextureType::UI:
-        s.type        = TextureType::UI;
-        s.srgb        = true;
-        s.compression = TextureCompression::BC3;
-        s.mipmaps     = false;
-        s.filter      = TextureFilter::Bilinear;
-        s.wrapU       = TextureWrap::Clamp;
-        s.wrapV       = TextureWrap::Clamp;
-        s.anisoLevel  = 1;
-        s.flipGreen   = false;
-        break;
-
-    case TextureType::Sprite:
-        // SpriteはUIと同じサンプリング既定値を使い、矩形境界からの色漏れを防ぐ。
-        s.type          = TextureType::Sprite;
-        s.srgb          = true;
-        s.compression   = TextureCompression::BC3;
-        s.mipmaps       = false;
-        s.filter        = TextureFilter::Bilinear;
-        s.wrapU         = TextureWrap::Clamp;
-        s.wrapV         = TextureWrap::Clamp;
-        s.anisoLevel    = 1;
-        s.flipGreen     = false;
-        s.spriteMode    = SpriteMode::Single;
-        s.pixelsPerUnit = 100.0f;
-        break;
+    s.type             = type;
+    s.srgb             = traits.defaultSrgb;
+    // Color の Auto はアルファの有無に応じた BC1 または BC3。
+    s.compression      = traits.defaultCompression;
+    s.mipmaps          = traits.defaultMipmaps;
+    s.mipFilter        = traits.defaultMipFilter;
+    s.normalizeMipmaps = traits.defaultNormalizeMipmaps;
+    s.filter           = traits.defaultFilter;
+    // UI / Sprite は矩形境界からの色漏れを防ぐため Clamp。
+    if (traits.defaultClampWrap) {
+        s.wrapU = TextureWrap::Clamp;
+        s.wrapV = TextureWrap::Clamp;
     }
+    s.anisoLevel       = traits.defaultAnisoLevel;
+    s.flipGreen        = false;
     return s;
 }
 
@@ -418,7 +360,7 @@ ResolvedSprite ResolveSpriteReference(
     //       画像名で参照できるようにしておかないと、Single だけ参照の書き方が変わる。
     SpriteRect implicitSingle;
     if (sprite == nullptr
-        && meta->settings.type == TextureType::Sprite
+        && IsSpriteTexture(meta->settings.type)
         && meta->settings.spriteMode == SpriteMode::Single) {
         implicitSingle.name = util::FileSystem::PathToUtf8(
             util::FileSystem::PathFromUtf8(result.texturePath).stem());
