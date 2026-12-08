@@ -39,11 +39,11 @@ void AssetBrowserPanel::OnRegisterOperators(OperatorRegistry& registry)
                 auto data = OpData::MakeObject();
                 auto types = OpData::MakeArray();
                 auto available = OpData::MakeArray();
-                for (int index = 1; index < static_cast<int>(TypeFilter::COUNT); ++index) {
-                    const auto type = static_cast<TypeFilter>(index);
-                    available.Push(OpData(TypeFilterLabel(type)));
+                for (int index = 1; index < static_cast<int>(AssetTypeFilter::COUNT); ++index) {
+                    const auto type = static_cast<AssetTypeFilter>(index);
+                    available.Push(OpData(AssetTypeFilterLabel(type)));
                     if (IsTypeFilterActive(type)) {
-                        types.Push(OpData(TypeFilterLabel(type)));
+                        types.Push(OpData(AssetTypeFilterLabel(type)));
                     }
                 }
                 data.Set("typeFilters", std::move(types));
@@ -68,11 +68,11 @@ void AssetBrowserPanel::OnRegisterOperators(OperatorRegistry& registry)
                         return OpResult::Err("BAD_ARG", "typeFilters");
                     }
                     int index = 1;
-                    for (; index < static_cast<int>(TypeFilter::COUNT); ++index)
-                        if (label.AsString() == TypeFilterLabel(static_cast<TypeFilter>(index))) {
+                    for (; index < static_cast<int>(AssetTypeFilter::COUNT); ++index)
+                        if (label.AsString() == AssetTypeFilterLabel(static_cast<AssetTypeFilter>(index))) {
                             break;
                         }
-                    if (index == static_cast<int>(TypeFilter::COUNT)) {
+                    if (index == static_cast<int>(AssetTypeFilter::COUNT)) {
                         return OpResult::Err("BAD_ARG", "typeFilters");
                     }
                     mask |= 1u << index;
@@ -256,18 +256,22 @@ AssetBrowserPanel::AssetBrowserPanel(const std::string& rootPath, std::size_t in
 
 AssetBrowserPanel::~AssetBrowserPanel()
 {
-    // メンバーの破棄前に登録を外し、ReleaseResources が破棄済みのプレビューに触れないようにする。
-    m_resourceBinding.Unbind();
+    // サムネイルの GPU 資源の返却は m_thumbnails (AssetThumbnailService) のデストラクターが行う。
 }
 
 void AssetBrowserPanel::OnInit(EditorContext& ctx)
 {
-    m_resources = ctx.resources;
+    m_thumbnails.SetResources(ctx.resources);
     RefreshDirectory();
     if (!m_rootPath.empty() && IsAssetPipelineOwner()) {
         m_watcher.Start(m_rootPath);
-        ScanAndQueueUnimported(m_rootPath);
+        m_importQueue.ScanAndQueueUnimported(m_rootPath);
     }
+}
+
+void AssetBrowserPanel::OnShutdown()
+{
+    m_thumbnails.Shutdown();
 }
 
 void AssetBrowserPanel::OnLoadSettings(const EditorSettings& settings)
@@ -283,7 +287,7 @@ void AssetBrowserPanel::OnLoadSettings(const EditorSettings& settings)
     m_sortMode   = static_cast<SortMode>(std::clamp(state.sortMode, 0, 3));
     // All (bit 0) は「絞り込みなし」の番兵なので、ビットとしては常に落とす。
     constexpr uint32_t kValidFilterBits =
-        ((1u << static_cast<int>(TypeFilter::COUNT)) - 1u) & ~1u;
+        ((1u << static_cast<int>(AssetTypeFilter::COUNT)) - 1u) & ~1u;
     m_typeFilterMask   = state.typeFilterMask & kValidFilterBits;
     m_searchAllFolders = state.searchAllFolders;
     m_treeShowFiles    = state.treeShowFiles;
@@ -324,15 +328,14 @@ void AssetBrowserPanel::SetRootPath(const std::string& rootPath)
     m_currentPath = m_rootPath;
     m_pendingNavigate.clear();
     m_mounts.clear();
-    m_pendingImports.clear();
     // 旧プロジェクトのパスを持ち越さない。監視先が変わった時点で待機中の候補は無効。
-    m_scheduledReimports.clear();
+    m_importQueue.ForgetQueuedWork();
     if (IsAssetPipelineOwner()) {
         m_watcher.Start(m_rootPath);
     }
     RefreshDirectory();
     if (IsAssetPipelineOwner()) {
-        ScanAndQueueUnimported(m_rootPath);
+        m_importQueue.ScanAndQueueUnimported(m_rootPath);
     }
 }
 
@@ -510,7 +513,7 @@ void AssetBrowserPanel::UpdateMounts(const EditorContext& ctx)
     RefreshDirectory();
     // マウントパスは OnInit 時点ではまだ未確定なため ScanAndQueueUnimported の対象外だった。マウントが追加・変更されたタイミングで改めてスキャンする (2-5 / 3-3)。
     for (const AssetMount& mount : m_mounts) {
-        ScanAndQueueUnimported(mount.path);
+        m_importQueue.ScanAndQueueUnimported(mount.path);
     }
 }
 
@@ -526,90 +529,8 @@ void AssetBrowserPanel::RefreshDirectory()
     m_packageAssetPaths.clear();
     m_lastClickedPath.clear();
 
-    // カレントフォルダにないプレビューキャッシュを破棄して GPU リソースを解放する。フォルダ移動を繰り返すとキャッシュが無制限に増加するため、ディレクトリ更新のタイミングで不要エントリを削除する。
-    auto evictStaleEntries = [&](auto& map) {
-        std::vector<std::string> toRemove;
-        toRemove.reserve(map.size());
-        for (const auto& [k, _] : map) {
-            const bool inCurrent = util::FileSystem::IsChildPathText(
-                util::FileSystem::NormalizePathSeparators(k),
-                util::FileSystem::NormalizePathSeparators(m_currentPath));
-            if (!inCurrent) {
-                toRemove.push_back(k);
-            }
-        }
-        for (const auto& k : toRemove) {
-            auto it = map.find(k);
-            if (it == map.end()) {
-                continue;
-            }
-            if (m_resources) {
-                if constexpr (requires { it->second.thumbnailRT; }) {
-                    if (it->second.thumbnailRT.IsValid()) {
-                        m_resources->Release(it->second.thumbnailRT);
-                    }
-                    if constexpr (requires { it->second.gpu; }) {
-                        matpreview::ResetGpuData(it->second.gpu, m_resources);
-                    }
-                    if constexpr (requires { it->second.slotMaterials; }) {
-                        for (auto& slot : it->second.slotMaterials) {
-                            matpreview::ResetGpuData(slot.gpu, m_resources);
-                        }
-                    }
-                } else if constexpr (requires { it->second.mat.thumbnailRT; }) {
-                    if (it->second.mat.thumbnailRT.IsValid()) {
-                        m_resources->Release(it->second.mat.thumbnailRT);
-                    }
-                    matpreview::ResetGpuData(it->second.mat.gpu, m_resources);
-                }
-                // .ico のようにこのパネルが自前で作ったテクスチャは実体ごと解放する。
-                if constexpr (requires { it->second.ownsTexture; }) {
-                    if (it->second.ownsTexture && it->second.handle.IsValid()) {
-                        m_resources->Release(it->second.handle);
-                    }
-                }
-            }
-            map.erase(it);
-        }
-    };
-    evictStaleEntries(m_texturePreviews);
-    evictStaleEntries(m_materialPreviews);
-    evictStaleEntries(m_meshPreviews);
-    evictStaleEntries(m_instanceSetPreviews);
-    evictStaleEntries(m_prefabPreviews);
-    evictStaleEntries(m_vfxPreviews);
-    evictStaleEntries(m_curveAssetPreviews);
-    evictStaleEntries(m_terrainPreviews);
-    evictStaleEntries(m_spritePreviews);
-    evictStaleEntries(m_modelAssetPreviews);
-    evictStaleEntries(m_texDescPreviews);
-    evictStaleEntries(m_previewAccess);
-
-    // キューを空にしたら「積んである」印も落とす。印を残したまま待ち行列だけ捨てると、そのテクスチャは二度と積み直されずサムネイルが永久に出ない。素材を一括で入れた直後はファイル監視が毎フレーム RefreshDirectory を呼ぶため、3 件/フレームの読み込みが追いつく前にほぼ全部がこの状態に落ちていた (再起動するまで直らなかった原因)。
-    auto retryFailures = [](auto& cache) {
-        for (auto& item : cache) {
-            auto& preview = item.second;
-            if constexpr (requires { preview.failed; preview.retry; }) {
-                preview.failed = false;
-                preview.retry = {};
-                if constexpr (requires { preview.unsupported; }) {
-                    preview.unsupported = false;
-                }
-            }
-        }
-    };
-    retryFailures(m_texturePreviews);
-    retryFailures(m_materialPreviews);
-    retryFailures(m_meshPreviews);
-    retryFailures(m_modelAssetPreviews);
-    retryFailures(m_instanceSetPreviews);
-    retryFailures(m_prefabPreviews);
-    retryFailures(m_texDescPreviews);
-    m_texLoadQueue.clear();
-    for (auto& entry : m_texturePreviews)
-        if (!entry.second.handle.IsValid()) {
-            entry.second.queued = false;
-        }
+    // フォルダー外のプレビューを破棄して GPU リソースを解放し、失敗の記録と読み込み待ちを初期化する。
+    m_thumbnails.PruneForFolder(m_currentPath);
     const std::string currentPath = util::FileSystem::NormalizePathSeparators(m_currentPath);
     for (const auto& p : util::FileSystem::ListAll(currentPath)) {
         const std::filesystem::path fsPath = util::FileSystem::PathFromUtf8(p);
@@ -946,7 +867,7 @@ std::vector<AssetBrowserPanel::Entry> AssetBrowserPanel::GetAssetSubEntries(
     }
 
     // サブメッシュエントリを先に追加 (Unity FBX 展開: メッシュ→アニメの順)。ResourceManager 未初期化時に Load を呼ぶと GPU バッファなしでキャッシュされるため必ずガードする。
-    if (m_resources) {
+    if (m_thumbnails.Resources()) {
         // .fzasset 生成前に一度失敗した Null cache が残っていると、ファイル更新後もサブアセット展開が importer まで到達しない。
         asset::AssetManager::FlushFailed();
         auto modelHandle = asset::AssetManager::Load<asset::ModelAsset>(sourceAssetPath);

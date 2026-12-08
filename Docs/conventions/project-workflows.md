@@ -46,7 +46,7 @@
 
 `Assets/` の実ファイルと対になる `.meta` を一緒に扱い、`guid:` 参照を保つ。シーンやプレファブはディスク上の原本へ差分を当てる。Editor 起動中に Git でツリーを巻き戻さない。シェーダー変更時はエンジンとプロジェクトの全コピーを検索し、すべてに反映する。形式の定義は `Engine/Format/` と `Engine/Asset/` にある。
 
-アセットの種類は拡張子の文字列比較で判定しない。`asset::ClassifyAssetPath` (パス) または `asset::ClassifyAssetExtension` (拡張子) で `asset::AssetKind` を引く。拡張子と種別の対応は [AssetKind.hpp](../../Projects/Engine/include/Engine/Asset/Registry/AssetKind.hpp) の `ASSET_KIND_TABLE` が唯一の正本で、拡張子を足すときはこの表の 1 行だけを直す。「プレビューできる画像」のような種別より狭い・広い問いは、`IsImageSourceKind` などの種別への問い合わせ関数 (同じヘッダー) か、`Editor/Asset/Browser/AssetKindPreview.hpp` に足す。Asset Browser の Type フィルタは `AssetBrowserPanel::KindsOfTypeFilter` の種別表から作る。Inspector は `InspectorPanel_Asset.cpp` が種別を引き、`InspectorPanel_Asset<種別>.cpp` の描画関数へ振り分ける。
+アセットの種類は拡張子の文字列比較で判定しない。`asset::ClassifyAssetPath` (パス) または `asset::ClassifyAssetExtension` (拡張子) で `asset::AssetKind` を引く。拡張子と種別の対応は [AssetKind.hpp](../../Projects/Engine/include/Engine/Asset/Registry/AssetKind.hpp) の `ASSET_KIND_TABLE` が唯一の正本で、拡張子を足すときはこの表の 1 行だけを直す。「プレビューできる画像」のような種別より狭い・広い問いは、`IsImageSourceKind` などの種別への問い合わせ関数 (同じヘッダー) か、`Editor/Asset/Browser/AssetKindPreview.hpp` に足す。Asset Browser の Type フィルタは `Editor/Asset/Browser/AssetTypeFilter.hpp` の `KindsOfAssetTypeFilter` の種別表から作る。Inspector は `InspectorPanel_Asset.cpp` が種別を引き、`InspectorPanel_Asset<種別>.cpp` の描画関数へ振り分ける。Asset Browser は描画と入力だけをパネルに残し、サムネイルのキャッシュは `AssetThumbnailService`、取り込み待ちは `AssetImportQueue` (`Editor/Import/Queue/`)、種別ごとのプレビュー描画は `AssetPreview<種別>.cpp` が持つ。Avatar Mask と Import Settings の Inspector は UI セクションごとの関数 (`InspectorAvatarMask*.cpp`、`InspectorPanel_Asset{Model,Texture}ImportSections.cpp`) に分かれている。
 
 <a id="tools"></a>
 

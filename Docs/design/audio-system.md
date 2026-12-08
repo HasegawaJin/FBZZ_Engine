@@ -178,7 +178,7 @@ seed           = 7
 | [AssetBrowserPanel_Create.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Create.cpp) | Create メニューにプリセット選択付き `.synth` 生成 |
 | [AssetKind.hpp](../../Projects/Engine/include/Engine/Asset/Registry/AssetKind.hpp) | `AssetKind::Synth` の行に `.synth`、`AssetKind::Audio` の行に `.flac` (種別と拡張子の唯一の正本) |
 | [AssetBrowserPanel_Items.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel_Items.cpp) | `kExtGroups` に `AssetKind::Synth` のバッジ `SYNTH` と色 |
-| [AssetBrowserPanel.cpp](../../Projects/Editor/src/Panels/AssetBrowser/AssetBrowserPanel.cpp) | `KindsOfTypeFilter` の `TypeFilter::Audio` に `AssetKind::Synth` を追加 |
+| [AssetTypeFilter.cpp](../../Projects/Editor/src/Asset/Browser/AssetTypeFilter.cpp) | `KindsOfAssetTypeFilter` の `AssetTypeFilter::Audio` に `AssetKind::Synth` を追加 |
 | [ImGuiReflector.hpp:87](../../Projects/Editor/include/Editor/Inspector/ImGuiReflector.hpp#L87) / [:542](../../Projects/Editor/include/Editor/Inspector/ImGuiReflector.hpp#L542) | `clipPath` フィルタを `.wav,.mp3,.ogg,.flac,.synth` に**統一** (現在 2 種類ある) |
 | [ImportSettingsSchema.cpp](../../Projects/Editor/src/Import/Settings/ImportSettingsSchema.cpp) | `CategoryForExtension` で `AssetKind::Synth` を `ImportCategory::Native` へ。`AssetKind::Audio` は `Audio` へ |
 | [EditorApp_CommandPalette.cpp:43](../../Projects/Editor/src/App/EditorApp_CommandPalette.cpp#L43) | クイックオープンの拡張子一覧 |

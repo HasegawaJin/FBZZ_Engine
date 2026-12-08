@@ -328,7 +328,7 @@ struct AssetBrowserSettings {
         float        treeWidth        = 180.0f; ///< この Asset Browser パネルのフォルダーツリーの幅 [px]。
         int          viewMode         = 0; ///< 0=Grid, 1=List
         int          sortMode         = 0; ///< 0=NameAsc, 1=NameDesc, 2=Type, 3=Modified
-        /// @note 有効なタイプフィルタのビット集合 (bit N = TypeFilter N)。0 = 絞り込みなし。
+        /// @note 有効なタイプフィルタのビット集合 (bit N = AssetTypeFilter N)。0 = 絞り込みなし。
         unsigned int typeFilterMask   = 0; ///< このパネルで表示するアセット種別のビット集合。0 なら絞り込まない。
         bool         searchAllFolders = false; ///< Asset Browser の検索範囲を現在のフォルダーから全対象フォルダーへ広げるか。
         /// @note 左の階層ツリーにファイルも並べるか。
