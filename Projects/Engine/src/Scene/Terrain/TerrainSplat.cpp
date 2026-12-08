@@ -253,14 +253,4 @@ void Remap(std::uint8_t* indices, std::uint8_t* weights, const std::vector<int>&
     Canonicalize(layers, values, TERRAIN_SPLAT_SLOTS, indices, weights);
 }
 
-void FromLegacyRgba(const std::uint8_t* rgba, std::uint8_t* outIndices, std::uint8_t* outWeights)
-{
-    constexpr int layers[TERRAIN_SPLAT_SLOTS] = { 0, 1, 2, 3 };
-    float values[TERRAIN_SPLAT_SLOTS];
-    for (int i = 0; i < TERRAIN_SPLAT_SLOTS; ++i) {
-        values[i] = static_cast<float>(rgba[i]);
-    }
-    Canonicalize(layers, values, TERRAIN_SPLAT_SLOTS, outIndices, outWeights);
-}
-
 } // namespace fbzz::scene::terrain_splat

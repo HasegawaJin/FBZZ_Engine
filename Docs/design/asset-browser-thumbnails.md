@@ -12,7 +12,7 @@ Six original images were created independently with the built-in image generator
 | Scene | `.scene` | same |
 | Prefab | `.prefab` fallback; content preview wins | same |
 | Audio | `.wav`, `.mp3`, `.ogg`, `.flac`, `.synth` | same |
-| Animation | `.anim`, `.animcontroller`, `.animctrl`, `.mask`, `.sequence` | same |
+| Animation | `.anim`, `.animcontroller`, `.mask`, `.sequence` | same |
 | Shader | `.hlsl`, `.hlsli` | same |
 
 Runtime resources live in `Assets/Icons/AssetBrowser/`. The original RGBA PNGs live in `Docs/media/asset-browser-icons/Source/`. `Assets/Icons/AssetBrowser/Provenance.json` records exact generation prompts, processing and SHA-256 hashes. Raster preparation preserves alpha, fits the mark proportionally within 80% of the canvas and resamples to each runtime size. It does not introduce a vector substitute.

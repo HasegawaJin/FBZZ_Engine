@@ -30,7 +30,7 @@
 | `asset.move/rename/duplicate/extract/trash` | 本体と meta をまとめて扱う。移動は GUID を維持し、複写は再発行する。既存の出力は上書きしない。 |
 | `asset.move_batch.preview/apply` | Prefab を含む複数の GUID 付きファイルについて、移動・改名前に本体と meta の新旧パスを確認する。実行中の失敗では、移動済みファイルを逆順に戻す。 |
 | `asset.guid.inspect/repair` | Asset Maintenance と同じグループと修復規則を使う。最古の meta を保持し、生成物と import fingerprint も追従させる。 |
-| `asset.migrate.inspect/apply` | Assets 配下の旧形式の `.scene` / `.prefab` / `.vfx` を一覧し (inspect)、現行形式で書き直す (apply)。旧キーは移行時に取り除かれ、読み込み側は旧キーを読まない。設定ファイルの旧キーは `Projects/DevTools/SettingsMigrate` が移行する。 |
+| `asset.migrate.inspect/apply` | Assets 配下の旧形式の `.scene` / `.prefab` / `.vfx` / `.terrain` / `.meta` (FBX の旧 import 記録 `[cache]`) を一覧し (inspect)、現行形式で書き直す (apply)。旧拡張子 `.animctrl` は `.meta` ごと `.animcontroller` へ改名する。旧キーは移行時に取り除かれ、読み込み側は旧キーを読まない。設定ファイルの旧キーは `Projects/DevTools/SettingsMigrate` が移行する。 |
 | `asset.references.scan/status` | Find References と同じ保存済み TOML の直接参照を、根拠のフィールド・行番号付きで返す。 |
 | `asset.dependencies.scan/status` | GUID 起点の保存済み参照を双方向にたどり、間接的な影響範囲・参照切れ・根拠を返す。詳しくは [参照調査](asset-reference-visibility.md#guid-を起点にたどる-mcp-操作)。 |
 | `project.settings.inspect/configure/reset/reload/save` | プロジェクト設定を部分編集する。編集・初期化・再読込は共通 Undo に載る。 |

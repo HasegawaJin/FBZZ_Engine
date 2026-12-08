@@ -41,21 +41,9 @@ void ReadLightComponent(GameObject& go, const toml::table& goTbl)
         return;
     }
 
+    // type は整数。種類名の文字列で書かれた旧形式は MigrateSceneDocument が整数へ直す。
     LightComponent light{};
-    if (const auto* typeStr = (*lightTbl)["type"].as_string()) {
-        static constexpr std::string_view kTypeNames[] = {
-            "Directional", "Point", "Spot", "Area", "Sphere", "Tube" };
-        constexpr int kTypeCount = 6;
-        toml::table migrated = *lightTbl;
-        int index = 0;
-        for (int i = 0; i < kTypeCount; ++i) {
-            if (kTypeNames[i] == typeStr->get()) { index = i; break; }
-        }
-        migrated.insert_or_assign("type", index);
-        DeserializeReflected(migrated, light);
-    } else {
-        DeserializeReflected(*lightTbl, light);
-    }
+    DeserializeReflected(*lightTbl, light);
     go.AddComponent<LightComponent>(light);
 }
 
@@ -143,13 +131,9 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::R
 {
     if (auto* tfTbl = object["transform"].as_table()) {
         auto& t = go.transform;
-        t.position = ArrToVec3(((*tfTbl)["position"].as_array()
-                          ? (*tfTbl)["position"].as_array()
-                          : (*tfTbl)["localPosition"].as_array()));
-        t.rotation = ArrToQuat(((*tfTbl)["rotation"].as_array()
-                          ? (*tfTbl)["rotation"].as_array()
-                          : (*tfTbl)["localRotation"].as_array()));
-        t.scale     = ArrToVec3(((*tfTbl)["scale"].as_array() ? (*tfTbl)["scale"].as_array() : (*tfTbl)["localScale"].as_array()), { 1.0f, 1.0f, 1.0f });
+        t.position = ArrToVec3((*tfTbl)["position"].as_array());
+        t.rotation = ArrToQuat((*tfTbl)["rotation"].as_array());
+        t.scale    = ArrToVec3((*tfTbl)["scale"].as_array(), { 1.0f, 1.0f, 1.0f });
     }
 
     if (auto* mrTbl = object["MeshRenderer"].as_table()) {

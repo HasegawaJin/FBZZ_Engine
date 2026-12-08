@@ -7,6 +7,7 @@
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
+#include <Engine/Scene/Animation/IKTargetReferences.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
 #include "InspectorCommon.hpp"
@@ -711,6 +712,15 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     }
 
                     // Bones
+                    // 接続先を GUID の参照として設定する。EntityID と GUID の写しも同時に更新される。
+                    const auto connect = [&](bool pole, scene::EntityID target) {
+                        if (!ctx.activeScene) {
+                            return;
+                        }
+                        (void)(pole ? scene::SetIKPoleReference(*ctx.activeScene, chain, target)
+                                    : scene::SetIKTargetReference(*ctx.activeScene, chain, target));
+                    };
+
                     if (chain.type == scene::IKSolverType::TwoBone ||
                         chain.type == scene::IKSolverType::HandPlace) {
                         if (chain.boneNames.size() != 3) {
@@ -746,7 +756,9 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     }
 
                     // Targets
-                    // Target/Pole は名前文字列で保持し、Resolve ボタンで EntityID を解決する。
+                    // 接続先は GUID の参照が正本 (リネーム後も壊れない)。名前は SDK がチェーンを識別するラベルで、
+                    // 接続先の解決には使わない。Resolve は «名前が一致するオブジェクト» へ接続し直し、
+                    // 階層からのドロップは落としたオブジェクトへ接続する。
                     // 解決状態は色付きドットで即座に確認できる。
                     ImGui::SeparatorText("Targets");
                     {
@@ -755,16 +767,12 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                                              + ImGui::GetStyle().FramePadding.x * 2.0f;
                         const float dotW     = ImGui::GetFrameHeight();
 
-                        // guid を追加することでリネーム後も参照が壊れなくなる。手入力時は guid を
-                        // クリアして名前フォールバックで解決させ、ドロップ・Resolve 時は
-                        // dropped/found の instanceId を記録する。
                         auto DrawObjectField = [&](const char* label,
                                                    const char* idStr,
                                                    std::string& name,
-                                                   std::string& guid,
-                                                   scene::EntityID& eid)
+                                                   bool pole)
                         {
-                            const bool resolved = eid.IsValid();
+                            const bool resolved = (pole ? chain.poleEntity : chain.targetEntity).IsValid();
                             // 解決状態ドット (緑=OK / 赤=未解決)
                             const ImVec4 dotColor = resolved
                                 ? ImVec4(0.2f, 0.8f, 0.2f, 1.0f)
@@ -780,25 +788,21 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                             std::snprintf(buf, sizeof(buf), "%s", name.c_str());
                             if (ImGui::InputText(idStr, buf, sizeof(buf))) {
                                 name = buf;
-                                // 手入力時は GUID をクリアして名前で再解決させる
-                                guid.clear();
                             }
                             if (auto* dropped = AcceptHierarchyDrop(ctx.activeScene)) {
                                 name = dropped->name;
-                                guid = dropped->instanceId;
-                                eid  = dropped->GetID();
+                                connect(pole, dropped->GetID());
                             }
                             ImGui::SameLine();
                             if (ImGui::SmallButton(label)) {
                                 if (ctx.activeScene) {
                                     auto* found = ctx.activeScene->Find(name);
-                                    eid  = found ? found->GetID()    : scene::EntityID::INVALID;
-                                    guid = found ? found->instanceId : std::string{};
+                                    connect(pole, found ? found->GetID() : scene::EntityID::INVALID);
                                 }
                             }
                         };
 
-                        DrawObjectField("Resolve##t", "##tgt",  chain.targetName, chain.targetGuid, chain.targetEntity);
+                        DrawObjectField("Resolve##t", "##tgt",  chain.targetName, false);
                         ImGui::SameLine();
                         ImGui::TextUnformatted("Target");
 
@@ -822,7 +826,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                         if (chain.autoPole) {
                             ImGui::BeginDisabled();
                         }
-                        DrawObjectField("Resolve##p", "##pole", chain.poleName,   chain.poleGuid,   chain.poleEntity);
+                        DrawObjectField("Resolve##p", "##pole", chain.poleName,   true);
                         ImGui::SameLine();
                         ImGui::TextUnformatted("Pole");
                         if (chain.autoPole) {
@@ -866,27 +870,17 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                             std::snprintf(targetName, sizeof(targetName), "%s", chain.targetName.c_str());
                             if (property::InputText("Target", targetName, sizeof(targetName))) {
                                 chain.targetName = targetName;
-                                chain.targetGuid.clear();
-                                chain.targetEntity = scene::EntityID::INVALID;
                             }
                             if (auto* dropped = AcceptHierarchyDrop(ctx.activeScene)) {
                                 chain.targetName = dropped->name;
-                                chain.targetGuid = dropped->instanceId;
-                                chain.targetEntity = dropped->GetID();
+                                connect(false, dropped->GetID());
                             }
                             ImGui::SameLine();
                             if (ImGui::SmallButton("Resolve##solverTarget") && ctx.activeScene) {
-                                scene::GameObject* found = nullptr;
-                                if (!chain.targetGuid.empty()) {
-                                    found = ctx.activeScene->FindByGuid(chain.targetGuid);
-                                }
-                                if (!found && !chain.targetName.empty()) {
-                                    found = ctx.activeScene->Find(chain.targetName);
-                                }
-                                chain.targetEntity = found ? found->GetID() : scene::EntityID::INVALID;
+                                const scene::GameObject* found = ctx.activeScene->Find(chain.targetName);
+                                connect(false, found ? found->GetID() : scene::EntityID::INVALID);
                                 if (found) {
                                     chain.targetName = found->name;
-                                    chain.targetGuid = found->instanceId;
                                 }
                             }
                         };

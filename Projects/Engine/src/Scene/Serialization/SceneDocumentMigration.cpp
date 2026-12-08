@@ -10,6 +10,9 @@
 #include <cstdint>
 #include <iterator>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -260,6 +263,226 @@ bool HasAmbientCandidate(const toml::array& objects)
     return false;
 }
 
+/// @brief 旧 LightComponent の type が持っていた種類名。添字が現行の整数値。
+constexpr std::string_view kOldLightTypeNames[] = { "Directional", "Point", "Spot", "Area", "Sphere", "Tube" };
+
+/// @brief 旧 transform のキーと、それが指す現行のキー。
+constexpr std::pair<const char*, const char*> kOldTransformKeys[] = {
+    { "localPosition", "position" }, { "localRotation", "rotation" }, { "localScale", "scale" } };
+
+/// @brief 永続 ID を持たなかった頃のプレハブ GameObject へ、読み込みが振っていた ID の接頭辞。
+/// @note 保存済みシーンの prefabSourceId がこの値を指しているので、値を変えると既存のインスタンスとの対応が切れる。
+constexpr std::string_view kOldPrefabObjectIdPrefix = "legacy-prefab-object:";
+
+/// @brief LightComponent の type が文字列 (手書き時代の書き方) か。
+bool HasOldLightType(const toml::table& object)
+{
+    const auto* light = object["LightComponent"].as_table();
+    return light != nullptr && (*light)["type"].is_string();
+}
+
+/// @brief 種類名の文字列を整数へ直す。未知の名前は 0 (Directional)。当時の読み込みと同じ。
+bool MigrateLightComponent(toml::table& object)
+{
+    auto* light = object["LightComponent"].as_table();
+    const auto* name = light != nullptr ? (*light)["type"].as_string() : nullptr;
+    if (name == nullptr) {
+        return false;
+    }
+    std::int64_t index = 0;
+    for (std::size_t i = 0; i < std::size(kOldLightTypeNames); ++i) {
+        if (kOldLightTypeNames[i] == name->get()) {
+            index = static_cast<std::int64_t>(i);
+            break;
+        }
+    }
+    light->insert_or_assign("type", index);
+    return true;
+}
+
+/// @brief transform に旧キー (localPosition / localRotation / localScale) があるか。
+bool HasOldTransformKey(const toml::table& object)
+{
+    const auto* transform = object["transform"].as_table();
+    if (transform == nullptr) {
+        return false;
+    }
+    for (const auto& key : kOldTransformKeys) {
+        if (transform->contains(key.first)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 旧キーを現行のキーへ改名する。現行のキーが配列で既にあれば、そちらを残して旧キーだけを捨てる。
+bool MigrateTransform(toml::table& object)
+{
+    auto* transform = object["transform"].as_table();
+    if (transform == nullptr) {
+        return false;
+    }
+    bool changed = false;
+    for (const auto& key : kOldTransformKeys) {
+        if (!transform->contains(key.first)) {
+            continue;
+        }
+        if (!(*transform)[key.second].is_array()) {
+            if (const auto* legacy = (*transform)[key.first].as_array()) {
+                toml::array copy = *legacy;
+                transform->insert_or_assign(key.second, std::move(copy));
+            }
+        }
+        transform->erase(key.first);
+        changed = true;
+    }
+    return changed;
+}
+
+/// @brief IK チェーンが旧形式か。参照のキーが無い、または互換用の GUID キーが残っている。
+bool IKChainNeedsMigration(const toml::table& chain)
+{
+    return !chain.contains("targetReference") || !chain.contains("poleReference")
+        || chain.contains("targetGuid") || chain.contains("poleGuid");
+}
+
+bool HasOldIKReference(const toml::table& object)
+{
+    const auto* chains = object["IKSolverComponent"]["chains"].as_array();
+    if (chains == nullptr) {
+        return false;
+    }
+    for (const auto& node : *chains) {
+        const auto* chain = node.as_table();
+        if (chain != nullptr && IKChainNeedsMigration(*chain)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief 文書内の GameObject を «名前 → instanceId» で引く表。名前が重複するものは空の ID にする (一意でないと決められない)。
+std::unordered_map<std::string, std::string> UniqueIdsByName(const toml::array& objects)
+{
+    std::unordered_map<std::string, std::string> ids;
+    for (const auto& node : objects) {
+        const auto* object = node.as_table();
+        if (object == nullptr) {
+            continue;
+        }
+        const std::string name = (*object)["name"].value_or(std::string{ "GameObject" });
+        const std::string id = (*object)["instanceId"].value_or(std::string{});
+        const auto [entry, inserted] = ids.emplace(name, id);
+        if (!inserted) {
+            entry->second.clear();
+        }
+    }
+    return ids;
+}
+
+/// @brief ターゲット (またはポール) 1 本の参照を、現行の «GUID だけの参照» へ組み直す。
+/// @note 旧読み込みの優先順位と同じ: 参照のキー > 互換 GUID > 同じ文書内で一意な名前。決められなければ空 (未接続)。
+void MigrateIKReference(toml::table& chain, const char* referenceKey, const char* guidKey, const char* nameKey,
+                        const std::unordered_map<std::string, std::string>& idsByName)
+{
+    if (!chain.contains(referenceKey)) {
+        std::string guid = chain[guidKey].value_or(std::string{});
+        if (guid.empty()) {
+            const std::string name = chain[nameKey].value_or(std::string{});
+            const auto found = name.empty() ? idsByName.end() : idsByName.find(name);
+            if (found != idsByName.end()) {
+                guid = found->second;
+            }
+        }
+        chain.insert_or_assign(referenceKey, std::move(guid));
+    }
+    chain.erase(guidKey);
+}
+
+bool MigrateIKSolverComponent(toml::table& object, const std::unordered_map<std::string, std::string>& idsByName)
+{
+    auto* chains = object["IKSolverComponent"]["chains"].as_array();
+    if (chains == nullptr) {
+        return false;
+    }
+    bool changed = false;
+    for (auto& node : *chains) {
+        auto* chain = node.as_table();
+        if (chain == nullptr || !IKChainNeedsMigration(*chain)) {
+            continue;
+        }
+        MigrateIKReference(*chain, "targetReference", "targetGuid", "targetName", idsByName);
+        MigrateIKReference(*chain, "poleReference", "poleGuid", "poleName", idsByName);
+        changed = true;
+    }
+    return changed;
+}
+
+/// @brief プレハブに、永続 ID の無い GameObject と、親を名前でしか指さない子があるか。
+bool PrefabIdentityNeedsMigration(const toml::array& objects)
+{
+    for (const auto& node : objects) {
+        const auto* object = node.as_table();
+        if (object == nullptr) {
+            continue;
+        }
+        if ((*object)["instanceId"].value_or(std::string{}).empty()) {
+            return true;
+        }
+        if ((*object)["parentInstanceId"].value_or(std::string{}).empty()
+            && !(*object)["parent"].value_or(std::string{}).empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief プレハブの GameObject へ永続 ID を与え、名前だけで指された親を ID で指し直す。
+/// @note 名前が一意でない親は決められないので書かない (移行後も旧形式として残り、一括移行が失敗として報告する)。
+bool MigratePrefabIdentity(toml::array& objects)
+{
+    if (!PrefabIdentityNeedsMigration(objects)) {
+        return false;
+    }
+    std::unordered_set<std::string> usedIds;
+    for (const auto& node : objects) {
+        if (const auto* object = node.as_table()) {
+            if (const std::string id = (*object)["instanceId"].value_or(std::string{}); !id.empty()) {
+                usedIds.insert(id);
+            }
+        }
+    }
+    for (std::size_t index = 0; index < objects.size(); ++index) {
+        auto* object = objects[index].as_table();
+        if (object == nullptr || !(*object)["instanceId"].value_or(std::string{}).empty()) {
+            continue;
+        }
+        std::string id = std::string(kOldPrefabObjectIdPrefix) + std::to_string(index);
+        while (usedIds.contains(id)) {
+            id += "_";
+        }
+        usedIds.insert(id);
+        object->insert_or_assign("instanceId", std::move(id));
+    }
+
+    const auto idsByName = UniqueIdsByName(objects);
+    for (auto& node : objects) {
+        auto* object = node.as_table();
+        if (object == nullptr || !(*object)["parentInstanceId"].value_or(std::string{}).empty()) {
+            continue;
+        }
+        const std::string parentName = (*object)["parent"].value_or(std::string{});
+        if (parentName.empty()) {
+            continue;
+        }
+        const auto found = idsByName.find(parentName);
+        if (found != idsByName.end() && !found->second.empty()) {
+            object->insert_or_assign("parentInstanceId", found->second);
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 bool SceneDocumentNeedsMigration(const toml::table& document, SceneDocumentKind kind)
@@ -281,12 +504,15 @@ bool SceneDocumentNeedsMigration(const toml::table& document, SceneDocumentKind 
             || object->contains("WindZoneComponent") || HasRetiredFlowType(*object)) {
             return true;
         }
+        if (HasOldLightType(*object) || HasOldTransformKey(*object) || HasOldIKReference(*object)) {
+            return true;
+        }
         if (const auto* emitter = (*object)["ParticleEmitter"].as_table();
             emitter != nullptr && asset::ParticleEmitterDocumentNeedsMigration(*emitter)) {
             return true;
         }
     }
-    return false;
+    return kind == SceneDocumentKind::Prefab && PrefabIdentityNeedsMigration(*objects);
 }
 
 bool MigrateSceneDocument(toml::table& document, SceneDocumentKind kind)
@@ -297,6 +523,12 @@ bool MigrateSceneDocument(toml::table& document, SceneDocumentKind kind)
     }
     const bool hadEnvironment = document.contains("environment");
     bool changed = false;
+
+    // 永続 ID を先に確定する。IK の名前解決と親の指し直しはこの ID を使う。
+    if (kind == SceneDocumentKind::Prefab) {
+        changed |= MigratePrefabIdentity(*objects);
+    }
+    const auto idsByName = UniqueIdsByName(*objects);
 
     for (auto& node : *objects) {
         toml::table* object = GameObjectTable(node);
@@ -311,6 +543,9 @@ bool MigrateSceneDocument(toml::table& document, SceneDocumentKind kind)
         changed |= MigrateFlowFieldComponent(*object);
         changed |= MigrateWindZoneComponent(document, *object,
                                             (*object)["name"].value_or(std::string{}));
+        changed |= MigrateLightComponent(*object);
+        changed |= MigrateTransform(*object);
+        changed |= MigrateIKSolverComponent(*object, idsByName);
     }
 
     if (kind == SceneDocumentKind::Scene && !hadEnvironment) {

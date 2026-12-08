@@ -1,5 +1,5 @@
-/// @file    AnimCtrlImporter.hpp
-/// @brief   .animctrl TOML → AnimatorControllerAsset ローダー。
+/// @file    AnimatorControllerImporter.hpp
+/// @brief   .animcontroller TOML → AnimatorControllerAsset ローダー。
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 #pragma once
@@ -9,7 +9,7 @@
 
 namespace fbzz::asset {
 
-class AnimCtrlImporter final : public IAssetImporter<AnimatorControllerAsset> {
+class AnimatorControllerImporter final : public IAssetImporter<AnimatorControllerAsset> {
 public:
     [[nodiscard]] FBZZ_ENGINE_API std::unique_ptr<AnimatorControllerAsset> Import(
         const std::string&         absPath,

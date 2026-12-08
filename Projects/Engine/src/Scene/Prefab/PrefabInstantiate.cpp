@@ -13,6 +13,7 @@
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
+#include <Engine/Scene/Animation/IKTargetReferences.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
@@ -365,39 +366,17 @@ bool PreparePrefabObjects(toml::array& objects)
             return false;
         }
     }
-    std::unordered_map<std::string, std::string> idsByName;
-    std::unordered_set<std::string> ambiguousNames;
-    for (std::size_t index = 0; index < objects.size(); ++index) {
-        auto& object = *objects[index].as_table();
-        std::string id = object["instanceId"].value_or(std::string{});
-        if (id.empty()) {
-            // 旧形式に永続 ID が無い場合も、同じ配列順の更新でソース対応を失わない。
-            id = "legacy-prefab-object:" + std::to_string(index);
-            while (ids.contains(id)) {
-                id += "_";
-            }
-            ids.insert(id);
-            object.insert_or_assign("instanceId", id);
-        }
-        const std::string name = object["name"].value_or(std::string{"GameObject"});
-        if (!idsByName.emplace(name, id).second) {
-            ambiguousNames.insert(name);
-        }
-    }
+    // 永続 ID と親の ID 参照は必須。持たない旧形式のプレハブは MigrateSceneDocument (asset.migrate.apply) が補う。
     std::unordered_map<std::string, std::string> parents;
     bool hasRoot = false;
     for (auto& item : objects) {
         auto& object = *item.as_table();
         const std::string id = object["instanceId"].value_or(std::string{});
-        std::string parent = object["parentInstanceId"].value_or(std::string{});
-        const std::string parentName = object["parent"].value_or(std::string{});
-        if (parent.empty() && !parentName.empty()) {
-            const auto found = idsByName.find(parentName);
-            if (found == idsByName.end() || ambiguousNames.contains(parentName)) {
-                return false;
-            }
-            parent = found->second;
-            object.insert_or_assign("parentInstanceId", parent);
+        const std::string parent = object["parentInstanceId"].value_or(std::string{});
+        if (id.empty() || (parent.empty() && !object["parent"].value_or(std::string{}).empty())) {
+            FBZZ_LOG_ERROR("Prefab: 旧形式のプレハブです (instanceId または parentInstanceId がありません)。"
+                           "Editor の asset.migrate.apply でプロジェクトを移行してください");
+            return false;
         }
         parents.emplace(id, parent);
         if (parent.empty()) {
@@ -664,7 +643,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
             copied.insert("instanceId", newGuid);
         }
 
-        // IKSolverComponent の targetName / poleName / *Guid をリマップする。複数インスタンス化で
+        // IKSolverComponent の targetName / poleName をリマップする。複数インスタンス化で
         // 名前が変わる (KneePole_L → (1)) 際に chains の参照を更新しないと別インスタンスの Pole を
         // 解決し膝が逆に折れるため。プレファブ内部の参照だけ更新し外部参照はそのまま残す。
         if (auto* ikTable = copied["IKSolverComponent"].as_table()) {
@@ -686,8 +665,6 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
                     };
                     remap("targetName", nameMap);
                     remap("poleName", nameMap);
-                    remap("targetGuid", guidMap);
-                    remap("poleGuid", guidMap);
                 }
             }
         }
@@ -776,27 +753,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
         if (ik == nullptr) {
             continue;
         }
-        for (auto& chain : ik->chains) {
-            if (!chain.targetGuid.empty()) {
-                if (auto* found = scene.FindByGuid(chain.targetGuid)) {
-                    chain.targetEntity = found->GetID();
-                }
-            } else if (!chain.targetName.empty()) {
-                if (auto* found = scene.Find(chain.targetName)) {
-                    chain.targetEntity = found->GetID();
-                }
-            }
-
-            if (!chain.poleGuid.empty()) {
-                if (auto* found = scene.FindByGuid(chain.poleGuid)) {
-                    chain.poleEntity = found->GetID();
-                }
-            } else if (!chain.poleName.empty()) {
-                if (auto* found = scene.Find(chain.poleName)) {
-                    chain.poleEntity = found->GetID();
-                }
-            }
-        }
+        ResolveIKTargetReferences(scene, *ik);
     }
 
     if (auto* objects = doc["gameobjects"].as_array()) {

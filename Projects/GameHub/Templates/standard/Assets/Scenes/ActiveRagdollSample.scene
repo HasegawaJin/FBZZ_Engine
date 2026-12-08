@@ -26,7 +26,7 @@ name = 'Sun'
 instanceId = '1f911773-216f-4708-86fd-cce39366d0b2'
 [gameobjects.LightComponent]
 enabled = true
-type = 'Directional'
+type = 0
 intensity = 2.0
 castShadows = true
 color = [1.0, 0.94, 0.82]

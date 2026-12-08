@@ -389,6 +389,7 @@ fbzz_add_test_suite(EngineAuto
         Engine/Auto/Rendering/Pipeline/RenderModeSettingsTests.cpp
         Engine/Auto/Rendering/Diagnostics/DebugDrawBatchTests.cpp
         Engine/Auto/Scene/Serialization/SceneSerializerTests.cpp
+        Engine/Auto/Scene/Serialization/ProjectDocumentMigrationTests.cpp
         Engine/Auto/Rendering/Terrain/TerrainSplatTests.cpp
         Engine/Auto/Rendering/Terrain/TerrainPatchLodTests.cpp
         Engine/Auto/Rendering/Terrain/TerrainRenderResourceTests.cpp

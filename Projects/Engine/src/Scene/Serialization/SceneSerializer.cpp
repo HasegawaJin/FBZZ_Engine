@@ -842,7 +842,7 @@ void RestoreComponentLinks(Scene& scene, const toml::array& objects, const GuidI
     // IK の参照先には他のコンポーネントも使えるので、全員の参照を結んだ後で初期化する。
     for (GameObject& go : scene.GameObjects())
         if (IKSolverComponent* solver = go.GetComponent<IKSolverComponent>()) {
-            InitializeIKTargetReferences(scene, *solver);
+            ResolveIKTargetReferences(scene, *solver);
         }
 
     // nodeEntities は Animator が nodeIndex から再構築するため、ここではボーンの所有先だけを復元する。
@@ -1147,13 +1147,9 @@ bool SceneSerializer::AppendObjects(
 
         if (auto* tfTbl = (*goTbl)["transform"].as_table()) {
             auto& t = go.transform;
-            t.position = ArrToVec3(((*tfTbl)["position"].as_array()
-                              ? (*tfTbl)["position"].as_array()
-                              : (*tfTbl)["localPosition"].as_array()));
-            t.rotation = ArrToQuat(((*tfTbl)["rotation"].as_array()
-                              ? (*tfTbl)["rotation"].as_array()
-                              : (*tfTbl)["localRotation"].as_array()));
-            t.scale     = ArrToVec3(((*tfTbl)["scale"].as_array() ? (*tfTbl)["scale"].as_array() : (*tfTbl)["localScale"].as_array()), { 1.0f, 1.0f, 1.0f });
+            t.position = ArrToVec3((*tfTbl)["position"].as_array());
+            t.rotation = ArrToQuat((*tfTbl)["rotation"].as_array());
+            t.scale    = ArrToVec3((*tfTbl)["scale"].as_array(), { 1.0f, 1.0f, 1.0f });
         }
 
         if (auto* mrTbl = (*goTbl)["MeshRenderer"].as_table()) {
@@ -1264,7 +1260,7 @@ bool SceneSerializer::AppendObjects(
         GameObject* go = guid.empty() ? nullptr : guids.Find(guid);
         IKSolverComponent* solver = go ? go->GetComponent<IKSolverComponent>() : nullptr;
         if (solver) {
-            InitializeIKTargetReferences(scene, *solver);
+            ResolveIKTargetReferences(scene, *solver);
         }
     }
 

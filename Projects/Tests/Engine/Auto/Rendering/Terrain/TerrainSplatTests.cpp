@@ -11,6 +11,8 @@
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
+#include <Engine/Scene/Terrain/TerrainDocumentMigration.hpp>
+#include <toml++/toml.hpp>
 #include <Engine/Asset/Terrain/TerrainSplat.hpp>
 #include <Engine/Scene/Terrain/TerrainSurfaceQuery.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -40,6 +42,7 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -50,6 +53,20 @@ using Slots = std::array<std::uint8_t, scene::TERRAIN_SPLAT_SLOTS>;
 
 /// @brief 8 bit 量子化 1 段ぶん。再正規化を経た重みの比較に使う。
 constexpr float kSplatStep = 1.0f / 255.0f;
+
+/// @brief 旧形式の .terrain の本文を、移行ツールと同じ経路 (MigrateTerrainDocument) で現行形式へ直した本文にする。
+/// @return 解析に失敗したら空。
+std::string MigratedTerrainText(const std::string& legacy)
+{
+    toml::parse_result parsed = toml::parse(legacy);
+    if (!parsed) {
+        return {};
+    }
+    (void)scene::MigrateTerrainDocument(parsed.table());
+    std::ostringstream out;
+    out << parsed.table();
+    return out.str();
+}
 
 /// @brief 正準形の 4 条件をすべて満たすか。
 ::testing::AssertionResult IsCanonical(const std::uint8_t* indices, const std::uint8_t* weights)
@@ -242,14 +259,32 @@ TEST_F(TerrainSplatTest, CanonicalizeIsIdempotentOnCanonicalInput)
     EXPECT_EQ(w, wOnce);
 }
 
-/// @brief From legacy RGBA keeps every channel weight.
-TEST_F(TerrainSplatTest, FromLegacyRgbaKeepsEveryChannelWeight)
+/// @brief Terrain 文書の移行は RGBA 4 層の全チャンネルの重みを保つ。
+TEST_F(TerrainSplatTest, MigrateTerrainDocumentKeepsEveryChannelWeight)
 {
     const std::uint8_t rgba[] = { 100, 50, 105, 0 };
+    toml::parse_result parsed = toml::parse(
+        "[terrain]\ncolumns = 1\nrows = 1\nsplatData = [100, 50, 105, 0]\n");
+    ASSERT_TRUE(parsed.succeeded());
+    ASSERT_TRUE(scene::TerrainDocumentNeedsMigration(parsed.table()));
+
+    ASSERT_TRUE(scene::MigrateTerrainDocument(parsed.table()));
+
+    EXPECT_FALSE(scene::TerrainDocumentNeedsMigration(parsed.table()));
+    EXPECT_FALSE(scene::MigrateTerrainDocument(parsed.table())) << "移行は冪等";
+    EXPECT_EQ(parsed.table()["terrain_asset"]["format_version"].value_or(int64_t{ 0 }),
+              scene::kTerrainDocumentVersion);
+    const auto* indices = parsed.table()["terrain"]["splatIndices"].as_array();
+    const auto* weights = parsed.table()["terrain"]["splatWeights"].as_array();
+    ASSERT_NE(indices, nullptr);
+    ASSERT_NE(weights, nullptr);
+    ASSERT_EQ(indices->size(), static_cast<size_t>(scene::TERRAIN_SPLAT_SLOTS));
+    ASSERT_EQ(weights->size(), static_cast<size_t>(scene::TERRAIN_SPLAT_SLOTS));
     Slots idx{}, w{};
-
-    scene::terrain_splat::FromLegacyRgba(rgba, idx.data(), w.data());
-
+    for (size_t i = 0; i < idx.size(); ++i) {
+        idx[i] = static_cast<std::uint8_t>((*indices)[i].value_or(int64_t{ 0 }));
+        w[i] = static_cast<std::uint8_t>((*weights)[i].value_or(int64_t{ 0 }));
+    }
     EXPECT_TRUE(IsCanonical(idx.data(), w.data()));
     for (int channel = 0; channel < 4; ++channel)
         EXPECT_FLOAT_EQ(scene::terrain_splat::WeightOf(idx.data(), w.data(), channel), rgba[channel] / 255.0f);
@@ -415,16 +450,21 @@ TEST_F(TerrainAssetSerializerTest, V2RoundTripPreservesLayersSplatAndHoles)
 }
 
 /// @brief V 1 file migrates RGBA splat without changing weights.
+/// @note 読み込み側は splatData を読まない。移行ツールと同じ MigrateTerrainDocument を通した本文を読む。
 TEST_F(TerrainAssetSerializerTest, V1FileMigratesRgbaSplatWithoutChangingWeights)
 {
     ASSERT_TRUE(m_temp.IsValid());
     const std::string path = m_temp.File("legacy.terrain").string();
-    ASSERT_TRUE(util::file_io::WriteText(path,
+    const std::string legacy =
         "[terrain_asset]\nformat_version = 1\n\n"
         "[terrain]\ncolumns = 2\nrows = 2\ncellSize = 1.0\nmaxHeight = 10.0\nchunkSize = 32\n"
         "layerMaterials = [\"Terrain/G\", \"Terrain/S\", \"Terrain/R\", \"\"]\n"
         "heightData = [0.0, 0.5, -0.5, 1.0]\n"
-        "splatData = [255, 0, 0, 0,  0, 128, 127, 0,  10, 10, 0, 0,  51, 51, 51, 102]\n"));
+        "splatData = [255, 0, 0, 0,  0, 128, 127, 0,  10, 10, 0, 0,  51, 51, 51, 102]\n";
+    const std::string migrated = MigratedTerrainText(legacy);
+    ASSERT_FALSE(migrated.empty());
+    EXPECT_EQ(migrated.find("splatData"), std::string::npos);
+    ASSERT_TRUE(util::file_io::WriteText(path, migrated));
     scene::TerrainComponent loaded;
 
     ASSERT_TRUE(scene::TerrainAssetSerializer::Load(path, loaded));

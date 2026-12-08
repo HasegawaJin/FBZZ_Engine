@@ -13,6 +13,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
+#include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
@@ -938,12 +939,18 @@ TEST_F(PrefabSaveTest, AutomaticPropagationKeepsLocallyReparentedChildren)
     EXPECT_EQ(parentA->GetChildCount(), 0);
 }
 
-/// @brief Legacy name parents receive stable source IDs and keep their hierarchy.
-TEST_F(PrefabSaveTest, LegacyNameParentsReceiveStableSourceIdsAndKeepTheirHierarchy)
+/// @brief 旧形式の名前親は、移行後に安定した元 ID を受け取り階層を保つ。
+TEST_F(PrefabSaveTest, MigratedNameParentsReceiveStableSourceIdsAndKeepTheirHierarchy)
 {
-    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8(),
+    toml::parse_result parsed = toml::parse(
         "[[gameobjects]]\nname='Root'\nparent=''\n"
-        "[[gameobjects]]\nname='Child'\nparent='Root'\n"));
+        "[[gameobjects]]\nname='Child'\nparent='Root'\n");
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    toml::table& legacy = parsed.table();
+    ASSERT_TRUE(scene::MigrateSceneDocument(legacy, scene::SceneDocumentKind::Prefab));
+    std::ostringstream migrated;
+    migrated << legacy;
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8(), migrated.str()));
     scene::Scene scene;
     std::vector<scene::EntityID> roots;
 
@@ -961,27 +968,67 @@ TEST_F(PrefabSaveTest, LegacyNameParentsReceiveStableSourceIdsAndKeepTheirHierar
     EXPECT_EQ(scene.FindByGuid(childGuid)->GetParent(), scene.GetGameObject(roots.front()));
 }
 
-/// @brief Legacy name cycles and ambiguous parents do not change the scene.
-TEST_F(PrefabSaveTest, LegacyNameCyclesAndAmbiguousParentsDoNotChangeTheScene)
+/// @brief 旧形式のプレハブ文書を MigrateSceneDocument (Prefab) に通した結果。
+static toml::table MigratePrefabText(const char* legacyText)
 {
+    toml::parse_result parsed = toml::parse(legacyText);
+    EXPECT_TRUE(static_cast<bool>(parsed));
+    toml::table document = std::move(parsed).table();
+    EXPECT_TRUE(scene::MigrateSceneDocument(document, scene::SceneDocumentKind::Prefab));
+    return document;
+}
+
+/// @brief 移行で ID が揃った後でも、名前の親が循環するプレハブは Revert に失敗しシーンを変えない。
+TEST_F(PrefabSaveTest, MigratedNameParentCycleIsRejectedAndDoesNotChangeTheScene)
+{
+    toml::table document = MigratePrefabText(
+        "[[gameobjects]]\nname='Root'\n"
+        "[[gameobjects]]\nname='A'\nparent='B'\n"
+        "[[gameobjects]]\nname='B'\nparent='A'\n");
+    const auto* objects = document["gameobjects"].as_array();
+    ASSERT_NE(objects, nullptr);
+    // 失敗の理由が «ID なし» ではなく循環であることを保証する: 全員が ID と親の ID を持っている。
+    for (size_t i = 1; i < objects->size(); ++i) {
+        const auto& object = *(*objects)[i].as_table();
+        EXPECT_FALSE(object["instanceId"].value_or(std::string{}).empty());
+        EXPECT_FALSE(object["parentInstanceId"].value_or(std::string{}).empty());
+    }
+    std::ostringstream migrated;
+    migrated << document;
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8("Cycle.prefab"), migrated.str()));
     scene::Scene scene;
     auto& existing = scene.CreateGameObject("Existing");
     existing.prefabAssetPath = PrefabPathUtf8("Cycle.prefab");
     const auto id = existing.GetID();
-    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8("Cycle.prefab"),
-        "[[gameobjects]]\nname='Root'\n"
-        "[[gameobjects]]\nname='A'\nparent='B'\n"
-        "[[gameobjects]]\nname='B'\nparent='A'\n"));
     std::vector<scene::EntityID> roots;
 
     EXPECT_FALSE(PrefabSerializer::Revert(scene, id, roots, ProjectRoot().generic_string()));
     EXPECT_EQ(scene.GetGameObject(id), &existing);
+    EXPECT_EQ(scene.GameObjectCount(), 1u);
+}
 
+/// @brief 名前が重複する親は移行でも決められず (parentInstanceId を作らない)、読み込みも拒否してシーンを変えない。
+TEST_F(PrefabSaveTest, AmbiguousNameParentIsNotInventedByMigrationAndIsRejected)
+{
+    toml::table document = MigratePrefabText(
+        "[[gameobjects]]\nname='Parent'\n"
+        "[[gameobjects]]\nname='Parent'\n"
+        "[[gameobjects]]\nname='Child'\nparent='Parent'\n");
+    const auto* objects = document["gameobjects"].as_array();
+    ASSERT_NE(objects, nullptr);
+    ASSERT_EQ(objects->size(), 3u);
+    const auto& child = *(*objects)[2].as_table();
+    EXPECT_FALSE(child["instanceId"].value_or(std::string{}).empty());
+    EXPECT_TRUE(child["parentInstanceId"].value_or(std::string{}).empty());
+    std::ostringstream migrated;
+    migrated << document;
+    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8("Ambiguous.prefab"), migrated.str()));
+    scene::Scene scene;
+    auto& existing = scene.CreateGameObject("Existing");
     existing.prefabAssetPath = PrefabPathUtf8("Ambiguous.prefab");
-    ASSERT_TRUE(util::file_io::WriteText(PrefabPathUtf8("Ambiguous.prefab"),
-        "[[gameobjects]]\nname='Parent'\n"
-        "[[gameobjects]]\nname='Parent'\n"
-        "[[gameobjects]]\nname='Child'\nparent='Parent'\n"));
+    const auto id = existing.GetID();
+    std::vector<scene::EntityID> roots;
+
     EXPECT_FALSE(PrefabSerializer::Revert(scene, id, roots, ProjectRoot().generic_string()));
     EXPECT_EQ(scene.GetGameObject(id), &existing);
     EXPECT_EQ(scene.GameObjectCount(), 1u);

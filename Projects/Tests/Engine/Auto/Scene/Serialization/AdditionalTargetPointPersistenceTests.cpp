@@ -93,8 +93,6 @@ protected:
         scene::IKChain chain{};
         chain.targetReference = {second.instanceId, second.GetID(), generation};
         chain.poleReference = {first.instanceId, first.GetID(), generation};
-        chain.targetReferenceMigrationPending = false;
-        chain.poleReferenceMigrationPending = false;
         chain.targetGuid = second.instanceId;
         chain.poleGuid = first.instanceId;
         chain.targetEntity = second.GetID();
@@ -185,26 +183,22 @@ TEST_F(AdditionalTargetPointPersistenceTest, PointObjectRouteAndTypedReferencesR
     EXPECT_EQ(ik->chains[0].poleReference.guid, saved.firstGuid);
     EXPECT_EQ(ik->chains[0].poleReference.id, first->GetID());
     EXPECT_EQ(ik->chains[0].targetName, "IK Target Label");
-    EXPECT_FALSE(ik->chains[0].targetReferenceMigrationPending);
-    EXPECT_FALSE(ik->chains[0].poleReferenceMigrationPending);
 }
 
-/// @brief Canonical null does not revive legacy aliases.
-TEST_F(AdditionalTargetPointPersistenceTest, CanonicalNullDoesNotReviveLegacyAliases)
+/// @brief Canonical null does not revive alias fields or names.
+TEST_F(AdditionalTargetPointPersistenceTest, CanonicalNullDoesNotReviveAliasFieldsOrNames)
 {
     scene::Scene source;
-    scene::GameObject& target = source.CreateGameObject("LegacyTarget");
+    scene::GameObject& target = source.CreateGameObject("AliasTarget");
     scene::GameObject& owner = source.CreateGameObject("IKOwner");
     scene::IKSolverComponent solver{};
     scene::IKChain canonicalNull{};
-    canonicalNull.targetReferenceMigrationPending = false;
     canonicalNull.targetGuid = target.instanceId;
     canonicalNull.targetEntity = target.GetID();
     canonicalNull.targetName = "Stale Alias";
-    scene::IKChain legacyNameOnly{};
-    legacyNameOnly.targetReferenceMigrationPending = true;
-    legacyNameOnly.targetName = target.name;
-    solver.chains = {canonicalNull, legacyNameOnly};
+    scene::IKChain nameOnly{};
+    nameOnly.targetName = target.name;
+    solver.chains = {canonicalNull, nameOnly};
     owner.AddComponent<scene::IKSolverComponent>(std::move(solver));
 
     const std::string text = scene::SceneSerializer::SaveToText(source);
@@ -212,19 +206,15 @@ TEST_F(AdditionalTargetPointPersistenceTest, CanonicalNullDoesNotReviveLegacyAli
     std::unique_ptr<scene::Scene> restored = scene::SceneSerializer::LoadDataFromText(text, "");
     ASSERT_NE(restored, nullptr);
     scene::GameObject* loadedOwner = restored->Find("IKOwner");
-    scene::GameObject* loadedTarget = restored->Find("LegacyTarget");
     ASSERT_NE(loadedOwner, nullptr);
-    ASSERT_NE(loadedTarget, nullptr);
     const auto* loaded = loadedOwner->GetComponent<scene::IKSolverComponent>();
     ASSERT_NE(loaded, nullptr);
     ASSERT_EQ(loaded->chains.size(), 2u);
-    EXPECT_TRUE(loaded->chains[0].targetReference.guid.empty());
-    EXPECT_FALSE(loaded->chains[0].targetEntity.IsValid());
-    EXPECT_FALSE(loaded->chains[0].targetReferenceMigrationPending);
-    EXPECT_EQ(loaded->chains[0].targetName, "");
-    EXPECT_EQ(loaded->chains[1].targetReference.guid, loadedTarget->instanceId);
-    EXPECT_EQ(loaded->chains[1].targetEntity, loadedTarget->GetID());
-    EXPECT_FALSE(loaded->chains[1].targetReferenceMigrationPending);
+    for (const auto& chain : loaded->chains) {
+        EXPECT_TRUE(chain.targetReference.guid.empty());
+        EXPECT_FALSE(chain.targetEntity.IsValid());
+        EXPECT_EQ(chain.targetName, "") << "接続先が無いチェーンのラベルは保存しない";
+    }
 }
 
 /// @brief Append loads and resolves point object route.

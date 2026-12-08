@@ -33,7 +33,6 @@ enum class AssetKind : std::uint8_t {
     MeshInstances,    ///< メッシュインスタンス集合 (.meshinstances)。
     Animation,        ///< アニメーションクリップ (.anim)。
     AnimatorController, ///< アニメーターコントローラー (.animcontroller)。
-    LegacyAnimatorController, ///< 旧形式のコントローラー (.animctrl)。
     AvatarMask,       ///< アバターマスク (.mask)。
     AvatarMaskPreset, ///< アバターマスクのプリセット (.maskpreset)。
     Sequence,         ///< シーケンス (.sequence)。
@@ -77,7 +76,7 @@ struct AssetKindEntry {
 
 /// @brief 種別と拡張子の正本表。拡張子の追加・変更はここだけで行う。
 /// @note 1 つの拡張子は 1 種別にだけ現れる (テストで検査する)。
-inline constexpr std::array<AssetKindEntry, 49> ASSET_KIND_TABLE{{
+inline constexpr std::array<AssetKindEntry, 48> ASSET_KIND_TABLE{{
     { AssetKind::Texture,                  "Texture",                  { ".png", ".jpg", ".jpeg", ".bmp", ".tga" } },
     { AssetKind::CompressedTexture,        "CompressedTexture",        { ".dds" } },
     { AssetKind::HdrTexture,               "HdrTexture",               { ".hdr", ".exr" } },
@@ -95,7 +94,6 @@ inline constexpr std::array<AssetKindEntry, 49> ASSET_KIND_TABLE{{
     { AssetKind::MeshInstances,            "MeshInstances",            { ".meshinstances" } },
     { AssetKind::Animation,                "Animation",                { ".anim" } },
     { AssetKind::AnimatorController,       "AnimatorController",       { ".animcontroller" } },
-    { AssetKind::LegacyAnimatorController, "LegacyAnimatorController", { ".animctrl" } },
     { AssetKind::AvatarMask,               "AvatarMask",               { ".mask" } },
     { AssetKind::AvatarMaskPreset,         "AvatarMaskPreset",         { ".maskpreset" } },
     { AssetKind::Sequence,                 "Sequence",                 { ".sequence" } },

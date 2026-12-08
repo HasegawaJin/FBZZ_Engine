@@ -33,7 +33,6 @@ ImportCategory CategoryForExtension(std::string_view lowerExt)
     case asset::AssetKind::Prefab:
     case asset::AssetKind::Animation:
     case asset::AssetKind::AnimatorController:
-    case asset::AssetKind::LegacyAnimatorController:
     case asset::AssetKind::AvatarMask:
     case asset::AssetKind::Terrain:
     case asset::AssetKind::DataAsset:

@@ -139,7 +139,6 @@ constexpr ExtGroup kExtGroups[] = {
     // Animation (時間軸を持つもの)
     { asset::AssetKind::Animation, kFamAnim, "ANIM" },
     { asset::AssetKind::AnimatorController, kFamAnim, "ANIM CTRL" },
-    { asset::AssetKind::LegacyAnimatorController, kFamAnim, "CTRL" },
     { asset::AssetKind::AvatarMask, kFamAnim, "MASK" },
     { asset::AssetKind::Sequence, kFamAnim, "SEQ" },
 

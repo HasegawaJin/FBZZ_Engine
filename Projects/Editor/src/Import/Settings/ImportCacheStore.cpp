@@ -81,11 +81,6 @@ std::string EnsureImportCacheLoaded()
         const int64_t rawSize = (*entry)["size"].value_or(int64_t{0});
         loaded.size  = rawSize > 0 ? static_cast<uint64_t>(rawSize) : 0;
         loaded.mtime = (*entry)["mtime"].value_or(int64_t{0});
-        // 旧形式は原本の «中身» ではなくパスと更新時刻から作られていた。値としては
-        // 使えないので、移行判定用の別枠で持つ。
-        if (loaded.contentHash.empty()) {
-            loaded.legacyStamp = (*entry)["source"].value_or(std::string{});
-        }
         if (loaded.Empty()) {
             continue;
         }

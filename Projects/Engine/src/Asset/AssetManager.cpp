@@ -16,7 +16,7 @@
 #include <Engine/Asset/AssetDatabase.hpp>
 #include "AssetManagerState.hpp"
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
-#include <Engine/Asset/Animation/Controllers/AnimCtrlImporter.hpp>
+#include <Engine/Asset/Animation/Controllers/AnimatorControllerImporter.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceAsset.hpp>
 #include <Engine/Asset/Animation/Sequences/SequenceImporter.hpp>
 #include <Engine/Asset/Storage/BinaryReader.hpp>

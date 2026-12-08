@@ -1,5 +1,5 @@
 /// @file    IKTargetReferenceTests.cpp
-/// @brief   IK 永続参照の移行・欠損保持・Scene 寿命と複製契約を検証する。
+/// @brief   IK 永続参照の解決・欠損保持・Scene 寿命と複製契約を検証する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-08
 #include <TestKit/TestKit.hpp>
@@ -67,68 +67,49 @@ TEST_F(IKTargetReferenceTest, InvalidExplicitSetLeavesExistingConnectionUntouche
     EXPECT_EQ(chain.targetEntity, target.GetID());
 }
 
-/// @brief Missing legacy GUID never falls back to matching name or entity.
-TEST_F(IKTargetReferenceTest, MissingLegacyGuidNeverFallsBackToMatchingNameOrEntity)
+/// @brief Names and cached entities never connect a chain that has no reference.
+/// @note 名前から GUID を引くのは旧形式の文書の移行 (MigrateSceneDocument) だけ。実行時の解決は GUID の参照だけを見る。
+TEST_F(IKTargetReferenceTest, NamesAndCachedEntitiesNeverConnectAChainWithoutAReference)
 {
     auto& decoy = m_scene.CreateGameObject("Grip");
     scene::IKSolverComponent solver;
     auto& chain = solver.chains.emplace_back();
-    chain.targetGuid = "missing-target-guid";
     chain.targetName = decoy.name;
     chain.targetEntity = decoy.GetID();
-    chain.poleGuid = "missing-pole-guid";
     chain.poleName = decoy.name;
     chain.poleEntity = decoy.GetID();
-    scene::InitializeIKTargetReferences(m_scene, solver);
+    scene::ResolveIKTargetReferences(m_scene, solver);
+    EXPECT_TRUE(chain.targetReference.guid.empty());
+    EXPECT_TRUE(chain.poleReference.guid.empty());
+    EXPECT_FALSE(chain.targetEntity.IsValid());
+    EXPECT_FALSE(chain.poleEntity.IsValid());
+}
+
+/// @brief A missing GUID is kept and never falls back to a matching name.
+TEST_F(IKTargetReferenceTest, MissingGuidIsKeptAndNeverFallsBackToAMatchingName)
+{
+    auto& decoy = m_scene.CreateGameObject("Grip");
+    scene::IKSolverComponent solver;
+    auto& chain = solver.chains.emplace_back();
+    chain.targetReference.guid = "missing-target-guid";
+    chain.targetName = decoy.name;
+    chain.poleReference.guid = "missing-pole-guid";
+    chain.poleName = decoy.name;
+    scene::ResolveIKTargetReferences(m_scene, solver);
     EXPECT_EQ(chain.targetReference.guid, "missing-target-guid");
     EXPECT_EQ(chain.poleReference.guid, "missing-pole-guid");
     EXPECT_FALSE(chain.targetEntity.IsValid());
     EXPECT_FALSE(chain.poleEntity.IsValid());
-    EXPECT_FALSE(chain.targetReferenceMigrationPending);
-    EXPECT_FALSE(chain.poleReferenceMigrationPending);
 }
 
-/// @brief Ambiguous legacy name does not connect after one candidate is removed.
-TEST_F(IKTargetReferenceTest, AmbiguousLegacyNameDoesNotConnectAfterOneCandidateIsRemoved)
-{
-    auto& first = m_scene.CreateGameObject("Grip");
-    const auto firstId = first.GetID();
-    m_scene.CreateGameObject("Grip");
-    scene::IKSolverComponent solver;
-    auto& chain = solver.chains.emplace_back();
-    chain.targetName = "Grip";
-    scene::InitializeIKTargetReferences(m_scene, solver);
-    EXPECT_TRUE(chain.targetReference.guid.empty());
-    EXPECT_FALSE(chain.targetEntity.IsValid());
-    ASSERT_TRUE(m_scene.DestroyGameObject(firstId));
-    scene::ResolveIKTargetReferences(m_scene, solver);
-    EXPECT_TRUE(chain.targetReference.guid.empty());
-    EXPECT_FALSE(chain.targetEntity.IsValid());
-}
-
-/// @brief Absent legacy name does not connect when an object appears later.
-TEST_F(IKTargetReferenceTest, AbsentLegacyNameDoesNotConnectWhenAnObjectAppearsLater)
-{
-    scene::IKSolverComponent solver;
-    auto& chain = solver.chains.emplace_back();
-    chain.targetName = "Grip";
-    scene::InitializeIKTargetReferences(m_scene, solver);
-    m_scene.CreateGameObject("Grip");
-    scene::ResolveIKTargetReferences(m_scene, solver);
-    EXPECT_TRUE(chain.targetReference.guid.empty());
-    EXPECT_FALSE(chain.targetEntity.IsValid());
-}
-
-/// @brief Unique legacy name migrates once and survives target rename.
-TEST_F(IKTargetReferenceTest, UniqueLegacyNameMigratesOnceAndSurvivesTargetRename)
+/// @brief The reference survives a target rename and a new object with the old name.
+TEST_F(IKTargetReferenceTest, ReferenceSurvivesTargetRenameAndANewObjectWithTheOldName)
 {
     auto& target = m_scene.CreateGameObject("Grip");
     scene::IKSolverComponent solver;
     auto& chain = solver.chains.emplace_back();
     chain.targetName = target.name;
-    scene::InitializeIKTargetReferences(m_scene, solver);
-    EXPECT_EQ(chain.targetReference.guid, target.instanceId);
-    EXPECT_EQ(chain.targetEntity, target.GetID());
+    ASSERT_TRUE(scene::SetIKTargetReference(m_scene, chain, target.GetID()));
     target.name = "Renamed";
     m_scene.CreateGameObject("Grip");
     scene::ResolveIKTargetReferences(m_scene, solver);
@@ -136,8 +117,8 @@ TEST_F(IKTargetReferenceTest, UniqueLegacyNameMigratesOnceAndSurvivesTargetRenam
     EXPECT_EQ(chain.targetName, "Grip");
 }
 
-/// @brief Explicit clear cannot resurrect from legacy fields.
-TEST_F(IKTargetReferenceTest, ExplicitClearCannotResurrectFromLegacyFields)
+/// @brief Explicit clear cannot resurrect from alias fields.
+TEST_F(IKTargetReferenceTest, ExplicitClearCannotResurrectFromAliasFields)
 {
     auto& target = m_scene.CreateGameObject("Grip");
     scene::IKSolverComponent solver;
@@ -210,10 +191,8 @@ TEST_F(IKTargetReferenceTest, CanonicalNullAndMissingGuidSurviveSceneSaveLoadDes
     scene::ClearIKTargetReference(cleared);
     auto& missing = solver.chains.emplace_back();
     missing.targetReference.guid = "missing-target-guid";
-    missing.targetReferenceMigrationPending = false;
     missing.targetName = decoy.name;
     missing.poleReference.guid = "missing-pole-guid";
-    missing.poleReferenceMigrationPending = false;
     missing.poleName = decoy.name;
     scene::ResolveIKTargetReferences(m_scene, solver);
     const std::string ownerGuid = owner.instanceId;
@@ -244,7 +223,6 @@ TEST_F(IKTargetReferenceTest, CloneForestRemapsInternalGuidAndPreservesMissingEx
     chain.targetName = "Hand";
     ASSERT_TRUE(scene::SetIKTargetReference(m_scene, chain, sourceTarget.GetID()));
     chain.poleReference.guid = "missing-external-pole-guid";
-    chain.poleReferenceMigrationPending = false;
     scene::ResolveIKTargetReferences(m_scene, solver);
 
     scene::Scene destination;

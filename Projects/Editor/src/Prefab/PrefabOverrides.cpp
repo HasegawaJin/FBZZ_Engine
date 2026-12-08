@@ -171,8 +171,8 @@ void NormalizeReferenceNames(toml::table& object,
         if (auto* chains = (*ik)["chains"].as_array())
             for (auto& item : *chains)
                 if (auto* chain = item.as_table()) {
-                    normalize(*chain, "targetGuid", "targetName");
-                    normalize(*chain, "poleGuid", "poleName");
+                    normalize(*chain, "targetReference", "targetName");
+                    normalize(*chain, "poleReference", "poleName");
                 }
     if (auto* bone = object["BoneComponent"].as_table()) {
         normalize(*bone, "skinnedMeshOwnerGuid", "skinnedMeshOwner");

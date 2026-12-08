@@ -442,31 +442,6 @@ public:
             Conflict(Path(name));
         }
     }
-    void LegacyIK(const std::string& name, const scene::ObjectReference& reference, EntityID legacy,
-        const std::string& guid, const std::string& objectName, bool migrationPending) {
-        Guid(name, reference.guid);
-        if (!reference.guid.empty() || !migrationPending) {
-            return;
-        }
-        Guid(name, guid);
-        if (!guid.empty()) {
-            return;
-        }
-        Entity(name, legacy);
-        if (m_scene.GetGameObject(legacy) || objectName.empty()) {
-            return;
-        }
-        GameObject* unique = nullptr;
-        for (auto& object : m_scene.GameObjects()) if (object.name == objectName) {
-            if (unique) {
-                return;
-            }
-            unique = &object;
-        }
-        if (unique) {
-            Entity(name, unique->GetID());
-        }
-    }
 private:
     std::string Path(const std::string& name) const { return m_path.empty() ? name : m_path + "." + name; }
     void Conflict(const std::string& path) { m_clean = false; m_reason = "INCOMING_REFERENCE: " + m_owner + "/" + path + " references an adopted owner; clear that outside reference before Undo."; }
@@ -524,8 +499,8 @@ void InspectNativeReferenceSlots(const T& component, IncomingNativeReferenceVisi
         for (size_t index = 0; index < component.chains.size(); ++index) {
             const auto& chain = component.chains[index];
             const auto path = "chains[" + std::to_string(index) + "]";
-            visitor.LegacyIK(path + ".targetReference", chain.targetReference, chain.targetEntity, chain.targetGuid, chain.targetName, chain.targetReferenceMigrationPending);
-            visitor.LegacyIK(path + ".poleReference", chain.poleReference, chain.poleEntity, chain.poleGuid, chain.poleName, chain.poleReferenceMigrationPending);
+            visitor.Guid(path + ".targetReference", chain.targetReference.guid);
+            visitor.Guid(path + ".poleReference", chain.poleReference.guid);
         }
     }
     if constexpr (std::is_same_v<T, scene::BoneComponent>) {

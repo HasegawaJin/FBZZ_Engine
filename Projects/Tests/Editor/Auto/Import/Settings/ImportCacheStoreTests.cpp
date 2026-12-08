@@ -1,5 +1,5 @@
 /// @file    ImportCacheStoreTests.cpp
-/// @brief   Library/ImportCache.toml の読み書きと、guid 付け替え・破棄・旧形式の受け入れ。
+/// @brief   Library/ImportCache.toml の読み書きと、guid 付け替え・破棄・旧形式の無視。
 /// @author  Hasegawa Jin
 /// @date    2026-09-10
 ///
@@ -183,22 +183,19 @@ TEST_F(ImportCacheStoreTest, RefreshStampOfAnUnknownGuidDoesNothing)
     EXPECT_FALSE(ImportCacheStore::RefreshStamp(kGuidA, 1, 1));
 }
 
-/// @brief Reads the legacy format into the migration slot.
-TEST_F(ImportCacheStoreTest, ReadsTheLegacyFormatIntoTheMigrationSlot)
+/// @brief Ignores the retired path-and-time record.
+TEST_F(ImportCacheStoreTest, IgnoresTheRetiredPathAndTimeRecord)
 {
-    // 旧形式は原本の «中身» ではなくパスと更新時刻から作られていた。値として使えないので、
-    // contentHash ではなく移行用の枠で受ける。ここを取り違えると、中身が変わっていないのに
-    // «一致しない» と判定して全件焼き直しになる。
+    // 旧形式 (source) は原本の «中身» ではなくパスと更新時刻から作られていた。値として使えないので読まない。
+    // 旧記録だけの guid は «未記録» になり、IsOutdated が mtime 判定へ落とす。
     WriteFile(CacheFile(),
               "count = 1\n\n[hashes]\n"
               "'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' = "
               "{ source = 'deadbeef', settings = '5e771465' }\n");
 
     const ImportCacheStore::Entry loaded = ImportCacheStore::Load(kGuidA);
-    EXPECT_EQ(loaded.legacyStamp,  "deadbeef");
-    EXPECT_EQ(loaded.settingsHash, "5e771465");
     EXPECT_TRUE(loaded.contentHash.empty());
-    EXPECT_FALSE(loaded.Empty());
+    EXPECT_TRUE(loaded.Empty());
 }
 
 /// @brief Survives a corrupt cache file.

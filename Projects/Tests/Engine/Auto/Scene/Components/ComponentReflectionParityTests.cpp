@@ -30,6 +30,7 @@
 #include <sstream>
 #include <toml++/toml.hpp>
 
+#include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/VFX/MeshTrailComponent.hpp>
@@ -680,10 +681,10 @@ TEST_F(ComponentReflectionParityTest, TheSceneEnvironmentSurvivesTheRoundTrip)
     EXPECT_NEAR(restored.pulseFrequency, 2.5f, testkit::kTolerance);
 }
 
-/// @brief Legacy string light type survives load.
+/// @brief Legacy string light type survives migration.
 /// @note キー名が合っていても «値の書き方» が変わると同じように黙って壊れる。
 /// @note LightComponent::type は手書き時代だけ文字列で、Reflect() は他の enum と同じ int を読む。
-/// @note 移行が抜けると Spot も Tube も既定値の Directional に落ち、次の保存で書き戻されて消える。
+/// @note 移行 (MigrateSceneDocument) が抜けると Spot も Tube も既定値の Directional に落ち、次の保存で書き戻されて消える。
 TEST_F(ComponentReflectionParityTest, LegacyStringLightTypeSurvivesLoad)
 {
     const std::string legacy = R"(
@@ -698,7 +699,8 @@ range = 7.0
 sourceLength = 2.5
 )";
 
-    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(legacy, "");
+    // 読み込み側は文字列の type を読まない。移行ツールと同じ経路で整数へ直してから読む。
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
     ASSERT_NE(loaded, nullptr);
 
     scene::GameObject* object = nullptr;
@@ -711,6 +713,125 @@ sourceLength = 2.5
     EXPECT_EQ(light->type, scene::LightComponent::Type::Tube);
     EXPECT_NEAR(light->intensity, 4.0f, testkit::kTolerance);
     EXPECT_NEAR(light->sourceLength, 2.5f, testkit::kTolerance);
+}
+
+/// @brief 旧 transform のキー (localPosition など) は、文書の移行で現行のキーになる。
+TEST_F(ComponentReflectionParityTest, LegacyTransformKeysAreMigratedToCurrentKeys)
+{
+    const std::string legacy = R"(
+[[gameobjects]]
+name = "Moved"
+instanceId = "moved-guid"
+[gameobjects.transform]
+localPosition = [1.0, 2.0, 3.0]
+localScale = [2.0, 2.0, 2.0]
+
+[[gameobjects]]
+name = "Both"
+instanceId = "both-guid"
+[gameobjects.transform]
+position = [5.0, 0.0, 0.0]
+localPosition = [9.0, 9.0, 9.0]
+)";
+
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
+    ASSERT_NE(loaded, nullptr);
+
+    scene::GameObject* moved = loaded->Find("Moved");
+    ASSERT_NE(moved, nullptr);
+    EXPECT_VEC3_NEAR(moved->transform.position, math::Vector3(1.0f, 2.0f, 3.0f), testkit::kTolerance);
+    EXPECT_VEC3_NEAR(moved->transform.scale, math::Vector3(2.0f, 2.0f, 2.0f), testkit::kTolerance);
+    scene::GameObject* both = loaded->Find("Both");
+    ASSERT_NE(both, nullptr);
+    EXPECT_VEC3_NEAR(both->transform.position, math::Vector3(5.0f, 0.0f, 0.0f), testkit::kTolerance)
+        << "現行のキーがあれば、旧キーは捨てる";
+}
+
+/// @brief 旧形式の IK チェーンは、文書の移行で GUID の参照になる。
+TEST_F(ComponentReflectionParityTest, LegacyIKChainReferencesAreMigratedToGuids)
+{
+    const std::string legacy = R"(
+[[gameobjects]]
+name = "Hand"
+instanceId = "hand-guid"
+
+[[gameobjects]]
+name = "Elbow"
+instanceId = "elbow-guid"
+
+[[gameobjects]]
+name = "Rig"
+instanceId = "rig-guid"
+[gameobjects.IKSolverComponent]
+[[gameobjects.IKSolverComponent.chains]]
+type = 0
+boneNames = ["A", "B", "C"]
+targetName = "Hand"
+poleName = "Missing"
+poleGuid = "elbow-guid"
+[[gameobjects.IKSolverComponent.chains]]
+type = 0
+boneNames = ["A", "B", "C"]
+targetName = "Nowhere"
+)";
+
+    const std::string migrated = MigrateSceneText(legacy);
+    toml::parse_result parsed = toml::parse(migrated);
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    const auto* objects = parsed.table()["gameobjects"].as_array();
+    ASSERT_NE(objects, nullptr);
+    const toml::table& rigTable = *(*objects)[2].as_table();
+    const auto* chains = rigTable["IKSolverComponent"]["chains"].as_array();
+    ASSERT_NE(chains, nullptr);
+    ASSERT_EQ(chains->size(), 2u);
+    const toml::table& first = *(*chains)[0].as_table();
+    EXPECT_EQ(first["targetReference"].value_or(std::string{ "?" }), "hand-guid") << "一意な名前から GUID を引く";
+    EXPECT_EQ(first["poleReference"].value_or(std::string{ "?" }), "elbow-guid") << "互換 GUID は名前より優先する";
+    EXPECT_FALSE(first.contains("targetGuid"));
+    EXPECT_FALSE(first.contains("poleGuid"));
+    EXPECT_EQ(first["targetName"].value_or(std::string{}), "Hand") << "名前は SDK のチェーン識別ラベルとして残す";
+    const toml::table& second = *(*chains)[1].as_table();
+    EXPECT_EQ(second["targetReference"].value_or(std::string{ "?" }), "") << "解決できない名前は未接続";
+
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(migrated, "");
+    ASSERT_NE(loaded, nullptr);
+    scene::GameObject* rig = loaded->Find("Rig");
+    ASSERT_NE(rig, nullptr);
+    const auto* solver = rig->GetComponent<scene::IKSolverComponent>();
+    ASSERT_NE(solver, nullptr);
+    ASSERT_EQ(solver->chains.size(), 2u);
+    EXPECT_EQ(solver->chains[0].targetEntity, loaded->Find("Hand")->GetID());
+    EXPECT_EQ(solver->chains[0].poleEntity, loaded->Find("Elbow")->GetID());
+    EXPECT_FALSE(solver->chains[1].targetEntity.IsValid());
+}
+
+/// @brief 旧形式のプレハブは、文書の移行で永続 ID と親の ID 参照を持つ。
+TEST_F(ComponentReflectionParityTest, LegacyPrefabGetsPersistentIdsAndParentIds)
+{
+    const std::string legacy = R"(
+[[gameobjects]]
+name = "Root"
+
+[[gameobjects]]
+name = "Child"
+parent = "Root"
+
+[[gameobjects]]
+name = "Kept"
+instanceId = "kept-guid"
+)";
+
+    const std::string migrated = MigrateSceneText(legacy, scene::SceneDocumentKind::Prefab);
+    toml::parse_result parsed = toml::parse(migrated);
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    const auto* objects = parsed.table()["gameobjects"].as_array();
+    ASSERT_NE(objects, nullptr);
+    ASSERT_EQ(objects->size(), 3u);
+    // 旧読み込みが振っていた «配列の添字» 由来の ID と同じ値。保存済みの prefabSourceId との対応を保つ。
+    EXPECT_EQ((*(*objects)[0].as_table())["instanceId"].value_or(std::string{}), "legacy-prefab-object:0");
+    EXPECT_EQ((*(*objects)[1].as_table())["instanceId"].value_or(std::string{}), "legacy-prefab-object:1");
+    EXPECT_EQ((*(*objects)[1].as_table())["parentInstanceId"].value_or(std::string{}), "legacy-prefab-object:0");
+    EXPECT_EQ((*(*objects)[2].as_table())["instanceId"].value_or(std::string{}), "kept-guid");
 }
 
 /// @brief Int light type still loads.

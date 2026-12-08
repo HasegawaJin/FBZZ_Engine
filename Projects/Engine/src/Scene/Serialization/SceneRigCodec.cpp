@@ -65,9 +65,7 @@ IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
             chain.fullBodyTolerance = static_cast<float>(
                 (*chainTable)["fullBodyTolerance"].value_or(0.005));
             chain.targetName = (*chainTable)["targetName"].value_or(std::string{});
-            chain.targetGuid = (*chainTable)["targetGuid"].value_or(std::string{});
             chain.poleName = (*chainTable)["poleName"].value_or(std::string{});
-            chain.poleGuid = (*chainTable)["poleGuid"].value_or(std::string{});
             chain.autoPole = (*chainTable)["autoPole"].value_or(false);
             chain.useAnimatorIKWeight = (*chainTable)["useAnimatorIKWeight"].value_or(true);
             chain.rayUpRatio = static_cast<float>((*chainTable)["rayUpRatio"].value_or(0.5));
@@ -105,8 +103,6 @@ IKSolverComponent ReadIKSolverComponent(const toml::table& ikTable)
             SceneReadReflector chainReader(*chainTable);
             chainReader.ObjectReferenceField("targetReference", chain.targetReference);
             chainReader.ObjectReferenceField("poleReference", chain.poleReference);
-            chain.targetReferenceMigrationPending = !chainTable->contains("targetReference");
-            chain.poleReferenceMigrationPending = !chainTable->contains("poleReference");
             ikSolver.chains.push_back(std::move(chain));
         }
     }
@@ -224,46 +220,24 @@ void ReadRigComponents(GameObject& go, const toml::table& object)
 
 namespace {
 
-/// @brief 解除済みの IK 参照をキャッシュ済み EntityID から復活させず、保存用の GUID を選ぶ。
-std::string SavedIKReferenceGuid(const ObjectReference& reference,
-                                 bool migrationPending,
-                                 EntityID legacyEntity,
-                                 const std::string& legacyGuid,
-                                 const Scene& scene)
-{
-    if (!migrationPending) {
-        return reference.guid;
-    }
-    if (!reference.guid.empty()) {
-        return reference.guid;
-    }
-    if (legacyEntity.IsValid()) {
-        const GameObject* target = scene.GetGameObject(legacyEntity);
-        if (target && !target->instanceId.empty()) {
-            return target->instanceId;
-        }
-    }
-    return legacyGuid;
-}
-
-/// @brief 正規の IK ターゲットが設定されている場合だけ、旧形式用の名前を保存する。
+/// @brief 接続先があるときだけ、チェーンの識別ラベルを保存する。
+/// @note ラベルが空なら接続先 GameObject の名前を使う。接続先が無ければ空 (ラベルだけを残さない)。
 std::string SavedIKReferenceName(const std::string& guid,
-                                 const std::string& legacyName,
-                                 bool migrationPending,
+                                 const std::string& label,
                                  Scene& scene,
                                  std::optional<GuidIndex>& guids)
 {
     if (guid.empty()) {
-        return migrationPending ? legacyName : std::string{};
+        return {};
     }
-    if (!legacyName.empty()) {
-        return legacyName;
+    if (!label.empty()) {
+        return label;
     }
     if (!guids) {
         guids.emplace(scene, false);
     }
     const GameObject* target = guids->Find(guid);
-    return target ? target->name : legacyName;
+    return target ? target->name : label;
 }
 
 } // namespace
@@ -324,35 +298,18 @@ void WriteRigComponents(GameObject& go, toml::table& goTbl, Scene& scene,
             chainTbl.insert("lookAtUpAxis",        Vec3ToArr(chain.lookAtUpAxis));
             chainTbl.insert("lookAtClampAngle",    (double)chain.lookAtClampAngle);
             chainTbl.insert("lookAtSpeed",         (double)chain.lookAtSpeed);
-            const std::string savedTargetGuid = SavedIKReferenceGuid(
-                chain.targetReference, chain.targetReferenceMigrationPending,
-                chain.targetEntity, chain.targetGuid, scene);
-            if (!chain.targetReferenceMigrationPending || !savedTargetGuid.empty()) {
+            // 参照は GUID が正本。未接続でもキーを書き、旧形式 (キー無し) と区別する。
+            {
+                SceneWriteReflector chainWriter(chainTbl, &scene);
                 ObjectReference targetReference = chain.targetReference;
-                targetReference.guid = savedTargetGuid;
-                SceneWriteReflector chainWriter(chainTbl, &scene);
-                chainWriter.ObjectReferenceField("targetReference", targetReference);
-            }
-            const std::string savedTargetName = SavedIKReferenceName(
-                savedTargetGuid, chain.targetName,
-                chain.targetReferenceMigrationPending, scene, ikReferenceGuids);
-            chainTbl.insert("targetName", savedTargetName);
-            chainTbl.insert("targetGuid", savedTargetGuid);
-
-            const std::string savedPoleGuid = SavedIKReferenceGuid(
-                chain.poleReference, chain.poleReferenceMigrationPending,
-                chain.poleEntity, chain.poleGuid, scene);
-            if (!chain.poleReferenceMigrationPending || !savedPoleGuid.empty()) {
                 ObjectReference poleReference = chain.poleReference;
-                poleReference.guid = savedPoleGuid;
-                SceneWriteReflector chainWriter(chainTbl, &scene);
+                chainWriter.ObjectReferenceField("targetReference", targetReference);
                 chainWriter.ObjectReferenceField("poleReference", poleReference);
             }
-            const std::string savedPoleName = SavedIKReferenceName(
-                savedPoleGuid, chain.poleName,
-                chain.poleReferenceMigrationPending, scene, ikReferenceGuids);
-            chainTbl.insert("poleName", savedPoleName);
-            chainTbl.insert("poleGuid", savedPoleGuid);
+            chainTbl.insert("targetName", SavedIKReferenceName(
+                chain.targetReference.guid, chain.targetName, scene, ikReferenceGuids));
+            chainTbl.insert("poleName", SavedIKReferenceName(
+                chain.poleReference.guid, chain.poleName, scene, ikReferenceGuids));
             chainTbl.insert("autoPole", chain.autoPole);
             chainsArr.push_back(std::move(chainTbl));
         }

@@ -1,5 +1,5 @@
 /// @file    ImportRecord.cpp
-/// @brief   原本のインポート済み判定と、インポート記録 (.meta の [cache]) の鮮度判定。
+/// @brief   原本のインポート済み判定と、インポート記録 (Library の ImportCacheStore) の鮮度判定。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include <Editor/Import/ImportRecord.hpp>
@@ -40,10 +40,10 @@ std::filesystem::path GetExistingImportedModelPath(const std::filesystem::path& 
     return {};
 }
 
-/// @brief 旧形式 (パス + サイズ + 更新時刻) の記録を、中身のハッシュを持つ新形式へ書き換える。
-/// @pre 呼び出し側が «旧形式のまま一致している = 中身は変わっていない» と確認済みであること。
-/// @note 生成物は既に揃っているため焼き直さない。ここで再インポートを走らせると、形式を新しくするためだけに全 FBX を焼き直すことになる。
-void MigrateImportRecord(const std::string& absPath, const FbxImportOptions& options,
+/// @brief 今の原本の中身ハッシュと設定ハッシュで記録を書く。
+/// @pre 呼び出し側が «生成物は今の原本から焼かれたもの» と確認済みであること。
+/// @note 生成物は既に揃っているため焼き直さない。
+void WriteImportRecord(const std::string& absPath, const FbxImportOptions& options,
                          uint64_t size, int64_t mtime, bool haveStamp)
 {
     const std::string guid = asset::AssetDatabase::TryGetGuidFromPath(absPath);
@@ -105,8 +105,7 @@ bool IsOutdated(const std::string& absPath, ImportRecordUpdate& recordUpdate)
     // mtime は判定材料にしない。mtime が答えるのは «触られたか» であって «変わったか» ではなく、git pull・clone・コピーは中身を変えずに mtime を動かすため材料にすると全 FBX の焼き直しが走る。import 直後は必ず生成物より .meta が新しくなるため «原本より生成物が古い» という比較も成立しない (以前これで永久に再インポート対象だった)。
     // そこで mtime とサイズは «中身を読まずに変わっていないと言い切る» 目印としてだけ使い、どちらかが動いていたら原本を読み中身のハッシュで最終判断する。Inspector やテキストエディタで .meta の import 設定を触った場合は settings_hash が動くため、同じ 1 本の判定で拾える。
     const FbxMetaSerializer::CacheInfo cache = FbxMetaSerializer::LoadCacheInfo(absPath);
-    const bool haveRecord =
-        (!cache.contentHash.empty() || !cache.legacyStamp.empty()) && !cache.settingsHash.empty();
+    const bool haveRecord = !cache.contentHash.empty() && !cache.settingsHash.empty();
     if (haveRecord) {
         FbxImportOptions options{};
         (void)FbxMetaSerializer::LoadOptions(absPath, options);
@@ -117,15 +116,6 @@ bool IsOutdated(const std::string& absPath, ImportRecordUpdate& recordUpdate)
         uint64_t size = 0;
         int64_t  mtime = 0;
         const bool haveStamp = FbxMetaSerializer::SourceStamp(absPath, size, mtime);
-
-        // 旧形式 (パス + サイズ + 更新時刻) しか無い記録は、その形式のまま突き合わせる。 一致していれば中身も変わっていないので、焼き直さずに新形式へ書き換えるだけにする。
-        if (cache.contentHash.empty()) {
-            if (cache.legacyStamp != FbxMetaSerializer::LegacyStampHash(absPath)) {
-                return true;
-            }
-            recordUpdate = ImportRecordUpdate::WriteRecord;
-            return false;
-        }
 
         // 原本を stat できない。触らない方が安全
         if (!haveStamp) {
@@ -191,7 +181,7 @@ void ApplyImportRecordUpdate(const std::string& absPath, ImportRecordUpdate upda
 
     FbxImportOptions options{};
     (void)FbxMetaSerializer::LoadOptions(absPath, options);
-    MigrateImportRecord(absPath, options, size, mtime, haveStamp);
+    WriteImportRecord(absPath, options, size, mtime, haveStamp);
 }
 
 bool IsAlreadyImported(const std::string& absPath)

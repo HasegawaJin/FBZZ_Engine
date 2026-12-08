@@ -18,6 +18,7 @@
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
+#include <Engine/Scene/Animation/IKTargetReferences.hpp>
 #include <Engine/Scene/Components/Animation/SpringBoneComponent.hpp>
 #include <Engine/Scene/Components/Physics/RagdollComponent.hpp>
 #include <Engine/Core/Timing/Time.hpp>
@@ -830,8 +831,8 @@ TEST_F(BakedBoneAnimationTest, PausePreservesTheFinalIkSpringAndRagdollPoseUntil
     scene::IKChain aim;
     aim.type = scene::IKSolverType::AimAt;
     aim.boneNames = {"Tail"};
-    aim.targetEntity = target.GetID();
     aim.lookAtAxis = math::Vector3::RIGHT;
+    ASSERT_TRUE(scene::SetIKTargetReference(world.scene, aim, target.GetID()));
     ik.chains.push_back(aim);
     auto& spring = world.actor->AddComponent<scene::SpringBoneComponent>();
     scene::SpringBoneChain tail;

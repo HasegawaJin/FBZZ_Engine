@@ -247,9 +247,9 @@ bool ValidateDocument(toml::table& document,
         }
         if (const auto* node = table->get("transform")) {
             const auto* transform = node->as_table();
-            if (!transform || !ValidateArray(*transform, "position", 3) || !ValidateArray(*transform, "localPosition", 3)
-                || !ValidateArray(*transform, "rotation", 4) || !ValidateArray(*transform, "localRotation", 4)
-                || !ValidateArray(*transform, "scale", 3) || !ValidateArray(*transform, "localScale", 3)) {
+            if (!transform || !ValidateArray(*transform, "position", 3)
+                || !ValidateArray(*transform, "rotation", 4)
+                || !ValidateArray(*transform, "scale", 3)) {
                 error = "Forest transforms require numeric position/scale triples and quaternion quadruples.";
                 return false;
             }

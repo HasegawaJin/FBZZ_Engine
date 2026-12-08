@@ -70,7 +70,7 @@ holeData       : vector<uint8>  セル × 1    1 = 穴。空 = 穴なし
 
 ### 旧データ (4 チャンネル RGBA) からの移行
 
-`splatData[v*4+c]` を「番号 c、重み splatData」として読み、正準形にするだけ。**見た目は変わらない。**
+`splatData[v*4+c]` を「番号 c、重み splatData」として正準形にし、`splatIndices` / `splatWeights` へ書き直す。**見た目は変わらない。** 読み込み側は `splatData` を読まない。この写し替えは `MigrateTerrainDocument` (Editor の `asset.migrate.apply`) が持つ。
 
 ---
 
@@ -253,7 +253,7 @@ FZTN の保存は完成したバイト列を Core の `file_io::WriteBinaryAtomi
 書込み・置換の失敗では旧版を保持し、自分が作った一時ファイルだけを回収する。パスは UTF-8 から OS の Unicode パスへ変換する。
 保存中は FZTN 一件分のバイト列をメモリーに保持する。
 
-### .terrain (TOML) — `format_version = 2`
+### .terrain (TOML) — `format_version = 3`
 
 ```toml
 [terrain]
@@ -270,7 +270,7 @@ splatWeights = [...]   # 頂点 × 4
 holes = [...]          # 穴セルの添字 (昇順)。穴が無ければ空
 ```
 
-- `format_version = 1` (または `splatData` を持つ) ファイルは §1 の移行で読む。次の保存で v2 になる
+- `splatData` を持つ旧形式 (`format_version = 1`) のファイルは読まない。`asset.migrate.apply` が §1 の移行で現行形式へ書き直し、`format_version` も現行へ揃える (版の履歴は `TerrainDocumentMigration.hpp`)
 - 穴は疎な添字列で持つ。大半の地形は穴を持たないので、セル数ぶんの 0 を書かない
 
 ### FZTN (バイナリ) — `FZTERRAIN_VERSION = 2`

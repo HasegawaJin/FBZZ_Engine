@@ -179,11 +179,9 @@ void WriteSlot(scene::Scene& scene, scene::GameObject& owner, const SlotKey& key
     }
     if (slot.chain) {
         if (key.role == "pole") {
-            slot.chain->poleReferenceMigrationPending = false;
             slot.chain->poleGuid = guid;
             slot.chain->poleEntity = scene::EntityID::INVALID;
         } else {
-            slot.chain->targetReferenceMigrationPending = false;
             slot.chain->targetGuid = guid;
             slot.chain->targetEntity = scene::EntityID::INVALID;
         }
@@ -642,7 +640,7 @@ std::shared_ptr<ReferencePlan> MakePlan(EditorContext& ctx, const OpArgs& args)
     }
     if (key.kind == ReferenceKind::IK)
         if (auto* solver = owner->GetComponent<scene::IKSolverComponent>()) {
-            scene::InitializeIKTargetReferences(*ctx.activeScene, *solver);
+            scene::ResolveIKTargetReferences(*ctx.activeScene, *solver);
         }
     Slot slot = FindSlot(*ctx.activeScene, *owner, key);
     if (slot.lifetime == 0) {

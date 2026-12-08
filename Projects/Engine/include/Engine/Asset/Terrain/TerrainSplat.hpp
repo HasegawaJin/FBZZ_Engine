@@ -46,8 +46,5 @@ FBZZ_ENGINE_API void SetWeight(std::uint8_t* indices, std::uint8_t* weights, int
 /// @brief 番号を付け替える。oldToNew[old] が負ならその層の重みを捨てる。範囲外の番号も捨てる。
 FBZZ_ENGINE_API void Remap(std::uint8_t* indices, std::uint8_t* weights, const std::vector<int>& oldToNew);
 
-/// @brief 旧形式の RGBA 4 層 (R=層 0 … A=層 3) を正準形へ変換する。見た目は変わらない。
-FBZZ_ENGINE_API void FromLegacyRgba(const std::uint8_t* rgba, std::uint8_t* outIndices, std::uint8_t* outWeights);
-
 } // namespace terrain_splat
 } // namespace fbzz::scene

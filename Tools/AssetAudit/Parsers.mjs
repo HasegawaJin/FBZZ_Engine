@@ -496,7 +496,7 @@ function Obj(buffer) {
 
 export const MODEL_EXTENSIONS = new Set(['.fbx','.obj','.mesh','.fzasset','.skel','.gltf','.glb','.blend']);
 export const TEXTURE_EXTENSIONS = new Set(['.png','.jpg','.jpeg','.dds','.tga','.bmp','.gif','.hdr','.exr','.webp','.ktx','.ktx2']);
-export const TEXT_EXTENSIONS = new Set(['.meta','.mat','.asset','.fzdata','.scene','.prefab','.terrain','.animcontroller','.animctrl','.avatarmask','.json','.toml','.ibl']);
+export const TEXT_EXTENSIONS = new Set(['.meta','.mat','.asset','.fzdata','.scene','.prefab','.terrain','.animcontroller','.avatarmask','.json','.toml','.ibl']);
 export function Category(extension) { return MODEL_EXTENSIONS.has(extension) ? 'model' : TEXTURE_EXTENSIONS.has(extension) ? 'texture' : extension === '.anim' ? 'animation' : extension === '.meta' ? 'metadata' : extension === '.mat' ? 'material' : TEXT_EXTENSIONS.has(extension) ? 'references' : 'other'; }
 export function Parse(buffer, extension, limits = { maxElements: 20000000, maxInflatedBytes: 268435456 }) {
     try {

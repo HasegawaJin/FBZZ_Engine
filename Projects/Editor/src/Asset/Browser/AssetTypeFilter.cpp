@@ -88,9 +88,9 @@ std::span<const asset::AssetKind> KindsOfAssetTypeFilter(AssetTypeFilter type)
     // Animator Controller と Avatar Mask もアニメーション制作物として一緒に絞り込む: 上半身レイヤーを
     // 組むときは .anim / .animcontroller / .mask を行き来するため、同じフィルタで一望できないと
     // 毎回 All に戻すことになる。
-    static constexpr std::array<asset::AssetKind, 4> kAnimation = {
+    static constexpr std::array<asset::AssetKind, 3> kAnimation = {
         asset::AssetKind::Animation, asset::AssetKind::AnimatorController,
-        asset::AssetKind::LegacyAnimatorController, asset::AssetKind::AvatarMask,
+        asset::AssetKind::AvatarMask,
     };
     static constexpr std::array<asset::AssetKind, 1> kAsset = { asset::AssetKind::GenericAsset };
     static constexpr std::array<asset::AssetKind, 1> kInstanceSet = { asset::AssetKind::DataAsset };

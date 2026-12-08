@@ -1,5 +1,5 @@
 /// @file    ProjectDocumentMigration.cpp
-/// @brief   プロジェクトの Assets 配下の旧形式の文書 (.scene / .prefab / .vfx) を現行形式へ一括で書き換える。
+/// @brief   プロジェクトの Assets 配下の旧形式の文書 (.scene / .prefab / .vfx / .terrain / .meta / .animctrl) を現行形式へ一括で書き換える。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 #include <Engine/Scene/Serialization/ProjectDocumentMigration.hpp>
@@ -7,37 +7,106 @@
 #include <Core/Logger/Logger.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Core/Util/PathUtil.hpp>
+#include <Engine/Asset/References/AssetMetaMigration.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
+#include <Engine/Scene/Terrain/TerrainDocumentMigration.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cctype>
 #include <optional>
 #include <sstream>
+#include <string>
 #include <system_error>
 #include <utility>
 
 namespace fbzz::scene {
 namespace {
 
-/// @brief 拡張子から文書の種類を決める。対象外なら nullopt。
-std::optional<SceneDocumentKind> KindOf(const std::filesystem::path& path)
+/// @brief 書き直す文書の形式。形式ごとに旧形式の判定と移行の関数が違う。
+enum class DocumentFormat {
+    Scene,     ///< .scene
+    Prefab,    ///< .prefab
+    Fragment,  ///< .vfx
+    Terrain,   ///< .terrain
+    AssetMeta, ///< .meta
+};
+
+/// @brief 旧コントローラーの拡張子。中身は .animcontroller と同じ TOML で、拡張子だけが違う。
+constexpr const char* kOldControllerExtension = ".animctrl";
+constexpr const char* kControllerExtension = ".animcontroller";
+
+std::string LowerExtension(const std::filesystem::path& path)
 {
     std::string extension = util::path_util::ToUtf8(path.extension());
     std::transform(extension.begin(), extension.end(), extension.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return extension;
+}
+
+/// @brief 拡張子から文書の形式を決める。対象外なら nullopt。
+std::optional<DocumentFormat> FormatOf(const std::filesystem::path& path)
+{
+    const std::string extension = LowerExtension(path);
     if (extension == ".scene") {
-        return SceneDocumentKind::Scene;
+        return DocumentFormat::Scene;
     }
-    if (extension == ".prefab" || extension == ".vfx") {
-        return SceneDocumentKind::Fragment;
+    if (extension == ".prefab") {
+        return DocumentFormat::Prefab;
+    }
+    if (extension == ".vfx") {
+        return DocumentFormat::Fragment;
+    }
+    if (extension == ".terrain") {
+        return DocumentFormat::Terrain;
+    }
+    if (extension == asset::META_EXTENSION) {
+        return DocumentFormat::AssetMeta;
     }
     return std::nullopt;
 }
 
+bool NeedsMigration(const toml::table& document, DocumentFormat format)
+{
+    switch (format) {
+    case DocumentFormat::Scene:
+        return SceneDocumentNeedsMigration(document, SceneDocumentKind::Scene);
+    case DocumentFormat::Prefab:
+        return SceneDocumentNeedsMigration(document, SceneDocumentKind::Prefab);
+    case DocumentFormat::Fragment:
+        return SceneDocumentNeedsMigration(document, SceneDocumentKind::Fragment);
+    case DocumentFormat::Terrain:
+        return TerrainDocumentNeedsMigration(document);
+    case DocumentFormat::AssetMeta:
+        return asset::AssetMetaNeedsMigration(document);
+    }
+    return false;
+}
+
+void Migrate(toml::table& document, DocumentFormat format)
+{
+    switch (format) {
+    case DocumentFormat::Scene:
+        (void)MigrateSceneDocument(document, SceneDocumentKind::Scene);
+        break;
+    case DocumentFormat::Prefab:
+        (void)MigrateSceneDocument(document, SceneDocumentKind::Prefab);
+        break;
+    case DocumentFormat::Fragment:
+        (void)MigrateSceneDocument(document, SceneDocumentKind::Fragment);
+        break;
+    case DocumentFormat::Terrain:
+        (void)MigrateTerrainDocument(document);
+        break;
+    case DocumentFormat::AssetMeta:
+        (void)asset::MigrateAssetMeta(document);
+        break;
+    }
+}
+
 /// @brief 1 文書を調べ、旧形式なら (apply のとき) 書き直す。現行形式なら entry を返さない。
 std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& file,
-                                                 SceneDocumentKind kind, bool apply)
+                                                 DocumentFormat format, bool apply)
 {
     DocumentMigrationEntry entry;
     entry.path = util::path_util::ToUtf8(file);
@@ -47,21 +116,25 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
         entry.error = "読み込めません";
         return entry;
     }
+    // .meta は数が多い。旧形式の目印の語を含まないものは TOML として読むまでもない。
+    if (format == DocumentFormat::AssetMeta && text.find("cache") == std::string::npos) {
+        return std::nullopt;
+    }
     toml::parse_result parsed = toml::parse(text);
     if (!parsed) {
         entry.error = "TOML として読めません: " + std::string(parsed.error().description());
         return entry;
     }
     toml::table& document = parsed.table();
-    if (!SceneDocumentNeedsMigration(document, kind)) {
+    if (!NeedsMigration(document, format)) {
         return std::nullopt;
     }
     if (!apply) {
         return entry;
     }
 
-    MigrateSceneDocument(document, kind);
-    if (SceneDocumentNeedsMigration(document, kind)) {
+    Migrate(document, format);
+    if (NeedsMigration(document, format)) {
         entry.error = "移行後も旧形式のキーが残るため書き込みません";
         return entry;
     }
@@ -75,6 +148,38 @@ std::optional<DocumentMigrationEntry> MigrateOne(const std::filesystem::path& fi
     }
     if (!util::file_io::WriteTextAtomic(entry.path, migrated)) {
         entry.error = "書き込めません";
+        return entry;
+    }
+    entry.rewritten = true;
+    return entry;
+}
+
+/// @brief 旧拡張子 (.animctrl) のコントローラーを .animcontroller へ改名する。.meta (GUID) も一緒に移す。
+/// @note 形式は同じなので中身は変えない。GUID が変わらないので、GUID で参照する文書は書き換えずに済む。
+DocumentMigrationEntry MigrateOldController(const std::filesystem::path& file, bool apply)
+{
+    DocumentMigrationEntry entry;
+    entry.path = util::path_util::ToUtf8(file);
+    if (!apply) {
+        return entry;
+    }
+
+    std::filesystem::path target = file;
+    target.replace_extension(kControllerExtension);
+    const std::filesystem::path sidecar = asset::MetaSidecarFsPath(file);
+    const std::filesystem::path targetSidecar = asset::MetaSidecarFsPath(target);
+    if (util::file_io::Exists(target) || util::file_io::Exists(targetSidecar)) {
+        entry.error = "移行先 (.animcontroller) が既にあるため改名しません";
+        return entry;
+    }
+    if (!util::file_io::Rename(file, target)) {
+        entry.error = "改名できません";
+        return entry;
+    }
+    if (util::file_io::Exists(sidecar) && !util::file_io::Rename(sidecar, targetSidecar)) {
+        // GUID を失わないよう、本体も元へ戻す。
+        (void)util::file_io::Rename(target, file);
+        entry.error = ".meta を改名できないため元へ戻しました";
         return entry;
     }
     entry.rewritten = true;
@@ -99,12 +204,15 @@ ProjectMigrationReport MigrateProjectDocuments(const std::filesystem::path& proj
         if (!it->is_regular_file(error)) {
             continue;
         }
-        const auto kind = KindOf(it->path());
-        if (!kind) {
+        std::optional<DocumentMigrationEntry> entry;
+        if (LowerExtension(it->path()) == kOldControllerExtension) {
+            entry = MigrateOldController(it->path(), apply);
+        } else if (const auto format = FormatOf(it->path())) {
+            entry = MigrateOne(it->path(), *format, apply);
+        } else {
             continue;
         }
         ++report.scanned;
-        auto entry = MigrateOne(it->path(), *kind, apply);
         if (!entry) {
             continue;
         }

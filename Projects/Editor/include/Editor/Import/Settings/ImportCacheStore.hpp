@@ -23,13 +23,10 @@ public:
         uint64_t size  = 0;
         int64_t  mtime = 0;
 
-        /// 旧形式 (パス + サイズ + 更新時刻から作る fingerprint)。移行判定にだけ使う。
-        /// @note 旧記録しか無い既存プロジェクトで、中身が同じなのに «未記録» 扱いして全件焼き直すのを避けるために残す。新しい記録を書くときは常に空。
-        std::string legacyStamp;
-
-        /// 判定に使えない (中身の目印も旧記録も無い / 設定が無い) か。
+        /// 判定に使えない (中身のハッシュが無い / 設定が無い) か。
+        /// @note パス + 更新時刻から作っていた旧形式の記録 (`source`) は読まない。旧記録だけのプロジェクトは «未記録» として mtime 判定へ落ち、生成物が原本より新しければ焼き直さずに新しい記録だけを書く。
         [[nodiscard]] bool Empty() const {
-            return (contentHash.empty() && legacyStamp.empty()) || settingsHash.empty();
+            return contentHash.empty() || settingsHash.empty();
         }
     };
 

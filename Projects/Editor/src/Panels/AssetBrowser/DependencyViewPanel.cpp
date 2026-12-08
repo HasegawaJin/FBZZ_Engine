@@ -33,7 +33,6 @@ bool IsReferrerExt(std::string_view ext)
     case asset::AssetKind::Prefab:
     case asset::AssetKind::Material:
     case asset::AssetKind::AnimatorController:
-    case asset::AssetKind::LegacyAnimatorController:
     case asset::AssetKind::Vfx:
     case asset::AssetKind::Sequence:
     case asset::AssetKind::BehaviorTree:
@@ -209,8 +208,7 @@ void DependencyViewPanel::OnRenderContent(EditorContext& ctx)
         } else if (kind == asset::AssetKind::Prefab) {
             badge = "PF";
             badgeColor = { 0.9f,  0.7f,  0.3f,  1.0f };
-        } else if (kind == asset::AssetKind::AnimatorController
-              || kind == asset::AssetKind::LegacyAnimatorController) {
+        } else if (kind == asset::AssetKind::AnimatorController) {
             badge = "AN";
             badgeColor = { 0.8f,  0.4f,  0.9f,  1.0f };
         } else if (kind == asset::AssetKind::Vfx) {

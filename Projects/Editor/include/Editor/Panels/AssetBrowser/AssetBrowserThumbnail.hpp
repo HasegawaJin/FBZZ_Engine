@@ -41,7 +41,6 @@ inline constexpr size_t MAX_CACHE_ENTRIES = 192;
         return Icon::AUDIO;
     case asset::AssetKind::Animation:
     case asset::AssetKind::AnimatorController:
-    case asset::AssetKind::LegacyAnimatorController:
     case asset::AssetKind::AvatarMask:
     case asset::AssetKind::Sequence:
         return Icon::ANIMATION;

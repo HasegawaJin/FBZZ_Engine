@@ -10,7 +10,7 @@ namespace fbzz::editor::importrecord {
 /// @brief 判定の副産物として、import 記録へ書き足す必要がある更新の種類。
 enum class ImportRecordUpdate {
     None,         ///< 記録は触らない。
-    WriteRecord,  ///< 記録が無い、または旧形式。今の原本の中身ハッシュと設定ハッシュで書き直す。
+    WriteRecord,  ///< 記録が無い。今の原本の中身ハッシュと設定ハッシュで書く。
     RefreshStamp, ///< 触られただけで中身は同じ。次回から読まずに済むよう、サイズと更新時刻だけ今の値にする。
 };
 

@@ -308,12 +308,9 @@ void RegisterSharedLocked(const std::string& guid, const std::string& absPath)
 }
 
 /// @brief ロック取得済み前提でインデックスに登録する。guid 重複はエラーログを出し先勝ち。
-/// @note primary=false のときは「別名」として扱い、path → guid の逆引きは上書きしない。
-/// @note 移行期には 1 つの実体を 2 つの GUID が指しうる (旧: .meta に書かれた乱数 / 新: 原本
-/// @note から導出)。参照側は旧 GUID で書かれているのでどちらからも引けなければならないが、
-/// @note 保存する値は新 GUID に一本化したい。guid→path は多対一を許し、path→guid は
-/// @note primary だけが書く。
-void RegisterLocked(const std::string& guid, const std::string& absPath, bool primary = true)
+/// @note 1 つの実体は 1 つの GUID を持つ。.meta を持つ原本は .meta の guid、焼き込み生成物は原本の guid から
+/// @note DeriveGuid で導いた guid (どちらも現行の識別方式で、一方が他方の旧形式ではない)。
+void RegisterLocked(const std::string& guid, const std::string& absPath)
 {
     const std::string key = PathKey(absPath);
     EraseMappingLocked(Db().movedPathAliases, key);
@@ -326,7 +323,7 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
         if (!util::file_io::Exists(it->second)) {
             EraseMappingLocked(Db().pathToGuid, PathKey(it->second));
             SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
-            SetMappingLocked(Db().pathToGuid, key, guid, primary);
+            SetMappingLocked(Db().pathToGuid, key, guid);
             return;
         }
         // 同じ実体を 2 通りのパス表記で登録しただけなら、そもそも衝突ではない。相対と
@@ -337,7 +334,7 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
                 util::path_util::FromUtf8(it->second),
                 util::path_util::FromUtf8(absPath), ec) && !ec) {
             // 実体は 1 つ。guid→path は先に入った表記を保ち、逆引きだけ増やす。
-            SetMappingLocked(Db().pathToGuid, key, guid, primary);
+            SetMappingLocked(Db().pathToGuid, key, guid);
             return;
         }
         // エンジン内蔵 Assets とプロジェクト Assets に配られた同じアセット。
@@ -348,7 +345,7 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
                 SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
             }
             // 逆引きはどちらのパスからも引けてよい。参照はパスで来ることがある。
-            SetMappingLocked(Db().pathToGuid, key, guid, primary);
+            SetMappingLocked(Db().pathToGuid, key, guid);
             return;
         }
         FBZZ_LOG_ERROR("AssetDatabase: duplicate guid [%s]\n  kept: %s\n  dup : %s",
@@ -357,7 +354,7 @@ void RegisterLocked(const std::string& guid, const std::string& absPath, bool pr
         return;
     }
     SetMappingLocked(Db().guidToPath, guid, NormalizePath(absPath));
-    SetMappingLocked(Db().pathToGuid, key, guid, primary);
+    SetMappingLocked(Db().pathToGuid, key, guid);
 }
 
 }
@@ -833,9 +830,7 @@ void AssetDatabase::Init(const std::string& assetsRoot,
                        Db().conflicts.size());
 
     // Library/Baked の生成物を導出 GUID で索引する
-    // Assets の後に索引する。同じ実体が両方に居る移行期に、Assets 側 (人が編集しうる方)
-    // の path→guid を優先させるため。RegisterLocked は先勝ちではないが、guid が違えば
-    // 衝突しないので順序で意味を持つのは path→guid だけ。
+    // Assets の後に索引する。生成物の guid は原本の guid から導いた別の値 (.meta の guid とは別) なので、同じ実体が両方にあっても衝突しない。
     if (Db().assetsRoot.size() > 7) {
         const std::string projectRoot = Db().assetsRoot.substr(0, Db().assetsRoot.size() - 7);
         IndexBakedLibraryLocked(projectRoot + "Library/Baked");

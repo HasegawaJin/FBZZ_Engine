@@ -175,20 +175,4 @@ TEST_F(ImportFingerprintTest, StampFailsForAMissingFile)
     EXPECT_FALSE(FbxMetaSerializer::SourceStamp(Utf8(Model("Nope.fbx")), size, mtime));
 }
 
-/// @brief Legacy stamp still reacts to the write time.
-TEST_F(ImportFingerprintTest, LegacyStampStillReactsToTheWriteTime)
-{
-    // 旧形式は «触られたか» を見る値。移行判定に使うので、その性質のまま残っている必要がある。
-    const auto model = Model("Player.fbx");
-    WriteFile(model, "unchanged content");
-    const std::string before = FbxMetaSerializer::LegacyStampHash(Utf8(model));
-    ASSERT_FALSE(before.empty());
-
-    ASSERT_TRUE(TouchOnly(model));
-
-    const auto after = FbxMetaSerializer::LegacyStampHash(Utf8(model));
-    ASSERT_FALSE(after.empty());
-    EXPECT_NE(after, before);
-}
-
 } /// @note namespace fbzz::tests

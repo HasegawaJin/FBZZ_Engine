@@ -644,10 +644,6 @@ void ReflectIKChain(ReferenceSignatureReflector& reflector, const scene::IKChain
     reflector.Field("poleGuid", poleGuid);
     scene::ObjectReference poleGuidReference; poleGuidReference.guid = chain.poleGuid;
     reflector.ObjectReferenceField("poleGuidReference", poleGuidReference);
-    bool targetMigration = chain.targetReferenceMigrationPending;
-    reflector.Field("targetMigration", targetMigration);
-    bool poleMigration = chain.poleReferenceMigrationPending;
-    reflector.Field("poleMigration", poleMigration);
     auto targetOffset = chain.targetOffset;
     reflector.Field("targetOffset", targetOffset);
     float maxExtension = chain.maxExtension;

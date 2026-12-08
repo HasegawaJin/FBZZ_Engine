@@ -37,14 +37,12 @@ struct IKChain {
     std::vector<std::string> boneNames; ///< TwoBone: [Root, Mid, Tip]。Spine: Base から Tip までの可変長チェーン。
     ObjectReference targetReference; ///< GUID が接続先の正本。Marker と通常 GO・骨 GO のいずれも参照できる。
     ObjectReference poleReference; ///< チェーンを曲げる方向を決めるポールのシーン参照。GUID が正本。
-    EntityID targetEntity = EntityID::INVALID; ///< 以下の EntityID/GUID は互換 alias。名前は旧接続の移行と SDK のチェーン識別ラベルに使う。
-    EntityID poleEntity   = EntityID::INVALID; ///< ポールの旧形式のシーン内エンティティ ID。新形式へ移す際に使う。
-    std::string targetName; ///< 旧ターゲットを名前で移行し、SDK からチェーンを識別する名前。
-    std::string targetGuid; ///< 旧形式で保存されたターゲットの GUID。
-    std::string poleName; ///< 旧ポールを名前から移行するときに使う名前。
-    std::string poleGuid; ///< 旧形式で保存されたポールの GUID。
-    bool targetReferenceMigrationPending = true; ///< 保存しない一度だけの旧形式移行状態。新形式のキーがあるロードでは空 GUID も含め false にする。
-    bool poleReferenceMigrationPending = true; ///< 旧ポール参照の一回限りの移行が未処理かどうか。ランタイム専用。
+    EntityID targetEntity = EntityID::INVALID; ///< targetReference を現在のシーンで解決した実行時 EntityID。保存しない。ResolveIKTargetReferences が更新する。
+    EntityID poleEntity   = EntityID::INVALID; ///< poleReference を現在のシーンで解決した実行時 EntityID。保存しない。
+    std::string targetName; ///< SDK からチェーンを識別するラベル。接続先の解決には使わない。
+    std::string targetGuid; ///< targetReference.guid の実行時の写し。保存しない。
+    std::string poleName; ///< ポール側のラベル。接続先の解決には使わない。
+    std::string poleGuid; ///< poleReference.guid の実行時の写し。保存しない。
     math::Vector3 targetOffset = math::Vector3::ZERO; ///< ターゲットの world position へ加算する world 単位のオフセット。ターゲット scale は掛けない。
     float maxExtension = 0.98f; ///< 二骨チェーンの全長に対して許す伸展距離の割合。
     float softness     = 0.05f; ///< 二骨チェーンが伸び切る手前から到達距離を滑らかに抑える割合。

@@ -197,27 +197,6 @@ std::string ComputeContentHash(const std::string& fbxAbsPath)
     return Hex64(Fnv1a(std::to_string(total), hash));
 }
 
-/// @note 旧形式の fingerprint。移行判定にだけ使う。
-std::string ComputeLegacyStampHash(const std::string& fbxAbsPath)
-{
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    const fs::path path = util::path_util::FromUtf8(fbxAbsPath);
-    const uintmax_t size = fs::file_size(path, ec);
-    if (ec) {
-        return {};
-    }
-    const auto writeTime = fs::last_write_time(path, ec);
-    if (ec) {
-        return {};
-    }
-
-    uint64_t hash = Fnv1a(util::path_util::NormalizePathSeparators(fbxAbsPath));
-    hash = Fnv1a(std::to_string(size), hash);
-    hash = Fnv1a(std::to_string(writeTime.time_since_epoch().count()), hash);
-    return Hex64(hash);
-}
-
 toml::table LoadExistingRoot(const std::string& metaPath)
 {
     toml::table root;
@@ -357,8 +336,6 @@ bool FbxMetaSerializer::SaveCacheInfo(const std::string& fbxAbsPath, const FbxIm
     const std::string metaPath = MetaPathForSource(fbxAbsPath);
     toml::table root = LoadExistingRoot(metaPath);
     WriteOptionsToRoot(root, options);
-    // 旧形式で .meta へ焼かれていた [cache] を落とし、保管場所を Library へ一本化する。
-    root.erase("cache");
 
     return WriteRoot(metaPath, root);
 }
@@ -369,22 +346,8 @@ FbxMetaSerializer::CacheInfo FbxMetaSerializer::LoadCacheInfo(const std::string&
     const ImportCacheStore::Entry entry =
         ImportCacheStore::Load(asset::AssetDatabase::TryGetGuidFromPath(fbxAbsPath));
     if (!entry.Empty())
-        return { entry.contentHash, entry.settingsHash, entry.size, entry.mtime,
-                 entry.legacyStamp };
-
-    // 移行フォールバック: Library へ移す前は .meta の [cache] に焼いていた。
-    // 記録が残っていれば読み、既存プロジェクトを丸ごと焼き直さずに済ませる。
-    // 次の import で [cache] は落ちるので、以降この経路は通らない。
-    CacheInfo info;
-    const toml::table root = LoadExistingRoot(MetaPathForSource(fbxAbsPath));
-    const toml::table* cache = root["cache"].as_table();
-    if (!cache) {
-        return info;
-    }
-    // .meta 時代の source_hash も «パス + サイズ + 更新時刻» 形式。移行枠で受ける。
-    info.legacyStamp  = (*cache)["source_hash"].value_or(std::string{});
-    info.settingsHash = (*cache)["settings_hash"].value_or(std::string{});
-    return info;
+        return { entry.contentHash, entry.settingsHash, entry.size, entry.mtime };
+    return {};
 }
 
 std::string FbxMetaSerializer::SourceContentHash(const std::string& fbxAbsPath)
@@ -410,11 +373,6 @@ bool FbxMetaSerializer::SourceStamp(const std::string& fbxAbsPath,
     outSize  = static_cast<uint64_t>(size);
     outMTime = static_cast<int64_t>(writeTime.time_since_epoch().count());
     return true;
-}
-
-std::string FbxMetaSerializer::LegacyStampHash(const std::string& fbxAbsPath)
-{
-    return ComputeLegacyStampHash(fbxAbsPath);
 }
 
 std::string FbxMetaSerializer::SettingsHash(const FbxImportOptions& options)

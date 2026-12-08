@@ -23,17 +23,15 @@ public:
     [[nodiscard]] static bool SaveOptions(const std::string& fbxAbsPath, const FbxImportOptions& options);
 
     /// @note import 成功後に、元 FBX と設定の fingerprint を ImportCacheStore へ記録する。
-    /// @note source mtime だけでは import 設定変更を検出できないため、設定の fingerprint も併せて記録する。旧形式で .meta に残っている [cache] はここで落とす。
+    /// @note source mtime だけでは import 設定変更を検出できないため、設定の fingerprint も併せて記録する。.meta には書かない。
     [[nodiscard]] static bool SaveCacheInfo(const std::string& fbxAbsPath, const FbxImportOptions& options);
 
-    /// @note 記録済みの fingerprint。未記録・読めない場合は空文字が入る。
-    /// @note ImportCacheStore を引き、無ければ旧形式 (.meta の [cache]) へフォールバックする。
+    /// @note 記録済みの fingerprint。未記録・読めない場合は空文字が入る。ImportCacheStore だけを引く。
     struct CacheInfo {
         std::string contentHash;   ///< 原本の «中身» のハッシュ
         std::string settingsHash;
         uint64_t    size  = 0;     ///< 前回 import 時のファイルサイズ
         int64_t     mtime = 0;     ///< 前回 import 時の更新時刻
-        std::string legacyStamp;   ///< 旧形式の記録。移行判定にだけ使う
     };
     [[nodiscard]] static CacheInfo LoadCacheInfo(const std::string& fbxAbsPath);
 
@@ -44,9 +42,6 @@ public:
     /// @note 中身を読まずに取れる目印。取得できなければ false。
     [[nodiscard]] static bool SourceStamp(const std::string& fbxAbsPath,
                                           uint64_t& outSize, int64_t& outMTime);
-
-    /// @note 旧形式の fingerprint (パス + サイズ + 更新時刻)。移行判定にだけ使う。
-    [[nodiscard]] static std::string LegacyStampHash(const std::string& fbxAbsPath);
 
     [[nodiscard]] static std::string SettingsHash(const FbxImportOptions& options);
 

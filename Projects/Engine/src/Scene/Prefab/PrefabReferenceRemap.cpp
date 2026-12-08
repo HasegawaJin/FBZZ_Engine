@@ -158,42 +158,9 @@ public:
 
     void RemapIKChain(IKChain& chain) const
     {
-        const auto migrate = [&](ObjectReference& reference, EntityID legacy,
-                                 const std::string& legacyGuid, const std::string& name, bool pending) {
-            if (!pending || !reference.guid.empty()) {
-                return;
-            }
-            reference.guid = legacyGuid;
-            const GameObject* original = nullptr;
-            if (reference.guid.empty() && m_sourceScene && legacy.IsValid()) {
-                original = m_sourceScene->GetGameObject(legacy);
-            }
-            if (reference.guid.empty() && !original && m_sourceScene && !name.empty()) {
-                auto candidates = m_sourceScene->GetRootGameObjects();
-                while (!candidates.empty()) {
-                    const GameObject* object = candidates.back(); candidates.pop_back();
-                    for (int i = 0; i < object->GetChildCount(); ++i) {
-                        candidates.push_back(object->GetChild(i));
-                    }
-                    if (object->name != name) {
-                        continue;
-                    }
-                    if (original) { original = nullptr; break; }
-                    original = object;
-                }
-            }
-            if (original) {
-                reference.guid = original->instanceId;
-            }
-            reference.id = legacy;
-            reference.sceneGeneration = m_sourceScene ? m_sourceScene->GetRenderSceneGeneration() : 0;
-        };
-        migrate(chain.targetReference, chain.targetEntity, chain.targetGuid, chain.targetName, chain.targetReferenceMigrationPending);
-        migrate(chain.poleReference, chain.poleEntity, chain.poleGuid, chain.poleName, chain.poleReferenceMigrationPending);
         Remap(chain.targetReference); Remap(chain.poleReference);
         chain.targetEntity = chain.targetReference.id; chain.targetGuid = chain.targetReference.guid;
         chain.poleEntity = chain.poleReference.id; chain.poleGuid = chain.poleReference.guid;
-        chain.targetReferenceMigrationPending = false; chain.poleReferenceMigrationPending = false;
     }
 
 private:
