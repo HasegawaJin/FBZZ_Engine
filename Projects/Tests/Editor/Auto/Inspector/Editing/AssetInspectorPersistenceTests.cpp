@@ -690,11 +690,11 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsSceneSwitchDuringNa
     auto parameter = editor::ai::JsonValue::MakeArray();
     parameter.Push(editor::ai::JsonValue(0.4));
     payload.Set("value", std::move(parameter));
-    editor::ai::bus::Outcome error;
+    editor::OpResult error;
     const auto command = entry->builder(Context(), "material.override", payload, error, {}, nullptr);
     EXPECT_TRUE(called);
     EXPECT_EQ(command, nullptr);
-    EXPECT_EQ(error.code, "CONFLICT");
+    EXPECT_EQ(error.errorCode, "CONFLICT");
     EXPECT_EQ(otherMaterial.ReadAuthoring(), otherBefore);
 }
 
@@ -735,11 +735,11 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsReplacementOwnerDur
     auto parameter = editor::ai::JsonValue::MakeArray();
     parameter.Push(editor::ai::JsonValue(0.4));
     payload.Set("value", std::move(parameter));
-    editor::ai::bus::Outcome error;
+    editor::OpResult error;
     const auto command = entry->builder(Context(), "material.override", payload, error, {}, nullptr);
     ASSERT_NE(replacementSnapshot, nullptr);
     EXPECT_EQ(command, nullptr);
-    EXPECT_EQ(error.code, "CONFLICT");
+    EXPECT_EQ(error.errorCode, "CONFLICT");
     auto* current = object.GetComponent<scene::MaterialComponent>();
     ASSERT_NE(current, nullptr);
     EXPECT_EQ(current->ReadAuthoring(), replacementSnapshot);

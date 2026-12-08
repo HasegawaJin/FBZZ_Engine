@@ -125,36 +125,36 @@ std::string FluidProjectRelative(const editor::EditorContext& ctx, const std::st
 }
 
 bool ResolveFluidPath(const editor::EditorContext& ctx, const std::string& requested,
-                      std::filesystem::path& outFile, std::string& outRelative, Outcome& err)
+                      std::filesystem::path& outFile, std::string& outRelative, OpResult& err)
 {
     if (ctx.projectRoot.empty()) {
-        err = Outcome::Err("NO_PROJECT", "projectRoot が未設定です");
+        err = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
         return false;
     }
     std::error_code ec;
     if (!ResolveProjectFile(ctx, requested, outFile, outRelative)
         || std::filesystem::is_directory(outFile, ec)) {
-        err = Outcome::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
+        err = OpResult::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
         return false;
     }
     if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(outFile.extension())) != asset::AssetKind::Fluid) {
-        err = Outcome::Err("BAD_PATH", ".fluid のパスを指定してください: " + requested);
+        err = OpResult::Err("BAD_PATH", ".fluid のパスを指定してください: " + requested);
         return false;
     }
     return true;
 }
 
 bool LoadFluidAt(const std::filesystem::path& file, const std::string& relative,
-                 fluid::FluidRecipe& outRecipe, Outcome& err)
+                 fluid::FluidRecipe& outRecipe, OpResult& err)
 {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) {
-        err = Outcome::Err("FLUID_NOT_FOUND", ".fluid が見つかりません: " + relative);
+        err = OpResult::Err("FLUID_NOT_FOUND", ".fluid が見つかりません: " + relative);
         return false;
     }
     std::string reason;
     if (!asset::LoadFluidRecipe(FluidAbsolutePath(file), outRecipe, &reason)) {
-        err = Outcome::Err("FLUID_READ_FAILED", ".fluid を読み取れません: " + relative
+        err = OpResult::Err("FLUID_READ_FAILED", ".fluid を読み取れません: " + relative
                            + (reason.empty() ? std::string{} : " (" + reason + ")"));
         return false;
     }
@@ -393,7 +393,7 @@ void ApplyFluidValue(fluid::FluidRecipe& recipe, const std::string& path,
 /// @note 一部だけ書いて成功にすると、書けなかったキーを AI が見落としたまま焼き直しに進み、
 /// @note 何度焼いても狙いの絵にならない。
 bool ApplyFluidFields(fluid::FluidRecipe& recipe, const JsonValue& fields,
-                      std::vector<std::string>& outChanged, Outcome& err,
+                      std::vector<std::string>& outChanged, OpResult& err,
                       std::vector<std::string>* outClamped = nullptr,
                       const std::string& basePath = std::string{})
 
@@ -413,12 +413,12 @@ bool ApplyFluidFields(fluid::FluidRecipe& recipe, const JsonValue& fields,
         return text;
     };
     if (!report.unknown.empty()) {
-        err = Outcome::Err("UNKNOWN_FIELD", "未知のキー: " + join(report.unknown)
+        err = OpResult::Err("UNKNOWN_FIELD", "未知のキー: " + join(report.unknown)
                            + " (fluid_schema で項目名を確認してください。何も書き込んでいません)");
         return false;
     }
     if (!report.errors.empty()) {
-        err = Outcome::Err("TYPE_MISMATCH", join(report.errors) + " (何も書き込んでいません)");
+        err = OpResult::Err("TYPE_MISMATCH", join(report.errors) + " (何も書き込んでいません)");
         return false;
     }
     recipe = std::move(working);
@@ -479,7 +479,7 @@ void CollectFluidTextureChecks(const std::vector<std::string>& changed, std::vec
 /// @note 外を拒むのは今回書いたときだけ。既存の .fluid が実パスを持っていても shape の変更までは止めない。
 bool CheckFluidTextureSources(const editor::EditorContext& ctx, const fluid::FluidRecipe& recipe,
                               const std::vector<std::string>& changed, std::vector<std::string>& outWarnings,
-                              Outcome& err, std::size_t addedSource = kNoFluidSource)
+                              OpResult& err, std::size_t addedSource = kNoFluidSource)
 {
     namespace fs = std::filesystem;
     std::vector<FluidTextureCheck> checks;
@@ -518,7 +518,7 @@ bool CheckFluidTextureSources(const editor::EditorContext& ctx, const fluid::Flu
         std::string relative;
         if (!ResolveProjectFile(ctx, imagePath, file, relative)) {
             if (check.textureWritten) {
-                err = Outcome::Err("BAD_PATH", key + " は projectRoot 相対の画像パスで指定してください (例 \"Assets/Textures/Logo.png\"。何も書き込んでいません): "
+                err = OpResult::Err("BAD_PATH", key + " は projectRoot 相対の画像パスで指定してください (例 \"Assets/Textures/Logo.png\"。何も書き込んでいません): "
                                    + source.texture);
                 return false;
             }
@@ -626,7 +626,7 @@ struct FluidOperatorList {
     const char* noun = "";  ///< Undo の表示名 ("AI: Add Fluid Collider")。
 };
 
-bool ReadFluidOperatorList(const JsonValue& payload, FluidOperatorList& out, Outcome& err)
+bool ReadFluidOperatorList(const JsonValue& payload, FluidOperatorList& out, OpResult& err)
 {
     const std::string list = util::StringUtils::ToLowerCopy(StringField(payload, "list"));
     if (list == "source") {
@@ -641,7 +641,7 @@ bool ReadFluidOperatorList(const JsonValue& payload, FluidOperatorList& out, Out
         out = { list, "shape", static_cast<std::size_t>(fluid::kMaxFluidColliders), "Collider" };
         return true;
     }
-    err = Outcome::Err("BAD_ARG", "list は \"source\" (発生源) / \"force\" (力) / \"collider\" (障害物) のいずれかを指定してください: "
+    err = OpResult::Err("BAD_ARG", "list は \"source\" (発生源) / \"force\" (力) / \"collider\" (障害物) のいずれかを指定してください: "
                        + StringField(payload, "list"));
     return false;
 }
@@ -662,7 +662,7 @@ auto WithFluidOperatorList(fluid::FluidRecipe& recipe, const std::string& list, 
 
 /// @brief 省略なら hasValue=false で成功。数値でない・整数でない・[0, maxInclusive] の外は BAD_ARG。
 bool ReadFluidOperatorIndex(const JsonValue& payload, const char* key, std::size_t maxInclusive,
-                            std::size_t& out, bool& hasValue, Outcome& err)
+                            std::size_t& out, bool& hasValue, OpResult& err)
 {
     const JsonValue* value = payload.Find(key);
     hasValue = value != nullptr && !value->IsNull();
@@ -673,7 +673,7 @@ bool ReadFluidOperatorIndex(const JsonValue& payload, const char* key, std::size
         && std::floor(value->AsNumber()) == value->AsNumber()
         && value->AsNumber() <= static_cast<double>(maxInclusive);
     if (!integral) {
-        err = Outcome::Err("BAD_ARG", std::string(key) + " は 0〜" + std::to_string(maxInclusive)
+        err = OpResult::Err("BAD_ARG", std::string(key) + " は 0〜" + std::to_string(maxInclusive)
                            + " の整数で指定してください");
         return false;
     }
@@ -696,7 +696,7 @@ void MoveFluidOperator(std::vector<T>& items, std::size_t from, std::size_t to)
 /// @brief fluid.addOperator / removeOperator / moveOperator。レシピを直してから fluid.set と同じ書き込みにする。
 std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, const std::string& type,
                                                     const JsonValue& payload, const std::filesystem::path& file,
-                                                    const std::string& relative, Outcome& err,
+                                                    const std::string& relative, OpResult& err,
                                                     JsonValue* detailSink, std::shared_ptr<bool> written)
 {
     fluid::FluidRecipe recipe;
@@ -717,7 +717,7 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
 
     if (type == "fluid.addOperator") {
         if (count >= list.limit) {
-            err = Outcome::Err("OPERATOR_LIMIT", list.name + " は " + std::to_string(list.limit)
+            err = OpResult::Err("OPERATOR_LIMIT", list.name + " は " + std::to_string(list.limit)
                                + " 個までです (今 " + std::to_string(count) + " 個)。不要な部品を fluid_remove_operator で消してください");
             return nullptr;
         }
@@ -737,13 +737,13 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
 
         if (const JsonValue* typeValue = payload.Find("type"); typeValue != nullptr && !typeValue->IsNull()) {
             if (!typeValue->IsString() && !typeValue->IsNumber()) {
-                err = Outcome::Err("BAD_ARG", "type はラベル文字列 (fluid_schema の operators." + list.name + ".types) で指定してください");
+                err = OpResult::Err("BAD_ARG", "type はラベル文字列 (fluid_schema の operators." + list.name + ".types) で指定してください");
                 return nullptr;
             }
             FluidFieldReport report;
             ApplyFluidValue(recipe, elementPath + "." + list.typeField, *typeValue, report);
             if (!report.errors.empty() || report.applied.empty()) {
-                err = Outcome::Err("BAD_ARG", "未知の type です"
+                err = OpResult::Err("BAD_ARG", "未知の type です"
                                    + (report.errors.empty() ? std::string{} : ": " + report.errors.front()));
                 return nullptr;
             }
@@ -753,7 +753,7 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
         std::vector<std::string> clamped;
         if (const JsonValue* fields = payload.Find("fields"); fields != nullptr && !fields->IsNull()) {
             if (!fields->IsObject()) {
-                err = Outcome::Err("BAD_ARG", "fields はオブジェクト (新しい部品 1 つぶんの部分指定) で指定してください");
+                err = OpResult::Err("BAD_ARG", "fields はオブジェクト (新しい部品 1 つぶんの部分指定) で指定してください");
                 return nullptr;
             }
             if (!ApplyFluidFields(recipe, *fields, changed, err, &clamped, elementPath)) {
@@ -777,7 +777,7 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
         label = std::string("AI: Add Fluid ") + list.noun;
     } else if (type == "fluid.removeOperator") {
         if (count == 0) {
-            err = Outcome::Err("BAD_ARG", list.name + " に部品がありません");
+            err = OpResult::Err("BAD_ARG", list.name + " に部品がありません");
             return nullptr;
         }
         std::size_t index = 0;
@@ -786,7 +786,7 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
             return nullptr;
         }
         if (!hasIndex) {
-            err = Outcome::Err("BAD_ARG", "index (消す部品の添字) が必要です");
+            err = OpResult::Err("BAD_ARG", "index (消す部品の添字) が必要です");
             return nullptr;
         }
         WithFluidOperatorList(recipe, list.name, [index](auto& items) {
@@ -797,7 +797,7 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
         label = std::string("AI: Remove Fluid ") + list.noun;
     } else {
         if (count == 0) {
-            err = Outcome::Err("BAD_ARG", list.name + " に部品がありません");
+            err = OpResult::Err("BAD_ARG", list.name + " に部品がありません");
             return nullptr;
         }
         std::size_t from = 0;
@@ -811,7 +811,7 @@ std::unique_ptr<ICommand> BuildFluidOperatorCommand(editor::EditorContext& ctx, 
             return nullptr;
         }
         if (!hasFrom || !hasTo) {
-            err = Outcome::Err("BAD_ARG", "from と to (部品の添字) が必要です");
+            err = OpResult::Err("BAD_ARG", "from と to (部品の添字) が必要です");
             return nullptr;
         }
         WithFluidOperatorList(recipe, list.name, [from, to](auto& items) { MoveFluidOperator(items, from, to); });
@@ -841,7 +841,7 @@ void AppendFluidEditorWarning(const std::filesystem::path& file, std::vector<std
 /// @brief fluid.create / fluid.set / 部品の増減。Undo で戻せるファイル書き込みだけを作る。
 /// @note editor.transaction からも組めるよう BuildCommand からも呼ぶ。
 std::unique_ptr<ICommand> BuildFluidAssetCommand(editor::EditorContext& ctx, const std::string& type,
-                                                 const JsonValue& payload, Outcome& err,
+                                                 const JsonValue& payload, OpResult& err,
                                                  JsonValue* detailSink, std::shared_ptr<bool> written)
 {
     namespace fs = std::filesystem;
@@ -858,7 +858,7 @@ std::unique_ptr<ICommand> BuildFluidAssetCommand(editor::EditorContext& ctx, con
         }
         asset::FluidPreset preset = asset::FluidPreset::Smoke;
         if (!FindFluidPreset(presetName, preset)) {
-            err = Outcome::Err("UNKNOWN_PRESET", "未知のプリセットです: " + presetName
+            err = OpResult::Err("UNKNOWN_PRESET", "未知のプリセットです: " + presetName
                                + " (" + FluidPresetIdList() + ")");
             return nullptr;
         }
@@ -867,7 +867,7 @@ std::unique_ptr<ICommand> BuildFluidAssetCommand(editor::EditorContext& ctx, con
         std::error_code ec;
         const bool exists = fs::exists(file, ec);
         if (exists && !overwrite) {
-            err = Outcome::Err("FLUID_EXISTS", "既にあります: " + relative + " (置き換えるなら overwrite=true)");
+            err = OpResult::Err("FLUID_EXISTS", "既にあります: " + relative + " (置き換えるなら overwrite=true)");
             return nullptr;
         }
         if (detailSink != nullptr) {
@@ -891,7 +891,7 @@ std::unique_ptr<ICommand> BuildFluidAssetCommand(editor::EditorContext& ctx, con
         }
         const JsonValue* fields = payload.Find("fields");
         if (fields == nullptr || !fields->IsObject() || fields->AsObject().empty()) {
-            err = Outcome::Err("BAD_ARG", "fields に 1 つ以上の項目を持つオブジェクトが必要です");
+            err = OpResult::Err("BAD_ARG", "fields に 1 つ以上の項目を持つオブジェクトが必要です");
             return nullptr;
         }
         std::vector<std::string> changed;
@@ -921,7 +921,7 @@ std::unique_ptr<ICommand> BuildFluidAssetCommand(editor::EditorContext& ctx, con
         return BuildFluidOperatorCommand(ctx, type, payload, file, relative, err, detailSink, std::move(written));
     }
 
-    err = Outcome::Err("UNKNOWN_COMMAND", "未対応の fluid コマンドです: " + type);
+    err = OpResult::Err("UNKNOWN_COMMAND", "未対応の fluid コマンドです: " + type);
     return nullptr;
 }
 
@@ -935,12 +935,12 @@ void ExecuteFluidCommand(editor::EditorContext& ctx, std::unique_ptr<ICommand> c
     }
 }
 
-bool ReadFluidJobId(const JsonValue& payload, std::uint32_t& outId, Outcome& err)
+bool ReadFluidJobId(const JsonValue& payload, std::uint32_t& outId, OpResult& err)
 {
     const JsonValue* value = payload.Find("job");
     if (value == nullptr || !value->IsNumber() || value->AsNumber() < 1.0
         || value->AsNumber() > 4294967295.0 || std::floor(value->AsNumber()) != value->AsNumber()) {
-        err = Outcome::Err("BAD_ARG", "job (1 以上の整数) が必要です");
+        err = OpResult::Err("BAD_ARG", "job (1 以上の整数) が必要です");
         return false;
     }
     outId = static_cast<std::uint32_t>(value->AsNumber());
@@ -968,9 +968,9 @@ bool IsFluidEffectName(const std::string& name)
     return true;
 }
 
-Outcome FluidServiceUnavailable()
+OpResult FluidServiceUnavailable()
 {
-    return Outcome::Err("SERVICE_UNAVAILABLE", "流体の焼きサービスがありません (エディター本体でのみ使えます)");
+    return OpResult::Err("SERVICE_UNAVAILABLE", "流体の焼きサービスがありません (エディター本体でのみ使えます)");
 }
 
 JsonValue FluidCatalog(fluid::FluidRecipe recipe)
@@ -1061,7 +1061,7 @@ JsonValue FluidOperatorSchema(const JsonValue& baseCatalog, std::string_view lis
     return section;
 }
 
-Outcome DoFluidSchema()
+OpResult DoFluidSchema()
 {
     fluid::FluidRecipe recipe;
     // 配列のスキーマは先頭要素から採る (JsonCatalogReflector)。空のままだと要素の項目が 1 つも出ない。
@@ -1152,14 +1152,14 @@ Outcome DoFluidSchema()
         "どれで解いたかは fluid_job_status の solverUsed に出ます。"
         "焼きとプレビューは同じ経路で解くので、fluid_preview の frame と fluid_bake のコマは同じ絵です。"
         "絵が変わったかどうかは fingerprint (16 桁) の一致で判定できます。")));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoFluidGet(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoFluidGet(editor::EditorContext& ctx, const JsonValue& payload)
 {
     std::filesystem::path file;
     std::string relative;
-    Outcome err;
+    OpResult err;
     if (!ResolveFluidPath(ctx, StringField(payload, "path"), file, relative, err)) {
         return err;
     }
@@ -1172,20 +1172,20 @@ Outcome DoFluidGet(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("path", JsonValue(relative));
     result.Set("bakeMode", JsonValue(recipe.bake.mode == fluid::FluidBakeMode::Volume3D ? "3d" : "2d"));
     result.Set("recipe", FluidRecipeToJson(recipe));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
 {
     std::uint32_t id = 0;
-    Outcome err;
+    OpResult err;
     if (!ReadFluidJobId(payload, id, err)) {
         return err;
     }
     // サービスが無ければジョブも存在し得ない。区別すると AI が «待てば出る» と誤読する。
     const editor::FluidJobStatus* status = ctx.fluidBake != nullptr ? ctx.fluidBake->Find(id) : nullptr;
     if (status == nullptr)
-        return Outcome::Err("FLUID_JOB_NOT_FOUND", "ジョブが見つかりません: " + std::to_string(id)
+        return OpResult::Err("FLUID_JOB_NOT_FOUND", "ジョブが見つかりません: " + std::to_string(id)
                             + " (終わったジョブは直近 32 件だけ残ります)");
 
     JsonValue outputs = JsonValue::MakeArray();
@@ -1248,19 +1248,19 @@ Outcome DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
             result.Set("image", std::move(image));
         }
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief fluid.* コマンドの実体。create / set は Undo 可能。
 /// @note 焼き系 (preview / bake / cancel と createEffect の焼き部分) は build.run と同じく
 /// @note ジョブを受け付けるだけで Undo に載せない。
-Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, const JsonValue& payload, bool dryRun)
+OpResult DoFluidCommand(editor::EditorContext& ctx, const std::string& type, const JsonValue& payload, bool dryRun)
 {
     namespace fs = std::filesystem;
     const char* kPoll = "fluid_job_status";
 
     if (IsFluidAssetCommand(type)) {
-        Outcome err;
+        OpResult err;
         JsonValue detail = JsonValue::MakeObject();
         auto written = std::make_shared<bool>(false);
         std::unique_ptr<ICommand> command = BuildFluidAssetCommand(ctx, type, payload, err, &detail, written);
@@ -1268,15 +1268,15 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
             return err;
         }
         if (dryRun) {
-            Outcome preview = DryRunPreview(type);
-            preview.result.Set("detail", std::move(detail));
+            OpResult preview = DryRunPreview(type);
+            preview.data.Set("detail", JsonToOpData(std::move(detail)));
             return preview;
         }
         ExecuteFluidCommand(ctx, std::move(command));
         if (!*written) {
-            return Outcome::Err("FLUID_WRITE_FAILED", ".fluid を書き込めません: " + StringField(payload, "path"));
+            return OpResult::Err("FLUID_WRITE_FAILED", ".fluid を書き込めません: " + StringField(payload, "path"));
         }
-        return Outcome::Ok(std::move(detail));
+        return OkJson(std::move(detail));
     }
 
     if (type == "fluid.preview" || type == "fluid.bake") {
@@ -1285,20 +1285,20 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
         }
         fs::path file;
         std::string relative;
-        Outcome err;
+        OpResult err;
         if (!ResolveFluidPath(ctx, StringField(payload, "path"), file, relative, err)) {
             return err;
         }
         std::error_code ec;
         if (!fs::is_regular_file(file, ec)) {
-            return Outcome::Err("FLUID_NOT_FOUND", ".fluid が見つかりません: " + relative);
+            return OpResult::Err("FLUID_NOT_FOUND", ".fluid が見つかりません: " + relative);
         }
 
         fs::path materialRelative(relative);
         materialRelative.replace_extension(".mat");
         if (dryRun) {
-            Outcome preview = DryRunPreview(type);
-            preview.result.Set("path", JsonValue(relative));
+            OpResult preview = DryRunPreview(type);
+            preview.data.Set("path", OpData(relative));
             return preview;
         }
 
@@ -1339,7 +1339,7 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
             id = ctx.fluidBake->EnqueueBake(ctx, request, jobError);
         }
         if (id == 0) {
-            return Outcome::Err(jobError.code.empty() ? "FLUID_BAKE_FAILED" : jobError.code, jobError.message);
+            return OpResult::Err(jobError.code.empty() ? "FLUID_BAKE_FAILED" : jobError.code, jobError.message);
         }
 
         JsonValue result = JsonValue::MakeObject();
@@ -1350,12 +1350,12 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
         if (type == "fluid.bake") {
             result.Set("materialPath", JsonValue(materialRelative.generic_string()));
         }
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
 
     if (type == "fluid.cancel") {
         std::uint32_t id = 0;
-        Outcome err;
+        OpResult err;
         if (!ReadFluidJobId(payload, id, err)) {
             return err;
         }
@@ -1368,13 +1368,13 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
         JsonValue result = JsonValue::MakeObject();
         result.Set("job", JsonValue(static_cast<std::int64_t>(id)));
         result.Set("cancelled", JsonValue(ctx.fluidBake->Cancel(id)));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
 
     if (type == "fluid.createEffect") {
         const std::string name = StringField(payload, "name");
         if (!IsFluidEffectName(name)) {
-            return Outcome::Err("BAD_ARG", "name はファイル名 1 つ分 (64 文字以内・区切り文字と先頭の . は不可) で指定してください");
+            return OpResult::Err("BAD_ARG", "name はファイル名 1 つ分 (64 文字以内・区切り文字と先頭の . は不可) で指定してください");
         }
         std::string dir = StringField(payload, "dir");
         while (!dir.empty() && (dir.back() == '/' || dir.back() == '\\')) {
@@ -1386,13 +1386,13 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
 
         fs::path file;
         std::string relative;
-        Outcome err;
+        OpResult err;
         if (!ResolveFluidPath(ctx, dir + "/" + name + ".fluid", file, relative, err)) {
             return err;
         }
         std::error_code ec;
         if (fs::exists(file, ec)) {
-            return Outcome::Err("FLUID_EXISTS", "既にあります: " + relative);
+            return OpResult::Err("FLUID_EXISTS", "既にあります: " + relative);
         }
 
         std::string presetName = StringField(payload, "preset");
@@ -1401,7 +1401,7 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
         }
         asset::FluidPreset preset = asset::FluidPreset::Smoke;
         if (!FindFluidPreset(presetName, preset)) {
-            return Outcome::Err("UNKNOWN_PRESET", "未知のプリセットです: " + presetName + " (" + FluidPresetIdList() + ")");
+            return OpResult::Err("UNKNOWN_PRESET", "未知のプリセットです: " + presetName + " (" + FluidPresetIdList() + ")");
         }
         fluid::FluidRecipe recipe = asset::MakeFluidPreset(preset);
         std::vector<std::string> changed;
@@ -1409,7 +1409,7 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
         std::vector<std::string> warnings;
         if (const JsonValue* fields = payload.Find("fields"); fields != nullptr) {
             if (!fields->IsObject()) {
-                return Outcome::Err("BAD_ARG", "fields はオブジェクトで指定してください");
+                return OpResult::Err("BAD_ARG", "fields はオブジェクトで指定してください");
             }
             if (!ApplyFluidFields(recipe, *fields, changed, err, &clamped)) {
                 return err;
@@ -1448,18 +1448,18 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
             result.Set("vfxPath", JsonValue(vfxRelative.generic_string()));
         }
         if (dryRun) {
-            Outcome preview = DryRunPreview(type);
-            preview.result.Set("detail", std::move(result));
+            OpResult preview = DryRunPreview(type);
+            preview.data.Set("detail", JsonToOpData(std::move(result)));
             return preview;
         }
 
         auto written = std::make_shared<bool>(false);
         ExecuteFluidCommand(ctx, MakeFluidWriteCommand(ctx, "AI: Create Fluid Effect", file, recipe, written));
         if (!*written) {
-            return Outcome::Err("FLUID_WRITE_FAILED", ".fluid を書き込めません: " + relative);
+            return OpResult::Err("FLUID_WRITE_FAILED", ".fluid を書き込めません: " + relative);
         }
         if (!bake) {
-            return Outcome::Ok(std::move(result));
+            return OkJson(std::move(result));
         }
 
         editor::FluidBakeRequest request;
@@ -1474,15 +1474,15 @@ Outcome DoFluidCommand(editor::EditorContext& ctx, const std::string& type, cons
             bakeError.Set("code", JsonValue(jobError.code.empty() ? std::string("FLUID_BAKE_FAILED") : jobError.code));
             bakeError.Set("message", JsonValue(jobError.message));
             result.Set("bakeError", std::move(bakeError));
-            return Outcome::Ok(std::move(result));
+            return OkJson(std::move(result));
         }
         result.Set("job", JsonValue(static_cast<std::int64_t>(id)));
         result.Set("async", JsonValue(true));
         result.Set("poll", JsonValue(kPoll));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
 
-    return Outcome::Err("UNKNOWN_COMMAND", "未対応の fluid コマンドです: " + type);
+    return OpResult::Err("UNKNOWN_COMMAND", "未対応の fluid コマンドです: " + type);
 }
 } /// namespace
 
@@ -1495,7 +1495,7 @@ void RegisterFluidHandlers(BusHandlerTable& table)
     const CommandFn command = [](BusCall& call) { return DoFluidCommand(call.ctx, call.type, call.payload, call.dryRun); };
     // .fluid の作成・編集はファイル単体で完結し、transaction にも混ぜられる。
     const BuilderFn assetEdit = [](editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
-                                   Outcome& err, std::shared_ptr<std::string>, JsonValue* detailSink) {
+                                   OpResult& err, std::shared_ptr<std::string>, JsonValue* detailSink) {
         return BuildFluidAssetCommand(ctx, type, payload, err, detailSink, nullptr);
     };
     for (const char* type : { "fluid.create", "fluid.set", "fluid.addOperator", "fluid.removeOperator", "fluid.moveOperator" }) {

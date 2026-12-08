@@ -5,7 +5,6 @@
 #include "BusInternal.hpp"
 
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
-#include <Editor/Ai/Bus/OperatorBridge.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
@@ -198,23 +197,13 @@ JsonValue SnapshotComponents(GameObject& go, bool observations)
     return array;
 }
 
-/// @brief OperatorBridge の結果を Outcome へ詰め替える。
-/// @note Outcome はこの翻訳単位に閉じた型なので、境界で 1 度だけ変換する。
-Outcome FromBridge(OperatorBridgeResult bridge)
-{
-    if (bridge.ok) {
-        return Outcome::Ok(std::move(bridge.result));
-    }
-    return Outcome::Err(std::move(bridge.code), std::move(bridge.message));
-}
-
 /// @brief dryRun 応答として、変更せず「何をする予定か」を返す。
-Outcome DryRunPreview(const std::string& type)
+OpResult DryRunPreview(const std::string& type)
 {
     JsonValue result = JsonValue::MakeObject();
     result.Set("dryRun", JsonValue(true));
     result.Set("would", JsonValue(type));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief 2つの JSON 値が同じ大分類 (数値/真偽/文字列/配列/オブジェクト) かを判定する。

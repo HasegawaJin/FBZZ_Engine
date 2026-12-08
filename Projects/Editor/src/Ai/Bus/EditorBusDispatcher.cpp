@@ -24,45 +24,56 @@ namespace {
 using bus::BusCall;
 using bus::BusHandlerEntry;
 using bus::BusKind;
-using bus::Outcome;
+
+/// @brief builder が command を返さなかったときの結果を、必ず失敗にして返す。
+/// @param[in] error builder が書いた失敗。builder が書き忘れて成功のままなら置き換える。
+/// @param[in] type 失敗した要求の型名。
+/// @note OpResult は既定で成功なので、書き忘れを成功応答として返さないための検問をここ 1 箇所に置く。
+OpResult EnsureFailure(OpResult error, const std::string& type)
+{
+    if (!error.ok) {
+        return error;
+    }
+    return OpResult::Err("COMMAND_FAILED", "Command を構築できませんでした: " + type);
+}
 
 /// @brief 複数の Undo 可能 Command を 1 つの Undo 単位にまとめて適用する (editor.transaction)。
 /// @note 要素は BUILDER か、transaction 用 builder を併せ持つ COMMAND だけ。焼き等の取り消せない操作は混ぜさせない。
-Outcome DoTransaction(BusCall& call)
+OpResult DoTransaction(BusCall& call)
 {
     editor::EditorContext& ctx = call.ctx;
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
-        return Outcome::Err("PLAY_MUTATION_UNSUPPORTED", "Play temporary managed settings use one checked Configure batch, not a legacy editor transaction.");
+        return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "Play temporary managed settings use one checked Configure batch, not a legacy editor transaction.");
     }
     if (ctx.undoStack == nullptr) {
-        return Outcome::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
     }
     const std::string label = bus::StringField(call.payload, "label");
     const JsonValue* cmds = call.payload.Find("cmds");
     if (cmds == nullptr || !cmds->IsArray() || cmds->AsArray().empty()) {
-        return Outcome::Err("BAD_ARG", "cmds 配列が必要です");
+        return OpResult::Err("BAD_ARG", "cmds 配列が必要です");
     }
     auto composite = std::make_unique<CompositeCommand>(label.empty() ? "AI: Transaction" : label);
     for (const JsonValue& sub : cmds->AsArray()) {
         if (!sub.IsObject()) {
-            return Outcome::Err("BAD_ARG", "cmds の要素がオブジェクトではありません");
+            return OpResult::Err("BAD_ARG", "cmds の要素がオブジェクトではありません");
         }
         const std::string subType = bus::StringField(sub, "t");
         const BusHandlerEntry* entry = call.table.Find(subType);
         if (entry == nullptr || entry->builder == nullptr) {
             if (subType.starts_with("fluid.")) {
-                return Outcome::Err("UNSUPPORTED",
+                return OpResult::Err("UNSUPPORTED",
                     "この fluid コマンドは transaction 内で使用できません (焼き・プレビューは Undo できないため単独で呼んでください): " + subType);
             }
-            return Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + subType);
+            return OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + subType);
         }
-        Outcome subErr;
+        OpResult subErr;
         std::unique_ptr<ICommand> subCommand = entry->builder(ctx, subType, sub, subErr, nullptr, nullptr);
         if (subCommand == nullptr) {
-            return subErr;
+            return EnsureFailure(std::move(subErr), subType);
         }
         if (!subCommand->SupportsLegacyComposition()) {
-            return Outcome::Err("UNSUPPORTED", "Checked settings transactions require one shared batch and cannot be grouped here: " + subType);
+            return OpResult::Err("UNSUPPORTED", "Checked settings transactions require one shared batch and cannot be grouped here: " + subType);
         }
         composite->Add(std::move(subCommand));
     }
@@ -72,60 +83,80 @@ Outcome DoTransaction(BusCall& call)
         result.Set("would", JsonValue("editor.transaction"));
         result.Set("atomic", JsonValue(false));
         result.Set("count", JsonValue(static_cast<int>(cmds->AsArray().size())));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     if (!ctx.undoStack->Execute(std::move(composite))) {
-        return Outcome::Err("TRANSACTION_FAILED", ctx.undoStack->LastDiagnostic());
+        return OpResult::Err("TRANSACTION_FAILED", ctx.undoStack->LastDiagnostic());
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("committed", JsonValue(label));
     result.Set("atomic", JsonValue(false));
     result.Set("count", JsonValue(static_cast<int>(cmds->AsArray().size())));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
+}
+
+/// @brief 登録表の全件を、契約の生成と editor.bus.list が共有する記述へ写す。
+std::vector<BusTypeDescriptor> DescribeTable(const bus::BusHandlerTable& table)
+{
+    std::vector<BusTypeDescriptor> descriptors;
+    for (const BusHandlerEntry& entry : table.Entries()) {
+        BusTypeDescriptor descriptor;
+        descriptor.type = entry.type;
+        if (entry.kind == BusKind::QUERY) {
+            descriptor.kind = "query";
+        } else if (entry.kind == BusKind::COMMAND) {
+            descriptor.kind = "command";
+        } else {
+            descriptor.kind = "undoable";
+        }
+        descriptor.transaction = entry.builder != nullptr;
+        descriptors.push_back(std::move(descriptor));
+    }
+    return descriptors;
 }
 
 /// @brief 登録済みの型名と種別を返す (editor.bus.list)。MCP 契約との突き合わせに使う。
-Outcome DoBusList(BusCall& call)
+OpResult DoBusList(BusCall& call)
 {
     JsonValue types = JsonValue::MakeArray();
-    for (const BusHandlerEntry& entry : call.table.Entries()) {
+    for (const BusTypeDescriptor& descriptor : DescribeTable(call.table)) {
         JsonValue item = JsonValue::MakeObject();
-        item.Set("t", JsonValue(entry.type));
-        item.Set("kind", JsonValue(entry.kind == BusKind::QUERY ? "query" : entry.kind == BusKind::COMMAND ? "command" : "undoable"));
-        item.Set("transaction", JsonValue(entry.builder != nullptr));
+        item.Set("t", JsonValue(descriptor.type));
+        item.Set("kind", JsonValue(descriptor.kind));
+        item.Set("transaction", JsonValue(descriptor.transaction));
         types.Push(std::move(item));
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("types", std::move(types));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief BUILDER の型を組み立て、dryRun なら予告だけ返し、そうでなければ UndoStack へ積む。
-Outcome RunBuilder(BusCall& call, const BusHandlerEntry& entry)
+OpResult RunBuilder(BusCall& call, const BusHandlerEntry& entry)
 {
     if (call.ctx.playMode && !call.ctx.playMode->IsInEditor()) {
-        return Outcome::Err("PLAY_MUTATION_UNSUPPORTED", "Stop Play before applying native editor mutations; temporary managed settings use Configure.");
+        return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "Stop Play before applying native editor mutations; temporary managed settings use Configure.");
     }
     auto createdSink = entry.returnsCreatedId ? std::make_shared<std::string>() : nullptr;
     JsonValue detail = JsonValue::MakeObject();
-    Outcome err;
+    OpResult err;
     std::unique_ptr<ICommand> command = entry.builder(call.ctx, call.type, call.payload, err, createdSink, &detail);
     if (command == nullptr) {
-        return err;
+        return EnsureFailure(std::move(err), call.type);
     }
     // dryRun でも副作用の予告は返す。適用前に改名や上限の引き上げを知れる方が意味がある。
     if (call.dryRun) {
-        Outcome preview = bus::DryRunPreview(call.type);
+        OpResult preview = bus::DryRunPreview(call.type);
         if (preview.ok && !detail.AsObject().empty()) {
-            preview.result.Set("detail", std::move(detail));
+            preview.data.Set("detail", JsonToOpData(std::move(detail)));
         }
         return preview;
     }
     if (call.ctx.undoStack == nullptr) {
-        return Outcome::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
     }
     if (!call.ctx.undoStack->Execute(std::move(command))) {
-        return Outcome::Err("COMMAND_FAILED", call.ctx.undoStack->LastDiagnostic());
+        return OpResult::Err("COMMAND_FAILED", call.ctx.undoStack->LastDiagnostic());
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("applied", JsonValue(true));
@@ -136,7 +167,7 @@ Outcome RunBuilder(BusCall& call, const BusHandlerEntry& entry)
     if (!detail.AsObject().empty()) {
         result.Set("detail", std::move(detail));
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 } // namespace
@@ -156,6 +187,7 @@ EditorBusDispatcher::EditorBusDispatcher(editor::EditorContext& context)
     bus::RegisterWorldHandlers(*m_table);
     bus::RegisterFluidHandlers(*m_table);
     bus::RegisterPlaytestHandlers(*m_table);
+    bus::RegisterOperatorBackedHandlers(*m_table);
     m_table->AddCommand("editor.transaction", DoTransaction);
     m_table->AddQuery("editor.bus.list", DoBusList);
     m_table->AddQuery("editor.observation", bus::reliability::Observe);
@@ -174,6 +206,11 @@ void EditorBusDispatcher::SetSceneViewportRT(renderer::ResourceHandle<renderer::
 void EditorBusDispatcher::SetGameViewportRT(renderer::ResourceHandle<renderer::RenderTargetTag> rt)
 {
     m_state->gameViewportRT = rt;
+}
+
+std::vector<BusTypeDescriptor> EditorBusDispatcher::DescribeTypes() const
+{
+    return DescribeTable(*m_table);
 }
 
 std::string EditorBusDispatcher::Handle(const std::string& requestLine)
@@ -202,13 +239,13 @@ std::string EditorBusDispatcher::Handle(const std::string& requestLine)
     BusCall call{ m_context, type, request->payload, request->dryRun, *m_state, *m_table };
     const BusHandlerEntry* entry = m_table->Find(type);
 
-    Outcome outcome;
+    OpResult outcome;
     if (request->IsQuery()) {
         outcome = (entry != nullptr && entry->kind == BusKind::QUERY)
             ? entry->handler(call)
-            : Outcome::Err("UNKNOWN_QUERY", "未対応の Query: " + type);
+            : OpResult::Err("UNKNOWN_QUERY", "未対応の Query: " + type);
     } else if (entry == nullptr || entry->kind == BusKind::QUERY) {
-        outcome = Outcome::Err("UNKNOWN_COMMAND", "未対応の Command: " + type);
+        outcome = OpResult::Err("UNKNOWN_COMMAND", "未対応の Command: " + type);
     } else if (entry->kind == BusKind::COMMAND) {
         outcome = entry->handler(call);
     } else {
@@ -225,9 +262,9 @@ std::string EditorBusDispatcher::Handle(const std::string& requestLine)
         }
     }
     if (outcome.ok) {
-        return SerializeJson(MakeOkResponse(request->id, std::move(outcome.result)));
+        return SerializeJson(MakeOkResponse(request->id, ResultJson(outcome)));
     }
-    return SerializeJson(MakeErrorResponse(request->id, outcome.code, outcome.message));
+    return SerializeJson(MakeErrorResponse(request->id, outcome.errorCode, outcome.message));
 }
 
 } // namespace fbzz::editor::ai

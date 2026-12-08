@@ -52,6 +52,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -2299,90 +2300,205 @@ bool RecipeLayerIndex(const OpData& value)
     return value.TryGetInt32(layer) && layer >= -1 && layer < scene::TERRAIN_MAX_LAYERS;
 }
 
+/// @brief レシピのグループ名と、そのグループの引数を宣言している Operator の対応。
+/// @note 引数の型・範囲・列挙は Operator の宣言 (OpParam) が正本。レシピの検証はそれを引くだけで、同じ規則をここへ書き写さない。
+struct TerrainRecipeGroup {
+    std::string_view group;      ///< レシピの中でのグループ名。
+    const char*      operatorId; ///< そのグループの引数を宣言している Operator の ID。
+};
+
+constexpr TerrainRecipeGroup TERRAIN_RECIPE_GROUPS[] = {
+    {"flow", "terrain.flow.network.preview"},
+    {"materials", "terrain.maps.bake_materials"},
+    {"habitat", "terrain.maps.preview"},
+};
+
+/// @brief レシピへ含めてはならないキー。対象の地形・保存先・期待値は読み込む側の環境で決まる。
+constexpr std::string_view TERRAIN_RECIPE_FORBIDDEN_KEYS[] = {
+    "node", "terrainTiles", "flowCenter", "expected", "path",
+};
+
+/// @brief グループをまたいで同じ値でなければならないキー。1 回の解析結果を共有するため。
+constexpr std::string_view TERRAIN_RECIPE_SHARED_KEYS[] = {
+    "includeNeighbors", "flowSize", "resolution", "radius", "flowFullArea",
+};
+
+/// @brief 保護レイヤー・マテリアルルールの数の上限。
+constexpr std::size_t TERRAIN_RECIPE_MAX_RULES = 8;
+
+/// @brief 材質ルールの重みの上限。
+constexpr float TERRAIN_RECIPE_MAX_RULE_WEIGHT = 16.0f;
+
+using TerrainRecipeSharedValues = std::map<std::string, double, std::less<>>;
+
+const EditorOperator* FindTerrainRecipeOperator(const OperatorRegistry& registry, std::string_view group)
+{
+    for (const TerrainRecipeGroup& entry : TERRAIN_RECIPE_GROUPS) {
+        if (entry.group == group) {
+            return registry.Find(entry.operatorId);
+        }
+    }
+    return nullptr;
+}
+
+bool IsTerrainRecipeKeyForbidden(std::string_view key)
+{
+    return std::find(std::begin(TERRAIN_RECIPE_FORBIDDEN_KEYS), std::end(TERRAIN_RECIPE_FORBIDDEN_KEYS), key)
+        != std::end(TERRAIN_RECIPE_FORBIDDEN_KEYS);
+}
+
+/// @brief layerMaterials が、レイヤー数の上限以下の文字列配列か。
+bool ValidateTerrainRecipeLayerMaterials(const OpData& values)
+{
+    if (!values.IsArray() || values.AsArray().size() > scene::TERRAIN_MAX_LAYERS) {
+        return false;
+    }
+    for (const OpData& reference : values.AsArray()) {
+        if (!reference.IsString()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief Operator の宣言だけでは表せない、レシピ固有の値の規則。
+/// @param[in] key 引数名。
+/// @param[in] param key の宣言。
+/// @param[in] value 型の検査を通った値。
+bool IsTerrainRecipeValueAllowed(std::string_view key, const OpParam& param, const OpData& value)
+{
+    if (param.type == OpParamType::Int) {
+        if (key.ends_with("Layer") && !RecipeLayerIndex(value)) {
+            return false;
+        }
+        return key != "patchSeed" || value.AsInt() >= 0;
+    }
+    if (param.type == OpParamType::String) {
+        return key != "channel" || value.AsString() == "Density";
+    }
+    return true;
+}
+
+/// @brief 共有キーの値を記録し、別のグループが先に記録した値と食い違えば false を返す。
+bool RecordTerrainRecipeSharedValue(std::string_view key, const OpData& value, TerrainRecipeSharedValues& shared)
+{
+    const bool isShared = std::find(std::begin(TERRAIN_RECIPE_SHARED_KEYS), std::end(TERRAIN_RECIPE_SHARED_KEYS), key)
+        != std::end(TERRAIN_RECIPE_SHARED_KEYS);
+    if (!isShared) {
+        return true;
+    }
+    double number = value.AsDouble();
+    if (value.IsBool()) {
+        number = static_cast<double>(value.AsBool());
+    } else if (value.IsInt()) {
+        number = static_cast<double>(value.AsInt64());
+    }
+    const auto [entry, inserted] = shared.try_emplace(std::string(key), number);
+    return inserted || entry->second == number;
+}
+
+/// @brief materials グループのルールと保護レイヤーが、実行時に読める範囲か。
+/// @param[in] args グループの引数 (型の検査済み)。
+/// @param[in] values レシピの materials 部分。
+bool ValidateTerrainRecipeMaterials(const OpArgs& args, const OpData& values)
+{
+    const auto* rules = args.GetData("rules");
+    if (rules && (!rules->IsArray() || !rules->AsArray().empty())) {
+        TerrainMaterialBakeSettings settings;
+        if (!ReadMaterialRules(args, settings)) {
+            return false;
+        }
+        for (const auto& rule : settings.rules) {
+            if (rule.layer < 0 || rule.layer >= scene::TERRAIN_MAX_LAYERS
+                || rule.weight < 0.0f || rule.weight > TERRAIN_RECIPE_MAX_RULE_WEIGHT) {
+                return false;
+            }
+            for (float preference : rule.preferences) {
+                if (!std::isfinite(preference) || std::abs(preference) > 1.0f) {
+                    return false;
+                }
+            }
+        }
+    }
+    const auto* layers = values.Find("protectedLayers");
+    if (layers == nullptr) {
+        return true;
+    }
+    if (!layers->IsArray() || layers->AsArray().size() > TERRAIN_RECIPE_MAX_RULES) {
+        return false;
+    }
+    for (const auto& layer : layers->AsArray()) {
+        if (!RecipeLayerIndex(layer) || layer.AsInt() < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// @brief レシピの 1 グループを、対応する Operator の引数宣言に照らして検証する。
+/// @param[in] spec このグループの引数を宣言している Operator。
+/// @param[in] group グループ名。
+/// @param[in] values レシピの当該グループ (キー → 値のオブジェクト)。
+/// @param[in,out] shared グループをまたいで一致が要るキーの値。
+bool ValidateTerrainRecipeGroup(const EditorOperator& spec, std::string_view group, const OpData& values,
+                                TerrainRecipeSharedValues& shared)
+{
+    if (!values.IsObject()) {
+        return false;
+    }
+    const bool acceptsData = group == "materials";
+    OpArgs args;
+    for (const auto& [key, value] : values.AsObject()) {
+        if (IsTerrainRecipeKeyForbidden(key)) {
+            return false;
+        }
+        // 宣言に無いキー・型の合わない値は、Operator 呼び出しと同じ型検査 (ReadOpArg) で弾く。
+        const OpParam* param = FindOpParam(spec, key);
+        if (param == nullptr) {
+            return false;
+        }
+        const bool isData = param->type == OpParamType::Data;
+        const bool isScalar = param->type == OpParamType::Bool || param->type == OpParamType::Int
+            || param->type == OpParamType::Float || param->type == OpParamType::String;
+        if (!isScalar && !(isData && acceptsData)) {
+            return false;
+        }
+        std::string error;
+        if (!ReadOpArg(*param, value, args, error)) {
+            return false;
+        }
+        if (!IsTerrainRecipeValueAllowed(key, *param, value)) {
+            return false;
+        }
+        if (!RecordTerrainRecipeSharedValue(key, value, shared)) {
+            return false;
+        }
+    }
+
+    // 範囲・列挙は Operator の宣言を検問する ValidateArgs に任せる。必須引数 (対象の node など) は
+    // 読み込み時に文脈から補われるので、レシピに無くてよい。
+    if (!ValidateArgs(spec, args, false).ok) {
+        return false;
+    }
+    return group != "materials" || ValidateTerrainRecipeMaterials(args, values);
+}
+
 bool ValidateTerrainRecipe(const OperatorRegistry& registry, const OpData& recipe)
 {
     if (!recipe.IsObject() || recipe.AsObject().empty()) {
         return false;
     }
-    std::map<std::string, double, std::less<>> common;
+    TerrainRecipeSharedValues shared;
     for (const auto& [group, values] : recipe.AsObject()) {
         if (group == "layerMaterials") {
-            if (!values.IsArray() || values.AsArray().size() > scene::TERRAIN_MAX_LAYERS) {
+            if (!ValidateTerrainRecipeLayerMaterials(values)) {
                 return false;
             }
-            for (const auto& ref : values.AsArray()) if (!ref.IsString()) return false;
             continue;
         }
-        const char* operation = group == "flow" ? "terrain.flow.network.preview"
-            : group == "materials" ? "terrain.maps.bake_materials" : group == "habitat" ? "terrain.maps.preview" : nullptr;
-        const auto* spec = operation ? registry.Find(operation) : nullptr;
-        if (!spec || !values.IsObject()) {
+        const EditorOperator* spec = FindTerrainRecipeOperator(registry, group);
+        if (spec == nullptr || !ValidateTerrainRecipeGroup(*spec, group, values, shared)) {
             return false;
-        }
-        OpArgs materialArgs;
-        for (const auto& [key, value] : values.AsObject()) {
-            if (key == "node" || key == "terrainTiles" || key == "flowCenter" || key == "expected" || key == "path") {
-                return false;
-            }
-            const auto param = std::find_if(spec->params.begin(), spec->params.end(), [&](const auto& item) { return item.name == key; });
-            if (param == spec->params.end()) {
-                return false;
-            }
-            if (param->type == OpParamType::Float || param->type == OpParamType::Int) {
-                const double numeric = value.IsInt() ? static_cast<double>(value.AsInt64()) : value.AsDouble(std::numeric_limits<double>::quiet_NaN());
-                if (!std::isfinite(numeric) || (param->type == OpParamType::Int && !value.IsInt())
-                    || (param->hasRange && (numeric < param->minValue || numeric > param->maxValue))) {
-                    return false;
-                }
-                if (param->type == OpParamType::Int) {
-                    int integer = 0;
-                    if (!value.TryGetInt32(integer) || (key.ends_with("Layer") && !RecipeLayerIndex(value))
-                        || (key == "patchSeed" && integer < 0)) {
-                        return false;
-                    }
-                }
-            } else if (param->type == OpParamType::String) {
-                if (!value.IsString() || (key == "channel" && value.AsString() != "Density")) {
-                    return false;
-                }
-            } else if (param->type == OpParamType::Bool) {
-                if (!value.IsBool()) {
-                    return false;
-                }
-            } else if (param->type == OpParamType::Data && group == "materials") {
-                materialArgs.Set(key, value);
-            } else {
-                return false;
-            }
-            if (key == "includeNeighbors" || key == "flowSize" || key == "resolution" || key == "radius" || key == "flowFullArea") {
-                const double number = value.IsBool() ? static_cast<double>(value.AsBool())
-                    : value.IsInt() ? static_cast<double>(value.AsInt64()) : value.AsDouble();
-                const auto [entry, inserted] = common.try_emplace(key, number);
-                if (!inserted && entry->second != number) {
-                    return false;
-                }
-            }
-        }
-        if (group == "materials") {
-            const auto* rules = materialArgs.GetData("rules");
-            if (rules && (!rules->IsArray() || !rules->AsArray().empty())) {
-                TerrainMaterialBakeSettings settings;
-                if (!ReadMaterialRules(materialArgs, settings)) {
-                    return false;
-                }
-                for (const auto& rule : settings.rules) {
-                    if (rule.layer < 0 || rule.layer >= scene::TERRAIN_MAX_LAYERS || rule.weight < 0.0f || rule.weight > 16.0f) {
-                        return false;
-                    }
-                    for (float preference : rule.preferences) if (!std::isfinite(preference) || std::abs(preference) > 1.0f) return false;
-                }
-            }
-            if (const auto* layers = values.Find("protectedLayers")) {
-                if (!layers->IsArray() || layers->AsArray().size() > 8) {
-                    return false;
-                }
-                for (const auto& layer : layers->AsArray()) if (!RecipeLayerIndex(layer) || layer.AsInt() < 0) return false;
-            }
         }
     }
     return recipe.Find("flow") || recipe.Find("materials") || recipe.Find("habitat");

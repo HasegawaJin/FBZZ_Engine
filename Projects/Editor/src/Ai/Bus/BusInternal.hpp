@@ -5,6 +5,8 @@
 /// @see     Docs/design/ai-verification-loop.md «6. バスの分割»
 #pragma once
 #include <Editor/Ai/Serialization/Json.hpp>
+#include <Editor/Ai/Serialization/OpDataJson.hpp>
+#include <Editor/Op/EditorOperator.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Core/Util/StringUtils.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
@@ -20,35 +22,13 @@
 
 namespace fbzz::math { struct Vector3; struct Quaternion; struct Matrix4; }
 namespace fbzz::editor { class PlayModeController; }
-namespace fbzz::editor::ai { struct OperatorBridgeResult; }
 
 namespace fbzz::editor::ai::bus {
 
 using scene::GameObject;
 using scene::EntityID;
 
-/// @brief ハンドラーの結果。ok=false なら code / message がエラー応答になる。
-struct Outcome {
-    bool        ok = false; ///< 処理が成功し、応答に result を使えるか。
-    JsonValue   result;     ///< 成功時にクライアントへ返す値。
-    std::string code;       ///< 失敗の種類を識別するエラーコード。
-    std::string message;    ///< 失敗の理由をクライアントに伝える説明。
-
-    static Outcome Ok(JsonValue value)
-    {
-        Outcome outcome;
-        outcome.ok = true;
-        outcome.result = std::move(value);
-        return outcome;
-    }
-    static Outcome Err(std::string errorCode, std::string errorMessage)
-    {
-        Outcome outcome;
-        outcome.code = std::move(errorCode);
-        outcome.message = std::move(errorMessage);
-        return outcome;
-    }
-};
+/// @note ハンドラーの結果は Operator と同じ OpResult。成功の値は OkJson で包み、失敗は OpResult::Err (code / message が wire のエラー応答になる)。
 
 /// @brief コンポーネント名で引いた型の状態。
 struct TypeInfo {
@@ -89,13 +69,13 @@ struct BusCall {
 };
 
 /// @brief Query / 直接実行 Command の処理。dryRun の扱いはハンドラーが持つ。
-using CommandFn = Outcome (*)(BusCall& call);
+using CommandFn = OpResult (*)(BusCall& call);
 /// @brief Undo 可能な Command を組み立てる。適用 (UndoStack::Execute) と dryRun は Dispatcher が行う。
 /// @param[out] createdSink 作ったノードの instanceId を書く先。応答の id になる。
 /// @param[out] detailSink 適用前に分かる副作用 (改名・上限の引き上げ等) を書く先。null 可。
 /// @return 失敗時は nullptr と err。
 using BuilderFn = std::unique_ptr<ICommand> (*)(editor::EditorContext& ctx, const std::string& type,
-                                                const JsonValue& payload, Outcome& err,
+                                                const JsonValue& payload, OpResult& err,
                                                 std::shared_ptr<std::string> createdSink, JsonValue* detailSink);
 
 enum class BusKind { QUERY, COMMAND, BUILDER };
@@ -137,6 +117,8 @@ void RegisterAnimationHandlers(BusHandlerTable& table);
 void RegisterWorldHandlers(BusHandlerTable& table);
 void RegisterFluidHandlers(BusHandlerTable& table);
 void RegisterPlaytestHandlers(BusHandlerTable& table);
+/// @brief Operator を呼ぶだけの Undo 可能 Command (OperatorBackedHandlers.cpp)。
+void RegisterOperatorBackedHandlers(BusHandlerTable& table);
 /// @}
 
 /// @name 共有の補助 (BusCommon.cpp ほか)
@@ -158,10 +140,8 @@ bool WriteComponentField(GameObject& go, const std::string& comp, const std::str
 [[nodiscard]] JsonValue SnapshotComponents(GameObject& go, bool observations = false);
 /// @brief Script の識別子と状態のみを列挙する。保存用スナップショットからは呼ばない。
 [[nodiscard]] JsonValue InspectScriptList(GameObject& go);
-/// @brief OperatorBridge の結果を Outcome へ詰め替える。Operator 層へ Outcome を見せないため境界で 1 度だけ変換する。
-[[nodiscard]] Outcome FromBridge(OperatorBridgeResult bridge);
 /// @brief dryRun の応答。変更せず «何をする予定か» を返す。
-[[nodiscard]] Outcome DryRunPreview(const std::string& type);
+[[nodiscard]] OpResult DryRunPreview(const std::string& type);
 /// @brief 2 つの JSON 値が同じ大分類 (数値/真偽/文字列/配列/オブジェクト) か。component.set の型検査用。
 [[nodiscard]] bool CompatibleJsonType(const JsonValue& a, const JsonValue& b);
 /// @brief projectRoot 配下のファイルへ解決する。外へ出るパスは false。

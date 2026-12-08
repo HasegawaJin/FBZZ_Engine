@@ -64,33 +64,33 @@ inline JsonValue Check(const char* status, const std::string& reason = {})
     return value;
 }
 
-inline Outcome Query(BusCall& call, const std::string& type, JsonValue payload = JsonValue::MakeObject())
+inline OpResult Query(BusCall& call, const std::string& type, JsonValue payload = JsonValue::MakeObject())
 {
     const auto* entry = call.table.Find(type);
     if (!entry || entry->kind != BusKind::QUERY) {
-        return Outcome::Err("UNSUPPORTED", "Query is unavailable: " + type);
+        return OpResult::Err("UNSUPPORTED", "Query is unavailable: " + type);
     }
     payload.Set("t", JsonValue(type));
     BusCall query{call.ctx, type, payload, true, call.state, call.table};
     return entry->handler(query);
 }
 
-inline Outcome Guard(BusCall& call)
+inline OpResult Guard(BusCall& call)
 {
     if (!call.ctx.activeScene) {
-        return Outcome::Err("NO_SCENE", "No active scene.");
+        return OpResult::Err("NO_SCENE", "No active scene.");
     }
     if (!call.ctx.undoStack || !call.ctx.undoStack->IsRecordingEnabled()) {
-        return Outcome::Err("NO_UNDOSTACK", "A recording UndoStack is required.");
+        return OpResult::Err("NO_UNDOSTACK", "A recording UndoStack is required.");
     }
     if (call.ctx.playMode && call.ctx.playMode->HasPendingRestore()) {
-        return Outcome::Err("RESTORE_PENDING", "Wait for Play mode scene restoration before reliable edits.");
+        return OpResult::Err("RESTORE_PENDING", "Wait for Play mode scene restoration before reliable edits.");
     }
     if (call.ctx.playMode && !call.ctx.playMode->IsInEditor()) {
-        return Outcome::Err("PLAY_MUTATION_UNSUPPORTED", "Reliable edits require Edit mode.");
+        return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "Reliable edits require Edit mode.");
     }
     if (call.ctx.managedBuildBusy) {
-        return Outcome::Err("BUILD_BUSY", "Wait for the active managed build before reliable Editor execution.");
+        return OpResult::Err("BUILD_BUSY", "Wait for the active managed build before reliable Editor execution.");
     }
     auto snapshot = Query(call, "scene.snapshot");
     if (!snapshot.ok) {
@@ -101,11 +101,11 @@ inline Outcome Guard(BusCall& call)
     guard.Set("scene", JsonValue(call.ctx.currentScenePath));
     guard.Set("revision", JsonValue(std::to_string(call.ctx.undoStack->GetRevision())));
     guard.Set("cursor", JsonValue(std::to_string(call.ctx.undoStack->GetCursor())));
-    guard.Set("snapshot", std::move(snapshot.result));
-    return Outcome::Ok(std::move(guard));
+    guard.Set("snapshot", ResultJson(snapshot));
+    return OkJson(std::move(guard));
 }
 
-inline Outcome ValidateGuard(BusCall& call)
+inline OpResult ValidateGuard(BusCall& call)
 {
     auto current = Guard(call);
     if (!current.ok) {
@@ -113,16 +113,16 @@ inline Outcome ValidateGuard(BusCall& call)
     }
     const auto* expected = call.payload.Find("guard");
     if (!expected || !expected->IsObject()) {
-        return Outcome::Err("BAD_ARG", "guard from editor.observation is required.");
+        return OpResult::Err("BAD_ARG", "guard from editor.observation is required.");
     }
-    if (!Equal(*expected, current.result)) {
-        return Outcome::Err("STATE_CONFLICT", "Scene or history changed after observation; observe and plan again.");
+    if (!Equal(*expected, ResultJson(current))) {
+        return OpResult::Err("STATE_CONFLICT", "Scene or history changed after observation; observe and plan again.");
     }
     return current;
 }
 
 /// @note All sections are sampled in one dispatcher call; files and asynchronous build workers remain external.
-inline Outcome Observe(BusCall& call)
+inline OpResult Observe(BusCall& call)
 {
     auto result = JsonValue::MakeObject();
     result.Set("schemaVersion", JsonValue(1));
@@ -150,10 +150,10 @@ inline Outcome Observe(BusCall& call)
         }
         auto outcome = Query(call, type, std::move(payload));
         if (outcome.ok) {
-            result.Set(key, std::move(outcome.result));
+            result.Set(key, ResultJson(outcome));
             checks.Set(key, Check("success"));
         } else {
-            checks.Set(key, Check("unverified", outcome.code + ": " + outcome.message));
+            checks.Set(key, Check("unverified", outcome.errorCode + ": " + outcome.message));
         }
     }
     auto components = JsonValue::MakeArray();
@@ -164,7 +164,7 @@ inline Outcome Observe(BusCall& call)
         ids = selection->Find("ids");
     }
     if (ids && (!ids->IsArray() || (explicitIds && ids->AsArray().size() > 128))) {
-        return Outcome::Err("BAD_ARG", "Observation ids must contain at most 128 node IDs.");
+        return OpResult::Err("BAD_ARG", "Observation ids must contain at most 128 node IDs.");
     }
     const auto requestedCount = ids ? ids->AsArray().size() : 0;
     bool inspectedAll = requestedCount <= 128;
@@ -174,7 +174,7 @@ inline Outcome Observe(BusCall& call)
             break;
         }
         if (!id.IsString() || id.AsString().empty()) {
-            return Outcome::Err("BAD_ARG", "Observation ids must be nonempty strings.");
+            return OpResult::Err("BAD_ARG", "Observation ids must be nonempty strings.");
         }
         auto payload = JsonValue::MakeObject();
         payload.Set("id", id);
@@ -183,10 +183,11 @@ inline Outcome Observe(BusCall& call)
         item.Set("id", id);
         if (!inspected.ok) {
             inspectedAll = false;
-            item.Set("check", Check("unverified", inspected.code + ": " + inspected.message));
+            item.Set("check", Check("unverified", inspected.errorCode + ": " + inspected.message));
         } else {
             auto scriptValues = JsonValue::MakeArray();
-            if (const auto* scripts = inspected.result.Find("scripts"); scripts && scripts->IsArray()) {
+            const JsonValue inspectedJson = ResultJson(inspected);
+            if (const auto* scripts = inspectedJson.Find("scripts"); scripts && scripts->IsArray()) {
                 for (const auto& script : scripts->AsArray()) {
                     auto request = JsonValue::MakeObject();
                     request.Set("id", id);
@@ -197,15 +198,15 @@ inline Outcome Observe(BusCall& call)
                     }
                     auto value = JsonValue::MakeObject();
                     value.Set("summary", script);
-                    value.Set("check", Check(values.ok ? "success" : "unverified", values.ok ? "Existing script.inspect returned settings, observations and reference diagnostics." : values.code + ": " + values.message));
+                    value.Set("check", Check(values.ok ? "success" : "unverified", values.ok ? "Existing script.inspect returned settings, observations and reference diagnostics." : values.errorCode + ": " + values.message));
                     if (values.ok) {
-                        value.Set("data", std::move(values.result));
+                        value.Set("data", ResultJson(values));
                     }
                     scriptValues.Push(std::move(value));
                 }
             }
             item.Set("check", Check("success"));
-            item.Set("data", std::move(inspected.result));
+            item.Set("data", inspectedJson);
             item.Set("scriptInspections", std::move(scriptValues));
         }
         components.Push(std::move(item));
@@ -215,13 +216,13 @@ inline Outcome Observe(BusCall& call)
     checks.Set("components", Check(inspectedAll ? "success" : "unverified", inspectedAll ? "Requested inspections completed." : "At most 128 IDs inspected; individual inspection availability is recorded."));
     auto guard = Guard(call);
     if (guard.ok) {
-        result.Set("guard", std::move(guard.result));
+        result.Set("guard", ResultJson(guard));
     } else {
-        checks.Set("guard", Check("unverified", guard.code + ": " + guard.message));
+        checks.Set("guard", Check("unverified", guard.errorCode + ": " + guard.message));
     }
     result.Set("checks", std::move(checks));
     result.Set("coverage", JsonValue("Persisted nodes and public native fields; generated nodes excluded. Selected or explicit ids include existing node.components/script.inspect settings and reference diagnostics (max 128). scene.validate retains its existing coverage. External files/build workers, rendering and persistence are separately verified."));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 struct ExpectedWrite {
@@ -364,7 +365,7 @@ inline bool VerifyWrites(const JsonValue& snapshot, const std::vector<ExpectedWr
 }
 
 /// @note Only in-memory existing native builders are admitted; no file writes, managed batches, creation or external jobs.
-inline Outcome Checked(BusCall& call)
+inline OpResult Checked(BusCall& call)
 {
     auto before = ValidateGuard(call);
     if (!before.ok) {
@@ -372,22 +373,24 @@ inline Outcome Checked(BusCall& call)
     }
     const auto owner = StringField(call.payload, "owner"), receipt = StringField(call.payload, "receipt");
     if (owner.empty() || owner.size() > 128 || receipt.empty() || receipt.size() > 128) {
-        return Outcome::Err("BAD_ARG", "owner and unique receipt are required (1..128 bytes).");
+        return OpResult::Err("BAD_ARG", "owner and unique receipt are required (1..128 bytes).");
     }
     for (const auto& prior : call.state.reliabilityReceipts)
         if (prior.id == receipt) {
-            return Outcome::Err("RECEIPT_REUSED", "Receipt already exists; do not replay mutations.");
+            return OpResult::Err("RECEIPT_REUSED", "Receipt already exists; do not replay mutations.");
         }
-    if (SerializeJson(before.result).size() > 4 * 1024 * 1024) {
-        return Outcome::Err("GUARD_TOO_LARGE", "Reliable editing guard exceeds 4 MiB; legacy editing remains available.");
+    // 検証済みの状態 (guard) は JSON として何度も読むので、先に wire 形式へ戻して持つ。
+    const JsonValue beforeGuard = ResultJson(before);
+    if (SerializeJson(beforeGuard).size() > 4 * 1024 * 1024) {
+        return OpResult::Err("GUARD_TOO_LARGE", "Reliable editing guard exceeds 4 MiB; legacy editing remains available.");
     }
     const auto* cmds = call.payload.Find("cmds");
     if (!cmds || !cmds->IsArray() || cmds->AsArray().empty() || cmds->AsArray().size() > 128) {
-        return Outcome::Err("BAD_ARG", "cmds must contain 1..128 commands.");
+        return OpResult::Err("BAD_ARG", "cmds must contain 1..128 commands.");
     }
-    const auto* snapshot = before.result.Find("snapshot");
+    const auto* snapshot = beforeGuard.Find("snapshot");
     if (!snapshot) {
-        return Outcome::Err("NO_SNAPSHOT", "Native snapshot is unavailable.");
+        return OpResult::Err("NO_SNAPSHOT", "Native snapshot is unavailable.");
     }
     const auto label = "AI checked " + receipt;
     auto composite = std::make_unique<CompositeCommand>(label);
@@ -395,25 +398,25 @@ inline Outcome Checked(BusCall& call)
     for (const auto& sub : cmds->AsArray()) {
         const auto type = StringField(sub, "t");
         if (!DescribeWrites(sub, *snapshot, writes)) {
-            return Outcome::Err("UNSUPPORTED_RELIABLE_COMMAND", "No safely checked native write contract for " + type);
+            return OpResult::Err("UNSUPPORTED_RELIABLE_COMMAND", "No safely checked native write contract for " + type);
         }
         const auto* entry = call.table.Find(type);
         if (!entry || !entry->builder) {
-            return Outcome::Err("UNSUPPORTED_RELIABLE_COMMAND", "No native builder for " + type);
+            return OpResult::Err("UNSUPPORTED_RELIABLE_COMMAND", "No native builder for " + type);
         }
         auto normalized = sub;
         const auto* target = Node(*snapshot, StringField(sub, "id"));
         if (!target) {
-            return Outcome::Err("UNSUPPORTED_RELIABLE_COMMAND", "Target is absent or has ambiguous case aliases.");
+            return OpResult::Err("UNSUPPORTED_RELIABLE_COMMAND", "Target is absent or has ambiguous case aliases.");
         }
         normalized.Set("id", JsonValue(StringField(*target, "id")));
-        Outcome error;
+        OpResult error;
         auto command = entry->builder(call.ctx, type, normalized, error, nullptr, nullptr);
         if (!command) {
             return error;
         }
         if (!command->SupportsLegacyComposition()) {
-            return Outcome::Err("UNSUPPORTED_RELIABLE_COMMAND", "Use the existing checked settings API for managed batches.");
+            return OpResult::Err("UNSUPPORTED_RELIABLE_COMMAND", "Use the existing checked settings API for managed batches.");
         }
         composite->Add(std::move(command));
     }
@@ -427,86 +430,87 @@ inline Outcome Checked(BusCall& call)
     if (call.dryRun) {
         result.Set("status", JsonValue("unverified"));
         result.Set("preflight", Check("success"));
-        result.Set("guard", before.result);
-        return Outcome::Ok(std::move(result));
+        result.Set("guard", beforeGuard);
+        return OkJson(std::move(result));
     }
     auto& stack = *call.ctx.undoStack;
     if (!stack.Execute(std::move(composite))) {
-        return Outcome::Err("TRANSACTION_FAILED", stack.LastDiagnostic());
+        return OpResult::Err("TRANSACTION_FAILED", stack.LastDiagnostic());
     }
     auto after = Guard(call);
-    const auto* afterSnapshot = after.ok ? after.result.Find("snapshot") : nullptr;
+    const JsonValue afterGuard = after.ok ? ResultJson(after) : JsonValue();
+    const auto* afterSnapshot = afterGuard.Find("snapshot");
     if (!afterSnapshot || !VerifyWrites(*afterSnapshot, writes)) {
         const bool undone = stack.GetUndoDescription() == label && stack.Undo();
         auto restored = Query(call, "scene.snapshot");
-        const bool matches = undone && restored.ok && Equal(restored.result, *snapshot);
+        const bool matches = undone && restored.ok && Equal(ResultJson(restored), *snapshot);
         result.Set("status", JsonValue("failure"));
         result.Set("verification", Check("failure", "Requested native field values were not observed."));
         result.Set("rollback", Check(matches ? "success" : "failure", matches ? "Own same-thread change was undone." : "Rollback did not restore the observed snapshot; inspect before retrying."));
         auto remaining = Guard(call);
         if (remaining.ok) {
-            result.Set("guard", std::move(remaining.result));
+            result.Set("guard", ResultJson(remaining));
         }
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     if (call.state.reliabilityReceipts.size() >= 8) {
         call.state.reliabilityReceipts.erase(call.state.reliabilityReceipts.begin());
     }
-    call.state.reliabilityReceipts.push_back({owner, receipt, label, after.result, *snapshot, call.ctx.activeScene, false});
-    result.Set("guard", after.result);
+    call.state.reliabilityReceipts.push_back({owner, receipt, label, afterGuard, *snapshot, call.ctx.activeScene, false});
+    result.Set("guard", afterGuard);
     result.Set("status", JsonValue("success"));
     result.Set("verification", Check("success", "Requested native fields read back in the same dispatcher call. Persistence and rendering require separate verification."));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-inline Outcome Rollback(BusCall& call)
+inline OpResult Rollback(BusCall& call)
 {
     const auto owner = StringField(call.payload, "owner"), id = StringField(call.payload, "receipt");
     auto found = std::find_if(call.state.reliabilityReceipts.begin(), call.state.reliabilityReceipts.end(), [&](const auto& entry) { return entry.id == id; });
     if (found == call.state.reliabilityReceipts.end()) {
-        return Outcome::Err("RECEIPT_NOT_FOUND", "Receipt is unavailable (last 8 checked edits only).");
+        return OpResult::Err("RECEIPT_NOT_FOUND", "Receipt is unavailable (last 8 checked edits only).");
     }
     if (owner.empty() || found->owner != owner) {
-        return Outcome::Err("OWNER_MISMATCH", "Receipt belongs to another author.");
+        return OpResult::Err("OWNER_MISMATCH", "Receipt belongs to another author.");
     }
     if (found->rolledBack) {
-        return Outcome::Err("RECEIPT_CONSUMED", "This change was already rolled back.");
+        return OpResult::Err("RECEIPT_CONSUMED", "This change was already rolled back.");
     }
     auto current = Guard(call);
     if (!current.ok) {
         return current;
     }
-    if (call.ctx.activeScene != found->scene || !Equal(current.result, found->afterGuard)
+    if (call.ctx.activeScene != found->scene || !Equal(ResultJson(current), found->afterGuard)
         || call.ctx.undoStack->GetUndoDescription() != found->label) {
-        return Outcome::Err("ROLLBACK_CONFLICT", "Scene or history changed; another author's work must not be undone.");
+        return OpResult::Err("ROLLBACK_CONFLICT", "Scene or history changed; another author's work must not be undone.");
     }
     auto result = JsonValue::MakeObject();
     result.Set("atomic", JsonValue(false));
     if (call.dryRun) {
         result.Set("status", JsonValue("unverified"));
         result.Set("dryRun", JsonValue(true));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     if (!call.ctx.undoStack->Undo()) {
-        return Outcome::Err("ROLLBACK_FAILED", call.ctx.undoStack->LastDiagnostic());
+        return OpResult::Err("ROLLBACK_FAILED", call.ctx.undoStack->LastDiagnostic());
     }
     found->rolledBack = true;
     auto snapshot = Query(call, "scene.snapshot");
-    const bool restored = snapshot.ok && Equal(snapshot.result, found->beforeSnapshot);
+    const bool restored = snapshot.ok && Equal(ResultJson(snapshot), found->beforeSnapshot);
     result.Set("status", JsonValue(restored ? "success" : "failure"));
     result.Set("rollback", Check(restored ? "success" : "failure"));
     auto after = Guard(call);
     if (after.ok) {
-        result.Set("guard", std::move(after.result));
+        result.Set("guard", ResultJson(after));
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-inline Outcome Command(BusCall& call, const std::string& type, JsonValue payload)
+inline OpResult Command(BusCall& call, const std::string& type, JsonValue payload)
 {
     const auto* entry = call.table.Find(type);
     if (!entry || entry->kind != BusKind::COMMAND) {
-        return Outcome::Err("UNSUPPORTED", "Command is unavailable: " + type);
+        return OpResult::Err("UNSUPPORTED", "Command is unavailable: " + type);
     }
     payload.Set("t", JsonValue(type));
     BusCall command{call.ctx, type, payload, call.dryRun, call.state, call.table};
@@ -514,7 +518,7 @@ inline Outcome Command(BusCall& call, const std::string& type, JsonValue payload
 }
 
 /// @note Disk persistence is not reversible; reload explicitly requires a successful save of the current scene.
-inline Outcome Finalize(BusCall& call)
+inline OpResult Finalize(BusCall& call)
 {
     auto before = ValidateGuard(call);
     if (!before.ok) {
@@ -522,11 +526,11 @@ inline Outcome Finalize(BusCall& call)
     }
     const auto* saveValue = call.payload.Find("save"), *reloadValue = call.payload.Find("reload");
     if ((saveValue && !saveValue->IsBool()) || (reloadValue && !reloadValue->IsBool())) {
-        return Outcome::Err("BAD_ARG", "save and reload must be booleans.");
+        return OpResult::Err("BAD_ARG", "save and reload must be booleans.");
     }
     const bool save = saveValue && saveValue->AsBool(), reload = reloadValue && reloadValue->AsBool();
     if (reload && !save) {
-        return Outcome::Err("BAD_ARG", "reload requires save=true; never discard unsaved work.");
+        return OpResult::Err("BAD_ARG", "reload requires save=true; never discard unsaved work.");
     }
     auto result = JsonValue::MakeObject();
     result.Set("atomic", JsonValue(false));
@@ -534,22 +538,22 @@ inline Outcome Finalize(BusCall& call)
     result.Set("reload", Check("unverified", "Not requested."));
     result.Set("status", JsonValue("unverified"));
     if (!save) {
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     auto saved = Command(call, "scene.save", JsonValue::MakeObject());
     if (!saved.ok) {
         result.Set("status", JsonValue("failure"));
-        result.Set("save", Check("failure", saved.code + ": " + saved.message));
-        return Outcome::Ok(std::move(result));
+        result.Set("save", Check("failure", saved.errorCode + ": " + saved.message));
+        return OkJson(std::move(result));
     }
     if (call.dryRun) {
         result.Set("save", Check("unverified", "Dry-run only; no disk write occurred."));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     if (call.ctx.sceneDirty) {
         result.Set("status", JsonValue("failure"));
         result.Set("save", Check("failure", "Host reported save but scene remains dirty."));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     result.Set("save", Check("success", "Existing scene.save host completed and scene is clean; no disk roundtrip yet."));
     result.Set("status", JsonValue("success"));
@@ -558,13 +562,14 @@ inline Outcome Finalize(BusCall& call)
         request.Set("path", JsonValue(call.ctx.currentScenePath));
         auto opened = Command(call, "scene.open", std::move(request));
         if (!opened.ok) {
-            result.Set("reload", Check("failure", opened.code + ": " + opened.message));
+            result.Set("reload", Check("failure", opened.errorCode + ": " + opened.message));
             result.Set("status", JsonValue("failure"));
         } else {
             call.state.reliabilityReceipts.clear();
             auto snapshot = Query(call, "scene.snapshot");
-            const auto* original = before.result.Find("snapshot");
-            const bool matched = snapshot.ok && original && Equal(snapshot.result, *original);
+            const JsonValue beforeGuard = ResultJson(before);
+            const auto* original = beforeGuard.Find("snapshot");
+            const bool matched = snapshot.ok && original && Equal(ResultJson(snapshot), *original);
             result.Set("reload", Check(matched ? "success" : "failure", matched ? "Current scene reloaded and native reflected snapshot matched." : "Reloaded snapshot differs or is unavailable."));
             if (!matched) {
                 result.Set("status", JsonValue("failure"));
@@ -573,9 +578,9 @@ inline Outcome Finalize(BusCall& call)
     }
     auto observation = Observe(call);
     if (observation.ok) {
-        result.Set("observation", std::move(observation.result));
+        result.Set("observation", ResultJson(observation));
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 } // namespace fbzz::editor::ai::bus::reliability

@@ -109,6 +109,10 @@ struct OpResult {
     /// @see Docs/design/editor-operator-model.md §3.3
     std::unique_ptr<ICommand> command;
 
+    /// command が既に適用済みか。false なら呼び出し側 (レジストリの Invoke か AI バスの builder) が UndoStack::Execute で適用する。
+    /// @note 従来の Operator は編集を適用してから command を返し、レジストリが Push で履歴へ載せていた。AI バスは transaction で複数の編集を 1 つの履歴にまとめる (適用前の command を束ねる) ため、適用前の command を返せる口が要る。EditorOperator::deferredApply を宣言した操作だけが false を返す。
+    bool commandApplied = true;
+
     /// 「成功したが何も変わらなかった」。履歴へ残すものが無いのが正常な状態。
     /// @note これが無いと、同じ名前でリネームしたような正当な no-op まで「Mutation なのに Undo を残していない」として検問に引っかかる。失敗 (ok=false) にして黙らせるのは呼び出し側から見て嘘になる。
     bool noChange = false;
@@ -159,6 +163,10 @@ struct EditorOperator {
     /// ここは AI とドキュメントが実行前に「何が履歴へ残るか」を知るための宣言。
     std::string undoLabel;
 
+    /// true なら exec は編集を適用せず、適用前の command を OpResult::command に載せて返す (commandApplied = false)。
+    /// @note OperatorRegistry::Build (AI バスの transaction・dryRun) を受けられる条件。exec が適用済みの編集を返す操作に Build を許すと、dryRun が実際に書き換えてしまう。
+    bool deferredApply = false;
+
     OpPoll  poll;      ///< null なら常に実行可能
     OpCheck checked;   ///< null なら状態を持たない (トグルではない) 操作
     OpExec  exec;
@@ -166,8 +174,26 @@ struct EditorOperator {
 };
 
 /// 宣言された制約 (required / enumValues / range) を検証する。
+/// @param[in] op 引数の宣言を持つ操作。
+/// @param[in] args 検証する引数。
+/// @param[in] checkRequired false なら必須引数の有無を見ない (実行時に文脈から補われる引数を持つ操作の、部分的な引数集合を検証するとき)。
 /// @note AI バスは実行前 (dryRun) にも同じ判定を返す必要があり、別式にすると「dry-run では通ったのに実行すると BAD_ARG」が起きるため公開する。
-[[nodiscard]] OpResult ValidateArgs(const EditorOperator& op, const OpArgs& args);
+[[nodiscard]] OpResult ValidateArgs(const EditorOperator& op, const OpArgs& args, bool checkRequired = true);
+
+/// 操作の引数宣言から名前で 1 つ引く。
+/// @param[in] op 引数の宣言を持つ操作。
+/// @param[in] name 引数名。
+/// @return 宣言が無ければ nullptr。
+[[nodiscard]] const OpParam* FindOpParam(const EditorOperator& op, std::string_view name);
+
+/// 宣言された型に従って 1 つの値を検査し、OpArgs へ入れる。
+/// @param[in] param 引数の宣言。
+/// @param[in] value 入れる値。Int の宣言には Int、Float の宣言には Int か Float、Vec3 の宣言には Vec3 の OpData だけを受ける。
+/// @param[in,out] out 検査を通った値を param.name で追加する先。失敗時は変更しない。
+/// @param[out] error 失敗の理由。成功時は変更しない。
+/// @return 型が合い、数値が有限で範囲に収まれば true。
+/// @note JSON の wire 形式 (OperatorBridge) とレシピ等の OpData の値が、同じ型検査を通るようにここへ 1 つだけ置く。範囲・列挙は ValidateArgs が見る。
+[[nodiscard]] bool ReadOpArg(const OpParam& param, const OpData& value, OpArgs& out, std::string& error);
 
 class OperatorRegistry {
 public:
@@ -188,9 +214,20 @@ public:
     /// @note 条件判定を exec の先頭へ書くと UI 側が「押せるのに何も起きない」を作れてしまうため、判定は必ず poll に置き入口で 1 度だけ評価する。
     OpResult Invoke(std::string_view id, OpContext& context, const OpArgs& args = {});
 
+    /// 検問 (Play 中の変更禁止・引数・poll) を通して exec を呼び、未適用の command を履歴へ積まずに返す。
+    /// @param[in] id deferredApply を宣言した操作の ID。
+    /// @param[in,out] context 実行文脈。
+    /// @param[in] args 引数。
+    /// @return 成功時の command は未適用 (commandApplied == false)。deferredApply でない操作は exec を呼ばずに UNSUPPORTED を返す。
+    /// @note AI バスの Undo 可能な Command は、この結果の command を transaction へ束ねるか dryRun で捨てる。適用と履歴は呼び出し側が持つ。
+    [[nodiscard]] OpResult Build(std::string_view id, OpContext& context, const OpArgs& args = {}) const;
+
     void Clear() { m_operators.clear(); }
 
 private:
+    /// 検問 (Play 中の変更禁止・引数・poll) を通して exec を呼ぶ。履歴への記録は呼び出し側が行う。
+    [[nodiscard]] OpResult Run(const EditorOperator& op, OpContext& context, const OpArgs& args) const;
+
     std::vector<EditorOperator> m_operators;
 };
 

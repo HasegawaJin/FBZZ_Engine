@@ -51,6 +51,11 @@ void RegisterGameViewportOperators(OperatorRegistry& registry);
 
 /// @brief GameObject の操作と Undo 記録。
 void RegisterNodeOperators(OperatorRegistry& registry);
+/// @brief node.rename。Hierarchy・パレット・AI バス (node.rename) が同じ実体を通る。
+/// @note 適用前の command を返す (deferredApply) ので、AI バスの transaction へ束ねられる。
+void RegisterNodeRenameOperator(OperatorRegistry& registry);
+/// @brief node.set_active / node.set_tag / node.set_layer。AI バスの node.setActive / setTag / setLayer が薄い口として呼ぶ。
+void RegisterNodePropertyOperators(OperatorRegistry& registry);
 
 void RegisterControlPointOperators(OperatorRegistry& registry);
 

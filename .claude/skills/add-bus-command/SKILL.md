@@ -1,44 +1,58 @@
 ---
 name: add-bus-command
-description: FBZZ Editor の AI Command Bus (MCP から Editor を操作する口) に Query / Command を 1 つ足す手順。「AI から〇〇できるようにして」「MCP ツールを追加」「editor bus に型を足す」のときに使う。C++ のハンドラー表と TypeScript 契約と MCP ツールを同時に揃える。
+description: FBZZ Editor の AI Command Bus (MCP から Editor を操作する口) に Query / Command を 1 つ足す手順。「AI から〇〇できるようにして」「MCP ツールを追加」「editor bus に型を足す」のときに使う。編集操作は Operator を足して薄い口を 1 行、照会はハンドラー、型名一覧は C++ の登録から生成する。
 ---
 
 # Command Bus に型を足す
 
-まず **Operator で足りないか** を考える。メニュー / ホットキー / パレットにも出すべき操作なら `Editor/src/Op/` の登録簿に 1 件足せば、`editor_op_invoke` で AI からも呼べる (Docs/design/editor-operator-model.md)。バスに型を足すのは «AI にだけ要る照会・構造化された結果» のとき。
+**操作の定義は Operator が持つ。** バスは引数を読んで Operator を呼ぶ薄い口で、編集の実体 (検証・command の組み立て・Undo) をハンドラーに書かない。まず次のどれかを決める。
 
-## 1. C++ ハンドラー (`Projects/Editor/src/Ai/Bus/<領域>Handlers.cpp`)
+| 足すもの | 足す先 |
+| --- | --- |
+| Editor の状態を変える操作 (メニュー / ホットキー / パレットにも出るもの) | **Operator** (`Projects/Editor/src/Op/`)。`editor_op_invoke` で AI からも呼べる。専用のバス型が要るのは、MCP ツールに専用の引数名・結果の形を持たせたいときだけ → 手順 A |
+| AI にだけ要る読み取り・構造化された結果 | バスの **Query** → 手順 B |
+| 副作用が Undo に載らず Operator の概念に収まらない照会付きの実行 (Play の開始・ビルド等) | 既存の Operator があればそれを呼ぶ **Command** → 手順 B (直接実行) |
 
-- 領域のファイルの無名 namespace に `Outcome DoXxx(BusCall& call)` を書く。既存の同種ハンドラーに倣う
+## A. 編集操作を Operator で足し、バスは薄い口にする
+
+1. **Operator を足す** (`Projects/Editor/src/Op/<領域>/…Operators.cpp`)。
+   - 引数は `OpParam` で宣言する (型・必須・`enumValues`・`hasRange`)。型検査は `ReadOpArg`、範囲・列挙は `ValidateArgs` が登録簿の入口で行うので、exec に書き写さない。
+   - Undo 可能にするなら `deferredApply = true` を宣言し、exec は **適用前の** command を `result.command` に載せて `result.commandApplied = false` を返す。適用はレジストリ (UI は `Invoke`) とバス (`Build` の結果を `UndoStack::Execute`) が行う。履歴の名前は `c.source == OpInvocationSource::AUTOMATION` のとき `AI: ` を付ける。
+   - 登録関数を `OperatorGroups.hpp` に宣言し、`RegisterBuiltinOperators` (`BuiltinOperators.cpp`) からの呼び出し連鎖に足す。
+2. **バスの口を 1 行足す** (`Projects/Editor/src/Ai/Bus/OperatorBackedHandlers.cpp`)。
+   - 引数の対応表 (`{payload のキー, Operator の引数名}`) と `OPERATOR_BINDINGS` に 1 件。変化なしを `NO_CHANGE` にしたいときは `noChangeMessage` を付ける。
+   - 登録簿が結線されていない文脈 (テスト・起動途中) でも動くよう、`StandaloneOperators()` の登録関数の一覧へその Operator の登録関数を足す。
+   - バスは対象 (NodeId) を必ず明示させる。Operator の「省略すると選択中」は暗黙に使わない (対応表の処理が `NODE_NOT_FOUND` にする)。
+3. 契約と MCP ツール → 手順 C。
+
+## B. Query / 直接実行 Command のハンドラー (`Projects/Editor/src/Ai/Bus/<領域>Handlers.cpp`)
+
+- 無名 namespace に `OpResult DoXxx(BusCall& call)` を書く。成功は `OkJson(json)`、失敗は `OpResult::Err("CODE", "説明")`。結果型は Operator と同じ `OpResult` 1 つ。
 - 同じファイルの `Register<領域>Handlers` に 1 行:
   - 副作用なし → `table.AddQuery("area.name", DoXxx);`
   - 直接実行 (dryRun は自分で扱う) → `table.AddCommand("area.name", DoXxx);`
-  - Undo 可能な編集 → `BuilderFn` を書いて `table.AddBuilder("area.name", BuildXxx);` (適用・dryRun・transaction は Dispatcher が持つ)
-- 守ること: `ctx.activeScene` 等は nullptr がありうる (Play 中の遷移)。必ず `Outcome::Err("NO_SCENE", ...)` を返す。dryRun では何も変えない
-- 共有の補助は `Bus/BusInternal.hpp` (StringField / ReadVec3 / ResolveProjectFile / DryRunPreview …)
-- 新しい領域ファイルを作ったら `BusInternal.hpp` に `Register…` を宣言し、`EditorBusDispatcher` のコンストラクタで呼ぶ (自己登録の静的初期化子は STATIC ライブラリで捨てられるので使わない)
+- 守ること: `ctx.activeScene` 等は nullptr がありうる (Play 中の遷移)。必ず `OpResult::Err("NO_SCENE", ...)` を返す。dryRun では何も変えない。
+- 他の Operator や service が既に持つ処理を書き写さない (呼ぶ)。照会が Operator の Query (`kind = Query`) に収まるなら、バス型を足さず `editor_op_query` を使う。
+- 共有の補助は `Bus/BusInternal.hpp` (StringField / ReadVec3 / ResolveProjectFile / DryRunPreview …)。
+- 新しい領域ファイルを作ったら `BusInternal.hpp` に `Register…` を宣言し、`EditorBusDispatcher` のコンストラクタで呼ぶ (自己登録の静的初期化子は STATIC ライブラリで捨てられるので使わない)。
 
-## 2. 契約 (`Projects/EditorMcp/src/editorContracts.ts`)
+## C. 契約と MCP ツール
 
-- `EditorQuery` / `EditorCommand` の型の union に 1 行、対応する zod スキーマ (`EditorQuerySchema` / `EditorCommandSchema`) に 1 行
-- 型名は C++ と一字一句同じ。`BusContractParityTests` が食い違いを落とす
+1. **型名一覧は生成物。** C++ の登録を足したら、`FBZZ_UPDATE_BUS_CONTRACT=1` を付けて `BusContractGenerationTest` を実行し、`Projects/EditorMcp/src/generated/busRegistry.generated.ts` を再生成してコミットする (手で書かない。古いままだと同じテストが落ちる)。
+2. **引数の契約 (手書き)** `Projects/EditorMcp/src/editorContracts.ts`: `EditorQuery` / `EditorCommand` の型の union に 1 行、対応する zod スキーマに 1 行。型名は C++ と一字一句同じ。生成物と食い違うと `BUS_CONTRACT_MATCHES_REGISTRY` が tsc で落ちる。
+3. **MCP ツール** `Projects/EditorMcp/src/Tools/<領域>Tools.ts`: Query は `RegisterQueryTools`、Command は `RegisterCommandTools` (`run(...)` が権限と dryRun を処理する)。description に «いつ使うか・前提・次に呼ぶツール» を書く。非同期なら poll 先を書く。ツール名は既存と衝突しないこと (起動時に `already registered` で落ちる)。
 
-## 3. MCP ツール (`Projects/EditorMcp/src/tools.ts`)
+## D. テスト
 
-- Query は `RegisterQueryTools`、Command は `RegisterCommandTools` (`run(...)` が権限と dryRun を処理する)
-- description に «いつ使うか・前提・次に呼ぶツール» を書く。非同期なら poll 先を書く
-- ツール名は既存と衝突しないこと (起動時に `already registered` で落ちる)
+- `Projects/Tests/Editor/Auto/Ai/Bus/EditorBusDispatcherTests.cpp` の全型走査 (シーン無し・空シーン・dryRun で落ちないこと) は登録から自動で拾う。
+- 薄い口なら、バスと Operator の両方から同じ要求を行い状態・履歴が一致することを `OperatorBackedBusTests.cpp` に足す。
+- 振る舞いのテストが要るなら同じディレクトリに `TEST_F` で足し、`Projects/Tests/CMakeLists.txt` に登録する。
 
-## 4. テスト
-
-- `Projects/Tests/Editor/Auto/Ai/Bus/EditorBusDispatcherTests.cpp` の `@@COMMANDS_BEGIN` 一覧へ型名を足す (シーン無し・空シーン・dryRun で落ちないことを全型に対して確かめる)
-- 振る舞いのテストが要るなら同じディレクトリに `TEST_F` で足し、`Projects/Tests/CMakeLists.txt` に登録
-
-## 5. 検証
+## E. 検証
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 check Projects/Editor/src/Ai/Bus/<領域>Handlers.cpp
+powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 check Projects/Editor/src/Ai/Bus/<領域>Handlers.cpp -Preset release
 cd Projects/EditorMcp && npm test
 ```
 
-C++ のテストは `verify-cpp` スキルの手順で `FBZZTestsEditorAuto` を回す (`-Filter "EditorBusDispatcher|BusContractParity"`)。
+C++ のテストは `verify-cpp` スキルの手順で `FBZZTestsEditorAuto` を回す (`-Filter "EditorBusDispatcher|BusContractParity|BusContractGeneration|OperatorBackedBus"`)。

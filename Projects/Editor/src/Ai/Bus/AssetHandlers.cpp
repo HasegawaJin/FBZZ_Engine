@@ -40,11 +40,11 @@ using scene::EntityID;
 namespace {
 
 /// @brief projectRoot 相対の dir を非再帰列挙する (projectRoot 外は拒否)。
-Outcome DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
 {
     namespace fs = std::filesystem;
     if (ctx.projectRoot.empty()) {
-        return Outcome::Err("NO_PROJECT", "projectRoot が未設定です");
+        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
     }
 
     std::error_code ec;
@@ -57,17 +57,17 @@ Outcome DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
     const fs::path canonicalBase = fs::weakly_canonical(base, ec);
     const fs::path canonicalRoot = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
     if (ec) {
-        return Outcome::Err("BAD_PATH", "パス解決に失敗しました");
+        return OpResult::Err("BAD_PATH", "パス解決に失敗しました");
     }
 
     // projectRoot の外 (`..` を含む) は列挙させない。
     const std::string baseStr = canonicalBase.generic_string();
     const std::string rootStr = canonicalRoot.generic_string();
     if (baseStr.rfind(rootStr, 0) != 0) {
-        return Outcome::Err("BAD_PATH", "projectRoot の外は列挙できません");
+        return OpResult::Err("BAD_PATH", "projectRoot の外は列挙できません");
     }
     if (!fs::is_directory(canonicalBase, ec)) {
-        return Outcome::Err("NOT_A_DIR", "ディレクトリではありません: " + dir);
+        return OpResult::Err("NOT_A_DIR", "ディレクトリではありません: " + dir);
     }
 
     JsonValue entries = JsonValue::MakeArray();
@@ -80,7 +80,7 @@ Outcome DoAssetList(editor::EditorContext& ctx, const JsonValue& payload)
     JsonValue result = JsonValue::MakeObject();
     result.Set("dir", JsonValue(dir));
     result.Set("entries", std::move(entries));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 bool IsTextAssetExtension(const std::string& extension)
@@ -137,17 +137,17 @@ std::vector<std::string> ExtractAssetReferences(const std::string& text)
     return references;
 }
 
-Outcome DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     namespace fs = std::filesystem;
     fs::path path;
     std::string relative;
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), path, relative)) {
-        return Outcome::Err("BAD_PATH", "projectRoot 配下のアセットを指定してください");
+        return OpResult::Err("BAD_PATH", "projectRoot 配下のアセットを指定してください");
     }
     std::error_code ec;
     if (!fs::is_regular_file(path, ec)) {
-        return Outcome::Err("ASSET_NOT_FOUND", "アセットが見つかりません: " + relative);
+        return OpResult::Err("ASSET_NOT_FOUND", "アセットが見つかりません: " + relative);
     }
 
     JsonValue result = JsonValue::MakeObject();
@@ -192,14 +192,14 @@ Outcome DoAssetInspect(editor::EditorContext& ctx, const JsonValue& payload)
     }
     result.Set("referencedBy", std::move(referencedBy));
     result.Set("referrerCount", JsonValue(totalReferrers));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
 {
     namespace fs = std::filesystem;
     if (ctx.projectRoot.empty()) {
-        return Outcome::Err("NO_PROJECT", "projectRoot が未設定です");
+        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
     }
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 100, 1, 500);
@@ -250,16 +250,16 @@ Outcome DoAssetFindUnused(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("count", JsonValue(total));
     result.Set("truncated", JsonValue(total > limit));
     result.Set("heuristic", JsonValue(true));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
 {
     namespace fs = std::filesystem;
     fs::path path;
     std::string relative;
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), path, relative)) {
-        return Outcome::Err("BAD_PATH", "projectRoot 配下の画像を指定してください");
+        return OpResult::Err("BAD_PATH", "projectRoot 配下の画像を指定してください");
     }
     const std::string extension = util::StringUtils::ToLowerCopy(path.extension().string());
     const char* mime = extension == ".png" ? "image/png"
@@ -267,11 +267,11 @@ Outcome DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     std::error_code ec;
     const auto size = fs::file_size(path, ec);
     if (mime == nullptr || ec || size == 0 || size > 16u * 1024u * 1024u) {
-        return Outcome::Err("NO_DIRECT_THUMBNAIL", "PNG/JPEG の直接サムネイルだけを取得できます");
+        return OpResult::Err("NO_DIRECT_THUMBNAIL", "PNG/JPEG の直接サムネイルだけを取得できます");
     }
     std::ifstream stream(path, std::ios::binary);
     if (!stream) {
-        return Outcome::Err("ASSET_READ_FAILED", "画像を読み取れません: " + relative);
+        return OpResult::Err("ASSET_READ_FAILED", "画像を読み取れません: " + relative);
     }
     std::vector<uint8_t> bytes(
         (std::istreambuf_iterator<char>(stream)),
@@ -280,7 +280,7 @@ Outcome DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("mimeType", JsonValue(mime));
     result.Set("base64", JsonValue(Base64Encode(bytes)));
     result.Set("path", JsonValue(relative));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 }
 
@@ -320,21 +320,21 @@ std::string MakeSpriteReferenceFor(const std::string& relativeTexturePath,
 
 bool LoadSpriteSettings(editor::EditorContext& ctx, const JsonValue& payload,
                         std::filesystem::path& outFile, std::string& outRelative,
-                        asset::TextureImportSettings& outSettings, Outcome& err)
+                        asset::TextureImportSettings& outSettings, OpResult& err)
 {
     std::error_code ec;
     if (!ResolveProjectFile(ctx, StringField(payload, "path"), outFile, outRelative)
         || !std::filesystem::is_regular_file(outFile, ec)) {
-        err = Outcome::Err("ASSET_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
+        err = OpResult::Err("ASSET_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
         return false;
     }
     if (!asset::GetCachedTextureImportSettings(outFile.generic_string(), outSettings)) {
-        err = Outcome::Err("NO_SPRITE_META",
+        err = OpResult::Err("NO_SPRITE_META",
             "この画像に .meta がありません。Inspector で Texture Type を Sprite にしてください");
         return false;
     }
     if (outSettings.type != asset::TextureType::Sprite) {
-        err = Outcome::Err("NOT_A_SPRITE",
+        err = OpResult::Err("NOT_A_SPRITE",
             "Texture Type が Sprite ではありません: " + outRelative);
         return false;
     }
@@ -353,12 +353,12 @@ std::unordered_map<std::string, int> CountSpriteNames(
     return counts;
 }
 
-Outcome DoSpriteList(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoSpriteList(editor::EditorContext& ctx, const JsonValue& payload)
 {
     std::filesystem::path file;
     std::string relative;
     asset::TextureImportSettings settings;
-    Outcome err = Outcome::Ok(JsonValue::MakeObject());
+    OpResult err = OkJson(JsonValue::MakeObject());
     if (!LoadSpriteSettings(ctx, payload, file, relative, settings, err)) {
         return err;
     }
@@ -396,28 +396,28 @@ Outcome DoSpriteList(editor::EditorContext& ctx, const JsonValue& payload)
         ".fluid の texture 発生源へ入れてください (component_set)。"
         "どのコマがどの絵かは sprite_thumbnail で確認できます。"
         "名前は sprite_rename で付け直せます (ID は変わらないので既存の参照は切れません)。")));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief `sprite.thumbnail`: 1 コマだけを切り抜いた PNG を返す。
 /// @note シート全体を返しても何番目かは見えず、絵を見て選べる形が名前付け・割り当てを AI へ任せる最低条件になる。
-Outcome DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
 {
     std::filesystem::path file;
     std::string relative;
     asset::TextureImportSettings settings;
-    Outcome err = Outcome::Ok(JsonValue::MakeObject());
+    OpResult err = OkJson(JsonValue::MakeObject());
     if (!LoadSpriteSettings(ctx, payload, file, relative, settings, err)) {
         return err;
     }
 
     const std::string token = StringField(payload, "sprite");
     if (token.empty()) {
-        return Outcome::Err("BAD_ARG", "sprite (ID または名前) が必要です");
+        return OpResult::Err("BAD_ARG", "sprite (ID または名前) が必要です");
     }
     const asset::SpriteRect* sprite = asset::FindSprite(settings, token);
     if (sprite == nullptr)
-        return Outcome::Err("SPRITE_NOT_FOUND",
+        return OpResult::Err("SPRITE_NOT_FOUND",
             "この ID / 名前の Sprite がありません: " + token + " (sprite_list で確認してください)");
 
     int sourceWidth = 0;
@@ -429,7 +429,7 @@ Outcome DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
         if (pixels) {
             stbi_image_free(pixels);
         }
-        return Outcome::Err("DECODE_FAILED", "画像をデコードできません: " + relative);
+        return OpResult::Err("DECODE_FAILED", "画像をデコードできません: " + relative);
     }
 
     // 幅 / 高さ 0 は「画像全体」を意味する (Single Sprite の表現)。
@@ -441,7 +441,7 @@ Outcome DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
         ? std::min(static_cast<int>(sprite->height), sourceHeight - rectY) : sourceHeight - rectY;
     if (rectW <= 0 || rectH <= 0) {
         stbi_image_free(pixels);
-        return Outcome::Err("EMPTY_RECT", "Sprite の矩形が空です");
+        return OpResult::Err("EMPTY_RECT", "Sprite の矩形が空です");
     }
 
     // 転送量を抑えるため長辺 256 までへ間引く。コマの識別に等倍は要らない。
@@ -467,7 +467,7 @@ Outcome DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
         if (png) {
             mz_free(png);
         }
-        return Outcome::Err("ENCODE_FAILED", "PNG へ変換できません");
+        return OpResult::Err("ENCODE_FAILED", "PNG へ変換できません");
     }
     const std::vector<uint8_t> bytes(static_cast<uint8_t*>(png),
                                      static_cast<uint8_t*>(png) + pngSize);
@@ -485,7 +485,7 @@ Outcome DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("name", JsonValue(sprite->name));
     result.Set("reference", JsonValue(MakeSpriteReferenceFor(
         relative, *sprite, found != nameCounts.end() && found->second == 1)));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief `sprite.rename` / `sprite.slice`: `.meta` の `[texture].sprites` を書き換える。
@@ -494,7 +494,7 @@ Outcome DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
 std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
                                              const std::string& type,
                                              const JsonValue& payload,
-                                             Outcome& err,
+                                             OpResult& err,
                                              JsonValue* detailSink)
 {
     namespace fs = std::filesystem;
@@ -512,12 +512,12 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
         const std::string token = StringField(payload, "sprite");
         const std::string newName = StringField(payload, "name");
         if (token.empty() || newName.empty()) {
-            err = Outcome::Err("BAD_ARG", "sprite (ID または名前) と name が必要です");
+            err = OpResult::Err("BAD_ARG", "sprite (ID または名前) と name が必要です");
             return nullptr;
         }
         const asset::SpriteRect* target = asset::FindSprite(settings, token);
         if (target == nullptr) {
-            err = Outcome::Err("SPRITE_NOT_FOUND", "この ID / 名前の Sprite がありません: " + token);
+            err = OpResult::Err("SPRITE_NOT_FOUND", "この ID / 名前の Sprite がありません: " + token);
             return nullptr;
         }
         // 添字で指す。ID が空の (移行前の) `.meta` でも 1 件だけ確実に書き換えるため。
@@ -526,7 +526,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
         const std::string targetId = target->id;
         for (std::size_t i = 0; i < settings.sprites.size(); ++i) {
             if (i != targetIndex && settings.sprites[i].name == newName) {
-                err = Outcome::Err("DUPLICATE_NAME",
+                err = OpResult::Err("DUPLICATE_NAME",
                     "同じ名前の Sprite が既にあります: " + newName
                     + " (名前は参照キーを兼ねるのでテクスチャ内で一意である必要があります)");
                 return nullptr;
@@ -575,7 +575,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
             int imageHeight = 0;
             if (!stbi_info(imagePath.c_str(), &imageWidth, &imageHeight, nullptr)
                 || imageWidth <= 0 || imageHeight <= 0) {
-                err = Outcome::Err("DECODE_FAILED", "画像の寸法を取得できません: " + relative);
+                err = OpResult::Err("DECODE_FAILED", "画像の寸法を取得できません: " + relative);
                 return nullptr;
             }
             spriteslice::GridParams params;
@@ -585,7 +585,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
             params.cellHeight     = intField("cellHeight", 0);
             params.byCellCount    = params.columns > 0 || params.rows > 0;
             if (!params.byCellCount && (params.cellWidth <= 0 || params.cellHeight <= 0)) {
-                err = Outcome::Err("BAD_ARG",
+                err = OpResult::Err("BAD_ARG",
                     "columns/rows か cellWidth/cellHeight のどちらかを指定してください "
                     "(type=automatic なら不要です)");
                 return nullptr;
@@ -608,7 +608,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
                 static_cast<uint32_t>(imageHeight), params);
         }
         if (!generated.error.empty()) {
-            err = Outcome::Err("EMPTY_SLICE", generated.error);
+            err = OpResult::Err("EMPTY_SLICE", generated.error);
             return nullptr;
         }
 
@@ -627,7 +627,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
                           ? static_cast<int>(before.sprites.size()) : 0));
         }
     } else {
-        err = Outcome::Err("UNKNOWN_TYPE", "未対応の sprite 操作です: " + type);
+        err = OpResult::Err("UNKNOWN_TYPE", "未対応の sprite 操作です: " + type);
         return nullptr;
     }
 
@@ -652,7 +652,7 @@ std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
 }
 
 std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     // モーションベクター生成はテクスチャファイルだけを扱い Scene を必要としない。
@@ -663,7 +663,7 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
         std::string texturePath;
         if (!ResolveProjectFile(ctx, StringField(payload, "texturePath"), textureFile, texturePath)
             || !fs::is_regular_file(textureFile)) {
-            err = Outcome::Err("TEXTURE_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
+            err = OpResult::Err("TEXTURE_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
             return nullptr;
         }
         asset::FlipbookMotionVectorSettings settings;
@@ -689,11 +689,11 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
             if (!ResolveProjectFile(ctx, StringField(payload, "materialPath"), materialFile, materialPath)
                 || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material
                 || !fs::is_regular_file(materialFile)) {
-                err = Outcome::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
+                err = OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
                 return nullptr;
             }
             if (!asset::LoadMaterialAssetFromFile(materialFile.generic_string(), oldMaterial)) {
-                err = Outcome::Err("MATERIAL_READ_FAILED", "MaterialAsset を読み取れません: " + materialPath);
+                err = OpResult::Err("MATERIAL_READ_FAILED", "MaterialAsset を読み取れません: " + materialPath);
                 return nullptr;
             }
         }
@@ -737,52 +737,52 @@ std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] edi
             });
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 
-Outcome DoAssetImport(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+OpResult DoAssetImport(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
     namespace fs = std::filesystem;
     if (ctx.projectRoot.empty()) {
-        return Outcome::Err("NO_PROJECT", "projectRoot が未設定です");
+        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
     }
     const std::string src = StringField(payload, "src");
     const std::string dst = StringField(payload, "dst");
     if (src.empty() || dst.empty()) {
-        return Outcome::Err("BAD_ARG", "src / dst が必要です");
+        return OpResult::Err("BAD_ARG", "src / dst が必要です");
     }
     std::error_code ec;
     const fs::path srcPath = fs::weakly_canonical(fs::path(src), ec);
     const fs::path dstPath = fs::weakly_canonical(fs::path(ctx.projectRoot) / fs::path(dst), ec);
     const fs::path rootPath = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
     if (ec) {
-        return Outcome::Err("BAD_PATH", "パス解決に失敗しました");
+        return OpResult::Err("BAD_PATH", "パス解決に失敗しました");
     }
     // 取り込み先は projectRoot 配下限定 (取り込み元は任意許可)。
     if (dstPath.generic_string().rfind(rootPath.generic_string(), 0) != 0) {
-        return Outcome::Err("BAD_PATH", "dst は projectRoot の外です");
+        return OpResult::Err("BAD_PATH", "dst は projectRoot の外です");
     }
     if (!fs::exists(srcPath, ec) || fs::is_directory(srcPath, ec)) {
-        return Outcome::Err("SRC_NOT_FOUND", "src ファイルがありません: " + src);
+        return OpResult::Err("SRC_NOT_FOUND", "src ファイルがありません: " + src);
     }
     if (dryRun) {
         JsonValue result = JsonValue::MakeObject();
         result.Set("dryRun", JsonValue(true));
         result.Set("would", JsonValue("asset.import"));
         result.Set("dst", JsonValue(dstPath.generic_string()));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     fs::create_directories(dstPath.parent_path(), ec);
     fs::copy_file(srcPath, dstPath, fs::copy_options::overwrite_existing, ec);
     if (ec) {
-        return Outcome::Err("IMPORT_FAILED", "コピーに失敗しました: " + ec.message());
+        return OpResult::Err("IMPORT_FAILED", "コピーに失敗しました: " + ec.message());
     }
     // 取り込み後に AssetBrowser を更新させる。
     ctx.requests.Post(request::RefreshAssetBrowser{});
     JsonValue result = JsonValue::MakeObject();
     result.Set("imported", JsonValue(dst));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 }
 
@@ -799,7 +799,7 @@ void RegisterAssetHandlers(BusHandlerTable& table)
 
     // Sprite の編集は .meta の中で完結し Scene を要らない (Sprite Editor と同じ)。
     const BuilderFn sprite = [](editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
-                                Outcome& err, std::shared_ptr<std::string>, JsonValue* detailSink) {
+                                OpResult& err, std::shared_ptr<std::string>, JsonValue* detailSink) {
         return BuildSpriteCommand(ctx, type, payload, err, detailSink);
     };
     table.AddBuilder("sprite.rename", sprite);

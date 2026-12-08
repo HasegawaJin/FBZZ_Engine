@@ -5,6 +5,7 @@
 #include <TestKit/TestKit.hpp>
 #include <TestKit/Editor/EditorFixture.hpp>
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
+#include <Editor/Ai/Serialization/OpDataJson.hpp>
 #include <Editor/Panels/Diagnostics/RenderPassViewerPanel.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
@@ -92,7 +93,8 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
     inspect.Set("id", ai::JsonValue("viewport.overlays.inspect"));
     const auto before = ai::QueryOperator(ctx, inspect);
     ASSERT_TRUE(before.ok) << before.message;
-    const auto* colliders = before.result.Find("data")->Find("colliders");
+    const ai::JsonValue beforeJson = ai::ResultJson(before);
+    const auto* colliders = beforeJson.Find("data")->Find("colliders");
     ASSERT_NE(colliders, nullptr);
     ASSERT_TRUE(colliders->IsBool());
     EXPECT_FALSE(colliders->AsBool());
@@ -112,7 +114,7 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
 
     const auto enabled = ai::InvokeOperator(ctx, configure, false);
     ASSERT_TRUE(enabled.ok) << enabled.message;
-    EXPECT_TRUE(enabled.result.Find("data")->Find("colliders")->AsBool());
+    EXPECT_TRUE(ai::ResultJson(enabled).Find("data")->Find("colliders")->AsBool());
     EXPECT_TRUE(ctx.projectSettings.debugView.showColliders);
     EXPECT_TRUE(ctx.projectSettings.debugView.showTerrainCollision);
     EXPECT_TRUE(ctx.showSkeleton);
@@ -129,8 +131,8 @@ TEST_F(RenderPassOperatorTest, ViewportOverlaysInspectAndConfigureShareLiveVisib
 
     const auto after = ai::QueryOperator(ctx, inspect);
     ASSERT_TRUE(after.ok) << after.message;
-    EXPECT_FALSE(after.result.Find("data")->Find("colliders")->AsBool());
-    EXPECT_TRUE(after.result.Find("data")->Find("skeleton")->AsBool());
+    EXPECT_FALSE(ai::ResultJson(after).Find("data")->Find("colliders")->AsBool());
+    EXPECT_TRUE(ai::ResultJson(after).Find("data")->Find("skeleton")->AsBool());
 }
 
 /// @brief 車輪の表示は既定でオフで、通常のコライダーをオフにしたまま切り替えられる。

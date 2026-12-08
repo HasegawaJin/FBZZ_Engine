@@ -501,6 +501,8 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Play/StandalonePlaySessionTests.cpp
     Editor/Auto/Diagnostics/SpatialDebugVisualizationTests.cpp
     Editor/Auto/Ai/Bus/BusContractParityTests.cpp
+    Editor/Auto/Ai/Bus/BusContractGenerationTests.cpp
+    Editor/Auto/Ai/Bus/OperatorBackedBusTests.cpp
     Editor/Auto/Ai/Bus/EditorBusDispatcherTests.cpp
     Editor/Auto/Ai/Bus/EditorBusProtocolTests.cpp
     Editor/Auto/Ai/Bus/NamedPipeServerTests.cpp

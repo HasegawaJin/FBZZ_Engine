@@ -15,6 +15,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
+#include <Editor/Ai/Serialization/OpDataJson.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
@@ -78,14 +79,14 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     set.Set("args", setArgs);
     const auto dryRun = ai::InvokeOperator(Context(), set, true);
     ASSERT_TRUE(dryRun.ok) << dryRun.message;
-    ASSERT_TRUE(dryRun.result.Find("available")->AsBool());
+    ASSERT_TRUE(ai::ResultJson(dryRun).Find("available")->AsBool());
     EXPECT_TRUE(Context().assetBrowserFolderColors.empty());
     EXPECT_FALSE(Context().requests.Has<editor::request::SaveEditorSettings>());
     EXPECT_FALSE(ai::QueryOperator(Context(), set).ok);
 
     const auto applied = ai::InvokeOperator(Context(), set, false);
     ASSERT_TRUE(applied.ok) << applied.message;
-    EXPECT_EQ(applied.result.Find("data")->Find("changedCount")->AsInt(), 2);
+    EXPECT_EQ(ai::ResultJson(applied).Find("data")->Find("changedCount")->AsInt(), 2);
     EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
     EXPECT_EQ(Context().assetBrowserFolderColors.size(), 2u);
     ASSERT_EQ(Context().assetBrowserRecentFolderColors.size(), 1u);
@@ -94,7 +95,7 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     const auto child = payload("asset.folder_color.inspect", (folder / "Child").generic_string());
     const auto inspected = ai::QueryOperator(Context(), child);
     ASSERT_TRUE(inspected.ok) << inspected.message;
-    EXPECT_EQ(inspected.result.Find("data")->Find("color")->AsString(), "#A0B1C2");
+    EXPECT_EQ(ai::ResultJson(inspected).Find("data")->Find("color")->AsString(), "#A0B1C2");
     for (const char* invalidPath : {"Assets/NotAFolder.txt", "Assets/../Library/OutsideAssets", "Assets/ColorFolder/.Hidden/Child"}) {
         const auto invalid = payload("asset.folder_color.clear", invalidPath);
         EXPECT_FALSE(ai::InvokeOperator(Context(), invalid, false).ok) << invalidPath;
@@ -112,7 +113,7 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     ASSERT_TRUE(ai::InvokeOperator(Context(), clear, false).ok);
     const auto cleared = ai::QueryOperator(Context(), child);
     ASSERT_TRUE(cleared.ok) << cleared.message;
-    EXPECT_TRUE(cleared.result.Find("data")->Find("color")->IsNull());
+    EXPECT_TRUE(ai::ResultJson(cleared).Find("data")->Find("color")->IsNull());
     EXPECT_TRUE(Context().assetBrowserFolderColors.empty());
     EXPECT_TRUE(Context().requests.Has<editor::request::SaveEditorSettings>());
 
@@ -124,7 +125,7 @@ TEST_F(DirectPanelOperatorTest, FolderColorMcpReadsSetsAndClearsVisibleFolders)
     const auto mounted = ai::QueryOperator(Context(),
         payload("asset.folder_color.inspect", File("MountedShaders/tools").generic_string()));
     ASSERT_TRUE(mounted.ok) << mounted.message;
-    EXPECT_EQ(mounted.result.Find("data")->Find("color")->AsString(), "#4F8CFF");
+    EXPECT_EQ(ai::ResultJson(mounted).Find("data")->Find("color")->AsString(), "#4F8CFF");
     EXPECT_EQ(Context().assetBrowserFolderColors.size(), 1u);
 }
 /// @brief Fluid edits stay unsaved and undo before explicit save.

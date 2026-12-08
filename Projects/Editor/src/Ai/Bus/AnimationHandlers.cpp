@@ -28,28 +28,28 @@ using scene::EntityID;
 
 namespace {
 
-scene::AnimatorComponent* FindAnimator(editor::EditorContext& ctx, const JsonValue& payload, Outcome& error)
+scene::AnimatorComponent* FindAnimator(editor::EditorContext& ctx, const JsonValue& payload, OpResult& error)
 {
     if (ctx.activeScene == nullptr) {
-        error = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        error = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     const std::string id = StringField(payload, "id");
     GameObject* go = ctx.activeScene->FindByGuid(id);
     if (go == nullptr) {
-        error = Outcome::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+        error = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
         return nullptr;
     }
     scene::AnimatorComponent* animator = go->GetComponent<scene::AnimatorComponent>();
     if (animator == nullptr) {
-        error = Outcome::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
+        error = OpResult::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
     }
     return animator;
 }
 
-Outcome DoAnimationState(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAnimationState(editor::EditorContext& ctx, const JsonValue& payload)
 {
-    Outcome error;
+    OpResult error;
     scene::AnimatorComponent* animator = FindAnimator(ctx, payload, error);
     if (animator == nullptr) {
         return error;
@@ -80,13 +80,13 @@ Outcome DoAnimationState(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("boneBakeFallback", JsonValue(scene::BoneBakeFallbackName(animator->boneBake.fallback)));
     result.Set("boneBakeStatus", JsonValue(static_cast<int>(animator->boneBake.bakeStatus)));
     result.Set("clips", std::move(clips));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief AnimatorSystem が直近フレームに評価したノード行列を、Skeleton の名前と親子情報付きで返す。
-Outcome DoAnimationPose(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAnimationPose(editor::EditorContext& ctx, const JsonValue& payload)
 {
-    Outcome error;
+    OpResult error;
     scene::AnimatorComponent* animator = FindAnimator(ctx, payload, error);
     if (animator == nullptr) {
         return error;
@@ -103,7 +103,7 @@ Outcome DoAnimationPose(editor::EditorContext& ctx, const JsonValue& payload)
         }
     }
     if (renderer == nullptr || renderer->model == nullptr || renderer->model->skeleton == nullptr) {
-        return Outcome::Err("SKELETON_NOT_READY", "SkinnedMeshRenderer の Skeleton がまだロードされていません");
+        return OpResult::Err("SKELETON_NOT_READY", "SkinnedMeshRenderer の Skeleton がまだロードされていません");
     }
     const asset::Skeleton& skeleton = *renderer->model->skeleton;
     const JsonValue* limitValue = payload.Find("limit");
@@ -127,12 +127,12 @@ Outcome DoAnimationPose(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("count", JsonValue(static_cast<int>(std::min(available, static_cast<size_t>(limit)))));
     result.Set("total", JsonValue(static_cast<int>(available)));
     result.Set("truncated", JsonValue(available > static_cast<size_t>(limit)));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoAnimationControl(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+OpResult DoAnimationControl(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
-    Outcome error;
+    OpResult error;
     scene::AnimatorComponent* animator = FindAnimator(ctx, payload, error);
     if (animator == nullptr) {
         return error;
@@ -142,18 +142,18 @@ Outcome DoAnimationControl(editor::EditorContext& ctx, const JsonValue& payload,
     const JsonValue* timeValue = payload.Find("time");
     const JsonValue* frameValue = payload.Find("frame");
     if (action != "play" && action != "pause" && action != "stop" && action != "seek") {
-        return Outcome::Err("BAD_ARG", "未知の animation action: " + action);
+        return OpResult::Err("BAD_ARG", "未知の animation action: " + action);
     }
     if (action == "seek" && (timeValue == nullptr || !timeValue->IsNumber())
         && (frameValue == nullptr || !frameValue->IsNumber())) {
-        return Outcome::Err("BAD_ARG", "seek には time または frame が必要です");
+        return OpResult::Err("BAD_ARG", "seek には time または frame が必要です");
     }
     if (!stateName.empty()) {
         const auto iterator = std::find_if(animator->states.begin(), animator->states.end(), [&](const scene::AnimationState& state) {
             return state.name == stateName;
         });
         if (iterator == animator->states.end()) {
-            return Outcome::Err("STATE_NOT_FOUND", "Animator state が見つかりません: " + stateName);
+            return OpResult::Err("STATE_NOT_FOUND", "Animator state が見つかりません: " + stateName);
         }
     }
     if (dryRun) {
@@ -209,12 +209,12 @@ Outcome DoAnimationControl(editor::EditorContext& ctx, const JsonValue& payload,
                 }
             }
             if (clip == nullptr || clip->frameRate <= 0.0f) {
-                return Outcome::Err("CLIP_NOT_READY", "frame seek にはロード済み clip が必要です");
+                return OpResult::Err("CLIP_NOT_READY", "frame seek にはロード済み clip が必要です");
             }
             seconds = static_cast<float>(frameValue->AsNumber()) / clip->frameRate;
         }
         if (seconds < 0.0f) {
-            return Outcome::Err("BAD_ARG", "seek には time または frame が必要です");
+            return OpResult::Err("BAD_ARG", "seek には time または frame が必要です");
         }
         animator->stateTime = seconds;
     }
@@ -328,16 +328,16 @@ JsonValue AnimationLayerToJson(const scene::AnimationLayer& layer)
 
 /// @brief プロジェクト相対パスを解決し、.mask かどうかを検証する。
 bool ResolveAvatarMaskPath(editor::EditorContext& ctx, const JsonValue& payload,
-                           std::string& outAbsPath, Outcome& error)
+                           std::string& outAbsPath, OpResult& error)
 {
     const std::string path = StringField(payload, "path");
     if (path.empty()) {
-        error = Outcome::Err("BAD_ARG", "path が必要です");
+        error = OpResult::Err("BAD_ARG", "path が必要です");
         return false;
     }
     const std::string lower = util::StringUtils::ToLower(util::FileSystem::GetExtension(path));
     if (lower != ".mask") {
-        error = Outcome::Err("BAD_ARG", "path は .mask である必要があります: " + path);
+        error = OpResult::Err("BAD_ARG", "path は .mask である必要があります: " + path);
         return false;
     }
     // "Assets/..." 相対も絶対も受ける。projectRoot 配下へ閉じ込める。
@@ -369,26 +369,26 @@ JsonValue AvatarMaskToJson(const asset::AvatarMaskAsset& mask, const std::string
     return result;
 }
 
-Outcome DoAvatarMaskGet(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAvatarMaskGet(editor::EditorContext& ctx, const JsonValue& payload)
 {
     std::string absPath;
-    Outcome error;
+    OpResult error;
     if (!ResolveAvatarMaskPath(ctx, payload, absPath, error)) {
         return error;
     }
     asset::AvatarMaskAsset mask;
     if (!asset::LoadAvatarMaskAsset(absPath, mask)) {
-        return Outcome::Err("NOT_FOUND", "マスクを読み込めません: " + absPath);
+        return OpResult::Err("NOT_FOUND", "マスクを読み込めません: " + absPath);
     }
-    return Outcome::Ok(AvatarMaskToJson(mask, StringField(payload, "path")));
+    return OkJson(AvatarMaskToJson(mask, StringField(payload, "path")));
 }
 
 /// @brief マスクの作成と編集。Undo スタックには載せずファイルへ直接書く。
 /// @note 他のアセット生成 (Controller / VFX) と同じ扱い。シーン状態ではないため UndoStack (シーン編集用) に混ぜると Undo の意味が食い違う。
-Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+OpResult DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
     std::string absPath;
-    Outcome error;
+    OpResult error;
     if (!ResolveAvatarMaskPath(ctx, payload, absPath, error)) {
         return error;
     }
@@ -396,23 +396,23 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
     const std::string action = StringField(payload, "action");
     static constexpr const char* kActions = "create/setBone/removeBone/clear/setDefaultInclude";
     if (action.empty()) {
-        return Outcome::Err("BAD_ARG", std::string("action が必要です: ") + kActions);
+        return OpResult::Err("BAD_ARG", std::string("action が必要です: ") + kActions);
     }
 
     const bool exists = util::FileSystem::Exists(absPath);
     if (action == "create") {
         if (exists && !(payload.Find("overwrite") && payload.Find("overwrite")->IsBool()
                         && payload.Find("overwrite")->AsBool()))
-            return Outcome::Err("ALREADY_EXISTS",
+            return OpResult::Err("ALREADY_EXISTS",
                                 "既に存在します (overwrite=true で上書き): " + absPath);
     } else if (!exists) {
-        return Outcome::Err("NOT_FOUND", "マスクが見つかりません: " + absPath);
+        return OpResult::Err("NOT_FOUND", "マスクが見つかりません: " + absPath);
     }
 
     asset::AvatarMaskAsset mask;
     if (exists && action != "create") {
         if (!asset::LoadAvatarMaskAsset(absPath, mask)) {
-            return Outcome::Err("LOAD_FAILED", "マスクを読み込めません: " + absPath);
+            return OpResult::Err("LOAD_FAILED", "マスクを読み込めません: " + absPath);
         }
     }
 
@@ -431,7 +431,7 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
     } else if (action == "setDefaultInclude") {
         const JsonValue* v = payload.Find("defaultInclude");
         if (v == nullptr || !v->IsBool()) {
-            return Outcome::Err("BAD_ARG", "defaultInclude (真偽) が必要です");
+            return OpResult::Err("BAD_ARG", "defaultInclude (真偽) が必要です");
         }
         mask.defaultInclude = v->AsBool();
     } else if (action == "clear") {
@@ -439,7 +439,7 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
     } else if (action == "setBone" || action == "removeBone") {
         const std::string bone = StringField(payload, "bone");
         if (bone.empty()) {
-            return Outcome::Err("BAD_ARG", "bone が必要です");
+            return OpResult::Err("BAD_ARG", "bone が必要です");
         }
 
         auto it = std::find_if(mask.entries.begin(), mask.entries.end(),
@@ -447,7 +447,7 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
 
         if (action == "removeBone") {
             if (it == mask.entries.end()) {
-                return Outcome::Err("BONE_NOT_FOUND", "エントリが見つかりません: " + bone);
+                return OpResult::Err("BONE_NOT_FOUND", "エントリが見つかりません: " + bone);
             }
             mask.entries.erase(it);
         } else {
@@ -473,7 +473,7 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
             }
         }
     } else {
-        return Outcome::Err("BAD_ARG", std::string("未知の action: ") + action +
+        return OpResult::Err("BAD_ARG", std::string("未知の action: ") + action +
                                        " (" + kActions + ")");
     }
 
@@ -483,16 +483,16 @@ Outcome DoAvatarMaskWrite(editor::EditorContext& ctx, const JsonValue& payload, 
 
     util::FileSystem::EnsureDirectory(util::FileSystem::GetDirectory(absPath));
     if (!asset::SaveAvatarMaskAsset(absPath, mask)) {
-        return Outcome::Err("SAVE_FAILED", "マスクを保存できません: " + absPath);
+        return OpResult::Err("SAVE_FAILED", "マスクを保存できません: " + absPath);
     }
     ctx.requests.Post(request::RefreshAssetBrowser{});
-    return Outcome::Ok(AvatarMaskToJson(mask, StringField(payload, "path")));
+    return OkJson(AvatarMaskToJson(mask, StringField(payload, "path")));
 }
 
 /// @brief AnimatorComponent のステートマシン全体 (states / transitions / parameters / anyState) を、現在の再生ステートやパラメーターのライブ値付きで返す。
-Outcome DoAnimationGraph(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAnimationGraph(editor::EditorContext& ctx, const JsonValue& payload)
 {
-    Outcome error;
+    OpResult error;
     scene::AnimatorComponent* animator = FindAnimator(ctx, payload, error);
     if (animator == nullptr) {
         return error;
@@ -504,7 +504,7 @@ Outcome DoAnimationGraph(editor::EditorContext& ctx, const JsonValue& payload)
     if (!layerName.empty()) {
         targetLayer = animator->FindLayer(layerName);
         if (targetLayer == nullptr) {
-            return Outcome::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
+            return OpResult::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
         }
     }
 
@@ -588,14 +588,14 @@ Outcome DoAnimationGraph(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("states", std::move(states));
     result.Set("anyStateTransitions", std::move(anyStateTransitions));
     result.Set("layers", std::move(layers));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief Animator パラメーターを名前で設定する。宣言型に合わせて value を解釈し、AnimatorSystem が次フレームに遷移や BlendTree へ反映する。
 /// @note input.inject 経由の間接操作より直接的で、遷移条件や BlendTree の自律検証に使える。
-Outcome DoAnimationSetParameter(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+OpResult DoAnimationSetParameter(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
-    Outcome error;
+    OpResult error;
     scene::AnimatorComponent* animator = FindAnimator(ctx, payload, error);
     if (animator == nullptr) {
         return error;
@@ -603,7 +603,7 @@ Outcome DoAnimationSetParameter(editor::EditorContext& ctx, const JsonValue& pay
 
     const std::string name = StringField(payload, "name");
     if (name.empty()) {
-        return Outcome::Err("BAD_ARG", "パラメーター name が必要です");
+        return OpResult::Err("BAD_ARG", "パラメーター name が必要です");
     }
 
     scene::AnimatorParameter* param = nullptr;
@@ -613,7 +613,7 @@ Outcome DoAnimationSetParameter(editor::EditorContext& ctx, const JsonValue& pay
             break;
         }
     if (param == nullptr) {
-        return Outcome::Err("PARAM_NOT_FOUND", "Animator パラメーターが見つかりません: " + name);
+        return OpResult::Err("PARAM_NOT_FOUND", "Animator パラメーターが見つかりません: " + name);
     }
 
     const JsonValue* valueField = payload.Find("value");
@@ -623,18 +623,18 @@ Outcome DoAnimationSetParameter(editor::EditorContext& ctx, const JsonValue& pay
     case scene::ParamType::Float:
     case scene::ParamType::Int:
         if (valueField == nullptr || !valueField->IsNumber()) {
-            return Outcome::Err("BAD_ARG", "数値 value が必要です (" + std::string(AnimatorParamTypeName(param->type)) + ")");
+            return OpResult::Err("BAD_ARG", "数値 value が必要です (" + std::string(AnimatorParamTypeName(param->type)) + ")");
         }
         break;
     case scene::ParamType::Bool:
         if (valueField == nullptr || !valueField->IsBool()) {
-            return Outcome::Err("BAD_ARG", "真偽 value が必要です (bool)");
+            return OpResult::Err("BAD_ARG", "真偽 value が必要です (bool)");
         }
         break;
     case scene::ParamType::Trigger:
         // 省略 = 発火 (true)。明示指定は bool のみ許可する (false でリセット可能)。
         if (valueField != nullptr && !valueField->IsBool()) {
-            return Outcome::Err("BAD_ARG", "trigger の value は真偽のみ指定できます");
+            return OpResult::Err("BAD_ARG", "trigger の value は真偽のみ指定できます");
         }
         break;
     }
@@ -655,14 +655,14 @@ Outcome DoAnimationSetParameter(editor::EditorContext& ctx, const JsonValue& pay
     result.Set("name", JsonValue(param->name));
     result.Set("type", JsonValue(AnimatorParamTypeName(param->type)));
     SetAnimatorParamValueJson(result, *param);
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief 指定ステートの BlendTree 構成を掘り下げて返す。
 /// @note animation.graph はモーション数の要約に留めるが、こちらは各 Motion の source/clip/座標/speed/IK と直近フレームのランタイム Weight まで含める。
-Outcome DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& payload)
 {
-    Outcome error;
+    OpResult error;
     scene::AnimatorComponent* animator = FindAnimator(ctx, payload, error);
     if (animator == nullptr) {
         return error;
@@ -670,7 +670,7 @@ Outcome DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& payloa
 
     const std::string stateName = StringField(payload, "state");
     if (stateName.empty()) {
-        return Outcome::Err("BAD_ARG", "state 名が必要です");
+        return OpResult::Err("BAD_ARG", "state 名が必要です");
     }
 
     const scene::AnimationState* state = nullptr;
@@ -680,10 +680,10 @@ Outcome DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& payloa
             break;
         }
     if (state == nullptr) {
-        return Outcome::Err("STATE_NOT_FOUND", "Animator state が見つかりません: " + stateName);
+        return OpResult::Err("STATE_NOT_FOUND", "Animator state が見つかりません: " + stateName);
     }
     if (state->mode == scene::AnimationStateMode::Clip) {
-        return Outcome::Err("NOT_BLEND_TREE", "このステートは BlendTree ではありません (mode=clip): " + stateName);
+        return OpResult::Err("NOT_BLEND_TREE", "このステートは BlendTree ではありません (mode=clip): " + stateName);
     }
 
     // 直近フレームの clipName→weight を引けるようにする (Motion への逆引き用)。
@@ -746,7 +746,7 @@ Outcome DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& payloa
         }
     }
     result.Set("motions", std::move(motions));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief Animator ステートマシンの構造編集を Undo 可能な ICommand にまとめる共通ヘルパー。
@@ -912,12 +912,12 @@ void RenameAnimatorState(scene::AnimatorComponent& animator,
 }
 
 std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     scene::Scene* scene = ctx.activeScene;
     if (scene == nullptr) {
-        err = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
@@ -934,12 +934,12 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         const std::string id = StringField(payload, "id");
         GameObject* go = scene->FindByGuid(id);
         if (go == nullptr) {
-            err = Outcome::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
             return nullptr;
         }
         scene::AnimatorComponent* animator = go->GetComponent<scene::AnimatorComponent>();
         if (animator == nullptr) {
-            err = Outcome::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
+            err = OpResult::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
             return nullptr;
         }
 
@@ -947,7 +947,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         const std::string layerName = StringField(payload, "layer");
         const AnimatorGraphTarget graphTarget = ResolveGraphTarget(*animator, layerName);
         if (graphTarget.states == nullptr) {
-            err = Outcome::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
+            err = OpResult::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
             return nullptr;
         }
 
@@ -963,13 +963,13 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.addParameter") {
             const std::string name = StringField(payload, "name");
             if (name.empty()) {
-                err = Outcome::Err("BAD_ARG", "パラメーター name が必要です");
+                err = OpResult::Err("BAD_ARG", "パラメーター name が必要です");
                 return nullptr;
             }
             const bool duplicate = std::any_of(animator->parameters.begin(), animator->parameters.end(),
                 [&](const scene::AnimatorParameter& p) { return p.name == name; });
             if (duplicate) {
-                err = Outcome::Err("DUPLICATE_PARAM", "同名のパラメーターが既に存在します: " + name);
+                err = OpResult::Err("DUPLICATE_PARAM", "同名のパラメーターが既に存在します: " + name);
                 return nullptr;
             }
 
@@ -987,7 +987,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
                 } else if (typeName == "trigger") {
                     prototype.type = scene::ParamType::Trigger;
                 } else {
-                    err = Outcome::Err("BAD_ARG", "type は float/int/bool/trigger のいずれかです");
+                    err = OpResult::Err("BAD_ARG", "type は float/int/bool/trigger のいずれかです");
                     return nullptr;
                 }
             }
@@ -995,14 +995,14 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
                 switch (prototype.type) {
                 case scene::ParamType::Float:
                     if (!v->IsNumber()) {
-                        err = Outcome::Err("BAD_ARG", "float の value は数値です");
+                        err = OpResult::Err("BAD_ARG", "float の value は数値です");
                         return nullptr;
                     }
                     prototype.floatValue = static_cast<float>(v->AsNumber());
                     break;
                 case scene::ParamType::Int:
                     if (!v->IsNumber()) {
-                        err = Outcome::Err("BAD_ARG", "int の value は数値です");
+                        err = OpResult::Err("BAD_ARG", "int の value は数値です");
                         return nullptr;
                     }
                     prototype.intValue = v->AsInt();
@@ -1010,7 +1010,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
                 case scene::ParamType::Bool:
                 case scene::ParamType::Trigger:
                     if (!v->IsBool()) {
-                        err = Outcome::Err("BAD_ARG", "bool/trigger の value は真偽です");
+                        err = OpResult::Err("BAD_ARG", "bool/trigger の value は真偽です");
                         return nullptr;
                     }
                     prototype.boolValue = v->AsBool();
@@ -1024,13 +1024,13 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.removeParameter") {
             const std::string name = StringField(payload, "name");
             if (name.empty()) {
-                err = Outcome::Err("BAD_ARG", "パラメーター name が必要です");
+                err = OpResult::Err("BAD_ARG", "パラメーター name が必要です");
                 return nullptr;
             }
             const bool exists = std::any_of(animator->parameters.begin(), animator->parameters.end(),
                 [&](const scene::AnimatorParameter& p) { return p.name == name; });
             if (!exists) {
-                err = Outcome::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + name);
+                err = OpResult::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + name);
                 return nullptr;
             }
             // このパラメーターを参照する遷移条件は残す (Unity/本エディター同様)。無効参照は発火しないだけで壊れず、Undo で丸ごと戻せるため cascade 削除しない。
@@ -1047,11 +1047,11 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.removeState") {
             const std::string stateName = StringField(payload, "state");
             if (stateName.empty()) {
-                err = Outcome::Err("BAD_ARG", "対象 state 名が必要です");
+                err = OpResult::Err("BAD_ARG", "対象 state 名が必要です");
                 return nullptr;
             }
             if (findStateIndex(stateName) < 0) {
-                err = Outcome::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
+                err = OpResult::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
                 return nullptr;
             }
             return MakeAnimatorEditCommand(scene, id, "AI: Remove Animator State", markDirty,
@@ -1080,11 +1080,11 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.addState") {
             const std::string name = StringField(payload, "name");
             if (name.empty()) {
-                err = Outcome::Err("BAD_ARG", "ステート name が必要です");
+                err = OpResult::Err("BAD_ARG", "ステート name が必要です");
                 return nullptr;
             }
             if (findStateIndex(name) >= 0) {
-                err = Outcome::Err("DUPLICATE_STATE", "同名のステートが既に存在します: " + name);
+                err = OpResult::Err("DUPLICATE_STATE", "同名のステートが既に存在します: " + name);
                 return nullptr;
             }
 
@@ -1092,7 +1092,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             prototype.name = name;
             if (const JsonValue* v = payload.Find("mode"); v != nullptr && v->IsString()) {
                 if (!ParseAnimationStateMode(v->AsString(), prototype.mode)) {
-                    err = Outcome::Err("BAD_ARG", "mode は clip/blendTree1D/blendTree2D のいずれかです");
+                    err = OpResult::Err("BAD_ARG", "mode は clip/blendTree1D/blendTree2D のいずれかです");
                     return nullptr;
                 }
             }
@@ -1141,12 +1141,12 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.setState") {
             const std::string stateName = StringField(payload, "state");
             if (stateName.empty()) {
-                err = Outcome::Err("BAD_ARG", "対象 state 名が必要です");
+                err = OpResult::Err("BAD_ARG", "対象 state 名が必要です");
                 return nullptr;
             }
             const int stateIndex = findStateIndex(stateName);
             if (stateIndex < 0) {
-                err = Outcome::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
+                err = OpResult::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
                 return nullptr;
             }
 
@@ -1155,12 +1155,12 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             if (const JsonValue* v = payload.Find("name"); v != nullptr && v->IsString()) {
                 newName = v->AsString();
                 if (newName.empty()) {
-                    err = Outcome::Err("BAD_ARG", "name は空にできません");
+                    err = OpResult::Err("BAD_ARG", "name は空にできません");
                     return nullptr;
                 }
                 const int existing = findStateIndex(newName);
                 if (existing >= 0 && existing != stateIndex) {
-                    err = Outcome::Err("DUPLICATE_STATE", "同名のステートが既に存在します: " + newName);
+                    err = OpResult::Err("DUPLICATE_STATE", "同名のステートが既に存在します: " + newName);
                     return nullptr;
                 }
             }
@@ -1169,7 +1169,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             scene::AnimationStateMode mode = scene::AnimationStateMode::Clip;
             if (const JsonValue* v = payload.Find("mode"); v != nullptr && v->IsString()) {
                 if (!ParseAnimationStateMode(v->AsString(), mode)) {
-                    err = Outcome::Err("BAD_ARG", "mode は clip/blendTree1D/blendTree2D のいずれかです");
+                    err = OpResult::Err("BAD_ARG", "mode は clip/blendTree1D/blendTree2D のいずれかです");
                     return nullptr;
                 }
                 hasMode = true;
@@ -1178,7 +1178,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             scene::BlendTree2DType blend2DType = scene::BlendTree2DType::SimpleDirectional;
             if (const JsonValue* v = payload.Find("blend2DType"); v != nullptr && v->IsString()) {
                 if (!ParseBlendTree2DType(v->AsString(), blend2DType)) {
-                    err = Outcome::Err("BAD_ARG", "blend2DType は simpleDirectional/freeformCartesian のいずれかです");
+                    err = OpResult::Err("BAD_ARG", "blend2DType は simpleDirectional/freeformCartesian のいずれかです");
                     return nullptr;
                 }
                 hasBlend2DType = true;
@@ -1250,18 +1250,18 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             type == "animation.removeMotion") {
             const std::string stateName = StringField(payload, "state");
             if (stateName.empty()) {
-                err = Outcome::Err("BAD_ARG", "対象 state 名が必要です");
+                err = OpResult::Err("BAD_ARG", "対象 state 名が必要です");
                 return nullptr;
             }
             const int stateIndex = findStateIndex(stateName);
             if (stateIndex < 0) {
-                err = Outcome::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
+                err = OpResult::Err("STATE_NOT_FOUND", "ステートが見つかりません: " + stateName);
                 return nullptr;
             }
             const scene::AnimationState& state = (*graphTarget.states)[static_cast<size_t>(stateIndex)];
             const bool is2D = state.mode == scene::AnimationStateMode::BlendTree2D;
             if (state.mode != scene::AnimationStateMode::BlendTree1D && !is2D) {
-                err = Outcome::Err("NOT_BLEND_TREE", "このステートは BlendTree ではありません: " + stateName);
+                err = OpResult::Err("NOT_BLEND_TREE", "このステートは BlendTree ではありません: " + stateName);
                 return nullptr;
             }
             const std::vector<scene::BlendTreeMotion>& motions =
@@ -1273,12 +1273,12 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             if (!isAdd) {
                 const JsonValue* motionIndexField = payload.Find("motionIndex");
                 if (motionIndexField == nullptr || !motionIndexField->IsNumber()) {
-                    err = Outcome::Err("BAD_ARG", "motionIndex が必要です");
+                    err = OpResult::Err("BAD_ARG", "motionIndex が必要です");
                     return nullptr;
                 }
                 motionIndex = motionIndexField->AsInt();
                 if (motionIndex < 0 || motionIndex >= static_cast<int>(motions.size())) {
-                    err = Outcome::Err("MOTION_NOT_FOUND", "motionIndex が範囲外です");
+                    err = OpResult::Err("MOTION_NOT_FOUND", "motionIndex が範囲外です");
                     return nullptr;
                 }
             }
@@ -1358,7 +1358,7 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (!isAnyState) {
             fromIndex = findStateIndex(fromName);
             if (fromIndex < 0) {
-                err = Outcome::Err("STATE_NOT_FOUND", "from ステートが見つかりません: " + fromName);
+                err = OpResult::Err("STATE_NOT_FOUND", "from ステートが見つかりません: " + fromName);
                 return nullptr;
             }
         }
@@ -1373,12 +1373,12 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.removeTransition") {
             const JsonValue* transitionIndexField = payload.Find("transitionIndex");
             if (transitionIndexField == nullptr || !transitionIndexField->IsNumber()) {
-                err = Outcome::Err("BAD_ARG", "transitionIndex が必要です");
+                err = OpResult::Err("BAD_ARG", "transitionIndex が必要です");
                 return nullptr;
             }
             const int transitionIndex = transitionIndexField->AsInt();
             if (transitionIndex < 0 || transitionIndex >= static_cast<int>(sourceTransitions().size())) {
-                err = Outcome::Err("TRANSITION_NOT_FOUND", "transitionIndex が範囲外です");
+                err = OpResult::Err("TRANSITION_NOT_FOUND", "transitionIndex が範囲外です");
                 return nullptr;
             }
             return MakeAnimatorEditCommand(scene, id, "AI: Remove Animator Transition", markDirty,
@@ -1397,16 +1397,16 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (type == "animation.addTransition") {
             const std::string toName = StringField(payload, "to");
             if (toName.empty()) {
-                err = Outcome::Err("BAD_ARG", "to ステート名が必要です");
+                err = OpResult::Err("BAD_ARG", "to ステート名が必要です");
                 return nullptr;
             }
             if (findStateIndex(toName) < 0) {
-                err = Outcome::Err("STATE_NOT_FOUND", "to ステートが見つかりません: " + toName);
+                err = OpResult::Err("STATE_NOT_FOUND", "to ステートが見つかりません: " + toName);
                 return nullptr;
             }
             for (const auto& existing : sourceTransitions())
                 if (existing.toStateName == toName) {
-                    err = Outcome::Err("DUPLICATE_TRANSITION", "同じ遷移先が既に存在します: " + toName);
+                    err = OpResult::Err("DUPLICATE_TRANSITION", "同じ遷移先が既に存在します: " + toName);
                     return nullptr;
                 }
 
@@ -1446,17 +1446,17 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         // animation.setCondition: 指定 transition の conditions を add/update/remove/clear する。
         const JsonValue* transitionIndexField = payload.Find("transitionIndex");
         if (transitionIndexField == nullptr || !transitionIndexField->IsNumber()) {
-            err = Outcome::Err("BAD_ARG", "transitionIndex が必要です");
+            err = OpResult::Err("BAD_ARG", "transitionIndex が必要です");
             return nullptr;
         }
         const int transitionIndex = transitionIndexField->AsInt();
         if (transitionIndex < 0 || transitionIndex >= static_cast<int>(sourceTransitions().size())) {
-            err = Outcome::Err("TRANSITION_NOT_FOUND", "transitionIndex が範囲外です");
+            err = OpResult::Err("TRANSITION_NOT_FOUND", "transitionIndex が範囲外です");
             return nullptr;
         }
         const std::string action = StringField(payload, "action");
         if (action != "add" && action != "update" && action != "remove" && action != "clear") {
-            err = Outcome::Err("BAD_ARG", "action は add/update/remove/clear のいずれかです");
+            err = OpResult::Err("BAD_ARG", "action は add/update/remove/clear のいずれかです");
             return nullptr;
         }
 
@@ -1468,18 +1468,18 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (action == "add" || action == "update") {
             const std::string paramName = StringField(payload, "parameter");
             if (paramName.empty()) {
-                err = Outcome::Err("BAD_ARG", "parameter 名が必要です");
+                err = OpResult::Err("BAD_ARG", "parameter 名が必要です");
                 return nullptr;
             }
             const bool paramExists = std::any_of(animator->parameters.begin(), animator->parameters.end(),
                 [&](const scene::AnimatorParameter& p) { return p.name == paramName; });
             if (!paramExists) {
-                err = Outcome::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + paramName);
+                err = OpResult::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + paramName);
                 return nullptr;
             }
             scene::ConditionOp op = scene::ConditionOp::Greater;
             if (!ParseConditionOp(StringField(payload, "op"), op)) {
-                err = Outcome::Err("BAD_ARG", "op は greater/less/equal/notEqual/true/false のいずれかです");
+                err = OpResult::Err("BAD_ARG", "op は greater/less/equal/notEqual/true/false のいずれかです");
                 return nullptr;
             }
             prototype.paramName = paramName;
@@ -1494,12 +1494,12 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
         if (action == "update" || action == "remove") {
             const JsonValue* conditionIndexField = payload.Find("conditionIndex");
             if (conditionIndexField == nullptr || !conditionIndexField->IsNumber()) {
-                err = Outcome::Err("BAD_ARG", "conditionIndex が必要です");
+                err = OpResult::Err("BAD_ARG", "conditionIndex が必要です");
                 return nullptr;
             }
             conditionIndex = conditionIndexField->AsInt();
             if (conditionIndex < 0 || conditionIndex >= static_cast<int>(targetTransition.conditions.size())) {
-                err = Outcome::Err("CONDITION_NOT_FOUND", "conditionIndex が範囲外です");
+                err = OpResult::Err("CONDITION_NOT_FOUND", "conditionIndex が範囲外です");
                 return nullptr;
             }
         }
@@ -1531,17 +1531,17 @@ std::unique_ptr<ICommand> BuildAnimatorGraphCommand([[maybe_unused]] editor::Edi
             });
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 
 std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     scene::Scene* scene = ctx.activeScene;
     if (scene == nullptr) {
-        err = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
@@ -1554,12 +1554,12 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
         const std::string id = StringField(payload, "id");
         GameObject* go = scene->FindByGuid(id);
         if (go == nullptr) {
-            err = Outcome::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
             return nullptr;
         }
         scene::AnimatorComponent* animator = go->GetComponent<scene::AnimatorComponent>();
         if (animator == nullptr) {
-            err = Outcome::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
+            err = OpResult::Err("NOT_PRESENT", "AnimatorComponent が装着されていません");
             return nullptr;
         }
 
@@ -1578,11 +1578,11 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
         if (type == "animation.addLayer") {
             const std::string name = StringField(payload, "name");
             if (name.empty()) {
-                err = Outcome::Err("BAD_ARG", "レイヤー name が必要です");
+                err = OpResult::Err("BAD_ARG", "レイヤー name が必要です");
                 return nullptr;
             }
             if (animator->FindLayer(name) != nullptr) {
-                err = Outcome::Err("DUPLICATE_LAYER", "同名のレイヤーが既に存在します: " + name);
+                err = OpResult::Err("DUPLICATE_LAYER", "同名のレイヤーが既に存在します: " + name);
                 return nullptr;
             }
             scene::AnimationLayer prototype;
@@ -1592,7 +1592,7 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
             }
             if (const JsonValue* v = payload.Find("mode"); v && v->IsString()) {
                 if (!parseLayerMode(v->AsString(), prototype.mode)) {
-                    err = Outcome::Err("BAD_ARG", "mode は override/additive のいずれかです");
+                    err = OpResult::Err("BAD_ARG", "mode は override/additive のいずれかです");
                     return nullptr;
                 }
             }
@@ -1619,11 +1619,11 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
         // 以降は既存レイヤーを対象にする。
         const std::string layerName = StringField(payload, "layer");
         if (layerName.empty()) {
-            err = Outcome::Err("BAD_ARG", "対象 layer 名が必要です");
+            err = OpResult::Err("BAD_ARG", "対象 layer 名が必要です");
             return nullptr;
         }
         if (animator->FindLayer(layerName) == nullptr) {
-            err = Outcome::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
+            err = OpResult::Err("LAYER_NOT_FOUND", "レイヤーが見つかりません: " + layerName);
             return nullptr;
         }
 
@@ -1643,11 +1643,11 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
             if (const JsonValue* v = payload.Find("name"); v && v->IsString()) {
                 newName = v->AsString();
                 if (newName.empty()) {
-                    err = Outcome::Err("BAD_ARG", "name は空にできません");
+                    err = OpResult::Err("BAD_ARG", "name は空にできません");
                     return nullptr;
                 }
                 if (newName != layerName && animator->FindLayer(newName) != nullptr) {
-                    err = Outcome::Err("DUPLICATE_LAYER", "同名のレイヤーが既に存在します: " + newName);
+                    err = OpResult::Err("DUPLICATE_LAYER", "同名のレイヤーが既に存在します: " + newName);
                     return nullptr;
                 }
             }
@@ -1655,7 +1655,7 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
             bool hasMode = false;
             if (const JsonValue* v = payload.Find("mode"); v && v->IsString()) {
                 if (!parseLayerMode(v->AsString(), mode)) {
-                    err = Outcome::Err("BAD_ARG", "mode は override/additive のいずれかです");
+                    err = OpResult::Err("BAD_ARG", "mode は override/additive のいずれかです");
                     return nullptr;
                 }
                 hasMode = true;
@@ -1730,7 +1730,7 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
             const std::string sourcePath = StringField(payload, "sourcePath");
             const std::string clipName   = StringField(payload, "clipName");
             if (sourcePath.empty() && clipName.empty()) {
-                err = Outcome::Err("BAD_ARG", "sourcePath または clipName が必要です");
+                err = OpResult::Err("BAD_ARG", "sourcePath または clipName が必要です");
                 return nullptr;
             }
             float fadeIn = 0.15f, fadeOut = 0.15f, slotSpeed = 1.0f;
@@ -1765,7 +1765,7 @@ std::unique_ptr<ICommand> BuildAnimatorLayerCommand([[maybe_unused]] editor::Edi
         }
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 } // namespace

@@ -4,6 +4,7 @@
 /// @date    2026-08-22
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
 
+#include <Editor/Ai/Serialization/OpDataJson.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
@@ -72,44 +73,6 @@ JsonValue ParamsToJson(const EditorOperator& op)
         params.Push(std::move(entry));
     }
     return params;
-}
-
-/// @brief Operator が返した構造化データを JSON へ写す。
-/// @note Op 層は AI 層 (JsonValue) を知らない契約になっている (Editor/Op/OpData.hpp)。
-///       境界であるこの層だけが両方を知る。
-JsonValue OpDataToJson(const OpData& data)
-{
-    switch (data.GetType()) {
-    case OpData::Type::Null:   return JsonValue(nullptr);
-    case OpData::Type::Bool:   return JsonValue(data.AsBool());
-    case OpData::Type::Int:    return JsonValue(data.AsInt64());
-    case OpData::Type::Float:  return JsonValue(data.AsDouble());
-    case OpData::Type::String: return JsonValue(data.AsString());
-    case OpData::Type::Vec3: {
-        // 読んだ形をそのまま書き戻せるよう、引数側が受ける {x,y,z} で返す。
-        const math::Vector3 v = data.AsVec3();
-        JsonValue object = JsonValue::MakeObject();
-        object.Set("x", JsonValue(static_cast<double>(v.x)));
-        object.Set("y", JsonValue(static_cast<double>(v.y)));
-        object.Set("z", JsonValue(static_cast<double>(v.z)));
-        return object;
-    }
-    case OpData::Type::Array: {
-        JsonValue array = JsonValue::MakeArray();
-        for (const OpData& element : data.AsArray()) {
-            array.Push(OpDataToJson(element));
-        }
-        return array;
-    }
-    case OpData::Type::Object: {
-        JsonValue object = JsonValue::MakeObject();
-        for (const OpData::Member& member : data.AsObject()) {
-            object.Set(member.first, OpDataToJson(member.second));
-        }
-        return object;
-    }
-    }
-    return JsonValue(nullptr);
 }
 
 /// @brief 1 つの Vec3 引数を JSON から読む。[x,y,z] と {x,y,z} の両方を受ける。
@@ -220,6 +183,46 @@ bool ReadData(const JsonValue& value, OpData& output, std::string& error, std::s
     return true;
 }
 
+/// @brief 1 つの引数の JSON を、宣言された型の検査 (ReadOpArg) に渡せる OpData へ正規化する。
+/// @param[in] param 引数の宣言。
+/// @param[in] value 呼び出し側が渡した JSON。
+/// @param[out] out 型の検査に渡す値。
+/// @param[out] error 正規化できなかった理由。
+/// @note 型が合うかどうかの判定は ReadOpArg に 1 つだけある。ここは wire 形式の違い ([x,y,z] / {x,y,z}、整数で書かれた小数、入れ子の設定データ) を OpData へ寄せるだけ。
+bool NormalizeArgValue(const OpParam& param, const JsonValue& value, OpData& out, std::string& error)
+{
+    switch (param.type) {
+    case OpParamType::Data:
+        return ReadData(value, out, error);
+    case OpParamType::Vec3: {
+        math::Vector3 vector{};
+        if (!ReadVec3(value, vector)) {
+            error = param.name + " は [x,y,z] または {x,y,z} です";
+            return false;
+        }
+        out = OpData(vector);
+        return true;
+    }
+    case OpParamType::Int: {
+        // 3.0 のように整数として正確に表せる小数も int 引数として受ける (従来どおり)。
+        int number = 0;
+        if (value.IsNumber() && value.TryGetInt32(number)) {
+            out = OpData(number);
+            return true;
+        }
+        out = JsonToOpData(value);
+        return true;
+    }
+    case OpParamType::Bool:
+    case OpParamType::Float:
+    case OpParamType::String:
+    case OpParamType::NodeId:
+        out = JsonToOpData(value);
+        return true;
+    }
+    return false;
+}
+
 /// @brief 宣言された params に従って JSON を OpArgs へ変換する。未知のキーと型違いは
 ///        受理せずエラーにする。
 /// @note 「保存は通るのに実行時に黙って無視される」形の壊れ方を作らない。shader の存在しない
@@ -230,10 +233,7 @@ bool ConvertArgs(const EditorOperator& op, const JsonValue* argsValue,
     // 宣言されていないキーが来ていないかを先に見る。
     if (argsValue != nullptr && argsValue->IsObject()) {
         for (const JsonValue::Member& member : argsValue->AsObject()) {
-            const bool declared = std::any_of(
-                op.params.begin(), op.params.end(),
-                [&member](const OpParam& p) { return p.name == member.first; });
-            if (!declared) {
+            if (FindOpParam(op, member.first) == nullptr) {
                 error = "この操作は引数 '" + member.first + "' を受け取りません";
                 return false;
             }
@@ -255,59 +255,8 @@ bool ConvertArgs(const EditorOperator& op, const JsonValue* argsValue,
             continue;
         }
 
-        switch (param.type) {
-        case OpParamType::Data: {
-            OpData data;
-            if (!ReadData(*value, data, error)) {
-                return false;
-            }
-            out.Set(param.name, std::move(data));
-            break;
-        }
-        case OpParamType::Bool:
-            if (!value->IsBool()) {
-                error = param.name + " は bool です";
-                return false;
-            }
-            out.Set(param.name, value->AsBool());
-            break;
-        case OpParamType::Int:
-        {
-            int number = 0;
-            if (!value->IsNumber() || !value->TryGetInt32(number)) {
-                error = param.name + " は int 範囲の整数です";
-                return false;
-            }
-            out.Set(param.name, number);
-            break;
-        }
-        case OpParamType::Float:
-        {
-            const double number = value->AsNumber();
-            if (!value->IsNumber() || !std::isfinite(number) || std::abs(number) > std::numeric_limits<float>::max()) {
-                error = param.name + " は float 範囲の有限数です";
-                return false;
-            }
-            out.Set(param.name, static_cast<float>(number));
-            break;
-        }
-        case OpParamType::String:
-        case OpParamType::NodeId:
-            if (!value->IsString()) {
-                error = param.name + " は文字列です";
-                return false;
-            }
-            out.Set(param.name, value->AsString());
-            break;
-        case OpParamType::Vec3: {
-            math::Vector3 vec{};
-            if (!ReadVec3(*value, vec)) {
-                error = param.name + " は [x,y,z] または {x,y,z} です";
-                return false;
-            }
-            out.Set(param.name, vec);
-            break;
-        }
+        if (!ReadJsonOpArg(param, *value, out, error)) {
+            return false;
         }
     }
     return true;
@@ -398,12 +347,21 @@ bool ResolveRegistry(editor::EditorContext& context,
 
 } // namespace
 
-OperatorBridgeResult ListOperators(editor::EditorContext& context, const JsonValue& payload)
+bool ReadJsonOpArg(const OpParam& param, const JsonValue& value, OpArgs& out, std::string& error)
+{
+    OpData normalized;
+    if (!NormalizeArgValue(param, value, normalized, error)) {
+        return false;
+    }
+    return ReadOpArg(param, normalized, out, error);
+}
+
+OpResult ListOperators(editor::EditorContext& context, const JsonValue& payload)
 {
     OperatorRegistry* registry = nullptr;
     UndoStack*        undo     = nullptr;
     if (!ResolveRegistry(context, registry, undo)) {
-        return OperatorBridgeResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
     }
 
     const JsonValue* searchValue   = payload.Find("search");
@@ -450,41 +408,41 @@ OperatorBridgeResult ListOperators(editor::EditorContext& context, const JsonVal
     result.Set("operators", std::move(list));
     result.Set("count", JsonValue(matched));
     result.Set("total", JsonValue(static_cast<int>(registry->All().size())));
-    return OperatorBridgeResult::Ok(std::move(result));
+    return OkJson(result);
 }
 
-OperatorBridgeResult InvokeOperator(editor::EditorContext& context,
+OpResult InvokeOperator(editor::EditorContext& context,
                                     const JsonValue&       payload,
                                     bool                   dryRun)
 {
     OperatorRegistry* registry = nullptr;
     UndoStack*        undo     = nullptr;
     if (!ResolveRegistry(context, registry, undo)) {
-        return OperatorBridgeResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
     }
 
     const JsonValue* idValue = payload.Find("id");
     if (idValue == nullptr || !idValue->IsString() || idValue->AsString().empty()) {
-        return OperatorBridgeResult::Err("BAD_ARG", "id は必須です");
+        return OpResult::Err("BAD_ARG", "id は必須です");
     }
 
     const std::string     id = idValue->AsString();
     const EditorOperator* op = registry->Find(id);
     if (op == nullptr)
-        return OperatorBridgeResult::Err("UNKNOWN_OPERATOR",
+        return OpResult::Err("UNKNOWN_OPERATOR",
                                          "未登録の操作です: " + id + " (editor.op.list で一覧できます)");
 
     OpArgs      args;
     std::string argError;
     if (!ConvertArgs(*op, payload.Find("args"), args, argError)) {
-        return OperatorBridgeResult::Err("BAD_ARG", argError);
+        return OpResult::Err("BAD_ARG", argError);
     }
 
     // 宣言された制約 (enum / range) は dryRun でも同じ判定を返す。
     // ここを省くと「dry-run では通ったのに実行すると BAD_ARG」になり、
     // dry-run が「実行前に確かめる」用途を果たさなくなる。
     if (const OpResult argCheck = ValidateArgs(*op, args); !argCheck.ok) {
-        return OperatorBridgeResult::Err(argCheck.errorCode, argCheck.message);
+        return OpResult::Err(argCheck.errorCode, argCheck.message);
     }
 
     OpContext  opContext{ context, *undo, OpInvocationSource::AUTOMATION };
@@ -513,19 +471,19 @@ OperatorBridgeResult InvokeOperator(editor::EditorContext& context,
         if (!available) {
             result.Set("reason", JsonValue("現在の状態ではこの操作を実行できません"));
         }
-        return OperatorBridgeResult::Ok(std::move(result));
+        return OkJson(result);
     }
 
     // poll の再評価は Invoke 側でも行われる。ここで先に返すのはエラーコードを
     // NOT_AVAILABLE として明示し、上の available と食い違わせないため。
     if (!available)
-        return OperatorBridgeResult::Err("NOT_AVAILABLE",
+        return OpResult::Err("NOT_AVAILABLE",
                                          "現在の状態ではこの操作を実行できません: " + id);
 
     const OpResult opResult = registry->Invoke(id, opContext, args);
 
     if (!opResult.ok) {
-        return OperatorBridgeResult::Err(
+        return OpResult::Err(
             opResult.errorCode.empty() ? "OP_FAILED" : opResult.errorCode,
             opResult.message);
     }
@@ -551,53 +509,53 @@ OperatorBridgeResult InvokeOperator(editor::EditorContext& context,
     if (!opResult.data.IsNull()) {
         result.Set("data", OpDataToJson(opResult.data));
     }
-    return OperatorBridgeResult::Ok(std::move(result));
+    return OkJson(result);
 }
 
-OperatorBridgeResult QueryOperator(editor::EditorContext& context, const JsonValue& payload)
+OpResult QueryOperator(editor::EditorContext& context, const JsonValue& payload)
 {
     OperatorRegistry* registry = nullptr;
     UndoStack*        undo     = nullptr;
     if (!ResolveRegistry(context, registry, undo)) {
-        return OperatorBridgeResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
     }
 
     const JsonValue* idValue = payload.Find("id");
     if (idValue == nullptr || !idValue->IsString() || idValue->AsString().empty()) {
-        return OperatorBridgeResult::Err("BAD_ARG", "id は必須です");
+        return OpResult::Err("BAD_ARG", "id は必須です");
     }
 
     const std::string     id = idValue->AsString();
     const EditorOperator* op = registry->Find(id);
     if (op == nullptr)
-        return OperatorBridgeResult::Err("UNKNOWN_OPERATOR",
+        return OpResult::Err("UNKNOWN_OPERATOR",
                                          "未登録の操作です: " + id + " (editor.op.list で一覧できます)");
 
     // read 権限で到達できる入口なので、ここを通せるのは Query だけ。黙って実行すると
     // read 権限のつもりの接続から Action/Mutation が通ってしまい、黙って無視すると
     // AI が「呼んだのに何も返らない」を不具合として調べ始めるため、エラーで返す。
     if (op->kind != OpKind::Query)
-        return OperatorBridgeResult::Err("NOT_A_QUERY",
+        return OpResult::Err("NOT_A_QUERY",
                                          "editor.op.query は kind=query の操作専用です: " + id
                                          + " (kind=" + KindName(op->kind) + " は editor.op.invoke へ)");
 
     OpArgs      args;
     std::string argError;
     if (!ConvertArgs(*op, payload.Find("args"), args, argError)) {
-        return OperatorBridgeResult::Err("BAD_ARG", argError);
+        return OpResult::Err("BAD_ARG", argError);
     }
     if (const OpResult argCheck = ValidateArgs(*op, args); !argCheck.ok) {
-        return OperatorBridgeResult::Err(argCheck.errorCode, argCheck.message);
+        return OpResult::Err(argCheck.errorCode, argCheck.message);
     }
 
     OpContext opContext{ context, *undo, OpInvocationSource::AUTOMATION };
     if (op->poll && !op->poll(opContext, args))
-        return OperatorBridgeResult::Err("NOT_AVAILABLE",
+        return OpResult::Err("NOT_AVAILABLE",
                                          "現在の状態ではこの操作を実行できません: " + id);
 
     const OpResult opResult = registry->Invoke(id, opContext, args);
     if (!opResult.ok) {
-        return OperatorBridgeResult::Err(
+        return OpResult::Err(
             opResult.errorCode.empty() ? "OP_FAILED" : opResult.errorCode,
             opResult.message);
     }
@@ -610,7 +568,7 @@ OperatorBridgeResult QueryOperator(editor::EditorContext& context, const JsonVal
         result.Set("message", JsonValue(opResult.message));
     }
     result.Set("data", OpDataToJson(opResult.data));
-    return OperatorBridgeResult::Ok(std::move(result));
+    return OkJson(result);
 }
 
 } // namespace fbzz::editor::ai

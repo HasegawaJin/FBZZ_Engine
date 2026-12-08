@@ -93,11 +93,11 @@ JsonValue TerrainStatsJson(const scene::TerrainComponent& terrain)
     return stats;
 }
 
-Outcome DoTerrainInspect(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoTerrainInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -144,13 +144,13 @@ Outcome DoTerrainInspect(editor::EditorContext& ctx, const JsonValue& payload)
     }
 
     if (!filterId.empty() && terrains.AsArray().empty()) {
-        return Outcome::Err("NOT_PRESENT", "TerrainComponent を持つノードが見つかりません: " + filterId);
+        return OpResult::Err("NOT_PRESENT", "TerrainComponent を持つノードが見つかりません: " + filterId);
     }
 
     JsonValue result = JsonValue::MakeObject();
     result.Set("count", JsonValue(static_cast<int>(terrains.AsArray().size())));
     result.Set("terrains", std::move(terrains));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief ワールド座標のブラシ中心に対して、重なる Terrain を列挙する。
@@ -187,18 +187,18 @@ std::vector<TerrainHit> CollectTerrainsUnderBrush(scene::Scene& activeScene,
 
 /// @brief 指定ワールド点の高さ・法線・レイヤー重みを返す。
 /// @note オブジェクトを置く前の下見や、sculpt 後の平坦確認に使う。
-Outcome DoTerrainSample(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoTerrainSample(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const JsonValue* points = payload.Find("points");
     if (points == nullptr || !points->IsArray() || points->AsArray().empty()) {
-        return Outcome::Err("BAD_ARG", "points ([[x,y,z], ...]) が必要です");
+        return OpResult::Err("BAD_ARG", "points ([[x,y,z], ...]) が必要です");
     }
     if (points->AsArray().size() > 256) {
-        return Outcome::Err("BAD_ARG", "points は 256 点までです");
+        return OpResult::Err("BAD_ARG", "points は 256 点までです");
     }
     const std::string restrictTo = StringField(payload, "id");
 
@@ -263,7 +263,7 @@ Outcome DoTerrainSample(editor::EditorContext& ctx, const JsonValue& payload)
     JsonValue result = JsonValue::MakeObject();
     result.Set("count", JsonValue(static_cast<int>(samples.AsArray().size())));
     result.Set("samples", std::move(samples));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief payload からブラシ形状を読む。sculpt / paint の両方で共用する。
@@ -480,11 +480,11 @@ JsonValue NavMeshSurfaceJson(GameObject& go, const scene::NavMeshSurfaceComponen
     return entry;
 }
 
-Outcome DoNavMeshState(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoNavMeshState(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -546,7 +546,7 @@ Outcome DoNavMeshState(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("surfaces", std::move(surfaces));
     result.Set("agentCount", JsonValue(static_cast<int>(agents.AsArray().size())));
     result.Set("agents", std::move(agents));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief agentTypeId に一致し、ベイク済みの Surface を選ぶ。id 指定があればそれを優先する。
@@ -583,11 +583,11 @@ scene::NavMeshSurfaceComponent* ResolveNavMeshSurface(scene::Scene& activeScene,
 
 /// @brief 2 点間の経路を、Agent が実際に使うのと同じ A* + Funnel で引く。
 /// @note 「敵がここへ来ない」の原因は BT の条件・Agent 設定・NavMesh の穴の 3 通りで、3 つ目は経路を引くまで分からない。
-Outcome DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
 
     math::Vector3 from;
@@ -605,7 +605,7 @@ Outcome DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
     if (!fromNodeId.empty()) {
         GameObject* fromGo = activeScene->FindByGuid(fromNodeId);
         if (fromGo == nullptr) {
-            return Outcome::Err("NODE_NOT_FOUND", "fromId が見つかりません: " + fromNodeId);
+            return OpResult::Err("NODE_NOT_FOUND", "fromId が見つかりません: " + fromNodeId);
         }
         from = fromGo->transform.worldPosition;
         // Agent があればその agentTypeId / areaMask を既定として引き継ぐ。
@@ -618,28 +618,28 @@ Outcome DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
             }
         }
     } else if (!ReadVec3(payload, "from", from)) {
-        return Outcome::Err("BAD_ARG", "from ([x,y,z]) または fromId が必要です");
+        return OpResult::Err("BAD_ARG", "from ([x,y,z]) または fromId が必要です");
     }
     const std::string toNodeId = StringField(payload, "toId");
     if (!toNodeId.empty()) {
         GameObject* toGo = activeScene->FindByGuid(toNodeId);
         if (toGo == nullptr) {
-            return Outcome::Err("NODE_NOT_FOUND", "toId が見つかりません: " + toNodeId);
+            return OpResult::Err("NODE_NOT_FOUND", "toId が見つかりません: " + toNodeId);
         }
         to = toGo->transform.worldPosition;
     } else if (!ReadVec3(payload, "to", to)) {
-        return Outcome::Err("BAD_ARG", "to ([x,y,z]) または toId が必要です");
+        return OpResult::Err("BAD_ARG", "to ([x,y,z]) または toId が必要です");
     }
 
     GameObject* surfaceGo = nullptr;
     scene::NavMeshSurfaceComponent* surface =
         ResolveNavMeshSurface(*activeScene, StringField(payload, "surfaceId"), agentTypeId, &surfaceGo);
     if (surface == nullptr) {
-        return Outcome::Err("NO_NAVMESH",
+        return OpResult::Err("NO_NAVMESH",
             "agentTypeId=" + std::to_string(agentTypeId) + " に対応するベイク済み NavMesh Surface がありません");
     }
     if (!surface->navMesh.IsValid()) {
-        return Outcome::Err("NAVMESH_NOT_BAKED", "NavMesh が未ベイクです。navmesh_bake を実行してください");
+        return OpResult::Err("NAVMESH_NOT_BAKED", "NavMesh が未ベイクです。navmesh_bake を実行してください");
     }
 
     const scene::NavMesh& navMesh = surface->navMesh;
@@ -658,7 +658,7 @@ Outcome DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
     if (startPoly < 0 || goalPoly < 0) {
         result.Set("found", JsonValue(false));
         result.Set("reason", JsonValue("START_OR_GOAL_OFF_NAVMESH"));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
 
     std::vector<int> polyPath;
@@ -666,7 +666,7 @@ Outcome DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
         result.Set("found", JsonValue(false));
         // 到達不能とエリアマスクによる遮断は A* からは区別できない。areaMask を返すので -1 で引き直せば切り分けられる。
         result.Set("reason", JsonValue("NO_PATH"));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
 
     const std::vector<math::Vector3> corners = scene::BuildFunnelPath(navMesh, polyPath, from, to);
@@ -687,22 +687,22 @@ Outcome DoNavMeshPath(editor::EditorContext& ctx, const JsonValue& payload)
     const float straight = (to - from).Length();
     result.Set("straightDistance", JsonValue(straight));
     result.Set("detourRatio", JsonValue(straight > 0.0001f ? length / straight : 1.0f));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief 指定点が NavMesh 上か、面上ならその高さを返す。Agent の湧き位置を決めるのに使う。
-Outcome DoNavMeshSample(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoNavMeshSample(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const JsonValue* points = payload.Find("points");
     if (points == nullptr || !points->IsArray() || points->AsArray().empty()) {
-        return Outcome::Err("BAD_ARG", "points ([[x,y,z], ...]) が必要です");
+        return OpResult::Err("BAD_ARG", "points ([[x,y,z], ...]) が必要です");
     }
     if (points->AsArray().size() > 256) {
-        return Outcome::Err("BAD_ARG", "points は 256 点までです");
+        return OpResult::Err("BAD_ARG", "points は 256 点までです");
     }
 
     int agentTypeId = 0;
@@ -713,7 +713,7 @@ Outcome DoNavMeshSample(editor::EditorContext& ctx, const JsonValue& payload)
     scene::NavMeshSurfaceComponent* surface =
         ResolveNavMeshSurface(*activeScene, StringField(payload, "surfaceId"), agentTypeId, &surfaceGo);
     if (surface == nullptr || !surface->navMesh.IsValid()) {
-        return Outcome::Err("NO_NAVMESH", "ベイク済み NavMesh Surface がありません");
+        return OpResult::Err("NO_NAVMESH", "ベイク済み NavMesh Surface がありません");
     }
 
     JsonValue samples = JsonValue::MakeArray();
@@ -753,18 +753,18 @@ Outcome DoNavMeshSample(editor::EditorContext& ctx, const JsonValue& payload)
     result.Set("surfaceId", JsonValue(surfaceGo != nullptr ? surfaceGo->instanceId : std::string{}));
     result.Set("count", JsonValue(static_cast<int>(samples.AsArray().size())));
     result.Set("samples", std::move(samples));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @name Environment (空・光・霧・ポストプロセス)
 
 /// @brief 環境系コンポーネントの一覧。Reflect 済みの値を editor_catalog のフィールド定義と 1 対 1 で返す。
 /// @note 空・太陽・霧・IBL・雲・ポストは別々の GameObject に散らばっており、明るさの理由を 1 回で読めるようにする。
-Outcome DoEnvironmentInspect(editor::EditorContext& ctx)
+OpResult DoEnvironmentInspect(editor::EditorContext& ctx)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
 
     // 対象は ComponentCategory::Environment 登録型すべて。名前表を書くと新規コンポーネントが AI から見えなくなる。
@@ -828,16 +828,16 @@ Outcome DoEnvironmentInspect(editor::EditorContext& ctx)
     result.Set("nodes", std::move(nodes));
     result.Set("lightCount", JsonValue(static_cast<int>(lights.AsArray().size())));
     result.Set("lights", std::move(lights));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @name Audio
 
-Outcome DoAudioInspect(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoAudioInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -917,7 +917,7 @@ Outcome DoAudioInspect(editor::EditorContext& ctx, const JsonValue& payload)
     if (listeners.AsArray().empty()) {
         result.Set("warning", JsonValue("AudioListener がシーンにありません (3D 音の距離減衰が効きません)"));
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @name UI
@@ -944,11 +944,11 @@ JsonValue UIElementJson(GameObject& go)
     return entry;
 }
 
-Outcome DoUIInspect(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoUIInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const std::string filterId = StringField(payload, "id");
 
@@ -978,16 +978,16 @@ Outcome DoUIInspect(editor::EditorContext& ctx, const JsonValue& payload)
     viewport.Set("width", JsonValue(ctx.gameViewportWidth));
     viewport.Set("height", JsonValue(ctx.gameViewportHeight));
     result.Set("gameViewport", std::move(viewport));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     scene::Scene* scene = ctx.activeScene;
     if (scene == nullptr) {
-        err = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
@@ -997,13 +997,13 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
     if (type == "terrain.sculpt" || type == "terrain.paint") {
         math::Vector3 center;
         if (!ReadVec3(payload, "position", center)) {
-            err = Outcome::Err("BAD_ARG", "position ([x,y,z] ワールド座標) が必要です");
+            err = OpResult::Err("BAD_ARG", "position ([x,y,z] ワールド座標) が必要です");
             return nullptr;
         }
         TerrainBrush brush;
         std::string brushError;
         if (!ReadTerrainBrush(payload, brush, brushError)) {
-            err = Outcome::Err("BAD_ARG", brushError);
+            err = OpResult::Err("BAD_ARG", brushError);
             return nullptr;
         }
         int iterations = 1;
@@ -1014,7 +1014,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
         const std::string restrictTo = StringField(payload, "id");
         std::vector<TerrainHit> hits = CollectTerrainsUnderBrush(*scene, center, brush.radius, restrictTo);
         if (hits.empty()) {
-            err = Outcome::Err("NO_TERRAIN", restrictTo.empty()
+            err = OpResult::Err("NO_TERRAIN", restrictTo.empty()
                 ? "その位置に重なる TerrainComponent がありません"
                 : "指定ノードの Terrain はブラシ範囲と重なりません: " + restrictTo);
             return nullptr;
@@ -1045,13 +1045,13 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
             } else if (op == "terrace") {
                 sculptOp = TerrainSculptOp::Terrace;
             } else {
-                err = Outcome::Err("BAD_ARG",
+                err = OpResult::Err("BAD_ARG",
                     "op は raise/lower/smooth/flatten/stamp/noise/thermalErosion/hydraulicErosion/terrace です");
                 return nullptr;
             }
             std::string paramError;
             if (!ReadTerrainSculptParams(payload, brush, paramError)) {
-                err = Outcome::Err("BAD_ARG", paramError);
+                err = OpResult::Err("BAD_ARG", paramError);
                 return nullptr;
             }
             if (sculptOp == TerrainSculptOp::Flatten) {
@@ -1068,17 +1068,17 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
             // 層数は Terrain ごとに可変。番号の範囲は基準になる先頭の Terrain で決める。
             const int layerCount = hits.front().terrain->LayerCount();
             if (layerCount <= 0) {
-                err = Outcome::Err("NO_LAYER", "Terrain に層がありません。terrain_set_layer_material で layer=0 を追加してください");
+                err = OpResult::Err("NO_LAYER", "Terrain に層がありません。terrain_set_layer_material で layer=0 を追加してください");
                 return nullptr;
             }
             const std::string layerRange = "0〜" + std::to_string(layerCount - 1);
             if (layerValue == nullptr || !layerValue->IsNumber()) {
-                err = Outcome::Err("BAD_ARG", "layer (" + layerRange + ") が必要です");
+                err = OpResult::Err("BAD_ARG", "layer (" + layerRange + ") が必要です");
                 return nullptr;
             }
             paintLayer = layerValue->AsInt();
             if (paintLayer < 0 || paintLayer >= layerCount) {
-                err = Outcome::Err("BAD_ARG", "layer は " + layerRange + " です (Terrain " + hits.front().go->instanceId
+                err = OpResult::Err("BAD_ARG", "layer は " + layerRange + " です (Terrain " + hits.front().go->instanceId
                     + " の層数 " + std::to_string(layerCount) + ")");
                 return nullptr;
             }
@@ -1117,7 +1117,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
             touched.push_back(hit.go->instanceId);
         }
         if (touched.empty()) {
-            err = Outcome::Err("NO_TERRAIN", "塗る対象のレイヤーを持つ Terrain がありません");
+            err = OpResult::Err("NO_TERRAIN", "塗る対象のレイヤーを持つ Terrain がありません");
             return nullptr;
         }
 
@@ -1143,23 +1143,23 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
         math::Vector3 start;
         math::Vector3 end;
         if (!ReadVec3(payload, "start", start) || !ReadVec3(payload, "end", end)) {
-            err = Outcome::Err("BAD_ARG", "start と end ([x,y,z] ワールド座標) が必要です");
+            err = OpResult::Err("BAD_ARG", "start と end ([x,y,z] ワールド座標) が必要です");
             return nullptr;
         }
         TerrainBrush brush;
         std::string brushError;
         if (!ReadTerrainBrush(payload, brush, brushError)) {
-            err = Outcome::Err("BAD_ARG", brushError);
+            err = OpResult::Err("BAD_ARG", brushError);
             return nullptr;
         }
         const math::Vector3 delta = end - start;
         const float horizontalLength = std::sqrt(delta.x * delta.x + delta.z * delta.z);
         if (!(horizontalLength > 0.001f)) {
-            err = Outcome::Err("BAD_ARG", "start と end が水平方向に同じ位置です (坂の向きが決まりません)");
+            err = OpResult::Err("BAD_ARG", "start と end が水平方向に同じ位置です (坂の向きが決まりません)");
             return nullptr;
         }
         if (horizontalLength > 5000.0f) {
-            err = Outcome::Err("BAD_ARG", "start と end の水平距離は 5000 m 以下で指定してください");
+            err = OpResult::Err("BAD_ARG", "start と end の水平距離は 5000 m 以下で指定してください");
             return nullptr;
         }
 
@@ -1169,7 +1169,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
         std::vector<TerrainHit> hits =
             CollectTerrainsUnderBrush(*scene, middle, horizontalLength * 0.5f + brush.radius, restrictTo);
         if (hits.empty()) {
-            err = Outcome::Err("NO_TERRAIN", restrictTo.empty()
+            err = OpResult::Err("NO_TERRAIN", restrictTo.empty()
                 ? "坂の範囲に重なる TerrainComponent がありません"
                 : "指定ノードの Terrain は坂の範囲と重なりません: " + restrictTo);
             return nullptr;
@@ -1200,7 +1200,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
     if (type == "terrain.hole") {
         math::Vector3 center;
         if (!ReadVec3(payload, "position", center)) {
-            err = Outcome::Err("BAD_ARG", "position ([x,y,z] ワールド座標) が必要です");
+            err = OpResult::Err("BAD_ARG", "position ([x,y,z] ワールド座標) が必要です");
             return nullptr;
         }
         TerrainBrush brush;
@@ -1208,13 +1208,13 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
             brush.radius = static_cast<float>(v->AsNumber());
         }
         if (!(brush.radius > 0.0f) || brush.radius > 500.0f) {
-            err = Outcome::Err("BAD_ARG", "radius は 0 より大きく 500 以下で指定してください");
+            err = OpResult::Err("BAD_ARG", "radius は 0 より大きく 500 以下で指定してください");
             return nullptr;
         }
         bool erase = false;
         if (const JsonValue* v = payload.Find("erase"); v != nullptr) {
             if (!v->IsBool()) {
-                err = Outcome::Err("BAD_ARG", "erase は true / false で指定してください");
+                err = OpResult::Err("BAD_ARG", "erase は true / false で指定してください");
                 return nullptr;
             }
             erase = v->AsBool();
@@ -1223,7 +1223,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
         const std::string restrictTo = StringField(payload, "id");
         std::vector<TerrainHit> hits = CollectTerrainsUnderBrush(*scene, center, brush.radius, restrictTo);
         if (hits.empty()) {
-            err = Outcome::Err("NO_TERRAIN", restrictTo.empty()
+            err = OpResult::Err("NO_TERRAIN", restrictTo.empty()
                 ? "その位置に重なる TerrainComponent がありません"
                 : "指定ノードの Terrain はブラシ範囲と重なりません: " + restrictTo);
             return nullptr;
@@ -1242,7 +1242,7 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
             terrainIds.Push(JsonValue(hit.go->instanceId));
         }
         if (after.empty()) {
-            err = Outcome::Err("NO_CHANGE", erase
+            err = OpResult::Err("NO_CHANGE", erase
                 ? "ブラシ範囲に消せる穴がありません (セル中心が円に入るセルだけが対象です)"
                 : "ブラシ範囲に新しく穴を開けるセルがありません (既に穴か、radius がセルより小さい)");
             return nullptr;
@@ -1255,17 +1255,17 @@ std::unique_ptr<ICommand> BuildTerrainBrushCommand([[maybe_unused]] editor::Edit
                                       std::move(before), std::move(after), markDirty);
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 
 std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     scene::Scene* scene = ctx.activeScene;
     if (scene == nullptr) {
-        err = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
@@ -1275,12 +1275,12 @@ std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] edit
         const std::string id = StringField(payload, "id");
         GameObject* go = scene->FindByGuid(id);
         if (go == nullptr) {
-            err = Outcome::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
             return nullptr;
         }
         auto* terrain = go->GetComponent<scene::TerrainComponent>();
         if (terrain == nullptr) {
-            err = Outcome::Err("NOT_PRESENT", "TerrainComponent が装着されていません");
+            err = OpResult::Err("NOT_PRESENT", "TerrainComponent が装着されていません");
             return nullptr;
         }
         // layer == 層数 は末尾への追加。Undo は追加した層を消す (差し替えなら旧 .mat へ戻す)。
@@ -1288,17 +1288,17 @@ std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] edit
         const std::string layerRange = "0〜" + std::to_string(layerCount);
         const JsonValue* layerValue = payload.Find("layer");
         if (layerValue == nullptr || !layerValue->IsNumber()) {
-            err = Outcome::Err("BAD_ARG", "layer (" + layerRange + "。" + std::to_string(layerCount) + " で末尾に追加) が必要です");
+            err = OpResult::Err("BAD_ARG", "layer (" + layerRange + "。" + std::to_string(layerCount) + " で末尾に追加) が必要です");
             return nullptr;
         }
         const int layer = layerValue->AsInt();
         if (layer < 0 || layer > layerCount) {
-            err = Outcome::Err("BAD_ARG", "layer は " + layerRange + " です (" + std::to_string(layerCount) + " で末尾に追加)");
+            err = OpResult::Err("BAD_ARG", "layer は " + layerRange + " です (" + std::to_string(layerCount) + " で末尾に追加)");
             return nullptr;
         }
         const bool appends = (layer == layerCount);
         if (appends && layerCount >= scene::TERRAIN_MAX_LAYERS) {
-            err = Outcome::Err("LAYER_LIMIT", "層数が上限 (" + std::to_string(scene::TERRAIN_MAX_LAYERS) + ") に達しています");
+            err = OpResult::Err("LAYER_LIMIT", "層数が上限 (" + std::to_string(scene::TERRAIN_MAX_LAYERS) + ") に達しています");
             return nullptr;
         }
         const std::string materialPath = StringField(payload, "material");
@@ -1307,12 +1307,12 @@ std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] edit
             std::string relative;
             if (!ResolveProjectFile(ctx, materialPath, resolved, relative)
                 || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Material) {
-                err = Outcome::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
+                err = OpResult::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
                 return nullptr;
             }
             std::error_code ec;
             if (!std::filesystem::is_regular_file(resolved, ec)) {
-                err = Outcome::Err("MATERIAL_NOT_FOUND", "マテリアルが見つかりません: " + relative);
+                err = OpResult::Err("MATERIAL_NOT_FOUND", "マテリアルが見つかりません: " + relative);
                 return nullptr;
             }
         }
@@ -1344,17 +1344,17 @@ std::unique_ptr<ICommand> BuildTerrainLayerMaterialCommand([[maybe_unused]] edit
             });
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 
 std::unique_ptr<ICommand> BuildNavMeshBakeCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     scene::Scene* scene = ctx.activeScene;
     if (scene == nullptr) {
-        err = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
@@ -1379,7 +1379,7 @@ std::unique_ptr<ICommand> BuildNavMeshBakeCommand([[maybe_unused]] editor::Edito
             targets.push_back(surfaceGo->instanceId);
         }
         if (targets.empty()) {
-            err = Outcome::Err("NO_NAVMESH_SURFACE", id.empty()
+            err = OpResult::Err("NO_NAVMESH_SURFACE", id.empty()
                 ? "有効な NavMeshSurfaceComponent がシーンにありません"
                 : "NavMeshSurfaceComponent が見つかりません: " + id);
             return nullptr;
@@ -1407,17 +1407,17 @@ std::unique_ptr<ICommand> BuildNavMeshBakeCommand([[maybe_unused]] editor::Edito
         return std::make_unique<LambdaCommand>("AI: Bake NavMesh", request, request);
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 
 std::unique_ptr<ICommand> BuildAudioControlCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] Outcome& err,
+    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
     [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
 {
     scene::Scene* scene = ctx.activeScene;
     if (scene == nullptr) {
-        err = Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
         return nullptr;
     }
     [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
@@ -1428,21 +1428,21 @@ std::unique_ptr<ICommand> BuildAudioControlCommand([[maybe_unused]] editor::Edit
         const std::string id = StringField(payload, "id");
         GameObject* go = scene->FindByGuid(id);
         if (go == nullptr) {
-            err = Outcome::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
             return nullptr;
         }
         auto* source = go->GetComponent<scene::AudioSourceComponent>();
         if (source == nullptr) {
-            err = Outcome::Err("NOT_PRESENT", "AudioSourceComponent が装着されていません");
+            err = OpResult::Err("NOT_PRESENT", "AudioSourceComponent が装着されていません");
             return nullptr;
         }
         const std::string action = util::StringUtils::ToLowerCopy(StringField(payload, "action"));
         if (action != "play" && action != "stop" && action != "pause" && action != "resume") {
-            err = Outcome::Err("BAD_ARG", "action は play / stop / pause / resume です");
+            err = OpResult::Err("BAD_ARG", "action は play / stop / pause / resume です");
             return nullptr;
         }
         if (action == "play" && source->clipPath.empty()) {
-            err = Outcome::Err("NO_CLIP", "clipPath が空です (component_set で設定してください)");
+            err = OpResult::Err("NO_CLIP", "clipPath が空です (component_set で設定してください)");
             return nullptr;
         }
         auto request = [scene, id](const std::string& requestedAction) {
@@ -1472,7 +1472,7 @@ std::unique_ptr<ICommand> BuildAudioControlCommand([[maybe_unused]] editor::Edit
             [request, undoAction]() { request(undoAction); });
     }
 
-    err = Outcome::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
     return nullptr;
 }
 } /// namespace

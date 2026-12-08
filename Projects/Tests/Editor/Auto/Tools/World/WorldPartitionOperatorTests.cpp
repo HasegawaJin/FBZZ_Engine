@@ -106,7 +106,7 @@ TEST_F(WorldPartitionOperatorTest, ReadBridgeRejectsMutationsAndFileActionsWitho
     for (const char* id : {"worldcell.configure", "pcg.generate", "pcg.profile.save", "worldcell.bake", "hlod.build", "worldcell.stream_control"}) {
         const auto result = editor::ai::QueryOperator(Context(), Request(id));
         EXPECT_FALSE(result.ok) << id;
-        EXPECT_EQ(result.code, "NOT_A_QUERY") << id;
+        EXPECT_EQ(result.errorCode, "NOT_A_QUERY") << id;
     }
     EXPECT_TRUE(AttachedScene()->GetRootGameObjects().empty());
     EXPECT_EQ(m_dirtyCalls, 0);
@@ -124,7 +124,7 @@ TEST_F(WorldPartitionOperatorTest, DryRunRejectsUndeclaredInputsAndInvalidNumeri
         request.Set("args", std::move(args));
         const auto result = editor::ai::InvokeOperator(Context(), request, true);
         EXPECT_FALSE(result.ok);
-        EXPECT_EQ(result.code, "BAD_ARG");
+        EXPECT_EQ(result.errorCode, "BAD_ARG");
     }
     auto request = Request("worldcell.configure");
     auto args = editor::ai::JsonValue::MakeObject();
@@ -132,7 +132,7 @@ TEST_F(WorldPartitionOperatorTest, DryRunRejectsUndeclaredInputsAndInvalidNumeri
     request.Set("args", std::move(args));
     const auto result = editor::ai::InvokeOperator(Context(), request, true);
     EXPECT_FALSE(result.ok);
-    EXPECT_EQ(result.code, "BAD_ARG");
+    EXPECT_EQ(result.errorCode, "BAD_ARG");
     EXPECT_TRUE(AttachedScene()->GetRootGameObjects().empty());
     EXPECT_EQ(m_dirtyCalls, 0);
     EXPECT_FALSE(m_undo.CanUndo());
@@ -176,7 +176,7 @@ TEST_F(WorldPartitionOperatorTest, AiPartialPartitionConfigurationPreservesOmitt
     args.Set("streamInEditor", editor::ai::JsonValue(true));
     request.Set("args", std::move(args));
     const auto created = editor::ai::InvokeOperator(Context(), request, false);
-    ASSERT_TRUE(created.ok) << created.code;
+    ASSERT_TRUE(created.ok) << created.errorCode;
     const auto roots = AttachedScene()->GetRootGameObjects();
     ASSERT_EQ(roots.size(), 1u);
     auto* node = roots.front();
@@ -191,7 +191,7 @@ TEST_F(WorldPartitionOperatorTest, AiPartialPartitionConfigurationPreservesOmitt
     args.Set("nearDistance", editor::ai::JsonValue(48));
     request.Set("args", std::move(args));
     const auto updated = editor::ai::InvokeOperator(Context(), request, false);
-    ASSERT_TRUE(updated.ok) << updated.code;
+    ASSERT_TRUE(updated.ok) << updated.errorCode;
     EXPECT_FLOAT_EQ(partition->nearDistance, 48.0f);
     EXPECT_EQ(partition->manifestPath, before.manifestPath);
     EXPECT_EQ(partition->gridOrigin, before.gridOrigin);
@@ -246,7 +246,7 @@ TEST_F(WorldPartitionOperatorTest, AiPartialVolumeConfigurationPreservesOmittedO
     args.Set("seed", editor::ai::JsonValue(35));
     request.Set("args", std::move(args));
     const auto result = editor::ai::InvokeOperator(Context(), request, false);
-    ASSERT_TRUE(result.ok) << result.code;
+    ASSERT_TRUE(result.ok) << result.errorCode;
     EXPECT_TRUE(volume.overrideSeed);
     EXPECT_EQ(volume.seed, 35);
     EXPECT_EQ(volume.enabled, before.enabled);
@@ -294,7 +294,7 @@ TEST_F(WorldPartitionOperatorTest, ProfileAuthoringDoesNotRequireAnOpenScene)
     args.Set("text", editor::ai::JsonValue(text));
     request.Set("args", std::move(args));
     const auto saved = editor::ai::InvokeOperator(Context(), request, false);
-    ASSERT_TRUE(saved.ok) << saved.code;
+    ASSERT_TRUE(saved.ok) << saved.errorCode;
     scene::WorldPcgProfile loaded;
     EXPECT_TRUE(scene::LoadWorldPcgProfile(File("Assets/World/NoScene.pcg").generic_string(), loaded, diagnostic)) << diagnostic;
     ASSERT_EQ(loaded.rules.size(), 1u);
@@ -313,7 +313,7 @@ TEST_F(WorldPartitionOperatorTest, ManagedBuildBlocksAuthoringWhileStreamingRema
     EXPECT_TRUE(Available("worldcell.stream_control"));
     const auto result = editor::ai::InvokeOperator(Context(), Request("worldcell.configure"), false);
     EXPECT_FALSE(result.ok);
-    EXPECT_EQ(result.code, "NOT_AVAILABLE");
+    EXPECT_EQ(result.errorCode, "NOT_AVAILABLE");
     EXPECT_TRUE(AttachedScene()->GetRootGameObjects().empty());
     EXPECT_FALSE(m_undo.CanUndo());
 }

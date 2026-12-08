@@ -139,6 +139,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Tools/AgentBuild.ps1 tidy Pr
 - `Projects/Editor/src/Ai/Bus/` に領域ごとのファイル (`SceneHandlers.cpp`, `AssetHandlers.cpp`, …) を置く。各ファイルは `RegisterXxxHandlers(BusHandlerTable&)` を公開する。
 - **自己登録の静的初期化子は使わない。** FBZZEditor は STATIC ライブラリで、参照されない .obj の初期化子はリンカーに捨てられる。`EditorBusDispatcher` のコンストラクタが登録関数を明示的に順に呼ぶ。
 - 表は `{ type, kind (Query/Command), handler }`。同じ型の二重登録は assert。`editor.bus.list` で型名の一覧を返す。
+- **操作の定義は Operator に一本化する (2026-12-08, Roadmap 6-5)。** Undo 可能な編集系の型は、ハンドラーに実体を書かず `OperatorBackedHandlers.cpp` の対応表 (`{バス型, Operator ID, payload 引数 → Operator 引数}`) 1 行で Operator を呼ぶ。Operator は `deferredApply` を宣言し、適用前の command を返す。バスは `OperatorRegistry::Build` で受け取り、`UndoStack::Execute` (dryRun は破棄、transaction は束ねる) で適用する。UI は同じ Operator を `Invoke` で呼ぶ。移行済み: `node.rename` / `node.setActive` / `node.setTag` / `node.setLayer`。未移行の型は `Scratch/ReadabilityAudit/E5-BusOperatorMap.tsv` の全 150 型の対応表を参照。
+- **結果型は `OpResult` 1 つ。** 旧 `Outcome` と `OperatorBridgeResult` は削除した。成功の値は `OpData` で運び、ハンドラーが組み立てる JSON は `OkJson` で包む。応答の直前に `ResultJson` で wire 形式へ戻す (`Editor/Ai/Serialization/OpDataJson.hpp`)。
+- **契約の型名は C++ の登録表から生成する。** `Projects/EditorMcp/src/generated/busRegistry.generated.ts` は `EditorBusDispatcher::DescribeTypes` から `GenerateBusRegistryTypeScript` が出す (型名・種別・transaction 可否)。`BusContractGenerationTest.CheckedInRegistryMatchesTheHandlerTable` が古さを検知し、`FBZZ_UPDATE_BUS_CONTRACT=1` を付けて同じテストを実行すると書き換える。`editorContracts.ts` の `BUS_CONTRACT_MATCHES_REGISTRY` が型検査 (tsc) で契約の型名の集合と生成物の一致を強制する。引数ごとの zod スキーマは手書きのまま (ハンドラーが JSON を直接読み、C++ に引数宣言が無いため)。Operator の引数は `editor.op.list` が実行時に返す。
 - `EditorAuto` の `BusContractParityTest` は `Projects/EditorMcp/src/editorContracts.ts` の型宣言と実行時スキーマを Query / Command ごとに別々に読み、相互の一致・二重定義・native 登録表との双方向の一致・操作種別・プロトコルを検査する。native の `undoable` は wire の `command` に対応する。
 
 ### MCP の領域分割と共有入力ケース

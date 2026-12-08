@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-20
 import * as z from 'zod/v4';
+import type { BusCommandType, BusQueryType } from './generated/busRegistry.generated.js';
 
 /// @note プロトコル識別子。C++ Editor 側 (EditorBusProtocol.hpp) と一字一句一致させ、
 /// @note 世代を跨いだ非互換要求を弾く単一の真実にする。
@@ -1014,6 +1015,15 @@ export const EditorCommandSchema: z.ZodType<EditorCommand> = z.lazy(() =>
         z.object({ t: z.literal('editor.finalize'), guard: JsonValueSchema, save: z.boolean(), reload: z.boolean() }).strict(),
     ]),
 );
+
+/// @note 契約の型名の集合が C++ の登録表 (generated/busRegistry.generated.ts) と一致しないとき、tsc がここで落ちる。
+/// @note 「C++ に有るのに契約に無い (AI から呼べない)」「契約に有るのに C++ に無い (UNKNOWN_COMMAND)」を、実行前に型で止める。
+type SameNames<Contract extends string, Registered extends string> =
+    [Contract] extends [Registered] ? ([Registered] extends [Contract] ? true : never) : never;
+export const BUS_CONTRACT_MATCHES_REGISTRY: [
+    SameNames<EditorQuery['t'], BusQueryType>,
+    SameNames<EditorCommand['t'], BusCommandType>,
+] = [true, true];
 
 /// @note Named Pipe 上を流れる要求 envelope。source は将来 React クライアントと区別するため常に付与する。
 export interface EditorBusRequest {

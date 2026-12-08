@@ -103,14 +103,14 @@ JsonValue BuildEditorCatalog()
     return result;
 }
 
-Outcome SearchEditorCatalog(const JsonValue& payload)
+OpResult SearchEditorCatalog(const JsonValue& payload)
 {
     const std::string query = util::StringUtils::ToLowerCopy(StringField(payload, "query"));
     const std::string category = util::StringUtils::ToLowerCopy(StringField(payload, "category"));
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 25, 1, 100);
     if (query.empty() && category.empty()) {
-        return Outcome::Err("BAD_ARG", "query / category のいずれかが必要です");
+        return OpResult::Err("BAD_ARG", "query / category のいずれかが必要です");
     }
 
     JsonValue catalog = BuildEditorCatalog();
@@ -136,7 +136,7 @@ Outcome SearchEditorCatalog(const JsonValue& payload)
     result.Set("components", std::move(matches));
     result.Set("count", JsonValue(total));
     result.Set("truncated", JsonValue(total > limit));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief シェーダーの変数目録を JSON にする。descriptor が無効なら空配列を返す。
@@ -177,14 +177,14 @@ JsonValue ShaderVarsToJson(const renderer::ShaderDescriptor& descriptor)
 
 /// @brief シェーダーが公開する変数とテクスチャスロットの目録を返す。
 /// @note 効くのはコンパイル済みバイトコードのリフレクション結果でありソース宣言ではない (未使用変数は最適化で消える)。存在しない名前は保存は通り実行時に無視される。
-Outcome DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.resources == nullptr) {
-        return Outcome::Err("NO_RENDERER", "ResourceManager がありません");
+        return OpResult::Err("NO_RENDERER", "ResourceManager がありません");
     }
     const std::string path = StringField(payload, "path");
     if (path.empty()) {
-        return Outcome::Err("BAD_ARG", "path が必要です");
+        return OpResult::Err("BAD_ARG", "path が必要です");
     }
 
     // `guid:` 参照も含めて AssetManager に解決させる (.mat の shader フィールドは guid 形式)。
@@ -192,7 +192,7 @@ Outcome DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
     const auto handle = ctx.resources->Shaders().Load(resolved.empty() ? path : resolved);
     const renderer::IShader* shader = handle.IsValid() ? ctx.resources->Get(handle) : nullptr;
     if (shader == nullptr) {
-        return Outcome::Err("SHADER_NOT_FOUND", "シェーダーを読み込めません: " + path);
+        return OpResult::Err("SHADER_NOT_FOUND", "シェーダーを読み込めません: " + path);
     }
 
     const renderer::ShaderDescriptor& descriptor = shader->GetDescriptor();
@@ -219,11 +219,11 @@ Outcome DoShaderInspect(editor::EditorContext& ctx, const JsonValue& payload)
         "構造体メンバーは name の完全名を使います。整数は整数値、bool は 0/1 を指定してください。"
         "Script は SetValues、float4x4 は SetMatrix を使えます。未対応型は unsupportedReason を確認してください。"
         "未使用変数はコンパイル時に消えるため、HLSL に書いてあってもここに出ないことがあります。")));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief Editor の表示と同じ正本から、シェーダーコンパイル診断を AI へ返す。
-Outcome DoShaderCompileDiagnostics()
+OpResult DoShaderCompileDiagnostics()
 {
     const auto diagnostics = renderer::GetShaderCompileDiagnostics();
     JsonValue result = JsonValue::MakeObject();
@@ -248,13 +248,13 @@ Outcome DoShaderCompileDiagnostics()
     result.Set("errorCount", JsonValue(errorCount));
     result.Set("warningCount", JsonValue(warningCount));
     result.Set("diagnostics", std::move(items));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoEditorState(const editor::EditorContext& ctx)
+OpResult DoEditorState(const editor::EditorContext& ctx)
 {
     if (ctx.playMode == nullptr) {
-        return Outcome::Err("NO_PLAY_MODE", "PlayModeController が未設定です");
+        return OpResult::Err("NO_PLAY_MODE", "PlayModeController が未設定です");
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("playState", JsonValue(PlayStateName(*ctx.playMode)));
@@ -275,15 +275,15 @@ Outcome DoEditorState(const editor::EditorContext& ctx)
     if (ctx.activeScene) {
         result.Set("sceneGeneration", JsonValue(static_cast<std::int64_t>(ctx.activeScene->GetRenderSceneGeneration())));
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief Undo/Redo スタックの状態を返す (read+)。
 /// @note 自律ループが自分の編集を期待どおりのラベル付きエントリとして検証し、何回 undo すれば戻れるかを判断できるようにする。
-Outcome DoUndoHistory(const editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoUndoHistory(const editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.undoStack == nullptr) {
-        return Outcome::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
     }
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(
@@ -313,7 +313,7 @@ Outcome DoUndoHistory(const editor::EditorContext& ctx, const JsonValue& payload
         result.Set("redoDescription", JsonValue(ctx.undoStack->GetRedoDescription()));
     }
     result.Set("entries", std::move(entries));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 int LogLevelRank(core::LogLevel level)
@@ -321,10 +321,10 @@ int LogLevelRank(core::LogLevel level)
     return static_cast<int>(level);
 }
 
-Outcome DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.consoleSink == nullptr) {
-        return Outcome::Err("NO_CONSOLE", "ConsoleSink が未設定です");
+        return OpResult::Err("NO_CONSOLE", "ConsoleSink が未設定です");
     }
     const std::string requestedLevel = StringField(payload, "minLevel");
     int minimumRank = 0;
@@ -379,10 +379,10 @@ Outcome DoConsoleLogs(const editor::EditorContext& ctx, const JsonValue& payload
     result.Set("oldestSequence", JsonValue(static_cast<std::int64_t>(ctx.consoleSink->GetOldestSequence())));
     result.Set("dropped", JsonValue(afterSequence > 0
         && afterSequence + 1 < ctx.consoleSink->GetOldestSequence()));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload)
 {
     const JsonValue* limitValue = payload.Find("limit");
     const int limit = std::clamp(limitValue != nullptr && limitValue->IsNumber() ? limitValue->AsInt() : 20, 1, 100);
@@ -538,7 +538,7 @@ Outcome DoProfilerSnapshot(editor::EditorContext& ctx, const JsonValue& payload)
         memoryJson.Set("activeAllocations", JsonValue(static_cast<std::int64_t>(memory.activeCount)));
         result.Set("memory", std::move(memoryJson));
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @name Build (スクリプト DLL / HLSL のコンパイル状態)
@@ -599,10 +599,10 @@ JsonValue ManagedRequestJson(const editor::ManagedBuildRequest& request, bool in
 
 /// @brief C++ / HLSL の既存応答を保ち、C# の要求版と適用状態を別の履歴で返す。
 /// @note コンパイルが通っていないと Play も component_add も無意味な結果になるが、console_get_logs の断片からは何行目で落ちたか組み立て直す必要がある。
-Outcome DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
+OpResult DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
 {
     if (ctx.buildConsole == nullptr) {
-        return Outcome::Err("NO_BUILD_CONSOLE", "BuildConsole が未設定です");
+        return OpResult::Err("NO_BUILD_CONSOLE", "BuildConsole が未設定です");
     }
     const editor::BuildConsole& console = *ctx.buildConsole;
 
@@ -679,12 +679,12 @@ Outcome DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
     const JsonValue* requested = payload.Find("managedRequestId");
     if (requested) {
         if (!requested->IsString() || requested->AsString().empty()) {
-            return Outcome::Err("BAD_ARG", "managedRequestId は空でない要求 ID を指定してください");
+            return OpResult::Err("BAD_ARG", "managedRequestId は空でない要求 ID を指定してください");
         }
         const editor::ManagedBuildRequest* request = ctx.managedScripts ?
             ctx.managedScripts->Builds().Find(requested->AsString()) : nullptr;
         if (!request) {
-            return Outcome::Err("MANAGED_REQUEST_NOT_FOUND", "要求 ID は現在のプロジェクトの履歴にありません");
+            return OpResult::Err("MANAGED_REQUEST_NOT_FOUND", "要求 ID は現在のプロジェクトの履歴にありません");
         }
         managed.Set("request", ManagedRequestJson(*request));
     }
@@ -695,7 +695,7 @@ Outcome DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
         query.Set("id", JsonValue("build.package_status"));
         if (const JsonValue* requestedPackage = payload.Find("packageRequestId")) {
             if (!requestedPackage->IsString() || requestedPackage->AsString().empty()) {
-                return Outcome::Err("BAD_ARG", "packageRequestId must be a nonempty request ID.");
+                return OpResult::Err("BAD_ARG", "packageRequestId must be a nonempty request ID.");
             }
             JsonValue args = JsonValue::MakeObject();
             args.Set("packageRequestId", *requestedPackage);
@@ -703,63 +703,63 @@ Outcome DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
         }
         const auto package = editor::ai::QueryOperator(ctx, query);
         if (!package.ok) {
-            return Outcome::Err(package.code, package.message);
+            return OpResult::Err(package.errorCode, package.message);
         }
-        if (const JsonValue* data = package.result.Find("data")) {
-            result.Set("package", *data);
+        if (const OpData* data = package.data.Find("data")) {
+            result.Set("package", OpDataToJson(*data));
         }
     } else if (payload.Find("packageRequestId")) {
-        return Outcome::Err("NO_PACKAGE_SERVICE", "Package build service is unavailable.");
+        return OpResult::Err("NO_PACKAGE_SERVICE", "Package build service is unavailable.");
     }
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
 /// @brief スクリプト DLL の再ビルドを要求する。完了は build.status のポーリングで確認する。
 /// @note MSBuild は数十秒かかるため同期にすると、バスの drain (メインスレッド) が止まり Editor が固まって応答も返らない。
-Outcome DoBuildRun(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+OpResult DoBuildRun(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
     std::string target = util::StringUtils::ToLowerCopy(StringField(payload, "target"));
     if (target.empty()) {
         target = "managed";
     }
     if (target != "package" && payload.Find("package")) {
-        return Outcome::Err("BAD_ARG", "package settings require target=package.");
+        return OpResult::Err("BAD_ARG", "package settings require target=package.");
     }
     if (target != "managed" && target != "package") {
-        return Outcome::Err("BAD_ARG", "target must be managed or package.");
+        return OpResult::Err("BAD_ARG", "target must be managed or package.");
     }
     if (target == "package") {
         JsonValue invoke = JsonValue::MakeObject();
         invoke.Set("id", JsonValue("build.package"));
         if (const JsonValue* settings = payload.Find("package")) {
             if (!settings->IsObject()) {
-                return Outcome::Err("BAD_ARG", "package must be an object of build settings.");
+                return OpResult::Err("BAD_ARG", "package must be an object of build settings.");
             }
             invoke.Set("args", *settings);
         }
         const auto invoked = editor::ai::InvokeOperator(ctx, invoke, dryRun);
         if (!invoked.ok) {
-            return Outcome::Err(invoked.code, invoked.message);
+            return OpResult::Err(invoked.errorCode, invoked.message);
         }
-        if (const JsonValue* data = invoked.result.Find("data")) {
-            return Outcome::Ok(*data);
+        if (const OpData* data = invoked.data.Find("data")) {
+            return OpResult::Data(*data);
         }
-        return Outcome::Ok(invoked.result);
+        return OpResult::Data(invoked.data);
     }
     if (target == "managed") {
         if (!ctx.managedScripts || !ctx.managedScripts->IsAvailable())
-            return Outcome::Err("MANAGED_BUILD_UNAVAILABLE", ctx.managedScripts ?
+            return OpResult::Err("MANAGED_BUILD_UNAVAILABLE", ctx.managedScripts ?
                 ctx.managedScripts->AvailabilityDiagnostic() : "C# build service is unavailable");
         if (dryRun) {
             return DryRunPreview("build.run");
         }
         const editor::OpResult invoked = editor::InvokeOperator(ctx, "script.managed_build");
         if (!invoked.ok) {
-            return Outcome::Err(invoked.errorCode.empty() ? "MANAGED_BUILD_UNAVAILABLE" : invoked.errorCode, invoked.message);
+            return OpResult::Err(invoked.errorCode.empty() ? "MANAGED_BUILD_UNAVAILABLE" : invoked.errorCode, invoked.message);
         }
         const editor::ManagedBuildRequest* request = ctx.managedScripts->Builds().Latest();
         if (!request) {
-            return Outcome::Err("MANAGED_BUILD_UNAVAILABLE", "C# build request was not recorded");
+            return OpResult::Err("MANAGED_BUILD_UNAVAILABLE", "C# build request was not recorded");
         }
         JsonValue result = JsonValue::MakeObject();
         result.Set("requested", JsonValue("managed"));
@@ -768,20 +768,20 @@ Outcome DoBuildRun(editor::EditorContext& ctx, const JsonValue& payload, bool dr
         result.Set("sourceFingerprint", JsonValue(ManagedFingerprintText(request->sourceFingerprint)));
         result.Set("state", JsonValue(editor::ManagedBuildHistory::StateName(request->state)));
         result.Set("poll", JsonValue("build_get_status(managedRequestId) の managed.request が terminal=true になるまで確認してください"));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
-    return Outcome::Err("BAD_ARG", "target must be managed or package.");
+    return OpResult::Err("BAD_ARG", "target must be managed or package.");
 }
 
-Outcome DoUndoRedo(editor::EditorContext& ctx, const std::string& type, bool dryRun)
+OpResult DoUndoRedo(editor::EditorContext& ctx, const std::string& type, bool dryRun)
 {
     // Operator へ移送済み。2 つ目の実装を残すと「実行できるか」の判定が AI 側だけ別式になるため、応答の形 (applied/description) は互換のまま維持する。
     /// @see Docs/design/editor-operator-model.md
     if (ctx.undoStack == nullptr) {
-        return Outcome::Err("NO_UNDOSTACK", "UndoStack が未設定です");
+        return OpResult::Err("NO_UNDOSTACK", "UndoStack が未設定です");
     }
     if (ctx.operators == nullptr) {
-        return Outcome::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
+        return OpResult::Err("NO_REGISTRY", "Operator レジストリが未初期化です");
     }
 
     const bool isUndo = (type == "editor.undo");
@@ -794,36 +794,36 @@ Outcome DoUndoRedo(editor::EditorContext& ctx, const std::string& type, bool dry
     if (!ctx.operators->CanInvoke(operatorId, opContext)) {
         JsonValue result = JsonValue::MakeObject();
         result.Set("applied", JsonValue(false));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     if (dryRun) {
         JsonValue result = JsonValue::MakeObject();
         result.Set("dryRun", JsonValue(true));
         result.Set("would", JsonValue(type));
         result.Set("description", JsonValue(desc));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
 
     const OpResult opResult = ctx.operators->Invoke(operatorId, opContext);
     if (!opResult.ok)
-        return Outcome::Err(opResult.errorCode.empty() ? "OP_FAILED" : opResult.errorCode,
+        return OpResult::Err(opResult.errorCode.empty() ? "OP_FAILED" : opResult.errorCode,
                             opResult.message);
 
     JsonValue result = JsonValue::MakeObject();
     result.Set("applied", JsonValue(true));
     result.Set("description", JsonValue(desc));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoSelectionSet(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+OpResult DoSelectionSet(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
 {
     scene::Scene* activeScene = ctx.activeScene;
     if (activeScene == nullptr) {
-        return Outcome::Err("NO_SCENE", "アクティブシーンがありません");
+        return OpResult::Err("NO_SCENE", "アクティブシーンがありません");
     }
     const JsonValue* ids = payload.Find("ids");
     if (ids == nullptr || !ids->IsArray()) {
-        return Outcome::Err("BAD_ARG", "ids 配列が必要です");
+        return OpResult::Err("BAD_ARG", "ids 配列が必要です");
     }
     std::vector<EntityID> resolved;
     int missing = 0;
@@ -842,17 +842,17 @@ Outcome DoSelectionSet(editor::EditorContext& ctx, const JsonValue& payload, boo
         result.Set("dryRun", JsonValue(true));
         result.Set("resolved", JsonValue(static_cast<int>(resolved.size())));
         result.Set("missing", JsonValue(missing));
-        return Outcome::Ok(std::move(result));
+        return OkJson(std::move(result));
     }
     // AI が選んだものは人が確かめる対象なので、畳まれた親を開いてでも Hierarchy に出す。
     editor::SelectEntities(ctx, std::move(resolved));
     JsonValue result = JsonValue::MakeObject();
     result.Set("selected", JsonValue(static_cast<int>(ctx.selectedEntities.size())));
     result.Set("missing", JsonValue(missing));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 
-Outcome DoSceneSelectionQuery(editor::EditorContext& ctx)
+OpResult DoSceneSelectionQuery(editor::EditorContext& ctx)
 {
     scene::Scene* activeScene = ctx.activeScene;
     JsonValue ids = JsonValue::MakeArray();
@@ -865,13 +865,13 @@ Outcome DoSceneSelectionQuery(editor::EditorContext& ctx)
     }
     JsonValue result = JsonValue::MakeObject();
     result.Set("ids", std::move(ids));
-    return Outcome::Ok(std::move(result));
+    return OkJson(std::move(result));
 }
 } // namespace
 
 void RegisterEditorHandlers(BusHandlerTable& table)
 {
-    table.AddQuery("editor.catalog", [](BusCall&) { return Outcome::Ok(BuildEditorCatalog()); });
+    table.AddQuery("editor.catalog", [](BusCall&) { return OkJson(BuildEditorCatalog()); });
     table.AddQuery("editor.catalog.search", [](BusCall& call) { return SearchEditorCatalog(call.payload); });
     table.AddQuery("editor.state", [](BusCall& call) { return DoEditorState(call.ctx); });
     table.AddQuery("editor.undoHistory", [](BusCall& call) { return DoUndoHistory(call.ctx, call.payload); });
@@ -882,11 +882,11 @@ void RegisterEditorHandlers(BusHandlerTable& table)
     table.AddQuery("profiler.snapshot", [](BusCall& call) { return DoProfilerSnapshot(call.ctx, call.payload); });
     table.AddQuery("build.status", [](BusCall& call) { return DoBuildStatus(call.ctx, call.payload); });
     // Operator 登録簿はメニュー・ホットキー・パレットと同じもの。AI だけに見える操作を作れない (Docs/design/editor-operator-model.md)。
-    table.AddQuery("editor.op.list", [](BusCall& call) { return FromBridge(ListOperators(call.ctx, call.payload)); });
+    table.AddQuery("editor.op.list", [](BusCall& call) { return ListOperators(call.ctx, call.payload); });
     // kind=query の Operator は read 権限で呼べるよう Query 側に置く。
-    table.AddQuery("editor.op.query", [](BusCall& call) { return FromBridge(QueryOperator(call.ctx, call.payload)); });
+    table.AddQuery("editor.op.query", [](BusCall& call) { return QueryOperator(call.ctx, call.payload); });
 
-    table.AddCommand("editor.op.invoke", [](BusCall& call) { return FromBridge(InvokeOperator(call.ctx, call.payload, call.dryRun)); });
+    table.AddCommand("editor.op.invoke", [](BusCall& call) { return InvokeOperator(call.ctx, call.payload, call.dryRun); });
     table.AddCommand("editor.undo", [](BusCall& call) { return DoUndoRedo(call.ctx, call.type, call.dryRun); });
     table.AddCommand("editor.redo", [](BusCall& call) { return DoUndoRedo(call.ctx, call.type, call.dryRun); });
     table.AddCommand("selection.set", [](BusCall& call) { return DoSelectionSet(call.ctx, call.payload, call.dryRun); });

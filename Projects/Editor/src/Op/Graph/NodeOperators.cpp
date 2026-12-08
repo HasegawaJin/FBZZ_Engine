@@ -39,7 +39,9 @@ scene::GameObject* ResolveNode(const OpContext& c, const std::string& nodeId)
     return c.ctx.activeScene->FindByGuid(nodeId);
 }
 
-void RegisterRenameOperator(OperatorRegistry& registry)
+} // namespace
+
+void RegisterNodeRenameOperator(OperatorRegistry& registry)
 {
     EditorOperator op;
     op.id        = "node.rename";
@@ -49,6 +51,7 @@ void RegisterRenameOperator(OperatorRegistry& registry)
                    "Hierarchy のインライン編集と同じ実体を通る。";
     op.kind      = OpKind::Mutation;
     op.undoLabel = "Rename GameObject";
+    op.deferredApply = true;
 
     OpParam nodeParam;
     nodeParam.name     = "node";
@@ -78,9 +81,12 @@ void RegisterRenameOperator(OperatorRegistry& registry)
             return OpResult::Err("BAD_ARG", "name が空です");
         }
 
+        // 適用は呼び出し側 (レジストリの Invoke か AI バスの UndoStack::Execute) が行う。
+        // 履歴の名前だけ、AI 経由の編集を editor.undoHistory で見分けられるよう変える。
+        const char* label = c.source == OpInvocationSource::AUTOMATION ? "AI: Rename Node" : "Rename GameObject";
         OpResult result;
-        result.command = MakeRenameNodeCommand(c.ctx, go->GetID(), newName,
-                                               "Rename GameObject", true);
+        result.command = MakeRenameNodeCommand(c.ctx, go->GetID(), newName, label, false);
+        result.commandApplied = false;
         if (!result.command) {
             result.noChange = true;
             result.message  = "名前は変わりませんでした";
@@ -90,6 +96,8 @@ void RegisterRenameOperator(OperatorRegistry& registry)
 
     registry.Register(std::move(op));
 }
+
+namespace {
 
 int ReorderDestination(const scene::Scene& scene, const scene::GameObject& node, std::string_view direction)
 {
@@ -377,7 +385,8 @@ void RegisterCreateOperators(OperatorRegistry& registry)
 void RegisterNodeOperators(OperatorRegistry& registry)
 {
     RegisterPlacementOperators(registry);
-    RegisterRenameOperator(registry);
+    RegisterNodeRenameOperator(registry);
+    RegisterNodePropertyOperators(registry);
     RegisterCreateOperators(registry);
     RegisterHierarchyNodeOperators(registry);
 }
