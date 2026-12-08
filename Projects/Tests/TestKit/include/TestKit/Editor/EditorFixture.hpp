@@ -52,6 +52,8 @@ protected:
 
 private:
     editor::EditorContext          m_context{};
+    /// @brief EditorApp と同じく文脈が借りる Animation Preview のセッション状態。Inspector・Operator は常にあるものとして使う。
+    std::shared_ptr<editor::animpreview::AnimationPreviewContext> m_animationPreview;
     std::unique_ptr<scene::Scene>  m_scene;
     TempDir                        m_temp{"editor"};
 };

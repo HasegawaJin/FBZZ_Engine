@@ -31,9 +31,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 /// @note `imgui_internal.h` は SetNextItemColorMarker (軸色マーカー) が internal 側にあるため取り込む。
@@ -84,23 +86,6 @@ struct AssetPickerState {
     std::vector<std::string> files;
     ImVec2                   anchorPos        = {};  ///< "..." ボタンの直下位置
 };
-AssetPickerState s_picker;
-
-void CompleteAssetPick(const std::string& reference)
-{
-    if (s_picker.fieldId != 0) {
-        s_picker.fieldValue = reference;
-        s_picker.fieldPicked = true;
-    } else if (s_picker.target != nullptr) {
-        *s_picker.target = reference;
-        s_picker.justPickedTarget = s_picker.target;
-    }
-}
-
-const std::string* AssetPickerValue()
-{
-    return s_picker.fieldId != 0 ? &s_picker.fieldValue : s_picker.target;
-}
 
 /// @note ピッカー行のサムネイル。texId があれば画像を、無ければ color スウォッチを描く。
 struct PickerThumb {
@@ -109,17 +94,85 @@ struct PickerThumb {
     uint32_t width = 0;
     uint32_t height = 0;
 };
-/// @note パス → サムネイル。ピッカーを開くたびにクリアして最新の見た目を反映する。
-std::unordered_map<std::string, PickerThumb> s_thumbCache;
 /// @note ピッカーが並べる Sprite 一覧。.meta の書き込み時刻で必ず作り直す。
 /// @note 無効化を持たないと、Sprite Editor で切り直した直後に «既に消えた ID» を配り続け割り当てた瞬間に参照が切れる。
 struct CachedSpriteList {
     std::filesystem::file_time_type writeTime{};
     std::vector<asset::SpriteRect>  sprites;
 };
-std::unordered_map<std::string, CachedSpriteList> s_spriteCache;
-renderer::ResourceManager* s_thumbnailResources = nullptr;
-renderer::IImGuiRenderer* s_thumbnailImGui = nullptr;
+
+/// @brief ImGui コンテキストごとに持つウィジェットの作業状態。
+/// @note ピッカーの開閉・サムネイルのキャッシュ・Reveal 要求・式入力の編集中バッファなど、即時モードのウィジェットが複数フレームにまたがって持つ値を 1 か所に束ねる。ImGui のコンテキストに結び付けて持つので、コンテキストを作り直せば (Editor の再起動やテスト) 状態も一緒に消え、プロセス全体の静的状態は持たない。
+struct WidgetsState {
+    AssetPickerState picker;
+    /// @note パス → サムネイル。ピッカーを開くたびにクリアして最新の見た目を反映する。
+    std::unordered_map<std::string, PickerThumb> thumbCache;
+    /// @note パス → Sprite 一覧。.meta の書き込み時刻が変わったら作り直す。
+    std::unordered_map<std::string, CachedSpriteList> spriteCache;
+    renderer::ResourceManager* thumbnailResources = nullptr; ///< DrawAssetPickerModal が毎フレーム受け取るサムネイル解決先。
+    renderer::IImGuiRenderer*  thumbnailImGui = nullptr;     ///< サムネイルを ImGui のテクスチャ ID へ変換する描画窓口。
+
+    /// @note AssetBrowser へ渡す Ping / 選択要求の唯一の置き場。
+    /// @note 1 フレームに何度クリックが起きても最後の 1 件だけが意味を持つため、キューではなく上書きの単一スロットにする。EditorApp が取り出した時点で空へ戻す。
+    AssetRevealRequest revealRequest;
+    bool               revealRequestPending = false;
+
+    /// @note 式を打っている最中の 1 つ。同時に 2 か所は編集できないので単一で足りる。
+    ImGuiID expressionEditId = 0;
+    char    expressionBuffer[64] = {};
+    bool    expressionJustOpened = false;
+
+    /// @note ComponentHeader が折り畳み状態を書き込む ImGuiID の集合。
+    /// @note 1 セッション内で描かれたカードのぶんだけ溜まる (ラベルごとに 1 つなので数百程度)。
+    std::unordered_set<ImGuiID> headerStateIds;
+};
+
+/// @brief コンテキストが破棄されるとき、結び付けたウィジェット状態を解放する。
+void DestroyWidgetsState(ImGuiContext* /*context*/, ImGuiContextHook* hook)
+{
+    std::unique_ptr<WidgetsState>(static_cast<WidgetsState*>(hook->UserData)).reset();
+}
+
+/// @brief 現在の ImGui コンテキストのウィジェット状態を返す。無ければ作ってコンテキストの終了フックへ結び付ける。
+/// @pre ImGui のコンテキストが作られ、現在のコンテキストに設定されていること。
+/// @note ImGui 自身のコンテキストフック (ImGuiContextHook) の UserData に持たせる。DestroyContext が Shutdown フックを呼ぶので、状態の寿命は ImGui コンテキストと一致する。
+/// @see https://github.com/ocornut/imgui/blob/master/imgui_internal.h  ImGuiContextHook / ImGui::AddContextHook
+[[nodiscard]] WidgetsState& State()
+{
+    ImGuiContext* context = ImGui::GetCurrentContext();
+    IM_ASSERT(context != nullptr && "widgets::State requires a current ImGui context");
+    for (const ImGuiContextHook& hook : context->Hooks) {
+        if (hook.Type == ImGuiContextHookType_Shutdown && hook.Callback == &DestroyWidgetsState) {
+            return *static_cast<WidgetsState*>(hook.UserData);
+        }
+    }
+    auto created = std::make_unique<WidgetsState>();
+    ImGuiContextHook hook;
+    hook.Type = ImGuiContextHookType_Shutdown;
+    hook.Callback = &DestroyWidgetsState;
+    hook.UserData = created.get();
+    ImGui::AddContextHook(context, &hook);
+    return *created.release();
+}
+
+void CompleteAssetPick(const std::string& reference)
+{
+    auto& ws = State();
+    if (ws.picker.fieldId != 0) {
+        ws.picker.fieldValue = reference;
+        ws.picker.fieldPicked = true;
+    } else if (ws.picker.target != nullptr) {
+        *ws.picker.target = reference;
+        ws.picker.justPickedTarget = ws.picker.target;
+    }
+}
+
+const std::string* AssetPickerValue()
+{
+    auto& ws = State();
+    return ws.picker.fieldId != 0 ? &ws.picker.fieldValue : ws.picker.target;
+}
+
 
 struct AssignedSpriteThumb {
     void* texId = nullptr;
@@ -151,7 +204,8 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
                                 renderer::ResourceManager* res,
                                 renderer::IImGuiRenderer* imgui)
 {
-    if (auto it = s_thumbCache.find(absPath); it != s_thumbCache.end()) {
+    auto& ws = State();
+    if (auto it = ws.thumbCache.find(absPath); it != ws.thumbCache.end()) {
         return it->second;
     }
 
@@ -189,19 +243,20 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
             }
         }
     }
-    return s_thumbCache.emplace(absPath, t).first->second;
+    return ws.thumbCache.emplace(absPath, t).first->second;
 }
 
 /// @note Sprite型Textureのサブアセット矩形を.metaから取得する。
 /// @note ピッカーを開いている間はキャッシュし、候補行ごとのTOML再解析を避ける。
 const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
 {
+    auto& ws = State();
     std::error_code ec;
     const auto writeTime = std::filesystem::last_write_time(
         util::path_util::FromUtf8(asset::MetaSidecarPath(absPath)), ec);
 
-    auto found = s_spriteCache.find(absPath);
-    if (found != s_spriteCache.end() && found->second.writeTime == writeTime) {
+    auto found = ws.spriteCache.find(absPath);
+    if (found != ws.spriteCache.end() && found->second.writeTime == writeTime) {
         return found->second.sprites;
     }
 
@@ -220,15 +275,16 @@ const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
             entry.sprites.push_back(std::move(sprite));
         }
     }
-    return (s_spriteCache[absPath] = std::move(entry)).sprites;
+    return (ws.spriteCache[absPath] = std::move(entry)).sprites;
 }
 
 /// @note Inspector に割り当て済みの Sprite 参照を、元 Texture と UV 矩形へ解決する。
 /// @note 名前だけでは atlas 内のどの絵か確認できないため、閉じたフィールドにも切り抜き画像を表示する。
 const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& reference)
 {
+    auto& ws = State();
     static const AssignedSpriteThumb EMPTY;
-    if (s_thumbnailResources == nullptr || s_thumbnailImGui == nullptr) {
+    if (ws.thumbnailResources == nullptr || ws.thumbnailImGui == nullptr) {
         return EMPTY;
     }
 
@@ -245,7 +301,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
         util::path_util::FromUtf8(metaPath), ec);
 
     AssignedSpriteThumb& cached =
-        s_thumbnailResources->Lifetime().AcquireOwnedSystem<AssignedSpriteThumbOwner>().cache[reference];
+        ws.thumbnailResources->Lifetime().AcquireOwnedSystem<AssignedSpriteThumbOwner>().cache[reference];
     if (cached.resolved && cached.metaWriteTime == metaWriteTime) {
         return cached;
     }
@@ -254,9 +310,9 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     cached.metaWriteTime = metaWriteTime;
     cached.resolved = true;
 
-    const auto handle = s_thumbnailResources->Textures().Load(absPath);
+    const auto handle = ws.thumbnailResources->Textures().Load(absPath);
     const renderer::ITexture* texture = handle.IsValid()
-        ? s_thumbnailResources->Get(handle) : nullptr;
+        ? ws.thumbnailResources->Get(handle) : nullptr;
     if (texture == nullptr) {
         cached.brokenReason = "元画像を読み込めません";
         return cached;
@@ -276,7 +332,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     }
 
     cached.displayName = resolved.displayName.empty() ? spriteName : resolved.displayName;
-    cached.texId = s_thumbnailImGui->GetImTextureID(handle, *s_thumbnailResources);
+    cached.texId = ws.thumbnailImGui->GetImTextureID(handle, *ws.thumbnailResources);
     cached.uvMin = {
         std::clamp(resolved.uvMin.x, 0.0f, 1.0f),
         std::clamp(resolved.uvMin.y, 0.0f, 1.0f)
@@ -323,7 +379,8 @@ struct TexturePreviewCacheOwner final : renderer::IGpuResourceOwner {
 /// @note デバイスリセットで過去のテクスチャ ID は無効になるため世代で捨てる。
 TexturePreview ResolveTexturePreview(const std::string& reference)
 {
-    if (reference.empty() || s_thumbnailResources == nullptr || s_thumbnailImGui == nullptr) {
+    auto& ws = State();
+    if (reference.empty() || ws.thumbnailResources == nullptr || ws.thumbnailImGui == nullptr) {
         return {};
     }
 
@@ -348,22 +405,22 @@ TexturePreview ResolveTexturePreview(const std::string& reference)
     }
 
     TexturePreviewCacheEntry& entry =
-        s_thumbnailResources->Lifetime().AcquireOwnedSystem<TexturePreviewCacheOwner>().cache[reference];
+        ws.thumbnailResources->Lifetime().AcquireOwnedSystem<TexturePreviewCacheOwner>().cache[reference];
     if (entry.resolved) {
         return entry.preview;
     }
 
     entry = {};
     entry.resolved     = true;
-    const auto handle = s_thumbnailResources->Textures().Load(
+    const auto handle = ws.thumbnailResources->Textures().Load(
         asset::AssetManager::ResolveAssetPath(texturePath));
     const renderer::ITexture* texture = handle.IsValid()
-        ? s_thumbnailResources->Get(handle) : nullptr;
+        ? ws.thumbnailResources->Get(handle) : nullptr;
     if (texture == nullptr) {
         entry.preview.broken = true;
         return entry.preview;
     }
-    entry.preview.texId  = s_thumbnailImGui->GetImTextureID(handle, *s_thumbnailResources);
+    entry.preview.texId  = ws.thumbnailImGui->GetImTextureID(handle, *ws.thumbnailResources);
     entry.preview.width  = texture->GetWidth();
     entry.preview.height = texture->GetHeight();
     return entry.preview;
@@ -600,38 +657,31 @@ bool UpdateDragAutoScroll(const ImVec2& regionMin, const ImVec2& regionMax,
     return true;
 }
 
-namespace {
-
-/// @note AssetBrowser へ渡す Ping / 選択要求の唯一の置き場。
-/// @note 1 フレームに何度クリックが起きても最後の 1 件だけが意味を持つため、キューではなく上書きの単一スロットにする。EditorApp が取り出した時点で空へ戻す。
-AssetRevealRequest s_revealRequest;
-bool               s_revealRequestPending = false;
-
-}
-
 void RequestAssetReveal(std::string assetPath, bool selectInInspector)
 {
+    auto& ws = State();
     if (assetPath.empty()) {
         return;
     }
     // ダブルクリックは「1 回目のクリック (Ping) → 2 回目 (選択)」の順で届く。
     // 同じアセットへの要求なら選択指定を落とさないよう OR で畳む。
-    if (s_revealRequestPending && s_revealRequest.path == assetPath) {
-        selectInInspector = selectInInspector || s_revealRequest.selectInInspector;
+    if (ws.revealRequestPending && ws.revealRequest.path == assetPath) {
+        selectInInspector = selectInInspector || ws.revealRequest.selectInInspector;
     }
-    s_revealRequest.path              = std::move(assetPath);
-    s_revealRequest.selectInInspector = selectInInspector;
-    s_revealRequestPending            = true;
+    ws.revealRequest.path              = std::move(assetPath);
+    ws.revealRequest.selectInInspector = selectInInspector;
+    ws.revealRequestPending            = true;
 }
 
 bool ConsumeAssetRevealRequest(AssetRevealRequest& out)
 {
-    if (!s_revealRequestPending) {
+    auto& ws = State();
+    if (!ws.revealRequestPending) {
         return false;
     }
-    out                    = std::move(s_revealRequest);
-    s_revealRequest        = {};
-    s_revealRequestPending = false;
+    out                    = std::move(ws.revealRequest);
+    ws.revealRequest        = {};
+    ws.revealRequestPending = false;
     return true;
 }
 
@@ -640,27 +690,28 @@ bool AssetPathField(const char* label, std::string& path,
                     const std::string& projectRoot,
                     AssetPickerHost host)
 {
+    auto& ws = State();
     ImGui::PushID(label);
     bool changed = false;
     const ImGuiID fieldId = ImGui::GetID("##assetPickerOwner");
 
     // 編集用コピーはフレーム末に破棄されるため、ピッカーは参照を保持せず次の描画へ値を返す。
-    if (s_picker.fieldId == fieldId) {
-        if (s_picker.fieldPicked && ImGui::GetFrameCount() - s_picker.fieldSeenFrame <= 1) {
-            path = s_picker.fieldValue;
+    if (ws.picker.fieldId == fieldId) {
+        if (ws.picker.fieldPicked && ImGui::GetFrameCount() - ws.picker.fieldSeenFrame <= 1) {
+            path = ws.picker.fieldValue;
             changed = true;
-            s_picker.fieldPicked = false;
-            s_picker.fieldId = 0;
+            ws.picker.fieldPicked = false;
+            ws.picker.fieldId = 0;
         }
-        if (ImGui::GetFrameCount() - s_picker.fieldSeenFrame <= 1) {
-            s_picker.fieldSeenFrame = ImGui::GetFrameCount();
+        if (ImGui::GetFrameCount() - ws.picker.fieldSeenFrame <= 1) {
+            ws.picker.fieldSeenFrame = ImGui::GetFrameCount();
         }
     }
 
     // ピッカーがこのターゲットを選択した直後 → 同フレームで changed を通知
-    if (s_picker.justPickedTarget == &path) {
+    if (ws.picker.justPickedTarget == &path) {
         changed = true;
-        s_picker.justPickedTarget = nullptr;
+        ws.picker.justPickedTarget = nullptr;
     }
 
     constexpr float kBtnW = 26.0f;
@@ -840,18 +891,18 @@ bool AssetPathField(const char* label, std::string& path,
         ImGui::SetTooltip("Browse Assets...");
     }
     if (browse) {
-        s_picker.open        = true;
-        s_picker.host        = host;
-        s_picker.target      = nullptr;
-        s_picker.justPickedTarget = nullptr;
-        s_picker.fieldId = fieldId;
-        s_picker.fieldValue = path;
-        s_picker.fieldPicked = false;
-        s_picker.fieldSeenFrame = ImGui::GetFrameCount();
-        s_picker.projectRoot = projectRoot;
-        s_picker.filterExts  = SplitFilterExts(filterExts);
-        s_picker.search[0]   = '\0';
-        s_picker.anchorPos   = { fieldLeft, ImGui::GetItemRectMax().y + 2.0f };
+        ws.picker.open        = true;
+        ws.picker.host        = host;
+        ws.picker.target      = nullptr;
+        ws.picker.justPickedTarget = nullptr;
+        ws.picker.fieldId = fieldId;
+        ws.picker.fieldValue = path;
+        ws.picker.fieldPicked = false;
+        ws.picker.fieldSeenFrame = ImGui::GetFrameCount();
+        ws.picker.projectRoot = projectRoot;
+        ws.picker.filterExts  = SplitFilterExts(filterExts);
+        ws.picker.search[0]   = '\0';
+        ws.picker.anchorPos   = { fieldLeft, ImGui::GetItemRectMax().y + 2.0f };
         // 索引は AssetSearch が保持する。ルートが同じなら再走査は起きない。
         AssetSearch::SetProjectRoot(projectRoot);
     }
@@ -1006,16 +1057,17 @@ bool TextureSlotField(const char* label, std::string& path,
 void OpenAssetPicker(std::string& target, const char* filterExts,
                      const std::string& projectRoot, ImVec2 anchorPos)
 {
-    s_picker.open        = true;
-    s_picker.host        = AssetPickerHost::INSPECTOR;
-    s_picker.target      = &target;
-    s_picker.fieldId = 0;
-    s_picker.fieldPicked = false;
-    s_picker.justPickedTarget = nullptr;
-    s_picker.projectRoot = projectRoot;
-    s_picker.filterExts  = SplitFilterExts(filterExts);
-    s_picker.search[0]   = '\0';
-    s_picker.anchorPos   = anchorPos;
+    auto& ws = State();
+    ws.picker.open        = true;
+    ws.picker.host        = AssetPickerHost::INSPECTOR;
+    ws.picker.target      = &target;
+    ws.picker.fieldId = 0;
+    ws.picker.fieldPicked = false;
+    ws.picker.justPickedTarget = nullptr;
+    ws.picker.projectRoot = projectRoot;
+    ws.picker.filterExts  = SplitFilterExts(filterExts);
+    ws.picker.search[0]   = '\0';
+    ws.picker.anchorPos   = anchorPos;
     AssetSearch::SetProjectRoot(projectRoot);
 }
 
@@ -1023,27 +1075,28 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
                            renderer::IImGuiRenderer* imgui,
                            AssetPickerHost host)
 {
-    if (s_picker.host != host) {
+    auto& ws = State();
+    if (ws.picker.host != host) {
         return;
     }
-    s_thumbnailResources = resources;
-    s_thumbnailImGui = imgui;
-    if (s_picker.fieldId != 0 && ImGui::GetFrameCount() - s_picker.fieldSeenFrame > 1) {
-        s_picker.fieldId = 0;
-        s_picker.fieldPicked = false;
-        s_picker.open = false;
+    ws.thumbnailResources = resources;
+    ws.thumbnailImGui = imgui;
+    if (ws.picker.fieldId != 0 && ImGui::GetFrameCount() - ws.picker.fieldSeenFrame > 1) {
+        ws.picker.fieldId = 0;
+        ws.picker.fieldPicked = false;
+        ws.picker.open = false;
         if (ImGui::BeginPopup("##asset_picker")) {
             ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         return;
     }
-    if (s_picker.open) {
+    if (ws.picker.open) {
         ImGui::OpenPopup("##asset_picker");
-        s_picker.open = false;
+        ws.picker.open = false;
         // 開くたびにサムネイルを作り直し、直近のアセット編集を反映する。
-        s_thumbCache.clear();
-        s_spriteCache.clear();
+        ws.thumbCache.clear();
+        ws.spriteCache.clear();
     }
 
     // パネル位置: フィールド左端の直下。画面端でクランプ
@@ -1055,13 +1108,13 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
     const ImVec2 vpSize = ImGui::GetWindowViewport()->Size;
     const float windowW = std::max(280.0f, std::min(kW, vpSize.x - 8.0f));
     const float windowH = std::max(240.0f, std::min(kH, vpSize.y - 8.0f));
-    ImVec2 pos = s_picker.anchorPos;
+    ImVec2 pos = ws.picker.anchorPos;
     pos.x = std::max(pos.x, vpPos.x + 4.0f);
     if (pos.x + windowW > vpPos.x + vpSize.x - 4.0f) {
         pos.x = vpPos.x + vpSize.x - windowW - 4.0f;
     }
     if (pos.y + windowH > vpPos.y + vpSize.y - 4.0f) {
-        pos.y = s_picker.anchorPos.y - windowH - ImGui::GetFrameHeightWithSpacing();
+        pos.y = ws.picker.anchorPos.y - windowH - ImGui::GetFrameHeightWithSpacing();
     }
     pos.y = std::max(pos.y, vpPos.y + 4.0f);
 
@@ -1083,7 +1136,7 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
     // EnterReturnsTrue: 入力自体は毎フレーム反映されたまま、戻り値だけが
     // 「Enter が押された」を表すようになる。1 件に絞れたらそのまま確定できる。
     const bool enterPressed = ImGui::InputTextWithHint(
-        "##search", "Search by name...", s_picker.search, sizeof(s_picker.search),
+        "##search", "Search by name...", ws.picker.search, sizeof(ws.picker.search),
         ImGuiInputTextFlags_EnterReturnsTrue);
 
     ImGui::SameLine();
@@ -1094,19 +1147,19 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
         ImGui::SetTooltip("Rebuild the asset index\n(use this if a new file does not show up)");
     }
 
-    const std::string searchStr = s_picker.search;
+    const std::string searchStr = ws.picker.search;
 
     // 索引をスコア順 (完全一致 > 前方一致 > 部分一致 > 部分列一致) で引く。
     // 全件取り出して描画時に Match で捨てるとパス順のまま並び、部分列一致まで拾う都合で
     // 無関係なファイルが大量に混ざる。
     constexpr std::size_t kMaxPickerRows = 300;
     const auto candidates =
-        AssetSearch::Query(searchStr, s_picker.filterExts, kMaxPickerRows);
+        AssetSearch::Query(searchStr, ws.picker.filterExts, kMaxPickerRows);
 
     // 絞り込み条件と件数を 1 行で見せる。索引が空なのか語が悪いのかを区別できるようにする。
     {
         std::string status;
-        for (const std::string& ext : s_picker.filterExts) {
+        for (const std::string& ext : ws.picker.filterExts) {
             if (!status.empty()) {
                 status += " ";
             }
@@ -1324,7 +1377,7 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
         drawEntry(absPath, ext, filename, textureReference, nullptr);
 
         // 切り抜きを読めない欄にコマを並べない。並べると «選べたのに効かない» になる。
-        if (!asset::IsImageSourceKind(asset::ClassifyAssetExtension(ext)) || !AllowsSprites(s_picker.filterExts)) {
+        if (!asset::IsImageSourceKind(asset::ClassifyAssetExtension(ext)) || !AllowsSprites(ws.picker.filterExts)) {
             continue;
         }
 
@@ -1506,11 +1559,6 @@ struct ExpressionParser {
     }
 };
 
-/// @note 式を打っている最中の 1 つ。同時に 2 か所は編集できないので単一で足りる。
-ImGuiID s_expressionEditId = 0;
-char    s_expressionBuffer[64] = {};
-bool    s_expressionJustOpened = false;
-
 }
 
 bool EvaluateExpression(const char* text, float& out)
@@ -1538,17 +1586,18 @@ bool EvaluateExpression(const char* text, float& out)
 static bool DrawFloatExpression(const char* id, float& value, float speed, float min, float max,
                                 const char* fmt, ImGuiSliderFlags flags, bool mixed)
 {
+    auto& ws = State();
     const ImGuiID itemId = ImGui::GetID(id);
     const bool alignRight = (flags & ImGuiSliderFlags_AlignValueRight) != 0;
 
-    if (s_expressionEditId == itemId) {
+    if (ws.expressionEditId == itemId) {
         ImGui::PushID(id);
-        if (s_expressionJustOpened) {
+        if (ws.expressionJustOpened) {
             ImGui::SetKeyboardFocusHere();
-            s_expressionJustOpened = false;
+            ws.expressionJustOpened = false;
         }
         const bool submitted = ImGui::InputText(
-            "##expr", s_expressionBuffer, sizeof(s_expressionBuffer),
+            "##expr", ws.expressionBuffer, sizeof(ws.expressionBuffer),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll |
             (alignRight ? ImGuiInputTextFlags_AlignRight : 0));
         // Enter だけでなくフォーカスが外れたときも確定する。打ちっぱなしで
@@ -1559,9 +1608,9 @@ static bool DrawFloatExpression(const char* id, float& value, float speed, float
             return false;
         }
 
-        s_expressionEditId = 0;
+        ws.expressionEditId = 0;
         float parsed = value;
-        if (!EvaluateExpression(s_expressionBuffer, parsed)) {
+        if (!EvaluateExpression(ws.expressionBuffer, parsed)) {
             return false;
         }
         if (max > min) {
@@ -1584,9 +1633,9 @@ static bool DrawFloatExpression(const char* id, float& value, float speed, float
         ((io.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||
          ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
     if (wantsTyping) {
-        s_expressionEditId     = itemId;
-        s_expressionJustOpened = true;
-        std::snprintf(s_expressionBuffer, sizeof(s_expressionBuffer), "%.9g", static_cast<double>(value));
+        ws.expressionEditId     = itemId;
+        ws.expressionJustOpened = true;
+        std::snprintf(ws.expressionBuffer, sizeof(ws.expressionBuffer), "%.9g", static_cast<double>(value));
     }
     return changed;
 }
@@ -1600,16 +1649,17 @@ bool DragFloatExpr(const char* id, float& value, float speed, float min, float m
 bool DragIntExpr(const char* id, int& value, float speed, int min, int max,
                  const char* fmt, ImGuiSliderFlags flags)
 {
+    auto& ws = State();
     const ImGuiID itemId = ImGui::GetID(id);
 
-    if (s_expressionEditId == itemId) {
+    if (ws.expressionEditId == itemId) {
         ImGui::PushID(id);
-        if (s_expressionJustOpened) {
+        if (ws.expressionJustOpened) {
             ImGui::SetKeyboardFocusHere();
-            s_expressionJustOpened = false;
+            ws.expressionJustOpened = false;
         }
         const bool submitted = ImGui::InputText(
-            "##expr", s_expressionBuffer, sizeof(s_expressionBuffer),
+            "##expr", ws.expressionBuffer, sizeof(ws.expressionBuffer),
             ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
         const bool finished = submitted || ImGui::IsItemDeactivated();
         ImGui::PopID();
@@ -1617,9 +1667,9 @@ bool DragIntExpr(const char* id, int& value, float speed, int min, int max,
             return false;
         }
 
-        s_expressionEditId = 0;
+        ws.expressionEditId = 0;
         float parsed = static_cast<float>(value);
-        if (!EvaluateExpression(s_expressionBuffer, parsed)) {
+        if (!EvaluateExpression(ws.expressionBuffer, parsed)) {
             return false;
         }
         // 1920/7 のような割り切れない式でも «一番近い整数» を返す。切り捨てだと
@@ -1643,9 +1693,9 @@ bool DragIntExpr(const char* id, int& value, float speed, int min, int max,
         ((io.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) ||
          ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
     if (wantsTyping) {
-        s_expressionEditId     = itemId;
-        s_expressionJustOpened = true;
-        std::snprintf(s_expressionBuffer, sizeof(s_expressionBuffer), "%d", value);
+        ws.expressionEditId     = itemId;
+        ws.expressionJustOpened = true;
+        std::snprintf(ws.expressionBuffer, sizeof(ws.expressionBuffer), "%d", value);
     }
     return changed;
 }
@@ -2435,21 +2485,9 @@ ReferenceSlotButtons EndReferenceSlot(bool showPick, bool showClear)
     return result;
 }
 
-namespace {
-
-/// @note ComponentHeader が折り畳み状態を書き込む ImGuiID の集合。
-/// @note 1 セッション内で描かれたカードのぶんだけ溜まる (ラベルごとに 1 つなので数百程度)。
-std::unordered_set<ImGuiID>& HeaderStateIdRegistry()
-{
-    static std::unordered_set<ImGuiID> ids;
-    return ids;
-}
-
-}
-
 const std::unordered_set<ImGuiID>& ComponentHeaderStateIds()
 {
-    return HeaderStateIdRegistry();
+    return State().headerStateIds;
 }
 
 ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
@@ -2493,7 +2531,7 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
     }
     // 折り畳み状態の保存先 ID を名乗っておく (EditorApp が永続化対象を絞るのに使う)。
     // CollapsingHeader は GetID("##hdr") をキーにウィンドウの StateStorage へ開閉を書く。
-    HeaderStateIdRegistry().insert(ImGui::GetID("##hdr"));
+    State().headerStateIds.insert(ImGui::GetID("##hdr"));
     result.open = ImGui::CollapsingHeader("##hdr", flags);
 
     // ヘッダー自体をドラッグ元 / ドロップ先にする。メニューや有効チェックを対象にすると

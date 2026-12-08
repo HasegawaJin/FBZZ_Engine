@@ -402,7 +402,7 @@ void AvatarMaskEditor::DrawNode(int nodeIndex, int depth)
                     editedWeight);
             m_dirty = true;
             m_state.selectedPath = path;
-            SetAnimationMaskPreviewSelection(path);
+            SetAnimationMaskPreviewSelection(m_ctx, path);
         }
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
@@ -430,7 +430,7 @@ void AvatarMaskEditor::DrawNode(int nodeIndex, int depth)
     ImGui::PopID();
     if (clicked) {
         m_state.selectedPath = path;
-        SetAnimationMaskPreviewSelection(path);
+        SetAnimationMaskPreviewSelection(m_ctx, path);
     }
 }
 

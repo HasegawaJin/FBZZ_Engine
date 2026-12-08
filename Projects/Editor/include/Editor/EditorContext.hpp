@@ -47,6 +47,8 @@ struct ProfilerViewState;
 class ProfilerHistoryStore;
 struct FlipbookInspectorState;
 namespace fluideditor { struct FluidExtrasState; }
+namespace animpreview { struct AnimationPreviewContext; }
+struct WorldPcgAuthoringState;
 
 struct EditorContext {
     /// @note  Animation Graph 上で選択中の編集対象をパネル間で共有する。
@@ -585,6 +587,8 @@ struct EditorContext {
     fluideditor::FluidExtrasState* fluidExtras = nullptr; ///< EditorApp が所有する Fluid Editor 補助 UI (一覧・保存・Baked・部品の控え・撮影) の状態。
     ProfilerHistoryStore* profilerHistory = nullptr; ///< EditorApp が所有する Performance / Script / Memory の履歴と benchmark 採取。Tick・Operator・パネルが共有する。
     ProfilerViewState*  profilerView = nullptr; ///< EditorApp が所有する Profiler / Memory 診断表示の UI 状態。パネル・Operator・Tick が共有する。
+    animpreview::AnimationPreviewContext* animationPreview = nullptr; ///< EditorApp が所有する Animation Preview のセッション状態 (再生・カメラ・GPU ハンドル・Mask Preview)。Preview パネル・Inspector・Operator・Tick が共有する。
+    std::shared_ptr<WorldPcgAuthoringState> worldPcgAuthoring; ///< World PCG の Undo トークン表とキャッシュ。この EditorContext が所有し、World PCG の最初の編集で作られる。履歴 (UndoStack) と同じ寿命で、別の Editor や別のテスト文脈とは共有しない。
     /// @note  エディター操作の登録簿 (EditorApp 所有)。メニュー・ホットキー・パレットに加え、AI Command Bus の editor.op.list / editor.op.invoke がここを読む。
     /// @note AI 専用の実装経路を作らないための唯一の入口。
     /// @see Docs/design/editor-operator-model.md

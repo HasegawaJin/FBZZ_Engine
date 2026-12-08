@@ -29,9 +29,6 @@ public:
                                    std::string_view assetPath,
                                    float previewHeight) override;
 
-    /// Animation Preview の表示トグル・カメラ角を EditorLocalState.toml と往復させる。
-    void OnLoadSettings(const EditorSettings& settings) override;
-    void OnSaveSettings(EditorSettings& settings) const override;
     void OnRegisterOperators(OperatorRegistry& registry) override;
 
 protected:

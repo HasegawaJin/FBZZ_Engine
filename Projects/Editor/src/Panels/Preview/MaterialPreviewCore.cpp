@@ -28,6 +28,7 @@
 #include <Graphics/Frame/View/Lighting/LightSystem.hpp>
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/RHI/Geometry/PrimitiveMesh.hpp>
+#include <Graphics/RHI/Resources/GpuResourceOwner.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Graphics/RHI/Shaders/ShaderDescriptor.hpp>
 #include <Graphics/Features/Geometry/Surfaces/WaterDetailNoise.hpp>
@@ -186,8 +187,6 @@ struct SharedResources {
     renderer::ResourceHandle<renderer::TextureTag>        neutralRippleTexture;
 };
 
-SharedResources g_shared;
-
 /// @name パラメータ解決
 
 const std::vector<float>* FindParam(const asset::MaterialAssetAuthoring& material, std::string_view name)
@@ -326,6 +325,38 @@ void ApplyAssetParams(const asset::MaterialAssetAuthoring& material,
 
 /// @name メッシュ生成
 
+/// @brief プレビュー形状 1 つぶんの Fin / Blade の GPU データ。形状メッシュはプロセス内キャッシュなので鍵は VB の世代。
+struct FiberPreviewGeometry {
+    bool finBuilt = false;
+    renderer::ResourceHandle<renderer::BufferTag> finVertices;
+    renderer::ResourceHandle<renderer::BufferTag> finIndices;
+    std::uint32_t finIndexCount = 0;
+    bool bladeBuilt = false;
+    float bladeDensity = 0.0f;
+    float bladeWidth = 0.0f;
+    renderer::ResourceHandle<renderer::StructuredBufferTag> blades;
+    std::uint32_t bladeCount = 0;
+};
+
+struct FiberPreviewShared {
+    PreviewResourceLifetime lifetime;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> materialCB;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> contactCB;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> appearanceCB;
+    std::vector<uint8_t> appearanceBytes;
+    std::string familyPath, familyWarning;
+    renderer::ResourceHandle<renderer::ShaderTag> familyPrimary;
+    std::array<renderer::ResourceHandle<renderer::ShaderTag>, 10> familyShaders{}, familyFinShaders{};
+    uint64_t familyVersion = UINT64_MAX;
+    bool familyValid = false, familyFinValid = false;
+    /// @note 局所 FlowField は 0 本。VS が未束縛の SRV を参照しないよう 1 要素の空バッファを差す。
+    renderer::ResourceHandle<renderer::StructuredBufferTag> emptyFlow;
+    std::map<std::array<std::uint32_t, 2>, FiberPreviewGeometry> geometry;
+    /// @note 全プレビューで 1 枠を共有する。別の .mat へ切り替わると読み直すが、実体は ResourceManager がパスでキャッシュしている。
+    scene::FiberMaskSlot mask;
+};
+
 class PreviewMeshCache {
 public:
     renderer::Mesh* Find(renderer::ResourceManager& resources, int key)
@@ -340,6 +371,13 @@ public:
         return found != m_meshes.end() ? found->second.get() : nullptr;
     }
 
+    /// @brief 保持するメッシュを全て捨てる。ResourceManager のリセットで GPU ハンドルが無効になったときに呼ぶ。
+    void Clear()
+    {
+        m_meshes.clear();
+        m_lifetime = {};
+    }
+
     renderer::Mesh* Insert(int key, std::unique_ptr<renderer::Mesh> mesh)
     {
         auto* result = mesh.get();
@@ -351,6 +389,40 @@ private:
     PreviewResourceLifetime m_lifetime; ///< 既定の印は現在の Manager と一致しない。
     std::map<int, std::unique_ptr<renderer::Mesh>> m_meshes;
 };
+
+/// @brief .mat プレビューが ResourceManager ごとに持つ GPU 資源と形状キャッシュの持ち主。
+/// @note 共有 GPU 資源・Fiber 資源・形状メッシュを 1 か所に束ねる。持ち主は `ResourceManager::Lifetime().AcquireOwnedSystem` が作り、その Manager と同じ寿命を持つため、別の Manager (サムネイル用・Editor 用) が同じハンドルを取り違えない。
+/// @note ResourceManager のリセットでは ReleaseResources が全てを捨て、次の描画で作り直す。
+struct PreviewGpuOwner final : renderer::IGpuResourceOwner {
+    SharedResources         shared;                ///< 全材質種別が共有する PSO・定数バッファ・既定テクスチャ。
+    PreviewResourceLifetime sharedLifetime;        ///< shared を作った資源世代。既定の印は現在の Manager と一致しない。
+    FiberPreviewShared      fiber;                 ///< Fiber プレビューの共有資源。
+    PreviewMeshCache        primitiveMeshes;       ///< 標準形状のアップロード済みコピー。
+    PreviewMeshCache        gridMeshes;            ///< Terrain / Water 用の細分割平面。
+    PreviewMeshCache        skinnedMeshes;         ///< スキニング確認用の複製メッシュ。
+    PreviewMeshCache        waterMeshes;           ///< Water 用の格子。
+
+    void CreateResources(renderer::ResourceManager&) override {}
+
+    /// @note Reset 前のハンドルは Manager が一括で無効にするため、個別の Release はせず参照だけを捨てる。
+    void ReleaseResources(renderer::ResourceManager&) override
+    {
+        shared = SharedResources{};
+        sharedLifetime = PreviewResourceLifetime{};
+        fiber = FiberPreviewShared{};
+        primitiveMeshes.Clear();
+        gridMeshes.Clear();
+        skinnedMeshes.Clear();
+        waterMeshes.Clear();
+    }
+};
+
+/// @brief resources 専用の持ち主を返す。無ければ ResourceManager が作って登録する。
+/// @param[in,out] resources 持ち主の登録先。
+[[nodiscard]] PreviewGpuOwner& Owner(renderer::ResourceManager& resources)
+{
+    return resources.Lifetime().AcquireOwnedSystem<PreviewGpuOwner>();
+}
 
 bool UploadPreviewMesh(renderer::ResourceManager& resources, renderer::Mesh& mesh)
 {
@@ -393,7 +465,7 @@ renderer::Mesh* PrimitiveSourceFor(renderer::ResourceManager& resources, Shape s
 
 renderer::Mesh* PrimitiveFor(renderer::ResourceManager& resources, Shape shape)
 {
-    static PreviewMeshCache cache;
+    auto& cache = Owner(resources).primitiveMeshes;
     const int key = static_cast<int>(shape);
     if (auto* mesh = cache.Find(resources, key)) {
         return mesh;
@@ -419,7 +491,7 @@ renderer::Mesh* PrimitiveFor(renderer::ResourceManager& resources, Shape shape)
 /// @note (頂点変位) が «平らな板» にしかならず、Terrain も陰影の補間に頂点密度が要る。
 renderer::Mesh* GridMesh(renderer::ResourceManager& resources, int segments)
 {
-    static PreviewMeshCache cache;
+    auto& cache = Owner(resources).gridMeshes;
     if (auto* mesh = cache.Find(resources, segments)) {
         return mesh;
     }
@@ -465,7 +537,7 @@ renderer::Mesh* GridMesh(renderer::ResourceManager& resources, int segments)
 
 renderer::Mesh* SkinnedCopy(renderer::ResourceManager& resources, Shape shape)
 {
-    static PreviewMeshCache cache;
+    auto& cache = Owner(resources).skinnedMeshes;
     const int key = static_cast<int>(shape);
     if (auto* mesh = cache.Find(resources, key)) {
         return mesh;
@@ -504,7 +576,7 @@ renderer::Mesh* SkinnedCopy(renderer::ResourceManager& resources, Shape shape)
 
 renderer::Mesh* WaterGrid(renderer::ResourceManager& resources, int segments)
 {
-    static PreviewMeshCache cache;
+    auto& cache = Owner(resources).waterMeshes;
     if (auto* mesh = cache.Find(resources, segments)) {
         return mesh;
     }
@@ -626,115 +698,116 @@ math::Vector3 RotateRig(const math::Vector3& v, float yaw, float pitch)
 
 bool EnsureDefaultTextures(renderer::ResourceManager& resources)
 {
-    if (!g_shared.whiteTexture.IsValid()) {
+    auto& owner = Owner(resources);
+    if (!owner.shared.whiteTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 255, 255, 255, 255 };
-        g_shared.whiteTexture = resources.Textures().Create(rgba, 1, 1);
+        owner.shared.whiteTexture = resources.Textures().Create(rgba, 1, 1);
     }
-    if (!g_shared.blackTexture.IsValid()) {
+    if (!owner.shared.blackTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 0, 0, 0, 255 };
-        g_shared.blackTexture = resources.Textures().Create(rgba, 1, 1);
+        owner.shared.blackTexture = resources.Textures().Create(rgba, 1, 1);
     }
-    if (!g_shared.flatNormalTexture.IsValid()) {
+    if (!owner.shared.flatNormalTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 128, 128, 255, 255 };
-        g_shared.flatNormalTexture = resources.Textures().Create(rgba, 1, 1);
+        owner.shared.flatNormalTexture = resources.Textures().Create(rgba, 1, 1);
     }
-    if (!g_shared.neutralRippleTexture.IsValid()) {
+    if (!owner.shared.neutralRippleTexture.IsValid()) {
         const std::uint8_t rgba[4] = { 128, 128, 128, 255 };
-        g_shared.neutralRippleTexture = resources.Textures().Create(rgba, 1, 1);
+        owner.shared.neutralRippleTexture = resources.Textures().Create(rgba, 1, 1);
     }
-    return g_shared.whiteTexture.IsValid() && g_shared.blackTexture.IsValid() &&
-           g_shared.flatNormalTexture.IsValid() && g_shared.neutralRippleTexture.IsValid();
+    return owner.shared.whiteTexture.IsValid() && owner.shared.blackTexture.IsValid() &&
+           owner.shared.flatNormalTexture.IsValid() && owner.shared.neutralRippleTexture.IsValid();
 }
 
-renderer::ResourceHandle<renderer::TextureTag> DefaultTextureForSlot(Flavor flavor, std::uint32_t slot)
+renderer::ResourceHandle<renderer::TextureTag> DefaultTextureForSlot(const SharedResources& shared, Flavor flavor, std::uint32_t slot)
 {
     if (flavor == Flavor::Water) {
         if (slot == 0 || slot == 1 || slot == 7) {
-            return g_shared.flatNormalTexture;
+            return shared.flatNormalTexture;
         }
         // t8 は着水の波紋。RG = 法線, B = 頂点へ乗せる高さなので «中央値» でなければならない。
         if (slot == 8) {
-            return g_shared.neutralRippleTexture;
+            return shared.neutralRippleTexture;
         }
         if (slot == 4 || slot == 6) {
-            return g_shared.blackTexture;
+            return shared.blackTexture;
         }
-        return g_shared.whiteTexture;
+        return shared.whiteTexture;
     }
     if (flavor == Flavor::Terrain) {
         // t0 / t1 は層番号 / 重みマップ。«全面が層 0» の 1x1 を差す。
         if (slot == 0) {
-            return g_shared.terrainSplatIndices;
+            return shared.terrainSplatIndices;
         }
         if (slot == 1) {
-            return g_shared.terrainSplatWeights;
+            return shared.terrainSplatWeights;
         }
-        return g_shared.whiteTexture;
+        return shared.whiteTexture;
     }
     return {};
 }
 
 bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
 {
+    auto& owner = Owner(resources);
     // 資源管理インスタンスの交代やデバイス資源の再作成後は、同じ数値でも別のハンドルとして扱う。
-    static PreviewResourceLifetime lifetime;
     const auto current = PreviewResourceLifetime::Read(resources);
-    if (lifetime != current) {
-        g_shared = {};
-        lifetime = current;
+    if (owner.sharedLifetime != current) {
+        owner.shared = {};
+        owner.sharedLifetime = current;
     }
-    if (needFallbackShader && !g_shared.fallbackShader.IsValid()) {
-        g_shared.fallbackShader = resources.Shaders().Load(kMeshFallbackShader);
+    if (needFallbackShader && !owner.shared.fallbackShader.IsValid()) {
+        owner.shared.fallbackShader = resources.Shaders().Load(kMeshFallbackShader);
     }
-    if (needFallbackShader && !g_shared.fallbackShader.IsValid()) {
+    if (needFallbackShader && !owner.shared.fallbackShader.IsValid()) {
         return false;
     }
 
-    if (!g_shared.solidPso.IsValid()) {
+    if (!owner.shared.solidPso.IsValid()) {
         // 材質自身の blend / depth を使わない: そうすると同じ .mat でも表示場所によって
         // 輪郭・透過・陰影が変わってしまう。
-        g_shared.solidPso = resources.Pipelines().Create({
+        owner.shared.solidPso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON });
     }
-    if (!g_shared.frameCB.IsValid()) {
-        g_shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    if (!owner.shared.frameCB.IsValid()) {
+        owner.shared.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     }
-    if (!g_shared.objectCB.IsValid()) {
-        g_shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    if (!owner.shared.objectCB.IsValid()) {
+        owner.shared.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     }
-    if (!g_shared.lightCB.IsValid()) {
-        g_shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+    if (!owner.shared.lightCB.IsValid()) {
+        owner.shared.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
     }
-    if (!g_shared.advancedCB.IsValid()) {
-        g_shared.advancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
+    if (!owner.shared.advancedCB.IsValid()) {
+        owner.shared.advancedCB = resources.Buffers().CreateConstant(sizeof(renderer::AdvancedGraphicsCB));
         const renderer::AdvancedGraphicsCB isolated{};
-        resources.Update(g_shared.advancedCB, &isolated, sizeof(isolated));
+        resources.Update(owner.shared.advancedCB, &isolated, sizeof(isolated));
     }
-    if (!g_shared.shadowCB.IsValid()) {
-        g_shared.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+    if (!owner.shared.shadowCB.IsValid()) {
+        owner.shared.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
     }
-    if (needFallbackShader && !g_shared.fallbackMaterialCB.IsValid()) {
-        g_shared.fallbackMaterialCB = resources.Buffers().CreateConstant(sizeof(FallbackMaterialCB));
+    if (needFallbackShader && !owner.shared.fallbackMaterialCB.IsValid()) {
+        owner.shared.fallbackMaterialCB = resources.Buffers().CreateConstant(sizeof(FallbackMaterialCB));
     }
-    if (!g_shared.punctualShadowCB.IsValid()) {
-        g_shared.punctualShadowCB =
+    if (!owner.shared.punctualShadowCB.IsValid()) {
+        owner.shared.punctualShadowCB =
             resources.Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
         const renderer::PunctualShadowConstantsCB empty{};
-        resources.Update(g_shared.punctualShadowCB, &empty, sizeof(empty));
+        resources.Update(owner.shared.punctualShadowCB, &empty, sizeof(empty));
     }
-    if (!g_shared.clusterCB.IsValid()) {
-        g_shared.clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
+    if (!owner.shared.clusterCB.IsValid()) {
+        owner.shared.clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
         // プレビューではクラスタを作らず、従来の照明経路を使う。
         const renderer::ClusterConstantsCB legacy{};
-        resources.Update(g_shared.clusterCB, &legacy, sizeof(legacy));
+        resources.Update(owner.shared.clusterCB, &legacy, sizeof(legacy));
     }
 
-    return g_shared.solidPso.IsValid() && g_shared.frameCB.IsValid() &&
-           g_shared.objectCB.IsValid() && g_shared.lightCB.IsValid() &&
-           g_shared.shadowCB.IsValid() &&
-           (!needFallbackShader || g_shared.fallbackMaterialCB.IsValid());
+    return owner.shared.solidPso.IsValid() && owner.shared.frameCB.IsValid() &&
+           owner.shared.objectCB.IsValid() && owner.shared.lightCB.IsValid() &&
+           owner.shared.shadowCB.IsValid() &&
+           (!needFallbackShader || owner.shared.fallbackMaterialCB.IsValid());
 }
 
 /// @name Terrain / Water の定数
@@ -746,16 +819,17 @@ bool EnsureShared(renderer::ResourceManager& resources, bool needFallbackShader)
 bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialAssetAuthoring* material,
                     const math::Matrix4& viewProjection, renderer::TerrainObjectCB& outCb)
 {
-    if (!g_shared.terrainFallback.IsValid()) {
-        g_shared.terrainFallback = scene::CreateTerrainFallbackTextures(resources);
+    auto& owner = Owner(resources);
+    if (!owner.shared.terrainFallback.IsValid()) {
+        owner.shared.terrainFallback = scene::CreateTerrainFallbackTextures(resources);
     }
-    if (!g_shared.terrainSplatIndices.IsValid()) {
+    if (!owner.shared.terrainSplatIndices.IsValid()) {
         const std::uint8_t indices[4] = { 0, 0, 0, 0 };
-        g_shared.terrainSplatIndices = resources.Textures().Create(indices, 1, 1);
+        owner.shared.terrainSplatIndices = resources.Textures().Create(indices, 1, 1);
     }
-    if (!g_shared.terrainSplatWeights.IsValid()) {
+    if (!owner.shared.terrainSplatWeights.IsValid()) {
         const std::uint8_t weights[4] = { 255, 0, 0, 0 };
-        g_shared.terrainSplatWeights = resources.Textures().Create(weights, 1, 1);
+        owner.shared.terrainSplatWeights = resources.Textures().Create(weights, 1, 1);
     }
 
     const auto hasPrefix = [material](const std::string& prefix) {
@@ -776,31 +850,31 @@ bool BuildTerrainCB(renderer::ResourceManager& resources, const asset::MaterialA
     for (int i = 0; hasPrefix("layer" + std::to_string(i) + "_"); ++i) {
         const std::string prefix = "layer" + std::to_string(i) + "_";
         renderer::TerrainLayerGpu layer = scene::ReadTerrainLayerParams(*material, prefix);
-        scene::FillTerrainLayerTextureIndices(resources, *material, prefix, g_shared.terrainFallback, layer);
+        scene::FillTerrainLayerTextureIndices(resources, *material, prefix, owner.shared.terrainFallback, layer);
         layers.push_back(layer);
     }
     if (layers.empty()) {
         renderer::TerrainLayerGpu layer = material ? scene::ReadTerrainLayerParams(*material)
             : scene::ReadTerrainLayerParams(static_cast<const asset::MaterialAsset*>(nullptr));
         if (material) {
-            scene::FillTerrainLayerTextureIndices(resources, *material, {}, g_shared.terrainFallback, layer);
+            scene::FillTerrainLayerTextureIndices(resources, *material, {}, owner.shared.terrainFallback, layer);
         } else {
-            scene::FillTerrainLayerTextureIndices(resources, static_cast<const asset::MaterialAsset*>(nullptr), {}, g_shared.terrainFallback, layer);
+            scene::FillTerrainLayerTextureIndices(resources, static_cast<const asset::MaterialAsset*>(nullptr), {}, owner.shared.terrainFallback, layer);
         }
         layers.push_back(layer);
     }
 
     const std::uint32_t count = static_cast<std::uint32_t>(layers.size());
     const std::size_t bytes = layers.size() * sizeof(renderer::TerrainLayerGpu);
-    if (!g_shared.terrainLayerBuffer.IsValid() || g_shared.terrainLayerCount != count) {
-        resources.Release(g_shared.terrainLayerBuffer);
-        g_shared.terrainLayerBuffer = resources.Buffers().CreateStructured(
+    if (!owner.shared.terrainLayerBuffer.IsValid() || owner.shared.terrainLayerCount != count) {
+        resources.Release(owner.shared.terrainLayerBuffer);
+        owner.shared.terrainLayerBuffer = resources.Buffers().CreateStructured(
             layers.data(), count, static_cast<std::uint32_t>(sizeof(renderer::TerrainLayerGpu)));
-        g_shared.terrainLayerCount = count;
+        owner.shared.terrainLayerCount = count;
     } else {
-        resources.Update(g_shared.terrainLayerBuffer, layers.data(), bytes);
+        resources.Update(owner.shared.terrainLayerBuffer, layers.data(), bytes);
     }
-    const renderer::IStructuredBuffer* buffer = resources.Get(g_shared.terrainLayerBuffer);
+    const renderer::IStructuredBuffer* buffer = resources.Get(owner.shared.terrainLayerBuffer);
     if (!buffer || buffer->GetBindlessIndex() == renderer::INVALID_BINDLESS_INDEX) {
         return false;
     }
@@ -968,6 +1042,7 @@ FrameState UploadFrame(renderer::ResourceManager& resources,
                        const math::Vector3& center,
                        float radius)
 {
+    auto& owner = Owner(resources);
     FrameState state;
     state.center = center;
     state.radius = std::max(radius, 0.0001f);
@@ -988,7 +1063,7 @@ FrameState UploadFrame(renderer::ResourceManager& resources,
     state.camera.LookAt(center);
 
     state.frame = renderer::MakeCameraFrameCB(state.camera, 0.0f, 0.0f);
-    resources.Update(g_shared.frameCB, &state.frame, sizeof(state.frame));
+    resources.Update(owner.shared.frameCB, &state.frame, sizeof(state.frame));
     return state;
 }
 
@@ -997,6 +1072,7 @@ FrameState UploadFrame(renderer::ResourceManager& resources,
 /// @note 作り、寒色フィルで陰側の丸みを、リムで輪郭を背景から分離する。
 void UploadRig(renderer::ResourceManager& resources, const Rig& rig, const FrameState& fs)
 {
+    auto& owner = Owner(resources);
     const RigProfile profile = ProfileFor(rig.preset);
     const float exposure = std::max(rig.exposure, 0.0f);
     const float radius = fs.radius;
@@ -1034,7 +1110,7 @@ void UploadRig(renderer::ResourceManager& resources, const Rig& rig, const Frame
                profile.rimColor, profile.rimIntensity);
     lightData.pointLightCount = profile.rimIntensity > 0.0f ? 2 : 1;
     lightData.spotLightCount = 0;
-    resources.Update(g_shared.lightCB, &lightData, sizeof(lightData));
+    resources.Update(owner.shared.lightCB, &lightData, sizeof(lightData));
 
     renderer::ShadowConstantsCB shadowData{};
     shadowData.lightViewProjection = math::Matrix4::Translate({ 16.0f, 16.0f, 0.0f });
@@ -1043,7 +1119,7 @@ void UploadRig(renderer::ResourceManager& resources, const Rig& rig, const Frame
     // NDC 深度最大値 (1.0) をバイアスにすると depth - bias <= 0 が常に成立し、
     // SampleCmpLevelZero が必ず 1.0 (照らされている) を返して影を無効化できる。
     shadowData.shadowBias = 1.0f;
-    resources.Update(g_shared.shadowCB, &shadowData, sizeof(shadowData));
+    resources.Update(owner.shared.shadowCB, &shadowData, sizeof(shadowData));
 }
 
 /// @note b0 / b3 / b4 を埋めたあとに呼ぶ、単色 Lit のメッシュ 1 枚。
@@ -1053,35 +1129,37 @@ void DrawNeutralMesh(renderer::IRenderer& renderer,
                      const renderer::Mesh& mesh,
                      const math::Vector4& color)
 {
+    auto& owner = Owner(resources);
     FallbackMaterialCB materialData{};
     materialData.albedo = color;
     materialData.textureMask = 0;
-    resources.Update(g_shared.fallbackMaterialCB, &materialData, sizeof(materialData));
+    resources.Update(owner.shared.fallbackMaterialCB, &materialData, sizeof(materialData));
 
     renderer::DrawCall drawCall;
     drawCall.vertexBuffer = mesh.vertexBuffer;
     drawCall.indexBuffer  = mesh.indexBuffer;
     drawCall.indexCount   = mesh.indexCount;
     drawCall.vertexCount  = mesh.vertexCount;
-    drawCall.shader        = g_shared.fallbackShader;
-    drawCall.pipelineState = g_shared.solidPso;
-    drawCall.constantBuffers[renderer::cb::CAMERA]  = g_shared.frameCB;
-    drawCall.constantBuffers[renderer::cb::OBJECT]  = g_shared.objectCB;
-    drawCall.constantBuffers[renderer::cb::MATERIAL]  = g_shared.fallbackMaterialCB;
-    drawCall.constantBuffers[renderer::cb::LIGHT]  = g_shared.lightCB;
-    drawCall.constantBuffers[renderer::cb::SHADOW]  = g_shared.shadowCB;
-    drawCall.constantBuffers[renderer::cb::ADVANCED_GRAPHICS]  = g_shared.advancedCB;
-    drawCall.constantBuffers[renderer::cb::CLUSTER]  = g_shared.clusterCB;
-    drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = g_shared.punctualShadowCB;
+    drawCall.shader        = owner.shared.fallbackShader;
+    drawCall.pipelineState = owner.shared.solidPso;
+    drawCall.constantBuffers[renderer::cb::CAMERA]  = owner.shared.frameCB;
+    drawCall.constantBuffers[renderer::cb::OBJECT]  = owner.shared.objectCB;
+    drawCall.constantBuffers[renderer::cb::MATERIAL]  = owner.shared.fallbackMaterialCB;
+    drawCall.constantBuffers[renderer::cb::LIGHT]  = owner.shared.lightCB;
+    drawCall.constantBuffers[renderer::cb::SHADOW]  = owner.shared.shadowCB;
+    drawCall.constantBuffers[renderer::cb::ADVANCED_GRAPHICS]  = owner.shared.advancedCB;
+    drawCall.constantBuffers[renderer::cb::CLUSTER]  = owner.shared.clusterCB;
+    drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = owner.shared.punctualShadowCB;
     renderer.Submit(drawCall, resources);
 }
 
 void UploadObjectCB(renderer::ResourceManager& resources, const math::Matrix4& world)
 {
+    auto& owner = Owner(resources);
     renderer::PerObjectCB objectData{};
     objectData.world = world;
     objectData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
-    resources.Update(g_shared.objectCB, &objectData, sizeof(objectData));
+    resources.Update(owner.shared.objectCB, &objectData, sizeof(objectData));
 }
 
 void UploadIdentityObjectCB(renderer::ResourceManager& resources)
@@ -1092,6 +1170,7 @@ void UploadIdentityObjectCB(renderer::ResourceManager& resources)
 renderer::ResourceHandle<renderer::PipelineStateTag> BlendPso(
     renderer::ResourceManager& resources, renderer::BlendMode blend)
 {
+    auto& owner = Owner(resources);
     const auto make = [&](renderer::ResourceHandle<renderer::PipelineStateTag>& slot,
                           renderer::BlendMode mode) {
         if (!slot.IsValid()) {
@@ -1104,11 +1183,11 @@ renderer::ResourceHandle<renderer::PipelineStateTag> BlendPso(
     };
     switch (blend) {
         case renderer::BlendMode::ADDITIVE:
-            return make(g_shared.additivePso, renderer::BlendMode::ADDITIVE);
+            return make(owner.shared.additivePso, renderer::BlendMode::ADDITIVE);
         case renderer::BlendMode::PREMULTIPLIED:
-            return make(g_shared.premultipliedPso, renderer::BlendMode::PREMULTIPLIED);
+            return make(owner.shared.premultipliedPso, renderer::BlendMode::PREMULTIPLIED);
         default:
-            return make(g_shared.alphaPso, renderer::BlendMode::ALPHA_BLEND);
+            return make(owner.shared.alphaPso, renderer::BlendMode::ALPHA_BLEND);
     }
 }
 
@@ -1123,16 +1202,17 @@ constexpr float kUiMargin     = 18.0f;
 
 bool EnsureUiResources(renderer::ResourceManager& resources)
 {
-    if (!g_shared.uiPso.IsValid()) {
-        g_shared.uiPso = resources.Pipelines().Create({
+    auto& owner = Owner(resources);
+    if (!owner.shared.uiPso.IsValid()) {
+        owner.shared.uiPso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::ALPHA_BLEND,
             renderer::DepthMode::DEPTH_OFF });
     }
-    if (!g_shared.uiCB.IsValid()) {
-        g_shared.uiCB = resources.Buffers().CreateConstant(sizeof(UIConstantsCB));
+    if (!owner.shared.uiCB.IsValid()) {
+        owner.shared.uiCB = resources.Buffers().CreateConstant(sizeof(UIConstantsCB));
     }
-    if (!g_shared.uiVertexBuffer.IsValid()) {
+    if (!owner.shared.uiVertexBuffer.IsValid()) {
         const float lo = kUiMargin;
         const float hi = kUiCanvasSize - kUiMargin;
         const scene::UIVertex2D vertices[4] = {
@@ -1141,21 +1221,22 @@ bool EnsureUiResources(renderer::ResourceManager& resources)
             { { hi, hi }, { 1.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f } },
             { { lo, hi }, { 0.0f, 1.0f }, { 1.0f, 1.0f, 1.0f, 1.0f } },
         };
-        g_shared.uiVertexBuffer = resources.Buffers().CreateVertex(
+        owner.shared.uiVertexBuffer = resources.Buffers().CreateVertex(
             vertices, sizeof(vertices), sizeof(scene::UIVertex2D));
     }
-    if (!g_shared.uiIndexBuffer.IsValid()) {
+    if (!owner.shared.uiIndexBuffer.IsValid()) {
         const std::uint32_t indices[6] = { 0, 1, 2, 0, 2, 3 };
-        g_shared.uiIndexBuffer = resources.Buffers().CreateIndex(indices, 6);
+        owner.shared.uiIndexBuffer = resources.Buffers().CreateIndex(indices, 6);
     }
-    return g_shared.uiPso.IsValid() && g_shared.uiCB.IsValid() &&
-           g_shared.uiVertexBuffer.IsValid() && g_shared.uiIndexBuffer.IsValid();
+    return owner.shared.uiPso.IsValid() && owner.shared.uiCB.IsValid() &&
+           owner.shared.uiVertexBuffer.IsValid() && owner.shared.uiIndexBuffer.IsValid();
 }
 
 bool RenderUi(renderer::IRenderer& renderer,
               renderer::ResourceManager& resources,
               const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.gpu || !desc.gpu->shader.IsValid()) {
         return false;
     }
@@ -1169,7 +1250,7 @@ bool RenderUi(renderer::IRenderer& renderer,
     uiData.color  = { 1.0f, 1.0f, 1.0f, 1.0f };
     uiData.uvRect = { 0.0f, 0.0f, 1.0f, 1.0f };
     uiData.rect   = { rectSize, rectSize, 0.0f, 0.0f };
-    resources.Update(g_shared.uiCB, &uiData, sizeof(uiData));
+    resources.Update(owner.shared.uiCB, &uiData, sizeof(uiData));
 
     renderer.SetRenderTarget(desc.target, resources);
     if (desc.clear) {
@@ -1178,18 +1259,18 @@ bool RenderUi(renderer::IRenderer& renderer,
     }
 
     renderer::DrawCall drawCall;
-    drawCall.vertexBuffer = g_shared.uiVertexBuffer;
-    drawCall.indexBuffer  = g_shared.uiIndexBuffer;
+    drawCall.vertexBuffer = owner.shared.uiVertexBuffer;
+    drawCall.indexBuffer  = owner.shared.uiIndexBuffer;
     drawCall.indexCount   = 6;
     drawCall.vertexCount  = 4;
     drawCall.shader        = desc.gpu->shader;
-    drawCall.pipelineState = g_shared.uiPso;
-    drawCall.constantBuffers[renderer::cb::UI] = g_shared.uiCB;
+    drawCall.pipelineState = owner.shared.uiPso;
+    drawCall.constantBuffers[renderer::cb::UI] = owner.shared.uiCB;
     drawCall.constantBuffers[renderer::cb::MATERIAL] = desc.gpu->materialCB;
     // 素材を持たない UI マテリアルでも図形は描ける。白 1px を差して
     // «テクスチャ未束縛で真っ黒» にならないようにする。
     drawCall.textures[renderer::srv::ALBEDO] = (desc.gpu->textures.size() > renderer::srv::ALBEDO && desc.gpu->textures[renderer::srv::ALBEDO].IsValid())
-        ? desc.gpu->textures[renderer::srv::ALBEDO] : g_shared.whiteTexture;
+        ? desc.gpu->textures[renderer::srv::ALBEDO] : owner.shared.whiteTexture;
     for (std::size_t i = 1; i < std::min(drawCall.textures.size(), desc.gpu->textures.size()); ++i) {
         drawCall.textures[i] = desc.gpu->textures[i];
     }
@@ -1218,7 +1299,8 @@ constexpr std::array<PreviewParticle, 3> kPreviewParticles = {{
 
 bool EnsureParticleGeometry(renderer::ResourceManager& resources)
 {
-    if (g_shared.particleVertexBuffer.IsValid() && g_shared.particleIndexBuffer.IsValid()) {
+    auto& owner = Owner(resources);
+    if (owner.shared.particleVertexBuffer.IsValid() && owner.shared.particleIndexBuffer.IsValid()) {
         return true;
     }
 
@@ -1248,27 +1330,28 @@ bool EnsureParticleGeometry(renderer::ResourceManager& resources)
                        { base, base + 1, base + 2, base, base + 2, base + 3 });
     }
 
-    g_shared.particleVertexBuffer = resources.Buffers().CreateVertex(
+    owner.shared.particleVertexBuffer = resources.Buffers().CreateVertex(
         vertices.data(), vertices.size() * sizeof(renderer::ParticleVertex), sizeof(renderer::ParticleVertex));
-    g_shared.particleIndexBuffer = resources.Buffers().CreateIndex(
+    owner.shared.particleIndexBuffer = resources.Buffers().CreateIndex(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
-    return g_shared.particleVertexBuffer.IsValid() && g_shared.particleIndexBuffer.IsValid();
+    return owner.shared.particleVertexBuffer.IsValid() && owner.shared.particleIndexBuffer.IsValid();
 }
 
 bool RenderParticle(renderer::IRenderer& renderer,
                     renderer::ResourceManager& resources,
                     const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.gpu || !desc.gpu->shader.IsValid()) {
         return false;
     }
     if (!EnsureShared(resources, false) || !EnsureParticleGeometry(resources)) {
         return false;
     }
-    if (!g_shared.particleCB.IsValid()) {
-        g_shared.particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
+    if (!owner.shared.particleCB.IsValid()) {
+        owner.shared.particleCB = resources.Buffers().CreateConstant(sizeof(renderer::ParticleRenderCB));
     }
-    if (!g_shared.particleCB.IsValid()) {
+    if (!owner.shared.particleCB.IsValid()) {
         return false;
     }
 
@@ -1320,7 +1403,7 @@ bool RenderParticle(renderer::IRenderer& renderer,
         }
         particleData.tintColor = AlbedoColor(*desc.material);
     }
-    resources.Update(g_shared.particleCB, &particleData, sizeof(particleData));
+    resources.Update(owner.shared.particleCB, &particleData, sizeof(particleData));
 
     renderer.SetRenderTarget(desc.target, resources);
     if (desc.clear) {
@@ -1329,26 +1412,26 @@ bool RenderParticle(renderer::IRenderer& renderer,
     }
 
     renderer::DrawCall drawCall;
-    drawCall.vertexBuffer = g_shared.particleVertexBuffer;
-    drawCall.indexBuffer  = g_shared.particleIndexBuffer;
+    drawCall.vertexBuffer = owner.shared.particleVertexBuffer;
+    drawCall.indexBuffer  = owner.shared.particleIndexBuffer;
     drawCall.indexCount   = static_cast<std::uint32_t>(kPreviewParticles.size() * 6);
     drawCall.vertexCount  = static_cast<std::uint32_t>(kPreviewParticles.size() * 4);
     drawCall.shader        = desc.gpu->shader;
     drawCall.pipelineState = BlendPso(resources, blend);
-    drawCall.constantBuffers[renderer::cb::CAMERA]  = g_shared.frameCB;
-    drawCall.constantBuffers[renderer::cb::OBJECT]  = g_shared.objectCB;
+    drawCall.constantBuffers[renderer::cb::CAMERA]  = owner.shared.frameCB;
+    drawCall.constantBuffers[renderer::cb::OBJECT]  = owner.shared.objectCB;
     drawCall.constantBuffers[renderer::cb::MATERIAL]  = desc.gpu->materialCB;
-    drawCall.constantBuffers[renderer::cb::LIGHT]  = g_shared.lightCB;
-    drawCall.constantBuffers[renderer::cb::SHADOW]  = g_shared.shadowCB;
-    drawCall.constantBuffers[renderer::cb::CLUSTER]  = g_shared.clusterCB;
-    drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = g_shared.punctualShadowCB;
-    drawCall.constantBuffers[renderer::kParticleConstantSlot] = g_shared.particleCB;
+    drawCall.constantBuffers[renderer::cb::LIGHT]  = owner.shared.lightCB;
+    drawCall.constantBuffers[renderer::cb::SHADOW]  = owner.shared.shadowCB;
+    drawCall.constantBuffers[renderer::cb::CLUSTER]  = owner.shared.clusterCB;
+    drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = owner.shared.punctualShadowCB;
+    drawCall.constantBuffers[renderer::kParticleConstantSlot] = owner.shared.particleCB;
     const std::size_t count = std::min(drawCall.textures.size(), desc.gpu->textures.size());
     for (std::size_t i = 0; i < count; ++i) {
         drawCall.textures[i] = desc.gpu->textures[i];
     }
     if (!drawCall.textures[renderer::srv::ALBEDO].IsValid() && EnsureDefaultTextures(resources)) {
-        drawCall.textures[renderer::srv::ALBEDO] = g_shared.whiteTexture;
+        drawCall.textures[renderer::srv::ALBEDO] = owner.shared.whiteTexture;
     }
 
     renderer.Submit(drawCall, resources);
@@ -1364,7 +1447,8 @@ constexpr int kTrailSegments = 48;
 
 bool EnsureTrailGeometry(renderer::ResourceManager& resources)
 {
-    if (g_shared.trailVertexBuffer.IsValid() && g_shared.trailIndexBuffer.IsValid()) {
+    auto& owner = Owner(resources);
+    if (owner.shared.trailVertexBuffer.IsValid() && owner.shared.trailIndexBuffer.IsValid()) {
         return true;
     }
 
@@ -1389,11 +1473,11 @@ bool EnsureTrailGeometry(renderer::ResourceManager& resources)
                        { base, base + 1, base + 2, base + 1, base + 3, base + 2 });
     }
 
-    g_shared.trailVertexBuffer = resources.Buffers().CreateVertex(
+    owner.shared.trailVertexBuffer = resources.Buffers().CreateVertex(
         vertices.data(), vertices.size() * sizeof(renderer::TrailVertex), sizeof(renderer::TrailVertex));
-    g_shared.trailIndexBuffer = resources.Buffers().CreateIndex(
+    owner.shared.trailIndexBuffer = resources.Buffers().CreateIndex(
         indices.data(), static_cast<std::uint32_t>(indices.size()));
-    return g_shared.trailVertexBuffer.IsValid() && g_shared.trailIndexBuffer.IsValid();
+    return owner.shared.trailVertexBuffer.IsValid() && owner.shared.trailIndexBuffer.IsValid();
 }
 
 math::Vector4 TrailParamColor(const asset::MaterialAssetAuthoring* material,
@@ -1415,16 +1499,17 @@ bool RenderTrail(renderer::IRenderer& renderer,
                  renderer::ResourceManager& resources,
                  const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.gpu || !desc.gpu->shader.IsValid()) {
         return false;
     }
     if (!EnsureShared(resources, false) || !EnsureTrailGeometry(resources)) {
         return false;
     }
-    if (!g_shared.trailCB.IsValid()) {
-        g_shared.trailCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
+    if (!owner.shared.trailCB.IsValid()) {
+        owner.shared.trailCB = resources.Buffers().CreateConstant(sizeof(renderer::TrailCB));
     }
-    if (!g_shared.trailCB.IsValid()) {
+    if (!owner.shared.trailCB.IsValid()) {
         return false;
     }
 
@@ -1447,7 +1532,7 @@ bool RenderTrail(renderer::IRenderer& renderer,
             trailData.flags |= renderer::kTrailFlagSrgbTexture;
         }
     }
-    resources.Update(g_shared.trailCB, &trailData, sizeof(trailData));
+    resources.Update(owner.shared.trailCB, &trailData, sizeof(trailData));
 
     renderer.SetRenderTarget(desc.target, resources);
     if (desc.clear) {
@@ -1456,23 +1541,23 @@ bool RenderTrail(renderer::IRenderer& renderer,
     }
 
     renderer::DrawCall drawCall;
-    drawCall.vertexBuffer = g_shared.trailVertexBuffer;
-    drawCall.indexBuffer  = g_shared.trailIndexBuffer;
+    drawCall.vertexBuffer = owner.shared.trailVertexBuffer;
+    drawCall.indexBuffer  = owner.shared.trailIndexBuffer;
     drawCall.indexCount   = static_cast<std::uint32_t>(kTrailSegments * 6);
     drawCall.vertexCount  = static_cast<std::uint32_t>((kTrailSegments + 1) * 2);
     drawCall.shader        = desc.gpu->shader;
     drawCall.pipelineState = BlendPso(resources,
         desc.material ? desc.material->blendMode : renderer::BlendMode::ALPHA_BLEND);
-    drawCall.constantBuffers[renderer::cb::CAMERA] = g_shared.frameCB;
-    drawCall.constantBuffers[renderer::cb::OBJECT] = g_shared.objectCB;
-    drawCall.constantBuffers[renderer::cb::MATERIAL] = g_shared.trailCB;
-    drawCall.constantBuffers[renderer::cb::LIGHT] = g_shared.lightCB;
+    drawCall.constantBuffers[renderer::cb::CAMERA] = owner.shared.frameCB;
+    drawCall.constantBuffers[renderer::cb::OBJECT] = owner.shared.objectCB;
+    drawCall.constantBuffers[renderer::cb::MATERIAL] = owner.shared.trailCB;
+    drawCall.constantBuffers[renderer::cb::LIGHT] = owner.shared.lightCB;
     const std::size_t count = std::min(drawCall.textures.size(), desc.gpu->textures.size());
     for (std::size_t i = 0; i < count; ++i) {
         drawCall.textures[i] = desc.gpu->textures[i];
     }
     if (!drawCall.textures[renderer::srv::ALBEDO].IsValid() && EnsureDefaultTextures(resources)) {
-        drawCall.textures[renderer::srv::ALBEDO] = g_shared.whiteTexture;
+        drawCall.textures[renderer::srv::ALBEDO] = owner.shared.whiteTexture;
     }
 
     renderer.Submit(drawCall, resources);
@@ -1486,26 +1571,28 @@ bool RenderTrail(renderer::IRenderer& renderer,
 
 bool EnsureSceneRT(renderer::ResourceManager& resources)
 {
-    if (!g_shared.sceneRT.IsValid())
-        g_shared.sceneRT = resources.RenderTargets().Create(kEffectRtSize, kEffectRtSize,
+    auto& owner = Owner(resources);
+    if (!owner.shared.sceneRT.IsValid())
+        owner.shared.sceneRT = resources.RenderTargets().Create(kEffectRtSize, kEffectRtSize,
                                                         renderer::CameraDepthTargetDesc(1));
-    return g_shared.sceneRT.IsValid();
+    return owner.shared.sceneRT.IsValid();
 }
 
 bool RenderDecal(renderer::IRenderer& renderer,
                  renderer::ResourceManager& resources,
                  const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.gpu || !desc.gpu->shader.IsValid()) {
         return false;
     }
     if (!EnsureShared(resources, true) || !EnsureSceneRT(resources)) {
         return false;
     }
-    if (!g_shared.decalCB.IsValid()) {
-        g_shared.decalCB = resources.Buffers().CreateConstant(sizeof(renderer::DecalCB));
+    if (!owner.shared.decalCB.IsValid()) {
+        owner.shared.decalCB = resources.Buffers().CreateConstant(sizeof(renderer::DecalCB));
     }
-    if (!g_shared.decalCB.IsValid()) {
+    if (!owner.shared.decalCB.IsValid()) {
         return false;
     }
 
@@ -1526,7 +1613,7 @@ bool RenderDecal(renderer::IRenderer& renderer,
     // 受け面 (中性グレー) を 2 回焼く。描画先の深度バッファは同時に SRV として読めないため、
     // 1 回目は深度を SRV として読む別 RT へ、2 回目は «デカールが乗る下地» としてプレビュー本体へ。
     constexpr math::Vector4 kReceiverColor{ 0.62f, 0.63f, 0.66f, 1.0f };
-    renderer.SetRenderTarget(g_shared.sceneRT, resources);
+    renderer.SetRenderTarget(owner.shared.sceneRT, resources);
     renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     renderer.ClearDepth();
     DrawNeutralMesh(renderer, resources, *receiver, kReceiverColor);
@@ -1551,23 +1638,23 @@ bool RenderDecal(renderer::IRenderer& renderer,
     // 受信レイヤーフィルタなし (t13 を読ませない)
     decalData.flags             = 0;
     decalData.receiverLayerMask = ~0u;
-    resources.Update(g_shared.decalCB, &decalData, sizeof(decalData));
+    resources.Update(owner.shared.decalCB, &decalData, sizeof(decalData));
 
     // 頂点バッファを持たない全画面三角形 (DecalVertexMain が SV_VertexID から組む)。
     renderer::DrawCall drawCall;
     drawCall.shader        = desc.gpu->shader;
     drawCall.pipelineState = BlendPso(resources, renderer::BlendMode::ALPHA_BLEND);
     drawCall.vertexCount   = 3;
-    drawCall.constantBuffers[renderer::cb::CAMERA]  = g_shared.frameCB;
+    drawCall.constantBuffers[renderer::cb::CAMERA]  = owner.shared.frameCB;
     drawCall.constantBuffers[renderer::cb::MATERIAL]  = desc.gpu->materialCB;
-    drawCall.constantBuffers[renderer::cb::LIGHT]  = g_shared.lightCB;
-    drawCall.constantBuffers[renderer::cb::DECAL] = g_shared.decalCB;
+    drawCall.constantBuffers[renderer::cb::LIGHT]  = owner.shared.lightCB;
+    drawCall.constantBuffers[renderer::cb::DECAL] = owner.shared.decalCB;
     const std::size_t count = std::min(drawCall.textures.size(), desc.gpu->textures.size());
     for (std::size_t i = 0; i < count; ++i) {
         drawCall.textures[i] = desc.gpu->textures[i];
     }
     // TEX_DEPTH
-    drawCall.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(g_shared.sceneRT);
+    drawCall.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(owner.shared.sceneRT);
 
     renderer.Submit(drawCall, resources);
     renderer.SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>{}, resources);
@@ -1582,16 +1669,17 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
                        renderer::ResourceManager& resources,
                        const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.gpu || !desc.gpu->shader.IsValid()) {
         return false;
     }
     if (!EnsureShared(resources, true) || !EnsureSceneRT(resources)) {
         return false;
     }
-    if (!g_shared.postProcCB.IsValid()) {
-        g_shared.postProcCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
+    if (!owner.shared.postProcCB.IsValid()) {
+        owner.shared.postProcCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
     }
-    if (!g_shared.postProcCB.IsValid()) {
+    if (!owner.shared.postProcCB.IsValid()) {
         return false;
     }
 
@@ -1604,7 +1692,7 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
     UploadRig(resources, desc.rig, frameState);
     UploadIdentityObjectCB(resources);
 
-    renderer.SetRenderTarget(g_shared.sceneRT, resources);
+    renderer.SetRenderTarget(owner.shared.sceneRT, resources);
     renderer.Clear({ 0.06f, 0.07f, 0.09f, 1.0f });
     renderer.ClearDepth();
     DrawNeutralMesh(renderer, resources, *subject, { 0.62f, 0.66f, 0.72f, 1.0f });
@@ -1627,7 +1715,7 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
         asset::ApplyMaterialAssetParams(*desc.material, descriptor, bytes);
         std::memcpy(raw, bytes.data(), sizeof(postProcData));
     }
-    resources.Update(g_shared.postProcCB, &postProcData, sizeof(postProcData));
+    resources.Update(owner.shared.postProcCB, &postProcData, sizeof(postProcData));
 
     renderer.SetRenderTarget(desc.target, resources);
     if (desc.clear) {
@@ -1637,15 +1725,15 @@ bool RenderPostProcess(renderer::IRenderer& renderer,
 
     renderer::DrawCall drawCall;
     drawCall.shader        = desc.gpu->shader;
-    drawCall.pipelineState = g_shared.solidPso;
+    drawCall.pipelineState = owner.shared.solidPso;
     drawCall.vertexCount   = 3;
-    drawCall.constantBuffers[renderer::cb::CAMERA] = g_shared.frameCB;
+    drawCall.constantBuffers[renderer::cb::CAMERA] = owner.shared.frameCB;
     drawCall.constantBuffers[renderer::cb::MATERIAL] = desc.gpu->materialCB;
-    drawCall.constantBuffers[renderer::cb::POSTPROC] = g_shared.postProcCB;
+    drawCall.constantBuffers[renderer::cb::POSTPROC] = owner.shared.postProcCB;
     // TEX_GBUFFER0
-    drawCall.textures[renderer::srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(g_shared.sceneRT);
+    drawCall.textures[renderer::srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(owner.shared.sceneRT);
     // 深度を読むフィルタ (被写界深度・フォグ) も «この絵» の深度で通せるようにする。
-    drawCall.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(g_shared.sceneRT);
+    drawCall.textures[renderer::srv::DEPTH] = resources.RenderTargets().GetDepthTexture(owner.shared.sceneRT);
 
     renderer.Submit(drawCall, resources);
     renderer.SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>{}, resources);
@@ -1660,67 +1748,34 @@ constexpr const char* kFiberShellShader = "Assets/Shaders/Fiber/FiberShell.hlsl"
 constexpr const char* kFiberFinShader   = "Assets/Shaders/Fiber/FiberFin.hlsl";
 constexpr const char* kFiberBladeShader = "Assets/Shaders/Fiber/FiberBlade.hlsl";
 
-/// @brief プレビュー形状 1 つぶんの Fin / Blade の GPU データ。形状メッシュはプロセス内キャッシュなので鍵は VB の世代。
-struct FiberPreviewGeometry {
-    bool finBuilt = false;
-    renderer::ResourceHandle<renderer::BufferTag> finVertices;
-    renderer::ResourceHandle<renderer::BufferTag> finIndices;
-    std::uint32_t finIndexCount = 0;
-    bool bladeBuilt = false;
-    float bladeDensity = 0.0f;
-    float bladeWidth = 0.0f;
-    renderer::ResourceHandle<renderer::StructuredBufferTag> blades;
-    std::uint32_t bladeCount = 0;
-};
-
-struct FiberPreviewShared {
-    PreviewResourceLifetime lifetime;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> materialCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> contactCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> appearanceCB;
-    std::vector<uint8_t> appearanceBytes;
-    std::string familyPath, familyWarning;
-    renderer::ResourceHandle<renderer::ShaderTag> familyPrimary;
-    std::array<renderer::ResourceHandle<renderer::ShaderTag>, 10> familyShaders{}, familyFinShaders{};
-    uint64_t familyVersion = UINT64_MAX;
-    bool familyValid = false, familyFinValid = false;
-    /// @note 局所 FlowField は 0 本。VS が未束縛の SRV を参照しないよう 1 要素の空バッファを差す。
-    renderer::ResourceHandle<renderer::StructuredBufferTag> emptyFlow;
-    std::map<std::array<std::uint32_t, 2>, FiberPreviewGeometry> geometry;
-    /// @note 全プレビューで 1 枠を共有する。別の .mat へ切り替わると読み直すが、実体は ResourceManager がパスでキャッシュしている。
-    scene::FiberMaskSlot mask;
-};
-
-FiberPreviewShared g_fiber;
-
 bool EnsureFiberShared(renderer::ResourceManager& resources)
 {
+    auto& owner = Owner(resources);
     // 別 Manager の同じ Reset 世代も別資源。旧ハンドルは Release せず捨てる。
     const auto lifetime = PreviewResourceLifetime::Read(resources);
-    if (g_fiber.lifetime != lifetime) {
-        g_fiber = FiberPreviewShared{};
-        g_fiber.lifetime = lifetime;
+    if (owner.fiber.lifetime != lifetime) {
+        owner.fiber = FiberPreviewShared{};
+        owner.fiber.lifetime = lifetime;
     }
-    if (!g_fiber.materialCB.IsValid()) {
-        g_fiber.materialCB = resources.Buffers().CreateConstant(sizeof(asset::FiberMaterialSettings));
+    if (!owner.fiber.materialCB.IsValid()) {
+        owner.fiber.materialCB = resources.Buffers().CreateConstant(sizeof(asset::FiberMaterialSettings));
     }
-    if (!g_fiber.frameCB.IsValid()) {
-        g_fiber.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberFrameCB));
+    if (!owner.fiber.frameCB.IsValid()) {
+        owner.fiber.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberFrameCB));
     }
-    if (!g_fiber.contactCB.IsValid()) {
-        g_fiber.contactCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberContactCB));
+    if (!owner.fiber.contactCB.IsValid()) {
+        owner.fiber.contactCB = resources.Buffers().CreateConstant(sizeof(renderer::FiberContactCB));
         const renderer::FiberContactCB none{};
-        if (g_fiber.contactCB.IsValid()) {
-            resources.Update(g_fiber.contactCB, &none, sizeof(none));
+        if (owner.fiber.contactCB.IsValid()) {
+            resources.Update(owner.fiber.contactCB, &none, sizeof(none));
         }
     }
-    if (!g_fiber.emptyFlow.IsValid()) {
+    if (!owner.fiber.emptyFlow.IsValid()) {
         const renderer::GpuFlowField none{};
-        g_fiber.emptyFlow = resources.Buffers().CreateGpuLocalStructured(&none, 1, sizeof(none));
+        owner.fiber.emptyFlow = resources.Buffers().CreateGpuLocalStructured(&none, 1, sizeof(none));
     }
-    return g_fiber.materialCB.IsValid() && g_fiber.frameCB.IsValid()
-        && g_fiber.contactCB.IsValid() && g_fiber.emptyFlow.IsValid();
+    return owner.fiber.materialCB.IsValid() && owner.fiber.frameCB.IsValid()
+        && owner.fiber.contactCB.IsValid() && owner.fiber.emptyFlow.IsValid();
 }
 
 /// @brief Fin は辺の板を CPU で組む。Blade は根元だけを作り、VS が SV_VertexID から葉を組み立てる。
@@ -1728,7 +1783,8 @@ bool EnsureFiberShared(renderer::ResourceManager& resources)
 FiberPreviewGeometry& FiberGeometryFor(renderer::ResourceManager& resources, const renderer::Mesh& mesh,
                                        bool needFins, bool needBlades, float bladeDensity, float bladeWidth)
 {
-    auto& geometry = g_fiber.geometry[{ mesh.vertexBuffer.id, mesh.vertexBuffer.gen }];
+    auto& owner = Owner(resources);
+    auto& geometry = owner.fiber.geometry[{ mesh.vertexBuffer.id, mesh.vertexBuffer.gen }];
     if (needFins && !geometry.finBuilt) {
         geometry.finBuilt = true;
         renderer::FiberFinMesh fins;
@@ -1766,21 +1822,22 @@ FiberPreviewGeometry& FiberGeometryFor(renderer::ResourceManager& resources, con
     return geometry;
 }
 
-void FiberPreviewWarning(const char* message)
+void FiberPreviewWarning(FiberPreviewShared& fiber, const char* message)
 {
-    if (g_fiber.familyWarning == message) {
+    if (fiber.familyWarning == message) {
         return;
     }
-    g_fiber.familyWarning = message;
+    fiber.familyWarning = message;
     FBZZ_LOG_WARN("Fiber material preview: %s; using the compatible built-in family", message);
 }
 
 bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuData& gpu, FiberMode mode,
     renderer::ResourceHandle<renderer::ShaderTag>& shader, renderer::ResourceHandle<renderer::ShaderTag>& finShader)
 {
+    auto& owner = Owner(resources);
     const auto* primary = resources.Get(gpu.shader);
     if (!primary || gpu.paramData.size() < primary->GetDescriptor().cbufferSize) {
-        FiberPreviewWarning("material data has not been rebuilt for the shader layout");
+        FiberPreviewWarning(owner.fiber, "material data has not been rebuilt for the shader layout");
         return false;
     }
     const auto capability = resources.Shaders().GetCapabilities(gpu.shader);
@@ -1794,25 +1851,25 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
                 || capability.preview == renderer::ShaderPreviewKind::FIBER_FIN
                 || capability.preview == renderer::ShaderPreviewKind::FIBER_BLADE);
         if (!legacy) {
-            FiberPreviewWarning("component mode does not match the declared project geometry");
+            FiberPreviewWarning(owner.fiber, "component mode does not match the declared project geometry");
         }
         return false;
     }
     const std::string path = asset::AssetDatabase::IsGuidRef(gpu.shaderPath)
         ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(gpu.shaderPath))
         : asset::AssetManager::ResolveAssetPath(gpu.shaderPath);
-    if (g_fiber.familyPath != path || g_fiber.familyPrimary != gpu.shader
-        || g_fiber.familyVersion != resources.Shaders().Version()) {
-        g_fiber.familyPath = path;
-        g_fiber.familyPrimary = gpu.shader;
-        g_fiber.familyShaders = {};
-        g_fiber.familyFinShaders = {};
-        g_fiber.familyValid = false;
-        g_fiber.familyFinValid = false;
-        g_fiber.familyWarning.clear();
+    if (owner.fiber.familyPath != path || owner.fiber.familyPrimary != gpu.shader
+        || owner.fiber.familyVersion != resources.Shaders().Version()) {
+        owner.fiber.familyPath = path;
+        owner.fiber.familyPrimary = gpu.shader;
+        owner.fiber.familyShaders = {};
+        owner.fiber.familyFinShaders = {};
+        owner.fiber.familyValid = false;
+        owner.fiber.familyFinValid = false;
+        owner.fiber.familyWarning.clear();
         if (!path.ends_with(".hlsl")) {
-            g_fiber.familyVersion = resources.Shaders().Version();
-            FiberPreviewWarning("project family requires a .hlsl primary shader");
+            owner.fiber.familyVersion = resources.Shaders().Version();
+            FiberPreviewWarning(owner.fiber, "project family requires a .hlsl primary shader");
             return false;
         }
         const std::string stem = path.substr(0, path.size() - 5);
@@ -1829,10 +1886,10 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
                     || !renderer::HaveMatchingFiberMaterialLayouts(reference->GetDescriptor(), native->GetDescriptor())) {
                     valid = false;
                 }
-                g_fiber.familyShaders[pass * 2 + skin] = handle;
+                owner.fiber.familyShaders[pass * 2 + skin] = handle;
             }
         }
-        g_fiber.familyValid = valid;
+        owner.fiber.familyValid = valid;
         std::error_code error;
         if (valid && capability.vertex == renderer::ShaderVertexContract::FIBER_SHELL
             && std::filesystem::is_regular_file(stem + "Fin.hlsl", error)) {
@@ -1846,31 +1903,32 @@ bool ResolveFiberPreviewFamily(renderer::ResourceManager& resources, const GpuDa
                         || !renderer::HaveMatchingFiberMaterialLayouts(reference->GetDescriptor(), native->GetDescriptor())) {
                         validFins = false;
                     }
-                    g_fiber.familyFinShaders[pass * 2 + skin] = handle;
+                    owner.fiber.familyFinShaders[pass * 2 + skin] = handle;
                 }
             }
-            g_fiber.familyFinValid = validFins;
+            owner.fiber.familyFinValid = validFins;
             if (!validFins) {
-                g_fiber.familyFinShaders = {};
+                owner.fiber.familyFinShaders = {};
             }
         }
-        g_fiber.familyVersion = resources.Shaders().Version();
+        owner.fiber.familyVersion = resources.Shaders().Version();
     }
-    if (!g_fiber.familyValid) {
-        FiberPreviewWarning("incomplete family, mismatched capability or material layout");
+    if (!owner.fiber.familyValid) {
+        FiberPreviewWarning(owner.fiber, "incomplete family, mismatched capability or material layout");
         return false;
     }
-    if (mode == FiberMode::Hybrid && !g_fiber.familyFinValid) {
-        FiberPreviewWarning("Hybrid requires a Shell primary and a complete matching StemFin static/skinned family");
+    if (mode == FiberMode::Hybrid && !owner.fiber.familyFinValid) {
+        FiberPreviewWarning(owner.fiber, "Hybrid requires a Shell primary and a complete matching StemFin static/skinned family");
         return false;
     }
-    shader = g_fiber.familyShaders[0];
-    finShader = mode == FiberMode::Hybrid ? g_fiber.familyFinShaders[0] : shader;
+    shader = owner.fiber.familyShaders[0];
+    finShader = mode == FiberMode::Hybrid ? owner.fiber.familyFinShaders[0] : shader;
     return shader.IsValid() && finShader.IsValid();
 }
 
 bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resources, const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.mesh || !desc.material || desc.mesh->isSkinned) {
         return false;
     }
@@ -1886,27 +1944,27 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
     asset::FiberMaterialSettings settings = asset::ResolveFiberMaterial(*desc.material);
     const auto mask = desc.material->textures.find(asset::FIBER_MASK_TEXTURE_KEY);
     const std::string maskPath = mask != desc.material->textures.end() ? mask->second : std::string{};
-    scene::ResolveFiberMaskTexture(settings, maskPath, resources, g_fiber.mask);
-    resources.Update(g_fiber.materialCB, &settings, sizeof(settings));
+    scene::ResolveFiberMaskTexture(settings, maskPath, resources, owner.fiber.mask);
+    resources.Update(owner.fiber.materialCB, &settings, sizeof(settings));
     renderer::ResourceHandle<renderer::ShaderTag> appearanceShader, appearanceFinShader;
     renderer::ResourceHandle<renderer::ConstantBufferTag> appearanceMaterial;
     if (desc.gpu && desc.gpu->shader.IsValid() && desc.gpu->paramData.size() >= sizeof(settings)) {
         if (ResolveFiberPreviewFamily(resources, *desc.gpu, desc.fiberMode, appearanceShader, appearanceFinShader)) {
             auto bytes = desc.gpu->paramData;
             std::memcpy(bytes.data(), &settings, sizeof(settings));
-            const auto* buffer = resources.Get(g_fiber.appearanceCB);
+            const auto* buffer = resources.Get(owner.fiber.appearanceCB);
             if (!buffer || buffer->GetSize() < bytes.size()) {
-                if (g_fiber.appearanceCB.IsValid()) {
-                    resources.Release(g_fiber.appearanceCB);
+                if (owner.fiber.appearanceCB.IsValid()) {
+                    resources.Release(owner.fiber.appearanceCB);
                 }
-                g_fiber.appearanceCB = resources.Buffers().CreateConstant(static_cast<uint32_t>(bytes.size()));
-                g_fiber.appearanceBytes.clear();
+                owner.fiber.appearanceCB = resources.Buffers().CreateConstant(static_cast<uint32_t>(bytes.size()));
+                owner.fiber.appearanceBytes.clear();
             }
-            if (g_fiber.appearanceBytes != bytes) {
-                resources.Update(g_fiber.appearanceCB, bytes.data(), static_cast<uint32_t>(bytes.size()));
-                g_fiber.appearanceBytes = std::move(bytes);
+            if (owner.fiber.appearanceBytes != bytes) {
+                resources.Update(owner.fiber.appearanceCB, bytes.data(), static_cast<uint32_t>(bytes.size()));
+                owner.fiber.appearanceBytes = std::move(bytes);
             }
-            appearanceMaterial = g_fiber.appearanceCB;
+            appearanceMaterial = owner.fiber.appearanceCB;
         }
     }
 
@@ -1937,7 +1995,7 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
     frame.m_pulseFrequency = wind > 0.0f ? 0.8f : 0.0f;
     frame.m_shellCount = static_cast<float>(std::clamp(desc.fiberShellCount, 1, 64));
     frame.m_hybrid = desc.fiberMode == FiberMode::Hybrid ? 1.0f : 0.0f;
-    resources.Update(g_fiber.frameCB, &frame, sizeof(frame));
+    resources.Update(owner.fiber.frameCB, &frame, sizeof(frame));
 
     const bool drawFins = desc.fiberMode == FiberMode::Fin || desc.fiberMode == FiberMode::Hybrid;
     const bool drawShells = desc.fiberMode == FiberMode::Shell || desc.fiberMode == FiberMode::Hybrid;
@@ -1946,17 +2004,17 @@ bool RenderFiber(renderer::IRenderer& renderer, renderer::ResourceManager& resou
         std::max(desc.fiberBladeDensity, 1.0f), std::max(desc.fiberBladeWidth, 0.001f));
 
     renderer::DrawCall call;
-    call.pipelineState = g_shared.solidPso;
-    call.constantBuffers[renderer::cb::CAMERA]  = g_shared.frameCB;
-    call.constantBuffers[renderer::cb::OBJECT]  = g_shared.objectCB;
-    call.constantBuffers[renderer::cb::MATERIAL]  = appearanceMaterial.IsValid() ? appearanceMaterial : g_fiber.materialCB;
-    call.constantBuffers[renderer::cb::LIGHT]  = g_shared.lightCB;
-    call.constantBuffers[renderer::cb::SHADOW]  = g_shared.shadowCB;
-    call.constantBuffers[renderer::cb::FIBER_FRAME]  = g_fiber.frameCB;
-    call.constantBuffers[renderer::cb::CLUSTER]  = g_shared.clusterCB;
-    call.constantBuffers[renderer::cb::FIBER_CONTACT] = g_fiber.contactCB;
-    call.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = g_shared.punctualShadowCB;
-    call.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER1)] = g_fiber.emptyFlow;
+    call.pipelineState = owner.shared.solidPso;
+    call.constantBuffers[renderer::cb::CAMERA]  = owner.shared.frameCB;
+    call.constantBuffers[renderer::cb::OBJECT]  = owner.shared.objectCB;
+    call.constantBuffers[renderer::cb::MATERIAL]  = appearanceMaterial.IsValid() ? appearanceMaterial : owner.fiber.materialCB;
+    call.constantBuffers[renderer::cb::LIGHT]  = owner.shared.lightCB;
+    call.constantBuffers[renderer::cb::SHADOW]  = owner.shared.shadowCB;
+    call.constantBuffers[renderer::cb::FIBER_FRAME]  = owner.fiber.frameCB;
+    call.constantBuffers[renderer::cb::CLUSTER]  = owner.shared.clusterCB;
+    call.constantBuffers[renderer::cb::FIBER_CONTACT] = owner.fiber.contactCB;
+    call.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = owner.shared.punctualShadowCB;
+    call.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER1)] = owner.fiber.emptyFlow;
     // t26 は Texture3D 宣言。2D の既定で埋まらないよう常に本物のアトラスを差す。
     call.textures[renderer::srv::VELOCITY_FIELD] = asset::VelocityFieldAtlas::Texture(resources);
 
@@ -2434,6 +2492,7 @@ void ResetGpuData(GpuData& gpu, renderer::ResourceManager* resources)
 
 bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources, const RenderDesc& desc)
 {
+    auto& owner = Owner(resources);
     if (!desc.target.IsValid()) {
         return false;
     }
@@ -2464,15 +2523,15 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     const bool useChannel = useMaterial && desc.channel != Channel::Shaded &&
                             desc.channel != Channel::Wireframe &&
                             ChannelSupported(desc.flavor, desc.channel);
-    if (useChannel && !g_shared.channelShader.IsValid()) {
-        g_shared.channelShader = resources.Shaders().Load(kChannelShader);
+    if (useChannel && !owner.shared.channelShader.IsValid()) {
+        owner.shared.channelShader = resources.Shaders().Load(kChannelShader);
     }
-    const bool channelReady = useChannel && g_shared.channelShader.IsValid();
+    const bool channelReady = useChannel && owner.shared.channelShader.IsValid();
 
     const bool wireframe = desc.channel == Channel::Wireframe &&
                            ChannelSupported(desc.flavor, Channel::Wireframe);
-    if (wireframe && !g_shared.wireframePso.IsValid()) {
-        g_shared.wireframePso = resources.Pipelines().Create({
+    if (wireframe && !owner.shared.wireframePso.IsValid()) {
+        owner.shared.wireframePso = resources.Pipelines().Create({
             renderer::RasterizerMode::WIREFRAME,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON });
@@ -2489,61 +2548,61 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     const renderer::PerFrameCB& frameData = frameState.frame;
 
     // b1: Flavor ごとに別の ObjectCB を差す
-    renderer::ResourceHandle<renderer::ConstantBufferTag> objectCBForDraw = g_shared.objectCB;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> objectCBForDraw = owner.shared.objectCB;
     if (desc.flavor == Flavor::Terrain && !channelReady) {
-        if (!g_shared.terrainCB.IsValid()) {
-            g_shared.terrainCB = resources.Buffers().CreateConstant(sizeof(renderer::TerrainObjectCB));
+        if (!owner.shared.terrainCB.IsValid()) {
+            owner.shared.terrainCB = resources.Buffers().CreateConstant(sizeof(renderer::TerrainObjectCB));
         }
-        if (!g_shared.terrainCB.IsValid()) {
+        if (!owner.shared.terrainCB.IsValid()) {
             return false;
         }
         renderer::TerrainObjectCB terrainData{};
         if (!BuildTerrainCB(resources, desc.material.get(), frameData.viewProjection, terrainData)) {
             return false;
         }
-        resources.Update(g_shared.terrainCB, &terrainData, sizeof(terrainData));
-        objectCBForDraw = g_shared.terrainCB;
+        resources.Update(owner.shared.terrainCB, &terrainData, sizeof(terrainData));
+        objectCBForDraw = owner.shared.terrainCB;
     } else if (desc.flavor == Flavor::Water && !channelReady) {
-        if (!g_shared.waterCB.IsValid()) {
-            g_shared.waterCB = resources.Buffers().CreateConstant(sizeof(renderer::WaterCB));
+        if (!owner.shared.waterCB.IsValid()) {
+            owner.shared.waterCB = resources.Buffers().CreateConstant(sizeof(renderer::WaterCB));
         }
-        if (!g_shared.waterCB.IsValid()) {
+        if (!owner.shared.waterCB.IsValid()) {
             return false;
         }
         const renderer::WaterCB waterData = BuildWaterCB(desc.material.get(), frameData.viewProjection, desc.time,
                                                renderer::GetWaterDetailNoise(resources));
-        resources.Update(g_shared.waterCB, &waterData, sizeof(waterData));
-        objectCBForDraw = g_shared.waterCB;
+        resources.Update(owner.shared.waterCB, &waterData, sizeof(waterData));
+        objectCBForDraw = owner.shared.waterCB;
     } else {
         UploadObjectCB(resources, desc.world);
     }
 
     if (desc.flavor == Flavor::Skinned) {
-        if (!g_shared.skinningCB.IsValid()) {
-            g_shared.skinningCB = resources.Buffers().CreateConstant(sizeof(SkinningCB));
+        if (!owner.shared.skinningCB.IsValid()) {
+            owner.shared.skinningCB = resources.Buffers().CreateConstant(sizeof(SkinningCB));
         }
-        if (!g_shared.skinningCB.IsValid()) {
+        if (!owner.shared.skinningCB.IsValid()) {
             return false;
         }
         SkinningCB skinningData{};
         for (auto& bone : skinningData.boneMatrices) {
             bone = math::Matrix4::Identity();
         }
-        resources.Update(g_shared.skinningCB, &skinningData, sizeof(skinningData));
+        resources.Update(owner.shared.skinningCB, &skinningData, sizeof(skinningData));
     }
 
     // b2: 材質 / チャンネル / 単色フォールバック
     renderer::ResourceHandle<renderer::ConstantBufferTag> materialCBForDraw;
     if (channelReady) {
-        if (!g_shared.channelCB.IsValid()) {
-            g_shared.channelCB = resources.Buffers().CreateConstant(sizeof(ChannelCB));
+        if (!owner.shared.channelCB.IsValid()) {
+            owner.shared.channelCB = resources.Buffers().CreateConstant(sizeof(ChannelCB));
         }
-        if (!g_shared.channelCB.IsValid()) {
+        if (!owner.shared.channelCB.IsValid()) {
             return false;
         }
         const ChannelCB channelData = BuildChannelCB(desc.material.get(), desc.gpu, desc.channel, desc.showParallax);
-        resources.Update(g_shared.channelCB, &channelData, sizeof(channelData));
-        materialCBForDraw = g_shared.channelCB;
+        resources.Update(owner.shared.channelCB, &channelData, sizeof(channelData));
+        materialCBForDraw = owner.shared.channelCB;
     } else if (useMaterial) {
         materialCBForDraw = desc.gpu->materialCB;
         if (!desc.showParallax && desc.gpu->parallaxDepthOffset != UINT32_MAX) {
@@ -2551,18 +2610,18 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
             auto bytes = desc.gpu->paramData;
             const float disabled = 0.0f;
             std::memcpy(bytes.data() + desc.gpu->parallaxDepthOffset, &disabled, sizeof(disabled));
-            const auto* buffer = resources.Get(g_shared.parallaxOffCB);
+            const auto* buffer = resources.Get(owner.shared.parallaxOffCB);
             if (!buffer || buffer->GetSize() < bytes.size()) {
                 if (buffer) {
-                    resources.Release(g_shared.parallaxOffCB);
+                    resources.Release(owner.shared.parallaxOffCB);
                 }
-                g_shared.parallaxOffCB = resources.Buffers().CreateConstant(static_cast<std::uint32_t>(bytes.size()));
+                owner.shared.parallaxOffCB = resources.Buffers().CreateConstant(static_cast<std::uint32_t>(bytes.size()));
             }
-            if (!g_shared.parallaxOffCB.IsValid()) {
+            if (!owner.shared.parallaxOffCB.IsValid()) {
                 return false;
             }
-            resources.Update(g_shared.parallaxOffCB, bytes.data(), bytes.size());
-            materialCBForDraw = g_shared.parallaxOffCB;
+            resources.Update(owner.shared.parallaxOffCB, bytes.data(), bytes.size());
+            materialCBForDraw = owner.shared.parallaxOffCB;
         }
     } else {
         FallbackMaterialCB fallbackData{};
@@ -2571,8 +2630,8 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                                 std::clamp(desc.fallbackColor.z, 0.0f, 1.0f),
                                 std::clamp(desc.fallbackColor.w, 0.0f, 1.0f) };
         fallbackData.textureMask = desc.fallbackTexture.IsValid() ? 1u : 0u;
-        resources.Update(g_shared.fallbackMaterialCB, &fallbackData, sizeof(fallbackData));
-        materialCBForDraw = g_shared.fallbackMaterialCB;
+        resources.Update(owner.shared.fallbackMaterialCB, &fallbackData, sizeof(fallbackData));
+        materialCBForDraw = owner.shared.fallbackMaterialCB;
     }
 
     UploadRig(resources, desc.rig, frameState);
@@ -2582,7 +2641,7 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
         if (!EnsureSceneRT(resources)) {
             return false;
         }
-        renderer.SetRenderTarget(g_shared.sceneRT, resources);
+        renderer.SetRenderTarget(owner.shared.sceneRT, resources);
         renderer.Clear({0.025f, 0.055f, 0.08f, 1.0f});
         renderer.ClearDepth();
         auto* floor = GridMesh(resources, 8);
@@ -2605,21 +2664,21 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     drawCall.indexBuffer  = mesh.indexBuffer;
     drawCall.indexCount   = mesh.indexCount;
     drawCall.vertexCount  = mesh.vertexCount;
-    drawCall.shader = channelReady ? g_shared.channelShader
+    drawCall.shader = channelReady ? owner.shared.channelShader
                     : useMaterial  ? desc.gpu->shader
-                                   : g_shared.fallbackShader;
-    drawCall.pipelineState = (wireframe && g_shared.wireframePso.IsValid())
-        ? g_shared.wireframePso : g_shared.solidPso;
-    drawCall.constantBuffers[renderer::cb::CAMERA]  = g_shared.frameCB;
-    drawCall.constantBuffers[renderer::cb::OBJECT]  = channelReady ? g_shared.objectCB : objectCBForDraw;
+                                   : owner.shared.fallbackShader;
+    drawCall.pipelineState = (wireframe && owner.shared.wireframePso.IsValid())
+        ? owner.shared.wireframePso : owner.shared.solidPso;
+    drawCall.constantBuffers[renderer::cb::CAMERA]  = owner.shared.frameCB;
+    drawCall.constantBuffers[renderer::cb::OBJECT]  = channelReady ? owner.shared.objectCB : objectCBForDraw;
     drawCall.constantBuffers[renderer::cb::MATERIAL]  = materialCBForDraw;
-    drawCall.constantBuffers[renderer::cb::LIGHT]  = g_shared.lightCB;
-    drawCall.constantBuffers[renderer::cb::SHADOW]  = g_shared.shadowCB;
-    drawCall.constantBuffers[renderer::cb::ADVANCED_GRAPHICS]  = g_shared.advancedCB;
-    drawCall.constantBuffers[renderer::cb::CLUSTER]  = g_shared.clusterCB;
-    drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = g_shared.punctualShadowCB;
+    drawCall.constantBuffers[renderer::cb::LIGHT]  = owner.shared.lightCB;
+    drawCall.constantBuffers[renderer::cb::SHADOW]  = owner.shared.shadowCB;
+    drawCall.constantBuffers[renderer::cb::ADVANCED_GRAPHICS]  = owner.shared.advancedCB;
+    drawCall.constantBuffers[renderer::cb::CLUSTER]  = owner.shared.clusterCB;
+    drawCall.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = owner.shared.punctualShadowCB;
     if (desc.flavor == Flavor::Skinned && !channelReady) {
-        drawCall.constantBuffers[renderer::cb::SKINNING] = g_shared.skinningCB;
+        drawCall.constantBuffers[renderer::cb::SKINNING] = owner.shared.skinningCB;
     }
 
     if (useMaterial) {
@@ -2633,14 +2692,14 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                 if (drawCall.textures[i].IsValid()) {
                     continue;
                 }
-                drawCall.textures[i] = DefaultTextureForSlot(desc.flavor, i);
+                drawCall.textures[i] = DefaultTextureForSlot(owner.shared, desc.flavor, i);
             }
         }
         // t4 は Water ではさざ波タイル。白や黒で埋めると勾配が一様な傾きへ復号され、
         // プレビューの水面だけ «斜めに倒れた鏡» になるため上書きする。
         if (desc.flavor == Flavor::Water && !channelReady) {
-            drawCall.textures[renderer::srv::WATER_SCENE_DEPTH] = resources.RenderTargets().GetDepthTexture(g_shared.sceneRT);
-            drawCall.textures[renderer::srv::WATER_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(g_shared.sceneRT);
+            drawCall.textures[renderer::srv::WATER_SCENE_DEPTH] = resources.RenderTargets().GetDepthTexture(owner.shared.sceneRT);
+            drawCall.textures[renderer::srv::WATER_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(owner.shared.sceneRT);
             const auto& detailNoise = renderer::GetWaterDetailNoise(resources);
             if (detailNoise.texture.IsValid()) {
                 drawCall.textures[renderer::srv::WATER_DETAIL_NOISE] = detailNoise.texture;

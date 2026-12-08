@@ -341,12 +341,26 @@ inline constexpr float kPreviewBackgrounds[][4] = {
 inline constexpr int kPreviewBackgroundCount =
     static_cast<int>(sizeof(kPreviewBackgrounds) / sizeof(kPreviewBackgrounds[0]));
 
-/// @note 共有状態 (実体は AnimationPreviewCore.cpp)
-extern PreviewState        g_state;
-extern PreviewGpu          g_gpu;
-extern PreviewMaterialCache g_materialCache;
-extern MaskPreviewState    g_maskPreview;
-extern MaskPreviewRequest  g_maskPreviewRequest;
+/// @brief Animation Preview のセッション状態を 1 か所に束ねた持ち主。
+/// @note EditorApp が 1 つ作り、EditorContext::animationPreview で各パネル・Operator・Inspector へ渡す。Editor が終了すれば状態も一緒に消えるので、プロセス全体の静的状態は持たない。
+/// @note 再生・カメラ・トグルは対象が変わっても保たれる。GPU ハンドルとアタッチ FBX は ShutdownAnimationPreview で初期化する。
+struct AnimationPreviewContext {
+    PreviewState         state;                ///< 再生・カメラ・対象・オーバーレイ用キャッシュ。
+    PreviewGpu           gpu;                  ///< 描画用のシェーダー・PSO・定数バッファ・レンダーターゲット。
+    PreviewMaterialCache materialCache;        ///< モデルの .mat から組んだ描画用マテリアル。
+    MaskPreviewState     maskPreview;          ///< Avatar Mask Preview の対象と選択。
+    MaskPreviewRequest   maskPreviewRequest;   ///< パネルの外から指定された .mask 表示の 1 ショット要求。
+
+    /// @note CollectPackageAnims の走査結果キャッシュ。モデルパスをキーに保ち、毎フレームのディレクトリ走査を避ける。
+    std::string              packageAnimsKey;  ///< packageAnims を集めたモデルパス。
+    std::vector<std::string> packageAnims;     ///< packageAnimsKey のパッケージ配下にある .anim。
+    std::vector<std::string> noPackageAnims;   ///< モデル未指定時に返す空の一覧。書き換えない。
+
+    /// @note Animation Mask Preview Panel が最後に開いた対象。Operator が応答に載せる。
+    std::string panelModelPath;                ///< パネルが見ているモデル。
+    std::string panelMaskPath;                 ///< パネルが見ている .mask。
+    std::string panelLastSelectedAsset;        ///< Operator が開く直前の選択アセット。
+};
 
 /// @note クリップ / ポーズ (AnimationPreviewCore.cpp)
 double ClipTicksPerSecond(const asset::AnimationClip& clip);
@@ -390,11 +404,11 @@ const asset::AnimationClip* ResolveClip(const asset::Model* model,
 bool        IsPreviewableGeometry(const asset::Model* model);
 bool        LoadsAsPreviewableGeometry(const std::string& path);
 std::string FindGeometryForAnim(const std::string& animPath);
-const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath);
-bool ResolvePathTarget(const std::string& path, PreviewTarget& out);
-void AdoptManualTarget(const PreviewTarget& target, bool attachModel);
-void SwapPreviewGeometry(const std::string& modelPath);
-bool AcceptPreviewAssetDrop();
+const std::vector<std::string>& CollectPackageAnims(AnimationPreviewContext& pv, const std::string& modelPath);
+bool ResolvePathTarget(AnimationPreviewContext& pv, const std::string& path, PreviewTarget& out);
+void AdoptManualTarget(AnimationPreviewContext& pv, const PreviewTarget& target, bool attachModel);
+void SwapPreviewGeometry(AnimationPreviewContext& pv, const std::string& modelPath);
+bool AcceptPreviewAssetDrop(AnimationPreviewContext& pv);
 void UpdatePreviewTarget(EditorContext& ctx);
 
 /// @note 描画 (AnimationPreviewCore.cpp)
@@ -406,7 +420,7 @@ struct PreviewBounds {
 };
 
 bool RenderPreviewFrame(EditorContext& ctx, float displayAspect);
-void AdvancePlayback();
+void AdvancePlayback(AnimationPreviewContext& pv);
 void ComputeModelBounds(const asset::Model& model, PreviewBounds& out);
 
 /// @note アバターマスクの編集は AnimationPreviewCore.cpp に実装する。
@@ -418,6 +432,6 @@ std::string MaskPreviewRevision(const asset::AvatarMaskAsset& mask);
 /// @note カメラ操作 (AnimationPreviewCore.cpp)
 /// @note 現在の yaw / pitch から、画面右方向と上方向のワールドベクトルを求める。
 /// @note パン操作・コーナーの軸ギズモ・ライト回転が同じ基底を見るための唯一の実装。
-void PreviewCameraBasis(math::Vector3& outRight, math::Vector3& outUp, math::Vector3& outForward);
+void PreviewCameraBasis(AnimationPreviewContext& pv, math::Vector3& outRight, math::Vector3& outUp, math::Vector3& outForward);
 
 }

@@ -40,15 +40,15 @@ std::string PreviewPath(EditorContext& ctx, const std::string& input)
     }
     return util::path_util::ToUtf8(absolute);
 }
-const asset::AnimationClip* CurrentClip(const asset::Model*& model)
+const asset::AnimationClip* CurrentClip(AnimationPreviewContext& pv, const asset::Model*& model)
 {
-    model = g_state.target.modelPath.empty() ? nullptr : asset::AssetManager::LoadAndGet<asset::Model>(g_state.target.modelPath);
-    return ResolveClip(model, g_state.target.clipName, g_state.target.animAssetPath);
+    model = pv.state.target.modelPath.empty() ? nullptr : asset::AssetManager::LoadAndGet<asset::Model>(pv.state.target.modelPath);
+    return ResolveClip(model, pv.state.target.clipName, pv.state.target.animAssetPath);
 }
-OpData State()
+OpData State(AnimationPreviewContext& pv)
 {
     OpData data = OpData::MakeObject();
-    const auto& target = g_state.target;
+    const auto& target = pv.state.target;
     data.Set("mode", OpData(target.mode == PreviewTarget::Mode::None ? "none" : target.mode == PreviewTarget::Mode::Clip ? "clip" : "transition"));
     data.Set("model", OpData(target.modelPath));
     data.Set("clip", OpData(target.clipName));
@@ -58,15 +58,15 @@ OpData State()
     data.Set("toAnimation", OpData(target.toAnimAssetPath));
     data.Set("blendSeconds", OpData(target.blendSeconds));
     data.Set("transitionStart", OpData(target.transitionStartSeconds));
-    data.Set("time", OpData(g_state.time));
-    data.Set("duration", OpData(g_state.timelineLength));
-    data.Set("playing", OpData(g_state.playing));
-    data.Set("speed", OpData(g_state.speed));
-    data.Set("loop", OpData(g_state.loop));
-    data.Set("selectedBone", OpData(g_state.selectedBoneNode));
-    data.Set("cameraYaw", OpData(g_state.yaw));
-    data.Set("cameraPitch", OpData(g_state.pitch));
-    data.Set("cameraDistance", OpData(g_state.distance));
+    data.Set("time", OpData(pv.state.time));
+    data.Set("duration", OpData(pv.state.timelineLength));
+    data.Set("playing", OpData(pv.state.playing));
+    data.Set("speed", OpData(pv.state.speed));
+    data.Set("loop", OpData(pv.state.loop));
+    data.Set("selectedBone", OpData(pv.state.selectedBoneNode));
+    data.Set("cameraYaw", OpData(pv.state.yaw));
+    data.Set("cameraPitch", OpData(pv.state.pitch));
+    data.Set("cameraDistance", OpData(pv.state.distance));
     return data;
 }
 bool SelectClip(PreviewTarget& target, const std::string& name)
@@ -131,6 +131,7 @@ void CompleteAnimationPreviewRequests(EditorContext& ctx)
 }
 void ProcessAnimationPreviewRequests(EditorContext& ctx)
 {
+    auto& pv = *ctx.animationPreview;
     const auto jobs = activePreviewJobs.lock();
     if (!jobs) {
         return;
@@ -143,19 +144,19 @@ void ProcessAnimationPreviewRequests(EditorContext& ctx)
             FinishJob(job, OpResult::Err("PROJECT_CHANGED", "要求後にプロジェクトが変わりました。"));
             continue;
         }
-        if (g_state.target.mode == PreviewTarget::Mode::None) {
+        if (pv.state.target.mode == PreviewTarget::Mode::None) {
             FinishJob(job, OpResult::Err("NO_PREVIEW_TARGET", "プレビュー対象がありません。"));
             continue;
         }
-        g_state.lastRenderFrame = -1;
+        pv.state.lastRenderFrame = -1;
         if (!RenderPreviewFrame(ctx, 1.0f)) {
             FinishJob(job, OpResult::Err("PREVIEW_RENDER_FAILED", "プレビューを描画できません。"));
             continue;
         }
-        job.result = State();
+        job.result = State(pv);
         job.result.Set("job", OpData(job.id));
         job.result.Set("state", OpData("reading"));
-        job.target = g_gpu.renderTarget;
+        job.target = pv.gpu.renderTarget;
         job.rendered = true;
         break;
     }
@@ -233,6 +234,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
         }
         op.exec = [name, jobs](OpContext& context, const OpArgs& args) {
             auto& ctx = context.ctx;
+            auto& pv = *ctx.animationPreview;
             if (name == "status") {
                 for (const auto& job : jobs->jobs) if (job.id == args.GetInt("job")) return OpResult::Data(job.result);
                 return OpResult::Err("PREVIEW_JOB_NOT_FOUND", "そのキャプチャジョブはありません。");
@@ -240,7 +242,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
             if (name == "open") {
                 const std::string path = PreviewPath(ctx, args.GetString("path"));
                 PreviewTarget target;
-                if (path.empty() || !ResolvePathTarget(path, target)) {
+                if (path.empty() || !ResolvePathTarget(pv, path, target)) {
                     return OpResult::Err("BAD_PATH", "プレビュー可能なモデルまたは.animを指定してください。");
                 }
                 if (args.Has("model")) {
@@ -262,7 +264,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 if (args.Has("toPath")) {
                     PreviewTarget to;
                     const std::string toPath = PreviewPath(ctx, args.GetString("toPath"));
-                    if (toPath.empty() || !ResolvePathTarget(toPath, to) || !SelectClip(to, args.GetString("toClip"))) {
+                    if (toPath.empty() || !ResolvePathTarget(pv, toPath, to) || !SelectClip(to, args.GetString("toClip"))) {
                         return OpResult::Err("BAD_CLIP", "遷移先を読み取れません。");
                     }
                     const auto* toModel = to.modelPath.empty() ? nullptr : asset::AssetManager::LoadAndGet<asset::Model>(to.modelPath);
@@ -277,75 +279,75 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                     target.transitionStartSeconds = args.GetFloat("transitionStart", duration * 0.5f);
                     duration = std::max(duration, target.transitionStartSeconds + target.blendSeconds + 0.5f);
                 }
-                AdoptManualTarget(target, !target.modelPath.empty());
-                g_state.timelineLength = duration;
-                g_state.debugPoseValid = false;
-                g_state.jointPositions.clear();
-                g_state.selectedBoneNode = -1;
-            } else if (name != "inspect" && g_state.target.mode == PreviewTarget::Mode::None) {
+                AdoptManualTarget(pv, target, !target.modelPath.empty());
+                pv.state.timelineLength = duration;
+                pv.state.debugPoseValid = false;
+                pv.state.jointPositions.clear();
+                pv.state.selectedBoneNode = -1;
+            } else if (name != "inspect" && pv.state.target.mode == PreviewTarget::Mode::None) {
                 return OpResult::Err("NO_PREVIEW_TARGET", "プレビュー対象がありません。");
             }
             if (name == "control") {
                 const std::string action = args.GetString("action");
-                if (args.Has("time") && args.GetFloat("time") > g_state.timelineLength) {
+                if (args.Has("time") && args.GetFloat("time") > pv.state.timelineLength) {
                     return OpResult::Err("BAD_ARG", "timeがクリップ終端を超えています。");
                 }
-                const int bone = args.GetInt("bone", g_state.selectedBoneNode);
+                const int bone = args.GetInt("bone", pv.state.selectedBoneNode);
                 const asset::Model* model = nullptr;
-                static_cast<void>(CurrentClip(model));
+                static_cast<void>(CurrentClip(pv, model));
                 if (args.Has("bone") && (bone < -1 || !model || !model->skeleton || bone >= static_cast<int>(model->skeleton->nodes.size()))) {
                     return OpResult::Err("BAD_ARG", "boneが範囲外です。");
                 }
-                if (action == "focus_bone" && (bone < 0 || bone >= static_cast<int>(g_state.jointPositions.size()))) {
+                if (action == "focus_bone" && (bone < 0 || bone >= static_cast<int>(pv.state.jointPositions.size()))) {
                     return OpResult::Err("PREVIEW_NOT_READY", "ボーン位置を取得するため先にcaptureしてください。");
                 }
                 if (args.Has("time")) {
-                    g_state.time = args.GetFloat("time");
+                    pv.state.time = args.GetFloat("time");
                 }
                 if (args.Has("speed")) {
-                    g_state.speed = args.GetFloat("speed");
+                    pv.state.speed = args.GetFloat("speed");
                 }
                 if (args.Has("loop")) {
-                    g_state.loop = args.GetBool("loop");
+                    pv.state.loop = args.GetBool("loop");
                 }
                 if (args.Has("cameraYaw")) {
-                    g_state.yaw = args.GetFloat("cameraYaw");
+                    pv.state.yaw = args.GetFloat("cameraYaw");
                 }
                 if (args.Has("cameraPitch")) {
-                    g_state.pitch = args.GetFloat("cameraPitch");
+                    pv.state.pitch = args.GetFloat("cameraPitch");
                 }
                 if (args.Has("cameraDistance")) {
-                    g_state.distance = std::max(0.01f, args.GetFloat("cameraDistance"));
-                    g_state.needsFraming = false;
+                    pv.state.distance = std::max(0.01f, args.GetFloat("cameraDistance"));
+                    pv.state.needsFraming = false;
                 }
                 if (args.Has("bone")) {
-                    g_state.selectedBoneNode = bone;
+                    pv.state.selectedBoneNode = bone;
                 }
                 if (action == "play") {
-                    g_state.playing = true;
+                    pv.state.playing = true;
                 } else if (action == "pause") {
-                    g_state.playing = false;
+                    pv.state.playing = false;
                 } else if (action == "stop") {
-                    g_state.playing = false;
-                    g_state.time = 0;
+                    pv.state.playing = false;
+                    pv.state.time = 0;
                 } else if (action == "seek") {
-                    g_state.playing = false;
+                    pv.state.playing = false;
                 } else if (action == "step") {
-                    g_state.playing = false;
-                    g_state.time = std::clamp(g_state.time + args.GetFloat("step", 1.0f / 30.0f), 0.0f, g_state.timelineLength);
+                    pv.state.playing = false;
+                    pv.state.time = std::clamp(pv.state.time + args.GetFloat("step", 1.0f / 30.0f), 0.0f, pv.state.timelineLength);
                 } else if (action == "reset_camera") {
-                    g_state.needsFraming = true;
-                    g_state.yaw = 2.55f;
-                    g_state.pitch = 0.30f;
+                    pv.state.needsFraming = true;
+                    pv.state.yaw = 2.55f;
+                    pv.state.pitch = 0.30f;
                 } else if (action == "focus_bone") {
-                    g_state.pendingFocus = g_state.jointPositions[static_cast<std::size_t>(bone)];
-                    g_state.hasPendingFocus = true;
-                    g_state.pendingDistance = std::max(0.1f, g_state.boundsRadius * 0.5f);
+                    pv.state.pendingFocus = pv.state.jointPositions[static_cast<std::size_t>(bone)];
+                    pv.state.hasPendingFocus = true;
+                    pv.state.pendingDistance = std::max(0.1f, pv.state.boundsRadius * 0.5f);
                 }
-                g_state.lastRenderFrame = -1;
+                pv.state.lastRenderFrame = -1;
             } else if (name == "analyze") {
                 const asset::Model* model = nullptr;
-                const auto* clip = CurrentClip(model);
+                const auto* clip = CurrentClip(pv, model);
                 if (!model || !model->skeleton || !clip) {
                     return OpResult::Err("NO_SKELETAL_CLIP", "スケルトンとクリップが必要です。");
                 }
@@ -353,7 +355,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 tracks.Update(*model->skeleton, clip, 0);
                 RootMotionAnalysis analysis;
                 AnalyzeRootMotion(*model->skeleton, *clip, tracks, analysis);
-                OpData data = State();
+                OpData data = State(pv);
                 OpData metrics = OpData::MakeObject();
                 metrics.Set("valid", OpData(analysis.valid));
                 metrics.Set("duration", OpData(analysis.duration));
@@ -390,7 +392,7 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 jobs->jobs.push_back(std::move(job));
                 return OpResult::Data(std::move(result));
             }
-            return OpResult::Data(State());
+            return OpResult::Data(State(pv));
         }; registry.Register(std::move(op));
     }
 }

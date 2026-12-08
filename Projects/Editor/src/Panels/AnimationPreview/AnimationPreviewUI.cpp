@@ -44,12 +44,12 @@ constexpr ImU32 kGhostPast     = IM_COL32( 96, 160, 255, 110);
 constexpr ImU32 kGhostFuture   = IM_COL32(255, 168,  92, 110);
 
 /// @note 現在プレビューしているクリップ。オーバーレイ・タイムライン・情報表示が共通で使う。
-const asset::AnimationClip* CurrentClip(const asset::Model* model)
+const asset::AnimationClip* CurrentClip(AnimationPreviewContext& pv, const asset::Model* model)
 {
     if (!model) {
         return nullptr;
     }
-    return ResolveClip(model, g_state.target.clipName, g_state.target.animAssetPath);
+    return ResolveClip(model, pv.state.target.clipName, pv.state.target.animAssetPath);
 }
 
 /// @name 小物ウィジェット
@@ -117,30 +117,30 @@ void InfoChip(const char* text, ImU32 textColor, ImU32 background)
 
 /// @name 再生操作
 
-void SeekPreview(float seconds)
+void SeekPreview(AnimationPreviewContext& pv, float seconds)
 {
-    g_state.time = std::clamp(seconds, 0.0f, g_state.timelineLength);
-    g_state.playing = false;
+    pv.state.time = std::clamp(seconds, 0.0f, pv.state.timelineLength);
+    pv.state.playing = false;
 }
 
 /// @note フレーム単位で進める。クリップの frameRate を «見たまま» の刻みとして使う。
-void StepPreviewFrames(int frames, const asset::AnimationClip* clip)
+void StepPreviewFrames(AnimationPreviewContext& pv, int frames, const asset::AnimationClip* clip)
 {
     const float fps = ClipFrameRate(clip);
     const float step = static_cast<float>(frames) / (std::max)(fps, 1.0f);
-    float next = g_state.time + step;
-    if (g_state.loop && g_state.timelineLength > 0.0001f) {
-        next = WrapTime(next, g_state.timelineLength);
-        g_state.time = next;
-        g_state.playing = false;
+    float next = pv.state.time + step;
+    if (pv.state.loop && pv.state.timelineLength > 0.0001f) {
+        next = WrapTime(next, pv.state.timelineLength);
+        pv.state.time = next;
+        pv.state.playing = false;
         return;
     }
-    SeekPreview(next);
+    SeekPreview(pv, next);
 }
 
 /// @note プレビューにマウス / フォーカスがある間だけ効くキー操作。
 /// @note Space / Home / End / L と «修飾なしの矢印» は EditorApp_MenuBar のどのホットキーにも割り当てが無い (矢印は Alt 付きだけが Selection History に取られている)。F は Scene Viewport スコープなので、ここで拾ってもシーンのフレーミングとは衝突しない。
-void HandlePreviewHotkeys(bool interactive, const asset::AnimationClip* clip)
+void HandlePreviewHotkeys(AnimationPreviewContext& pv, bool interactive, const asset::AnimationClip* clip)
 {
     if (!interactive) {
         return;
@@ -151,50 +151,50 @@ void HandlePreviewHotkeys(bool interactive, const asset::AnimationClip* clip)
     }
 
     if (ImGui::IsKeyPressed(ImGuiKey_Space, false)) {
-        g_state.playing = !g_state.playing;
+        pv.state.playing = !pv.state.playing;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_L, false)) {
-        g_state.loop = !g_state.loop;
+        pv.state.loop = !pv.state.loop;
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Home, false)) {
-        SeekPreview(0.0f);
+        SeekPreview(pv, 0.0f);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_End, false)) {
-        SeekPreview(g_state.timelineLength);
+        SeekPreview(pv, pv.state.timelineLength);
     }
 
     const int stride = io.KeyShift ? 10 : 1;
     if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) {
-        StepPreviewFrames(-stride, clip);
+        StepPreviewFrames(pv, -stride, clip);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) {
-        StepPreviewFrames(stride, clip);
+        StepPreviewFrames(pv, stride, clip);
     }
 
     if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
         // 選択ボーンがあればそこへ寄る。無ければモデル全体を framing し直す。
-        if (g_state.selectedBoneNode >= 0 &&
-            g_state.selectedBoneNode < static_cast<int>(g_state.jointPositions.size())) {
-            g_state.pendingFocus =
-                g_state.jointPositions[static_cast<size_t>(g_state.selectedBoneNode)];
-            g_state.pendingDistance = (std::max)(g_state.boundsRadius * 0.8f, 0.05f);
-            g_state.hasPendingFocus = true;
+        if (pv.state.selectedBoneNode >= 0 &&
+            pv.state.selectedBoneNode < static_cast<int>(pv.state.jointPositions.size())) {
+            pv.state.pendingFocus =
+                pv.state.jointPositions[static_cast<size_t>(pv.state.selectedBoneNode)];
+            pv.state.pendingDistance = (std::max)(pv.state.boundsRadius * 0.8f, 0.05f);
+            pv.state.hasPendingFocus = true;
         } else {
-            g_state.needsFraming = true;
+            pv.state.needsFraming = true;
         }
     }
 }
 
 /// @note 自作タイムライン。ImGui の SliderFloat では «イベント位置を押す» ことも
 /// @note «遷移のどこを見ているか» を色で示すこともできないため、描画から起こす。
-void DrawPreviewTimeline(const asset::AnimationClip* clip, float width)
+void DrawPreviewTimeline(AnimationPreviewContext& pv, const asset::AnimationClip* clip, float width)
 {
     const float height = ImGui::GetFrameHeight();
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##PreviewTimeline", ImVec2(width, height));
     const bool hovered = ImGui::IsItemHovered();
     const bool active = ImGui::IsItemActive();
-    const float length = (std::max)(g_state.timelineLength, 0.0001f);
+    const float length = (std::max)(pv.state.timelineLength, 0.0001f);
     const float rounding = height * 0.5f;
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -204,13 +204,13 @@ void DrawPreviewTimeline(const asset::AnimationClip* clip, float width)
     const auto timeToX = [&](float t) {
         return origin.x + std::clamp(t / length, 0.0f, 1.0f) * width;
     };
-    const float playhead = WrapTime(g_state.time, length);
+    const float playhead = WrapTime(pv.state.time, length);
 
-    if (g_state.target.mode == PreviewTarget::Mode::Transition) {
+    if (pv.state.target.mode == PreviewTarget::Mode::Transition) {
         // 遷移元 / ブレンド / 遷移先 を帯で描き分ける。ブレンド区間だけ
         // 左から右へ色を渡して、どちら向きに重みが移るかを線で読ませる。
-        const float blendStart = g_state.target.transitionStartSeconds;
-        const float blendEnd = blendStart + g_state.target.blendSeconds;
+        const float blendStart = pv.state.target.transitionStartSeconds;
+        const float blendEnd = blendStart + pv.state.target.blendSeconds;
         const float x0 = timeToX(blendStart);
         const float x1 = timeToX(blendEnd);
         dl->AddRectFilled(origin, ImVec2(x0, maxCorner.y),
@@ -268,7 +268,7 @@ void DrawPreviewTimeline(const asset::AnimationClip* clip, float width)
     dl->AddLine(ImVec2(headX, origin.y + 1.0f), ImVec2(headX, maxCorner.y - 1.0f),
                 IM_COL32(245, 248, 252, 230), 1.6f);
     dl->AddCircleFilled(ImVec2(headX, origin.y + height * 0.5f),
-                        g_state.scrubbing ? 6.0f : 4.5f, IM_COL32(245, 248, 252, 255));
+                        pv.state.scrubbing ? 6.0f : 4.5f, IM_COL32(245, 248, 252, 255));
     dl->AddRect(origin, maxCorner, kPanelBorder, rounding);
 
     if (hoveredEvent >= 0 && clip) {
@@ -277,28 +277,28 @@ void DrawPreviewTimeline(const asset::AnimationClip* clip, float width)
                           event.name.c_str(), static_cast<float>(event.time),
                           static_cast<int>(std::lround(event.time * fps)));
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            SeekPreview(static_cast<float>(event.time));
+            SeekPreview(pv, static_cast<float>(event.time));
         }
     } else if (active) {
-        SeekPreview((ImGui::GetIO().MousePos.x - origin.x) / width * length);
+        SeekPreview(pv, (ImGui::GetIO().MousePos.x - origin.x) / width * length);
     } else if (hovered) {
         const float t = std::clamp((ImGui::GetIO().MousePos.x - origin.x) / width, 0.0f, 1.0f);
         ImGui::SetTooltip("%.3f s  (frame %d)\nDrag to scrub",
                           t * length, static_cast<int>(std::lround(t * length * fps)));
     }
-    g_state.scrubbing = active;
+    pv.state.scrubbing = active;
 }
 
 /// @name ポップアップ (表示 / ビュー設定)
 
 /// @note ラベル間引きとオニオンスキン間隔。使う頻度が低いのでツールバーからは隠す。
 /// @note Names / Ghost を点けた «ときだけ» 行を生やすと、トグルを押すたびビューポートの高さが跳ねるため常時ポップアップへ隔離する。
-void DrawDisplayPopup()
+void DrawDisplayPopup(AnimationPreviewContext& pv)
 {
     ImGui::TextDisabled("Bone labels");
     ImGui::SetNextItemWidth(190.0f);
     const char* kLabelModes[] = { "Selected / Hovered", "Animated bones", "All" };
-    ImGui::Combo("##LabelMode", &g_state.labelMode, kLabelModes, 3);
+    ImGui::Combo("##LabelMode", &pv.state.labelMode, kLabelModes, 3);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "How many bone name labels to show at once.\n"
@@ -307,16 +307,16 @@ void DrawDisplayPopup()
     ImGui::Spacing();
     ImGui::TextDisabled("Onion skin offset");
     ImGui::SetNextItemWidth(190.0f);
-    ImGui::SliderFloat("##GhostOffset", &g_state.ghostOffsetSeconds, 0.0f, 0.5f,
-                       g_state.ghostOffsetSeconds <= 0.0001f ? "Auto" : "%.3f s");
+    ImGui::SliderFloat("##GhostOffset", &pv.state.ghostOffsetSeconds, 0.0f, 0.5f,
+                       pv.state.ghostOffsetSeconds <= 0.0001f ? "Auto" : "%.3f s");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Onion skin offset (seconds before / after current time).\n0 = automatic (timeline / 14).");
 }
 
-void DrawViewPopup()
+void DrawViewPopup(AnimationPreviewContext& pv)
 {
-    auto& view = g_state.view;
+    auto& view = pv.state.view;
     ImGui::TextDisabled("Scene");
     ImGui::Checkbox("Floor grid", &view.showGrid);
     ImGui::Checkbox("Ground ring", &view.showGroundRing);
@@ -359,9 +359,9 @@ void DrawViewPopup()
             ImGui::SameLine();
         }
         if (ImGui::Button(kPresets[i].label, ImVec2(presetWidth, 0.0f))) {
-            g_state.yaw = kPresets[i].yaw;
-            g_state.pitch = kPresets[i].pitch;
-            g_state.needsFraming = true;
+            pv.state.yaw = kPresets[i].yaw;
+            pv.state.pitch = kPresets[i].pitch;
+            pv.state.needsFraming = true;
         }
     }
 }
@@ -379,10 +379,10 @@ struct OverlayContext {
 
 /// @note ビューポートの右下に置く XYZ トライアド。カメラの yaw / pitch だけから
 /// @note 向きを起こすので、射影 (FOV・距離) が変わっても «向きだけ» を正確に示す。
-void DrawAxisGizmo(const OverlayContext& ctx)
+void DrawAxisGizmo(AnimationPreviewContext& pv, const OverlayContext& ctx)
 {
     math::Vector3 right, up, forward;
-    PreviewCameraBasis(right, up, forward);
+    PreviewCameraBasis(pv, right, up, forward);
 
     const float radius = 22.0f;
     const ImVec2 center(ctx.maxCorner.x - radius - 14.0f, ctx.maxCorner.y - radius - 14.0f);
@@ -411,32 +411,32 @@ void DrawAxisGizmo(const OverlayContext& ctx)
 
 /// @note 左上の情報パネル。生テキストを影付きで置くより、半透明の板に載せたほうが
 /// @note 背景の明暗に関係なく読める。
-void DrawInfoOverlay(const OverlayContext& ctx, const asset::AnimationClip* clip)
+void DrawInfoOverlay(AnimationPreviewContext& pv, const OverlayContext& ctx, const asset::AnimationClip* clip)
 {
     char lines[6][128]{};
     ImU32 colors[6]{};
     int count = 0;
 
     const float fps = ClipFrameRate(clip);
-    const float wrapped = WrapTime(g_state.time, g_state.timelineLength);
+    const float wrapped = WrapTime(pv.state.time, pv.state.timelineLength);
     std::snprintf(lines[count], sizeof(lines[0]), "Clip   %s",
                   clip ? clip->name.c_str() : "<none>");
     colors[count++] = kTextBright;
     std::snprintf(lines[count], sizeof(lines[0]),
                   "Time   %.3f / %.3f s  (Frame %d @ %.0f fps)",
-                  wrapped, g_state.timelineLength,
+                  wrapped, pv.state.timelineLength,
                   static_cast<int>(wrapped * fps), fps);
     colors[count++] = kTextBright;
     std::snprintf(lines[count], sizeof(lines[0]), "Bones  %d  |  Animated %d (%.0f%%)",
-                  g_state.boneNodeCount, g_state.animatedNodeCount,
-                  g_state.boneNodeCount > 0
-                      ? 100.0f * static_cast<float>(g_state.animatedNodeCount) /
-                            static_cast<float>(g_state.boneNodeCount)
+                  pv.state.boneNodeCount, pv.state.animatedNodeCount,
+                  pv.state.boneNodeCount > 0
+                      ? 100.0f * static_cast<float>(pv.state.animatedNodeCount) /
+                            static_cast<float>(pv.state.boneNodeCount)
                       : 0.0f);
     colors[count++] = kTextBright;
-    if (g_state.target.mode == PreviewTarget::Mode::Transition) {
+    if (pv.state.target.mode == PreviewTarget::Mode::Transition) {
         std::snprintf(lines[count], sizeof(lines[0]), "Blend  %.1f%%",
-                      g_state.currentBlendWeight * 100.0f);
+                      pv.state.currentBlendWeight * 100.0f);
         colors[count++] = IM_COL32(140, 255, 190, 235);
     }
     if (clip) {
@@ -475,11 +475,11 @@ struct JointScreen {
 
 /// @note ビューポート上のスケルトン / 軌跡 / 残像 / 情報を重ねる。
 /// @return ボーンをクリックで «選択した» か (Mask Preview の部位選択と競合させないため)
-bool DrawSkeletonOverlay(const OverlayContext& ctx,
+bool DrawSkeletonOverlay(AnimationPreviewContext& pv, const OverlayContext& ctx,
                          const asset::Model& model,
                          const asset::AnimationClip* clip)
 {
-    if (!g_state.debugPoseValid || !model.skeleton) {
+    if (!pv.state.debugPoseValid || !model.skeleton) {
         return false;
     }
     const asset::Skeleton& skeleton = *model.skeleton;
@@ -487,7 +487,7 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
     dl->PushClipRect(ctx.origin, ctx.maxCorner, true);
 
     const auto project = [&](const math::Vector3& world, ImVec2& out) -> bool {
-        const math::Vector4 clipPos = g_state.debugViewProjection *
+        const math::Vector4 clipPos = pv.state.debugViewProjection *
             math::Vector4{ world.x, world.y, world.z, 1.0f };
         if (clipPos.w <= 0.0001f) {
             return false;
@@ -498,15 +498,15 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
     };
 
     // 軌跡: クリップ全長の代表ボーン移動をグラデーション付きポリラインで描く。
-    if (g_state.showTrail && g_state.trailPoints.size() >= 2) {
+    if (pv.state.showTrail && pv.state.trailPoints.size() >= 2) {
         ImVec2 previousPoint{};
-        bool previousValid = project(g_state.trailPoints[0], previousPoint);
-        for (size_t i = 1; i < g_state.trailPoints.size(); ++i) {
+        bool previousValid = project(pv.state.trailPoints[0], previousPoint);
+        for (size_t i = 1; i < pv.state.trailPoints.size(); ++i) {
             ImVec2 point;
-            const bool valid = project(g_state.trailPoints[i], point);
+            const bool valid = project(pv.state.trailPoints[i], point);
             if (previousValid && valid) {
                 const float progress = static_cast<float>(i) /
-                    static_cast<float>(g_state.trailPoints.size() - 1);
+                    static_cast<float>(pv.state.trailPoints.size() - 1);
                 dl->AddLine(previousPoint, point,
                             IM_COL32(255, 176, 84, 60 + static_cast<int>(150.0f * progress)),
                             2.0f);
@@ -516,11 +516,11 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
         }
         const float clipLength = ClipDurationSeconds(clip, 1.0f);
         const float normalized =
-            std::clamp(WrapTime(g_state.time, clipLength) / clipLength, 0.0f, 1.0f);
+            std::clamp(WrapTime(pv.state.time, clipLength) / clipLength, 0.0f, 1.0f);
         const size_t markerIndex = static_cast<size_t>(std::lround(
-            normalized * static_cast<float>(g_state.trailPoints.size() - 1)));
+            normalized * static_cast<float>(pv.state.trailPoints.size() - 1)));
         ImVec2 marker;
-        if (project(g_state.trailPoints[markerIndex], marker)) {
+        if (project(pv.state.trailPoints[markerIndex], marker)) {
             dl->AddCircleFilled(marker, 4.0f, IM_COL32(255, 200, 110, 255));
         }
     }
@@ -543,28 +543,28 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
             }
         }
     };
-    if (g_state.showGhost) {
-        drawSkeletonPose(g_state.ghostPrevPositions, kGhostPast, 1.5f);
-        drawSkeletonPose(g_state.ghostNextPositions, kGhostFuture, 1.5f);
+    if (pv.state.showGhost) {
+        drawSkeletonPose(pv.state.ghostPrevPositions, kGhostPast, 1.5f);
+        drawSkeletonPose(pv.state.ghostNextPositions, kGhostFuture, 1.5f);
     }
 
     bool boneClicked = false;
     // ボーン本体: トラック有無で色分けし、ホバーで名前、クリックで詳細を選択する。
     // Curves モードもボーンクリックが必要なので、当たり判定・選択を有効化する。
-    if (g_state.showBones || g_state.showBoneNames || g_state.showCurves ||
-        g_state.selectedBoneNode >= 0) {
+    if (pv.state.showBones || pv.state.showBoneNames || pv.state.showCurves ||
+        pv.state.selectedBoneNode >= 0) {
         std::vector<JointScreen> joints;
         joints.reserve(skeleton.nodes.size());
         const ImVec2 mousePos = ImGui::GetIO().MousePos;
         int hoveredJoint = -1;
         float hoveredDistanceSq = 12.0f * 12.0f;
         for (size_t i = 0;
-             i < skeleton.nodes.size() && i < g_state.jointPositions.size(); ++i) {
+             i < skeleton.nodes.size() && i < pv.state.jointPositions.size(); ++i) {
             if (skeleton.nodes[i].boneIndex < 0) {
                 continue;
             }
             ImVec2 point;
-            if (!project(g_state.jointPositions[i], point)) {
+            if (!project(pv.state.jointPositions[i], point)) {
                 continue;
             }
             joints.push_back({ static_cast<int>(i), point });
@@ -579,28 +579,28 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
 
         const auto isAnimated = [&](int nodeIndex) {
             return nodeIndex >= 0 &&
-                   nodeIndex < static_cast<int>(g_state.nodeHasTrack.size()) &&
-                   g_state.nodeHasTrack[static_cast<size_t>(nodeIndex)] != 0;
+                   nodeIndex < static_cast<int>(pv.state.nodeHasTrack.size()) &&
+                   pv.state.nodeHasTrack[static_cast<size_t>(nodeIndex)] != 0;
         };
-        const bool maskMode = g_maskPreview.active && g_maskPreview.loaded;
+        const bool maskMode = pv.maskPreview.active && pv.maskPreview.loaded;
         const auto maskColorFor = [&](int nodeIndex, int alpha) {
             const auto& node = skeleton.nodes[static_cast<size_t>(nodeIndex)];
             return MaskWeightColorU32(
                 asset::EvaluateAvatarMaskWeight(
-                    g_maskPreview.mask,
+                    pv.maskPreview.mask,
                     asset::BuildSkeletonNodePath(skeleton, nodeIndex), node.name),
                 alpha);
         };
 
-        if (g_state.showBones) {
+        if (pv.state.showBones) {
             for (const auto& joint : joints) {
                 const auto& node = skeleton.nodes[static_cast<size_t>(joint.nodeIndex)];
                 if (node.parentIndex < 0 ||
-                    node.parentIndex >= static_cast<int>(g_state.jointPositions.size())) {
+                    node.parentIndex >= static_cast<int>(pv.state.jointPositions.size())) {
                     continue;
                 }
                 ImVec2 parentPoint;
-                if (!project(g_state.jointPositions[static_cast<size_t>(node.parentIndex)],
+                if (!project(pv.state.jointPositions[static_cast<size_t>(node.parentIndex)],
                              parentPoint)) {
                     continue;
                 }
@@ -610,11 +610,11 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
                 dl->AddLine(parentPoint, joint.pos, boneColor, 1.8f);
             }
         }
-        if (g_state.showBones || g_state.showCurves) {
+        if (pv.state.showBones || pv.state.showCurves) {
             // Curves のみのときは線が無いので、ドットを少し控えめにして雑然さを抑える。
-            const bool bonesShown = g_state.showBones;
+            const bool bonesShown = pv.state.showBones;
             for (const auto& joint : joints) {
-                const bool selected = joint.nodeIndex == g_state.selectedBoneNode;
+                const bool selected = joint.nodeIndex == pv.state.selectedBoneNode;
                 const bool hovered = joint.nodeIndex == hoveredJoint;
                 const ImU32 restColor = maskMode
                     ? maskColorFor(joint.nodeIndex, bonesShown ? 235 : 150)
@@ -630,7 +630,7 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
                 }
             }
         }
-        if (g_state.showBoneNames) {
+        if (pv.state.showBoneNames) {
             // 密なスケルトンでラベルが潰れないよう、モードで表示対象を絞る。
             // 0: 選択 + ホバーのみ / 1: アニメ有ボーン / 2: 全部
             // さらに 2 (All) では、直前に置いたラベルと近すぎる位置はスキップして重なりを防ぐ。
@@ -638,12 +638,12 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
             placedLabels.reserve(joints.size());
             const float minLabelGapSq = 18.0f * 18.0f;
             for (const auto& joint : joints) {
-                const bool selected = joint.nodeIndex == g_state.selectedBoneNode;
+                const bool selected = joint.nodeIndex == pv.state.selectedBoneNode;
                 const bool hovered = joint.nodeIndex == hoveredJoint;
                 bool show = selected || hovered;
-                if (!show && g_state.labelMode == 1) {
+                if (!show && pv.state.labelMode == 1) {
                     show = isAnimated(joint.nodeIndex);
-                } else if (!show && g_state.labelMode == 2) {
+                } else if (!show && pv.state.labelMode == 2) {
                     show = true;
                 }
                 if (!show) {
@@ -692,23 +692,23 @@ bool DrawSkeletonOverlay(const OverlayContext& ctx,
             ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16.0f) {
             boneClicked = hoveredJoint >= 0;
             // 空クリックで選択解除 (-1)
-            g_state.selectedBoneNode = hoveredJoint;
+            pv.state.selectedBoneNode = hoveredJoint;
         }
     }
 
-    if (g_state.showInfo) {
-        DrawInfoOverlay(ctx, clip);
+    if (pv.state.showInfo) {
+        DrawInfoOverlay(pv, ctx, clip);
     }
     dl->PopClipRect();
     return boneClicked;
 }
 
 /// @note Mask Preview のメッシュ部位ヒットテスト。@return ホバー中のモデルノード index
-int HitTestMaskMeshNode(const OverlayContext& ctx, const asset::Model& model)
+int HitTestMaskMeshNode(AnimationPreviewContext& pv, const OverlayContext& ctx, const asset::Model& model)
 {
     // Mesh の CPU バウンドを画面へ投影し、クリック対象を軽量に求める。Preview は RenderTarget の画像なので GPU の深度を直接読めない。部位ノード単位のスクリーン領域で十分な操作感を保ち、GPU readback は避ける。
     const auto projectPoint = [&](const math::Vector3& world, ImVec2& out) {
-        const math::Vector4 clipPos = g_state.debugViewProjection *
+        const math::Vector4 clipPos = pv.state.debugViewProjection *
             math::Vector4{ world.x, world.y, world.z, 1.0f };
         if (clipPos.w <= 0.0001f) {
             return false;
@@ -729,8 +729,8 @@ int HitTestMaskMeshNode(const OverlayContext& ctx, const asset::Model& model)
         if (nodeIndex < 0) {
             continue;
         }
-        const math::Matrix4 meshWorld = meshIndex < g_state.meshPreviewWorlds.size()
-            ? g_state.meshPreviewWorlds[meshIndex]
+        const math::Matrix4 meshWorld = meshIndex < pv.state.meshPreviewWorlds.size()
+            ? pv.state.meshPreviewWorlds[meshIndex]
             : math::Matrix4::Identity();
         const auto transformMeshPoint = [&](const math::Vector3& point, math::Vector3& out) {
             const math::Vector4 transformed =
@@ -775,7 +775,7 @@ int HitTestMaskMeshNode(const OverlayContext& ctx, const asset::Model& model)
 /// @name カーブグラフ
 
 /// @note X=赤 / Y=緑 / Z=青 の 3 系列を 1 枚のグラフへ重ね描きする。
-void DrawCurveGraph(const char* title,
+void DrawCurveGraph(AnimationPreviewContext& pv, const char* title,
                     const std::vector<float>& cx,
                     const std::vector<float>& cy,
                     const std::vector<float>& cz,
@@ -861,7 +861,7 @@ void DrawCurveGraph(const char* title,
     if (hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left) && clipLength > 0.0001f) {
         const float t = std::clamp(
             (ImGui::GetIO().MousePos.x - origin.x) / graphWidth, 0.0f, 1.0f);
-        SeekPreview(t * clipLength);
+        SeekPreview(pv, t * clipLength);
     }
 
     // 右上に値域を表示 (単位付き)。
@@ -874,78 +874,78 @@ void DrawCurveGraph(const char* title,
 }
 
 /// @note 選択ボーンの «今» の TRS・キー数・カーブ。無選択なら案内だけを出す。
-void DrawSelectedBoneCard(const asset::Model* model, const asset::AnimationClip* clip)
+void DrawSelectedBoneCard(AnimationPreviewContext& pv, const asset::Model* model, const asset::AnimationClip* clip)
 {
-    const bool hasSelection = g_state.selectedBoneValid && model && model->skeleton &&
-        g_state.selectedBoneNode >= 0 &&
-        g_state.selectedBoneNode < static_cast<int>(model->skeleton->nodes.size());
+    const bool hasSelection = pv.state.selectedBoneValid && model && model->skeleton &&
+        pv.state.selectedBoneNode >= 0 &&
+        pv.state.selectedBoneNode < static_cast<int>(model->skeleton->nodes.size());
     if (!hasSelection) {
-        if (g_state.showCurves) {
+        if (pv.state.showCurves) {
             ImGui::TextDisabled("Curves: click a bone in the preview to inspect its channels.");
         }
         return;
     }
 
     const auto& node =
-        model->skeleton->nodes[static_cast<size_t>(g_state.selectedBoneNode)];
+        model->skeleton->nodes[static_cast<size_t>(pv.state.selectedBoneNode)];
     ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.38f, 1.0f), "%s",
                        ShortBoneName(node.name).c_str());
     ImGui::SameLine();
     if (ImGui::SmallButton("x##DeselectBone")) {
-        g_state.selectedBoneNode = -1;
+        pv.state.selectedBoneNode = -1;
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Deselect this bone");
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Focus##FocusBone") &&
-        g_state.selectedBoneNode < static_cast<int>(g_state.jointPositions.size())) {
-        g_state.pendingFocus =
-            g_state.jointPositions[static_cast<size_t>(g_state.selectedBoneNode)];
-        g_state.pendingDistance = (std::max)(g_state.boundsRadius * 0.8f, 0.05f);
-        g_state.hasPendingFocus = true;
+        pv.state.selectedBoneNode < static_cast<int>(pv.state.jointPositions.size())) {
+        pv.state.pendingFocus =
+            pv.state.jointPositions[static_cast<size_t>(pv.state.selectedBoneNode)];
+        pv.state.pendingDistance = (std::max)(pv.state.boundsRadius * 0.8f, 0.05f);
+        pv.state.hasPendingFocus = true;
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Move the camera to this bone (F)");
     }
 
-    const math::Vector3 euler = QuaternionToEulerDegrees(g_state.selectedBonePose.rotation);
+    const math::Vector3 euler = QuaternionToEulerDegrees(pv.state.selectedBonePose.rotation);
     ImGui::TextDisabled(
         "T (%.2f, %.2f, %.2f)   R (%.0f, %.0f, %.0f)   S (%.2f, %.2f, %.2f)",
-        g_state.selectedBonePose.translation.x,
-        g_state.selectedBonePose.translation.y,
-        g_state.selectedBonePose.translation.z,
+        pv.state.selectedBonePose.translation.x,
+        pv.state.selectedBonePose.translation.y,
+        pv.state.selectedBonePose.translation.z,
         euler.x, euler.y, euler.z,
-        g_state.selectedBonePose.scale.x,
-        g_state.selectedBonePose.scale.y,
-        g_state.selectedBonePose.scale.z);
-    const bool hasAnyKeys = g_state.selectedBoneKeyCounts[0] > 0 ||
-                            g_state.selectedBoneKeyCounts[1] > 0 ||
-                            g_state.selectedBoneKeyCounts[2] > 0;
+        pv.state.selectedBonePose.scale.x,
+        pv.state.selectedBonePose.scale.y,
+        pv.state.selectedBonePose.scale.z);
+    const bool hasAnyKeys = pv.state.selectedBoneKeyCounts[0] > 0 ||
+                            pv.state.selectedBoneKeyCounts[1] > 0 ||
+                            pv.state.selectedBoneKeyCounts[2] > 0;
     ImGui::TextDisabled("Keys  P:%d  R:%d  S:%d%s",
-                        g_state.selectedBoneKeyCounts[0],
-                        g_state.selectedBoneKeyCounts[1],
-                        g_state.selectedBoneKeyCounts[2],
+                        pv.state.selectedBoneKeyCounts[0],
+                        pv.state.selectedBoneKeyCounts[1],
+                        pv.state.selectedBoneKeyCounts[2],
                         hasAnyKeys ? "" : "  (bind pose only)");
 
     // 選択ボーンの位置 / 回転カーブミニグラフ
     // 数値の一瞬値だけでは補間の質 (急な段差・平坦な区間・往復) が読めないため、クリップ全長の XYZ カーブを重ねて再生ヘッド位置と合わせて確認できるようにする。
-    if (!g_state.showCurves) {
+    if (!pv.state.showCurves) {
         return;
     }
-    if (g_state.curvePosX.empty()) {
+    if (pv.state.curvePosX.empty()) {
         ImGui::TextDisabled("(no animated track for this bone)");
         return;
     }
-    const float clipLength = ClipDurationSeconds(clip, g_state.timelineLength);
+    const float clipLength = ClipDurationSeconds(clip, pv.state.timelineLength);
     const float playhead = clipLength > 0.0001f
-        ? std::clamp(WrapTime(g_state.time, g_state.timelineLength) / clipLength, 0.0f, 1.0f)
+        ? std::clamp(WrapTime(pv.state.time, pv.state.timelineLength) / clipLength, 0.0f, 1.0f)
         : 0.0f;
     ImGui::Spacing();
-    DrawCurveGraph("Position", g_state.curvePosX, g_state.curvePosY, g_state.curvePosZ,
-                   g_state.curvePosMin, g_state.curvePosMax, "", playhead, clipLength);
-    DrawCurveGraph("Rotation", g_state.curveRotX, g_state.curveRotY, g_state.curveRotZ,
-                   g_state.curveRotMin, g_state.curveRotMax, " deg", playhead, clipLength);
+    DrawCurveGraph(pv, "Position", pv.state.curvePosX, pv.state.curvePosY, pv.state.curvePosZ,
+                   pv.state.curvePosMin, pv.state.curvePosMax, "", playhead, clipLength);
+    DrawCurveGraph(pv, "Rotation", pv.state.curveRotX, pv.state.curveRotY, pv.state.curveRotZ,
+                   pv.state.curveRotMin, pv.state.curveRotMax, " deg", playhead, clipLength);
 }
 
 /// @name ルートモーション解析
@@ -974,7 +974,7 @@ void VerdictChip(const char* text, int level)
 }
 
 /// @note 水平速度の面グラフ。平均線を重ねて «巡航しているか、脈打っているか» を形で見せる。
-void DrawSpeedGraph(const RootMotionAnalysis& motion, float playhead, float clipLength)
+void DrawSpeedGraph(AnimationPreviewContext& pv, const RootMotionAnalysis& motion, float playhead, float clipLength)
 {
     const float graphWidth = (std::max)(ImGui::GetContentRegionAvail().x, 120.0f);
     constexpr float GRAPH_HEIGHT = 56.0f;
@@ -1035,7 +1035,7 @@ void DrawSpeedGraph(const RootMotionAnalysis& motion, float playhead, float clip
     if (hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left) && clipLength > 0.0001f) {
         const float t =
             std::clamp((ImGui::GetIO().MousePos.x - origin.x) / graphWidth, 0.0f, 1.0f);
-        SeekPreview(t * clipLength);
+        SeekPreview(pv, t * clipLength);
     }
     if (hovered) {
         const float t =
@@ -1054,9 +1054,9 @@ void DrawSpeedGraph(const RootMotionAnalysis& motion, float playhead, float clip
     dl->AddRect(origin, maxCorner, kPanelBorder, 4.0f);
 }
 
-void DrawRootMotionCard(const asset::AnimationClip* clip)
+void DrawRootMotionCard(AnimationPreviewContext& pv, const asset::AnimationClip* clip)
 {
-    const RootMotionAnalysis& motion = g_state.rootMotion;
+    const RootMotionAnalysis& motion = pv.state.rootMotion;
     if (!motion.valid) {
         ImGui::TextDisabled("Root motion: no skeleton root bone for this clip.");
         return;
@@ -1073,11 +1073,11 @@ void DrawRootMotionCard(const asset::AnimationClip* clip)
         distance, net, motion.netTurnDegrees,
         motion.averageSpeed, motion.maxSpeed, bob);
 
-    const float clipLength = ClipDurationSeconds(clip, g_state.timelineLength);
+    const float clipLength = ClipDurationSeconds(clip, pv.state.timelineLength);
     const float playhead = clipLength > 0.0001f
-        ? std::clamp(WrapTime(g_state.time, g_state.timelineLength) / clipLength, 0.0f, 1.0f)
+        ? std::clamp(WrapTime(pv.state.time, pv.state.timelineLength) / clipLength, 0.0f, 1.0f)
         : 0.0f;
-    DrawSpeedGraph(motion, playhead, clipLength);
+    DrawSpeedGraph(pv, motion, playhead, clipLength);
 
     // ループ整合
     // 判定は «最大回転差» を主に見る。位置差は多くのリグでほぼ 0 (回転のみのトラック) で、
@@ -1136,15 +1136,15 @@ void DrawRootMotionCard(const asset::AnimationClip* clip)
 /// @name ツールバー
 
 /// @note 対象名 + Display / View ポップアップの 1 行目。
-void DrawHeaderRow()
+void DrawHeaderRow(AnimationPreviewContext& pv)
 {
-    InfoChip(g_state.target.label.c_str(), IM_COL32(190, 220, 255, 255),
+    InfoChip(pv.state.target.label.c_str(), IM_COL32(190, 220, 255, 255),
              IM_COL32(40, 62, 88, 255));
-    if (g_state.target.mode == PreviewTarget::Mode::Transition) {
+    if (pv.state.target.mode == PreviewTarget::Mode::Transition) {
         ImGui::SameLine(0.0f, 6.0f);
         char blendText[32]{};
         std::snprintf(blendText, sizeof(blendText), "Blend %.0f%%",
-                      g_state.currentBlendWeight * 100.0f);
+                      pv.state.currentBlendWeight * 100.0f);
         InfoChip(blendText, IM_COL32(180, 255, 214, 255), IM_COL32(36, 68, 54, 255));
     }
 
@@ -1164,7 +1164,7 @@ void DrawHeaderRow()
         ImGui::SetTooltip("Bone label density and onion skin spacing");
     }
     if (ImGui::BeginPopup("##DisplayPopup")) {
-        DrawDisplayPopup();
+        DrawDisplayPopup(pv);
         ImGui::EndPopup();
     }
     ImGui::SameLine(0.0f, 6.0f);
@@ -1175,21 +1175,21 @@ void DrawHeaderRow()
         ImGui::SetTooltip("Grid, background, wireframe, FOV and camera presets");
     }
     if (ImGui::BeginPopup("##ViewPopup")) {
-        DrawViewPopup();
+        DrawViewPopup(pv);
         ImGui::EndPopup();
     }
 }
 
 /// @note Model (ドロップ差し替え) と Clip (パッケージ内 .anim) を横並びで置く。
 /// @note 「どのモデルで、どのクリップを見ているか」は 1 つの問い。器を上端・クリップを最下端に離すと視線が往復する。
-void DrawSourceRow(bool hasGeometry)
+void DrawSourceRow(AnimationPreviewContext& pv, bool hasGeometry)
 {
     const float avail = ImGui::GetContentRegionAvail().x;
-    const bool showClip = g_state.target.mode == PreviewTarget::Mode::Clip;
+    const bool showClip = pv.state.target.mode == PreviewTarget::Mode::Clip;
     const float modelWidth = showClip ? avail * 0.52f : avail;
 
     const std::string geoName = hasGeometry
-        ? util::path_util::GetFilename(g_state.target.modelPath)
+        ? util::path_util::GetFilename(pv.state.target.modelPath)
         : std::string("Drop a skinned model here");
     if (!hasGeometry) {
         ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(120, 64, 48, 255));
@@ -1198,7 +1198,7 @@ void DrawSourceRow(bool hasGeometry)
     if (!hasGeometry) {
         ImGui::PopStyleColor();
     }
-    AcceptPreviewAssetDrop();
+    AcceptPreviewAssetDrop(pv);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Skinned model used as the preview body.\n"
@@ -1209,17 +1209,17 @@ void DrawSourceRow(bool hasGeometry)
     }
 
     // モデル内蔵クリップに加え、パッケージ配下の .anim も列挙する。FBZZ は 1 クリップ = 1 FBX なのでモデル内蔵クリップは常に空で、これが無いと MiniBot.fbx を選んでも Idle / Walk / Run … を切り替えられない。
-    const auto& anims = CollectPackageAnims(g_state.target.modelPath);
-    const asset::Model* model = asset::AssetManager::LoadAndGet<asset::Model>(g_state.target.modelPath);
+    const auto& anims = CollectPackageAnims(pv, pv.state.target.modelPath);
+    const asset::Model* model = asset::AssetManager::LoadAndGet<asset::Model>(pv.state.target.modelPath);
     const bool hasEmbedded = model && model->clips.size() > 1;
     if (!hasEmbedded && anims.empty()) {
         return;
     }
 
     std::string currentLabel = "<bind pose>";
-    if (!g_state.target.animAssetPath.empty()) {
-        currentLabel = util::path_util::GetFilename(g_state.target.animAssetPath);
-    } else if (const asset::AnimationClip* c = FindModelClip(model, g_state.target.clipName)) {
+    if (!pv.state.target.animAssetPath.empty()) {
+        currentLabel = util::path_util::GetFilename(pv.state.target.animAssetPath);
+    } else if (const asset::AnimationClip* c = FindModelClip(model, pv.state.target.clipName)) {
         currentLabel = c->name;
     }
 
@@ -1227,21 +1227,21 @@ void DrawSourceRow(bool hasGeometry)
     ImGui::SetNextItemWidth(-1.0f);
     if (ImGui::BeginCombo("##PreviewClip", currentLabel.c_str())) {
         // バインドポーズ (クリップ無し) へ戻す選択肢
-        if (ImGui::Selectable("<bind pose>", g_state.target.animAssetPath.empty() &&
-                                             g_state.target.clipName.empty())) {
-            g_state.target.animAssetPath.clear();
-            g_state.target.clipName.clear();
-            g_state.time = 0.0f;
+        if (ImGui::Selectable("<bind pose>", pv.state.target.animAssetPath.empty() &&
+                                             pv.state.target.clipName.empty())) {
+            pv.state.target.animAssetPath.clear();
+            pv.state.target.clipName.clear();
+            pv.state.time = 0.0f;
         }
         if (hasEmbedded) {
             for (const auto& clip : model->clips) {
-                const bool selected = g_state.target.animAssetPath.empty() &&
-                                      clip.name == g_state.target.clipName;
+                const bool selected = pv.state.target.animAssetPath.empty() &&
+                                      clip.name == pv.state.target.clipName;
                 ImGui::PushID(&clip);
                 if (ImGui::Selectable(clip.name.c_str(), selected)) {
-                    g_state.target.animAssetPath.clear();
-                    g_state.target.clipName = clip.name;
-                    g_state.time = 0.0f;
+                    pv.state.target.animAssetPath.clear();
+                    pv.state.target.clipName = clip.name;
+                    pv.state.time = 0.0f;
                 }
                 ImGui::PopID();
                 if (selected) {
@@ -1251,14 +1251,14 @@ void DrawSourceRow(bool hasGeometry)
         }
         for (const auto& animPath : anims) {
             const std::string name = util::path_util::GetFilename(animPath);
-            const bool selected = animPath == g_state.target.animAssetPath;
+            const bool selected = animPath == pv.state.target.animAssetPath;
             // 埋め込みクリップと同名の .anim や、別フォルダの同名ファイルがありうる。
             ImGui::PushID(animPath.c_str());
             if (ImGui::Selectable(name.c_str(), selected)) {
-                g_state.target.animAssetPath = animPath;
-                g_state.target.clipName.clear();
-                g_state.time = 0.0f;
-                g_state.playing = true;
+                pv.state.target.animAssetPath = animPath;
+                pv.state.target.clipName.clear();
+                pv.state.time = 0.0f;
+                pv.state.playing = true;
             }
             ImGui::PopID();
             if (selected) {
@@ -1273,19 +1273,19 @@ void DrawSourceRow(bool hasGeometry)
 }
 
 /// @note オーバーレイのトグル帯。幅を等分し、切り替えても «列» がずれないようにする。
-void DrawOverlayToggleRow()
+void DrawOverlayToggleRow(AnimationPreviewContext& pv)
 {
     struct Toggle { const char* label; bool* value; const char* tooltip; };
     const Toggle toggles[] = {
-        { "Mesh",   &g_state.showMesh,      "Toggle mesh rendering (Off = skeleton only)" },
-        { "Bones",  &g_state.showBones,
+        { "Mesh",   &pv.state.showMesh,      "Toggle mesh rendering (Off = skeleton only)" },
+        { "Bones",  &pv.state.showBones,
           "Skeleton overlay\nGreen: animated by this clip / Gray: bind pose only\nClick a joint to inspect it" },
-        { "Names",  &g_state.showBoneNames, "Bone name labels (density: Display menu)" },
-        { "Trail",  &g_state.showTrail,     "Root bone trajectory over the whole clip" },
-        { "Ghost",  &g_state.showGhost,     "Onion skin: skeleton a few frames before / after" },
-        { "Info",   &g_state.showInfo,      "Time / frame / track coverage overlay" },
-        { "Curves", &g_state.showCurves,    "Position / rotation curves of the selected bone" },
-        { "Motion", &g_state.showRootMotion,
+        { "Names",  &pv.state.showBoneNames, "Bone name labels (density: Display menu)" },
+        { "Trail",  &pv.state.showTrail,     "Root bone trajectory over the whole clip" },
+        { "Ghost",  &pv.state.showGhost,     "Onion skin: skeleton a few frames before / after" },
+        { "Info",   &pv.state.showInfo,      "Time / frame / track coverage overlay" },
+        { "Curves", &pv.state.showCurves,    "Position / rotation curves of the selected bone" },
+        { "Motion", &pv.state.showRootMotion,
           "Root motion analysis\nTravel distance, speed graph, loop seam and foot sliding" },
     };
     constexpr int COUNT = static_cast<int>(sizeof(toggles) / sizeof(toggles[0]));
@@ -1301,31 +1301,31 @@ void DrawOverlayToggleRow()
 }
 
 /// @note 再生ボタン群 + タイムライン + 速度 + ループ。
-void DrawTransportRow(const asset::AnimationClip* clip)
+void DrawTransportRow(AnimationPreviewContext& pv, const asset::AnimationClip* clip)
 {
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
 
     if (TransportButton("ToStart", "|<", "Jump to start (Home)")) {
-        SeekPreview(0.0f);
+        SeekPreview(pv, 0.0f);
     }
     ImGui::SameLine(0.0f, 2.0f);
     if (TransportButton("StepBack", "<", "Previous frame (Left / Shift+Left = 10)")) {
-        StepPreviewFrames(-1, clip);
+        StepPreviewFrames(pv, -1, clip);
     }
     ImGui::SameLine(0.0f, 2.0f);
     if (TransportButton("PlayPause",
-                        g_state.playing ? icons::Or(icons::kPause, "||")
+                        pv.state.playing ? icons::Or(icons::kPause, "||")
                                         : icons::Or(icons::kPlay, ">"),
-                        g_state.playing ? "Pause (Space)" : "Play (Space)", true)) {
-        g_state.playing = !g_state.playing;
+                        pv.state.playing ? "Pause (Space)" : "Play (Space)", true)) {
+        pv.state.playing = !pv.state.playing;
     }
     ImGui::SameLine(0.0f, 2.0f);
     if (TransportButton("StepFwd", ">", "Next frame (Right / Shift+Right = 10)")) {
-        StepPreviewFrames(1, clip);
+        StepPreviewFrames(pv, 1, clip);
     }
     ImGui::SameLine(0.0f, 2.0f);
     if (TransportButton("ToEnd", ">|", "Jump to end (End)")) {
-        SeekPreview(g_state.timelineLength);
+        SeekPreview(pv, pv.state.timelineLength);
     }
 
     // 速度とループを右端へ固定し、残りをタイムラインへ渡す。
@@ -1337,11 +1337,11 @@ void DrawTransportRow(const asset::AnimationClip* clip)
         (std::max)(ImGui::GetContentRegionAvail().x - reserved, 80.0f);
 
     ImGui::SameLine();
-    DrawPreviewTimeline(clip, timelineWidth);
+    DrawPreviewTimeline(pv, clip, timelineWidth);
 
     ImGui::SameLine();
     ImGui::SetNextItemWidth(SPEED_WIDTH);
-    ImGui::DragFloat("##PreviewSpeed", &g_state.speed, 0.05f, 0.1f, 4.0f, "x%.2f");
+    ImGui::DragFloat("##PreviewSpeed", &pv.state.speed, 0.05f, 0.1f, 4.0f, "x%.2f");
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Playback speed\nRight-click for presets");
     }
@@ -1352,35 +1352,35 @@ void DrawTransportRow(const asset::AnimationClip* clip)
         for (const float preset : { 0.1f, 0.25f, 0.5f, 1.0f, 2.0f }) {
             char label[16]{};
             std::snprintf(label, sizeof(label), "x%.2f", preset);
-            if (ImGui::Selectable(label, std::abs(g_state.speed - preset) < 0.001f)) {
-                g_state.speed = preset;
+            if (ImGui::Selectable(label, std::abs(pv.state.speed - preset) < 0.001f)) {
+                pv.state.speed = preset;
             }
         }
         ImGui::EndPopup();
     }
 
     ImGui::SameLine();
-    ImGui::Checkbox("Loop", &g_state.loop);
+    ImGui::Checkbox("Loop", &pv.state.loop);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Loop playback (L)");
     }
 
     // フレーム位置の数値。タイムラインの «だいたい» を確定値で裏付ける。
     const float fps = ClipFrameRate(clip);
-    const float wrapped = WrapTime(g_state.time, g_state.timelineLength);
+    const float wrapped = WrapTime(pv.state.time, pv.state.timelineLength);
     ImGui::TextDisabled("Frame %d / %d     %.3f / %.3f s  @ %.0f fps",
                         static_cast<int>(std::lround(wrapped * fps)),
-                        static_cast<int>(std::lround(g_state.timelineLength * fps)),
-                        wrapped, g_state.timelineLength, fps);
+                        static_cast<int>(std::lround(pv.state.timelineLength * fps)),
+                        wrapped, pv.state.timelineLength, fps);
 }
 
 /// @note ジオメトリが無い間に出す案内。黒い矩形より «何をすればよいか» を見せる。
-void DrawDropZone(const char* line1, const char* line2, float width, float height)
+void DrawDropZone(AnimationPreviewContext& pv, const char* line1, const char* line2, float width, float height)
 {
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##PreviewDropZone", ImVec2(width, height));
     const bool hovered = ImGui::IsItemHovered();
-    AcceptPreviewAssetDrop();
+    AcceptPreviewAssetDrop(pv);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 maxCorner(origin.x + width, origin.y + height);
@@ -1419,7 +1419,7 @@ void DrawViewportHint(const OverlayContext& ctx)
 }
 
 /// @note オービット / パン / ズーム。マウス操作の «唯一の» 解釈場所。
-void HandleViewportCamera(bool hovered, bool active)
+void HandleViewportCamera(AnimationPreviewContext& pv, bool hovered, bool active)
 {
     const ImGuiIO& io = ImGui::GetIO();
     // 中ボタンか Alt+左。どちらも «このビューポートで» 押し始めた場合だけ効かせる。
@@ -1429,27 +1429,27 @@ void HandleViewportCamera(bool hovered, bool active)
 
     if (panDrag) {
         math::Vector3 right, up, forward;
-        PreviewCameraBasis(right, up, forward);
+        PreviewCameraBasis(pv, right, up, forward);
         // 画面 1px あたりの移動量を距離に比例させ、寄っても引いても «掴んだ点が
         // 指に付いてくる» 感触を保つ。
-        const float scale = g_state.distance * 0.0016f;
-        g_state.focus = {
-            g_state.focus.x - right.x * io.MouseDelta.x * scale + up.x * io.MouseDelta.y * scale,
-            g_state.focus.y - right.y * io.MouseDelta.x * scale + up.y * io.MouseDelta.y * scale,
-            g_state.focus.z - right.z * io.MouseDelta.x * scale + up.z * io.MouseDelta.y * scale
+        const float scale = pv.state.distance * 0.0016f;
+        pv.state.focus = {
+            pv.state.focus.x - right.x * io.MouseDelta.x * scale + up.x * io.MouseDelta.y * scale,
+            pv.state.focus.y - right.y * io.MouseDelta.x * scale + up.y * io.MouseDelta.y * scale,
+            pv.state.focus.z - right.z * io.MouseDelta.x * scale + up.z * io.MouseDelta.y * scale
         };
     } else if (active && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
-        g_state.yaw -= io.MouseDelta.x * 0.012f;
-        g_state.pitch = std::clamp(g_state.pitch + io.MouseDelta.y * 0.010f, -1.35f, 1.35f);
+        pv.state.yaw -= io.MouseDelta.x * 0.012f;
+        pv.state.pitch = std::clamp(pv.state.pitch + io.MouseDelta.y * 0.010f, -1.35f, 1.35f);
     }
 
-    if (hovered && io.MouseWheel != 0.0f && g_state.distance > 0.0f) {
-        g_state.distance *= (io.MouseWheel > 0.0f) ? 0.88f : 1.14f;
-        g_state.distance = std::clamp(g_state.distance, 0.05f, 5000.0f);
+    if (hovered && io.MouseWheel != 0.0f && pv.state.distance > 0.0f) {
+        pv.state.distance *= (io.MouseWheel > 0.0f) ? 0.88f : 1.14f;
+        pv.state.distance = std::clamp(pv.state.distance, 0.05f, 5000.0f);
     }
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         // ダブルクリックで再フレーミング (Unity の F 相当)
-        g_state.needsFraming = true;
+        pv.state.needsFraming = true;
 }
 
 } // namespace
@@ -1462,28 +1462,29 @@ using namespace fbzz::editor::animpreview;
 
 bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight)
 {
-    if (!g_maskPreview.active) {
+    auto& pv = *ctx.animationPreview;
+    if (!pv.maskPreview.active) {
         UpdatePreviewTarget(ctx);
     }
-    if (g_state.target.mode == PreviewTarget::Mode::None) {
+    if (pv.state.target.mode == PreviewTarget::Mode::None) {
         return false;
     }
 
     ImGui::PushID("##AnimationPreviewWidget");
 
     // ヘッダー: 対象名 + Display / View
-    DrawHeaderRow();
+    DrawHeaderRow(pv);
 
     // ジオメトリ枠 + クリップ選択
     // FBZZ は 1 クリップ = 1 FBX なので、.anim の隣にスキンメッシュが無い。どのモデルで再生しているかを常に見せ、D&D で差し替えられるようにする。
     const bool hasGeometry =
-        !g_state.target.modelPath.empty() &&
-        LoadsAsPreviewableGeometry(g_state.target.modelPath);
-    DrawSourceRow(hasGeometry);
+        !pv.state.target.modelPath.empty() &&
+        LoadsAsPreviewableGeometry(pv.state.target.modelPath);
+    DrawSourceRow(pv, hasGeometry);
 
     // ジオメトリが無い間は黒画面を出さず、何をすればよいか明示する。
     if (!hasGeometry) {
-        DrawDropZone("No skinned model for this clip",
+        DrawDropZone(pv, "No skinned model for this clip",
                      "Drag a model (.fbx / .gltf / .glb / .obj / .fzasset) here to preview it",
                      (std::max)(ImGui::GetContentRegionAvail().x, 64.0f),
                      (std::max)(previewHeight, 96.0f));
@@ -1493,7 +1494,7 @@ bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight)
 
     // デバッグ表示トグルバー
     // Unity の Preview は絵を見るだけだが、ここではボーン・軌跡・残像・トラック情報を重ねてアニメーションデータそのものをデバッグできるようにする (本エンジンの差別化)。
-    DrawOverlayToggleRow();
+    DrawOverlayToggleRow(pv);
 
     // プレビュー画像 (オービット操作付き)
     const float width = (std::max)(ImGui::GetContentRegionAvail().x, 64.0f);
@@ -1509,18 +1510,18 @@ bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight)
         ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
     }
     // FBX / .anim をプレビュー画面へ直接ドロップして対象を差し替えられるようにする。
-    AcceptPreviewAssetDrop();
+    AcceptPreviewAssetDrop(pv);
 
-    HandleViewportCamera(imageHovered, imageActive);
+    HandleViewportCamera(pv, imageHovered, imageActive);
 
     const asset::Model* overlayModel =
-        asset::AssetManager::LoadAndGet<asset::Model>(g_state.target.modelPath);
-    const asset::AnimationClip* overlayClip = CurrentClip(overlayModel);
+        asset::AssetManager::LoadAndGet<asset::Model>(pv.state.target.modelPath);
+    const asset::AnimationClip* overlayClip = CurrentClip(pv, overlayModel);
     // キー操作はビューポートに触れているときだけ。パネル全体に広げると、
     // クリップコンボを開いたまま矢印キーを押した場合に両方が動く。
-    HandlePreviewHotkeys(imageHovered, overlayClip);
+    HandlePreviewHotkeys(pv, imageHovered, overlayClip);
 
-    AdvancePlayback();
+    AdvancePlayback(pv);
     const bool rendered = RenderPreviewFrame(ctx, width / height);
 
     OverlayContext overlay;
@@ -1535,7 +1536,7 @@ bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight)
                                     IM_COL32(20, 22, 26, 255), 6.0f);
     if (rendered && ctx.imguiRenderer && ctx.resources) {
         if (void* rawID =
-                ctx.imguiRenderer->GetImTextureID(g_gpu.renderTarget, *ctx.resources, 0)) {
+                ctx.imguiRenderer->GetImTextureID(pv.gpu.renderTarget, *ctx.resources, 0)) {
             // 角丸で切り抜いて «板» ではなくビューとして見せる。
             overlay.drawList->AddImageRounded(widgets::ToImTextureID(rawID), overlay.origin,
                                               overlay.maxCorner, ImVec2(0.0f, 0.0f),
@@ -1557,44 +1558,44 @@ bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight)
     // デバッグオーバーレイ (ボーン / 軌跡 / ゴースト / 情報)
     // メッシュ描画と同じ ViewProjection で CPU 側から投影し、RT の上に 2D で重ねる。
     int hoveredMaskMeshNode = -1;
-    if (g_maskPreview.active && g_maskPreview.loaded && overlayModel && imageHovered) {
-        hoveredMaskMeshNode = HitTestMaskMeshNode(overlay, *overlayModel);
+    if (pv.maskPreview.active && pv.maskPreview.loaded && overlayModel && imageHovered) {
+        hoveredMaskMeshNode = HitTestMaskMeshNode(pv, overlay, *overlayModel);
         if (hoveredMaskMeshNode >= 0) {
             const std::string path = MaskPathForModelNode(*overlayModel, hoveredMaskMeshNode);
             ImGui::SetTooltip("%s\nClick to select this mask node", path.c_str());
         }
     }
     const bool previewBoneClicked = rendered && overlayModel
-        ? DrawSkeletonOverlay(overlay, *overlayModel, overlayClip)
+        ? DrawSkeletonOverlay(pv, overlay, *overlayModel, overlayClip)
         : false;
-    if (g_state.view.showAxisGizmo && rendered) {
-        DrawAxisGizmo(overlay);
+    if (pv.state.view.showAxisGizmo && rendered) {
+        DrawAxisGizmo(pv, overlay);
     }
     if (imageHovered) {
         DrawViewportHint(overlay);
     }
 
     // 骨の選択を優先し、ドラッグでないクリックのときだけメッシュのマスクを選ぶ。
-    const bool canPickMaskMesh = g_maskPreview.active && g_maskPreview.loaded && !previewBoneClicked
+    const bool canPickMaskMesh = pv.maskPreview.active && pv.maskPreview.loaded && !previewBoneClicked
         && hoveredMaskMeshNode >= 0 && imageHovered;
     const bool maskMeshClicked = canPickMaskMesh && ImGui::IsMouseReleased(ImGuiMouseButton_Left)
         && ImGui::GetIO().MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16.0f;
     if (maskMeshClicked && overlayModel) {
-        SetAnimationMaskPreviewSelection(
+        SetAnimationMaskPreviewSelection(ctx,
             MaskPathForModelNode(*overlayModel, hoveredMaskMeshNode));
     }
 
     // 再生コントロール
-    DrawTransportRow(overlayClip);
+    DrawTransportRow(pv, overlayClip);
 
     // ルートモーション解析
-    if (g_state.showRootMotion) {
+    if (pv.state.showRootMotion) {
         ImGui::Separator();
-        DrawRootMotionCard(overlayClip);
+        DrawRootMotionCard(pv, overlayClip);
     }
 
     // 選択中ボーンのライブ詳細 + カーブ
-    DrawSelectedBoneCard(overlayModel, overlayClip);
+    DrawSelectedBoneCard(pv, overlayModel, overlayClip);
 
     ImGui::PopID();
     return true;
@@ -1602,6 +1603,7 @@ bool DrawAnimationPreviewWidget(EditorContext& ctx, float previewHeight)
 
 void DrawAnimationPreviewPanelContent(EditorContext& ctx)
 {
+    auto& pv = *ctx.animationPreview;
     // ビューポート以外が使う高さを «実測» する。マジック数値の見積もりは UI スケールやフォント、Curves 表示の有無で外れ、ビューポートが下の行を押し出すか縮みすぎるかしていた。
     const ImGuiStyle& style = ImGui::GetStyle();
     const float row = ImGui::GetFrameHeight() + style.ItemSpacing.y;
@@ -1609,21 +1611,21 @@ void DrawAnimationPreviewPanelContent(EditorContext& ctx)
     float controlsHeight = row * 4.0f
                          // フレーム数値行
                          + ImGui::GetTextLineHeightWithSpacing();
-    if (g_state.showRootMotion) {
+    if (pv.state.showRootMotion) {
         // 区切り + 概要行 + 速度グラフ 56px + ループ行 + 足行 (チップは 1 行ぶん)
         controlsHeight += ImGui::GetTextLineHeightWithSpacing() * 3.0f + 56.0f
                         + style.ItemSpacing.y * 3.0f;
     }
-    if (g_state.selectedBoneNode >= 0) {
+    if (pv.state.selectedBoneNode >= 0) {
         // 名前 + 小ボタン行
         controlsHeight += ImGui::GetFrameHeightWithSpacing()
                         // TRS + Keys
                         + ImGui::GetTextLineHeightWithSpacing() * 2.0f;
         // カーブは 2 枚。見出し行 + グラフ 62px を 2 組。
-        if (g_state.showCurves)
+        if (pv.state.showCurves)
             controlsHeight += (ImGui::GetTextLineHeightWithSpacing() + 62.0f +
                                style.ItemSpacing.y) * 2.0f;
-    } else if (g_state.showCurves) {
+    } else if (pv.state.showCurves) {
         controlsHeight += ImGui::GetTextLineHeightWithSpacing();
     }
 
@@ -1634,7 +1636,7 @@ void DrawAnimationPreviewPanelContent(EditorContext& ctx)
     }
 
     // 対象が無い間もドロップ領域として機能させ、FBX を落とすだけでプレビューを始められる。
-    DrawDropZone("Select an Animation State, Transition, or an .anim asset",
+    DrawDropZone(pv, "Select an Animation State, Transition, or an .anim asset",
                  "or drop an FBX / .anim here to preview",
                  (std::max)(ImGui::GetContentRegionAvail().x, 64.0f),
                  (std::max)(ImGui::GetContentRegionAvail().y, 96.0f));

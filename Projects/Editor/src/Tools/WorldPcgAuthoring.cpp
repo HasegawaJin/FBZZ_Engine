@@ -6,6 +6,7 @@
 #include "TerrainBrush.hpp"
 #include "TerrainPaintClearance.hpp"
 #include <Editor/EditorContext.hpp>
+#include <Editor/Tools/WorldPcgAuthoringState.hpp>
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
@@ -55,12 +56,21 @@
 #include <Engine/Asset/Registry/AssetKind.hpp>
 
 namespace fbzz::editor {
+namespace {
+/// @brief context が持つ World PCG の状態を返す。最初の呼び出しで作る。
+WorldPcgAuthoringState& AuthoringState(EditorContext& context)
+{
+    if (!context.worldPcgAuthoring) {
+        context.worldPcgAuthoring = std::make_shared<WorldPcgAuthoringState>();
+    }
+    return *context.worldPcgAuthoring;
+}
+} // namespace
 namespace world_pcg_profile_draft {
-struct NodeIdentity {scene::EntityID entity{};};
 bool ReadProfileBytes(const std::string& path,std::string& bytes);
-std::shared_ptr<NodeIdentity> NodeToken(uint64_t generation,const std::string& id,scene::EntityID entity);
-template<typename T> std::shared_ptr<uint64_t> LifetimeToken(uint64_t lifetime);
-void SyncGeneratedToken(uint64_t generation,scene::GameObject& owner,const std::shared_ptr<uint64_t>& token,const std::shared_ptr<uint64_t>& instanceToken);
+std::shared_ptr<NodeIdentity> NodeToken(WorldPcgAuthoringState& state,uint64_t generation,const std::string& id,scene::EntityID entity);
+template<typename T> std::shared_ptr<uint64_t> LifetimeToken(WorldPcgAuthoringState& state,uint64_t lifetime);
+void SyncGeneratedToken(WorldPcgAuthoringState& state,uint64_t generation,scene::GameObject& owner,const std::shared_ptr<uint64_t>& token,const std::shared_ptr<uint64_t>& instanceToken);
 }
 namespace world_pcg_authoring {
 
@@ -246,14 +256,10 @@ bool ExactIdentityPose(const scene::Transform& pose)
 }
 
 /// @note Compare actual immutable rows, including assets generated with a previous partition grid.
-std::optional<scene::WorldCellBounds> PlacementBounds(const std::shared_ptr<const renderer::InstanceSetData>& snapshot)
+std::optional<scene::WorldCellBounds> PlacementBounds(WorldPcgAuthoringState& state,
+    const std::shared_ptr<const renderer::InstanceSetData>& snapshot)
 {
-    struct CachedBounds {
-        std::weak_ptr<const renderer::InstanceSetData> snapshot;
-        uint64_t revision = 0;
-        std::optional<scene::WorldCellBounds> bounds;
-    };
-    static std::unordered_map<const renderer::InstanceSetData*, CachedBounds> cache;
+    auto& cache = state.placementBounds;
     auto& cached = cache[snapshot.get()];
     if (cached.snapshot.lock() == snapshot && cached.revision == snapshot->revision) {
         return cached.bounds;
@@ -1012,7 +1018,7 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
             const GroupKey key{{metadata->cellX,metadata->cellZ},metadata->ruleKey};
             if (plan.terrainRefresh && !validateOutsideDependencies && owned.snapshot && owned.validPose && ExactIdentityPose(owned.world)
                 && !IntersectsXZ(plan.profile.bounds, scene::WorldCellFootprint(plan.profile.grid, key.first))) {
-                const auto rows = PlacementBounds(owned.snapshot);
+                const auto rows = PlacementBounds(AuthoringState(context.ctx), owned.snapshot);
                 owned.outside = rows && !OverlapsQueryXZ(ownedBounds, *rows);
             }
             if (!owned.outside && owned.validPose) {
@@ -1456,11 +1462,7 @@ struct PcgChange {
     scene::InstancedMeshComponent after;
     scene::WorldPcgGeneratedComponent afterMetadata;
     std::shared_ptr<asset::MeshInstancesAsset> beforeAsset,afterAsset;
-    struct Persisted {
-        asset::MeshInstancesAsset asset;
-        std::string bytes;
-    };
-    std::shared_ptr<Persisted> persisted;
+    std::shared_ptr<PersistedPlacement> persisted;
     std::string beforeSignature,afterSignature;
 };
 
@@ -1481,19 +1483,18 @@ bool ReadPlacementBytes(const std::string& path, std::string& bytes)
     return file.peek() == std::char_traits<char>::eof() && !file.bad();
 }
 
-std::shared_ptr<PcgChange::Persisted> PersistedPlacement(const std::string& path)
+std::shared_ptr<PersistedPlacement> LoadPersistedPlacement(WorldPcgAuthoringState& state, const std::string& path)
 {
-    static std::unordered_map<std::string, std::weak_ptr<PcgChange::Persisted>> snapshots;
-    static auto epoch = AssetDirtyRegistry::DiscardEpoch();
-    if (epoch != AssetDirtyRegistry::DiscardEpoch()) {
+    auto& snapshots = state.persistedPlacements;
+    if (state.persistedEpoch != AssetDirtyRegistry::DiscardEpoch()) {
         snapshots.clear();
-        epoch = AssetDirtyRegistry::DiscardEpoch();
+        state.persistedEpoch = AssetDirtyRegistry::DiscardEpoch();
     }
     auto& entry = snapshots[path];
     if (auto known = entry.lock()) {
         return known;
     }
-    auto disk = std::make_shared<PcgChange::Persisted>();
+    auto disk = std::make_shared<PersistedPlacement>();
     if (!ReadPlacementBytes(path, disk->bytes)
         || !asset::DeserializeMeshInstancesAsset(disk->bytes, path, disk->asset)) {
         return {};
@@ -1502,7 +1503,7 @@ std::shared_ptr<PcgChange::Persisted> PersistedPlacement(const std::string& path
     return disk;
 }
 
-bool MatchesPersistedPlacement(const std::string& path, PcgChange::Persisted& persisted)
+bool MatchesPersistedPlacement(const std::string& path, PersistedPlacement& persisted)
 {
     std::string bytes;
     if (!ReadPlacementBytes(path, bytes)) {
@@ -1710,7 +1711,7 @@ private:
                 owner->GetComponent<scene::WorldPcgGeneratedComponent>()->signature=change.afterSignature;
                 change.afterMetadata.signature=change.afterSignature;
             }
-            world_pcg_profile_draft::SyncGeneratedToken(m_generation,*owner,change.metadataLifetime,change.instanceLifetime);
+            world_pcg_profile_draft::SyncGeneratedToken(AuthoringState(m_context),m_generation,*owner,change.metadataLifetime,change.instanceLifetime);
         }
         m_applied=after;
         PruneSelection(m_context);
@@ -1857,11 +1858,11 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
         }
         change.name="PCG "+key.second+" ["+scene::WorldCellName(key.first)+"]";
         change.entity = owned ? owned->owner->GetID() : scene::EntityID{};
-        change.identity = world_pcg_profile_draft::NodeToken(scene.GetRenderSceneGeneration(), change.ownerId, change.entity);
+        change.identity = world_pcg_profile_draft::NodeToken(AuthoringState(context.ctx), scene.GetRenderSceneGeneration(), change.ownerId, change.entity);
         change.metadataLifetime = world_pcg_profile_draft::LifetimeToken<scene::WorldPcgGeneratedComponent>(
-            owned ? scene.GetComponentLifetime<scene::WorldPcgGeneratedComponent>(change.entity) : 0);
+            AuthoringState(context.ctx), owned ? scene.GetComponentLifetime<scene::WorldPcgGeneratedComponent>(change.entity) : 0);
         change.instanceLifetime = world_pcg_profile_draft::LifetimeToken<scene::InstancedMeshComponent>(
-            owned ? scene.GetComponentLifetime<scene::InstancedMeshComponent>(change.entity) : 0);
+            AuthoringState(context.ctx), owned ? scene.GetComponentLifetime<scene::InstancedMeshComponent>(change.entity) : 0);
         change.afterAsset=after;
         change.afterMetadata.volumeId=plan.volume->instanceId;
         change.afterMetadata.ruleKey=key.second;
@@ -1923,7 +1924,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             ctx.requests.Post(request::RefreshAssetBrowser{});
         }
         // Multiple unsaved strokes share the last saved baseline while history owns each draft revision.
-        change.persisted = PersistedPlacement(change.path);
+        change.persisted = LoadPersistedPlacement(AuthoringState(context.ctx), change.path);
         if (!change.persisted) {
             return OpResult::Err("LOAD_FAILED", "PCG saved placement baseline is missing: " + change.path);
         }
@@ -2301,12 +2302,10 @@ void PruneExpiredTokens(Entries& entries, std::size_t& nextPrune)
     nextPrune = (std::max)(std::size_t{256}, entries.size() * 2);
 }
 
-std::shared_ptr<NodeIdentity> NodeToken(uint64_t generation,const std::string& id,scene::EntityID entity)
+std::shared_ptr<NodeIdentity> NodeToken(WorldPcgAuthoringState& state,uint64_t generation,const std::string& id,scene::EntityID entity)
 {
-    static std::map<std::pair<uint64_t,std::string>,std::weak_ptr<NodeIdentity>> entries;
-    static std::size_t nextPrune = 256;
-    PruneExpiredTokens(entries, nextPrune);
-    auto& weak=entries[{generation,id}];
+    PruneExpiredTokens(state.nodeTokens, state.nodeTokensNextPrune);
+    auto& weak=state.nodeTokens[{generation,id}];
     if(auto current=weak.lock()) {
         return current;
     }
@@ -2315,33 +2314,30 @@ std::shared_ptr<NodeIdentity> NodeToken(uint64_t generation,const std::string& i
     weak=token;
     return token;
 }
-template<typename T> auto& LifetimeTokens()
-{static std::unordered_map<uint64_t,std::weak_ptr<uint64_t>> tokens;return tokens;}
-template<typename T> std::shared_ptr<uint64_t> LifetimeToken(uint64_t lifetime)
+template<typename T> std::shared_ptr<uint64_t> LifetimeToken(WorldPcgAuthoringState& state,uint64_t lifetime)
 {
-    static std::size_t nextPrune = 256;
-    auto& tokens=LifetimeTokens<T>();
-    PruneExpiredTokens(tokens, nextPrune);
-    if(lifetime){if(auto token=tokens[lifetime].lock())return token;}
+    auto& table=state.LifetimeTokens<T>();
+    PruneExpiredTokens(table.tokens, table.nextPrune);
+    if(lifetime){if(auto token=table.tokens[lifetime].lock())return token;}
     auto token=std::make_shared<uint64_t>(lifetime);
     if(lifetime) {
-        tokens[lifetime]=token;
+        table.tokens[lifetime]=token;
     }
     return token;
 }
 
-void SyncGeneratedToken(uint64_t generation,scene::GameObject& owner,const std::shared_ptr<uint64_t>& token,const std::shared_ptr<uint64_t>& instanceToken)
+void SyncGeneratedToken(WorldPcgAuthoringState& state,uint64_t generation,scene::GameObject& owner,const std::shared_ptr<uint64_t>& token,const std::shared_ptr<uint64_t>& instanceToken)
 {
-    NodeToken(generation,owner.instanceId,owner.GetID())->entity=owner.GetID();
+    NodeToken(state,generation,owner.instanceId,owner.GetID())->entity=owner.GetID();
     const auto lifetime=owner.GetScene()->GetComponentLifetime<scene::WorldPcgGeneratedComponent>(owner.GetID());
     *token=lifetime;
     if(lifetime) {
-        LifetimeTokens<scene::WorldPcgGeneratedComponent>()[lifetime]=token;
+        state.LifetimeTokens<scene::WorldPcgGeneratedComponent>().tokens[lifetime]=token;
     }
     const auto instances=owner.GetScene()->GetComponentLifetime<scene::InstancedMeshComponent>(owner.GetID());
     *instanceToken=instances;
     if(instances) {
-        LifetimeTokens<scene::InstancedMeshComponent>()[instances]=instanceToken;
+        state.LifetimeTokens<scene::InstancedMeshComponent>().tokens[instances]=instanceToken;
     }
 }
 
@@ -2358,8 +2354,8 @@ public:
             lifetime=m_scene->GetComponentLifetime<T>(entity);
             m_metadata=SnapshotMetadata<T>(*m_scene,*node);
         }
-        m_identity=NodeToken(m_generation,m_id,entity);
-        m_lifetime=LifetimeToken<T>(lifetime);
+        m_identity=NodeToken(AuthoringState(context),m_generation,m_id,entity);
+        m_lifetime=LifetimeToken<T>(AuthoringState(context),lifetime);
     }
     std::string GetDescription() const override{return m_label;}
     bool SupportsLegacyComposition() const override{return false;}
@@ -2440,7 +2436,7 @@ private:
     }
     void Apply(scene::GameObject& node,const std::optional<T>& value)
     {if(value){if(auto* current=node.GetComponent<T>())*current=*value;else node.AddComponent<T>(*value);}else node.RemoveComponent<T>();}
-    void Capture(scene::GameObject& node){*m_lifetime=m_scene->GetComponentLifetime<T>(node.GetID());if(*m_lifetime)LifetimeTokens<T>()[*m_lifetime]=m_lifetime;m_metadata=SnapshotMetadata<T>(*m_scene,node);}
+    void Capture(scene::GameObject& node){*m_lifetime=m_scene->GetComponentLifetime<T>(node.GetID());if(*m_lifetime)AuthoringState(m_context).LifetimeTokens<T>().tokens[*m_lifetime]=m_lifetime;m_metadata=SnapshotMetadata<T>(*m_scene,node);}
     EditorContext& m_context;scene::Scene* m_scene;uint64_t m_generation=0;
     std::shared_ptr<uint64_t> m_lifetime;std::shared_ptr<NodeIdentity> m_identity;
     std::string m_id,m_metadata;std::optional<T> m_before,m_after;

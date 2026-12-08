@@ -305,6 +305,8 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     m_ctx.profilerHistory = m_profilerHistory.get();
     m_profilerView    = CreateProfilerViewState();
     m_ctx.profilerView = m_profilerView.get();
+    m_animationPreview = CreateAnimationPreviewContext();
+    m_ctx.animationPreview = m_animationPreview.get();
     m_ctx.buildConsole = &m_buildConsole;
     m_ctx.packageBuild = &m_packageBuild;
     m_ctx.packageOtherBuildBusy = [this] {
@@ -382,6 +384,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
             panel->OnLoadSettings(m_settings);
         }
         m_profilerHistory->SetMemoryRecording(m_settings.profiler.memoryRecording);
+        LoadAnimationPreviewSettings(m_ctx, m_settings);
         RestorePanelVisibility();
     };
     m_project->Bind(std::move(projectHooks));
@@ -685,7 +688,7 @@ void EditorApp::Shutdown()
     for (auto& panel : m_panels) {
         panel->OnShutdown();
     }
-    ShutdownAnimationPreview();
+    ShutdownAnimationPreview(m_ctx);
 
     CaptureEditorSettingsFromContext();
 
@@ -817,6 +820,7 @@ void EditorApp::ApplyEditorSettingsToContext(bool loadPanels)
             panel->OnLoadSettings(m_settings);
         }
         m_profilerHistory->SetMemoryRecording(m_settings.profiler.memoryRecording);
+        LoadAnimationPreviewSettings(m_ctx, m_settings);
         RestorePanelVisibility();
         m_ctx.projectSettings.debugView.showColliders        = m_settings.debugOverlay.showColliders;
         m_ctx.projectSettings.debugView.showUIRects          = m_settings.debugOverlay.showUIRects;
@@ -947,6 +951,7 @@ void EditorApp::CaptureEditorSettingsFromContext()
     for (const auto& panel : m_panels) {
         panel->OnSaveSettings(m_settings);
     }
+    SaveAnimationPreviewSettings(m_ctx, m_settings);
     m_settings.profiler.memoryRecording = m_profilerHistory->IsMemoryRecording();
 
     // Inspector 折り畳み状態を ImGui StateStorage から回収して設定に書き戻す。

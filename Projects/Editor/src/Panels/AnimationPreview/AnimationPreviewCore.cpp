@@ -55,11 +55,6 @@
 
 namespace fbzz::editor::animpreview {
 
-PreviewState         g_state;
-PreviewGpu           g_gpu;
-PreviewMaterialCache g_materialCache;
-MaskPreviewState     g_maskPreview;
-MaskPreviewRequest   g_maskPreviewRequest;
 
 namespace {
 
@@ -266,7 +261,7 @@ std::string ResolvePreviewSourcePath(const std::string& source)
     return NormalizeAssetPath(resolved.empty() ? source : resolved);
 }
 
-void AssignClipSource(PreviewTarget& out, const std::string& source,
+void AssignClipSource(AnimationPreviewContext& pv, PreviewTarget& out, const std::string& source,
                       const std::string& clipName)
 {
     if (source.empty()) {
@@ -278,7 +273,7 @@ void AssignClipSource(PreviewTarget& out, const std::string& source,
         out.clipName.clear();
         std::string geometry = FindGeometryForAnim(resolvedSource);
         if (geometry.empty()) {
-            geometry = g_state.attachedModelPath;
+            geometry = pv.state.attachedModelPath;
         }
         out.modelPath = geometry;
     } else {
@@ -313,6 +308,7 @@ std::string FindGeometryInHierarchy(scene::GameObject* go, int depth = 0)
 /// @note Unity と同じく、Animator を持つオブジェクトを選ぶだけでプレビューできるようにする。
 bool ResolveGameObjectTarget(EditorContext& ctx, PreviewTarget& out)
 {
+    auto& pv = *ctx.animationPreview;
     scene::GameObject* go = ctx.GetSelectedGO();
     if (!go) {
         return false;
@@ -342,15 +338,15 @@ bool ResolveGameObjectTarget(EditorContext& ctx, PreviewTarget& out)
 
     out.mode = PreviewTarget::Mode::Clip;
     out.label = go->name;
-    AssignClipSource(out, source, clipName);
+    AssignClipSource(pv, out, source, clipName);
 
     // 明示アタッチ済みの FBX を最優先し、未アタッチ時だけシーン上の実物を使う。
-    if (g_state.attachedModelPath.empty()) {
+    if (pv.state.attachedModelPath.empty()) {
         if (std::string geometry = FindGeometryInHierarchy(go); !geometry.empty()) {
             out.modelPath = geometry;
         }
     } else {
-        out.modelPath = g_state.attachedModelPath;
+        out.modelPath = pv.state.attachedModelPath;
     }
 
     // クリップも器も無ければプレビューする意味がない。
@@ -360,6 +356,7 @@ bool ResolveGameObjectTarget(EditorContext& ctx, PreviewTarget& out)
 /// @note 現在の Animation Graph 選択からプレビュー対象を解決する。
 bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
 {
+    auto& pv = *ctx.animationPreview;
     const auto& selection = ctx.animationGraphSelection;
     using Type = EditorContext::AnimationGraphSelection::Type;
     if (selection.type == Type::None || selection.type == Type::AnyState) {
@@ -415,17 +412,17 @@ bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
             return false;
         }
         out.mode = PreviewTarget::Mode::Clip;
-        AssignClipSource(out, source, clip);
+        AssignClipSource(pv, out, source, clip);
         // 一度 FBX を明示的にアタッチした後は、Clip を切り替えても同じ器を使う。
         // 未アタッチ時だけ Scene 上の SkinnedMeshRenderer を自動解決する。
-        if (g_state.attachedModelPath.empty() && selection.entityId.IsValid() && ctx.activeScene) {
+        if (pv.state.attachedModelPath.empty() && selection.entityId.IsValid() && ctx.activeScene) {
             if (auto* owner = ctx.activeScene->GetGameObject(selection.entityId)) {
                 if (std::string geo = FindGeometryInHierarchy(owner); !geo.empty()) {
                     out.modelPath = geo;
                 }
             }
-        } else if (!g_state.attachedModelPath.empty()) {
-            out.modelPath = g_state.attachedModelPath;
+        } else if (!pv.state.attachedModelPath.empty()) {
+            out.modelPath = pv.state.attachedModelPath;
         }
         out.label = state.name;
         if (state.mode != scene::AnimationStateMode::Clip) {
@@ -473,7 +470,7 @@ bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
     if (!hasFrom) {
         // Any State 遷移は遷移元が不定のため、遷移先クリップの単独プレビューにする。
         out.mode = PreviewTarget::Mode::Clip;
-        AssignClipSource(out, toSource, toClip);
+        AssignClipSource(pv, out, toSource, toClip);
         out.label = std::string("Any State -> ") + toState->name;
         return true;
     }
@@ -496,7 +493,7 @@ bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
         : (std::max)(fromLength - blendSeconds, 0.0f);
 
     out.mode = PreviewTarget::Mode::Transition;
-    AssignClipSource(out, fromSource, fromClip);
+    AssignClipSource(pv, out, fromSource, fromClip);
     out.toClipName = toClip;
     const std::string resolvedToSource = ResolvePreviewSourcePath(toSource);
     if (asset::ClassifyAssetPath(resolvedToSource) == asset::AssetKind::Animation) {
@@ -516,74 +513,75 @@ bool ResolveGraphTarget(EditorContext& ctx, PreviewTarget& out)
 
 bool ResolveAssetTarget(EditorContext& ctx, PreviewTarget& out)
 {
-    return ResolvePathTarget(ctx.selectedAssetPath, out);
+    auto& pv = *ctx.animationPreview;
+    return ResolvePathTarget(pv, ctx.selectedAssetPath, out);
 }
 
 /// @note GPU
 
-bool EnsurePreviewGpu(renderer::ResourceManager& resources)
+bool EnsurePreviewGpu(AnimationPreviewContext& pv, renderer::ResourceManager& resources)
 {
-    if (!g_gpu.skinnedShader.IsValid()) {
-        g_gpu.skinnedShader = resources.Shaders().Load("Assets/Shaders/Material/Skinned/SkinnedLit.hlsl");
+    if (!pv.gpu.skinnedShader.IsValid()) {
+        pv.gpu.skinnedShader = resources.Shaders().Load("Assets/Shaders/Material/Skinned/SkinnedLit.hlsl");
     }
-    if (!g_gpu.surfaceShader.IsValid()) {
-        g_gpu.surfaceShader = resources.Shaders().Load("Assets/Shaders/Material/Surface/Lit.hlsl");
+    if (!pv.gpu.surfaceShader.IsValid()) {
+        pv.gpu.surfaceShader = resources.Shaders().Load("Assets/Shaders/Material/Surface/Lit.hlsl");
     }
-    if (!g_gpu.pso.IsValid()) {
-        g_gpu.pso = resources.Pipelines().Create({
+    if (!pv.gpu.pso.IsValid()) {
+        pv.gpu.pso = resources.Pipelines().Create({
             renderer::RasterizerMode::SOLID_NOCULL,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON
         });
     }
-    if (!g_gpu.wireframePso.IsValid()) {
-        g_gpu.wireframePso = resources.Pipelines().Create({
+    if (!pv.gpu.wireframePso.IsValid()) {
+        pv.gpu.wireframePso = resources.Pipelines().Create({
             renderer::RasterizerMode::WIREFRAME,
             renderer::BlendMode::OPAQUE_BLEND,
             renderer::DepthMode::DEPTH_ON
         });
     }
-    if (!g_gpu.frameCB.IsValid()) {
-        g_gpu.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
+    if (!pv.gpu.frameCB.IsValid()) {
+        pv.gpu.frameCB = resources.Buffers().CreateConstant(sizeof(renderer::PerFrameCB));
     }
-    if (!g_gpu.objectCB.IsValid()) {
-        g_gpu.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
+    if (!pv.gpu.objectCB.IsValid()) {
+        pv.gpu.objectCB = resources.Buffers().CreateConstant(sizeof(renderer::PerObjectCB));
     }
-    if (!g_gpu.materialCB.IsValid()) {
-        g_gpu.materialCB = resources.Buffers().CreateConstant(sizeof(PreviewMaterialCB));
+    if (!pv.gpu.materialCB.IsValid()) {
+        pv.gpu.materialCB = resources.Buffers().CreateConstant(sizeof(PreviewMaterialCB));
     }
-    if (!g_gpu.lightCB.IsValid()) {
-        g_gpu.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
+    if (!pv.gpu.lightCB.IsValid()) {
+        pv.gpu.lightCB = resources.Buffers().CreateConstant(sizeof(renderer::LightConstantsCB));
     }
-    if (!g_gpu.shadowCB.IsValid()) {
-        g_gpu.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
+    if (!pv.gpu.shadowCB.IsValid()) {
+        pv.gpu.shadowCB = resources.Buffers().CreateConstant(sizeof(renderer::ShadowConstantsCB));
     }
-    if (!g_gpu.punctualShadowCB.IsValid()) {
-        g_gpu.punctualShadowCB =
+    if (!pv.gpu.punctualShadowCB.IsValid()) {
+        pv.gpu.punctualShadowCB =
             resources.Buffers().CreateConstant(sizeof(renderer::PunctualShadowConstantsCB));
         const renderer::PunctualShadowConstantsCB emptyPunctual{};
-        resources.Update(g_gpu.punctualShadowCB, &emptyPunctual, sizeof(emptyPunctual));
+        resources.Update(pv.gpu.punctualShadowCB, &emptyPunctual, sizeof(emptyPunctual));
     }
 
-    if (!g_gpu.clusterCB.IsValid()) {
-        g_gpu.clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
+    if (!pv.gpu.clusterCB.IsValid()) {
+        pv.gpu.clusterCB = resources.Buffers().CreateConstant(sizeof(renderer::ClusterConstantsCB));
         // プレビューではクラスタを作らず、従来の照明経路を使う。
         const renderer::ClusterConstantsCB legacyCluster{};
-        resources.Update(g_gpu.clusterCB, &legacyCluster, sizeof(legacyCluster));
+        resources.Update(pv.gpu.clusterCB, &legacyCluster, sizeof(legacyCluster));
     }
 
-    if (!g_gpu.skinningCB.IsValid()) {
-        g_gpu.skinningCB = resources.Buffers().CreateConstant(sizeof(PreviewSkinningCB));
+    if (!pv.gpu.skinningCB.IsValid()) {
+        pv.gpu.skinningCB = resources.Buffers().CreateConstant(sizeof(PreviewSkinningCB));
     }
-    if (!g_gpu.renderTarget.IsValid())
-        g_gpu.renderTarget = resources.RenderTargets().Create(PREVIEW_RT_SIZE, PREVIEW_RT_SIZE,
+    if (!pv.gpu.renderTarget.IsValid())
+        pv.gpu.renderTarget = resources.RenderTargets().Create(PREVIEW_RT_SIZE, PREVIEW_RT_SIZE,
                                                           renderer::CameraDepthTargetDesc(1));
 
-    return g_gpu.skinnedShader.IsValid() && g_gpu.surfaceShader.IsValid() &&
-           g_gpu.pso.IsValid() && g_gpu.frameCB.IsValid() && g_gpu.objectCB.IsValid() &&
-           g_gpu.materialCB.IsValid() && g_gpu.lightCB.IsValid() &&
-           g_gpu.shadowCB.IsValid() && g_gpu.skinningCB.IsValid() &&
-           g_gpu.renderTarget.IsValid();
+    return pv.gpu.skinnedShader.IsValid() && pv.gpu.surfaceShader.IsValid() &&
+           pv.gpu.pso.IsValid() && pv.gpu.frameCB.IsValid() && pv.gpu.objectCB.IsValid() &&
+           pv.gpu.materialCB.IsValid() && pv.gpu.lightCB.IsValid() &&
+           pv.gpu.shadowCB.IsValid() && pv.gpu.skinningCB.IsValid() &&
+           pv.gpu.renderTarget.IsValid();
 }
 
 /// @note 床グリッド用の頂点カラー Unlit 経路。DebugDraw と同じシェーダーを使う。
@@ -619,21 +617,22 @@ renderer::Material* ResolveImportedPreviewMaterial(EditorContext& ctx,
                                                    size_t meshCount,
                                                    size_t meshIndex)
 {
-    if (g_materialCache.modelPath != g_state.target.modelPath ||
-        g_materialCache.slots.size() != meshCount) {
-        g_materialCache.modelPath = g_state.target.modelPath;
-        g_materialCache.slots.clear();
-        g_materialCache.slots.resize(meshCount);
+    auto& pv = *ctx.animationPreview;
+    if (pv.materialCache.modelPath != pv.state.target.modelPath ||
+        pv.materialCache.slots.size() != meshCount) {
+        pv.materialCache.modelPath = pv.state.target.modelPath;
+        pv.materialCache.slots.clear();
+        pv.materialCache.slots.resize(meshCount);
         const asset::ModelAsset* modelAsset = asset::AssetManager::Get(
-            asset::AssetManager::Load<asset::ModelAsset>(g_materialCache.modelPath));
+            asset::AssetManager::Load<asset::ModelAsset>(pv.materialCache.modelPath));
         for (size_t i = 0; i < meshCount; ++i)
-            g_materialCache.slots[i].materialPath = FindImportedMaterialPath(
-                g_materialCache.modelPath, modelAsset, static_cast<int>(i));
+            pv.materialCache.slots[i].materialPath = FindImportedMaterialPath(
+                pv.materialCache.modelPath, modelAsset, static_cast<int>(i));
     }
-    if (meshIndex >= g_materialCache.slots.size()) {
+    if (meshIndex >= pv.materialCache.slots.size()) {
         return nullptr;
     }
-    PreviewMaterialSlot& slot = g_materialCache.slots[meshIndex];
+    PreviewMaterialSlot& slot = pv.materialCache.slots[meshIndex];
     if (slot.materialPath.empty()) {
         return nullptr;
     }
@@ -814,7 +813,7 @@ float MaskWeightForMesh(const asset::Model& model,
 
 /// @note 指定時刻におけるブレンド係数と両クリップのサンプル時刻 (秒) を求める純関数。
 /// @note 現在時刻の描画とオニオンスキン (前後フレーム) の評価で同じ規則を共有するために関数化している。
-void ComputePlaybackSampleAt(float time,
+void ComputePlaybackSampleAt(AnimationPreviewContext& pv, float time,
                              const asset::AnimationClip* clipA,
                              const asset::AnimationClip* clipB,
                              float& outSecondsA,
@@ -822,7 +821,7 @@ void ComputePlaybackSampleAt(float time,
                              float& outBlend,
                              float& outTimelineLength)
 {
-    const auto& target = g_state.target;
+    const auto& target = pv.state.target;
     const float lenA = ClipDurationSeconds(clipA, 1.0f);
 
     if (target.mode != PreviewTarget::Mode::Transition || !clipB) {
@@ -848,15 +847,15 @@ void ComputePlaybackSampleAt(float time,
 }
 
 /// @note 現在時刻版。共有ステート (タイムライン長・ブレンド率表示) も更新する。
-void ComputePlaybackSample(const asset::AnimationClip* clipA,
+void ComputePlaybackSample(AnimationPreviewContext& pv, const asset::AnimationClip* clipA,
                            const asset::AnimationClip* clipB,
                            float& outSecondsA,
                            float& outSecondsB,
                            float& outBlend)
 {
-    ComputePlaybackSampleAt(g_state.time, clipA, clipB,
-                            outSecondsA, outSecondsB, outBlend, g_state.timelineLength);
-    g_state.currentBlendWeight = outBlend;
+    ComputePlaybackSampleAt(pv, pv.state.time, clipA, clipB,
+                            outSecondsA, outSecondsB, outBlend, pv.state.timelineLength);
+    pv.state.currentBlendWeight = outBlend;
 }
 
 /// @note 床グリッド / 接地リング
@@ -877,16 +876,16 @@ float NiceGridStep(float raw)
     return snapped * decade;
 }
 
-void BuildPreviewGridLines(std::vector<PreviewLineVertex>& out)
+void BuildPreviewGridLines(AnimationPreviewContext& pv, std::vector<PreviewLineVertex>& out)
 {
     // 中心から片側の本数
     constexpr int HALF_LINES = 12;
-    const float step = NiceGridStep((std::max)(g_state.boundsRadius, 0.01f) * 0.45f);
+    const float step = NiceGridStep((std::max)(pv.state.boundsRadius, 0.01f) * 0.45f);
     const float extent = step * HALF_LINES;
     // 交点を格子に固定する。焦点が動くたびに線がにじり寄るのを防ぐ。
-    const float centerX = std::round(g_state.focus.x / step) * step;
-    const float centerZ = std::round(g_state.focus.z / step) * step;
-    const float y = g_state.groundY;
+    const float centerX = std::round(pv.state.focus.x / step) * step;
+    const float centerZ = std::round(pv.state.focus.z / step) * step;
+    const float y = pv.state.groundY;
 
     // 中心から遠いほど薄くする。線ごと 1 マスに割って端点で減衰させないと、
     // «両端が薄い = 真ん中も薄い» という線形補間の結果になって中央が沈む。
@@ -927,12 +926,12 @@ void BuildPreviewGridLines(std::vector<PreviewLineVertex>& out)
     }
 }
 
-void BuildPreviewGroundRing(std::vector<PreviewLineVertex>& out, const math::Vector3& rootWorld)
+void BuildPreviewGroundRing(AnimationPreviewContext& pv, std::vector<PreviewLineVertex>& out, const math::Vector3& rootWorld)
 {
     constexpr int SEGMENTS = 48;
     constexpr float TWO_PI = 6.28318530718f;
-    const float radius = (std::max)(g_state.footprintRadius, 0.02f);
-    const float y = g_state.groundY;
+    const float radius = (std::max)(pv.state.footprintRadius, 0.02f);
+    const float y = pv.state.groundY;
     const math::Vector4 ringColor{ 1.0f, 0.78f, 0.42f, 0.55f };
 
     for (int i = 0; i < SEGMENTS; ++i) {
@@ -1448,21 +1447,18 @@ std::string FindGeometryForAnim(const std::string& animPath)
 /// @note → Assets/Models/MiniBot/*/anims/*.anim   (Idle, Walk, Run …)
 /// @note → Assets/Models/MiniBot/anims/*.anim     (モデル自身に同梱された場合)
 /// @note 結果はモデルパスをキーにキャッシュする (毎フレーム走査すると重いため)。
-const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath)
+const std::vector<std::string>& CollectPackageAnims(AnimationPreviewContext& pv, const std::string& modelPath)
 {
-    static std::string cachedKey;
-    static std::vector<std::string> cached;
-    static std::vector<std::string> empty;
     if (modelPath.empty()) {
-        return empty;
+        return pv.noPackageAnims;
     }
-    if (modelPath == cachedKey) {
-        return cached;
+    if (modelPath == pv.packageAnimsKey) {
+        return pv.packageAnims;
     }
 
     namespace fs = std::filesystem;
-    cachedKey = modelPath;
-    cached.clear();
+    pv.packageAnimsKey = modelPath;
+    pv.packageAnims.clear();
 
     const fs::path model = util::path_util::FromUtf8(modelPath);
     const fs::path packageDir = model.parent_path() /
@@ -1485,7 +1481,7 @@ const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath
                     util::path_util::ToUtf8(e.path().extension())) != ".anim") {
                 continue;
             }
-            cached.push_back(NormalizeAssetPath(util::path_util::ToUtf8(e.path())));
+            pv.packageAnims.push_back(NormalizeAssetPath(util::path_util::ToUtf8(e.path())));
         }
     };
     const std::string bakedDir = asset::AssetManager::BakedDirForSource(
@@ -1510,12 +1506,12 @@ const std::vector<std::string>& CollectPackageAnims(const std::string& modelPath
             }
         }
     }
-    std::sort(cached.begin(), cached.end());
-    cached.erase(std::unique(cached.begin(), cached.end()), cached.end());
-    return cached;
+    std::sort(pv.packageAnims.begin(), pv.packageAnims.end());
+    pv.packageAnims.erase(std::unique(pv.packageAnims.begin(), pv.packageAnims.end()), pv.packageAnims.end());
+    return pv.packageAnims;
 }
 
-bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
+bool ResolvePathTarget(AnimationPreviewContext& pv, const std::string& path, PreviewTarget& out)
 {
     if (path.empty()) {
         return false;
@@ -1528,9 +1524,9 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
         out.label = util::path_util::GetFilename(path);
 
         // ジオメトリは (1) パッケージ規約から自動発見 (2) ユーザー指定の使い回し の順。どちらも無ければ modelPath は空のままにし、UI がドロップ待ち表示を出す (ここで false を返すとプレビューごと消える)。
-        out.modelPath = g_state.attachedModelPath.empty()
+        out.modelPath = pv.state.attachedModelPath.empty()
             ? FindGeometryForAnim(path)
-            : g_state.attachedModelPath;
+            : pv.state.attachedModelPath;
         return true;
     }
 
@@ -1545,9 +1541,9 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
         out.mode = PreviewTarget::Mode::Clip;
         out.modelPath = NormalizeAssetPath(path);
         // 直前と同じモデルならクリップ選択 (コンボ) を維持する。
-        if (g_state.target.modelPath == out.modelPath) {
-            out.clipName = g_state.target.clipName;
-            out.animAssetPath = g_state.target.animAssetPath;
+        if (pv.state.target.modelPath == out.modelPath) {
+            out.clipName = pv.state.target.clipName;
+            out.animAssetPath = pv.state.target.animAssetPath;
         }
         out.label = util::path_util::GetFilename(path);
         return true;
@@ -1556,43 +1552,43 @@ bool ResolvePathTarget(const std::string& path, PreviewTarget& out)
 }
 
 /// @note ドロップ等で明示指定された対象を採用する。以降は選択操作があるまでこの対象を維持する。
-void AdoptManualTarget(const PreviewTarget& target, bool attachModel)
+void AdoptManualTarget(AnimationPreviewContext& pv, const PreviewTarget& target, bool attachModel)
 {
-    const bool identityChanged = !target.SameIdentity(g_state.target);
-    g_state.target = target;
-    g_state.origin = TargetOrigin::Manual;
+    const bool identityChanged = !target.SameIdentity(pv.state.target);
+    pv.state.target = target;
+    pv.state.origin = TargetOrigin::Manual;
     if (attachModel && !target.modelPath.empty()) {
-        g_state.attachedModelPath = target.modelPath;
+        pv.state.attachedModelPath = target.modelPath;
     }
     if (identityChanged) {
-        g_state.time = 0.0f;
-        g_state.playing = true;
-        g_state.needsFraming = true;
+        pv.state.time = 0.0f;
+        pv.state.playing = true;
+        pv.state.needsFraming = true;
     }
 }
 
 /// @note 現在のクリップを保ったままジオメトリだけ差し替える。
 /// @note Unity の .anim プレビューと同じく「動きは今のまま、器だけ別モデルで見たい」操作を成立させる。モデルをドロップしてもクリップは消えない。
-void SwapPreviewGeometry(const std::string& modelPath)
+void SwapPreviewGeometry(AnimationPreviewContext& pv, const std::string& modelPath)
 {
     if (modelPath.empty()) {
         return;
     }
-    g_state.attachedModelPath = modelPath;
-    g_state.target.modelPath = modelPath;
-    if (g_state.target.mode == PreviewTarget::Mode::None) {
-        g_state.target.mode = PreviewTarget::Mode::Clip;
+    pv.state.attachedModelPath = modelPath;
+    pv.state.target.modelPath = modelPath;
+    if (pv.state.target.mode == PreviewTarget::Mode::None) {
+        pv.state.target.mode = PreviewTarget::Mode::Clip;
     }
-    if (g_state.target.label.empty()) {
-        g_state.target.label = util::path_util::GetFilename(modelPath);
+    if (pv.state.target.label.empty()) {
+        pv.state.target.label = util::path_util::GetFilename(modelPath);
     }
-    g_state.origin = TargetOrigin::Manual;
-    g_state.needsFraming = true;
+    pv.state.origin = TargetOrigin::Manual;
+    pv.state.needsFraming = true;
 }
 
 /// @note ImGui の直前アイテムを ASSET_PATH ドロップターゲットとして扱い、
 /// @note アニメーション関連アセットが落とされたらプレビュー対象を差し替える。
-bool AcceptPreviewAssetDrop()
+bool AcceptPreviewAssetDrop(AnimationPreviewContext& pv)
 {
     bool accepted = false;
     if (ImGui::BeginDragDropTarget()) {
@@ -1606,15 +1602,15 @@ bool AcceptPreviewAssetDrop()
                 asset::IsModelSourcePath(lower) ||
                 util::StringUtils::EndsWith(lower, asset::FZASSET_EXTENSION) ||
                 asset::ClassifyAssetPath(lower) == asset::AssetKind::GenericAsset;
-            const bool hasClip = !g_state.target.animAssetPath.empty() ||
-                                 !g_state.target.clipName.empty();
+            const bool hasClip = !pv.state.target.animAssetPath.empty() ||
+                                 !pv.state.target.clipName.empty();
             if (isModelDrop && hasClip && LoadsAsPreviewableGeometry(dropped)) {
-                SwapPreviewGeometry(dropped);
+                SwapPreviewGeometry(pv, dropped);
                 accepted = true;
             } else {
                 PreviewTarget target;
-                if (ResolvePathTarget(dropped, target)) {
-                    AdoptManualTarget(target, isModelDrop);
+                if (ResolvePathTarget(pv, dropped, target)) {
+                    AdoptManualTarget(pv, target, isModelDrop);
                     accepted = true;
                 }
             }
@@ -1628,27 +1624,28 @@ bool AcceptPreviewAssetDrop()
 /// @note グラフの遷移矢印とアセットの .anim はどちらも選択状態を持ち続けるため、優先順位を固定すると片方が永遠にプレビューできなくなる。
 void UpdatePreviewTarget(EditorContext& ctx)
 {
+    auto& pv = *ctx.animationPreview;
     const auto& selection = ctx.animationGraphSelection;
     const bool graphChanged =
-        selection.type != g_state.lastGraphType ||
-        selection.stateIndex != g_state.lastGraphState ||
-        selection.transitionIndex != g_state.lastGraphTransition ||
-        selection.assetPath != g_state.lastGraphAssetPath ||
-        selection.layerName != g_state.lastGraphLayerName ||
-        selection.entityId != g_state.lastGraphEntity;
-    const bool assetChanged = ctx.selectedAssetPath != g_state.lastSelectedAssetPath;
+        selection.type != pv.state.lastGraphType ||
+        selection.stateIndex != pv.state.lastGraphState ||
+        selection.transitionIndex != pv.state.lastGraphTransition ||
+        selection.assetPath != pv.state.lastGraphAssetPath ||
+        selection.layerName != pv.state.lastGraphLayerName ||
+        selection.entityId != pv.state.lastGraphEntity;
+    const bool assetChanged = ctx.selectedAssetPath != pv.state.lastSelectedAssetPath;
 
-    g_state.lastGraphType = selection.type;
-    g_state.lastGraphState = selection.stateIndex;
-    g_state.lastGraphTransition = selection.transitionIndex;
-    g_state.lastGraphAssetPath = selection.assetPath;
-    g_state.lastGraphLayerName = selection.layerName;
-    g_state.lastGraphEntity = selection.entityId;
-    g_state.lastSelectedAssetPath = ctx.selectedAssetPath;
+    pv.state.lastGraphType = selection.type;
+    pv.state.lastGraphState = selection.stateIndex;
+    pv.state.lastGraphTransition = selection.transitionIndex;
+    pv.state.lastGraphAssetPath = selection.assetPath;
+    pv.state.lastGraphLayerName = selection.layerName;
+    pv.state.lastGraphEntity = selection.entityId;
+    pv.state.lastSelectedAssetPath = ctx.selectedAssetPath;
 
     PreviewTarget candidate;
     bool resolved = false;
-    TargetOrigin origin = g_state.origin;
+    TargetOrigin origin = pv.state.origin;
     const auto isModelAssetPath = [](const std::string& path) {
         const std::string lower = util::StringUtils::ToLower(path);
         return asset::IsModelSourcePath(lower) ||
@@ -1660,8 +1657,8 @@ void UpdatePreviewTarget(EditorContext& ctx)
     scene::GameObject* selectedGo = ctx.GetSelectedGO();
     const scene::EntityID selectedEntity =
         selectedGo ? selectedGo->GetID() : scene::EntityID::INVALID;
-    const bool goChanged = !(selectedEntity == g_state.lastSelectedEntity);
-    g_state.lastSelectedEntity = selectedEntity;
+    const bool goChanged = !(selectedEntity == pv.state.lastSelectedEntity);
+    pv.state.lastSelectedEntity = selectedEntity;
 
     if (graphChanged && ResolveGraphTarget(ctx, candidate)) {
         origin = TargetOrigin::Graph;
@@ -1672,23 +1669,23 @@ void UpdatePreviewTarget(EditorContext& ctx)
         // Asset Browser から別のモデルを選んだ場合も「再アタッチ」とみなし、
         // 以降の Clip 選択ではこのモデルを保持する。`.anim` 選択では変更しない。
         if (isModelAssetPath(ctx.selectedAssetPath) && !candidate.modelPath.empty()) {
-            g_state.attachedModelPath = candidate.modelPath;
+            pv.state.attachedModelPath = candidate.modelPath;
         }
     } else if (goChanged && ResolveGameObjectTarget(ctx, candidate)) {
         origin = TargetOrigin::GameObject;
         resolved = true;
-    } else if (g_state.origin == TargetOrigin::GameObject) {
+    } else if (pv.state.origin == TargetOrigin::GameObject) {
         resolved = ResolveGameObjectTarget(ctx, candidate);
-    } else if (g_state.origin == TargetOrigin::Graph) {
+    } else if (pv.state.origin == TargetOrigin::Graph) {
         // 継続中の対象は毎フレーム再解決し、Duration 等のパラメーター編集を即反映する。
         resolved = ResolveGraphTarget(ctx, candidate);
-    } else if (g_state.origin == TargetOrigin::Asset) {
+    } else if (pv.state.origin == TargetOrigin::Asset) {
         resolved = ResolveAssetTarget(ctx, candidate);
     }
     // origin == Manual (ドロップ指定) は選択に追従しないため、
     // graphChanged / assetChanged で新しい対象が解決されるまで現状維持する。
 
-    if (!resolved && g_state.origin == TargetOrigin::None) {
+    if (!resolved && pv.state.origin == TargetOrigin::None) {
         if (ResolveGraphTarget(ctx, candidate)) {
             origin = TargetOrigin::Graph;
             resolved = true;
@@ -1702,13 +1699,13 @@ void UpdatePreviewTarget(EditorContext& ctx)
         return;
     }
 
-    const bool identityChanged = !candidate.SameIdentity(g_state.target);
-    g_state.target = candidate;
-    g_state.origin = origin;
+    const bool identityChanged = !candidate.SameIdentity(pv.state.target);
+    pv.state.target = candidate;
+    pv.state.origin = origin;
     if (identityChanged) {
-        g_state.time = 0.0f;
-        g_state.playing = true;
-        g_state.needsFraming = true;
+        pv.state.time = 0.0f;
+        pv.state.playing = true;
+        pv.state.needsFraming = true;
     }
 }
 
@@ -1797,16 +1794,16 @@ void ComputeModelBounds(const asset::Model& model, PreviewBounds& out)
     out.radiusXZ = (std::max)(std::sqrt(dx * dx + dz * dz), 0.02f);
 }
 
-void PreviewCameraBasis(math::Vector3& outRight, math::Vector3& outUp, math::Vector3& outForward)
+void PreviewCameraBasis(AnimationPreviewContext& pv, math::Vector3& outRight, math::Vector3& outUp, math::Vector3& outForward)
 {
-    const float cosPitch = std::cos(g_state.pitch);
+    const float cosPitch = std::cos(pv.state.pitch);
     const math::Vector3 orbitDir{
-        cosPitch * std::sin(g_state.yaw),
-        std::sin(g_state.pitch),
-        cosPitch * std::cos(g_state.yaw)
+        cosPitch * std::sin(pv.state.yaw),
+        std::sin(pv.state.pitch),
+        cosPitch * std::cos(pv.state.yaw)
     };
     outForward = { -orbitDir.x, -orbitDir.y, -orbitDir.z };
-    outRight = { std::cos(g_state.yaw), 0.0f, -std::sin(g_state.yaw) };
+    outRight = { std::cos(pv.state.yaw), 0.0f, -std::sin(pv.state.yaw) };
     // up = (-forward) × right。yaw=pitch=0 で (0,1,0) になる並び。
     outUp = {
         orbitDir.y * outRight.z - orbitDir.z * outRight.y,
@@ -1817,44 +1814,45 @@ void PreviewCameraBasis(math::Vector3& outRight, math::Vector3& outUp, math::Vec
 
 bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
 {
+    auto& pv = *ctx.animationPreview;
     if (!ctx.renderer || !ctx.resources) {
         return false;
     }
-    const std::string renderIdentity = g_maskPreview.active
-        ? "mask|" + g_maskPreview.modelPath + "|" + g_maskPreview.maskPath + "|" +
-            MaskPreviewRevision(g_maskPreview.mask)
+    const std::string renderIdentity = pv.maskPreview.active
+        ? "mask|" + pv.maskPreview.modelPath + "|" + pv.maskPreview.maskPath + "|" +
+            MaskPreviewRevision(pv.maskPreview.mask)
         : "animation";
-    if (g_state.lastRenderFrame == ImGui::GetFrameCount()
-        && g_state.lastRenderIdentity == renderIdentity) {
-        return g_state.lastRenderOk;
+    if (pv.state.lastRenderFrame == ImGui::GetFrameCount()
+        && pv.state.lastRenderIdentity == renderIdentity) {
+        return pv.state.lastRenderOk;
     }
-    g_state.lastRenderFrame = ImGui::GetFrameCount();
-    g_state.lastRenderIdentity = renderIdentity;
-    g_state.lastRenderOk = false;
+    pv.state.lastRenderFrame = ImGui::GetFrameCount();
+    pv.state.lastRenderIdentity = renderIdentity;
+    pv.state.lastRenderOk = false;
 
     auto& resources = *ctx.resources;
-    if (!EnsurePreviewGpu(resources)) {
+    if (!EnsurePreviewGpu(pv, resources)) {
         return false;
     }
 
-    const asset::Model* model = asset::AssetManager::LoadAndGet<asset::Model>(g_state.target.modelPath);
+    const asset::Model* model = asset::AssetManager::LoadAndGet<asset::Model>(pv.state.target.modelPath);
     if (!model || model->meshes.empty()) {
         return false;
     }
 
     // クリップ解決 + 時刻計算
     const asset::AnimationClip* clipA =
-        ResolveClip(model, g_state.target.clipName, g_state.target.animAssetPath);
+        ResolveClip(model, pv.state.target.clipName, pv.state.target.animAssetPath);
     const asset::AnimationClip* clipB = nullptr;
-    if (g_state.target.mode == PreviewTarget::Mode::Transition) {
-        const asset::Model* toModel = g_state.target.toSourcePath == g_state.target.modelPath
+    if (pv.state.target.mode == PreviewTarget::Mode::Transition) {
+        const asset::Model* toModel = pv.state.target.toSourcePath == pv.state.target.modelPath
             ? model
-            : asset::AssetManager::LoadAndGet<asset::Model>(g_state.target.toSourcePath);
-        clipB = ResolveClip(toModel, g_state.target.toClipName,
-                            g_state.target.toAnimAssetPath);
+            : asset::AssetManager::LoadAndGet<asset::Model>(pv.state.target.toSourcePath);
+        clipB = ResolveClip(toModel, pv.state.target.toClipName,
+                            pv.state.target.toAnimAssetPath);
     }
     float secondsA = 0.0f, secondsB = 0.0f, blendWeight = 0.0f;
-    ComputePlaybackSample(clipA, clipB, secondsA, secondsB, blendWeight);
+    ComputePlaybackSample(pv, clipA, clipB, secondsA, secondsB, blendWeight);
 
     // スキニングパレット + ノードアニメーション
     const bool hasRigidMeshes = std::any_of(
@@ -1864,11 +1862,11 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     const bool needsNodePose = hasRigidMeshes && model->skeleton && clipA;
     // 接地リングはルートボーンの «今» の位置を要るので、有効ならポーズを組む。
     const bool wantsDebugPose =
-        g_state.showBones || g_state.showBoneNames || g_state.showTrail ||
-        g_state.showGhost || g_state.showInfo || g_state.showRootMotion ||
-        g_state.selectedBoneNode >= 0 || g_state.view.showGroundRing || needsNodePose;
-    g_state.debugPoseValid = false;
-    g_state.selectedBoneValid = false;
+        pv.state.showBones || pv.state.showBoneNames || pv.state.showTrail ||
+        pv.state.showGhost || pv.state.showInfo || pv.state.showRootMotion ||
+        pv.state.selectedBoneNode >= 0 || pv.state.view.showGroundRing || needsNodePose;
+    pv.state.debugPoseValid = false;
+    pv.state.selectedBoneValid = false;
 
     PreviewSkinningCB skinning{};
     for (auto& bone : skinning.boneMatrices) {
@@ -1887,15 +1885,15 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     if (model->skeleton && model->skeleton->rootNodeIndex >= 0 && clipA) {
         const asset::Skeleton& skeleton = *model->skeleton;
         const int assetGeneration = asset::AssetManager::GetAssetGeneration();
-        const bool tracksAChanged = g_state.tracksA.Update(skeleton, clipA, assetGeneration);
-        const bool tracksBChanged = g_state.tracksB.Update(skeleton, clipB, assetGeneration);
+        const bool tracksAChanged = pv.state.tracksA.Update(skeleton, clipA, assetGeneration);
+        const bool tracksBChanged = pv.state.tracksB.Update(skeleton, clipB, assetGeneration);
         // パスが同じホットリロードでも軌跡・解析・カーブを旧クリップから再利用しない。
         if (tracksAChanged || tracksBChanged) {
-            g_state.debugCacheIdentity.clear();
-            g_state.rootMotionCacheKey.clear();
-            g_state.curveCacheKey.clear();
+            pv.state.debugCacheIdentity.clear();
+            pv.state.rootMotionCacheKey.clear();
+            pv.state.curveCacheKey.clear();
         }
-        const AnimationTrackTable* blendTracks = clipB ? &g_state.tracksB : nullptr;
+        const AnimationTrackTable* blendTracks = clipB ? &pv.state.tracksB : nullptr;
         std::vector<math::Matrix4> palette(skeleton.bones.size(),
                                            math::Matrix4::Identity());
         std::vector<math::Matrix4>* nodeGlobalsPtr = nullptr;
@@ -1909,7 +1907,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
         const double ticksB = clipB
             ? static_cast<double>(secondsB) * ClipTicksPerSecond(*clipB)
             : 0.0;
-        EvaluatePreviewNode(skeleton, g_state.tracksA, ticksA, blendTracks, ticksB, blendWeight,
+        EvaluatePreviewNode(skeleton, pv.state.tracksA, ticksA, blendTracks, ticksB, blendWeight,
                             skeleton.rootNodeIndex, math::Matrix4::Identity(), palette,
                             nodeGlobalsPtr);
         const size_t count =
@@ -1920,35 +1918,35 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
 
         if (wantsDebugPose) {
             // 対応表が失効した場合も軌跡とトラック有無を再計算する。
-            const std::string cacheIdentity = g_state.target.modelPath + "|" +
-                g_state.target.clipName + "|" + g_state.target.animAssetPath + "|" +
-                g_state.target.toClipName;
-            if (cacheIdentity != g_state.debugCacheIdentity) {
-                g_state.debugCacheIdentity = cacheIdentity;
-                g_state.selectedBoneNode = -1;
-                g_state.nodeHasTrack.assign(skeleton.nodes.size(), 0);
-                g_state.animatedNodeCount = 0;
-                g_state.boneNodeCount = 0;
+            const std::string cacheIdentity = pv.state.target.modelPath + "|" +
+                pv.state.target.clipName + "|" + pv.state.target.animAssetPath + "|" +
+                pv.state.target.toClipName;
+            if (cacheIdentity != pv.state.debugCacheIdentity) {
+                pv.state.debugCacheIdentity = cacheIdentity;
+                pv.state.selectedBoneNode = -1;
+                pv.state.nodeHasTrack.assign(skeleton.nodes.size(), 0);
+                pv.state.animatedNodeCount = 0;
+                pv.state.boneNodeCount = 0;
                 for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
                     if (skeleton.nodes[i].boneIndex < 0) {
                         continue;
                     }
-                    ++g_state.boneNodeCount;
-                    if (g_state.tracksA[i]) {
-                        g_state.nodeHasTrack[i] = 1;
-                        ++g_state.animatedNodeCount;
+                    ++pv.state.boneNodeCount;
+                    if (pv.state.tracksA[i]) {
+                        pv.state.nodeHasTrack[i] = 1;
+                        ++pv.state.animatedNodeCount;
                     }
                 }
-                BuildTrailPoints(skeleton, *clipA, g_state.tracksA,
-                                 g_state.trailPoints, g_state.trailNodeIndex);
+                BuildTrailPoints(skeleton, *clipA, pv.state.tracksA,
+                                 pv.state.trailPoints, pv.state.trailNodeIndex);
             }
 
             // ルートモーション解析はクリップ単位で 1 回。トグルを後から点けた場合も
             // «そのクリップでまだ解析していない» としてここで組む。
-            if (g_state.showRootMotion &&
-                g_state.rootMotionCacheKey != g_state.debugCacheIdentity) {
-                g_state.rootMotionCacheKey = g_state.debugCacheIdentity;
-                AnalyzeRootMotion(skeleton, *clipA, g_state.tracksA, g_state.rootMotion);
+            if (pv.state.showRootMotion &&
+                pv.state.rootMotionCacheKey != pv.state.debugCacheIdentity) {
+                pv.state.rootMotionCacheKey = pv.state.debugCacheIdentity;
+                AnalyzeRootMotion(skeleton, *clipA, pv.state.tracksA, pv.state.rootMotion);
             }
 
             // ノードグローバル → ワールド位置 (メッシュと同じく rootInverse 空間へ揃える)
@@ -1959,17 +1957,17 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                     out[i] = MatrixTranslation(skeleton.rootInverseTransform * globals[i]);
                 }
             };
-            globalsToPositions(previewNodeGlobals, g_state.jointPositions);
+            globalsToPositions(previewNodeGlobals, pv.state.jointPositions);
 
             // オニオンスキン: 前後フレームのスケルトンを併記して動きの変化量を読めるようにする。
-            if (g_state.showGhost) {
+            if (pv.state.showGhost) {
                 // 手動オフセット指定があればそれを、無ければタイムライン長依存の自動値を使う。
-                const float ghostOffset = g_state.ghostOffsetSeconds > 0.0001f
-                    ? g_state.ghostOffsetSeconds
-                    : (std::max)(g_state.timelineLength / 14.0f, 1.0f / 30.0f);
+                const float ghostOffset = pv.state.ghostOffsetSeconds > 0.0001f
+                    ? pv.state.ghostOffsetSeconds
+                    : (std::max)(pv.state.timelineLength / 14.0f, 1.0f / 30.0f);
                 auto evaluateGhost = [&](float atTime, std::vector<math::Vector3>& out) {
                     float ghostA = 0.0f, ghostB = 0.0f, ghostBlend = 0.0f, unusedLen = 0.0f;
-                    ComputePlaybackSampleAt(WrapTime(atTime, g_state.timelineLength),
+                    ComputePlaybackSampleAt(pv, WrapTime(atTime, pv.state.timelineLength),
                                             clipA, clipB,
                                             ghostA, ghostB, ghostBlend, unusedLen);
                     std::vector<math::Matrix4> ghostPalette(skeleton.bones.size(),
@@ -1977,7 +1975,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                     std::vector<math::Matrix4> ghostGlobals(skeleton.nodes.size(),
                                                             math::Matrix4::Identity());
                     EvaluatePreviewNode(
-                        skeleton, g_state.tracksA,
+                        skeleton, pv.state.tracksA,
                         static_cast<double>(ghostA) * ClipTicksPerSecond(*clipA),
                         blendTracks,
                         clipB ? static_cast<double>(ghostB) * ClipTicksPerSecond(*clipB) : 0.0,
@@ -1985,86 +1983,86 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                         ghostPalette, &ghostGlobals);
                     globalsToPositions(ghostGlobals, out);
                 };
-                evaluateGhost(g_state.time - ghostOffset, g_state.ghostPrevPositions);
-                evaluateGhost(g_state.time + ghostOffset, g_state.ghostNextPositions);
+                evaluateGhost(pv.state.time - ghostOffset, pv.state.ghostPrevPositions);
+                evaluateGhost(pv.state.time + ghostOffset, pv.state.ghostNextPositions);
             }
 
             // 選択中ボーンのローカル TRS とキー数をライブ更新する。
-            if (g_state.selectedBoneNode >= 0 &&
-                g_state.selectedBoneNode < static_cast<int>(skeleton.nodes.size())) {
+            if (pv.state.selectedBoneNode >= 0 &&
+                pv.state.selectedBoneNode < static_cast<int>(skeleton.nodes.size())) {
                 const auto& node =
-                    skeleton.nodes[static_cast<size_t>(g_state.selectedBoneNode)];
-                const auto* track = g_state.tracksA[static_cast<size_t>(g_state.selectedBoneNode)];
-                g_state.selectedBonePose = SamplePoseFromTrack(node, track, ticksA);
+                    skeleton.nodes[static_cast<size_t>(pv.state.selectedBoneNode)];
+                const auto* track = pv.state.tracksA[static_cast<size_t>(pv.state.selectedBoneNode)];
+                pv.state.selectedBonePose = SamplePoseFromTrack(node, track, ticksA);
                 if (track) {
-                    g_state.selectedBoneKeyCounts[0] = static_cast<int>(track->positions.size());
-                    g_state.selectedBoneKeyCounts[1] = static_cast<int>(track->rotations.size());
-                    g_state.selectedBoneKeyCounts[2] = static_cast<int>(track->scales.size());
+                    pv.state.selectedBoneKeyCounts[0] = static_cast<int>(track->positions.size());
+                    pv.state.selectedBoneKeyCounts[1] = static_cast<int>(track->rotations.size());
+                    pv.state.selectedBoneKeyCounts[2] = static_cast<int>(track->scales.size());
                 } else {
-                    g_state.selectedBoneKeyCounts[0] = 0;
-                    g_state.selectedBoneKeyCounts[1] = 0;
-                    g_state.selectedBoneKeyCounts[2] = 0;
+                    pv.state.selectedBoneKeyCounts[0] = 0;
+                    pv.state.selectedBoneKeyCounts[1] = 0;
+                    pv.state.selectedBoneKeyCounts[2] = 0;
                 }
-                g_state.selectedBoneValid = true;
+                pv.state.selectedBoneValid = true;
 
                 // カーブグラフ用の全長サンプルは、ボーンかクリップが変わったときだけ再計算する。
-                if (g_state.showCurves) {
-                    const std::string curveKey = g_state.debugCacheIdentity + "|" +
-                        std::to_string(g_state.selectedBoneNode);
-                    if (curveKey != g_state.curveCacheKey) {
-                        g_state.curveCacheKey = curveKey;
+                if (pv.state.showCurves) {
+                    const std::string curveKey = pv.state.debugCacheIdentity + "|" +
+                        std::to_string(pv.state.selectedBoneNode);
+                    if (curveKey != pv.state.curveCacheKey) {
+                        pv.state.curveCacheKey = curveKey;
                         BuildBoneCurves(
-                            skeleton, *clipA, g_state.tracksA, g_state.selectedBoneNode,
-                            g_state.curvePosX, g_state.curvePosY, g_state.curvePosZ,
-                            g_state.curveRotX, g_state.curveRotY, g_state.curveRotZ,
-                            g_state.curvePosMin, g_state.curvePosMax,
-                            g_state.curveRotMin, g_state.curveRotMax);
+                            skeleton, *clipA, pv.state.tracksA, pv.state.selectedBoneNode,
+                            pv.state.curvePosX, pv.state.curvePosY, pv.state.curvePosZ,
+                            pv.state.curveRotX, pv.state.curveRotY, pv.state.curveRotZ,
+                            pv.state.curvePosMin, pv.state.curvePosMax,
+                            pv.state.curveRotMin, pv.state.curveRotMax);
                     }
                 }
             }
 
-            g_state.debugPoseValid = true;
+            pv.state.debugPoseValid = true;
         }
     }
-    resources.Update(g_gpu.skinningCB, &skinning, sizeof(skinning));
+    resources.Update(pv.gpu.skinningCB, &skinning, sizeof(skinning));
 
     // カメラ (オービット)
     PreviewBounds bounds;
     ComputeModelBounds(*model, bounds);
-    g_state.groundY = bounds.minY;
-    g_state.boundsRadius = bounds.radius;
-    g_state.footprintRadius = bounds.radiusXZ;
-    if (g_state.hasPendingFocus) {
+    pv.state.groundY = bounds.minY;
+    pv.state.boundsRadius = bounds.radius;
+    pv.state.footprintRadius = bounds.radiusXZ;
+    if (pv.state.hasPendingFocus) {
         // ボーンフォーカス: 距離は «その部位が画面に収まる» 程度まで寄せる。
-        g_state.focus = g_state.pendingFocus;
-        if (g_state.pendingDistance > 0.0f) {
-            g_state.distance = g_state.pendingDistance;
+        pv.state.focus = pv.state.pendingFocus;
+        if (pv.state.pendingDistance > 0.0f) {
+            pv.state.distance = pv.state.pendingDistance;
         }
-        g_state.hasPendingFocus = false;
-        g_state.needsFraming = false;
-    } else if (g_state.needsFraming || g_state.distance <= 0.0f) {
-        g_state.focus = bounds.center;
-        g_state.distance = bounds.radius * 2.6f;
-        g_state.needsFraming = false;
+        pv.state.hasPendingFocus = false;
+        pv.state.needsFraming = false;
+    } else if (pv.state.needsFraming || pv.state.distance <= 0.0f) {
+        pv.state.focus = bounds.center;
+        pv.state.distance = bounds.radius * 2.6f;
+        pv.state.needsFraming = false;
     }
-    const float cosPitch = std::cos(g_state.pitch);
+    const float cosPitch = std::cos(pv.state.pitch);
     const math::Vector3 orbitOffset{
-        cosPitch * std::sin(g_state.yaw) * g_state.distance,
-        std::sin(g_state.pitch) * g_state.distance,
-        cosPitch * std::cos(g_state.yaw) * g_state.distance
+        cosPitch * std::sin(pv.state.yaw) * pv.state.distance,
+        std::sin(pv.state.pitch) * pv.state.distance,
+        cosPitch * std::cos(pv.state.yaw) * pv.state.distance
     };
     renderer::Camera camera;
-    camera.m_position = g_state.focus + orbitOffset;
+    camera.m_position = pv.state.focus + orbitOffset;
     camera.m_aspect = (std::max)(displayAspect, 0.1f);
-    camera.m_fovY = std::clamp(g_state.view.fovY, 12.0f, 90.0f);
-    camera.m_near = (std::max)(0.01f, g_state.distance * 0.01f);
-    camera.m_far = (std::max)(50.0f, g_state.distance + bounds.radius * 8.0f);
-    camera.LookAt(g_state.focus);
+    camera.m_fovY = std::clamp(pv.state.view.fovY, 12.0f, 90.0f);
+    camera.m_near = (std::max)(0.01f, pv.state.distance * 0.01f);
+    camera.m_far = (std::max)(50.0f, pv.state.distance + bounds.radius * 8.0f);
+    camera.LookAt(pv.state.focus);
 
     const auto frameData = renderer::MakeCameraFrameCB(camera, 0.0f, 0.0f);
-    resources.Update(g_gpu.frameCB, &frameData, sizeof(frameData));
+    resources.Update(pv.gpu.frameCB, &frameData, sizeof(frameData));
     // オーバーレイ (ボーン線など) が CPU 側で同じ射影を使えるように保持する。
-    g_state.debugViewProjection = frameData.viewProjection;
+    pv.state.debugViewProjection = frameData.viewProjection;
 
     renderer::PerObjectCB objectData{};
     objectData.world = math::Matrix4::Identity();
@@ -2075,11 +2073,11 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     math::Vector3 keyOffset =
         camera.m_position +
         math::Vector3{ bounds.radius * 1.4f, bounds.radius * 1.8f, bounds.radius * 0.8f } -
-        g_state.focus;
+        pv.state.focus;
     // キーライトだけを水平回転させる。陰の出方を変えてシルエットを読むための調整口。
-    if (std::abs(g_state.view.lightYaw) > 0.0001f) {
-        const float cs = std::cos(g_state.view.lightYaw);
-        const float sn = std::sin(g_state.view.lightYaw);
+    if (std::abs(pv.state.view.lightYaw) > 0.0001f) {
+        const float cs = std::cos(pv.state.view.lightYaw);
+        const float sn = std::sin(pv.state.view.lightYaw);
         keyOffset = { keyOffset.x * cs + keyOffset.z * sn,
                       keyOffset.y,
                       -keyOffset.x * sn + keyOffset.z * cs };
@@ -2098,7 +2096,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                           const math::Vector3& offset,
                           const math::Vector3& color,
                           float intensity) {
-        light.position = g_state.focus + offset;
+        light.position = pv.state.focus + offset;
         light.color = color;
         light.range = bounds.radius * 20.0f;
         const float dist = offset.Length();
@@ -2112,7 +2110,7 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                { -bounds.radius * 1.6f, bounds.radius * 2.4f, bounds.radius * 2.6f },
                { 1.0f, 1.0f, 1.0f }, 0.9f);
     lightData.pointLightCount = 2;
-    resources.Update(g_gpu.lightCB, &lightData, sizeof(lightData));
+    resources.Update(pv.gpu.lightCB, &lightData, sizeof(lightData));
 
     // シャドウは bias=1.0 で常時ライティング扱いにして無効化する (サムネイルと同じ手法)。
     renderer::ShadowConstantsCB shadowData{};
@@ -2120,22 +2118,22 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     shadowData.shadowMapTexelSize[0] = 0.0f;
     shadowData.shadowMapTexelSize[1] = 0.0f;
     shadowData.shadowBias = 1.0f;
-    resources.Update(g_gpu.shadowCB, &shadowData, sizeof(shadowData));
+    resources.Update(pv.gpu.shadowCB, &shadowData, sizeof(shadowData));
 
     // 描画
     auto& renderer = *ctx.renderer;
-    renderer.SetRenderTarget(g_gpu.renderTarget, resources);
+    renderer.SetRenderTarget(pv.gpu.renderTarget, resources);
     const int backgroundIndex =
-        std::clamp(g_state.view.background, 0, kPreviewBackgroundCount - 1);
+        std::clamp(pv.state.view.background, 0, kPreviewBackgroundCount - 1);
     const auto& bg = kPreviewBackgrounds[backgroundIndex];
     renderer.Clear({ bg[0], bg[1], bg[2], bg[3] });
     renderer.ClearDepth();
-    const bool maskColorMode = g_maskPreview.active && g_maskPreview.loaded;
+    const bool maskColorMode = pv.maskPreview.active && pv.maskPreview.loaded;
     // スキンメッシュの着色に使うボーン別ウェイト。描画は RenderPreviewFrame が
     // キャッシュミスのときだけ呼ぶので、ここで組んでもフレームごとには走らない。
     const std::vector<float> boneMaskWeights =
         (maskColorMode && model->skeleton)
-            ? BuildBoneMaskWeights(*model->skeleton, g_maskPreview.mask)
+            ? BuildBoneMaskWeights(*model->skeleton, pv.maskPreview.mask)
             : std::vector<float>{};
 
     const auto previewWorldForMesh = [&](size_t meshIndex,
@@ -2170,21 +2168,21 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
         }
         return meshWorld;
     };
-    g_state.meshPreviewWorlds.assign(model->meshes.size(), math::Matrix4::Identity());
+    pv.state.meshPreviewWorlds.assign(model->meshes.size(), math::Matrix4::Identity());
     const auto updateMeshObjectTransform = [&](size_t meshIndex,
                                                const renderer::Mesh& mesh) {
         const math::Matrix4 meshWorld = previewWorldForMesh(meshIndex, mesh);
-        g_state.meshPreviewWorlds[meshIndex] = meshWorld;
+        pv.state.meshPreviewWorlds[meshIndex] = meshWorld;
         objectData.world = meshWorld;
         objectData.worldInvTranspose = math::Matrix4::InverseTransposeAffine(meshWorld);
-        resources.Update(g_gpu.objectCB, &objectData, sizeof(objectData));
+        resources.Update(pv.gpu.objectCB, &objectData, sizeof(objectData));
     };
 
-    const auto meshPso = (g_state.view.wireframe && g_gpu.wireframePso.IsValid())
-        ? g_gpu.wireframePso : g_gpu.pso;
+    const auto meshPso = (pv.state.view.wireframe && pv.gpu.wireframePso.IsValid())
+        ? pv.gpu.wireframePso : pv.gpu.pso;
 
     // Mesh トグル Off のときはスケルトンオーバーレイだけを見せる (デバッグ時の視認性優先)。
-    for (size_t i = 0; g_state.showMesh && i < model->meshes.size(); ++i) {
+    for (size_t i = 0; pv.state.showMesh && i < model->meshes.size(); ++i) {
         const auto& mesh = model->meshes[i];
         if (!mesh || !mesh->vertexBuffer.IsValid() || !mesh->indexBuffer.IsValid()) {
             continue;
@@ -2212,14 +2210,14 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
         dc.indexCount = mesh->indexCount;
         dc.vertexCount = mesh->vertexCount;
         dc.pipelineState = meshPso;
-        dc.constantBuffers[renderer::cb::CAMERA] = g_gpu.frameCB;
-        dc.constantBuffers[renderer::cb::OBJECT] = g_gpu.objectCB;
-        dc.constantBuffers[renderer::cb::LIGHT] = g_gpu.lightCB;
-        dc.constantBuffers[renderer::cb::SHADOW] = g_gpu.shadowCB;
-        dc.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = g_gpu.punctualShadowCB;
-        dc.constantBuffers[renderer::cb::CLUSTER] = g_gpu.clusterCB;
+        dc.constantBuffers[renderer::cb::CAMERA] = pv.gpu.frameCB;
+        dc.constantBuffers[renderer::cb::OBJECT] = pv.gpu.objectCB;
+        dc.constantBuffers[renderer::cb::LIGHT] = pv.gpu.lightCB;
+        dc.constantBuffers[renderer::cb::SHADOW] = pv.gpu.shadowCB;
+        dc.constantBuffers[renderer::cb::PUNCTUAL_SHADOW] = pv.gpu.punctualShadowCB;
+        dc.constantBuffers[renderer::cb::CLUSTER] = pv.gpu.clusterCB;
         if (mesh->isSkinned) {
-            dc.constantBuffers[renderer::cb::SKINNING] = g_gpu.skinningCB;
+            dc.constantBuffers[renderer::cb::SKINNING] = pv.gpu.skinningCB;
         }
 
         if (maskColorMode) {
@@ -2227,11 +2225,11 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
             // メッシュを担当ノードの実効ウェイト色で描く。
             PreviewMaterialCB materialData{};
             const float weight =
-                MaskWeightForMesh(*model, i, g_maskPreview.mask, boneMaskWeights);
+                MaskWeightForMesh(*model, i, pv.maskPreview.mask, boneMaskWeights);
             ImVec4 color = MaskWeightColor(weight);
             const int meshNodeIndex = model->FindNodeForMesh(static_cast<uint32_t>(i));
             const bool selectedMesh = meshNodeIndex >= 0
-                && g_maskPreview.selectedNodePath ==
+                && pv.maskPreview.selectedNodePath ==
                     MaskPathForModelNode(*model, meshNodeIndex);
             if (selectedMesh) {
                 // 選択部位は白を少し混ぜて明るくし、色相 (Weight) を残したままフォーカスを示す。
@@ -2240,9 +2238,9 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                 color.z += (1.0f - color.z) * 0.45f;
             }
             materialData.albedo = { color.x, color.y, color.z, 1.0f };
-            resources.Update(g_gpu.materialCB, &materialData, sizeof(materialData));
-            dc.shader = mesh->isSkinned ? g_gpu.skinnedShader : g_gpu.surfaceShader;
-            dc.constantBuffers[renderer::cb::MATERIAL] = g_gpu.materialCB;
+            resources.Update(pv.gpu.materialCB, &materialData, sizeof(materialData));
+            dc.shader = mesh->isSkinned ? pv.gpu.skinnedShader : pv.gpu.surfaceShader;
+            dc.constantBuffers[renderer::cb::MATERIAL] = pv.gpu.materialCB;
         } else if (useMaterial) {
             dc.shader             = material->shader;
             dc.constantBuffers[renderer::cb::MATERIAL] = material->paramsBuffer;
@@ -2259,9 +2257,9 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
                 albedoTexture = material->textures[renderer::srv::ALBEDO];
                 materialData.textureMask = 1u;
             }
-            resources.Update(g_gpu.materialCB, &materialData, sizeof(materialData));
-            dc.shader             = mesh->isSkinned ? g_gpu.skinnedShader : g_gpu.surfaceShader;
-            dc.constantBuffers[renderer::cb::MATERIAL] = g_gpu.materialCB;
+            resources.Update(pv.gpu.materialCB, &materialData, sizeof(materialData));
+            dc.shader             = mesh->isSkinned ? pv.gpu.skinnedShader : pv.gpu.surfaceShader;
+            dc.constantBuffers[renderer::cb::MATERIAL] = pv.gpu.materialCB;
             dc.textures[renderer::srv::ALBEDO]        = albedoTexture;
         }
         renderer.Submit(dc, resources);
@@ -2270,51 +2268,51 @@ bool RenderPreviewFrame(EditorContext& ctx, float displayAspect)
     // 床グリッド / 接地リング
     // メッシュより «後» に出す。DEPTH_READ なので、既に書かれた深度がそのまま
     // 「モデルの手前か奥か」の判定になり、キャラクターの向こう側だけが隠れる。
-    if ((g_state.view.showGrid || g_state.view.showGroundRing) &&
+    if ((pv.state.view.showGrid || pv.state.view.showGroundRing) &&
         EnsurePreviewLineGpu(resources)) {
         const PreviewLineCameraCB lineCamera{ frameData.viewProjection };
         resources.Update(LineGpu(resources).cameraCB, &lineCamera, sizeof(lineCamera));
 
         std::vector<PreviewLineVertex> lines;
         lines.reserve(2048);
-        if (g_state.view.showGrid) {
-            BuildPreviewGridLines(lines);
+        if (pv.state.view.showGrid) {
+            BuildPreviewGridLines(pv, lines);
         }
-        if (g_state.view.showGroundRing) {
-            math::Vector3 rootWorld{ g_state.focus.x, g_state.groundY, g_state.focus.z };
-            if (g_state.trailNodeIndex >= 0 &&
-                g_state.trailNodeIndex < static_cast<int>(g_state.jointPositions.size()))
-                rootWorld = g_state.jointPositions[
-                    static_cast<size_t>(g_state.trailNodeIndex)];
-            BuildPreviewGroundRing(lines, rootWorld);
+        if (pv.state.view.showGroundRing) {
+            math::Vector3 rootWorld{ pv.state.focus.x, pv.state.groundY, pv.state.focus.z };
+            if (pv.state.trailNodeIndex >= 0 &&
+                pv.state.trailNodeIndex < static_cast<int>(pv.state.jointPositions.size()))
+                rootWorld = pv.state.jointPositions[
+                    static_cast<size_t>(pv.state.trailNodeIndex)];
+            BuildPreviewGroundRing(pv, lines, rootWorld);
         }
         SubmitPreviewLines(renderer, resources, lines);
     }
 
     // ImGui 描画中の RT 切り替えなので、必ずバックバッファへ戻す。
     renderer.SetRenderTarget(renderer::ResourceHandle<renderer::RenderTargetTag>{}, resources);
-    g_state.lastRenderOk = true;
+    pv.state.lastRenderOk = true;
     return true;
 }
 
 /// @note 再生時刻を進める。複数箇所 (Inspector + パネル) から呼ばれても 1 フレーム 1 回だけ。
-void AdvancePlayback()
+void AdvancePlayback(AnimationPreviewContext& pv)
 {
-    if (g_state.lastAdvanceFrame == ImGui::GetFrameCount()) {
+    if (pv.state.lastAdvanceFrame == ImGui::GetFrameCount()) {
         return;
     }
-    g_state.lastAdvanceFrame = ImGui::GetFrameCount();
-    if (!g_state.playing) {
+    pv.state.lastAdvanceFrame = ImGui::GetFrameCount();
+    if (!pv.state.playing) {
         return;
     }
 
-    g_state.time += ImGui::GetIO().DeltaTime * g_state.speed;
-    if (g_state.time > g_state.timelineLength) {
-        if (g_state.loop) {
-            g_state.time = WrapTime(g_state.time, g_state.timelineLength);
+    pv.state.time += ImGui::GetIO().DeltaTime * pv.state.speed;
+    if (pv.state.time > pv.state.timelineLength) {
+        if (pv.state.loop) {
+            pv.state.time = WrapTime(pv.state.time, pv.state.timelineLength);
         } else {
-            g_state.time = g_state.timelineLength;
-            g_state.playing = false;
+            pv.state.time = pv.state.timelineLength;
+            pv.state.playing = false;
         }
     }
 }
@@ -2323,60 +2321,71 @@ void AdvancePlayback()
 
 namespace fbzz::editor {
 
+std::shared_ptr<animpreview::AnimationPreviewContext> CreateAnimationPreviewContext()
+{
+    return std::make_shared<animpreview::AnimationPreviewContext>();
+}
+
 void TickAnimationPreview(EditorContext& ctx)
 {
+    auto& pv = *ctx.animationPreview;
     // Mask Preview の一時対象を通常 Animation の選択追従で上書きしない。
-    if (!animpreview::g_maskPreview.active) {
+    if (!pv.maskPreview.active) {
         animpreview::UpdatePreviewTarget(ctx);
     }
-    animpreview::AdvancePlayback();
+    animpreview::AdvancePlayback(pv);
 }
 
-void ShutdownAnimationPreview()
+void ShutdownAnimationPreview(EditorContext& ctx)
 {
+    if (!ctx.animationPreview) {
+        return;
+    }
+    auto& pv = *ctx.animationPreview;
     // ResourceManager は EditorApp の所有物なのでここでは解放せず、次回起動時に無効なハンドルと前回のアタッチ FBX が残らないよう状態だけ初期化する。
     // 表示設定だけ持ち越すのは、EditorApp がこの関数を «パネルから設定を回収する前» に呼ぶため。トグルやカメラまで既定へ戻すと保存される値が常に既定値になる。捨てるのはハンドルと対象だけ。
-    const animpreview::PreviewViewSettings view = animpreview::g_state.view;
-    const bool showMesh      = animpreview::g_state.showMesh;
-    const bool showBones     = animpreview::g_state.showBones;
-    const bool showBoneNames = animpreview::g_state.showBoneNames;
-    const bool showTrail     = animpreview::g_state.showTrail;
-    const bool showGhost     = animpreview::g_state.showGhost;
-    const bool showInfo      = animpreview::g_state.showInfo;
-    const bool showCurves    = animpreview::g_state.showCurves;
-    const bool showRootMotion = animpreview::g_state.showRootMotion;
-    const int  labelMode     = animpreview::g_state.labelMode;
-    const float ghostOffset  = animpreview::g_state.ghostOffsetSeconds;
-    const bool loop          = animpreview::g_state.loop;
-    const float speed        = animpreview::g_state.speed;
-    const float yaw          = animpreview::g_state.yaw;
-    const float pitch        = animpreview::g_state.pitch;
+    const animpreview::PreviewViewSettings view = pv.state.view;
+    const bool showMesh      = pv.state.showMesh;
+    const bool showBones     = pv.state.showBones;
+    const bool showBoneNames = pv.state.showBoneNames;
+    const bool showTrail     = pv.state.showTrail;
+    const bool showGhost     = pv.state.showGhost;
+    const bool showInfo      = pv.state.showInfo;
+    const bool showCurves    = pv.state.showCurves;
+    const bool showRootMotion = pv.state.showRootMotion;
+    const int  labelMode     = pv.state.labelMode;
+    const float ghostOffset  = pv.state.ghostOffsetSeconds;
+    const bool loop          = pv.state.loop;
+    const float speed        = pv.state.speed;
+    const float yaw          = pv.state.yaw;
+    const float pitch        = pv.state.pitch;
 
-    animpreview::g_state = animpreview::PreviewState{};
-    animpreview::g_gpu = animpreview::PreviewGpu{};
-    animpreview::g_materialCache = animpreview::PreviewMaterialCache{};
-    animpreview::g_maskPreview = animpreview::MaskPreviewState{};
+    pv.state = animpreview::PreviewState{};
+    pv.gpu = animpreview::PreviewGpu{};
+    pv.materialCache = animpreview::PreviewMaterialCache{};
+    pv.maskPreview = animpreview::MaskPreviewState{};
 
-    animpreview::g_state.view = view;
-    animpreview::g_state.showMesh = showMesh;
-    animpreview::g_state.showBones = showBones;
-    animpreview::g_state.showBoneNames = showBoneNames;
-    animpreview::g_state.showTrail = showTrail;
-    animpreview::g_state.showGhost = showGhost;
-    animpreview::g_state.showInfo = showInfo;
-    animpreview::g_state.showCurves = showCurves;
-    animpreview::g_state.showRootMotion = showRootMotion;
-    animpreview::g_state.labelMode = labelMode;
-    animpreview::g_state.ghostOffsetSeconds = ghostOffset;
-    animpreview::g_state.loop = loop;
-    animpreview::g_state.speed = speed;
-    animpreview::g_state.yaw = yaw;
-    animpreview::g_state.pitch = pitch;
+    pv.state.view = view;
+    pv.state.showMesh = showMesh;
+    pv.state.showBones = showBones;
+    pv.state.showBoneNames = showBoneNames;
+    pv.state.showTrail = showTrail;
+    pv.state.showGhost = showGhost;
+    pv.state.showInfo = showInfo;
+    pv.state.showCurves = showCurves;
+    pv.state.showRootMotion = showRootMotion;
+    pv.state.labelMode = labelMode;
+    pv.state.ghostOffsetSeconds = ghostOffset;
+    pv.state.loop = loop;
+    pv.state.speed = speed;
+    pv.state.yaw = yaw;
+    pv.state.pitch = pitch;
 }
 
-void LoadAnimationPreviewSettings(const EditorSettings& settings)
+void LoadAnimationPreviewSettings(EditorContext& ctx, const EditorSettings& settings)
 {
-    auto& state = animpreview::g_state;
+    auto& pv = *ctx.animationPreview;
+    auto& state = pv.state;
     state.showMesh           = settings.animationPreview.showMesh;
     state.showBones          = settings.animationPreview.showBones;
     state.showBoneNames      = settings.animationPreview.showBoneNames;
@@ -2402,9 +2411,10 @@ void LoadAnimationPreviewSettings(const EditorSettings& settings)
     state.view.lightYaw      = settings.animationPreview.lightYaw;
 }
 
-void SaveAnimationPreviewSettings(EditorSettings& settings)
+void SaveAnimationPreviewSettings(EditorContext& ctx, EditorSettings& settings)
 {
-    const auto& state = animpreview::g_state;
+    auto& pv = *ctx.animationPreview;
+    const auto& state = pv.state;
     settings.animationPreview.showMesh       = state.showMesh;
     settings.animationPreview.showBones      = state.showBones;
     settings.animationPreview.showBoneNames  = state.showBoneNames;

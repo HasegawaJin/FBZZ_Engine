@@ -107,7 +107,7 @@ void InspectorPanel::DrawAvatarMaskAssetInspector(EditorContext& ctx, const std:
         s_maskPath = absPath;
         s_maskAnchorNode = -1;
         s_maskSelectedPath.clear();
-        ClearAnimationMaskPreviewSelection();
+        ClearAnimationMaskPreviewSelection(ctx);
         maskDraft = AssetDirtyRegistry::FindDraft<asset::AvatarMaskAsset>(absPath);
         if (!maskDraft) {
             maskDraft = std::make_shared<asset::AvatarMaskAsset>();

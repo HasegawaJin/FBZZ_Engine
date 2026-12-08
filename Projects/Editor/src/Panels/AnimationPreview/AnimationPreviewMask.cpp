@@ -25,31 +25,28 @@ namespace fbzz::editor {
 
 using namespace fbzz::editor::animpreview;
 
-namespace {
-std::string g_panelModelPath;
-std::string g_panelMaskPath;
-std::string g_panelLastSelectedAsset;
-} // namespace
-
-void SetAnimationMaskPreviewSelection(std::string_view nodePath)
+void SetAnimationMaskPreviewSelection(EditorContext& ctx, std::string_view nodePath)
 {
-    g_maskPreview.selectedNodePath = std::string(nodePath);
-    g_maskPreview.pendingSelectionPath = g_maskPreview.selectedNodePath;
+    auto& pv = *ctx.animationPreview;
+    pv.maskPreview.selectedNodePath = std::string(nodePath);
+    pv.maskPreview.pendingSelectionPath = pv.maskPreview.selectedNodePath;
 }
 
-bool ConsumeAnimationMaskPreviewSelection(std::string& nodePath)
+bool ConsumeAnimationMaskPreviewSelection(EditorContext& ctx, std::string& nodePath)
 {
-    if (g_maskPreview.pendingSelectionPath.empty()) {
+    auto& pv = *ctx.animationPreview;
+    if (pv.maskPreview.pendingSelectionPath.empty()) {
         return false;
     }
-    nodePath = std::move(g_maskPreview.pendingSelectionPath);
+    nodePath = std::move(pv.maskPreview.pendingSelectionPath);
     return true;
 }
 
-void ClearAnimationMaskPreviewSelection()
+void ClearAnimationMaskPreviewSelection(EditorContext& ctx)
 {
-    g_maskPreview.selectedNodePath.clear();
-    g_maskPreview.pendingSelectionPath.clear();
+    auto& pv = *ctx.animationPreview;
+    pv.maskPreview.selectedNodePath.clear();
+    pv.maskPreview.pendingSelectionPath.clear();
 }
 
 bool DrawAnimationMaskPreviewWidget(EditorContext& ctx,
@@ -58,80 +55,83 @@ bool DrawAnimationMaskPreviewWidget(EditorContext& ctx,
                                     float previewHeight,
                                     const asset::AvatarMaskAsset* maskOverride)
 {
+    auto& pv = *ctx.animationPreview;
     if (modelPath.empty() || maskPath.empty()) {
         return false;
     }
 
     PreviewTarget target;
-    if (!ResolvePathTarget(std::string(modelPath), target)) {
+    if (!ResolvePathTarget(pv, std::string(modelPath), target)) {
         return false;
     }
     target.modelPath = NormalizeAssetPath(std::string(modelPath));
     target.label = util::path_util::GetFilename(target.modelPath);
 
     const std::string normalizedMaskPath = NormalizeAssetPath(std::string(maskPath));
-    const bool targetChanged = g_maskPreview.modelPath != target.modelPath
-        || g_maskPreview.maskPath != normalizedMaskPath || g_state.target.modelPath != target.modelPath;
+    const bool targetChanged = pv.maskPreview.modelPath != target.modelPath
+        || pv.maskPreview.maskPath != normalizedMaskPath || pv.state.target.modelPath != target.modelPath;
     if (targetChanged &&
-        g_maskPreview.pendingSelectionPath.empty()) {
-        ClearAnimationMaskPreviewSelection();
+        pv.maskPreview.pendingSelectionPath.empty()) {
+        ClearAnimationMaskPreviewSelection(ctx);
     }
-    g_maskPreview.active = true;
-    g_maskPreview.modelPath = target.modelPath;
-    g_maskPreview.maskPath = normalizedMaskPath;
+    pv.maskPreview.active = true;
+    pv.maskPreview.modelPath = target.modelPath;
+    pv.maskPreview.maskPath = normalizedMaskPath;
     if (maskOverride) {
-        g_maskPreview.mask = *maskOverride;
-        g_maskPreview.loaded = true;
+        pv.maskPreview.mask = *maskOverride;
+        pv.maskPreview.loaded = true;
     } else {
-        g_maskPreview.mask = asset::AvatarMaskAsset{};
+        pv.maskPreview.mask = asset::AvatarMaskAsset{};
         const std::string resolvedMask =
-            asset::AssetManager::ResolveAssetPath(g_maskPreview.maskPath);
-        g_maskPreview.loaded = asset::LoadAvatarMaskAsset(
-            resolvedMask.empty() ? g_maskPreview.maskPath : resolvedMask, g_maskPreview.mask);
+            asset::AssetManager::ResolveAssetPath(pv.maskPreview.maskPath);
+        pv.maskPreview.loaded = asset::LoadAvatarMaskAsset(
+            resolvedMask.empty() ? pv.maskPreview.maskPath : resolvedMask, pv.maskPreview.mask);
     }
 
-    g_state.target = target;
-    g_state.origin = TargetOrigin::Manual;
-    g_state.time = 0.0f;
-    g_state.playing = false;
+    pv.state.target = target;
+    pv.state.origin = TargetOrigin::Manual;
+    pv.state.time = 0.0f;
+    pv.state.playing = false;
     if (targetChanged) {
-        g_state.needsFraming = true;
+        pv.state.needsFraming = true;
     }
-    const bool previousShowMesh = g_state.showMesh;
-    const bool previousShowBones = g_state.showBones;
-    g_state.showMesh = true;
-    g_state.showBones = true;
+    const bool previousShowMesh = pv.state.showMesh;
+    const bool previousShowBones = pv.state.showBones;
+    pv.state.showMesh = true;
+    pv.state.showBones = true;
     const bool result = DrawAnimationPreviewWidget(ctx, previewHeight);
-    g_state.showMesh = previousShowMesh;
-    g_state.showBones = previousShowBones;
-    g_maskPreview.active = false;
-    g_maskPreview.loaded = false;
+    pv.state.showMesh = previousShowMesh;
+    pv.state.showBones = previousShowBones;
+    pv.maskPreview.active = false;
+    pv.maskPreview.loaded = false;
     return result;
 }
 
-void RequestAnimationMaskPreview(std::string_view maskPath, std::string_view modelPath)
+void RequestAnimationMaskPreview(EditorContext& ctx, std::string_view maskPath, std::string_view modelPath)
 {
+    auto& pv = *ctx.animationPreview;
     if (maskPath.empty()) {
         return;
     }
-    g_maskPreviewRequest.maskPath = std::string(maskPath);
-    g_maskPreviewRequest.modelPath = std::string(modelPath);
-    g_maskPreviewRequest.pending = true;
+    pv.maskPreviewRequest.maskPath = std::string(maskPath);
+    pv.maskPreviewRequest.modelPath = std::string(modelPath);
+    pv.maskPreviewRequest.pending = true;
 }
 
 void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
 {
-    auto& modelPath = g_panelModelPath;
-    auto& maskPath = g_panelMaskPath;
-    auto& lastSelectedAsset = g_panelLastSelectedAsset;
+    auto& pv = *ctx.animationPreview;
+    auto& modelPath = pv.panelModelPath;
+    auto& maskPath = pv.panelMaskPath;
+    auto& lastSelectedAsset = pv.panelLastSelectedAsset;
 
     // 外部からの指定は選択追従より強い。押した本人が「今これを見たい」と言っている。
-    if (g_maskPreviewRequest.pending) {
-        g_maskPreviewRequest.pending = false;
-        maskPath = NormalizeAssetPath(g_maskPreviewRequest.maskPath);
+    if (pv.maskPreviewRequest.pending) {
+        pv.maskPreviewRequest.pending = false;
+        maskPath = NormalizeAssetPath(pv.maskPreviewRequest.maskPath);
         lastSelectedAsset = maskPath;
-        if (!g_maskPreviewRequest.modelPath.empty()) {
-            modelPath = NormalizeAssetPath(g_maskPreviewRequest.modelPath);
+        if (!pv.maskPreviewRequest.modelPath.empty()) {
+            modelPath = NormalizeAssetPath(pv.maskPreviewRequest.modelPath);
         } else {
             asset::AvatarMaskAsset requested;
             const std::string resolved = asset::AssetManager::ResolveAssetPath(maskPath);
@@ -140,7 +140,7 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
                 modelPath = requested.skeletonSourcePath;
             }
         }
-        ClearAnimationMaskPreviewSelection();
+        ClearAnimationMaskPreviewSelection(ctx);
     }
 
     const std::string selected = NormalizeAssetPath(ctx.selectedAssetPath);
@@ -212,6 +212,7 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry)
             };
         }
         op.exec = [action](OpContext& context, const OpArgs& args) {
+            auto& pv = *context.ctx.animationPreview;
             if (action == "open") {
                 const auto path = NormalizeAssetPath(args.GetString("mask"));
                 const auto extension = util::StringUtils::ToLower(util::path_util::GetExtension(path));
@@ -225,48 +226,48 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry)
                 }
                 const auto model = NormalizeAssetPath(args.GetString("model", mask.skeletonSourcePath));
                 PreviewTarget target;
-                if (model.empty() || !ResolvePathTarget(model, target)) {
+                if (model.empty() || !ResolvePathTarget(pv, model, target)) {
                     return OpResult::Err("MODEL_NOT_FOUND", model);
                 }
-                g_panelModelPath = model;
-                g_panelMaskPath = path;
-                g_panelLastSelectedAsset = NormalizeAssetPath(context.ctx.selectedAssetPath);
-                g_maskPreviewRequest.pending = false;
-                ClearAnimationMaskPreviewSelection();
-                g_maskPreview.modelPath = model;
-                g_maskPreview.maskPath = path;
+                pv.panelModelPath = model;
+                pv.panelMaskPath = path;
+                pv.panelLastSelectedAsset = NormalizeAssetPath(context.ctx.selectedAssetPath);
+                pv.maskPreviewRequest.pending = false;
+                ClearAnimationMaskPreviewSelection(context.ctx);
+                pv.maskPreview.modelPath = model;
+                pv.maskPreview.maskPath = path;
                 target.modelPath = model;
                 target.label = util::path_util::GetFilename(model);
-                g_state.target = std::move(target);
-                g_state.origin = TargetOrigin::Manual;
-                g_state.time = 0.0f;
-                g_state.playing = false;
-                g_state.needsFraming = true;
+                pv.state.target = std::move(target);
+                pv.state.origin = TargetOrigin::Manual;
+                pv.state.time = 0.0f;
+                pv.state.playing = false;
+                pv.state.needsFraming = true;
             } else if (action == "configure") {
-                const float yaw = args.GetFloat("yaw", g_state.yaw);
-                const float pitch = args.GetFloat("pitch", g_state.pitch);
-                const float distance = args.GetFloat("distance", g_state.distance);
+                const float yaw = args.GetFloat("yaw", pv.state.yaw);
+                const float pitch = args.GetFloat("pitch", pv.state.pitch);
+                const float distance = args.GetFloat("distance", pv.state.distance);
                 if (!std::isfinite(yaw) || !(pitch >= -1.35f && pitch <= 1.35f)
                     || !(distance >= 0.01f && distance <= 86400.0f)) {
                     return OpResult::Err("BAD_ARG", "yaw/pitch/distance");
                 }
-                g_state.yaw = yaw;
-                g_state.pitch = pitch;
-                g_state.distance = distance;
+                pv.state.yaw = yaw;
+                pv.state.pitch = pitch;
+                pv.state.distance = distance;
                 if (args.Has("distance")) {
-                    g_state.needsFraming = false;
+                    pv.state.needsFraming = false;
                 }
                 if (args.Has("nodePath")) {
-                    SetAnimationMaskPreviewSelection(args.GetString("nodePath"));
+                    SetAnimationMaskPreviewSelection(context.ctx, args.GetString("nodePath"));
                 }
             }
             auto data = OpData::MakeObject();
-            data.Set("mask", g_panelMaskPath);
-            data.Set("model", g_panelModelPath);
-            data.Set("nodePath", g_maskPreview.selectedNodePath);
-            data.Set("yaw", g_state.yaw);
-            data.Set("pitch", g_state.pitch);
-            data.Set("distance", g_state.distance);
+            data.Set("mask", pv.panelMaskPath);
+            data.Set("model", pv.panelModelPath);
+            data.Set("nodePath", pv.maskPreview.selectedNodePath);
+            data.Set("yaw", pv.state.yaw);
+            data.Set("pitch", pv.state.pitch);
+            data.Set("distance", pv.state.distance);
             return OpResult::Data(std::move(data));
         };
         registry.Register(std::move(op));

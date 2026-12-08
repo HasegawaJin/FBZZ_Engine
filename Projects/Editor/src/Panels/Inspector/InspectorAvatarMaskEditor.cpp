@@ -89,7 +89,7 @@ AvatarMaskEditor::AvatarMaskEditor(EditorContext& ctx, AvatarMaskInspectorState&
     , m_mask(*state.draft)
 {
     std::string previewSelectionPath;
-    if (ConsumeAnimationMaskPreviewSelection(previewSelectionPath)) {
+    if (ConsumeAnimationMaskPreviewSelection(m_ctx, previewSelectionPath)) {
         m_state.selectedPath = std::move(previewSelectionPath);
     }
 

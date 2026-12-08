@@ -8,7 +8,6 @@
 #include <Editor/Panels/Preview/PreviewPanelRenderers.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Appearance/EditorIcons.hpp>
-#include <Editor/Project/EditorSettings.hpp>
 #include <Editor/Project/IcoImage.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -116,17 +115,6 @@ bool PreviewPanel::DrawIconPreview(EditorContext& ctx, std::string_view assetPat
     drawList->AddRect(origin, { origin.x + side, origin.y + side },
                       IM_COL32(95, 100, 112, 230), 4.0f, 0, 1.0f);
     return true;
-}
-
-/// @note Animation Preview の設定は共有状態を持つ描画側で読み込む。
-void PreviewPanel::OnLoadSettings(const EditorSettings& settings)
-{
-    LoadAnimationPreviewSettings(settings);
-}
-
-void PreviewPanel::OnSaveSettings(EditorSettings& settings) const
-{
-    SaveAnimationPreviewSettings(settings);
 }
 
 void PreviewPanel::OnRenderContent(EditorContext& ctx)
