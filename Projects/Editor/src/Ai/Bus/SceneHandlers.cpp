@@ -754,8 +754,8 @@ constexpr OperatorArgBinding RENAME_ARGUMENTS[] = { {"id", "node"}, {"name", "na
 constexpr OperatorArgBinding SET_ACTIVE_ARGUMENTS[] = { {"id", "node"}, {"active", "active"} };
 constexpr OperatorArgBinding SET_TAG_ARGUMENTS[] = { {"id", "node"}, {"tag", "tag"} };
 constexpr OperatorArgBinding SET_LAYER_ARGUMENTS[] = { {"id", "node"}, {"layer", "layer"} };
-/// @brief payload の文字列を引数へ写す。無い・文字列でない値は空文字列として写す (従来のバスの StringField と同じ寛容さ)。
-/// @note 存在や形式の検証と失敗の文言は Operator の exec が持つ。ここで弾くと従来の応答コードが変わる。
+/// @brief payload の文字列を引数へ写す。無い・文字列でない値は空文字列として写す (バスの StringField と同じ寛容さ)。
+/// @note 存在や形式の検証と失敗の文言は Operator の exec が持つ。ここで弾くと応答コードが変わってしまう。
 void CopyStrings(const JsonValue& payload, OpArgs& args, std::initializer_list<OperatorArgBinding> keys)
 {
     for (const OperatorArgBinding& key : keys) {
@@ -783,7 +783,7 @@ bool ReadReparentArguments(const editor::EditorContext&, const EditorOperator&, 
 }
 
 /// @brief pos / rot / scale は長さ 3 の数値配列だけを写す。
-/// @note あるのに読めないキーは従来どおり BAD_ARG だが、対象の検証 (NO_SCENE → NODE_NOT_FOUND) より後に返すため、ここで同じ順に確かめてから返す。
+/// @note あるのに読めないキーは BAD_ARG だが、対象の検証 (NO_SCENE → NODE_NOT_FOUND) より後に返すため、ここで同じ順に確かめてから返す。
 bool ReadTransformArguments(const editor::EditorContext& ctx, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult& err)
 {
     CopyStrings(payload, args, { {"id", "node"} });
@@ -841,7 +841,7 @@ bool ReadMaterialShaderArguments(const editor::EditorContext&, const EditorOpera
     return true;
 }
 
-/// @brief ids は配列のときだけ写す (配列でなければ現在の選択を使う従来の挙動)。
+/// @brief ids は配列のときだけ写す (配列でなければ現在の選択を使う)。
 bool ReadPrefabCreateArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
 {
     CopyStrings(payload, args, { {"path", "path"} });

@@ -509,15 +509,15 @@ bool PlanTerrainRiverCarve(const scene::TerrainComponent& terrain, const scene::
     std::fill(reachEnds.begin() + reachStart, reachEnds.end(), sections.size() - 1);
 
     struct Target {
-        float cutHeight, depositHeight, bankWeight;
-        int bankLayer;
-        double waterOffset;
-        bool protectedVertex;
+        float cutHeight, depositHeight, bankWeight; ///< 掘削後の高さ、堆積後の高さ、岸の重み。
+        int bankLayer; ///< 岸に塗るスプラット層。
+        double waterOffset; ///< 水面からの高さの差。
+        bool protectedVertex; ///< 保護された頂点か。
     };
     std::map<std::size_t, Target> targets;
     std::size_t visits = 0;
     const auto matrix = pose.GetWorldMatrix();
-    // A narrow bed between grid vertices needs support from the triangles that interpolate its height.
+    // 格子の頂点の間にある細い川床は、その高さを補間する三角形からの支えが要る。
     const double cellSupport = 0.5 * terrain.cellSize * std::hypot(pose.worldScale.x, pose.worldScale.z);
     reachStart = 0;
     for (std::size_t i = 1; i < sections.size(); ++i) {
@@ -746,7 +746,7 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
     std::vector<bool> wet(ground.size(), false);
     std::vector<int> queue{root};
     wet[root] = true;
-    // The two diagonal neighbors follow the same east–south diagonal as the contour triangles.
+    // 2 つの対角の隣接点は、等高線の三角形と同じ東南の対角線に従う。
     for (std::size_t i = 0; i < queue.size(); ++i) {
         const int id = queue[i];
         if (grid.Boundary(id)) {
@@ -765,9 +765,9 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
     }
 
     struct ShoreVertex {
-        math::Vector3 position;
-        std::array<int, 2> links{};
-        std::size_t degree = 0;
+        math::Vector3 position; ///< 海岸線の頂点位置。ワールド座標 [m]。
+        std::array<int, 2> links{}; ///< 輪郭でつながる隣の頂点番号。
+        std::size_t degree = 0; ///< つながっている頂点の数。
     };
     std::vector<ShoreVertex> vertices;
     std::map<std::pair<int, int>, int> edgeVertices;
@@ -778,7 +778,7 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
         const auto [entry, inserted] = edgeVertices.try_emplace({a, b}, static_cast<int>(vertices.size()));
         if (inserted) {
             const auto first = grid.Position(a), last = grid.Position(b);
-            // A sample exactly at the waterline is dry. Keep coincident crossings on their own edges.
+            // ちょうど水際の標本は乾いているものとして扱う。同じ位置の交差は、それぞれの辺に留める。
             const double t = std::clamp((static_cast<double>(seed.y) - ground[a]) / (static_cast<double>(ground[b]) - ground[a]), 0.00001, 0.99999);
             vertices.push_back({{std::lerp(first.x, last.x, static_cast<float>(t)), seed.y,
                 std::lerp(first.z, last.z, static_cast<float>(t))}});
@@ -924,7 +924,7 @@ std::vector<int> AccumulateTerrainDrainage(const TerrainAnalysisGrid& grid, Terr
         if (node.downstream >= 0) {
             auto& downstream = result.nodes[node.downstream];
             downstream.area += node.area;
-            // Filling depressions establishes drainage topology only; the authored channel cuts through the outlet instead of floating over the basin.
+            // 窪地を埋めるのは排水の位相だけを決めるため。作った流路は、盆地の上に浮かず、出口を切り抜く。
             if (node.area >= minRiverArea) {
                 downstream.riverHeight = (std::min)(downstream.riverHeight, node.riverHeight);
             }
@@ -934,15 +934,15 @@ std::vector<int> AccumulateTerrainDrainage(const TerrainAnalysisGrid& grid, Terr
 }
 
 struct MapSurface {
-    const scene::TerrainComponent* terrain = nullptr;
-    const scene::Transform* pose = nullptr;
-    double east = 0.0;
-    double south = 0.0;
+    const scene::TerrainComponent* terrain = nullptr; ///< 地形コンポーネント。所有しない。
+    const scene::Transform* pose = nullptr; ///< 地形のワールド姿勢。所有しない。
+    double east = 0.0; ///< 地形の東端のワールド座標 [m]。
+    double south = 0.0; ///< 地形の南端のワールド座標 [m]。
 };
 
 struct MapDomain {
-    double west = std::numeric_limits<double>::infinity(), north = west;
-    double east = -west, south = -west, spacing = west;
+    double west = std::numeric_limits<double>::infinity(), north = west; ///< 西端、北端 [m]。初期値は無限大で、範囲へ含めるたびに縮める。
+    double east = -west, south = -west, spacing = west; ///< 東端、南端、格子間隔 [m]。初期値は負の無限大または無限大。
 
     double Width() const { return east - west; }
     double Depth() const { return south - north; }
@@ -1066,9 +1066,9 @@ bool SampleMapGrid(std::span<const MapSurface> surfaces, const MapDomain& domain
 }
 
 struct MapFlow {
-    MapDomain domain;
-    TerrainAnalysisGrid grid;
-    TerrainDrainage drainage;
+    MapDomain domain; ///< 解析範囲。
+    TerrainAnalysisGrid grid; ///< 解析格子。
+    TerrainDrainage drainage; ///< ドレナージの解析結果。
 };
 
 bool BuildMapFlow(std::span<const MapSurface> surfaces, const TerrainFlowRegion& region, MapFlow& coarse, MapFlow& fine,
@@ -1572,7 +1572,7 @@ std::vector<std::optional<float>> FindLakeFedNodes(const MapFlow& flow,
             continue;
         }
         const float lakeLevel = *outletLevels[outlet];
-        // Follow the selected drainage edges through confluences without admitting nearby, disconnected reaches.
+        // 選んだ排水の辺を合流点までたどる。近くにあっても繋がっていない区間は取り込まない。
         for (int id = next[outlet]; id >= 0; id = next[id]) {
             auto& source = sourceLevels[id];
             if (source && *source >= lakeLevel) {
@@ -1667,10 +1667,10 @@ bool BuildTerrainFlowSections(std::span<const MapSurface> surfaces, MapFlow& coa
 }
 
 struct NetworkTile {
-    const MapSurface* surface;
-    TerrainRiverCarveSettings bed;
-    std::map<std::size_t, float> heights;
-    std::set<std::size_t> visitedBorders;
+    const MapSurface* surface; ///< タイルの面。所有しない。
+    TerrainRiverCarveSettings bed; ///< 川床の設定。
+    std::map<std::size_t, float> heights; ///< 頂点番号ごとの計画した高さ。
+    std::set<std::size_t> visitedBorders; ///< 境界の処理を済ませた頂点番号。
 
     bool Border(int x, int z) const
     {
@@ -1942,7 +1942,7 @@ std::vector<std::size_t> FindTerrainWaterfallLips(std::span<const TerrainRiverCa
             static_cast<double>(b.center.y) - a.center.y);
         const double drop = static_cast<double>(a.waterHeight) - b.waterHeight;
         const double groundDrop = static_cast<double>(a.groundHeight) - b.groundHeight;
-        // A lowered spill saddle is a cut, not an existing cliff lip or plunge point.
+        // 下げた溢れ出しの鞍部は掘削であり、既存の崖の縁でも落下点でもない。
         constexpr float MAX_GROUND_ADJUSTMENT = 0.25f;
         if (run > 0.001 && drop >= minDrop && drop >= run * minGrade
             && groundDrop >= minDrop && groundDrop >= run * minGrade
@@ -1999,7 +1999,7 @@ bool TerrainAuthoringHeightsEqual(std::span<const float> first, std::span<const 
     }
     std::size_t index = 0;
 #if (defined(_M_X64) && !defined(_M_ARM64EC)) || defined(__SSE2__)
-    // Ordered float equality treats signed zeroes as equal and rejects NaNs, as the scalar comparison does.
+    // 順序つきの float の等値は、スカラーの比較と同じく、符号つきのゼロを等しいものとし、NaN は受け付けない。
     for (; index + 4 <= first.size(); index += 4) {
         const auto a = _mm_loadu_ps(first.data() + index);
         const auto b = _mm_loadu_ps(second.data() + index);

@@ -261,8 +261,8 @@ public:
 private:
     toml::table& Current() { return *m_stack.back(); }
 
-    std::vector<toml::table*> m_stack;
-    std::vector<toml::array*> m_listStack;
+    std::vector<toml::table*> m_stack; ///< 書き込み中のテーブルの入れ子の階層。末尾が現在のテーブル。
+    std::vector<toml::array*> m_listStack; ///< 書き込み中の配列の入れ子の階層。
 };
 
 /// @name 読み戻し
@@ -533,6 +533,9 @@ public:
 private:
     [[nodiscard]] const toml::table* Current() const { return m_stack.back(); }
 
+    /// @brief 現在のテーブルからキーに対応するノードを探す。
+    /// @param[in] fallback 永続キーの元になる名前。
+    /// @return 見つかったノード。現在のテーブルが欠損しているか、無ければ nullptr。
     [[nodiscard]] const toml::node* FindNode(const char* fallback) const
     {
         const toml::table* table = Current();
@@ -547,14 +550,17 @@ private:
         return nullptr;
     }
 
+    /// @brief 現在のテーブルからキーに対応する配列を探す。
+    /// @param[in] fallback 永続キーの元になる名前。
+    /// @return 見つかった配列。無い、または配列でなければ nullptr。
     [[nodiscard]] const toml::array* FindArray(const char* fallback) const
     {
         const toml::node* node = FindNode(fallback);
         return node ? node->as_array() : nullptr;
     }
 
-    std::vector<const toml::table*> m_stack;
-    std::vector<const toml::array*> m_listStack;
+    std::vector<const toml::table*> m_stack; ///< 読み込み中のテーブルの入れ子の階層。末尾が現在のテーブル。
+    std::vector<const toml::array*> m_listStack; ///< 読み込み中の配列の入れ子の階層。
 };
 
 } // namespace

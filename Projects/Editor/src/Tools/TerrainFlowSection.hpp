@@ -38,14 +38,20 @@ public:
     void ClearPreview();
 
     /// @brief プレビューを作った後に Undo 履歴が動いていたらプレビューを消す。
+    /// @param[in,out] context Editor の共有コンテキスト。
     void ClearPreviewIfStale(EditorContext& context);
 
     /// @brief 流路のプレビューを Scene View へ重ねて描く。
+    /// @param[in] camera 投影に使うカメラ。
+    /// @param[in] origin ビューポートの左上スクリーン座標。
+    /// @param[in] size ビューポートの寸法。
     void DrawPreview(const renderer::Camera& camera, const ImVec2& origin, const ImVec2& size) const;
 
 private:
     friend class TerrainRecipeSection; // レシピは流路・素材ルールの設定をそのまま保存・復元する。
 
+    /// @brief 計画結果から、競合検出用の expected と、掘削・堆積・保護の点、水面の線を取り込む。
+    /// @param[in] data 計画の Op が返したデータ。
     void CapturePreview(const OpData& data);
 
     bool        m_flowBuildWater = true;            ///< 水路と共有の土手まで作るか。false なら切り込みだけ。

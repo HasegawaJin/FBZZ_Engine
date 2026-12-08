@@ -60,7 +60,7 @@ public:
     }
 
 private:
-    InspectorValueSnapshot& m_owner;
+    InspectorValueSnapshot& m_owner; ///< 値を記録する先のスナップショット。
 };
 
 InspectorValueSnapshot::InspectorValueSnapshot() : m_reflector(std::make_unique<ValueReflector>(*this)) {}

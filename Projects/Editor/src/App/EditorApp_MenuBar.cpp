@@ -55,8 +55,8 @@ const char* MenuIcon(std::string_view operatorId)
         return nullptr;
     }
     struct Entry {
-        std::string_view id;
-        const icons::detail::Glyph& glyph;
+        std::string_view id; ///< メニュー項目の Op の ID。
+        const icons::detail::Glyph& glyph; ///< 項目に付けるアイコンのグリフ。
     };
     static constexpr Entry entries[] = {
         {"scene.new", icons::kDocument}, {"scene.open", icons::kFolder}, {"scene.save", icons::kSave},
@@ -651,7 +651,7 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
             reloadColor = { 0.35f, 1.0f, 0.45f, 1.0f };
             break;
         case EditorContext::HotReloadState::Failed:
-            // コンパイル失敗とロード失敗を区別する。以前はどちらも «Compile Error» だった。
+            // コンパイル失敗とロード失敗を区別して表示する。
             reloadText  = ctx.hotReloadMessage.find("error") != std::string::npos
                 ? "Shader errors"
                 : "Shader reload failed";
@@ -726,10 +726,11 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
     ImGui::PopStyleVar(2);
 }
 
-/// @note  ビルド失敗通知バー
+/// @name ビルド失敗通知バー
 
-/// @note ビルド失敗が残っている間はツールバー直下に赤帯を出し続け、[Show] / [Dismiss] で操作する。
-/// @note        成功ビルドで自動的に消える。
+/// @brief ビルド失敗の赤帯をツールバー直下へ描く。
+/// @param[in,out] ctx Editor の共有コンテキスト。
+/// @note ビルド失敗が残っている間は赤帯を出し続け、[Show] / [Dismiss] で操作する。成功ビルドで自動的に消える。
 void EditorApp::DrawBuildNotificationBar(EditorContext& ctx)
 {
     if (!ctx.buildConsole || !ctx.buildConsole->HasActiveFailure()) {
@@ -803,11 +804,13 @@ void EditorApp::DrawGuidConflictBar(EditorContext&)
     ImGui::PopStyleColor();
 }
 
-/// @note  ホットキー登録
+/// @name ホットキー登録
 
-/// @note  operator をメニュー項目として描く
-/// @note  表示名・ショートカット文字列・実行可否・実体の 4 つとも登録済みの情報から引く。
-/// @note  直書きするとリバインドで表示だけが嘘になり、実行可否もキー側と別式になる。
+/// @brief operator をメニュー項目として描く。
+/// @param[in] operatorId 描く operator の ID。
+/// @param[in] labelOverride 表示名を差し替えるときの名前。null なら登録済みの表示名。
+/// @return 選ばれて operator を実行したら true。
+/// @note 表示名・ショートカット文字列・実行可否・実体の 4 つとも登録済みの情報から引く。直書きするとリバインドで表示だけが嘘になり、実行可否もキー側と別式になる。
 bool EditorApp::MenuItemOp(const char* operatorId, const char* labelOverride)
 {
     return MenuItemOpArgs(operatorId, OpArgs{}, labelOverride);
@@ -849,12 +852,10 @@ bool EditorApp::MenuItemOpArgs(const char* operatorId, const OpArgs& args,
     return true;
 }
 
-/// @note  ホットキー登録 — キー割り当ての単一の定義場所
-/// @note  ここに書けば入力処理・F1 の一覧・リバインド UI・設定への永続化が全部ついてくる
-/// @note  (パネル側で IsKeyPressed を直接叩くと、その 4 つが揃わない)。
-/// @note  「何をするか」「いつ実行できるか」は OperatorRegistry が持ち、ここは operator id に
-/// @note  キーを割り当てるだけの表。条件式を各面へ写すと必ずずれる。
-/// @note  Docs/design/editor-operator-model.md
+/// @brief 既定のホットキーを登録する。キー割り当ての単一の定義場所。
+/// @note ここに書けば入力処理・F1 の一覧・リバインド UI・設定への永続化がすべて揃う。パネル側で IsKeyPressed を直接叩くと、その 4 つが揃わない。
+/// @note 「何をするか」「いつ実行できるか」は OperatorRegistry が持ち、ここは operator ID にキーを割り当てるだけの表。条件式を各面へ写すと必ずずれる。
+/// @see Docs/design/editor-operator-model.md
 void EditorApp::RegisterDefaultHotkeys()
 {
     // 説明専用エントリ (RegisterInfo) で使う
@@ -889,7 +890,7 @@ void EditorApp::RegisterDefaultHotkeys()
     };
 
     // Scene View と Hierarchy のどちらにフォーカスがあっても効く編集操作。
-    // Unity 同様、選択後にフォーカスを移さず Delete / Ctrl+D を通す。
+    // 選択後にフォーカスを移さず Delete / Ctrl+D を通す。
     constexpr Scope kEditScopes = Scope::SceneViewport | Scope::Hierarchy;
 
     // File
@@ -901,7 +902,7 @@ void EditorApp::RegisterDefaultHotkeys()
     // Edit
     bind("edit.undo", ImGuiKey_Z, true, false, false, Scope::Global);
     bind("edit.redo", ImGuiKey_Y, true, false, false, Scope::Global);
-    // Ctrl+Shift+Z は Unity / Photoshop 系の Redo。Ctrl+Y と併存させる。
+    // Ctrl+Shift+Z も Redo に割り当てる。Ctrl+Y と併存させる。
     // 同じ operator への 2 本目なので operatorId は付けない (付けると Rebind が
     // id で引いたときどちらを指すか決まらない)。保存鍵は表示名になる。
     {

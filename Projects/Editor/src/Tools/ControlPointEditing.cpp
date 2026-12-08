@@ -141,34 +141,34 @@ bool MatchesRotation(const OpData* value, const math::Quaternion& rotation)
 }
 
 struct MoveRecord {
-    std::string guid;
-    scene::EntityID entity{};
-    uint64_t markerLifetime = 0;
-    scene::EntityID parent{};
-    std::string parentGuid;
-    scene::Transform parentTransform;
-    scene::Transform before;
-    math::Vector3 afterPosition{};
+    std::string guid; ///< 移動対象の GUID。
+    scene::EntityID entity{}; ///< 移動対象のエンティティ。
+    uint64_t markerLifetime = 0; ///< 制御点マーカーのコンポーネント寿命。作り直されたかの判定に使う。
+    scene::EntityID parent{}; ///< 親のエンティティ。
+    std::string parentGuid; ///< 親の GUID。ルートなら空。
+    scene::Transform parentTransform; ///< 記録時の親のワールド姿勢。
+    scene::Transform before; ///< 移動前のローカル姿勢。
+    math::Vector3 afterPosition{}; ///< 移動後のローカル位置。
 };
 
 struct OwnerStamp {
-    std::string guid;
-    scene::EntityID entity{};
-    uint64_t waterLifetime = 0;
-    uint64_t splineLifetime = 0;
-    uint64_t clothLifetime = 0;
-    uint64_t waterSignature = 0;
-    uint64_t splineSignature = 0;
-    uint64_t clothSignature = 0;
-    uint64_t identitySignature = 0;
-    scene::Transform pose;
+    std::string guid; ///< 所有者の GUID。
+    scene::EntityID entity{}; ///< 所有者のエンティティ。
+    uint64_t waterLifetime = 0; ///< 水面コンポーネントの寿命。無ければ 0。
+    uint64_t splineLifetime = 0; ///< スプラインコンポーネントの寿命。無ければ 0。
+    uint64_t clothLifetime = 0; ///< クロスコンポーネントの寿命。無ければ 0。
+    uint64_t waterSignature = 0; ///< 水面コンポーネントの内容署名。
+    uint64_t splineSignature = 0; ///< スプラインコンポーネントの内容署名。
+    uint64_t clothSignature = 0; ///< クロスコンポーネントの内容署名。
+    uint64_t identitySignature = 0; ///< 所有者の同一性の署名。
+    scene::Transform pose; ///< 記録時の所有者の姿勢。
     struct Consumer {
-        std::string type;
-        uint64_t lifetime = 0;
-        uint64_t signature = 0;
-        bool operator==(const Consumer&) const = default;
+        std::string type; ///< 制御点を参照するコンポーネントの型名。
+        uint64_t lifetime = 0; ///< コンポーネントの寿命。
+        uint64_t signature = 0; ///< コンポーネントの内容署名。
+        bool operator==(const Consumer&) const = default; ///< コンポーネントの型名と寿命と署名の等値比較。
     };
-    std::vector<Consumer> consumers;
+    std::vector<Consumer> consumers; ///< 制御点を参照するコンポーネントの一覧。
 };
 
 uint64_t EntityKey(scene::EntityID entity)
@@ -177,22 +177,22 @@ uint64_t EntityKey(scene::EntityID entity)
 }
 
 struct AffectedObjectStamp {
-    std::string guid;
-    std::string rootGuid;
-    scene::EntityID entity{};
-    std::string parentGuid;
-    scene::EntityID parent{};
-    scene::Transform pose;
-    uint64_t markerLifetime = 0;
-    uint64_t markerConfigSignature = 0;
-    bool activeSelf = true;
-    bool affectedTarget = false;
+    std::string guid; ///< オブジェクトの GUID。
+    std::string rootGuid; ///< 所属するルートオブジェクトの GUID。
+    scene::EntityID entity{}; ///< オブジェクトのエンティティ。
+    std::string parentGuid; ///< 親の GUID。ルートなら空。
+    scene::EntityID parent{}; ///< 親のエンティティ。
+    scene::Transform pose; ///< 記録時のワールド姿勢。
+    uint64_t markerLifetime = 0; ///< 制御点マーカーのコンポーネント寿命。マーカーでなければ 0。
+    uint64_t markerConfigSignature = 0; ///< マーカー設定の署名。
+    bool activeSelf = true; ///< 自身が有効か。
+    bool affectedTarget = false; ///< 移動の影響を受ける対象か。
 };
 
 struct AffectedTargets {
-    std::unordered_set<std::string> guids;
-    std::unordered_set<uint64_t> entities;
-    bool allReferences = false;
+    std::unordered_set<std::string> guids; ///< 影響を受けるオブジェクトの GUID の集合。
+    std::unordered_set<uint64_t> entities; ///< 影響を受けるエンティティの集合。
+    bool allReferences = false; ///< 全ての参照が影響を受けるとみなすか。
 };
 
 std::vector<AffectedObjectStamp> CaptureAffectedObjects(scene::Scene& scene,
@@ -609,10 +609,10 @@ private:
         }
     }
 
-    scene::Scene& m_scene;
-    const AffectedTargets* m_affected = nullptr;
-    uint64_t m_signature = 14695981039346656037ull;
-    bool m_referencesAffected = false;
+    scene::Scene& m_scene; ///< 署名を計算するシーン。
+    const AffectedTargets* m_affected = nullptr; ///< 影響を受ける対象。署名に含める参照の判定に使う。所有しない。
+    uint64_t m_signature = 14695981039346656037ull; ///< FNV-1a 64 ビットのオフセット基準値から始める署名の累積値。
+    bool m_referencesAffected = false; ///< 影響を受ける対象への参照を見つけたか。
 };
 
 uint64_t ClothSignature(const scene::ClothComponent& cloth)
@@ -980,7 +980,7 @@ bool OwnersMatch(scene::Scene& scene, const std::vector<OwnerStamp>& expected,
     return true;
 }
 
-/// @note Authoring bake signatures remain GUID-independent; this gesture-only identity covers all reflected owner references.
+/// @note authoring のベイクの署名は GUID に依存しないまま。このジェスチャー専用の同一性が、反映した所有者の参照すべてを覆う。
 uint64_t OwnerIdentitySignature(scene::Scene& scene, scene::GameObject& owner)
 {
     AffectedTargets allTargets;
@@ -1030,13 +1030,13 @@ bool RecordMatches(scene::Scene& scene, const MoveRecord& record, bool applied)
 }
 
 struct MovePlan {
-    EditorContext* context = nullptr;
-    uint64_t sceneGeneration = 0;
-    std::vector<MoveRecord> records;
-    std::vector<AffectedObjectStamp> beforeAffected;
-    std::vector<AffectedObjectStamp> afterAffected;
-    std::vector<OwnerStamp> beforeOwners;
-    std::vector<OwnerStamp> afterOwners;
+    EditorContext* context = nullptr; ///< 操作対象のエディターコンテキスト。
+    uint64_t sceneGeneration = 0; ///< 計画時のシーン世代。
+    std::vector<MoveRecord> records; ///< 移動対象の記録。
+    std::vector<AffectedObjectStamp> beforeAffected; ///< 移動前の影響対象の状態。
+    std::vector<AffectedObjectStamp> afterAffected; ///< 移動後の影響対象の状態。
+    std::vector<OwnerStamp> beforeOwners; ///< 移動前の所有者の状態。
+    std::vector<OwnerStamp> afterOwners; ///< 移動後の所有者の状態。
 };
 
 bool ApplyMove(const std::shared_ptr<MovePlan>& plan, bool apply, std::string& reason)
@@ -1275,17 +1275,17 @@ void RegisterTargetPointMoveOperator(OperatorRegistry& registry)
 }
 
 struct ControlPointMoveSession::Impl {
-    uint64_t sceneGeneration = 0;
-    size_t revision = 0;
-    std::vector<scene::EntityID> selection;
-    std::vector<MoveRecord> records;
-    std::vector<AffectedObjectStamp> affected;
-    std::vector<OwnerStamp> owners;
-    std::vector<ControlPointPreview> previews;
-    std::string editOwner;
-    math::Vector3 pivot{};
-    int gizmoMode = 0, gizmoSpace = 0, gizmoPivot = 0;
-    bool active = false;
+    uint64_t sceneGeneration = 0; ///< 開始時のシーン世代。
+    size_t revision = 0; ///< 開始時の Undo スタックの版番号。別の編集が入ったか判定する。
+    std::vector<scene::EntityID> selection; ///< 移動中の選択エンティティ。
+    std::vector<MoveRecord> records; ///< 移動対象の記録。
+    std::vector<AffectedObjectStamp> affected; ///< 影響対象の状態。
+    std::vector<OwnerStamp> owners; ///< 所有者の状態。
+    std::vector<ControlPointPreview> previews; ///< 移動中のプレビュー表示。
+    std::string editOwner; ///< 編集中の所有者の GUID。
+    math::Vector3 pivot{}; ///< ギズモの基準点。ワールド座標。
+    int gizmoMode = 0, gizmoSpace = 0, gizmoPivot = 0; ///< ギズモのモード、座標空間、基準点の種類。
+    bool active = false; ///< セッションが開始済みか。
 };
 
 ControlPointMoveSession::ControlPointMoveSession() : m_impl(std::make_unique<Impl>()) {}

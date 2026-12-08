@@ -33,6 +33,7 @@ std::string TerrainToolObjectLabel(const scene::GameObject& object);
 void TerrainToolPathField(const char* id, char* path, size_t capacity);
 
 /// @brief 結果の 1 行を描く。"OK" で始まれば緑、それ以外は赤。空なら何も描かない。
+/// @param[in] status 表示する結果文字列。
 void TerrainToolStatus(const std::string& status);
 
 /// @return オペレーターの結果を "OK: ..." / "Error: ..." の 1 行にした文字列。
@@ -53,6 +54,11 @@ const char* TerrainToolLayerDisplayName(const std::string& path);
 scene::TerrainComponent* TerrainToolFirstTerrain(scene::Scene& scene, scene::GameObject** outObject);
 
 /// @brief ワールド座標をビューポートのスクリーン座標へ投影する。カメラの後ろは画面外の値を返す。
+/// @param[in] viewProjection ビュー射影行列。
+/// @param[in] viewportMin ビューポートの左上スクリーン座標。
+/// @param[in] viewportSize ビューポートの寸法。
+/// @param[in] p 投影するワールド座標の点。
+/// @return スクリーン座標。
 ImVec2 TerrainToolProject(const math::Matrix4& viewProjection, const ImVec2& viewportMin,
                           const ImVec2& viewportSize, const math::Vector3& p);
 
@@ -73,6 +79,10 @@ struct TerrainBrushRing {
 };
 
 /// @brief ブラシ円を地表に沿ってビューポートへ ImGui DrawList で描く (スクリーン空間投影)。
+/// @param[in] ring 描く円の設定。
+/// @param[in] viewportMin ビューポートの左上スクリーン座標。
+/// @param[in] viewportSize ビューポートの寸法。
+/// @param[in] camera 投影に使うカメラ。
 void DrawTerrainBrushRing(const TerrainBrushRing& ring, const ImVec2& viewportMin, const ImVec2& viewportSize,
     const renderer::Camera& camera);
 

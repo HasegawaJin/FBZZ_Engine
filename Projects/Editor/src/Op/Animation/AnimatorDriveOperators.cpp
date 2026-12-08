@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 /// @note どちらもランタイムの状態を直接書き換える Action で、Undo には載せない。Undo 履歴はシーンの編集用で、再生位置やパラメーターの一時値を混ぜると Undo の意味が食い違う。
-/// @note 応答は従来のバスと同じ。control は animation.state と同じ再生状態、set_parameter は設定後のパラメーター 1 件。
-/// @note 引数はすべて required = false で宣言し、必須かどうかは exec が従来の符号で返す。
+/// @note 応答は AI バスの契約として固定する。control は animation.state と同じ再生状態、set_parameter は設定後のパラメーター 1 件。
+/// @note 引数はすべて required = false で宣言し、必須かどうかは exec が固定の符号で返す。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 

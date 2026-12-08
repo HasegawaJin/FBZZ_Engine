@@ -353,7 +353,7 @@ OpResult DoFluidJobStatus(editor::EditorContext& ctx, const JsonValue& payload)
 namespace {
 
 /// @brief payload を Operator の引数へ写す。宣言された引数と同じ名前のキーを、型が合うものだけ写す。
-/// @note 引数は省略可で宣言してある。欠落・型違いの符号と文言は Operator の exec が従来どおり返すので、ここでは検証しない。
+/// @note 引数は省略可で宣言してある。欠落・型違いの符号と文言は Operator の exec が返すので、ここでは検証しない。
 bool ReadFluidArguments(const editor::EditorContext&, const EditorOperator& op, const JsonValue& payload,
                         OpArgs& args, OpResult&)
 {

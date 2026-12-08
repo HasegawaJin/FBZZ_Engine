@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-22
 ///
-/// 移行前は AI が Animator の構造を編集できても保存する手段が無く、「編集は成功したのに次に開くと
-/// 元に戻っている」形でしか気づけなかった。キャンバスの自動整列も同様にパネル内部に閉じていた。
+/// AI が Animator の構造を編集した結果を保存する手段と、キャンバスの自動整列を Operator として公開する。
+/// 保存手段が無いと、「編集は成功したのに次に開くと元に戻っている」形でしか気づけない。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 

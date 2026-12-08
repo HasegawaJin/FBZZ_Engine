@@ -235,8 +235,8 @@ enum class CardAction { None, Remove, MoveUp, MoveDown, Reset };
 
 /// カードのドラッグ結果。適用は一覧を描き終えてから行う。
 struct CardDragResult {
-    int from = -1;
-    int to   = -1;
+    int from = -1; ///< 掴んだカードの元の位置。未確定は -1。
+    int to   = -1; ///< カードを落とした先の位置。未確定は -1。
     bool Valid() const { return from >= 0 && to >= 0 && from != to; }
 };
 

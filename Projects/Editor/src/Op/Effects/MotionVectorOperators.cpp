@@ -2,7 +2,7 @@
 /// @brief   Flipbook アトラスのモーションベクターを生成し、任意で .mat へ接続する Operator (vfx.generate_motion_vectors)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの vfx.generateMotionVectors は、かつてハンドラーの中に編集の実体を持っていた。操作の定義を Operator に寄せ、バスは payload を引数へ写して呼ぶだけにする。
+/// @note AI バスの vfx.generateMotionVectors の編集の実体は、この Operator が持つ。バスは payload を引数へ写して呼ぶだけ。
 /// @note モーションベクター生成はテクスチャファイルだけを扱い Scene を必要としない (独立 VFX Editor にはゲーム Scene が無い)。
 /// @note 適用前の command を返す (deferredApply)。生成は dryRun でもファイルを書かないよう、command の実行時に行う。
 #include "MotionVectorOperatorsInternal.hpp"

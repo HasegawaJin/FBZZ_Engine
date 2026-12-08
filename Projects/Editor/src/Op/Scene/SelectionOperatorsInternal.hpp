@@ -9,6 +9,7 @@ namespace fbzz::editor {
 class OperatorRegistry;
 
 /// @brief selection.set を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterSelectionOperators(OperatorRegistry& registry);
 
 } // namespace fbzz::editor

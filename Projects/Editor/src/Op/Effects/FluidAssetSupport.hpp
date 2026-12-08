@@ -36,6 +36,8 @@ struct FluidPresetEntry {
 [[nodiscard]] std::span<const FluidPresetEntry> FluidPresetEntries();
 
 /// @brief 識別子または表示名 (大文字小文字は問わない) からプリセットを引く。
+/// @param[in] requested プリセットの識別子または表示名。
+/// @param[out] outPreset 見つけたプリセット。失敗時は未変更。
 /// @return 見つかれば true。
 [[nodiscard]] bool FindFluidPreset(const std::string& requested, asset::FluidPreset& outPreset);
 
@@ -43,9 +45,13 @@ struct FluidPresetEntry {
 [[nodiscard]] std::string FluidPresetIdList();
 
 /// @brief LoadFluidRecipe / SaveFluidRecipe / FluidBakeService が受け取る UTF-8 のパス文字列に変換する。
+/// @param[in] path 変換するパス。
+/// @return UTF-8 のパス文字列。
 [[nodiscard]] std::string FluidAbsolutePath(const std::filesystem::path& path);
 
 /// @brief FluidBakeService が返す実パスを、要求と同じ projectRoot 相対へ戻す。
+/// @param[in] ctx エディターコンテキスト。projectRoot を使う。
+/// @param[in] absolute 実パス。
 /// @return projectRoot の外なら実パスのまま。
 [[nodiscard]] std::string FluidProjectRelative(const EditorContext& ctx, const std::string& absolute);
 
@@ -64,18 +70,26 @@ struct FluidPresetEntry {
                                fluid::FluidRecipe& outRecipe, OpResult& err);
 
 /// @brief Data 引数のうち、値があって null でないもの。
+/// @param[in] args Operator の引数。
+/// @param[in] name 引数名。
 /// @return 無ければ nullptr。
 [[nodiscard]] const OpData* PresentFluidArg(const OpArgs& args, std::string_view name);
 
 /// @brief 数値 (整数か小数) の引数を double で読む。
+/// @param[in] value 読む引数。
+/// @param[out] out 読んだ数値。
 /// @return 数値でなければ false。
 [[nodiscard]] bool FluidNumber(const OpData& value, double& out);
 
 /// @brief int に正確に収まる整数 (3.0 のような小数表記を含む) だけを読む。
+/// @param[in] value 読む引数。
+/// @param[in] fallback 整数として収まらないときの値。
 /// @return 収まらなければ fallback。
 [[nodiscard]] int FluidExactInt(const OpData& value, int fallback = 0);
 
 /// @brief 文字列の配列を OpData の配列へ写す。
+/// @param[in] items 写す文字列。
+/// @return 文字列の配列の Data。
 [[nodiscard]] OpData FluidStringList(const std::vector<std::string>& items);
 
 /// @brief fields の適用で何を書いたかの記録。
@@ -115,6 +129,8 @@ constexpr std::size_t kNoFluidSource = (std::numeric_limits<std::size_t>::max)()
                                             OpResult& err, std::size_t addedSource = kNoFluidSource);
 
 /// @brief Fluid Editor が未保存で開いていると、ここで書いた内容は保存時に消えることを警告へ足す。
+/// @param[in] file 書き込み先の .fluid のパス。
+/// @param[in,out] warnings 警告の追加先。
 /// @note 黙って書けたことにするより消えうると伝える方が、AI が次の書き込みを諦めるか人に知らせられる。
 void AppendFluidEditorWarning(const std::filesystem::path& file, std::vector<std::string>& warnings);
 
@@ -136,13 +152,21 @@ using FluidRecipeEdit = std::function<bool(fluid::FluidRecipe& recipe, std::stri
                                                               bool readExisting, std::string requestedPath);
 
 /// @brief レシピ全体を置き換えて書く command (新規作成・上書き)。読み直しはしない。
+/// @param[in,out] ctx エディターコンテキスト。
+/// @param[in] label Undo 履歴に出す名前。
+/// @param[in] file 書き込み先の .fluid のパス。
+/// @param[in] recipe 書き込むレシピ。
+/// @param[in] requestedPath 失敗のメッセージへ載せる、呼び出し側が指定したパス。
+/// @return 未適用の command。
 [[nodiscard]] std::unique_ptr<ICommand> MakeFluidReplaceCommand(EditorContext& ctx, std::string label,
                                                                 const std::filesystem::path& file,
                                                                 const fluid::FluidRecipe& recipe, std::string requestedPath);
 
 /// @brief .fluid の作成・編集 Operator (fluid.asset.*) を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterFluidAssetOperators(OperatorRegistry& registry);
 /// @brief 焼き・プレビュー・ジョブ取消・演出の作成 Operator (fluid.bake.* / fluid.asset.create_effect) を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterFluidBakeOperators(OperatorRegistry& registry);
 
 } // namespace fbzz::editor

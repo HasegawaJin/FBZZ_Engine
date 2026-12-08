@@ -513,8 +513,7 @@ GraphInteraction GraphCanvas::Draw(const GraphView& view, const Config& config)
     // カーソル基準ズーム
     // 左上固定で倍率だけ変えると、見ていたノードが画面外へ飛び毎回探し直すことになるため、
     // カーソル基準にする。
-    // VFXGraphCanvas と AnimationGraphPanel が別々の数式・ズーム範囲・修飾キーで実装しており
-    // 挙動が違っていたため、全ツールでこの 1 実装に統一する。
+    // ズームの数式・範囲・修飾キーが、ツールごとに変わらないよう、全ツールでこの 1 実装を共有する。
     const bool mouseOnCanvas = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
         && ImGui::IsMouseHoveringRect(m_canvasOrigin, canvasEnd, false);
 

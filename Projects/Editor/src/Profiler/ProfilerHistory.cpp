@@ -625,7 +625,7 @@ void ProfilerHistoryStore::Tick(EditorContext& ctx)
         capture.rendering = renderer::RenderDebugOverlay::GetLastSnapshot();
         Capture(m_performance, std::move(capture));
     }
-    // scalar benchmark中もCPU画面は最新の確定frameを採る。Script/Memoryの複製は従来どおり抑える。
+    // scalar benchmark中もCPU画面は最新の確定frameを採る。Script/Memoryの複製は抑える。
     if (benchmarking) {
         return;
     }
@@ -647,7 +647,7 @@ void ProfilerHistoryStore::Tick(EditorContext& ctx)
             memory.tags.push_back({tracker.GetTagName(tag), tracker.GetStats(tag)});
         }
         if (ctx.resources != nullptr) {
-            // ResourcePool の追跡は RENDERER タグのみ。詳細一覧を複製せず、従来と同じ各フレームの合計を残す。
+            // ResourcePool の追跡は RENDERER タグのみ。詳細一覧を複製せず、各フレームの合計を残す。
             auto& stats = memory.tags[static_cast<size_t>(core::MemoryTag::RENDERER)].stats;
             const size_t bytes = ctx.resources->Diagnostics().GetLiveDebugResourceBytes();
             const size_t count = ctx.resources->Diagnostics().GetLiveDebugResourceCount();

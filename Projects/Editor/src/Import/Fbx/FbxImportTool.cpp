@@ -193,7 +193,7 @@ void ConvertSceneToYUp(aiScene* scene)
         return;
     }
 
-    // Z-up → Y-up: source +Z becomes engine +Y, source +Y becomes engine -Z。
+    // Z-up → Y-up: 元の +Z がエンジンの +Y に、元の +Y がエンジンの -Z になる。
     const aiQuaternion basisQ(0.70710678118f, -0.70710678118f, 0.0f, 0.0f);
     const aiQuaternion inverseQ(0.70710678118f, 0.70710678118f, 0.0f, 0.0f);
     // aiMatrix4x4 の aiMatrix3x3 コンストラクターは explicit のため、直接初期化する。

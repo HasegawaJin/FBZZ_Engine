@@ -1,5 +1,5 @@
 /// @file    PrefabStructureMergeOperators.cpp
-/// @brief   Shared operator entry points for reviewed Prefab hierarchy updates.
+/// @brief   確認を経た Prefab 階層の更新で共有する Operator の入口。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include <Editor/Prefab/PrefabStructureMerge.hpp>
@@ -15,10 +15,10 @@
 namespace fbzz::editor {
 namespace {
 struct Review {
-    PrefabStructureMergePlan plan;
-    std::string receipt;
-    scene::Scene* scene = nullptr;
-    std::uint64_t generation = 0;
+    PrefabStructureMergePlan plan; ///< 確認済みのマージ計画。
+    std::string receipt; ///< 確認結果の受領 ID。適用時に照合する。
+    scene::Scene* scene = nullptr; ///< 確認したシーン。
+    std::uint64_t generation = 0; ///< 確認時のシーン世代。
 };
 
 bool CanReview(const OpContext& context, const OpArgs&)

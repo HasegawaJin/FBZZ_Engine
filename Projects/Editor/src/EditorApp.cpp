@@ -139,10 +139,10 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 
 namespace fbzz::editor {
 
-/// @note  初期化 / 終了
+/// @name 初期化 / 終了
 
-/// @note  コンストラクタ・デストラクタをここで定義する。EditorApp.hpp は TerrainTool を
-/// @note  前方宣言だけにしており、unique_ptr のデストラクタは完全型を要求するため。
+/// @brief EditorApp を作る。
+/// @note コンストラクタ・デストラクタをここで定義する。EditorApp.hpp は TerrainTool を前方宣言だけにしており、unique_ptr のデストラクタが完全型を要求するため。
 EditorApp::EditorApp()
     : m_implotContext(nullptr, ImPlot::DestroyContext)
     , m_shaderHotReload(std::make_unique<ShaderHotReloadService>())
@@ -433,8 +433,8 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         m_panels.push_back(std::move(animationGraph));
     }
     {
-        // .behaviortree はダブルクリックでこのパネルへ渡す。以前は作れるのに
-        // 開く手段が無く、TOML を手書きするしかなかった。
+        // .behaviortree はダブルクリックでこのパネルへ渡す。
+        // 開く手段が無いと、作れても TOML を手書きするしかなくなる。
         auto behaviorTree = std::make_unique<BehaviorTreePanel>();
         BehaviorTreePanel* behaviorTreePtr = behaviorTree.get();
         m_ctx.openBehaviorTree = [behaviorTreePtr](const std::string& path) {
@@ -512,7 +512,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
         m_buildOutputPanel = buildOutput.get();
         m_panels.push_back(std::move(buildOutput));
     }
-    // Asset Browser は Unity の Project ウィンドウと同じく複数開ける。m_panels は
+    // Asset Browser は複数開ける。m_panels は
     // 描画ループが走査中に push_back すると再配置でポインタが無効化されるため、
     // 全枚数を最初から作り、2 枚目以降は非表示で常駐させ View > Panels で出し入れする。
     for (std::size_t i = 0; i < AssetBrowserPanel::kMaxInstances; ++i) {
@@ -1023,7 +1023,7 @@ void EditorApp::CheckHotReload()
     m_sceneDocument->PollSceneFileHotReload();
 }
 
-/// @note  フレーム
+/// @name フレーム
 
 void EditorApp::BeginFrame()
 {
@@ -1471,7 +1471,7 @@ void EditorApp::EndFrame(renderer::IImGuiRenderer& imguiRenderer)
     imguiRenderer.ImGuiRenderPlatformWindows();
 }
 
-/// @note  Viewport RT リサイズ
+/// @name Viewport RT リサイズ
 
 void EditorApp::ResizeViewportRTsIfNeeded()
 {
@@ -1536,7 +1536,7 @@ void EditorApp::ResizeViewportRTsIfNeeded()
 
 }
 
-/// @note  IModule — app::Run() から呼ばれるライフサイクル
+/// @name IModule — app::Run() から呼ばれるライフサイクル
 
 bool EditorApp::OnInit()
 {
@@ -1548,7 +1548,7 @@ bool EditorApp::OnInit()
     m_runtime.RegisterScenes(util::path_util::FromUtf8(m_ctx.projectRoot), *m_resources);
 
     // ProjectSession::Open() 時点では editorCamera が nullptr なので、確定した OnInit() で適用する。
-    // EditorSettings の既定値は従来のハードコード値 {0,2.5,-8} と一致する。
+    // EditorSettings の既定値は {0,2.5,-8}。
     m_debugCamera.camera.m_position = { m_settings.camera.lastPx, m_settings.camera.lastPy, m_settings.camera.lastPz };
     m_debugCamera.camera.m_rotation = { m_settings.camera.lastRx, m_settings.camera.lastRy, m_settings.camera.lastRz, m_settings.camera.lastRw };
     m_debugCamera.camera.m_aspect   = 1920.0f / 1080.0f;
@@ -1741,7 +1741,7 @@ void EditorApp::OnUpdate(float dt)
     }
 
     // アクション層の評価後に読むので、このフレームにゲームが見た入力と一致する。
-    // Resolve command-bus Play changes and cursor ownership before gameplay input is read.
+    // ゲームプレイの入力を読む前に、コマンドバスの Play の変更とカーソルの所有を解決する。
     m_playMode.UpdateCursorControls();
     if (m_inputRecorder.IsRecording() && !m_playMode.IsInEditor()) {
         m_inputRecorder.Capture();
@@ -1946,7 +1946,7 @@ void EditorApp::OnShutdown()
     Shutdown();
 }
 
-/// @note  IModule — プライベートヘルパー
+/// @name IModule — プライベートヘルパー
 
 void EditorApp::WarmupRenderResources()
 {
@@ -2050,8 +2050,8 @@ void EditorApp::UpdateFocusAnim(float dt)
         const math::Vector3 camDir = (dist > 0.01f)
             ? dir * (1.0f / dist)
             : math::Vector3{ 0.0f, 0.5f, -1.0f }.Normalized();
-        // Unity の Frame Selected と同様、対象バウンズの大きさに応じてカメラ距離を
-        // 変える。半径 0 (バウンズ不明) は従来の固定距離。
+        // 対象バウンズの大きさに応じてカメラ距離を変える。
+        // 半径 0 (バウンズ不明) は固定距離 (kFocusDist)。
         const float focusDist = (std::max)(kFocusDist, m_ctx.focusTargetRadius * 2.2f);
         m_ctx.focusTargetRadius = 0.0f;
         m_focusAnim.active   = true;

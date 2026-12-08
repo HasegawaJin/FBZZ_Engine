@@ -4,7 +4,7 @@
 /// @date    2026-08-22
 ///
 /// @note AssetBrowser の一覧・検査・サムネイルは AI Query から既に使えるが、参照確認や再インポート設定を
-/// @note 開く検証導線は UI だけに閉じていた。EditorContext の one-shot request を共有し、パネルの所有権や
+/// @note 開く検証導線を Operator として公開する。EditorContext の one-shot request を共有し、パネルの所有権や
 /// @note ファイル監視の実装を Operator 層へ漏らさない。
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/Asset/Browser/AssetBrowserFolders.hpp>
@@ -52,8 +52,8 @@ OpParam AssetPathParam(const char* description)
 }
 
 struct ColorFolder {
-    fs::path path;
-    fs::path canonicalPath;
+    fs::path path; ///< 指定されたフォルダーのパス。
+    fs::path canonicalPath; ///< 正規化したフォルダーのパス。
 };
 
 std::optional<ColorFolder> ResolveColorFolder(const EditorContext& ctx, const std::string& input)

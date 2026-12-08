@@ -35,8 +35,9 @@ std::string ImportCacheFilePath(const std::string& projectRoot)
     return projectRoot + "Library/ImportCache.toml";
 }
 
-/// s_importCacheMutex 取得済み前提。開いているプロジェクトが変わっていれば読み直す。
+/// @brief 開いているプロジェクトが変わっていれば、インポートキャッシュを読み直す。
 /// @return 現在のプロジェクト root。AssetDatabase 未初期化なら空文字列。
+/// @pre s_importCacheMutex を取得済みであること。
 std::string EnsureImportCacheLoaded()
 {
     const std::string projectRoot = asset::AssetDatabase::ProjectRoot();
@@ -89,7 +90,10 @@ std::string EnsureImportCacheLoaded()
     return projectRoot;
 }
 
-/// s_importCacheMutex 取得済み前提。
+/// @brief インポートキャッシュをファイルへ書く。
+/// @param[in] projectRoot 書き込み先のプロジェクト root。
+/// @return 書けたら true。
+/// @pre s_importCacheMutex を取得済みであること。
 bool WriteImportCacheFile(const std::string& projectRoot)
 {
     std::ostringstream out;
@@ -121,8 +125,10 @@ bool WriteImportCacheFile(const std::string& projectRoot)
     return false;
 }
 
-/// 32 桁 hex か。引用符やセクション記号が混ざった guid をそのまま書くと
-/// ファイルごと壊れて、他の全アセットの fingerprint まで道連れになる。
+/// @brief GUID が 32 桁の 16 進文字列か判定する。
+/// @param[in] guid 判定する GUID。
+/// @return 形式が正しければ true。
+/// @note 引用符やセクション記号が混ざった GUID をそのまま書くと、ファイルごと壊れて、他の全アセットの fingerprint まで道連れになる。
 bool IsWellFormedGuid(const std::string& guid)
 {
     return guid.size() == 32 && std::all_of(guid.begin(), guid.end(),

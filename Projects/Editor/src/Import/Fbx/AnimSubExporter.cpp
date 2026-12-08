@@ -32,76 +32,76 @@ namespace {
 
 /// AnimationImporter で定義した同一レイアウト (対称性確保)
 struct FzAnimV3Extension {
-    double   durationSeconds;
-    float    frameRate;
-    uint8_t  loop;
-    uint8_t  hasRootMotion;
-    uint8_t  rootMotionApplyXZ;
-    uint8_t  rootMotionApplyY;
-    uint8_t  rootMotionApplyRotation;
-    uint8_t  optimized;
-    uint8_t  _pad[2];
-    uint32_t rootMotionTrackIndex;
-    uint32_t eventCount;
-    uint32_t propertyTrackCount;
-    float    positionError;
-    float    rotationErrorDegrees;
-    float    scaleError;
+    double   durationSeconds; ///< アニメーションの長さ [s]。
+    float    frameRate; ///< フレームレート [fps]。
+    uint8_t  loop; ///< ループするか。0 または 1。
+    uint8_t  hasRootMotion; ///< ルートモーションを持つか。0 または 1。
+    uint8_t  rootMotionApplyXZ; ///< ルートモーションの XZ 移動を適用するか。0 または 1。
+    uint8_t  rootMotionApplyY; ///< ルートモーションの Y 移動を適用するか。0 または 1。
+    uint8_t  rootMotionApplyRotation; ///< ルートモーションの回転を適用するか。0 または 1。
+    uint8_t  optimized; ///< キーを間引いたか。0 または 1。
+    uint8_t  _pad[2]; ///< 構造体サイズを 48 バイトに揃える詰め物。
+    uint32_t rootMotionTrackIndex; ///< ルートモーションのトラック番号。無ければ UINT32_MAX。
+    uint32_t eventCount; ///< アニメーションイベントの数。
+    uint32_t propertyTrackCount; ///< プロパティトラックの数。
+    float    positionError; ///< 位置キー間引きの許容誤差 [m]。
+    float    rotationErrorDegrees; ///< 回転キー間引きの許容誤差 [度]。
+    float    scaleError; ///< スケールキー間引きの許容誤差。
 };
 static_assert(sizeof(FzAnimV3Extension) == 48);
 
 struct FzAnimTrackHeaderV3 {
-    char     targetPath[256];
-    char     nodeName[128];
+    char     targetPath[256]; ///< 対象ノードの階層パス。
+    char     nodeName[128]; ///< 対象ノード名。
     uint8_t  interp;   ///< 1 = Linear (デフォルト)
-    uint8_t  _pad[3];
-    uint32_t positionCount;
-    uint32_t rotationCount;
-    uint32_t scaleCount;
+    uint8_t  _pad[3]; ///< 構造体サイズを揃える詰め物。
+    uint32_t positionCount; ///< 位置キーの数。
+    uint32_t rotationCount; ///< 回転キーの数。
+    uint32_t scaleCount; ///< スケールキーの数。
 };
 static_assert(sizeof(FzAnimTrackHeaderV3) == 400);
 
 struct FzPropertyTrackHeaderV3 {
-    char     targetPath[256];
-    char     componentType[64];
-    char     propertyName[128];
-    uint8_t  targetType;
-    uint8_t  valueType;
-    uint8_t  interp;
-    uint8_t  _pad;
-    int32_t  materialSlot;
-    int32_t  meshIndex;
-    uint32_t floatCount;
-    uint32_t vector2Count;
-    uint32_t vector3Count;
-    uint32_t vector4Count;
-    uint32_t intCount;
-    uint32_t boolCount;
+    char     targetPath[256]; ///< 対象オブジェクトの階層パス。
+    char     componentType[64]; ///< 対象コンポーネントの型名。
+    char     propertyName[128]; ///< 対象プロパティ名。
+    uint8_t  targetType; ///< 対象の種類。
+    uint8_t  valueType; ///< 値の型。
+    uint8_t  interp; ///< 補間方式。
+    uint8_t  _pad; ///< 構造体サイズを揃える詰め物。
+    int32_t  materialSlot; ///< マテリアルスロット番号。対象がマテリアルのときに使う。
+    int32_t  meshIndex; ///< メッシュ番号。モーフターゲットなどが対象のときに使う。
+    uint32_t floatCount; ///< float キーの数。
+    uint32_t vector2Count; ///< Vector2 キーの数。
+    uint32_t vector3Count; ///< Vector3 キーの数。
+    uint32_t vector4Count; ///< Vector4 キーの数。
+    uint32_t intCount; ///< int キーの数。
+    uint32_t boolCount; ///< bool キーの数。
 };
 static_assert(sizeof(FzPropertyTrackHeaderV3) == 484);
 
 struct FzFloatKeyV3 {
-    double time;
-    float value;
-    float inTangent;
-    float outTangent;
-    float _pad;
+    double time; ///< キーの時刻 [s]。
+    float value; ///< キーの値。
+    float inTangent; ///< 入力側の接線。
+    float outTangent; ///< 出力側の接線。
+    float _pad; ///< 構造体サイズを 24 バイトに揃える詰め物。
 };
 static_assert(sizeof(FzFloatKeyV3) == 24);
 
 struct FzAnimEventV3 {
-    double  time;
-    char    name[64];
-    int32_t intParam;
-    float   floatParam;
+    double  time; ///< イベントの時刻 [s]。
+    char    name[64]; ///< イベント名。
+    int32_t intParam; ///< 整数引数。
+    float   floatParam; ///< 浮動小数引数。
 };
 static_assert(sizeof(FzAnimEventV3) == 80);
 
 struct MorphExportTrack {
-    std::string targetPath;
-    std::string morphName;
-    int32_t meshIndex = 0;
-    std::vector<FzFloatKeyV3> keys;
+    std::string targetPath; ///< 対象メッシュの階層パス。
+    std::string morphName; ///< モーフターゲット名。
+    int32_t meshIndex = 0; ///< メッシュ番号。
+    std::vector<FzFloatKeyV3> keys; ///< モーフ重みのキー列。
 };
 
 std::vector<MorphExportTrack> BuildMorphTracks(const aiScene& scene,
@@ -285,9 +285,9 @@ bool FindAnimationNodePath(const aiNode* node,
 ///       拾えない。判定規則は asset::ClassifyRootMotionNodeName に集約し、ランタイム側の
 ///       AutoDetect と同じ結果になるようにする。
 struct RootMotionCandidate {
-    uint32_t                  trackIndex = UINT32_MAX;
-    asset::RootMotionNameTier tier = asset::RootMotionNameTier::None;
-    std::string               nodeName;
+    uint32_t                  trackIndex = UINT32_MAX; ///< ルートモーション候補のトラック番号。無ければ UINT32_MAX。
+    asset::RootMotionNameTier tier = asset::RootMotionNameTier::None; ///< 候補の名前の優先度。
+    std::string               nodeName; ///< 候補のノード名。
 };
 
 /// 明示指定 (インポート設定) があればそれを最優先し、無ければ候補名で選ぶ。
@@ -400,7 +400,8 @@ bool AnimSubExporter::Export(FbxImportContext& ctx)
         auto temporary = animFsPath;
         temporary += "." + asset::AssetDatabase::GenerateGuid() + ".tmp";
         struct TempClip {
-            const fs::path& path;
+            const fs::path& path; ///< 削除する一時ファイルのパス。
+            /// @brief 一時ファイルを削除する。移動済みなら何も起きない。
             ~TempClip()
             {
                 std::error_code error;

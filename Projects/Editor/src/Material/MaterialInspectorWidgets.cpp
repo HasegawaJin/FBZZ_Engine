@@ -547,7 +547,7 @@ bool DrawMaterialTextureField(asset::MaterialAssetAuthoring& mat, const char* la
     ImGui::PushID(key);
     ImGui::TextUnformatted(label);
 
-    // サムネイルは入力欄の左に置く。Unity の Material Inspector と同じ並びにして、
+    // サムネイルは入力欄の左に置き、
     // «どの絵を入れたか» をパスの読み合わせなしで確かめられるようにする。
     const ImGuiStyle& style = ImGui::GetStyle();
     const float thumbSize = widgets::TextureThumbnailSize();

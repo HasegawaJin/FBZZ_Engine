@@ -33,10 +33,10 @@ OpParam Parameter(const char* name, OpParamType type, OpValue fallback)
     return value;
 }
 struct Registration {
-    std::string node;
-    std::optional<scene::FiberComponent> before;
-    scene::FiberComponent after;
-    uint64_t lifetime = 0;
+    std::string node; ///< 対象ノードの GUID。
+    std::optional<scene::FiberComponent> before; ///< 適用前のコンポーネント。新規作成なら空。
+    scene::FiberComponent after; ///< 適用後のコンポーネント。
+    uint64_t lifetime = 0; ///< コンポーネントの寿命。
 };
 bool SameRegistration(const scene::FiberComponent& a, const scene::FiberComponent& b)
 {
@@ -109,10 +109,10 @@ private:
         }
         return true;
     }
-    EditorContext* m_context;
-    scene::Scene* m_owner;
-    std::vector<Registration> m_entries;
-    bool m_applied = true;
+    EditorContext* m_context; ///< 操作対象のエディターコンテキスト。所有しない。
+    scene::Scene* m_owner; ///< 対象シーン。
+    std::vector<Registration> m_entries; ///< 登録する対象。
+    bool m_applied = true; ///< 適用済みか。
 };
 } // namespace
 

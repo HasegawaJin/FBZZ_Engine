@@ -1,5 +1,5 @@
 /// @file    WorldPcgAuthoring.cpp
-/// @brief   Read-only PCG planning and checked cell-owned authoring transactions.
+/// @brief   読み取り専用の PCG 計画と、セルが所有する生成物の検証つき編集トランザクション。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include "WorldAuthoring.hpp"
@@ -291,7 +291,7 @@ bool ExactIdentityPose(const scene::Transform& pose)
         && s.x == 1.0f && s.y == 1.0f && s.z == 1.0f && ExactIdentityRotation(pose.worldRotation);
 }
 
-/// @note Compare actual immutable rows, including assets generated with a previous partition grid.
+/// @note 実際の不変の行を比べる。以前のパーティション格子で生成したアセットも含む。
 std::optional<scene::WorldCellBounds> PlacementBounds(WorldPcgAuthoringState& state,
     const std::shared_ptr<const renderer::InstanceSetData>& snapshot)
 {
@@ -353,7 +353,7 @@ public:
         }
     }
 
-    /// @note Overlaps and sources without conservative bounds retain their original sampling order.
+    /// @note 重なる範囲と、保守的な範囲を持たない供給元は、元の標本取りの順を保つ。
     std::span<const std::size_t> Query(float x, float z)
     {
         if (m_nodes.empty()) {
@@ -369,12 +369,12 @@ public:
 
 private:
     struct Entry {
-        scene::WorldCellBounds bounds;
-        std::size_t source;
+        scene::WorldCellBounds bounds; ///< 点の XZ 範囲 (保守的な外接範囲)。
+        std::size_t source; ///< 範囲を返した元の点番号。
     };
     struct Node {
-        scene::WorldCellBounds bounds;
-        std::size_t first, end, right;
+        scene::WorldCellBounds bounds; ///< この節以下の全項目を覆う XZ 範囲。
+        std::size_t first, end, right; ///< first, end は m_entries 内の担当区間 [first,end)。right は右の子の節番号で、0 なら葉。左の子は次の節。
     };
 
     static bool Contains(const scene::WorldCellBounds& bounds, float x, float z)
@@ -429,10 +429,10 @@ private:
             }
     }
 
-    std::vector<Entry> m_entries;
-    std::vector<Node> m_nodes;
-    std::vector<std::size_t> m_fallback;
-    std::vector<std::size_t> m_matches;
+    std::vector<Entry> m_entries; ///< 空間分割の葉が参照する項目。分割中に並べ替える。
+    std::vector<Node> m_nodes; ///< 二分木の節。親の次に左の子を並べた配列。
+    std::vector<std::size_t> m_fallback; ///< 保守的な範囲を持たず、常に候補として返す点番号。
+    std::vector<std::size_t> m_matches; ///< 直近の Query が返す点番号の作業領域。
 };
 
 std::optional<scene::WorldCellBounds> HeightfieldQueryBounds(const scene::TerrainComponent& terrain,
@@ -445,7 +445,7 @@ std::optional<scene::WorldCellBounds> HeightfieldQueryBounds(const scene::Terrai
     const auto axis = [](float origin, float scale, double length, float& min, float& max) {
         const double offset = length * scale;
         const double edge = origin + offset;
-        // Widen the inverse of the float subtraction and division, including local zero and exact tile seams.
+        // float の減算と除算の逆を取って範囲を広げる。ローカルの 0 と、タイルの継ぎ目ちょうどを含める。
         const double margin = 16.0 * std::numeric_limits<float>::epsilon()
             * (std::max)({1.0, std::abs(static_cast<double>(origin)), std::abs(offset), std::abs(edge)});
         const double lower = (std::min)(static_cast<double>(origin), edge) - margin;
@@ -477,7 +477,7 @@ std::optional<scene::WorldCellBounds> SplineWaterQueryBounds(const scene::WaterC
     if (!geometry) {
         return {};
     }
-    // Match the closed footprint rejection in WaterSurfaceQuery.cpp, including the displacement margin.
+    // WaterSurfaceQuery.cpp の閉じた足跡の棄却に合わせる。変位の余白も含む。
     const float scale = (std::max)({std::abs(geometry->worldBoundsMin.x), std::abs(geometry->worldBoundsMax.x),
         std::abs(geometry->worldBoundsMin.z), std::abs(geometry->worldBoundsMax.z), 1.0f});
     const float tolerance = (std::max)(1.0e-5f, scale * 8.0f * std::numeric_limits<float>::epsilon());
@@ -500,7 +500,7 @@ float HorizonWetHeightLimit(const scene::WaterComponent& water, const scene::Tra
         || !scene::IsWaterSurfaceSupported(water, world)) {
         return NO_LIMIT;
     }
-    // The wave bound includes crossing crests. Round to the same world height and wet threshold as the full query.
+    // 波の上限は、またぐ波頭を含む。全体の問い合わせと同じ水面高さと濡れ判定のしきい値へ丸める。
     return static_cast<float>(static_cast<double>(world.worldPosition.y) + water.SurfaceHeightBound()) + 0.15f;
 }
 
@@ -527,7 +527,7 @@ std::optional<scene::WorldCellBounds> TerrainRefreshBounds(const scene::WorldPcg
         if (!IntersectsXZ(edit, profile.bounds)) {
             continue;
         }
-        // Greedy spacing and dependent rules can change placements beyond the edited neighborhood.
+        // 貪欲な間隔取りと依存するルールは、編集した近傍の外の配置まで変えうる。
         if (needsFullVolume) {
             return profile.bounds;
         }
@@ -541,7 +541,7 @@ std::optional<scene::WorldCellBounds> TerrainRefreshBounds(const scene::WorldPcg
         return {};
     }
     if (profile.maxPlacementsPerCell) {
-        // Rank a whole budget cell against its original candidates before merging any retained rows.
+        // 保持する行を混ぜる前に、予算セル全体を元の候補と比べて順位づける。
         const scene::WorldCellGrid grid{profile.grid.origin, scene::VEGETATION_BUDGET_CELL_SIZE};
         scene::WorldCellId first, last;
         if (!scene::TryLocateWorldCell(grid, region->min, first) || !scene::TryLocateWorldCell(grid, region->max, last)) {
@@ -559,18 +559,18 @@ std::optional<scene::WorldCellBounds> TerrainRefreshBounds(const scene::WorldPcg
 
 using GroupKey=std::pair<scene::WorldCellId,std::string>;
 struct Owned {
-    scene::GameObject* owner=nullptr;
-    /// @note The synchronous plan borrows scene components only up to transaction publication.
+    scene::GameObject* owner=nullptr; ///< この配置を所有する GameObject。
+    /// @note 同期の計画は、トランザクションの公開までシーンのコンポーネントを借りる。
     const scene::WorldPcgGeneratedComponent* metadata = nullptr;
-    const scene::InstancedMeshComponent* component = nullptr;
-    const asset::MeshInstancesAsset* asset = nullptr;
-    std::shared_ptr<const renderer::InstanceSetData> snapshot;
-    scene::Transform world;
-    std::string signature;
-    std::string path;
-    bool outside = false;
-    bool validPose = false;
-    bool matchesSignature = false;
+    const scene::InstancedMeshComponent* component = nullptr; ///< 所有する InstancedMeshComponent。
+    const asset::MeshInstancesAsset* asset = nullptr; ///< 所有する InstancedMeshComponent の配置アセット。
+    std::shared_ptr<const renderer::InstanceSetData> snapshot; ///< 読み取り時点のインスタンス集合の写し。
+    scene::Transform world; ///< 所有オブジェクトのワールド姿勢。
+    std::string signature; ///< 現在の配置内容から求めた署名。生成時の署名との比較に使う。
+    std::string path; ///< 配置アセットのパス。
+    bool outside = false; ///< 配置が生成範囲の外にあるか。
+    bool validPose = false; ///< 姿勢と配置データが署名の計算に使える状態か。
+    bool matchesSignature = false; ///< 署名が生成時の記録と一致するか。一致しなければ手編集とみなす。
 
     void ReadSignature()
     {
@@ -588,11 +588,11 @@ struct Owned {
         if (matchesSignature || metadata->signature.empty()) {
             return;
         }
-        // Older output signatures included the GUID path hint that Scene loading decodes.
+        // 出力シグネチャには、シーン読み込みが復号する GUID のパスヒントを含む形式もある。
         if (identity != encoded) {
             matchesSignature = hash(encoded) == metadata->signature;
         }
-        // A legacy path-only hash has no record of the former asset GUID.
+        // パスだけのハッシュは、元のアセットの GUID を記録していない。
         if (!matchesSignature && fbzz::asset::AssetDatabase::IsGuidRef(placementRef)) {
             const auto runtimeRef = fbzz::asset::DecodeGuidRef(placementRef);
             const auto encodedRuntime = fbzz::asset::EncodeGuidRef(runtimeRef);
@@ -602,19 +602,21 @@ struct Owned {
         }
     }
 
+    /// @brief 再生成で上書きしてはいけない配置か。
+    /// @return 手編集の印が付いている、または現在の署名が生成時の記録と一致しなければ true。
     [[nodiscard]] bool IsProtected() const
     {
         return metadata->manualOverride || !matchesSignature;
     }
 };
 struct PcgPlan {
-    scene::GameObject* volume=nullptr;
-    scene::WorldPcgProfile profile;
-    scene::WorldPcgResult generated;
-    std::string profilePath,profileText,expected;
-    std::map<GroupKey,Owned> owned;
-    OpData summary=OpData::MakeObject();
-    bool terrainRefresh = false;
+    scene::GameObject* volume=nullptr; ///< 生成元の WorldPcg ボリューム。
+    scene::WorldPcgProfile profile; ///< 生成に使うプロファイル。
+    scene::WorldPcgResult generated; ///< 生成結果。
+    std::string profilePath,profileText,expected; ///< profilePath はプロファイルのパス、profileText はその本文、expected は期待する本文。
+    std::map<GroupKey,Owned> owned; ///< ワールドセルとグループ名ごとの、既に存在する生成物。
+    OpData summary=OpData::MakeObject(); ///< Op 応答へ返す集計。
+    bool terrainRefresh = false; ///< 地形の再計算が必要か。
 };
 
 OpResult ValidateRetainedPlacements(const PcgPlan& plan)
@@ -719,7 +721,7 @@ bool FitsLiveCandidateBudget(const scene::WorldPcgProfile& profile)
     for (const auto& rule : profile.rules) {
         const double margin = static_cast<double>(rule.embedDepth) + rule.embedJitter;
         const auto count = [&](float low, float high) {
-            // The extra lattice cell covers a region offset from a grid boundary.
+            // 余分の格子セルが、格子の境界からずれた範囲を覆う。
             return std::ceil((static_cast<double>(high) - low + 2.0 * margin) / rule.spacing) + 1.0;
         };
         total += count(profile.bounds.min.x, profile.bounds.max.x) * count(profile.bounds.min.z, profile.bounds.max.z);
@@ -861,21 +863,21 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
         rule.parts.assign(definition->Parts().begin(),definition->Parts().end());
         rule.lodHeights.assign(definition->LodHeights().begin(),definition->LodHeights().end());}
     struct Ground {
-        const scene::TerrainComponent* data;
-        scene::Transform world;
-        std::string id;
-        std::map<std::string_view, std::vector<int>> materialLayers;
-        math::Matrix4 worldToLocal = math::Matrix4::Identity();
-        bool uprightHeightfield = false;
+        const scene::TerrainComponent* data; ///< サンプリング対象の地形。所有しない。
+        scene::Transform world; ///< 地形のワールド姿勢。
+        std::string id; ///< 地形の識別子。
+        std::map<std::string_view, std::vector<int>> materialLayers; ///< 材質名ごとのスプラット層番号。
+        math::Matrix4 worldToLocal = math::Matrix4::Identity(); ///< ワールドから地形ローカルへの変換行列。
+        bool uprightHeightfield = false; ///< 回転が恒等で追加メッシュを持たず、高さ場として直接問い合わせできるか。
     };
     struct Water {
-        const scene::WaterComponent* data;
-        scene::Transform world;
-        float wetHeightLimit;
+        const scene::WaterComponent* data; ///< 水面コンポーネント。所有しない。
+        scene::Transform world; ///< 水面のワールド姿勢。
+        float wetHeightLimit; ///< 地点の最高高さ (ワールド Y) がこれを超える水面は候補から外す。制限なしは無限大。
     };
     struct Biome {
-        const scene::WorldBiomeVolumeComponent* data;
-        std::string id;
+        const scene::WorldBiomeVolumeComponent* data; ///< バイオームボリューム。所有しない。
+        std::string id; ///< バイオームの識別子。
     };
     std::vector<Ground> grounds;
     std::vector<Water> waters;
@@ -1201,7 +1203,7 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
             if (ground.uprightHeightfield) {
                 const auto& world = ground.world;
                 const auto& terrain = *ground.data;
-                // Use the same local division and double-precision edge bounds as the heightfield query.
+                // ハイトフィールドの問い合わせと同じローカルの除算と、倍精度の端の範囲を使う。
                 const float lx = (x - world.worldPosition.x) / world.worldScale.x;
                 const float lz = (z - world.worldPosition.z) / world.worldScale.z;
                 if (lx < 0.0f || lz < 0.0f || lx > (terrain.columns - 1) * static_cast<double>(terrain.cellSize)
@@ -1222,15 +1224,15 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
         return highestGround;
     };
     struct WaterReading {
-        scene::WaterSurfaceHeightSample sample;
-        bool attempted = false;
-        bool valid = false;
+        scene::WaterSurfaceHeightSample sample; ///< 水面高さの取得結果。
+        bool attempted = false; ///< 水面高さを問い合わせたか。
+        bool valid = false; ///< 取得結果が有効か。
     };
     std::vector<WaterReading> waterReadings;
     waterReadings.resize(waters.size());
     std::span<const std::size_t> waterCandidates;
     std::optional<math::Vector3> waterPoint;
-    // Base and habitat queries share an ordered prefix for the same exact world point.
+    // 基底と生息域の問い合わせは、同じワールド座標について順序付きの共通の接頭辞を共有する。
     const auto prepareWaterPoint = [&](const math::Vector3& position) {
         if (waterPoint && waterPoint->x == position.x && waterPoint->y == position.y && waterPoint->z == position.z) {
             return;
@@ -1513,19 +1515,19 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
 }
 
 struct PcgChange {
-    std::string ownerId,name,path,reference;
-    bool created=false,reuse=false;
-    scene::EntityID entity;
-    std::shared_ptr<world_pcg_profile_draft::NodeIdentity> identity;
-    std::shared_ptr<uint64_t> metadataLifetime;
-    std::shared_ptr<uint64_t> instanceLifetime;
-    std::optional<scene::InstancedMeshComponent> before;
-    std::optional<scene::WorldPcgGeneratedComponent> beforeMetadata;
-    scene::InstancedMeshComponent after;
-    scene::WorldPcgGeneratedComponent afterMetadata;
-    std::shared_ptr<asset::MeshInstancesAsset> beforeAsset,afterAsset;
-    std::shared_ptr<PersistedPlacement> persisted;
-    std::string beforeSignature,afterSignature;
+    std::string ownerId,name,path,reference; ///< ownerId は所有者、name は名前、path は配置アセットのパス、reference はその参照。
+    bool created=false,reuse=false; ///< created は新規作成か、reuse は既存の配置アセットを再利用するか。
+    scene::EntityID entity; ///< 対象エンティティ。
+    std::shared_ptr<world_pcg_profile_draft::NodeIdentity> identity; ///< ノードの同一性。Undo と Redo で同じノードを辿る。
+    std::shared_ptr<uint64_t> metadataLifetime; ///< メタデータコンポーネントの寿命トークン。
+    std::shared_ptr<uint64_t> instanceLifetime; ///< インスタンスコンポーネントの寿命トークン。
+    std::optional<scene::InstancedMeshComponent> before; ///< 適用前のインスタンスコンポーネント。新規作成なら空。
+    std::optional<scene::WorldPcgGeneratedComponent> beforeMetadata; ///< 適用前のメタデータ。新規作成なら空。
+    scene::InstancedMeshComponent after; ///< 適用後のインスタンスコンポーネント。
+    scene::WorldPcgGeneratedComponent afterMetadata; ///< 適用後のメタデータ。
+    std::shared_ptr<asset::MeshInstancesAsset> beforeAsset,afterAsset; ///< 適用前後の配置アセット。
+    std::shared_ptr<PersistedPlacement> persisted; ///< 保存済みの配置データ。
+    std::string beforeSignature,afterSignature; ///< 適用前後の署名。
 };
 
 bool ReadPlacementBytes(const std::string& path, std::string& bytes)
@@ -1628,7 +1630,7 @@ void PublishDraft(const PcgChange& change,const std::shared_ptr<asset::MeshInsta
                 return false;
             }
             persisted->asset = draft;
-            // Validate new bytes on the next read instead of parsing a file we just wrote on every save.
+            // 保存のたびに書いたばかりのファイルを解析せず、新しいバイト列は次の読み込みで検証する。
             persisted->bytes.clear();
             return true; }, [path = change.path] { (void)asset::AssetManager::ReloadPath(path); });
 }
@@ -1801,11 +1803,11 @@ private:
         diagnostic.clear();
         return true;
     }
-    EditorContext& m_context;
-    scene::Scene* m_scene;
-    uint64_t m_generation, m_epoch;
-    std::vector<PcgChange> m_changes;
-    bool m_applied = false;
+    EditorContext& m_context; ///< 操作対象のエディターコンテキスト。
+    scene::Scene* m_scene; ///< 対象シーン。
+    uint64_t m_generation, m_epoch; ///< m_generation は記録時のレンダーシーン世代、m_epoch は記録時のアセット破棄世代。いずれかが変わると Undo と Redo は実行しない。
+    std::vector<PcgChange> m_changes; ///< 適用する変更の一覧。
+    bool m_applied = false; ///< 適用済みか。
 };
 
 OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::WorldCellBounds> terrainEdits = {},
@@ -2026,7 +2028,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             change.afterAsset=std::make_shared<asset::MeshInstancesAsset>(*loaded);
             ctx.requests.Post(request::RefreshAssetBrowser{});
         }
-        // Multiple unsaved strokes share the last saved baseline while history owns each draft revision.
+        // 保存前の複数のストロークは最後に保存した基準を共有し、履歴が各下書きのリビジョンを持つ。
         change.persisted = LoadPersistedPlacement(AuthoringState(context.ctx), change.path);
         if (!change.persisted) {
             return OpResult::Err("LOAD_FAILED", "PCG saved placement baseline is missing: " + change.path);
@@ -2127,7 +2129,7 @@ void AppendTerrainPcgBounds(const scene::Transform& world, const scene::TerrainC
     if (!math::IsFinite(result.min) || !math::IsFinite(result.max)) {
         return;
     }
-    // The terrain query accepts sites on the outer edge; PCG bounds are half-open.
+    // 地形の問い合わせは外縁の標本点を受け付けるが、PCG の範囲は半開区間。
     result.max.x = std::nextafter(result.max.x, std::numeric_limits<float>::infinity());
     result.max.z = std::nextafter(result.max.z, std::numeric_limits<float>::infinity());
     bounds.push_back(result);
@@ -2159,9 +2161,9 @@ void IncludeTerrainArrayDiff(const std::vector<T>& before, const std::vector<T>&
 }
 
 struct TerrainPcgHistory {
-    EditorContext& context;
-    std::unique_ptr<ICommand> terrain;
-    std::vector<std::unique_ptr<world_pcg_authoring::PcgCommand>> generated;
+    EditorContext& context; ///< 所属するエディターコンテキスト。
+    std::unique_ptr<ICommand> terrain; ///< 地形の変更コマンド。
+    std::vector<std::unique_ptr<world_pcg_authoring::PcgCommand>> generated; ///< 地形に合わせて生成した PCG のコマンド。
 
     bool Apply(bool redo, std::string& reason)
     {
@@ -2173,7 +2175,7 @@ struct TerrainPcgHistory {
                 return false;
             }
         if (generated.size() == 1) {
-            // Terrain authoring does not edit PCG owners. Defer the dirty callback until both edits are applied.
+            // 地形の編集は PCG の所有者を編集しない。dirty のコールバックは、両方の編集を適用し終えるまで遅らせる。
             bool markedDirty = false;
             auto markSceneDirty = std::exchange(context.markSceneDirty, [&] { markedDirty = true; });
             bool applied = transition(*terrain, redo, reason);
@@ -2225,7 +2227,7 @@ void CollectTerrainPcgBounds(const scene::GameObject& owner, const scene::Terrai
     if (!world_pcg_authoring::ReadWorld(owner, world)) {
         return;
     }
-    // Interpolated normals use neighboring vertices on both sides of the edited sample.
+    // 補間した法線は、編集した標本の両側の隣接頂点を使う。
     const scene::TerrainHeightRegion padded{(std::max)(0, edited.minX - 2), (std::max)(0, edited.minZ - 2),
         (std::min)(terrain.columns - 1, edited.maxX + 2), (std::min)(terrain.rows - 1, edited.maxZ + 2)};
     AppendTerrainPcgBounds(world, terrain, padded, false, bounds);
@@ -2320,7 +2322,7 @@ namespace world_pcg_profile_draft {
 
 bool ReadProfileBytes(const std::string& path, std::string& bytes)
 {
-    // The filesystem::path overload is binary; the string overload normalizes CRLF on Windows.
+    // filesystem::path のオーバーロードはバイナリのまま。string のオーバーロードは Windows で CRLF を正規化する。
     std::error_code error;
     const auto size = std::filesystem::file_size(util::path_util::FromUtf8(path), error);
     if(error||size>8*1024*1024) {
@@ -2602,15 +2604,15 @@ private:
         }
         m_metadata = SnapshotMetadata<T>(*m_scene, node);
     }
-    EditorContext& m_context;
-    scene::Scene* m_scene;
-    uint64_t m_generation = 0;
-    std::shared_ptr<uint64_t> m_lifetime;
-    std::shared_ptr<NodeIdentity> m_identity;
-    std::string m_id, m_metadata;
-    std::optional<T> m_before, m_after;
-    bool m_created = false, m_applied = false;
-    std::string m_label;
+    EditorContext& m_context; ///< 操作対象のエディターコンテキスト。
+    scene::Scene* m_scene; ///< 対象シーン。
+    uint64_t m_generation = 0; ///< 記録時のシーン世代。
+    std::shared_ptr<uint64_t> m_lifetime; ///< コンポーネントの寿命トークン。
+    std::shared_ptr<NodeIdentity> m_identity; ///< ノードの同一性。
+    std::string m_id, m_metadata; ///< m_id は対象の識別子、m_metadata は記録したメタデータ。
+    std::optional<T> m_before, m_after; ///< 適用前後のコンポーネント値。
+    bool m_created = false, m_applied = false; ///< m_created は新規作成か、m_applied は適用済みか。
+    std::string m_label; ///< コマンドの表示名。
 };
 
 template<typename T> OpResult ApplyChecked(EditorContext& context,std::string node,std::optional<T> before,

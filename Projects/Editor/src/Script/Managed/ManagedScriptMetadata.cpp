@@ -30,19 +30,19 @@ namespace {
 using ai::JsonValue;
 
 struct MetadataFile {
-    std::filesystem::path path;
-    std::string relativeSource;
-    std::string original;
-    toml::table root;
-    bool existed = false;
-    bool changed = false;
+    std::filesystem::path path; ///< メタデータファイルのパス。
+    std::string relativeSource; ///< スクリプトソースの相対パス。
+    std::string original; ///< 読み込み時のファイル内容。変更の有無の判定に使う。
+    toml::table root; ///< 解析したメタデータ (TOML)。
+    bool existed = false; ///< ファイルが既に存在したか。
+    bool changed = false; ///< 内容を変更したか。
 };
 
 struct TypeMapping {
-    std::size_t file = 0;
-    std::size_t row = 0;
-    std::string guid;
-    std::string clrName;
+    std::size_t file = 0; ///< 対象のメタデータファイルの番号。
+    std::size_t row = 0; ///< ファイル内の行番号。
+    std::string guid; ///< 型の GUID。
+    std::string clrName; ///< CLR 上の型名。
 };
 
 /// @note 登録済み型の表示名は承認済み catalog に属し、候補の Publish 成功時だけ置き換える。
@@ -92,8 +92,9 @@ bool SourceSha256(const std::filesystem::path& path, std::string& result)
         return false;
     }
     struct HashHandles {
-        BCRYPT_ALG_HANDLE algorithm = nullptr;
-        BCRYPT_HASH_HANDLE hash = nullptr;
+        BCRYPT_ALG_HANDLE algorithm = nullptr; ///< BCrypt のハッシュアルゴリズムのハンドル。
+        BCRYPT_HASH_HANDLE hash = nullptr; ///< BCrypt のハッシュオブジェクトのハンドル。
+        /// @brief ハッシュオブジェクトとアルゴリズムのハンドルを解放する。
         ~HashHandles()
         {
             if (hash) {

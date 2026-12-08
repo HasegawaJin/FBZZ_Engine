@@ -370,13 +370,14 @@ bool SettingsOperation(scene::ManagedBridgeOp op, uint64_t generation, uint64_t 
     }
     return true;
 }
-/// @note SHA-256 is computed per bounded upload packet; complete settings are never buffered by this hash helper.
+/// @note SHA-256 は、上限つきのアップロードのパケットごとに計算する。この補助は、完成した設定をまとめて保持しない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptcreatehash CNG hash handle ownership.
 bool SettingsChunkHash(std::string_view input, std::string& output)
 {
     struct Handles {
-        BCRYPT_ALG_HANDLE algorithm = nullptr;
-        BCRYPT_HASH_HANDLE hash = nullptr;
+        BCRYPT_ALG_HANDLE algorithm = nullptr; ///< BCrypt のハッシュアルゴリズムのハンドル。
+        BCRYPT_HASH_HANDLE hash = nullptr; ///< BCrypt のハッシュオブジェクトのハンドル。
+        /// @brief ハッシュオブジェクトとアルゴリズムのハンドルを解放する。
         ~Handles() {
             if (hash) {
                 BCryptDestroyHash(hash);
@@ -607,7 +608,7 @@ bool WithinSettingPath(std::string_view path, std::string_view root)
     return path == root || (path.starts_with(root) && path.size() > root.size() && path[root.size()] == '/');
 }
 
-/// @note Array edit indices identify original slots; move the snapshot's exact tokens with those slots, including duplicate GUIDs.
+/// @note 配列の編集の添字は元のスロットを指す。スナップショットの正確なトークンを、重複する GUID を含めて、そのスロットとともに動かす。
 bool AppendArrayReferenceMoves(const OpData& fields, const OpData& snapshot, OpData& moves, std::string& diagnostic)
 {
     const OpData* references = snapshot.Find("references"), *settings = snapshot.Find("settings");
@@ -706,28 +707,29 @@ bool Fingerprint(scene::Scene& scene, std::string& value, std::string& diagnosti
 }
 
 struct Target {
-    scene::EntityID id;
-    std::string handle;
-    std::string entryId;
-    std::string savedScriptId = util::GenerateUUID();
-    bool hadComponent = false;
-    bool add = false;
-    bool enabled = true;
-    std::string ownerGuid;
-    std::string before;
-    std::string beforeRevision;
-    std::string afterRevision;
-    uint64_t instanceId = 0;
-    uint64_t editSession = 0;
-    std::size_t changedPathCount = 0;
-    std::unique_ptr<scene::Script> candidate;
-    OpData summary;
+    scene::EntityID id; ///< 対象オブジェクトのエンティティ。
+    std::string handle; ///< 対象のスクリプトを指す要求用のハンドル。
+    std::string entryId; ///< 対象のスクリプトの項目 ID。
+    std::string savedScriptId = util::GenerateUUID(); ///< 保存されたスクリプト個体の ID。
+    bool hadComponent = false; ///< 適用前にスクリプトコンポーネントを持っていたか。
+    bool add = false; ///< スクリプトを追加する操作か。
+    bool enabled = true; ///< スクリプトの有効状態。
+    std::string ownerGuid; ///< 所有オブジェクトの GUID。
+    std::string before; ///< 適用前の設定値の JSON。
+    std::string beforeRevision; ///< 適用前のスクリプトの版。
+    std::string afterRevision; ///< 適用後のスクリプトの版。
+    uint64_t instanceId = 0; ///< スクリプトのインスタンス ID。
+    uint64_t editSession = 0; ///< managed 側の設定編集セッションの ID。無ければ 0。
+    std::size_t changedPathCount = 0; ///< 変更した項目の数。
+    std::unique_ptr<scene::Script> candidate; ///< 適用前に設定を試すスクリプトのインスタンス。
+    OpData summary; ///< 対象ごとの変更内容の概要。
 };
 
 struct ReceiptState {
-    bool undone = false;
+    bool undone = false; ///< Undo 済みか。Plan と Receipt で共有する。
 };
 struct Plan {
+    /// @brief managed 側の準備済み設定と編集セッションを破棄し、候補のスクリプトの文脈を外す。
     ~Plan() {
         if (hostToken) {
             SettingsOperation(scene::ManagedBridgeOp::DISCARD_SETTINGS, generation, hostToken);
@@ -735,36 +737,36 @@ struct Plan {
         for (const auto& target : targets) if (target.editSession) SettingsOperation(scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT, generation, target.editSession);
         for (auto& target : targets) if (target.candidate) target.candidate->SetContext(nullptr, nullptr);
     }
-    uint64_t hostToken = 0;
-    std::string token;
-    std::string request;
-    scene::Scene* scene = nullptr;
-    uint64_t lifetime = 0;
-    uint64_t generation = 0;
-    bool temporary = false;
-    std::string fingerprint;
-    std::string type;
-    std::vector<Target> targets;
-    bool applied = false;
-    bool undone = false;
-    std::shared_ptr<ReceiptState> receiptState;
-    std::weak_ptr<PlaySettingsAdoptionDraft> adoption;
-    bool isAdoption = false;
+    uint64_t hostToken = 0; ///< managed 側の準備済み設定のトークン。無ければ 0。
+    std::string token; ///< 計画を識別するトークン。
+    std::string request; ///< 計画を作った要求の本文。
+    scene::Scene* scene = nullptr; ///< 対象のシーン。
+    uint64_t lifetime = 0; ///< シーン側のコンポーネント寿命。
+    uint64_t generation = 0; ///< 計画時のシーン世代。
+    bool temporary = false; ///< 一時 (Play 中) の計画か。
+    std::string fingerprint; ///< 入力内容の指紋。同じ計画の再実行を検出する。
+    std::string type; ///< 操作の種類。
+    std::vector<Target> targets; ///< 適用対象。
+    bool applied = false; ///< 適用済みか。
+    bool undone = false; ///< Undo 済みか。
+    std::shared_ptr<ReceiptState> receiptState; ///< Receipt と共有する Undo 状態。
+    std::weak_ptr<PlaySettingsAdoptionDraft> adoption; ///< Play 設定の採用ドラフト。所有しない。
+    bool isAdoption = false; ///< Play 設定の採用による計画か。
 };
 
 struct Receipt {
-    std::string token;
-    std::weak_ptr<Plan> history;
-    std::shared_ptr<ReceiptState> state;
-    OpData description;
-    bool temporary = false;
+    std::string token; ///< 計画のトークン。
+    std::weak_ptr<Plan> history; ///< Undo の履歴を持つ計画。所有しない。
+    std::shared_ptr<ReceiptState> state; ///< Plan と共有する Undo 状態。
+    OpData description; ///< 適用結果の説明。
+    bool temporary = false; ///< 一時 (Play 中) の計画か。
 };
 
 struct Plans {
-    std::string session = util::GenerateUUID();
-    uint64_t next = 0;
-    std::deque<std::shared_ptr<Plan>> prepared;
-    std::deque<Receipt> receipts;
+    std::string session = util::GenerateUUID(); ///< このセッションの ID。
+    uint64_t next = 0; ///< 次に発行する計画の連番。
+    std::deque<std::shared_ptr<Plan>> prepared; ///< 適用待ちの計画。
+    std::deque<Receipt> receipts; ///< 適用済みの結果。
 };
 
 bool Editable(const OpContext& c)
@@ -1066,9 +1068,10 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
         }
         Target target;
         struct PendingEditGuard {
-            Target& target;
-            uint64_t generation;
-            bool transferred = false;
+            Target& target; ///< 設定編集セッションを閉じる対象。
+            uint64_t generation; ///< 設定編集を閉じる操作に渡すシーン世代。
+            bool transferred = false; ///< 編集セッションを別の所有者へ引き継いだか。true なら破棄時に閉じない。
+            /// @brief 編集セッションを引き継いでいなければ閉じる。
             ~PendingEditGuard() {
                 if (!transferred && target.editSession) {
                     SettingsOperation(scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT, generation, target.editSession);

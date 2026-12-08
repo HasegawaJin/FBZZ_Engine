@@ -24,6 +24,8 @@ namespace {
 /// 高密度な制作ツールとして情報量を保ちつつ、13px より読みやすい基準サイズにする。
 constexpr float FONT_SIZE = 14.0f;
 
+/// @brief 同梱の本文フォント (Roboto-Medium) のパスを求める。
+/// @return 現在ディレクトリから親方向へたどって見つけたパス。見つからなければ空文字列。
 [[nodiscard]] std::string ResolveBundledFontPath()
 {
     // Visual Studio から起動すると CWD が build/Debug/... になる場合があり、相対パスだけではバンドルフォントを見つけられないため、
@@ -51,6 +53,8 @@ constexpr float FONT_SIZE = 14.0f;
     return {};
 }
 
+/// @brief 日本語グリフを持つ Windows 標準フォントのパスを求める。
+/// @return 候補のうち最初に存在するフォントのパス。無ければ空文字列。
 [[nodiscard]] std::string ResolveJapaneseFontPath()
 {
     // ImGui の bundled fonts は日本語グリフを持たないため、Windows 標準フォントをフォールバックとして merge しログや Console の UTF-8 日本語を表示可能にする。
@@ -68,6 +72,8 @@ constexpr float FONT_SIZE = 14.0f;
     return {};
 }
 
+/// @brief アイコン用フォントのパスを求める。
+/// @return Segoe Icons、無ければ Segoe MDL2 Assets のパス。どちらも無ければ空文字列。
 [[nodiscard]] std::string ResolveIconFontPath()
 {
     // Windows 11 の Segoe Fluent Icons を第一候補に、10 の Segoe MDL2 Assets へ落とす。
@@ -86,6 +92,8 @@ constexpr float FONT_SIZE = 14.0f;
     return {};
 }
 
+/// @brief 見出し用の欧文フォントのパスを求める。
+/// @return Segoe UI Semibold、無ければ Segoe UI Bold のパス。どちらも無ければ空文字列。
 [[nodiscard]] std::string ResolveHeadingFontPath()
 {
     // 見出しは本文より «太さ» で差を付ける: 本文の Roboto-Medium に対し Segoe UI Semibold を当て、日本語は游ゴシック Bold を merge する。
@@ -103,6 +111,8 @@ constexpr float FONT_SIZE = 14.0f;
     return {};
 }
 
+/// @brief 見出し用の日本語フォントのパスを求める。
+/// @return 游ゴシック Bold、無ければメイリオ Bold のパス。どちらも無ければ空文字列。
 [[nodiscard]] std::string ResolveHeadingJapaneseFontPath()
 {
     static constexpr const char* CANDIDATES[] = {

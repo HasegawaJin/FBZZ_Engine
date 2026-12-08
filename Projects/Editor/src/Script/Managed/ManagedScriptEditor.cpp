@@ -552,12 +552,12 @@ public:
     }
 
 private:
-    std::mutex m_mutex;
-    std::condition_variable m_wakeup;
-    ManagedSourceSnapshot m_snapshot;
-    std::uint64_t m_requestedRevision = 0;
-    bool m_hasSnapshot = false;
-    std::jthread m_thread;
+    std::mutex m_mutex; ///< スナップショットとリクエスト版を守る排他。
+    std::condition_variable m_wakeup; ///< 新しい要求を worker へ知らせる条件変数。
+    ManagedSourceSnapshot m_snapshot; ///< worker が作った最新のソーススナップショット。
+    std::uint64_t m_requestedRevision = 0; ///< 最後に要求された版番号。
+    bool m_hasSnapshot = false; ///< 未受け取りのスナップショットがあるか。
+    std::jthread m_thread; ///< ソースを走査する worker スレッド。
 };
 
 } // namespace
@@ -856,7 +856,7 @@ void ManagedScriptEditor::Init(const std::filesystem::path& projectRoot, const s
             FBZZ_LOG_ERROR("C# Scripts: %s", m_availabilityDiagnostic.c_str());
             return;
         }
-        // Separate host API versions must not rewrite each other's evaluated inputs or generation receipts.
+        // 別の Host API のバージョンが、互いに評価済みの入力や世代の受領書を書き換えてはならない。
         auto scopePath = projectRoot;
         for (const auto& part : {std::filesystem::path("Library"), std::filesystem::path("ManagedScripts"),
                 std::filesystem::path(m_configuration), std::filesystem::path(cacheScope)}) {

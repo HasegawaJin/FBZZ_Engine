@@ -160,7 +160,7 @@ bool IsInstanceSetFile(const std::string& path)
     if (kind == asset::AssetKind::TerrainPaint || kind == asset::AssetKind::MeshInstances) {
         return true;
     }
-    // Native writers place the top-level type before arrays or at the end. Avoid reading all placements for filtering.
+    // ネイティブの書き出しは、最上位の type を配列より前か末尾に置く。絞り込みのために全配置を読むのを避ける。
     std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary | std::ios::ate);
     if (!file) {
         return false;

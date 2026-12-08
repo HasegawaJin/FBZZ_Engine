@@ -57,6 +57,10 @@ bool Editable(const EditorContext& context)
 {
     return !context.projectRoot.empty() && (!context.playMode || context.playMode->IsInEditor());
 }
+/// @brief ファイルを全バイト読む。
+/// @param[in] path 読むファイルのパス。
+/// @param[out] bytes 読んだバイト列。
+/// @return 読めたら true。
 /// @note 原本と履歴は改行・制御文字も含めて同じバイト列で競合判定する。
 bool ReadFileBytes(const std::filesystem::path& path, std::string& bytes)
 {
@@ -86,9 +90,13 @@ std::string StepFailure(const char* step, DWORD error)
 {
     return std::string(step) + " (Win32 error " + std::to_string(error) + ")";
 }
+/// @brief 新規ファイルを書く。
+/// @param[in] path 書き込み先のパス。
+/// @param[in] bytes 書き込む内容。
+/// @param[out] failure 失敗した段階と Win32 エラー。成功時は空。
+/// @return 書けたら true。
 /// @note 同じディレクトリに準備してから、作成先が空いているときだけ改名する。準備中に他の編集が作ったファイルを保護する。
 /// @note 改名は、書いた直後の大きなファイルをウイルス対策やインデクサーが開いている間だけ共有違反で失敗する。MoveFileNoReplace が有限回だけ再試行する。
-/// @param[out] failure 失敗した段階と Win32 エラー。成功時は空。
 bool WriteNewFile(const std::string& path, const std::string& bytes, std::string& failure)
 {
     failure.clear();
@@ -204,7 +212,8 @@ class AssetHistorySnapshot {
 public:
     AssetHistorySnapshot() = default;
     AssetHistorySnapshot(const AssetHistorySnapshot&) = delete;
-    AssetHistorySnapshot& operator=(const AssetHistorySnapshot&) = delete;
+    AssetHistorySnapshot& operator=(const AssetHistorySnapshot&) = delete; ///< コピー代入の禁止。
+    /// @brief 退避ファイルがあれば削除する。
     ~AssetHistorySnapshot()
     {
         if (m_spillPath.empty()) {
@@ -213,6 +222,9 @@ public:
         std::error_code error;
         std::filesystem::remove(m_spillPath, error);
     }
+    /// @brief 履歴としてバイト列を採取する。1 MiB 以下はメモリに、それを超えるものは一時ファイルへ退避する。
+    /// @param[in] bytes 採取する内容。
+    /// @return 採取できたら true。失敗の原因は LastError で取れる。
     /// @pre 編集候補の準備時に、変更前と変更後をそれぞれ別の履歴へ一度だけ採取する。
     bool Capture(const std::string& bytes)
     {
@@ -246,6 +258,9 @@ public:
         return ReadFileBytes(m_spillPath, bytes);
     }
 
+    /// @brief ディスク上のファイルが、採取した内容と同じバイト列か調べる。
+    /// @param[in] path 比べるファイルのパス。
+    /// @return 同じなら true。
     /// @note 大きい履歴をすべてメモリに戻さず、ディスク上の現在の内容と同じ長さ・同じバイト列かを調べる。
     bool Matches(const std::string& path) const
     {
@@ -289,8 +304,9 @@ struct ManagedAssetDocument {
     uint64_t m_documentId = 0; ///< 開いている文書の番号。0 は未取得またはクローズ済み。
     ManagedAssetDocument() = default;
     ManagedAssetDocument(const ManagedAssetDocument&) = delete;
-    ManagedAssetDocument& operator=(const ManagedAssetDocument&) = delete;
+    ManagedAssetDocument& operator=(const ManagedAssetDocument&) = delete; ///< コピー代入の禁止。
 
+    /// @brief 開いている C# 側の文書を閉じる。
     /// @note 世代と ID の組が C# 側で開いた文書を指す。履歴へ渡す前に閉じた文書は破棄時に再度閉じない。
     void Close()
     {
@@ -420,6 +436,7 @@ struct DataAssetEditPlan {
     std::filesystem::path m_dataRecoveryPath; ///< 新規アセットの Undo で本体を退避したパス。
     std::filesystem::path m_metaRecoveryPath; ///< 対応する .meta の退避先。本体の退避に失敗した場合はここから戻す。
     bool m_needsManualRecovery = false; ///< 自動で元に戻せなかった退避ファイルを履歴破棄時の削除から保護する。
+    /// @brief 手動の復旧が必要でなければ、本体と .meta の退避ファイルを削除する。
     ~DataAssetEditPlan()
     {
         // 元の名前に戻せなかった退避ファイルは、利用者が修復に使えるよう履歴の破棄後も残す。

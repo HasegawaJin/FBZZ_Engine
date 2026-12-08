@@ -40,32 +40,32 @@ enum class Domain : std::uint8_t { PATROL, LINE, NAV_LINK };
 
 /// @note operator== は = default にしない。float は bit 単位 (SameFloat) で比べ、参照は GUID だけで比べて resolver が温めた EntityID キャッシュを編集と見なさない。
 struct AuthoringState {
-    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE;
-    scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE;
-    std::vector<math::Vector3> positions;
-    std::vector<float> waitTimes;
-    std::vector<float> speeds;
-    std::vector<scene::NavMeshPatrolWaypointBinding> patrolBindings;
-    std::vector<scene::NavMeshPatrolWaypointValue> patrolBake;
-    float patrolWaitTime = 0.0f;
-    scene::NavMeshPatrolComponent::Mode patrolMode = scene::NavMeshPatrolComponent::Mode::LOOP;
-    scene::ControlPointSourceMode patrolBakeSource = scene::ControlPointSourceMode::INLINE;
-    std::uint32_t patrolBakeVersion = 0;
-    std::uint64_t patrolBakeSignature = 0;
-    bool patrolBakeValid = false;
-    std::vector<scene::LineControlPointBinding> lineBindings;
-    std::vector<scene::LineControlPointValue> lineBake;
-    scene::LineSpace lineSpace = static_cast<scene::LineSpace>(0);
-    scene::LineSpace lineBakeSpace = static_cast<scene::LineSpace>(0);
-    bool lineLoop = false;
-    scene::ControlPointSourceMode lineBakeSource = scene::ControlPointSourceMode::INLINE;
-    std::uint32_t lineBakeVersion = 0;
-    std::uint64_t lineBakeSignature = 0;
-    bool lineBakeValid = false;
-    math::Vector3 linkStart{};
-    math::Vector3 linkEnd{};
-    scene::ObjectReference linkStartTarget;
-    scene::ObjectReference linkEndTarget;
+    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE; ///< 制御点の供給元。
+    scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE; ///< 実行時に制御点を読む方式。
+    std::vector<math::Vector3> positions; ///< 制御点の位置。ローカル座標 [m]。
+    std::vector<float> waitTimes; ///< 各制御点での待機時間 [s]。
+    std::vector<float> speeds; ///< 各制御点へ向かう速度 [m/s]。
+    std::vector<scene::NavMeshPatrolWaypointBinding> patrolBindings; ///< 巡回経路の制御点と子オブジェクトの対応。
+    std::vector<scene::NavMeshPatrolWaypointValue> patrolBake; ///< 焼き込み済みの巡回経路の制御点。
+    float patrolWaitTime = 0.0f; ///< 巡回経路の既定の待機時間 [s]。
+    scene::NavMeshPatrolComponent::Mode patrolMode = scene::NavMeshPatrolComponent::Mode::LOOP; ///< 巡回の方式 (ループなど)。
+    scene::ControlPointSourceMode patrolBakeSource = scene::ControlPointSourceMode::INLINE; ///< 巡回経路の焼き込み時の供給元。
+    std::uint32_t patrolBakeVersion = 0; ///< 巡回経路の焼き込み形式の版番号。
+    std::uint64_t patrolBakeSignature = 0; ///< 巡回経路の焼き込み内容の署名。
+    bool patrolBakeValid = false; ///< 巡回経路の焼き込みが有効か。
+    std::vector<scene::LineControlPointBinding> lineBindings; ///< ライン制御点と子オブジェクトの対応。
+    std::vector<scene::LineControlPointValue> lineBake; ///< 焼き込み済みのライン制御点。
+    scene::LineSpace lineSpace = static_cast<scene::LineSpace>(0); ///< ラインの座標空間。
+    scene::LineSpace lineBakeSpace = static_cast<scene::LineSpace>(0); ///< 焼き込み時のラインの座標空間。
+    bool lineLoop = false; ///< ラインを閉じるか。
+    scene::ControlPointSourceMode lineBakeSource = scene::ControlPointSourceMode::INLINE; ///< ラインの焼き込み時の供給元。
+    std::uint32_t lineBakeVersion = 0; ///< ラインの焼き込み形式の版番号。
+    std::uint64_t lineBakeSignature = 0; ///< ラインの焼き込み内容の署名。
+    bool lineBakeValid = false; ///< ラインの焼き込みが有効か。
+    math::Vector3 linkStart{}; ///< ナビリンクの始点。ローカル座標 [m]。
+    math::Vector3 linkEnd{}; ///< ナビリンクの終点。ローカル座標 [m]。
+    scene::ObjectReference linkStartTarget; ///< 始点を追従させる参照先。
+    scene::ObjectReference linkEndTarget; ///< 終点を追従させる参照先。
 
     /// @brief 取り込んだ入力元モードの性質。分岐は列挙値ではなくこの値で行う。
     [[nodiscard]] scene::ControlPointSourceTraits SourceTraits() const
@@ -73,7 +73,7 @@ struct AuthoringState {
         return scene::ControlPointSourceTraits::From(source);
     }
 
-    bool operator==(const AuthoringState& other) const;
+    bool operator==(const AuthoringState& other) const; ///< 全項目を比較する。
 };
 
 bool SameFloat(float lhs, float rhs)
@@ -164,11 +164,11 @@ bool FiniteChain(const scene::GameObject* object)
     return true;
 }
 
-/// @brief Convert an owner-local point through the Engine world TRS into an absolute point.
+/// @brief 所有者ローカルの点を、Engine のワールド TRS を通した絶対座標の点へ変換する。
 /// @param[in] owner ワールド変換を同期済みで、全軸のスケールが有限かつ 0 以外であること。
 /// @param[in] local 所有オブジェクトのローカル位置。
 /// @param[out] world 成功時に有限のワールド位置を受け取る。
-/// @return False when the transform or result is not usable.
+/// @return 変換行列または結果が使えないときは false。
 /// @see Docs/design/script-transform-contract.md
 bool ToOwnerWorld(const scene::Transform& owner, const math::Vector3& local, math::Vector3& world)
 {
@@ -391,12 +391,12 @@ void Write(scene::GameObject& owner, Domain domain, const AuthoringState& before
 }
 
 struct PoseStamp {
-    std::string guid;
-    scene::EntityID entity = scene::EntityID::INVALID;
-    std::string parent;
-    scene::Transform pose;
-    std::uint64_t markerLifetime = 0;
-    bool activeSelf = true;
+    std::string guid; ///< オブジェクトの GUID。
+    scene::EntityID entity = scene::EntityID::INVALID; ///< エンティティ。
+    std::string parent; ///< 親の GUID。ルートなら空。
+    scene::Transform pose; ///< ローカル姿勢。
+    std::uint64_t markerLifetime = 0; ///< 制御点マーカーのコンポーネント寿命。
+    bool activeSelf = true; ///< 自身が有効か。
 };
 
 PoseStamp CapturePose(scene::Scene& world, scene::GameObject& object)
@@ -465,26 +465,26 @@ std::vector<std::string> TargetGuids(const AuthoringState& state, Domain domain)
 }
 
 struct CreatedObject {
-    std::string guid = util::GenerateUUID();
-    std::string parentGuid;
-    std::string name;
-    math::Vector3 position{};
-    bool marker = false;
-    PoseStamp stamp;
+    std::string guid = util::GenerateUUID(); ///< 新規オブジェクトの GUID。
+    std::string parentGuid; ///< 親の GUID。
+    std::string name; ///< オブジェクト名。
+    math::Vector3 position{}; ///< ローカル位置 [m]。
+    bool marker = false; ///< 制御点マーカーとして作るか。
+    PoseStamp stamp; ///< 作成後の姿勢の記録。
 };
 
 struct Plan {
-    EditorContext* context = nullptr;
-    Domain domain = Domain::LINE;
-    std::uint64_t sceneGeneration = 0;
-    std::string ownerGuid;
-    scene::EntityID ownerId = scene::EntityID::INVALID;
-    std::uint64_t componentLifetime = 0;
-    AuthoringState before, after;
-    std::vector<PoseStamp> dependencies;
-    std::vector<CreatedObject> created;
-    bool validateConversion = false;
-    std::vector<math::Vector3> expectedPoints;
+    EditorContext* context = nullptr; ///< 操作対象のエディターコンテキスト。
+    Domain domain = Domain::LINE; ///< 操作の種類。
+    std::uint64_t sceneGeneration = 0; ///< 計画時のシーン世代。
+    std::string ownerGuid; ///< 所有者の GUID。
+    scene::EntityID ownerId = scene::EntityID::INVALID; ///< 所有者のエンティティ。
+    std::uint64_t componentLifetime = 0; ///< 所有者のコンポーネント寿命。
+    AuthoringState before, after; ///< 変更前後の制御点データ。
+    std::vector<PoseStamp> dependencies; ///< 参照元として記録する既存オブジェクト。
+    std::vector<CreatedObject> created; ///< 新規に作るオブジェクト。
+    bool validateConversion = false; ///< 変換の整合性を検証するか。
+    std::vector<math::Vector3> expectedPoints; ///< 変換後に期待する制御点の位置。
 };
 
 bool IsInsidePrefabInstance(const scene::GameObject* object)
@@ -493,7 +493,7 @@ bool IsInsidePrefabInstance(const scene::GameObject* object)
     return false;
 }
 
-/// @note Absolute-world points share a parentless identity container so owner motion cannot move their targets.
+/// @note 絶対ワールドの点は、親を持たない同一性のコンテナを共有する。所有者が動いても、その対象は動かない。
 void AddContainer(Plan& plan, std::string parentGuid, std::string name)
 {
     CreatedObject container;
@@ -678,14 +678,14 @@ public:
             return !guid.empty() && fields.find(guid) != std::string::npos;
         });
     }
-    bool found = false;
+    bool found = false; ///< 参照が見つかったか。
 private:
     static std::uint64_t EntityKey(scene::EntityID id)
     {
         return static_cast<std::uint64_t>(id.generation) << 32 | id.index;
     }
-    std::unordered_set<std::string> m_guids;
-    std::unordered_set<std::uint64_t> m_entities;
+    std::unordered_set<std::string> m_guids; ///< 対象の GUID の集合。
+    std::unordered_set<std::uint64_t> m_entities; ///< 対象のエンティティの集合。
 };
 
 bool HasOtherReferences(scene::Scene& world, const Plan& plan)

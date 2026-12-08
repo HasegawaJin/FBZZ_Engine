@@ -1,5 +1,5 @@
 /// @file    SceneIO.cpp
-/// @brief   Editor wrapper for scene save/load and in-memory playmode snapshots.
+/// @brief   シーンの保存・読み込みと、メモリ内の Play モードのスナップショットを行う Editor のラッパー。
 /// @author  Hasegawa Jin
 /// @date    2026-06-06
 #include <Editor/Scene/Persistence/SceneIO.hpp>

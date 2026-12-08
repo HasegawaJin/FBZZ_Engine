@@ -51,6 +51,9 @@ constexpr ImU32  kCurrentColor    = IM_COL32(255, 230, 80, 255);
 
 /// @name テクスチャ参照
 
+/// @brief Procedural VFX の出力先フォルダーを返す。
+/// @param[in] projectRoot プロジェクトのルートパス。
+/// @return Project ごとの Generated 配下のフォルダー。
 /// @note Project ごとの Generated 配下へ出し、Engine 同梱 Assets を誤って変更しない。
 std::string ProceduralVFXOutputDirectory(const std::string& projectRoot)
 {
@@ -60,6 +63,10 @@ std::string ProceduralVFXOutputDirectory(const std::string& projectRoot)
     return projectRoot + "/Assets/Textures/Generated/VFX";
 }
 
+/// @brief テクスチャ参照を画像ローダーが開ける実パスへ変換する。
+/// @param[in] projectRoot プロジェクトのルートパス。
+/// @param[in] reference テクスチャ参照 (パスまたは guid:)。
+/// @return 画像ローダーが開ける実パス。
 /// @note テクスチャ参照を画像ローダーが開ける実パスへ変換する。
 /// @note [textures] は guid: 参照でも保存されるため、projectRoot を継ぎ足すだけでは開けない。
 std::string ResolveTextureDiskPath(const std::string& projectRoot, const std::string& reference)
@@ -86,16 +93,17 @@ std::string FileNameOf(const std::string& path)
 }
 
 struct AtlasPreview {
-    std::string   reference;
-    void*         textureId    = nullptr;
-    int           width        = 0;
-    int           height       = 0;
+    std::string   reference; ///< アトラス画像の参照。
+    void*         textureId    = nullptr; ///< ImGui のテクスチャ ID。
+    int           width        = 0; ///< アトラスの幅 [画素]。
+    int           height       = 0; ///< アトラスの高さ [画素]。
 };
 
 /// @brief 覚えた Atlas 画像の持ち主。覚えた内容は ResourceManager のキャッシュを借りた ID なので、リセットでは忘れて読み直す。
 /// @note 覚える対象 (AtlasPreview) より後に宣言し、先に破棄して登録を外す。
 class AtlasPreviewOwner final : private renderer::IGpuResourceOwner {
 public:
+    /// @brief 覚えた内容の置き場を結び付けて作る。
     /// @param[in,out] preview 覚えた内容の置き場。この持ち主より長く生きる。
     explicit AtlasPreviewOwner(AtlasPreview& preview) : m_preview(preview) {}
 
@@ -127,6 +135,8 @@ private:
     renderer::ResourceOwnerBinding m_binding; ///< 登録先の Manager との結び付き。
 };
 
+/// @brief Atlas の覚えた内容を捨てる。
+/// @param[in,out] preview 捨てる対象。
 /// @note 生成ツールは同じパスへ上書きすることがある。寸法が変わるので覚えた値を捨てる。
 void InvalidateAtlasPreview(AtlasPreview& preview)
 {
@@ -165,10 +175,15 @@ const AtlasPreview& ResolveAtlasPreview(AtlasPreview& cache, AtlasPreviewOwner& 
 /// @name 描画の小道具
 
 struct FrameUv {
-    ImVec2 min;
-    ImVec2 max;
+    ImVec2 min; ///< コマの UV 範囲の左上。
+    ImVec2 max; ///< コマの UV 範囲の右下。
 };
 
+/// @brief コマ番号を、アトラス内の UV 矩形へ変換する。
+/// @param[in] frame コマ番号。
+/// @param[in] columns アトラスの列数。
+/// @param[in] rows アトラスの行数。
+/// @return コマの UV 矩形。
 /// @note 左上から行優先。ParticlePass の SpriteRectForFrame と同じ並び。
 FrameUv FrameUvRect(int frame, int columns, int rows)
 {
@@ -215,6 +230,9 @@ void DisabledWrapped(const char* text)
     ImGui::PopStyleColor();
 }
 
+/// @brief 警告の 1 行を描く。
+/// @param[in] text 警告の文面。
+/// @param[in] fixLabel 直すボタンの表示名。null ならボタンを出さない。
 /// @note 警告 1 行と、あれば直すボタン。
 /// @return 直すボタンが押されたら true
 bool WarningRow(const char* text, const char* fixLabel = nullptr)
@@ -231,6 +249,10 @@ bool WarningRow(const char* text, const char* fixLabel = nullptr)
     return fixed;
 }
 
+/// @brief 再生されるコマの幅を返す。
+/// @param[in] flipbook Flipbook の設定。
+/// @param[in] range 再生範囲の解決結果。
+/// @return 再生されるコマの幅 (最後のコマの番号 - 最初のコマの番号)。Random Row では列数 - 1。
 /// @note Random Row では行の全列が再生対象になり、Start / End は使われない。
 int PlayedSpan(const ParticleFlipbookSettings& flipbook, const asset::FlipbookFrameRange& range)
 {
@@ -248,41 +270,41 @@ bool IsTimedMode(ParticleFlipbookMode mode)
 /// @name UI 状態 (Inspector は 1 つしか開かないため、ファイル内 static で足りる)
 
 struct PreviewState {
-    bool  playing  = true;
-    float time     = 0.0f;
-    float lifetime = 1.0f;
-    bool  lockSeed = false;
-    float seed     = 0.37f;
+    bool  playing  = true; ///< プレビューを再生中か。
+    float time     = 0.0f; ///< 再生時刻 [s]。
+    float lifetime = 1.0f; ///< 再生 1 周期の長さ [s]。時刻をこの長さで割って周期内の位置を決める。
+    bool  lockSeed = false; ///< 乱数シードを周期ごとに変えず固定するか。
+    float seed     = 0.37f; ///< 乱数シード。
 };
 
 struct GridDetectState {
-    std::vector<asset::FlipbookGridCandidate> candidates;
-    std::string status;
-    bool        statusIsError = false;
+    std::vector<asset::FlipbookGridCandidate> candidates; ///< 検出したグリッドの候補。
+    std::string status; ///< 検出結果のメッセージ。
+    bool        statusIsError = false; ///< メッセージがエラーか。
 };
 
 struct SequenceBakeState {
-    std::string              firstFrame;
-    std::string              scannedFor;
-    std::vector<std::string> frames;
-    std::string              scanError;
-    int                      columns   = 0;
-    bool                     overwrite = false;
-    std::string              status;
-    bool                     statusIsError = false;
+    std::string              firstFrame; ///< 最初のコマのファイルパス。
+    std::string              scannedFor; ///< 連番を走査した最初のコマのパス。
+    std::vector<std::string> frames; ///< 連番のコマのファイルパス。
+    std::string              scanError; ///< 走査で起きたエラーメッセージ。
+    int                      columns   = 0; ///< アトラスの列数。0 で自動。
+    bool                     overwrite = false; ///< 既存ファイルを上書きするか。
+    std::string              status; ///< 焼きの結果のメッセージ。
+    bool                     statusIsError = false; ///< メッセージがエラーか。
 };
 
 struct ProceduralState {
-    int         preset       = 0;
-    int         frameSize    = 128;
-    int         columns      = 8;
-    int         rows         = 2;
-    int         seed         = 1;
-    float       noiseScale   = 4.0f;
-    float       warpStrength = 0.65f;
-    bool        generateMotionVectors = false;
-    std::string status;
-    bool        statusIsError = false;
+    int         preset       = 0; ///< 手続き生成のプリセット番号。
+    int         frameSize    = 128; ///< 1 コマの一辺の画素数。
+    int         columns      = 8; ///< アトラスの列数。
+    int         rows         = 2; ///< アトラスの行数。
+    int         seed         = 1; ///< 乱数シード。
+    float       noiseScale   = 4.0f; ///< ノイズの空間スケール。
+    float       warpStrength = 0.65f; ///< ノイズを歪ませる強さ。
+    bool        generateMotionVectors = false; ///< モーションベクターも生成するか。
+    std::string status; ///< 生成結果のメッセージ。
+    bool        statusIsError = false; ///< メッセージがエラーか。
 };
 
 } // namespace
@@ -360,6 +382,10 @@ ImVec2 FitAtlasSize(const AtlasPreview& atlas, int columns, int rows)
     return { (std::max)(width, 16.0f), (std::max)(height, 16.0f) };
 }
 
+/// @brief アトラスのコマを格子で描き、再生範囲を指定させる。
+/// @param[in,out] flipbook 範囲を書き戻す Flipbook の設定。
+/// @param[in] atlas 描くアトラス。
+/// @param[in] live いま再生中のコマ。
 /// @note クリックで Start、右クリック / Shift+クリックで End を指定する。
 /// @return 範囲を変えたら true
 bool DrawAtlasGrid(ParticleFlipbookSettings& flipbook, const AtlasPreview& atlas,
@@ -485,6 +511,10 @@ bool DrawAtlasGrid(ParticleFlipbookSettings& flipbook, const AtlasPreview& atlas
 
 /// @name ライブプレビュー
 
+/// @brief プレビューの時刻でいまのコマを引く。
+/// @param[in] flipbook Flipbook の設定。
+/// @param[in] state プレビューの時刻・寿命・乱数の状態。
+/// @return いまのコマの引き当て結果。
 /// @note 1 粒子が寿命ごとに生まれ直すとみなして、いまのコマを引く。
 asset::FlipbookFrameSample SamplePreview(const ParticleFlipbookSettings& flipbook, const PreviewState& state)
 {
@@ -581,6 +611,11 @@ void DrawPreviewControls(PreviewState& preview, const asset::FlipbookFrameSample
 
 /// @name 検査
 
+/// @brief 設定の問題を警告として並べる。
+/// @param[in,out] flipbook 直すボタンが書き換える Flipbook の設定。
+/// @param[in] material 参照しているマテリアル。
+/// @param[in] atlas アトラスの寸法。
+/// @return 直すボタンで設定を変えたら true。
 /// @note エラーにならないまま «なんとなく変な絵» になる設定を並べる。直せるものはボタンを出す。
 bool DrawFlipbookIssues(ParticleFlipbookSettings& flipbook, const asset::MaterialAssetAuthoring& material,
                         const AtlasPreview& atlas)
@@ -657,6 +692,11 @@ bool DrawFlipbookIssues(ParticleFlipbookSettings& flipbook, const asset::Materia
 
 /// @name 連番画像からアトラスを焼く
 
+/// @brief 連番の名前を接頭辞と番号に分ける。
+/// @param[in] stem 拡張子を除いたファイル名。
+/// @param[out] prefix 番号より前の接頭辞。
+/// @param[out] digits 末尾の番号の桁。
+/// @return 末尾が番号なら true。
 /// @note "Explosion_012" -> prefix "Explosion_"。末尾に数字が無ければ連番ではない。
 bool SplitSequenceStem(const std::string& stem, std::string& prefix, std::string& digits)
 {
@@ -672,6 +712,10 @@ bool SplitSequenceStem(const std::string& stem, std::string& prefix, std::string
     return true;
 }
 
+/// @brief 連番画像を番号順に集める。
+/// @param[in] firstFrameDiskPath 1 枚目の画像の実パス。
+/// @param[out] error 失敗の理由。
+/// @return 集めた画像の実パス。連番でなければ空。
 /// @note 1 枚目と同じフォルダー・同じ接頭辞・同じ拡張子の画像を番号順に集める。
 /// @note 番号で並べる: 名前順だと 0 詰めしていない連番 ("fx_9" と "fx_10") が逆転する。
 std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDiskPath, std::string& error)

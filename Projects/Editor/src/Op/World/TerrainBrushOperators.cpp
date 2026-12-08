@@ -2,7 +2,7 @@
 /// @brief   地形のブラシ編集 (sculpt / paint / ramp / hole) とレイヤーへのマテリアル割り当ての Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの terrain.sculpt / terrain.paint / terrain.ramp / terrain.hole / terrain.setLayerMaterial は、かつてハンドラーの中に編集の実体を持っていた。操作の定義を Operator に寄せ、バスは payload を引数へ写して呼ぶだけにする。
+/// @note AI バスの terrain.sculpt / terrain.paint / terrain.ramp / terrain.hole / terrain.setLayerMaterial の編集の実体は、この Operator が持つ。バスは payload を引数へ写して呼ぶだけ。
 /// @note マウスドラッグを持たない呼び出し元 (AI) のため、ストローク 1 回分を 1 コマンドとして受ける。5 つとも適用前の command を返す (deferredApply)。適用・dryRun・transaction は呼び出し側が行う。
 /// @note 引数は未指定を許し、検証と文言は exec で行う (宣言の必須・範囲検査に任せると、AI バスの応答 (エラーコード・文言) が変わるため)。
 /// @see Docs/design/terrain-layers.md
@@ -172,8 +172,8 @@ bool ReadTerrainSculptParams(const OpArgs& args, TerrainBrush& outBrush, std::st
 /// @brief Terrain の Undo 単位。触れた Terrain を丸ごとスナップショットして戻す (TerrainTool と同じ方式)。
 /// @note 高さ・スプラット・穴は差分記述が複雑なため、部分復元でなくストローク単位のコピーで揃える。
 struct TerrainSnapshot {
-    std::string             instanceId;
-    scene::TerrainComponent component;
+    std::string             instanceId; ///< 地形オブジェクトの GUID。
+    scene::TerrainComponent component; ///< スナップショットした地形コンポーネント。
 };
 
 std::unique_ptr<ICommand> MakeTerrainEditCommand(scene::Scene* activeScene, const std::string& label,

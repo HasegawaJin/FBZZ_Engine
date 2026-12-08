@@ -31,45 +31,45 @@ constexpr std::array<int, 6> kAppIconSizes{ 256, 128, 64, 48, 32, 16 };
 constexpr int kMaxIconEntries = 32;
 
 struct IconBitmap {
-    int                       width  = 0;
-    int                       height = 0;
+    int                       width  = 0; ///< 画像の幅 [画素]。
+    int                       height = 0; ///< 画像の高さ [画素]。
     std::vector<std::uint8_t> rgba; ///< 8bit RGBA、上の行から
 };
 
 /// exe へ書き込む 1 枚ぶん。bytes は DIB (自前変換) か .ico 内の画像そのまま。
 struct IconEntry {
-    int                       width    = 0;
-    int                       height   = 0;
-    std::uint16_t             bitCount = 32;
-    std::vector<std::uint8_t> bytes;
+    int                       width    = 0; ///< 幅 [画素]。
+    int                       height   = 0; ///< 高さ [画素]。
+    std::uint16_t             bitCount = 32; ///< 1 画素あたりのビット数。
+    std::vector<std::uint8_t> bytes; ///< 画像データ。
 };
 
 #pragma pack(push, 1)
 struct IconFileHeader {
-    std::uint16_t reserved;
-    std::uint16_t type;
-    std::uint16_t count;
+    std::uint16_t reserved; ///< 予約領域。0 にする。
+    std::uint16_t type; ///< 種別。1 でアイコン。
+    std::uint16_t count; ///< 収録する画像の数。
 };
 struct IconFileEntry {
-    std::uint8_t  width;
-    std::uint8_t  height;
-    std::uint8_t  colorCount;
-    std::uint8_t  reserved;
-    std::uint16_t planes;
-    std::uint16_t bitCount;
-    std::uint32_t bytesInRes;
-    std::uint32_t imageOffset;
+    std::uint8_t  width; ///< 幅 [画素]。0 は 256 を表す。
+    std::uint8_t  height; ///< 高さ [画素]。0 は 256 を表す。
+    std::uint8_t  colorCount; ///< パレットの色数。256 色を超える画像では 0。
+    std::uint8_t  reserved; ///< 予約領域。0 にする。
+    std::uint16_t planes; ///< 色プレーンの数。1 にする。
+    std::uint16_t bitCount; ///< 1 画素あたりのビット数。
+    std::uint32_t bytesInRes; ///< 画像データのバイト数。
+    std::uint32_t imageOffset; ///< ファイル先頭から画像データまでのオフセット [バイト]。
 };
 /// RT_GROUP_ICON の 1 行。ファイル内オフセットの代わりに RT_ICON の ID を持つ。
 struct IconGroupEntry {
-    std::uint8_t  width;
-    std::uint8_t  height;
-    std::uint8_t  colorCount;
-    std::uint8_t  reserved;
-    std::uint16_t planes;
-    std::uint16_t bitCount;
-    std::uint32_t bytesInRes;
-    std::uint16_t id;
+    std::uint8_t  width; ///< 幅 [画素]。0 は 256 を表す。
+    std::uint8_t  height; ///< 高さ [画素]。0 は 256 を表す。
+    std::uint8_t  colorCount; ///< パレットの色数。256 色を超える画像では 0。
+    std::uint8_t  reserved; ///< 予約領域。0 にする。
+    std::uint16_t planes; ///< 色プレーンの数。1 にする。
+    std::uint16_t bitCount; ///< 1 画素あたりのビット数。
+    std::uint32_t bytesInRes; ///< 画像データのバイト数。
+    std::uint16_t id; ///< 対応する RT_ICON リソースの ID。
 };
 #pragma pack(pop)
 
@@ -83,8 +83,9 @@ bool IsIcoPath(const std::filesystem::path& path)
     return util::StringUtils::ToLower(IconPathUtf8(path.extension())) == ".ico";
 }
 
-/// RT_ICON / RT_GROUP_ICON は UNICODE の定義次第で LPSTR にもなるマクロで、
-/// そのままでは UpdateResourceW (LPCWSTR) に渡せない。W 版の ID として持ち直す。
+/// @brief RT_ICON のリソース ID を UpdateResourceW 向けの値で返す。
+/// @return LPCWSTR にした RT_ICON の ID。
+/// @note RT_ICON / RT_GROUP_ICON は UNICODE の定義次第で LPSTR にもなるマクロで、そのままでは UpdateResourceW (LPCWSTR) に渡せない。W 版の ID として持ち直す。
 LPCWSTR RtIcon()
 {
     return MAKEINTRESOURCEW(3);
@@ -101,8 +102,8 @@ std::string LastErrorText(const char* what)
 
 /// 既にある RT_ICON の 1 枚。言語まで持つのは、削除が (ID, 言語) の組で効くため。
 struct IconResourceId {
-    WORD id;
-    WORD language;
+    WORD id; ///< RT_ICON リソースの ID。
+    WORD language; ///< RT_ICON リソースの言語 ID。
 };
 
 BOOL CALLBACK CollectIconLanguage(HMODULE, LPCWSTR, LPCWSTR name, WORD language, LONG_PTR param)
@@ -132,7 +133,11 @@ std::vector<IconResourceId> ExistingIcons(const std::filesystem::path& exePath)
     return icons;
 }
 
-/// 面積平均で縮小する。
+/// @brief 画像を面積平均で縮小する。
+/// @param[in] src 元の画像。
+/// @param[in] dstW 縮小後の幅 [画素]。
+/// @param[in] dstH 縮小後の高さ [画素]。
+/// @return 縮小した画像。
 /// @note アルファで重み付け: 透明ピクセルの RGB は多くの PNG で黒のまま残るため、単純平均だと縮小後の輪郭に黒い縁が出る。
 IconBitmap ResizeIconBox(const IconBitmap& src, int dstW, int dstH)
 {
@@ -234,7 +239,10 @@ IconBitmap ResizeIconBilinear(const IconBitmap& src, int dstW, int dstH)
     return dst;
 }
 
-/// side×side の正方形に収める。
+/// @brief 画像を side x side の正方形に収める。
+/// @param[in] src 元の画像。
+/// @param[in] side 正方形の一辺 [画素]。
+/// @return 正方形に収めた画像。
 /// @note 引き伸ばさない: アイコン枠は常に正方形で横長の絵を潰すと設定した絵と変わるため、縦横比を保ち中央に置き余白は透明にする。
 IconBitmap FitIconToSquare(const IconBitmap& src, int side)
 {
@@ -264,7 +272,9 @@ IconBitmap FitIconToSquare(const IconBitmap& src, int side)
     return out;
 }
 
-/// アイコン 1 枚を 32bpp の DIB (BITMAPINFOHEADER + BGRA + AND マスク) にする。
+/// @brief アイコン 1 枚を 32bpp の DIB (BITMAPINFOHEADER + BGRA + AND マスク) にする。
+/// @param[in] img 変換する画像。
+/// @return DIB のバイト列。
 /// @note PNG 圧縮にしない: PNG アイコンを読めるのは Vista 以降の一部の経路に限られエンコーダーも要るが、DIB ならどのサイズ・API でも同じに読める。
 std::vector<std::uint8_t> EncodeIconDib(const IconBitmap& img)
 {
@@ -320,7 +330,11 @@ bool DecodeIconImage(const std::vector<std::uint8_t>& fileBytes,
     return true;
 }
 
-/// .ico をそのまま配る経路。中の画像は再エンコードせず、ID を振り直して積み替えるだけ。
+/// @brief .ico をそのまま配る経路で、中の画像を取り出す。
+/// @param[in] fileBytes .ico ファイルの全バイト。
+/// @param[out] out 取り出した画像。再エンコードはせず、ID を振り直して積み替える。
+/// @param[out] outError 失敗の理由。
+/// @return 取り出せたら true。
 bool SplitIcoFile(const std::vector<std::uint8_t>& fileBytes,
                   std::vector<IconEntry>& out,
                   std::string& outError)

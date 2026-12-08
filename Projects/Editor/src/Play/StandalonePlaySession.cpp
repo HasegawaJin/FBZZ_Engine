@@ -1,5 +1,5 @@
 /// @file    StandalonePlaySession.cpp
-/// @brief   Handle-based Standalone Play launch, nonblocking Stop and owned-child cleanup.
+/// @brief   ハンドルで扱う Standalone Play の起動、待たない Stop、所有する子プロセスの後始末。
 /// @author  Hasegawa Jin
 /// @date    2026-10-23
 #include <Editor/Play/StandalonePlaySession.hpp>
@@ -72,7 +72,7 @@ public:
         }
         PROCESS_INFORMATION process{};
         std::wstring command = StandalonePlaySession::CommandLine(request);
-        // Suspend until job assignment so launch failure and Editor death cannot orphan a running game.
+        // ジョブへの割り当てまで中断しておく。起動の失敗や Editor の死亡で、動いているゲームが孤児にならないようにする。
         if (!CreateProcessW(request.executable.c_str(), command.data(), nullptr, nullptr, FALSE,
                             CREATE_SUSPENDED, nullptr, request.project.c_str(), &startup, &process)) {
             diagnostic = Win32Error("CreateProcess");
@@ -151,7 +151,7 @@ public:
 private:
     void Close()
     {
-        // Closing this private job stops only this launch and its descendants, including on Editor crash.
+        // この専用のジョブを閉じると、この起動とその子孫だけが止まる。Editor のクラッシュ時も同じ。
         if (m_job) {
             CloseHandle(m_job);
             m_job = nullptr;
@@ -162,9 +162,9 @@ private:
         }
         m_pid = 0;
     }
-    HANDLE m_job = nullptr;
-    HANDLE m_process = nullptr;
-    DWORD m_pid = 0;
+    HANDLE m_job = nullptr; ///< 子プロセスをまとめて終了するための Job オブジェクト。
+    HANDLE m_process = nullptr; ///< 起動したゲームのプロセス。
+    DWORD m_pid = 0; ///< 起動したゲームのプロセス ID。
 };
 
 } // namespace

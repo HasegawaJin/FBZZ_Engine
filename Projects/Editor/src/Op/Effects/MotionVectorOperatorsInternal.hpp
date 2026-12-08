@@ -9,6 +9,7 @@ namespace fbzz::editor {
 class OperatorRegistry;
 
 /// @brief vfx.generate_motion_vectors を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 /// @note RegisterFlipbookBakeOperators が呼ぶ。AI バスの対応表も、登録簿が結線されていない文脈で同じ関数を使う。
 void RegisterMotionVectorOperators(OperatorRegistry& registry);
 

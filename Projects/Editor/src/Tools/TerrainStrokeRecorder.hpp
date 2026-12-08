@@ -48,6 +48,8 @@ public:
         std::array<std::vector<Row>, static_cast<std::size_t>(Channel::COUNT)> rows;
 
         /// @brief 編集した矩形を全体と指定チャンネルの範囲・行ごとの範囲へ加える。空の矩形は無視する。
+        /// @param[in] region 編集した矩形。
+        /// @param[in] channel 編集したチャンネル。
         void Include(const scene::TerrainHeightRegion& region, Channel channel);
     };
 
@@ -57,6 +59,9 @@ public:
     bool SyncSceneGeneration(std::uint64_t generation);
 
     /// @brief ストロークで初めて触れる地形の変更前を取っておく。2 回目以降は同じ記録を返す。
+    /// @param[in,out] go 変更前を取る地形の GameObject。
+    /// @param[in] terrain 変更前を取る地形コンポーネント。
+    /// @return その地形の変更前の記録。
     Snapshot& CaptureBefore(scene::GameObject& go, const scene::TerrainComponent& terrain);
 
     /// @brief 記録中の変更前を捨てる。ストロークの有効状態は変えない。

@@ -16,6 +16,8 @@ enum class ManagedStopVerification { WAITING, UNCHANGED, CHANGED };
 /// @see Docs/design/csharp-scripting.md コンパイル完了と Edit 適用の内部境界。
 class ManagedScriptPublicationState final {
 public:
+    /// @brief Play の開始時に、退避するソースの指紋と有効性を記録する。
+    /// @param[in] source Play 開始時点のソーススナップショット。
     void BeginPlay(const ManagedSourceSnapshot& source)
     {
         if (m_stopVerificationRevision != 0) {
@@ -77,11 +79,15 @@ public:
     [[nodiscard]] bool HasStopVerification() const { return m_stopVerificationRevision != 0; }
     [[nodiscard]] bool HasPendingVerification() const { return HasCompileVerification() || HasStopVerification(); }
     [[nodiscard]] bool RequiresExplicitEditApply() const { return m_explicitEditApplyRequired; }
+    /// @brief 変更を自動で適用してよいかを返す。
+    /// @param[in] inEditor Edit 状態か。
+    /// @return Edit 外なら常に true。Edit では明示適用の要求と Stop 後の検証待ちが無いときだけ true。
     [[nodiscard]] bool CanAutomaticallyApply(bool inEditor) const
     {
         return !inEditor || (!m_explicitEditApplyRequired && !HasStopVerification());
     }
 
+    /// @brief 検証待ちと明示適用の要求を全て取り消す。
     void Reset()
     {
         m_parkedSourceFingerprint = 0;
@@ -92,11 +98,11 @@ public:
     }
 
 private:
-    std::uint64_t m_parkedSourceFingerprint = 0;
-    std::uint64_t m_stopVerificationRevision = 0;
-    std::uint64_t m_completionVerificationRevision = 0;
-    bool m_parkedSourceVerified = false;
-    bool m_explicitEditApplyRequired = false;
+    std::uint64_t m_parkedSourceFingerprint = 0; ///< Play 開始時に退避したソースの指紋。
+    std::uint64_t m_stopVerificationRevision = 0; ///< Stop 後に検証を待つ監視の版番号。0 で待ちなし。
+    std::uint64_t m_completionVerificationRevision = 0; ///< コンパイル完了後に検証を待つ監視の版番号。0 で待ちなし。
+    bool m_parkedSourceVerified = false; ///< 退避したソースが有効だったか。
+    bool m_explicitEditApplyRequired = false; ///< Edit への適用を明示操作に限る必要があるか。
 };
 
 } // namespace fbzz::editor

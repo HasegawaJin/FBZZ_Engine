@@ -14,15 +14,15 @@ namespace {
 /// @note 受け側のウィンドウがドラッグ元より先に描かれると記録は 1 フレーム前のものになる。
 ///       それより古い記録は終わったドラッグの残りとして捨てる。
 struct EntityRecord {
-    scene::EntityID              grabbed;
-    std::vector<scene::EntityID> entities;
-    int                          frame = -2;
+    scene::EntityID              grabbed; ///< ドラッグ元のエンティティ。
+    std::vector<scene::EntityID> entities; ///< ドラッグ中の全エンティティ。
+    int                          frame = -2; ///< 記録したフレーム番号。初期値は未記録を表す。
 };
 
 struct AssetRecord {
-    std::string              grabbed;
-    std::vector<std::string> paths;
-    int                      frame = -2;
+    std::string              grabbed; ///< ドラッグ元のアセットのパス。
+    std::vector<std::string> paths; ///< ドラッグ中の全アセットのパス。
+    int                      frame = -2; ///< 記録したフレーム番号。初期値は未記録を表す。
 };
 
 EntityRecord g_entities;

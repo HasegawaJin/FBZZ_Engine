@@ -15,8 +15,8 @@ namespace {
 /// 訳 1 つ。text は表示用、label は "訳###原文"。
 /// @note 2 本持つ: ラベルは毎フレーム何百回も引かれるため、呼ばれるたびに "訳" + "###" + "原文" を組み立てると切り替えただけでエディターが重くなる。訳の数だけ一度作って持てば済む。
 struct Entry {
-    std::string text;
-    std::string label;
+    std::string text; ///< 表示用の訳。
+    std::string label; ///< ImGui の ID 付きラベル。形式は「訳###原文」。
 };
 
 /// 鍵は原文へのポインタではなく中身。呼び出し側の "Save" と辞書の "Save" は
@@ -33,8 +33,8 @@ bool                     s_built = false;
 
 /// 原文と訳の対。辞書はここ 1 箇所で、原文がそのまま鍵になる。
 struct Pair {
-    const char* english;
-    const char* translated;
+    const char* english; ///< 原文 (英語)。
+    const char* translated; ///< 訳文。
 };
 
 constexpr Pair kJapanese[] = {

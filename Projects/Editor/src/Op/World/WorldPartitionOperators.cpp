@@ -1,5 +1,5 @@
 /// @file    WorldPartitionOperators.cpp
-/// @brief   World cell, PCG and HLOD operations project the shared authoring services.
+/// @brief   ワールドセル・PCG・HLOD の操作は、共有の authoring サービスを写したもの。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <Editor/Op/OperatorGroups.hpp>

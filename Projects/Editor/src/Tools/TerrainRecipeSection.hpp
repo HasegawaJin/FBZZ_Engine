@@ -30,6 +30,9 @@ private:
     static OpData Capture(const scene::TerrainComponent* terrain, const TerrainMapsSection& mapSection, const TerrainFlowSection& flowSection);
 
     /// @brief 読込んだレシピを設定へ戻す。無いキーは現在の値を残す。滝の設定は既定値へ戻してから読む。
+    /// @param[in] recipe 読み込んだレシピ。
+    /// @param[in,out] mapSection 値を戻すマップのセクション。
+    /// @param[in,out] flowSection 値を戻す流路のセクション。
     static void Restore(const OpData& recipe, TerrainMapsSection& mapSection, TerrainFlowSection& flowSection);
 
     char        m_terrainRecipePath[512] = "Assets/Terrain/Recipes/RiverValley.terrainrecipe.toml"; ///< レシピファイルのパス。

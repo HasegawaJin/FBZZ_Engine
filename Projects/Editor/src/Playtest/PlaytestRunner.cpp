@@ -322,7 +322,7 @@ void PlaytestRunner::Tick(const PlaytestHooks& hooks)
     }
     ++m_frame;
     const JsonValue::Array& steps = m_scenario.Find("steps")->AsArray();
-    // Timing scenarios can use the normal viewport layout. Image steps still prepare their own target.
+    // タイミングのシナリオは通常のビューポートのレイアウトを使える。画像のステップは、自分の対象を自分で用意する。
     const auto* forceViewports = m_scenario.Find("forceViewportRendering");
     // Fluid の専用 RT を撮る間は、WARP で高価な Scene / Game の描画を起こさない。
     if ((!forceViewports || forceViewports->AsBool()) && hooks.keepViewportsRendering && m_stepIndex < steps.size()

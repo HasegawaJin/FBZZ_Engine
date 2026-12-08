@@ -35,10 +35,10 @@ struct IdScope {
 };
 
 struct InspectorState {
-    uint64_t generation = 0;
-    std::string owner, message;
-    int anchorMode = 0;
-    bool anchorModeInitialized = false;
+    uint64_t generation = 0; ///< 表示中のシーン世代。
+    std::string owner, message; ///< 対象の所有者の GUID と結果のメッセージ。
+    int anchorMode = 0; ///< アンカーの編集方式。
+    bool anchorModeInitialized = false; ///< アンカーの編集方式を初期化済みか。
 };
 
 OpArgs Args(const scene::GameObject& owner, const char* kind, const char* role = "target", int chainIndex = 0)

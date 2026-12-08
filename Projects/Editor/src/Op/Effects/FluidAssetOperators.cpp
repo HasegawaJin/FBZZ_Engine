@@ -2,7 +2,7 @@
 /// @brief   .fluid アセットを作る・fields を書く・部品 (発生源 / 力 / 障害物) を増減して並べ替える Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの fluid.create / fluid.set / fluid.addOperator / fluid.removeOperator / fluid.moveOperator は、かつてハンドラーの中に編集の実体を持っていた。操作の定義をここへ寄せ、バスは payload を引数へ写して呼ぶだけにする。
+/// @note AI バスの fluid.create / fluid.set / fluid.addOperator / fluid.removeOperator / fluid.moveOperator の編集の実体は、ここの Operator が持つ。バスは payload を引数へ写して呼ぶだけ。
 /// @note 5 つとも適用前の command を返す (deferredApply)。バスの transaction が複数の編集を 1 つの履歴へ束ねるため、適用は呼び出し側が行う。
 /// @note Fluid Editor が開いている未保存の文書を扱う fluid.editor.* とは別物。こちらはディスク上の .fluid を直接書く。
 /// @see Docs/design/editor-operator-model.md
@@ -29,7 +29,7 @@ namespace {
 
 /// @brief 適用前の command を返す。応答は detail 本体 (path / changed / warnings など)。
 /// @param[in] busType dryRun の応答の would に載せる AI バスの型名。
-/// @note dryRun のときは command を返さず、従来のバスの形 (dryRun / would / detail) の data だけを返す。何も書かない。
+/// @note dryRun のときは command を返さず、AI バスの応答の形 (dryRun / would / detail) の data だけを返す。何も書かない。
 OpResult DeferredFluidEdit(const OpArgs& args, const char* busType, std::unique_ptr<ICommand> command, OpData detail)
 {
     OpResult result;
@@ -47,9 +47,9 @@ OpResult DeferredFluidEdit(const OpArgs& args, const char* busType, std::unique_
 
 /// @brief 部品リスト。name は ReflectFluidRecipe の配列キー、typeField は種類を決める enum のキー。
 struct FluidPartList {
-    std::string name;
-    std::string typeField;
-    std::size_t limit = 0;
+    std::string name; ///< ReflectFluidRecipe の配列キー。
+    std::string typeField; ///< 種類を決める enum のキー。
+    std::size_t limit = 0; ///< 部品の数の上限。
     const char* noun = "";  ///< 履歴の名前 ("Add Fluid Collider")。
 };
 
@@ -457,7 +457,7 @@ OpResult MoveFluidPartOperator(OpContext& context, const OpArgs& args)
                              std::move(edit.detail));
 }
 
-/// @brief 5 つの Operator が共有する宣言。引数は省略可にして、欠けたときの符号と文言は exec が従来どおり返す。
+/// @brief 5 つの Operator が共有する宣言。引数は省略可にして、欠けたときの符号と文言は exec が固定で返す。
 EditorOperator MakeFluidAssetOperator(const char* id, const char* label, const char* description,
                                       std::vector<OpParam> params, OpExec exec)
 {

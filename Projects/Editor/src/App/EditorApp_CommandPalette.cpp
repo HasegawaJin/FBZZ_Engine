@@ -3,8 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-20
 ///
-/// @note パネル・メニュー階層が多く、目的の操作へ到達する導線が深い。VSCode / Unity のコマンド
-/// @note パレット同様、キーボードだけで検索→実行できる横断的な入口を用意して発見性を上げる。
+/// @note パネル・メニュー階層が多く、目的の操作へ到達する導線が深い。
+/// @note キーボードだけで検索→実行できる横断的な入口を用意して、発見性を上げる。
 #include <Editor/EditorApp.hpp>
 #include <Editor/Scene/Persistence/SceneDocumentService.hpp>
 #include <Editor/Op/EditorMenuCatalog.hpp>
@@ -103,11 +103,11 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
     // 「操作」自体の正本は OperatorRegistry で、ここでは列挙するだけ。
     /// @see Docs/design/editor-operator-model.md
     struct Command {
-        std::string           category;
-        std::string           label;
-        std::function<void()> action;
-        bool                  enabled = true;
-        std::string           context;
+        std::string           category; ///< 分類名。
+        std::string           label; ///< 表示名。
+        std::function<void()> action; ///< 実行する処理。
+        bool                  enabled = true; ///< 実行できるか。
+        std::string           context; ///< 表示名の後ろに添える補足と、検索の対象にする文脈。
     };
     std::vector<Command> cmds;
     const auto add = [&](const char* cat, std::string label,

@@ -2,8 +2,8 @@
 /// @brief   Animator ステートマシン (パラメーター・ステート・BlendTree Motion・遷移・条件) を編集する Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの animation.addParameter などは、かつて BuildAnimatorGraphCommand 1 つの中に 11 型の分岐として編集の実体を持っていた。型ごとの Operator に分け、バスは引数を読んでここを呼ぶだけにする。
-/// @note 検証の順序と符号 (NODE_NOT_FOUND → NOT_PRESENT → LAYER_NOT_FOUND → 型ごとの BAD_ARG ...) は従来のバスの応答と同じ。引数はすべて required = false で宣言し、必須かどうかは exec が従来の符号で返す。
+/// @note AI バスの animation.addParameter などの編集の実体は、型ごとに分けたこの Operator が持つ。バスは引数を読んでここを呼ぶだけ。
+/// @note 検証の順序と符号 (NODE_NOT_FOUND → NOT_PRESENT → LAYER_NOT_FOUND → 型ごとの BAD_ARG ...) は AI バスの応答の契約として固定する。引数はすべて required = false で宣言し、必須かどうかは exec が固定の符号で返す。
 /// @note どれも適用前の command を返す (deferredApply)。バスの transaction が複数の編集を 1 つの履歴へ束ねるため、適用は呼び出し側が行う。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
@@ -218,7 +218,7 @@ OpResult BuildRemoveParameter(const OpContext& context, const OpArgs& args, Grap
     if (!exists) {
         return OpResult::Err("PARAM_NOT_FOUND", "パラメーターが見つかりません: " + name);
     }
-    // このパラメーターを参照する遷移条件は残す (Unity/本エディター同様)。無効参照は発火しないだけで壊れず、Undo で丸ごと戻せるため cascade 削除しない。
+    // このパラメーターを参照する遷移条件は残す。無効参照は発火しないだけで壊れず、Undo で丸ごと戻せるため cascade 削除しない。
     return DeferredResult(MakeAnimatorEditCommand(context, edit.target.instanceId,
         HistoryLabel(context, "Remove Animator Parameter"),
         [name](scene::AnimatorComponent& a) {
@@ -235,15 +235,15 @@ OpResult BuildRemoveParameter(const OpContext& context, const OpArgs& args, Grap
 
 /// @brief add_state と set_state が共有する、ステートの部分指定。指定されたキーだけを書き換える。
 struct StateFields {
-    std::optional<std::string> sourcePath;
-    std::optional<std::string> clipName;
-    std::optional<int>         clipIndex;
-    std::optional<float>       speed;
-    std::optional<bool>        loop;
-    std::optional<float>       ikWeight;
-    std::optional<std::string> blendParameter;
-    std::optional<std::string> blendParameterX;
-    std::optional<std::string> blendParameterY;
+    std::optional<std::string> sourcePath; ///< 状態の元のアセットのパス。未指定なら変更しない。
+    std::optional<std::string> clipName; ///< クリップ名。未指定なら変更しない。
+    std::optional<int>         clipIndex; ///< クリップの番号。未指定なら変更しない。
+    std::optional<float>       speed; ///< 再生速度。未指定なら変更しない。
+    std::optional<bool>        loop; ///< ループするか。未指定なら変更しない。
+    std::optional<float>       ikWeight; ///< IK の重み。未指定なら変更しない。
+    std::optional<std::string> blendParameter; ///< ブレンドパラメーター名。未指定なら変更しない。
+    std::optional<std::string> blendParameterX; ///< 2D ブレンドの X 軸のパラメーター名。未指定なら変更しない。
+    std::optional<std::string> blendParameterY; ///< 2D ブレンドの Y 軸のパラメーター名。未指定なら変更しない。
 };
 
 StateFields ReadStateFields(const OpArgs& args)
@@ -369,7 +369,7 @@ OpResult BuildAddState(const OpContext& context, const OpArgs& args, GraphEdit& 
         [prototype, setAsDefault, layerName = edit.layerName](scene::AnimatorComponent& a) {
             const GraphView graph = ViewGraph(a, layerName);
             graph.states->push_back(prototype);
-            // Unity 同様、最初のステートや明示指定時はデフォルトにする。
+            // 最初のステートや明示指定時はデフォルトにする。
             if (setAsDefault || graph.defaultState->empty()) {
                 *graph.defaultState = prototype.name;
             }
@@ -450,14 +450,14 @@ OpResult BuildSetState(const OpContext& context, const OpArgs& args, GraphEdit& 
 
 /// @brief add_motion と set_motion が共有する、Motion の部分指定。指定されたキーだけを書き換える。
 struct MotionFields {
-    std::optional<std::string> sourcePath;
-    std::optional<std::string> clipName;
-    std::optional<int>         clipIndex;
-    std::optional<float>       threshold;
-    std::optional<float>       posX;
-    std::optional<float>       posY;
-    std::optional<float>       speed;
-    std::optional<float>       ikWeight;
+    std::optional<std::string> sourcePath; ///< モーションの元のアセットのパス。未指定なら変更しない。
+    std::optional<std::string> clipName; ///< クリップ名。未指定なら変更しない。
+    std::optional<int>         clipIndex; ///< クリップの番号。未指定なら変更しない。
+    std::optional<float>       threshold; ///< しきい値。未指定なら変更しない。
+    std::optional<float>       posX; ///< ブレンド空間での X 位置。未指定なら変更しない。
+    std::optional<float>       posY; ///< ブレンド空間での Y 位置。未指定なら変更しない。
+    std::optional<float>       speed; ///< 再生速度。未指定なら変更しない。
+    std::optional<float>       ikWeight; ///< IK の重み。未指定なら変更しない。
 };
 
 MotionFields ReadMotionFields(const OpArgs& args)

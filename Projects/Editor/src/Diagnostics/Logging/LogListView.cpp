@@ -27,14 +27,19 @@ bool LogListView::SetFilterText(const std::string& text)
 
 namespace {
 
-/// @note 名前に LogList を冠する: Editor は unity build で、Console 側の匿名名前空間にも同じ役割の関数 (LogLevelColor 等) があり、同じバッチに入ると再定義になる。
+/// @brief 重要度をテーブル添字へ変換する。
+/// @param[in] severity 重要度。
+/// @return テーブルの添字。
+/// @note 名前に LogList を冠する。Editor は unity build で、Console 側の匿名名前空間にも同じ役割の関数 (LogLevelColor 等) があり、同じバッチに入ると再定義になるため。
 std::size_t LogListSeverityIndex(LogListSeverity severity)
 {
     return static_cast<std::size_t>(severity);
 }
 
-/// 左端のバーとバッジの色。Info はビルドログの大半を占めるので、色を付けると全行が
-/// 塗られて警告・エラーが浮かなくなる。淡色に落とす。
+/// @brief 左端のバーとバッジの色を返す。
+/// @param[in] severity 重要度。
+/// @return 重要度に対応する色。
+/// @note Info はビルドログの大半を占めるので、色を付けると全行が塗られて警告・エラーが浮かなくなる。そのため淡色に落とす。
 ImVec4 LogListSeverityColor(LogListSeverity severity)
 {
     switch (severity) {
@@ -89,7 +94,9 @@ const char* LogListBadge(LogListSeverity severity)
     }
 }
 
-/// ImGuiListClipper は等高前提なので、行高はこの 1 か所で決めて Begin にも渡す。
+/// @brief 1 行の高さを返す。
+/// @return 行の高さ [px]。
+/// @note ImGuiListClipper は行の高さが等しいことを前提にするため、行高はこの 1 か所で決めて Begin にも渡す。
 float LogListRowHeight()
 {
     return ImGui::GetTextLineHeight() + 6.0f;

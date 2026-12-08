@@ -46,8 +46,8 @@ void AutoLayoutAnimatorStates(GraphLayout& layout, const scene::AnimatorComponen
     auto& positions = layout.nodePositions;
     constexpr float START_Y = 80.0f;
 
-    // 遷移の深さを列にする共通実装を使う。以前は Animation だけ「4 列の単純グリッド」で
-    // 遷移の構造を反映しておらず、VFX と結果の質が違っていた (共通アルゴリズムは既にあった)。
+    // 遷移の深さを列にする共通実装を使い、遷移の構造を配置へ反映する。
+    // VFX のグラフと同じアルゴリズムを共有する。
     std::vector<int> nodeIds;
     std::vector<GraphLayoutEdge> edges;
     std::unordered_map<std::string, int> indexOfState;

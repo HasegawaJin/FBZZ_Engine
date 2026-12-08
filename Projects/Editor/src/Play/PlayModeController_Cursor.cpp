@@ -19,7 +19,7 @@ void PlayModeController::UpdateCursorControls()
             core::Cursor::ResetForEditor();
         }
         if (m_inputPolicyApplied) {
-            // Restore ordinary Editor focus behavior, while a batch host keeps its process policy.
+            // 通常の Editor のフォーカス挙動へ戻す。バッチのホストは、そのプロセスの方針を保つ。
             core::Cursor::SetPhysicalInputAllowed(m_previousPhysicalInputAllowed);
             m_inputPolicyApplied = false;
         }
@@ -95,7 +95,7 @@ void PlayModeController::UpdateCursorControls()
         return;
     }
 
-    // Keep the existing Escape release/stop behavior for compatibility; Shift+F1 only releases.
+    // 既存の Escape による解放・停止の挙動を保つ。Shift+F1 は解放だけを行う。
     if (core::Cursor::IsGameInputOwned() && !core::Cursor::IsSuppressed()
         && core::Cursor::GetRequestedPolicy().CapturesCursor()) {
         core::Cursor::ReleaseGameInput(core::CursorSuspendReason::RELEASED);

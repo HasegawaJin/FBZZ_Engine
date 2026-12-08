@@ -29,8 +29,8 @@ namespace fbzz::editor {
 namespace {
 
 struct TexSlot {
-    aiTextureType type;
-    const char*   key;
+    aiTextureType type; ///< Assimp のテクスチャ種別。
+    const char*   key; ///< 出力するマテリアルのスロット名。
 };
 constexpr TexSlot kTexSlots[] = {
     { aiTextureType_DIFFUSE,           "albedo"    },

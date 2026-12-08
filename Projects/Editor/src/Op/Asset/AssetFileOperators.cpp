@@ -38,8 +38,8 @@ namespace file_io = util::file_io;
 namespace path_util = util::path_util;
 
 struct AssetKind {
-    const char* name;
-    const char* extension;
+    const char* name; ///< 種別名。
+    const char* extension; ///< 拡張子。ドット付き。フォルダは空文字列。
 };
 constexpr AssetKind KINDS[] = {{"folder", ""}, {"scene", ".scene"}, {"material", ".mat"}, {"vector_field", ".png"},
     {"fluid", ".fluid"}, {"post_process_profile", ".fzdata"}, {"animator_controller", ".animcontroller"},
@@ -102,21 +102,21 @@ constexpr std::size_t MAX_BATCH_MOVES = 32;
 constexpr std::size_t MAX_META_BYTES = 1024 * 1024;
 
 struct ReviewedAssetMove {
-    fs::path source;
-    fs::path destination;
-    std::string guid;
-    std::string meta;
-    uintmax_t sourceSize = 0;
-    fs::file_time_type sourceWriteTime;
+    fs::path source; ///< 移動元のパス。
+    fs::path destination; ///< 移動先のパス。
+    std::string guid; ///< アセットの GUID。
+    std::string meta; ///< 移動元の .meta の内容。
+    uintmax_t sourceSize = 0; ///< 移動元のファイルサイズ [バイト]。
+    fs::file_time_type sourceWriteTime; ///< 移動元の最終更新時刻。確認後に変わっていないかの判定に使う。
 
-    bool operator==(const ReviewedAssetMove&) const = default;
+    bool operator==(const ReviewedAssetMove&) const = default; ///< 全項目の等値比較。
 };
 
 struct AssetMoveReview {
-    fs::path project;
-    OpData request;
-    std::vector<ReviewedAssetMove> moves;
-    std::string receipt;
+    fs::path project; ///< プロジェクトルート。
+    OpData request; ///< 確認時の要求の内容。
+    std::vector<ReviewedAssetMove> moves; ///< 確認済みの移動の一覧。
+    std::string receipt; ///< 確認結果の受領 ID。適用時に照合する。
 };
 
 bool CanMoveAssetBatch(const OpContext& context, const OpArgs&)

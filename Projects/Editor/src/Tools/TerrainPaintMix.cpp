@@ -16,9 +16,9 @@
 namespace fbzz::editor {
 namespace terrain_paint_mix_detail {
 struct FloatField {
-    const char* name;
-    float TerrainScatterSettings::* member;
-    float low, high;
+    const char* name; ///< 保存するフィールド名。
+    float TerrainScatterSettings::* member; ///< TerrainScatterSettings の対応するメンバーへのポインター。
+    float low, high; ///< 受け付ける値の範囲 (下限と上限)。
 };
 constexpr FloatField FIELDS[]{
     {"spacing", &TerrainScatterSettings::spacing, 0.25f, 10000}, {"density", &TerrainScatterSettings::density, 0, 1},

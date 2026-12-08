@@ -20,7 +20,7 @@ namespace fbzz::editor {
 
 const OpValue* OpArgs::Find(std::string_view name) const
 {
-    // The small argument map uses linear lookup to avoid allocating a temporary string or requiring heterogeneous hash policies.
+    // 小さい引数の対応表は、一時文字列の確保や異種ハッシュの方針を要さないよう、線形探索にする。
     for (const auto& [key, value] : m_values)
         if (key == name) {
             return &value;
@@ -108,7 +108,7 @@ const OpData* OpArgs::GetData(std::string_view name) const
 }
 
 /// @name 引数の検問
-/// @note Menu, palette and AI callers share the declared OpParam constraints rather than defining separate validation rules.
+/// @note メニュー・パレット・AI の呼び出しは、別々の検証規則を持たず、宣言した OpParam の制約を共有する。
 
 const OpParam* FindOpParam(const EditorOperator& op, std::string_view name)
 {
@@ -237,7 +237,7 @@ void OperatorRegistry::Register(EditorOperator op)
         return;
     }
 
-    // Duplicate IDs replace the previous registration with a diagnostic rather than executing both handlers for one action.
+    // ID が重複したときは、1 つの操作に両方のハンドラーを実行するのではなく、診断を出して前の登録を置き換える。
     auto it = std::find_if(m_operators.begin(), m_operators.end(),
                            [&op](const EditorOperator& e) { return e.id == op.id; });
     if (it != m_operators.end()) {
@@ -283,12 +283,12 @@ OpResult OperatorRegistry::Run(const EditorOperator& op, OpContext& context, con
         return OpResult::Err("PLAY_MUTATION_UNSUPPORTED", "Play supports temporary managed settings transactions only; stop Play to author this operation.");
     }
 
-    // Invalid arguments return BAD_ARG before availability polling, allowing callers to distinguish repairable input from current UI state.
+    // 引数が不正なら、可否の判定より先に BAD_ARG を返す。呼び出し側は、直せる入力と、今の UI の状態を区別できる。
     if (OpResult argCheck = ValidateArgs(op, args); !argCheck.ok) {
         return argCheck;
     }
 
-    // Availability uses the same poll for UI and execution before mutation begins.
+    // 可否の判定は、UI と実行で同じ poll を使い、変更を始める前に行う。
     if (op.poll && !op.poll(context, args)) {
         return OpResult::Err("NOT_AVAILABLE",
                              "現在この操作は実行できません: " + op.id);
@@ -319,7 +319,7 @@ OpResult OperatorRegistry::Invoke(std::string_view id, OpContext& context, const
         return result;
     }
 
-    // Both Edit and temporary Play mutations require history while recording is enabled; explicit noChange results carry no command.
+    // 記録が有効な間、Edit の変更と一時的な Play の変更はどちらも履歴を要する。noChange を明示した結果はコマンドを持たない。
     if (result.ok && !result.noChange
         && op->kind == OpKind::Mutation && context.undo.IsRecordingEnabled()) {
         FBZZ_LOG_WARN("OperatorRegistry: Mutation が Undo コマンドを返しませんでした (id=%s)。"

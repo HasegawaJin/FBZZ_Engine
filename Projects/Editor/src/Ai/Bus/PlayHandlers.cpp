@@ -353,7 +353,7 @@ OpResult ReadViewportFrame(BusCall& call, bool semantic)
 } // namespace
 
 /// @brief viewport.camera の payload を Operator の引数へ写す。
-/// @note 従来どおり、3 つの数でない position / lookAt と、文字列でない targetId は «指定なし» として読み飛ばす。
+/// @note 3 つの数でない position / lookAt と、文字列でない targetId は «指定なし» として読み飛ばす。
 bool ReadViewportCameraArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload,
                                  OpArgs& args, OpResult&)
 {

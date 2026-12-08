@@ -170,7 +170,7 @@ void SceneDocumentService::RefreshSceneDirty()
 void SceneDocumentService::MarkSceneDirty()
 {
     ++Ctx().captureRevision;
-    // Dirty tracking belongs to the parked Edit document; temporary Play changes never authorize its save state.
+    // dirty の追跡は退避した Edit の文書に属する。一時的な Play の変更で、その保存状態を変えない。
     if (Ctx().playMode && !Ctx().playMode->IsInEditor()) {
         return;
     }
@@ -854,7 +854,7 @@ void SceneDocumentService::RebuildEditorUi()
     }
 }
 
-/// @note  ウィンドウタイトル
+/// @name ウィンドウタイトル
 
 void SceneDocumentService::UpdateWindowTitle()
 {

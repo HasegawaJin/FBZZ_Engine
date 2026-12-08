@@ -50,7 +50,7 @@ std::uint32_t TerrainBrushHash32(std::uint32_t x)
 
 /// @brief カウンター方式の決定的乱数。同じ種なら人と AI バスで同じ列になる。
 struct TerrainBrushRng {
-    std::uint32_t state = 0;
+    std::uint32_t state = 0; ///< 乱数の内部状態。
 
     /// @return [0, 1)
     float Next01()
@@ -227,9 +227,9 @@ scene::TerrainHeightRegion TerrainBrushThermal(scene::TerrainComponent& terrain,
 
 /// @brief 格子単位の位置 (px, pz) での高さと勾配。高さは «マス» 単位 (水平と同じ尺度)。
 struct TerrainBrushHeightGradient {
-    float height = 0.0f;
-    float gradX  = 0.0f;
-    float gradZ  = 0.0f;
+    float height = 0.0f; ///< 格子単位の位置での高さ。
+    float gradX  = 0.0f; ///< X 方向の勾配。
+    float gradZ  = 0.0f; ///< Z 方向の勾配。
 };
 
 /// @pre px ∈ [0, columns - 1)、pz ∈ [0, rows - 1)。
@@ -291,9 +291,9 @@ scene::TerrainHeightRegion TerrainBrushHydraulic(scene::TerrainComponent& terrai
 
     // 削りの重み: 半径 2 マスの円錐を正規化する。1 点だけ削ると針状の穴が残る。
     struct KernelTap {
-        int dx;
-        int dz;
-        float weight;
+        int dx; ///< X 方向のオフセット [マス]。
+        int dz; ///< Z 方向のオフセット [マス]。
+        float weight; ///< 重み。
     };
     std::vector<KernelTap> kernel;
     float kernelSum = 0.0f;

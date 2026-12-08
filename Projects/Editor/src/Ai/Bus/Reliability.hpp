@@ -1,5 +1,5 @@
 /// @file    Reliability.hpp
-/// @brief   Same-thread observation, guarded native edits and author-safe rollback over existing handlers.
+/// @brief   同一スレッドでの観測と、ガードつきのネイティブ編集と、既存のハンドラーに対する作者が安全に行えるロールバック。
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 /// @see     Docs/design/ai-reliability.md
@@ -13,7 +13,12 @@
 
 namespace fbzz::editor::ai::bus::reliability {
 
-/// @note Guard equality is exact; requested float writes tolerate native float conversion only.
+/// @brief 2 つの JSON 値が等しいか比べる。
+/// @param[in] a 比べる値。
+/// @param[in] b 比べる値。
+/// @param[in] floatWrite true なら、数値をネイティブの float へ変換したときの誤差だけを許す。
+/// @return 等しければ true。
+/// @note ガードの比較は厳密な一致にする。float への書き込みの要求だけが、float 変換の誤差を許す。
 inline bool Equal(const JsonValue& a, const JsonValue& b, bool floatWrite = false)
 {
     if (a.IsNumber() && b.IsNumber()) {
@@ -54,6 +59,10 @@ inline bool Equal(const JsonValue& a, const JsonValue& b, bool floatWrite = fals
     return a.IsNull();
 }
 
+/// @brief 検証結果を表す JSON を作る。
+/// @param[in] status 結果の区分。success、failure、unverified など。
+/// @param[in] reason 理由。空なら reason を付けない。
+/// @return status と reason を持つオブジェクト。
 inline JsonValue Check(const char* status, const std::string& reason = {})
 {
     auto value = JsonValue::MakeObject();
@@ -64,6 +73,11 @@ inline JsonValue Check(const char* status, const std::string& reason = {})
     return value;
 }
 
+/// @brief 登録済みの照会を dryRun として呼ぶ。
+/// @param[in,out] call 呼び出し元。コンテキスト・状態・登録表を共有する。
+/// @param[in] type 照会の型名。
+/// @param[in] payload 照会の引数。キー t を型名で上書きする。
+/// @return 照会の結果。未登録か照会でなければ UNSUPPORTED。
 inline OpResult Query(BusCall& call, const std::string& type, JsonValue payload = JsonValue::MakeObject())
 {
     const auto* entry = call.table.Find(type);
@@ -75,6 +89,9 @@ inline OpResult Query(BusCall& call, const std::string& type, JsonValue payload 
     return entry->handler(query);
 }
 
+/// @brief 信頼できる編集の前提を検査し、現在の状態を表す guard を作る。
+/// @param[in,out] call 呼び出し元。
+/// @return シーン・版番号・スナップショットを持つ guard。アクティブシーンが無い、Undo を記録できない、Play の復元待ち、Edit 以外、ビルド中ならエラー。
 inline OpResult Guard(BusCall& call)
 {
     if (!call.ctx.activeScene) {
@@ -105,6 +122,9 @@ inline OpResult Guard(BusCall& call)
     return OkJson(std::move(guard));
 }
 
+/// @brief payload の guard が現在の状態と一致するか検査する。
+/// @param[in,out] call 呼び出し元。payload の guard を読む。
+/// @return 一致すれば現在の guard。guard が無ければ BAD_ARG、観測後に状態が変わっていれば STATE_CONFLICT。
 inline OpResult ValidateGuard(BusCall& call)
 {
     auto current = Guard(call);
@@ -121,7 +141,10 @@ inline OpResult ValidateGuard(BusCall& call)
     return current;
 }
 
-/// @note All sections are sampled in one dispatcher call; files and asynchronous build workers remain external.
+/// @brief 状態・選択・スナップショット・検証・ビルド・ログ・Undo 履歴を 1 回で観測し、以後の編集に渡すガードを返す。
+/// @param[in,out] call 呼び出し元。
+/// @return 観測結果。各項目の成否は checks に入る。
+/// @note 全項目を 1 回のディスパッチャー呼び出しの中で採取する。ファイルと非同期のビルドワーカーは対象外のまま残る。
 inline OpResult Observe(BusCall& call)
 {
     auto result = JsonValue::MakeObject();
@@ -226,13 +249,17 @@ inline OpResult Observe(BusCall& call)
 }
 
 struct ExpectedWrite {
-    std::string id;
-    std::string group;
-    std::string field;
-    JsonValue before;
-    JsonValue value;
+    std::string id; ///< 書き込み先のノード ID。
+    std::string group; ///< 書き込み先のコンポーネントのグループ名。
+    std::string field; ///< 書き込み先のフィールド名。
+    JsonValue before; ///< 書き込み前の値。
+    JsonValue value; ///< 書き込み後に期待する値。
 };
 
+/// @brief スナップショットから ID の一致するノードを探す。
+/// @param[in] snapshot scene.snapshot の結果。
+/// @param[in] id 探すノードの ID。大文字小文字を区別しない。
+/// @return 見つかったノード。無い、または複数に一致して一意に決まらないなら nullptr。
 inline const JsonValue* Node(const JsonValue& snapshot, const std::string& id)
 {
     const auto* nodes = snapshot.Find("nodes");
@@ -252,6 +279,11 @@ inline const JsonValue* Node(const JsonValue& snapshot, const std::string& id)
     return found;
 }
 
+/// @brief ノードからフィールドの値を引く。
+/// @param[in] node 対象のノード。
+/// @param[in] group 空ならノード直下、transform なら位置・回転・スケール、それ以外はコンポーネントの型名。
+/// @param[in] field フィールド名。
+/// @return 値。無ければ nullptr。
 inline const JsonValue* Field(const JsonValue& node, const std::string& group, const std::string& field)
 {
     if (group.empty()) {
@@ -274,6 +306,14 @@ inline const JsonValue* Field(const JsonValue& node, const std::string& group, c
     return nullptr;
 }
 
+/// @brief 予定の書き込みを追加する。同じ対象があれば提案値を上書きする。
+/// @param[in,out] writes 予定の書き込み。
+/// @param[in] snapshot 書き込み前のスナップショット。
+/// @param[in] id 対象のノード ID。
+/// @param[in] group フィールドのグループ。Field と同じ規則。
+/// @param[in] field フィールド名。
+/// @param[in] value 書き込む値。
+/// @return 書き込み前の値を読めたら true。ノードやフィールドが無ければ false。
 inline bool AddWrite(std::vector<ExpectedWrite>& writes, const JsonValue& snapshot,
                      const std::string& id, const std::string& group, const std::string& field,
                      const JsonValue& value)
@@ -293,6 +333,11 @@ inline bool AddWrite(std::vector<ExpectedWrite>& writes, const JsonValue& snapsh
     return true;
 }
 
+/// @brief 編集コマンドが書き込む予定のフィールドと値を求める。
+/// @param[in] cmd node.rename、node.setActive、node.setTag、node.setLayer、component.set、transform.set のいずれか。
+/// @param[in] snapshot 書き込み前のスナップショット。
+/// @param[in,out] writes 予定の書き込みを追記する。
+/// @return 対応する形式で、書き込み前の値を読めたら true。
 inline bool DescribeWrites(const JsonValue& cmd, const JsonValue& snapshot, std::vector<ExpectedWrite>& writes)
 {
     const auto type = StringField(cmd, "t"), id = util::StringUtils::ToLowerCopy(StringField(cmd, "id"));
@@ -337,6 +382,9 @@ inline bool DescribeWrites(const JsonValue& cmd, const JsonValue& snapshot, std:
     return any;
 }
 
+/// @brief 予定の書き込みを、書き込み前の値と提案値の一覧にする。
+/// @param[in] writes 予定の書き込み。
+/// @return id、group、field、before、proposed を持つ配列。
 inline JsonValue Changes(const std::vector<ExpectedWrite>& writes)
 {
     auto changes = JsonValue::MakeArray();
@@ -352,6 +400,10 @@ inline JsonValue Changes(const std::vector<ExpectedWrite>& writes)
     return changes;
 }
 
+/// @brief 適用後のスナップショットに、予定の値が書き込まれているか確かめる。
+/// @param[in] snapshot 適用後のスナップショット。
+/// @param[in] writes 予定の書き込み。
+/// @return 全て一致したら true。
 inline bool VerifyWrites(const JsonValue& snapshot, const std::vector<ExpectedWrite>& writes)
 {
     for (const auto& write : writes) {
@@ -364,7 +416,10 @@ inline bool VerifyWrites(const JsonValue& snapshot, const std::vector<ExpectedWr
     return true;
 }
 
-/// @note Only in-memory existing native builders are admitted; no file writes, managed batches, creation or external jobs.
+/// @brief ガードを検査したうえで、既存のネイティブ編集を 1 回の検証つきの手順として実行する。
+/// @param[in,out] call 呼び出し元。payload に guard・owner・receipt を持つ。
+/// @return 実行結果。guard が無い・古いときや owner / receipt が不正なときは失敗。
+/// @note 受け付けるのは、メモリ内で完結する既存のネイティブビルダーだけ。ファイル書き込み・マネージドのバッチ・作成・外部ジョブは受け付けない。
 inline OpResult Checked(BusCall& call)
 {
     auto before = ValidateGuard(call);
@@ -463,6 +518,9 @@ inline OpResult Checked(BusCall& call)
     return OkJson(std::move(result));
 }
 
+/// @brief 検査付きの編集を Undo で取り消す。
+/// @param[in,out] call 呼び出し元。payload の owner と receipt を読む。
+/// @return 受領書が無い、別の作者のもの、取り消し済み、編集後に状態が変わっていればエラー。成功時は取り消し後の状態の検証結果。
 inline OpResult Rollback(BusCall& call)
 {
     const auto owner = StringField(call.payload, "owner"), id = StringField(call.payload, "receipt");
@@ -506,6 +564,11 @@ inline OpResult Rollback(BusCall& call)
     return OkJson(std::move(result));
 }
 
+/// @brief 登録済みの Command を呼ぶ。
+/// @param[in,out] call 呼び出し元。
+/// @param[in] type Command の型名。
+/// @param[in] payload Command の引数。キー t を型名で上書きする。
+/// @return Command の結果。未登録か Command でなければ UNSUPPORTED。
 inline OpResult Command(BusCall& call, const std::string& type, JsonValue payload)
 {
     const auto* entry = call.table.Find(type);
@@ -517,7 +580,10 @@ inline OpResult Command(BusCall& call, const std::string& type, JsonValue payloa
     return entry->handler(command);
 }
 
-/// @note Disk persistence is not reversible; reload explicitly requires a successful save of the current scene.
+/// @brief ガードを検査したうえで、シーンの保存と再読込を行う。
+/// @param[in,out] call 呼び出し元。payload に guard・save・reload を持つ。
+/// @return 実行結果。guard が無い・古いとき、または save / reload が真偽値でないときは失敗。
+/// @note ディスクへの保存は元に戻せない。再読込は、現在のシーンの保存に成功していることを必須にする。
 inline OpResult Finalize(BusCall& call)
 {
     auto before = ValidateGuard(call);

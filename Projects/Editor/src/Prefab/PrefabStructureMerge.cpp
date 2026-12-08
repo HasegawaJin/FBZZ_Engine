@@ -1,5 +1,5 @@
 /// @file    PrefabStructureMerge.cpp
-/// @brief   Three-way Prefab topology merge, conflict review and recoverable editor command.
+/// @brief   Prefab の 3-way トポロジーマージ、コンフリクトのレビュー、復元できる Editor コマンド。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include <Engine/Scene/Components/Animation/BoneComponent.hpp>
@@ -507,7 +507,7 @@ PrefabStructureMergeResult MergePrefabStructure(const toml::table& baseline,
                 }
             }
     };
-    // Retained objects keep local array order; incoming-only objects append in template order. Sibling reorder merging is separate.
+    // 残す対象はローカルの配列の順を保ち、受け取り側だけにある対象はテンプレートの順で末尾に足す。兄弟の並べ替えのマージは別に扱う。
     appendInDocumentOrder(instance);
     appendInDocumentOrder(incoming);
     result.document = incoming;
@@ -683,10 +683,10 @@ std::unique_ptr<ICommand> MakePrefabStructureMergeCommand(EditorContext& context
                                                          const PrefabStructureMergePlan& plan)
 {
     struct State {
-        bool appliedOnce = false;
-        std::string before;
-        std::string after;
-        std::uint64_t sceneGeneration = 0;
+        bool appliedOnce = false; ///< 一度適用したか。
+        std::string before; ///< 適用前のシーンの状態。
+        std::string after; ///< 適用後のシーンの状態。
+        std::uint64_t sceneGeneration = 0; ///< 適用時のシーン世代。
     };
     auto state = std::make_shared<State>();
     state->before = plan.sceneBefore;

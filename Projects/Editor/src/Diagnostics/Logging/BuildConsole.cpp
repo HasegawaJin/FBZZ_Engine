@@ -35,7 +35,8 @@ const std::regex kCMakeDiagRegex(
     R"(^\s*CMake (Error|Warning)(?: \(dev\))? at (.+):(\d+))",
     std::regex::optimize);
 
-/// 現在時刻を "HH:MM:SS" で返す。
+/// @brief 現在時刻を "HH:MM:SS" で返す。
+/// @return ローカル時刻の文字列。
 std::string LocalClockString()
 {
     SYSTEMTIME st{};
@@ -45,8 +46,10 @@ std::string LocalClockString()
     return buf;
 }
 
-/// MSBuild は /m 並列時、行頭に `<node>>` (例: "2>") を付ける。
-/// これを除去しないと file グループに "2>C:\..." が入り、行ジャンプが壊れる。
+/// @brief MSBuild の並列ビルドが行頭に付けるノード番号 (例: "2>") を取り除く。
+/// @param[in] rawLine ビルド出力の 1 行。
+/// @return ノード番号を除いた行。
+/// @note これを除去しないと file グループに "2>C:\..." が入り、行ジャンプが壊れる。
 std::string StripBuildNodePrefix(const std::string& rawLine)
 {
     std::string line = rawLine;

@@ -29,11 +29,11 @@ namespace fbzz::editor {
 namespace {
 
 struct PanelState {
-    std::uint64_t sceneGeneration = 0;
-    std::string ownerGuid;
-    std::string message;
-    math::Vector3 newPosition{};
-    std::array<math::Vector3, 2> linkEndpointPositions{};
+    std::uint64_t sceneGeneration = 0; ///< 表示中のシーン世代。
+    std::string ownerGuid; ///< 対象の所有者の GUID。
+    std::string message; ///< 結果のメッセージ。
+    math::Vector3 newPosition{}; ///< 新しい制御点の位置。
+    std::array<math::Vector3, 2> linkEndpointPositions{}; ///< ナビリンクの始点と終点の位置。
 };
 
 OpArgs OwnerArgs(const scene::GameObject& owner, const char* kind)

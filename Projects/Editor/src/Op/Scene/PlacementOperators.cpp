@@ -26,21 +26,21 @@ namespace {
 constexpr std::size_t MAX_PLACEMENT_TARGETS = 128;
 
 struct PlacementEdit {
-    std::string guid;
-    scene::EntityID entity;
-    scene::EntityID parent;
-    scene::Transform before;
-    scene::Transform parentWorld;
-    math::Vector3 afterLocal;
-    math::Vector3 afterWorld;
+    std::string guid; ///< 対象の GUID。
+    scene::EntityID entity; ///< 対象のエンティティ。
+    scene::EntityID parent; ///< 親のエンティティ。
+    scene::Transform before; ///< 変更前のトランスフォーム。
+    scene::Transform parentWorld; ///< 親のワールド姿勢。
+    math::Vector3 afterLocal; ///< 変更後のローカル位置。
+    math::Vector3 afterWorld; ///< 変更後のワールド位置。
 };
 
 struct PlacementPlan {
-    scene::Scene* scene = nullptr;
-    std::uint64_t generation = 0;
-    std::vector<PlacementEdit> edits;
-    OpData data = OpData::MakeObject();
-    std::string expected;
+    scene::Scene* scene = nullptr; ///< 対象のシーン。
+    std::uint64_t generation = 0; ///< 計画時のシーン世代。
+    std::vector<PlacementEdit> edits; ///< 対象ごとの編集。
+    OpData data = OpData::MakeObject(); ///< 応答に返す内容。
+    std::string expected; ///< 計画時に求めた期待結果の JSON。応答の expected として返す。
 };
 
 bool Finite(const math::Quaternion& value)

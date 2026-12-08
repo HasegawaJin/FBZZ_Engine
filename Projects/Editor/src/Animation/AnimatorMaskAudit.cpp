@@ -167,16 +167,16 @@ std::vector<Issue> Audit(const asset::Skeleton& skeleton, const std::vector<Laye
         int   maskedBones   = 0;   ///< マスクが 0 より大きい値を返したボーン
         int   ownedBones    = 0;   ///< alpha >= OWNED_THRESHOLD
         int   partialBones  = 0;   ///< 中途半端な帯にいるボーン
-        float worstPartial  = 1.0f;
-        std::string worstPartialBone;
+        float worstPartial  = 1.0f; ///< 中途半端な帯のうち最も小さい alpha。
+        std::string worstPartialBone; ///< その alpha を持つボーンの名前。
         /// マスク領域の起点 (親がマスク外) なのに 100% 取れていないボーン。
         /// @note 「上半身を乗っ取る」目的のレイヤーで乗っ取れない骨を示す。途中の骨が薄いのは設計だが起点が薄いのは事故になりやすい。
         int   weakRoots     = 0;
-        float weakRootAlpha = 1.0f;
-        std::string weakRootBone;
+        float weakRootAlpha = 1.0f; ///< 起点のボーンで最も小さい alpha。
+        std::string weakRootBone; ///< その alpha を持つ起点のボーンの名前。
         /// Additive がベース由来のポーズに乗っているボーン。
         int   additiveOnBase = 0;
-        std::string additiveOnBaseBone;
+        std::string additiveOnBaseBone; ///< ベース由来のポーズに加算されている最初のボーンの名前。
     };
     std::vector<LayerStat> stats(layers.size());
 

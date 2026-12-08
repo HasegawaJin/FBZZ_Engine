@@ -226,7 +226,7 @@ void TerrainTool::Update(
         }
     }
 
-    // 修飾キーによる一時上書き (Unity Terrain 互換)。
+    // 修飾キーによる一時上書き。
     m_sculpt->UpdateModifierOverride(viewportHovered);
 
     math::Vector3      hitWorld;
@@ -544,9 +544,9 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
 
     {
         struct ModeButton {
-            TerrainToolMode mode;
-            const char* label;
-            ThemeColor color;
+            TerrainToolMode mode; ///< ボタンが切り替えるモード。
+            const char* label; ///< ボタンの表示名。
+            ThemeColor color; ///< ボタンのテーマ色。
         };
         constexpr ModeButton kModes[] = {
             { TerrainToolMode::Sculpt, "Sculpt", ThemeColor::Success },

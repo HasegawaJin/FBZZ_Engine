@@ -18,7 +18,7 @@ namespace fbzz::editor {
 
 /// @name ショートカット一覧オーバーレイ (F1)
 /// @note 表の中身は HotkeyManager の登録内容から丸ごと生成する (手書きの表は更新漏れで
-///       Ctrl+A / Esc / W・E・R・Q が一覧から抜け落ちていた)。
+///       Ctrl+A / Esc / W・E・R・Q が一覧から抜け落ちるため)。
 
 void EditorApp::DrawShortcutsOverlay(EditorContext& ctx)
 {

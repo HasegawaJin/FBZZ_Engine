@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-22
 
-/// @note 移行前は Debug メニューにしか無く、AI は viewport を撮れても NavMesh/Collider/overdraw 等の診断表示を選べなかった。
+/// @note Debug メニューだけでなく Operator としても公開し、AI が viewport を撮るときに NavMesh/Collider/overdraw 等の診断表示も選べるようにする。
 /// @note ビューの診断表示は Action、シーンに保存するライト設定は Mutation として扱う。
 /// @see Docs/design/editor-operator-model.md
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
@@ -207,8 +207,8 @@ EditorOperator MakeDirectionalShadowMode()
             return OpResult::Err("BAD_ARG", "distance は有限の距離で指定してください");
         }
         struct Values {
-            Light::ShadowMode mode;
-            float distance;
+            Light::ShadowMode mode; ///< 影のモード。
+            float distance; ///< 影の距離。
         };
         const Values before{light->shadowMode, light->shadowDistance};
         const Values after{nextMode, nextDistance};

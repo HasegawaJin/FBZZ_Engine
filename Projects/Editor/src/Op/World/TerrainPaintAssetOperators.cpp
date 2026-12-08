@@ -23,8 +23,8 @@ namespace fbzz::editor {
 namespace {
 
 struct PlacementField {
-    const char* name;
-    float asset::TerrainPaintPlacement::* value;
+    const char* name; ///< フィールド名。
+    float asset::TerrainPaintPlacement::* value; ///< TerrainPaintPlacement の対応するメンバーへのポインター。
 };
 constexpr PlacementField PLACEMENT_FIELDS[]{
     {"spacing", &asset::TerrainPaintPlacement::spacing}, {"density", &asset::TerrainPaintPlacement::density},

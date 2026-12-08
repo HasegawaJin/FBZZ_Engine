@@ -37,7 +37,8 @@ std::string GetEnvVar(const char* name)
     return (length > 0 && length < sizeof(buffer)) ? std::string(buffer, length) : std::string{};
 }
 
-/// claude_desktop_config.json の場所 (%APPDATA%\Claude\)。APPDATA 未設定なら空を返す。
+/// @brief claude_desktop_config.json の場所 (%APPDATA%\Claude\) を返す。
+/// @return 設定ファイルのパス。APPDATA が未設定なら空。
 fs::path DesktopConfigPath()
 {
     const std::string appData = GetEnvVar("APPDATA");
@@ -47,7 +48,8 @@ fs::path DesktopConfigPath()
     return fs::path(appData) / "Claude" / "claude_desktop_config.json";
 }
 
-/// Editor 実行ファイルのあるディレクトリ。EditorMcp 探索の起点にする。
+/// @brief Editor 実行ファイルのあるディレクトリを返す。
+/// @return ディレクトリのパス。EditorMcp 探索の起点にする。
 fs::path ExecutableDir()
 {
     wchar_t buffer[MAX_PATH];
@@ -92,7 +94,9 @@ std::string ResolveMcpStdioPath(const std::string& engineRootHint)
     return {};
 }
 
-/// ファイル全体を読む。失敗時は nullopt ではなく空文字 (存在チェックは呼び出し側で済ませる)。
+/// @brief ファイル全体を読む。
+/// @param[in] path 読むファイルのパス。
+/// @return ファイルの内容。失敗時は空文字 (存在確認は呼び出し側で済ませる)。
 std::string ReadTextFile(const fs::path& path)
 {
     std::ifstream input(path, std::ios::binary);
@@ -178,8 +182,8 @@ DWORD FindRunningClaudeProcessId()
 }
 
 struct FindWindowContext {
-    DWORD targetPid = 0;
-    HWND  found = nullptr;
+    DWORD targetPid = 0; ///< 探すウィンドウの持ち主のプロセス ID。
+    HWND  found = nullptr; ///< 見つかったトップレベルウィンドウ。見つからなければ nullptr。
 };
 
 BOOL CALLBACK FindTopWindowForProcess(HWND hwnd, LPARAM lParam)
@@ -195,7 +199,9 @@ BOOL CALLBACK FindTopWindowForProcess(HWND hwnd, LPARAM lParam)
     return TRUE;
 }
 
-/// 既に起動している Claude Desktop のトップウィンドウを前面に出す。ウィンドウが見つからない場合は false。
+/// @brief 既に起動している Claude Desktop のトップウィンドウを前面に出す。
+/// @param[in] pid Claude Desktop のプロセス ID。
+/// @return 前面に出せたら true。ウィンドウが見つからなければ false。
 bool FocusRunningClaudeWindow(DWORD pid)
 {
     FindWindowContext context;

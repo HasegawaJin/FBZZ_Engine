@@ -49,9 +49,13 @@ struct OperatorBinding {
 };
 
 /// @brief Undo 可能な型として登録する。Operator::Build の未適用 command を返し、適用・dryRun・transaction は Dispatcher が行う。
+/// @param[in,out] table 登録先の表。
+/// @param[in] bindings 登録する型と Operator の対応。
 void AddOperatorBuilders(BusHandlerTable& table, std::span<const OperatorBinding> bindings);
 
 /// @brief 直接実行の型として登録する。dryRun は CanInvoke の判定だけ返し、本実行は Invoke の data を応答にする。
+/// @param[in,out] table 登録先の表。
+/// @param[in] bindings 登録する型と Operator の対応。
 /// @note Undo を残さない操作 (再生制御・シーンの開閉・取り込み等) に使う。transactional の型は、直接実行でも Undo を残す (Invoke が command を履歴へ積む)。
 void AddOperatorCommands(BusHandlerTable& table, std::span<const OperatorBinding> bindings);
 

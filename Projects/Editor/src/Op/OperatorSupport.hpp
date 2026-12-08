@@ -15,7 +15,11 @@
 namespace fbzz::editor {
 
 /// @brief 省略可 (required = false) の引数 1 つを宣言する。
-/// @note 欠落と型違いの検証は exec が従来の符号と文言で行うため、宣言側では必須にしない。
+/// @param[in] name 引数名。
+/// @param[in] type 引数の型。
+/// @param[in] desc 引数の説明。
+/// @return required が false の引数の宣言。
+/// @note 欠落と型違いの検証は exec が固定のエラー符号と文言で行うため、宣言側では必須にしない。
 [[nodiscard]] inline OpParam MakeParam(const char* name, OpParamType type, const char* desc)
 {
     OpParam param;
@@ -27,6 +31,8 @@ namespace fbzz::editor {
 }
 
 /// @brief 適用前の command だけを返す結果。適用は呼び出し側 (UndoStack::Execute) が行う。
+/// @param[in] command 適用前のコマンド。
+/// @return コマンドを持ち、適用済みでない結果。
 [[nodiscard]] inline OpResult DeferredResult(std::unique_ptr<ICommand> command)
 {
     OpResult result;
@@ -36,6 +42,9 @@ namespace fbzz::editor {
 }
 
 /// @brief 適用前の command と、適用前に分かる副作用の説明 (応答の detail) を返す結果。
+/// @param[in] command 適用前のコマンド。
+/// @param[in] detail 適用前に分かる副作用の説明。応答の detail に入る。
+/// @return コマンドと detail を持ち、適用済みでない結果。
 [[nodiscard]] inline OpResult DeferredResult(std::unique_ptr<ICommand> command, OpData detail)
 {
     OpResult result = DeferredResult(std::move(command));

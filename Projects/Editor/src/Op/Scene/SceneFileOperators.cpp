@@ -201,7 +201,7 @@ EditorOperator MakeSceneOpenOperator(std::function<void()> openDialog)
         DryRunParam(),
     };
 
-    // 直接実行は失敗の理由を exec が返す (NOT_AVAILABLE で原因が隠れないよう poll を通す)。ダイアログ経路は従来どおり Prefab 編集中を禁じる。
+    // 直接実行は失敗の理由を exec が返す (NOT_AVAILABLE で原因が隠れないよう poll を通す)。ダイアログ経路は Prefab 編集中を禁じる。
     op.poll = [](const OpContext& c, const OpArgs& args) {
         return IsImmediate(args) || (c.ctx.activeScene != nullptr && !c.ctx.InPrefabEditMode());
     };

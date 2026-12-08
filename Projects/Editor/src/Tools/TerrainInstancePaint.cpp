@@ -474,6 +474,7 @@ void TerrainInstancePaint::DrawWorkspace(EditorContext& context)
 void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject* terrain)
 {
     DrawWorkspace(context);
+    // 1) 現在のパレットのアセットを選び直す。変更があれば SetPalette で差し替える。
     std::vector<std::string> selected, next;
     for (const auto& source : m_paintPalette) {
         selected.push_back(source.reference);
@@ -482,6 +483,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         if (m_paintLibrary.Draw(context, selected, next)) {
             SetPalette(std::move(next), false);
         }
+    // 2) 保存済みの Mix を一覧から読み込む。選んだ Mix は Operator で適用する。
     ImGui::SeparatorText("Saved Mixes");
     AssetSearch::SetProjectRoot(context.projectRoot);
     std::string useMix;
@@ -523,6 +525,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             m_paintMixPath = useMix;
         }
     }
+    // 3) 現在のパレットを Mix として保存する。ファイル名に使えない文字は置き換える。
     widgets::InputString("Mix Name", m_paintMixName);
     ImGui::BeginDisabled(m_paintPalette.empty() || m_paintMixName.empty());
     if (ImGui::Button("Save Mix")) {
@@ -535,6 +538,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         m_scatter.Status() = TerrainToolOpStatus(InvokeOperator(context, "terrain.paint_mix.save", args));
     }
     ImGui::EndDisabled();
+    // 4) パレットの各アセットの重みを調整する。パレットが空ならここで終わる。
     ImGui::SeparatorText("Placement Palette");
     if (m_paintPalette.empty()) {
         ImGui::TextWrapped("Choose a thumbnail above, or create a Paint asset from a mesh and material.");
@@ -579,6 +583,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             ImGui::PopID();
         }
     }ImGui::EndChild();
+    // 5) 削除が押されたアセットをパレットから外し、プレビューを作り直す。
     if (removeIndex < m_paintPalette.size()) {
         m_paintPalette.erase(m_paintPalette.begin() + static_cast<std::ptrdiff_t>(removeIndex));
         m_scatterStroke.clear();
@@ -588,6 +593,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         m_paintPreviewError.clear();
         m_nextPaintPreviewTime = 0.0;
     }
+    // 6) ライブプレビューの切り替えと、重みのリセット。
     if (ImGui::Checkbox("Live Preview", &m_showPaintPreview)) {
         m_nextPaintPreviewTime = 0.0;
     }
@@ -607,6 +613,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             ImGui::TextDisabled("Preview: %zu placements", m_paintPreviewTotal);
         }
     }
+    // 7) 配置・消去の切り替えと、間隔・密度の設定。
     ImGui::Spacing();
     if (ImGui::RadioButton("Add", !m_scatterErase)) {
         m_scatterErase = false;
@@ -624,6 +631,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         ImGui::DragFloat("Spacing [m]", &m_scatter.Params().spacing, 0.1f, 0.25f, 10000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     }
     ImGui::SliderFloat(native ? "Density Multiplier" : "Density", &m_scatter.Params().density, 0.0f, 1.0f);
+    // 8) 配置の境界 (水・道・避ける地面マテリアル) の設定。
     if(ImGui::CollapsingHeader("Placement boundaries")) {
         ImGui::Checkbox("Avoid Water", &m_paintAvoidWater);
         ImGui::Checkbox("Avoid Paths", &m_paintAvoidPaths);
@@ -662,6 +670,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
         }
         ImGui::TextWrapped("Water / path clearance is set per asset in Edit Paint Asset.");
     }
+    // 9) 配置理由の診断と、配置ルール・範囲の絞り込み。
     ImGui::Checkbox("Show placement reasons",&m_paintShowDiagnostics);
     DrawDiagnosticSummary();
     if (native) {
@@ -674,6 +683,7 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
     } else if (ImGui::CollapsingHeader("Placement Rules")) {
         m_scatter.DrawSettings(terrain);
     }
+    // 10) 既存の個体の調整と、結果の表示。
     m_editor->DrawAdjustments(context);
     TerrainToolStatus(m_scatter.Status());
 }

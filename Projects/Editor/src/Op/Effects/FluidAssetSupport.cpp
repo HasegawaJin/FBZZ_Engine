@@ -171,7 +171,7 @@ std::size_t FluidListLimit(const std::string& path)
 }
 
 struct FluidTextureCheck {
-    std::size_t index = 0;
+    std::size_t index = 0; ///< 確かめる発生源の番号。
     bool        textureWritten = false;  ///< texture そのものを今回書いたか (shape だけ変えたなら false)。
 };
 
@@ -214,9 +214,9 @@ void CollectFluidTextureChecks(const std::vector<std::string>& changed, std::vec
 
 /// @brief 書き込み前の姿。Undo はこれへ戻す (無かったなら消す)。
 struct FluidFileSnapshot {
-    bool        existed = false;
-    std::string text;
-    bool        metaExisted = false;
+    bool        existed = false; ///< 書き込み前にファイルがあったか。
+    std::string text; ///< 書き込み前のファイルの内容。
+    bool        metaExisted = false; ///< 書き込み前に .meta があったか。
 };
 
 FluidFileSnapshot CaptureFluidFile(const std::filesystem::path& file)

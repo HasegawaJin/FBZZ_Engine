@@ -36,10 +36,11 @@ public:
     /// @param[in] state 部品が共有する操作状態。このクラスより長く生きること。
     /// @param[in] scatter 配置ルールと結果表示の共有設定。このクラスより長く生きること。
     TerrainInstancePaint(TerrainToolState& state, TerrainScatterSection& scatter);
+    /// @brief 内部の部品を解放する。
     ~TerrainInstancePaint();
 
     TerrainInstancePaint(const TerrainInstancePaint&) = delete;
-    TerrainInstancePaint& operator=(const TerrainInstancePaint&) = delete;
+    TerrainInstancePaint& operator=(const TerrainInstancePaint&) = delete; ///< コピー代入の禁止。
 
     /// @return 置いた個体の選択・移動・調整を行う部品。
     [[nodiscard]] TerrainInstanceEditor& Editor();
@@ -55,6 +56,8 @@ public:
     void OpenAssetCreation(const std::string& directory);
 
     /// @brief Paint アセットのインスペクターを描く。
+    /// @param[in,out] context Editor の共有コンテキスト。
+    /// @param[in] path 表示する Paint アセットのパス。
     void DrawAssetInspector(EditorContext& context, const std::string& path);
 
     /// @return 配置前のプレビューを描くための入力。ブラシが無効・対象外・シーン世代が違うときは空。
@@ -65,6 +68,7 @@ public:
     [[nodiscard]] TerrainPaintMix CaptureMix(const std::string& name) const;
 
     /// @brief Paint Mix をパレット・配置ルール・ブラシ半径へ反映し、配置ブラシを有効にする。
+    /// @param[in] mix 反映する Paint Mix。
     void ApplyMix(const TerrainPaintMix& mix);
 
     /// @brief 配置ブラシのパネル (パレット・Mix・配置の境界・調整) を描く。
@@ -113,12 +117,33 @@ private:
         float weight = 100.0f;   ///< 混ぜる重み。
     };
 
+    /// @brief Paint / Select object / Outline area の操作モードを切り替え、モードごとの内容を描く。
+    /// @param[in,out] context エディターコンテキスト。
     void DrawWorkspace(EditorContext& context);
+    /// @brief ドラッグで通った点を集める。操作対象の地形が無効になったら点を捨てる。
+    /// @param[in,out] context エディターコンテキスト。
+    /// @param[in] pressed このフレームで左ボタンが押されたか。
+    /// @param[in] held 左ボタンが押され続けているか。
     void UpdateStroke(EditorContext& context, bool pressed, bool held);
+    /// @brief カーソル下の地形を決め、配置前のプレビューを更新する。
+    /// @param[in,out] context エディターコンテキスト。
+    /// @param[in] viewportHovered ビューポートにカーソルがあるか。
     void UpdatePreview(EditorContext& context, bool viewportHovered);
+    /// @brief 範囲指定の頂点を追加・削除し、Enter で範囲内へ配置する。Backspace で最後の頂点、Escape で全頂点を消す。
+    /// @param[in,out] context エディターコンテキスト。
+    /// @param[in] camera 範囲の描画に使うカメラ。
+    /// @param[in] origin ビューポートの左上スクリーン座標。
+    /// @param[in] size ビューポートの大きさ [画素]。
+    /// @param[in] pressed このフレームで左ボタンが押されたか。
+    /// @param[in] hovered ビューポートにカーソルがあるか。
     void UpdateArea(EditorContext& context, const renderer::Camera& camera, const ImVec2& origin, const ImVec2& size,
                     bool pressed, bool hovered);
+    /// @brief 配置を却下した位置へ、理由ごとの色で × 印を重ねる。
+    /// @param[in] camera 投影に使うカメラ。
+    /// @param[in] origin ビューポートの左上スクリーン座標。
+    /// @param[in] size ビューポートの大きさ [画素]。
     void DrawDiagnostics(const renderer::Camera& camera, const ImVec2& origin, const ImVec2& size) const;
+    /// @brief 配置を却下した理由ごとの件数を、理由の色で並べる。
     void DrawDiagnosticSummary() const;
 
     /// @brief ブラシ・範囲の点から terrain.paint_instances の引数を作る。

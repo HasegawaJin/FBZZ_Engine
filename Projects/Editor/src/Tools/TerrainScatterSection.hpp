@@ -46,6 +46,7 @@ public:
     void DrawBakeSection(EditorContext& context, scene::GameObject* terrainObject, TerrainMapsSection& maps);
 
     /// @brief 配置ルール (種・高さ・傾き・層・大きさ・向き・上限) の入力欄を描く。
+    /// @param[in] terrainObject 配置先の地形 GO。null でもよい。
     void DrawSettings(scene::GameObject* terrainObject);
 
     /// @brief 配置ルールをオペレーターの引数へ変換する。
@@ -54,9 +55,11 @@ public:
     [[nodiscard]] OpArgs MakeArguments(const std::string& terrainId, const std::string& targetId) const;
 
     /// @brief 配置ルールを Paint Mix の保存形式へ書き出す。minimumDistance は呼び出し側が設定する。
+    /// @param[out] out 書き出し先。
     void ExportTo(TerrainScatterSettings& out) const;
 
     /// @brief Paint Mix の保存形式から配置ルールを読み込む。minimumDistance は呼び出し側が扱う。
+    /// @param[in] settings 読み込む保存形式の設定。
     void ImportFrom(const TerrainScatterSettings& settings);
 
     /// @return 配置ルール。配置ブラシの面積フィルターと個体の編集も同じ値を読む。

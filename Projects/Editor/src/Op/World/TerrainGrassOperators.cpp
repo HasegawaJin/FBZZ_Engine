@@ -227,15 +227,15 @@ private:
         }
         return true;
     }
-    EditorContext& m_context;
-    scene::Scene* m_scene;
-    uint64_t m_generation;
-    std::string m_node;
-    std::optional<scene::FiberComponent> m_before;
-    scene::FiberComponent m_after;
-    uint64_t m_terrainLifetime;
-    uint64_t m_fiberLifetime;
-    bool m_applied = true;
+    EditorContext& m_context; ///< 操作対象のエディターコンテキスト。
+    scene::Scene* m_scene; ///< 対象シーン。
+    uint64_t m_generation; ///< 記録時のシーン世代。
+    std::string m_node; ///< 対象ノードの GUID。
+    std::optional<scene::FiberComponent> m_before; ///< 適用前のコンポーネント。新規作成なら空。
+    scene::FiberComponent m_after; ///< 適用後のコンポーネント。
+    uint64_t m_terrainLifetime; ///< 地形コンポーネントの寿命。
+    uint64_t m_fiberLifetime; ///< Fiber コンポーネントの寿命。
+    bool m_applied = true; ///< 適用済みか。
 };
 
 OpParam TerrainGrassParameter(const char* name, OpParamType type, OpValue value, const char* description)

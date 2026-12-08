@@ -1,5 +1,5 @@
 /// @file    SceneDirtyTracker.cpp
-/// @brief   Snapshot-based dirty state detection for editor scenes.
+/// @brief   スナップショットによる、Editor のシーンの dirty 状態の検出。
 /// @author  Hasegawa Jin
 /// @date    2026-05-26
 #include <Editor/Scene/Persistence/SceneDirtyTracker.hpp>

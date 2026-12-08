@@ -8,6 +8,7 @@ namespace fbzz::editor {
 class OperatorRegistry;
 
 /// @brief bt.node_* / bt.blackboard_* / bt.repair / bt.template_apply を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 /// @note bt.auto_layout はパネルの要求経路と同じ Operator を共有するので BehaviorTreeOperators.cpp にある。
 void RegisterBehaviorTreeEditOperators(OperatorRegistry& registry);
 } // namespace fbzz::editor

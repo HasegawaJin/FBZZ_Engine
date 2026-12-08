@@ -22,28 +22,28 @@ class OpArgs;
 struct EditorContext;
 struct TerrainMapRaster;
 
-/// @return Failure leaves out unchanged. Preview and placement use the same linear image sampling and local XZ extent.
+/// @return 失敗したときは out を変えない。プレビューと配置は、同じ線形の画像サンプリングと、ローカル XZ の範囲を使う。
 [[nodiscard]] bool LoadTerrainScatterDensityMap(const std::string& projectRoot, const std::string& reference,
     const scene::TerrainComponent& terrain, TerrainMapRaster& out);
 
 struct TerrainScatterSettings {
     /// @note 地形 X/Z 軸の scale 適用後の格子幅 [m]。個体間の最小距離ではない。
     float spacing = 6.0f;
-    float density = 1.0f;
-    uint32_t seed = 1;
-    float minHeight = -100000.0f, maxHeight = 100000.0f;
-    float minSlope = 0.0f, maxSlope = 40.0f;
-    int layer = -1;
-    float layerThreshold = 0.25f;
-    float minScale = 0.8f, maxScale = 1.2f;
-    float minYaw = 0.0f, maxYaw = 360.0f;
-    bool alignToNormal = false;
-    uint32_t maxInstances = 100000;
-    bool alignDownslope = false;
-    float downslopeJitter = 0.0f;
-    float embedDepth = 0.0f;
-    float minimumDistance = 0.0f;
-    uint32_t maxPlacementsPerCell = 0;
+    float density = 1.0f; ///< 散布の密度の倍率 [0,1]。
+    uint32_t seed = 1; ///< 乱数シード。同じ値なら同じ配置になる。
+    float minHeight = -100000.0f, maxHeight = 100000.0f; ///< 配置する地表の高さの範囲 (ワールド Y) [m]。
+    float minSlope = 0.0f, maxSlope = 40.0f; ///< 配置する地表の傾斜角の範囲 [度]。
+    int layer = -1; ///< 配置先のスプラット層。-1 で層を条件にしない。
+    float layerThreshold = 0.25f; ///< 層の重みがこの値未満の位置には置かない [0,1]。
+    float minScale = 0.8f, maxScale = 1.2f; ///< 配置するインスタンスの拡大率の範囲。
+    float minYaw = 0.0f, maxYaw = 360.0f; ///< 配置するインスタンスのヨー角の範囲 [度]。
+    bool alignToNormal = false; ///< 地表の法線へ向きを合わせるか。
+    uint32_t maxInstances = 100000; ///< 配置数の上限。
+    bool alignDownslope = false; ///< 斜面の下り方向へ向きを合わせるか。
+    float downslopeJitter = 0.0f; ///< 下り方向からのヨーのずれの幅 [度]。0 でずれなし。
+    float embedDepth = 0.0f; ///< 地表より埋め込む深さ [m]。
+    float minimumDistance = 0.0f; ///< インスタンス間の最小距離 [m]。0 で制限なし。
+    uint32_t maxPlacementsPerCell = 0; ///< 1 つの格子セルに置ける最大数。0 で制限なし。
 };
 
 inline constexpr size_t TERRAIN_SCATTER_STROKE_LIMIT = 512;
@@ -52,37 +52,40 @@ inline constexpr float TERRAIN_PAINT_MAX_BRUSH_RADIUS = 1024.0f;
 
 /// @note 円の中心は world XYZ。半径は地形 X/Z 軸の scale 適用後の距離 [m]。
 struct TerrainScatterBrush {
-    std::span<const math::Vector3> centers;
-    float radius = 5.0f;
-    bool erase = false;
-    bool polygon = false;
-    float feather = 0.0f;
+    std::span<const math::Vector3> centers; ///< 円または多角形の頂点。ワールド座標 [m]。
+    float radius = 5.0f; ///< 円の半径 [m]。
+    bool erase = false; ///< 消去として扱うか。
+    bool polygon = false; ///< centers を単純な閉多角形として扱うか。
+    float feather = 0.0f; ///< 縁をぼかす幅。半径に対する割合 [0,1]。
 };
 
 enum class TerrainPaintReason { ACCEPTED, DENSITY, HOLE, HEIGHT, SLOPE, LAYER, WATER, PATH, OBSTACLE, SPACING, OCCUPIED, CELL_BUDGET, COUNT };
 struct TerrainPaintDiagnosticPoint {
-    math::Vector3 position;
-    TerrainPaintReason reason;
+    math::Vector3 position; ///< 候補の位置。ワールド座標 [m]。
+    TerrainPaintReason reason; ///< 却下の理由。
 };
 struct TerrainPaintDiagnostics {
-    std::array<size_t, static_cast<size_t>(TerrainPaintReason::COUNT)> counts{};
-    std::array<size_t, TERRAIN_SCATTER_PALETTE_LIMIT> sources{};
-    std::vector<TerrainPaintDiagnosticPoint> points;
+    std::array<size_t, static_cast<size_t>(TerrainPaintReason::COUNT)> counts{}; ///< 理由ごとの件数。
+    std::array<size_t, TERRAIN_SCATTER_PALETTE_LIMIT> sources{}; ///< パレットの項目ごとの件数。
+    std::vector<TerrainPaintDiagnosticPoint> points; ///< 却下または診断対象の点。
 };
+/// @brief 却下の理由を表示用の名前に変換する。
+/// @param[in] reason 却下の理由。
+/// @return 理由の表示名。
 [[nodiscard]] const char* TerrainPaintReasonLabel(TerrainPaintReason reason);
 /// @return 地形接平面で測った領域の被覆 [0,1]。polygon は単純な閉多角形。
 [[nodiscard]] float TerrainRegionCoverage(const scene::Transform& terrain, const TerrainScatterBrush& brush, const math::Vector3& world);
 [[nodiscard]] bool ValidateTerrainRegion(const scene::Transform& terrain, const TerrainScatterBrush& brush);
-/// @pre The terrain has at least 2×2 vertices and a positive cell size. X and Z use terrain-local metres.
+/// @pre 地形が 2x2 頂点以上で、セルの大きさが正であること。X と Z は地形ローカルの [m]。
 [[nodiscard]] float SampleTerrainLayerWeight(const scene::TerrainComponent& terrain, float x, float z, int layer);
 
 struct TerrainPaintPreviewPoint {
-    math::Vector3 position;
-    size_t sourceIndex;
-    renderer::InstancePlacement placement;
-    math::Matrix4 world = math::Matrix4::Identity();
-    std::string definition;
-    bool erase = false;
+    math::Vector3 position; ///< 配置位置。ワールド座標 [m]。
+    size_t sourceIndex; ///< パレット内の元の項目の番号。
+    renderer::InstancePlacement placement; ///< 配置内容。
+    math::Matrix4 world = math::Matrix4::Identity(); ///< 配置のワールド行列。
+    std::string definition; ///< 配置するアセットの定義名。
+    bool erase = false; ///< 消去として扱うか。
 };
 
 /// @note 確定処理と同じ配置案を読み取り、アセットや履歴を作らずに表示用の候補を返す。
@@ -105,5 +108,7 @@ struct TerrainPaintPreviewPoint {
     const std::function<bool(const math::Vector3&)>& accepts = {}, TerrainPaintDiagnostics* diagnostics = nullptr,
     const std::function<TerrainPaintReason(const math::Vector3&)>& classify = {}, const TerrainMapRaster* densityMap = nullptr);
 
+/// @brief 地形への散布・配置の Op を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterTerrainScatterOperators(OperatorRegistry& registry);
 } // namespace fbzz::editor

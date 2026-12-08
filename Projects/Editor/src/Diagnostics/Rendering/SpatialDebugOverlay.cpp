@@ -1,5 +1,5 @@
 /// @file    SpatialDebugOverlay.cpp
-/// @brief   Owner-independent snapshot validation and Scene View spatial draw command construction.
+/// @brief   所有者に依存しないスナップショットの検証と、Scene View の空間描画コマンドの構築。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include <Editor/Diagnostics/Rendering/SpatialDebugOverlay.hpp>
@@ -35,13 +35,13 @@ bool Bounds(const math::Vector3& low, const math::Vector3& high,
     return math::IsFinite(center) && math::IsFinite(halfExtents);
 }
 
-/// @note This bounded sink is shared by every enabled content of one target.
+/// @note この上限つきの出力先は、1 つの対象の有効なコンテンツすべてで共有する。
 struct CommandSink {
-    std::vector<scene::ScriptDebugDrawCommand>& commands;
-    const SpatialDebugTargetSettings& settings;
-    std::size_t start = commands.size();
-    std::size_t invalidBounds = 0;
-    bool budgetLimited = false;
+    std::vector<scene::ScriptDebugDrawCommand>& commands; ///< 描画コマンドの追加先。所有しない。
+    const SpatialDebugTargetSettings& settings; ///< 対象の表示設定。所有しない。
+    std::size_t start = commands.size(); ///< この対象が追加を始めた時点の commands の件数。対象ごとの上限と出力数の計算に使う。
+    std::size_t invalidBounds = 0; ///< 範囲が不正で描かなかった数。
+    bool budgetLimited = false; ///< 上限に達してコマンドを省いたか。
 
     bool Push(scene::ScriptDebugDrawCommand command)
     {

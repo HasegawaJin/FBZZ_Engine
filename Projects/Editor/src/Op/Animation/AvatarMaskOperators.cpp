@@ -4,7 +4,7 @@
 /// @date    2026-12-08
 /// @note レイヤーに maskPath を割り当てられても、マスク自体を作れなければ MCP から上半身 / 下半身の出し分けを完結できない。アセット単位でファイルへ直接書く。
 /// @note シーン状態ではないため UndoStack (シーン編集用) には載せない。他のアセット生成 (Controller / VFX) と同じ扱い。
-/// @note 引数はすべて required = false で宣言し、必須かどうかは exec が従来の符号で返す。
+/// @note 引数はすべて required = false で宣言し、必須かどうかは exec が固定の符号で返す。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 

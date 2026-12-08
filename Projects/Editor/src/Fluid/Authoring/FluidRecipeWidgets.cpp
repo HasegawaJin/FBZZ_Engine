@@ -104,13 +104,13 @@ constexpr int kMaskPreviewCells = 16;
 static_assert(fluid::kFluidSourceMaskSize % kMaskPreviewCells == 0);
 
 struct SourceMaskPreview {
-    std::string path;
-    std::filesystem::file_time_type stamp{};
-    std::chrono::steady_clock::time_point checkedAt{};
-    bool checked = false;
-    bool loaded = false;
-    std::string error;
-    std::array<float, static_cast<std::size_t>(kMaskPreviewCells) * kMaskPreviewCells> cells{};
+    std::string path; ///< マスク画像のパス。
+    std::filesystem::file_time_type stamp{}; ///< 最後に読み込んだときのファイルの更新時刻。
+    std::chrono::steady_clock::time_point checkedAt{}; ///< 最後に確認した時刻。
+    bool checked = false; ///< 確認を済ませたか。
+    bool loaded = false; ///< 読み込めたか。
+    std::string error; ///< 読み込みに失敗したときのメッセージ。
+    std::array<float, static_cast<std::size_t>(kMaskPreviewCells) * kMaskPreviewCells> cells{}; ///< 縮小したマスクのセルごとの値。
 };
 
 /// @brief 発生源の上限ぶんあれば足りる。溢れたら古いものから捨てる。

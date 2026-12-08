@@ -331,6 +331,9 @@ scene::GameObject* MakeTubeLight(EditorContext& ctx)
     return MakeLight(ctx, "Tube Light", scene::LightComponent::Type::Tube);
 }
 
+/// @brief Camera (AudioListener 付き) のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note AudioListener も付ける。Listener が無いシーンでは 3D 音の減衰が黙って効かない。
 scene::GameObject* MakeCamera(EditorContext& ctx)
 {
@@ -345,6 +348,9 @@ scene::GameObject* MakeCamera(EditorContext& ctx)
     return &go;
 }
 
+/// @brief Virtual Camera のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note VirtualCamera は同じ GameObject の CameraComponent を main に切り替える (GameplayComponentSystems)。
 scene::GameObject* MakeVirtualCamera(EditorContext& ctx)
 {
@@ -384,6 +390,9 @@ scene::GameObject* MakeSprite(EditorContext& ctx)
     return &go;
 }
 
+/// @brief Line Renderer のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note points が空だと何も描かれず、置いた直後に壊れて見えるので 2 点入れる。
 scene::GameObject* MakeLineRenderer(EditorContext& ctx)
 {
@@ -489,6 +498,9 @@ scene::GameObject* MakeVolumetricCloud(EditorContext& ctx)
     return &go;
 }
 
+/// @brief Post Process Volume のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 未割り当てのボリュームは何も適用しないので、同梱の既定プロファイルを最初から挿す。 パスが無いプロジェクトでは解決に失敗し、Inspector が警告を出す。
 scene::GameObject* MakePostProcessVolume(EditorContext& ctx)
 {
@@ -668,6 +680,9 @@ scene::GameObject* MakeWater(EditorContext& ctx)
 
 /// @name Navigation / AI
 
+/// @brief NavMesh Surface のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note needsBake は立てない。AddComponent 直後の自動ベイクでエディタが固まるのを防ぐ既定 (false) に従う。
 scene::GameObject* MakeNavMeshSurface(EditorContext& ctx)
 {
@@ -715,6 +730,9 @@ scene::GameObject* MakeOffMeshLink(EditorContext& ctx)
     return &go;
 }
 
+/// @brief AI Agent (複数のコンポーネントを 1 セットにしたもの) のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 4 つを 1 セットで置く。Sensor だけ忘れると BT の条件が永久に偽になり、最も追いにくい。
 scene::GameObject* MakeAIAgent(EditorContext& ctx)
 {
@@ -826,6 +844,9 @@ scene::GameObject* MakeVFXGroup(EditorContext& ctx)
     return ctx.activeScene->TryCreateGameObject("Layer");
 }
 
+/// @brief VFX の Particle のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 常設の fx.particle と違い、1 発鳴らして自分で畳む前提 (loop なし・有限の duration)。
 scene::GameObject* MakeVFXParticle(EditorContext& ctx)
 {
@@ -842,6 +863,9 @@ scene::GameObject* MakeVFXParticle(EditorContext& ctx)
     return &go;
 }
 
+/// @brief VFX の Light Flash のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 影は切る。点光源の影は 6 面描くので、一瞬光らせるだけで目に見えて重くなる。
 scene::GameObject* MakeVFXLightFlash(EditorContext& ctx)
 {
@@ -905,6 +929,9 @@ scene::GameObject* MakeVFXFlowField(EditorContext& ctx)
     return &go;
 }
 
+/// @brief VFX の Screen Effect のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 明るさだけでは «押し出された» にならないので radialBlur を少し足す。
 scene::GameObject* MakeVFXScreenEffect(EditorContext& ctx)
 {
@@ -925,6 +952,9 @@ scene::GameObject* MakeVFXScreenEffect(EditorContext& ctx)
     return &go;
 }
 
+/// @brief VFX の Camera Shake のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 揺れだけでは «揺れた» で終わるので、発生源から押しのける kick を少し入れる。
 scene::GameObject* MakeVFXCameraShake(EditorContext& ctx)
 {
@@ -975,6 +1005,9 @@ scene::GameObject* MakeVFXAudio(EditorContext& ctx)
     return &go;
 }
 
+/// @brief VFX の Beam のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 見た目は Trail が持ち、経路だけ VFXBeam が毎フレーム書く。 先細ると «飛んだ跡» に見えるので幅は一定、流れる向きで引かれる方向を出す。
 scene::GameObject* MakeVFXBeam(EditorContext& ctx)
 {
@@ -1049,8 +1082,12 @@ scene::GameObject* MakeVFXDecal(EditorContext& ctx)
     return &go;
 }
 
+/// @brief Decal を 1 つ作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @param[in] name GameObject の名前。
 /// @param[in] sizeXZ 投影面の一辺 [m]。
 /// @param[in] depth 投影の深さ [m]。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 scene::GameObject* MakeDecal(EditorContext& ctx, const char* name, float sizeXZ, float depth)
 {
     auto* created = ctx.activeScene->TryCreateGameObject(name);
@@ -1078,6 +1115,9 @@ scene::GameObject* MakeDecalLarge(EditorContext& ctx)
 
 /// @name Physics
 
+/// @brief 物理で動く Rigid Body 付きの立方体のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note y=3 はルートに置いたときだけ効く (子に置くと親の原点へ置き直される)。
 scene::GameObject* MakeRigidBodyCube(EditorContext& ctx)
 {
@@ -1141,6 +1181,9 @@ scene::GameObject* MakeCapsuleTrigger(EditorContext& ctx)
     return &go;
 }
 
+/// @brief Mesh Collider 付きのオブジェクトのプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note meshPath は空のままにする。ColliderSync は同じ GameObject の MeshRenderer を先に見る。
 scene::GameObject* MakeMeshColliderObject(EditorContext& ctx)
 {
@@ -1166,6 +1209,9 @@ scene::GameObject* MakeConvexHullObject(EditorContext& ctx)
     return &go;
 }
 
+/// @brief Rope Joint のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 相手は connectToParent で祖先の剛体を探す。ルートに置いただけでは繋がらない。
 scene::GameObject* MakeRopeJoint(EditorContext& ctx)
 {
@@ -1306,6 +1352,9 @@ scene::GameObject* MakeTransformConstraint(EditorContext& ctx)
 
 /// @name Spline
 
+/// @brief Spline のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note 点が無いと Scene View に編集の起点が出ないので、直線 3 点を入れる。
 scene::GameObject* MakeSpline(EditorContext& ctx)
 {
@@ -1338,6 +1387,9 @@ scene::GameObject* MakeSplineFollower(EditorContext& ctx)
 
 /// @name UI
 
+/// @brief UI Canvas のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note UIViewport の編集対象 Canvas をこれに確定させる。
 scene::GameObject* MakeUICanvas(EditorContext& ctx)
 {
@@ -1351,8 +1403,13 @@ scene::GameObject* MakeUICanvas(EditorContext& ctx)
     return &go;
 }
 
+/// @brief UI の Image 付きオブジェクトを 1 つ作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @param[in] name GameObject の名前。
+/// @param[in] color Image の色 (RGBA)。
 /// @param[in] w 幅 (Canvas 単位)。UI 要素の大きさは transform.scale.xy が正本 (UIRect.hpp)。
 /// @param[in] h 高さ (Canvas 単位)。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 scene::GameObject* MakeUIImageObject(EditorContext& ctx, const char* name,
                                      const math::Vector4& color, float w, float h)
 {
@@ -1422,6 +1479,9 @@ scene::GameObject* MakeUIButton(EditorContext& ctx)
     return ctx.activeScene->GetGameObject(buttonId);
 }
 
+/// @brief UI Slider のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note UISystem はドラッグ中に同じ GameObject の UIImage.fillAmount を値で書き換える。
 scene::GameObject* MakeUISlider(EditorContext& ctx)
 {
@@ -1505,6 +1565,9 @@ scene::GameObject* MakeUIMask(EditorContext& ctx)
     return go;
 }
 
+/// @brief UI Input Field のプリセットを作る。
+/// @param[in,out] ctx 作成先のシーンを持つ Editor の共有コンテキスト。
+/// @return 作った GameObject。作成に失敗したら nullptr。
 /// @note UISystem は入力内容 (空なら placeholder) を同じ GameObject の UIText へ書く。
 scene::GameObject* MakeUIInputField(EditorContext& ctx)
 {

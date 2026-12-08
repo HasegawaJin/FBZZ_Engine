@@ -16,7 +16,7 @@ namespace {
 
 /// @note 深さ 1 段ぶんの横間隔。ノード幅より僅かに広いだけだとリンクが隣のノードへ
 /// @note 潜り込み、どの枝がどこへ伸びているのか読めなくなるため 100px 強の余白を持たせる。
-/// @note 移行前は BehaviorTreePanel 側の定数と AI 側の直書き 300.0f に分かれていた。
+/// @note BehaviorTreePanel と AI 側で同じ値を共有するための定数。
 constexpr float kNodeMinWidth  = 196.0f;
 constexpr float kNodeColumnStep = kNodeMinWidth + 104.0f;   ///< 300: テンプレートの手置き座標と一致
 /// @note ノード高さ (タイトル + 本文 4 行 + ピン 2 行) が収まる縦間隔。

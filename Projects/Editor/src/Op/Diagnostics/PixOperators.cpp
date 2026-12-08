@@ -1,5 +1,5 @@
 /// @file    PixOperators.cpp
-/// @brief   PIX UI opening and honest capture-readiness queries in the shared registry.
+/// @brief   共有レジストリにある、PIX UI を開く操作と、キャプチャ可否の正直な問い合わせ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include "Diagnostics/PixLauncher.hpp"
@@ -16,11 +16,11 @@ namespace fbzz::editor {
 namespace {
 
 struct PixOperatorState {
-    core::PixCaptureStatus capture;
-    std::filesystem::path directory;
-    std::filesystem::path executable;
-    std::string installationReason;
-    bool installed = false;
+    core::PixCaptureStatus capture; ///< PIX による採取の状態。
+    std::filesystem::path directory; ///< PIX のインストール先ディレクトリ。
+    std::filesystem::path executable; ///< PIX の実行ファイルのパス。
+    std::string installationReason; ///< PIX を使えないときの理由。
+    bool installed = false; ///< PIX が見つかったか。
 };
 
 PixOperatorState ReadPixOperatorState()

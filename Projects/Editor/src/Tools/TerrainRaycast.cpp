@@ -152,7 +152,7 @@ bool RaycastTerrainHeightfield(
             const double h01 = height(i + terrain.columns), h11 = height(i + terrain.columns + 1);
             const double u0 = originX - x, v0 = originZ - z;
             double nearest = INFINITE_DISTANCE;
-            // Use cell-local coordinates so small cells do not shrink the front-face test determinant.
+            // セルのローカル座標を使う。小さいセルで、表面判定の行列式が縮まないようにする。
             const auto test = [&](double u, double v, double du, double dv, double h, double dhdu, double dhdv) {
                 const double approach = rayDir.y - dhdu * du - dhdv * dv;
                 if (!(approach < 0.0)) {

@@ -33,27 +33,35 @@ void ApplyTerrainAuthoringSnapshot(scene::TerrainComponent& terrain, const scene
 /// @note 保存時に割り当てる terrainAssetPath と描画・物理の実行時状態を除き、編集内容の競合を判定する。
 bool TerrainAuthoringValuesEqual(const scene::TerrainComponent& first, const scene::TerrainComponent& second);
 
-/// @note Grid arrays are validated separately by brush history, which shares their unchanged blocks.
+/// @brief 高さ・スプラット・穴の配列を除く地形の設定値が等しいか比べる。
+/// @param[in] first 比べる地形。
+/// @param[in] second 比べる地形。
+/// @return 設定値が等しければ true。
+/// @note 格子の配列は、変更の無いブロックを共有するブラシ履歴が別に検証する。
 bool TerrainAuthoringMetadataEqual(const scene::TerrainComponent& first, const scene::TerrainComponent& second);
+/// @brief 2 つの高さ配列が等しいか比べる。
+/// @param[in] first 比べる配列。
+/// @param[in] second 比べる配列。
+/// @return 要素数が同じで全要素が等しければ true。符号違いのゼロは等しく、NaN を含めば等しくない。
 bool TerrainAuthoringHeightsEqual(std::span<const float> first, std::span<const float> second);
 
 enum class TerrainHeightStampBlend { ADD, REPLACE, MAXIMUM, MINIMUM };
 
 struct TerrainHeightStampSettings {
-    math::Vector3 centerLocal;
-    float width = 20.0f;
-    float depth = 20.0f;
-    float rotationDegrees = 0.0f;
-    float heightScale = 10.0f;
-    float heightOffset = 0.0f;
-    float strength = 1.0f;
-    float edgeFade = 0.1f;
-    TerrainHeightStampBlend blend = TerrainHeightStampBlend::ADD;
+    math::Vector3 centerLocal; ///< 貼り付け矩形の中心。地形ローカル座標 [m]。
+    float width = 20.0f; ///< 矩形の X 方向の幅 [m]。
+    float depth = 20.0f; ///< 矩形の Z 方向の奥行き [m]。
+    float rotationDegrees = 0.0f; ///< +Y 軸まわりの回転 [度]。
+    float heightScale = 10.0f; ///< 画像の正規化高さに掛ける高さ倍率 [m]。
+    float heightOffset = 0.0f; ///< 目標高さへ足す高さオフセット [m]。
+    float strength = 1.0f; ///< 既存高さと目標高さの合成強さ [0,1]。
+    float edgeFade = 0.1f; ///< 矩形の縁でなだらかに弱める幅の比率 [0,0.5]。
+    TerrainHeightStampBlend blend = TerrainHeightStampBlend::ADD; ///< 既存高さとの合成方法。
 };
 
 struct TerrainHeightEdit {
-    scene::TerrainHeightRegion region;
-    std::vector<scene::TerrainHeightOverride> vertices;
+    scene::TerrainHeightRegion region; ///< 変更した頂点を含む格子範囲。
+    std::vector<scene::TerrainHeightOverride> vertices; ///< 変更後の頂点高さ。行優先順。
 };
 
 /// @return 地形寸法・設定が不正なら false。画像の読み込み前と範囲プレビューでも共用する。
@@ -69,13 +77,13 @@ bool PlanTerrainHeightStamp(const scene::TerrainComponent& terrain, const scene:
     const TerrainHeightStampSettings& settings, TerrainHeightEdit& out);
 
 struct TerrainBiomeSettings {
-    int grassLayer = 0;
-    int rockLayer = 1;
-    int snowLayer = 2;
-    float snowHeight = 420.0f;
-    float snowFade = 60.0f;
-    float rockSlope = 38.0f;
-    float slopeFade = 10.0f;
+    int grassLayer = 0; ///< 草に割り当てるスプラット層の番号。
+    int rockLayer = 1; ///< 岩に割り当てるスプラット層の番号。
+    int snowLayer = 2; ///< 雪に割り当てるスプラット層の番号。
+    float snowHeight = 420.0f; ///< 雪が積もり始める標高 (ワールド Y) [m]。
+    float snowFade = 60.0f; ///< 雪の境界をぼかす標高幅 [m]。
+    float rockSlope = 38.0f; ///< 岩が露出し始める傾斜角 (ワールド上方向から) [度]。
+    float slopeFade = 10.0f; ///< 岩の境界をぼかす傾斜角の幅 [度]。
 };
 
 /// @return 無効な寸法・非有限値・重複層・非可逆変換では false、地形は未変更。
@@ -86,99 +94,125 @@ bool BakeTerrainBiome(scene::TerrainComponent& terrain, const scene::Transform& 
     const TerrainBiomeSettings& settings);
 
 struct TerrainRidgeSettings {
-    math::Vector3 start;
-    math::Vector3 end;
-    float height = 45.0f;
-    float leftWidth = 75.0f;
-    float rightWidth = 45.0f;
-    float bend = 0.0f;
-    float peakAlong = 0.55f;
+    math::Vector3 start; ///< 稜線の始点 (ワールド座標) [m]。
+    math::Vector3 end; ///< 稜線の終点 (ワールド座標) [m]。
+    float height = 45.0f; ///< 稜線の最大隆起高さ [m]。
+    float leftWidth = 75.0f; ///< 稜線の進行方向に向かって左側の裾幅 [m]。
+    float rightWidth = 45.0f; ///< 稜線の進行方向に向かって右側の裾幅 [m]。
+    float bend = 0.0f; ///< 稜線を横へ湾曲させる量 [m]。0 で直線。
+    float peakAlong = 0.55f; ///< 始点から終点までの割合で表した頂上の位置。有効範囲は [0.1,0.9]。
 };
 
-/// @return False on invalid shape or budget overflow. The heightfield remains unchanged on failure.
-/// @note The ridge uses world XZ and signed world metres. Tile borders are preserved.
+/// @brief 稜線の山を地形の高さへ直接彫る。
+/// @param[in,out] terrain 彫る対象の地形。失敗したときは高さを変えない。
+/// @param[in] pose 地形のワールド姿勢。
+/// @param[in] settings 稜線の形状設定。
+/// @return 形状が不正、または予算を超えたときは false。
+/// @note 稜線はワールド XZ と符号付きのワールド [m] で扱う。タイルの縁は保つ。
 bool SculptTerrainRidge(scene::TerrainComponent& terrain, const scene::Transform& pose, const TerrainRidgeSettings& settings);
 
-/// @return False leaves out unchanged. The plan uses normalized heights and preserves the tile border.
+/// @brief 稜線の山を彫ったときの高さの変更を、地形へ適用せずに計画する。
+/// @param[in] terrain 計画の基になる地形。
+/// @param[in] pose 地形のワールド姿勢。
+/// @param[in] settings 稜線の形状設定。
+/// @param[out] out 高さの変更計画。失敗したときは変えない。
+/// @return 計画できたら true。
+/// @note 計画は正規化した高さで持ち、タイルの縁は保つ。
 bool PlanTerrainRidge(const scene::TerrainComponent& terrain, const scene::Transform& pose,
     const TerrainRidgeSettings& settings, TerrainHeightEdit& out);
 
 struct TerrainMassifSettings {
-    TerrainRidgeSettings spine;
-    int branchesPerSide = 3;
-    std::uint32_t seed = 1;
-    float erosion = 0.35f;
+    TerrainRidgeSettings spine; ///< 山塊の主稜線。
+    int branchesPerSide = 3; ///< 主稜線の片側に伸ばす支稜の本数。2 から 4。
+    std::uint32_t seed = 1; ///< 支稜の揺らぎを決める乱数シード。
+    float erosion = 0.35f; ///< 侵食ブラシの強さ [0,1]。0 で侵食しない。
 };
 
-/// @return False on invalid shape or budget overflow. The input heightfield remains unchanged on failure.
+/// @brief 主稜線と支稜からなる山塊を地形の高さへ彫る。
+/// @param[in,out] terrain 彫る対象の地形。失敗したときは高さを変えない。
+/// @param[in] pose 地形のワールド姿勢。
+/// @param[in] settings 山塊の形状設定。
+/// @return 形状が不正、または予算を超えたときは false。
 bool SculptTerrainMassif(scene::TerrainComponent& terrain, const scene::Transform& pose, const TerrainMassifSettings& settings);
 
 struct TerrainRiverCarveSection {
-    math::Vector2 center;
-    float waterHeight = 0.0f;
-    float halfWidth = 0.0f;
-    float depth = 0.0f;
-    bool beginsReach = false;
-    bool openStart = false;
-    bool openEnd = false;
-    float groundHeight = 0.0f;
-    std::optional<float> sourceLakeHeight;
+    math::Vector2 center; ///< 断面の中心。ワールド XZ [m]。
+    float waterHeight = 0.0f; ///< その断面での水面高さ (ワールド Y) [m]。
+    float halfWidth = 0.0f; ///< 川幅の半分 [m]。
+    float depth = 0.0f; ///< 川床を水面から掘り下げる深さ [m]。
+    bool beginsReach = false; ///< この断面から新しい流れ区間が始まるか。
+    bool openStart = false; ///< 区間の始端が他の流れと合流して開いているか。
+    bool openEnd = false; ///< 区間の終端が開いているか。
+    float groundHeight = 0.0f; ///< 断面位置の元の地面高さ (ワールド Y) [m]。
+    std::optional<float> sourceLakeHeight; ///< 湖から流れ出す断面なら、その湖の水面高さ [m]。
 };
 
 struct TerrainRiverCarveSettings {
-    float bankWidth = 8.0f;
-    float bankRise = 1.5f;
-    float endFade = 8.0f;
-    float maxCut = 12.0f;
-    int bankLayer = -1;
-    int protectedLayer = -1;
-    int gentleBankLayer = -1;
-    float gentleGrade = 0.08f;
-    float depositHeight = 0.0f;
+    float bankWidth = 8.0f; ///< 川岸として整形する水際からの幅 [m]。
+    float bankRise = 1.5f; ///< 水面から岸の外縁までの盛り上がり [m]。
+    float endFade = 8.0f; ///< 区間端で掘削を弱める距離 [m]。
+    float maxCut = 12.0f; ///< 1 頂点あたりの最大掘削量 [m]。
+    int bankLayer = -1; ///< 川岸に塗るスプラット層。-1 で塗らない。
+    int protectedLayer = -1; ///< 上書きしないスプラット層。-1 で保護なし。
+    int gentleBankLayer = -1; ///< 緩斜面の川岸に塗るスプラット層。-1 で bankLayer を使う。
+    float gentleGrade = 0.08f; ///< 緩斜面とみなす水面勾配の上限 (落差 / 区間長)。
+    float depositHeight = 0.0f; ///< 緩斜面の岸に堆積させる高さ [m]。0 で堆積しない。
 };
 
 struct TerrainRiverCarvePlan {
     using Vertex = scene::TerrainHeightOverride;
     struct Material {
-        std::size_t offset;
-        std::array<std::uint8_t, scene::TERRAIN_SPLAT_SLOTS> indices;
-        std::array<std::uint8_t, scene::TERRAIN_SPLAT_SLOTS> weights;
+        std::size_t offset; ///< スプラット頂点の配列内の位置。
+        std::array<std::uint8_t, scene::TERRAIN_SPLAT_SLOTS> indices; ///< スロットごとのスプラット層番号。
+        std::array<std::uint8_t, scene::TERRAIN_SPLAT_SLOTS> weights; ///< スロットごとのスプラット重み。
     };
-    std::vector<Vertex> vertices;
-    std::vector<Material> materials;
-    std::vector<std::size_t> protectedIndices;
-    std::size_t protectedVertices = 0;
-    float deepestCut = 0.0f;
-    float highestDeposit = 0.0f;
-    float analysisSpacing = 0.0f;
+    std::vector<Vertex> vertices; ///< 高さを変更する頂点。
+    std::vector<Material> materials; ///< スプラットを変更する頂点。
+    std::vector<std::size_t> protectedIndices; ///< 保護された頂点の位置。
+    std::size_t protectedVertices = 0; ///< 保護により変更を見送った頂点数。
+    float deepestCut = 0.0f; ///< 最も深い掘削量 [m]。
+    float highestDeposit = 0.0f; ///< 最も高い堆積量 [m]。
+    float analysisSpacing = 0.0f; ///< 解析格子の間隔 [m]。
 };
 
-/// @note The section positions and settings are world metres. Proposed heights are absolute normalized terrain samples.
-/// @return False for invalid or over-budget geometry. Terrain and output remain unchanged on failure.
+/// @brief 川の断面列に沿った川床と川岸の掘削を、地形へ適用せずに計画する。
+/// @param[in] terrain 計画の基になる地形。
+/// @param[in] pose 地形のワールド姿勢。
+/// @param[in] sections 川の断面列。
+/// @param[in] settings 川岸と掘削量の設定。
+/// @param[out] out 掘削計画。失敗したときは変えない。
+/// @param[in] includeBoundary タイルの境界の頂点も計画に含めるか。
+/// @return 計画できたら true。形状が不正、または予算を超えたときは false。
+/// @note 断面の位置と設定はワールド [m]。計画する高さは正規化した地形標本の絶対値。
 bool PlanTerrainRiverCarve(const scene::TerrainComponent& terrain, const scene::Transform& pose,
     std::span<const TerrainRiverCarveSection> sections, const TerrainRiverCarveSettings& settings, TerrainRiverCarvePlan& out,
     bool includeBoundary = false);
 
 struct TerrainShoreSettings {
-    math::Vector3 seed;
-    float width = 120.0f;
-    float depth = 120.0f;
-    float spacing = 2.0f;
-    float tolerance = 0.5f;
+    math::Vector3 seed; ///< 海岸線を追跡する起点。水面高さは seed.y。ワールド座標 [m]。
+    float width = 120.0f; ///< 探索範囲の X 方向の幅 [m]。
+    float depth = 120.0f; ///< 探索範囲の Z 方向の奥行き [m]。
+    float spacing = 2.0f; ///< 探索格子の間隔 [m]。
+    float tolerance = 0.5f; ///< 輪郭を単純化するときの許容誤差 [m]。
 };
 
 struct TerrainShoreOutline {
-    std::vector<math::Vector3> outer;
-    std::vector<std::vector<math::Vector3>> islands;
+    std::vector<math::Vector3> outer; ///< 外周の輪郭。ワールド座標の閉曲線。
+    std::vector<std::vector<math::Vector3>> islands; ///< 外周の内側にある島の輪郭。
 };
 
 struct TerrainAnalysisSurface {
-    const scene::TerrainComponent* terrain;
-    const scene::Transform* pose;
+    const scene::TerrainComponent* terrain; ///< 解析対象の地形。所有しない。
+    const scene::Transform* pose; ///< 地形のワールド姿勢。所有しない。
 };
 
-/// @return Resolves an explicit unique GUID array, or the single target when the array is omitted.
-/// @note Flush world transforms before sampling the returned surfaces.
+/// @brief 解析に使う地形の組を解決する。
+/// @param[in,out] world GUID の引き当てに使うシーン。
+/// @param[in] single tiles を省略したときの単一の対象。
+/// @param[in] tiles 対象の GUID の配列。重複しない明示の配列。省略可。
+/// @param[out] out 解析対象の地形と姿勢の組。
+/// @return 解決できたら true。
+/// @note 配列があればその GUID の地形 (1 から 16 枚、重複不可) を、無ければ単一の対象を返す。有効でない地形や姿勢が不正な地形は失敗にする。返した地形を標本化する前に、ワールド変換を更新しておくこと。
 bool ResolveTerrainAnalysisSurfaces(scene::Scene& world, const scene::GameObject* single, const OpData* tiles,
     std::vector<TerrainAnalysisSurface>& out);
 
@@ -187,55 +221,65 @@ inline constexpr std::array TERRAIN_MAP_NAMES{"Height", "Slope", "Cavity", "Flow
 inline constexpr int TERRAIN_MAP_PREVIEW_SIZE = 48;
 
 struct TerrainFlowRegion {
-    math::Vector3 center;
-    float size = 0.0f;
+    math::Vector3 center; ///< 流量を解析する範囲の中心 (ワールド座標) [m]。
+    float size = 0.0f; ///< 解析範囲の一辺の長さ [m]。
 };
 
 struct TerrainHabitatBand {
-    float minimum = 0.0f;
-    float maximum = 0.0f;
-    float fade = 8.0f;
+    float minimum = 0.0f; ///< 帯の下限値。
+    float maximum = 0.0f; ///< 帯の上限値。
+    float fade = 8.0f; ///< 帯の縁をぼかす幅。
 };
 
 struct TerrainHabitatSettings {
-    float patchScale = 0.0f;
-    float patchMin = 0.0f;
-    float patchMax = 1.0f;
-    int seed = 1;
-    bool avoidWater = false;
-    int pathLayer = -1;
-    TerrainHabitatBand water;
-    TerrainHabitatBand path;
+    float patchScale = 0.0f; ///< 分布を斑点状に変える模様の大きさ [m]。0 で模様なし。
+    float patchMin = 0.0f; ///< 模様による密度の下限。
+    float patchMax = 1.0f; ///< 模様による密度の上限。
+    int seed = 1; ///< 斑点模様の乱数シード。
+    bool avoidWater = false; ///< 水域を避けるか。
+    int pathLayer = -1; ///< 道として避けるスプラット層。-1 で無効。
+    TerrainHabitatBand water; ///< 水域に対する分布の帯。
+    TerrainHabitatBand path; ///< 道に対する分布の帯。
 };
 
 struct TerrainMapSettings {
-    int resolution = 257;
-    float radius = 12.0f;
-    float flowFullArea = 250000.0f;
-    float density = 1.0f;
-    std::array<float, 5> preferences{0.0f, -1.0f, 0.2f, -0.3f, -0.5f};
-    TerrainFlowRegion flowRegion;
+    int resolution = 257; ///< 出力ラスターの一辺の画素数。
+    float radius = 12.0f; ///< 傾斜・空洞度・粗さを求めるときの高さ標本の半径 [m]。
+    float flowFullArea = 250000.0f; ///< 流量が最大値になる集水面積 [平方 m]。
+    float density = 1.0f; ///< 密度チャンネルの全体倍率。
+    std::array<float, 5> preferences{0.0f, -1.0f, 0.2f, -0.3f, -0.5f}; ///< 高さ・傾斜・空洞度・流量・粗さの各チャンネルの好み。正で高い値を好み、負で低い値を好む。
+    TerrainFlowRegion flowRegion; ///< 流量を解析する範囲。
 };
 
 struct TerrainMapRaster {
-    int width = 0;
-    int height = 0;
-    std::vector<float> pixels;
+    int width = 0; ///< ラスターの横方向の画素数。
+    int height = 0; ///< ラスターの縦方向の画素数。
+    std::vector<float> pixels; ///< 画素値。行優先順。
 
-    /// @pre The raster has at least two samples on each axis and u/v are in [0,1].
+    /// @brief 正規化座標でラスターを双線形補間して読む。
+    /// @param[in] u 横方向の正規化座標。
+    /// @param[in] v 縦方向の正規化座標。
+    /// @return 補間した値。
+    /// @pre ラスターが各軸 2 標本以上あり、u / v が [0,1] であること。
     float Sample(float u, float v) const;
 };
 
-/// @note The first surface is the output tile. All surfaces share a world XZ drainage domain.
-/// @return False on invalid input. The raster remains unchanged.
+/// @brief 地形の解析マップを 1 チャンネル分ラスターへ作る。
+/// @param[in] surfaces 解析対象の地形の組。
+/// @param[in] settings マップの解像度や好みの設定。
+/// @param[in] channel 作るチャンネル。
+/// @param[out] out 出力ラスター。失敗したときは変えない。
+/// @param[in] habitat 生息域の重みをワールド座標から返す関数。省略可。
+/// @return 作れたら true。入力が不正なら false。
+/// @note 先頭の地形が出力タイル。全地形でワールド XZ の排水領域を共有する。
 /// @see Docs/design/terrain-authoring.md
 bool BuildTerrainMap(std::span<const TerrainAnalysisSurface> surfaces, const TerrainMapSettings& settings,
     TerrainMapChannel channel, TerrainMapRaster& out, const std::function<float(const math::Vector3&)>& habitat = {});
 
 struct TerrainMaterialRule {
-    int layer = -1;
-    float weight = 1.0f;
-    std::array<float, 5> preferences{};
+    int layer = -1; ///< 塗るスプラット層の番号。
+    float weight = 1.0f; ///< 規則の重み。適合度に掛ける。
+    std::array<float, 5> preferences{}; ///< 各チャンネルの好み。0 のチャンネルは評価しない。
 };
 
 inline constexpr std::array TERRAIN_MATERIAL_ROLES{"Ridge Rock", "Slope Soil", "Valley Litter", "Bank Gravel"};
@@ -247,83 +291,125 @@ inline constexpr std::array<TerrainMaterialRule, 4> TERRAIN_NATURAL_MATERIAL_RUL
 }};
 
 struct TerrainMaterialBakeSettings {
-    std::vector<TerrainMaterialRule> rules;
-    std::vector<int> protectedLayers;
-    float protectedThreshold = 0.35f;
-    float strength = 1.0f;
-    const TerrainMapRaster* protection = nullptr;
+    std::vector<TerrainMaterialRule> rules; ///< 適用する材質規則。
+    std::vector<int> protectedLayers; ///< 上書きしないスプラット層の番号。
+    float protectedThreshold = 0.35f; ///< 保護層の重みの合計がこの値以上の頂点は塗り替えない (0,1]。
+    float strength = 1.0f; ///< 塗り替えの強さ [0,1]。
+    const TerrainMapRaster* protection = nullptr; ///< 保護領域を示すマップ。省略可で所有しない。
 };
 
-/// @note The first surface must refer to terrain or its unmodified source. All rules are evaluated before modifying splats.
+/// @brief 解析マップの好みに従って、地形のスプラットへ材質を塗り込む。
+/// @param[in,out] terrain 塗る対象の地形。
+/// @param[in] surfaces 解析対象の地形の組。
+/// @param[in] maps マップの設定。
+/// @param[in] settings 材質規則と保護の設定。
+/// @return 塗れたら true。
+/// @note 先頭の地形は terrain そのもの、または変更前のその複製であること。スプラットを変える前に全規則を評価する。
 bool BakeTerrainMaterials(scene::TerrainComponent& terrain, std::span<const TerrainAnalysisSurface> surfaces,
     const TerrainMapSettings& maps, const TerrainMaterialBakeSettings& settings);
 
 struct TerrainFlowCarveSettings {
-    TerrainFlowRegion region;
-    TerrainRiverCarveSettings bed;
-    float minArea = 6000.0f;
-    float depthScale = 0.65f;
+    TerrainFlowRegion region; ///< 流路を解析する範囲。
+    TerrainRiverCarveSettings bed; ///< 川床の掘削設定。
+    float minArea = 6000.0f; ///< 流路として扱う最小集水面積 [平方 m]。
+    float depthScale = 0.65f; ///< 集水面積に応じた掘削深さの倍率。
 };
 
-/// @note Plans a branched channel network for the first surface using a shared regional/refined drainage graph.
+/// @brief 先頭の地形に対し、分岐する流路網の掘削を計画する。広域と詳細で共有する排水グラフを使う。
+/// @param[in] sources 解析対象の地形の組。
+/// @param[in] settings 解析範囲と掘削の設定。
+/// @param[out] out 掘削計画。
+/// @param[out] reaches 計画した流れ区間の数。
+/// @param[out] diagnostic 失敗の理由や警告。
+/// @return 計画できたら true。
 bool PlanTerrainFlowCarve(std::span<const TerrainAnalysisSurface> sources, const TerrainFlowCarveSettings& settings,
     TerrainRiverCarvePlan& out, int& reaches, std::string& diagnostic);
 
 struct TerrainFlowNetworkPlan {
-    std::vector<TerrainRiverCarvePlan> tiles;
-    std::vector<TerrainRiverCarveSection> sections;
-    float analysisSpacing = 0.0f;
-    int sourceOutletCount = 0;
+    std::vector<TerrainRiverCarvePlan> tiles; ///< タイルごとの掘削計画。
+    std::vector<TerrainRiverCarveSection> sections; ///< 全タイルで共有する流れの断面列。
+    float analysisSpacing = 0.0f; ///< 解析格子の間隔 [m]。
+    int sourceOutletCount = 0; ///< 解析範囲の外へ流れ出す出口の数。
 };
 
 inline constexpr float DEFAULT_WATERFALL_DROP = 3.0f;
 inline constexpr float DEFAULT_WATERFALL_GRADE = 0.85f;
 
-/// @return Lake-fed cliff lips with a wet segment on both sides in the same reach.
+/// @brief 湖から流れ出す崖の縁のうち、同じ区間の前後に水のある断面を探す。
+/// @param[in] sections 川の断面列。
+/// @param[in] minDrop 水面と地面の両方に必要な最小の落差 [m]。
+/// @param[in] minGrade 区間の水平距離あたりの最小の落差 (落差 / 距離)。
+/// @return 見つかった縁の断面番号。
 [[nodiscard]] std::vector<std::size_t> FindTerrainWaterfallLips(std::span<const TerrainRiverCarveSection> sections,
     float minDrop, float minGrade);
 
-/// @note Input surfaces are editable non-overlapping tiles. Layer indices are relative to the first tile.
-/// @note Shared heights are planned in world space before conversion back to each tile's height scale.
+/// @brief 重ならない複数タイルをまたぐ流路網の掘削を計画する。
+/// @param[in] sources 編集できる、重ならないタイルの組。
+/// @param[in] settings 解析範囲と掘削の設定。
+/// @param[out] out タイルごとの掘削計画と共有する断面列。
+/// @param[out] diagnostic 失敗の理由や警告。
+/// @param[in] sourceLakes 流れの源になる湖の水面。省略可。
+/// @return 計画できたら true。
+/// @note スプラット層の番号は先頭のタイルを基準にする。共有する高さはワールド空間で計画してから、各タイルの高さスケールへ戻す。
 bool PlanTerrainFlowNetwork(std::span<const TerrainAnalysisSurface> sources, const TerrainFlowCarveSettings& settings,
     TerrainFlowNetworkPlan& out, std::string& diagnostic, std::span<const scene::WaterSplineSnapshot> sourceLakes = {});
 
-/// @pre Mask dimensions and layer index have been validated. strength is in [0,1].
-/// @note Vertices touching holes are preserved.
+/// @brief ラスターの値を重みとして、指定したスプラット層へ塗り足す。
+/// @param[in,out] terrain 塗る対象の地形。
+/// @param[in] raster 塗る強さのマスク。
+/// @param[in] layer 塗るスプラット層の番号。
+/// @param[in] strength 塗る強さ [0,1]。
+/// @pre マスクの寸法と層の番号が検証済みで、strength が [0,1] であること。
+/// @note 穴に接する頂点は変えない。
 void BlendTerrainMap(scene::TerrainComponent& terrain, const TerrainMapRaster& raster, int layer, float strength);
 
-/// @return Closed world-space contours at seed.y. Failure leaves the output unchanged.
-/// @note Only the submerged component connected to seed is traced. Missing surfaces and spills are rejected.
+/// @brief 起点の水面高さで水没する領域の海岸線を追跡する。
+/// @param[in] surfaces 解析対象の地形の組。
+/// @param[in] settings 起点と探索範囲の設定。
+/// @param[out] out 外周と島の輪郭。失敗したときは変えない。
+/// @param[out] diagnostic 失敗の理由。
+/// @return seed.y の高さで閉じたワールド座標の輪郭を得られたら true。
+/// @note 起点とつながる水没部分だけを追跡する。地形が欠けている場合や、水が探索範囲の外へ溢れる場合は失敗にする。
 bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
     const TerrainShoreSettings& settings, TerrainShoreOutline& out, std::string& diagnostic);
 
 struct TerrainDrainageNode {
-    math::Vector3 ground;
-    /// @note Priority-Flood spill elevation is for routing, not the rendered river surface.
+    math::Vector3 ground; ///< サンプル位置の地表。ワールド座標 [m]。
+    /// @note Priority-Flood で求めた溢れ出しの標高。流路の決定に使い、描画する川の水面ではない。
     float waterHeight = 0.0f;
-    double area = 0.0;
-    int downstream = -1;
-    /// @note Ground-bounded, non-increasing downstream surface in world metres; requires channel-bed carving.
+    double area = 0.0; ///< このサンプルへ流れ込む集水面積 [平方 m]。
+    int downstream = -1; ///< 流れ下る先のノード番号。-1 で下流なし。
+    /// @note 地表を上限とし、下流へ向かって増えない川の水面高さ (ワールド [m])。川床の掘削が必要になる。
     float riverHeight = 0.0f;
 };
 
 struct TerrainDrainage {
-    std::vector<TerrainDrainageNode> nodes;
-    int seed = -1;
-    int spill = -1;
-    int outlet = -1;
-    float step = 0.0f;
+    std::vector<TerrainDrainageNode> nodes; ///< ドレナージのノード列。
+    int seed = -1; ///< 起点のノード番号。-1 で未設定。
+    int spill = -1; ///< 溢れ出し地点のノード番号。-1 で未設定。
+    int outlet = -1; ///< 探索範囲の外へ出る出口のノード番号。-1 で未設定。
+    float step = 0.0f; ///< 解析格子の間隔 [m]。
 };
 
-/// @note A small constant lift keeps the authored stream visible over an uncut bed without changing its grade.
+/// @brief 川の水面を地表より浮かせる量 [m]。掘っていない川床の上でも、勾配を変えずに作った流れが見えるようにする。
 inline constexpr float DRAINAGE_RIVER_SURFACE_CLEARANCE = 0.05f;
 
-/// @return The bounded drainage graph, with area zero at samples that cannot reach the search edge.
+/// @brief 探索範囲に区切った排水グラフを作る。
+/// @param[in] surfaces 解析対象の地形の組。
+/// @param[in] settings 起点と探索範囲の設定。
+/// @param[out] out 排水グラフ。
+/// @param[out] diagnostic 失敗の理由。
+/// @param[in] minRiverArea 川として扱う最小の集水面積 [平方 m]。
+/// @return 作れたら true。
+/// @note 探索範囲の縁へ到達できない標本の集水面積は 0 になる。
 /// @see https://doi.org/10.1016/j.cageo.2013.04.024 Barnes et al., Priority-Flood.
 bool BuildTerrainDrainage(std::span<const TerrainAnalysisSurface> surfaces,
     const TerrainShoreSettings& settings, TerrainDrainage& out, std::string& diagnostic, double minRiverArea = 0.0);
 
-/// @return River width and bed depth in world metres derived from contributing area, independently of spill fill.
+/// @brief 集水面積から川幅と川床の深さを求める。溢れ出しの埋め立てとは独立に決まる。
+/// @param[in] node 排水グラフのノード。
+/// @param[in] step 解析格子の間隔 [m]。
+/// @return 川幅と川床の深さ (ワールド [m])。
 math::Vector2 DrainageRiverSize(const TerrainDrainageNode& node, float step);
 
 } // namespace fbzz::editor

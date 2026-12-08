@@ -67,8 +67,8 @@ public:
         return m_at == m_input.size();
     }
 private:
-    std::string_view m_input;
-    std::size_t m_at = 0;
+    std::string_view m_input; ///< 解析中の JSON 文字列。
+    std::size_t m_at = 0; ///< 現在の読み取り位置。
     void Skip() {
         while (m_at < m_input.size() && (m_input[m_at] == ' ' || m_input[m_at] == '\t' || m_input[m_at] == '\r' || m_input[m_at] == '\n')) {
             ++m_at;
@@ -354,8 +354,8 @@ private:
     }
 };
 struct StructuredReader final : scene::IReflector {
-    std::string json;
-    std::vector<scene::ScriptObjectReference> references;
+    std::string json; ///< 読み取り結果の JSON 文字列。
+    std::vector<scene::ScriptObjectReference> references; ///< 読み取り中に見つけたオブジェクト参照。
     void Field(const char*, float&) override {}
     void Field(const char*, int&) override {}
     void Field(const char*, bool&) override {}

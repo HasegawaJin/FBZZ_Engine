@@ -2,9 +2,9 @@
 /// @brief   .behaviortree の構造編集 (ノードの追加・削除・複製・親付け・順序・フィールド、Blackboard、修復、テンプレート取り込み) を行う Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの bt.node.* / bt.blackboard.* / bt.repair / bt.template.apply は、かつてハンドラーの中に編集の実体を持っていた。操作の定義を Operator に寄せ、バスは payload を写してここを呼ぶだけにする。
+/// @note AI バスの bt.node.* / bt.blackboard.* / bt.repair / bt.template.apply の編集の実体は、この Operator が持つ。バスは payload を写してここを呼ぶだけ。
 /// @note すべて適用前の command を返す (deferredApply)。保存と取り消しは .behaviortree ファイルを丸ごと書き戻す方式で、バスの transaction が複数の編集を 1 つの履歴へ束ねる。
-/// @note 引数を required にしないのは、省略したときの失敗の符号と文言が従来のバスの応答 (BT_NOT_FOUND / BT_NODE_NOT_FOUND / BAD_ARG) と同じでなければならないため。省略の判定は exec が持つ。
+/// @note 引数を required にしないのは、省略したときの失敗の符号と文言が AI バスの応答の契約 (BT_NOT_FOUND / BT_NODE_NOT_FOUND / BAD_ARG) と同じでなければならないため。省略の判定は exec が持つ。
 /// @see Docs/design/editor-operator-model.md
 #include "BehaviorTreeEditOperatorsInternal.hpp"
 

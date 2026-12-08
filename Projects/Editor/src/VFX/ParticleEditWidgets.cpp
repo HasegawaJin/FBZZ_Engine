@@ -44,7 +44,7 @@ std::string CurveAssetFileName(const char* label)
 /// 保存済みの «形» を出し入れするメニュー項目。既存の "..." ポップアップの中へ出す。
 /// @note 専用のライブラリを Assets/Curves に決め打ちする: ファイルピッカーを開かせると «良い形ができたので残す» という一瞬の操作が中断され結局誰も保存しなくなる。1 か所に集めれば «この演出で使う減衰» が一覧になり選ぶだけで揃う。
 ///
-/// @return true if the inline curve/gradient was replaced by a loaded asset
+/// @return 読み込んだアセットがインラインのカーブ / グラデーションを置き換えたら true。
 bool CurveAssetMenuItems(const char* label, renderer::ParticleCurve* curve,
                          renderer::ParticleGradient* gradient, const std::string& projectRoot)
 {

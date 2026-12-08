@@ -29,11 +29,11 @@ namespace {
 
 /// @name 頂点レイアウト (renderer と同じビット列)
 struct Vertex {
-    float position[3];
-    float normal[3];
-    float tangent[3];
-    float uv[2];
-    float color[4];
+    float position[3]; ///< 位置 [m]。
+    float normal[3]; ///< 法線。
+    float tangent[3]; ///< 接線。
+    float uv[2]; ///< UV 座標。
+    float color[4]; ///< 頂点色 RGBA。
 };
 static_assert(sizeof(Vertex) == 60, "Vertex size mismatch with renderer::Vertex");
 
@@ -52,12 +52,12 @@ void AppendLightmapUvs(const aiMesh& mesh, std::vector<std::array<float, 2>>& ou
 }
 
 struct SkinnedVertex {
-    float    position[3];
-    float    normal[3];
-    float    tangent[3];
-    float    uv[2];
-    uint32_t boneIndices[4];
-    float    boneWeights[4];
+    float    position[3]; ///< 位置 [m]。
+    float    normal[3]; ///< 法線。
+    float    tangent[3]; ///< 接線。
+    float    uv[2]; ///< UV 座標。
+    uint32_t boneIndices[4]; ///< 影響を受けるボーンの番号。
+    float    boneWeights[4]; ///< ボーンの重み。合計は 1。
 };
 static_assert(sizeof(SkinnedVertex) == 76, "SkinnedVertex size mismatch");
 
@@ -190,8 +190,8 @@ void CollectMeshNodeTransforms(const aiNode* node,
 }
 
 struct Influence {
-    std::array<uint32_t, 4> idx{};
-    std::array<float, 4>    wgt{};
+    std::array<uint32_t, 4> idx{}; ///< 影響するボーンの番号。重みの大きい順。
+    std::array<float, 4>    wgt{}; ///< 各ボーンの重み。idx と対応する。
     void Add(uint32_t bi, float w) {
         if (w <= 0.0f) {
             return;
@@ -408,9 +408,9 @@ bool WriteModelNodes(std::ofstream& out,
     }
 
     struct Entry {
-        const aiNode* node = nullptr;
-        int parentIndex = -1;
-        std::vector<int> children;
+        const aiNode* node = nullptr; ///< FBX のノード。所有しない。
+        int parentIndex = -1; ///< 親エントリの番号。ルートは -1。
+        std::vector<int> children; ///< 子エントリの番号。
     };
     std::vector<Entry> entries;
     entries.reserve(128);
@@ -572,8 +572,9 @@ bool WriteMergedMesh(
 
     const std::string tempOutputPath = outputPath + ".tmp";
     struct TempFileGuard {
-        std::string path;
-        bool committed = false;
+        std::string path; ///< 一時ファイルのパス。
+        bool committed = false; ///< 確定したか。false なら破棄時に削除する。
+        /// @brief 確定していなければ一時ファイルを削除する。
         ~TempFileGuard() {
             if (!committed && !path.empty()) {
                 util::dir_util::RemoveAll(util::path_util::FromUtf8(path));
@@ -668,8 +669,9 @@ bool ModelSubExporter::Export(FbxImportContext& ctx)
     ctx.outputModelPath = outputPath;
     const std::string tempOutputPath = outputPath + ".tmp";
     struct TempFileGuard {
-        std::string path;
-        bool committed = false;
+        std::string path; ///< 一時ファイルのパス。
+        bool committed = false; ///< 確定したか。false なら破棄時に削除する。
+        /// @brief 確定していなければ一時ファイルを削除する。
         ~TempFileGuard() {
             if (!committed && !path.empty()) {
                 util::dir_util::RemoveAll(util::path_util::FromUtf8(path));

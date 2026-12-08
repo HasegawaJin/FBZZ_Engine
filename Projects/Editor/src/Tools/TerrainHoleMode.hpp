@@ -24,9 +24,11 @@ public:
     [[nodiscard]] std::string StatusLabel() const;
 
     /// @brief パネル (Cut / Fill と穴セルの数) を描く。
+    /// @param[in,out] scene 対象のシーン。
     void DrawContent(scene::Scene& scene);
 
     /// @brief ブラシ範囲に重なる全地形へ 1 回ぶん適用する。メッシュは作り直し、コライダーは確定時に 1 回だけ作り直す。
+    /// @param[in] input ブラシの位置・半径・強さなどの入力。
     /// @return 穴が変わったか。
     bool ApplyDab(const TerrainDabInput& input);
 

@@ -42,6 +42,10 @@
 namespace fbzz::editor::widgets {
 
 namespace {
+/// @brief 文字列の先頭を省略記号に置き換え、末尾側を残して幅に収める。
+/// @param[in] value 元の文字列 (UTF-8)。
+/// @param[in] width 収める幅 [px]。省略記号の幅にも足りなければ空文字列。
+/// @return 幅に収めた文字列。
 /// @note UTF-8 の文字境界で先頭を省略し、接尾辞を残す。
 std::string ElideLeadingToWidth(std::string_view value, float width)
 {
@@ -72,18 +76,18 @@ std::string ElideLeadingToWidth(std::string_view value, float width)
 namespace {
 
 struct AssetPickerState {
-    bool                     open             = false;
-    AssetPickerHost          host             = AssetPickerHost::INSPECTOR;
-    std::string*             target           = nullptr;
-    std::string*             justPickedTarget = nullptr;
-    ImGuiID                  fieldId          = 0;
-    std::string              fieldValue;
-    bool                     fieldPicked      = false;
-    int                      fieldSeenFrame   = -1;
-    std::string              projectRoot;
-    std::vector<std::string> filterExts;
-    char                     search[256]      = {};
-    std::vector<std::string> files;
+    bool                     open             = false; ///< ピッカーのモーダルが開いているか。
+    AssetPickerHost          host             = AssetPickerHost::INSPECTOR; ///< ピッカーを開いた画面の種類。
+    std::string*             target           = nullptr; ///< 選択結果を書き込む文字列。所有しない。
+    std::string*             justPickedTarget = nullptr; ///< 直前のフレームで選ばれた値の書き込み先。所有しない。
+    ImGuiID                  fieldId          = 0; ///< ピッカーを開いたフィールドの ImGui ID。0 ならフィールドを経由しない。
+    std::string              fieldValue; ///< フィールド経由で選ばれた値。
+    bool                     fieldPicked      = false; ///< フィールド経由で値が選ばれたか。
+    int                      fieldSeenFrame   = -1; ///< フィールドを最後に描いたフレーム番号。未描画は -1。
+    std::string              projectRoot; ///< プロジェクトルートの絶対パス。
+    std::vector<std::string> filterExts; ///< 一覧に出す拡張子の絞り込み。
+    char                     search[256]      = {}; ///< 検索文字列の入力バッファ。
+    std::vector<std::string> files; ///< 絞り込み後に一覧へ並べるファイル。
     ImVec2                   anchorPos        = {};  ///< "..." ボタンの直下位置
 };
 
@@ -91,20 +95,20 @@ struct AssetPickerState {
 struct PickerThumb {
     void*  texId = nullptr;              ///< 画像 / マテリアルのアルベドテクスチャ
     ImVec4 color = { 0.0f, 0.0f, 0.0f, 0.0f }; ///< マテリアルのアルベド色 (テクスチャ無し時, a>0 で有効)
-    uint32_t width = 0;
-    uint32_t height = 0;
+    uint32_t width = 0; ///< サムネイルの幅 [画素]。
+    uint32_t height = 0; ///< サムネイルの高さ [画素]。
 };
 /// @note ピッカーが並べる Sprite 一覧。.meta の書き込み時刻で必ず作り直す。
 /// @note 無効化を持たないと、Sprite Editor で切り直した直後に «既に消えた ID» を配り続け割り当てた瞬間に参照が切れる。
 struct CachedSpriteList {
-    std::filesystem::file_time_type writeTime{};
-    std::vector<asset::SpriteRect>  sprites;
+    std::filesystem::file_time_type writeTime{}; ///< .meta の書き込み時刻。キャッシュの失効判定に使う。
+    std::vector<asset::SpriteRect>  sprites; ///< Sprite の矩形一覧。
 };
 
 /// @brief ImGui コンテキストごとに持つウィジェットの作業状態。
 /// @note ピッカーの開閉・サムネイルのキャッシュ・Reveal 要求・式入力の編集中バッファなど、即時モードのウィジェットが複数フレームにまたがって持つ値を 1 か所に束ねる。ImGui のコンテキストに結び付けて持つので、コンテキストを作り直せば (Editor の再起動やテスト) 状態も一緒に消え、プロセス全体の静的状態は持たない。
 struct WidgetsState {
-    AssetPickerState picker;
+    AssetPickerState picker; ///< アセットピッカーの状態。
     /// @note パス → サムネイル。ピッカーを開くたびにクリアして最新の見た目を反映する。
     std::unordered_map<std::string, PickerThumb> thumbCache;
     /// @note パス → Sprite 一覧。.meta の書き込み時刻が変わったら作り直す。
@@ -115,12 +119,12 @@ struct WidgetsState {
     /// @note AssetBrowser へ渡す Ping / 選択要求の唯一の置き場。
     /// @note 1 フレームに何度クリックが起きても最後の 1 件だけが意味を持つため、キューではなく上書きの単一スロットにする。EditorApp が取り出した時点で空へ戻す。
     AssetRevealRequest revealRequest;
-    bool               revealRequestPending = false;
+    bool               revealRequestPending = false; ///< Reveal 要求が未処理か。
 
     /// @note 式を打っている最中の 1 つ。同時に 2 か所は編集できないので単一で足りる。
     ImGuiID expressionEditId = 0;
-    char    expressionBuffer[64] = {};
-    bool    expressionJustOpened = false;
+    char    expressionBuffer[64] = {}; ///< 式入力の編集中バッファ。
+    bool    expressionJustOpened = false; ///< 式入力を開いた直後のフレームか。
 
     /// @note ComponentHeader が折り畳み状態を書き込む ImGuiID の集合。
     /// @note 1 セッション内で描かれたカードのぶんだけ溜まる (ラベルごとに 1 つなので数百程度)。
@@ -175,13 +179,13 @@ const std::string* AssetPickerValue()
 
 
 struct AssignedSpriteThumb {
-    void* texId = nullptr;
-    ImVec2 uvMin = { 0.0f, 0.0f };
-    ImVec2 uvMax = { 1.0f, 1.0f };
-    std::string displayName;
+    void* texId = nullptr; ///< 割り当て済みスプライトのテクスチャ ID。
+    ImVec2 uvMin = { 0.0f, 0.0f }; ///< UV の左上。
+    ImVec2 uvMax = { 1.0f, 1.0f }; ///< UV の右下。
+    std::string displayName; ///< 表示名。
     std::string brokenReason;   ///< 非空なら参照が切れている (フィールドを赤で描く)
-    std::filesystem::file_time_type metaWriteTime{};
-    bool resolved = false;
+    std::filesystem::file_time_type metaWriteTime{}; ///< .meta の書き込み時刻。キャッシュの失効判定に使う。
+    bool resolved = false; ///< 解決処理を済ませたか。
 };
 
 /// @brief 割り当て済み Sprite のサムネイルを ResourceManager ごとに 1 つ持つ持ち主。
@@ -198,6 +202,13 @@ struct AssignedSpriteThumbOwner final : renderer::IGpuResourceOwner {
     }
 };
 
+/// @brief アセットのサムネイルを解決する。
+/// @param[in] absPath アセットの絶対パス。
+/// @param[in] rel プロジェクト相対パス。
+/// @param[in] ext 拡張子。
+/// @param[in] res サムネイルのロードに使うリソースマネージャー。
+/// @param[in] imgui ImGui のテクスチャ登録に使うレンダラー。
+/// @return キャッシュ済みのサムネイル。
 /// @note 画像 / マテリアルのサムネイルを解決してキャッシュする (GPU ロードは ResourceManager がキャッシュ)。
 const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& rel,
                                 const std::string& ext,
@@ -246,6 +257,9 @@ const PickerThumb& ResolveThumb(const std::string& absPath, const std::string& r
     return ws.thumbCache.emplace(absPath, t).first->second;
 }
 
+/// @brief Sprite 型 Texture のサブアセット矩形を解決する。
+/// @param[in] absPath Texture の絶対パス。
+/// @return Sprite の矩形の一覧。
 /// @note Sprite型Textureのサブアセット矩形を.metaから取得する。
 /// @note ピッカーを開いている間はキャッシュし、候補行ごとのTOML再解析を避ける。
 const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
@@ -278,6 +292,9 @@ const std::vector<asset::SpriteRect>& ResolveSprites(const std::string& absPath)
     return (ws.spriteCache[absPath] = std::move(entry)).sprites;
 }
 
+/// @brief 割り当て済みの Sprite 参照を解決する。
+/// @param[in] reference Inspector に割り当て済みの Sprite 参照。
+/// @return 元 Texture と UV 矩形。
 /// @note Inspector に割り当て済みの Sprite 参照を、元 Texture と UV 矩形へ解決する。
 /// @note 名前だけでは atlas 内のどの絵か確認できないため、閉じたフィールドにも切り抜き画像を表示する。
 const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& reference)
@@ -347,17 +364,17 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
 /// @brief 割り当て済みテクスチャ参照を GPU プレビューへ解決した結果。
 /// @note texId が null かつ broken なら «参照はあるのに読めない»。空欄は両方とも偽。
 struct TexturePreview {
-    void*         texId  = nullptr;
-    ImVec2        uvMin  = { 0.0f, 0.0f };
-    ImVec2        uvMax  = { 1.0f, 1.0f };
+    void*         texId  = nullptr; ///< GPU のテクスチャ ID。
+    ImVec2        uvMin  = { 0.0f, 0.0f }; ///< UV の左上。
+    ImVec2        uvMax  = { 1.0f, 1.0f }; ///< UV の右下。
     std::uint32_t width  = 0;   ///< 0 なら解像度不明 (Sprite のコマ等)
-    std::uint32_t height = 0;
-    bool          broken = false;
+    std::uint32_t height = 0; ///< 解像度の高さ [画素]。0 なら解像度不明。
+    bool          broken = false; ///< 参照はあるのに読めない状態か。
 };
 
 struct TexturePreviewCacheEntry {
-    TexturePreview preview;
-    bool           resolved     = false;
+    TexturePreview preview; ///< 解決したプレビュー。
+    bool           resolved     = false; ///< 解決処理を済ませたか。
 };
 
 /// @brief 画像・Sprite 参照のプレビューを ResourceManager ごとに 1 つ持つ持ち主。
@@ -447,6 +464,9 @@ void DrawCheckerboard(ImDrawList* dl, ImVec2 min, ImVec2 max, int cells)
     }
 }
 
+/// @brief 拡張子に対応するバッジの色を返す。
+/// @param[in] ext 拡張子。
+/// @return バッジの色。
 /// @note 拡張子 → バッジ色
 ImVec4 ExtBadgeColor(const std::string& ext)
 {
@@ -483,6 +503,9 @@ ImVec4 ExtBadgeColor(const std::string& ext)
     return { 0.6f, 0.6f, 0.6f, 1.0f };
 }
 
+/// @brief 拡張子フィルタ文字列を拡張子ごとに分解する。
+/// @param[in] exts フィルタ文字列。null または空なら空の配列。
+/// @return 拡張子の配列。
 /// @note 拡張子フィルタの分解は AssetSearch と共通にする。
 /// @note 薄いラッパーを残す: 呼び出し側が 3 箇所あり、シグネチャ (const char*) も既存のまま維持したいため、実体を共通化しつつ呼び出しは変えない。
 std::vector<std::string> SplitFilterExts(const char* exts)
@@ -493,6 +516,9 @@ std::vector<std::string> SplitFilterExts(const char* exts)
     return AssetSearch::ParseExtensionFilter(exts);
 }
 
+/// @brief 拡張子フィルタが Sprite サブアセット参照を受けるか判定する。
+/// @param[in] allowed 許可する拡張子の配列。
+/// @return 受けるなら true。
 /// @note この欄は Sprite サブアセット参照を受けるか (kSpriteAssetFilter の規約)。
 /// @note フィルター無し (= 何でも受ける欄) も受け皿に含める。
 bool AllowsSprites(const std::vector<std::string>& allowed)
@@ -531,6 +557,8 @@ CardMetrics Metrics()
     return metrics;
 }
 
+/// @brief 見出しの帯に使う上下の余白を返す。
+/// @return 上下の余白 [px]。
 /// @note 見出しの帯に使う上下余白。文字の高さから作る薄い余白。
 /// @note 既定の FramePadding は入力欄向けの高さで、読ませるだけの見出しには厚すぎる。
 /// @note 1 枚あたり数 px がそのまま縦スクロール量になる。
@@ -726,7 +754,7 @@ bool AssetPathField(const char* label, std::string& path,
     // ピッカー位置決め用
     const float fieldLeft = ImGui::GetCursorScreenPos().x;
 
-    // Unity 風: 非フォーカス時は [拡張子バッジ] + ファイル名だけを表示する。
+    // 非フォーカス時は [拡張子バッジ] + ファイル名だけを表示する。
     // 長い相対パスをそのまま InputText に出すと欄の幅で切れて読めない。
     // クリックした瞬間だけフルパス編集用の InputText に切り替える。
     ImGuiStorage* storage = ImGui::GetStateStorage();
@@ -839,7 +867,7 @@ bool AssetPathField(const char* label, std::string& path,
             ImGui::EndTooltip();
         }
 
-        // Unity の Object Field と同じ動線。シングルクリックは Ping、ダブルクリックは
+        // シングルクリックは Ping、ダブルクリックは
         // Inspector の表示対象そのものを参照先アセットへ移す。
         // ダブルクリック時は clicked / doubleClicked が同時に立つが、
         // RequestAssetReveal が同一パスの要求を畳むので選択指定は落ちない。
@@ -1101,7 +1129,7 @@ void DrawAssetPickerModal(renderer::ResourceManager* resources,
 
     // パネル位置: フィールド左端の直下。画面端でクランプ
     // Texture の絵と名前を同時に判別できるよう、Inspector 幅より少し広い
-    // Unity 風オブジェクトピッカーとして表示する。
+    // オブジェクトピッカーとして表示する。
     constexpr float kW = 460.0f;
     constexpr float kH = 480.0f;
     const ImVec2 vpPos  = ImGui::GetWindowViewport()->Pos;
@@ -1474,8 +1502,8 @@ namespace {
 /// @note 四則と括弧だけの再帰下降パーサー。関数も変数も持たない。
 /// @note それ以上を入れない: ここは «暗算の代わり» で式言語が欲しい場所ではなく、sin や変数を足すと打ち間違いの結果が «それらしい値» になって気付けなくなる。
 struct ExpressionParser {
-    const char* cursor = nullptr;
-    bool        ok     = true;
+    const char* cursor = nullptr; ///< 読み取り位置。文字列の現在位置を指す。
+    bool        ok     = true; ///< 構文エラーが無ければ true。
 
     void SkipBlanks()
     {
@@ -1833,6 +1861,9 @@ bool RangeField(const char* label, int& value, int min, int max, const char* fmt
 
 namespace {
 
+/// @brief 軸番号に対応する軸マーカーの色を返す。
+/// @param[in] axis 軸の番号。0=X、1=Y、2=Z、それ以外=W。
+/// @return 軸の色。
 /// @note 軸色 (X=赤 / Y=緑 / Z=青 / W=灰)。彩度は抑えめにして暗色テーマで浮かないようにする。
 ImU32 AxisMarkerColor(int axis)
 {
@@ -1854,6 +1885,12 @@ const char* AxisLetter(int axis)
     return kLetters[axis < 0 ? 0 : (axis > 3 ? 3 : axis)];
 }
 
+/// @brief 施錠アイコンを描く。
+/// @param[in,out] drawList 描画先。
+/// @param[in] center 中心のスクリーン座標。
+/// @param[in] size アイコンの大きさ [px]。
+/// @param[in] locked 施錠した状態を描くか。
+/// @param[in] color 線の色。
 /// @note 施錠アイコン。フォントの絵文字に依存しないよう自前で描く。
 /// @note このエディターの ImGui フォントは ASCII 中心で鍵やチェーンのグリフを持たないため、文字を諦めて図形で描けばフォント差し替えの影響も受けない。
 void DrawLockGlyph(ImDrawList* drawList, ImVec2 center, float size, bool locked, ImU32 color)
@@ -2158,6 +2195,11 @@ void EndPropertyField(const PropertyRowScope& row)
 
 namespace {
 
+/// @brief ◎ (一覧から選ぶ) と × (クリア) のグリフを描く。
+/// @param[in,out] drawList 描画先。
+/// @param[in] center 中心のスクリーン座標。
+/// @param[in] size グリフの大きさ [px]。
+/// @param[in] color 線の色。
 /// @note ◎ (一覧から選ぶ) と × (クリア) のグリフ。フォントが ASCII 中心なので、
 /// @note 文字を代用すると行ごとに太さと中心がばらついてアイコンとして読めない。
 void DrawPickGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 color)
@@ -2177,6 +2219,12 @@ void DrawClearGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 color
                       ImVec2{ center.x + reach, center.y - reach }, color, thickness);
 }
 
+/// @brief ▲ / ▼ (1 つ上へ / 1 つ下へ) のグリフを描く。
+/// @param[in,out] drawList 描画先。
+/// @param[in] center 中心のスクリーン座標。
+/// @param[in] size グリフの大きさ [px]。
+/// @param[in] color 線の色。
+/// @param[in] up true なら上向き、false なら下向き。
 /// @note ▲ / ▼ (1 つ上へ / 1 つ下へ)。三角の塗りではなく山形の 2 本線にする。
 /// @note 塗り三角は小さい寸法だとアンチエイリアスで潰れて「点」に見えるが、線なら太さを font size に比例させられ UI スケールを変えても形が残る。
 void DrawChevronGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 color, bool up)
@@ -2190,6 +2238,11 @@ void DrawChevronGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 col
     drawList->AddLine(ImVec2{ center.x + halfW, center.y - halfH * dir }, apex, color, thickness);
 }
 
+/// @brief + (要素を足す) のグリフを描く。
+/// @param[in,out] drawList 描画先。
+/// @param[in] center 中心のスクリーン座標。
+/// @param[in] size グリフの大きさ [px]。
+/// @param[in] color 線の色。
 /// @note + (要素を足す)。
 void DrawPlusGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 color)
 {
@@ -2201,6 +2254,11 @@ void DrawPlusGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 color)
                       ImVec2{ center.x, center.y + reach }, color, thickness);
 }
 
+/// @brief ⠿ (ドラッグつまみ) のグリフを描く。
+/// @param[in,out] drawList 描画先。
+/// @param[in] center 中心のスクリーン座標。
+/// @param[in] size グリフの大きさ [px]。
+/// @param[in] color 点の色。
 /// @note ⠿ (ドラッグつまみ)。2 列 3 段の点で「掴んで動かせる」ことを示す慣用表現。
 void DrawGripGlyph(ImDrawList* drawList, ImVec2 center, float size, ImU32 color)
 {
@@ -2263,8 +2321,8 @@ bool ListGlyphButton(const char* id, ListGlyph glyph, bool enabled, const char* 
 /// @note 並び替えペイロード。listId を載せることで、同時に開いている別のリストへは落とせない。
 /// @note 文字列 scope ではなく ID にする: 配列フィールドは名前が同じでも別 Script / 別要素にいくらでも生え一意な名前を人が付けられないため、ImGui の ID 木をそのまま使う。
 struct ListReorderPayload {
-    ImGuiID listId = 0;
-    int     index  = -1;
+    ImGuiID listId = 0; ///< 並び替え中のリストの ImGui ID。
+    int     index  = -1; ///< 移動元の要素番号。
 };
 
 }
@@ -2711,6 +2769,13 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
 
 namespace {
 
+/// @brief カードの地色を敷き、本文を字下げするスコープを開始する。
+/// @param[in] storageId 前フレームの実測高さを保存する ImGui の ID 文字列。
+/// @param[in] accent カードの強調色。
+/// @param[in] left カードの左端のスクリーン X。
+/// @param[in] right カードの右端のスクリーン X。
+/// @param[in] roundTopCorners 上辺の角を丸めるか。false ならヘッダーの直下へ密着させる。
+/// @return 開いた本文のスコープ。
 /// @note カード地色の共通処理。前フレームの実測高さで矩形を先に敷き、字下げして返す。
 /// @note left / right はスクリーン座標。呼び出し側がヘッダーの実測矩形をそのまま渡すことで、
 /// @note ヘッダーと本文の左右端が必ず一致する。

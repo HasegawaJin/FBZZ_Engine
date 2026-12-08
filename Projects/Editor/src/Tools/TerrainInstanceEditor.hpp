@@ -31,6 +31,9 @@ public:
     [[nodiscard]] bool IsSelectable(EditorContext& context, const std::string& ownerId, std::uint32_t id) const;
 
     /// @brief 個体を選び、ツールを個体選択モードで有効にする。
+    /// @param[in,out] context Editor の共有コンテキスト。
+    /// @param[in] ownerId 個体を持つ所有者の ID。
+    /// @param[in] id 所有者内の個体 ID。
     /// @pre IsSelectable が true を返していること。
     void BeginSelection(EditorContext& context, const std::string& ownerId, std::uint32_t id);
 
@@ -38,6 +41,7 @@ public:
     void ClearSelection();
 
     /// @brief 調整の適用範囲を選ぶ。0: 最後のブラシ位置、1: 範囲、2: 地形全体、3: 選択した個体。
+    /// @param[in] scope 適用範囲。0: 最後のブラシ位置、1: 範囲、2: 地形全体、3: 選択した個体。
     void SetEditScope(int scope) { m_editScope = scope; }
 
     /// @brief 個体選択モードの 1 フレーム分の入力処理。W / E / R でギズモを切り替え、ギズモを操作し、クリックで個体を選ぶ。
@@ -47,13 +51,19 @@ public:
     void UpdateSelection(EditorContext& context, const renderer::Camera& camera, const ImVec2& origin, const ImVec2& size, bool hovered);
 
     /// @brief 選択した個体の位置・回転・拡縮の入力欄とギズモの種類の選択を描く。
+    /// @param[in,out] context Editor の共有コンテキスト。
     void DrawSelectionControls(EditorContext& context);
 
     /// @brief "Adjust existing objects" 見出しと、範囲単位の調整ボタンを描く。
+    /// @param[in,out] context Editor の共有コンテキスト。
     void DrawAdjustments(EditorContext& context);
 
 private:
+    /// @brief 選択中の個体の所有者が今も編集可能か確かめる。無効なら選択を解除し、配置の版が変わっていれば個体を探し直す。
+    /// @param[in,out] context エディターコンテキスト。
     void RefreshSelection(EditorContext& context);
+    /// @brief 編集中の下書きの姿勢を、配置前プレビューの入力へ載せる。下書きが非有限またはスケールがほぼ 0 なら載せない。
+    /// @param[in,out] context エディターコンテキスト。
     void PublishPreview(EditorContext& context);
 
     /// @brief terrain.edit_instances を呼ぶ。

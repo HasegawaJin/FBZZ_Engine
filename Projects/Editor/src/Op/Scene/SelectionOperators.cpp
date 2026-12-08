@@ -2,7 +2,7 @@
 /// @brief   GameObject の選択を instanceId の列で置き換える Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの selection.set は、かつてハンドラーの中に実体を持っていた。選択の置き換えはここへ寄せ、バスは ids を渡して呼ぶだけにする。
+/// @note AI バスの selection.set の実体は、この Operator が持つ。選択の置き換えはここで行い、バスは ids を渡して呼ぶだけ。
 /// @note 選択は Undo 履歴に載らない (シーンの中身の変更ではない)。
 /// @see Docs/design/editor-operator-model.md
 #include "SelectionOperatorsInternal.hpp"

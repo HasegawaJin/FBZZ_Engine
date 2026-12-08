@@ -2,7 +2,7 @@
 /// @brief   GameObject の属性 (有効・タグ・レイヤー) を変える Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの node.setActive / node.setTag / node.setLayer は、かつてハンドラーの中に編集の実体を持っていた。操作の定義を Operator 1 つに寄せ、バスは引数を読んでこの Operator を呼ぶだけにする。
+/// @note AI バスの node.setActive / node.setTag / node.setLayer の編集の実体は、この Operator が持つ。バスは引数を読んでこの Operator を呼ぶだけ。
 /// @note 3 つとも適用前の command を返す (deferredApply)。バスの transaction が複数の編集を 1 つの履歴へ束ねるため、適用は呼び出し側が行う。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
@@ -20,7 +20,7 @@ namespace fbzz::editor {
 
 namespace {
 
-/// @brief layer 引数の許容範囲。Unity 互換の 32 レイヤー。
+/// @brief layer 引数の許容範囲。32 レイヤー (0 から 31)。
 constexpr int MAX_LAYER_INDEX = 31;
 
 /// @brief node 引数で対象を引く。省略時は選択中の GameObject。

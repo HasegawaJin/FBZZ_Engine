@@ -396,7 +396,7 @@ bool ReadAnimationArguments(const editor::EditorContext& ctx, const EditorOperat
         return false;
     }
     args.Set("node", id);
-    // 型が合わないキーは従来どおり無視する (例: speed に文字列を渡すと指定なし扱い)。node は上で明示させ、dryRun はバスが扱う。
+    // 型が合わないキーは無視する (例: speed に文字列を渡すと指定なし扱い)。node は上で明示させ、dryRun はバスが扱う。
     CopyDeclaredArguments(op, payload, args, DeclaredArgumentMode::MatchingTypes, { "node", "dryRun" });
     return true;
 }
@@ -405,7 +405,7 @@ bool ReadAnimationArguments(const editor::EditorContext& ctx, const EditorOperat
 bool ReadAvatarMaskArguments(const editor::EditorContext&, const EditorOperator& op, const JsonValue& payload,
                              OpArgs& args, OpResult&)
 {
-    // 型が合わないキーは従来どおり無視する (例: speed に文字列を渡すと指定なし扱い)。node は上で明示させ、dryRun はバスが扱う。
+    // 型が合わないキーは無視する (例: speed に文字列を渡すと指定なし扱い)。node は上で明示させ、dryRun はバスが扱う。
     CopyDeclaredArguments(op, payload, args, DeclaredArgumentMode::MatchingTypes, { "node", "dryRun" });
     return true;
 }

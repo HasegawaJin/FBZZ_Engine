@@ -17,13 +17,14 @@ namespace fbzz::editor {
 class OperatorRegistry;
 
 /// @brief terrain.sculpt / terrain.paint / terrain.ramp / terrain.hole / terrain.set_layer_material を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 /// @note RegisterTerrainOperators が呼ぶ。AI バスの対応表も、登録簿が結線されていない文脈で同じ関数を使う。
 void RegisterTerrainBrushOperators(OperatorRegistry& registry);
 
 /// @brief ワールド座標のブラシ中心に重なる Terrain 1 枚。
 struct TerrainHit {
-    scene::GameObject*       go = nullptr;
-    scene::TerrainComponent* terrain = nullptr;
+    scene::GameObject*       go = nullptr; ///< 重なった地形のオブジェクト。所有しない。
+    scene::TerrainComponent* terrain = nullptr; ///< 重なった地形コンポーネント。所有しない。
     math::Vector3            local;   ///< Terrain ローカル座標へ変換したブラシ中心
 };
 

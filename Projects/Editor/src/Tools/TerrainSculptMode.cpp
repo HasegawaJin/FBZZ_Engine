@@ -149,7 +149,7 @@ void TerrainSculptMode::DrawContent()
 
 void TerrainSculptMode::UpdateModifierOverride(bool viewportHovered)
 {
-    // 修飾キーによる一時上書き (Unity Terrain 互換)。Ctrl を優先し、Ctrl+Shift は Lower。Ramp 中は上書きしない。
+    // 修飾キーによる一時上書き。Ctrl を優先し、Ctrl+Shift は Lower。Ramp 中は上書きしない。
     const ImGuiIO& io = ImGui::GetIO();
     m_effective = m_selected;
     if (m_state.mode == TerrainToolMode::Sculpt && !m_ramp && viewportHovered) {

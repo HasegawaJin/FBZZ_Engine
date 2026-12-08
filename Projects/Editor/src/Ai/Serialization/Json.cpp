@@ -34,9 +34,9 @@ public:
     }
 
 private:
-    std::string_view m_text;
-    std::size_t      m_pos = 0;
-    std::string*     m_error = nullptr;
+    std::string_view m_text; ///< 解析中の JSON 文字列。
+    std::size_t      m_pos = 0; ///< 現在の読み取り位置。
+    std::string*     m_error = nullptr; ///< エラーメッセージの書き込み先。所有しない。
 
     bool Fail(const char* message)
     {

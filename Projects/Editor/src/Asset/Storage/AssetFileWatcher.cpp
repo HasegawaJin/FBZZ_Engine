@@ -15,8 +15,8 @@
 namespace fbzz::editor {
 
 struct AssetFileWatcher::NativeWatch {
-    HANDLE handle = INVALID_HANDLE_VALUE;
-    OVERLAPPED overlapped{};
+    HANDLE handle = INVALID_HANDLE_VALUE; ///< 監視中のディレクトリのハンドル。
+    OVERLAPPED overlapped{}; ///< 非同期読み取りの OVERLAPPED 構造体。
     /// @note ReadDirectoryChangesW の通知バッファは DWORD 境界に揃える。
     alignas(DWORD) std::uint8_t buffer[65536]{};
 };

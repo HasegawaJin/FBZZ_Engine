@@ -32,19 +32,19 @@ struct IdScope {
 };
 
 struct PanelState {
-    uint64_t scene = 0;
-    std::string owner, message, target;
-    math::Vector3 newPosition{};
-    int particle = 0;
-    float radius = 0.0f;
-    math::Vector3 offset{};
-    uint32_t attachmentId = 0;
-    std::vector<std::string> referencingOwners;
-    bool connectionsChecked = false;
-    bool motionInitialized = false;
-    uint64_t motionLifetime = 0;
-    physics::ClothSettings motionBaseline;
-    physics::ClothSettings motionDraft;
+    uint64_t scene = 0; ///< 表示中のシーン世代。
+    std::string owner, message, target; ///< 対象の所有者、メッセージ、対象。
+    math::Vector3 newPosition{}; ///< 新しい制御点の位置。
+    int particle = 0; ///< 編集中の粒子の番号。
+    float radius = 0.0f; ///< 編集中の半径。
+    math::Vector3 offset{}; ///< 編集中のオフセット。
+    uint32_t attachmentId = 0; ///< 固定点の ID。
+    std::vector<std::string> referencingOwners; ///< この制御点を参照している所有者の一覧。
+    bool connectionsChecked = false; ///< 接続の確認を済ませたか。
+    bool motionInitialized = false; ///< 動作設定の編集を始めているか。
+    uint64_t motionLifetime = 0; ///< 動作設定の編集中のコンポーネント寿命。
+    physics::ClothSettings motionBaseline; ///< 動作設定の編集前の値。
+    physics::ClothSettings motionDraft; ///< 動作設定の編集中の値。
 };
 
 OpArgs OwnerArgs(const scene::GameObject& object, const char* kind)

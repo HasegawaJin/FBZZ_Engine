@@ -19,8 +19,9 @@ namespace fbzz::editor {
 
 namespace {
 
-/// 索引に入れないディレクトリ名。
-/// @note 従来はプロジェクトルート全体を走査し build 出力・ThirdParty・Git 管理ファイルまで候補に並んでいた。数万ファイルを舐め、ピッカーを開くたび体感できる待ちが出ていた。
+/// @brief 索引に入れないディレクトリ名。
+/// @return 除外するディレクトリ名の集合。
+/// @note プロジェクトルート全体を走査すると build 出力・ThirdParty・Git 管理ファイルまで候補に並び、数万ファイルを舐めてピッカーを開くたびに待ちが出る。そのため、これらのディレクトリは走査しない。
 const std::unordered_set<std::string>& ExcludedDirectories()
 {
     static const std::unordered_set<std::string> kExcluded = {
@@ -36,7 +37,8 @@ const std::unordered_set<std::string>& ExcludedDirectories()
     return kExcluded;
 }
 
-/// 索引に入れない拡張子。生成物・バイナリ中間物を除く。
+/// @brief 索引に入れない拡張子。生成物・バイナリ中間物を除く。
+/// @return 除外する拡張子 (小文字、ドット付き) の集合。
 /// @note .meta は原本と 1 対 1 のサイドカーで、検索結果に原本と 2 件並ぶとノイズにしかならないため除く。
 const std::unordered_set<std::string>& ExcludedExtensions()
 {
@@ -53,11 +55,13 @@ const std::unordered_set<std::string>& ExcludedExtensions()
 constexpr std::size_t MAX_INDEXED_FILES = 20000;
 
 struct SearchContext {
-    std::string projectRoot;
-    std::vector<AssetSearchEntry> entries;
-    uint64_t revision = 0;
+    std::string projectRoot; ///< 索引を作ったプロジェクトルート。
+    std::vector<AssetSearchEntry> entries; ///< 索引に載せたアセット。
+    uint64_t revision = 0; ///< 索引を作り直すたびに増える番号。
 };
 
+/// @brief 検索の共有状態を返す。
+/// @return 検索の共有状態。
 /// @note 関数内 static にする: Editor は静的ライブラリではなく exe に取り込まれるが、他の Util (AssetDirtyRegistry 等) と様式を揃え初期化順序の問題も避ける。
 SearchContext& Ctx()
 {
@@ -74,7 +78,11 @@ std::string NormalizeSlashes(std::string path)
     return path;
 }
 
-/// 1 ファイルぶんのエントリを組み立てる。索引対象外なら false。
+/// @brief 1 ファイルぶんのエントリを組み立てる。
+/// @param[in] absolutePath 対象ファイルの絶対パス。
+/// @param[in] root 相対パスの基準になるルート。
+/// @param[out] out 組み立てたエントリ。
+/// @return 索引対象なら true。対象外なら false。
 bool MakeEntry(const std::filesystem::path& absolutePath,
                const std::filesystem::path& root,
                AssetSearchEntry& out)
@@ -102,9 +110,12 @@ bool MakeEntry(const std::filesystem::path& absolutePath,
     return true;
 }
 
-/// query の全文字が text にこの順で現れるか (連続でなくてよい)。
-/// 一致した場合、文字同士がどれだけ密集しているかをスコアに反映する。
-/// 引数はどちらも小文字化済みであること。
+/// @brief query の全文字が text にこの順で現れるか判定し、密集度をスコアにする (連続でなくてよい)。
+/// @param[in] text 検索対象の文字列。
+/// @param[in] query 探す文字列。
+/// @return 一致しなければ 0。一致すれば 1 以上で、密集しているほど大きい。
+/// @note 一致した場合、文字同士が密集しているほど高いスコアになる。
+/// @pre 引数はどちらも小文字化済みであること。
 int SubsequenceScore(std::string_view text, std::string_view query)
 {
     std::size_t textIndex = 0;

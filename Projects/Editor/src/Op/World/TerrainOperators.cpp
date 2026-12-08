@@ -141,8 +141,8 @@ public:
     }
 
 private:
-    OpData m_issues = OpData::MakeArray();
-    int m_count = 0;
+    OpData m_issues = OpData::MakeArray(); ///< 検出した違反の一覧。
+    int m_count = 0; ///< 検出した違反の件数。
 };
 
 void AddRuleRange(EditorOperator& op, const char* name, const char* description,
@@ -164,8 +164,8 @@ bool BuildAuthoredWater(scene::GameObject& owner, scene::WaterComponent& water,
 }
 
 struct RiverSection {
-    math::Vector2 left;
-    math::Vector2 right;
+    math::Vector2 left; ///< 川の断面の左岸の位置。ワールド XZ [m]。
+    math::Vector2 right; ///< 川の断面の右岸の位置。ワールド XZ [m]。
 
     math::Vector2 Center() const { return {std::midpoint(left.x, right.x), std::midpoint(left.y, right.y)}; }
 };
@@ -385,7 +385,7 @@ OpResult ValidateRiverRules(OpContext& context, const OpArgs& args)
                 outletHeight = sample.baseHeight;
             }
         } else {
-            // Flow and waves are irrelevant to the authored outlet footprint.
+            // 流れと波は、作った出口の足跡には関係しない。
             scene::WaterComponent flat;
             flat.extentX = target->extentX;
             flat.extentZ = target->extentZ;
@@ -506,7 +506,7 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
 
     constexpr double RADIANS_PER_DEGREE = std::numbers::pi_v<double> / 180.0;
     const double gradeLimit = std::tan(maxSlope * RADIANS_PER_DEGREE);
-    // The heightfield stores float samples; an exact boundary must survive their rounding and tan().
+    // ハイトフィールドは float の標本を持つため、境界ちょうどの値は、その丸めと tan() を経ても保たれなければならない。
     const double gradeLimitSquared = gradeLimit * gradeLimit * (1.0 + 8.0 * std::numeric_limits<float>::epsilon());
     const double dx = static_cast<double>(cell) * std::abs(pose.worldScale.x);
     const double dz = static_cast<double>(cell) * std::abs(pose.worldScale.z);
@@ -537,7 +537,7 @@ OpResult ValidateTerrainRelief(OpContext& context, const OpArgs& args)
             if (maxSlope > 0.0f) {
                 ++checkedCells;
                 const double diagonal = height(x + 1, z + 1);
-                // TerrainSurfaceQuery splits the cell along the east-south edge.
+                // TerrainSurfaceQuery はセルを東南の辺で分割する。
                 const double grade = (std::max)(gradeSquared(east - center, south - center),
                     gradeSquared(diagonal - south, diagonal - east));
                 if (grade > gradeLimitSquared) {
@@ -648,9 +648,9 @@ bool ReadSeamTile(const scene::GameObject& owner, TerrainSeamTile& out)
 }
 
 struct TerrainSeamEdge {
-    const TerrainSeamTile& tile;
-    bool alongZ;
-    bool highSide;
+    const TerrainSeamTile& tile; ///< 辺を持つタイル。参照先は呼び出し側が保持する。
+    bool alongZ; ///< 辺が Z 方向に沿うか。false なら X 方向に沿う。
+    bool highSide; ///< 辺がタイルの高い側 (東または南) か。false なら低い側。
 
     double Origin() const { return alongZ ? tile.z : tile.x; }
     double Step() const { return alongZ ? tile.stepZ : tile.stepX; }
@@ -685,8 +685,8 @@ struct TerrainSeamEdge {
         return tile.y + std::lerp(HeightSample(first), HeightSample(first + 1), grid - first) * tile.heightScale;
     }
 
-    /// @note The east–south diagonal puts the high edge on the triangle using the next row or column for cross slope.
-    /// @note Both opposing edges report rise per metre in the same positive world axis direction.
+    /// @note 東南の対角線では、高い辺は、横断勾配に次の行または列を使う三角形に乗る。
+    /// @note 向かい合う 2 辺は、どちらも同じ正のワールド軸方向について、1 m あたりの上昇量を報告する。
     double CrossGradient(double position) const
     {
         const int first = (std::min)(static_cast<int>(GridPosition(position)), Count() - 2);
@@ -744,7 +744,7 @@ OpResult ValidateTerrainSeam(OpContext& context, const OpArgs& args)
         return OpResult::Err("INVALID_TERRAIN", "正のスケールを持つ軸平行の有効 Terrain が必要です。");
     }
 
-    // Compare the union of both edge lattices. The difference is linear between consecutive samples.
+    // 両方の辺の格子の和集合で比べる。連続する標本の間では、差は線形になる。
     /// @see https://dev.epicgames.com/documentation/unreal-engine/landscape-technical-guide-in-unreal-engine Epic Landscape Technical Guide: Landscape Components, shared edge vertices.
     const auto seam = FindTerrainSeam(first, second);
     if (!seam) {
@@ -882,10 +882,10 @@ OpResult CommitTerrain(OpContext& context, scene::GameObject& go, scene::Terrain
 
 struct TerrainHeightHistoryCache {
     struct Snapshots {
-        std::weak_ptr<const TerrainHistorySnapshot> before, after;
+        std::weak_ptr<const TerrainHistorySnapshot> before, after; ///< 編集前後のスナップショット。弱参照で保持し、他で解放されれば失う。
     };
-    std::uint64_t generation = 0;
-    std::unordered_map<std::uint64_t, Snapshots> byLifetime;
+    std::uint64_t generation = 0; ///< キャッシュを作ったシーンのレンダー世代。変わったら破棄する。
+    std::unordered_map<std::uint64_t, Snapshots> byLifetime; ///< 地形コンポーネントの寿命ごとのスナップショット。
 };
 
 OpResult CommitTerrainHeightEdit(OpContext& context, scene::GameObject& owner, TerrainHeightEdit edit,
@@ -899,8 +899,8 @@ OpResult CommitTerrainHeightEdit(OpContext& context, scene::GameObject& owner, T
     }
 
     struct History {
-        std::shared_ptr<const TerrainHistorySnapshot> expected, alternate;
-        TerrainHeightEdit edit;
+        std::shared_ptr<const TerrainHistorySnapshot> expected, alternate; ///< Undo 側と Redo 側の期待するスナップショット。
+        TerrainHeightEdit edit; ///< 適用する高さの編集。
     };
     auto& terrain = *owner.GetComponent<scene::TerrainComponent>();
     auto* world = owner.GetScene();
@@ -989,8 +989,8 @@ bool ResolveMapSurfaces(scene::Scene& world, const scene::GameObject& owner, con
     }
     std::vector<TerrainSeamTile> connected{first};
     struct Candidate {
-        TerrainSeamTile tile;
-        const scene::Transform* pose;
+        TerrainSeamTile tile; ///< 接続先の候補のタイル。
+        const scene::Transform* pose; ///< タイルのワールド姿勢。所有しない。
     };
     std::vector<Candidate> candidates;
     for (const auto id : world.GetEntities<scene::TerrainComponent>()) {
@@ -1574,37 +1574,37 @@ std::string TerrainNetworkFingerprint(const scene::TerrainComponent& terrain, co
 }
 
 struct TerrainNetworkEdit {
-    std::string guid;
-    std::uint64_t lifetime = 0;
-    std::string beforeFingerprint, afterFingerprint;
-    TerrainRiverCarvePlan before, after;
-    scene::TerrainHeightRegion heightRegion, splatRegion;
+    std::string guid; ///< 地形オブジェクトの GUID。
+    std::uint64_t lifetime = 0; ///< 地形コンポーネントの寿命。
+    std::string beforeFingerprint, afterFingerprint; ///< 適用前後の地形の指紋。競合の検出に使う。
+    TerrainRiverCarvePlan before, after; ///< 適用前後の掘削計画。
+    scene::TerrainHeightRegion heightRegion, splatRegion; ///< 高さとスプラットの変更範囲。
 };
 
 struct TerrainNetworkRiver {
-    std::string guid;
-    std::string name;
-    math::Vector3 origin;
-    scene::WaterComponent water;
-    std::size_t firstSection = 0, lastSection = 0;
-    std::uint64_t lifetime = 0;
+    std::string guid; ///< 川オブジェクトの GUID。
+    std::string name; ///< 川オブジェクトの名前。
+    math::Vector3 origin; ///< 川オブジェクトの原点。ワールド座標 [m]。
+    scene::WaterComponent water; ///< 川の水面コンポーネント。
+    std::size_t firstSection = 0, lastSection = 0; ///< 川を構成する断面の範囲 (最初と最後)。
+    std::uint64_t lifetime = 0; ///< 水面コンポーネントの寿命。
 };
 
 struct TerrainNetworkVisual {
-    std::string guid, name;
-    math::Vector3 position;
-    scene::WaterfallComponent waterfall;
-    std::array<math::Vector3, 4> banks;
-    std::size_t upstream = 0, downstream = 0;
-    std::uint64_t lifetime = 0;
+    std::string guid, name; ///< 滝オブジェクトの GUID と名前。
+    math::Vector3 position; ///< 滝オブジェクトの位置。ワールド座標 [m]。
+    scene::WaterfallComponent waterfall; ///< 滝コンポーネント。
+    std::array<math::Vector3, 4> banks; ///< 滝の両岸の位置。ワールド座標 [m]。
+    std::size_t upstream = 0, downstream = 0; ///< 滝の上流側と下流側の川の、rivers 内の番号。
+    std::uint64_t lifetime = 0; ///< 滝コンポーネントの寿命。
 };
 
 struct TerrainNetworkEditBatch {
-    EditorContext* context;
-    std::uint64_t generation;
-    std::vector<TerrainNetworkEdit> terrain;
-    std::vector<TerrainNetworkRiver> rivers;
-    std::vector<TerrainNetworkVisual> visuals;
+    EditorContext* context; ///< 操作対象のエディターコンテキスト。
+    std::uint64_t generation; ///< 計画時のレンダーシーン世代。
+    std::vector<TerrainNetworkEdit> terrain; ///< 地形ごとの編集。
+    std::vector<TerrainNetworkRiver> rivers; ///< 作成する川。
+    std::vector<TerrainNetworkVisual> visuals; ///< 作成する滝。
 };
 
 bool BuildNetworkRivers(std::span<const TerrainRiverCarveSection> sections, const std::string& material,
@@ -1640,7 +1640,7 @@ bool BuildNetworkRivers(std::span<const TerrainRiverCarveSection> sections, cons
             const float t = (std::min)(0.5f, join.halfWidth / length);
             auto center = join.center + delta * t;
             if (straightJoin) {
-                // A straight terminal overlap fits within the shared bed section when the downstream bend would fold the strip.
+                // 下流の曲がりが帯を折り畳んでしまうときは、まっすぐな終端の重なりを、共有する川床の断面に収める。
                 const auto incoming = join.center - points[points.size() - 2].center;
                 const float incomingLength = std::hypot(incoming.x, incoming.y);
                 if (incomingLength <= 0.0f) {
@@ -1710,7 +1710,7 @@ bool BuildNetworkRivers(std::span<const TerrainRiverCarveSection> sections, cons
             if (lip < begin || lip >= end) {
                 continue;
             }
-            // Water above and below the cliff remains queryable; the falling curtain is visual geometry.
+            // 崖の上下の水は引き続き問い合わせられる。落ちる水のカーテンは見た目だけのジオメトリ。
             if (!appendStrips(cursor, lip + 1, nullptr)) {
                 return false;
             }
@@ -2213,7 +2213,7 @@ OpResult RunTerrainFlowNetwork(OpContext& context, const OpArgs& args, bool prev
         region.Include(edit.splatRegion);
         CollectTerrainPcgBounds(*tile, *terrain, region, pcgBounds);
     }
-    // A river can change wetness even where the carve leaves the bed at its original height.
+    // 掘削で川床が元の高さのままでも、川によって濡れ具合は変わりうる。
     for (const auto& river : batch->rivers) {
         scene::Transform pose;
         pose.worldPosition = river.origin;
@@ -2582,7 +2582,7 @@ bool RemapTerrainRecipeLayers(OpData& recipe, const scene::TerrainComponent& ter
             }
             values.Set("protectedLayers", std::move(mapped));
         }
-        // layerMaterials is placed after the section keys by save, and Set only replaces existing keys here.
+        // layerMaterials は保存時にセクションのキーの後ろへ置かれ、ここでの Set は既存のキーだけを置き換える。
         recipe.Set(group, std::move(values));
     }
     if (references) {
@@ -2786,7 +2786,7 @@ OpResult BlendTerrainSeam(OpContext& context, const OpArgs& args)
     }
     auto after = *first.terrain;
     int changed = 0;
-    // Each edge triangle's gradient is controlled by one vertex of the first inner row. Skip outer border vertices.
+    // 各辺の三角形の勾配は、最初の内側の行の頂点 1 つで決まる。外周の頂点は飛ばす。
     for (int vertex = 1; vertex + 1 < a.Count(); ++vertex) {
         const double middle = a.Origin() + (vertex + (a.highSide ? -0.5 : 0.5)) * a.Step();
         const double gradient = b.CrossGradient(middle);

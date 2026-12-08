@@ -2,7 +2,7 @@
 /// @brief   Scene View カメラの位置と向きを指定する Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの viewport.camera は、かつてハンドラーの中に実体を持っていた。カメラの操作はここへ寄せ、バスは引数を渡して呼ぶだけにする。
+/// @note AI バスの viewport.camera の実体は、この Operator が持つ。カメラの操作はここで行い、バスは引数を渡して呼ぶだけ。
 /// @note カメラは編集内容ではないので Undo には載らない。
 /// @see Docs/design/editor-operator-model.md
 #include "SceneCameraOperatorsInternal.hpp"

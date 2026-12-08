@@ -1,5 +1,5 @@
 /// @file    WaterfallFluidOperators.cpp
-/// @brief   Bake a selected waterfall on a worker and publish the validated result with Undo.
+/// @brief   選んだ滝をワーカーで焼き、検証済みの結果を Undo つきで公開する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
 #include "FluidAssetSupport.hpp"
@@ -25,22 +25,22 @@
 namespace fbzz::editor {
 namespace {
 struct Progress {
-    std::atomic<bool> cancel = false;
-    std::atomic<int> percent = 0;
+    std::atomic<bool> cancel = false; ///< 中止の要求。
+    std::atomic<int> percent = 0; ///< 進捗率 [%]。
 };
 struct BakeJob {
-    std::shared_ptr<Progress> progress;
-    std::future<std::string> result;
-    std::filesystem::path staged;
-    std::string project;
-    std::string node;
-    std::string originalClip;
-    std::string assetName;
-    const scene::Scene* scene = nullptr;
-    std::uint64_t generation = 0;
-    std::uint64_t lifetime = 0;
-    std::uint64_t stamp = 0;
-    std::string status;
+    std::shared_ptr<Progress> progress; ///< 進捗と中止の共有状態。
+    std::future<std::string> result; ///< 焼きの結果。成功ならアセットのパス、失敗ならエラーメッセージ。
+    std::filesystem::path staged; ///< 仮出力のパス。
+    std::string project; ///< プロジェクトルート。
+    std::string node; ///< 対象ノードの GUID。
+    std::string originalClip; ///< 元のクリップ名。
+    std::string assetName; ///< 出力するアセット名。
+    const scene::Scene* scene = nullptr; ///< 対象のシーン。所有しない。
+    std::uint64_t generation = 0; ///< 計画時のシーン世代。
+    std::uint64_t lifetime = 0; ///< 対象コンポーネントの寿命。
+    std::uint64_t stamp = 0; ///< ジョブの識別用の連番。
+    std::string status; ///< 状態メッセージ。
 };
 BakeJob g_bake;
 

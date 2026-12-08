@@ -23,6 +23,7 @@ namespace fbzz::editor {
 [[nodiscard]] EditorOperator MakeSceneSaveOperator(std::function<OpResult()> saveInteractive);
 
 /// @brief ダイアログ経路を持たない scene.open / scene.save を登録する。EditorApp に結線していない文脈 (テスト・AI バスの代替登録簿) 用。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterSceneFileOperators(OperatorRegistry& registry);
 
 } // namespace fbzz::editor

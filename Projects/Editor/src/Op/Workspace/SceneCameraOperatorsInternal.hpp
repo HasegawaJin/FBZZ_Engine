@@ -9,6 +9,7 @@ namespace fbzz::editor {
 class OperatorRegistry;
 
 /// @brief viewport.set_camera を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterSceneCameraOperators(OperatorRegistry& registry);
 
 } // namespace fbzz::editor

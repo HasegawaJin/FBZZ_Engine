@@ -1,5 +1,5 @@
 /// @file    ManagedPrimitiveWidgets.cpp
-/// @brief   Lossless primitive widgets and enum masks from the authoritative managed field schema.
+/// @brief   管理側のフィールドスキーマを正本にした、欠損のないプリミティブのウィジェットと enum マスク。
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include <Editor/Script/Managed/ManagedPrimitiveWidgets.hpp>
@@ -150,7 +150,7 @@ template<class T> bool Integer(ImGuiReflector& ui, const char* label, const OpDa
         return true;
     }
     if (ImGui::InputScalar("##primitive", dataType, &number)) {
-        // Schema bounds only constrain the visible draft; Host normalization validates the final typed candidate.
+        // スキーマの範囲が拘束するのは表示中の下書きだけ。最終的な型付きの候補は、Host の正規化が検証する。
         if (const auto* minimum = schema.Find("minimum"); minimum) {
             uint64_t limit = 0;
             if (Bits(kind, *minimum, limit)) {

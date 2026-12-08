@@ -103,26 +103,26 @@ void ClearReferenceCaches(std::vector<T>& bindings)
 
 /// @note Undoの比較はGUIDだけを使い、resolverが温めたEntityIDキャッシュを編集と見なさない。
 struct PointAuthoring {
-    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE;
-    scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE;
-    std::vector<scene::WaterSplinePoint> waterPoints;
-    std::vector<scene::WaterLakeIslandPoint> lakeIslandPoints;
-    std::vector<math::Vector3> splinePoints;
-    std::vector<scene::WaterControlPointBinding> waterBindings;
-    std::vector<scene::SplineControlPointBinding> splineBindings;
-    float lakeHeight = 0.0f;
-    scene::WaterSurfaceShape waterShape = scene::WaterSurfaceShape::RECTANGLE;
-    uint32_t waterSamplesPerSegment = 8;
-    bool splineClosed = false;
-    bool bakedSplineClosed = false;
-    std::vector<scene::WaterSplinePoint> waterBake;
-    std::vector<scene::SplineControlPointValue> splineBake;
-    uint64_t bakeSignature = 0;
-    scene::ControlPointSourceMode bakeSource = scene::ControlPointSourceMode::INLINE;
-    uint32_t bakeVersion = 0;
-    bool bakeValid = false;
-    scene::WaterSurfaceShape bakedWaterShape = scene::WaterSurfaceShape::RECTANGLE;
-    float bakedLakeHeight = 0.0f;
+    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE; ///< 制御点の供給元 (インライン / 焼き込み済みなど)。
+    scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE; ///< 実行時に制御点を読む方式。
+    std::vector<scene::WaterSplinePoint> waterPoints; ///< 水面のスプライン制御点。
+    std::vector<scene::WaterLakeIslandPoint> lakeIslandPoints; ///< 湖の島を囲む制御点。
+    std::vector<math::Vector3> splinePoints; ///< スプラインの制御点。ローカル座標。
+    std::vector<scene::WaterControlPointBinding> waterBindings; ///< 水面制御点と子オブジェクトの対応。
+    std::vector<scene::SplineControlPointBinding> splineBindings; ///< スプライン制御点と子オブジェクトの対応。
+    float lakeHeight = 0.0f; ///< 湖の水面高さ [m]。
+    scene::WaterSurfaceShape waterShape = scene::WaterSurfaceShape::RECTANGLE; ///< 水面の形状。
+    uint32_t waterSamplesPerSegment = 8; ///< スプライン 1 区間あたりの標本数。
+    bool splineClosed = false; ///< スプラインが閉曲線か。
+    bool bakedSplineClosed = false; ///< 焼き込み済みスプラインが閉曲線か。
+    std::vector<scene::WaterSplinePoint> waterBake; ///< 焼き込み済みの水面制御点。
+    std::vector<scene::SplineControlPointValue> splineBake; ///< 焼き込み済みのスプライン制御点。
+    uint64_t bakeSignature = 0; ///< 焼き込み内容の署名。変更検出に使う。
+    scene::ControlPointSourceMode bakeSource = scene::ControlPointSourceMode::INLINE; ///< 焼き込み時の供給元。
+    uint32_t bakeVersion = 0; ///< 焼き込み形式の版番号。
+    bool bakeValid = false; ///< 焼き込みが現在の入力と一致して有効か。
+    scene::WaterSurfaceShape bakedWaterShape = scene::WaterSurfaceShape::RECTANGLE; ///< 焼き込み時の水面形状。
+    float bakedLakeHeight = 0.0f; ///< 焼き込み時の湖の水面高さ [m]。
 
     /// @brief 取り込んだ入力元モードの性質。分岐は列挙値ではなくこの値で行う。
     [[nodiscard]] scene::ControlPointSourceTraits SourceTraits() const
@@ -204,7 +204,13 @@ void AssignChanged(T& field, const T& before, const T& after, bool apply)
     }
 }
 
-/// @note Component全体やsnapshot/physics handleを復元せず、変更したauthoring fieldだけを適用する。
+/// @brief 制御点の authoring フィールドのうち、変更したものだけを GameObject へ書く。
+/// @param[in,out] owner 書き込み先の GameObject。
+/// @param[in] waterKind true なら Water、false なら Spline のコンポーネントへ書く。
+/// @param[in] before 変更前の値。
+/// @param[in] after 変更後の値。
+/// @param[in] apply true なら after を、false なら before を書く。
+/// @note コンポーネント全体やスナップショット・物理ハンドルは復元せず、変更した authoring フィールドだけを適用する。
 void Write(scene::GameObject& owner, bool waterKind, const PointAuthoring& before,
            const PointAuthoring& after, bool apply)
 {
@@ -243,11 +249,11 @@ void Write(scene::GameObject& owner, bool waterKind, const PointAuthoring& befor
 }
 
 struct PoseStamp {
-    std::string guid;
-    scene::EntityID entity = scene::EntityID::INVALID;
-    std::string parent;
-    scene::Transform pose;
-    uint64_t markerLifetime = 0;
+    std::string guid; ///< オブジェクトの GUID。
+    scene::EntityID entity = scene::EntityID::INVALID; ///< エンティティ。
+    std::string parent; ///< 親の GUID。ルートなら空。
+    scene::Transform pose; ///< ローカル姿勢。
+    uint64_t markerLifetime = 0; ///< 制御点マーカーのコンポーネント寿命。
 };
 
 PoseStamp CapturePose(scene::Scene& scene, scene::GameObject& object)
@@ -291,12 +297,12 @@ void CaptureChain(scene::Scene& scene, scene::GameObject* object, std::vector<Po
 }
 
 struct NewObject {
-    std::string guid = util::GenerateUUID();
-    std::string parent;
-    std::string name;
-    math::Vector3 position{};
-    bool marker = false;
-    PoseStamp stamp;
+    std::string guid = util::GenerateUUID(); ///< 新規オブジェクトの GUID。
+    std::string parent; ///< 親の GUID。
+    std::string name; ///< オブジェクト名。
+    math::Vector3 position{}; ///< ローカル位置 [m]。
+    bool marker = false; ///< 制御点マーカーとして作るか。
+    PoseStamp stamp; ///< 作成後の姿勢の記録。
 };
 
 /// @note typed referenceだけを拾う。未実体化Scriptは保存GUIDを含む場合に削除を保守的に拒否する。
@@ -351,15 +357,18 @@ public:
     {
         return std::any_of(m_objects.begin(), m_objects.end(), [&fields](const auto& object) { return fields.find(object.guid) != std::string::npos; });
     }
-    bool found = false;
+    bool found = false; ///< 参照が見つかったか。
 private:
     static uint64_t EntityKey(scene::EntityID id) { return static_cast<uint64_t>(id.generation) << 32 | id.index; }
-    const std::vector<NewObject>& m_objects;
-    std::unordered_set<std::string> m_guids;
-    std::unordered_set<uint64_t> m_entities;
+    const std::vector<NewObject>& m_objects; ///< 調べる対象の新規オブジェクト。所有しない。
+    std::unordered_set<std::string> m_guids; ///< 対象の GUID の集合。
+    std::unordered_set<uint64_t> m_entities; ///< 対象のエンティティの集合。
 };
 
-/// @note Keep runtime script callbacks outside the registry's generic lambda to avoid MSVC 14.51 C1001.
+/// @brief GameObject 上のスクリプトが持つ参照を probe へ集める。
+/// @param[in,out] object 調べる GameObject。
+/// @param[in,out] probe 参照の収集先。
+/// @note ランタイムのスクリプトコールバックは、レジストリの汎用ラムダの外に置く。MSVC 14.51 の C1001 を避けるため。
 void ProbeScriptReferences(scene::GameObject& object, ReferenceProbe& probe)
 {
     if (auto* scripts = object.GetComponent<scene::ScriptComponent>()) {
@@ -427,19 +436,19 @@ bool HasOtherReferences(scene::Scene& scene, scene::GameObject& owner, bool wate
 }
 
 struct PointPlan {
-    EditorContext* context = nullptr;
-    uint64_t sceneGeneration = 0;
-    std::string ownerGuid;
-    scene::EntityID ownerId = scene::EntityID::INVALID;
-    uint64_t componentLifetime = 0;
-    bool waterKind = false;
-    bool markerOnly = false;
-    PointAuthoring before, after;
-    std::vector<NewObject> created;
-    std::vector<PoseStamp> dependencies;
-    std::vector<PoseStamp> moved;
-    std::vector<math::Vector3> movedPositions;
-    bool validateConversion = false;
+    EditorContext* context = nullptr; ///< 操作対象のエディターコンテキスト。
+    uint64_t sceneGeneration = 0; ///< 計画時のシーン世代。
+    std::string ownerGuid; ///< 所有者の GUID。
+    scene::EntityID ownerId = scene::EntityID::INVALID; ///< 所有者のエンティティ。
+    uint64_t componentLifetime = 0; ///< 所有者のコンポーネント寿命。
+    bool waterKind = false; ///< 水面の制御点か。false ならスプライン。
+    bool markerOnly = false; ///< マーカーだけを作る計画か。
+    PointAuthoring before, after; ///< 変更前後の制御点データ。
+    std::vector<NewObject> created; ///< 新規に作るオブジェクト。
+    std::vector<PoseStamp> dependencies; ///< 参照元として記録する既存オブジェクト。
+    std::vector<PoseStamp> moved; ///< 移動するオブジェクトの記録。
+    std::vector<math::Vector3> movedPositions; ///< 移動後のローカル位置。
+    bool validateConversion = false; ///< 変換の整合性を検証するか。
 };
 
 scene::GameObject* ResolveOwner(EditorContext& ctx, const OpArgs& args)
@@ -1300,16 +1309,16 @@ uint64_t CurrentClothTopology(const scene::ClothComponent& cloth)
 }
 
 struct ClothBindingPlan {
-    EditorContext* context = nullptr;
-    uint64_t sceneGeneration = 0;
-    std::string ownerGuid;
-    scene::EntityID owner = scene::EntityID::INVALID;
-    uint64_t lifetime = 0;
-    uint64_t topology = 0;
-    bool checkTopology = false;
-    std::vector<scene::ClothAttachment> before, after;
-    std::vector<NewObject> created;
-    uint32_t editedBinding = 0;
+    EditorContext* context = nullptr; ///< 操作対象のエディターコンテキスト。
+    uint64_t sceneGeneration = 0; ///< 計画時のシーン世代。
+    std::string ownerGuid; ///< 所有者の GUID。
+    scene::EntityID owner = scene::EntityID::INVALID; ///< 所有者のエンティティ。
+    uint64_t lifetime = 0; ///< 所有者のコンポーネント寿命。
+    uint64_t topology = 0; ///< トポロジーの署名。
+    bool checkTopology = false; ///< トポロジーの変化を検査するか。
+    std::vector<scene::ClothAttachment> before, after; ///< 変更前後のクロスの固定点。
+    std::vector<NewObject> created; ///< 新規に作るオブジェクト。
+    uint32_t editedBinding = 0; ///< 編集中の固定点の番号。
 };
 
 bool ApplyClothBinding(const std::shared_ptr<ClothBindingPlan>& plan, bool apply, std::string& reason)
@@ -1422,7 +1431,14 @@ std::shared_ptr<ClothBindingPlan> MakeClothBindingPlan(EditorContext& ctx, scene
     return plan;
 }
 
-/// @note 作成と既存先への接続で同じ粒子・topology・属性検証を使い、Scene変更前にplanを完成させる。
+/// @brief Cloth の接続計画を作る。
+/// @param[in,out] plan 作る接続計画。
+/// @param[in] cloth 対象の Cloth。
+/// @param[in] args Operator の引数 (particle / id など)。
+/// @param[in] targetGuid 接続先の GameObject の GUID。
+/// @param[in] bind true なら接続を作る。false なら解除する。
+/// @return 成功か、検証に失敗した理由。
+/// @note 作成と既存先への接続で同じ粒子・topology・属性検証を使い、シーンを変更する前に計画を完成させる。
 OpResult PrepareClothBinding(ClothBindingPlan& plan, const scene::ClothComponent& cloth,
     const OpArgs& args, const std::string& targetGuid, bool bind)
 {
@@ -1512,7 +1528,12 @@ OpResult CommitClothBinding(const std::shared_ptr<ClothBindingPlan>& plan)
     return result;
 }
 
-/// @note 新規または明示rebindだけに現在topologyを刻む。旧接続の読み込みではverifiedにしない。
+/// @brief Cloth の接続を作る、または解除する Operator の本体。
+/// @param[in,out] context Operator の実行文脈。
+/// @param[in] args Operator の引数。
+/// @param[in] bind true なら接続を作る。false なら解除する。
+/// @return 実行結果。
+/// @note 新規または明示した再接続のときだけ、現在の topology を刻む。保存済みの接続を読み込んだだけでは verified にしない。
 OpResult EditClothBinding(OpContext& context, const OpArgs& args, bool bind)
 {
     auto& ctx = context.ctx;

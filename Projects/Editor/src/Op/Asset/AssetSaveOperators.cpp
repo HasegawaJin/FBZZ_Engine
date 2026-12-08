@@ -2,7 +2,7 @@
 /// @brief   マテリアルとプレハブをファイルへ保存する Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note Inspector のボタンから直接ファイルを書いていた処理を、メニュー・AI バスと同じ経路に載せるために移した。Inspector は Operator を呼ぶだけで、ディレクトリ作成も保存も行わない。
+/// @note Inspector のボタンから直接ファイルを書かず、メニュー・AI バスと同じ経路に載せる。Inspector は Operator を呼ぶだけで、ディレクトリ作成も保存も行わない。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 

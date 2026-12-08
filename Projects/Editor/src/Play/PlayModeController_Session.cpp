@@ -89,7 +89,7 @@ void PlayModeController::StartSession(bool shadowBakePrepared, bool allowPhysica
 
     std::vector<std::string> selected;
     for (const auto id : Ctx().selectedEntities) if (auto* object = EditScene()->GetGameObject(id)) selected.push_back(object->instanceId);
-    // Apply before clone callbacks so an automated start cannot briefly capture the host cursor.
+    // クローンのコールバックより前に適用する。自動起動が、ホストのカーソルを一瞬でも捕まえないようにする。
     m_previousPhysicalInputAllowed = core::Cursor::IsPhysicalInputAllowed();
     m_inputPolicyApplied = true;
     core::Cursor::SetPhysicalInputAllowed(allowPhysicalInput);
@@ -111,7 +111,7 @@ void PlayModeController::StartSession(bool shadowBakePrepared, bool allowPhysica
     std::vector<scene::EntityID> restored;
     for (const auto& guid : selected) if (auto* object = Ctx().activeScene->FindByGuid(guid)) restored.push_back(object->GetID());
     RestoreEntitySelection(Ctx(), std::move(restored));
-    // Restore editor-only visibility on the clone, leaving original authoring objects untouched.
+    // Editor 専用の表示状態をクローン側へ戻す。元の作成中のオブジェクトには触れない。
     m_host.removeEditorHiding();
     auto& runtime = ActiveRuntime();
     runtime.ApplySettings(Ctx().projectSettings);

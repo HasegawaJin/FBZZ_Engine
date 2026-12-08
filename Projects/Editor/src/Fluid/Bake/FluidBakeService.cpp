@@ -165,11 +165,11 @@ bool PublishFluidBakeStage(const std::filesystem::path& stage,
 {
     outRollbackIncomplete = false;
     struct Entry {
-        std::filesystem::path source;
-        std::filesystem::path target;
-        std::filesystem::path backup;
-        bool backedUp = false;
-        bool published = false;
+        std::filesystem::path source; ///< 公開元の仮出力ファイル。
+        std::filesystem::path target; ///< 公開先のファイル。
+        std::filesystem::path backup; ///< 公開前の既存ファイルの退避先。
+        bool backedUp = false; ///< 既存ファイルを退避したか。
+        bool published = false; ///< 仮出力を公開先へ移したか。
     };
     std::vector<Entry> entries;
     std::error_code error;
@@ -311,15 +311,18 @@ void ApplyFluidDraftQuality(fluid::FluidRecipe& recipe)
 }
 
 struct PreviewOutcome {
-    bool success = false;
-    std::string message;
-    std::string fingerprint;
-    int frame = 0;
-    std::uint32_t seed = 0;
+    bool success = false; ///< 焼きに成功したか。
+    std::string message; ///< 失敗時のメッセージ。
+    std::string fingerprint; ///< 入力の指紋。
+    int frame = 0; ///< プレビューしたフレーム番号。
+    std::uint32_t seed = 0; ///< プレビューに使った乱数シード。
 };
 
-/// @note Inspector のプレビューと同じ式で市松の上へ合成した、不透明な 8bit の絵にする。
-/// @note 透過のまま出さない: 読む側 (AI・画像ビューアー) ごとに下地が違い、同じ PNG が別の絵に見える。
+/// @brief コマを市松の上へ合成し、不透明な 8bit の画像にする。
+/// @param[in] frame 合成するコマ。
+/// @param[in] shading コマの描画方式。
+/// @return 不透明な RGBA 8bit の画素列。
+/// @note Inspector のプレビューと同じ式で合成する。透過のまま出さない理由は、読む側 (AI・画像ビューアー) ごとに下地が違い、同じ PNG が別の絵に見えるため。
 std::vector<std::uint8_t> CompositeFrame(const asset::FluidFrameImage& frame, fluid::FluidShading shading)
 {
     const bool premultiplied = asset::FluidShadingIsPremultiplied(shading);
@@ -365,8 +368,14 @@ void BlitTile(const std::vector<std::uint8_t>& tile, int tileSize, int sheetWidt
     }
 }
 
-/// @note 2D のプレビュー (別スレッド) は **焼きと同じ入口** (RenderFluidBakeFrames) でコマを解く。
-/// @note 見えている絵は焼いたアトラスのそのコマと 1 画素まで同じ。
+/// @brief 2D のプレビューを別スレッドで解き、PNG に書き出す。
+/// @param[in] source 解くレシピ。
+/// @param[in] request プレビューの要求。
+/// @param[in] pngPath 書き出す PNG のパス。
+/// @param[out] progress 進行度 [0,1]。
+/// @param[in] cancel 立てると中断する。
+/// @return プレビューの結果。
+/// @note 焼きと同じ入口 (RenderFluidBakeFrames) でコマを解くので、見えている絵は焼いたアトラスのそのコマと 1 画素まで同じ。
 PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPreviewRequest& request,
                               const std::filesystem::path& pngPath, std::atomic<float>& progress,
                               const std::atomic<bool>& cancel)
@@ -465,72 +474,72 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
 
 struct FluidBakeService::Impl {
     struct Job {
-        FluidJobStatus status;
-/// @brief 同じ .fluid の重複を弾く鍵 (Analytic の 3D は空)。
-        std::string key;
-        std::string fluidAbs;
-        std::string projectRoot;
-        std::filesystem::path finalDirectory;
-        std::filesystem::path stageDirectory;
-        std::string outputStem;
-        bool preserveStageOnFailure = false;
-        fluid::FluidRecipe recipe;
-        bool volume = false;
-        FluidBakeRequest bakeRequest;
-        std::vector<FluidEffectLayer> effectLayers;
-        std::vector<std::string> effectFiles;
-        std::vector<std::string> effectMaterials;
-        std::string effectVfxPath;
-        std::size_t effectIndex = 0;
-        FluidPreviewRequest previewRequest;
-        asset::VolumeFlipbookBakeSettings volumeSettings;
+        FluidJobStatus status; ///< ジョブの状態。UI へ公開する。
+        std::string key; ///< 同じ .fluid の重複を弾く鍵。Analytic の 3D は空。
+        std::string fluidAbs; ///< .fluid ファイルの絶対パス。
+        std::string projectRoot; ///< プロジェクトルート。
+        std::filesystem::path finalDirectory; ///< 最終出力のディレクトリ。
+        std::filesystem::path stageDirectory; ///< 仮出力のディレクトリ。公開が終わるまで最終出力に触れない。
+        std::string outputStem; ///< 出力ファイル名の語幹。
+        bool preserveStageOnFailure = false; ///< 失敗時に仮出力を残すか。
+        fluid::FluidRecipe recipe; ///< 焼き対象のレシピ。
+        bool volume = false; ///< 3D (ボリューム) の焼きか。
+        FluidBakeRequest bakeRequest; ///< 2D の焼きの要求。
+        std::vector<FluidEffectLayer> effectLayers; ///< エフェクトとして登録するレイヤー。
+        std::vector<std::string> effectFiles; ///< 生成するエフェクトのファイル。
+        std::vector<std::string> effectMaterials; ///< 生成するエフェクトのマテリアル。
+        std::string effectVfxPath; ///< 生成する VFX ファイルのパス。
+        std::size_t effectIndex = 0; ///< エフェクトの処理中のレイヤー番号。
+        FluidPreviewRequest previewRequest; ///< プレビューの要求。
+        asset::VolumeFlipbookBakeSettings volumeSettings; ///< 3D の焼きの設定。
 
         /// @note shared_ptr にする: キャンセル直後に残る WIC 書き込み中も Job より長く生存する。
         std::shared_ptr<std::atomic<float>> progress = std::make_shared<std::atomic<float>>(0.0f);
-        std::shared_ptr<asset::FluidBakeTiming> timing = std::make_shared<asset::FluidBakeTiming>();
-        std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
-        std::future<asset::FluidBakeResult> flatBake;
-        std::future<PreviewOutcome> flatPreview;
+        std::shared_ptr<asset::FluidBakeTiming> timing = std::make_shared<asset::FluidBakeTiming>(); ///< 焼きの各段階の所要時間。
+        std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false); ///< キャンセル要求。true で worker が中断する。
+        std::future<asset::FluidBakeResult> flatBake; ///< 2D の焼きの非同期結果。
+        std::future<PreviewOutcome> flatPreview; ///< 2D のプレビューの非同期結果。
 
-        bool previewRecorded = false;
-        int readbackMisses = 0;
-        std::chrono::steady_clock::time_point started;
-        std::chrono::steady_clock::time_point lastTimingTick;
-        std::chrono::steady_clock::time_point lastCompletedTick;
-        int lastCompletedFrames = 0;
+        bool previewRecorded = false; ///< プレビューを記録済みか。
+        int readbackMisses = 0; ///< GPU の読み戻しが間に合わなかった連続回数。
+        std::chrono::steady_clock::time_point started; ///< ジョブを開始した時刻。
+        std::chrono::steady_clock::time_point lastTimingTick; ///< 所要時間を最後に更新した時刻。
+        std::chrono::steady_clock::time_point lastCompletedTick; ///< フレーム完了数を最後に更新した時刻。
+        int lastCompletedFrames = 0; ///< 最後に更新した時点の完了フレーム数。
     };
 
     struct Finished {
-        FluidJobStatus status;
-        bool hasFlat = false;
-        asset::FluidBakeResult flat;
-        bool hasVolume = false;
-        asset::VolumeFlipbookBakeResult volume;
-        asset::VolumeFlipbookBakeSettings volumeSettings;
+        FluidJobStatus status; ///< 完了したジョブの状態。
+        bool hasFlat = false; ///< 2D の結果を持つか。
+        asset::FluidBakeResult flat; ///< 2D の焼きの結果。
+        bool hasVolume = false; ///< 3D の結果を持つか。
+        asset::VolumeFlipbookBakeResult volume; ///< 3D の焼きの結果。
+        asset::VolumeFlipbookBakeSettings volumeSettings; ///< 3D の焼きの設定。
     };
 
     /// @note キャンセル後の 2D worker は完了まで保持し、同じ .fluid の次の焼きと競合させない。
     struct Orphan {
-        std::string key;
-        std::filesystem::path stageDirectory;
-        std::future<asset::FluidBakeResult> bake;
-        std::future<PreviewOutcome> preview;
+        std::string key; ///< キャンセルしたジョブの重複防止の鍵。
+        std::filesystem::path stageDirectory; ///< worker が書き込み中の仮出力のディレクトリ。
+        std::future<asset::FluidBakeResult> bake; ///< キャンセル後に完了を待つ 2D の焼きの結果。
+        std::future<PreviewOutcome> preview; ///< キャンセル後に完了を待つ 2D のプレビューの結果。
     };
 
-    std::vector<std::unique_ptr<Job>> active;
-    std::deque<Finished> finished;
-    std::vector<Orphan> orphans;
-    std::deque<std::string> reloadQueue;
-    asset::VolumeFlipbookBaker baker;
-    renderer::ResourceManager* bakerResources = nullptr;
-    Job* volumeJob = nullptr;
-/// @brief baker が今 Atlas を持っている 3D の焼きの id (TakeBakedFlipbook の持ち主)。
-    std::uint32_t bakerResultJob = 0;
-    std::uint32_t nextId = 1;
-/// @brief 前のフレームに AllowVolumePreviewSwitch が呼ばれたか / そのとき渡した可否。
-    bool previewSwitchAsked = false;
-    bool previewSwitchAllowed = true;
+    std::vector<std::unique_ptr<Job>> active; ///< 実行中のジョブ。
+    std::deque<Finished> finished; ///< 完了して UI へ渡す前のジョブ。
+    std::vector<Orphan> orphans; ///< キャンセル後も完了まで保持する 2D の worker。
+    std::deque<std::string> reloadQueue; ///< 完了後に再読み込みするアセットのパス。
+    asset::VolumeFlipbookBaker baker; ///< 3D の焼きを行う baker。
+    renderer::ResourceManager* bakerResources = nullptr; ///< baker が使うリソース管理。所有しない。
+    Job* volumeJob = nullptr; ///< baker を使っている実行中の 3D ジョブ。無ければ nullptr。
+    std::uint32_t bakerResultJob = 0; ///< baker が今 Atlas を持っている 3D の焼きの ID。TakeBakedFlipbook の持ち主。
+    std::uint32_t nextId = 1; ///< 次に割り当てるジョブ ID。
+    bool previewSwitchAsked = false; ///< 前のフレームに AllowVolumePreviewSwitch が呼ばれたか。
+    bool previewSwitchAllowed = true; ///< 3D のプレビューへ切り替えてよいか。
 
+    /// @brief 同じ鍵の焼きが実行中、または中止後の worker が残っているかを調べる。
+    /// @param[in] key 重複を弾く鍵。空なら常に false。
+    /// @return 実行中のジョブ、そのエフェクトのファイル、残った worker のいずれかが鍵と一致したら true。
     [[nodiscard]] bool KeyBusy(const std::string& key) const
     {
         if (key.empty()) {
@@ -550,6 +559,9 @@ struct FluidBakeService::Impl {
         });
     }
 
+    /// @brief 完了したジョブの結果を ID で探す。
+    /// @param[in] id ジョブ ID。
+    /// @return 見つかった結果。無ければ nullptr。
     [[nodiscard]] const Finished* FindFinished(std::uint32_t id) const
     {
         for (const Finished& record : finished)
@@ -623,6 +635,10 @@ struct FluidBakeService::Impl {
         return true;
     }
 
+    /// @brief 仮出力のファイルが公開される先のパスを求める。
+    /// @param[in] job 対象のジョブ。
+    /// @param[in] staged 仮出力のファイルのパス (UTF-8)。
+    /// @return 最終出力のディレクトリにファイル名を付けたパス。staged が空なら空文字列。
     [[nodiscard]] std::string FinalOutputPath(const Job& job, const std::string& staged) const
     {
         if (staged.empty()) {
@@ -925,6 +941,9 @@ struct FluidBakeService::Impl {
         }
     }
 
+    /// @brief 3D のプレビューの進行を 1 フレーム進める。
+    /// @param[in,out] job 進行中のジョブ。
+    /// @param[in,out] ctx Editor の共有コンテキスト。
     /// @note RecordPreview で描いた次のフレームで読み戻す (理由は VolumeFlipbookBaker.hpp を参照)。
     void TickVolumePreview(Job& job, EditorContext& ctx)
     {

@@ -64,6 +64,10 @@ float PlanarLength(const math::Vector3& v)
     return std::sqrt(v.x * v.x + v.y * v.y);
 }
 
+/// @brief 2D の向きを xy だけで取り出して正規化する。
+/// @param[in] d 元の向き。
+/// @param[in] fallback xy の長さが 0 のときに返す向き。
+/// @return xy 平面の単位ベクトル。
 /// @note 2D の絵は奥行きを見ないので xy だけで向きを取る。
 math::Vector3 PlanarDirection(const math::Vector3& d, const math::Vector3& fallback)
 {
@@ -84,6 +88,11 @@ float DomainLength(const FluidViewMapping& mapping, float pixels)
     return mapping.size > 0.0f ? pixels * 2.0f / mapping.size : 0.0f;
 }
 
+/// @brief 領域内の向きに沿って、画面上の点を動かす。
+/// @param[in] from 画面上の始点。
+/// @param[in] domainDirection 領域内の向き。
+/// @param[in] pixels 動かす長さ [画素]。
+/// @return 動かした後の画面上の点。
 /// @note 画面は y 下向き。
 ImVec2 AlongScreen(const ImVec2& from, const math::Vector3& domainDirection, float pixels)
 {
@@ -97,6 +106,9 @@ float ScreenDistance(const ImVec2& a, const ImVec2& b)
     return std::sqrt(dx * dx + dy * dy);
 }
 
+/// @brief 部品アイコンの大きさを返す。
+/// @param[in] mapping 領域と画面の対応。
+/// @return アイコンの大きさ [画素]。
 /// @note PickFluidPart は ImGui の文脈なしでも呼ばれる (テスト) ので、アイコンの大きさはフォントでなく正方形から決める。
 float IconPixels(const FluidViewMapping& mapping)
 {
@@ -110,6 +122,10 @@ bool ForceIsPlaced(const FluidForce& force)
         || force.type == Type::Vortex;
 }
 
+/// @brief 領域全体に効く力のアイコンの中心を返す。
+/// @param[in] mapping 領域と画面の対応。
+/// @param[in] slot 左上から横に並べたアイコンの順番 (0 始まり)。
+/// @return アイコンの中心の画面座標。
 /// @note 領域全体に効く力は置き場所が無いので、左上に並べたアイコンで見せる。描く側と選ぶ側で並びを揃える。
 ImVec2 GlobalForceIconCenter(const FluidViewMapping& mapping, int slot)
 {
@@ -128,6 +144,9 @@ int GlobalForceSlot(const FluidRecipe& recipe, int index, const FluidPartVisibil
     return slot;
 }
 
+/// @brief 向きの輪が画面に向いているか判定する。
+/// @param[in] direction 領域内の向き。
+/// @return 画面に向いていれば true。長さ 0 の向きは true。
 /// @note 長さ 0 の向きは上向き (FluidSourceWeight の既定) なので画面内として扱う。
 bool RingFacesView(const math::Vector3& direction)
 {
@@ -135,10 +154,10 @@ bool RingFacesView(const math::Vector3& direction)
 }
 
 struct ConeFrame {
-    math::Vector3 axis;
-    math::Vector3 across;
-    float length = 0.0f;
-    float radius = 0.0f;
+    math::Vector3 axis; ///< 円錐の軸の向き。画面内の単位ベクトル。
+    math::Vector3 across; ///< 軸に直交する画面内の向き。
+    float length = 0.0f; ///< 円錐の長さ。
+    float radius = 0.0f; ///< 円錐の底の半径。
 };
 
 ConeFrame MakeConeFrame(const FluidSource& source)
@@ -154,10 +173,10 @@ ConeFrame MakeConeFrame(const FluidSource& source)
 /// @note カプセル / 円柱の芯を画面内に倒した枠。size.x = 半径、size.y = 軸方向の長さの半分。
 /// @note 2D の絵は奥行きを見ないので、円錐と同じく軸の xy 成分だけで描く。
 struct SegmentFrame {
-    math::Vector3 axis;
-    math::Vector3 across;
-    float half = 0.0f;
-    float radius = 0.0f;
+    math::Vector3 axis; ///< 軸の向き。画面内の単位ベクトル。
+    math::Vector3 across; ///< 軸に直交する画面内の向き。
+    float half = 0.0f; ///< 軸方向の長さの半分。
+    float radius = 0.0f; ///< 半径。
 };
 
 SegmentFrame MakeSegmentFrame(const math::Vector3& direction, const math::Vector3& size)
@@ -171,11 +190,11 @@ SegmentFrame MakeSegmentFrame(const math::Vector3& direction, const math::Vector
 }
 
 struct Plate {
-    math::Vector3 right;
-    math::Vector3 up;
-    math::Vector3 normal;
-    math::Vector3 ax;
-    math::Vector3 ay;
+    math::Vector3 right; ///< 板の右方向。
+    math::Vector3 up; ///< 板の上方向。
+    math::Vector3 normal; ///< 板の法線。
+    math::Vector3 ax; ///< 右方向に幅を掛けた辺ベクトル。
+    math::Vector3 ay; ///< 上方向に高さを掛けた辺ベクトル。
 };
 
 Plate MakePlate(const FluidSource& source)
@@ -194,10 +213,10 @@ bool TextureOffersDirection(const Plate& plate)
 
 /// @note 部品の基準位置・動き・time の姿。
 struct PartView {
-    const math::Vector3* base = nullptr;
-    const fluid::FluidMotion* motion = nullptr;
-    math::Vector3 posed;
-    bool placed = true;
+    const math::Vector3* base = nullptr; ///< 部品の基準位置。所有しない。
+    const fluid::FluidMotion* motion = nullptr; ///< 部品の動き。所有しない。無ければ nullptr。
+    math::Vector3 posed; ///< 評価時刻での位置。
+    bool placed = true; ///< 部品が配置されているか。
 };
 
 bool ViewPart(const FluidRecipe& recipe, Kind list, int index, float evalTime, PartView& out)
@@ -256,6 +275,14 @@ void AddHandle(std::vector<FluidPartHandle>& out, Kind list, int index, FluidHan
     out.push_back(handle);
 }
 
+/// @brief 部品の操作ハンドルを集める。
+/// @param[out] out ハンドルの追加先。
+/// @param[in] mapping 領域と画面の対応。
+/// @param[in] recipe 部品を持つレシピ。
+/// @param[in] list 部品の種類。
+/// @param[in] index 種類内の番号。
+/// @param[in] evalTime 部品の姿を評価する時刻 [s]。
+/// @param[in] full Center 以外のハンドルも集めるか。
 /// @note Center は必ず先頭に積む (DrawSelectedHandles が向きの線の根元に使う)。
 void CollectPartHandles(std::vector<FluidPartHandle>& out, const FluidViewMapping& mapping, const FluidRecipe& recipe,
                         Kind list, int index, float evalTime, bool full)
@@ -386,6 +413,10 @@ void DragHalfExtents(math::Vector3& size, float dx, float dy)
     size.y = (std::max)(std::abs(dy), kMinPartSize);
 }
 
+/// @brief 板の大きさをドラッグで変える。
+/// @param[in,out] source 大きさを書き換える発生源。
+/// @param[in] dx 中心から掴んだ角までの領域座標の差 (x)。
+/// @param[in] dy 中心から掴んだ角までの領域座標の差 (y)。
 /// @note 板の角 = center + right × sx + up × sy (xy だけ) を解いて sx / sy を戻す。
 void DragPlateSize(FluidSource& source, float dx, float dy)
 {
@@ -414,6 +445,13 @@ void DragPlateSize(FluidSource& source, float dx, float dy)
     source.size.y = (std::max)(std::abs(b), kMinPartSize);
 }
 
+/// @brief 部品の種類によらない共通のドラッグを適用する。
+/// @param[in,out] center 部品の基準の中心。
+/// @param[in,out] motion 部品の動き。
+/// @param[in] posed 動きを反映した現在の位置。
+/// @param[in] handle 掴んでいるハンドル。
+/// @param[in] target カーソルの領域座標。
+/// @return 処理したら true。
 /// @note Center / MotionKey は部品の種類によらない。処理したら true。
 bool ApplyCommonDrag(math::Vector3& center, fluid::FluidMotion& motion, const math::Vector3& posed,
                      const FluidPartHandle& handle, const math::Vector3& target)
@@ -533,6 +571,11 @@ float SegmentDistance(const math::Vector3& p, const math::Vector3& a, const math
     return std::sqrt(dx * dx + dy * dy);
 }
 
+/// @brief 点が凸四角形の中か辺の近くにあるか判定する。
+/// @param[in] corners 四角形の 4 つの角。
+/// @param[in] p 判定する点。
+/// @param[in] tolerance 辺の近さとして許す距離。
+/// @return 中か辺の近くなら true。
 /// @note 凸四角形の中か、辺の近く。真横を向いた板は面積 0 の線になるので、辺の近さで拾う。
 bool QuadContains(const math::Vector3 (&corners)[4], const math::Vector3& p, float tolerance)
 {
@@ -671,10 +714,10 @@ ImU32 Brighten(ImU32 color, float amount)
 }
 
 struct PartStyle {
-    ImU32 base = 0;
-    ImU32 line = 0;
-    ImU32 faint = 0;
-    float thickness = 1.5f;
+    ImU32 base = 0; ///< 部品の基本色。
+    ImU32 line = 0; ///< 輪郭線の色。
+    ImU32 faint = 0; ///< 薄く描く部分の色。
+    float thickness = 1.5f; ///< 線の太さ [画素]。
 };
 
 PartStyle MakeStyle(ImU32 base, bool active, bool selected, int activeAlpha = 230, int inactiveAlpha = 110)
@@ -733,6 +776,14 @@ void DrawDiamond(ImDrawList* drawList, const ImVec2& c, float r, ImU32 fill, ImU
     }
 }
 
+/// @brief カプセル / 円柱の輪郭を描く。
+/// @param[in,out] drawList 描画先。
+/// @param[in] mapping 領域と画面の対応。
+/// @param[in] c 中心の領域座標。
+/// @param[in] frame 軸・半長・半径。
+/// @param[in] rounded true なら両端を半円でつなぐ。
+/// @param[in] color 線の色。
+/// @param[in] thickness 線の太さ [画素]。
 /// @note カプセル / 円柱の輪郭。rounded なら両端を半円でつなぐ (円柱は平らな端なので長方形)。
 void DrawSegmentOutline(ImDrawList* drawList, const FluidViewMapping& mapping, const math::Vector3& c,
                         const SegmentFrame& frame, bool rounded, ImU32 color, float thickness)

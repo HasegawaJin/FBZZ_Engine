@@ -43,9 +43,9 @@ bool ApplyPlacementCellBudget(std::vector<renderer::InstancePlacement>& staged, 
     uint32_t cap, uint32_t seed, TerrainPaintDiagnostics* diagnostics)
 {
     struct RankedPlacement {
-        scene::WorldCellId cell;
-        uint64_t rank;
-        size_t slot;
+        scene::WorldCellId cell; ///< 配置を含むワールドセル。
+        uint64_t rank; ///< 配置の優先順位を決める値。小さいほど先に採用する。
+        size_t slot; ///< 配置の候補の番号。
     };
     const scene::WorldCellGrid grid{{}, scene::VEGETATION_BUDGET_CELL_SIZE};
     std::vector<RankedPlacement> ranked;
@@ -151,8 +151,8 @@ namespace terrain_scatter_detail {
 
 /// @note ブラシの距離は高さ差を含めず、地形軸に沿った world m で測る。
 struct ScatterPlane {
-    const scene::Transform& transform;
-    math::Quaternion inverseRotation;
+    const scene::Transform& transform; ///< 地形のトランスフォーム。参照先は呼び出し側が保持する。
+    math::Quaternion inverseRotation; ///< ワールドから地形ローカルへの逆回転。
 
     math::Vector3 Project(const math::Vector3& world) const
     {
@@ -198,7 +198,7 @@ math::Vector3 ProjectCoveragePoint(const math::Quaternion& inverse, const math::
     return point;
 }
 
-/// @note A dab needs only nearby centers; polygon coverage keeps the original ordered edge traversal.
+/// @note 1 回のダブに要るのは近くの中心だけ。多角形の被覆は、元の順序つきの辺の走査を保つ。
 class TerrainScatterCoverage {
 public:
     TerrainScatterCoverage(const scene::Transform& terrain, const TerrainScatterBrush& brush)
@@ -224,6 +224,9 @@ public:
         }
     }
 
+    /// @brief ワールド座標の点が、ブラシの領域にどれだけ覆われるかを求める。
+    /// @param[in] world 調べるワールド座標 [m]。
+    /// @return 被覆率 [0,1]。領域の外は 0。
     [[nodiscard]] float At(const math::Vector3& world) const
     {
         const auto point = Project(world);
@@ -257,8 +260,8 @@ public:
 
 private:
     struct Cell {
-        int32_t x = 0, z = 0;
-        bool operator==(const Cell&) const = default;
+        int32_t x = 0, z = 0; ///< 格子セルの X 番号と Z 番号。
+        bool operator==(const Cell&) const = default; ///< セルの等値比較。
     };
     struct CellHash {
         size_t operator()(Cell cell) const
@@ -267,14 +270,21 @@ private:
         }
     };
 
+    /// @brief ワールド座標を地形ローカル座標へ変換する。
+    /// @param[in] world 変換するワールド座標 [m]。
+    /// @return 地形ローカル座標 [m]。
     [[nodiscard]] math::Vector3 Project(const math::Vector3& world) const
     {
         return ProjectCoveragePoint(m_inverse, m_origin, world);
     }
 
+    /// @brief 点が属する格子セルを求める。
+    /// @param[in] point 地形ローカル座標 [m]。
+    /// @param[out] out セルの番号。
+    /// @return 座標が範囲外 (非有限または大きすぎる) なら false。
     [[nodiscard]] bool Locate(const math::Vector3& point, Cell& out) const
     {
-        // A cell is wider than the radius to cover rounding in the original float distance check.
+        // 元の float の距離判定の丸めを覆うため、セルは半径より広くとる。
         const double cellSize = 2.0 * m_brush.radius;
         const double x = static_cast<double>(point.x) / cellSize;
         const double z = static_cast<double>(point.z) / cellSize;
@@ -286,12 +296,12 @@ private:
         return true;
     }
 
-    math::Vector3 m_origin;
-    math::Quaternion m_inverse;
-    TerrainScatterBrush m_brush;
-    std::vector<math::Vector3> m_centers;
-    std::unordered_map<Cell, std::vector<math::Vector3>, CellHash> m_cells;
-    Cell m_cellMin{INT32_MAX, INT32_MAX}, m_cellMax{INT32_MIN, INT32_MIN};
+    math::Vector3 m_origin; ///< 地形ローカルでの原点。
+    math::Quaternion m_inverse; ///< ワールドから地形ローカルへの逆回転。
+    TerrainScatterBrush m_brush; ///< ブラシの設定。
+    std::vector<math::Vector3> m_centers; ///< ブラシの中心。地形ローカル座標。
+    std::unordered_map<Cell, std::vector<math::Vector3>, CellHash> m_cells; ///< 格子セルごとの中心の一覧。
+    Cell m_cellMin{INT32_MAX, INT32_MAX}, m_cellMax{INT32_MIN, INT32_MIN}; ///< 中心が含まれるセル範囲の最小値と最大値。
 };
 } // namespace terrain_scatter_detail
 
@@ -355,8 +365,8 @@ bool ValidateTerrainRegion(const scene::Transform& terrain, const TerrainScatter
     }
     const auto cross = [](const auto& a, const auto& b, const auto& c) { return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x); };
     struct Edge {
-        size_t index;
-        float minX, maxX, minZ, maxZ;
+        size_t index; ///< 辺の始点の番号。
+        float minX, maxX, minZ, maxZ; ///< 辺の X 範囲と Z 範囲。
     };
     std::vector<Edge> edges;
     edges.reserve(points.size());
@@ -375,7 +385,7 @@ bool ValidateTerrainRegion(const scene::Transform& terrain, const TerrainScatter
         return false;
     }
     std::sort(edges.begin(), edges.end(), [](const Edge& left, const Edge& right) { return left.minX < right.minX; });
-    // Sorting by left edge avoids testing disjoint X intervals; touching intervals still need the crossing test.
+    // 左端で並べると、重ならない X 区間の判定を省ける。接する区間には、まだ交差の判定が要る。
     for (size_t i = 0; i < n; ++i) {
         const auto& left = edges[i];
         const auto& a = points[left.index];

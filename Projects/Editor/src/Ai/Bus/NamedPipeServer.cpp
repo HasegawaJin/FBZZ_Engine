@@ -36,9 +36,10 @@ int WaitOverlapped(HANDLE pipe, OVERLAPPED& overlapped, HANDLE stopEvent, DWORD&
 
 struct NamedPipeServer::Impl {
     struct Pending {
-        HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        std::string request;
-        std::string response;
+        HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr); ///< 応答が揃ったことを通知するイベント。
+        std::string request; ///< 受け取った要求の本文。
+        std::string response; ///< 返す応答の本文。
+        /// @brief 応答の完了を通知するイベントを閉じる。
         ~Pending() {
             if (ready) {
                 CloseHandle(ready);
@@ -47,16 +48,16 @@ struct NamedPipeServer::Impl {
     };
 
     struct Worker {
-        std::thread thread;
-        std::atomic<bool> finished{false};
+        std::thread thread; ///< クライアントを処理するスレッド。
+        std::atomic<bool> finished{false}; ///< 処理が終わったか。
     };
 
-    std::wstring pipeName;
-    std::thread listener;
-    std::atomic<bool> running{false};
-    HANDLE stopEvent = nullptr;
-    std::mutex queueMutex;
-    std::deque<std::shared_ptr<Pending>> queue;
+    std::wstring pipeName; ///< パイプの名前。
+    std::thread listener; ///< 接続を待つ listener スレッド。
+    std::atomic<bool> running{false}; ///< 稼働中か。
+    HANDLE stopEvent = nullptr; ///< 停止を通知するイベント。
+    std::mutex queueMutex; ///< queue を守る排他。
+    std::deque<std::shared_ptr<Pending>> queue; ///< メインスレッドが処理する待ち行列。
     /// @note listener だけが変更し、Stop は listener の join 後に全 worker を join する。
     std::vector<std::unique_ptr<Worker>> workers;
 

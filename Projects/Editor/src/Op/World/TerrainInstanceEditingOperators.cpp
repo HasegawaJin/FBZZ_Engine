@@ -98,16 +98,16 @@ bool Vector(const OpData* value,math::Vector3& out)
     return math::IsFinite(out);
 }
 struct LinkedGroup {
-    math::Vector3 root;
-    std::string source,owner;
-    uint32_t id=0,rank=0;
-    std::vector<const asset::InstanceSetAsset*> definitions;
-    std::vector<std::string> owners;
-    bool remove=false;
+    math::Vector3 root; ///< グループの代表位置。
+    std::string source,owner; ///< ソースのパスと所有者の ID。
+    uint32_t id=0,rank=0; ///< グループの ID と、順位を決める最小の ID。
+    std::vector<const asset::InstanceSetAsset*> definitions; ///< グループが参照する定義。
+    std::vector<std::string> owners; ///< グループを持つ所有者。
+    bool remove=false; ///< 削除対象か。
 };
 struct LinkedGroups {
-    std::vector<LinkedGroup> groups;
-    std::unordered_map<std::string,std::unordered_map<uint32_t,size_t>> rows;
+    std::vector<LinkedGroup> groups; ///< 連動するグループの一覧。
+    std::unordered_map<std::string,std::unordered_map<uint32_t,size_t>> rows; ///< 所有者の ID と配置 ID ごとの、groups 内の番号。
 };
 LinkedGroups GroupRows(scene::Scene& scene,const scene::TerrainComponent& terrain,const scene::Transform& ground,
     const OpData* sources,const TerrainScatterBrush* brush,float keep,uint32_t seed)

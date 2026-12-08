@@ -1,5 +1,5 @@
 /// @file    PlayChangesAdoption.cpp
-/// @brief   Whitelisted native values and generated forests cross Play boundaries without runtime resources.
+/// @brief   ホワイトリストにあるネイティブの値と生成した森は、ランタイムのリソースを持ち込まずに Play の境界を越える。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
@@ -49,7 +49,7 @@ using scene::CameraComponent;
 using scene::TargetPointComponent;
 using scene::TransformConstraintComponent;
 using Births = std::array<uint64_t, 3>;
-/// @note Draft IDs never alias an earlier Play session, including a new controller for a reloaded project.
+/// @note 下書きの ID は、再読み込みしたプロジェクトの新しいコントローラーを含め、前の Play セッションの ID と重ならない。
 std::atomic<uint64_t> g_nextDraftId{1};
 uint64_t ReserveDraftId() {
     uint64_t value = g_nextDraftId.load(std::memory_order_relaxed);
@@ -92,7 +92,7 @@ OpData Vec4(float x, float y, float z, float w) {
     result.Push(w);
     return result;
 }
-/// @note This explicit list is independent of the registry: registering a new runtime component never enables adoption.
+/// @note この明示の一覧はレジストリに依存しない。新しいランタイムのコンポーネントを登録しても、採用が有効になることはない。
 template<typename T> constexpr bool SUPPORTED_COMPONENT = std::is_same_v<T, CameraComponent>
     || std::is_same_v<T, TargetPointComponent> || std::is_same_v<T, TransformConstraintComponent>;
 bool SupportedGenerated(GameObject& object, std::string& reason) {
@@ -108,7 +108,7 @@ bool SupportedGenerated(GameObject& object, std::string& reason) {
     }
     return supported;
 }
-/// @note Flattened persistent paths are both the selection contract and immutable review payload.
+/// @note 平坦にした永続パスが、選択の取り決めであり、変更できないレビューの内容でもある。
 OpData Values(GameObject& go) {
     OpData data = OpData::MakeObject();
     data.Set("GameObject.name", go.name);
@@ -290,14 +290,14 @@ void WriteValues(GameObject& go, const OpData& fields) {
     }
 }
 struct Node {
-    std::string guid, parent, name, tag;
-    int layer = 0, sibling = 0;
-    bool active = true;
-    math::Vector3 position, scale;
-    math::Quaternion rotation;
-    std::optional<CameraComponent> camera;
-    std::optional<TargetPointComponent> point;
-    std::optional<TransformConstraintComponent> constraint;
+    std::string guid, parent, name, tag; ///< オブジェクトの GUID、親の GUID、名前、タグ。
+    int layer = 0, sibling = 0; ///< レイヤー番号と、親の中での兄弟順位。
+    bool active = true; ///< 自身が有効か。
+    math::Vector3 position, scale; ///< ローカル位置とスケール。
+    math::Quaternion rotation; ///< ローカル回転。
+    std::optional<CameraComponent> camera; ///< カメラコンポーネント。持たなければ空。
+    std::optional<TargetPointComponent> point; ///< ターゲット点コンポーネント。持たなければ空。
+    std::optional<TransformConstraintComponent> constraint; ///< 変換制約コンポーネント。持たなければ空。
 };
 Node ReadNode(GameObject& go) {
     Node node;
@@ -372,7 +372,7 @@ bool RestoreGeneratedLocalAndOrder(Scene& scene, const std::vector<Node>& nodes,
         if (siblingCount < end - first || siblingCount > static_cast<size_t>(std::numeric_limits<int>::max())) {
             return Fail(reason, "SIBLING_CONFLICT: generated sibling group is incomplete or exceeds the hierarchy index range.");
         }
-        // External groups stay after every unowned sibling, while retaining their captured Play ordinal order.
+        // 外部のグループは、所有者のいない兄弟のすべての後ろに置く。捕捉した Play の序数の順は保つ。
         for (size_t index = first; index < end; ++index) {
             auto* object = scene.FindByGuid(ordered[index]->guid);
             const int desired = internal ? ordered[index]->sibling : static_cast<int>(siblingCount - 1);
@@ -384,7 +384,7 @@ bool RestoreGeneratedLocalAndOrder(Scene& scene, const std::vector<Node>& nodes,
     }
     return true;
 }
-/// @note SceneSerializer supplies canonical persistence; only detached, whitelisted plain-data nodes reach it.
+/// @note 正規の永続化は SceneSerializer が担う。そこへ届くのは、切り離したホワイトリストの単純なデータのノードだけ。
 std::string SerializeNodes(const std::vector<Node>& nodes, std::string& reason) {
     Scene scratch;
     for (const auto& node : nodes) { auto* object = scratch.TryCreateGameObject(node.name); if (!object) return {}; WriteNode(*object, node); }
@@ -399,24 +399,24 @@ std::string SerializeNodes(const std::vector<Node>& nodes, std::string& reason) 
     return scene::SceneSerializer::CapturePassiveClone(scratch, reason);
 }
 struct Original {
-    std::string guid, parent;
-    EntityID edit, play;
-    Births editBirths{}, playBirths{};
+    std::string guid, parent; ///< オブジェクトの GUID と親の GUID。
+    EntityID edit, play; ///< Edit シーン側と Play シーン側のエンティティ。
+    Births editBirths{}, playBirths{}; ///< Edit 側と Play 側のコンポーネント世代の記録。取り込み時に作り直されていないかの判定に使う。
 };
 struct Patch {
-    Original original;
-    OpData before, after;
+    Original original; ///< 採用前のオブジェクトの対応。
+    OpData before, after; ///< 採用前後の値。
 };
 struct Draft {
-    uint64_t id = 0;
-    std::vector<Patch> patches;
-    std::vector<Node> generated;
-    std::vector<Original> references;
-    std::vector<EntityID> created;
-    std::vector<Births> createdBirths;
-    std::string generatedText, diagnostic;
-    size_t preparedRevision = 0;
-    bool prepared = false, consumed = false, discarded = false;
+    uint64_t id = 0; ///< ドラフトの ID。
+    std::vector<Patch> patches; ///< 値の変更の一覧。
+    std::vector<Node> generated; ///< Play 中に生成されて Edit シーンへ追加するオブジェクト。
+    std::vector<Original> references; ///< 他のオブジェクトからの参照を調べる対象。
+    std::vector<EntityID> created; ///< Edit シーンに作成したエンティティ。
+    std::vector<Births> createdBirths; ///< 作成したエンティティのコンポーネント世代の記録。
+    std::string generatedText, diagnostic; ///< 生成物のシリアライズ結果と、失敗時の診断メッセージ。
+    size_t preparedRevision = 0; ///< 準備時点の Undo スタックの版番号。
+    bool prepared = false, consumed = false, discarded = false; ///< 準備済み、消費済み、破棄済みのフラグ。
 };
 bool ReferenceRestoredByUndo(const Draft& draft, const std::string& owner, const std::string& path) {
     if (path != "TransformConstraintComponent.target") {
@@ -426,7 +426,7 @@ bool ReferenceRestoredByUndo(const Draft& draft, const std::string& owner, const
         return patch.original.guid == owner && patch.after.Find(path) != nullptr;
     });
 }
-/// @note Read counterpart of the clone/remap reference traversal; id-only native references need not appear in TOML.
+/// @note クローンと参照の付け替えの走査の読み取り側。ID だけのネイティブ参照は TOML に現れなくてよい。
 /// @see Engine/src/Scene/Prefab/PrefabReferenceRemap.cpp
 class IncomingNativeReferenceVisitor final {
 public:
@@ -435,7 +435,7 @@ public:
     void Component(const char* name) { m_path = name; }
     bool Clean() const { return m_clean; }
     void Reference(const std::string& name, const scene::EntityRef& value) {
-        // Resolve a local value so a refused Undo never fills or clears the live reference's mutable cache.
+        // ローカルの値を解決する。拒否された Undo が、生きている参照の可変キャッシュを埋めたり消したりしないようにする。
         auto reference = value;
         if (auto* target = reference.Resolve(m_scene)) {
             Entity(name, target->GetID());
@@ -469,15 +469,15 @@ private:
         m_clean = false;
         m_reason = "INCOMING_REFERENCE: " + m_owner + "/" + path + " references an adopted owner; clear that outside reference before Undo.";
     }
-    Scene& m_scene;
-    const Draft& m_draft;
-    std::string m_owner, m_path;
-    std::string& m_reason;
-    bool m_clean = true;
+    Scene& m_scene; ///< 走査するシーン。
+    const Draft& m_draft; ///< 採用するドラフト。
+    std::string m_owner, m_path; ///< 参照元オブジェクトの GUID と、参照を持つプロパティのパス。
+    std::string& m_reason; ///< 失敗の理由の書き込み先。
+    bool m_clean = true; ///< 参照が問題なければ true。
 };
 template<typename T>
 void InspectNativeReferenceSlots(const T& component, IncomingNativeReferenceVisitor& visitor) {
-    // Read authored EntityRef slots directly: invoking arbitrary Reflect here could run physics setters or normalize unrelated settings.
+    // 作った EntityRef のスロットを直接読む。任意の Reflect を呼ぶと、物理のセッターが動いたり、無関係な設定が正規化されたりしうる。
     if constexpr (std::is_same_v<T, scene::CameraFollowComponent> || std::is_same_v<T, scene::SocketAttachmentComponent>
         || std::is_same_v<T, scene::TransformConstraintComponent> || std::is_same_v<T, scene::NavMeshAgentComponent>) {
         visitor.Reference("target", component.target);
@@ -577,8 +577,8 @@ bool NoIncomingNativeReferences(Scene& scene, const Draft& draft, std::string& r
     }
     return true;
 }
-/// @note The passive persistence boundary includes reflected, custom-codec and managed saved references without serialization callbacks.
-/// @note Ambiguous GUID text also blocks Undo; uninspectable saved state never grants permission to delete a referenced owner.
+/// @note 受け身の永続化の境界は、反映されたもの・独自コーデックのもの・マネージドの保存済み参照を、シリアライズのコールバックなしで含む。
+/// @note 曖昧な GUID の文字列は Undo も止める。検査できない保存状態は、参照されている所有者の削除を許さない。
 bool NoIncomingSavedReferences(Scene& scene, const Draft& draft, std::string& reason) {
     if (draft.generated.empty()) {
         return true;
@@ -673,11 +673,11 @@ OpData Describe(const Draft& draft) {
 }
 } // namespace play_changes_detail
 struct PlayChangesAdoptionState::Impl {
-    uint64_t editLifetime = 0, playLifetime = 0;
-    bool active = true, stopped = false;
-    std::string captureDiagnostic;
-    std::vector<play_changes_detail::Original> originals;
-    std::vector<std::shared_ptr<play_changes_detail::Draft>> drafts;
+    uint64_t editLifetime = 0, playLifetime = 0; ///< Edit シーンと Play シーンのコンポーネント寿命。
+    bool active = true, stopped = false; ///< 採用が有効か、Play が停止したか。
+    std::string captureDiagnostic; ///< Play の変更の取得で出た診断メッセージ。
+    std::vector<play_changes_detail::Original> originals; ///< 採用前のオブジェクトの対応の一覧。
+    std::vector<std::shared_ptr<play_changes_detail::Draft>> drafts; ///< 準備済みのドラフト。
     const play_changes_detail::Original* Find(const std::string& guid) const {
         const auto found = std::find_if(originals.begin(), originals.end(), [&](const auto& value) { return value.guid == guid; });
         return found == originals.end() ? nullptr : &*found;
@@ -829,7 +829,7 @@ OpResult PlayChangesAdoptionState::Capture(EditorContext& context, const OpData&
     if (draft->patches.empty() && draft->generated.empty()) {
         return OpResult::Err("NO_CHANGES", "The selected authoring values have no changes.");
     }
-    // Sorting makes capture, review and Undo verification independent of Scene storage order.
+    // 並べ替えることで、キャプチャ・レビュー・Undo の検証が、シーンの保存順に依存しなくなる。
     std::sort(draft->generated.begin(), draft->generated.end(), [](const auto& a, const auto& b) { return a.guid < b.guid; });
     auto addReference = [&](const std::string& guid) {
         if (guid.empty() || generatedIds.contains(guid)) {
@@ -900,7 +900,7 @@ bool PlayChangesAdoptionState::Impl::Validate(EditorContext& context, play_chang
             if (!current.Find(path) || Json(*current.Find(path)) != Json(value)) {
                 return Fail(reason, "VALUE_CONFLICT: " + patch.original.guid + "/" + path);
             }
-        // Validate the proposed combined state against current unselected values before publishing any selected field.
+        // 選んだフィールドを公開する前に、提案した合成後の状態を、選んでいない現在の値に対して検証する。
         Scene candidate;
         auto& proposed = candidate.CreateGameObject(object->name);
         WriteNode(proposed, ReadNode(*object));

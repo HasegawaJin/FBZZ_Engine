@@ -56,6 +56,9 @@ std::int64_t DiskStamp(const std::string& path)
     return error ? 0 : static_cast<std::int64_t>(stamp.time_since_epoch().count());
 }
 
+/// @brief ファイルのパスを、登録簿の鍵になる形へ正規化する。
+/// @param[in] path ファイルのパス。
+/// @return 正規化したパス。
 /// @note 同じファイルを «C:\a\b.fluid» と «c:/a/b.fluid» で持ち合っても 1 つに寄せる (Windows は大文字小文字を区別しない)。
 std::string RegistryKey(const std::string& path)
 {
@@ -70,8 +73,9 @@ std::string RegistryKey(const std::string& path)
     return key;
 }
 
-/// @note Undo / Redo が «今それを開いている文書» を探すための登録簿。
-/// @note ポインタを Undo コマンドに持たせない: 文書は閉じられ・開き直されるので履歴に残ったポインタはすぐ宙に浮く。パスで引き直せば閉じていてもファイルへ書く経路に自然に落ちる。
+/// @brief 開いている文書の登録簿を返す。
+/// @return パスから文書への対応表。
+/// @note Undo / Redo が今それを開いている文書を探すための登録簿。ポインタを Undo コマンドに持たせない理由は、文書が閉じられ・開き直されるので、履歴に残ったポインタがすぐ宙に浮くため。パスで引き直せば、閉じていてもファイルへ書く経路に自然に落ちる。
 std::unordered_map<std::string, FluidDocument*>& Registry()
 {
     static std::unordered_map<std::string, FluidDocument*> registry;
@@ -149,7 +153,7 @@ private:
             Bytes(&x, sizeof(x));
         }
     }
-    std::string m_out;
+    std::string m_out; ///< 書き出し先のバイト列。
 };
 
 std::string Digest(const fluid::FluidRecipe& recipe)
@@ -170,6 +174,9 @@ bool RecipesEqual(const fluid::FluidRecipe& a, const fluid::FluidRecipe& b)
     return Digest(a) == Digest(b);
 }
 
+/// @brief 選択の添字を、レシピの部品の範囲内へ寄せる。
+/// @param[in,out] selection 寄せる対象の選択。
+/// @param[in] recipe 部品を持つレシピ。
 /// @note Undo で部品が減ると選択の添字が範囲外になる。Outliner / Properties が範囲外を引かないよう寄せる。
 void ClampSelection(FluidSelection& selection, const fluid::FluidRecipe& recipe)
 {

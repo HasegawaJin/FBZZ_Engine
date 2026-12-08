@@ -135,6 +135,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
         return;
     }
     ImGui::PushID("TerrainMaps");
+    // 1) レシピの保存・読み込みと、シーン上へ重ねるオーバーレイの選択。
     recipe.Draw(context, target, *this, flow);
     const auto* terrain = target ? target->GetComponent<scene::TerrainComponent>() : nullptr;
     const char* const overlays[]{"Off", "Generated map", "Saved terrain layer", "Placement density mask"};
@@ -150,6 +151,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
         ImGui::SameLine();
         ImGui::TextColored({1.0f, 0.86f, 0.27f, 1.0f}, "High   1");
     }
+    // 2) マップの種類と解析の設定。変更があればプレビューを捨てる。
     ImGui::TextWrapped("Preview how terrain shape controls ground materials and placement density.");
     bool changed = ImGui::Combo("Map", &m_mapChannel, TERRAIN_MAP_NAMES.data(), static_cast<int>(TERRAIN_MAP_NAMES.size()));
     changed |= ImGui::Checkbox("Include connected terrain tiles", &m_mapIncludeNeighbors);
@@ -168,6 +170,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
             }
         }
     }
+    // 3) 密度マップのときだけ、プリセットと各チャンネルの好み・生息域の設定を出す。
     if (m_mapChannel == static_cast<int>(TerrainMapChannel::DENSITY)) {
         if (ImGui::Button("Grass")) {
             m_mapSettings.preferences = TerrainMapSettings{}.preferences;
@@ -190,11 +193,13 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
         changed |= ImGui::SliderFloat("Max density", &m_mapSettings.density, 0.0f, 1.0f);
         changed |= DrawHabitat(target);
     }
+    // 4) 設定が変わった、または対象が無ければ、プレビューと流路のプレビューを捨てる。
     if (changed || !target) {
         m_mapPreview.clear();
         flow.ClearPreview();
     }
 
+    // 5) 設定をオペレーターの引数へ集める。mapArgs は解析範囲の共通部分で、args はチャンネルと密度・生息域を足したもの。
     OpArgs mapArgs;
     mapArgs.Set("node", target ? target->instanceId : std::string{});
     mapArgs.Set("includeNeighbors", m_mapIncludeNeighbors);
@@ -224,6 +229,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
     args.Set("pathMax", m_habitat.path.maximum);
     args.Set("pathFade", m_habitat.path.fade);
 
+    // 6) プレビューを生成し、結果の濃淡画像と、そのときの地形の版を控える。
     ImGui::BeginDisabled(!target || !CanInvokeOperator(context, "terrain.maps.preview", args));
     if (ImGui::Button("Generate Preview")) {
         const auto result = InvokeOperator(context, "terrain.maps.preview", args);
@@ -240,6 +246,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
         }
     }
     ImGui::EndDisabled();
+    // 7) 控えたプレビューを、地形の縦横比に合わせた濃淡の矩形で描く。
     constexpr int SIZE = TERRAIN_MAP_PREVIEW_SIZE;
     if (terrain && m_mapPreview.size() == SIZE * SIZE * 2) {
         const float previewWidth = (std::min)(ImGui::GetContentRegionAvail().x, 240.0f);
@@ -261,6 +268,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
             }
         }
     }
+    // 8) マップを 16 bit PNG として書き出す。
     ImGui::TextDisabled("PNG path under Assets (optional)");
     ImGui::InputText("##MapExportPath", m_mapExportPath, sizeof(m_mapExportPath));
     auto exportArgs = args;
@@ -271,6 +279,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
     }
     ImGui::EndDisabled();
 
+    // 9) マップを指定した層へ焼き込む。
     TerrainToolLayerCombo("Bake layer", terrain, m_mapLayer);
     ImGui::SliderFloat("Blend strength", &m_mapStrength, 0.0f, 1.0f);
     args.Set("layer", m_mapLayer);
@@ -281,6 +290,7 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
     }
     ImGui::EndDisabled();
     TerrainToolStatus(m_mapStatus);
+    // 10) 流路のセクションを描く。戻り値が真ならマップのプレビューも捨てる。
     if (flow.Draw(context, target, mapArgs)) {
         m_mapPreview.clear();
     }

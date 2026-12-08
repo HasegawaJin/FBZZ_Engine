@@ -125,12 +125,12 @@ bool IsPaintOwnerTransform(const scene::GameObject& node)
 }
 
 struct ScatterChange {
-    std::string node, newName, diskPath;
-    std::optional<scene::InstancedMeshComponent> before;
-    scene::InstancedMeshComponent after;
-    std::shared_ptr<uint64_t> lifetime;
-    std::shared_ptr<const renderer::InstanceSetData> beforeSnapshot, afterSnapshot;
-    std::shared_ptr<asset::MeshInstancesAsset> beforeAsset, afterAsset;
+    std::string node, newName, diskPath; ///< 対象ノードの GUID、新規作成時の名前、配置アセットのディスク上のパス。
+    std::optional<scene::InstancedMeshComponent> before; ///< 適用前のインスタンスコンポーネント。新規作成なら空。
+    scene::InstancedMeshComponent after; ///< 適用後のインスタンスコンポーネント。
+    std::shared_ptr<uint64_t> lifetime; ///< インスタンスコンポーネントの寿命トークン。
+    std::shared_ptr<const renderer::InstanceSetData> beforeSnapshot, afterSnapshot; ///< 適用前後のインスタンス集合の写し。
+    std::shared_ptr<asset::MeshInstancesAsset> beforeAsset, afterAsset; ///< 適用前後の配置アセット。
 };
 
 asset::MeshInstancesAsset* ResolvePlacement(const std::string& path)
@@ -282,11 +282,11 @@ private:
         }
         return true;
     }
-    EditorContext& m_context;
-    scene::Scene* m_scene;
-    uint64_t m_sceneGeneration, m_discardEpoch;
-    std::vector<ScatterChange> m_changes;
-    bool m_applied = false;
+    EditorContext& m_context; ///< 操作対象のエディターコンテキスト。
+    scene::Scene* m_scene; ///< 対象シーン。
+    uint64_t m_sceneGeneration, m_discardEpoch; ///< 記録時のレンダーシーン世代とアセット破棄の世代。変わったら Undo と Redo は実行しない。
+    std::vector<ScatterChange> m_changes; ///< 適用する変更の一覧。
+    bool m_applied = false; ///< 適用済みか。
 };
 
 bool ReadBrushPoints(const OpData& stroke, std::vector<math::Vector3>& points)
@@ -514,22 +514,22 @@ OpResult Scatter(OpContext& context, const OpArgs& args)
 }
 
 struct PaintSet {
-    std::string guid, name, ownerId, reference;
-    const asset::InstanceSetAsset* definition = nullptr;
-    scene::GameObject* owner = nullptr;
-    std::vector<renderer::InstancePlacement> placements;
-    size_t beforeCount = 0;
-    size_t sourceIndex = 0;
-    float weight = 1.0f;
-    const asset::TerrainPaintAsset* paintAsset = nullptr;
-    std::vector<renderer::InstancePlacement> removed;
+    std::string guid, name, ownerId, reference; ///< パレット項目の GUID、名前、所有者の ID、参照。
+    const asset::InstanceSetAsset* definition = nullptr; ///< 配置の定義アセット。所有しない。
+    scene::GameObject* owner = nullptr; ///< 配置を入れるオブジェクト。所有しない。
+    std::vector<renderer::InstancePlacement> placements; ///< 配置するインスタンス。
+    size_t beforeCount = 0; ///< 適用前の配置数。
+    size_t sourceIndex = 0; ///< パレット内の元の項目の番号。
+    float weight = 1.0f; ///< パレット項目の重み。
+    const asset::TerrainPaintAsset* paintAsset = nullptr; ///< ペイントアセット。所有しない。
+    std::vector<renderer::InstancePlacement> removed; ///< 消去された配置。
 };
 
 struct PaintPlan {
-    std::string folder;
-    std::vector<PaintSet> sets;
-    bool erase = false;
-    TerrainPaintDiagnostics diagnostics;
+    std::string folder; ///< 配置の保存先フォルダ。
+    std::vector<PaintSet> sets; ///< パレット項目ごとの配置集合。
+    bool erase = false; ///< 消去として扱うか。
+    TerrainPaintDiagnostics diagnostics; ///< 却下した理由などの診断。
 };
 
 OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
@@ -810,8 +810,8 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
         }
         const auto clearance=BuildTerrainPaintClearance(*terrain,terrainNode->transform,brush,excludedLayers,water,maxWater,maxPath);
         struct Obstacle {
-            math::Matrix4 inverse;
-            math::Vector3 center, extents;
+            math::Matrix4 inverse; ///< 障害物のワールドからローカルへの逆行列。
+            math::Vector3 center, extents; ///< 障害物のローカル中心と半分の大きさ [m]。
         };
         std::vector<Obstacle> obstacles;
         for (const auto id : scene.GetEntities<scene::MeshRenderer>()) {

@@ -61,7 +61,7 @@ scene::GameObject* DefaultCreateMenuParent(EditorContext& ctx)
     if (ctx.activeScene == nullptr || ctx.selectedEntities.empty()) {
         return nullptr;
     }
-    // 複数選択なら最後に選んだもの (Unity の active object 相当)。削除直後の古い選択はルート扱い。
+    // 複数選択なら最後に選んだもの (アクティブなオブジェクト)。削除直後の古い選択はルート扱い。
     return ctx.activeScene->GetGameObject(ctx.selectedEntities.back());
 }
 

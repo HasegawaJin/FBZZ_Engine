@@ -67,11 +67,13 @@ public:
     using BrushSettings = TerrainBrush;
     /// @}
 
+    /// @brief 各モードの部品を作る。
     TerrainTool();
+    /// @brief 各モードの部品を解放する。
     ~TerrainTool();
 
     TerrainTool(const TerrainTool&) = delete;
-    TerrainTool& operator=(const TerrainTool&) = delete;
+    TerrainTool& operator=(const TerrainTool&) = delete; ///< コピー代入の禁止。
 
     /// @brief 毎フレームシーンビューで呼ぶ。マウス入力を処理して地形を編集する。
     /// @param[in] dt フレーム時間 [s]。ブラシ強度に乗算する (Ramp と Hole には掛けない)。
@@ -85,6 +87,7 @@ public:
                 const ImVec2&             viewportSize);
 
     /// @brief スタンドアローンのツールウィンドウを描く。
+    /// @param[in,out] context Editor の共有コンテキスト。
     /// @pre ViewportPanel の ImGui::Begin スコープ内から呼ぶこと。
     void OnEditorGUI(EditorContext& context);
 
@@ -93,9 +96,12 @@ public:
     void DrawSculptContent();
     /// @note Paint の対象 (地面・草・配置物・高さスタンプ) の切替と、対象ごとの内容を描く。
     void DrawPaintContent(EditorContext& context);
+    /// @brief Hole モードの内容を描く。
+    /// @param[in,out] scene 穴を編集するシーン。
     void DrawHoleContent(scene::Scene& scene);
     /// @note 取り込み・層生成・散布は共通の明示選択先へ適用する。初回に有効な地形が一個だけなら自動選択する。
     void DrawAuthoringSection(EditorContext& context);
+    /// @brief 半径・強さ・減衰などのブラシ設定を描く。高さスタンプの Paint では描かない。
     void DrawBrushSettings();
     /// @}
 
@@ -106,14 +112,20 @@ public:
     void          SetMode(Mode m)         { m_state.mode = m; }
     Mode          GetMode()         const { return m_state.mode; }
     BrushSettings GetBrush()        const { return m_state.brush; }
+    /// @brief ブラシの半径・強さ・減衰を設定する。
+    /// @param[in] radius ブラシの半径 [m]。
+    /// @param[in] strength ブラシの強さ。
+    /// @param[in] falloff 減衰の種類。
     void          SetBrush(float radius, float strength, FalloffType falloff) {
         m_state.brush.radius = radius;
         m_state.brush.strength = strength;
         m_state.brush.falloff = falloff;
     }
+    /// @return 現在のスカルプトのサブモード。
     SculptMode    GetSculptMode()   const;
     /// @note サブモードを選ぶと Ramp は解除される。
     void          SetSculptMode(SculptMode s);
+    /// @return 現在の Paint の対象の層番号。
     uint32_t      GetPaintLayer()   const;
     /// @note 塗る対象は地面マテリアルへ切り替わる。
     void          SetPaintLayer(uint32_t layer);
@@ -125,11 +137,20 @@ public:
     [[nodiscard]] TerrainInstancePaint& InstancePaint();
 
     /// @brief 配置済みの個体を選び、ツールを個体選択モードで有効にする。
+    /// @param[in,out] context Editor の共有コンテキスト。
+    /// @param[in] ownerId 個体を持つ所有者の ID。
+    /// @param[in] id 所有者内の個体 ID。
     /// @note 描画シーンが変わっていれば、選択の前に進行中の操作を捨てる。
     /// @return 個体が有効に存在し選択できたら true。
     bool SelectPaintInstance(EditorContext& context, const std::string& ownerId, uint32_t id);
 
     /// @brief マウス位置からレイを飛ばして地形と交差判定する。
+    /// @param[in] scene レイを飛ばすシーン。
+    /// @param[in] camera レイの元になるカメラ。
+    /// @param[in] viewportMin ビューポートの左上スクリーン座標。
+    /// @param[in] viewportSize ビューポートの寸法。
+    /// @param[out] outHitWorld ヒット位置のワールド座標。
+    /// @param[out] outGO ヒットした地形の GameObject。
     /// @note Scene View のクリックピッキングからも地形選択に使うため public。穴のセルでは交差しない。
     /// @return ヒットしたら outHitWorld (ワールド座標) と outGO を設定して true。
     bool RaycastTerrain(scene::Scene&           scene,
@@ -141,9 +162,11 @@ public:
 
 private:
     /// @brief 描画シーンの世代が変わっていたら、進行中のストローク・プレビュー・選択を捨てる。
+    /// @param[in,out] scene 対象のシーン。
     void SyncScene(scene::Scene& scene);
 
     /// @brief 対象の地形のコンボと寸法を描く。コンボで選んだ地形が全セクションの操作対象になる。
+    /// @param[in,out] scene 対象のシーン。
     /// @return GUID から解決した選択先。削除・無効化した対象を別の地形へ自動で置き換えない。
     scene::GameObject* DrawTargetTerrain(scene::Scene& scene);
 
@@ -151,6 +174,9 @@ private:
     void ClearAuthoringStatus();
 
     /// @brief ブラシ円をビューポートに ImGui DrawList で描く (スクリーン空間投影)。
+    /// @param[in] viewportMin ビューポートの左上スクリーン座標。
+    /// @param[in] viewportSize ビューポートの寸法。
+    /// @param[in] camera 投影に使うカメラ。
     void DrawBrushPreview(const ImVec2&           viewportMin,
                           const ImVec2&           viewportSize,
                           const renderer::Camera& camera) const;

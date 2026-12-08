@@ -22,15 +22,19 @@ namespace fbzz::editor {
 /// @{
 
 /// @brief node.delete / node.duplicate / node.reparent / transform.set を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterNodeEditOperators(OperatorRegistry& registry);
 
 /// @brief prefab.create / prefab.apply / prefab.revert / prefab.instantiate_asset を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterPrefabEditOperators(OperatorRegistry& registry);
 
 /// @brief component.add / component.remove / component.set_field を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterComponentEditOperators(OperatorRegistry& registry);
 
 /// @brief material.assign / material.set_override / material.asset.set_shader を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 void RegisterMaterialEditOperators(OperatorRegistry& registry);
 
 /// @}
@@ -45,6 +49,8 @@ inline OpResult NoScene()
 }
 
 /// @brief 対象の GameObject が無いときの失敗。
+/// @param[in] nodeId 見つからなかった NodeId。
+/// @return NODE_NOT_FOUND の失敗結果。
 inline OpResult NodeNotFound(const std::string& nodeId)
 {
     return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + nodeId);
@@ -62,6 +68,11 @@ inline std::function<void()> DirtyNotifier(EditorContext& ctx)
 }
 
 /// @brief 引数 1 つの宣言を作る。
+/// @param[in] name 引数名。
+/// @param[in] type 引数の型。
+/// @param[in] desc 引数の説明文。
+/// @param[in] required 必須なら true。
+/// @return 組み立てた引数宣言。
 inline OpParam Param(std::string name, OpParamType type, std::string desc, bool required)
 {
     OpParam param;
@@ -73,6 +84,12 @@ inline OpParam Param(std::string name, OpParamType type, std::string desc, bool 
 }
 
 /// @brief Undo 対象の編集 Operator に共通の宣言 (種別・履歴名・適用前 command) を作る。
+/// @param[in] id Operator ID。
+/// @param[in] label 表示名。
+/// @param[in] category 分類名。
+/// @param[in] desc 説明文。
+/// @param[in] undoLabel Undo 履歴に出す名前。
+/// @return 宣言を埋めた EditorOperator。
 inline EditorOperator MakeMutationOperator(const char* id, const char* label, const char* category, const char* desc,
                                            const char* undoLabel)
 {

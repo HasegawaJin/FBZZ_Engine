@@ -18,32 +18,32 @@ namespace {
 
 #pragma pack(push, 1)
 struct IconDir {
-    std::uint16_t reserved;
-    std::uint16_t type;
-    std::uint16_t count;
+    std::uint16_t reserved; ///< 予約領域。0 にする。
+    std::uint16_t type; ///< 種別。1 でアイコン。
+    std::uint16_t count; ///< 収録する画像の数。
 };
 struct IconDirEntry {
     std::uint8_t  width;   ///< 0 は 256 を意味する
     std::uint8_t  height;  ///< 0 は 256 を意味する
-    std::uint8_t  colorCount;
-    std::uint8_t  reserved;
-    std::uint16_t planes;
-    std::uint16_t bitCount;
-    std::uint32_t bytesInRes;
-    std::uint32_t imageOffset;
+    std::uint8_t  colorCount; ///< パレットの色数。256 色を超える画像では 0。
+    std::uint8_t  reserved; ///< 予約領域。0 にする。
+    std::uint16_t planes; ///< 色プレーンの数。1 にする。
+    std::uint16_t bitCount; ///< 1 画素あたりのビット数。
+    std::uint32_t bytesInRes; ///< 画像データのバイト数。
+    std::uint32_t imageOffset; ///< ファイル先頭から画像データまでのオフセット [バイト]。
 };
 struct DibHeader {
-    std::uint32_t size;
-    std::int32_t  width;
+    std::uint32_t size; ///< ヘッダーのバイト数。
+    std::int32_t  width; ///< 画像の幅 [画素]。
     std::int32_t  height; ///< XOR と AND を積むため、画像の 2 倍が入る
-    std::uint16_t planes;
-    std::uint16_t bitCount;
-    std::uint32_t compression;
-    std::uint32_t imageSize;
-    std::int32_t  xPelsPerMeter;
-    std::int32_t  yPelsPerMeter;
-    std::uint32_t colorsUsed;
-    std::uint32_t colorsImportant;
+    std::uint16_t planes; ///< 色プレーンの数。1 にする。
+    std::uint16_t bitCount; ///< 1 画素あたりのビット数。
+    std::uint32_t compression; ///< 圧縮方式。0 は無圧縮。
+    std::uint32_t imageSize; ///< 画像データのバイト数。
+    std::int32_t  xPelsPerMeter; ///< 横方向の解像度 [画素/m]。
+    std::int32_t  yPelsPerMeter; ///< 縦方向の解像度 [画素/m]。
+    std::uint32_t colorsUsed; ///< 使用する色数。
+    std::uint32_t colorsImportant; ///< 重要な色数。
 };
 #pragma pack(pop)
 

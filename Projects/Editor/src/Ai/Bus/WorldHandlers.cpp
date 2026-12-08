@@ -880,7 +880,7 @@ bool ReadTerrainLayerMaterialArguments([[maybe_unused]] const editor::EditorCont
     return true;
 }
 
-/// @brief navmesh.bake の payload を引数へ写す。Operator の poll は NOT_AVAILABLE を返すので、従来の NO_SCENE はここで返す。
+/// @brief navmesh.bake の payload を引数へ写す。Operator の poll は NOT_AVAILABLE を返すので、NO_SCENE はここで返す。
 bool ReadNavMeshBakeArguments(const editor::EditorContext& ctx, [[maybe_unused]] const EditorOperator& op,
                               const JsonValue& payload, OpArgs& args, OpResult& err)
 {
@@ -900,7 +900,7 @@ bool ReadAudioControlArguments([[maybe_unused]] const editor::EditorContext& ctx
     return true;
 }
 
-/// @brief ワールド系の Undo 可能な型。payload の値の型が合わないときも従来どおり「無かったこと」にして Operator が文言つきで断る。
+/// @brief ワールド系の Undo 可能な型。payload の値の型が合わないときは「無かったこと」にして Operator が文言つきで断る。
 constexpr OperatorBinding WORLD_OPERATOR_BINDINGS[] = {
     {"terrain.sculpt",           "terrain.sculpt",             {}, &RegisterTerrainBrushOperators,   nullptr, nullptr, &ReadTerrainStrokeArguments},
     {"terrain.paint",            "terrain.paint",              {}, &RegisterTerrainBrushOperators,   nullptr, nullptr, &ReadTerrainStrokeArguments},

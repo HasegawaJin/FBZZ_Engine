@@ -1,5 +1,5 @@
 /// @file    PixLauncher.cpp
-/// @brief   Validated absolute WinPix.exe launch through a private Win32 boundary.
+/// @brief   検証済みの絶対パスの WinPix.exe を、専用の Win32 境界で起動する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-02
 #include "PixLauncher.hpp"
@@ -72,7 +72,7 @@ bool LaunchPixUi(const std::filesystem::path& executable, std::string& error)
     startup.dwFlags = STARTF_USESHOWWINDOW;
     startup.wShowWindow = SW_SHOWNORMAL;
     PROCESS_INFORMATION process{};
-    // No shell or argument forwarding: opening PIX cannot silently attach to or restart the Editor.
+    // シェルや引数の転送は使わない。PIX を開くことで、Editor へ黙って接続したり再起動したりしない。
     if (!CreateProcessW(validated.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
                         nullptr, workingDirectory.c_str(), &startup, &process)) {
         error = "PIX UI launch failed (Win32 error " + std::to_string(GetLastError()) + ").";

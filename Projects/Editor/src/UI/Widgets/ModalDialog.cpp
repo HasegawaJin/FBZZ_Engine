@@ -1,5 +1,5 @@
 /// @file    ModalDialog.cpp
-/// @brief   ImGui modal confirmation dialogs.
+/// @brief   ImGui のモーダルな確認ダイアログ。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Editor/UI/Widgets/ModalDialog.hpp>

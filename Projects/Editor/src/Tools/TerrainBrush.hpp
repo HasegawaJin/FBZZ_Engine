@@ -16,7 +16,7 @@
 
 namespace fbzz::editor {
 
-/// @note World coordinates and scale are metres. The same seed keeps patch boundaries aligned across tiles.
+/// @note ワールド座標とスケールは [m]。同じシードなら、タイルをまたいでも斑点の境界が揃う。
 float SampleTerrainPatchNoise(float worldX, float worldZ, float scale, std::uint32_t seed);
 
 /// @brief ブラシ中心からの距離に対する減衰カーブ。
@@ -42,9 +42,9 @@ enum class TerrainSculptOp : std::uint8_t {
 
 /// @brief ブラシ形状と操作ごとの設定。radius はワールド単位、strength は 1 秒あたりの最大変化量。
 struct TerrainBrush {
-    float          radius   = 5.0f;
-    float          strength = 0.05f;
-    TerrainFalloff falloff  = TerrainFalloff::Smooth;
+    float          radius   = 5.0f; ///< ブラシの半径 (ワールド単位) [m]。
+    float          strength = 0.05f; ///< 1 秒あたりの最大変化量。
+    TerrainFalloff falloff  = TerrainFalloff::Smooth; ///< 中心から縁へ向かう影響の減衰。
 
     float         noiseScale       = 8.0f;  ///< 最も粗いオクターブの周期 [m]。
     int           noiseOctaves     = 4;     ///< [1, 8]。
@@ -56,13 +56,23 @@ struct TerrainBrush {
 };
 
 /// @brief ワールド座標を Terrain の heightData が使うローカル座標へ変換する。
+/// @param[in] transform Terrain の Transform。
+/// @param[in] worldPoint ワールド座標の点。
+/// @return Terrain ローカル座標の点。
 /// @note position の減算だけでは親 Transform・回転・スケールを反映できずずれるため、描画と同じ World Matrix を使う。
 math::Vector3 ToTerrainLocal(const scene::Transform& transform, const math::Vector3& worldPoint);
 
 /// @brief Terrain ローカル座標を描画空間のワールド座標へ変換する。
+/// @param[in] transform Terrain の Transform。
+/// @param[in] localPoint Terrain ローカル座標の点。
+/// @return 描画空間のワールド座標の点。
 math::Vector3 ToTerrainWorld(const scene::Transform& transform, const math::Vector3& localPoint);
 
 /// @brief ブラシ円 (中心 localCenter.xz / 半径 radius) が Terrain の XZ 矩形と重なるか判定する。
+/// @param[in] terrain 判定する Terrain。
+/// @param[in] localCenter ブラシ中心の Terrain ローカル座標。
+/// @param[in] radius ブラシ半径 [m]。
+/// @return 重なるなら true。
 /// @note 重ならない Terrain まで undo スナップショットを取ると無駄が大きいため、円と矩形の最近点距離で早期判定する。
 bool BrushOverlapsTerrainXZ(const scene::TerrainComponent& terrain,
                             const math::Vector3& localCenter, float radius);
@@ -71,6 +81,9 @@ bool BrushOverlapsTerrainXZ(const scene::TerrainComponent& terrain,
 float TerrainBrushWeight(const TerrainBrush& brush, float dist);
 
 /// @brief 塗る対象レイヤーを Terrain ごとに解決する。
+/// @param[in] terrain 塗る先の Terrain。
+/// @param[in] sourceMaterial 塗るマテリアルのパス。空でなければ、同じパスの層を探す。
+/// @param[in] preferredLayer sourceMaterial が空のときの層の番号。マテリアルが割り当て済みの層なら塗らない (-1)。
 /// @return この Terrain で塗る層の番号。-1 は «この Terrain には塗らない»。
 /// @note Grid 境界をまたぐ Paint で同じ番号が別マテリアルを指しうるため、material path があればそれで解決する。
 int ResolvePaintLayerForTerrain(const scene::TerrainComponent& terrain,

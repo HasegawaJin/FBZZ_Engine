@@ -1,5 +1,5 @@
 /// @file    PlaySettingsAdoption.cpp
-/// @brief   Explicit Play capture, bounded immutable review and shared checked Edit adoption operations.
+/// @brief   明示した Play のキャプチャ、上限つきで変更できないレビュー、検証つきの Edit 採用の操作。
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #include <Editor/Play/PlaySettingsAdoption.hpp>

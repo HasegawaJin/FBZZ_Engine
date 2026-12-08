@@ -295,7 +295,7 @@ void PrefabEditSession::DrawBar(EditorContext& ctx)
     }
 
     // 編集モードは「今どのシーンを触っているか」の認識が最も狂いやすい。
-    // 画面上部の帯で対象と戻り道を常時明示する (Unity のパンくずと同じ役割)。
+    // 画面上部の帯で対象と戻り道を常時明示する (パンくずの役割)。
     const std::string name = util::path_util::GetFilename(ctx.prefabEditPath);
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorTheme::Color(ThemeColor::AccentSoft));

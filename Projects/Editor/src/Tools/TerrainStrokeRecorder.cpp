@@ -53,8 +53,8 @@ namespace {
 
 template<typename T>
 struct TerrainStrokeValue {
-    std::size_t index;
-    T alternate;
+    std::size_t index; ///< 値の配列内での要素番号。
+    T alternate; ///< 入れ替え用の値。適用するたびに現在値と交換する。
 };
 
 template<typename T, typename Row>
@@ -95,7 +95,7 @@ scene::GameObject* ResolveStrokeOwner(scene::Scene& scene, scene::EntityID entit
 {
     auto* owner = scene.GetGameObject(entity);
     if (!owner || owner->instanceId != guid) {
-        // Check identity even if an operation replaced or renamed the captured object.
+        // 操作が捕捉した対象を置き換えたり名前を変えたりしていても、同一性を確かめる。
         owner = scene.FindByGuid(guid);
     }
     return owner && scene.GetComponentLifetime<scene::TerrainComponent>(owner->GetID()) == lifetime ? owner : nullptr;
@@ -104,16 +104,16 @@ scene::GameObject* ResolveStrokeOwner(scene::Scene& scene, scene::EntityID entit
 } // namespace
 
 struct TerrainStrokeEdit {
-    std::string instanceId;
-    std::uint64_t lifetime;
-    scene::EntityID entity;
-    std::shared_ptr<const TerrainHistorySnapshot> expected, alternate;
-    std::vector<TerrainStrokeValue<float>> heights;
-    std::vector<TerrainStrokeValue<std::uint8_t>> splatIndices;
-    std::vector<TerrainStrokeValue<std::uint8_t>> splatWeights;
-    std::vector<TerrainStrokeValue<std::uint8_t>> holes;
-    scene::TerrainHeightRegion heightRegion, splatRegion, holeRegion;
-    bool whole = false;
+    std::string instanceId; ///< 対象インスタンスの ID。
+    std::uint64_t lifetime; ///< 地形コンポーネントの寿命。
+    scene::EntityID entity; ///< 対象のエンティティ。
+    std::shared_ptr<const TerrainHistorySnapshot> expected, alternate; ///< Undo と Redo で期待する地形の状態と、入れ替える側の状態。
+    std::vector<TerrainStrokeValue<float>> heights; ///< 高さの差分。
+    std::vector<TerrainStrokeValue<std::uint8_t>> splatIndices; ///< スプラット層番号の差分。
+    std::vector<TerrainStrokeValue<std::uint8_t>> splatWeights; ///< スプラット重みの差分。
+    std::vector<TerrainStrokeValue<std::uint8_t>> holes; ///< 穴の差分。
+    scene::TerrainHeightRegion heightRegion, splatRegion, holeRegion; ///< 高さ、スプラット、穴の変更範囲。
+    bool whole = false; ///< 地形全体を保存しているか。
 
     TerrainStrokeEdit(TerrainStrokeRecorder::Snapshot&& snapshot, const scene::TerrainComponent& current)
         : instanceId(std::move(snapshot.instanceId)), lifetime(snapshot.lifetime), entity(snapshot.entity),
@@ -150,6 +150,8 @@ struct TerrainStrokeEdit {
         expected = std::move(next);
     }
 
+    /// @brief 記録した変更が無いか。
+    /// @return 地形全体の保存も差分も無ければ true。
     [[nodiscard]] bool Empty() const
     {
         return !whole && heights.empty() && splatIndices.empty() && splatWeights.empty() && holes.empty();

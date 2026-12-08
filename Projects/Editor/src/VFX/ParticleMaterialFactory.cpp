@@ -23,6 +23,9 @@ namespace {
 /// Particle 用 .mat の置き場。テンプレートが同梱している 25 枚もここにある。
 constexpr const char* kParticleMaterialDir = "Assets/Materials/Particles";
 
+/// @brief ブレンドモードをマテリアルファイルに書く名前へ変換する。
+/// @param[in] blend パーティクルのブレンドモード。
+/// @return Alpha は AlphaBlend、Premultiplied は Premultiplied、それ以外は Additive。
 [[nodiscard]] const char* BlendModeName(scene::ParticleBlendMode blend)
 {
     switch (blend) {

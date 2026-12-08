@@ -336,10 +336,10 @@ OpResult DoBehaviorTreeGuide()
     // lintCode は bt.lint の issue code。空文字は「検査できないが守るべき
     // 設計原則」で、AI 側の判断に委ねる部分を明示する。
     struct Rule {
-        const char* topic;
-        const char* rule;
-        const char* why;
-        const char* lintCode;
+        const char* topic; ///< 規約の話題。
+        const char* rule; ///< 規約の本文。
+        const char* why; ///< 規約が必要な理由。
+        const char* lintCode; ///< 対応する bt.lint の issue code。空なら検査できない設計原則。
     };
     static constexpr Rule kRules[] = {
         { "structure",
@@ -392,8 +392,8 @@ OpResult DoBehaviorTreeGuide()
 
     // 代表的な骨格。ゼロから積むより、この形に沿わせたほうが確実に動く。
     struct Recipe {
-        const char* name;
-        const char* layers;
+        const char* name; ///< 骨格の名前。
+        const char* layers; ///< 骨格のレイヤー構成。
     };
     static constexpr Recipe kRecipes[] = {
         { "Guard",
@@ -948,7 +948,7 @@ OpResult DoBehaviorTreeTemplateCatalog(editor::EditorContext& ctx)
 }
 
 /// @brief payload を bt.* 編集 Operator の引数へ写す。Operator の引数名は payload のキーと同じ。
-/// @note 型の読み替えは従来のハンドラーと同じ寛容さにする (数値でない nodeId は 0、文字列でない name は空)。省略の判定と失敗の符号は Operator が持つ。
+/// @note 型の読み替えは寛容にする (数値でない nodeId は 0、文字列でない name は空)。省略の判定と失敗の符号は Operator が持つ。
 /// @note バスは path を必ず明示させる。Operator の「path を省略すると開いているパネルの木」をバスから暗黙に使わせない。
 bool ReadBehaviorTreeArguments(const editor::EditorContext&, const EditorOperator& op, const JsonValue& payload,
                                OpArgs& args, OpResult& err)
@@ -966,7 +966,7 @@ constexpr OperatorBinding BindBehaviorTreeEdit(std::string_view busType, std::st
     return { busType, operatorId, {}, &RegisterBehaviorTreeOperators, nullptr, nullptr, &ReadBehaviorTreeArguments };
 }
 
-/// @brief .behaviortree の構造編集。登録の順は従来と同じ。
+/// @brief .behaviortree の構造編集。登録の順は固定。
 constexpr OperatorBinding BEHAVIOR_TREE_BINDINGS[] = {
     BindBehaviorTreeEdit("bt.autoLayout",        "bt.auto_layout"),
     BindBehaviorTreeEdit("bt.blackboard.add",    "bt.blackboard_add"),

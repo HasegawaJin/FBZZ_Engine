@@ -1,5 +1,5 @@
 /// @file    PrefabSerializer.cpp
-/// @brief   TOML-based prefab save and instantiate helpers.
+/// @brief   TOML を使う Prefab の保存とインスタンス化のヘルパー。
 /// @author  Hasegawa Jin
 /// @date    2026-05-26
 #include <Editor/Prefab/PrefabSerializer.hpp>
@@ -89,8 +89,8 @@ void CollectHierarchyIds(scene::GameObject& go, std::unordered_set<std::string>&
     }
 }
 
-/// @note Typed point references require their TargetPoint and owner closure to be saved together.
-/// @note Legacy references keep their external-target behavior unless the current target is a TargetPoint.
+/// @note 型つきの点の参照は、TargetPoint とその所有者の閉包をまとめて保存することを要する。
+/// @note 旧形式の参照は、現在の対象が TargetPoint でない限り、外部の対象としての挙動を保つ。
 /// @see Docs/design/control-point-authoring.md 複製とPrefab。
 bool ValidatePointReferenceClosure(const std::unordered_map<std::string, scene::GameObject*>& objects)
 {

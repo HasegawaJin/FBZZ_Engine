@@ -1,5 +1,5 @@
 /// @file    PlaySettingsBirthTable.cpp
-/// @brief   Adoption references cross scenes only through captured birth correspondence, never fresh GUID lookup.
+/// @brief   採用する参照は、キャプチャした誕生時の対応関係だけを通ってシーンをまたぐ。新たな GUID の引き当ては使わない。
 /// @author  Hasegawa Jin
 /// @date    2026-10-05
 #include <Editor/Play/PlaySettingsBirthTable.hpp>
@@ -62,7 +62,7 @@ bool PlaySettingsBirthTable::Capture(scene::Scene& edit, scene::Scene& play, std
         for (int index = 0; index < original->GetChildCount(); ++index) {
             pending.push_back(original->GetChild(index));
         }
-        // The Play serializer excludes runtime-generated objects. Their owners recreate them in Play.
+        // Play のシリアライザーは、ランタイムが生成したオブジェクトを除く。それらは、所有者が Play の中で作り直す。
         if (original->IsRuntimeGenerated()) {
             continue;
         }

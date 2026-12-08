@@ -2,7 +2,7 @@
 /// @brief   外部ファイルを projectRoot 配下へコピーして取り込む Operator (asset.import)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの asset.import は、かつてハンドラーの中にコピーの実体を持っていた。操作の定義を Operator に寄せ、バスは引数を読んで呼ぶだけにする。
+/// @note AI バスの asset.import のコピーの実体は、この Operator が持つ。バスは引数を読んで呼ぶだけ。
 /// @note ファイルのコピーは Undo に載せない Action。取り込み元を失う操作ではないため、Undo は不要。
 #include "AssetImportOperatorsInternal.hpp"
 

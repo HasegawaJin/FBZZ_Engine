@@ -15,6 +15,7 @@ namespace fbzz::editor {
 struct EditorContext;
 
 /// @brief sprite.rename / sprite.slice を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 /// @note RegisterTextureImportOperators が呼ぶ。AI バスの対応表も、登録簿が結線されていない文脈で同じ関数を使う。
 void RegisterSpriteMetaOperators(OperatorRegistry& registry);
 

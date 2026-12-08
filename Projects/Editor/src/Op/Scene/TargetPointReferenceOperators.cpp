@@ -42,9 +42,9 @@ namespace {
 enum class ReferenceKind { CAMERA, CONSTRAINT, BEAM, VFX_LINE, NAV_AGENT, IK, MOTION_WARP, LOD };
 
 struct SlotKey {
-    ReferenceKind kind = ReferenceKind::CAMERA;
-    std::string role = "target";
-    int chainIndex = 0;
+    ReferenceKind kind = ReferenceKind::CAMERA; ///< 参照の種類。
+    std::string role = "target"; ///< 参照の役割名。
+    int chainIndex = 0; ///< IK チェーンの番号。
 };
 
 bool ParseKey(const OpArgs& args, SlotKey& key)
@@ -84,11 +84,11 @@ uint64_t Lifetime(scene::Scene& scene, scene::GameObject& owner)
 }
 
 struct Slot {
-    scene::EntityRef* entity = nullptr;
-    scene::ObjectReference* object = nullptr;
-    scene::IKChain* chain = nullptr;
-    uint64_t lifetime = 0;
-    int mode = 0;
+    scene::EntityRef* entity = nullptr; ///< エンティティ参照への書き込み先。
+    scene::ObjectReference* object = nullptr; ///< オブジェクト参照への書き込み先。
+    scene::IKChain* chain = nullptr; ///< IK チェーンへの書き込み先。
+    uint64_t lifetime = 0; ///< コンポーネントの寿命。
+    int mode = 0; ///< 参照の編集方式。
 };
 
 Slot FindSlot(scene::Scene& scene, scene::GameObject& owner, const SlotKey& key)
@@ -232,34 +232,34 @@ bool SameConstraint(const scene::TransformConstraintComponent& lhs,
 
 struct ReferencePlan {
     struct CreationPose {
-        scene::EntityID entity = scene::EntityID::INVALID;
-        std::string guid, parent;
-        scene::Transform pose;
+        scene::EntityID entity = scene::EntityID::INVALID; ///< 作成したオブジェクトのエンティティ。
+        std::string guid, parent; ///< 作成したオブジェクトの GUID と親の GUID。
+        scene::Transform pose; ///< 作成したオブジェクトの姿勢。
     };
-    EditorContext* context = nullptr;
-    uint64_t generation = 0, lifetime = 0;
-    scene::EntityID owner = scene::EntityID::INVALID;
-    std::string ownerGuid;
-    SlotKey key;
-    std::string before, after;
-    int beforeMode = 0, afterMode = 0;
-    bool writeMode = false, addConstraint = false, createPoint = false;
-    int anchorDomain = 0;
-    uint64_t anchorLifetime = 0;
-    scene::TransformConstraintComponent addedConstraint;
-    std::string createdGuid, createdName = "TargetPoint";
-    math::Vector3 createdPosition{};
-    scene::EntityID createdEntity = scene::EntityID::INVALID;
-    uint64_t createdMarkerLifetime = 0;
-    std::string createdParentGuid;
-    scene::EntityID createdParent = scene::EntityID::INVALID;
-    std::vector<CreationPose> creationPoses;
-    const scene::IKChain* chainAddress = nullptr;
-    size_t chainCount = 0;
-    scene::IKSolverType chainType = scene::IKSolverType::TwoBone;
-    int chainOrder = 0;
-    std::string targetLabel, poleLabel;
-    std::vector<std::string> bones;
+    EditorContext* context = nullptr; ///< 操作対象のエディターコンテキスト。
+    uint64_t generation = 0, lifetime = 0; ///< 計画時のシーン世代と所有者のコンポーネント寿命。
+    scene::EntityID owner = scene::EntityID::INVALID; ///< 所有者のエンティティ。
+    std::string ownerGuid; ///< 所有者の GUID。
+    SlotKey key; ///< 編集する参照の位置。
+    std::string before, after; ///< 変更前後の参照値。
+    int beforeMode = 0, afterMode = 0; ///< 変更前後の編集方式。
+    bool writeMode = false, addConstraint = false, createPoint = false; ///< 編集方式を書き込むか、制約を追加するか、ターゲット点を作るか。
+    int anchorDomain = 0; ///< アンカーの種類。
+    uint64_t anchorLifetime = 0; ///< アンカーのコンポーネント寿命。
+    scene::TransformConstraintComponent addedConstraint; ///< 追加する変換制約。
+    std::string createdGuid, createdName = "TargetPoint"; ///< 作成するターゲット点の GUID と名前。
+    math::Vector3 createdPosition{}; ///< 作成するターゲット点の位置 [m]。
+    scene::EntityID createdEntity = scene::EntityID::INVALID; ///< 作成したターゲット点のエンティティ。
+    uint64_t createdMarkerLifetime = 0; ///< 作成したターゲット点のマーカー寿命。
+    std::string createdParentGuid; ///< 作成したターゲット点の親の GUID。
+    scene::EntityID createdParent = scene::EntityID::INVALID; ///< 作成したターゲット点の親のエンティティ。
+    std::vector<CreationPose> creationPoses; ///< 作成時に記録した姿勢の一覧。
+    const scene::IKChain* chainAddress = nullptr; ///< 対象 IK チェーンの配列上の位置。
+    size_t chainCount = 0; ///< IK チェーンの数。
+    scene::IKSolverType chainType = scene::IKSolverType::TwoBone; ///< IK ソルバーの種類。
+    int chainOrder = 0; ///< IK チェーンの順序。
+    std::string targetLabel, poleLabel; ///< ターゲットとポールの表示名。
+    std::vector<std::string> bones; ///< IK チェーンのボーン名。
 };
 
 bool DrivesOwnerPose(const ReferencePlan& plan)
@@ -356,9 +356,9 @@ class ReferenceProbe final : public scene::IReflector {
 public:
     using scene::IReflector::Field;
     using scene::IReflector::ListField;
-    std::string guid;
-    scene::EntityID entity = scene::EntityID::INVALID;
-    bool found = false;
+    std::string guid; ///< 探索する GUID。
+    scene::EntityID entity = scene::EntityID::INVALID; ///< 探索するエンティティ。
+    bool found = false; ///< 参照が見つかったか。
     void Field(const char*, float&) override {}
     void Field(const char*, int&) override {}
     void Field(const char*, bool&) override {}

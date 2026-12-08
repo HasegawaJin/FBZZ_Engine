@@ -35,6 +35,9 @@ public:
     void PasteAtHit(EditorContext& context, bool pressed);
 
     /// @brief 貼り付ける範囲の外形と、縁のフェードが終わる内側の外形を地表に沿って描く。
+    /// @param[in] viewportMin ビューポートの左上スクリーン座標。
+    /// @param[in] viewportSize ビューポートの寸法。
+    /// @param[in] camera 投影に使うカメラ。
     void DrawPreview(const ImVec2& viewportMin, const ImVec2& viewportSize, const renderer::Camera& camera) const;
 
     /// @brief 対象の地形を変えたときなどに結果表示を消す。

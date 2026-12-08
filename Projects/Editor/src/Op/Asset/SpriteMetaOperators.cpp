@@ -2,7 +2,7 @@
 /// @brief   Texture の .meta の `[texture].sprites` を直接書き換える Operator (sprite.rename / sprite.slice)。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの sprite.rename / sprite.slice は、かつてハンドラーの中に編集の実体を持っていた。操作の定義を Operator に寄せ、バスは payload を引数へ写して呼ぶだけにする。
+/// @note AI バスの sprite.rename / sprite.slice の編集の実体は、この Operator が持つ。バスは payload を引数へ写して呼ぶだけ。
 /// @note Sprite の編集は .meta の中で完結し Scene を要らない (Sprite Editor と同じ)。sprite.editor.* は開いている作業コピーを編集する別の操作で、こちらはファイルを直接書く。
 /// @note ID はこの Sprite への参照そのもの。名前だけ変えて ID まで振り直すと `.scene` の参照がアトラス全面に化ける。slice も重なりで ID を引き継ぐ (Sprite Editor の Smart と同じ規則)。
 /// @note 適用前の command を返す (deferredApply)。適用・dryRun・transaction は呼び出し側が行う。
@@ -130,7 +130,7 @@ void RegisterRenameOperator(OperatorRegistry& registry)
         if (target == nullptr) {
             return OpResult::Err("SPRITE_NOT_FOUND", "この ID / 名前の Sprite がありません: " + token);
         }
-        // 添字で指す。ID が空の (移行前の) `.meta` でも 1 件だけ確実に書き換えるため。
+        // 添字で指す。ID が空の旧形式の `.meta` でも 1 件だけ確実に書き換えるため。
         const std::size_t targetIndex = static_cast<std::size_t>(target - settings.sprites.data());
         const std::string targetId = target->id;
         for (std::size_t i = 0; i < settings.sprites.size(); ++i) {

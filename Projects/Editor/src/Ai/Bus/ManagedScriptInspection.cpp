@@ -15,9 +15,9 @@ namespace {
 static_assert(std::endian::native == std::endian::little);
 
 struct FieldIssue {
-    const char* code = "INVALID_MANAGED_FIELD_VALUE";
-    std::string message = "Managed field payload is invalid.";
-    int64_t elementIndex = -1;
+    const char* code = "INVALID_MANAGED_FIELD_VALUE"; ///< 問題の種別コード。
+    std::string message = "Managed field payload is invalid."; ///< 人が読むメッセージ。
+    int64_t elementIndex = -1; ///< 問題のある配列要素の番号。要素に依らないなら -1。
 };
 
 void AddIssue(JsonValue& diagnostics, const std::string& key, const FieldIssue& issue)

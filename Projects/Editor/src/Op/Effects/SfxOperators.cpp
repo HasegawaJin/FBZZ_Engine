@@ -29,10 +29,10 @@ namespace {
 /// @brief set_param が受け付ける名前。SynthSpec の float フィールドと 1:1 で対応する。
 /// @note enumValues として宣言すると op.list が候補をそのまま返し、AI が綴りを推測せずに済む。範囲も同じ表から引くので検問との食い違いが起きない。
 struct SpecField {
-    const char* name;
-    float       min;
-    float       max;
-    float audio::SynthSpec::* member;
+    const char* name; ///< パラメーター名。
+    float       min; ///< 設定できる最小値。
+    float       max; ///< 設定できる最大値。
+    float audio::SynthSpec::* member; ///< SynthSpec の対応するメンバーへのポインター。
 };
 
 constexpr SpecField kSpecFields[] = {

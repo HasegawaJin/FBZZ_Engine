@@ -22,17 +22,17 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry);
 namespace {
 using namespace animpreview;
 struct PreviewJob {
-    int id = 0;
-    std::string project;
-    std::string filename;
-    OpData result;
-    bool finished = false;
-    bool rendered = false;
-    renderer::ResourceHandle<renderer::RenderTargetTag> target;
+    int id = 0; ///< ジョブの ID。
+    std::string project; ///< プロジェクトルート。
+    std::string filename; ///< 出力ファイル名。
+    OpData result; ///< 応答に返す結果。
+    bool finished = false; ///< 完了したか。
+    bool rendered = false; ///< 描画を済ませたか。
+    renderer::ResourceHandle<renderer::RenderTargetTag> target; ///< 描画先のレンダーターゲット。
 };
 struct PreviewJobs {
-    int nextId = 1;
-    std::vector<PreviewJob> jobs;
+    int nextId = 1; ///< 次に発行するジョブ ID。
+    std::vector<PreviewJob> jobs; ///< 実行中と完了済みのジョブ。
 };
 std::weak_ptr<PreviewJobs> activePreviewJobs;
 std::string PreviewPath(EditorContext& ctx, const std::string& input)

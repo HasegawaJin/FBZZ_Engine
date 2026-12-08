@@ -58,6 +58,8 @@ std::filesystem::path FindManagedBuildEntry(std::filesystem::path root)
     return {};
 }
 
+/// @brief 今日の日付を YYYY-MM-DD 形式で返す。
+/// @return 日付の文字列。
 /// @note 今日の日付を YYYY-MM-DD 形式で返す
 std::string TodayString()
 {
@@ -76,6 +78,10 @@ std::string LowerUtf8(const std::filesystem::path& path)
     return util::StringUtils::ToLower(util::path_util::ToUtf8(path));
 }
 
+/// @brief ファイルの SHA256 を求める。
+/// @param[in] path 対象のファイルのパス。
+/// @param[out] result 16 進文字列にした SHA256。
+/// @return 求められたら true。
 /// @note Windows 7 以降の CNG 管理バッファを使い、SHA256 の所有権をこの関数へ閉じる。
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptcreatehash BCryptCreateHash buffer ownership
 bool FileSha256(const std::filesystem::path& path, std::string& result)
@@ -85,8 +91,9 @@ bool FileSha256(const std::filesystem::path& path, std::string& result)
         return false;
     }
     struct HashHandles {
-        BCRYPT_ALG_HANDLE algorithm = nullptr;
-        BCRYPT_HASH_HANDLE hash = nullptr;
+        BCRYPT_ALG_HANDLE algorithm = nullptr; ///< BCrypt のハッシュアルゴリズムのハンドル。
+        BCRYPT_HASH_HANDLE hash = nullptr; ///< BCrypt のハッシュオブジェクトのハンドル。
+        /// @brief ハッシュオブジェクトとアルゴリズムのハンドルを解放する。
         ~HashHandles()
         {
             if (hash) {
@@ -121,10 +128,10 @@ bool FileSha256(const std::filesystem::path& path, std::string& result)
     return true;
 }
 
-/// @note 配布物に入れないファイルか (relative は Assets/ からの相対パス)。
-/// @note .hlsl/.hlsli を残すのは、ShaderDependencyTracker が本体または include 先を
-/// @note 見失うと CSO を stale 判定し実行時再コンパイルへ落ちるため。.meta を残すのは
-/// @note AssetDatabase の guid 索引が .meta から作られ、落とすと guid: 参照が全滅するため。
+/// @brief 配布物に入れないファイルか判定する。
+/// @param[in] relative Assets/ からの相対パス。
+/// @return 入れないなら true。
+/// @note .hlsl / .hlsli を残すのは、ShaderDependencyTracker が本体または include 先を見失うと CSO を stale と判定し、実行時の再コンパイルへ落ちるため。.meta を残すのは、AssetDatabase の GUID 索引が .meta から作られ、落とすと guid: 参照がすべて切れるため。
 bool IsEditorOnlyAsset(const std::filesystem::path& relative)
 {
     if (relative.begin() != relative.end()) {
@@ -174,9 +181,11 @@ bool IsEditorOnlyAsset(const std::filesystem::path& relative)
     return ext == ".txt" && name.rfind("compile_", 0) == 0;
 }
 
-/// @note .meta は本体 (ファイルでもフォルダでも) の扱いに従わせる。
-/// @note 実体を失った .meta は AssetDatabase が起動時に「孤児」として削除しにいく。
-/// @note 配布先ディレクトリへの書き込みが発生するうえ、索引の警告も無意味に増える。
+/// @brief 配布物へコピーしないファイルか判定する。.meta は本体の扱いに従う。
+/// @param[in] absPath 対象の絶対パス。
+/// @param[in] relative Assets/ からの相対パス。
+/// @return コピーしないなら true。
+/// @note .meta は本体 (ファイルでもフォルダでも) の扱いに従わせる。本体を配布物へ入れないのに .meta だけ入れると、配布先で本体を失った孤児になり、AssetDatabase が起動時に削除しにいく。配布先ディレクトリへの書き込みが発生するうえ、索引の警告も無意味に増える。
 bool ShouldSkipAsset(const std::filesystem::path& absPath, const std::filesystem::path& relative)
 {
     if (LowerUtf8(relative.extension()) != ".meta") {
@@ -854,7 +863,7 @@ bool BuildPipeline::ExecuteStep()
             }
         }
 
-        // The imported PIX event runtime requires its SDK notices even when capture is disabled.
+        // 取り込んだ PIX イベントのランタイムは、キャプチャを無効にしても SDK の表記を要する。
         if (dx12Enabled) {
             for (const wchar_t* name : { L"LICENSE", L"VERSION", L"ThirdPartyNotices.txt" }) {
                 const auto src = exeDir / L"EngineLicenses" / L"WinPixEventRuntime" / name;
@@ -1189,7 +1198,7 @@ void BuildPipeline::BeginEnumerateFiles()
                       "assets that only exist in the SDK (default font, etc.) will be missing");
     }
 
-    // Runtime notices are not assets and must survive editor-source stripping and project shadowing.
+    // ランタイムの表記はアセットではなく、Editor ソースの除去やプロジェクトによる上書きを経ても残さなければならない。
     const std::filesystem::path engineLicensesDir = m_exeSrcPath.parent_path() / L"EngineLicenses";
     if (util::file_io::Exists(engineLicensesDir)) {
         enqueueTree(engineLicensesDir, m_tmpDir / L"EngineLicenses", false);

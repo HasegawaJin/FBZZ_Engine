@@ -22,7 +22,7 @@ namespace fbzz::editor {
 namespace {
 
 /// @note 個人の作業状態を置くファイル。Library は .gitignore 済みなので、clone しても
-/// @note 他人の視点位置・開いていたシーン・パネル配置が付いてこない (Unity の UserSettings/ 相当)。
+/// @note 他人の視点位置・開いていたシーン・パネル配置が付いてこない。
 /// @note projectRoot が空 (プロジェクト未確定) なら保存先を決められないので空文字列を返す。
 std::string EditorLocalStatePath(const std::string& projectRoot)
 {

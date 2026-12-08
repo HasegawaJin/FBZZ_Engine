@@ -25,6 +25,7 @@ public:
     [[nodiscard]] std::uint32_t Layer() const { return m_layer; }
 
     /// @brief 塗る層を選ぶ。塗る対象は地面マテリアルへ切り替わる。
+    /// @param[in] layer 塗る層の番号。
     void SetLayer(std::uint32_t layer);
 
     /// @return ステータス表示用の名前。対象ごとに "Grass" / "Placement Brush" / "HeightMap Stamp" / "Layer N"。
@@ -35,9 +36,11 @@ public:
     void DrawTargetCombo(EditorContext& context, TerrainStrokeRecorder& stroke);
 
     /// @brief 地面マテリアルの層の一覧を描き、塗る層を選ばせる。
+    /// @param[in,out] scene 対象のシーン。
     void DrawMaterialLayers(scene::Scene& scene);
 
     /// @brief ブラシ範囲に重なる全地形の選択層へ 1 回ぶん塗る。
+    /// @param[in] input ブラシの位置・半径・強さなどの入力。
     /// @note 隣接する地形は層の並びが違い得るため、マテリアルのパスで層を解決する。
     /// @return 塗りが変わったか。
     bool ApplyMaterialDab(const TerrainDabInput& input);

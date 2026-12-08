@@ -1,5 +1,5 @@
 /// @file    ProfilerDisplayRows.hpp
-/// @brief   Bounded display retention and paced ordering without modifying recorded samples.
+/// @brief   記録した標本を変えずに行う、表示用の保持数の上限と、間引いた並べ替え。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once
@@ -14,21 +14,25 @@
 
 namespace fbzz::editor::detail {
 
-/// @note Row owns its strings, has a stable key, and reports dynamic string storage with DynamicBytes().
-/// @note TTL uses selected application frames, so pause/Freeze do not consume retention or fabricate observations.
+/// @note Row は文字列を自分で持ち、安定したキーを持ち、文字列の動的な確保量を DynamicBytes() で返す。
+/// @note 保持期間は選択したアプリケーションフレームで数えるので、一時停止や固定では保持期間が進まず、観測も捏造しない。
 template<class Row>
 class ProfilerDisplayRows {
 public:
-    static constexpr uint64_t RETAIN_FRAMES = 120;
+    static constexpr uint64_t RETAIN_FRAMES = 120; ///< 行を保持するフレーム数。最後に見えてからこの数を超えて見えない行を捨てる。
     struct Entry {
-        Row value;
-        uint64_t lastSeenFrame = 0;
-        bool present = false;
+        Row value; ///< 保持している行の値。
+        uint64_t lastSeenFrame = 0; ///< 最後に入力に含まれていたフレームの通し番号。
+        bool present = false; ///< 今回の入力に含まれているか。
     };
 
+    /// @brief 保持する上限を決めて作る。
+    /// @param[in] maxRows 保持する行数の上限。
+    /// @param[in] maxBytes 保持するバイト数の上限。
     explicit ProfilerDisplayRows(size_t maxRows = 2048, size_t maxBytes = 2 * 1024 * 1024)
         : m_maxRows(maxRows), m_maxBytes(maxBytes) {}
 
+    /// @brief 保持した行と文脈を全て捨てる。ウィジェットの同一性も失うので世代を進める。
     void Clear()
     {
         m_rows.clear();
@@ -40,7 +44,13 @@ public:
         ++m_generation;
     }
 
-    /// @note Context/session changes clear identity; seek and Freeze changes clear values but preserve widget identity.
+    /// @brief 入力の行を取り込み、キーで同一性を保ったまま値を更新する。
+    /// @param[in] session 採取セッションの ID。変わると保持した行を全て捨てる。
+    /// @param[in] serial 選択したフレームの通し番号。
+    /// @param[in] context 文脈を表す文字列。変わると保持した行を全て捨てる。
+    /// @param[in] frozen 固定中か。
+    /// @param[in] incoming このフレームの行。
+    /// @note 文脈やセッションが変わると同一性を捨てる。シークや固定の切り替えでは値を捨てるが、ウィジェットの同一性は保つ。
     void Update(uint64_t session, uint64_t serial, const std::string& context, bool frozen,
         const std::vector<Row>& incoming)
     {
@@ -64,7 +74,7 @@ public:
             m_rows.reserve(m_maxRows);
         }
         size_t bytes = m_rows.capacity() * sizeof(Entry) + m_context.capacity() + 1;
-        // The temporary lookup's nodes and buckets are conservatively charged at 128 bytes per retained row.
+        // 一時的な検索表のノードとバケットは、保持する 1 行あたり 128 バイトとして多めに見積もる。
         bytes += m_maxRows * 128;
         std::unordered_map<std::string_view, size_t> indices;
         indices.reserve(m_maxRows);
@@ -77,7 +87,7 @@ public:
         for (const auto& row : incoming) {
             const auto found = indices.find(row.key);
             const size_t previous = found == indices.end() ? 0 : m_rows[found->second].value.DynamicBytes();
-            // Copy growth is charged before allocating; oversized rows remain explicitly omitted.
+            // コピーによる増加は確保の前に見積もる。大きすぎる行は、明示して省く。
             const size_t candidate = row.DynamicBytes() * 2 + 128;
             if (bytes - previous > m_maxBytes || candidate > m_maxBytes - (std::min)(bytes - previous, m_maxBytes) ||
                 (found == indices.end() && m_rows.size() == m_maxRows)) {
@@ -90,7 +100,7 @@ public:
                 bytes += m_rows.back().value.DynamicBytes();
             } else {
                 auto& entry = m_rows[found->second];
-                // Erase before assignment: small-string storage can invalidate the lookup's string_view.
+                // 代入の前に消す。小さい文字列は保存領域が動き、検索表の string_view を無効にしうるため。
                 const size_t index = found->second;
                 indices.erase(found);
                 entry.value = row;
@@ -108,21 +118,22 @@ public:
     [[nodiscard]] uint64_t Serial() const { return m_serial; }
 
 private:
-    std::vector<Entry> m_rows;
-    size_t m_maxRows;
-    size_t m_maxBytes;
-    uint64_t m_session = 0;
-    uint64_t m_serial = 0;
-    uint64_t m_generation = 0;
-    std::string m_context;
-    bool m_initialized = false;
-    bool m_frozen = false;
-    bool m_limited = false;
+    std::vector<Entry> m_rows; ///< 保持している行。キーで同一性を保つ。
+    size_t m_maxRows; ///< 保持する行数の上限。
+    size_t m_maxBytes; ///< 保持するバイト数の上限。
+    uint64_t m_session = 0; ///< 最後に反映したキャプチャセッションの ID。
+    uint64_t m_serial = 0; ///< 最後に反映したフレームの通し番号。
+    uint64_t m_generation = 0; ///< 内容を作り直すたびに増える世代。
+    std::string m_context; ///< 最後に反映した文脈の文字列。
+    bool m_initialized = false; ///< 初期化済みか。
+    bool m_frozen = false; ///< 固定中か。
+    bool m_limited = false; ///< 行数またはバイト数の上限で行を省略したか。
 };
 
-/// @note Values remain instantaneous; only display rank changes are limited to 10 Hz. Header edits apply immediately.
+/// @note 値は瞬時値のまま扱い、表示順位の変更だけを 10 Hz に制限する。ヘッダーの操作は即座に反映する。
 class ProfilerDisplayOrder {
 public:
+    /// @brief 並びの記憶と更新時刻を捨てる。
     void Clear()
     {
         m_keys.clear();
@@ -130,6 +141,16 @@ public:
         m_signature = -1;
     }
 
+    /// @brief 前回の並びを保ち、更新時刻が来たときだけ並べ替える。
+    /// @tparam Row 行の型。
+    /// @tparam Key 行から安定したキー文字列を取り出す関数の型。
+    /// @tparam Less 行の並べ替えの比較関数の型。
+    /// @param[in,out] rows 並べる行。
+    /// @param[in] key 行から安定したキーを取り出す関数。
+    /// @param[in] less 並べ替えの比較関数。
+    /// @param[in] signature 並べ替えの設定の署名。前回から変わったら待たずに並べ替える。
+    /// @param[in] nowMs 現在時刻 [ms]。次の更新は 100 ms 後。
+    /// @param[in] changed true なら更新時刻を待たずに並べ替える。
     template<class Row, class Key, class Less>
     void Apply(std::vector<Row>& rows, Key key, Less less, int signature, double nowMs, bool changed = false)
     {
@@ -156,9 +177,9 @@ public:
     }
 
 private:
-    std::vector<std::string> m_keys;
-    double m_nextRefreshMs = 0.0;
-    int m_signature = -1;
+    std::vector<std::string> m_keys; ///< 前回の並びを保つためのキーの列。
+    double m_nextRefreshMs = 0.0; ///< 次に並びを更新してよい時刻 [ms]。
+    int m_signature = -1; ///< 前回の並びを決めた設定の署名。
 };
 
 } // namespace fbzz::editor::detail

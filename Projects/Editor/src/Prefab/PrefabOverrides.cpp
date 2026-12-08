@@ -55,6 +55,8 @@ std::string NodeToString(const toml::node& node)
     return ss.str();
 }
 
+/// @brief 比較用のコピーから、表示だけに使うアセット参照のヒントを取り除く。
+/// @param[in,out] node 取り除く対象のノード。
 /// @note 比較用コピーだけの表示ヒントを除き、サブアセットを含む GUID 本体は保持する。
 void RemoveAssetReferenceHints(toml::node& node)
 {
@@ -77,7 +79,10 @@ void RemoveAssetReferenceHints(toml::node& node)
     }
 }
 
-/// @note 旧パスと GUID 表記を同一視する。差分パッチや Inspector の表示値は変更しない。
+/// @brief 差分の比較用に、ノードを文字列へ変換する。
+/// @param[in] node 変換するノード。
+/// @return 比較用の文字列。
+/// @note 旧形式のパスと GUID 表記を同一視する。差分パッチや Inspector の表示値は変更しない。
 std::string ComparisonNodeToString(const toml::node& node)
 {
     toml::table copy;
@@ -95,6 +100,14 @@ bool NodesEqual(const toml::node& lhs, const toml::node& rhs)
     return ComparisonNodeToString(lhs) == ComparisonNodeToString(rhs);
 }
 
+/// @brief prefabTable と instanceTable を再帰的に比べ、差分を entries へ積む。
+/// @param[in] prefabTable Prefab 側のテーブル。
+/// @param[in] instanceTable インスタンス側のテーブル。
+/// @param[in] pathPrefix 差分のプロパティパスの先頭。
+/// @param[in] prefabSourceId Prefab 内の対応するノードの ID。
+/// @param[in] instanceGuid インスタンスの GUID。
+/// @param[in] objectName 差分を持つオブジェクトの名前。
+/// @param[out] entries 差分の追加先。
 /// @note prefabTable と instanceTable を再帰的に比べ、差分を entries へ積む。
 void DiffTables(const toml::table& prefabTable,
                 const toml::table& instanceTable,
@@ -156,6 +169,9 @@ void DiffTables(const toml::table& prefabTable,
     }
 }
 
+/// @brief 内部参照の名前ヒントをソースの名前へ戻す。
+/// @param[in,out] object 戻す対象のテーブル。
+/// @param[in] sources 参照先のソースのテーブルの対応表。
 /// @note 一意化された表示名を個別変更と誤認しないよう、内部参照の名前ヒントもソースへ戻す。
 void NormalizeReferenceNames(toml::table& object,
     const std::unordered_map<std::string, const toml::table*>& sources)

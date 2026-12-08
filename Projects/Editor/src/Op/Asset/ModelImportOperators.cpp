@@ -309,19 +309,20 @@ OpData Outputs(const std::string& projectRoot, const std::string& sourceGuid)
 }
 
 struct ModelImportJob {
-    int id = 0;
-    std::string projectRoot;
-    std::string path;
-    std::string sourceGuid;
-    std::future<ModelImportResult> future;
-    OpData status;
-    bool finished = false;
+    int id = 0; ///< ジョブの ID。
+    std::string projectRoot; ///< プロジェクトルート。
+    std::string path; ///< 取り込み元のパス。
+    std::string sourceGuid; ///< 取り込み元アセットの GUID。
+    std::future<ModelImportResult> future; ///< 非同期の取り込み結果。
+    OpData status; ///< 応答に返す状態。
+    bool finished = false; ///< 完了したか。
 };
 
 /// @note 登録簿の実行と状態照会が共有所有し、ワーカーはリクエスト値だけを保持する。
 struct ModelImportJobs {
-    int nextId = 1;
-    std::vector<ModelImportJob> jobs;
+    int nextId = 1; ///< 次に発行するジョブ ID。
+    std::vector<ModelImportJob> jobs; ///< 実行中と完了済みのジョブ。
+    /// @brief 実行中の取り込みが終わるまで待つ。
     ~ModelImportJobs()
     {
         for (auto& job : jobs) if (job.future.valid()) job.future.wait();

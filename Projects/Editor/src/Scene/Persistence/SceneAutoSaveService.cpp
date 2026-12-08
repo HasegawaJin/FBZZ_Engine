@@ -122,7 +122,7 @@ void SceneAutoSaveService::Tick(EditorContext& ctx, float dt, bool userInteracti
         ctx.sceneAutoSaveRemainingSec = -1.0f;
     };
 
-    // 変更が無ければ数え直す。Unreal と同じく «前回保存してからの経過» で測る。
+    // 変更が無ければ数え直す。«前回保存してからの経過» で測る。
     if (!ctx.sceneAutoSaveEnabled || !ctx.editScene || ctx.InPrefabEditMode() || !ctx.sceneDirty) {
         stopCounting(true);
         return;
@@ -198,7 +198,7 @@ void SceneAutoSaveService::DrawNotice(EditorContext& ctx)
             SaveNow(ctx);
         }
         ImGui::SameLine();
-        // 延期は間隔をまるごとやり直す (Unreal の Cancel と同じ)。
+        // 延期は間隔をまるごとやり直す。
         if (ImGui::SmallButton(LOC("Postpone"))) {
             m_timer = 0.0f;
             m_waitingForIdle = false;

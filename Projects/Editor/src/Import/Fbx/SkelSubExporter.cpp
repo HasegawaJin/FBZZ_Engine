@@ -202,8 +202,9 @@ bool SkelSubExporter::Export(FbxImportContext& ctx)
     const std::string tempPath = outputPath + ".tmp";
 
     struct TempGuard {
-        std::string path;
-        bool committed = false;
+        std::string path; ///< 一時ファイルのパス。
+        bool committed = false; ///< 確定したか。false なら破棄時に削除する。
+        /// @brief 確定していなければ一時ファイルを削除する。
         ~TempGuard() {
             if (!committed && !path.empty()) {
                 util::dir_util::RemoveAll(util::path_util::FromUtf8(path));

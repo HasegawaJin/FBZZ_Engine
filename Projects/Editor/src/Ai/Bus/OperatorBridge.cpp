@@ -214,7 +214,7 @@ bool NormalizeArgValue(const OpParam& param, const JsonValue& value, OpData& out
         return true;
     }
     case OpParamType::Int: {
-        // 3.0 のように整数として正確に表せる小数も int 引数として受ける (従来どおり)。
+        // 3.0 のように整数として正確に表せる小数も int 引数として受ける。
         int number = 0;
         if (value.IsNumber() && value.TryGetInt32(number)) {
             out = OpData(number);

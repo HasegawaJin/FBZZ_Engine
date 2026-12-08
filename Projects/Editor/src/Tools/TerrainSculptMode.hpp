@@ -33,6 +33,7 @@ public:
     static int RampSampleCount(float lengthWorld, float radius);
 
     /// @brief ブラシ種別を選ぶ。Ramp は解除される。
+    /// @param[in] op 選ぶブラシ種別。
     void SelectOp(TerrainSculptOp op);
 
     /// @return パネルで選んだブラシ種別。修飾キーの一時切替は含まない。
@@ -55,6 +56,7 @@ public:
     void UpdateModifierOverride(bool viewportHovered);
 
     /// @brief ブラシ範囲に重なる全地形へ 1 回ぶん適用する。
+    /// @param[in] input ブラシの位置・半径・強さなどの入力。
     /// @return 高さが変わったか。
     bool ApplyDab(const TerrainDabInput& input);
 
@@ -69,6 +71,9 @@ public:
     void UpdateRamp(EditorContext& context, TerrainStrokeRecorder& stroke, bool mousePressed, bool mouseReleased);
 
     /// @brief Ramp の線分と幅をビューポートに描く。
+    /// @param[in] viewportMin ビューポートの左上スクリーン座標。
+    /// @param[in] viewportSize ビューポートの寸法。
+    /// @param[in] camera 投影に使うカメラ。
     void DrawRampPreview(const ImVec2& viewportMin, const ImVec2& viewportSize, const renderer::Camera& camera) const;
 
 private:

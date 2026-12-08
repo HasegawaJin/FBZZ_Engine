@@ -1,5 +1,5 @@
 /// @file    PlayModeController.cpp
-/// @brief   Validated Play clones leave original Edit instances and their physics/runtime ownership intact.
+/// @brief   検証済みの Play 用クローンは、元の Edit のインスタンスと、その物理・ランタイムの所有を壊さない。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #include <Editor/Play/PlayModeController.hpp>
@@ -54,8 +54,9 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
         return;
     }
     struct ParkGuard {
-        scene::Scene& scene;
-        bool transferred = false;
+        scene::Scene& scene; ///< 実行を止めて退避しているシーン。
+        bool transferred = false; ///< 所有権を別へ渡し終えたか。true なら破棄時に実行停止を解除しない。
+        /// @brief 所有権を渡していなければ、シーンの実行停止を解除する。
         ~ParkGuard() {
             if (!transferred) {
                 scene.SetExecutionParked(false);
@@ -94,7 +95,7 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
         m_diagnostic = "Play用Sceneの制御点ベイクを検証できませんでした。";
         return;
     }
-    // Serialization callbacks run only on the detached clone, never on parked Edit instances.
+    // シリアライズのコールバックは、切り離したクローンでだけ動かす。退避した Edit のインスタンスでは動かさない。
     if (!scene::SceneSerializer::ValidatePlayClone(*clone, m_diagnostic)) {
         clone.reset();
         rollbackGeneration();
@@ -200,7 +201,7 @@ void PlayModeController::Cancel()
     if (m_changesAdoption) {
         m_changesAdoption->Finish(false);
     }
-    // Commands retain exact Play instances/generation tokens; release every command before callbacks and clone destruction.
+    // コマンドは正確な Play のインスタンスと世代トークンを保持する。コールバックとクローンの破棄の前に、すべてのコマンドを解放する。
     m_temporaryUndo.reset();
     m_temporarySettingsChanged = false;
     if (m_clearTemporarySettings) {

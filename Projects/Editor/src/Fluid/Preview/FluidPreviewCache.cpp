@@ -82,6 +82,10 @@ bool Same(const math::Vector4& a, const math::Vector4& b)
     return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
 }
 
+/// @brief 量のエンベロープが同じか比べる。
+/// @param[in] a 比べる量。
+/// @param[in] b 比べる量。
+/// @return 同じなら true。
 /// @note 量のエンベロープはキーの並びごと比べる。startTime より前には効かないので、部品の «値が変わった»
 /// @note 扱い (PartInvalidation の fieldsDiffer) にしておけば startTime から解き直して足りる。
 bool Same(const fluid::FluidAmount& a, const fluid::FluidAmount& b)
@@ -125,6 +129,10 @@ bool LiquidDiffers(const fluid::FluidLiquidSettings& a, const fluid::FluidLiquid
         || !Same(a.floorFriction, b.floorFriction) || !Same(a.particleLifetime, b.particleLifetime);
 }
 
+/// @brief 2D プレビューの出力設定が、解き直しを要するほど違うか比べる。
+/// @param[in] a 比べる出力設定。
+/// @param[in] b 比べる出力設定。
+/// @return 違えば true。
 /// @note 2D プレビューのコマの刻み・格子・解像度に効くものだけ。supersampling / loop / motionVectors / vectorField* は
 /// @note 焼きの段でしか使わない (プレビューは超解像もループのクロスフェードもしない)。
 bool OutputDiffers(const fluid::FluidOutputSettings& a, const fluid::FluidOutputSettings& b)
@@ -133,6 +141,10 @@ bool OutputDiffers(const fluid::FluidOutputSettings& a, const fluid::FluidOutput
         || !Same(a.duration, b.duration) || !Same(a.warmup, b.warmup) || a.substeps != b.substeps;
 }
 
+/// @brief 発生源が、解き直しを要するほど違うか比べる。
+/// @param[in] a 比べる発生源。
+/// @param[in] b 比べる発生源。
+/// @return 違えば true。
 /// @note 名前は解き方に関係しない。種類ごとの «使わない値» (気体の count など) まで比べるのは、使っていないことを
 /// @note ソルバーの中身に頼って決めないため (無駄な解き直しは起きても、要る解き直しを落とさない)。
 bool SourceDiffers(const fluid::FluidSource& a, const fluid::FluidSource& b)
@@ -160,6 +172,10 @@ bool ColliderDiffers(const fluid::FluidCollider& a, const fluid::FluidCollider& 
         || !Same(a.startTime, b.startTime) || !Same(a.duration, b.duration);
 }
 
+/// @brief 動きの変更が姿に効き始める時刻を求める。
+/// @param[in] a 変更前の動き。
+/// @param[in] b 変更後の動き。
+/// @return 効き始める時刻 [s]。先頭から効くなら kAlways、変わっていなければ kNever。
 /// @note 動きが変わって姿が変わり始める時刻。キーの間は直線で結ぶので、i 番目のキーを変えると
 /// @note «1 つ前のキー» から先の道筋が変わる。先頭を変えると先頭より前 (端のキーで止まっている間) も変わる。
 float MotionInfluenceStart(const fluid::FluidMotion& a, const fluid::FluidMotion& b)
@@ -215,6 +231,9 @@ float PartInvalidation(const Part& a, const Part& b, bool fieldsDiffer)
     return (std::max)(start, motion);
 }
 
+/// @brief Glow の Ramp を温度で引くかを判定する。
+/// @param[in] recipe 判定するレシピ。
+/// @return 温度か燃料を注ぐ発生源が 1 つでもあれば true。
 /// @note 焼きと同じく、Glow の Ramp を温度で引くかは «温度か燃料を注ぐ発生源が 1 つでもあるか» で決まる。
 /// @note 時刻に関係なく全コマの色が変わるので、解きは同じでも描き直しが要る。
 bool GlowRampFollowsTemperature(const fluid::FluidRecipe& recipe)
@@ -224,6 +243,10 @@ bool GlowRampFollowsTemperature(const fluid::FluidRecipe& recipe)
     });
 }
 
+/// @brief 2D の描画に効く Look の値が違うか比べる。
+/// @param[in] a 比べる描画設定。
+/// @param[in] b 比べる描画設定。
+/// @return 違えば true。
 /// @note 2D の描画 (RenderFluidGasFrame / RenderFluidLiquidFrame) が読む Look の値。
 /// @note liquidSoftness / Extinction / Gloss / Fresnel は 3D (Volume Flipbook Baker) だけが読む。
 bool RenderDiffers(const fluid::FluidRenderSettings& a, const fluid::FluidRenderSettings& b)
@@ -245,6 +268,10 @@ bool LookDiffers(const fluid::FluidRecipe& before, const fluid::FluidRecipe& aft
         || GlowRampFollowsTemperature(before) != GlowRampFollowsTemperature(after);
 }
 
+/// @brief 2 つの無効化時刻のうち早い方を選ぶ。
+/// @param[in] a 呼び手が申告した無効化時刻 [s]。負なら無し。
+/// @param[in] b 自前の比較で求めた無効化時刻 [s]。負なら無し。
+/// @return 早い方の時刻 [s]。両方負なら負。
 /// @note どちらかが解き直しを求めていれば、早い方を取る。
 float CombineInvalidation(float a, float b)
 {
@@ -259,6 +286,9 @@ float CombineInvalidation(float a, float b)
 
 /// @name プレビューのレシピ
 
+/// @brief プレビュー用にレシピを焼きと同じ丸めへ正規化する。
+/// @param[in] source 元のレシピ。
+/// @return 正規化したレシピ。
 /// @note 焼き (BakeFluid) と同じ丸め。違えるとコマの時刻が焼いたアトラスとずれる。
 fluid::FluidRecipe NormalizedForPreview(const fluid::FluidRecipe& source)
 {
@@ -279,10 +309,14 @@ float FrameDtOf(const fluid::FluidRecipe& normalized)
 }
 
 struct PreviewScale {
-    int grid  = kDraftGrid;
-    int image = kBaseImage;
+    int grid  = kDraftGrid; ///< 格子の一辺の分割数。
+    int image = kBaseImage; ///< 画像の一辺の画素数。
 };
 
+/// @brief 表示の一辺に見合う画像の一辺を求める。
+/// @param[in] viewSide 画面に出す一辺 [画素]。
+/// @param[in] cap 画像の一辺の上限 [画素]。
+/// @return 刻みに切り上げ、上限に収めた画像の一辺 [画素]。
 /// @note 画面に出す一辺 [画素] に見合う画像の一辺。
 int ImageSideFor(float viewSide, int cap)
 {
@@ -323,6 +357,10 @@ PreviewScale ScaleFor(const fluid::FluidRecipe& normalized, FluidPreviewQuality 
     return scale;
 }
 
+/// @brief 途中経過 1 つの大きさを見積もる。
+/// @param[in] normalized 正規化済みのレシピ。
+/// @param[in] grid 格子の一辺の数。
+/// @return 見積もったバイト数。
 /// @note 途中経過 1 つの大きさの見積もり。ソルバーのコピーは作業領域まで丸ごと写す。
 std::size_t EstimateSnapshotBytes(const fluid::FluidRecipe& normalized, int grid)
 {
@@ -356,22 +394,22 @@ struct SolverSnapshot {
     std::uint64_t simEpoch = 0;
     /// @note 作ったときの部品の世代。今と違うなら、続ける前に ReplaceOperators で部品を差し替える。
     std::uint64_t partEpoch = 0;
-    fluid::FluidGasSolver    gas;
-    fluid::FluidLiquidSolver liquid;
+    fluid::FluidGasSolver    gas; ///< 気体ソルバーの状態。
+    fluid::FluidLiquidSolver liquid; ///< 液体ソルバーの状態。
 };
 
 struct Produced {
-    int index = 0;
-    bool hasImage = false;
-    asset::FluidFrameImage image;
-    std::shared_ptr<const SolverSnapshot> snapshot;
+    int index = 0; ///< コマ番号。
+    bool hasImage = false; ///< 絵を描いたか。
+    asset::FluidFrameImage image; ///< 描いた画像。
+    std::shared_ptr<const SolverSnapshot> snapshot; ///< このコマ時点のソルバーの状態。保持しないなら空。
 };
 
 struct Channel {
-    std::atomic<bool> cancel{ false };
-    std::atomic<bool> done{ false };
-    std::mutex mutex;
-    std::vector<Produced> produced;
+    std::atomic<bool> cancel{ false }; ///< 中止の要求。裏のスレッドが読む。
+    std::atomic<bool> done{ false }; ///< 裏のスレッドが解き終えたか。
+    std::mutex mutex; ///< produced を守る排他。
+    std::vector<Produced> produced; ///< 裏のスレッドが作って UI 側がまだ受け取っていない結果。
 
     [[nodiscard]] bool Cancelled() const { return cancel.load(std::memory_order_relaxed); }
 
@@ -381,6 +419,8 @@ struct Channel {
         produced.push_back(std::move(item));
     }
 
+    /// @brief 溜まった結果を全て取り出す。
+    /// @return 取り出した結果。以後 produced は空になる。
     [[nodiscard]] std::vector<Produced> Take()
     {
         std::vector<Produced> taken;
@@ -391,13 +431,13 @@ struct Channel {
 };
 
 struct Job {
-    fluid::FluidRecipe recipe;
-    FluidKind kind = FluidKind::Gas;
-    int grid = kDraftGrid;
-    int imageSize = kBaseImage;
+    fluid::FluidRecipe recipe; ///< プレビュー対象のレシピ。
+    FluidKind kind = FluidKind::Gas; ///< 流体の種類。
+    int grid = kDraftGrid; ///< 格子の一辺の分割数。
+    int imageSize = kBaseImage; ///< 画像の一辺の画素数。
     fluid::FluidStepPlan stepPlan; ///< プレビューのコマ間隔・内部積分の分割数・ウォームアップのコマ数。
-    std::uint64_t simEpoch = 0;
-    std::uint64_t partEpoch = 0;
+    std::uint64_t simEpoch = 0; ///< 作成時の場の世代。
+    std::uint64_t partEpoch = 0; ///< 作成時の部品の世代。
 
     /// @note 1 段目: 途中経過から描き直すだけのコマ (Look の変更)。解かないので速い。
     std::vector<std::pair<int, std::shared_ptr<const SolverSnapshot>>> rerender;
@@ -406,10 +446,10 @@ struct Job {
     std::shared_ptr<const SolverSnapshot> resumeFrom;
     /// @note resumeFrom の部品が古い。続ける前に差し替える (断られたら頭から解き直す)。
     bool replaceOperators = false;
-    int resumeIndex = 0;
-    int lastIndex = -1;
-    std::vector<std::uint8_t> render;
-    std::vector<std::uint8_t> keepSnapshot;
+    int resumeIndex = 0; ///< 解きを再開するコマ番号。
+    int lastIndex = -1; ///< 最後に解くコマ番号。
+    std::vector<std::uint8_t> render; ///< コマごとの描画要否。1 で描く。
+    std::vector<std::uint8_t> keepSnapshot; ///< コマごとのソルバー保存要否。1 で保存する。
 };
 
 void RenderWith(const fluid::FluidGasSolver& solver, const Job& job, asset::FluidFrameImage& out)
@@ -422,6 +462,8 @@ void RenderWith(const fluid::FluidLiquidSolver& solver, const Job& job, asset::F
     asset::RenderFluidLiquidFrame(solver, job.recipe, job.imageSize, job.stepPlan.frameDt, out);
 }
 
+/// @brief プレビューでは使わない motion を捨てる。
+/// @param[in,out] image 捨てる対象のコマ画像。
 /// @note プレビューは motion を使わない。持つ量が 2/3 になる。
 void DropMotion(asset::FluidFrameImage& image)
 {
@@ -548,19 +590,19 @@ void RunJob(const Job& job, Channel& channel)
 
 /// @note 矩形を並べて描かない: 128px で 16384 個の矩形になり、しかも 1 画素が拡大表示の 1 マスになるので «焼いたものより粗く» 見える。
 struct PreviewTexture {
-    renderer::ResourceHandle<renderer::TextureTag> handle;
-    int   size = 0;
-    void* textureId = nullptr;
-    bool  unsupported = false;
+    renderer::ResourceHandle<renderer::TextureTag> handle; ///< GPU テクスチャのハンドル。
+    int   size = 0; ///< テクスチャの一辺の画素数。
+    void* textureId = nullptr; ///< ImGui 用のテクスチャ ID。
+    bool  unsupported = false; ///< このテクスチャを作れない環境か。
 };
 
 struct Slot {
-    asset::FluidFrameImage image;
+    asset::FluidFrameImage image; ///< コマの絵。
     /// @note 絵がある (stale でも見せる)。
     bool has = false;
     /// @note 絵は今の Look で描いたものではない (描き直し待ち)。
     bool stale = false;
-    FluidShading shading = FluidShading::Smoke;
+    FluidShading shading = FluidShading::Smoke; ///< このコマの絵を描いたときの陰影。
     /// @note 絵を差し替えるたびに増える。GPU へ上げ直すかの判定に使う。
     std::uint64_t version = 0;
     /// @note このコマ時点のソルバー (予算内で数コマおき)。
@@ -648,42 +690,43 @@ float FluidInvalidationTime(const fluid::FluidRecipe& before, const fluid::Fluid
 struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
     /// @note 最後に受け取ったレシピ (次の変更と比べる基準) と、焼きと同じ丸めをしたもの (解きに渡す)。
     fluid::FluidRecipe recipe;
-    fluid::FluidRecipe preview;
-    bool hasRecipe = false;
-    std::uint64_t revision = 0;
-    FluidPreviewQuality quality = FluidPreviewQuality::Draft;
+    fluid::FluidRecipe preview; ///< 最後に受け取ったレシピを、焼きと同じ丸めにしたもの。
+    bool hasRecipe = false; ///< レシピを受け取り済みか。
+    std::uint64_t revision = 0; ///< レシピが変わるたびに増える番号。
+    FluidPreviewQuality quality = FluidPreviewQuality::Draft; ///< プレビューの品質。
     /// @note 呼び手が絵を出している一辺 [画面画素]。0 = まだ描いていない。
     float viewSide = 0.0f;
 
-    std::vector<Slot> slots;
-    float frameDt = 0.0f;
+    std::vector<Slot> slots; ///< コマごとのスロット。
+    float frameDt = 0.0f; ///< 1 コマの時間 [s]。
     /// @note 場 (格子の大きさ・コマ割り) が変わるたびに増える。古い世代の途中経過は続きを解く起点にできない。
     std::uint64_t simEpoch = 1;
     /// @note 部品が変わるたびに増える。古い世代でも、ReplaceOperators で部品を差し替えれば起点に使える。
     std::uint64_t partEpoch = 1;
     /// @note 走っている解きの結果を受け取ってよいか。取り消すたびに増える。
     std::uint64_t generation = 1;
-    std::uint64_t nextVersion = 1;
+    std::uint64_t nextVersion = 1; ///< 次に割り当てる絵の版。
 
-    std::thread worker;
-    std::shared_ptr<Channel> channel;
-    std::uint64_t jobGeneration = 0;
-    FluidShading jobShading = FluidShading::Smoke;
+    std::thread worker; ///< 裏のソルバーのスレッド。
+    std::shared_ptr<Channel> channel; ///< 裏のスレッドとやり取りするチャンネル。
+    std::uint64_t jobGeneration = 0; ///< 走っているジョブを起動した時点の generation。
+    FluidShading jobShading = FluidShading::Smoke; ///< 走っているジョブの陰影。
 
     /// @note TextureAt は引数にレンダラーを取らないので、最後の Tick で受け取ったものを使う。
     renderer::ResourceManager* resources = nullptr;
-    renderer::IImGuiRenderer* imguiRenderer = nullptr;
-    PreviewTexture texture;
-    bool checkerBackground = true;
-    std::vector<std::uint8_t> pixels;
-    int uploadedIndex = -1;
-    std::uint64_t uploadedVersion = 0;
+    renderer::IImGuiRenderer* imguiRenderer = nullptr; ///< ImGui のテクスチャを管理するレンダラー。所有しない。
+    PreviewTexture texture; ///< 表示用のテクスチャ。
+    bool checkerBackground = true; ///< 背景に市松模様を敷くか。
+    std::vector<std::uint8_t> pixels; ///< GPU へ上げる前の画素の作業領域。
+    int uploadedIndex = -1; ///< GPU へ上げた絵のコマ番号。未アップロードは -1。
+    std::uint64_t uploadedVersion = 0; ///< GPU へ上げた絵の版。
     renderer::ResourceOwnerBinding binding; ///< 登録先の Manager との結び付き。
 
     Impl() = default;
     Impl(const Impl&) = delete;
-    Impl& operator=(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete; ///< コピー代入の禁止。
 
+    /// @brief 先に登録を外してから破棄する。
     /// @note 先に登録を外す (Manager が残っていればテクスチャも返る)。
     ~Impl()
     {
@@ -753,6 +796,7 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
         channel.reset();
     }
 
+    /// @brief 進行中の解きを取り消し、世代を進める。
     /// @note 取り消した解きは、次の Tick で終わったのを見届けてから次を出す (裏のスレッドは常に 1 本)。
     void Abandon()
     {
@@ -796,6 +840,8 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
                 }
     }
 
+    /// @brief まだ解くか描き直す必要のあるコマがあるか。
+    /// @return レシピを受け取っていて、絵が無い、または古いコマがあれば true。
     [[nodiscard]] bool HasPendingWork() const
     {
         if (!hasRecipe) {
@@ -804,6 +850,8 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
         return std::any_of(slots.begin(), slots.end(), [](const Slot& slot) { return !slot.has || slot.stale; });
     }
 
+    /// @brief 今のレシピ・品質・表示の大きさで描く画像の一辺を返す。
+    /// @return 画像の一辺 [画素]。レシピが無ければ 0。
     /// @note 今のレシピ・品質・表示の大きさで描く画像の一辺。
     [[nodiscard]] int ImageSide() const
     {
@@ -893,6 +941,9 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
         worker = std::thread([shared = channel, job = std::move(job)]() { RunJob(job, *shared); });
     }
 
+    /// @brief 指定した時刻のコマを返す。絵が無ければ手前、次に後ろの、絵を持つコマで代用する。
+    /// @param[in] time 再生時刻 [s]。
+    /// @return コマの番号。1 つも絵が無い、またはコマの間隔が不正なら -1。
     [[nodiscard]] int FindFrame(float time) const
     {
         if (slots.empty() || !(frameDt > 0.0f)) {
@@ -934,6 +985,9 @@ struct FluidPreviewCache::Impl : private renderer::IGpuResourceOwner {
         uploadedIndex = -1;
     }
 
+    /// @brief コマの絵を GPU のテクスチャへ上げ、表示用のテクスチャ ID を返す。
+    /// @param[in] index 上げるコマの番号。
+    /// @return ImGui のテクスチャ ID。レンダラーが無い、または作れない環境なら空の ID。
     [[nodiscard]] ImTextureID Upload(int index)
     {
         if (resources == nullptr || imguiRenderer == nullptr || texture.unsupported) {

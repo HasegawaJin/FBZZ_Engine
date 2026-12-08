@@ -40,7 +40,7 @@ void PlayModeController::EnterViewportLayout(uint32_t dockId, std::vector<std::u
         m_layoutPanelVisibility.push_back(panel->visible);
     }
 
-    // Unity の Maximize On Play に近い挙動として、Play 中だけ Game View を中央 Dock
+    // Play 中だけ Game View を中央 Dock
     // 全体へ広げる。Stop 時に保存済みレイアウトを復元し、ユーザーの通常レイアウトは変更しない。
     m_viewportLayoutActive = true;
     Ctx().gameViewportMaximized = true;

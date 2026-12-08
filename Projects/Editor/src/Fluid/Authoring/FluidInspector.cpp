@@ -39,22 +39,22 @@ constexpr ImVec4 kErrorColor{ 1.0f, 0.40f, 0.30f, 1.0f };
 /// @brief Inspector は編集しない。表示に要るレシピだけを覚え、ディスクが書き換わったら読み直す
 /// @brief (書くのは Fluid Editor と AI)。
 struct FluidSummaryState {
-    std::string path;
-    std::filesystem::file_time_type stamp{};
-    fluid::FluidRecipe recipe;
-    bool loaded = false;
-    std::string loadError;
+    std::string path; ///< 表示中の .fluid ファイルのパス。
+    std::filesystem::file_time_type stamp{}; ///< 最後に読み込んだときのファイルの更新時刻。変わったら読み直す。
+    fluid::FluidRecipe recipe; ///< 読み込んだレシピ。
+    bool loaded = false; ///< レシピを読み込めたか。
+    std::string loadError; ///< 読み込みに失敗したときのメッセージ。
 
     /// @brief 最後に焼き上がった結果 (2D / 3D)。«Create / Update Particle Material» がこれを写す。
     FluidMaterialSource lastBake;
-    bool hasBake = false;
-    std::string status;
-    bool statusIsError = false;
+    bool hasBake = false; ///< 焼き上がった結果を持つか。
+    std::string status; ///< 状態メッセージ。
+    bool statusIsError = false; ///< 状態メッセージがエラーか。
 
     /// @brief 隣にある焼いた出力 (表示名, 実パス)。毎フレーム stat しないよう 1 秒ごとに見直す。
     std::vector<std::pair<const char*, std::string>> outputs;
-    std::chrono::steady_clock::time_point outputsCheckedAt{};
-    bool outputsChecked = false;
+    std::chrono::steady_clock::time_point outputsCheckedAt{}; ///< 出力ファイルを最後に確認した時刻。
+    bool outputsChecked = false; ///< 出力ファイルを確認済みか。
 };
 
 /// @brief Inspector は同時に 1 つのアセットしか開かないため、状態はファイル内 static で足りる。
@@ -78,11 +78,15 @@ std::filesystem::file_time_type FileStamp(const std::string& path)
     return error ? std::filesystem::file_time_type{} : stamp;
 }
 
+/// @brief 焼きのサービスを返す。
+/// @return コンテキストが無い、またはサービスが無いなら nullptr。
 [[nodiscard]] FluidBakeService* BakeService()
 {
     return s_context != nullptr ? s_context->fluidBake : nullptr;
 }
 
+/// @brief このインスペクターが始めた焼きのジョブが実行中か。
+/// @return ジョブが存在し、まだ終わっていなければ true。
 [[nodiscard]] bool BakeJobActive()
 {
     FluidBakeService* service = BakeService();
@@ -144,6 +148,9 @@ void LoadIfNeeded(const std::string& absPath)
     }
 }
 
+/// @brief レシピの陰影の表示名を返す。
+/// @param[in] recipe 対象のレシピ。
+/// @return 液体なら Liquid、それ以外は陰影の種類の名前。
 [[nodiscard]] const char* ShadingName(const fluid::FluidRecipe& recipe)
 {
     if (IsLiquidKind(recipe.kind)) {

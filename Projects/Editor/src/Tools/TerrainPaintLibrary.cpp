@@ -33,12 +33,12 @@ namespace fbzz::editor {
 namespace {
 
 struct PaintForm {
-    asset::TerrainPaintAsset value;
-    std::vector<asset::InstanceMeshPart> parts{{"", "", 0}};
-    std::vector<float> heights{0.0f};
-    std::string path, expected, status, importSource;
-    bool create = true;
-    asset::AssetHandle<asset::TerrainPaintAsset> handle;
+    asset::TerrainPaintAsset value; ///< 編集中のペイントアセット。
+    std::vector<asset::InstanceMeshPart> parts{{"", "", 0}}; ///< メッシュのパーツ。
+    std::vector<float> heights{0.0f}; ///< 高さ値の配列。
+    std::string path, expected, status, importSource; ///< アセットのパス、元のパス、状態メッセージ、取り込み元。
+    bool create = true; ///< 新規作成か。false なら既存の更新。
+    asset::AssetHandle<asset::TerrainPaintAsset> handle; ///< 編集対象のアセットのハンドル。
 };
 
 asset::TerrainPaintAsset* Resolve(const std::string& path)
@@ -228,17 +228,17 @@ struct PaintThumbnailOwner final : renderer::IGpuResourceOwner {
 } // namespace
 
 struct TerrainPaintLibrary::Impl {
-    std::unordered_map<std::string, asset::AssetHandle<asset::TerrainPaintAsset>> sources;
-    renderer::ResourceManager* resources = nullptr;
-    uint64_t resourceId = 0;
-    std::string project;
-    std::string search, active, inspectorPath;
-    int category = 0;
-    int renderedThisFrame = 0;
-    int frame = -1;
-    PaintForm form, inspector;
-    bool openForm = false;
-    matpreview::Orbit orbit;
+    std::unordered_map<std::string, asset::AssetHandle<asset::TerrainPaintAsset>> sources; ///< ペイントアセットのパスごとのハンドル。
+    renderer::ResourceManager* resources = nullptr; ///< プレビューの GPU リソース管理。所有しない。
+    uint64_t resourceId = 0; ///< GPU リソースの所有者 ID。
+    std::string project; ///< プロジェクトルート。
+    std::string search, active, inspectorPath; ///< 検索文字列、選択中のパス、インスペクターが開いているパス。
+    int category = 0; ///< 選択中のカテゴリ。
+    int renderedThisFrame = 0; ///< このフレームに描画したプレビューの数。
+    int frame = -1; ///< 最後に描画したフレーム番号。
+    PaintForm form, inspector; ///< 新規作成フォームと、インスペクター用の編集フォーム。
+    bool openForm = false; ///< フォームを開くか。
+    matpreview::Orbit orbit; ///< プレビューのカメラ回転。
 
     const asset::TerrainPaintAsset* Source(const std::string& path)
     {
@@ -318,8 +318,8 @@ struct TerrainPaintLibrary::Impl {
                 lod = std::min(lod, part.lod);
             }
             struct Part {
-                renderer::Mesh* mesh;
-                const asset::InstanceMeshPart* source;
+                renderer::Mesh* mesh; ///< 描画するメッシュ。所有しない。
+                const asset::InstanceMeshPart* source; ///< 元のパーツ。所有しない。
             };
             std::vector<Part> parts;
             math::Vector3 center{};
@@ -454,8 +454,8 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
         thumb.attempted=true;
         ++state.renderedThisFrame;
         struct Specimen {
-            const asset::TerrainPaintAsset* source;
-            math::Matrix4 world;
+            const asset::TerrainPaintAsset* source; ///< 描画するペイントアセット。所有しない。
+            math::Matrix4 world; ///< ワールド行列。
         };
         std::vector<Specimen> specimens;
         float spacing = 1;

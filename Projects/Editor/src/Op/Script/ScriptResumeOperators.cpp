@@ -46,10 +46,10 @@ OpData Status(const scene::ManagedScriptAdapter& adapter, const std::string& scr
 }
 
 struct EnabledTarget {
-    OpArgs address;
-    uint64_t generation = 0;
-    uint64_t instance = 0;
-    bool before = true;
+    OpArgs address; ///< 対象のスクリプトを指す引数。
+    uint64_t generation = 0; ///< 対象のシーン世代。
+    uint64_t instance = 0; ///< スクリプトのインスタンス ID。
+    bool before = true; ///< 変更前の有効状態。
 };
 
 std::string EnabledContextReason(const EditorContext& context)

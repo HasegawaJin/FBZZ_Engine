@@ -156,7 +156,7 @@ float TerrainPaintClearance::WaterDistance(const math::Vector3& position, float 
         if (!WithinWaterDistance(squaredDistance, point.y, position.y, lastRejected)) {
             return false;
         }
-        // Preserve the float midpoints and strict XZ comparison of the original 16-step search.
+        // 元の 16 段の探索が使う float の中点と、XZ の厳密な比較を保つ。
         float low = 0.0f, high = radius;
         for (int step = 0; step < 16; ++step) {
             const float middle = (low + high) * 0.5f;
@@ -336,7 +336,7 @@ TerrainPaintClearance BuildTerrainPaintClearance(const scene::TerrainComponent& 
             }
         }
     };
-    // Adjacent contour cells share their path mask samples. Layer accumulation order is preserved.
+    // 隣り合う等高線のセルは、道のマスクの標本を共有する。層の累積の順序は保つ。
     samplePathRow(z0, pathNorth);
     for (int z = z0; z <= z1; ++z) {
         for (int x = x0; !south.empty() && x <= x1 + 1; ++x) {

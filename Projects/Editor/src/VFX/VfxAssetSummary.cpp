@@ -250,10 +250,10 @@ VfxAssetSummary BuildVfxSummary(const std::string& diskPath)
 constexpr double kVfxSummaryRetryInterval = 0.5;
 
 struct VfxSummaryCache {
-    std::string                     path;
-    std::filesystem::file_time_type writeTime{};
-    double                          nextRetryTime = 0.0;
-    VfxAssetSummary                 summary;
+    std::string                     path; ///< 要約した .vfx のパス。
+    std::filesystem::file_time_type writeTime{}; ///< 最後に読み込んだときのファイルの更新時刻。
+    double                          nextRetryTime = 0.0; ///< 次に読み直してよい時刻 [s]。展開に失敗したときの再試行を空ける。
+    VfxAssetSummary                 summary; ///< 展開した要約。
 };
 
 VfxSummaryCache g_vfxSummaryCache;

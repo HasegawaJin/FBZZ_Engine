@@ -9,6 +9,7 @@ namespace fbzz::editor {
 class OperatorRegistry;
 
 /// @brief audio.control を登録する。
+/// @param[in,out] registry 登録先のレジストリー。
 /// @note RegisterEffectOperators が呼ぶ。AI バスの対応表も、登録簿が結線されていない文脈で同じ関数を使う。
 void RegisterAudioControlOperators(OperatorRegistry& registry);
 

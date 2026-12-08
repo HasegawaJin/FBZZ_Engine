@@ -1,5 +1,5 @@
 /// @file    WorldCellAuthoring.cpp
-/// @brief   Checked world-grid authoring and observable streaming controls shared by UI and AI.
+/// @brief   UI と AI が共有する、検証つきのワールド格子の authoring と、観測できるストリーミングの制御。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include "WorldAuthoring.hpp"
@@ -215,10 +215,10 @@ OpResult ConfigureWorldCells(OpContext& context, const OpArgs& args)
         return result;
     }
     struct State {
-        std::string id;
-        bool applied = false;
-        scene::EntityID entity;
-        uint64_t lifetime = 0;
+        std::string id; ///< 対象の識別子。
+        bool applied = false; ///< 適用済みか。
+        scene::EntityID entity; ///< 対象のエンティティ。
+        uint64_t lifetime = 0; ///< 対象のコンポーネントの寿命。
     };
     auto state = std::make_shared<State>();
     if (node) {

@@ -220,7 +220,7 @@ scene::EntityID CreateBoneHierarchyNode(scene::Scene& scene,
 }
 
 /// @note boneParent はボーン階層をぶら下げる GameObject。owner は BoneComponent が指す 「このスケルトンを使う Renderer の代表」。
-/// @note 2 つに分ける: ノードごとに子 GameObject へ分けた構成では Renderer は Body / Visor といった子に付き、ボーンはモデルのルート直下 (Unity の Armature と同じ位置) へ並べたい。両者を同じ引数で兼ねるとボーンが Body の下に潜り階層が DCC と一致しなくなる。
+/// @note 2 つに分ける: ノードごとに子 GameObject へ分けた構成では Renderer は Body / Visor といった子に付き、ボーンはモデルのルート直下へ並べたい。両者を同じ引数で兼ねるとボーンが Body の下に潜り階層が DCC と一致しなくなる。
 bool CreateBoneHierarchyForModel(scene::Scene& scene,
                                  scene::GameObject& boneParent,
                                  scene::GameObject& owner,
@@ -351,7 +351,7 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
     skinnedRenderers.reserve(static_cast<size_t>(meshCount));
 
     if (anySkinned) {
-        // DCC のノード 1 個 = 1 GameObject (Unity と同じ分割単位)。ノード内のマテリアル分割は、その Renderer の submesh 列 = マテリアルスロット列。
+        // DCC のノード 1 個 = 1 GameObject。ノード内のマテリアル分割は、その Renderer の submesh 列 = マテリアルスロット列。
         // meshes を平坦に 1 個ずつ子へ配らない: Assimp は 1 つの DCC メッシュをマテリアルごとに分割するため、Body に 2 材質が載っているだけで Body が 2 つの GameObject に割れる。ノードで束ねることで階層が DCC のアウトライナと一致し、名前から部位が読める状態を保つ。
         // Renderer 1 個ぶんを組み立てる。submeshIndices が空なら「モデル全体」。
         // MaterialComponent を必ず付ける: 空だと GeometryPass が描画をスキップし、D&D した結果がユーザーに見えない状態になるため、既定材を必ず割り当てる。
@@ -384,7 +384,7 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
         };
 
         if (meshNodes.size() <= 1) {
-            // ノードが 1 個 (or ノード情報が無い v3 以前のベイク) なら、分ける意味が無い。 root 自身が描画担当になり、従来と同じ 1 GameObject 構成になる。
+            // ノードが 1 個 (or ノード情報が無い v3 以前のベイク) なら、分ける意味が無い。 root 自身が描画担当になり、1 GameObject 構成になる。
             addSkinnedPart(root, meshNodes.size() == 1
                 ? meshNodes[0]->meshIndices : std::vector<uint32_t>{});
             if (meshNodes.size() == 1 && !meshNodes[0]->name.empty()) {
@@ -406,7 +406,7 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
             }
         }
 
-        // ボーンは root 直下へ (Unity の Armature と同じ位置)。 owner は代表 Renderer — BoneComponent::skinnedMeshEntity がこれを指し、 AnimatorSystem が「どのスケルトンか」を辿る足がかりになる。
+        // ボーンは root 直下へ。 owner は代表 Renderer — BoneComponent::skinnedMeshEntity がこれを指し、 AnimatorSystem が「どのスケルトンか」を辿る足がかりになる。
         scene::GameObject* owner = &root;
         if (!skinnedRenderers.empty() && meshNodes.size() > 1) {
             // 代表は最初の Renderer が付いた子。
@@ -425,7 +425,7 @@ scene::EntityID SpawnModelAssetHierarchy(EditorContext& ctx,
         return root.GetID();
     }
 
-    // 静的モデルは MeshRenderer が 1 メッシュしか持てないため、従来どおり submesh ごとに子 GameObject を作る。
+    // 静的モデルは MeshRenderer が 1 メッシュしか持てないため、submesh ごとに子 GameObject を作る。
     auto addStaticRenderer = [&](scene::GameObject& target, int meshIndex) {
         renderer::Mesh* mesh = model->meshes[static_cast<size_t>(meshIndex)].get();
         scene::MeshRenderer mr;
@@ -468,7 +468,7 @@ std::string ResolveOrImportFbxModel(const std::string& fbxAssetPath)
         return fbxAssetPath;
     }
 
-    // 未インポート: デフォルト設定でその場インポートする (Unity のドロップと同じ体験)。
+    // 未インポート: デフォルト設定でその場インポートする (ドロップした直後にそのまま使えるようにする)。
     const std::string fbxAbs = asset::AssetManager::ResolveAssetPath(fbxAssetPath);
     if (!util::file_io::Exists(fbxAbs)) {
         FBZZ_LOG_WARN("ResolveOrImportFbxModel: fbx not found [%s]", fbxAssetPath.c_str());

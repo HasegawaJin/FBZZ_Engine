@@ -2,10 +2,10 @@
 /// @brief   Animator のレイヤー (追加・削除・設定) と Slot 再生 (上半身 / 下半身の出し分け) を編集する Operator。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note AI バスの animation.addLayer などは、かつて BuildAnimatorLayerCommand 1 つの中に 5 型の分岐として編集の実体を持っていた。型ごとの Operator に分け、バスは引数を読んでここを呼ぶだけにする。
+/// @note AI バスの animation.addLayer などの編集の実体は、型ごとに分けたこの Operator が持つ。バスは引数を読んでここを呼ぶだけ。
 /// @note レイヤーを作れないと animation.add_state 等の layer 指定が使えない。レイヤー CRUD と Slot 再生を揃え、MCP から一連の操作を完結させる。
 /// @note Slot はランタイム状態だが、他の編集と同じ Undo 可能な command に載せる。dryRun 判定と履歴への積み込みを呼び出し側へ任せられるため。
-/// @note 検証の順序と符号は従来のバスの応答と同じ。引数はすべて required = false で宣言し、必須かどうかは exec が従来の符号で返す。
+/// @note 検証の順序と符号は AI バスの応答の契約として固定する。引数はすべて required = false で宣言し、必須かどうかは exec が固定の符号で返す。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 
@@ -130,14 +130,14 @@ OpResult ExecRemoveLayer(OpContext& context, const OpArgs& args)
 
 /// @brief set_layer が書き換える項目。指定されたキーだけを書き換える部分更新。
 struct LayerFields {
-    std::optional<float>                    weight;
-    std::optional<bool>                     enabled;
-    std::optional<scene::AnimationLayerMode> mode;
-    std::optional<std::string>              maskPath;
-    std::optional<std::string>              defaultStateName;
-    std::optional<std::string>              additiveSourcePath;
-    std::optional<std::string>              additiveClipName;
-    std::optional<float>                    additiveTime;
+    std::optional<float>                    weight; ///< レイヤーの重み。未指定なら変更しない。
+    std::optional<bool>                     enabled; ///< 有効状態。未指定なら変更しない。
+    std::optional<scene::AnimationLayerMode> mode; ///< ブレンド方式。未指定なら変更しない。
+    std::optional<std::string>              maskPath; ///< アバターマスクのパス。未指定なら変更しない。
+    std::optional<std::string>              defaultStateName; ///< 既定の状態名。未指定なら変更しない。
+    std::optional<std::string>              additiveSourcePath; ///< 加算元のアセットのパス。未指定なら変更しない。
+    std::optional<std::string>              additiveClipName; ///< 加算元のクリップ名。未指定なら変更しない。
+    std::optional<float>                    additiveTime; ///< 加算元の時刻。未指定なら変更しない。
     std::string                             newName; ///< 空なら改名しない。
 };
 

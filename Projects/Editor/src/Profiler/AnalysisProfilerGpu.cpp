@@ -1,5 +1,5 @@
 /// @file    AnalysisProfilerGpu.cpp
-/// @brief   Preserve GPU interval sums, missing measurements and frame provenance for diagnostic displays.
+/// @brief   診断表示のために、GPU 区間の合計・欠けた計測・フレームの由来を保つ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #include <Profiler/AnalysisProfilerGpu.hpp>

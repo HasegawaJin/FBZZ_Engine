@@ -148,7 +148,7 @@ std::unique_ptr<ICommand> BuildThroughOperator(editor::EditorContext& ctx, const
         return nullptr;
     }
     if (built.command == nullptr) {
-        // 変化が無い要求を、成功のふりをせず NO_CHANGE として返す (従来のバスの応答)。
+        // 変化が無い要求を、成功のふりをせず NO_CHANGE として返す (バスの応答の形)。
         if (built.noChange && binding->noChangeMessage != nullptr) {
             const std::string suffix = binding->noChangeKey != nullptr ? StringField(payload, binding->noChangeKey) : std::string();
             err = OpResult::Err("NO_CHANGE", binding->noChangeMessage + suffix);

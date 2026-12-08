@@ -272,9 +272,9 @@ void EditorApp::RegisterBuiltinOperators()
             return OpResult::Ok(); }, {}, [](const OpContext& c, const OpArgs&) { return IsEditorCameraOrthographic(c.ctx); });
 
     struct AxisViewEntry {
-        const char* id;
-        const char* label;
-        AxisView view;
+        const char* id; ///< Op の ID。
+        const char* label; ///< 表示名。
+        AxisView view; ///< 対応する視点の向き。
     };
     static constexpr AxisViewEntry kAxisViews[] = {
         { "view.axis_front",  "View Front",  AxisView::Front  },

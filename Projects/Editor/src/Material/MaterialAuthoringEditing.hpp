@@ -1,5 +1,5 @@
 /// @file    MaterialAuthoringEditing.hpp
-/// @brief   Editor drafts resolve their live asset/slot again before publication and persistence.
+/// @brief   Editor の編集下書きは、反映と保存の直前に生きているアセット・スロットを引き直す。
 /// @author  Hasegawa Jin
 /// @date    2026-10-13
 #pragma once
@@ -15,6 +15,9 @@
 namespace fbzz::editor::material_edit_detail {
 using CommitResult = asset::detail::MaterialAuthoringCommitResult;
 
+/// @brief マテリアルアセットの編集を始める。
+/// @param[in] handle 編集するマテリアルアセット。
+/// @return 編集の下書き。アセットが解決できなければ nullopt。
 [[nodiscard]] inline std::optional<asset::MaterialAsset::AuthoringEdit> BeginAssetEdit(
     asset::AssetHandle<asset::MaterialAsset> handle)
 {
@@ -24,7 +27,11 @@ using CommitResult = asset::detail::MaterialAuthoringCommitResult;
     return std::nullopt;
 }
 
-/// @note Only a freshly resolved live owner is borrowed; caller notification/persistence follows the actual commit result.
+/// @brief マテリアルアセットの編集を確定する。
+/// @param[in] handle 確定先のマテリアルアセット。
+/// @param[in,out] edit 確定する編集。
+/// @return 確定結果。アセットが解決できなければ CONFLICT。
+/// @note 引き直した直後の生きている所有者だけを借りる。呼び出し側の通知や保存は、実際の確定結果に従って行う。
 [[nodiscard]] inline CommitResult FinishAssetEdit(asset::AssetHandle<asset::MaterialAsset> handle,
     asset::MaterialAsset::AuthoringEdit& edit)
 {
@@ -40,14 +47,22 @@ using CommitResult = asset::detail::MaterialAuthoringCommitResult;
     return result;
 }
 
-/// @note The immutable values own their lifetime through file I/O or caller callbacks; no raw stored asset crosses that boundary.
+/// @brief マテリアルアセットの現在の内容をファイルへ保存する。
+/// @param[in] path 保存先のパス。
+/// @param[in] handle 保存するマテリアルアセット。
+/// @return 保存できたら true。
+/// @note 変更できない値の写しを渡すため、ファイル入出力や呼び出し側のコールバックの間も寿命が保たれる。保存済みの生のアセットは、その境界を越えない。
 [[nodiscard]] inline bool SaveAssetSnapshot(const std::string& path, asset::AssetHandle<asset::MaterialAsset> handle)
 {
     const auto snapshot = asset::ReadMaterialAuthoring(handle);
     return snapshot && asset::SaveMaterialAssetToFile(path, snapshot->Data());
 }
 
-/// @note Undo intentionally restores a complete owned value; the raw live owner ends its scope before notification or persistence callbacks.
+/// @brief マテリアルアセットの編集内容を、渡した値で丸ごと置き換える。
+/// @param[in] handle 置き換え先のマテリアルアセット。
+/// @param[in] values 置き換える編集内容。
+/// @return 置き換えられたら true。アセットが解決できなければ false。
+/// @note Undo は完全な値の写しを復元する。生きている所有者を直接触るのはこの関数の中だけで、通知や保存のコールバックの前にスコープを抜ける。
 [[nodiscard]] inline bool ReplaceAssetAuthoring(asset::AssetHandle<asset::MaterialAsset> handle,
     const asset::MaterialAssetAuthoring& values)
 {
@@ -59,12 +74,23 @@ using CommitResult = asset::detail::MaterialAuthoringCommitResult;
     return true;
 }
 
-/// @note Scene lifetime, GUID, numeric slot and immutable owner identity prevent callback edits from targeting a replacement owner.
+/// @brief マテリアルスロットを指す対象。
+/// @note シーンの寿命・GUID・スロット番号・所有者の同一性を控え、コールバックの編集が作り直された所有者を指さないようにする。
 class SlotTarget final {
 public:
+    /// @brief 所有オブジェクトとスロット番号から、現在のシーンを対象にして作る。
+    /// @param[in,out] context エディターコンテキスト。
+    /// @param[in] owner 所有オブジェクト。
+    /// @param[in] slot マテリアルスロットの番号。
     SlotTarget(EditorContext& context, const scene::GameObject& owner, size_t slot)
         : SlotTarget(context, context.activeScene,
             context.activeScene ? context.activeScene->GetRenderSceneGeneration() : 0, owner.instanceId, slot) {}
+    /// @brief シーンと世代を明示して作る。作成時の編集用スナップショットを控える。
+    /// @param[in,out] context エディターコンテキスト。
+    /// @param[in] scene 対象シーン。
+    /// @param[in] generation 記録時のシーン世代。
+    /// @param[in] ownerId 所有オブジェクトの GUID。
+    /// @param[in] slot マテリアルスロットの番号。
     SlotTarget(EditorContext& context, scene::Scene* scene, uint64_t generation, std::string ownerId, size_t slot)
         : m_context(context), m_scene(scene), m_sceneGeneration(generation), m_ownerId(std::move(ownerId)), m_slot(slot)
     {
@@ -72,12 +98,17 @@ public:
             m_owner = live->ReadAuthoring();
         }
     }
+    /// @brief 作成時と同じ所有者のスロットを探す。
+    /// @return スロット。シーンが変わった、所有者が作り直された、スロットが無いなら nullptr。
     [[nodiscard]] scene::MaterialSlot* Resolve() const
     {
         auto* live = ResolveWithoutIdentity();
         const auto current = live ? live->ReadAuthoring() : scene::MaterialSlot::AuthoringSnapshotPtr{};
         return m_owner && current && m_owner->OwnerToken() == current->OwnerToken() ? live : nullptr;
     }
+    /// @brief 編集を確定する。対象が変わっていれば取り消す。
+    /// @param[in,out] edit 確定する編集。
+    /// @return 確定できたら成功、対象が変わっていれば CONFLICT。
     [[nodiscard]] CommitResult Finish(scene::MaterialSlot::AuthoringEdit& edit) const
     {
         const auto result = [&] {
@@ -92,6 +123,8 @@ public:
         return result;
     }
 private:
+    /// @brief 所有者の同一性を確かめずにスロットを探す。
+    /// @return スロット。シーンやその世代が違う、所有者やスロットが無いなら nullptr。
     scene::MaterialSlot* ResolveWithoutIdentity() const
     {
         if (!m_scene || m_context.activeScene != m_scene
@@ -102,15 +135,19 @@ private:
         auto* materials = owner ? owner->GetComponent<scene::MaterialComponent>() : nullptr;
         return materials && m_slot < materials->SlotCount() ? &materials->RawSlotAt(m_slot) : nullptr;
     }
-    EditorContext& m_context;
-    scene::Scene* m_scene = nullptr;
-    uint64_t m_sceneGeneration = 0;
-    std::string m_ownerId;
-    size_t m_slot = 0;
-    scene::MaterialSlot::AuthoringSnapshotPtr m_owner;
+    EditorContext& m_context; ///< 操作対象のエディターコンテキスト。
+    scene::Scene* m_scene = nullptr; ///< 対象シーン。
+    uint64_t m_sceneGeneration = 0; ///< 記録時のシーン世代。
+    std::string m_ownerId; ///< 所有オブジェクトの GUID。
+    size_t m_slot = 0; ///< マテリアルスロットの番号。
+    scene::MaterialSlot::AuthoringSnapshotPtr m_owner; ///< 対象スロットの編集用スナップショット。
 };
 
-/// @note Explicit assignment preserves legacy same-path refresh, while every native invalidation reacquires the current slot owner.
+/// @brief スロットのマテリアル参照を、パスを指定して割り当てる。
+/// @param[in] target 割り当て先のスロット。
+/// @param[in] path 割り当てるマテリアルのパス。
+/// @return 確定結果。対象が変わっていれば CONFLICT。
+/// @note 同じパスの再指定でも参照を引き直す。内部のキャッシュを無効にするたびに、現在のスロットの所有者を取り直す。
 [[nodiscard]] inline CommitResult AssignSlotReference(const SlotTarget& target, const std::string& path)
 {
     auto* live = target.Resolve();
@@ -128,7 +165,12 @@ private:
     return result;
 }
 
-/// @note An accepted same-path field still retires resolved/native caches; only actual authoring publication asks the caller to mark dirty.
+/// @brief スロットのマテリアルパスの編集を確定し、参照を引き直す。
+/// @param[in] target 確定先のスロット。
+/// @param[in,out] edit 確定する編集。
+/// @param[in] fieldAccepted 入力欄が値を受け付けたか。
+/// @return 確定結果。対象が変わっていれば CONFLICT。
+/// @note 受け付けた入力が同じパスでも、解決済みと内部のキャッシュは捨てる。呼び出し側へ dirty の印を求めるのは、編集内容が実際に反映されたときだけ。
 [[nodiscard]] inline CommitResult FinishSlotPathEdit(const SlotTarget& target,
     scene::MaterialSlot::AuthoringEdit& edit, bool fieldAccepted)
 {

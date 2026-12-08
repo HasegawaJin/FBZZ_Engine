@@ -1,5 +1,5 @@
 /// @file    WorldCellBaking.cpp
-/// @brief   Content-addressed near-cell and instancing-HLOD publication without rewriting the authored scene.
+/// @brief   作成したシーンを書き換えずに行う、内容アドレスの近景セルと、インスタンシング HLOD の公開。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include "WorldAuthoring.hpp"
@@ -45,28 +45,31 @@
 namespace fbzz::editor {
 namespace {
 struct Source {
-    std::string id, name;
-    math::Matrix4 world;
-    std::vector<asset::InstanceMeshPart> parts;
-    std::vector<float> heights;
-    std::vector<renderer::InstancePlacement> placements;
-    scene::WorldCellBounds bounds;
-    uint32_t layer = 0;
-    bool shadows = true, instanced = true, hlod = true;
-    float maxDistance = 0;
-    toml::table actor;
-    const scene::TerrainComponent* terrain = nullptr;
-    bool lightProbe = false;
-    bool farOnlyMesh = false;
+    std::string id, name; ///< ソースの ID と名前。
+    math::Matrix4 world; ///< ソースのワールド行列。
+    std::vector<asset::InstanceMeshPart> parts; ///< メッシュのパーツ。
+    std::vector<float> heights; ///< 高さ値の配列。
+    std::vector<renderer::InstancePlacement> placements; ///< 配置するインスタンス。
+    scene::WorldCellBounds bounds; ///< ソースのワールド XZ 範囲。
+    uint32_t layer = 0; ///< レイヤー番号。
+    bool shadows = true, instanced = true, hlod = true; ///< 影を落とすか、インスタンス描画するか、HLOD に含めるか。
+    float maxDistance = 0; ///< 描画する最大距離 [m]。0 で制限なし。
+    toml::table actor; ///< アクターの TOML 記録。
+    const scene::TerrainComponent* terrain = nullptr; ///< 元の地形コンポーネント。所有しない。
+    bool lightProbe = false; ///< ライトプローブとして扱うか。
+    bool farOnlyMesh = false; ///< 遠景でだけメッシュを描くか。
 };
 
 struct NearGroup {
-    size_t source = 0;
-    scene::WorldCellId cell;
-    std::vector<renderer::InstancePlacement> placements;
+    size_t source = 0; ///< 元のソースの番号。
+    scene::WorldCellId cell; ///< 所属するワールドセル。
+    std::vector<renderer::InstancePlacement> placements; ///< そのセルに入る配置。
 };
 
-/// @note The persisted near record carries the policy so an HLOD rebuild reproduces the same collision boundary.
+/// @brief 遠景用の地形レコードを作る。
+/// @param[in] record 近景の地形レコード。
+/// @return 遠景用に整えたレコード。
+/// @note 保存した近景のレコードが方針を持つため、HLOD を作り直しても同じコリジョン境界を再現できる。
 toml::table FarTerrainRecord(toml::table record)
 {
     if (record["WorldHlodSourceComponent"]["omitTerrainCollisionInHlod"].value_or(false)) {
@@ -76,13 +79,13 @@ toml::table FarTerrainRecord(toml::table record)
 }
 
 struct CellDraft {
-    toml::array objects;
-    toml::array farTerrain;
-    scene::WorldCellBounds bounds;
-    bool hasBounds = false;
-    size_t terrainBytes = 0;
-    std::string identityText;
-    std::vector<scene::WorldPartitionDependency> dependencies;
+    toml::array objects; ///< セルに入るオブジェクトの記録。
+    toml::array farTerrain; ///< 遠景用の地形の記録。
+    scene::WorldCellBounds bounds; ///< セルの XZ 範囲。
+    bool hasBounds = false; ///< 範囲を持つか。
+    size_t terrainBytes = 0; ///< 地形データのバイト数。
+    std::string identityText; ///< セルの同一性を識別する文字列。
+    std::vector<scene::WorldPartitionDependency> dependencies; ///< セルが依存する他のセル。
 };
 
 uint64_t Hash(std::string_view text)
@@ -304,7 +307,8 @@ toml::table InstanceNode(const std::string& name, const std::string& id, math::V
         {"InstancedMeshComponent",toml::table{{"enabled",true},{"castShadows",shadows},{"maxDistance",0.0},{"instanceSetRef",reference}}}};
 }
 
-/// @note Dependencies are discovered from the selected payload; sharing near dependencies with HLOD would retain high-detail resources.
+/// @brief 依存アセットの収集を行わない。
+/// @note 依存は選んだペイロードから見つける。近景の依存を HLOD と共有すると、高精細なリソースを保持し続けてしまう。
 void Dependencies(CellDraft&, std::span<const asset::InstanceMeshPart>, const std::string&) {}
 
 scene::GameObject* FindPartition(EditorContext& ctx, const OpArgs& args, std::string& error)
@@ -370,7 +374,11 @@ bool CanBakeTerrain(scene::GameObject& node, const scene::TerrainComponent& terr
         && (!fiber || !fiber->m_enabled || (fiber->m_mode == scene::FiberRenderMode::BLADE && fiber->m_paintPath.empty()));
 }
 
-/// @note Probe boxes are world-aligned and ignore node scale and rotation. Keep mixed owners persistent.
+/// @brief ノードをライトプローブとして焼き込めるか判定する。
+/// @param[in] scene 対象のシーン。
+/// @param[in] node 判定するノード。
+/// @return 焼き込めるなら true。
+/// @note プローブの箱はワールド軸に揃い、ノードのスケールと回転を無視する。複数の所有者が混ざるものは永続のまま残す。
 bool CanBakeLightProbe(scene::Scene& scene, scene::GameObject& node)
 {
     if (node.GetParent() || node.GetChildCount() != 0 || !node.prefabAssetPath.empty()) {
@@ -415,7 +423,14 @@ struct TerrainTile {
     math::Vector3 position; ///< タイルの原点となるワールド座標 [m]。
 };
 
-/// @note Start on the existing chunk lattice. The final tile includes the original outer edge.
+/// @brief 地形を分割するタイルを計画する。
+/// @param[in] source 分割元の地形。
+/// @param[in] index 分割元の番号。
+/// @param[in] grid ワールドセルの格子。
+/// @param[in] maxTiles 作れるタイルの上限。
+/// @param[in,out] tiles 計画したタイルの追加先。
+/// @return 計画できたら true。
+/// @note 既存のチャンク格子に合わせて始める。最後のタイルは元の外縁まで含む。
 bool PlanTerrainTiles(const Source& source, size_t index, const scene::WorldCellGrid& grid,
     size_t maxTiles, std::multimap<scene::WorldCellId, TerrainTile>& tiles)
 {
@@ -469,7 +484,11 @@ bool PlanTerrainTiles(const Source& source, size_t index, const scene::WorldCell
     return true;
 }
 
-/// @note Shared edge vertices are copied exactly. Hole cells belong to only one tile.
+/// @brief 地形からタイル 1 枚分を切り出す。
+/// @param[in] terrain 切り出し元の地形。
+/// @param[in] tile 切り出す範囲。
+/// @return 切り出した地形。
+/// @note 共有する縁の頂点は正確にコピーする。穴のセルは 1 枚のタイルだけに属する。
 scene::TerrainComponent CopyTerrainTile(const scene::TerrainComponent& terrain, const TerrainTile& tile)
 {
     scene::TerrainComponent result;
@@ -699,7 +718,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     for (const auto& [id, record] : records) {
         auto& edges = referenceGraph[id];
         for (const auto& [key, value] : record) {
-            // The edit-only grid slot list identifies original Terrain owners, not the streamed copies.
+            // 編集専用の格子スロットの一覧が指すのは、元の Terrain の所有者であり、ストリーミングされたコピーではない。
             if (key == "TerrainGridComponent" && includeTerrain) {
                 continue;
             }
@@ -1013,7 +1032,7 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
         auto document = toml::parse(text);
         auto* gameObjects = document.table()["gameobjects"].as_array();
         toml::array staticObjects;
-        // Terrain remains visible through the far radius. Reuse the persisted tile reference without opening its height data.
+        // 遠景の半径まで Terrain は見え続ける。高さのデータは開かず、保存済みのタイル参照を再利用する。
         for (auto& object : *gameObjects) {
             auto& record = *object.as_table();
             if (record.contains("TerrainComponent") && record["WorldHlodSourceComponent"]["includeHlod"].value_or(false)) {

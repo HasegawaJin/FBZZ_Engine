@@ -37,24 +37,24 @@ scene::Scene g_gameObjectClipboard;
 std::vector<scene::EntityID> g_gameObjectClipboardRoots;
 
 struct CloneRootRequest {
-    scene::EntityID sourceId = scene::EntityID::INVALID;
-    scene::EntityID destinationParentId = scene::EntityID::INVALID;
-    std::string rootSuffix;
+    scene::EntityID sourceId = scene::EntityID::INVALID; ///< 複製元のルートのエンティティ。
+    scene::EntityID destinationParentId = scene::EntityID::INVALID; ///< 複製先の親のエンティティ。
+    std::string rootSuffix; ///< 複製したルートの名前に付ける接尾辞。
 };
 
 struct CloneNode {
-    scene::EntityID sourceId = scene::EntityID::INVALID;
-    scene::EntityID destinationId = scene::EntityID::INVALID;
-    std::size_t parentNode = (std::numeric_limits<std::size_t>::max)();
-    scene::EntityID externalParentId = scene::EntityID::INVALID;
-    std::string name;
-    std::string tag;
-    std::string prefabAssetPath;
-    std::string prefabSourceId;
-    std::string prefabSourceSnapshot;
-    scene::Transform transform;
-    int layer = 0;
-    bool active = true;
+    scene::EntityID sourceId = scene::EntityID::INVALID; ///< 複製元のエンティティ。
+    scene::EntityID destinationId = scene::EntityID::INVALID; ///< 複製先のエンティティ。
+    std::size_t parentNode = (std::numeric_limits<std::size_t>::max)(); ///< 親ノードの nodes 内の番号。無ければ最大値。
+    scene::EntityID externalParentId = scene::EntityID::INVALID; ///< 複製の範囲外にある親のエンティティ。
+    std::string name; ///< オブジェクト名。
+    std::string tag; ///< タグ。
+    std::string prefabAssetPath; ///< 元のプレハブアセットのパス。
+    std::string prefabSourceId; ///< プレハブ内でのソース ID。
+    std::string prefabSourceSnapshot; ///< プレハブのソースのスナップショット。
+    scene::Transform transform; ///< ローカルのトランスフォーム。
+    int layer = 0; ///< レイヤー番号。
+    bool active = true; ///< 自身が有効か。
 };
 
 bool GatherCloneTree(scene::Scene& sourceScene,
@@ -380,9 +380,9 @@ void SetGameObjectsActive(EditorContext& ctx, std::span<const scene::EntityID> i
         return;
     }
     struct ActiveEdit {
-        scene::EntityID entity;
-        std::string guid;
-        bool before;
+        scene::EntityID entity; ///< 対象のエンティティ。
+        std::string guid; ///< 対象の GUID。
+        bool before; ///< 変更前の有効状態。
     };
     auto edits = std::make_shared<std::vector<ActiveEdit>>();
     edits->reserve(ids.size());

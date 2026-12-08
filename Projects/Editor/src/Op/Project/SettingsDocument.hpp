@@ -7,6 +7,9 @@
 #include <string>
 
 namespace fbzz::editor::settingsdocument {
+/// @brief TOML 文字列を Op のデータへ変換する。
+/// @param[in] text 設定の TOML 文字列。
+/// @return 変換結果。TOML として解析できなければ空のデータ。
 [[nodiscard]] OpData Inspect(const std::string& text);
 /// @note 配列の要素と省略項目は呼び出し側の型付きローダーとPreservesで検証する。
 [[nodiscard]] bool Patch(const std::string& text, const OpData& patch, std::string& output);

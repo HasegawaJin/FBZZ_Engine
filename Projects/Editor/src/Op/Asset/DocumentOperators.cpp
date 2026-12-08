@@ -3,9 +3,9 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-22
 ///
-/// AI は .animcontroller / .prefab / .behaviortree の中身を編集できても、開く手段は
-/// AssetBrowser のダブルクリックにしか無く、パネルが開いている前提の操作 (bt.auto_layout 等) が
-/// 無反応になっていた。「開く = 編集面を出す」「置く = prefab_instantiate」で全拡張子を通す。
+/// AI は .animcontroller / .prefab / .behaviortree の中身を編集できても、開く手段が
+/// AssetBrowser のダブルクリックだけだと、パネルが開いている前提の操作 (bt.auto_layout 等) が
+/// 無反応になる。「開く = 編集面を出す」「置く = prefab_instantiate」で全拡張子を通す。
 /// @see Docs/design/editor-operator-model.md §7
 #include <Editor/Op/OperatorGroups.hpp>
 

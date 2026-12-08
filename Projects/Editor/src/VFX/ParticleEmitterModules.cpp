@@ -32,7 +32,7 @@
 namespace fbzz::editor {
 namespace {
 
-/// @brief チェックボックス付き折りたたみモジュールヘッダー (Unity Shuriken 風)。
+/// @brief チェックボックス付き折りたたみモジュールヘッダー。
 /// @brief enabled == nullptr のモジュールは常時有効でチェックボックスを出さない。
 /// @brief 開いている間は PushID(name) が生きているため、モジュール間でフィールドラベルが重複しても安全。
 /// @brief 必ず true を返した場合のみ EndModule() を呼ぶこと。
@@ -47,7 +47,7 @@ bool BeginModule(const char* name, bool* enabled, bool defaultOpen, bool& change
     if (defaultOpen) {
         flags |= ImGuiTreeNodeFlags_DefaultOpen;
     }
-    // 無効モジュールはヘッダー文字を落として「使われていない」ことを見せる (Unity 同様)
+    // 無効モジュールはヘッダー文字を落として「使われていない」ことを見せる
     const bool disabled = enabled && !*enabled;
     if (disabled) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));

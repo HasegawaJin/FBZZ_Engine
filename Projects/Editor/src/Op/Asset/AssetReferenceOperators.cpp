@@ -16,20 +16,20 @@
 namespace fbzz::editor {
 namespace {
 struct ReferenceJob {
-    int id = 0;
-    assetrefs::Scan scan;
+    int id = 0; ///< ジョブの ID。
+    assetrefs::Scan scan; ///< 参照の走査状態。
 };
 struct ReferenceJobs {
-    int nextId = 1;
-    std::vector<std::unique_ptr<ReferenceJob>> jobs;
+    int nextId = 1; ///< 次に発行するジョブ ID。
+    std::vector<std::unique_ptr<ReferenceJob>> jobs; ///< 実行中と完了済みのジョブ。
 };
 struct GraphJob {
-    int id = 0;
-    assetrefs::GraphScan scan;
+    int id = 0; ///< ジョブの ID。
+    assetrefs::GraphScan scan; ///< 参照グラフの走査状態。
 };
 struct GraphJobs {
-    int nextId = 1;
-    std::vector<std::unique_ptr<GraphJob>> jobs;
+    int nextId = 1; ///< 次に発行するジョブ ID。
+    std::vector<std::unique_ptr<GraphJob>> jobs; ///< 実行中と完了済みのジョブ。
 };
 OpData Metadata(const assetrefs::ImportMetadata& metadata)
 {

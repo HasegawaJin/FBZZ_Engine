@@ -2,7 +2,7 @@
 /// @brief   Animator を編集する Operator 群 (ステートマシン・レイヤー・駆動・Avatar Mask) が共有する、対象の解決・Undo command の組み立て・応答データ。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note 以前は AI バスの AnimationHandlers.cpp が対象の解決と command の組み立てを持っていた。Operator 側へ移したので、Op 層の内側 (この領域の Operator) と照会側のバスが同じ定義を使う。
+/// @note 対象の解決と command の組み立てを Operator 側に置き、Op 層の内側 (この領域の Operator) と照会側のバスが同じ定義を使う。
 /// @note 既存の Operator が持つ GameObject の解決 (AnimationOperators.cpp の ResolveAnimatorOwner) は「選択中へフォールバックし、無ければ poll で弾く」形で、エラーの符号を返す必要があるここの Operator とは契約が違うため共有しない。
 #pragma once
 
@@ -45,6 +45,11 @@ struct GraphView {
 [[nodiscard]] OpParam DryRunParam();
 
 /// @brief 適用前の command を返す Mutation (deferredApply) の宣言を作る。
+/// @param[in] id Operator の ID。
+/// @param[in] label 表示名。
+/// @param[in] desc 説明。
+/// @param[in] undoLabel Undo 履歴に出す名前。
+/// @return deferredApply を宣言した Mutation の Operator。
 [[nodiscard]] EditorOperator MakeDeferredMutation(const char* id, const char* label, const char* desc, const char* undoLabel);
 /// @}
 
@@ -55,13 +60,20 @@ struct GraphView {
 /// @param[out] target 解決できた対象。
 /// @param[out] error 失敗時のエラー。符号は NO_SCENE / NODE_NOT_FOUND / NOT_PRESENT。
 /// @return 解決できたら true。
+/// @note 引数は順に、実行文脈、node 引数を含む Operator の引数。
 [[nodiscard]] bool ResolveAnimatorTarget(const OpContext& context, const OpArgs& args, AnimatorTarget& target, OpResult& error);
 
 /// @brief レイヤー名からグラフを引く。空なら Base Layer。
+/// @param[in,out] animator 対象の Animator。
+/// @param[in] layerName レイヤー名。空なら Base Layer。
+/// @param[out] out 解決したグラフ。失敗時は未変更。
 /// @return 指定したレイヤーが無ければ false。
 [[nodiscard]] bool FindGraph(scene::AnimatorComponent& animator, const std::string& layerName, GraphView& out);
 
 /// @brief Undo / Redo の中でグラフを引く。レイヤーが消えていたら Base Layer へ落とす。
+/// @param[in,out] animator 対象の Animator。
+/// @param[in] layerName レイヤー名。
+/// @return 指定したレイヤーのグラフ。レイヤーが無ければ Base Layer のグラフ。
 /// @note ラムダは実行時に GameObject を引き直すので対象レイヤーもその場で解決する。落ちるより Undo スタックを壊さない方が安全。
 [[nodiscard]] GraphView ViewGraph(scene::AnimatorComponent& animator, const std::string& layerName);
 
@@ -88,6 +100,8 @@ struct GraphView {
 /// @}
 
 /// @brief Data 引数が数値ならその値を返す。
+/// @param[in] data 読む Data 引数。
+/// @param[out] out 読んだ数値。
 /// @return 整数でも小数でもなければ false。
 [[nodiscard]] bool ReadDataNumber(const OpData& data, double& out);
 /// @}
@@ -99,9 +113,13 @@ struct GraphView {
 [[nodiscard]] const char* AnimatorParamTypeName(scene::ParamType type);
 
 /// @brief パラメーターの宣言型に応じた現在値 (Trigger は bool として扱う)。
+/// @param[in] param 対象のパラメーター。
+/// @return 宣言型に応じた現在値の Data。
 [[nodiscard]] OpData AnimatorParamValueData(const scene::AnimatorParameter& param);
 
 /// @brief 再生状態・ブレンド・ベイク状態・クリップ一覧。animation.state の応答であり、animation.control の応答でもある。
+/// @param[in] animator 対象の Animator。
+/// @return 状態を表す Data。
 [[nodiscard]] OpData BuildAnimatorStateData(const scene::AnimatorComponent& animator);
 
 /// @brief プロジェクト相対パスを解決し、.mask かどうかを検証する。

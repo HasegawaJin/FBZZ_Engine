@@ -62,8 +62,9 @@ std::filesystem::path Repository(std::filesystem::path root)
 bool Hash(const std::filesystem::path& path, std::string& out)
 {
     struct Handles {
-        BCRYPT_ALG_HANDLE algorithm = nullptr;
-        BCRYPT_HASH_HANDLE hash = nullptr;
+        BCRYPT_ALG_HANDLE algorithm = nullptr; ///< BCrypt のハッシュアルゴリズムのハンドル。
+        BCRYPT_HASH_HANDLE hash = nullptr; ///< BCrypt のハッシュオブジェクトのハンドル。
+        /// @brief ハッシュオブジェクトとアルゴリズムのハンドルを解放する。
         ~Handles() {
             if (hash) {
                 BCryptDestroyHash(hash);

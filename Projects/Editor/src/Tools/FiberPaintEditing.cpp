@@ -113,9 +113,9 @@ private:
         reason.clear();
         return true;
     }
-    EditorContext* m_context;
-    FiberPaintTransaction m_transaction;
-    bool m_applied = true;
+    EditorContext* m_context; ///< 操作対象のエディターコンテキスト。所有しない。
+    FiberPaintTransaction m_transaction; ///< Fiber のペイント操作の記録。
+    bool m_applied = true; ///< 適用済みか。
 };
 } // namespace
 
