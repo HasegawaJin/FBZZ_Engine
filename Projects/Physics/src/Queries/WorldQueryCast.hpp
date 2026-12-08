@@ -4,7 +4,7 @@
 /// @date    2026-11-21
 #pragma once
 
-#include <Physics/World/World.hpp>
+#include <Physics/World/WorldQuery.hpp>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -30,7 +30,7 @@ struct CastPath {
 }
 
 /// @note 球キャストの point は接触時点の球の中心を表す。
-[[nodiscard]] inline World::RaycastHit MakeCastHit(const CastPath& path,
+[[nodiscard]] inline RaycastHit MakeCastHit(const CastPath& path,
     const ColliderInstance& candidate, float hitDistance, const math::Vector3& hitNormal)
 {
     return {
@@ -54,7 +54,7 @@ public:
         }
     }
 
-    [[nodiscard]] bool WriteResult(float maxDistance, World::RaycastHit& outHit) const
+    [[nodiscard]] bool WriteResult(float maxDistance, RaycastHit& outHit) const
     {
         if (!std::isfinite(m_hit.distance) || m_hit.distance > maxDistance) {
             return false;
@@ -64,7 +64,7 @@ public:
     }
 
 private:
-    World::RaycastHit m_hit{.distance = std::numeric_limits<float>::infinity()}; ///< 現時点で最も近い掃引のヒット情報。
+    RaycastHit m_hit{.distance = std::numeric_limits<float>::infinity()}; ///< 現時点で最も近い掃引のヒット情報。
     size_t m_colliderIndex = SIZE_MAX; ///< 同距離のヒット間で登録順を決めるコライダーの添字。
 };
 

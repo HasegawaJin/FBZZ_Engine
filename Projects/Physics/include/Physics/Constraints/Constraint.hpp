@@ -37,6 +37,7 @@ namespace fbzz::physics
 
     private:
         friend class World;
+        friend class ConstraintRegistry;
         [[nodiscard]] bool HasLiveBodies() const
         {
             return (!m_bodyA || !m_bodyALifetime.expired()) && (!m_bodyB || !m_bodyBLifetime.expired());

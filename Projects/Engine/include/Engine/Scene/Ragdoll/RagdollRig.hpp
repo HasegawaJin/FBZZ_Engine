@@ -35,6 +35,8 @@ namespace fbzz::physics { class World; }
 
 namespace fbzz::scene {
 class RagdollControls;
+class RagdollContacts;
+class RagdollStandingControl;
 
 /// @note 接触の作り方。どれを切っても «関節だけの関節体» まで素直に縮退する。
 struct RagdollContactSettings {
@@ -146,10 +148,7 @@ public:
     /// @param[in] tilt 上限のトルクを出し切るまでに傾く角 [rad]。
     FBZZ_ENGINE_API void SetRootAnchor(float scale, float sag, float tilt);
 
-    void SetContactSettings(const RagdollContactSettings& settings)
-    {
-        m_contactSettings = settings;
-    }
+    FBZZ_ENGINE_API void SetContactSettings(const RagdollContactSettings& settings);
 
     /// @note このフレームの接触を作り直す。**Step の前に毎フレーム呼ぶ。**
 
@@ -164,12 +163,8 @@ public:
     /// @note 当てないコライダー。自分の GameObject が持っているものを渡す ─
     /// @note «倒れたラグドールが自分の当たり判定と押し合う» を防ぐ。
     FBZZ_ENGINE_API void SetIgnoredColliders(std::vector<const physics::Collider*> colliders);
-    void SetIgnoredBody(physics::RigidBody* body) { m_ignoredBody = body; }
-    [[nodiscard]] int GetContactCount() const {
-        int count=0;
-        for (const auto& contact:m_contacts) if (contact.IsTouching()) ++count;
-        return count;
-    }
+    FBZZ_ENGINE_API void SetIgnoredBody(physics::RigidBody* body);
+    [[nodiscard]] FBZZ_ENGINE_API int GetContactCount() const;
 
     /// @note 接地面 [m] と摩擦係数。世界にコライダーが無い場所での抜け止め。
 
@@ -253,7 +248,11 @@ public:
 
 private:
     friend class RagdollControls;
+    friend class RagdollContacts;
+    friend class RagdollStandingControl;
     std::unique_ptr<RagdollControls> m_controls;
+    std::unique_ptr<RagdollContacts> m_contact; ///< 接触の探索・生成と反作用。状態はすべてここが持つ。
+    std::unique_ptr<RagdollStandingControl> m_standing; ///< 立位制限。目標姿勢と所有者姿勢の記憶はここが持つ。
     float m_controlSubstep = 0.0f;
     /// @note 剛体 1 個と、それが代表する骨との対応。
     struct BodyLink {
@@ -319,7 +318,6 @@ private:
     void ApplyBodyDriveSettings();
     void ApplyRootAnchorSettings(float gravityMagnitude);
     void ApplyJointServoSettings(float gravityMagnitude);
-    FBZZ_ENGINE_API void ProjectStandingPose();
     class DriveTargetHistory {
     public:
         struct PoseInterval {
@@ -384,7 +382,6 @@ private:
     };
 
     void ResetDriveTargetHistory(const std::vector<RagdollBonePose>& bones);
-    void TransportStandingTargets(const std::vector<RagdollBonePose>& bones, const RagdollOwnerPose* ownerPose);
     void SampleDriveTargets(double simulationTime);
     void ApplyTargetPose(const std::vector<RagdollBonePose>& bones,
         const std::vector<RagdollBonePose>* before, const std::vector<RagdollBonePose>* after, float sampleDt,
@@ -397,37 +394,14 @@ private:
     void ApplyRootAnchorTargets(const std::vector<RagdollBonePose>& bones);
     void ApplyJointDriveTargets(const std::vector<RagdollBonePose>& bones);
 
-    bool m_standingGuard = false;
-    RagdollOwnerPose m_previousOwnerPose;
-    bool m_hasPreviousOwnerPose = false;
     DriveTargetHistory m_driveTargetHistory;
     double m_simulationTime = 0.0;
     double m_substepTargetTime = 0.0;
-    float m_standingMaxDistance = 0.15f;
-    float m_standingMaxRadians = 0.25f;
-    std::vector<RagdollBonePose> m_standingTargets;
-    std::vector<math::Vector3> m_standingPositions;
-    std::vector<math::Quaternion> m_standingRotations;
-    std::vector<math::Quaternion> m_standingLocalRotations;
     /// @note この剛体は自分のものか。NarrowPhase が返した接触の «どちら側» かを判定する。
     [[nodiscard]] FBZZ_ENGINE_API int OwnBodyIndex(const physics::RigidBody* body) const;
-    /// @note 自己衝突を許す組か。先祖–子孫の距離と、組んだ時点での重なりで決まる。
-    [[nodiscard]] FBZZ_ENGINE_API bool AllowsSelfContact(int a, int b) const;
-    FBZZ_ENGINE_API void BuildShapeInstances();
-    FBZZ_ENGINE_API void CollectWorldPairs(physics::World& world);
-    FBZZ_ENGINE_API void CollectSelfPairs();
-    FBZZ_ENGINE_API void MakeContacts();
-    FBZZ_ENGINE_API void RebuildContacts(physics::World* world);
-    FBZZ_ENGINE_API void AccumulateContactReactions();
     FBZZ_ENGINE_API void CaptureContactPoses();
     FBZZ_ENGINE_API void UpdateRest(float dt);
     void ResetRest() { m_resting = false; m_restTime = 0.0f; }
-
-    struct ContactReaction {
-        physics::RigidBody* body = nullptr;
-        math::Vector3 impulse;
-        math::Vector3 point;
-    };
 
     std::vector<BodyLink>  m_bodies;
     std::vector<JointLink> m_joints;
@@ -449,38 +423,9 @@ private:
     std::vector<int>                 m_boneToBody; ///< 骨の添字 → m_bodies の添字。-1 で剛体なし。
     physics::XPBDSolver              m_solver;
 
-    /// @note 自分のカプセルと両端球を ColliderInstance にしたもの。NarrowPhase の入力。
-    /// @note **CollisionPair が中身を指すので、Build 以外で再確保しないこと。**
-
-    std::vector<physics::ColliderInstance> m_instances; ///< 各 BodyLink の instanceIndex が本体を指し、カプセルだけ両端の補助球を後続させる。
-    std::vector<physics::XPBDContact>      m_contacts; ///< このフレームの接触。実体はここが持ち、ソルバへは非所有ポインタで渡す。
-    struct CachedContact {
-        const physics::Collider* a=nullptr;
-        const physics::Collider* b=nullptr;
-        std::weak_ptr<const void> lifetimeA,lifetimeB,bodyA,bodyB;
-        math::Vector3 localPoint;
-        math::Vector3 otherPoint;
-        physics::XPBDContact contact;
-        bool used=false;
-    };
-    std::vector<CachedContact> m_contactCache;
-    std::vector<CachedContact> m_previousContacts;
-    std::vector<physics::CollisionPair>    m_pairs;
-    std::vector<physics::AABB>             m_selfContactBounds;
-    std::vector<physics::ContactPoint>     m_contactPoints;
-    std::vector<ContactReaction>           m_contactReactions;
-    physics::World*                        m_contactWorld = nullptr; ///< RefreshContacts から次の Step 終了までの非所有参照。
     bool                                  m_resting = false;
     float                                 m_restTime = 0.0f;
     std::vector<std::string>               m_unmatchedBones; ///< プロファイルのどの規則にも当たらなかった骨。Build() が集める。
-    /// @note 組んだ時点で既に重なっている剛体の組。自己衝突から永久に外す。
-    /// @note 添字は a * 剛体数 + b (a < b)。
-    std::vector<bool>                      m_selfOverlapAtBuild;
-
-    RagdollContactSettings                 m_contactSettings;
-    std::vector<const physics::Collider*>  m_ignoredColliders;
-    physics::RigidBody*                    m_ignoredBody = nullptr;
-
     bool  m_driveEnabled  = true; ///< プロファイルが有効にした関節を «全体として» 切るための master スイッチ。
     float m_driveScale    = 1.0f;
     float m_driveFalloff  = 1.0f;

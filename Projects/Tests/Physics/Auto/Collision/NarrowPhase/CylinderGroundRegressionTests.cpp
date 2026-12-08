@@ -85,9 +85,9 @@ TEST_F(CylinderGroundRegressionTest, FallingCylinderStaysAboveBodylessLargeFloor
     physics::World world;
     world.SetGravity({0.0f, -9.81f, 0.0f});
     world.BeginSceneSync();
-    world.SyncBody({}, &m_body);
-    world.SyncCollider({}, m_ground);
-    world.SyncCollider({}, m_falling);
+    world.Registry().SyncBody({}, &m_body);
+    world.Registry().SyncCollider({}, m_ground);
+    world.Registry().SyncCollider({}, m_falling);
     world.EndSceneSync();
 
     // activation 1 step + warmup 60 + measure 120 と同じ固定刻みで、測定 runner の接地境界を検証する。

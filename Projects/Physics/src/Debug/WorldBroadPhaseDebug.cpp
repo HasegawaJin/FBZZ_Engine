@@ -45,22 +45,22 @@ void World::CaptureBroadPhaseDebugSnapshot()
     if (snapshot->request.selectedOnly) {
         const ColliderHandle selected = snapshot->request.selected;
         if (snapshot->request.selectedWorldEpoch == m_debugEpoch.value && selected.IsValid()
-            && selected.slot <= m_colliderPool.size()) {
-            const auto& slot = m_colliderPool[static_cast<std::size_t>(selected.slot - 1)];
+            && selected.slot <= m_scene.ColliderSlots().size()) {
+            const auto& slot = m_scene.ColliderSlots()[static_cast<std::size_t>(selected.slot - 1)];
             if (slot.occupied && slot.generation == selected.generation) {
-                const std::size_t limit = std::min(m_colliders.size(), BROAD_PHASE_DEBUG_MAX_WORK);
+                const std::size_t limit = std::min(m_scene.Colliders().size(), BROAD_PHASE_DEBUG_MAX_WORK);
                 for (std::size_t index = 0; index < limit; ++index) {
-                    if (m_colliders[index].collider == slot.collider.collider) {
+                    if (m_scene.Colliders()[index].collider == slot.collider.collider) {
                         selectedIndex = index;
                         snapshot->selectionValid = true;
                         break;
                     }
                 }
-                snapshot->workLimitReached = selectedIndex == SIZE_MAX && limit != m_colliders.size();
+                snapshot->workLimitReached = selectedIndex == SIZE_MAX && limit != m_scene.Colliders().size();
             }
         }
     }
-    m_solver.CaptureBroadPhaseDebugSnapshot(snapshot->request, m_colliders, m_collisionPairs,
+    m_solver.CaptureBroadPhaseDebugSnapshot(snapshot->request, m_scene.Colliders(), m_collisionPairs,
         selectedIndex, *snapshot);
 
     // 採取した添字だけを要求リストにし、登録プールを上限まで走査してハンドルへ変換する。
@@ -75,9 +75,9 @@ void World::CaptureBroadPhaseDebugSnapshot()
     auto next = handles.begin();
     std::size_t sourceIndex = 0;
     std::size_t poolIndex = 0;
-    for (; next != handles.end() && poolIndex < m_colliderPool.size()
+    for (; next != handles.end() && poolIndex < m_scene.ColliderSlots().size()
         && poolIndex < BROAD_PHASE_DEBUG_MAX_WORK; ++poolIndex) {
-        const auto& slot = m_colliderPool[poolIndex];
+        const auto& slot = m_scene.ColliderSlots()[poolIndex];
         if (!slot.occupied || !slot.collider.collider) {
             continue;
         }

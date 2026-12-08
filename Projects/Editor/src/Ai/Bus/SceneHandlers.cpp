@@ -282,7 +282,7 @@ JsonValue BuildSceneSnapshot(scene::Scene& activeScene)
     return result;
 }
 
-JsonValue PhysicsHitToJson(scene::Scene& activeScene, const physics::World::RaycastHit& hit)
+JsonValue PhysicsHitToJson(scene::Scene& activeScene, const physics::RaycastHit& hit)
 {
     JsonValue result = JsonValue::MakeObject();
     result.Set("point", VectorToJson(hit.point));
@@ -315,12 +315,12 @@ OpResult DoPhysicsRaycast(editor::EditorContext& ctx, const JsonValue& payload)
         return OpResult::Err("BAD_ARG", "maxDistance は正数で指定してください");
     }
 
-    physics::World::RaycastHit hit{};
+    physics::RaycastHit hit{};
     const JsonValue* radiusValue = payload.Find("sphereRadius");
     const bool useSphere = radiusValue != nullptr && radiusValue->IsNumber();
     const bool didHit = useSphere
-        ? ctx.runtime->GetPhysicsWorld().SphereCast(origin, static_cast<float>(radiusValue->AsNumber()), direction.Normalized(), maxDistance, hit)
-        : ctx.runtime->GetPhysicsWorld().Raycast(origin, direction.Normalized(), maxDistance, hit);
+        ? ctx.runtime->GetPhysicsWorld().Query().SphereCast(origin, static_cast<float>(radiusValue->AsNumber()), direction.Normalized(), maxDistance, hit)
+        : ctx.runtime->GetPhysicsWorld().Query().Raycast(origin, direction.Normalized(), maxDistance, hit);
     JsonValue result = JsonValue::MakeObject();
     result.Set("hit", JsonValue(didHit));
     if (didHit) {
@@ -347,7 +347,7 @@ OpResult DoPhysicsOverlapSphere(editor::EditorContext& ctx, const JsonValue& pay
 
     JsonValue matches = JsonValue::MakeArray();
     std::vector<std::string> emittedIds;
-    for (const physics::ColliderInstance* instance : ctx.runtime->GetPhysicsWorld().OverlapSphere(center, radius)) {
+    for (const physics::ColliderInstance* instance : ctx.runtime->GetPhysicsWorld().Query().OverlapSphere(center, radius)) {
         if (instance == nullptr) {
             continue;
         }

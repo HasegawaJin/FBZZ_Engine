@@ -34,8 +34,8 @@ void World::Step(float dt, std::function<bool(int, int)> layerFilter)
     m_frameImpacts.clear();
 
     // Scene 同期に差分がなく動的剛体が休止中なら、前回の接触集合でイベントを分類できる。
-    if (!m_sceneSyncChanged && !HasActiveSimulationBodies()) {
-        RefreshQueryIndex();
+    if (!m_scene.HasSceneChanged() && !HasActiveSimulationBodies()) {
+        m_queryIndex.Refresh(m_scene.Colliders(), m_scene.ColliderLifetimes());
         ClassifyCollisions();
         if (m_broadPhaseDebugRequest.enabled) {
             auto snapshot = std::make_shared<BroadPhaseDebugSnapshot>();
@@ -54,7 +54,7 @@ void World::Step(float dt, std::function<bool(int, int)> layerFilter)
     {
         // 有効なボリュームを進めて外力を集め、連続衝突で移動量を制限してから姿勢を進める。
         RemoveExpiredVolumes();
-        for (Volume* volume : m_volumes)
+        for (Volume* volume : m_scene.Volumes())
         {
             if (volume) {
                 volume->Tick(substepDt);
@@ -85,7 +85,7 @@ void World::Step(float dt, std::function<bool(int, int)> layerFilter)
     }
 
     // 最後に確定した形状で問い合わせ索引を更新し、次フレームの初期値として接触を保存する。
-    RefreshQueryIndex();
+    m_queryIndex.Refresh(m_scene.Colliders(), m_scene.ColliderLifetimes());
     m_contactCache.UpdateCache(m_contacts);
     m_contactCache.PurgeStale();
 
@@ -95,7 +95,7 @@ void World::Step(float dt, std::function<bool(int, int)> layerFilter)
 
 bool World::HasActiveSimulationBodies() const
 {
-    for (const auto& body : m_bodies)
+    for (const auto& body : m_scene.Bodies())
     {
         if (body && !body->IsStatic() && !body->IsSleeping()) {
             return true;
@@ -106,27 +106,27 @@ bool World::HasActiveSimulationBodies() const
 
 void World::RemoveExpiredVolumes()
 {
-    m_volumes.erase(std::remove_if(m_volumes.begin(), m_volumes.end(),
+    m_scene.Volumes().erase(std::remove_if(m_scene.Volumes().begin(), m_scene.Volumes().end(),
         [](const Volume* volume) {
             return !volume || volume->IsExpired();
         }),
-        m_volumes.end());
+        m_scene.Volumes().end());
 }
 
 void World::ApplyForcesAndVolumes(float dt, std::vector<float>& effectiveDts)
 {
-    effectiveDts.assign(m_bodies.size(), dt);
+    effectiveDts.assign(m_scene.Bodies().size(), dt);
 
-    for (size_t i = 0; i < m_bodies.size(); ++i)
+    for (size_t i = 0; i < m_scene.Bodies().size(); ++i)
     {
-        auto& body = m_bodies[i];
+        auto& body = m_scene.Bodies()[i];
         if (!body || body->IsSleeping()) {
             continue;
         }
         effectiveDts[i] *= std::clamp(body->m_timeScale, 0.0f, 8.0f);
         bool gravityOverridden = false;
 
-        for (auto& volume : m_volumes)
+        for (auto& volume : m_scene.Volumes())
         {
             if (!volume || !volume->Contains(body->GetPosition())) {
                 continue;
@@ -145,7 +145,7 @@ void World::ApplyForcesAndVolumes(float dt, std::vector<float>& effectiveDts)
 
 void World::ApplyConstraintForces(float dt)
 {
-    for (Constraint* constraint : m_constraints.Active())
+    for (Constraint* constraint : m_scene.GetConstraints())
     {
         if (constraint) {
             constraint->ApplyForce(dt);
@@ -157,16 +157,16 @@ void World::ApplyGravitationalAttraction()
 {
     constexpr float G = 6.674e-11f;
 
-    for (size_t i = 0; i < m_bodies.size(); ++i)
+    for (size_t i = 0; i < m_scene.Bodies().size(); ++i)
     {
-        RigidBody& a = *m_bodies[i];
+        RigidBody& a = *m_scene.Bodies()[i];
         if (!a.m_isGravitationalSource) {
             continue;
         }
 
-        for (size_t j = i + 1; j < m_bodies.size(); ++j)
+        for (size_t j = i + 1; j < m_scene.Bodies().size(); ++j)
         {
-            RigidBody& b = *m_bodies[j];
+            RigidBody& b = *m_scene.Bodies()[j];
             if (!b.m_isGravitationalSource) {
                 continue;
             }
@@ -190,14 +190,14 @@ void World::ApplyGravitationalAttraction()
 
 void World::IntegrateBodies(const std::vector<float>& effectiveDts)
 {
-    for (size_t i = 0; i < m_bodies.size(); ++i) {
-        m_bodies[i]->Integrate(effectiveDts[i]);
+    for (size_t i = 0; i < m_scene.Bodies().size(); ++i) {
+        m_scene.Bodies()[i]->Integrate(effectiveDts[i]);
     }
 }
 
 void World::SolveConstraintPositions(float dt)
 {
-    for (Constraint* constraint : m_constraints.Active())
+    for (Constraint* constraint : m_scene.GetConstraints())
     {
         if (constraint) {
             constraint->SolvePosition(dt);
@@ -207,7 +207,7 @@ void World::SolveConstraintPositions(float dt)
 
 void World::UpdateColliders()
 {
-    for (auto& instance : m_colliders)
+    for (auto& instance : m_scene.Colliders())
     {
         if (instance.body && instance.collider)
         {
@@ -222,7 +222,7 @@ void World::UpdateColliders()
 void World::BroadPhase()
 {
     m_collisionPairs.clear();
-    m_solver.BroadPhase(m_colliders, m_collisionPairs, m_layerFilter);
+    m_solver.BroadPhase(m_scene.Colliders(), m_collisionPairs, m_layerFilter);
 }
 
 void World::NarrowPhase(bool doWarmStart)
@@ -268,7 +268,7 @@ void World::UpdateSleepStates(float dt)
     constexpr float LINEAR_SLEEP_THRESHOLD = 0.03f;
     constexpr float ANGULAR_SLEEP_THRESHOLD = 0.03f;
     constexpr float SLEEP_TIME = 0.75f;
-    for (auto& body : m_bodies)
+    for (auto& body : m_scene.Bodies())
     {
         if (body) {
             body->UpdateSleepState(dt, LINEAR_SLEEP_THRESHOLD, ANGULAR_SLEEP_THRESHOLD, SLEEP_TIME);
@@ -283,15 +283,15 @@ void World::CCDPhase(float dt)
     }
 
     struct SphereEntry {
-        size_t bodyIndex; ///< CCD に参加する剛体の m_bodies 内の添字。
+        size_t bodyIndex; ///< CCD に参加する剛体の登録簿の剛体ビュー内の添字。
         const SphereCollider* sphere; ///< 剛体に紐づく最初の球コライダー。非所有。
     };
     std::unordered_map<const RigidBody*, const SphereCollider*> firstSpheres;
     std::vector<SphereEntry> spheres;
     bool indexed = false;
-    for (size_t bodyIndexA = 0; bodyIndexA < m_bodies.size(); ++bodyIndexA)
+    for (size_t bodyIndexA = 0; bodyIndexA < m_scene.Bodies().size(); ++bodyIndexA)
     {
-        RigidBody* bodyA = m_bodies[bodyIndexA];
+        RigidBody* bodyA = m_scene.Bodies()[bodyIndexA];
         if (!bodyA->m_useCCD || bodyA->IsStatic()) {
             continue;
         }
@@ -303,9 +303,9 @@ void World::CCDPhase(float dt)
         if (!indexed) {
             indexed = true;
             // 最初の CCD 対象が見つかった時点で、登録順で最初の有効な球を剛体ごとに選ぶ。
-            for (size_t colliderIndex = 0; colliderIndex < m_colliders.size(); ++colliderIndex) {
-                const auto& instance = m_colliders[colliderIndex];
-                if (!instance.body || !IsLiveCollider(colliderIndex)) {
+            for (size_t colliderIndex = 0; colliderIndex < m_scene.Colliders().size(); ++colliderIndex) {
+                const auto& instance = m_scene.Colliders()[colliderIndex];
+                if (!instance.body || !m_scene.IsLiveCollider(colliderIndex)) {
                     continue;
                 }
                 if (instance.collider->GetType() != ColliderType::SPHERE) {
@@ -315,8 +315,8 @@ void World::CCDPhase(float dt)
                     static_cast<const SphereCollider*>(instance.collider));
             }
             spheres.reserve(firstSpheres.size());
-            for (size_t bodyIndex = 0; bodyIndex < m_bodies.size(); ++bodyIndex) {
-                const auto sphere = firstSpheres.find(m_bodies[bodyIndex]);
+            for (size_t bodyIndex = 0; bodyIndex < m_scene.Bodies().size(); ++bodyIndex) {
+                const auto sphere = firstSpheres.find(m_scene.Bodies()[bodyIndex]);
                 if (sphere != firstSpheres.end()) {
                     spheres.push_back({bodyIndex, sphere->second});
                 }
@@ -338,7 +338,7 @@ void World::CCDPhase(float dt)
             if (bodyIndexA == bodyIndexB) {
                 continue;
             }
-            const RigidBody* bodyB = m_bodies[bodyIndexB];
+            const RigidBody* bodyB = m_scene.Bodies()[bodyIndexB];
             const auto* sphereB = entry.sphere;
 
             const math::Vector3 centerB = sphereB->GetAABB().Center();

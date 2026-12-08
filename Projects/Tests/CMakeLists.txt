@@ -148,6 +148,7 @@ fbzz_add_test_suite(PhysicsAuto
         Physics/Auto/Collision/NarrowPhase/CCDTests.cpp
         Physics/Auto/Collision/NarrowPhase/CylinderGroundRegressionTests.cpp
         Physics/Auto/Collision/NarrowPhase/EPATests.cpp
+        Physics/Auto/Collision/NarrowPhase/NarrowPhaseDispatchTests.cpp
         Physics/Auto/Collision/NarrowPhase/GJKTests.cpp
         Physics/Auto/Collision/NarrowPhase/NarrowPhaseContactTests.cpp
         Physics/Auto/Collision/Shapes/AABBTests.cpp

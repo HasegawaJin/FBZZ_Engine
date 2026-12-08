@@ -139,8 +139,8 @@ void ApplyWheelSuspension(Scene& scene, physics::World& world, float fixedDt)
             return !candidate.isTrigger && candidate.body != chassis
                 && world.LayersCollide(wheelLayer, candidate.layer);
         };
-        physics::World::RaycastHit hit;
-        if (!world.Raycast(mount, -suspensionUp, rayLength, hit, isRoad)) {
+        physics::RaycastHit hit;
+        if (!world.Query().Raycast(mount, -suspensionUp, rayLength, hit, isRoad)) {
             continue;
         }
         if (math::Vector3::Dot(hit.normal, suspensionUp) <= 0.0f) {
@@ -406,7 +406,7 @@ physics::VolumeHandle SyncFlowVolume(Scene& scene, physics::World& world,
     // 時刻を捕まえ時に固定するのは、Curl のスクロールが substep ごとに進むと
     // 同じフレームの中で場が動いてしまうため。
     desc.flowVelocity = MakeFlowSampler(frame, {}, frameTime);
-    return world.SyncVolume(handle, std::make_unique<physics::FlowVolume>(std::move(desc)));
+    return world.Registry().SyncVolume(handle, std::make_unique<physics::FlowVolume>(std::move(desc)));
 }
 
 /// @brief AddColliderInstance — 構築・姿勢反映済みの Collider を World へ登録する。
@@ -464,7 +464,7 @@ void AddColliderInstance(Scene& scene,
                      * (ColliderWorldCenter(go, col) - body->GetPosition());
     }
     physics::ColliderInstance instance{ col.collider.get(), body, &col.material, centerOffset, col.isTrigger, go.layer };
-    col.colliderHandle = world.SyncCollider(col.colliderHandle, instance);
+    col.colliderHandle = world.Registry().SyncCollider(col.colliderHandle, instance);
     colliderOwners[col.collider.get()] = { &go, &col };
     // トリガーは体の一部ではないので、浸かる大きさには数えない。
     if (body && !col.isTrigger) {
@@ -491,7 +491,7 @@ void AddColliderInstance(Scene& scene,
         settings.timeScale = volume->timeScale;
         settings.duration = volume->duration;
 
-        volume->volumeHandle = world.SyncVolume(
+        volume->volumeHandle = world.Registry().SyncVolume(
             volume->volumeHandle,
             std::make_unique<physics::ColliderVolume>(col.collider.get(), settings));
     }
@@ -797,7 +797,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
 
             // 制作値の正本はコンポーネント。適用後に World が返した登録ハンドルを保持する。
             rigidBodyComponent->rigidBody->SetFlowCoupling(rigidBodyComponent->flowCoupling);
-            rigidBodyComponent->bodyHandle = world.SyncBody(
+            rigidBodyComponent->bodyHandle = world.Registry().SyncBody(
                 rigidBodyComponent->bodyHandle, rigidBodyComponent->rigidBody.get());
         }
     }
@@ -858,7 +858,7 @@ void PhysicsSystem::Update(SystemContext& ctx)
             if (!radii) {
                 radii = physics::MakeBodyRadii(bodyVolumes);
             }
-            water->volumeHandle = world.SyncVolume(
+            water->volumeHandle = world.Registry().SyncVolume(
                 water->volumeHandle,
                 std::make_unique<physics::FluidVolume>(
                     MakeWaterFluidDesc(*water, pose, scene.FlowFrame().fields, radii, ctx.time, dt)));

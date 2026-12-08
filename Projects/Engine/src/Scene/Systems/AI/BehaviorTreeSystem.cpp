@@ -206,8 +206,8 @@ public:
             }
 
             const math::Vector3 direction = toTarget * (1.0f / distance);
-            physics::World::RaycastHit hit;
-            if (!m_world.Raycast(origin, direction, distance, hit)) {
+            physics::RaycastHit hit;
+            if (!m_world.Query().Raycast(origin, direction, distance, hit)) {
                 return true;
             }
             // 遮蔽物までの距離がターゲットとほぼ同じなら、遮っているのはターゲット自身。

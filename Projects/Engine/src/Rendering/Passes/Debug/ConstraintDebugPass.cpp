@@ -157,7 +157,7 @@ void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
     renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 
     if (ctx.physicsWorld) {
-        for (const auto* constraint : ctx.physicsWorld->GetConstraints()) {
+        for (const auto* constraint : ctx.physicsWorld->Registry().GetConstraints()) {
             if (!constraint) {
                 continue;
             }

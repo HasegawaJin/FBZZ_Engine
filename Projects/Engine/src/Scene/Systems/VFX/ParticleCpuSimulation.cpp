@@ -529,10 +529,10 @@ void QueueSubEmitter(Scene& scene, const ParticleEmitter& emitter,
 bool ResolveParticleCollision(ParticleEmitter& emitter, Particle& particle,
                               const math::Vector3& nextPosition,
                               const physics::World& world, Scene& scene,
-                              std::optional<physics::World::SphereCastBatch>& sphereCasts,
-                              const physics::World::ColliderFilter& filter)
+                              std::optional<physics::SphereCastBatch>& sphereCasts,
+                              const physics::ColliderFilter& filter)
 {
-    physics::World::RaycastHit hit{};
+    physics::RaycastHit hit{};
     bool collided = false;
     math::Vector3 hitPoint = nextPosition;
     math::Vector3 hitNormal = math::Vector3::UP;
@@ -548,7 +548,7 @@ bool ResolveParticleCollision(ParticleEmitter& emitter, Particle& particle,
         if (distance > 1.0e-5f) {
             const math::Vector3 direction = travel * (1.0f / distance);
             if (!sphereCasts) {
-                sphereCasts.emplace(world.PrepareSphereCasts());
+                sphereCasts.emplace(world.Query().PrepareSphereCasts());
             }
             collided = sphereCasts->Cast(particle.position,
                 (std::max)(emitter.settings.collisionRadius, 0.0f), direction, distance, hit, filter);
@@ -971,7 +971,7 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
                         const AnimatorComponent* animator, float dt, float time, uint64_t frameCount,
                         const std::vector<ActiveFlowField>& flowFields,
                         const physics::World& world, Scene& scene,
-                        std::optional<physics::World::SphereCastBatch>& sphereCasts)
+                        std::optional<physics::SphereCastBatch>& sphereCasts)
 {
     // 同期段。Inspect / Scrub などシステムの外から直接入る経路でも、点群を先に揃える。
     SyncMeshShapePoints(emitter);
@@ -1058,7 +1058,7 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
 
     // Physics 衝突で見るコライダーの絞り込み。エミッター単位で 1 本作って粒子数ぶん回す。
     const std::uint32_t collisionLayerMask = emitter.settings.collisionLayerMask;
-    const physics::World::ColliderFilter collisionFilter =
+    const physics::ColliderFilter collisionFilter =
         [collisionLayerMask](const physics::ColliderInstance& instance) {
             // トリガーは «通過を検知する体積» で、跳ね返る面ではない。素通しにしないと
             // 見えない判定ボリュームの表面で火花が止まる。
@@ -1160,7 +1160,7 @@ void UpdateParticleCpuSimulation(Scene& scene, physics::World& world, float delt
     // スクラブ・描画パス) で共有し、simulationMode やビューで軌道が割れないようにする。
     const auto flowSnapshot = scene.FlowFrame().fields;
     const std::vector<ActiveFlowField>& flowFields = *flowSnapshot;
-    std::optional<physics::World::SphereCastBatch> sphereCasts;
+    std::optional<physics::SphereCastBatch> sphereCasts;
     for (EntityID id : scene.GetEntities<ParticleEmitter>()) {
         auto* emitter = scene.GetComponent<ParticleEmitter>(id);
         GameObject* gameObject = scene.GetGameObject(id);
@@ -1210,7 +1210,7 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
     const auto* animator = FindParticleAnimator(gameObject);
     emitter.ResetPlayback();
     emitter.runtime.lastPlaybackFrame = UINT64_MAX;
-    std::optional<physics::World::SphereCastBatch> sphereCasts;
+    std::optional<physics::SphereCastBatch> sphereCasts;
     for (int frame = 0; frame < totalFrames; ++frame) {
         const float time = static_cast<float>(frame + 1) * dt;
         (void)AdvanceParticleEmitterPlaybackAtFrame(emitter, gameObject.transform, dt,
@@ -1280,7 +1280,7 @@ void ScrubParticleEmitterForEditor(Scene& scene, physics::World& world,
     if (target == static_cast<float>(static_cast<double>(wholeSteps + 1) / SCRUB_FPS)) {
         ++wholeSteps;
     }
-    std::optional<physics::World::SphereCastBatch> sphereCasts;
+    std::optional<physics::SphereCastBatch> sphereCasts;
     const auto simulateStep = [&](float step) {
         (void)StepParticleEmitterPlayback(emitter, gameObject.transform, step);
         SimulateCpuEmitter(emitter, gameObject.transform, animator, step, time, frameCount,

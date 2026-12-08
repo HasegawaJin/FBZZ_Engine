@@ -367,8 +367,8 @@ TEST_F(ManagedServicesBridgeTest, FilteredQueriesRespectMaskTriggersIgnoreAndCur
     auto& a = first.AddComponent<scene::SphereColliderComponent>(); auto& b = second.AddComponent<scene::SphereColliderComponent>(); b.isTrigger = true;
     a.collider->Update({0, 0, 2}, math::Quaternion::Identity()); b.collider->Update({0, 0, 4}, math::Quaternion::Identity());
     world.BeginSceneSync();
-    world.SyncCollider({}, {a.collider.get(), nullptr, &a.material, {}, false, 1});
-    world.SyncCollider({}, {b.collider.get(), nullptr, &b.material, {}, true, 2});
+    world.Registry().SyncCollider({}, {a.collider.get(), nullptr, &a.material, {}, false, 1});
+    world.Registry().SyncCollider({}, {b.collider.get(), nullptr, &b.material, {}, true, 2});
     world.EndSceneSync();
     std::string input; Append(input, 0.0f); Append(input, 0.0f); Append(input, 1.0f);
     Append(input, uint32_t{4}); Append(input, uint32_t{0}); Append(input, uint64_t{0});

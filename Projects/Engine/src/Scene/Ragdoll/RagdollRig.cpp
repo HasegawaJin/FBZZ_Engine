@@ -5,6 +5,9 @@
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Engine/Scene/Ragdoll/RagdollControls.hpp>
 #include <Engine/Scene/Ragdoll/StandingPose.hpp>
+#include "RagdollBoxCollider.hpp"
+#include "RagdollContacts.hpp"
+#include "RagdollStandingControl.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 
 #include <Math/Scalar/MathUtils.hpp>
@@ -24,28 +27,6 @@ namespace fbzz::scene {
 namespace {
 
 constexpr float kMinBoneLength = 1.0e-4f;
-
-/// @note 箱の頂点球で近接点を探し、プローブの余白を除いた実形状の深さで支持を取る。
-class RagdollBoxCollider final : public physics::OBBCollider {
-public:
-    explicit RagdollBoxCollider(const math::Vector3& extents) : physics::OBBCollider(extents)
-    {
-        const float radius=std::min({0.002f,extents.x*0.25f,extents.y*0.25f,extents.z*0.25f});
-        m_cornerRadius=radius;
-        std::size_t index=0;
-        for (float x:{-1.0f,1.0f}) for (float y:{-1.0f,1.0f}) for (float z:{-1.0f,1.0f}) {
-            m_corners[index].m_radius=radius;
-            m_offsets[index]={x*(extents.x-radius),y*(extents.y-radius),z*(extents.z-radius)};
-            ++index;
-        }
-    }
-    std::array<physics::SphereCollider,8> m_corners{
-        physics::SphereCollider(0.002f),physics::SphereCollider(0.002f),physics::SphereCollider(0.002f),physics::SphereCollider(0.002f),
-        physics::SphereCollider(0.002f),physics::SphereCollider(0.002f),physics::SphereCollider(0.002f),physics::SphereCollider(0.002f)};
-    std::array<math::Vector3,8> m_offsets;
-    float m_cornerRadius=0.002f;
-    float m_probeMargin=0.0f;
-};
 
 /// @note 隣の関節の射影で変わった速度を木全体へ伝える。有限モーターは再実行しない。
 class RagdollJointVelocityProjection final : public physics::XPBDConstraint {
@@ -158,29 +139,6 @@ private:
     std::vector<std::unique_ptr<physics::XPBDPlaneContact>> m_contacts;
 };
 
-/// @note 1 フレームに解く接触の上限。倒れた関節体が地形の凹みへ嵌ると際限なく増えるので、
-/// @note «増えるほど遅くなる» の上限だけ決めておく。深い順ではなく作られた順に採る ─
-/// @note 並べ替えるコストの方が、たまに 1 点取りこぼす害より大きい。
-constexpr std::size_t kMaxContacts = 256;
-constexpr int kCoarseSupportSubsteps = 12;
-
-bool IsFlatSupportContact(const physics::XPBDContact& contact, const physics::Collider* surface,
-                          const math::Vector3& up)
-{
-    if (contact.IsOtherSolved() || (contact.GetOther() && !contact.GetOther()->IsStatic()) || !surface) {
-        return false;
-    }
-    const auto type = surface->GetType();
-    return (type == physics::ColliderType::AABB || type == physics::ColliderType::OBB)
-        && math::Vector3::Dot(contact.GetNormal(), up) >= 1.0f - 1.0e-5f;
-}
-
-physics::AABB ExpandAABB(const physics::AABB& box, float margin)
-{
-    const math::Vector3 pad{ margin, margin, margin };
-    return physics::AABB{ box.min - pad, box.max + pad };
-}
-
 math::Quaternion FromToRotation(const math::Vector3& from, const math::Vector3& to)
 {
     const math::Vector3 f = from.NormalizedOr(math::Vector3::UP);
@@ -224,7 +182,10 @@ float RagdollRig::BodyLink::Bottom(const math::Vector3& p, const math::Quaternio
 }
 
 RagdollRig::RagdollRig()
-    : m_controls(std::make_unique<RagdollControls>(*this)), m_groundHeight(kNoGround)
+    : m_controls(std::make_unique<RagdollControls>(*this)),
+      m_contact(std::make_unique<RagdollContacts>(*this)),
+      m_standing(std::make_unique<RagdollStandingControl>(*this)),
+      m_groundHeight(kNoGround)
 {
 }
 
@@ -248,28 +209,16 @@ void RagdollRig::Clear()
     m_anchorMass.clear();
     m_anchorMoment.clear();
     m_totalMass  = 0.0f;
-    m_contacts.clear();
-    m_contactCache.clear();
-    m_previousContacts.clear();
-    m_contactReactions.clear();
-    m_contactWorld = nullptr;
+    m_contact->Clear();
     ResetRest();
-    m_contactPoints.clear();
-    m_pairs.clear();
-    m_instances.clear();
-    m_selfOverlapAtBuild.clear();
     m_unmatchedBones.clear();
     m_bodies.clear();
     m_driveProfileTransitions.clear();
     m_driveProfileElapsed = m_driveProfileDuration = 0.0;
     m_boneToBody.clear();
-    m_standingTargets.clear();
-    m_hasPreviousOwnerPose = false;
     m_driveTargetHistory.Clear();
     m_simulationTime = m_substepTargetTime = 0.0;
-    m_standingPositions.clear();
-    m_standingRotations.clear();
-    m_standingLocalRotations.clear();
+    m_standing->Clear();
 }
 
 int RagdollRig::OwnBodyIndex(const physics::RigidBody* body) const
@@ -286,7 +235,32 @@ int RagdollRig::OwnBodyIndex(const physics::RigidBody* body) const
 
 void RagdollRig::SetIgnoredColliders(std::vector<const physics::Collider*> colliders)
 {
-    m_ignoredColliders = std::move(colliders);
+    m_contact->SetIgnoredColliders(std::move(colliders));
+}
+
+void RagdollRig::SetIgnoredBody(physics::RigidBody* body)
+{
+    m_contact->SetIgnoredBody(body);
+}
+
+void RagdollRig::SetContactSettings(const RagdollContactSettings& settings)
+{
+    m_contact->SetSettings(settings);
+}
+
+int RagdollRig::GetContactCount() const
+{
+    return m_contact->CountTouching();
+}
+
+void RagdollRig::RefreshContacts(physics::World* world)
+{
+    m_contact->Refresh(world);
+}
+
+void RagdollRig::ApplyContactReactions()
+{
+    m_contact->ApplyReactions();
 }
 
 int RagdollRig::BodyIndexOfBone(int boneIndex) const
@@ -552,7 +526,7 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
         m_totalMass += link.mass;
     }
 
-    auto velocityProjection = std::make_unique<RagdollJointVelocityProjection>(m_contacts);
+    auto velocityProjection = std::make_unique<RagdollJointVelocityProjection>(m_contact->MutableContacts());
     for (const auto& link : m_joints) {
         velocityProjection->AddJoint(*link.joint);
     }
@@ -585,428 +559,11 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
     }
     m_solver.AddConstraint(std::move(ground));
 
-    BuildShapeInstances();
-
-    // 組んだ時点で重なっている組は自己衝突から永久に外す。関節で繋がっていなくても
-    // 肩と胸のように «元から重ねてある» 組があり、当てると起動した瞬間に押し合って自壊する。
-    const std::size_t bodyCount = m_bodies.size();
-    m_selfOverlapAtBuild.assign(bodyCount * bodyCount, false);
-    for (std::size_t a = 0; a < bodyCount; ++a) {
-        m_bodies[a].collider->Update(m_bodies[a].body->GetPosition(),
-                                     m_bodies[a].body->GetRotation());
-    }
-    for (std::size_t a = 0; a < bodyCount; ++a) {
-        for (std::size_t b = a + 1; b < bodyCount; ++b) {
-            if (!m_bodies[a].collider->GetAABB().Overlaps(m_bodies[b].collider->GetAABB())) {
-                continue;
-            }
-            m_selfOverlapAtBuild[a * bodyCount + b] = true;
-            m_selfOverlapAtBuild[b * bodyCount + a] = true;
-        }
-    }
-
-    for (const auto& pair : profile.collisionExclusions) {
-        int a=-1,b=-1;
-        for (std::size_t i=0;i<m_bodies.size();++i) {
-            const auto& name=bones[static_cast<std::size_t>(m_bodies[i].boneIndex)].name;
-            if (name==pair.bodyA) {
-                a=static_cast<int>(i);
-            }
-            if (name==pair.bodyB) {
-                b=static_cast<int>(i);
-            }
-        }
-        if (a>=0 && b>=0) {
-            m_selfOverlapAtBuild[static_cast<std::size_t>(a)*bodyCount+static_cast<std::size_t>(b)]=true;
-            m_selfOverlapAtBuild[static_cast<std::size_t>(b)*bodyCount+static_cast<std::size_t>(a)]=true;
-        }
-    }
+    m_contact->Build(bones, profile);
     ApplyDrive();
 }
 
 /// @note 本体と頂点の近接プローブを一度だけ組み、以後は姿勢だけ同期する。自己衝突には本体だけを使う。
-void RagdollRig::BuildShapeInstances()
-{
-    m_instances.clear();
-    m_instances.reserve(m_bodies.size() * 9);
-
-    for (BodyLink& link : m_bodies) {
-        const float half = link.halfHeight;
-        link.instanceIndex = m_instances.size();
-
-        physics::ColliderInstance capsule;
-        capsule.collider = link.collider.get();
-        capsule.body     = link.body.get();
-        capsule.material = &m_contactSettings.surface;
-        m_instances.push_back(capsule);
-        if (link.shape==RagdollBodyShape::BOX) {
-            auto& box=static_cast<RagdollBoxCollider&>(*link.collider);
-            for (std::size_t i=0;i<box.m_corners.size();++i) {
-                auto corner=capsule;
-                corner.collider=&box.m_corners[i];
-                corner.centerOffset=box.m_offsets[i];
-                m_instances.push_back(corner);
-            }
-        }
-
-        for (int end = 0; end < 2; ++end) {
-            if (!link.caps[end]) {
-                continue;
-            }
-            physics::ColliderInstance cap;
-            cap.collider     = link.caps[end].get();
-            cap.body         = link.body.get();
-            cap.material     = &m_contactSettings.surface;
-            cap.centerOffset = { 0.0f, end == 0 ? half : -half, 0.0f };
-            m_instances.push_back(cap);
-        }
-    }
-}
-
-void RagdollRig::RefreshContacts(physics::World* world)
-{
-    m_contactWorld = world;
-    m_contactReactions.clear();
-    RebuildContacts(world);
-}
-
-void RagdollRig::RebuildContacts(physics::World* world)
-{
-    FBZZ_PROFILE_SCOPE("RagdollRig::RebuildContacts");
-    m_solver.ClearTransient();
-    for (std::size_t i=0;i<m_contacts.size() && i<m_contactCache.size();++i) {
-        m_contactCache[i].contact=m_contacts[i];
-    }
-    m_controls->RegisterGrabs(m_solver);
-    m_previousContacts.swap(m_contactCache);
-    m_contactCache.clear();
-    for (auto& cached:m_previousContacts) {
-        cached.used=false;
-    }
-    m_contacts.clear();
-    m_contactPoints.clear();
-    m_pairs.clear();
-    if (m_instances.empty()) {
-        return;
-    }
-
-    for (auto& link:m_bodies) if (link.shape==RagdollBodyShape::BOX) {
-        auto& box=static_cast<RagdollBoxCollider&>(*link.collider);
-        box.m_probeMargin=std::max(m_contactSettings.margin,0.0f);
-        for (auto& corner:box.m_corners) {
-            corner.m_radius=box.m_cornerRadius+box.m_probeMargin;
-        }
-    }
-
-    // 形状を今の姿勢へ同期する。NarrowPhase はコライダーが覚えているワールド形状を見るので、
-    // ここを飛ばすと «前フレームの位置で当たり判定する» ことになる。
-    for (const physics::ColliderInstance& instance : m_instances) {
-        const math::Quaternion rotation = instance.body->GetRotation();
-        instance.collider->Update(
-            instance.body->GetPosition() + rotation * instance.centerOffset, rotation);
-    }
-
-    if (world && (m_contactSettings.world || m_contactSettings.dynamic)) {
-        CollectWorldPairs(*world);
-    }
-    if (m_contactSettings.self) {
-        CollectSelfPairs();
-    }
-    if (m_pairs.empty()) {
-        return;
-    }
-
-    // PhysicsSolver は状態を持たないので、呼ぶたびに作ってよい。
-    physics::PhysicsSolver narrowPhase;
-    {
-        FBZZ_PROFILE_SCOPE("RagdollRig::NarrowPhase");
-        narrowPhase.NarrowPhase(m_pairs, m_contactPoints);
-    }
-    MakeContacts();
-}
-
-void RagdollRig::CollectWorldPairs(physics::World& world)
-{
-    FBZZ_PROFILE_SCOPE("RagdollRig::CollectWorldPairs");
-    m_controls->UpdateContactExclusions(world);
-    // 全身を包む球で 1 回だけ問い合わせる。OverlapSphere は全コライダーを線形に走査する
-    // ため、剛体ごと (骨 20 個) に引くと 20 往復で «コライダー総数 × 20» になり、
-    // アリーナ 1 枚を拾うために払う額として割に合わない。粗く 1 回拾ってから、
-    // こちらで AABB を突き合わせる方が安い。
-    physics::AABB bounds = m_instances.front().collider->GetAABB();
-    for (const physics::ColliderInstance& instance : m_instances) {
-        bounds = bounds.Merge(instance.collider->GetAABB());
-    }
-    bounds = ExpandAABB(bounds, m_contactSettings.margin);
-
-    const bool wantStatic  = m_contactSettings.world;
-    const bool wantDynamic = m_contactSettings.dynamic;
-
-    const std::vector<const physics::ColliderInstance*> candidates =
-        world.OverlapSphere(bounds.Center(), bounds.Extents().Length(),
-            [&](const physics::ColliderInstance& candidate) {
-                if (!candidate.collider || candidate.isTrigger) {
-                    return false;
-                }
-                if (m_ignoredBody && candidate.body == m_ignoredBody) {
-                    return false;
-                }
-                if (m_controls->IgnoresContactsWith(candidate.body)) {
-                    return false;
-                }
-                // 静的 = World が積分しないもの。地形も «剛体を持たないコライダー» なのでここ。
-                const bool isStatic = !candidate.body || candidate.body->IsStatic();
-                if (isStatic ? !wantStatic : !wantDynamic) {
-                    return false;
-                }
-                return std::none_of(m_ignoredColliders.begin(), m_ignoredColliders.end(), [&](const physics::Collider* ignored) {
-                    return ignored == candidate.collider;
-                });
-            });
-    if (candidates.empty()) {
-        return;
-    }
-
-    for (std::size_t i = 0; i < m_instances.size(); ++i) {
-        const physics::AABB own =
-            ExpandAABB(m_instances[i].collider->GetAABB(), m_contactSettings.margin);
-        for (const physics::ColliderInstance* candidate : candidates) {
-            if (!own.Overlaps(candidate->collider->GetAABB())) {
-                continue;
-            }
-            m_pairs.push_back(physics::CollisionPair{ &m_instances[i], candidate });
-        }
-    }
-}
-
-void RagdollRig::CollectSelfPairs()
-{
-    // 自己衝突は各部位の本体だけを見る。補助球まで当てると同じ重なりを複数回
-    // 報告することになり、押し戻しがそのぶん硬くなる。
-    // BuildShapeInstances が «剛体 1 個につきカプセル → 端 → 端» の順で並べるので、
-    // 本体の ColliderInstance は各剛体の instanceIndex で引く。
-    const std::size_t count = m_bodies.size();
-    m_selfContactBounds.resize(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        m_selfContactBounds[i] = m_bodies[i].collider->GetAABB();
-    }
-
-    for (std::size_t a = 0; a < count; ++a) {
-        for (std::size_t b = a + 1; b < count; ++b) {
-            if (!m_selfContactBounds[a].Overlaps(m_selfContactBounds[b])) {
-                continue;
-            }
-            if (!AllowsSelfContact(static_cast<int>(a), static_cast<int>(b))) {
-                continue;
-            }
-            m_pairs.push_back(physics::CollisionPair{ &m_instances[m_bodies[a].instanceIndex], &m_instances[m_bodies[b].instanceIndex] });
-        }
-    }
-}
-
-bool RagdollRig::AllowsSelfContact(int a, int b) const
-{
-    const std::size_t count = m_bodies.size();
-    if (m_selfOverlapAtBuild.size() == count * count &&
-        m_selfOverlapAtBuild[static_cast<std::size_t>(a) * count + static_cast<std::size_t>(b)]) {
-        return false;
-    }
-
-    // 関節グラフ上の距離。先祖を selfSkip 段まで遡って相手に当たれば «繋がっている» 扱い。
-    const int skip = std::max(m_contactSettings.selfSkip, 0);
-    for (int side = 0; side < 2; ++side) {
-        int from      = side == 0 ? a : b;
-        const int to  = side == 0 ? b : a;
-        for (int step = 0; step <= skip && from >= 0; ++step) {
-            if (from == to) {
-                return false;
-            }
-            from = m_bodies[static_cast<std::size_t>(from)].parentBody;
-        }
-    }
-    return true;
-}
-
-void RagdollRig::MakeContacts()
-{
-    FBZZ_PROFILE_SCOPE("RagdollRig::MakeContacts");
-    for (const physics::ContactPoint& point : m_contactPoints) {
-        if (point.isTrigger) {
-            continue;
-        }
-        if (m_contacts.size() >= kMaxContacts) {
-            break;
-        }
-
-        const int indexA = OwnBodyIndex(point.bodyA);
-        const int indexB = OwnBodyIndex(point.bodyB);
-        if (indexA < 0 && indexB < 0) {
-            continue;
-        }
-
-        // 法線は B → A。押し出される側をこちらに揃えると、拘束は片側だけを見ればよくなる。
-        physics::RigidBody* body   = indexA >= 0 ? point.bodyA : point.bodyB;
-        physics::RigidBody* other  = indexA >= 0 ? point.bodyB : point.bodyA;
-        math::Vector3 normal = indexA >= 0 ? point.normal : -point.normal;
-        // 相手も自分の骨なら双方を動かす。World が積分している剛体は動かさない
-        // (同じフレームで 2 回進んでしまう。反作用は ApplyContactReactions で返す)。
-        const bool solveOther = indexA >= 0 && indexB >= 0;
-        math::Vector3 worldPoint=point.point;
-        float depth=point.depth;
-        const auto& ownLink=m_bodies[static_cast<std::size_t>(indexA>=0 ? indexA : indexB)];
-        const auto* ownCollider=indexA>=0 ? point.colliderA : point.colliderB;
-        const auto* otherCollider = indexA >= 0 ? point.colliderB : point.colliderA;
-        const bool externalBox = !solveOther && ownLink.shape == RagdollBodyShape::BOX;
-        if (externalBox && ownCollider && ownCollider != ownLink.collider.get()
-            && ownCollider->GetType() == physics::ColliderType::SPHERE) {
-            const auto& box = static_cast<const RagdollBoxCollider&>(*ownLink.collider);
-            const auto& probe = static_cast<const physics::SphereCollider&>(*ownCollider);
-            const bool heightField = otherCollider && otherCollider->GetType() == physics::ColliderType::HEIGHT_FIELD;
-            const bool crossedMeshFace = otherCollider && otherCollider->GetType() == physics::ColliderType::TRIANGLE_MESH
-                && math::Vector3::Dot(normal, box.GetCenter() - worldPoint) < 0.0f;
-            if (heightField || crossedMeshFace) {
-                // 面をまたいだ頂点の補助球は、箱本体と同じ側へ押し戻す。
-                for (const auto& primary : m_contactPoints) {
-                    const bool ownA = primary.bodyA == body && primary.colliderA == &box && primary.colliderB == otherCollider;
-                    const bool ownB = primary.bodyB == body && primary.colliderB == &box && primary.colliderA == otherCollider;
-                    if (!ownA && !ownB) {
-                        continue;
-                    }
-                    const auto primaryNormal = ownA ? primary.normal : -primary.normal;
-                    const float alignment = math::Vector3::Dot(normal, primaryNormal);
-                    if (alignment >= 0.0f) {
-                        break;
-                    }
-                    if (crossedMeshFace) {
-                        // メッシュ内の別の面を反転しないよう、SAT の押し戻し先と補助球の接触面を照合する。
-                        const auto support = box.SupportPoint(-primaryNormal);
-                        const float planeOffset = math::Vector3::Dot(worldPoint - support, primaryNormal) - primary.depth;
-                        if (alignment > -0.9999f || std::abs(planeOffset) > 0.001f) {
-                            break;
-                        }
-                    }
-                    normal = -normal;
-                    depth = 2.0f * probe.m_radius - depth;
-                    break;
-                }
-            }
-            depth -= box.m_probeMargin;
-        }
-        if (externalBox && ownCollider == ownLink.collider.get()) {
-            // NarrowPhase の支持面を1点へ潰さない。自身の頂点なら、各頂点の高さで貫通を評価する。
-            const auto corners=static_cast<const physics::OBBCollider&>(*ownCollider).GetCorners();
-            float lowest=math::Vector3::Dot(corners[0],normal);
-            for (const auto& corner:corners) {
-                lowest=std::min(lowest,math::Vector3::Dot(corner,normal));
-            }
-            bool projectToSurface=false;
-            if (otherCollider && otherCollider->GetType()==physics::ColliderType::HEIGHT_FIELD) {
-                projectToSurface=true;
-                // 地形の単点 SAT は支持面上の点を保証しないため、底面の支持位置で受ける。
-                worldPoint=math::Vector3::ZERO;
-                int count=0;
-                for (const auto& corner:corners) {
-                    if (math::Vector3::Dot(corner,normal)<=lowest+0.001f) { worldPoint+=corner; ++count; }
-                }
-                if (count>0) {
-                    worldPoint=worldPoint*(1.0f/static_cast<float>(count));
-                }
-            }
-            for (const auto& corner:corners) {
-                if ((corner-worldPoint).LengthSq()<1.0e-8f) {
-                    depth-=math::Vector3::Dot(corner,normal)-lowest;
-                    projectToSurface=true;
-                    break;
-                }
-            }
-            if (depth<=0.0f) {
-                continue;
-            }
-            // 自身の貫通頂点を相手の接触面へ戻す。IK と支持観測へ、床の内側の点を返さない。
-            if (projectToSurface) {
-                worldPoint+=normal*depth;
-            }
-        }
-
-        const bool hasMaterials = point.materialA && point.materialB;
-        const float friction = hasMaterials
-            ? physics::PhysicsMaterial::CombineFriction(*point.materialA, *point.materialB)
-            : m_contactSettings.surface.dynamicFriction;
-        const float restitution = hasMaterials
-            ? physics::PhysicsMaterial::CombineRestitution(*point.materialA, *point.materialB)
-            : m_contactSettings.surface.restitution;
-
-        const float staticFriction=hasMaterials
-            ? physics::PhysicsMaterial::CombineStaticFriction(*point.materialA,*point.materialB)
-            : m_contactSettings.surface.staticFriction;
-        m_contacts.emplace_back();
-        auto& contact=m_contacts.back();
-        contact.Set(body,other,solveOther,worldPoint,normal,depth,friction,restitution);
-        contact.SetStaticFriction(staticFriction);
-        contact.SetContactSlop(std::min(m_contactSettings.margin,0.001f));
-        CachedContact cached;
-        cached.a=indexA>=0 ? point.colliderA : point.colliderB;
-        cached.b=indexA>=0 ? point.colliderB : point.colliderA;
-        cached.localPoint=body->GetRotation().Inverse()*(worldPoint-body->GetPosition());
-        cached.otherPoint=other ? other->GetRotation().Inverse()*(worldPoint-other->GetPosition()) : worldPoint;
-        cached.bodyA=body->ObserveLifetime();
-        if (other) {
-            cached.bodyB=other->ObserveLifetime();
-        }
-        if (cached.a) {
-            cached.lifetimeA=cached.a->ObserveLifetime();
-        }
-        if (cached.b) {
-            cached.lifetimeB=cached.b->ObserveLifetime();
-        }
-        float nearest=0.02f*0.02f;
-        CachedContact* match=nullptr;
-        for (auto& old:m_previousContacts) {
-            if (old.used || old.a!=cached.a || old.b!=cached.b || old.bodyA.expired()
-                || (other && old.bodyB.expired()) || (old.a && old.lifetimeA.expired())
-                || (old.b && old.lifetimeB.expired())) {
-                continue;
-            }
-            const float distance=(old.localPoint-cached.localPoint).LengthSq()
-                +(old.otherPoint-cached.otherPoint).LengthSq();
-            if (distance<nearest) { nearest=distance; match=&old; }
-        }
-        if (match) { contact.ContinueFrictionFrom(match->contact); match->used=true; }
-        cached.contact=contact;
-        m_contactCache.push_back(std::move(cached));
-    }
-
-    // 実体が出揃ってからソルバへ渡す。作りながら渡すと、再確保で全部が宙を指す。
-    for (physics::XPBDContact& contact : m_contacts) {
-        m_solver.AddTransient(&contact);
-    }
-}
-
-void RagdollRig::AccumulateContactReactions()
-{
-    for (physics::XPBDContact& contact : m_contacts) {
-        physics::RigidBody* other = contact.GetOther();
-        if (!other || contact.IsOtherSolved() || other->IsStatic()) {
-            continue;
-        }
-
-        const math::Vector3 impulse = contact.TakeReactionImpulse();
-        if (impulse.LengthSq() <= 0.0f) {
-            continue;
-        }
-        m_contactReactions.push_back({ other, impulse, contact.ContactPointWorld() });
-    }
-}
-
-void RagdollRig::ApplyContactReactions()
-{
-    AccumulateContactReactions();
-    for (const auto& reaction : m_contactReactions) {
-        reaction.body->ApplyImpulseAtPoint(reaction.impulse, reaction.point);
-    }
-    m_contactReactions.clear();
-}
-
 void RagdollRig::SetGround(float height, float friction)
 {
     if (m_groundHeight == height && m_groundFriction == friction) {
@@ -1111,14 +668,12 @@ void RagdollRig::Capture(const std::vector<RagdollBonePose>& bones)
 {
     ResetRest();
     m_solver.ClearTransient();
-    m_contacts.clear();
-    m_contactCache.clear();
-    m_previousContacts.clear();
+    m_contact->DiscardContacts();
     for (auto& link:m_bodies) {
         link.targetHistory=false;
     }
-    m_hasPreviousOwnerPose = false;
-    m_standingTargets = bones;
+    m_standing->ForgetOwnerPose();
+    m_standing->ResetTargets(bones);
     for (std::size_t i = 0; i < m_bodies.size(); ++i) {
         const BodyLink& link = m_bodies[i];
         if (link.boneIndex < 0 || link.boneIndex >= static_cast<int>(bones.size())) {
@@ -1157,9 +712,11 @@ bool RagdollRig::TryGetBoneSupport(std::string_view bone, math::Vector3& outPosi
         if (link.name!=bone) {
             continue;
         }
-        for (std::size_t i=0;i<m_contacts.size() && i<m_contactCache.size();++i) {
-            const auto& contact=m_contacts[i];
-            const auto& cached=m_contactCache[i];
+        const auto& contacts=m_contact->Contacts();
+        const auto& contactCache=m_contact->Cache();
+        for (std::size_t i=0;i<contacts.size() && i<contactCache.size();++i) {
+            const auto& contact=contacts[i];
+            const auto& cached=contactCache[i];
             if (cached.lifetimeB.expired()) {
                 continue;
             }
@@ -1218,86 +775,7 @@ bool RagdollRig::TryGetFootPlacement(std::string_view bone, const math::Quaterni
 
 void RagdollRig::SetStandingGuard(bool enabled, float maxDistance, float maxRadians)
 {
-    if (m_standingGuard != enabled) {
-        m_hasPreviousOwnerPose = false;
-    }
-    m_standingGuard = enabled;
-    m_standingMaxDistance = std::max(maxDistance, 0.0f);
-    m_standingMaxRadians = std::max(maxRadians, 0.0f);
-}
-
-void RagdollRig::ProjectStandingPose()
-{
-    if (m_standingTargets.size() != m_boneToBody.size()) {
-        return;
-    }
-    FBZZ_PROFILE_SCOPE("RagdollRig::ProjectStandingPose");
-    WritePose(m_standingTargets, m_standingPositions, m_standingRotations);
-    LimitStandingPose(m_standingTargets, m_standingMaxDistance, m_standingMaxRadians,
-                      m_standingPositions, m_standingRotations, m_standingLocalRotations);
-    for (std::size_t i = 0; i < m_bodies.size(); ++i) {
-        const auto boneIndex = static_cast<std::size_t>(m_bodies[i].boneIndex);
-        RagdollBonePose pose;
-        pose.position = m_standingPositions[boneIndex];
-        pose.rotation = m_standingRotations[boneIndex];
-        math::Vector3 position;
-        math::Quaternion rotation;
-        BodyPoseFromBone(static_cast<int>(i), pose, position, rotation);
-        m_standingPositions[boneIndex] = position;
-        m_standingRotations[boneIndex] = rotation;
-    }
-
-    // 上限の外から戻るときは固着を緩め、接地を維持したまま復帰が止まるのを防ぐ。
-    const float recoverySlip = std::max(0.0f, MeasureDeviation(m_standingTargets) - m_standingMaxDistance);
-    // ガードは静的な支持面を越えない範囲まで。全身に共通の割合を使い、足だけを切り離さない。
-    const bool coarseSupport = m_solver.GetSubsteps() <= kCoarseSupportSubsteps;
-    const auto up = -m_solver.GetGravity().NormalizedOr(-math::Vector3::UP);
-    const auto preservesSupport = [&](float weight) {
-        for (std::size_t i = 0; i < m_contacts.size(); ++i) {
-            const auto& contact = m_contacts[i];
-            if (contact.IsOtherSolved() || (contact.GetOther() && !contact.GetOther()->IsStatic())) {
-                continue;
-            }
-            const int index = OwnBodyIndex(contact.GetBody());
-            if (index < 0) {
-                continue;
-            }
-            const auto& link = m_bodies[static_cast<std::size_t>(index)];
-            const auto boneIndex = static_cast<std::size_t>(link.boneIndex);
-            const auto position = math::Vector3::Lerp(link.body->GetPosition(), m_standingPositions[boneIndex], weight);
-            const auto rotation = math::Quaternion::Slerp(link.body->GetRotation(), m_standingRotations[boneIndex], weight);
-            // 法線が一定の支持面では、固着残差の境界で全身の補正率が跳ねないようにする。
-            const bool smoothSlipTolerance = coarseSupport && IsFlatSupportContact(contact, m_contactCache[i].b, up);
-            if (!contact.AllowsPoseCorrection(position, rotation, recoverySlip, smoothSlipTolerance)) {
-                return false;
-            }
-        }
-        return true;
-    };
-    float weight = 1.0f;
-    if (!preservesSupport(weight)) {
-        weight = 0.0f;
-        float upper = 1.0f;
-        for (int i = 0; i < 8; ++i) {
-            const float middle = (weight + upper) * 0.5f;
-            if (preservesSupport(middle)) {
-                weight = middle;
-            }
-            else {
-                upper = middle;
-            }
-        }
-    }
-    if (weight == 0.0f) {
-        return;
-    }
-    for (const auto& link : m_bodies) {
-        const auto boneIndex = static_cast<std::size_t>(link.boneIndex);
-        const auto& position = m_standingPositions[boneIndex];
-        const auto& rotation = m_standingRotations[boneIndex];
-        link.body->SetPosition(weight == 1.0f ? position : math::Vector3::Lerp(link.body->GetPosition(), position, weight));
-        link.body->SetRotation(weight == 1.0f ? rotation : math::Quaternion::Slerp(link.body->GetRotation(), rotation, weight));
-    }
+    m_standing->SetGuard(enabled, maxDistance, maxRadians);
 }
 
 void RagdollRig::CaptureContactPoses()
@@ -1310,7 +788,7 @@ void RagdollRig::CaptureContactPoses()
 
 void RagdollRig::UpdateRest(float dt)
 {
-    if (m_controls->HasGrabs() || !m_contactSettings.allowRest || m_driveEnabled || m_standingGuard || dt <= 0.0f || m_bodies.empty()) {
+    if (m_controls->HasGrabs() || !m_contact->Settings().allowRest || m_driveEnabled || m_standing->IsEnabled() || dt <= 0.0f || m_bodies.empty()) {
         ResetRest();
         return;
     }
@@ -1318,7 +796,7 @@ void RagdollRig::UpdateRest(float dt)
     bool supported = false;
     bool dynamicContact = false;
     const auto up = -m_solver.GetGravity().NormalizedOr(-math::Vector3::UP);
-    for (const auto& contact : m_contacts) {
+    for (const auto& contact : m_contact->Contacts()) {
         if (!contact.IsTouching()) {
             continue;
         }
@@ -1392,15 +870,15 @@ void RagdollRig::Step(float dt)
     /// @see https://matthias-research.github.io/pages/publications/smallsteps.pdf Small Steps in Physics Simulation, §3 の substep 積分と拘束解決。
     // 接触から複数関節先まで硬い拘束の補正を伝え、脱力した手足の残留振動を抑える。
     const auto up = -m_solver.GetGravity().NormalizedOr(-math::Vector3::UP);
-    const bool coarsePassiveSupport = !m_driveEnabled && !m_standingGuard && !m_controls->HasGrabs()
+    const bool coarsePassiveSupport = !m_driveEnabled && !m_standing->IsEnabled() && !m_controls->HasGrabs()
         && m_solver.GetSubsteps() <= kCoarseSupportSubsteps
-        && std::any_of(m_contactCache.begin(), m_contactCache.end(), [&](const CachedContact& cached) {
+        && std::any_of(m_contact->Cache().begin(), m_contact->Cache().end(), [&](const RagdollContacts::CachedContact& cached) {
             return IsFlatSupportContact(cached.contact, cached.b, up);
         });
     const int correctionIterations = coarsePassiveSupport ? 12 : 8;
     // 立位制限なしでは、ソルバの投影前後の姿勢保存と速度制限が不要。
-    const auto projectStanding = m_standingGuard ? +[](void* context) {
-        static_cast<RagdollRig*>(context)->ProjectStandingPose();
+    const auto projectStanding = m_standing->IsEnabled() ? +[](void* context) {
+        static_cast<RagdollRig*>(context)->m_standing->Project();
     } : nullptr;
     m_solver.Step(dt, [](void* context) {
         auto& rig = *static_cast<RagdollRig*>(context);
@@ -1409,12 +887,12 @@ void RagdollRig::Step(float dt)
         rig.SampleDriveTargets(rig.m_substepTargetTime);
         rig.m_controls->IntegrateForces(rig.m_controlSubstep);
         // 次の substep は相手の反応済み速度を読む。フレーム末まで溜めると軽い物体へ同じ衝撃を重ねる。
-        rig.ApplyContactReactions();
-        rig.RebuildContacts(rig.m_contactWorld);
+        rig.m_contact->ApplyReactions();
+        rig.m_contact->Rebuild(rig.m_contact->ContactWorld());
     }, projectStanding, this, physics::XPBDProjectionMode::LIMIT, correctionIterations);
     m_simulationTime += static_cast<double>(dt);
     UpdateRest(dt);
-    m_contactWorld = nullptr;
+    m_contact->ForgetWorld();
 }
 
 void RagdollRig::WritePose(const std::vector<RagdollBonePose>& fallback,
@@ -1557,7 +1035,7 @@ void RagdollRig::BuildDebugLines(std::vector<RagdollDebugLine>& out) const
         drawSwingEdge(math::Vector3::UP * limits.swingMinY, math::Vector3::FORWARD, limits.swingMaxZ, limits.swingMinZ);
     }
 
-    for (const physics::XPBDContact& contact : m_contacts) {
+    for (const physics::XPBDContact& contact : m_contact->Contacts()) {
         if (contact.GetPenetration() <= 0.0f) {
             continue;
         }

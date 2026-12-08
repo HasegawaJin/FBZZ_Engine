@@ -171,8 +171,8 @@ bool MeasureWorld(int count, int warmup, int steps, int repeats, Result& result)
             const auto begin = std::chrono::steady_clock::now();
             world.BeginSceneSync();
             for (int index = 0; index < count; ++index) {
-                bodies[index] = world.SyncBody(bodies[index], input.bodies[index].get());
-                shapes[index] = world.SyncCollider(shapes[index], input.colliders[index]);
+                bodies[index] = world.Registry().SyncBody(bodies[index], input.bodies[index].get());
+                shapes[index] = world.Registry().SyncCollider(shapes[index], input.colliders[index]);
             }
             world.EndSceneSync();
             world.Step(1.0f / 60.0f);

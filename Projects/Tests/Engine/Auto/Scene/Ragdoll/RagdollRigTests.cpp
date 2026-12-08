@@ -479,7 +479,7 @@ TEST_F(RagdollRigTest, WorldColliderStopsTheFall)
 
     physics::World world;
     world.BeginSceneSync();
-    world.SyncCollider({}, physics::ColliderInstance{
+    world.Registry().SyncCollider({}, physics::ColliderInstance{
         &floor, nullptr, &material, math::Vector3::ZERO, false, 0 });
     world.EndSceneSync();
 
@@ -514,7 +514,7 @@ TEST_F(RagdollRigTest, ResolvesBoxPenetrationOnBothSidesOfTriangleMesh)
     const physics::PhysicsMaterial material;
     physics::World world;
     world.BeginSceneSync();
-    world.SyncCollider({}, physics::ColliderInstance{
+    world.Registry().SyncCollider({}, physics::ColliderInstance{
         &floor, nullptr, &material, math::Vector3::ZERO, false, 0 });
     world.EndSceneSync();
 
@@ -565,7 +565,7 @@ TEST_F(RagdollRigTest, SupportsPitchedBoxFootAtItsHeelOnTriangleMesh)
     const physics::PhysicsMaterial material;
     physics::World world;
     world.BeginSceneSync();
-    world.SyncCollider({}, physics::ColliderInstance{
+    world.Registry().SyncCollider({}, physics::ColliderInstance{
         &floor, nullptr, &material, math::Vector3::ZERO, false, 0 });
     world.EndSceneSync();
 
@@ -612,7 +612,7 @@ TEST_F(RagdollRigTest, PassiveSettlesOnHeightFieldWithoutGroundPlane)
     const physics::PhysicsMaterial material;
     physics::World world;
     world.BeginSceneSync();
-    world.SyncCollider({}, physics::ColliderInstance{
+    world.Registry().SyncCollider({}, physics::ColliderInstance{
         &terrain, nullptr, &material, math::Vector3::ZERO, false, 0 });
     world.EndSceneSync();
 
@@ -688,8 +688,8 @@ TEST_F(RagdollRigTest, FallingRagdollKicksADynamicBody)
 
     physics::World world;
     world.BeginSceneSync();
-    world.SyncBody({}, &debris);
-    world.SyncCollider({}, physics::ColliderInstance{
+    world.Registry().SyncBody({}, &debris);
+    world.Registry().SyncCollider({}, physics::ColliderInstance{
         &box, &debris, &material, math::Vector3::ZERO, false, 0 });
     world.EndSceneSync();
 

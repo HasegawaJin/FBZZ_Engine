@@ -33,7 +33,7 @@ namespace {
 
 using world_query_detail::CastPath;
 
-bool RaycastCandidate(const CastPath& path, const ColliderInstance& candidate, const World::ColliderFilter& filter,
+bool RaycastCandidate(const CastPath& path, const ColliderInstance& candidate, const ColliderFilter& filter,
     float& hitDistance, math::Vector3& hitNormal)
 {
     return (!filter || filter(candidate))
@@ -48,7 +48,7 @@ using world_query_detail::MakeCastPath;
 using world_query_detail::NearestCastHit;
 using world_query_detail::SweptQueryBounds;
 
-bool World::Raycast(const math::Vector3& origin, const math::Vector3& direction, float maxDistance,
+bool WorldQuery::Raycast(const math::Vector3& origin, const math::Vector3& direction, float maxDistance,
     RaycastHit& outHit, ColliderFilter filter) const
 {
     const auto path = MakeCastPath(origin, direction, maxDistance);
@@ -58,7 +58,7 @@ bool World::Raycast(const math::Vector3& origin, const math::Vector3& direction,
 
     NearestCastHit nearestHit;
     const AABB queryBounds = SweptQueryBounds(path->origin, path->unitDirection, path->maxDistance, 0.0f);
-    ForEachQueryCandidate(queryBounds, [&](size_t colliderIndex, const ColliderInstance& candidate) {
+    m_index.ForEachCandidate(queryBounds, m_colliders, m_lifetimes, [&](size_t colliderIndex, const ColliderInstance& candidate) {
         float hitDistance;
         math::Vector3 hitNormal;
         if (RaycastCandidate(*path, candidate, filter, hitDistance, hitNormal)) {
@@ -68,7 +68,7 @@ bool World::Raycast(const math::Vector3& origin, const math::Vector3& direction,
     return nearestHit.WriteResult(path->maxDistance, outHit);
 }
 
-std::vector<World::RaycastHit> World::RaycastAll(const math::Vector3& origin, const math::Vector3& direction,
+std::vector<RaycastHit> WorldQuery::RaycastAll(const math::Vector3& origin, const math::Vector3& direction,
     float maxDistance, ColliderFilter filter) const
 {
     const auto path = MakeCastPath(origin, direction, maxDistance);
@@ -78,7 +78,7 @@ std::vector<World::RaycastHit> World::RaycastAll(const math::Vector3& origin, co
 
     std::vector<RaycastHit> hits;
     const AABB queryBounds = SweptQueryBounds(path->origin, path->unitDirection, path->maxDistance, 0.0f);
-    ForEachQueryCandidate(queryBounds, [&](size_t, const ColliderInstance& candidate) {
+    m_index.ForEachCandidate(queryBounds, m_colliders, m_lifetimes, [&](size_t, const ColliderInstance& candidate) {
         float hitDistance;
         math::Vector3 hitNormal;
         if (RaycastCandidate(*path, candidate, filter, hitDistance, hitNormal)) {

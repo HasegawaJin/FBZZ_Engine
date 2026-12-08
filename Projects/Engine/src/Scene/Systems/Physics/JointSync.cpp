@@ -68,7 +68,7 @@ physics::ConstraintType ToPhysicsConstraintType(JointType type)
 void ReleaseJoint(physics::World& world, JointComponent& joint)
 {
     if (joint.constraintHandle.IsValid()) {
-        world.RemoveConstraint(joint.constraintHandle);
+        world.Registry().RemoveConstraint(joint.constraintHandle);
     }
     joint.constraintHandle = {};
     joint.connected = false;
@@ -267,7 +267,7 @@ void SyncOneJoint(Scene& scene, GameObject& go, JointComponent& joint, physics::
         return;
     }
 
-    physics::Constraint* live = world.FindConstraint(joint.constraintHandle);
+    physics::Constraint* live = world.Registry().FindConstraint(joint.constraintHandle);
     const bool reusable = live && JointStillMatches(*live, joint, bodies);
 
     if (!reusable) {
@@ -284,12 +284,12 @@ void SyncOneJoint(Scene& scene, GameObject& go, JointComponent& joint, physics::
             return;
         }
         ApplyJointTunables(*built, joint);
-        joint.constraintHandle = world.SyncConstraint(joint.constraintHandle, std::move(built));
+        joint.constraintHandle = world.Registry().SyncConstraint(joint.constraintHandle, std::move(built));
         joint.connected = joint.constraintHandle.IsValid();
         return;
     }
 
-    if (!world.KeepConstraint(joint.constraintHandle)) {
+    if (!world.Registry().KeepConstraint(joint.constraintHandle)) {
         ReleaseJoint(world, joint);
         return;
     }

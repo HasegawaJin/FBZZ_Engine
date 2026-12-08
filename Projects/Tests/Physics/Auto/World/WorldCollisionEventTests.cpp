@@ -85,8 +85,8 @@ protected:
     {
         world.BeginSceneSync();
         for (Ball* ball : balls) {
-            world.SyncBody({}, &ball->Body());
-            world.SyncCollider({}, ball->Instance());
+            world.Registry().SyncBody({}, &ball->Body());
+            world.Registry().SyncCollider({}, ball->Instance());
         }
         world.EndSceneSync();
     }

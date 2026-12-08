@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-03
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
+#include "RagdollContacts.hpp"
 #include <Engine/Scene/Ragdoll/RagdollControls.hpp>
 #include <Math/Scalar/MathUtils.hpp>
 #include <Physics/World/World.hpp>
@@ -81,9 +82,11 @@ RagdollBodyContact RagdollControls::Contact(std::string_view bone,int index) con
         return out;
     }
     auto* requested=rig.m_bodies[static_cast<std::size_t>(body)].body.get();
-    for(std::size_t i=0;i<rig.m_contacts.size()&&i<rig.m_contactCache.size();++i) {
-        const auto& c=rig.m_contacts[i];
-        const auto& cache=rig.m_contactCache[i];
+    const auto& rigContacts=rig.m_contact->Contacts();
+    const auto& rigContactCache=rig.m_contact->Cache();
+    for(std::size_t i=0;i<rigContacts.size()&&i<rigContactCache.size();++i) {
+        const auto& c=rigContacts[i];
+        const auto& cache=rigContactCache[i];
         if (cache.bodyA.expired() || (c.GetOther() && cache.bodyB.expired())) {
             continue;
         }
@@ -355,19 +358,19 @@ void RagdollControls::UpdateContactExclusions(physics::World& world)
     };
 
     // 手放した動的剛体が残っている場合だけ、再接触を確認するため周囲の候補を集める。
-    const auto& rigInstances = m_impl->rig.m_instances;
+    const auto& rigInstances = m_impl->rig.m_contact->Instances();
     const bool needsSeparationCheck = std::any_of(m_impl->exclusions.begin(), m_impl->exclusions.end(), [&](const auto& exclusion) {
         return !exclusion.lifetime.expired() && !isHeld(exclusion.body) && !exclusion.body->IsStatic();
     });
     constexpr float RELEASE_CONTACT_PADDING = 0.02f;
-    const float clearance = RELEASE_CONTACT_PADDING + std::max(0.0f, m_impl->rig.m_contactSettings.margin);
+    const float clearance = RELEASE_CONTACT_PADDING + std::max(0.0f, m_impl->rig.m_contact->Settings().margin);
     std::vector<const physics::ColliderInstance*> candidates;
     if (needsSeparationCheck && !rigInstances.empty()) {
         auto bounds = rigInstances.front().collider->GetAABB();
         for (const auto& instance : rigInstances) {
             bounds = bounds.Merge(instance.collider->GetAABB());
         }
-        candidates = world.OverlapSphere(bounds.Center(), bounds.Extents().Length() + clearance);
+        candidates = world.Query().OverlapSphere(bounds.Center(), bounds.Extents().Length() + clearance);
     }
 
     // 重なりがなくなるまで除外を保ち、手放した直後の押し戻しを防ぐ。

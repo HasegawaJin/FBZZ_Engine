@@ -127,7 +127,7 @@ protected:
     void Sync(scene::ColliderComponent& component, const math::Vector3& position)
     {
         component.collider->Update(position, math::Quaternion::Identity());
-        m_world.SyncCollider({}, {component.collider.get(), nullptr, &component.material, math::Vector3::ZERO, false, 0});
+        m_world.Registry().SyncCollider({}, {component.collider.get(), nullptr, &component.material, math::Vector3::ZERO, false, 0});
     }
 };
 
@@ -323,7 +323,7 @@ TEST_F(ManagedPhysicsRuntimeTest, RealWorldQueriesKeepAllRegisteredHitsBeyondThe
     sphere.collider->Update({0, 0, 5}, math::Quaternion::Identity());
     physics::ColliderInstance instance; instance.collider = sphere.collider.get(); instance.material = &sphere.material;
     m_world.BeginSceneSync();
-    for (unsigned index = 0; index < 32769; ++index) (void)m_world.SyncCollider({}, instance);
+    for (unsigned index = 0; index < 32769; ++index) (void)m_world.Registry().SyncCollider({}, instance);
     m_world.EndSceneSync();
     ASSERT_TRUE(Call(*m_adapter, scene::ScriptCallbackKind::AWAKE));
     ASSERT_TRUE(Configure(R"({"operation":17,"runInUpdate":true,"maxDistance":100})"));

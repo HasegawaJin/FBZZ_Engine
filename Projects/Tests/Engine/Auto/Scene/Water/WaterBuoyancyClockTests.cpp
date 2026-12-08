@@ -58,8 +58,8 @@ math::Vector3 IntegrateReference(const scene::WaterComponent& water, const scene
             return scene::WaterSurfaceContainsXZ(water, pose, x, z, time, scene::WaterSurfaceReadView::SIMULATION);
         };
         world.BeginSceneSync();
-        bodyHandle = world.SyncBody(bodyHandle, &body);
-        volumeHandle = world.SyncVolume(volumeHandle, std::make_unique<physics::FluidVolume>(std::move(desc)));
+        bodyHandle = world.Registry().SyncBody(bodyHandle, &body);
+        volumeHandle = world.Registry().SyncVolume(volumeHandle, std::make_unique<physics::FluidVolume>(std::move(desc)));
         world.EndSceneSync();
         world.Step(STEP);
     }

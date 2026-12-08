@@ -1,26 +1,26 @@
-/// @file    WorldConstraintRegistration.cpp
+/// @file    ConstraintRegistry.cpp
 /// @brief   制約の所有、世代付き登録、実行用ビュー。
 /// @author  Hasegawa Jin
-/// @date    2026-11-21
+/// @date    2026-12-08
 
-#include <Physics/World/World.hpp>
-#include "WorldRegistrationSlots.hpp"
+#include <Physics/World/ConstraintRegistry.hpp>
+#include "RegistrationSlots.hpp"
 #include <utility>
 
 namespace fbzz::physics {
 
-using world_registration_detail::AcquireVacantSlot;
-using world_registration_detail::FindSlotWithGeneration;
-using world_registration_detail::MakeRegistrationHandle;
-using world_registration_detail::NextRegistrationGeneration;
+using registration_detail::AcquireVacantSlot;
+using registration_detail::FindSlotWithGeneration;
+using registration_detail::MakeRegistrationHandle;
+using registration_detail::NextRegistrationGeneration;
 
-void World::ConstraintRegistry::Add(std::unique_ptr<Constraint> constraint)
+void ConstraintRegistry::Add(std::unique_ptr<Constraint> constraint)
 {
     m_ownedConstraints.push_back(std::move(constraint));
     RebuildActiveView();
 }
 
-ConstraintHandle World::ConstraintRegistry::Sync(ConstraintHandle previousHandle, std::unique_ptr<Constraint> constraint)
+ConstraintHandle ConstraintRegistry::Sync(ConstraintHandle previousHandle, std::unique_ptr<Constraint> constraint)
 {
     if (!constraint) {
         return {};
@@ -46,7 +46,7 @@ ConstraintHandle World::ConstraintRegistry::Sync(ConstraintHandle previousHandle
     return MakeRegistrationHandle<ConstraintHandle>(vacantSlotIndex, constraintSlot.generation);
 }
 
-bool World::ConstraintRegistry::Keep(ConstraintHandle handle)
+bool ConstraintRegistry::Keep(ConstraintHandle handle)
 {
     ConstraintSlot* constraintSlot = FindSlotWithGeneration(m_constraintPool, handle);
     if (!constraintSlot || !constraintSlot->constraint) {
@@ -56,13 +56,13 @@ bool World::ConstraintRegistry::Keep(ConstraintHandle handle)
     return true;
 }
 
-Constraint* World::ConstraintRegistry::Find(ConstraintHandle handle) const
+Constraint* ConstraintRegistry::Find(ConstraintHandle handle) const
 {
     const ConstraintSlot* constraintSlot = FindSlotWithGeneration(m_constraintPool, handle);
     return constraintSlot ? constraintSlot->constraint.get() : nullptr;
 }
 
-bool World::ConstraintRegistry::Remove(ConstraintHandle handle)
+bool ConstraintRegistry::Remove(ConstraintHandle handle)
 {
     ConstraintSlot* constraintSlot = FindSlotWithGeneration(m_constraintPool, handle);
     if (!constraintSlot || !constraintSlot->constraint) {
@@ -75,7 +75,7 @@ bool World::ConstraintRegistry::Remove(ConstraintHandle handle)
     return true;
 }
 
-void World::ConstraintRegistry::RebuildActiveView()
+void ConstraintRegistry::RebuildActiveView()
 {
     m_activeConstraints.clear();
     m_activeConstraints.reserve(m_ownedConstraints.size() + m_constraintPool.size());
@@ -91,14 +91,14 @@ void World::ConstraintRegistry::RebuildActiveView()
     }
 }
 
-void World::ConstraintRegistry::BeginSceneSync()
+void ConstraintRegistry::BeginSceneSync()
 {
     for (auto& slot : m_constraintPool) {
         slot.touched = false;
     }
 }
 
-bool World::ConstraintRegistry::EndSceneSync()
+bool ConstraintRegistry::EndSceneSync()
 {
     bool removed = false;
     for (ConstraintSlot& constraintSlot : m_constraintPool) {
@@ -114,7 +114,7 @@ bool World::ConstraintRegistry::EndSceneSync()
     return removed;
 }
 
-bool World::ConstraintRegistry::RetireExpired()
+bool ConstraintRegistry::RetireExpired()
 {
     bool constraintsRetired = std::erase_if(m_ownedConstraints, [](const auto& constraint) {
         return constraint && !constraint->HasLiveBodies();
@@ -131,42 +131,6 @@ bool World::ConstraintRegistry::RetireExpired()
         RebuildActiveView();
     }
     return constraintsRetired;
-}
-
-void World::AddConstraint(std::unique_ptr<Constraint> constraint)
-{
-    m_constraints.Add(std::move(constraint));
-}
-
-ConstraintHandle World::SyncConstraint(ConstraintHandle handle, std::unique_ptr<Constraint> constraint)
-{
-    const ConstraintHandle synced = m_constraints.Sync(handle, std::move(constraint));
-    if (synced.IsValid()) {
-        m_sceneSyncChanged = true;
-    }
-    return synced;
-}
-
-bool World::KeepConstraint(ConstraintHandle handle)
-{
-    return m_constraints.Keep(handle);
-}
-
-Constraint* World::FindConstraint(ConstraintHandle handle) const
-{
-    return m_constraints.Find(handle);
-}
-
-void World::RemoveConstraint(ConstraintHandle handle)
-{
-    if (m_constraints.Remove(handle)) {
-        m_sceneSyncChanged = true;
-    }
-}
-
-const std::vector<Constraint*>& World::GetConstraints() const
-{
-    return m_constraints.Active();
 }
 
 } /// @note namespace fbzz::physics

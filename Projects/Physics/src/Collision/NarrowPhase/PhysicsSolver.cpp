@@ -186,6 +186,22 @@ namespace fbzz::physics
             return 8;
         }
 
+        constexpr int CONTACT_SHAPE_COUNT = 8; ///< 判定表の一辺。ColliderType の種類数と一致させる。
+
+        /// @brief 形状の組ごとの詳細判定を型消去して並べる関数の型。
+        using PairTestFn = bool (*)(PhysicsSolver&, const Collider&, const Collider&, ContactPoint&);
+        /// @brief ContactShapeOrder(A) と ContactShapeOrder(B) で引く判定表。空の枠は判定しない組を表す。
+        using ContactTestTable = std::array<std::array<PairTestFn, CONTACT_SHAPE_COUNT>, CONTACT_SHAPE_COUNT>;
+
+        /// @brief 形状ごとの判定関数 (メンバー関数ポインター) を、基底参照から呼べる関数へ包む。
+        /// @note 判定関数本体は組ごとのまま残し、ここでは基底参照を具象型へ戻して転送するだけ。
+        template<typename ShapeA, typename ShapeB, auto TestFn>
+        bool InvokePairTest(PhysicsSolver& solver, const Collider& shapeA, const Collider& shapeB,
+                            ContactPoint& outContact)
+        {
+            return (solver.*TestFn)(static_cast<const ShapeA&>(shapeA), static_cast<const ShapeB&>(shapeB), outContact);
+        }
+
         void AppendContact(const CollisionPair& pair, ContactPoint contact,
                            std::vector<ContactPoint>& outContacts)
         {
@@ -214,145 +230,59 @@ namespace fbzz::physics
                                     std::vector<ContactPoint>& outContacts)
     {
         // 判定関数は形状の順を固定して呼び、逆順の組に同じ実装を使う。
+        // 表の添字は (ContactShapeOrder(A), ContactShapeOrder(B))。A の順が B 以下の組だけを登録する。
+        static const ContactTestTable testTable = [] {
+            ContactTestTable table{};
+            const auto set = [&table](ColliderType typeA, ColliderType typeB, PairTestFn fn) {
+                table[ContactShapeOrder(typeA)][ContactShapeOrder(typeB)] = fn;
+            };
+            using T = ColliderType;
+            set(T::SPHERE, T::SPHERE, &InvokePairTest<SphereCollider, SphereCollider, &PhysicsSolver::TestSphereSphere>);
+            set(T::SPHERE, T::AABB, &InvokePairTest<SphereCollider, AABBCollider, &PhysicsSolver::TestSphereAABB>);
+            set(T::AABB, T::AABB, &InvokePairTest<AABBCollider, AABBCollider, &PhysicsSolver::TestAABBAABB>);
+            set(T::SPHERE, T::OBB, &InvokePairTest<SphereCollider, OBBCollider, &PhysicsSolver::TestSphereOBB>);
+            set(T::AABB, T::OBB, &InvokePairTest<AABBCollider, OBBCollider, &PhysicsSolver::TestAABBOBB>);
+            set(T::OBB, T::OBB, &InvokePairTest<OBBCollider, OBBCollider, &PhysicsSolver::TestOBBOBB>);
+            set(T::SPHERE, T::CAPSULE, &InvokePairTest<SphereCollider, CapsuleCollider, &PhysicsSolver::TestSphereCapsule>);
+            set(T::AABB, T::CAPSULE, &InvokePairTest<AABBCollider, CapsuleCollider, &PhysicsSolver::TestAABBCapsule>);
+            set(T::OBB, T::CAPSULE, &InvokePairTest<OBBCollider, CapsuleCollider, &PhysicsSolver::TestOBBCapsule>);
+            set(T::CAPSULE, T::CAPSULE, &InvokePairTest<CapsuleCollider, CapsuleCollider, &PhysicsSolver::TestCapsuleCapsule>);
+            set(T::SPHERE, T::CYLINDER, &InvokePairTest<SphereCollider, CylinderCollider, &PhysicsSolver::TestSphereCylinder>);
+            set(T::AABB, T::CYLINDER, &InvokePairTest<AABBCollider, CylinderCollider, &PhysicsSolver::TestAABBCylinder>);
+            set(T::OBB, T::CYLINDER, &InvokePairTest<OBBCollider, CylinderCollider, &PhysicsSolver::TestOBBCylinder>);
+            set(T::CAPSULE, T::CYLINDER, &InvokePairTest<CapsuleCollider, CylinderCollider, &PhysicsSolver::TestCapsuleCylinder>);
+            set(T::CYLINDER, T::CYLINDER, &InvokePairTest<CylinderCollider, CylinderCollider, &PhysicsSolver::TestCylinderCylinder>);
+            set(T::SPHERE, T::CONVEX_HULL, &InvokePairTest<SphereCollider, ConvexHullCollider, &PhysicsSolver::TestSphereConvex>);
+            set(T::AABB, T::CONVEX_HULL, &InvokePairTest<AABBCollider, ConvexHullCollider, &PhysicsSolver::TestAABBConvex>);
+            set(T::OBB, T::CONVEX_HULL, &InvokePairTest<OBBCollider, ConvexHullCollider, &PhysicsSolver::TestOBBConvex>);
+            set(T::CAPSULE, T::CONVEX_HULL, &InvokePairTest<CapsuleCollider, ConvexHullCollider, &PhysicsSolver::TestCapsuleConvex>);
+            set(T::CYLINDER, T::CONVEX_HULL, &InvokePairTest<CylinderCollider, ConvexHullCollider, &PhysicsSolver::TestCylinderConvex>);
+            set(T::CONVEX_HULL, T::CONVEX_HULL, &InvokePairTest<ConvexHullCollider, ConvexHullCollider, &PhysicsSolver::TestConvexConvex>);
+            set(T::SPHERE, T::TRIANGLE_MESH, &InvokePairTest<SphereCollider, TriangleMeshCollider, &PhysicsSolver::TestSphereTriangleMesh>);
+            set(T::AABB, T::TRIANGLE_MESH, &InvokePairTest<AABBCollider, TriangleMeshCollider, &PhysicsSolver::TestAABBTriangleMesh>);
+            set(T::OBB, T::TRIANGLE_MESH, &InvokePairTest<OBBCollider, TriangleMeshCollider, &PhysicsSolver::TestOBBTriangleMesh>);
+            set(T::CAPSULE, T::TRIANGLE_MESH, &InvokePairTest<CapsuleCollider, TriangleMeshCollider, &PhysicsSolver::TestCapsuleTriangleMesh>);
+            set(T::CYLINDER, T::TRIANGLE_MESH, &InvokePairTest<CylinderCollider, TriangleMeshCollider, &PhysicsSolver::TestCylinderTriangleMesh>);
+            set(T::CONVEX_HULL, T::TRIANGLE_MESH, &InvokePairTest<ConvexHullCollider, TriangleMeshCollider, &PhysicsSolver::TestConvexHullTriangleMesh>);
+            set(T::SPHERE, T::HEIGHT_FIELD, &InvokePairTest<SphereCollider, HeightFieldCollider, &PhysicsSolver::TestSphereHeightField>);
+            set(T::AABB, T::HEIGHT_FIELD, &InvokePairTest<AABBCollider, HeightFieldCollider, &PhysicsSolver::TestAABBHeightField>);
+            set(T::OBB, T::HEIGHT_FIELD, &InvokePairTest<OBBCollider, HeightFieldCollider, &PhysicsSolver::TestOBBHeightField>);
+            set(T::CAPSULE, T::HEIGHT_FIELD, &InvokePairTest<CapsuleCollider, HeightFieldCollider, &PhysicsSolver::TestCapsuleHeightField>);
+            set(T::CYLINDER, T::HEIGHT_FIELD, &InvokePairTest<CylinderCollider, HeightFieldCollider, &PhysicsSolver::TestCylinderHeightField>);
+            set(T::CONVEX_HULL, T::HEIGHT_FIELD, &InvokePairTest<ConvexHullCollider, HeightFieldCollider, &PhysicsSolver::TestConvexHullHeightField>);
+            return table;
+        }();
         const auto testOrderedPair = [this](const Collider& shapeA, ColliderType typeA,
                                            const Collider& shapeB, ColliderType typeB,
                                            ContactPoint& outContact) -> bool
         {
-            switch (typeB)
-            {
-            case ColliderType::SPHERE:
-                return typeA == ColliderType::SPHERE &&
-                    TestSphereSphere(static_cast<const SphereCollider&>(shapeA),
-                                     static_cast<const SphereCollider&>(shapeB), outContact);
-            case ColliderType::AABB:
-            {
-                const auto& second = static_cast<const AABBCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereAABB(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBAABB(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
+            const int orderA = ContactShapeOrder(typeA);
+            const int orderB = ContactShapeOrder(typeB);
+            if (orderA >= CONTACT_SHAPE_COUNT || orderB >= CONTACT_SHAPE_COUNT) {
+                return false;
             }
-            case ColliderType::OBB:
-            {
-                const auto& second = static_cast<const OBBCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereOBB(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBOBB(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                case ColliderType::OBB:
-                    return TestOBBOBB(static_cast<const OBBCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
-            }
-            case ColliderType::CAPSULE:
-            {
-                const auto& second = static_cast<const CapsuleCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereCapsule(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBCapsule(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                case ColliderType::OBB:
-                    return TestOBBCapsule(static_cast<const OBBCollider&>(shapeA), second, outContact);
-                case ColliderType::CAPSULE:
-                    return TestCapsuleCapsule(static_cast<const CapsuleCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
-            }
-            case ColliderType::CYLINDER:
-            {
-                const auto& second = static_cast<const CylinderCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereCylinder(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBCylinder(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                case ColliderType::OBB:
-                    return TestOBBCylinder(static_cast<const OBBCollider&>(shapeA), second, outContact);
-                case ColliderType::CAPSULE:
-                    return TestCapsuleCylinder(static_cast<const CapsuleCollider&>(shapeA), second, outContact);
-                case ColliderType::CYLINDER:
-                    return TestCylinderCylinder(static_cast<const CylinderCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
-            }
-            case ColliderType::CONVEX_HULL:
-            {
-                const auto& second = static_cast<const ConvexHullCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereConvex(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBConvex(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                case ColliderType::OBB:
-                    return TestOBBConvex(static_cast<const OBBCollider&>(shapeA), second, outContact);
-                case ColliderType::CAPSULE:
-                    return TestCapsuleConvex(static_cast<const CapsuleCollider&>(shapeA), second, outContact);
-                case ColliderType::CYLINDER:
-                    return TestCylinderConvex(static_cast<const CylinderCollider&>(shapeA), second, outContact);
-                case ColliderType::CONVEX_HULL:
-                    return TestConvexConvex(static_cast<const ConvexHullCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
-            }
-            case ColliderType::TRIANGLE_MESH:
-            {
-                const auto& second = static_cast<const TriangleMeshCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereTriangleMesh(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBTriangleMesh(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                case ColliderType::OBB:
-                    return TestOBBTriangleMesh(static_cast<const OBBCollider&>(shapeA), second, outContact);
-                case ColliderType::CAPSULE:
-                    return TestCapsuleTriangleMesh(static_cast<const CapsuleCollider&>(shapeA), second, outContact);
-                case ColliderType::CYLINDER:
-                    return TestCylinderTriangleMesh(static_cast<const CylinderCollider&>(shapeA), second, outContact);
-                case ColliderType::CONVEX_HULL:
-                    return TestConvexHullTriangleMesh(static_cast<const ConvexHullCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
-            }
-            case ColliderType::HEIGHT_FIELD:
-            {
-                const auto& second = static_cast<const HeightFieldCollider&>(shapeB);
-                switch (typeA)
-                {
-                case ColliderType::SPHERE:
-                    return TestSphereHeightField(static_cast<const SphereCollider&>(shapeA), second, outContact);
-                case ColliderType::AABB:
-                    return TestAABBHeightField(static_cast<const AABBCollider&>(shapeA), second, outContact);
-                case ColliderType::OBB:
-                    return TestOBBHeightField(static_cast<const OBBCollider&>(shapeA), second, outContact);
-                case ColliderType::CAPSULE:
-                    return TestCapsuleHeightField(static_cast<const CapsuleCollider&>(shapeA), second, outContact);
-                case ColliderType::CYLINDER:
-                    return TestCylinderHeightField(static_cast<const CylinderCollider&>(shapeA), second, outContact);
-                case ColliderType::CONVEX_HULL:
-                    return TestConvexHullHeightField(static_cast<const ConvexHullCollider&>(shapeA), second, outContact);
-                default:
-                    return false;
-                }
-            }
-            }
-            return false;
+            const PairTestFn test = testTable[orderA][orderB];
+            return test && test(*this, shapeA, shapeB, outContact);
         };
 
         // 検出した法線を入力順へ戻し、面で接触する箱同士は位置補正を分ける複数の点を作る。

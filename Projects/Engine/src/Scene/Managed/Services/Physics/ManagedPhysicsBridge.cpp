@@ -983,7 +983,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
             && (triggers == 0 || (triggers == 1 ? !instance.isTrigger : instance.isTrigger));
     };
     std::vector<ManagedPhysicsHit> result;
-    const auto append = [&](const physics::World::RaycastHit& hit) {
+    const auto append = [&](const physics::RaycastHit& hit) {
         GameObject* owner = resolveOwner(hit.collider);
         if (!owner || !IsFinite(hit.point) || !IsFinite(hit.normal) || !std::isfinite(hit.distance) || hit.distance < 0) {
             return false;
@@ -995,7 +995,7 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
         std::vector<const physics::ColliderInstance*> worldHits;
         {
     const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
-            worldHits = world.OverlapSphere(Vector(request),radius,filter);
+            worldHits = world.Query().OverlapSphere(Vector(request),radius,filter);
         }
         std::unordered_set<GameObject*> seen;
         for (const physics::ColliderInstance* hit : worldHits) {
@@ -1005,22 +1005,22 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
             }
         }
     } else if (all) {
-        std::vector<physics::World::RaycastHit> worldHits;
+        std::vector<physics::RaycastHit> worldHits;
         {
     const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
-            worldHits = world.RaycastAll(Vector(request),direction,request.w,filter);
+            worldHits = world.Query().RaycastAll(Vector(request),direction,request.w,filter);
         }
-        for (const physics::World::RaycastHit& hit : worldHits)
+        for (const physics::RaycastHit& hit : worldHits)
             if (!append(hit)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
     } else {
-        physics::World::RaycastHit hit;
+        physics::RaycastHit hit;
         bool found = false;
         {
     const profiler::ProfileScope worldScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.World", "PhysicsQuery"});
-            found = sphere ? world.SphereCast(Vector(request),radius,direction,request.w,hit,filter)
-                : world.Raycast(Vector(request),direction,request.w,hit,filter);
+            found = sphere ? world.Query().SphereCast(Vector(request),radius,direction,request.w,hit,filter)
+                : world.Query().Raycast(Vector(request),direction,request.w,hit,filter);
         }
         if (found && !append(hit)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;

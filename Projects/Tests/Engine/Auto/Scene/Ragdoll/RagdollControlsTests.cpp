@@ -42,8 +42,8 @@ TEST_F(RagdollControlsTest, WorldCollisionDoesNotRepeatTheImpactOnALightBodyAcro
         physics::RigidBody other; other.SetMass(mass); other.SetPosition({0.195f,1,0}); other.m_useGravity=false;
         physics::SphereCollider collider(0.1f); collider.Update(other.GetPosition(),math::Quaternion::Identity());
         physics::PhysicsMaterial material; material.restitution=0;
-        physics::World world; world.BeginSceneSync(); world.SyncBody({},&other);
-        world.SyncCollider({},physics::ColliderInstance{&collider,&other,&material,math::Vector3::ZERO,false,0});
+        physics::World world; world.BeginSceneSync(); world.Registry().SyncBody({},&other);
+        world.Registry().SyncCollider({},physics::ColliderInstance{&collider,&other,&material,math::Vector3::ZERO,false,0});
         world.EndSceneSync();
         m_rig.RefreshContacts(&world); m_rig.Step(1.0f/60); m_rig.ApplyContactReactions();
         const auto velocity=m_rig.GetBody(0)->GetVelocity();
@@ -239,7 +239,7 @@ TEST_F(RagdollControlsTest, SupportMarginsAndCapturePointRespondToVelocity)
     Build();m_rig.SetGravity({0,-9.81f,0});
     physics::World world;physics::OBBCollider floor({5,0.5f,5});floor.Update({0,-0.5f,0},math::Quaternion::Identity());
     physics::PhysicsMaterial material;
-    world.BeginSceneSync();world.SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
+    world.BeginSceneSync();world.Registry().SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
     for(int i=0;i<120;++i){m_rig.RefreshContacts(&world);m_rig.Step(1.0f/120);}
     const auto balance=m_rig.Controls().Balance();
     ASSERT_TRUE(balance.valid);ASSERT_TRUE(balance.hasSupport);ASSERT_TRUE(balance.captureValid);
@@ -283,8 +283,8 @@ TEST_F(RagdollControlsTest, TranslatingAndRotatingSupportUsesRelativeCaptureVelo
     physics::PhysicsMaterial material;
     physics::World world;
     world.BeginSceneSync();
-    world.SyncBody({}, &platform);
-    world.SyncCollider({}, physics::ColliderInstance{&floor, &platform, &material, math::Vector3::ZERO, false, 0});
+    world.Registry().SyncBody({}, &platform);
+    world.Registry().SyncCollider({}, physics::ColliderInstance{&floor, &platform, &material, math::Vector3::ZERO, false, 0});
     world.EndSceneSync();
     m_rig.RefreshContacts(&world);
     m_rig.Step(1.0f / 120.0f);
@@ -332,7 +332,7 @@ TEST_F(RagdollControlsTest, BoxContactsPreserveTheSupportPolygonFromNarrowPhase)
     floor.Update({0,-0.49f,0},math::Quaternion::Identity());
     physics::PhysicsMaterial material;
     world.BeginSceneSync();
-    world.SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});
+    world.Registry().SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});
     world.EndSceneSync();
     m_rig.RefreshContacts(&world); m_rig.Step(1.0f/60);
     const auto state=m_rig.Controls().BodyState("Body0");
@@ -353,9 +353,9 @@ TEST_F(RagdollControlsTest, HeldBodyContactsReturnOnlyAfterTheLastHandReleases)
     physics::OBBCollider box({0.08f,0.08f,0.08f}),floor({5,0.5f,5});
     box.Update(other.GetPosition(),math::Quaternion::Identity());floor.Update({0,-0.48f,0},math::Quaternion::Identity());
     physics::PhysicsMaterial material;physics::World world;
-    world.BeginSceneSync();world.SyncBody({},&other);
-    world.SyncCollider({},physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});
-    world.SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
+    world.BeginSceneSync();world.Registry().SyncBody({},&other);
+    world.Registry().SyncCollider({},physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});
+    world.Registry().SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
     m_rig.RefreshContacts(&world);const int original=m_rig.GetContactCount();ASSERT_GT(original,0);
     auto& c=m_rig.Controls();physics::XPBDGripSettings settings;settings.maxReach=3;settings.breakForce=0;
     ASSERT_TRUE(c.Grab("Body0",&other,other.GetPosition(),settings));
@@ -370,9 +370,9 @@ TEST_F(RagdollControlsTest, HeldBodyContactsReturnOnlyAfterTheLastHandReleases)
     m_rig.RefreshContacts(&world);EXPECT_EQ(m_rig.GetContactCount(),held);
     for(const auto position:{math::Vector3{10,1,0},math::Vector3{0.1f,1,0}}) {
         other.SetPosition(position);box.Update(position,other.GetRotation());
-        world.BeginSceneSync();world.SyncBody({},&other);
-        world.SyncCollider({},physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});
-        world.SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
+        world.BeginSceneSync();world.Registry().SyncBody({},&other);
+        world.Registry().SyncCollider({},physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});
+        world.Registry().SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
         m_rig.RefreshContacts(&world);
     }
     EXPECT_EQ(m_rig.GetContactCount(),original);
@@ -391,8 +391,8 @@ TEST_F(RagdollControlsTest, MovingHeldColliderDoesNotAccumulateOwnerContactReact
     for(int i=0;i<600;++i) {
         other.Integrate(1.0f/60);
         box.Update(other.GetPosition(),other.GetRotation());
-        world.BeginSceneSync();bodyHandle=world.SyncBody(bodyHandle,&other);
-        colliderHandle=world.SyncCollider(colliderHandle,physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
+        world.BeginSceneSync();bodyHandle=world.Registry().SyncBody(bodyHandle,&other);
+        colliderHandle=world.Registry().SyncCollider(colliderHandle,physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
         scene::RagdollBodyTarget target;target.position={std::min(i/120.0f,1.0f)*0.2f,1,0};
         ASSERT_TRUE(c.SetTarget("Body0",target));m_rig.UpdateDriveTargets(m_bones,1.0f/60);
         m_rig.RefreshContacts(&world);m_rig.Step(1.0f/60);m_rig.ApplyContactReactions();
@@ -405,8 +405,8 @@ TEST_F(RagdollControlsTest, MovingHeldColliderDoesNotAccumulateOwnerContactReact
     for(int i=0;i<36;++i) {
         other.ApplyForce({0,-0.25f*9.81f,0});other.Integrate(1.0f/60);
         box.Update(other.GetPosition(),other.GetRotation());
-        world.BeginSceneSync();bodyHandle=world.SyncBody(bodyHandle,&other);
-        colliderHandle=world.SyncCollider(colliderHandle,physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
+        world.BeginSceneSync();bodyHandle=world.Registry().SyncBody(bodyHandle,&other);
+        colliderHandle=world.Registry().SyncCollider(colliderHandle,physics::ColliderInstance{&box,&other,&material,math::Vector3::ZERO,false,0});world.EndSceneSync();
         m_rig.RefreshContacts(&world);m_rig.Step(1.0f/60);m_rig.ApplyContactReactions();
         EXPECT_LT(other.GetVelocity().Length(),8.0f);
     }

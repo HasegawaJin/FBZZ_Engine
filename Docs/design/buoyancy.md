@@ -15,7 +15,7 @@
 | 今 Water 側にあるもの | 判定 | 理由 |
 |---|---|---|
 | `GetSurfaceHeightAt(x, z, t)` (`WaterComponent.hpp:256`) | **正しい** | 波を知っているのは水面だけ。Gerstner の逆写像も `WaveMeshFade` もここにしか無い |
-| `physics::Volume` を継承して `World::SyncVolume` へ渡す (`PhysicsSystem.cpp:519-533`) | **正しい** | 依存方向を守ったまま抽象で渡している。Physics は `WaterComponent` を知らない |
+| `physics::Volume` を継承して `SceneRegistry::SyncVolume` (`World::Registry()`) へ渡す (`PhysicsSystem.cpp:519-533`) | **正しい** | 依存方向を守ったまま抽象で渡している。Physics は `WaterComponent` を知らない |
 | `buoyancy = 15.0f [m/s²]` (`WaterComponent.hpp:53`) | **変** | 「この水がどれだけ強く押すか」は物理法則であって水面の性質ではない。水を差し替えると法則が変わることになる |
 | `WaterBuoyancyVolume` が `PhysicsSystem.cpp:96-190` の無名 namespace にいる | **変** | 法則の実装が Engine の cpp に閉じ込められ、**Physics 側に浮力が 1 行も無い**。テストも Engine を起こさないと書けない |
 | `VolumeType::Buoyancy` がもう 1 本ある (`ColliderVolume.cpp:78-81`) | **明確に間違い** | 法則が 2 つあり、片方を `if (go.GetComponent<WaterComponent>()) return;` で黙らせている (`PhysicsSystem.cpp:300-303`) |

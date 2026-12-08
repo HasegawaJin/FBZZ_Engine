@@ -207,7 +207,7 @@ TEST_F(ManagedServicesRuntimeTest, FilteredQueriesAndDeferredRemovalKeepBorrowed
     auto& body = Body(target); body.SetInertiaFromCollider(sphere.collider.get());
     sphere.collider->Update({0, 0, 5}, math::Quaternion::Identity());
     m_world.BeginSceneSync();
-    m_world.SyncCollider({}, {sphere.collider.get(), body.IsStatic() ? nullptr : &body, &sphere.material, {}, true, 2});
+    m_world.Registry().SyncCollider({}, {sphere.collider.get(), body.IsStatic() ? nullptr : &body, &sphere.material, {}, true, 2});
     m_world.EndSceneSync();
     ASSERT_TRUE(Configure("{\"target\":\"" + target.instanceId + "\",\"operation\":9,\"mask\":4,\"triggers\":2,\"value\":[0,0,0],\"point\":[0,0,1],\"scalar\":10}"));
     ASSERT_TRUE(Call()); EXPECT_EQ(Field("succeeded").integer, 1);

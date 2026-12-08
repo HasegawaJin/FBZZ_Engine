@@ -620,7 +620,7 @@ TEST_F(RagdollSystemTest, ManagedRemovalReleasesActiveContactSolverAndReaddGetsF
     Ragdoll().beginRequested = true; Ragdoll().contactWorld = true;
     physics::OBBCollider floor{{20, 1, 20}}; floor.Update({0, -1, 0}, math::Quaternion::Identity());
     const physics::PhysicsMaterial material;
-    m_world.BeginSceneSync(); m_world.SyncCollider({}, physics::ColliderInstance{&floor, nullptr, &material, math::Vector3::ZERO, false, 0}); m_world.EndSceneSync();
+    m_world.BeginSceneSync(); m_world.Registry().SyncCollider({}, physics::ColliderInstance{&floor, nullptr, &material, math::Vector3::ZERO, false, 0}); m_world.EndSceneSync();
     Tick();
     ASSERT_NE(Ragdoll().runtime.rig, nullptr);
     auto& rig = *Ragdoll().runtime.rig; ASSERT_GT(rig.GetBodyCount(), 0);
@@ -638,8 +638,8 @@ TEST_F(RagdollSystemTest, ManagedRemovalReleasesActiveContactSolverAndReaddGetsF
     Controls::FlushScriptRemovals(m_scene);
     EXPECT_EQ(Actor().GetComponent<scene::RagdollComponent>(), nullptr);
     EXPECT_EQ(m_scene.GetComponentLifetime<scene::AnimatorComponent>(m_actor), animator);
-    EXPECT_TRUE(m_world.GetConstraints().empty()); m_world.Step(1.0f / 60.0f); Tick();
-    const auto hits = m_world.RaycastAll({0, 2, 0}, {0, -1, 0}, 10);
+    EXPECT_TRUE(m_world.Registry().GetConstraints().empty()); m_world.Step(1.0f / 60.0f); Tick();
+    const auto hits = m_world.Query().RaycastAll({0, 2, 0}, {0, -1, 0}, 10);
     ASSERT_EQ(hits.size(), 1U); EXPECT_EQ(hits[0].collider, &floor);
     uint64_t replacement = 0;
     ASSERT_EQ(Controls::Component(Actor(), kind, scene::ManagedBridgeOp::COMPONENT_ADD, exists, &replacement), scene::ManagedBridgeStatus::OK);

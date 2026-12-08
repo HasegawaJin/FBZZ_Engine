@@ -132,8 +132,8 @@ void NavMeshSensorSystem::Update(SystemContext& ctx)
                             if (sensor->useLineOfSight && world) {
                                 // 目線の高さを軽く持ち上げてから Raycast する (地面との誤交差を避ける)
                                 const math::Vector3 eyePos = origin + math::Vector3::UP * 0.5f;
-                                physics::World::RaycastHit hit;
-                                if (world->Raycast(eyePos, dir, dist, hit)) {
+                                physics::RaycastHit hit;
+                                if (world->Query().Raycast(eyePos, dir, dist, hit)) {
                                     detected = (hit.distance >= dist - 0.1f);
                                 }
                             }

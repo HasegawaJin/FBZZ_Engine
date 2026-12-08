@@ -261,9 +261,9 @@ struct LegNodes {
     math::Vector3    footFkScale    = math::Vector3::ONE;
 };
 
-using GroundHit = physics::World::RaycastHit;
+using GroundHit = physics::RaycastHit;
 
-const physics::World::ColliderFilter kGroundFilter = [](const physics::ColliderInstance& instance) {
+const physics::ColliderFilter kGroundFilter = [](const physics::ColliderInstance& instance) {
     return !instance.isTrigger && (!instance.body || instance.body->IsStatic());
 };
 
@@ -414,7 +414,7 @@ bool QueryFootCorrection(physics::World& world,
         const auto supportFilter=[&](const physics::ColliderInstance& instance) {
             return !instance.isTrigger && instance.collider==leg.physicsSupportCollider;
         };
-        if (!world.Raycast(origin,-math::Vector3::UP,legLength*chain.rayDownRatio,outHit,supportFilter)) {
+        if (!world.Query().Raycast(origin,-math::Vector3::UP,legLength*chain.rayDownRatio,outHit,supportFilter)) {
             // つま先だけが縁に掛かり足首直下が面外のときは、支持面を足首の XZ へ延長する。
             outHit.normal=leg.physicsSupportNormal;
             outHit.point={rayPosition.x,leg.physicsSupportPoint.y
@@ -422,7 +422,7 @@ bool QueryFootCorrection(physics::World& world,
                     +outHit.normal.z*(rayPosition.z-leg.physicsSupportPoint.z))/outHit.normal.y,rayPosition.z};
         }
     } else {
-        hasGround = world.Raycast(origin, -math::Vector3::UP,
+        hasGround = world.Query().Raycast(origin, -math::Vector3::UP,
             legLength * chain.rayDownRatio, outHit, kGroundFilter);
     }
 

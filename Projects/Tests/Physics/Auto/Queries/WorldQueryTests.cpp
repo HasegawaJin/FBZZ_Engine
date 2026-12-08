@@ -64,7 +64,7 @@ protected:
     {
         world.BeginSceneSync();
         for (const physics::ColliderInstance& instance : colliders)
-            world.SyncCollider(physics::ColliderHandle{}, instance);
+            world.Registry().SyncCollider(physics::ColliderHandle{}, instance);
         world.EndSceneSync();
     }
 
@@ -79,8 +79,8 @@ TEST_F(WorldQueryTest, RaycastHitsASphereOnItsPath)
     Probe target({ 0.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
 
     EXPECT_NEAR(hit.distance, 9.0f, testkit::kLooseTolerance);
     EXPECT_EQ(hit.collider, target.Collider());
@@ -92,8 +92,8 @@ TEST_F(WorldQueryTest, RaycastReportsThePointAndTheOutwardNormal)
     Probe target({ 0.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
 
     EXPECT_VEC3_NEAR(hit.point, math::Vector3(0.0f, 0.0f, 9.0f), testkit::kLooseTolerance);
     EXPECT_VEC3_NEAR(hit.normal, -math::Vector3::FORWARD, testkit::kLooseTolerance);
@@ -105,8 +105,8 @@ TEST_F(WorldQueryTest, RaycastMissesWhatIsBesideThePath)
     Probe target({ 10.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    EXPECT_FALSE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
+    physics::RaycastHit hit;
+    EXPECT_FALSE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
 }
 
 /// @brief Raycast stops at the maximum distance.
@@ -115,9 +115,9 @@ TEST_F(WorldQueryTest, RaycastStopsAtTheMaximumDistance)
     Probe target({ 0.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    EXPECT_FALSE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 5.0f, hit));
-    EXPECT_TRUE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 50.0f, hit));
+    physics::RaycastHit hit;
+    EXPECT_FALSE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 5.0f, hit));
+    EXPECT_TRUE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 50.0f, hit));
 }
 
 /// @brief Raycast returns the nearest of several hits.
@@ -129,8 +129,8 @@ TEST_F(WorldQueryTest, RaycastReturnsTheNearestOfSeveralHits)
     // 登録順は関係しない
     Register({ farthest.Instance(), nearest.Instance() });
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
 
     EXPECT_EQ(hit.collider, nearest.Collider());
 }
@@ -141,8 +141,8 @@ TEST_F(WorldQueryTest, RaycastAcceptsAnUnnormalisedDirection)
     Probe target({ 0.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.Raycast(math::Vector3::ZERO, { 0.0f, 0.0f, 7.0f }, 100.0f, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().Raycast(math::Vector3::ZERO, { 0.0f, 0.0f, 7.0f }, 100.0f, hit));
 
     // 距離は正規化した向きで測る。長さを掛けたままだと maxDistance の意味が変わる。
     EXPECT_NEAR(hit.distance, 9.0f, testkit::kLooseTolerance);
@@ -155,15 +155,15 @@ TEST_F(WorldQueryTest, RaycastMissesWithADegenerateDirection)
     Probe target({ 0.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    EXPECT_FALSE(world.Raycast(math::Vector3::ZERO, math::Vector3::ZERO, 100.0f, hit));
+    physics::RaycastHit hit;
+    EXPECT_FALSE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::ZERO, 100.0f, hit));
 }
 
 /// @brief Raycast misses in an empty world.
 TEST_F(WorldQueryTest, RaycastMissesInAnEmptyWorld)
 {
-    physics::World::RaycastHit hit;
-    EXPECT_FALSE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
+    physics::RaycastHit hit;
+    EXPECT_FALSE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit));
 }
 
 /// @brief Raycast skips what the filter rejects.
@@ -174,8 +174,8 @@ TEST_F(WorldQueryTest, RaycastSkipsWhatTheFilterRejects)
     ignored.OnLayer(2);
     Register({ ignored.Instance(), wanted.Instance() });
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit,
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit,
                               [](const physics::ColliderInstance& i) { return i.layer != 2; }));
 
     EXPECT_EQ(hit.collider, wanted.Collider());
@@ -191,8 +191,8 @@ TEST_F(WorldQueryTest, RaycastAllReturnsEveryHitInDistanceOrder)
     Probe third({ 0.0f, 0.0f, 35.0f }, 1.0f);
     Register({ third.Instance(), first.Instance(), second.Instance() });
 
-    const std::vector<physics::World::RaycastHit> hits =
-        world.RaycastAll(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f);
+    const std::vector<physics::RaycastHit> hits =
+        world.Query().RaycastAll(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f);
 
     ASSERT_EQ(hits.size(), 3u);
     EXPECT_EQ(hits[0].collider, first.Collider());
@@ -206,7 +206,7 @@ TEST_F(WorldQueryTest, RaycastAllIsEmptyWhenNothingIsOnThePath)
     Probe aside({ 10.0f, 0.0f, 10.0f }, 1.0f);
     Register({ aside.Instance() });
 
-    EXPECT_TRUE(world.RaycastAll(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f).empty());
+    EXPECT_TRUE(world.Query().RaycastAll(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f).empty());
 }
 
 /// @name SphereCast
@@ -218,11 +218,11 @@ TEST_F(WorldQueryTest, SphereCastHitsWhatARayWouldMiss)
     Probe target({ 1.5f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit rayHit;
-    physics::World::RaycastHit sweepHit;
+    physics::RaycastHit rayHit;
+    physics::RaycastHit sweepHit;
 
-    EXPECT_FALSE(world.Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, rayHit));
-    EXPECT_TRUE(world.SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f,
+    EXPECT_FALSE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, rayHit));
+    EXPECT_TRUE(world.Query().SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f,
                                  sweepHit));
 }
 
@@ -232,8 +232,8 @@ TEST_F(WorldQueryTest, SphereCastStopsShortOfTheSurfaceByItsRadius)
     Probe target({ 0.0f, 0.0f, 10.0f }, 1.0f);
     Register({ target.Instance() });
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f, hit));
 
     // 半径 1 の球が半径 1 の的に触れるのは中心間 2 = 進んだ距離 8。
     EXPECT_NEAR(hit.distance, 8.0f, testkit::kLooseTolerance);
@@ -246,8 +246,8 @@ TEST_F(WorldQueryTest, SphereCastSkipsWhatTheFilterRejects)
     blocker.AsTrigger();
     Register({ blocker.Instance() });
 
-    physics::World::RaycastHit hit;
-    EXPECT_FALSE(world.SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f, hit,
+    physics::RaycastHit hit;
+    EXPECT_FALSE(world.Query().SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f, hit,
                                   [](const physics::ColliderInstance& i) { return !i.isTrigger; }));
 }
 
@@ -257,8 +257,8 @@ TEST_F(WorldQueryTest, SphereCastReportsSweptCenterNormalAndOwner)
     const physics::ColliderInstance targetInstance = target.Instance();
     Register({targetInstance});
 
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.SphereCast({2.0f, 3.0f, 2.0f}, 1.0f, {0.0f, 0.0f, 7.0f}, 100.0f, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().SphereCast({2.0f, 3.0f, 2.0f}, 1.0f, {0.0f, 0.0f, 7.0f}, 100.0f, hit));
     EXPECT_VEC3_NEAR(hit.point, math::Vector3(2.0f, 3.0f, 10.0f), testkit::kLooseTolerance);
     EXPECT_VEC3_NEAR(hit.normal, -math::Vector3::FORWARD, testkit::kLooseTolerance);
     EXPECT_EQ(hit.collider, targetInstance.collider);
@@ -275,7 +275,7 @@ TEST_F(WorldQueryTest, OverlapSphereFindsWhatTouchesTheQuery)
     Register({ inside.Instance(), outside.Instance() });
 
     const std::vector<const physics::ColliderInstance*> found =
-        world.OverlapSphere(math::Vector3::ZERO, 2.0f);
+        world.Query().OverlapSphere(math::Vector3::ZERO, 2.0f);
 
     ASSERT_EQ(found.size(), 1u);
     EXPECT_EQ(found.front()->collider, inside.Collider());
@@ -288,7 +288,7 @@ TEST_F(WorldQueryTest, OverlapSphereIncludesShapesThatOnlyReachIn)
     Probe reaching({ 4.0f, 0.0f, 0.0f }, 2.5f);
     Register({ reaching.Instance() });
 
-    EXPECT_EQ(world.OverlapSphere(math::Vector3::ZERO, 2.0f).size(), 1u);
+    EXPECT_EQ(world.Query().OverlapSphere(math::Vector3::ZERO, 2.0f).size(), 1u);
 }
 
 /// @brief Overlap sphere is empty when nothing is in range.
@@ -297,7 +297,7 @@ TEST_F(WorldQueryTest, OverlapSphereIsEmptyWhenNothingIsInRange)
     Probe outside({ 50.0f, 0.0f, 0.0f }, 1.0f);
     Register({ outside.Instance() });
 
-    EXPECT_TRUE(world.OverlapSphere(math::Vector3::ZERO, 2.0f).empty());
+    EXPECT_TRUE(world.Query().OverlapSphere(math::Vector3::ZERO, 2.0f).empty());
 }
 
 /// @brief Overlap sphere skips what the filter rejects.
@@ -307,7 +307,7 @@ TEST_F(WorldQueryTest, OverlapSphereSkipsWhatTheFilterRejects)
     zone.AsTrigger();
     Register({ zone.Instance() });
 
-    const std::vector<const physics::ColliderInstance*> found = world.OverlapSphere(
+    const std::vector<const physics::ColliderInstance*> found = world.Query().OverlapSphere(
         math::Vector3::ZERO, 2.0f,
         [](const physics::ColliderInstance& i) { return !i.isTrigger; });
 

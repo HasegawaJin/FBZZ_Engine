@@ -64,7 +64,7 @@ protected:
 TEST_F(WorldSceneSyncTest, SyncBodyRejectsANullBody)
 {
     world.BeginSceneSync();
-    const physics::BodyHandle handle = world.SyncBody({}, nullptr);
+    const physics::BodyHandle handle = world.Registry().SyncBody({}, nullptr);
     world.EndSceneSync();
 
     EXPECT_FALSE(handle.IsValid());
@@ -76,11 +76,11 @@ TEST_F(WorldSceneSyncTest, SyncBodyKeepsTheHandleAcrossFrames)
     physics::RigidBody body;
 
     world.BeginSceneSync();
-    const physics::BodyHandle first = world.SyncBody({}, &body);
+    const physics::BodyHandle first = world.Registry().SyncBody({}, &body);
     world.EndSceneSync();
 
     world.BeginSceneSync();
-    const physics::BodyHandle second = world.SyncBody(first, &body);
+    const physics::BodyHandle second = world.Registry().SyncBody(first, &body);
     world.EndSceneSync();
 
     ASSERT_TRUE(first.IsValid());
@@ -94,13 +94,13 @@ TEST_F(WorldSceneSyncTest, SyncBodyReattachesAKnownBodyWhenTheHandleIsLost)
     physics::RigidBody body;
 
     world.BeginSceneSync();
-    const physics::BodyHandle first = world.SyncBody({}, &body);
+    const physics::BodyHandle first = world.Registry().SyncBody({}, &body);
     world.EndSceneSync();
 
     // Component のコピーや初期化順でハンドルが失われることがある。同じ RigidBody* が
     // すでに World に居るなら、新しい slot を切らずに元の slot へ繋ぎ直す。
     world.BeginSceneSync();
-    const physics::BodyHandle rebound = world.SyncBody(physics::BodyHandle{ 99u, 99u }, &body);
+    const physics::BodyHandle rebound = world.Registry().SyncBody(physics::BodyHandle{ 99u, 99u }, &body);
     world.EndSceneSync();
 
     EXPECT_EQ(rebound.slot, first.slot);
@@ -113,7 +113,7 @@ TEST_F(WorldSceneSyncTest, EndSceneSyncReleasesTheSlotOfABodyThatStoppedSyncing)
     physics::RigidBody added;
 
     world.BeginSceneSync();
-    const physics::BodyHandle first = world.SyncBody({}, &removed);
+    const physics::BodyHandle first = world.Registry().SyncBody({}, &removed);
     world.EndSceneSync();
 
     // removed を流さない = シーンから消えた
@@ -121,7 +121,7 @@ TEST_F(WorldSceneSyncTest, EndSceneSyncReleasesTheSlotOfABodyThatStoppedSyncing)
     world.EndSceneSync();
 
     world.BeginSceneSync();
-    const physics::BodyHandle reused = world.SyncBody({}, &added);
+    const physics::BodyHandle reused = world.Registry().SyncBody({}, &added);
     world.EndSceneSync();
 
     // slot は再利用するが世代を上げる。上げないと、消えた側の古いハンドルが
@@ -136,7 +136,7 @@ TEST_F(WorldSceneSyncTest, EndSceneSyncReleasesTheSlotOfABodyThatStoppedSyncing)
 TEST_F(WorldSceneSyncTest, SyncColliderRejectsAnInstanceWithoutAShape)
 {
     world.BeginSceneSync();
-    const physics::ColliderHandle handle = world.SyncCollider({}, physics::ColliderInstance{});
+    const physics::ColliderHandle handle = world.Registry().SyncCollider({}, physics::ColliderInstance{});
     world.EndSceneSync();
 
     EXPECT_FALSE(handle.IsValid());
@@ -148,11 +148,11 @@ TEST_F(WorldSceneSyncTest, SyncColliderKeepsTheHandleAcrossFrames)
     physics::SphereCollider sphere(1.0f);
 
     world.BeginSceneSync();
-    const physics::ColliderHandle first = world.SyncCollider({}, Instance(sphere));
+    const physics::ColliderHandle first = world.Registry().SyncCollider({}, Instance(sphere));
     world.EndSceneSync();
 
     world.BeginSceneSync();
-    const physics::ColliderHandle second = world.SyncCollider(first, Instance(sphere));
+    const physics::ColliderHandle second = world.Registry().SyncCollider(first, Instance(sphere));
     world.EndSceneSync();
 
     ASSERT_TRUE(first.IsValid());
@@ -166,13 +166,13 @@ TEST_F(WorldSceneSyncTest, SyncColliderReattachesAKnownShapeWhenTheHandleIsLost)
     physics::SphereCollider sphere(1.0f);
 
     world.BeginSceneSync();
-    const physics::ColliderHandle first = world.SyncCollider({}, Instance(sphere));
+    const physics::ColliderHandle first = world.Registry().SyncCollider({}, Instance(sphere));
     world.EndSceneSync();
 
     // 繋ぎ直さないと、毎フレーム新しい slot が積まれて同じ形状が二重に衝突判定へ載る。
     world.BeginSceneSync();
     const physics::ColliderHandle rebound =
-        world.SyncCollider(physics::ColliderHandle{ 99u, 99u }, Instance(sphere));
+        world.Registry().SyncCollider(physics::ColliderHandle{ 99u, 99u }, Instance(sphere));
     world.EndSceneSync();
 
     EXPECT_EQ(rebound.slot, first.slot);
@@ -185,14 +185,14 @@ TEST_F(WorldSceneSyncTest, EndSceneSyncReleasesTheSlotOfAColliderThatStoppedSync
     physics::SphereCollider added(1.0f);
 
     world.BeginSceneSync();
-    const physics::ColliderHandle first = world.SyncCollider({}, Instance(removed));
+    const physics::ColliderHandle first = world.Registry().SyncCollider({}, Instance(removed));
     world.EndSceneSync();
 
     world.BeginSceneSync();
     world.EndSceneSync();
 
     world.BeginSceneSync();
-    const physics::ColliderHandle reused = world.SyncCollider({}, Instance(added));
+    const physics::ColliderHandle reused = world.Registry().SyncCollider({}, Instance(added));
     world.EndSceneSync();
 
     EXPECT_EQ(reused.slot, first.slot);
@@ -210,8 +210,8 @@ TEST_F(WorldSceneSyncTest, SyncColliderPushesTheShapeInertiaIntoItsBody)
     largeBody.SetMass(1.0f);
 
     world.BeginSceneSync();
-    world.SyncCollider({}, Instance(small, &smallBody));
-    world.SyncCollider({}, Instance(large, &largeBody));
+    world.Registry().SyncCollider({}, Instance(small, &smallBody));
+    world.Registry().SyncCollider({}, Instance(large, &largeBody));
     world.EndSceneSync();
 
     smallBody.ApplyAngularImpulse(math::Vector3::UP);
@@ -233,8 +233,8 @@ TEST_F(WorldSceneSyncTest, MovingSyncedStaticTriggerEmitsExitWithoutAnActiveBody
     triggerInstance.isTrigger = true;
 
     world.BeginSceneSync();
-    const physics::ColliderHandle triggerHandle = world.SyncCollider({}, triggerInstance);
-    const physics::ColliderHandle otherHandle = world.SyncCollider({}, Instance(other));
+    const physics::ColliderHandle triggerHandle = world.Registry().SyncCollider({}, triggerInstance);
+    const physics::ColliderHandle otherHandle = world.Registry().SyncCollider({}, Instance(other));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     ASSERT_EQ(world.GetEnterEvents().size(), 1u);
@@ -242,8 +242,8 @@ TEST_F(WorldSceneSyncTest, MovingSyncedStaticTriggerEmitsExitWithoutAnActiveBody
     EXPECT_TRUE(world.GetExitEvents().empty());
 
     world.BeginSceneSync();
-    world.SyncCollider(triggerHandle, triggerInstance);
-    world.SyncCollider(otherHandle, Instance(other));
+    world.Registry().SyncCollider(triggerHandle, triggerInstance);
+    world.Registry().SyncCollider(otherHandle, Instance(other));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     EXPECT_TRUE(world.GetEnterEvents().empty());
@@ -256,8 +256,8 @@ TEST_F(WorldSceneSyncTest, MovingSyncedStaticTriggerEmitsExitWithoutAnActiveBody
         const physics::ColliderHandle syncedOther = route == 0 ? otherHandle : physics::ColliderHandle{ 99u, 99u };
         other.Update(math::Vector3{ 5.0f, 0.0f, 0.0f }, math::Quaternion::Identity());
         world.BeginSceneSync();
-        world.SyncCollider(syncedTrigger, triggerInstance);
-        world.SyncCollider(syncedOther, Instance(other));
+        world.Registry().SyncCollider(syncedTrigger, triggerInstance);
+        world.Registry().SyncCollider(syncedOther, Instance(other));
         world.EndSceneSync();
         world.Step(1.0f / 60.0f);
         EXPECT_TRUE(world.GetEnterEvents().empty());
@@ -268,8 +268,8 @@ TEST_F(WorldSceneSyncTest, MovingSyncedStaticTriggerEmitsExitWithoutAnActiveBody
                     (world.GetExitEvents()[0].colliderA == &other && world.GetExitEvents()[0].colliderB == &trigger));
 
         world.BeginSceneSync();
-        world.SyncCollider(syncedTrigger, triggerInstance);
-        world.SyncCollider(syncedOther, Instance(other));
+        world.Registry().SyncCollider(syncedTrigger, triggerInstance);
+        world.Registry().SyncCollider(syncedOther, Instance(other));
         world.EndSceneSync();
         world.Step(1.0f / 60.0f);
         EXPECT_TRUE(world.GetExitEvents().empty());
@@ -277,8 +277,8 @@ TEST_F(WorldSceneSyncTest, MovingSyncedStaticTriggerEmitsExitWithoutAnActiveBody
         if (route == 0) {
             other.Update(math::Vector3{ 1.5f, 0.0f, 0.0f }, math::Quaternion::Identity());
             world.BeginSceneSync();
-            world.SyncCollider(triggerHandle, triggerInstance);
-            world.SyncCollider(otherHandle, Instance(other));
+            world.Registry().SyncCollider(triggerHandle, triggerInstance);
+            world.Registry().SyncCollider(otherHandle, Instance(other));
             world.EndSceneSync();
             world.Step(1.0f / 60.0f);
             ASSERT_EQ(world.GetEnterEvents().size(), 1u);
@@ -292,7 +292,7 @@ TEST_F(WorldSceneSyncTest, MovingSyncedStaticTriggerEmitsExitWithoutAnActiveBody
 TEST_F(WorldSceneSyncTest, SyncVolumeRejectsANullVolume)
 {
     world.BeginSceneSync();
-    const physics::VolumeHandle handle = world.SyncVolume({}, nullptr);
+    const physics::VolumeHandle handle = world.Registry().SyncVolume({}, nullptr);
     world.EndSceneSync();
 
     EXPECT_FALSE(handle.IsValid());
@@ -304,7 +304,7 @@ TEST_F(WorldSceneSyncTest, EndSceneSyncDestroysVolumesThatStoppedSyncing)
     int alive = 0;
 
     world.BeginSceneSync();
-    world.SyncVolume({}, std::make_unique<TrackingVolume>(alive));
+    world.Registry().SyncVolume({}, std::make_unique<TrackingVolume>(alive));
     world.EndSceneSync();
     ASSERT_EQ(alive, 1);
 
@@ -322,12 +322,12 @@ TEST_F(WorldSceneSyncTest, SyncVolumeReplacesTheInstanceInThatSlotWithoutLeaking
     int alive = 0;
 
     world.BeginSceneSync();
-    const physics::VolumeHandle first = world.SyncVolume({}, std::make_unique<TrackingVolume>(alive));
+    const physics::VolumeHandle first = world.Registry().SyncVolume({}, std::make_unique<TrackingVolume>(alive));
     world.EndSceneSync();
 
     world.BeginSceneSync();
     const physics::VolumeHandle second =
-        world.SyncVolume(first, std::make_unique<TrackingVolume>(alive));
+        world.Registry().SyncVolume(first, std::make_unique<TrackingVolume>(alive));
     world.EndSceneSync();
 
     EXPECT_EQ(second.slot, first.slot);
@@ -344,11 +344,11 @@ TEST_F(WorldSceneSyncTest, AddConstraintTakesOwnershipOfTheConstraint)
     physics::RigidBody a;
     physics::RigidBody b;
 
-    world.AddConstraint(std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
+    world.Registry().AddConstraint(std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
 
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
-    ASSERT_NE(world.GetConstraints()[0], nullptr);
-    EXPECT_EQ(world.GetConstraints()[0]->GetType(), physics::ConstraintType::DISTANCE);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
+    ASSERT_NE(world.Registry().GetConstraints()[0], nullptr);
+    EXPECT_EQ(world.Registry().GetConstraints()[0]->GetType(), physics::ConstraintType::DISTANCE);
 }
 
 /// @brief Add constraint survives a scene sync.
@@ -358,12 +358,12 @@ TEST_F(WorldSceneSyncTest, AddConstraintSurvivesASceneSync)
     // Physics 単体で組んだ拘束 (Tests / ベンチ) が最初のフレームで全部消える。
     physics::RigidBody a;
     physics::RigidBody b;
-    world.AddConstraint(std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
+    world.Registry().AddConstraint(std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
 
     world.BeginSceneSync();
     world.EndSceneSync();
 
-    EXPECT_EQ(world.GetConstraints().size(), 1u);
+    EXPECT_EQ(world.Registry().GetConstraints().size(), 1u);
 }
 
 /// @brief Sync constraint reuses the same slot every frame.
@@ -374,19 +374,19 @@ TEST_F(WorldSceneSyncTest, SyncConstraintReusesTheSameSlotEveryFrame)
 
     world.BeginSceneSync();
     const physics::ConstraintHandle first =
-        world.SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
+        world.Registry().SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
     world.EndSceneSync();
     ASSERT_TRUE(first.IsValid());
 
     // 2 フレーム目は «そのまま生かす» 申告だけ。作り直さないので基準姿勢を抱える
     // Fixed / Hinge が効き続ける。
-    physics::Constraint* live = world.FindConstraint(first);
+    physics::Constraint* live = world.Registry().FindConstraint(first);
     world.BeginSceneSync();
-    EXPECT_TRUE(world.KeepConstraint(first));
+    EXPECT_TRUE(world.Registry().KeepConstraint(first));
     world.EndSceneSync();
 
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
-    EXPECT_EQ(world.FindConstraint(first), live);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
+    EXPECT_EQ(world.Registry().FindConstraint(first), live);
 }
 
 /// @brief An unclaimed synced constraint is dropped.
@@ -397,18 +397,18 @@ TEST_F(WorldSceneSyncTest, AnUnclaimedSyncedConstraintIsDropped)
 
     world.BeginSceneSync();
     const physics::ConstraintHandle handle =
-        world.SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
+        world.Registry().SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
     world.EndSceneSync();
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
 
     // 申告しないフレームを 1 回挟むだけで解放される。Scene 側に «外す» 経路は要らない。
     world.BeginSceneSync();
     world.EndSceneSync();
 
-    EXPECT_TRUE(world.GetConstraints().empty());
-    EXPECT_EQ(world.FindConstraint(handle), nullptr);
+    EXPECT_TRUE(world.Registry().GetConstraints().empty());
+    EXPECT_EQ(world.Registry().FindConstraint(handle), nullptr);
     // 世代が進むので、古いハンドルで生かし直すことはできない。
-    EXPECT_FALSE(world.KeepConstraint(handle));
+    EXPECT_FALSE(world.Registry().KeepConstraint(handle));
 }
 
 /// @brief Remove constraint frees the slot for reuse.
@@ -419,16 +419,16 @@ TEST_F(WorldSceneSyncTest, RemoveConstraintFreesTheSlotForReuse)
 
     world.BeginSceneSync();
     const physics::ConstraintHandle first =
-        world.SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
-    world.RemoveConstraint(first);
+        world.Registry().SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
+    world.Registry().RemoveConstraint(first);
     const physics::ConstraintHandle second =
-        world.SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 2.0f));
+        world.Registry().SyncConstraint({}, std::make_unique<physics::DistanceConstraint>(&a, &b, 2.0f));
     world.EndSceneSync();
 
     EXPECT_EQ(second.slot, first.slot);
     EXPECT_NE(second.generation, first.generation);
     // 空いた枠を使い回す。フレームごとに増えるなら pool が肥大化している。
-    EXPECT_EQ(world.GetConstraints().size(), 1u);
+    EXPECT_EQ(world.Registry().GetConstraints().size(), 1u);
 }
 
 /// @brief Broad phase debug disabled does not read additional shape bounds or publish.
@@ -446,8 +446,8 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugDisabledDoesNotReadAdditionalShapeBoun
     auto b = Instance(second);
     a.isTrigger = b.isTrigger = true;
     world.BeginSceneSync();
-    const auto firstHandle = world.SyncCollider({}, a);
-    const auto secondHandle = world.SyncCollider({}, b);
+    const auto firstHandle = world.Registry().SyncCollider({}, a);
+    const auto secondHandle = world.Registry().SyncCollider({}, b);
     world.EndSceneSync();
     first.reads = second.reads = 0;
     world.Step(1.0f / 60.0f);
@@ -458,8 +458,8 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugDisabledDoesNotReadAdditionalShapeBoun
     request.enabled = request.bounds = request.candidatePairs = true;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    world.SyncCollider(firstHandle, a);
-    world.SyncCollider(secondHandle, b);
+    world.Registry().SyncCollider(firstHandle, a);
+    world.Registry().SyncCollider(secondHandle, b);
     world.EndSceneSync();
     first.reads = second.reads = 0;
     world.Step(1.0f / 60.0f);
@@ -491,7 +491,7 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugReportsActualGroupedHierarchyAndCapsAl
     for (auto& shape : shapes) {
         auto instance = Instance(shape);
         instance.isTrigger = true;
-        world.SyncCollider({}, instance);
+        world.Registry().SyncCollider({}, instance);
     }
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
@@ -533,7 +533,7 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugSelectionUsesActualAncestorsAndHonorsD
     for (auto& shape : shapes) {
         auto instance = Instance(shape);
         instance.isTrigger = true;
-        request.selected = world.SyncCollider({}, instance);
+        request.selected = world.Registry().SyncCollider({}, instance);
     }
     world.EndSceneSync();
     request.selectedWorldEpoch = world.GetBroadPhaseDebugWorldEpoch();
@@ -569,8 +569,8 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugInvalidBoundsDescribeBruteForceWithout
     request.enabled = request.bounds = request.candidatePairs = true;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    world.SyncCollider({}, trigger);
-    world.SyncCollider({}, Instance(valid));
+    world.Registry().SyncCollider({}, trigger);
+    world.Registry().SyncCollider({}, Instance(valid));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     const auto snapshot = world.GetBroadPhaseDebugSnapshot();
@@ -599,8 +599,8 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugZeroBudgetsKeepMetadataAndClearOnScene
     auto trigger = Instance(first);
     trigger.isTrigger = true;
     world.BeginSceneSync();
-    world.SyncCollider({}, trigger);
-    world.SyncCollider({}, Instance(second));
+    world.Registry().SyncCollider({}, trigger);
+    world.Registry().SyncCollider({}, Instance(second));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     const auto snapshot = world.GetBroadPhaseDebugSnapshot();
@@ -628,7 +628,7 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugRejectsReusedGenerationAndRetainsOnlyV
     request.enabled = request.bounds = true;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    const auto oldHandle = world.SyncCollider({}, Instance(*removed));
+    const auto oldHandle = world.Registry().SyncCollider({}, Instance(*removed));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     const auto retained = world.GetBroadPhaseDebugSnapshot();
@@ -644,7 +644,7 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugRejectsReusedGenerationAndRetainsOnlyV
     request.selectedWorldEpoch = retained->worldEpoch;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    const auto replacementHandle = world.SyncCollider({}, Instance(replacement));
+    const auto replacementHandle = world.Registry().SyncCollider({}, Instance(replacement));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     EXPECT_EQ(replacementHandle.slot, oldHandle.slot);
@@ -666,7 +666,7 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugWorldResetRejectsTheSameSlotAndGenerat
     request.enabled = request.bounds = true;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    const auto oldHandle = world.SyncCollider({}, Instance(sphere));
+    const auto oldHandle = world.Registry().SyncCollider({}, Instance(sphere));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     const auto retained = world.GetBroadPhaseDebugSnapshot();
@@ -679,7 +679,7 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugWorldResetRejectsTheSameSlotAndGenerat
     request.selectedWorldEpoch = retained->worldEpoch;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    const auto newHandle = world.SyncCollider({}, Instance(sphere));
+    const auto newHandle = world.Registry().SyncCollider({}, Instance(sphere));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     EXPECT_EQ(newHandle.slot, oldHandle.slot);
@@ -703,8 +703,8 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugSkippedPassDoesNotPublishStaleCandidat
     request.enabled = request.candidatePairs = true;
     world.SetBroadPhaseDebugRequest(request);
     world.BeginSceneSync();
-    world.SyncCollider({}, trigger);
-    world.SyncCollider({}, Instance(second));
+    world.Registry().SyncCollider({}, trigger);
+    world.Registry().SyncCollider({}, Instance(second));
     world.EndSceneSync();
     world.Step(1.0f / 60.0f);
     const auto observed = world.GetBroadPhaseDebugSnapshot();

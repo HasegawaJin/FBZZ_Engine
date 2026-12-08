@@ -75,7 +75,7 @@ protected:
     void Sync(scene::ColliderComponent& component, const math::Vector3& position)
     {
         component.collider->Update(position, math::Quaternion::Identity());
-        m_world.SyncCollider({}, {component.collider.get(), nullptr, &component.material, math::Vector3::ZERO, false, 0});
+        m_world.Registry().SyncCollider({}, {component.collider.get(), nullptr, &component.material, math::Vector3::ZERO, false, 0});
     }
 };
 
@@ -105,18 +105,18 @@ std::vector<QueryHit> ExhaustiveOwnerQuery(scene::Scene& queryScene, const physi
             && (triggers==0 || (triggers==1 ? !instance.isTrigger : instance.isTrigger));
     };
     std::vector<QueryHit> result;
-    const auto append=[&](const physics::World::RaycastHit& hit) { result.push_back({owners.at(hit.collider),hit.point,hit.normal,hit.distance}); };
+    const auto append=[&](const physics::RaycastHit& hit) { result.push_back({owners.at(hit.collider),hit.point,hit.normal,hit.distance}); };
     if (kind==OwnerQueryKind::OVERLAP) {
         std::unordered_set<scene::GameObject*> seen;
-        for (const auto* hit:world.OverlapSphere({0,0,8},20,filter)) {
+        for (const auto* hit:world.Query().OverlapSphere({0,0,8},20,filter)) {
             auto* owner=owners.at(hit->collider); if (seen.insert(owner).second) result.push_back({owner});
         }
     } else if (kind==OwnerQueryKind::ALL) {
-        for (const auto& hit:world.RaycastAll({},math::Vector3::FORWARD,100,filter)) append(hit);
+        for (const auto& hit:world.Query().RaycastAll({},math::Vector3::FORWARD,100,filter)) append(hit);
     } else {
-        physics::World::RaycastHit hit;
-        const bool found=kind==OwnerQueryKind::SPHERE ? world.SphereCast({},.25f,math::Vector3::FORWARD,100,hit,filter)
-            : world.Raycast({},math::Vector3::FORWARD,100,hit,filter);
+        physics::RaycastHit hit;
+        const bool found=kind==OwnerQueryKind::SPHERE ? world.Query().SphereCast({},.25f,math::Vector3::FORWARD,100,hit,filter)
+            : world.Query().Raycast({},math::Vector3::FORWARD,100,hit,filter);
         if (found) append(hit);
     }
     return result;
@@ -381,7 +381,7 @@ TEST_F(ManagedPhysicsBridgeTest, QueriesKeepShapeHitsButDeduplicateOverlapAndFil
     physics::SphereCollider foreign(1); foreign.Update({0, 0, 1}, math::Quaternion::Identity());
     m_world.BeginSceneSync(); Sync(sphere, {0, 0, 5}); Sync(box, {0, 0, 5});
     Sync(inactiveShape, {0, 0, 2}); Sync(disabledShape, {0, 0, 3});
-    m_world.SyncCollider({}, {&foreign, nullptr, nullptr, math::Vector3::ZERO, false, 0}); m_world.EndSceneSync();
+    m_world.Registry().SyncCollider({}, {&foreign, nullptr, nullptr, math::Vector3::ZERO, false, 0}); m_world.EndSceneSync();
     std::vector<scene::managed_detail::ManagedPhysicsHit> hits;
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST_ALL, {}, math::Vector3::FORWARD, 100, 0, hits), scene::ManagedBridgeStatus::OK);
     ASSERT_EQ(hits.size(), 2u); EXPECT_EQ(hits[0].object, &object); EXPECT_EQ(hits[1].object, &object);
@@ -445,8 +445,8 @@ TEST_F(ManagedPhysicsBridgeTest, CandidateOwnersMatchOldFiltersClosestAllSphereA
     physics::SphereCollider foreign(.2f);foreign.Update({0,0,1},math::Quaternion::Identity());
     m_world.BeginSceneSync();Sync(sphere,{0,0,5});Sync(box,{0,0,6});Sync(disabledShape,{0,0,2});Sync(inactiveShape,{0,0,3});
     trigger.collider->Update({0,0,9},math::Quaternion::Identity());
-    m_world.SyncCollider({}, {trigger.collider.get(),nullptr,&trigger.material,{},true,7});
-    m_world.SyncCollider({}, {&foreign,nullptr,nullptr,{},false,0});m_world.EndSceneSync();
+    m_world.Registry().SyncCollider({}, {trigger.collider.get(),nullptr,&trigger.material,{},true,7});
+    m_world.Registry().SyncCollider({}, {&foreign,nullptr,nullptr,{},false,0});m_world.EndSceneSync();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel,&near);
     near.layer=7;trigger.enabled=false;inactive.SetActive(true);
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
@@ -652,7 +652,7 @@ TEST_F(PhysicsSpatialDebugBridgeTest, SceneGenerationChangeRejectsOldPublication
 /// @brief Indexed queries survive component removal shape replacement and scene clear.
 TEST_F(ManagedPhysicsBridgeTest, IndexedQueriesSurviveComponentRemovalShapeReplacementAndSceneClear)
 {
-    EXPECT_TRUE(m_world.OverlapSphere({}, 1).empty());
+    EXPECT_TRUE(m_world.Query().OverlapSphere({}, 1).empty());
     auto& target = m_scene.CreateGameObject("Target");
     target.AddComponent<scene::SphereColliderComponent>();
     for (int index = 0; index < 31; ++index)

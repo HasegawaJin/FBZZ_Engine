@@ -84,10 +84,10 @@ protected:
     void Ground(float y, bool addUpperStep = false) {
         m_floor.Update({0,y-0.5f,0},math::Quaternion::Identity());
         m_world.BeginSceneSync();
-        m_world.SyncCollider({},physics::ColliderInstance{&m_floor,nullptr,&m_material,math::Vector3::ZERO,false,0});
+        m_world.Registry().SyncCollider({},physics::ColliderInstance{&m_floor,nullptr,&m_material,math::Vector3::ZERO,false,0});
         if (addUpperStep) {
             m_upperStep.Update({0.1f, -0.5f, 0}, math::Quaternion::Identity());
-            m_world.SyncCollider({}, physics::ColliderInstance{
+            m_world.Registry().SyncCollider({}, physics::ColliderInstance{
                 &m_upperStep, nullptr, &m_material, math::Vector3::ZERO, false, 0});
         }
         m_world.EndSceneSync();
@@ -268,7 +268,7 @@ TEST_F(FootIKTest, GroundLossFadesSoleRotationWithoutSnappingToFk)
     const auto normal = slopeRotation * math::Vector3::UP;
     m_floor.Update(normal * -0.5f, slopeRotation);
     m_world.BeginSceneSync();
-    m_world.SyncCollider({}, physics::ColliderInstance{&m_floor, nullptr, &m_material, math::Vector3::ZERO, false, 0});
+    m_world.Registry().SyncCollider({}, physics::ColliderInstance{&m_floor, nullptr, &m_material, math::Vector3::ZERO, false, 0});
     m_world.EndSceneSync();
     Chain().useRagdollFootShape = false;
     Chain().footNormalAxis = math::Vector3::UP;
@@ -337,7 +337,7 @@ TEST_F(FootIKTest, UnevenGroundDoesNotMisclassifyTheLowerGroundFootAsSwinging)
     const auto normal=rotation*math::Vector3::UP;
     m_floor.Update(normal*-0.5f,rotation);
     m_world.BeginSceneSync();
-    m_world.SyncCollider({},physics::ColliderInstance{&m_floor,nullptr,&m_material,math::Vector3::ZERO,false,0});
+    m_world.Registry().SyncCollider({},physics::ColliderInstance{&m_floor,nullptr,&m_material,math::Vector3::ZERO,false,0});
     m_world.EndSceneSync();
     Step();
     EXPECT_TRUE(Solver().runtimeLeftFootGrounded);

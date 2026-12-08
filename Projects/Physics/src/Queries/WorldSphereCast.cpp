@@ -13,24 +13,24 @@ using world_query_detail::NearestCastHit;
 using world_query_detail::RaycastExpandedCollider;
 using world_query_detail::SweptQueryBounds;
 
-bool World::SphereCast(const math::Vector3& origin, float radius, const math::Vector3& direction,
+bool WorldQuery::SphereCast(const math::Vector3& origin, float radius, const math::Vector3& direction,
     float maxDistance, RaycastHit& outHit, ColliderFilter filter) const
 {
     return SphereCastImpl(origin, radius, direction, maxDistance, outHit, filter, nullptr);
 }
 
-World::SphereCastBatch World::PrepareSphereCasts() const
+SphereCastBatch WorldQuery::PrepareSphereCasts() const
 {
-    return SphereCastBatch(*this, QueryIndexMatchesColliders());
+    return SphereCastBatch(*this, m_index.MatchesColliders(m_colliders, m_lifetimes));
 }
 
-bool World::SphereCastBatch::Cast(const math::Vector3& origin, float radius, const math::Vector3& direction,
+bool SphereCastBatch::Cast(const math::Vector3& origin, float radius, const math::Vector3& direction,
     float maxDistance, RaycastHit& outHit, const ColliderFilter& filter) const
 {
-    return m_world.SphereCastImpl(origin, radius, direction, maxDistance, outHit, filter, &m_useIndex);
+    return m_query.SphereCastImpl(origin, radius, direction, maxDistance, outHit, filter, &m_useIndex);
 }
 
-bool World::SphereCastImpl(const math::Vector3& origin, float radius, const math::Vector3& direction,
+bool WorldQuery::SphereCastImpl(const math::Vector3& origin, float radius, const math::Vector3& direction,
     float maxDistance, RaycastHit& outHit, const ColliderFilter& filter, const bool* preparedIndex) const
 {
     const auto path = MakeCastPath(origin, direction, maxDistance);
@@ -40,7 +40,7 @@ bool World::SphereCastImpl(const math::Vector3& origin, float radius, const math
 
     NearestCastHit nearestHit;
     const AABB queryBounds = SweptQueryBounds(path->origin, path->unitDirection, path->maxDistance, radius);
-    ForEachQueryCandidate(queryBounds, [&](size_t colliderIndex, const ColliderInstance& candidate) {
+    m_index.ForEachCandidate(queryBounds, m_colliders, m_lifetimes, [&](size_t colliderIndex, const ColliderInstance& candidate) {
         if (!candidate.collider || (filter && !filter(candidate))) {
             return;
         }

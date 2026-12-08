@@ -261,16 +261,16 @@ TEST_F(ManagedAiPoseTransferTest, StaticPoseDrivenBodyKeepsAiAuthorityAndConfirm
     system.Update(context);
     EXPECT_VEC3_NEAR(body.rigidBody->GetPosition(), (math::Vector3{3, 4, 5}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(object.transform.worldPosition, (math::Vector3{3, 4, 5}), testkit::kTolerance);
-    physics::World::RaycastHit hit;
-    ASSERT_TRUE(world.Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
+    physics::RaycastHit hit;
+    ASSERT_TRUE(world.Query().Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
     EXPECT_NEAR(hit.distance, 2.5f, 1.0e-4f);
     Begin(); Add(&object, {6, 7, 8}); Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     // Late AI publication does not mutate the already confirmed Physics query state.
-    ASSERT_TRUE(world.Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
+    ASSERT_TRUE(world.Query().Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
     system.Update(context);
-    EXPECT_FALSE(world.Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
-    ASSERT_TRUE(world.Raycast({6, 7, 11}, {0, 0, -1}, 10, hit));
+    EXPECT_FALSE(world.Query().Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
+    ASSERT_TRUE(world.Query().Raycast({6, 7, 11}, {0, 0, -1}, 10, hit));
     EXPECT_NEAR(hit.distance, 2.5f, 1.0e-4f);
     EXPECT_VEC3_NEAR(object.transform.worldPosition, (math::Vector3{6, 7, 8}), testkit::kTolerance);
 }

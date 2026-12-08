@@ -81,7 +81,7 @@ protected:
                 if (!rb || !rb->enabled || !rb->rigidBody) {
                     continue;
                 }
-                rb->bodyHandle = world.SyncBody(rb->bodyHandle, rb->rigidBody.get());
+                rb->bodyHandle = world.Registry().SyncBody(rb->bodyHandle, rb->rigidBody.get());
             }
             scene::SyncJointComponents(scene, world);
             world.EndSceneSync();
@@ -248,8 +248,8 @@ TEST_F(JointComponentTest, RegistersOneConstraintInTheWorld)
 
     StepPhysics(scene, world);
 
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
-    EXPECT_EQ(world.GetConstraints()[0]->GetType(), physics::ConstraintType::ROPE);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
+    EXPECT_EQ(world.Registry().GetConstraints()[0]->GetType(), physics::ConstraintType::ROPE);
     const auto* live = hanging.GetComponent<scene::JointComponent>();
     ASSERT_NE(live, nullptr);
     EXPECT_TRUE(live->connected);
@@ -272,7 +272,7 @@ TEST_F(JointComponentTest, DoesNotGrowTheConstraintCountAcrossFrames)
 
     StepPhysics(scene, world, 30);
 
-    EXPECT_EQ(world.GetConstraints().size(), 1u);
+    EXPECT_EQ(world.Registry().GetConstraints().size(), 1u);
 }
 
 /// @brief Releases the constraint when the joint is disabled.
@@ -289,12 +289,12 @@ TEST_F(JointComponentTest, ReleasesTheConstraintWhenTheJointIsDisabled)
     hanging.AddComponent<scene::JointComponent>(joint);
 
     StepPhysics(scene, world);
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
 
     hanging.GetComponent<scene::JointComponent>()->enabled = false;
     StepPhysics(scene, world);
 
-    EXPECT_TRUE(world.GetConstraints().empty());
+    EXPECT_TRUE(world.Registry().GetConstraints().empty());
     EXPECT_FALSE(hanging.GetComponent<scene::JointComponent>()->connected);
 }
 
@@ -313,7 +313,7 @@ TEST_F(JointComponentTest, DoesNotConnectWhenThePartnerHasNoRigidBody)
 
     StepPhysics(scene, world);
 
-    EXPECT_TRUE(world.GetConstraints().empty());
+    EXPECT_TRUE(world.Registry().GetConstraints().empty());
     EXPECT_FALSE(hanging.GetComponent<scene::JointComponent>()->connected);
 }
 
@@ -436,7 +436,7 @@ TEST_F(JointComponentTest, ChainRecipeSurvivesSaveAndPendingBodyRemovalReleasesI
     recipe.autoDistance = false; recipe.distance = 1.25f; recipe.solverIterations = 9;
     head.AddComponent<scene::JointComponent>(recipe);
     StepPhysics(scene, world);
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
     ASSERT_TRUE(head.GetComponent<scene::JointComponent>()->connected);
 
     const std::string saved = scene::SceneSerializer::SaveToText(scene);
@@ -455,11 +455,11 @@ TEST_F(JointComponentTest, ChainRecipeSurvivesSaveAndPendingBodyRemovalReleasesI
         scene::ManagedBridgeStatus::OK);
     EXPECT_TRUE(exists);
     StepPhysics(scene, world);
-    EXPECT_TRUE(world.GetConstraints().empty());
+    EXPECT_TRUE(world.Registry().GetConstraints().empty());
     EXPECT_FALSE(head.GetComponent<scene::JointComponent>()->connected);
     scene::managed_detail::ManagedObjectControls::FlushScriptRemovals(scene);
     StepPhysics(scene, world);
-    EXPECT_TRUE(world.GetConstraints().empty());
+    EXPECT_TRUE(world.Registry().GetConstraints().empty());
 }
 
 /// @brief Finds the partner through the parent when none is named.
@@ -481,10 +481,10 @@ TEST_F(JointComponentTest, FindsThePartnerThroughTheParentWhenNoneIsNamed)
 
     StepPhysics(scene, world);
 
-    ASSERT_EQ(world.GetConstraints().size(), 1u);
+    ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
     // 並びは [自分, 相手]。Hinge の anchor / connectedAnchor がこの順に対応する。
-    EXPECT_EQ(world.GetConstraints()[0]->GetBodyA(), BodyOf(hanging));
-    EXPECT_EQ(world.GetConstraints()[0]->GetBodyB(), BodyOf(anchor));
+    EXPECT_EQ(world.Registry().GetConstraints()[0]->GetBodyA(), BodyOf(hanging));
+    EXPECT_EQ(world.Registry().GetConstraints()[0]->GetBodyB(), BodyOf(anchor));
 }
 
 } // namespace fbzz::tests

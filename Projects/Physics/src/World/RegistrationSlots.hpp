@@ -1,5 +1,5 @@
-/// @file    WorldRegistrationSlots.hpp
-/// @brief   World の世代付き登録スロットに共通する操作。
+/// @file    RegistrationSlots.hpp
+/// @brief   登録簿の世代付き登録スロットに共通する操作。
 /// @author  Hasegawa Jin
 /// @date    2026-11-21
 #pragma once
@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace fbzz::physics::world_registration_detail {
+namespace fbzz::physics::registration_detail {
 
 /// @note 0 は未登録の世代値なので、最大値の次は 1 に戻す。
 [[nodiscard]] inline uint32_t NextRegistrationGeneration(uint32_t generation)
@@ -48,4 +48,4 @@ template<typename Handle>
     return {static_cast<uint32_t>(slotIndex + 1u), generation};
 }
 
-} /// @note namespace fbzz::physics::world_registration_detail
+} /// @note namespace fbzz::physics::registration_detail

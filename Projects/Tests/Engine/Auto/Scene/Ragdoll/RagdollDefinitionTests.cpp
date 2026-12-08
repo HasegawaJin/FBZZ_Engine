@@ -127,7 +127,7 @@ TEST_F(RagdollDefinitionTest, BoxRestsOnTerrainWithMultipleSupportsWithoutRestLo
         physics::PhysicsMaterial material; material.staticFriction=0.8f; material.dynamicFriction=0.6f; material.restitution=0;
         physics::World world;
         world.BeginSceneSync();
-        world.SyncCollider({},physics::ColliderInstance{&terrain,nullptr,&material,math::Vector3::ZERO,false,0});
+        world.Registry().SyncCollider({},physics::ColliderInstance{&terrain,nullptr,&material,math::Vector3::ZERO,false,0});
         world.EndSceneSync();
         scene::RagdollProfile profile; profile.definitionsOnly=true;
         scene::RagdollBodyDefinition box; box.bone="Pelvis"; box.shape=scene::RagdollBodyShape::BOX;
@@ -162,7 +162,7 @@ TEST_F(RagdollDefinitionTest, ContinuousWorldContactsHoldStaticLoadAndSlipAboveF
         material.restitution=0;
         physics::World world;
         world.BeginSceneSync();
-        world.SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});
+        world.Registry().SyncCollider({},physics::ColliderInstance{&floor,nullptr,&material,math::Vector3::ZERO,false,0});
         world.EndSceneSync();
         scene::RagdollBodyDefinition body;
         body.bone="Foot"; body.shape=scene::RagdollBodyShape::SPHERE; body.radius=0.1f; body.mass=1;

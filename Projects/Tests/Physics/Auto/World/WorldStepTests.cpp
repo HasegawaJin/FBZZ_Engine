@@ -78,9 +78,9 @@ void SyncScene(physics::World&                            world,
 {
     world.BeginSceneSync();
     for (physics::RigidBody* body : bodies)
-        world.SyncBody({}, body);
+        world.Registry().SyncBody({}, body);
     if (volume)
-        world.SyncVolume({}, std::move(volume));
+        world.Registry().SyncVolume({}, std::move(volume));
     world.EndSceneSync();
 }
 
@@ -433,7 +433,7 @@ TEST_F(WorldStepTest, SolvesConstraintPositionsAfterIntegrating)
     a.SetMass(1.0f);
     b.SetMass(1.0f);
     b.SetPosition(math::Vector3(3.0f, 0.0f, 0.0f));
-    world.AddConstraint(std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
+    world.Registry().AddConstraint(std::make_unique<physics::DistanceConstraint>(&a, &b, 1.0f));
     SyncScene(world, { &a, &b });
 
     world.Step(testkit::kFixedDeltaTime);
@@ -449,7 +449,7 @@ TEST_F(WorldStepTest, AppliesConstraintForcesBeforeIntegrating)
     a.SetMass(1.0f);
     b.SetMass(1.0f);
     b.SetPosition(math::Vector3(3.0f, 0.0f, 0.0f));
-    world.AddConstraint(std::make_unique<physics::SpringConstraint>(&a, &b, 1.0f, 10.0f, 0.0f));
+    world.Registry().AddConstraint(std::make_unique<physics::SpringConstraint>(&a, &b, 1.0f, 10.0f, 0.0f));
     SyncScene(world, { &a, &b });
 
     world.Step(testkit::kFixedDeltaTime);
@@ -473,7 +473,7 @@ TEST_F(WorldStepTest, SolvesAChainAsPositionsOnlyWithoutInjectingVelocity)
     c.SetMass(1.0f);
     b.SetPosition(math::Vector3(3.0f, 0.0f, 0.0f));
     c.SetPosition(math::Vector3(6.0f, 0.0f, 0.0f));
-    world.AddConstraint(std::make_unique<physics::ChainConstraint>(
+    world.Registry().AddConstraint(std::make_unique<physics::ChainConstraint>(
         std::vector<physics::RigidBody*>{ &a, &b, &c }, 1.0f, 32));
     SyncScene(world, { &a, &b, &c });
 
@@ -545,8 +545,8 @@ TEST_F(WorldStepTest, MovesCollidersOntoTheirBodiesIncludingTheCenterOffset)
     instance.centerOffset = math::Vector3(0.0f, 2.0f, 0.0f);
 
     world.BeginSceneSync();
-    world.SyncBody({}, &body);
-    world.SyncCollider({}, instance);
+    world.Registry().SyncBody({}, &body);
+    world.Registry().SyncCollider({}, instance);
     world.EndSceneSync();
 
     world.Step(testkit::kFixedDeltaTime);
@@ -580,9 +580,9 @@ TEST_F(WorldStepTest, PairsABodyWithABodylessHeightField)
     falling.body     = &body;
 
     world.BeginSceneSync();
-    world.SyncBody({}, &body);
-    world.SyncCollider({}, ground);
-    world.SyncCollider({}, falling);
+    world.Registry().SyncBody({}, &body);
+    world.Registry().SyncCollider({}, ground);
+    world.Registry().SyncCollider({}, falling);
     world.EndSceneSync();
 
     world.Step(testkit::kFixedDeltaTime);
@@ -617,9 +617,9 @@ TEST_F(WorldStepTest, BodyOverAHeightFieldHoleDoesNotTouchTheGround)
     falling.body     = &body;
 
     world.BeginSceneSync();
-    world.SyncBody({}, &body);
-    world.SyncCollider({}, ground);
-    world.SyncCollider({}, falling);
+    world.Registry().SyncBody({}, &body);
+    world.Registry().SyncCollider({}, ground);
+    world.Registry().SyncCollider({}, falling);
     world.EndSceneSync();
 
     world.Step(testkit::kFixedDeltaTime);
@@ -656,10 +656,10 @@ TEST_F(WorldStepTest, ClampsTheVelocityOfAFastBodyToItsTimeOfImpact)
     wallInstance.body     = &wall;
 
     world.BeginSceneSync();
-    world.SyncBody({}, &fast);
-    world.SyncBody({}, &wall);
-    world.SyncCollider({}, fastInstance);
-    world.SyncCollider({}, wallInstance);
+    world.Registry().SyncBody({}, &fast);
+    world.Registry().SyncBody({}, &wall);
+    world.Registry().SyncCollider({}, fastInstance);
+    world.Registry().SyncCollider({}, wallInstance);
     world.EndSceneSync();
 
     world.Step(0.1f);
@@ -693,10 +693,10 @@ TEST_F(WorldStepTest, TunnelsThroughTheWallWhenCcdIsDisabled)
     wallInstance.body     = &wall;
 
     world.BeginSceneSync();
-    world.SyncBody({}, &fast);
-    world.SyncBody({}, &wall);
-    world.SyncCollider({}, fastInstance);
-    world.SyncCollider({}, wallInstance);
+    world.Registry().SyncBody({}, &fast);
+    world.Registry().SyncBody({}, &wall);
+    world.Registry().SyncCollider({}, fastInstance);
+    world.Registry().SyncCollider({}, wallInstance);
     world.EndSceneSync();
 
     world.Step(0.1f);

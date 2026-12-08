@@ -4,6 +4,7 @@
 /// @date    2026-11-21
 #include <Engine/Scene/Ragdoll/RagdollRig.hpp>
 #include <Engine/Scene/Ragdoll/RagdollControls.hpp>
+#include "RagdollStandingControl.hpp"
 #include <Core/Profiler/ProfileScope.hpp>
 
 #include <Physics/Solver/XPBD/XPBDConstraint.hpp>
@@ -15,12 +16,12 @@ namespace fbzz::scene {
 void RagdollRig::ResetDriveTargetHistory(const std::vector<RagdollBonePose>& bones)
 {
     m_driveTargetHistory.Reset(bones, m_simulationTime);
-    m_standingTargets = bones;
+    m_standing->ResetTargets(bones);
 }
 
 void RagdollRig::SampleDriveTargets(double simulationTime)
 {
-    if (!m_driveTargetHistory.HasSamples() || (!m_driveEnabled && !m_standingGuard)) {
+    if (!m_driveTargetHistory.HasSamples() || (!m_driveEnabled && !m_standing->IsEnabled())) {
         return;
     }
     FBZZ_PROFILE_SCOPE("RagdollRig::SampleDriveTargets");
@@ -39,11 +40,8 @@ void RagdollRig::UpdateDriveTargets(const std::vector<RagdollBonePose>& bones, f
         ResetDriveTargetHistory(previousPose);
     }
 
-    TransportStandingTargets(bones, ownerPose);
-    m_hasPreviousOwnerPose = ownerPose != nullptr;
-    if (ownerPose) {
-        m_previousOwnerPose = *ownerPose;
-    }
+    m_standing->TransportTargets(bones, ownerPose);
+    m_standing->RememberOwnerPose(ownerPose);
 
     if (sampleDt == 0.0f) {
         // 即時編集とActive再開は現在の物理時刻から始め、過去の停止時間を速度へ変換しない。
@@ -58,72 +56,11 @@ void RagdollRig::UpdateDriveTargets(const std::vector<RagdollBonePose>& bones, f
     ApplyTargetPose(bones, &interval.before, &interval.after, sampleDt);
 }
 
-void RagdollRig::TransportStandingTargets(const std::vector<RagdollBonePose>& bones,
-    const RagdollOwnerPose* ownerPose)
-{
-    const auto& previousPose = m_driveTargetHistory.LatestPose();
-    if (!m_standingGuard || previousPose.size() != bones.size()) {
-        return;
-    }
-
-    const auto transportBody = [](physics::RigidBody& body, const math::Vector3& previousOrigin,
-        const math::Vector3& currentOrigin, const math::Quaternion& rotationDelta) {
-        body.SetPosition(currentOrigin + rotationDelta * (body.GetPosition() - previousOrigin));
-        body.SetRotation((rotationDelta * body.GetRotation()).Normalized());
-        body.SetVelocity(rotationDelta * body.GetVelocity());
-        body.SetAngularVelocity(rotationDelta * body.GetAngularVelocity());
-    };
-    // 腰アニメーションを所有者の移動と混同すると、接地中の足まで毎フレーム動かしてしまう。
-    /// @see Docs/design/active-ragdoll.md
-    if (ownerPose) {
-        if (!m_hasPreviousOwnerPose) {
-            return;
-        }
-        const auto rotationDelta = (ownerPose->rotation * m_previousOwnerPose.rotation.Inverse()).Normalized();
-        for (auto& link : m_bodies) {
-            transportBody(*link.body, m_previousOwnerPose.position, ownerPose->position, rotationDelta);
-        }
-        for (std::size_t boneIndex = 0; boneIndex < bones.size(); ++boneIndex) {
-            if (bones[boneIndex].parent < 0) {
-                m_driveTargetHistory.TransportRoot(
-                    boneIndex, m_previousOwnerPose.position, ownerPose->position, rotationDelta);
-            }
-        }
-        return;
-    }
-
-    for (auto& link : m_bodies) {
-        int rootBoneIndex = link.boneIndex;
-        while (bones[static_cast<std::size_t>(rootBoneIndex)].parent >= 0 &&
-               bones[static_cast<std::size_t>(rootBoneIndex)].parent < rootBoneIndex) {
-            rootBoneIndex = bones[static_cast<std::size_t>(rootBoneIndex)].parent;
-        }
-        const auto rootIndex = static_cast<std::size_t>(rootBoneIndex);
-        const auto& previousRoot = previousPose[rootIndex];
-        const auto& currentRoot = bones[rootIndex];
-        const auto rotationDelta = (currentRoot.rotation * previousRoot.rotation.Inverse()).Normalized();
-        transportBody(*link.body, previousRoot.position, currentRoot.position, rotationDelta);
-    }
-    for (std::size_t boneIndex = 0; boneIndex < bones.size(); ++boneIndex) {
-        const auto& currentRoot = bones[boneIndex];
-        if (currentRoot.parent >= 0) {
-            continue;
-        }
-        const auto& previousRoot = previousPose[boneIndex];
-        const auto rotationDelta = (currentRoot.rotation * previousRoot.rotation.Inverse()).Normalized();
-        m_driveTargetHistory.TransportRoot(boneIndex, previousRoot.position, currentRoot.position, rotationDelta);
-    }
-}
-
 void RagdollRig::ApplyTargetPose(const std::vector<RagdollBonePose>& bones,
     const std::vector<RagdollBonePose>* before, const std::vector<RagdollBonePose>* after, float sampleDt,
     bool useSampledVelocities)
 {
-    for (std::size_t boneIndex = 0; boneIndex < bones.size(); ++boneIndex) {
-        m_standingTargets[boneIndex].position = bones[boneIndex].position;
-        m_standingTargets[boneIndex].rotation = bones[boneIndex].rotation;
-        m_standingTargets[boneIndex].scale = bones[boneIndex].scale;
-    }
+    m_standing->ApplyTargetPose(bones);
     ApplyBodyDriveTargets(bones, before, after, sampleDt, useSampledVelocities);
     ApplyRootAnchorTargets(bones);
     ApplyJointDriveTargets(bones);

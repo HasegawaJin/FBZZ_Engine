@@ -259,9 +259,9 @@ void AudioSystem::Update(SystemContext& ctx)
                 listenerTransform->worldPosition - sourceTransform.worldPosition;
             const float distance = offset.Length();
             const LayerMask mask = static_cast<LayerMask>(occlusion->obstacleLayerMask);
-            physics::World::RaycastHit hit{};
+            physics::RaycastHit hit{};
             const bool blocked = distance > 0.001f
-                && ctx.world.Raycast(sourceTransform.worldPosition, offset / distance,
+                && ctx.world.Query().Raycast(sourceTransform.worldPosition, offset / distance,
                                      distance - 0.001f, hit,
                                      [mask](const physics::ColliderInstance& instance) {
                                          // トリガーは通り抜ける形状なので音も遮らない。

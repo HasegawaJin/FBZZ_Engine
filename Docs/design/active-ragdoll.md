@@ -688,7 +688,7 @@ HFF 側では同じ機構が「握力が足りず手が滑る」「腰が砕け�
 | 段階 | 相手 | 生成 |
 |---|---|---|
 | M2b-2 | 水平面 1 枚 | [`XPBDPlaneContact`](../../Projects/Physics/include/Physics/Solver/XPBD/XPBDPlaneContact.hpp) をカプセルの両端に張る |
-| M3 ✅ | 静的コライダ | 全身を包む球で `World::OverlapSphere` を **1 回**引き、AABB で絞ってから既存の `PhysicsSolver::NarrowPhase` へ丸投げする。返った `ContactPoint` を [`XPBDContact`](../../Projects/Physics/include/Physics/Solver/XPBD/XPBDContact.hpp) に包んでソルバの transient 拘束にする |
+| M3 ✅ | 静的コライダ | 全身を包む球で `WorldQuery::OverlapSphere` (`World::Query()`) を **1 回**引き、AABB で絞ってから既存の `PhysicsSolver::NarrowPhase` へ丸投げする。返った `ContactPoint` を [`XPBDContact`](../../Projects/Physics/include/Physics/Solver/XPBD/XPBDContact.hpp) に包んでソルバの transient 拘束にする |
 | M4 ✅ | 動的剛体 | 同じ経路。外部の姿勢は固定し、双方の有効質量で反作用を求める (§7) |
 | M5 | 全部 | `World::Step` の substep ループが全接触を生成・解決 |
 
