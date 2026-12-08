@@ -48,11 +48,11 @@ struct WorldPcgRule {
     float canopyRadius = 0.0f; ///< 樹冠の影響半径 [ワールド XZ m]。
     int minCanopyCount = 0, maxCanopyCount = -1; ///< 樹冠内で許す配置数の範囲。maxCanopyCount が -1 なら上限なし。
     bool scaleCompetitionRadius = false; ///< 競合半径に配置物の拡大率を掛けるか。
-    bool useWaterLevel = false; ///< 符号付き水面差と比高は [ワールド m]。負の水面差は水中を示す。
+    bool useWaterLevel = false; ///< true なら水中の地点も候補にし、符号付き水面差 (負は水中) を minWaterOffset..maxWaterOffset で絞る。false なら水中は棄却する。
     float minWaterOffset = -1000000.0f, maxWaterOffset = 1000000.0f; ///< useWaterLevel のときに許す水面との差の範囲 [ワールド m]。
     float minNearRelief = -1000000.0f, maxNearRelief = 1000000.0f; ///< 近傍の比高の範囲 [ワールド m]。
     float minFarRelief = -1000000.0f, maxFarRelief = 1000000.0f; ///< 遠方の比高の範囲 [ワールド m]。
-    float maxCliffDistance = 0.0f, cliffFarScale = 0.45f; ///< 崖までの距離の上限 [ワールド m]。0 で無効。
+    float maxCliffDistance = 0.0f, cliffFarScale = 0.45f; ///< 崖までの距離の上限 [ワールド m]、0 で無効。cliffFarScale は上限の位置での拡大率の倍率で、崖際の 1 から線形に近づく。
     float minPathDistance = 0.0f, maxPathDistance = 1000000.0f, pathFade = 0.0f; ///< 道までの距離の範囲 [ワールド XZ m]。pathFade はその内側のフェード幅。
     float scaleBias = 1.0f; ///< スケールは lerp(minScale,maxScale,u^scaleBias)。1 より大きいと小石が増え、1 で従来のサンプリングを維持する。
     float embedJitter = 0.0f; ///< スケールと密度に依存せず、embedDepth に決定的な変位 [0,embedJitter] をワールドメートルで加える。

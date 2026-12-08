@@ -103,8 +103,8 @@ void ClearReferenceCaches(std::vector<T>& bindings)
 
 /// @note Undoの比較はGUIDだけを使い、resolverが温めたEntityIDキャッシュを編集と見なさない。
 struct PointAuthoring {
-    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE; ///< 制御点の供給元 (インライン / 焼き込み済みなど)。
-    scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE; ///< 実行時に制御点を読む方式。
+    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE; ///< 制御点の供給元。INLINE はコンポーネント内の配列、POINT_OBJECTS は子の制御点オブジェクト。
+    scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE; ///< 実行時の方針。LIVE は現在の参照先を追い、BAKED_STATIC は保持した焼き込み値を使う。
     std::vector<scene::WaterSplinePoint> waterPoints; ///< 水面のスプライン制御点。
     std::vector<scene::WaterLakeIslandPoint> lakeIslandPoints; ///< 湖の島を囲む制御点。
     std::vector<math::Vector3> splinePoints; ///< スプラインの制御点。ローカル座標。
@@ -445,7 +445,7 @@ struct PointPlan {
     bool markerOnly = false; ///< マーカーだけを作る計画か。
     PointAuthoring before, after; ///< 変更前後の制御点データ。
     std::vector<NewObject> created; ///< 新規に作るオブジェクト。
-    std::vector<PoseStamp> dependencies; ///< 参照元として記録する既存オブジェクト。
+    std::vector<PoseStamp> dependencies; ///< 所有者と関係する親チェーンの姿勢の記録。Undo / Redo 前に変わっていないかを照合する。
     std::vector<PoseStamp> moved; ///< 移動するオブジェクトの記録。
     std::vector<math::Vector3> movedPositions; ///< 移動後のローカル位置。
     bool validateConversion = false; ///< 変換の整合性を検証するか。

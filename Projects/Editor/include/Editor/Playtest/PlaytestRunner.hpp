@@ -85,6 +85,7 @@ private:
     /// @param[in] hooks Editor 側の操作口。
     StepResult RunReplay(const ai::JsonValue& step, const PlaytestHooks& hooks);
 
+    /// @brief Editor の bus へ Query / Command を 1 件投げて応答を受ける。
     /// @return 応答の ok。result / error はそれぞれへ書く。
     bool CallBus(const PlaytestHooks& hooks, const char* kind, const ai::JsonValue& payload,
                  ai::JsonValue& result, std::string& errorCode, std::string& errorMessage);
@@ -98,6 +99,9 @@ private:
     /// @param[in] state 確定する状態 (PASSED / FAILED)。
     /// @param[in] hooks 後始末に使う Editor 側の操作口。null なら使わない。
     void Finish(PlaytestState state, const PlaytestHooks* hooks);
+    /// @brief 現在の手順の結果を m_stepLog へ記録する。
+    /// @param[in] ok 手順が成功したか。
+    /// @param[in] message 記録する説明。
     /// @param[in] result 非 null なら報告の手順に "result" として残す (bus の query の応答)。
     void RecordStep(bool ok, const std::string& message, const ai::JsonValue* result = nullptr);
     /// @brief 失敗として記録して FAIL を返す。
@@ -118,7 +122,7 @@ private:
     uint64_t m_frame = 0; ///< 実行開始からのフレーム数。
     bool     m_prepared = false; ///< 開始前の準備を終えていれば true。
     uint64_t m_waitFrames = 0; ///< 手順の途中状態。次の手順へ進むときに必ず 0 / 空へ戻す。
-    uint64_t m_stepFrame = 0; ///< 現在の手順に入ってからのフレーム数。
+    uint64_t m_stepFrame = 0; ///< 手順ごとの作業カウンタ。経過フレーム数のほか、waitSeconds では開始時刻 [us]、撮影では残り待ちフレーム数に使い回す。
     int      m_stepPhase = 0; ///< 現在の手順の内部段階。
     ai::JsonValue m_replayEvents; ///< 再生中の入力イベント列。
     size_t   m_replayCursor = 0; ///< 次に再生する入力イベントの添字。

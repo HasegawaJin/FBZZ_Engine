@@ -233,8 +233,8 @@ private:
     /// @note m_hasColor = false で運ぶのを飛ばす (鍵は全部 0 のまま。密度には元から触らない)。
     std::vector<float> m_colorMass; ///< セルごとの煙密度と色キーの積。煙とともに移流する。
     /// @note 燃料の色の量 (燃料 × 鍵)。燃料と同じに扱う (注入・移流・障害物で 0。散逸はしない)。
-    /// @note 煙と別に持つ理由: 煙を注がない発生源 (Fire プリセット = density 0・fuel > 0) では、
-    /// @note 燃えて生まれる煤が「その場の煙の鍵」しか受け取れず、色の付いた炎が作れなかった。
+    /// @note 煙と別に持つ理由: 煙を注がない発生源 (Fire プリセット = density 0・fuel > 0) でも、
+    /// @note 燃焼で生まれる煤へ燃料自身の色キーを渡すため。煙の色キーだけでは、その場に煙が無いと色を引き継げない。
     std::vector<float> m_fuelColorMass; ///< セルごとの燃料密度と色キーの積。着火時に煙の色へ移す。
     std::vector<float> m_colorKey; ///< @note 描画で色を選ぶため、色の量を煙の密度で割り戻した値。
     bool m_hasColor = false; ///< 色キー付きの発生源が存在し、色質量を追跡するかどうか。
@@ -322,8 +322,6 @@ public:
     FBZZ_FLUID_API void Step(float dt);
 
     /// @brief 現在の粒子の配列を返す。
-    /// @param[in] index 粒子の添字。
-    /// @return 粒子 index の近傍で測った密度。
     [[nodiscard]] const std::vector<Particle>& Particles() const { return m_particles; }
     /// @brief 液体の経過時間 [秒] を返す。
     [[nodiscard]] float Time() const { return m_time; }

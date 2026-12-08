@@ -48,7 +48,7 @@ private:
     struct CacheKey {
         uint32_t id = 0;  ///< ハンドルの ID。
         uint32_t generation = 0;  ///< ハンドルの世代。
-        uint16_t slot = 0;  ///< ハンドルのスロット番号。
+        uint16_t slot = 0;  ///< レンダーターゲットのカラースロット番号。テクスチャでは 0。
         uint8_t kind = 0;  ///< ハンドルの種別 (CACHE_KIND_*)。
         uint64_t owner = 0;  ///< ハンドルを持つ ResourceManager の識別子。
         /// @brief 全項目が等しいかを比較する。

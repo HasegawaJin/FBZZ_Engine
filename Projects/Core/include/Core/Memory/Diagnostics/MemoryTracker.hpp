@@ -87,6 +87,7 @@ private:
 /// @param[in] line 呼び出し元の行番号。
 /// @param[in] args T のコンストラクタへ転送する引数。
 /// @return 構築した T。確保に失敗したら nullptr。
+/// @note 個別台帳が満杯・重複で記録できなくても T は返す。記録漏れは MemoryTracker の取りこぼし件数に残る。
 /// @note リーク検出では「何バイト残ったか」だけでなく、生成位置と用途タグが必要になる。
 template <class T, class... Args>
 [[nodiscard]] T* CreateTrackedObject(Allocator& allocator,
@@ -110,7 +111,9 @@ template <class T, class... Args>
     info.allocatorName = allocatorName;
     info.file = file;
     info.line = line;
-    tracker.RecordAllocation(info);
+    // 台帳が満杯でも確保自体は成功している。用途別統計には加算済みで、取りこぼしは GetDroppedAllocationCount で数えるため、
+    // 構築済みの object を捨てずに返す。戻り値 false は「台帳に個別記録できなかった」だけを意味する。
+    static_cast<void>(tracker.RecordAllocation(info));
     return object;
 }
 

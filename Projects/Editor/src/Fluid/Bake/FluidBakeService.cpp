@@ -375,7 +375,7 @@ void BlitTile(const std::vector<std::uint8_t>& tile, int tileSize, int sheetWidt
 /// @param[out] progress 進行度 [0,1]。
 /// @param[in] cancel 立てると中断する。
 /// @return プレビューの結果。
-/// @note 焼きと同じ入口 (RenderFluidBakeFrames) でコマを解くので、見えている絵は焼いたアトラスのそのコマと 1 画素まで同じ。
+/// @note 焼きと同じ入口 (RenderFluidBakeFrames) でコマを解く。
 PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPreviewRequest& request,
                               const std::filesystem::path& pngPath, std::atomic<float>& progress,
                               const std::atomic<bool>& cancel)
@@ -475,7 +475,7 @@ PreviewOutcome RunFlatPreview(const fluid::FluidRecipe& source, const FluidPrevi
 struct FluidBakeService::Impl {
     struct Job {
         FluidJobStatus status; ///< ジョブの状態。UI へ公開する。
-        std::string key; ///< 同じ .fluid の重複を弾く鍵。Analytic の 3D は空。
+        std::string key; ///< 同じ .fluid の重複を弾く鍵 (PathKey)。多層エフェクトの焼きは出力 .vfx のパスから作る。
         std::string fluidAbs; ///< .fluid ファイルの絶対パス。
         std::string projectRoot; ///< プロジェクトルート。
         std::filesystem::path finalDirectory; ///< 最終出力のディレクトリ。
@@ -501,7 +501,7 @@ struct FluidBakeService::Impl {
         std::future<PreviewOutcome> flatPreview; ///< 2D のプレビューの非同期結果。
 
         bool previewRecorded = false; ///< プレビューを記録済みか。
-        int readbackMisses = 0; ///< GPU の読み戻しが間に合わなかった連続回数。
+        int readbackMisses = 0; ///< 3D プレビューの読み戻しに失敗した回数。上限を超えるとジョブを失敗にする。
         std::chrono::steady_clock::time_point started; ///< ジョブを開始した時刻。
         std::chrono::steady_clock::time_point lastTimingTick; ///< 所要時間を最後に更新した時刻。
         std::chrono::steady_clock::time_point lastCompletedTick; ///< フレーム完了数を最後に更新した時刻。

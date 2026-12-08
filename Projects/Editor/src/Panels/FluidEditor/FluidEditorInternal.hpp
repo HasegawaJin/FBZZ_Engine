@@ -38,7 +38,7 @@ struct VolumeOrbitState {
     float yawDegrees = 0.0f; ///< 3D 編集視点の水平回転 [度]。
     float pitchDegrees = 0.0f; ///< 3D 編集視点の仰角 [度]。
     bool hovered = false; ///< 方位ボールにマウスが乗っていれば true。
-    int hoveredAxis = -1; ///< ホバー中の軸。なければ -1。
+    int hoveredAxis = -1; ///< ハイライトする軸。押下中は押した軸、ドラッグ中とホバーなしは -1。
     bool pressed = false; ///< 方位ボールを押している間 true。
     bool dragging = false; ///< 押したままドラッグで視点を回している間 true。
     int pressedAxis = -1; ///< 押した軸。なければ -1。

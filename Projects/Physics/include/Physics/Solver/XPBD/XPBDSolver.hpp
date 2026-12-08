@@ -70,10 +70,8 @@ namespace fbzz::physics
         [[nodiscard]] math::Vector3 GetGravity() const { return m_gravity; }
 
         /// @brief 積分対象へ加える。同じ剛体を二重に登録しても 1 つとして扱う。
-        /// @note Sleep を止める理由: RigidBody は sleep 中に invMass も I⁻¹ も 0 を返す。
-        /// @note そのまま拘束へ入れると «動かない剛体» になり、症状は «ラグドールが固まる»
-        /// @note で原因が sleep だとは画面から分からない。外部から駆動するボディなので
-        /// @note 預かっている間は寝かせず、外すときに元の設定へ戻す。
+        /// @note 預かっている間は休止を許可しない。RigidBody は休止中に invMass も I⁻¹ も 0 を返し、
+        /// @note 拘束側から見ると動かせない剛体になるため。外すときに登録時の許可状態へ戻す。
         /// @param[in] body 預ける剛体。非所有。
         FBZZ_PHYSICS_API void AddBody(RigidBody* body);
         /// @brief 積分対象から外し、休止の許可を AddBody 時点の値へ戻す。

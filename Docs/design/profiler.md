@@ -20,7 +20,7 @@
 | `Engine/Profiler/Profiler.hpp` (現在は削除済み) | Core への互換 include。別の CPU 収集器ではない |
 | [ScriptSystem](../../Projects/Engine/src/Scene/Systems/Scripting/ScriptSystem.cpp) | ScriptSystem、FixedScriptSystem、LateScriptSystem 全体の計測。個々のスクリプトやコールバックは計測しない |
 | [Script の呼び出し入口](../../Projects/Engine/src/Scene/Scripting/Script.cpp) | ExecuteCallback で障害を隔離する。個別計測はない |
-| [AnalysisPanel](../../Projects/Editor/src/Panels/Diagnostics/AnalysisPanel.cpp) | CPU の Profiler、Memory、Rendering の 3 タブと各履歴を一つの実装に保持。Scripts は文字列から推定する分類 |
+| [AnalysisPanel](../../Projects/Editor/src/Panels/Diagnostics/AnalysisPanelInternal.hpp) | CPU の Profiler、Memory、Rendering の 3 タブと各履歴。表示状態 (ProfilerViewState) は AnalysisPanelInternal.hpp、ビューごとの描画は AnalysisPanel_Cpu / _Memory / _Rendering.cpp に分かれる。Scripts は文字列から推定する分類 |
 | [GPU 計測](../../Projects/Graphics/include/Graphics/RHI/Diagnostics/GpuProfiler.hpp) | Graphics の独立した非同期計測。フレームとビューの出自を保持する |
 | [profiler.snapshot](../../Projects/Editor/src/Ai/Bus/EditorHandlers.cpp) | CPU、フレーム時間、描画統計、GPU、メモリを一度に返す。スクリプト専用の問い合わせはない |
 

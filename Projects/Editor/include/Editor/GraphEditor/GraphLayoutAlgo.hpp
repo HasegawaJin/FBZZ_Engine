@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 ///
-/// @note VFXGraphCanvas.cpp:399-453 と AnimationGraphPanel.cpp:3505-3527 が別々に整列を実装しており、前者は深さベースで実用的、後者は木構造を反映しない「4 列の単純グリッド」で結果の質が違っていた。ノード位置の保存先はツールごとに違う (VFX は editorX/editorY、Animation は EditorContext::graphLayouts) ため、計算だけ行い書き込みは呼び出し側に任せる。
+/// @note VFX のグラフとアニメーショングラフの自動整列を 1 つにした計算。深さに沿って列を分け、木構造を反映して並べる。ノード位置の保存先はツールごとに違う (VFX は editorX/editorY、Animation は EditorContext::graphLayouts) ため、計算だけ行い書き込みは呼び出し側に任せる。
 #pragma once
 #include <imgui.h>
 

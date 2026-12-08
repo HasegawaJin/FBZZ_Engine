@@ -342,7 +342,7 @@ struct ScriptUIProxy {
     /// @note 描く文字数。-1 で全部。リッチテキストのタグは数に入らない。
     FBZZ_ENGINE_API void SetVisibleCharacters(GameObject* go, int count) const;
     /// @brief 描画する文字数を返す。-1 は全て。UIText が無ければ -1。
-    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
+    /// @param[in] go 対象の GameObject。
     [[nodiscard]] FBZZ_ENGINE_API int  GetVisibleCharacters(GameObject* go) const;
     /// @note この文字列の総文字数 (タグを除く)。送り切ったかの判定に使う。
     [[nodiscard]] FBZZ_ENGINE_API int  GetCharacterCount(GameObject* go) const;

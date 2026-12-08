@@ -32,10 +32,10 @@ struct MeshSource {
 
 struct IndexOptions {
     QueryMode mode = QueryMode::LINEAR;  ///< 問い合わせの方式。
-    DenseUpdate denseUpdate = DenseUpdate::REBUILD;  ///< 変更が多いときの更新方式。
+    DenseUpdate denseUpdate = DenseUpdate::REBUILD;  ///< 変更の割合が denseChangeRatio を超えたときの更新方式 (REBUILD 全再構築 / REFIT 再フィット / LINEAR 線形走査へ切り替え)。
     UpdateMode updateMode = UpdateMode::LEGACY;  ///< 更新の方式。
-    uint32_t minimumTreeItems = 16;  ///< 木を作る最小の項目数。それ未満は線形走査にする。
-    float denseChangeRatio = 0.5f;  ///< 変更の割合がこの値を超えたら全体を再構築する。
+    uint32_t minimumTreeItems = 16;  ///< 木を作る最小の項目数。それ未満は線形走査にする (mode が BVH のときは常に木を作る)。
+    float denseChangeRatio = 0.5f;  ///< 変更の割合 (changes / sources) がこの値を超えると「変更が多い」とみなし、denseUpdate の方式で更新する。
 };
 
 [[nodiscard]] inline bool SameOptions(const IndexOptions& a, const IndexOptions& b)
@@ -47,7 +47,7 @@ struct IndexOptions {
 
 struct UpdateDiagnostics {
     size_t sources = 0, staticSources = 0, dynamicSources = 0, unboundedSources = 0;  ///< 項目数の内訳 (全体・静的・動的・境界なし)。
-    size_t witnessedSources = 0;  ///< 境界を確認済みの項目数。
+    size_t witnessedSources = 0;  ///< 今回の更新で境界を観測した項目数。全面更新は全項目、差分更新は変更のあった項目。
     size_t changedBounds = 0, changedMembership = 0;  ///< 境界の変更数と所属の変更数。
     size_t rebuiltTrees = 0, refittedTrees = 0, refittedLeaves = 0;  ///< 再構築した木の数・再フィットした木の数・再フィットした葉の数。
     size_t refitSortedAncestors = 0, refitScannedNodes = 0;  ///< 再フィットで並べ直した祖先の数と、走査したノード数。

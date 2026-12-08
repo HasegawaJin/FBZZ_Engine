@@ -15,8 +15,8 @@
 namespace fbzz::renderer {
 
 
-/// @note WaterCB — Water シェーダーの b1。
-/// @note LAYOUT: Assets/Shaders/Water/Water.hlsl の WaterCB と完全に一致させること。
+/// @brief 別の水域の質感へ混合するときの混合先パラメーター。WaterCB の materialBlendTarget に入る。
+/// @note LAYOUT: Assets/Shaders/Water/WaterSurface.hlsli の WaterMaterialBlendTarget と完全に一致させること。
 struct WaterMaterialBlendTarget {
     math::Vector4 shallowColorDepth{};  ///< 浅瀬の色 (rgb) と浅瀬深度 (a)。
     math::Vector4 deepColorDepth{};  ///< 深部の色 (rgb) と深部深度 (a)。
@@ -37,6 +37,8 @@ static_assert(sizeof(WaterMaterialBlendTarget) == 224);
 
 inline constexpr uint32_t WATER_RIVER_WAVE_ROCK_COUNT = 8;
 
+/// @brief Water シェーダーの定数バッファー (b1 = CB_WATER_SLOT)。
+/// @note LAYOUT: Assets/Shaders/Water/WaterSurface.hlsli の cbuffer WaterCB と完全に一致させること。
 struct WaterCB {
     math::Matrix4 worldMatrix; ///< モデルのローカル座標からワールド座標への変換行列。
     math::Matrix4 wvpMatrix; ///< ローカル座標を描画先のクリップ座標に変換する合成行列。
@@ -70,7 +72,7 @@ struct WaterCB {
     math::Vector4 surfaceFlowE[8];
     /// @note x=近景格子の有効フラグ、y=近景の頂点間隔 [m]、zw=元格子の X/Z 分割数。
     math::Vector4 gridParams;
-    /// @note xy/zw は水域全体に対するパッチの UV 最小/最大。patchCellSize.z=0 は旧格子。
+    /// @note xy/zw は水域全体に対するパッチの UV 最小/最大。patchCellSize.z=0 は共有パッチを使わない描画 (z=2 は束ねたインスタンス描画)。
     math::Vector4 patchRect{};
     math::Vector4 patchCellSize{};  ///< xy=ワールド空間のセル幅 [m]、z=共有パッチの有効フラグ、w=分割数。
     /// @note MIN_X/MAX_X/MIN_Z/MAX_Z の世界セル幅。角は incident patch の最大幅を使う。
@@ -124,10 +126,10 @@ struct WaterEffectParams {
     float rimGlowStrength    = 0.40f; ///< 水面の縁を明るく見せる効果の強さ。
     float minShallowAlpha    = 0.65f; ///< 浅瀬を合成するときの不透明度の下限。
     float specularStrength   = 0.75f; ///< 水面に出る鏡面ハイライトの強さ。
-    /// @note 旧 specularExponent。ハイライトの鋭さは smoothness から導出するため廃止した枠。
+    /// @note 16 バイト境界合わせの詰め物 (HLSL の _pad0)。ハイライトの鋭さは smoothness から導出する。
     float _pad0              = 0.0f;
     float skyReflectTint[3]  = { 0.45f, 0.82f, 1.0f }; ///< 空の反射光に掛ける RGB 色。
-    /// @note 旧 envMapBlend。空反射の混合率は skyReflection が持つため廃止した枠。
+    /// @note 16 バイト境界合わせの詰め物 (HLSL の _pad1)。空反射の混合率は skyReflection が持つ。
     float _pad1              = 0.0f;
     float rippleRingColor[3] = { 0.88f, 0.97f, 1.0f }; ///< 波紋の輪に使う RGB 色。
     float rippleRingStrength = 0.72f; ///< 波紋の輪を水面に重ねる強さ。

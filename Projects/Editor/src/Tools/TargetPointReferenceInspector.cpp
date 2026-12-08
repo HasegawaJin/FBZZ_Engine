@@ -37,7 +37,7 @@ struct IdScope {
 struct InspectorState {
     uint64_t generation = 0; ///< 表示中のシーン世代。
     std::string owner, message; ///< 対象の所有者の GUID と結果のメッセージ。
-    int anchorMode = 0; ///< アンカーの編集方式。
+    int anchorMode = 0; ///< 「適用する方式」Combo の選択添字。0 = Position、1 = LookAt、2 = Parent (TransformConstraintMode に対応)。
     bool anchorModeInitialized = false; ///< アンカーの編集方式を初期化済みか。
 };
 
