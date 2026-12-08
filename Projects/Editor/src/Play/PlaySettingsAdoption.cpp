@@ -8,6 +8,7 @@
 #include <Editor/Script/Managed/ManagedSettingsCodec.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
@@ -78,11 +79,11 @@ OpData Describe(const PlaySettingsAdoptionDraft& draft) {
 }
 void DrawValue(const OpData& value, int depth = 0) {
     if (depth > 4) {
-        ImGui::TextDisabled("個別ページで確認してください");
+        ImGui::TextDisabled(LOCT("Check on the individual page"));
         return;
     }
     if (value.IsNull()) {
-        ImGui::TextDisabled("未設定");
+        ImGui::TextDisabled(LOCT("Not set"));
     } else if (value.IsBool()) {
         ImGui::TextUnformatted(value.AsBool() ? "true" : "false");
     } else if (value.IsInt()) {
@@ -97,11 +98,11 @@ void DrawValue(const OpData& value, int depth = 0) {
         }
     } else if (value.IsObject()) {
         if (value.Find("$deferred")) {
-            ImGui::TextDisabled("大きな値 / ページで確認できます");
+            ImGui::TextDisabled(LOCT("Large value / can be checked on a page"));
         } else if (const auto* reference = value.Find("$go")) {
-            ImGui::TextWrapped("参照: %s", reference->AsString().c_str());
+            ImGui::TextWrapped(LOCT("Reference: %s"), reference->AsString().c_str());
         } else if (const auto* reference = value.Find("$component")) {
-            ImGui::TextWrapped("Component 参照: %s", Text(*reference, "ownerGuid").c_str());
+            ImGui::TextWrapped(LOCT("Component reference: %s"), Text(*reference, "ownerGuid").c_str());
         } else for (const auto& [name, item] : value.AsObject()) {
             ImGui::TextUnformatted(name.c_str());
             ImGui::SameLine();
@@ -120,7 +121,7 @@ void DrawPage(const OpData& page) {
         DrawValue(*items);
     }
     if (const auto* next = page.Find("nextStart"); next && !next->IsNull()) {
-        ImGui::TextDisabled("続きがあります / 次のページで確認できます");
+        ImGui::TextDisabled(LOCT("There is more / check the next page"));
     }
 }
 int64_t ReviewOffset() {
@@ -129,7 +130,7 @@ int64_t ReviewOffset() {
     const uint64_t high = static_cast<uint32_t>(storage->GetInt(ImGui::GetID("offset.high")));
     int64_t offset = static_cast<int64_t>(low | (high << 32));
     ImGui::SetNextItemWidth(180.0f);
-    ImGui::InputScalar("開始位置", ImGuiDataType_S64, &offset);
+    ImGui::InputScalar(LOC("Start offset"), ImGuiDataType_S64, &offset);
     return std::max<int64_t>(0, offset);
 }
 void StoreReviewOffset(int64_t offset) {
@@ -146,13 +147,13 @@ void ReviewNavigation(const OpData& page, int64_t offset, const char* nextKey = 
         next = marker->AsInt64();
     }
     ImGui::BeginDisabled(offset == 0);
-    if (ImGui::SmallButton("前の16件")) {
+    if (ImGui::SmallButton(LOC("Previous 16"))) {
         offset = std::max<int64_t>(0, offset - 16);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!more);
-    if (ImGui::SmallButton("次のページ")) {
+    if (ImGui::SmallButton(LOC("Next Page"))) {
         offset = next;
     }
     ImGui::EndDisabled();
@@ -447,16 +448,16 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
     if (!context.playMode || context.playMode->AdoptionDrafts().empty()) {
         return;
     }
-    ImGui::SeparatorText("保持した Play 設定");
+    ImGui::SeparatorText(LOC("Retained Play Settings"));
     uint64_t discard = 0;
     for (const auto& draft : context.playMode->AdoptionDrafts()) {
         ImGui::PushID(std::to_string(draft->id).c_str());
-        ImGui::Text("候補 %llu / %zu Script%s", static_cast<unsigned long long>(draft->id), draft->targets.size(), draft->consumed ? " / 採用済み" : "");
+        ImGui::Text(LOCT("Candidate %llu / %zu Script%s"), static_cast<unsigned long long>(draft->id), draft->targets.size(), draft->consumed ? LOCT(" / adopted") : "");
         if (!draft->diagnostic.empty()) {
             ImGui::TextWrapped("%s", draft->diagnostic.c_str());
         }
         ImGui::BeginDisabled(!context.playMode->IsInEditor() || draft->consumed || !draft->referenceProofReady);
-        if (ImGui::Button("確認・正規化")) {
+        if (ImGui::Button(LOC("Review and Normalize"))) {
             OpArgs args;
             args.Set("adoptionId", std::to_string(draft->id));
             auto result = InvokeOperator(context, "script.play_changes.prepare", args);
@@ -464,7 +465,7 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
         }
         ImGui::SameLine();
         ImGui::BeginDisabled(draft->plan.empty());
-        if (ImGui::Button("元の Edit へ採用")) {
+        if (ImGui::Button(LOC("Adopt into Original Edit"))) {
             OpArgs args;
             args.Set("plan", draft->plan);
             auto result = InvokeOperator(context, "script.configure.apply", args);
@@ -475,10 +476,10 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("破棄")) {
+        if (ImGui::Button(LOC("Discard"))) {
             discard = draft->id;
         }
-        if (!draft->consumed && ImGui::TreeNode("保持値を確認")) {
+        if (!draft->consumed && ImGui::TreeNode(LOC("Review Retained Values"))) {
             for (size_t target = 0; target < draft->targets.size(); ++target) {
                 ImGui::PushID(static_cast<int>(target));
                 const int64_t pathOffset = ReviewOffset();
@@ -521,7 +522,7 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
             }
             ImGui::TreePop();
         }
-        if (!draft->plan.empty() && !draft->consumed && ImGui::TreeNode("補正後の変更を確認")) {
+        if (!draft->plan.empty() && !draft->consumed && ImGui::TreeNode(LOC("Review Corrected Changes"))) {
             for (size_t targetIndex = 0; targetIndex < draft->targets.size(); targetIndex++) {
                 ImGui::PushID(static_cast<int>(targetIndex));
                 const int64_t offset = ReviewOffset();

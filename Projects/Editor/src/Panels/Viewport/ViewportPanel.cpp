@@ -13,6 +13,7 @@
 #include <Editor/Viewport/GameViewportOptions.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
 #include <Editor/Viewport/ViewportCamera.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Core/Platform/Cursor.hpp>
 #include <Engine/Core/Platform/DeveloperMode.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -433,7 +434,7 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
     ImGui::PopStyleColor();
 
     if (badgeHovered) {
-        ImGui::SetTooltip("クリックで «今カーソルを要求しているのは誰か» を開く");
+        ImGui::SetTooltip(LOCT("Click to open \"who is currently requesting the cursor\""));
     }
 
     if (ImGui::BeginPopup("##cursor_overlay_popup")) {
@@ -450,7 +451,7 @@ void DrawCursorOverlay(EditorContext& ctx, const ImVec2& viewportMin, const ImVe
 
         const std::size_t count = core::Cursor::GetRequestCount();
         if (count == 0) {
-            ImGui::TextDisabled("要求なし (基底: %s%s)",
+            ImGui::TextDisabled(LOCT("No request (base: %s%s)"),
                                 core::ToString(core::Cursor::GetBasePolicy().lockMode),
                                 core::Cursor::GetBasePolicy().visible ? "" : " + Hidden");
         }
@@ -777,59 +778,59 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
         ImGui::TextDisabled("General");
         overlayCheckbox("Grid",          ctx.showGrid, nullptr);
         overlayCheckbox("Script Gizmos", ctx.showScriptGizmos,
-                        "スクリプトの OnDrawGizmos / OnDrawGizmosSelected と debug.Draw* を描きます。\n"
-                        "Game View と配布ビルドには出ません。");
+                        LOCT("Draws the script's OnDrawGizmos / OnDrawGizmosSelected and debug.Draw*.\n"
+                             "Not shown in the Game View or distribution builds."));
         overlayCheckbox("Light Range",   ctx.showLightRange, nullptr);
-        overlayCheckbox("Decal Bounds",  debugView.showDecalBounds, "デカールの投影ボックスと投影方向を描きます。");
-        overlayCheckbox("Terrain Bounds", ctx.showTerrainBounds, "Terrain の範囲 (±maxHeight) を箱で描きます。");
-        overlayCheckbox("LOD Bounds",    ctx.showLODBounds, "LODGroup の判定球を描きます。色は現在の LOD 段です。");
-        overlayCheckbox("UI Rects",      debugView.showUIRects, "UI 要素の当たり判定矩形とピボットを Canvas 上へ重ねます。");
+        overlayCheckbox("Decal Bounds",  debugView.showDecalBounds, LOCT("Draws the projection box and direction of decals."));
+        overlayCheckbox("Terrain Bounds", ctx.showTerrainBounds, LOCT("Draws the Terrain extent (±maxHeight) as a box."));
+        overlayCheckbox("LOD Bounds",    ctx.showLODBounds, LOCT("Draws the LODGroup decision sphere. The color is the current LOD level."));
+        overlayCheckbox("UI Rects",      debugView.showUIRects, LOCT("Overlays UI element hit rectangles and pivots on the Canvas."));
 
         ImGui::Separator();
         ImGui::TextDisabled("Physics");
         overlayCheckbox("Colliders",     debugView.showColliders,
-                        "緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠っている剛体 / 紫 = トリガー / 水色 = 車輪");
+                        LOCT("Green = static / yellow = moving rigid body / dark yellow = sleeping rigid body / purple = trigger / cyan = wheel"));
         overlayCheckbox("Wheel Colliders", debugView.showWheelColliders,
-                        "タイヤの半径・幅と、有効なサスペンションの接地レイを水色で描きます。\n"
-                        "車輪だけを表示するには Colliders をオフにします。");
-        overlayCheckbox("Terrain Collision", debugView.showTerrainCollision, "地形の当たり判定 (HeightField) を描きます。");
+                        LOCT("Draws tire radius and width, and the contact rays of active suspension in cyan.\n"
+                             "To show only wheels, turn off Colliders."));
+        overlayCheckbox("Terrain Collision", debugView.showTerrainCollision, LOCT("Draws the terrain collision (HeightField)."));
         overlayCheckbox("Constraints",   ctx.showConstraints,
-                        "物理拘束を描きます。編集中は JointComponent の設定値 (アンカー・軸・可動域) から描きます。");
-        overlayCheckbox("Rigid Bodies",  ctx.showRigidBodies, "選択中の剛体の速度 (1 秒後の到達点)・角速度・重心を描きます。");
+                        LOCT("Draws physics constraints. While editing, draws from the JointComponent settings (anchor, axis, range of motion)."));
+        overlayCheckbox("Rigid Bodies",  ctx.showRigidBodies, LOCT("Draws the velocity (reach point after 1 second), angular velocity, and center of mass of the selected rigid body."));
         overlayCheckbox("Volumes",       ctx.showPhysicsVolumes,
-                        "VolumeComponent のトリガー形状と効果の向き、duration の残り (天面の輪) を描きます。\n"
-                        "青 = 重力 / 紫 = 渦 / 橙 = 爆風 / 黄緑 = 時間 (破線が等速) / 桃 = 磁場。\n"
-                        "赤い × はトリガーが無い、赤い対角線は判定できない形状 (Box / Mesh / 凸包) です。");
+                        LOCT("Draws VolumeComponent trigger shapes, effect directions, and the remaining duration (ring on the top face).\n"
+                             "Blue = gravity / purple = vortex / orange = blast / yellow-green = time (dashed line is constant speed) / pink = magnetic field.\n"
+                             "A red × means no trigger; a red diagonal means a shape that cannot be judged (Box / Mesh / convex hull)."));
         overlayCheckbox("Water Flow",    ctx.showWaterFlow,
-                        "すべての水面の範囲・水流 (波面上の矢印)・渦 (紫)・浮力の届く深さ (破線) を描きます。\n"
-                        "描画と物理が共有する水域の輪郭を使います。");
+                        LOCT("Draws the extent of all water surfaces, currents (arrows on the wave surface), vortices (purple), and the depth buoyancy reaches (dashed).\n"
+                             "Uses the water-area outline shared by rendering and physics."));
         overlayCheckbox("Ragdoll",       ctx.showRagdoll,
-                        "剛体・関節の可動域・接触点を重ねます。赤い関節は力負けしています。");
+                        LOCT("Overlays rigid bodies, joint ranges of motion, and contact points. Red joints are overpowered."));
 
         ImGui::Separator();
         ImGui::TextDisabled("Animation");
         overlayCheckbox("Skeleton",      ctx.showSkeleton, nullptr);
         if (ctx.showSkeleton) {
             ImGui::Indent();
-            overlayCheckbox("Selected Only##skeleton", ctx.skeletonSelectedOnly, "選択中のキャラクターの骨だけを描きます。");
+            overlayCheckbox("Selected Only##skeleton", ctx.skeletonSelectedOnly, LOCT("Draws only the bones of the selected character."));
             ImGui::Unindent();
         }
-        overlayCheckbox("IK Chains",     ctx.showIK, "IKSolver のチェーン・ターゲット (赤)・ポール (黄) を描きます。");
-        overlayCheckbox("Spring Bones",  ctx.showSpringBones, "SpringBone の揺れ骨とコライダーを描きます。");
-        overlayCheckbox("Attachments",   ctx.showAttachments, "SocketAttachment / TransformConstraint の追従先への線を描きます。");
+        overlayCheckbox("IK Chains",     ctx.showIK, LOCT("Draws IKSolver chains, targets (red), and poles (yellow)."));
+        overlayCheckbox("Spring Bones",  ctx.showSpringBones, LOCT("Draws SpringBone swaying bones and colliders."));
+        overlayCheckbox("Attachments",   ctx.showAttachments, LOCT("Draws lines to the follow targets of SocketAttachment / TransformConstraint."));
 
         ImGui::Separator();
         ImGui::TextDisabled("VFX");
-        overlayCheckbox("VFX Gizmos",    ctx.showVFXGizmos, "エミッターの発生形状と初速を描きます。");
+        overlayCheckbox("VFX Gizmos",    ctx.showVFXGizmos, LOCT("Draws emitter shapes and initial velocities."));
         overlayCheckbox("Flow Fields",   ctx.showFlowFields,
-                        "FlowField の効く範囲と流れの向きを描きます。破線の内球は影響度 50%。\n"
-                        "channels を絞った場は破線、速度場 PNG が読めない Baked は赤い対角線です。");
+                        LOCT("Draws the range a FlowField affects and the flow direction. The dashed inner sphere is 50%% influence.\n"
+                             "Fields with narrowed channels are dashed; a Baked field whose velocity PNG cannot be read has a red diagonal."));
         overlayCheckbox("Flow Samples",  ctx.showFlowSamples,
-                        "格子点で実際の流速 (環境流と重ねた場の合計) を矢印で描きます。色は速さ (青→赤 = 0〜10 m/s)。\n"
-                        "範囲は選択中の FlowField、無ければカメラ前方です。");
+                        LOCT("Draws the actual flow velocity (sum of the field overlapped with the ambient flow) at grid points as arrows. Color is speed (blue→red = 0 to 10 m/s).\n"
+                             "The range is the selected FlowField, or in front of the camera if none."));
         overlayCheckbox("VFX Paths",     ctx.showVFXPaths,
-                        "選択中の Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam の経路とサンプル点を描きます。");
-        overlayCheckbox("Particle Overdraw", render.particleOverdrawView, "パーティクルの重なり枚数をヒートマップで上書きします。");
+                        LOCT("Draws the paths and sample points of the selected Trail / MeshTrail / LineRenderer / VFXLine / VFXBeam."));
+        overlayCheckbox("Particle Overdraw", render.particleOverdrawView, LOCT("Overwrites the overlap count of particles with a heat map."));
 
         ImGui::Separator();
         ImGui::TextDisabled("Navigation");
@@ -845,26 +846,26 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
                 ctx.projectSettings.debugView.navMeshDrawMode =
                     static_cast<scene::NavMeshDrawMode>(navMode);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Solid: 面と外周 / Areas: areaType 塗り分け /\n"
-                                  "Portals: ポリゴンの接続 / Voxels: ベイクのセル判定");
+                ImGui::SetTooltip(LOCT("Solid: surface and outer edge / Areas: areaType painting /\n"
+                                       "Portals: polygon connections / Voxels: bake cell classification"));
             ImGui::Unindent();
         }
         overlayCheckbox("AI Sensors",    debugView.showNavSensors, nullptr);
 
         ImGui::Separator();
         ImGui::TextDisabled("Lighting");
-        overlayCheckbox("Shadow Cascades", render.shadow.debugVisualizeCascades, "カスケード番号を色で塗ります。");
+        overlayCheckbox("Shadow Cascades", render.shadow.debugVisualizeCascades, LOCT("Colors the cascade numbers."));
         overlayCheckbox("Light Clusters",  render.clustered.debugHeatmap,
-                        "クラスタあたりのライト数をヒートマップで出します (Forward+ / Deferred+)。");
+                        LOCT("Shows the number of lights per cluster as a heat map (Forward+ / Deferred+)."));
 
         ImGui::Separator();
         overlayCheckbox("Stats", ctx.showStats,
-                        "Scene / Game View に各ビューの描画・カリング統計を表示します。");
+                        LOCT("Shows drawing and culling statistics for each view in the Scene / Game View."));
         ImGui::Separator();
         ImGui::Checkbox("Scene Icons", &ctx.showSceneIcons);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("ライト・カメラ・音源などメッシュを持たないコンポーネントのアイコン。\n"
-                              "消すとアイコンのクリック選択も止まります。");
+            ImGui::SetTooltip(LOCT("Icons of components without meshes, such as lights, cameras, and audio sources.\n"
+                                   "Turning it off also stops click selection of icons."));
         if (ctx.showSceneIcons && ImGui::TreeNode("Icon Types##scene_icon_types")) {
             for (int type = 0; type < SceneIconTypeCount(); ++type) {
                 bool visible = IsSceneIconTypeVisible(ctx, type);
@@ -879,8 +880,8 @@ void DrawViewModeControls(EditorContext& ctx, const ImVec4& overlaySurface)
         ImGui::Separator();
         ImGui::Checkbox("Occlusion Culling", &ctx.sceneViewOcclusionCulling);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("地形や不透明メッシュに隠れた描画候補を Scene View で除外します。\n"
-                              "遮蔽を確認できない候補は描画します。既定は無効です。");
+            ImGui::SetTooltip(LOCT("Excludes drawing candidates hidden by terrain or opaque meshes in the Scene View.\n"
+                                   "Candidates whose occlusion cannot be confirmed are drawn. Disabled by default."));
         ImGui::Separator();
         ImGui::Checkbox("Surface snap aligns to normal", &ctx.surfaceSnapAlignToNormal);
         if (ImGui::IsItemHovered())

@@ -31,6 +31,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -610,8 +611,8 @@ static void DrawTransitionEditor(EditorContext& ctx,
             }
             if (paramMissing && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip(
-                    "'%s' というパラメーターは存在しない。この条件は実行時に評価されず、\n"
-                    "遷移は発火しない。ここで既存のパラメーターへ繋ぎ直すこと",
+                    LOCT("Parameter '%s' does not exist. This condition is never evaluated at runtime,\n"
+                         "so the transition never fires. Reconnect it to an existing parameter here"),
                     condition.paramName.c_str());
         }
         ImGui::SameLine();

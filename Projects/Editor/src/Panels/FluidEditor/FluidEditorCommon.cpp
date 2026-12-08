@@ -6,6 +6,7 @@
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Fluid/Authoring/FluidRecipeWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -225,7 +226,7 @@ bool InsertMotionKeyAtPlayhead(EditorContext& ctx, State& state)
     FluidDocument& document = state.document;
     const FluidSelection selection = document.selection;
     if (!selection.IsPart()) {
-        SetStatus(state, "キーを打つ部品を Outliner で選んでください (Sources / Forces / Colliders)", true);
+        SetStatus(state, LOCT("Select a part to key in the Outliner (Sources / Forces / Colliders)"), true);
         return false;
     }
     const fluid::FluidRecipe& current = document.Recipe();
@@ -258,13 +259,13 @@ bool InsertMotionKeyAtPlayhead(EditorContext& ctx, State& state)
     });
     if (full) {
         char text[96]{};
-        std::snprintf(text, sizeof(text), "動きのキーは 1 部品 %d 個までです", fluid::kMaxFluidMotionKeys);
+        std::snprintf(text, sizeof(text), LOCT("A part can have at most %d motion keys"), fluid::kMaxFluidMotionKeys);
         SetStatus(state, text, true);
         return false;
     }
     if (changed) {
         char text[64]{};
-        std::snprintf(text, sizeof(text), "キーを打ちました (t = %.2f s)", state.playhead);
+        std::snprintf(text, sizeof(text), LOCT("Key added (t = %.2f s)"), state.playhead);
         SetStatus(state, text, false);
     }
     return changed;

@@ -9,6 +9,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
@@ -63,13 +64,13 @@ bool Button(EditorContext& ctx, PanelState& state, const char* label,
 const char* AuthoringUnavailableReason(const EditorContext& ctx)
 {
     if (!ctx.activeScene) {
-        return "編集対象Sceneがありません。";
+        return LOCT("There is no Scene to edit.");
     }
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
         return "PlayまたはPause中は制御点を編集できません。Playを終了してください。";
     }
     if (ctx.playMode && ctx.playMode->HasPendingRestore()) {
-        return "Play Sceneの復元中です。完了後に編集できます。";
+        return LOCT("The Play Scene is being restored. You can edit after it finishes.");
     }
     if (ctx.managedBuildBusy) {
         return "Managed buildの実行中は制御点を編集できません。";
@@ -83,12 +84,12 @@ const char* AuthoringUnavailableReason(const EditorContext& ctx)
 const char* PointSourceLabel(const scene::ControlPointSourceTraits& source)
 {
     if (source.inlineNumeric) {
-        return "数値配列 (INLINE)";
+        return LOCT("Numeric array (INLINE)");
     }
     if (source.targetObjects) {
-        return "TargetPoint参照 (POINT_OBJECTS)";
+        return LOCT("TargetPoint reference (POINT_OBJECTS)");
     }
-    return "不正なsource設定";
+    return LOCT("Invalid source setting");
 }
 
 const char* RuntimeModeLabel(scene::ControlPointRuntimeMode mode)
@@ -99,7 +100,7 @@ const char* RuntimeModeLabel(scene::ControlPointRuntimeMode mode)
     if (mode == scene::ControlPointRuntimeMode::BAKED_STATIC) {
         return "BAKED_STATIC";
     }
-    return "不正な実行モード";
+    return LOCT("Invalid runtime mode");
 }
 
 struct IdScope {
@@ -113,7 +114,7 @@ bool ChooseTarget(EditorContext& ctx, PanelState& state, const OpArgs& ownerArgs
 {
     auto* selected = reference.guid.empty() ? nullptr : ctx.activeScene->FindByGuid(reference.guid);
     const char* preview = selected ? selected->name.c_str()
-        : reference.guid.empty() ? "未接続" : "参照先が見つかりません";
+        : reference.guid.empty() ? LOCT("Not connected") : LOCT("Reference not found");
     if (ImGui::BeginCombo(label, preview)) {
         bool handled = false;
         for (auto& target : ctx.activeScene->GameObjects()) {
@@ -137,7 +138,7 @@ bool ChooseTarget(EditorContext& ctx, PanelState& state, const OpArgs& ownerArgs
     if (selected) {
         OpArgs args;
         args.Set("target", selected->instanceId);
-        if (Button(ctx, state, "点を選択", "control_points.select", args)) {
+        if (Button(ctx, state, LOC("Select Point"), "control_points.select", args)) {
             return true;
         }
     }
@@ -159,7 +160,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
         edit.Set("owner", alreadyEditing ? std::string{} : owner.instanceId);
         ImGui::BeginDisabled(!objectSource && !alreadyEditing);
         const bool editHandled = Button(ctx, state,
-            alreadyEditing ? "点編集を終了" : "点編集を開始", "control_points.edit", edit);
+            alreadyEditing ? LOC("End Point Editing") : LOC("Start Point Editing"), "control_points.edit", edit);
         ImGui::EndDisabled();
         if (editHandled) {
             return true;
@@ -169,7 +170,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
     const bool objectSource = scene::ControlPointTraitsOf(component).targetObjects;
     auto sourceArgs = ownerArgs;
     sourceArgs.Set("source", std::string(objectSource ? "INLINE" : "POINT_OBJECTS"));
-    if (Button(ctx, state, objectSource ? "数値へ戻す" : "TargetPointへ変換",
+    if (Button(ctx, state, objectSource ? LOC("Revert to Numeric") : "TargetPointへ変換",
         "control_points.convert", sourceArgs)) {
         return true;
     }
@@ -183,34 +184,34 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
             return std::size_t{2};
         }
     }();
-    ImGui::TextDisabled("位置ソース: %s", PointSourceLabel(scene::ControlPointTraitsOf(component)));
+    ImGui::TextDisabled(LOCT("Position source: %s"), PointSourceLabel(scene::ControlPointTraitsOf(component)));
     if (effectivePointsValid) {
-        ImGui::TextDisabled("有効点数: %zu", effectivePointCount);
+        ImGui::TextDisabled(LOCT("Valid points: %zu"), effectivePointCount);
     } else {
-        ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, "有効点数を解決できません (入力行: %zu)", sourceRowCount);
+        ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Cannot resolve the valid points (input rows: %zu)"), sourceRowCount);
     }
 
     if constexpr (std::is_same_v<Component, scene::LineRendererComponent>) {
         const char* space = component.space == scene::LineSpace::Local ? "Local" :
-            component.space == scene::LineSpace::World ? "World" : "不正";
-        ImGui::TextDisabled("実行モード: %s | 座標系: %s", RuntimeModeLabel(component.pointRuntimeMode), space);
+            component.space == scene::LineSpace::World ? "World" : LOCT("Invalid");
+        ImGui::TextDisabled(LOCT("Runtime mode: %s | Coordinate space: %s"), RuntimeModeLabel(component.pointRuntimeMode), space);
         if (component.space == scene::LineSpace::Local) {
-            ImGui::TextWrapped("Local LineのTargetPointは所有者の子として作成・接続され、所有者と一緒に移動します。");
+            ImGui::TextWrapped(LOCT("TargetPoints of a Local Line are created and connected as children of the owner and move together with it."));
         } else {
-            ImGui::TextWrapped("World LineのTargetPointはScene rootの独立したGameObjectとして作成・接続されます。");
+            ImGui::TextWrapped(LOCT("TargetPoints of a World Line are created and connected as independent GameObjects at the Scene root."));
         }
     } else if constexpr (std::is_same_v<Component, scene::NavMeshPatrolComponent>) {
-        ImGui::TextDisabled("実行モード: %s", RuntimeModeLabel(component.pointRuntimeMode));
-        ImGui::TextWrapped("PatrolのTargetPointはScene rootの独立したGameObjectとして作成・接続されます。");
+        ImGui::TextDisabled(LOCT("Runtime mode: %s"), RuntimeModeLabel(component.pointRuntimeMode));
+        ImGui::TextWrapped(LOCT("TargetPoints of a Patrol are created and connected as independent GameObjects at the Scene root."));
     } else {
-        ImGui::TextDisabled("実行モード: NavMesh Bake時に端点を取り込みます (個別のLIVE/BAKED_STATIC設定なし)。");
-        ImGui::TextWrapped("Off-Mesh LinkのTargetPointはScene rootの独立したGameObjectとして作成・接続されます。");
+        ImGui::TextDisabled(LOCT("Runtime mode: endpoints are captured at NavMesh Bake (no individual LIVE/BAKED_STATIC setting)."));
+        ImGui::TextWrapped(LOCT("TargetPoints of an Off-Mesh Link are created and connected as independent GameObjects at the Scene root."));
     }
 
     if (!objectSource) {
         ImGui::TextWrapped("数値点を使用中です。TargetPointへ変換すると、現在の位置から点GameObjectを作成し、順序付き参照へ接続します。Gizmo編集は変換後に開始できます。");
     } else {
-        ImGui::TextWrapped("参照先を選択して「点を選択」を押すとHierarchyで選べます。点編集を開始するとViewport Gizmoで移動できます。");
+        ImGui::TextWrapped(LOCT("Select a reference and press \"Select Point\" to select it in the Hierarchy. Start point editing to move it with the Viewport Gizmo."));
     }
 
     if constexpr (std::is_same_v<Component, scene::NavMeshPatrolComponent>
@@ -218,18 +219,18 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
         const bool baked = component.pointRuntimeMode == scene::ControlPointRuntimeMode::BAKED_STATIC;
         auto runtime = ownerArgs;
         runtime.Set("mode", std::string(baked ? "LIVE" : "BAKED_STATIC"));
-        if (baked && Button(ctx, state, "TargetPointへ追従", "control_points.set_runtime", runtime)) {
+        if (baked && Button(ctx, state, LOC("Follow TargetPoint"), "control_points.set_runtime", runtime)) {
             return true;
         }
         if (baked) {
             ImGui::SameLine();
         }
-        if (Button(ctx, state, baked ? "ベイクを更新" : "静的ベイク",
+        if (Button(ctx, state, baked ? LOC("Update Bake") : LOC("Static Bake"),
             "control_points.bake", ownerArgs)) {
             return true;
         }
         if (baked) {
-            ImGui::TextDisabled("実行時は最後に保存した数値snapshotを使用します。");
+            ImGui::TextDisabled(LOCT("At runtime the numeric snapshot saved last is used."));
         }
     }
     return false;
@@ -242,26 +243,26 @@ bool DrawLineRows(EditorContext& ctx, scene::GameObject& owner,
     for (std::size_t index = 0; index < line.pointBindings.size(); ++index) {
         const auto& row = line.pointBindings[index];
         IdScope rowScope(static_cast<int>(row.id));
-        if (!ImGui::TreeNode("LinePoint", "点 %zu · ID %u", index + 1, row.id)) {
+        if (!ImGui::TreeNode("LinePoint", LOCT("Point %zu · ID %u"), index + 1, row.id)) {
             continue;
         }
-        bool handled = ChooseTarget(ctx, state, ownerArgs, row.target, row.id, "接続先");
+        bool handled = ChooseTarget(ctx, state, ownerArgs, row.target, row.id, LOCT("Connection target"));
         auto args = ownerArgs;
         args.Set("id", static_cast<int>(row.id));
-        if (!handled && ImGui::SmallButton("参照を外す")) {
+        if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
             handled = Invoke(ctx, state, "control_points.unbind", args);
         }
         ImGui::SameLine();
-        if (!handled && ImGui::SmallButton("行を削除")) {
+        if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
             handled = Invoke(ctx, state, "control_points.remove", args);
         }
         ImGui::SameLine();
-        if (!handled && index > 0 && ImGui::SmallButton("上へ")) {
+        if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
             args.Set("toIndex", static_cast<int>(index - 1));
             handled = Invoke(ctx, state, "control_points.reorder", args);
         }
         ImGui::SameLine();
-        if (!handled && index + 1 < line.pointBindings.size() && ImGui::SmallButton("下へ")) {
+        if (!handled && index + 1 < line.pointBindings.size() && ImGui::SmallButton(LOC("Down"))) {
             args.Set("toIndex", static_cast<int>(index + 1));
             handled = Invoke(ctx, state, "control_points.reorder", args);
         }
@@ -280,37 +281,37 @@ bool DrawPatrolRows(EditorContext& ctx, scene::GameObject& owner,
     for (std::size_t index = 0; index < patrol.waypointBindings.size(); ++index) {
         const auto& row = patrol.waypointBindings[index];
         IdScope rowScope(static_cast<int>(row.id));
-        if (!ImGui::TreeNode("PatrolPoint", "経路点 %zu · ID %u", index + 1, row.id)) {
+        if (!ImGui::TreeNode("PatrolPoint", LOCT("Waypoint %zu · ID %u"), index + 1, row.id)) {
             continue;
         }
-        bool handled = ChooseTarget(ctx, state, ownerArgs, row.target, row.id, "接続先");
+        bool handled = ChooseTarget(ctx, state, ownerArgs, row.target, row.id, LOCT("Connection target"));
         auto args = ownerArgs;
         args.Set("id", static_cast<int>(row.id));
-        if (!handled && ImGui::SmallButton("参照を外す")) {
+        if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
             handled = Invoke(ctx, state, "control_points.unbind", args);
         }
         ImGui::SameLine();
-        if (!handled && ImGui::SmallButton("行を削除")) {
+        if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
             handled = Invoke(ctx, state, "control_points.remove", args);
         }
         ImGui::SameLine();
-        if (!handled && index > 0 && ImGui::SmallButton("上へ")) {
+        if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
             args.Set("toIndex", static_cast<int>(index - 1));
             handled = Invoke(ctx, state, "control_points.reorder", args);
         }
         ImGui::SameLine();
-        if (!handled && index + 1 < patrol.waypointBindings.size() && ImGui::SmallButton("下へ")) {
+        if (!handled && index + 1 < patrol.waypointBindings.size() && ImGui::SmallButton(LOC("Down"))) {
             args.Set("toIndex", static_cast<int>(index + 1));
             handled = Invoke(ctx, state, "control_points.reorder", args);
         }
         if (!handled) {
             float wait = row.waitTime, speed = row.speed;
-            if (property::InputFloat("待ち時間 (s)", &wait, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (property::InputFloat(LOC("Wait time (s)"), &wait, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                 args.Set("waitTime", wait);
                 args.Set("speed", speed);
                 handled = Invoke(ctx, state, "control_points.set_patrol_attributes", args);
             }
-            if (!handled && property::InputFloat("移動速度 (m/s)", &speed, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (!handled && property::InputFloat(LOC("Move speed (m/s)"), &speed, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                 args.Set("waitTime", wait);
                 args.Set("speed", speed);
                 handled = Invoke(ctx, state, "control_points.set_patrol_attributes", args);
@@ -330,25 +331,25 @@ bool DrawNavLink(EditorContext& ctx, scene::GameObject& owner,
     const auto ownerArgs = OwnerArgs(owner, "nav_link");
     for (std::uint32_t id = 1; id <= 2; ++id) {
         IdScope endpoint(static_cast<int>(id));
-        const char* label = id == 1 ? "始点" : "終点";
+        const char* label = id == 1 ? LOCT("Start") : LOCT("End");
         const auto& reference = id == 1 ? link.startTarget : link.endTarget;
         bool handled = ChooseTarget(ctx, state, ownerArgs, reference, id, label);
         auto args = ownerArgs;
         args.Set("id", static_cast<int>(id));
-        if (!handled && !reference.guid.empty() && ImGui::SmallButton("参照を外す")) {
+        if (!handled && !reference.guid.empty() && ImGui::SmallButton(LOC("Clear Reference"))) {
             handled = Invoke(ctx, state, "control_points.unbind", args);
         }
         if (!handled && reference.guid.empty()) {
-            ImGui::InputFloat3(id == 1 ? "新しい始点のワールド位置" : "新しい終点のワールド位置",
+            ImGui::InputFloat3(id == 1 ? LOC("New start world position") : LOC("New end world position"),
                 &state.linkEndpointPositions[id - 1].x);
             args.Set("worldPosition", state.linkEndpointPositions[id - 1]);
-            handled = Button(ctx, state, id == 1 ? "起点を作成" : "終点を作成", "control_points.add", args);
+            handled = Button(ctx, state, id == 1 ? LOC("Create Start Point") : LOC("Create End Point"), "control_points.add", args);
         }
         if (handled) {
             return true;
         }
     }
-    ImGui::TextWrapped("始点と終点をそれぞれ選び、「点を選択」でHierarchyへ移動してからViewport Gizmoで編集します。");
+    ImGui::TextWrapped(LOCT("Select the start and the end, then use \"Select Point\" to jump to the Hierarchy and edit with the Viewport Gizmo."));
     return false;
 }
 
@@ -380,7 +381,7 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
     }
     const char* unavailableReason = AuthoringUnavailableReason(ctx);
     if (unavailableReason) {
-        ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, "編集不可: %s", unavailableReason);
+        ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Cannot edit: %s"), unavailableReason);
     }
     ImGui::BeginDisabled(unavailableReason != nullptr);
     bool handled = false;
@@ -389,10 +390,10 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         const auto snapshot = scene::ResolveLineControlPoints(*ctx.activeScene, object.GetID(), *line,
             scene::ControlPointReadContext::AUTHORING);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, "点が変更されています。実行前にベイクを更新してください。");
+            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before running."));
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped("Lineの点数、参照先、または座標を確認してください。");
+            ImGui::TextWrapped(LOCT("Check the number of points, the references or the coordinates of the Line."));
         }
         handled = DrawSourceControls(ctx, object, *line, "line", snapshot.points.size(), snapshot.valid, state);
         if (!handled && scene::ControlPointTraitsOf(*line).targetObjects) {
@@ -400,10 +401,10 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         }
         if (!handled && scene::ControlPointTraitsOf(*line).targetObjects) {
             const bool worldSpace = line->space == scene::LineSpace::World;
-            ImGui::InputFloat3(worldSpace ? "新しい点のワールド位置" : "新しい点のOwner Local位置", &state.newPosition.x);
+            ImGui::InputFloat3(worldSpace ? LOC("New point world position") : LOC("New point Owner Local position"), &state.newPosition.x);
             auto args = OwnerArgs(object, "line");
             args.Set(worldSpace ? "worldPosition" : "localPosition", state.newPosition);
-            handled = Button(ctx, state, "点を追加", "control_points.add", args);
+            handled = Button(ctx, state, LOC("Add Point"), "control_points.add", args);
         }
     }
     if (!handled && patrol) {
@@ -411,29 +412,29 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
         const auto snapshot = scene::ResolveNavMeshPatrolPoints(*ctx.activeScene,
             object.GetID(), *patrol, scene::ControlPointReadContext::AUTHORING);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, "点が変更されています。実行前にベイクを更新してください。");
+            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before running."));
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped("巡回点の参照先、座標、または属性を確認してください。");
+            ImGui::TextWrapped(LOCT("Check the references, coordinates or attributes of the patrol points."));
         }
         handled = DrawSourceControls(ctx, object, *patrol, "patrol", snapshot.points.size(), snapshot.valid, state);
         if (!handled && scene::ControlPointTraitsOf(*patrol).targetObjects) {
             handled = DrawPatrolRows(ctx, object, *patrol, state);
         }
         if (!handled && scene::ControlPointTraitsOf(*patrol).targetObjects) {
-            property::InputFloat3("新しい巡回点のワールド位置", &state.newPosition.x);
+            property::InputFloat3(LOC("New patrol point world position"), &state.newPosition.x);
             auto args = OwnerArgs(object, "patrol");
             args.Set("worldPosition", state.newPosition);
             args.Set("waitTime", patrol->waitTime);
             args.Set("speed", 0.0f);
-            handled = Button(ctx, state, "巡回点を追加", "control_points.add", args);
+            handled = Button(ctx, state, LOC("Add Patrol Point"), "control_points.add", args);
         }
     }
     if (!handled && link) {
         ImGui::SeparatorText("NavMesh Off-Mesh Link");
         const auto snapshot = scene::ResolveNavMeshOffMeshLinkEndpoints(*ctx.activeScene, object.GetID(), *link);
         if (!snapshot.valid) {
-            ImGui::TextWrapped("始点と終点の参照先または座標を確認してください。");
+            ImGui::TextWrapped(LOCT("Check the references or coordinates of the start and end."));
         }
         handled = DrawSourceControls(ctx, object, *link, "nav_link", snapshot.valid ? 2u : 0u, snapshot.valid, state);
         if (!handled && scene::ControlPointTraitsOf(*link).targetObjects) {

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -289,7 +290,7 @@ bool DrawTextureTypeCombo(const char* label, ImportCategory category, asset::Tex
     if (locked) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("この拡張子では %s 固定です", asset::TEXTURE_TYPE_TABLE.ToDisplayCString(type, "Color"));
+            ImGui::SetTooltip(LOCT("Fixed to %s for this extension"), asset::TEXTURE_TYPE_TABLE.ToDisplayCString(type, "Color"));
         }
     }
     return changed;

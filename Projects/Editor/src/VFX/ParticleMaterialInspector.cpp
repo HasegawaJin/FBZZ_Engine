@@ -8,6 +8,7 @@
 
 #include <Editor/Fluid/Preview/FlipbookInspector.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <imgui.h>
 #include <string>
@@ -38,22 +39,24 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "テクスチャのどこを「不透明度」として読むかを選びます。\n\n"
-                "Texture Alpha : アルファ付き素材 (通常の PNG/TGA)\n"
-                "Luminance     : 黒背景でアルファが無い素材。明るいほど濃く出ます\n"
-                "Inverted      : 白背景の素材。暗いほど濃く出ます\n"
-                "R/G/B Channel : 1枚に複数のマスクを詰めたパック済み素材\n"
-                "Inverted Alpha: アルファの意味が逆になっている素材\n\n"
-                "素材を Alpha Blend にしたら黒い四角が出る場合は Luminance を選びます。\n"
-                "この選択肢は全マテリアル共通の語彙です (Rendering/Mask.hlsli)。");
+                LOCT("Chooses which part of the texture is read as \"opacity\".\n"
+                "\n"
+                "Texture Alpha : material with alpha (ordinary PNG/TGA)\n"
+                "Luminance     : material with a black background and no alpha. Brighter means denser\n"
+                "Inverted      : material with a white background. Darker means denser\n"
+                "R/G/B Channel : packed material with several masks in one image\n"
+                "Inverted Alpha: material whose alpha meaning is reversed\n"
+                "\n"
+                "If a black rectangle appears after switching to Alpha Blend, choose Luminance.\n"
+                "These options are shared vocabulary across all materials (Rendering/Mask.hlsli)."));
         if (particle.alphaSource == scene::ParticleAlphaSource::TextureAlpha
             && !renderer::GetBlendModeTraits(material.blendMode).accumulates) {
-            ImGui::TextDisabled("黒い矩形が出る場合はアルファ無し素材です。Luminance を試してください。");
+            ImGui::TextDisabled(LOCT("A black rectangle means the material has no alpha. Try Luminance."));
         }
 
         changed |= property::DragFloat("HDR Emissive", &particle.emissiveScale, 0.01f, 0.0f, 100.0f);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("粒子色に掛かる倍率。1 を超えるとブルームが拾います。");
+            ImGui::SetTooltip(LOCT("Multiplier applied to the particle color. Values above 1 are picked up by bloom."));
         }
 
         changed |= property::Checkbox("Soft Particles", &particle.softParticles);
@@ -66,9 +69,9 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
         changed |= property::DragFloat("Camera Fade Far##pm_camera_fade_far", &particle.cameraFadeFar,
                                     0.01f, 0.0f, 100.0f);
         if (particle.cameraFadeNear >= particle.cameraFadeFar) {
-            ImGui::TextDisabled("Near >= Far のあいだは無効 (カメラ距離で薄めません)。");
+            ImGui::TextDisabled(LOCT("Disabled while Near >= Far (no fade by camera distance)."));
         } else if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Near より近い粒子を薄くする。カメラが煙に突っ込んで画面が埋まるのを防ぐ。");
+            ImGui::SetTooltip(LOCT("Fades particles closer than Near. Prevents the screen from being filled when the camera pushes into smoke."));
         }
     }
 
@@ -84,14 +87,14 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
             changed |= property::AssetPathField("Distortion Map (normal)", material.textures["normal"],
                                                widgets::kTextureAssetFilter, projectRoot);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("歪みの向きを決める RG マップです。\n"
-                                  "未設定なら albedo の RG を流用しますが、\n"
-                                  "その場合は素材を差し替えると曲がる向きも変わります。");
+                ImGui::SetTooltip(LOCT("RG map that sets the direction of the distortion.\n"
+                                  "If unset, the RG of the albedo is reused,\n"
+                                  "and then swapping the material also changes the bend direction."));
             changed |= property::DragFloat("Chromatic Aberration", &particle.distortionChromatic,
                                         0.01f, 0.0f, 4.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("屈折率の波長依存を RGB のずれで表します。\n"
-                                  "衝撃波の縁が単色で滑るのを防ぎます。");
+                ImGui::SetTooltip(LOCT("Expresses the wavelength dependence of the refractive index as an RGB offset.\n"
+                                  "Prevents the edge of a shockwave from sliding as a single color."));
         }
     }
 
@@ -109,18 +112,18 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
             // (ambient + N·L) で塗る」だけになり、暗い環境で煙が真っ黒に潰れる。
             changed |= property::SliderFloat("Lighting Strength", &particle.lightingStrength, 0.0f, 1.0f);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("0 = 元の色そのまま / 1 = 完全にライティングで置換");
+                ImGui::SetTooltip(LOCT("0 = keep the original color / 1 = fully replaced by lighting"));
             }
             changed |= property::SliderFloat("Smoke Wrap", &particle.smokeWrap, 0.0f, 1.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("陰側への光の回り込みです。\n"
-                                  "0 だと不透明な球の陰影になり、明暗の境界が硬く黒く落ちます。");
+                ImGui::SetTooltip(LOCT("Light wrapping around to the shadowed side.\n"
+                                  "At 0 it shades like an opaque sphere, with a hard, black light-to-dark boundary."));
             changed |= property::DragFloat("Smoke Transmission", &particle.smokeTransmission,
                                         0.01f, 0.0f, 8.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("逆光透過 (前方散乱) の強さです。\n"
-                                  "光源が煙の向こうにあるとき、縁が光って厚みが見えます。\n"
-                                  "0 だと炎が煙の背後にあっても煙は暗いままです。");
+                ImGui::SetTooltip(LOCT("Strength of back-lit transmission (forward scattering).\n"
+                                  "When the light source is behind the smoke, the edges glow and thickness becomes visible.\n"
+                                  "At 0 the smoke stays dark even with a flame behind it."));
             if (particle.smokeTransmission > 0.0f)
                 changed |= property::DragFloat("Back Scatter Power", &particle.smokeBackScatterPower,
                                             0.1f, 0.1f, 64.0f);
@@ -128,24 +131,24 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
 
         changed |= property::Checkbox("Six-way Lightmaps", &particle.sixWayMaps);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Volume Flipbook Baker の 6-way 出力で陰影を付けます。\n"
-                              "albedo = _6wayP (右/上/奥/α)、emissive = _6wayN (左/下/手前/発光)。\n"
-                              "光を回すと、明暗が煙の形に沿って回り込みます。");
+            ImGui::SetTooltip(LOCT("Shades using the 6-way output of Volume Flipbook Baker.\n"
+                              "albedo = _6wayP (right/up/back/alpha), emissive = _6wayN (left/down/front/emission).\n"
+                              "When the light rotates, the light and dark wrap around the shape of the smoke."));
         if (particle.sixWayMaps) {
             const auto negative = material.textures.find("emissive");
             if (negative == material.textures.end() || negative->second.empty()) {
-                ImGui::TextColored({ 1.0f, 0.65f, 0.3f, 1.0f }, "emissive スロットに _6wayN を割り当ててください");
+                ImGui::TextColored({ 1.0f, 0.65f, 0.3f, 1.0f }, LOCT("Assign _6wayN to the emissive slot"));
             }
             changed |= property::ColorEdit3("Six-way Emission", &particle.sixWayEmissionColor.x,
                                          ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("_6wayN の A (発光マスク) に掛ける色です。炎の芯は影の中でも光ります。");
+                ImGui::SetTooltip(LOCT("Color multiplied with A (emission mask) of _6wayN. The core of a flame glows even in shadow."));
             }
         }
         changed |= property::Checkbox("Receive Point Lights", &particle.punctualLighting);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Point / Spot / 面光源を粒子の中心で受けます (松明の横の煙が照らされる)。\n"
-                              "画素ごとにライト一覧を走査するので、画面を覆う煙では重くなります。");
+            ImGui::SetTooltip(LOCT("Receives Point / Spot / area lights at the particle center (smoke next to a torch is lit).\n"
+                              "The light list is scanned per pixel, so it is heavy for smoke that covers the screen."));
 
         if (property::Checkbox("Volumetric Smoke", &particle.volumetric)) {
             if (particle.volumetric) {
@@ -154,22 +157,22 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
             changed = true;
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("ビルボード内で密度場をレイマーチして厚みを出します。\n"
-                              "カメラが回り込んでも「紙が回った」ように見えません。\n"
-                              "テクスチャは使わず密度場で色を作るため Six-way とは排他です。");
+            ImGui::SetTooltip(LOCT("Ray-marches a density field inside the billboard to give thickness.\n"
+                              "Even when the camera moves around, it does not look like \"a sheet of paper turning\".\n"
+                              "Color is built from the density field without textures, so it is mutually exclusive with Six-way."));
         if (particle.volumetric) {
             changed |= property::DragInt("Volumetric Steps", &particle.volumetricSteps, 1, 1, 64);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("1 ピクセルあたりのループ回数です。増やすほど滑らかですが重くなります。");
+                ImGui::SetTooltip(LOCT("Number of loop iterations per pixel. Higher is smoother but heavier."));
             }
             changed |= property::DragFloat("Density", &particle.volumetricDensity, 0.01f, 0.0f, 20.0f);
             changed |= property::SliderFloat("Anisotropy", &particle.volumetricAnisotropy, -0.95f, 0.95f);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("正で前方散乱。逆光のとき煙の縁が光ります。");
+                ImGui::SetTooltip(LOCT("Positive values give forward scattering. When back-lit, the edges of the smoke glow."));
             }
             changed |= property::DragFloat("Noise Scale", &particle.volumetricNoiseScale, 0.05f, 0.0f, 32.0f);
             if (renderer::GetBlendModeTraits(material.blendMode).accumulates) {
-                ImGui::TextDisabled("出力は事前乗算アルファです。Premultiplied ブレンドを推奨します。");
+                ImGui::TextDisabled(LOCT("The output is premultiplied alpha. Premultiplied blending is recommended."));
             }
         }
     }
@@ -178,27 +181,25 @@ bool DrawParticleMaterialInspector(FlipbookInspectorState& flipbook, asset::Mate
     {
         changed |= property::Checkbox("Receive Shadows", &particle.receiveShadows);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("影の中で粒子を暗くします。\n"
-                              "煙・埃が背景から浮いて見える最大の原因がこれです。\n"
-                              "発光エフェクト(加算)では通常オフのままにします。");
+            ImGui::SetTooltip(LOCT("Darkens particles in shadow.\n"
+                              "This is the biggest reason smoke and dust look lifted off the background.\n"
+                              "For emissive (additive) effects, normally leave it off."));
         if (particle.receiveShadows) {
             changed |= property::SliderFloat("Shadow Strength", &particle.shadowStrength, 0.0f, 1.0f);
             if (renderer::GetBlendModeTraits(material.blendMode).accumulates)
-                ImGui::TextDisabled("加算ブレンドでは影が暗くしても見えにくくなります。"
-                                    "煙は Alpha / Premultiplied を推奨。");
+                ImGui::TextDisabled(LOCT("With additive blending, shadow darkening is hard to see. Alpha / Premultiplied is recommended for smoke."));
         }
         // 自己影。受け影とは別の現象なので、別のスライダーとして並べる。
         changed |= property::DragFloat("Self Shadow", &particle.selfShadowStrength,
                                     0.01f, 0.0f, 8.0f, "%.2f");
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "粒子群が自分自身へ落とす影の濃さ (0 で無効)。\n"
-                "受け影は「他の物体が落とす影」だけを扱うため、これが無いと\n"
-                "粒子をいくら重ねても光の当たり方が一様で、厚みのある煙・雲が平坦に見えます。\n"
-                "有効にすると光源から見た密度を積む追加パスが走り、GPU シミュレーションは使えません。");
+                LOCT("Density of the shadow the particle group casts on itself (0 disables).\n"
+                "Received shadows only handle \"shadows cast by other objects\", so without this\n"
+                "the lighting stays uniform however many particles overlap, and thick smoke or clouds look flat.\n"
+                "When enabled, an extra pass accumulating density as seen from the light runs, and GPU simulation cannot be used."));
         if (particle.selfShadowStrength > 0.0f)
-            ImGui::TextDisabled("光源側の密度から Beer-Lambert 則で減衰させる近似です。"
-                                "厚みの表現が目的で、物理的な正確さは狙っていません。");
+            ImGui::TextDisabled(LOCT("An approximation that attenuates by the Beer-Lambert law from the density on the light side. It aims to express thickness, not physical accuracy."));
     }
 
     ImGui::PopID();

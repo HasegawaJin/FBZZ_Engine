@@ -17,6 +17,7 @@
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -79,12 +80,12 @@ scene::GameObject* ResolveOwner(EditorContext& ctx)
 const char* SourceLabel(const scene::ControlPointSourceTraits& source)
 {
     if (source.inlineNumeric) {
-        return "数値点";
+        return LOCT("Numeric points");
     }
     if (source.targetObjects) {
-        return "TargetPoint参照";
+        return LOCT("TargetPoint reference");
     }
-    return "不正な位置ソース";
+    return LOCT("Invalid position source");
 }
 
 const char* RuntimeLabel(scene::ControlPointRuntimeMode mode)
@@ -95,7 +96,7 @@ const char* RuntimeLabel(scene::ControlPointRuntimeMode mode)
     case scene::ControlPointRuntimeMode::BAKED_STATIC:
         return "BAKED_STATIC";
     default:
-        return "不正な実行モード";
+        return LOCT("Invalid run mode");
     }
 }
 
@@ -154,19 +155,19 @@ void CollectComponentViews(scene::Scene& world, scene::GameObject& owner,
 const char* UnavailableReason(const EditorContext& ctx, bool editable)
 {
     if (!ctx.activeScene) {
-        return "編集対象 Scene がありません";
+        return LOCT("No Scene to edit");
     }
     if (!editable) {
-        return "Play / Pause 中は編集できません";
+        return LOCT("Cannot edit during Play / Pause");
     }
     if (ctx.playMode && ctx.playMode->HasPendingRestore()) {
-        return "Play Scene の復元中です";
+        return LOCT("The Play Scene is being restored");
     }
     if (ctx.managedBuildBusy) {
-        return "Managed build の実行中です";
+        return LOCT("A Managed build is running");
     }
     if (!ctx.undoStack || !ctx.undoStack->IsRecordingEnabled()) {
-        return "Undo 記録が利用できません";
+        return LOCT("Undo recording is unavailable");
     }
     return nullptr;
 }
@@ -231,19 +232,19 @@ bool DrawOwnerView(EditorContext& ctx, OverlayState& state, scene::GameObject& o
     const bool authoringAllowed = IsControlPointAuthoringAllowed(ctx);
     const bool ownerLocked = ctx.IsLocked(owner.GetID());
     ImGui::PushID(view.kind);
-    ImGui::Text("%s · %zu点", view.label, view.pointCount);
+    ImGui::Text(LOCT("%s · %zu point(s)"), view.label, view.pointCount);
     if (view.hasRuntimeMode) {
-        ImGui::TextDisabled("位置: %s | 実行: %s", SourceLabel(view.source), RuntimeLabel(view.runtime));
+        ImGui::TextDisabled(LOCT("Position: %s | Run: %s"), SourceLabel(view.source), RuntimeLabel(view.runtime));
     } else {
-        ImGui::TextDisabled("位置: %s | 実行: NavMesh Bake時に取り込み", SourceLabel(view.source));
+        ImGui::TextDisabled(LOCT("Position: %s | Run: imported at NavMesh Bake"), SourceLabel(view.source));
     }
     if (!view.statusKnown) {
-        ImGui::TextDisabled("常時解析を省略しています。");
+        ImGui::TextDisabled(LOCT("Constant analysis is skipped."));
         ImGui::BeginDisabled(!editable);
-        const bool diagnosePressed = ImGui::SmallButton("状態を確認");
+        const bool diagnosePressed = ImGui::SmallButton(LOC("Check status"));
         ImGui::EndDisabled();
         if (!editable) {
-            ImGui::TextDisabled("状態確認はEditモードで行えます。");
+            ImGui::TextDisabled(LOCT("Status check is available in Edit mode."));
         }
         if (diagnosePressed) {
             std::vector<ComponentView> diagnosedViews;
@@ -255,30 +256,30 @@ bool DrawOwnerView(EditorContext& ctx, OverlayState& state, scene::GameObject& o
                 }
             }
             if (view.statusKnown && view.stale) {
-                state.statusMessage = "確認時点: 静的ベイクが古くなっています";
+                state.statusMessage = LOCT("As of the check: the static bake is out of date");
             } else if (view.statusKnown && !view.valid) {
-                state.statusMessage = "確認時点: 点の参照先または座標を確認してください";
+                state.statusMessage = LOCT("As of the check: check the point references or coordinates");
             } else if (view.statusKnown) {
-                state.statusMessage = "確認時点: 制御点とベイクは有効です";
+                state.statusMessage = LOCT("As of the check: control points and bake are valid");
             } else {
-                state.statusMessage = "状態を確認できませんでした";
+                state.statusMessage = LOCT("Could not check the status");
             }
             ImGui::TextWrapped("%s", state.statusMessage.c_str());
-            ImGui::TextDisabled("詳細とベイク更新はInspectorで確認してください。");
+            ImGui::TextDisabled(LOCT("Check the details and bake updates in the Inspector."));
             ImGui::PopID();
             return true;
         }
         if (!state.statusMessage.empty()) {
             ImGui::TextWrapped("%s", state.statusMessage.c_str());
         }
-        ImGui::TextDisabled("詳細とベイク更新はInspectorで確認してください。");
+        ImGui::TextDisabled(LOCT("Check the details and bake updates in the Inspector."));
     } else if (view.stale) {
-        ImGui::TextColored({1.0f, 0.72f, 0.25f, 1.0f}, "静的ベイクが古くなっています");
+        ImGui::TextColored({1.0f, 0.72f, 0.25f, 1.0f}, LOCT("The static bake is out of date"));
     } else if (!view.valid) {
-        ImGui::TextColored({1.0f, 0.72f, 0.25f, 1.0f}, "点の参照先または座標を確認してください");
+        ImGui::TextColored({1.0f, 0.72f, 0.25f, 1.0f}, LOCT("Check the point references or coordinates"));
     }
 
-    const char* editLabel = active ? "点編集を終了" : "点編集を開始";
+    const char* editLabel = active ? LOC("End point editing") : LOC("Start point editing");
     OpArgs edit;
     edit.Set("owner", active ? std::string{} : owner.instanceId);
     const bool editAllowed = editable && !blocked && authoringAllowed
@@ -374,12 +375,12 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
     const float wrapWidth = width - 16.0f;
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wrapWidth);
 
-    ImGui::TextUnformatted("制御点");
+    ImGui::TextUnformatted(LOCT("Control points"));
     const char* unavailable = UnavailableReason(ctx, editable);
     if (unavailable) {
-        ImGui::TextColored({1.0f, 0.72f, 0.25f, 1.0f}, "編集不可: %s", unavailable);
+        ImGui::TextColored({1.0f, 0.72f, 0.25f, 1.0f}, LOCT("Cannot edit: %s"), unavailable);
     } else if (blocked) {
-        ImGui::TextDisabled("別のViewportツールが入力中です");
+        ImGui::TextDisabled(LOCT("Another Viewport tool is receiving input"));
     }
 
     bool handled = false;
@@ -388,7 +389,7 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             handled = DrawOwnerView(ctx, state, *owner, views.front(), editable, blocked);
         }
         if (!handled && views.size() > 1) {
-            ImGui::TextDisabled("他の点列設定はInspectorに表示されます");
+            ImGui::TextDisabled(LOCT("Other point-list settings are shown in the Inspector"));
         }
         if (!state.message.empty()) {
             ImGui::TextColored({1.0f, 0.62f, 0.48f, 1.0f}, "%s", state.message.c_str());
@@ -397,17 +398,17 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
             const auto& first = views.front();
             const char* help = nullptr;
             if (first.source.inlineNumeric) {
-                help = "変換すると、現在の位置にTargetPointを作成して順序付き参照へ接続します。";
+                help = LOCT("Converting creates TargetPoints at the current positions and connects them as ordered references.");
             } else if (std::string_view(first.kind) == "line") {
                 const auto* line = owner->GetComponent<scene::LineRendererComponent>();
                 help = line && line->space == scene::LineSpace::Local
-                    ? "Local Lineの点は所有者の子です。点をクリックして選択し、移動Gizmoで調整します。"
-                    : "World Lineの点はScene rootの独立Objectです。クリックして選択し、移動Gizmoで調整します。";
+                    ? LOCT("Points of a Local Line are children of the owner. Click a point to select it and adjust with the Move Gizmo.")
+                    : LOCT("Points of a World Line are independent Objects at the Scene root. Click to select and adjust with the Move Gizmo.");
             } else if (std::string_view(first.kind) == "patrol"
                 || std::string_view(first.kind) == "nav_link") {
-                help = "点はScene rootの独立Objectです。点をクリックして選択し、移動Gizmoで調整します。";
+                help = LOCT("Points are independent Objects at the Scene root. Click a point to select it and adjust with the Move Gizmo.");
             } else {
-                help = "点をクリックして選択し、移動Gizmoをドラッグします。回転・拡縮は対応するGizmoを選びます。";
+                help = LOCT("Click a point to select it and drag the Move Gizmo. For rotation and scaling, choose the corresponding Gizmo.");
             }
             const float remainingHeight = cardMax.y - ImGui::GetCursorScreenPos().y - 6.0f;
             const float helpHeight = ImGui::CalcTextSize(help, nullptr, false, wrapWidth).y
@@ -424,8 +425,8 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
         ImGui::Separator();
         const float lineHeight = ImGui::GetTextLineHeightWithSpacing();
         if (cardMax.y - ImGui::GetCursorScreenPos().y - 6.0f >= lineHeight) {
-            ImGui::Text("選択中: %s", selectedPoint->name.c_str());
-            const char* instructions = "クリックで選択、Shiftで追加、Ctrlで切替。移動Gizmoをドラッグして位置を調整します。";
+            ImGui::Text(LOCT("Selected: %s"), selectedPoint->name.c_str());
+            const char* instructions = LOCT("Click to select, Shift to add, Ctrl to toggle. Drag the Move Gizmo to adjust positions.");
             const float instructionHeight = ImGui::CalcTextSize(instructions, nullptr, false, wrapWidth).y
                 + ImGui::GetStyle().ItemSpacing.y;
             if (cardMax.y - ImGui::GetCursorScreenPos().y - 6.0f >= instructionHeight) {

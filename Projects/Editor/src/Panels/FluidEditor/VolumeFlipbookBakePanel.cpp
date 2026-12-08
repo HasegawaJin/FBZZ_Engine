@@ -14,6 +14,7 @@
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -115,7 +116,8 @@ bool DrawEmitterSettings(asset::VolumeEmitterSettings& e)
     bool changed = false;
     changed |= property::Checkbox("Burst", &e.burst);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("オン: 0 コマ目で全部出す一発もの\nオフ: 一定間隔で湧き続ける (Loop できる)");
+        ImGui::SetTooltip(LOCT("On: everything bursts out at frame 0 (one-shot)\n"
+                               "Off: keeps emitting at a fixed interval (can loop)"));
     }
     changed |= ImGui::DragInt(e.burst ? "Count" : "Count / sec", &e.count, 1.0f, 1, 512);
     changed |= property::DragFloat3("Origin", &e.origin.x, 0.01f, -1.0f, 1.0f);
@@ -139,17 +141,17 @@ bool DrawEmitterSettings(asset::VolumeEmitterSettings& e)
     changed |= property::DragFloat("Cooling Time", &e.coolingTime, 0.01f, 0.01f, 10.0f, "%.2f s");
     changed |= property::SliderFloat("Liquid", &e.liquid, 0.0f, 1.0f);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("0 = 煙 / 1 = 液体 (表面と反射を持つ)。描き方は Look > Liquid で決めます。");
+        ImGui::SetTooltip(LOCT("0 = smoke / 1 = liquid (has surface and reflections). How it is drawn is set in Look > Liquid."));
     }
     changed |= property::SliderFloat("Noise Scale", &e.noiseScale, 0.0f, 1.0f);
     changed |= property::DragFloat("Stretch", &e.stretch, 0.01f, 1.0f, 6.0f);
     changed |= property::DragFloat("Stretch / Speed", &e.stretchPerSpeed, 0.01f, 0.0f, 5.0f);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("進行方向への伸び = Stretch + Stretch/Speed × 速さ。速い液滴ほど細長い筋になります。");
+        ImGui::SetTooltip(LOCT("Elongation along the direction of travel = Stretch + Stretch/Speed x speed. Faster droplets become longer streaks."));
     }
     changed |= ImGui::DragFloatRange2("Color Key", &e.colorKeyMin, &e.colorKeyMax, 0.01f, 0.0f, 1.0f);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("puff ごとにこの範囲から乱数で選び、Look > Albedo Ramp の色を引きます。");
+        ImGui::SetTooltip(LOCT("Chosen randomly from this range per puff, and picks a color from Look > Albedo Ramp."));
     }
     return changed;
 }
@@ -170,8 +172,8 @@ std::string DescribeFrameRange(const std::vector<std::uint8_t>& issues, std::uin
     if (first < 0) {
         return {};
     }
-    return first == last ? "コマ " + std::to_string(first)
-                         : "コマ " + std::to_string(first) + "〜" + std::to_string(last);
+    return first == last ? LOCT("Frame ") + std::to_string(first)
+                         : LOCT("Frame ") + std::to_string(first) + LOCT("-") + std::to_string(last);
 }
 
 std::string StemOf(const std::string& path)
@@ -362,7 +364,7 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
     auto& source = m_settings.source;
     bool changed = false;
 
-    ImGui::TextDisabled(".fluid の 3D プレビューと焼きは Fluid Editor で行います");
+    ImGui::TextDisabled(LOCT("3D preview and baking of a .fluid are done in the Fluid Editor"));
 
     if (ImGui::BeginCombo("Preset", source.preset.c_str())) {
         for (const asset::VolumeSourceDesc& desc : asset::VolumeSources()) {
@@ -383,7 +385,7 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
         ImGui::EndCombo();
     }
     if (const asset::VolumeSourceDesc* desc = asset::FindVolumeSource(source.preset); desc == nullptr) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "登録されていないソースです: %s", source.preset.c_str());
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, LOCT("Unregistered source: %s"), source.preset.c_str());
     } else if (!desc->description.empty()) {
         ImGui::TextDisabled("%s", desc->description.c_str());
     }
@@ -404,8 +406,8 @@ void VolumeFlipbookBakePanel::DrawSourceSettings(EditorContext& /*ctx*/)
     if (asset::VolumeSourceCanLoop(source)) {
         changed |= property::Checkbox("Loop", &source.loop);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("最終コマの次が先頭コマに厳密に繋がるよう、湧く間隔を調整します。\n"
-                              "マテリアルは FPS モードで再生します。");
+            ImGui::SetTooltip(LOCT("Adjusts the spawn interval so the last frame connects exactly to the first.\n"
+                                   "The material plays in FPS mode."));
     }
     if (source.preset == asset::kVolumeEmitterSourceName
         && ImGui::TreeNodeEx("Emitter", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -434,74 +436,74 @@ void VolumeFlipbookBakePanel::DrawLookSettings()
         changed = true;
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("選んでいるソースの推奨 Look へ戻します (カメラと光の向きはそのまま)。");
+        ImGui::SetTooltip(LOCT("Restore the recommended Look of the selected source (camera and light direction are kept)."));
     }
     changed |= property::SliderFloat("Camera Yaw", &m_settings.cameraYawDegrees, -180.0f, 180.0f, "%.0f deg");
     changed |= property::DragFloat("Framing", &m_settings.halfExtent, 0.01f, 0.3f, 2.0f);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("タイルが写す範囲の半幅。1 で箱 [-1,1] がちょうど収まります。\n"
-                          "小さくすると煙が大きく写る代わりに、縁で切れやすくなります。");
+        ImGui::SetTooltip(LOCT("Half-width of the area each tile captures. 1 fits the box [-1,1] exactly.\n"
+                               "Smaller makes the smoke appear larger but clips more easily at the edges."));
     changed |= property::SliderFloat("Light Yaw", &m_settings.lightYawDegrees, -180.0f, 180.0f, "%.0f deg");
     changed |= property::SliderFloat("Light Pitch", &m_settings.lightPitchDegrees, -10.0f, 90.0f, "%.0f deg");
     changed |= property::ColorEdit3("Light Color", &m_settings.lightColor.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
     changed |= property::ColorEdit3("Ambient", &m_settings.ambient.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float);
     changed |= property::DragFloat("Extinction", &m_settings.extinction, 0.1f, 0.0f, 100.0f);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("煙の濃さ。液体の濃さは Liquid > Extinction です。");
+        ImGui::SetTooltip(LOCT("Smoke density. Liquid density is Liquid > Extinction."));
     }
     changed |= property::SliderFloat("Anisotropy", &m_settings.anisotropy, -0.9f, 0.9f);
     changed |= property::DragFloat("Emission", &m_settings.emissionIntensity, 0.1f, 0.0f, 100.0f);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("不透明な炎の芯 (温度 1) の明るさ。煙の濃さ (Extinction) を変えても明るさは変わりません。");
+        ImGui::SetTooltip(LOCT("Brightness of the opaque fire core (temperature 1). Changing the smoke density (Extinction) does not change the brightness."));
     }
     changed |= property::DragFloat("Exposure", &m_settings.exposure, 0.01f, 0.01f, 8.0f);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("HDR の色を 8bit へ落とすときの倍率。\n"
-                          "マテリアルの HDR Emissive に 1/Exposure を入れて明るさを戻します。");
+        ImGui::SetTooltip(LOCT("Multiplier when HDR color is reduced to 8 bit.\n"
+                               "The material's HDR Emissive gets 1/Exposure to restore the brightness."));
     changed |= property::DragInt("Ray Steps", &m_settings.raySteps, 1.0f, 16, 512);
     changed |= property::DragInt("Shadow Steps", &m_settings.shadowSteps, 1.0f, 1, 64);
     changed |= property::Checkbox("Six-way Lightmaps", &m_settings.sixWayLightmaps);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("色の Atlas に加えて 6 方向ライトマップ (_6wayP / _6wayN) も焼きます。\n"
-                          "ランタイムで光の向きを変えても陰影が回り込みます (焼く時間は延びます)。");
+        ImGui::SetTooltip(LOCT("Also bakes 6-way lightmaps (_6wayP / _6wayN) in addition to the color Atlas.\n"
+                               "Shading wraps around even if the light direction changes at runtime (baking takes longer)."));
 
     if (ImGui::TreeNodeEx("Quality", ImGuiTreeNodeFlags_DefaultOpen)) {
         changed |= property::SliderInt("Scattering Octaves", &m_settings.scatteringOctaves, 1, 6);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("多重散乱の段数です (1 = 単散乱)。\n"
-                              "増やすほど光が煙の奥まで回り込み、内側から明るい柔らかい煙になります。");
+            ImGui::SetTooltip(LOCT("Number of multiple-scattering steps (1 = single scattering).\n"
+                                   "More steps let light reach deeper into the smoke, making it softly lit from inside."));
         changed |= property::SliderFloat("Sky Occlusion", &m_settings.skyOcclusion, 0.0f, 1.0f);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("環境光を上に積もった煙が遮る割合です。煙の下側が暗くなり、塊に重さが出ます。");
+            ImGui::SetTooltip(LOCT("How much of the ambient light is blocked by smoke piled above. The underside of the smoke gets darker, giving the mass weight."));
         }
         changed |= property::SliderFloat("Detail Strength", &m_settings.detailStrength, 0.0f, 1.0f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("格子より細かい起伏を、流れに乗せたノイズで足します。\n"
-                              "低い解像度で解いた流体ほど効きます。");
+            ImGui::SetTooltip(LOCT("Adds detail finer than the grid with noise carried along the flow.\n"
+                                   "The lower the solve resolution, the stronger the effect."));
         if (m_settings.detailStrength > 0.0f) {
             changed |= property::DragFloat("Detail Scale", &m_settings.detailScale, 0.1f, 1.0f, 32.0f);
             changed |= property::DragFloat("Detail Period", &m_settings.detailPeriod, 0.01f, 0.1f, 4.0f, "%.2f s");
         }
         changed |= property::SliderInt("Supersampling", &m_settings.supersampling, 1, 3, "x%d");
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("焼くときだけ、1 コマをこの倍率で描いて縮めます (プレビューは等倍)。\n"
-                              "縁のギザギザと細い筋のちらつきが消えます。");
+            ImGui::SetTooltip(LOCT("Only when baking, each frame is drawn at this scale and then downsampled (the preview is 1x).\n"
+                                   "Jagged edges and flicker of thin streaks disappear."));
         changed |= property::Checkbox("Blackbody Emission", &m_settings.blackbodyEmission);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("発光の色を温度 → 黒体放射で決めます (輝度は温度の 4 乗)。\n"
-                              "芯だけが白く、外へ行くほど暗い赤になる本物の炎の階調です。");
+            ImGui::SetTooltip(LOCT("Decides the emission color from temperature via blackbody radiation (luminance is temperature to the 4th power).\n"
+                                   "Only the core is white and it gets darker red outward, like a real flame."));
         if (m_settings.blackbodyEmission)
             changed |= ImGui::DragFloatRange2("Kelvin", &m_settings.blackbodyMinKelvin, &m_settings.blackbodyMaxKelvin,
                                               10.0f, 500.0f, 15000.0f, "%.0f K");
         ImGui::TreePop();
     }
     if (ImGui::TreeNode("Albedo Ramp")) {
-        ImGui::TextDisabled("puff の Color Key → 煙と液体の色");
+        ImGui::TextDisabled(LOCT("puff Color Key -> smoke and liquid color"));
         changed |= DrawRamp(m_settings.albedoRamp);
         ImGui::TreePop();
     }
     if (ImGui::TreeNode("Emission Ramp")) {
-        ImGui::TextDisabled("温度 → 発光の色 (左 = 冷えた / 右 = 最も熱い)");
+        ImGui::TextDisabled(LOCT("Temperature -> emission color (left = cool / right = hottest)"));
         changed |= DrawRamp(m_settings.emissionRamp);
         ImGui::TreePop();
     }
@@ -509,12 +511,12 @@ void VolumeFlipbookBakePanel::DrawLookSettings()
         auto& liquid = m_settings.liquid;
         changed |= property::DragFloat("Threshold", &liquid.threshold, 0.005f, 0.05f, 1.5f);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("密度がこの値を跨ぐところを液体の表面にします。");
+            ImGui::SetTooltip(LOCT("The liquid surface is where the density crosses this value."));
         }
         changed |= property::DragFloat("Softness", &liquid.softness, 0.002f, 0.005f, 0.5f);
         changed |= property::DragFloat("Extinction", &liquid.extinction, 0.5f, 0.0f, 200.0f);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("大きいほど不透明 (血)、小さいほど透ける (水)。");
+            ImGui::SetTooltip(LOCT("Larger is more opaque (blood), smaller is more transparent (water)."));
         }
         changed |= property::DragFloat("Specular", &liquid.specular, 0.01f, 0.0f, 4.0f);
         changed |= property::DragFloat("Gloss", &liquid.gloss, 1.0f, 1.0f, 512.0f);
@@ -532,20 +534,20 @@ void VolumeFlipbookBakePanel::DrawFramingWarnings()
         return;
     }
     if (m_framing.overflowFrames > 0) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "puff が多すぎます (最大 %u / 上限 %u): %s",
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, LOCT("Too many puffs (max %u / limit %u): %s"),
                            m_framing.maxLivePuffs, asset::kVolumeFillMaxPuffs,
                            DescribeFrameRange(m_framing.frameIssues, asset::kFramingTooManyPuffs).c_str());
-        ImGui::TextDisabled("  上限を超えた分は描かれません。Count か Lifetime を下げてください。");
+        ImGui::TextDisabled(LOCT("  Puffs beyond the limit are not drawn. Lower Count or Lifetime."));
     }
     if (m_framing.boxCutFrames > 0) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "箱の面で煙が切れます: %s",
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, LOCT("Smoke is cut off at the box faces: %s"),
                            DescribeFrameRange(m_framing.frameIssues, asset::kFramingCutByVolumeBox).c_str());
-        ImGui::TextDisabled("  プリセット・Start Time・コマ数を見直すか、Noise Amplitude を下げてください。");
+        ImGui::TextDisabled(LOCT("  Review the preset, Start Time and frame count, or lower Noise Amplitude."));
     }
     if (m_framing.tileCutFrames > 0) {
-        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, "タイルの縁で煙が切れます: %s",
+        ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f }, LOCT("Smoke is cut off at the tile edge: %s"),
                            DescribeFrameRange(m_framing.frameIssues, asset::kFramingCutByTileEdge).c_str());
-        ImGui::TextDisabled("  Framing を大きくしてください (パーティクルにすると四角い板に見えます)。");
+        ImGui::TextDisabled(LOCT("  Increase Framing (as a particle it will look like a square plate)."));
     }
 }
 
@@ -626,9 +628,9 @@ void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
         ? m_framing.frameIssues[static_cast<std::size_t>(frame)] : 0;
     if (issues != 0 && !busy) {
         drawList->AddRect(imageMin, imageMax, kWarningColor, 0.0f, 0, 3.0f);
-        const char* label = (issues & asset::kFramingCutByVolumeBox) ? "箱の面で切れる"
-            : (issues & asset::kFramingCutByTileEdge)                ? "タイルの縁で切れる"
-                                                                     : "puff が多すぎる";
+        const char* label = (issues & asset::kFramingCutByVolumeBox) ? LOCT("Cut by the box face")
+            : (issues & asset::kFramingCutByTileEdge)                ? LOCT("Cut by the tile edge")
+                                                                     : LOCT("Too many puffs");
         drawList->AddText({ imageMin.x + 6.0f, imageMax.y - 20.0f }, kWarningColor, label);
     }
 
@@ -642,24 +644,24 @@ void VolumeFlipbookBakePanel::DrawVolumeTab(EditorContext& ctx)
         drawList->AddLine(center, tip, kLightColor, 2.0f);
         drawList->AddCircleFilled(tip, 5.0f, kLightColor);
         // 奥から当たる光 (逆光) と手前から当たる光 (順光) は、画面上の矢印だけでは区別できない。
-        const char* facing = depth > 0.3f ? "Light (逆光)" : depth < -0.3f ? "Light (順光)" : "Light";
+        const char* facing = depth > 0.3f ? LOCT("Light (backlit)") : depth < -0.3f ? LOCT("Light (front lit)") : "Light";
         drawList->AddText({ tip.x + 8.0f, tip.y - 8.0f }, kLightColor, facing);
     }
 
     ImGui::TextDisabled("Frame %d / %d", frame, frames - 1);
     if (m_view == VolumeView::Motion) {
-        ImGui::TextDisabled("赤 = 右へ / 緑 = 下へ動く (灰色は静止)");
+        ImGui::TextDisabled(LOCT("Red = moves right / green = moves down (gray is still)"));
     }
     if (m_view == VolumeView::SixWayPositive || m_view == VolumeView::SixWayNegative)
         ImGui::TextDisabled(m_settings.sixWayLightmaps
-                                ? "R / G / B = 右・上・奥 (−: 左・下・手前) から光が来たときの明るさ"
-                                : "Look > Six-way Lightmaps を有効にすると表示されます");
+                                ? LOCT("R / G / B = brightness when light comes from right / up / back (-: left / down / front)")
+                                : LOCT("Enable Look > Six-way Lightmaps to show this"));
 }
 
 void VolumeFlipbookBakePanel::DrawFlipbookTab(EditorContext& ctx)
 {
     if (!m_compare->HasFlipbook()) {
-        ImGui::TextDisabled("Bake すると、ここで MV なし / MV ありを並べて再生できます。");
+        ImGui::TextDisabled(LOCT("After a Bake, you can play the without-MV and with-MV versions side by side here."));
         return;
     }
     if (ImGui::Button(m_comparePlaying ? "Pause" : "Play", { 64.0f, 0.0f })) {
@@ -681,8 +683,8 @@ void VolumeFlipbookBakePanel::DrawFlipbookTab(EditorContext& ctx)
     ImGui::SetNextItemWidth(160.0f);
     property::SliderFloat("MV Strength", &m_strengthScale, 0.0f, 2.0f, "x%.2f");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("焼いたときの S に掛ける倍率。1 が正しい値です。\n"
-                          "0 で MV なしと同じ、2 で行き過ぎ (輪郭が逆向きに流れる) になります。");
+        ImGui::SetTooltip(LOCT("Multiplier on the S used when baking. 1 is the correct value.\n"
+                               "0 equals no MV, 2 overshoots (outlines flow backwards)."));
     ImGui::SameLine();
     DrawDisplayControls();
 
@@ -697,14 +699,14 @@ void VolumeFlipbookBakePanel::DrawFlipbookTab(EditorContext& ctx)
     ImGui::Image(widgets::ToImTextureID(rawId), { width, width * 0.5f });
     const ImVec2 imageMin = ImGui::GetItemRectMin();
     ImDrawList* drawList = ImGui::GetWindowDrawList();
-    drawList->AddText({ imageMin.x + 6.0f, imageMin.y + 4.0f }, IM_COL32(235, 235, 235, 255), "MV なし");
-    drawList->AddText({ imageMin.x + width * 0.5f + 6.0f, imageMin.y + 4.0f }, IM_COL32(235, 235, 235, 255), "MV あり");
+    drawList->AddText({ imageMin.x + 6.0f, imageMin.y + 4.0f }, IM_COL32(235, 235, 235, 255), LOCT("No MV"));
+    drawList->AddText({ imageMin.x + width * 0.5f + 6.0f, imageMin.y + 4.0f }, IM_COL32(235, 235, 235, 255), LOCT("With MV"));
     drawList->AddLine({ imageMin.x + width * 0.5f, imageMin.y }, { imageMin.x + width * 0.5f, imageMin.y + width * 0.5f },
                       IM_COL32(20, 20, 20, 255), 2.0f);
 
-    ImGui::TextDisabled("Frame %d → 次のコマ  blend %.2f   S = %.4f%s", m_compare->CurrentFrame(),
+    ImGui::TextDisabled(LOCT("Frame %d -> next frame  blend %.2f   S = %.4f%s"), m_compare->CurrentFrame(),
                         m_compare->CurrentBlend(), m_compare->MotionStrength(), m_compare->Loops() ? "   (Loop)" : "");
-    ImGui::TextDisabled("Playback FPS を下げるほど、コマ間の補間の差がよく見えます。");
+    ImGui::TextDisabled(LOCT("The lower the Playback FPS, the better the difference in interpolation between frames shows."));
 }
 
 void VolumeFlipbookBakePanel::StartBake(EditorContext& ctx)
@@ -734,9 +736,9 @@ void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
     const FluidJobStatus* job = m_jobId != 0 && ctx.fluidBake != nullptr ? ctx.fluidBake->Find(m_jobId) : nullptr;
     if (job != nullptr && !job->Finished()) {
         if (job->state == FluidJobState::Queued) {
-            ImGui::ProgressBar(0.0f, { -1.0f, 0.0f }, "待機中 (前の焼きが終わるのを待っています)");
+            ImGui::ProgressBar(0.0f, { -1.0f, 0.0f }, LOCT("Waiting (for the previous bake to finish)"));
         } else if (job->state == FluidJobState::Encoding) {
-            ImGui::ProgressBar(1.0f, { -1.0f, 0.0f }, "書き出し中 (BC7 圧縮)...");
+            ImGui::ProgressBar(1.0f, { -1.0f, 0.0f }, LOCT("Writing (BC7 compression)..."));
         } else {
             const asset::VolumeFlipbookBaker& baker = ctx.fluidBake->VolumeBaker();
             char overlay[32]{};
@@ -747,17 +749,17 @@ void VolumeFlipbookBakePanel::DrawBake(EditorContext& ctx)
         if (ImGui::Button("Cancel", { -1.0f, 0.0f })) {
             (void)ctx.fluidBake->Cancel(m_jobId);
         }
-        ImGui::TextDisabled("パネルを閉じても焼きは続きます。");
+        ImGui::TextDisabled(LOCT("Baking continues even if you close the panel."));
         return;
     }
     if (ctx.fluidBake != nullptr && !ctx.fluidBake->IsVolumeBakerFree()) {
-        ImGui::TextDisabled("別のジョブ (AI など) が 3D の Baker を使っています。Bake は順番待ちになります。");
+        ImGui::TextDisabled(LOCT("Another job (such as AI) is using the 3D Baker. This Bake will wait its turn."));
     }
     if (ImGui::Button("Bake", { -1.0f, 0.0f })) {
         StartBake(ctx);
     }
     if (m_framing.boxCutFrames > 0 || m_framing.tileCutFrames > 0 || m_framing.overflowFrames > 0) {
-        ImGui::TextDisabled("構図の警告が出ています。このまま焼くと欠けたコマが入ります。");
+        ImGui::TextDisabled(LOCT("A framing warning is shown. Baking as-is will include clipped frames."));
     }
     if (!m_status.empty()) {
         if (m_statusIsError) {
@@ -788,9 +790,9 @@ void VolumeFlipbookBakePanel::DrawApply(EditorContext& ctx)
         ApplyToMaterial(ctx);
     }
     ImGui::EndDisabled();
-    ImGui::TextDisabled("albedo / tex5 / コマ割り / Frame Blending / Motion Strength /\n"
-                        "Premultiplied / HDR Emissive をまとめて設定します。\n"
-                        "6-way を焼いていれば albedo / emissive へ 6 方向マップを入れ、光に追従させます。");
+    ImGui::TextDisabled(LOCT("Sets albedo / tex5 / frame layout / Frame Blending / Motion Strength /\n"
+                             "Premultiplied / HDR Emissive together.\n"
+                             "If 6-way was baked, the 6-way maps go into albedo / emissive so they follow the light."));
 
     ImGui::BeginDisabled(m_materialPath.empty() || busy);
     if (ImGui::Button("Preview as VFX", { -1.0f, 0.0f })) {
@@ -799,10 +801,10 @@ void VolumeFlipbookBakePanel::DrawApply(EditorContext& ctx)
     ImGui::EndDisabled();
     if (ctx.InPrefabEditMode())
         // 編集中でも開ける。今のプレハブは保存して閉じてから切り替わる。
-        ImGui::TextDisabled("今開いている Prefab を保存して、プレビュー用の .vfx へ切り替えます。");
+        ImGui::TextDisabled(LOCT("Saves the currently open Prefab and switches to the preview .vfx."));
     else
-        ImGui::TextDisabled("この .mat を使うエミッター 1 つだけの .vfx を作り、Prefab 編集モードで再生します。\n"
-                            "今のシーンは一時退避され、Prefab を閉じると戻ります。");
+        ImGui::TextDisabled(LOCT("Creates a .vfx with a single emitter using this .mat and plays it in Prefab edit mode.\n"
+                                 "The current scene is stashed and restored when the Prefab is closed."));
 }
 
 void VolumeFlipbookBakePanel::ApplyToMaterial(EditorContext& ctx)
@@ -810,7 +812,7 @@ void VolumeFlipbookBakePanel::ApplyToMaterial(EditorContext& ctx)
     const std::string file = asset::AssetManager::ResolveAssetPath(m_materialPath);
     asset::MaterialAssetAuthoring oldAsset;
     if (file.empty() || !asset::LoadMaterialAssetFromFile(file, oldAsset)) {
-        m_status = "マテリアルを読み込めません: " + m_materialPath;
+        m_status = LOCT("Cannot load the material: ") + m_materialPath;
         m_statusIsError = true;
         return;
     }
@@ -847,7 +849,7 @@ void VolumeFlipbookBakePanel::ApplyToMaterial(EditorContext& ctx)
         m_statusIsError = true;
         return;
     }
-    m_status = "適用しました: " + m_materialPath;
+    m_status = LOCT("Applied: ") + m_materialPath;
     m_statusIsError = false;
 }
 
@@ -865,7 +867,7 @@ void VolumeFlipbookBakePanel::OpenInPrefabPreview(EditorContext& ctx)
     const float frameDt = m_lastResult.success ? m_lastBakeSettings.source.frameDt : m_settings.source.frameDt;
     const float lifetime = (std::max)(static_cast<float>(frames) * frameDt, 0.1f);
     if (directoryError || !WriteSingleEmitterVfx(file, stem + "_Preview", materialPath, lifetime)) {
-        m_status = "プレビュー用の .vfx を書き出せません: " + file.string();
+        m_status = LOCT("Cannot write the preview .vfx: ") + file.string();
         m_statusIsError = true;
         return;
     }
@@ -874,8 +876,8 @@ void VolumeFlipbookBakePanel::OpenInPrefabPreview(EditorContext& ctx)
     OpArgs args;
     args.Set("path", file.generic_string());
     const OpResult result = InvokeOperator(ctx, "asset.open", args);
-    m_status = result.ok ? "Prefab 編集モードで開きます: " + NormalizeAssetPath(file.generic_string())
-                         : "開けません: " + result.message;
+    m_status = result.ok ? LOCT("Opening in Prefab edit mode: ") + NormalizeAssetPath(file.generic_string())
+                         : LOCT("Cannot open: ") + result.message;
     m_statusIsError = !result.ok;
 }
 

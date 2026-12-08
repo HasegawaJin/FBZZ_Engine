@@ -18,6 +18,7 @@
 
 #include <imgui.h>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <algorithm>
 #include <cstdio>
 
@@ -148,8 +149,8 @@ void VFXTimelinePanel::OnRenderContent(EditorContext& ctx)
     scene::GameObject* root = ResolveRoot(ctx);
     if (root == nullptr) {
         widgets::EmptyState(icons::Or(icons::kTimeline, nullptr),
-                            "VFX ルートが見つかりません",
-                            "Create > VFX > VFX Root で作るか、.vfx をダブルクリックして開きます。");
+                            LOCT("VFX root not found"),
+                            LOCT("Create it with Create > VFX > VFX Root, or double-click a .vfx to open it."));
         return;
     }
 
@@ -219,7 +220,7 @@ void VFXTimelinePanel::OnRenderContent(EditorContext& ctx)
     // 曲線で駆動する層 (光・デカール・メッシュ・画面演出) は時刻だけで決まるが、パーティクルは
     // «それまでの積み重ね» なので巻き戻すと頭から出直す。断らないと «消えた» をバグとして追われる。
     if (m_scrubTime >= 0.0f) {
-        ImGui::TextDisabled("スクラブ中: パーティクルは前方向にのみ再現されます");
+        ImGui::TextDisabled(LOCT("Scrubbing: particles are reproduced only forward"));
     }
 
     ImGui::Separator();
@@ -282,7 +283,7 @@ void VFXTimelinePanel::OnRenderContent(EditorContext& ctx)
                               track.label.c_str(),
                               FormatSeconds(track.start).c_str(),
                               track.duration > 0.0f
-                                  ? FormatSeconds(track.duration).c_str() : "(root まで)",
+                                  ? FormatSeconds(track.duration).c_str() : LOCT("(until root)"),
                               track.trigger.empty() ? "" : "\ntrigger: ",
                               track.trigger.c_str());
         }

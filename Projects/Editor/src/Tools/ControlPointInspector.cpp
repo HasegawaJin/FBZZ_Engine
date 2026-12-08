@@ -9,6 +9,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
@@ -102,32 +103,32 @@ bool Button(EditorContext& ctx, PanelState& state, const char* label, const char
 bool DrawMarkerConnections(EditorContext& ctx, scene::GameObject& object, PanelState& state)
 {
     IdScope scope("MarkerConnections");
-    ImGui::SeparatorText("配置点 (TargetPoint)");
-    ImGui::TextWrapped("Scene Viewで点を選び、移動Gizmoをドラッグします。離すと確定し、Escで取り消せます。");
-    ImGui::TextWrapped("姿勢を使う目標点は回転・拡縮ツールでも編集できます。Waterの幅・水深は利用側の制御点欄で変更します。");
+    ImGui::SeparatorText(LOC("Target Point"));
+    ImGui::TextWrapped(LOCT("Select a point in the Scene View and drag the move gizmo. Release to confirm; press Esc to cancel."));
+    ImGui::TextWrapped(LOCT("Target points that use orientation can also be edited with the rotate and scale tools. Water width and depth are changed in the control point section of the consumer."));
     ImGui::TextWrapped("親子関係は配置の基準です。利用側のInspectorでこの点を参照して初めて接続されます。");
     OpArgs query;
     query.Set("target", object.instanceId);
-    if (Button(ctx, state, state.connectionsChecked ? "接続先を再確認" : "接続先を確認",
+    if (Button(ctx, state, state.connectionsChecked ? LOC("Recheck Connections") : "接続先を確認",
         "target_point.inspect_connections", query)) {
         return true;
     }
     if (state.connectionsChecked) {
         ImGui::TextDisabled("確認時点の参照を持つオブジェクト: %zu", state.referencingOwners.size());
         if (state.referencingOwners.empty()) {
-            ImGui::TextWrapped("接続が見つかりません。利用側を選び、制御点または目標の欄でこのTargetPointを指定してください。");
+            ImGui::TextWrapped(LOCT("No connections found. Select a consumer and specify this TargetPoint in its control point or target field."));
         }
         for (const auto& guid : state.referencingOwners) {
             IdScope ownerId(guid.c_str());
             auto* owner = ctx.activeScene->FindByGuid(guid);
-            ImGui::TextUnformatted(owner ? owner->name.c_str() : "参照元が見つかりません");
+            ImGui::TextUnformatted(owner ? owner->name.c_str() : LOCT("Referencing object not found"));
             if (!owner) {
                 continue;
             }
             ImGui::SameLine();
             OpArgs select;
             select.Set("target", guid);
-            if (Button(ctx, state, "利用側を選択", "control_points.select", select)) {
+            if (Button(ctx, state, LOC("Select Consumer"), "control_points.select", select)) {
                 return true;
             }
         }
@@ -139,7 +140,7 @@ bool ChooseTarget(EditorContext& ctx, PanelState& state, const OpArgs& ownerArgs
                   const scene::ObjectReference& reference, uint32_t id)
 {
     auto* target = reference.guid.empty() ? nullptr : ctx.activeScene->FindByGuid(reference.guid);
-    const char* label = target ? target->name.c_str() : reference.guid.empty() ? "未接続" : "参照先が見つかりません";
+    const char* label = target ? target->name.c_str() : reference.guid.empty() ? LOCT("Not connected") : LOCT("Reference not found");
     if (property::BeginCombo("TargetPoint", label)) {
         bool handled = false;
         for (auto& point : ctx.activeScene->GameObjects()) {
@@ -163,7 +164,7 @@ bool ChooseTarget(EditorContext& ctx, PanelState& state, const OpArgs& ownerArgs
     if (target) {
         OpArgs args;
         args.Set("target", reference.guid);
-        if (Button(ctx, state, "点を選択", "control_points.select", args)) {
+        if (Button(ctx, state, LOC("Select Point"), "control_points.select", args)) {
             return true;
         }
     }
@@ -179,12 +180,12 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
     const scene::ControlPointSourceView source = scene::DescribeControlPointSource(component);
     const bool objects = source.traits.targetObjects;
     const size_t pointCount = source.pointCount;
-    ImGui::SeparatorText(std::is_same_v<Component, scene::WaterComponent> ? "Waterの形状点" : "Splineの制御点");
-    ImGui::TextDisabled("位置ソース: %s / %zu 点", objects ? "TargetPoint" : "数値点", pointCount);
+    ImGui::SeparatorText(std::is_same_v<Component, scene::WaterComponent> ? LOC("Water Shape Points") : LOC("Spline Control Points"));
+    ImGui::TextDisabled(LOCT("Position source: %s / %zu points"), objects ? "TargetPoint" : "数値点", pointCount);
     OpArgs edit;
     edit.Set("owner", ctx.controlPointOwnerGuid == object.instanceId ? std::string{} : object.instanceId);
     ImGui::BeginDisabled(!objects && ctx.controlPointOwnerGuid != object.instanceId);
-    const bool editingChanged = Button(ctx, state, ctx.controlPointOwnerGuid == object.instanceId ? "点編集を終了" : "点を編集", "control_points.edit", edit);
+    const bool editingChanged = Button(ctx, state, ctx.controlPointOwnerGuid == object.instanceId ? LOC("End Point Editing") : "点を編集", "control_points.edit", edit);
     ImGui::EndDisabled();
     if (editingChanged) {
         return true;
@@ -192,54 +193,54 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
     ImGui::SameLine();
     auto convert = args;
     convert.Set("source", std::string(objects ? "INLINE" : "POINT_OBJECTS"));
-    if (Button(ctx, state, objects ? "数値点へ戻す" : "TargetPointへ変換", "control_points.convert", convert)) {
+    if (Button(ctx, state, objects ? LOC("Revert to Numeric Points") : "TargetPointへ変換", "control_points.convert", convert)) {
         return true;
     }
     if (!objects) {
-        ImGui::TextWrapped("「TargetPointへ変換」で、親の子にControlPointsと各点を作成して自動接続します。その後「点を編集」を押してください。");
+        ImGui::TextWrapped(LOCT("\"Convert to TargetPoint\" creates ControlPoints and each point as children of the parent and connects them automatically. Then press \"Edit Points\"."));
         return false;
     }
-    ImGui::TextWrapped("Hierarchyの親 → ControlPoints → Pointを選択するか、Scene Viewの点をクリックして移動Gizmoで編集します。");
-    ImGui::TextWrapped("既存の点へ接続する場合は、下の各行を開いてTargetPointを選択します。点の順序はこの行の並びです。");
+    ImGui::TextWrapped(LOCT("Select the Hierarchy parent, then ControlPoints, then Point, or click a point in the Scene View and edit it with the move gizmo."));
+    ImGui::TextWrapped(LOCT("To connect to existing points, open each row below and select a TargetPoint. The order of the points is the order of the rows."));
     const bool baked = component.pointRuntimeMode == scene::ControlPointRuntimeMode::BAKED_STATIC;
-    ImGui::TextDisabled("実行時: %s", baked ? "静的ベイク" : "点へ追従 (LIVE)");
+    ImGui::TextDisabled(LOCT("Runtime: %s"), baked ? LOCT("Static bake") : LOCT("Follows points (LIVE)"));
     auto runtime = args;
     runtime.Set("mode", std::string(baked ? "LIVE" : "BAKED_STATIC"));
-    if (baked && Button(ctx, state, "実行中も点へ追従", "control_points.set_runtime", runtime)) {
+    if (baked && Button(ctx, state, LOC("Follow Points at Runtime"), "control_points.set_runtime", runtime)) {
         return true;
     }
     if (baked) {
         ImGui::SameLine();
     }
-    if (Button(ctx, state, baked ? "ベイクを更新" : "静的ベイク", "control_points.bake", args)) {
+    if (Button(ctx, state, baked ? LOC("Update Bake") : LOC("Static Bake"), "control_points.bake", args)) {
         return true;
     }
     if (baked) {
-        ImGui::TextDisabled("実行時はベイクした形状を使います。");
+        ImGui::TextDisabled(LOCT("At runtime the baked shape is used."));
     }
     for (size_t index = 0; index < component.pointBindings.size(); ++index) {
         const auto& row = component.pointBindings[index];
         IdScope pointId(static_cast<int>(row.id));
-        if (!ImGui::TreeNode("Point", "点 %zu", index + 1)) {
+        if (!ImGui::TreeNode("Point", LOCT("Point %zu"), index + 1)) {
             continue;
         }
         bool handled = ChooseTarget(ctx, state, args, row.target, row.id);
         auto action = args;
         action.Set("id", static_cast<int>(row.id));
-        if (!handled && ImGui::SmallButton("参照を外す")) {
+        if (!handled && ImGui::SmallButton(LOC("Clear Reference"))) {
             handled = Invoke(ctx, state, "control_points.unbind", action);
         }
         ImGui::SameLine();
-        if (!handled && ImGui::SmallButton("行を削除")) {
+        if (!handled && ImGui::SmallButton(LOC("Delete Row"))) {
             handled = Invoke(ctx, state, "control_points.remove", action);
         }
         ImGui::SameLine();
-        if (!handled && index > 0 && ImGui::SmallButton("上へ")) {
+        if (!handled && index > 0 && ImGui::SmallButton(LOC("Up"))) {
             action.Set("toIndex", static_cast<int>(index - 1));
             handled = Invoke(ctx, state, "control_points.reorder", action);
         }
         ImGui::SameLine();
-        if (!handled && index + 1 < component.pointBindings.size() && ImGui::SmallButton("下へ")) {
+        if (!handled && index + 1 < component.pointBindings.size() && ImGui::SmallButton(LOC("Down"))) {
             action.Set("toIndex", static_cast<int>(index + 1));
             handled = Invoke(ctx, state, "control_points.reorder", action);
         }
@@ -247,15 +248,15 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
             if (!handled) {
                 float width = row.width, depth = row.depth, speed = row.flowSpeed;
                 if (IsRiverSurface(component.surfaceShape)
-                    && property::InputFloat("幅 (ローカル)", &width, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    && property::InputFloat(LOC("Width (local)"), &width, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                     action.Set("width", width);
                     handled = Invoke(ctx, state, "control_points.set_water_attributes", action);
                 }
-                if (!handled && property::InputFloat("水深 (m)", &depth, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+                if (!handled && property::InputFloat(LOC("Depth (m)"), &depth, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                     action.Set("depth", depth);
                     handled = Invoke(ctx, state, "control_points.set_water_attributes", action);
                 }
-                if (!handled && property::InputFloat("流速 (m/s)", &speed, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+                if (!handled && property::InputFloat(LOC("Flow speed (m/s)"), &speed, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                     action.Set("flowSpeed", speed);
                     handled = Invoke(ctx, state, "control_points.set_water_attributes", action);
                 }
@@ -269,17 +270,17 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
     if constexpr (std::is_same_v<Component, scene::WaterComponent>) {
         if (IsLakeSurface(component.surfaceShape)) {
             float position[]{state.newPosition.x, state.newPosition.z};
-            ImGui::InputFloat2("新しい点のローカルXZ", position);
+            ImGui::InputFloat2(LOC("New point local XZ"), position);
             state.newPosition = {position[0], component.lakePlaneHeight, position[1]};
         } else {
-            property::InputFloat3("新しい点のローカル位置", &state.newPosition.x);
+            property::InputFloat3(LOC("New point local position"), &state.newPosition.x);
         }
     } else {
-        property::InputFloat3("新しい点のローカル位置", &state.newPosition.x);
+        property::InputFloat3(LOC("New point local position"), &state.newPosition.x);
     }
     auto add = args;
     add.Set("localPosition", state.newPosition);
-    return Button(ctx, state, "点を追加", "control_points.add", add);
+    return Button(ctx, state, LOC("Add Point"), "control_points.add", add);
 }
 
 bool SameClothMotion(const physics::ClothSettings& first, const physics::ClothSettings& second)
@@ -298,11 +299,11 @@ bool DrawClothMotion(EditorContext& ctx, scene::GameObject& object, const scene:
         state.motionLifetime = lifetime;
     }
     ImGui::SeparatorText("Cloth 揺れ方");
-    ImGui::TextWrapped("曲げ・伸びは右ほど柔らかく、揺れの収まりは右ほど早く静止します。適用後、Playで確認できます。");
+    ImGui::TextWrapped(LOCT("Bending and stretching get softer toward the right, and sway settles faster toward the right. Check it with Play after applying."));
     property::SliderFloat("曲がりやすさ", &state.motionDraft.bendCompliance, 0.0f, 0.1f, "%.5f", ImGuiSliderFlags_Logarithmic);
-    property::SliderFloat("伸びやすさ", &state.motionDraft.stretchCompliance, 0.0f, 0.001f, "%.8f", ImGuiSliderFlags_Logarithmic);
-    property::SliderFloat("揺れの収まり", &state.motionDraft.damping, 0.0f, 20.0f, "%.2f");
-    property::InputFloat3("風 (ワールド m/s)", &state.motionDraft.windVelocity.x);
+    property::SliderFloat(LOC("Stretchability"), &state.motionDraft.stretchCompliance, 0.0f, 0.001f, "%.8f", ImGuiSliderFlags_Logarithmic);
+    property::SliderFloat(LOC("Sway damping"), &state.motionDraft.damping, 0.0f, 20.0f, "%.2f");
+    property::InputFloat3(LOC("Wind (world m/s)"), &state.motionDraft.windVelocity.x);
     if (ImGui::SmallButton("標準値を下書きに戻す")) {
         state.motionDraft = physics::ClothSettings{};
     }
@@ -325,22 +326,22 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
 {
     IdScope scope("cloth");
     ImGui::SeparatorText("Cloth 固定先");
-    ImGui::TextWrapped("画面上で点を選ぶ場合は「固定点を画面で編集」→「固定先を配置」を選び、布の点をクリックしてください。固定先をGizmoで動かせます。");
-    if (Button(ctx, state, ctx.clothPinPainting ? "固定点の画面編集を終了" : "固定点を画面で編集", "cloth.paint_mode", {})) {
+    ImGui::TextWrapped(LOCT("To pick points on screen, choose \"Edit Pins on Screen\" then \"Place Pin Target\", and click points on the cloth. You can move the pin target with the gizmo."));
+    if (Button(ctx, state, ctx.clothPinPainting ? LOC("End On-Screen Pin Editing") : "固定点を画面で編集", "cloth.paint_mode", {})) {
         return true;
     }
-    ImGui::TextWrapped("固定する質点を指定し、「TargetPointを作成して固定」で点の作成と接続を行います。固定先を選択するとGizmoで移動できます。");
+    ImGui::TextWrapped(LOCT("Specify the particle to pin and use \"Create TargetPoint and Pin\" to create and connect a point. Select a pin target to move it with the gizmo."));
     ImGui::TextWrapped("既存のTargetPoint、Bone、通常のGameObjectも固定先として選べます。布のすべての物理質点を子オブジェクトにする必要はありません。");
-    ImGui::TextDisabled("接続数: %zu", cloth.attachments.size());
+    ImGui::TextDisabled(LOCT("Connections: %zu"), cloth.attachments.size());
     for (const auto& row : cloth.attachments) {
         IdScope rowId(row.bindingId ? static_cast<int>(row.bindingId) : row.particle);
         auto* target = row.targetReference.guid.empty() ? ctx.activeScene->GetGameObject(row.target) : ctx.activeScene->FindByGuid(row.targetReference.guid);
-        ImGui::Text("質点 %d : %s", row.particle, target ? target->name.c_str()
-            : row.targetReference.guid.empty() && !row.target.IsValid() ? "未接続" : "参照先が見つかりません");
+        ImGui::Text(LOCT("Particle %d : %s"), row.particle, target ? target->name.c_str()
+            : row.targetReference.guid.empty() && !row.target.IsValid() ? LOCT("Not connected") : LOCT("Reference not found"));
         if (row.topologySignature == 0) {
-            ImGui::TextDisabled("旧接続：再接続すると現在の質点構成を検証します。");
+            ImGui::TextDisabled(LOCT("Legacy connection: reconnecting validates the current particle layout."));
         }
-        if (ImGui::SmallButton("接続を編集")) {
+        if (ImGui::SmallButton(LOC("Edit Connection"))) {
             state.attachmentId = row.bindingId;
             state.particle = row.particle;
             state.radius = row.maxDistance;
@@ -351,7 +352,7 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
         if (target) {
             OpArgs select;
             select.Set("target", target->instanceId);
-            if (Button(ctx, state, "固定先を選択", "control_points.select", select)) {
+            if (Button(ctx, state, LOC("Select Pin Target"), "control_points.select", select)) {
                 return true;
             }
             ImGui::SameLine();
@@ -359,15 +360,15 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
         auto remove = OwnerArgs(object, "cloth");
         remove.Set("id", static_cast<int>(row.bindingId));
         remove.Set("particle", row.particle);
-        if (Button(ctx, state, "接続を解除", "control_points.unbind", remove)) {
+        if (Button(ctx, state, LOC("Disconnect"), "control_points.unbind", remove)) {
             return true;
         }
     }
-    property::InputInt("接続する質点", &state.particle);
-    property::InputFloat("最大移動距離 (m)", &state.radius);
-    property::InputFloat3("固定先のローカルoffset", &state.offset.x);
+    property::InputInt(LOC("Particle to connect"), &state.particle);
+    property::InputFloat(LOC("Max travel distance (m)"), &state.radius);
+    property::InputFloat3(LOC("Pin target local offset"), &state.offset.x);
     auto* selected = state.target.empty() ? nullptr : ctx.activeScene->FindByGuid(state.target);
-    if (property::BeginCombo("固定先", selected ? selected->name.c_str() : "TargetPointを選択")) {
+    if (property::BeginCombo(LOC("Pin target"), selected ? selected->name.c_str() : LOCT("Select a TargetPoint"))) {
         for (auto& point : ctx.activeScene->GameObjects()) {
             IdScope pointId(point.instanceId.c_str());
             if (ImGui::Selectable(point.name.c_str(), point.instanceId == state.target)) {
@@ -384,15 +385,15 @@ bool DrawClothAnchors(EditorContext& ctx, scene::GameObject& object, scene::Clot
     }
     bind.Set("localPosition", state.offset);
     bind.Set("maxDistance", state.radius);
-    if (Button(ctx, state, "固定先へ接続 / 再接続", "control_points.bind", bind)) {
+    if (Button(ctx, state, LOC("Connect / Reconnect to Pin Target"), "control_points.bind", bind)) {
         return true;
     }
-    if (ImGui::SmallButton("新しい接続")) {
+    if (ImGui::SmallButton(LOC("New Connection"))) {
         state.attachmentId = 0;
         state.target.clear();
         state.offset = {};
     }
-    property::InputFloat3("作成する固定点のローカル位置", &state.newPosition.x);
+    property::InputFloat3(LOC("Local position of the pin to create"), &state.newPosition.x);
     auto create = OwnerArgs(object, "cloth");
     create.Set("particle", state.particle);
     create.Set("localPosition", state.offset);
@@ -446,23 +447,23 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
         ImGui::TextWrapped("Rectangleの水面は範囲設定で形を決めます。輪郭や流路を点で編集する場合は、WaterのSurface Shape → ShapeをSpline LakeまたはSpline Riverへ変更してください。");
     }
     if (!IsControlPointAuthoringAllowed(ctx)) {
-        ImGui::TextWrapped("制御点の作成・接続・移動は編集モードで行います。Playや復元、スクリプトのビルドが完了してから操作してください。");
+        ImGui::TextWrapped(LOCT("Creating, connecting and moving control points is done in edit mode. Wait until Play, restoration and the script build have finished."));
     }
     ImGui::BeginDisabled(!IsControlPointAuthoringAllowed(ctx));
     bool handled = false;
     if (splineWater) {
         const auto snapshot = scene::ResolveWaterControlPoints(*ctx.activeScene, object.GetID(), *water);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, "点が変更されています。Play前にベイクを更新してください。");
+            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before Play."));
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped("点の接続、湖の高さ、位置や幅・水深を確認してください。");
+            ImGui::TextWrapped(LOCT("Check point connections, the lake height, and positions, widths and depths."));
         }
         handled = DrawPointOwner(ctx, object, *water, "water", state);
         if (!handled && scene::ControlPointTraitsOf(*water).targetObjects
             && IsLakeSurface(water->surfaceShape)) {
             float height = water->lakePlaneHeight;
-            if (property::InputFloat("湖の高さ", &height, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (property::InputFloat(LOC("Lake height"), &height, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
                 auto args = OwnerArgs(object, "water");
                 args.Set("height", height);
                 handled = Invoke(ctx, state, "control_points.set_lake_height", args);
@@ -472,10 +473,10 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
     if (!handled && spline) {
         const auto snapshot = scene::ResolveSplinePoints(*ctx.activeScene, object.GetID(), *spline);
         if (snapshot.bakeStale) {
-            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, "点が変更されています。Play前にベイクを更新してください。");
+            ImGui::TextColored({1.0f, 0.7f, 0.25f, 1.0f}, LOCT("Points have changed. Update the bake before Play."));
         }
         if (!snapshot.valid) {
-            ImGui::TextWrapped("点の接続とTransformを確認してください。");
+            ImGui::TextWrapped(LOCT("Check point connections and Transforms."));
         }
         handled = DrawPointOwner(ctx, object, *spline, "spline", state);
     }

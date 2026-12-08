@@ -8,6 +8,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -530,8 +531,7 @@ void FluidViewportDrawBakedPane(EditorContext& ctx, State& state)
     if (hasImage) {
         ImGui::TextDisabled("Baked  frame %d / %d", match.frame + 1, match.bakedFrames);
         if (baked.premultiplied)
-            ImGui::SetItemTooltip("この Atlas は事前乗算で焼いてある。ここは ImGui のストレートアルファで"
-                                  "重ねるので、薄い縁だけ編集中の絵より濃く出ます (形と動きは同じ)");
+            ImGui::SetItemTooltip(LOCT("This Atlas was baked premultiplied. It is overlaid here with ImGui's straight alpha, so only thin edges look denser than the edited picture (shape and motion are the same)"));
     } else {
         ImGui::TextDisabled("Baked");
     }
@@ -561,7 +561,7 @@ void FluidViewportDrawBakedPane(EditorContext& ctx, State& state)
         FluidViewportRefreshBakedAtlas(ctx, state, true);
     }
     ImGui::SetItemTooltip("%s", baked.found ? baked.atlasAssetPath.c_str()
-                                            : ".fluid の隣の焼き上がりをもう一度探す");
+                                            : LOCT("Search again for the baked result next to the .fluid"));
 
     // 絵
     const ImVec2 canvasMin = ImGui::GetCursorScreenPos();
@@ -788,12 +788,12 @@ void DrawViewport(EditorContext& ctx, State& state)
     if (ImGui::RadioButton("2D##fe_view2d", state.viewMode == ViewportMode::Flat2D)) {
         state.viewMode = ViewportMode::Flat2D;
     }
-    ImGui::SetItemTooltip("2D の平面シミュレーションをプレビューします。書き出し形式は Bake Mode で決まります。");
+    ImGui::SetItemTooltip(LOCT("Previews the 2D planar simulation. The export format is decided by Bake Mode."));
     ImGui::SameLine();
     if (ImGui::RadioButton("3D##fe_view3d", state.viewMode == ViewportMode::Volume3D)) {
         state.viewMode = ViewportMode::Volume3D;
     }
-    ImGui::SetItemTooltip("3D 体積のライブレイマーチです。視点を回せるのは編集プレビューだけです。");
+    ImGui::SetItemTooltip(LOCT("Live raymarch of the 3D volume. Only the edit preview can orbit the view."));
 
     // 2D と 3D は «同じものの別の見せ方» ではない。解く次元もレンダラーも別なので絵は必ず違う。
     const bool bakes3D = recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
@@ -812,25 +812,24 @@ void DrawViewport(EditorContext& ctx, State& state)
     }
 
     ImGui::Checkbox("Checker", &state.checkerBackground);
-    ImGui::SetItemTooltip("背景を市松模様にする (透け具合を見る)。外すと暗い無地");
+    ImGui::SetItemTooltip(LOCT("Show a checkerboard background (to judge transparency). Off gives a plain dark background"));
     ImGui::SameLine();
     ImGui::Checkbox("Overlays", &state.showOverlays);
-    ImGui::SetItemTooltip("部品の形・向き・動きの道筋とハンドルを重ねる");
+    ImGui::SetItemTooltip(LOCT("Overlay part shapes, orientations, motion paths and handles"));
     ImGui::SameLine();
     ImGui::Checkbox("Compare##fe_compare", &state.compareBaked);
-    ImGui::SetItemTooltip("編集中のプレビューの隣に «焼き上がり» (.fluid の隣の Atlas) を並べる。"
-                          "再生位置は編集中の側に合わせます");
+    ImGui::SetItemTooltip(LOCT("Place the baked result (the Atlas next to the .fluid) beside the edit preview. The playhead follows the edit side"));
     if (state.compareBaked && placement == FluidComparePlacement::Single) {
         ImGui::SameLine();
         ImGui::TextColored(kFluidCompareWarnColor, "(too small)");
-        ImGui::SetItemTooltip("ビューポートが狭いので単独表示に戻しています (幅か高さを広げてください)");
+        ImGui::SetItemTooltip(LOCT("The viewport is narrow, so it is back to single view (widen or heighten it)"));
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Fit")) {
         state.zoom = 1.0f;
         state.pan = { 0.0f, 0.0f };
     }
-    ImGui::SetItemTooltip("ズームと位置を戻す (ホイールでズーム、中ボタンのドラッグで移動)");
+    ImGui::SetItemTooltip(LOCT("Reset zoom and position (wheel to zoom, middle-drag to pan)"));
     ImGui::SameLine();
     {
         const int frames = FluidViewportLiveFrameCount(state, recipe);

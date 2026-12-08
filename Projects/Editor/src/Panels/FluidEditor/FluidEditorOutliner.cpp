@@ -10,6 +10,7 @@
 #include <Editor/Fluid/Authoring/FluidRecipeWidgets.hpp>
 #include <Editor/Op/HotkeyManager.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <algorithm>
 #include <cfloat>
@@ -40,7 +41,7 @@ bool OutlinerEnsureListRoom(State& state, FluidSelectionKind list)
         return true;
     }
     char text[160]{};
-    std::snprintf(text, sizeof(text), "%s は %d 個までです (先にどれかを削除してください)", ListTitle(list),
+    std::snprintf(text, sizeof(text), LOCT("%s allows at most %d parts (delete one first)"), ListTitle(list),
                   MaxParts(list));
     SetStatus(state, text, true);
     return false;
@@ -54,7 +55,7 @@ void OutlinerCopyPart(EditorContext& ctx, State& state, FluidSelectionKind list,
         return;
     }
     SetFluidPartClipboard(ctx, document.Recipe(), list, index);
-    SetStatus(state, "コピーしました: " + label, false);
+    SetStatus(state, LOCT("Copied: ") + label, false);
 }
 
 /// @brief 挿した部品の添字を返す (足せなかったら -1)。
@@ -96,10 +97,10 @@ int OutlinerPastePart(EditorContext& ctx, State& state, FluidSelectionKind list,
 {
     if (!FluidPartClipboardMatches(ctx, list)) {
         if (!HasFluidPartClipboard(ctx)) {
-            SetStatus(state, "控えがありません (先に部品を Ctrl+C でコピーしてください)", true);
+            SetStatus(state, LOCT("Nothing copied (copy a part with Ctrl+C first)"), true);
         } else
-            SetStatus(state, "種別が違うので貼れません (控えは " + std::string(ListTitle(FluidPartClipboardKind(ctx)))
-                                 + " の部品です)",
+            SetStatus(state, LOCT("Cannot paste: wrong type (the clipboard holds ") + std::string(ListTitle(FluidPartClipboardKind(ctx)))
+                                 + LOCT(" parts)"),
                       true);
         return -1;
     }
@@ -119,7 +120,7 @@ int OutlinerPastePart(EditorContext& ctx, State& state, FluidSelectionKind list,
     document.selection = FluidSelection{ list, insertAt };
     ClampSelection(state);
     ++state.visibilityGeneration;
-    SetStatus(state, "貼り付けました: " + fluidui::PartDisplayName(document.Recipe(), list, insertAt), false);
+    SetStatus(state, LOCT("Pasted: ") + fluidui::PartDisplayName(document.Recipe(), list, insertAt), false);
     return insertAt;
 }
 
@@ -178,19 +179,19 @@ void DrawPartRow(EditorContext& ctx, State& state, FluidSelectionKind list, int 
         action.index = index;
         action.value = enabledEdit;
     }
-    ImGui::SetItemTooltip("Enabled — 保存され、焼きにも効く");
+    ImGui::SetItemTooltip(LOCT("Enabled - saved and applied to bakes"));
 
     ImGui::SameLine();
     const bool hidden = document.IsHidden(list, index);
     if (ToggleGlyph("eye", hidden ? "-" : "V", hidden,
-                    hidden ? "Hidden in preview (click to show)\nプレビューだけ。保存も焼きも変わらない"
-                           : "Visible in preview (click to hide)\nプレビューだけ。保存も焼きも変わらない")) {
+                    hidden ? LOCT("Hidden in preview (click to show)\nPreview only. Saving and baking are unchanged")
+                           : LOCT("Visible in preview (click to hide)\nPreview only. Saving and baking are unchanged"))) {
         document.SetHidden(list, index, !hidden);
         ++state.visibilityGeneration;
     }
     ImGui::SameLine();
     const bool solo = document.IsSolo(list, index);
-    if (ToggleGlyph("solo", "S", solo, "Solo — このリストでこれだけをプレビューする (もう一度押すと解除)")) {
+    if (ToggleGlyph("solo", "S", solo, LOCT("Solo - preview only this part in the list (click again to clear)"))) {
         document.ToggleSolo(list, index);
         ++state.visibilityGeneration;
     }
@@ -241,13 +242,13 @@ void DrawPartRow(EditorContext& ctx, State& state, FluidSelectionKind list, int 
             action.index = index;
         }
         if (!room) {
-            ImGui::SetItemTooltip("%s は %d 個までです", ListTitle(list), MaxParts(list));
+            ImGui::SetItemTooltip(LOCT("%s allows at most %d parts"), ListTitle(list), MaxParts(list));
         }
         if (ImGui::MenuItem("Copy", "Ctrl+C")) {
             action.kind = RowAction::Kind::Copy;
             action.index = index;
         }
-        ImGui::SetItemTooltip("控えは別の .fluid を開いても残る");
+        ImGui::SetItemTooltip(LOCT("The clipboard survives opening another .fluid"));
         const bool pastable = FluidPartClipboardMatches(ctx, list);
         const std::string pasteLabel =
             pastable ? "Paste \"" + FluidPartClipboardLabel(ctx) + "\"##paste" : std::string("Paste##paste");
@@ -257,7 +258,7 @@ void DrawPartRow(EditorContext& ctx, State& state, FluidSelectionKind list, int 
             action.to = index + 1;
         }
         if (!pastable) {
-            ImGui::SetItemTooltip("この種別の控えがありません");
+            ImGui::SetItemTooltip(LOCT("Nothing copied for this type"));
         }
         if (ImGui::MenuItem("Delete", "Del")) {
             action.kind = RowAction::Kind::Remove;
@@ -437,7 +438,7 @@ void OutlinerHandleClipboardKeys(EditorContext& ctx, State& state)
     const FluidSelection selection = state.document.selection;
     if (ImGui::IsKeyPressed(ImGuiKey_C, false)) {
         if (!selection.IsPart()) {
-            SetStatus(state, "コピーする部品を Outliner で選んでください", true);
+            SetStatus(state, LOCT("Select a part to copy in the Outliner"), true);
             return;
         }
         OutlinerCopyPart(ctx, state, selection.kind, selection.index);
@@ -452,7 +453,7 @@ void OutlinerHandleClipboardKeys(EditorContext& ctx, State& state)
     }
     if (ImGui::IsKeyPressed(ImGuiKey_D, false)) {
         if (!selection.IsPart()) {
-            SetStatus(state, "複製する部品を Outliner で選んでください", true);
+            SetStatus(state, LOCT("Select a part to duplicate in the Outliner"), true);
             return;
         }
         (void)OutlinerDuplicatePart(ctx, state, selection.kind, selection.index);
@@ -465,10 +466,10 @@ void DrawOutliner(EditorContext& ctx, State& state)
 {
     ImGui::TextDisabled("SETTINGS");
     DrawSectionEntry(state, "Simulation##fe_section", FluidSelectionKind::Simulation,
-                     "種類 (気体 / 液体)・seed・格子とソルバー");
-    DrawSectionEntry(state, "Look##fe_section", FluidSelectionKind::Look, "Shading・色・Ramp・細部・炎・液面");
-    DrawSectionEntry(state, "Output##fe_section", FluidSelectionKind::Output, "コマ・Bake 開始/終了・ループ・MV・速度場 PNG");
-    DrawSectionEntry(state, "Bake##fe_section", FluidSelectionKind::Bake, "焼き方 (2D / 3D・解像度)");
+                     LOCT("Type (gas / liquid), seed, grid and solver"));
+    DrawSectionEntry(state, "Look##fe_section", FluidSelectionKind::Look, LOCT("Shading, color, ramp, detail, fire, liquid surface"));
+    DrawSectionEntry(state, "Output##fe_section", FluidSelectionKind::Output, LOCT("Frames, Bake start/end, loop, MV, velocity PNG"));
+    DrawSectionEntry(state, "Bake##fe_section", FluidSelectionKind::Bake, LOCT("How to bake (2D / 3D, resolution)"));
 
     ImGui::Spacing();
     ImGui::Separator();

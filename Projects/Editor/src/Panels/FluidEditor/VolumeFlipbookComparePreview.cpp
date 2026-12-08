@@ -5,6 +5,7 @@
 #include <Graphics/RHI/Commands/ShaderBindingSlots.hpp>
 #include "VolumeFlipbookComparePreview.hpp"
 
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/Resources/Format.hpp>
@@ -53,7 +54,7 @@ bool VolumeFlipbookComparePreview::EnsureGpu(renderer::ResourceManager& resource
         m_shader = resources.Shaders().Load(asset::AssetManager::ResolveAssetPath(kCompareShaderPath));
     }
     if (!m_shader.IsValid()) {
-        outError = "比較プレビューのシェーダーを読み込めません";
+        outError = LOCT("Cannot load the compare preview shader");
         return false;
     }
     if (!m_pipeline.IsValid()) {
@@ -71,7 +72,7 @@ bool VolumeFlipbookComparePreview::Upload(renderer::ResourceManager& resources, 
                                           std::string& outError)
 {
     if (baked.colorRgba8.empty() || baked.motionRgba8.empty() || baked.atlasWidth == 0 || baked.atlasHeight == 0) {
-        outError = "焼き上がった Atlas がありません";
+        outError = LOCT("No baked Atlas");
         return false;
     }
     Release(resources);
@@ -85,7 +86,7 @@ bool VolumeFlipbookComparePreview::Upload(renderer::ResourceManager& resources, 
                                             renderer::RenderTargetDesc{ 1, renderer::Format::RGBA8, false });
     if (!m_colorAtlas.IsValid() || !m_motionAtlas.IsValid() || !m_target.IsValid()) {
         Release(resources);
-        outError = "比較プレビュー用のテクスチャを作れません";
+        outError = LOCT("Cannot create the compare preview texture");
         return false;
     }
     m_grid = baked.grid;

@@ -5,6 +5,7 @@
 #include <Editor/Panels/Project/ScriptRequirementsPanel.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Localization.hpp>
 
 namespace fbzz::editor {
 void ScriptRequirementsPanel::OnBeforeBegin(EditorContext& ctx)
@@ -22,38 +23,38 @@ void ScriptRequirementsPanel::OnRenderContent(EditorContext& ctx)
     auto& review = ctx.scriptRequirementReview;
     const bool available = CanInvokeOperator(ctx, "script.requirements.validate");
     ImGui::BeginDisabled(!available);
-    if (ImGui::Button(review.checked ? "再検証" : "必須設定をチェック")) {
+    if (ImGui::Button(review.checked ? LOC("Re-validate") : LOC("Check required settings"))) {
         OpArgs args;
         args.Set("showPanel", false);
         InvokeOperator(ctx, "script.requirements.validate", args);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::TextDisabled("変更後は再検証してください");
+    ImGui::TextDisabled(LOCT("Re-validate after making changes"));
     if (!available) {
-        ImGui::TextWrapped("編集モードでシーンを開き、Script の読み込み完了後に検証できます。");
+        ImGui::TextWrapped(LOCT("Open the scene in edit mode; validation is possible after Script loading completes."));
     }
     if (!review.message.empty()) {
         ImGui::TextWrapped("%s", review.message.c_str());
     }
     if (!IsScriptRequirementReviewCurrent(ctx)) {
-        ImGui::TextWrapped("このシーンの検証結果はありません。チェックを実行してください。");
+        ImGui::TextWrapped(LOCT("There is no validation result for this scene. Run the check."));
         return;
     }
     ImGui::Separator();
-    ImGui::Text("検証時点: %d Script / 問題 %zu 件", review.scriptsChecked, review.rows.size());
+    ImGui::Text(LOCT("As of validation: %d Script(s) / %zu problem(s)"), review.scriptsChecked, review.rows.size());
     if (review.unavailableScripts) {
-        ImGui::TextWrapped("未ロードの Script が %d 件あるため検証は未完了です。ビルド・読み込み後に再検証してください。", review.unavailableScripts);
+        ImGui::TextWrapped(LOCT("%d Script(s) are not loaded, so validation is incomplete. Re-validate after building and loading."), review.unavailableScripts);
     } else if (review.rows.empty()) {
-        ImGui::TextColored({0.35f, 0.85f, 0.5f, 1}, "検証時点で必須設定の不足はありません。");
+        ImGui::TextColored({0.35f, 0.85f, 0.5f, 1}, LOCT("No required settings are missing as of validation."));
     }
-    ImGui::TextWrapped("項目をクリックすると Inspector に移動します。Awake で設定する参照は再生時に再判定されます。");
+    ImGui::TextWrapped(LOCT("Clicking an item moves to the Inspector. References set in Awake are re-evaluated during Play."));
     if (ImGui::BeginTable("requirements", 4, ImGuiTableFlags_BordersInnerH |
         ImGuiTableFlags_RowBg | ImGuiTableFlags_Resizable | ImGuiTableFlags_ScrollY)) {
-        ImGui::TableSetupColumn("対象");
+        ImGui::TableSetupColumn(LOC("Target"));
         ImGui::TableSetupColumn("Script");
-        ImGui::TableSetupColumn("項目");
-        ImGui::TableSetupColumn("理由");
+        ImGui::TableSetupColumn(LOC("Item"));
+        ImGui::TableSetupColumn(LOC("Reason"));
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         for (std::size_t i = 0; i < review.rows.size(); ++i) {

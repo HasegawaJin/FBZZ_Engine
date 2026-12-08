@@ -9,6 +9,7 @@
 #include <Editor/Import/HdriLoader.hpp>
 #include <Editor/UI/Widgets/FileDialog.hpp>
 #include <Editor/EditorContext.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Graphics/RHI/IRenderer.hpp>
 #include <Graphics/RHI/Resources/IIblBaker.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -97,7 +98,7 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
     ImGui::SetNextItemWidth(200.0f);
     ImGui::InputText("##baseName", m_baseName.data(), m_baseName.size());
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("例: \"sky\" → sky.ibl / sky_env.dds / sky_irr.dds / sky_prefilter.dds / sky_brdf.dds");
+        ImGui::SetTooltip(LOCT("e.g. \"sky\" → sky.ibl / sky_env.dds / sky_irr.dds / sky_prefilter.dds / sky_brdf.dds"));
     }
 
     ImGui::Separator();
@@ -149,7 +150,7 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
         ImGui::SetNextItemWidth(100.0f);
         property::DragInt("Sample Count",  &m_sampleCount, 4.0f, 256, 4096);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("GGX 重点サンプリング数。大きいほど高品質だがベイクが遅くなる");
+            ImGui::SetTooltip(LOCT("Number of GGX importance samples. Higher gives higher quality but slower bakes"));
         }
     }
 

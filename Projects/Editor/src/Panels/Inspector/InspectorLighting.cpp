@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Camera/CameraComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
 #include <Engine/Scene/Components/Environment/SkyRenderer.hpp>
@@ -147,14 +148,14 @@ void DrawLightIntensityUnitNote(const scene::LightComponent& lc)
 {
     switch (lc.type) {
     case LightType::Directional:
-        ImGui::TextWrapped("放射照度 (1.0 = albedo そのまま)");
+        ImGui::TextWrapped(LOCT("Irradiance (1.0 = albedo as is)"));
         break;
     case LightType::Area:
         ImGui::TextColored({ 1.0f, 0.80f, 0.40f, 1.0f },
-                           "面の輝度。1/d^2 は掛からない — 天井照明なら 100〜200");
+                           LOCT("Surface luminance. 1/d^2 is not applied — 100 to 200 for ceiling lights"));
         break;
     default:
-        ImGui::TextWrapped("1m 地点の明るさ (1/d^2 減衰)。明るい屋外なら 15〜30");
+        ImGui::TextWrapped(LOCT("Brightness at 1 m (1/d^2 falloff). 15 to 30 for bright outdoors"));
         break;
     }
 }
@@ -168,7 +169,7 @@ void DrawLightTemperaturePreview(const scene::LightComponent& lc)
                        ImVec4(preview.x, preview.y, preview.z, 1.0f),
                        ImGuiColorEditFlags_NoTooltip, ImVec2(0.0f, 0.0f));
     ImGui::SameLine();
-    ImGui::TextDisabled("1900=ろうそく 2700=白熱灯 4000=蛍光灯 6500=昼光 10000=日陰");
+    ImGui::TextDisabled(LOCT("1900=candle 2700=incandescent 4000=fluorescent 6500=daylight 10000=shade"));
 }
 
 /// @brief Transform の位置を編集する行。位置はライトの宣言ではなく GameObject が持つので、宣言からは描けない。
@@ -196,9 +197,9 @@ void DrawLightSourceRows(scene::LightComponent& lc, EditorContext& c)
     DrawReflectedRow(lc, c, "sourceRadius");
     if (lc.type == LightType::Tube) {
         DrawReflectedRow(lc, c, "sourceLength");
-        ImGui::TextDisabled("管の軸は Transform の Right");
+        ImGui::TextDisabled(LOCT("The tube axis is the Transform's Right"));
     } else if (lc.sourceRadius <= 0.0f) {
-        ImGui::TextDisabled("0 = 厳密な点光源。上げるとハイライトと影の縁が柔らかくなる");
+        ImGui::TextDisabled(LOCT("0 = strict point light. Raising it softens highlights and shadow edges"));
     }
 }
 
@@ -287,7 +288,7 @@ void DrawLightInspector(scene::GameObject& go, scene::LightComponent& lc, Editor
             ImGui::EndDisabled();
             if (drivenBySky) {
                 ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-                                   "Sky Renderer の Day Night が上書き中 (向きはこのライトのまま)");
+                                   LOCT("Overridden by the Day Night of Sky Renderer (direction stays as this light's)"));
             }
             if (lc.type != LightType::Directional) {
                 DrawLightPosition(go);

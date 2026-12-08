@@ -10,6 +10,7 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include "InspectorCommon.hpp"
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
+#include <Editor/UI/Localization.hpp>
 #include "../../Material/MaterialAuthoringEditing.hpp"
 
 namespace fbzz::editor {
@@ -216,7 +217,7 @@ void DrawMaterialElementRow(const material_edit_detail::SlotTarget& target,
     if (!path.empty() && !materialHandle.IsValid()) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger), "Missing: %s", path.c_str());
     } else if (path.empty() && isFallbackTarget) {
-        ImGui::TextDisabled("未割当 — Element 0 のマテリアルで描画されます");
+        ImGui::TextDisabled(LOCT("Unassigned — drawn with the Element 0 material"));
     }
     bool visible = displaySlot && displaySlot->visible;
     if (property::Checkbox("Visible", &visible)) {
@@ -228,7 +229,7 @@ void DrawMaterialElementRow(const material_edit_detail::SlotTarget& target,
         }
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("この submesh を描画するか");
+        ImGui::SetTooltip(LOCT("Whether to draw this submesh"));
     }
     if (materialHandle.IsValid() && ImGui::TreeNode("Edit")) {
         DrawMaterialSlotBody(target, ctx);

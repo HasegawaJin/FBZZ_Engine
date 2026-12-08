@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-22
 #include <Editor/Animation/AnimatorMaskAudit.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
@@ -249,8 +250,8 @@ std::vector<Issue> Audit(const asset::Skeleton& skeleton, const std::vector<Laye
 
         if (layer.maskLoadFailed) {
             issues.push_back({ Severity::Warning, layer.name, {},
-                "Mask を読み込めません (" + layer.maskPath +
-                ")。マスク無しとして全身へ適用されます。" });
+                LOCT("Cannot load the mask (") + layer.maskPath +
+                LOCT("). It will be applied to the whole body as if there were no mask.") });
             continue;
         }
 
@@ -258,45 +259,42 @@ std::vector<Issue> Audit(const asset::Skeleton& skeleton, const std::vector<Laye
         // レイヤーは 1 本も動かさないまま「設定はしてある」状態になる。
         if (layer.mask && stat.maskedBones == 0) {
             issues.push_back({ Severity::Warning, layer.name, {},
-                "Mask がスケルトンのどのボーンにも一致しません。"
-                "このレイヤーは何も動かしません (ボーン名を確認)。" });
+                LOCT("The mask matches none of the skeleton's bones. This layer moves nothing (check the bone names).") });
             continue;
         }
 
         if (layer.weight <= 0.0f) {
             issues.push_back({ Severity::Info, layer.name, {},
-                "Layer weight が 0 です。マスクの内容に関わらず何も出ません。" });
+                LOCT("Layer weight is 0. Nothing is output regardless of the mask contents.") });
             continue;
         }
 
         if (layer.additive) {
             if (stat.additiveOnBase > 0) {
                 issues.push_back({ Severity::Info, layer.name, stat.additiveOnBaseBone,
-                    "Additive が Base 由来のボーン " + std::to_string(stat.additiveOnBase) +
-                    " 本に乗ります (例: " + stat.additiveOnBaseBone +
-                    ")。基準ポーズが Base と違うと二重に動きます。" });
+                    LOCT("Additive is applied to ") + std::to_string(stat.additiveOnBase) +
+                    LOCT(" bones inherited from Base (e.g. ") + stat.additiveOnBaseBone +
+                    LOCT("). If the reference pose differs from Base, they move twice.") });
             }
             continue;
         }
 
         if (stat.ownedBones == 0 && stat.partialBones > 0) {
             issues.push_back({ Severity::Warning, layer.name, stat.worstPartialBone,
-                "このレイヤーが 100% 所有するボーンが 1 本もありません。"
-                "最小 " + FormatPercent(stat.worstPartial) + " (" + stat.worstPartialBone +
-                ")。Base が残り続けます。" });
+                LOCT("This layer owns no bone at 100%. Minimum ") + FormatPercent(stat.worstPartial) + " (" + stat.worstPartialBone +
+                LOCT("). Base remains.") });
         } else if (stat.weakRoots > 0) {
             // マスク領域の起点が薄い = そのレイヤーは胴体を乗っ取れていない。
             // blend depth のランプは起点から始まるため、意図せずここが最弱になる。
             issues.push_back({ Severity::Warning, layer.name, stat.weakRootBone,
-                "マスクの起点 " + stat.weakRootBone + " が " +
-                FormatPercent(stat.weakRootAlpha) + " しか効きません (Base が " +
+                LOCT("Mask root ") + stat.weakRootBone + LOCT(" is only ") +
+                FormatPercent(stat.weakRootAlpha) + LOCT(" effective (Base remains at ") +
                 FormatPercent(1.0f - stat.weakRootAlpha) +
-                " 残ります)。blend depth のランプは起点の骨から始まります。" });
+                LOCT("). The blend depth ramp starts from the root bone.") });
         } else if (stat.partialBones > 0) {
             issues.push_back({ Severity::Info, layer.name, stat.worstPartialBone,
-                std::to_string(stat.partialBones) + " 本のボーンが中途半端に混ざります。"
-                "最小 " + FormatPercent(stat.worstPartial) + " = " + stat.worstPartialBone +
-                " (Base が " + FormatPercent(1.0f - stat.worstPartial) + " 残ります)。" });
+                std::to_string(stat.partialBones) + LOCT(" bones are only partially blended. Minimum ") + FormatPercent(stat.worstPartial) + " = " + stat.worstPartialBone +
+                LOCT(" (Base remains at ") + FormatPercent(1.0f - stat.worstPartial) + LOCT(").") });
         }
     }
 

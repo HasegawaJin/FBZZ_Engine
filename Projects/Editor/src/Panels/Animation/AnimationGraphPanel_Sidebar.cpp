@@ -31,6 +31,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -417,10 +418,10 @@ void AnimationGraphPanel::DrawGraphIssues(EditorContext& ctx, scene::AnimatorCom
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         if (issues.empty()) {
-            ImGui::SetTooltip("このグラフに問題は見つからなかった");
+            ImGui::SetTooltip(LOCT("No problems were found in this graph"));
         } else
-            ImGui::SetTooltip("Error %d / Warning %d / Info %d\n"
-                              "実行しないと分からない壊れ方を集めている",
+            ImGui::SetTooltip(LOCT("Error %d / Warning %d / Info %d\n"
+                                   "Collects the kinds of breakage that cannot be found without running"),
                               errorCount, warningCount,
                               static_cast<int>(issues.size()) - errorCount - warningCount);
     }
@@ -532,7 +533,7 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
             removeIndex = i;
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("このパラメーターを削除する。参照している条件があれば確認する");
+            ImGui::SetTooltip(LOCT("Delete this parameter. Asks for confirmation if any condition references it"));
         }
 
         switch (param.type) {
@@ -589,7 +590,7 @@ void AnimationGraphPanel::DrawParameterSidebar(EditorContext& ctx, scene::Animat
                            m_paramPendingDelete.c_str(),
                            m_paramPendingDeleteRefs,
                            m_paramPendingDeleteRefs == 1 ? "" : "s");
-        ImGui::TextDisabled("削除すると、その条件は評価されず遷移が発火しなくなる。");
+        ImGui::TextDisabled(LOCT("After deletion, those conditions are no longer evaluated and the transitions never fire."));
         ImGui::Separator();
         if (ImGui::Button("Delete anyway")) {
             const std::string target = m_paramPendingDelete;

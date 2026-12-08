@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -122,10 +123,10 @@ void InspectorPanel::DrawAnimationAssetInspector(EditorContext& ctx, const std::
                 property::LabelText("  Candidate", "%s",
                                  clip->tracks[candidate].nodeName.c_str());
                 ImGui::TextDisabled(
-                    "Animator の Root Motion Source を Auto Detect にすると使えます。");
+                    LOCT("Available when the Animator's Root Motion Source is set to Auto Detect."));
             } else {
                 ImGui::TextDisabled(
-                    "候補ノードなし。Animator で Node Name を明示指定してください。");
+                    LOCT("No candidate node. Explicitly specify Node Name in the Animator."));
             }
         }
 

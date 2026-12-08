@@ -5,6 +5,7 @@
 #include <Editor/Script/Managed/ManagedPrimitiveWidgets.hpp>
 #include <Editor/Inspector/ImGuiReflector.hpp>
 #include <Editor/Op/OpData.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <imgui.h>
 #include <algorithm>
 #include <bit>
@@ -142,7 +143,7 @@ template<class T> bool Integer(ImGuiReflector& ui, const char* label, const OpDa
 {
     uint64_t bits = 0;
     if (!Bits(kind, value, bits)) {
-        ImGui::TextDisabled("%s: 型の範囲外です", label);
+        ImGui::TextDisabled(LOCT("%s: out of range for the type"), label);
         return true;
     }
     T number = Unsigned(kind) ? static_cast<T>(bits) : static_cast<T>(std::bit_cast<int64_t>(bits | ((Width(kind) < 64 && (bits & (uint64_t{1} << (Width(kind) - 1)))) ? ~Mask(kind) : 0)));

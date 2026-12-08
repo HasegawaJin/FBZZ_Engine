@@ -45,6 +45,7 @@
 
 #include <DirectXTex.h>
 #include <Editor/Util/ComScope.hpp>
+#include <Editor/UI/Localization.hpp>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -1025,42 +1026,42 @@ void FluidExtrasInspectVfxLoop(FluidBakedState& baked)
     baked.vfxLoopWarning = false;
     baked.vfxLoopReport.clear();
     if (baked.fluidPath != baked.sourceFluidPath) {
-        baked.vfxLoopReport = "Final Bake の .vfx で検査してください (Draft はコマ数が違います)。";
+        baked.vfxLoopReport = LOCT("Check with the Final Bake .vfx (Draft has a different frame count).");
         return;
     }
     std::filesystem::path vfx = util::path_util::FromUtf8(baked.sourceFluidPath);
     vfx.replace_extension(".vfx");
     const std::string vfxPath = util::path_util::ToUtf8(vfx);
     if (!util::file_io::Exists(vfxPath)) {
-        baked.vfxLoopReport = "隣に .vfx がありません。Bake & Make VFX で作成してください。";
+        baked.vfxLoopReport = LOCT("There is no .vfx next to it. Create one with Bake & Make VFX.");
         return;
     }
     scene::Scene probeScene;
     std::vector<scene::EntityID> roots;
     if (!scene::InstantiatePrefabAsset(probeScene, vfxPath, roots)) {
-        baked.vfxLoopReport = ".vfx を一時シーンへ読み込めません。";
+        baked.vfxLoopReport = LOCT("Cannot load the .vfx into a temporary scene.");
         return;
     }
     const auto emitters = probeScene.GetEntities<scene::ParticleEmitter>();
     if (emitters.size() != 1) {
-        baked.vfxLoopReport = "この検査は 1 層の Bake VFX に対応します。";
+        baked.vfxLoopReport = LOCT("This check supports a 1-layer Bake VFX.");
         return;
     }
     scene::GameObject* object = probeScene.GetGameObject(emitters.front());
     scene::ParticleEmitter* emitter = probeScene.GetComponent<scene::ParticleEmitter>(emitters.front());
     if (object == nullptr || emitter == nullptr) {
-        baked.vfxLoopReport = "ParticleEmitter を読み込めません。";
+        baked.vfxLoopReport = LOCT("Cannot load the ParticleEmitter.");
         return;
     }
     asset::MaterialAssetAuthoring material;
     const std::string materialPath = asset::AssetManager::ResolveAssetPath(emitter->settings.materialPath);
     if (!asset::LoadMaterialAssetFromFile(materialPath, material)) {
-        baked.vfxLoopReport = ".vfx が参照する .mat を読み込めません: " + emitter->settings.materialPath;
+        baked.vfxLoopReport = LOCT("Cannot load the .mat referenced by the .vfx: ") + emitter->settings.materialPath;
         return;
     }
     emitter->runtime.material = material.particle;
     if (static_cast<int>(baked.frameCoverage.size()) != material.particle.flipbook.FrameCount()) {
-        baked.vfxLoopReport = ".vfx の .mat と焼いた Atlas のコマ数が違います。";
+        baked.vfxLoopReport = LOCT("The frame count of the .vfx's .mat differs from the baked Atlas.");
         baked.vfxLoopWarning = true;
         return;
     }
@@ -1071,7 +1072,7 @@ void FluidExtrasInspectVfxLoop(FluidBakedState& baked)
                                            baked.frameCoverage, at30)
         || !scene::InspectParticleEmitterLoop(probeScene, probeWorld, *object, *emitter, 60, 3,
                                               baked.frameCoverage, at60)) {
-        baked.vfxLoopReport = "CPU ループ再生を検査できません (.vfx の Loop / Duration / Simulation Mode を確認)。";
+        baked.vfxLoopReport = LOCT("Cannot check CPU loop playback (check the .vfx Loop / Duration / Simulation Mode).");
         return;
     }
     baked.vfxLoopWarning = at30.emptyFrames > 0 || at60.emptyFrames > 0;
@@ -1785,7 +1786,7 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
     if (ImGui::Checkbox("Repeat seam", &baked.seamPlayback)) {
         baked.time = 0.0f;
     }
-    ImGui::SetItemTooltip("末尾の数コマから先頭の数コマへ繰り返し、継ぎ目を確認します");
+    ImGui::SetItemTooltip(LOCT("Repeats the last few frames into the first few to check the seam"));
     float framePosition = baked.time * baked.fps;
     const int playbackFrames = baked.seamPlayback ? seamFrames * 2 : frames;
     if (ImGui::SliderFloat(baked.seamPlayback ? "Seam position" : "Frame", &framePosition, 0.0f,
@@ -1811,12 +1812,12 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
             : ImVec4{ 0.65f, 0.8f, 0.65f, 1.0f };
         ImGui::TextColored(color, "6-way playback seam: %.1f%% (usual %.1f%%)",
             baked.appearanceSeamDifference * 100.0f, baked.appearanceTypicalDifference * 100.0f);
-        ImGui::SetItemTooltip("6-way P/N/C/E、MV、コマ補間を適用し、3 方向の照明で継ぎ目を比較します。");
+        ImGui::SetItemTooltip(LOCT("Applies 6-way P/N/C/E, MV and frame interpolation, and compares the seam under 3 light directions."));
     }
     if (ImGui::Button("Inspect VFX loop (30/60 FPS)")) {
         FluidExtrasInspectVfxLoop(baked);
     }
-    ImGui::SetItemTooltip("隣の .vfx を一時シーンで3周再生し、実際の粒子設定と Atlas で空白フレームを数えます");
+    ImGui::SetItemTooltip(LOCT("Plays the adjacent .vfx three times in a temporary scene and counts blank frames using the actual particle settings and Atlas"));
     if (!baked.vfxLoopReport.empty()) {
         if (baked.vfxLoopWarning) {
             ImGui::TextColored({ 1.0f, 0.55f, 0.28f, 1.0f }, "%s", baked.vfxLoopReport.c_str());
@@ -1842,7 +1843,7 @@ void DrawFluidBakedTab(EditorContext& ctx, State& state)
                     });
                 }
             }
-            ImGui::SetItemTooltip("Bake End は保ったまま Bake Start を候補時刻へ移します。保存と Bake は行いません");
+            ImGui::SetItemTooltip(LOCT("Moves Bake Start to the candidate time while keeping Bake End. Does not save or bake"));
         }
     } else {
         ImGui::TextDisabled("No steady-state start candidate in this Bake range.");

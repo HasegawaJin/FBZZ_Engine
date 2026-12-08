@@ -10,6 +10,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <Editor/Import/Fbx/FbxMetaSerializer.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <algorithm>
 #include <cstdio>
@@ -65,7 +66,7 @@ bool DrawModelGeneralSettings(FbxImportOptions& options)
     dirty |= property::DragFloat("Unit Scale", &options.unitScaleMultiplier,
                               0.01f, 0.001f, 100.0f, "%.3fx");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("FBX の自動単位変換後に掛ける倍率。");
+        ImGui::SetTooltip(LOCT("Multiplier applied after the FBX automatic unit conversion."));
     }
 
     static constexpr const char* kUpAxisNames[] = { "Auto", "Y Up", "Z Up" };
@@ -205,7 +206,7 @@ bool DrawModelRootMotionField(FbxImportOptions& options)
         dirty = true;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("空欄は自動判定。指定したノードから Root Motion を抽出します。");
+        ImGui::SetTooltip(LOCT("Empty means auto-detect. Extracts Root Motion from the specified node."));
     }
     return dirty;
 }
@@ -216,7 +217,7 @@ bool DrawModelSubAssetSelection(FbxImportOptions& options, const FbxScanResult& 
 {
     bool dirty = false;
     ImGui::SeparatorText("Sub Assets");
-    ImGui::TextDisabled("空欄は全て選択。チェックを外すと選択対象を限定します。");
+    ImGui::TextDisabled(LOCT("Empty selects all. Unchecking limits the selection targets."));
     auto drawSelectionList = [&dirty](const char* label,
                                        const std::vector<std::string>& allNames,
                                        std::vector<std::string>& selectedNames)

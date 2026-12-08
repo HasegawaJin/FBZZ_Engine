@@ -7,6 +7,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Script/Managed/ManagedSettingsCodec.hpp>
 #include <Editor/Script/Managed/ManagedPrimitiveWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Engine/Scene/Managed/Runtime/ManagedScriptRuntime.hpp>
@@ -171,8 +172,8 @@ std::shared_ptr<ManagedSettingsDraft> GetDraft(const std::string& key,
     if (found != s_drafts.end() && found->second) {
         const bool sameTarget = SameTargetIdentity(found->second->target, targets.front());
         const std::string reason = sameTarget
-            ? "C# 世代が変わりました。旧入力は未適用の下書きとして保持されています。"
-            : "対象 Scene または Script 個体が変わりました。旧入力は未適用の下書きとして保持されています。";
+            ? LOCT("The C# generation changed. The old input is kept as an unapplied draft.")
+            : LOCT("The target Scene or Script instance changed. The old input is kept as an unapplied draft.");
         CarryStaleDrafts(found->second, current, reason);
         found->second = current;
     } else {
@@ -182,7 +183,7 @@ std::shared_ptr<ManagedSettingsDraft> GetDraft(const std::string& key,
                 previous->target.sceneLifetime != targets.front().sceneLifetime &&
                 SameSavedAddress(previous->target, targets.front())) {
                 CarryStaleDrafts(previous, current,
-                    "Scene が再生成されました。旧入力は未適用の下書きとして保持されています。");
+                    LOCT("The Scene was regenerated. The old input is kept as an unapplied draft."));
                 iterator = s_drafts.erase(iterator);
             } else {
                 ++iterator;
@@ -317,7 +318,7 @@ void ManagedSettingsReflector::DrawActions()
     if (!actions || !actions->IsArray() || actions->AsArray().empty()) {
         return;
     }
-    if (!ImGui::TreeNode("操作##managed_actions")) {
+    if (!ImGui::TreeNode(LOC("Actions##managed_actions"))) {
         return;
     }
     const bool editing = !m_context.playMode || m_context.playMode->IsInEditor();
@@ -407,7 +408,7 @@ bool ManagedSettingsReflector::BeginEdit()
         m_adapter->CloseSettingsEdit(m_draft->editSession);
         m_draft->editSession = 0;
         m_draft->revisionConflict = true;
-        m_draft->diagnostic = "設定が下書きの作成後に変わりました。下書きを破棄して再取得してください。";
+        m_draft->diagnostic = LOCT("The settings changed after the draft was created. Discard the draft and fetch again.");
         return false;
     }
     if (pinnedRevisions.empty()) {
@@ -431,7 +432,7 @@ bool ManagedSettingsReflector::BeginEdit()
                 m_adapter->CloseSettingsEdit(m_draft->editSession);
                 m_draft->editSession = 0;
                 m_draft->revisionConflict = true;
-                m_draft->diagnostic = "選択した Script 設定が下書きの作成後に変わりました。下書きを破棄して再取得してください。";
+                m_draft->diagnostic = LOCT("The selected Script settings changed after the draft was created. Discard the draft and fetch again.");
                 return false;
             }
         } else {
@@ -505,7 +506,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
     const OpData& summary, bool setting, size_t depth)
 {
     if (depth > 32) {
-        ImGui::TextUnformatted("設定の階層が深すぎます");
+        ImGui::TextUnformatted(LOCT("The settings hierarchy is too deep"));
         return;
     }
     const std::string currentPath(path), kind = Text(schema, "valueKind"), type = Text(schema, "type");
@@ -522,7 +523,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
         bool selected = m_draft->adoptionPaths.contains(currentPath);
         const bool ancestor = std::any_of(m_draft->adoptionPaths.begin(), m_draft->adoptionPaths.end(), [&currentPath](const auto& path) { return currentPath.starts_with(path + "/"); });
         ImGui::BeginDisabled(ancestor || !m_draft->createPatches.AsArray().empty());
-        if (ImGui::Checkbox("保持", &selected)) {
+        if (ImGui::Checkbox(LOC("Keep"), &selected)) {
             if (selected) {
                 std::erase_if(m_draft->adoptionPaths, [&currentPath](const auto& path) { return path.starts_with(currentPath + "/"); });
                 m_draft->adoptionPaths.insert(currentPath);
@@ -531,7 +532,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             }
         }
         ImGui::EndDisabled();
-        Tooltip("この設定を保持し、Stop 後に編集時の値へ採用するか確認します。");
+        Tooltip(LOCT("Keeps this setting and asks whether to adopt it as the edit-time value after Stop."));
     }
     if (const OpData* diagnostic = summary.Find("diagnostic"); diagnostic && diagnostic->IsString()) {
         ImGui::TextWrapped("%s: %s", name, diagnostic->AsString().c_str());
@@ -544,7 +545,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
         if (setting) {
             ImGui::SameLine();
             ImGui::BeginDisabled(!editable);
-            if (ImGui::SmallButton("作成")) {
+            if (ImGui::SmallButton(LOC("Create"))) {
                 OpData patch = OpData::MakeObject();
                 patch.Set("path", currentPath);
                 patch.Set("action", "create");
@@ -728,7 +729,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             }
             if (setting && kind == "list") {
                 ImGui::BeginDisabled(!editable);
-                if (ImGui::SmallButton("追加")) {
+                if (ImGui::SmallButton(LOC("Add"))) {
                     OpData patch = OpData::MakeObject();
                     patch.Set("path", currentPath + "/-");
                     patch.Set("action", "create");
@@ -737,7 +738,7 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                 ImGui::EndDisabled();
             } else if (setting && kind == "object" && Boolean(schema, "mayBeNull")) {
                 ImGui::BeginDisabled(!editable);
-                if (ImGui::SmallButton("null にする")) {
+                if (ImGui::SmallButton(LOC("Set to null"))) {
                     OpData patch = OpData::MakeObject();
                     patch.Set("path", currentPath);
                     patch.Set("value", OpData{});
@@ -863,11 +864,11 @@ std::string ManagedSettingsReflector::ComponentReferenceLabel(const OpData& sche
     const std::string typeLabel = operations ? operations->displayName : type == "Fbzz.Transform" ? "Transform" : scene::ScriptFactory::DisplayName(type);
     auto* owner = m_context.activeScene ? m_context.activeScene->FindByGuid(Text(address, "ownerGuid")) : nullptr;
     if (!owner) {
-        return "(見つかりません) / " + typeLabel;
+        return LOCT("(not found) / ") + typeLabel;
     }
     if (!script) {
         const bool missing = operations && operations->has && !operations->has(*owner);
-        return owner->name + (missing ? " / (見つかりません) / " : " / ") + typeLabel;
+        return owner->name + (missing ? LOCT(" / (not found) / ") : " / ") + typeLabel;
     }
     const auto* scripts = owner->GetComponent<scene::ScriptComponent>();
     size_t count = 0, selected = 0;
@@ -881,7 +882,7 @@ std::string ManagedSettingsReflector::ComponentReferenceLabel(const OpData& sche
         }
     }
     if (!selected) {
-        return owner->name + " / (見つかりません) / " + typeLabel;
+        return owner->name + LOCT(" / (not found) / ") + typeLabel;
     }
     return owner->name + " / " + typeLabel + (count > 1 ? " (" + std::to_string(selected) + ")" : "");
 }
@@ -892,12 +893,12 @@ bool ManagedSettingsReflector::DrawComponentReference(ImGuiReflector& ui, const 
         return false;
     }
     const OpData* address = value.Find("$component");
-    const std::string preview = address ? ComponentReferenceLabel(schema, *address) : "(未設定)";
+    const std::string preview = address ? ComponentReferenceLabel(schema, *address) : LOCT("(Not set)");
     bool changed = false;
     const bool open = ImGui::BeginCombo("##component", preview.c_str());
     const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
     if (open) {
-        if (ImGui::Selectable("(未設定)", !address)) {
+        if (ImGui::Selectable(LOC("(Not set)"), !address)) {
             value = {};
             changed = true;
         }
@@ -1002,8 +1003,8 @@ bool ManagedSettingsReflector::DrawTypedAssetReference(ImGuiReflector& ui, const
     } else {
         value = OpData("");
     }
-    if (!accepted) m_draft->diagnostic = assetKind == 0 ? "Material アセットを選択してください。"
-        : assetKind == 1 ? "Texture アセットを選択してください。" : "Model アセットを選択してください。";
+    if (!accepted) m_draft->diagnostic = assetKind == 0 ? LOCT("Select a Material asset.")
+        : assetKind == 1 ? LOCT("Select a Texture asset.") : LOCT("Select a Model asset.");
     ui.EndRow();
     return accepted;
 }
@@ -1013,14 +1014,14 @@ void DrawManagedDiagnostic(const char* title, std::string_view message, std::str
     ImGui::PushID(title);
     ImGui::TextColored({1.0f, 0.65f, 0.35f, 1.0f}, "%s", title);
     ImGui::SameLine();
-    if (ImGui::TreeNode("詳細##managed_diagnostic")) {
+    if (ImGui::TreeNode(LOC("Details##managed_diagnostic"))) {
         if (!message.empty()) {
             ImGui::TextWrapped("%.*s", static_cast<int>(message.size()), message.data());
         }
         if (!secondary.empty()) {
             ImGui::TextWrapped("%.*s", static_cast<int>(secondary.size()), secondary.data());
         }
-        if (ImGui::SmallButton("コピー")) {
+        if (ImGui::SmallButton(LOC("Copy"))) {
             std::string text(message);
             if (!secondary.empty()) {
                 text += '\n';
@@ -1040,7 +1041,7 @@ void ManagedSettingsReflector::Draw()
     }
     CloseInactiveDraftSessions(m_draft->registryKey, m_draft->projectRoot);
     if (!m_draft->staleDrafts.empty()) {
-        const std::string title = "未適用の下書き (" + std::to_string(m_draft->staleDrafts.size()) + ")##managed_stale_drafts";
+        const std::string title = LOCT("Unapplied drafts (") + std::to_string(m_draft->staleDrafts.size()) + ")###managed_stale_drafts";
         if (ImGui::TreeNode(title.c_str())) {
         for (const auto& stale : m_draft->staleDrafts) {
             if (!stale) {
@@ -1070,16 +1071,16 @@ void ManagedSettingsReflector::Draw()
             ImGui::InputTextMultiline("##stale_draft_review", staleReview.data(), staleReview.size() + 1,
                 ImVec2(-FLT_MIN, 120.0f), ImGuiInputTextFlags_ReadOnly);
         }
-        if (ImGui::SmallButton("旧下書きをコピー")) {
+        if (ImGui::SmallButton(LOC("Copy old draft"))) {
             const std::string json = CopyStaleDrafts();
             if (json.empty()) {
-                m_draft->diagnostic = "旧下書きを JSON に変換できませんでした。入力は保持されています。";
+                m_draft->diagnostic = LOCT("Could not convert the old draft to JSON. The input is kept.");
             } else {
                 ImGui::SetClipboardText(json.c_str());
             }
         }
         ImGui::SameLine();
-        if (ImGui::SmallButton("旧下書きを破棄")) {
+        if (ImGui::SmallButton(LOC("Discard old draft"))) {
             DiscardStaleDrafts();
         }
         ImGui::Separator();
@@ -1087,8 +1088,8 @@ void ManagedSettingsReflector::Draw()
         }
     }
     if (m_draft->revisionConflict) {
-        DrawManagedDiagnostic("編集中に設定が変更されました", "下書きは保持しています。破棄して再取得するまで適用できません。");
-        if (ImGui::Button("下書きを破棄して設定を再取得")) {
+        DrawManagedDiagnostic(LOCT("Settings changed during editing"), LOCT("The draft is kept. It cannot be applied until you discard it and fetch again."));
+        if (ImGui::Button(LOC("Discard draft and fetch settings again"))) {
             if (m_draft->editSession) {
                 m_adapter->CloseSettingsEdit(m_draft->editSession);
             }
@@ -1107,14 +1108,14 @@ void ManagedSettingsReflector::Draw()
     }
     uint64_t counter = 0;
     if (!m_adapter->ReadSettingsRevision(counter)) {
-        ImGui::TextUnformatted("設定の世代を取得できません");
+        ImGui::TextUnformatted(LOCT("Cannot get the settings generation"));
         return;
     }
     std::vector<uint64_t> counters{counter};
     for (size_t index = 1; index < m_adapters.size(); ++index) {
         uint64_t selectedCounter = 0;
         if (!m_adapters[index] || !m_adapters[index]->ReadSettingsRevision(selectedCounter)) {
-            ImGui::TextUnformatted("選択した Script 個体が削除されました");
+            ImGui::TextUnformatted(LOCT("The selected Script instance was deleted"));
             return;
         }
         counters.push_back(selectedCounter);
@@ -1140,7 +1141,7 @@ void ManagedSettingsReflector::Draw()
             !(field.flags & scene::kManagedFieldHidden) && description != m_draft->schemas.end() && Boolean(description->second, "visible", true);
     });
     // 観測は明示的に有効にしたときだけ行う。閉じたランタイムの詳細が、非公開のキャッシュを読んだりコピーしたりしないようにする。
-    if (hasRuntimeState && ImGui::TreeNode("実行時の状態（読み取り専用）##managed_runtime_state")) {
+    if (hasRuntimeState && ImGui::TreeNode(LOC("Runtime state (read-only)##managed_runtime_state"))) {
         DrawFields(false);
         ImGui::TreePop();
     }
@@ -1282,16 +1283,16 @@ void ManagedSettingsReflector::Finish()
         }
     }
     if (!m_draft->diagnostic.empty()) {
-        DrawManagedDiagnostic("設定の状態", m_draft->diagnostic);
+        DrawManagedDiagnostic(LOCT("Settings state"), m_draft->diagnostic);
     }
     if (m_context.playMode && !m_context.playMode->IsInEditor()) {
-        m_draft->selectAdoptionPaths = ImGui::TreeNode("Play 設定の保持##managed_adoption");
+        m_draft->selectAdoptionPaths = ImGui::TreeNode(LOC("Keep Play settings##managed_adoption"));
         if (!m_draft->selectAdoptionPaths) {
             return;
         }
-        ImGui::TextDisabled("保持する設定を選択 (%zu 項目)", m_draft->adoptionPaths.size());
+        ImGui::TextDisabled(LOCT("Select settings to keep (%zu items)"), m_draft->adoptionPaths.size());
         ImGui::BeginDisabled(m_draft->editSession != 0 || m_draft->adoptionPaths.empty());
-        if (ImGui::Button("選択した Play 設定を保持")) {
+        if (ImGui::Button(LOC("Keep selected Play settings"))) {
             std::vector<std::string> selected(m_draft->adoptionPaths.begin(), m_draft->adoptionPaths.end());
             std::sort(selected.begin(), selected.end());
             OpData paths = OpData::MakeArray();
@@ -1311,7 +1312,7 @@ void ManagedSettingsReflector::Finish()
             OpArgs args;
             args.Set("settings", settings);
             const auto result = InvokeOperator(m_context, "script.play_changes.capture", args);
-            m_draft->diagnostic = result.ok ? "保持しました。Stop で元の Edit に戻してから確認・採用できます。" : result.message;
+            m_draft->diagnostic = result.ok ? LOCT("Kept. After Stop returns to the original Edit, you can review and adopt it.") : result.message;
         }
         ImGui::EndDisabled();
         ImGui::TreePop();

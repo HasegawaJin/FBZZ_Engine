@@ -31,6 +31,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -335,10 +336,10 @@ void AnimationGraphPanel::DrawNodeCanvas(
         slot.drawDefaultOutputs = false;
         slot.minWidth = STATE_NODE_WIDTH;
         slot.tooltip =
-            "スクリプトから PlaySlot(\"" + slotLayer->name + "\", ...) で差し込まれる\n"
-            "ワンショット再生。ステートマシンの出力へ被さる。\n"
-            "Slot はレイヤーに 1 本しかないので、複数の書き手が同じレイヤーへ\n"
-            "差し込むと後から来た方が前の再生を消す。";
+            LOCT("Injected from script with PlaySlot(\"") + slotLayer->name + LOCT("\", ...) as a\n"
+                                                           "one-shot playback. It overlays the state machine output.\n"
+                                                           "A layer has only one Slot, so if several writers inject into\n"
+                                                           "the same layer, the later one erases the earlier playback.");
         slot.drawBody = [this, slotLayer, &ctx]() {
             const float budget = NodeTextBudget(m_canvasZoom);
             const auto& slotState = slotLayer->slot;

@@ -18,6 +18,7 @@
 #include <Editor/Project/EditorSettings.hpp>
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Fluid/Baking/FluidBakeBudget.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
@@ -48,9 +49,9 @@ constexpr ImU32 kErrorColor = IM_COL32(255, 96, 80, 255);
 constexpr ImU32 kOkColor = IM_COL32(150, 210, 150, 255);
 constexpr ImU32 kWarningColor = IM_COL32(255, 200, 80, 255);
 constexpr const char* kQualityNames[] = { "Draft", "Normal", "Final" };
-constexpr const char* kQualityTips[] = { "Draft — 2D: 格子 48 / 96px、3D: 格子 48 / タイル 128px。触っている間の既定",
-                                         "Normal — 2D: 格子 96 / 128px、3D: 格子 96 / タイル 256px",
-                                         "Final — 焼きと同じ格子・コマ解像度 (重い)" };
+constexpr const char* kQualityTips[] = { "Draft - 2D: grid 48 / 96px, 3D: grid 48 / tile 128px. Default while editing",
+                                         "Normal - 2D: grid 96 / 128px, 3D: grid 96 / tile 256px",
+                                         "Final - same grid and frame resolution as the bake (heavy)" };
 
 void SameLineIfFits(float width)
 {
@@ -254,7 +255,7 @@ void FluidEditorPanel::RequestOpen(EditorContext& ctx, const std::string& absPat
         const std::string target = absPath;
         ModalDialog::OpenUnsavedChanges(
             "Fluid Editor - Unsaved Changes",
-            "\"" + util::path_util::GetFilename(document.Path()) + "\" に未保存の変更があります。\n" + util::path_util::GetFilename(target) + " を開く前に保存しますか?",
+            "\"" + util::path_util::GetFilename(document.Path()) + LOCT("\" has unsaved changes.\n") + util::path_util::GetFilename(target) + LOCT(" will be opened. Save first?"),
             [this, context, target]() {
                 if (!SaveDocument(*context)) {
                     return false;
@@ -281,8 +282,8 @@ void FluidEditorPanel::OpenNow(EditorContext& ctx, const std::string& absPath)
 
     std::string error;
     if (!document.Open(absPath, error)) {
-        SetStatus(state, "開けません: " + DisplayPath(ctx, absPath) + " (" + error + ")", true);
-        Toast::Error("Fluid Editor: 開けません " + util::path_util::GetFilename(absPath));
+        SetStatus(state, LOCT("Cannot open: ") + DisplayPath(ctx, absPath) + " (" + error + ")", true);
+        Toast::Error(LOCT("Fluid Editor: cannot open ") + util::path_util::GetFilename(absPath));
         return;
     }
     document.selection = FluidSelection{ FluidSelectionKind::Simulation, -1 };
@@ -294,7 +295,7 @@ void FluidEditorPanel::OpenNow(EditorContext& ctx, const std::string& absPath)
     // 明示選択した表示は個人設定として保持し、未選択の初回だけレシピのBake Modeに合わせる。
     state.volumeRecipeKey = 0;
     RememberRecent(ctx, absPath);
-    SetStatus(state, "開きました: " + DisplayPath(ctx, absPath), false);
+    SetStatus(state, LOCT("Opened: ") + DisplayPath(ctx, absPath), false);
 }
 
 void FluidEditorPanel::RememberRecent(EditorContext& ctx, const std::string& absPath)
@@ -365,11 +366,11 @@ bool FluidEditorPanel::SaveDocument(EditorContext& ctx)
 // 選び直す口は名前を付けて保存のモーダル (上書きもそこにある)。
     if (fluideditor::IsFluidTemplatePath(ctx, document.Path())) {
         BeginSaveAs(ctx);
-        SetStatus(state, "テンプレートです。名前を付けて保存してください", false);
+        SetStatus(state, LOCT("This is a template. Save it under a new name"), false);
         // ステータス行はパネルが描かれないと読めない。終了時の一括保存やダイアログ経由でも
 // «保存しなかった» ことだけは必ず届くようにする。
-        Toast::Warning("テンプレートは上書きしません: " + util::path_util::GetFilename(document.Path())
-                       + " (名前を付けて保存してください)");
+        Toast::Warning(LOCT("Templates are not overwritten: ") + util::path_util::GetFilename(document.Path())
+                       + LOCT(" (save under a new name)"));
         return false;
     }
     return WriteDocumentToDisk(ctx);
@@ -384,13 +385,13 @@ bool FluidEditorPanel::WriteDocumentToDisk(EditorContext& ctx)
     }
     std::string error;
     if (!document.Save(ctx, error)) {
-        SetStatus(state, "保存できません: " + error, true);
+        SetStatus(state, LOCT("Cannot save: ") + error, true);
         Toast::Error("Fluid Editor: " + error);
         return false;
     }
     AssetDirtyRegistry::MarkClean(document.Path());
     m_registeredDirtyPath.clear();
-    SetStatus(state, "保存しました: " + DisplayPath(ctx, document.Path()), false);
+    SetStatus(state, LOCT("Saved: ") + DisplayPath(ctx, document.Path()), false);
     Toast::Success("Saved " + util::path_util::GetFilename(document.Path()));
     return true;
 }
@@ -411,7 +412,7 @@ void FluidEditorPanel::FinishSaveAs(EditorContext& ctx, const fluideditor::Fluid
     fluideditor::State& state = *m_state;
     if (result.action == fluideditor::FluidSaveAsAction::Overwrite) {
         if (WriteDocumentToDisk(ctx)) {
-            SetStatus(state, "テンプレートを上書きしました: " + DisplayPath(ctx, state.document.Path()), false);
+            SetStatus(state, LOCT("Template overwritten: ") + DisplayPath(ctx, state.document.Path()), false);
         }
         return;
     }
@@ -425,7 +426,7 @@ void FluidEditorPanel::FinishSaveAs(EditorContext& ctx, const fluideditor::Fluid
     ctx.requests.Post(request::RefreshAssetBrowser{});
     // 書いた先へ持ち替える。ここから先はただの .fluid なので、Save も自動保存もそのまま通る。
     OpenNow(ctx, result.path);
-    SetStatus(state, "名前を付けて保存しました: " + DisplayPath(ctx, result.path), false);
+    SetStatus(state, LOCT("Saved as: ") + DisplayPath(ctx, result.path), false);
     Toast::Success("Saved " + util::path_util::GetFilename(result.path));
 }
 
@@ -463,17 +464,17 @@ void FluidEditorPanel::CreateFromPreset(EditorContext& ctx, const std::string& r
     fluideditor::State& state = *m_state;
     // ModalDialog の中から呼ばれるので、ここで確認のモーダルは出せない (呼び手が未保存でないことを保証する)。
     if (state.document.IsOpen() && state.document.IsDirty()) {
-        SetStatus(state, "未保存の変更があります。保存してから新しく作ってください", true);
+        SetStatus(state, LOCT("There are unsaved changes. Save before creating a new one"), true);
         return;
     }
     const std::string name = TrimFileName(rawName);
     if (name.empty() || name.find_first_of("\\/:*?\"<>|") != std::string::npos) {
-        SetStatus(state, "ファイル名に使えない文字があります: " + rawName, true);
+        SetStatus(state, LOCT("The file name contains invalid characters: ") + rawName, true);
         return;
     }
     const std::string folder = DefaultNewFolder(ctx);
     if (!util::dir_util::EnsureDirectory(folder)) {
-        SetStatus(state, "フォルダを作れません: " + DisplayPath(ctx, folder), true);
+        SetStatus(state, LOCT("Cannot create the folder: ") + DisplayPath(ctx, folder), true);
         return;
     }
     std::string path = folder + "/" + name + ".fluid";
@@ -484,7 +485,7 @@ void FluidEditorPanel::CreateFromPreset(EditorContext& ctx, const std::string& r
 
     const auto preset = static_cast<asset::FluidPreset>(m_newPresetIndex);
     if (!asset::SaveFluidRecipe(path, asset::MakeFluidPreset(preset))) {
-        SetStatus(state, "書き出せません: " + DisplayPath(ctx, path), true);
+        SetStatus(state, LOCT("Cannot export: ") + DisplayPath(ctx, path), true);
         return;
     }
     ctx.requests.Post(request::RefreshAssetBrowser{});
@@ -522,14 +523,14 @@ void FluidEditorPanel::StartBake(EditorContext& ctx, bool makeVfx, bool draft)
     FluidJobError error;
     const std::uint32_t id = ctx.fluidBake->EnqueueBake(ctx, request, error);
     if (id == 0) {
-        SetStatus(state, "焼きを始められません: " + error.message + " (" + error.code + ")", true);
+        SetStatus(state, LOCT("Cannot start baking: ") + error.message + " (" + error.code + ")", true);
         return;
     }
     m_bakeJob = id;
     m_bakeMakesVfx = makeVfx;
     m_bakeVfxPath = request.vfxPath;
-    SetStatus(state, draft ? "仮 Bake 中 (Library に保存します)..."
-                           : makeVfx ? "焼いています (終わったら .vfx を開きます)..." : "焼いています...", false);
+    SetStatus(state, draft ? LOCT("Draft bake in progress (saving to Library)...")
+                           : makeVfx ? LOCT("Baking (the .vfx opens when done)...") : LOCT("Baking..."), false);
 }
 
 void FluidEditorPanel::PollBakeJob(EditorContext& ctx)
@@ -569,25 +570,25 @@ void FluidEditorPanel::PollBakeJob(EditorContext& ctx)
             args.Set("path", vfxPath);
             const OpResult result = InvokeOperator(ctx, "asset.open", args);
             if (result.ok) {
-                SetStatus(state, "焼いて .vfx を作りました: " + DisplayPath(ctx, vfxPath), false);
+                SetStatus(state, LOCT("Baked and created the .vfx: ") + DisplayPath(ctx, vfxPath), false);
             } else {
-                SetStatus(state, "焼けましたが .vfx を開けません: " + result.message, true);
+                SetStatus(state, LOCT("Baked, but cannot open the .vfx: ") + result.message, true);
             }
         } else {
-            SetStatus(state, !draftFluidPath.empty() ? std::string("仮 Bake が終わりました (Library 内の結果を表示中)")
-                                                   : materialPath.empty() ? std::string("焼きました")
-                                                   : "焼きました → " + DisplayPath(ctx, materialPath),
+            SetStatus(state, !draftFluidPath.empty() ? std::string(LOCT("Draft bake finished (showing the result in Library)"))
+                                                   : materialPath.empty() ? std::string(LOCT("Baked"))
+                                                   : LOCT("Baked -> ") + DisplayPath(ctx, materialPath),
                       false);
         }
         Toast::Success("Fluid baked: " + util::path_util::GetFilename(state.document.Path()));
         break;
     }
     case FluidJobState::Failed:
-        SetStatus(state, "焼けませんでした: " + message, true);
+        SetStatus(state, LOCT("Bake failed: ") + message, true);
         Toast::Error("Fluid bake failed: " + message);
         break;
     case FluidJobState::Cancelled:
-        SetStatus(state, "焼きを止めました", false);
+        SetStatus(state, LOCT("Bake stopped"), false);
         break;
     case FluidJobState::Queued:
     case FluidJobState::Running:
@@ -698,7 +699,7 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
     bool clearAll = false;
 
     if (m_recentFluids.empty()) {
-        ImGui::TextDisabled("(まだありません)");
+        ImGui::TextDisabled(LOCT("(none yet)"));
     }
     for (std::size_t i = 0; i < m_recentFluids.size(); ++i) {
         const std::string& path = m_recentFluids[i];
@@ -707,7 +708,7 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
         const bool current = document.IsOpen() && util::path_util::SamePathText(document.Path(), path);
         std::string label = DisplayPath(ctx, path);
         if (!exists) {
-            label += "   (見つかりません)";
+            label += LOCT("   (not found)");
         }
         ImGui::PushID(static_cast<int>(i));
         if (!exists) {
@@ -719,16 +720,16 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
         if (!exists) {
             ImGui::PopStyleColor();
         }
-        const std::string tip = exists ? path : "移動か削除されています: " + path;
+        const std::string tip = exists ? path : LOCT("Moved or deleted: ") + path;
         ImGui::SetItemTooltip("%s", tip.c_str());
         ImGui::PopID();
     }
     if (!m_recentFluids.empty()) {
         ImGui::Separator();
-        if (ImGui::MenuItem("消えたものを外す##fe_recent_prune")) {
+        if (ImGui::MenuItem(LOC("Remove missing entries##fe_recent_prune"))) {
             pruneMissing = true;
         }
-        if (ImGui::MenuItem("履歴を空にする##fe_recent_clear")) {
+        if (ImGui::MenuItem(LOC("Clear history##fe_recent_clear"))) {
             clearAll = true;
         }
     }
@@ -738,12 +739,12 @@ void FluidEditorPanel::DrawRecentEntries(EditorContext& ctx, std::string& picked
         const auto missing = [](const std::string& entry) { return !util::file_io::Exists(entry); };
         m_recentFluids.erase(std::remove_if(m_recentFluids.begin(), m_recentFluids.end(), missing),
                              m_recentFluids.end());
-        SetStatus(state, "履歴から " + std::to_string(before - m_recentFluids.size()) + " 件外しました", false);
+        SetStatus(state, LOCT("Removed ") + std::to_string(before - m_recentFluids.size()) + LOCT(" entries from history"), false);
         ctx.requests.Post(request::SaveEditorSettings{});
     }
     if (clearAll) {
         m_recentFluids.clear();
-        SetStatus(state, "履歴を空にしました", false);
+        SetStatus(state, LOCT("History cleared"), false);
         ctx.requests.Post(request::SaveEditorSettings{});
     }
 }
@@ -757,9 +758,9 @@ void FluidEditorPanel::OpenRecent(EditorContext& ctx, const std::string& picked)
         // 押しても何も起きないのが一番困る。理由を出したうえで、次からは並べない。
         ForgetRecent(picked);
         ctx.requests.Post(request::SaveEditorSettings{});
-        SetStatus(*m_state, "開けません: " + DisplayPath(ctx, picked) + " (もうありません。履歴から外しました)",
+        SetStatus(*m_state, LOCT("Cannot open: ") + DisplayPath(ctx, picked) + LOCT(" (no longer exists; removed from history)"),
                   true);
-        Toast::Error("Fluid Editor: 見つかりません " + util::path_util::GetFilename(picked));
+        Toast::Error(LOCT("Fluid Editor: not found ") + util::path_util::GetFilename(picked));
         return;
     }
     RequestOpen(ctx, picked);
@@ -774,8 +775,7 @@ void FluidEditorPanel::DrawOpenMenu(EditorContext& ctx)
     if (ImGui::Button("Open \xe2\x96\xbc##fe_open")) {
         ImGui::OpenPopup("##fe_open_popup");
     }
-    ImGui::SetItemTooltip("最近開いた .fluid (新しい順に %d 件まで)・テンプレートから新しく作る・"
-                          "レシピをプリセットで置き換える",
+    ImGui::SetItemTooltip(LOCT("Recent .fluid files (up to %d, newest first), create new from a template, replace the recipe with a preset"),
                           FluidEditorSettings::kMaxRecent);
 
     // 押した結果はポップアップを閉じてから効かせる。開く経路 (RequestOpen) は確認モーダルを開くことがあり、
@@ -792,13 +792,13 @@ void FluidEditorPanel::DrawOpenMenu(EditorContext& ctx)
         if (ImGui::MenuItem("New...##fe_new")) {
             openGallery = true;
         }
-        ImGui::SetItemTooltip("テンプレートの一覧から新しい .fluid を作って開く");
+        ImGui::SetItemTooltip(LOCT("Create and open a new .fluid from the template list"));
 
         // BeginDisabled でなく enabled 引数を使う: 子メニューの窓を挟む間に無効スタックを跨がせない。
         const bool presetMenu = ImGui::BeginMenu("Preset...##fe_preset", open);
         // 畳んでいるときだけ説明を出す: 開いていれば «最後の項目» が子メニューへ移り、一覧そのものが見える。
         if (!presetMenu) {
-            ImGui::SetItemTooltip("レシピ全体をプリセットで置き換える (Undo で戻せる)");
+            ImGui::SetItemTooltip(LOCT("Replace the whole recipe with a preset (undoable)"));
         }
         if (presetMenu) {
             for (int i = 0; i < static_cast<int>(asset::FluidPreset::Count); ++i) {
@@ -837,7 +837,7 @@ void FluidEditorPanel::DrawSettingsMenu(EditorContext& ctx)
     if (ImGui::Button(icons::Or(icons::kSettings, "Settings"))) {
         ImGui::OpenPopup("##fe_settings_popup");
     }
-    ImGui::SetItemTooltip("自動保存・選択への追従・プレビューの品質");
+    ImGui::SetItemTooltip(LOCT("Autosave, selection following, preview quality"));
 
     if (ImGui::BeginPopup("##fe_settings_popup")) {
         ImGui::SeparatorText("Preview Quality");
@@ -847,7 +847,7 @@ void FluidEditorPanel::DrawSettingsMenu(EditorContext& ctx)
             if (ImGui::RadioButton(kQualityNames[i], quality == i)) {
                 state.preview.SetQuality(static_cast<FluidPreviewQuality>(i));
             }
-            ImGui::SetItemTooltip("%s", kQualityTips[i]);
+            ImGui::SetItemTooltip("%s", LOCT(kQualityTips[i]));
             ImGui::PopID();
         }
 
@@ -856,11 +856,9 @@ void FluidEditorPanel::DrawSettingsMenu(EditorContext& ctx)
         if (ImGui::Checkbox("Auto Save##fe_autosave", &autoSave)) {
             fluideditor::SetFluidAutoSaveEnabled(ctx, autoSave);
         }
-        ImGui::SetItemTooltip("編集の手が止まってしばらく経ったら、開いている .fluid を自動で保存する"
-                              " (Assets/Templates の中は除く)");
+        ImGui::SetItemTooltip(LOCT("Automatically save the open .fluid after editing has paused for a while (excluding Assets/Templates)"));
         ImGui::Checkbox("Follow Selection##fe_follow", &m_followSelection);
-        ImGui::SetItemTooltip("Asset Browser で .fluid を選んだら編集対象を移す。"
-                              "未保存の変更があるときは移さない (黙って捨てないため)");
+        ImGui::SetItemTooltip(LOCT("Move the edit target when a .fluid is selected in the Asset Browser. Does not move while there are unsaved changes (so nothing is silently discarded)"));
         ImGui::EndPopup();
     }
     ImGui::PopID();
@@ -886,10 +884,10 @@ void FluidEditorPanel::DrawEffectTemplates(EditorContext& ctx)
         for (const auto& layer : layers)
             ImGui::Text("%5.2fs  %s  (%s)", layer.startDelay, layer.name.c_str(),
                         layer.recipe.render.shading == fluid::FluidShading::Glow ? "Glow" : "Smoke");
-        ImGui::TextWrapped("素材ごとの .fluid と .mat を作成し、2D ベイク後に複数層の .vfx を作ります。");
+        ImGui::TextWrapped(LOCT("Creates a .fluid and .mat for each element, then builds a multi-layer .vfx after the 2D bake."));
         ImGui::SetNextItemWidth(390.0f);
         widgets::InputString("New Folder", m_effectDirectory, 512);
-        ImGui::TextDisabled("作成済みのフォルダは上書きしません。");
+        ImGui::TextDisabled(LOCT("Existing folders are not overwritten."));
         if (!m_effectError.empty()) {
             ImGui::TextWrapped("%s", m_effectError.c_str());
         }
@@ -937,9 +935,9 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     if (open && fluideditor::IsFluidTemplatePath(ctx, document.Path())) {
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
-        ImGui::TextUnformatted("テンプレートです (自動保存しません)");
+        ImGui::TextUnformatted(LOCT("This is a template (not autosaved)"));
         ImGui::PopStyleColor();
-        ImGui::SetItemTooltip("Save は «名前を付けて保存» になります。上書きしたいときはそこで選べます");
+        ImGui::SetItemTooltip(LOCT("Save becomes \"Save As\". You can choose to overwrite there"));
     }
 
     ImGui::BeginDisabled(!open);
@@ -962,7 +960,7 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
             recipe.bake.mode = static_cast<fluid::FluidBakeMode>(bakeMode);
         });
     }
-    ImGui::SetItemTooltip("この .fluid の焼き方を選びます。次の Bake 時に .fluid へ保存します");
+    ImGui::SetItemTooltip(LOCT("Choose how this .fluid is baked. Saved to the .fluid at the next Bake"));
     ImGui::EndDisabled();
 
     const bool volumeBake = open && document.Recipe().bake.mode == fluid::FluidBakeMode::Volume3D;
@@ -971,18 +969,18 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
     if (ImGui::Button(volumeBake ? "Bake 3D + .mat##fe_bake" : "Bake 2D + .mat##fe_bake")) {
         StartBake(ctx, false);
     }
-    ImGui::SetItemTooltip("フリップブックと隣の .mat を作る / 更新する (未保存なら先に保存)");
+    ImGui::SetItemTooltip(LOCT("Create / update the flipbook and the adjacent .mat (saves first if unsaved)"));
     NextToolbarItem(volumeBake ? "Bake 3D & Make VFX" : "Bake 2D & Make VFX");
     if (ImGui::Button(volumeBake ? "Bake 3D & Make VFX##fe_bake_vfx"
                                  : "Bake 2D & Make VFX##fe_bake_vfx")) {
         StartBake(ctx, true);
     }
-    ImGui::SetItemTooltip("焼いて .mat を貼った 1 層の .vfx を .fluid の隣に作り、Prefab 編集モードで開く");
+    ImGui::SetItemTooltip(LOCT("Bake, then create a 1-layer .vfx with the .mat applied next to the .fluid and open it in Prefab edit mode"));
     NextToolbarItem(volumeBake ? "Draft Bake 3D" : "Draft Bake 2D");
     if (ImGui::Button(volumeBake ? "Draft Bake 3D##fe_draft" : "Draft Bake 2D##fe_draft")) {
         StartBake(ctx, false, true);
     }
-    ImGui::SetItemTooltip("低解像度・少ないコマで試す。未保存の編集も使い、結果は Library に隔離する");
+    ImGui::SetItemTooltip(LOCT("Try at low resolution with fewer frames. Uses unsaved edits and isolates the result in Library"));
     ImGui::EndDisabled();
 
     if (open) {
@@ -996,7 +994,7 @@ void FluidEditorPanel::DrawToolbar(EditorContext& ctx)
             static_cast<unsigned long long>((budget.gpuBytes + mib - 1) / mib),
             static_cast<unsigned long long>((budget.diskBytes + mib - 1) / mib),
             static_cast<double>(budget.atlasPixels) / 1000000.0);
-        ImGui::SetItemTooltip("Bake 開始時に空き RAM / ディスク容量と Atlas 上限を検査します。GPU は概算です。");
+        ImGui::SetItemTooltip(LOCT("At Bake start, checks free RAM / disk space and the Atlas limit. GPU is an estimate."));
     }
 
     if (m_bakeJob != 0 && ctx.fluidBake != nullptr) {
@@ -1080,7 +1078,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
         divider();
         const int frames = fluideditor::FluidViewportLiveFrameCount(state, recipe);
         ImGui::Text("%d / %d", fluideditor::FluidViewportLiveFrame(state, recipe, frames) + 1, frames);
-        ImGui::SetItemTooltip("いま出しているコマ / 焼くコマ数。← → で 1 コマ送り、Space で再生");
+        ImGui::SetItemTooltip(LOCT("Current frame / frames to bake. Left / Right step 1 frame, Space plays"));
         ImGui::SameLine();
         ImGui::TextDisabled("%.2f s", state.playhead);
 
@@ -1091,28 +1089,28 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
         ImGui::SameLine();
         ImGui::ProgressBar(duration > 0.0f ? solved / duration : 0.0f,
                            { 90.0f, ImGui::GetTextLineHeight() }, "");
-        ImGui::SetItemTooltip("頭から途切れずに解けている所 (%.2f s / %.2f s)%s", solved, duration,
-                              state.preview.IsSolving() ? "\n裏でまだ解いています" : "");
+        ImGui::SetItemTooltip(LOCT("Solved contiguously from the start (%.2f s / %.2f s)%s"), solved, duration,
+                              state.preview.IsSolving() ? LOCT("\nStill solving in the background") : "");
         ImGui::SameLine();
         ImGui::TextDisabled("%.2f s", solved);
 
         divider();
         const bool volume = recipe.bake.mode == fluid::FluidBakeMode::Volume3D;
         ImGui::TextDisabled("Bake %s", volume ? "3D" : "2D");
-        ImGui::SetItemTooltip("この .fluid が焼く形 ([bake] の Mode。変えるのは Outliner の Bake)。\n"
-                              "ビューポートの 2D / 3D は «見せ方» で、焼く形と食い違うときはそちらが知らせます");
+        ImGui::SetItemTooltip(LOCT("The shape this .fluid bakes ([bake] Mode; change it in the Outliner's Bake).\n"
+                                   "The viewport's 2D / 3D is only the view; if it differs from the bake shape, the viewport tells you"));
     }
 
     if (m_autoSaveNotice > 0.0f) {
         divider();
         ImGui::PushStyleColor(ImGuiCol_Text, kOkColor);
-        ImGui::TextUnformatted("自動保存しました");
+        ImGui::TextUnformatted(LOCT("Autosaved"));
         ImGui::PopStyleColor();
     }
     if (!m_followBlockedPath.empty()) {
         divider();
         ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
-        ImGui::TextUnformatted("未保存のため追従を止めています");
+        ImGui::TextUnformatted(LOCT("Following is paused because of unsaved changes"));
         ImGui::PopStyleColor();
         ImGui::SetItemTooltip("%s", DisplayPath(ctx, m_followBlockedPath).c_str());
         ImGui::SameLine();
@@ -1120,7 +1118,7 @@ void FluidEditorPanel::DrawStatusRow(EditorContext& ctx)
         if (ImGui::SmallButton("Switch##fe_follow_switch")) {
             RequestOpen(ctx, m_followBlockedPath);
         }
-        ImGui::SetItemTooltip("選んでいる .fluid へ移る (保存するか捨てるかを尋ねます)");
+        ImGui::SetItemTooltip(LOCT("Switch to the selected .fluid (asks whether to save or discard)"));
     }
     // 状態だけは開いていなくても出す: «開けません» «作れません» は文書が無いときにこそ出る。
     if (!state.status.empty()) {
@@ -1136,21 +1134,21 @@ void FluidEditorPanel::DrawConflictBar()
     fluideditor::State& state = *m_state;
     FluidDocument& document = state.document;
     ImGui::PushStyleColor(ImGuiCol_Text, kWarningColor);
-    ImGui::TextUnformatted("この .fluid は外 (AI / Baker) で書き換えられ、未保存の変更と食い違っています。");
+    ImGui::TextUnformatted(LOCT("This .fluid was rewritten externally (AI / Baker) and conflicts with unsaved changes."));
     ImGui::PopStyleColor();
     ImGui::SameLine();
     if (ImGui::SmallButton("Reload##fe_conflict_reload")) {
         document.ReloadFromDisk();
         fluideditor::ClampSelection(state);
-        SetStatus(state, "ディスクの内容で読み直しました", false);
+        SetStatus(state, LOCT("Reloaded from disk"), false);
     }
-    ImGui::SetItemTooltip("手元の変更を捨ててディスクの内容にする");
+    ImGui::SetItemTooltip(LOCT("Discard local changes and use the disk contents"));
     ImGui::SameLine();
     if (ImGui::SmallButton("Keep mine##fe_conflict_keep")) {
         document.KeepLocal();
-        SetStatus(state, "手元の変更を残しました (次の Save でディスクを上書きします)", false);
+        SetStatus(state, LOCT("Kept local changes (the next Save overwrites the disk)"), false);
     }
-    ImGui::SetItemTooltip("手元を残す。次の Save でディスクを上書きする");
+    ImGui::SetItemTooltip(LOCT("Keep local changes. The next Save overwrites the disk"));
 }
 
 void FluidEditorPanel::DrawEmptyState(EditorContext& ctx)
@@ -1184,7 +1182,7 @@ void FluidEditorPanel::DrawEmptyState(EditorContext& ctx)
     if (ImGui::Button(buttonLabel)) {
         BeginNewFromPreset(ctx);
     }
-    ImGui::SetItemTooltip("作成先: %s", DisplayPath(ctx, DefaultNewFolder(ctx)).c_str());
+    ImGui::SetItemTooltip(LOCT("Create in: %s"), DisplayPath(ctx, DefaultNewFolder(ctx)).c_str());
 
     ImGui::Spacing();
     const char* galleryLabel = "Browse templates...";
@@ -1194,7 +1192,7 @@ void FluidEditorPanel::DrawEmptyState(EditorContext& ctx)
     if (ImGui::Button(galleryLabel)) {
         fluideditor::OpenFluidTemplateGallery(ctx);
     }
-    ImGui::SetItemTooltip("絵の見本つきの一覧から選ぶ");
+    ImGui::SetItemTooltip(LOCT("Choose from a list with picture previews"));
 }
 
 void FluidEditorPanel::DrawProperties(EditorContext& ctx)
@@ -1242,7 +1240,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
                 state.playing = false;
                 changed = true;
             }
-            ImGui::SetItemTooltip("再生位置をコマに吸着して Bake 開始へ。収録する長さは維持します");
+            ImGui::SetItemTooltip(LOCT("Snap the playhead to a frame and set it as Bake Start. The recorded length is kept"));
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(playhead < 0.05f || playhead >= working.output.duration);
@@ -1251,7 +1249,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
                 state.playing = false;
                 changed = true;
             }
-            ImGui::SetItemTooltip("再生位置を Bake 終了にします");
+            ImGui::SetItemTooltip(LOCT("Set the playhead as Bake End"));
             ImGui::EndDisabled();
         }
         label = "Edit Fluid Output";
@@ -1265,7 +1263,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
     case FluidSelectionKind::Force:
     case FluidSelectionKind::Collider: {
         if (selection.index < 0 || selection.index >= fluidui::PartCount(working, selection.kind)) {
-            ImGui::TextDisabled("(選んだ部品がありません)");
+            ImGui::TextDisabled(LOCT("(no part selected)"));
             break;
         }
         const std::string title = fluidui::PartDisplayName(working, selection.kind, selection.index);
@@ -1289,7 +1287,7 @@ void FluidEditorPanel::DrawProperties(EditorContext& ctx)
         break;
     }
     case FluidSelectionKind::None:
-        ImGui::TextDisabled("Outliner で項目を選ぶと、ここに設定が出ます");
+        ImGui::TextDisabled(LOCT("Select an item in the Outliner to show its settings here"));
         break;
     }
     document.Commit(ctx, label, working, changed);

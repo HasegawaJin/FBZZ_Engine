@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -122,14 +123,14 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
     const bool wantDecode = s_audioDecoded || sizeOnDisk <= kAutoDecodeLimit;
 
     if (!manager) {
-        ImGui::TextDisabled("オーディオデバイスが初期化されていません");
+        ImGui::TextDisabled(LOCT("The audio device is not initialized"));
     } else {
         if (!s_audioDecoded && !wantDecode) {
             if (ImGui::Button("Load Preview"))
                 // 次のフレームで復号する
                 s_audioDecoded = true;
             ImGui::SameLine();
-            ImGui::TextDisabled("(2 MB 超のためクリックで読み込み)");
+            ImGui::TextDisabled(LOCT("(Over 2 MB; click to load)"));
         }
 
         if (wantDecode && s_audioWave.empty()) {
@@ -173,7 +174,7 @@ void InspectorPanel::DrawAudioClipAssetInspector(const std::string& absPath, Ass
                     }
                 }
             } else if (wantDecode) {
-                ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, "デコードできません");
+                ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f }, LOCT("Cannot decode"));
             }
         }
 

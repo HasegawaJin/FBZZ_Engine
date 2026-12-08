@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -171,7 +172,7 @@ void DrawDuplicateMatchBadge(const asset::AvatarMaskAsset& mask, const std::stri
                            "x%d", static_cast<int>(matches.size()));
         if (ImGui::IsItemHovered()) {
             std::string tooltip = std::to_string(matches.size())
-                + " 件のエントリが一致します (上が勝ち):";
+                + LOCT(" entries match (the top one wins):");
             for (std::size_t m = 0; m < matches.size(); ++m) {
                 const auto& match = matches[m];
                 const auto& matched =
@@ -185,7 +186,9 @@ void DrawDuplicateMatchBadge(const asset::AvatarMaskAsset& mask, const std::stri
                 tooltip += line;
             }
             if (matches.size() > 1) {
-                tooltip += "\n\n勝たないエントリは一度も効きません。";
+                tooltip += LOCT("\n"
+                                "\n"
+                                "Entries that do not win never take effect.");
             }
             ImGui::SetTooltip("%s", tooltip.c_str());
         }
@@ -406,7 +409,8 @@ void AvatarMaskEditor::DrawNode(int nodeIndex, int depth)
         }
         ImGui::PopStyleColor();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Weight を直接入力 (0.00〜1.00)\nInherited の値を変更すると明示ルールを作成");
+            ImGui::SetTooltip(LOCT("Enter the Weight directly (0.00-1.00)\n"
+                                   "Changing an Inherited value creates an explicit rule"));
         }
 
         ImGui::TableNextColumn();
@@ -489,8 +493,8 @@ void AvatarMaskEditor::DrawHierarchy()
         if (!m_mask.entries.empty() && !m_mask.defaultInclude &&
             maskaudit::CountMaskedBones(*m_skeleton, m_mask) == 0) {
             ImGui::TextColored(EditorTheme::Color(ThemeColor::Danger),
-                "このマスクはスケルトンのどのボーンにも一致しません。"
-                "割り当てたレイヤーは何も動かしません (ボーン名/パスを確認)。");
+                LOCT("This mask matches none of the skeleton's bones. "
+                     "A layer assigned to it moves nothing (check bone names/paths)."));
         }
 
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Success), "✓ Include");
@@ -501,7 +505,7 @@ void AvatarMaskEditor::DrawHierarchy()
         ImGui::SameLine();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "~ Mixed");
         ImGui::SameLine();
-        ImGui::TextDisabled("| Weight: 0 red → 1 green | Shift+クリックで範囲選択");
+        ImGui::TextDisabled(LOCT("| Weight: 0 red → 1 green | Shift+click to select a range"));
         ImGui::BeginChild("##mask_hierarchy", { 0.0f, 300.0f }, true);
         for (int i = 0; i < static_cast<int>(m_skeleton->nodes.size()); ++i)
             if (m_skeleton->nodes[static_cast<size_t>(i)].parentIndex < 0) {
@@ -509,9 +513,9 @@ void AvatarMaskEditor::DrawHierarchy()
             }
         ImGui::EndChild();
     } else if (!m_mask.skeletonSourcePath.empty()) {
-        ImGui::TextDisabled("スケルトンを読み込めませんでした。");
+        ImGui::TextDisabled(LOCT("Could not load the skeleton."));
     } else {
-        ImGui::TextDisabled("Skeleton Source に FBX を指定してください。");
+        ImGui::TextDisabled(LOCT("Specify an FBX as the Skeleton Source."));
     }
 }
 

@@ -37,6 +37,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -102,7 +103,7 @@ void InspectorPanel::DrawVelocityFieldAssetInspector(const std::string& absPath,
                 field->boundsMax.x, field->boundsMax.y, field->boundsMax.z);
     ImGui::Text("Max magnitude: %.3f", field->maxMagnitude);
     // 取り込みで固定解像度へ揃えるので、焼いた解像度と表示は一致しないことがある。
-    ImGui::TextDisabled("取り込み時に %u³ へ揃えられます (GPU アトラスのタイル寸法)",
+    ImGui::TextDisabled(LOCT("Aligned to %u³ on import (GPU atlas tile size)"),
                         fluid::kVelocityFieldTileResolution);
 
     ImGui::Spacing();
@@ -118,8 +119,8 @@ void InspectorPanel::DrawVelocityFieldAssetInspector(const std::string& absPath,
     property::Combo("Recipe", &s_recipe, kRecipeLabels, IM_ARRAYSIZE(kRecipeLabels));
     property::SliderInt("Resolution", &s_resolution, 8, 64);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("1 辺のテクセル数。64 で 262144 ベクトルになります。\n"
-                          "粒子の乱流としては 32 前後で十分で、細かくしても絵には出ません。");
+        ImGui::SetTooltip(LOCT("Texels per side. 64 gives 262144 vectors.\n"
+                               "32 or so is enough for particle turbulence; finer will not show in the picture."));
     property::DragFloat3("Extents [m]", s_extents, 0.05f, 0.01f, 1000.0f);
     property::DragInt("Seed", &s_seed, 1, 1, 100000);
     property::DragFloat("Strength", &s_strength, 0.01f, -100.0f, 100.0f);
@@ -146,7 +147,7 @@ void InspectorPanel::DrawVelocityFieldAssetInspector(const std::string& absPath,
         }
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("焼き直すと、この場を参照する全エミッターの流れが変わります。");
+    ImGui::TextDisabled(LOCT("Re-baking changes the flow of every emitter that references this field."));
 }
 
 } // namespace fbzz::editor

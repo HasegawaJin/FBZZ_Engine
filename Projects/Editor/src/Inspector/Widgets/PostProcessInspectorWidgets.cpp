@@ -9,6 +9,7 @@
 #include <Editor/Inspector/ImGuiReflector.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/RenderSettings/PostProcessProfile.hpp>
 #include <Engine/Asset/RenderSettings/VolumeOverride.hpp>
 #include <Graphics/Frame/Diagnostics/PipelineDiagnostics.hpp>
@@ -135,26 +136,26 @@ void DrawSummaryBar(const asset::PostProcessProfile& profile)
     const widgets::ComponentBodyScope card = widgets::BeginCard();
     if (total == 0) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted),
-                           "オーバーライドなし — このプロファイルは画面を変えません");
+                           LOCT("No overrides - this profile does not change the screen"));
     } else if (active == total) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Text),
-                           "%d 個の効果を上書き中", active);
+                           LOCT("Overriding %d effects"), active);
     } else {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Text),
-                           "%d 個の効果を上書き中", active);
+                           LOCT("Overriding %d effects"), active);
         ImGui::SameLine();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint),
-                           "(%d 個は一時無効)", total - active);
+                           LOCT("(%d temporarily disabled)"), total - active);
     }
 
     const SlotConflicts conflicts = DetectConflicts(profile);
     if (conflicts.antiAliasing) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-            "FXAA と TAA は同じ AA スロットです — 描画時は FXAA が優先されます");
+            LOCT("FXAA and TAA share the same AA slot - FXAA takes priority when rendering"));
     }
     if (conflicts.ambientOcclusion) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-            "SSAO と GTAO は同じ AO スロットです — 描画時は SSAO が優先されます");
+            LOCT("SSAO and GTAO share the same AO slot - SSAO takes priority when rendering"));
     }
     widgets::EndCard(card);
 }
@@ -172,7 +173,7 @@ std::string DrawAddOverridePopup(const asset::PostProcessProfile& profile)
         ImGui::SetKeyboardFocusHere();
     }
     ImGui::SetNextItemWidth(240.0f);
-    ImGui::InputTextWithHint("##addOverrideFilter", "効果名で検索...", s_filter, sizeof(s_filter));
+    ImGui::InputTextWithHint("##addOverrideFilter", LOCT("Search by effect name..."), s_filter, sizeof(s_filter));
     ImGui::Separator();
 
     ImGui::BeginChild("##addOverrideList", ImVec2(240.0f, 320.0f), false);
@@ -212,13 +213,13 @@ std::string DrawAddOverridePopup(const asset::PostProcessProfile& profile)
         }
         ImGui::EndDisabled();
         if (alreadyAdded && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("既に追加されています");
+            ImGui::SetTooltip(LOCT("Already added"));
         }
     }
 
     if (!anyVisible) {
         ImGui::Spacing();
-        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint), "該当なし");
+        ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint), LOCT("No matches"));
     }
 
     ImGui::EndChild();
@@ -321,7 +322,7 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
     if (inertReason) {
         ImGui::Indent();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "このパイプラインでは効きません");
+                           LOCT("Has no effect in this pipeline"));
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s\n→ Project Settings > Rendering > Pipeline", inertReason);
         }
@@ -333,8 +334,7 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
 
         if (inertReason) {
             ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "%s", inertReason);
-            ImGui::TextDisabled("Project Settings > Rendering > Pipeline を "
-                                "Deferred / Deferred+ にすると有効になります");
+            ImGui::TextDisabled(LOCT("Becomes active when Project Settings > Rendering > Pipeline is set to Deferred / Deferred+"));
             ImGui::Spacing();
         }
 
@@ -350,7 +350,7 @@ CardAction DrawOverrideCard(VolumeOverride& entry, int index, int count,
         // 空のカードは「壊れている」ように見えるので、そうでないことを書いておく。
         if (entry.GetTypeName() && std::strcmp(entry.GetTypeName(), "FXAA") == 0) {
             ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint),
-                               "調整するパラメーターはありません。");
+                               LOCT("There are no parameters to adjust."));
         }
         ImGui::EndDisabled();
 
@@ -368,10 +368,10 @@ void DrawEmptyState()
     const widgets::ComponentBodyScope card = widgets::BeginCard();
     ImGui::Spacing();
     ImGui::TextColored(EditorTheme::Color(ThemeColor::TextMuted),
-                       "まだ効果がありません");
+                       LOCT("No effects yet"));
     ImGui::TextColored(EditorTheme::Color(ThemeColor::TextFaint),
-                       "上の [+ Add Override] から Bloom や Fog を追加すると、\n"
-                       "このプロファイルを参照している Post Process Volume に反映されます。");
+                       LOCT("Adding Bloom, Fog and so on from [+ Add Override] above\n"
+                       "will apply them to the Post Process Volumes that reference this profile."));
     ImGui::Spacing();
     widgets::EndCard(card);
 }

@@ -5,6 +5,7 @@
 #include <Editor/Panels/Animation/AnimationMaskPreview.hpp>
 #include <Editor/Panels/Animation/AnimationPreview.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <imgui.h>
 
@@ -33,7 +34,7 @@ bool AnimationMaskPreview::DrawPreview(EditorContext& ctx,
                                        float previewHeight)
 {
     if (mask.skeletonSourcePath.empty()) {
-        ImGui::TextDisabled("Skeleton Source に FBX を指定してください。");
+        ImGui::TextDisabled(LOCT("Specify an FBX as the Skeleton Source."));
         return false;
     }
 

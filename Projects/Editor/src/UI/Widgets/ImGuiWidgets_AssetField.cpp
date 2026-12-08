@@ -106,9 +106,8 @@ bool AcceptAssetPathDrop(std::string& outPath, const char* filterExts)
         if (const ImGuiPayload* peek = ImGui::GetDragDropPayload();
             !spritesAllowed && peek != nullptr && peek->IsDataType("ASSET_PATH")
             && IsSpritePayload(*peek)) {
-            ImGui::SetTooltip("この欄は Sprite の切り抜きを読めません。\n"
-                              "元の画像をドロップしてください (入れても切り抜きは効かず、"
-                              "アトラス全面が出ます)");
+            ImGui::SetTooltip(LOCT("This field cannot read a Sprite crop.\n"
+                              "Drop the source image (even if you do, the crop has no effect and the whole atlas is shown)"));
         } else if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload("ASSET_PATH")) {
             const std::string candidate = NormalizeAssetPath(
                 std::string(static_cast<const char*>(p->Data),
@@ -274,12 +273,11 @@ bool AssetPathField(const char* label, std::string& path,
                 ImGui::Separator();
                 ImGui::TextColored({ 0.95f, 0.35f, 0.35f, 1.0f }, "%s",
                                    spriteThumb.brokenReason.c_str());
-                ImGui::TextDisabled("このまま実行するとアトラス全面が描かれます。"
-                                    "Sprite Editor で切り直すと ID が変わることがあります");
+                ImGui::TextDisabled(LOCT("If run as is, the whole atlas is drawn. Re-cutting in Sprite Editor may change the ID"));
             }
             ImGui::Separator();
-            ImGui::TextDisabled("Click: Asset Browser で表示  /  Double-Click: 選択して Inspector へ");
-            ImGui::TextDisabled("Right-Click: パス編集・コピー・クリア");
+            ImGui::TextDisabled(LOCT("Click: show in Asset Browser  /  Double-Click: select and go to Inspector"));
+            ImGui::TextDisabled(LOCT("Right-Click: edit path, copy, clear"));
             ImGui::EndTooltip();
         }
 
@@ -448,13 +446,13 @@ bool TextureThumbnail(std::string& path, float size, const char* filterExts)
                 ImGui::TextDisabled("%u x %u", preview.width, preview.height);
             }
         } else if (path.empty()) {
-            ImGui::TextDisabled("未割り当て — 画像をここへドロップ");
+            ImGui::TextDisabled(LOCT("Unassigned - drop an image here"));
         } else {
-            ImGui::TextColored({ 0.95f, 0.35f, 0.35f, 1.0f }, "読み込めません");
+            ImGui::TextColored({ 0.95f, 0.35f, 0.35f, 1.0f }, LOCT("Cannot load"));
         }
         if (!path.empty()) {
             ImGui::TextUnformatted(path.c_str());
-            ImGui::TextDisabled("Click: Asset Browser で表示  /  Double-Click: 選択して Inspector へ");
+            ImGui::TextDisabled(LOCT("Click: show in Asset Browser  /  Double-Click: select and go to Inspector"));
         }
         ImGui::EndTooltip();
     }

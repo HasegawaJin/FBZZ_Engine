@@ -812,7 +812,7 @@ void ProjectSettingsPanel::DrawApplication(EditorContext& ctx, ProjectSettings& 
 
     if (BeginGroup("Frame Rate")) {
         if (Field("Target FPS", settings.app.targetFps, &d.app.targetFps,
-                  "1 秒あたりの更新回数の上限。0 で無制限 (Editor の描画にも効く)",
+                  LOCT("Upper limit of updates per second. 0 is unlimited (also affects Editor drawing)"),
                   [&] { return ImGui::DragInt("##v", &settings.app.targetFps, 1.0f, 0, 360, "%d fps"); })) {
             Time::targetFps = settings.app.targetFps;
         }
@@ -821,18 +821,18 @@ void ProjectSettingsPanel::DrawApplication(EditorContext& ctx, ProjectSettings& 
 
     if (BeginGroup("Scenes")) {
         Field("Default Scene", settings.game.project.defaultScene, &d.game.project.defaultScene,
-              "プロジェクトの既定シーン。Assets からの相対パス",
+              LOCT("The project's default scene. A path relative to Assets"),
               [&] { return widgets::AssetPathField("##v", settings.game.project.defaultScene, ".scene", ctx.projectRoot); });
         Field("Start Scene", settings.game.runtime.startScene, &d.game.runtime.startScene,
-              "実行時に最初に読み込むシーン。Assets からの相対パス",
+              LOCT("The scene loaded first at runtime. A path relative to Assets"),
               [&] { return widgets::AssetPathField("##v", settings.game.runtime.startScene, ".scene", ctx.projectRoot); });
     }
     EndGroup();
 
     if (BeginGroup("Screen")) {
-        Field("Width", settings.screen.width, &d.screen.width, "画面の横幅 [px]",
+        Field("Width", settings.screen.width, &d.screen.width, LOCT("Screen width [px]"),
               [&] { return ImGui::DragInt("##v", &settings.screen.width, 1.0f, 1, 7680, "%d px"); });
-        Field("Height", settings.screen.height, &d.screen.height, "画面の高さ [px]",
+        Field("Height", settings.screen.height, &d.screen.height, LOCT("Screen height [px]"),
               [&] { return ImGui::DragInt("##v", &settings.screen.height, 1.0f, 1, 4320, "%d px"); });
     }
     EndGroup();
@@ -848,7 +848,7 @@ void ProjectSettingsPanel::DrawCursor(EditorContext& ctx, CursorAppearance& curs
     // 拘束と表示はここに無い。«その画面が今どう遊ばれているか» で決まり、スクリプトが cursor.Push で名乗る。
     const CursorAppearance& d = ProjectDefaults().cursor;
     Field("Hardware Cursor", cursor.hardwareCursor, &d.hardwareCursor,
-          "OS カーソルの絵を下の画像で差し替える。外すと常に既定の矢印になる (自前で UI に描く場合など)",
+          LOCT("Replaces the OS cursor picture with the image below. When removed, it is always the default arrow (e.g. when you draw it yourself in the UI)"),
           [&] { return ImGui::Checkbox("##v", &cursor.hardwareCursor); });
 
     if (!cursor.hardwareCursor) {
@@ -877,7 +877,7 @@ void ProjectSettingsPanel::DrawCursor(EditorContext& ctx, CursorAppearance& curs
                 entry.hotspotY = hotspot[1];
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("画像の左上から «実際に指す点» までの画素。矢印なら先端、十字なら中心");
+                ImGui::SetTooltip(LOCT("Pixels from the image's top-left to the \"actual pointing point\". The tip for an arrow, the center for a crosshair"));
             }
             widgets::EndPropertyField(hotspotRow);
         }
@@ -1001,27 +1001,27 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
         const bool developerMode = core::DeveloperMode::IsEnabled();
         ImGui::BeginDisabled(!developerMode);
         Field("Render Mode", render.modeRequest.mode, &d.modeRequest.mode,
-              "要求する描画構成。対応する GPU・シーン・描画パスが揃わない場合は Raster を使う。要求は保存される",
+              LOCT("Requested rendering configuration. If the supported GPU, scene, and render passes are not all available, Raster is used. The request is saved"),
               [&] { return EnumCombo(render.modeRequest.mode, kRenderModes); });
         if (render.modeRequest.mode == renderer::RenderMode::HYBRID) {
             Field("Ray Traced Shadows", render.modeRequest.rayShadow, &d.modeRequest.rayShadow,
-                  "影を RT へ置き換える要求。未対応なら ShadowMap を使う",
+                  LOCT("Request to replace shadows with RT. If unsupported, ShadowMap is used"),
                   [&] { return ImGui::Checkbox("##v", &render.modeRequest.rayShadow); });
             Field("Ray Traced Reflections", render.modeRequest.rayReflection, &d.modeRequest.rayReflection,
-                  "反射の RT 補完を要求。未対応なら既存の反射を使う",
+                  LOCT("Request RT supplement for reflections. If unsupported, existing reflections are used"),
                   [&] { return ImGui::Checkbox("##v", &render.modeRequest.rayReflection); });
             Field("Ray Traced Diffuse GI", render.modeRequest.rayDiffuseGi, &d.modeRequest.rayDiffuseGi,
-                  "拡散間接光を RT へ置き換える要求。未対応なら既存の環境光を使う",
+                  LOCT("Request to replace diffuse indirect light with RT. If unsupported, existing ambient light is used"),
                   [&] { return ImGui::Checkbox("##v", &render.modeRequest.rayDiffuseGi); });
         }
         if (render.modeRequest.mode == renderer::RenderMode::PATH_TRACING) {
             Field("Path Profile", render.modeRequest.pathProfile, &d.modeRequest.pathProfile,
-                  "Reference はカメラレイで参照画像を生成し、Game は Deferred の表面から照明を計算する要求",
+                  LOCT("Reference generates a reference image with camera rays; Game requests lighting computed from Deferred surfaces"),
                   [&] { return EnumCombo(render.modeRequest.pathProfile, kPathProfiles); });
         }
         ImGui::EndDisabled();
         if (!developerMode && !Searching()) {
-            ImGui::TextWrapped("RT は DeveloperMode 限定の実験機能です。--developer で起動してください。保存済みの要求は保持し、通常起動では Raster を使います。");
+            ImGui::TextWrapped(LOCT("RT is an experimental feature limited to DeveloperMode. Launch with --developer. The saved request is kept, and Raster is used on normal launch."));
         }
         if (!Searching() && ctx.resources) {
             for (const auto target : { scene::UIRenderTargetView::GameViewport,
@@ -1035,9 +1035,9 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
                     const auto index = static_cast<uint32_t>(mode);
                     return index < 3u ? kRenderModes[index] : "Invalid";
                 };
-                ImGui::TextDisabled("%s 最終描画: %s -> %s (%u x %u)",
+                ImGui::TextDisabled(LOCT("%s Final render: %s -> %s (%u x %u)"),
                     target == scene::UIRenderTargetView::GameViewport ? "Game View" : "Scene View",
-                    modeLabel(plan.requestedMode), plan.IsValid() ? modeLabel(plan.effectiveMode) : "描画不可",
+                    modeLabel(plan.requestedMode), plan.IsValid() ? modeLabel(plan.effectiveMode) : LOCT("Not renderable"),
                     view->width, view->height);
                 if (plan.fallbackReason != renderer::RenderPlanReason::NONE) {
                     ImGui::TextWrapped("%s", renderer::DescribeRenderPlanReason(plan.fallbackReason));
@@ -1049,7 +1049,7 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
         }
         static const char* const kPipelines[] = { "Forward", "Deferred", "Forward+", "Deferred+" };
         Field("Pipeline", render.pipeline, &d.pipeline,
-              "描画経路。+ 付きはクラスタ分割でライトを間引く (ライトが多い場面向け)",
+              LOCT("Render path. Those with + thin out lights by cluster splitting (for scenes with many lights)"),
               [&] { return EnumCombo(render.pipeline, kPipelines); });
 
         // 効かない設定は選んだ Pipeline の真下に出す。原因がここなので、Volume 側に出しても直し方が分からない。
@@ -1077,28 +1077,28 @@ void ProjectSettingsPanel::DrawGraphics(EditorContext& ctx, ProjectSettings& set
                             || render.pipeline == renderer::RenderingPipeline::DeferredPlus;
         if (clustered) {
             Field("Clustered Lights", render.clustered.enabled, &d.clustered.enabled,
-                  "ライトを視錐台のクラスタへ振り分けて、画素ごとに近いライトだけを評価する",
+                  LOCT("Assigns lights to frustum clusters and evaluates only nearby lights per pixel"),
                   [&] { return ImGui::Checkbox("##v", &render.clustered.enabled); });
             if (render.clustered.enabled) {
                 Field("Many Lights", render.clustered.manyLights, &d.clustered.manyLights,
-                      "重要なライトを確率付きで選び、画素あたりの照明評価数を制限する",
+                      LOCT("Picks important lights with probability and limits the lighting evaluations per pixel"),
                       [&] { return ImGui::Checkbox("##v", &render.clustered.manyLights); });
                 if (render.clustered.manyLights) {
                     Field("Light Samples", render.clustered.manyLightSamples, &d.clustered.manyLightSamples,
-                          "1〜32。増やすほど照明ノイズを減らせる。TAAと併用して調整する",
+                          LOCT("1 to 32. Raising it reduces lighting noise. Tune together with TAA"),
                           [&] { return ImGui::SliderInt("##v", &render.clustered.manyLightSamples, 1, 32); });
                 }
                 Field("Cluster Distance", render.clustered.maxDistance, &d.clustered.maxDistance,
-                      "クラスタを張る最大距離。これより遠いライトは振り分けない",
+                      LOCT("Maximum distance to place clusters. Lights farther than this are not assigned"),
                       [&] { return ImGui::DragFloat("##v", &render.clustered.maxDistance, 1.0f, 1.0f, 10000.0f, "%.0f m"); });
             }
         }
 
         Field("Particle Budget", render.particleBudgetEnabled, &d.particleBudgetEnabled,
-              "画面内のパーティクル総数に上限をかける",
+              LOCT("Caps the total number of particles on screen"),
               [&] { return ImGui::Checkbox("##v", &render.particleBudgetEnabled); });
         if (render.particleBudgetEnabled)
-            Field("Particle Budget Count", render.particleBudget, &d.particleBudget, "上限の粒子数",
+            Field("Particle Budget Count", render.particleBudget, &d.particleBudget, LOCT("Upper limit of particles"),
                   [&] { return ImGui::DragInt("##v", &render.particleBudget, 100.0f, 0, 1000000); });
         ImGui::EndDisabled();
     }
@@ -1134,7 +1134,7 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
 {
     const renderer::ShadowSettings& d = ProjectDefaults().render.shadow;
     Field("Shadows", render.shadowEnabled, &ProjectDefaults().render.shadowEnabled,
-          "太陽 (Directional Light) の影を描く",
+          LOCT("Draws shadows of the sun (Directional Light)"),
           [&] { return ImGui::Checkbox("##v", &render.shadowEnabled); });
     if (!render.shadowEnabled) {
         return;
@@ -1143,7 +1143,7 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
     static const uint32_t kResValues[] = { 512u, 1024u, 2048u, 4096u, 8192u };
     static const char* const kResLabels[] = { "512", "1024", "2048", "4096", "8192" };
     Field("Atlas Resolution", render.shadow.mapResolution, &d.mapResolution,
-          "全カスケードが共有するアトラス 1 枚の解像度。2 分割以上では 2x2 タイルに分けるので、1 カスケードはこの値 / 2",
+          LOCT("Resolution of the single atlas shared by all cascades. With 2 or more splits it is divided into 2x2 tiles, so one cascade is this value / 2"),
           [&] {
               int index = 3;
               for (int i = 0; i < 5; ++i)
@@ -1157,12 +1157,12 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
               return true;
           });
     Field("Shadow Distance", render.shadow.autoFitDistance, &d.autoFitDistance,
-          "方向ライトの Shadow Distance Override が 0 のときの最大距離 [m]。カスケード分割の全体レンジ",
+          LOCT("Maximum distance when the Directional Light's Shadow Distance Override is 0 [m]. The overall range of the cascade split"),
           [&] { return ImGui::DragFloat("##v", &render.shadow.autoFitDistance, 1.0f, 5.0f, 2000.0f, "%.0f m"); });
 
     static const char* const kCascadeLabels[] = { "1 (single)", "2", "3", "4" };
     Field("Cascades", render.shadow.cascadeCount, &d.cascadeCount,
-          "視錐台を距離で区切り、手前ほど狭い範囲に 1 タイルを割り当てる。同じ解像度のまま近距離の密度だけを上げられる",
+          LOCT("Splits the frustum by distance and assigns one tile to a narrower range the nearer it is. Raises only near-field density at the same resolution"),
           [&] {
               int index = std::clamp(render.shadow.cascadeCount, 1, renderer::kMaxShadowCascades) - 1;
               if (!EnumCombo(index, kCascadeLabels)) {
@@ -1174,10 +1174,10 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
 
     if (render.shadow.cascadeCount > 1) {
         Field("Split Lambda", render.shadow.cascadeSplitLambda, &d.cascadeSplitLambda,
-              "0 = 等分割 / 1 = 対数分割。上げるほど手前のカスケードが狭く (細かく) なる",
+              LOCT("0 = even split / 1 = logarithmic split. The higher it is, the narrower (finer) the nearer cascades"),
               [&] { return ImGui::SliderFloat("##v", &render.shadow.cascadeSplitLambda, 0.0f, 1.0f, "%.2f"); });
         Field("Cascade Blend", render.shadow.cascadeBlend, &d.cascadeBlend,
-              "カスケード境界のクロスフェード幅",
+              LOCT("Crossfade width at cascade boundaries"),
               [&] { return ImGui::SliderFloat("##v", &render.shadow.cascadeBlend, 0.0f, 0.5f, "%.2f"); });
     }
 
@@ -1208,7 +1208,7 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
     }
 
     static const char* const kPcfLabels[] = { "0 (hard)", "1 (3x3)", "2 (5x5)", "3 (7x7)" };
-    Field("PCF Radius", render.shadow.pcfRadius, &d.pcfRadius, "影の縁のぼかし幅",
+    Field("PCF Radius", render.shadow.pcfRadius, &d.pcfRadius, LOCT("Blur width of shadow edges"),
           [&] {
               int index = std::clamp(render.shadow.pcfRadius, 0, 3);
               if (!EnumCombo(index, kPcfLabels)) {
@@ -1218,11 +1218,11 @@ void ProjectSettingsPanel::DrawShadows(renderer::RenderSettings& render)
               return true;
           });
     Field("PCSS", render.shadow.pcssEnabled, &d.pcssEnabled,
-          "Percentage Closer Soft Shadows。遮蔽物から離れるほど影の縁が広がる",
+          LOCT("Percentage Closer Soft Shadows. The farther from the occluder, the wider the shadow edge"),
           [&] { return ImGui::Checkbox("##v", &render.shadow.pcssEnabled); });
     if (render.shadow.pcssEnabled) {
         Field("PCSS Light Radius", render.shadow.pcssLightRadius, &d.pcssLightRadius,
-              "仮想的な光源の半径 (ワールド単位)。大きいほどソフト",
+              LOCT("Radius of the virtual light source (world units). Larger is softer"),
               [&] { return ImGui::DragFloat("##v", &render.shadow.pcssLightRadius, 0.1f, 0.0f, 50.0f, "%.2f"); });
     }
 }
@@ -1235,7 +1235,7 @@ void ProjectSettingsPanel::DrawPlayerOptionsPreview(EditorContext& ctx, renderer
     }
 
     Field("Brightness", render.userBrightness, static_cast<const float*>(nullptr),
-          "Option 画面の明るさ。確認用で保存されない",
+          LOCT("Option screen brightness. For checking; not saved"),
           [&] { return ImGui::SliderFloat("##v", &render.userBrightness, 0.1f, 4.0f, "%.2f"); });
 
     // 描画スケールは値が変わるたびに中間 RT を作り直す。ドラッグ中は draft に溜め、離した時点で 1 回だけ反映する。
@@ -1243,7 +1243,7 @@ void ProjectSettingsPanel::DrawPlayerOptionsPreview(EditorContext& ctx, renderer
         m_renderScaleDraft = render.renderScale;
     }
     Field("Render Scale", m_renderScaleDraft, static_cast<const float*>(nullptr),
-          "内部解像度の倍率。確認用で保存されない",
+          LOCT("Multiplier of the internal resolution. For checking; not saved"),
           [&] {
               ImGui::SliderFloat("##v", &m_renderScaleDraft, renderer::kMinRenderScale, renderer::kMaxRenderScale, "%.2f");
               m_renderScaleDragging = ImGui::IsItemActive();
@@ -1280,30 +1280,30 @@ void ProjectSettingsPanel::DrawDebugOverlays(ProjectSettings& settings)
               [&] { return ImGui::Checkbox("##v", &(debugView.*member)); });
     };
     debugToggle("Colliders",         &scene::DebugViewSettings::showColliders,
-           "Collider の形状をワイヤーで描く。緑 = 静的 / 黄 = 動く剛体 / 暗い黄 = 眠り / 紫 = トリガー");
-    debugToggle("Terrain Collision", &scene::DebugViewSettings::showTerrainCollision, "地形のコリジョン形状を描く");
-    debugToggle("NavMesh",           &scene::DebugViewSettings::showNavMesh, "NavMesh の歩行可能面を描く");
-    debugToggle("AI Sensors",        &scene::DebugViewSettings::showNavSensors, "NavMeshSensor の視界・聴覚範囲を描く");
-    debugToggle("UI Rects",          &scene::DebugViewSettings::showUIRects, "UI 要素の矩形とピボットを重ねる");
-    debugToggle("Decal Bounds",      &scene::DebugViewSettings::showDecalBounds, "デカールの投影範囲を描く");
-    toggle("Selection Outline", &renderer::RenderSettings::showSelectionOutline, "選択中のオブジェクトに輪郭を付ける");
+           LOCT("Draws Collider shapes as wireframes. Green = static / yellow = moving rigid body / dark yellow = asleep / purple = trigger"));
+    debugToggle("Terrain Collision", &scene::DebugViewSettings::showTerrainCollision, LOCT("Draws the terrain collision shape"));
+    debugToggle("NavMesh",           &scene::DebugViewSettings::showNavMesh, LOCT("Draws the NavMesh walkable surface"));
+    debugToggle("AI Sensors",        &scene::DebugViewSettings::showNavSensors, LOCT("Draws the view and hearing range of NavMeshSensor"));
+    debugToggle("UI Rects",          &scene::DebugViewSettings::showUIRects, LOCT("Overlays UI element rectangles and pivots"));
+    debugToggle("Decal Bounds",      &scene::DebugViewSettings::showDecalBounds, LOCT("Draws the projection range of decals"));
+    toggle("Selection Outline", &renderer::RenderSettings::showSelectionOutline, LOCT("Outlines the selected object"));
     if (render.showSelectionOutline) {
-        Field("Outline Width", render.outlineWidth, &d.outlineWidth, "選択輪郭の太さ",
+        Field("Outline Width", render.outlineWidth, &d.outlineWidth, LOCT("Thickness of the selection outline"),
               [&] { return ImGui::SliderFloat("##v", &render.outlineWidth, 0.005f, 0.2f, "%.3f"); });
-        Field("Outline Color", render.outlineColor, &d.outlineColor, "選択輪郭の色",
+        Field("Outline Color", render.outlineColor, &d.outlineColor, LOCT("Color of the selection outline"),
               [&] { return ImGui::ColorEdit4("##v", render.outlineColor); });
     }
     static const char* const kViewModes[] = { "Lit", "Unlit", "Wireframe Lit", "Wireframe Unlit" };
-    Field("View Mode", render.viewMode, &d.viewMode, "ライティングとワイヤーフレームの表示切り替え",
+    Field("View Mode", render.viewMode, &d.viewMode, LOCT("Switches the display between lighting and wireframe"),
           [&] { return EnumCombo(render.viewMode, kViewModes); });
     Field("Cluster Heatmap", render.clustered.debugHeatmap, &d.clustered.debugHeatmap,
-          "クラスタごとのライト数を色で重ねる (デバッグ)",
+          LOCT("Overlays the number of lights per cluster as color (debug)"),
           [&] { return ImGui::Checkbox("##v", &render.clustered.debugHeatmap); });
     Field("Force All Lights", render.clustered.forceAllLights, &d.clustered.forceAllLights,
-          "振り分けを無視して全ライトを評価する",
+          LOCT("Ignores assignment and evaluates all lights"),
           [&] { return ImGui::Checkbox("##v", &render.clustered.forceAllLights); });
     Field("Visualize Cascades", render.shadow.debugVisualizeCascades, &d.shadow.debugVisualizeCascades,
-          "カスケードを色分けする",
+          LOCT("Colors the cascades"),
           [&] { return ImGui::Checkbox("##v", &render.shadow.debugVisualizeCascades); });
 
     // Script Gizmos / Skeleton / IK などはエディター設定が正本で毎フレーム上書きされるので、置き場所だけ案内する。
@@ -1318,11 +1318,11 @@ void ProjectSettingsPanel::DrawPhysics(ProjectSettings& settings)
     const PhysicsSettings& d = ProjectDefaults().physics;
 
     if (BeginGroup("Simulation")) {
-        Field("Fixed Rate", settings.physics.hz, &d.hz, "物理の固定更新回数 [Hz]。上げるほど安定するが重い",
+        Field("Fixed Rate", settings.physics.hz, &d.hz, LOCT("Fixed physics update rate [Hz]. Higher is more stable but heavier"),
               [&] { return ImGui::DragInt("##v", &settings.physics.hz, 1.0f, 1, 1000, "%d Hz"); });
-        Field("Substeps", settings.physics.substeps, &d.substeps, "1 回の固定更新をさらに分割する数",
+        Field("Substeps", settings.physics.substeps, &d.substeps, LOCT("Number of further divisions of one fixed update"),
               [&] { return ImGui::DragInt("##v", &settings.physics.substeps, 1.0f, 1, 32); });
-        Field("Gravity", settings.physics.gravity, &d.gravity, "重力加速度 [m/s^2]。キャラクターのジャンプもこれを読む",
+        Field("Gravity", settings.physics.gravity, &d.gravity, LOCT("Gravitational acceleration [m/s^2]. Character jumps read this too"),
               [&] { return widgets::DragAxes("##v", settings.physics.gravity, 0.05f, -1000.0f, 1000.0f, "%.2f"); });
     }
     EndGroup();
@@ -1409,7 +1409,7 @@ void ProjectSettingsPanel::DrawInput(EditorContext& ctx)
             }
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Input.inputactions を読み直す。まだ書き出していない変更は捨てる");
+            ImGui::SetTooltip(LOCT("Reloads Input.inputactions. Changes not yet written out are discarded"));
         }
         ImGui::SameLine();
         if (ImGui::Button(LOC("Reset to Defaults..."))) {
@@ -1436,7 +1436,7 @@ void ProjectSettingsPanel::DrawInput(EditorContext& ctx)
         // アクション層は Play 中だけ有効。そのままでは «Current» 表示もハイライトも常に 0 で、ここで確かめられない。
         bool live = input::InputActionMap::IsEnabled();
         Field("Live Preview", live, static_cast<const bool*>(nullptr),
-              "バインドの動作を Play せずにこのタブで確かめる。Play の開始・終了で自動的に切り替わる",
+              LOCT("Checks binding behavior on this tab without Play. Switches automatically when Play starts and ends"),
               [&] {
                   if (!ImGui::Checkbox("##v", &live)) {
                       return false;
@@ -1532,19 +1532,19 @@ void ProjectSettingsPanel::DrawInputAxes(bool& dirty)
             }
             if (ImGui::TreeNode(name.c_str())) {
                 dirty |= Field("Dead Zone", axis->deadZone, &kAxisDefaults.deadZone,
-                               "この値より小さい入力を 0 とみなす。スティックのドリフト対策",
+                               LOCT("Treats inputs smaller than this value as 0. A measure against stick drift"),
                                [&] { return ImGui::SliderFloat("##v", &axis->deadZone, 0.0f, 0.9f, "%.2f"); });
                 dirty |= Field("Gravity", axis->gravity, &kAxisDefaults.gravity,
-                               "キーを離したとき 0 へ戻る速さ [1/s]",
+                               LOCT("Speed of returning to 0 when a key is released [1/s]"),
                                [&] { return ImGui::DragFloat("##v", &axis->gravity, 0.1f, 0.0f, 100.0f, "%.1f"); });
                 dirty |= Field("Sensitivity", axis->sensitivity, &kAxisDefaults.sensitivity,
-                               "キーを押したとき目標値へ向かう速さ [1/s]",
+                               LOCT("Speed toward the target value when a key is pressed [1/s]"),
                                [&] { return ImGui::DragFloat("##v", &axis->sensitivity, 0.1f, 0.0f, 100.0f, "%.1f"); });
                 dirty |= Field("Snap", axis->snap, &kAxisDefaults.snap,
-                               "逆方向へ切り返したとき、いったん 0 から始める",
+                               LOCT("When reversing direction, starts from 0 once"),
                                [&] { return ImGui::Checkbox("##v", &axis->snap); });
                 dirty |= Field("Raw", axis->raw, &kAxisDefaults.raw,
-                               "デッドゾーンと平滑化を適用しない。マウス移動量のように既に相対量である入力へ使う",
+                               LOCT("Does not apply dead zone and smoothing. Use for inputs that are already relative amounts, like mouse movement"),
                                [&] { return ImGui::Checkbox("##v", &axis->raw); });
 
                 char current[32];
@@ -1668,10 +1668,10 @@ void ProjectSettingsPanel::DrawAudio(ProjectSettings& settings)
     bool dirty = false;
 
     if (BeginGroup("Output")) {
-        dirty |= Field("Master Volume", settings.audio.masterVolume, &d.masterVolume, "全体の音量",
+        dirty |= Field("Master Volume", settings.audio.masterVolume, &d.masterVolume, LOCT("Overall volume"),
                        [&] { return ImGui::SliderFloat("##v", &settings.audio.masterVolume, 0.0f, 1.0f, "%.2f"); });
         dirty |= Field("Voice Limit", settings.audio.voiceLimit, &d.voiceLimit,
-                       "同時発音の上限。超えると AudioSource の Priority が低い音から畳まれる (ループ音は畳まれない)",
+                       LOCT("Upper limit of simultaneous voices. When exceeded, sounds with lower AudioSource Priority are folded first (looping sounds are not folded)"),
                        [&] { return ImGui::SliderInt("##v", &settings.audio.voiceLimit, 8, 128); });
         if (auto* audioManager = core::Application::Get().GetAudioManager()) {
             char voices[32];
@@ -1746,7 +1746,7 @@ void ProjectSettingsPanel::DrawAudio(ProjectSettings& settings)
                 ImGui::TableNextColumn();
                 dirty |= ImGui::Checkbox("##reverb", &bus.reverb);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                    ImGui::SetTooltip("AudioReverbZone の残響を受ける。切り替えると再生中の音がいったん止まる");
+                    ImGui::SetTooltip(LOCT("Receives the reverb of AudioReverbZone. Switching briefly stops sounds that are playing"));
                 }
 
                 ImGui::TableNextColumn();
@@ -1955,24 +1955,24 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
         static const char* const kConvention[]  = { "DirectX (keep G)", "OpenGL (flip G)" };
         static const char* const kCompression[] = { "Auto", "BC1", "BC3", "BC4", "BC5", "BC6H", "BC7", "None" };
 
-        Field("Source DCC", opt.sourceDcc, &kDefaults.sourceDcc, "書き出し元のツール。軸と単位の解釈が変わる",
+        Field("Source DCC", opt.sourceDcc, &kDefaults.sourceDcc, LOCT("Tool exported from. Changes how axes and units are interpreted"),
               [&] { return EnumCombo(opt.sourceDcc, kSourceDcc); });
-        Field("Source Up Axis", opt.upAxis, &kDefaults.upAxis, "書き出し元の上方向。Auto はファイルの記録に従う",
+        Field("Source Up Axis", opt.upAxis, &kDefaults.upAxis, LOCT("Up direction of the export source. Auto follows the file's record"),
               [&] { return EnumCombo(opt.upAxis, kUpAxis); });
-        Field("Unit Scale", opt.unitScaleMultiplier, &kDefaults.unitScaleMultiplier, "読み込み時に掛ける倍率",
+        Field("Unit Scale", opt.unitScaleMultiplier, &kDefaults.unitScaleMultiplier, LOCT("Multiplier applied on load"),
               [&] { return ImGui::DragFloat("##v", &opt.unitScaleMultiplier, 0.01f, 0.001f, 100.0f, "%.3fx"); });
-        Field("Generate Normals", opt.generateNormals, &kDefaults.generateNormals, "法線が無いメッシュに法線を作る",
+        Field("Generate Normals", opt.generateNormals, &kDefaults.generateNormals, LOCT("Generates normals for meshes without them"),
               [&] { return ImGui::Checkbox("##v", &opt.generateNormals); });
-        Field("Generate Tangents", opt.generateTangents, &kDefaults.generateTangents, "法線マップ用の接線を作る",
+        Field("Generate Tangents", opt.generateTangents, &kDefaults.generateTangents, LOCT("Generates tangents for normal maps"),
               [&] { return ImGui::Checkbox("##v", &opt.generateTangents); });
         Field("Normal Map Convention", opt.normalMapConvention, &kDefaults.normalMapConvention,
-              "法線マップの緑チャンネルの向き。OpenGL 形式なら反転して取り込む",
+              LOCT("Direction of the normal map's green channel. If OpenGL format, it is flipped on import"),
               [&] { return EnumCombo(opt.normalMapConvention, kConvention); });
         Field("Texture Sidecars", opt.generateTexDescriptors, &kDefaults.generateTexDescriptors,
-              "参照テクスチャの .meta を自動で作る",
+              LOCT("Automatically creates .meta for referenced textures"),
               [&] { return ImGui::Checkbox("##v", &opt.generateTexDescriptors); });
         Field("Default Compression", opt.defaultCompression, &kDefaults.defaultCompression,
-              "テクスチャの既定の圧縮形式。Auto は用途 (色・法線・マスク) から選ぶ",
+              LOCT("Default compression format of textures. Auto chooses by use (color, normal, mask)"),
               [&] { return EnumCombo(opt.defaultCompression, kCompression); });
     }
     EndGroup();
@@ -2069,7 +2069,7 @@ void ProjectSettingsPanel::DrawEditorPreferences(EditorContext& ctx)
         loc::Language language = loc::GetLanguage();
         static constexpr loc::Language kDefaultLanguage = loc::Language::English;
         const bool changed = Field("Display Language", language, &kDefaultLanguage,
-            "エディター UI の表示言語。選ぶとすぐ切り替わる",
+            LOCT("Display language of the Editor UI. Switches immediately when chosen"),
             [&] {
                 bool picked = false;
                 if (ImGui::BeginCombo("##v", loc::DisplayName(language))) {
@@ -2123,12 +2123,12 @@ void ProjectSettingsPanel::DrawEditorPreferences(EditorContext& ctx)
 
     if (BeginGroup("Scene Auto Save", true, "autosave backup crash recovery オートセーブ 自動保存 復旧")) {
         Field("Enabled", ctx.sceneAutoSaveEnabled, &d.autosave.enabled,
-              "未保存の変更があるとき、一定間隔で Library/AutoSave へ退避する。本体のシーンファイルは上書きしない",
+              LOCT("When there are unsaved changes, saves to Library/AutoSave at fixed intervals. Does not overwrite the main scene file"),
               [&] { return ImGui::Checkbox("##v", &ctx.sceneAutoSaveEnabled); });
         int minutes = (std::max)(1, ctx.sceneAutoSaveIntervalSec / 60);
         const int defaultMinutes = (std::max)(1, d.autosave.intervalSec / 60);
         if (Field("Interval", minutes, &defaultMinutes,
-                  "変更してからこの時間が経つと保存する。直前 10 秒は通知が出て、延期できる",
+                  LOCT("Saves when this time passes after a change. A notification appears in the last 10 seconds, and it can be postponed"),
                   [&] { return ImGui::SliderInt("##v", &minutes, 1, 60, "%d min"); })) {
             ctx.sceneAutoSaveIntervalSec = minutes * 60;
         }
@@ -2148,10 +2148,10 @@ void ProjectSettingsPanel::DrawEditorPreferences(EditorContext& ctx)
 
     if (BeginGroup("Hot Reload", true, "script shader dll compile sound スクリプト シェーダー 音")) {
         Field("Watch Scripts & Shaders", ctx.hotReloadEnabled, &d.general.hotReloadEnabled,
-              "Assets のスクリプトとシェーダーの保存を監視し、自動でビルドしてリロードする",
+              LOCT("Watches saves of Assets scripts and shaders, builds automatically, and reloads"),
               [&] { return ImGui::Checkbox("##v", &ctx.hotReloadEnabled); });
         Field("Completion Sound", ctx.hotReloadSound, &d.general.hotReloadSound,
-              "ホットリロードの成功・失敗を音で知らせる。エディターを見ていなくても気づける",
+              LOCT("Announces hot reload success and failure with sound. You notice even when not looking at the editor"),
               [&] { return ImGui::Checkbox("##v", &ctx.hotReloadSound); });
     }
     EndGroup();

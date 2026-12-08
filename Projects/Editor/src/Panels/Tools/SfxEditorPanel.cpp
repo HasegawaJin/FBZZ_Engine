@@ -7,6 +7,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Project/EditorSettings.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/Audio/SynthAsset.hpp>
 #include <Engine/Audio/Synthesis/Synth.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -138,11 +139,11 @@ bool SfxEditorPanel::DrawParameters(EditorContext& ctx)
     // sfx.set_param を呼ぶと AI 向けの粒度の操作が秒間 60 回走る。実体は同じ
     // ctx.sfxEditorSpec なので直接書き、離した時点の状態を Operator 経由と揃える。
     if (ImGui::CollapsingHeader("Envelope", ImGuiTreeNodeFlags_DefaultOpen)) {
-        changed |= Slider("Attack",  spec.attack,  0.0f, 1.0f, "立ち上がりにかける秒数");
-        changed |= Slider("Sustain", spec.sustain, 0.0f, 2.0f, "最大音量を保つ秒数");
-        changed |= Slider("Decay",   spec.decay,   0.0f, 2.0f, "消えるまでの秒数");
+        changed |= Slider("Attack",  spec.attack,  0.0f, 1.0f, LOCT("Seconds spent rising"));
+        changed |= Slider("Sustain", spec.sustain, 0.0f, 2.0f, LOCT("Seconds to hold maximum volume"));
+        changed |= Slider("Decay",   spec.decay,   0.0f, 2.0f, LOCT("Seconds until it fades out"));
         changed |= Slider("Punch",   spec.punch,   0.0f, 1.0f,
-                          "発音直後だけ音量を持ち上げる。打撃感を足す");
+                          LOCT("Raises the volume just after sound starts. Adds punch"));
     }
 
     if (ImGui::CollapsingHeader("Pitch", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -151,28 +152,28 @@ bool SfxEditorPanel::DrawParameters(EditorContext& ctx)
         changed |= property::DragFloat("Min Frequency", &spec.minFrequency,
                                     2.0f, 0.0f, 18000.0f, "%.0f Hz");
         changed |= Slider("Slide", spec.slide, -16.0f, 16.0f,
-                          "1 秒あたりのオクターブ変化。負で下降");
+                          LOCT("Octave change per second. Negative descends"));
         changed |= Slider("Vibrato Depth", spec.vibratoDepth, 0.0f, 1.0f);
         changed |= Slider("Vibrato Rate",  spec.vibratoRate,  0.0f, 60.0f);
     }
 
     if (ImGui::CollapsingHeader("Timbre", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::BeginDisabled(spec.wave != audio::SynthWave::Square);
-        changed |= Slider("Duty Cycle", spec.dutyCycle, 0.01f, 0.99f, "Square 波のみ有効");
+        changed |= Slider("Duty Cycle", spec.dutyCycle, 0.01f, 0.99f, LOCT("Only valid for Square wave"));
         changed |= Slider("Duty Sweep", spec.dutySweep, -4.0f, 4.0f);
         ImGui::EndDisabled();
-        changed |= Slider("Low Pass",       spec.lowPassCutoff,  0.0f, 1.0f, "1 で無加工");
+        changed |= Slider("Low Pass",       spec.lowPassCutoff,  0.0f, 1.0f, LOCT("1 means unprocessed"));
         changed |= Slider("Low Pass Sweep", spec.lowPassSweep,  -4.0f, 4.0f);
-        changed |= Slider("High Pass",      spec.highPassCutoff, 0.0f, 1.0f, "0 で無加工");
+        changed |= Slider("High Pass",      spec.highPassCutoff, 0.0f, 1.0f, LOCT("0 means unprocessed"));
         changed |= Slider("Bit Crush",      spec.bitCrush,       0.0f, 1.0f,
-                          "量子化を粗くしてレトロな質感にする");
+                          LOCT("Coarsens quantization for a retro texture"));
     }
 
     if (ImGui::CollapsingHeader("Repeat")) {
         changed |= Slider("Repeat Rate",  spec.repeatRate,  0.0f, 60.0f,
-                          "発振器を作り直す頻度。0 で反復なし");
+                          LOCT("How often the oscillator is rebuilt. 0 means no repeat"));
         changed |= Slider("Arpeggio Mod", spec.arpeggioMod, 0.0f, 3.0f,
-                          "反復ごとに周波数へ掛ける倍率");
+                          LOCT("Multiplier applied to frequency on each repeat"));
     }
 
     if (ImGui::CollapsingHeader("Output", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -192,7 +193,7 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
     LoadRequested(ctx);
 
     if (ctx.sfxEditorPath.empty()) {
-        ImGui::TextDisabled("(未保存の下書き — Save で保存先を決める)");
+        ImGui::TextDisabled(LOCT("(Unsaved draft — decide the destination with Save)"));
     } else {
         std::string shown = ctx.sfxEditorPath;
         if (!ctx.projectRoot.empty() && shown.rfind(ctx.projectRoot, 0) == 0) {
@@ -214,7 +215,7 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered() && ctx.sfxEditorPath.empty()) {
-        ImGui::SetTooltip("先に .synth を保存してください");
+        ImGui::SetTooltip(LOCT("Save the .synth first"));
     }
 
     ImGui::Separator();
@@ -260,7 +261,7 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
         Invoke(ctx, "sfx.editor.configure", args);
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("値を変えるたびに自動で鳴らす");
+        ImGui::SetTooltip(LOCT("Plays automatically each time a value changes"));
     }
 
     EnsureWaveform(ctx);
@@ -270,7 +271,7 @@ void SfxEditorPanel::OnRenderContent(EditorContext& ctx)
                          -1.0f, 1.0f, ImVec2(-1.0f, 70.0f));
         ImGui::TextDisabled("%.3f s  /  %zu samples", m_durationSeconds, m_sampleCount);
     } else {
-        ImGui::TextDisabled("(無音 — Sustain と Decay が 0、または Amplitude が 0)");
+        ImGui::TextDisabled(LOCT("(Silent — Sustain and Decay are 0, or Amplitude is 0)"));
     }
 
     ImGui::Separator();

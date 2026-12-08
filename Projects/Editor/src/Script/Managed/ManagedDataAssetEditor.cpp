@@ -11,6 +11,7 @@
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Inspector/ImGuiReflector.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
@@ -1040,7 +1041,7 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
         if (value.IsNull() && kind == "object") {
             ImGui::TextUnformatted(label.c_str());
             ImGui::SameLine();
-            if (ImGui::SmallButton("作成")) {
+            if (ImGui::SmallButton(LOC("Create"))) {
                 OpData patch = OpData::MakeObject();
                 patch.Set("path", path);
                 patch.Set("action", "create");
@@ -1054,7 +1055,7 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                 page = nullptr;
             }
             ImGui::BeginDisabled(cursor.PageNumber() <= 1);
-            if (ImGui::SmallButton("前へ") && cursor.Back()) {
+            if (ImGui::SmallButton(LOC("Previous")) && cursor.Back()) {
                 page = Page(view, path, cursor.Start(), 32);
                 if (page && !ValidAssetPage(*page, cursor.Start())) {
                     view.m_diagnostic = "DataAsset page response has an invalid range or payload shape.";
@@ -1123,7 +1124,7 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                     }
                 }
             }
-            if (kind == "list" && ImGui::SmallButton("追加")) {
+            if (kind == "list" && ImGui::SmallButton(LOC("Add"))) {
                 OpData patch = OpData::MakeObject();
                 patch.Set("path", path + "/-");
                 patch.Set("action", "create");
@@ -1281,7 +1282,7 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
     const auto selectedView = selected->second;
     auto& view = *selectedView;
     ImGui::TextUnformatted(Text(view.m_schema, "displayName").c_str());
-    if (ImGui::Button(view.m_pendingPatches.empty() ? "再取得" : "変更を破棄して再取得")) {
+    if (ImGui::Button(view.m_pendingPatches.empty() ? LOC("Reload") : LOC("Discard Changes and Reload"))) {
         AssetDirtyRegistry::MarkClean(path);
         assetViews.erase(path);
         return true;
@@ -1292,7 +1293,7 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
     }
     const bool currentGeneration = view.m_document.m_generation == Runtime::Instance().GetAppliedGeneration();
     if (!currentGeneration) {
-        ImGui::TextWrapped("C# が再読み込みされました。未保存の変更は保持しています。再取得する前に変更を確認してください。");
+        ImGui::TextWrapped(LOCT("C# was reloaded. Unsaved changes are kept. Review the changes before reloading."));
     }
     ImGui::BeginDisabled(!Editable(context) || !currentGeneration);
     if (const auto* fields = view.m_schema.Find("fields"); fields && fields->IsArray()) for (const auto& field : fields->AsArray()) {
@@ -1317,8 +1318,8 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         AssetDirtyRegistry::Register(path, path, "DATA", [&context, selectedView] {
             return SaveAssetView(context, selectedView);
         });
-        ImGui::TextDisabled("未保存の変更があります。");
-        if (ImGui::Button("設定を保存") && AssetDirtyRegistry::Save(path)) {
+        ImGui::TextDisabled(LOCT("There are unsaved changes."));
+        if (ImGui::Button(LOC("Save Settings")) && AssetDirtyRegistry::Save(path)) {
             ImGui::EndDisabled();
             return true;
         }
@@ -1384,12 +1385,12 @@ void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& d
         }
     }
     ImGui::Separator();
-    if (start > 0 && ImGui::MenuItem("前の型一覧")) {
+    if (start > 0 && ImGui::MenuItem(LOC("Previous Type List"))) {
         start = std::max(0, start - 32);
     }
     const auto* next = catalog.Find("nextStart");
     int following = 0;
-    if (next && next->TryGetInt32(following) && following > start && ImGui::MenuItem("次の型一覧")) {
+    if (next && next->TryGetInt32(following) && following > start && ImGui::MenuItem(LOC("Next Type List"))) {
         start = following;
     }
 }

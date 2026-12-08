@@ -1653,7 +1653,7 @@ struct ImGuiReflector : scene::IReflector {
                 s_listeningPtr = &v;
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("クリックでキー入力待ち (現在: %s / VK %d)", keyName, v);
+                ImGui::SetTooltip(LOCT("Click to wait for a key press (current: %s / VK %d)"), keyName, v);
             }
         }
     }

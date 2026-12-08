@@ -7,6 +7,7 @@
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
 #include <Editor/Import/Queue/AssetImportQueue.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
@@ -367,8 +368,8 @@ void AssetBrowserPanel::DrawTextureImportWindow()
                 ImGui::Checkbox("Flip Green Channel##tex_batch", &s.flipGreen);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                     ImGui::SetTooltip(
-                        "法線マップの Y 成分を反転します。\n"
-                        "Blender / Maya がデフォルト出力する OpenGL 形式の場合にチェック。");
+                        LOCT("Flips the Y component of the normal map.\n"
+                             "Check this for the OpenGL format that Blender / Maya output by default."));
             }
             if (mask.normalizeMips) {
                 beginField();
@@ -557,8 +558,8 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         ImGui::TextUnformatted(util::path_util::GetFilename(m_importSettings.path).c_str());
         ImGui::Separator();
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "このアセットにはモデルインポート設定がありません。");
-        ImGui::TextDisabled("Model Import Settings は .fbx / .obj / .gltf / .glb 専用です。");
+                           LOCT("This asset has no model import settings."));
+        ImGui::TextDisabled(LOCT("Model Import Settings are only for .fbx / .obj / .gltf / .glb."));
         ImGui::Spacing();
         if (ImGui::Button("Close", { 90.0f, 0.0f })) {
             advanceConfirmQueue();
@@ -736,9 +737,9 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             ImGui::SetTooltip(
-                "Auto Detect: FBX の Creator メタデータから Blender を判定します。\n"
-                "Maya: Blender ルート補正を行いません。\n"
-                "Blender: ルートの +90°X / scale100 補正を強制します。");
+                LOCT("Auto Detect: detects Blender from the FBX Creator metadata.\n"
+                     "Maya: no Blender root correction.\n"
+                     "Blender: forces the root +90°X / scale100 correction."));
         if (!isMulti) {
             if (m_scanPending) {
                 ImGui::SameLine();
@@ -779,8 +780,8 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
                     &m_importSettings.options.generateTexDescriptors);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         ImGui::SetTooltip(
-            "インポート時にテクスチャごとに \"<画像>.meta\" サイドカーを自動生成します。\n"
-            "sRGB / 圧縮 / Mipmap 等の設定は .meta から Editor で編集できます。");
+            LOCT("Automatically generates a \"<image>.meta\" sidecar for each texture on import.\n"
+                 "Settings such as sRGB / compression / Mipmap can be edited from the .meta in the Editor."));
 
     {
         static constexpr const char* kConvNames[] = {
@@ -794,8 +795,8 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
                 static_cast<NormalMapConvention>(convIdx);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             ImGui::SetTooltip(
-                "DirectX: G をそのまま保持（UE / Unity デフォルト）\n"
-                "OpenGL:  G を反転（Blender / Maya デフォルト）");
+                LOCT("DirectX: keep G as is (UE / Unity default)\n"
+                     "OpenGL:  flip G (Blender / Maya default)"));
     }
 
     {
@@ -809,8 +810,8 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
                 static_cast<asset::TextureCompression>(compIdx);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             ImGui::SetTooltip(
-                "生成する .meta のデフォルト圧縮形式。\n"
-                "Auto = テクスチャタイプから自動選択。");
+                LOCT("Default compression format of the generated .meta.\n"
+                     "Auto = chosen automatically from the texture type."));
     }
 
     // 選択的インポート（単一ファイルのみ）
@@ -929,7 +930,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             ImGui::EndDisabled();
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("チェックされたファイルをインポート");
+            ImGui::SetTooltip(LOCT("Import the checked files"));
         }
 
         ImGui::SameLine();
@@ -943,7 +944,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             m_importSettings.visible = false;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("全 %zu 件をインポート", modelConfirm.paths.size());
+            ImGui::SetTooltip(LOCT("Import all %zu"), modelConfirm.paths.size());
         }
 
         ImGui::SameLine();
@@ -953,7 +954,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             m_importSettings.visible = false;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("全件スキップ");
+            ImGui::SetTooltip(LOCT("Skip all"));
         }
     } else {
         // ─ 単一ファイルモード ─
@@ -966,7 +967,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             advanceConfirmQueue();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("インポートして次へ");
+            ImGui::SetTooltip(LOCT("Import and go to the next"));
         }
 
         ImGui::SameLine();
@@ -974,7 +975,7 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             advanceConfirmQueue();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("スキップ");
+            ImGui::SetTooltip(LOCT("Skip"));
         }
     }
 

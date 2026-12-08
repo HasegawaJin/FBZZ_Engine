@@ -7,6 +7,7 @@
 #include <Engine/Asset/VFX/Curves/ParticleCurvePresets.hpp>
 
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/VFX/Curves/ParticleCurveAsset.hpp>
 #include <Core/Logger/Logger.hpp>
@@ -79,7 +80,7 @@ bool CurveAssetMenuItems(const char* label, renderer::ParticleCurve* curve,
         // 走査は «メニューを開いている間だけ»。数十ファイルの列挙なので毎フレームでも軽い。
         const std::vector<std::string> files = util::dir_util::ListFiles(dir, extension);
         if (files.empty()) {
-            ImGui::TextDisabled("Assets/Curves に %s がありません", extension);
+            ImGui::TextDisabled(LOCT("No %s in Assets/Curves"), extension);
         }
         for (const std::string& file : files) {
             const size_t slash = file.find_last_of("/\\");
@@ -152,8 +153,8 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
             changed = true;
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Linear: 直線 / Step: 次のキーまで保持 (点滅・段階切替)\n"
-                              "Smooth: smoothstep (始点と終点で速度 0。折れ線に見えない)");
+            ImGui::SetTooltip(LOCT("Linear: straight line / Step: hold until the next key (blinking, stepped switching)\n"
+                              "Smooth: smoothstep (zero speed at start and end, so it does not look like a polyline)"));
         ImGui::SameLine();
         ImGui::TextDisabled("%u/%u keys", curve.keyCount,
                             static_cast<unsigned>(curve.keys.size()));
@@ -162,7 +163,7 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
             ImGui::OpenPopup("##curve_menu");
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("プリセット / コピー & ペースト / 数値でのキー入力");
+            ImGui::SetTooltip(LOCT("Presets / copy & paste / key entry by value"));
         }
 
         if (ImGui::BeginPopup("##curve_menu")) {
@@ -190,7 +191,7 @@ bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxVal
                 changed = true;
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("同じ減衰を size / velocity / drag へ揃えるときに使います");
+                ImGui::SetTooltip(LOCT("Use this to apply the same decay to size / velocity / drag"));
             }
             // クリップボードはセッション内、アセットは演出をまたいで «形» を残す。
             if (projectRoot != nullptr) {
@@ -386,7 +387,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
             changed = true;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("Step は「炎から煙へ切り替わる瞬間」のような硬い変化に使う");
+            ImGui::SetTooltip(LOCT("Use Step for hard changes such as \"the moment flame turns into smoke\""));
         }
         ImGui::SameLine();
         {
@@ -399,10 +400,10 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
             }
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip(
-                    "キー間をどの色空間で混ぜるか\n"
-                    "Gamma: ピッカー上の見た目どおり (従来)\n"
-                    "Linear: 光として正しく足し合わさる。白熱→橙→暗赤の中間が濁らない\n"
-                    "OkLab: 明度と色相が知覚的に等間隔。色相を大きく回す魔法系向け");
+                    LOCT("Color space in which colors are blended between keys\n"
+                    "Gamma: as it looks in the picker (legacy)\n"
+                    "Linear: adds up correctly as light. The midpoint of white-hot → orange → dark red does not get muddy\n"
+                    "OkLab: perceptually even in lightness and hue. For magic-style effects that rotate hue widely"));
             }
         }
         ImGui::SameLine();
@@ -422,7 +423,7 @@ bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
                 changed = true;
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("芯炎と外炎で色温度を揃えるときに使います");
+                ImGui::SetTooltip(LOCT("Use this to match the color temperature of the inner and outer flame"));
             }
             if (projectRoot != nullptr) {
                 ImGui::Separator();

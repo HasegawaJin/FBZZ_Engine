@@ -8,6 +8,7 @@
 
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookAtlasBaker.hpp>
 #include <Engine/Asset/Flipbook/Atlas/FlipbookMotionVectors.hpp>
@@ -591,12 +592,12 @@ void DrawPreviewControls(PreviewState& preview, const asset::FlipbookFrameSample
     ImGui::SetNextItemWidth(width);
     property::DragFloat("Lifetime##preview", &preview.lifetime, 0.01f, 0.05f, 30.0f, "%.2fs");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("プレビュー専用の寿命です。実際の寿命は ParticleEmitter の Lifetime が決めます。\n"
-                          "Lifetime モードでは、この長さで再生範囲を 1 回流します。");
+        ImGui::SetTooltip(LOCT("Preview-only lifetime. The actual lifetime is decided by the ParticleEmitter's Lifetime.\n"
+                               "In Lifetime mode, the playback range plays through once over this length."));
     property::Checkbox("Lock Seed", &preview.lockSeed);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("外すと周回ごとに別の粒子として乱数を引き直します。\n"
-                          "Random Row / Random Start / Random のばらけ方を確認するときは外したままにします。");
+        ImGui::SetTooltip(LOCT("When off, each loop redraws the random numbers as a different particle.\n"
+                               "Leave it off to check how Random Row / Random Start / Random vary."));
     if (preview.lockSeed) {
         ImGui::SetNextItemWidth(width);
         property::SliderFloat("Seed##preview", &preview.seed, 0.0f, 1.0f, "%.2f");
@@ -629,7 +630,7 @@ bool DrawFlipbookIssues(ParticleFlipbookSettings& flipbook, const asset::Materia
     ImGui::PushID("issues");
     if (flipbook.spriteStartFrame >= frameCount) {
         std::snprintf(text, sizeof(text),
-                      "Start Frame %d がコマ数 %d を超えています (最終コマに丸めて再生されます)",
+                      LOCT("Start Frame %d exceeds the frame count %d (plays rounded to the last frame)"),
                       flipbook.spriteStartFrame, frameCount);
         if (WarningRow(text, "Reset Start##start")) {
             flipbook.spriteStartFrame = 0;
@@ -638,7 +639,7 @@ bool DrawFlipbookIssues(ParticleFlipbookSettings& flipbook, const asset::Materia
     }
     if (flipbook.spriteEndFrame >= frameCount) {
         std::snprintf(text, sizeof(text),
-                      "End Frame %d がコマ数 %d を超えています (最終コマに丸めて再生されます)",
+                      LOCT("End Frame %d exceeds the frame count %d (plays rounded to the last frame)"),
                       flipbook.spriteEndFrame, frameCount);
         if (WarningRow(text, "Play To Last##end")) {
             flipbook.spriteEndFrame = 0;
@@ -647,26 +648,26 @@ bool DrawFlipbookIssues(ParticleFlipbookSettings& flipbook, const asset::Materia
     }
     if (flipbook.spriteEndFrame > 0 && flipbook.spriteEndFrame < flipbook.spriteStartFrame
         && flipbook.spriteStartFrame < frameCount) {
-        if (WarningRow("End Frame が Start Frame より前です (Start の 1 コマで止まります)", "Swap##range")) {
+        if (WarningRow(LOCT("End Frame is before Start Frame (stops at the single Start frame)"), "Swap##range")) {
             std::swap(flipbook.spriteStartFrame, flipbook.spriteEndFrame);
             flipbook.spriteEndFrame = (std::max)(flipbook.spriteEndFrame, 1);
             changed = true;
         }
     }
     if (flipbook.spriteRandomRow && rows <= 1) {
-        if (WarningRow("Random Row は行が 1 本だと効きません", "Turn Off##randomRow")) {
+        if (WarningRow(LOCT("Random Row has no effect with only 1 row"), "Turn Off##randomRow")) {
             flipbook.spriteRandomRow = false;
             changed = true;
         }
     }
     if (IsTimedMode(flipbook.flipbookMode) && flipbook.flipbookFramesPerSecond <= 0.0f) {
-        if (WarningRow("FPS が 0 のため最初のコマで止まります", "Set 24 fps##fps")) {
+        if (WarningRow(LOCT("FPS is 0, so it stops at the first frame"), "Set 24 fps##fps")) {
             flipbook.flipbookFramesPerSecond = 24.0f;
             changed = true;
         }
     }
     if (flipbook.flipbookFrameBlending && flipbook.flipbookMode == ParticleFlipbookMode::RandomFrame) {
-        if (WarningRow("Random ではコマが固定なので Frame Blending は効きません (CPU 縮退だけが残ります)",
+        if (WarningRow(LOCT("Frames are fixed in Random, so Frame Blending has no effect (only the CPU fallback remains)"),
                        "Turn Off##blend")) {
             flipbook.flipbookFrameBlending = false;
             changed = true;
@@ -674,17 +675,17 @@ bool DrawFlipbookIssues(ParticleFlipbookSettings& flipbook, const asset::Materia
     }
     if (frameCount <= 1
         && (flipbook.flipbookFrameBlending || flipbook.spriteRandomStartFrame || flipbook.motionVectorFlipbook)) {
-        WarningRow("1 枚絵 (1 x 1) なので、フリップブックの再生設定は効きません");
+        WarningRow(LOCT("This is a single picture (1 x 1), so flipbook playback settings have no effect"));
     }
     if (atlas.width > 0 && atlas.height > 0
         && (atlas.width % columns != 0 || atlas.height % rows != 0)) {
         std::snprintf(text, sizeof(text),
-                      "アトラス %d x %d px は %d x %d で割り切れません。コマの端に隣のコマがにじみます",
+                      LOCT("Atlas %d x %d px is not divisible by %d x %d. Neighboring frames bleed into frame edges"),
                       atlas.width, atlas.height, columns, rows);
         WarningRow(text);
     }
     if (flipbook.motionVectorFlipbook && TextureSlot(material, "tex5").empty()) {
-        WarningRow("Motion Vector アトラス (tex5) が未設定のため、Motion Vector Blending は効きません");
+        WarningRow(LOCT("The Motion Vector atlas (tex5) is not set, so Motion Vector Blending has no effect"));
     }
     ImGui::PopID();
     return changed;
@@ -726,7 +727,7 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
     std::string prefix;
     std::string digits;
     if (!SplitSequenceStem(util::path_util::ToUtf8(first.stem()), prefix, digits)) {
-        error = "ファイル名の末尾が番号ではありません (例: Explosion_000.png)";
+        error = LOCT("The file name does not end in a number (e.g. Explosion_000.png)");
         return frames;
     }
     const std::string extension = util::StringUtils::ToLowerCopy(util::path_util::ToUtf8(first.extension()));
@@ -758,7 +759,7 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
         numbered.emplace_back(number, util::path_util::ToUtf8(path));
     }
     if (ec) {
-        error = "フォルダーを読めませんでした: " + ec.message();
+        error = LOCT("Could not read the folder: ") + ec.message();
         return frames;
     }
     std::sort(numbered.begin(), numbered.end());
@@ -767,7 +768,7 @@ std::vector<std::string> CollectSequenceFrames(const std::string& firstFrameDisk
         frames.push_back(std::move(path));
     }
     if (frames.size() < 2) {
-        error = "連番が 1 枚しか見つかりません";
+        error = LOCT("Only one numbered frame was found");
     }
     return frames;
 }
@@ -800,8 +801,8 @@ bool DrawSequenceBaker(FlipbookInspectorState& st, asset::MaterialAssetAuthoring
 
     property::AssetPathField("First Frame", state.firstFrame, widgets::kTextureAssetFilter, projectRoot);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("連番の 1 枚目 (例: Explosion_000.png) を指定します。\n"
-                          "同じフォルダーの同じ接頭辞・同じ拡張子の画像を番号順に集めます。");
+        ImGui::SetTooltip(LOCT("Specify the first image of the sequence (e.g. Explosion_000.png).\n"
+                               "Collects images with the same prefix and extension in the same folder in numeric order."));
     if (state.scannedFor != state.firstFrame) {
         state.scannedFor = state.firstFrame;
         state.frames.clear();
@@ -819,7 +820,7 @@ bool DrawSequenceBaker(FlipbookInspectorState& st, asset::MaterialAssetAuthoring
 
     property::DragInt("Columns##bake", &state.columns, 0.1f, 0, 64, state.columns == 0 ? "Auto" : "%d");
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("0 (Auto) なら正方形に近い並びを選びます。行数はコマ数から決まります。");
+        ImGui::SetTooltip(LOCT("0 (Auto) picks a layout close to a square. The number of rows is decided from the frame count."));
     }
     property::Checkbox("Overwrite##bake", &state.overwrite);
 
@@ -877,10 +878,10 @@ bool DrawProceduralGenerator(FlipbookInspectorState& st, asset::MaterialAssetAut
     property::Checkbox("Generate Motion Vectors", &procedural.generateMotionVectors);
     ImGui::EndDisabled();
     if (distortionPreset) {
-        ImGui::TextDisabled("Distortion は RG 自体が変位なので Motion Vector を生成しません。");
+        ImGui::TextDisabled(LOCT("Distortion's RG is itself the displacement, so no Motion Vector is generated."));
     }
-    ImGui::TextDisabled("生成した PNG をこの .mat の albedo へ割り当て、\n"
-                        "プリセットに対応するブレンドとフリップブック設定を焼きます。");
+    ImGui::TextDisabled(LOCT("Assigns the generated PNG to this .mat's albedo and\n"
+                             "bakes the blend and flipbook settings matching the preset."));
 
     if (ImGui::Button("Generate & Assign", { -1.0f, 0.0f })) {
         asset::ProceduralFlipbookSettings settings;
@@ -936,7 +937,7 @@ bool DrawProceduralGenerator(FlipbookInspectorState& st, asset::MaterialAssetAut
                         flipbook.motionVectorStrength = mvResult.recommendedStrength;
                         procedural.status += "\n" + mvResult.message;
                     } else {
-                        procedural.status += "\nMV生成失敗: " + mvResult.message;
+                        procedural.status += LOCT("\nMV generation failed: ") + mvResult.message;
                         procedural.statusIsError = true;
                     }
                 }
@@ -958,8 +959,8 @@ bool DrawMotionVectorSection(FlipbookInspectorState& st, asset::MaterialAssetAut
 
     changed |= property::Checkbox("Motion Vector Blending", &flipbook.motionVectorFlipbook);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("コマ間を速度場で warp してブレンドします。少ないコマ数でも滑らかに流れます。\n"
-                          "有効にすると GPU シミュレーションは使えません (CPU へ縮退)。");
+        ImGui::SetTooltip(LOCT("Blends between frames by warping with the velocity field. Flows smoothly even with few frames.\n"
+                               "When enabled, GPU simulation cannot be used (falls back to CPU)."));
     if (!flipbook.motionVectorFlipbook) {
         return changed;
     }
@@ -969,8 +970,8 @@ bool DrawMotionVectorSection(FlipbookInspectorState& st, asset::MaterialAssetAut
                                        widgets::kTextureAssetFilter, projectRoot);
     changed |= property::DragFloat("Motion Strength", &flipbook.motionVectorStrength, 0.0002f, 0.0f, 1.0f, "%.4f");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("MV アトラスの最大移動量 (Atlas UV)。生成時に自動で設定されます。\n"
-                          "生成した値以外にすると、コマの補間が行き過ぎたり足りなくなったりします。");
+        ImGui::SetTooltip(LOCT("Maximum displacement of the MV atlas (Atlas UV). Set automatically at generation.\n"
+                               "Anything other than the generated value makes frame interpolation overshoot or fall short."));
 
     // MV アトラスは外部ツールでしか作れず «機能はあるのに使えない» 状態だったため、
     // 現在の albedo から生成してそのまま割り当てられるようにする。
@@ -996,7 +997,7 @@ bool DrawMotionVectorSection(FlipbookInspectorState& st, asset::MaterialAssetAut
     }
     ImGui::EndDisabled();
     if (atlasPath.empty()) {
-        ImGui::TextDisabled("albedo を設定すると生成できます。");
+        ImGui::TextDisabled(LOCT("Can be generated once albedo is set."));
     }
     DrawStatus(st.motionVectorStatus, st.motionVectorStatusIsError);
     return changed;
@@ -1046,7 +1047,7 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
         ImGui::SameLine();
         DrawPreviewControls(st.preview, live);
     } else {
-        ImGui::TextDisabled("albedo にアトラスを設定すると、コマ割りとアニメーションをここで確認できます。");
+        ImGui::TextDisabled(LOCT("Set an atlas in albedo to check the frame layout and animation here."));
     }
 
     // グリッド
@@ -1066,14 +1067,14 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
             st.gridDetect.status        = analysis.message;
             st.gridDetect.statusIsError = true;
         } else if (st.gridDetect.candidates.empty()) {
-            st.gridDetect.status = "コマ割りは見つかりませんでした (1 枚絵として扱います)。";
+            st.gridDetect.status = LOCT("No frame layout was found (treated as a single picture).");
         } else {
             ImGui::OpenPopup("##gridCandidates");
         }
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("albedo のタイル境界の不連続からコマ割りを推定します。");
+        ImGui::SetTooltip(LOCT("Estimates the frame layout from tile-boundary discontinuities in albedo."));
     }
     if (ImGui::BeginPopup("##gridCandidates")) {
         ImGui::TextDisabled("Candidates (best first)");
@@ -1119,10 +1120,10 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
     if (rowDriven) {
         char note[128];
         std::snprintf(note, sizeof(note),
-                      "Random Row: 粒子ごとに 1 行を選び、その行の %d コマを再生します。", range.columns);
+                      LOCT("Random Row: picks one row per particle and plays that row's %d frames."), range.columns);
         DisabledWrapped(note);
     } else if (frameCount > 1) {
-        ImGui::TextDisabled("アトラスをクリックで Start、右クリック / Shift+クリックで End。");
+        ImGui::TextDisabled(LOCT("Click the atlas for Start, right-click / Shift+click for End."));
     }
 
     // 再生のしかた
@@ -1133,29 +1134,29 @@ bool DrawFlipbookInspector(FlipbookInspectorState& st, asset::MaterialAssetAutho
         changed = true;
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Lifetime : 寿命の長さで再生範囲を 1 回流す (煙・爆発)\n"
-                          "FPS      : 一定の速さでループ (炎・電撃)\n"
-                          "Random   : 粒子ごとに 1 コマを固定 (破片・バリエーション)\n"
-                          "Ping Pong: 往復再生 (明滅・脈動)");
+        ImGui::SetTooltip(LOCT("Lifetime : play the range once over the lifetime (smoke, explosions)\n"
+                               "FPS      : loop at a constant speed (fire, lightning)\n"
+                               "Random   : fix one frame per particle (debris, variations)\n"
+                               "Ping Pong: play back and forth (flicker, pulse)"));
     if (IsTimedMode(flipbook.flipbookMode)) {
         changed |= property::DragFloat("FPS", &flipbook.flipbookFramesPerSecond, 0.1f, 0.0f, 240.0f, "%.1f");
     }
 
     changed |= property::Checkbox("Frame Blending", &flipbook.flipbookFrameBlending);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("隣接コマを線形補間します。\n"
-                          "有効にすると GPU シミュレーションは使えません (CPU へ縮退)。");
+        ImGui::SetTooltip(LOCT("Linearly interpolates adjacent frames.\n"
+                               "When enabled, GPU simulation cannot be used (falls back to CPU)."));
     changed |= property::Checkbox("Random Start Frame", &flipbook.spriteRandomStartFrame);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("粒子ごとに再生位相をずらします。\n"
-                          "同時に湧いた煙が全部同じコマで回って一枚板に見えるのを防ぎます。");
+        ImGui::SetTooltip(LOCT("Offsets the playback phase per particle.\n"
+                               "Prevents smoke that spawns at the same time from all playing the same frame and looking like a single slab."));
     ImGui::BeginDisabled(range.rows <= 1 && !flipbook.spriteRandomRow);
     changed |= property::Checkbox("Random Row", &flipbook.spriteRandomRow);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("アトラスの各行を別バリエーションとして扱い、粒子ごとに 1 行を選びます。\n"
-                          "1 枚のアトラスで見た目の異なる煙・爆炎を混ぜられます。\n"
-                          "有効時は Start / End Frame より行の範囲が優先されます (行が 2 本以上必要)。");
+        ImGui::SetTooltip(LOCT("Treats each row of the atlas as a separate variation and picks one row per particle.\n"
+                               "Lets you mix smoke and fireballs with different looks in one atlas.\n"
+                               "When enabled, the row range takes priority over Start / End Frame (needs 2 or more rows)."));
 
     changed |= DrawFlipbookIssues(flipbook, material, atlas);
 

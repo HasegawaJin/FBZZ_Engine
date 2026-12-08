@@ -5,6 +5,7 @@
 #include "ViewportCommon.hpp"
 #include <Editor/Tools/ClothPinBrush.hpp>
 #include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
 #include <cmath>
@@ -37,9 +38,9 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
     if (ctx.clothPinPainting) {
         ImGui::SameLine();
         int mode = brush.anchorMode ? 2 : brush.distanceMode ? 1 : 0;
-        static constexpr const char* modes[]{"固定点を塗る", "揺れる範囲を塗る", "固定先を配置"};
+        const char* const modes[]{LOCT("Paint pinned points"), LOCT("Paint swaying range"), LOCT("Place pin targets")};
         ImGui::SetNextItemWidth(180);
-        if (ImGui::Combo("操作", &mode, modes, 3)) {
+        if (ImGui::Combo(LOC("Operation"), &mode, modes, 3)) {
             brush.distanceMode = mode == 1;
             brush.anchorMode = mode == 2;
             brush.dragging = false;
@@ -50,7 +51,7 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
             ImGui::SliderFloat("Radius (px)", &brush.radius, 4.0f, 100.0f, "%.0f");
         }
         if (brush.anchorMode) {
-            ImGui::TextUnformatted("点をクリック: 固定先を作成 / 接続済みの固定先を選択 → Gizmoで移動");
+            ImGui::TextUnformatted(LOCT("Click a point: create a pin target / select a connected pin target → move with the Gizmo"));
         } else if (brush.distanceMode) {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(120);

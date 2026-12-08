@@ -18,6 +18,7 @@
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
 #include <Editor/Script/Authoring/SourceOpen.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <Core/Memory/MemorySystem.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
@@ -143,14 +144,14 @@ void DrawCopyReportButton(EditorContext& ctx)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("生存リソースを発生位置ごとに畳んだ一覧 (全件) + 基準からの差分 +\n"
-                          "直近の Play->Stop の差分 + Console の警告・エラーを 1 つの文へ。\n"
-                          "そのまま貼り付けて共有できます。");
+        ImGui::SetTooltip(LOCT("A list of live resources folded by origin (all items) + the diff from the baseline +\n"
+                               "the diff of the latest Play->Stop + Console warnings and errors, into one text.\n"
+                               "You can paste and share it as is."));
     }
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Console 側は Console パネルの Copy Visible / Copy Selected でも取れます。");
+        ImGui::SetTooltip(LOCT("On the Console side, Copy Visible / Copy Selected in the Console panel also work."));
     }
     ImGui::Separator();
 }
@@ -379,11 +380,11 @@ void DrawLeakDiff(ProfilerViewState& st, EditorContext& ctx)
         ImGui::Text("Since first Play (%d cycles, last cycle %+lld resources)", cycles,
                     static_cast<long long>(diff.GetLastCycleCountDelta()));
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("last cycle が 0 に落ち着けばリークではありません。\n"
-                              "初回の Play で 1 度だけ増えるもの (Textures().Load / Shaders().Load /\n"
-                              ".mat 解決のキャッシュ) は、2 往復目以降は増えません。\n"
-                              "バイト数は RT の張り直し (ビューポートの寸法) で上下するため、\n"
-                              "リークの判定には本数を見てください。");
+            ImGui::SetTooltip(LOCT("It is not a leak if last cycle settles to 0.\n"
+                                   "Things that grow only once on the first Play (Textures().Load / Shaders().Load /\n"
+                                   ".mat resolve cache) do not grow from the second round trip on.\n"
+                                   "Bytes fluctuate when RTs are recreated (viewport size),\n"
+                                   "so judge leaks by the count."));
         }
         DrawLeakReportSummary(st.leakDiff.session);
         DrawLeakRows(st.leakDiff.session, "LeakDiffSession##Analysis");

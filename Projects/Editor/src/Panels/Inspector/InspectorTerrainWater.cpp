@@ -12,6 +12,7 @@
 #include <Tools/TerrainAuthoring.hpp>
 #include <Tools/WorldAuthoring.hpp>
 #include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainGridComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Water/Surface/WaterSurfaceQuery.hpp>
@@ -372,8 +373,8 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 edit.Change([&] { tc.heightBlendDepth = heightBlendDepth; tc.RequestMaterialRebuild(); });
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("高さブレンドで高い層が境界を押し広げる幅。\n"
-                                  "各層の .mat の Height Blend が 0 のときは効きません。");
+                ImGui::SetTooltip(LOCT("Width by which higher layers push out the boundary in height blending.\n"
+                                       "Has no effect when the Height Blend of each layer's .mat is 0."));
             int pendingMoveFrom = -1;
             int pendingMoveTo   = -1;
             int pendingRemove   = -1;
@@ -406,7 +407,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 }
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip("層を削除します。この層の塗りは残りの層で分け直されます。");
+                    ImGui::SetTooltip(LOCT("Deletes the layer. This layer's paint is redistributed among the remaining layers."));
                 }
 
                 if (!tc.layerMaterials[li].empty()) {
@@ -521,11 +522,11 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             if (water.zoneOwner.IsValid()) {
                 const auto* owner = go && go->GetScene() ? go->GetScene()->GetGameObject(water.zoneOwner) : nullptr;
                 ImGui::TextDisabled("Water Zone: %s", owner ? owner->name.c_str() : "(missing)");
-                ImGui::TextWrapped("接続中の波・材質・浮力係数はZoneの親から使います。このWaterの設定はZoneを解除すると戻ります。");
+                ImGui::TextWrapped(LOCT("The connected waves, material, and buoyancy coefficient are used from the Zone's parent. This Water's settings return when the Zone is detached."));
             } else if (water.zoneSnapshot) {
                 ImGui::TextDisabled("Connected water surface");
                 if (scene::WaterSurfaceGeometry(water)->meshQualityLimited) {
-                    ImGui::TextDisabled("共有水面の細かさが上限に達しています。");
+                    ImGui::TextDisabled(LOCT("The shared water surface detail has reached its upper limit."));
                 }
             }
             // 色・波・環境風への反応・水流の正本は .mat にあり、その Inspector で編集する。
@@ -554,7 +555,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                         ImGui::PopStyleColor();
                     }
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                        ImGui::SetTooltip("%s\n%s", preset.tooltip, preset.path);
+                        ImGui::SetTooltip("%s\n%s", LOCT(preset.tooltip), preset.path);
                     }
                 }
             }
@@ -604,7 +605,8 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     water.meshDirty = true;
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                    ImGui::SetTooltip("水面内部の頂点間隔。小さくすると波を細かく描きます。\n物理が評価する波の高さは変わりません。");
+                    ImGui::SetTooltip(LOCT("Vertex spacing inside the water surface. Smaller values draw finer waves.\n"
+                                           "The wave height evaluated by physics does not change."));
                 }
                 if (scene::ControlPointTraitsOf(water).inlineNumeric) {
                 if (ImGui::Button("Reset Shape")) {
@@ -640,7 +642,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                         changed |= property::DragFloat("Depth", &point.depth, 0.1f, 0.0f, 10000.0f, "%.2f m");
                         changed |= property::DragFloat("Flow Speed", &point.flowSpeed, 0.05f, -1000.0f, 1000.0f, "%.2f m/s");
                         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                            ImGui::SetTooltip("正の値で点の並び方向へ流れ、負の値で逆向きに流れます。");
+                            ImGui::SetTooltip(LOCT("Positive values flow along the point order, negative values flow the other way."));
                         }
                         if (ImGui::SmallButton("Remove Point")) {
                             removePoint = static_cast<int>(i);
@@ -678,9 +680,9 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 ImGui::EndDisabled();
                 }
                 if (!water.splineSnapshot) {
-                    ImGui::TextColored({1.0f, 0.65f, 0.25f, 1.0f}, "形状を確認してください。点の不足や交差があると水面を作れません。");
+                    ImGui::TextColored({1.0f, 0.65f, 0.25f, 1.0f}, LOCT("Check the shape. The water surface cannot be built with too few points or self-intersections."));
                 } else if (water.splineSnapshot->meshQualityLimited) {
-                    ImGui::TextDisabled("水面の細かさが上限に達しています。");
+                    ImGui::TextDisabled(LOCT("The water surface detail has reached its upper limit."));
                 }
             }
             if (IsRiverSurface(water.surfaceShape)) {
@@ -715,8 +717,8 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 water.meshDirty = true;
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("カメラと画面上の大きさに合わせて、水面の細かさを変えます。\n"
-                                  "波と浮力の設定は描画の細かさに影響されません。");
+                ImGui::SetTooltip(LOCT("Changes the water surface detail according to the camera and on-screen size.\n"
+                                       "Wave and buoyancy settings are not affected by rendering detail."));
             if (water.adaptivePatchLod || water.farOceanEnabled) {
                 struct SurfaceDetailPreset {
                     const char* name;
@@ -752,8 +754,8 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     }
                     ImGui::EndCombo();
                 }
-                ImGui::SetItemTooltip("格子密度・分割段数・パッチ上限をまとめて設定します。\n"
-                                      "波の高さと浮力には影響しません。個別調整は Advanced LOD で行えます。");
+                ImGui::SetItemTooltip(LOCT("Sets grid density, subdivision levels, and patch limit together.\n"
+                                           "Does not affect wave height or buoyancy. Tune individually in Advanced LOD."));
                 if (ImGui::TreeNode("Advanced LOD")) {
                     int patchResolution = static_cast<int>(water.lodPatchResolution);
                     int maxDepth = static_cast<int>(water.lodMaxDepth);
@@ -765,20 +767,20 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                         }
                         water.meshDirty = true;
                     }
-                    ImGui::SetItemTooltip("1パッチの各軸のセル数。大きくすると、同じパッチ内に頂点が増えます。");
+                    ImGui::SetItemTooltip(LOCT("Cells per axis of one patch. Larger values add more vertices within the same patch."));
                     if (property::SliderInt("Detail Levels", &maxDepth, 0, 10)) {
                         water.lodMaxDepth = static_cast<uint32_t>(maxDepth);
                     }
-                    ImGui::SetItemTooltip("水面を何段まで細かいパッチへ分割できるかを指定します。");
+                    ImGui::SetItemTooltip(LOCT("Specifies how many levels the water surface can be subdivided into finer patches."));
                     if (property::SliderInt("Patch Budget", &maxPatches, 1, 4096)) {
                         water.lodMaxPatches = static_cast<uint32_t>(maxPatches);
                     }
-                    ImGui::SetItemTooltip("ビューあたりのパッチ数の上限。上限に達すると細分化を抑えます。");
+                    ImGui::SetItemTooltip(LOCT("Upper limit of patches per view. Subdivision is suppressed when the limit is reached."));
                     property::DragFloat("Screen Cell Width", &water.lodTargetPixels, 0.25f, 1.0f, 64.0f, "%.1f px");
                     property::DragFloat("Near Detail Range", &water.lodNearDistance, 1.0f, 0.0f, 10000.0f, "%.1f m");
                     property::DragFloat("Near Detail Size", &water.lodNearCellSize, 0.05f, 0.25f, 100.0f, "%.2f m");
                     property::Checkbox("Smooth LOD", &water.lodMorphEnabled);
-                    ImGui::SetItemTooltip("格子の切り替えを滑らかにし、カメラ移動時の波形の変化を抑えます。");
+                    ImGui::SetItemTooltip(LOCT("Smooths grid switching and reduces wave shape changes while the camera moves."));
                     ImGui::BeginDisabled(!water.lodMorphEnabled);
                     property::DragFloat("LOD Transition Width", &water.lodMorphTransitionWidth, 0.01f, 0.05f, 1.0f, "%.2f");
                     ImGui::EndDisabled();
@@ -788,15 +790,15 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             ImGui::BeginDisabled(water.adaptivePatchLod || water.farOceanEnabled);
             property::Checkbox("Camera Focused Grid", &water.cameraFocusedGrid);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("水面の範囲と頂点数を保ち、カメラ付近へ頂点を集中させます。\n"
-                                  "近景のうねりを細かく描き、遠景は粗い格子で描きます。");
+                ImGui::SetTooltip(LOCT("Keeps the water surface extent and vertex count, concentrating vertices near the camera.\n"
+                                       "Draws near-field swells finely and the distance with a coarse grid."));
             ImGui::BeginDisabled(!water.cameraFocusedGrid);
             if (property::DragFloat("Near Cell Size", &water.nearCellSize, 0.05f, 0.25f, 10.0f, "%.2f m")) {
                 water.nearCellSize = std::clamp(water.nearCellSize, 0.25f, 10.0f);
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("カメラ付近の頂点間隔 [m]。小さいほど近景のうねりを細かく描きます。\n"
-                                  "細かい範囲の外では、水面の端へ向けて間隔が滑らかに広がります。");
+                ImGui::SetTooltip(LOCT("Vertex spacing near the camera [m]. Smaller values draw near-field swells finer.\n"
+                                       "Outside the fine range, the spacing widens smoothly toward the edge of the water surface."));
             ImGui::EndDisabled();
             int resX = static_cast<int>(water.resolutionX);
             int resZ = static_cast<int>(water.resolutionZ);
@@ -839,9 +841,9 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 water.meshDirty = true;
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("海面と水中領域をカメラの遠方まで延長します。\n"
-                    "浮力・水中判定も水平に広がります。水深と除外領域は維持します。\n"
-                    "湖や川では必要なときだけ有効にしてください。近景の細かさも自動調整します。");
+                ImGui::SetTooltip(LOCT("Extends the ocean surface and underwater region far from the camera.\n"
+                                       "Buoyancy and underwater detection also extend horizontally. Water depth and exclusion regions are kept.\n"
+                                       "Enable it only when needed for lakes and rivers. Near-field detail is also adjusted automatically."));
             ImGui::BeginDisabled(!water.farOceanEnabled);
             property::DragFloat("Far Coverage Margin", &water.farOceanCoverageScale, 0.01f, 1.0f, 2.0f, "x%.2f");
             property::DragFloat("Outer Ripple Fade", &water.farOceanRippleFadeDistance, 0.1f, 0.1f, 1000.0f, "%.1f m");
@@ -876,14 +878,14 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                         ctx.markSceneDirty();
                     }
                 }
-                ImGui::SetItemTooltip("WaterWavesAsset を割り当てると、この水面の波の生成元を切り替えます。");
+                ImGui::SetItemTooltip(LOCT("Assigning a WaterWavesAsset switches the source that generates this water surface's waves."));
                 ImGui::TreePop();
             }
             property::Checkbox("Enable Waves", &water.enableGerstnerWaves);
             ImGui::BeginDisabled(!water.enableGerstnerWaves);
             property::SliderFloat("Wave Speed", &waveAuthoring.speedMultiplier, 0.0f, 2.0f, "x%.2f",
                                ImGuiSliderFlags_AlwaysClamp);
-            ImGui::SetItemTooltip("うねりの進行速度の倍率。0 で停止、1 で標準。");
+            ImGui::SetItemTooltip(LOCT("Multiplier for swell travel speed. 0 stops it, 1 is standard."));
             if (waveAuthoring.speedMultiplier != 1.0f) {
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Reset##wave_speed")) {
@@ -896,7 +898,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     waveAuthoring.headingDegrees = std::remainder(heading, 360.0f);
                     waveAuthoring.overrideHeading = true;
                 }
-                ImGui::SetItemTooltip("波が進む向き。0° は +X、90° は +Z。Scene View の矢印からも調整できます。");
+                ImGui::SetItemTooltip(LOCT("Direction the waves travel. 0° is +X, 90° is +Z. Can also be adjusted from the arrow in the Scene View."));
                 if (waveAuthoring.overrideHeading) {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Reset##swell_heading")) {
@@ -908,7 +910,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                         ImGuiSliderFlags_AlwaysClamp)) {
                     waveAuthoring.spreadDegrees = width;
                 }
-                ImGui::SetItemTooltip("扇形全体の角度。0° で波を主方向へ揃えます。");
+                ImGui::SetItemTooltip(LOCT("Angle of the whole fan. At 0° the waves align to the main direction."));
                 if (waveAuthoring.spreadDegrees >= 0.0f) {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Reset##swell_spread")) {
@@ -916,7 +918,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                     }
                 }
                 property::SliderFloat("Cross Swell Strength", &waveAuthoring.secondaryStrength, 0.0f, 1.0f, "%.2f");
-                ImGui::SetItemTooltip("0 で無効。副うねりの振幅を主うねりの振幅範囲に対する比率で設定します。");
+                ImGui::SetItemTooltip(LOCT("0 disables it. Sets the secondary swell amplitude as a ratio of the main swell amplitude range."));
                 if (waveAuthoring.secondaryStrength > 0.0f
                     && property::DragFloat("Cross Swell Heading", &waveAuthoring.secondaryHeadingDegrees, 0.5f,
                         0.0f, 0.0f, "%.1f deg")) {
@@ -927,22 +929,23 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 water.waveAmplitudeScale = (std::max)(water.waveAmplitudeScale, 0.0f);
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("波Assetまたは材質の波の高さに掛ける倍率。\n"
-                                  "同じ Ocean.mat を «凪の入り江» と «外洋» に使い分けるときに使います。");
+                ImGui::SetTooltip(LOCT("Multiplier applied to the wave height of the wave Asset or material.\n"
+                                       "Use it to use the same Ocean.mat for a \"calm cove\" and the \"open ocean\"."));
             ImGui::EndDisabled();
             static constexpr const char* RIPPLE_MODES[] = {"Material / Flow", "Manual"};
             int rippleMode = waveAuthoring.rippleMode == scene::WaterRippleDirectionMode::MANUAL ? 1 : 0;
             if (property::Combo("Ripple Direction", &rippleMode, RIPPLE_MODES, IM_ARRAYSIZE(RIPPLE_MODES)))
                 waveAuthoring.rippleMode = rippleMode == 1
                     ? scene::WaterRippleDirectionMode::MANUAL : scene::WaterRippleDirectionMode::MATERIAL;
-            ImGui::SetItemTooltip("表面の細かなさざ波だけに適用します。水流・着水の波紋・うねりは独立しています。");
+            ImGui::SetItemTooltip(LOCT("Applies only to the fine ripples on the surface. Currents, splash ripples, and swells are independent."));
             if (waveAuthoring.rippleMode == scene::WaterRippleDirectionMode::MANUAL
                 && property::DragFloat("Ripple Heading", &waveAuthoring.rippleHeadingDegrees, 0.5f, 0.0f, 0.0f, "%.1f deg")) {
                 waveAuthoring.rippleHeadingDegrees = std::remainder(waveAuthoring.rippleHeadingDegrees, 360.0f);
             }
             property::DragFloat("Shallow Wave Depth", &water.waveAttenuationDepth, 0.05f, 0.0f, 10000.0f, "%.2f m");
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("この深さより浅い場所で波を弱めます。\n0で無効。描画と浮力に同じ減衰を使います。");
+                ImGui::SetTooltip(LOCT("Weakens waves in places shallower than this depth.\n"
+                                       "0 disables it. The same attenuation is used for rendering and buoyancy."));
             }
             if (const float currentSpeed = water.current.Length(); currentSpeed > 1.0e-3f) {
                 ImGui::TextDisabled("Current  %.2f m/s", currentSpeed);
@@ -951,35 +954,36 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
             ImGui::SeparatorText("Physics");
             property::Checkbox("Buoyancy", &water.buoyancyEnabled);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("水面の範囲に入った RigidBody を浮かせます。\n"
-                                  "トリガーコライダーや Volume を別に付ける必要はありません。");
+                ImGui::SetTooltip(LOCT("Floats RigidBodies that enter the water surface range.\n"
+                                       "No separate trigger collider or Volume is needed."));
             ImGui::BeginDisabled(!water.buoyancyEnabled);
             property::DragFloat("Lift", &water.buoyancy, 0.1f, 0.0f, 200.0f, "%.1f m/s^2");
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("完全に沈んだときの上向き加速度。重力 (9.8) を超えると浮きます。");
+                ImGui::SetTooltip(LOCT("Upward acceleration when fully submerged. Above gravity (9.8) it floats."));
             }
             property::DragFloat("Drag", &water.waterDrag, 0.01f, 0.0f, 50.0f, "%.2f /s");
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("水中での速度減衰。\n川では水流との速度差に掛かり、物体を流れに乗せます。");
+                ImGui::SetTooltip(LOCT("Velocity damping underwater.\n"
+                                       "In rivers it applies to the velocity difference from the current, carrying objects with the flow."));
             }
             ImGui::EndDisabled();
             if (property::DragFloat("Water Depth", &water.buoyancyDepth, 0.1f, 0.1f, 1000.0f, "%.1f m")) {
                 water.buoyancyDepth = (std::max)(water.buoyancyDepth, 0.1f);
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("水面からこの深さまでを水中として扱います。\n"
-                                  "浮力が有効な場合、その作用範囲にも使います。");
+                ImGui::SetTooltip(LOCT("Treats everything from the water surface down to this depth as underwater.\n"
+                                       "When buoyancy is enabled, it is also used as its range of action."));
             property::Checkbox("Splash & Ripples", &water.splashEnabled);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("RigidBody が水面を通過したときに波紋としぶきを出し、\n"
-                                  "水面をまたいで進む物体には航跡を引かせます。");
+                ImGui::SetTooltip(LOCT("Emits ripples and splashes when a RigidBody passes through the water surface,\n"
+                                       "and draws a wake for objects moving across the surface."));
 
             ImGui::SeparatorText("Water Interaction");
             auto& interaction = water.interactionSettings;
             property::Checkbox("Enable Interaction Effects", &interaction.enabled);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("泳ぐ剛体から泡を、床との接触から砂の濁りを発生させます。\n"
-                    "Water Exclusionの中では発生しません。Zoneでは統合元のWaterで設定します。");
+                ImGui::SetTooltip(LOCT("Emits bubbles from swimming rigid bodies and sand turbidity from floor contact.\n"
+                                       "Does not occur inside Water Exclusion. For a Zone, set it on the source Water."));
             ImGui::BeginDisabled(!interaction.enabled);
             property::Checkbox("Surface Foam", &interaction.foamEnabled);
             property::Checkbox("Swimming Bubbles", &interaction.bubblesEnabled);
@@ -1006,7 +1010,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, Terra
                 property::DragFloat3("Sediment Scattering", &interaction.sedimentScattering.x,
                     0.001f, 0.0f, 1000.0f, "%.3f /m");
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                    ImGui::SetTooltip("濁りによるRGBの光の散乱量です。大きくすると砂の雲が濃くなります。");
+                    ImGui::SetTooltip(LOCT("RGB light scattering amount from turbidity. Larger values thicken the sand cloud."));
                 }
                 property::AssetPathField("Sediment Material", interaction.sedimentMaterialPath, ".mat", ctx.projectRoot);
                 ImGui::TreePop();

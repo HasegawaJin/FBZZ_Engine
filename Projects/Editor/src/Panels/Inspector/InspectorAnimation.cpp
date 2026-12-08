@@ -13,6 +13,7 @@
 #include "InspectorCommon.hpp"
 #include "InspectorBoneBake.hpp"
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
@@ -60,7 +61,11 @@ template<typename Enum, size_t N>
 void DrawRootMotionEnum(const char* label, Enum& value, const char* const (&labels)[N])
 {
     int selected = static_cast<int>(value);
-    if (ImGui::Combo(label, &selected, labels, static_cast<int>(N))) {
+    const char* translated[N] = {};
+    for (std::size_t i = 0; i < N; ++i) {
+        translated[i] = LOCT(labels[i]);
+    }
+    if (ImGui::Combo(label, &selected, translated, static_cast<int>(N))) {
         value = static_cast<Enum>(selected);
     }
 }
@@ -80,22 +85,22 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
     ImGui::PushID("RootMotion");
 
     static const char* kModeNames[] = {
-        "None (抽出しない)",
-        "Apply To Transform (エンジンが動かす)",
-        "Extract Only (Script が動かす)",
-        "Apply To RigidBody (速度として渡す)",
+        "None (do not extract)",
+        "Apply To Transform (the engine moves it)",
+        "Extract Only (the Script moves it)",
+        "Apply To RigidBody (passed as velocity)",
     };
     DrawRootMotionEnum("Mode", anim.rootMotion.mode, kModeNames);
 
     switch (anim.rootMotion.mode) {
     case RootMotionMode::ExtractOnly:
-        ImGui::TextDisabled("Script::OnAnimatorMove() で移動量を受け取って適用します。");
+        ImGui::TextDisabled(LOCT("Receive the movement with Script::OnAnimatorMove() and apply it."));
         break;
     case RootMotionMode::ApplyToRigidBody:
-        ImGui::TextDisabled("水平成分を RigidBody 速度へ渡します。落下と衝突は物理側が解きます。");
+        ImGui::TextDisabled(LOCT("Passes the horizontal component to the RigidBody velocity. Physics resolves falling and collisions."));
         break;
     case RootMotionMode::ApplyToTransform:
-        ImGui::TextDisabled("Transform を直接動かします。コライダはテレポート扱いになります。");
+        ImGui::TextDisabled(LOCT("Moves the Transform directly. Colliders are treated as teleporting."));
         break;
     default:
         break;
@@ -103,16 +108,16 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
 
     if (anim.rootMotion.mode == RootMotionMode::None) {
         static const char* kPoseNames[] = {
-            "Strip (その場再生)",
-            "Keep (クリップのまま前進)",
+            "Strip (play in place)",
+            "Keep (advance as in the clip)",
         };
         DrawRootMotionEnum("Pose", anim.rootMotion.poseMode, kPoseNames);
     }
 
     static const char* kSourceNames[] = {
-        "Clip Defined (.anim の指定)",
-        "Auto Detect (候補名から推定)",
-        "Node Name (名前で指定)",
+        "Clip Defined (as specified in the .anim)",
+        "Auto Detect (inferred from candidate names)",
+        "Node Name (specify by name)",
     };
     DrawRootMotionEnum("Source", anim.rootMotion.source, kSourceNames);
 
@@ -124,7 +129,7 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
             anim.rootMotion.nodeName = nodeName;
             anim.rootMotionSamples.clear();
         }
-        ImGui::TextDisabled("例: mixamorig:Hips / Armature|Root");
+        ImGui::TextDisabled(LOCT("e.g. mixamorig:Hips / Armature|Root"));
     }
 
     char targetPath[128] = {};
@@ -133,7 +138,7 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
     if (property::InputText("Target", targetPath, sizeof(targetPath))) {
         anim.rootMotion.targetPath = targetPath;
     }
-    ImGui::TextDisabled("空 = この GameObject。\"..\" で親 (RigidBody が親にある構成)。");
+    ImGui::TextDisabled(LOCT("Empty = this GameObject. \"..\" for the parent (when the RigidBody is on the parent)."));
 
     static const char* kAxisNames[] = { "Use Clip", "Disabled", "Enabled" };
     DrawRootMotionEnum("Horizontal (XZ)", anim.rootMotion.applyXZ, kAxisNames);
@@ -154,8 +159,8 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
         ImGui::Text("Speed  %.3f m/s (world %.3f, %.3f, %.3f)",
                     velocity.Length(), velocity.x, velocity.y, velocity.z);
         ImGui::TextDisabled(anim.rootMotionAppliedByEngine
-                                ? "エンジンが適用済み"
-                                : "エンジンは適用していない (Script 側の責任)");
+                                ? LOCT("Applied by the engine")
+                                : LOCT("Not applied by the engine (the Script's responsibility)"));
     }
 
     ImGui::PopID();
@@ -169,7 +174,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
 {
     ImGui::SeparatorText("Layers");
     ImGui::TextDisabled(
-        "Base Layer が全身のポーズを作り、各レイヤーが Mask のボーンだけを上書き / 加算します。");
+        LOCT("The Base Layer builds the whole-body pose, and each layer overrides / adds only the Mask bones."));
 
     const auto markDirty = [&ctx]() { if (ctx.markSceneDirty){ ctx.markSceneDirty();
 } };
@@ -186,8 +191,8 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         ImGui::SetTooltip(
-            "Base Layer から外したボーンはバインドポーズで固定され、\n"
-            "上のレイヤーだけが動かす形になります。空なら全身に効きます。");
+            LOCT("Bones removed from the Base Layer are fixed to the bind pose,\n"
+                 "and only the layers above move them. If empty, it affects the whole body."));
     }
 
     int removeIndex = -1;
@@ -208,7 +213,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
             markLayerDirty();
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("このレイヤーを評価するか");
+            ImGui::SetTooltip(LOCT("Whether to evaluate this layer"));
         }
         ImGui::SameLine();
 
@@ -255,8 +260,8 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 ImGui::SetTooltip(
-                    "Override: Base のポーズを置き換える (上半身の構えなど)\n"
-                    "Additive: Base のポーズに差分を足す (呼吸・反動など)");
+                    LOCT("Override: replaces the Base pose (e.g. an upper-body stance)\n"
+                         "Additive: adds a difference to the Base pose (e.g. breathing, recoil)"));
             }
 
             // Mask
@@ -266,13 +271,13 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
                 markLayerDirty();
             }
             if (layer.mask.path.empty()) {
-                ImGui::TextDisabled("  Mask 未設定 = 全身に効きます");
+                ImGui::TextDisabled(LOCT("  Mask not set = affects the whole body"));
             }
 
             // Additive Reference の設定欄
             if (layer.mode == scene::AnimationLayerMode::Additive) {
                 ImGui::SeparatorText("Additive Reference Pose");
-                ImGui::TextDisabled("空なら加算クリップ自身の先頭フレームを基準にします。");
+                ImGui::TextDisabled(LOCT("If empty, the first frame of the additive clip itself is the reference."));
                 // 基準ポーズも通常の Source と同じ種類のアセットを受ける。
                 // .anim だけ弾いていると、クリップ単体で持っている基準ポーズ
                 // (Pose_XXX.anim 等) をドロップで割り当てられない。
@@ -296,7 +301,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
             // State Machine の設定欄
             ImGui::SeparatorText("State Machine");
             if (layer.states.empty()) {
-                ImGui::TextDisabled("  ステート未設定");
+                ImGui::TextDisabled(LOCT("  State not set"));
             } else {
                 ImGui::Text("States: %d   Default: %s",
                             static_cast<int>(layer.states.size()),
@@ -363,7 +368,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
             property::DragFloat("Teleport Reset", &spring.teleportResetDistance,
                              0.05f, 0.0f, 100.0f, "%.2f m");
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("この距離を超えて 1 フレームで移動したら慣性を捨てる");
+                ImGui::SetTooltip(LOCT("Discards inertia if it moves more than this distance in one frame"));
             }
 
             ImGui::SeparatorText("Chains");
@@ -411,7 +416,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
                         chain.nodes.clear();
                     }
                     if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("0 = 葉まで揺らす");
+                        ImGui::SetTooltip(LOCT("0 = sway down to the leaves"));
                     }
 
                     property::DragFloat("Stiffness", &chain.stiffness, 0.01f, 0.0f, 1.0f, "%.2f");
@@ -482,7 +487,7 @@ void DrawSpringBoneInspector(scene::GameObject* go,
                         collider.boneName = boneName;
                     }
                     if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("空欄でオーナー Transform 基準");
+                        ImGui::SetTooltip(LOCT("Empty uses the owner Transform as the reference"));
                     }
 
                     const char* shapeNames[] = { "Sphere", "Capsule" };
@@ -535,7 +540,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             const bool hasController = !anim.controllerPath.empty();
             if (!hasController) {
                 ImGui::TextColored({ 0.9f, 0.55f, 0.2f, 1.0f },
-                                   "Animator Controller が未設定です。");
+                                   LOCT("Animator Controller is not set."));
                 if (ImGui::Button("Create Controller From Current", ImVec2(-1.0f, 0.0f))) {
                     // 保存先の決定とファイルの書き込みは Operator が行う。Inspector は書き込まない。
                     OpArgs createArgs;
@@ -560,10 +565,10 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             property::Checkbox("External Pose", &anim.externalPose);
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip(
-                    "Script が骨のローカルを毎フレーム書く構成。\n"
-                    "クリップが無いフレームでもバインドポーズへ戻さず、\n"
-                    "今の骨からスキニングパレットを組み直す。\n"
-                    "クリップで表せない動き (経路に沿って形が変わる胴など) 用。");
+                    LOCT("A setup where a Script writes the bone locals every frame.\n"
+                         "Even on frames with no clip, it does not return to the bind pose\n"
+                         "but rebuilds the skinning palette from the current bones.\n"
+                         "For motion that clips cannot express (e.g. a torso whose shape changes along a path)."));
             }
             DrawRootMotionSettings(anim);
             DrawBoneBakeControls(anim);

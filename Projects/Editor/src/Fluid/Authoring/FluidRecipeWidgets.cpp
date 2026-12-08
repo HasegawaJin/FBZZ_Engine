@@ -7,6 +7,7 @@
 #include <Editor/Fluid/Authoring/FluidRecipeWidgets.hpp>
 
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Fluid/Operators/FluidOperatorEval.hpp>
 #include <Fluid/Recipe/FluidRecipe.hpp>
@@ -190,41 +191,41 @@ bool EditGasSettings(fluid::FluidRecipe& recipe)
         gas.resolution = autoGrid ? 0 : fluid::ResolveGasResolution(recipe);
         changed = true;
     }
-    Tooltip("格子をコマの解像度に合わせます (上限 256)。\n"
-            "格子がコマより粗いと、大きく焼いても輪郭は格子の粗さのままぼやけます。");
+    Tooltip(LOCT("Match the grid to the frame resolution (max 256).\n"
+                 "If the grid is coarser than the frame, outlines stay blurry at the grid's coarseness even when baked large."));
     if (autoGrid) {
         ImGui::SameLine();
         ImGui::TextDisabled("= %d", fluid::ResolveGasResolution(recipe));
     } else {
         changed |= property::SliderInt("Grid Resolution", &gas.resolution, 32, 512);
-        Tooltip("解く格子の 1 辺。倍にすると焼き時間はおよそ 8 倍になります。\n"
-                "256 を超える細かさは Look の Detail で出す方が速く、見た目もほぼ同じです。");
+        Tooltip(LOCT("One side of the solve grid. Doubling it makes baking about 8 times longer.\n"
+                     "Finer than 256 is faster to get with Look's Detail and looks almost the same."));
     }
     changed |= property::DragFloat("Buoyancy", &gas.buoyancy, 0.01f, -10.0f, 20.0f);
-    Tooltip("温度による上昇。負にすると冷気のように沈みます。");
+    Tooltip(LOCT("Rise due to temperature. Negative makes it sink like cold air."));
     changed |= property::DragFloat("Weight", &gas.weight, 0.01f, 0.0f, 10.0f);
-    Tooltip("密度による下降。砂煙や重い煙で上げます。");
+    Tooltip(LOCT("Sinking due to density. Raise it for dust clouds and heavy smoke."));
     changed |= property::DragFloat("Vorticity", &gas.vorticity, 0.01f, 0.0f, 4.0f);
-    Tooltip("渦度保存。数値計算で消えてしまう細かい巻き込みを戻します。上げすぎると泡立って見えます。");
+    Tooltip(LOCT("Vorticity confinement. Restores fine swirls lost to numerical dissipation. Too high looks foamy."));
     changed |= property::DragFloat("Turbulence", &gas.turbulence, 0.01f, 0.0f, 10.0f);
     changed |= property::DragFloat("Turbulence Scale", &gas.turbulenceScale, 0.05f, 0.1f, 32.0f);
     changed |= property::DragFloat("Density Dissipation", &gas.densityDissipation, 0.01f, 0.0f, 10.0f);
-    Tooltip("1 秒あたりの薄れ方。蒸気は大きく、インクは小さく。");
+    Tooltip(LOCT("Fade per second. Large for steam, small for ink."));
     changed |= property::DragFloat("Cooling", &gas.temperatureDissipation, 0.01f, 0.0f, 20.0f);
-    Tooltip("1 秒あたりの冷め方。炎の長さはここで決まります (大きいほど短い炎)。");
+    Tooltip(LOCT("Cooling per second. This decides the flame length (larger means a shorter flame)."));
     changed |= property::DragFloat("Velocity Damping", &gas.velocityDamping, 0.01f, 0.0f, 10.0f);
     changed |= widgets::DragVec3("Wind", gas.wind, 0.01f);
     changed |= property::Checkbox("Floor", &gas.floor);
-    Tooltip("下端を床として閉じます。砂煙・煙だまりのように地面を這う流れになります。");
+    Tooltip(LOCT("Closes the bottom edge as a floor. Gives flows that creep along the ground, like dust and pooled smoke."));
     changed |= property::SliderInt("Pressure Iterations", &gas.pressureIterations, 8, 200);
-    Tooltip("圧力の反復回数。少ないと煙が «縮んだり膨らんだり» します。");
+    Tooltip(LOCT("Number of pressure iterations. Too few makes the smoke shrink and swell."));
     changed |= property::Checkbox("Sharp Advection", &gas.sharpAdvection);
-    Tooltip("MacCormack 移流。煙の輪郭がコマを追ってもぼやけません。");
+    Tooltip(LOCT("MacCormack advection. Smoke outlines stay sharp as the frames follow."));
     changed |= property::DragFloat("Detail Period", &gas.detailPeriod, 0.01f, 0.05f, 10.0f, "%.2f s");
-    Tooltip("細部のノイズを流れに乗せて運ぶ周期。\n"
-            "長いほど流れに引き伸ばされて筋っぽく、短いほど入れ替わりの揺らぎが見えます。");
+    Tooltip(LOCT("Period over which detail noise is carried along the flow.\n"
+                 "Longer stretches into streaks along the flow; shorter shows the swapping flicker."));
     if (ImGui::TreeNode("Combustion")) {
-        ImGui::TextDisabled("Source の Fuel が無ければ何も起きません。爆風は Expansion が作ります。");
+        ImGui::TextDisabled(LOCT("Nothing happens without Source Fuel. Explosion blasts come from Expansion."));
         changed |= property::DragFloat("Ignition Temperature", &gas.ignitionTemperature, 0.01f, 0.0f, 10.0f);
         changed |= property::DragFloat("Burn Rate", &gas.burnRate, 0.05f, 0.0f, 50.0f);
         changed |= property::DragFloat("Heat", &gas.burnHeat, 0.05f, 0.0f, 20.0f);
@@ -240,12 +241,12 @@ bool EditLiquidSettings(fluid::FluidLiquidSettings& liquid)
     bool changed = false;
     changed |= property::DragInt("Max Particles", &liquid.maxParticles, 10.0f, 100, 20000);
     changed |= property::DragFloat("Particle Radius", &liquid.particleRadius, 0.0005f, 0.004f, 0.05f, "%.4f");
-    Tooltip("液面の細かさ。小さいほど細い糸や小さな雫が出ますが、同じ量に多くの粒子が要ります。");
+    Tooltip(LOCT("Liquid surface fineness. Smaller gives thinner threads and small droplets, but needs many more particles for the same amount."));
     changed |= property::DragFloat("Gravity", &liquid.gravity, 0.05f, -20.0f, 40.0f);
     changed |= property::SliderFloat("Viscosity", &liquid.viscosity, 0.0f, 1.0f);
-    Tooltip("とろみ。水 0.02 / 血 0.15 / 溶岩 0.5 前後。");
+    Tooltip(LOCT("Viscosity. Around 0.02 for water / 0.15 for blood / 0.5 for lava."));
     changed |= property::SliderFloat("Cohesion", &liquid.cohesion, 0.0f, 1.0f);
-    Tooltip("まとまり。0 で飛沫が霧状に散り、1 で雫になって固まります。");
+    Tooltip(LOCT("Cohesion. At 0 spray scatters like mist; at 1 it clumps into droplets."));
     changed |= property::SliderInt("Solver Iterations", &liquid.solverIterations, 1, 10);
     changed |= property::Checkbox("Floor", &liquid.floor);
     if (liquid.floor) {
@@ -254,7 +255,7 @@ bool EditLiquidSettings(fluid::FluidLiquidSettings& liquid)
     }
     changed |= property::DragFloat("Particle Lifetime", &liquid.particleLifetime, 0.01f, 0.0f, 30.0f,
                                 liquid.particleLifetime <= 0.0f ? "infinite" : "%.2f s");
-    Tooltip("正にすると飛沫が細りながら消えます。");
+    Tooltip(LOCT("When positive, spray thins out as it fades."));
     return changed;
 }
 
@@ -303,8 +304,8 @@ bool EditMotion(fluid::FluidMotion& motion, const char* inheritTooltip)
     std::vector<fluid::FluidMotionKey>& keys = motion.keys;
     const bool open = ImGui::TreeNodeEx("##motion", ImGuiTreeNodeFlags_None, "Motion (%d keys)",
                                         static_cast<int>(keys.size()));
-    Tooltip("時刻 → 中心からのずれ。キーの間は直線でつなぎ、先頭より前・末尾より後は端のキーで止まります。\n"
-            "時刻はレシピの時計 (Warmup を含む) です。");
+    Tooltip(LOCT("Time -> offset from the center. Straight lines between keys; before the first and after the last, the end key holds.\n"
+                 "Time is the recipe clock (including Warmup)."));
     if (!open) {
         return false;
     }
@@ -562,12 +563,12 @@ fluid::FluidForce MakeDefaultForce(fluid::FluidForceType type)
 void DrawTextureSourceStatus(const std::string& texture)
 {
     if (texture.empty()) {
-        ImGui::TextColored(kWarnColor, "画像が未設定なので板の形で湧きます。");
+        ImGui::TextColored(kWarnColor, LOCT("No image is set, so it spawns in a plate shape."));
         return;
     }
     const SourceMaskPreview* preview = FindSourceMaskPreview(texture);
     if (preview == nullptr || !preview->loaded) {
-        ImGui::TextColored(kErrorColor, "画像を読めないので板の形で湧きます。");
+        ImGui::TextColored(kErrorColor, LOCT("The image cannot be read, so it spawns in a plate shape."));
         if (preview != nullptr && !preview->error.empty()) {
             Tooltip(preview->error.c_str());
         }
@@ -592,8 +593,8 @@ void DrawTextureSourceStatus(const std::string& texture)
     std::string imagePath;
     std::string spriteToken;
     const bool isSprite = asset::ParseSpriteReference(texture, imagePath, spriteToken);
-    ImGui::TextDisabled(isSprite ? "濃さ = 輝度 x α\n(コマを切り抜いて 256x256 に縮めます)"
-                                 : "濃さ = 輝度 x α\n(256x256 に縮めて貼ります)");
+    ImGui::TextDisabled(isSprite ? LOCT("Density = luminance x alpha\n(cuts out the frame and shrinks it to 256x256)")
+                                 : LOCT("Density = luminance x alpha\n(shrinks to 256x256 and pastes)"));
 }
 
 /// @brief 色の鍵は Look の Albedo Ramp が点いているときだけ効く。切れていても値は残す (点けたときの配色になる)。
@@ -606,10 +607,10 @@ bool EditSourceColorKey(fluid::FluidSource& source, bool liquid, const fluid::Fl
         ImGui::ColorButton("##color_key_swatch",
                            RampDisplayColor(look.albedoRamp, std::clamp(source.colorKey, 0.0f, 1.0f), true),
                            ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoAlpha, { swatchSide, swatchSide });
-        Tooltip(liquid ? "この発生源が撃ち出す粒子の色 (Look > Albedo Ramp の Color Key の位置)。\n"
-                         "粒子は一生この色を持ちます。"
-                       : "この発生源が注ぐ煙の色 (Look > Albedo Ramp の Color Key の位置)。\n"
-                         "色は煙に乗って運ばれ、複数の発生源の煙が混ざると色も混ざります。");
+        Tooltip(liquid ? LOCT("Color of the particles this source fires (position of the Color Key in Look > Albedo Ramp).\n"
+                              "Particles keep this color for life.")
+                       : LOCT("Color of the smoke this source pours in (position of the Color Key in Look > Albedo Ramp).\n"
+                              "The color is carried by the smoke; when smoke from several sources mixes, the colors mix too."));
         ImGui::SameLine(0.0f, style.ItemInnerSpacing.x);
         ImGui::SetNextItemWidth(
             (std::max)(fullWidth - swatchSide - style.ItemInnerSpacing.x, ImGui::GetFontSize() * 3.0f));
@@ -618,12 +619,12 @@ bool EditSourceColorKey(fluid::FluidSource& source, bool liquid, const fluid::Fl
                                             look.useAlbedoRamp ? "%.2f" : "%.2f (ramp off)",
                                             ImGuiSliderFlags_AlwaysClamp);
     if (look.useAlbedoRamp)
-        Tooltip(liquid ? "Look > Albedo Ramp のどの色で描くか (0〜1)。粒子ごとに持つので、水と血を 1 枚に焼き分けられます。"
-                       : "Look > Albedo Ramp のどの色で描くか (0〜1)。\n"
-                         "複数の発生源の煙が混ざると色も混ざります (量で重み付けした平均)。");
+        Tooltip(liquid ? LOCT("Which color of Look > Albedo Ramp to draw with (0-1). Held per particle, so water and blood can be baked on one sheet.")
+                       : LOCT("Which color of Look > Albedo Ramp to draw with (0-1).\n"
+                              "When smoke from several sources mixes, the colors mix too (average weighted by amount)."));
     else
-        Tooltip("Look > Albedo Ramp のどの色で描くか (0〜1)。\n"
-                "Look > Use Albedo Ramp が切れているので、今は見た目に効きません。");
+        Tooltip(LOCT("Which color of Look > Albedo Ramp to draw with (0-1).\n"
+                     "Look > Use Albedo Ramp is off, so it currently has no visible effect."));
     return changed;
 }
 
@@ -640,20 +641,20 @@ void DrawLiquidEmitScaleNote(const fluid::FluidSource& source, const fluid::Flui
     const bool sphere = source.shape == fluid::FluidSourceShape::Sphere;
     if (std::fabs(volume - flat) <= 0.01f) {
         if (sphere)
-            ImGui::TextColored(kWarnColor, "詰まりすぎ: 実際は ×%.2f (半径 %.3f) で湧きます", flat,
+            ImGui::TextColored(kWarnColor, LOCT("Too packed: actually spawns at x%.2f (radius %.3f)"), flat,
                                source.size.x * flat);
         else {
-            ImGui::TextColored(kWarnColor, "詰まりすぎ: 実際は ×%.2f の大きさで湧きます", flat);
+            ImGui::TextColored(kWarnColor, LOCT("Too packed: actually spawns at x%.2f size"), flat);
         }
     } else if (sphere) {
-        ImGui::TextColored(kWarnColor, "詰まりすぎ: 実際は 2D ×%.2f (半径 %.3f) / 3D ×%.2f (半径 %.3f) で湧きます",
+        ImGui::TextColored(kWarnColor, LOCT("Too packed: actually spawns at 2D x%.2f (radius %.3f) / 3D x%.2f (radius %.3f)"),
                            flat, source.size.x * flat, volume, source.size.x * volume);
     } else {
-        ImGui::TextColored(kWarnColor, "詰まりすぎ: 実際は 2D ×%.2f / 3D ×%.2f の大きさで湧きます", flat, volume);
+        ImGui::TextColored(kWarnColor, LOCT("Too packed: actually spawns at 2D x%.2f / 3D x%.2f size"), flat, volume);
     }
-    Tooltip("Count の粒子は、この形には静止密度で収まりません。重ねたまま湧かせると弾け飛ぶので、\n"
-            "ソルバーが形を中心から相似に広げてから湧かせます (上の倍率と半径は広げた後の値)。\n"
-            "大きさを自分で決めたいときは Count を減らすか、形を広げてください。");
+    Tooltip(LOCT("The Count particles do not fit this shape at rest density. Spawning them overlapped makes them burst apart,\n"
+                 "so the solver scales the shape up uniformly from its center before spawning (the factor and radius above are after scaling).\n"
+                 "To choose the size yourself, reduce Count or enlarge the shape."));
 }
 
 bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::FluidLiquidSettings& liquidSettings,
@@ -663,7 +664,7 @@ bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::Flu
     const bool liquid = IsLiquidKind(kind);
     bool changed = false;
     changed |= widgets::InputString("Name", source.name, 64);
-    Tooltip("見分けるための名前です (解き方には関係しません)。空なら «Source N (形)» と出します。");
+    Tooltip(LOCT("A name to tell them apart (does not affect the solve). If empty it shows \"Source N (shape)\"."));
     int shape = static_cast<int>(source.shape);
     if (property::Combo("Shape", &shape, kShapeNames, IM_ARRAYSIZE(kShapeNames))) {
         const Shape previous = source.shape;
@@ -675,7 +676,7 @@ bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::Flu
         changed = true;
     }
     changed |= widgets::DragVec3("Center", source.center, 0.01f, -1.5f, 1.5f);
-    Tooltip("領域は各軸 [-1, 1]。y は上向きです。Cone は頂点、Texture は板の中心です。");
+    Tooltip(LOCT("The region is [-1, 1] on each axis. y is up. For Cone it is the apex, for Texture the center of the plate."));
     switch (source.shape) {
     case Shape::Sphere:
         changed |= property::DragFloat("Radius", &source.size.x, 0.002f, 0.005f, 1.5f, "%.3f");
@@ -685,51 +686,51 @@ bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::Flu
         break;
     case Shape::Cone:
         changed |= DragPair("Base Radius / Length", source.size.x, source.size.y, 0.002f, 0.005f, 2.0f);
-        Tooltip("頂点が Center、Direction へ開きます (噴流・火炎放射)。");
+        Tooltip(LOCT("The apex is Center and it opens toward Direction (jets, flamethrowers)."));
         break;
     case Shape::Ring:
         changed |= DragPair("Ring Radius / Tube Radius", source.size.x, source.size.y, 0.002f, 0.005f, 1.5f);
-        Tooltip("輪の半径と、管の太さ (半径) です (衝撃波・煙の輪)。");
+        Tooltip(LOCT("Ring radius and tube thickness (radius) (shockwaves, smoke rings)."));
         break;
     case Shape::Texture:
         changed |= property::AssetPathField("Texture", source.texture, kSourceTextureFilter, projectRoot,
                                            widgets::AssetPickerHost::FLUID_EDITOR);
         DrawTextureSourceStatus(source.texture);
         changed |= DragPair("Half Width / Half Height", source.size.x, source.size.y, 0.002f, 0.005f, 1.5f);
-        Tooltip("板の半分の幅と高さ。画像は 256x256 に縮めて貼るので、縦横比はここで合わせます。");
+        Tooltip(LOCT("Half width and height of the plate. The image is shrunk to 256x256 and pasted, so match the aspect ratio here."));
         changed |= property::DragFloat("Half Thickness", &source.size.z, 0.002f, 0.005f, 1.5f, "%.3f");
-        Tooltip("板の厚みの半分 (法線の向き)。3D で焼くときの奥行きです。\n"
-                "2D で法線が手前向きなら効きません。");
+        Tooltip(LOCT("Half thickness of the plate (along the normal). The depth when baking in 3D.\n"
+                     "Has no effect in 2D when the normal faces the viewer."));
         break;
     case Shape::Capsule:
         changed |= DragPair("Radius / Half Length", source.size.x, source.size.y, 0.002f, 0.005f, 1.5f);
-        Tooltip("芯の線分の半分の長さと、その周りの肉の半径です。両端は半球になります (腕・脚・棒・パイプ)。\n"
-                "端から端までは 2 x (Half Length + Radius) です。");
+        Tooltip(LOCT("Half length of the core segment and the radius of the flesh around it. Both ends are hemispheres (arms, legs, sticks, pipes).\n"
+                     "End to end is 2 x (Half Length + Radius)."));
         break;
     case Shape::Cylinder:
         changed |= DragPair("Radius / Half Height", source.size.x, source.size.y, 0.002f, 0.005f, 1.5f);
-        Tooltip("軸方向の半分の高さと、柱の半径です。両端は平ら (煙突・通気口から立ち上る柱)。\n"
-                "端の近くだけ注ぐ量がなめらかに 0 へ落ちます。");
+        Tooltip(LOCT("Half height along the axis and the radius of the column. Both ends are flat (a column rising from a chimney or vent).\n"
+                     "The pouring amount smoothly drops to 0 only near the ends."));
         break;
     }
     if (source.shape == Shape::Cone || source.shape == Shape::Ring || source.shape == Shape::Capsule
         || source.shape == Shape::Cylinder) {
         changed |= widgets::DragVec3("Direction", source.direction, 0.01f, -1.0f, 1.0f);
         if (source.shape == Shape::Cone) {
-            Tooltip("開く向き。長さは問いません (0 なら上向き)。");
+            Tooltip(LOCT("Opening direction. Length does not matter (0 means up)."));
         } else if (source.shape == Shape::Ring) {
-            Tooltip("輪の法線。長さは問いません (0 なら上向き)。\n"
-                    "2D は奥行きを見ないため、(0,0,1) なら画面で輪に、上向きなら左右 2 つの塊に見えます。");
+            Tooltip(LOCT("Ring normal. Length does not matter (0 means up).\n"
+                         "2D ignores depth, so (0,0,1) looks like a ring on screen and up looks like two blobs left and right."));
         } else {
-            Tooltip("芯の軸。長さは問いません (0 なら上向き)。\n"
-                    "2D は奥行きを見ないため、軸を奥へ倒すほど断面が細い楕円へ縮みます\n"
-                    "(奥行き向きの棒を 2D で焼くなら Sphere のほうが素直です)。");
+            Tooltip(LOCT("Core axis. Length does not matter (0 means up).\n"
+                         "2D ignores depth, so the more the axis tilts into the screen, the narrower the elliptical cross-section gets\n"
+                         "(to bake a depth-facing rod in 2D, Sphere is more straightforward)."));
         }
     } else if (source.shape == Shape::Texture) {
         changed |= widgets::DragVec3("Normal", source.direction, 0.01f, -1.0f, 1.0f);
-        Tooltip("板の法線 (画像の表の向き)。長さは問いません (0 なら手前向き)。\n"
-                "(0,0,1) で画像がそのまま正面に見えます。2D は奥行きを見ないため、\n"
-                "法線を画面内へ倒すと板を真横から見た帯になります。");
+        Tooltip(LOCT("Plate normal (the front direction of the image). Length does not matter (0 means facing the viewer).\n"
+                     "(0,0,1) shows the image face on. 2D ignores depth, so\n"
+                     "tilting the normal into the screen gives a band like the plate seen edge-on."));
     }
     if (liquid) {
         DrawLiquidEmitScaleNote(source, liquidSettings);
@@ -737,22 +738,22 @@ bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::Flu
 
     if (!liquid) {
         changed |= property::DragFloat("Density", &source.density, 0.05f, 0.0f, 100.0f);
-        Tooltip("1 秒あたりに足す煙の量。");
+        Tooltip(LOCT("Amount of smoke added per second."));
         changed |= property::DragFloat("Temperature", &source.temperature, 0.05f, 0.0f, 100.0f);
-        Tooltip("1 秒あたりに足す熱。浮力 (Simulation > Buoyancy) と炎の明るさになります。");
+        Tooltip(LOCT("Heat added per second. Becomes buoyancy (Simulation > Buoyancy) and flame brightness."));
         changed |= property::DragFloat("Fuel", &source.fuel, 0.05f, 0.0f, 100.0f);
-        Tooltip("1 秒あたりに足す燃料。Simulation > Combustion で燃え、熱・煤・膨張 (爆風) になります。");
+        Tooltip(LOCT("Fuel added per second. Burns in Simulation > Combustion and becomes heat, soot and expansion (blast)."));
         changed |= property::SliderFloat("Noise", &source.noise, 0.0f, 1.0f);
-        Tooltip("注入量の揺らぎ。0 だと左右対称な «きのこ雲» になりがちです。");
+        Tooltip(LOCT("Fluctuation of the injection amount. At 0 it tends toward a left-right symmetric mushroom cloud."));
         changed |= widgets::DragVec3("Flow Velocity", source.velocity, 0.01f);
-        Tooltip("発生源の中の流速 [領域単位/秒]。0 なら流速には触りません。");
+        Tooltip(LOCT("Flow velocity inside the source [region units/s]. At 0 the flow velocity is not touched."));
     } else {
         changed |= widgets::DragVec3("Launch Velocity", source.velocity, 0.01f);
-        Tooltip("撃ち出す速度 [領域単位/秒]。");
+        Tooltip(LOCT("Firing speed [region units/s]."));
         changed |= property::SliderFloat("Spread", &source.spread, 0.0f, 1.0f);
-        Tooltip("速度のばらつき。1 で全方位に散ります (血しぶき)。");
+        Tooltip(LOCT("Speed variation. At 1 it scatters in all directions (blood spray)."));
         changed |= property::DragInt("Count", &source.count, 5.0f, 1, 20000);
-        Tooltip("撃ち出す総数。Simulation の Max Particles を超えた分は出ません。");
+        Tooltip(LOCT("Total number fired. Anything above Simulation's Max Particles is not emitted."));
     }
     changed |= EditSourceColorKey(source, liquid, look);
 
@@ -760,22 +761,22 @@ bool EditSourceBody(fluid::FluidSource& source, FluidKind kind, const fluid::Flu
     if (!liquid) {
         changed |= property::DragFloat("Duration", &source.duration, 0.01f, 0.0f, 60.0f,
                                     source.duration <= 0.0f ? "continuous" : "%.2f s");
-        Tooltip("注ぎ続ける時間。0 は最後まで出し続けます。");
+        Tooltip(LOCT("Duration of pouring. 0 keeps emitting until the end."));
     } else {
         changed |= property::DragFloat("Duration", &source.duration, 0.01f, 0.0f, 60.0f,
                                     source.duration <= 0.0f ? "burst" : "%.2f s");
-        Tooltip("0 は Start に一斉に出します。重なって生まれた粒子は押し返されて弾けるので、\n"
-                "塊として飛ばしたいときは 0.1〜0.2 秒に分けて出します。");
+        Tooltip(LOCT("0 emits everything at Start at once. Particles born overlapping push each other and burst,\n"
+                     "so to throw a clump, spread the emission over 0.1-0.2 s."));
     }
-    changed |= EditMotion(source.motion, liquid ? "動く速さを撃ち出す速度に足します (振りながら撒く)。"
-                                                : "動く速さを流速に足します。動く発生源が周りの煙を引きずります。");
+    changed |= EditMotion(source.motion, liquid ? LOCT("Adds the moving speed to the firing speed (sprinkle while swinging).")
+                                                : LOCT("Adds the moving speed to the flow velocity. A moving source drags the surrounding smoke."));
     // 掛かる先が無い液体では出さない (Density / Temperature / Fuel を隠すのと同じ理由)。
     if (!liquid)
         changed |= EditAmount(source.amount, "Amount",
-                              "時刻 → Density / Temperature / Fuel に掛かる倍率。キーが無ければ 1 倍のままです。\n"
-                              "キーの間は直線でつなぎ、先頭より前・末尾より後は端のキーで止まります。\n"
-                              "流速と位置には掛かりません (勢いの向きは Flow Velocity と Motion が持ちます)。\n"
-                              "噴き出して勢いが落ちる煙は 0 秒 x1、0.3 秒 x0.2 の 2 キーで作れます。");
+                              LOCT("Multiplier on Density / Temperature / Fuel over time. Without keys it stays 1x.\n"
+                                   "Straight lines between keys; before the first and after the last, the end key holds.\n"
+                                   "Does not apply to flow velocity or position (the direction of momentum belongs to Flow Velocity and Motion).\n"
+                                   "Smoke that bursts out and loses momentum can be made with 2 keys: 0 s x1 and 0.3 s x0.2."));
     return changed;
 }
 
@@ -788,62 +789,62 @@ bool EditForceBody(fluid::FluidForce& force)
         force.type = static_cast<Type>(type);
         changed = true;
     }
-    Tooltip("Wind   : 一方向へ押す\n"
-            "Attract: 中心へ引く / Repulse: 中心から押し出す\n"
-            "Vortex : 軸まわりに回す\n"
-            "Noise  : 流れる渦のノイズで乱す\n"
-            "Drag   : 流れを減速させる");
+    Tooltip(LOCT("Wind   : push in one direction\n"
+                 "Attract: pull toward the center / Repulse: push away from the center\n"
+                 "Vortex : rotate around an axis\n"
+                 "Noise  : disturb with flowing swirl noise\n"
+                 "Drag   : slow the flow down"));
     changed |= widgets::InputString("Name", force.name, 64);
 
     if (force.type == Type::Drag) {
         changed |= property::DragFloat("Damping", &force.strength, 0.01f, 0.0f, 50.0f, "%.2f /s");
-        Tooltip("1 秒あたりの減衰係数。大きいほど早く止まります。");
+        Tooltip(LOCT("Damping coefficient per second. Larger stops sooner."));
     } else {
         changed |= property::DragFloat("Strength", &force.strength, 0.01f, -50.0f, 50.0f, "%.2f");
-        Tooltip("加速度 [領域単位/秒²]。負にすると向きが逆になります。");
+        Tooltip(LOCT("Acceleration [region units/s^2]. Negative reverses the direction."));
     }
     changed |= property::DragFloat("Radius", &force.radius, 0.005f, 0.0f, 4.0f,
                                 force.radius <= 0.0f ? "everywhere" : "%.3f");
-    Tooltip("影響半径。0 は領域全体に一様に効きます。");
+    Tooltip(LOCT("Influence radius. 0 affects the whole region uniformly."));
     if (force.radius > 0.0f) {
         changed |= property::DragFloat("Falloff", &force.falloffPower, 0.01f, 0.0f, 8.0f, "%.2f");
-        Tooltip("influence = (1 - 距離 / Radius)^Falloff。0 で半径の内側は一様です。");
+        Tooltip(LOCT("influence = (1 - distance / Radius)^Falloff. At 0 it is uniform inside the radius."));
     }
     // 中心は Attract / Repulse / Vortex と、半径を持つ力でしか意味を持たない。効かない欄は出さない。
     const bool usesCenter = force.radius > 0.0f || force.type == Type::Attract || force.type == Type::Repulse
                          || force.type == Type::Vortex;
     if (usesCenter) {
         changed |= widgets::DragVec3("Center", force.center, 0.01f, -1.5f, 1.5f);
-        Tooltip("領域は各軸 [-1, 1]。y は上向きです。");
+        Tooltip(LOCT("The region is [-1, 1] on each axis. y is up."));
     }
     if (force.type == Type::Wind) {
         changed |= widgets::DragVec3("Direction", force.direction, 0.01f, -1.0f, 1.0f);
-        Tooltip("押す向き。長さは問いません。");
+        Tooltip(LOCT("Push direction. Length does not matter."));
     } else if (force.type == Type::Vortex) {
         changed |= widgets::DragVec3("Axis", force.direction, 0.01f, -1.0f, 1.0f);
-        Tooltip("回転軸 (3D で焼くときに使います)。\n"
-                "2D (プレビューと 2D ベイク) では常に画面の奥行き軸で回ります。逆回りは Strength を負に。");
+        Tooltip(LOCT("Rotation axis (used when baking in 3D).\n"
+                     "2D (preview and 2D bake) always rotates around the screen depth axis. Use a negative Strength to reverse."));
     }
     if (force.type == Type::Noise) {
         changed |= property::DragFloat("Noise Frequency", &force.noiseFrequency, 0.05f, 0.1f, 32.0f, "%.2f");
-        Tooltip("細かさ (領域幅あたりの山の数)。");
+        Tooltip(LOCT("Fineness (number of peaks per region width)."));
         changed |= property::DragFloat("Noise Speed", &force.noiseSpeed, 0.01f, 0.0f, 20.0f, "%.2f");
-        Tooltip("ノイズが流れる速さ。0 で模様が止まります。");
+        Tooltip(LOCT("Speed at which the noise flows. At 0 the pattern stops."));
     }
     changed |= property::DragFloat("Start", &force.startTime, 0.01f, 0.0f, 60.0f, "%.2f s");
     changed |= property::DragFloat("Duration", &force.duration, 0.01f, 0.0f, 60.0f,
                                 force.duration <= 0.0f ? "always" : "%.2f s");
-    Tooltip("効いている時間。0 はずっと効きます。");
+    Tooltip(LOCT("Active duration. 0 keeps it active forever."));
     if (usesCenter) {
         changed |= EditMotion(force.motion, nullptr);
     }
     changed |= EditAmount(force.amount, "Amount",
                           force.type == Type::Drag
-                              ? "時刻 → Damping に掛かる倍率。キーが無ければ 1 倍のままです。\n"
-                                "キーの間は直線でつなぎ、先頭より前・末尾より後は端のキーで止まります。"
-                              : "時刻 → Strength に掛かる倍率。キーが無ければ 1 倍のままです。\n"
-                                "キーの間は直線でつなぎ、先頭より前・末尾より後は端のキーで止まります。\n"
-                                "だんだん強まる渦は 0 秒 x0、1 秒 x1 の 2 キーで作れます。");
+                              ? LOCT("Multiplier on Damping over time. Without keys it stays 1x.\n"
+                                     "Straight lines between keys; before the first and after the last, the end key holds.")
+                              : LOCT("Multiplier on Strength over time. Without keys it stays 1x.\n"
+                                     "Straight lines between keys; before the first and after the last, the end key holds.\n"
+                                     "A swirl that strengthens gradually can be made with 2 keys: 0 s x0 and 1 s x1."));
     return changed;
 }
 
@@ -857,18 +858,18 @@ bool EditColliderBody(fluid::FluidCollider& collider, FluidKind kind)
         collider.shape = static_cast<Shape>(shape);
         changed = true;
     }
-    Tooltip("Sphere  : 球\n"
-            "Box     : 軸に沿った箱 (回転は持ちません)\n"
-            "Plane   : 果てしなく広い面。法線の反対側がすべて固体です (壁・斜めの床)\n"
-            "Capsule : 軸に沿った線分に肉を付けた形。両端は半球です (腕・脚・棒・パイプ)\n"
-            "Cylinder: 軸に沿った平らな端の柱\n"
-            "気体は中で流れが止まって煙も入らず、液体は粒子が表面の外へ押し出されます。\n"
-            "床は Simulation の Floor で別に持ちます (障害物には含めません)。");
+    Tooltip(LOCT("Sphere  : sphere\n"
+                 "Box     : axis-aligned box (no rotation)\n"
+                 "Plane   : an infinitely wide plane. Everything behind the normal is solid (walls, slanted floors)\n"
+                 "Capsule : a line segment along the axis with thickness. Both ends are hemispheres (arms, legs, sticks, pipes)\n"
+                 "Cylinder: a column with flat ends along the axis\n"
+                 "Gas stops flowing inside and smoke cannot enter; liquid particles are pushed out of the surface.\n"
+                 "The floor is held separately by Simulation's Floor (not included in obstacles)."));
     changed |= widgets::InputString("Name", collider.name, 64);
-    Tooltip("見分けるための名前です (解き方には関係しません)。空なら «Collider N (形)» と出します。");
+    Tooltip(LOCT("A name to tell them apart (does not affect the solve). If empty it shows \"Collider N (shape)\"."));
     changed |= widgets::DragVec3("Center", collider.center, 0.01f, -1.5f, 1.5f);
-    Tooltip(collider.shape == Shape::Plane ? "面が通る点。領域は各軸 [-1, 1]、y は上向きです。"
-                                           : "領域は各軸 [-1, 1]。y は上向きです。");
+    Tooltip(collider.shape == Shape::Plane ? LOCT("A point the plane passes through. The region is [-1, 1] on each axis, y is up.")
+                                           : LOCT("The region is [-1, 1] on each axis. y is up."));
     switch (collider.shape) {
     case Shape::Sphere:
         changed |= property::DragFloat("Radius", &collider.size.x, 0.002f, 0.005f, 1.5f, "%.3f");
@@ -878,32 +879,32 @@ bool EditColliderBody(fluid::FluidCollider& collider, FluidKind kind)
         break;
     case Shape::Plane:
         changed |= widgets::DragVec3("Normal", collider.direction, 0.01f, -1.0f, 1.0f);
-        Tooltip("面の法線。こちら側が流体で、反対側はすべて固体です。長さは問いません (0 なら上向き)。\n"
-                "2D は奥行きを見ないため、法線が真奥 / 真手前だと何も遮りません。");
+        Tooltip(LOCT("Plane normal. This side is fluid and the opposite side is all solid. Length does not matter (0 means up).\n"
+                     "2D ignores depth, so a normal pointing straight in or out blocks nothing."));
         break;
     case Shape::Capsule:
     case Shape::Cylinder:
         changed |= DragPair(collider.shape == Shape::Capsule ? "Radius / Half Length" : "Radius / Half Height",
                             collider.size.x, collider.size.y, 0.002f, 0.005f, 1.5f);
         Tooltip(collider.shape == Shape::Capsule
-                    ? "芯の線分の半分の長さと、その周りの肉の半径です。両端は半球になります。"
-                    : "軸方向の半分の高さと、柱の半径です。両端は平らです。");
+                    ? LOCT("Half length of the core segment and the radius of the flesh around it. Both ends are hemispheres.")
+                    : LOCT("Half height along the axis and the radius of the column. Both ends are flat."));
         changed |= widgets::DragVec3("Axis", collider.direction, 0.01f, -1.0f, 1.0f);
-        Tooltip("芯の軸。長さは問いません (0 なら上向き)。\n"
-                "2D は奥行きを見ないため、軸を奥へ倒すほど断面が細くなります。");
+        Tooltip(LOCT("Core axis. Length does not matter (0 means up).\n"
+                     "2D ignores depth, so the more the axis tilts into the screen, the narrower the cross-section gets."));
         break;
     }
     if (liquid) {
         changed |= property::SliderFloat("Friction", &collider.friction, 0.0f, 2.0f);
-        Tooltip("表面に沿った速度を落とす強さ。Simulation の Floor Friction と同じ意味です。");
+        Tooltip(LOCT("Strength of slowing velocity along the surface. Same meaning as Simulation's Floor Friction."));
     }
     changed |= property::DragFloat("Start", &collider.startTime, 0.01f, 0.0f, 60.0f, "%.2f s");
     changed |= property::DragFloat("Duration", &collider.duration, 0.01f, 0.0f, 60.0f,
                                 collider.duration <= 0.0f ? "always" : "%.2f s");
-    Tooltip("居る時間。0 はずっと居ます。");
+    Tooltip(LOCT("Duration present. 0 stays forever."));
     changed |= EditMotion(collider.motion, liquid
-                                               ? "動く障害物が流体を押しのけます (動く速さで粒子を弾きます)。"
-                                               : "動く障害物が流体を押しのけます (中の流速を動きの速度にします)。");
+                                               ? LOCT("A moving obstacle pushes the fluid aside (bounces particles with its moving speed).")
+                                               : LOCT("A moving obstacle pushes the fluid aside (sets the inner flow velocity to the motion velocity)."));
     return changed;
 }
 
@@ -959,7 +960,7 @@ bool EditColorRamp(fluid::FluidColorRamp& ramp, const char* id, const char* lege
             changed = true;
         }
         if (perceptual) {
-            Tooltip("見た目の色 (sRGB) で選び、リニアに直して保存します。");
+            Tooltip(LOCT("Pick by the displayed color (sRGB); it is converted to linear when saved."));
         }
         ImGui::SameLine();
         const float lo = i > 0 ? stops[static_cast<std::size_t>(i) - 1].position : 0.0f;
@@ -1074,18 +1075,18 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             look.shading = static_cast<FluidShading>(shading);
             changed = true;
         }
-        Tooltip("Smoke     : 自己影つきの煙 (Alpha)\n"
-                "Fire      : 黒体放射の炎 + 煤 (Premultiplied)\n"
-                "Glow      : 発光する靄 (Additive)\n"
-                "Distortion: 流れを歪みマップへ (陽炎・衝撃波)\n"
-                "どれも 2D・3D の両方で焼けます。");
+        Tooltip(LOCT("Smoke     : self-shadowed smoke (Alpha)\n"
+                     "Fire      : blackbody flame + soot (Premultiplied)\n"
+                     "Glow      : glowing haze (Additive)\n"
+                     "Distortion: flow into a distortion map (heat haze, shockwaves)\n"
+                     "All of them can be baked in both 2D and 3D."));
         const FluidShading current = look.shading;
         // Distortion は色を焼かない (RG が変位) ので、地の色のグラデーションは出さない。
         if (current != FluidShading::Distortion) {
             changed |= property::Checkbox("Use Albedo Ramp", &look.useAlbedoRamp);
-            Tooltip("発生源ごとの Color Key (0〜1) → 煙の地の色を 4 点のグラデーション (リニア) で決めます。\n"
-                    "色は煙に乗って運ばれ、複数の発生源の煙が混ざると色も混ざります。\n"
-                    "Glow では発光色になります。2D・3D どちらの焼きにも効きます。");
+            Tooltip(LOCT("Color Key (0-1) per source -> the base color of the smoke as a 4-point gradient (linear).\n"
+                         "The color is carried by the smoke; when smoke from several sources mixes, the colors mix too.\n"
+                         "For Glow it becomes the emission color. Applies to both 2D and 3D bakes."));
             if (look.useAlbedoRamp) {
                 changed |= EditColorRamp(look.albedoRamp, "albedo_ramp", "Color Key 0 → 1", true);
             }
@@ -1095,7 +1096,7 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             changed |= widgets::ColorEdit4("Lit Color", look.smokeColor);
             ImGui::EndDisabled();
             if (look.useAlbedoRamp) {
-                ImGui::TextDisabled("地の色は Albedo Ramp が決めます (影の濃さには Lit と Shadow の明るさの比が効きます)。");
+                ImGui::TextDisabled(LOCT("The base color is decided by Albedo Ramp (shadow depth depends on the ratio of Lit to Shadow brightness)."));
             }
             changed |= widgets::ColorEdit4("Shadow Color", look.shadowColor);
             changed |= property::DragFloat("Self Shadow", &look.selfShadow, 0.05f, 0.0f, 20.0f);
@@ -1107,66 +1108,66 @@ bool EditLook(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             changed |= widgets::ColorEdit4("Glow Color", look.smokeColor);
             ImGui::EndDisabled();
             if (look.useAlbedoRamp && !look.useEmissionRamp) {
-                ImGui::TextDisabled("発光色は Albedo Ramp が決めます。");
+                ImGui::TextDisabled(LOCT("The emission color is decided by Albedo Ramp."));
             }
         }
         changed |= property::DragFloat("Opacity", &look.opacity, 0.05f, 0.0f, 50.0f);
         if (current != FluidShading::Distortion) {
             changed |= property::SliderFloat("Detail", &look.detailStrength, 0.0f, 1.0f);
-            Tooltip("格子より細かい起伏の強さ。流れに乗って動くノイズで、煙の縁のちぎれや\n"
-                    "炎の細い舌を出します。0 で格子の解像度のまま。");
+            Tooltip(LOCT("Strength of detail finer than the grid. Noise moving with the flow gives torn smoke edges and\n"
+                         "thin tongues of flame. At 0 it stays at the grid resolution."));
             changed |= property::DragFloat("Detail Scale", &look.detailScale, 0.1f, 1.0f, 64.0f);
-            Tooltip("細部の細かさ (領域幅あたりの山の数)。コマを大きく焼くほど上げられます。");
+            Tooltip(LOCT("Fineness of the detail (number of peaks per region width). Can be raised the larger the frames are baked."));
         }
         if (current == FluidShading::Fire) {
             ImGui::BeginDisabled(look.useEmissionRamp);
             changed |= property::DragFloat("Fire Kelvin", &look.fireKelvin, 10.0f, 500.0f, 6000.0f, "%.0f K");
             ImGui::EndDisabled();
-            Tooltip("温度 1.0 を何ケルビンとみなすか。焚き火 1200〜1500K、爆発の芯 1800K 以上。\n"
-                    "Use Emission Ramp の間は色をグラデーションで決めるので使いません。");
+            Tooltip(LOCT("How many kelvin temperature 1.0 represents. Campfire 1200-1500K, explosion core 1800K or more.\n"
+                         "Not used while Use Emission Ramp decides the color with a gradient."));
             changed |= property::DragFloat("Fire Intensity", &look.fireIntensity, 0.01f, 0.0f, 10.0f);
         }
         if (emissive) {
             changed |= property::Checkbox("Use Emission Ramp", &look.useEmissionRamp);
-            Tooltip("温度 (0〜1) → 発光の色を 4 点のグラデーションで決めます (HDR 可)。\n"
-                    "外すと Fire は黒体放射、Glow は Glow Color で光ります。\n"
-                    "3D で焼くときも、Blackbody Emission を切っていればこの色を使います。");
+            Tooltip(LOCT("Temperature (0-1) -> emission color as a 4-point gradient (HDR allowed).\n"
+                         "When off, Fire uses blackbody radiation and Glow uses Glow Color.\n"
+                         "This color is also used in 3D bakes when Blackbody Emission is off."));
             if (look.useEmissionRamp) {
-                changed |= EditColorRamp(look.emissionRamp, "emission_ramp", "冷 → 熱", false);
+                changed |= EditColorRamp(look.emissionRamp, "emission_ramp", LOCT("Cool -> Hot"), false);
             }
         }
     } else {
         changed |= property::Checkbox("Use Albedo Ramp", &look.useAlbedoRamp);
-        Tooltip("発生源ごとの Color Key (0〜1) → 液の色を 4 点のグラデーション (リニア) で決めます。\n"
-                "粒子は撃ち出した発生源の色を一生持つので、水と血を 1 枚に焼き分けられます。\n"
-                "2D・3D どちらの焼きにも効きます。");
+        Tooltip(LOCT("Color Key (0-1) per source -> the liquid color as a 4-point gradient (linear).\n"
+                     "Particles keep the color of the source that fired them for life, so water and blood can be baked on one sheet.\n"
+                     "Applies to both 2D and 3D bakes."));
         if (look.useAlbedoRamp) {
             changed |= EditColorRamp(look.albedoRamp, "albedo_ramp", "Color Key 0 → 1", true);
         }
         ImGui::BeginDisabled(look.useAlbedoRamp);
         changed |= widgets::ColorEdit4("Liquid Color", look.liquidColor);
         ImGui::EndDisabled();
-        Tooltip("A は液の透け具合。ハイライトは A に関わらず出ます。");
+        Tooltip(LOCT("A is the liquid's transparency. Highlights appear regardless of A."));
         if (look.useAlbedoRamp) {
             // ランプは RGB だけを置き換え、透け具合は liquidColor の A が持ち続ける。灰色にした欄から A を触れなくならないよう別に出す。
-            ImGui::TextDisabled("液の色は Albedo Ramp が決めます。透け具合は下の Liquid Alpha で。");
+            ImGui::TextDisabled(LOCT("The liquid color is decided by Albedo Ramp. Transparency is set by Liquid Alpha below."));
             changed |= property::SliderFloat("Liquid Alpha", &look.liquidColor.w, 0.0f, 1.0f);
         }
         changed |= property::DragFloat("Radius Scale", &look.liquidRadiusScale, 0.01f, 0.5f, 6.0f);
-        Tooltip("描画時の粒子の広がり。上げるほど液面がつながって «一枚の水» になります。");
+        Tooltip(LOCT("Spread of particles when drawing. Higher joins the liquid surface into a single sheet of water."));
         changed |= property::SliderFloat("Threshold", &look.liquidThreshold, 0.05f, 2.0f);
         changed |= property::SliderFloat("Specular", &look.specular, 0.0f, 2.0f);
         changed |= widgets::DragVec3("Light Direction", look.lightDirection, 0.01f, -1.0f, 1.0f);
         if (ImGui::TreeNode("3D Surface")) {
-            ImGui::TextDisabled("3D (Volume) で焼くときの液面です。2D の絵には効きません。");
+            ImGui::TextDisabled(LOCT("The liquid surface when baking in 3D (Volume). Has no effect on 2D pictures."));
             changed |= property::DragFloat("Softness", &look.liquidSoftness, 0.002f, 0.005f, 0.5f, "%.3f");
-            Tooltip("液面の縁の柔らかさ。");
+            Tooltip(LOCT("Softness of the liquid surface edge."));
             changed |= property::DragFloat("Extinction", &look.liquidExtinction, 0.5f, 0.0f, 200.0f, "%.1f");
-            Tooltip("大きいほど不透明 (血)、小さいほど透けます (水)。");
+            Tooltip(LOCT("Larger is more opaque (blood), smaller lets more through (water)."));
             changed |= property::DragFloat("Gloss", &look.liquidGloss, 1.0f, 1.0f, 512.0f, "%.0f");
-            Tooltip("ハイライトの鋭さ。");
+            Tooltip(LOCT("Sharpness of the highlight."));
             changed |= property::SliderFloat("Fresnel F0", &look.liquidFresnel, 0.0f, 0.2f, "%.3f");
-            Tooltip("正面から見たときの反射率。水は 0.02 前後。");
+            Tooltip(LOCT("Reflectance when viewed head-on. About 0.02 for water."));
             ImGui::TreePop();
         }
     }
@@ -1190,10 +1191,10 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         output.frameSize = kSizes[sizeIndex];
         changed = true;
     }
-    Tooltip("1 コマの解像度。画面に大きく出る煙・爆発は 256 以上。遠景の小さな粒なら 128 で足ります。");
+    Tooltip(LOCT("Resolution of one frame. 256 or more for big on-screen smoke and explosions; 128 is enough for small distant particles."));
     changed |= property::SliderInt("Supersampling", &output.supersampling, 1, 4, "x%d");
-    Tooltip("1 コマを何倍で描いてから縮めるか。液面の縁のギザギザと、細かい煙のちらつきが消えます。\n"
-            "描く手間は倍率の 2 乗で増えます (x2 で 4 倍)。");
+    Tooltip(LOCT("How many times larger each frame is drawn before shrinking. Removes jagged liquid edges and flicker in fine smoke.\n"
+                 "The drawing cost grows with the square of the scale (x2 is 4 times)."));
     int grid[2] = { output.columns, output.rows };
     if (property::DragInt2("Columns / Rows", grid, 0.1f, 1, 32)) {
         output.columns = std::clamp(grid[0], 1, 32);
@@ -1206,35 +1207,35 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         output.warmup = std::clamp(bakeStart, 0.0f, 30.0f);
         changed = true;
     }
-    Tooltip("シミュレーション開始から焼き始めるまでの時間。開始を動かしても収録する長さは変えません。");
+    Tooltip(LOCT("Time from the simulation start to the start of baking. Moving the start does not change the recorded length."));
     float bakeEnd = output.warmup + output.duration;
     if (property::DragFloat("Bake End", &bakeEnd, 0.01f, output.warmup + 0.05f,
                          output.warmup + 30.0f, "%.2f s")) {
         output.duration = std::clamp(bakeEnd - output.warmup, 0.05f, 30.0f);
         changed = true;
     }
-    Tooltip("シミュレーション開始から焼き終えるまでの時間。終了を動かすと収録長と再生 FPS が変わります。");
+    Tooltip(LOCT("Time from the simulation start to the end of baking. Moving the end changes the recorded length and the playback FPS."));
     ImGui::TextDisabled("Capture %.2f - %.2f s  |  %.2f s", output.warmup,
                         output.warmup + output.duration, output.duration);
     changed |= property::SliderInt("Substeps", &output.substeps, 1, 8);
     changed |= property::Checkbox("Loop", &output.loop);
-    Tooltip("末尾を先頭へクロスフェードして、FPS 再生でつながるようにします。\n"
-            "一度きりの煙・爆発 (Lifetime 再生) では外したままにします。2D・3D どちらの焼きでも効きます。");
+    Tooltip(LOCT("Cross-fades the end into the start so FPS playback connects.\n"
+                 "Leave it off for one-shot smoke and explosions (Lifetime playback). Works for both 2D and 3D bakes."));
     if (output.loop) {
         float blendPercent = output.loopBlendFraction * 100.0f;
         if (property::SliderFloat("Loop Blend", &blendPercent, 0.0f, 50.0f, "%.0f%%")) {
             output.loopBlendFraction = blendPercent / 100.0f;
             changed = true;
         }
-        Tooltip("先頭へ混ぜるコマの割合。0% は混ぜずに周回します。2D と 3D の Bake に共通です。");
+        Tooltip(LOCT("Proportion of frames blended into the start. 0% loops without blending. Common to 2D and 3D Bake."));
     }
     changed |= property::Checkbox("Motion Vectors", &output.motionVectors);
-    Tooltip("ソルバーの実速度から Motion Vector を焼きます。少ないコマ数でも滑らかに流れます\n"
-            "(使うと GPU シミュレーションは CPU へ縮退します)。");
+    Tooltip(LOCT("Bakes Motion Vector from the solver's actual velocity. Flows smoothly even with few frames\n"
+                 "(using it degrades GPU simulation to CPU)."));
     if (IsGasKind(recipe.kind)) {
         changed |= property::Checkbox("Vector Field (PNG)", &output.vectorField);
-        Tooltip("同じ流れを 3D で解き直し、時間平均した速度場を焼きます。\n"
-                "FlowField の Baked に割り当てると、火の粉や塵を煙と同じ流れに乗せられます。");
+        Tooltip(LOCT("Re-solves the same flow in 3D and bakes the time-averaged velocity field.\n"
+                     "Assigning it to FlowField's Baked lets sparks and dust ride the same flow as the smoke."));
         if (output.vectorField) {
             changed |= property::SliderInt("Field Resolution", &output.vectorFieldResolution, 8, 64);
             changed |= widgets::DragVec3("Field Extents [m]", output.vectorFieldExtents, 0.05f, 0.1f, 500.0f);
@@ -1247,7 +1248,7 @@ bool EditOutput(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
     ImGui::TextDisabled("%d frames  |  atlas %d x %d px  |  %.1f fps", frames, atlasWidth, atlasHeight,
                         static_cast<float>(frames) / (std::max)(output.duration, 0.05f));
     if (atlasWidth > 4096 || atlasHeight > 4096) {
-        ImGui::TextColored(kErrorColor, "4096px を超えるアトラスは GPU メモリを大きく使います。");
+        ImGui::TextColored(kErrorColor, LOCT("Atlases over 4096px use a lot of GPU memory."));
     }
     ImGui::PopID();
     return changed;
@@ -1265,10 +1266,10 @@ bool EditBake(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
         bake.mode = static_cast<fluid::FluidBakeMode>(mode);
         changed = true;
     }
-    Tooltip("2D: 平面で解いて焼きます (速い)。\n"
-            "3D: 立体で解き直してレイマーチで焼きます。視点・光の向き・6 方向ライトマップを選べます。\n"
-            "    ループ (Output > Loop) も Distortion (歪み) も焼けます。全プリセットが 3D で焼けます。\n"
-            "AI の fluid.bake もこの設定で焼きます。");
+    Tooltip(LOCT("2D: solve on a plane and bake (fast).\n"
+                 "3D: re-solve in volume and bake by raymarching. You can choose the viewpoint, light direction and 6-way lightmaps.\n"
+                 "    Loop (Output > Loop) and Distortion can also be baked. All presets can be baked in 3D.\n"
+                 "AI's fluid.bake also bakes with this setting."));
     if (bake.mode == fluid::FluidBakeMode::Volume3D) {
         static constexpr int kResolutions[] = { 32, 48, 64, 96, 128, 160 };
         static constexpr const char* kResolutionLabels[] = { "32", "48", "64", "96", "128", "160" };
@@ -1281,41 +1282,41 @@ bool EditBake(FluidWidgetContext&  , fluid::FluidRecipe& recipe)
             bake.volumeResolution = kResolutions[resolutionIndex];
             changed = true;
         }
-        Tooltip("立体の格子の 1 辺。GPU は 160、CPU は 96 まで解けます。");
+        Tooltip(LOCT("One side of the volume grid. GPU solves up to 160, CPU up to 96."));
         changed |= widgets::RangeField("Ray Steps", bake.raySteps, 32, 512, "%d",
-                                       "視線 1 本あたりの標本数です。\n"
-                                       "Volume Resolution の 2 倍が目安 (1 ボクセルに 2 標本)。\n"
-                                       "ここを据え置いたまま格子だけ上げても、細部は絵に出ません。");
+                                       LOCT("Number of samples per view ray.\n"
+                                            "About 2 times Volume Resolution is a guide (2 samples per voxel).\n"
+                                            "Raising only the grid while keeping this does not bring out finer detail."));
         changed |= widgets::RangeField("Shadow Steps", bake.shadowSteps, 4, 64, "%d",
-                                       "影を測る行進の標本数です。増やすと影の縞が減ります。\n"
-                                       "焼き時間は Ray Steps との積で増えます。");
+                                       LOCT("Number of samples marching to measure shadows. Increasing it reduces shadow banding.\n"
+                                            "Baking time grows with the product with Ray Steps."));
         static constexpr const char* kSolvers[] = { "Auto (GPU → CPU)", "GPU (Compute)", "CPU" };
         int solver = static_cast<int>(bake.solver);
         if (property::Combo("Solver", &solver, kSolvers, IM_ARRAYSIZE(kSolvers))) {
             bake.solver = static_cast<fluid::FluidBakeSolver>(solver);
             changed = true;
         }
-        Tooltip("Auto: GPU で解き、使えなければ CPU へ落とします (理由は焼きの結果に出ます)。\n"
-                "GPU: GPU で解けなければ焼きません。同じ .fluid から必ず同じ絵が欲しいときはこちら。\n"
-                "CPU: 同じレシピを CPU で解きます。GPU と見比べるときの基準です。");
+        Tooltip(LOCT("Auto: solve on GPU, fall back to CPU if unavailable (the reason appears in the bake result).\n"
+                     "GPU: does not bake if the GPU cannot solve. Use this when you always want the same picture from the same .fluid.\n"
+                     "CPU: solve the same recipe on CPU. The reference when comparing against GPU."));
         if (IsLiquidKind(recipe.kind) && bake.solver == fluid::FluidBakeSolver::Gpu)
-            ImGui::TextColored(kWarnColor, "液体の GPU ソルバーは新しく、CPU ほど実績がありません。\n"
-                                           "粒子が多いほど CPU より速く焼けます。崩れ方が怪しければ CPU で焼き比べてください。");
+            ImGui::TextColored(kWarnColor, LOCT("The GPU liquid solver is new and has less track record than CPU.\n"
+                                                "The more particles, the faster it bakes than CPU. If the collapse looks suspicious, bake with CPU to compare."));
         if (bake.solver == fluid::FluidBakeSolver::Cpu && bake.volumeResolution > kMaxCpuVolumeResolution)
-            ImGui::TextColored(kWarnColor, "CPU ソルバーは %d までです。\n"
-                                           "焼きもプレビューも黙って %d に落ちます (GPU なら 160 まで解けます)。",
+            ImGui::TextColored(kWarnColor, LOCT("The CPU solver goes up to %d.\n"
+                                                "Baking and preview silently fall back to %d (GPU solves up to 160)."),
                                kMaxCpuVolumeResolution, kMaxCpuVolumeResolution);
         changed |= property::Checkbox("Six-way Lightmaps", &bake.sixWayLightmaps);
-        Tooltip("6 方向ライトマップ (_6wayP / _6wayN) も焼きます。\n"
-                "ランタイムで光の向きを変えても陰影が回り込みます (焼く時間は延びます)。");
+        Tooltip(LOCT("Also bakes 6-way lightmaps (_6wayP / _6wayN).\n"
+                     "Shading wraps around even if the light direction changes at runtime (baking takes longer)."));
         if (ImGui::TreeNode("Quality")) {
             changed |= widgets::RangeField("Scattering Octaves", bake.scatteringOctaves, 1, 6, "%d",
-                                           "多重散乱の段数です (1 = 単散乱)。増やすほど煙の内側が明るく柔らかくなります。");
+                                           LOCT("Number of multiple-scattering steps (1 = single scattering). More steps make the inside of the smoke brighter and softer."));
             changed |= widgets::RangeField("Sky Occlusion", bake.skyOcclusion, 0.0f, 1.0f, "%.2f",
-                                           "環境光を上に積もった煙が遮る割合です。");
+                                           LOCT("How much of the ambient light is blocked by smoke piled above."));
             changed |= property::DragFloat("Density Scale", &bake.densityScale, 0.01f, 0.01f, 20.0f);
             changed |= property::DragFloat("Exposure", &bake.exposure, 0.01f, 0.01f, 8.0f);
-            Tooltip("HDR の色を 8bit へ落とすときの倍率。マテリアルの HDR Emissive に 1/Exposure が入ります。");
+            Tooltip(LOCT("Multiplier when HDR color is reduced to 8 bit. 1/Exposure goes into the material's HDR Emissive."));
             changed |= property::Checkbox("Blackbody Emission", &bake.blackbodyEmission);
             if (bake.blackbodyEmission)
                 changed |= ImGui::DragFloatRange2("Kelvin", &bake.blackbodyMinKelvin, &bake.blackbodyMaxKelvin,

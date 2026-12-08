@@ -18,6 +18,7 @@
 #include <Editor/Diagnostics/Performance/MemoryLeakDiff.hpp>
 #include <Editor/Script/Authoring/SourceOpen.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <Core/Memory/MemorySystem.hpp>
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
@@ -667,7 +668,7 @@ void DrawPerformanceRendering(EditorContext& ctx)
     ImGui::Spacing();
     if (ImGui::CollapsingHeader("Render graph plan")) {
         if (snap.planDescription.empty()) {
-            ImGui::TextDisabled("(まだ Plan が走っていません)");
+            ImGui::TextDisabled(LOCT("(No Plan has run yet)"));
         } else {
             if (ImGui::Button("Copy##renderPlan")) {
                 ImGui::SetClipboardText(snap.planDescription.c_str());
@@ -686,10 +687,10 @@ void DrawPerformanceRendering(EditorContext& ctx)
             ImGui::TextDisabled("(?)");
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip(
-                    "パス構成が変わったフレームだけ更新されます (計測値は含みません)。\n"
-                    "Save は <Project>/Artifacts/RenderGraph/plan-<日時>.txt へ追加保存します。\n"
-                    "改修の前後で 1 回ずつ撮って差分を見ると、実行順やエイリアスの\n"
-                    "変化だけを取り出せます。");
+                    LOCT("Updates only on frames where the pass structure changed (measurements are not included).\n"
+                         "Save appends to <Project>/Artifacts/RenderGraph/plan-<datetime>.txt.\n"
+                         "Taking one before and after a change and comparing the diff\n"
+                         "extracts only the changes in execution order and aliasing."));
             }
 
             // 読み取り専用の入力欄: 差分箇所だけ範囲選択してコピーしたいため。TextUnformatted は全文コピーしかできない。

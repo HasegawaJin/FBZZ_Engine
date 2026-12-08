@@ -9,6 +9,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <imgui.h>
 
@@ -254,7 +255,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
     if (request.state == ManagedBuildState::FAILED) {
         flags |= ImGuiTreeNodeFlags_DefaultOpen;
     }
-    const bool open = ImGui::TreeNodeEx("C# ビルド", flags);
+    const bool open = ImGui::TreeNodeEx(LOC("C# Build"), flags);
     ImGui::SameLine();
     const ImVec4 color = request.state == ManagedBuildState::FAILED
                        ? EditorTheme::Color(ThemeColor::Danger)
@@ -265,7 +266,7 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
         return;
     }
 
-    ImGui::TextDisabled("待機 %.0f ms  ソース %.0f ms  コンパイル %.0f ms  検証 %.0f ms  適用 %.0f ms",
+    ImGui::TextDisabled(LOCT("Wait %.0f ms  Sources %.0f ms  Compile %.0f ms  Validate %.0f ms  Apply %.0f ms"),
                         queueMilliseconds, sourceMilliseconds,
                         compileMilliseconds, validationMilliseconds,
                         applyMilliseconds);
@@ -279,17 +280,17 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
     }
     if (m_managedDiagnosticSelection >= request.diagnostics.size())
         m_managedDiagnosticSelection = request.diagnostics.empty() ? 0 : request.diagnostics.size() - 1;
-    ImGui::TextDisabled("診断 %zu 件  Editor保持出力 %llu / %llu bytes%s",
+    ImGui::TextDisabled(LOCT("Diagnostics %zu  Editor retained output %llu / %llu bytes%s"),
         request.diagnostics.size(), static_cast<unsigned long long>(request.logRetainedBytes),
         static_cast<unsigned long long>(request.logOriginalBytes),
-        request.logRetainedBytes < request.logOriginalBytes ? " (末尾を保持)" : "");
-    if (ImGui::SmallButton("保持したEditor出力をコピー")) {
+        request.logRetainedBytes < request.logOriginalBytes ? LOCT(" (tail kept)") : "");
+    if (ImGui::SmallButton(LOC("Copy retained Editor output"))) {
         ImGui::SetClipboardText(request.log.c_str());
     }
     if (!request.logFilePath.empty()) {
-        ImGui::TextWrapped("完全な AgentBuild ログ: %s", request.logFilePath.c_str());
+        ImGui::TextWrapped(LOCT("Full AgentBuild log: %s"), request.logFilePath.c_str());
         ImGui::SameLine();
-        if (ImGui::SmallButton("ログパスをコピー")) {
+        if (ImGui::SmallButton(LOC("Copy log path"))) {
             ImGui::SetClipboardText(request.logFilePath.c_str());
         }
     }
@@ -298,13 +299,13 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
         (request.diagnostics.size() + diagnosticPageSize - 1) / diagnosticPageSize);
     m_managedDiagnosticPage = std::min(m_managedDiagnosticPage, pageCount - 1);
     ImGui::BeginDisabled(m_managedDiagnosticPage == 0);
-    if (ImGui::SmallButton("前の診断")) {
+    if (ImGui::SmallButton(LOC("Previous diagnostic"))) {
         --m_managedDiagnosticPage;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(m_managedDiagnosticPage + 1 >= pageCount);
-    if (ImGui::SmallButton("次の診断")) {
+    if (ImGui::SmallButton(LOC("Next diagnostic"))) {
         ++m_managedDiagnosticPage;
     }
     ImGui::EndDisabled();
@@ -364,11 +365,11 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
     if (!request.diagnostics.empty()) {
         const ManagedBuildDiagnostic& diagnostic = request.diagnostics[m_managedDiagnosticSelection];
         ImGui::TextColored(EditorTheme::Color(diagnostic.warning ? ThemeColor::Warning : ThemeColor::Danger),
-            "%s %s", diagnostic.warning ? "警告" : "エラー", diagnostic.code.c_str());
+            "%s %s", diagnostic.warning ? LOCT("Warning") : LOCT("Error"), diagnostic.code.c_str());
         ImGui::TextWrapped("%s", diagnostic.file.c_str());
         ImGui::Text("%d:%d", diagnostic.line, diagnostic.column);
         ImGui::TextWrapped("%s", diagnostic.message.c_str());
-        if (ImGui::SmallButton("選択した診断をコピー")) {
+        if (ImGui::SmallButton(LOC("Copy selected diagnostic"))) {
             const std::string copied = diagnostic.file + ":" + std::to_string(diagnostic.line) + ":" +
                 std::to_string(diagnostic.column) + " " + diagnostic.code + " " + diagnostic.message;
             ImGui::SetClipboardText(copied.c_str());

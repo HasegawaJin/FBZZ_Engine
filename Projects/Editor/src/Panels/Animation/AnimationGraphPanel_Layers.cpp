@@ -31,6 +31,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -255,14 +256,14 @@ void AnimationGraphPanel::DrawLayerSelector(
             moveLayer(-1);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("1 つ前へ。前のレイヤーほど先に適用され、後ろに上書きされる");
+            ImGui::SetTooltip(LOCT("Move one step earlier. Earlier layers are applied first and overwritten by later ones"));
         }
         ImGui::SameLine();
         if (ImGui::SmallButton("v##graph_layer_down")) {
             moveLayer(1);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("1 つ後ろへ。後ろのレイヤーほど強い (同じ骨なら勝つ)");
+            ImGui::SetTooltip(LOCT("Move one step later. Later layers are stronger (they win on the same bone)"));
         }
     }
     if (!m_editingLayer.empty()) {
@@ -362,7 +363,7 @@ void AnimationGraphPanel::DrawLayerSelector(
             MarkDirty(ctx);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("このレイヤーが効くボーンを決める .mask アセット");
+            ImGui::SetTooltip(LOCT("A .mask asset that decides which bones this layer affects"));
         }
     }
 
@@ -371,7 +372,7 @@ void AnimationGraphPanel::DrawLayerSelector(
         m_showComposition = !m_showComposition;
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("全レイヤーを重ねた後、ボーンごとに誰が何 %% 持っているかを出す");
+        ImGui::SetTooltip(LOCT("Shows, per bone, who owns what %% after stacking all layers"));
     }
 
     DrawLayerComposition(ctx, animator);
@@ -408,15 +409,14 @@ void AnimationGraphPanel::DrawLayerComposition(
     const asset::Skeleton* skeleton = ResolveCompositionSkeleton(ctx, animator);
     if (!skeleton || skeleton->nodes.empty()) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-            "スケルトンを解決できません。SkinnedMeshRenderer を持つ GameObject を選ぶか、"
-            ".mask の Skeleton Source を設定してください。");
+            LOCT("Cannot resolve the skeleton. Select a GameObject with a SkinnedMeshRenderer, or set the Skeleton Source of the .mask."));
         return;
     }
 
     // マスクの読み込みはここで行われる (編集中は AnimatorSystem が読まないため)。
     const std::vector<maskaudit::LayerInfo> layers = maskaudit::CollectLayers(animator);
     if (layers.empty()) {
-        ImGui::TextDisabled("レイヤーがありません。Base Layer が全身を 100%% 動かします。");
+        ImGui::TextDisabled(LOCT("There are no layers. The Base Layer drives the whole body at 100%%."));
         return;
     }
 
@@ -431,7 +431,7 @@ void AnimationGraphPanel::DrawLayerComposition(
 
     if (issues.empty()) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Success),
-                           "レイヤー合成の問題は見つかりませんでした。");
+                           LOCT("No layer composition problems found."));
     } else {
         char header[96];
         std::snprintf(header, sizeof(header), "Issues  %d warning / %d info###mask_issues",
@@ -464,7 +464,8 @@ void AnimationGraphPanel::DrawLayerComposition(
                 RequestAnimationMaskPreview(ctx, maskPath);
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("Animation Mask Preview でこのレイヤーのマスクを見る\n%s",
+                ImGui::SetTooltip(LOCT("View this layer's mask in Animation Mask Preview\n"
+                                       "%s"),
                                   maskPath.c_str());
         }
         ImGui::SameLine(0.0f, 12.0f);
@@ -487,9 +488,9 @@ void AnimationGraphPanel::DrawLayerComposition(
     ImGui::InputTextWithHint("##composition_filter", "Filter bones",
                              m_compositionFilter, sizeof(m_compositionFilter));
     ImGui::SameLine();
-    ImGui::Checkbox("Base が残る骨だけ", &m_compositionIssuesOnly);
+    ImGui::Checkbox(LOC("Only bones Base keeps"), &m_compositionIssuesOnly);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-        ImGui::SetTooltip("どのレイヤーにも 100%% 所有されていないボーンだけを出す");
+        ImGui::SetTooltip(LOCT("Shows only bones that no layer owns 100%%"));
     }
 
     const std::string filter = util::StringUtils::ToLower(m_compositionFilter);

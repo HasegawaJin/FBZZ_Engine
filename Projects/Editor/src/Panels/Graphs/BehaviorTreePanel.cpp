@@ -11,6 +11,7 @@
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/AI/BehaviorTreeRuntime.hpp>
 #include <Engine/Scene/Components/AI/BehaviorTreeComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -159,7 +160,7 @@ bool BehaviorTreePanel::LoadTree(const std::string& path)
     // Parse 側を使う。壊れた木でもエディタで開いて直せなければ、
     // 直す手段が TOML の手書きしか無くなる (Validate 済みしか開けない設計にしない)。
     if (!fbzz::ai::ParseBehaviorTreeAsset(path, loaded, &error)) {
-        m_error = error.empty() ? "Behavior Tree を読み込めませんでした: " + path : error;
+        m_error = error.empty() ? LOCT("Failed to load the Behavior Tree: ") + path : error;
         return false;
     }
     fbzz::ai::EnsureReservedBlackboardKeys(loaded);
@@ -205,7 +206,7 @@ bool BehaviorTreePanel::SaveTree()
     }
     m_dirty = false;
     m_error.clear();
-    m_status = "保存しました: " + m_path;
+    m_status = LOCT("Saved: ") + m_path;
     AssetDirtyRegistry::MarkClean(m_path);
     return true;
 }
@@ -310,7 +311,7 @@ void BehaviorTreePanel::DuplicateSubtree(int nodeId)
         return;
     }
     if (source->parentId == 0) {
-        m_graphCanvas.ReportError("ルートは複製できません (木にルートは 1 つだけです)", { nodeId });
+        m_graphCanvas.ReportError(LOCT("The root cannot be duplicated (a tree has only one root)"), { nodeId });
         return;
     }
     PushUndo();
@@ -447,15 +448,15 @@ GraphView BehaviorTreePanel::BuildView(EditorContext& ctx,
             case fbzz::ai::BTNodeType::BlackboardCondition:
             case fbzz::ai::BTNodeType::BlackboardCompare:
             case fbzz::ai::BTNodeType::SetBlackboard:
-                return node.keyName.empty() ? std::string("(key 未設定)") : node.keyName;
+                return node.keyName.empty() ? std::string(LOCT("(key not set)")) : node.keyName;
             case fbzz::ai::BTNodeType::MoveTo:
-                return node.moveTargetKey.empty() ? std::string("(target 未設定)")
+                return node.moveTargetKey.empty() ? std::string(LOCT("(target not set)"))
                                                   : node.moveTargetKey;
             case fbzz::ai::BTNodeType::PlayAnimation:
-                return node.animatorTrigger.empty() ? std::string("(trigger 未設定)")
+                return node.animatorTrigger.empty() ? std::string(LOCT("(trigger not set)"))
                                                     : node.animatorTrigger;
             case fbzz::ai::BTNodeType::RunScript:
-                return node.scriptMethod.empty() ? std::string("(method 未設定)")
+                return node.scriptMethod.empty() ? std::string(LOCT("(method not set)"))
                                                  : node.scriptMethod;
             default:
                 return {};
@@ -638,40 +639,40 @@ void BehaviorTreePanel::DrawNodePalette(float gridX, float gridY, int parentId)
         const char* hint;
     };
     static constexpr Entry kComposites[] = {
-        { fbzz::ai::BTNodeType::Sequence, "全子が Success で Success (AND)" },
-        { fbzz::ai::BTNodeType::Selector, "1 つでも Success で Success (OR)" },
-        { fbzz::ai::BTNodeType::Parallel, "全子を同時実行" },
-        { fbzz::ai::BTNodeType::RandomSelector, "重み付きランダムで 1 つ選ぶ" },
+        { fbzz::ai::BTNodeType::Sequence, "All children Success -> Success (AND)" },
+        { fbzz::ai::BTNodeType::Selector, "Any one Success -> Success (OR)" },
+        { fbzz::ai::BTNodeType::Parallel, "Run all children simultaneously" },
+        { fbzz::ai::BTNodeType::RandomSelector, "Pick one by weighted random" },
     };
     static constexpr Entry kDecorators[] = {
-        { fbzz::ai::BTNodeType::Inverter, "Success <-> Failure を反転" },
-        { fbzz::ai::BTNodeType::Succeeder, "結果に関わらず Success" },
-        { fbzz::ai::BTNodeType::Repeat, "N 回繰り返す (0 = 無限)" },
-        { fbzz::ai::BTNodeType::Cooldown, "N 秒経つまで Failure" },
-        { fbzz::ai::BTNodeType::BlackboardCondition, "Blackboard 条件を満たす間だけ子を実行" },
-        { fbzz::ai::BTNodeType::TimeLimit, "N 秒を超えたら Failure" },
+        { fbzz::ai::BTNodeType::Inverter, "Invert Success <-> Failure" },
+        { fbzz::ai::BTNodeType::Succeeder, "Success regardless of the result" },
+        { fbzz::ai::BTNodeType::Repeat, "Repeat N times (0 = forever)" },
+        { fbzz::ai::BTNodeType::Cooldown, "Failure until N seconds pass" },
+        { fbzz::ai::BTNodeType::BlackboardCondition, "Run the child only while the Blackboard condition holds" },
+        { fbzz::ai::BTNodeType::TimeLimit, "Failure once N seconds are exceeded" },
     };
     static constexpr Entry kActions[] = {
-        { fbzz::ai::BTNodeType::MoveTo, "目標地点/エンティティへ移動" },
-        { fbzz::ai::BTNodeType::Patrol, "ウェイポイントを巡回" },
-        { fbzz::ai::BTNodeType::Wait, "N 秒待つ" },
-        { fbzz::ai::BTNodeType::LookAt, "対象へ向く" },
-        { fbzz::ai::BTNodeType::PlayAnimation, "Animator トリガーを送る" },
-        { fbzz::ai::BTNodeType::PlayAudio, "効果音を鳴らす" },
-        { fbzz::ai::BTNodeType::SetBlackboard, "Blackboard へ書く" },
-        { fbzz::ai::BTNodeType::RunScript, "スクリプトのメソッドを呼ぶ" },
+        { fbzz::ai::BTNodeType::MoveTo, "Move to a target position/entity" },
+        { fbzz::ai::BTNodeType::Patrol, "Patrol waypoints" },
+        { fbzz::ai::BTNodeType::Wait, "Wait N seconds" },
+        { fbzz::ai::BTNodeType::LookAt, "Face the target" },
+        { fbzz::ai::BTNodeType::PlayAnimation, "Send an Animator trigger" },
+        { fbzz::ai::BTNodeType::PlayAudio, "Play a sound effect" },
+        { fbzz::ai::BTNodeType::SetBlackboard, "Write to the Blackboard" },
+        { fbzz::ai::BTNodeType::RunScript, "Call a script method" },
     };
     static constexpr Entry kConditions[] = {
-        { fbzz::ai::BTNodeType::HasTarget, "ターゲットを持っているか" },
-        { fbzz::ai::BTNodeType::IsTargetInRange, "ターゲットが範囲内か" },
-        { fbzz::ai::BTNodeType::IsHealthBelow, "HP が閾値未満か" },
-        { fbzz::ai::BTNodeType::BlackboardCompare, "Blackboard の値を比較" },
-        { fbzz::ai::BTNodeType::HasLineOfSight, "視線が通っているか" },
+        { fbzz::ai::BTNodeType::HasTarget, "Has a target?" },
+        { fbzz::ai::BTNodeType::IsTargetInRange, "Is the target in range?" },
+        { fbzz::ai::BTNodeType::IsHealthBelow, "Is HP below the threshold?" },
+        { fbzz::ai::BTNodeType::BlackboardCompare, "Compare a Blackboard value" },
+        { fbzz::ai::BTNodeType::HasLineOfSight, "Is there a line of sight?" },
     };
     static constexpr Entry kStubs[] = {
-        { fbzz::ai::BTNodeType::AlwaysSucceed, "常に Success (未実装の枝の栓)" },
-        { fbzz::ai::BTNodeType::AlwaysFail, "常に Failure" },
-        { fbzz::ai::BTNodeType::AlwaysRunning, "常に Running" },
+        { fbzz::ai::BTNodeType::AlwaysSucceed, "Always Success (plug for an unimplemented branch)" },
+        { fbzz::ai::BTNodeType::AlwaysFail, "Always Failure" },
+        { fbzz::ai::BTNodeType::AlwaysRunning, "Always Running" },
     };
 
     const auto drawGroup = [&](const char* label, const Entry* entries, std::size_t count) {
@@ -683,7 +684,7 @@ void BehaviorTreePanel::DrawNodePalette(float gridX, float gridY, int parentId)
                 AddNode(entries[index].type, gridX, gridY, parentId);
             }
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", entries[index].hint);
+                ImGui::SetTooltip("%s", LOCT(entries[index].hint));
             }
         }
         ImGui::EndMenu();
@@ -701,7 +702,7 @@ void BehaviorTreePanel::DrawValidationBanner()
     if (!m_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.12f, 0.12f, 1.0f));
         ImGui::BeginChild("##BTError", ImVec2(0.0f, 26.0f), false);
-        ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.62f, 1.0f), "保存できません: %s", m_error.c_str());
+        ImGui::TextColored(ImVec4(1.0f, 0.68f, 0.62f, 1.0f), LOCT("Cannot save: %s"), m_error.c_str());
         ImGui::EndChild();
         ImGui::PopStyleColor();
     }
@@ -754,7 +755,7 @@ void BehaviorTreePanel::DrawToolbar(EditorContext& ctx)
                         static_cast<int>(m_redoStack.size()));
     if (!inEditor) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.5f, 0.85f, 1.0f, 1.0f), "Play 中 (閲覧のみ)");
+        ImGui::TextColored(ImVec4(0.5f, 0.85f, 1.0f, 1.0f), LOCT("Playing (view only)"));
     }
     if (!m_status.empty()) {
         ImGui::TextDisabled("%s", m_status.c_str());
@@ -816,7 +817,7 @@ void BehaviorTreePanel::DrawInspector()
     fbzz::ai::BTNodeDef* node = m_asset.FindNode(m_selectedNode);
     ImGui::BeginChild("##BTInspector", ImVec2(280.0f, 0.0f), true);
     if (node == nullptr) {
-        ImGui::TextDisabled("ノードを選択してください");
+        ImGui::TextDisabled(LOCT("Select a node"));
         ImGui::EndChild();
         return;
     }
@@ -831,8 +832,8 @@ void BehaviorTreePanel::DrawInspector()
         m_dirty = true;
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("同じ親の中での左→右の順序。小さいほど先に評価されます。\n"
-                          "Selector ではこれが「やりたいことの優先順位」そのものです。");
+        ImGui::SetTooltip(LOCT("Left-to-right order among siblings. Smaller values are evaluated first.\n"
+                               "For a Selector this is exactly the \"priority of what to do\"."));
 
     // abortMode は純粋条件にしか付けられない。理由まで出さないと、
     // なぜグレーアウトしているのか判らない。
@@ -846,10 +847,10 @@ void BehaviorTreePanel::DrawInspector()
             m_dirty = true;
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Lower Priority: 自分より低優先の枝が Running 中でも割り込む。\n"
-                              "これが無いと「巡回中に敵を見つけても着くまで反応しない」AI になります。");
+            ImGui::SetTooltip(LOCT("Lower Priority: interrupts even while a lower-priority branch is Running.\n"
+                                   "Without it you get an AI that \"does not react to an enemy spotted while patrolling until it arrives\"."));
     } else {
-        ImGui::TextDisabled("Abort: 純粋条件ノードにのみ設定できます");
+        ImGui::TextDisabled(LOCT("Abort can only be set on pure condition nodes"));
     }
 
     switch (node->type) {
@@ -863,7 +864,7 @@ void BehaviorTreePanel::DrawInspector()
             m_dirty = true;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("同時にスポーンした敵の待機が完全に同期すると機械的に見えます。");
+            ImGui::SetTooltip(LOCT("If the idle times of enemies spawned together are perfectly synchronized, they look mechanical."));
         }
         break;
     case fbzz::ai::BTNodeType::Repeat:
@@ -939,7 +940,7 @@ void BehaviorTreePanel::DrawInspector()
             m_dirty = true;
         }
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("「N 秒以内に書かれた値か」も条件に加えます。0 = 時間条件なし。");
+            ImGui::SetTooltip(LOCT("Also adds the condition \"was the value written within N seconds\". 0 = no time condition."));
         }
         break;
     }
@@ -1024,8 +1025,8 @@ void BehaviorTreePanel::OnRenderContent(EditorContext& ctx)
     ctx.behaviorTreeEditorPath = m_path;
 
     if (m_path.empty()) {
-        ImGui::TextDisabled("Asset Browser で .behaviortree を開いてください。");
-        ImGui::TextDisabled("Create > Behavior Tree で新規作成できます。");
+        ImGui::TextDisabled(LOCT("Open a .behaviortree in the Asset Browser."));
+        ImGui::TextDisabled(LOCT("Create one with Create > Behavior Tree."));
         return;
     }
 

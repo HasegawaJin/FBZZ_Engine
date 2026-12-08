@@ -7,6 +7,7 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Texture/TexDescSerializer.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -1133,9 +1134,9 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
     ImGui::SameLine();
     const bool openRenamePopup = ImGui::Button("Rename");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("全 Sprite を «接頭辞 + 連番» で付け直します。\n"
-                          "名前は参照キーを兼ねるので、人と AI が呼べる名前にしておくと\n"
-                          "\"Atlas.png::sprite::Key_W\" と書けるようになります");
+        ImGui::SetTooltip(LOCT("Renames all Sprites as \"prefix + serial number\".\n"
+                               "The name doubles as a reference key, so using names that humans and AI can call\n"
+                               "lets you write \"Atlas.png::sprite::Key_W\""));
     ImGui::SameLine();
     const bool hasSelection = m_selected >= 0
         && m_selected < static_cast<int>(m_working.settings.sprites.size());
@@ -1216,7 +1217,7 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
                             m_renamePrefix, m_renameStartIndex,
                             m_renamePrefix, m_renameStartIndex + 1);
         // ID は変えないので、既存の参照は名前を付け直しても切れない。
-        ImGui::TextDisabled("ID は変わりません (既存の参照はそのまま)");
+        ImGui::TextDisabled(LOCT("IDs do not change (existing references stay as they are)"));
         ImGui::Separator();
         if (ImGui::Button("Rename", { 100.0f, 0.0f })) {
             RenameAll(m_renamePrefix, m_renameStartIndex);
@@ -1256,11 +1257,12 @@ void SpriteEditorPanel::OnRenderContent(EditorContext& ctx)
         if (m_sliceExistingMode == SliceExistingMode::DeleteExisting) {
             if (m_referrerCount > 0) {
                 ImGui::TextColored({ 1.0f, 0.45f, 0.3f, 1.0f },
-                    "既存の Sprite ID を作り直します:\n参照 %d 件 (%d ファイル) が切れます",
+                    LOCT("Recreates the existing Sprite IDs:\n"
+                         "%d reference(s) (%d file(s)) will break"),
                     m_referrerCount, m_referrerFileCount);
-                ImGui::TextDisabled("矩形を引き継ぐなら Smart を選んでください");
+                ImGui::TextDisabled(LOCT("Choose Smart to carry over the rectangles"));
             } else if (m_referrerCount == 0) {
-                ImGui::TextDisabled("この Sprite を参照しているファイルはありません");
+                ImGui::TextDisabled(LOCT("No file references this Sprite"));
             }
         }
 

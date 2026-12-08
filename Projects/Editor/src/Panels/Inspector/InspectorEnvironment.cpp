@@ -13,6 +13,7 @@
 #include <Engine/Scene/Components/Environment/VolumetricCloudComponent.hpp>
 #include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <algorithm>
 #include <cstring>
 
@@ -49,10 +50,10 @@ void DrawDecalFlipbookSummary(const scene::DecalComponent& dc)
 {
     if (dc.frameRate <= 0.0f && dc.lifetime < 0.0f) {
         ImGui::TextColored({ 1.0f, 0.75f, 0.35f, 1.0f },
-            "Permanent + Frame Rate 0 では 1 コマ目のまま止まります");
+            LOCT("Stops on the first frame with Permanent + Frame Rate 0"));
     }
     const int rows = (dc.frameCount + dc.framesPerRow - 1) / dc.framesPerRow;
-    ImGui::TextDisabled("アトラス %d x %d コマ", dc.framesPerRow, rows);
+    ImGui::TextDisabled(LOCT("Atlas %d x %d frames"), dc.framesPerRow, rows);
 }
 
 /// @brief 受けるレイヤーのマスクを、ビット 0〜7 のチェックボックスと 16 進入力で描く。
@@ -166,7 +167,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                 property::AssetPathField("Raw HDR##iblRaw", elc.rawEnvironmentPath, ".dds", ctx.projectRoot);
                 property::DragFloat("Environment Rotation", &elc.rotationY, 0.5f, -360.0f, 360.0f, "%.1f deg");
             } else {
-                ImGui::TextDisabled("SkyRenderer の空を実行時に IBL へ焼き込みます。");
+                ImGui::TextDisabled(LOCT("Bakes the SkyRenderer sky into IBL at runtime."));
             }
 
             // 強度の節 (Overall Intensity から Max Mip Level まで) は Reflect() の宣言から描く。
@@ -178,7 +179,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             if (elc.source == scene::IblSource::StaticDDS &&
                 (elc.irradiancePath.empty() || elc.prefilterPath.empty()))
                 ImGui::TextColored({1.0f, 0.7f, 0.2f, 1.0f},
-                    "(!) パスが設定されていないと IBL は無効になります");
+                    LOCT("(!) IBL is disabled if no path is set"));
         });
 
     // ReflectionProbeComponent
@@ -197,7 +198,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             DrawReflectedFields(rpc, ctx, hooks);
 
             ImGui::Spacing();
-            ImGui::TextDisabled("(i) 局所反射ブレンドは将来の実装で有効になります");
+            ImGui::TextDisabled(LOCT("(i) Local reflection blending will be enabled in a future implementation"));
         });
 
     // LightProbeVolumeComponent
@@ -226,36 +227,36 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             property::DragFloat("Intensity", &lpv.intensity, 0.01f, 0.0f, 8.0f);
             property::DragFloat("Normal Bias (m)", &lpv.normalBias, 0.01f, 0.0f, 2.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("引く点を法線方向へずらす距離。壁の中に埋まったプローブの\n"
-                                  "暗さが壁の表面へ滲むのを弱めます。間隔の 1/4 前後が目安。");
+                ImGui::SetTooltip(LOCT("Distance to shift the sampling point along the normal. Reduces the darkness of a probe\n"
+                                       "embedded in a wall from bleeding onto the wall surface. About 1/4 of the spacing is a good guide."));
             property::DragFloat("Edge Fade (m)", &lpv.edgeFade, 0.05f, 0.0f, 50.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("箱の縁でこの幅だけ使って外側 (外のボリューム / IBL の環境光) へ戻します。\n"
-                                  "0 で境目が段になります。");
+                ImGui::SetTooltip(LOCT("Uses this width at the box edge to blend back outward (outer volume / IBL ambient light).\n"
+                                       "At 0 the boundary becomes a step."));
             property::SliderFloat("Specular Occlusion", &lpv.specularOcclusion, 0.0f, 1.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("プローブで分かった暗さを鏡面反射にも掛けます。\n"
-                                  "屋内に残る空の青い映り込みを消します。");
+                ImGui::SetTooltip(LOCT("Applies the darkness found by probes to specular reflection as well.\n"
+                                       "Removes the blue sky reflection that remains indoors."));
 
             ImGui::SeparatorText("Bake");
             property::SliderInt("Bounces", &lpv.bounces, 1, 4);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("1 = 直接光の 1 回反射。2 以上は前回の結果を受けた面を描き直すので、\n"
-                                  "部屋の奥まで光が回ります (焼く時間は回数倍)。");
+                ImGui::SetTooltip(LOCT("1 = one bounce of direct light. 2 or more redraw surfaces that received the previous result,\n"
+                                       "so light reaches deep into the room (bake time scales with the count)."));
             property::SliderInt("Capture Resolution", &lpv.captureResolution, 8, 128, "%d px");
             property::SliderInt("Probes Per Frame", &lpv.probesPerFrame, 1, 64);
             property::SliderFloat("Deringing", &lpv.deringing, 0.0f, 1.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("強い日だまりの反対側に出る暗い輪 (SH のリンギング) を弱めます。\n"
-                                  "上げるほど光の向きがぼやけます。");
+                ImGui::SetTooltip(LOCT("Reduces the dark ring (SH ringing) that appears opposite a strong sunny patch.\n"
+                                       "The higher it is, the blurrier the light direction."));
             property::Checkbox("Reject Inside Geometry", &lpv.rejectInsideGeometry);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("壁や床の中に埋まったプローブを捨て、周りのプローブで埋めます。\n"
-                                  "壁際の黒いにじみを防ぎます (焼く時間は約 2 倍)。");
+                ImGui::SetTooltip(LOCT("Discards probes embedded in walls or floors and fills them from surrounding probes.\n"
+                                       "Prevents black bleeding near walls (bake time about 2x)."));
             property::Checkbox("Realtime Update", &lpv.realtimeUpdate);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("焼き終えたら最初から焼き直し続けます。昼夜や動く光源に追従しますが、\n"
-                                  "毎フレーム Probes Per Frame x 6 面ぶんのシーン描画がかかります。");
+                ImGui::SetTooltip(LOCT("After finishing, keeps re-baking from the start. Follows day/night and moving lights,\n"
+                                       "but costs a scene render of Probes Per Frame x 6 faces every frame."));
 
             // 進捗は «何回目の焼きの何個目か»。ランタイム値なので保存されず、Play の往復で最初から焼き直す。
             const int total = lpv.ProbeCount();
@@ -270,7 +271,7 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             } else if (lpv.runtimeReady) {
                 ImGui::TextColored({ 0.5f, 0.9f, 0.5f, 1.0f }, "Baked (%d probes, %d bounce%s)", total, passes, passes > 1 ? "s" : "");
             } else {
-                ImGui::TextDisabled("未ベイク — IBL (Environment Light) が有効なときに自動で焼きます");
+                ImGui::TextDisabled(LOCT("Not baked — bakes automatically when IBL (Environment Light) is enabled"));
             }
             if (ImGui::Button("Bake", ImVec2(-1.0f, 0.0f))) {
                 OpArgs args;
@@ -293,10 +294,10 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             const bool usingProfile = resolvedProfile != nullptr;
             if (ppv.profile.ref.path.empty()) {
                 ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f },
-                    "Post Process Profile (.fzdata) が未設定です — このボリュームは何も適用しません");
+                    LOCT("Post Process Profile (.fzdata) is not set — this volume applies nothing"));
             } else if (!usingProfile) {
                 ImGui::TextColored({ 1.0f, 0.4f, 0.4f, 1.0f },
-                    "プロファイルを解決できません — パス切れか型が不一致です");
+                    LOCT("Cannot resolve the profile — the path is broken or the type does not match"));
             }
 
             // プロファイルに定義された効果だけがこの volume の対象になる。
@@ -318,11 +319,11 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
                 }
                 if (driven.empty()) {
                     ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f },
-                        "このプロファイルは何も上書きしません (Override が 0 個)");
+                        LOCT("This profile overrides nothing (0 Overrides)"));
                 } else {
-                    ImGui::TextDisabled("上書きする効果: %s", driven.c_str());
+                    ImGui::TextDisabled(LOCT("Overridden effects: %s"), driven.c_str());
                     if (inactiveCount > 0) {
-                        ImGui::TextDisabled("(ほかに %d 個が一時無効)", inactiveCount);
+                        ImGui::TextDisabled(LOCT("(%d more temporarily disabled)"), inactiveCount);
                     }
                 }
             }
@@ -331,21 +332,21 @@ void DrawEnvironmentInspectors(scene::GameObject* go, EditorContext& ctx, std::a
             property::Checkbox("Global",          &ppv.isGlobal);
             property::DragInt("Priority",         &ppv.priority);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("小さいものから順に合成する。大きいほど後勝ちで強く出る。");
+                ImGui::SetTooltip(LOCT("Composited from smallest to largest. The larger one wins later and shows more strongly."));
             }
             property::DragFloat("Blend Weight",   &ppv.blendWeight,     0.01f, 0.0f, 1.0f);
             if (!ppv.isGlobal) {
                 property::DragFloat("Influence Radius (m)", &ppv.influenceRadius, 0.5f, 0.1f, 1000.0f);
                 property::DragFloat("Blend Distance (m)",   &ppv.blendDistance,   0.1f, 0.0f, 1000.0f);
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("境界の内側でこの距離だけかけてフェードする。\n"
-                                      "0 にすると半径をまたいだ瞬間にルックが飛ぶ。");
+                    ImGui::SetTooltip(LOCT("Fades over this distance inside the boundary.\n"
+                                           "At 0 the look jumps the moment the radius is crossed."));
             }
 
             // プロファイル編集は全参照へ届くため、volume 固有の編集欄として表示しない。
             if (usingProfile) {
                 ImGui::Spacing();
-                ImGui::TextDisabled("ルックの編集は Project ウィンドウで .fzdata を選択して行います。");
+                ImGui::TextDisabled(LOCT("Edit the look by selecting the .fzdata in the Project window."));
             }
         });
 

@@ -6,6 +6,7 @@
 #include <Editor/Tools/ControlPointEditing.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/SceneEditUtils.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SplineComponents.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -719,12 +720,14 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
     if (canStart && hit.IsValid() && !gizmoOver && !transformGizmoOwnsMouse && !claimed) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (auto* point = ctx.activeScene->GetGameObject(hit)) {
-            ImGui::SetTooltip("%s\nクリック: 選択 / Shift: 追加 / Ctrl: 切替", point->name.c_str());
+            ImGui::SetTooltip(LOCT("%s\n"
+                                   "Click: select / Shift: add / Ctrl: toggle"), point->name.c_str());
         }
     } else if (canStart && inlineHit != std::numeric_limits<std::size_t>::max()
         && !gizmoOver && !transformGizmoOwnsMouse && !claimed) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("Water 点 %zu\nクリック: TargetPoint にして選択", inlineHit + 1);
+        ImGui::SetTooltip(LOCT("Water point %zu\n"
+                               "Click: select as TargetPoint"), inlineHit + 1);
     }
     if (canStart && !gizmoOver && !transformGizmoOwnsMouse && !claimed
         && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {

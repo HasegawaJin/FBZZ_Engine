@@ -12,6 +12,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Fluid/Baking/FluidVolumeBake.hpp>
 #include <Engine/Fluid/Flipbook/VolumeFlipbookBaker.hpp>
 #include <Graphics/RHI/UI/IImGuiRenderer.hpp>
@@ -782,15 +783,15 @@ void DrawViewport3D(EditorContext& ctx, State& state)
         return pressed;
     };
     if (gizmoButton("Move##fe3d_move", GizmoOp::Translate, true,
-                    "Move: 部品の中心または選択中のキーを動かす")) {
+                    LOCT("Move: move the part center or the selected key"))) {
         state.gizmoOp = GizmoOp::Translate;
     }
     if (gizmoButton("Rot##fe3d_rotate", GizmoOp::Rotate, rotateSupported,
-                    rotateSupported ? "Rotate: 対応形状の向きを変える" : "この形状または選択中のキーでは回転できません")) {
+                    rotateSupported ? LOCT("Rotate: change the orientation of supported shapes") : LOCT("Rotation is unavailable for this shape or selected key"))) {
         state.gizmoOp = GizmoOp::Rotate;
     }
     if (gizmoButton("Scale##fe3d_scale", GizmoOp::Scale, scaleSupported,
-                    scaleSupported ? "Scale: 対応形状の大きさを変える" : "この形状または選択中のキーでは拡縮できません")) {
+                    scaleSupported ? LOCT("Scale: change the size of supported shapes") : LOCT("Scaling is unavailable for this shape or selected key"))) {
         state.gizmoOp = GizmoOp::Scale;
     }
 
@@ -800,7 +801,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
         ctx.gizmoSpace = worldSpace ? EditorContext::GizmoSpace::Local : EditorContext::GizmoSpace::World;
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("ギズモ空間: %s (Q で切替)", worldSpace ? "World" : "Local");
+        ImGui::SetTooltip(LOCT("Gizmo space: %s (Q to toggle)"), worldSpace ? "World" : "Local");
     }
     ImGui::SameLine();
 
@@ -809,7 +810,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
                                                                          : "Center##fe3d_pivot");
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Fluid は 1 部品ずつ操作するため、Pivot と Center は同じ位置です");
+        ImGui::SetTooltip(LOCT("Fluid is operated one part at a time, so Pivot and Center are the same"));
     }
     ImGui::SameLine();
 
@@ -820,34 +821,34 @@ void DrawViewport3D(EditorContext& ctx, State& state)
     }
     ImGui::PopStyleColor();
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("ギズモのスナップを切替 (Ctrl で一時有効)。位置は Fluid の正規化単位、回転は度です");
+        ImGui::SetTooltip(LOCT("Toggle gizmo snapping (hold Ctrl to enable temporarily). Position uses Fluid's normalized units, rotation uses degrees"));
     }
     ImGui::SameLine();
     if (ImGui::SmallButton("Reset View##fe3d_reset_view")) {
         StartVolumeOrbitSnap(state.volumeOrbit, settings.cameraYawDegrees, 0.0f);
     }
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("編集視点を Bake Camera Yaw へ戻す。Fit はパンとズームだけを戻します");
+        ImGui::SetTooltip(LOCT("Reset the edit view to Bake Camera Yaw. Fit resets only pan and zoom"));
     }
     ImGui::SameLine();
 
     if (state.volumeBusy) {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kBusy3DText), "焼いています (3D の Baker が空くまで 2D を出します)");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kBusy3DText), LOCT("Baking (showing 2D until the 3D Baker is free)"));
     } else if (state.volumeSwitchPending) {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kBusy3DText), "ソルバーを切り替えています (次のループで適用)");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kBusy3DText), LOCT("Switching the solver (applies on the next loop)"));
     } else if (state.volumeStale) {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kHint3DText), "前のソルバーの絵を出しています");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kHint3DText), LOCT("Showing the previous solver's picture"));
     } else if (state.volumePending) {
-        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kBusy3DText), "解いています...");
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kBusy3DText), LOCT("Solving..."));
     } else if (activeKey >= 0) {
-        ImGui::TextDisabled("Key %d を掴んでいます (タイムラインで選び直せます)", activeKey + 1);
+        ImGui::TextDisabled(LOCT("Holding Key %d (reselect it in the timeline)"), activeKey + 1);
     } else
-        ImGui::TextDisabled("t %.3f s | yaw %.0f° pitch %.0f° | 部品の丸をクリックで選ぶ",
+        ImGui::TextDisabled(LOCT("t %.3f s | yaw %.0f° pitch %.0f° | click a part's circle to select"),
                             state.playhead, state.volumeOrbit.yawDegrees, state.volumeOrbit.pitchDegrees);
 
     ImGui::Checkbox("Center plane##fe3d_center_plane", &state.showVolumeCenterPlane);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("体積を切らず、中心を通る参照グリッドを重ねます");
+        ImGui::SetTooltip(LOCT("Overlay a reference grid through the center without cutting the volume"));
     }
     ImGui::SameLine();
     int centerPlane = static_cast<int>(state.volumeCenterPlane);
@@ -859,7 +860,7 @@ void DrawViewport3D(EditorContext& ctx, State& state)
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("現在の 3D 視点に追従する参照面: %s", VolumeCenterPlaneLabel(state.volumeCenterPlane));
+        ImGui::SetTooltip(LOCT("Reference plane following the current 3D view: %s"), VolumeCenterPlaneLabel(state.volumeCenterPlane));
     }
 
     const ImVec2 canvasMin = ImGui::GetCursorScreenPos();
@@ -903,8 +904,8 @@ void DrawViewport3D(EditorContext& ctx, State& state)
         // 3D をまだ出せない (焼きに取られている・レンダラーが無い・切り替えを待っている)。
         // ビューポートを空にはしない。
         DrawFluidPreviewSquare(drawList, state, squareMin, side,
-                               state.volumeSwitchPending ? "ソルバーを切り替えています (次のループで適用)"
-                                                         : "3D を待っています...");
+                               state.volumeSwitchPending ? LOCT("Switching the solver (applies on the next loop)")
+                                                         : LOCT("Waiting for 3D..."));
     }
 
     // 切り替えに失敗すると «黙って前の絵のまま» になる。理由は共有 Baker しか知らないので、
@@ -999,8 +1000,8 @@ void DrawViewport3D(EditorContext& ctx, State& state)
             }
         }
     } else if (state.showOverlays && pose.valid && op != GizmoOp::Translate) {
-        const char* reason = activeKey >= 0 ? "キーを選んでいる間は Move だけです"
-                                            : "この部品にはこの操作がありません";
+        const char* reason = activeKey >= 0 ? LOCT("Only Move is available while a key is selected")
+                                            : LOCT("This part has no such operation");
         const ImVec2 textSize = ImGui::CalcTextSize(reason);
         drawList->AddText({ canvasCenter.x - textSize.x * 0.5f, squareMax.y - textSize.y - 6.0f }, kHint3DText, reason);
     }

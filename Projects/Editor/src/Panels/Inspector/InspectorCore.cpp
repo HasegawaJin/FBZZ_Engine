@@ -23,6 +23,7 @@
 #include <Engine/Scene/Managed/Runtime/ManagedScriptAdapter.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
 #include <Editor/Play/PlayModeController.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
@@ -526,10 +527,10 @@ void DrawTransformInspectors(scene::GameObject* go, EditorContext& ctx)
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
                     ImGui::SetTooltip(!hasNativeSize
-                        ? "テクスチャが未設定か、まだ読み込まれていません"
+                        ? LOCT("The texture is not set or has not been loaded yet")
                         : canSetNative
-                            ? "元画像の 1 ピクセルが画面の 1 ピクセルになる大きさへ合わせます"
-                            : "両軸ともストレッチしているため、大きさは親から決まります");
+                            ? LOCT("Fits to the size where one pixel of the source image is one screen pixel")
+                            : LOCT("Both axes are stretched, so the size is determined by the parent"));
                 }
             }
         } else {
@@ -756,7 +757,7 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
             if (managed && hdr.enabledChanged) {
                 const auto result = ApplyManagedInspectorEnabled(ctx, enabledTargets, enabled);
                 if (!result.ok) {
-                    DrawManagedDiagnostic("切り替えできません", result.message);
+                    DrawManagedDiagnostic(LOCT("Cannot switch"), result.message);
                 }
             }
             if (hdr.menuClicked) {
@@ -796,33 +797,33 @@ void DrawScriptCard(scene::GameObject* go, EditorContext& ctx, int index)
                     }
                 }
                 if (requirementTarget) {
-                    ImGui::TextColored({1.0f, 0.72f, 0.25f, 1}, "必須設定の確認箇所");
+                    ImGui::TextColored({1.0f, 0.72f, 0.25f, 1}, LOCT("Where to check required settings"));
                     ImGui::TextWrapped("%s", requirementFocus.message.c_str());
-                    if (ImGui::SmallButton("修正後に再検証")) {
+                    if (ImGui::SmallButton(LOC("Re-validate after fixing"))) {
                         OpArgs args;
                         args.Set("showPanel", true);
                         InvokeOperator(ctx, "script.requirements.validate", args);
                     }
                 }
                 if (managed && ctx.managedScripts && ctx.managedScripts->RequiresExplicitEditApply()) {
-                    ImGui::TextDisabled("最新の C# コードが未適用です");
+                    ImGui::TextDisabled(LOCT("The latest C# code is not applied"));
                     if (ImGui::IsItemHovered()) {
-                        ImGui::SetTooltip("編集時の値を保持しています。最新コードを検証してから適用します。");
+                        ImGui::SetTooltip(LOCT("The values at edit time are kept. They are applied after the latest code is validated."));
                     }
-                    if (ImGui::SmallButton("最新コードを適用")) {
+                    if (ImGui::SmallButton(LOC("Apply latest code"))) {
                         InvokeOperator(ctx, "script.managed_build");
                     }
                 }
                 if (managed && (managed->IsRuntimeFaulted() || managed->RequirementsBlocked())) {
-                    DrawManagedDiagnostic("C# Script は停止中です", managed->FaultDiagnostic().empty()
-                        ? std::string_view("必須設定が不足しています。修復後に再検証して再開してください。")
+                    DrawManagedDiagnostic(LOCT("C# Script is stopped"), managed->FaultDiagnostic().empty()
+                        ? std::string_view(LOCT("Required settings are missing. Re-validate after repair and resume."))
                         : std::string_view(managed->FaultDiagnostic()), managed->ResumeDiagnostic());
                     OpArgs resume;
                     resume.Set("node", go->instanceId);
                     resume.Set("scriptId", CaptureManagedSettingsTarget(ctx, *go, entry).scriptId);
                     resume.Set("enabled", true);
                     ImGui::BeginDisabled(!CanInvokeOperator(ctx, "script.resume", resume));
-                    if (ImGui::Button("修復後に再検証して再開")) {
+                    if (ImGui::Button(LOC("Re-validate and resume after repair"))) {
                         InvokeOperator(ctx, "script.resume", resume);
                     }
                     ImGui::EndDisabled();

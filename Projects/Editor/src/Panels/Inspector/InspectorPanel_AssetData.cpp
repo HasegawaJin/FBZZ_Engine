@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -99,7 +100,7 @@ void InspectorPanel::DrawDataAssetInspector(EditorContext& ctx, const std::strin
     asset::DataAsset* data = asset::DataAssetRegistry::Resolve(relPath);
     if (!data) {
         ImGui::TextColored({1.0f, 0.3f, 0.3f, 1.0f},
-            "Failed to load .fzdata (型が未登録か、パース失敗)");
+            LOCT("Failed to load .fzdata (type not registered, or parse failure)"));
         return;
     }
 

@@ -11,6 +11,7 @@
 #include <Editor/UI/Widgets/ModalDialog.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Animation/SequencePlayerComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -449,7 +450,7 @@ bool SequencePanel::Load(EditorContext& ctx, const std::string& path)
 {
     asset::SequenceAsset loaded;
     if (!asset::LoadSequenceAsset(path, loaded)) {
-        m_error = "Sequence を読み込めませんでした: " + path;
+        m_error = LOCT("Failed to load the Sequence: ") + path;
         return false;
     }
     ReleasePreview(ctx);
@@ -485,12 +486,12 @@ bool SequencePanel::Save()
         }
 
     if (!asset::SaveSequenceAsset(m_path, saved)) {
-        m_error = "Sequence を保存できませんでした: " + m_path;
+        m_error = LOCT("Failed to save the Sequence: ") + m_path;
         return false;
     }
     m_dirty = false;
     m_error.clear();
-    m_status = "保存しました: " + m_path;
+    m_status = LOCT("Saved: ") + m_path;
     AssetDirtyRegistry::MarkClean(m_path);
     return true;
 }
@@ -784,7 +785,7 @@ void SequencePanel::DrawToolbar(EditorContext& ctx)
 
     if (m_dirty) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.35f, 1.0f), "*未保存");
+        ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.35f, 1.0f), LOCT("*Unsaved"));
     }
 
     if (m_path.empty()) {
@@ -799,7 +800,7 @@ void SequencePanel::DrawToolbar(EditorContext& ctx)
         m_asset.duration = (std::max)(static_cast<double>(duration), 0.0);
         MarkEdited();
     }
-    ImGui::SetItemTooltip("0 のときは最も遅いキーから導出する");
+    ImGui::SetItemTooltip(LOCT("When 0, derived from the latest key"));
 
     ImGui::SameLine();
     int wrap = static_cast<int>(m_asset.wrapMode);
@@ -843,8 +844,8 @@ void SequencePanel::DrawTransport(EditorContext& ctx)
             ReleasePreview(ctx);
         }
     }
-    ImGui::SetItemTooltip("スクラブした絵をシーンへ出す。合図 (Event / Audio / VFX の発火) は "
-                          "巻き戻せないため、プレビューでは鳴らない");
+    ImGui::SetItemTooltip(LOCT("Shows the scrubbed picture in the scene. Cues (Event / Audio / VFX triggers) "
+                               "cannot be rewound, so they do not play in the preview"));
 
     ImGui::SameLine();
     if (ImGui::Button("|<")) {
@@ -878,14 +879,14 @@ void SequencePanel::DrawTransport(EditorContext& ctx)
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
     ImGui::DragFloat("##SnapStep", &m_snapStep, 0.005f, 1.0f / 240.0f, 1.0f, "%.3fs");
-    ImGui::SetItemTooltip("Shift でスナップを一時反転");
+    ImGui::SetItemTooltip(LOCT("Hold Shift to temporarily invert snapping"));
 
     ImGui::SameLine();
     ImGui::Text("t = %.2f / %.2f", m_playhead, Duration());
 
     if (inPlay) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f), "Play 中はスクラブしません");
+        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f), LOCT("Scrubbing is disabled while playing"));
     }
 
 
@@ -1166,9 +1167,9 @@ void SequencePanel::DrawTrackHeaderFields(SequenceTrack& track)
 
     editString("Name", track.name);
     editString("Binding", track.binding);
-    ImGui::SetItemTooltip("SequencePlayerComponent の Bindings と突き合わせるキー。\n"
-                          "$self = Player を持つ GameObject 自身。\n"
-                          "空にできるのは Event トラックだけ (盤面全体への合図になる)");
+    ImGui::SetItemTooltip(LOCT("Key matched against the Bindings of SequencePlayerComponent.\n"
+                               "$self = the GameObject that owns the Player.\n"
+                               "Only Event tracks may leave it empty (it becomes a cue for the whole scene)"));
 
     if (ImGui::Checkbox("Muted", &track.muted)) {
         PushUndo();
@@ -1179,13 +1180,13 @@ void SequencePanel::DrawTrackHeaderFields(SequenceTrack& track)
         PushUndo();
         MarkEdited();
     }
-    ImGui::SetItemTooltip("停止時に、このトラックが触った値を元へ戻す");
+    ImGui::SetItemTooltip(LOCT("On stop, restores the values this track touched"));
 
     switch (track.type) {
     case SequenceTrackType::Animation:
         editString("Layer", track.layerName);
-        ImGui::SetItemTooltip("Animator の追加レイヤー名。Slot はレイヤーごとに 1 本しか無いため、\n"
-                              "同じレイヤーでクリップを重ねることはできない");
+        ImGui::SetItemTooltip(LOCT("Name of an extra Animator layer. A layer has only one Slot,\n"
+                                   "so clips cannot overlap on the same layer"));
         break;
     case SequenceTrackType::Transform:
         editEnum("Space", track.space, "Local\0World\0RelativeToStart\0");
@@ -1196,9 +1197,9 @@ void SequencePanel::DrawTrackHeaderFields(SequenceTrack& track)
         editEnum("Value", track.property.valueType,
                  "Float\0Vector2\0Vector3\0Vector4\0Color\0Int\0Bool\0");
         editString("Component", track.property.componentType);
-        ImGui::SetItemTooltip("ComponentRegistry の型名か Script の TYPE_NAME");
+        ImGui::SetItemTooltip(LOCT("ComponentRegistry type name or Script TYPE_NAME"));
         editString("Property", track.property.propertyName);
-        ImGui::SetItemTooltip("Reflect() の保存キー。Material のときはシェーダーのパラメーター名");
+        ImGui::SetItemTooltip(LOCT("Save key of Reflect(). For a Material, the shader parameter name"));
         int slot = track.property.materialSlot;
         const bool slotChanged = ImGui::InputInt("Material Slot", &slot);
         SnapshotOnActivate();
@@ -1252,7 +1253,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
         auto& clip = track.animationClips[index];
         editTime("Start", clip.start);
         editTime("Duration", clip.duration);
-        ImGui::SetItemTooltip("0 なら次のクリップの頭まで");
+        ImGui::SetItemTooltip(LOCT("If 0, lasts until the start of the next clip"));
         if (widgets::AssetPathField("Source", clip.sourcePath, ".fbx,.anim,.obj,.gltf,.glb", m_projectRoot)) {
             PushUndo();
             MarkEdited();
@@ -1393,7 +1394,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
             MarkEdited();
         }
         editString("Bus", clip.bus);
-        ImGui::SetItemTooltip("Project Settings > Audio で定義したミキサーバス名");
+        ImGui::SetItemTooltip(LOCT("Mixer bus name defined in Project Settings > Audio"));
         edited(ImGui::DragFloat("Volume", &clip.volume, 0.01f, 0.0f, 1.0f, "%.2f"));
         if (ImGui::Checkbox("Loop", &clip.loop)) {
             PushUndo();
@@ -1410,7 +1411,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
         }
         editTime("Start", track.vfxClips[index].start);
         editTime("End", track.vfxClips[index].end);
-        ImGui::SetItemTooltip("0 ならグラフ側の尺に任せる");
+        ImGui::SetItemTooltip(LOCT("If 0, follows the length of the graph"));
         if (ImGui::Checkbox("Restart", &track.vfxClips[index].restart)) {
             PushUndo();
             MarkEdited();
@@ -1424,7 +1425,7 @@ void SequencePanel::DrawSelectedItemFields(SequenceTrack& track)
         auto& key = track.eventKeys[index];
         editTime("Time", key.time);
         editString("Name", key.name);
-        ImGui::SetItemTooltip("OnSequenceEvent が受け取る名前。\"boss.entry.impact\" のような点付き名");
+        ImGui::SetItemTooltip(LOCT("Name received by OnSequenceEvent. A dotted name such as \"boss.entry.impact\""));
         int intParam = key.intParam;
         if (edited(ImGui::InputInt("Int", &intParam))) {
             key.intParam = static_cast<std::int32_t>(intParam);
@@ -1645,8 +1646,8 @@ void SequencePanel::DrawInspector(EditorContext& ctx)
 {
     if (!m_selection.HasTrack()
         || m_selection.track >= static_cast<int>(m_asset.tracks.size())) {
-        ImGui::TextDisabled("トラックを選ぶと、ここで値を編集できます。");
-        ImGui::TextDisabled("右クリック: 項目の追加・削除 / トラックの複製・削除");
+        ImGui::TextDisabled(LOCT("Select a track to edit its values here."));
+        ImGui::TextDisabled(LOCT("Right-click: add or remove items / duplicate or delete tracks"));
         return;
     }
 
@@ -1682,7 +1683,7 @@ void SequencePanel::DrawInspector(EditorContext& ctx)
         }
     } else if (m_previewing) {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.4f, 1.0f),
-                           "Preview: SequencePlayerComponent を持つ GameObject がありません");
+                           LOCT("Preview: no GameObject has a SequencePlayerComponent"));
     }
 }
 
@@ -1759,8 +1760,8 @@ void SequencePanel::OnRenderContent(EditorContext& ctx)
 
     if (m_path.empty()) {
         ImGui::Separator();
-        ImGui::TextDisabled("Asset Browser から .sequence をダブルクリックするか、");
-        ImGui::TextDisabled("Create > Sequence で新しく作ってください。");
+        ImGui::TextDisabled(LOCT("Double-click a .sequence in the Asset Browser, or"));
+        ImGui::TextDisabled(LOCT("create a new one with Create > Sequence."));
         if (!m_error.empty()) {
             ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.5f, 1.0f), "%s", m_error.c_str());
         }
@@ -1784,7 +1785,7 @@ void SequencePanel::OnRenderContent(EditorContext& ctx)
     ImGui::BeginChild("##SequenceTimeline", { 0.0f, timelineHeight }, true,
                       ImGuiWindowFlags_HorizontalScrollbar);
     if (m_asset.tracks.empty()) {
-        ImGui::TextDisabled("トラックがありません。ツールバーの [+ Track] で追加してください。");
+        ImGui::TextDisabled(LOCT("No tracks. Add one with [+ Track] in the toolbar."));
     } else {
         DrawTimeline(ctx);
     }

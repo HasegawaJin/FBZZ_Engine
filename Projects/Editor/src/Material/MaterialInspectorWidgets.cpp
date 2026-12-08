@@ -7,6 +7,7 @@
 #include <Editor/Material/MaterialInspectorWidgets.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/Material/MaterialParamBinding.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
@@ -608,8 +609,8 @@ TerrainLayerDirtyFlags DrawTerrainLayerMaterialInspector(asset::MaterialAssetAut
         flags.textureDirty |= DrawMaterialTextureField(mat, "Normal",         "normal");
         flags.textureDirty |= DrawMaterialTextureField(mat, "AO / Roughness", "ao_roughness");
         flags.textureDirty |= DrawMaterialTextureField(mat, "Height",         "height");
-        Tooltip("高さブレンド用の高さマップ (R チャンネル)。\n"
-                "無い層は Diffuse の輝度を高さの代わりに使います。");
+        Tooltip(LOCT("Height map used for height blending (R channel).\n"
+                "Layers without one use the brightness of Diffuse as height."));
     }
     if (ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen)) {
         flags.paramDirty |= DrawMaterialFloat(mat, "Tiling X",         "tilingX",         8.0f, 0.05f, 0.01f, 512.0f);
@@ -623,18 +624,18 @@ TerrainLayerDirtyFlags DrawTerrainLayerMaterialInspector(asset::MaterialAssetAut
     if (ImGui::CollapsingHeader("Blending & Projection")) {
         /// @see https://www.gamedeveloper.com/programming/advanced-terrain-texture-splatting
         flags.paramDirty |= DrawMaterialFloat(mat, "Height Blend", "heightBlend", 0.0f, 0.01f, 0.0f, 1.0f);
-        Tooltip("高さブレンドの効き。上げるほど、高さの高いこの層が\n"
-                "境界で他の層を押しのけます (石の隙間に砂が残る等)。0 で線形ブレンド。");
+        Tooltip(LOCT("How strongly height affects blending. The higher it is, the more the taller layer pushes\n"
+                "other layers aside at boundaries (e.g. sand left in the gaps between stones). 0 gives linear blending."));
         /// @see https://bgolus.medium.com/normal-mapping-for-a-triplanar-shader-10bf39dca05a
         flags.paramDirty |= DrawMaterialBoolFloat(mat, "Triplanar", "triplanar", false);
-        Tooltip("三方向投影。崖でテクスチャが縦に引き伸ばされるのを防ぎます。\n"
-                "急斜面ではフェッチが 3 倍になります。");
+        Tooltip(LOCT("Triplanar projection. Prevents textures from stretching vertically on cliffs.\n"
+                "On steep slopes the number of fetches triples."));
         flags.paramDirty |= DrawMaterialFloat(mat, "Triplanar Sharpness", "triplanarSharpness", 4.0f, 0.05f, 1.0f, 16.0f);
-        Tooltip("投影面の切り替わりの鋭さ。上げるほど継ぎ目の混ざる幅が狭くなります。");
+        Tooltip(LOCT("Sharpness of the transition between projection planes. The higher it is, the narrower the blended seam."));
         flags.paramDirty |= DrawMaterialFloat(mat, "Macro Scale", "macroScale", 0.1f, 0.001f, 0.01f, 1.0f);
-        Tooltip("マクロ変化で同じテクスチャを引き伸ばす率。小さいほど大きな濃淡になります。");
+        Tooltip(LOCT("Rate at which the same texture is stretched by macro variation. The smaller it is, the larger the variation."));
         flags.paramDirty |= DrawMaterialFloat(mat, "Macro Strength", "macroStrength", 0.0f, 0.01f, 0.0f, 1.0f);
-        Tooltip("タイルの繰り返しを隠す大きな濃淡の強さ。0 で無効 (追加フェッチなし)。");
+        Tooltip(LOCT("Strength of the large-scale variation that hides tile repetition. 0 disables it (no extra fetches)."));
     }
     if (ImGui::CollapsingHeader("Auto Blend")) {
         flags.paramDirty |= DrawMaterialBoolFloat(mat, "Enabled",      "autoBlendEnabled",  false);
@@ -665,32 +666,33 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     dirty |= DrawMaterialFloat(mat, "Min Shallow Alpha", "minShallowAlpha", 0.65f, 0.01f, 0.0f, 1.0f);
     dirty |= DrawMaterialFloat(mat, "Refraction",    "refractionStrength", 0.03f, 0.001f, 0.0f, 1.0f);
     dirty |= DrawMaterialFloat(mat, "Edge Fade",     "edgeFade",     1.5f, 0.05f, 0.0f, 100.0f);
-    Tooltip("水面メッシュ外周を消し込む幅 [m]。\n"
-            "0 にすると矩形の縁がそのまま «板の切り口» として出ます。\n"
-            "岸が地形に隠れている水面では見た目に影響しません。");
+    Tooltip(LOCT("Width [m] by which the water mesh edge is faded out.\n"
+            "At 0 the rectangular edge shows up as a hard \"cut edge of a plank\".\n"
+            "No visible effect where the shore is hidden by terrain."));
     ImGui::PopID();
 
     if (ImGui::CollapsingHeader("Optical Volume")) {
         ImGui::PushID("WaterOpticalVolume");
         dirty |= DrawMaterialBoolFloat(mat, "Use absorption / scattering", "opticalMode", false);
-        Tooltip("水が吸収する光と、水中で散る光を別々に調整します。\n無効なら従来の深さによる色付けを使います。");
+        Tooltip(LOCT("Adjust the light absorbed by water and the light scattered inside it separately.\n"
+        "When disabled, the legacy depth-based tinting is used."));
         const bool coefficientOptics = ReadFloatParam<1>(mat, "opticalMode", {0.0f})[0] > 0.5f;
         if (coefficientOptics) {
             auto absorption = ReadFloatParam<3>(mat, "absorptionCoefficients", {0.35f, 0.06f, 0.02f});
             const bool absorptionChanged = property::DragFloat3("Absorption [1/m]", absorption.data(), 0.01f, 0.0f, 1000.0f, "%.3f");
             dirty |= StoreFloatParam(mat, "absorptionCoefficients", absorption, absorptionChanged);
-            Tooltip("赤・緑・青の光を水が吸収する強さ。大きいほど水底が暗く見えます。");
+            Tooltip(LOCT("Strength with which water absorbs red, green and blue light. The larger it is, the darker the water bed looks."));
             auto scattering = ReadFloatParam<3>(mat, "scatteringCoefficients", {0.02f, 0.035f, 0.045f});
             const bool scatteringChanged = property::DragFloat3("Scattering [1/m]", scattering.data(), 0.01f, 0.0f, 1000.0f, "%.3f");
             dirty |= StoreFloatParam(mat, "scatteringCoefficients", scattering, scatteringChanged);
-            Tooltip("水中の粒子で光が散る強さ。大きいほど濁って見えます。");
+            Tooltip(LOCT("Strength of light scattering by particles in the water. The larger it is, the murkier it looks."));
             dirty |= DrawMaterialFloat(mat, "Scattering Direction", "phaseG", 0.0f, 0.01f, -0.95f, 0.95f);
-            Tooltip("正で向こう側から届く光を強め、0で全方向に均等に散らします。");
-            ImGui::TextDisabled("水面の色・不透明度・Subsurface・Rimは光学係数から決まります。");
+            Tooltip(LOCT("Positive values strengthen light arriving from the far side; 0 scatters evenly in all directions."));
+            ImGui::TextDisabled(LOCT("Water surface color, opacity, Subsurface and Rim are determined by the optical coefficients."));
 
             // Water Depth の所属判定を通ったカメラだけに水中設定を渡す。
             ImGui::SeparatorText("Underwater Light");
-            ImGui::TextDisabled("水中判定には Water Component の有限な Water Depth が必要です。Spline / Zone は局所水深を使います。");
+            ImGui::TextDisabled(LOCT("Underwater detection requires a finite Water Depth on the Water Component. Spline / Zone use the local water depth."));
             const auto readUnderwaterParam = [&mat](const char* key, float fallback, float minimum, float maximum) {
                 const float value = ReadFloatParam<1>(mat, key, {fallback})[0];
                 return std::isfinite(value) ? std::clamp(value, minimum, maximum) : fallback;
@@ -703,17 +705,17 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
                 return StoreFloatParam(mat, key, std::array{value}, changed);
             };
             dirty |= drawUnderwaterParam("Light Strength", "underwaterLightStrength", 1.0f, 0.05f, 0.0f, 8.0f, "%.2f");
-            Tooltip("水中の方向光散乱の強さ。0で水中の光芒を止めます。");
+            Tooltip(LOCT("Strength of directional light scattering underwater. 0 turns off underwater light shafts."));
             dirty |= drawUnderwaterParam("Max Distance [m]", "underwaterMaxDistance", 120.0f, 1.0f, 1.0f, 10000.0f, "%.1f");
-            Tooltip("水中で光を積分する最大視線距離。");
+            Tooltip(LOCT("Maximum view distance over which light is integrated underwater."));
             dirty |= drawUnderwaterParam("Transition Depth [m]", "underwaterTransitionDepth", 0.15f, 0.01f, 0.001f, 2.0f, "%.3f");
-            Tooltip("水面下で水中効果が立ち上がる距離。水面の所属判定は変えません。");
+            Tooltip(LOCT("Distance below the surface over which the underwater effect fades in. Does not change which water body the camera belongs to."));
             dirty |= drawUnderwaterParam("Distortion", "underwaterDistortion", 0.001f, 0.0001f, 0.0f, 0.01f, "%.4f");
-            Tooltip("水の大きな波に連動する水中光のゆらぎ。");
+            Tooltip(LOCT("Fluctuation of underwater light driven by the large water waves."));
             int lightSteps = static_cast<int>(std::round(readUnderwaterParam("underwaterLightSteps", 48.0f, 16.0f, 64.0f)));
             const bool stepsChanged = property::SliderInt("Light Steps", &lightSteps, 16, 64);
             dirty |= StoreFloatParam(mat, "underwaterLightSteps", std::array{static_cast<float>(lightSteps)}, stepsChanged);
-            Tooltip("水中の方向光散乱の積分精度。増やすと滑らかになりますが重くなります。");
+            Tooltip(LOCT("Integration accuracy of underwater directional light scattering. Raising it makes the result smoother but heavier."));
         }
         ImGui::PopID();
     }
@@ -724,38 +726,39 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     dirty |= DrawMaterialFloat(mat, "Fresnel Bias",   "fresnelBias",   0.02f, 0.001f, 0.0f, 1.0f);
     dirty |= DrawMaterialFloat(mat, "Fresnel Power",  "fresnelPower",  5.0f,  0.05f,  0.1f, 32.0f);
     dirty |= DrawMaterialFloat(mat, "Smoothness",     "smoothness",    0.92f, 0.005f, 0.0f, 1.0f);
-    Tooltip("反射のシャープさと太陽のきらめきの鋭さ。\n下げるとざらついた水面になります。");
+    Tooltip(LOCT("Sharpness of reflections and of the sun glint.\n"
+    "Lowering it gives a rougher water surface."));
     dirty |= DrawMaterialFloat(mat, "Sky Reflection", "skyReflection", 1.0f,  0.01f,  0.0f, 1.0f);
-    Tooltip("空連動 IBL のキューブマップをどれだけ映すか。\n"
-            "0 で下の Sky Tint の単色になります。\n"
-            "IBL がベイクされていない場合も単色にフォールバックします。");
+    Tooltip(LOCT("How much of the sky-linked IBL cubemap is reflected.\n"
+            "At 0 the flat color of Sky Tint below is used.\n"
+            "It also falls back to the flat color when IBL has not been baked."));
     dirty |= DrawMaterialColor3(mat, "Sky Tint", "skyReflectTint", { 0.45f, 0.82f, 1.0f });
     ImGui::PopID();
 
     ImGui::SeparatorText("Ripples (procedural)");
     ImGui::PushID("WaterRipples");
     dirty |= DrawMaterialFloat(mat, "Detail Scale",    "detailScale",    0.35f, 0.005f, 0.02f, 4.0f);
-    Tooltip("さざ波の細かさ (1 m あたりのノイズセル数)。法線マップは使いません。");
+    Tooltip(LOCT("Fineness of the ripples (noise cells per 1 m). Normal maps are not used."));
     dirty |= DrawMaterialFloat(mat, "Detail Strength", "detailStrength", 1.0f,  0.01f,  0.0f,  4.0f);
     dirty |= DrawMaterialFloat(mat, "Detail Speed",    "detailSpeed",    0.6f,  0.01f,  0.0f,  8.0f);
     dirty |= DrawMaterialFloat(mat, "Anisotropy",      "detailAnisotropy", 2.0f, 0.01f, 1.0f, 6.0f);
-    Tooltip("さざ波を Flow Direction と直交する «うね» へ伸ばす比。\n"
-            "1.0 で等方 (粒の集まり)。上げるほど風で立った筋に見えます。");
+    Tooltip(LOCT("Ratio by which ripples are stretched into swells perpendicular to Flow Direction.\n"
+            "At 1.0 they are isotropic (a cluster of grains). The higher it is, the more they look like wind-raised streaks."));
     dirty |= DrawMaterialFloat(mat, "Swell Warp",      "detailWarp",     0.5f,  0.01f,  0.0f,  4.0f);
-    Tooltip("うねりの斜面がさざ波を運ぶ距離 [m]。\n"
-            "0 にするとうねりとさざ波が別々の層として滑って見えます。");
+    Tooltip(LOCT("Distance [m] over which the slopes of the swell carry the ripples.\n"
+            "At 0 the swell and the ripples look like separate layers sliding past each other."));
     dirty |= DrawMaterialFloat(mat, "Normal Strength", "normalStrength", 1.0f,  0.01f,  0.0f,  4.0f);
     dirty |= DrawMaterialFloat2(mat, "Flow Direction", kFlowDirection, { 1.0f, 0.0f });
-    Tooltip("さざ波と泡が流れる向き (ワールド XZ)。Current Speed の水流もこの向きに流れます。");
+    Tooltip(LOCT("Direction in which ripples and foam flow (world XZ). The water current of Current Speed also flows this way."));
     dirty |= DrawMaterialFloat(mat, "Flow Speed",      "flowSpeed",      0.3f,  0.01f,  0.0f,  10.0f);
-    Tooltip("さざ波と泡が流れる «見た目» の速さ。物体を押す強さは Current Speed。");
+    Tooltip(LOCT("Apparent speed at which ripples and foam flow. The force that pushes objects is Current Speed."));
     ImGui::PopID();
 
     ImGui::SeparatorText("Light Response");
     ImGui::PushID("WaterLight");
     dirty |= DrawMaterialColor3(mat, "Subsurface Color", "sssColor", { 0.12f, 0.50f, 0.46f });
     dirty |= DrawMaterialFloat(mat, "Subsurface", "sssStrength",      0.6f,  0.01f, 0.0f, 1.0f);
-    Tooltip("波の山を透けてくる光。太陽を背にしたときに最も効きます。");
+    Tooltip(LOCT("Light shining through wave crests. Most effective when the sun is behind the viewer."));
     dirty |= DrawMaterialFloat(mat, "Specular",   "specularStrength", 0.75f, 0.01f, 0.0f, 5.0f);
     dirty |= DrawMaterialFloat(mat, "Rim Glow",   "rimGlowStrength",  0.40f, 0.01f, 0.0f, 5.0f);
     ImGui::PopID();
@@ -767,11 +770,11 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     dirty |= DrawMaterialFloat(mat, "Strength",        "foamStrength",   1.0f, 0.01f,  0.0f,   10.0f);
     dirty |= DrawMaterialFloat(mat, "Noise Scale",     "foamNoiseScale", 0.5f, 0.005f, 0.01f,  8.0f);
     dirty |= DrawMaterialFloat(mat, "Crest Threshold", "crestFoamThreshold", 0.25f, 0.005f, 0.0f, 1.0f);
-    Tooltip("波の振幅上限に対する高さの比。低くすると白波が出る範囲が広がります。");
+    Tooltip(LOCT("Ratio of height to the maximum wave amplitude. Lowering it widens the area where whitecaps appear."));
     dirty |= DrawMaterialFloat(mat, "Crest Fade", "crestFoamFade", 0.15f, 0.005f, 0.001f, 1.0f);
     dirty |= DrawMaterialFloat(mat, "Crest Strength", "crestFoamStrength", 0.9f, 0.01f, 0.0f, 4.0f);
     dirty |= DrawMaterialFloat(mat, "Crest Lifetime", "crestFoamLifetime", 1.2f, 0.01f, 0.0f, 10.0f);
-    Tooltip("波が通り過ぎた後に泡が残る減衰時間 [s]。0 で現在の波頭だけに出します。");
+    Tooltip(LOCT("Decay time [s] for which foam remains after a wave passes. At 0 it appears only on the current wave crest."));
     dirty |= DrawMaterialColor3(mat, "Foam Color", "foamColor", { 0.95f, 0.98f, 1.0f });
     dirty |= DrawMaterialFloat(mat, "Foam Roughness", "foamRoughness", 0.7f, 0.01f, 0.05f, 1.0f);
     ImGui::PopID();
@@ -781,15 +784,15 @@ bool DrawWaterMaterialInspector(asset::MaterialAssetAuthoring& mat)
     ImGui::SeparatorText("Current");
     ImGui::PushID("WaterCurrent");
     dirty |= DrawMaterialFloat(mat, "Current Speed", kCurrentSpeed, 0.0f, 0.01f, 0.0f, 20.0f);
-    Tooltip("矩形水域で、浮いている物体を Flow Direction の向きへ流す速さ [m/s]。\n"
-        "スプライン水域は、各点の Flow Speed を使います。");
+    Tooltip(LOCT("Speed [m/s] at which floating objects are carried in the Flow Direction in rectangular water areas.\n"
+        "Spline water areas use the Flow Speed of each point."));
     ImGui::PopID();
 
     ImGui::SeparatorText("Impact Ripples");
     ImGui::PushID("WaterImpact");
     dirty |= DrawMaterialColor3(mat, "Ring Color", "rippleRingColor", { 0.88f, 0.97f, 1.0f });
     dirty |= DrawMaterialFloat(mat, "Ring Strength", "rippleRingStrength", 0.72f, 0.01f, 0.0f, 2.0f);
-    Tooltip("着水・航跡の波紋を白く縁取る強さ。");
+    Tooltip(LOCT("Strength of the white outline on splash and wake ripples."));
     ImGui::PopID();
 
     ImGui::SeparatorText("Caustics");

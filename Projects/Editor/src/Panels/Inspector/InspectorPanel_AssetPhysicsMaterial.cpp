@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -130,7 +131,7 @@ void InspectorPanel::DrawPhysicsMaterialAssetInspector(EditorContext& ctx, const
     physicsMaterial->Reflect(reflector);
 
     ImGui::Spacing();
-    ImGui::TextDisabled("合成規則が異なる材質同士では、優先度の高い側が採用される");
+    ImGui::TextDisabled(LOCT("When combine rules differ between materials, the one with higher priority is used"));
     ImGui::TextDisabled("(Average < Geometric Mean < Minimum < Multiply < Maximum)");
 
     // 自動保存 (.fzdata と同じ規則: 操作が終わったフレームで書き戻す)。

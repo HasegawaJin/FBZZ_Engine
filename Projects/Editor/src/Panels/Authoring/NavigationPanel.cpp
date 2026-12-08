@@ -8,6 +8,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshAgentComponent.hpp>
@@ -46,26 +47,26 @@ void DrawLegend(scene::NavMeshDrawMode mode)
         const char* text;
     };
     static const Entry kSolid[] = {
-        { { 0.30f, 0.62f, 0.98f, 1.0f }, "歩行可能面" },
-        { { 1.00f, 0.58f, 0.12f, 1.0f }, "外周エッジ (NavMesh の縁・穴)" },
+        { { 0.30f, 0.62f, 0.98f, 1.0f }, "Walkable surface" },
+        { { 1.00f, 0.58f, 0.12f, 1.0f }, "Outer edge (NavMesh border / hole)" },
         { { 0.85f, 0.40f, 1.00f, 1.0f }, "Off-Mesh Link" },
     };
     static const Entry kAreas[] = {
-        { { 0.16f, 0.52f, 0.95f, 1.0f }, "Area 0 (既定)" },
+        { { 0.16f, 0.52f, 0.95f, 1.0f }, "Area 0 (default)" },
         { { 0.30f, 0.85f, 0.40f, 1.0f }, "Area 1" },
         { { 0.95f, 0.75f, 0.20f, 1.0f }, "Area 2" },
         { { 0.90f, 0.35f, 0.30f, 1.0f }, "Area 3" },
     };
     static const Entry kPortals[] = {
-        { { 0.25f, 1.00f, 0.85f, 1.0f }, "Portal (隣接ポリゴンと共有する辺)" },
-        { { 1.00f, 0.58f, 0.12f, 1.0f }, "外周エッジ (接続なし)" },
+        { { 0.25f, 1.00f, 0.85f, 1.0f }, "Portal (edge shared with an adjacent polygon)" },
+        { { 1.00f, 0.58f, 0.12f, 1.0f }, "Outer edge (no connection)" },
     };
     static const Entry kVoxels[] = {
-        { { 0.20f, 0.75f, 0.35f, 1.0f }, "歩行可" },
-        { { 0.95f, 0.60f, 0.10f, 1.0f }, "急斜面 (Max Slope 超え)" },
-        { { 0.90f, 0.35f, 0.85f, 1.0f }, "段差 (Max Climb 超え)" },
-        { { 0.92f, 0.18f, 0.18f, 1.0f }, "障害物 (NotWalkable Modifier)" },
-        { { 0.25f, 0.55f, 0.95f, 1.0f }, "半径不足 (Agent Radius で削られた)" },
+        { { 0.20f, 0.75f, 0.35f, 1.0f }, "Walkable" },
+        { { 0.95f, 0.60f, 0.10f, 1.0f }, "Steep slope (exceeds Max Slope)" },
+        { { 0.90f, 0.35f, 0.85f, 1.0f }, "Step (exceeds Max Climb)" },
+        { { 0.92f, 0.18f, 0.18f, 1.0f }, "Obstacle (NotWalkable Modifier)" },
+        { { 0.25f, 0.55f, 0.95f, 1.0f }, "Insufficient radius (eroded by Agent Radius)" },
     };
 
     const Entry* entries = kSolid;
@@ -94,7 +95,7 @@ void DrawLegend(scene::NavMeshDrawMode mode)
                            ImVec2(12.0f, 12.0f));
         ImGui::PopID();
         ImGui::SameLine();
-        ImGui::TextColored(kDimColor, "%s", entries[i].text);
+        ImGui::TextColored(kDimColor, "%s", LOCT(entries[i].text));
     }
 }
 
@@ -133,7 +134,7 @@ bool ErosionIsInactive(const scene::NavMeshSurfaceComponent& surface)
 void NavigationPanel::OnRenderContent(EditorContext& ctx)
 {
     if (!ctx.HasActiveScene()) {
-        ImGui::TextColored(kDimColor, "シーンが開かれていません。");
+        ImGui::TextColored(kDimColor, LOCT("No scene is open."));
         return;
     }
 
@@ -175,10 +176,10 @@ void NavigationPanel::DrawToolbar(EditorContext& ctx)
             surface->needsBake = true;
             ++queued;
         }
-        Toast::Info(std::to_string(queued) + " 個の NavMesh Surface をベイクします");
+        Toast::Info(std::to_string(queued) + LOCT(" NavMesh Surface(s) will be baked"));
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("シーン内の有効な NavMesh Surface をすべて再ベイクします。");
+    ImGui::SetItemTooltip(LOCT("Re-bakes all enabled NavMesh Surfaces in the scene."));
 
     ImGui::SameLine();
     if (bakingCount > 0) {
@@ -203,21 +204,21 @@ void NavigationPanel::DrawOverlaySettings(EditorContext& ctx)
         debugView.navMeshDrawMode = static_cast<scene::NavMeshDrawMode>(mode);
     }
     ImGui::SetItemTooltip(
-        "Solid: 面と外周を読む既定値\n"
-        "Transparent: 地形との高さのズレを見る\n"
-        "Areas: Modifier の areaType 塗り分けを見る\n"
-        "Portals: ポリゴン同士の接続を見る\n"
-        "Voxels: ベイクのセル判定そのものを見る (ベイク時の格子が残っている場合のみ)");
+        LOCT("Solid: default that shows surfaces and outer edges\n"
+             "Transparent: check height offsets against the terrain\n"
+             "Areas: check the areaType painting of Modifiers\n"
+             "Portals: check connections between polygons\n"
+             "Voxels: check the bake's cell classification itself (only when the bake grid remains)"));
 
     ImGui::SetNextItemWidth(160.0f);
     property::DragFloat("Draw Distance", &debugView.navMeshDrawDistance, 1.0f, 0.0f, 2000.0f, "%.0f m");
     ImGui::SetItemTooltip(
-        "オーバーレイを描くカメラからの距離。0 で無制限。\n"
-        "広いシーンで遠くまで描くと、遠景の細かいポリゴンが画面を埋めて\n"
-        "手前の形が読めなくなります (描画コストもそのぶん増えます)。");
+        LOCT("Distance from the camera that draws the overlay. 0 means unlimited.\n"
+             "Drawing far in a wide scene lets small distant polygons fill the screen\n"
+             "and makes the nearby shapes unreadable (drawing cost also rises)."));
 
     if (debugView.navMeshDrawMode == scene::NavMeshDrawMode::Voxels) {
-        ImGui::TextColored(kDimColor, "Voxels はカメラ周辺のみ描画します (最大 60 m)。");
+        ImGui::TextColored(kDimColor, LOCT("Voxels draws only around the camera (max 60 m)."));
     }
 
     ImGui::Spacing();
@@ -294,7 +295,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
                              && hashIt->second != surface->bakedSourceHash;
             if (stale) {
                 ImGui::TextColored(kWarnColor,
-                    "\xe2\x9a\xa0 ベイク後に地形か Modifier か設定が変わっています。再ベイクしてください");
+                    LOCT("\xe2\x9a\xa0 The terrain, a Modifier, or a setting changed after baking. Please re-bake"));
             }
             if (!surface->bakeStats.failReason.empty()) {
                 ImGui::PushTextWrapPos(0.0f);
@@ -321,21 +322,21 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
             changed |= property::DragFloat("Max Slope", &surface->maxSlopeAngleDeg, 0.5f, 0.0f, 89.0f, "%.1f deg");
             ImGui::SetNextItemWidth(160.0f);
             changed |= property::DragFloat("Agent Radius", &surface->agentRadius, 0.05f, 0.0f, 5.0f, "%.2f m");
-            ImGui::SetItemTooltip("歩行可能面をこの幅だけ内側へ削ります (Recast の walkableRadius)。");
+            ImGui::SetItemTooltip(LOCT("Erodes the walkable surface inward by this width (Recast walkableRadius)."));
             ImGui::SetNextItemWidth(160.0f);
             changed |= property::DragFloat("Agent Height", &surface->agentHeight, 0.05f, 0.1f, 10.0f, "%.2f m");
             ImGui::SetNextItemWidth(160.0f);
             changed |= property::DragFloat("Max Climb", &surface->maxClimb, 0.02f, 0.0f, 5.0f, "%.2f m");
             ImGui::SetItemTooltip(
-                "Walkable Modifier の縁でこの高さを超える段差があるセルを歩行不可にします\n"
-                "(Recast の walkableClimb)。0 にすると崖の上下が地続きになります。");
+                LOCT("Makes cells unwalkable where a step at the edge of a Walkable Modifier exceeds this height\n"
+                     "(Recast walkableClimb). At 0, the top and bottom of a cliff become contiguous."));
             ImGui::SetNextItemWidth(160.0f);
             changed |= property::DragInt("Agent Type ID", &surface->agentTypeId, 1, 0, 31);
 
             if (ErosionIsInactive(*surface) && surface->agentRadius > 0.0f) {
                 ImGui::TextColored(kWarnColor,
-                    "\xe2\x9a\xa0 Agent Radius %.2f m は Cell Size %.2f m に対して小さく、侵食が起きません "
-                    "(Cell Size < %.2f m が必要)",
+                    LOCT("\xe2\x9a\xa0 Agent Radius %.2f m is small relative to Cell Size %.2f m, so no erosion occurs "
+                         "(Cell Size < %.2f m is required)"),
                     surface->agentRadius, surface->cellSize, surface->agentRadius * 2.0f);
             }
 
@@ -360,7 +361,7 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
                     pct(stats.obstructedCells), pct(stats.erodedCells));
                 if (!surface->bakeDebug.IsValid())
                     ImGui::TextColored(kDimColor,
-                        "格子が大きいため Voxels 表示は使えません (Cell Size を上げてください)");
+                        LOCT("The Voxels view is unavailable because the grid is large (increase Cell Size)"));
             }
 
             ImGui::Unindent();
@@ -369,11 +370,10 @@ void NavigationPanel::DrawSurfaceList(EditorContext& ctx)
     }
 
     if (!any) {
-        ImGui::TextColored(kWarnColor, "NavMesh Surface がありません。");
+        ImGui::TextColored(kWarnColor, LOCT("There is no NavMesh Surface."));
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextColored(kDimColor,
-            "Terrain を持つ GameObject に NavMesh Surface を追加するか、床の GameObject へ "
-            "Walkable の NavMesh Modifier を付けてください。");
+            LOCT("Add a NavMesh Surface to a GameObject with a Terrain, or attach a Walkable NavMesh Modifier to a floor GameObject."));
         ImGui::PopTextWrapPos();
     }
 }
@@ -427,8 +427,8 @@ void NavigationPanel::DrawAgentDiagnostics(EditorContext& ctx)
     for (int type : orphanTypes) {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextColored(kWarnColor,
-            "\xe2\x9a\xa0 agentTypeId=%d の Agent に対応するベイク済み Surface がありません。"
-            "この Agent は経路を引けません。", type);
+            LOCT("\xe2\x9a\xa0 No baked Surface matches the Agent with agentTypeId=%d. "
+                 "This Agent cannot find paths."), type);
         ImGui::PopTextWrapPos();
     }
 }

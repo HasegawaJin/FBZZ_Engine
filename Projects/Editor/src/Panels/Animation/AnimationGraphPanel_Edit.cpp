@@ -31,6 +31,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/UI/Widgets/Toast.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
@@ -333,11 +334,11 @@ void AnimationGraphPanel::RenameLayer(EditorContext& ctx,
 {
     m_layerRenameError.clear();
     if (oldName.empty() || animator.FindLayer(oldName) == nullptr) {
-        m_layerRenameError = "Layer が見つかりません。";
+        m_layerRenameError = LOCT("Layer not found.");
         return;
     }
     if (newName.empty()) {
-        m_layerRenameError = "Layer 名を空にできません。";
+        m_layerRenameError = LOCT("The Layer name cannot be empty.");
         return;
     }
     if (oldName == newName) {
@@ -349,7 +350,7 @@ void AnimationGraphPanel::RenameLayer(EditorContext& ctx,
                     [&](const scene::AnimationLayer& layer) {
                         return layer.name == newName;
                     })) {
-        m_layerRenameError = "同名の Layer が既に存在します。";
+        m_layerRenameError = LOCT("A Layer with the same name already exists.");
         return;
     }
 

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Geometry/LODGroupComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
@@ -37,7 +38,7 @@ void DrawRendererMaterialStatus(EditorContext& ctx, size_t submeshCount, bool sk
         return;
     }
 
-    ImGui::TextDisabled("%zu material slot(s) — Material コンポーネントで割り当てます",
+    ImGui::TextDisabled(LOCT("%zu material slot(s) — assigned in the Material component"),
                         mc->SlotCount());
 }
 
@@ -116,9 +117,9 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             property::Checkbox("Cast Shadows", &mr.castShadows);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip(
-                    "ShadowPass はシーンを光源視点でもう一度描く。\n"
-                    "影が絵に出ないオブジェクト (小物・天井裏・遠景) を外すと、\n"
-                    "見た目を変えずにシャドウ描画量をそのぶん減らせる。");
+                    LOCT("ShadowPass redraws the scene from the light's viewpoint.\n"
+                         "Excluding objects whose shadows do not show in the picture (small props, behind ceilings, distant scenery)\n"
+                         "reduces shadow drawing by that amount without changing the look."));
 
             if (mr.castShadows) {
                 property::Checkbox("Bake Static Shadow", &mr.bakeStaticShadow);
@@ -159,7 +160,7 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
             property::Checkbox("Cull Below Last LOD", &group.cullBelowLastLevel);
             property::DragFloat("Fade Duration", &group.fadeDuration, 0.01f, 0.0f, 2.0f, "%.2f s");
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("LOD を入れ替えるときのディザクロスフェード時間。0 で即差し替え");
+                ImGui::SetTooltip(LOCT("Dither crossfade time when swapping LODs. 0 swaps instantly"));
             }
 
             int removeLevel = -1;

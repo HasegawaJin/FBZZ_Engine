@@ -10,6 +10,7 @@
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Fluid/Baking/FluidBaker.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
@@ -213,7 +214,7 @@ void DrawSiblingOutputs()
     RefreshSiblingOutputs();
     ImGui::SeparatorText("Baked Outputs");
     if (s_state.outputs.empty()) {
-        ImGui::TextDisabled("まだ焼いていません (.fluid の隣に出力がありません)。");
+        ImGui::TextDisabled(LOCT("Not baked yet (no output next to the .fluid)."));
         return;
     }
     if (!ImGui::BeginTable("##outputs", 2, ImGuiTableFlags_SizingStretchProp)) {
@@ -230,7 +231,7 @@ void DrawSiblingOutputs()
         if (ImGui::SmallButton(FileNameOf(path).c_str())) {
             widgets::RequestAssetReveal(NormalizeAssetPath(path), false);
         }
-        Tooltip("Asset Browser で見せます。");
+        Tooltip(LOCT("Shown in the Asset Browser."));
         ImGui::PopID();
     }
     ImGui::EndTable();
@@ -302,7 +303,7 @@ void DrawRecipeSummary()
         ImGui::EndTable();
     }
     if (recipe.sources.empty() || CountEnabled(recipe.sources) == 0) {
-        ImGui::TextColored(kErrorColor, "有効な発生源がありません。焼いても何も写りません。");
+        ImGui::TextColored(kErrorColor, LOCT("There is no valid source. Baking will show nothing."));
     }
 }
 
@@ -333,7 +334,7 @@ void StartBake()
 {
     FluidBakeService* service = BakeService();
     if (service == nullptr) {
-        SetStatus("焼きの窓口 (FluidBakeService) が繋がっていません。", true);
+        SetStatus(LOCT("The bake gateway (FluidBakeService) is not connected."), true);
         return;
     }
     if (BakeJobActive()) {
@@ -350,7 +351,7 @@ void StartBake()
     s_bakeJobId = id;
     s_bakeJobPath = s_state.path;
     s_bakeStarted = std::chrono::steady_clock::now();
-    SetStatus(s_state.recipe.bake.mode == fluid::FluidBakeMode::Volume3D ? "3D で焼いています…" : "焼いています…",
+    SetStatus(s_state.recipe.bake.mode == fluid::FluidBakeMode::Volume3D ? LOCT("Baking in 3D...") : LOCT("Baking ..."),
               false);
 }
 
@@ -404,19 +405,19 @@ void DrawBakeProgress()
         return;
     }
     const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_bakeStarted).count();
-    const char* stage = status->state == FluidJobState::Queued     ? "  待機中"
-                      : status->state == FluidJobState::Encoding   ? "  書き出し中"
+    const char* stage = status->state == FluidJobState::Queued     ? LOCT("  Queued")
+                      : status->state == FluidJobState::Encoding   ? LOCT("  Writing")
                                                                    : "";
     char label[64];
     std::snprintf(label, sizeof(label), "%.0f%%  (%.1f s)%s", status->progress * 100.0f, elapsed, stage);
     ImGui::ProgressBar(status->progress, { -1.0f, 0.0f }, label);
     if (s_bakeJobPath != s_state.path) {
-        ImGui::TextDisabled("焼いているのは %s です。", FileNameOf(s_bakeJobPath).c_str());
+        ImGui::TextDisabled(LOCT("Baking: %s."), FileNameOf(s_bakeJobPath).c_str());
     }
     if (ImGui::SmallButton("Cancel Bake")) {
         (void)service->Cancel(s_bakeJobId);
     }
-    Tooltip("2D の焼きは途中で止められないため、書き出しは最後まで続きます (結果は捨てます)。");
+    Tooltip(LOCT("2D baking cannot be stopped midway, so the export continues to the end (the result is discarded)."));
 }
 
 /// @brief 焼き上がった直後だけ出す。.mat が既にあれば焼きのたびにサービスが追従させているので、ここは «作る» ための入口。
@@ -429,12 +430,12 @@ void DrawMaterialButton()
     if (ImGui::Button("Create / Update Particle Material", { -1.0f, 0.0f })) {
         std::string materialPath;
         if (WriteParticleMaterial(s_state.path, s_state.lastBake, materialPath)) {
-            SetStatus(materialPath + " を書きました。ParticleEmitter の Material へ割り当てて使います。", false);
+            SetStatus(materialPath + LOCT(" written. Assign it to the Material of a ParticleEmitter to use it."), false);
             widgets::RequestAssetReveal(materialPath, false);
         }
     }
     ImGui::EndDisabled();
-    Tooltip("コマ割り・再生モード・FPS・Motion Vector の強さ・ブレンドを焼いた結果どおりに設定します。");
+    Tooltip(LOCT("Sets the frame layout, playback mode, FPS, Motion Vector strength and blending exactly as baked."));
 }
 
 void DrawBakeSection()
@@ -447,11 +448,11 @@ void DrawBakeSection()
     }
     ImGui::EndDisabled();
     if (volumeMode)
-        Tooltip("保存済みのレシピを 3D で解き直してレイマーチで焼き、.fluid の隣へ <名前>.dds / _mv.dds を書きます。\n"
-                "Fluid Editor の未保存の変更は入りません。裏で焼くので、その間もエディターは操作できます。");
+        Tooltip(LOCT("Re-solves the saved recipe in 3D and bakes it by raymarching, writing <name>.dds / _mv.dds next to the .fluid.\n"
+                     "Unsaved changes in the Fluid Editor are not included. It bakes in the background, so the editor stays usable."));
     else
-        Tooltip("保存済みのレシピを解き直し、.fluid の隣へ _Flipbook.png / _MV.png / _Velocity.png を書きます。\n"
-                "Fluid Editor の未保存の変更は入りません。裏で焼くので、その間もエディターは操作できます。");
+        Tooltip(LOCT("Re-solves the saved recipe and writes _Flipbook.png / _MV.png / _Velocity.png next to the .fluid.\n"
+                     "Unsaved changes in the Fluid Editor are not included. It bakes in the background, so the editor stays usable."));
     DrawBakeProgress();
     DrawStatus();
     DrawMaterialButton();
@@ -478,14 +479,14 @@ void DrawFluidAssetInspector(const std::string& absPath,
         s_context->requests.Post(request::OpenFluidEditor{ absPath });
     }
     ImGui::EndDisabled();
-    Tooltip("発生源・力・障害物・見た目・出力の編集と、ライブプレビューは Fluid Editor で行います。\n"
-            "Asset Browser で .fluid をダブルクリックしても開きます。");
+    Tooltip(LOCT("Editing sources, forces, obstacles, look and output, and the live preview, are done in the Fluid Editor.\n"
+                 "Double-clicking a .fluid in the Asset Browser also opens it."));
 
     if (s_state.loaded) {
         DrawRecipeSummary();
     } else {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
-        ImGui::TextWrapped("読み込めませんでした: %s", s_state.loadError.c_str());
+        ImGui::TextWrapped(LOCT("Failed to load: %s"), s_state.loadError.c_str());
         ImGui::PopStyleColor();
     }
     DrawBakeSection();

@@ -10,6 +10,7 @@
 #include <Editor/Asset/Browser/AssetSearch.hpp>
 #include <Editor/Asset/Browser/AssetTypeFilter.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Instances/InstanceSetAsset.hpp>
 #include <Engine/Asset/Registry/AssetKind.hpp>
@@ -108,7 +109,7 @@ void AssetBrowserPanel::DrawFilterChips()
         dl->AddText({ chipMin.x + st.FramePadding.x + labelW, chipMin.y + st.FramePadding.y },
                     IM_COL32(245, 246, 250, hovered ? 255 : 150), " x");
         if (hovered) {
-            ImGui::SetTooltip("クリックで %s フィルタを外す", label);
+            ImGui::SetTooltip(LOCT("Click to remove the %s filter"), label);
         }
         ImGui::PopID();
 

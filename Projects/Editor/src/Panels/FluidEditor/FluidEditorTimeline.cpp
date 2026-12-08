@@ -10,6 +10,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Fluid/Authoring/FluidRecipeWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -475,23 +476,23 @@ void DrawTimeline(EditorContext& ctx, State& state)
     if (ImGui::Button(state.playing ? "Pause###fe_play" : "Play###fe_play")) {
         state.playing = !state.playing;
     }
-    ImGui::SetItemTooltip("再生 / 一時停止 (Space)");
+    ImGui::SetItemTooltip(LOCT("Play / Pause (Space)"));
     ImGui::SameLine();
     if (ImGui::Button("|<##fe_home")) {
         state.playhead = 0.0f;
         state.playing = false;
     }
-    ImGui::SetItemTooltip("先頭へ (Home)");
+    ImGui::SetItemTooltip(LOCT("Jump to start (Home)"));
     ImGui::SameLine();
     if (ImGui::Button("<##fe_prev")) {
         StepFrame(state, -1);
     }
-    ImGui::SetItemTooltip("1 コマ戻る (Left)");
+    ImGui::SetItemTooltip(LOCT("Back 1 frame (Left)"));
     ImGui::SameLine();
     if (ImGui::Button(">##fe_next")) {
         StepFrame(state, 1);
     }
-    ImGui::SetItemTooltip("1 コマ進む (Right)");
+    ImGui::SetItemTooltip(LOCT("Forward 1 frame (Right)"));
     ImGui::SameLine();
     ImGui::Checkbox("Loop##fe_loop", &state.loop);
     ImGui::SameLine();
@@ -502,7 +503,7 @@ void DrawTimeline(EditorContext& ctx, State& state)
         (void)InsertMotionKeyAtPlayhead(ctx, state);
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("選んだ部品に再生位置でキーを打つ (K)。キーは右クリックで消す");
+    ImGui::SetItemTooltip(LOCT("Key the selected part at the playhead (K). Right-click a key to delete it"));
     ImGui::SameLine();
     ImGui::TextDisabled("solved %.2f s%s | drag snaps to frames (Alt = free)", state.preview.SolvedUntil(),
                         state.preview.IsSolving() ? " (solving...)" : "");
@@ -567,12 +568,13 @@ void DrawTimeline(EditorContext& ctx, State& state)
         }
         if (hover.kind == HitKind::Key) {
             const PartSpan span = SpanOf(recipe, rows[static_cast<std::size_t>(hover.row)], g);
-            ImGui::SetTooltip("Key  t = %.2f s\nドラッグで移動 (Alt で自由) / 右クリックで削除",
+            ImGui::SetTooltip(LOCT("Key  t = %.2f s\nDrag to move (Alt for free) / right-click to delete"),
                               span.keyTimes[static_cast<std::size_t>(hover.key)]);
         } else if (hover.kind == HitKind::Body) {
-            ImGui::SetTooltip("ドラッグで開始をずらす (キーも一緒に動く。Ctrl で開始だけ)\n右クリックでメニュー");
+            ImGui::SetTooltip(LOCT("Drag to shift the start (keys move with it; Ctrl moves only the start)\n"
+                                   "Right-click for the menu"));
         } else if (hover.kind == HitKind::End) {
-            ImGui::SetTooltip("ドラッグで長さを変える。右端まで引くと «最後まで»");
+            ImGui::SetTooltip(LOCT("Drag to change the length. Dragging to the right edge makes it run to the end"));
         }
     }
 

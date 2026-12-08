@@ -286,7 +286,7 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
     const renderer::ITexture* texture = handle.IsValid()
         ? ws.thumbnailResources->Get(handle) : nullptr;
     if (texture == nullptr) {
-        cached.brokenReason = "元画像を読み込めません";
+        cached.brokenReason = LOCT("The original image cannot be loaded");
         return cached;
     }
 
@@ -298,8 +298,8 @@ const AssignedSpriteThumb& ResolveAssignedSpriteThumb(const std::string& referen
         asset::ResolveSpriteReference(reference, width, height);
     if (!resolved.resolved) {
         cached.brokenReason = resolved.status == asset::SpriteResolveStatus::MetaMissing
-            ? "元画像の .meta を読めません (Sprite 型でインポートされていますか)"
-            : "この ID / 名前の Sprite が .meta にありません";
+            ? LOCT("The .meta of the original image cannot be read (was it imported as a Sprite type?)")
+            : LOCT("No Sprite with this ID / name exists in the .meta");
         return cached;
     }
 

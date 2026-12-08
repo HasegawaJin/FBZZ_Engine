@@ -280,7 +280,7 @@ ComponentHeaderResult ComponentHeader(const char* label, ImU32 accent,
         ImGui::PopStyleVar();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             const char* tooltip = !toggle.editable && toggle.unavailableReason ? toggle.unavailableReason
-                : toggle.mixed ? "有効状態が混在しています。チェックすると全対象を有効にします。"
+                : toggle.mixed ? LOCT("The enabled state is mixed. Checking it enables all targets.")
                 : LOCT(*enabled ? "Enabled - uncheck to disable this component"
                                 : "Disabled - check to enable this component");
             ImGui::SetTooltip("%s", tooltip);

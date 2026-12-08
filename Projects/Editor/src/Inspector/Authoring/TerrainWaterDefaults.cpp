@@ -17,13 +17,13 @@ constexpr const char* kDefaultTerrainLayerMaterialPaths[4] = {
 
 constexpr WaterMaterialPreset kWaterMaterialPresets[] = {
     { "Ocean", "Assets/Materials/Water/Ocean.mat",
-      "外洋。大きなうねりと白波。環境風を強く受ける。" },
+      "Open sea. Large swells and whitecaps. Strongly affected by ambient wind." },
     { "Lake",  "Assets/Materials/Water/Lake.mat",
-      "湖。穏やかな小波。環境風は弱めに受ける。" },
+      "Lake. Gentle ripples. Weakly affected by ambient wind." },
     { "River", "Assets/Materials/Water/River.mat",
-      "川。Flow Direction へ流れ、浮いている物体を押し流す。" },
+      "River. Flows along Flow Direction and carries floating objects away." },
     { "Flat",  "Assets/Materials/Water/Flat.mat",
-      "波のない静水 (池・プール)。風も水流も受けない。" },
+      "Still water with no waves (pond, pool). Unaffected by wind and currents." },
 };
 
 } // namespace

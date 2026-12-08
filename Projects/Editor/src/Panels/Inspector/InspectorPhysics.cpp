@@ -11,6 +11,7 @@
 #include <Engine/Scene/Components/Physics/VolumeComponent.hpp>
 #include "InspectorCommon.hpp"
 #include <Editor/Op/EditorOperator.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
 #include <cstring>
@@ -61,8 +62,8 @@ void DrawColliderMaterialDetails(scene::ColliderComponent& col, scene::GameObjec
     // 数値だけでは正常時と区別が付かないため、失敗を明示する。
     if (!resolved) {
         ImGui::TextColored({ 1.0f, 0.4f, 0.3f, 1.0f },
-                           "参照を解決できません。下の値は最後に解決できた値です");
-        ImGui::TextDisabled("パスの綴りとアセットの実在を確認してください");
+                           LOCT("Cannot resolve the reference. The values below are the last ones that resolved"));
+        ImGui::TextDisabled(LOCT("Check the path spelling and that the asset exists"));
     }
 
     ImGui::TextDisabled("Restitution %.3f  /  Friction %.3f (static %.3f)  /  Density %.3f",
@@ -71,14 +72,14 @@ void DrawColliderMaterialDetails(scene::ColliderComponent& col, scene::GameObjec
                         col.material.staticFriction,
                         col.material.density);
     if (resolved) {
-        ImGui::TextDisabled("値の編集は .physmat 側で行う (参照している全コライダーへ反映)");
+        ImGui::TextDisabled(LOCT("Edit values on the .physmat side (reflected to every collider referencing it)"));
     }
 
     // Density は RigidBody の Mass Mode が From Density のときだけ質量へ効く。既定の
     // Manual では density をいくら変えても何も起きないため、ここで断る。
     if (auto* rb = go.GetComponent<scene::RigidBodyComponent>();
         rb && rb->massMode != scene::MassMode::FromDensity) {
-        ImGui::TextDisabled("Density は RigidBody の Mass Mode = From Density でのみ質量に反映されます");
+        ImGui::TextDisabled(LOCT("Density is reflected in mass only when RigidBody Mass Mode = From Density"));
     }
 }
 
@@ -165,7 +166,7 @@ void DrawTerrainCollider(scene::TerrainColliderComponent& col, scene::GameObject
 {
     DrawColliderFields(col, go, ctx);
     if (!go.GetComponent<scene::TerrainComponent>()) {
-        ImGui::TextColored({ 1.0f, 0.6f, 0.2f, 1.0f }, "TerrainComponent が同じ GO に必要です");
+        ImGui::TextColored({ 1.0f, 0.6f, 0.2f, 1.0f }, LOCT("TerrainComponent is required on the same GO"));
     }
     SyncColliderPreview(go, col);
 }
@@ -330,29 +331,29 @@ void DrawJointStatus(const scene::JointComponent& joint, scene::GameObject& go, 
     ImGui::TextUnformatted("Not connected");
     ImGui::PopStyleColor();
     if (!hasSelfBody) {
-        ImGui::TextDisabled("この GameObject に Rigid Body がありません");
+        ImGui::TextDisabled(LOCT("This GameObject has no Rigid Body"));
         return;
     }
     if (joint.type == scene::JointType::Chain) {
         if (joint.chainBodies.empty()) {
-            ImGui::TextDisabled("Chain Bodies に 2 節目以降を並べてください");
+            ImGui::TextDisabled(LOCT("Place the 2nd and later segments in Chain Bodies"));
         }
         return;
     }
     if (!joint.connectedBody.IsValid() && !joint.connectToParent) {
-        ImGui::TextDisabled("Connected Body を指すか Connect To Parent を入れてください");
+        ImGui::TextDisabled(LOCT("Point to a Connected Body or enable Connect To Parent"));
         return;
     }
     if (ctx.activeScene && joint.connectedBody.IsValid()) {
         scene::GameObject* target = joint.connectedBody.Resolve(*ctx.activeScene);
         if (!target) {
-            ImGui::TextDisabled("Connected Body の参照先が見つかりません");
+            ImGui::TextDisabled(LOCT("The Connected Body reference target was not found"));
         } else if (!target->GetComponent<scene::RigidBodyComponent>()) {
-            ImGui::TextDisabled("相手 (%s) に Rigid Body がありません", target->name.c_str());
+            ImGui::TextDisabled(LOCT("The other (%s) has no Rigid Body"), target->name.c_str());
         }
         return;
     }
-    ImGui::TextDisabled("Play 中に PhysicsSystem が張ります");
+    ImGui::TextDisabled(LOCT("PhysicsSystem creates it during Play"));
 }
 
 void DrawJoint(scene::JointComponent& joint, scene::GameObject& go, EditorContext& ctx)
@@ -447,7 +448,7 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
                 ImGui::BeginDisabled();
                 property::DragFloat("Mass", &mass, 0.05f, 0.0f, 100000.0f);
                 ImGui::EndDisabled();
-                ImGui::TextDisabled("コライダー体積 x 密度から算出 (Play 中も追従)");
+                ImGui::TextDisabled(LOCT("Computed from collider volume x density (follows during Play too)"));
             } else if (property::DragFloat("Mass", &mass, 0.05f, 0.0f, 100000.0f)) {
                 body.SetMass(mass);
             }
@@ -495,7 +496,7 @@ void DrawPhysicsInspectors(scene::GameObject* go, EditorContext& ctx, std::any& 
             // 流れ (Flow Field / 環境流) との結合係数。0 = 受けない (オプトイン)。
             // 正本はコンポーネント側で、PhysicsSystem が毎フレーム剛体へ押し込む。
             widgets::RangeField("Flow Coupling", rb.flowCoupling, 0.0f, 20.0f, "%.2f",
-                                "流れに引きずられる強さ [1/s]。0 で風も水流も受けない");
+                                LOCT("How strongly it is dragged by flow [1/s]. 0 receives neither wind nor current"));
             property::Checkbox("Allow Sleeping", &body.m_allowSleeping);
             property::Checkbox("Use CCD", &body.m_useCCD);
             property::DragFloat("CCD Radius", &body.m_ccdRadius, 0.01f, 0.001f, 1000.0f);

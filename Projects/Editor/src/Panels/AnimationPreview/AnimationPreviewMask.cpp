@@ -11,6 +11,7 @@
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/References/AssetSidecarPath.hpp>
 #include <Core/Util/PathUtil.hpp>
@@ -187,7 +188,7 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
         (std::max)(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 3.0f,
                    160.0f);
     if (!DrawAnimationMaskPreviewWidget(ctx, modelPath, maskPath, previewHeight)) {
-        ImGui::TextDisabled("モデルと .mask を指定してください。");
+        ImGui::TextDisabled(LOCT("Specify a model and a .mask."));
     }
 }
 

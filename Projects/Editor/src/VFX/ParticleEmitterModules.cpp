@@ -13,6 +13,7 @@
 #include <Editor/UI/Widgets/ImGuiWidgets.hpp>
 #include <Editor/VFX/ParticleEditWidgets.hpp>
 #include <Editor/VFX/ParticleMaterialFactory.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Fluid/Rendering/VelocityFieldAtlas.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterPresets.hpp>
@@ -149,17 +150,17 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
             changed = true;
         }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Follow Emitter = 原点と向きがエミッターに追従します。\n"
-                              "渦や吸い込みはこちら。乱流は World のままにしてください。");
+            ImGui::SetTooltip(LOCT("Follow Emitter = the origin and orientation follow the emitter.\n"
+                              "Use it for vortices and suction. Leave turbulence as World."));
     }
 
     const char* speedLabel = force.fieldType == Type::Baked ? "Field Scale" : "Speed [m/s]";
     changed |= ImGui::DragFloat(speedLabel, &force.strength, 0.05f, -1000.0f, 1000.0f);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(force.fieldType == Type::Baked
-            ? "焼いた場の値 [m/s] に掛ける無次元の倍率。"
-            : "その点で媒質がどう動いているか [m/s]。\n"
-              "粒子がどれだけ乗るかは エミッターの Flow Coupling が決めます。");
+            ? LOCT("Dimensionless multiplier applied to the baked field values [m/s].")
+            : LOCT("How the medium is moving at that point [m/s].\n"
+              "How much particles ride along is decided by the emitter's Flow Coupling."));
     }
 
     if (force.fieldType == Type::Uniform || force.fieldType == Type::Vortex)
@@ -168,7 +169,7 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
     if (!showSpace && force.fieldType == Type::Uniform) {
         changed |= ImGui::DragFloat("Water Swell Amplitude [m]", &force.waterSwellAmplitude, 0.02f, 0.0f, 3.0f);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("0 で無効。半径内の水面に、Direction の XZ 方向へ進むうねりを加えます。");
+            ImGui::SetTooltip(LOCT("0 disables it. Adds a swell traveling in the XZ direction of Direction to the water surface within the radius."));
         }
         changed |= ImGui::DragFloat("Water Swell Wavelength [m]", &force.waterSwellWavelength, 0.2f, 2.0f, 1000.0f);
     }
@@ -176,22 +177,22 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
         if (!showSpace) {
             changed |= ImGui::DragFloat("Water Vortex Depth [m]", &force.waterSwellAmplitude, 0.05f, 0.0f, 24.0f);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("0 は通常の渦。正の値で水面にくぼみと螺旋の波を作ります。");
+                ImGui::SetTooltip(LOCT("0 is an ordinary vortex. Positive values create a depression and spiral waves on the water surface."));
             }
             changed |= ImGui::DragFloat("Water Spiral Spacing [m]", &force.waterSwellWavelength, 0.2f, 2.0f, 1000.0f);
         }
         const float axisLength = force.direction.Length();
         const float upright = axisLength > 1.0e-4f ? std::abs(force.direction.y) / axisLength : 0.0f;
         if (upright < scene::kWaterVortexUprightDot)
-            ImGui::TextDisabled("軸が寝ています。水面に渦潮 (穴) を作るのは軸がほぼ鉛直の渦だけです。\n"
-                                "Axis を (0, 1, 0) にすると掘ります (GameObject の回転も効きます)。");
+            ImGui::TextDisabled(LOCT("The axis is lying down. Only a nearly vertical vortex can carve a whirlpool (hole) in the water surface.\n"
+                                "Set Axis to (0, 1, 0) to dig one (the GameObject rotation also counts)."));
     }
 
     if (force.fieldType != Type::Baked) {
         changed |= ImGui::DragFloat("Radius [m]", &force.radius, 0.05f, 0.0f, 1000.0f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("0 = 減衰なしで全体に効きます。\n"
-                              "シーン全体の «環境流» は Scene Environment 側にあります。");
+            ImGui::SetTooltip(LOCT("0 = no falloff, affects everything.\n"
+                              "The scene-wide \"ambient flow\" lives in Scene Environment."));
         if (force.radius > 0.0f) {
             changed |= ImGui::DragFloat("Falloff Power", &force.falloffPower, 0.01f, 0.01f, 16.0f);
         }
@@ -207,13 +208,13 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
                                            ctx.projectRoot);
         changed |= widgets::DragVec3("Extents [m]", force.vectorFieldExtents, 0.05f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("焼いた場をワールドのどの寸法へ貼るか (半径)。\n"
-                              "同じ 1 枚を «部屋いっぱいの渦» と «手のひらの渦» に使い回せます。");
+            ImGui::SetTooltip(LOCT("World dimension (radius) onto which the baked field is mapped.\n"
+                              "The same single field can be reused for a \"room-filling vortex\" and a \"palm-sized vortex\"."));
         if (force.vectorFieldPath.empty()) {
-            ImGui::TextDisabled("Baked Field が未設定のため、この流れは何もしません。");
+            ImGui::TextDisabled(LOCT("No Baked Field is set, so this flow does nothing."));
         } else
-            ImGui::TextDisabled("CPU / GPU どちらのシミュレーションでも効きます\n"
-                                "(常駐できる場は %u 枚まで)。",
+            ImGui::TextDisabled(LOCT("Works in both CPU and GPU simulation\n"
+                                "(up to %u resident fields)."),
                                 asset::VelocityFieldAtlas::kMaxTiles);
     }
     return changed;
@@ -282,7 +283,7 @@ bool DrawFlowFieldList(std::vector<scene::FlowFieldSettings>& forces,
         ImGui::EndPopup();
     }
     if (forces.empty()) {
-        ImGui::TextDisabled("流れがありません。粒子は初速と重力だけで飛びます。");
+        ImGui::TextDisabled(LOCT("There is no flow. Particles fly only by initial velocity and gravity."));
     }
     return changed;
 }
@@ -545,7 +546,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
             changed = true;
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-            ImGui::SetTooltip("Loop 時に定常状態の粒子を最初から投入する");
+            ImGui::SetTooltip(LOCT("Spawns particles in steady state from the start when looping"));
         }
 
         changed |= ImGui::Checkbox("Rate envelope", &emitter.useEmitRateCurve);
@@ -646,13 +647,13 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         // Motion へ直に出す。
         changed |= widgets::DragVec3("Acceleration [m/s^2]", emitter.gravity, 0.05f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("粒子だけに掛かる加速度 [m/s^2]。\n"
-                              "物理の重力 (ProjectSettings) とは別で、絵として落ち方を決めます。");
+            ImGui::SetTooltip(LOCT("Acceleration applied to particles only [m/s^2].\n"
+                              "Separate from physics gravity (ProjectSettings); it sets how they fall visually."));
         changed |= ImGui::DragFloat("Flow Coupling [1/s]", &emitter.flowCoupling, 0.01f, 0.0f, 100.0f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("流れにどれだけ乗るか。v += (流速 - v) * この値 * dt。\n"
-                              "大きいほど素早く流れに乗り、0 で流れを完全に無視します。\n"
-                              "旧 Velocity Damping と同じ枠・同じ単位です。");
+            ImGui::SetTooltip(LOCT("How much particles ride the flow. v += (flow velocity - v) * this value * dt.\n"
+                              "The larger it is, the faster they ride the flow; 0 ignores the flow completely.\n"
+                              "Same slot and unit as the old Velocity Damping."));
         changed |= ImGui::SliderFloat("Inherit Velocity", &emitter.inheritVelocity, 0.0f, 1.0f);
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("Adds a fraction of emitter world velocity at birth. Local simulation already follows the emitter.");
@@ -679,8 +680,8 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         changed |= ImGui::DragFloat("Size End [m]", &emitter.sizeEnd, 0.005f, 0.0f, 10.0f);
         changed |= widgets::DragVec3("Size Axis Scale", emitter.sizeAxisScale, 0.01f, 0.0f, 100.0f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("軸ごとのサイズ倍率。X<Y で縦長 (立ち上る炎)、X>Y で平たい (衝撃波)。\n"
-                              "Billboard は XY のみ、Mesh Particle は Z も使います。");
+            ImGui::SetTooltip(LOCT("Size multiplier per axis. X<Y is tall (rising flame), X>Y is flat (shockwave).\n"
+                              "Billboard uses only XY; Mesh Particle also uses Z."));
         if (ImGui::SmallButton("Uniform##SizeAxis")) {
             emitter.sizeAxisScale = { 1, 1, 1 };
             changed = true;
@@ -710,9 +711,9 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
     if (section == Section::APPEARANCE && BeginModule("Color over Lifetime", &emitter.useColorGradient, true, changed)) {
         changed |= ImGui::SliderFloat("Color Variation", &emitter.colorVariation, 0.0f, 1.0f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("粒子ごとに RGB を独立してばらつかせます。\n"
-                              "同色の粒子が集まって一枚のベタ塗りに見えるのを防ぎ、\n"
-                              "炎・火花に明度差と軽い色相差が出ます。");
+            ImGui::SetTooltip(LOCT("Varies RGB independently per particle.\n"
+                              "Prevents particles of the same color from looking like a flat fill,\n"
+                              "and gives flames and sparks brightness and slight hue variation."));
 
         if (!emitter.useColorGradient || (emitter.trail.trailEnabled && emitter.trail.trailRibbon)) {
             float cs[4] = { emitter.colorStart.x, emitter.colorStart.y, emitter.colorStart.z, emitter.colorStart.w };
@@ -734,7 +735,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
             changed |= widgets::GradientEditor("Color Gradient", emitter.colorGradient, &ctx.projectRoot);
             if (emitter.blackbodyEnabled)
                 ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
-                    "Blackbody 有効: RGB は色温度から作られ、ここでの RGB は使われません (アルファのみ有効)");
+                    LOCT("Blackbody enabled: RGB is generated from the color temperature, so the RGB here is not used (only alpha is effective)"));
         } else {
             changed |= ImGui::DragFloat("Color Curve Power", &emitter.colorCurvePower, 0.01f, 0.01f, 10.0f);
             ImGui::TextDisabled("Start/End color blend. Enable the checkbox for a gradient.");
@@ -762,15 +763,15 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         if (emitter.blackbodyEnabled) {
             if (!emitter.useColorGradient)
                 ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
-                    "Color over Lifetime を有効にしてください (アルファはグラデーション側が持ちます)");
+                    LOCT("Enable Color over Lifetime (alpha is held by the gradient)"));
             changed |= widgets::CurveEditor("Temperature (K)", emitter.temperatureCurve, 3000.0f, 96.0f, &ctx.projectRoot);
-            ImGui::TextDisabled("炎 1000-1600K / 溶鉄 1800K / 爆轟閃光 3000K+ / 落雷 20000K");
+            ImGui::TextDisabled(LOCT("Flame 1000-1600K / molten iron 1800K / detonation flash 3000K+ / lightning 20000K"));
             changed |= ImGui::DragFloat("Reference (K)", &emitter.blackbodyReferenceTemperature,
                                         10.0f, 500.0f, 12000.0f);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("この温度で Intensity どおりの明るさになります。\n"
-                                  "輝度は T^4 に比例するので、これより高い部分は HDR で白熱し、\n"
-                                  "低い部分は彩度を保ったまま暗く沈みます。");
+                ImGui::SetTooltip(LOCT("At this temperature the brightness matches Intensity.\n"
+                                  "Luminance is proportional to T^4, so parts hotter than this glow white-hot in HDR,\n"
+                                  "and cooler parts sink darker while keeping their saturation."));
             changed |= ImGui::DragFloat("Intensity", &emitter.blackbodyIntensity, 0.01f, 0.0f, 100.0f);
             // 実際に焼き込まれる色を出す。数値だけでは温度と見た目が結び付かない。
             scene::RefreshParticleRuntimeGradient(emitter, runtime);
@@ -806,8 +807,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         changed |= ImGui::Checkbox("Use Rotation Curve", &emitter.useRotationCurve);
         if (emitter.useRotationCurve) {
             changed |= widgets::CurveEditor("Spin Multiplier", emitter.rotationCurve, 2.0f, 96.0f, &ctx.projectRoot);
-            ImGui::TextDisabled("角速度への時間倍率。頭を高く末尾を 0 にすると"
-                                "「勢いよく回り始めて止まる」破片になります。");
+            ImGui::TextDisabled(LOCT("Time multiplier for angular velocity. A high start and 0 at the end gives debris that \"starts spinning vigorously and then stops\"."));
         }
         EndModule();
     }
@@ -816,8 +816,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
     if (section == Section::MOTION && BeginModule("Drag over Lifetime", &emitter.useDragCurve, false, changed)) {
         if (emitter.useDragCurve) {
             changed |= widgets::CurveEditor("Drag Multiplier", emitter.dragCurve, 4.0f, 96.0f, &ctx.projectRoot);
-            ImGui::TextDisabled("エミッターの Flow Coupling に掛かります。"
-                                "後半を高くすると噴き出した後で急に空気抵抗が効きます。");
+            ImGui::TextDisabled(LOCT("Multiplies the emitter's Flow Coupling. A higher second half makes air resistance suddenly take effect after the burst."));
         } else {
             ImGui::TextDisabled("Enable to modulate Flow Coupling over lifetime.");
         }
@@ -838,8 +837,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
             changed |= ImGui::DragFloat("Sample Interval", &emitter.trail.trailSampleInterval,
                                         0.001f, 0.001f, 1.0f, "%.3fs");
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("履歴を刻む間隔。短いほど尾が滑らかになりますが、"
-                                  "同じ点数でも尾は短くなります。");
+                ImGui::SetTooltip(LOCT("Interval at which history is recorded. Shorter is smoother, but with the same point count the trail becomes shorter."));
             changed |= ImGui::SliderFloat("Tip Width", &emitter.trail.trailWidthScale, 0.0f, 1.0f);
             changed |= ImGui::SliderFloat("Tip Alpha", &emitter.trail.trailAlphaScale, 0.0f, 1.0f);
             float tint[4] = { emitter.trail.trailColorTint.x, emitter.trail.trailColorTint.y,
@@ -851,26 +849,23 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
             changed |= ImGui::Checkbox("Continuous Ribbon", &emitter.trail.trailRibbon);
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip(
-                    "履歴点をポリラインとみなし、1 枚の連続した帯として描きます。\n"
-                    "剣閃・魔法の軌跡のように「幅のある帯」が主役の表現に使います。\n"
-                    "ビルボード方式は太くすると粒の連なりが露見するため、太い帯には向きません。");
+                    LOCT("Treats the history points as a polyline and draws one continuous ribbon.\n"
+                    "Use it for effects where a \"wide ribbon\" is the star, like sword slashes or magic trails.\n"
+                    "The billboard mode is not suited to thick ribbons because the chain of particles becomes visible."));
             }
             if (emitter.trail.trailRibbon) {
                 changed |= ImGui::DragFloat("Ribbon Width", &emitter.trail.trailRibbonWidth, 0.01f, 0.0f, 20.0f,
                                             "%.3f m");
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("0 のときは粒子サイズをそのまま帯の幅として使います。");
+                    ImGui::SetTooltip(LOCT("At 0 the particle size is used as the ribbon width as is."));
                 }
-                ImGui::TextDisabled("帯は 1 エミッターぶんをまとめて 1 DrawCall で描くため、"
-                                    "色は粒子ごとではなく Color Start / End を帯の長さ方向へ配ります。");
-                ImGui::TextDisabled("粒子ごとの色ゆらぎを尾へ乗せたい場合はビルボード方式のままにしてください。");
+                ImGui::TextDisabled(LOCT("The ribbon of one emitter is drawn in a single draw call, so color is distributed along the ribbon length from Color Start / End instead of per particle."));
+                ImGui::TextDisabled(LOCT("To apply per-particle color variation to the trail, keep the billboard mode."));
             } else {
-                ImGui::TextDisabled("尾は履歴点へビルボードを連ねて描きます"
-                                    "(本体と同じマテリアル・ブレンドが自動的に適用されます)。");
+                ImGui::TextDisabled(LOCT("The trail is drawn as billboards chained along the history points (the same material and blend as the body are applied automatically)."));
             }
             if (emitter.simulationMode == scene::ParticleSimulationMode::Gpu)
-                ImGui::TextDisabled("GPU シミュレーションは履歴を保持できないため、"
-                                    "Trail 有効時は CPU で実行されます。");
+                ImGui::TextDisabled(LOCT("GPU simulation cannot hold history, so it runs on the CPU while Trail is enabled."));
         } else {
             ImGui::TextDisabled("Enable to give each particle its own trail.");
         }
@@ -930,9 +925,9 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
                         changed = true;
                     }
                     if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("当たってよいコライダーのレイヤーです (ビット n = レイヤー n)。\n"
-                                          "既定は全レイヤー。地面だけに当てたいときはここで絞ります。");
-                    ImGui::TextDisabled("トリガーには当たりません (通過を検知する体積で、跳ね返る面ではないため)");
+                        ImGui::SetTooltip(LOCT("Layers of colliders that may be hit (bit n = layer n).\n"
+                                          "All layers by default. Narrow it here to hit only the ground."));
+                    ImGui::TextDisabled(LOCT("Triggers are not hit (they are volumes that detect passing through, not surfaces to bounce off)"));
                 }
                 if (emitter.collisionMode == scene::ParticleCollisionMode::Plane) {
                     changed |= ImGui::DragFloat("Plane Y [m]", &emitter.collisionPlaneY, 0.01f, -10000.0f, 10000.0f);
@@ -957,16 +952,15 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
             ImGui::SetTooltip("Particles queued on the target emitter per event");
         }
-        ImGui::TextDisabled("イベントの «発生した位置» が対象エミッターへ渡ります "
-                            "(当たった点 / 消えた点)");
+        ImGui::TextDisabled(LOCT("The \"position where the event occurred\" is passed to the target emitter (hit point / death point)"));
         ImGui::Separator();
         changed |= ImGui::SliderFloat("Inherit Velocity##subEmitter",
                                       &emitter.subEmitterInheritVelocity, 0.0f, 1.0f);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("このエミッターが «発火元の粒子» に呼ばれたとき、その速度を初速へ継ぐ割合です。\n"
-                              "0 (既定) なら継ぎません。丸ごと継ぐと発火元と同じ向きへ流れるだけになるので、\n"
-                              "当たりの火花は 0.1〜0.3 程度から試してください。\n"
-                              "エミッター自身の移動を継ぐ Emission の Inherit Velocity とは別の値です。");
+            ImGui::SetTooltip(LOCT("When this emitter is called by a \"source particle\", the fraction of that velocity inherited as initial velocity.\n"
+                              "0 (default) inherits nothing. Inheriting it fully just flows in the same direction as the source,\n"
+                              "so for hit sparks try about 0.1 to 0.3.\n"
+                              "This is separate from Inherit Velocity in Emission, which inherits the emitter's own movement."));
         EndModule();
     }
 
@@ -992,9 +986,9 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         }
         changed |= ImGui::DragInt("Render Priority", &emitter.renderPriority, 1, -1000, 1000);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("エミッター間の描画順。小さいほど先に描かれ、奥に見えます。\n"
-                              "炎(小さい値)と煙(大きい値)のように重ねると前後が安定します。\n"
-                              "同値のときはカメラから遠い順に描画されます。");
+            ImGui::SetTooltip(LOCT("Draw order between emitters. Smaller values are drawn first and appear further back.\n"
+                              "Layering flame (small value) and smoke (large value) keeps the front-to-back order stable.\n"
+                              "On ties they are drawn from farthest from the camera."));
 
         // .mat 参照。変更時はキャッシュを無効化してレンダーパスに再ロードさせる。
         // テクスチャを直接落とした場合は加算の .mat を用意して差し替える。
@@ -1004,26 +998,26 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
             runtime.loadedTexturePath.clear();
             changed = true;
         }
-        ImGui::TextDisabled(".png/.tga/.dds もドロップできます (加算の .mat を作成)");
+        ImGui::TextDisabled(LOCT(".png/.tga/.dds can also be dropped (creates an additive .mat)"));
         if (emitter.materialPath.empty())
             ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
-                "Material 未設定: ParticleFallback.mat (加算の丸い光) で描かれます");
+                LOCT("No Material: drawn with ParticleFallback.mat (additive round glow)"));
         else {
-            ImGui::TextDisabled("ブレンド・フリップブック・歪み・煙・影は Material の Inspector で編集します");
+            ImGui::TextDisabled(LOCT("Blend, flipbook, distortion, smoke and shadows are edited in the Material Inspector"));
         }
         changed |= widgets::AssetPathField("Mesh Particle (optional)", emitter.meshParticlePath,
                                            ".fbx,.obj,.mesh,.fzasset,.gltf,.glb", ctx.projectRoot);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("«メッシュ粒子として描くか» のスイッチです。空でなければ有効。\n"
-                              "指定したパスは読み込まれません — 形は同じ GameObject の\n"
-                              "MeshRenderer が持ちます (互換のため型は文字列のまま)。");
+            ImGui::SetTooltip(LOCT("Switch for \"draw as mesh particles\". Enabled when not empty.\n"
+                              "The specified path is not loaded. The shape belongs to the MeshRenderer\n"
+                              "on the same GameObject (the type stays a string for compatibility)."));
         if (!emitter.meshParticlePath.empty()) {
             // «別のモデルを指定したのに変わらない» / «何も出ない» の 2 つが、この欄で
             // 一番多い詰まり方。要求を画面に出しておく (どちらも黙って失敗する)。
             ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
-                "パスは使われません: 形は同じ GameObject の MeshRenderer が正本です");
+                LOCT("The path is not used: the shape comes from the MeshRenderer on the same GameObject"));
             ImGui::TextColored({ 1.0f, 0.78f, 0.35f, 1.0f },
-                "CPU シミュレーションでは MeshTrailComponent も必須 (無いと 1 粒も描かれません)");
+                LOCT("CPU simulation also requires MeshTrailComponent (without it not a single particle is drawn)"));
         }
         EndModule();
     }
@@ -1077,12 +1071,12 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         auto& light = emitter.light;
         changed |= ImGui::SliderFloat("Ratio", &light.lightRatio, 0.0f, 1.0f);
         if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("光らせる粒子の割合です。粒子ごとに固定で、寿命の間は変わりません。");
+            ImGui::SetTooltip(LOCT("Fraction of particles that glow. Fixed per particle and does not change over its lifetime."));
         }
         changed |= ImGui::DragInt("Max Lights", &light.lightMaxCount, 1.0f, 0, 64);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("このエミッターから出す本数の上限です。明るい順に選びます。\n"
-                              "ライトの枠は LightComponent と共有です (LightComponent が優先)。");
+            ImGui::SetTooltip(LOCT("Upper limit on the number of lights emitted by this emitter. Chosen in order of brightness.\n"
+                              "The light budget is shared with LightComponent (LightComponent takes priority)."));
         changed |= ImGui::DragFloat("Range", &light.lightRange, 0.05f, 0.0f, 100.0f, "%.2f m");
         changed |= ImGui::Checkbox("Range x Particle Size", &light.lightRangeFromSize);
         changed |= ImGui::DragFloat("Intensity", &light.lightIntensity, 0.05f, 0.0f, 1000.0f);
@@ -1091,8 +1085,7 @@ bool DrawParticleEmitterModules(scene::ParticleEmitterSettings& emitter, EditorC
         changed |= ImGui::Checkbox("Fade With Alpha", &light.lightFadeWithAlpha);
         if (emitter.simulationMode == scene::ParticleSimulationMode::Gpu)
             ImGui::TextColored({ 1.0f, 0.65f, 0.3f, 1.0f },
-                               "Lights を入れると CPU シミュレーションへ縮退します "
-                               "(粒子の位置が CPU に無いと光源にできないため)");
+                               LOCT("Adding Lights degrades to CPU simulation (a particle cannot act as a light source if its position is not on the CPU)"));
         EndModule();
     }
 

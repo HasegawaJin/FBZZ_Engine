@@ -4,6 +4,7 @@
 /// @date    2026-06-06
 #include <Editor/UI/EditorTaskOverlay.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <imgui.h>
 #include <cmath>
 #include <cstdio>
@@ -90,7 +91,7 @@ void EditorTaskOverlay::Render()
         if (s_status[0] != '\0') {
             ImGui::TextUnformatted(s_status);
         } else {
-            ImGui::TextDisabled("処理中...");
+            ImGui::TextDisabled(LOCT("Processing..."));
         }
 
         ImGui::Spacing();

@@ -10,6 +10,7 @@
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Prefab/PrefabSerializer.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
 #include <Engine/Scene/Components/Audio/AudioSourceComponent.hpp>
@@ -310,12 +311,12 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
     ImGui::EndDisabled();
 
     if (playing) {
-        ImGui::TextDisabled("Play 中は開けません (先に停止してください)。");
+        ImGui::TextDisabled(LOCT("Cannot be opened during Play (stop first)."));
     } else if (inPrefabEdit)
         // 編集中でも切り替えられる。今のプレハブは保存してから閉じる。
-        ImGui::TextDisabled("今のプレハブを保存して、こちらへ切り替えます。");
+        ImGui::TextDisabled(LOCT("Saves the current prefab and switches to this one."));
     else {
-        ImGui::TextDisabled("今のシーンを一時退避して中身を再生します。尺は VFX Timeline で詰めます。");
+        ImGui::TextDisabled(LOCT("Temporarily sets the current scene aside and plays this one. Tune the duration in VFX Timeline."));
     }
 
     const VfxAssetSummary& summary = GetVfxAssetSummary(diskPath);
@@ -332,19 +333,19 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
                             summary.rootPlayOnAwake ? " / play on awake" : "",
                             summary.rootAutoDestroy ? " / auto destroy" : "");
         if (summary.endless) {
-            ImGui::TextDisabled("尺: 無限 (ループする要素がある)");
+            ImGui::TextDisabled(LOCT("Duration: infinite (contains looping elements)"));
         } else
-            ImGui::TextDisabled("尺: %s%s", FormatVfxSeconds(summary.effectiveDuration).c_str(),
-                                summary.authoredDuration > 0.0f ? " (指定)" : " (配下から算出)");
+            ImGui::TextDisabled(LOCT("Duration: %s%s"), FormatVfxSeconds(summary.effectiveDuration).c_str(),
+                                summary.authoredDuration > 0.0f ? LOCT(" (specified)") : LOCT(" (computed from children)"));
     } else {
         // ルートに VFXComponent が無いと VFXSystem が時刻を配らず、何も鳴らない。
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "ルートに VFX コンポーネントがありません。");
+                           LOCT("The root has no VFX component."));
     }
 
     ImGui::SeparatorText("Layers");
     if (summary.entries.empty()) {
-        ImGui::TextDisabled("子オブジェクトがありません。");
+        ImGui::TextDisabled(LOCT("There are no child objects."));
         return;
     }
 
@@ -385,7 +386,7 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
                 // 開く前に «どの設定で落ちたか» まで出す (ParticleGpuSimulation.hpp の趣旨)。
                 ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning), "[CPU]");
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("GPU を要求していますが %s のため CPU で回ります",
+                    ImGui::SetTooltip(LOCT("GPU is requested but it runs on the CPU because of %s"),
                                       entry.gpuFallbackField.c_str());
             }
         }
@@ -400,7 +401,7 @@ void DrawVfxAssetInspector(EditorContext& ctx, const std::string& diskPath)
                                 FormatVfxSeconds(entry.end).c_str());
         else if (entry.hasWindow)
             // VFXElement の duration <= 0 は「ルートが終わるまで開いたまま」。
-            ImGui::TextDisabled("%s - ルート終了", FormatVfxSeconds(entry.start).c_str());
+            ImGui::TextDisabled(LOCT("%s - root ends"), FormatVfxSeconds(entry.start).c_str());
         else {
             ImGui::TextDisabled("-");
         }

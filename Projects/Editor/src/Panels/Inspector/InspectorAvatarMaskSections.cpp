@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -91,8 +92,8 @@ void AvatarMaskEditor::DrawDefaultInclude()
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
         ImGui::SetTooltip(
-            "OFF: 下の一覧に無いボーンは weight 0 (上半身だけ有効、などに使う)\n"
-            "ON : 下の一覧に無いボーンは weight 1 (指だけ除外、などに使う)");
+            LOCT("OFF: bones not in the list below get weight 0 (use for upper body only, etc.)\n"
+                 "ON : bones not in the list below get weight 1 (use to exclude only the fingers, etc.)"));
     }
 }
 
@@ -109,17 +110,17 @@ void AvatarMaskEditor::DrawSkeletonSource()
     }
     if (m_sourceChanged) {
         ImGui::TextColored(EditorTheme::Color(ThemeColor::Warning),
-                           "元FBXが変更されています。ボーン構成とマスクルールを確認してください。");
+                           LOCT("The source FBX has changed. Check the bone structure and mask rules."));
         ImGui::SameLine();
         if (ImGui::SmallButton("Accept Current FBX")) {
             m_mask.skeletonSourceSignature = m_currentSourceSignature;
             m_dirty = true;
         }
     } else if (m_sourceSignatureMissing && !m_mask.skeletonSourcePath.empty()) {
-        ImGui::TextDisabled("FBX変更検知の基準は未保存です。Applyで現在のFBXを基準にします。");
+        ImGui::TextDisabled(LOCT("The reference for FBX change detection is not saved. Apply sets the current FBX as the reference."));
     }
 
-    ImGui::TextDisabled("FBXを指定すると階層ツリーが表示されます。ツリーのボーンをドラッグして範囲へ追加できます。");
+    ImGui::TextDisabled(LOCT("Specifying an FBX shows the hierarchy tree. Drag bones from the tree to add them to a range."));
 }
 
 void AvatarMaskEditor::DrawPresetButtons()
@@ -247,7 +248,7 @@ void AvatarMaskEditor::DrawAdvancedRules()
                 m_dirty = true;
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
-                ImGui::SetTooltip("ボーン名 (\"Spine1\") またはパス (\"Hips/Spine/Spine1\")");
+                ImGui::SetTooltip(LOCT("Bone name (\"Spine1\") or path (\"Hips/Spine/Spine1\")"));
             }
 
             ImGui::TableNextColumn();
@@ -263,10 +264,10 @@ void AvatarMaskEditor::DrawAdvancedRules()
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                 ImGui::SetTooltip(
-                    "0 なら配下一律。1 以上でこのボーンから下へ段階的に weight を立ち上げ、\n"
-                    "上半身/下半身の境界でポーズが折れるのを防ぎます。\n"
-                    "ランプは「指定したボーン自身」から始まるため、depth を上げるほど\n"
-                    "起点の骨は weight に届かなくなります (右の Ramp 列が実効値)。");
+                    LOCT("At 0, it is uniform over the descendants. At 1 or more, weight ramps up gradually downward from this bone,\n"
+                         "preventing the pose from breaking at the upper/lower body boundary.\n"
+                         "The ramp starts at \"the specified bone itself\", so the higher the depth,\n"
+                         "the less the starting bone reaches the weight (the Ramp column on the right is the effective value)."));
             }
 
             // ランプの実効値
@@ -295,13 +296,13 @@ void AvatarMaskEditor::DrawAdvancedRules()
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
                     if (rootFallsShort) {
                         ImGui::SetTooltip(
-                            "起点の %s は %.2f までしか効きません "
-                            "(Base Layer が %.0f%% 残ります)。\n"
-                            "weight どおりに効かせたいなら depth を 0 にしてください。",
+                            LOCT("The starting %s only takes effect up to %.2f "
+                                 "(%.0f%% of the Base Layer remains).\n"
+                                 "To make it take effect exactly as the weight says, set depth to 0."),
                             entry.bonePath.empty() ? "(bone)" : entry.bonePath.c_str(),
                             ramp.front(), (1.0f - ramp.front()) * 100.0f);
                     } else {
-                        ImGui::SetTooltip("起点から順に、この実効ウェイトで効きます。");
+                        ImGui::SetTooltip(LOCT("Takes effect from the starting point in order with these effective weights."));
                     }
                 }
             }

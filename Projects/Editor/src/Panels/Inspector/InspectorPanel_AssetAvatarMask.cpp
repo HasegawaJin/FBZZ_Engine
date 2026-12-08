@@ -38,6 +38,7 @@
 #include <Engine/Asset/Data/DataAsset.hpp>
 #include <Engine/Asset/Data/DataAssetRegistry.hpp>
 #include <Editor/Script/Managed/ManagedDataAssetEditor.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Tools/TerrainPaintLibrary.hpp>
 #include <Engine/Asset/Terrain/FzTerrainSerializer.hpp>
 #include <Engine/Scene/Terrain/TerrainAssetSerializer.hpp>
@@ -146,7 +147,7 @@ void InspectorPanel::DrawAvatarMaskAssetInspector(EditorContext& ctx, const std:
     const float previewHeight =
         (std::max)(ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing(), 180.0f);
     if (!s_animationMaskPreview.DrawPreview(ctx, absPath, *inspectorState.mask.draft, previewHeight)) {
-        ImGui::TextDisabled("FBX と .mask を指定するとプレビューできます。");
+        ImGui::TextDisabled(LOCT("Specify an FBX and a .mask to preview."));
     }
 }
 

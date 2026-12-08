@@ -17,6 +17,7 @@
 #include <Editor/UI/Appearance/EditorTheme.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Editor/Script/Managed/ManagedScriptSettings.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/ComponentRegistry.hpp>
 
 #include <imgui.h>
@@ -89,7 +90,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState&
         if (selected.size() == owners.size()) {
             enabledState = ReadManagedInspectorEnabled(ctx, targets);
         } else {
-            enabledState.diagnostic = "同じ型の Script が複数あります。本文で操作する個体を選択してください。";
+            enabledState.diagnostic = LOCT("There are several Scripts of the same type. Select the one to operate on in the body.");
         }
         bool enabled = enabledState.enabled;
         const widgets::ComponentToggleOptions toggle{enabledState.editable, enabledState.mixed, enabledState.diagnostic.c_str()};
@@ -98,7 +99,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState&
         if (header.enabledChanged) {
             const auto result = ApplyManagedInspectorEnabled(ctx, targets, enabled);
             if (!result.ok) {
-                DrawManagedDiagnostic("切り替えできません", result.message);
+                DrawManagedDiagnostic(LOCT("Cannot switch"), result.message);
             }
         }
         if (header.open) {
@@ -111,16 +112,16 @@ void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState&
                     std::string& choice = state.managedSelectedScripts[key];
                     for (const auto* candidate : matches[index]) if (candidate->savedScriptId == choice) entry = candidate;
                     ImGui::PushID(owners[index]->instanceId.c_str());
-                    const std::string label = owners[index]->name + " のスクリプト";
-                    std::string preview = "選択してください";
+                    const std::string label = owners[index]->name + LOCT("'s script");
+                    std::string preview = LOCT("Please select");
                     for (size_t candidateIndex = 0; candidateIndex < matches[index].size(); ++candidateIndex)
                         if (matches[index][candidateIndex] == entry) {
-                            preview = "スクリプト " + std::to_string(candidateIndex + 1);
+                            preview = LOCT("Script ") + std::to_string(candidateIndex + 1);
                         }
                     if (ImGui::BeginCombo(label.c_str(), preview.c_str())) {
                         for (size_t candidateIndex = 0; candidateIndex < matches[index].size(); ++candidateIndex) {
                             const auto* candidate = matches[index][candidateIndex];
-                            const std::string option = "スクリプト " + std::to_string(candidateIndex + 1) + "##" + candidate->savedScriptId;
+                            const std::string option = LOCT("Script ") + std::to_string(candidateIndex + 1) + "##" + candidate->savedScriptId;
                             if (ImGui::Selectable(option.c_str(), candidate == entry)) {
                                 choice = candidate->savedScriptId;
                                 entry = candidate;
@@ -139,7 +140,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState&
                 reflector.Draw();
                 reflector.Finish();
             } else {
-                ImGui::TextWrapped("操作するスクリプトを選択してください。");
+                ImGui::TextWrapped(LOCT("Select the script to operate."));
             }
             widgets::EndComponentBody(body);
         }
@@ -870,7 +871,7 @@ void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& sta
 
     // Transform
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
-        ImGui::TextWrapped("Play の C# 設定は一時編集です。Edit の設定と履歴には影響しません。");
+        ImGui::TextWrapped(LOCT("Play C# settings are temporary edits. They do not affect Edit settings or history."));
         DrawManagedSelectionSettings(ctx, state, gos);
         return;
     }

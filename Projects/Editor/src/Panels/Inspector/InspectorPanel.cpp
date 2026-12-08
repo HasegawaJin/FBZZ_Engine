@@ -123,7 +123,7 @@ void DrawSceneEnvironment(EditorContext& ctx)
     bool changed = false;
     changed |= ImGui::Checkbox(LOC("Ambient Wind"), &environment.enabled);
     if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("シーン全体に一律で流れる媒質。切ると雲と水面はコンポーネント固有の設定へ戻ります。");
+        ImGui::SetTooltip(LOCT("A medium that flows uniformly through the whole scene. When off, clouds and water surfaces return to each component's own settings."));
     }
     if (environment.enabled) {
         changed |= widgets::DragVec3(LOC("Direction"), environment.direction, 0.01f);
@@ -381,7 +381,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     }
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
         ImGui::TextUnformatted(go->name.c_str());
-        ImGui::TextWrapped("Play の C# 設定は一時編集です。Edit の設定と履歴には影響しません。");
+        ImGui::TextWrapped(LOCT("Play C# settings are temporary edits. They do not affect Edit settings or history."));
         DrawScriptInspectors(go, ctx);
         return;
     }
@@ -675,7 +675,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
 
     // 自分は有効でも親が無効なら、下のコンポーネントは全部止まっている。チェックが入ったままなので、理由を 1 行で出す。
     if (go->activeSelf() && !go->activeInHierarchy()) {
-        ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f }, "親の GameObject が無効なため、この GameObject とコンポーネントは動いていません");
+        ImGui::TextColored({ 1.0f, 0.75f, 0.3f, 1.0f }, LOCT("The parent GameObject is disabled, so this GameObject and its components are not running"));
         ImGui::Spacing();
     }
 

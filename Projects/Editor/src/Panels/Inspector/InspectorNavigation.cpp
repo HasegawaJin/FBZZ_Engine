@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-17
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
+#include <Editor/UI/Localization.hpp>
 #include <Engine/Scene/Components/Physics/ColliderComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshAgentComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshModifierComponent.hpp>
@@ -32,12 +33,12 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
             property::DragFloat("Cell Size", &surface.cellSize, 0.05f, 0.1f, 10.0f);
             property::DragFloat("Max Slope (deg)", &surface.maxSlopeAngleDeg, 0.5f, 0.0f, 89.0f);
             property::DragFloat("Agent Radius", &surface.agentRadius, 0.05f, 0.0f, 5.0f);
-            ImGui::SetItemTooltip("歩行可能面をこの幅だけ内側へ削ります (Recast の walkableRadius)。\n"
-                                  "Cell Size の半分未満だと 1 セルも削られず、設定が効きません。");
+            ImGui::SetItemTooltip(LOCT("Erodes the walkable surface inward by this width (Recast walkableRadius).\n"
+                                       "Below half of Cell Size, not even one cell is eroded and the setting has no effect."));
             property::DragFloat("Agent Height", &surface.agentHeight, 0.05f, 0.1f, 10.0f);
             property::DragFloat("Max Climb", &surface.maxClimb, 0.02f, 0.0f, 5.0f);
-            ImGui::SetItemTooltip("Walkable Modifier の縁でこの高さを超える段差があるセルを歩行不可にします\n"
-                                  "(Recast の walkableClimb)。0 にすると台の上と地面が地続きになります。");
+            ImGui::SetItemTooltip(LOCT("Makes cells unwalkable where a step at the edge of a Walkable Modifier exceeds this height\n"
+                                       "(Recast walkableClimb). At 0, the top of a platform and the ground become contiguous."));
 
             ImGui::Spacing();
             if (ImGui::TreeNode("Area Costs")) {
@@ -87,7 +88,7 @@ void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::an
                                      ImVec4{ 1.0f, 0.42f, 0.35f, 1.0f });
                 ImGui::PopTextWrapPos();
             }
-            ImGui::TextDisabled("一覧・一括ベイク・診断は Tools > Navigation...");
+            ImGui::TextDisabled(LOCT("List, batch baking, and diagnostics are in Tools > Navigation..."));
         });
 
     // 本体は Reflect() の宣言から描く。カードの既定順 (Surface → Modifier → Agent) を保つため、自動 Inspector ではなくここで呼ぶ。
