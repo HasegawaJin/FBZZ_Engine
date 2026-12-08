@@ -226,6 +226,7 @@ flowchart TB
 
 ## 10. 残っている課題
 
-- **大きいファイルの残り**: `ShadowPass.cpp` (約 1100 行)。`ParticlePass.cpp` はエミッターの振り分け・PSO 要求だけにし、CPU 板の転送 (`ParticleCpuEmitter.cpp`)・GPU 粒子 (`ParticleGpuEmitter.cpp`)・リボン (`ParticleTrailRibbons.cpp` / `ParticleTrailRibbonBuilder.cpp`)・自己影 (`ParticleSelfShadow.cpp`)・束縛と PSO 選択 (`ParticleDrawBindings.cpp`)・反応マスク (`ParticleReactivePass.cpp`)・重なり診断 (`ParticleOverdrawPass.cpp`) へ分割済み。`ShadowPass.cpp` は収集・提出・タイル描画・静的キャッシュ・PSO 要求へ分割済み。
-- **テストの揺れ**: `ManagedDataAssetAuthoringTest.LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB` が全件実行のときだけ落ちる (単独では通る。Editor 側。グラフィックスとは無関係)。
-- **Editor のリファクタ**: 見送り中 (Graphics の変更で壊れた呼び出しだけ直した)。
+- **大きいファイル**: `ParticlePass.cpp` と `ShadowPass.cpp` は役割ごとのファイルへ分割済み (それぞれ約 180 行・約 280 行の振り分けだけが残る)。
+- **スキニングの IRenderer**: Engine のパス文脈からは `device` を外した。prepared-skinning のバックエンド登録が `IRenderer` の同一性で引くため、`SupportsCapturedSkinning` とスキニング準備は `IRenderer&` のまま組み立て層 (`RenderSystem`) から引数で受け取る。`IRenderContext` へ狭めるには登録の鍵を変える必要がある。
+- **テストの揺れ**: `ManagedDataAssetAuthoringTest.LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB` (Editor 側) は、一時的な共有違反を再試行するようにしてから全件実行で通っている。再発したら失敗メッセージの手順名と Win32 エラーで原因を確定する。
+- **Editor のリファクタ**: Roadmap Phase 6 は 6-1〜6-4 が完了。6-5 は結果型の統一と TS 契約の生成まで済み、Undo 付きバスビルダー 53 型と直接コマンド 22 型の Operator への移行が残る。
