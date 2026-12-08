@@ -297,12 +297,12 @@ void RenderSystem(Scene& scene,
 
     // プローブも同じ入力を読むため、グラフ外の捕捉より前に変形と抽出を完了する。
     cpuTrace.SetPhase(cpu_trace::Phase::SKIN);
-    skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx);
+    skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx, renderer);
     {
         // 出力要求の件数を診断するときに、このビューの呼び出しを識別する。
         skinning_demand_detail::OutputDemandScope demandScope(passCtx);
         profiler::frame_timeline::Scope timelineSkinning(profiler::frame_timeline::Event::SKINNING);
-        ExecuteSkinningComputePass(passCtx);
+        ExecuteSkinningComputePass(passCtx, renderer);
     }
     RequestWaterfallFluidForView(scene, camera, cameraFrustum, passCtx.height);
     cpuTrace.SetPhase(cpu_trace::Phase::EXTRACT);

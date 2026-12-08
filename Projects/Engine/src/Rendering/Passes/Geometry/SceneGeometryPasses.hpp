@@ -48,7 +48,9 @@ void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::
 /// @brief スキン付きモデルが共有する参照ポーズバッファを準備する。
 void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resources);
 
-FBZZ_ENGINE_API void ExecuteSkinningComputePass            (RenderPassContext& ctx);
+/// @param[in,out] ctx スキニング要求の出力先を持つビューの文脈。
+/// @param[in] device GPU 計測の記録と準備済みスキニングの backend 照合に使う描画デバイス。ctx の窓口の実体と同じもの。
+FBZZ_ENGINE_API void ExecuteSkinningComputePass            (RenderPassContext& ctx, renderer::IRenderer& device);
 /// @note Mesh* / AnimatorComponent* をキーにした内部キャッシュを破棄する。
 /// @note シーン切り替えやリソースリセットの際に呼ぶこと。
 FBZZ_ENGINE_API void ReleaseSkinningComputeCaches          (renderer::ResourceManager& resources);

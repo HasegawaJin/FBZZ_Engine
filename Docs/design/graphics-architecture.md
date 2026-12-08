@@ -84,7 +84,7 @@ sequenceDiagram
 
 - **RenderGraph**: 宣言 (`RenderGraphDeclaration` と `PassBuilder`)、計画 (`RenderGraphPlanner`: 依存の解析と順序と検査)、実行 (`RenderGraphExecutor`: 資源の束縛と各パスの実行) の 3 つに分かれ、`RenderGraph` はそれを束ねる窓口。ブラックボードも RenderGraph が持つ。
 - **シーン入力**: `RenderInputs` (メッシュ・照明・エフェクトのビュー入力)。Engine が組み立て、Graphics は const で読む。粒子・デカール・水などの入力の値型も `Frame/RenderData/Effects/` にある (値型は読む層のうち最も下に置く)。拡張が要る追加の入力は `RenderExtensionPayloads` の箱に入る (材質も使うので箱の型は RHI にある)。
-- **パス文脈の窓口**: `RenderPassBinding` (`Frame/Passes/Context/`) が上の 4 つの窓口と `RenderGpuScopes` を持つ。`RenderFacadeRegistry` は `IRenderContext` を鍵にするので、`IRenderer&` でも `IRenderContext&` でも同じ登録を引ける。Engine の `scene::RenderPassContext::device` は組み立て専用の `IRenderer&` で、Engine のパスは読まない (スキニング準備などの組み立て側の入口だけが使う)。コンパイル時の検査は `Tests/Graphics/Auto/Pipeline/RenderPassContextNarrowingTests.cpp`。
+- **パス文脈の窓口**: `RenderPassBinding` (`Frame/Passes/Context/`) が上の 4 つの窓口と `RenderGpuScopes` を持つ。`RenderFacadeRegistry` は `IRenderContext` を鍵にするので、`IRenderer&` でも `IRenderContext&` でも同じ登録を引ける。Engine の `scene::RenderPassContext` も `IRenderer&` を保持しない (コンストラクターは `IRenderer&` から 4 つの窓口を作るだけ)。フレーム制御・GPU 計測・準備済みスキニングの backend 照合が要る組み立て側 (`RenderSystem`・`ExecuteSkinningComputePass`・`GpuOutputDemandScope`) は、`IRenderer&` を引数で別に受け取る。コンパイル時の検査は `Tests/Graphics/Auto/Pipeline/RenderPassContextNarrowingTests.cpp` と `Tests/Engine/Auto/Rendering/Passes/EngineRenderPassContextNarrowingTests.cpp`。
 - **カメラ・設定・ライト入力**: `Camera`、`RenderSettings`、`RenderLightingInput`、`RenderEnvironment`。
 - **可視性**: `RenderMeshSpatialIndex` (索引の構築と更新) と、問い合わせ (`RenderMeshFrustumQuery` など)、カリング。
 - **共通資源**: 複数の機能が本当に共有するものだけ (`CommonRenderResources`: フレーム・物体・光源の定数バッファ、既定の PSO、コピー用シェーダー、拡張の状態)。

@@ -173,7 +173,7 @@ void PrepareRenderer(SkinningPassState& pass, RendererStep& step)
 
 } // namespace skinning_preparation_detail
 
-void ExecuteSkinningComputePass(RenderPassContext& ctx)
+void ExecuteSkinningComputePass(RenderPassContext& ctx, renderer::IRenderer& device)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::SkinningCompute");
     AnimationSkinningCpuFrame skinCpu(ctx.resources.Lifetime().FrameStamp(),ctx.scene.GetRenderSceneGeneration(),ctx.resources.Lifetime().CurrentEpoch().GetGeneration(),ctx.resources.GetInstanceId());
@@ -200,10 +200,10 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
         trace->signatureClockProbeNs=skinCpu.Elapsed(probe);
     }
     if (AnimationGpuTraceRequested()) {
-        CaptureAnimationGpuWork(ctx.device.GpuProfGetSnapshot());
+        CaptureAnimationGpuWork(device.GpuProfGetSnapshot());
     }
     // 準備が読み書きする参照を、文脈から切り出して束ねる。以降の準備はこの束を受け取る。
-    skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, ctx.device, ctx.resources, ctx.handles,
+    skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, device, ctx.resources, ctx.handles,
         ctx.skinningRequests, ctx.skinningMatrices, ctx.skinningExecuted, ctx.skinningBatchReceipt,
         ctx.statsSkinningDemandMode, ctx.statsSkinningDemandRequired, ctx.statsSkinningDemandCandidates,
         ctx.statsSkinningDemandPrepared, ctx.statsSkinningDemandSkipped, ctx.statsSkinningPaletteUploads,

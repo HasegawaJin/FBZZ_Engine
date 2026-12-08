@@ -42,7 +42,7 @@ namespace fbzz::scene::skinning_preparation_detail {
 /// @note legacyContext は、引数に RenderPassContext を要求する既存 API の呼び出し専用。直接のフィールド参照には使わない。
 struct SkinningPreparationInputs {
     Scene& scene; ///< スキン付き Renderer と Animator を列挙する Scene の非所有参照。
-    renderer::IRenderer& renderer; ///< 能力照会と GPU 計測の記録先となる描画デバイスの非所有参照。
+    renderer::IRenderer& renderer; ///< GPU 計測の記録先・準備済みスキニングの backend 照合に使う描画デバイスの非所有参照。パス文脈ではなく ExecuteSkinningComputePass の引数から渡る。
     renderer::ResourceManager& resources; ///< 出力バッファの確保・照会を行う資源管理者の非所有参照。
     renderer::RenderPassHandles& handles; ///< スキニング用シェーダーと定数バッファのハンドルを読むための、パス資源の非所有参照。
     std::vector<renderer::RenderSkinningInput>& requests; ///< Graphics が実行するスキニング要求の出力先。準備の開始時に空にする。

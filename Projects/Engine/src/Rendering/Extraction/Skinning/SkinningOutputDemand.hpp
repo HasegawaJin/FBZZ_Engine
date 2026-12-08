@@ -17,6 +17,7 @@
 #define FBZZ_SKINNING_DEMAND_API
 #endif
 
+namespace fbzz::renderer { class IRenderer; }
 namespace fbzz::scene {
 struct RenderPassContext;
 class GameObject;
@@ -28,7 +29,9 @@ struct GpuOutputDemandState;
 /// @see Docs/design/gpu-skinning-demand.md
 class GpuOutputDemandScope final {
 public:
-    FBZZ_SKINNING_DEMAND_API explicit GpuOutputDemandScope(RenderPassContext& context);
+    /// @param[in] context 需要を観測するビューの文脈。
+    /// @param[in] device 準備済みスキニングの backend 照合に使う描画デバイス (文脈の窓口の実体と同じもの)。
+    FBZZ_SKINNING_DEMAND_API GpuOutputDemandScope(RenderPassContext& context, const renderer::IRenderer& device);
     FBZZ_SKINNING_DEMAND_API ~GpuOutputDemandScope();
     GpuOutputDemandScope(const GpuOutputDemandScope&) = delete;
     GpuOutputDemandScope& operator=(const GpuOutputDemandScope&) = delete;

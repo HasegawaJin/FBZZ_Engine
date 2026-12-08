@@ -477,11 +477,11 @@ bool NeedsCurrentOutput(RenderPassContext& context, GameObject& object,
     return renderer::RequiresComputedSkinning(context, captured);
 }
 
-GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context) : m_previous(s_gpuDemandState)
+GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context, const renderer::IRenderer& device) : m_previous(s_gpuDemandState)
 {
     s_gpuDemandState = nullptr;
     if (!renderer::GpuSkinningDemandEnabled() || m_previous
-        || !renderer::SupportsCapturedSkinning(context.device, context.resources)) {
+        || !renderer::SupportsCapturedSkinning(device, context.resources)) {
         return;
     }
     for (EntityID id : context.scene.GetEntities<ScriptComponent>()) {
