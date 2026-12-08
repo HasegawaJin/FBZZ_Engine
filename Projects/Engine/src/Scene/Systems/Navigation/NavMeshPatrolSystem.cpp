@@ -10,6 +10,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSensorComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/AI/BehaviorTreeComponent.hpp>
@@ -171,13 +172,13 @@ void NavMeshPatrolSystem::Update(SystemContext& ctx)
             continue;
         }
         patrol->lastDiagnosticSignature = 0;
+        const bool hasStableBindings = ControlPointTraitsOf(*patrol).targetObjects;
         if (snapshot.points.empty()) {
-            if (patrol->pointSourceMode == ControlPointSourceMode::POINT_OBJECTS) {
+            if (hasStableBindings) {
                 StopPatrolDestination(*patrol, *agent);
             }
             continue;
         }
-        const bool hasStableBindings = patrol->pointSourceMode == ControlPointSourceMode::POINT_OBJECTS;
         const bool trackLiveBinding = hasStableBindings
             && patrol->pointRuntimeMode == ControlPointRuntimeMode::LIVE;
         const NavMeshPatrolPointValue* current = SelectCurrentPoint(

@@ -14,6 +14,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshOffMeshLinkComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Scene/Geometry/SplineCurve.hpp>
@@ -109,24 +110,21 @@ math::Vector3 Offset(const scene::Transform& pose, const math::Vector3& point)
 /// @note 形状が不正でも参照から所属を判断し、修復するための編集対象を保つ。
 bool OwnerReferencesPoint(scene::GameObject& owner, const std::string& guid)
 {
-    const auto contains = [&guid](const auto& rows) {
-        return std::any_of(rows.begin(), rows.end(), [&guid](const auto& row) { return row.target.guid == guid; });
-    };
     if (const auto* water = owner.GetComponent<scene::WaterComponent>(); water
-        && water->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
-        && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE && contains(water->pointBindings)) {
+        && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE
+        && scene::DescribeControlPointSource(*water).ReferencesGuid(guid)) {
         return true;
     }
-    if (const auto* spline = owner.GetComponent<scene::SplineComponent>(); spline
-        && spline->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS && contains(spline->pointBindings)) {
+    if (const auto* spline = owner.GetComponent<scene::SplineComponent>();
+        spline && scene::DescribeControlPointSource(*spline).ReferencesGuid(guid)) {
         return true;
     }
-    if (const auto* line = owner.GetComponent<scene::LineRendererComponent>(); line
-        && line->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS && contains(line->pointBindings)) {
+    if (const auto* line = owner.GetComponent<scene::LineRendererComponent>();
+        line && scene::DescribeControlPointSource(*line).ReferencesGuid(guid)) {
         return true;
     }
-    if (const auto* patrol = owner.GetComponent<scene::NavMeshPatrolComponent>(); patrol
-        && patrol->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS && contains(patrol->waypointBindings)) {
+    if (const auto* patrol = owner.GetComponent<scene::NavMeshPatrolComponent>();
+        patrol && scene::DescribeControlPointSource(*patrol).ReferencesGuid(guid)) {
         return true;
     }
     if (const auto* cloth = owner.GetComponent<scene::ClothComponent>())
@@ -135,8 +133,7 @@ bool OwnerReferencesPoint(scene::GameObject& owner, const std::string& guid)
                 return true;
             }
     const auto* link = owner.GetComponent<scene::NavMeshOffMeshLinkComponent>();
-    return link && link->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
-        && (link->startTarget.guid == guid || link->endTarget.guid == guid);
+    return link && scene::DescribeControlPointSource(*link).ReferencesGuid(guid);
 }
 
 bool SamePose(const scene::Transform& lhs, const scene::Transform& rhs)
@@ -347,7 +344,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
             state.ownerMarkers.push_back({entity, base, offset});
         }
     };
-    if (water && water->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (water && scene::ControlPointTraitsOf(*water).targetObjects) {
         auto points = scene::ResolveWaterControlPointAuthoring(*ctx.activeScene, owner->GetID(), *water, water->pointRuntimeMode);
         if (points.valid) {
             for (size_t index = 0; index < points.points.size(); ++index) {
@@ -387,12 +384,12 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
                 }
             }
         }
-    } else if (water && water->pointSourceMode == scene::ControlPointSourceMode::INLINE
+    } else if (water && scene::ControlPointTraitsOf(*water).inlineNumeric
         && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE) {
         for (const auto& point : water->splinePoints) {
             state.curve.push_back(point.localPosition);
         }
-    } else if (spline && spline->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+    } else if (spline && scene::ControlPointTraitsOf(*spline).targetObjects) {
         const auto points = scene::ResolveSplinePointAuthoring(*ctx.activeScene, owner->GetID(), *spline, spline->pointRuntimeMode);
         if (points.valid) for (size_t index = 0; index < points.points.size(); ++index) {
             auto localPosition = points.points[index].localPosition;
@@ -419,7 +416,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
                     const auto point = points.points[index];
                     auto worldPoint = points.space == scene::LineSpace::Local
                         ? owner->transform.worldPosition + Offset(owner->transform, point) : point;
-                    if (line->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
+                    if (scene::ControlPointTraitsOf(*line).targetObjects
                         && index < line->pointBindings.size()) {
                         addOwnerMarker(line->pointBindings[index].target,
                             points.space == scene::LineSpace::Local ? owner->transform.worldPosition : point,
@@ -447,7 +444,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
                 path.points.reserve(points.points.size());
                 for (size_t index = 0; index < points.points.size(); ++index) {
                     auto point = points.points[index].worldPosition;
-                    if (patrol->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
+                    if (scene::ControlPointTraitsOf(*patrol).targetObjects
                         && index < patrol->waypointBindings.size()) {
                         addOwnerMarker(patrol->waypointBindings[index].target, point, math::Vector3::ZERO);
                         const auto target = BindingTarget(*ctx.activeScene, patrol->waypointBindings[index].target);
@@ -467,7 +464,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
             if (endpoints.valid) {
                 WorldPolyline path;
                 path.points = {endpoints.startPoint, endpoints.endPoint};
-                if (link->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+                if (scene::ControlPointTraitsOf(*link).targetObjects) {
                     addOwnerMarker(link->startTarget, endpoints.startPoint, math::Vector3::ZERO);
                     addOwnerMarker(link->endTarget, endpoints.endPoint, math::Vector3::ZERO);
                     if (const auto* preview = PreviewFor(state.move, BindingTarget(*ctx.activeScene, link->startTarget))) {
@@ -520,7 +517,7 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
     size_t labels = 0;
     constexpr size_t MAX_POINT_LABELS = 32;
     draw->PushClipRect(min, {min.x + size.x, min.y + size.y}, true);
-    if (water && water->pointSourceMode == scene::ControlPointSourceMode::INLINE
+    if (water && scene::ControlPointTraitsOf(*water).inlineNumeric
         && water->surfaceShape != scene::WaterSurfaceShape::RECTANGLE) {
         for (std::size_t index = 0; index < water->splinePoints.size(); ++index) {
             ImVec2 screen;

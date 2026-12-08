@@ -9,6 +9,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/Selection.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/Components/Camera/CameraRigComponents.hpp>
 #include <Engine/Scene/Components/Physics/ConstraintComponents.hpp>
 #include <Engine/Scene/Components/Animation/IKSolverComponent.hpp>
@@ -691,7 +692,7 @@ OpResult Bind(OpContext& context, const OpArgs& args, bool create)
     }
     if (plan->key.kind == ReferenceKind::LOD) {
         plan->writeMode = true;
-        plan->afterMode = static_cast<int>(plan->after.empty() ? scene::ControlPointSourceMode::INLINE : scene::ControlPointSourceMode::POINT_OBJECTS);
+        plan->afterMode = static_cast<int>(scene::ControlPointSourceTraits::ModeFor(!plan->after.empty()));
     }
     if (args.Has("mode")) {
         if (plan->key.kind != ReferenceKind::MOTION_WARP) {

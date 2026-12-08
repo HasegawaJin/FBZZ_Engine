@@ -21,6 +21,7 @@
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
@@ -122,6 +123,13 @@ struct PointAuthoring {
     bool bakeValid = false;
     scene::WaterSurfaceShape bakedWaterShape = scene::WaterSurfaceShape::RECTANGLE;
     float bakedLakeHeight = 0.0f;
+
+    /// @brief 取り込んだ入力元モードの性質。分岐は列挙値ではなくこの値で行う。
+    [[nodiscard]] scene::ControlPointSourceTraits SourceTraits() const
+    {
+        return scene::ControlPointSourceTraits::From(source);
+    }
+
     bool operator==(const PointAuthoring& other) const
     {
         const auto waterPoint = [](const auto& lhs, const auto& rhs) {
@@ -732,8 +740,10 @@ OpResult Convert(OpContext& context, const OpArgs& args)
     if (!plan) {
         return OpResult::Err("NO_OWNER", "WaterまたはSplineの所有者が必要です");
     }
-    const auto desired = args.GetString("source") == "POINT_OBJECTS" ? scene::ControlPointSourceMode::POINT_OBJECTS : scene::ControlPointSourceMode::INLINE;
-    if (plan->before.source == desired) {
+    const bool desiredObjects = args.GetString("source") == "POINT_OBJECTS";
+    const auto desired = scene::ControlPointSourceTraits::ModeFor(desiredObjects);
+    const scene::ControlPointSourceTraits beforeTraits = plan->before.SourceTraits();
+    if (beforeTraits.known && beforeTraits.targetObjects == desiredObjects) {
         OpResult result;
         result.noChange = true;
         return result;
@@ -749,7 +759,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
     std::vector<scene::SplineControlPointValue> splinePoints;
     if (plan->waterKind) {
         auto candidate = *owner->GetComponent<scene::WaterComponent>();
-        if (candidate.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE && desired == scene::ControlPointSourceMode::POINT_OBJECTS && !candidate.splinePoints.empty()) {
+        if (candidate.surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE && desiredObjects && !candidate.splinePoints.empty()) {
             candidate.lakePlaneHeight = candidate.splinePoints.front().localPosition.y;
         }
         auto resolved = scene::ResolveWaterControlPointAuthoring(scene, plan->ownerId, candidate, scene::ControlPointRuntimeMode::LIVE);
@@ -768,7 +778,7 @@ OpResult Convert(OpContext& context, const OpArgs& args)
     }
     plan->after.source = desired;
     plan->after.runtime = scene::ControlPointRuntimeMode::LIVE;
-    if (desired == scene::ControlPointSourceMode::INLINE) {
+    if (!desiredObjects) {
         plan->after.waterPoints = std::move(waterPoints);
         plan->after.splinePoints.clear();
         for (const auto& point : splinePoints) {
@@ -816,7 +826,7 @@ uint32_t NextId(const std::vector<T>& bindings)
 OpResult Add(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
-    if (!plan || plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (!plan || !plan->before.SourceTraits().targetObjects) {
         return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
     }
     auto* owner = context.ctx.activeScene->GetGameObject(plan->ownerId);
@@ -877,7 +887,7 @@ OpResult Add(OpContext& context, const OpArgs& args)
 OpResult EditRow(OpContext& context, const OpArgs& args, const std::string& action)
 {
     auto plan = MakePlan(context.ctx, args);
-    if (!plan || plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (!plan || !plan->before.SourceTraits().targetObjects) {
         return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
     }
     const uint32_t id = static_cast<uint32_t>(args.GetInt("id"));
@@ -921,7 +931,7 @@ OpResult EditRow(OpContext& context, const OpArgs& args, const std::string& acti
 OpResult Attributes(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
-    if (!plan || !plan->waterKind || plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (!plan || !plan->waterKind || !plan->before.SourceTraits().targetObjects) {
         return OpResult::Err("WATER_REQUIRED", "TargetPointを使うWaterが必要です");
     }
     const uint32_t id = static_cast<uint32_t>(args.GetInt("id"));
@@ -962,7 +972,7 @@ OpResult Bake(OpContext& context, const OpArgs& args)
         if (!result.valid) {
             return OpResult::Err("INVALID_POINTS", "現在の点をベイクできません");
         }
-        plan->after.bakedLakeHeight = plan->before.source == scene::ControlPointSourceMode::INLINE
+        plan->after.bakedLakeHeight = plan->before.SourceTraits().inlineNumeric
             && plan->before.waterShape == scene::WaterSurfaceShape::SPLINE_LAKE && !result.points.empty()
             ? result.points.front().localPosition.y : plan->before.lakeHeight;
         plan->after.waterBake = std::move(result.points);
@@ -987,7 +997,7 @@ OpResult Bake(OpContext& context, const OpArgs& args)
 OpResult LakeHeight(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
-    if (!plan || !plan->waterKind || plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (!plan || !plan->waterKind || !plan->before.SourceTraits().targetObjects) {
         return OpResult::Err("LAKE_REQUIRED", "TargetPointを使う湖が必要です");
     }
     auto& scene = *context.ctx.activeScene;
@@ -1065,7 +1075,7 @@ OpResult LakeHeight(OpContext& context, const OpArgs& args)
 OpResult FitLakeShore(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
-    if (!plan || !plan->waterKind || plan->before.source != scene::ControlPointSourceMode::INLINE
+    if (!plan || !plan->waterKind || !plan->before.SourceTraits().inlineNumeric
         || plan->before.runtime != scene::ControlPointRuntimeMode::LIVE) {
         return OpResult::Err("LAKE_REQUIRED", "編集可能な Inline / Live の Water が必要です。");
     }
@@ -1167,7 +1177,7 @@ OpResult FitLakeShore(OpContext& context, const OpArgs& args)
 OpResult FitRiverDrainage(OpContext& context, const OpArgs& args)
 {
     auto plan = MakePlan(context.ctx, args);
-    if (!plan || !plan->waterKind || plan->before.source != scene::ControlPointSourceMode::INLINE
+    if (!plan || !plan->waterKind || !plan->before.SourceTraits().inlineNumeric
         || plan->before.runtime != scene::ControlPointRuntimeMode::LIVE) {
         return OpResult::Err("RIVER_REQUIRED", "編集可能な Inline / Live Water が必要です。");
     }

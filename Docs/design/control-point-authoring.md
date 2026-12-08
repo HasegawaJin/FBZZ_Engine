@@ -167,6 +167,21 @@ Play Sceneの生成、参照再対応、開始callbackとworld同期の完了後
 
 公開状態の分離は同じ形状の二重生成を意味しない。完全な解決入力のsignatureが同じなら両方の公開状態で一つのimmutable形状を共有し、LiveQueryで生成済みの形状を次のSimulation公開でも再利用する。有界のowner内キャッシュで保持し、公開時点、捕捉したowner姿勢、参照寿命、validityはそれぞれの状態で管理する。
 
+## 点の持ち主アダプター (2026-12-08)
+
+点を持つコンポーネントは6種ある。ControlPoint系のWaterとSpline、AdditionalControlPoint系のLine・NavMeshPatrol・Off-Mesh Link、TargetPointReference系のLODGroup中心である。どれも「数値点を自分で持つ (`INLINE`)」か「TargetPoint参照の行で持つ (`POINT_OBJECTS`)」かを `ControlPointSourceMode` で選ぶ。消費側がこの列挙値で分岐すると、同じ分岐が各所に増えるため、分岐は `Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp` に集める。
+
+| 型・関数 | 役割 |
+|---|---|
+| `ControlPointSourceTraits` | 入力元モードの性質 (`known`・`inlineNumeric`・`targetObjects`)。不正な保存値は3つとも偽。書き込み側は `ModeFor(bool)` でモードを選ぶ。 |
+| `DescribeControlPointSource(component)` | 6種のコンポーネントを共通の `ControlPointSourceView` に写す。点数・実行モード・参照行 (安定IDと借用した `ObjectReference`) を持つ。 |
+| `ResolveOwnerControlPoints(scene, owner, component, intent)` | 3系統のどの入力元でも同じ `OwnerControlPointList` (順序付きの点・座標空間・有効・古いベイク・署名) を返す。内部は既存の `Resolve*Authoring` と `Resolve*` を呼ぶだけで、数値は変えない。 |
+| `ResolveLODGroupCenter` | LODの距離中心を解決する。数値指定は所有者の原点、参照指定はTargetPointの位置。 |
+
+解決は呼び出しの境界ごとにオンデマンドで行い、フレーム全体のキャッシュは持たない。理由は、解決結果が参照先のワールド変換の同期状態に依存し、Editの描画・固定ステップ・Play中の再読み取りで読み手と時点が異なる (上の表) ためである。1つの `OwnerControlPointList` は1回の読み取りのための値で、フレームをまたいで保持しない。
+
+分岐を残してよい場所は、各アダプター (`ControlPointAdapters.cpp`・`NavigationControlPoints.cpp`・`PresentationControlPoints.cpp`)、シーンの保存・読込 (`Scene*Codec.cpp` と各コンポーネントの `Reflect`)、Undo用の状態の取り込みと書き戻し (`state.source = component.pointSourceMode` のような複製) だけである。それ以外の消費側 (System・Script proxy・Editorの描画・Inspector・Operatorの前提条件) は `ControlPointTraitsOf` か `DescribeControlPointSource` を使い、列挙値を比較しない。保存キー (`pointSourceMode`・`bakedSourceMode`・`centerSourceMode` など) は変えない。
+
 ## 静的ベイクと性能
 
 Live参照を既定とし、点の自前Tickを作らない。数値解決はowner単位にまとめ、入力が同じなら生成済み形状snapshotのpointerとsignatureを再利用する。LIVEの入力解決と検証には点数に比例する走査と一時バッファ確保が残る。solverは公開済み数値snapshotだけを読み、質点ごとのEntity検索をしない。既存TransformSystemは階層全体を走査するため、点GameObjectの数に比例するCPU/メモリ負荷は残る。Markerはeditor overlayへバッチ描画し、gameのMeshRendererや点ごとのdraw callを追加しない。
@@ -266,6 +281,7 @@ Scene Viewの選択導線も追加した。実OverlayボタンからWater/Spline
 | Water | WaterComponent、WaterSpline、WaterSystem、WaterSurfaceQuery、WaterZoneSnapshot |
 | Spline | SplineComponents、GameplayComponentSystemsのSplineSystem |
 | Cloth | ClothComponentのClothAttachment、ClothSystem、ClothPinBrush |
+| 点の持ち主アダプター | `Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp`、`ControlPointOwnerAdapterTests.cpp` |
 
 RootのAGENTS.mdの依存方向と既存設計を維持する。共通resolverはEngine、操作と表示はEditor、solverはPhysics/Fluidの数式層である。参照/ファイル形式/RHIをPhysicsやFluidへ追加しない。新しいC++実装では参照した仕様を該当する契約や式の近くへDoxygenの@seeで残す。
 

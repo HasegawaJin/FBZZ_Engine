@@ -14,6 +14,7 @@
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointModes.hpp>
 #include <Engine/Scene/GameObject.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -65,6 +66,12 @@ struct AuthoringState {
     math::Vector3 linkEnd{};
     scene::ObjectReference linkStartTarget;
     scene::ObjectReference linkEndTarget;
+
+    /// @brief 取り込んだ入力元モードの性質。分岐は列挙値ではなくこの値で行う。
+    [[nodiscard]] scene::ControlPointSourceTraits SourceTraits() const
+    {
+        return scene::ControlPointSourceTraits::From(source);
+    }
 
     bool operator==(const AuthoringState& other) const;
 };
@@ -974,9 +981,10 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
     if (source != "INLINE" && source != "POINT_OBJECTS") {
         return OpResult::Err("BAD_SOURCE", "sourceにはINLINEまたはPOINT_OBJECTSを指定してください");
     }
-    const auto desired = source == "POINT_OBJECTS" ? scene::ControlPointSourceMode::POINT_OBJECTS
-        : scene::ControlPointSourceMode::INLINE;
-    if (plan->before.source == desired) {
+    const bool desiredObjects = source == "POINT_OBJECTS";
+    const auto desired = scene::ControlPointSourceTraits::ModeFor(desiredObjects);
+    const scene::ControlPointSourceTraits beforeTraits = plan->before.SourceTraits();
+    if (beforeTraits.known && beforeTraits.targetObjects == desiredObjects) {
         OpResult result;
         result.noChange = true;
         return result;
@@ -1003,7 +1011,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         }
         plan->after.source = desired;
         plan->after.runtime = scene::ControlPointRuntimeMode::LIVE;
-        if (desired == scene::ControlPointSourceMode::INLINE) {
+        if (!desiredObjects) {
             plan->after.positions.clear();
             plan->after.waitTimes.clear();
             plan->after.speeds.clear();
@@ -1040,7 +1048,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         plan->expectedPoints = snapshot.points;
         plan->after.source = desired;
         plan->after.runtime = scene::ControlPointRuntimeMode::LIVE;
-        if (desired == scene::ControlPointSourceMode::INLINE) {
+        if (!desiredObjects) {
             plan->after.positions = snapshot.points;
             plan->after.lineBindings.clear();
         } else {
@@ -1064,7 +1072,7 @@ OpResult Convert(OpContext& context, Domain domain, const OpArgs& args, scene::G
         }
         plan->expectedPoints = {snapshot.startPoint, snapshot.endPoint};
         plan->after.source = desired;
-        if (desired == scene::ControlPointSourceMode::INLINE) {
+        if (!desiredObjects) {
             plan->after.linkStart = snapshot.startPoint;
             plan->after.linkEnd = snapshot.endPoint;
             plan->after.linkStartTarget = {};
@@ -1093,7 +1101,7 @@ std::uint32_t RowId(const OpArgs& args)
 OpResult Add(OpContext& context, Domain domain, const OpArgs& args,
     scene::GameObject& owner, const std::shared_ptr<Plan>& plan)
 {
-    if (plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (!plan->before.SourceTraits().targetObjects) {
         return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
     }
     std::uint32_t id = 0;
@@ -1181,7 +1189,7 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
         return OpResult::Err("BAD_ID", "正のbinding IDが必要です");
     }
     if (domain == Domain::NAV_LINK) {
-        if (plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS || (id != 1 && id != 2)) {
+        if (!plan->before.SourceTraits().targetObjects || (id != 1 && id != 2)) {
             return OpResult::Err("BAD_ENDPOINT", "POINT_OBJECTSのStartはID 1、EndはID 2を指定してください");
         }
         if (opId == "control_points.bind") {
@@ -1201,7 +1209,7 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
         } else {
             return OpResult::Err("UNSUPPORTED", "Off-Mesh Linkの行操作はbind/unbindのみです");
         }
-    } else if (plan->before.source != scene::ControlPointSourceMode::POINT_OBJECTS) {
+    } else if (!plan->before.SourceTraits().targetObjects) {
         return OpResult::Err("POINT_OBJECTS_REQUIRED", "TargetPointを位置ソースにする所有者が必要です");
     } else {
         auto edit = [&](auto& rows) -> bool {
@@ -1301,7 +1309,7 @@ bool BakeMatches(const AuthoringState& current, Domain domain, scene::GameObject
         return false;
     }
     for (std::size_t index = 0; index < snapshot.points.size(); ++index) {
-        const std::uint32_t id = current.source == scene::ControlPointSourceMode::INLINE
+        const std::uint32_t id = current.SourceTraits().inlineNumeric
             ? static_cast<std::uint32_t>(index + 1) : current.lineBindings[index].id;
         if (current.lineBake[index].id != id || !SameVector(current.lineBake[index].position, snapshot.points[index])) {
             return false;
@@ -1344,7 +1352,7 @@ OpResult Bake(OpContext& context, Domain domain, scene::GameObject& owner,
         signature = snapshot.inputSignature;
         plan->after.lineBake.clear();
         for (std::size_t index = 0; index < snapshot.points.size(); ++index) {
-            const std::uint32_t id = plan->after.source == scene::ControlPointSourceMode::INLINE
+            const std::uint32_t id = plan->after.SourceTraits().inlineNumeric
                 ? static_cast<std::uint32_t>(index + 1) : plan->after.lineBindings[index].id;
             plan->after.lineBake.push_back({id, snapshot.points[index]});
         }

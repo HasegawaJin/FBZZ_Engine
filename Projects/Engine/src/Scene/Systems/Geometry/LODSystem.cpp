@@ -13,7 +13,7 @@
 #include <Engine/Scene/Components/Geometry/LODGroupComponent.hpp>
 #include <Engine/Scene/Components/Geometry/MeshRenderer.hpp>
 #include <Engine/Scene/Components/Geometry/SkinnedMeshRenderer.hpp>
-#include <Engine/Scene/ControlPoints/ControlPointResolver.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <algorithm>
@@ -112,22 +112,9 @@ void LODSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 中心の入力元 (所有者の原点か TargetPoint 参照か) はアダプターが吸収し、ここでは解決済みの位置だけを受け取る。
         math::Vector3 center = go->transform.worldPosition;
-        bool centerValid = group->centerSourceMode == ControlPointSourceMode::INLINE;
-        if (group->centerSourceMode == ControlPointSourceMode::POINT_OBJECTS) {
-            GameObject* target = nullptr;
-            if (!group->centerTarget.guid.empty()) {
-                EntityRef reference{group->centerTarget.id, group->centerTarget.guid, group->centerTarget.sceneGeneration};
-                target = reference.Resolve(ctx.scene);
-                group->centerTarget.id = reference.id;
-                group->centerTarget.sceneGeneration = reference.sceneGeneration;
-            }
-            centerValid = target && target->activeInHierarchy() && target->GetComponent<TargetPointComponent>();
-            if (centerValid) {
-                center = target->transform.worldPosition;
-                centerValid = std::isfinite(center.x) && std::isfinite(center.y) && std::isfinite(center.z);
-            }
-        }
+        const bool centerValid = ResolveLODGroupCenter(ctx.scene, *go, *group, center);
         if (!centerValid) {
             if (group->runtimeCenterValid || group->runtimeCenterDiagnosticGuid != group->centerTarget.guid)
                 FBZZ_LOG_WARN("LODGroup: center reference is missing, inactive or invalid on entity %u:%u.", id.index, id.generation);

@@ -25,6 +25,7 @@
 #include <Engine/Scene/Components/VFX/VFXBeamComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Util/Types/Uuid.hpp>
@@ -157,14 +158,15 @@ bool ValidatePointReferenceClosure(const std::unordered_map<std::string, scene::
         if (!object || object->IsRuntimeGenerated()) {
             continue;
         }
-        if (const auto* water = object->GetComponent<scene::WaterComponent>(); water && water->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS)
-            for (const auto& row : water->pointBindings)
-                if (!validateTypedTarget(*object, row.target.guid, "Water", "pointBindings", row.id, true, true)) {
+        // 参照行を持つ点の所有者は、入力元をアダプターに任せ、参照行だけを順に検証する。
+        if (const auto* water = object->GetComponent<scene::WaterComponent>())
+            for (const auto& row : scene::DescribeControlPointSource(*water).rows)
+                if (!validateTypedTarget(*object, row.target->guid, "Water", "pointBindings", row.stableId, true, true)) {
                     return false;
                 }
-        if (const auto* spline = object->GetComponent<scene::SplineComponent>(); spline && spline->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS)
-            for (const auto& row : spline->pointBindings)
-                if (!validateTypedTarget(*object, row.target.guid, "Spline", "pointBindings", row.id, true, true)) {
+        if (const auto* spline = object->GetComponent<scene::SplineComponent>())
+            for (const auto& row : scene::DescribeControlPointSource(*spline).rows)
+                if (!validateTypedTarget(*object, row.target->guid, "Spline", "pointBindings", row.stableId, true, true)) {
                     return false;
                 }
         if (const auto* cloth = object->GetComponent<scene::ClothComponent>())
@@ -173,22 +175,21 @@ bool ValidatePointReferenceClosure(const std::unordered_map<std::string, scene::
                     && !validateTypedTarget(*object, row.targetReference.guid, "Cloth", "attachments", row.bindingId, false, true)) {
                     return false;
                 }
-        if (const auto* patrol = object->GetComponent<scene::NavMeshPatrolComponent>();
-            patrol && patrol->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
-            for (const auto& row : patrol->waypointBindings)
-                if (!validateTypedTarget(*object, row.target.guid, "NavMeshPatrol", "waypointBindings", row.id, true, true)) {
+        if (const auto* patrol = object->GetComponent<scene::NavMeshPatrolComponent>()) {
+            for (const auto& row : scene::DescribeControlPointSource(*patrol).rows)
+                if (!validateTypedTarget(*object, row.target->guid, "NavMeshPatrol", "waypointBindings", row.stableId, true, true)) {
                     return false;
                 }
         }
         if (const auto* link = object->GetComponent<scene::NavMeshOffMeshLinkComponent>();
-            link && link->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+            link && scene::ControlPointTraitsOf(*link).targetObjects) {
             if (!validateTypedTarget(*object, link->startTarget.guid, "NavMeshOffMeshLink", "startTarget", 0, true, true)
                 || !validateTypedTarget(*object, link->endTarget.guid, "NavMeshOffMeshLink", "endTarget", 0, true, true)) {
                 return false;
             }
         }
         if (const auto* lod = object->GetComponent<scene::LODGroupComponent>();
-            lod && lod->centerSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+            lod && scene::ControlPointTraitsOf(*lod).targetObjects) {
             if (!validateTypedTarget(*object, lod->centerTarget.guid, "LODGroup", "centerTarget", 0, true, true)) {
                 return false;
             }

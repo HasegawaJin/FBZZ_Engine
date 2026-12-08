@@ -17,6 +17,7 @@
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXBeamComponent.hpp>
 #include <Engine/Scene/Components/VFX/VFXLineComponent.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -364,12 +365,12 @@ bool DrawTargetPointReferenceInspector(EditorContext& ctx, scene::GameObject& ob
     if (lod) {
         if (DrawSlot(ctx, state, "LOD距離判定の中心", Args(object, "lod_center"), lod->centerTarget.guid,
             "TargetPointのみ接続できます。LOD対象群と一緒に動かす中心ならそのRootの子に、固定位置を使うなら独立配置にします。",
-            lod->centerSourceMode == scene::ControlPointSourceMode::INLINE
+            scene::ControlPointTraitsOf(*lod).inlineNumeric
                 ? "未接続です。現在はowner原点を中心として使っています。中心を変えるにはTargetPointを作成または選択してください。"
                 : "未接続です。TargetPointを作成するか既存点を選んでください。", true)) {
             return true;
         }
-        if (lod->centerSourceMode == scene::ControlPointSourceMode::INLINE) {
+        if (scene::ControlPointTraitsOf(*lod).inlineNumeric) {
             ImGui::TextDisabled("距離中心: owner原点");
         }
     }

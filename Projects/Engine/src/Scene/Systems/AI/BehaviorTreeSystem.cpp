@@ -16,6 +16,7 @@
 #include "Engine/Scene/Components/Navigation/NavMeshAgentComponent.hpp"
 #include "Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp"
 #include "Engine/Scene/Components/Navigation/NavMeshSensorComponent.hpp"
+#include "Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp"
 #include "Engine/Scene/Systems/Navigation/NavMeshSensorSystem.hpp"
 #include "Engine/Scene/Systems/Navigation/NavMeshPatrolSystem.hpp"
 
@@ -294,11 +295,7 @@ private:
         (void)self;
         auto* patrol = m_scene.GetComponent<NavMeshPatrolComponent>(ctx.self);
         auto* agent  = m_scene.GetComponent<NavMeshAgentComponent>(ctx.self);
-        const bool hasPoints = patrol
-            && (patrol->pointSourceMode == ControlPointSourceMode::INLINE
-                ? !patrol->waypoints.empty()
-                : patrol->pointSourceMode == ControlPointSourceMode::POINT_OBJECTS
-                    && !patrol->waypointBindings.empty());
+        const bool hasPoints = patrol && DescribeControlPointSource(*patrol).HasPoints();
         if (!patrol || !agent || !hasPoints) {
             return ai::BTStatus::Failure;
         }

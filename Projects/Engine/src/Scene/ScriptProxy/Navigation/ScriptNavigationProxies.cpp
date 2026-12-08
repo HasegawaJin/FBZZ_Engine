@@ -10,6 +10,7 @@
 #include <Engine/Input/Input.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshAgentComponent.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
@@ -352,7 +353,7 @@ void ScriptPatrolProxy::AddWaypoint(const math::Vector3& position, float waitTim
         return;
     }
 
-    const bool useSelectedValues = patrol->pointSourceMode == ControlPointSourceMode::POINT_OBJECTS
+    const bool useSelectedValues = ControlPointTraitsOf(*patrol).targetObjects
         || (patrol->pointRuntimeMode == ControlPointRuntimeMode::BAKED_STATIC
             && Script::IsInPlayMode());
     if (useSelectedValues) {
@@ -375,7 +376,7 @@ void ScriptPatrolProxy::AddWaypoint(const math::Vector3& position, float waitTim
         patrol->waypointWaitTimes = std::move(waitTimes);
         patrol->waypointSpeeds = std::move(speeds);
     } else {
-        if (patrol->pointSourceMode != ControlPointSourceMode::INLINE) {
+        if (!ControlPointTraitsOf(*patrol).inlineNumeric) {
             return;
         }
         std::vector<float> waitTimes;
@@ -407,11 +408,11 @@ bool ScriptPatrolProxy::SetWaypoint(size_t index, const math::Vector3& position)
         || !std::isfinite(position.z)) {
         return false;
     }
-    const bool useSelectedValues = patrol->pointSourceMode == ControlPointSourceMode::POINT_OBJECTS
+    const bool useSelectedValues = ControlPointTraitsOf(*patrol).targetObjects
         || (patrol->pointRuntimeMode == ControlPointRuntimeMode::BAKED_STATIC
             && Script::IsInPlayMode());
     if (!useSelectedValues) {
-        if (patrol->pointSourceMode != ControlPointSourceMode::INLINE
+        if (!ControlPointTraitsOf(*patrol).inlineNumeric
             || index >= patrol->waypoints.size()) {
             return false;
         }

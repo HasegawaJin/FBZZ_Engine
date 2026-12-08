@@ -14,6 +14,7 @@
 #include <Engine/Scene/Components/Physics/ClothComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <imgui.h>
@@ -175,15 +176,9 @@ bool DrawPointOwner(EditorContext& ctx, scene::GameObject& object, Component& co
 {
     IdScope scope(kind);
     const auto args = OwnerArgs(object, kind);
-    const bool objects = component.pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS;
-    size_t pointCount = component.pointBindings.size();
-    if (!objects) {
-        if constexpr (std::is_same_v<Component, scene::WaterComponent>) {
-            pointCount = component.splinePoints.size();
-        } else {
-            pointCount = component.points.size();
-        }
-    }
+    const scene::ControlPointSourceView source = scene::DescribeControlPointSource(component);
+    const bool objects = source.traits.targetObjects;
+    const size_t pointCount = source.pointCount;
     ImGui::SeparatorText(std::is_same_v<Component, scene::WaterComponent> ? "Waterの形状点" : "Splineの制御点");
     ImGui::TextDisabled("位置ソース: %s / %zu 点", objects ? "TargetPoint" : "数値点", pointCount);
     OpArgs edit;
@@ -464,7 +459,7 @@ bool DrawControlPointInspector(EditorContext& ctx, scene::GameObject& object)
             ImGui::TextWrapped("点の接続、湖の高さ、位置や幅・水深を確認してください。");
         }
         handled = DrawPointOwner(ctx, object, *water, "water", state);
-        if (!handled && water->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
+        if (!handled && scene::ControlPointTraitsOf(*water).targetObjects
             && water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE) {
             float height = water->lakePlaneHeight;
             if (property::InputFloat("湖の高さ", &height, 0.0f, 0.0f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-11
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Fluid/Fields/VectorFieldAsset.hpp>
 #include <Engine/Scene/Systems/Water/WaterSystem.hpp>
 #include <Engine/Asset/AssetManager.hpp>
@@ -447,7 +448,7 @@ bool PrepareWaterSplineSnapshot(WaterComponent& water, const Transform& transfor
         return PrepareWaterSplineSnapshotFromPoints(water, water.bakedSurfaceShape,
             water.bakedSplinePoints, transform, water.bakedInputSignature);
     }
-    if (water.pointSourceMode != ControlPointSourceMode::INLINE) {
+    if (!ControlPointTraitsOf(water).inlineNumeric) {
         ClearWaterSplineSnapshot(water);
         return false;
     }

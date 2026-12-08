@@ -13,6 +13,7 @@
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointAdapters.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
@@ -34,7 +35,7 @@ struct OverlayState {
 struct ComponentView {
     const char* kind = "";
     const char* label = "";
-    scene::ControlPointSourceMode source = scene::ControlPointSourceMode::INLINE;
+    scene::ControlPointSourceTraits source;
     scene::ControlPointRuntimeMode runtime = scene::ControlPointRuntimeMode::LIVE;
     std::size_t pointCount = 0;
     bool valid = true;
@@ -75,13 +76,15 @@ scene::GameObject* ResolveOwner(EditorContext& ctx)
     return owner && HasPointOwner(*owner) ? owner : nullptr;
 }
 
-const char* SourceLabel(scene::ControlPointSourceMode mode)
+const char* SourceLabel(const scene::ControlPointSourceTraits& source)
 {
-    switch (mode) {
-    case scene::ControlPointSourceMode::INLINE: return "数値点";
-    case scene::ControlPointSourceMode::POINT_OBJECTS: return "TargetPoint参照";
-    default: return "不正な位置ソース";
+    if (source.inlineNumeric) {
+        return "数値点";
     }
+    if (source.targetObjects) {
+        return "TargetPoint参照";
+    }
+    return "不正な位置ソース";
 }
 
 const char* RuntimeLabel(scene::ControlPointRuntimeMode mode)
@@ -91,6 +94,30 @@ const char* RuntimeLabel(scene::ControlPointRuntimeMode mode)
     case scene::ControlPointRuntimeMode::BAKED_STATIC: return "BAKED_STATIC";
     default: return "不正な実行モード";
     }
+}
+
+/// @brief 点を持つコンポーネント 1 つの表示用の記述を作る。入力元の違いはアダプターが吸収する。
+/// @param[in] statusKnown true なら制作時の読み取りで解決し、有効性とベイクの鮮度を確かめる。
+template<class Component>
+ComponentView MakeComponentView(scene::Scene& world, scene::GameObject& owner, Component& component,
+                                const char* kind, const char* label, bool statusKnown)
+{
+    const scene::ControlPointSourceView source = scene::DescribeControlPointSource(component);
+    ComponentView view;
+    view.kind = kind;
+    view.label = label;
+    view.source = source.traits;
+    view.runtime = source.runtimeMode;
+    view.pointCount = source.pointCount;
+    view.hasRuntimeMode = source.hasRuntimeMode;
+    view.statusKnown = statusKnown;
+    if (statusKnown) {
+        const scene::OwnerControlPointList points = scene::ResolveOwnerControlPoints(world, owner.GetID(),
+            component, scene::ControlPointResolveIntent::AUTHORING_READ);
+        view.valid = points.valid;
+        view.stale = points.stale;
+    }
+    return view;
 }
 
 void CollectComponentViews(scene::Scene& world, scene::GameObject& owner,
@@ -103,73 +130,21 @@ void CollectComponentViews(scene::Scene& world, scene::GameObject& owner,
     if (auto* water = owner.GetComponent<scene::WaterComponent>(); water
         && (water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE
             || water->surfaceShape == scene::WaterSurfaceShape::SPLINE_RIVER)) {
-        bool valid = true;
-        bool stale = false;
-        const bool statusKnown = shouldResolveStatus("water");
-        if (statusKnown) {
-            const auto snapshot = scene::ResolveWaterControlPoints(world, owner.GetID(), *water,
-                scene::ControlPointReadContext::AUTHORING);
-            valid = snapshot.valid;
-            stale = snapshot.bakeStale;
-        }
         const char* label = water->surfaceShape == scene::WaterSurfaceShape::SPLINE_LAKE
             ? "Water Lake" : "Water River";
-        views.push_back({"water", label, water->pointSourceMode, water->pointRuntimeMode,
-            water->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
-                ? water->pointBindings.size() : water->splinePoints.size(),
-            valid, stale, true, statusKnown});
+        views.push_back(MakeComponentView(world, owner, *water, "water", label, shouldResolveStatus("water")));
     }
     if (auto* spline = owner.GetComponent<scene::SplineComponent>()) {
-        bool valid = true;
-        bool stale = false;
-        const bool statusKnown = shouldResolveStatus("spline");
-        if (statusKnown) {
-            const auto snapshot = scene::ResolveSplinePoints(world, owner.GetID(), *spline,
-                scene::ControlPointReadContext::AUTHORING);
-            valid = snapshot.valid;
-            stale = snapshot.bakeStale;
-        }
-        views.push_back({"spline", "Spline", spline->pointSourceMode, spline->pointRuntimeMode,
-            spline->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
-                ? spline->pointBindings.size() : spline->points.size(),
-            valid, stale, true, statusKnown});
+        views.push_back(MakeComponentView(world, owner, *spline, "spline", "Spline", shouldResolveStatus("spline")));
     }
     if (auto* line = owner.GetComponent<scene::LineRendererComponent>()) {
-        bool valid = true;
-        bool stale = false;
-        const bool statusKnown = shouldResolveStatus("line");
-        if (statusKnown) {
-            const auto snapshot = scene::ResolveLineControlPoints(world, owner.GetID(), *line,
-                scene::ControlPointReadContext::AUTHORING);
-            valid = snapshot.valid;
-            stale = snapshot.bakeStale;
-        }
-        views.push_back({"line", "Line Renderer", line->pointSourceMode, line->pointRuntimeMode,
-            line->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
-                ? line->pointBindings.size() : line->points.size(),
-            valid, stale, true, statusKnown});
+        views.push_back(MakeComponentView(world, owner, *line, "line", "Line Renderer", shouldResolveStatus("line")));
     }
     if (auto* patrol = owner.GetComponent<scene::NavMeshPatrolComponent>()) {
-        bool valid = true;
-        bool stale = false;
-        const bool statusKnown = shouldResolveStatus("patrol");
-        if (statusKnown) {
-            const auto snapshot = scene::ResolveNavMeshPatrolPoints(world, owner.GetID(), *patrol,
-                scene::ControlPointReadContext::AUTHORING);
-            valid = snapshot.valid;
-            stale = snapshot.bakeStale;
-        }
-        views.push_back({"patrol", "NavMesh Patrol", patrol->pointSourceMode, patrol->pointRuntimeMode,
-            patrol->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS
-                ? patrol->waypointBindings.size() : patrol->waypoints.size(),
-            valid, stale, true, statusKnown});
+        views.push_back(MakeComponentView(world, owner, *patrol, "patrol", "NavMesh Patrol", shouldResolveStatus("patrol")));
     }
     if (auto* link = owner.GetComponent<scene::NavMeshOffMeshLinkComponent>()) {
-        const bool statusKnown = shouldResolveStatus("nav_link");
-        const bool valid = statusKnown
-            ? scene::ResolveNavMeshOffMeshLinkEndpoints(world, owner.GetID(), *link).valid : true;
-        views.push_back({"nav_link", "NavMesh Off-Mesh Link", link->pointSourceMode,
-            scene::ControlPointRuntimeMode::LIVE, 2u, valid, false, false, statusKnown});
+        views.push_back(MakeComponentView(world, owner, *link, "nav_link", "NavMesh Off-Mesh Link", shouldResolveStatus("nav_link")));
     }
 }
 
@@ -215,7 +190,7 @@ bool ConvertSource(EditorContext& ctx, OverlayState& state, scene::GameObject& o
 {
     const std::string ownerGuid = owner.instanceId;
     OpArgs convert = OwnerArgs(owner, view.kind);
-    const bool toObjects = view.source != scene::ControlPointSourceMode::POINT_OBJECTS;
+    const bool toObjects = !view.source.targetObjects;
     convert.Set("source", std::string(toObjects ? "POINT_OBJECTS" : "INLINE"));
     const OpResult converted = InvokeOperator(ctx, "control_points.convert", convert);
     state.statusMessage.clear();
@@ -249,7 +224,7 @@ bool DrawOwnerView(EditorContext& ctx, OverlayState& state, scene::GameObject& o
                    ComponentView view, bool editable, bool blocked)
 {
     const bool active = ctx.controlPointOwnerGuid == owner.instanceId;
-    const bool objectSource = view.source == scene::ControlPointSourceMode::POINT_OBJECTS;
+    const bool objectSource = view.source.targetObjects;
     const bool authoringAllowed = IsControlPointAuthoringAllowed(ctx);
     const bool ownerLocked = ctx.IsLocked(owner.GetID());
     ImGui::PushID(view.kind);
@@ -418,7 +393,7 @@ bool DrawControlPointOverlay(EditorContext& ctx, const ImVec2& viewportMin,
         if (!handled && !views.empty()) {
             const auto& first = views.front();
             const char* help = nullptr;
-            if (first.source == scene::ControlPointSourceMode::INLINE) {
+            if (first.source.inlineNumeric) {
                 help = "変換すると、現在の位置にTargetPointを作成して順序付き参照へ接続します。";
             } else if (std::string_view(first.kind) == "line") {
                 const auto* line = owner->GetComponent<scene::LineRendererComponent>();

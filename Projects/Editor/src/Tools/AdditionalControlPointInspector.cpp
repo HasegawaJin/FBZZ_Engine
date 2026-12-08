@@ -13,6 +13,7 @@
 #include <Engine/Scene/Components/Navigation/NavMeshPatrolComponent.hpp>
 #include <Engine/Scene/Components/Gameplay/PresentationComponents.hpp>
 #include <Engine/Scene/Components/Gameplay/TargetPointComponent.hpp>
+#include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include <Engine/Scene/ControlPoints/NavigationControlPoints.hpp>
 #include <Engine/Scene/ControlPoints/PresentationControlPoints.hpp>
 #include <Engine/Scene/GameObject.hpp>
@@ -79,12 +80,12 @@ const char* AuthoringUnavailableReason(const EditorContext& ctx)
     return nullptr;
 }
 
-const char* PointSourceLabel(scene::ControlPointSourceMode source)
+const char* PointSourceLabel(const scene::ControlPointSourceTraits& source)
 {
-    if (source == scene::ControlPointSourceMode::INLINE) {
+    if (source.inlineNumeric) {
         return "数値配列 (INLINE)";
     }
-    if (source == scene::ControlPointSourceMode::POINT_OBJECTS) {
+    if (source.targetObjects) {
         return "TargetPoint参照 (POINT_OBJECTS)";
     }
     return "不正なsource設定";
@@ -152,7 +153,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
     if constexpr (std::is_same_v<Component, scene::NavMeshPatrolComponent>
         || std::is_same_v<Component, scene::LineRendererComponent>
         || std::is_same_v<Component, scene::NavMeshOffMeshLinkComponent>) {
-        const bool objectSource = component.pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS;
+        const bool objectSource = scene::ControlPointTraitsOf(component).targetObjects;
         const bool alreadyEditing = ctx.controlPointOwnerGuid == owner.instanceId;
         OpArgs edit;
         edit.Set("owner", alreadyEditing ? std::string{} : owner.instanceId);
@@ -165,7 +166,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
         }
         ImGui::SameLine();
     }
-    const bool objectSource = component.pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS;
+    const bool objectSource = scene::ControlPointTraitsOf(component).targetObjects;
     auto sourceArgs = ownerArgs;
     sourceArgs.Set("source", std::string(objectSource ? "INLINE" : "POINT_OBJECTS"));
     if (Button(ctx, state, objectSource ? "数値へ戻す" : "TargetPointへ変換",
@@ -182,7 +183,7 @@ bool DrawSourceControls(EditorContext& ctx, scene::GameObject& owner,
             return std::size_t{2};
         }
     }();
-    ImGui::TextDisabled("位置ソース: %s", PointSourceLabel(component.pointSourceMode));
+    ImGui::TextDisabled("位置ソース: %s", PointSourceLabel(scene::ControlPointTraitsOf(component)));
     if (effectivePointsValid) {
         ImGui::TextDisabled("有効点数: %zu", effectivePointCount);
     } else {
@@ -394,10 +395,10 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
             ImGui::TextWrapped("Lineの点数、参照先、または座標を確認してください。");
         }
         handled = DrawSourceControls(ctx, object, *line, "line", snapshot.points.size(), snapshot.valid, state);
-        if (!handled && line->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+        if (!handled && scene::ControlPointTraitsOf(*line).targetObjects) {
             handled = DrawLineRows(ctx, object, *line, state);
         }
-        if (!handled && line->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+        if (!handled && scene::ControlPointTraitsOf(*line).targetObjects) {
             const bool worldSpace = line->space == scene::LineSpace::World;
             ImGui::InputFloat3(worldSpace ? "新しい点のワールド位置" : "新しい点のOwner Local位置", &state.newPosition.x);
             auto args = OwnerArgs(object, "line");
@@ -416,10 +417,10 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
             ImGui::TextWrapped("巡回点の参照先、座標、または属性を確認してください。");
         }
         handled = DrawSourceControls(ctx, object, *patrol, "patrol", snapshot.points.size(), snapshot.valid, state);
-        if (!handled && patrol->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+        if (!handled && scene::ControlPointTraitsOf(*patrol).targetObjects) {
             handled = DrawPatrolRows(ctx, object, *patrol, state);
         }
-        if (!handled && patrol->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+        if (!handled && scene::ControlPointTraitsOf(*patrol).targetObjects) {
             property::InputFloat3("新しい巡回点のワールド位置", &state.newPosition.x);
             auto args = OwnerArgs(object, "patrol");
             args.Set("worldPosition", state.newPosition);
@@ -435,7 +436,7 @@ bool DrawAdditionalControlPointInspector(EditorContext& ctx, scene::GameObject& 
             ImGui::TextWrapped("始点と終点の参照先または座標を確認してください。");
         }
         handled = DrawSourceControls(ctx, object, *link, "nav_link", snapshot.valid ? 2u : 0u, snapshot.valid, state);
-        if (!handled && link->pointSourceMode == scene::ControlPointSourceMode::POINT_OBJECTS) {
+        if (!handled && scene::ControlPointTraitsOf(*link).targetObjects) {
             handled = DrawNavLink(ctx, object, *link, state);
         }
     }
