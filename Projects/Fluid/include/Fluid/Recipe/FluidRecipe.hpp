@@ -32,9 +32,10 @@
 
 namespace fbzz::fluid {
 
+/// @brief 解き方の種類。気体は格子、液体は粒子で解く。
 enum class FluidKind : uint8_t {
-    Gas = 0,  ///< @brief 格子で解く気体 (煙・炎・爆発・蒸気・砂煙・インク・霞・陽炎)
-    Liquid,   ///< @brief 粒子で解く液体 (水しぶき・噴流・血・溶岩)
+    Gas = 0,  ///< 格子で解く気体 (煙・炎・爆発・蒸気・砂煙・インク・霞・陽炎)
+    Liquid,   ///< 粒子で解く液体 (水しぶき・噴流・血・溶岩)
 };
 
 /// @brief FluidKind ごとの性質。気体 / 液体の分岐はここから引き、呼び出し側で == を書かない。
@@ -89,17 +90,20 @@ static_assert(IsLiquidKind(FluidKind::Liquid) && !IsGasKind(FluidKind::Liquid));
 
 /// @brief 焼いた絵の作り方。ブレンドと alpha の意味もここで決まる。
 enum class FluidShading : uint8_t {
-    Smoke = 0,   ///< @brief 自己影つきの煙。Alpha ブレンド
-    Fire,        ///< @brief 黒体放射の炎 + 煤。Premultiplied (芯は光り、煙は背景を隠す)
-    Glow,        ///< @brief 密度をそのまま発光に。Additive (魔法の靄・霊気)
-    Distortion,  ///< @brief 速度を RG の変位に。歪み (陽炎・衝撃波)
-    Liquid,      ///< @brief メタボールの液面。法線とスペキュラを焼き込む。Alpha ブレンド
+    Smoke = 0,   ///< 自己影つきの煙。Alpha ブレンド
+    Fire,        ///< 黒体放射の炎 + 煤。Premultiplied (芯は光り、煙は背景を隠す)
+    Glow,        ///< 密度をそのまま発光に。Additive (魔法の靄・霊気)
+    Distortion,  ///< 速度を RG の変位に。歪み (陽炎・衝撃波)
+    Liquid,      ///< メタボールの液面。法線とスペキュラを焼き込む。Alpha ブレンド
 };
 
-/// @brief 1 つのレシピに置ける部品の数。GPU の定数バッファに載る数に揃える (CPU だけ多く置けると焼き分けで絵が変わる)。
+/// @brief 1 つのレシピに置ける発生源の数。GPU の定数バッファに載る数に揃える (CPU だけ多く置けると焼き分けで絵が変わる)。
 inline constexpr int kMaxFluidSources = 16;
+/// @brief 1 つのレシピに置ける力の数。GPU の定数バッファに載る数に揃える。
 inline constexpr int kMaxFluidForces = 8;
+/// @brief 1 つのレシピに置ける障害物の数。GPU の定数バッファに載る数に揃える。
 inline constexpr int kMaxFluidColliders = 8;
+/// @brief 動き (FluidMotion) のキーの数。
 inline constexpr int kMaxFluidMotionKeys = 8;
 /// @brief 量のエンベロープのキーの数。動きのキーと同じ数に揃える。
 /// @note 定数バッファに載らないのに上限を決める理由: 倍率は刻みごとに CPU が畳んで 1 つの float で渡すため
@@ -107,11 +111,12 @@ inline constexpr int kMaxFluidMotionKeys = 8;
 /// @note どちらが何個まで置けるか覚えていられなくなる。
 inline constexpr int kMaxFluidAmountKeys = 8;
 
+/// @brief 発生源の形。size と direction の意味は形ごとに違う。
 enum class FluidSourceShape : uint8_t {
-    Sphere = 0,  ///< @brief size.x = 半径
-    Box,         ///< @brief size = 各軸の半分の大きさ
-    Cone,        ///< @brief 頂点が center、direction へ開く。size.x = 底の半径、size.y = 長さ (噴流・火炎放射)
-    Ring,        ///< @brief direction を法線とする輪。size.x = 輪の半径、size.y = 管の太さ (半径) (衝撃波・煙の輪)
+    Sphere = 0,  ///< size.x = 半径
+    Box,         ///< size = 各軸の半分の大きさ
+    Cone,        ///< 頂点が center、direction へ開く。size.x = 底の半径、size.y = 長さ (噴流・火炎放射)
+    Ring,        ///< direction を法線とする輪。size.x = 輪の半径、size.y = 管の太さ (半径) (衝撃波・煙の輪)
     /// @brief 画像の形に湧く (文字・ロゴ・魔法陣)。direction を法線とする板に texture を貼り、その濃さ (輝度 × α) で注ぐ。
     /// @brief size.x / size.y = 板の半幅 / 半高さ、size.z = 板の厚みの半分。軸の決め方は FluidTextureSourceBasis。
     Texture,
@@ -222,10 +227,11 @@ struct FluidForce {
     FluidAmount amount; ///< strength に掛かる倍率。
 };
 
+/// @brief 障害物の形。size と direction の意味は形ごとに違う。
 enum class FluidColliderShape : uint8_t {
-    Sphere = 0,  ///< @brief size.x = 半径
-    Box,         ///< @brief size = 各軸の半分 (軸に沿った箱。回転は持たない)
-    Plane,       ///< @brief center を通り direction を法線とする面。法線の反対側がすべて固体 (壁・斜めの床)
+    Sphere = 0,  ///< size.x = 半径
+    Box,         ///< size = 各軸の半分 (軸に沿った箱。回転は持たない)
+    Plane,       ///< center を通り direction を法線とする面。法線の反対側がすべて固体 (壁・斜めの床)
     /// @brief center を通り direction を軸とする線分に、半径ぶんの肉を付けた形 (腕・脚・棒・パイプ)。
     /// @brief size.x = 半径、size.y = 芯の線分の半分の長さ (両端は半球)。size.z は見ない。
     Capsule,
@@ -236,7 +242,7 @@ enum class FluidColliderShape : uint8_t {
 /// @brief 流体が通り抜けない障害物。距離と法線の式は FluidOperatorEval.hpp の FluidColliderDistance / Normal。
 /// @brief 気体: 中のセルは流れが止まり (動いていれば動きの速度で押し)、煙も入らない。
 /// @brief 液体: 粒子を表面の外 (粒子半径ぶん) へ押し出し、表面に沿った速度を friction で落とす。
-/// @brief 床 (gas.floor / liquid.floor) は今までどおり別に持つ (障害物に含めると既存の .fluid の結果が変わる)。
+/// @brief 床 (gas.floor / liquid.floor) は障害物とは別の設定として持つ。
 struct FluidCollider {
     bool enabled = true; ///< 障害物を刻みの対象に含めるかどうか。
     std::string name; ///< レシピ内で障害物を見分ける表示名。
@@ -250,15 +256,16 @@ struct FluidCollider {
     FluidMotion motion; ///< inheritVelocity なら、動く障害物が流体を押しのける (気体は中の流速 = 動きの速度)。
 };
 
+/// @brief 気体 (格子ソルバー) の設定。
 struct FluidGasSettings {
-    /// @brief 2D ベイクの格子の 1 辺。0 は Auto (コマの解像度に合わせる。上限 256)。
+    /// @brief 2D ベイクの格子の 1 辺。0 は Auto (コマの解像度に合わせ 64〜256 に収める)。指定値は 16〜512 に丸める。
     /// @note 既定を Auto にする理由: 格子がコマより粗いと、どれだけ大きく焼いても輪郭は
     /// @note 格子の粗さのままぼやける。コマを大きくしたら格子も付いてくるのが自然な期待。
     int   resolution = 0; ///< 気体格子の解像度。0 は出力設定から選ぶ。
     float buoyancy = 1.5f; ///< 上向きの加速度 = buoyancy × 温度 − weight × 密度 [領域単位/秒²]。
     float weight   = 0.1f; ///< 煙の密度に応じて下向きに掛ける加速の係数。
     float vorticity = 0.3f; ///< 渦度保存 (vorticity confinement)。数値拡散で消える細かい渦を戻す。
-    float turbulence      = 0.2f; ///< カールノイズで与える乱流の強さと細かさ。
+    float turbulence      = 0.2f; ///< カールノイズで与える乱流の強さ。細かさは turbulenceScale。
     float turbulenceScale = 3.0f; ///< 乱流を加えるノイズの空間周波数。
     float densityDissipation     = 0.2f; ///< 散逸 [1/秒]。exp(-rate × dt) で減る。
     float temperatureDissipation = 1.0f; ///< 単位時間当たりに温度を減衰させる係数。
@@ -268,9 +275,9 @@ struct FluidGasSettings {
     /// @brief 燃料が燃え始める温度。
     float ignitionTemperature = 0.3f; ///< 燃料が燃え始める温度の下限。
     float burnRate = 4.0f; ///< 1 秒あたりに燃える燃料の割合。
-    float burnHeat      = 3.0f; ///< 燃えた燃料 1 あたりの発熱・煤・膨張。膨張は圧力解法へ「湧き出し」として入り、爆風を作る。
+    float burnHeat      = 3.0f; ///< 燃えた燃料 1 あたりの発熱量の倍率。
     float burnSmoke     = 0.8f; ///< 燃えた燃料から生じる煙の量の倍率。
-    float burnExpansion = 2.0f; ///< 燃えた燃料による目標発散の倍率。
+    float burnExpansion = 2.0f; ///< 燃えた燃料による目標発散の倍率。圧力解法へ «湧き出し» として入り、爆風を作る。
     /// @}
     /// @brief 一定の風 (加速度) [領域単位/秒²]。場所で変わる風は FluidForce (Wind + radius) で置く。
     math::Vector3 wind = { 0.0f, 0.0f, 0.0f }; ///< 気体に加える一定の風の加速度 [領域単位/秒²]。
@@ -280,6 +287,7 @@ struct FluidGasSettings {
     float detailPeriod = 0.8f; ///< 細部ノイズを流れに乗せて運ぶ周期 [秒]。この周期で座標を初期位置へ戻す。 長いほどノイズが流れに引き伸ばされて筋っぽくなり、短いほど入れ替わりの «揺らぎ» が見える。
 };
 
+/// @brief 液体 (粒子ソルバー) の設定。
 struct FluidLiquidSettings {
     int   maxParticles   = 4000; ///< 保持できる液体粒子数の上限。
     float particleRadius = 0.012f; ///< 粒子の半径 [領域単位]。液面の細かさがこれで決まる。
@@ -293,8 +301,10 @@ struct FluidLiquidSettings {
     float particleLifetime = 0.0f; ///< 粒子の寿命 [秒]。0 は無限。正なら飛沫が細りながら消える。
 };
 
+/// @brief 色ランプの停止点の数。
 inline constexpr int kFluidRampStops = 4;
 
+/// @brief 色ランプの停止点 1 つ。
 struct FluidColorStop {
     math::Vector3 color = { 0.0f, 0.0f, 0.0f }; ///< リニア (HDR 可)。
     float position = 0.0f; ///< 色ランプ上でこの色を配置する位置。左端が 0、右端が 1。
@@ -305,6 +315,7 @@ struct FluidColorRamp {
     std::array<FluidColorStop, kFluidRampStops> stops{}; ///< ランプを構成する補間色と位置。
 };
 
+/// @brief 焼いた絵の見た目の設定。
 struct FluidRenderSettings {
     FluidShading shading = FluidShading::Smoke; ///< 気体または液体の出力で使う着色方式。
     math::Vector4 smokeColor  = { 0.62f, 0.62f, 0.64f, 1.0f }; ///< 煙の地の色 (光が当たった側) と影の色。Glow では発光色。sRGB。
@@ -346,24 +357,25 @@ struct FluidRenderSettings {
     /// @name 液体
     /// @{
     math::Vector4 liquidColor = { 0.30f, 0.55f, 0.85f, 0.85f }; ///< 液体表面の色と不透明度を表す RGBA。
-    float liquidRadiusScale = 2.5f; ///< 描画の半径 (粒子半径に対する倍率) と、液面とみなす閾値。
+    float liquidRadiusScale = 2.5f; ///< 描画の半径 (粒子半径に対する倍率)。液面とみなす閾値は liquidThreshold。
     float liquidThreshold   = 0.5f; ///< 液体の描画で表面として拾う密度の境界値。
     float specular          = 0.8f; ///< 描画する反射ハイライトの強度。
-    float liquidSoftness   = 0.08f; ///< 3D (Volume Flipbook Baker) の液面: 縁の柔らかさ・濃さ (大きいほど不透明)・艶・正面の反射率。
-    float liquidExtinction = 60.0f; ///< 液体内部の光の減衰に掛ける係数。
-    float liquidGloss      = 96.0f; ///< 液体表面のハイライトの集中度。
-    float liquidFresnel    = 0.02f; ///< 液体表面の垂直入射時の反射量。
+    float liquidSoftness   = 0.08f; ///< 液面の縁の柔らかさ。3D (Volume Flipbook Baker) だけが読む。
+    float liquidExtinction = 60.0f; ///< 液体内部の光の減衰に掛ける係数。大きいほど不透明。3D だけが読む。
+    float liquidGloss      = 96.0f; ///< 液体表面のハイライトの集中度。3D だけが読む。
+    float liquidFresnel    = 0.02f; ///< 液体表面の垂直入射時の反射量。3D だけが読む。
     /// @}
 };
 
+/// @brief 焼き出し (フリップブック・ベクトル場) の設定。範囲は NormalizeFluidOutput が丸める。
 struct FluidOutputSettings {
-    int   frameSize = 256; ///< フリップブックの 1 フレームの一辺 [ピクセル]。
-    int   columns   = 8; ///< フリップブックの横方向のタイル数。
-    int   rows      = 8; ///< フリップブックの縦方向のタイル数。
+    int   frameSize = 256; ///< フリップブックの 1 フレームの一辺 [ピクセル]。16〜1024。
+    int   columns   = 8; ///< フリップブックの横方向のタイル数。1〜32。
+    int   rows      = 8; ///< フリップブックの縦方向のタイル数。1〜32。
     int   supersampling = 1; ///< 1 コマを何倍の解像度で描いてから縮めるか (1〜4)。液面の縁のギザギザと細かい煙の瞬きを消す。
-    float duration  = 2.0f; ///< 焼く時間 [秒] と、焼き始める前に回しておく時間。
-    float warmup    = 0.0f; ///< 最初のフレームの収録前にシミュレーションを進める時間 [秒]。
-    int   substeps  = 2; ///< 1 コマあたりの最低ソルバー刻み数 (速い流れでは CFL で自動的に増える)。
+    float duration  = 2.0f; ///< 焼く時間 [秒]。0.05 以上。
+    float warmup    = 0.0f; ///< 最初のフレームの収録前にシミュレーションを進める時間 [秒]。0〜30。
+    int   substeps  = 2; ///< 1 コマあたりの最低ソルバー刻み数。1〜16。速い流れでは CFL でソルバーが内部で増やす。
     bool  loop      = false; ///< 最後のコマから最初のコマへつながるよう、末尾を先頭へクロスフェードする (FPS 再生用)。
     float loopBlendFraction = 0.25f; ///< 先頭へ重ねるコマの割合 [0,0.5]。0 は重ねずにそのまま周回する。
     bool  motionVectors = true; ///< フレーム補間用の動きベクトルも出力するかどうか。
@@ -372,6 +384,7 @@ struct FluidOutputSettings {
     math::Vector3 vectorFieldExtents = { 2.0f, 2.0f, 2.0f }; ///< 速度場 PNG の半分の大きさ [m]。
 };
 
+/// @brief 流体エフェクト 1 つ分のレシピ。.fluid ファイルの内容に対応する。
 struct FluidRecipe {
     FluidKind kind = FluidKind::Gas; ///< 実行時に選ぶ気体または液体のシミュレーション種別。
     uint32_t  seed = 1; ///< シミュレーションで使用する再現可能な乱数の種。

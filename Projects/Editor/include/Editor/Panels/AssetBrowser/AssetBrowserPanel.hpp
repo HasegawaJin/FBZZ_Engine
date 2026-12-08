@@ -51,27 +51,29 @@ namespace fbzz::editor::assetrefs { class Scan; }
 
 namespace fbzz::editor {
 
-/// Model Import Settings で保存・適用できる名前付きインポート設定。
+/// @brief Model Import Settings で保存・適用できる名前付きインポート設定。
 struct ImportPreset {
     std::string      name;    ///< プリセット名。.import_presets 配下のファイル名になる。
     FbxImportOptions options; ///< プリセットが持つ FBX インポート設定。
 };
 
+/// @brief フォルダツリーとグリッド / 一覧でアセットを閲覧・操作するパネル。
 /// @note サムネイルと種別アイコンのテクスチャの寿命は AssetThumbnailService が持つ。パネルは一覧の描画と入力だけを行う。
 class AssetBrowserPanel : public IPanel {
 public:
-    /// @note 同時に開ける Asset Browser の枚数。2 枚目以降は既定で非表示。
+    /// @brief 同時に開ける Asset Browser の枚数。2 枚目以降は既定で非表示。
     /// @note パネルは起動時に全数を作って常駐させるため、数だけ ImGui ウィンドウとファイル監視の器が増える。
     /// @note 実用上 4 枚あれば足りる。
     static constexpr std::size_t kMaxInstances = 4;
 
-    /// @note instanceIndex は同時に開ける Asset Browser の何枚目か (0 が既定の 1 枚目)。
-    /// @note ウィンドウ名と、EditorSettings 側のパネル状態の添字を決める。
+    /// @brief 指定のルートを開く Asset Browser を作る。
+    /// @param[in] rootPath 閲覧のルートディレクトリの絶対パス。
+    /// @param[in] instanceIndex 同時に開ける Asset Browser の何枚目か (0 が既定の 1 枚目)。ウィンドウ名と、EditorSettings 側のパネル状態の添字を決める。
     explicit AssetBrowserPanel(const std::string& rootPath, std::size_t instanceIndex = 0);
     ~AssetBrowserPanel() override;
     const char* GetWindowName() const override { return m_windowName.c_str(); }
     HotkeyScope GetHotkeyScope() const override { return HotkeyScope::AssetBrowser; }
-    /// @note 2 枚目以降は既定で非表示。View > Panels から出す。
+    /// @brief 1 枚目だけを既定で表示する。2 枚目以降は View > Panels から出す。
     bool GetDefaultVisibility() const override { return m_instanceIndex == 0; }
     void OnInit(EditorContext& ctx) override;
     void OnRegisterOperators(OperatorRegistry& registry) override;
@@ -111,14 +113,15 @@ private:
         bool  wrapRight = false; ///< 右の端から、次の行に続くグループ背景として描くか。
         float bleed     = 0.0f; ///< 隣のセルと帯背景をつなぐための張り出し幅 [px]。
 
-        /// @note 端を角丸で閉じない = その向きへ帯が続いている、という意味。
+        /// @brief 左端を角丸で閉じない = 左へ帯が続いている、という意味。
         [[nodiscard]] bool OpenLeft()  const { return joinLeft  || wrapLeft; }
+        /// @brief 右端を角丸で閉じない = 右へ帯が続いている、という意味。
         [[nodiscard]] bool OpenRight() const { return joinRight || wrapRight; }
     };
 
     void OnRenderContent(EditorContext& ctx) override;
-    /// @note インポートキューの処理はここで行い OnRenderContent に依存しない。
-    /// @note ウィンドウが collapsed / 非表示でも毎フレーム呼ばれる。
+    /// @brief インポートキューを処理する。OnRenderContent に依存せず、ウィンドウが collapsed / 非表示でも毎フレーム呼ばれる。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void OnBeforeBegin(EditorContext& ctx) override;
     /// @brief 現在のディレクトリを走査し直して一覧 (m_entries) を作り直す。
     void RefreshDirectory();
@@ -140,7 +143,9 @@ private:
     /// @param[in] dirPath 描画するディレクトリの絶対パス。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawFolderTree(const std::string& dirPath, EditorContext& ctx);
-    /// @note 左ツリーのファイル 1 行 (m_treeShowFiles が有効なときだけ描かれる葉)。
+    /// @brief 左ツリーのファイル 1 行 (m_treeShowFiles が有効なときだけ描かれる葉) を描く。
+    /// @param[in] e 描画する項目。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawTreeFileRow(const Entry& e, EditorContext& ctx);
     /// @brief グリッド表示の項目 1 つを描く。
     /// @param[in] e 描画する項目。
@@ -173,7 +178,10 @@ private:
     /// @brief path がルートまたはマウント配下のパスかを返す。
     /// @param[in] path 判定するパス。
     [[nodiscard]] bool        IsRootOrMountedPath(const std::string& path) const;
-    /// @note Asset Browser にはユーザーが直接編集・選択するアセットだけを表示する。
+    /// @brief 一覧に表示する項目かを返す。ユーザーが直接編集・選択するアセットだけを表示する。
+    /// @param[in] path 項目の絶対パス。
+    /// @param[in] name 項目名。
+    /// @param[in] isDir フォルダーなら true。
     /// @note コード生成物やインポート中間データを隠し、誤編集と一覧のノイズを防ぐ。
     [[nodiscard]] static bool ShouldDisplayEntry(
         const std::string& path, const std::string& name, bool isDir);
@@ -184,22 +192,35 @@ private:
     /// @brief 項目の種別を表す短い表示ラベルを返す。
     /// @param[in] e 対象の項目。
     static const char* EntryLabel(const Entry& e);
-    /// @note フォルダの色分けを反映した表示色。フォルダに色が設定されていなければ EntryColor と同じ。
-    /// @note EntryColor は static で、ユーザーが設定した色表 (ctx) を引けないため分けている。
+    /// @brief フォルダの色分けを反映した表示色を返す。フォルダに色が設定されていなければ EntryColor と同じ。
+    /// @param[in] e 対象の項目。
+    /// @param[in] ctx ユーザーが設定した色表を持つ Editor 状態。
+    /// @note EntryColor は static で色表 (ctx) を引けないため分けている。
     [[nodiscard]] ImVec4 ResolveEntryColor(const Entry& e, const EditorContext& ctx) const;
-    /// @note ユーザーが設定したフォルダ色。未設定なら false を返す。
+    /// @brief ユーザーが設定したフォルダ色を引く。
+    /// @param[in] ctx ユーザーが設定した色表を持つ Editor 状態。
+    /// @param[in] folderPath 対象フォルダの絶対パス。
+    /// @param[out] outColor 設定されていた色。未設定なら変更しない。
+    /// @return 色が設定されていれば true。
     [[nodiscard]] static bool TryGetFolderColor(const EditorContext& ctx,
                                                 const std::string& folderPath,
                                                 ImVec4& outColor);
-    /// @note 右クリックメニューの "Set Color" (プリセット / 最近使った色 / カスタム / Reset)。
+    /// @brief 右クリックメニューの "Set Color" (プリセット / 最近使った色 / カスタム / Reset) を描く。
+    /// @param[in] folderPath 対象フォルダの絶対パス。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawFolderColorMenu(const std::string& folderPath, EditorContext& ctx);
     /// @note Custom ピッカーの作業色と、それがどのフォルダのものか。
     /// @note 別のフォルダでメニューを開いたときに前の編集値が残ると、関係のない色から編集を始めることになる。
     /// @note ピッカーを開くたびに現在色で初期化する。
     std::string m_folderColorPickerPath; ///< 開いているフォルダー色ピッカーの対象となる絶対パス。
     ImVec4      m_folderColorPickerValue{ 0.5f, 0.5f, 0.5f, 1.0f }; ///< ピッカーを開いた時点のフォルダー色を元に編集している RGBA 値。
-    bool        m_folderColorApplyRecursive = false; ///< 次に選ぶ色を配下のフォルダにも適用するか 。
-    /// @note colorOverride が非 null なら EntryColor の代わりにその色で描く (フォルダの色分け用)。
+    bool        m_folderColorApplyRecursive = false; ///< 次に選ぶ色を配下のフォルダにも適用するか。
+    /// @brief 項目の種別アイコンを指定位置へ描く。
+    /// @param[in] origin 描画する矩形の左上 (スクリーン座標)。
+    /// @param[in] sz 矩形の一辺 [px]。
+    /// @param[in] e 描画する項目。
+    /// @param[in] hovered マウスが乗っていれば true。
+    /// @param[in] colorOverride 非 null なら EntryColor の代わりにその色で描く (フォルダの色分け用)。
     void               DrawFileIconAt(ImVec2 origin, float sz, const Entry& e, bool hovered = false,
                                       const ImVec4* colorOverride = nullptr);
     /// @brief アセットのサムネイルまたは種別アイコンを指定位置へ描く。
@@ -209,12 +230,16 @@ private:
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @param[in] hovered マウスが乗っていれば true。
     void               DrawAssetPreviewIconAt(ImVec2 origin, float sz, const Entry& e, EditorContext& ctx, bool hovered);
-    /// @note 原本の種別アイコン (フォルダー・スクリプト・シーンなど) を描く。描けたら true。
+    /// @brief 原本の種別アイコン (フォルダー・スクリプト・シーンなど) を描く。
+    /// @param[in] origin 描画する矩形の左上 (スクリーン座標)。
+    /// @param[in] size 矩形の一辺 [px]。
+    /// @param[in] entry 描画する項目。
+    /// @param[in] folderTint フォルダーに掛ける色。nullptr なら既定色。
+    /// @return 描けたら true。
     bool               DrawOriginalTypeIcon(ImVec2 origin, float size, const Entry& entry, const ImVec4* folderTint = nullptr);
     AssetThumbnailService m_thumbnails; ///< サムネイルの生成・キャッシュ・GPU 資源の寿命。パネルは描画と入力だけを持つ。
-    /// @note ファイル監視がイベントを取りこぼした後、一覧・プレビュー・索引を丸ごと作り直す。
-    /// @note 個々のイベントに追従する仕組みは、そのイベント自体が失われると全て空振りする。
-    /// @note 「エンジンを再起動すれば直る」状態を、再起動せずに作るための復旧経路。
+    /// @brief ファイル監視がイベントを取りこぼした後、一覧・プレビュー・索引を丸ごと作り直す。
+    /// @note 個々のイベントに追従する仕組みは、そのイベント自体が失われると空振りする。再起動せずに復旧するための経路。
     void               ResyncAfterWatcherOverflow();
 
     /// @brief 展開した FBX の中身 (サブアセット) を描く。
@@ -232,7 +257,7 @@ private:
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @param[in] filter 検索語。
     void DrawListView(EditorContext& ctx, const std::string& filter);
-    /// @note 一覧の更新・ファイル通知でのみ表示順と stat キャッシュを失効させる。
+    /// @brief 表示順と stat キャッシュを失効させる。一覧の更新・ファイル通知でのみ呼ぶ。
     void InvalidateListCache();
     struct ListMetadata {
         uintmax_t size = 0; ///< ファイルのサイズ [bytes]。取得できたかは sizeAvailable で確認する。
@@ -253,7 +278,11 @@ private:
     bool m_listSortAscending = true; ///< 一覧のソート順を昇順にするか。
     uint64_t m_listMetadataGeneration = 0; ///< このパネルの stat キャッシュへ最後に反映した共有世代番号。
 
-    /// @note DrawEntry の責務分割
+    /// @brief DrawEntry から分けた、項目の種別バッジなどの重ね描き。
+    /// @param[in] dl 描画先のドローリスト。
+    /// @param[in] origin 項目の矩形の左上 (スクリーン座標)。
+    /// @param[in] sz 矩形の一辺 [px]。
+    /// @param[in] e 対象の項目。
     void DrawEntryBadges(ImDrawList* dl, ImVec2 origin, float sz, const Entry& e);
     /// @brief 項目の右クリックメニューを描く。
     /// @param[in] e 対象の項目。
@@ -291,7 +320,9 @@ private:
     /// @param[in] e 対象の項目。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawEntryRenameLabel(const Entry& e, EditorContext& ctx);
-    /// @note 作成直後やショートカット操作から、同じインラインリネーム状態へ入るための共通入口。
+    /// @brief path のインラインリネームを始める。作成直後やショートカット操作から、同じリネーム状態へ入るための共通入口。
+    /// @param[in] path 対象アセットの絶対パス。
+    /// @param[in] ctx Editor 状態。nullptr でも呼べる。
     void BeginRenameForPath(const std::string& path, EditorContext* ctx = nullptr);
     /// @brief 項目のクリックによる選択を処理する。
     /// @param[in] e 対象の項目。
@@ -304,8 +335,8 @@ private:
     /// @param[in] hov マウスが項目の上にあれば true。
     void HandleEntryDoubleClick(const Entry& e, EditorContext& ctx, bool hov);
 
-    /// @note request::RevealAsset (Inspector 等の参照欄クリック) を処理する。
-    /// @note 対象フォルダへ移動し、そのアセットを選択して Ping ハイライトを開始する。
+    /// @brief request::RevealAsset (Inspector 等の参照欄クリック) を処理する。対象フォルダへ移動し、そのアセットを選択して Ping ハイライトを開始する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @note FBX の従属アセット (Foo/materials/*.mat 等) は親 FBX を展開してから選択する。
     void HandleRevealRequest(EditorContext& ctx);
     /// @brief 項目が種別フィルター (m_typeFilterMask) を通るかを返す。
@@ -319,12 +350,12 @@ private:
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @param[in] path 対象の絶対パス。
     void ToggleEntrySelection(EditorContext& ctx, const std::string& path);
-    /// @}
 
     /// @name Ctrl+C / Ctrl+V (複数選択対応のアセットコピー&ペースト)
     /// @{
-    /// @note "Copy Path"/"Duplicate" はパス文字列のコピーやその場の複製に限られるため、
-    /// @note 選択群を「コピーして別フォルダへ貼り付け」る操作をここで受ける。
+    /// @brief Ctrl+C / Ctrl+V を受け、選択群を「コピーして別フォルダへ貼り付け」る。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @note "Copy Path"/"Duplicate" はパス文字列のコピーやその場の複製に限られるため、この操作はここで受ける。
     void HandleClipboardShortcuts(EditorContext& ctx);
     /// @brief 選択中のアセットのパスを m_clipboardPaths へ控える。
     void CopySelectionToClipboard();
@@ -338,20 +369,24 @@ private:
     [[nodiscard]] bool CanPasteClipboardPath(const std::string& path, const std::string& destination) const;
     std::vector<std::string> m_clipboardPaths; ///< Ctrl+C でコピー対象として控えた絶対パス。次のコピーまで有効。
 
-    /// @note FBX または Sprite Texture の従属アセットを列挙して、展開時のグリッドに挿入する。
+    /// @brief FBX または Sprite Texture の従属アセットを列挙して、展開時のグリッドに挿入する行を返す。
+    /// @param[in] sourceAssetPath 原本アセットのパス。
     std::vector<Entry> GetAssetSubEntries(const std::string& sourceAssetPath);
     /// @}
 
     /// @name 生成物の取り出し (Library/Baked 配下から Assets へ複製)
     /// @{
-    /// @note Library/Baked 配下のパスか。取り出し対象かどうかは拡張子ではなく場所で決まる。
+    /// @brief Library/Baked 配下のパスかを返す。取り出し対象かどうかは拡張子ではなく場所で決まる。
+    /// @param[in] absPath 判定する絶対パス。
     /// @note Extract メニューとコピー&ペーストの両方がこの 1 つの判定を共有する。
     [[nodiscard]] static bool IsBakedLibraryPath(const std::string& absPath);
-    /// @note Library/Baked に隔離された実ファイルのサブアセットか。
-    /// @note 仮想サブアセット (Sprite / ::mesh::) と、既に Assets に居るものは対象外。
+    /// @brief Library/Baked に隔離された実ファイルのサブアセットかを返す。仮想サブアセット (Sprite / ::mesh::) と、既に Assets に居るものは対象外。
+    /// @param[in] e 判定する項目。
     [[nodiscard]] static bool IsExtractableSubAsset(const Entry& e);
-    /// @note Assets 側へ複製し、作成された絶対パスを返す (失敗時は空)。
-    /// @note 元ファイルと参照は変更しない。
+    /// @brief サブアセットを Assets 側へ複製する。元ファイルと参照は変更しない。
+    /// @param[in] e 取り出す項目。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @return 作成された絶対パス。失敗時は空。
     [[nodiscard]] std::string ExtractSubAsset(const Entry& e, EditorContext& ctx) const;
 
     /// @}
@@ -381,14 +416,19 @@ private:
     bool   m_extDragActive = false; ///< ドラッグ中 (ドロップ確定前) のライブハイライト状態。OnBeforeBegin で ctx から取り込む。
     ImVec2 m_extDragPoint{ 0.0f, 0.0f }; ///< OS からドラッグ中のカーソルのクライアント座標。
 
-    /// @note ctx.droppedExternalFiles を受理し、遅延解決用の m_externalDrop へ移す。
+    /// @brief ctx.droppedExternalFiles を受理し、遅延解決用の m_externalDrop へ移す。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void AcceptExternalDrop(EditorContext& ctx);
-    /// @note 描画済みフォルダアイテムの矩形にドロップ位置が入るか判定し、入れば取り込み先に採用する。
+    /// @brief 描画済みフォルダアイテムの矩形にドロップ位置が入るか判定し、入れば取り込み先に採用する。
+    /// @param[in] folderAbs フォルダの絶対パス。
+    /// @param[in] mn 矩形の左上 (スクリーン座標)。
+    /// @param[in] mx 矩形の右下 (スクリーン座標)。
     void ConsiderExternalDropTarget(const std::string& folderAbs, const ImVec2& mn, const ImVec2& mx);
-    /// @note 解決済み (または現在フォルダ) へ実際にコピーし、m_externalDrop をクリアする。
+    /// @brief 解決済み (無ければ現在フォルダ) の取り込み先へ実際にコピーし、m_externalDrop をクリアする。
     void FinalizeExternalDrop();
-    /// @note 描画中に受け付けた AssetBrowser 内移動を、全アイテム描画後に確定する。
+    /// @brief 描画中に受け付けた AssetBrowser 内移動を、全アイテム描画後に確定するよう予約する。
     /// @param[in] payloadPath ASSET_PATH の中身。複数選択ドラッグなら運んでいる全件を移す。
+    /// @param[in] targetDir 移動先のディレクトリパス。
     void QueueAssetMove(const std::string& payloadPath, const std::string& targetDir);
     /// @brief e のドラッグ元として ASSET_PATH を出す。e が選択に含まれていれば選択全体を運ぶ。
     /// @pre BeginDragDropSource() が true を返した内側で呼ぶ。
@@ -396,11 +436,13 @@ private:
     /// @brief 全項目の描画後に、保留中のアセット移動を確定する。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void FinalizePendingAssetMove(EditorContext& ctx);
-    /// @note sources を destDirUtf8 へコピーする共通処理 (同名は採番、Assets 配下の自己コピーは除外)。
+    /// @brief sources を destDirUtf8 へコピーする共通処理。同名は採番し、Assets 配下の自己コピーは除外する。
+    /// @param[in] sources コピー元の絶対パス。
+    /// @param[in] destDirUtf8 コピー先ディレクトリの絶対パス (UTF-8)。
     void CopyExternalFilesInto(const std::vector<std::string>& sources, const std::string& destDirUtf8);
     /// @}
 
-    /// @name Type フィルタ (種別の enum は Entry の上で定義済み)
+    /// @name Type フィルタ (種別は AssetTypeFilter)
     /// @{
     /// @note bit N (N >= 1) = AssetTypeFilter N が有効。0 なら絞り込みなし。
     uint32_t m_typeFilterMask = 0; ///< 表示対象に含めるアセット種別のビット集合。0 なら絞り込みなし。
@@ -415,21 +457,22 @@ private:
     void ToggleTypeFilter(AssetTypeFilter type) {
         m_typeFilterMask ^= (1u << static_cast<int>(type));
     }
-    /// @note 有効な種別 1 つ 1 つを、その種別の色のピルとして並べるフィルターバー。
-    /// @note 何も有効でなければ 1 行ぶんも占有しない。
+    /// @brief 有効な種別 1 つ 1 つを、その種別の色のピルとして並べるフィルターバーを描く。何も有効でなければ 1 行ぶんも占有しない。
     void DrawFilterChips();
-    /// @note Filters ボタンのドロップダウン (色付きチェックリスト)。
+    /// @brief Filters ボタンのドロップダウン (色付きチェックリスト) を描く。
     void DrawFilterMenu();
     /// @}
 
     /// @name ソート方法
     /// @{
+    /// @brief 一覧の並べ方。
     enum class SortMode { NameAsc=0, NameDesc, Type, Modified };
     SortMode m_sortMode = SortMode::NameAsc; ///< このパネルの一覧の並べ方。パネルインスタンスごとに復元する。
     /// @}
 
     /// @name 表示モード
     /// @{
+    /// @brief 項目の表示形式。
     enum class ViewMode { Grid = 0, List };
     ViewMode m_viewMode = ViewMode::Grid; ///< グリッドと詳細一覧のどちらを表示するか。パネルインスタンスごとに復元する。
     /// @}
@@ -439,12 +482,15 @@ private:
     bool m_showSaveModifiedDialog = false; ///< 変更済みアセットをまとめて保存するダイアログを表示するか。
     std::vector<std::string> m_saveModifiedExcluded; ///< 「変更を保存」ダイアログで今回の保存から外したアセットパス。
     int m_saveModifiedFailures = 0; ///< 直近の一括保存で書き出しに失敗した件数。
+    /// @}
 
+    /// @name パネルの識別と表示対象
+    /// @{
     /// @note このパネルが何枚目か。ウィンドウ名と保存先スロットを決めるだけで、
     /// @note 中身の挙動は 1 枚目と完全に同じ。
     std::size_t           m_instanceIndex = 0; ///< 各 Asset Browser の設定を EditorSettings の配列から引く添字。0 はインポート処理も担当する。
     std::string           m_windowName; ///< ImGui のパネル識別と表示に使う、インスタンスごとのウィンドウ名。
-    /// @note ファイル監視・インポート・未変換ファイルの走査を担当するのは 1 枚目だけ。
+    /// @brief ファイル監視・インポート・未変換ファイルの走査を担当する 1 枚目かを返す。
     [[nodiscard]] bool    IsAssetPipelineOwner() const { return m_instanceIndex == 0; }
     uint64_t              m_appliedRefreshGeneration = 0; ///< 最後に反映した ctx.assetBrowserRefreshGeneration。
 
@@ -462,15 +508,14 @@ private:
     /// @note ImGui の SetScrollY はフレーム末尾で反映されるため、グリッドは要求フレームでは旧スクロール
     /// @note 位置のまま描かれる。行位置だけ先に決めておき、スクロールは 1 フレーム遅らせる。
     std::string m_scrollToPath; ///< 次の描画で表示範囲までスクロールするアセットの絶対パス。
-    std::string m_pingPath; ///< Ping ハイライト対象と開始時刻 (ImGui::GetTime())。一定時間だけ枠を光らせて視線を誘導する。
+    std::string m_pingPath; ///< Ping ハイライトの対象アセットの絶対パス。一定時間だけ枠を光らせて視線を誘導する。開始時刻は m_pingStartTime。
     float       m_pingStartTime = 0.0f; ///< アセットの Ping 強調表示を始めた ImGui の時刻 [s]。
     /// @}
 
     /// @name 横断検索
     /// @{
-    /// @note 従来の検索欄は「現在フォルダのエントリを名前で絞る」だけで、別フォルダのアセットは
-    /// @note 見つけられなかった。索引と一致判定は AssetSearch (Editor/Asset/Browser/AssetSearch.hpp) を共用し、
-    /// @note Search パネル / アセットピッカーと同じ結果・同じ並び順にする。
+    /// @note 横断検索を切っている間、検索欄は現在フォルダのエントリを名前で絞るだけで、別フォルダのアセットは探さない。
+    /// @note 横断検索では索引と一致判定を AssetSearch (Editor/Asset/Browser/AssetSearch.hpp) と共用し、Search パネル / アセットピッカーと同じ結果・同じ並び順にする。
     bool m_searchAllFolders = false; ///< 検索範囲を現在のフォルダーから共有のアセット索引全体へ広げるか。
 
     std::vector<Entry> m_searchResults; ///< 横断検索の結果を Entry へ変換したもの。m_entries の代わりに描画される。
@@ -482,15 +527,18 @@ private:
     uint64_t m_searchIndexRevision = 0; ///< 検索結果を構築したときの AssetSearch 索引の更新番号。
     AssetQueryCache m_searchQuery; ///< 検索語と索引の版から以前のアセットクエリ結果を再利用するキャッシュ。
 
-    /// @note 横断検索が有効か (トグル ON かつ検索語が空でない)。
+    /// @brief 横断検索が有効か (トグル ON かつ検索語が空でない) を返す。
     [[nodiscard]] bool IsGlobalSearchActive() const;
 
-    /// @note 描画対象のエントリ列。横断検索中は m_searchResults を返す。
+    /// @brief 描画対象のエントリ列を返す。横断検索中は m_searchResults、それ以外は m_entries。
     [[nodiscard]] const std::vector<Entry>& VisibleEntries() const;
 
-    /// @note 検索語 / タイプフィルタが変わっていれば m_searchResults を組み直す。
+    /// @brief 検索語 / タイプフィルタが変わっていれば m_searchResults を組み直す。
     void RefreshSearchResults();
+    /// @}
 
+    /// @name 表示サイズと状態
+    /// @{
     float                 m_iconSize  = 84.0f; ///< グリッドで使うアセットサムネイルの基準寸法 [px]。
     float                 m_treeWidth = 180.0f; ///< 左側のフォルダーツリーの現在の幅 [px]。
     /// @note 左の階層ツリーにファイルも並べるか。既定 OFF。
@@ -506,7 +554,7 @@ private:
     std::unordered_set<std::string> m_expandedAssets; ///< 子エントリーを開いて表示しているアセットのパス集合。
     std::unordered_set<std::string> m_packageAssetPaths; ///< パッケージとして表示しているアセットのパス集合。
 
-    /// @note FBX サブエントリキャッシュ (従属フォルダの再走査を抑制)
+    /// @note FBX サブエントリのキャッシュ。従属フォルダの再走査を抑える。
     struct AssetSubItems {
         std::vector<Entry>                  items; ///< 原本を展開したときの表示用サブエントリー。
         std::filesystem::file_time_type     lastWriteTime{}; ///< 一覧を構築したときの原本ファイルの更新時刻。
@@ -531,12 +579,13 @@ private:
     /// @note DrawFolderTree が毎フレーム dir_util::ListAll を呼ぶ問題を解消する。
     /// @note RefreshDirectory() や AssetFileWatcher イベントで対象ディレクトリを無効化する。
     std::unordered_map<std::string, std::vector<Entry>> m_treeCache; ///< フォルダーパスごとのツリーの子エントリー。ファイル通知で失効する。
+    /// @}
 
-    std::string    m_selectedFbxPath; ///< FBX inspection
+    std::string    m_selectedFbxPath; ///< 選択中のメッシュ系アセット (FBX など) のパス。DrawFbxContents が中身 (サブアセット) を表示する。空なら表示しない。
     asset::Model*  m_selectedModel = nullptr; ///< 選択したアセットの操作に使う借用モデル。選択先が変われば差し替える。
 
 
-    /// @note Rename state
+    /// @note リネームの状態。
     /// @note m_renameBuffer は「拡張子を除いた名前」だけを持つ。
     /// @note 拡張子はアセットの種類そのもので、リネームのついでに変えてよいものではない。.mat を .txt に
     /// @note されるとインポータもシリアライザも解決できなくなり、壊れたと気づくのはずっと後になる。
@@ -547,14 +596,13 @@ private:
     std::string m_pendingRenamePath; ///< 遅延リネームの対象パス。選択済みの項目を再クリックして 0.5s 経過するとリネームを始める。
     float       m_pendingRenameTimer = 0.0f; ///< 遅延リネームを予約した ImGui の時刻 [s]。
     ImVec2      m_pendingRenameMouse{ 0.0f, 0.0f }; ///< 遅延リネームを待ち始めたときのカーソル位置。ここから動いたら取り消す。
-    bool        m_entryDragStarted    = false; ///< D&D 判定: マウス押下→リリースの間にドラッグが発生したか
-    bool        m_treeRowDragStarted  = false; ///< フォルダツリーのファイル行で、押下→リリースの間にドラッグが発生したか
-    bool        m_doubleClickConsumed = false; ///< ダブルクリック判定: 2回目のリリースで余分な選択を防ぐ
+    bool        m_entryDragStarted    = false; ///< 項目で、マウス押下→リリースの間にドラッグが発生したか。
+    bool        m_treeRowDragStarted  = false; ///< フォルダツリーのファイル行で、押下→リリースの間にドラッグが発生したか。
+    bool        m_doubleClickConsumed = false; ///< ダブルクリックを処理済みか。2 回目のリリースで余分な選択をしないために使う。
 
-    AssetFileWatcher m_watcher; ///< ファイルシステム監視
+    AssetFileWatcher m_watcher; ///< Assets 配下のファイル変更を監視する。
 
-
-    /// @note インポート設定ウィンドウ
+    /// @note モデルのインポート設定ウィンドウの状態。
     struct ImportSettingsState {
         std::string      path; ///< 設定ダイアログが対象にしているモデル原本のパス。
         FbxImportOptions options; ///< ダイアログから確定するまで編集している FBX インポート設定。
@@ -579,17 +627,18 @@ private:
     /// @brief 取り込み設定の確認ダイアログを描く。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawImportSettingsModal(EditorContext& ctx);
-    /// @note Texture Import Settings ウィンドウ。DrawImportSettingsModal から、表示中のときだけ呼ばれる。
+    /// @brief Texture Import Settings ウィンドウを描く。DrawImportSettingsModal から、表示中のときだけ呼ばれる。
     void DrawTextureImportWindow();
-    /// @note Model Import Settings ウィンドウ。DrawImportSettingsModal から、表示中のときだけ呼ばれる。
+    /// @brief Model Import Settings ウィンドウを描く。DrawImportSettingsModal から、表示中のときだけ呼ばれる。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawModelImportWindow(EditorContext& ctx);
 
     /// @note 取り込みの待ち行列 (確認待ち・実行待ち・再インポートの猶予) とバックグラウンドのバッチ。
     /// @note パネルは確認ダイアログの描画と、結果を受けた一覧・サムネイルの更新だけを行う。
     AssetImportQueue m_importQueue; ///< モデル・テクスチャの取り込み待ちと、モデルのバックグラウンドインポート。
 
-    /// @note FBX Scan は Assimp を使うためレンダースレッドをブロックしない
-    /// @note 同期実行すると D3D11 TDR タイムアウトで RenderTarget エラーが起きる。
+    /// @note FBX Scan は Assimp でパースするため、レンダースレッドで同期実行せずバックグラウンドで走らせる。
+    /// @note レンダースレッドを長くブロックすると GPU のタイムアウト (TDR) を起こすため。
     std::future<FbxScanResult>  m_scanFuture; ///< 未インポート原本の非同期走査の結果を受け取る future。
     FbxScanResult               m_scanResult; ///< プロジェクト内の原本走査で直近に得られた検出結果。
     bool                        m_scanPending = false; ///< 非同期の原本走査から受け取る結果があるか。
@@ -597,7 +646,7 @@ private:
     int                         m_importPresetSel = -1; ///< m_importPresets の選択中の添字。未選択は -1。
     char                        m_importPresetNameBuf[64] = {}; ///< 新規プリセット名の入力欄。
 
-    /// @note 5-2: Find References ポップアップ
+    /// @note Find References ポップアップの状態。
     struct FindRefsState {
         std::string targetPath; ///< 参照元を検索している対象アセットのパス。
         std::shared_ptr<assetrefs::Scan> scan; ///< 参照検索の進捗と結果。結果の表示中は共有所有で維持する。
@@ -611,8 +660,6 @@ private:
     /// @brief 参照元の検索結果ウィンドウを描く。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawFindRefsPopup(EditorContext& ctx);
-
-    /// @}
 };
 
 } // namespace fbzz::editor

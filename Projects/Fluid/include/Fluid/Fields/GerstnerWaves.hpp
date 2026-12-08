@@ -13,7 +13,9 @@
 
 namespace fbzz::fluid {
 
+/// @brief 種から波を生成する手順の版。手順を変えるときに上げ、保存済みの設定との食い違いを検出する。
 inline constexpr std::uint32_t GERSTNER_WAVE_GENERATION_ALGORITHM_VERSION = 1;
+/// @brief 生成できる基本波の最大本数。出力配列の要素数。
 inline constexpr std::size_t MAX_BASE_GERSTNER_WAVES = 16;
 
 /// @brief 山と谷の上下動に水平方向のずれを加える、ワールド XZ 平面上の波 1 本。
@@ -22,7 +24,7 @@ struct GerstnerWave {
     float amplitude = 0.30f; ///< 波の平均の高さから山頂までの高さ（メートル）。
     float wavelength = 10.0f; ///< 隣り合う山と山の間隔（メートル）。
     float steepness = 0.50f; ///< 波の横ずれの強さ（0～1）。同じ振幅でも値を上げるほど山が鋭くなる。
-    /// @brief 波と、波の強弱を決める包絡線に共通して加える開始位相（ラジアン）。
+    /// @note 波と、波の強弱を決める包絡線に共通して加える開始位相。
     /// @see https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models GPU Gems 1.2, Gerstner wave model.
     float phaseOffsetRadians = 0.0f; ///< XZ 原点での位相のオフセット [rad]。
 };

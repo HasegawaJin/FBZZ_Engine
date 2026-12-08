@@ -34,7 +34,7 @@ public:
     /// @return 差し替えたら true。格子の意味が変わるレシピ (kind・resolution・seed など) では false で、呼び手は Reset し直すこと。
     /// @note 解き直しの途中から変えた部品で続けるために使う (Fluid Editor のプレビュー)。
     [[nodiscard]] FBZZ_FLUID_API bool ReplaceOperators(const FluidRecipe& recipe);
-    /// @brief dt 秒ぶん進める。1 刻みで 2 セル以上動かないよう内部で刻みを割る (CFL)。
+    /// @brief dt 秒ぶん進める。1 刻みで 2 セル以上動かないよう内部で刻みを割る (CFL。最大 16 分割)。
     /// @param[in] dt 進める時間 [秒]。
     FBZZ_FLUID_API void Advance(float dt);
     /// @brief 刻みを割らずに 1 回だけ進める。
@@ -62,12 +62,15 @@ public:
             * static_cast<std::size_t>(m_cellsX) + static_cast<std::size_t>(x);
     }
 
-    /// @brief 領域座標での値 (範囲外は縁の値)。2D では z を無視する。
+    /// @brief 領域座標での煙の密度を補間して返す。範囲外は縁の値。2D では z を無視する。
     /// @param[in] x 領域座標の X。
     /// @param[in] y 領域座標の Y。
     /// @param[in] z 領域座標の Z。2D では無視する。
     [[nodiscard]] FBZZ_FLUID_API float SampleDensity(float x, float y, float z = 0.0f) const;
-    /// @brief 領域座標での温度を補間して返す。範囲外は縁の値。
+    /// @brief 領域座標での温度を補間して返す。範囲外は縁の値。2D では z を無視する。
+    /// @param[in] x 領域座標の X。
+    /// @param[in] y 領域座標の Y。
+    /// @param[in] z 領域座標の Z。2D では無視する。
     [[nodiscard]] FBZZ_FLUID_API float SampleTemperature(float x, float y, float z = 0.0f) const;
     /// @brief 領域座標での速度を補間して返す。範囲外は縁の値。
     /// @param[in] x 領域座標の X。
@@ -102,11 +105,15 @@ public:
     [[nodiscard]] const std::vector<float>& VelocityZ() const { return m_vz; }
     /// @brief セルごとの色の鍵 [0,1] (刻みの終わりに求め直す)。鍵の付いた発生源が無ければ全部 0。
     [[nodiscard]] const std::vector<float>& ColorKey() const { return m_colorKey; }
-    /// @brief 書き換え可能な参照。外部から場を直接初期化するために使う。
+    /// @brief セルごとの煙の密度への書き換え可能な参照。外部から場を直接初期化するために使う。
     std::vector<float>& Density() { return m_density; }
+    /// @brief セルごとの温度への書き換え可能な参照。外部から場を直接初期化するために使う。
     std::vector<float>& Temperature() { return m_temperature; }
+    /// @brief セルごとの速度の X 成分への書き換え可能な参照。外部から場を直接初期化するために使う。
     std::vector<float>& VelocityX() { return m_vx; }
+    /// @brief セルごとの速度の Y 成分への書き換え可能な参照。外部から場を直接初期化するために使う。
     std::vector<float>& VelocityY() { return m_vy; }
+    /// @brief セルごとの速度の Z 成分への書き換え可能な参照。外部から場を直接初期化するために使う。
     std::vector<float>& VelocityZ() { return m_vz; }
 
     /// @name 流れに乗せた細部 (2D のときだけ持つ)
@@ -153,6 +160,12 @@ private:
     /// @param[out] outMax 8 セルの最大値。
     FBZZ_FLUID_API void MinMaxAround(const std::vector<float>& field, float gridX, float gridY, float gridZ,
                       float& outMin, float& outMax) const;
+    /// @brief セル (x, y, z) の axis 方向の中心差分 [値/領域単位] を返す。格子端は内側のセルだけで差を取り、その軸のセルが 1 つなら 0。
+    /// @param[in] field 微分するセルごとの値。
+    /// @param[in] x セルの X 添字。
+    /// @param[in] y セルの Y 添字。
+    /// @param[in] z セルの Z 添字。
+    /// @param[in] axis 微分する軸 (0 = X、1 = Y、2 = Z)。
     [[nodiscard]] FBZZ_FLUID_API float Derivative(const std::vector<float>& field, int x, int y, int z, int axis) const;
     /// @brief セル (x, y, z) の速度の発散を中心差分で求める [1/秒]。底面の外側は、床があれば速度を反転して扱う。
     /// @param[in] x セルの X 添字。
@@ -210,25 +223,25 @@ private:
     /// @brief 周期の境目を越えた層の座標を初期位置へ戻す。
     FBZZ_FLUID_API void UpdateDetailEpochs();
 
-    FluidGasSettings            m_settings; ///< @note 圧力反復回数・散逸率など、各ステップで参照する気体の設定。
-    std::vector<FluidSource>    m_sources; ///< 有効な部品だけを先頭から上限数まで持つ。ノイズの切り出し位置は「有効な部品の中での添字」で 決まり、GPU (有効な部品だけを詰める) と同じ数え方になる。
-    std::vector<FluidForce>     m_forces; ///< @note この格子の速度に作用する外力。
-    std::vector<FluidCollider>  m_colliders; ///< @note セルのうち流れを遮る領域を決める障害物。
+    FluidGasSettings            m_settings; ///< 圧力反復回数・散逸率など、各ステップで参照する気体の設定。
+    std::vector<FluidSource>    m_sources; ///< 有効な部品だけを先頭から上限数まで持つ。ノイズの切り出し位置は「有効な部品の中での添字」で決まり、GPU (有効な部品だけを詰める) と同じ数え方になる。
+    std::vector<FluidForce>     m_forces; ///< この格子の速度に作用する外力。
+    std::vector<FluidCollider>  m_colliders; ///< セルのうち流れを遮る領域を決める障害物。
     std::vector<FluidSourceMask> m_sourceMasks; ///< m_sources と同じ並び。Texture 以外と読めなかった画像は空 (= 1 として引かれ、板の形に湧く)。
     math::Vector3 m_noiseOffset = { 0.0f, 0.0f, 0.0f }; ///< 同じ種から生成し、ノイズの評価座標へ加えるオフセット。
     /// @note ReplaceOperators が「同じ格子の続き」と言えるかを判じるための、Reset したレシピの控え
     /// @note (seed = ノイズの切り出し位置、要求解像度 = 2D は ResolveGasResolution・3D は vectorFieldResolution)。
     uint32_t m_seed = 1; ///< 気体のノイズを再現するために保持する現在のレシピの種。
-    int   m_requestedResolution = 0; ///< @note 格子の再利用が可能かをレシピ変更時に判定するための要求解像度。
-    int   m_cellsX = 1; ///< @note 横方向のセル数。X が配列上で隣り合う。
-    int   m_cellsY = 1; ///< @note 縦方向のセル数。隣の行への添字計算に使う。
-    int   m_cellsZ = 1; ///< @note 奥行き方向のセル数。2 次元では 1 層だけ使う。
-    float m_cellWidth = 1.0f; ///< @note 隣り合うセル中心間の距離。速度や圧力の差を領域座標での変化率に換算する。
-    float m_time = 0.0f; ///< @note 発生源や動く障害物の位置を決めるシミュレーション時刻（秒）。
+    int   m_requestedResolution = 0; ///< 格子の再利用が可能かをレシピ変更時に判定するための要求解像度。
+    int   m_cellsX = 1; ///< 横方向のセル数。X が配列上で隣り合う。
+    int   m_cellsY = 1; ///< 縦方向のセル数。隣の行への添字計算に使う。
+    int   m_cellsZ = 1; ///< 奥行き方向のセル数。2 次元では 1 層だけ使う。
+    float m_cellWidth = 1.0f; ///< 隣り合うセル中心間の距離。速度や圧力の差を領域座標での変化率に換算する。
+    float m_time = 0.0f; ///< 発生源や動く障害物の位置を決めるシミュレーション時刻（秒）。
 
-    std::vector<float> m_density; ///< @note セルごとの煙の濃さ。速度場に乗せて運ぶ。
-    std::vector<float> m_temperature; ///< @note 浮力や燃焼に使うセルごとの温度。
-    std::vector<float> m_fuel; ///< @note 燃焼によって熱や煙に変わるセルごとの残存燃料。
+    std::vector<float> m_density; ///< セルごとの煙の濃さ。速度場に乗せて運ぶ。
+    std::vector<float> m_temperature; ///< 浮力や燃焼に使うセルごとの温度。
+    std::vector<float> m_fuel; ///< 燃焼によって熱や煙に変わるセルごとの残存燃料。
     /// @note 色の量 (密度 × 鍵)。密度と同じ移流・散逸で運ぶ。鍵の付いた発生源が 1 つも無いレシピは
     /// @note m_hasColor = false で運ぶのを飛ばす (鍵は全部 0 のまま。密度には元から触らない)。
     std::vector<float> m_colorMass; ///< セルごとの煙密度と色キーの積。煙とともに移流する。
@@ -236,14 +249,14 @@ private:
     /// @note 煙と別に持つ理由: 煙を注がない発生源 (Fire プリセット = density 0・fuel > 0) でも、
     /// @note 燃焼で生まれる煤へ燃料自身の色キーを渡すため。煙の色キーだけでは、その場に煙が無いと色を引き継げない。
     std::vector<float> m_fuelColorMass; ///< セルごとの燃料密度と色キーの積。着火時に煙の色へ移す。
-    std::vector<float> m_colorKey; ///< @note 描画で色を選ぶため、色の量を煙の密度で割り戻した値。
+    std::vector<float> m_colorKey; ///< 描画で色を選ぶため、色の量を煙の密度で割り戻した値。
     bool m_hasColor = false; ///< 色キー付きの発生源が存在し、色質量を追跡するかどうか。
     std::vector<float> m_vx; ///< セル中心の流速を X・Y・Z 成分別に保持する。圧力で補正した流速を使って煙と熱を運ぶ。
     std::vector<float> m_vy; ///< 現在のセル速度の Y 成分。
     std::vector<float> m_vz; ///< 現在のセル速度の Z 成分。
-    std::vector<float> m_pressure; ///< @note 余分な膨張を打ち消す圧力。前の刻みの結果を次の反復の初期値に使う。
-    std::vector<float> m_excessDivergence; ///< @note セルから出る流れの広がりから、燃焼で残したい膨張を引いた値。
-    std::vector<float> m_expansion; ///< @note 燃焼によって許す局所的な膨張率。圧力計算の目標にする。
+    std::vector<float> m_pressure; ///< 余分な膨張を打ち消す圧力。前の刻みの結果を次の反復の初期値に使う。
+    std::vector<float> m_excessDivergence; ///< セルから出る流れの広がりから、燃焼で残したい膨張を引いた値。
+    std::vector<float> m_expansion; ///< 燃焼によって許す局所的な膨張率。圧力計算の目標にする。
     std::vector<float> m_prevVx; ///< 移流・渦度の作業領域。刻みごとに確保し直さない。
     std::vector<float> m_prevVy; ///< 速度の移流に使う、移流前の Y 成分。
     std::vector<float> m_prevVz; ///< 速度の移流に使う、移流前の Z 成分。
@@ -253,7 +266,7 @@ private:
     std::vector<float> m_curlX; ///< セルごとの速度の回転の X 成分。
     std::vector<float> m_curlY; ///< セルごとの速度の回転の Y 成分。
     std::vector<float> m_curlZ; ///< セルごとの速度の回転の Z 成分。
-    std::vector<float> m_vorticityMagnitude; ///< @note 渦の強さ。隣のセルとの強さの差から、細かな渦を補う力の向きを決める。
+    std::vector<float> m_vorticityMagnitude; ///< 渦の強さ。隣のセルとの強さの差から、細かな渦を補う力の向きを決める。
     /// @note 障害物のセル (1 = 固体) と、そのセルの速度 (障害物の動きの速度。重なったら先の障害物)。
     /// @note 刻みの始めに BuildSolids が作り直す。効いている障害物が無い刻みは m_hasSolid = false で
     /// @note 全部飛ばす (障害物の無いレシピの結果を 1 ビットも変えない)。
@@ -264,7 +277,7 @@ private:
     bool m_hasSolid = false; ///< 今の刻みで固体セルの処理が必要かどうか。
     std::vector<float> m_detailU[2]; ///< 流れに乗せた細部の座標 (2 層)。3D では空のまま。
     std::vector<float> m_detailV[2]; ///< 移流する細部用テクスチャ座標の V 成分。添字は 2 層から選ぶ。
-    int m_detailEpoch[2] = { 0, 0 }; ///< @note 各層の座標を初期位置へ戻す周期の番号。同じ周期での二重リセットを防ぐ。
+    int m_detailEpoch[2] = { 0, 0 }; ///< 各層の座標を初期位置へ戻す周期の番号。同じ周期での二重リセットを防ぐ。
 };
 
 /// @brief 液体の正規化座標で取得した障害物表面との接触情報。
@@ -385,42 +398,42 @@ private:
         math::Vector3 velocity = { 0.0f, 0.0f, 0.0f }; ///< この刻みで流体へ伝える障害物の局所速度。
     };
 
-    FluidLiquidSettings             m_settings; ///< @note 反復回数・粘性・粒子寿命など、各ステップで使う液体の設定。
+    FluidLiquidSettings             m_settings; ///< 反復回数・粘性・粒子寿命など、各ステップで使う液体の設定。
     std::vector<FluidSource>        m_sources; ///< 気体と同じく有効な部品だけ。液体の発生源は粒子半径未満の寸法を粒子半径まで広げてある。
     std::vector<FluidForce>         m_forces; ///< 液体粒子へ適用する外力のレシピ設定のコピー。
     std::vector<FluidCollider>      m_colliders; ///< 液体粒子との接触を評価する障害物のレシピ設定のコピー。
-    std::vector<ActiveCollider>     m_activeColliders; ///< @note 今回の刻みで作用する障害物と、その時刻での中心・速度。
+    std::vector<ActiveCollider>     m_activeColliders; ///< 今回の刻みで作用する障害物と、その時刻での中心・速度。
     std::vector<FluidSourceMask>    m_sourceMasks; ///< m_sources と同じ並び (気体と同じ)。
-    std::vector<int>                m_emittedPerSource; ///< @note 発生源ごとにこれまで放出した粒子数。設定を編集しても既に出した分は数え直さない。
-    std::vector<Particle>           m_particles; ///< @note 位置・速度・年齢を確定した粒子。次の刻みの出発点になる。
-    uint32_t m_rngState = 1; ///< @note 同じ種から粒子を同じ順序で放出するための乱数状態。
-    float m_time = 0.0f; ///< @note 発生量と障害物の位置を評価する経過秒数。
+    std::vector<int>                m_emittedPerSource; ///< 発生源ごとにこれまで放出した粒子数。設定を編集しても既に出した分は数え直さない。
+    std::vector<Particle>           m_particles; ///< 位置・速度・年齢を確定した粒子。次の刻みの出発点になる。
+    uint32_t m_rngState = 1; ///< 同じ種から粒子を同じ順序で放出するための乱数状態。
+    float m_time = 0.0f; ///< 発生量と障害物の位置を評価する経過秒数。
 
-    float m_particleRadius = 0.01f; ///< @note 境界との接触や静止時の粒子間隔を決める粒子の半径。
-    float m_kernelRadius = 0.04f; ///< @note 周囲の粒子が密度に影響する距離。近傍検索のセル幅にも使う。
-    float m_kernelRadiusSquared = 0.0016f; ///< @note 平方根を取らずに近傍の範囲内か判定するための半径の二乗。
-    float m_densityKernelScale = 0.0f; ///< @note 近い粒子ほど密度への寄与を大きくする Poly6 の係数。2 次元と 3 次元で異なる。
-    float m_gradientKernelScale = 0.0f; ///< @note 粒子間の距離から位置補正の勾配を求める Spiky カーネルの係数。
-    float m_restDensity = 1.0f; ///< @note 粒子を直径間隔で並べたときの密度。現在の密度が過密かどうかの比較基準。
-    float m_densityRegularization = 1.0e-6f; ///< @note 周囲に粒子が少ないときも密度補正の分母が小さくなり過ぎるのを防ぐ。
-    float m_tensileReference = 1.0f; ///< @note 粒子が密集するときだけ強くなる反発を計算するための基準密度カーネル値。
-    float m_tensileScale = 0.0f; ///< @note 近距離の粒子同士が固まり過ぎないように加える補正の倍率。
+    float m_particleRadius = 0.01f; ///< 境界との接触や静止時の粒子間隔を決める粒子の半径。
+    float m_kernelRadius = 0.04f; ///< 周囲の粒子が密度に影響する距離。近傍検索のセル幅にも使う。
+    float m_kernelRadiusSquared = 0.0016f; ///< 平方根を取らずに近傍の範囲内か判定するための半径の二乗。
+    float m_densityKernelScale = 0.0f; ///< 近い粒子ほど密度への寄与を大きくする Poly6 の係数。2 次元と 3 次元で異なる。
+    float m_gradientKernelScale = 0.0f; ///< 粒子間の距離から位置補正の勾配を求める Spiky カーネルの係数。
+    float m_restDensity = 1.0f; ///< 粒子を直径間隔で並べたときの密度。現在の密度が過密かどうかの比較基準。
+    float m_densityRegularization = 1.0e-6f; ///< 周囲に粒子が少ないときも密度補正の分母が小さくなり過ぎるのを防ぐ。
+    float m_tensileReference = 1.0f; ///< 粒子が密集するときだけ強くなる反発を計算するための基準密度カーネル値。
+    float m_tensileScale = 0.0f; ///< 近距離の粒子同士が固まり過ぎないように加える補正の倍率。
 
     int   m_cellsX = 1; ///< 一様格子と計数ソート用。セル幅はカーネルの有効半径 h と同じ。
     int   m_cellsY = 1; ///< 近傍検索格子の Y 方向のセル数。
     int   m_cellsZ = 1; ///< 近傍検索格子の Z 方向のセル数。
     bool  m_volumetric = false; ///< 粒子と近傍格子を三次元で更新するかどうか。
-    std::vector<int> m_cellStart; ///< @note 各セルに入った粒子番号の区間の先頭。次のセルの先頭が区間の終端になる。
-    std::vector<int> m_cellParticles; ///< @note 同じセルの粒子番号をまとめた配列。周辺セルだけから近傍を探す。
-    std::vector<int> m_cellOfParticle; ///< @note 粒子番号から所属セルを引く逆引き表。
+    std::vector<int> m_cellStart; ///< 各セルに入った粒子番号の区間の先頭。次のセルの先頭が区間の終端になる。
+    std::vector<int> m_cellParticles; ///< 同じセルの粒子番号をまとめた配列。周辺セルだけから近傍を探す。
+    std::vector<int> m_cellOfParticle; ///< 粒子番号から所属セルを引く逆引き表。
     std::vector<int> m_neighborStart; ///< 粒子 i の近傍は m_neighbors の [m_neighborStart[i], m_neighborStart[i+1]) に並ぶ。
     std::vector<int> m_neighbors; ///< 各粒子の近傍範囲から参照する粒子インデックスの平坦配列。
 
     std::vector<float> m_predictedX; ///< X・Y・Z は位置を仮に時間発展させた値。密度・衝突の補正が済んでから粒子の位置と速度を確定する。
     std::vector<float> m_predictedY; ///< 位置補正を蓄積する予測位置の Y 成分。添字は粒子番号。
     std::vector<float> m_predictedZ; ///< 位置補正を蓄積する予測位置の Z 成分。添字は粒子番号。
-    std::vector<float> m_densityMultiplier; ///< @note 密度のずれを各粒子の位置補正に換算する重み（数式の λ）。
-    std::vector<float> m_density; ///< @note 近傍粒子から最後に測った密度。基準密度と比較して補正量を決める。
+    std::vector<float> m_densityMultiplier; ///< 密度のずれを各粒子の位置補正に換算する重み（数式の λ）。
+    std::vector<float> m_density; ///< 近傍粒子から最後に測った密度。基準密度と比較して補正量を決める。
     std::vector<float> m_deltaX; ///< X・Y・Z に全粒子の補正を一旦ためる。隣を調べている途中で書き換えず、位置補正と粘性の段階で使い回す。
     std::vector<float> m_deltaY; ///< 今回の密度拘束反復で足す位置補正の Y 成分。
     std::vector<float> m_deltaZ; ///< 今回の密度拘束反復で足す位置補正の Z 成分。

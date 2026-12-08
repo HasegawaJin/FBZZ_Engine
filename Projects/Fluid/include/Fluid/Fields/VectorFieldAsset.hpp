@@ -24,10 +24,9 @@ namespace fbzz::fluid {
 inline constexpr uint32_t kMaxVectorFieldResolution = 128;
 
 /// @brief 取り込み後の格子の 1 辺。全ての速度場はこの解像度へ揃えられる。
-/// @note GPU では常駐中の場を 1 枚の Texture3D へタイルとして積む (cs_5_0 にテクスチャ配列が
-/// @note 無いため)。タイルは同じ寸法でなければ添字が計算できない。取り込みの時点で揃えて
-/// @note しまえば、CPU が引く格子と GPU が引く格子が同じものになる。後段でリサンプルすると
-/// @note «CPU では回るのに GPU では違う軌跡» が生まれる。
+/// @note GPU では常駐中の場を 1 枚の Texture3D へタイルとして積む (cs_5_0 にテクスチャ配列が無いため)。
+/// @note タイルは同じ寸法でなければ添字が計算できないので、取り込みの時点で揃える。
+/// @note 後段でリサンプルすると CPU と GPU の標本位置がずれるため、リサンプルは取り込みで 1 回だけ行う。
 inline constexpr uint32_t kVelocityFieldTileResolution = 32;
 
 /// @brief 場の 1 成分を RGBA8 の 1 バイトへ詰める。GPU が読むバイトそのもの。
@@ -47,9 +46,7 @@ inline constexpr uint32_t kVelocityFieldTileResolution = 32;
 /// @param[in] value 場の値。
 /// @param[in] maxMagnitude 1 バイトで表す最大の絶対値。
 /// @return 各成分を符号化し直して復元した値。
-/// @note 力場の式は CPU と GPU で一致させる規約になっている。片方だけ float 精度で読むと、
-/// @note 同じ場なのに «CPU では回るのに GPU では違う軌跡» になり、しかも見比べないと気付けない。
-/// @note 丸めごと合わせてしまうのが唯一確実。
+/// @note 力場の式は CPU と GPU で一致させる規約。片方だけ float 精度で読むと同じ場でも軌跡が食い違うため、RGBA8 の丸めまで CPU 側へ取り込む。
 [[nodiscard]] inline math::Vector3 QuantizeVectorFieldValue(const math::Vector3& value,
                                                             float maxMagnitude)
 {
@@ -63,11 +60,11 @@ inline constexpr uint32_t kVelocityFieldTileResolution = 32;
 
 /// @brief 手続きベイクのレシピ。焼いた後は等しく速度格子なので、読む側はレシピを知らない。
 enum class VectorFieldRecipe : uint8_t {
-    Curl = 0,   ///< @brief カールノイズ (発散ゼロ)。煙・炎の揺らぎ
-    Vortex,     ///< @brief 軸まわりの回転 + 軸方向の上昇
-    Tornado,    ///< @brief 高さが上がるほど半径が絞られる渦
-    Sphere,     ///< @brief 中心から外向き (strength < 0 で吸い込み)
-    Turbulence, ///< @brief 多オクターブのカールノイズ
+    Curl = 0,   ///< カールノイズ (発散ゼロ)。煙・炎の揺らぎ
+    Vortex,     ///< 軸まわりの回転 + 軸方向の上昇
+    Tornado,    ///< 高さが上がるほど半径が絞られる渦
+    Sphere,     ///< 中心から外向き (strength < 0 で吸い込み)
+    Turbulence, ///< 多オクターブのカールノイズ
 };
 
 /// @brief レシピの表示名を返す。
@@ -82,8 +79,8 @@ struct VectorFieldAsset {
     uint32_t sizeX = 0; ///< ベクトル場の X 軸方向の格子点数。
     uint32_t sizeY = 0; ///< ベクトル場の Y 軸方向の格子点数。
     uint32_t sizeZ = 0; ///< ベクトル場の Z 軸方向の格子点数。
-    math::Vector3 boundsMin = { -1.0f, -1.0f, -1.0f }; ///< 場のローカル AABB。GameObject の Transform でワールドへ運ぶ。
-    math::Vector3 boundsMax = {  1.0f,  1.0f,  1.0f }; ///< ベクトル場の局所座標範囲の最大点。
+    math::Vector3 boundsMin = { -1.0f, -1.0f, -1.0f }; ///< 場のローカル AABB の最小点。GameObject の Transform でワールドへ運ぶ。
+    math::Vector3 boundsMax = {  1.0f,  1.0f,  1.0f }; ///< 場のローカル AABB の最大点。
     std::vector<math::Vector3> data; ///< x が最も速く変わる順 (index = (z * sizeY + y) * sizeX + x)。
     float maxMagnitude = 1.0f; ///< RGBA8 へ詰めるときの正規化係数。復元は (rgb * 2 - 1) * maxMagnitude。
 
@@ -116,10 +113,9 @@ FBZZ_FLUID_API void BakeVectorField(VectorFieldRecipe recipe, uint32_t resolutio
 
 /// @brief 取り込み直後の場を «エンジンが扱う形» へ揃える。
 /// @param[in,out] field 取り込んだ格子。現在の速度を標本化し、格子解像度と量子化後の値を更新する。
-/// @note 1. kVelocityFieldTileResolution³ へトリリニアでリサンプルし、
-/// @note 2. 最大長で正規化して RGBA8 相当へ量子化し、復元される値を data へ書き戻す。
-/// @note GPU に載せる瞬間ではなく取り込みで揃えることで «GPU で使い始めた途端に CPU の軌跡も
-/// @note 変わった» が起きなくなる。GPU を持たない経路 (テスト・静的検査) も同じ値を見る。
+/// @note 1. kVelocityFieldTileResolution³ へトリリニアでリサンプルする (既にその解像度なら触らない)。
+/// @note 2. 3 成分の絶対値の最大で maxMagnitude を決め、RGBA8 相当へ量子化して、復元される値を data へ書き戻す。
+/// @note GPU へ載せる時点ではなく取り込みで揃えるので、GPU を持たない経路 (テスト・静的検査) も同じ値を見る。
 FBZZ_FLUID_API void NormalizeVectorField(VectorFieldAsset& field);
 
 } // namespace fbzz::fluid

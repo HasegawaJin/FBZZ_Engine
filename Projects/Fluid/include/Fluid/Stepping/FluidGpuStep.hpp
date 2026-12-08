@@ -19,36 +19,42 @@
 
 namespace fbzz::fluid {
 
-/// @note cbuffer に載せる部品の数 (レシピの上限と同じ)。
+/// @brief cbuffer に載せる発生源の数 (レシピの上限と同じ)。
 inline constexpr int kMaxFluidGpuSources = kMaxFluidSources;
+/// @brief cbuffer に載せる力の数 (レシピの上限と同じ)。
 inline constexpr int kMaxFluidGpuForces = kMaxFluidForces;
+/// @brief cbuffer に載せる障害物の数 (レシピの上限と同じ)。
 inline constexpr int kMaxFluidGpuColliders = kMaxFluidColliders;
 
+/// @brief cbuffer の発生源 1 件 (HLSL の FluidGpuSource と 1:1。96 B)。
 struct FluidGpuSource {
     float centerShape[4]; ///< xyz 中心 (動き込み) / w 形 (FluidSourceShape: 0 球, 1 箱, 2 円錐, 3 輪, 4 テクスチャ, 5 カプセル, 6 円柱)
-    float sizeNoise[4];    ///< @note xyz 大きさ (セル幅まで広げ済み。球は半径を 3 軸に複製) / w 注入のゆらぎ
-    float amounts[4];      ///< @note x 密度 / y 温度 / z 燃料 [1/秒] / w 今の刻みで出ているか (0/1)
-    float velocity[4];     ///< @note xyz 流速 (動きの速度込み) / w 流速を与えるか (0/1)
+    float sizeNoise[4];    ///< xyz 大きさ (セル幅まで広げ済み。球は半径を 3 軸に複製) / w 注入のゆらぎ
+    float amounts[4];      ///< x 密度 / y 温度 / z 燃料 [1/秒] / w 今の刻みで出ているか (0/1)
+    float velocity[4];     ///< xyz 流速 (動きの速度込み) / w 流速を与えるか (0/1)
     float axis[4]; ///< xyz 円錐の向き・輪とテクスチャの法線・カプセルと円柱の軸 (正規化済み) / w テクスチャのアトラスのタイル番号 (他は −1)
-    float extra[4];        ///< @note x 色の鍵 (FluidSource::colorKey) / yzw 未使用 (0)
+    float extra[4];        ///< x 色の鍵 (FluidSource::colorKey) / yzw 未使用 (0)
 };
 static_assert(sizeof(FluidGpuSource) == 96);
 
+/// @brief cbuffer の力 1 件 (HLSL の FluidGpuForce と 1:1。48 B)。
 struct FluidGpuForce {
-    float centerType[4];         ///< @note xyz 中心 (動き込み) / w 種類 (FluidForceType)
-    float directionStrength[4];  ///< @note xyz 向き (正規化済み) / w 強さ (効いていない刻みは 0)
-    float params[4];             ///< @note x 半径 (0 以下は全域) / y 減衰の指数 / z ノイズの細かさ / w ノイズの速さ
+    float centerType[4];         ///< xyz 中心 (動き込み) / w 種類 (FluidForceType)
+    float directionStrength[4];  ///< xyz 向き (正規化済み) / w 強さ (効いていない刻みは 0)
+    float params[4];             ///< x 半径 (0 以下は全域) / y 減衰の指数 / z ノイズの細かさ / w ノイズの速さ
 };
 static_assert(sizeof(FluidGpuForce) == 48);
 
+/// @brief cbuffer の障害物 1 件 (HLSL の FluidGpuCollider と 1:1。64 B)。
 struct FluidGpuCollider {
     float centerShape[4]; ///< xyz 中心 (動き込み) / w 形 (FluidColliderShape: 0 球, 1 箱, 2 平面, 3 カプセル, 4 円柱)
-    float sizeActive[4];   ///< @note xyz 大きさ (セル幅まで広げ済み。球は半径を 3 軸に複製) / w 居るか (0/1)
-    float normal[4];       ///< @note xyz 平面の法線・カプセルと円柱の軸 (正規化済み) / w 未使用 (0)
-    float velocity[4];     ///< @note xyz 動きの速度 (inheritVelocity が false なら 0) / w 未使用 (0)
+    float sizeActive[4];   ///< xyz 大きさ (セル幅まで広げ済み。球は半径を 3 軸に複製) / w 居るか (0/1)
+    float normal[4];       ///< xyz 平面の法線・カプセルと円柱の軸 (正規化済み) / w 未使用 (0)
+    float velocity[4];     ///< xyz 動きの速度 (inheritVelocity が false なら 0) / w 未使用 (0)
 };
 static_assert(sizeof(FluidGpuCollider) == 64);
 
+/// @brief 1 刻みぶんの定数。HLSL の cbuffer FluidStepConstants と 1:1 (先頭 128 B + 部品の配列)。
 struct alignas(16) FluidGpuStepConstants {
     std::uint32_t resolution; ///< 立方格子の一辺のセル数。
     float cellSize; ///< 正規化領域での隣接セル中心間の距離。

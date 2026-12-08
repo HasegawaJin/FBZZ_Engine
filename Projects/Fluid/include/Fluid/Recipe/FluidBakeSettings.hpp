@@ -6,7 +6,7 @@
 /// @note レシピに焼き方まで持たせる理由: 3D の焼き設定が UI 側のメモリだけにあると、同じ .fluid でも同じ絵にならない。
 /// @note AI がファイルを書いて焼く運用なので、結果は .fluid だけで決まるようにする。
 /// @note ここに置くのは 3D 焼き専用のノブだけ。コマ数・タイル・supersampling は [output]、細部ノイズは
-/// @note [render]/[gas] が正本 (2D/3D で値を別々に持たない)。写し方は MakeVolumeBakeSettings (FluidVolumeBake.hpp)。
+/// @note [render]/[gas] が正本 (2D/3D で値を別々に持たない)。写し方は asset::MakeVolumeBakeSettings (Engine の FluidVolumeBake.hpp)。
 #pragma once
 
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -14,6 +14,7 @@
 
 namespace fbzz::fluid {
 
+/// @brief 焼き方。Flat2D は 2D の格子から平面の絵を、Volume3D は 3D で解いて Volume Flipbook Baker で焼く。
 enum class FluidBakeMode : std::uint8_t { Flat2D = 0, Volume3D };
 /// @brief 3D をどちらで解くか。気体は FluidGpuSolver / FluidGasSolver、液体は FluidGpuLiquidSolver / FluidLiquidSolver。
 /// @note Auto は GPU を試し、初期化できなければ CPU で解く (理由は結果に残る)。
@@ -21,14 +22,15 @@ enum class FluidBakeMode : std::uint8_t { Flat2D = 0, Volume3D };
 /// @note Cpu は常に CPU で解く (96³ まで)。
 enum class FluidBakeSolver : std::uint8_t { Auto = 0, Gpu, Cpu };
 
+/// @brief 3D 焼き専用の設定。2D と共通の値は [output] / [render] / [gas] が正本。
 struct FluidBakeSettings {
     FluidBakeMode mode = FluidBakeMode::Flat2D; ///< フラット画像またはボリュームから作るベイク出力の形式。
 
     /// @name 3D
     /// @{
     int volumeResolution = 64; ///< ベイクで使うボリューム格子の一辺のセル数。
-    /// @brief 視線 1 本あたりのレイマーチの標本数。volume_resolution を上げても、ここが据え置きだと絵が良くならない。
-    /// @note 1 ボクセルに標本が 1 個しか入らない場合の目安は volume_resolution の 2 倍。
+    /// @brief 視線 1 本あたりのレイマーチの標本数。volumeResolution を上げても、ここが据え置きだと絵が良くならない。
+    /// @note 1 ボクセルに標本が 1 個しか入らない場合の目安は volumeResolution の 2 倍。
     int raySteps = 128; ///< ベイク視線に沿って密度を積分する刻み数。
     int shadowSteps = 16; ///< 影の行進の標本数。上げると影の縞が減るが、標本数 × 視線標本数だけ焼き時間が増える。
     FluidBakeSolver solver = FluidBakeSolver::Auto; ///< ベイク時に使う流体ソルバーの選択。

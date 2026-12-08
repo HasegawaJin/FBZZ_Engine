@@ -16,6 +16,7 @@ struct TerrainHeightRegion;
 namespace fbzz::editor {
 /// @brief 地形の変更が PCG の標本取りに影響する範囲を、ワールド XZ の保守的な範囲として追加する。
 /// @note 引数は順に、地形を持つオブジェクト、変更前の地形、変更後の地形、範囲の追加先。
+/// @note 寸法・素材・有効状態が変わったときは前後の全域を、そうでなければ高さ・スプラット・穴の差分だけを追加する。
 void CollectTerrainPcgBounds(const scene::GameObject&, const scene::TerrainComponent& before,
     const scene::TerrainComponent& after, std::vector<scene::WorldCellBounds>&);
 /// @brief 高さの変更範囲が PCG の標本取りに影響する範囲を、ワールド XZ の保守的な範囲として追加する。
@@ -24,6 +25,7 @@ void CollectTerrainPcgBounds(const scene::GameObject&, const scene::TerrainCompo
     const scene::TerrainHeightRegion&, std::vector<scene::WorldCellBounds>&);
 /// @brief 地形の編集に合わせて PCG の生成物を作り直し、地形のコマンドと 1 つの Undo にまとめる。
 /// @note 引数は順に、Op の文脈、影響を受けるワールド XZ の範囲、地形の編集コマンド。地形の編集は適用済みで、生成物の下書きは地形の検証済み履歴を共有する。
+/// @note 範囲が空・Undo 記録が無効・編集できない状態・再生成する PCG ボリュームが無いときは、渡した地形のコマンドをそのまま返す。
 [[nodiscard]] std::unique_ptr<ICommand> RefreshTerrainPcg(OpContext&, std::span<const scene::WorldCellBounds>,
     std::unique_ptr<ICommand> terrainCommand);
 /// @brief ワールドセルの構成を調べる。
@@ -54,7 +56,7 @@ void CollectTerrainPcgBounds(const scene::GameObject&, const scene::TerrainCompo
 /// @note 引数は順に、Op の文脈、Op の引数。結果は OpResult で返す。
 [[nodiscard]] OpResult GenerateWorldPcg(OpContext&, const OpArgs&);
 /// @brief PCG の生成物から生成元の記録を外し、再生成の対象から切り離す。Undo できる。
-/// @note 引数は順に、Op の文脈、Op の引数。結果は OpResult で返す。
+/// @note 引数は順に、Op の文脈、Op の引数。結果は OpResult で返す。生成物でないノードは変更なしで成功する。
 [[nodiscard]] OpResult DetachWorldPcg(OpContext&, const OpArgs&);
 /// @brief ワールドセルを焼き込む。
 /// @note 引数は順に、Op の文脈、Op の引数。結果は OpResult で返す。

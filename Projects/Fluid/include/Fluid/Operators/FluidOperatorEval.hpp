@@ -40,7 +40,7 @@ struct FluidMotionSample {
 /// @note (時刻の差が 1e-6 未満なら from.scale。)
 [[nodiscard]] FBZZ_FLUID_API float SampleFluidAmount(const FluidAmount& amount, float time);
 
-/// @note time における部品の «今の姿»。
+/// @brief time における部品の «今の姿»。
 struct FluidOperatorPose {
     math::Vector3 center; ///< 基準の center + 動きのずれ。
     math::Vector3 motionVelocity; ///< 動きの速度 (motion.inheritVelocity が false なら 0)。
@@ -55,9 +55,6 @@ struct FluidOperatorPose {
 [[nodiscard]] FBZZ_FLUID_API FluidOperatorPose PoseFluidForce(const FluidForce& force, float time);
 
 /// @brief time に発生源が注ぐ量の倍率 (= max(SampleFluidAmount(source.amount, time), 0))。
-/// @param[in] force 評価する力。
-/// @param[in] time シミュレーション時刻 [秒]。
-/// @return 強さの倍率。負の値も通す。
 /// @param[in] source 評価する発生源。
 /// @param[in] time シミュレーション時刻 [秒]。
 /// @return 注ぐ量の倍率。0 以上。
@@ -66,21 +63,24 @@ struct FluidOperatorPose {
 /// @note **0 で止める**: 負にすると質量を引くことになり、散逸・移流・色の鍵 (mass / max(carrier, ε)) と
 /// @note 黒体放射 (T^4) が符号を想定していない。«煙を削る» は倍率の裏口ではなく専用の部品で設計する。
 [[nodiscard]] FBZZ_FLUID_API float FluidSourceAmount(const FluidSource& source, float time);
-/// @brief time に力が出す強さの倍率 (= SampleFluidAmount(force.amount, time))。strength に掛ける
-/// @note (FluidForceDelta の strengthScale に渡す値)。
+/// @brief time に力が出す強さの倍率 (= SampleFluidAmount(force.amount, time))。strength に掛ける。
+/// @param[in] force 評価する力。
+/// @param[in] time シミュレーション時刻 [秒]。
+/// @return 強さの倍率。負の値も通す。
+/// @note FluidForceDelta の strengthScale に渡す値。
 /// @note こちらは**負を止めない** — strength が元から負を許す (2D 渦の逆回転) ので、倍率も符号を通す。
 [[nodiscard]] FBZZ_FLUID_API float FluidForceAmount(const FluidForce& force, float time);
 
 /// @brief 気体の発生源が time に注いでいるか: enabled && time >= startTime && (duration <= 0 || time < startTime + duration)。
-/// @param[in] force 評価する力。
-/// @param[in] time シミュレーション時刻 [秒]。
-/// @return 効いていれば true。
 /// @param[in] source 評価する発生源。
 /// @param[in] time シミュレーション時刻 [秒]。
 /// @return 注いでいれば true。
-/// @note (液体の撃ち出しは数で決まるのでソルバーが数える。)
+/// @note 液体の撃ち出しは数で決まるのでソルバーが数える。
 [[nodiscard]] FBZZ_FLUID_API bool FluidSourceEmitting(const FluidSource& source, float time);
 /// @brief 力が time に効いているか (FluidSourceEmitting と同じ規則)。
+/// @param[in] force 評価する力。
+/// @param[in] time シミュレーション時刻 [秒]。
+/// @return 効いていれば true。
 [[nodiscard]] FBZZ_FLUID_API bool FluidForceActive(const FluidForce& force, float time);
 
 /// @brief 発生源の形の中での注入の重み [0,1] (形の外は 0。ノイズ揺らぎは含まない)。
@@ -100,7 +100,7 @@ struct FluidOperatorPose {
 [[nodiscard]] FBZZ_FLUID_API float FluidSourceWeight(const FluidSource& source, const math::Vector3& center, const math::Vector3& point,
                                       float minimumSize, bool volumetric);
 
-/// @brief 液体の粒子を湧かせる位置: 形の中でほぼ一様な点。u0..u2 は [0,1) の乱数。2D では z = center.z の
+/// @brief 液体の粒子を湧かせる位置。形の中でほぼ一様な点を返す。2D では z = center.z の断面に置く。
 /// @param[in] source 評価する発生源。
 /// @param[in] center 形の中心 [ワールド単位]。
 /// @param[in] u0 [0,1) の乱数。
@@ -122,7 +122,7 @@ struct FluidOperatorPose {
 /// @param[out] outUp 板の上方向。
 /// @param[out] outNormal 板の法線。
 /// @note |n.y| < 0.99 なら right = normalize(cross((0,1,0), n))、そうでなければ right = (1,0,0)。up = cross(n, right)。
-/// @note (n = (0,0,1) で right = (1,0,0)、up = (0,1,0) — 画像がそのまま正面に見える)
+/// @note n = (0,0,1) では right = (1,0,0)、up = (0,1,0) となり、画像がそのまま正面に見える。
 FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vector3& outRight, math::Vector3& outUp,
                              math::Vector3& outNormal);
 
@@ -141,7 +141,7 @@ FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vec
                                              const math::Vector3& p, float minSize, bool volumetric,
                                              const FluidSourceMask& mask);
 
-/// @brief 液体: Texture の板の中の点を u0..u2 で選び、accept (一様乱数 [0,1)) がその点のマスク値以上なら false
+/// @brief 液体: Texture の板の中の点を u0..u2 で選び、accept (一様乱数 [0,1)) がその点のマスク値以上なら棄却する。
 /// @param[in] source Texture 形状の発生源。
 /// @param[in] center 板の中心 [ワールド単位]。
 /// @param[in] mask 注入の濃淡を表すマスク。
@@ -152,7 +152,7 @@ FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vec
 /// @param[in] volumetric 3D ソルバーなら true。false なら 2D として z を無視する。
 /// @param[out] outPoint 受け入れた位置。false のときは変更しない。
 /// @return 受け入れたら true。
-/// @note (呼び手が引き直す。何度か外れたら諦めてよい)。受け入れたら outPoint に入れて true。2D は板の z = center.z 断面。
+/// @note 棄却されたら呼び手が引き直す (何度か外れたら諦めてよい)。2D は板の z = center.z 断面。
 [[nodiscard]] FBZZ_FLUID_API bool SampleFluidTextureSourcePoint(const FluidSource& source, const math::Vector3& center,
                                                  const FluidSourceMask& mask, float u0, float u1, float u2,
                                                  float accept, bool volumetric, math::Vector3& outPoint);
@@ -187,14 +187,14 @@ FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vec
 /// @return 居れば true。
 [[nodiscard]] FBZZ_FLUID_API bool FluidColliderActive(const FluidCollider& collider, float time);
 
-/// @brief 障害物への符号付き距離 (外が正・中が負)。d = p − center (2D は d.z = 0)。気体の格子はセル中心の
+/// @brief 障害物への符号付き距離 (外が正・中が負)。d = p − center (2D は d.z = 0)。
 /// @param[in] collider 評価する障害物。
 /// @param[in] center 障害物の中心 [ワールド単位]。
 /// @param[in] p 距離を求める位置 [ワールド単位]。
 /// @param[in] minSize 広げて使う最小の寸法 [ワールド単位]。
 /// @param[in] volumetric 3D ソルバーなら true。false なら 2D として z を無視する。
 /// @return 符号付き距離。外が正、中が負。
-/// @note 距離が 0 未満のセルを固体とする。
+/// @note 気体の格子は、セル中心の距離が 0 未満のセルを固体とする。
 /// @note Sphere: |d| − max(size.x, minSize)。Box h=max(size,minSize)各軸: q=|d|−h、|max(q,0)|+min(max(q),0)
 /// @note Plane : dot(d,n) (n=normalize(direction)、長さ0なら(0,1,0))。法線側が外
 /// @note Capsule R,H=size.x,size.y、a=normalize(direction): hc=clamp(dot(d,a),±H)、|d−a hc|−R
@@ -212,7 +212,7 @@ FBZZ_FLUID_API void FluidTextureSourceBasis(const FluidSource& source, math::Vec
 /// @note Sphere: d/|d| (|d|<1e-6 なら (0,1,0))。Box: 外なら max(q,0)×sign(d) を正規化、中なら q 最大軸の sign(d)
 /// @note Plane : n
 /// @note Capsule: (d−a hc)/|d−a hc|。芯の上 (長さ<1e-6) は e1=normalize(cross(a, |a.x|<0.9?(1,0,0):(0,1,0)))
-/// @note (決まった手順で 1 つ選ぶ。up を返すと軸が上向きのとき芯に沿って押してしまう)
+/// @note 芯の上では決まった手順で 1 つ選ぶ。up を返すと、軸が上向きのとき芯に沿って押してしまうため。
 /// @note Cylinder: u=(d−ah)/|d−ah| (芯の上なら e1)。外なら u max(dr,0)+a sign(h) max(dh,0) を正規化、
 /// @note 中なら dr>=dh で u、そうでなければ a sign(h) (Box の同じ規則)
 [[nodiscard]] FBZZ_FLUID_API math::Vector3 FluidColliderNormal(const FluidCollider& collider, const math::Vector3& center,

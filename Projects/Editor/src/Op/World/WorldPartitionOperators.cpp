@@ -1,5 +1,5 @@
 /// @file    WorldPartitionOperators.cpp
-/// @brief   ワールドセル・PCG・HLOD の操作は、共有の authoring サービスを写したもの。
+/// @brief   ワールドセル・PCG・HLOD・ストリーミングの Operator を、共有のオーサリング処理 (WorldAuthoring.hpp) へつないで登録する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <Editor/Op/OperatorGroups.hpp>

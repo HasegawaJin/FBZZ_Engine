@@ -15,10 +15,12 @@ namespace fbzz::fluid {
 
 struct FluidSource;
 
+/// @brief マスク 1 枚の一辺のテクセル数。
 inline constexpr int kFluidSourceMaskSize = 256;
-/// @note GPU のアトラスは kFluidSourceMaskAtlasColumns × kFluidSourceMaskAtlasColumns タイル (= 16 = 発生源の上限)。
+/// @brief GPU のアトラスの横タイル数。縦も同じ数で、タイル総数 (= 16) は発生源の上限 kMaxFluidSources と一致する。
 inline constexpr int kFluidSourceMaskAtlasColumns = 4;
 
+/// @brief 画像から作った濃さのマスク (輝度 × α を [0,1] で持つ)。
 struct FluidSourceMask {
     std::vector<float> values; ///< kFluidSourceMaskSize² 個。行は上から下、値は [0,1] = 輝度 × α。空なら読めていない。
 
@@ -33,12 +35,12 @@ struct FluidSourceMask {
 /// @param[in] mask 引くマスク。
 /// @param[in] u 横方向の位置 [0,1]。
 /// @param[in] v 縦方向の位置 [0,1]。上が 0。
-/// @note GPU と同じテクセル中心規約 x = u × size − 0.5 (y も同じ) を使い、添字は [0, size − 1] に丸める。
-/// @return 無効なマスクは 1 (画像が無くても板の形には湧く — «何も起きない» より原因に気付きやすい)。
+/// @return 補間した濃さ [0,1]。無効なマスクは 1 を返し、画像が無くても板の形に湧く。
+/// @note GPU と同じテクセル中心規約 x = u × size − 0.5 (y も同じ) を使い、添字は [0, size − 1] に丸める。u・v の非有限値は 0 として扱う。
 [[nodiscard]] FBZZ_FLUID_API float SampleFluidSourceMask(const FluidSourceMask& mask, float u, float v);
 
 /// @brief 発生源の texture 参照からマスクの中身を埋める差し込み口。
-/// @note Fluid は画像とアセットデータベースを持たず、Engine/Asset/FluidSourceMaskLoader.cpp が起動時に読み手を挿す。
+/// @note Fluid は画像とアセットデータベースを持たず、Engine の FluidSourceMaskLoader (Engine/src/Asset/Fluid/Import/FluidSourceMaskLoader.cpp) が起動時に読み手を挿す。
 using FluidSourceMaskResolver = bool (*)(const std::string& texture, FluidSourceMask& out);
 
 /// @brief 差し込み口を差し替える。nullptr で «誰も埋めない» へ戻す。
@@ -49,7 +51,7 @@ FBZZ_FLUID_API void SetFluidSourceMaskResolver(FluidSourceMaskResolver resolver)
 /// @brief 差し込まれた読み手でマスクを埋める。
 /// @param[in] texture 発生源の texture 参照。
 /// @param[out] out 埋めるマスク。
-/// @return 読み手が居ない・読めなかったときは false (out は空)。
+/// @return 読み手が居ない・texture が空・読めなかったときは false (out は空)。
 /// @note 空のマスクは SampleFluidSourceMask が 1 を返すので、板の形にそのまま湧く。
 [[nodiscard]] FBZZ_FLUID_API bool ResolveFluidSourceMask(const std::string& texture, FluidSourceMask& out);
 
