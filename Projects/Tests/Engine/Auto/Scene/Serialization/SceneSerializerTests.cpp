@@ -14,6 +14,7 @@
 
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/Script.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
@@ -39,6 +40,7 @@
 
 #include <memory>
 #include <sstream>
+#include <toml++/toml.hpp>
 #include <string>
 #include <vector>
 
@@ -174,7 +176,8 @@ damper = 0.0
 
 TEST_F(SceneSerializerTest, RestoresParticleGradientColorSpaceAndPlaybackThroughBothLoadPaths)
 {
-    const std::string text = R"(
+    // 平坦な gradientColorSpace キーは旧形式。読み込み側は読まないので、文書の移行を通してから読む。
+    const std::string legacyText = R"(
 [[gameobjects]]
 name = 'Mixed'
 [gameobjects.ParticleEmitter]
@@ -204,6 +207,13 @@ gradientColorSpace = 1
 [gameobjects.ParticleEmitter.colorGradient]
 space = 2
 )";
+
+    toml::parse_result parsed = toml::parse(legacyText);
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    ASSERT_TRUE(scene::MigrateSceneDocument(parsed.table(), scene::SceneDocumentKind::Fragment));
+    std::ostringstream migrated;
+    migrated << parsed.table();
+    const std::string text = migrated.str();
 
     const auto loaded = scene::SceneSerializer::LoadDataFromText(text, ScenePath());
     ASSERT_NE(loaded, nullptr);

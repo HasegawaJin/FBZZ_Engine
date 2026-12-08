@@ -33,7 +33,7 @@ LODGroupComponent ReadLODGroupComponent(const toml::table& lodTable);
 
 void ReadParticleEmitter(GameObject& go, const toml::table& object);
 
-void ReadVisualComponents(GameObject& go, const toml::table& object, Scene& scene, renderer::ResourceManager* resources);
+void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::ResourceManager* resources);
 
 /// @brief 1 個体分の描画系コンポーネント（メッシュ・材質・デカール・ライト・カメラ・LOD・粒子・流れ場・軌跡など）を goTbl へ書く。
 /// @note LODGroupComponent の描画先は、保存のために instanceId を引き直して書き戻す。

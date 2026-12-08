@@ -10,6 +10,7 @@
 #include <TestKit/Engine/EngineFixture.hpp>
 
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/VFX/ParticleCurve.hpp>
 
@@ -195,6 +196,19 @@ const scene::FlowFieldSettings* FindForce(
     return emitter.FindLocalForce(type);
 }
 
+/// @brief 旧形式の表を移行ツールと同じ経路 (Detect → Migrate) で現行形式へ書き換えてから読む。
+void MigrateThenRead(toml::table& legacy, scene::ParticleEmitterSettings& emitter)
+{
+    EXPECT_TRUE(asset::ParticleEmitterDocumentNeedsMigration(legacy));
+    EXPECT_TRUE(asset::MigrateParticleEmitterDocument(
+        legacy, asset::DetectParticleEmitterDocumentVersion(legacy)));
+    EXPECT_FALSE(asset::ParticleEmitterDocumentNeedsMigration(legacy));
+    asset::DeserializeParticleEmitterSettings(legacy, emitter);
+}
+
+/// @brief 旧 strength [m/s^2] を流速 [m/s] へ写す換算 (1 / 当時の既定の結合係数 5.0)。
+constexpr float kToFlow = 1.0f / 5.0f;
+
 /// @brief Legacy gravity key becomes the emitter gravity.
 TEST_F(ParticleCodecTest, LegacyGravityKeyBecomesTheEmitterGravity)
 {
@@ -202,7 +216,7 @@ TEST_F(ParticleCodecTest, LegacyGravityKeyBecomesTheEmitterGravity)
     legacy.insert("gravity", toml::array{ 0.0, -9.8, 0.0 });
 
     scene::ParticleEmitterSettings emitter;
-    asset::DeserializeParticleEmitterSettings(legacy, emitter);
+    MigrateThenRead(legacy, emitter);
 
     // 重力は加速度のまま。場に相乗りしていたのをエミッターの枠へ戻すだけで換算は無い。
     EXPECT_VEC3_NEAR(emitter.gravity, math::Vector3(0.0f, -9.8f, 0.0f), testkit::kTolerance);
@@ -224,23 +238,21 @@ TEST_F(ParticleCodecTest, LegacyMotionKeysBecomeTheMatchingFlows)
     legacy.insert("radialVelocity", -1.5);
 
     scene::ParticleEmitterSettings emitter;
-    asset::DeserializeParticleEmitterSettings(legacy, emitter);
+    MigrateThenRead(legacy, emitter);
 
     // 旧 velocityDamping [1/s] と新 flowCoupling [1/s] は同じ単位。換算しない。
     EXPECT_NEAR(emitter.flowCoupling, 2.5f, testkit::kTolerance);
     EXPECT_VEC3_NEAR(emitter.gravity, math::Vector3(0.0f, -5.0f, 0.0f), testkit::kTolerance);
 
-    const float toFlow = scene::kLegacyAccelerationToFlowSpeed;
-
     const auto* curl = FindForce(emitter, scene::FlowFieldType::Curl);
     ASSERT_NE(curl, nullptr);
-    EXPECT_NEAR(curl->strength, 3.0f * toFlow, testkit::kTolerance);
+    EXPECT_NEAR(curl->strength, 3.0f * kToFlow, testkit::kTolerance);
     EXPECT_NEAR(curl->noiseFrequency, 1.25f, testkit::kTolerance);
     EXPECT_NEAR(curl->noiseSpeed, 2.0f, testkit::kTolerance);
 
     const auto* vortex = FindForce(emitter, scene::FlowFieldType::Vortex);
     ASSERT_NE(vortex, nullptr);
-    EXPECT_NEAR(vortex->strength, 4.0f * toFlow, testkit::kTolerance);
+    EXPECT_NEAR(vortex->strength, 4.0f * kToFlow, testkit::kTolerance);
     EXPECT_VEC3_NEAR(vortex->direction, math::Vector3(0.0f, 0.0f, 1.0f), testkit::kTolerance);
     // 周回はエミッター原点まわりの運動。World にすると原点が世界の中心へ飛ぶ。
     EXPECT_EQ(vortex->space, scene::FlowFieldSpace::Emitter);
@@ -248,7 +260,7 @@ TEST_F(ParticleCodecTest, LegacyMotionKeysBecomeTheMatchingFlows)
     // 旧 radialVelocity の負値は «吸い込み»。Source の負の強さと同じ規約なので符号を保つ。
     const auto* source = FindForce(emitter, scene::FlowFieldType::Source);
     ASSERT_NE(source, nullptr);
-    EXPECT_NEAR(source->strength, -1.5f * toFlow, testkit::kTolerance);
+    EXPECT_NEAR(source->strength, -1.5f * kToFlow, testkit::kTolerance);
     EXPECT_EQ(source->space, scene::FlowFieldSpace::Emitter);
 }
 
@@ -260,7 +272,7 @@ TEST_F(ParticleCodecTest, LegacyFileWithoutMotionKeysGetsNoFlows)
     legacy.insert("emitRate", 10.0);
 
     scene::ParticleEmitterSettings emitter;
-    asset::DeserializeParticleEmitterSettings(legacy, emitter);
+    MigrateThenRead(legacy, emitter);
 
     EXPECT_TRUE(emitter.localForces.empty());
     EXPECT_VEC3_NEAR(emitter.gravity, scene::kDefaultParticleGravity, testkit::kTolerance);
@@ -277,8 +289,9 @@ TEST_F(ParticleCodecTest, LegacyAccelerationForcesBecomeFlowSpeeds)
     wind.insert("strength", 5.0);
     wind.insert("radius", 0.0);
 
+    // 廃止した型 (Drag = 5) は enum に無いので整数で書く。
     toml::table drag;
-    drag.insert("fieldType", static_cast<std::int64_t>(scene::FlowFieldType::LegacyDrag));
+    drag.insert("fieldType", static_cast<std::int64_t>(5));
     drag.insert("strength", 2.0);
 
     toml::table breeze;
@@ -292,15 +305,81 @@ TEST_F(ParticleCodecTest, LegacyAccelerationForcesBecomeFlowSpeeds)
     legacy.insert("localForces", toml::array{ wind, drag, breeze });
 
     scene::ParticleEmitterSettings emitter;
-    asset::DeserializeParticleEmitterSettings(legacy, emitter);
+    MigrateThenRead(legacy, emitter);
 
     // 真下を向いた World の Uniform は重力へ。残るのは横向きの 1 本だけ。
     EXPECT_VEC3_NEAR(emitter.gravity, math::Vector3(0.0f, -5.0f, 0.0f), testkit::kTolerance);
     EXPECT_NEAR(emitter.flowCoupling, 2.0f, testkit::kTolerance);
     ASSERT_EQ(emitter.localForces.size(), 1u);
     EXPECT_EQ(emitter.localForces[0].fieldType, scene::FlowFieldType::Uniform);
-    EXPECT_NEAR(emitter.localForces[0].strength,
-                10.0f * scene::kLegacyAccelerationToFlowSpeed, testkit::kTolerance);
+    EXPECT_NEAR(emitter.localForces[0].strength, 10.0f * kToFlow, testkit::kTolerance);
+}
+
+/// @brief 移行は冪等で、現行の書き出しは移行を要さない。
+TEST_F(ParticleCodecTest, MigrationIsIdempotentAndCurrentOutputNeedsNone)
+{
+    toml::table legacy;
+    legacy.insert("velocityDamping", 2.5);
+    legacy.insert("radialVelocity", 1.0);
+    EXPECT_EQ(asset::DetectParticleEmitterDocumentVersion(legacy), 0);
+    EXPECT_TRUE(asset::MigrateParticleEmitterDocument(legacy, 0));
+    EXPECT_EQ(asset::DetectParticleEmitterDocumentVersion(legacy), asset::kParticleEmitterDocumentVersion);
+    EXPECT_FALSE(asset::MigrateParticleEmitterDocument(
+        legacy, asset::DetectParticleEmitterDocumentVersion(legacy)))
+        << "2 回目は何も変えない";
+
+    const toml::table current = asset::SerializeParticleEmitterSettings(scene::ParticleEmitterSettings{});
+    EXPECT_FALSE(asset::ParticleEmitterDocumentNeedsMigration(current));
+}
+
+/// @brief 受け取り側のキー名・色空間・見た目キーの旧形式を現行へ写すか取り除く。
+TEST_F(ParticleCodecTest, MigrationRenamesOldKeysAndDropsLookKeys)
+{
+    toml::table legacy;
+    legacy.insert("flowCoupling", 3.0);
+    legacy.insert("receiveForceFields", false);
+    legacy.insert("forceFieldChannels", static_cast<std::int64_t>(6));
+    legacy.insert("gradientColorSpace", static_cast<std::int64_t>(1));
+    legacy.insert("softParticles", true);
+    legacy.insert("blendMode", static_cast<std::int64_t>(2));
+
+    EXPECT_TRUE(asset::ParticleEmitterDocumentNeedsMigration(legacy));
+    EXPECT_TRUE(asset::MigrateParticleEmitterDocument(
+        legacy, asset::DetectParticleEmitterDocumentVersion(legacy)));
+
+    EXPECT_FALSE(legacy.contains("receiveForceFields"));
+    EXPECT_FALSE(legacy.contains("forceFieldChannels"));
+    EXPECT_FALSE(legacy.contains("gradientColorSpace"));
+    EXPECT_FALSE(legacy.contains("softParticles"));
+    EXPECT_FALSE(legacy.contains("blendMode"));
+    EXPECT_EQ(legacy["receiveFlowFields"].value_or(true), false);
+    EXPECT_EQ(legacy["flowFieldChannels"].value_or(std::int64_t{ 0 }), 6);
+    EXPECT_EQ(legacy["colorGradient"]["space"].value_or(std::int64_t{ -1 }), 1);
+
+    scene::ParticleEmitterSettings emitter;
+    asset::DeserializeParticleEmitterSettings(legacy, emitter);
+    EXPECT_FALSE(emitter.receiveFlowFields);
+    EXPECT_EQ(emitter.flowFieldChannels, 6u);
+}
+
+/// @brief 欠番の型 (旧 Drag) を読んだ力は無効にして流れとして働かせない。
+TEST_F(ParticleCodecTest, RetiredFlowTypeIsDisabledByTheReader)
+{
+    toml::table drag;
+    drag.insert("fieldType", static_cast<std::int64_t>(5));
+    drag.insert("strength", 2.0);
+
+    toml::array forces;
+    forces.push_back(drag);
+    toml::table current;
+    current.insert("flowCoupling", 1.0);
+    current.insert("localForces", std::move(forces));
+
+    scene::ParticleEmitterSettings emitter;
+    asset::DeserializeParticleEmitterSettings(current, emitter);
+
+    ASSERT_EQ(emitter.localForces.size(), 1u);
+    EXPECT_FALSE(emitter.localForces[0].enabled);
 }
 
 /// @brief An empty flow list survives the round trip.

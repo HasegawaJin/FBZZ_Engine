@@ -92,7 +92,6 @@ FBZZ_ENGINE_API void GatherFlowFields(Scene& scene, std::vector<ActiveFlowField>
 
 /// @param[out] covered 非 null なら «この点を覆う場が 1 本でもあったか» を返す。
 /// @note 各原始要素の «速度» を足し合わせるだけ。力にするのは消費者の仕事。
-/// @note LegacyDrag は流れではないので何も足さない (読み込み時に flowCoupling へ写る)。
 /// @note 式は ParticleGpuSim.cs.hlsl の SampleFlow と一致させること。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector3 SampleFlow(const math::Vector3& position,
                                        std::span<const ActiveFlowField> fields,

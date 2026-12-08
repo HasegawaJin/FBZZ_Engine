@@ -50,7 +50,7 @@ bool ValidSurfaceFlow(const WaterSurfaceFlow& flow)
 
 bool ValidFlowField(const ActiveFlowField& field)
 {
-    if (field.channels == 0 || field.strength == 0.0f || field.type == FlowFieldType::LegacyDrag) {
+    if (field.channels == 0 || field.strength == 0.0f) {
         return true;
     }
     if (field.type == FlowFieldType::Baked && (!field.vectorField || field.vectorField->Empty())) {

@@ -13,7 +13,7 @@ namespace fbzz::scene {
 
 class Script;
 
-/// @note 値は FlowFieldType と一致させること。LEGACY_DRAG は読み込み専用なので出さない。
+/// @note 値は FlowFieldType と一致させること。
 enum class ScriptFlowFieldType : uint8_t {
     UNIFORM = 0,
     SINK,

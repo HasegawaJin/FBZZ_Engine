@@ -21,13 +21,12 @@ struct GpuFlowField
     float4 fieldTile;
 };
 
-/// @note FlowFieldType と数値を一致させる。LEGACY_DRAG は読み込み専用だが番号は詰めない。
+/// @note FlowFieldType と数値を一致させる。5 は欠番 (廃止した型の値) で詰めない。
 #define FF_UNIFORM     0
 #define FF_SINK        1
 #define FF_SOURCE      2
 #define FF_VORTEX      3
 #define FF_CURL        4
-#define FF_LEGACY_DRAG 5
 #define FF_BAKED       6
 
 /// @note 速度場アトラスの 1 タイルの 1 辺。VectorFieldAsset.hpp の kVelocityFieldTileResolution と一致させる。
@@ -118,7 +117,6 @@ float3 SampleFlowFields(StructuredBuffer<GpuFlowField> fields, uint first, uint 
             influence = pow(abs(1.0f - dist / radius), f.params.y);
         }
         uint fieldType = (uint)f.params.x;
-        if (fieldType == FF_LEGACY_DRAG) continue;
         covered = true;
 
         float scale = f.dirStrength.w * influence;

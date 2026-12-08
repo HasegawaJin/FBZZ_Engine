@@ -1235,11 +1235,6 @@ void ResolveWaterSurfaceFlows(WaterComponent& water, const Transform& transform,
         if (!FlowReceiver{}.Accepts(field)) {
             continue;
         }
-        // 流れではない。読み込み時に flowCoupling へ写るので、ここまで届くのは移行漏れ。
-        if (field.type == FlowFieldType::LegacyDrag) {
-            continue;
-        }
-
         WaterSurfaceFlow flow;
         flow.kind         = field.type;
         flow.center       = { field.position.x, field.position.z };

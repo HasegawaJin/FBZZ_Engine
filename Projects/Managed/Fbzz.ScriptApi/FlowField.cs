@@ -11,7 +11,7 @@ using System.Text;
 
 namespace Fbzz;
 
-public enum FlowFieldType { UNIFORM = 0, SINK = 1, SOURCE = 2, VORTEX = 3, CURL = 4, LEGACY_DRAG = 5, BAKED = 6 }
+public enum FlowFieldType { UNIFORM = 0, SINK = 1, SOURCE = 2, VORTEX = 3, CURL = 4, BAKED = 6 }
 
 public sealed class FlowField : NativeComponent
 {

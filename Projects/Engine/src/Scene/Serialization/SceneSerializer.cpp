@@ -35,6 +35,7 @@
 #include <Engine/Scene/Components/Geometry/LODGroupComponent.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Serialization/ComponentReflectionCodec.hpp>
+#include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Environment/SceneEnvironment.hpp>
 #include <Engine/Scene/Fields/FlowField.hpp>
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
@@ -920,9 +921,14 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
     auto scene = std::make_unique<Scene>();
     scene->SetResourceManager(resources);
 
-    // 環境流。無ければ «半径なしの Uniform (+ Curl)» を環境風と読んでいた旧シーンなので、
-    // ReadFlowFieldComponent のあとで MigrateAmbientFlowFields が拾い上げる。
-    const bool hasEnvironmentTable = doc.contains("environment");
+    // 旧形式は読まない。未移行の文書は旧キーが無視されて見た目が変わるので、気づけるよう知らせる。
+    if (SceneDocumentNeedsMigration(doc, SceneDocumentKind::Scene)) {
+        FBZZ_LOG_ERROR("SceneSerializer: 旧形式のシーンです [%s]。旧キーは読まれません。"
+                       "Editor の asset.migrate.apply でプロジェクトを移行してください",
+                       sourcePath.c_str());
+    }
+
+    // 環境流はシーン設定。
     if (const auto* environmentTbl = doc["environment"].as_table()) {
         DeserializeReflected(*environmentTbl, scene->Environment());
     }
@@ -981,7 +987,7 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
         go.prefabSourceId  = (*savedObject)["prefabSourceId"].value_or(std::string{});
         go.prefabSourceSnapshot = (*savedObject)["prefabSourceSnapshot"].value_or(std::string{});
 
-        scene_codec::ReadVisualComponents(go, *savedObject, *scene, resources);
+        scene_codec::ReadVisualComponents(go, *savedObject, resources);
         scene_codec::ReadPhysicsComponents(go, *savedObject);
         ReadComponentReflected<SkyRenderer>(go, *savedObject, "SkyRenderer");
 
@@ -1008,10 +1014,6 @@ std::unique_ptr<Scene> RestoreSceneDocument(toml::parse_result result, renderer:
     RestoreParentLinks(*savedObjects, guids, pump);
     RestoreComponentLinks(*scene, *savedObjects, guids, pump);
 
-    // [environment] を持たないシーンは «半径 0 の Uniform» を環境風と読んでいた頃のもの。
-    if (!passiveScripts && !hasEnvironmentTable) {
-        scene_codec::MigrateAmbientFlowFields(*scene);
-    }
     // GameObject 配列の最終位置へ Script を接続してから、保存参照とコールバックを処理する。
     scene_codec::RebindScriptContexts(*scene);
     scene_codec::FinalizeDeserializedScripts(pendingDeserializedScripts, pump);
@@ -1082,6 +1084,12 @@ bool SceneSerializer::AppendObjects(
         return false;
     }
     auto& doc = result.table();
+
+    // 旧形式は読まない。追記 (Prefab / クリップボード) でも未移行の文書は旧キーが無視されるので知らせる。
+    if (SceneDocumentNeedsMigration(doc, SceneDocumentKind::Fragment)) {
+        FBZZ_LOG_ERROR("SceneSerializer: 旧形式の断片です。旧キーは読まれません。"
+                       "Editor の asset.migrate.apply でプロジェクトを移行してください");
+    }
 
     // Prefab 等の TOML 断片にも guid: 参照が含まれるため Load と同じくデコードする。
     TransformSceneAssetRefs(doc, asset::DecodeGuidRefs);
@@ -1175,10 +1183,7 @@ bool SceneSerializer::AppendObjects(
 
         scene_codec::ReadParticleEmitter(go, *goTbl);
 
-        // 追記 (Prefab / クリップボード) では環境流を書き換えない。
-        // «部品を 1 つ足しただけでシーン全体の風が変わる» のは事故になる。
-        SceneEnvironment discardedEnvironment;
-        scene_codec::ReadFlowFieldComponent(go, *goTbl, discardedEnvironment);
+        scene_codec::ReadFlowFieldComponent(go, *goTbl);
 
         scene_codec::ReadColliders(go, *goTbl);
 

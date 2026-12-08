@@ -54,7 +54,7 @@ CameraShake は native deterministic seed を int32 のまま扱い、開始で 
 
 AudioMixerSend は補助 bus と sendLevel を同時に変更し、0..1へ native clamp する。主 AudioSource の出力・音量を変えない。未知 bus を実際に送るかは既存 AudioSystem の契約に従う。
 
-FlowField は既存 proxy と同じ先頭 force を操作する。空 force list は診断し暗黙に追加しない。channels の uint32 書込みだけは全 force へ配る。方向は Component local direction で native が world rotation を適用する。speed は通常 m/s、Baked は既存速度場の無次元倍率。radius<=0 は距離減衰なし、falloff は最低0.01。type query は LegacyDrag/Baked をそのまま返し、setter は Uniform/Sink/Source/Vortex/Curl のみ。読み込み専用 LegacyDrag や asset を要する Baked を Uniform として偽装しない。
+FlowField は既存 proxy と同じ先頭 force を操作する。空 force list は診断し暗黙に追加しない。channels の uint32 書込みだけは全 force へ配る。方向は Component local direction で native が world rotation を適用する。speed は通常 m/s、Baked は既存速度場の無次元倍率。radius<=0 は距離減衰なし、falloff は最低0.01。type query は Baked をそのまま返し、setter は Uniform/Sink/Source/Vortex/Curl のみ。asset を要する Baked を Uniform として偽装しない。
 
 ## 検証
 

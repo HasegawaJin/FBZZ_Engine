@@ -34,6 +34,8 @@ void RegisterAssetFileOperators(OperatorRegistry& registry);
 /// @note Inspector のボタンはこれを呼ぶだけで、ディレクトリ作成も書き込みも行わない。
 void RegisterAssetSaveOperators(OperatorRegistry& registry);
 void RegisterAssetReferenceOperators(OperatorRegistry& registry);
+/// @brief 旧形式の文書 (.scene / .prefab / .vfx) の一覧 (asset.migrate.inspect) と現行形式への一括移行 (asset.migrate.apply)。
+void RegisterAssetMigrationOperators(OperatorRegistry& registry);
 
 /// @brief プロジェクト設定全体の照会と履歴付き編集。
 void RegisterProjectSettingsOperators(OperatorRegistry& registry);

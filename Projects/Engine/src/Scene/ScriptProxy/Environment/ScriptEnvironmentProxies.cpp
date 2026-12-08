@@ -227,8 +227,7 @@ void ScriptFlowFieldProxy::SetEnabled(bool enabled) const
 void ScriptFlowFieldProxy::SetType(ScriptFlowFieldType type) const
 {
     if (auto* force = SelfPrimaryForce(script)) {
-        // LEGACY_DRAG (5) と Baked (6) はスクリプトからは選べない。前者は読み込み専用、
-        // 後者は 速度場 PNG のパスが要るのでコンポーネント側で組む。
+        // Baked (6) はスクリプトからは選べない。速度場 PNG のパスが要るのでコンポーネント側で組む。
         const int value = std::clamp(static_cast<int>(type), 0,
                                      static_cast<int>(FlowFieldType::Curl));
         force->fieldType = static_cast<FlowFieldType>(value);

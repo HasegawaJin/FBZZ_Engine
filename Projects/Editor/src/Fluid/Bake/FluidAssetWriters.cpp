@@ -5,6 +5,7 @@
 #include <Editor/Fluid/Bake/FluidAssetWriters.hpp>
 
 #include <Editor/Asset/Storage/AssetPath.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Asset/Fluid/Import/FluidRecipeCodec.hpp>
 #include <Engine/Asset/Material/MaterialAsset.hpp>
@@ -438,7 +439,7 @@ bool WriteLayeredFluidVfx(const std::filesystem::path& file, const std::string& 
     for (std::size_t i = 0; i < layers.size(); ++i) {
         const auto& layer = layers[i];
         node(layer.name, util::GenerateUUID(), rootName, rootId, layer.position);
-        out << "[gameobjects.ParticleEmitter]\ncullingEnabled = false\nlodEnabled = false\n"
+        out << "[gameobjects.ParticleEmitter]\nversion = " << asset::kParticleEmitterDocumentVersion << "\ncullingEnabled = false\nlodEnabled = false\n"
             << "startDelay = " << layer.startDelay << "\nduration = " << layer.recipe.output.duration
             << "\nlifetime = " << layer.recipe.output.duration << "\nlifetimeRandom = 0.0\n"
             << "loop = false\nemitRate = 0.0\nmaxParticles = 1\nshape = 0\nrandomStartRotation = false\n"
@@ -495,7 +496,7 @@ bool WriteSingleEmitterVfx(const std::filesystem::path& file, const std::string&
         << "parent = \"" << root << "\"\nparentInstanceId = \"" << rootId << "\"\n\n"
         << "[gameobjects.transform]\nposition = [0.0, 1.0, 0.0]\nrotation = [0.0, 0.0, 0.0, 1.0]\n"
         << "scale = [1.0, 1.0, 1.0]\n\n"
-        << "[gameobjects.ParticleEmitter]\ncullingEnabled = false\nlodEnabled = false\n"
+        << "[gameobjects.ParticleEmitter]\nversion = " << asset::kParticleEmitterDocumentVersion << "\ncullingEnabled = false\nlodEnabled = false\n"
         << numbers
         << "loop = true\nmaxParticles = 2\nshape = 0\nrandomStartRotation = false\n"
            "sizeStart = 2.0\nsizeEnd = 2.0\nsizeCurvePower = 1.0\n"

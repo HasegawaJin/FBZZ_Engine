@@ -289,6 +289,7 @@ void RegisterAssetBrowserOperators(OperatorRegistry& registry)
     RegisterAnimationPreviewOperators(registry);
     RegisterAssetFileOperators(registry);
     RegisterAssetReferenceOperators(registry);
+    RegisterAssetMigrationOperators(registry);
     RegisterProjectSettingsOperators(registry);
     RegisterInputBindingOperators(registry);
     const auto registerCSharpCreation = [&registry](const char* id,

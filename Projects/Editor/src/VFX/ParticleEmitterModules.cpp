@@ -97,13 +97,12 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
     using Type  = scene::FlowFieldType;
     using Space = scene::FlowFieldSpace;
 
-    // 添字 = FlowFieldType の値。LegacyDrag (5) は読み込み専用なので選択肢へ出さない
-    // (kSelectableTypes がその «出してよい型» の並び)。
+    // 添字 = FlowFieldType の値。5 は欠番 (型を持たない) なので選択肢へ出さない。
     static const char* kTypeLabels[] = {
         "Uniform (constant flow)", "Sink", "Source", "Vortex", "Curl (turbulence)",
-        "Drag (legacy)", "Baked Field"
+        "", "Baked Field"
     };
-    static_assert(static_cast<int>(std::size(kTypeLabels)) == scene::kFlowFieldTypeCount,
+    static_assert(static_cast<int>(std::size(kTypeLabels)) == scene::kFlowFieldTypeMaxValue + 1,
                   "流れの種類を足したらラベルも足すこと");
     static const Type kSelectableTypes[] = {
         Type::Uniform, Type::Sink, Type::Source, Type::Vortex, Type::Curl, Type::Baked
@@ -131,11 +130,6 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
             ImGui::EndCombo();
         }
     }
-    if (force.fieldType == Type::LegacyDrag) {
-        ImGui::TextDisabled("旧 Drag は空気抵抗であって流れの種類ではありません。\n"
-                            "エミッターの Flow Coupling へ移してこの 1 本は削除してください。");
-    }
-
     const bool needsOrigin = force.fieldType == Type::Sink || force.fieldType == Type::Source
                           || force.fieldType == Type::Vortex  || force.fieldType == Type::Baked;
     if (showSpace && needsOrigin) {
@@ -150,9 +144,7 @@ bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
                               "渦や吸い込みはこちら。乱流は World のままにしてください。");
     }
 
-    const char* speedLabel = force.fieldType == Type::Baked ? "Field Scale"
-                           : force.fieldType == Type::LegacyDrag ? "Damping [1/s]"
-                                                                 : "Speed [m/s]";
+    const char* speedLabel = force.fieldType == Type::Baked ? "Field Scale" : "Speed [m/s]";
     changed |= ImGui::DragFloat(speedLabel, &force.strength, 0.05f, -1000.0f, 1000.0f);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(force.fieldType == Type::Baked
@@ -223,9 +215,9 @@ bool DrawFlowFieldList(std::vector<scene::FlowFieldSettings>& forces,
                                EditorContext& ctx, bool showSpace)
 {
     using Type = scene::FlowFieldType;
-    // 添字 = FlowFieldType の値。LegacyDrag は «Add Flow» に出さない (kAddableTypes)。
+    // 添字 = FlowFieldType の値。5 は欠番。
     static const char* kShortNames[] = {
-        "Uniform", "Sink", "Source", "Vortex", "Curl", "Drag (legacy)", "Baked"
+        "Uniform", "Sink", "Source", "Vortex", "Curl", "", "Baked"
     };
     static const Type kAddableTypes[] = {
         Type::Uniform, Type::Sink, Type::Source, Type::Vortex, Type::Curl, Type::Baked

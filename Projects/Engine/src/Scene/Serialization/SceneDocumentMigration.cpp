@@ -1,0 +1,322 @@
+/// @file    SceneDocumentMigration.cpp
+/// @brief   旧形式のシーン / プレハブ / .vfx の TOML 文書を現行形式へ書き換える。旧キーを知っているのはここだけ。
+/// @author  Hasegawa Jin
+/// @date    2026-12-08
+#include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
+
+#include <Core/Logger/Logger.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace fbzz::scene {
+namespace {
+
+/// @brief 旧形式が書かれた当時の既定値と換算係数。現行の既定値とは切り離して固定する。
+constexpr float kOldDefaultStrength = 5.0f;
+constexpr float kOldDefaultRadius = 5.0f;
+constexpr float kOldDefaultNoiseSpeed = 1.0f;
+constexpr int kTypeUniform = 0;
+constexpr int kTypeCurl = 4;
+constexpr int kTypeLegacyDrag = 5;
+
+/// @brief 旧 strength [m/s^2] を流速 [m/s] へ写す係数 (1 / 当時の既定の結合係数 5.0 [1/s])。
+/// @note 導出: 旧式は静止粒子に対し dv = a·dt、新式は dv = (v_flow − 0)·k·dt。等置して v_flow = a / k。
+constexpr float kAccelerationToFlowSpeed = 1.0f / 5.0f;
+
+/// @brief WindZoneComponent の既定値 (キーが無いときの当時の意味)。
+constexpr float kOldWindDefaultStrength = 1.0f;
+constexpr float kOldWindDefaultTurbulence = 0.0f;
+constexpr float kOldWindDefaultPulseFrequency = 1.0f;
+
+float GetFloat(const toml::table& table, const char* key, float fallback)
+{
+    return static_cast<float>(table[key].value_or(static_cast<double>(fallback)));
+}
+
+int GetInt(const toml::table& table, const char* key, int fallback)
+{
+    return static_cast<int>(table[key].value_or(static_cast<std::int64_t>(fallback)));
+}
+
+/// @brief 3 要素の配列を取り出す。無ければ (x, y, z) の既定値を持つ配列を返す。
+toml::array GetVec3Array(const toml::table& table, const char* key, float x, float y, float z)
+{
+    if (const auto* array = table[key].as_array(); array != nullptr && array->size() >= 3) {
+        return *array;
+    }
+    return toml::array{ x, y, z };
+}
+
+toml::table* GameObjectTable(toml::node& node)
+{
+    return node.as_table();
+}
+
+/// @brief ForceField / ParticleForceField / フラット形式の 1 本を FlowField の forces へ組み直す。
+/// @note strength は加速度 [m/s^2] から流速 [m/s] へ換算する。Drag は «空間の性質» ではなく結合係数だったので捨てる
+/// @note (シーンの場には結合係数の置き場が無い。エミッター内蔵の Drag は ParticleEmitter 側の移行が flowCoupling へ写す)。
+toml::array ConvertLegacyForces(const toml::table& legacyComponent)
+{
+    toml::array converted;
+    const auto convertOne = [&converted](const toml::table& source) {
+        if (GetInt(source, "fieldType", kTypeUniform) == kTypeLegacyDrag) {
+            return;
+        }
+        toml::table force = source;
+        force.insert_or_assign("strength", GetFloat(source, "strength", kOldDefaultStrength)
+                                               * kAccelerationToFlowSpeed);
+        converted.push_back(std::move(force));
+    };
+
+    if (const auto* forces = legacyComponent["forces"].as_array()) {
+        for (const auto& node : *forces) {
+            if (const auto* item = node.as_table()) {
+                convertOne(*item);
+            }
+        }
+    } else {
+        // 場が 1 本だった頃のフラット形式。力 1 本ぶんのキーが直下に並ぶ。
+        convertOne(legacyComponent);
+    }
+    return converted;
+}
+
+/// @brief 1 つの GameObject の流れの場を現行の FlowField へ揃える。
+bool MigrateFlowFieldComponent(toml::table& object)
+{
+    bool changed = false;
+    // 現行の FlowField に残った廃止型 (Drag) は流れではない。単位は現行なので換算せず取り除く。
+    if (auto* forces = object["FlowField"]["forces"].as_array()) {
+        for (std::size_t index = forces->size(); index-- > 0;) {
+            const auto* force = (*forces)[index].as_table();
+            if (force != nullptr && GetInt(*force, "fieldType", kTypeUniform) == kTypeLegacyDrag) {
+                forces->erase(std::next(forces->cbegin(), static_cast<std::ptrdiff_t>(index)));
+                changed = true;
+            }
+        }
+    }
+
+    const bool hasLegacy = object.contains("ForceField") || object.contains("ParticleForceField");
+    if (!hasLegacy) {
+        return changed;
+    }
+    // 現行の FlowField があれば旧キーは読まれていなかった。旧キーだけを捨てる。
+    if (!object.contains("FlowField")) {
+        const toml::table* legacy = object["ForceField"].as_table();
+        if (legacy == nullptr) {
+            legacy = object["ParticleForceField"].as_table();
+        }
+        if (legacy != nullptr) {
+            toml::array forces = ConvertLegacyForces(*legacy);
+            if (!forces.empty()) {
+                toml::table component;
+                component.insert("forces", std::move(forces));
+                object.insert("FlowField", std::move(component));
+            }
+        }
+    }
+    object.erase("ForceField");
+    object.erase("ParticleForceField");
+    return true;
+}
+
+/// @brief [environment] の wind* キーを書く。
+void WriteEnvironment(toml::table& document, bool enabled, toml::array direction,
+                      float speed, float turbulence, float pulseFrequency)
+{
+    auto* environment = document["environment"].as_table();
+    if (environment == nullptr) {
+        document.insert_or_assign("environment", toml::table{});
+        environment = document["environment"].as_table();
+    }
+    environment->insert_or_assign("windEnabled", enabled);
+    environment->insert_or_assign("windDirection", std::move(direction));
+    environment->insert_or_assign("windSpeed", speed);
+    environment->insert_or_assign("windTurbulence", turbulence);
+    environment->insert_or_assign("windPulseFrequency", pulseFrequency);
+}
+
+/// @brief 廃止した WindZoneComponent を [environment] へ移す。
+/// @note 環境風は GameObject ではなくシーン設定になった。GameObject の並び順で «どれが環境風か» が決まる状態を
+/// @note やめるのが目的なので、場としては残さない。無効 (enabled = false) の風は何も書かない。
+bool MigrateWindZoneComponent(toml::table& document, toml::table& object, const std::string& objectName)
+{
+    const auto* wind = object["WindZoneComponent"].as_table();
+    if (wind == nullptr) {
+        return false;
+    }
+    if ((*wind)["enabled"].value_or(true)) {
+        WriteEnvironment(document, true, GetVec3Array(*wind, "direction", 0.7071f, 0.0f, 0.7071f),
+                         GetFloat(*wind, "strength", kOldWindDefaultStrength) * kAccelerationToFlowSpeed,
+                         GetFloat(*wind, "turbulence", kOldWindDefaultTurbulence) * kAccelerationToFlowSpeed,
+                         GetFloat(*wind, "pulseFrequency", kOldWindDefaultPulseFrequency));
+        FBZZ_LOG_INFO("SceneMigration: WindZoneComponent [%s] を [environment] へ移しました", objectName.c_str());
+    }
+    object.erase("WindZoneComponent");
+    return true;
+}
+
+/// @brief [environment] を持たないシーンの «半径 0 の Uniform (+ Curl)» (旧 «環境風» の書き方) を [environment] へ移す。
+/// @note 残したままにすると環境流と局所の場で二重に掛かるので、写したら FlowField から取り除く。
+/// @note 最初に見つかった 1 体だけを環境流とする。2 つ置いてあったシーンでは «GameObject の並び順で勝者が決まる»
+/// @note 旧挙動をそのまま引き継ぐが、移行後は Inspector に 1 本だけ見えるので «沈黙» ではなくなる。
+bool MigrateAmbientFlowFields(toml::table& document, toml::array& objects)
+{
+    for (auto& node : objects) {
+        toml::table* object = GameObjectTable(node);
+        if (object == nullptr) {
+            continue;
+        }
+        auto* field = (*object)["FlowField"].as_table();
+        auto* forces = field != nullptr ? (*field)["forces"].as_array() : nullptr;
+        if (forces == nullptr) {
+            continue;
+        }
+
+        // 添字で覚える。erase は要素を動かすので、ポインタで印を付けると移動後に別物を指す。
+        std::size_t uniformIndex = forces->size();
+        std::size_t curlIndex = forces->size();
+        for (std::size_t index = 0; index < forces->size(); ++index) {
+            const auto* force = (*forces)[index].as_table();
+            if (force == nullptr || GetFloat(*force, "radius", kOldDefaultRadius) > 0.0f) {
+                continue;
+            }
+            const int type = GetInt(*force, "fieldType", kTypeUniform);
+            if (type == kTypeUniform && uniformIndex == forces->size()) {
+                uniformIndex = index;
+            } else if (type == kTypeCurl && curlIndex == forces->size()) {
+                curlIndex = index;
+            }
+        }
+        if (uniformIndex == forces->size()) {
+            continue;
+        }
+
+        const toml::table& uniform = *(*forces)[uniformIndex].as_table();
+        const bool hasCurl = curlIndex != forces->size();
+        const toml::table* curl = hasCurl ? (*forces)[curlIndex].as_table() : nullptr;
+        WriteEnvironment(document, uniform["enabled"].value_or(true),
+                         GetVec3Array(uniform, "direction", 1.0f, 0.0f, 0.0f),
+                         GetFloat(uniform, "strength", kOldDefaultStrength),
+                         curl != nullptr ? GetFloat(*curl, "strength", kOldDefaultStrength) : 0.0f,
+                         curl != nullptr ? GetFloat(*curl, "noiseSpeed", kOldDefaultNoiseSpeed) : 1.0f);
+
+        // 後ろから消す。前から消すと残りの添字がずれる。
+        if (hasCurl && curlIndex > uniformIndex) {
+            forces->erase(std::next(forces->cbegin(), static_cast<std::ptrdiff_t>(curlIndex)));
+            forces->erase(std::next(forces->cbegin(), static_cast<std::ptrdiff_t>(uniformIndex)));
+        } else if (hasCurl) {
+            forces->erase(std::next(forces->cbegin(), static_cast<std::ptrdiff_t>(uniformIndex)));
+            forces->erase(std::next(forces->cbegin(), static_cast<std::ptrdiff_t>(curlIndex)));
+        } else {
+            forces->erase(std::next(forces->cbegin(), static_cast<std::ptrdiff_t>(uniformIndex)));
+        }
+        if (forces->empty()) {
+            object->erase("FlowField");
+        }
+        FBZZ_LOG_INFO("SceneMigration: 半径なしの流れを [environment] へ移しました");
+        return true;
+    }
+    return false;
+}
+
+/// @brief 現行の FlowField が廃止した型 (Drag) を持つか。
+bool HasRetiredFlowType(const toml::table& object)
+{
+    const auto* forces = object["FlowField"]["forces"].as_array();
+    if (forces == nullptr) {
+        return false;
+    }
+    for (const auto& node : *forces) {
+        if (const auto* force = node.as_table(); force != nullptr
+            && GetInt(*force, "fieldType", kTypeUniform) == kTypeLegacyDrag) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HasAmbientCandidate(const toml::array& objects)
+{
+    for (const auto& node : objects) {
+        const auto* object = node.as_table();
+        const auto* forces = object != nullptr ? (*object)["FlowField"]["forces"].as_array() : nullptr;
+        if (forces == nullptr) {
+            continue;
+        }
+        for (const auto& forceNode : *forces) {
+            const auto* force = forceNode.as_table();
+            if (force != nullptr && GetInt(*force, "fieldType", kTypeUniform) == kTypeUniform
+                && GetFloat(*force, "radius", kOldDefaultRadius) <= 0.0f) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool SceneDocumentNeedsMigration(const toml::table& document, SceneDocumentKind kind)
+{
+    const auto* objects = document["gameobjects"].as_array();
+    if (objects == nullptr) {
+        return false;
+    }
+    if (kind == SceneDocumentKind::Scene && !document.contains("environment")
+        && HasAmbientCandidate(*objects)) {
+        return true;
+    }
+    for (const auto& node : *objects) {
+        const auto* object = node.as_table();
+        if (object == nullptr) {
+            continue;
+        }
+        if (object->contains("ForceField") || object->contains("ParticleForceField")
+            || object->contains("WindZoneComponent") || HasRetiredFlowType(*object)) {
+            return true;
+        }
+        if (const auto* emitter = (*object)["ParticleEmitter"].as_table();
+            emitter != nullptr && asset::ParticleEmitterDocumentNeedsMigration(*emitter)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MigrateSceneDocument(toml::table& document, SceneDocumentKind kind)
+{
+    auto* objects = document["gameobjects"].as_array();
+    if (objects == nullptr) {
+        return false;
+    }
+    const bool hadEnvironment = document.contains("environment");
+    bool changed = false;
+
+    for (auto& node : *objects) {
+        toml::table* object = GameObjectTable(node);
+        if (object == nullptr) {
+            continue;
+        }
+        if (auto* emitter = (*object)["ParticleEmitter"].as_table();
+            emitter != nullptr && asset::ParticleEmitterDocumentNeedsMigration(*emitter)) {
+            changed |= asset::MigrateParticleEmitterDocument(
+                *emitter, asset::DetectParticleEmitterDocumentVersion(*emitter));
+        }
+        changed |= MigrateFlowFieldComponent(*object);
+        changed |= MigrateWindZoneComponent(document, *object,
+                                            (*object)["name"].value_or(std::string{}));
+    }
+
+    if (kind == SceneDocumentKind::Scene && !hadEnvironment) {
+        changed |= MigrateAmbientFlowFields(document, *objects);
+    }
+    return changed;
+}
+
+} // namespace fbzz::scene

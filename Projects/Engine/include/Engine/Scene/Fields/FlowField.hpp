@@ -15,23 +15,38 @@ namespace fbzz::scene {
 
 /// @brief 流れの原始要素。ポテンシャル流 (Uniform / Sink / Source / Vortex) + 乱流 + 焼いた場で閉じる。
 
-/// @note **整数値を旧 ForceFieldType と揃えて固定してある。** fieldType は Reflect が int で
-/// @note 保存し、GPU 定数バッファでも float として渡り、HLSL が同じ整数で分岐する。
-/// @note バージョンキーを持たない既存の .scene / .vfx / .particle を読めるのはこの並びだけ。
+/// @note **整数値は固定してある。** fieldType は Reflect が int で保存し、GPU 定数バッファでも
+/// @note float として渡り、HLSL が同じ整数で分岐する。5 は欠番 (廃止した型の値で、再利用しない)。
 /// @see Docs/design/flow-field.md
 enum class FlowFieldType : uint8_t {
-    Uniform = 0,    ///< @brief 一様流 (旧 Wind)
-    Sink = 1,       ///< @brief 吸い込み。中心へ向かう流れ (旧 Attract)
-    Source = 2,     ///< @brief 湧き出し。中心から遠ざかる流れ (旧 Repulse)
-    Vortex = 3,     ///< @brief direction を軸とした周回流
-    Curl = 4,       ///< @brief カールノイズによる発散ゼロの乱流 (旧 Turbulence)
-    LegacyDrag = 5, ///< @brief **読み込み専用**。旧 Drag。読み込み時に ParticleEmitter::flowCoupling へ写す
-    Baked = 6,      ///< @brief 焼いた速度場 (速度場 PNG) をサンプルする (旧 VectorField)
+    Uniform = 0, ///< @brief 一様流
+    Sink = 1,    ///< @brief 吸い込み。中心へ向かう流れ
+    Source = 2,  ///< @brief 湧き出し。中心から遠ざかる流れ
+    Vortex = 3,  ///< @brief direction を軸とした周回流
+    Curl = 4,    ///< @brief カールノイズによる発散ゼロの乱流
+    Baked = 6,   ///< @brief 焼いた速度場 (速度場 PNG) をサンプルする
 };
 
-/// @brief enum の要素数。Reflect / codec / UI の clamp がここを見る。
-/// @note LegacyDrag を含む。UI の選択肢からは除くこと (書かれてはいけない値なので)。
-inline constexpr int kFlowFieldTypeCount = 7;
+/// @brief 保存値として取りうる整数の最大値 (Baked)。欠番 5 を含む範囲の上端。
+inline constexpr int kFlowFieldTypeMaxValue = 6;
+
+/// @brief 保存値を型へ戻す。欠番・範囲外は false (out は変更しない)。
+/// @note 欠番は移行前の旧ファイルにだけ残る値。呼び出し側はその場を無効にして読み込みを続ける。
+[[nodiscard]] constexpr bool TryReadFlowFieldType(int value, FlowFieldType& out)
+{
+    switch (value) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 6:
+        out = static_cast<FlowFieldType>(value);
+        return true;
+    default:
+        return false;
+    }
+}
 
 /// @brief 流れの «原点と向き» をどこから取るか。
 
@@ -80,8 +95,10 @@ struct FlowFieldSettings {
         r.Field("enabled", enabled);
         int typeValue = static_cast<int>(fieldType);
         r.Field("fieldType", typeValue);
-        typeValue = std::clamp(typeValue, 0, kFlowFieldTypeCount - 1);
-        fieldType = static_cast<FlowFieldType>(typeValue);
+        // 欠番 (未移行の旧ファイルの値) は流れとして働かせない。無効にして読み込みを続ける。
+        if (!TryReadFlowFieldType(typeValue, fieldType)) {
+            enabled = false;
+        }
         int spaceValue = static_cast<int>(space);
         r.Field("space", spaceValue);
         space = static_cast<FlowFieldSpace>(std::clamp(spaceValue, 0, 1));
@@ -102,27 +119,16 @@ struct FlowFieldSettings {
         r.Field("vectorFieldPath", vectorFieldPath);
         r.EndField();
         r.Field("vectorFieldExtents", vectorFieldExtents);
-        // 旧 vectorFieldTightness は書かない。全型が緩和になったので «どれだけ場へ
-        // 従わせるか» は ParticleEmitter::flowCoupling が一手に持つ。旧ファイルの
-        // キーは読まれずに落ちる (未知キーは IReflector が無視する)。
+        // «どれだけ場へ従わせるか» は ParticleEmitter::flowCoupling が一手に持つ。
     }
     /// @}
 };
 
 /// @brief 粒子の結合係数 [1/s] の既定値。
 
-/// @note 旧 ParticleEmitter の «内蔵 Drag» が持っていた減衰係数と同じ枠で、単位も [1/s] のまま。
-/// @note 既定値は FlowFieldSettings::strength の既定 (5.0 — MakeDefaultLocalForces が置いていた
-/// @note 値でもある) に揃えてある。0 にすると «流れを置いても粒子が動かない» になる。
+/// @note 既定値は FlowFieldSettings::strength の既定 (5.0) に揃えてある。
+/// @note 0 にすると «流れを置いても粒子が動かない» になる。
 inline constexpr float kDefaultFlowCoupling = 5.0f;
-
-/// @brief 旧 strength [m/s^2] を流速 [m/s] へ写す係数。
-
-/// @note 導出: 旧式は静止粒子に対し dv = a·dt、新式は dv = (v_flow − 0)·k·dt。
-/// @note 等置して v_flow = a / k。k は既定の結合係数 kDefaultFlowCoupling。
-/// @note 掛けるのは旧ファイルを読むときだけ (シーンの ForceField / エミッターの localForces)。
-/// @note 旧 Drag の strength は [1/s] なので掛けない ─ そのまま flowCoupling になる。
-inline constexpr float kLegacyAccelerationToFlowSpeed = 1.0f / kDefaultFlowCoupling;
 
 /// @brief 流れのリストを Reflect する。ParticleEmitter::localForces と FlowField::forces が共用する。
 /// @note 自由関数なのは、同じ «流れの並び» を 2 つの型が持つため。片方だけキー名を変えると、
@@ -135,7 +141,7 @@ FBZZ_ENGINE_API void ReflectFlowFieldList(IReflector& r, std::vector<FlowFieldSe
 /// @note リストなのは «環境風» が「一定方向の流れ」と「乱れ」の 2 本で 1 つの概念だったため。
 /// @note 1 コンポーネント = 1 本にすると GameObject が 2 つ要る。
 /// @note 環境流 (シーン全体に一律の流れ) はここではなく SceneEnvironment が持つ。
-/// @note 半径 0 を «環境風» と読む暗黙の規約は 2026-09-16 に廃止した。
+/// @note 半径 0 は «シーン全体へ減衰なしに作用する» 場で、環境風ではない (環境流は SceneEnvironment)。
 struct FlowField {
     std::vector<FlowFieldSettings> forces = { FlowFieldSettings{} };
 

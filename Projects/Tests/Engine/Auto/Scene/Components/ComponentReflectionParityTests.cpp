@@ -25,7 +25,10 @@
 #include <Engine/Scene/Serialization/ComponentReflectionCodec.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
+#include <Engine/Scene/Serialization/SceneDocumentMigration.hpp>
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
+#include <sstream>
+#include <toml++/toml.hpp>
 
 #include <Engine/Scene/Components/Environment/EnvironmentLightComponent.hpp>
 #include <Engine/Scene/Components/Lighting/LightComponent.hpp>
@@ -393,7 +396,28 @@ TEST_F(ComponentReflectionParityTest, LightProbeVolumeClampsItsGrid)
     EXPECT_EQ(volume.ProbeCount(), 32);
 }
 
-/// @name 廃止コンポーネントの移行
+/// @name 旧形式の文書の移行
+/// @brief 読み込み側は旧キーを読まない。旧形式の文書は MigrateSceneDocument (移行ツールと同じ経路) を通してから読む。
+
+/// @brief 旧 strength [m/s^2] を流速 [m/s] へ写す換算 (1 / 当時の既定の結合係数 5.0)。
+constexpr float kToFlow = 1.0f / 5.0f;
+
+/// @brief 旧形式の文書を現行形式へ書き換えた文字列を返す。
+std::string MigrateSceneText(const std::string& legacy,
+                             scene::SceneDocumentKind kind = scene::SceneDocumentKind::Scene)
+{
+    toml::parse_result parsed = toml::parse(legacy);
+    EXPECT_TRUE(static_cast<bool>(parsed));
+    toml::table& document = parsed.table();
+    EXPECT_TRUE(scene::SceneDocumentNeedsMigration(document, kind));
+    EXPECT_TRUE(scene::MigrateSceneDocument(document, kind));
+    EXPECT_FALSE(scene::SceneDocumentNeedsMigration(document, kind));
+    EXPECT_FALSE(scene::MigrateSceneDocument(document, kind)) << "移行は冪等";
+    std::ostringstream stream;
+    stream << document;
+    return stream.str();
+}
+
 
 /// @brief Legacy wind zone becomes ambient wind forces.
 TEST_F(ComponentReflectionParityTest, LegacyWindZoneBecomesAmbientWindForces)
@@ -412,7 +436,7 @@ turbulence = 2.5
 pulseFrequency = 3.0
 )";
 
-    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(legacy, "");
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
     ASSERT_NE(loaded, nullptr);
 
     scene::GameObject* object = nullptr;
@@ -428,9 +452,9 @@ pulseFrequency = 3.0
     EXPECT_TRUE(environment.enabled);
     EXPECT_VEC3_NEAR(environment.direction, math::Vector3(0.0f, 0.0f, 1.0f), testkit::kTolerance);
     // 旧 strength は加速度 [m/s^2]。静止粒子で dv を等置して流速 [m/s] へ写す。
-    EXPECT_NEAR(environment.speed, 4.0f * scene::kLegacyAccelerationToFlowSpeed,
+    EXPECT_NEAR(environment.speed, 4.0f * kToFlow,
                 testkit::kTolerance);
-    EXPECT_NEAR(environment.turbulence, 2.5f * scene::kLegacyAccelerationToFlowSpeed,
+    EXPECT_NEAR(environment.turbulence, 2.5f * kToFlow,
                 testkit::kTolerance);
     // 旧 pulseFrequency は «脈動の速さ» で、乱流の時間スクロール速度と同じ意味。
     EXPECT_NEAR(environment.pulseFrequency, 3.0f, testkit::kTolerance);
@@ -449,7 +473,7 @@ instanceId = 1
 forces = [ { fieldType = 1, strength = 9.0, radius = 3.0 } ]
 )";
 
-    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(legacy, "");
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
     ASSERT_NE(loaded, nullptr);
 
     scene::GameObject* object = nullptr;
@@ -462,7 +486,7 @@ forces = [ { fieldType = 1, strength = 9.0, radius = 3.0 } ]
     ASSERT_EQ(field->forces.size(), 1u);
     // fieldType の整数値は旧 enum と揃えて固定してある (1 = Attract → Sink)。
     EXPECT_EQ(field->forces[0].fieldType, scene::FlowFieldType::Sink);
-    EXPECT_NEAR(field->forces[0].strength, 9.0f * scene::kLegacyAccelerationToFlowSpeed,
+    EXPECT_NEAR(field->forces[0].strength, 9.0f * kToFlow,
                 testkit::kTolerance);
 }
 
@@ -482,7 +506,7 @@ radius = 6.0
 direction = [0.0, 1.0, 0.0]
 )";
 
-    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(legacy, "");
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
     ASSERT_NE(loaded, nullptr);
 
     scene::GameObject* object = nullptr;
@@ -494,7 +518,7 @@ direction = [0.0, 1.0, 0.0]
     ASSERT_NE(field, nullptr);
     ASSERT_EQ(field->forces.size(), 1u);
     EXPECT_EQ(field->forces[0].fieldType, scene::FlowFieldType::Vortex);
-    EXPECT_NEAR(field->forces[0].strength, 12.0f * scene::kLegacyAccelerationToFlowSpeed,
+    EXPECT_NEAR(field->forces[0].strength, 12.0f * kToFlow,
                 testkit::kTolerance);
     EXPECT_NEAR(field->forces[0].radius, 6.0f, testkit::kTolerance);
 }
@@ -513,21 +537,122 @@ forces = [ { fieldType = 0, strength = 5.0, radius = 0.0, direction = [1.0, 0.0,
            { fieldType = 4, strength = 2.0, radius = 0.0, noiseSpeed = 1.5 } ]
 )";
 
-    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(legacy, "");
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
     ASSERT_NE(loaded, nullptr);
 
     const scene::SceneEnvironment& environment = loaded->Environment();
     EXPECT_TRUE(environment.enabled);
     EXPECT_VEC3_NEAR(environment.direction, math::Vector3(1.0f, 0.0f, 0.0f), testkit::kTolerance);
-    EXPECT_NEAR(environment.speed, 5.0f * scene::kLegacyAccelerationToFlowSpeed,
+    EXPECT_NEAR(environment.speed, 5.0f * kToFlow,
                 testkit::kTolerance);
-    EXPECT_NEAR(environment.turbulence, 2.0f * scene::kLegacyAccelerationToFlowSpeed,
+    EXPECT_NEAR(environment.turbulence, 2.0f * kToFlow,
                 testkit::kTolerance);
     EXPECT_NEAR(environment.pulseFrequency, 1.5f, testkit::kTolerance);
 
     for (auto& candidate : loaded->GameObjects())
         EXPECT_EQ(candidate.GetComponent<scene::FlowField>(), nullptr)
             << "環境流へ写した 2 本を残すと二重に掛かる";
+}
+
+/// @brief 未移行の旧コンポーネントは読み込み側が読まない (黙って旧単位で読まれない)。
+TEST_F(ComponentReflectionParityTest, UnmigratedLegacyComponentsAreNotRead)
+{
+    const std::string legacy = R"(
+[[gameobjects]]
+name = "Old Field"
+instanceId = 1
+[gameobjects.ForceField]
+forces = [ { fieldType = 1, strength = 9.0, radius = 3.0 } ]
+[[gameobjects]]
+name = "Old Wind"
+instanceId = 2
+[gameobjects.WindZoneComponent]
+enabled = true
+strength = 4.0
+)";
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(legacy, "");
+    ASSERT_NE(loaded, nullptr);
+    for (auto& candidate : loaded->GameObjects())
+        EXPECT_EQ(candidate.GetComponent<scene::FlowField>(), nullptr);
+    EXPECT_FALSE(loaded->Environment().enabled);
+}
+
+/// @brief 旧 Drag (fieldType = 5) はシーンの場からは捨てられ、残りの strength だけが流速へ換算される。
+TEST_F(ComponentReflectionParityTest, LegacyDragIsDroppedFromSceneFields)
+{
+    const std::string legacy = R"(
+[[gameobjects]]
+name = "Mixed"
+instanceId = 1
+[gameobjects.ForceField]
+forces = [ { fieldType = 5, strength = 2.0 }, { fieldType = 2, strength = 10.0, radius = 4.0 } ]
+)";
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(MigrateSceneText(legacy), "");
+    ASSERT_NE(loaded, nullptr);
+
+    scene::GameObject* object = nullptr;
+    for (auto& candidate : loaded->GameObjects())
+        if (candidate.name == "Mixed") object = &candidate;
+    ASSERT_NE(object, nullptr);
+
+    const auto* field = object->GetComponent<scene::FlowField>();
+    ASSERT_NE(field, nullptr);
+    ASSERT_EQ(field->forces.size(), 1u);
+    EXPECT_EQ(field->forces[0].fieldType, scene::FlowFieldType::Source);
+    EXPECT_NEAR(field->forces[0].strength, 10.0f * kToFlow, testkit::kTolerance);
+}
+
+/// @brief 現行の FlowField は移行しても値が変わらない。
+TEST_F(ComponentReflectionParityTest, CurrentFlowFieldIsLeftUntouchedByMigration)
+{
+    const std::string current = R"(
+[scene]
+format_version = 2
+[environment]
+windEnabled = false
+[[gameobjects]]
+name = "Field"
+instanceId = 1
+[gameobjects.FlowField]
+forces = [ { fieldType = 3, strength = 6.0, radius = 0.0 } ]
+)";
+    toml::parse_result parsed = toml::parse(current);
+    ASSERT_TRUE(static_cast<bool>(parsed));
+    EXPECT_FALSE(scene::SceneDocumentNeedsMigration(parsed.table(), scene::SceneDocumentKind::Scene))
+        << "[environment] があるシーンの半径 0 の流れは環境風ではない";
+    EXPECT_FALSE(scene::MigrateSceneDocument(parsed.table(), scene::SceneDocumentKind::Scene));
+}
+
+/// @brief シーンに置いた旧形式のエミッターは、文書の移行で現行の値になる。
+TEST_F(ComponentReflectionParityTest, LegacyEmitterInSceneIsMigratedWithTheDocument)
+{
+    const std::string legacy = R"(
+[[gameobjects]]
+name = "Smoke"
+instanceId = 1
+[gameobjects.ParticleEmitter]
+velocityDamping = 3.0
+noiseStrength = 2.0
+gradientColorSpace = 1
+[gameobjects.ParticleEmitter.colorGradient]
+keys = [[0.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.0]]
+)";
+    std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(
+        MigrateSceneText(legacy, scene::SceneDocumentKind::Fragment), "");
+    ASSERT_NE(loaded, nullptr);
+
+    scene::GameObject* object = nullptr;
+    for (auto& candidate : loaded->GameObjects())
+        if (candidate.name == "Smoke") object = &candidate;
+    ASSERT_NE(object, nullptr);
+
+    const auto* emitter = object->GetComponent<scene::ParticleEmitter>();
+    ASSERT_NE(emitter, nullptr);
+    EXPECT_NEAR(emitter->settings.flowCoupling, 3.0f, testkit::kTolerance);
+    ASSERT_EQ(emitter->settings.localForces.size(), 1u);
+    EXPECT_EQ(emitter->settings.localForces[0].fieldType, scene::FlowFieldType::Curl);
+    EXPECT_NEAR(emitter->settings.localForces[0].strength, 2.0f * kToFlow, testkit::kTolerance);
+    EXPECT_EQ(emitter->settings.colorGradient.colorSpace, scene::ParticleColorSpace::Linear);
 }
 
 /// @brief The scene environment survives the round trip.

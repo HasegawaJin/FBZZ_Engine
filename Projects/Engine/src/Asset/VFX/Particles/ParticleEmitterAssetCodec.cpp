@@ -5,6 +5,7 @@
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
 
 #include <Core/Logger/Logger.hpp>
+#include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitterSettings.hpp>
 #include <toml++/toml.hpp>
 #include <algorithm>
@@ -96,8 +97,11 @@ scene::FlowFieldSettings ReadForce(const toml::table& item)
 {
     scene::FlowFieldSettings force;
     force.enabled = item["enabled"].value_or(force.enabled);
-    force.fieldType = ReadEnum(item, "fieldType", force.fieldType,
-                               scene::kFlowFieldTypeCount - 1);
+    // 欠番 (未移行の旧ファイルの値) は無効にして読み込みを続ける。
+    if (!scene::TryReadFlowFieldType(ReadInt(item, "fieldType", static_cast<int>(force.fieldType)),
+                                     force.fieldType)) {
+        force.enabled = false;
+    }
     force.space = ReadEnum(item, "space", force.space, 1);
     force.strength = ReadFloat(item, "strength", force.strength);
     force.radius = ReadFloat(item, "radius", force.radius);
@@ -110,99 +114,6 @@ scene::FlowFieldSettings ReadForce(const toml::table& item)
     force.vectorFieldPath = item["vectorFieldPath"].value_or(force.vectorFieldPath);
     force.vectorFieldExtents = ReadVector3(item["vectorFieldExtents"], force.vectorFieldExtents);
     return force;
-}
-
-/// @note 内蔵の力が個別フィールドだった頃 (〜2026-09-11) の .scene / .particle / .vfx を読む。
-/// @note 見た目のキー (.mat へ移した 34 項目) は警告して捨てるだけで済んだが、こちらは重力
-/// @note そのものなので値は移して形だけ変える。捨てると既存のエフェクトが全部その場に浮き、
-/// @note «浮いている» は設定ミスと区別が付かない。
-/// @note 単位はこの時点で新しい意味 (流速 [m/s]) へ揃える。読み込み側で済ませておかないと
-/// @note GPU へ旧単位が渡り、CPU / GPU で軌道が割れる。
-void MigrateLegacyForces(const toml::table& table, scene::ParticleEmitterSettings& emitter)
-{
-    using scene::FlowFieldSettings;
-    using scene::FlowFieldSpace;
-    using scene::FlowFieldType;
-
-    emitter.localForces.clear();
-
-    // 旧 gravity は加速度そのもの。場に相乗りしていたのをエミッターの加速度へ戻すだけで、
-    // 単位換算は要らない。
-    emitter.gravity = ReadVector3(table["gravity"], scene::kDefaultParticleGravity);
-
-    // 旧 velocityDamping [1/s] = 新 flowCoupling。同じ単位なのでそのまま写す。
-    emitter.flowCoupling = ReadFloat(table, "velocityDamping", emitter.flowCoupling);
-
-    if (const float noise = ReadFloat(table, "noiseStrength", 0.0f); noise > 0.0f) {
-        FlowFieldSettings curl;
-        curl.fieldType      = FlowFieldType::Curl;
-        curl.space          = FlowFieldSpace::World;
-        curl.strength       = noise * scene::kLegacyAccelerationToFlowSpeed;
-        curl.radius         = 0.0f;
-        curl.noiseFrequency = ReadFloat(table, "noiseFrequency", 0.5f);
-        curl.noiseSpeed     = ReadFloat(table, "noiseSpeed", 1.0f);
-        emitter.localForces.push_back(curl);
-    }
-
-    if (const float orbital = ReadFloat(table, "orbitalVelocity", 0.0f); orbital != 0.0f) {
-        FlowFieldSettings vortex;
-        vortex.fieldType = FlowFieldType::Vortex;
-        vortex.space     = FlowFieldSpace::Emitter;
-        vortex.direction = ReadVector3(table["orbitalAxis"], math::Vector3{ 0.0f, 1.0f, 0.0f });
-        vortex.strength  = orbital * scene::kLegacyAccelerationToFlowSpeed;
-        vortex.radius    = 0.0f;
-        emitter.localForces.push_back(vortex);
-    }
-
-    // 旧 radialVelocity は «正で外向き / 負で吸い込み»。Source の strength と同じ符号規約
-    // なので、負のまま Source として持たせれば挙動が一致する (Sink へ倒す必要はない)。
-    if (const float radial = ReadFloat(table, "radialVelocity", 0.0f); radial != 0.0f) {
-        FlowFieldSettings source;
-        source.fieldType = FlowFieldType::Source;
-        source.space     = FlowFieldSpace::Emitter;
-        source.strength  = radial * scene::kLegacyAccelerationToFlowSpeed;
-        source.radius    = 0.0f;
-        emitter.localForces.push_back(source);
-    }
-}
-
-/// @note «流れ» になる前 (〜2026-09-16) の localForces を新しい単位へ写す。
-/// @note 旧ファイルの判定は flowCoupling キーの有無。version キーを持たない形式なので、
-/// @note «新しい書き手だけが必ず書くキー» を見るしかない。localForces の中身では判定できない
-/// @note (旧ファイルでも Drag を持たないエミッターは珍しくない)。
-void MigrateLegacyForceUnits(scene::ParticleEmitterSettings& emitter)
-{
-    using scene::FlowFieldSettings;
-    using scene::FlowFieldType;
-
-    // この形式では重力も «場» の 1 本として書かれている。既定値を足しに行くと二重になる。
-    emitter.gravity = math::Vector3::ZERO;
-
-    std::vector<FlowFieldSettings> migrated;
-    migrated.reserve(emitter.localForces.size());
-    for (FlowFieldSettings& force : emitter.localForces) {
-        // 旧 Drag は «型の皮をかぶった結合係数»。単位 [1/s] が同じなのでそのまま写して型を消す。
-        if (force.fieldType == FlowFieldType::LegacyDrag) {
-            emitter.flowCoupling = force.strength;
-            continue;
-        }
-        // 旧 «下向きの一定加速» は重力を場へ相乗りさせていたもの。エミッターの加速度へ戻す。
-        // 判定は «World 空間の Uniform で、向きがほぼ真下» (0.99 = 8 度以内)。
-        if (force.fieldType == FlowFieldType::Uniform
-            && force.space == scene::FlowFieldSpace::World) {
-            const float length = force.direction.Length();
-            const math::Vector3 dir = length > 1.0e-6f ? force.direction * (1.0f / length)
-                                                       : math::Vector3::ZERO;
-            if (dir.y <= -0.99f) {
-                emitter.gravity = emitter.gravity + dir * force.strength;
-                continue;
-            }
-        }
-        // それ以外は加速度 [m/s^2] として書かれていた値を流速 [m/s] へ写す。
-        force.strength *= scene::kLegacyAccelerationToFlowSpeed;
-        migrated.push_back(force);
-    }
-    emitter.localForces = std::move(migrated);
 }
 
 } // namespace
@@ -437,6 +348,7 @@ void VisitEmitterFields(Settings& emitter, Field field)
 toml::table SerializeParticleEmitterSettings(const scene::ParticleEmitterSettings& emitter)
 {
     toml::table table;
+    table.insert("version", static_cast<std::int64_t>(kParticleEmitterDocumentVersion));
     VisitEmitterFields(emitter, [&table](const char* key, const auto& value) {
         using Value = std::remove_cvref_t<decltype(value)>;
         if constexpr (std::is_same_v<Value, math::Vector3>) {
@@ -484,48 +396,14 @@ toml::table SerializeParticleEmitterSettings(const scene::ParticleEmitterSetting
     return table;
 }
 
-/// @note 見た目の設定は .mat の [particle] へ移った (2026-08-24)。
-/// @note 旧いシーン / .vfx にはまだキーが残っているので、黙って捨てずに一度だけ知らせる。
-/// @note 読み込みの副作用でアセットを書き換えると «開いただけでプロジェクトが変わる» ことになり、
-/// @note 1 つの .mat を複数のエミッターが共有していると採用すべき値も決められないため、
-/// @note .mat へは自動で書き込まず、どこに何が残っているかだけ示して移す判断は担当者に任せる。
-void WarnLegacyParticleLookKeys(const toml::table& table)
-{
-    static constexpr const char* kLegacyKeys[] = {
-        "blendMode", "alphaSource", "spriteColumns", "spriteRows", "spriteStartFrame",
-        "spriteEndFrame", "flipbookMode", "flipbookFramesPerSecond", "flipbookFrameBlending",
-        "spriteRandomStartFrame", "spriteRandomRow", "motionVectorFlipbook",
-        "motionVectorTexturePath", "motionVectorStrength", "softParticles",
-        "softParticleFadeDistance", "distortion", "distortionStrength", "distortionChromatic",
-        "distortionTexturePath", "sixWayLighting", "lightingStrength", "smokeWrap",
-        "smokeTransmission", "smokeBackScatterPower", "volumetric", "volumetricSteps",
-        "volumetricDensity", "volumetricAnisotropy", "volumetricNoiseScale",
-        "receiveShadows", "shadowStrength", "selfShadowStrength", "emissiveScale",
-    };
-    std::string found;
-    for (const char* key : kLegacyKeys) {
-        if (!table.contains(key)) {
-            continue;
-        }
-        if (!found.empty()) {
-            found += ", ";
-        }
-        found += key;
-    }
-    if (found.empty()) {
-        return;
-    }
-    FBZZ_LOG_WARN("ParticleEmitter: これらの見た目設定は .mat の [particle] へ移りました。"
-                  "値は読み込まれません — materialPath の .mat 側で設定し直してください: %s",
-                  found.c_str());
-}
-
 void DeserializeParticleEmitterSettings(const toml::table& table,
                                         scene::ParticleEmitterSettings& outEmitter)
 {
-    WarnLegacyParticleLookKeys(table);
-    // 旧キーを既定の入力にし、新キーがあれば優先する。flowCoupling も力の移行前に読む。
-    outEmitter.receiveFlowFields = table["receiveForceFields"].value_or(outEmitter.receiveFlowFields);
+    // 旧形式は読まない。旧キーを持つ表は移行ツールが書き換えるまで既定値で読まれるので、気づけるよう知らせる。
+    if (ParticleEmitterDocumentNeedsMigration(table)) {
+        FBZZ_LOG_ERROR("ParticleEmitter: 旧形式の設定です。旧キーは読まれません。"
+                       "Editor の asset.migrate.apply でプロジェクトを移行してください");
+    }
     VisitEmitterFields(outEmitter, [&table](const char* key, auto& value) {
         using Value = std::remove_cvref_t<decltype(value)>;
         if constexpr (std::is_same_v<Value, float>) {
@@ -546,7 +424,7 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
         }
     });
 
-    // シードの下限と列挙値の範囲を保ち、旧マスクより新キーを優先する。
+    // シードの下限と列挙値の範囲を保つ。
     outEmitter.randomSeed = static_cast<std::uint32_t>((std::max)(ReadInt(table, "randomSeed", 1), 1));
     outEmitter.shape = ReadEnum(table, "shape", outEmitter.shape, 4);
     outEmitter.sortMode = ReadEnum(table, "sortMode", outEmitter.sortMode, 1);
@@ -555,8 +433,6 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
     outEmitter.renderMode = ReadEnum(table, "renderMode", outEmitter.renderMode, 3);
     outEmitter.collisionMode = ReadEnum(table, "collisionMode", outEmitter.collisionMode, 3);
     outEmitter.collisionResponse = ReadEnum(table, "collisionResponse", outEmitter.collisionResponse, 2);
-    outEmitter.flowFieldChannels = static_cast<std::uint32_t>(
-        table["forceFieldChannels"].value_or(static_cast<std::int64_t>(outEmitter.flowFieldChannels)));
     outEmitter.flowFieldChannels = static_cast<std::uint32_t>(
         table["flowFieldChannels"].value_or(static_cast<std::int64_t>(outEmitter.flowFieldChannels)));
     outEmitter.collisionLayerMask = static_cast<std::uint32_t>(
@@ -579,24 +455,14 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
         }
     }
 
-    // 内蔵の流れ。キーがあれば新形式、無ければ旧フィールドから組み立てる。
-    // 「空のリストを保存した」と「旧ファイル」は区別が要る。前者は力ゼロが意図なので、
-    // キーの有無で判定する (要素数では区別できない)。
+    // 内蔵の流れ。キーが無ければ «流れなし» (既定の流れは足さない)。
+    outEmitter.localForces.clear();
     if (const auto* forces = table["localForces"].as_array()) {
-        outEmitter.localForces.clear();
         for (const auto& node : *forces) {
             if (const auto* item = node.as_table()) {
                 outEmitter.localForces.push_back(ReadForce(*item));
             }
         }
-        // 単位が «加速度» だった頃 (〜2026-09-16) のリストを流速へ写す。
-        // 判定は flowCoupling キーの有無 — 新しい書き手だけが必ず書くキーで、
-        // version キーを持たないこの形式ではこれが唯一の目印になる。
-        if (!table.contains("flowCoupling")) {
-            MigrateLegacyForceUnits(outEmitter);
-        }
-    } else {
-        MigrateLegacyForces(table, outEmitter);
     }
 
     // ランタイム状態はここでは触れない (この型が持っていない)。

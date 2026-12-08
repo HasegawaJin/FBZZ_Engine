@@ -117,9 +117,6 @@ bool FlowIntersectsSphere(const ActiveFlowField& field, const math::Vector3& cen
 
 float FlowSpeedBound(const ActiveFlowField& field)
 {
-    if (field.type == FlowFieldType::LegacyDrag) {
-        return 0.0f;
-    }
     // Curl の各差分は [-4,4]、差は [-8,8]。8*sqrt(3) を外側へ丸める。
     if (field.type == FlowFieldType::Curl) {
         return std::abs(field.strength) * 14.0f;
@@ -210,7 +207,7 @@ math::Vector3 SampleFlow(const math::Vector3& position,
             continue;
         }
         // 半径の内側に居れば «媒質の話がある» 点。流速が 0 でも覆いは立てる。
-        if (covered != nullptr && f.type != FlowFieldType::LegacyDrag) {
+        if (covered != nullptr) {
             *covered = true;
         }
         const float scale = f.strength * influence;
@@ -237,10 +234,6 @@ math::Vector3 SampleFlow(const math::Vector3& position,
         case FlowFieldType::Curl:
             flow = flow + CurlNoise(TurbulenceSamplePoint(
                 position, f.noiseFrequency, f.noiseSpeed, time)) * scale;
-            break;
-        case FlowFieldType::LegacyDrag:
-            // 流れではない。読み込み時に ParticleEmitter::flowCoupling へ写るので、
-            // ここまで届くのは «旧ファイルを移行し損ねた» ときだけ。何も足さない。
             break;
         case FlowFieldType::Baked: {
             if (f.vectorField == nullptr || f.vectorField->Empty()) {

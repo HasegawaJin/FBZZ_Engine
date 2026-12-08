@@ -31,7 +31,6 @@ math::Vector4 FlowFieldColor(FlowFieldType type)
     case FlowFieldType::Source:     return { 1.00f, 0.55f, 0.35f, 1.0f };
     case FlowFieldType::Vortex:     return { 0.80f, 0.55f, 1.00f, 1.0f };
     case FlowFieldType::Curl:       return { 1.00f, 0.85f, 0.35f, 1.0f };
-    case FlowFieldType::LegacyDrag: return { 0.65f, 0.68f, 0.75f, 1.0f };
     case FlowFieldType::Baked:      return { 0.35f, 1.00f, 0.90f, 1.0f };
     }
     return { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -156,7 +155,6 @@ void DrawField(renderer::IRenderContext& r, const ActiveFlowField& field, const 
         DrawDebugSwirl(r, center - offset, math::Vector3::UP, glyphRadius * 0.18f, -1.0f, glyphColor);
         break;
     }
-    case FlowFieldType::LegacyDrag:
     case FlowFieldType::Baked:
         break;
     }

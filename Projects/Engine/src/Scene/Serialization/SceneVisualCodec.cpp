@@ -125,11 +125,8 @@ void ReadParticleEmitter(GameObject& go, const toml::table& object)
     ParticleEmitter emitter{};
     asset::DeserializeParticleEmitterSettings(*table, emitter.settings);
 
-    // シーンではキー配列の有無にかかわらず、現行形式の整数を旧形式の平坦なキーより優先する。
-    auto space = (*table)["colorGradient"]["space"].value<int64_t>();
-    if (!space) {
-        space = (*table)["gradientColorSpace"].value<int64_t>();
-    }
+    // キー配列の有無にかかわらず、保存された色空間を優先する。
+    const auto space = (*table)["colorGradient"]["space"].value<int64_t>();
     if (space) {
         emitter.settings.colorGradient.colorSpace = static_cast<ParticleColorSpace>(
             std::clamp(*space, int64_t{0}, static_cast<int64_t>(ParticleColorSpace::Oklab)));
@@ -142,7 +139,7 @@ void ReadParticleEmitter(GameObject& go, const toml::table& object)
     go.AddComponent<ParticleEmitter>(std::move(emitter));
 }
 
-void ReadVisualComponents(GameObject& go, const toml::table& object, Scene& scene, renderer::ResourceManager* resources)
+void ReadVisualComponents(GameObject& go, const toml::table& object, renderer::ResourceManager* resources)
 {
     if (auto* tfTbl = object["transform"].as_table()) {
         auto& t = go.transform;
@@ -270,8 +267,7 @@ void ReadVisualComponents(GameObject& go, const toml::table& object, Scene& scen
 
     ReadParticleEmitter(go, object);
 
-    // 流れの場 (旧 WindZoneComponent と旧フラット形式もここで吸収する)
-    scene_codec::ReadFlowFieldComponent(go, object, scene.Environment());
+    scene_codec::ReadFlowFieldComponent(go, object);
 
     ReadComponentReflected<TrailComponent>(go, object, "TrailComponent");
 
@@ -424,7 +420,7 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         goTbl.insert("ParticleEmitter", asset::SerializeParticleEmitterSettings(pe->settings));
     }
 
-    // FlowField (読み込みは旧 ForceField / ParticleForceField / WindZoneComponent も受ける)
+    // FlowField
     WriteComponentReflected<FlowField>(go, goTbl, "FlowField");
 
     WriteComponentReflected<TrailComponent>(go, goTbl, "TrailComponent");
