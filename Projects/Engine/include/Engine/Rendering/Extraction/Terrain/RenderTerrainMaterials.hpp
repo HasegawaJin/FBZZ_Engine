@@ -23,11 +23,19 @@ struct TerrainFallbackTextures {
     renderer::ResourceHandle<renderer::TextureTag> flatNormal; ///< 法線
     renderer::ResourceHandle<renderer::TextureTag> black; ///< ao_roughness (hasAoRoughness = 0 なので読まれない)
     renderer::ResourceHandle<renderer::TextureTag> gray; ///< 高さ
+    /// @brief 4 枚すべてが有効か。
+    /// @return すべて有効なら true。
     [[nodiscard]] FBZZ_ENGINE_API bool IsValid() const;
 };
 
 /// @brief 代替テクスチャ 4 枚を作る。所有は呼び出し側。
+/// @param[in,out] resources テクスチャの作成先。
+/// @return 作成した 4 枚のハンドル。
 FBZZ_ENGINE_API TerrainFallbackTextures CreateTerrainFallbackTextures(renderer::ResourceManager& resources);
+
+/// @brief 代替テクスチャ 4 枚を解放し、ハンドルを空にする。
+/// @param[in,out] resources テクスチャの解放先。
+/// @param[in,out] textures 解放する代替テクスチャ。呼び出し後は空。
 FBZZ_ENGINE_API void ReleaseTerrainFallbackTextures(renderer::ResourceManager& resources, TerrainFallbackTextures& textures);
 
 /// @brief 層の .mat からテクスチャ添字以外の GPU パラメーターを読む。

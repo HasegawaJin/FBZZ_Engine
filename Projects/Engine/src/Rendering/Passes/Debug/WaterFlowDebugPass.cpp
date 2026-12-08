@@ -93,6 +93,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             continue;
         }
 
+        // 水面ごとの共通値: 変換・範囲・選択状態から表示の濃さを決める。
         const Transform& tf = WaterSurfaceTransform(*water, go->transform, WaterSurfaceReadView::SIMULATION);
         const math::Vector3 center = tf.worldPosition;
         const math::Vector2 localExtent = WaterSurfaceLocalExtent(*water, WaterSurfaceReadView::SIMULATION);
@@ -101,6 +102,8 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
         const float alpha = (IsSelectedForDebug(*go, ctx) ? 1.0f : kUnselectedAlpha)
                           * (water->enabled ? 1.0f : 0.4f);
 
+        // スプライン水面: 輪郭 (ゾーンなら境界の辺) を描き、間引いた頂点で流速の矢印と浮力の深さの線を描く。
+        // 描き終えたら矩形用の表示へは進まない。
         if (UsesWaterSurfaceGeometry(*water, WaterSurfaceReadView::SIMULATION)) {
             const auto* geometry = WaterSurfaceGeometry(*water, WaterSurfaceReadView::SIMULATION);
             if (!geometry) {
@@ -141,6 +144,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             continue;
         }
 
+        // 矩形水面: 範囲を描き、浮力が有効なら深さの下限の矩形も描く。
         DrawRect(*ctx.debugDraw, center, halfX, halfZ, WithAlpha(kOutlineColor, alpha), false);
         if (water->buoyancyEnabled && water->buoyancyDepth > 0.0f) {
             // 浮力はここより深くへ届かない。水面の下に洞窟を置いたときの切り分け用。
@@ -148,6 +152,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
                      halfX, halfZ, WithAlpha(kDepthColor, alpha), true);
         }
 
+        // 流れの矢印: 水面全体の流れの向きを、波の高さに乗せた格子状の矢印で描く。
         const float speed = water->current.Length();
         if (speed > 1.0e-3f) {
             const float spacing = (std::max)((std::max)(halfX, halfZ) * 2.0f / kMaxArrowsPerSide, kMinArrowSpacing);
@@ -171,6 +176,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             }
         }
 
+        // 局所的な流れ: 半径を持つ流れを円で描き、渦と高さの向きも添える。
         const math::Vector4 flowColor = WithAlpha(kSurfaceFlowColor, alpha);
         const int liveFlows = (std::min)(water->surfaceFlowCount,
                                          static_cast<int>(water->surfaceFlows.size()));
@@ -196,6 +202,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
         }
     }
     for (EntityID id : ctx.scene.GetEntities<WaterExclusionComponent>()) {
+        // 除外領域: 位置と回転が有効で、寸法が正の箱だけを描く。
         GameObject* go = ctx.scene.GetGameObject(id);
         const WaterExclusionComponent* exclusion = ctx.scene.GetComponent<WaterExclusionComponent>(id);
         if (!go || !exclusion || !go->activeInHierarchy()

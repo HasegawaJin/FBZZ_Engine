@@ -357,6 +357,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
     renderer::ResourceManager& resources, bool preferSkinnedFallback, float screenPixels,
     const PreparedMaterialParams* prepared = nullptr)
 {
+    // エラー材質への切り替え: 理由を 1 度だけ警告に出し、代替材質を返す。
     const auto useErrorMaterial = [&](const char* reason) {
         static std::unordered_set<std::string> warned;
         const std::string reference = component.SlotAt(slotIndex).GetMaterialPath().empty()
@@ -378,6 +379,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (!component.enabled || !component.SlotAt(slotIndex).visible) {
             return nullptr;
         }
+        // 材質の検証: スロットと材質アセットを読み、シェーダー・RenderPath・メッシュ種別が合わなければエラー材質を返す。
         const auto slotSnapshot = component.SlotAt(slotIndex).ReadAuthoring();
         const auto handle = component.SlotAt(slotIndex).GetMaterialAsset();
         const auto assetSnapshot = asset::ReadMaterialAuthoring(handle);
@@ -400,6 +402,8 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             return resources.Shaders().GetErrorMaterial(true);
         }
 
+        // シェーダーの解決: 準備済みの結果が今の資源・シェーダー版と一致すれば再利用し、そうでなければシェーダーを読み込む。
+        // 頂点の契約がメッシュと合わなければエラー材質を返す。
         const uint64_t owner = resources.GetInstanceId();
         const renderer::ResourceEpoch epoch = resources.Lifetime().CurrentEpoch();
         const uint64_t shaderVersion = resources.Shaders().Version();
@@ -435,6 +439,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             continue;
         }
 
+        // 有効な材質のテンプレート: 前回のものが今の入力と一致すれば再利用し、そうでなければ既定値・材質アセット・スロットの上書きの順にパラメーターとテクスチャのパスを組み直す。
         const bool cacheable = vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
             || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED;
         const auto previous = material_detail::EffectiveMaterialCache::Read(component.SlotAt(slotIndex), preferSkinnedFallback);
@@ -487,6 +492,8 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         }
 
         // Sprite やテクスチャのコールバックをまたいで Material を参照せず、各呼び出しの CPU 結果を所有する。
+        // テクスチャの解決: パラメーターの写しを取り、スプライト UV を適用してから、各テクスチャを要求する。
+        // コールバックで状態が変わったら、同期をやり直す。
         OwnedMaterialParameterSnapshot viewParameterSnapshot(effective->bytes);
         auto& viewBytes = viewParameterSnapshot.Bytes();
         std::array<renderer::ResourceHandle<renderer::TextureTag>, asset::kMaterialTextureSlotNames.size()> viewTextures{};
@@ -515,6 +522,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             continue;
         }
         // コールバック後に解決し直し、再入した同期が公開した GPU 資源の単独所有権と Upload の寿命契約を守る。
+        // 実行時の上書き: スクリプトなどが差し込んだテクスチャを、現在の資源で有効なものだけ反映する。
         const auto& runtimeTextures = component.SlotAt(slotIndex).runtimeTextureOverrides;
         for (size_t i = 0; i < viewTextures.size(); ++i) {
             const auto found = runtimeTextures.find(kTextureSlotNames[i]);
@@ -527,6 +535,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
                 viewTextures[i] = binding.texture;
             }
         }
+        // 材質の公開: 解決した値を材質へ書き、GPU へ転送する。
         auto& target = component.SlotAt(slotIndex).material;
         if (!target) {
             target = std::make_unique<renderer::Material>();
@@ -553,6 +562,7 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (!EffectiveMaterialInputsCurrent(component, slotIndex, *effective, resources)) {
             continue;
         }
+        // キャッシュへの公開: 同期中に入力が変わっていなければ、有効な材質のテンプレートを次回の再利用のために公開する。
         if (cacheable && component.SlotAt(slotIndex).ReadAuthoring() == slotSnapshot
             && component.SlotAt(slotIndex).GetMaterialAsset() == handle && asset::ReadMaterialAuthoring(handle) == assetSnapshot) {
             material_detail::EffectiveMaterialCache::Publish(component.SlotAt(slotIndex), preferSkinnedFallback, previous, effective);

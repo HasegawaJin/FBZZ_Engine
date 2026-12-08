@@ -77,6 +77,8 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
     }
     const RenderSelectionLookup selection(context.settings.selectedObjects);
     auto& resources = context.resources;
+    // フレーム共通の準備: 資源キャッシュ・接触・流れ・風・地形の水際クリップを 1 度だけ更新する。
+    // 以降の面ごとの処理はこの結果を読むだけにする。
     auto& cache = GetFiberResources(resources, context.frameCount);
     const auto wind = context.scene.FlowFrame().ambient;
     auto& contacts=cache.m_contactStates[context.scene.GetRenderSceneGeneration()];
@@ -86,6 +88,8 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
     const auto terrainWaterClip = GetTerrainGrassWaterClip(context.scene);
     const auto frameBase = BuildFiberFrame(wind, context.time);
 
+    // 繊維を持つ物体ごとの処理: 材質を解決し、毛の生える面を集める。
+    // 材質が無効、または長さか密度が 0 以下の物体は描かない。
     static std::vector<FiberSurface> surfaces;
     static uint64_t nextIdentity = 0;
     for (auto& owner : context.scene.GameObjects()) {
@@ -108,6 +112,8 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
             fiber.m_renderIdentity = ++nextIdentity;
         }
         const bool selected = selection.Contains(owner.GetID());
+        // 面ごとの描画入力: 変換・境界球・LOD・設定・フレーム定数・流れ・頂点バッファを RenderFiberInput へ詰める。
+        // 境界球はカリングと LOD の距離計算に使う。
         for (const auto& surface : surfaces) {
             const auto* mesh = surface.mesh;
             if (!surface.vertices.IsValid() || !mesh->indexBuffer.IsValid()) {
@@ -140,6 +146,7 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
             input.settings.m_distanceLod = fiber.m_distanceLod;
             input.settings.m_lodNear = fiber.m_lodNear;
             input.settings.m_lodFar = fiber.m_lodFar;
+            // 地形上のブレードは、遠距離で疎なブレード密度へ切り替える。
             const float sparseStart = fiber.m_terrainSparseLodStart;
             float bladeDensity = fiber.m_bladeDensity;
             if (surface.terrain && fiber.m_mode == FiberRenderMode::BLADE && fiber.m_distanceLod
@@ -167,6 +174,8 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
             input.previousSkin = surface.previousSkin;
             input.flows = flows.m_buffer;
             input.velocityField = asset::VelocityFieldAtlas::Texture(resources);
+            // モード別の形状: FIN / HYBRID はフィン、BLADE はブレードの頂点・インデックスを解決する。
+            // チャンク配置のブレードはページ単位に分けて追加し、この面の処理を終える。
             const auto resolveShape = [&](bool blades) {
                 const auto& buffers = GetFiberFinBuffers(cache, resources, *mesh, fiber, bladeDensity, blades,
                     surface.densityFromAlpha, surface.terrain);

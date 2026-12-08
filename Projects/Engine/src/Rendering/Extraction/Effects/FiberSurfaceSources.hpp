@@ -197,6 +197,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
     bool distanceLod, float nearDistance, float farDistance, renderer::ResourceManager& resources)
 {
     const uint64_t frame = resources.Lifetime().FrameStamp();
+    // 入力の検証: 地形の格子の大きさ・高さデータ・セル幅が不正なら、可視パッチを空にして何も生やさない。
     cache.m_seen = frame;
     cache.m_visible.clear();
     const bool validGridSize = terrain.columns >= 2 && terrain.rows >= 2
@@ -208,6 +209,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
         return;
     }
 
+    // 設定の正規化とメタデータ: パッチの大きさ・対象レイヤー・しきい値を丸め、変化があれば版を進めて全パッチの再検証を促す。
     const int patch = std::clamp(patchCells, 1, 32);
     const int layer = terrainLayer < 0 ? -1 : terrainLayer;
     const float threshold = std::isfinite(layerThreshold) ? std::clamp(layerThreshold, 0.0f, 1.0f) : 0.0f;
@@ -218,6 +220,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
         cache.m_metadata = metadata;
         ++cache.m_metadataRevision;
     }
+    // 対象範囲: 距離 LOD が有効なら、カメラから遠距離までに入るパッチだけに絞る。
     std::array<int, 4> window{0, (terrain.columns - 2) / patch, 0, (terrain.rows - 2) / patch};
     if (distanceLod) {
         if (!std::isfinite(nearDistance) || !std::isfinite(farDistance)) {
@@ -228,6 +231,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
             return;
         }
     }
+    // パッチごとの処理: 高さ・スプラットの版を比べ、部分編集が当該パッチに影響しないときは再読込を省く。
     const auto world = transform.GetWorldMatrix();
     for (int pz = window[2]; pz <= window[3]; ++pz) for (int px = window[0]; px <= window[1]; ++px) {
         const int x = px * patch, z = pz * patch;
@@ -252,6 +256,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
         // 描画設定の差、全域編集、またはこのパッチに影響する部分編集で生成元を読み直す。
         const bool patchHeightChanged = heightChanged && !heightOutside;
         const bool patchSplatChanged = (splatChanged || pendingSplat) && !splatOutside;
+        // 再読込: 生成元を読み直して署名が変わったら、古いメッシュを破棄待ちへ回して作り直しを要求する。
         if (entry.m_metadataRevision != cache.m_metadataRevision || fullDirty || patchHeightChanged || patchSplatChanged) {
             uint64_t signature = 0;
             math::Vector3 center{};
@@ -281,6 +286,7 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
         if (!entry.m_valid) {
             continue;
         }
+        // 可視化: 距離 LOD の範囲外を除き、未生成のパッチのメッシュを作って可視リストへ加える。
         if (distanceLod) {
             const auto center = world * math::Vector4{entry.m_center.x, entry.m_center.y, entry.m_center.z, 1};
             const math::Vector3 worldCenter{center.x, center.y, center.z};

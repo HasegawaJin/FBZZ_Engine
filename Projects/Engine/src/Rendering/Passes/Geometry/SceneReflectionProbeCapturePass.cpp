@@ -386,6 +386,8 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::Advan
             || !probe->IsSurfaceCamera()) {
             continue;
         }
+        // 撮影対象の選別: 有効なサーフェスカメラのうち、今フレームで未撮影のものだけを対象にする。
+        // バッチ撮影は要求があったときだけ、通常は更新間隔が過ぎたときだけ撮影する。
         const auto* target = context.resources.Get(probe->surfaceTarget.Get());
         if (!target || probe->lastSurfaceFrame == frame) {
             continue;
@@ -409,6 +411,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::Advan
         camera.m_near = SURFACE_NEAR;
         camera.m_far = SURFACE_FAR;
         auto excluded = CaptureExclusions(context.scene, *owner, probe->excludeParentHierarchy);
+        // 撮影の実行: バッチ撮影は補助ビューの列へ積んで後でまとめて撮り、通常は今すぐ撮影する。
         if (batched) {
             camera.m_aspect = probe->surfaceAspect;
             auxiliaryViews.push_back({"SurfaceCapture" + std::to_string(id.index), probe->surfaceTarget.Get(), camera,
@@ -431,6 +434,7 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::Advan
     }
 
     // 主ビューの材質はこの HDR 面を参照する。主ビューのグラフを実行する前にまとめて記録する。
+    // バッチ撮影: 積んだビューをまとめて 1 つのパイプラインで描く。
     renderer::RenderPipeline capture;
     if (!renderer::AddAuxiliaryViewPass(capture, context.resources, "SurfaceCameraBatch",
         std::move(auxiliaryViews), atmosphere, false)) {

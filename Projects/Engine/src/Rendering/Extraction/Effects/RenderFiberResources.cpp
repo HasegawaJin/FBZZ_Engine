@@ -76,6 +76,8 @@ FiberResources& GetFiberResources(renderer::ResourceManager& resources, uint64_t
         return cache;
     }
     cache.m_sweptFrame = frame;
+    // 配置・材質・地形・流れ・接触・フィンの各キャッシュを順に掃除する。
+    // 最後に使われてから 120 フレームを超えたものは、GPU 資源を返してから削除する。
     for (auto it = cache.m_placements.begin(); it != cache.m_placements.end();) {
         if (frameCount > it->second.seen && frameCount-it->second.seen > 120) {
             ReleaseFiberPlacement(it->second,resources);

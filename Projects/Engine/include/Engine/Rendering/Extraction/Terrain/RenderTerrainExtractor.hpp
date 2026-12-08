@@ -12,5 +12,8 @@ struct EntityID;
 struct RenderPassContext;
 /// @return x は根元が生える最低の world Y [m]、y は Horizon によるクリップの有効フラグ。
 [[nodiscard]] math::Vector4 GetTerrainGrassWaterClip(Scene& scene);
+/// @brief 地形のパッチとレイヤー材質を解決し、描画入力を output へ追加する。
+/// @param[in,out] context ビューの実行文脈。Scene と資源の更新を伴う。
+/// @param[out] output 描画入力の追加先。
 FBZZ_ENGINE_API void CollectTerrainInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 }

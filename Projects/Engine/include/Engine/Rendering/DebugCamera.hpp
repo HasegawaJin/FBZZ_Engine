@@ -64,7 +64,10 @@ private:
     math::Vector3 m_pivot         = {};
     float         m_dollyVelocity = 0.0f; ///< 秒あたりの移動量
 
+    /// @brief yaw / pitch からカメラの回転を作る。位置は変えない。
     FBZZ_ENGINE_API void ApplyRotation();
+    /// @brief ドリー速度ぶん注視距離を縮めてカメラを前後させ、速度を scrollDamping で減衰させる。正投影では何もしない。
+    /// @param[in] dt 前フレームからの経過時間 [秒]。
     FBZZ_ENGINE_API void ApplyDolly(float dt);
     /// @brief ピボットと向きからカメラ位置を組み直す (射影によって引く距離が変わる)。
     FBZZ_ENGINE_API void RepositionFromPivot();

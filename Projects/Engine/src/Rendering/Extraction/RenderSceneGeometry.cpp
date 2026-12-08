@@ -474,6 +474,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     if (skinnedObjects) {
         *skinnedObjects = {};
     }
+    // オプションの解決: 色の適格判定を同じ走査へ融合するか、レイトレーシング用の入力を作るかを決める。
     const bool fuseColorEligibility = options.fuseColorEligibility && !options.extractItemMaterialState;
     const bool rayTracingInputs = options.rayTracingInputs;
     const auto* resources = options.resources;
@@ -482,6 +483,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     output.snapshotSerial = NextRenderSnapshotSerial();
     output.sceneGeneration = scene.GetRenderSceneGeneration();
     output.frameStamp = frameStamp;
+    // レイトレーシング用の LOD 選択: 対象のレンダラーを集め、未解決の LOD0 を拡張の診断へ渡す。
     std::vector<UnresolvedLodSource> unresolvedLodSources;
     const auto rayLodRenderers = rayTracingInputs ? CollectRayLodRenderers(scene, unresolvedLodSources)
         : std::unordered_map<uint64_t, RayLodSelection>{};
@@ -493,6 +495,8 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     std::optional<std::unordered_map<uint64_t, RayLodSelection>> rasterShadowBakeLodRenderers;
     const auto objectsProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryObjects", "Rendering"));
+    // 静的形状の再利用方針: 初回と密な再構築の間は全件を作り直し、準備済みなら前回のキャッシュを使う。
+    // 再利用するときはキャッシュの大きさをメッシュ数へそろえる。
     auto& staticGeometry = *FindStaticGeometry(scene, true);
     const auto registrations = scene.AcquireMeshRegistrations();
     const auto& candidates = *registrations;
@@ -518,6 +522,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
             staticGeometry.entries.reserve(meshCount);
         }
     }
+    // 登録された物体ごとの走査: 非アクティブを除き、静的メッシュとスキンメッシュを別々に RenderObject へ変換する。
     size_t staticObjectCount = 0;
     for (const auto& registration : candidates) {
         const auto id = registration.entity;
@@ -574,6 +579,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
                 staticGeometry.entries[slot].entity = EntityID::INVALID;
             }
         }
+        // スキンメッシュ: 姿勢を 1 度だけ評価し、全サブメッシュで共有して描画項目を追加する。
         auto* skinnedRenderer = registration.skinIndex != UINT32_MAX ? &skinnedMeshes[registration.skinIndex] : nullptr;
         if (!skinnedRenderer || !skinnedRenderer->enabled || !skinnedRenderer->model) {
             continue;
@@ -627,6 +633,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
             staticGeometry.highChangeLastBuild = highChange;
         }
     }
+    // 走査後の更新: 静的形状を準備済みにし、空間更新と登録の写しを確定してリビジョンを返す。
     staticGeometry.primed = true;
     auto update = spatialUpdates.Finish();
     staticGeometry.registrations = registrations;
@@ -637,6 +644,7 @@ void BuildSceneMeshInputs(renderer::RenderInputs& output, Scene& scene, uint64_t
     const auto materialCapabilitiesProfile = profiler::Profiler::BeginScope(
         profiler::ProfilerMarker("RenderSceneExtractor::GeometryMaterialCapabilities", "Rendering"));
     if (!fuseColorEligibility) {
+        // 色の適格判定を走査へ融合しなかった場合だけ、材質フラグを別に読む。
         ReadMeshMaterialFlags(scene, output, options.extractItemMaterialState);
     }
     output.geometry.SetSpatialUpdate(std::move(update));

@@ -252,7 +252,10 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
     auto& content = *step.content;
     auto& outputsReady = step.outputsReady;
 
+    // 内容シグネチャの照合: 現在の姿勢・ボーンベイク・サブメッシュ入力から内容シグネチャを作り、公開済みの内容と比べる。
+    // 一致して出力が使える場合は、スキニングを省いて前回の出力を再利用する。
     outputsReady=false;
+    // シグネチャの構築: 計測の有無でコードを分け、計測しないときの余計な処理を避ける。
     const auto buildSignature=[&]<bool TRACE_ENABLED>(){
         [[maybe_unused]] const uint64_t signatureBuildStart=TRACE_ENABLED?skinCpu.Mark():0;
         [[maybe_unused]] const uint64_t payloadAllocationsBefore=TRACE_ENABLED?trace->signaturePayloadAllocationCalls:0;
@@ -260,10 +263,12 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
         if constexpr(TRACE_ENABLED) {
             ++trace->signatureVectors;
         }
+        // ボーン行列: 行列の数と中身をシグネチャへ書く。
         signatureWords.ReserveForPose(matrices->size(), smr->SubmeshCount(), anim && anim->boneBake.active && anim->boneBake.source);
         signatureWords.Append(static_cast<uint32_t>(matrices->size()));
         signatureWords.AppendMatrices(*matrices);
         if (anim && anim->boneBake.active && anim->boneBake.source) {
+            // ベイク再生中のボーン: スケルトンとクリップの指紋・フレーム位置・補間重み・モードも、姿勢を決める入力としてシグネチャへ書く。
             const auto& bake = anim->boneBake;
             const auto appendHash = [&signatureWords](uint64_t value) {
                 signatureWords.Append(static_cast<uint32_t>(value));
@@ -282,6 +287,8 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
             signatureWords.Append(std::bit_cast<uint32_t>(bake.blendWeight));
             signatureWords.Append(static_cast<uint32_t>(anim->boneBakeMode));
         }
+        // サブメッシュごとの入力: ソース頂点バッファの識別子と内容版、頂点数をシグネチャへ書く。
+        // 同時に出力バッファが使える状態かを調べ、1 つでも使えなければ再利用しない。
         outputsReady = smr->gpuSkinnedThisFrame;
         for (size_t slot = 0; slot < smr->SubmeshCount(); ++slot) {
             const auto* mesh = smr->SubmeshMesh(slot);
@@ -359,6 +366,7 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
     else {
         buildSignature.template operator()<false>();
     }
+    // 一致の判定: 作ったシグネチャと公開済みの内容を比べる。
     const auto signatureMatches=[&]{
         if(!trace) {
             return smr->gpuSkinningContent==content;

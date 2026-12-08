@@ -184,6 +184,7 @@ ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, rende
     ViewMaterialResult result;
     const auto processMaterials = [&]<bool DIAGNOSTICS_ENABLED, bool DEMAND_TRACE_ENABLED>() {
         detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> setupTimer(phases.stateSlotsNs);
+        // オブジェクトごとの準備: 選択状態を求め、材質 Component が無い場合も未割当として扱う。
         const bool hasSelection = !context.settings.selectedObjects.empty();
         const auto objects = snapshot.Objects();
         auto& flags = snapshot.EditView().selection.EditFlags();
@@ -211,6 +212,8 @@ ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, rende
             }
             // Material の解決失敗はスロット単位で代替し、他の submesh を巻き添えにしない。
             objectStateTimer.Finish();
+            // 項目ごとの処理: スロットの材質を読み、色パスで見えない項目を除き、需要判定で不要と証明できた項目は同期を省く。
+            // 残りは材質をその場で同期する。
             for (uint32_t itemIndex = object.firstItem; itemIndex < object.firstItem + object.itemCount; ++itemIndex) {
                 detail::RenderPhaseTimer<DIAGNOSTICS_ENABLED> slotStateTimer(phases.stateSlotsNs);
                 auto& item = snapshot.items[itemIndex];
@@ -244,6 +247,7 @@ ViewMaterialResult PrepareViewMaterialBindings(RenderPassContext& context, rende
         }
     };
     if (collectMaterialPhases) {
+        // 計測の有無の組み合わせごとに処理を分け、計測しないときの余計な処理を避ける。
         if (materialDemandTrace.Active()) {
             processMaterials.template operator()<true, true>();
         }

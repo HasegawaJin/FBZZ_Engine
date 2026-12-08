@@ -39,6 +39,7 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
     auto& frameStamp = step.frameStamp;
     auto& demandRequired = step.demandRequired;
 
+    // 要求の判定: 出力が今すぐ必要か、省略できる候補かを求め、統計へ数える。
     frameStamp = inputs.frameCount;
     demandRequired = !gpuDemand || gpuDemand->cancelled
         || skinning_demand_detail::NeedsCurrentOutput(inputs.legacyContext, go, *smr, anim);
@@ -50,6 +51,7 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
             ++inputs.statsDemandCandidates;
         }
     }
+    // 省略が取り消された場合: 準備済みのチケットが今のリソースで有効なら、そのまま提出して出力を確定する。
     if ((!gpuDemand || gpuDemand->cancelled) && smr->preparedSkinning) {
         const bool recorded = smr->preparedSkinning->ResourceInstance() == resources.GetInstanceId()
             && smr->preparedSkinning->GetResourceEpoch().IsCurrent(resources)
@@ -57,12 +59,15 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
         smr->gpuSkinnedThisFrame = recorded;
         smr->gpuSkinningFrame = recorded ? frameStamp : (std::numeric_limits<uint64_t>::max)();
     }
+    // 直接照合: 現在の入力が公開済みの内容と同じかを調べる。ボーンベイク再生中は照合しない。
     currentStates = useBufferStates
         ? std::span<const renderer::BufferResourceState>(bufferStates) : std::span<const renderer::BufferResourceState>{};
     directSignature = DirectSignatureResult::UNAVAILABLE;
     if (useBufferStates && (smr->gpuSkinnedThisFrame || (gpuDemand && smr->preparedSkinning)) && !(anim && anim->boneBake.active)) {
         directSignature = CompareSkinningInputs(pass, step, gpuDemand && smr->preparedSkinning != nullptr);
     }
+    // 準備済みチケットの再利用: 入力が同じなら再計算せず、公開と統計を更新する。
+    // 出力が必要なときは、書き込みの記録状況を確かめて必要ならチケットを提出する。
     const bool canAccessPreparedWrite = gpuDemand && !gpuDemand->cancelled && smr->preparedSkinning
         && bufferReads.HasCurrentReadBoundary();
     const bool sameSkinningInputs = directSignature == DirectSignatureResult::EQUAL_READY
@@ -113,6 +118,8 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
         }
         return StageResult::DONE;
     }
+    // チケットを使わない場合: 入力が同じで出力が使える状態なら、現在の出力をそのまま再利用する。
+    // どちらにも当てはまらなければ、次の段階で新しく計算する。
     if (directSignature == DirectSignatureResult::EQUAL_READY && bufferReads.HasCurrentReadBoundary()) {
         ReportDirectReuse(pass);
         ReuseCurrentOutput(pass, step, currentStates, frameStamp);
@@ -224,6 +231,7 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
                 continue;
             }
             auto* component = inputs.scene.GetComponent<SkinnedMeshRenderer>(publication.owner);
+            // コンポーネントの再解決: 受理時点と同じ Scene・資源・フレームの公開だけを対象にし、同じ所有者のコンポーネントを引き直す。
             auto* object = inputs.scene.GetGameObject(publication.owner);
             if (!component || !object || inputs.scene.GetComponentLifetime<SkinnedMeshRenderer>(publication.owner) != publication.componentLifetime) {
                 continue;
@@ -232,9 +240,11 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
             if (component->gpuSkinningContent != publication.content) {
                 continue;
             }
+            // 受理時点との照合 (1/4): 有効状態・モデル・サブメッシュ数が受理時点と同じかを確かめる。
             bool current = component->enabled && object->activeInHierarchy() && component->model == publication.model
                 && component->model && component->model->meshes.size() == publication.modelMeshCount
                 && component->SubmeshCount() == publication.slotCount;
+            // 受理時点との照合 (2/4): 祖先の Animator と、その姿勢の行列が受理時点とバイト単位で同じかを確かめる。
             AnimatorComponent* animator = nullptr;
             EntityID animatorOwner = EntityID::INVALID;
             for (auto* ancestor = object; ancestor; ancestor = ancestor->GetParent())
@@ -253,6 +263,7 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
             }
             if (animator) {
                 const auto& bake = animator->boneBake;
+                // 受理時点との照合 (3/4): ボーンベイクの再生状態 (クリップ・フレーム・補間重み) が受理時点と同じかを確かめる。
                 const auto& witness = publication.bake;
                 const bool bakedSignature = bake.active && bake.source != nullptr;
                 current &= bakedSignature == witness.active;
@@ -262,6 +273,8 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
                     && bake.targetFrame.first == witness.targetFirst && bake.targetFrame.second == witness.targetSecond
                     && std::bit_cast<uint32_t>(bake.targetFrame.alpha) == witness.targetAlpha && std::bit_cast<uint32_t>(bake.blendWeight) == witness.blend;
             }
+            // 受理時点との照合 (4/4): 実行側の受領記録と、各サブメッシュの入力・出力バッファの状態が一致するかを確かめる。
+            // 1 つでも違えば公開せず、公開状態を失効させる。
             const auto& receipt = inputs.batchReceipt;
             current &= receipt.ownedPath && receipt.resourceInstance == publication.resourceOwner && receipt.resourceEpoch == publication.resourceEpoch
                 && receipt.resourceFrame == publication.resourceFrame;

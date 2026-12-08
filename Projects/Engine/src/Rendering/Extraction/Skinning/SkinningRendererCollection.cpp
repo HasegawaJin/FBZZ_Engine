@@ -181,6 +181,8 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     if (!object) {
         return StageResult::DONE;
     }
+    // 描画対象の判定: Renderer が有効で、可視な LOD かレイ用の要求を持つときだけ先へ進む。
+    // 条件を満たさなければ、この Renderer の準備を打ち切る。
     step.object = object;
     auto& go = *object;
     if (!go.activeInHierarchy()) {
@@ -195,6 +197,7 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     }
 
     if(trace) {
+        // 計測: 出力の要求元と入力の種別ごとに Renderer の数を数える。
         ++trace->renderersEligible;
         ++trace->legacyEnteredRenderers;
         const auto observation=skinning_demand_detail::ObserveRendererDemand(inputs.legacyContext,go,*smr,demand);
@@ -218,6 +221,8 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
             }
     }
 
+    // ポーズの解決: 祖先から Animator を探し、その行列かスケルトンの基準姿勢を使う。
+    // どちらも無ければ、レイ用に未変形の出力を公開しないよう状態を戻して打ち切る。
     anim = nullptr;
     animatorEntity = EntityID::INVALID;
     for (GameObject* current = &go; current; current = current->GetParent()) {
@@ -264,6 +269,7 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     // 出力バッファ配列は model->meshes と同じ添字で確保する。ローカルスロット数まで
     // 詰めないのは、ShadowPass / ForwardPass も同じ添字で引くため。多少の空きスロット
     // より、添字が 1 つに定まっていることを優先する。
+    // 読み取り対象の列挙: 待機後の照合に使う識別情報を控え、入力頂点と出力頂点のバッファを列挙する。
     meshCount = smr->model->meshes.size();
     smr->skinnedVertexBuffers.resize(meshCount);
 
@@ -315,6 +321,8 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
     auto& readSlotCount = step.readSlotCount;
     auto& useBufferStates = step.useBufferStates;
 
+    // 待機後の再検証: バッファの状態を読み、待機中に Scene や資源が変わっていないかを確かめる。
+    // 変わっていれば、この Renderer の準備を打ち切る。
     bufferReads.Read(bufferHandles, bufferStates);
     // 待機中にシーン編集が発生し得るため、コンポーネント配列を再取得して待機前の識別情報を検証する。
     auto* resumedObject = inputs.scene.GetGameObject(entity);
@@ -351,6 +359,7 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
     if (smr->skinnedVertexBuffers.size() < meshCount) {
         smr->skinnedVertexBuffers.resize(meshCount);
     }
+    // バッファ状態の再利用可否: サブメッシュの構成とバッファが待機前と同じときだけ、読み取った状態を使う。
     useBufferStates = smr->model == readModel && smr->SubmeshCount() == readSlotCount;
     for (size_t slot = 0; useBufferStates && slot < readSlotCount; ++slot) {
         const auto* mesh = smr->SubmeshMesh(slot);
@@ -369,6 +378,7 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
             break;
         }
     }
+    // 待機後のポーズ再取得: ベイク再生の要求を登録し、行列の参照先を改めて解決する。
     if (packed && anim && anim->boneBake.active && anim->boneBakeMode >= static_cast<int>(BoneBakeMode::GPU_SHARED)) {
         bakeRequests.push_back({UINT32_MAX, &anim->boneBake, smr->model, animatorEntity, inputs.scene.GetComponentLifetime<AnimatorComponent>(animatorEntity)});
     }

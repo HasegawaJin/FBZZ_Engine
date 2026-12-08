@@ -57,6 +57,8 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
     const renderer::FiberMaterialSettings& settings, renderer::ResourceHandle<renderer::TextureTag> mask,
     renderer::ResourceManager& resources)
 {
+    // シェーダーの種類の判定: 主シェーダーが繊維用の共有ジオメトリ契約を宣言していなければ、見た目の解決を打ち切る。
+    // 旧来の固定シェーダー群を使う材質は警告を出さない。
     const auto primary = resources.Shaders().Load(values.shaderPath);
     const auto capability = resources.Shaders().GetCapabilities(primary);
     if (!IsSharedFiberGeometry(capability.vertex)) {
@@ -70,6 +72,7 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
         }
         return;
     }
+    // シェーダー群の解決: パス・シェーダーの版・ジオメトリ契約のどれかが変わったときだけ、副シェーダー群を読み直して検証する。
     const std::string path = asset::AssetDatabase::IsGuidRef(values.shaderPath)
         ? asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(values.shaderPath))
         : asset::AssetManager::ResolveAssetPath(values.shaderPath);
@@ -88,6 +91,8 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
             state.resolved.reset();
             return;
         }
+        // 通常シェーダー群: 描画モード 5 種 (本体・GBuffer・Velocity・Shadow・Selection) とスキン版を読み込む。
+        // すべてが同じ契約と材質レイアウトを持つときだけ有効にする。
         const std::string stem = path.substr(0, path.size() - 5);
         constexpr const char* suffixes[]{"", "GBuffer", "Velocity", "Shadow", "Selection"};
         const auto* reference = resources.Get(primary);
@@ -139,6 +144,7 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
         state.resolved.reset();
         return;
     }
+    // 材質パラメーター: 既定値へ材質アセットの値と繊維設定を重ね、テクスチャを解決して GPU へ送る。
     const auto* native = resources.Get(state.shaders[0]);
     if (!native) {
         state.resolved.reset();
@@ -158,6 +164,7 @@ inline void ResolveFiberAppearance(FiberAppearanceResources& state, const asset:
     // ジオメトリマスクには白テクスチャへのフォールバックを含め、解決済みの tex5 を使う。
     state.material.textures[renderer::srv::FIBER_MASK] = mask.IsValid() ? mask : resources.Textures().GetWhite();
     state.material.Upload(resources, descriptor);
+    // 解決結果の更新: パラメーターやシェーダーが変わったときだけ、新しい FiberAppearance を作り直す。
     if (!state.resolved || state.resolved->params != state.material.paramData
         || state.resolved->shaders != state.shaders || state.resolved->finShaders != state.finShaders
         || state.resolved->supportsHybrid != state.finValid) {

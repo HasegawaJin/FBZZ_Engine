@@ -51,10 +51,13 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
     const renderer::WaterWaveMargin& margin, renderer::WaterCB& constants)
 {
     renderer::WaterMediumInput medium;
+    // 識別子と変換: 所有者から安定したキーを作り、ワールドからローカルへの変換行を求める。
     medium.stableOwnerKey = (static_cast<uint64_t>(owner.generation) << 32u) | owner.index;
     const auto inverseRotation = transform.worldRotation.Inverse();
     medium.worldToLocalRows = WorldToLocalRows(transform.worldPosition, inverseRotation,
         {1.0f / transform.worldScale.x, 1.0f / transform.worldScale.y, 1.0f / transform.worldScale.z});
+    // メッシュの AABB の 8 隅をワールドへ変換し、波の余白を足した XZ 範囲を求める。
+    // Y の範囲は岩との交差判定で使う。
     float minimumX = std::numeric_limits<float>::max(), minimumY = minimumX, minimumZ = minimumX;
     float maximumX = -minimumX, maximumY = -minimumX, maximumZ = -minimumX;
     for (uint32_t corner = 0; corner < 8u; ++corner) {
@@ -74,6 +77,8 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
     }
     medium.worldBoundsXZ = {minimumX - margin.horizontal, minimumZ - margin.horizontal,
                            maximumX + margin.horizontal, maximumZ + margin.horizontal};
+    // 光学設定: 材質から吸収・散乱・水中の見え方 (距離・歪み・光の段数・コースティクス) を読む。
+    // 値は MediumSetting が範囲へ丸める。
     const auto optics = (material ? asset::ResolveWaterOpticalSettings(*material) : asset::WaterOpticalSettings{});
     medium.opticalEnabled = optics.enabled;
     medium.absorptionPhaseG = {optics.absorption.x, optics.absorption.y, optics.absorption.z, optics.phaseG};
@@ -91,6 +96,8 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
     medium.lightSteps = static_cast<int>(MediumSetting(material, "underwaterLightSteps", 48.0f, 16.0f, 64.0f));
     medium.causticsEnabled = MediumSetting(material, "enableCaustics", 0.0f, 0.0f, 1.0f) >= 0.5f;
     medium.causticsIntensity = MediumSetting(material, "causticsIntensity", 1.0f, 0.0f, 100.0f);
+    // 除外ボックス: 水中から除く領域を登録する。
+    // 川の波を立てる岩として使える箱 (ほぼ直立・幅が適正・メッシュ範囲に届く) は、定数バッファへも書き込む。
     if (const auto* exclusions = WaterSurfaceExclusions(water, WaterSurfaceReadView::SIMULATION)) {
         medium.exclusions.reserve(exclusions->boxes.size());
         uint32_t waveRockCount = 0;
@@ -127,6 +134,7 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
         }
         constants.riverWaveParams.y = static_cast<float>(waveRockCount);
     }
+    // 相互作用: 水中のプルームのうち、密度・半径・散乱が有効なものを集める。
     if (const auto interactionSnapshot = WaterInteractionSnapshot(water)) {
         medium.plumes.reserve(interactionSnapshot->plumes.size());
         for (const auto& plume : interactionSnapshot->plumes) {

@@ -165,6 +165,8 @@ void RenderSystem(Scene& scene,
     // 共通資源 (定数バッファ・既定の PSO・拡張の共有状態) の持ち主。機能ごとの持ち主は各パスが自分で引く。
     auto& shared = resources.Lifetime().AcquireOwnedSystem<renderer::CommonRenderResources>();
 
+    // ビューの準備 (1/3): スキニング用の資源をそろえ、ライトと影の入力を解決する。
+    // 資源が用意できなければ、ここでこのビューの描画を打ち切る。
     PrepareViewSkinning(scene, renderer, resources);
 
     const auto viewResourcesProfile = profiler::Profiler::BeginScope(
@@ -185,6 +187,8 @@ void RenderSystem(Scene& scene,
         shared, viewTargets, lighting, lightDir, cullingMask, frameCount);
     const auto& shadows = shadowPreparation.shadows;
 
+    // ビューの準備 (2/3): 影を用意したあと、パス資源のハンドルと描画計画を解決する。
+    // 計画が成立しないビューは、理由をログへ出して描画しない。
     renderer::RenderPassHandles passHandles{};
     {
         FBZZ_PROFILE_SCOPE("RenderSystem::BindViewResources");
@@ -227,6 +231,8 @@ void RenderSystem(Scene& scene,
     const math::Frustum lightFrustum  = math::Frustum::FromViewProjection(shadows.lightVP);
     renderer::OcclusionCuller occlusionCuller;
 
+    // パス文脈の組み立て: 視錐台・カリング設定・診断表示・UI 設定を 1 つの文脈へ集める。
+    // 以降の抽出とパスは、この文脈の値だけを読む。
     RenderPassContext passCtx{
         scene, renderer, resources, camera, rs,
         outputRT, cullingMask, passHandles
@@ -296,6 +302,7 @@ void RenderSystem(Scene& scene,
     passCtx.physicsWorld = physicsWorld;
     profiler::Profiler::EndScope(passContextProfile);
 
+    // 抽出段 (3/3): スキニング、水の要求、Scene からの描画入力の抽出を順に行う。
     // プローブも同じ入力を読むため、グラフ外の捕捉より前に変形と抽出を完了する。
     cpuTrace.SetPhase(cpu_trace::Phase::SKIN);
     skinning_demand_detail::GpuOutputDemandScope gpuOutputDemand(passCtx, renderer);
@@ -319,6 +326,7 @@ void RenderSystem(Scene& scene,
     }
     cpuTrace.SetPhase(cpu_trace::Phase::ENVIRONMENT_PIPELINE);
 
+    // 環境の準備: IBL・AO・コンタクトシャドウの強度を抽出済みの入力から確定する。
     render_view_detail::PrepareViewEnvironment(passCtx, viewTargets, activeIblSource,
         screenEffects.ambientOcclusionStrength, screenEffects.contactShadowStrength);
 
@@ -331,6 +339,7 @@ void RenderSystem(Scene& scene,
     // 登録簿の写しは、ビューの構築が終わるまで借りる。拡張を登録していなければ空で、拡張が足す処理は走らない。
     extensions.renderExtensions = extensionSnapshot->graphics;
     profiler::Profiler::EndScope(pipelineExtensionsProfile);
+    // パイプライン構築: 登録済みの拡張を含めて、このビューのパスを並べる。
     renderer::BuildViewPipeline(pipeline, passCtx, viewTargets, shared, pipelineOptions, extensions);
     material_demand_detail::CompleteBindings(passCtx);
 
@@ -344,6 +353,7 @@ void RenderSystem(Scene& scene,
         const renderer::GpuViewRecording gpuRecording{renderer, gpuView, viewTargets.renderPlan};
         graphExecuted = pipeline.Execute(passCtx, capture, &gpuRecording);
     }
+    // 後始末: パスの取り込み・描画状態の確定・診断ビューの公開を行う。
     postTimeline.emplace(profiler::frame_timeline::Event::POST_CLEANUP);
     cpuTrace.SetPhase(cpu_trace::Phase::POST_CLEANUP);
 

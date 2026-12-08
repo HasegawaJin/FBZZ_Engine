@@ -8,5 +8,8 @@
 namespace fbzz::scene {
 class Scene;
 struct RenderPassContext;
+/// @brief メッシュ残像の過去姿勢を更新し、サンプルごとの描画入力を output へ追加する。
+/// @param[in,out] context ビューの実行文脈。Scene と資源の更新を伴う。
+/// @param[out] output 描画入力の追加先。
 FBZZ_ENGINE_API void CollectMeshTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
 }

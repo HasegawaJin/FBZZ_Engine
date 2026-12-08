@@ -179,6 +179,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     if (requests.empty()) {
         return;
     }
+    // 前提の確認: bindless が使えない環境では GPU 再生へ進めず、ランタイムごとに GPU 資源の失敗として記録する。
     if (!context.info.GetCapabilities().bindless) {
         for (const auto& request : requests)
             if (request.runtime) {
@@ -188,6 +189,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     }
     const int generation = asset::AssetManager::GetAssetGeneration();
     SkinOwner(context.resources).Refresh(generation);
+    // 待機中の変化の検出: 要求時点のランタイムの姿勢を控えておく。
+    // GPU 資源の操作中に Scene が編集されても、結果を書き戻す前に同じ状態かを resolve で照合する。
     struct RuntimeWitness {
         EntityID entity;
         uint64_t lifetime;
@@ -230,6 +233,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         return &live;
     };
 
+    // 要求の絞り込み: 有効なランタイムを集め、LOD の互換性を判定する。
+    // 同じランタイムの要求が複数あれば、1 つでも非互換なら非互換とする。
     struct PoseInput {
         BoneBakeRuntime* runtime;
         bool previous;
@@ -250,6 +255,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             entry->second &= compatible;
         }
     }
+    // 姿勢の分類: ランタイムの GPU パレットを初期化し、現在と前フレームの姿勢をスキンのペア (元クリップと目標クリップ) ごとにまとめる。
+    // 非互換の LOD は CPU パレットへ回す。
     for (const auto& [runtime, compatible] : eligible) {
         runtime->gpuPalette = {};
         runtime->gpuPreviousPalette = {};
@@ -279,6 +286,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             add(true, previous.source, previous.target, previous.frame, previous.targetFrame, previous.blendWeight);
         }
     }
+    // 再生ジョブの作成: ペアごとにベイク済みアセットを用意し、同じ姿勢の行を重複排除して再生する行の列を作る。
+    // アセットを作れなければ、そのペアのランタイムは GPU 資源の失敗として CPU へ回す。
     struct ReplayJob {
         std::shared_ptr<BoneBakeSkinPairAsset> asset;
         std::vector<PoseInput>* group = nullptr;
@@ -320,6 +329,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             job.result = renderer::ReplayBakedBones(context, *job.asset->gpu, job.rows);
         }
     });
+    // 結果の書き戻し: 再生に失敗したペアは GPU 再生の失敗として記録する。
+    // 成功したペアは、resolve で状態を照合してから各ランタイムへパレットとオフセットを公開する。
     for (const auto& job : replayJobs) {
         auto& group = *job.group;
         const auto& asset = job.asset;
@@ -349,6 +360,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             }
         }
     }
+    // GPU 再生の可否の確定: パレットがそろったランタイムを gpuReady にする。
+    // そろわず CPU 側で待たせているものは、元の要求へ CPU パレットへの切り替えを知らせる。
     for (const auto& [identity, compatible] : eligible) {
         auto* runtime = resolve(identity);
         if (!runtime) {

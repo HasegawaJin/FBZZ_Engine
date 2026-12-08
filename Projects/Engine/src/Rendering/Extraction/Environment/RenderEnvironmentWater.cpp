@@ -110,6 +110,8 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
         const Transform& transform = WaterSurfaceTransform(water, waterObject->transform,
             WaterSurfaceReadView::SIMULATION);
 
+        // 水面の選別: 描画対象のレイヤーで、カメラが水面下にいる水面だけを候補にする。
+        // 複数あるときは、カメラが最も深く潜っている水面を代表にする。
         WaterSurfaceHeightSample sample;
         if (!TrySampleWaterSurfaceHeightWorld(water, transform, context.camera.m_position, time, sample,
                 WaterSurfaceReadView::SIMULATION)
@@ -149,6 +151,8 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
             return def;
         };
 
+        // 水中の見た目の決定 (1/2): 深さに応じた色と霧を材質から求める。
+        // 光学設定が有効な矩形水面は、水域の中心・大きさ・向きも必要になる。
         const float deepDepth = std::max(getF("deepDepth", 5.0f), 0.001f);
         const float t = std::clamp(depth / deepDepth, 0.0f, 1.0f);
         const auto shallowColor = getF3("shallowColor", { 0.20f, 0.60f, 0.70f });
@@ -162,6 +166,8 @@ renderer::RenderUnderwaterInput EvaluateUnderwaterInfo(const RenderPassContext& 
         if (optics.enabled && boundedRectangle && !GetWaterYaw(transform, cosYaw, sinYaw)) {
             continue;
         }
+        // 水中の見た目の決定 (2/2): 光学設定が有効なら、吸収・散乱・距離・波などを材質から読む。
+        // 無効なら深さに応じた単純な色と霧の密度を使う。
         best.enabled = true;
         best.depth = depth;
         best.opticalEnabled = optics.enabled;
@@ -225,6 +231,7 @@ renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context)
         const WaterComponent& water = *waterPtr;
         const Transform& transform = WaterSurfaceTransform(water, waterObject->transform,
             WaterSurfaceReadView::SIMULATION);
+        // コースティクスの対象選別: 描画対象のレイヤーの水面のうち、矩形マスクで表せるものだけを候補にする。
         // 旧Causticsは矩形マスクだけを持ち、Splineの輪郭外へ光を漏らすため対象にしない。
         if (IsSplineSurface(WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION))
             || UsesWaterSurfaceGeometry(water, WaterSurfaceReadView::SIMULATION)) {
@@ -267,6 +274,7 @@ renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context)
 
         const asset::WaterOpticalSettings optics = (material ? asset::ResolveWaterOpticalSettings(*material) : asset::WaterOpticalSettings{});
 
+        // コースティクスの有効判定: 材質で有効かつ強度が正の水面だけを残す。
         const float enableCaustics  = getF("enableCaustics", 0.0f);
         if (enableCaustics < 0.5f) {
             continue;
@@ -277,6 +285,7 @@ renderer::RenderCausticsInput FindCausticsSource(RenderPassContext& context)
             continue;
         }
 
+        // 波の集計: 既定のコースティクス波の振幅と周波数を、水面の波から振幅で重み付けして求める。
         float totalAmp = 0.0f;
         float weightedWaveFreq = 0.0f;
         for (size_t i = 0; i < (std::min)(static_cast<size_t>(water.waveCount), water.waves.size()); ++i) {

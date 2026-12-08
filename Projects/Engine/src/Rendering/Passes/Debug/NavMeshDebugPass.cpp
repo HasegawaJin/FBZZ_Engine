@@ -334,6 +334,8 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     ctx.debugDraw->BeginFrame(ctx.commands, ctx.resources, viewProjection);
 
     if (ctx.debugView.showNavMesh) {
+        // NavMesh の描画: 面ごとに、ベイク前なら仮表示、ベイク後はボクセルまたはポリゴンを描く。
+        // 範囲指定の面は境界の箱も描き、Off-Mesh リンクは弧と矢印で描く。
         const NavMeshDrawMode mode        = ctx.debugView.navMeshDrawMode;
         const math::Vector3   cameraPos   = ctx.camera.m_position;
         const float           drawDist    = ctx.debugView.navMeshDrawDistance;
@@ -374,6 +376,7 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
             }
         }
 
+        // エージェント: スタック中の印と、残りの経路を線で描く。
         for (EntityID eid : ctx.scene.GetEntities<NavMeshAgentComponent>()) {
             auto* agent = ctx.scene.GetComponent<NavMeshAgentComponent>(eid);
             auto* go    = ctx.scene.GetGameObject(eid);
@@ -394,6 +397,7 @@ void NavMeshDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
             }
         }
 
+        // 巡回経路: 2 点以上の巡回を、ループなら末尾から先頭までつないで描く。
         const math::Vector4 patrolColor = { kPathColor.x, kPathColor.y, kPathColor.z, 0.5f };
         for (EntityID eid : ctx.scene.GetEntities<NavMeshPatrolComponent>()) {
             auto* patrol = ctx.scene.GetComponent<NavMeshPatrolComponent>(eid);

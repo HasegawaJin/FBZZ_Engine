@@ -82,6 +82,15 @@ struct RenderSystemOptions {
     const DebugViewSettings* debugView = nullptr;
 };
 
+/// @brief 1 つのビュー分の描画を実行する。Scene から描画入力を抽出し、パイプラインを組んで IRenderer へ送る。
+/// @param[in,out] scene 描画入力の抽出元。材質・粒子・スキニングなどの描画用状態もここで更新する。
+/// @param[in,out] renderer 描画コマンドの送信先。
+/// @param[in,out] resources GPU 資源の管理器。
+/// @param[in] camera 描画するビューの姿勢と射影。設定による上書きはこの関数の中で解決する。
+/// @param[in] outputRT 最終出力先のレンダーターゲット。既定値 (無効なハンドル) はレンダーターゲットを指定しない呼び出しを表す。
+/// @param[in] settings このビューの描画設定。null なら呼び出し側の既定を使う。
+/// @param[in] cullingMask 描画を許すレイヤーのビット集合。
+/// @param[in] options UI・物理表示・診断・キャッシュなどビューごとの任意入力。
 FBZZ_ENGINE_API void RenderSystem(Scene& scene,
                   renderer::IRenderer& renderer,
                   renderer::ResourceManager& resources,

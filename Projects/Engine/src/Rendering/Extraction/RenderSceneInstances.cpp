@@ -36,6 +36,7 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
     }
     int64_t setSnapshotNs = 0, meshAndBoundsNs = 0, materialNs = 0;
     int64_t definitionNs = 0, snapshotNs = 0, ownerNs = 0;
+    // インスタンス材質のキャッシュ: 資源の世代が変わったら捨てる。
     static renderer::ResourceEpoch instanceResourceEpoch;
     static std::unordered_map<std::string,MaterialComponent> instanceMaterials;
     if (!instanceResourceEpoch.IsCurrent(context.resources)) {
@@ -47,6 +48,7 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
         renderer::RenderInstanceInput input;
         GameObject* owner = nullptr;
     };
+    // 入力元の収集 (1/3): 有効な InstancedMeshComponent から、定義・スナップショット・変換・レイヤー・植生の予算を集める。
     std::vector<InstanceSourceView> sources;
     for (EntityID entity : context.scene.GetEntities<InstancedMeshComponent>()) {
         detail::RenderPhaseTimer<> setSnapshotTimer(setSnapshotNs, collectInstancePhases);
@@ -81,6 +83,7 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
             static_cast<uint32_t>(std::max(0, budget.shadowDetailPerCell))};
         sources.push_back({definition, std::move(input), owner});
     }
+    // 入力元の収集 (2/3): 編集プレビュー (配置数 384 以下) を、Scene と別の識別子で加える。
     if (context.uiOptions) for (const auto& preview : context.uiOptions->instancePreviews) {
         const auto* definition = asset::ResolveMeshInstanceDefinition(preview.definition);
         if (!definition || !preview.data || preview.data->placements.size() > 384) {
@@ -95,6 +98,8 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
         input.castShadows = false;
         sources.push_back({definition, std::move(input)});
     }
+    // 入力元ごとの組み立て (3/3): LOD の高さを写し、パーツのメッシュ・材質を解決する。
+    // 不透明でない・解決できない・スキン付きのパーツがあれば、その入力は描かない。
     for (auto& sourceView : sources) {
         detail::RenderPhaseTimer<> setSnapshotTimer(setSnapshotNs, collectInstancePhases);
         const auto& definition = *sourceView.definition;
@@ -146,6 +151,7 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
             const float partBoundsRadius = mesh->boundsRadius;
             const auto centerOffset = partBoundsCenter - boundsCenter;
             const float centerDistance = centerOffset.Length();
+            // パーツの境界: 包囲球を合成して、インスタンス全体の境界を求める。
             // 包囲球を箱へ変換せずに合成し、過大な境界で LOD の簡略化が遅れるのを防ぐ。
             if (boundsRadius < 0 || partBoundsRadius >= centerDistance + boundsRadius) {
                 boundsCenter = partBoundsCenter;

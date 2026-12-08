@@ -275,6 +275,7 @@ Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& o
     const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene)
 {
     Observation result;
+    // 出力が要る理由の収集 (1/3): シーン全体の要求に、影・繊維など、この Renderer 固有の要求を足す。
     result.reasons = scene.globalReasons;
     if(scene.shadowRequested && skin.castShadows) {
         result.reasons|=Bit(Reason::SHADOW);
@@ -282,6 +283,8 @@ Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& o
     if(const auto* fiber=object.GetComponent<FiberComponent>();fiber && fiber->m_enabled) {
         result.reasons|=Bit(Reason::FIBER_OR_PROCEDURAL);
     }
+    // 出力が要る理由の収集 (2/3): モーフの入力と、祖先 Animator のボーンベイクの状態を調べる。
+    // 入力元を選べないコンテナだけがある場合は、証明が済んでいない状態として扱う。
     result.inputFlags=ObserveMorphContainersAndSelection(skin);
     if(result.HasInput(InputFlag::SELECTED_MORPH_PATH)) {
         result.reasons|=Bit(Reason::MORPH_OR_BAKE);
@@ -310,6 +313,8 @@ Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& o
     constexpr uint32_t nonColorReasons=Bit(Reason::SHADOW)|Bit(Reason::RAY)|Bit(Reason::OBJECT_MASK)|Bit(Reason::PROBE_GI)
         |Bit(Reason::FIBER_OR_PROCEDURAL)|Bit(Reason::MORPH_OR_BAKE)|Bit(Reason::UNSCOPED_OR_REENTRY);
     result.conservativeNonColorRequired=(result.reasons&nonColorReasons)!=0;
+    // 出力が要る理由の収集 (3/3): 色パスで見えるかを、レイヤー・材質スロット・カリング (視錐台と距離) から判定する。
+    // 境界を確かめられなければ、見える可能性があるものとして出力を残す。
     const uint32_t layer=static_cast<uint32_t>(object.layer);
     bool color=skin.lodVisible && layer<32 && (context.cullingMask&(uint32_t{1}<<layer))!=0;
     const auto* materials=object.GetComponent<MaterialComponent>();

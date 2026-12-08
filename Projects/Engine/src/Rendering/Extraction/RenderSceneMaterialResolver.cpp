@@ -113,6 +113,7 @@ void RenderMaterialResolver::RefreshCapabilitiesEpoch()
 const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent& component, size_t slotIndex,
     renderer::ResourceManager& resources, bool skinned)
 {
+    // 材質の取得と適格判定: 材質アセットを読み、シェーダーが無い・RenderPath が Auto でない・メッシュ種別が合わない材質は対象外にする。
     const auto& slot = component.SlotAt(slotIndex);
     const auto slotSnapshot = slot.ReadAuthoring();
     const auto handle = slot.GetMaterialAsset();
@@ -126,6 +127,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
         || (!skinned && values.meshType == asset::MeshType::Skinned)) {
         return nullptr;
     }
+    // 準備済みの再利用: 同じ原本・資源・シェーダー版で準備済みならそのまま返す。
     auto [found, inserted] = m_prepared.try_emplace(snapshot);
     auto& cached = found->second;
     const auto resourceOwner = resources.GetInstanceId();
@@ -140,6 +142,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
     }
 
     // 原本と資源世代を識別する有界のキャッシュ。GPU の束縛と上書きは引き続き抽出ごとに解決する。
+    // スレッド内の共有キャッシュ: 同じ原本の既定値を別の抽出でも使い回し、環境変数で無効にもできる。
     static const bool shareDefaults = [] {
         const char* mode = std::getenv("FBZZ_MATERIAL_DEFAULTS_CACHE");
         return !mode || std::string_view{mode} != "0";
@@ -149,6 +152,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
     const auto index = std::hash<asset::MaterialAsset::AuthoringSnapshotPtr>{}(snapshot) % defaultsCache.size();
     auto defaults = shareDefaults && current(defaultsCache[index]) ? defaultsCache[index] : nullptr;
     if (!defaults) {
+        // 既定値の構築: シェーダーを読み込み、定数バッファの既定値に材質アセットの値を重ねて、バイト列とコピー計画を作る。
         auto candidate = std::make_shared<MaterialDefaults>();
         auto& prepared = candidate->prepared;
         prepared.source = snapshot;
@@ -180,6 +184,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
         candidate->hasTextureRequests = std::any_of(values.textures.begin(), values.textures.end(),
             [](const auto& entry) { return !entry.second.empty(); });
 
+        // 公開前の再検証: ロード中に資源や材質が変わっていれば、作った既定値を公開しない。
         // シェーダーロード中の再入編集で古くなったレイアウトは公開しない。
         if (resourceOwner != resources.GetInstanceId() || !epoch.IsCurrent(resources)
             || shaderVersion != resources.Shaders().Version() || asset::ReadMaterialAuthoring(handle) != snapshot
@@ -192,6 +197,7 @@ const PreparedMaterialParams* RenderMaterialResolver::Prepare(MaterialComponent&
         }
     }
 
+    // キャッシュの更新: 既定値を保持し、旧い束縛と同期の結果を捨てる。
     cached.defaults = std::move(defaults);
     cached.packedVariants.clear();
     cached.synchronized.clear();

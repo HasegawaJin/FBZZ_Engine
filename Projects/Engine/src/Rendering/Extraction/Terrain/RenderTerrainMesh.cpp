@@ -48,6 +48,7 @@ const TerrainChunk& PrepareTerrainChunk(
     size_t lodCount,
     TerrainChunkScratch& scratch)
 {
+    // チャンクの取得: 頂点も位相も変わっていなければ、前回作った結果をそのまま返す。
     const TerrainChunkKey key{static_cast<uint32_t>(chunkX), static_cast<uint32_t>(chunkZ)};
     auto& chunk = gpu.chunks.try_emplace(key).first->second;
     if (!chunk.verticesDirty && !chunk.topologyDirty) {
@@ -55,6 +56,7 @@ const TerrainChunk& PrepareTerrainChunk(
     }
     scratch.uploads.push_back({&chunk, scratch.vertices.size(), scratch.indices.size()});
 
+    // 範囲とパッチの情報: チャンクの格子範囲を求め、遮蔽用の形状を使えるか (頂点数が 16 ビットに収まるか) を決める。
     const int firstColumn = chunkX * terrain.chunkSize, firstRow = chunkZ * terrain.chunkSize;
     const int lastColumn = std::min(firstColumn + terrain.chunkSize, terrain.columns - 1);
     const int lastRow = std::min(firstRow + terrain.chunkSize, terrain.rows - 1);
@@ -64,6 +66,8 @@ const TerrainChunk& PrepareTerrainChunk(
         static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows), terrain.cellSize, 0};
     auto occlusion = vertexCount <= UINT16_MAX ? std::make_shared<renderer::TerrainOcclusionGeometry>() : nullptr;
     const int overlap = renderer::TERRAIN_LOD_STEPS[lodCount - 1];
+    // 頂点の生成: 隣接チャンクと縫合した高さから、高さの差分で法線と接線を求め、位置・UV とともに追加する。
+    // 高さの範囲から AABB も決める。
     if (chunk.verticesDirty) {
         // 法線、接線、遮蔽用の列には、パッチ外周の余白を含めて同じ縫合済みサンプルを使う。
         FillChunkHeights(terrain, neighbors, firstColumn, firstRow, lastColumn, lastRow, occlusion ? overlap : 1, scratch);
@@ -102,6 +106,7 @@ const TerrainChunk& PrepareTerrainChunk(
     } else if (occlusion) {
         occlusion->heights = chunk.occlusion->heights;
     }
+    // 位相の生成: LOD ごとにインデックスを作り、遮蔽用にも 16 ビットの写しを残す。
     if (chunk.topologyDirty) {
         for (size_t lodIndex = 0; lodIndex < lodCount; ++lodIndex) {
             const size_t firstIndex = scratch.indices.size();
@@ -119,6 +124,8 @@ const TerrainChunk& PrepareTerrainChunk(
         // 公開済みのビューが旧スナップショットを読み得るため、その高さ配列とトポロジー配列は変更しない。
         occlusion->indices = chunk.occlusion->indices;
     }
+    // 遮蔽用の列: 欠けのない格子のチャンクだけ、16 セルごとの高さ下限を求めて、遮蔽判定に使う列を作る。
+    // 頂点が変わっていなければ前回の列を引き継ぐ。
     if (occlusion && chunk.indexCountLOD[0] == uint32_t((lastColumn - firstColumn) * (lastRow - firstRow) * 6)) {
         if (!chunk.verticesDirty && !chunk.occlusion->columns.empty()) {
             occlusion->columns = chunk.occlusion->columns;

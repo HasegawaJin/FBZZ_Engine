@@ -62,6 +62,8 @@ void BakeRipplePixels(WaterRippleState& state, const WaterComponent& water, cons
     const math::Vector2& localExtent)
 {
     FBZZ_PROFILE_SCOPE("WaterRipple::Bake");
+    // 有効な波紋の抽出: 振幅のある波紋だけを集め、波が届く距離の範囲 (内側と外側の半径) を求める。
+    // 範囲を安全に求められない波紋は、距離で除外せず全画素で評価する。
     const float inverseHeightScale = 1.0f / kWaterRippleHeightScale;
     struct RippleBounds {
         const WaterRipple* ripple = nullptr;
@@ -85,6 +87,7 @@ void BakeRipplePixels(WaterRippleState& state, const WaterComponent& water, cons
             && std::isfinite(outerSquared) && std::isfinite(ripple.radius) && std::isfinite(ripple.width);
         activeRipples.push_back({&ripple, innerSquared, outerSquared, bounded});
     }
+    // 画素からワールド XZ への変換: 波紋の放出側と同じテクセル中心の式を使う。
     const auto worldAt = [&](uint32_t x, uint32_t y) {
         const math::Vector2 uv = {
             (static_cast<float>(x) + 0.5f) / static_cast<float>(state.width),
@@ -95,6 +98,7 @@ void BakeRipplePixels(WaterRippleState& state, const WaterComponent& water, cons
             0.0f, (uv.y - 0.5f) * localExtent.y, 1.0f};
         return math::Vector2{point.x, point.z};
     };
+    // 領域のベイク: 画素ごとに波紋の寄与 (法線のずれと頂点の変位) を足し合わせ、RGB へ符号化する。
     const auto bakeRegion = [&](uint32_t firstX, uint32_t firstY, uint32_t endX, uint32_t endY,
         std::span<const RippleBounds> candidates) {
         for (uint32_t y = firstY; y < endY; ++y) {
@@ -131,10 +135,13 @@ void BakeRipplePixels(WaterRippleState& state, const WaterComponent& water, cons
             }
         }
     };
+    // ベイクの方式: タイルを使わない場合は全領域を一度に評価する。
     if (!USE_TILED_RIPPLE_BAKE) {
         state.bakedPixels.assign(static_cast<size_t>(state.width) * static_cast<size_t>(state.height) * 4u, 128u);
         bakeRegion(0u, 0u, state.width, state.height, activeRipples);
     } else {
+        // タイル分割によるベイク: 16 画素のタイルごとに、届く可能性のある波紋だけへ絞って評価する。
+        // 距離を確定できない場合は絞り込まず、画素単位の計算と同じ結果になるようにする。
         const auto overlapsTile = [](const RippleBounds& bounds,
             const math::Vector2& tileMinimum, const math::Vector2& tileMaximum) {
             if (!bounds.bounded || !std::isfinite(tileMinimum.x) || !std::isfinite(tileMinimum.y)
@@ -160,6 +167,7 @@ void BakeRipplePixels(WaterRippleState& state, const WaterComponent& water, cons
         for (size_t alpha = 3; alpha < state.bakedPixels.size(); alpha += 4u) {
             state.bakedPixels[alpha] = 255u;
         }
+        // タイルの範囲の見積もり: 座標変換の丸め誤差を余白として足し、取りこぼしを防ぐ。
         constexpr uint32_t RIPPLE_TILE_SIZE = 16u;
         const auto roundingMargin = [&](size_t axis) {
             const double magnitude = std::abs(static_cast<double>(surfaceToWorld.m[axis][0])) * std::abs(localExtent.x) * 0.5

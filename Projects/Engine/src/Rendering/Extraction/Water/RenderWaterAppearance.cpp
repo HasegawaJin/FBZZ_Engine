@@ -185,6 +185,7 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     constants.worldMatrix = surfaceToWorld;
     constants.wvpMatrix = viewProjection * surfaceToWorld;
 
+    // 水の色と表面: 浅い所と深い所の色・深さ・不透明度・フレネルを材質から読む。
     const auto shallowColor = ReadWaterMaterialVector3(material, "shallowColor", { 0.20f, 0.60f, 0.70f });
     const auto deepColor    = ReadWaterMaterialVector3(material, "deepColor",    { 0.00f, 0.10f, 0.30f });
     constants.shallowColorDepth = { shallowColor.x, shallowColor.y, shallowColor.z,
@@ -197,12 +198,14 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
         ReadWaterMaterialFloat(material, "fresnelBias",   0.02f),
         ReadWaterMaterialFloat(material, "fresnelPower",  5.0f)
     };
+    // 光学設定: 吸収・散乱・位相係数を定数へ書く。
     const auto optics = (material ? asset::ResolveWaterOpticalSettings(*material) : asset::WaterOpticalSettings{});
     constants.absorptionCoefficients = {optics.absorption.x, optics.absorption.y, optics.absorption.z, 0.0f};
     constants.scatteringCoefficients = {optics.scattering.x, optics.scattering.y, optics.scattering.z, 0.0f};
     constants.opticalParams = {optics.enabled ? 1.0f : 0.0f, optics.phaseG, 0.0f, 0.0f};
     // 水面の «実寸» はローカル extent ではなくワールド実寸。拡大された水面でも、縁のフェードと
     // 波のエイリアシング判定が、画面に出ているとおりの大きさで効くようにする。
+    // 寸法とグリッド: ワールド実寸・さざ波・描画グリッドの設定を書く。
     const auto localExtent = WaterSurfaceLocalExtent(water, WaterSurfaceReadView::SIMULATION);
     const float worldExtentX = localExtent.x * std::abs(transform.worldScale.x);
     const float worldExtentZ = localExtent.y * std::abs(transform.worldScale.z);
@@ -216,6 +219,7 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     constants.gridParams = { water.cameraFocusedGrid ? 1.0f : 0.0f,
         (std::clamp)(water.nearCellSize, 0.25f, 10.0f),
         static_cast<float>(water.resolutionX), static_cast<float>(water.resolutionZ) };
+    // 泡: 泡と波頭の泡の設定と色を材質から読む。
     constants.foamParams = {
         ReadWaterMaterialFloat(material, "foamThreshold",     0.3f),
         ReadWaterMaterialFloat(material, "foamFade",          0.5f),
@@ -234,6 +238,7 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
         math::Clamp01(foamColor.z), (std::clamp)(ReadWaterMaterialFloat(material, "foamRoughness", 0.7f), 0.05f, 1.0f) };
     // 外周フェードの幅はメートルで持ち、軸ごとに extent で割って UV へ直す。UV 比で
     // 持つと大きい水面ほど帯が広くなり、縁から何 m で消えるかが大きさに依存してしまう。
+    // 屈折・流れ・ディテール・透過光: 外周フェードを UV へ直し、さざ波と透過光の設定を書く。
     const float edgeFadeMeters = (std::max)(ReadWaterMaterialFloat(material, "edgeFade", 1.5f), 0.0f);
     constants.refractionFlowParams = {
         ReadWaterMaterialFloat(material, "refractionStrength", 0.03f),
@@ -253,6 +258,7 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
     // 波の山ほど透過光を強くするため、CPU 側と同じ「振幅の合計」を波高の基準として渡す。
     // 群の包絡と方向広がりのぶんも含める。含めないと、山に当たった波だけ waveState.x が 1 で
     // 飽和し、透過光と白波が «そこだけ最大» に張り付く。
+    // 反射: 波の振幅の合計から波高の基準を求め、空の反射と一緒に書く。
     const float amplitudeMultiplier = (1.0f + math::Clamp01(water.waveGrouping))
                      * WaterComponent::WaveSpreadAmplitudeSum(water.waveSpread);
     float waveHeightSum = 0.0f;
@@ -266,6 +272,7 @@ renderer::WaterCB BuildWaterConstants(const WaterComponent& water, const asset::
         transform.worldPosition.y,
         (std::max)(waveHeightSum * amplitudeMultiplier, 0.01f)
     };
+    // 流れの向きとさざ波の形: 材質から読む。
     const auto flowDirection = ReadWaterMaterialVector2(material, "flowDirection", { 1.0f, 0.0f });
     const float flowDirectionLength = std::sqrt(flowDirection.x * flowDirection.x + flowDirection.y * flowDirection.y);
     // zw はさざ波の «形»。異方比は風向と直交する «うね» の伸び、ワープ幅はうねりの斜面が

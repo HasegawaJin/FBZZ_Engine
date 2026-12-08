@@ -88,6 +88,8 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
         return;
     }
 
+    // 頂点の準備: ゾーンの材質を頂点ごとにブレンドするかを決め、スプラインの頂点を描画用の頂点へ変換する関数を用意する。
+    // ブレンドするときは、三角形ごとに頂点を複製して材質の添字を持たせる。
     const auto* zoneSnapshot = water.simulationZoneSnapshot.get();
     const bool blendMaterials = zoneSnapshot && zoneSnapshot->materials.size() == splineData.vertices.size();
     mesh.surfaceClustersAttempted = buildSurfaceClusters;
@@ -138,6 +140,8 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
         }
     }
 
+    // 通常メッシュの作成: 頂点バッファとインデックスバッファを作り、1 つのチャンクとして登録する。
+    // クラスターを作らない場合はここで終わる。
     renderer::RenderWaterPatch chunk;
     chunk.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),
         vertices.size() * sizeof(renderer::WaterVertex), static_cast<uint32_t>(sizeof(renderer::WaterVertex)));
@@ -150,6 +154,8 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
         return;
     }
 
+    // クラスターの準備: 共有頂点の列を用意し、保護する頂点を決める。
+    // 材質境界・水平線・深さの上限をまたぐ三角形の頂点は、簡略化で動かさない。
     std::vector<renderer::WaterVertex> sharedVertices;
     std::vector<uint32_t> sharedIndices;
     if (blendMaterials) {
@@ -183,6 +189,7 @@ void BuildSplineWaterMesh(const WaterComponent& water, WaterMesh& mesh,
                 protectedVertices[index] = 1u;
             }
     }
+    // クラスターの生成: 保護頂点を保ったままクラスターを作り、失敗したら通常メッシュだけを使う。
     auto surfaceClusters = std::make_shared<std::vector<renderer::WaterSurfaceCluster>>();
     std::vector<uint32_t> clusterIndices;
     if (!renderer::BuildWaterSurfaceClusters(

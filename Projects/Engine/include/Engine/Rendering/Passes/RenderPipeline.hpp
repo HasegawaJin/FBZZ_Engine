@@ -20,15 +20,22 @@ class RenderPipeline final {
         HostPass(RenderPassContext& context, Args&&... args)
             : m_context(context), m_pass(std::forward<Args>(args)...) {}
 
+        /// @brief Scene パスの名前をそのまま返す。
         std::string_view Name() const override { return m_pass.Name(); }
+        /// @brief Scene パスのカリング可否をそのまま返す。
         bool AllowCulling() const override { return m_pass.AllowCulling(); }
+        /// @brief Graphics 側の文脈は使わず、結び付けた Scene 文脈で有効判定する。
         bool IsEnabled(const renderer::RenderPassContext&) const override { return m_pass.IsEnabled(m_context); }
 
+        /// @brief Graphics 側の文脈を捨て、結び付けた Scene 文脈で Setup を呼ぶ。
+        /// @param[in,out] builder 読み書きの申告先。
         void Setup(renderer::PassBuilder& builder, const renderer::RenderPassContext&) const override
         {
             m_pass.Setup(builder, m_context);
         }
 
+        /// @brief Graphics 側の文脈を捨て、結び付けた Scene 文脈で Execute を呼ぶ。
+        /// @param[in,out] resources 申告済みの資源の窓口。
         void Execute(renderer::PassResources& resources, renderer::RenderPassContext&) override
         {
             m_pass.Execute(resources, m_context);
@@ -60,6 +67,10 @@ public:
     }
 
     /// @brief 動的な名前と資源宣言を使う拡張パスを登録する。
+    /// @param[in] name グラフ上のパス名。
+    /// @param[in] accesses 読み書きする資源の宣言。
+    /// @param[in] execute 描画を記録する呼び出し可能オブジェクト。
+    /// @param[in] allowCulling false なら出力に届かなくてもカリングしない。
     template<typename Fn>
     void AddRawPass(std::string_view name, std::vector<renderer::RenderResourceAccess> accesses,
                     Fn&& execute, bool allowCulling = true)
@@ -67,6 +78,12 @@ public:
         m_pipeline.AddRawPass(name, std::move(accesses), std::forward<Fn>(execute), allowCulling);
     }
 
+    /// @brief 読む資源名と書く資源名の一覧で申告する形の AddRawPass。
+    /// @param[in] name グラフ上のパス名。
+    /// @param[in] reads 読む資源名。
+    /// @param[in] writes 書く資源名。
+    /// @param[in] execute 描画を記録する呼び出し可能オブジェクト。
+    /// @param[in] allowCulling false なら出力に届かなくてもカリングしない。
     template<typename Fn>
     void AddRawPass(std::string_view name, std::initializer_list<std::string_view> reads,
                     std::initializer_list<std::string_view> writes, Fn&& execute, bool allowCulling = true)

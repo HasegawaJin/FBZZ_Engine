@@ -77,6 +77,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
     auto& demandRequired = step.demandRequired;
     auto& content = *step.content;
 
+    // ボーン行列の確保: packed なら共有行列配列へ追記し、そうでなければ Entity ごとのパレットバッファを取得する。
+    // 不正なパレットなら公開を無効にして、この Renderer の要求を作らない。
     renderer::ResourceHandle<renderer::StructuredBufferTag> bonePalette;
     uint32_t boneOffset = 0;
     const EntityID paletteEntity = anim ? animatorEntity : go.GetID();
@@ -106,6 +108,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
         }
     }
 
+    // 公開記録の準備: 所有者・世代・フレームなど、結果を書き戻すときの照合用情報を記録する。
+    // 旧 ticket の出力へは書かないよう、準備済みスキニングの状態を捨てる。
     bool allSkinned = smr->SubmeshCount() != 0;
     PendingPublication publication;
     publication.owner = go.GetID();
@@ -137,6 +141,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
                 std::bit_cast<uint32_t>(bake.blendWeight)};
         }
     }
+    // サブメッシュごとの要求: この Renderer が描く submesh だけを対象に、入力頂点バッファと出力バッファを用意する。
+    // 出力が用意できないサブメッシュがあれば、全体のスキニング済みフラグを下ろす。
     uint64_t skinnedVertexCount = 0;
     uint32_t skinningDispatchCount = 0;
     // この Renderer が実際に描く submesh だけをスキニングする。ノードごとに子 GameObject
@@ -156,6 +162,7 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
             allSkinned = false;
             continue;
         }
+        // 入力頂点: ソースの頂点バッファを確認し、形式や要素数が合わなければこのサブメッシュを飛ばす。
         const auto source = smr->ResolveSlotVertexBuffer(slot, meshPtr->vertexBuffer);
         uint64_t capturedSourceVersion = 0;
         const auto srcVertices = skinning_cache_detail::EnsureSourceVertexBuffer(resources, *meshPtr, source, matrices->size(), trace,
@@ -239,11 +246,14 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
         ++skinningDispatchCount;
     }
 
+    // 要求の確定: 計測を更新し、すべてのサブメッシュを変形できたかを記録して公開の準備を進める。
     if(trace && skinningDispatchCount!=0) {
         ++trace->renderersWithOutputRequests;
     }
     // GPU 書き込みと現在の所有者の一致を確認してから、所有済みの作業結果を公開する。
     smr->gpuSkinnedThisFrame = !ownedBatchRequested && allSkinned;
+    // 全サブメッシュを変形できたときだけ、今回の内容シグネチャを保持する。
+    // 次フレームの再利用判定で、この内容と入力を照合する。
     if(allSkinned){
         if(!trace) {
             smr->gpuSkinningContent.assign(content.begin(),content.end());

@@ -31,6 +31,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
 
     auto& scene = context.scene;
     auto& resources = context.resources;
+    // メッシュ寸法の正規化: 有効な水面の広がりを範囲内へ丸め、以降の準備が同じ値を読めるようにする。
     for (auto [water, transform] : scene.View<WaterComponent, Transform>()) {
         if (!water.enabled || IsSplineSurface(WaterSurfaceEffectiveShape(water, WaterSurfaceReadView::SIMULATION))
             || !IsWaterSurfaceSupported(water, transform, WaterSurfaceReadView::SIMULATION)) {
@@ -43,6 +44,8 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
         FBZZ_PROFILE_SCOPE("WaterPrepare::Surfaces");
         PrepareWaterSceneSurfaces(scene);
     }
+    // 準備: 水面と深度場を更新し、描画キャッシュから消えた水体を解放する。
+    // 地形との交差に使う入力は、有効なときだけ後続へ渡す。
     auto& cache = WaterRenderCache::Acquire(scene, resources);
     cache.ReleaseUnavailableBodies(scene, resources);
     {
@@ -54,6 +57,8 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
     if (!validTerrainInputs) {
         terrainInputs = {};
     }
+    // 選択中の水面が属するゾーンの所有者を集める。
+    // ゾーンの水面は所有者側の入力で描かれるため、所有者も選択表示にする。
     std::unordered_set<uint64_t> selectedZoneOwners;
     for (const auto& selected : context.settings.selectedObjects) {
         const EntityID selectedId{selected.index, selected.generation};
@@ -65,6 +70,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
             }
         }
     }
+    // 水体ごとの処理: 描画できない水面 (無効・ゾーン所属・非対応・除外設定の不正・形状なし) を先に除く。
     std::vector<HorizonMaterialLink> horizonMaterialLinks;
     detail::RenderCandidateLease candidateLease;
     auto& candidates = candidateLease.Entities();
@@ -99,12 +105,14 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
         }
         NormalizeWaterMeshSettings(water, splineSurface);
 
+        // キャッシュの無効化: 形状・テクスチャの更新要求を描画キャッシュへ伝える。非アクティブな水面はここで止める。
         const WaterCacheKey cacheKey{scene.GetRenderSceneGeneration(), entity.index, entity.generation};
         WaterRenderCache::Invalidate(cacheKey, water.meshDirty, water.texDirty || water.foamDirty);
         if (!ownerObject->activeInHierarchy()) {
             continue;
         }
 
+        // 資源の準備: 材質を読み、メッシュ・地形テクスチャ・波紋をキャッシュ上で用意する。
         const auto margin = ComputeWaveMargin(water, horizonSurface);
         const auto materialSnapshot = LoadWaterMaterial(water.materialPath);
         const auto* material = materialSnapshot ? &materialSnapshot->Data() : nullptr;
@@ -127,6 +135,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
             FBZZ_PROFILE_SCOPE("WaterPrepare::StripIndices");
             PrepareWaterStripBuffers(water, mesh, resources);
         }
+        // 描画入力の組み立て: 形状・定数・水中の媒質・効果・テクスチャを RenderWaterInput へ詰めて output へ追加する。
         renderer::RenderWaterInput input;
         input.layer = static_cast<uint32_t>(scene.GetGameObject(entity)->layer);
         const uint64_t entityKey = (static_cast<uint64_t>(entity.generation) << 32u) | entity.index;

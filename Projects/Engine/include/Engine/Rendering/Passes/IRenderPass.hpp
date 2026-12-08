@@ -23,9 +23,13 @@ class IRenderPass {
 public:
     virtual ~IRenderPass() = default;
 
+    /// @brief グラフ上の名前を返す。プロファイラーと構成テキストにも出る。
+    /// @return パス名。
     virtual std::string_view Name() const = 0;
 
     /// 読み書きするリソースを申告する。RenderGraph の依存解析はここだけを見る。
+    /// @param[in,out] builder 読み書きの申告先。
+    /// @param[in] ctx このビューの実行文脈。
     virtual void Setup(renderer::PassBuilder& builder, const RenderPassContext& ctx) const = 0;
 
     /// false を返すとこのフレームはグラフに載らない。
@@ -36,6 +40,9 @@ public:
     /// false のとき、出力から到達できなくてもカリングされない (外部副作用が目的のパス)。
     virtual bool AllowCulling() const { return true; }
 
+    /// @brief Setup で申告した名前からだけ資源を引いて描画を記録する。
+    /// @param[in,out] resources 申告済みの資源の窓口。
+    /// @param[in,out] ctx このビューの実行文脈。
     virtual void Execute(renderer::PassResources& resources, RenderPassContext& ctx) = 0;
 };
 
