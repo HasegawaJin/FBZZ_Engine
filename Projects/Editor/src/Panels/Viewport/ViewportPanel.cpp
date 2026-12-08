@@ -226,7 +226,7 @@ void RegisterViewportViewOperators(OperatorRegistry& registry)
 
 /// @brief Map Editing Mode 中に Scene ビューポート上端へ重ねる半透明ツールバー。
 /// @note ツール切替のたびに MapEditorPanel まで視線とマウスを往復しないよう、編集対象の上で
-/// @note 持ち替えられるようにする (Unreal Landscape / Unity Terrain 同様)。状態確認もここで完結させる。
+/// @note 持ち替えられるようにする。状態確認もここで完結させる。
 bool DrawMapToolOverlay(EditorContext& ctx, const ImVec2& viewportMin)
 {
     if (!ctx.mapEditingMode) {
@@ -575,7 +575,7 @@ ImVec2 FitSizeToAspect(ImVec2 size, float aspect)
     return size;
 }
 
-/// @brief Edit one target without disabling the other target's overlays.
+/// @brief 一方の対象を編集しても、もう一方の対象のオーバーレイは無効にしない。
 void DrawSpatialDebugControls(EditorContext& ctx)
 {
     auto& state = ctx.spatialDebugVisualization;
@@ -908,7 +908,7 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
 
     // Gizmo / Snap クイックトグル
     // Gizmo Mode/Space・Snap の切替は従来ホットキーかメニュー依存だった。シーンビュー上に
-    // 置くことで視線移動ゼロでモード切替できる (Unity/Godot のツールバー相当)。
+    // 置くことで視線移動ゼロでモード切替できる。
     ImGui::SameLine(0.0f, 10.0f);
     if (ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 14.0f) {
         ImGui::NewLine();
@@ -946,7 +946,7 @@ bool DrawViewModeToolbar(EditorContext& ctx, const ImVec2& viewportMin, bool tem
         ImGui::SameLine();
     }
     {
-        // Pivot / Center トグル (Unity 互換, Z キー)。
+        // Pivot / Center トグル。
         const bool pivot = ctx.gizmoPivot == EditorContext::GizmoPivot::Pivot;
         ImGui::PushStyleColor(ImGuiCol_Button, overlaySurface);
         if (ImGui::SmallButton(pivot ? "Pivot" : "Center"))
@@ -1524,7 +1524,7 @@ void ViewportPanel::OnRenderContent(EditorContext& ctx)
         }
     }
 
-    // Show play/pause state with a viewport border.
+    // Play / Pause の状態をビューポートの枠線で示す。
     if (isGameView && ctx.playMode && ctx.playMode->IsPlaying()) {
         ImGui::GetWindowDrawList()->AddRect(viewportMin, viewportMax, IM_COL32(80, 200, 80, 220), 0.0f, 0, 3.0f);
     } else if (isGameView && ctx.playMode && ctx.playMode->IsPaused()) {

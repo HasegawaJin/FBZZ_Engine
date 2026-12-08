@@ -1,5 +1,5 @@
 /// @file    InspectorBoneBake.hpp
-/// @brief   Baked animation settings and fallback diagnostics in the Animator inspector.
+/// @brief   Animator Inspector の Baked アニメーション設定とフォールバック診断。
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #pragma once

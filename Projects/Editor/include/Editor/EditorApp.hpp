@@ -98,13 +98,14 @@ public:
     /// @return 初期化済みなら false。
     bool Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& imguiRenderer,
               renderer::ResourceManager& resources, core::Window& window, bool enableViewports = true);
+    /// @brief Editor が持つパネル・サービス・GPU リソースを解放する。
     void Shutdown();
 
     /// @brief `--batch` 起動の設定。シナリオを回し終えたら Application を終了させる。
     struct BatchOptions {
-        std::filesystem::path   scenarioPath;
-        std::filesystem::path   reportPath;
-        playtest::PlaytestOptions playtest;
+        std::filesystem::path   scenarioPath; ///< Playtest シナリオ (*.playtest.json) のパス。空ならバッチ起動ではない。
+        std::filesystem::path   reportPath; ///< 結果レポートの出力先パス。
+        playtest::PlaytestOptions playtest; ///< Playtest の実行オプション。
         [[nodiscard]] bool IsEnabled() const { return !scenarioPath.empty(); }
     };
     /// @pre ProjectSession::Open の後、Application::Run の前に呼ぶ。
@@ -117,13 +118,22 @@ public:
     /// @brief IModule — app::Run() から呼ばれるライフサイクル
     [[nodiscard]] bool OnInit()               override;
     void               OnInputPolled()        override;
+    /// @param[in] dt 前フレームからの経過時間 [秒]。
     void               OnUpdate(float dt)     override;
+    /// @param[in] dt 前フレームからの経過時間 [秒]。
     void               OnLateUpdate(float dt) override;
+    /// @brief 1 フレーム分のシーン描画 (Scene / Game ビュー) を行う。
     void               OnRender()             override;
+    /// @brief IModule の終了処理。Shutdown と同じ後始末を行う。
     void               OnShutdown()           override;
 
+    /// @brief フレーム先頭で Undo の記録先と Viewport の RT サイズを確定し、ImGui フレームを始める。
     void BeginFrame();
+    /// @brief 登録済みの全パネルとメニュー・通知を ImGui へ描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void RenderPanels(EditorContext& ctx);
+    /// @brief ImGui の描画データを確定して書き出す。
+    /// @param[in] imguiRenderer 描画データの出力先。
     void EndFrame(renderer::IImGuiRenderer& imguiRenderer);
 
     EditorContext& GetContext() { return m_ctx; }
@@ -137,14 +147,17 @@ private:
     /// @name IModule ループが所有するステート
 
     struct FocusAnim {
-        bool          active   = false;
-        math::Vector3 startPos = {};
-        math::Vector3 endPos   = {};
-        math::Vector3 target   = {};
-        float         t        = 0.0f;
+        bool          active   = false; ///< true の間、カメラを target へ向けて補間している。
+        math::Vector3 startPos = {}; ///< 補間開始時のカメラ位置 (ワールド空間)。
+        math::Vector3 endPos   = {}; ///< 補間終了時のカメラ位置 (ワールド空間)。
+        math::Vector3 target   = {}; ///< 注視するワールド座標。
+        float         t        = 0.0f; ///< 補間の経過時間 [秒]。
     };
 
+    /// @brief メインループ前に 1 回描画して、shader / PSO などを先行生成する。
     void WarmupRenderResources();
+    /// @brief カメラの射影切り替え・テレポート・選択へのフォーカス補間を進める。
+    /// @param[in] dt 前フレームからの経過時間 [秒]。
     void UpdateFocusAnim(float dt);
     void RenderSceneView(const renderer::Camera& gameCamera, fbzz::LayerMask gameCullingMask,
                          scene::RenderFrameGeometryCache* frameGeometry);
@@ -152,27 +165,40 @@ private:
                         const std::string& cameraId,
                         scene::RenderFrameGeometryCache* frameGeometry);
 
-    std::unique_ptr<scene::Scene>  m_scene;
-    scene::ProjectRuntime          m_runtime;
-    renderer::DebugCamera          m_debugCamera;
-    scene::UISystemContext         m_sceneUICtx;
-    FocusAnim                      m_focusAnim;
-    float                          m_simulationDt = 0.0f;
+    std::unique_ptr<scene::Scene>  m_scene; ///< Editor 側が保持するシーン。
+    scene::ProjectRuntime          m_runtime; ///< プロジェクトのランタイム状態。
+    renderer::DebugCamera          m_debugCamera; ///< Scene ビューで使う編集用カメラ。
+    scene::UISystemContext         m_sceneUICtx; ///< Scene ビューの UI システム文脈。
+    FocusAnim                      m_focusAnim; ///< 選択へのフォーカス補間の状態。
+    float                          m_simulationDt = 0.0f; ///< 今フレームのシミュレーション刻み [秒]。コマ送りでは 1/60。
 
+    /// @brief メインメニューバーを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void BuildMenuBar(EditorContext& ctx);
+    /// @brief Play / Pause / Step のツールバーを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void BuildPlayToolbar(EditorContext& ctx);
     /// @brief Help > About。メニューの中で Begin すると閉じた瞬間に消えるので、毎フレーム別に描く。
     void DrawAboutDialog();
-    bool m_aboutRequested = false;
+    bool m_aboutRequested = false; ///< true なら次の描画で About ダイアログを開く。
     /// @brief ビルド失敗時に、ツールバー下へ消えない通知バーを描画する (Show / Dismiss)。
     void DrawBuildNotificationBar(EditorContext& ctx);
     /// @brief GUID 重複を抱えているとき、同じ場所へ通知バーを描画する。
     /// @note 重複はスキャン中の Console エラーでしか報告されず、起動ログに流れて誰も気づかないまま参照が吸われ続けていたため画面にも出す。
     void DrawGuidConflictBar(EditorContext& ctx);
+    /// @brief Map 編集モードの切替要求を処理する。Play 中は強制的にモードを抜ける。
+    /// @param[in] dockId レイアウトを組み直すドッキング領域の ID。
     void ProcessMapEditingModeTransition(uint32_t dockId);
+    /// @brief Map 編集モードへ入り、専用レイアウトに切り替える。
+    /// @param[in] dockId レイアウトを組み直すドッキング領域の ID。
     void EnterMapEditingMode(uint32_t dockId);
+    /// @brief Map 編集モードを抜けて通常のレイアウトへ戻す。
+    /// @param[in] dockId レイアウトを組み直すドッキング領域の ID。
     void ExitMapEditingMode(uint32_t dockId);
+    /// @brief Map 編集モード用のドッキングレイアウトを組む。
+    /// @param[in] dockId レイアウトを組み直すドッキング領域の ID。
     void BuildMapEditingLayout(uint32_t dockId);
+    /// @brief 既定のショートカットを HotkeyManager へ登録する。
     void RegisterDefaultHotkeys();
 
 
@@ -182,6 +208,7 @@ private:
     /// @brief 投影として描かれる。実行可能条件 (poll) を 1 箇所に持つことで、
     /// @brief 「メニューではグレーアウトなのにホットキーからは通る」を構造的に防ぐ。
     void RegisterBuiltinOperators();
+    /// @brief Workspace (レイアウト・モード切替) 系の operator を登録する。
     void RegisterWorkspaceOperators();
     /// @brief 設定ロードと直接APIのライブ反映を共有する。
     void ApplyEditorSettingsToContext(bool loadPanels);
@@ -200,6 +227,7 @@ private:
     /// @brief 通常 Workspace でのパネル開閉状態を EditorSettings へ採る / 戻す。
     /// @note Map Mode と Play Maximized は visible を一時潰すため、そのまま保存すると「パネルが 1 枚しか無い」状態が焼き付く。
     void CaptureNormalPanelVisibility();
+    /// @brief CaptureNormalPanelVisibility で採った通常 Workspace のパネル開閉状態へ戻す。
     void RestorePanelVisibility();
     /// @brief panel.focus を「既に手元にあるパネルポインタ」から呼ぶ小さな包み。panel が null なら何もしない。
     /// @note メニュー側は具体ポインタを持つが名前引きへ戻さず operator を通す (人と AI の経路を揃えるため)。
@@ -217,12 +245,15 @@ private:
     [[nodiscard]] OpContext MakeOpContext();
     [[nodiscard]] bool      CanInvokeOperator(std::string_view id, const OpArgs& args = {});
     OpResult                InvokeOperator(std::string_view id, const OpArgs& args = {});
+    /// @brief Viewport パネルのサイズが変わっていれば、描画先の RT を作り直す。
     void ResizeViewportRTsIfNeeded();
     /// @brief シェーダーのコンパイルを進め、有効ならシーンファイルの更新も監視する。
     void CheckHotReload();
 
     /// @brief コマンドパレット (Ctrl+K): アクション/アセット/GameObject を横断検索して実行する。
     void RefreshPaletteAssetIndex();
+    /// @brief コマンドパレットを描き、選んだ項目を実行する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void DrawCommandPalette(EditorContext& ctx);
 
     /// @brief ディスク上で書き換わったアセットを、実行中のキャッシュへ読み直す。
@@ -231,11 +262,15 @@ private:
 
     /// @brief ショートカット一覧オーバーレイ (F1) と選択ヒストリ (Alt+←/→)。
     void DrawShortcutsOverlay(EditorContext& ctx);
+    /// @brief 現在の選択を選択ヒストリへ追加する。
     void RecordSelectionHistory();
+    /// @brief 選択ヒストリを前後へたどり、選択を移す。
+    /// @param[in] dir 負なら過去へ、正なら未来へ進む向き。
     void NavigateSelectionHistory(int dir);
 
     /// @brief AI Command Bus の所有権と寿命は EditorApp に集約し、Panel には制御コールバックだけを公開する。
     bool StartAiCommandBus();
+    /// @brief AI Command Bus を停止して関連リソースを解放する。
     void StopAiCommandBus();
     /// @brief AI 要求 1 行を処理する。
     std::string HandleAiRequest(const std::string& request);
@@ -292,7 +327,7 @@ private:
     /// @brief ディスク変更を検知したアセットの、最後に通知が来た時刻。
     /// @note 1 回の保存で通知は複数回届き途中状態を掴むこともあるため、静かになるまで待って 1 回だけ読み直す。
     std::unordered_map<std::string, std::chrono::steady_clock::time_point>
-                 m_pendingAssetReloadAt;
+                 m_pendingAssetReloadAt; ///< アセットパスごとの、最後にディスク変更通知が来た時刻。
 
 
     std::unique_ptr<ProjectSettingsAutoSave> m_projectSettingsAutoSave; ///< ProjectSettings.toml の変化検出と自動保存。
@@ -321,25 +356,25 @@ private:
     renderer::IImGuiRenderer*                m_imguiRenderer = nullptr; ///< 起動元が所有する ImGui 描画インターフェース。
     renderer::ResourceManager*               m_resources     = nullptr; ///< 起動元が所有する描画・アセット用リソース管理器。
     std::shared_ptr<renderer::SurfacePatchSelectionCacheOwner> m_surfacePatchPlans; ///< Pure bounded Scene/Game Water plans; RenderSystem pins the owner across recording callbacks.
-    ViewportPanel*                           m_sceneViewportPanel     = nullptr;
-    ViewportPanel*                           m_gameViewportPanel      = nullptr;
-    ViewportPanel*                           m_uiViewportPanel        = nullptr;
-    ProjectSettingsPanel*                    m_projectSettingsPanel   = nullptr;
-    BuildSettingsPanel*                      m_buildSettingsPanel     = nullptr;
+    ViewportPanel*                           m_sceneViewportPanel     = nullptr; ///< Scene ビューのパネル。実体は m_panels が所有する。
+    ViewportPanel*                           m_gameViewportPanel      = nullptr; ///< Game ビューのパネル。実体は m_panels が所有する。
+    ViewportPanel*                           m_uiViewportPanel        = nullptr; ///< UI ビューのパネル。実体は m_panels が所有する。
+    ProjectSettingsPanel*                    m_projectSettingsPanel   = nullptr; ///< Project Settings パネル。実体は m_panels が所有する。
+    BuildSettingsPanel*                      m_buildSettingsPanel     = nullptr; ///< Build Settings パネル。実体は m_panels が所有する。
     AssetBrowserPanel*                       m_assetBrowserPanel      = nullptr; ///< 1 枚目の Asset Browser (ファイル監視とインポートを担当する枚)。
     std::vector<AssetBrowserPanel*>          m_assetBrowserPanels; ///< 開いている Asset Browser 全部。ルートの差し替えのように全枚に配る操作で使う。
     ConsolePanel*                            m_consolePanel           = nullptr; ///< StatusBar から Asset Browser と同じ操作感で開閉するため、専用ポインタで保持する。
-    PerformanceProfilerPanel*                m_analysisPanel          = nullptr;
-    RenderPassViewerPanel*                   m_renderPassViewerPanel  = nullptr;
-    MapEditorPanel*                          m_mapEditorPanel         = nullptr;
-    IblBakePanel*                            m_iblBakePanel           = nullptr;
-    VolumeFlipbookBakePanel*                 m_volumeFlipbookBakePanel = nullptr;
-    FluidEditorPanel*                        m_fluidEditorPanel       = nullptr;
-    AssetMaintenancePanel*                   m_assetMaintenancePanel  = nullptr;
+    PerformanceProfilerPanel*                m_analysisPanel          = nullptr; ///< Performance Profiler パネル。実体は m_panels が所有する。
+    RenderPassViewerPanel*                   m_renderPassViewerPanel  = nullptr; ///< Render Pass Viewer パネル。実体は m_panels が所有する。
+    MapEditorPanel*                          m_mapEditorPanel         = nullptr; ///< Map Editor パネル。実体は m_panels が所有する。
+    IblBakePanel*                            m_iblBakePanel           = nullptr; ///< IBL Bake パネル。実体は m_panels が所有する。
+    VolumeFlipbookBakePanel*                 m_volumeFlipbookBakePanel = nullptr; ///< Volume Flipbook Bake パネル。実体は m_panels が所有する。
+    FluidEditorPanel*                        m_fluidEditorPanel       = nullptr; ///< Fluid Editor パネル。実体は m_panels が所有する。
+    AssetMaintenancePanel*                   m_assetMaintenancePanel  = nullptr; ///< Asset Maintenance パネル。実体は m_panels が所有する。
     size_t m_dismissedGuidConflicts = 0; ///< 通知バーを閉じたときの件数。これより増えたらもう一度出す。
-    bool   m_guidConflictBarDismissed = false;
-    NavigationPanel*                         m_navigationPanel        = nullptr;
-    AiSettingsPanel*                         m_aiSettingsPanel        = nullptr;
+    bool   m_guidConflictBarDismissed = false; ///< GUID 重複の通知バーを閉じていれば true。
+    NavigationPanel*                         m_navigationPanel        = nullptr; ///< Navigation パネル。実体は m_panels が所有する。
+    AiSettingsPanel*                         m_aiSettingsPanel        = nullptr; ///< AI Settings パネル。実体は m_panels が所有する。
     bool m_viewportsEnabled = true; ///< Scene View と Game View の生成・描画を有効にするか。
     renderer::ResourceHandle<renderer::RenderTargetTag> m_sceneViewportRT; ///< Scene View の描画先をリソース管理器で解決するためのハンドル。
     renderer::ResourceHandle<renderer::RenderTargetTag> m_gameViewportRT; ///< Game View の描画先をリソース管理器で解決するためのハンドル。

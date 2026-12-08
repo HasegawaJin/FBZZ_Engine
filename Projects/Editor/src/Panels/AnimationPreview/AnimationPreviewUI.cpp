@@ -1463,7 +1463,7 @@ void HandleViewportCamera(AnimationPreviewContext& pv, bool hovered, bool active
         pv.state.distance = std::clamp(pv.state.distance, 0.05f, 5000.0f);
     }
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-        // ダブルクリックで再フレーミング (Unity の F 相当)
+        // ダブルクリックで再フレーミング
         pv.state.needsFraming = true;
 }
 

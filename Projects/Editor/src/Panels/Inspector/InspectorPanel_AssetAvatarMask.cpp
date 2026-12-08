@@ -84,7 +84,7 @@ namespace fbzz::editor {
 
 void InspectorPanel::DrawAvatarMaskAssetInspector(EditorContext& ctx, const std::string& absPath, AssetInspectorState& inspectorState)
 {
-    // Avatar Mask (.mask)
+    // Avatar Mask (.mask) の設定欄
     // 上半身だけ / 下半身だけの制御はこのアセットが入口。ボーンパスを手書きさせず、
     // Humanoid プリセットで一括生成し、必要なら個別に weight と blendDepth を詰める。
     ImGui::TextDisabled("Type: Avatar Mask");

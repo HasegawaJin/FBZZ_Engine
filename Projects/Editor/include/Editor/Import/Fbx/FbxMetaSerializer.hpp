@@ -36,7 +36,7 @@ public:
     [[nodiscard]] static CacheInfo LoadCacheInfo(const std::string& fbxAbsPath);
 
     /// @note 原本の «中身» のハッシュ。ファイルを丸ごと読むので、呼ぶ前に size / mtime で絞ること。読めなければ空。
-    /// @note 以前はパス・サイズ・更新時刻から作っていたため、git pull・clone・ファイル移動のように中身が変わっていなくても値が変わり、全 FBX の焼き直しが走っていた。
+    /// @note パス・サイズ・更新時刻ではなく中身から作るので、git pull・clone・ファイル移動のように中身が変わらない操作では値が変わらず、全 FBX の焼き直しが走らない。
     [[nodiscard]] static std::string SourceContentHash(const std::string& fbxAbsPath);
 
     /// @note 中身を読まずに取れる目印。取得できなければ false。

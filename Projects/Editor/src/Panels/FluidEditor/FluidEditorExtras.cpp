@@ -104,9 +104,9 @@ std::string FluidExtrasTrim(const std::string& text)
 /// @name 焼いた Atlas の読み直し
 
 struct FluidExtrasImage {
-    std::vector<std::uint8_t> rgba;
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
+    std::vector<std::uint8_t> rgba; ///< RGBA8 のピクセル列。行優先で width * height * 4 バイト。
+    std::uint32_t width = 0; ///< 画像の幅 [px]。
+    std::uint32_t height = 0; ///< 画像の高さ [px]。
 
     [[nodiscard]] bool Valid() const { return width > 0 && height > 0 && !rgba.empty(); }
 };
@@ -179,16 +179,16 @@ bool FluidExtrasLoadFirst(const std::vector<std::filesystem::path>& candidates, 
 /// @name サムネイル (プリセットを数コマだけ解く)
 
 struct FluidThumbResult {
-    int index = 0;
-    asset::FluidFrameImage image;
-    fluid::FluidShading shading = fluid::FluidShading::Smoke;
+    int index = 0; ///< ギャラリー entries 内の対応する添字。
+    asset::FluidFrameImage image; ///< ワーカーが生成したサムネイル画像。
+    fluid::FluidShading shading = fluid::FluidShading::Smoke; ///< サムネイルを描いたシェーディング種別。
 };
 
 struct FluidThumbChannel {
     std::atomic<bool> cancel{ false };
     std::atomic<bool> done{ false };
-    std::mutex mutex;
-    std::vector<FluidThumbResult> ready;
+    std::mutex mutex; ///< ready を守るミューテックス。
+    std::vector<FluidThumbResult> ready; ///< 完成してメインスレッドが未回収のサムネイル。
 
     [[nodiscard]] bool Cancelled() const { return cancel.load(std::memory_order_relaxed); }
 
@@ -208,8 +208,8 @@ struct FluidThumbChannel {
 };
 
 struct FluidThumbRequest {
-    int index = 0;
-    fluid::FluidRecipe recipe;
+    int index = 0; ///< 結果の書き込み先になる entries の添字。
+    fluid::FluidRecipe recipe; ///< サムネイル用に縮小したレシピ。
 };
 
 fluid::FluidRecipe FluidExtrasThumbnailRecipe(const fluid::FluidRecipe& source)
@@ -296,34 +296,34 @@ void FluidExtrasComposite(const float* rgba, int x, int y, fluid::FluidShading s
 enum class FluidGallerySection : std::uint8_t { Gas = 0, Liquid, User };
 
 struct FluidGalleryEntry {
-    std::string label;
-    std::string description;
+    std::string label; ///< 一覧に出す名前。
+    std::string description; ///< 一覧に出す説明文。
     /// @note ユーザーテンプレートの元ファイル (組み込みは空)。
-    std::string sourcePath;
-    fluid::FluidRecipe recipe;
-    FluidGallerySection section = FluidGallerySection::Gas;
-    bool valid = true;
+    std::string sourcePath; ///< ユーザーテンプレートの元ファイルパス。組み込みなら空。
+    fluid::FluidRecipe recipe; ///< このエントリが表すレシピ。
+    FluidGallerySection section = FluidGallerySection::Gas; ///< 所属する一覧の節。
+    bool valid = true; ///< レシピを読み込めたなら true。
 
-    fluid::FluidShading shading = fluid::FluidShading::Smoke;
-    asset::FluidFrameImage image;
-    bool hasImage = false;
-    bool uploaded = false;
-    renderer::ResourceHandle<renderer::TextureTag> texture;
-    void* textureId = nullptr;
+    fluid::FluidShading shading = fluid::FluidShading::Smoke; ///< サムネイルのシェーディング種別。
+    asset::FluidFrameImage image; ///< 生成済みのサムネイル画像 (CPU 側)。
+    bool hasImage = false; ///< image が有効なら true。
+    bool uploaded = false; ///< texture へアップロード済みなら true。
+    renderer::ResourceHandle<renderer::TextureTag> texture; ///< サムネイルの GPU テクスチャ。
+    void* textureId = nullptr; ///< ImGui に渡すテクスチャ ID。未アップロードなら null。
 };
 
 /// @brief テンプレート一覧の状態。サムネイルのテクスチャを持つので、この状態自身が GPU 資源の持ち主になる。
 /// @note entries の要素は移動されるため、要素ではなく状態を登録する。デバイスのリセットでは全サムネイルを返し、
 /// @note FluidExtrasTickThumbnails が絵 (hasImage) から載せ直す。
 struct FluidGalleryState : private renderer::IGpuResourceOwner {
-    bool openRequest = false;
-    std::vector<FluidGalleryEntry> entries;
-    int selected = -1;
-    std::string name;
-    std::string directory;
-    std::string error;
-    std::thread worker;
-    std::shared_ptr<FluidThumbChannel> channel;
+    bool openRequest = false; ///< 次フレームでモーダルを開くなら true。
+    std::vector<FluidGalleryEntry> entries; ///< 一覧のエントリ。
+    int selected = -1; ///< 選択中のエントリ添字。未選択は -1。
+    std::string name; ///< 作成するアセット名の入力欄。
+    std::string directory; ///< 保存先ディレクトリの入力欄。
+    std::string error; ///< 直近の作成エラー。なければ空。
+    std::thread worker; ///< サムネイル生成のワーカースレッド。
+    std::shared_ptr<FluidThumbChannel> channel; ///< ワーカーからメインスレッドへ結果を渡す口。
     renderer::ResourceOwnerBinding binding; ///< 登録先の Manager との結び付き。
 
     FluidGalleryState() = default;
@@ -781,66 +781,66 @@ void FluidExtrasDrawEntries(FluidGalleryState& gallery, bool& outCreateNow)
 struct FluidBakedLoadChannel;
 
 struct FluidBakedState {
-    bool has = false;
-    std::string fluidPath;
-    std::string sourceFluidPath;
-    std::string colorPath;
-    std::string motionPath;
-    std::string materialPath;
+    bool has = false; ///< 焼き結果を表示中なら true。
+    std::string fluidPath; ///< 表示中の .fluid アセットのパス。
+    std::string sourceFluidPath; ///< 焼き結果の元になった .fluid のパス。
+    std::string colorPath; ///< 色フリップブックのパス。
+    std::string motionPath; ///< モーションフリップブックのパス。
+    std::string materialPath; ///< 焼き結果に紐づくマテリアルのパス。
     /// @note 3D (Volume Flipbook Baker) の出力を見ているか。
-    bool volume = false;
-    bool pendingLoad = false;
-    std::shared_ptr<FluidBakedLoadChannel> loading;
-    bool loaded = false;
-    bool hasMotion = false;
-    std::string message;
-    bool messageIsError = false;
+    bool volume = false; ///< ボリューム (3D) のフリップブックなら true。
+    bool pendingLoad = false; ///< 読み込み開始待ちなら true。
+    std::shared_ptr<FluidBakedLoadChannel> loading; ///< 読み込み中のワーカーとの受け渡し口。
+    bool loaded = false; ///< 読み込みが完了していれば true。
+    bool hasMotion = false; ///< モーションフリップブックがあれば true。
+    std::string message; ///< 画面に出す状態メッセージ。
+    bool messageIsError = false; ///< message がエラーなら true。
 
-    fluid::FluidRecipe recipe;
-    fluid::FluidShading shading = fluid::FluidShading::Smoke;
+    fluid::FluidRecipe recipe; ///< 焼き結果のレシピ。
+    fluid::FluidShading shading = fluid::FluidShading::Smoke; ///< 焼き結果のシェーディング種別。
 
-    VolumeFlipbookComparePreview compare;
-    bool playing = true;
-    float time = 0.0f;
-    float fps = 24.0f;
-    float strengthScale = 1.0f;
-    asset::VolumePreviewBackground background = asset::VolumePreviewBackground::Dark;
-    bool seamPlayback = false;
-    float seamAreaJump = 0.0f;
-    float seamBrightnessJump = 0.0f;
-    float seamPixelDifference = 0.0f;
-    float typicalPixelDifference = 0.0f;
-    bool seamWarning = false;
-    float appearanceSeamDifference = 0.0f;
-    float appearanceTypicalDifference = 0.0f;
-    bool appearanceAvailable = false;
-    bool appearanceWarning = false;
-    int steadyStartFrame = -1;
-    std::vector<float> frameCoverage;
-    std::string vfxLoopReport;
-    bool vfxLoopWarning = false;
+    VolumeFlipbookComparePreview compare; ///< フリップブックの比較プレビュー。
+    bool playing = true; ///< 再生中なら true。
+    float time = 0.0f; ///< 再生時刻 [秒]。
+    float fps = 24.0f; ///< 再生フレームレート [fps]。
+    float strengthScale = 1.0f; ///< 表示強度の倍率。
+    asset::VolumePreviewBackground background = asset::VolumePreviewBackground::Dark; ///< プレビュー背景。
+    bool seamPlayback = false; ///< ループ継ぎ目の確認再生中なら true。
+    float seamAreaJump = 0.0f; ///< ループ端での面積の変化量。
+    float seamBrightnessJump = 0.0f; ///< ループ端での明るさの変化量。
+    float seamPixelDifference = 0.0f; ///< ループ端のピクセル差。
+    float typicalPixelDifference = 0.0f; ///< 隣接フレーム間の代表的なピクセル差。継ぎ目判定の基準。
+    bool seamWarning = false; ///< 継ぎ目が目立つなら true。
+    float appearanceSeamDifference = 0.0f; ///< ループ端の見た目の差。
+    float appearanceTypicalDifference = 0.0f; ///< 隣接フレーム間の見た目の代表的な差。
+    bool appearanceAvailable = false; ///< 見た目の差を計算できたなら true。
+    bool appearanceWarning = false; ///< 見た目の継ぎ目が目立つなら true。
+    int steadyStartFrame = -1; ///< 定常状態が始まるフレーム。見つからなければ -1。
+    std::vector<float> frameCoverage; ///< フレームごとの被覆率。
+    std::string vfxLoopReport; ///< VFX ループ判定の報告文。
+    bool vfxLoopWarning = false; ///< VFX ループ判定が警告なら true。
 };
 
 struct FluidPlaybackCaptureEntry {
-    std::string fluidPath;
-    std::string colorPath;
-    std::string motionPath;
-    std::filesystem::file_time_type recipeStamp;
-    std::filesystem::file_time_type colorStamp;
-    std::filesystem::file_time_type motionStamp;
-    bool volume = false;
-    float requestedStrength = -1.0f;
-    VolumeFlipbookComparePreview compare;
-    asset::BakedVolumeFlipbook pendingFlipbook;
-    float frame = 0.0f;
-    float fps = 24.0f;
-    bool uploadPending = false;
+    std::string fluidPath; ///< 撮影対象の .fluid のパス。
+    std::string colorPath; ///< 色フリップブックのパス。
+    std::string motionPath; ///< モーションフリップブックのパス。
+    std::filesystem::file_time_type recipeStamp; ///< レシピファイルの更新時刻。変化で読み直す。
+    std::filesystem::file_time_type colorStamp; ///< 色フリップブックの更新時刻。
+    std::filesystem::file_time_type motionStamp; ///< モーションフリップブックの更新時刻。
+    bool volume = false; ///< ボリューム (3D) のフリップブックなら true。
+    float requestedStrength = -1.0f; ///< 要求された強度。負なら未指定。
+    VolumeFlipbookComparePreview compare; ///< フリップブックの比較プレビュー。
+    asset::BakedVolumeFlipbook pendingFlipbook; ///< GPU へ未アップロードのフリップブック。
+    float frame = 0.0f; ///< 撮影するフレーム位置。
+    float fps = 24.0f; ///< 再生フレームレート [fps]。
+    bool uploadPending = false; ///< pendingFlipbook をアップロード待ちなら true。
 };
 
 struct FluidPlaybackCaptureState {
     /// @note DX12 の描画中に旧 Atlas を解放して同じハンドルを再利用すると後続画像が空になる。
-    std::vector<std::unique_ptr<FluidPlaybackCaptureEntry>> entries;
-    FluidPlaybackCaptureEntry* current = nullptr;
+    std::vector<std::unique_ptr<FluidPlaybackCaptureEntry>> entries; ///< 撮影用エントリ。パスごとに 1 つ持つ。
+    FluidPlaybackCaptureEntry* current = nullptr; ///< 現在撮影に使っているエントリ。なければ null。
 };
 
 std::filesystem::file_time_type FluidExtrasCaptureStamp(const std::string& path)
@@ -883,23 +883,23 @@ void FluidExtrasShrinkPreview(FluidExtrasImage& image, const asset::FlipbookGrid
 
 struct FluidBakedLoadChannel {
     std::atomic<bool> done{ false };
-    FluidExtrasImage color;
-    FluidExtrasImage motion;
-    std::string colorPath;
-    std::string motionPath;
-    std::string error;
-    bool hasMotion = false;
-    float seamAreaJump = 0.0f;
-    float seamBrightnessJump = 0.0f;
-    float seamPixelDifference = 0.0f;
-    float typicalPixelDifference = 0.0f;
-    bool seamWarning = false;
-    float appearanceSeamDifference = 0.0f;
-    float appearanceTypicalDifference = 0.0f;
-    bool appearanceAvailable = false;
-    bool appearanceWarning = false;
-    int steadyStartFrame = -1;
-    std::vector<float> frameCoverage;
+    FluidExtrasImage color; ///< 色フリップブックの画像。
+    FluidExtrasImage motion; ///< モーションフリップブックの画像。
+    std::string colorPath; ///< 色フリップブックのパス。
+    std::string motionPath; ///< モーションフリップブックのパス。
+    std::string error; ///< 読み込み失敗時のメッセージ。
+    bool hasMotion = false; ///< motion が有効なら true。
+    float seamAreaJump = 0.0f; ///< ループ端での面積の変化量。
+    float seamBrightnessJump = 0.0f; ///< ループ端での明るさの変化量。
+    float seamPixelDifference = 0.0f; ///< ループ端のピクセル差。
+    float typicalPixelDifference = 0.0f; ///< 隣接フレーム間の代表的なピクセル差。
+    bool seamWarning = false; ///< 継ぎ目が目立つなら true。
+    float appearanceSeamDifference = 0.0f; ///< ループ端の見た目の差。
+    float appearanceTypicalDifference = 0.0f; ///< 隣接フレーム間の見た目の代表的な差。
+    bool appearanceAvailable = false; ///< 見た目の差を計算できたなら true。
+    bool appearanceWarning = false; ///< 見た目の継ぎ目が目立つなら true。
+    int steadyStartFrame = -1; ///< 定常状態が始まるフレーム。見つからなければ -1。
+    std::vector<float> frameCoverage; ///< フレームごとの被覆率。
 };
 
 /// @brief Atlas の各コマの見える面積・輝度と、最後から最初への画素差を測る。
@@ -1437,23 +1437,23 @@ void FluidExtrasDrawOutputRow(const char* label, const std::string& absPath)
 /// @name 名前を付けて保存
 
 struct FluidSaveAsState {
-    bool openRequest = false;
-    bool active = false;
-    std::string name;
-    std::string directory;
+    bool openRequest = false; ///< 次フレームでモーダルを開くなら true。
+    bool active = false; ///< モーダルが開いているなら true。
+    std::string name; ///< 保存するアセット名の入力欄。
+    std::string directory; ///< 保存先ディレクトリの入力欄。
     /// @note 元の .fluid (人に見せる形)。
-    std::string sourceLabel;
-    std::string error;
+    std::string sourceLabel; ///< 保存元を示す表示名。
+    std::string error; ///< 直近の保存エラー。なければ空。
 };
 
 /// @name 自動保存
 
 struct FluidAutoSaveState {
-    bool enabled = false;
-    bool hasRevision = false;
-    std::uint64_t revision = 0;
+    bool enabled = false; ///< 自動保存が有効なら true。
+    bool hasRevision = false; ///< revision が有効なら true。
+    std::uint64_t revision = 0; ///< 最後に確認した FluidDocument の Revision。
     /// @note 最後に Revision が動いてからの秒。
-    float idle = 0.0f;
+    float idle = 0.0f; ///< Revision が変わってからの経過秒。
 };
 
 /// @name 部品の控え
@@ -1462,9 +1462,9 @@ struct FluidAutoSaveState {
 /// @note 名指しすると型が増えるたび触る場所が増えるが、レシピに 1 つ抱えればコピー / ペーストは
 /// @note 既存 vector の値コピーで済み、型を知る場所は switch 3 本に収まる。
 struct FluidPartClipboardState {
-    FluidSelectionKind kind = FluidSelectionKind::None;
-    fluid::FluidRecipe holder;
-    std::string label;
+    FluidSelectionKind kind = FluidSelectionKind::None; ///< 控えている部品の種別。
+    fluid::FluidRecipe holder; ///< 控えた部品を 1 つ入れたレシピ。
+    std::string label; ///< 控えた部品の表示名。
 };
 
 /// @note list が指す vector 1 本だけを見る (3 種類に同じ処理を書かないため)。

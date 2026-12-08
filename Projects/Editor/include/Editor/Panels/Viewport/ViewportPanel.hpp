@@ -34,7 +34,7 @@ struct MaterialDragPreviewState {
     bool            applied      = false;                    ///< 現在どれかに仮適用中か
 };
 
-/// @note The candidate angle is previewed by the arrow and committed once on release.
+/// @note 候補の角度は矢印でプレビューし、マウスを離したときに 1 回だけ確定する。
 struct WaterHeadingDrag {
     scene::EntityID owner = scene::EntityID::INVALID; ///< 水の向きを編集中の WaterComponent を持つ EntityID。
     uint64_t generation = 0; ///< ドラッグを始めたシーンの世代番号。別のシーンへ適用しないため照合する。
@@ -52,7 +52,7 @@ public:
     };
 
     explicit ViewportPanel(Kind kind = Kind::Scene);
-    /// @note EditorApp owns both panels for the viewport lifetime.
+    /// @note 2 つのパネルは、ビューポートが存在する間 EditorApp が所有する。
     void SetWorldAuthoringPanel(const WorldAuthoringPanel& panel) { m_worldAuthoring = &panel; }
 
     /// @note 呼び出し元はこのビューポートの描画直後、別ビューがスナップショットを更新する前に呼ぶ。

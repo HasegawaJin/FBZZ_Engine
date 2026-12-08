@@ -50,7 +50,7 @@ struct FluidBakeRequest {
     /// @note Bake の成功には隣の .mat の作成 / 更新も含む。プレビューは FluidPreviewRequest を使う。
     /// @brief 空でなければ、焼き上がったあとその .mat を貼った 1 層の .vfx をこの実パスへ書く。
     std::string vfxPath;
-    std::string vfxRootName;
+    std::string vfxRootName; ///< 書き出す .vfx のルート層の名前。
     /// @brief 0 以外なら、この seed で焼く (.fluid は書き換えない — 気に入った seed は呼び手が固定する)。
     std::uint32_t seed = 0;
     /// @brief 仮 Bake は Library に隔離し、解像度とコマ数を落として .mat / .vfx を書かない。
@@ -60,7 +60,7 @@ struct FluidBakeRequest {
 };
 
 struct FluidPreviewRequest {
-    std::string fluidPath;
+    std::string fluidPath; ///< プレビューする .fluid の実パス。
     /// @brief 見たいコマ (0 = 焼き始めの 1 コマ目)。負なら time から求める。
     /// @note 秒で指定するとコマ境界に乗らず «焼いたどのコマでもない絵» になるため、コマ番号を第一級にする。
     int frame = 0;
@@ -80,42 +80,42 @@ struct FluidPreviewRequest {
 /// @brief Enqueue が失敗したときの理由。code は AI Command Bus のエラーコードにそのまま使う
 /// @brief (FLUID_NOT_FOUND / FLUID_READ_FAILED / FLUID_BUSY / NO_RENDERER)。
 struct FluidJobError {
-    std::string code;
-    std::string message;
+    std::string code; ///< AI Command Bus のエラーコード。
+    std::string message; ///< 利用者向けのエラーメッセージ。
 };
 
 struct FluidJobStatus {
-    std::uint32_t id = 0;
-    FluidJobKind kind = FluidJobKind::Bake;
-    FluidJobState state = FluidJobState::Queued;
+    std::uint32_t id = 0; ///< ジョブの ID。
+    FluidJobKind kind = FluidJobKind::Bake; ///< ジョブの種別。
+    FluidJobState state = FluidJobState::Queued; ///< ジョブの進行状態。
     /// @brief [0,1]。
     float progress = 0.0f;
-    std::string fluidPath;
+    std::string fluidPath; ///< 対象の .fluid の実パス。
     /// @brief 仮 Bake の読み戻し用 .fluid。確定版と違い Library 配下にある。
     std::string draftFluidPath;
-    bool draft = false;
+    bool draft = false; ///< 仮 Bake なら true。
     /// @brief 工程別の経過秒。3D のシミュレーションと描画は並行するため壁時計上の配分。
     float simulationSeconds = 0.0f;
-    float renderSeconds = 0.0f;
-    float outputSeconds = 0.0f;
-    float elapsedSeconds = 0.0f;
-    float slowestSimulationFrameSeconds = 0.0f;
-    int slowestSimulationFrame = -1;
-    float slowestRenderFrameSeconds = 0.0f;
-    int slowestRenderFrame = -1;
-    float colorEncodeSeconds = 0.0f;
-    float motionEncodeSeconds = 0.0f;
-    float sixWayEncodeSeconds = 0.0f;
+    float renderSeconds = 0.0f; ///< 描画に費やした時間 [秒]。
+    float outputSeconds = 0.0f; ///< 出力に費やした時間 [秒]。
+    float elapsedSeconds = 0.0f; ///< ジョブ全体の経過時間 [秒]。
+    float slowestSimulationFrameSeconds = 0.0f; ///< 最も遅かったシミュレーションフレームの時間 [秒]。
+    int slowestSimulationFrame = -1; ///< 最も遅かったシミュレーションフレームの添字。なければ -1。
+    float slowestRenderFrameSeconds = 0.0f; ///< 最も遅かった描画フレームの時間 [秒]。
+    int slowestRenderFrame = -1; ///< 最も遅かった描画フレームの添字。なければ -1。
+    float colorEncodeSeconds = 0.0f; ///< 色フリップブックのエンコード時間 [秒]。
+    float motionEncodeSeconds = 0.0f; ///< モーションフリップブックのエンコード時間 [秒]。
+    float sixWayEncodeSeconds = 0.0f; ///< 6 方向ライティングのエンコード時間 [秒]。
     /// @brief 見積もれない段階では -1。
     float remainingSeconds = -1.0f;
     /// @brief 0: simulation, 1: render, 2: output。
     int stage = 0;
-    std::string message;
+    std::string message; ///< 状態を説明するメッセージ。
     /// @brief 公開したファイルの実パス (テクスチャ・速度場 PNG・材質・VFX など)。
     std::vector<std::string> outputs;
     /// @brief 作った / 更新した .mat と .vfx の実パス (無ければ空)。
     std::string materialPath;
-    std::string vfxPath;
+    std::string vfxPath; ///< 書き出した .vfx の実パス。なければ空。
     /// @brief Preview の結果 (`<projectRoot>/Library/FluidPreview/` 以下。アセットとしては扱わない)。
     std::string previewPngPath;
     /// @brief 焼いた / 描いた絵の指紋 (BakeFingerprint)。前回と同じなら絵は 1 画素も変わっていない。
@@ -129,6 +129,7 @@ struct FluidJobStatus {
     /// @brief 実際に使った seed。
     std::uint32_t seed = 0;
 
+    /// @brief ジョブが終了状態 (Done / Failed / Cancelled) かを返す。
     [[nodiscard]] bool Finished() const
     {
         return state == FluidJobState::Done || state == FluidJobState::Failed || state == FluidJobState::Cancelled;
@@ -138,6 +139,7 @@ struct FluidJobStatus {
 class FluidBakeService {
 public:
     FluidBakeService();
+    /// @brief Impl が完全型になる .cpp で定義する (unique_ptr<Impl> を破棄するため)。
     ~FluidBakeService();
     FluidBakeService(const FluidBakeService&) = delete;
     FluidBakeService& operator=(const FluidBakeService&) = delete;
@@ -210,7 +212,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< 実装の詳細。公開ヘッダーへ内部型を出さないための PImpl。
 };
 
 } // namespace fbzz::editor

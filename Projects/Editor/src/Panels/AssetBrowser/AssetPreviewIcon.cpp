@@ -86,7 +86,7 @@ PreviewPaintResult PaintAssetPreviewIcon(AssetThumbnailService& service, EditorC
         }
     }
 
-    // Cold 3D thumbnail work is limited to one visible entry per ImGui frame across this panel.
+    // 初回の 3D サムネイル生成は、このパネル全体で ImGui の 1 フレームにつき表示中の 1 項目に限る。
     if (asset::IsMeshLikeKind(kind) || kind == asset::AssetKind::Material || kind == asset::AssetKind::Prefab ||
         kind == asset::AssetKind::Terrain || target.isInstanceSet) {
         auto needsWork = [&](const auto& cache) {

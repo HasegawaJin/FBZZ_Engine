@@ -185,7 +185,7 @@ void AssetBrowserPanel::OnRenderContent(EditorContext& ctx)
 
     DrawImportSettingsModal(ctx);
 
-    // Complete one bounded asynchronous CPU thumbnail job without waiting on the renderer thread.
+    // レンダラースレッドを待たずに、上限付きの非同期 CPU サムネイルジョブを 1 つ完了させる。
     {
         FBZZ_PROFILE_SCOPE("AssetBrowser::TextureQueue");
         m_thumbnails.Update(ctx);

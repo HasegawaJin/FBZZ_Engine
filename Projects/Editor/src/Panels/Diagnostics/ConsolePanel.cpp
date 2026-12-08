@@ -856,7 +856,7 @@ void ConsolePanel::OnRenderContent(EditorContext& ctx)
     }
 
     // Auto Scroll: 最下部に居るときだけ追従する。無条件だと過去ログを読もうと
-    // 上へスクロールしても毎フレーム引き戻される (Unity / VSCode の出力ペインと同じ挙動)。
+    // 上へスクロールしても毎フレーム引き戻される。
     if (m_autoScroll && logChanged && ImGui::GetScrollY() >= ImGui::GetScrollMaxY()) {
         ImGui::SetScrollHereY(1.0f);
     }

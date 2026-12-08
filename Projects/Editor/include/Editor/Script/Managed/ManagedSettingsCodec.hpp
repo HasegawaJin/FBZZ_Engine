@@ -18,24 +18,24 @@ namespace fbzz::editor {
 [[nodiscard]] bool ReadManagedSettingsJson(std::string_view json, OpData& output);
 /// @note Compares returned values/container shape and exact reference identities, ignoring target/sampling metadata; equality covers only the returned page.
 [[nodiscard]] bool ManagedSettingsPagesEqual(const OpData& first, const OpData& second);
-/// @brief Retains the actual start offset returned for each Inspector page.
+/// @brief Inspector の各ページについて、実際に返された開始オフセットを保持する。
 class ManagedSettingsPageCursor final {
 public:
     /// @return Current request offset; the first page starts at zero.
     [[nodiscard]] std::uint64_t Start() const;
-    /// @return True when the current page has a valid nextStart and the cursor advanced.
+    /// @return 現在のページが有効な nextStart を持ち、カーソルが進んだとき true。
     [[nodiscard]] bool CanAdvance(const OpData& page) const;
-    /// @return True when the page describes a valid nextStart and the cursor advanced.
+    /// @return ページが有効な nextStart を示し、カーソルが進んだとき true。
     [[nodiscard]] bool Advance(const OpData& page);
-    /// @return True when a previously visited page exists and the cursor moved back.
+    /// @return 訪問済みのページがあり、カーソルが戻ったとき true。
     [[nodiscard]] bool Back();
-    /// @brief Drops visited pages after the current one when an edit changes page boundaries.
+    /// @brief 編集でページ境界が変わったとき、現在のページより後の訪問履歴を捨てる。
     void InvalidateFuture();
-    /// @brief Returns to the first page.
+    /// @brief 最初のページへ戻る。
     void Reset();
-    /// @return One-based page number in the currently known navigation history.
+    /// @return 現在わかっている移動履歴の中での、1 始まりのページ番号。
     [[nodiscard]] std::size_t PageNumber() const { return m_current + 1; }
-    /// @return Whether a page following the current one is already known.
+    /// @return 現在のページの次のページが既にわかっているか。
     [[nodiscard]] bool HasVisitedNext() const { return m_current + 1 < m_starts.size(); }
 private:
     std::vector<std::uint64_t> m_starts{0};

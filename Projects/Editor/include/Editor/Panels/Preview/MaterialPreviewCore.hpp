@@ -168,7 +168,7 @@ struct RenderDesc {
     renderer::ResourceHandle<renderer::RenderTargetTag> target; ///< プレビューを出力する借用レンダーターゲットのハンドル。
     const renderer::Mesh*       mesh     = nullptr; ///< プレビューに描く借用メッシュ。専用ジオメトリを使う場合は null 可。
     Flavor                      flavor   = Flavor::Surface; ///< プレビューで必要となる頂点形式と描画パスの種類。
-    /// @note This owned, actually const value copy survives renderer callback edits and nested preview draws.
+    /// @note 所有する const の値コピー。レンダラーのコールバックによる編集や、入れ子のプレビュー描画があっても残る。
     std::shared_ptr<const asset::MaterialAssetAuthoring> material; ///< 描画中の再入や編集から分離したマテリアル値の共有スナップショット。
     /// null なら fallbackColor / fallbackTexture を Lit.hlsl で焼く (メッシュサムネイル用)。
     const GpuData*              gpu      = nullptr; ///< 描画中に借りる GPU キャッシュ。null なら代表色とテクスチャを使用する。

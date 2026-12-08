@@ -1,5 +1,5 @@
 /// @file    WorldAuthoringPanel.hpp
-/// @brief   World cell and PCG editing UI backed exclusively by registered operations.
+/// @brief   World セルと PCG を編集する UI。操作はすべて登録済みの Operator を通す。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #pragma once

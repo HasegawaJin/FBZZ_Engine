@@ -112,8 +112,8 @@ struct PathHash {
     size_t operator()(ProfilePathId path) const { return static_cast<size_t>(MixProfilePathWord(path.low ^ path.high)); }
 };
 struct NodeKey {
-    size_t parent = 0;
-    ProfilePathId descriptor;
+    size_t parent = 0; ///< 親ノードの添字。
+    ProfilePathId descriptor; ///< ノードの計測スコープ識別子。
     bool operator==(const NodeKey&) const = default;
 };
 struct NodeHash {
@@ -201,8 +201,8 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
     tree.roots.reserve(initial);
     bytes += initial * (sizeof(AnalysisProfNode) + sizeof(AnalysisProfFlatRow) + sizeof(int));
     struct DescriptorSlot {
-        const profiler::PerformanceDescriptor* descriptor = nullptr;
-        ProfilePathId path;
+        const profiler::PerformanceDescriptor* descriptor = nullptr; ///< スロットが指す計測スコープの記述。
+        ProfilePathId path; ///< 計測スコープの階層パス ID。
     };
     std::unordered_map<uint64_t, DescriptorSlot> descriptors;
     descriptors.reserve(snapshot.descriptors.size());
@@ -213,8 +213,8 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
         }
     }
     struct RowSlot {
-        size_t index = 0;
-        const profiler::PerformanceDescriptor* descriptor = nullptr;
+        size_t index = 0; ///< スロットが指す行の添字。
+        const profiler::PerformanceDescriptor* descriptor = nullptr; ///< 行が指す計測スコープの記述。
     };
     std::unordered_map<uint64_t, size_t> sampleNodes;
     std::unordered_map<NodeKey, RowSlot, NodeHash> nodes;
@@ -450,23 +450,23 @@ using detail::ProjectSelectedHistory;
 
 /// @note 表示範囲とスパイク判定の cursor のみ保持し、計測値は所有履歴から読む。
 struct ProfilerDisplayState {
-    uint64_t lastObservedSession = 0;
-    uint64_t lastObservedSerial = 0;
-    int historyFrameLimit = 60;
+    uint64_t lastObservedSession = 0; ///< 最後に観測した capture session ID。
+    uint64_t lastObservedSerial = 0; ///< 最後に観測したフレーム通し番号。
+    int historyFrameLimit = 60; ///< 保持する履歴のフレーム数。
 
     /// @note Freeze や表示更新とは独立して確定フレームのスパイクを検出する。
-    bool     catchSpikes = true;
-    float    spikeThresholdMs = 20.0f;
+    bool     catchSpikes = true; ///< true ならしきい値を超えたフレームをスパイクとして固定する。
+    float    spikeThresholdMs = 20.0f; ///< スパイクとみなすフレーム時間 [ms]。
 };
 
 
 struct ProfilerFilterState {
-    char        nameFilter[128] = {};
-    int         categoryFilterIndex = 0;
-    float       minMsFilter = 0.0f;
-    bool        flatView = false;
-    std::string selectedKey;
-    std::string selectedLabel;
+    char        nameFilter[128] = {}; ///< 名前による絞り込み文字列。
+    int         categoryFilterIndex = 0; ///< カテゴリー絞り込みの選択添字。0 は絞り込みなし。
+    float       minMsFilter = 0.0f; ///< この時間 [ms] 未満の行を隠すしきい値。
+    bool        flatView = false; ///< true なら階層を畳んで平らな一覧にする。
+    std::string selectedKey; ///< 選択中の行のキー。
+    std::string selectedLabel; ///< 選択中の行の表示名。
 };
 
 const char* const k_profilerCategoryNames[] = {
@@ -476,66 +476,66 @@ const char* const k_profilerCategoryNames[] = {
 constexpr int k_profilerCategoryCount = 12;
 
 struct MemoryFilterState {
-    char tagFilter[64] = {};
+    char tagFilter[64] = {}; ///< メモリタグの絞り込み文字列。
 };
 
 struct RenderingFilterState {
-    char passFilter[64] = {};
+    char passFilter[64] = {}; ///< パス名の絞り込み文字列。
 };
 
 
 struct MemoryHistoryState {
-    static constexpr std::size_t kMaxFrames = 128;
-    std::unordered_map<std::string, std::deque<float>> tagUsedMB;
-    std::string selectedTag;
-    DerivedHistoryCursor cursor;
-    bool autoFit = true;
-    std::optional<ImPlotRect> limits;
-    bool applyLimits = false;
+    static constexpr std::size_t kMaxFrames = 128; ///< 保持するフレーム数の上限。
+    std::unordered_map<std::string, std::deque<float>> tagUsedMB; ///< タグごとの使用量 [MB] の履歴。
+    std::string selectedTag; ///< グラフで選択中のタグ。
+    DerivedHistoryCursor cursor; ///< 履歴の読み取り位置。
+    bool autoFit = true; ///< true ならグラフの範囲を自動調整する。
+    std::optional<ImPlotRect> limits; ///< 手動で設定したグラフの範囲。
+    bool applyLimits = false; ///< 次フレームで limits をグラフへ適用するなら true。
 };
 
 using RenderingSample = detail::GpuHistoryDisplaySample;
 
 struct RenderingHistoryState {
-    static constexpr std::size_t kMaxFrames = 128;
-    std::unordered_map<std::string, std::vector<RenderingSample>> passGpuMs;
-    std::deque<uint64_t> observedFrames;
-    uint64_t lastGpuPhysicalSerial = 0;
-    uint64_t lastGpuDeviceEpoch = 0;
-    bool hasGpuSource = false;
-    bool budgetLimited = false;
-    DerivedHistoryCursor cursor;
-    std::string selectedPass;
-    std::string selectedPassLabel;
-    bool autoFit = true;
+    static constexpr std::size_t kMaxFrames = 128; ///< 保持するフレーム数の上限。
+    std::unordered_map<std::string, std::vector<RenderingSample>> passGpuMs; ///< パスごとの GPU 時間の履歴。
+    std::deque<uint64_t> observedFrames; ///< 観測したフレームの通し番号。
+    uint64_t lastGpuPhysicalSerial = 0; ///< 最後に取り込んだ GPU 計測の通し番号。
+    uint64_t lastGpuDeviceEpoch = 0; ///< 最後に取り込んだ GPU 計測のデバイス世代。
+    bool hasGpuSource = false; ///< GPU 計測の取得元があるなら true。
+    bool budgetLimited = false; ///< 履歴の予算のため取り込みを制限しているなら true。
+    DerivedHistoryCursor cursor; ///< 履歴の読み取り位置。
+    std::string selectedPass; ///< グラフで選択中のパスのキー。
+    std::string selectedPassLabel; ///< グラフで選択中のパスの表示名。
+    bool autoFit = true; ///< true ならグラフの範囲を自動調整する。
 };
 
 struct CpuDisplayRow {
-    std::string key, name, category, parentKey;
-    uint32_t color = 0;
-    double totalMs = 0.0, selfMs = 0.0;
-    int calls = 0, depth = 0;
-    bool totalAvailable = false, selfAvailable = false, flat = false;
+    std::string key, name, category, parentKey; ///< 行の識別キー。
+    uint32_t color = 0; ///< 行の表示色。
+    double totalMs = 0.0, selfMs = 0.0; ///< 合計時間 [ms]。
+    int calls = 0, depth = 0; ///< 呼び出し回数。
+    bool totalAvailable = false, selfAvailable = false, flat = false; ///< totalMs が有効なら true。
     [[nodiscard]] size_t DynamicBytes() const { return key.capacity() + name.capacity() + category.capacity() + parentKey.capacity() + 4; }
 };
 
 /// @note 生存リソースの集計は台帳を全走査するため、表示用に保持して毎フレームは回さない。
 struct LiveResourceState {
-    std::vector<MemoryLeakGroup> groups;
-    float       elapsed   = 0.0f;
-    bool        collected = false;
-    std::size_t liveCount = 0;
-    std::size_t liveBytes = 0;
+    std::vector<MemoryLeakGroup> groups; ///< リソースの種別ごとの集計。
+    float       elapsed   = 0.0f; ///< 最後の収集からの経過時間 [秒]。
+    bool        collected = false; ///< 収集済みなら true。
+    std::size_t liveCount = 0; ///< 生存しているリソースの数。
+    std::size_t liveBytes = 0; ///< 生存しているリソースの合計バイト数。
 };
 
 /// @note リーク差分の比較は台帳を全走査するため、表示用に保持して毎フレームは回さない。
 struct LeakDiffState {
-    MemoryLeakReport live;
-    MemoryLeakReport session;
-    float            elapsed        = 0.0f;
-    float            refreshInterval = 0.5f;
-    bool             autoRefresh    = true;
-    bool             showPinned     = true;
+    MemoryLeakReport live; ///< 現在生存しているリソースの報告。
+    MemoryLeakReport session; ///< セッション開始時との差分の報告。
+    float            elapsed        = 0.0f; ///< 最後の更新からの経過時間 [秒]。
+    float            refreshInterval = 0.5f; ///< 自動更新の間隔 [秒]。
+    bool             autoRefresh    = true; ///< true なら一定間隔で自動更新する。
+    bool             showPinned     = true; ///< ピン留めした項目を表示するなら true。
 };
 
 } // namespace
@@ -930,7 +930,7 @@ enum class AnalysisProfCol : int { Name = 0, Category = 1, Total = 2, Self = 3, 
 
 struct AnalysisProfSort {
     AnalysisProfCol column     = AnalysisProfCol::Count;  ///< Count = 並べ替えなし (初回観測順)
-    bool            descending = true;
+    bool            descending = true; ///< true なら降順で並べる。
 };
 
 void SyncPerformanceView(ProfilerViewState& st, ProfilerHistoryStore& store)
@@ -1220,9 +1220,9 @@ void DrawAnalysisProfCategoryBar(ProfilerViewState& st, const AnalysisProfTree& 
         return;
     }
     struct Total {
-        const char* name;
-        ImU32       color;
-        double      ms;
+        const char* name; ///< カテゴリー名。
+        ImU32       color; ///< カテゴリーの表示色。
+        double      ms; ///< カテゴリーの合計時間 [ms]。
     };
     std::vector<Total> totals;
     double sum = 0.0;
@@ -1449,10 +1449,10 @@ void SetupAnalysisProfColumns(bool flat)
 }
 
 struct AnalysisProfTreeDraw {
-    const std::vector<char>* visible = nullptr;
-    AnalysisProfSort         sort;
-    bool                     filterActive = false;
-    double                   frameMs      = 0.0;
+    const std::vector<char>* visible = nullptr; ///< ツリーの各ノードを表示するかの印。
+    AnalysisProfSort         sort; ///< 並べ替えの設定。
+    bool                     filterActive = false; ///< 絞り込みが有効なら true。
+    double                   frameMs      = 0.0; ///< フレーム全体の時間 [ms]。割合の分母に使う。
 };
 
 void SortAnalysisProfNodes(ProfilerViewState& st, std::vector<int>& ids, const AnalysisProfSort& sort)
@@ -2288,8 +2288,8 @@ void DrawMemoryDebug(EditorContext& ctx)
     }
 
     struct MemTagRow {
-        const char* label;
-        core::MemoryStats stats;
+        const char* label; ///< メモリタグの表示名。
+        core::MemoryStats stats; ///< メモリタグの使用量統計。
     };
     std::vector<MemTagRow> tagRows;
     tagRows.reserve(kTagCount);
@@ -2482,11 +2482,11 @@ const char* RenderStatsViewName(std::uint64_t viewId)
 void DrawAnalysisRenderStats(const renderer::RenderDebugOverlay::RenderStats& stats)
 {
     struct Item {
-        const char*   label;
-        std::uint64_t value;
+        const char*   label; ///< 項目の表示名。
+        std::uint64_t value; ///< 項目の値。
         bool          percent;   ///< 描画対象オブジェクト数に対する割合を添えるか
-        bool          enabled = true;
-        const char*   tooltip = nullptr;
+        bool          enabled = true; ///< 選択できるなら true。
+        const char*   tooltip = nullptr; ///< ホバー時の説明。なければ null。
     };
     const auto count = [](long long v) { return static_cast<std::uint64_t>((std::max)(0LL, v)); };
     const bool visibilityComplete=stats.gpuVisibilityUnknownObjects==0;
@@ -2663,15 +2663,15 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##renderPassFilter", "Filter passes...", st.renderingFilter.passFilter, sizeof(st.renderingFilter.passFilter));
     struct PassRow {
-        detail::GpuPassGroup group;
-        std::string key;
-        std::string rowKey;
-        double avgMs = 0.0;
-        double peakMs = 0.0;
-        bool hasHistory = false;
-        size_t partialHistoryCount = 0;
-        bool retained = false;
-        uint64_t lastSeenFrame = 0;
+        detail::GpuPassGroup group; ///< GPU パスの集計。
+        std::string key; ///< パスの識別キー。
+        std::string rowKey; ///< 表の行の識別キー。
+        double avgMs = 0.0; ///< 平均 GPU 時間 [ms]。
+        double peakMs = 0.0; ///< 最大 GPU 時間 [ms]。
+        bool hasHistory = false; ///< 履歴があるなら true。
+        size_t partialHistoryCount = 0; ///< 履歴が欠けているフレーム数。
+        bool retained = false; ///< 直近のフレームに出なかったが表示を保持しているなら true。
+        uint64_t lastSeenFrame = 0; ///< 最後に観測したフレームの通し番号。
     };
     std::vector<PassRow> rows;
     const std::string filter(st.renderingFilter.passFilter);

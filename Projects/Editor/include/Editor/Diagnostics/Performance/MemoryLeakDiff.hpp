@@ -18,24 +18,24 @@ namespace fbzz::editor {
 /// 発生位置 1 つぶんの «今» の本数。
 struct MemoryLeakGroup {
     std::string origin;              ///< "file:line"
-    std::string allocatorName;
-    std::size_t count = 0;
-    std::size_t bytes = 0;
+    std::string allocatorName; ///< 確保したアロケーター名。
+    std::size_t count = 0; ///< 生存しているリソース数。
+    std::size_t bytes = 0; ///< 生存しているリソースの合計バイト数。
 };
 
 /// 発生位置 1 つぶんの増減。
 struct MemoryLeakRow {
     std::string    origin;              ///< "file:line"
-    std::string    allocatorName;
-    std::size_t    baseCount  = 0;
-    std::size_t    nowCount   = 0;
-    std::ptrdiff_t countDelta = 0;
-    std::ptrdiff_t bytesDelta = 0;
+    std::string    allocatorName; ///< 確保したアロケーター名。
+    std::size_t    baseCount  = 0; ///< 基準時点のリソース数。
+    std::size_t    nowCount   = 0; ///< 現在のリソース数。
+    std::ptrdiff_t countDelta = 0; ///< リソース数の増減 (現在 - 基準)。
+    std::ptrdiff_t bytesDelta = 0; ///< バイト数の増減 (現在 - 基準)。
 };
 
 /// 基準時点から今までの増減。
 struct MemoryLeakReport {
-    bool                      valid           = false;
+    bool                      valid           = false; ///< 基準があり、比較できた結果なら true。
     std::string               label;          ///< 基準を取った文脈 ("Play" / "Manual")
     std::vector<MemoryLeakRow> rows;          ///< 増えた発生位置のみ。bytesDelta 降順
     /// 減った発生位置のみ。bytesDelta 昇順 (いちばん大きく減った行が先頭)。
@@ -43,9 +43,9 @@ struct MemoryLeakReport {
     ///       `SizedRenderTarget::Ensure` が Release してから作り直すため、
     ///       ビューポートを縮めるだけで数十 MB がここへ落ちる。
     std::vector<MemoryLeakRow> shrunkRows;
-    std::ptrdiff_t            totalBytesDelta = 0;
-    std::ptrdiff_t            totalCountDelta = 0;
-    std::size_t               liveCount       = 0;
+    std::ptrdiff_t            totalBytesDelta = 0; ///< 全体のバイト数の増減 (増えた行と減った行の合計)。
+    std::ptrdiff_t            totalCountDelta = 0; ///< 全体のリソース数の増減。正ならリークを疑う。
+    std::size_t               liveCount       = 0; ///< 比較時点の生存リソース総数。
 
     /// リークを疑うべきか。
     ///
@@ -60,7 +60,11 @@ struct MemoryLeakReport {
 ///       同じ役目でも id が変わり、個体単位では作り直しただけでリークに見えてしまう。
 class MemoryLeakDiff {
 public:
+    /// @brief 現在の生存リソースを基準として記録する。
+    /// @param[in] resources 生存リソースを持つマネージャー。
+    /// @param[in] label 基準を取った文脈の名前。
     void CaptureBaseline(const renderer::ResourceManager& resources, std::string label);
+    /// @brief 基準を破棄する。
     void ClearBaseline();
     [[nodiscard]] bool HasBaseline() const { return m_hasBaseline; }
     [[nodiscard]] const std::string& GetBaselineLabel() const { return m_baselineLabel; }
@@ -103,32 +107,34 @@ public:
 
 private:
     struct Bucket {
-        std::size_t count = 0;
-        std::size_t bytes = 0;
-        std::string origin;
-        std::string allocatorName;
+        std::size_t count = 0; ///< 同じ発生位置で生存しているリソース数。
+        std::size_t bytes = 0; ///< 同じ発生位置のリソースの合計バイト数。
+        std::string origin; ///< 発生位置 ("file:line")。
+        std::string allocatorName; ///< 確保したアロケーター名。
     };
     using Buckets = std::map<std::string, Bucket>;
 
+    /// @brief 生存リソースを発生位置ごとに畳む。
+    /// @param[in] resources 生存リソースを持つマネージャー。
     static Buckets Collect(const renderer::ResourceManager& resources);
     [[nodiscard]] static MemoryLeakReport CompareTo(const Buckets& baseline,
                                                     const renderer::ResourceManager& resources);
 
-    Buckets        m_session;
-    bool           m_hasSession = false;
-    int            m_cycleCount = 0;
-    std::ptrdiff_t m_prevCycleCountDelta = 0;
-    std::ptrdiff_t m_prevCycleBytesDelta = 0;
-    std::ptrdiff_t m_lastCycleCountDelta = 0;
-    std::ptrdiff_t m_lastCycleBytesDelta = 0;
+    Buckets        m_session; ///< セッション基準 (最初の Play 時点) の本数。
+    bool           m_hasSession = false; ///< セッション基準を取得済みなら true。
+    int            m_cycleCount = 0; ///< セッション基準から数えた Play / Stop の往復回数。
+    std::ptrdiff_t m_prevCycleCountDelta = 0; ///< 一つ前の往復までの累計リソース数の増減。
+    std::ptrdiff_t m_prevCycleBytesDelta = 0; ///< 一つ前の往復までの累計バイト数の増減。
+    std::ptrdiff_t m_lastCycleCountDelta = 0; ///< 直近 1 往復分のリソース数の増減。
+    std::ptrdiff_t m_lastCycleBytesDelta = 0; ///< 直近 1 往復分のバイト数の増減。
 
-    Buckets     m_baseline;
-    std::string m_baselineLabel;
-    std::size_t m_baselineCount = 0;
-    bool        m_hasBaseline   = false;
-    MemoryLeakReport m_pinned;
-    int         m_pendingFrames = 0;
-    std::string m_pendingLabel;
+    Buckets     m_baseline; ///< 基準時点の発生位置ごとの本数。
+    std::string m_baselineLabel; ///< 基準を取った文脈の名前。
+    std::size_t m_baselineCount = 0; ///< 基準時点の生存リソース総数。
+    bool        m_hasBaseline   = false; ///< 基準を取得済みなら true。
+    MemoryLeakReport m_pinned; ///< ScheduleCompare で得て保持している比較結果。
+    int         m_pendingFrames = 0; ///< 予約した比較までの残りフレーム数。0 なら予約なし。
+    std::string m_pendingLabel; ///< 予約した比較のラベル。
 };
 
 /// 生存中の Renderer リソースを発生位置ごとに畳んだ一覧 (本数の多い順)。

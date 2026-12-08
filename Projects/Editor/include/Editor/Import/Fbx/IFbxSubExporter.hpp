@@ -33,7 +33,7 @@ inline constexpr util::EnumTable<FbxSourceDcc, 3> FBX_SOURCE_DCC_TABLE{{{
 /// FBX の上方向。Auto は既存の Assimp / DCC 判定を維持し、ZUp は Y-up のエンジンへ変換する。
 enum class FbxUpAxis { Auto, YUp, ZUp };
 
-/// FBX 内のクリップ 1 本ぶんのインポート設定 (Unity の Model Import Settings > Animation 相当)。
+/// FBX 内のクリップ 1 本ぶんのインポート設定。
 /// @note モデル単位の設定では「Idle と Run だけループさせたい」を表現できないためクリップ単位にした。.anim は FBX からの生成物で再インポートのたびに上書きされるため、設定は原本の横 (.fbx.meta) に置く。ここに置くのは NormalMapConvention / FbxSourceDcc と同じく FbxImportContext から参照する必要があり、FbxImportTool.hpp を include すると循環するため。
 struct AnimationClipImportSettings {
     std::string name;          ///< FBX 内のクリップ名 (FbxScanResult::animNames と一致)
@@ -57,7 +57,7 @@ struct FbxImportContext {
     NormalMapConvention       normalMapConvention    = NormalMapConvention::DirectX;
     bool                      generateTexDescriptors = true;
     asset::TextureCompression defaultCompression     = asset::TextureCompression::Auto;
-    /// DCC 由来のルート焼き込み補正 (Blender の "Apply Transform" 相当をインポート時に実行)。
+    /// DCC 由来のルート焼き込み補正。
     /// @note Blender 製 FBX は RootNode 直下に -90°X 回転と均一スケール 100 が焼かれていることが多い。scale 100 だけがエンジンの前提 (m / scale1 の骨階層) を破るため FbxImportTool が除去し、除去内容をここへ記録する。AnimSubExporter は axisFixNodes と同名のトラックへ同じ補正を適用して整合させる。
     /// @note 回転は除去しない。頂点・ボーンの生データは Blender の Z-up のままで Y-up への変換をこの -90°X が担っており、除去すると Y-up ランタイムで 90° 倒れる。
     std::vector<std::string> axisFixNodes;          ///< 正規化した RootNode 直下ノード名

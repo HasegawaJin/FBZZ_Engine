@@ -127,7 +127,7 @@ bool SaveHierarchyPayloadAsPrefab(const ImGuiPayload* payload,
         return false;
     }
 
-    // ドラッグ中の GO が現在の選択に含まれるなら選択全体を、そうでなければその 1 体だけをプレファブ化する (Unity と同様)。ドラッグ payload は掴んだ 1 体しか運ばないため、ここで選択集合と突き合わせて対象を決める。命名は掴んだ GO を代表名にする。
+    // ドラッグ中の GO が現在の選択に含まれるなら選択全体を、そうでなければその 1 体だけをプレファブ化する。ドラッグ payload は掴んだ 1 体しか運ばないため、ここで選択集合と突き合わせて対象を決める。命名は掴んだ GO を代表名にする。
     std::vector<scene::EntityID> selection;
     if (std::find(ctx.selectedEntities.begin(), ctx.selectedEntities.end(), droppedId)
         != ctx.selectedEntities.end()) {
@@ -655,7 +655,7 @@ void AssetBrowserPanel::InvalidateTreeCache(const std::string& dirPath)
     InvalidateListCache();
     const std::string norm = util::path_util::NormalizePathSeparators(dirPath);
     m_treeCache.erase(norm);
-    // also invalidate ancestors so the tree reflects the change
+    // ツリーに変更が反映されるよう、祖先のキャッシュも失効させる。
     std::string cur = norm;
     while (true) {
         const size_t pos = cur.find_last_of('/');

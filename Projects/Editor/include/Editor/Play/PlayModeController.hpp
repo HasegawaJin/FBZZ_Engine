@@ -1,5 +1,5 @@
 /// @file    PlayModeController.hpp
-/// @brief   Separate Play ownership parks original Edit objects, runtime and Undo identities.
+/// @brief   Play 用の所有物を別に持ち、元の Edit 側のオブジェクト・ランタイム・Undo の同一性を退避する。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #pragma once
@@ -59,6 +59,7 @@ struct PlayModeHost {
 class PlayModeController {
 public:
     PlayModeController();
+    /// @brief Play 用の所有物を解放する。
     ~PlayModeController();
 
     /// @brief Editor との協調相手を結ぶ。StartSession 以降の Editor 向け API はこれを済ませてから呼ぶ。
@@ -111,19 +112,25 @@ public:
     /// @brief 最大化レイアウトに入る前のパネル表示状態 (並びは panels と同じ)。入っていなければ空。
     const std::vector<bool>& PanelVisibilityBeforeLayout() const { return m_layoutPanelVisibility; }
 
-    /// @note Builds and validates a separate clone before switching state; failures leave original Edit instances unchanged.
+    /// @note 別の複製を作って検証してから状態を切り替える。失敗しても元の編集用インスタンスは変更しない。
     void Play(scene::Scene& scene, const std::string& sourcePath = {}, renderer::ResourceManager* resources = nullptr);
+    /// @brief Play 中の更新を一時停止する。
     void Pause();
+    /// @brief Play を止め、編集用のシーンへ戻す予約をする。
+    /// @param[in,out] scene 編集側のシーン。
     void Stop(scene::Scene& scene);
-    /// @note Safe-point disposal of Play ownership; the original Scene is never deserialized or recreated.
+    /// @note 安全点で Play 側の所有物を破棄する。元のシーンはデシリアライズも再作成もしない。
     bool ApplyPendingRestore(scene::Scene& scene);
-    /// @note Shutdown/project switch can dispose Play ownership before unloading script modules.
+    /// @note 終了やプロジェクト切り替えで、スクリプトモジュールをアンロードする前に Play 側の所有物を破棄できる。
     void Cancel();
+    /// @brief 一時停止中に 1 フレーム進める要求を出す。一時停止中以外は無視する。
     void RequestStep() {
         if (m_state == PlayState::Paused) {
             m_stepRequested = true;
         }
     }
+    /// @brief コマ送りの要求を 1 回だけ取り出す。
+    /// @return 要求があれば true。
     bool ConsumeStep() {
         if (!m_stepRequested) {
             return false;
@@ -142,23 +149,44 @@ public:
     uint64_t ParkedGeneration() const { return m_parkedGeneration; }
     const std::string& Diagnostic() const { return m_diagnostic; }
     UndoStack* TemporaryUndo() const { return m_temporaryUndo.get(); }
+    /// @brief 指定のシーンが Play 用の一時シーンで、編集してよいかを返す。
+    /// @param[in] scene 判定するシーン。
     bool CanEditTemporaryScene(const scene::Scene* scene) const;
     void MarkTemporarySettingsChanged() { m_temporarySettingsChanged = true; }
-    /// @note Tracks authoring activity; arbitrary callback field writes require explicit observation/capture.
+    /// @note オーサリング操作は追跡するが、コールバックによる任意のフィールド書き込みは明示的な観測・捕捉が要る。
     bool TemporarySettingsChanged() const { return m_temporarySettingsChanged; }
     void SetTemporarySettingsCleanup(std::function<void()> cleanup) { m_clearTemporarySettings = std::move(cleanup); }
     std::shared_ptr<const PlaySettingsBirthTable> AdoptionBirths() const { return m_adoptionBirths; }
     std::shared_ptr<PlayChangesAdoptionState> ChangesAdoption() const { return m_changesAdoption; }
     const std::vector<std::shared_ptr<PlaySettingsAdoptionDraft>>& AdoptionDrafts() const { return m_adoptionDrafts; }
+    /// @brief Play 中の変更を編集側へ取り込む下書きを追加する。
+    /// @param[in] draft 追加する下書き。
+    /// @return 追加できたら true。
     bool AddAdoptionDraft(std::shared_ptr<PlaySettingsAdoptionDraft> draft);
+    /// @brief ID で取り込みの下書きを探す。
+    /// @param[in] id 下書きの ID。
+    /// @return 見つからなければ null。
     std::shared_ptr<PlaySettingsAdoptionDraft> FindAdoptionDraft(uint64_t id) const;
+    /// @brief ID で指定した取り込みの下書きを捨てる。
+    /// @param[in] id 下書きの ID。
     void DiscardAdoptionDraft(uint64_t id);
 private:
     EditorContext& Ctx() { return *m_host.ctx; }
+    /// @brief 編集側のシーンを返す。
     scene::Scene* EditScene();
+    /// @brief Game View 最大化レイアウトへ入る。
+    /// @param[in] dockId 中央 DockSpace の ID。
+    /// @param[in,out] panels 表示状態を一時的に書き換えるパネル一覧。
+    /// @param[in] gameViewport Play 中も表示を残す Game View パネル。
     void EnterViewportLayout(uint32_t dockId, std::vector<std::unique_ptr<IPanel>>& panels, IPanel* gameViewport);
+    /// @brief Game View 最大化用の DockSpace 配置を組む。
+    /// @param[in] dockId 中央 DockSpace の ID。
     void BuildViewportLayout(uint32_t dockId);
+    /// @brief Standalone Play を開始する。
+    /// @param[in] allowPhysicalInput 実機入力を許すか。
     void StartStandalone(bool allowPhysicalInput);
+    /// @brief Standalone Play のプロセスを起動する。
+    /// @param[in] allowPhysicalInput 実機入力を許すか。
     void LaunchStandalone(bool allowPhysicalInput);
 
     PlayModeHost m_host; ///< Editor との協調相手。Bind で結ぶ。
@@ -178,21 +206,21 @@ private:
     const char* m_layoutIniFilename = nullptr; ///< 最大化に入る前の ImGui 設定ファイル名。文字列は借用する。
     std::vector<bool> m_layoutPanelVisibility; ///< 最大化に入る前のパネル表示状態を並び順で控える。
 
-    PlayState m_state = PlayState::Editor;
-    scene::Scene* m_editScene = nullptr;
-    std::unique_ptr<scene::Scene> m_playScene;
-    std::unique_ptr<scene::ProjectRuntime> m_playRuntime;
-    std::unique_ptr<UndoStack> m_temporaryUndo;
-    bool m_temporarySettingsChanged = false;
-    std::function<void()> m_clearTemporarySettings;
-    std::shared_ptr<PlaySettingsBirthTable> m_adoptionBirths;
-    std::shared_ptr<PlayChangesAdoptionState> m_changesAdoption;
-    std::vector<std::shared_ptr<PlaySettingsAdoptionDraft>> m_adoptionDrafts;
-    uint64_t m_nextAdoptionId = 1;
-    bool m_adoptionIdsExhausted = false;
-    uint64_t m_parkedGeneration = 0;
-    std::string m_diagnostic;
-    bool m_restorePending = false;
-    bool m_stepRequested = false;
+    PlayState m_state = PlayState::Editor; ///< 現在の Editor / Playing / Paused の状態。
+    scene::Scene* m_editScene = nullptr; ///< Play 中に退避している編集側のシーン。借用で、所有は Editor 側。
+    std::unique_ptr<scene::Scene> m_playScene; ///< Play 用に複製したシーン。Play 終了で破棄する。
+    std::unique_ptr<scene::ProjectRuntime> m_playRuntime; ///< Play 用シーンを動かすランタイム。
+    std::unique_ptr<UndoStack> m_temporaryUndo; ///< Play 用シーンの編集を記録する一時的な Undo 履歴。
+    bool m_temporarySettingsChanged = false; ///< Play 中に一時的な設定が変更されたなら true。
+    std::function<void()> m_clearTemporarySettings; ///< 一時的な設定を元へ戻す関数。
+    std::shared_ptr<PlaySettingsBirthTable> m_adoptionBirths; ///< Play 設定の取り込み用に、変更の生まれを記録した表。
+    std::shared_ptr<PlayChangesAdoptionState> m_changesAdoption; ///< Play 中の変更を編集側へ取り込む状態。
+    std::vector<std::shared_ptr<PlaySettingsAdoptionDraft>> m_adoptionDrafts; ///< 取り込みの下書き一覧。
+    uint64_t m_nextAdoptionId = 1; ///< 次に払い出す下書きの ID。
+    bool m_adoptionIdsExhausted = false; ///< 下書き ID を使い切ったなら true。
+    uint64_t m_parkedGeneration = 0; ///< 編集シーンを退避した時点の世代番号。
+    std::string m_diagnostic; ///< 直近の失敗の診断メッセージ。なければ空。
+    bool m_restorePending = false; ///< 編集シーンへ戻す処理が安全点まで保留中なら true。
+    bool m_stepRequested = false; ///< コマ送りが要求されていれば true。
 };
 } // namespace fbzz::editor

@@ -58,12 +58,12 @@ struct ManagedSettingsDraft {
 class ManagedSettingsReflector final : public ImGuiReflector {
 public:
     ManagedSettingsReflector(EditorContext& context, scene::GameObject& owner, const scene::ScriptEntry& entry);
-    /// @pre Selection is nonempty and contains exact instances of the same schema type/generation.
+    /// @pre 選択が空ではなく、同じスキーマの型・世代の正確なインスタンスだけを含むこと。
     ManagedSettingsReflector(EditorContext& context, const std::vector<std::pair<scene::GameObject*, const scene::ScriptEntry*>>& selection);
     void Draw();
     void Finish();
     void DrawActions();
-    /// @brief Explicitly discards preserved input from an older Scene or managed generation.
+    /// @brief 古いシーンまたは Managed 世代から保持していた入力を、明示的に破棄する。
     void DiscardStaleDrafts();
     /// @return JSON for copying preserved stale input; empty when serialization fails.
     [[nodiscard]] std::string CopyStaleDrafts() const;

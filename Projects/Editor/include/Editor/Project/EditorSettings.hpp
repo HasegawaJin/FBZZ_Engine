@@ -6,7 +6,7 @@
 /// @note 設定は 2 か所に分かれる (Load/Save が振り分ける)。`Assets/EditorConfig/editor_settings.toml`
 /// @note — チーム共有 (git 追跡: ビュー/スナップ/ギズモ/ホットキー/インポート既定/ビルド設定)。
 /// @note `<projectRoot>/Library/EditorLocalState.toml` — 個人の作業状態 (git 管理外、触るたびに
-/// @note 書き換わる)。共有ファイルに混ぜると全員が同じ行で衝突し続ける (Unity の UserSettings/ と同じ)。
+/// @note 書き換わる)。共有ファイルに混ぜると全員が同じ行で衝突し続ける。
 #pragma once
 #include <Editor/BuildPipeline/BuildSettings.hpp>
 #include <Editor/Import/Fbx/FbxImportTool.hpp>

@@ -2305,7 +2305,7 @@ void AnimationGraphPanel::DrawNodeCanvas(
         DuplicateState(ctx, animator, m_selectedNode, instanceId);
     }
 
-    // Asset Browser からクリップを落として State を作る (Unity の Animator と同じ操作)。
+    // Asset Browser からクリップを落として State を作る。
     if (interaction.assetDropped) {
         const std::string dropped = NormalizeAssetPath(interaction.droppedAssetPath);
         if (IsAnimationSourceAsset(dropped)) {

@@ -1,5 +1,5 @@
 /// @file    SequenceCurveEditing.hpp
-/// @brief   Float curve editing keeps sorted keys and the selected key's identity.
+/// @brief   浮動小数カーブの編集。キーの並びを保ち、選択中のキーの同一性を保つ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once
@@ -13,7 +13,7 @@
 
 namespace fbzz::editor::detail {
 
-/// @brief Stable sorting returns the new index of the original selected item, including equal times.
+/// @brief 安定ソートを行い、元の選択項目の新しい添字を返す。時刻が等しい場合も含む。
 template<typename Key, typename Time>
 int SortCurveSelection(std::vector<Key>& keys, int selected, Time time)
 {
@@ -42,7 +42,7 @@ inline int SortFloatCurve(std::vector<asset::FloatKey>& keys, int selected)
     return SortCurveSelection(keys, selected, [](const auto& key) { return key.time; });
 }
 
-/// @brief Rejected input leaves the curve and selection unchanged.
+/// @brief 拒否された入力は、カーブも選択も変えない。
 inline bool MoveFloatCurveKey(std::vector<asset::FloatKey>& keys, int& selected,
                               double time, float value)
 {
@@ -66,7 +66,7 @@ inline int AddFloatCurveKey(std::vector<asset::FloatKey>& keys, double time, flo
     return SortFloatCurve(keys, static_cast<int>(keys.size()) - 1);
 }
 
-/// @brief Slopes use value per second, matching the runtime Hermite evaluator.
+/// @brief 傾きは 1 秒あたりの値で表し、ランタイムの Hermite 評価と一致させる。
 inline float FloatCurveSecant(const asset::FloatKey& a, const asset::FloatKey& b)
 {
     const double span = b.time - a.time;

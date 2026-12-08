@@ -110,7 +110,7 @@ void DrawCameraDistanceCulling(scene::CameraComponent& cc, EditorContext& c)
     }
 
     // 既定で畳む (32 行分)。距離カリングはレイヤー単位 (小物 30m・建物 500m 等) が
-    // 実用的な粒度で、オブジェクトごとの設定は運用に耐えない (Unity の layerCullDistances 相当)。
+    // 実用的な粒度で、オブジェクトごとの設定は運用に耐えない。
     if (ImGui::TreeNode("Layer Cull Distances")) {
         ImGui::TextDisabled("0 = use Max Draw Distance");
         if (ImGui::SmallButton("Clear All")) {

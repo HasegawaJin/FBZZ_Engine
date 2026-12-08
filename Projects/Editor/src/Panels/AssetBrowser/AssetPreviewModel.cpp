@@ -101,7 +101,7 @@ bool PaintModelPreview(AssetThumbnailService& service, EditorContext& ctx, const
         if (!preview.pending && !preview.unsupported && !preview.thumbnailRendered && preview.thumbnailRT.IsValid() && CanAttemptPreview(preview)) {
             const asset::ModelAsset* m = asset::AssetStreamer::Engine().TryGet(preview.lease.Handle());
             if (m && !m->lods.empty() && !m->lods[0].submeshes.empty()) {
-                // 全サブメッシュの AABB から共通カメラを計算 (Unity 同様すべてのメッシュが写る)
+                // 全サブメッシュの AABB から共通カメラを計算
                 constexpr float kInf = std::numeric_limits<float>::max();
                 math::Vector3 bMin = { kInf,  kInf,  kInf  };
                 math::Vector3 bMax = { -kInf, -kInf, -kInf };

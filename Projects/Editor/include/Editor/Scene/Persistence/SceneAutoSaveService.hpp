@@ -19,7 +19,7 @@ struct SceneAutoSaveHooks {
 };
 
 /// @brief 未保存の変更がある間だけ時間を数え、間隔ごとに編集シーンを Library/AutoSave 配下へ退避する。
-/// @note 直前 WARNING_SEC 秒は通知を出す。期限に操作中なら手を離すまで待つ (Unreal と同じ)。EditorApp が所有し、EditorContext は呼び出しのたびに受け取る。
+/// @note 直前 WARNING_SEC 秒は通知を出す。期限に操作中なら手を離すまで待つ。EditorApp が所有し、EditorContext は呼び出しのたびに受け取る。
 class SceneAutoSaveService {
 public:
     /// @brief オートセーブの何秒前から通知を出すか [s]。

@@ -1,5 +1,5 @@
 /// @file    ImGuiReflector.hpp
-/// @brief   ImGui implementation of scene script reflection fields.
+/// @brief   シーンのスクリプト Reflection 項目を ImGui で描く実装。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 #pragma once
@@ -36,7 +36,7 @@ struct ImGuiReflector : scene::IReflector {
     bool BeginObservation(const char*, const char*) override { return FieldVisible(); }
     /// @note  GO 名解決コールバック。InspectorCore から activeScene を渡して設定する。
     std::function<std::string(scene::EntityID)> m_goNameResolver;
-    std::function<std::string(scene::EntityID)> m_goGuidResolver;
+    std::function<std::string(scene::EntityID)> m_goGuidResolver; ///< EntityID から GameObject の GUID を引く関数。空なら解決しない。
 
     /// @note  オブジェクトピッカー◎用の候補 (EntityID, 表示名) 一覧プロバイダ。InspectorCore から activeScene の全 GameObject を列挙して設定する。
     /// @note D&D だけだと Hierarchy が深い/多いシーンで参照アサインが辛いため、一覧から検索して選べる代替手段を提供する。
@@ -48,12 +48,12 @@ struct ImGuiReflector : scene::IReflector {
 
     /// @note  アセットスロットの "..." パス検索ピッカー用。プロジェクトルート (絶対パス)。
     /// @note  InspectorCore から ctx.projectRoot を渡す。空なら検索ボタンを出さない。
-    std::string m_projectRoot;
+    std::string m_projectRoot; ///< プロジェクトルートの絶対パス。空なら検索ボタンを出さない。
 
     /// @note  Group の折りたたみ状態。Group() が CollapsingHeader の開閉で更新し、
     /// @note  各 Field はこれが false (閉) の間は描画をスキップする。グループ前の項目は true (既定)。
-    bool m_groupOpen = true;
-    bool m_rowDisabled = false;
+    bool m_groupOpen = true; ///< 現在の Group が開いているか。閉じている間は各 Field の描画を飛ばす。
+    bool m_rowDisabled = false; ///< 現在の行を BeginDisabled で無効化して描いているか。EndRow で戻す。
     /// @note 既定は false。マネージドスクリプトの設定など、別の宣言経路が同じ範囲・名前を持つ呼び出し元の見た目を変えないため、Component の Reflect() を描く入口だけが true にする。
     bool m_honorFieldSpec = false; ///< true のとき、Reflect() が宣言した表示名・範囲・単位・区切り見出しを描画へ反映する。
     /// @note 呼び出し側が自分で描く項目の保存キー。BeginRow はこれらの行を描かずに false を返す。Reflect() の宣言を残したまま、専用ウィジェットへ差し替えるために使う。
@@ -73,8 +73,8 @@ struct ImGuiReflector : scene::IReflector {
     bool m_rowSkipped = false; ///< 直前のフィールドの行が描かれなかったか。BeginRow とカーブ・グラデーションの入口が更新する。
     /// @note ゲージのように説明をウィジェット側へ渡した行は、直後の Tooltip() が同じ説明をもう一度出さないよう印を付ける。
     bool m_tooltipHandled = false; ///< true のとき、次の Tooltip() 呼び出しは何もしない。BeginRow で下ろす。
-    bool m_changed = false;
-    bool m_mixedValue = false;
+    bool m_changed = false; ///< 今回の描画で値が編集されたか。
+    bool m_mixedValue = false; ///< 複数選択で値がそろっていない状態を表示するか。
 
     widgets::PropertyRowScope m_row{}; ///< 描画中の行 (ホバー地色の高さ記録用)。行は入れ子にならないので 1 つで足りる。
 
@@ -92,6 +92,8 @@ struct ImGuiReflector : scene::IReflector {
         return loc::Text(RawHumanizeName(name).c_str());
     }
 
+    /// @brief 文字列に ASCII 以外のバイトが含まれるかを返す。
+    /// @param[in] text null 終端の文字列。
     static bool IsNonAscii(const char* text)
     {
         for (const char* p = text; *p != '\0'; ++p)
@@ -168,18 +170,16 @@ struct ImGuiReflector : scene::IReflector {
 
     /// @name レイアウト補助 (ラベル左 + 値が右いっぱいの 2 カラム)
     /// @{
-    /// @note 従来は ImGui 既定のラベル右寄せ + 手書きの参照スロット追記で幅が溢れて切れていたため、「ラベル左・値右いっぱい」に統一した。
+    /// @note ImGui 既定のラベル右寄せ + 手書きの参照スロット追記では幅が溢れて切れるため、「ラベル左・値右いっぱい」に統一する。
 
     /// @note  値ウィジェットの開始 X (ラベル列幅)。ウィンドウ幅に追従しつつ下限を持たせる。
     /// @note  手書きパネル (Transform 等) と列位置をそろえるため、算出は widgets 側に一本化する。
     float ValueColumnX() const { return widgets::PropertyLabelColumnWidth(); }
 
-    /// @note  1 フィールド行を開始する。ラベルを左に描き、続くウィジェットの左端をそろえる。
-    /// @note  false ならグループ閉でスキップ。true のときは必ず EndRow() を呼ぶこと。
     /// @brief 保存キーで指定された行を強調する。スクロールと展開は要求時の一度だけ。
-    std::string m_focusField;
-    bool m_focusScrollRequested = false;
-    bool m_focusFound = false;
+    std::string m_focusField; ///< 強調する項目の保存キー。空なら強調しない。
+    bool m_focusScrollRequested = false; ///< 強調項目へのスクロールと展開を要求済みか。
+    bool m_focusFound = false; ///< 強調項目を描き終えたか。
 
     /// @brief 行の見出し文字列。宣言された表示名があればそれを、無ければ保存キーから整形した名前を返す。
     /// @param[in] name Field に渡された名前 (保存キーの既定)。
@@ -219,6 +219,9 @@ struct ImGuiReflector : scene::IReflector {
         return !m_onlyKey.empty() && m_onlyKey != PersistentKey(name);
     }
 
+    /// @brief 1 フィールド行を開始する。ラベルを左に描き、続くウィジェットの左端をそろえる。
+    /// @param[in] name 項目名。
+    /// @return false ならグループ閉などで描かずにスキップする。true のときは必ず EndRow() を呼ぶこと。
     bool BeginRow(const char* name)
     {
         m_rowSkipped = true;
@@ -259,6 +262,7 @@ struct ImGuiReflector : scene::IReflector {
         }
         return true;
     }
+    /// @brief BeginRow で始めた行を閉じ、無効化していれば元へ戻す。
     void EndRow()
     {
         if (m_rowDisabled) {
@@ -498,6 +502,10 @@ struct ImGuiReflector : scene::IReflector {
         EndRow();
     }
 
+    /// @brief C# 側のオブジェクト参照スロットを描く。
+    /// @param[in,out] value 参照。編集されれば更新する。
+    /// @param[in] typeName 参照先の型名。空なら任意の GameObject。
+    /// @return 値が編集されたら true。
     bool DrawManagedObjectRefSlot(scene::ObjectReference& value, const char* typeName)
     {
         if (value.guid.empty()) {
@@ -770,6 +778,8 @@ struct ImGuiReflector : scene::IReflector {
         EndRow();
     }
 
+    /// @brief アセット種別から、ピッカーの絞り込みに使うカンマ区切りの拡張子を返す。
+    /// @param[in] type アセット種別。
     static const char* ExtensionsForAssetType(scene::ScriptAssetType type)
     {
         switch (type) {
@@ -965,7 +975,7 @@ struct ImGuiReflector : scene::IReflector {
         });
     }
     /// @note  std::vector<bool> は operator[] がプロキシを返すため bool& を取れない。値ウィジェット側を auto&& で受け、プロキシ経由で書き戻す。
-    /// @note 以前はここだけ独自ループで並び替えボタンが無く行の地色も付かない別物の見た目だったため、共通経路に寄せた。
+    /// @note 並び替えボタンと行の地色を共通経路に揃えるため、独自ループにせず他の一覧と同じ描画経路を通す。
     void ListField(const char* name, std::vector<bool>& values) override
     {
         DrawReorderableList(name, values, [](auto&& slot) {
@@ -1648,21 +1658,31 @@ struct ImGuiReflector : scene::IReflector {
         }
     }
 
+    /// @brief 文字列の読み取り専用ラベルを描く。
+    /// @param[in] name 項目名。
+    /// @param[in] v 表示する文字列。
     void Label(const char* name, const std::string& v)
     {
         ImGui::LabelText(name, "%s", v.c_str());
     }
 
+    /// @brief 浮動小数の読み取り専用ラベルを小数 3 桁で描く。
+    /// @param[in] name 項目名。
+    /// @param[in] v 表示する値。
     void Label(const char* name, float v)
     {
         ImGui::LabelText(name, "%.3f", v);
     }
 
+    /// @brief 整数の読み取り専用ラベルを描く。
+    /// @param[in] name 項目名。
+    /// @param[in] v 表示する値。
     void Label(const char* name, int v)
     {
         ImGui::LabelText(name, "%d", v);
     }
 
+    /// @brief 区切り線を描く。
     void Separator()
     {
         ImGui::Separator();
@@ -1674,39 +1694,41 @@ private:
     /// @note  ImGui の PushID / Indent / BeginDisabled を対で閉じるために、
     /// @note  「開始時に何をしたか」を記録して EndObject で正確に巻き戻す。
     struct ObjectScope {
-        bool previousGroupOpen = true;
+        bool previousGroupOpen = true; ///< スコープへ入る前の m_groupOpen。EndObject で戻す。
         /// @note PushID したか
-        bool visible  = false;
+        bool visible  = false; ///< PushID したか。
         /// @note CollapsingHeader が開いているか (Indent したか)
-        bool open     = false;
+        bool open     = false; ///< CollapsingHeader が開いていて Indent したか。
         /// @note BeginDisabled したか
-        bool disabled = false;
+        bool disabled = false; ///< BeginDisabled したか。
     };
 
     struct ListScope {
-        bool        previousGroupOpen = true;
-        bool        visible     = false;
-        bool        open        = false;
+        bool        previousGroupOpen = true; ///< スコープへ入る前の m_groupOpen。
+        bool        visible     = false; ///< PushID したか。
+        bool        open        = false; ///< 一覧のヘッダーが開いているか。
         bool        editable    = false;  ///< + / x ボタンを出すか
-        std::size_t count       = 0;
-        std::size_t removeIndex = scene::IReflector::NO_REMOVE;
-        std::size_t moveFrom    = scene::IReflector::NO_REMOVE;
-        std::size_t moveTo      = scene::IReflector::NO_REMOVE;
+        std::size_t count       = 0; ///< 一覧の要素数。
+        std::size_t removeIndex = scene::IReflector::NO_REMOVE; ///< 削除が要求された要素の添字。なければ NO_REMOVE。
+        std::size_t moveFrom    = scene::IReflector::NO_REMOVE; ///< 移動が要求された要素の移動元の添字。なければ NO_REMOVE。
+        std::size_t moveTo      = scene::IReflector::NO_REMOVE; ///< 移動が要求された要素の移動先の添字。なければ NO_REMOVE。
     };
 
     /// @note  EndObjectList で確定し、直後の ObjectListMove が引き取るまでの一時置き場。
     /// @note  入れ子の配列でも、EndObjectList → ObjectListMove は必ず隣り合って呼ばれるため 1 枠で足りる。
     struct PendingMove {
-        bool        valid = false;
-        std::size_t from  = 0;
-        std::size_t to    = 0;
+        bool        valid = false; ///< from と to が有効なら true。
+        std::size_t from  = 0; ///< 移動元の添字。
+        std::size_t to    = 0; ///< 移動先の添字。
     };
 
-    std::vector<std::string> m_fieldScope;
-    bool m_focusRow = false;
+    std::vector<std::string> m_fieldScope; ///< 現在までに入ったオブジェクトの項目名の積み上げ。FieldPath の構成要素。
+    bool m_focusRow = false; ///< 強調項目の行を描いている最中か。
     ImVec2 m_focusRowStart{};
-    float m_focusRowWidth = 0;
+    float m_focusRowWidth = 0; ///< 強調項目の行の幅 [px]。
 
+    /// @brief 現在のスコープに leaf を足した、ドット区切りの項目パスを返す。
+    /// @param[in] leaf 末尾へ足す項目名。空なら足さない。
     std::string FieldPath(const char* leaf = "") const
     {
         std::string result;
@@ -1724,6 +1746,7 @@ private:
         }
         return result;
     }
+    /// @brief 強調項目を含むスコープなら、次の ImGui アイテムを開いた状態にする。
     void OpenFocusedScope() const
     {
         const auto path = FieldPath();
@@ -1733,9 +1756,9 @@ private:
         }
     }
 
-    std::vector<ObjectScope> m_objectScopes;
-    std::vector<ListScope>   m_listScopes;
-    PendingMove              m_pendingMove;
+    std::vector<ObjectScope> m_objectScopes; ///< 入れ子オブジェクトごとの描画状態の積み上げ。
+    std::vector<ListScope>   m_listScopes; ///< 入れ子の一覧ごとの描画状態の積み上げ。
+    PendingMove              m_pendingMove; ///< EndObjectList から ObjectListMove へ渡す移動要求。
 
     /// @note  今いる位置が「閉じた入れ子オブジェクトの中」か。
     /// @note m_groupOpen だけでは、前のグループが閉じているのかオブジェクトごと閉じているのかを区別できず、次のグループ見出しを描くべきかが決まらない。

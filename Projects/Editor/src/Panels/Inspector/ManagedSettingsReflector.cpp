@@ -1139,7 +1139,7 @@ void ManagedSettingsReflector::Draw()
         return !(field.flags & scene::kManagedFieldSetting) && (field.flags & scene::kManagedFieldObservation) &&
             !(field.flags & scene::kManagedFieldHidden) && description != m_draft->schemas.end() && Boolean(description->second, "visible", true);
     });
-    // Observation is opt-in so closed runtime details never read or copy private caches.
+    // 観測は明示的に有効にしたときだけ行う。閉じたランタイムの詳細が、非公開のキャッシュを読んだりコピーしたりしないようにする。
     if (hasRuntimeState && ImGui::TreeNode("実行時の状態（読み取り専用）##managed_runtime_state")) {
         DrawFields(false);
         ImGui::TreePop();

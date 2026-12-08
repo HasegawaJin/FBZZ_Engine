@@ -161,7 +161,7 @@ void DrawRootMotionSettings(scene::AnimatorComponent& anim)
     ImGui::PopID();
 }
 
-/// @name Animator Layers
+/// @name Animator のレイヤー (Animator Layers)
 /// @note 上半身だけ / 下半身だけの制御はレイヤーが入口だが、従来 Inspector にはレイヤーを作る導線が
 /// @note 無く、ランタイムが対応していても使えなかった。「レイヤーを足す → .mask を割り当てる →
 /// @note 加算にするか決める」までをここで完結させる。
@@ -269,7 +269,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
                 ImGui::TextDisabled("  Mask 未設定 = 全身に効きます");
             }
 
-            // Additive Reference
+            // Additive Reference の設定欄
             if (layer.mode == scene::AnimationLayerMode::Additive) {
                 ImGui::SeparatorText("Additive Reference Pose");
                 ImGui::TextDisabled("空なら加算クリップ自身の先頭フレームを基準にします。");
@@ -293,7 +293,7 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
                 }
             }
 
-            // State Machine
+            // State Machine の設定欄
             ImGui::SeparatorText("State Machine");
             if (layer.states.empty()) {
                 ImGui::TextDisabled("  ステート未設定");
@@ -597,7 +597,7 @@ void DrawAnimationInspectors(scene::GameObject* go, EditorContext& ctx, std::any
     DrawComponentSection<scene::IKSolverComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "IK Solver",
         [go](scene::IKSolverComponent& ik, EditorContext& ctx) {
 
-            // Hip Height Correction
+            // Hip Height Correction の設定欄
             // IK Chains
             int removeIdx = -1;
 

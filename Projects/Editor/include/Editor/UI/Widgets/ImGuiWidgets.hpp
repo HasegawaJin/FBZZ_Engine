@@ -52,7 +52,7 @@ inline constexpr const char* kAudioClipAssetFilter = scene::kAudioClipExtensions
 [[nodiscard]] bool FilterAcceptsSprites(const char* filterExts);
 
 /// @note std::string を直接編集する InputText。
-/// @return true if the value changed
+/// @return 値が変わったとき true。
 bool InputString(const char* label, std::string& value, std::size_t capacity = 512);
 
 /// @note Vector3 の DragFloat3 (ラベル幅を統一)
@@ -165,7 +165,7 @@ void ReadOnlyText(const char* label, const char* text);
 /// @note ImGui::SliderFloat の差し替え先として使えるよう、ラベルは右側に描く ("##" 始まりで非表示)。
 /// @param[in] tooltip 非 nullptr なら、ゲージ / 入力ボックス / ラベルのどこをホバーしても表示する
 /// @note (呼び出し側の IsItemHovered() では最後のアイテムしか拾えないため)。
-/// @return true if value changed
+/// @return 値が変わったとき true。
 /// @note 整数版のレンジ入力。float 版と同じ「ゲージ + 数値ボックス」の見た目で描く。
 bool RangeField(const char* label, int& value, int min, int max,
                 const char* fmt = "%d", const char* tooltip = nullptr);
@@ -208,7 +208,7 @@ bool DragIntExpr(const char* id, int& value, float speed,
 /// @param[in] count 成分数 (1..4 / それぞれ X Y Z W として描く)
 /// @param[in] speed <= 0 を渡すと成分ごとに AdaptiveDragSpeed() を使う
 /// @param[in] flags 各成分のドラッグと数値の揃え方に適用するフラグ。
-/// @return true if any component changed
+/// @return いずれかの成分が変わったとき true。
 bool DragAxes(const char* id, float* values, int count,
               float speed = 0.1f, float min = 0.0f, float max = 0.0f,
               const char* fmt = "%.3f", unsigned mixedAxes = 0,
@@ -229,7 +229,7 @@ inline bool DragAxes(const char* id, math::Vector3& v, float speed = 0.1f,
 /// @note 等比リンク付きのスケール入力。[▌X] [▌Y] [▌Z] [鍵]
 /// @note 鍵を閉じている間は、掴んだ成分の変化率を他成分へそのまま掛けて比率を保つ。
 /// @param[in,out] uniform リンク状態 (呼び出し側が保持する。ボタン押下でトグルされる)
-/// @return true if the vector changed
+/// @return ベクトルが変わったとき true。
 bool DragScaleAxes(const char* id, math::Vector3& scale, bool& uniform,
                    float speed = 0.01f);
 
@@ -416,7 +416,7 @@ struct RightReserveScope {
 [[nodiscard]] RightReserveScope BeginRightReserve(float reserve);
 void EndRightReserve(const RightReserveScope& scope);
 
-/// @note アセット参照欄 → AssetBrowser への「この参照先を一覧で見せろ」要求 (Unity の Ping 相当)。
+/// @note アセット参照欄 → AssetBrowser への「この参照先を一覧で見せろ」要求。
 /// @note widgets 層は EditorContext を知らないので one-shot の静的チャネルに積み、
 /// @note EditorApp が毎フレーム 1 回だけ取り出してパネル間リクエストへ移す。
 struct AssetRevealRequest {
@@ -469,7 +469,7 @@ inline bool AssetPathFieldWithLoad(const char* label, std::string& path,
 /// @note 透明を «黒い絵» と区別するため市松模様の上に載せ、縦横比を保って内接させる。
 bool TextureThumbnail(std::string& path, float size = 0.0f, const char* filterExts = nullptr);
 
-/// @brief サムネイル付きのテクスチャパス欄 (Unity の Material Inspector と同じ並び)。
+/// @brief サムネイル付きのテクスチャパス欄。
 /// @return path が変わったら true (サムネイルへのドロップを含む)。
 /// @see TextureThumbnail / AssetPathField
 bool TextureSlotField(const char* label, std::string& path,

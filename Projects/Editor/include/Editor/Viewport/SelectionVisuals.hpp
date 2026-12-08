@@ -67,7 +67,7 @@ inline void DrawSelectionAccent(ImDrawList* dl,
 }
 
 /// @note 正方形タイルは左端 3px のアクセントだけでは選択がサムネイルに埋もれるため、タイルを
-///       面で塗り主選択だけ濃く・強い枠で区別する (Unity Project / Unreal Content Browser 同様)。
+///       面で塗り主選択だけ濃く・強い枠で区別する。
 ///       フォーカスを失っている間は彩度を落とし「今キー入力が届く選択」と区別する。
 
 inline ImU32 TileSelectionFill(bool primary, bool focused)

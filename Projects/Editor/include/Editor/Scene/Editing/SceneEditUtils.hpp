@@ -2,7 +2,7 @@
 /// @brief   シーン編集の共有ヘルパー (削除・複製・スナップショット Undo)。
 /// @author  Hasegawa Jin
 /// @date    2026-07-08
-/// @note 削除 (Delete) や複製 (Ctrl+D) は Hierarchy パネルだけでなく Scene Viewport からも 実行できるべき操作 (Unity 互換)。パネルごとに実装が分かれると Undo の挙動が食い違うため一本化する。
+/// @note 削除 (Delete) や複製 (Ctrl+D) は Hierarchy パネルだけでなく Scene Viewport からも 実行できるべき操作。パネルごとに実装が分かれると Undo の挙動が食い違うため一本化する。
 #pragma once
 
 #include <Editor/Scene/Editing/Selection.hpp>
@@ -68,7 +68,7 @@ scene::EntityID DuplicateHierarchyRecursive(EditorContext& ctx,
     EditorContext& ctx, scene::EntityID parentId = scene::EntityID{});
 
 /// @note GameObject をリネームする Undo コマンドを返す。名前が変わらないなら nullptr。
-/// @note 以前は名前を 1 つ変えるためにシーン全体を 2 回 TOML シリアライズしていた (ExecuteSceneEditWithUndo 経由)。AI 側 (node.rename) は対象だけを戻す軽いコマンドを既に持っていたため、実体をここへ寄せる。 label は履歴に出る文言。AI 経由は "AI: " 接頭辞を付けて自分の編集を識別できるようにする。
+/// @note 名前を 1 つ変えるためにシーン全体をシリアライズしない。対象だけを戻す軽いコマンドで、AI 側 (node.rename) と実体を共有する。 label は履歴に出る文言。AI 経由は "AI: " 接頭辞を付けて自分の編集を識別できるようにする。
 /// @note applyNow はこの場で改名まで行うかどうか。呼び出し側で積み方が違うため引数にしている。
 /// @note Operator は UI へ即座に反映してから UndoStack::Push (再実行しない契約)。AI バスは UndoStack::Execute で適用するので、ここで適用すると dryRun が実際にシーンを書き換えてしまう。
 [[nodiscard]] std::unique_ptr<ICommand> MakeRenameNodeCommand(EditorContext& ctx,

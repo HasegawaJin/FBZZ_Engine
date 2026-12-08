@@ -339,7 +339,7 @@ struct AssetBrowserSettings {
     std::vector<PanelState> panels; ///< Asset Browser のインスタンス番号を添字とする個人用パネル設定。
 
     std::vector<std::string> bookmarks; ///< 全 Asset Browser が共有する、お気に入りフォルダーのパス。
-    /// @note フォルダの色分け (Unreal の Set Color 相当)。projectRoot 相対パス → IM_COL32 値。
+    /// @note フォルダの色分け。projectRoot 相対パス → IM_COL32 値。
     std::vector<std::pair<std::string, unsigned int>> folderColors; ///< プロジェクト相対フォルダーパスと IM_COL32 の色の対応を保存する。
     /// @note Set Color で最近使った色 (新しい順)。プロジェクトをまたいでも使い回せるよう保存する。
     std::vector<unsigned int> recentFolderColors; ///< 最近フォルダーに設定した表示色。新しい色が先頭。

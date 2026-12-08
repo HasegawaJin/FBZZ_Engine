@@ -136,7 +136,7 @@ void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
         // フレーム時間は Analysis > Rendering と同じ部品・同じ履歴で描く。
         widgets::FrameTimeHero(targetMs);
         widgets::FrameTimeGraph(targetMs, fontH * 1.7f);
-        // Pass sums retain their asynchronous source and are never substituted for a GPU frame total.
+        // パスの合計は非同期の取得元を保ち、GPU のフレーム合計の代わりには使わない。
         const auto summary = detail::SummarizeGpuDisplay(gpu, frame);
         if (summary.totalAvailable) {
             std::snprintf(value, sizeof(value), "%.2f", summary.totalMs);

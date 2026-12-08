@@ -272,6 +272,9 @@ public:
     /// @}
 
 private:
+    /// @brief オブジェクト参照を JSON 値へ変換する。
+    /// @param[in] reference 変換する参照。
+    /// @return GUID が空なら null。resolver があればその結果。なければ guid と unverified / missing の状態を持つオブジェクト。
     JsonValue ResolveObject(const scene::ScriptObjectReference& reference) const
     {
         if (reference.guid.empty()) {
@@ -286,6 +289,9 @@ private:
         value.Set("status", JsonValue(reference.id.IsValid() ? "unverified" : "missing"));
         return value;
     }
+    /// @brief 対応外の型の項目を status=unsupported として記録する。観測モードでなければ何もしない。
+    /// @param[in] name 項目名。
+    /// @param[in] type 対応外だった型名。
     void Unsupported(const char* name, const char* type)
     {
         if (!m_observations) {
@@ -296,6 +302,10 @@ private:
         value.Set("type", JsonValue(type));
         Store(PersistentKey(name), std::move(value));
     }
+    /// @brief エンティティ参照を JSON 値へ変換する。
+    /// @param[in] id 変換する EntityID。
+    /// @param[in] typeName 参照先の型名。
+    /// @return resolver があればその結果。なければ [index, generation] の配列。
     JsonValue ResolveEntity(scene::EntityID id, const char* typeName = "") const
     {
         if (m_entityResolver) {
@@ -306,6 +316,9 @@ private:
         value.Push(JsonValue(static_cast<int64_t>(id.generation)));
         return value;
     }
+    /// @brief 現在のオブジェクトへ項目を格納する。観測モードで同名の項目があれば m_error を設定する。
+    /// @param[in] key 項目の永続キー。
+    /// @param[in] value 格納する値。
     void Store(std::string key, JsonValue value)
     {
         if (m_observations && Current().Find(key) != nullptr) {
@@ -313,11 +326,13 @@ private:
         }
         Current().Set(std::move(key), std::move(value));
     }
-    bool m_observations = false;
-    EntityResolver m_entityResolver;
-    ObjectResolver m_objectResolver;
-    std::string m_error;
+    bool m_observations = false; ///< true なら項目ごとに観測情報 (状態・型) も出力する。
+    EntityResolver m_entityResolver; ///< エンティティ参照を JSON 値へ変換する関数。空なら [index, generation] を出す。
+    ObjectResolver m_objectResolver; ///< オブジェクト参照を JSON 値へ変換する関数。空なら guid だけを出す。
+    std::string m_error; ///< 最初に見つけたエラー。なければ空。
 
+    /// @brief 成分列から数値配列の JSON 値を作る。
+    /// @param[in] components 配列にする成分。
     static JsonValue MakeVec(std::initializer_list<float> components)
     {
         JsonValue array = JsonValue::MakeArray();
@@ -333,10 +348,10 @@ private:
         return m_pending.empty() ? m_result : m_pending.back().second;
     }
 
-    JsonValue m_result = JsonValue::MakeObject();
+    JsonValue m_result = JsonValue::MakeObject(); ///< 読み出した項目を収める JSON オブジェクト。
 
     std::vector<std::pair<std::string, JsonValue>> m_pending; ///< 構築中の入れ子オブジェクト (キー, 値)。配列要素はキーが空。
-    std::vector<std::pair<std::string, JsonValue>> m_pendingLists;
+    std::vector<std::pair<std::string, JsonValue>> m_pendingLists; ///< オブジェクト一覧の要素を集め終えるまで保留している (キー, 配列) の組。
 };
 
 /// @note Reflect() が公開する編集契約を値ではなくスキーマとして収集する。
@@ -606,6 +621,8 @@ public:
     /// @}
 
 private:
+    /// @brief 入れ子のスコープを閉じ、積んでいた項目とグループ名を元に戻す。
+    /// @return 閉じたスコープの項目。
     JsonValue FinishScope()
     {
         JsonValue field = std::move(m_scopeFields.back());
@@ -614,15 +631,21 @@ private:
         m_scopeGroups.pop_back();
         return field;
     }
+    /// @brief 対応外の型の項目を supported=false として現在のスコープへ追加する。
+    /// @param[in] name 項目名。
+    /// @param[in] type 対応外だった型名。
     void Unsupported(const char* name, const char* type)
     {
         JsonValue field = MakeField(name, type, JsonValue{});
         field.Set("supported", JsonValue(false));
         CurrentFields().Push(std::move(field));
     }
-    std::vector<JsonValue> m_scopeFields;
-    std::vector<std::string> m_scopeGroups;
-    bool m_includeDefaults = true;
+    std::vector<JsonValue> m_scopeFields; ///< 入れ子スコープごとの項目の積み上げ。末尾が現在のスコープ。
+    std::vector<std::string> m_scopeGroups; ///< 入れ子スコープに入る前のグループ名の積み上げ。
+    bool m_includeDefaults = true; ///< true なら項目に既定値を含める。
+    /// @brief アセット種別を契約上の型名へ変換する。
+    /// @param[in] type 変換するアセット種別。
+    /// @return 型名。未知の種別は "Unknown"。
     static const char* AssetTypeName(scene::ScriptAssetType type)
     {
         switch (type) {
@@ -646,6 +669,8 @@ private:
         return "Unknown";
     }
 
+    /// @brief 成分列から数値配列の JSON 値を作る。
+    /// @param[in] components 配列にする成分。
     static JsonValue MakeVec(std::initializer_list<float> components)
     {
         JsonValue array = JsonValue::MakeArray();
@@ -655,6 +680,11 @@ private:
         return array;
     }
 
+    /// @brief 項目のスキーマ (名前・表示名・型・既定値など) を持つ JSON オブジェクトを作る。
+    /// @param[in] name 項目名。
+    /// @param[in] type 型名。
+    /// @param[in] defaultValue 既定値。m_includeDefaults が false か stored が false なら出力しない。
+    /// @param[in] stored 保存対象の項目なら true。
     JsonValue MakeField(const char* name, const char* type, JsonValue defaultValue, bool stored = true) const
     {
         JsonValue field = JsonValue::MakeObject();
@@ -700,12 +730,20 @@ private:
         return field;
     }
 
+    /// @brief 単一値の項目を現在のスコープへ追加する。
+    /// @param[in] name 項目名。
+    /// @param[in] type 型名。
+    /// @param[in] defaultValue 既定値。
     void Add(const char* name, const char* type, JsonValue defaultValue)
     {
         CurrentFields().Push(MakeField(name, type, std::move(defaultValue)));
     }
 
     template<typename Value>
+    /// @brief 値の一覧の項目を、現在の要素を既定値として追加する。
+    /// @param[in] name 項目名。
+    /// @param[in] elementType 要素の型名。
+    /// @param[in,out] values 現在の要素。JsonReadReflector で JSON へ変換して既定値にする。
     void AddValueList(const char* name, const char* elementType, std::vector<Value>& values)
     {
         JsonValue defaults = JsonValue::MakeArray();
@@ -719,6 +757,11 @@ private:
         AddList(name, elementType, values.size(), std::move(defaults));
     }
 
+    /// @brief 一覧の項目を現在のスコープへ追加する。
+    /// @param[in] name 項目名。
+    /// @param[in] elementType 要素の型名。
+    /// @param[in] count 現在の要素数。
+    /// @param[in] defaults 既定値の配列。
     void AddList(const char* name, const char* elementType, std::size_t count, JsonValue defaults = JsonValue::MakeArray())
     {
         JsonValue field = MakeField(name, "list", std::move(defaults));
@@ -728,6 +771,12 @@ private:
     }
 
     template<typename Number>
+    /// @brief 範囲付きの数値項目を現在のスコープへ追加する。
+    /// @param[in] name 項目名。
+    /// @param[in] type 型名。
+    /// @param[in] defaultValue 既定値。
+    /// @param[in] min 下限。
+    /// @param[in] max 上限。
     void AddRange(const char* name, const char* type, JsonValue defaultValue, Number min, Number max)
     {
         JsonValue field = MakeField(name, type, std::move(defaultValue));
@@ -748,17 +797,17 @@ private:
         return m_pending.empty() ? m_fields : m_pending.back().second;
     }
 
-    JsonValue   m_fields = JsonValue::MakeArray();
-    std::string m_group;
+    JsonValue   m_fields = JsonValue::MakeArray(); ///< 最上位の項目一覧。
+    std::string m_group; ///< 現在のグループ名。次の項目に付く。
 
     std::vector<std::pair<std::string, JsonValue>> m_pending; ///< 構築中の入れ子スキーマ (フィールド名, フィールド配列)
 
     JsonValue m_discard = JsonValue::MakeArray(); ///< 配列は先頭要素のスキーマだけを採る。2 要素目以降はここへ捨てる。
-    int       m_suppress = 0;
+    int       m_suppress = 0; ///< 0 より大きい間は項目を追加しない入れ子の深さ。
 
-    std::vector<bool>        m_listElementCaptured;
-    std::vector<std::size_t> m_listCounts;
-    std::vector<bool>        m_captureDepth;
+    std::vector<bool>        m_listElementCaptured; ///< 一覧ごとに先頭要素のスキーマを採り終えたか。
+    std::vector<std::size_t> m_listCounts; ///< 一覧ごとの要素数。
+    std::vector<bool>        m_captureDepth; ///< 一覧の入れ子ごとに、項目を採取している要素かどうか。
 };
 
 /// @note 目標フィールド名に一致した1フィールドだけを JSON から書き込む。他フィールドは素通しする。
@@ -1203,6 +1252,9 @@ private:
         return true;
     }
     template<typename Callback>
+    /// @brief 対象パスが入れ子の項目に属するとき、子の書き込み器へ処理を委ねる。
+    /// @param[in] name 入れ子の項目名。
+    /// @param[in] callback 子の書き込み器を受け取って項目を走査する関数。
     void ApplyNested(const char* name, Callback callback)
     {
         const std::string prefix = std::string(PersistentKey(name)) + ".";
@@ -1229,6 +1281,7 @@ private:
         }
     }
 
+    /// @brief ApplyNested などで進めた対象パスを一段戻す。積んだパスがなければ何もしない。
     void LeaveSegment()
     {
         if (m_segmentStack.empty()) {
@@ -1238,8 +1291,11 @@ private:
         m_segmentStack.pop_back();
     }
 
-    std::vector<std::string> m_segmentStack;
+    std::vector<std::string> m_segmentStack; ///< 入れ子へ入る前の対象パスの積み上げ。
 
+    /// @brief 値を数値の配列として読む。
+    /// @param[out] values 読んだ数値。
+    /// @return 値が配列で読めたなら true。
     bool ReadNumberList(std::vector<float>& values)
     {
         if (!m_value.IsArray()) {
@@ -1257,6 +1313,9 @@ private:
         return true;
     }
 
+    /// @brief 値を整数の配列として読む。
+    /// @param[out] values 読んだ整数。
+    /// @return 値が配列で読めたなら true。
     bool ReadIntegerList(std::vector<int>& values)
     {
         if (!m_value.IsArray()) {
@@ -1274,6 +1333,9 @@ private:
         return true;
     }
 
+    /// @brief 値を 2 成分ベクトルの配列として読む。
+    /// @param[out] values 読んだベクトル。
+    /// @return 値が配列で読めたなら true。
     bool ReadVectorList(std::vector<math::Vector2>& values, int)
     {
         if (!m_value.IsArray()) {
@@ -1292,6 +1354,9 @@ private:
         return true;
     }
 
+    /// @brief 値を 3 成分ベクトルの配列として読む。
+    /// @param[out] values 読んだベクトル。
+    /// @return 値が配列で読めたなら true。
     bool ReadVectorList(std::vector<math::Vector3>& values, int)
     {
         if (!m_value.IsArray()) {
@@ -1310,6 +1375,9 @@ private:
         return true;
     }
 
+    /// @brief 値を 4 成分ベクトルの配列として読む。
+    /// @param[out] values 読んだベクトル。
+    /// @return 値が配列で読めたなら true。
     bool ReadVectorList(std::vector<math::Vector4>& values, int)
     {
         if (!m_value.IsArray()) {
@@ -1328,6 +1396,11 @@ private:
         return true;
     }
 
+    /// @brief 配列の先頭 count 個を数値として読み出す。
+    /// @param[in] value 読む配列。
+    /// @param[in] count 読み出す成分数。
+    /// @param[out] out 読んだ成分。
+    /// @return 配列で要素数が足りたなら true。
     static bool ReadNumbersFrom(const JsonValue& value, int count, float out[4])
     {
         if (!value.IsArray() || static_cast<int>(value.AsArray().size()) < count) {
@@ -1343,6 +1416,9 @@ private:
         return true;
     }
 
+    /// @brief 項目名が書き込み対象パスと一致するかを返す。
+    /// @param[in] name 走査中の項目名。
+    /// @return 適用済みかエラー中なら false。
     bool Match(const char* name)
     {
         if (m_applied || !m_error.empty()) {
@@ -1378,15 +1454,17 @@ private:
         return true;
     }
 
+    /// @brief 値の型が合わないエラーを m_error へ設定する。
+    /// @param[in] expected 期待した型の説明。
     void TypeError(const char* expected)
     {
         m_error = std::string("field '") + m_target + "' は " + expected + " を期待します";
     }
 
-    std::string      m_target;
-    const JsonValue& m_value;
-    bool             m_applied = false;
-    std::string      m_error;
+    std::string      m_target; ///< 書き込み対象の項目パス (入れ子はドット区切り)。
+    const JsonValue& m_value; ///< 書き込む JSON 値。
+    bool             m_applied = false; ///< 値を適用済みなら true。
+    std::string      m_error; ///< 最初に見つけたエラー。なければ空。
 };
 
 } // namespace fbzz::editor::ai

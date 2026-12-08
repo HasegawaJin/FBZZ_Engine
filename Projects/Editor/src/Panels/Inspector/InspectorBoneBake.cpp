@@ -1,5 +1,5 @@
 /// @file    InspectorBoneBake.cpp
-/// @brief   Explicit playback mode and safe CPU bone consumer defaults.
+/// @brief   明示的な再生モードと、安全な CPU ボーン消費側の既定値。
 /// @author  Hasegawa Jin
 /// @date    2026-10-12
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>

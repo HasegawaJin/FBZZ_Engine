@@ -858,7 +858,7 @@ void AssetBrowserPanel::HandleEntryClick(const Entry& e, EditorContext& ctx, boo
         m_doubleClickConsumed = false;
     }
 
-    // 選択確定はマウスリリース時 (Unity スタイル: D&D 開始後はスキップ)
+    // 選択確定はマウスリリース時
     if (!hov || !ImGui::IsMouseReleased(ImGuiMouseButton_Left) || e.isDir) {
         return;
     }
@@ -894,7 +894,7 @@ void AssetBrowserPanel::HandleEntryClick(const Entry& e, EditorContext& ctx, boo
         SelectAsset(ctx, e.path);
         m_pendingRenamePath.clear();
     } else {
-        // 選択済み & 単体選択状態での再クリック → 遅延リネーム (Unity スタイル)
+        // 選択済み & 単体選択状態での再クリック → 遅延リネーム
         // 合成パス (::mesh:: 仮想サブアセット) はリネーム不可
         const bool canRename = !e.isMount && !e.isPackageAsset && !e.isSubAsset;
         if (canRename && ctx.selectedAssetPath == e.path && m_selectedPaths.empty()) {
@@ -1065,7 +1065,7 @@ void AssetBrowserPanel::PasteClipboardAssets(EditorContext& ctx, const std::stri
     }
     OpenMenuFolder(destination);
 
-    // 貼り付けた項目をそのまま選択状態にする (Unity と同じく直後にリネーム/移動しやすくする)。
+    // 貼り付けた項目をそのまま選択状態にする。
     m_selectedPaths.clear();
     if (pastedPaths.size() == 1) {
         SelectAsset(ctx, pastedPaths.front());
@@ -1401,7 +1401,6 @@ void AssetBrowserPanel::DrawEntryContextMenu(const Entry& e, EditorContext& ctx,
     }
 
     // Library/Baked に隔離された生成物 (.anim 等) を Assets へ取り出す
-    // (Unity の "Extract From Prefab" 相当)。
     // 隔離した .anim は再インポートのたびに上書きされるので、手で調整したいときは
     // 上書きされない実体が要る。新しい GUID を振ればモデル原本 から切り離される。
     // 元の参照は書き換えない。全部を新しい方へ向けると「複製したつもりが元も変わった」
@@ -1667,7 +1666,7 @@ void AssetBrowserPanel::DrawEntry(const Entry& e, EditorContext& ctx, const SubA
     // 単一選択のときは主選択かどうかを区別する意味がないので常に濃い表現にする。
     const bool multiSelection = m_selectedPaths.size() > 1;
     const bool emphasized     = primarySelected || !multiSelection;
-    // フォーカスを失っている間は彩度を落とす (Unity の Project ウィンドウと同じ)。
+    // フォーカスを失っている間は彩度を落とす。
     const bool panelFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();

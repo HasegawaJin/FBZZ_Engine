@@ -1,5 +1,5 @@
 /// @file    SpatialDebugOverlay.hpp
-/// @brief   Validated immutable spatial snapshots to bounded Scene View value commands.
+/// @brief   検証済みの不変な空間スナップショットを、上限付きの Scene View 値コマンドへ変換する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once
@@ -34,8 +34,8 @@ struct SpatialDebugOverlayResult {
     std::string status;
 };
 
-/// @brief Append validated snapshot values without retaining producer or scene owners.
-/// @note Per-target commands are capped by settings and the output is globally capped at 8192.
+/// @brief 検証済みのスナップショットの値を追記する。生成元やシーンの所有物は保持しない。
+/// @note 対象ごとのコマンド数は設定で、出力全体は 8192 件で上限を掛ける。
 SpatialDebugOverlayResult BuildRenderBvhDebugCommands(const renderer::RenderBvhDebugSnapshot& snapshot,
     const SpatialDebugTargetSettings& settings, const SpatialDebugOverlayContext& context,
     std::vector<scene::ScriptDebugDrawCommand>& commands);
@@ -48,7 +48,7 @@ void UpdateSpatialDebugRequests(EditorContext& ctx, scene::Scene* activeScene, b
 void BuildSpatialDebugOverlay(EditorContext& ctx, const scene::Scene& activeScene,
     uint32_t outputId, uint32_t outputGeneration, uint64_t currentResourceFrameStamp,
     std::vector<scene::ScriptDebugDrawCommand>& commands, bool shadowQueriesEnabled = true);
-/// @brief Immediately retire both publications on Stop and Shutdown.
+/// @brief Stop と Shutdown で、2 つの公開物をただちに失効させる。
 void ResetSpatialDebugCapture();
 
 } // namespace fbzz::editor

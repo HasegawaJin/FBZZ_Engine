@@ -369,7 +369,7 @@ struct EditorContext {
     /// @note  Play 中のカーソル要求を、スクリプトを書き換えずに一時的に外す口。
     /// @note Confined + 非表示のゲームを Editor で触るとき、確認のたびにスクリプトへ手を入れて再ビルドさせたくない。
     enum class PlayCursorOverride {
-        Game,      /// @note ゲーム (cursor.Push / SetLockMode) の要求どおりにする
+        Game,      ///< ゲーム (cursor.Push / SetLockMode) の要求どおりにする
         Free       /// @note 常に None + 表示 (デバッグ用)
     };
     PlayCursorOverride playCursorOverride = PlayCursorOverride::Game; ///< Play 中にゲームのカーソル制御を使うか、Editor で一時的に解放するか。
@@ -380,7 +380,7 @@ struct EditorContext {
         TerrainSculpt,
         TerrainPaint,
         Grid,
-        TerrainHole, /// @note 保存済み int 値を変えないため末尾に置く
+        TerrainHole, ///< 保存済み int 値を変えないため末尾に置く
     };
     MapTool mapActiveTool = MapTool::TerrainSculpt; ///< マップ制作で現在選択しているツール。
     bool  mapHierarchyFilter = true; ///< Map Mode 中の Hierarchy を地形・グリッド・水のオブジェクトだけに絞るか。
@@ -417,7 +417,7 @@ struct EditorContext {
     /// @note  ギズモ
     enum class GizmoMode  { Translate, Rotate, Scale };
     enum class GizmoSpace { World, Local };
-    /// @note  ギズモを置く基準点 (Unity の Pivot / Center トグル相当)。
+    /// @note  ギズモを置く基準点。
     /// @note  Pivot はプライマリ選択の原点。複数選択で回すと「たまたま最初に選んだもの」が軸になる。
     /// @note  Center は選択全体のバウンズ中心を軸にする (足元原点のキャラなど単一選択でも効く)。
     enum class GizmoPivot { Pivot, Center };
@@ -434,7 +434,7 @@ struct EditorContext {
     float snapScale    = 0.25f; ///< スケールスナップの刻み幅。元の寸法に対する倍率。
 
     /// @note  頂点スナップ / 面スナップ (ViewportPanel が押下状態を反映する)。
-    /// @note V 押下中は選択メッシュの頂点を他メッシュの頂点へ吸着し、Ctrl+Shift ドラッグ中はカーソル下のサーフェスへ接地させる (Unity 互換)。
+    /// @note V 押下中は選択メッシュの頂点を他メッシュの頂点へ吸着し、Ctrl+Shift ドラッグ中はカーソル下のサーフェスへ接地させる。
     bool  vertexSnapActive  = false; ///< キーを押している間、ドラッグ中の選択メッシュを頂点へ吸着させるか。
     bool  surfaceSnapActive = false; ///< キーを押している間、ドラッグ中の選択をカーソル下の面へ接地させるか。
     /// @note  面スナップ時に、接地面の法線へオブジェクトの上方向を合わせるか。
@@ -478,7 +478,7 @@ struct EditorContext {
     bool showVFXPaths      = false; ///< Scene View に VFX の経路の診断オーバーレイを表示するか。
     bool showTerrainBounds = false; ///< Scene View に Terrain の境界の診断オーバーレイを表示するか。
     bool showLODBounds     = false; ///< Scene View に LOD の境界の診断オーバーレイを表示するか。
-    /// @brief Scene View diagnostics are opt-in and never persisted in project render settings.
+    /// @brief Scene View の診断表示は利用者が明示的に有効にするもので、プロジェクトの描画設定へは保存しない。
     SpatialDebugVisualization spatialDebugVisualization; ///< Scene View 専用の空間診断設定。プロジェクトの描画設定には保存しない。
     /// @}
     /// @brief Scene View のコンポーネントアイコン全体の表示。false ならアイコンのピッキングも止まる。
@@ -674,7 +674,7 @@ struct EditorContext {
     /// @note Asset Browser のアイコンサイズ / ツリー幅はここには持たない。パネルは複数開けるので「どのパネルの値か」が決まらず、1 パネルぶんの状態は EditorSettings::assetBrowserPanels[instance] が唯一の持ち場で OnLoadSettings / OnSaveSettings だけで往復する。
     float                                   editorUiScale              = 1.0f; ///< Editor 全体の UI スケール倍率。EditorSettings に保存する。
     std::vector<std::string>                assetBrowserBookmarks; ///< 全 Asset Browser が共有する、お気に入りフォルダーのパス。
-    /// @note  フォルダごとの色 (Unreal の Set Color 相当)。キーは絶対パス、値は IM_COL32 の packed 値。
+    /// @note  フォルダごとの色。キーは絶対パス、値は IM_COL32 の packed 値。
     /// @note Favorites と同じく EditorSettings 経由で永続化され、左ツリー・グリッド・パンくずの複数の描画箇所が同じ 1 つの表を引くため ctx に置く。
     std::unordered_map<std::string, uint32_t> assetBrowserFolderColors; ///< フォルダーの絶対パスから IM_COL32 の表示色を引く永続設定。
     /// @note  一覧を作り直すべき変更が起きた回数。

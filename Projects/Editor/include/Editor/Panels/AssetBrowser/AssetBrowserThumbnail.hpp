@@ -83,7 +83,7 @@ struct Image {
 };
 
 /// @note CPU only; the caller creates and releases GPU resources on the renderer thread.
-/// @note Encoded file and decoded pixel limits are checked before allocation. Cubemap/array/volume DDS are unsupported.
+/// @note 確保の前に、エンコード済みファイルとデコード後のピクセル数の上限を検査する。Cubemap / 配列 / ボリュームの DDS は非対応。
 [[nodiscard]] Image Decode(const std::filesystem::path& path);
 
 } // namespace fbzz::editor::assetthumbnail

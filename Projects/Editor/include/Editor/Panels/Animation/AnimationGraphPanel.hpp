@@ -42,8 +42,8 @@ protected:
 
 private:
     /// グラフ上のノード種別。
-    /// @note 以前は fromStateIndex の符号 (-2=Any State / -3=Entry) で表現しており、
-    ///       Entry がコンテキストメニュー分岐から漏れる不具合を招いた。種別は型で持つ。
+    /// @note 種別は fromStateIndex の符号 (-2=Any State / -3=Entry) ではなく型で持つ。
+    ///       符号で表すと、Entry がコンテキストメニューの分岐から漏れるため。
     enum class NodeKind { None, State, AnyState, Entry, Slot };
 
     struct LinkRef {
@@ -77,33 +77,77 @@ private:
                                 const std::vector<int>& selectedLinks);
     /// 単一ステートを選択し直し、キャンバス側のハイライトも合わせる。
     void SelectStateByName(const scene::AnimatorComponent& animator, const std::string& name);
+    /// @brief パネルが保持する選択状態を空にする。
     void ClearSelectionState();
 
+    /// @brief ステートのノード ID を返す。
+    /// @param[in] stateIndex ステートの添字。
     static int NodeId(int stateIndex);
+    /// @brief ステートの入力ピン ID を返す。
+    /// @param[in] stateIndex ステートの添字。
     static int InputPinId(int stateIndex);
+    /// @brief ステートの出力ピン ID を返す。
+    /// @param[in] stateIndex ステートの添字。
     static int OutputPinId(int stateIndex);
+    /// @brief 遷移のリンク ID を返す。
+    /// @param[in] fromStateIndex 遷移元ステートの添字。
+    /// @param[in] transitionIndex 遷移元ステート内の遷移の添字。
     static int LinkId(int fromStateIndex, int transitionIndex);
+    /// @brief Any State 疑似ノードのノード ID を返す。
     static int AnyStateNodeId();
+    /// @brief Any State 疑似ノードの出力ピン ID を返す。
     static int AnyStateOutputPinId();
+    /// @brief Any State からの遷移のリンク ID を返す。
+    /// @param[in] transitionIndex Any State 内の遷移の添字。
     static int AnyStateLinkId(int transitionIndex);
+    /// @brief Entry 疑似ノードのノード ID を返す。
     static int EntryNodeId();
+    /// @brief Entry 疑似ノードの出力ピン ID を返す。
     static int EntryOutputPinId();
+    /// @brief Entry からデフォルトステートへのリンク ID を返す。
     static int EntryLinkId();
     /// Slot 疑似ノード。遷移グラフに繋がらないためピンを持たない。
     static int SlotNodeId();
 
+    /// @brief Inspector で起きた改名要求を取り込み、名前で保持している選択・編集状態へ反映する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void ApplyInspectorRenames(EditorContext& ctx);
+    /// @brief 選択中のアセットから、編集対象の Controller のパスを更新する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     void UpdateControllerPath(EditorContext& ctx);
+    /// @brief Controller アセットを読み込んで編集対象にする。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in] docPath Controller アセットのパス。
+    /// @return 読み込めたら true。
     bool LoadControllerDocument(EditorContext& ctx, const std::string& docPath);
+    /// @brief アセットとして開いた Controller のグラフを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in] docPath Controller アセットのパス。
+    /// @param[in] allowEditing false なら閲覧のみにする。
     void DrawControllerDocument(EditorContext& ctx, const std::string& docPath, bool allowEditing);
+    /// @brief シーン上の Animator のグラフを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in] allowEditing false なら閲覧のみにする。
     void DrawSceneAnimator(EditorContext& ctx, bool allowEditing);
+    /// @brief 開いている Blend Tree の階層をパンくずリストとして描く。
+    /// @param[in] animator 対象の Animator。
     void DrawBlendTreeBreadcrumb(const scene::AnimatorComponent& animator);
+    /// @brief ノードグラフのキャンバスを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
+    /// @param[in] graphKey キャンバスの状態を識別するキー。
     void DrawGraphCanvas(EditorContext& ctx, scene::AnimatorComponent& animator, const std::string& graphKey);
+    /// @brief Controller アセットの選択を Inspector へ公開する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in] docPath Controller アセットのパス。
     void PublishControllerSelection(EditorContext& ctx, const std::string& docPath) const;
 
     /// 編集対象レイヤー (Base Layer / 各 AnimationLayer) を切り替えるツールバー。
     void DrawLayerSelector(EditorContext& ctx, scene::AnimatorComponent& animator,
                            bool allowEditing);
+    /// @brief ツールバーを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
     void DrawToolbar(EditorContext& ctx, scene::AnimatorComponent& animator);
     /// Base Layer と各レイヤーのマスクを重ねた結果を、ボーンごとの持ち分として見せる。
     /// @note マスクを 1 枚ずつ開いても「Base が何 % 残るか」は出てこない。合成後の数字はここにしか置き場がない。
@@ -114,15 +158,27 @@ private:
     /// 実行しないと分からない壊れ方 (参照切れ・クリップ未設定・到達不能) を 1 箇所に集める。
     /// @note 警告は BlendTree 編集画面とマスク監査に散っており、遷移条件の参照切れはどこにも出ていなかった。
     void DrawGraphIssues(EditorContext& ctx, scene::AnimatorComponent& animator);
+    /// @brief ズーム倍率の操作 UI を描く。
     void DrawZoomControls();
     /// ホイールズーム (カーソル位置固定) + Shift/Alt ホイールパン。
     /// メインキャンバスと Blend Tree キャンバスで同じ操作感を共有する。
     void DrawParameterSidebar(EditorContext& ctx, scene::AnimatorComponent& animator);
+    /// @brief ステートマシンのノードキャンバスを描く。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
+    /// @param[in] instanceId 対象を識別するインスタンス ID。
     void DrawNodeCanvas(EditorContext& ctx, scene::AnimatorComponent& animator, const std::string& instanceId);
     void DrawBlendTreeCanvas(EditorContext& ctx,
                              scene::AnimatorComponent& animator,
                              const std::string& instanceId);
+    /// @brief シーン上のオブジェクトの選択を Inspector へ公開する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in] gameObject 選択する GameObject。
     void PublishSelection(EditorContext& ctx, const scene::GameObject& gameObject) const;
+    /// @brief ステートを追加する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
+    /// @param[in] baseName 新しいステート名の元になる名前。
     void AddState(EditorContext& ctx, scene::AnimatorComponent& animator, const char* baseName);
     /// 右クリック位置やドロップ位置など、論理グリッド座標を指定してステートを作成する。
     void AddStateAt(EditorContext& ctx,
@@ -136,8 +192,22 @@ private:
                         scene::AnimatorComponent& animator,
                         int stateIndex,
                         const std::string& instanceId);
+    /// @brief ステート間に遷移を追加する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
+    /// @param[in] fromStateIndex 遷移元ステートの添字。
+    /// @param[in] toStateIndex 遷移先ステートの添字。
     void AddTransition(EditorContext& ctx, scene::AnimatorComponent& animator, int fromStateIndex, int toStateIndex);
+    /// @brief ステートの位置を自動で整列する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
+    /// @param[in] instanceId 対象を識別するインスタンス ID。
     void AutoLayoutStates(EditorContext& ctx, scene::AnimatorComponent& animator, const std::string& instanceId);
+    /// @brief ステートを削除する。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in,out] animator 編集対象の Animator。
+    /// @param[in] stateIndex 削除するステートの添字。
+    /// @param[in] instanceId 対象を識別するインスタンス ID。
     void DeleteState(EditorContext& ctx, scene::AnimatorComponent& animator, int stateIndex, const std::string& instanceId);
     void RenameState(EditorContext& ctx,
                      scene::AnimatorComponent& animator,
@@ -156,7 +226,12 @@ private:
     void AdoptStateRename(const std::string& oldName, const std::string& newName);
     /// Inspector の Layers 欄で起きた改名を、Graph が名前で保持する編集対象へ反映する。
     void AdoptLayerRename(const std::string& oldName, const std::string& newName);
+    /// @brief 存在しなくなったステート・遷移を指す選択を外す。
+    /// @param[in] animator 対象の Animator。
     void ClearInvalidSelection(const scene::AnimatorComponent& animator);
+    /// @brief リンク ID を、遷移元・遷移先と遷移の添字へ引き直す。
+    /// @param[in] linkId 引き直すリンク ID。
+    /// @param[in] animator 対象の Animator。
     LinkRef ResolveLink(int linkId, const scene::AnimatorComponent& animator) const;
 
     /// VFX と Animation のパン・ズーム・選択・リンク操作を同じ実装へ集約する。

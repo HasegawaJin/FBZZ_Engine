@@ -1,5 +1,5 @@
 /// @file    AssetBrowserThumbnail.cpp
-/// @brief   CPU image decoding with fixed allocation and thumbnail bounds.
+/// @brief   CPU での画像デコード。確保サイズとサムネイルサイズに固定の上限を持つ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-11
 #include <Editor/Panels/AssetBrowser/AssetBrowserThumbnail.hpp>
@@ -32,7 +32,7 @@ Image Resize(const uint8_t* pixels, uint32_t width, uint32_t height, size_t rowP
     out.sourceWidth = width;
     out.sourceHeight = height;
     out.rgba.resize(static_cast<size_t>(out.width) * out.height * 4);
-    // Area averaging in premultiplied alpha keeps transparent sprites free of dark fringes.
+    // 乗算済みアルファで面積平均を取ると、透明なスプライトに暗い縁が出ない。
     for (uint32_t y = 0; y < out.height; ++y) {
         const uint32_t y0 = y * height / out.height;
         const uint32_t y1 = std::max(y0 + 1, (y + 1) * height / out.height);

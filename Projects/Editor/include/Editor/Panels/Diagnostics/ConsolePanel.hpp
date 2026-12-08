@@ -102,7 +102,7 @@ private:
     bool             m_cachedShowError = false; ///< m_rows を組み立てたときの Error 表示条件。
     bool             m_cachedCollapse  = false; ///< m_rows を組み立てたときに同じログをまとめていたか。
     /// @note フィルタ前の総数 (ツールバーのトグルに出す件数)。添字は LogLevel の値。
-    /// @note 以前は W / E だけを数えて別の場所に出しており、「INFO が何件あるのか」が分からなかった。
+    /// @note INFO を含む全レベルを数えるので、ツールバーのトグルで「INFO が何件あるのか」が分かる。
     std::array<int, 4> m_levelCounts = {}; ///< Console に表示するログレベル別の件数。
 
     /// @note 選択中の行 (ConsoleSink の通し番号)。0 は「無し」を表す番兵で、

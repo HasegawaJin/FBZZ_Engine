@@ -1,5 +1,5 @@
 /// @file    SceneDirtyTracker.hpp
-/// @brief   Tracks whether the active scene differs from the last clean snapshot.
+/// @brief   アクティブなシーンが最後のクリーンなスナップショットと異なるかを追跡する。
 /// @author  Hasegawa Jin
 /// @date    2026-05-26
 #pragma once

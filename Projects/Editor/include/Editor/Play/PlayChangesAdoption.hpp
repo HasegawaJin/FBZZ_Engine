@@ -1,5 +1,5 @@
 /// @file    PlayChangesAdoption.hpp
-/// @brief   Selected native authoring values and generated data forests use explicit checked Play adoption.
+/// @brief   選択した Native オーサリング値と生成データの森を、検査付きの明示的な Play 取り込みで扱う。
 /// @author  Hasegawa Jin
 /// @date    2026-10-24
 #pragma once

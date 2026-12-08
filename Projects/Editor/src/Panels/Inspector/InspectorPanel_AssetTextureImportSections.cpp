@@ -68,7 +68,7 @@ void DrawSpriteEditorShortcut(EditorContext& ctx, const std::string& absPath, co
                               asset::TextureAsset& s_texAsset, ImportCategory texCategory)
 {
     auto& s = s_texAsset.settings;
-    // 画像選択から Sprite Editor までを 1 クリックにする (Unity の Sprite Editor 導線と同様)。
+    // 画像選択から Sprite Editor までを 1 クリックにする。
     // Texture Type の変更と .meta 作成を別々に要求せず、前処理を安全にまとめて行う。
     // Sprite として扱えない分類 (.hdr / .exr / .dds) では導線ごと出さない。押しても
     // Sanitize で Sprite 型が戻されるだけで、何も起きないボタンになるため。

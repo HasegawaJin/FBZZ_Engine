@@ -333,7 +333,7 @@ void DrawModelImportSettings(EditorContext& ctx, const std::string& absPath, con
     }
     dirty |= DrawModelGeneralSettings(options);
 
-    // Animation (Unity の Model Import Settings > Animation 相当)
+    // Animation
     // .fbx.meta には既定から外れた設定しか書かないため、meta だけではクリップの
     // 全体像が出ない。原本を軽量スキャンして名前を並べ、meta の値を重ねて表示する。
     ImGui::SeparatorText("Animation");

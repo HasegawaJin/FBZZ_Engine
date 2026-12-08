@@ -1,5 +1,5 @@
 /// @file    PlaySettingsAdoption.hpp
-/// @brief   Captured Play settings keep stable birth proofs and primitive handles for explicit post-Stop adoption.
+/// @brief   捕捉した Play 設定は、Stop 後の明示的な取り込みのために、安定した生成の証明とプリミティブのハンドルを保つ。
 /// @author  Hasegawa Jin
 /// @date    2026-10-06
 #pragma once

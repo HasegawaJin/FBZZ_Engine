@@ -24,7 +24,7 @@ class OpData {
 public:
     enum class Type { Null, Bool, Int, Float, String, Vec3, Array, Object };
 
-    /// @brief Object members retain insertion order.
+    /// @brief オブジェクトのメンバーは挿入順を保つ。
     /// @note 応答の並びが呼び出しごとに変わると、AI が前回の応答と差分を取れないため。
     using Array  = std::vector<OpData>;
     using Member = std::pair<std::string, OpData>;

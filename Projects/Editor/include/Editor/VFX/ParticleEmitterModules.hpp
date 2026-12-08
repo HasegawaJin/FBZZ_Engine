@@ -37,14 +37,14 @@ void DrawParticleEmitterPlaybackButtons(scene::ParticleEmitter& emitter);
 /// channels マスクは含まない (内蔵の力では相手が 1 体に決まっていて意味を持たない)。
 /// @param[in] showSpace 座標系の選択を出すか。シーンに置いた力場は原点も向きも GameObject の
 ///        Transform が決めるので false にする (出すと «効かない選択肢» を編集させることになる)。
-/// @return true if any field was changed
+/// @return いずれかの項目が変わったとき true。
 bool DrawFlowFieldSettings(scene::FlowFieldSettings& force, EditorContext& ctx,
                                     bool showSpace = true);
 
 /// 力のリスト (追加・削除つき)。エミッター内蔵の力 (ParticleEmitter::localForces) と
 /// シーンに置いた場 (FlowField::forces) が同じ UI を共有する。
 /// @param[in] showSpace 座標系の選択を出すか。シーンの力場は Transform が原点を決めるので false。
-/// @return true if any field was changed
+/// @return いずれかの項目が変わったとき true。
 bool DrawFlowFieldList(std::vector<scene::FlowFieldSettings>& forces,
                                 EditorContext& ctx, bool showSpace = true);
 

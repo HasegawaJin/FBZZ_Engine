@@ -1,5 +1,5 @@
 /// @file    WaterfallFluidBake.hpp
-/// @brief   Connected waterfall bake progress and editor operations.
+/// @brief   接続された滝の Bake の進捗と Editor 操作。
 /// @author  Hasegawa Jin
 /// @date    2026-11-11
 #pragma once

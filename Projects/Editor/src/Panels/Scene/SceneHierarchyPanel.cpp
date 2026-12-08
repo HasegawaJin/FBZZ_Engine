@@ -318,7 +318,7 @@ void SaveSelectedAsAsset(EditorContext& ctx, const std::string& objectName,
     }
     scene::Scene& scene = *ctx.activeScene;
 
-    // 保存 + インスタンス接続をまとめて実行する (Unity 互換の Create Prefab)。
+    // 保存 + インスタンス接続をまとめて実行する。
     // 接続したルート GO は rootSelection に返り、Undo で接続解除に使う。
     const std::string path = UniqueAssetPath(ctx, objectName, subDirectory, extension);
     std::vector<scene::EntityID> rootSelection;
@@ -498,7 +498,7 @@ int HiddenGeneratedCount(const EditorContext& ctx, const scene::GameObject& go, 
 
 /// @brief F2 インラインリネームの状態一式 (パネルメンバーへの参照)。
 struct InlineRenameState {
-    scene::EntityID& id;        /// @note リネーム対象 (無効 = リネーム中でない)
+    scene::EntityID& id;        ///< リネーム対象 (無効 = リネーム中でない)
     char*            buffer;
     size_t           bufferSize;
     bool&            focusPending;
@@ -506,8 +506,8 @@ struct InlineRenameState {
 
 /// @brief ツリーを「開いて見せる」ための状態一式 (パネルメンバーへの参照)。
 struct HierarchyRevealState {
-    scene::EntityID&              pendingExpand; /// @note SetParent 直後に開くノード
-    scene::EntityID&              scrollTo;      /// @note 行までスクロールする対象
+    scene::EntityID&              pendingExpand; ///< SetParent 直後に開くノード
+    scene::EntityID&              scrollTo;      ///< 行までスクロールする対象
     std::unordered_map<std::string, bool>& expansionRequests;
 };
 
@@ -825,7 +825,7 @@ void DrawHierarchyNode(EditorContext& ctx,
     }
     outVisible.push_back(id);
 
-    // F2 インラインリネーム: 行をそのまま入力欄に置き換える (Unity 互換)
+    // F2 インラインリネーム: 行をそのまま入力欄に置き換える
     // 画面隅のポップアップだと視線移動とマウス移動が毎回発生するため、その場で書き換える。
     if (rename.id == id) {
         ImGui::PushID(static_cast<int>(id.index));
@@ -865,7 +865,7 @@ void DrawHierarchyNode(EditorContext& ctx,
     const bool isLocked       = visited.locked.contains(key);
     const bool isEditorHidden  = ctx.editorHiddenGuids.contains(go.instanceId);
     const bool isPrimarySelected = ctx.PrimarySelected() == id;
-    // Prefab インスタンスを青色で識別し、通常 GO と視覚的に区別する (Unity 互換の UX)。
+    // Prefab インスタンスを青色で識別し、通常 GO と視覚的に区別する。
     const bool isPrefabInstance = !go.prefabAssetPath.empty();
 
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanAvailWidth
@@ -1029,7 +1029,7 @@ void DrawHierarchyNode(EditorContext& ctx,
         }
         if (nodeHovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)
             && !isLocked && !iconAreaClick) {
-            // メッシュバウンズ基準で注視点・距離を決める (Unity の Frame Selected 互換)
+            // メッシュバウンズ基準で注視点・距離を決める
             math::Vector3 focusCenter = go.transform.position;
             float focusRadius = 0.0f;
             ComputeGameObjectBounds(go, focusCenter, focusRadius);

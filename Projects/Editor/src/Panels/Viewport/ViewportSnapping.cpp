@@ -422,7 +422,7 @@ bool HandleViewportSnapping(EditorContext& ctx, const ImVec2& vpMin, const ImVec
     const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
     const bool hasSelection = !ctx.selectedEntities.empty();
 
-    // V は押している間だけ有効 (Unity と同じモーメンタリ操作)。
+    // V は押している間だけ有効。
     const bool vertexKey  = !io.WantTextInput && ImGui::IsKeyDown(ImGuiKey_V) && !io.KeyCtrl;
     const bool surfaceKey = io.KeyCtrl && io.KeyShift;
 

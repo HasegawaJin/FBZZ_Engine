@@ -46,10 +46,10 @@ using asset::SequenceTrackType;
 int ChannelCount(SequenceTrackType type)
 {
     switch (type) {
-    // position / rotation / scale
+    // 位置 / 回転 / スケール
     case SequenceTrackType::Transform:
         return 3;
-    // float / v2 / v3 / v4 / int / bool
+    // float / v2 / v3 / v4 / int / bool の各型
     case SequenceTrackType::Property:
         return 6;
     default:

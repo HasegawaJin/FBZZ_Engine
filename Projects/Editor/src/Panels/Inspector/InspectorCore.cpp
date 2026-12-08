@@ -78,10 +78,10 @@ struct ScriptInspectorFrame {
     /// @note  編集開始時の値 (Undo の before)。index → スナップショット。
     std::vector<std::string> beforeSnapshots;
     ImGuiID activeBefore     = 0;
-    int     editingIndex     = -1;   /// @note この frame に編集が始まったカード
-    int     removeIndex      = -1;   /// @note ⋯ → Remove Component
+    int     editingIndex     = -1;   ///< この frame に編集が始まったカード
+    int     removeIndex      = -1;   ///< ⋯ → Remove Component
     bool    canTrackUndo     = false;
-    bool    active           = false; /// @note Begin〜End の内側か
+    bool    active           = false; ///< Begin〜End の内側か
 };
 ScriptInspectorFrame s_scriptFrame;
 
@@ -90,9 +90,9 @@ ScriptInspectorFrame s_scriptFrame;
 /// @note  「そのスクリプトだけ」を読み書きできる。全シーン再構築にせずに済み、選択も維持される。
 struct ScriptUndoTracker {
     ImGuiID     activeId = 0;
-    std::string before;        /// @note 編集開始時のスナップショット
-    std::string instanceId;    /// @note 対象 GameObject
-    std::string typeName;      /// @note 対象スクリプトの型 (index だけだと取り違える)
+    std::string before;        ///< 編集開始時のスナップショット
+    std::string instanceId;    ///< 対象 GameObject
+    std::string typeName;      ///< 対象スクリプトの型 (index だけだと取り違える)
     int         scriptIndex = -1;
     bool        active = false;
 };

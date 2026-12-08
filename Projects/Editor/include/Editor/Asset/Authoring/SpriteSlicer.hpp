@@ -52,7 +52,7 @@ struct Result {
                                   uint32_t textureWidth, uint32_t textureHeight,
                                   const GridParams& params);
 
-/// @note alpha が連結した島ごとに外接矩形を作る (Unity の Automatic Slice 相当)。
+/// @note alpha が連結した島ごとに外接矩形を作る。
 [[nodiscard]] Result GenerateAutoTrim(const std::string& imagePath,
                                       const AutoTrimParams& params);
 

@@ -47,7 +47,7 @@ public:
 
     /// @return 更新した他インスタンス数。差分採取または保存の失敗は -1。
     /// @note 保存前に差分を採り、未変更の古い値を個別変更として保護しない。
-    /// @note In preserve mode, instances with local topology changes are skipped until explicit structure review and Apply.
+    /// @note preserve モードでは、ローカルでトポロジーを変えたインスタンスは、構造レビューと Apply が済むまで飛ばす。
     static int ApplyAndPropagate(scene::Scene& scene, scene::EntityID rootEntity,
                                  const std::string& projectRoot = "",
                                  bool preserveOverrides = true);
@@ -61,7 +61,7 @@ public:
                        const PrefabOverrideSet* keepOverrides = nullptr);
 
     /// @note Preserves property overrides; local additions, deletions or parent changes retain the old objects and baseline until explicit structure review and Apply.
-    /// @note Incoming template topology updates retain the existing safe replacement behavior when local topology matches the baseline.
+    /// @note 取り込むテンプレートのトポロジー更新は、ローカルのトポロジーが基準と一致するとき、既存の安全な置き換えをそのまま使う。
     static bool RefreshInstanceKeepingOverrides(scene::Scene& scene,
                                                 scene::EntityID rootEntity,
                                                 std::vector<scene::EntityID>& outNewRoots,

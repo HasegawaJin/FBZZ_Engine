@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-07-08
 ///
-/// @note アタッチした瞬間にメッシュへフィットさせる (Unity と同じ)。Inspector の Add Component と
+/// @note アタッチした瞬間にメッシュへフィットさせる。Inspector の Add Component と
 ///       Hierarchy の Create の両方がここを使う。メッシュが無い GameObject は Unity 相当の既定値
 ///       (Box 1m³ / Sphere r0.5 / Capsule r0.5,h2 / Cylinder r0.5,h2)。
 #pragma once
@@ -119,7 +119,7 @@ inline scene::SphereColliderComponent MakeFittedSphereCollider(scene::GameObject
     scene::SphereColliderComponent col;
     math::Vector3 half, center;
     if (FitFromGameObject(go, half, center)) {
-        // bounds 外接 (Unity と同じ規則)
+        // bounds 外接
         col.SetRadius(std::max({ half.x, half.y, half.z }));
         col.SetCenter(center);
     }

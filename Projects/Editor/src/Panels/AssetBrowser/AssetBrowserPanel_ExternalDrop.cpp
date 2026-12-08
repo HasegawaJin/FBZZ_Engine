@@ -69,7 +69,7 @@ void AssetBrowserPanel::ConsiderExternalDropTarget(
         m_externalDrop.hit       = true;
     }
 
-    // (2) ドラッグ中: ドロップ確定前のフォルダをハイライトして落とし先を明示する (Unity 風)。
+    // (2) ドラッグ中: ドロップ確定前のフォルダをハイライトして落とし先を明示する。
     if (m_extDragActive && contains(m_extDragPoint)) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(mn, mx, ImGui::GetColorU32(ImVec4(0.35f, 0.62f, 0.95f, 0.16f)), 3.0f);

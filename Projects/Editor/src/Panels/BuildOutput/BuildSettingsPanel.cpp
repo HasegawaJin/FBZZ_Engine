@@ -240,7 +240,7 @@ void BuildSettingsPanel::OnRenderContent(EditorContext& ctx)
     }
 }
 
-/// @note Scenes in Build
+/// @note Build に含めるシーン (Scenes in Build)
 
 void BuildSettingsPanel::DrawScenesInBuild(EditorContext& ctx)
 {

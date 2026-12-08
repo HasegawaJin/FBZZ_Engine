@@ -1,5 +1,5 @@
 /// @file    WorldAuthoringPanel.cpp
-/// @brief   World authoring controls share operation validation, transactions and streaming services with AI.
+/// @brief   World オーサリングの操作。AI と同じ操作の検証・トランザクション・ストリーミングサービスを共有する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-07
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>

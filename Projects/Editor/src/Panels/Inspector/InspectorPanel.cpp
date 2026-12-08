@@ -250,7 +250,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
 
     // Play 中の編集警告バナー
     // Play 中の Inspector 編集は Stop 時のスナップショット復元で巻き戻るため、
-    // 目立つバナーで注意を促す (Unity が Play 中に UI を tint するのと同様)。
+    // 目立つバナーで注意を促す。
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
         ImVec4 warningBg = EditorTheme::Color(ThemeColor::Warning);
         warningBg.w = 0.16f;
@@ -398,7 +398,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         }
     }
 
-    // Save as Prefab
+    // Save as Prefab の項目
     // Hierarchy のコンテキストメニューを使わず Inspector から直接 Prefab 化できる動線。
     // Unity の Inspector ヘッダーと同様に最上部に配置する。
     {

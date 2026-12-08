@@ -1,5 +1,5 @@
 /// @file    PlaySettingsBirthTable.hpp
-/// @brief   Initial Edit/Play correspondence rejects GUID-only resurrection during selected settings adoption.
+/// @brief   最初の Edit と Play の対応表。選択した設定の取り込みで、GUID だけによる復活を拒否する。
 /// @author  Hasegawa Jin
 /// @date    2026-10-05
 #pragma once
@@ -34,7 +34,7 @@ private:
         std::string guid;
         scene::EntityID editEntity, playEntity;
         uint64_t editObjectId = 0, playObjectId = 0;
-        /// @note Native birth slots use the canonical registered component kind count, independently of settings collection lengths.
+        /// @note Native の生成スロットは、設定コレクションの長さとは独立に、登録済みコンポーネント種別の正規の数を使う。
         std::array<uint64_t, static_cast<std::size_t>(scene::ManagedNativeComponentKind::COUNT)> editComponents{}, playComponents{};
         std::vector<ScriptBirth> scripts;
     };

@@ -335,7 +335,7 @@ void DrawCanvasEditorGuides(EditorContext& ctx, const ImVec2& viewportMin, const
                 IM_COL32(120, 255, 180, 90), 0.0f, 0, 1.0f);
 }
 
-/// @note Pick the topmost UI element clicked in the UI viewport.
+/// @note UI ビューポートでクリックされた最前面の UI 要素を選ぶ。
 void PickUIEntity(EditorContext& ctx, const ImVec2& viewportMin, const ImVec2& viewportSize)
 {
     if (!ctx.activeScene) {
@@ -436,7 +436,7 @@ void PickUIEntity(EditorContext& ctx, const ImVec2& viewportMin, const ImVec2& v
     }
 }
 
-/// @name UI gizmo helpers
+/// @name UI ギズモの補助関数
 
 /// @note Colors.
 constexpr ImU32 kUIColX       = IM_COL32(220,  60,  60, 255);
@@ -563,7 +563,7 @@ bool IsMouseNearLine(ImVec2 a, ImVec2 b, float tol = 7.0f)
 /// @note E = rotate around Z using the ring
 /// @note R = resize with 8 handles (実測サイズの文字を除く)
 /// @note Q = toggle World/Local space
-/// @note Returns true when the gizmo consumed mouse input.
+/// @note ギズモがマウス入力を消費したとき true を返す。
 bool DrawUIGizmo(EditorContext& ctx,
                  const ImVec2& viewportMin,
                  const ImVec2& viewportSize,
@@ -624,20 +624,20 @@ bool DrawUIGizmo(EditorContext& ctx,
     const float sw = elementSize.x;
     const float sh = elementSize.y;
 
-    // Extract Z rotation from the quaternion.
+    // クォータニオンから Z 回転を取り出す。
     const math::Quaternion& q = t.rotation;
     const float localZAngle = scene::ExtractUIZRotation(q);
     const float zAngle = resolved.rotationZ;
     const float cosZ = std::cosf(zAngle), sinZ = std::sinf(zAngle);
 
-    // Rectangle center in canvas and screen space.
+    // 矩形の中心をキャンバス座標とスクリーン座標で求める。
     const float cenCX = px + sw * 0.5f, cenCY = py + sh * 0.5f;
     const ImVec2 centerScr = toScreen(cenCX, cenCY);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     bool wantsMouse = false;
 
-    // drag stores the active UI gizmo operation across frames:
+    // drag は、進行中の UI ギズモ操作をフレームをまたいで保持する。
     // -1  = none
     // 0  = free translate from center
     // 1  = constrained X-axis translate
@@ -646,7 +646,7 @@ bool DrawUIGizmo(EditorContext& ctx,
     // 20  = rotation ring
     const EditorContext::GizmoMode mode = ctx.gizmoMode;
 
-    // Rotated rectangle outline.
+    // 回転した矩形の輪郭。
     auto rotOfs = [&](float lx, float ly) -> ImVec2 {
         return {
             centerScr.x + (lx*cosZ - ly*sinZ) * scaleX,
@@ -686,7 +686,7 @@ bool DrawUIGizmo(EditorContext& ctx,
         dl->AddCircle(pivotScr, 5.5f, kUIColPivot, 0, 1.5f);
     }
 
-    // Local axes converted to unit vectors in screen space.
+    // ローカル軸を、スクリーン空間の単位ベクトルへ変換する。
     auto screenUnitAxis = [&](float ax, float ay) -> ImVec2 {
         ImVec2 v = { ax * scaleX, ay * scaleY };
         const float len = std::sqrt(v.x*v.x + v.y*v.y);
@@ -697,7 +697,7 @@ bool DrawUIGizmo(EditorContext& ctx,
     const ImVec2 tipX = { centerScr.x + dirX.x * kUIArrowLen, centerScr.y + dirX.y * kUIArrowLen };
     const ImVec2 tipY = { centerScr.x + dirY.x * kUIArrowLen, centerScr.y + dirY.y * kUIArrowLen };
 
-    // W: translate mode.
+    // W: 移動モード。
     if (mode == EditorContext::GizmoMode::Translate) {
         const bool hovX = IsMouseNearLine(centerScr, tipX, 7.0f);
         const ImVec2 mp = ImGui::GetMousePos();
@@ -758,7 +758,7 @@ bool DrawUIGizmo(EditorContext& ctx,
             const math::Vector2 localMove = scene::RotateUIVector(canvasMove, -parentResolved.rotationZ);
             newX = startX + localMove.x;
             newY = startY + localMove.y;
-            // Ctrl 押下中はモーメンタリスナップ (Unity 互換)
+            // Ctrl 押下中はモーメンタリスナップ
             if (ctx.snapEnabled || ImGui::GetIO().KeyCtrl) {
                 newX = std::round(newX);
                 newY = std::round(newY);
@@ -786,7 +786,7 @@ bool DrawUIGizmo(EditorContext& ctx,
             }
         }
     }
-    // E: rotate mode.
+    // E: 回転モード。
     else if (mode == EditorContext::GizmoMode::Rotate) {
         const float hW = sw * 0.5f * scaleX, hH = sh * 0.5f * scaleY;
         const float ringR = std::sqrt(hW*hW + hH*hH) + 22.0f;
@@ -801,7 +801,7 @@ bool DrawUIGizmo(EditorContext& ctx,
             wantsMouse = true;
         }
 
-        // Angle indicator.
+        // 角度の表示。
         const ImVec2 rotTip = { centerScr.x + cosZ * ringR, centerScr.y + sinZ * ringR };
         dl->AddLine(centerScr, rotTip, IM_COL32(0,200,255,180), 1.5f);
         dl->AddCircleFilled(rotTip, 4.0f, IM_COL32(0,200,255,255));
@@ -867,7 +867,7 @@ bool DrawUIGizmo(EditorContext& ctx,
             const ImVec2 mm = ImGui::GetMousePos();
             const float dcx = (mm.x - dragStart.x) / scaleX;
             const float dcy = (mm.y - dragStart.y) / scaleY;
-            // Project mouse delta onto local axes.
+            // マウスの移動量をローカル軸へ射影する。
             const float projX =  dcx * cosZ + dcy * sinZ;
             const float projY = -dcx * sinZ + dcy * cosZ;
 

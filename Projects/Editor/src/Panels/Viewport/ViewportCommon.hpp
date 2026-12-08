@@ -99,8 +99,8 @@ struct SceneIconInstance {
     scene::EntityID id;
     int    type      = 0;
     ImVec2 screenPos{};
-    float  scale     = 1.0f;  /// @note 距離で縮めた倍率。当たり半径にも掛ける。
-    float  alpha     = 1.0f;  /// @note 距離フェードと非アクティブ減衰を掛けた不透明度 [0,1]。
+    float  scale     = 1.0f;  ///< 距離で縮めた倍率。当たり半径にも掛ける。
+    float  alpha     = 1.0f;  ///< 距離フェードと非アクティブ減衰を掛けた不透明度 [0,1]。
     bool   active    = true;
     bool   selected  = false;
 };
@@ -121,7 +121,7 @@ bool DrawWaterHeadingEditor(EditorContext& ctx, WaterHeadingDrag& drag, const Im
 void DrawStatsOverlay(EditorContext& ctx, const char* windowId,
     const renderer::RenderDebugOverlay::RenderStats& stats, const renderer::GpuProfilerSnapshot& gpu,
     uint64_t frame);
-/// @brief 右上のナビゲーションギズモ (Blender / Godot 風の軸ボール)。
+/// @brief 右上のナビゲーションギズモ。
 void DrawOrientationGizmo(EditorContext& ctx, const ImVec2& viewportMin, const ImVec2& viewportSize);
 /// @brief ナビゲーションギズモがマウスを取っているか。
 /// @note DrawOrientationGizmo より前に問い合わせるため、返る値は前フレームの状態。

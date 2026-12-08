@@ -4,7 +4,7 @@
 /// @date    2026-08-12
 ///
 /// @note 走査対象/除外規則を 1 箇所に定め、索引をキャッシュして AssetFileWatcher の差分で更新し、
-///       一致判定とスコア付けを共通化する (以前は検索実装が画面ごとに分かれ挙動が食い違っていた)。
+///       一致判定とスコア付けを共通化し、画面ごとに挙動が食い違わないようにする。
 #pragma once
 #include <Editor/Asset/Storage/AssetFileWatcher.hpp>
 
@@ -18,15 +18,15 @@
 namespace fbzz::editor {
 
 struct AssetSearchEntry {
-    std::string absolutePath;  /// @note OS の絶対パス
-    std::string relativePath;  /// @note プロジェクトルートからの相対パス ('/' 区切り)
-    std::string filename;      /// @note 拡張子込みのファイル名
-    std::string extension;     /// @note 小文字の拡張子 (".mat")。拡張子なしは空文字列
+    std::string absolutePath;  ///< OS の絶対パス
+    std::string relativePath;  ///< プロジェクトルートからの相対パス ('/' 区切り)
+    std::string filename;      ///< 拡張子込みのファイル名
+    std::string extension;     ///< 小文字の拡張子 (".mat")。拡張子なしは空文字列
 };
 
 struct AssetSearchHit {
     const AssetSearchEntry* entry = nullptr;
-    int score = 0;  /// @note 大きいほど良い一致
+    int score = 0;  ///< 大きいほど良い一致
 };
 
 class AssetSearch {

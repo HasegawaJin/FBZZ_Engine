@@ -65,43 +65,69 @@ public:
 private:
     enum class StepResult { DONE, WAIT, FAIL };
 
+    /// @brief シナリオの手順を 1 つ進める。
+    /// @param[in] step 実行する手順。
+    /// @param[in] hooks Editor 側の操作口。
+    /// @return 完了なら DONE、次のフレームも続けるなら WAIT、失敗なら FAIL。
     StepResult RunStep(const ai::JsonValue& step, const PlaytestHooks& hooks);
+    /// @brief Query の応答が条件を満たすかを判定する手順を進める。
+    /// @param[in] step 実行する手順。
+    /// @param[in] hooks Editor 側の操作口。
+    /// @param[in] waiting true なら条件を満たすまで待つ。false なら 1 回で判定する。
     StepResult RunQueryCondition(const ai::JsonValue& step, const PlaytestHooks& hooks, bool waiting);
+    /// @brief 画面を撮影して基準画像と比較する手順を進める。
+    /// @param[in] step 実行する手順。
+    /// @param[in] hooks Editor 側の操作口。
+    /// @param[in] captureOnly true なら比較せず撮影だけ行う。
     StepResult RunCompareImage(const ai::JsonValue& step, const PlaytestHooks& hooks, bool captureOnly);
+    /// @brief 記録した入力を再生する手順を進める。
+    /// @param[in] step 実行する手順。
+    /// @param[in] hooks Editor 側の操作口。
     StepResult RunReplay(const ai::JsonValue& step, const PlaytestHooks& hooks);
 
     /// @return 応答の ok。result / error はそれぞれへ書く。
     bool CallBus(const PlaytestHooks& hooks, const char* kind, const ai::JsonValue& payload,
                  ai::JsonValue& result, std::string& errorCode, std::string& errorMessage);
+    /// @brief 手順が指定した値を応答から取り出して m_captures へ保存する。
+    /// @param[in] step 保存の指定を持つ手順。
+    /// @param[in] result 成功した応答。
+    /// @param[out] error 失敗の理由。
+    /// @return 保存できたか、指定がなければ true。
     bool CaptureResult(const ai::JsonValue& step, const ai::JsonValue& result, std::string& error);
+    /// @brief 実行を終了して状態を確定し、レポートを書く。
+    /// @param[in] state 確定する状態 (PASSED / FAILED)。
+    /// @param[in] hooks 後始末に使う Editor 側の操作口。null なら使わない。
     void Finish(PlaytestState state, const PlaytestHooks* hooks);
     /// @param[in] result 非 null なら報告の手順に "result" として残す (bus の query の応答)。
     void RecordStep(bool ok, const std::string& message, const ai::JsonValue* result = nullptr);
+    /// @brief 失敗として記録して FAIL を返す。
+    /// @param[in] message 失敗の理由。
+    /// @param[in] result 非 null なら手順の記録へ添える応答。
     StepResult Fail(const std::string& message, const ai::JsonValue* result = nullptr);
 
-    PlaytestState         m_state = PlaytestState::IDLE;
-    PlaytestOptions       m_options;
-    ai::JsonValue         m_scenario;
-    std::string           m_name;
-    std::filesystem::path m_scenarioDirectory;
-    std::filesystem::path m_goldenDirectory;
-    std::filesystem::path m_outputDirectory;
-    std::filesystem::path m_reportPath;
+    PlaytestState         m_state = PlaytestState::IDLE; ///< 実行の進行状態。
+    PlaytestOptions       m_options; ///< 起動時のオプション。
+    ai::JsonValue         m_scenario; ///< 読み込んだシナリオ全体。
+    std::string           m_name; ///< シナリオ名。
+    std::filesystem::path m_scenarioDirectory; ///< シナリオファイルのあるディレクトリ。
+    std::filesystem::path m_goldenDirectory; ///< 基準画像のディレクトリ。
+    std::filesystem::path m_outputDirectory; ///< 撮影画像などの出力先ディレクトリ。
+    std::filesystem::path m_reportPath; ///< レポートの出力先パス。
 
-    size_t   m_stepIndex = 0;
-    uint64_t m_frame = 0;
-    bool     m_prepared = false;
+    size_t   m_stepIndex = 0; ///< 実行中の手順の添字。
+    uint64_t m_frame = 0; ///< 実行開始からのフレーム数。
+    bool     m_prepared = false; ///< 開始前の準備を終えていれば true。
     uint64_t m_waitFrames = 0; ///< 手順の途中状態。次の手順へ進むときに必ず 0 / 空へ戻す。
-    uint64_t m_stepFrame = 0;
-    int      m_stepPhase = 0;
-    ai::JsonValue m_replayEvents;
-    size_t   m_replayCursor = 0;
-    uint64_t m_requestSerial = 0;
+    uint64_t m_stepFrame = 0; ///< 現在の手順に入ってからのフレーム数。
+    int      m_stepPhase = 0; ///< 現在の手順の内部段階。
+    ai::JsonValue m_replayEvents; ///< 再生中の入力イベント列。
+    size_t   m_replayCursor = 0; ///< 次に再生する入力イベントの添字。
+    uint64_t m_requestSerial = 0; ///< Editor 側へ出した要求の通し番号。
 
-    ai::JsonValue m_stepLog = ai::JsonValue::MakeArray();
-    ai::JsonValue m_images = ai::JsonValue::MakeArray();
+    ai::JsonValue m_stepLog = ai::JsonValue::MakeArray(); ///< 手順ごとの結果の記録。
+    ai::JsonValue m_images = ai::JsonValue::MakeArray(); ///< 撮影・比較した画像の記録。
     ai::JsonValue m_captures = ai::JsonValue::MakeObject(); ///< 成功応答から明示保存した値だけを保持し、Start ごとに破棄する。
-    std::string   m_failure;
+    std::string   m_failure; ///< 失敗の理由。成功なら空。
 };
 
 } // namespace fbzz::editor::playtest

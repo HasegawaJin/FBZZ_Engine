@@ -23,7 +23,7 @@ struct StandalonePlayRequest {
     bool allowPhysicalInput = true; ///< 実機入力とウィンドウのアクティブ化を許可する。自動 Play では false を渡す。
 };
 
-/// @note Start failure must leave no child running. Every operation addresses only that Start's retained process handle.
+/// @note Start に失敗したときは子プロセスを残さない。各操作は、その Start が保持したプロセスハンドルだけを対象にする。
 class IStandalonePlayProcess {
 public:
     enum class PollResult { RUNNING, EXITED, FAILED };
@@ -45,7 +45,7 @@ public:
 
     bool Start(const StandalonePlayRequest& request);
     void Stop();
-    /// @return True when a running/stopping session finishes or reports a new process error.
+    /// @return 実行中・停止中のセッションが終了した、または新しいプロセスエラーを報告したとき true。
     bool Tick(float elapsedSeconds);
     void Shutdown();
     [[nodiscard]] bool IsActive() const { return m_active; }
@@ -54,7 +54,7 @@ public:
     [[nodiscard]] uint32_t ExitCode() const { return m_exitCode; }
     [[nodiscard]] const std::string& Diagnostic() const { return m_diagnostic; }
     [[nodiscard]] const std::filesystem::path& LogPath() const { return m_log; }
-    /// @note Uses the Windows argv quoting rules, including embedded quotes and trailing backslashes.
+    /// @note Windows の argv の引用規則 (埋め込まれた引用符と末尾のバックスラッシュを含む) に従う。
     [[nodiscard]] static std::wstring CommandLine(const StandalonePlayRequest& request);
 
 private:

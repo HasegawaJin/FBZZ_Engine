@@ -101,90 +101,90 @@ std::string Lower(std::string value)
 using scene::UIConstantsCB;
 
 struct SkinningCB {
-    math::Matrix4 boneMatrices[128];
+    math::Matrix4 boneMatrices[128]; ///< スキニング用ボーン行列。添字はボーン index。
 };
 
 /// @note LAYOUT: Assets/Shaders/Debug/MaterialChannel.hlsl の MaterialChannelConstants。
 struct ChannelCB {
-    math::Vector4 baseColor;
+    math::Vector4 baseColor; ///< ベースカラー (RGBA)。
     math::Vector4 pbr;      ///< x は金属度、y は粗さ、z は遮蔽の強さ、w は法線マップの強さ。
     math::Vector4 uv;       ///< xy は UV の繰り返し倍率、zw は UV のオフセット。
     math::Vector4 emissive; ///< rgb は発光色、a は発光強度の倍率。
-    std::uint32_t textureMask = 0;
-    std::uint32_t mode = 0;
-    float         parallaxDepth = 0.0f;
-    float         _pad = 0.0f;
+    std::uint32_t textureMask = 0; ///< 有効なテクスチャのビットマスク。
+    std::uint32_t mode = 0; ///< 表示するチャンネルの種別。
+    float         parallaxDepth = 0.0f; ///< 視差マッピングの深さ。
+    float         _pad = 0.0f; ///< 16 バイト境界合わせの詰め物。
 };
 
 
 /// @note 単色フォールバック材質 (Lit.hlsl) の MaterialConstants。
 struct FallbackMaterialCB {
     math::Vector4 albedo{ 1.0f, 1.0f, 1.0f, 1.0f };
-    std::uint32_t textureMask = 0;
-    float         _pad[3] = {};
+    std::uint32_t textureMask = 0; ///< 有効なテクスチャのビットマスク。
+    float         _pad[3] = {}; ///< 16 バイト境界合わせの詰め物。
 };
 
 /// @name 共有 GPU リソース
 
 struct SharedResources {
-    renderer::ResourceHandle<renderer::ShaderTag>         fallbackShader;
-    renderer::ResourceHandle<renderer::ShaderTag>         channelShader;
-    renderer::ResourceHandle<renderer::PipelineStateTag>  solidPso;
-    renderer::ResourceHandle<renderer::PipelineStateTag>  wireframePso;
-    renderer::ResourceHandle<renderer::PipelineStateTag>  uiPso;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> objectCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> fallbackMaterialCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> channelCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> parallaxOffCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> lightCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> advancedCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> shadowCB;
+    renderer::ResourceHandle<renderer::ShaderTag>         fallbackShader; ///< 単色フォールバック用シェーダー。
+    renderer::ResourceHandle<renderer::ShaderTag>         channelShader; ///< チャンネル表示用シェーダー。
+    renderer::ResourceHandle<renderer::PipelineStateTag>  solidPso; ///< ソリッド描画の PSO。
+    renderer::ResourceHandle<renderer::PipelineStateTag>  wireframePso; ///< ワイヤーフレーム描画の PSO。
+    renderer::ResourceHandle<renderer::PipelineStateTag>  uiPso; ///< UI プレビュー用の PSO。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB; ///< フレーム共通の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> objectCB; ///< オブジェクト単位の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> fallbackMaterialCB; ///< フォールバック材質の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> channelCB; ///< チャンネル表示の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> parallaxOffCB; ///< 視差マッピングを無効にした定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> lightCB; ///< ライトの定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> advancedCB; ///< 拡張マテリアルパラメーターの定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> shadowCB; ///< シャドウの定数バッファ。
     /// @note Spot / Point シャドウ (b12) の無効化用。中身は 0 のまま使う。
     /// @note 定数バッファの束縛は DrawCall をまたいで残るがテクスチャ SRV はドローごとにクリアされる。
     /// @note b12 だけシーン描画のものが残ると punctualShadowCount > 0 のままアトラス (t28) が未束縛になり、
     /// @note 比較サンプルが 0 (完全な影) を返してプレビューが黒く潰れる。
-    renderer::ResourceHandle<renderer::ConstantBufferTag> punctualShadowCB;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> punctualShadowCB; ///< Spot / Point シャドウの無効化用定数バッファ。
     /// @note ライト供給モード (b9) の無効化用。中身は 0 = FBZZ_LIGHT_MODE_LEGACY のまま使う。
     /// @note シーン描画は Forward でも統合配列を使う。b9 の束縛は残る一方ライト配列 (t29) は毎回
     /// @note クリアされるため、渡さないと «本数は残っているのに中身が全部ゼロ» を読み光が当たらない。
-    renderer::ResourceHandle<renderer::ConstantBufferTag> clusterCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> terrainCB;
+    renderer::ResourceHandle<renderer::ConstantBufferTag> clusterCB; ///< ライト供給モードの無効化用定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> terrainCB; ///< Terrain プレビューの定数バッファ。
     /// @name 地形 (本編と同じ層配列 + 番号 / 重みマップ)
-    scene::TerrainFallbackTextures                         terrainFallback;
-    renderer::ResourceHandle<renderer::StructuredBufferTag> terrainLayerBuffer;
-    std::uint32_t                                          terrainLayerCount = 0;
+    scene::TerrainFallbackTextures                         terrainFallback; ///< Terrain のレイヤー未設定時に使う代替テクスチャ。
+    renderer::ResourceHandle<renderer::StructuredBufferTag> terrainLayerBuffer; ///< Terrain レイヤー情報の構造化バッファ。
+    std::uint32_t                                          terrainLayerCount = 0; ///< terrainLayerBuffer のレイヤー数。
     /// @note 1x1 の «全面が層 0»。プレビューは層ごとに 1 枚の平面なので塗り分けを持たない。
-    renderer::ResourceHandle<renderer::TextureTag>        terrainSplatIndices;
-    renderer::ResourceHandle<renderer::TextureTag>        terrainSplatWeights;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> waterCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> skinningCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> uiCB;
-    renderer::ResourceHandle<renderer::BufferTag>         uiVertexBuffer;
-    renderer::ResourceHandle<renderer::BufferTag>         uiIndexBuffer;
+    renderer::ResourceHandle<renderer::TextureTag>        terrainSplatIndices; ///< Terrain のスプラット添字テクスチャ。
+    renderer::ResourceHandle<renderer::TextureTag>        terrainSplatWeights; ///< Terrain のスプラット重みテクスチャ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> waterCB; ///< 水面プレビューの定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> skinningCB; ///< ボーン行列の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> uiCB; ///< UI プレビューの定数バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         uiVertexBuffer; ///< UI プレビューの頂点バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         uiIndexBuffer; ///< UI プレビューのインデックスバッファ。
 
     /// @name エフェクト系
-    renderer::ResourceHandle<renderer::PipelineStateTag>  alphaPso;
-    renderer::ResourceHandle<renderer::PipelineStateTag>  additivePso;
-    renderer::ResourceHandle<renderer::PipelineStateTag>  premultipliedPso;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> particleCB;
-    renderer::ResourceHandle<renderer::BufferTag>         particleVertexBuffer;
-    renderer::ResourceHandle<renderer::BufferTag>         particleIndexBuffer;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> trailCB;
-    renderer::ResourceHandle<renderer::BufferTag>         trailVertexBuffer;
-    renderer::ResourceHandle<renderer::BufferTag>         trailIndexBuffer;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> decalCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> postProcCB;
+    renderer::ResourceHandle<renderer::PipelineStateTag>  alphaPso; ///< アルファブレンド用の PSO。
+    renderer::ResourceHandle<renderer::PipelineStateTag>  additivePso; ///< 加算ブレンド用の PSO。
+    renderer::ResourceHandle<renderer::PipelineStateTag>  premultipliedPso; ///< 乗算済みアルファ用の PSO。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> particleCB; ///< パーティクルプレビューの定数バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         particleVertexBuffer; ///< パーティクルプレビューの頂点バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         particleIndexBuffer; ///< パーティクルプレビューのインデックスバッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> trailCB; ///< トレイルプレビューの定数バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         trailVertexBuffer; ///< トレイルプレビューの頂点バッファ。
+    renderer::ResourceHandle<renderer::BufferTag>         trailIndexBuffer; ///< トレイルプレビューのインデックスバッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> decalCB; ///< デカールプレビューの定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> postProcCB; ///< ポストプロセスプレビューの定数バッファ。
     /// @note Decal の受け面深度と PostProcess の入力シーン。プレビュー内で 1 枚ずつ焼く。
-    renderer::ResourceHandle<renderer::RenderTargetTag>   sceneRT;
+    renderer::ResourceHandle<renderer::RenderTargetTag>   sceneRT; ///< プレビューを描くシーン用レンダーターゲット。
 
-    renderer::ResourceHandle<renderer::TextureTag>        whiteTexture;
-    renderer::ResourceHandle<renderer::TextureTag>        blackTexture;
-    renderer::ResourceHandle<renderer::TextureTag>        flatNormalTexture;
+    renderer::ResourceHandle<renderer::TextureTag>        whiteTexture; ///< 白の 1x1 テクスチャ。
+    renderer::ResourceHandle<renderer::TextureTag>        blackTexture; ///< 黒の 1x1 テクスチャ。
+    renderer::ResourceHandle<renderer::TextureTag>        flatNormalTexture; ///< 平坦な法線 (0, 0, 1) のテクスチャ。
     /// @note 波紋テクスチャの «何も起きていない» 値。RG = 平らな法線, B = 高さ 0。
     /// @note 黒で埋めてはいけない。RG は (-1,-1) の強い傾きへ、B は -0.5 m の沈みへ復号され、
     /// @note プレビューの水面だけが傾いて沈む。
-    renderer::ResourceHandle<renderer::TextureTag>        neutralRippleTexture;
+    renderer::ResourceHandle<renderer::TextureTag>        neutralRippleTexture; ///< さざ波なしの中立な水面法線テクスチャ。
 };
 
 /// @name パラメータ解決
@@ -327,34 +327,34 @@ void ApplyAssetParams(const asset::MaterialAssetAuthoring& material,
 
 /// @brief プレビュー形状 1 つぶんの Fin / Blade の GPU データ。形状メッシュはプロセス内キャッシュなので鍵は VB の世代。
 struct FiberPreviewGeometry {
-    bool finBuilt = false;
-    renderer::ResourceHandle<renderer::BufferTag> finVertices;
-    renderer::ResourceHandle<renderer::BufferTag> finIndices;
-    std::uint32_t finIndexCount = 0;
-    bool bladeBuilt = false;
-    float bladeDensity = 0.0f;
-    float bladeWidth = 0.0f;
-    renderer::ResourceHandle<renderer::StructuredBufferTag> blades;
-    std::uint32_t bladeCount = 0;
+    bool finBuilt = false; ///< フィン用ジオメトリを作成済みなら true。
+    renderer::ResourceHandle<renderer::BufferTag> finVertices; ///< フィン用の頂点バッファ。
+    renderer::ResourceHandle<renderer::BufferTag> finIndices; ///< フィン用のインデックスバッファ。
+    std::uint32_t finIndexCount = 0; ///< フィン用のインデックス数。
+    bool bladeBuilt = false; ///< ブレード用データを作成済みなら true。
+    float bladeDensity = 0.0f; ///< ブレード作成時の密度。変わったら作り直す。
+    float bladeWidth = 0.0f; ///< ブレード作成時の幅。変わったら作り直す。
+    renderer::ResourceHandle<renderer::StructuredBufferTag> blades; ///< ブレードの構造化バッファ。
+    std::uint32_t bladeCount = 0; ///< ブレード数。
 };
 
 struct FiberPreviewShared {
-    PreviewResourceLifetime lifetime;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> materialCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> contactCB;
-    renderer::ResourceHandle<renderer::ConstantBufferTag> appearanceCB;
-    std::vector<uint8_t> appearanceBytes;
-    std::string familyPath, familyWarning;
-    renderer::ResourceHandle<renderer::ShaderTag> familyPrimary;
+    PreviewResourceLifetime lifetime; ///< GPU リソースの寿命管理。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> materialCB; ///< マテリアルの定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> frameCB; ///< フレーム共通の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> contactCB; ///< 接触情報の定数バッファ。
+    renderer::ResourceHandle<renderer::ConstantBufferTag> appearanceCB; ///< 外観パラメーターの定数バッファ。
+    std::vector<uint8_t> appearanceBytes; ///< appearanceCB へ書き込む外観パラメーターのバイト列。
+    std::string familyPath, familyWarning; ///< Fiber ファミリーのシェーダーパス。
+    renderer::ResourceHandle<renderer::ShaderTag> familyPrimary; ///< Fiber ファミリーの主シェーダー。
     std::array<renderer::ResourceHandle<renderer::ShaderTag>, 10> familyShaders{}, familyFinShaders{};
-    uint64_t familyVersion = UINT64_MAX;
-    bool familyValid = false, familyFinValid = false;
+    uint64_t familyVersion = UINT64_MAX; ///< 読み込んだ Fiber ファミリーの版。UINT64_MAX は未読込。
+    bool familyValid = false, familyFinValid = false; ///< Fiber ファミリーを使えるなら true。
     /// @note 局所 FlowField は 0 本。VS が未束縛の SRV を参照しないよう 1 要素の空バッファを差す。
-    renderer::ResourceHandle<renderer::StructuredBufferTag> emptyFlow;
-    std::map<std::array<std::uint32_t, 2>, FiberPreviewGeometry> geometry;
+    renderer::ResourceHandle<renderer::StructuredBufferTag> emptyFlow; ///< フローデータがないときに束縛する空のバッファ。
+    std::map<std::array<std::uint32_t, 2>, FiberPreviewGeometry> geometry; ///< 分割数の組ごとに作ったジオメトリ。
     /// @note 全プレビューで 1 枠を共有する。別の .mat へ切り替わると読み直すが、実体は ResourceManager がパスでキャッシュしている。
-    scene::FiberMaskSlot mask;
+    scene::FiberMaskSlot mask; ///< Fiber マスクのスロット。
 };
 
 class PreviewMeshCache {
@@ -387,7 +387,7 @@ public:
 
 private:
     PreviewResourceLifetime m_lifetime; ///< 既定の印は現在の Manager と一致しない。
-    std::map<int, std::unique_ptr<renderer::Mesh>> m_meshes;
+    std::map<int, std::unique_ptr<renderer::Mesh>> m_meshes; ///< プレビュー用メッシュの種別ごとのキャッシュ。
 };
 
 /// @brief .mat プレビューが ResourceManager ごとに持つ GPU 資源と形状キャッシュの持ち主。
@@ -674,13 +674,13 @@ float BoundsRadius(const renderer::Mesh& mesh, const math::Vector3& center)
 /// @name 照明
 
 struct RigProfile {
-    math::Vector3 keyColor;
-    float         keyIntensity;
-    math::Vector3 ambient;
-    math::Vector3 fillColor;
-    float         fillIntensity;
-    math::Vector3 rimColor;
-    float         rimIntensity;
+    math::Vector3 keyColor; ///< キーライトの色。
+    float         keyIntensity; ///< キーライトの強さ。
+    math::Vector3 ambient; ///< 環境光の色。
+    math::Vector3 fillColor; ///< フィルライトの色。
+    float         fillIntensity; ///< フィルライトの強さ。
+    math::Vector3 rimColor; ///< リムライトの色。
+    float         rimIntensity; ///< リムライトの強さ。
 };
 
 RigProfile ProfileFor(LightPreset preset)
@@ -1053,10 +1053,10 @@ ChannelCB BuildChannelCB(const asset::MaterialAssetAuthoring* material, const Gp
 /// @note カメラ・同じ照明で焼かないと後段のパスが別の絵を読む。
 
 struct FrameState {
-    renderer::Camera  camera;
+    renderer::Camera  camera; ///< プレビュー用カメラ。
     renderer::PerFrameCB frame{};
     math::Vector3     center{};
-    float             radius = 0.5f;
+    float             radius = 0.5f; ///< 対象を囲む球の半径。
 };
 
 FrameState UploadFrame(renderer::ResourceManager& resources,
@@ -1309,9 +1309,9 @@ bool RenderUi(renderer::IRenderer& renderer,
 /// @note プレビューに置く粒子。1 個だけだと «重なったときの合成» が読めないので、
 /// @note 大きい 1 個を先に描き、その手前へ小さい 2 個を重ねる (深度は切ってあるので描画順が前後)。
 struct PreviewParticle {
-    math::Vector3 center;
-    float         size;
-    float         alpha;
+    math::Vector3 center; ///< 粒子の中心位置。
+    float         size; ///< 粒子の大きさ。
+    float         alpha; ///< 粒子の不透明度 (0..1)。
 };
 constexpr std::array<PreviewParticle, 3> kPreviewParticles = {{
     { {  0.00f,  0.00f,  0.00f }, 0.70f, 1.00f },

@@ -48,7 +48,7 @@ namespace {
 
 
 
-/// @brief Check whether a TargetPoint world pose can safely drive ImGuizmo matrix operations.
+/// @brief TargetPoint のワールドポーズが、ImGuizmo の行列演算を安全に駆動できるかを検査する。
 bool IsFiniteTargetPointPose(const scene::Transform& transform)
 {
     const auto& position = transform.worldPosition;
@@ -62,37 +62,37 @@ bool IsFiniteTargetPointPose(const scene::Transform& transform)
         && std::abs(scale.x) > 1e-6f && std::abs(scale.y) > 1e-6f && std::abs(scale.z) > 1e-6f;
 }
 
-/// @brief Active transform gesture state and the scene values needed for commit or rollback.
+/// @brief 進行中の変換ジェスチャーの状態と、確定またはロールバックに要るシーンの値。
 struct GizmoEdit {
-    scene::Scene* scene = nullptr;
-    uint64_t sceneGeneration = 0;
-    std::vector<scene::EntityID> selection;
-    std::vector<scene::EntityID> entityIds;
-    std::vector<std::string> instanceIds;
-    std::vector<scene::Transform> before;
-    std::vector<scene::Transform> lastApplied;
-    std::vector<math::Vector3> startWorldScale;
-    std::vector<math::Matrix4> startWorld;
-    std::vector<bool> applyDelta;
-    math::Matrix4 gizmoStartWorldInv = math::Matrix4::Identity();
-    EditorContext::GizmoMode mode = EditorContext::GizmoMode::Translate;
-    EditorContext::GizmoSpace space = EditorContext::GizmoSpace::World;
-    EditorContext::GizmoPivot pivot = EditorContext::GizmoPivot::Pivot;
-    math::Matrix4 playGizmoWorld = math::Matrix4::Identity();
-    bool playPoseChanged = false;
-    bool temporary = false;
-    bool active = false;
+    scene::Scene* scene = nullptr; ///< 編集対象のシーン。借用で、所有は Editor 側。
+    uint64_t sceneGeneration = 0; ///< ジェスチャー開始時のシーン世代。変わったら編集を破棄する。
+    std::vector<scene::EntityID> selection; ///< ジェスチャー開始時の選択エンティティ。
+    std::vector<scene::EntityID> entityIds; ///< 実際に変換を適用するエンティティ。
+    std::vector<std::string> instanceIds; ///< entityIds に対応するインスタンス ID。
+    std::vector<scene::Transform> before; ///< ジェスチャー開始時の Transform。ロールバックと Undo の元値。
+    std::vector<scene::Transform> lastApplied; ///< 直前のフレームで適用した Transform。
+    std::vector<math::Vector3> startWorldScale; ///< ジェスチャー開始時のワールドスケール。
+    std::vector<math::Matrix4> startWorld; ///< ジェスチャー開始時のワールド行列。
+    std::vector<bool> applyDelta; ///< エンティティごとに、ギズモの差分を適用するか。
+    math::Matrix4 gizmoStartWorldInv = math::Matrix4::Identity(); ///< ジェスチャー開始時のギズモのワールド行列の逆行列。
+    EditorContext::GizmoMode mode = EditorContext::GizmoMode::Translate; ///< 操作の種別 (移動・回転・拡縮)。
+    EditorContext::GizmoSpace space = EditorContext::GizmoSpace::World; ///< 操作の座標系 (ワールド・ローカル)。
+    EditorContext::GizmoPivot pivot = EditorContext::GizmoPivot::Pivot; ///< 回転・拡縮の基準点の取り方。
+    math::Matrix4 playGizmoWorld = math::Matrix4::Identity(); ///< Play 中の編集で使うギズモのワールド行列。
+    bool playPoseChanged = false; ///< Play 中のポーズを変更したなら true。
+    bool temporary = false; ///< Play 用の一時シーンへの編集なら true。
+    bool active = false; ///< ジェスチャーが進行中なら true。
 };
 
-/// @return The shared gesture state used by the viewport's regular transform gizmo.
+/// @return ビューポートの通常の変換ギズモが使う、共有のジェスチャー状態。
 GizmoEdit& ActiveGizmoEdit()
 {
     static GizmoEdit edit;
     return edit;
 }
 
-/// @brief Roll back unchanged preview values and invalidate the current gizmo gesture.
-/// @note Targets changed independently during a gesture are left untouched.
+/// @brief 変更されていないプレビュー値をロールバックし、現在のギズモのジェスチャーを無効にする。
+/// @note ジェスチャー中に別途変更された対象には触れない。
 void CancelGizmoEdit(EditorContext& ctx, int& lastOp, int& lastMode,
                      bool& prevOver, bool& prevUsing)
 {
@@ -162,8 +162,8 @@ void ApplyWorldRowToTransform(scene::GameObject& go, const math::Matrix4& worldR
     go.transform.rotation = math::Quaternion::FromMatrix4(rotMat);
 }
 
-/// @brief Apply a TargetPoint rotation while preserving its local position and signed scale.
-/// @note World matrix columns are divided by their captured signed scale before quaternion extraction.
+/// @brief TargetPoint の回転を適用する。ローカル位置と符号付きスケールは保つ。
+/// @note クォータニオンを取り出す前に、ワールド行列の各列を、捕捉した符号付きスケールで割る。
 bool ApplySingleTargetPointRotation(scene::GameObject& go, const math::Matrix4& worldRow,
                                     const math::Vector3& signedWorldScale)
 {
@@ -190,7 +190,7 @@ bool ApplySingleTargetPointRotation(scene::GameObject& go, const math::Matrix4& 
     return true;
 }
 
-/// @brief Apply a TargetPoint scale while preserving its local position, rotation, and scale signs.
+/// @brief TargetPoint のスケールを適用する。ローカル位置・回転・スケールの符号は保つ。
 void ApplySingleTargetPointScale(scene::GameObject& go, const math::Matrix4& worldRow,
                                  const scene::Transform& before)
 {
@@ -573,11 +573,11 @@ enum class IconShape : uint8_t { Light, Camera, Badge };
 
 /// @brief アイコン種別 1 行。描画・ピッキング・Overlays のトグルがすべてこの表を引く。
 struct SceneIconDef {
-    const char* key;
-    const char* label;
-    const char* glyph;
-    ImU32       color;
-    IconShape   shape;
+    const char* key; ///< アイコン種別の識別キー。
+    const char* label; ///< Overlays のトグルに出す表示名。
+    const char* glyph; ///< アイコンに描く記号。
+    ImU32       color; ///< アイコンの基調色。
+    IconShape   shape; ///< アイコンの外形。
     std::span<const scene::EntityID> (*entities)(const scene::Scene&);
 };
 
@@ -1265,23 +1265,23 @@ bool DrawWaterHeadingEditor(EditorContext& ctx, WaterHeadingDrag& drag, const Im
 
 namespace {
 
-/// @note ナビゲーションギズモ (Blender / Godot 風の軸ボール)。ImGuizmo::ViewManipulate の立方体は向きもクリック先も読み取りづらかったので置き換えた。
+/// @note ナビゲーションギズモ。ImGuizmo::ViewManipulate の立方体は向きもクリック先も読み取りづらかったので置き換えた。
 /// @note 操作は «ボールをクリック = その軸の視点へ回り込む» と «ギズモ内ドラッグ = オービット» の 2 つだけ。
 
-constexpr float kNavSize      = 104.0f;  /// @note ギズモ全体の一辺 [px]
-constexpr float kNavPadding   = 10.0f;   /// @note ビューポート右上からの余白 [px]
-constexpr float kNavBallNearR = 11.0f;   /// @note 手前側のボール半径 [px]
-constexpr float kNavBallFarR  = 7.5f;    /// @note 奥側のボール半径 [px]
-constexpr float kNavSnapTime  = 0.26f;   /// @note 軸クリック時の視点移動 [s]
-constexpr float kNavDragSlop  = 4.0f;    /// @note クリックとドラッグを分けるしきい値 [px]
-constexpr float kNavOrbitSens = 0.45f;   /// @note ドラッグ 1px あたりの回転 [deg]
+constexpr float kNavSize      = 104.0f;  ///< ギズモ全体の一辺 [px]
+constexpr float kNavPadding   = 10.0f;   ///< ビューポート右上からの余白 [px]
+constexpr float kNavBallNearR = 11.0f;   ///< 手前側のボール半径 [px]
+constexpr float kNavBallFarR  = 7.5f;    ///< 奥側のボール半径 [px]
+constexpr float kNavSnapTime  = 0.26f;   ///< 軸クリック時の視点移動 [s]
+constexpr float kNavDragSlop  = 4.0f;    ///< クリックとドラッグを分けるしきい値 [px]
+constexpr float kNavOrbitSens = 0.45f;   ///< ドラッグ 1px あたりの回転 [deg]
 
 /// @brief 6 方向の定義。描画・当たり判定はこの並びの添字で参照する。
 struct NavAxis {
-    math::Vector3 dir;
-    int           colorIndex;
-    const char*   label;
-    bool          positive;    /// @note 正方向だけ中心から線を引き、ラベルを常時出す
+    math::Vector3 dir; ///< 軸の方向 (ワールド空間の単位ベクトル)。
+    int           colorIndex; ///< kNavAxisColor の添字 (X=0, Y=1, Z=2)。
+    const char*   label; ///< 軸のラベル。
+    bool          positive;    ///< 正方向だけ中心から線を引き、ラベルを常時出す
 };
 
 const NavAxis kNavAxes[6] = {
@@ -1302,20 +1302,20 @@ const ImU32 kNavAxisColor[3] = {
 /// @brief フレームをまたぐ操作状態。
 /// @note ViewportPanel が «ギズモがマウスを取っているか» を前フレームの結果で問い合わせるため静的に持つ。
 struct NavGizmoState {
-    bool   hovered     = false;
-    int    hoveredAxis = -1;
-    bool   pressed     = false;
-    bool   dragging    = false;  /// @note しきい値を超えて回した (クリック扱いにしない)
-    int    pressedAxis = -1;
+    bool   hovered     = false; ///< ギズモにマウスが乗っていれば true。
+    int    hoveredAxis = -1; ///< ホバー中の軸の添字。なければ -1。
+    bool   pressed     = false; ///< ギズモを押している間 true。
+    bool   dragging    = false;  ///< しきい値を超えて回した (クリック扱いにしない)
+    int    pressedAxis = -1; ///< 押した軸の添字。なければ -1。
     ImVec2 pressPos{};
-    float  orbitYaw    = 0.0f;   /// @note ドラッグ中に積む yaw [deg]
-    float  orbitPitch  = 0.0f;   /// @note ドラッグ中に積む pitch [deg]
+    float  orbitYaw    = 0.0f;   ///< ドラッグ中に積む yaw [deg]
+    float  orbitPitch  = 0.0f;   ///< ドラッグ中に積む pitch [deg]
 
     /// @note 補間は Slerp でなく yaw/pitch で行う。DebugCamera は yaw/pitch から姿勢を組むので、ロールが混ざると着地時に水平がずれる。
     bool  animActive = false;
-    float animT      = 0.0f;
-    float fromYaw = 0.0f, fromPitch = 0.0f;
-    float toYaw   = 0.0f, toPitch   = 0.0f;
+    float animT      = 0.0f; ///< 補間の進行度 (0 = from、1 = to)。
+    float fromYaw = 0.0f, fromPitch = 0.0f; ///< 補間開始時の yaw [deg]。
+    float toYaw   = 0.0f, toPitch   = 0.0f; ///< 補間先の yaw [deg]。
 };
 
 NavGizmoState g_navGizmo;
@@ -1384,9 +1384,9 @@ void DrawOrientationGizmo(EditorContext& ctx, const ImVec2& viewportMin, const I
     const math::Matrix4 view = ctx.editorCamera->GetViewMatrix();
 
     struct NavBall {
-        int    axis  = 0;
+        int    axis  = 0; ///< kNavAxes の添字。
         ImVec2 pos{};
-        float  depth = 0.0f;  /// @note ビュー空間 z。大きいほど奥
+        float  depth = 0.0f;  ///< ビュー空間 z。大きいほど奥
     };
     NavBall balls[6];
     for (int i = 0; i < 6; ++i) {
@@ -1595,11 +1595,11 @@ void DrawGizmo(EditorContext& ctx,
             gizmoWorldRow = basis;
         }
     }
-    // Simulated objects can move between frames. Keep ImGuizmo's drag basis under the cursor.
+    // シミュレーション中のオブジェクトはフレーム間で動くことがある。ImGuizmo のドラッグ基準をカーソルの下に保つ。
     math::Matrix4 worldCol = ToColumnMajor(temporary && edit.active ? edit.playGizmoWorld : gizmoWorldRow);
     const bool orthographic = IsOrthographicProjection(ctx.editorCamera->m_projection);
     if (temporary && !edit.active && !orthographic) {
-        // ImGuizmo exits without popping its clip rect when a moving target passes behind the camera.
+        // 動いている対象がカメラの背後を通ると、ImGuizmo はクリップ矩形を戻さずに終了する。
         const math::Vector4 origin{worldCol.m[3][0], worldCol.m[3][1], worldCol.m[3][2], 1.0f};
         if ((projection * (view * origin)).z < 0.001f) {
             prevOver = false;
@@ -1687,7 +1687,7 @@ void DrawGizmo(EditorContext& ctx,
     const bool gizmoUsing = ImGuizmo::IsUsing();
     const bool wasUsing = prevUsing;
     if (temporary && wasUsing && gizmoUsing && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        // Scale and Rotate can retain ImGuizmo's drag state when released outside the window.
+        // ウィンドウの外でマウスを離すと、Scale と Rotate で ImGuizmo のドラッグ状態が残ることがある。
         CancelGizmoEdit(ctx, lastOp, lastMode, prevOver, prevUsing);
         return;
     }
@@ -1704,7 +1704,7 @@ void DrawGizmo(EditorContext& ctx,
         edit.startWorld.clear();
         edit.applyDelta.clear();
 
-        // 子は親に追従するので、選択済みの祖先を持つ対象へ delta を掛けると二重に動く (Unity と同じ規則)。
+        // 子は親に追従するので、選択済みの祖先を持つ対象へ delta を掛けると二重に動く。
         std::unordered_set<const scene::GameObject*> roots;
         for (const auto id : CollectHierarchyRoots(*ctx.activeScene, ctx.selectedEntities)) {
             roots.insert(ctx.activeScene->GetGameObject(id));
@@ -1824,7 +1824,7 @@ void DrawGizmo(EditorContext& ctx,
             ApplyWorldRowToTransform(target, transform);
         }
         if (temporary) {
-            // PhysicsSystem consumes explicit Transform poses on the next fixed step.
+            // PhysicsSystem は、次の固定ステップで明示的な Transform のポーズを取り込む。
             scene::FlushWorldTransforms(target);
             auto* body = target.GetComponent<scene::RigidBodyComponent>();
             if (body && body->enabled && body->rigidBody && !body->rigidBody->IsStatic()) {

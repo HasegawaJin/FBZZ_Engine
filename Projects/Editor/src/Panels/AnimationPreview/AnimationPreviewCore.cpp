@@ -1694,7 +1694,7 @@ void UpdatePreviewTarget(EditorContext& ctx)
             resolved = true;
         }
     }
-    // 解決できない間は直前の対象を維持する (Unity と同じ sticky 挙動)
+    // 解決できない間は直前の対象を維持する
     if (!resolved) {
         return;
     }

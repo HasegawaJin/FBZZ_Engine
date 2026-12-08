@@ -27,8 +27,8 @@ enum class FluidSelectionKind : std::uint8_t { None, Simulation, Look, Output, B
 
 /// @note Fluid Editor で選んでいるもの。Source / Force / Collider のときだけ index が意味を持つ (リスト内の添字)。
 struct FluidSelection {
-    FluidSelectionKind kind = FluidSelectionKind::None;
-    int index = -1;
+    FluidSelectionKind kind = FluidSelectionKind::None; ///< 選択している部品の種別。
+    int index = -1; ///< 種別内の添字。部品でなければ -1。
 
     [[nodiscard]] bool IsPart() const
     {
@@ -44,6 +44,7 @@ struct FluidSelection {
 class FluidDocument {
 public:
     FluidDocument() = default;
+    /// @brief 文書を閉じて破棄する。
     ~FluidDocument();
     FluidDocument(const FluidDocument&) = delete;
     FluidDocument& operator=(const FluidDocument&) = delete;
@@ -71,7 +72,12 @@ public:
 
     /// @note ビューポートのギズモ用。Begin で操作前を覚え、Apply で値だけ変え (Undo は積まない)、End で 1 つ積む。
     void BeginInteractiveEdit();
+    /// @brief 操作中の値をレシピへ反映する。Undo は積まない。
+    /// @param[in] working 操作中のレシピ。
     void ApplyInteractive(const fluid::FluidRecipe& working);
+    /// @brief 操作を終え、BeginInteractiveEdit の時点からの変更を 1 つの Undo として積む。
+    /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
+    /// @param[in] label Undo に表示する名前。
     void EndInteractiveEdit(EditorContext& ctx, const char* label);
     [[nodiscard]] bool InInteractiveEdit() const { return m_interactive; }
 
@@ -84,6 +90,7 @@ public:
     [[nodiscard]] bool HasExternalConflict() const { return m_conflict; }
     /// @note 衝突の解決: ディスクの内容で置き換える / 手元を残す (次の Save でディスクを上書きする)。
     void ReloadFromDisk();
+    /// @brief 外部変更の衝突を、手元の内容を残す側で解決する。
     void KeepLocal();
 
     /// @note その .fluid を Fluid Editor が «未保存の変更を抱えたまま» 開いているか (実パスで問い合わせる)。
@@ -97,6 +104,9 @@ public:
     void SetHidden(FluidSelectionKind list, int index, bool hidden);
     /// @note ソロにした部品だけを残す (同じリストの他は隠す)。もう一度同じものを渡すと解除。
     void ToggleSolo(FluidSelectionKind list, int index);
+    /// @brief 部品がソロ表示になっているかを返す。
+    /// @param[in] list 部品の種別。
+    /// @param[in] index 部品の添字。
     [[nodiscard]] bool IsSolo(FluidSelectionKind list, int index) const;
     /// @note 隠した部品を enabled = false にしたプレビュー用のコピー。
     [[nodiscard]] fluid::FluidRecipe PreviewRecipe() const;
@@ -105,7 +115,14 @@ public:
     /// @note hide / solo は «リスト内の添字» で覚えるため vector が動いても追従しない。
     /// @note どう動いたかを知るのは操作した側 (Outliner) だけなので、Edit の直後に教えてもらう。
     void RemapVisibilityAfterInsert(FluidSelectionKind list, int insertedIndex);
+    /// @brief 部品の削除に合わせて hide / solo の添字を付け替える。
+    /// @param[in] list 部品の種別。
+    /// @param[in] removedIndex 削除した添字。
     void RemapVisibilityAfterRemove(FluidSelectionKind list, int removedIndex);
+    /// @brief 部品の並べ替えに合わせて hide / solo の添字を付け替える。
+    /// @param[in] list 部品の種別。
+    /// @param[in] from 移動元の添字。
+    /// @param[in] to 移動先の添字。
     void RemapVisibilityAfterMove(FluidSelectionKind list, int from, int to);
 
     /// @note UI の選択 (保存しない)。部品の削除・並べ替えで添字がずれたら Edit の中で呼び手が直す。
@@ -116,23 +133,26 @@ private:
     friend struct FluidDocumentAccess;
     /// @note 旧添字 → 新添字 (負を返したら «消えた» として落とす)。list 以外の印は触らない。
     void RemapVisibility(FluidSelectionKind list, const std::function<int(int)>& map);
+    /// @brief レシピを置き換え、Revision を進める。
+    /// @param[in] recipe 新しいレシピ。
+    /// @param[in] markDirty true なら未保存の変更として扱う。
     void ReplaceRecipe(const fluid::FluidRecipe& recipe, bool markDirty);
     void PushUndo(EditorContext& ctx, const char* label, const fluid::FluidRecipe& before,
                   const fluid::FluidRecipe& after);
 
-    fluid::FluidRecipe m_recipe;
-    fluid::FluidRecipe m_interactiveBefore;
-    std::string m_path;
-    std::int64_t m_diskStamp = 0;
-    std::uint64_t m_revision = 0;
-    bool m_open = false;
-    bool m_dirty = false;
-    bool m_conflict = false;
-    bool m_interactive = false;
-    bool m_commitActive = false;
-    fluid::FluidRecipe m_commitBefore;
-    std::string m_commitLabel;
-    std::set<std::pair<int, int>> m_hidden;
+    fluid::FluidRecipe m_recipe; ///< 編集中のレシピ。
+    fluid::FluidRecipe m_interactiveBefore; ///< BeginInteractiveEdit 時点のレシピ。Undo の元値。
+    std::string m_path; ///< 開いている .fluid の実パス。
+    std::int64_t m_diskStamp = 0; ///< 最後に読み書きしたときのファイル更新時刻。外部変更の検知に使う。
+    std::uint64_t m_revision = 0; ///< 変更のたびに増える通番。
+    bool m_open = false; ///< 文書を開いていれば true。
+    bool m_dirty = false; ///< 未保存の変更があれば true。
+    bool m_conflict = false; ///< 未保存の変更があるまま外部で書き換えられたなら true。
+    bool m_interactive = false; ///< InteractiveEdit の最中なら true。
+    bool m_commitActive = false; ///< Commit による操作中の変更をまとめている最中なら true。
+    fluid::FluidRecipe m_commitBefore; ///< Commit の操作を始める前のレシピ。Undo の元値。
+    std::string m_commitLabel; ///< Commit の操作の Undo 名。
+    std::set<std::pair<int, int>> m_hidden; ///< 隠した部品の (種別, 添字) の集合。保存しない。
     std::pair<int, int> m_solo{ -1, -1 };
 };
 

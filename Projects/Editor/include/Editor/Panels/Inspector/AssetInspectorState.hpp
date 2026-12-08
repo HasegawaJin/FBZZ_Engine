@@ -137,7 +137,7 @@ struct VectorFieldRebakeInspectorState {
 };
 
 /// @brief InspectorPanel のアセット Inspector 全体が持つ状態。
-/// @note 以前は DrawAssetInspector の関数内 static だった。持ち主を InspectorPanel のインスタンスにして、
+/// @note 持ち主を InspectorPanel のインスタンスにして、
 ///       パネルを破棄すれば状態も消えるようにする。
 struct AssetInspectorState {
     MaterialUndoTracker materialUndo; ///< .mat の Undo 追跡。

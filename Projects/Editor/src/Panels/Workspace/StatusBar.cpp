@@ -99,7 +99,7 @@ void DrawManagedProgress(EditorContext& ctx)
 } // namespace
 
 /// @note 下端ドロワーの開閉ボタン。開いている間は押下色にして状態を一目で分かるようにする。
-/// @note どのレイアウトからでも同じ位置で開閉できることに価値がある (Unreal の Content Drawer 同様)。
+/// @note どのレイアウトからでも同じ位置で開閉できることに価値がある。
 void DrawDrawerToggle(const char* label, bool* visible, const char* tooltipTarget)
 {
     if (visible == nullptr) {

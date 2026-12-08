@@ -15,7 +15,7 @@ namespace fbzz::editor::dragdrop {
 
 /// @brief GameObject のドラッグ元が毎フレーム呼ぶ。
 /// @param[in] grabbed payload に載せた 1 件。
-/// @param[in] selection 現在の選択。grabbed を含むときだけ選択全体を運ぶ (Unity と同じ)。
+/// @param[in] selection 現在の選択。grabbed を含むときだけ選択全体を運ぶ。
 void SetEntityDrag(scene::EntityID grabbed, const std::vector<scene::EntityID>& selection);
 
 /// @brief payload の 1 件から、実際に運んでいる GameObject 一式を引く。

@@ -44,7 +44,7 @@ namespace fbzz::editor {
 ///       起きない」で止まる。受け口の側で吸収する。
 /// @param[in] blendForNewMaterial テクスチャから .mat を新規生成するときのブレンド。
 ///                            既存 .mat を選んだ場合は使われない。
-/// @return true if materialPath was changed
+/// @return materialPath が変わったとき true。
 bool ParticleMaterialField(const char* label, std::string& materialPath,
                            const std::string& projectRoot,
                            scene::ParticleBlendMode blendForNewMaterial
