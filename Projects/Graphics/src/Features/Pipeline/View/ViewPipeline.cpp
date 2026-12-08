@@ -204,7 +204,7 @@ bool BuildDepthWitness(RenderPassContext& context, std::vector<uint64_t>& witnes
             return false;
         }
     }
-    buffer_state_detail::BufferStateReadScope readScope(resources, context.renderer);
+    buffer_state_detail::BufferStateReadScope readScope(resources, context.commands);
     for (const auto& item : input->items) {
         if (item.Geometry().objectIndex >= objects.size()) {
             return false;
@@ -495,7 +495,7 @@ void RequestCustomPipelines(RenderPassContext& context, const RenderViewResource
     }
     PipelineRequestSink requests;
     RequestCustomPostProcessPipelines(requests, context, view.hdr, hdrEffects, options.customPostProcessIndices);
-    SubmitPipelineRequests(context.renderer, context.resources, requests);
+    SubmitPipelineRequests(context.commands, context.resources, requests);
 }
 
 void AddPostProcessPasses(RenderPipeline& pipeline, RenderPassContext& context, RenderViewResources& view,
@@ -596,7 +596,7 @@ void PrepareViewPlan(RenderPassContext& context, RenderViewResources& view, Comm
         extension->PrepareView(context, view, shared);
     }
     const auto& settings = context.settings;
-    const auto& plan = PrepareViewRenderPlan(context.resources, context.renderer, settings, view, shared, context.handles,
+    const auto& plan = PrepareViewRenderPlan(context.resources, context.info, settings, view, shared, context.handles,
         context.experimentalFeaturesEnabled, renderExtensions);
     profiler::Profiler::EndScope(scope);
     for (const auto& extension : renderExtensions) {
@@ -765,15 +765,17 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
     }
 }
 
-GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context, RenderViewResources& view,
-    uint32_t viewKey, uint64_t sceneGeneration)
+GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context, IGpuProfiler& profiler,
+    RenderViewResources& view, uint32_t viewKey, uint64_t sceneGeneration)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::GpuProfilerSetup");
-    auto& renderer = context.renderer;
-    renderer.GpuProfCollect();
+    profiler.GpuProfCollect();
+    // 同じ区間のフックを、このビューのパイプラインと、入れ子のパイプラインを持つ処理 (context.gpuScopes) の両方へ渡す。
     view.pipeline.SetGpuProfilerHooks(
-        [&renderer](std::string_view name) { renderer.GpuProfBeginPass(name.data()); },
-        [&renderer](std::string_view name) { renderer.GpuProfEndPass(name.data()); });
+        [&profiler](std::string_view name) { profiler.GpuProfBeginPass(name.data()); },
+        [&profiler](std::string_view name) { profiler.GpuProfEndPass(name.data()); });
+    context.gpuScopes.begin = [&profiler](std::string_view name) { profiler.GpuProfBeginPass(name.data()); };
+    context.gpuScopes.end = [&profiler](std::string_view name) { profiler.GpuProfEndPass(name.data()); };
 
     GpuProfilerViewMetadata metadata;
     metadata.applicationFrameSerial = context.resources.Lifetime().FrameStamp();
@@ -787,13 +789,13 @@ GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context, Rend
     return metadata;
 }
 
-void FinishViewPassCapture(RenderPassContext& context, const RenderViewResources& view, RenderPassCapture* capture)
+void FinishViewPassCapture(const IGpuProfiler& profiler, const RenderViewResources& view, RenderPassCapture* capture)
 {
     if (!capture) {
         return;
     }
     FBZZ_PROFILE_SCOPE("RenderSystem::CaptureFinish");
-    capture->Finish(view.pipeline.LastReport(), context.renderer.GpuProfGetSnapshot(), view.pipeline.LastGpuProfilerView());
+    capture->Finish(view.pipeline.LastReport(), profiler.GpuProfGetSnapshot(), view.pipeline.LastGpuProfilerView());
 }
 
 void BuildViewPipeline(RenderPipeline& pipeline, RenderPassContext& passCtx,

@@ -120,7 +120,7 @@ void CollectTerrainInputs(RenderPassContext& context, renderer::EffectRenderInpu
     // 天候はシーンに 1 つ。TerrainGrid では地形が何十個も回るのでループの外で引く。
     const ActiveWeather weather = FindActiveWeather(scene);
     const auto drawMode = context.settings.geometryDrawMode;
-    const bool useGpuGeometry = context.renderer.SupportsIndirectDraw()
+    const bool useGpuGeometry = context.info.SupportsIndirectDraw()
         && (drawMode == renderer::GeometryDrawMode::GPU_INDIRECT || drawMode == renderer::GeometryDrawMode::MESH_SHADER);
 
     detail::RenderCandidateLease candidateLease;
@@ -173,7 +173,7 @@ void CollectTerrainInputs(RenderPassContext& context, renderer::EffectRenderInpu
             EraseTerrainChunkCache(gpu, resources);
             gpu.lodCount = lodCount;
         }
-        UpdateSplatTextures(cache, gpu, terrain, context.renderer, resources);
+        UpdateSplatTextures(cache, gpu, terrain, context.resourceOps, resources);
         setupTimer.Finish();
         detail::RenderPhaseTimer<> layersTimer(layersNs, collectPhases);
 
@@ -211,7 +211,7 @@ void CollectTerrainInputs(RenderPassContext& context, renderer::EffectRenderInpu
         input.selected = selection.Contains(entity);
         PrepareTerrainPatches(gpu, terrain, neighbors, input, scratch, context);
         if (useGpuGeometry) {
-            PrepareTerrainGpuGeometry(gpu, terrain, neighbors, input, cache, context.renderer, resources);
+            PrepareTerrainGpuGeometry(gpu, terrain, neighbors, input, cache, context.resourceOps, resources);
         }
         if ((context.directionalShadowBakeEnabled || context.staticShadowCache.cascadeMask != 0) && !input.patches.empty()) {
             if (!gpu.shadowBakeGeometryHash) {

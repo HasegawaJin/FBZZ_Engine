@@ -137,7 +137,7 @@ struct GpuInstanceCulling::State {
 
     /// @note Prepare packs bounds with each instance. Queued draws upload a separate bounds buffer for either layout.
     template<class Instance>
-    static bool Cull(std::unique_ptr<State>& storage, IRenderer& renderer, ResourceManager& resources,
+    static bool Cull(std::unique_ptr<State>& storage, IRenderContext& commands, ResourceManager& resources,
         const math::Frustum& frustum, std::span<const Instance> instances,
         std::span<const math::Vector4> bounds, DrawCall& call)
     {
@@ -230,11 +230,11 @@ struct GpuInstanceCulling::State {
             DrawCall indirect = fallback;
             indirect.instanceBuffer = output;
             indirect.indirectArguments = drawArguments;
-            gpu_cull_detail::SubmitCullDraw(renderer, resources, compute, indirect, fallback);
+            gpu_cull_detail::SubmitCullDraw(commands, resources, compute, indirect, fallback);
             call = std::move(indirect);
         } else {
             compute.dispatchX = (view.count + CULL_THREADS_PER_GROUP - 1) / CULL_THREADS_PER_GROUP;
-            if (!renderer.TryDispatch(compute, resources)) {
+            if (!commands.TryDispatch(compute, resources)) {
                 return false;
             }
             call.instanceBuffer = output;
@@ -262,10 +262,10 @@ void GpuInstanceCulling::ReleaseResources(ResourceManager& resources)
     m_state->ReleaseAll(resources);
 }
 
-bool GpuInstanceCulling::Prepare(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
+bool GpuInstanceCulling::Prepare(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
     std::span<const GpuCullInstance> instances, DrawCall& call)
 {
-    if (!renderer.SupportsIndirectDraw() || instances.empty() || instances.size() > MAX_CULL_GROUPS * CULL_THREADS_PER_GROUP
+    if (!info.SupportsIndirectDraw() || instances.empty() || instances.size() > MAX_CULL_GROUPS * CULL_THREADS_PER_GROUP
         || !IsIndexedCullDraw(call)) {
         return false;
     }
@@ -281,13 +281,13 @@ bool GpuInstanceCulling::Prepare(IRenderer& renderer, ResourceManager& resources
     }
 
     m_binding.Bind(resources, *this);
-    return State::Cull(m_state, renderer, resources, frustum, instances, {}, call);
+    return State::Cull(m_state, commands, resources, frustum, instances, {}, call);
 }
 
-bool GpuInstanceCulling::SubmitDeformed(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
+bool GpuInstanceCulling::SubmitDeformed(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
     std::span<const GpuDeformedInstance> instances, std::span<const math::Vector4> bounds, DrawCall& call)
 {
-    if (!renderer.SupportsIndirectDraw() || instances.empty() || instances.size() > MAX_QUEUED_INSTANCES
+    if (!info.SupportsIndirectDraw() || instances.empty() || instances.size() > MAX_QUEUED_INSTANCES
         || instances.size() != bounds.size() || !IsIndexedCullDraw(call)
         || call.preparedSkinning || !call.indexBuffer.IsValid()) {
         return false;
@@ -301,10 +301,10 @@ bool GpuInstanceCulling::SubmitDeformed(IRenderer& renderer, ResourceManager& re
     }
 
     m_binding.Bind(resources, *this);
-    return State::Cull(m_state, renderer, resources, frustum, instances, bounds, call);
+    return State::Cull(m_state, commands, resources, frustum, instances, bounds, call);
 }
 
-bool GpuInstanceCulling::SubmitStatic(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
+bool GpuInstanceCulling::SubmitStatic(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
     std::span<const GpuCullInstance> instances, DrawCall& call)
 {
     if (instances.empty() || instances.size() > MAX_QUEUED_INSTANCES) {
@@ -320,7 +320,7 @@ bool GpuInstanceCulling::SubmitStatic(IRenderer& renderer, ResourceManager& reso
         spheres.push_back(instance.bounds);
     }
 
-    if (!renderer.SupportsIndirectDraw() || !IsIndexedCullDraw(call) || call.preparedSkinning || !call.indexBuffer.IsValid()) {
+    if (!info.SupportsIndirectDraw() || !IsIndexedCullDraw(call) || call.preparedSkinning || !call.indexBuffer.IsValid()) {
         return false;
     }
     for (size_t index = 0; index < transforms.size(); ++index) {
@@ -331,7 +331,7 @@ bool GpuInstanceCulling::SubmitStatic(IRenderer& renderer, ResourceManager& reso
     }
 
     m_binding.Bind(resources, *this);
-    return State::Cull(m_state, renderer, resources, frustum, std::span<const PerInstanceData>(transforms), spheres, call);
+    return State::Cull(m_state, commands, resources, frustum, std::span<const PerInstanceData>(transforms), spheres, call);
 }
 
 void GpuInstanceCulling::Release(ResourceManager& resources)

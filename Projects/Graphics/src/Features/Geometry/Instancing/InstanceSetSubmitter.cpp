@@ -180,7 +180,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
         }
     }
     const bool clustered = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER
-        && !ctx.settings.IsWireframe() && ctx.renderer.SupportsMeshShaders() && LeafAnimated(material)
+        && !ctx.settings.IsWireframe() && ctx.info.SupportsMeshShaders() && LeafAnimated(material)
         && part.mesh.Geometry().clusterLod && (pass == InstancePass::GBUFFER || (pass == InstancePass::SHADOW && shadowView));
     if (clustered && (instanced || source.activeCount <= 32u)) {
         const auto jittered = pass == InstancePass::SHADOW ? shadowView->viewProjection
@@ -211,7 +211,7 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
                 object.worldInvTranspose = source.rows[slot].normal;
                 ctx.resources.Update(ctx.handles.objectCB, &object, sizeof(object));
                 auto meshDraw = prototype;
-                if (TryPrepareMeshletDraw(ctx.resources, ctx.renderer, jittered, object.world,
+                if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, jittered, object.world,
                         meshPass, part.mesh, false, meshDraw, ctx.frustumCullingEnabled, false, &clusterView)) {
                     SubmitMeshletDraw(ctx, meshDraw, meshPass);
                 } else if (pass == InstancePass::SHADOW) {

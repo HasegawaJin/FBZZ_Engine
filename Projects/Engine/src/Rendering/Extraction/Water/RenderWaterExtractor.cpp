@@ -117,7 +117,7 @@ void CollectWaterInputs(RenderPassContext& context, renderer::EffectRenderInputs
         const bool buildSurfaceClusters = splineSurface && (water.adaptivePatchLod || meshShaderMode);
         cache.PrepareMesh(cacheKey, water, resources, buildSurfaceClusters);
         cache.PrepareTerrainTextures(cacheKey, water, surfaceTransform, terrainInputs, textureRequest,
-            context.renderer, resources);
+            context.resourceOps, resources);
         const auto& rippleState = cache.PrepareRipples(cacheKey, water, surfaceTransform, resources);
 
         WaterMesh& mesh = cache.MeshFor(cacheKey);

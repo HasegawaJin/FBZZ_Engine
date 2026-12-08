@@ -64,7 +64,7 @@ math::Vector3 PerpendicularTo(const math::Vector3& axis, const math::Vector3& hi
 
 void DrawAuthoredJoint(RenderPassContext& ctx, GameObject& go, const JointComponent& joint)
 {
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     const Transform& self = go.transform;
 
     if (joint.type == JointType::Chain) {
@@ -154,7 +154,7 @@ bool ConstraintDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 
     if (ctx.physicsWorld) {
         for (const auto* constraint : ctx.physicsWorld->GetConstraints()) {
@@ -164,7 +164,7 @@ void ConstraintDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
             const physics::ConstraintDebugGeometry geometry =
                 physics::BuildConstraintDebugGeometry(*constraint);
             for (const physics::DebugLine& line : geometry.lines) {
-                renderer::DebugDraw::Line(ctx.renderer, line.from, line.to, kLiveColor);
+                renderer::DebugDraw::Line(ctx.commands, line.from, line.to, kLiveColor);
             }
         }
     }

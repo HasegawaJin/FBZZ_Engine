@@ -117,7 +117,7 @@ float MaterialGeometryParameter(const RenderMaterial& material, size_t byteOffse
     return value;
 }
 
-bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, MeshletDrawResources& state, const RenderMeshItem& item,
+bool PrepareClusterPages(ResourceManager& resources, IRenderResourceFactory& resourceOps, MeshletDrawResources& state, const RenderMeshItem& item,
     uint32_t desiredDepth, DrawCall& draw, MeshletGeometryConstants& constants)
 {
     FBZZ_PROFILE_SCOPE("Meshlet::PreparePages");
@@ -212,7 +212,7 @@ bool PrepareClusterPages(ResourceManager& resources, IRenderer& renderer, Meshle
     }
     const auto nodeCount = static_cast<uint32_t>(source.streamTable.size() - source.meshletCount * 3u);
     if (stream.tableDepth != residentDepth) {
-        renderer.ExecuteResourceOperation([&] {
+        resourceOps.ExecuteResourceOperation([&] {
             while (stream.descriptors.size() < stream.pages.size()) {
                 const auto* buffer = resources.Get(stream.pages[stream.descriptors.size()]);
                 const auto descriptor = buffer ? buffer->GetBindlessIndex() : INVALID_BINDLESS_INDEX;
@@ -384,7 +384,7 @@ bool CanUseGBufferClusterLod(const RenderObject& object, const RenderMeshItem& i
 
 namespace {
 
-bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
+bool PrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info, IRenderResourceFactory& resourceOps,
                            const math::Matrix4& viewProjection,
                            const math::Matrix4& world,
                            MeshletDrawPass pass, const RenderMeshItem& item,
@@ -392,7 +392,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
                            bool forceMesh, const MeshletClusterView* clusterView, const GpuHiZ* hierarchy,
                            const MeshletClusterInstances* instances)
 {
-    if (!renderer.SupportsMeshShaders() || !IsMeshletDrawCandidate(item, skinned, pass)) {
+    if (!info.SupportsMeshShaders() || !IsMeshletDrawCandidate(item, skinned, pass)) {
         return false;
     }
     if (!forceMesh && !frustumCullingEnabled) {
@@ -427,7 +427,7 @@ bool PrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
         const float depth = center.w - rowLength(3) * item.Geometry().clusterLod->streamBoundsRadius;
         const uint32_t desiredDepth = depth > 1.0e-6f && screenScale * item.Geometry().clusterLod->streamRootError / depth < 0.5f
             ? 0u : UINT32_MAX;
-        paged = PrepareClusterPages(resources, renderer, state, item, desiredDepth, meshCall, pageConstants);
+        paged = PrepareClusterPages(resources, resourceOps, state, item, desiredDepth, meshCall, pageConstants);
         if (!paged) {
             return false;
         }
@@ -560,7 +560,7 @@ bool QueueCompactedMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, Mes
     FBZZ_PROFILE_SCOPE("Meshlet::Compact");
     auto& resources = ctx.resources;
     auto& state = StateFor(resources);
-    if (!ctx.renderer.SupportsIndirectDraw() || (!instances && draw.meshGroupCountX < 32u)) {
+    if (!ctx.info.SupportsIndirectDraw() || (!instances && draw.meshGroupCountX < 32u)) {
         return false;
     }
     const uint32_t candidates = draw.meshGroupCountX * (instances ? instances->capacity : 1u);
@@ -602,7 +602,7 @@ bool QueueCompactedMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, Mes
     DrawCall indirect = draw;
     indirect.meshletSelection = ids;
     indirect.indirectArguments = args;
-    gpu_cull_detail::SubmitCullDraw(ctx.renderer, resources, compact, indirect, fallback, &reset);
+    gpu_cull_detail::SubmitCullDraw(ctx.commands, resources, compact, indirect, fallback, &reset);
     return true;
 }
 
@@ -620,12 +620,12 @@ void CountMeshletDraw(RenderPassContext& ctx, const DrawCall& draw, MeshletDrawP
 
 } // namespace
 
-bool TryPrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
+bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info, IRenderResourceFactory& resourceOps,
     const math::Matrix4& viewProjection, const math::Matrix4& world, MeshletDrawPass pass,
     const RenderMeshItem& item, bool skinned, DrawCall& inOut, bool frustumCullingEnabled,
     bool forceMesh, const MeshletClusterView* clusterView, const GpuHiZ* hierarchy)
 {
-    return PrepareMeshletDraw(resources, renderer, viewProjection, world, pass, item, skinned,
+    return PrepareMeshletDraw(resources, info, resourceOps, viewProjection, world, pass, item, skinned,
         inOut, frustumCullingEnabled, forceMesh, clusterView, hierarchy, nullptr);
 }
 
@@ -679,13 +679,13 @@ bool TrySubmitInstancedClusterDraw(RenderPassContext& ctx, const math::Matrix4& 
 {
     // Bound transient memory and preserve the existing resident draw for oversized Cartesian products.
     constexpr uint32_t MAX_PAIR_CANDIDATES = 512u * 1024u;
-    if (!item.Geometry().clusterLod || !instances.capacity || !ctx.renderer.SupportsIndirectDraw()
+    if (!item.Geometry().clusterLod || !instances.capacity || !ctx.info.SupportsIndirectDraw()
         || !instances.rows.IsValid() || !instances.ids.IsValid()
         || item.Geometry().clusterLod->meshletCount > MAX_PAIR_CANDIDATES / instances.capacity) {
         return false;
     }
     auto draw = indexedDraw;
-    if (!PrepareMeshletDraw(ctx.resources, ctx.renderer, rasterViewProjection, math::Matrix4::Identity(),
+    if (!PrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, rasterViewProjection, math::Matrix4::Identity(),
             pass, item, false, draw, ctx.frustumCullingEnabled, false, &view, nullptr, &instances)) {
         return false;
     }

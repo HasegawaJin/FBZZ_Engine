@@ -249,9 +249,9 @@ std::vector<size_t> RenderPipeline::CollectEnabledSetups(RenderPassContext& ctx)
         m_entries[entryIndex]->RequestPipelines(m_pipelineRequests, ctx);
     }
     for (const auto& request : m_pipelineRequests.Requests()) {
-        ctx.renderer.RequestPipeline(request, ctx.resources);
+        ctx.commands.RequestPipeline(request, ctx.resources);
     }
-    ctx.renderer.FlushPipelineRequests();
+    ctx.commands.FlushPipelineRequests();
     return enabled;
 }
 
@@ -354,9 +354,7 @@ void RenderPipeline::BuildGraph(const std::vector<size_t>& enabled)
     m_graph.Planner().SetDebugLogHook([](const char* msg) { FBZZ_LOG_ERROR("%s", msg); });
 }
 
-bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
-                             const GpuProfilerViewMetadata* gpuView,
-                             const ResolvedRenderPlan* gpuPlan)
+bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture, const GpuViewRecording* gpuView)
 {
     FBZZ_PROFILE_SCOPE("RenderPipeline::Execute");
     m_lastGpuProfilerView = {};
@@ -442,15 +440,15 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
 
     // GPU 計測の世代は実行計画とビュー構成に対応させ、後から対象の描画条件を追えるようにする。
     bool gpuViewAccepted = false;
-    if (gpuView && gpuPlan) {
-        if (topologyChanged || !m_gpuProfileRenderPlanValid || m_gpuProfileRenderPlan != *gpuPlan) {
+    if (gpuView) {
+        if (topologyChanged || !m_gpuProfileRenderPlanValid || m_gpuProfileRenderPlan != gpuView->plan) {
             ++m_gpuProfilePlanGeneration;
-            m_gpuProfileRenderPlan = *gpuPlan;
+            m_gpuProfileRenderPlan = gpuView->plan;
             m_gpuProfileRenderPlanValid = true;
         }
-        m_lastGpuProfilerView = *gpuView;
+        m_lastGpuProfilerView = gpuView->metadata;
         m_lastGpuProfilerView.planGeneration = m_gpuProfilePlanGeneration;
-        gpuViewAccepted = ctx.renderer.GpuProfRecordView(m_lastGpuProfilerView);
+        gpuViewAccepted = gpuView->profiler.GpuProfRecordView(m_lastGpuProfilerView);
     }
     // 受付後の native 開始失敗は executor がパス計測だけを抑止し、他ビューへの混入を防ぐ。
     if (!gpuView || gpuViewAccepted) {
@@ -478,12 +476,12 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
             auto& pass = *m_entries[index];
             const auto& setup = m_setups[index];
             if (poisonBindings) {
-                ctx.renderer.SetRenderTarget(poison, ctx.resources);
+                ctx.commands.SetRenderTarget(poison, ctx.resources);
             }
             if (!setup.autoTarget.empty()) {
                 const auto target = ctx.resourceRegistry.Target(setup.autoTarget);
                 if (target.IsValid()) {
-                    ctx.renderer.SetRenderTarget(target, ctx.resources);
+                    ctx.commands.SetRenderTarget(target, ctx.resources);
                 }
             }
             PassResources resources(ctx.resourceRegistry, setup.accesses, pass.Name(), &graph.Blackboard());
@@ -493,7 +491,7 @@ bool RenderPipeline::Execute(RenderPassContext& ctx, RenderPassCapture* capture,
         });
     }
     if (gpuViewAccepted) {
-        ctx.renderer.GpuProfEndRecordedView();
+        gpuView->profiler.GpuProfEndRecordedView();
     }
     graph.Executor().SetPassCompletedHook({});
     graph.Executor().SetGpuProfilerHooks({}, {});

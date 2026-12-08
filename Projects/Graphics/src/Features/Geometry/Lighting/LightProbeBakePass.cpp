@@ -136,9 +136,9 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
     const auto frustum = math::Frustum::FromViewProjection(frame.viewProjection);
     CollectCaptureItems(ctx, volume, &frustum, items);
 
-    ctx.renderer.SetRenderTarget(volume.runtimeFaces[face], resources);
+    ctx.commands.SetRenderTarget(volume.runtimeFaces[face], resources);
     // 深度もクリア値 1 へ戻る。CS はこの値のまま残った画素を «空» として環境キューブで埋める。
-    ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     for (const CaptureItem& item : items) {
         UpdateObjectCB(ctx, *item.object);
         renderer::DrawCall draw{};
@@ -168,13 +168,13 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
         if (probeInput.IsValid() && volume.runtimeVisibility.IsValid()) {
             draw.indirectReadTextures = { volume.runtimeVisibility, {} };
         }
-        ctx.renderer.Submit(draw, resources);
+        ctx.commands.Submit(draw, resources);
     }
 
     if (volume.rejectInsideGeometry && h.lightProbeFacingShader.IsValid()) {
         // 表裏はカリング無しで描かないと分からない (裏面カリングのマテリアル PSO では裏が消え、壁の中から外が素通しで見える)。
-        ctx.renderer.SetRenderTarget(volume.runtimeFacing[face], resources);
-        ctx.renderer.Clear({ 1.0f, 1.0f, 1.0f, 1.0f });
+        ctx.commands.SetRenderTarget(volume.runtimeFacing[face], resources);
+        ctx.commands.Clear({ 1.0f, 1.0f, 1.0f, 1.0f });
         const auto cullNone = GetOrCreateMaterialPSO(resources, renderer::BlendMode::OPAQUE_BLEND, true);
         for (const CaptureItem& item : items) {
             UpdateObjectCB(ctx, *item.object);
@@ -187,7 +187,7 @@ math::Matrix4 RenderFace(RenderPassContext& ctx, const RenderLightProbeInput& vo
             draw.pipelineState = cullNone;
             draw.constantBuffers[cb::CAMERA] = h.lightProbeCaptureFrameCB;
             draw.constantBuffers[cb::OBJECT] = h.objectCB;
-            ctx.renderer.Submit(draw, resources);
+            ctx.commands.Submit(draw, resources);
         }
     }
     return frame.invViewProjection;
@@ -216,7 +216,7 @@ void RequestProbeCapturePipelines(RenderPassContext& ctx, const RenderLightProbe
         facing.target = volume.runtimeFacing[0];
         requests.Add(facing);
     }
-    SubmitPipelineRequests(ctx.renderer, ctx.resources, requests);
+    SubmitPipelineRequests(ctx.commands, ctx.resources, requests);
 }
 
 void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int index,
@@ -234,7 +234,7 @@ void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int 
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         project.faceInvViewProj[face] = RenderFace(ctx, volume, position, face, probeInput, items);
     }
-    ctx.renderer.SetRenderTarget({}, resources);
+    ctx.commands.SetRenderTarget({}, resources);
 
     const bool useFacing = volume.rejectInsideGeometry && h.lightProbeFacingShader.IsValid();
     project.probePos = position;
@@ -268,7 +268,7 @@ void BakeProbe(RenderPassContext& ctx, const RenderLightProbeInput& volume, int 
     }
     call.uavOutputs[uav::LIGHT_PROBE_SH] = volume.runtimeRawVolume;
     call.uavOutputs[uav::LIGHT_PROBE_VISIBILITY] = volume.runtimeVisibility;
-    ctx.renderer.Dispatch(call, resources);
+    ctx.commands.Dispatch(call, resources);
 }
 
 /// @brief 生のボリュームから、壁に埋まったプローブを周りで埋めた描画用ボリュームを作る。
@@ -294,7 +294,7 @@ void DilateVolume(RenderPassContext& ctx, const RenderLightProbeInput& volume)
     call.dispatchX = (data.grid[0] + 3u) / 4u;
     call.dispatchY = (data.grid[1] + 3u) / 4u;
     call.dispatchZ = (data.grid[2] + 3u) / 4u;
-    ctx.renderer.Dispatch(call, ctx.resources);
+    ctx.commands.Dispatch(call, ctx.resources);
 }
 
 }

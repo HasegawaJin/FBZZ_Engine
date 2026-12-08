@@ -67,7 +67,7 @@ math::Vector4 TerrainMeshletLocalEye(const math::Matrix4& world, const math::Mat
 bool TerrainMeshletView::IsSupported(const RenderPassContext& ctx)
 {
     return !ctx.gpuOcclusionTerrain && ctx.frustumCullingEnabled && !ctx.settings.IsWireframe()
-        && ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.renderer.SupportsMeshShaders();
+        && ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.info.SupportsMeshShaders();
 }
 
 TerrainMeshletView TerrainMeshletView::Make(ResourceHandle<ShaderTag> shader, const math::Frustum& frustum,

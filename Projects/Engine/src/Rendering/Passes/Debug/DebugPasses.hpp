@@ -53,16 +53,16 @@ protected:
 
 /// @brief axis に直交する円。dashed なら破線。
 /// @param[in] axis 正規化済みであること。
-FBZZ_ENGINE_API void DrawDebugCircle(renderer::IRenderer& r, const math::Vector3& center, const math::Vector3& axis,
+FBZZ_ENGINE_API void DrawDebugCircle(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& axis,
                      float radius, const math::Vector4& color, bool dashed = false);
 
 /// @brief 直交 3 円の球。DebugDraw::Sphere と違い破線を選べる。
-FBZZ_ENGINE_API void DrawDebugSphere(renderer::IRenderer& r, const math::Vector3& center, float radius,
+FBZZ_ENGINE_API void DrawDebugSphere(renderer::IRenderContext& r, const math::Vector3& center, float radius,
                      const math::Vector4& color, bool dashed = false);
 
 /// @brief axis 周りの回転の向きを 3/4 周の弧と矢じりで示す。
 /// @param[in] sign 正なら v = Cross(axis, u) の側へ回る (SampleFlow の Vortex と同じ向き)。0 なら描かない。
-FBZZ_ENGINE_API void DrawDebugSwirl(renderer::IRenderer& r, const math::Vector3& center, const math::Vector3& axis,
+FBZZ_ENGINE_API void DrawDebugSwirl(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& axis,
                     float radius, float sign, const math::Vector4& color);
 
 /// @brief スクリプトの OnDrawGizmos / OnDrawGizmosSelected を記録する。

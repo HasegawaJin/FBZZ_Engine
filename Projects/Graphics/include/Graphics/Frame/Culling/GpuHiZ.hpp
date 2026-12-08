@@ -12,7 +12,8 @@
 
 namespace fbzz::renderer {
 
-class IRenderer;
+class IRenderContext;
+class IRendererInfo;
 class ResourceManager;
 struct DrawCall;
 struct RenderPassContext;
@@ -39,7 +40,8 @@ struct GpuHiZ {
 /// @param[in] viewportWidth 0 は viewportHeight も 0 のとき描画先全体を示す。
 /// @return 構築できなければ depths は無効。構築後は source と指定ビューポートを復元する。
 /// @pre DIRECT queue の独立 dispatch。相互依存のない compute batch 内で呼ばないこと。
-[[nodiscard]] FBZZ_GRAPHICS_API GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources,
+[[nodiscard]] FBZZ_GRAPHICS_API GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info,
+    ResourceManager& resources,
     ResourceHandle<RenderTargetTag> source, uint32_t viewportX = 0, uint32_t viewportY = 0,
     uint32_t viewportWidth = 0, uint32_t viewportHeight = 0);
 

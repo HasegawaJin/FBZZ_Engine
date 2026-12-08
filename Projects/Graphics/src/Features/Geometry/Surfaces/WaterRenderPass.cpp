@@ -210,7 +210,7 @@ void WaterRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
     // Pin before any resource callback so replacement of ctx.renderInputs cannot invalidate this pass's water references.
     const auto sceneOwner = ctx.renderInputs;
-    renderer::IRenderer& renderer = ctx.renderer;
+    renderer::IRenderContext& renderer = ctx.commands;
     renderer::ResourceManager& resources = ctx.resources;
     const renderer::RenderSettings* settings = &ctx.settings;
     const auto lightCB = ctx.handles.lightCB;

@@ -12,7 +12,7 @@ namespace fbzz::renderer {
 
 void ExecuteSSAOPass(RenderPassContext& ctx)
 {
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     const auto& ao = ctx.settings.postProcess.ambientOcclusion;

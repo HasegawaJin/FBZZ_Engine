@@ -32,7 +32,7 @@ constexpr float    PI                 = 3.14159265358979f;
 /// @brief 破線 1 周期のうち実線の割合。狭いと下の線が見えず、広いと破線側の形が読めない。
 constexpr float    DASH_DUTY          = 0.55f;
 
-IRenderer*                        s_renderer  = nullptr;
+IRenderContext*                        s_renderer  = nullptr;
 ResourceManager*                  s_resources = nullptr;
 std::vector<DebugDrawVertex>      s_batch;
 std::vector<DebugDrawVertex>      s_depthBatch;
@@ -229,7 +229,7 @@ void ReplayInto(std::vector<DebugDrawVertex>& batch, const std::vector<DebugDraw
 
 } // namespace
 
-void DebugDraw::BeginFrame(IRenderer& r, ResourceManager& resources, const math::Matrix4& viewProjection)
+void DebugDraw::BeginFrame(IRenderContext& r, ResourceManager& resources, const math::Matrix4& viewProjection)
 {
     s_renderer  = &r;
     s_resources = &resources;
@@ -267,7 +267,7 @@ void DebugDraw::EndCapture()
     s_depthTest = false;
 }
 
-void DebugDraw::Replay(IRenderer&, const DebugDrawCapture& capture, DebugDrawLayer layers)
+void DebugDraw::Replay(IRenderContext&, const DebugDrawCapture& capture, DebugDrawLayer layers)
 {
     assert(s_renderer && !s_capture && "DebugDraw::Replay must be called between BeginFrame and Flush");
     const auto has = [layers](DebugDrawLayer layer) {
@@ -292,7 +292,7 @@ size_t DebugDraw::PendingTriangleVertices() { return s_triBatch.size(); }
 
 size_t DebugDraw::MaxBatchVertices() { return MAX_DEBUG_VERTICES; }
 
-void DebugDraw::Line(IRenderer&,
+void DebugDraw::Line(IRenderContext&,
                      const math::Vector3& from, const math::Vector3& to,
                      const math::Vector4& color)
 {
@@ -300,7 +300,7 @@ void DebugDraw::Line(IRenderer&,
     AddSegment(from, to, color);
 }
 
-void DebugDraw::LineDepthTested(IRenderer&,
+void DebugDraw::LineDepthTested(IRenderContext&,
                                 const math::Vector3& from, const math::Vector3& to,
                                 const math::Vector4& color)
 {
@@ -308,7 +308,7 @@ void DebugDraw::LineDepthTested(IRenderer&,
     AddSegmentTo(true, from, to, color);
 }
 
-void DebugDraw::LineDashed(IRenderer&,
+void DebugDraw::LineDashed(IRenderContext&,
                            const math::Vector3& from, const math::Vector3& to,
                            const math::Vector4& color,
                            float dashLength, int maxDashes)
@@ -337,7 +337,7 @@ size_t DebugDraw::DashedLineMaxVertices(int maxDashes)
     return static_cast<size_t>((std::max)(maxDashes, 1)) * 2u;
 }
 
-void DebugDraw::Polyline(IRenderer&, std::span<const math::Vector3> points, bool closed,
+void DebugDraw::Polyline(IRenderContext&, std::span<const math::Vector3> points, bool closed,
                          const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
@@ -352,14 +352,14 @@ void DebugDraw::Polyline(IRenderer&, std::span<const math::Vector3> points, bool
     }
 }
 
-void DebugDraw::Box(IRenderer& r,
+void DebugDraw::Box(IRenderContext& r,
                     const math::Vector3& center, const math::Vector3& h,
                     const math::Vector4& color)
 {
     Box(r, center, h, math::Quaternion::Identity(), color);
 }
 
-void DebugDraw::Box(IRenderer&,
+void DebugDraw::Box(IRenderContext&,
                     const math::Vector3& center, const math::Vector3& h,
                     const math::Quaternion& rotation,
                     const math::Vector4& color)
@@ -385,7 +385,7 @@ void DebugDraw::Box(IRenderer&,
     AddSegment(c[2], c[6], color); AddSegment(c[3], c[7], color);
 }
 
-void DebugDraw::Sphere(IRenderer&,
+void DebugDraw::Sphere(IRenderContext&,
                        const math::Vector3& center, float radius,
                        const math::Vector4& color)
 {
@@ -397,14 +397,14 @@ void DebugDraw::Sphere(IRenderer&,
     AddCircle(center, Y, Z, radius, color);
 }
 
-void DebugDraw::Capsule(IRenderer& r,
+void DebugDraw::Capsule(IRenderContext& r,
                         const math::Vector3& center, float radius, float halfHeight,
                         const math::Vector4& color)
 {
     Capsule(r, center, radius, halfHeight, math::Quaternion::Identity(), color);
 }
 
-void DebugDraw::Capsule(IRenderer&,
+void DebugDraw::Capsule(IRenderContext&,
                         const math::Vector3& center, float radius, float halfHeight,
                         const math::Quaternion& rotation,
                         const math::Vector4& color)
@@ -432,7 +432,7 @@ void DebugDraw::Capsule(IRenderer&,
     AddSegment(top + Z * -radius, bottom + Z * -radius, color);
 }
 
-void DebugDraw::Circle(IRenderer&, const math::Vector3& center, const math::Vector3& normal,
+void DebugDraw::Circle(IRenderContext&, const math::Vector3& center, const math::Vector3& normal,
                        float radius, const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");
@@ -445,7 +445,7 @@ void DebugDraw::Circle(IRenderer&, const math::Vector3& center, const math::Vect
     AddCircle(center, right, up, radius, color);
 }
 
-void DebugDraw::Orbit(IRenderer& renderer, const DebugOrbit& orbit)
+void DebugDraw::Orbit(IRenderContext& renderer, const DebugOrbit& orbit)
 {
     Circle(renderer, orbit.center, orbit.normal, orbit.radius, orbit.guideColor);
     Line(renderer, orbit.center, orbit.target, orbit.targetColor);
@@ -454,7 +454,7 @@ void DebugDraw::Orbit(IRenderer& renderer, const DebugOrbit& orbit)
     }
 }
 
-void DebugDraw::Arc(IRenderer&, const math::Vector3& center, const math::Vector3& normal,
+void DebugDraw::Arc(IRenderContext&, const math::Vector3& center, const math::Vector3& normal,
                     const math::Vector3& fromDirection, float radius, float angleRadians,
                     const math::Vector4& color)
 {
@@ -477,7 +477,7 @@ void DebugDraw::Arc(IRenderer&, const math::Vector3& center, const math::Vector3
     AddArc(center, axis1, axis2, radius, color, 0.0f, angleRadians, segments);
 }
 
-void DebugDraw::Arrow(IRenderer&,
+void DebugDraw::Arrow(IRenderContext&,
                       const math::Vector3& from, const math::Vector3& to,
                       float headLength, float headRadius,
                       const math::Vector4& color)
@@ -505,7 +505,7 @@ void DebugDraw::Arrow(IRenderer&,
     AddSegment(to, shaftTip - up    * headRadius, color);
 }
 
-void DebugDraw::Cone(IRenderer&,
+void DebugDraw::Cone(IRenderContext&,
                      const math::Vector3& apex, const math::Vector3& direction,
                      float height, float baseRadius,
                      const math::Vector4& color)
@@ -529,7 +529,7 @@ void DebugDraw::Cone(IRenderer&,
     AddSegment(apex, baseCenter - up    * baseRadius, color);
 }
 
-void DebugDraw::FilledPolygon(IRenderer&, const math::Vector3* verts, size_t count,
+void DebugDraw::FilledPolygon(IRenderContext&, const math::Vector3* verts, size_t count,
                               const math::Vector4& color)
 {
     assert(CanDraw() && "DebugDraw::BeginFrame must be called first");

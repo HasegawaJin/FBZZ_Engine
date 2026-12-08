@@ -338,7 +338,7 @@ protected:
                 const r::RenderMeshItem item = MakeRenderItem(grid, cutout);
                 const math::Matrix4& meshletViewProjection = cullingViewProjection
                     ? *cullingViewProjection : frame.viewProjection;
-                if (!r::TryPrepareMeshletDraw(resources, device, meshletViewProjection, world,
+                if (!r::TryPrepareMeshletDraw(resources, device, device, meshletViewProjection, world,
                     shadow ? r::MeshletDrawPass::SHADOW : r::MeshletDrawPass::GBUFFER,
                     item, false, draw, culling, forceMesh, clusterView, hierarchy) && (forceMesh || clusterView)) return false;
             } else {
@@ -863,7 +863,7 @@ TEST_F(MeshletGeometryShaderTest, ProductionDrawAdapterPreservesCountsBindingsAn
     fallback.startIndex = 3u;
     fallback.meshGroupCountX = 7u;
     const r::DrawCall before = fallback;
-    EXPECT_FALSE(r::TryPrepareMeshletDraw(*m_resources, *m_bundle.renderer,
+    EXPECT_FALSE(r::TryPrepareMeshletDraw(*m_resources, *m_bundle.renderer, *m_bundle.renderer,
         camera.GetGpuProjectionMatrix() * camera.GetViewMatrix(),
         math::Matrix4::TRS({0, 0, 5}, math::Quaternion::Identity(), {1, 1, 1}),
         r::MeshletDrawPass::GBUFFER,
@@ -1033,7 +1033,7 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
     draw.constantBuffers[0] = m_frameCB;
     draw.constantBuffers[1] = m_objectCB;
     draw.constantBuffers[7] = skinCB;
-    ASSERT_TRUE(r::TryPrepareMeshletDraw(resources, *m_bundle.renderer, frame.viewProjection, world,
+    ASSERT_TRUE(r::TryPrepareMeshletDraw(resources, *m_bundle.renderer, *m_bundle.renderer, frame.viewProjection, world,
         r::MeshletDrawPass::SHADOW, item, true, draw, true, false, &view));
     m_bundle.renderer->SetRenderTarget(m_shadow, resources);
     m_bundle.renderer->ClearDepth();

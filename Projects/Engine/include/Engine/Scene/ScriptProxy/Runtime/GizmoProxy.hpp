@@ -11,7 +11,7 @@
 #include <span>
 
 namespace fbzz::renderer {
-class IRenderer;
+class IRenderContext;
 }
 
 namespace fbzz::scene {
@@ -20,7 +20,7 @@ namespace fbzz::scene {
 /// @pre OnDrawGizmos / OnDrawGizmosSelected の中でだけ呼ぶ (それ以外は assert)。
 /// @note 深度テストの指定はコールバック 1 回ごとに既定 (off) へ戻る。
 struct GizmoProxy {
-    renderer::IRenderer* renderer = nullptr; ///< エンジンがコールバックの前に注入し、後で nullptr へ戻す。スクリプトは触らない。
+    renderer::IRenderContext* renderer = nullptr; ///< エンジンがコールバックの前に注入し、後で nullptr へ戻す。スクリプトは触らない。
 
     /// @note 以降の線をシーン深度で遮蔽させるか。
     FBZZ_ENGINE_API void SetDepthTest(bool enabled) const;

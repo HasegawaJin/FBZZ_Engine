@@ -4,6 +4,7 @@
 /// @date    2026-10-31
 #pragma once
 #include <Graphics/Api.hpp>
+#include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <cstdint>
 #include <span>
@@ -12,7 +13,7 @@ namespace fbzz::renderer::buffer_state_detail {
 /// @note Only the drain boundary is reused. Every read resolves current handles and native values, including writes through previously borrowed IBuffer pointers.
 class BufferStateReadScope final {
 public:
-    FBZZ_GRAPHICS_API BufferStateReadScope(ResourceManager& resources, IRenderer& expectedFacade) noexcept;
+    FBZZ_GRAPHICS_API BufferStateReadScope(ResourceManager& resources, IRenderContext& expectedFacade) noexcept;
     FBZZ_GRAPHICS_API ~BufferStateReadScope();
     /// @return True when returned native values have a current idle witness; false retains the ordinary full-drain result.
     FBZZ_GRAPHICS_API bool Read(std::span<const ResourceHandle<BufferTag>> handles, std::span<BufferResourceState> out);
@@ -30,7 +31,7 @@ private:
     friend class fbzz::renderer::BufferStore;
     FBZZ_GRAPHICS_API void CaptureReadBoundary();
     ResourceManager& m_resources;
-    IRenderer& m_facade;
+    IRenderContext& m_facade;
     BufferStateReadScope* m_previous = nullptr;
     ResourceEpoch m_epoch; ///< 読み取りの境界を取った時点の Manager と世代。
     uint64_t m_frame = 0; ///< 境界を取った時点のフレーム印。

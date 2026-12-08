@@ -55,7 +55,7 @@ public:
         if (!ctx.resources.Get(target) || !IsViewOcclusionCurrent(ctx)) {
             return;
         }
-        ctx.renderer.ClearDepth();
+        ctx.commands.ClearDepth();
         const bool terrainSubmitted = DrawTerrainOccluderDepth(ctx);
         const bool meshSubmitted = DrawOpaqueOccluderDepth(ctx);
         resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) = (terrainSubmitted || meshSubmitted) && IsViewOcclusionCurrent(ctx);
@@ -77,7 +77,7 @@ public:
         if (!resources.Blackboard(bbkey::OCCLUDER_DEPTH_READY) || !IsViewOcclusionCurrent(ctx)) {
             return;
         }
-        const auto hierarchy = BuildGpuHiZ(ctx.renderer, ctx.resources, resources.Target(OCCLUDER_DEPTH));
+        const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, resources.Target(OCCLUDER_DEPTH));
         if (hierarchy.reversedZ && hierarchy.width == ctx.width && hierarchy.height == ctx.height
             && hierarchy.depths.IsValid() && IsViewOcclusionCurrent(ctx)) {
             ctx.resourceRegistry.BindStructuredBuffer(OCCLUSION_HIZ, hierarchy.depths);

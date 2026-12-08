@@ -11,14 +11,14 @@ namespace fbzz::renderer {
 
 /// @brief 描画開始時の hdrRT 初期化。clearMode の判断はこの 1 関数に閉じる。
 /// @note Forward と Deferred が同じ判断を別々に書くと、片方だけ新しいモードに追従し損ね «描画パスによって背景が違う» という壊れ方をする。
-inline void ClearForCamera(renderer::IRenderer& renderer, const renderer::Camera& camera)
+inline void ClearForCamera(renderer::IRenderContext& commands, const renderer::Camera& camera)
 {
     if (camera.m_clearMode == renderer::CameraClearMode::DepthOnly) {
         // カラーは前に描かれたものを残し、深度だけリセットする。
-        // IRenderer::Clear は色と深度を両方消すため、ここでは使えない。
-        renderer.ClearDepth();
+        // IRenderContext::Clear は色と深度を両方消すため、ここでは使えない。
+        commands.ClearDepth();
         return;
     }
-    renderer.Clear(camera.m_backgroundColor);
+    commands.Clear(camera.m_backgroundColor);
 }
 }

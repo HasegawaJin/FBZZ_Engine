@@ -41,7 +41,7 @@ bool CullDrawRangeCurrent(const DrawCall& call, ResourceManager& resources)
 
 namespace native_command_execution {
 
-void DispatchSequence(IRenderer& renderer, ResourceManager& resources,
+void DispatchSequence(IRenderContext& renderer, ResourceManager& resources,
     std::span<const ComputeCall> calls, std::span<uint8_t> receipts, bool stopOnFailure)
 {
     for (size_t i = 0; i < calls.size(); ++i) {
@@ -55,7 +55,7 @@ void DispatchSequence(IRenderer& renderer, ResourceManager& resources,
 }
 
 /// @brief 描画を実行するスレッドでカリングを試み、記録できた命令に応じて描画を送信する。
-void CullDraw(IRenderer& renderer, ResourceManager& resources, const ComputeCall& compute,
+void CullDraw(IRenderContext& renderer, ResourceManager& resources, const ComputeCall& compute,
     const DrawCall& indirect, const DrawCall& fallback, const ComputeCall* setup)
 {
     // 通常のインデックス描画は失効した範囲を使えない。メッシュ描画には独立した代替描画がある。

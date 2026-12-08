@@ -113,7 +113,7 @@ const RenderMaterial* MeshOcclusionMaterial(const RenderPassContext& ctx, const 
 bool UsesClusteredDepth(const RenderPassContext& ctx, const RenderObject& object, const RenderMeshItem& item)
 {
     return ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.frustumCullingEnabled
-        && ctx.isDeferred && ctx.renderer.SupportsMeshShaders()
+        && ctx.isDeferred && ctx.info.SupportsMeshShaders()
         && ResolveGeometryRoute(item.material.capabilities, true) == GeometryRoute::GBuffer
         && CanUseGBufferClusterLod(object, item);
 }
@@ -222,7 +222,7 @@ bool SupportsViewGpuOcclusion(const RenderPassContext& ctx)
 {
     const auto mode = ctx.settings.geometryDrawMode;
     return ctx.occlusionCullingEnabled && ctx.occlusionCuller && !ctx.settings.IsWireframe()
-        && ctx.width != 0 && ctx.height != 0 && ctx.renderInputs && ctx.renderer.SupportsIndirectDraw()
+        && ctx.width != 0 && ctx.height != 0 && ctx.renderInputs && ctx.info.SupportsIndirectDraw()
         && (mode == GeometryDrawMode::GPU_INDIRECT || mode == GeometryDrawMode::MESH_SHADER)
         && (!ctx.renderInputs->items.empty() || HasTerrainHiZInstanceCandidates(ctx));
 }
@@ -509,7 +509,7 @@ void CullOccludedMeshes(RenderPassContext& ctx, const GpuHiZ& hierarchy)
     compute.srvBuffers[srv::TERRAIN_HIZ] = hierarchy.depths;
     compute.uavBuffers[StructuredUavIndex(uav::MESH_OCCLUSION_ARGUMENTS)] = arguments;
     compute.dispatchX = (view.candidateCount + GROUP_SIZE - 1) / GROUP_SIZE;
-    if (IsViewOcclusionCurrent(ctx) && ctx.renderer.TryDispatch(compute, resources) && IsViewOcclusionCurrent(ctx)) {
+    if (IsViewOcclusionCurrent(ctx) && ctx.commands.TryDispatch(compute, resources) && IsViewOcclusionCurrent(ctx)) {
         ctx.resourceRegistry.BindStructuredBuffer(OCCLUSION_DRAW_ARGUMENTS, arguments);
     }
 }

@@ -35,7 +35,7 @@ void DrawEmitterShapes(RenderPassContext& ctx)
 
         switch (emitter->settings.shape) {
         case ParticleEmitterShape::Sphere:
-            renderer::DebugDraw::Sphere(ctx.renderer, origin,
+            renderer::DebugDraw::Sphere(ctx.commands, origin,
                                         (std::max)(emitter->settings.sphereRadius, 0.001f), kShapeColor);
             break;
         case ParticleEmitterShape::Cone: {
@@ -45,17 +45,17 @@ void DrawEmitterShapes(RenderPassContext& ctx)
             const float height = (std::max)(emitter->settings.coneRadius, 0.5f);
             const float baseRadius = emitter->settings.coneRadius
                 + std::tan((std::max)(emitter->settings.coneAngleDegrees, 0.0f) * kDeg2Rad) * height;
-            renderer::DebugDraw::Cone(ctx.renderer, origin, axis, height, baseRadius, kShapeColor);
+            renderer::DebugDraw::Cone(ctx.commands, origin, axis, height, baseRadius, kShapeColor);
             break;
         }
         case ParticleEmitterShape::Box:
-            renderer::DebugDraw::Box(ctx.renderer, origin, emitter->settings.boxExtents,
+            renderer::DebugDraw::Box(ctx.commands, origin, emitter->settings.boxExtents,
                                      object.transform.worldRotation, kShapeColor);
             break;
         case ParticleEmitterShape::Point:
         case ParticleEmitterShape::MeshSurface:
         default:
-            renderer::DebugDraw::Sphere(ctx.renderer, origin, 0.06f, kShapeColor);
+            renderer::DebugDraw::Sphere(ctx.commands, origin, 0.06f, kShapeColor);
             break;
         }
 
@@ -65,7 +65,7 @@ void DrawEmitterShapes(RenderPassContext& ctx)
         if (speed <= 1.0e-4f) {
             continue;
         }
-        renderer::DebugDraw::Arrow(ctx.renderer, origin, origin + velocity,
+        renderer::DebugDraw::Arrow(ctx.commands, origin, origin + velocity,
                                    (std::min)(speed * 0.18f, 0.4f),
                                    (std::min)(speed * 0.06f, 0.12f), kVelocityColor);
     }
@@ -82,7 +82,7 @@ bool VFXGizmoDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void VFXGizmoDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     DrawEmitterShapes(ctx);
     renderer::DebugDraw::Flush();
 }

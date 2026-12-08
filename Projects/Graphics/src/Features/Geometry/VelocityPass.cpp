@@ -57,7 +57,7 @@ bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
 
 void ExecuteVelocityPass(RenderPassContext& ctx)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 

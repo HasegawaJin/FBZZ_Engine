@@ -38,8 +38,8 @@ void ExecuteForwardPasses(RenderPassContext& ctx)
     const auto& input = sceneOwner ? *sceneOwner : SceneInput(ctx);
     const auto arguments = ctx.gpuOcclusionEnabled
         ? ctx.Res().StructuredBuffer(OCCLUSION_DRAW_ARGUMENTS) : ResourceHandle<StructuredBufferTag>{};
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    ClearForCamera(ctx.renderer, ctx.camera);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    ClearForCamera(ctx.commands, ctx.camera);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     resources.Update(h.frameCB, &frame, sizeof(frame));
     resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));

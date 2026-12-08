@@ -56,10 +56,10 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
-    ctx.renderer.SetRenderTarget(*ctx.handles.waterInterfaceRT, ctx.resources);
-    ctx.renderer.SetViewport(0, 0, ctx.width, ctx.height);
-    ctx.renderer.Clear({0.0f, 0.0f, 0.0f, 0.0f});
-    ctx.renderer.ClearDepth();
+    ctx.commands.SetRenderTarget(*ctx.handles.waterInterfaceRT, ctx.resources);
+    ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
+    ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
+    ctx.commands.ClearDepth();
     handles.UpdateCamera(ctx);
     for (uint32_t bodyIndex = 0; bodyIndex < ctx.handles.waterMediumBodies.size(); ++bodyIndex) {
         const auto& body = ctx.handles.waterMediumBodies[bodyIndex];
@@ -94,7 +94,7 @@ void WaterInterfacePass::Execute(PassResources&, RenderPassContext& ctx)
                 call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
                 call.textures[srv::WATER_MEDIUM_ATLAS] = atlasTexture;
                 call.textures[srv::VELOCITY_FIELD] = input.velocityField;
-                ctx.renderer.Submit(call, ctx.resources);
+                ctx.commands.Submit(call, ctx.resources);
             }, nullptr, ctx.height, true);
     }
 }

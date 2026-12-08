@@ -8,17 +8,22 @@
 #include <Graphics/Frame/Resources/CommonRenderResources.hpp>
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Frame/Passes/RenderPassInjectionPoint.hpp>
+#include <Graphics/RHI/IGpuProfiler.hpp>
 #include <Graphics/Features/Pipeline/View/IRenderExtension.hpp>
 #include <functional>
 #include <vector>
 
 namespace fbzz::renderer {
 /// @brief ビューの GPU 計測を準備し、後でパスの実行結果と照合する識別情報を返す。
+/// @param[in,out] context 当該ビューの文脈。パスの計測区間のフック (gpuScopes) を profiler へつなぐ。
+/// @param[in,out] profiler デバイスの計測窓口。パスの文脈は持たないので組み立て側が渡す。context と view の寿命の間、生きること。
+/// @param[in,out] view 計測のフックを設定するビューの描画状態。
 [[nodiscard]] FBZZ_GRAPHICS_API GpuProfilerViewMetadata PrepareViewGpuProfiling(RenderPassContext& context,
-    RenderViewResources& view, uint32_t viewKey, uint64_t sceneGeneration);
+    IGpuProfiler& profiler, RenderViewResources& view, uint32_t viewKey, uint64_t sceneGeneration);
 
 /// @brief 描画結果と同じビューの CPU・GPU 計測をキャプチャへ公開する。
-FBZZ_GRAPHICS_API void FinishViewPassCapture(RenderPassContext& context, const RenderViewResources& view,
+/// @param[in] profiler GPU 計測の最新結果を読むデバイスの計測窓口。
+FBZZ_GRAPHICS_API void FinishViewPassCapture(const IGpuProfiler& profiler, const RenderViewResources& view,
     RenderPassCapture* capture);
 
 struct ViewPipelineOptions {

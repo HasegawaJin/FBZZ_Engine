@@ -17,7 +17,7 @@
 #include <vector>
 
 namespace fbzz::asset { struct MaterialAssetAuthoring; }
-namespace fbzz::renderer { class IRenderer; class ResourceManager; }
+namespace fbzz::renderer { class IRenderResourceFactory; class ResourceManager; }
 
 namespace fbzz::scene::water_render_detail {
 
@@ -145,7 +145,7 @@ public:
         bool buildSurfaceClusters);
     void PrepareTerrainTextures(const WaterCacheKey& key, WaterComponent& water, const Transform& transform,
         const WaterTerrainInfoInputs& terrainInputs, const WaterTextureRequest& request,
-        renderer::IRenderer& renderer, renderer::ResourceManager& resources);
+        renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
     const WaterRippleState& PrepareRipples(const WaterCacheKey& key, const WaterComponent& water,
         const Transform& transform, renderer::ResourceManager& resources);
 
@@ -181,7 +181,7 @@ void PrepareWaterStripBuffers(const WaterComponent& water, WaterMesh& mesh, rend
     const WaterTerrainInfoInputs& terrainInputs, bool validTerrainInputs, const asset::MaterialAssetAuthoring* material);
 void UpdateWaterTextures(WaterTextures& textures, const WaterComponent& water, const Transform& transform,
     const WaterTerrainInfoInputs& terrainInputs, const WaterTextureRequest& request, bool replaceTexture,
-    renderer::IRenderer& renderer, renderer::ResourceManager& resources);
+    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources);
 void UpdateRippleState(WaterRippleState& state, const WaterComponent& water,
     const Transform& transform, renderer::ResourceManager& resources);
 

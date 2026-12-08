@@ -381,6 +381,7 @@ GPU 定数レイアウト、機能別資源、View 状態、入力データを�
 - 拡張がビュー単位・共有で持つ状態 (GPU ハンドル・履歴・準備結果) は、`RenderViewResources::extensionState` / `CommonRenderResources::extensionState` (`RenderExtensionState`、拡張 ID をキーにした型消去の箱) に預ける。通常経路は `BeginFrame` (ビューの準備の開始)・`ReleaseAll` (リサイズ・解放・実験機能の許可を外したとき) の通知だけを送り、中身を読まない。
 - RASTER 以外の描画方式の解決は `IRenderExtension::ResolveRenderMode` が引き受ける (`IRenderModeResolver` 越し)。拡張が無ければ `ResolveRenderPlan` は RASTER へ戻し、理由 `RENDER_MODE_EXTENSION_UNAVAILABLE` を返す。
 - 拡張が通常経路へ求める値 (スキニング出力の保持・プローブ捕捉の予算) は `ContributeDemands` が `RenderExtensionDemands` へ書き、通常パスは `RenderPassContext::extensionDemands` だけを読む。
+- パス文脈 (`RenderPassContext`) は `IRenderer` 全体ではなく、`IRenderContext`・`IRendererInfo`・`IRenderResourceFactory`・`IRayTracingDevice` への参照を `commands`・`info`・`resourceOps`・`rayTracing` として持つ。フレーム制御と GPU 計測のビュー設定は組み立て側が `IRenderer` / `IGpuProfiler` として明示的に受け取る。
 - 加速構造の生成・構築は `IRayTracingDevice` に切り出した。`IRenderer` の束ねには含めるので、呼び出し側は変わらない。
 
 ### 6.2.3 RenderGraph の構成 (宣言・計画・実行・ブラックボード)

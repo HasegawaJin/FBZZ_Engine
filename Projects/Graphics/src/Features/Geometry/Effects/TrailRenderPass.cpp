@@ -241,7 +241,7 @@ void TrailRenderPass::RequestPipelines(PipelineRequestSink& sink, const RenderPa
 
 void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
 {
-    auto& renderer = ctx.renderer;
+    auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
 

@@ -39,7 +39,7 @@ void TerrainCollisionDebugPass::Execute(renderer::PassResources&, RenderPassCont
     view.detailRadius   = kDetailRadius;
     view.enabled        = true;
 
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<TerrainColliderComponent>()) {
         GameObject* go  = ctx.scene.GetGameObject(id);
         auto*       col = ctx.scene.GetComponent<TerrainColliderComponent>(id);
@@ -55,7 +55,7 @@ void TerrainCollisionDebugPass::Execute(renderer::PassResources&, RenderPassCont
             physics::BuildColliderDebugGeometry(*col->collider, view);
         for (std::size_t i = 0; i < geometry.lines.size(); ++i) {
             const physics::DebugLine& line = geometry.lines[i];
-            renderer::DebugDraw::Line(ctx.renderer, line.from, line.to,
+            renderer::DebugDraw::Line(ctx.commands, line.from, line.to,
                                       i < geometry.detailLineCount ? kDetailColor : kCoarseColor);
         }
     }

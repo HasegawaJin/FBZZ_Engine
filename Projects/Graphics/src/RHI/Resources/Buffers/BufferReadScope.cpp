@@ -19,7 +19,7 @@ namespace {
 thread_local BufferStateReadScope* s_bufferReadScope = nullptr;
 }
 
-BufferStateReadScope::BufferStateReadScope(ResourceManager& resources, IRenderer& expectedFacade) noexcept
+BufferStateReadScope::BufferStateReadScope(ResourceManager& resources, IRenderContext& expectedFacade) noexcept
     : m_resources(resources), m_facade(expectedFacade), m_previous(std::exchange(s_bufferReadScope, this)) {}
 
 BufferStateReadScope::~BufferStateReadScope() { s_bufferReadScope = m_previous; }

@@ -334,23 +334,24 @@ void RenderSystem(Scene& scene,
     material_demand_detail::CompleteBindings(passCtx);
 
     // GPU query 領域は renderer の物理フレームが所有する。ビュー開始で再初期化しない。
-    const auto gpuView = renderer::PrepareViewGpuProfiling(passCtx, viewTargets, viewKey, scene.GetRenderSceneGeneration());
+    const auto gpuView = renderer::PrepareViewGpuProfiling(passCtx, renderer, viewTargets, viewKey, scene.GetRenderSceneGeneration());
     cpuTrace.SetPhase(cpu_trace::Phase::GRAPH);
     material_demand_detail::CompleteBindings(passCtx);
     bool graphExecuted = false;
     {
         profiler::frame_timeline::Scope timelineGraph(profiler::frame_timeline::Event::GRAPH);
-        graphExecuted = pipeline.Execute(passCtx, capture, &gpuView, &viewTargets.renderPlan);
+        const renderer::GpuViewRecording gpuRecording{renderer, gpuView, viewTargets.renderPlan};
+        graphExecuted = pipeline.Execute(passCtx, capture, &gpuRecording);
     }
     postTimeline.emplace(profiler::frame_timeline::Event::POST_CLEANUP);
     cpuTrace.SetPhase(cpu_trace::Phase::POST_CLEANUP);
 
-    renderer::FinishViewPassCapture(passCtx, viewTargets, capture);
+    renderer::FinishViewPassCapture(renderer, viewTargets, capture);
     assert(graphExecuted);
     (void)graphExecuted;
     renderer::CommitViewRenderState(passCtx, viewTargets, graphExecuted);
 
-    renderer::PublishRenderDebugView(passCtx, viewTargets, graphExecuted);
+    renderer::PublishRenderDebugView(passCtx, renderer, viewTargets, graphExecuted);
     cleanupProfile.emplace(profiler::ProfilerMarker("RenderSystem::Cleanup", "Rendering"));
 
 }

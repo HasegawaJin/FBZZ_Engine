@@ -85,7 +85,7 @@ void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, R
     draw.indexBuffer = h.particleIB;
     draw.indexCount = static_cast<std::uint32_t>(quadCount * 6);
     draw.shader = h.selectionMaskParticleShader;
-    ctx.renderer.Submit(draw, ctx.resources);
+    ctx.commands.Submit(draw, ctx.resources);
 }
 
 /// @note GPU 粒子は CPU 配列を持たないため StructuredBuffer を読む。
@@ -109,7 +109,7 @@ void DrawGpuParticleMask(const ParticleEmitter& emitter, RenderPassContext& ctx)
     draw.vertexCount = static_cast<std::uint32_t>(maximumParticles) * 6u;
     draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER0)] = emitter.runtime.gpuParticleBuffer;
     draw.vsBuffers[renderer::VertexBufferIndex(renderer::vsSlot::BUFFER1)] = emitter.runtime.gpuSortBuffer;
-    ctx.renderer.Submit(draw, ctx.resources);
+    ctx.commands.Submit(draw, ctx.resources);
 }
 
 void DrawSelectedParticleMasks(const GameObject& go, const ParticleEmitter& emitter, RenderPassContext& ctx)
@@ -164,7 +164,7 @@ void DrawMeshMask(const renderer::RenderObject& object, const renderer::RenderIn
         draw.indexBuffer = item.Geometry().indexBuffer;
         draw.indexCount = item.Geometry().indexCount;
         draw.vertexCount = item.Geometry().vertexCount;
-        ctx.renderer.Submit(draw, ctx.resources);
+        ctx.commands.Submit(draw, ctx.resources);
     }
 }
 
@@ -245,7 +245,7 @@ void ExecuteSelectionMaskPass(renderer::PassResources& res, RenderPassContext& c
         return;
     }
 
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     r.SetRenderTarget(res.Target(renderer::resname::SELECTION_MASK), resources);
     r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });

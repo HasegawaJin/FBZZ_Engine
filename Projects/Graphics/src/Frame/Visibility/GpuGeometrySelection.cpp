@@ -255,25 +255,25 @@ void GpuGeometrySelection::ReleaseResources(ResourceManager& resources)
     }
 }
 
-bool GpuGeometrySelection::Prepare(IRenderer& renderer, ResourceManager& resources,
+bool GpuGeometrySelection::Prepare(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
     const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
     uint32_t indexCapacityElements, uint32_t vertexCapacityElements, GpuGeometryDispatch& out)
 {
     ComputeCall compute;
     GpuGeometryDispatch prepared;
-    if (!PrepareDispatch(renderer, resources, view, candidates, indexCapacityElements, vertexCapacityElements,
-        compute, prepared) || !renderer.TryDispatch(compute, resources)) {
+    if (!PrepareDispatch(commands, info, resources, view, candidates, indexCapacityElements, vertexCapacityElements,
+        compute, prepared) || !commands.TryDispatch(compute, resources)) {
         return false;
     }
     out = prepared;
     return true;
 }
 
-bool GpuGeometrySelection::PrepareDispatch(IRenderer& renderer, ResourceManager& resources,
+bool GpuGeometrySelection::PrepareDispatch(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
     const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
     uint32_t indexCapacityElements, uint32_t vertexCapacityElements, ComputeCall& compute, GpuGeometryDispatch& out)
 {
-    if (!m_state || !renderer.SupportsIndirectDraw() || !ValidateView(view)
+    if (!m_state || !info.SupportsIndirectDraw() || !ValidateView(view)
         || !ValidateCandidates(candidates, indexCapacityElements, vertexCapacityElements)) {
         return false;
     }

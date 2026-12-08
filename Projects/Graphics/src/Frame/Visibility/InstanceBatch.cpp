@@ -57,7 +57,7 @@ static_assert(sizeof(DeformedInstanceData) == 144);
 
 ResourceHandle<ShaderTag> DeformedShader(RenderPassContext& ctx, ResourceHandle<ShaderTag> base)
 {
-    if (!ctx.settings.gpuInstancing || !ctx.renderer.GetCapabilities().bindless) {
+    if (!ctx.settings.gpuInstancing || !ctx.info.GetCapabilities().bindless) {
         return {};
     }
     size_t index = 3;
@@ -305,7 +305,7 @@ void InstanceBatcher::Flush()
         renderer::DrawCall gpuCall = m_prototype;
         gpuCall.shader = m_instancedShader;
         BindObjectConstants(gpuCall, PerObjectCB{});
-        if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
+        if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
             // SubmitStatic already enqueued the draw; only publish candidate statistics here.
             if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall); }
             else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(gpuCall); m_ctx.statsTriangleCount += DrawCallTriangleCount(gpuCall); }
@@ -326,7 +326,7 @@ void InstanceBatcher::Flush()
         call.indirectReadBuffers = vertices;
         if (ready) {
             BindObjectConstants(call, PerObjectCB{});
-            if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.renderer, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
+            if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
                 if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call); }
                 else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(call); m_ctx.statsTriangleCount += DrawCallTriangleCount(call); }
                 return;
@@ -400,7 +400,7 @@ void InstanceBatcher::Flush()
     // 枠は変種 VS が読まない (読むと束の全員が同じ場所に描かれるので、絵で即座に分かる)。
     BindObjectConstants(call, PerObjectCB{});
 
-    m_ctx.renderer.Submit(call, m_ctx.resources);
+    m_ctx.commands.Submit(call, m_ctx.resources);
     if (m_shadow) {
         ++m_ctx.statsShadowDrawCalls;
         m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call);

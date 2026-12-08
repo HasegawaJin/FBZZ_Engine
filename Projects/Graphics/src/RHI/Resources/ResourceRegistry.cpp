@@ -29,6 +29,12 @@ namespace {
 std::atomic<uint64_t> s_resourceRegistryInstanceId{0}; ///< 登録簿のインスタンス ID を割り当てる単調増加の番号。
 } // namespace
 
+bool ResourceRegistry::UsesRenderer(const IRenderContext& renderer) const
+{
+    // IRenderer から IRenderContext への変換は同じ実体を指すので、番地の比較で同一性を確かめられる。
+    return static_cast<const IRenderContext*>(&m_renderer) == &renderer;
+}
+
 ResourceRegistry::ResourceRegistry(IRenderer& renderer)
     : m_renderer(renderer)
 {

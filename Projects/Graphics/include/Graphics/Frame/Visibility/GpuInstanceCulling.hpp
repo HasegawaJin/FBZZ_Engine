@@ -14,7 +14,8 @@
 
 namespace fbzz::math { struct Frustum; }
 namespace fbzz::renderer {
-class IRenderer;
+class IRenderContext;
+class IRendererInfo;
 class ResourceManager;
 struct DrawCall;
 /// @note The first 128 bytes match PerInstanceData; bounds are a conservative world-space sphere.
@@ -45,15 +46,15 @@ public:
     /// @return Success replaces the instance and indirect buffers; failure leaves call unchanged.
     /// @note GPU output counts stay on the GPU. Separate views and passes acquire separate output buffers.
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing - GPU-generated command buffers.
-    [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
+    [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
         std::span<const GpuCullInstance> instances, DrawCall& call);
     /// @note Stable GPU compaction preserves order. Call owns the deformed-buffer dependencies.
     /// @return Success queues both culling and drawing. Failure submits nothing and leaves call unchanged.
     /// @note Native validation failure draws the original input. Transparent/Velocity paths must not call this.
-    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitDeformed(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
+    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitDeformed(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
         std::span<const GpuDeformedInstance> instances, std::span<const math::Vector4> bounds, DrawCall& call);
     /// @note Queues static culling and drawing together. Index ranges are validated on the native thread before GPU work.
-    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitStatic(IRenderer& renderer, ResourceManager& resources, const math::Frustum& frustum,
+    [[nodiscard]] FBZZ_GRAPHICS_API bool SubmitStatic(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources, const math::Frustum& frustum,
         std::span<const GpuCullInstance> instances, DrawCall& call);
     /// @note 呼び出し側が明示的に返す古い入口。登録先の Manager と同じときだけ ReleaseResources と同じ処理をする。
     FBZZ_GRAPHICS_API void Release(ResourceManager& resources);

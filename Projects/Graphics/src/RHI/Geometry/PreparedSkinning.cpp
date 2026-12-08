@@ -5,6 +5,7 @@
 #include <Graphics/RHI/Geometry/PreparedSkinning.hpp>
 #include "PreparedSkinningBackend.hpp"
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
+#include <Graphics/RHI/IRenderer.hpp>
 #include <array>
 #include <cstdlib>
 #include <cstring>

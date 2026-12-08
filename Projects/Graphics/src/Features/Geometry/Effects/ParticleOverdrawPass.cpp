@@ -22,7 +22,7 @@ ParticleOverdrawStats ReadParticleOverdrawStats(RenderPassContext& context, Reso
     std::vector<float> counts;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
-    if (!context.renderer.CaptureRenderTargetToLinearRGBA(target, context.resources, counts, width, height)) {
+    if (!context.resourceOps.CaptureRenderTargetToLinearRGBA(target, context.resources, counts, width, height)) {
         return {};
     }
     return ComputeParticleOverdrawStats(counts, width, height, context.frameStamp);
@@ -36,7 +36,7 @@ void ExecuteParticleOverdrawPass(RenderPassContext& ctx)
         return;
     }
 
-    auto& renderer = ctx.renderer;
+    auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     if (!h.particleIB.IsValid()) {

@@ -51,7 +51,7 @@ void ExecuteUpscalePass(RenderPassContext& ctx)
         return;
     }
 
-    ctx.renderer.SetRenderTarget(ctx.outputRT, ctx.resources);
+    ctx.commands.SetRenderTarget(ctx.outputRT, ctx.resources);
 
     // b5 に入れるのは «入力» の寸法。Upscale.hlsl はこれでテクセル格子を組む。
     const PostProcCB upscaleData = MakeScreenPostProcCB(ctx.width, ctx.height);
@@ -63,7 +63,7 @@ void ExecuteUpscalePass(RenderPassContext& ctx)
     dc.vertexCount        = 3;
     dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
     dc.textures[srv::POST_COLOR]        = src;
-    ctx.renderer.Submit(dc, ctx.resources);
+    ctx.commands.Submit(dc, ctx.resources);
 }
 
 void UpscalePass::Setup(PassBuilder& builder, const RenderPassContext&) const

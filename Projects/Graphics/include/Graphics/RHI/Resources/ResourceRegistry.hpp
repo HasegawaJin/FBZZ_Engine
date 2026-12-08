@@ -29,6 +29,7 @@ class IBuffer;
 class IConstantBuffer;
 class IPipelineState;
 class IRenderTarget;
+class IRenderContext;
 class IRenderer;
 class IShader;
 class IStructuredBuffer;
@@ -227,8 +228,8 @@ public:
     }
 
     /// @brief 描画先 (renderer) がこの登録簿のものか。facade との同一性の照合に使う (切り離しの有無は見ない)。
-    /// @param[in] renderer 照合する描画先。
-    [[nodiscard]] bool UsesRenderer(const IRenderer& renderer) const { return &m_renderer == &renderer; }
+    /// @param[in] renderer 照合する描画先の記録の窓口 (IRenderer を渡せば、その IRenderContext の窓口として照合する)。
+    [[nodiscard]] FBZZ_GRAPHICS_API bool UsesRenderer(const IRenderContext& renderer) const;
 
     /// @note プロセス内で単調に割り当てる所有者 ID。アドレス再利用と Reset 世代を区別する。
     [[nodiscard]] uint64_t GetInstanceId() const { return m_instanceId; }

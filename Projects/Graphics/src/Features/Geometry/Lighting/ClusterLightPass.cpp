@@ -51,7 +51,7 @@ void ExecuteClusterLightCullPass(RenderPassContext& ctx)
     cc.dispatchY = 1;
     cc.dispatchZ = 1;
 
-    ctx.renderer.Dispatch(cc, resources);
+    ctx.commands.Dispatch(cc, resources);
 }
 
 

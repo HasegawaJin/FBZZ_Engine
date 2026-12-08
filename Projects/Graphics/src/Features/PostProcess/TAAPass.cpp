@@ -134,7 +134,7 @@ void TaaPass::Execute(PassResources&, RenderPassContext& context)
 
 bool ExecuteTAAPass(RenderPassContext& ctx, bool staticView)
 {
-    auto& r         = ctx.renderer;
+    auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     if (!ctx.settings.IsTaaActive() ||

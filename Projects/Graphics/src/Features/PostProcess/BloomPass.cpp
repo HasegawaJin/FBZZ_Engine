@@ -60,7 +60,7 @@ void BloomStep(RenderPassContext& ctx,
     dc.dispatchX = (dstW + 7) / 8;
     dc.dispatchY = (dstH + 7) / 8;
     dc.dispatchZ = 1;
-    ctx.renderer.Dispatch(dc, ctx.resources);
+    ctx.commands.Dispatch(dc, ctx.resources);
 }
 
 } // namespace

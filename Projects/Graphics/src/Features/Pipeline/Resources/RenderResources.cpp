@@ -350,7 +350,7 @@ void RenderResources::SetExperimentalFeaturesEnabled(bool enabled)
     }
 }
 RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
-bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer,
+bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo& info,
     ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil)
 {
     view.output = outputRT;
@@ -416,8 +416,8 @@ bool RenderResources::PrepareView(RenderViewResources& view, IRenderer& renderer
     {
         FBZZ_PROFILE_SCOPE("RenderSystem::ResizeRenderTargets");
         const auto* output = resources.Get(outputRT);
-        nativeW = output ? output->GetWidth()  : renderer.GetWidth();
-        nativeH = output ? output->GetHeight() : renderer.GetHeight();
+        nativeW = output ? output->GetWidth()  : info.GetWidth();
+        nativeH = output ? output->GetHeight() : info.GetHeight();
         if (nativeW == 0 || nativeH == 0) {
             return false;
         }

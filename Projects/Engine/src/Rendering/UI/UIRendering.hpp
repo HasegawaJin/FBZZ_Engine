@@ -24,7 +24,7 @@ struct UITransform2D;
 namespace ui_render_detail {
 
 struct CanvasDrawContext {
-    renderer::IRenderer& device;
+    renderer::IRenderContext& device;
     renderer::ResourceManager& resources;
     UISystemContext& context;
     const math::Matrix4& canvasToClip;

@@ -60,7 +60,8 @@ struct MeshletClusterInstances {
 /// @note Flat meshlets require at least 25 percent estimated clipping unless forced. Cluster LOD also handles fully visible geometry.
 /// @note Callers update b1 and submit immediately after success so the shared b13 upload and draw stay ordered.
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html DispatchMesh groups and mesh output limits.
-[[nodiscard]] FBZZ_GRAPHICS_API bool TryPrepareMeshletDraw(ResourceManager& resources, IRenderer& renderer,
+[[nodiscard]] FBZZ_GRAPHICS_API bool TryPrepareMeshletDraw(ResourceManager& resources, const IRendererInfo& info,
+                                         IRenderResourceFactory& resourceOps,
                                          const math::Matrix4& viewProjection,
                                          const math::Matrix4& world,
                                          MeshletDrawPass pass, const RenderMeshItem& item,

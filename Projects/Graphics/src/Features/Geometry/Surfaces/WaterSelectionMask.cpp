@@ -74,7 +74,7 @@ void WaterSelectionMaskSystem(RenderPassContext& ctx)
             }
             dc.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
             dc.textures[srv::VELOCITY_FIELD] = input.velocityField;
-            ctx.renderer.Submit(dc, ctx.resources);
+            ctx.commands.Submit(dc, ctx.resources);
         });
     }
 }

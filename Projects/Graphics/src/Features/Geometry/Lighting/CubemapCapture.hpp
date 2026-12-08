@@ -54,7 +54,7 @@ inline void DrawCaptureSky(RenderPassContext& context, const PerFrameCB& frame)
 {
     const auto& handles = context.handles;
     auto& resources = context.resources;
-    auto& renderer = context.renderer;
+    auto& renderer = context.commands;
 
     resources.Update(handles.skyCaptureFrameCB, &frame, sizeof(frame));
 
@@ -75,8 +75,8 @@ inline void DrawCaptureSky(RenderPassContext& context, const PerFrameCB& frame)
 inline void DrawSkyCubemapFace(RenderPassContext& context, ResourceHandle<RenderTargetTag> target,
                               uint32_t faceIndex, const PerFrameCB& frame)
 {
-    context.renderer.SetRenderTargetFace(target, faceIndex, 0, context.resources);
-    context.renderer.ClearDepth();
+    context.commands.SetRenderTargetFace(target, faceIndex, 0, context.resources);
+    context.commands.ClearDepth();
     DrawCaptureSky(context, frame);
 }
 

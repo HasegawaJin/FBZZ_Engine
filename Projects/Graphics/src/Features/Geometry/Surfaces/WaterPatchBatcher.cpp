@@ -38,7 +38,7 @@ public:
         // Keep balanced invisible leaves as candidates only for the GPU-frustum path; other passes and custom shaders retain CPU visibility.
         m_gpuCulling = enableGpuGeometry && enableInstances && input.adaptivePatchLod
             && ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
-            && ctx.frustumCullingEnabled && ctx.renderer.SupportsIndirectDraw();
+            && ctx.frustumCullingEnabled && ctx.info.SupportsIndirectDraw();
     }
 
     /// @brief 錐台外の葉も候補に残す GPU 錐台カリング経路か。
@@ -111,7 +111,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
     }
     auto& handles = GetWaterDrawResources(ctx.resources);
     if (ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT
-        || bounds.size() != instances.size() || !ctx.renderer.SupportsIndirectDraw()
+        || bounds.size() != instances.size() || !ctx.info.SupportsIndirectDraw()
         || !ctx.frustumCullingEnabled || !handles.geometrySelection) {
         return result;
     }
@@ -161,7 +161,7 @@ WaterGpuDraw WaterPatchBatcher::PrepareGpuDraw(const WaterCB& cb, std::span<cons
             (std::max)(patch.cellSize.x, patch.cellSize.y), {}};
         candidates.push_back(candidate);
     }
-    (void)handles.geometrySelection->PrepareDispatch(ctx.renderer, ctx.resources, view, candidates,
+    (void)handles.geometrySelection->PrepareDispatch(ctx.commands, ctx.info, ctx.resources, view, candidates,
         indexCount, vertexCount, result.compute, result.indirect);
     if (result.indirect.indirectArguments.IsValid() && !handles.indirectPathReported) {
         handles.indirectPathReported = true;

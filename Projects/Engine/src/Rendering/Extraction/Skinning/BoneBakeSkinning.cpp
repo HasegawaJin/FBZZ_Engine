@@ -172,7 +172,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     if (requests.empty()) {
         return;
     }
-    if (!context.renderer.GetCapabilities().bindless) {
+    if (!context.info.GetCapabilities().bindless) {
         for (const auto& request : requests)
             if (request.runtime) {
                 request.runtime->fallback = BoneBakeFallback::GPU_RESOURCE;
@@ -287,7 +287,7 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         replayJobs.push_back({asset, &group, std::move(rowIndices), std::move(rows), {}});
     }
     // 再生は描画スレッドで不変の GPU 命令だけを扱い、シーンへの公開は呼び出し側スレッドで行う。
-    if (!replayJobs.empty()) context.renderer.ExecuteResourceOperation([&] {
+    if (!replayJobs.empty()) context.resourceOps.ExecuteResourceOperation([&] {
         for (auto& job : replayJobs) {
             job.result = renderer::ReplayBakedBones(context, *job.asset->gpu, job.rows);
         }

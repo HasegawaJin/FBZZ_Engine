@@ -45,7 +45,7 @@ void TerrainSelectionMaskSystem(RenderPassContext& ctx)
             dc.pipelineState      = h.selectionMaskPSO;
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
             dc.constantBuffers[cb::OBJECT] = h.objectCB;
-            ctx.renderer.Submit(dc, ctx.resources);
+            ctx.commands.Submit(dc, ctx.resources);
         }
     }
 }

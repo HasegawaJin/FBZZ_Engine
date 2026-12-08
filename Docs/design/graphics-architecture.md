@@ -74,6 +74,7 @@ sequenceDiagram
 
 - **パス**: `IRenderPass` を実装する。`Setup` (読み書きする資源の申告) → `RequestPipelines` (使う PSO の要求) → `Execute` (描画) の 3 段。パスはフレームごとに作られるので、状態を持たない。
 - **機能ごとの資源の持ち主**: 影なら `ShadowResources`、粒子なら `ParticleResources` のように、機能ごとに 1 つ。`resources.Lifetime().AcquireOwnedSystem<ShadowResources>()` で引く。初めて引いたときと Reset のときに資源を作り、Reset・終了のときに返す。
+- **パスが触れるデバイス**: `RenderPassContext` は `IRenderer` 全体を持たない。`commands` (`IRenderContext`: 描画・コンピュートの記録、描画先の束縛、PSO の要求)、`info` (`IRendererInfo`: 寸法・能力の読み取り)、`resourceOps` (`IRenderResourceFactory`: 読み戻し・空の畳み込み・資源更新の記録)、`rayTracing` (`IRayTracingDevice`: 加速構造の構築) の 4 つの窓口だけを持ち、4 つとも構築に渡した 1 つのデバイス (描画スレッドが有効なら `ThreadedRenderer`) を指す。フレームの開始・終了、GPU 計測のビュー設定、PSO の一括作成は組み立て側 (`RenderSystem`・`ViewPipeline`・`RenderPipeline`) が `IRenderer` / `IGpuProfiler` を明示的に受け取って行い、パスには渡さない。パスの計測区間だけは `gpuScopes` (開始・終了のフック) で渡す。
 - **パスの間の受け渡し**: 計画時に決まる値は `RenderPassContext` に、実行結果 (前のパスが作った深度ピラミッドなど) は RenderGraph のブラックボードに型付きのキー (`BlackboardKey<T>`) で置く。
 - **大きい機能はクラスに分けてある**: 地形 (`TerrainHeightFieldProof`・`TerrainGpuResources`…)、インスタンス (`InstancePassExecutor`・`InstanceSetSubmitter`・`InstanceCpuSelector`・`InstanceGpuCuller`)、水 (`WaterPatchVisitor`・`WaterMediumViewState`・`WaterSceneCapture`)。
 - **組み立て** (`Features/Pipeline/`): `ViewPipeline` が計画 (`ResolvedRenderPlan`) を見て使うパスを並べ、`RenderPipeline` がパスの申告と PSO の要求を集めて `RenderGraph` に渡す。「どの機能をどの順で使うか」は機能側の知識なので、ここ (Features の最上段) に置いている。描画方式の計画 (`ResolvedRenderPlan`) と、拡張点 `IRenderExtension` (`Features/Pipeline/View/`。フックの引数がすべて Features の型なので、ここに置く) もここ。
@@ -83,6 +84,7 @@ sequenceDiagram
 
 - **RenderGraph**: 宣言 (`RenderGraphDeclaration` と `PassBuilder`)、計画 (`RenderGraphPlanner`: 依存の解析と順序と検査)、実行 (`RenderGraphExecutor`: 資源の束縛と各パスの実行) の 3 つに分かれ、`RenderGraph` はそれを束ねる窓口。ブラックボードも RenderGraph が持つ。
 - **シーン入力**: `RenderInputs` (メッシュ・照明・エフェクトのビュー入力)。Engine が組み立て、Graphics は const で読む。粒子・デカール・水などの入力の値型も `Frame/RenderData/Effects/` にある (値型は読む層のうち最も下に置く)。拡張が要る追加の入力は `RenderExtensionPayloads` の箱に入る (材質も使うので箱の型は RHI にある)。
+- **パス文脈の窓口**: `RenderPassBinding` (`Frame/Passes/Context/`) が上の 4 つの窓口と `RenderGpuScopes` を持つ。`RenderFacadeRegistry` は `IRenderContext` を鍵にするので、`IRenderer&` でも `IRenderContext&` でも同じ登録を引ける。Engine の `scene::RenderPassContext::device` は組み立て専用の `IRenderer&` で、Engine のパスは読まない (スキニング準備などの組み立て側の入口だけが使う)。コンパイル時の検査は `Tests/Graphics/Auto/Pipeline/RenderPassContextNarrowingTests.cpp`。
 - **カメラ・設定・ライト入力**: `Camera`、`RenderSettings`、`RenderLightingInput`、`RenderEnvironment`。
 - **可視性**: `RenderMeshSpatialIndex` (索引の構築と更新) と、問い合わせ (`RenderMeshFrustumQuery` など)、カリング。
 - **共通資源**: 複数の機能が本当に共有するものだけ (`CommonRenderResources`: フレーム・物体・光源の定数バッファ、既定の PSO、コピー用シェーダー、拡張の状態)。
@@ -218,12 +220,12 @@ flowchart TB
 | `TerrainRenderPass.cpp` 2111 行、`InstanceRenderPasses.cpp` 2043 行、`WaterRenderPass.cpp` 1625 行 | 描き方ごとのクラスとファイル (地形 13・インスタンス 21・水 20) |
 | パスの間の受け渡しが `RenderPassContext` の可変フラグ | 実行結果は型付きのブラックボード、計画値は ctx |
 | PSO を記録中に遅延作成 | `RequestPipelines` で申告し、記録の前にまとめて作る |
+| `RenderPassContext::renderer` (`IRenderer` 全体) | `commands`・`info`・`resourceOps`・`rayTracing` の 4 つの狭い窓口。フレーム制御・計測のビュー設定は組み立て側の引数 |
 
 主なコミット (feature/csharp-script): RenderGraph 分割 `16fd1f19`、RT の拡張化 `016d214d`・`38acf0bd`・`d94f8310`、ResourceManager `f2c56283`・`bb4716f1`、DX12 `a8480b24`、描画スレッド `9bfc5be0`、共有資源の解体 `33954e8b`、大きいパス `29787ad8`・`3d90a4dd`・`e839b1e9`、3 層 (このガイドと同じコミット)。
 
 ## 10. 残っている課題
 
-- **`RenderPassContext::renderer`**: パスが IRenderer の全機能に触れる。パスが使う分 (記録と問い合わせ) だけの小さなインターフェースに絞りたい。
 - **大きいファイルの残り**: `ShadowPass.cpp` (約 1100 行)。`ParticlePass.cpp` はエミッターの振り分け・PSO 要求だけにし、CPU 板の転送 (`ParticleCpuEmitter.cpp`)・GPU 粒子 (`ParticleGpuEmitter.cpp`)・リボン (`ParticleTrailRibbons.cpp` / `ParticleTrailRibbonBuilder.cpp`)・自己影 (`ParticleSelfShadow.cpp`)・束縛と PSO 選択 (`ParticleDrawBindings.cpp`)・反応マスク (`ParticleReactivePass.cpp`)・重なり診断 (`ParticleOverdrawPass.cpp`) へ分割済み。`ShadowPass.cpp` は収集・提出・タイル描画・静的キャッシュ・PSO 要求へ分割済み。
 - **テストの揺れ**: `ManagedDataAssetAuthoringTest.LargeAssetSaveReopenLaterLeafAndUndoRetainBeyond16MiB` が全件実行のときだけ落ちる (単独では通る。Editor 側。グラフィックスとは無関係)。
 - **Editor のリファクタ**: 見送り中 (Graphics の変更で壊れた呼び出しだけ直した)。

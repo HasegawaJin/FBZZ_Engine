@@ -39,7 +39,7 @@ float HaltonBase2(uint32_t index)
 
 void ExecuteFroxelFogPass(RenderPassContext& ctx)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& fog = ctx.settings.froxelFog;

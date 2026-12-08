@@ -142,7 +142,7 @@ void CompositePass::Execute(PassResources& resources, RenderPassContext& context
 
 void ExecuteCompositePass(RenderPassContext& ctx, renderer::ResourceHandle<renderer::RenderTargetTag> output)
 {
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     const auto& rs = ctx.settings;

@@ -87,7 +87,7 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
     context.resources.Update(state.constants, &constants, sizeof(constants));
     call.dispatchX = (context.width + 7) / 8;
     call.dispatchY = (context.height + 7) / 8;
-    if (!context.renderer.TryDispatch(call, context.resources)) { reject(); return; }
+    if (!context.commands.TryDispatch(call, context.resources)) { reject(); return; }
     if (!m_spatial) {
         state.temporalSucceeded = true;
     }

@@ -74,7 +74,7 @@ void CollectTrigger(RenderPassContext& ctx, GameObject& go, const math::Vector4&
 
     const physics::ColliderDebugGeometry geometry = physics::BuildColliderDebugGeometry(*col->collider, view);
     for (const physics::DebugLine& line : geometry.lines) {
-        renderer::DebugDraw::Line(ctx.renderer, line.from, line.to, color);
+        renderer::DebugDraw::Line(ctx.commands, line.from, line.to, color);
     }
 
     const physics::AABB aabb = col->collider->GetAABB();
@@ -101,7 +101,7 @@ TriggerShape DrawTriggers(RenderPassContext& ctx, GameObject& go, const math::Ve
 }
 
 /// @brief トリガーが無い Volume の目印。物理側は何も言わずに効かないので、置いた場所に赤い印を出す。
-void DrawMissingTrigger(renderer::IRenderer& r, const math::Vector3& position)
+void DrawMissingTrigger(renderer::IRenderContext& r, const math::Vector3& position)
 {
     constexpr float s = 0.4f;
     renderer::DebugDraw::Line(r, position + math::Vector3{ -s, -s, 0 }, position + math::Vector3{ s, s, 0 }, kWarningColor);
@@ -111,7 +111,7 @@ void DrawMissingTrigger(renderer::IRenderer& r, const math::Vector3& position)
     DrawDebugSphere(r, position, s, kWarningColor, true);
 }
 
-void DrawArrow(renderer::IRenderer& r, const math::Vector3& from, const math::Vector3& to,
+void DrawArrow(renderer::IRenderContext& r, const math::Vector3& from, const math::Vector3& to,
                const math::Vector4& color)
 {
     const float length = (to - from).Length();
@@ -122,7 +122,7 @@ void DrawArrow(renderer::IRenderer& r, const math::Vector3& from, const math::Ve
 }
 
 /// @brief duration の残りを箱の天面の輪で示す。明るい弧が残り、暗い輪が全体。
-void DrawRemainingTime(renderer::IRenderer& r, const VolumeComponent& volume, const physics::AABB& bounds,
+void DrawRemainingTime(renderer::IRenderContext& r, const VolumeComponent& volume, const physics::AABB& bounds,
                        float ringRadius, const math::Vector4& color)
 {
     if (volume.duration < 0.0f) {
@@ -148,7 +148,7 @@ void DrawRemainingTime(renderer::IRenderer& r, const VolumeComponent& volume, co
     }
 }
 
-void DrawEffect(renderer::IRenderer& r, const VolumeComponent& volume, const physics::AABB& bounds,
+void DrawEffect(renderer::IRenderContext& r, const VolumeComponent& volume, const physics::AABB& bounds,
                 const math::Vector4& color)
 {
     const math::Vector3 center = bounds.Center();
@@ -237,7 +237,7 @@ bool PhysicsVolumeDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<VolumeComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         const VolumeComponent* volume = ctx.scene.GetComponent<VolumeComponent>(id);
@@ -253,19 +253,19 @@ void PhysicsVolumeDebugPass::Execute(renderer::PassResources&, RenderPassContext
 
         const TriggerShape shape = DrawTriggers(ctx, *go, color);
         if (!shape.found) {
-            DrawMissingTrigger(ctx.renderer, go->transform.worldPosition);
+            DrawMissingTrigger(ctx.commands, go->transform.worldPosition);
             continue;
         }
         if (!shape.supported) {
-            renderer::DebugDraw::Line(ctx.renderer, shape.bounds.min, shape.bounds.max, kWarningColor);
-            renderer::DebugDraw::Line(ctx.renderer,
+            renderer::DebugDraw::Line(ctx.commands, shape.bounds.min, shape.bounds.max, kWarningColor);
+            renderer::DebugDraw::Line(ctx.commands,
                 { shape.bounds.min.x, shape.bounds.max.y, shape.bounds.min.z },
                 { shape.bounds.max.x, shape.bounds.min.y, shape.bounds.max.z }, kWarningColor);
         }
 
-        DrawEffect(ctx.renderer, *volume, shape.bounds, color);
+        DrawEffect(ctx.commands, *volume, shape.bounds, color);
         const math::Vector3 ext = shape.bounds.Extents();
-        DrawRemainingTime(ctx.renderer, *volume, shape.bounds,
+        DrawRemainingTime(ctx.commands, *volume, shape.bounds,
                           (std::max)((std::min)(ext.x, ext.z) * 0.3f, 0.2f), color);
     }
     renderer::DebugDraw::Flush();

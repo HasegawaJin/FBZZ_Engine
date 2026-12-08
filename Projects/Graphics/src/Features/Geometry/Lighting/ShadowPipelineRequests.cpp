@@ -53,7 +53,7 @@ void ShadowPass::RequestPipelines(PipelineRequestSink& sink, const RenderPassCon
     RequestTerrainShadowPipelines(sink, ctx, h.defaultPSO, targets);
     RequestInstanceShadowPipelines(sink, ctx, targets);
     RequestFiberShadowPipelines(sink, ctx, targets);
-    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.renderer.SupportsMeshShaders();
+    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.info.SupportsMeshShaders();
 
     // メッシュ影は材質の PSO 記述 (両面・深度バイアス) と、切り抜き・スキンの別で組み合わせが決まる。
     // 集計してから 1 種類ずつ要求し、物体数に比例して要求を出さない。

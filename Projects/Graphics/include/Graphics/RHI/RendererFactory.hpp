@@ -70,9 +70,9 @@ private:
 [[nodiscard]] FBZZ_GRAPHICS_API bool TrySubmitPendingResourceUpdates(IRenderer& renderer);
 
 /// @brief 今のビューが待つ必要のない処理を、通常の描画命令の後で実行する。
-/// @param[in] renderer 記録先の描画スレッドのファサード。
+/// @param[in] renderer 記録先の描画スレッドのファサード (IRenderer の IRenderContext としての窓口。パスの文脈の commands をそのまま渡せる)。
 /// @param[in] operation 次の EndFrame まで入力を保持する処理。中断時は実行せず破棄する。
 /// @return 開いている CPU フレームに記録できた場合は true。単一スレッドやフレーム外は false。
-[[nodiscard]] FBZZ_GRAPHICS_API bool RecordFrameTailOperation(IRenderer& renderer, std::function<void()> operation);
+[[nodiscard]] FBZZ_GRAPHICS_API bool RecordFrameTailOperation(IRenderContext& renderer, std::function<void()> operation);
 
 } // namespace fbzz::renderer

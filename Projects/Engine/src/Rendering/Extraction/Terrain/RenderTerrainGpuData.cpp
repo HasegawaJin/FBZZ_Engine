@@ -5,7 +5,7 @@
 
 #include "RenderTerrainExtraction.hpp"
 #include "TerrainPatchIndices.hpp"
-#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/IRenderResourceFactory.hpp>
 #include <Graphics/RHI/Resources/Buffers/IStructuredBuffer.hpp>
 #include <Graphics/RHI/Resources/Textures/ITexture.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
@@ -60,7 +60,7 @@ bool UploadSplatRectangle(renderer::ResourceManager& resources,
 }
 
 void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, const TerrainComponent& terrain,
-    const TerrainNeighbors& neighbors, renderer::IRenderer& renderer, renderer::ResourceManager& resources)
+    const TerrainNeighbors& neighbors, renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
 {
     if (!state.heightsDirty && state.heightUploadRegion.Empty() && resources.Get(state.heights)) {
         return;
@@ -134,7 +134,7 @@ void UpdateTerrainGpuHeights(TerrainRenderCache& cache, TerrainGpuState& state, 
 }
 
 void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, TerrainComponent& terrain,
-    renderer::IRenderer& renderer, renderer::ResourceManager& resources)
+    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
 {
     auto& preview = terrain.splatPreview;
     if (terrain.splatDirty) {
@@ -193,7 +193,7 @@ void UpdateSplatTextures(TerrainRenderCache& cache, TerrainGpuState& gpu, Terrai
 
 void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& terrain,
     const TerrainNeighbors& neighbors, renderer::RenderTerrainInput& input,
-    TerrainRenderCache& cache, renderer::IRenderer& renderer, renderer::ResourceManager& resources)
+    TerrainRenderCache& cache, renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
 {
     if (input.patches.empty()) {
         return;

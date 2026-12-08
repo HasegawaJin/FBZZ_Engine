@@ -193,10 +193,10 @@ protected:
         const auto reference=Finish();
         Begin();
         auto indirect=prototype;
-        ASSERT_TRUE(culling.SubmitDeformed(device,resources,frustum,instances,bounds,indirect));
+        ASSERT_TRUE(culling.SubmitDeformed(device, device, resources,frustum,instances,bounds,indirect));
         ASSERT_TRUE(indirect.indirectArguments);
         auto second=prototype;
-        ASSERT_TRUE(culling.SubmitDeformed(device,resources,frustum,instances,bounds,second));
+        ASSERT_TRUE(culling.SubmitDeformed(device, device, resources,frustum,instances,bounds,second));
         EXPECT_NE(indirect.instanceBuffer,second.instanceBuffer);
         EXPECT_NE(indirect.indirectArguments,second.indirectArguments);
         instances[130].world.m[0][3]=10; bounds[130].x=10;
@@ -217,14 +217,14 @@ protected:
     invalid[0].world=invalid[0].worldInvTranspose=math::Matrix4::Identity();
     std::array<math::Vector4,1> invalidBounds{{{0,0,0,-1}}};
     auto rejected=prototype;
-    EXPECT_FALSE(culling.SubmitDeformed(device,resources,frustum,invalid,invalidBounds,rejected));
+    EXPECT_FALSE(culling.SubmitDeformed(device, device, resources,frustum,invalid,invalidBounds,rejected));
     EXPECT_FALSE(rejected.indirectArguments);
     (void)Finish();
     Begin();
     invalid[0].vertexIndex=resources.Get(first)->GetBindlessSrvIndex();
     invalidBounds[0]={0,0,0.5f,0.4f};
     auto invalidRange=prototype; invalidRange.indexCount=6;
-    EXPECT_TRUE(culling.SubmitDeformed(device,resources,frustum,invalid,invalidBounds,invalidRange));
+    EXPECT_TRUE(culling.SubmitDeformed(device, device, resources,frustum,invalid,invalidBounds,invalidRange));
     const auto rejectedPixels=Finish();
     float maximum=0;
     for(float pixel:rejectedPixels)maximum=std::max(maximum,std::abs(pixel));
@@ -308,7 +308,7 @@ TEST_F(TerrainInstanceShaderTest, GpuTerrainMatchesCpuAttributesForTwoPatchOffse
         }
         Begin();
         r::GpuGeometryDispatch dispatch;
-        ASSERT_TRUE(selection.Prepare(device, resources, view, candidates, draw.indexCount, 81, dispatch));
+        ASSERT_TRUE(selection.Prepare(device, device, resources, view, candidates, draw.indexCount, 81, dispatch));
         draw.vertexBuffer={}; draw.shader=m_gpuTerrain; draw.vsBuffers={heightBuffer,patchBuffer};
         draw.indirectArguments=dispatch.indirectArguments; draw.indirectCommandCount=2; draw.indirectInstanceOffset=true;
         device.Submit(draw, resources);
@@ -350,9 +350,9 @@ TEST_F(TerrainInstanceShaderTest, GpuInstancesCullCompactAndResetAcrossViewsAndF
     for (uint32_t frame=0; frame<5; ++frame) {
         Begin();
         auto draw=prototype;
-        ASSERT_TRUE(culling.Prepare(device,resources,frustum,instances,draw));
+        ASSERT_TRUE(culling.Prepare(device, device, resources,frustum,instances,draw));
         auto second=prototype;
-        ASSERT_TRUE(culling.Prepare(device,resources,frustum,instances,second));
+        ASSERT_TRUE(culling.Prepare(device, device, resources,frustum,instances,second));
         EXPECT_NE(draw.indirectArguments,second.indirectArguments); EXPECT_NE(draw.instanceBuffer,second.instanceBuffer);
         device.Submit(draw,resources);
         const auto pixels=Finish();
@@ -375,10 +375,10 @@ TEST_F(TerrainInstanceShaderTest, InvalidBoundsAndClosedFrameLeaveInstanceFallba
     r::GpuCullInstance instance{math::Matrix4::Identity(),math::Matrix4::Identity(),{0,0,0.5f,0.2f}};
     const auto frustum=math::Frustum::FromViewProjection(math::Matrix4::Identity());
     r::GpuInstanceCulling culling;
-    EXPECT_FALSE(culling.Prepare(device,resources,frustum,{&instance,1},draw));
+    EXPECT_FALSE(culling.Prepare(device, device, resources,frustum,{&instance,1},draw));
     EXPECT_EQ(draw.instanceCount,42u); EXPECT_FALSE(draw.indirectArguments.IsValid());
     Begin(); instance.bounds.w=std::numeric_limits<float>::quiet_NaN();
-    EXPECT_FALSE(culling.Prepare(device,resources,frustum,{&instance,1},draw));
+    EXPECT_FALSE(culling.Prepare(device, device, resources,frustum,{&instance,1},draw));
     EXPECT_EQ(draw.instanceCount,42u); EXPECT_FALSE(draw.instanceBuffer.IsValid());
     (void)Finish();
 }

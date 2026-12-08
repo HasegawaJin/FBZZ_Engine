@@ -275,7 +275,7 @@ void RenderCanvasRecursive(GameObject& element,
 }
 
 void DrawCanvases(const std::vector<CanvasEntry>& canvases,
-                    renderer::IRenderer& renderer,
+                    renderer::IRenderContext& renderer,
                     renderer::ResourceManager& resources,
                     UISystemContext& context,
                     float viewportWidth,
@@ -309,7 +309,7 @@ void DrawCanvases(const std::vector<CanvasEntry>& canvases,
 } // namespace
 
 void UISystem(Scene& scene,
-              renderer::IRenderer& renderer,
+              renderer::IRenderContext& renderer,
               renderer::ResourceManager& resources,
               UISystemContext& context,
               float viewportWidth,
@@ -349,7 +349,7 @@ void UISystem(Scene& scene,
 }
 
 void UISelectionMaskSystem(Scene& scene,
-                           renderer::IRenderer& renderer,
+                           renderer::IRenderContext& renderer,
                            renderer::ResourceManager& resources,
                            UISystemContext& context,
                            float viewportWidth,

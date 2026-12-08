@@ -16,7 +16,8 @@
 
 namespace fbzz::renderer {
 
-class IRenderer;
+class IRenderContext;
+class IRendererInfo;
 class ResourceManager;
 struct ComputeCall;
 
@@ -115,13 +116,13 @@ public:
     /// @param[in] vertexCapacityElements 共有 vertex buffer の有効 vertex 数。
     /// @param[out] out 成功時だけ更新する Dispatch 出力。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing - ExecuteIndirect argument records.
-    [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(IRenderer& renderer, ResourceManager& resources,
+    [[nodiscard]] FBZZ_GRAPHICS_API bool Prepare(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
         const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
         uint32_t indexCapacityElements, uint32_t vertexCapacityElements, GpuGeometryDispatch& out);
 
     /// @note Records input uploads. The caller must submit the owned compute request before drawing from its output.
     /// @return Outputs change only when a request is ready. Native dispatch rejection requires a direct draw fallback.
-    [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareDispatch(IRenderer& renderer, ResourceManager& resources,
+    [[nodiscard]] FBZZ_GRAPHICS_API bool PrepareDispatch(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
         const GpuGeometrySelectionView& view, std::span<const GpuGeometryCandidate> candidates,
         uint32_t indexCapacityElements, uint32_t vertexCapacityElements, ComputeCall& compute, GpuGeometryDispatch& out);
 

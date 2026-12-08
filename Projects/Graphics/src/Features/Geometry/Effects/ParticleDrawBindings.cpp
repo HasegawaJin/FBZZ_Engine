@@ -160,15 +160,15 @@ ResourceHandle<TextureTag> CaptureParticleSceneColor(RenderPassContext& context)
     }
 
     const auto hdrTarget = context.Res().Target(resname::HDR);
-    context.renderer.SetRenderTarget(target, resources);
+    context.commands.SetRenderTarget(target, resources);
     DrawCall copy;
     copy.shader = shader;
     copy.pipelineState = handles.postprocPSO;
     constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
     copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     copy.textures[srv::PARTICLE_SCENE_COLOR] = resources.RenderTargets().GetColorTexture(hdrTarget, 0);
-    context.renderer.Submit(copy, resources);
-    context.renderer.SetRenderTarget(hdrTarget, resources);
+    context.commands.Submit(copy, resources);
+    context.commands.SetRenderTarget(hdrTarget, resources);
     return resources.RenderTargets().GetColorTexture(target, 0);
 }
 

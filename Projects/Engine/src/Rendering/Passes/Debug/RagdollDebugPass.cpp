@@ -42,7 +42,7 @@ void RagdollDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
         return;
     }
 
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : entities) {
         GameObject* object = ctx.scene.GetGameObject(id);
         if (!object || !object->activeInHierarchy()) {
@@ -61,7 +61,7 @@ void RagdollDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
         m_lines.clear();
         ragdoll->runtime.rig->BuildDebugLines(m_lines);
         for (const RagdollDebugLine& line : m_lines) {
-            renderer::DebugDraw::Line(ctx.renderer, line.from, line.to, ColorOf(line.kind));
+            renderer::DebugDraw::Line(ctx.commands, line.from, line.to, ColorOf(line.kind));
         }
     }
     renderer::DebugDraw::Flush();

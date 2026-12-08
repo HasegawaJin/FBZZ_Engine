@@ -57,7 +57,7 @@ void MeshTrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     for (const auto& input : ctx.renderInputs->View().meshTrails) {
         if (input.layer >= 32 || (ctx.cullingMask & (1u << input.layer)) == 0) {
             continue;

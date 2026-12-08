@@ -45,7 +45,7 @@ private:
 
 } // namespace
 
-const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRenderer& renderer,
+const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, const IRendererInfo& info,
     const RenderSettings& settings, RenderViewResources& view,
     const CommonRenderResources& shared, const RenderPassHandles& handles,
     bool experimentalFeaturesEnabled, const RenderExtensionList& extensions)
@@ -60,7 +60,7 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRen
         available.outputsReady = view.nativeWidth > 0 && view.nativeHeight > 0
         && (view.output.IsValid()
             ? output && output->GetWidth() == view.nativeWidth && output->GetHeight() == view.nativeHeight
-            : renderer.GetWidth() == view.nativeWidth && renderer.GetHeight() == view.nativeHeight);
+            : info.GetWidth() == view.nativeWidth && info.GetHeight() == view.nativeHeight);
 
     // 機能ごとの持ち主は作らずに引く。まだ無い (または空の) 持ち主は、その機能の資源が無いものとして扱う。
     const auto deferredShader = [&](ResourceHandle<ShaderTag> DeferredResources::* member) {
@@ -98,7 +98,7 @@ const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources, IRen
         && resources.Get(OwnedHandle(resources, &ClusterLightResources::clusterCullCS));
 
     // RASTER 以外の方式 (レイトレーシングなど) は、拡張が自分の状態から準備状況と被覆を決めて解決する。
-    const RenderPlanInputs planInputs{resources, settings, view, shared, handles, renderer.GetCapabilities(),
+    const RenderPlanInputs planInputs{resources, settings, view, shared, handles, info.GetCapabilities(),
         experimentalFeaturesEnabled};
     const ExtensionModeResolver resolver(extensions, planInputs, available);
     view.renderPlan = ResolveRenderPlan(settings, settings.modeRequest, available, &resolver);

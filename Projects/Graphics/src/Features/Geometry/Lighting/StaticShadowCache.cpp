@@ -20,8 +20,8 @@ namespace {
 void UpdateStaticShadowCascade(RenderPassContext& ctx, const ShadowCascade& cascade, int cascadeIndex,
     const std::vector<ShadowCaster>& casters)
 {
-    ctx.renderer.SetViewport(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
-    ctx.renderer.ClearDepthRegion(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
+    ctx.commands.SetViewport(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
+    ctx.commands.ClearDepthRegion(cascade.viewportX, cascade.viewportY, cascade.viewportSize, cascade.viewportSize);
     PerFrameCB frame{};
     frame.viewProjection = cascade.viewProjection;
     frame.view = cascade.view;
@@ -86,7 +86,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
     const auto depth = dedicatedAtlas ? resources.RenderTargets().GetDepthTexture(atlas) : ResourceHandle<TextureTag>{};
     if (!resources.Get(depth) || !resources.Get(ctx.handles.depthCopyShader) || !resources.Get(ctx.handles.defaultPSO)
         || !resources.Get(ctx.handles.shadowShader) || !resources.Get(ctx.handles.frameCB)
-        || !resources.Get(ctx.handles.objectCB) || !ctx.renderer.GetCapabilities().depthRegionClear) {
+        || !resources.Get(ctx.handles.objectCB) || !ctx.info.GetCapabilities().depthRegionClear) {
         return {};
     }
 
@@ -167,9 +167,9 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
         AppendContentHash(key, meshCounts[index]);
         if ((cache.reuseMask & tileBit) == 0 || cache.contentKeys[physicalTile] != key) {
             FBZZ_PROFILE_SCOPE("PunctualStaticShadowCache::Update");
-            ctx.renderer.SetRenderTarget(atlas, resources);
-            ctx.renderer.SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
-            ctx.renderer.ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+            ctx.commands.SetRenderTarget(atlas, resources);
+            ctx.commands.SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+            ctx.commands.ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
             PerFrameCB lightFrame{};
             lightFrame.viewProjection = view.viewProjection;
             lightFrame.view = view.view;
@@ -189,7 +189,7 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(RenderPassContext& ctx,
 void UpdateStaticDirectionalShadowDepth(RenderPassContext& ctx, const std::vector<ShadowCaster>& casters,
     ResourceHandle<RenderTargetTag> cacheAtlas, int cascadeCount)
 {
-    auto& renderer = ctx.renderer;
+    auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& cache = ctx.staticShadowCache;
     if (cache.cascadeMask != 0) {

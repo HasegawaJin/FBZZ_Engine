@@ -26,7 +26,7 @@ bool QueueRasterComposite(const RenderPassContext& ctx)
         const char* value = std::getenv("FBZZ_RASTER_SSR_FORCE_SYNC");
         return value && value[0] == '1' && value[1] == '\0';
     }();
-    return !forceSynchronous && ctx.renderer.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
+    return !forceSynchronous && ctx.info.GetCapabilities().bindless && !ctx.externalReflectionResolvePlanned
         && !ctx.settings.taa.enabled && ctx.settings.passOverrides.empty();
 }
 
@@ -50,7 +50,7 @@ DrawCall CompositeDraw(const RenderPassContext& ctx)
 
 void ExecuteSSRPass(RenderPassContext& ctx)
 {
-    auto& r         = ctx.renderer;
+    auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& ssr = ctx.settings.ssr;
@@ -192,8 +192,8 @@ void SSRResolvePass::Execute(PassResources& resources, RenderPassContext& ctx)
         || !ctx.resources.Get(hdr)) {
         return;
     }
-    ctx.renderer.SetRenderTarget(hdr, ctx.resources);
-    ctx.renderer.Submit(CompositeDraw(ctx), ctx.resources);
+    ctx.commands.SetRenderTarget(hdr, ctx.resources);
+    ctx.commands.Submit(CompositeDraw(ctx), ctx.resources);
     resources.Blackboard(bbkey::SSR_CONTRIBUTION_SUBMITTED) = true;
 }
 

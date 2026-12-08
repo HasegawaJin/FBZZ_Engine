@@ -100,7 +100,7 @@ void TerrainRenderPass::Execute(PassResources&, RenderPassContext& ctx)
     }
 
     // エイリアス: TerrainRenderSystem の旧シグネチャ変数名を ctx から引く
-    renderer::IRenderer&       renderer            = ctx.renderer;
+    renderer::IRenderContext&  renderer            = ctx.commands;
     renderer::ResourceManager& resources           = ctx.resources;
     const renderer::Camera&    camera              = ctx.camera;
     const renderer::RenderSettings* settings       = &ctx.settings;

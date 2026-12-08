@@ -30,7 +30,7 @@
 
 namespace fbzz {
 namespace renderer {
-class IRenderer;
+class IRenderContext;
 class ResourceManager;
 }
 namespace scene {
@@ -195,7 +195,7 @@ FBZZ_ENGINE_API void UISystemReleaseGpuResources(UISystemContext& context);
 
 /// @note 呼び手が束縛した最終出力の深度へ、Reversed-Z のシーン深度を正規化 UV で転写する。
 /// @note カラーは保持する。描画スケールと出力の深度規約が違っても WorldSpace UI の遮蔽を保つ。
-FBZZ_ENGINE_API bool UICopySceneDepth(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+FBZZ_ENGINE_API bool UICopySceneDepth(renderer::IRenderContext& renderer, renderer::ResourceManager& resources,
                       UISystemContext& context, renderer::ResourceHandle<renderer::TextureTag> sceneDepth,
                       bool reversedOutput);
 
@@ -217,7 +217,7 @@ FBZZ_ENGINE_API void UISystemFlushCache(UISystemContext& context, renderer::Reso
 /// @note frameCount: 現在のフレーム番号。入力処理を 1 フレーム 1 回に絞る判定に使う。呼び出し側が毎フレーム渡す。
 /// @note unscaledDeltaTime: TimeScale 未適用のフレーム秒。方向入力の繰り返しに使う。
 FBZZ_ENGINE_API void UISystem(Scene& scene,
-              renderer::IRenderer& renderer,
+              renderer::IRenderContext& renderer,
               renderer::ResourceManager& resources,
               UISystemContext& context,
               float viewportWidth,
@@ -237,7 +237,7 @@ FBZZ_ENGINE_API void UISystem(Scene& scene,
 /// @note マスクの縁を検出して描く。UI だけ別に描くと太さも色も RenderSettings の
 /// @note outlineColor/outlineWidth から外れ、同じ「選択中」が 2 種類の見た目になる。
 FBZZ_ENGINE_API void UISelectionMaskSystem(Scene& scene,
-                           renderer::IRenderer& renderer,
+                           renderer::IRenderContext& renderer,
                            renderer::ResourceManager& resources,
                            UISystemContext& context,
                            float viewportWidth,

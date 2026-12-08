@@ -55,7 +55,7 @@ bool threaded_renderer_hooks::ConsumeBufferStatePreservingTransfer(const IRender
     return std::exchange(s_bufferStatePreservingTransfer, nullptr) == &renderer;
 }
 
-void gpu_cull_detail::SubmitCullDraw(IRenderer& renderer, ResourceManager& resources,
+void gpu_cull_detail::SubmitCullDraw(IRenderContext& renderer, ResourceManager& resources,
     const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback, const ComputeCall* setup)
 {
     if (auto* owner = RenderFacadeRegistry::Find(renderer)) {
@@ -65,7 +65,7 @@ void gpu_cull_detail::SubmitCullDraw(IRenderer& renderer, ResourceManager& resou
     native_command_execution::CullDraw(renderer, resources, compute, indirect, fallback, setup);
 }
 
-void gpu_cull_detail::TryDispatchSequence(IRenderer& renderer, ResourceManager& resources,
+void gpu_cull_detail::TryDispatchSequence(IRenderContext& renderer, ResourceManager& resources,
     std::span<const ComputeCall> calls, std::span<uint8_t> receipts, bool stopOnFailure)
 {
     if (calls.size() != receipts.size()) {
@@ -83,7 +83,7 @@ void gpu_cull_detail::TryDispatchSequence(IRenderer& renderer, ResourceManager& 
     }
 }
 
-void compute_composite_detail::Submit(IRenderer& renderer, ResourceManager& resources,
+void compute_composite_detail::Submit(IRenderContext& renderer, ResourceManager& resources,
     const ComputeCall& compute, ResourceHandle<RenderTargetTag> target, const DrawCall& composite)
 {
     auto* owner = RenderFacadeRegistry::Find(renderer);
@@ -110,7 +110,7 @@ bool material_transfer_detail::IsRegisteredOwnedTransferProducer(IRenderer& rend
     return !lookup.owner->Transport().IsRenderThread();
 }
 
-bool buffer_state_detail::TryObserveIdleReadBoundary(IRenderer& renderer, uint64_t& submission, uint64_t& revision)
+bool buffer_state_detail::TryObserveIdleReadBoundary(IRenderContext& renderer, uint64_t& submission, uint64_t& revision)
 {
     if (s_resourceSubmitActive) {
         return false;
@@ -123,7 +123,7 @@ bool buffer_state_detail::TryObserveIdleReadBoundary(IRenderer& renderer, uint64
     return lookup.owner->Transport().TryObserveIdleReadBoundary(submission, revision);
 }
 
-bool buffer_state_detail::TryWithStableBufferStates(IRenderer& renderer, void (*read)(void*), void* context)
+bool buffer_state_detail::TryWithStableBufferStates(IRenderContext& renderer, void (*read)(void*), void* context)
 {
     if (s_resourceSubmitActive) {
         return false;
@@ -201,7 +201,7 @@ bool TryStartOwnedSkinningReadAhead(IRenderer& renderer)
     return lookup.owner->Transport().TrySubmitPendingCommands(EarlySubmitKind::SKINNING_READ_AHEAD) == ResourceSubmitOutcome::SUCCESS;
 }
 
-bool RecordFrameTailOperation(IRenderer& renderer, std::function<void()> operation)
+bool RecordFrameTailOperation(IRenderContext& renderer, std::function<void()> operation)
 {
     auto* owner = RenderFacadeRegistry::Find(renderer);
     return owner && owner->Transport().RecordFrameTail(std::move(operation));

@@ -19,7 +19,7 @@ namespace fbzz::renderer {
 
 void ExecuteMotionBlurPass(RenderPassContext& ctx)
 {
-    auto& r       = ctx.renderer;
+    auto& r       = ctx.commands;
     auto& resources = ctx.resources;
     auto& h       = ctx.handles;
     const auto& mb = ctx.settings.motionBlur;

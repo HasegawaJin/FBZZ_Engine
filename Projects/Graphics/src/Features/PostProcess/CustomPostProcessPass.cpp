@@ -228,7 +228,7 @@ void ExecuteCustomPostProcessPass(RenderPassContext& ctx, uint32_t customIndex, 
         return;
     }
 
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     r.SetRenderTarget(needsIntermediate ? h.customPostProcessRT[outputIndex] : ctx.chainOutputRT, resources);
 
@@ -268,7 +268,7 @@ void ExecuteCustomHdrPass(RenderPassContext& ctx, uint32_t customIndex)
         return;
     }
 
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
 
     const bool replaces   = resolved.blendMode == renderer::BlendMode::OPAQUE_BLEND;

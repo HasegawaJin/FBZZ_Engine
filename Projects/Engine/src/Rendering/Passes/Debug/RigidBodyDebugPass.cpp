@@ -28,7 +28,7 @@ void RigidBodyDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
     constexpr math::Vector4 kCenterColor   = { 1.00f, 1.00f, 1.00f, 1.0f };
     constexpr math::Vector4 kSleepColor    = { 0.50f, 0.50f, 0.55f, 1.0f };
 
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<RigidBodyComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* rb = ctx.scene.GetComponent<RigidBodyComponent>(id);
@@ -45,11 +45,11 @@ void RigidBodyDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
         const float distance = (center - ctx.camera.m_position).Length();
         const float marker = std::clamp(distance * 0.01f, 0.03f, 0.5f);
         const math::Vector4 centerColor = (body && body->IsSleeping()) ? kSleepColor : kCenterColor;
-        renderer::DebugDraw::Line(ctx.renderer, center - math::Vector3{ marker, 0, 0 },
+        renderer::DebugDraw::Line(ctx.commands, center - math::Vector3{ marker, 0, 0 },
                                   center + math::Vector3{ marker, 0, 0 }, centerColor);
-        renderer::DebugDraw::Line(ctx.renderer, center - math::Vector3{ 0, marker, 0 },
+        renderer::DebugDraw::Line(ctx.commands, center - math::Vector3{ 0, marker, 0 },
                                   center + math::Vector3{ 0, marker, 0 }, centerColor);
-        renderer::DebugDraw::Line(ctx.renderer, center - math::Vector3{ 0, 0, marker },
+        renderer::DebugDraw::Line(ctx.commands, center - math::Vector3{ 0, 0, marker },
                                   center + math::Vector3{ 0, 0, marker }, centerColor);
         if (!body || body->IsStatic()) {
             continue;
@@ -58,7 +58,7 @@ void RigidBodyDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
         const math::Vector3 velocity = body->GetVelocity();
         const float speed = velocity.Length();
         if (speed > 1e-3f) {
-            renderer::DebugDraw::Arrow(ctx.renderer, center, center + velocity,
+            renderer::DebugDraw::Arrow(ctx.commands, center, center + velocity,
                                        (std::min)(speed * 0.2f, 0.4f), (std::min)(speed * 0.06f, 0.12f),
                                        kVelocityColor);
         }
@@ -67,7 +67,7 @@ void RigidBodyDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
         const math::Vector3 angular = body->GetAngularVelocity();
         const float spin = angular.Length();
         if (spin > 1e-3f) {
-            renderer::DebugDraw::Arrow(ctx.renderer, center, center + angular * 0.25f,
+            renderer::DebugDraw::Arrow(ctx.commands, center, center + angular * 0.25f,
                                        (std::min)(spin * 0.05f, 0.2f), (std::min)(spin * 0.015f, 0.06f),
                                        kAngularColor);
         }

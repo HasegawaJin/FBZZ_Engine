@@ -31,7 +31,7 @@ void RequestAutoExposureReset()
 
 void ExecuteAutoExposurePass(RenderPassContext& ctx)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& ae  = ctx.settings.autoExposure;

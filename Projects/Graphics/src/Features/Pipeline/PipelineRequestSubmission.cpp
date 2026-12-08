@@ -8,7 +8,7 @@
 
 namespace fbzz::renderer {
 
-void SubmitPipelineRequests(IRenderer& renderer, ResourceManager& resources, const PipelineRequestSink& sink)
+void SubmitPipelineRequests(IRenderContext& renderer, ResourceManager& resources, const PipelineRequestSink& sink)
 {
     if (sink.Requests().empty()) {
         return;

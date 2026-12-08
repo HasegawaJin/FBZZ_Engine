@@ -54,7 +54,7 @@ struct VolumetricLightResources final : IGpuResourceOwner {
 void ExecuteVolumetricLightPass(RenderPassContext& ctx)
 {
     ctx.Res().Blackboard(bbkey::UNDERWATER_LIGHT_ACTIVE) = false;
-    auto& r           = ctx.renderer;
+    auto& r           = ctx.commands;
     auto& resources   = ctx.resources;
     auto& h           = ctx.handles;
     const auto& vol   = ctx.settings.volumetricLight;
@@ -161,7 +161,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
     upsampleDC.dispatchZ = 1;
     const auto dispatchLight = [&](const PostProcCB& data) {
         resources.Update(h.postprocCB, &data, sizeof(data));
-        if (!r.GetCapabilities().bindless) {
+        if (!ctx.info.GetCapabilities().bindless) {
             r.Dispatch(volDC, resources);
             r.Dispatch(upsampleDC, resources);
             return true;
@@ -170,7 +170,7 @@ void ExecuteVolumetricLightPass(RenderPassContext& ctx)
         /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/threaded-rendering-in-unreal-engine Inter-thread communication.
         bool dispatchesRecorded = false;
         // Both dispatches share one synchronous render-resource handoff on threaded backends.
-        r.ExecuteResourceOperation([&] {
+        ctx.resourceOps.ExecuteResourceOperation([&] {
             dispatchesRecorded = r.TryDispatch(volDC, resources)
                 && r.TryDispatch(upsampleDC, resources);
         });

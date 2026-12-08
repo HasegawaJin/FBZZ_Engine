@@ -62,7 +62,7 @@ void InstanceGpuCuller::BindShadowHiZ(InstanceView& view,const InstanceShadowVie
 }
 bool InstanceGpuCuller::CanPrepare(const RenderInstanceInput& input,const InstanceSource& source,uint32_t slotCount) const
 {
-    if (!m_ctx.settings.bulkInstanceGpuCulling || !m_ctx.settings.gpuInstancing || !m_ctx.renderer.SupportsIndirectDraw()
+    if (!m_ctx.settings.bulkInstanceGpuCulling || !m_ctx.settings.gpuInstancing || !m_ctx.info.SupportsIndirectDraw()
         || !m_ctx.resources.Get(source.gpu) || slotCount<MIN_GPU_PLACEMENTS || !m_ctx.resources.Get(m_cache.shaders[INSTANCE_CULL_SHADER])) {
         return false;
     }

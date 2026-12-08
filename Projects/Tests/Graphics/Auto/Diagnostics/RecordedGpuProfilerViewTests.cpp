@@ -135,7 +135,8 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     r.BeginCpuFrame(1); r.BeginFrame(); r.Clear({}); r.EndFrame(); m_result.entered.acquire();
 
     r.BeginCpuFrame(2); r.BeginFrame();
-    const bool executed = pipeline.Execute(context, nullptr, &view, &plan);
+    const renderer::GpuViewRecording recording{r, view, plan};
+    const bool executed = pipeline.Execute(context, nullptr, &recording);
     m_result.resume.release(); Finish();
 
     EXPECT_TRUE(executed); EXPECT_EQ(m_result.passes, 1u); EXPECT_EQ(m_result.ends, 1u);

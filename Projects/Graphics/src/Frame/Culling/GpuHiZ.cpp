@@ -76,11 +76,12 @@ uint32_t RoundUpDivide(uint32_t value, uint32_t divisor)
 
 } // namespace
 
-GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHandle<RenderTargetTag> source,
+GpuHiZ BuildGpuHiZ(IRenderContext& commands, const IRendererInfo& info, ResourceManager& resources,
+    ResourceHandle<RenderTargetTag> source,
     uint32_t viewportX, uint32_t viewportY, uint32_t viewportWidth, uint32_t viewportHeight)
 {
     FBZZ_PROFILE_SCOPE("ViewOcclusion::GpuHiZ");
-    if (!renderer.SupportsIndirectDraw() || !source.IsValid()) {
+    if (!info.SupportsIndirectDraw() || !source.IsValid()) {
         return {};
     }
     const auto frame = resources.Lifetime().FrameStamp();
@@ -185,13 +186,13 @@ GpuHiZ BuildGpuHiZ(IRenderer& renderer, ResourceManager& resources, ResourceHand
     }
 
     // 読み取り中は source を DSV として束縛しない。失敗時も描画先を復元する。
-    renderer.SetRenderTarget({}, resources);
+    commands.SetRenderTarget({}, resources);
     std::array<uint8_t, MAX_DISPATCHES> receipts{};
     auto recorded = std::span{receipts}.first(dispatchCount);
-    gpu_cull_detail::TryDispatchSequence(renderer, resources, std::span{calls}.first(dispatchCount), recorded, true);
-    renderer.SetRenderTarget(source, resources);
+    gpu_cull_detail::TryDispatchSequence(commands, resources, std::span{calls}.first(dispatchCount), recorded, true);
+    commands.SetRenderTarget(source, resources);
     if (viewportX != 0 || viewportY != 0 || viewportWidth != targetWidth || viewportHeight != targetHeight) {
-        renderer.SetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
+        commands.SetViewport(viewportX, viewportY, viewportWidth, viewportHeight);
     }
     if (std::find(recorded.begin(), recorded.end(), uint8_t{0}) != recorded.end()
         || resources.Lifetime().FrameStamp() != frame) {

@@ -24,7 +24,7 @@ namespace {
 bool ContainsLayer(uint32_t mask, uint32_t layer) { return (mask & (1u << (layer & 31u))) != 0; }
 bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
 {
-    auto& r         = ctx.renderer;
+    auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
@@ -96,7 +96,7 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
 }
 }
 void ExecuteDecalPass(RenderPassContext& ctx) {
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
@@ -150,7 +150,7 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
 }
 void ExecuteDecalDepthCopyPass(RenderPassContext& ctx)
 {
-    auto& r         = ctx.renderer;
+    auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 

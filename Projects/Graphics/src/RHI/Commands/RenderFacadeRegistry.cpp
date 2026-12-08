@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #include "RenderFacadeRegistry.hpp"
+#include <Graphics/RHI/IRenderer.hpp>
 #include <array>
 
 namespace fbzz::renderer {
@@ -10,7 +11,7 @@ namespace {
 
 /// @brief 登録簿の 1 行。
 struct RendererRegistryEntry {
-    const IRenderer* facade = nullptr; ///< 呼び出し側が持つ IRenderer。空きなら nullptr。
+    const IRenderContext* facade = nullptr; ///< 呼び出し側が持つ IRenderer の記録の窓口。空きなら nullptr。
     ThreadedRenderer* owner = nullptr; ///< facade を実装する ThreadedRenderer。
 };
 
@@ -34,7 +35,7 @@ void RenderFacadeRegistry::Register(IRenderer& facade, ThreadedRenderer& owner)
     std::lock_guard lock(registry.mutex);
     for (auto& entry : registry.entries) {
         if (!entry.facade) {
-            entry = {&facade, &owner};
+            entry = {static_cast<const IRenderContext*>(&facade), &owner};
             return;
         }
     }
@@ -45,14 +46,14 @@ void RenderFacadeRegistry::Unregister(const IRenderer& facade)
     auto& registry = Registry();
     std::lock_guard lock(registry.mutex);
     for (auto& entry : registry.entries) {
-        if (entry.facade == &facade) {
+        if (entry.facade == static_cast<const IRenderContext*>(&facade)) {
             entry = {};
             return;
         }
     }
 }
 
-ThreadedRenderer* RenderFacadeRegistry::Find(const IRenderer& facade)
+ThreadedRenderer* RenderFacadeRegistry::Find(const IRenderContext& facade)
 {
     auto& registry = Registry();
     std::lock_guard lock(registry.mutex);
@@ -64,7 +65,7 @@ ThreadedRenderer* RenderFacadeRegistry::Find(const IRenderer& facade)
     return nullptr;
 }
 
-RenderFacadeRegistry::TryLookup RenderFacadeRegistry::TryFind(const IRenderer& facade)
+RenderFacadeRegistry::TryLookup RenderFacadeRegistry::TryFind(const IRenderContext& facade)
 {
     auto& registry = Registry();
     TryLookup result;

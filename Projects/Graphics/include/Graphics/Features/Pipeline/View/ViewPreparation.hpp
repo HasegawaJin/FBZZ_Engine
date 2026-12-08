@@ -9,6 +9,7 @@
 #include <Graphics/Frame/Resources/RenderPassHandles.hpp>
 #include <Graphics/Features/Pipeline/View/IRenderExtension.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/RHI/IRendererInfo.hpp>
 #include <functional>
 
 namespace fbzz::renderer {
@@ -19,7 +20,7 @@ namespace fbzz::renderer {
 /// @param[in] extensions 登録された描画拡張の一覧。省略時は拡張なし。
 /// @return view.renderPlan への参照。対象ビューの次回の計画更新で内容が変わる。
 [[nodiscard]] FBZZ_GRAPHICS_API const ResolvedRenderPlan& PrepareViewRenderPlan(ResourceManager& resources,
-    IRenderer& renderer, const RenderSettings& settings, RenderViewResources& view,
+    const IRendererInfo& info, const RenderSettings& settings, RenderViewResources& view,
     const CommonRenderResources& shared, const RenderPassHandles& handles,
     bool experimentalFeaturesEnabled = false, const RenderExtensionList& extensions = {});
 

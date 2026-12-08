@@ -74,7 +74,7 @@ bool SupportsTerrainHiZMode(const RenderPassContext& ctx)
 {
     const auto mode=ctx.settings.geometryDrawMode;
     return ctx.occlusionCullingEnabled && ctx.settings.bulkInstanceGpuCulling && ctx.settings.gpuInstancing
-        && !ctx.settings.IsWireframe() && ctx.renderer.SupportsIndirectDraw()
+        && !ctx.settings.IsWireframe() && ctx.info.SupportsIndirectDraw()
         && (mode==GeometryDrawMode::GPU_INDIRECT || mode==GeometryDrawMode::MESH_SHADER);
 }
 

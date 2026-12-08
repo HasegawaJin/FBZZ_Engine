@@ -5,7 +5,7 @@
 #include "DebugPasses.hpp"
 #include <Graphics/Frame/Constants/CameraConstantsCB.hpp>
 #include <Graphics/Frame/Resources/PassResources.hpp>
-#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/IRenderContext.hpp>
 #include <Engine/Rendering/Passes/RenderPassContext.hpp>
 #include <Engine/Rendering/RenderSystem.hpp>
 #include <Graphics/RHI/Diagnostics/DebugDraw.hpp>
@@ -24,7 +24,7 @@ namespace fbzz::scene {
 
 namespace {
 
-void DrawQueuedCommand(renderer::IRenderer& r, const ScriptDebugDrawCommand& command)
+void DrawQueuedCommand(renderer::IRenderContext& r, const ScriptDebugDrawCommand& command)
 {
     using renderer::DebugDraw;
     DebugDraw::SetDepthTest(command.depthTest);
@@ -115,12 +115,12 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
         // callback を越えて Script/Entry pointer を保持せず、追加は次描画 snapshot から参加する。
         for (const auto& target : targets) {
             if (Script* script = resolve(target)) {
-                script->gizmo.renderer = &ctx.renderer;
+                script->gizmo.renderer = &ctx.commands;
                 script->ExecuteProfiledCallback(&Script::OnDrawGizmos, ScriptCallbackKind::DRAW_GIZMOS, "OnDrawGizmos");
             }
             renderer::DebugDraw::SetDepthTest(false);
             if (target.selected) if (Script* script = resolve(target)) {
-                script->gizmo.renderer = &ctx.renderer;
+                script->gizmo.renderer = &ctx.commands;
                 script->ExecuteProfiledCallback(&Script::OnDrawGizmosSelected, ScriptCallbackKind::DRAW_GIZMOS_SELECTED, "OnDrawGizmosSelected");
             }
             renderer::DebugDraw::SetDepthTest(false);
@@ -132,7 +132,7 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
 
     constexpr std::size_t MAX_SPATIAL_COMMANDS = 8192;
     for (const auto& command : spatialCommands.first((std::min)(spatialCommands.size(), MAX_SPATIAL_COMMANDS))) {
-        DrawQueuedCommand(ctx.renderer, command);
+        DrawQueuedCommand(ctx.commands, command);
     }
 
     renderer::DebugDraw::EndCapture();
@@ -151,8 +151,8 @@ void ScriptGizmoPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     const auto viewProjection = m_layer == renderer::DebugDrawLayer::DepthTested
         ? renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY)
         : ctx.camera.GetGpuViewProjection();
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, viewProjection);
-    renderer::DebugDraw::Replay(ctx.renderer, m_capture, m_layer);
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, viewProjection);
+    renderer::DebugDraw::Replay(ctx.commands, m_capture, m_layer);
     renderer::DebugDraw::Flush();
 }
 

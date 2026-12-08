@@ -51,7 +51,7 @@ math::Vector4 WithAlpha(const math::Vector4& color, float alpha)
     return { color.x, color.y, color.z, color.w * alpha };
 }
 
-void DrawWireBox(renderer::IRenderer& r, const math::Vector3& center, const math::Vector3& halfExtents,
+void DrawWireBox(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& halfExtents,
                  const math::Quaternion& rotation, const math::Vector4& color, bool dashed)
 {
     if (!dashed) {
@@ -76,7 +76,7 @@ void DrawWireBox(renderer::IRenderer& r, const math::Vector3& center, const math
 }
 
 /// @brief 中心から外 (Source) または中 (Sink) へ向かう 6 本の矢印。
-void DrawRadialArrows(renderer::IRenderer& r, const math::Vector3& center, float radius, bool outward,
+void DrawRadialArrows(renderer::IRenderContext& r, const math::Vector3& center, float radius, bool outward,
                       const math::Vector4& color)
 {
     static constexpr std::array<math::Vector3, 6> kDirections = {
@@ -92,7 +92,7 @@ void DrawRadialArrows(renderer::IRenderer& r, const math::Vector3& center, float
     }
 }
 
-void DrawField(renderer::IRenderer& r, const ActiveFlowField& field, const math::Quaternion& rotation,
+void DrawField(renderer::IRenderContext& r, const ActiveFlowField& field, const math::Quaternion& rotation,
                const math::Vector4& baseColor, bool dashed)
 {
     const math::Vector3& center = field.position;
@@ -173,7 +173,7 @@ bool FlowFieldDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     for (EntityID id : ctx.scene.GetEntities<FlowField>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         const FlowField* component = ctx.scene.GetComponent<FlowField>(id);
@@ -190,7 +190,7 @@ void FlowFieldDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             const ActiveFlowField field = ResolveFlowField(settings, go->transform.worldPosition, rotation);
             // channels を絞った場は一部のエミッターにしか効かないので破線にする。
             const bool restricted = settings.channels != 0xFFFFFFFFu;
-            DrawField(ctx.renderer, field, rotation, WithAlpha(FlowFieldColor(settings.fieldType), alpha),
+            DrawField(ctx.commands, field, rotation, WithAlpha(FlowFieldColor(settings.fieldType), alpha),
                       restricted);
         }
     }

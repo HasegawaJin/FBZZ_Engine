@@ -63,15 +63,15 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     renderer::SizedRenderTarget& cloudDepthRT = *ctx.handles.cloudDepthRT;
     renderer::SizedRenderTarget& cloudRT      = *ctx.handles.cloudRT;
     (void)cloudDepthRT.Ensure(ctx.resources, ctx.width, ctx.height, CLOUD_DEPTH_DESC);
-    ctx.renderer.SetRenderTarget(cloudDepthRT, ctx.resources);
-    ctx.renderer.ClearDepth();
+    ctx.commands.SetRenderTarget(cloudDepthRT, ctx.resources);
+    ctx.commands.ClearDepth();
     if (depthCopyShader.IsValid()) {
         renderer::DrawCall depthDC;
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
         depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-        ctx.renderer.Submit(depthDC, ctx.resources);
+        ctx.commands.Submit(depthDC, ctx.resources);
     }
 
     // 雲のレンダー解像度。0=フル解像度(くっきり), 1=ハーフ(高速・描画ピクセル 1/4)。
@@ -84,8 +84,8 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
 
     // 1) レイマーチをオフスクリーン RT へ描く (OPAQUE 書き込み・深度オフ)。
     // SetRenderTarget が RT サイズへビューポートを自動調整するため解像度に依らず同じ UV で走る。
-    ctx.renderer.SetRenderTarget(cloudRT, ctx.resources);
-    ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    ctx.commands.SetRenderTarget(cloudRT, ctx.resources);
+    ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
 
     renderer::DrawCall dc;
     dc.shader = ctx.handles.volumetricCloudShader;
@@ -100,11 +100,11 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     dc.textures[srv::CLOUD_SHAPE] = ctx.handles.cloudShapeTex;
     // TEX_CLOUD_DETAIL
     dc.textures[srv::CLOUD_DETAIL] = ctx.handles.cloudDetailTex;
-    ctx.renderer.Submit(dc, ctx.resources);
+    ctx.commands.Submit(dc, ctx.resources);
 
     // 2) フル解像度 HDR へアップスケールし ALPHA_BLEND 合成する。
     // フル解像度時(kCloudResShift=0)は 1:1 サンプルで無損失、ハーフ時はバイリニア拡大。
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
 
     renderer::DrawCall up;
     up.shader = ctx.handles.cloudUpscaleShader;
@@ -112,7 +112,7 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
     up.pipelineState = ctx.handles.volumetricCloudPremultipliedPSO;
     up.vertexCount = 3;
     up.textures[srv::CLOUD_HALF] = ctx.resources.RenderTargets().GetColorTexture(cloudRT);
-    ctx.renderer.Submit(up, ctx.resources);
+    ctx.commands.Submit(up, ctx.resources);
 }
 
 

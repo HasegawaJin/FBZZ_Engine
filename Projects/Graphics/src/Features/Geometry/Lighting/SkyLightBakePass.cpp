@@ -83,7 +83,7 @@ void ExecuteSkyLightBakePass(RenderPassContext& ctx)
     pending->lifetime = lifetime;
     env->pendingSkyLighting = pending;
     env->needsConvolution = false;
-    auto bake = [&renderer = ctx.renderer, &resources = ctx.resources, target, lifetime,
+    auto bake = [&resourceOps = ctx.resourceOps, &resources = ctx.resources, target, lifetime,
         pendingResult = std::weak_ptr(pending), epoch = ctx.resources.Lifetime().CurrentEpoch(),
         retiredIrradiance = env->retiredSkyIrradiance, retiredPrefilter = env->retiredSkyPrefilter] {
         FBZZ_PROFILE_SCOPE("SkyLightBake::Convolution");
@@ -101,14 +101,14 @@ void ExecuteSkyLightBakePass(RenderPassContext& ctx)
         resources.Release(retiredPrefilter);
         std::unique_ptr<ITexture> irradiance;
         std::unique_ptr<ITexture> prefilter;
-        if (renderer.BakeSkyLight(target, resources, IRRADIANCE_SIZE, PREFILTER_SIZE, PREFILTER_MIPS,
+        if (resourceOps.BakeSkyLight(target, resources, IRRADIANCE_SIZE, PREFILTER_SIZE, PREFILTER_MIPS,
                 SAMPLE_COUNT, irradiance, prefilter) && irradiance && prefilter) {
             result->irradiance = resources.Textures().RegisterSkyLighting(std::move(irradiance));
             result->prefilter = resources.Textures().RegisterSkyLighting(std::move(prefilter));
         }
         result->recorded.store(true, std::memory_order_release);
     };
-    if (!RecordFrameTailOperation(ctx.renderer, bake)) {
+    if (!RecordFrameTailOperation(ctx.commands, bake)) {
         // 単一スレッド実装はその場で完了させ、同じビューでこれまでどおり結果を使う。
         bake();
         PublishCompletedBake(*env, ctx.resources);

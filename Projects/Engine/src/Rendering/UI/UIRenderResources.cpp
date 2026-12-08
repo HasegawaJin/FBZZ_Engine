@@ -11,7 +11,7 @@
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Core/Logger/Logger.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
-#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/Shaders/IShader.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <Engine/Scene/Components/UI/UIImage.hpp>
@@ -358,7 +358,7 @@ void UISystemReleaseGpuResources(UISystemContext& context)
     UISystemFlushCache(context, nullptr);
 }
 
-bool UICopySceneDepth(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
+bool UICopySceneDepth(renderer::IRenderContext& renderer, renderer::ResourceManager& resources,
                       UISystemContext& context, renderer::ResourceHandle<renderer::TextureTag> sceneDepth,
                       bool reversedOutput)
 {

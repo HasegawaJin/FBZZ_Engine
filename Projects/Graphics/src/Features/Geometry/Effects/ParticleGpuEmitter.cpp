@@ -58,9 +58,9 @@ void DispatchGpuParticleSimulation(const RenderParticleInput& emitter, uint32_t 
     call.dispatchX = (particleCapacity + SIMULATION_THREADS_PER_GROUP - 1u) / SIMULATION_THREADS_PER_GROUP;
     call.dispatchY = 1;
     call.dispatchZ = 1;
-    ctx.renderer.Dispatch(call, resources);
+    ctx.commands.Dispatch(call, resources);
     // Dispatch が解除した描画先を復元し、後続の Draw を HDR に出す。
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 }
 
 /// @brief ビューごとに、粒子本体を動かさずソートキーと添字を並べ替える。
@@ -100,7 +100,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
         }
         call.uavBuffers[StructuredUavIndex(uav::GPU_SORT)] = emitter.runtime.gpuSortBuffer;
         call.dispatchX = groupCount;
-        ctx.renderer.Dispatch(call, resources);
+        ctx.commands.Dispatch(call, resources);
     };
 
     dispatchSortStage(handles.particleGpuSortKeysCS, 0u, 0u, true);
@@ -117,7 +117,7 @@ bool PrepareGpuParticleOrder(const RenderParticleInput& emitter, int particleCap
             break;
         }
     }
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
     return true;
 }
 

@@ -34,7 +34,7 @@ namespace fbzz::renderer {
 void ExecuteShadowPass(RenderPassContext& ctx)
 {
     using namespace shadow_detail;
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& rs  = ctx.settings;
@@ -92,7 +92,7 @@ void ExecuteShadowPass(RenderPassContext& ctx)
         ? resources.RenderTargets().GetDepthTexture(cacheAtlas) : ResourceHandle<TextureTag>{};
     const bool useStaticCache = needDirectional && cache.cascadeMask != 0 && resources.Get(staticDepth)
         && resources.Get(h.depthCopyShader) && resources.Get(h.shadowShader) && resources.Get(h.defaultPSO)
-        && resources.Get(h.frameCB) && resources.Get(h.objectCB) && renderer.GetCapabilities().depthRegionClear;
+        && resources.Get(h.frameCB) && resources.Get(h.objectCB) && ctx.info.GetCapabilities().depthRegionClear;
     if (!useStaticCache) {
         cache.cascadeMask = 0;
     }

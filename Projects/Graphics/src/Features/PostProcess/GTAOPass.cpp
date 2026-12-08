@@ -16,7 +16,7 @@ namespace fbzz::renderer {
 
 void ExecuteGTAOPass(RenderPassContext& ctx)
 {
-    auto& r         = ctx.renderer;
+    auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& gtao = ctx.settings.gtao;

@@ -146,7 +146,7 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
     BoneReplaySystem& system = ctx.resources.Lifetime().AcquireOwnedSystem<BoneReplaySystem>();
     std::lock_guard lock(system.mutex);
     BoneReplayResult result;
-    if (!ctx.renderer.GetCapabilities().bindless) {
+    if (!ctx.info.GetCapabilities().bindless) {
         return result;
     }
     result.status = BoneReplayStatus::INVALID_SOURCE;
@@ -212,7 +212,7 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
     call.uavBuffers[StructuredUavIndex(uav::BAKE_PALETTE)] = palette;
     call.dispatchX = (asset.boneCount - 1) / 64 + 1; call.dispatchY = static_cast<uint32_t>(rows.size());
     result.status = BoneReplayStatus::DISPATCH_FAILED;
-    if (!ctx.renderer.TryDispatch(call, ctx.resources)) {
+    if (!ctx.commands.TryDispatch(call, ctx.resources)) {
         return result;
     }
     result.status = BoneReplayStatus::OK; result.palette = palette;

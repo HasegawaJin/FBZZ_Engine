@@ -41,7 +41,7 @@ bool NeedsRaySceneInputs(const RenderPassContext& context)
     if (!context.settings.projectRayQueryInputs) {
         return false;
     }
-    const auto capabilities = context.renderer.GetCapabilities();
+    const auto capabilities = context.info.GetCapabilities();
     return capabilities.inlineRayQuery && capabilities.bindless;
 }
 
@@ -51,7 +51,7 @@ ProjectRayQueryScene PrepareProjectRayQueryScene(RenderPassContext& context, Com
     if (!requested) {
         return result;
     }
-    const auto capabilities = context.renderer.GetCapabilities();
+    const auto capabilities = context.info.GetCapabilities();
     if (!capabilities.inlineRayQuery || !capabilities.bindless) {
         result.status = ProjectRayQueryStatus::UNSUPPORTED;
         return result;
@@ -231,7 +231,7 @@ bool PrepareRayDebugView(RenderPassContext& context, RenderViewResources& view, 
         return false;
     }
     rayShared.geometry.Trim(context.resources, context.frameStamp);
-    if (!IsRayDebugView(context.settings.viewMode) || !context.renderer.GetCapabilities().inlineRayQuery
+    if (!IsRayDebugView(context.settings.viewMode) || !context.info.GetCapabilities().inlineRayQuery
         || !context.renderInputs || !context.width || !context.height) {
         return false;
     }
@@ -290,7 +290,7 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         return false;
     };
     const auto& request = context.settings.modeRequest;
-    const auto capabilities = context.renderer.GetCapabilities();
+    const auto capabilities = context.info.GetCapabilities();
     if (!context.experimentalFeaturesEnabled || request.mode != RenderMode::HYBRID || !request.rayReflection
         || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderInputs
         || !context.width || !context.height) {

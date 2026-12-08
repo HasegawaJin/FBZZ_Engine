@@ -124,7 +124,7 @@ void RequestGBufferPipelines(PipelineRequestSink& sink, const RenderPassContext&
     const auto& input = *ctx.renderInputs;
     const auto& handles = ctx.handles;
     const auto target = ctx.resourceRegistry.Target(resname::GBUFFER);
-    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.renderer.SupportsMeshShaders();
+    const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && ctx.info.SupportsMeshShaders();
     for (const auto& object : input.Objects()) {
         if (!object.colorEligible || !MatchesView(ctx, object)) {
             continue;

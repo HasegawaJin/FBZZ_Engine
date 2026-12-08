@@ -25,7 +25,7 @@ namespace fbzz::renderer {
 
 void ExecuteSkyCapturePass(RenderPassContext& ctx, bool animateCloudSettings)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 

@@ -16,6 +16,9 @@ struct RenderSystemUIOptions;
 
 struct RenderPassContext : renderer::RenderPassContext {
     Scene& scene; ///< パスの実行中に抽出・参照する Scene の非所有参照。
+    /// @note 組み立て側 (抽出のスキニング準備) だけが読む、IRenderer 全体への非所有参照。Graphics の文脈 (renderer::RenderPassContext) はこれを持たない。
+    /// @note Engine のパスは commands (記録)・info (問い合わせ)・resourceOps (資源操作) を使い、device は読まない。
+    renderer::IRenderer& device; ///< 構築に渡したデバイス。バッファー状態の読み取りの同一性照合と、スキニング準備の GPU 計測に使う。
     const physics::World* physicsWorld = nullptr; ///< 物理の診断描画へ渡す非所有参照。物理表示が不要なビューでは null。
     const RenderSystemUIOptions* uiOptions = nullptr; ///< UI 合成と入力に使う呼び出し元ビューの設定。UI を描かない場合は null。
     /// @note RenderSystem が呼び出しの先頭で Time::frameCount を 1 度だけ写す。Rendering はこの値だけを読み、Time を直接読まない。
@@ -26,7 +29,7 @@ struct RenderPassContext : renderer::RenderPassContext {
                       const renderer::Camera& view, const renderer::RenderSettings& options,
                       renderer::ResourceHandle<renderer::RenderTargetTag> target,
                       fbzz::LayerMask mask, renderer::RenderPassHandles& passHandles)
-        : renderer::RenderPassContext{ {}, { device, manager, view, options, target, mask, passHandles } }, scene(source) {}
+        : renderer::RenderPassContext{ {}, { device, manager, view, options, target, mask, passHandles } }, scene(source), device(device) {}
 };
 
 } // namespace fbzz::scene

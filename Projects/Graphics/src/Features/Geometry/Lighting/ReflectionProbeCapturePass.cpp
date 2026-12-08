@@ -296,7 +296,7 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         if (!cache) {
             const auto prepared = PrepareCaptureDraw(ctx, *entry.candidate);
             resources.Update(h.objectCB, &prepared.constants, sizeof(prepared.constants));
-            ctx.renderer.Submit(prepared.draw, resources);
+            ctx.commands.Submit(prepared.draw, resources);
             continue;
         }
 
@@ -308,7 +308,7 @@ void RenderSceneFace(RenderPassContext& ctx, const RenderReflectionProbeInput& p
         }
         const auto& prepared = cache->commands[row];
         resources.Update(h.objectCB, &prepared.constants, sizeof(prepared.constants));
-        ctx.renderer.Submit(prepared.draw, resources);
+        ctx.commands.Submit(prepared.draw, resources);
     }
     if (!instancesDrawn) {
         captureInstances();
@@ -373,7 +373,7 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
     PipelineRequestSink requests;
     RequestCaptureSkyPipeline(requests, h, input.target);
     RequestCaptureScenePipelines(requests, ctx, input.target, candidates);
-    SubmitPipelineRequests(ctx.renderer, resources, requests);
+    SubmitPipelineRequests(ctx.commands, resources, requests);
     for (uint32_t face = 0; face < CUBEMAP_FACE_BASES.size(); ++face) {
         const auto frame = MakeCubemapFaceFrame(input.position, face, projection, CAPTURE_NEAR, CAPTURE_FAR);
         DrawSkyCubemapFace(ctx, input.target, face, frame);
@@ -381,9 +381,9 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
             RenderSceneFace(ctx, input, frame, CUBEMAP_FACE_BASES[face], candidates, visible, &cache);
         }
     }
-    ctx.renderer.SetRenderTarget({}, resources);
+    ctx.commands.SetRenderTarget({}, resources);
     std::unique_ptr<ITexture> irradiance, prefilter;
-    if (!ctx.renderer.BakeSkyLight(input.target, resources, 32, input.resolution, 5, 128, irradiance, prefilter)
+    if (!ctx.resourceOps.BakeSkyLight(input.target, resources, 32, input.resolution, 5, 128, irradiance, prefilter)
         || !irradiance || !prefilter) {
         return false;
     }
@@ -428,9 +428,9 @@ void DrawSurfaceCapture(RenderPassContext& context, const RenderReflectionProbeI
     frame.cameraPos = camera.m_position;
     frame.nearZ = camera.m_near;
     frame.farZ = camera.m_far;
-    context.renderer.SetRenderTarget(input.target, context.resources);
-    context.renderer.Clear(camera.m_backgroundColor);
-    context.renderer.ClearDepth();
+    context.commands.SetRenderTarget(input.target, context.resources);
+    context.commands.Clear(camera.m_backgroundColor);
+    context.commands.ClearDepth();
     const auto& handles = context.handles;
     const bool skyReady = handles.skyShader.IsValid() && handles.skyVB.IsValid() && handles.skyIB.IsValid();
     if (context.Environment().sky && skyReady) {
@@ -499,7 +499,7 @@ public:
             DrawSurfaceCapture(context, input, view.camera, view.excludedIndices, candidates, visible,
                 cache ? &*cache : nullptr);
         }
-        context.renderer.SetRenderTarget({}, context.resources);
+        context.commands.SetRenderTarget({}, context.resources);
     }
 
 private:
@@ -525,11 +525,11 @@ bool CaptureSurfaceView(RenderPassContext& context, const RenderReflectionProbeI
         RequestCaptureSkyPipeline(requests, context.handles, input.target);
     }
     RequestCaptureScenePipelines(requests, context, input.target, candidates);
-    SubmitPipelineRequests(context.renderer, context.resources, requests);
+    SubmitPipelineRequests(context.commands, context.resources, requests);
 
     std::vector<VisibleCaptureItem> visible;
     DrawSurfaceCapture(context, input, camera, excludedIndices, candidates, visible, nullptr);
-    context.renderer.SetRenderTarget({}, context.resources);
+    context.commands.SetRenderTarget({}, context.resources);
     return true;
 }
 

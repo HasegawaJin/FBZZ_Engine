@@ -41,7 +41,7 @@ math::Vector4 WithAlpha(const math::Vector4& color, float alpha)
     return { color.x, color.y, color.z, color.w * alpha };
 }
 
-void DrawRect(renderer::IRenderer& r, const math::Vector3& center, float halfX, float halfZ,
+void DrawRect(renderer::IRenderContext& r, const math::Vector3& center, float halfX, float halfZ,
               const math::Vector4& color, bool dashed)
 {
     const math::Vector3 corners[4] = {
@@ -81,7 +81,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
 {
     PrepareWaterSceneSurfaces(ctx.scene);
     const float time = ctx.time;
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
     if (ctx.debugView.showWaterFlow) for (EntityID id : ctx.scene.GetEntities<WaterComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         const WaterComponent* water = ctx.scene.GetComponent<WaterComponent>(id);
@@ -105,7 +105,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             }
             const auto& vertices = geometry->vertices;
             const auto drawEdge = [&](size_t a, size_t b) {
-                renderer::DebugDraw::Line(ctx.renderer, vertices[a].worldPosition, vertices[b].worldPosition,
+                renderer::DebugDraw::Line(ctx.commands, vertices[a].worldPosition, vertices[b].worldPosition,
                     WithAlpha(kOutlineColor, alpha));
             };
             const WaterZoneSnapshot* zoneSnapshot = water->simulationReadEnabled
@@ -127,21 +127,21 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
                 const float speed = vertex.worldVelocity.Length();
                 if (speed > 1.0e-3f) {
                     const auto offset = vertex.worldVelocity * ((std::min)(speed, 4.0f) / speed);
-                    renderer::DebugDraw::Arrow(ctx.renderer, vertex.worldPosition, vertex.worldPosition + offset,
+                    renderer::DebugDraw::Arrow(ctx.commands, vertex.worldPosition, vertex.worldPosition + offset,
                         offset.Length() * 0.3f, offset.Length() * 0.1f, WithAlpha(kCurrentColor, alpha));
                 }
                 if (water->buoyancyEnabled) {
-                    renderer::DebugDraw::Line(ctx.renderer, vertex.worldPosition,
+                    renderer::DebugDraw::Line(ctx.commands, vertex.worldPosition,
                         vertex.worldPosition - math::Vector3{0.0f, vertex.depth, 0.0f}, WithAlpha(kDepthColor, alpha));
                 }
             }
             continue;
         }
 
-        DrawRect(ctx.renderer, center, halfX, halfZ, WithAlpha(kOutlineColor, alpha), false);
+        DrawRect(ctx.commands, center, halfX, halfZ, WithAlpha(kOutlineColor, alpha), false);
         if (water->buoyancyEnabled && water->buoyancyDepth > 0.0f) {
             // 浮力はここより深くへ届かない。水面の下に洞窟を置いたときの切り分け用。
-            DrawRect(ctx.renderer, center - math::Vector3{ 0.0f, water->buoyancyDepth, 0.0f },
+            DrawRect(ctx.commands, center - math::Vector3{ 0.0f, water->buoyancyDepth, 0.0f },
                      halfX, halfZ, WithAlpha(kDepthColor, alpha), true);
         }
 
@@ -162,7 +162,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
                     const float y = center.y + water->GetSurfaceHeightAt(x, z, time,
                         WaterSurfaceReadView::SIMULATION) + 0.05f;
                     const math::Vector3 p = { x, y, z };
-                    renderer::DebugDraw::Arrow(ctx.renderer, p - dir * (length * 0.5f), p + dir * (length * 0.5f),
+                    renderer::DebugDraw::Arrow(ctx.commands, p - dir * (length * 0.5f), p + dir * (length * 0.5f),
                                                head, head * 0.35f, color);
                 }
             }
@@ -178,17 +178,17 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
                 continue;
             }
             const math::Vector3 c = { flow.center.x, center.y, flow.center.y };
-            DrawDebugCircle(ctx.renderer, c, math::Vector3::UP, flow.radius, WithAlpha(flowColor, 0.5f), true);
+            DrawDebugCircle(ctx.commands, c, math::Vector3::UP, flow.radius, WithAlpha(flowColor, 0.5f), true);
             // 渦の speed は回転軸 y の符号つき。SampleFlow と同じ «軸まわり右回り» で描く。
             if (flow.kind == FlowFieldType::Vortex) {
-                DrawDebugSwirl(ctx.renderer, c, math::Vector3::UP, flow.radius * 0.5f,
+                DrawDebugSwirl(ctx.commands, c, math::Vector3::UP, flow.radius * 0.5f,
                                flow.speed >= 0.0f ? 1.0f : -1.0f, flowColor);
             }
             // 形の向き。穴は下、盛り上がりは上へ矢印を出す。
             if (std::abs(flow.height) > 0.0f) {
                 const math::Vector3 tip = c + math::Vector3{ 0.0f, flow.height, 0.0f };
                 const float head = std::abs(flow.height) * 0.25f;
-                renderer::DebugDraw::Arrow(ctx.renderer, c, tip, head, head * 0.32f, flowColor);
+                renderer::DebugDraw::Arrow(ctx.commands, c, tip, head, head * 0.32f, flowColor);
             }
         }
     }
@@ -220,7 +220,7 @@ void WaterFlowDebugPass::Execute(renderer::PassResources&, RenderPassContext& ct
             exclusion->size.z * std::abs(transform.worldScale.z) * 0.5f
         };
         const float alpha = exclusion->enabled ? 1.0f : 0.35f;
-        renderer::DebugDraw::Box(ctx.renderer, transform.worldPosition, halfExtent,
+        renderer::DebugDraw::Box(ctx.commands, transform.worldPosition, halfExtent,
             transform.worldRotation, WithAlpha(kExclusionColor, alpha));
     }
     renderer::DebugDraw::Flush();

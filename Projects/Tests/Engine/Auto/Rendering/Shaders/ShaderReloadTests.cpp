@@ -2243,7 +2243,8 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         };
         if (stage.readSource) pipeline.AddRawPass("OcclusionObserver", {"UnusedSource"}, {"ObserverOutput"}, observer, false);
         else pipeline.AddRawPass("OcclusionObserver", {}, {"ObserverOutput"}, observer, false);
-        ASSERT_TRUE(pipeline.Execute(context, nullptr, &view, &resolved));
+        const r::GpuViewRecording gpuRecording{m_backend, view, resolved};
+        ASSERT_TRUE(pipeline.Execute(context, nullptr, &gpuRecording));
         EXPECT_EQ(observerRuns, 1);
         EXPECT_EQ(sourceRuns, stage.occluded ? 1 : 0);
         EXPECT_EQ(occluded, stage.occluded);

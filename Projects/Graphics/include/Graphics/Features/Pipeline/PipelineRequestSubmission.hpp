@@ -13,14 +13,14 @@
 
 namespace fbzz::renderer {
 
-class IRenderer;
+class IRenderContext;
 class ResourceManager;
 
 /// @brief 集めた要求を描画スレッドへ送り、続けて一括作成 (FlushPipelineRequests) を送る。
 /// @param[in,out] renderer 要求の送り先。
 /// @param[in] resources 要求のハンドルを解決する管理器。
 /// @param[in] sink 入口で集めた要求。空なら何も送らない。
-FBZZ_GRAPHICS_API void SubmitPipelineRequests(IRenderer& renderer, ResourceManager& resources,
+FBZZ_GRAPHICS_API void SubmitPipelineRequests(IRenderContext& renderer, ResourceManager& resources,
                                                      const PipelineRequestSink& sink);
 
 } // namespace fbzz::renderer

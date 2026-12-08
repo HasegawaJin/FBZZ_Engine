@@ -28,7 +28,7 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
     const math::Frustum& frustum, GpuGeometryDispatch& output, bool selection, ComputeCall* deferred)
 {
     if ((ctx.settings.geometryDrawMode != GeometryDrawMode::GPU_INDIRECT
-        && ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) || !ctx.renderer.SupportsIndirectDraw()
+        && ctx.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER) || !ctx.info.SupportsIndirectDraw()
         || input.patches.empty() || !ctx.resources.Get(input.gpuHeights)
         || !ctx.resources.Get(input.gpuPatches)
         || (deferred ? !HasTerrainBuffer(ctx.resources, input.gpuIndices) : !ctx.resources.Get(input.gpuIndices))) {
@@ -81,10 +81,10 @@ bool PrepareTerrainGpu(RenderPassContext& ctx, const RenderTerrainInput& input,
     }
     auto& service = TerrainGpuResources::Selection(ctx.resources);
     if (deferred) {
-        return service.PrepareDispatch(ctx.renderer, ctx.resources, view, candidates,
+        return service.PrepareDispatch(ctx.commands, ctx.info, ctx.resources, view, candidates,
             input.gpuIndexCount, input.gpuVertexCapacity, *deferred, output);
     }
-    return service.Prepare(ctx.renderer, ctx.resources, view, candidates,
+    return service.Prepare(ctx.commands, ctx.info, ctx.resources, view, candidates,
         input.gpuIndexCount, input.gpuVertexCapacity, output);
 }
 

@@ -200,18 +200,18 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     ctx.resources.Update(ctx.handles.postprocCB, &postData, sizeof(PostProcCB));
 
     // HDR の depth を専用 RT へコピーし、PS ではコピー後の SRV(t7) からワールド座標を復元する。hdrRT を RTV/DSV として加算先にしながら同じ depth を SRV で読むと DX11 の read/write 競合になる。
-    ctx.renderer.SetRenderTarget(s_causticsDepthRT, ctx.resources);
-    ctx.renderer.ClearDepth();
+    ctx.commands.SetRenderTarget(s_causticsDepthRT, ctx.resources);
+    ctx.commands.ClearDepth();
     if (depthCopyShader.IsValid()) {
         renderer::DrawCall depthDC;
         depthDC.shader = depthCopyShader;
         depthDC.pipelineState = ctx.handles.defaultPSO;
         depthDC.vertexCount = 3;
         depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-        ctx.renderer.Submit(depthDC, ctx.resources);
+        ctx.commands.Submit(depthDC, ctx.resources);
     }
 
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
 
     renderer::DrawCall dc;
     dc.shader = owned.causticsShader;
@@ -234,7 +234,7 @@ void ExecuteCausticsPass(RenderPassContext& ctx)
     dc.textures[srv::CAUSTICS] = causticsTex;
     dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(s_causticsDepthRT);
     dc.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    ctx.renderer.Submit(dc, ctx.resources);
+    ctx.commands.Submit(dc, ctx.resources);
 }
 
 

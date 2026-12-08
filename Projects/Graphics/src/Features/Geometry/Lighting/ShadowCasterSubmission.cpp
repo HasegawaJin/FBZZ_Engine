@@ -167,7 +167,7 @@ void EmitShadowCasters(RenderPassContext& ctx,
                 objectClusterView.skinDisplacement = caster.skinClusterDisplacement;
             }
             const auto meshPass = maskedSurface ? MeshletDrawPass::SHADOW_MASKED : MeshletDrawPass::SHADOW;
-            if (TryPrepareMeshletDraw(ctx.resources, ctx.renderer, viewProjection, caster.world,
+            if (TryPrepareMeshletDraw(ctx.resources, ctx.info, ctx.resourceOps, viewProjection, caster.world,
                 meshPass, *caster.item, caster.skinned, meshCall, true, false,
                 !caster.staticCache && caster.lodDither == 0.0f ? &objectClusterView : nullptr)) {
                 batcher.Flush();

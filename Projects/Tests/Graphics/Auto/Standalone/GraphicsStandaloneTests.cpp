@@ -564,7 +564,8 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             view.width = 16;
             view.height = 16;
             view.viewId = 1;
-            ASSERT_TRUE(first.Execute(context, &capture, &view, &plan));
+            const renderer::GpuViewRecording firstRecording{device, view, plan};
+            ASSERT_TRUE(first.Execute(context, &capture, &firstRecording));
             const auto firstSource = first.LastGpuProfilerView();
             if (frame == 0) firstGeneration = firstSource.planGeneration;
             if (frame == 1) EXPECT_EQ(firstSource.planGeneration, firstGeneration);
@@ -577,7 +578,8 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             for (const auto& pass : device.GpuProfGetSnapshot().passes)
                 EXPECT_LT(pass.metadata.applicationFrameSerial, resources.Lifetime().FrameStamp());
             view.viewId = 2;
-            ASSERT_TRUE(second.Execute(context, nullptr, &view, &plan));
+            const renderer::GpuViewRecording secondRecording{device, view, plan};
+            ASSERT_TRUE(second.Execute(context, nullptr, &secondRecording));
             const auto secondSource = second.LastGpuProfilerView();
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -610,7 +612,8 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
         first.AddRawPass("CycleB", {"A"}, {"B"}, [] {}, false);
         renderer::GpuProfilerViewMetadata failedView;
         failedView.width = failedView.height = 16;
-        EXPECT_FALSE(first.Execute(context, &capture, &failedView, &plan));
+        const renderer::GpuViewRecording failedRecording{device, failedView, plan};
+        EXPECT_FALSE(first.Execute(context, &capture, &failedRecording));
         EXPECT_EQ(first.LastGpuProfilerView().planGeneration, 0u);
         EXPECT_TRUE(capture.Passes().empty());
         resources.Release(output);

@@ -212,7 +212,7 @@ void RayReflectionPass::Execute(PassResources& resources, RenderPassContext& con
         || (constants.glassEnabled && !context.resources.Get(call.srvInputs[srv::GBUFFER_EMISSION]))) {
         return;
     }
-    const bool dispatched = context.renderer.TryDispatch(call, context.resources);
+    const bool dispatched = context.commands.TryDispatch(call, context.resources);
     resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) = dispatched;
     if (m_reconstruction) {
         m_reconstruction->rawSucceeded = dispatched;

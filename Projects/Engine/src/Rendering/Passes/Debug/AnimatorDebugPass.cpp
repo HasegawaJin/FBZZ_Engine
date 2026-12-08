@@ -103,7 +103,7 @@ bool AnimatorDebugPass::IsEnabled(const RenderPassContext& ctx) const
 
 void AnimatorDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 {
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, ctx.camera.GetGpuViewProjection());
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, ctx.camera.GetGpuViewProjection());
 
     // 入口は SkinnedMeshRenderer。コントローラ未割り当てのリグもセットアップ中に見たい。
     std::vector<math::Matrix4> globals;
@@ -160,7 +160,7 @@ void AnimatorDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx
             if (node.boneIndex >= 0) {
                 const float dist = (childPos - ctx.camera.m_position).Length();
                 const float r = std::clamp(dist * 0.004f, 0.005f, 0.25f);
-                renderer::DebugDraw::Box(ctx.renderer, childPos, { r, r, r }, jointColor);
+                renderer::DebugDraw::Box(ctx.commands, childPos, { r, r, r }, jointColor);
             }
 
             if (node.parentIndex < 0 ||
@@ -169,7 +169,7 @@ void AnimatorDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx
             }
             const math::Vector3 parentPos =
                 jointWorldPos(globals[static_cast<size_t>(node.parentIndex)]);
-            renderer::DebugDraw::Line(ctx.renderer, parentPos, childPos, boneColor);
+            renderer::DebugDraw::Line(ctx.commands, parentPos, childPos, boneColor);
         }
     }
     renderer::DebugDraw::Flush();

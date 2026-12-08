@@ -44,7 +44,7 @@ void ReleaseLightCookieCache()
 /// @note Inspector でのパス・回転変更だけが再焼き対象になる。
 void ExecuteLightCookiePass(RenderPassContext& ctx)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 

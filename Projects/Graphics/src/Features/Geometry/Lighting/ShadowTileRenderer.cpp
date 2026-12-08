@@ -57,7 +57,7 @@ void ShadowTileRenderer::PrepareAtlasHiZ(RenderPassContext& ctx, ResourceHandle<
         return;
     }
     FBZZ_PROFILE_SCOPE("ShadowVisibility::BuildHiZ");
-    const auto hierarchy = BuildGpuHiZ(ctx.renderer, ctx.resources, atlas, left, top, right - left, bottom - top);
+    const auto hierarchy = BuildGpuHiZ(ctx.commands, ctx.info, ctx.resources, atlas, left, top, right - left, bottom - top);
     if (!hierarchy.depths.IsValid()) {
         return;
     }
@@ -89,7 +89,7 @@ void ShadowTileRenderer::DrawCascade(const ShadowCascade& cascade, int cascadeIn
     const auto& selections = m_selections;
     // このカスケードのタイルへビューポートを絞る。SetRenderTarget はビューポートを
     // RT 全体へ戻すため、必ずその後に呼ぶ。
-    ctx.renderer.SetViewport(cascade.viewportX, cascade.viewportY,
+    ctx.commands.SetViewport(cascade.viewportX, cascade.viewportY,
                              cascade.viewportSize, cascade.viewportSize);
 
     if (usesBakedStaticDepth && phase != ShadowTilePhase::INSTANCES) {
@@ -144,7 +144,7 @@ void ShadowTileRenderer::DrawPunctualView(const PunctualShadowView& view, int vi
     RenderPassContext& ctx = m_ctx;
     const auto& casters = m_casters;
     const auto& selections = m_selections;
-    ctx.renderer.SetViewport(view.viewportX, view.viewportY,
+    ctx.commands.SetViewport(view.viewportX, view.viewportY,
                              view.viewportSize, view.viewportSize);
 
     PerFrameCB lightFrameData{};

@@ -79,9 +79,9 @@ bool InstancePassExecutor::SubmitPending()
         });
         if (hasHiZ) {
             FBZZ_PROFILE_SCOPE("InstanceVisibility::GpuTerrainHiZ");
-            gpu_cull_detail::TryDispatchSequence(m_ctx.renderer,m_ctx.resources,m_dispatches,recorded);
+            gpu_cull_detail::TryDispatchSequence(m_ctx.commands,m_ctx.resources,m_dispatches,recorded);
         } else {
-            gpu_cull_detail::TryDispatchSequence(m_ctx.renderer,m_ctx.resources,m_dispatches,recorded);
+            gpu_cull_detail::TryDispatchSequence(m_ctx.commands,m_ctx.resources,m_dispatches,recorded);
         }
     }
     for (const auto& set : m_pending) {

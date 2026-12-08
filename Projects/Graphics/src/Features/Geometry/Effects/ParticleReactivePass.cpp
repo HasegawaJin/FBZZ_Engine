@@ -26,7 +26,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
     const auto submitMask = [&](DrawCall draw, const ParticleViewDraws::Bindings& bindings) {
         draw.textures[srv::PARTICLE_MOTION] = bindings.motionVectorTexture;
         draw.textures[srv::DEPTH] = sceneDepth;
-        context.renderer.Submit(draw, context.resources);
+        context.commands.Submit(draw, context.resources);
     };
 
     // 本番描画と同じ形を加算し、重なった粒子ほどマスクを濃くする。
@@ -53,7 +53,7 @@ void ReplayParticleReactiveDraws(RenderPassContext& context,
 
 void ExecuteParticleReactivePass(RenderPassContext& ctx)
 {
-    auto& renderer = ctx.renderer;
+    auto& renderer = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     h.particleReactiveValid = false;

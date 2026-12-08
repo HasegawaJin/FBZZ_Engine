@@ -17,7 +17,7 @@ namespace fbzz::renderer {
 
 void ExecuteContactShadowsPass(RenderPassContext& ctx)
 {
-    auto& r         = ctx.renderer;
+    auto& r         = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& cs  = ctx.settings.contactShadow;

@@ -14,6 +14,7 @@
 #include "Graphics/Frame/Passes/IRenderPass.hpp"
 #include <Graphics/Features/Pipeline/View/ResolvedRenderPlan.hpp>
 #include <Graphics/RHI/Diagnostics/GpuProfiler.hpp>
+#include <Graphics/RHI/IGpuProfiler.hpp>
 #include <Graphics/Frame/RenderGraph/RenderGraph.hpp>
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
@@ -81,6 +82,14 @@ private:
     std::vector<renderer::RenderResourceAccess> m_accesses; ///< 外部から登録されたパスが読み書きする論理資源の一覧。
     PassFn                                             m_fn; ///< パス実行時に呼び出す処理本体。
     bool                                               m_allowCulling = true; ///< 出力から到達しない場合にパスを省略できるかどうか。
+};
+
+/// @brief GPU 計測の対象ビューを記録する依頼。RenderPipeline::Execute の組み立て側 (RenderSystem) だけが作る。
+/// @note パスの文脈は IGpuProfiler を持たない。ビューの計測の開始と終了 (GpuProfRecordView / GpuProfEndRecordedView) は、この依頼が運ぶ profiler だけが行う。
+struct GpuViewRecording {
+    IGpuProfiler& profiler; ///< ビューの計測区間を開始・終了するデバイスの計測窓口。呼び出し元所有で、Execute の間だけ有効。
+    const GpuProfilerViewMetadata& metadata; ///< 計測するビューの識別情報。計画の世代は Execute が上書きして記録する。
+    const ResolvedRenderPlan& plan; ///< 最終解決済みの描画計画。計測の出自として世代を数える。
 };
 
 class RenderPipeline {
@@ -228,9 +237,11 @@ public:
     /// @note 登録されたすべてのパスを RenderGraph に組み込んで実行する。
     /// @note IsEnabled が false のパスはスキップされる。
     /// @note GPU の出自は最終解決済み Plan と実際の Graph 計画世代を記録する。準備処理は計測範囲外。
+    /// @param[in,out] ctx 当該ビューのパスの文脈。
+    /// @param[in] capture パス出力の撮影先。撮影しないなら nullptr。
+    /// @param[in] gpuView GPU 計測の対象ビューの依頼。計測しないなら nullptr。計測用のデバイス機能 (IGpuProfiler) は文脈ではなくここで受け取る。
     FBZZ_GRAPHICS_API bool Execute(RenderPassContext& ctx, RenderPassCapture* capture = nullptr,
-                 const GpuProfilerViewMetadata* gpuView = nullptr,
-                 const ResolvedRenderPlan* gpuPlan = nullptr);
+                 const GpuViewRecording* gpuView = nullptr);
 
     const GpuProfilerViewMetadata& LastGpuProfilerView() const { return m_lastGpuProfilerView; }
 

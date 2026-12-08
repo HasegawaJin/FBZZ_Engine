@@ -173,7 +173,7 @@ void RayPathTracePass::Execute(PassResources& resources, RenderPassContext& cont
     context.resources.Update(m_state.constants, &constants, sizeof(constants));
     call.dispatchX = (context.width + 7) / 8;
     call.dispatchY = (context.height + 7) / 8;
-    context.renderer.Dispatch(call, context.resources);
+    context.commands.Dispatch(call, context.resources);
     if (m_state.gameProfile) {
         ++m_state.game.frameSampleIndex;
         m_state.dispatchSucceeded = true;

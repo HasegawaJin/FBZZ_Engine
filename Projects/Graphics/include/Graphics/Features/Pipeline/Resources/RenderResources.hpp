@@ -17,6 +17,7 @@
 #include <Graphics/RHI/Geometry/Mesh.hpp>
 #include <Graphics/Frame/View/Lighting/RenderLightingInput.hpp>
 #include <Graphics/Frame/Constants/AdvancedGraphicsConstantsCB.hpp>
+#include <Graphics/RHI/IRendererInfo.hpp>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -241,7 +242,7 @@ public:
         const auto found = m_views.find(key);
         return found == m_views.end() ? nullptr : &found->second;
     }
-    FBZZ_GRAPHICS_API bool PrepareView(RenderViewResources& view, IRenderer& renderer,
+    FBZZ_GRAPHICS_API bool PrepareView(RenderViewResources& view, const IRendererInfo& info,
                      ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil = false);
     /// @note ビュー所有者の破棄時に呼ぶ。共有シェーダーや他ビューの履歴は解放しない。
     FBZZ_GRAPHICS_API void ReleaseView(uint32_t key);

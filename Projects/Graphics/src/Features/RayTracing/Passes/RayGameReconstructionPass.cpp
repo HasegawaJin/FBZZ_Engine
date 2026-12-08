@@ -64,7 +64,7 @@ void RayGameReconstructionPass::Execute(PassResources& resources, RenderPassCont
     context.resources.Update(game.reconstructionConstants, &constants, sizeof(constants));
     call.dispatchX = (context.width + 7) / 8;
     call.dispatchY = (context.height + 7) / 8;
-    context.renderer.Dispatch(call, context.resources);
+    context.commands.Dispatch(call, context.resources);
     if (!m_spatial) {
         game.temporalSucceeded = true;
     }

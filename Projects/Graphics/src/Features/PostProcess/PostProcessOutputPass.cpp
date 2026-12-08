@@ -20,7 +20,7 @@ void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTarg
         return;
     }
 
-    context.renderer.SetRenderTarget(output, context.resources);
+    context.commands.SetRenderTarget(output, context.resources);
 
     // FXAA は内部解像度からサンプル間隔を求める。手前のパスが設定した定数は使い回さない。
     const auto constants = MakeScreenPostProcCB(context.width, context.height);
@@ -33,7 +33,7 @@ void DrawPostProcessOutput(RenderPassContext& context, ResourceHandle<RenderTarg
     draw.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     draw.constantBuffers[cb::POSTPROC] = handles.postprocCB;
     draw.textures[srv::POST_COLOR] = handles.fxaaInput;
-    context.renderer.Submit(draw, context.resources);
+    context.commands.Submit(draw, context.resources);
 }
 
 } // namespace

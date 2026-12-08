@@ -176,7 +176,7 @@ bool RenderPassCapture::BlitPreview(RenderPassContext& ctx, const OutputInfo& ou
     call.constantBuffers[cb::PREVIEW] = constants;
     call.textures[srv::POST_COLOR] = output.texture;
     call.vertexCount = 3;
-    return ctx.renderer.RenderDebugPreview(call, dst.Handle(), ctx.resources);
+    return ctx.commands.RenderDebugPreview(call, dst.Handle(), ctx.resources);
 }
 
 void RenderPassCapture::Capture(size_t graphIndex, RenderPassContext& ctx)

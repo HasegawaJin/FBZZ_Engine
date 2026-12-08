@@ -69,9 +69,8 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
 {
     RaySceneGpu result;
     auto& resources = context.resources;
-    auto& renderer = context.renderer;
     if (!context.experimentalFeaturesEnabled
-        || !renderer.GetCapabilities().inlineRayQuery || !scene.sceneGeneration) {
+        || !context.info.GetCapabilities().inlineRayQuery || !scene.sceneGeneration) {
         return result;
     }
     const auto frameStamp = context.frameStamp;
@@ -172,7 +171,7 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
             m_preparation.AddRawPass("Build" + bottomName, std::move(accesses),
                 [&, bottomName](PassResources& inputs) {
                     if (buildSucceeded) {
-                        buildSucceeded = renderer.BuildAccelerationStructure(inputs.AccelerationStructure(bottomName), resources);
+                        buildSucceeded = context.rayTracing.BuildAccelerationStructure(inputs.AccelerationStructure(bottomName), resources);
                     }
                 });
             ++result.builtBottomLevels;
@@ -292,15 +291,13 @@ RaySceneGpu RayGeometryCache::Prepare(const RayScene& scene, RenderPassContext& 
         }
         m_preparation.AddRawPass("BuildRayTLAS", std::move(topAccesses), [&](PassResources& inputs) {
             if (buildSucceeded) {
-                buildSucceeded = renderer.BuildAccelerationStructure(inputs.AccelerationStructure(resname::RAY_TLAS), resources);
+                buildSucceeded = context.rayTracing.BuildAccelerationStructure(inputs.AccelerationStructure(resname::RAY_TLAS), resources);
             }
         });
         // ビュー graph の import は準備 graph の生存判定に伝わらないため出力を明示する。
         m_preparation.SetOutputs({resname::RAY_TLAS});
         if (use == RaySceneUse::PROJECT) {
-            m_preparation.SetGpuProfilerHooks(
-                [&renderer](std::string_view name) { renderer.GpuProfBeginPass(name.data()); },
-                [&renderer](std::string_view name) { renderer.GpuProfEndPass(name.data()); });
+            m_preparation.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
         }
         auto savedRegistry = std::move(context.resourceRegistry);
         const bool executed = m_preparation.Execute(context);

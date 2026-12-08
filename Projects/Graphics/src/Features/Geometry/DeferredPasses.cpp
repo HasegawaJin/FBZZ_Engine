@@ -119,8 +119,8 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
         ? ctx.Res().Blackboard(bbkey::OCCLUSION_MESH_ARGUMENTS) : noArguments;
     const auto& occluderItems = ctx.gpuOcclusionEnabled ? ctx.Res().Blackboard(bbkey::OCCLUDER_ITEMS) : noItems;
     const bool occluderDepthReady = ctx.gpuOcclusionEnabled && ctx.Res().Blackboard(bbkey::OCCLUDER_DEPTH_READY);
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
-    ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::GBUFFER), resources);
+    ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     MeshletClusterView clusterView{};
     GpuHiZ clusterHierarchy;
@@ -166,7 +166,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
             const bool gpuFrustum = !arguments.IsValid() && !skinned && object.boundsRadius > 0 && object.lodDither == 0
                 && (ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INDIRECT
                     || ctx.settings.geometryDrawMode == GeometryDrawMode::GPU_INSTANCE_INDIRECT) && ctx.settings.gpuInstancing
-                && ctx.renderer.SupportsIndirectDraw() && resources.Get(h.gbufferInstancedShader);
+                && ctx.info.SupportsIndirectDraw() && resources.Get(h.gbufferInstancedShader);
             if (!IsRenderObjectVisible(ctx, object, gpuFrustum)) {
                 continue;
             }
@@ -264,7 +264,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
                 if (skinned) {
                     objectClusterView.skinDisplacement = entry.object->skinClusterDisplacement;
                 }
-                if (TryPrepareMeshletDraw(resources, ctx.renderer, frame.viewProjection,
+                if (TryPrepareMeshletDraw(resources, ctx.info, ctx.resourceOps, frame.viewProjection,
                     entry.object->world, MeshletDrawPass::GBUFFER, item, skinned, meshCall,
                     ctx.frustumCullingEnabled, false, clusterEligible ? &objectClusterView : nullptr, &clusterHierarchy)) {
                     batcher.Flush();
@@ -293,7 +293,7 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
 
 void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
 
@@ -317,7 +317,7 @@ void ExecuteDeferredDepthCopyPass(RenderPassContext& ctx)
 /// @name Deferred ライティング (フルスクリーン PBR)
 void ExecuteDeferredLightingPass(RenderPassContext& ctx, bool reflectionSource)
 {
-    auto& renderer  = ctx.renderer;
+    auto& renderer  = ctx.commands;
     auto& resources = ctx.resources;
     auto& h         = ctx.handles;
     const auto& rs  = ctx.settings;
@@ -471,9 +471,9 @@ ResourceHandle<TextureTag> CaptureForwardRefractionSource(RenderPassContext& ctx
     constexpr uint32_t FULLSCREEN_TRIANGLE_VERTICES = 3u;
     copy.vertexCount = FULLSCREEN_TRIANGLE_VERTICES;
     copy.textures[srv::POST_COLOR] = source;
-    ctx.renderer.SetRenderTarget(target, ctx.resources);
-    ctx.renderer.Submit(copy, ctx.resources);
-    ctx.renderer.SetRenderTarget(hdrTarget, ctx.resources);
+    ctx.commands.SetRenderTarget(target, ctx.resources);
+    ctx.commands.Submit(copy, ctx.resources);
+    ctx.commands.SetRenderTarget(hdrTarget, ctx.resources);
     return ctx.resources.RenderTargets().GetColorTexture(target, 0);
 }
 
@@ -614,7 +614,7 @@ void SubmitForwardRoute(RenderPassContext& ctx, renderer::GeometryRoute route, b
 
 void ExecuteDeferredForwardOpaquePass(RenderPassContext& ctx)
 {
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
     SubmitForwardRoute(ctx, renderer::GeometryRoute::ForwardOpaque);
     ExecuteInstanceForward(ctx);
 }
@@ -625,7 +625,7 @@ void ExecuteForwardTransparency(RenderPassContext& ctx, bool waterfalls)
     if (waterfalls && SceneInput(ctx).View().waterfallObjects.empty()) {
         return;
     }
-    ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
     const auto frame = MakeCameraFrameCB(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
     ctx.resources.Update(ctx.handles.frameCB, &frame, sizeof(frame));
     ctx.resources.Update(ctx.handles.lightCB, &ctx.Lighting().lightData, sizeof(renderer::LightConstantsCB));

@@ -200,10 +200,10 @@ void ExecuteSkinningComputePass(RenderPassContext& ctx)
         trace->signatureClockProbeNs=skinCpu.Elapsed(probe);
     }
     if (AnimationGpuTraceRequested()) {
-        CaptureAnimationGpuWork(ctx.renderer.GpuProfGetSnapshot());
+        CaptureAnimationGpuWork(ctx.device.GpuProfGetSnapshot());
     }
     // 準備が読み書きする参照を、文脈から切り出して束ねる。以降の準備はこの束を受け取る。
-    skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, ctx.renderer, ctx.resources, ctx.handles,
+    skinning_preparation_detail::SkinningPreparationInputs inputs{ctx.scene, ctx.device, ctx.resources, ctx.handles,
         ctx.skinningRequests, ctx.skinningMatrices, ctx.skinningExecuted, ctx.skinningBatchReceipt,
         ctx.statsSkinningDemandMode, ctx.statsSkinningDemandRequired, ctx.statsSkinningDemandCandidates,
         ctx.statsSkinningDemandPrepared, ctx.statsSkinningDemandSkipped, ctx.statsSkinningPaletteUploads,

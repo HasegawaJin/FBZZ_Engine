@@ -22,10 +22,10 @@ bool PrepareParticleSelfShadowTarget(RenderPassContext& ctx, bool& inoutClearedT
     }
 
     if (!inoutClearedThisPass) {
-        ctx.renderer.SetRenderTarget(h.particleSelfShadowRT, resources);
+        ctx.commands.SetRenderTarget(h.particleSelfShadowRT, resources);
         // 密度 0 でクリア。alpha=1 は積算へ影響しないが、他所で読み違えないよう明示する。
-        ctx.renderer.Clear({ 0.0f, 0.0f, 0.0f, 1.0f });
-        ctx.renderer.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+        ctx.commands.Clear({ 0.0f, 0.0f, 0.0f, 1.0f });
+        ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
 
         // b0 を光源視点へ差し替える CB。VS が view の列 0/1 から右/上を取るので、
         // これだけでビルボードが光源へ正対する (シャドウマップと同じ扱いになる)。
@@ -53,7 +53,7 @@ void AccumulateParticleSelfShadowDensity(const RenderParticleInput& emitter, int
                                          RenderPassContext& ctx)
 {
     auto& resources = ctx.resources;
-    auto& renderer = ctx.renderer;
+    auto& renderer = ctx.commands;
     auto& h = ctx.handles;
     if (quadCount <= 0 || !emitter.runtime.texture.IsValid()
         || !vertexBuffer.IsValid() || !h.particleIB.IsValid() || !h.particlePSO.IsValid()) {

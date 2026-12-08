@@ -38,7 +38,7 @@ void BuildOrthoBasis(const math::Vector3& dir,
 
 /// @note 汎用
 
-void Gizmo::TransformAxes(IRenderer& r,
+void Gizmo::TransformAxes(IRenderContext& r,
                             const math::Vector3& position,
                             const math::Quaternion& rotation,
                             float size)
@@ -57,7 +57,7 @@ void Gizmo::TransformAxes(IRenderer& r,
 
 /// @note AI デバッグ
 
-void Gizmo::SightCone(IRenderer& r,
+void Gizmo::SightCone(IRenderContext& r,
                        const math::Vector3& position,
                        const math::Vector3& forward,
                        float fovDegrees,
@@ -103,7 +103,7 @@ void Gizmo::SightCone(IRenderer& r,
     DebugDraw::Line(r, position, position + forward * range, color);
 }
 
-void Gizmo::WaypointPath(IRenderer& r,
+void Gizmo::WaypointPath(IRenderContext& r,
                            std::span<const math::Vector3> waypoints,
                            bool loop,
                            const math::Vector4& color)
@@ -148,7 +148,7 @@ void Gizmo::WaypointPath(IRenderer& r,
     }
 }
 
-void Gizmo::DetectionRange(IRenderer& r,
+void Gizmo::DetectionRange(IRenderContext& r,
                              const math::Vector3& center,
                              float innerRadius,
                              float outerRadius,
@@ -164,7 +164,7 @@ void Gizmo::DetectionRange(IRenderer& r,
     }
 }
 
-void Gizmo::TargetLine(IRenderer& r,
+void Gizmo::TargetLine(IRenderContext& r,
                         const math::Vector3& from,
                         const math::Vector3& to,
                         const math::Vector4& color)

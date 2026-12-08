@@ -68,7 +68,7 @@ math::Vector3 DebugPerpendicular(const math::Vector3& axis)
     return math::Vector3::Cross(reference, axis).NormalizedOr(math::Vector3::RIGHT);
 }
 
-void DrawDebugCircle(renderer::IRenderer& r, const math::Vector3& center, const math::Vector3& axis,
+void DrawDebugCircle(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& axis,
                      float radius, const math::Vector4& color, bool dashed)
 {
     if (radius <= 0.0f) {
@@ -91,7 +91,7 @@ void DrawDebugCircle(renderer::IRenderer& r, const math::Vector3& center, const 
     }
 }
 
-void DrawDebugSphere(renderer::IRenderer& r, const math::Vector3& center, float radius,
+void DrawDebugSphere(renderer::IRenderContext& r, const math::Vector3& center, float radius,
                      const math::Vector4& color, bool dashed)
 {
     DrawDebugCircle(r, center, math::Vector3::UP, radius, color, dashed);
@@ -99,7 +99,7 @@ void DrawDebugSphere(renderer::IRenderer& r, const math::Vector3& center, float 
     DrawDebugCircle(r, center, math::Vector3::FORWARD, radius, color, dashed);
 }
 
-void DrawDebugSwirl(renderer::IRenderer& r, const math::Vector3& center, const math::Vector3& axis,
+void DrawDebugSwirl(renderer::IRenderContext& r, const math::Vector3& center, const math::Vector3& axis,
                     float radius, float sign, const math::Vector4& color)
 {
     if (radius <= 0.0f || sign == 0.0f) {

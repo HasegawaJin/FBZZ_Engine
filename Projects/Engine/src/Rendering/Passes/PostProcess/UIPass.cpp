@@ -20,13 +20,13 @@ void UIPass::Execute(renderer::PassResources&, RenderPassContext& context)
         return;
     }
 
-    context.renderer.SetRenderTarget(context.outputRT, context.resources);
+    context.commands.SetRenderTarget(context.outputRT, context.resources);
     // ポストプロセスの最終 RT はシーン深度を持たない。実寸へ転写してから UI をテストする。
     // Output と HDR の解像度は renderScale によって異なるため、画素番号ではなく UV で写す。
     auto* output = context.resources.Get(context.outputRT);
     ui->context->reversedDepth = output && output->IsReversedZ();
     const bool outputHasDepth = !context.outputRT.IsValid() || context.resources.RenderTargets().GetDepthTexture(context.outputRT).IsValid();
-    ui->context->sceneDepthAvailable = outputHasDepth && UICopySceneDepth(context.renderer, context.resources, *ui->context,
+    ui->context->sceneDepthAvailable = outputHasDepth && UICopySceneDepth(context.commands, context.resources, *ui->context,
         context.resources.RenderTargets().GetDepthTexture(context.Res().Target(renderer::resname::HDR)), ui->context->reversedDepth);
 
     // UI はポストプロセス後に outputRT へ直接描くので描画スケールの影響を受けない。
@@ -44,7 +44,7 @@ void UIPass::Execute(renderer::PassResources&, RenderPassContext& context)
     ui->context->gameplayInput = ui->gameplayInput;
 
     UISystem(context.scene,
-             context.renderer,
+             context.commands,
              context.resources,
              *ui->context,
              uiWidth,

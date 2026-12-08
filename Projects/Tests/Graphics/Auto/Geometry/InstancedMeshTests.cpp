@@ -807,7 +807,7 @@ TEST_F(InstancedMeshTest, CurrentGpuDepthHiZRejectsCoveredInstancesAndKeepsHoles
 
         Begin();
         Draw(occluder,0);
-        const auto hierarchy=r::BuildGpuHiZ(*m_bundle.renderer,*m_resources,m_target);
+        const auto hierarchy=r::BuildGpuHiZ(*m_bundle.renderer,*m_bundle.renderer,*m_resources,m_target);
         ASSERT_TRUE(hierarchy.depths.IsValid());
         // The fixture reads receiver color alone so a missing GPU rejection changes the image.
         Draw(scene,2,false,false,&hierarchy);
@@ -819,7 +819,7 @@ TEST_F(InstancedMeshTest, CurrentGpuDepthHiZRejectsCoveredInstancesAndKeepsHoles
         auto& renderer=*m_bundle.renderer;
         renderer.SetRenderTarget(m_target,*m_resources);
         renderer.Clear({0,0,0,0});
-        const auto clearHierarchy=r::BuildGpuHiZ(renderer,*m_resources,m_target);
+        const auto clearHierarchy=r::BuildGpuHiZ(renderer,renderer,*m_resources,m_target);
         ASSERT_TRUE(clearHierarchy.depths.IsValid());
         Draw(scene,2,false,false,&clearHierarchy);
         End();

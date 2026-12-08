@@ -34,15 +34,15 @@ void GridDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
     // TAA 前の HDR 深度と同じ射影で比較し、モデルとの重なりを位相ごとにずらさない。
     /// @see Graphics/Frame/Constants/CameraConstantsCB.hpp の MakeJitteredViewProjection。
     const auto viewProjection = renderer::MakeJitteredViewProjection(ctx.camera, ctx.taaJitterNdcX, ctx.taaJitterNdcY);
-    renderer::DebugDraw::BeginFrame(ctx.renderer, ctx.resources, viewProjection);
+    renderer::DebugDraw::BeginFrame(ctx.commands, ctx.resources, viewProjection);
     const float extent = static_cast<float>(kHalfCount) * kCellSize;
     for (int i = -kHalfCount; i <= kHalfCount; ++i) {
         const float offset = static_cast<float>(i) * kCellSize;
         // グリッドは世界の床に置かれた線のため、深度テストなしで描くとメッシュの手前へ浮いて見え前後関係が壊れる。LineDepthTested でシーンジオメトリに遮蔽させる (ギズモ類は深度なしの Line のまま)。
-        renderer::DebugDraw::LineDepthTested(ctx.renderer,
+        renderer::DebugDraw::LineDepthTested(ctx.commands,
             { offset, 0.0f, -extent }, { offset, 0.0f, extent },
             (i == 0) ? kAxisColorX : kGridColor);
-        renderer::DebugDraw::LineDepthTested(ctx.renderer,
+        renderer::DebugDraw::LineDepthTested(ctx.commands,
             { -extent, 0.0f, offset }, { extent, 0.0f, offset },
             (i == 0) ? kAxisColorZ : kGridColor);
     }

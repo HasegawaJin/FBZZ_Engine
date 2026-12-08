@@ -76,7 +76,7 @@ bool DrawCaster(RenderPassContext& context, const RenderObject& object, const Re
     draw.constantBuffers[cb::OBJECT] = context.handles.objectCB;
     draw.vsRawBuffers = {item.Geometry().vertexBuffer, item.Geometry().indexBuffer};
     draw.vertexCount = triangles * PRISM_VERTICES;
-    context.renderer.Submit(draw, context.resources);
+    context.commands.Submit(draw, context.resources);
     return true;
 }
 }

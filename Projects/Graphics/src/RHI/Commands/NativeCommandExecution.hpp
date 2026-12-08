@@ -1,5 +1,5 @@
 /// @file    NativeCommandExecution.hpp
-/// @brief   実デバイス (IRenderer) に対して、ThreadedRenderer を介さず CullDraw と連続ディスパッチを実行する。
+/// @brief   実デバイス (IRenderContext) に対して、ThreadedRenderer を介さず CullDraw と連続ディスパッチを実行する。
 /// @author  Hasegawa Jin
 /// @date    2026-12-07
 #pragma once
@@ -9,7 +9,7 @@
 #include <span>
 
 namespace fbzz::renderer {
-class IRenderer;
+class IRenderContext;
 class ResourceManager;
 
 /// @brief 描画スレッド上、または描画スレッドを使わない構成で、実デバイスへ直接命令を出す関数。
@@ -23,7 +23,7 @@ namespace native_command_execution {
 /// @param[in] calls 順に実行するディスパッチ。
 /// @param[out] receipts calls と同じ長さ。記録できたら 1、できなければ 0。
 /// @param[in] stopOnFailure true なら最初の失敗の後ろを 0 にして打ち切る。
-void DispatchSequence(IRenderer& renderer, ResourceManager& resources,
+void DispatchSequence(IRenderContext& renderer, ResourceManager& resources,
     std::span<const ComputeCall> calls, std::span<uint8_t> receipts, bool stopOnFailure);
 
 /// @brief 描画を実行する時点のリソースでカリングを試み、成功なら間接描画、失敗なら代替描画を送信する。
@@ -33,7 +33,7 @@ void DispatchSequence(IRenderer& renderer, ResourceManager& resources,
 /// @param[in] indirect カリング結果を使う間接描画。
 /// @param[in] fallback 代替描画。
 /// @param[in] setup カリングの前に実行する初期化。nullptr なら無し。
-void CullDraw(IRenderer& renderer, ResourceManager& resources, const ComputeCall& compute,
+void CullDraw(IRenderContext& renderer, ResourceManager& resources, const ComputeCall& compute,
     const DrawCall& indirect, const DrawCall& fallback, const ComputeCall* setup);
 
 } // namespace native_command_execution

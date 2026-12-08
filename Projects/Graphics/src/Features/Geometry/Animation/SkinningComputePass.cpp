@@ -126,7 +126,7 @@ void DispatchOne(const RenderSkinningInput& input, RenderPassContext& ctx)
     call.uavVertexBuffer = input.outputVertices;
     call.dispatchX = (input.vertexCount - 1u) / 64u + 1u;
     if(trace)++trace->backendDispatchAttempts;
-    if (ctx.renderer.TryDispatch(call, ctx.resources)) {
+    if (ctx.commands.TryDispatch(call, ctx.resources)) {
         if(trace){++trace->backendDispatchSuccesses;trace->backendDispatchedVertexCount+=input.vertexCount;}
         ++ctx.statsSkinningDispatchCount;
         ctx.statsSkinningVertexCount += input.vertexCount;
@@ -162,7 +162,7 @@ struct SkinningBatchShaderOwner final : IGpuResourceOwner {
 
 ResourceHandle<ShaderTag> ResolveSkinningBatchShader(RenderPassContext& ctx)
 {
-    if (!ctx.renderer.GetCapabilities().bindless) {
+    if (!ctx.info.GetCapabilities().bindless) {
         return {};
     }
     const auto shader = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningBatchShaderOwner>().shader;
@@ -192,7 +192,7 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
         }
     }
     std::map<std::tuple<uint32_t,uint32_t,uint32_t,uint32_t,uint32_t>,std::vector<const RenderSkinningInput*>> groups;
-    ctx.renderer.BeginComputeBatch();
+    ctx.commands.BeginComputeBatch();
     for (const auto& input : ctx.skinningRequests) {
         if (!ValidRequest(input, ctx.resources, ctx.skinningMatrices)) {
             continue;
@@ -234,7 +234,7 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
                 call.dispatchY = static_cast<uint32_t>(count);
                 // One synchronization per mesh group confirms PSO/descriptor allocation before selecting the fallback.
                 if(trace)++trace->backendDispatchAttempts;
-                dispatched = ctx.renderer.TryDispatch(call, ctx.resources);
+                dispatched = ctx.commands.TryDispatch(call, ctx.resources);
             }
             if (dispatched) {
                 if(trace){++trace->backendDispatchSuccesses;trace->backendDispatchedVertexCount+=static_cast<uint64_t>(count)*group[start]->vertexCount;}
@@ -250,13 +250,14 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
             }
         }
     }
-    ctx.renderer.EndComputeBatch();
+    ctx.commands.EndComputeBatch();
 }
 namespace {
 /// @note CPU cache state is shared by the registry, a bounded worker task, and its serial release; GPU ownership stays in ResourceManager.
 struct OwnedSkinningCache {
     /// @note The caller keeps this facade alive until ReleaseSkinningRequestCaches returns, including its serial worker release operation.
-    IRenderer* facade = nullptr;
+    const IRenderContext* facade = nullptr; ///< 同じキャッシュを使ってよい呼び出し元かを番地で照合するための、記録の窓口。
+    IRenderResourceFactory* operations = nullptr; ///< 解放を同じ直列の列へ載せるための、同じデバイスの資源操作の窓口。
     uint64_t owner = 0;
     ResourceEpoch epoch; ///< キャッシュを作った時点の ResourceManager の世代。
     bool transient = false;
@@ -266,7 +267,7 @@ struct OwnedSkinningCache {
 std::mutex s_ownedCacheRegistryMutex;
 std::array<std::shared_ptr<OwnedSkinningCache>, 16> s_ownedCacheRegistry;
 
-std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderer& facade, ResourceManager& resources)
+std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderContext& facade, IRenderResourceFactory& operations, ResourceManager& resources)
 {
     std::lock_guard lock(s_ownedCacheRegistryMutex);
     std::shared_ptr<OwnedSkinningCache>* empty = nullptr;
@@ -289,6 +290,7 @@ std::shared_ptr<OwnedSkinningCache> AcquireOwnedSkinningCache(IRenderer& facade,
     }
     auto cache = std::make_shared<OwnedSkinningCache>();
     cache->facade = &facade;
+    cache->operations = &operations;
     cache->owner = resources.GetInstanceId();
     cache->epoch = resources.Lifetime().CurrentEpoch();
     cache->transient = differentFacade || empty == nullptr;
@@ -314,7 +316,7 @@ void ReleaseOwnedSkinningCache(ResourceManager& resources)
         return;
     }
     // Never hold the registry mutex across a pump; release executes after every preceding owned task on the same facade.
-    cache->facade->ExecuteResourceOperation([cache, &resources] {
+    cache->operations->ExecuteResourceOperation([cache, &resources] {
         if (cache->owner != resources.GetInstanceId() || !cache->epoch.IsCurrent(resources)) {
             return;
         }
@@ -354,7 +356,7 @@ void LogOwnedSkinningSuccess(const OwnedSkinningWork& work)
     }
 }
 
-void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderer& facade, ResourceManager& resources)
+void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources)
 {
     const auto& input = work.requests[index];
     auto palette = input.bonePalette;
@@ -388,7 +390,7 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderer& 
     if (work.traceEnabled) { ++work.trace.backendDispatchSuccesses; work.trace.backendDispatchedVertexCount += input.vertexCount; }
 }
 
-void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderer& facade, ResourceManager& resources)
+void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources)
 {
     if (work.receipt.resourceInstance != resources.GetInstanceId() || !work.receipt.resourceEpoch.IsCurrent(resources)
         || work.receipt.resourceFrame != resources.Lifetime().FrameStamp() || !resources.Get(work.computeShader) || !resources.Get(work.constants)) {
@@ -425,7 +427,7 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderer& facade, ResourceMa
     std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>, std::vector<size_t>> groups;
     facade.BeginComputeBatch();
     // Close native UAV barriers even when validation/allocation/dispatch rejects every row.
-    struct EndBatchScope { IRenderer& facade; ~EndBatchScope() { facade.EndComputeBatch(); } } endBatch{facade};
+    struct EndBatchScope { IRenderContext& facade; ~EndBatchScope() { facade.EndComputeBatch(); } } endBatch{facade};
     for (size_t index = 0; index < work.requests.size(); ++index) {
         const auto& input = work.requests[index];
         if (!ValidRequest(input, resources, work.matrices)) {
@@ -549,11 +551,11 @@ void ExecuteSkinningRequests(RenderPassContext& ctx)
     if (work->receipt.resourceInstance != ctx.resources.GetInstanceId() || !work->receipt.resourceEpoch.IsCurrent(ctx.resources)) {
         return;
     }
-    work->cache = AcquireOwnedSkinningCache(ctx.renderer, ctx.resources);
-    auto& facade = ctx.renderer;
+    work->cache = AcquireOwnedSkinningCache(ctx.commands, ctx.resourceOps, ctx.resources);
+    auto& facade = ctx.commands;
     auto& resources = ctx.resources;
     // Host/facade lifetime is borrowed only for this bounded synchronous operation; no ctx, element, matrix span or producer trace pointer is captured.
-    facade.ExecuteResourceOperation([work, &facade, &resources] { RunOwnedSkinningWork(*work, facade, resources); });
+    ctx.resourceOps.ExecuteResourceOperation([work, &facade, &resources] { RunOwnedSkinningWork(*work, facade, resources); });
     ctx.skinningBatchReceipt = std::move(work->receipt);
     ctx.statsSkinningDispatchCount += work->dispatches;
     ctx.statsSkinningVertexCount += work->vertices;

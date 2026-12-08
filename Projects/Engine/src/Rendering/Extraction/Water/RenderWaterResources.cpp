@@ -214,7 +214,7 @@ void WaterRenderCache::PrepareMesh(const WaterCacheKey& key, WaterComponent& wat
 
 void WaterRenderCache::PrepareTerrainTextures(const WaterCacheKey& key, WaterComponent& water,
     const Transform& transform, const WaterTerrainInfoInputs& terrainInputs, const WaterTextureRequest& request,
-    renderer::IRenderer& renderer, renderer::ResourceManager& resources)
+    renderer::IRenderResourceFactory& renderer, renderer::ResourceManager& resources)
 {
     if (m_dirtyTextures.contains(key) || !m_textures.contains(key)
         || m_textures.at(key).signature != request.signature) {

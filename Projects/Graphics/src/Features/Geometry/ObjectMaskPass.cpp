@@ -73,7 +73,7 @@ void DrawObjectMask(const renderer::RenderObject& object, RenderPassContext& ctx
             dc.constantBuffers[cb::OBJECT] = h.objectCB;
             dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
             BindGpuBonePalette(dc, object);
-            ctx.renderer.Submit(dc, ctx.resources);
+            ctx.commands.Submit(dc, ctx.resources);
         } else {
             batcher.Add(dc, constants);
         }
@@ -89,7 +89,7 @@ void ExecuteObjectMaskPass(RenderPassContext& ctx)
         return;
     }
 
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
 

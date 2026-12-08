@@ -18,7 +18,7 @@ void ExecuteSelectionOutlinePass(renderer::PassResources& res, RenderPassContext
         return;
     }
 
-    auto& r = ctx.renderer;
+    auto& r = ctx.commands;
     auto& resources = ctx.resources;
     auto& h = ctx.handles;
     const auto& rs = ctx.settings;

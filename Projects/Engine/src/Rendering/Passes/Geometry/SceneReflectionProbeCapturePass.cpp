@@ -437,14 +437,12 @@ void ExecuteSurfaceCapturePass(RenderPassContext& context, const renderer::Advan
         return;
     }
     renderer::RenderPassContext captureContext{{context.lighting},
-        {context.renderer, context.resources, context.camera, context.settings, {}, context.cullingMask, context.handles}};
+        {context, context.camera, context.settings, {}, context.cullingMask, context.handles}};
     captureContext.renderInputs = context.renderInputs;
     captureContext.frameStamp = context.frameStamp;
     captureContext.time = context.time;
     captureContext.surfaceCaptureAdvancedCB = context.surfaceCaptureAdvancedCB;
-    capture.SetGpuProfilerHooks(
-        [&context](std::string_view name) { context.renderer.GpuProfBeginPass(name.data()); },
-        [&context](std::string_view name) { context.renderer.GpuProfEndPass(name.data()); });
+    capture.SetGpuProfilerHooks(context.gpuScopes.begin, context.gpuScopes.end);
     const bool captured = capture.Execute(captureContext);
     if (!captured) {
         return;

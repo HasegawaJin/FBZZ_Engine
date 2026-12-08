@@ -22,9 +22,11 @@ namespace fbzz::renderer {
 
 /// @brief RenderGraph 注入パスと各描画パスが共有する実行コンテキスト。
 /// @note 機能別の基底型を 1 ビュー分に束ねる。基底型は集成体の初期化順どおりに並ぶ。
-/// @note 作り方: RenderPassContext{ {}, { renderer, resources, camera, settings, outputRT, cullingMask, handles } }。
+/// @note 作り方: RenderPassContext{ {}, { device, resources, camera, settings, outputRT, cullingMask, handles } }。
 /// @note 先頭の {} は RenderPassInputs、2 つ目が RenderPassBinding で、残りは既定値で始まる。
-/// @note メンバー名と型は分割前と同じなので、ctx.xxx の参照は変わらない。パスや補助関数が一部だけを
+/// @note デバイスは IRenderer 全体ではなく、commands (記録)・info (問い合わせ)・resourceOps (資源操作) の 3 つの窓口として持つ。
+/// @note IRenderer 全体 (フレーム制御・GPU 計測) が要る組み立て側は、文脈とは別に IRenderer を受け取る。
+/// @note パスや補助関数が一部だけを
 /// @note 必要とするときは、対応する基底型 (例: const RenderCullingState&) で受けられる。
 /// @note Scene / physics::World / Component / Asset Model は含めない。Engine 側は派生型で持つ。
 /// @see Docs/design/graphics-library.md
@@ -107,7 +109,7 @@ struct RenderPassContext :
 /// @note このヘルパーを使うことで、パスを増やしても統計が自動的に追従する。
 inline void SubmitCounted(RenderPassContext& ctx, const renderer::DrawCall& call)
 {
-    ctx.renderer.Submit(call, ctx.resources);
+    ctx.commands.Submit(call, ctx.resources);
     ++ctx.statsDrawCalls;
     ctx.statsVertexCount   += DrawCallVertexCount(call);
     ctx.statsTriangleCount += DrawCallTriangleCount(call);
@@ -116,7 +118,7 @@ inline void SubmitCounted(RenderPassContext& ctx, const renderer::DrawCall& call
 /// @note シャドウマップ用 Submit ラッパー。光源視点の描画をカメラ統計と分けて集計する。
 inline void SubmitCountedShadow(RenderPassContext& ctx, const renderer::DrawCall& call)
 {
-    ctx.renderer.Submit(call, ctx.resources);
+    ctx.commands.Submit(call, ctx.resources);
     ++ctx.statsShadowDrawCalls;
     ctx.statsShadowTriangleCount += DrawCallTriangleCount(call);
 }

@@ -11,7 +11,7 @@
 #include <Engine/Asset/Streaming/StreamedTextureResolver.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
 #include <Graphics/RHI/Commands/DrawCall.hpp>
-#include <Graphics/RHI/IRenderer.hpp>
+#include <Graphics/RHI/IRenderContext.hpp>
 #include <Graphics/RHI/Resources/ResourceManager.hpp>
 #include <algorithm>
 #include <cmath>

@@ -101,7 +101,7 @@ void RayDebugPass::Execute(PassResources& resources, RenderPassContext& context)
             call.indirectReadBuffers.push_back(resources.Buffer(IndexedResourceName(resname::RAY_READ_BUFFER_PREFIX, i)));
         }
     }
-    context.renderer.Dispatch(call, context.resources);
+    context.commands.Dispatch(call, context.resources);
 }
 
 void RayDebugCopyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
@@ -111,13 +111,13 @@ void RayDebugCopyPass::Setup(PassBuilder& builder, const RenderPassContext&) con
 }
 void RayDebugCopyPass::Execute(PassResources& resources, RenderPassContext& context)
 {
-    context.renderer.SetRenderTarget(resources.Target(m_outputName), context.resources);
-    context.renderer.SetViewport(0, 0, static_cast<float>(context.width), static_cast<float>(context.height));
+    context.commands.SetRenderTarget(resources.Target(m_outputName), context.resources);
+    context.commands.SetViewport(0, 0, static_cast<float>(context.width), static_cast<float>(context.height));
     DrawCall draw;
     draw.shader = m_shader;
     draw.pipelineState = m_state;
     draw.textures[srv::POST_COLOR] = resources.Texture(resname::RAY_DEBUG_RESULT);
     draw.vertexCount = 3;
-    context.renderer.Submit(draw, context.resources);
+    context.commands.Submit(draw, context.resources);
 }
 } // namespace fbzz::renderer

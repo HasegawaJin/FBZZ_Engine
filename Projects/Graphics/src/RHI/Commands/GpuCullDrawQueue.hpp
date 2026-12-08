@@ -9,7 +9,7 @@
 #include <span>
 
 namespace fbzz::renderer {
-class IRenderer;
+class IRenderContext;
 class ResourceManager;
 namespace gpu_cull_detail {
 /// @brief 初期化とカリングを順に試み、成功時は間接描画を送信する。
@@ -19,7 +19,7 @@ namespace gpu_cull_detail {
 /// @param[in] indirect カリング結果を使う間接描画。
 /// @param[in] fallback カリングを記録できなかった場合に使う描画。通常のインデックス範囲が失効していれば送信を省く。
 /// @param[in] setup カリングより先に実行する初期化命令。不要なら nullptr。
-FBZZ_GRAPHICS_API void SubmitCullDraw(IRenderer& renderer, ResourceManager& resources,
+FBZZ_GRAPHICS_API void SubmitCullDraw(IRenderContext& renderer, ResourceManager& resources,
     const ComputeCall& compute, const DrawCall& indirect, const DrawCall& fallback,
     const ComputeCall* setup = nullptr);
 
@@ -29,7 +29,7 @@ FBZZ_GRAPHICS_API void SubmitCullDraw(IRenderer& renderer, ResourceManager& reso
 /// @param[in] calls 実行順に並べた命令。呼び出しが完了するまで有効であること。
 /// @param[out] receipts 各 Dispatch の記録結果 (0 または 1)。寸法不一致ではすべて 0。
 /// @param[in] stopOnFailure 依存する後続 Dispatch を失敗時に止め、未記録の結果を 0 にする。
-void TryDispatchSequence(IRenderer& renderer, ResourceManager& resources,
+void TryDispatchSequence(IRenderContext& renderer, ResourceManager& resources,
     std::span<const ComputeCall> calls, std::span<uint8_t> receipts, bool stopOnFailure = false);
 } // namespace gpu_cull_detail
 } // namespace fbzz::renderer

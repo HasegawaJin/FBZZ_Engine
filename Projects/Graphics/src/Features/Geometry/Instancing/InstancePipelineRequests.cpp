@@ -94,7 +94,7 @@ void InstancePipelineRequester::CollectPart(InstanceResources& cache, const Rend
     const bool shadowPass = pass == InstancePass::SHADOW;
     const bool capturePass = pass == InstancePass::CAPTURE;
     const bool meshlets = ctx.settings.geometryDrawMode == GeometryDrawMode::MESH_SHADER && !ctx.settings.IsWireframe()
-        && ctx.renderer.SupportsMeshShaders();
+        && ctx.info.SupportsMeshShaders();
     const auto& material = part.mesh.material;
     if ((pass == InstancePass::FORWARD || pass == InstancePass::GBUFFER)
         && material.capabilities.blend != BlendMode::OPAQUE_BLEND) {

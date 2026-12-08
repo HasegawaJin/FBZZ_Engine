@@ -6,7 +6,7 @@
 #include <Graphics/RHI/Resources/Buffers/BufferReadScope.hpp>
 namespace fbzz::renderer::buffer_state_detail {
 /// @note 未登録・実行中・入れ子の producer は再利用可能な境界を持たない。
-[[nodiscard]] FBZZ_GRAPHICS_API bool TryObserveIdleReadBoundary(IRenderer& renderer, uint64_t& submission, uint64_t& revision);
+[[nodiscard]] FBZZ_GRAPHICS_API bool TryObserveIdleReadBoundary(IRenderContext& renderer, uint64_t& submission, uint64_t& revision);
 
 /// @note ResourceManager が登録済みの定数・構造化バッファー更新だけに付ける。記録時に一度消費する。
 class BufferStatePreservingTransferScope final {
@@ -20,5 +20,5 @@ private:
 };
 
 /// @note 完了前のコマンドが頂点バッファーに触れない間だけ、実値を保護して読む。
-[[nodiscard]] bool TryWithStableBufferStates(IRenderer& renderer, void (*read)(void*), void* context);
+[[nodiscard]] bool TryWithStableBufferStates(IRenderContext& renderer, void (*read)(void*), void* context);
 } // namespace fbzz::renderer::buffer_state_detail

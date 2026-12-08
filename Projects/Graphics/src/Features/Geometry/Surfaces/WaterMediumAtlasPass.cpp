@@ -57,9 +57,9 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
         return;
     }
 
-    ctx.renderer.SetRenderTarget(*ctx.handles.waterMediumAtlasRT, ctx.resources);
-    ctx.renderer.Clear({0.0f, 0.0f, 0.0f, 0.0f});
-    ctx.renderer.ClearDepth();
+    ctx.commands.SetRenderTarget(*ctx.handles.waterMediumAtlasRT, ctx.resources);
+    ctx.commands.Clear({0.0f, 0.0f, 0.0f, 0.0f});
+    ctx.commands.ClearDepth();
     const uint32_t tileResolution = ctx.handles.waterMediumTileResolution;
     if (tileResolution == 0u) {
         WaterMediumViewState(ctx).Invalidate();
@@ -114,7 +114,7 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
         const math::Vector4 capture{static_cast<float>(bodyIndex + 1u),
             (std::max)(input.medium.depthLimit, 0.0f), 0.0f, 0.0f};
         ctx.resources.Update(handles.mediumCaptureCB, &capture, sizeof(capture));
-        ctx.renderer.SetViewport(body.tileX * tileResolution, body.tileY * tileResolution,
+        ctx.commands.SetViewport(body.tileX * tileResolution, body.tileY * tileResolution,
             tileResolution, tileResolution);
 
         const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
@@ -135,9 +135,9 @@ void WaterMediumAtlasPass::Execute(PassResources&, RenderPassContext& ctx)
                 call.textures[srv::WATER_DETAIL_NOISE] = input.detailNoise;
                 call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
                 call.textures[srv::VELOCITY_FIELD] = input.velocityField;
-                ctx.renderer.Submit(call, ctx.resources);
+                ctx.commands.Submit(call, ctx.resources);
             }, &atlasCamera, ctx.height, true, &ctx.camera);
     }
-    ctx.renderer.SetViewport(0, 0, ctx.width, ctx.height);
+    ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);
 }
 }

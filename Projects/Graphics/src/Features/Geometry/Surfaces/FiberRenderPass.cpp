@@ -214,7 +214,7 @@ void ExecuteFiberGeometry(RenderPassContext& ctx, FiberPassMode mode,
         if (!ctx.Res().Target(target).IsValid()) {
             return;
         }
-        ctx.renderer.SetRenderTarget(ctx.Res().Target(target), resources);
+        ctx.commands.SetRenderTarget(ctx.Res().Target(target), resources);
     }
     for (const auto& surface : ctx.renderInputs->View().fibers) {
         if (surface.layer >= 32 || (ctx.cullingMask & (1u << surface.layer)) == 0) {

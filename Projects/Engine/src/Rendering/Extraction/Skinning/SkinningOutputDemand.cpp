@@ -481,7 +481,7 @@ GpuOutputDemandScope::GpuOutputDemandScope(RenderPassContext& context) : m_previ
 {
     s_gpuDemandState = nullptr;
     if (!renderer::GpuSkinningDemandEnabled() || m_previous
-        || !renderer::SupportsCapturedSkinning(context.renderer, context.resources)) {
+        || !renderer::SupportsCapturedSkinning(context.device, context.resources)) {
         return;
     }
     for (EntityID id : context.scene.GetEntities<ScriptComponent>()) {

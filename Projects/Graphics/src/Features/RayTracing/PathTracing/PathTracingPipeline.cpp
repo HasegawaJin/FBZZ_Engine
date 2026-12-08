@@ -226,7 +226,7 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, C
     rayView.pathPrepared = false;
     context.rayPathPlanned = false;
     const auto& request = context.settings.modeRequest;
-    const auto capabilities = context.renderer.GetCapabilities();
+    const auto capabilities = context.info.GetCapabilities();
     if (!context.experimentalFeaturesEnabled || request.mode != RenderMode::PATH_TRACING
         || !capabilities.inlineRayQuery || !capabilities.bindless || !context.renderInputs
         || !context.width || !context.height) {
@@ -583,8 +583,8 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
     }
     // 最遠値 0 は通常の Reversed-Z 比較を通らないため、色を先に深度なしで全画素へ転写する。
     pipeline.AddRawPass(passname::RAY_PATH_COLOR, {resname::RAY_PATH_RESULT}, {resname::HDR}, [&context, &state, &shared]() {
-        context.renderer.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
-        context.renderer.Clear({0, 0, 0, 1});
+        context.commands.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
+        context.commands.Clear({0, 0, 0, 1});
         if (!state.dispatchSucceeded) {
             return;
         }
@@ -593,7 +593,7 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         draw.pipelineState = shared.postprocPSO;
         draw.vertexCount = 3;
         draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture(resname::RAY_PATH_RESULT);
-        context.renderer.Submit(draw, context.resources);
+        context.commands.Submit(draw, context.resources);
     });
     // 深度試験は一部画素だけを上書きするので、Color のクリアと背景転写を先行依存として保持する。
     pipeline.AddRawPass(passname::RAY_PATH_RESOLVE, std::vector<RenderResourceAccess>{
@@ -601,14 +601,14 @@ void BuildRayPathViewPipeline(RenderPipeline& pipeline, RenderPassContext& conte
         if (!state.dispatchSucceeded) {
             return;
         }
-        context.renderer.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
+        context.commands.SetRenderTarget(context.Res().Target(resname::HDR), context.resources);
         DrawCall draw;
         draw.shader = rayShared.pathResolveShader;
         draw.pipelineState = rayShared.pathResolvePSO;
         draw.vertexCount = 3;
         draw.textures[srv::RAY_RESOLVE_RADIANCE] = context.Res().Texture(resname::RAY_PATH_RESULT);
         draw.textures[srv::RAY_RESOLVE_SURFACE] = context.Res().Texture(resname::RAY_PATH_SURFACE);
-        context.renderer.Submit(draw, context.resources);
+        context.commands.Submit(draw, context.resources);
     });
     if (context.settings.postProcess.bloom.enabled) {
         pipeline.DeclareTexture(resname::BLOOM, view.bloomFull, image);

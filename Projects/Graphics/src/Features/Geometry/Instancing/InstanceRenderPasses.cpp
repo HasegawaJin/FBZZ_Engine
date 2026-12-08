@@ -51,7 +51,7 @@ void ExecuteInstanceVelocity(RenderPassContext& context)
 void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t resolution,uint32_t excludedIndex,
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
-    RenderPassContext capture{{ctx.lighting},{ctx.renderer,ctx.resources,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles}};
+    RenderPassContext capture{{ctx.lighting},{ctx,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles}};
     capture.renderInputs=ctx.renderInputs;capture.resourceRegistry=ctx.resourceRegistry;capture.height=resolution;
     capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
     capture.time=ctx.time;capture.frameStamp=ctx.frameStamp;

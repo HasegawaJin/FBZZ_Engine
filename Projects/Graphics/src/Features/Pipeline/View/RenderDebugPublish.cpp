@@ -15,7 +15,8 @@
 
 namespace fbzz::renderer {
 
-void PublishRenderDebugView(const RenderPassContext& context, const RenderViewResources& view, bool graphExecuted)
+void PublishRenderDebugView(const RenderPassContext& context, const IGpuProfiler& profiler,
+    const RenderViewResources& view, bool graphExecuted)
 {
     const auto& pipeline = view.pipeline;
     FBZZ_PROFILE_SCOPE("RenderSystem::DebugSnapshot");
@@ -34,7 +35,7 @@ void PublishRenderDebugView(const RenderPassContext& context, const RenderViewRe
 
     // 遅延値は出自を保持し、別ビュー・旧 Plan・再生成前の資源へ帰属させない。
     dbgSnap.gpuCurrentView = graphExecuted ? pipeline.LastGpuProfilerView() : GpuProfilerViewMetadata{};
-    dbgSnap.gpuProfiler = context.renderer.GpuProfGetSnapshot();
+    dbgSnap.gpuProfiler = profiler.GpuProfGetSnapshot();
     std::erase_if(dbgSnap.gpuProfiler.passes, [&](const auto& gp) {
         return !gp.available || !std::isfinite(gp.gpuMs) || gp.gpuMs < 0.0
             || gp.physicalFrameSerial != dbgSnap.gpuProfiler.physicalFrameSerial
