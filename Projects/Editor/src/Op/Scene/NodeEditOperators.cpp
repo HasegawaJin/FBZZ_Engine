@@ -30,9 +30,7 @@ namespace {
 
 using scene::EntityID;
 using scene::GameObject;
-using scene_edit::Deferred;
 using scene_edit::DirtyNotifier;
-using scene_edit::HistoryLabel;
 using scene_edit::NodeNotFound;
 using scene_edit::NoScene;
 using scene_edit::Param;
@@ -68,7 +66,7 @@ void RegisterNodeDelete(OperatorRegistry& registry)
         const int sibling = go->GetSiblingIndex();
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Delete Node"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Delete Node"),
             [scene, id, markDirty]() {
                 if (GameObject* g = scene->FindByGuid(id)) {
                     scene->DestroyGameObject(g->GetID());
@@ -141,7 +139,7 @@ void RegisterNodeDuplicate(OperatorRegistry& registry)
         EditorContext* context = &c.ctx;
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        OpResult result = Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Duplicate Node"),
+        OpResult result = DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Duplicate Node"),
             [context, scene, sourceId, requestedParentId, requestedName, duplicateGuid, markDirty]() {
                 GameObject* sourceObject = scene->FindByGuid(sourceId);
                 if (sourceObject == nullptr) {
@@ -217,7 +215,7 @@ void RegisterNodeReparent(OperatorRegistry& registry)
         const int oldSibling = go->GetSiblingIndex();
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Reparent Node"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Reparent Node"),
             [scene, id, parent, index, markDirty]() {
                 GameObject* g = scene->FindByGuid(id);
                 GameObject* p = scene->FindByGuid(parent);
@@ -283,7 +281,7 @@ void RegisterTransformSet(OperatorRegistry& registry)
             : oldRot;
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Transform"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Transform"),
             [scene, id, hasPos, hasRot, hasScale, pos, newRot, scl, markDirty]() {
                 GameObject* g = scene->FindByGuid(id);
                 if (!g) {

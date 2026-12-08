@@ -6,6 +6,7 @@
 /// @note fluid.asset.create_effect は .fluid の書き込みだけを Undo 履歴へ積み、焼きのジョブは積まない。
 /// @see Docs/design/editor-operator-model.md
 #include "FluidAssetSupport.hpp"
+#include "Op/OperatorSupport.hpp"
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Fluid/Bake/FluidBakeService.hpp>
@@ -24,16 +25,6 @@ namespace fbzz::editor {
 namespace {
 
 constexpr const char* JOB_POLL_TOOL = "fluid_job_status";
-
-OpParam MakeParam(const char* name, OpParamType type, const char* description)
-{
-    OpParam param;
-    param.name = name;
-    param.type = type;
-    param.desc = description;
-    param.required = false;
-    return param;
-}
 
 OpResult FluidServiceUnavailable()
 {
@@ -89,15 +80,6 @@ bool PrepareFluidJob(const OpContext& context, const OpArgs& args, std::filesyst
         return false;
     }
     return true;
-}
-
-/// @brief dryRun の応答。実行せず «何をする予定か» を返す (バスの従来の形)。
-OpResult DryRunResult(const char* busType)
-{
-    OpResult result;
-    result.data.Set("dryRun", OpData(true));
-    result.data.Set("would", OpData(busType));
-    return result;
 }
 
 OpResult AcceptedJob(std::uint32_t id, const std::string& relative)
@@ -291,7 +273,7 @@ OpResult CreateFluidEffect(OpContext& context, const OpArgs& args)
         preview.data.Set("detail", std::move(result));
         return preview;
     }
-    const std::string label = context.source == OpInvocationSource::AUTOMATION ? "AI: Create Fluid Effect" : "Create Fluid Effect";
+    const std::string label = HistoryLabel(context, "Create Fluid Effect");
     if (!context.undo.Execute(MakeFluidReplaceCommand(ctx, label, file, recipe, relative))) {
         return OpResult::Err("FLUID_WRITE_FAILED", ".fluid を書き込めません: " + relative);
     }

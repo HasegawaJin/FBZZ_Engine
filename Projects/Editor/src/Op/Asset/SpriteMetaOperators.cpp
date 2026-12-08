@@ -10,6 +10,7 @@
 #include "SpriteMetaOperatorsInternal.hpp"
 
 #include "ProjectFileResolve.hpp"
+#include "Op/OperatorSupport.hpp"
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
@@ -33,7 +34,7 @@ OpResult LoadSpriteTextureSettings(const EditorContext& ctx, const std::string& 
                                    asset::TextureImportSettings& outSettings)
 {
     std::error_code ec;
-    if (!ResolveProjectAssetFile(ctx, requestedPath, outFile, outRelative)
+    if (!ResolveProjectFile(ctx, requestedPath, outFile, outRelative)
         || !std::filesystem::is_regular_file(outFile, ec)) {
         return OpResult::Err("ASSET_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
     }
@@ -47,23 +48,22 @@ OpResult LoadSpriteTextureSettings(const EditorContext& ctx, const std::string& 
     return OpResult::Ok();
 }
 
+bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& token)
+{
+    asset::TextureImportSettings settings;
+    if (!asset::GetCachedTextureImportSettings(texturePath, settings)) {
+        return false;
+    }
+    if (settings.type != asset::TextureType::Sprite
+        || settings.spriteMode != asset::SpriteMode::Single
+        || !settings.sprites.empty()) {
+        return false;
+    }
+    return token == util::FileSystem::PathToUtf8(
+        util::FileSystem::PathFromUtf8(texturePath).stem());
+}
+
 namespace {
-
-/// @brief 履歴に出す名前。AI 経由の編集を editor.undoHistory で見分けられるよう、自動実行のときだけ接頭辞を付ける。
-std::string HistoryLabel(const OpContext& context, const char* label)
-{
-    return context.source == OpInvocationSource::AUTOMATION ? std::string("AI: ") + label : std::string(label);
-}
-
-OpParam MakeParam(const char* name, OpParamType type, const char* desc)
-{
-    OpParam param;
-    param.name     = name;
-    param.type     = type;
-    param.desc     = desc;
-    param.required = false;
-    return param;
-}
 
 /// @brief .meta を before / after へ書き換える command を作る。取り消しは書き換え前の設定へ戻す。
 std::unique_ptr<ICommand> MakeSpriteMetaCommand(EditorContext& ctx, std::string label, const std::filesystem::path& absolute,
@@ -88,17 +88,6 @@ std::unique_ptr<ICommand> MakeSpriteMetaCommand(EditorContext& ctx, std::string 
             write(before);
             context->requests.Post(request::RefreshAssetBrowser{});
         });
-}
-
-OpResult DeferredResult(std::unique_ptr<ICommand> command, OpData detail)
-{
-    OpResult result;
-    result.command = std::move(command);
-    result.commandApplied = false;
-    OpData data = OpData::MakeObject();
-    data.Set("detail", std::move(detail));
-    result.data = std::move(data);
-    return result;
 }
 
 EditorOperator MakeSpriteMetaOperator(const char* id, const char* label, const char* desc, const char* undoLabel)

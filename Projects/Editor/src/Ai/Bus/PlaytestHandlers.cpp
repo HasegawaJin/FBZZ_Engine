@@ -4,6 +4,7 @@
 /// @date    2026-09-17
 /// @see     Docs/design/ai-verification-loop.md
 #include "BusInternal.hpp"
+#include "Op/Asset/ProjectFileResolve.hpp"
 
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Playtest/ImageCompare.hpp>

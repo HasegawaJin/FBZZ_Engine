@@ -37,9 +37,7 @@ namespace fbzz::editor {
 namespace {
 
 using scene::GameObject;
-using scene_edit::Deferred;
 using scene_edit::DirtyNotifier;
-using scene_edit::HistoryLabel;
 using scene_edit::NodeNotFound;
 using scene_edit::NoScene;
 using scene_edit::Param;
@@ -51,7 +49,7 @@ constexpr std::size_t MAX_OVERRIDE_ELEMENTS = 16384;
 /// @return 解決でき、通常ファイルの .mat なら true。
 bool ResolveMaterialFile(const EditorContext& ctx, const std::string& requested, std::filesystem::path& file, std::string& relative)
 {
-    return ResolveProjectAssetFile(ctx, requested, file, relative)
+    return ResolveProjectFile(ctx, requested, file, relative)
         && asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(file.extension())) == asset::AssetKind::Material
         && std::filesystem::is_regular_file(file);
 }
@@ -85,7 +83,7 @@ void RegisterMaterialAssign(OperatorRegistry& registry)
         const bool wasPresent = existing != nullptr;
         const std::string oldPath = existing != nullptr ? existing->GetMaterialPath() : std::string{};
         const auto markDirty = DirtyNotifier(c.ctx);
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Assign Material"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Assign Material"),
             [context = &c.ctx, scene, id, materialPath, markDirty]() {
                 GameObject* target = scene->FindByGuid(id);
                 if (target == nullptr) {
@@ -263,7 +261,7 @@ void RegisterMaterialSetOverride(OperatorRegistry& registry)
                 }
             }
         };
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Override Material Parameter"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Override Material Parameter"),
             [apply, parameter, newValue, integer]() {
                 apply([&](scene::MaterialSlotAuthoring& draft) {
                     draft.paramOverrides.erase(parameter);
@@ -323,7 +321,7 @@ void RegisterMaterialSetShader(OperatorRegistry& registry)
         if (!ResolveMaterialFile(ctx, args.GetString("path"), materialFile, materialPath)) {
             return OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
         }
-        if (!ResolveProjectAssetFile(ctx, args.GetString("shaderPath"), shaderFile, shaderPath)
+        if (!ResolveProjectFile(ctx, args.GetString("shaderPath"), shaderFile, shaderPath)
             || util::StringUtils::ToLowerCopy(shaderFile.extension().string()) != ".hlsl" || !fs::is_regular_file(shaderFile)) {
             return OpResult::Err("SHADER_NOT_FOUND", "projectRoot 配下の .hlsl を指定してください");
         }
@@ -343,7 +341,7 @@ void RegisterMaterialSetShader(OperatorRegistry& registry)
             asset::AssetManager::ReloadPath(file.generic_string());
             context->requests.Post(request::RefreshAssetBrowser{});
         };
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Material Shader"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Material Shader"),
             [applyToDisk, materialFile, newAsset]() { applyToDisk(materialFile, newAsset); },
             [applyToDisk, materialFile, oldAsset]() { applyToDisk(materialFile, oldAsset); }));
     };

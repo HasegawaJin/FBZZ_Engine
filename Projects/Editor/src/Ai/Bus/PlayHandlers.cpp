@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "PayloadArgs.hpp"
 #include "OperatorBacked.hpp"
 
 #include <Editor/Op/OperatorGroups.hpp>
@@ -356,15 +357,9 @@ OpResult ReadViewportFrame(BusCall& call, bool semantic)
 bool ReadViewportCameraArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload,
                                  OpArgs& args, OpResult&)
 {
-    for (const char* key : { "position", "lookAt" }) {
-        math::Vector3 vector;
-        if (ReadVec3(payload, key, vector)) {
-            args.Set(key, vector);
-        }
-    }
-    if (const JsonValue* target = payload.Find("targetId"); target != nullptr && target->IsString()) {
-        args.Set("targetId", target->AsString());
-    }
+    CopyVec3(payload, "position", args, "position");
+    CopyVec3(payload, "lookAt", args, "lookAt");
+    CopyStringIfString(payload, "targetId", args, "targetId");
     return true;
 }
 

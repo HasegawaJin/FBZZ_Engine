@@ -8,6 +8,7 @@
 #include "MotionVectorOperatorsInternal.hpp"
 
 #include "Op/Asset/ProjectFileResolve.hpp"
+#include "Op/OperatorSupport.hpp"
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -26,16 +27,6 @@
 namespace fbzz::editor {
 
 namespace {
-
-OpParam MakeParam(const char* name, OpParamType type, const char* desc)
-{
-    OpParam param;
-    param.name     = name;
-    param.type     = type;
-    param.desc     = desc;
-    param.required = false;
-    return param;
-}
 
 } // namespace
 
@@ -65,7 +56,7 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
         EditorContext& ctx = context.ctx;
         fs::path textureFile;
         std::string texturePath;
-        if (!ResolveProjectAssetFile(ctx, args.GetString("texturePath"), textureFile, texturePath)
+        if (!ResolveProjectFile(ctx, args.GetString("texturePath"), textureFile, texturePath)
             || !fs::is_regular_file(textureFile)) {
             return OpResult::Err("TEXTURE_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
         }
@@ -89,7 +80,7 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
         asset::MaterialAssetAuthoring oldMaterial;
         const bool applyToMaterial = !args.GetString("materialPath").empty();
         if (applyToMaterial) {
-            if (!ResolveProjectAssetFile(ctx, args.GetString("materialPath"), materialFile, materialPath)
+            if (!ResolveProjectFile(ctx, args.GetString("materialPath"), materialFile, materialPath)
                 || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material
                 || !fs::is_regular_file(materialFile)) {
                 return OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
@@ -110,7 +101,7 @@ void RegisterMotionVectorOperators(OperatorRegistry& registry)
         const std::string motionPath = motionRelative.generic_string();
         OpResult result;
         result.command = std::make_unique<LambdaCommand>(
-            context.source == OpInvocationSource::AUTOMATION ? "AI: Generate Motion Vectors" : "Generate Motion Vectors",
+            HistoryLabel(context, "Generate Motion Vectors"),
             [contextPtr, resolved, settings, applyToMaterial, materialFile, oldMaterial, motionPath]() {
                 const auto generated = asset::GenerateFlipbookMotionVectors(resolved, settings);
                 if (!generated.success) {

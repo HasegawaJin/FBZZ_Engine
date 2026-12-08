@@ -6,6 +6,7 @@
 #include "FluidAssetSupport.hpp"
 
 #include "../Asset/ProjectFileResolve.hpp"
+#include "../Asset/SpriteMetaOperatorsInternal.hpp"
 
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
 #include <Editor/Ai/Serialization/OpDataJson.hpp>
@@ -166,25 +167,6 @@ std::size_t FluidListLimit(const std::string& path)
         return static_cast<std::size_t>(fluid::kMaxFluidAmountKeys);
     }
     return (std::numeric_limits<std::size_t>::max)();
-}
-
-/// @brief sprites を持たない Single Texture の暗黙参照 (`ResolveSpriteReference` の Single) かを判定する。
-/// @note この 1 枚は ID を持たないため、ID が引けないことを壊れていると判定してはいけない。
-/// @note AI バス側 (AssetHandlers.cpp) にも同じ判定がある。Op 層はバスの内部を include できないので写しを持つ。
-/// @see Docs/design/sprite-reference.md
-bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& token)
-{
-    asset::TextureImportSettings settings;
-    if (!asset::GetCachedTextureImportSettings(texturePath, settings)) {
-        return false;
-    }
-    if (settings.type != asset::TextureType::Sprite
-        || settings.spriteMode != asset::SpriteMode::Single
-        || !settings.sprites.empty()) {
-        return false;
-    }
-    return token == util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(texturePath).stem());
 }
 
 struct FluidTextureCheck {
@@ -414,7 +396,7 @@ bool ResolveFluidPath(const EditorContext& ctx, const std::string& requested,
         return false;
     }
     std::error_code ec;
-    if (!ResolveProjectAssetFile(ctx, requested, outFile, outRelative)
+    if (!ResolveProjectFile(ctx, requested, outFile, outRelative)
         || std::filesystem::is_directory(outFile, ec)) {
         err = OpResult::Err("BAD_PATH", "projectRoot 配下の .fluid を指定してください: " + requested);
         return false;
@@ -634,7 +616,7 @@ bool CheckFluidTextureSources(const EditorContext& ctx, const fluid::FluidRecipe
         }
         fs::path file;
         std::string relative;
-        if (!ResolveProjectAssetFile(ctx, imagePath, file, relative)) {
+        if (!ResolveProjectFile(ctx, imagePath, file, relative)) {
             if (check.textureWritten) {
                 err = OpResult::Err("BAD_PATH", key + " は projectRoot 相対の画像パスで指定してください (例 \"Assets/Textures/Logo.png\"。何も書き込んでいません): "
                                    + source.texture);

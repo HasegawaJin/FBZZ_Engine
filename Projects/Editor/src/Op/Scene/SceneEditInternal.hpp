@@ -9,6 +9,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
+#include "Op/OperatorSupport.hpp"
 
 #include <functional>
 #include <memory>
@@ -34,14 +35,8 @@ void RegisterMaterialEditOperators(OperatorRegistry& registry);
 
 /// @}
 
-/// @brief シーン編集 Operator が共有する履歴名・診断・引数宣言の補助。
+/// @brief シーン編集 Operator が共有する診断・引数宣言の補助。
 namespace scene_edit {
-
-/// @brief 履歴に出す名前。自動実行 (AI) のときだけ "AI: " を付け、editor.undoHistory で経路を見分けられるようにする。
-inline std::string HistoryLabel(const OpContext& context, const std::string& label)
-{
-    return context.source == OpInvocationSource::AUTOMATION ? "AI: " + label : label;
-}
 
 /// @brief アクティブシーンが無いときの失敗。
 inline OpResult NoScene()
@@ -53,16 +48,6 @@ inline OpResult NoScene()
 inline OpResult NodeNotFound(const std::string& nodeId)
 {
     return OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + nodeId);
-}
-
-/// @brief 適用前の command を載せた成功の結果を作る。
-/// @param[in] command 未適用の command。
-inline OpResult Deferred(std::unique_ptr<ICommand> command)
-{
-    OpResult result;
-    result.command        = std::move(command);
-    result.commandApplied = false;
-    return result;
 }
 
 /// @brief シーンが変わったことを通知する関数。command の適用・取り消しのたびに呼ぶ。

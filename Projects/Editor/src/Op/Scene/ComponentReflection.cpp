@@ -4,6 +4,8 @@
 /// @date    2026-12-08
 #include "ComponentReflection.hpp"
 
+#include "../Asset/SpriteMetaOperatorsInternal.hpp"
+
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include <Engine/Asset/Texture/TextureAsset.hpp>
@@ -108,7 +110,20 @@ bool WriteField(GameObject& go, const std::string& componentName, const std::str
     return applied;
 }
 
-JsonValue Snapshot(GameObject& go)
+bool IsPublicName(std::string_view componentName)
+{
+    bool known = false;
+    scene::ForEachRegisteredComponent([&]<typename T, typename Reg>() {
+        if constexpr (Reg::inspectorMode != scene::ComponentInspectorMode::Hidden) {
+            if (std::string_view(Reg::serializedName) == componentName) {
+                known = true;
+            }
+        }
+    });
+    return known;
+}
+
+JsonValue Snapshot(GameObject& go, bool observations)
 {
     JsonValue array = JsonValue::MakeArray();
     scene::ForEachRegisteredComponent([&]<typename T, typename Reg>() {
@@ -118,7 +133,7 @@ JsonValue Snapshot(GameObject& go)
                 JsonValue entry = JsonValue::MakeObject();
                 entry.Set("type", JsonValue(Reg::serializedName));
                 if constexpr (requires(T& c, scene::IReflector& r) { c.Reflect(r); }) {
-                    JsonReadReflector reader(false);
+                    JsonReadReflector reader(observations);
                     component->Reflect(reader);
                     entry.Set("fields", reader.Result());
                 } else {
@@ -163,12 +178,7 @@ bool IsUnresolvedSpriteReference(const std::string& reference)
     }
 
     // sprites を持たない Single Texture の暗黙の 1 枚は ID を持たないので、引けなくても壊れた参照ではない。
-    asset::TextureImportSettings settings;
-    if (asset::GetCachedTextureImportSettings(texturePath, settings) && settings.type == asset::TextureType::Sprite
-        && settings.spriteMode == asset::SpriteMode::Single && settings.sprites.empty()) {
-        return token != util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(texturePath).stem());
-    }
-    return true;
+    return !IsImplicitSingleSprite(texturePath, token);
 }
 
 bool SameJsonCategory(const JsonValue& a, const JsonValue& b)

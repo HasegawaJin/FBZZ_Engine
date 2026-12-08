@@ -9,6 +9,7 @@
 #include "TerrainBrushOperatorsInternal.hpp"
 
 #include "Op/Asset/ProjectFileResolve.hpp"
+#include "Op/OperatorSupport.hpp"
 #include "Tools/TerrainBrush.hpp"
 
 #include <Editor/EditorContext.hpp>
@@ -55,34 +56,6 @@ std::vector<TerrainHit> CollectTerrainsUnderBrush(scene::Scene& activeScene, con
 }
 
 namespace {
-
-/// @brief 履歴に出す名前。AI 経由の編集を editor.undoHistory で見分けられるよう、自動実行のときだけ接頭辞を付ける。
-std::string HistoryLabel(const OpContext& context, const char* label)
-{
-    return context.source == OpInvocationSource::AUTOMATION ? std::string("AI: ") + label : std::string(label);
-}
-
-OpParam MakeParam(const char* name, OpParamType type, const char* desc)
-{
-    OpParam param;
-    param.name     = name;
-    param.type     = type;
-    param.desc     = desc;
-    param.required = false;
-    return param;
-}
-
-/// @brief 適用前の command と、適用前に分かる副作用 (detail) を返す結果を作る。
-OpResult DeferredResult(std::unique_ptr<ICommand> command, OpData detail)
-{
-    OpResult result;
-    result.command = std::move(command);
-    result.commandApplied = false;
-    OpData data = OpData::MakeObject();
-    data.Set("detail", std::move(detail));
-    result.data = std::move(data);
-    return result;
-}
 
 /// @brief 範囲を持つ数値引数 (seed) を double で読む。Int でも Float でも受ける。
 bool ReadSeedNumber(const OpArgs& args, const char* name, double& out)
@@ -624,7 +597,7 @@ void RegisterSetLayerMaterialOperator(OperatorRegistry& registry)
         if (!materialPath.empty()) {
             std::filesystem::path resolved;
             std::string relative;
-            if (!ResolveProjectAssetFile(ctx, materialPath, resolved, relative)
+            if (!ResolveProjectFile(ctx, materialPath, resolved, relative)
                 || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Material) {
                 return OpResult::Err("BAD_PATH", "material は projectRoot 配下の .mat で指定してください");
             }

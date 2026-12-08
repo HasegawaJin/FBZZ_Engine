@@ -9,7 +9,7 @@
 #include <Engine/Scene/Serialization/SceneSerializer.hpp>
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Core/Util/FileSystem.hpp>
-#include "../../../../Editor/src/Ai/Bus/BusInternal.hpp"
+#include "../../../../Editor/src/Op/Asset/ProjectFileResolve.hpp"
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -27,7 +27,7 @@ protected:
 
     bool Resolve(const std::string& requested, std::filesystem::path& path, std::string& relative)
     {
-        return editor::ai::bus::ResolveProjectFile(Context(), requested, path, relative);
+        return editor::ResolveProjectFile(Context(), requested, path, relative);
     }
 
     void ExpectRejected(const std::string& requested)

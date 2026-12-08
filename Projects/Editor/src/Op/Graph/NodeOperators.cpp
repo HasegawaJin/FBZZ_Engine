@@ -307,8 +307,8 @@ OpResult ExecCreateDeferred(OpContext& c, CreateObjectRequest request)
         request.reservedPrimaryGuid = util::GenerateUUID();
     }
 
-    OpResult result = scene_edit::Deferred(MakeCreateObjectCommand(
-        c.ctx, request, scene_edit::HistoryLabel(c, CreateObjectLabel(request)), false));
+    OpResult result = DeferredResult(MakeCreateObjectCommand(
+        c.ctx, request, HistoryLabel(c, CreateObjectLabel(request)), false));
     if (!result.command) {
         return OpResult::Err("CREATE_FAILED", "生成に失敗しました: " + request.key);
     }

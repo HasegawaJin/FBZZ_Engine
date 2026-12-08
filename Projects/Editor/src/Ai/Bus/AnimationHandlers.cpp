@@ -4,6 +4,7 @@
 /// @date    2026-12-08
 /// @note 編集 (レイヤー・ステートマシン・Slot・再生制御・パラメーター・Avatar Mask) の実体は src/Op/Animation の Operator にだけ置く。ここは payload を Operator の引数へ写す表を持つだけ。
 #include "BusInternal.hpp"
+#include "PayloadArgs.hpp"
 #include "OperatorBacked.hpp"
 
 #include "Op/Animation/AnimatorOperatorSupport.hpp"
@@ -379,45 +380,6 @@ OpResult DoAnimationBlendTree(editor::EditorContext& ctx, const JsonValue& paylo
     return OkJson(std::move(result));
 }
 
-/// @brief payload のキーのうち、Operator が宣言している引数と同名で型の合うものだけを引数へ写す。
-/// @note 従来のバスは型が合わないキーを無視していた (例: speed に文字列を渡すと指定なし扱い)。BAD_ARG にせず同じく無視するため、ReadJsonOpArg ではなくここで型の合うキーだけを写す。
-void ReadTypedArguments(const EditorOperator& op, const JsonValue& payload, OpArgs& args)
-{
-    for (const OpParam& param : op.params) {
-        const JsonValue* value = payload.Find(param.name.c_str());
-        if (param.name == "node" || param.name == "dryRun" || value == nullptr) {
-            continue;
-        }
-        switch (param.type) {
-        case OpParamType::String:
-            if (value->IsString()) {
-                args.Set(param.name, value->AsString());
-            }
-            break;
-        case OpParamType::Bool:
-            if (value->IsBool()) {
-                args.Set(param.name, value->AsBool());
-            }
-            break;
-        case OpParamType::Int:
-            if (value->IsNumber()) {
-                args.Set(param.name, value->AsInt());
-            }
-            break;
-        case OpParamType::Float:
-            if (value->IsNumber()) {
-                args.Set(param.name, static_cast<float>(value->AsNumber()));
-            }
-            break;
-        case OpParamType::Data:
-            args.Set(param.name, JsonToOpData(*value));
-            break;
-        default:
-            break;
-        }
-    }
-}
-
 /// @brief payload を Animator 編集の Operator の引数へ写す。対象は id を node として明示させる。
 /// @param[out] err 失敗時のエラー。符号は NO_SCENE / NODE_NOT_FOUND。
 bool ReadAnimationArguments(const editor::EditorContext& ctx, const EditorOperator& op, const JsonValue& payload,
@@ -434,7 +396,8 @@ bool ReadAnimationArguments(const editor::EditorContext& ctx, const EditorOperat
         return false;
     }
     args.Set("node", id);
-    ReadTypedArguments(op, payload, args);
+    // 型が合わないキーは従来どおり無視する (例: speed に文字列を渡すと指定なし扱い)。node は上で明示させ、dryRun はバスが扱う。
+    CopyDeclaredArguments(op, payload, args, DeclaredArgumentMode::MatchingTypes, { "node", "dryRun" });
     return true;
 }
 
@@ -442,7 +405,8 @@ bool ReadAnimationArguments(const editor::EditorContext& ctx, const EditorOperat
 bool ReadAvatarMaskArguments(const editor::EditorContext&, const EditorOperator& op, const JsonValue& payload,
                              OpArgs& args, OpResult&)
 {
-    ReadTypedArguments(op, payload, args);
+    // 型が合わないキーは従来どおり無視する (例: speed に文字列を渡すと指定なし扱い)。node は上で明示させ、dryRun はバスが扱う。
+    CopyDeclaredArguments(op, payload, args, DeclaredArgumentMode::MatchingTypes, { "node", "dryRun" });
     return true;
 }
 

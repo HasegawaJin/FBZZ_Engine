@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-26
 #include "BusInternal.hpp"
+#include "Op/Scene/ComponentReflection.hpp"
 #include "ManagedScriptInspection.hpp"
 #include <Editor/Ai/Serialization/JsonReflector.hpp>
 #include <Editor/Op/EditorOperator.hpp>
@@ -96,7 +97,7 @@ JsonValue ResolveReference(scene::Scene& activeScene, scene::EntityID entity, co
     const std::string expectedType = typeName ? typeName : "";
     const char* status = target ? "resolved" : entity.IsValid() ? "missing" : "none";
     if (target && !expectedType.empty() && expectedType != "GameObject") {
-        const auto component = InspectComponentType(*target, expectedType);
+        const auto component = component_reflection::Inspect(*target, expectedType);
         if (component.known) status = component.present ? "resolved" : "typeMismatch";
         else {
             int matches = 0;

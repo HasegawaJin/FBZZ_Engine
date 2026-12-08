@@ -30,4 +30,11 @@ void RegisterSpriteMetaOperators(OperatorRegistry& registry);
                                                  std::filesystem::path& outFile, std::string& outRelative,
                                                  asset::TextureImportSettings& outSettings);
 
+/// @brief sprites を持たない Single Texture の暗黙参照 (`ResolveSpriteReference` の Single) かを判定する。
+/// @param[in] texturePath projectRoot 相対か絶対のテクスチャのパス。
+/// @param[in] token       `::sprite::` の後ろのトークン。
+/// @note この 1 枚は ID を持たないため、ID が引けないことを壊れていると判定してはいけない。
+/// @see Docs/design/sprite-reference.md
+[[nodiscard]] bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& token);
+
 } // namespace fbzz::editor

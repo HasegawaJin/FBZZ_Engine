@@ -7,6 +7,7 @@
 /// @note Fluid Editor が開いている未保存の文書を扱う fluid.editor.* とは別物。こちらはディスク上の .fluid を直接書く。
 /// @see Docs/design/editor-operator-model.md
 #include "FluidAssetSupport.hpp"
+#include "Op/OperatorSupport.hpp"
 
 #include <Editor/EditorContext.hpp>
 #include <Core/Util/StringUtils.hpp>
@@ -26,15 +27,6 @@ namespace fbzz::editor {
 
 namespace {
 
-/// @brief 履歴に出す名前。AI 経由の編集を editor.undoHistory で見分けられるよう、自動実行のときだけ接頭辞を付ける。
-std::string HistoryLabel(const OpContext& context, const char* label)
-{
-    if (context.source == OpInvocationSource::AUTOMATION) {
-        return std::string("AI: ") + label;
-    }
-    return label;
-}
-
 /// @brief 適用前の command を返す。応答は detail 本体 (path / changed / warnings など)。
 /// @param[in] busType dryRun の応答の would に載せる AI バスの型名。
 /// @note dryRun のときは command を返さず、従来のバスの形 (dryRun / would / detail) の data だけを返す。何も書かない。
@@ -51,30 +43,6 @@ OpResult DeferredFluidEdit(const OpArgs& args, const char* busType, std::unique_
     result.commandApplied = false;
     result.data = std::move(detail);
     return result;
-}
-
-OpParam TextParam(const char* name, const char* description)
-{
-    OpParam param;
-    param.name = name;
-    param.type = OpParamType::String;
-    param.desc = description;
-    param.required = false;
-    return param;
-}
-
-OpParam FlagParam(const char* name, const char* description)
-{
-    OpParam param = TextParam(name, description);
-    param.type = OpParamType::Bool;
-    return param;
-}
-
-OpParam DataParam(const char* name, const char* description)
-{
-    OpParam param = TextParam(name, description);
-    param.type = OpParamType::Data;
-    return param;
 }
 
 /// @brief 部品リスト。name は ReflectFluidRecipe の配列キー、typeField は種類を決める enum のキー。
@@ -502,7 +470,7 @@ EditorOperator MakeFluidAssetOperator(const char* id, const char* label, const c
     op.kind = OpKind::Action;
     op.dialog = OpDialog::NONE;
     op.deferredApply = true;
-    params.push_back(FlagParam("dryRun", "書かずに検証だけして、予定 (would / detail) を返す (AI バスの dryRun)"));
+    params.push_back(MakeParam("dryRun", OpParamType::Bool, "書かずに検証だけして、予定 (would / detail) を返す (AI バスの dryRun)"));
     op.params = std::move(params);
     op.exec = std::move(exec);
     return op;
@@ -512,28 +480,28 @@ EditorOperator MakeFluidAssetOperator(const char* id, const char* label, const c
 
 void RegisterFluidAssetOperators(OperatorRegistry& registry)
 {
-    const OpParam path = TextParam("path", "projectRoot 相対の .fluid のパス");
-    const OpParam list = TextParam("list", "部品リスト。source (発生源) / force (力) / collider (障害物)");
+    const OpParam path = MakeParam("path", OpParamType::String, "projectRoot 相対の .fluid のパス");
+    const OpParam list = MakeParam("list", OpParamType::String, "部品リスト。source (発生源) / force (力) / collider (障害物)");
     registry.Register(MakeFluidAssetOperator(
         "fluid.asset.create", "Create Fluid Asset", "プリセットから .fluid を作る。既にあるファイルは overwrite=true のときだけ置き換える。",
-        { path, TextParam("preset", "プリセットの識別子 (既定 Smoke)"), FlagParam("overwrite", "既存のファイルを置き換える") },
+        { path, MakeParam("preset", OpParamType::String, "プリセットの識別子 (既定 Smoke)"), MakeParam("overwrite", OpParamType::Bool, "既存のファイルを置き換える") },
         CreateFluidAsset));
     registry.Register(MakeFluidAssetOperator(
         "fluid.asset.set", "Set Fluid Asset Fields", ".fluid の項目を TOML と同じキー名で部分指定して書く。1 つでも書けないキーがあれば何も書かない。",
-        { path, DataParam("fields", "書く項目。ドット区切りのキーか入れ子のオブジェクト") },
+        { path, MakeParam("fields", OpParamType::Data, "書く項目。ドット区切りのキーか入れ子のオブジェクト") },
         SetFluidAssetFields));
     registry.Register(MakeFluidAssetOperator(
         "fluid.asset.add_operator", "Add Fluid Part", ".fluid の部品 (発生源 / 力 / 障害物) を 1 つ差し込む。",
-        { path, list, DataParam("type", "部品の種類 (ラベルか添字)"), DataParam("index", "差し込む位置。省略すると末尾"),
-          DataParam("fields", "新しい部品 1 つぶんの部分指定") },
+        { path, list, MakeParam("type", OpParamType::Data, "部品の種類 (ラベルか添字)"), MakeParam("index", OpParamType::Data, "差し込む位置。省略すると末尾"),
+          MakeParam("fields", OpParamType::Data, "新しい部品 1 つぶんの部分指定") },
         AddFluidPart));
     registry.Register(MakeFluidAssetOperator(
         "fluid.asset.remove_operator", "Remove Fluid Part", ".fluid の部品を 1 つ消す。",
-        { path, list, DataParam("index", "消す部品の添字") },
+        { path, list, MakeParam("index", OpParamType::Data, "消す部品の添字") },
         RemoveFluidPart));
     registry.Register(MakeFluidAssetOperator(
         "fluid.asset.move_operator", "Move Fluid Part", ".fluid の部品を別の位置へ移す。",
-        { path, list, DataParam("from", "移す部品の添字"), DataParam("to", "移し先の添字") },
+        { path, list, MakeParam("from", OpParamType::Data, "移す部品の添字"), MakeParam("to", OpParamType::Data, "移し先の添字") },
         MoveFluidPartOperator));
 }
 

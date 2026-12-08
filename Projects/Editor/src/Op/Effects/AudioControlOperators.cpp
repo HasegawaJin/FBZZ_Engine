@@ -90,7 +90,7 @@ void RegisterAudioControlOperators(OperatorRegistry& registry)
             : (source->m_isPlaying ? "play" : "stop");
         OpResult result;
         result.command = std::make_unique<LambdaCommand>(
-            context.source == OpInvocationSource::AUTOMATION ? "AI: Audio Control" : "Audio Control",
+            HistoryLabel(context, "Audio Control"),
             [request, action]()     { request(action); },
             [request, undoAction]() { request(undoAction); });
         result.commandApplied = false;

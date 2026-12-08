@@ -92,7 +92,7 @@ OpResult OpenSceneImmediate(OpContext& c, const OpArgs& args)
     }
     std::filesystem::path absolute;
     std::string relative;
-    if (!ResolveProjectAssetFile(ctx, requested, absolute, relative)) {
+    if (!ResolveProjectFile(ctx, requested, absolute, relative)) {
         return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
     }
     if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(absolute.extension())) != asset::AssetKind::Scene) {
@@ -151,7 +151,7 @@ OpResult SaveSceneImmediate(OpContext& c, const OpArgs& args)
     std::string absolute;
     if (!requested.empty()) {
         std::filesystem::path resolved;
-        if (!ResolveProjectAssetFile(ctx, requested, resolved, relative)) {
+        if (!ResolveProjectFile(ctx, requested, resolved, relative)) {
             return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
         }
         if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Scene) {

@@ -46,15 +46,6 @@ OpParam NodeParameter()
     return param;
 }
 
-/// @brief 履歴に出す名前。AI 経由の編集を editor.undoHistory で見分けられるよう、自動実行のときだけ接頭辞を付ける。
-std::string HistoryLabel(const OpContext& context, const char* label)
-{
-    if (context.source == OpInvocationSource::AUTOMATION) {
-        return std::string("AI: ") + label;
-    }
-    return label;
-}
-
 /// @brief 属性 1 つを書き換える (適用 / 取り消し) command を作る。
 /// @param[in] context 実行文脈。シーンと dirty 通知を取る。
 /// @param[in] label 履歴に出す名前。

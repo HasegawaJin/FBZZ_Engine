@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "Op/Asset/ProjectFileResolve.hpp"
 #include "OperatorBacked.hpp"
 #include "PayloadArgs.hpp"
 #include "Op/Asset/AssetImportOperatorsInternal.hpp"
@@ -294,22 +295,6 @@ OpResult DoAssetThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
 ///       一覧・切り抜き (`sprite.list` / `sprite.thumbnail`) が無いと AI は UUID を書き写す以外に割り当てられない。
 /// @see Docs/design/sprite-reference.md
 
-/// @brief sprites を持たない Single Texture の暗黙参照 (`ResolveSpriteReference` の Single) かを判定する。
-/// @note この 1 枚は ID を持たないため、ID が引けないことを壊れていると判定してはいけない。
-bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& token)
-{
-    asset::TextureImportSettings settings;
-    if (!asset::GetCachedTextureImportSettings(texturePath, settings)) {
-        return false;
-    }
-    if (settings.type != asset::TextureType::Sprite
-        || settings.spriteMode != asset::SpriteMode::Single
-        || !settings.sprites.empty()) {
-        return false;
-    }
-    return token == util::FileSystem::PathToUtf8(
-        util::FileSystem::PathFromUtf8(texturePath).stem());
-}
 namespace {
 
 /// @brief 参照文字列は「そのまま貼れる完成形」を返す。

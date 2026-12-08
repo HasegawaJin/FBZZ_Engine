@@ -31,9 +31,7 @@ namespace {
 
 using scene::EntityID;
 using scene::GameObject;
-using scene_edit::Deferred;
 using scene_edit::DirtyNotifier;
-using scene_edit::HistoryLabel;
 using scene_edit::NodeNotFound;
 using scene_edit::NoScene;
 using scene_edit::Param;
@@ -126,7 +124,7 @@ void RegisterPrefabCreate(OperatorRegistry& registry)
         const std::string diskPath = prefabPath.generic_string();
         auto connectedGuids = std::make_shared<std::vector<std::string>>();
         const auto markDirty = DirtyNotifier(ctx);
-        OpResult result = Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Create Prefab"),
+        OpResult result = DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Create Prefab"),
             [scene, selectionGuids, diskPath, connectedGuids, markDirty]() {
                 // guid → EntityID を毎回解決する (redo でも最新 Scene に追随)。
                 std::vector<EntityID> selection;
@@ -220,7 +218,7 @@ void RegisterPrefabApply(OperatorRegistry& registry)
         auto captured    = std::make_shared<bool>(false);
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Apply Prefab"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Apply Prefab"),
             [scene, id, projectRoot, beforeContent, existedBefore, beforeScene, afterScene, captured, markDirty]() {
                 GameObject* target = scene->FindByGuid(id);
                 if (target == nullptr || target->prefabAssetPath.empty()) {
@@ -280,7 +278,7 @@ void RegisterPrefabRevert(OperatorRegistry& registry)
         auto captured = std::make_shared<bool>(false);
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Revert Prefab"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Revert Prefab"),
             [scene, id, projectRoot, before, after, captured, markDirty]() {
                 // 初回は revert を実行して前後スナップショットを取り、redo 以降は after を復元する。
                 if (!*captured) {
@@ -349,7 +347,7 @@ void RegisterPrefabInstantiateAsset(OperatorRegistry& registry)
         auto rootGuids = std::make_shared<std::vector<std::string>>(1, primaryGuid);
         const auto markDirty = DirtyNotifier(ctx);
 
-        OpResult result = Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Instantiate Prefab"),
+        OpResult result = DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Instantiate Prefab"),
             [scene, prefabPath, parentId, rootGuids, markDirty]() {
                 std::vector<EntityID> roots;
                 if (!PrefabSerializer::Instantiate(*scene, prefabPath.generic_string(), roots)) {

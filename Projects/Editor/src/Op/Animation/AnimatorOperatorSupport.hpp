@@ -9,6 +9,7 @@
 #include <Editor/EditorContext.hpp>
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/Op/OpData.hpp>
+#include "Op/OperatorSupport.hpp"
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 
@@ -37,21 +38,11 @@ struct GraphView {
 /// @name Operator の宣言
 /// @{
 
-/// @brief 履歴に出す名前。AI 経由の編集を editor.undoHistory で見分けられるよう、自動実行のときだけ "AI: " を付ける。
-[[nodiscard]] std::string HistoryLabel(const OpContext& context, const char* label);
-
-/// @brief 引数 1 つの宣言。検証は exec が従来の順序と符号で行うため、常に required = false で宣言する。
-[[nodiscard]] OpParam MakeParam(const char* name, OpParamType type, const char* desc);
-
 /// @brief 対象 GameObject の引数 "node"。省略すると選択中。
 [[nodiscard]] OpParam NodeParam();
 
 /// @brief 引数 dryRun を宣言する。バスの dryRun が Operator を通り、検証だけして状態を変えない応答を返せるようにする。
 [[nodiscard]] OpParam DryRunParam();
-
-/// @brief dryRun の応答 {"dryRun":true,"would":would}。
-/// @param[in] would 実行したら何をするかの記述。バスの契約 (DryRunPreview) と同じ文字列を渡す。
-[[nodiscard]] OpResult DryRunResult(const std::string& would);
 
 /// @brief 適用前の command を返す Mutation (deferredApply) の宣言を作る。
 [[nodiscard]] EditorOperator MakeDeferredMutation(const char* id, const char* label, const char* desc, const char* undoLabel);
@@ -86,9 +77,6 @@ struct GraphView {
 [[nodiscard]] std::unique_ptr<ICommand> MakeAnimatorEditCommand(const OpContext& context, const std::string& instanceId,
                                                                 std::string description,
                                                                 std::function<void(scene::AnimatorComponent&)> edit);
-
-/// @brief 未適用の command を載せた成功の結果を作る (deferredApply の Operator が返す形)。
-[[nodiscard]] OpResult DeferredResult(std::unique_ptr<ICommand> command);
 
 /// @name 引数の有無を保つ読み取り
 /// @note バスは型が合うキーだけを引数へ写すため、引数があるかどうかがそのまま「指定された」を表す。

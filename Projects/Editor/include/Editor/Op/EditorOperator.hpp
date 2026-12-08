@@ -99,6 +99,13 @@ struct OpContext {
     OpInvocationSource source = OpInvocationSource::INTERACTIVE;
 };
 
+/// @brief 履歴に出す名前。自動実行 (AI) のときだけ "AI: " を付け、editor.undoHistory で経路を見分けられるようにする。
+/// @note Undo 可能な Operator はすべてここを通す。接頭辞の書式を領域ごとに持たない。
+[[nodiscard]] inline std::string HistoryLabel(const OpContext& context, std::string_view label)
+{
+    return context.source == OpInvocationSource::AUTOMATION ? "AI: " + std::string(label) : std::string(label);
+}
+
 struct OpResult {
     bool        ok = true;
     std::string errorCode;   ///< "NO_SCENE" 等。AI へはこの文字列がそのまま渡る

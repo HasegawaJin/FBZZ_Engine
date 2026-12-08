@@ -67,13 +67,6 @@ struct FixHint {
 /// @return 見つかれば true。
 [[nodiscard]] bool ResolveTemplate(const EditorContext& ctx, const std::string& requested, std::filesystem::path& outPath);
 
-/// @brief projectRoot 配下のファイルへ解決する。外へ出るパスは false。
-/// @note 未作成の末尾と親を許可し、既存リンクの解決後に境界を検証する。失敗時の出力は未変更。
-/// @note Operator は editor.op.invoke からも呼ばれるため、バスと同じ境界検査を Operator 側が持つ。
-/// @see https://learn.microsoft.com/en-us/cpp/standard-library/path-class?view=msvc-170#lexically_relative lexical 相対化。
-[[nodiscard]] bool ResolveProjectFile(const EditorContext& ctx, const std::string& requested,
-                                      std::filesystem::path& outPath, std::string& outRelative);
-
 /// @brief 読み込んだ .behaviortree。
 struct LoadedTree {
     std::filesystem::path       absolute; ///< 解決済みの絶対パス。
@@ -88,9 +81,6 @@ struct LoadedTree {
 
 /// @brief 木を書き換える関数。失敗は OpResult::Err。報告したい副作用は detail へ書く。
 using TreeEdit = std::function<OpResult(fbzz::ai::BehaviorTreeAsset& tree, OpData& detail)>;
-
-/// @brief 履歴に出す名前。自動実行 (AI) のときだけ「AI: 」を付け、editor.undoHistory で自分の編集を見分けられるようにする。
-[[nodiscard]] std::string HistoryLabel(const OpContext& context, const char* label);
 
 /// @brief 木を読み、edit で書き換え、検証し、保存と取り消しの未適用 command を返す。
 /// @param[in] context 実行文脈。

@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "Op/Scene/ComponentReflection.hpp"
 #include "OperatorBacked.hpp"
 #include "PayloadArgs.hpp"
 #include "Op/Effects/AudioControlOperatorsInternal.hpp"
@@ -612,7 +613,7 @@ OpResult DoEnvironmentInspect(editor::EditorContext& ctx)
     JsonValue nodes = JsonValue::MakeArray();
     for (GameObject& gameObject : activeScene->GameObjects()) {
         GameObject* go = &gameObject;
-        JsonValue components = SnapshotComponents(*go);
+        JsonValue components = component_reflection::Snapshot(*go);
         JsonValue matched = JsonValue::MakeArray();
         for (const JsonValue& component : components.AsArray()) {
             const JsonValue* typeValue = component.Find("type");
@@ -764,7 +765,7 @@ JsonValue UIElementJson(GameObject& go)
     entry.Set("name", JsonValue(go.name));
     entry.Set("active", JsonValue(go.activeSelf()));
     entry.Set("activeInHierarchy", JsonValue(go.activeInHierarchy()));
-    entry.Set("components", SnapshotComponents(go));
+    entry.Set("components", component_reflection::Snapshot(go));
     JsonValue children = JsonValue::MakeArray();
     for (int i = 0; i < go.GetChildCount(); ++i) {
         GameObject* child = go.GetChild(i);

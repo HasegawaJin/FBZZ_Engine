@@ -18,8 +18,9 @@ struct EditorContext;
 /// @param[out] outRelative projectRoot からの相対パス (区切りは '/')。失敗時は変更しない。
 /// @return 解決できて projectRoot 配下なら true。
 /// @note 未作成の末尾と親を許可し、既存リンクの解決後に境界を検証する。
+/// @note Operator は editor.op.invoke からも呼ばれるため、AI バスと同じ境界検査を Operator 側が持つ。バスもこれを使う。
 /// @see https://learn.microsoft.com/en-us/cpp/standard-library/path-class?view=msvc-170#lexically_relative lexical 相対化。
-[[nodiscard]] bool ResolveProjectAssetFile(const EditorContext& ctx, const std::string& requested,
+[[nodiscard]] bool ResolveProjectFile(const EditorContext& ctx, const std::string& requested,
                                            std::filesystem::path& outPath, std::string& outRelative);
 
 } // namespace fbzz::editor

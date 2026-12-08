@@ -7,7 +7,11 @@
 
 #include "BusInternal.hpp"
 
+#include <Editor/Ai/Serialization/OpDataJson.hpp>
 #include <Editor/Op/EditorOperator.hpp>
+
+#include <initializer_list>
+#include <string_view>
 
 namespace fbzz::editor::ai::bus {
 
@@ -56,6 +60,82 @@ inline void CopyVec3(const JsonValue& payload, const char* key, OpArgs& args, co
     math::Vector3 value;
     if (ReadVec3(payload, key, value)) {
         args.Set(name, value);
+    }
+}
+
+/// @brief payload[key] が文字列のときだけ引数へ入れる。無い・文字列でない値は入れない (CopyString と違い空文字列にもしない)。
+inline void CopyStringIfString(const JsonValue& payload, const char* key, OpArgs& args, const char* name)
+{
+    if (const JsonValue* value = payload.Find(key); value != nullptr && value->IsString()) {
+        args.Set(name, value->AsString());
+    }
+}
+
+/// @brief payload[key] があれば (null を含め) 構造化データとして引数へ入れる。型の検証は Operator が行う。
+inline void CopyData(const JsonValue& payload, const char* key, OpArgs& args, const char* name)
+{
+    if (const JsonValue* value = payload.Find(key); value != nullptr) {
+        args.Set(name, JsonToOpData(*value));
+    }
+}
+
+/// @brief CopyDeclaredArguments が Int / Bool の型違いをどう読むか。
+enum class DeclaredArgumentMode {
+    MatchingTypes,   ///< 型の合う値だけ入れ、合わないキーは無かったことにする (Animation / Fluid の従来どおり)。
+    CoerceIntAndBool ///< Int / Bool は型が合わなくても AsInt / AsBool で読んだ値を入れる。数値でない nodeId は 0 になる (bt.* の従来どおり)。String は型が合うときだけ。
+};
+
+/// @brief Operator が宣言した引数のうち、payload に同名のキーがあるものを引数へ写す。
+/// @param[in] op        引数の宣言 (名前と型) を持つ Operator。
+/// @param[in] payload   AI バスの payload。
+/// @param[out] args     写した先。
+/// @param[in] mode      Int / Bool の型違いの扱い。
+/// @param[in] skipNames 写さない引数名。バスが payload から別に扱うもの (node / dryRun 等)。
+/// @note String / Float は型が合うときだけ入れる。Data は型を問わず (null も) 構造化データとして入れ、検証は Operator が行う。欠落・型違いの符号と文言は Operator の exec が持つので、ここでは検証しない。
+inline void CopyDeclaredArguments(const EditorOperator& op, const JsonValue& payload, OpArgs& args,
+                                  DeclaredArgumentMode mode = DeclaredArgumentMode::MatchingTypes,
+                                  std::initializer_list<std::string_view> skipNames = {})
+{
+    const bool coerce = mode == DeclaredArgumentMode::CoerceIntAndBool;
+    for (const OpParam& param : op.params) {
+        const JsonValue* value = payload.Find(param.name.c_str());
+        if (value == nullptr) {
+            continue;
+        }
+        bool skipped = false;
+        for (const std::string_view skip : skipNames) {
+            skipped = skipped || skip == param.name;
+        }
+        if (skipped) {
+            continue;
+        }
+        switch (param.type) {
+        case OpParamType::String:
+            if (value->IsString()) {
+                args.Set(param.name, value->AsString());
+            }
+            break;
+        case OpParamType::Bool:
+            if (coerce || value->IsBool()) {
+                args.Set(param.name, value->AsBool());
+            }
+            break;
+        case OpParamType::Int:
+            if (coerce || value->IsNumber()) {
+                args.Set(param.name, value->AsInt());
+            }
+            break;
+        case OpParamType::Float:
+            if (value->IsNumber()) {
+                args.Set(param.name, static_cast<float>(value->AsNumber()));
+            }
+            break;
+        case OpParamType::Data:
+            args.Set(param.name, JsonToOpData(*value));
+            break;
+        default:
+            break;
+        }
     }
 }
 

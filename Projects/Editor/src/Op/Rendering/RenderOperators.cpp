@@ -1031,7 +1031,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
             OpResult result;
             result.message = std::to_string(targetsShared->size()) + " 個の Surface のベイクを開始しました";
             result.command = std::make_unique<LambdaCommand>(
-                c.source == OpInvocationSource::AUTOMATION ? "AI: Bake NavMesh" : "Bake NavMesh", request, request);
+                HistoryLabel(c, "Bake NavMesh"), request, request);
             result.commandApplied = false;
             OpData data = OpData::MakeObject();
             data.Set("detail", std::move(detail));

@@ -30,14 +30,6 @@ using scene::EntityID;
 
 /// @note ハンドラーの結果は Operator と同じ OpResult。成功の値は OkJson で包み、失敗は OpResult::Err (code / message が wire のエラー応答になる)。
 
-/// @brief コンポーネント名で引いた型の状態。
-struct TypeInfo {
-    bool known = false;       ///< コンポーネント名が既知の型として解決されたか。
-    bool present = false;     ///< 対象の GameObject がこの型のコンポーネントを持つか。
-    bool addable = false;     ///< 登録上追加が許可され、既定構築とムーブが可能な型か。
-    bool reflectable = false; ///< リフレクションを通してフィールドを扱えるか。
-};
-
 /// @brief 検証済みの編集を元に戻す際に、所有者・シーン・Undo 履歴の先頭が一致するかを照合する記録。
 struct ReliabilityReceipt {
     std::string owner;             ///< 編集を要求した所有者の識別子。
@@ -124,37 +116,16 @@ void RegisterPlaytestHandlers(BusHandlerTable& table);
 [[nodiscard]] std::string StringField(const JsonValue& obj, const char* key);
 /// @brief 長さ 3 の数値配列を Vector3 として読む。
 bool ReadVec3(const JsonValue& obj, const char* key, math::Vector3& out);
-/// @brief AI へ公開してよい登録コンポーネント名か。Hidden 型は内部実装なので検索条件にも出さない。
-[[nodiscard]] bool IsPublicComponentName(std::string_view componentName);
-[[nodiscard]] TypeInfo InspectComponentType(GameObject& go, const std::string& comp);
-void AddComponentByName(GameObject& go, const std::string& comp);
-void RemoveComponentByName(GameObject& go, const std::string& comp);
-/// @return 型不明・未装着・非反射なら nullopt。
-[[nodiscard]] std::optional<JsonValue> ReadComponentFields(GameObject& go, const std::string& comp);
-/// @return 失敗なら false と errMsg。
-bool WriteComponentField(GameObject& go, const std::string& comp, const std::string& field,
-                         const JsonValue& value, std::string& errMsg);
-/// @brief 全反射コンポーネントを [{type, fields}] に写す (node.components と削除スナップショットで共用)。
-[[nodiscard]] JsonValue SnapshotComponents(GameObject& go, bool observations = false);
 /// @brief Script の識別子と状態のみを列挙する。保存用スナップショットからは呼ばない。
 [[nodiscard]] JsonValue InspectScriptList(GameObject& go);
 /// @brief dryRun の応答。変更せず «何をする予定か» を返す。
 [[nodiscard]] OpResult DryRunPreview(const std::string& type);
-/// @brief 2 つの JSON 値が同じ大分類 (数値/真偽/文字列/配列/オブジェクト) か。component.set の型検査用。
-[[nodiscard]] bool CompatibleJsonType(const JsonValue& a, const JsonValue& b);
-/// @brief projectRoot 配下のファイルへ解決する。外へ出るパスは false。
-/// @note 未作成の末尾と親を許可し、既存リンクの解決後に境界を検証する。失敗時の出力は未変更。
-/// @see https://learn.microsoft.com/en-us/cpp/standard-library/path-class?view=msvc-170#lexically_relative lexical 相対化。
-bool ResolveProjectFile(const editor::EditorContext& ctx, const std::string& requested,
-                        std::filesystem::path& outPath, std::string& outRelative);
 [[nodiscard]] const char* PlayStateName(const editor::PlayModeController& playMode);
 [[nodiscard]] JsonValue VectorToJson(const math::Vector3& value);
 [[nodiscard]] JsonValue QuaternionToJson(const math::Quaternion& value);
 [[nodiscard]] JsonValue MatrixToJson(const math::Matrix4& matrix);
 /// @return 未知のキー名は -1。
 [[nodiscard]] int VirtualKeyFromName(std::string name);
-/// @brief sprites を持たない Single Texture の «全面 1 枚» か。この 1 枚だけは ID を持たないので壊れていると判定しない。
-[[nodiscard]] bool IsImplicitSingleSprite(const std::string& texturePath, const std::string& token);
 /// @}
 
 } // namespace fbzz::editor::ai::bus

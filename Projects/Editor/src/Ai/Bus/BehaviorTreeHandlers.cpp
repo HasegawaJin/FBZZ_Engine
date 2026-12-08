@@ -4,6 +4,8 @@
 /// @date    2026-12-08
 /// @note 構造編集 (bt.node.* / bt.blackboard.* / bt.repair / bt.template.apply / bt.autoLayout) の実体は Op/Graph/BehaviorTreeEditOperators.cpp にある。ここは payload を Operator の引数へ写す表だけを持つ。
 #include "BusInternal.hpp"
+#include "PayloadArgs.hpp"
+#include "Op/Asset/ProjectFileResolve.hpp"
 #include "OperatorBacked.hpp"
 
 #include <Editor/Asset/Storage/AssetPath.hpp>
@@ -947,30 +949,7 @@ bool ReadBehaviorTreeArguments(const editor::EditorContext&, const EditorOperato
         err = OpResult::Err("BT_NOT_FOUND", "projectRoot 配下の .behaviortree を指定してください");
         return false;
     }
-    for (const OpParam& param : op.params) {
-        const JsonValue* value = payload.Find(param.name.c_str());
-        if (value == nullptr) {
-            continue;
-        }
-        switch (param.type) {
-        case OpParamType::String:
-            if (value->IsString()) {
-                args.Set(param.name, value->AsString());
-            }
-            break;
-        case OpParamType::Int:
-            args.Set(param.name, value->AsInt());
-            break;
-        case OpParamType::Bool:
-            args.Set(param.name, value->AsBool());
-            break;
-        case OpParamType::Data:
-            args.Set(param.name, JsonToOpData(*value));
-            break;
-        default:
-            break;
-        }
-    }
+    CopyDeclaredArguments(op, payload, args, DeclaredArgumentMode::CoerceIntAndBool);
     return true;
 }
 

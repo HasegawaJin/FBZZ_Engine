@@ -11,7 +11,7 @@
 
 namespace fbzz::editor {
 
-bool ResolveProjectAssetFile(const EditorContext& ctx, const std::string& requested,
+bool ResolveProjectFile(const EditorContext& ctx, const std::string& requested,
                              std::filesystem::path& outPath, std::string& outRelative)
 {
     namespace fs = std::filesystem;

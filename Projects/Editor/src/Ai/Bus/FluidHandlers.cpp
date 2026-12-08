@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "PayloadArgs.hpp"
 #include "OperatorBacked.hpp"
 #include "Op/Effects/FluidAssetSupport.hpp"
 
@@ -355,19 +356,7 @@ namespace {
 bool ReadFluidArguments(const editor::EditorContext&, const EditorOperator& op, const JsonValue& payload,
                         OpArgs& args, OpResult&)
 {
-    for (const OpParam& param : op.params) {
-        const JsonValue* value = payload.Find(param.name.c_str());
-        if (value == nullptr || (param.type != OpParamType::Data && value->IsNull())) {
-            continue;
-        }
-        if (param.type == OpParamType::Data) {
-            args.Set(param.name, JsonToOpData(*value));
-        } else if (param.type == OpParamType::String && value->IsString()) {
-            args.Set(param.name, value->AsString());
-        } else if (param.type == OpParamType::Bool && value->IsBool()) {
-            args.Set(param.name, value->AsBool());
-        }
-    }
+    CopyDeclaredArguments(op, payload, args);
     return true;
 }
 

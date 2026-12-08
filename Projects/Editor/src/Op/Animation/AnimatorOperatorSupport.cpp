@@ -14,35 +14,9 @@
 
 namespace fbzz::editor::animator_op {
 
-std::string HistoryLabel(const OpContext& context, const char* label)
-{
-    if (context.source == OpInvocationSource::AUTOMATION) {
-        return std::string("AI: ") + label;
-    }
-    return label;
-}
-
-OpParam MakeParam(const char* name, OpParamType type, const char* desc)
-{
-    OpParam param;
-    param.name     = name;
-    param.type     = type;
-    param.desc     = desc;
-    param.required = false;
-    return param;
-}
-
 OpParam DryRunParam()
 {
     return MakeParam("dryRun", OpParamType::Bool, "true なら検証だけ行い、状態を変えずに実行予定を返す (バスの dryRun 用)");
-}
-
-OpResult DryRunResult(const std::string& would)
-{
-    OpData data = OpData::MakeObject();
-    data.Set("dryRun", OpData(true));
-    data.Set("would", OpData(would));
-    return OpResult::Data(std::move(data));
 }
 
 OpParam NodeParam()
@@ -168,14 +142,6 @@ std::unique_ptr<ICommand> MakeAnimatorEditCommand(const OpContext& context, cons
                 markDirty();
             }
         });
-}
-
-OpResult DeferredResult(std::unique_ptr<ICommand> command)
-{
-    OpResult result;
-    result.command        = std::move(command);
-    result.commandApplied = false;
-    return result;
 }
 
 std::optional<std::string> ArgString(const OpArgs& args, const char* name)

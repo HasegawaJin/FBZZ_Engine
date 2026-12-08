@@ -27,9 +27,7 @@ namespace fbzz::editor {
 namespace {
 
 using scene::GameObject;
-using scene_edit::Deferred;
 using scene_edit::DirtyNotifier;
-using scene_edit::HistoryLabel;
 using scene_edit::NodeNotFound;
 using scene_edit::NoScene;
 using scene_edit::Param;
@@ -65,7 +63,7 @@ void RegisterComponentAdd(OperatorRegistry& registry)
         // Undo は依存も含めて増えた型だけを外す (元から在ったものは消さない)。
         auto added = std::make_shared<std::vector<std::string>>();
         const auto markDirty = DirtyNotifier(c.ctx);
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Add Component"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Add Component"),
             [scene, id, comp, added, markDirty]() {
                 GameObject* g = scene->FindByGuid(id);
                 if (!g) {
@@ -134,7 +132,7 @@ void RegisterComponentRemove(OperatorRegistry& registry)
         snapshot->Push(std::move(entry));
         const auto markDirty = DirtyNotifier(c.ctx);
 
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Remove Component"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Remove Component"),
             [scene, id, comp, markDirty]() {
                 if (GameObject* g = scene->FindByGuid(id)) {
                     component_reflection::RemoveByName(*g, comp);
@@ -209,7 +207,7 @@ void RegisterComponentSetField(OperatorRegistry& registry)
         auto newVal = std::make_shared<ai::JsonValue>(newValue);
         auto oldVal = std::make_shared<ai::JsonValue>(*oldValue);
         const auto markDirty = DirtyNotifier(c.ctx);
-        return Deferred(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Component Field"),
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Component Field"),
             [scene, id, comp, field, newVal, markDirty]() {
                 GameObject* g = scene->FindByGuid(id);
                 if (!g) {

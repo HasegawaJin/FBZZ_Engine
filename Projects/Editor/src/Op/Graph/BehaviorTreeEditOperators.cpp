@@ -15,6 +15,8 @@
 #include <Editor/Op/Graph/BehaviorTreeDocument.hpp>
 #include <Engine/AI/BehaviorTreeAsset.hpp>
 #include <Engine/AI/BehaviorTreeTypes.hpp>
+#include "Op/Asset/ProjectFileResolve.hpp"
+#include "Op/OperatorSupport.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -32,25 +34,14 @@ namespace {
 
 namespace bt = fbzz::ai;
 
-/// @brief 省略を exec が判定する引数の宣言。
-OpParam Param(const char* name, OpParamType type, const char* desc)
-{
-    OpParam param;
-    param.name     = name;
-    param.type     = type;
-    param.desc     = desc;
-    param.required = false;
-    return param;
-}
-
 OpParam PathParam()
 {
-    return Param("path", OpParamType::String, "projectRoot 配下の .behaviortree (必須)");
+    return MakeParam("path", OpParamType::String, "projectRoot 配下の .behaviortree (必須)");
 }
 
 OpParam NodeIdParam(const char* desc = "対象ノードの id (bt.tree の nodes[].id)。必須")
 {
-    return Param("nodeId", OpParamType::Int, desc);
+    return MakeParam("nodeId", OpParamType::Int, desc);
 }
 
 /// @brief 10 個の Operator に共通の宣言。
@@ -101,9 +92,9 @@ void RegisterNodeAdd(OperatorRegistry& registry)
     EditorOperator op = MakeTreeOperator("bt.node_add", "Add Behavior Tree Node",
         "Behavior Tree ファイルへノードを 1 つ足す。ルートが無ければ最初のノードがルートになる。", "Add Behavior Tree Node",
         { PathParam(),
-          Param("nodeType", OpParamType::String, "bt_guide の nodeTypes に載っている種別名。必須"),
-          Param("parentId", OpParamType::Int, "親ノードの id。省略 (0) するとルートを作る"),
-          Param("name", OpParamType::String, "表示名。省略すると種別名") });
+          MakeParam("nodeType", OpParamType::String, "bt_guide の nodeTypes に載っている種別名。必須"),
+          MakeParam("parentId", OpParamType::Int, "親ノードの id。省略 (0) するとルートを作る"),
+          MakeParam("name", OpParamType::String, "表示名。省略すると種別名") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Add Behavior Tree Node",
             [&args](bt::BehaviorTreeAsset& tree, OpData&) -> OpResult {
@@ -147,7 +138,7 @@ void RegisterNodeSetParent(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTreeOperator("bt.node_set_parent", "Reparent Behavior Tree Node",
         "ノードの親を付け替える。成功すると order はその親の末尾になる。", "Reparent Behavior Tree Node",
-        { PathParam(), NodeIdParam(), Param("parentId", OpParamType::Int, "新しい親の id。必須") });
+        { PathParam(), NodeIdParam(), MakeParam("parentId", OpParamType::Int, "新しい親の id。必須") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Reparent Behavior Tree Node",
             [&args](bt::BehaviorTreeAsset& tree, OpData&) -> OpResult {
@@ -165,7 +156,7 @@ void RegisterNodeSetOrder(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTreeOperator("bt.node_set_order", "Set Behavior Tree Priority",
         "ノードの order (同じ親の中の優先順) を書き換える。", "Set Behavior Tree Priority",
-        { PathParam(), NodeIdParam(), Param("order", OpParamType::Int, "新しい order。必須") });
+        { PathParam(), NodeIdParam(), MakeParam("order", OpParamType::Int, "新しい order。必須") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Set Behavior Tree Priority",
             [&args](bt::BehaviorTreeAsset& tree, OpData&) -> OpResult {
@@ -188,7 +179,7 @@ void RegisterNodeDuplicate(OperatorRegistry& registry)
     EditorOperator op = MakeTreeOperator("bt.node_duplicate", "Duplicate Behavior Tree Subtree",
         "ノードを根とする部分木を複製する。Editor の Duplicate Subtree と同一実装。", "Duplicate Behavior Tree Subtree",
         { PathParam(), NodeIdParam("複製する部分木の根の id。ルートは複製できない。必須"),
-          Param("parentId", OpParamType::Int, "複製先の親。省略すると元と同じ親の末尾へ兄弟として並ぶ") });
+          MakeParam("parentId", OpParamType::Int, "複製先の親。省略すると元と同じ親の末尾へ兄弟として並ぶ") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Duplicate Behavior Tree Subtree",
             [&args](bt::BehaviorTreeAsset& tree, OpData& detail) -> OpResult {
@@ -351,8 +342,8 @@ void RegisterNodeSetField(OperatorRegistry& registry)
     EditorOperator op = MakeTreeOperator("bt.node_set_field", "Set Behavior Tree Field",
         "ノードのフィールドを 1 つ書き換える。受理するフィールドと範囲は bt.schema の fields が正本。", "Set Behavior Tree Field",
         { PathParam(), NodeIdParam(),
-          Param("field", OpParamType::String, "bt.schema の fields に載っている名前。必須"),
-          Param("value", OpParamType::Data, "書き込む値 (フィールドの型に従う)。必須") });
+          MakeParam("field", OpParamType::String, "bt.schema の fields に載っている名前。必須"),
+          MakeParam("value", OpParamType::Data, "書き込む値 (フィールドの型に従う)。必須") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Set Behavior Tree Field",
             [&args](bt::BehaviorTreeAsset& tree, OpData&) -> OpResult {
@@ -389,8 +380,8 @@ void RegisterBlackboardAdd(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTreeOperator("bt.blackboard_add", "Add Blackboard Key",
         "Blackboard へキーを 1 つ足す。", "Add Blackboard Key",
-        { PathParam(), Param("name", OpParamType::String, "キー名。必須"),
-          Param("type", OpParamType::String, "bool / int / float / vector3 / entity / string。省略または未知なら bool") });
+        { PathParam(), MakeParam("name", OpParamType::String, "キー名。必須"),
+          MakeParam("type", OpParamType::String, "bool / int / float / vector3 / entity / string。省略または未知なら bool") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Add Blackboard Key",
             [&args](bt::BehaviorTreeAsset& tree, OpData&) -> OpResult {
@@ -429,7 +420,7 @@ void RegisterBlackboardRemove(OperatorRegistry& registry)
 {
     EditorOperator op = MakeTreeOperator("bt.blackboard_remove", "Remove Blackboard Key",
         "Blackboard からキーを 1 つ消す。予約キーは消せない。", "Remove Blackboard Key",
-        { PathParam(), Param("name", OpParamType::String, "キー名。必須") });
+        { PathParam(), MakeParam("name", OpParamType::String, "キー名。必須") });
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Remove Blackboard Key",
             [&args](bt::BehaviorTreeAsset& tree, OpData&) -> OpResult {
@@ -481,10 +472,10 @@ void RegisterRepair(OperatorRegistry& registry)
     EditorOperator op = MakeTreeOperator("bt.repair", "Repair Behavior Tree",
         "bt.lint が autoFixable=true と言った不備だけを機械的に直す。設計判断 (何をする木か) には触れない。", "Repair Behavior Tree",
         { PathParam(),
-          Param("fixAborts", OpParamType::Bool, flagDesc),
-          Param("fixDurations", OpParamType::Bool, flagDesc),
-          Param("fixWeights", OpParamType::Bool, flagDesc),
-          Param("fixKeys", OpParamType::Bool, flagDesc) });
+          MakeParam("fixAborts", OpParamType::Bool, flagDesc),
+          MakeParam("fixDurations", OpParamType::Bool, flagDesc),
+          MakeParam("fixWeights", OpParamType::Bool, flagDesc),
+          MakeParam("fixKeys", OpParamType::Bool, flagDesc) });
     op.caution = "自動置換は名前の近さだけでキーを選ぶ。重みを直すと偏らせた意図は復元できない。";
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
         return btdoc::BuildTreeEdit(context, args.GetString("path"), "Repair Behavior Tree",
@@ -567,7 +558,7 @@ OpResult BuildTemplateApply(OpContext& context, const OpArgs& args)
     namespace fs = std::filesystem;
     fs::path absolute;
     std::string relative;
-    if (!btdoc::ResolveProjectFile(context.ctx, args.GetString("path"), absolute, relative)) {
+    if (!ResolveProjectFile(context.ctx, args.GetString("path"), absolute, relative)) {
         return OpResult::Err("BT_NOT_FOUND", "projectRoot 配下の .behaviortree を指定してください");
     }
 
@@ -616,7 +607,7 @@ OpResult BuildTemplateApply(OpContext& context, const OpArgs& args)
     EditorContext* editorContext = &context.ctx;
     const std::string target = absolute.generic_string();
     OpResult result;
-    result.command = std::make_unique<LambdaCommand>(btdoc::HistoryLabel(context, "Apply Behavior Tree Template"),
+    result.command = std::make_unique<LambdaCommand>(HistoryLabel(context, "Apply Behavior Tree Template"),
         [editorContext, target, templateTree]() {
             std::error_code createError;
             fs::create_directories(fs::path(target).parent_path(), createError);
@@ -643,9 +634,9 @@ void RegisterTemplateApply(OperatorRegistry& registry)
     EditorOperator op = MakeTreeOperator("bt.template_apply", "Apply Behavior Tree Template",
         "テンプレートの木を .behaviortree として書き出す。書き出し先が既にあれば上書きし、取り消しで元へ戻す。", "Apply Behavior Tree Template",
         { PathParam(),
-          Param("template", OpParamType::String, "bt.templateCatalog の name か、projectRoot 相対の .behaviortree パス。必須"),
-          Param("name", OpParamType::String, "木の名前。省略すると書き出し先のファイル名"),
-          Param("description", OpParamType::String, "木の説明。省略すると空") });
+          MakeParam("template", OpParamType::String, "bt.templateCatalog の name か、projectRoot 相対の .behaviortree パス。必須"),
+          MakeParam("name", OpParamType::String, "木の名前。省略すると書き出し先のファイル名"),
+          MakeParam("description", OpParamType::String, "木の説明。省略すると空") });
     op.caution = "書き出し先に同名のファイルがあれば上書きする。";
     op.exec = [](OpContext& context, const OpArgs& args) -> OpResult { return BuildTemplateApply(context, args); };
     registry.Register(std::move(op));

@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace fbzz::scene { class GameObject; }
 
@@ -42,7 +43,10 @@ bool WriteField(scene::GameObject& go, const std::string& componentName, const s
                 const ai::JsonValue& value, std::string& errorMessage);
 
 /// @brief 公開コンポーネントを [{type, fields}] に写す。Hidden 型は含めない。
-[[nodiscard]] ai::JsonValue Snapshot(scene::GameObject& go);
+[[nodiscard]] ai::JsonValue Snapshot(scene::GameObject& go, bool observations = false);
+
+/// @brief AI へ公開してよい登録コンポーネント名か。Hidden 型は内部実装なので検索条件にも出さない。
+[[nodiscard]] bool IsPublicName(std::string_view componentName);
 
 /// @brief Snapshot の結果を go へ復元する。反射できない型は既定値だけ復元する。
 void Restore(scene::GameObject& go, const ai::JsonValue& snapshot);

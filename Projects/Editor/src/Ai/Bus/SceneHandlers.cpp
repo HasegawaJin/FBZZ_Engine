@@ -3,6 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "Op/Scene/ComponentReflection.hpp"
+#include "Op/Asset/ProjectFileResolve.hpp"
 #include "OperatorBacked.hpp"
 #include "PayloadArgs.hpp"
 
@@ -115,14 +117,14 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
         }
     }
     for (const std::string& required : requiredComponents) {
-        if (!IsPublicComponentName(required)) {
+        if (!component_reflection::IsPublicName(required)) {
             return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + required);
         }
     }
     if (propertiesValue != nullptr && propertiesValue->IsArray()) {
         for (const JsonValue& filter : propertiesValue->AsArray()) {
             const std::string filterComponent = StringField(filter, "comp");
-            if (!IsPublicComponentName(filterComponent)) {
+            if (!component_reflection::IsPublicName(filterComponent)) {
                 return OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + filterComponent);
             }
         }
@@ -154,7 +156,7 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
             || go->activeSelf() == activeValue->AsBool();
         bool componentsMatch = true;
         for (const std::string& required : requiredComponents) {
-            if (!InspectComponentType(*go, required).present) {
+            if (!component_reflection::Inspect(*go, required).present) {
                 componentsMatch = false;
                 break;
             }
@@ -166,7 +168,7 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
                 const std::string field = StringField(filter, "field");
                 const std::string op = StringField(filter, "op");
                 const JsonValue* expected = filter.Find("value");
-                const auto fields = ReadComponentFields(*go, filterComponent);
+                const auto fields = component_reflection::ReadFields(*go, filterComponent);
                 const JsonValue* actual = fields.has_value() ? fields->Find(field) : nullptr;
                 if (actual == nullptr || expected == nullptr
                     || !PropertyValueMatches(*actual, *expected, op.empty() ? "equals" : op)) {
@@ -267,7 +269,7 @@ JsonValue BuildSceneSnapshot(scene::Scene& activeScene)
         transform.Set("scale", VectorToJson(go.transform.scale));
         transform.Set("worldPosition", VectorToJson(go.transform.worldPosition));
         node.Set("transform", std::move(transform));
-        node.Set("components", SnapshotComponents(go));
+        node.Set("components", component_reflection::Snapshot(go));
         nodes.Push(std::move(node));
     }
     JsonValue result = JsonValue::MakeObject();
@@ -734,7 +736,7 @@ OpResult DoNodeComponentsQuery(editor::EditorContext& ctx, const JsonValue& payl
         result.Set("active", JsonValue(go->activeSelf()));
         result.Set("activeInHierarchy", JsonValue(go->activeInHierarchy()));
         result.Set("layer", JsonValue(go->layer));
-        result.Set("components", SnapshotComponents(*go, true));
+        result.Set("components", component_reflection::Snapshot(*go, true));
         result.Set("scripts", InspectScriptList(*go));
         outcome = OkJson(std::move(result));
     }
@@ -758,14 +760,6 @@ void CopyStrings(const JsonValue& payload, OpArgs& args, std::initializer_list<O
 {
     for (const OperatorArgBinding& key : keys) {
         CopyString(payload, key.payloadKey, args, key.parameter);
-    }
-}
-
-/// @brief payload[key] があれば (null を含め) 構造化データとして引数へ入れる。型の検証は Operator が行う。
-void CopyData(const JsonValue& payload, const char* key, OpArgs& args, const char* name)
-{
-    if (const JsonValue* value = payload.Find(key); value != nullptr) {
-        args.Set(name, JsonToOpData(*value));
     }
 }
 

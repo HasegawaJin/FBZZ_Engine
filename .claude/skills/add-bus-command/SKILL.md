@@ -35,7 +35,7 @@ description: FBZZ Editor の AI Command Bus (MCP から Editor を操作する�
   - 直接実行 (dryRun は自分で扱う) → `table.AddCommand("area.name", DoXxx);`
 - 守ること: `ctx.activeScene` 等は nullptr がありうる (Play 中の遷移)。必ず `OpResult::Err("NO_SCENE", ...)` を返す。dryRun では何も変えない。
 - 他の Operator や service が既に持つ処理を書き写さない (呼ぶ)。照会が Operator の Query (`kind = Query`) に収まるなら、バス型を足さず `editor_op_query` を使う。
-- 共有の補助は `Bus/BusInternal.hpp` (StringField / ReadVec3 / ResolveProjectFile / DryRunPreview …)。
+- 共有の補助は `Bus/BusInternal.hpp` (StringField / ReadVec3 / DryRunPreview …)。パス解決は `Op/Asset/ProjectFileResolve.hpp` の `ResolveProjectFile`、payload の引数写しは `Bus/PayloadArgs.hpp`。
 - 新しい領域ファイルを作ったら `BusInternal.hpp` に `Register…` を宣言し、`EditorBusDispatcher` のコンストラクタで呼ぶ (自己登録の静的初期化子は STATIC ライブラリで捨てられるので使わない)。
 
 ## C. 契約と MCP ツール
