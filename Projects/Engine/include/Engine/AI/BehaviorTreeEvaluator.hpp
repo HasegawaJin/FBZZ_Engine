@@ -27,6 +27,8 @@ struct BTInstanceState {
 
     std::uint32_t rngState = 0x9E3779B9u; ///< RandomSelector 用の決定的 RNG 状態。インスタンスごとに持つのは、同じ木を使う敵が全員同じ選択をすると群れが機械的に見え、テストでは種を固定して再現する必要があるため。
 
+    /// @brief ノード数に合わせて実行状態の領域を確保し直す。
+    /// @param[in] nodeCount ノードの数。
     FBZZ_ENGINE_API void Resize(std::size_t nodeCount);
     /// @brief 全状態を初期化する (木の差し替え / Restart)。
     /// @pre 実行中の木は先に AbortBehaviorTree() で Action の後始末を通知する。
@@ -47,13 +49,13 @@ class IBTActionHandler;
 /// @brief 木の評価に必要な外界。scene / world が null でも純粋ノードは動く (テスト用)。
 /// @note IBTActionHandler より先に定義するのは、ハンドラのメソッドが BTTickContext& を受け取り完全型を要求するため。逆向きは不完全型で足りる。
 struct BTTickContext {
-    scene::Scene*    scene = nullptr;
-    physics::World*  world = nullptr;
-    scene::EntityID  self  = scene::EntityID::INVALID;
-    float            dt    = 0.0f;
-    std::uint32_t    tick  = 0;
+    scene::Scene*    scene = nullptr; ///< 評価対象のシーン。null でも純粋ノードは動く。
+    physics::World*  world = nullptr; ///< 物理ワールド。null なら物理を使うノードは失敗する。
+    scene::EntityID  self  = scene::EntityID::INVALID; ///< 木を実行しているエンティティ。
+    float            dt    = 0.0f; ///< このティックの経過時間 [s]。
+    std::uint32_t    tick  = 0; ///< ブラックボードの書き込み時刻の比較に使うティック番号。
 
-    IBTActionHandler* actions = nullptr;
+    IBTActionHandler* actions = nullptr; ///< 副作用を持つノードの実行先。null なら副作用ノードは評価できない。
 
     std::vector<std::uint8_t>* outNodeStatus = nullptr; ///< エディタの実行中ハイライト用。null なら記録しない。nodes.size() 分の配列で、0=未評価/1=Success/2=Failure/3=Running。
 };

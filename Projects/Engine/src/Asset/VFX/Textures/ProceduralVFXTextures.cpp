@@ -27,9 +27,9 @@ constexpr float PI = 3.14159265358979323846f;
 
 /// CPU生成中の8bit RGBA画像と、安全な正規化値書き込みをまとめる。
 struct RgbaImage {
-    int width = 0;
-    int height = 0;
-    std::vector<std::uint8_t> pixels;
+    int width = 0; ///< 画像の幅 [px]。
+    int height = 0; ///< 画像の高さ [px]。
+    std::vector<std::uint8_t> pixels; ///< RGBA8 の画素。行優先で width × height × 4 バイト。
 
     /// 0～1の各チャンネルをクランプして8bit画素へ格納する。
     void Set(int x, int y, float r, float g, float b, float a)
@@ -44,8 +44,8 @@ struct RgbaImage {
 
 /// Distortionの2次元ベクトル計算だけに使う軽量値型。
 struct Float2 {
-    float x = 0.0f;
-    float y = 0.0f;
+    float x = 0.0f; ///< X 成分。
+    float y = 0.0f; ///< Y 成分。
 };
 
 /// エッジを滑らかに補間し、プロシージャル形状のジャギーを抑える。

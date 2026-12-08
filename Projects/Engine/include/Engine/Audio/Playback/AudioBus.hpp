@@ -21,9 +21,9 @@ inline constexpr const char* kMasterBusName = "Master";
 
 /// @note 1 本のバス。parent が空なら Master 直下 (Master 自身も空)。
 struct BusDesc {
-    std::string name;
-    std::string parent;
-    float       volume        = 1.0f;
+    std::string name; ///< バス名。
+    std::string parent; ///< 親バスの名前。空なら Master 直下。
+    float       volume        = 1.0f; ///< バスの音量。0..1。
     float       lowPassCutoff = 1.0f; ///< 0-1 正規化カットオフ。1 で無加工。水中・気絶などの一括加工に使う。
     /// @note AudioReverbZone の残響をこのバスへ掛けるか。
     /// @note 残響は submix ごとの実 DSP のため全バスに載せると CPU を食う。BGM や UI に環境残響が乗るのも音楽的に正しくない。

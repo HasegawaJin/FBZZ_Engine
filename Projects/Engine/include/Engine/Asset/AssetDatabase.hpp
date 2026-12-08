@@ -30,6 +30,7 @@ public:
     /// @note project 索引を優先し、共有 root では .meta を生成しない。
     FBZZ_ENGINE_API static void Init(const std::string& assetsRoot,
                      const std::string& sharedAssetsRoot);
+    /// @brief データベースを終了し、保持している索引を破棄する。
     FBZZ_ENGINE_API static void Shutdown();
 
     /// @note 参照解決の索引・別名・プロジェクトの寿命が変わるたびに進む。読み出しは内部 mutex で保護する。
@@ -89,7 +90,7 @@ public:
     /// @brief 索引が変わっていれば SaveIndexFile する。毎フレーム呼んでよい。
     FBZZ_ENGINE_API static void FlushIndexFile();
 
-    /// @brief 32 桁 hex の新規 GUID を生成する (Unity と同形式)。
+    /// @brief 32 桁 hex の新規 GUID を生成する。
     [[nodiscard]] FBZZ_ENGINE_API static std::string GenerateGuid();
 
     /// @brief 原本の GUID とサブキーから、生成物の GUID を決定論的に導出する。

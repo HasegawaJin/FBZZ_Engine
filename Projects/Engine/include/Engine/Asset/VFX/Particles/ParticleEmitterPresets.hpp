@@ -15,9 +15,9 @@ enum class ParticleEmitterPreset {
 };
 
 struct ParticleEmitterPresetInfo {
-    ParticleEmitterPreset id;
-    std::string_view name;
-    std::string_view description;
+    ParticleEmitterPreset id; ///< プリセットの識別子。
+    std::string_view name; ///< プリセット名。
+    std::string_view description; ///< プリセットの説明。
 };
 
 [[nodiscard]] inline std::span<const ParticleEmitterPresetInfo> ParticleEmitterPresets()

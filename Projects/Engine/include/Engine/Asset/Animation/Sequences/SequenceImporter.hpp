@@ -12,6 +12,7 @@ namespace fbzz::asset {
 
 class SequenceImporter final : public IAssetImporter<SequenceAsset> {
 public:
+    /// @brief シーケンスのファイルを読み込む。失敗すれば null。
     [[nodiscard]] FBZZ_ENGINE_API std::unique_ptr<SequenceAsset> Import(
         const std::string&         absPath,
         renderer::ResourceManager* resources) override;

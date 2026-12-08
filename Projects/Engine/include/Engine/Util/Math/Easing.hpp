@@ -11,7 +11,7 @@
 namespace fbzz::util {
 
 struct Easing {
-    static constexpr float PI = 3.14159265358979323846f;
+    static constexpr float PI = 3.14159265358979323846f; ///< 円周率。
 
     /// @name 線形
     /// @{
@@ -49,7 +49,7 @@ struct Easing {
     /// @}
 
 private:
-    static constexpr float HALF_PI = PI * 0.5f;
+    static constexpr float HALF_PI = PI * 0.5f; ///< 円周率の半分。
 };
 
 } // namespace fbzz::util

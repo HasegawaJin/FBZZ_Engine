@@ -45,7 +45,7 @@ enum class MouseAxis : uint8_t {
 };
 
 struct InputBinding {
-    BindingSource source = BindingSource::KEY;
+    BindingSource source = BindingSource::KEY; ///< 入力ソースの種類。code の解釈を決める。
 
     /// source に応じた入力コード。列挙値をそのまま整数として保持する。
     uint32_t code = 0;
@@ -64,8 +64,8 @@ struct InputBinding {
 
 /// ボタン的アクション ("Jump" / "Attack")。いずれかのバインドが立てば true。
 struct InputAction {
-    std::string               name;
-    std::vector<InputBinding> bindings;
+    std::string               name; ///< アクション名。
+    std::vector<InputBinding> bindings; ///< このアクションを立てるバインド。いずれかが立てば true。
 };
 
 /// 1 次元の軸アクション ("MoveX")。
@@ -75,10 +75,10 @@ struct InputAction {
 /// 両方が定義されている場合、アナログがデッドゾーンを超えていればそちらを優先する。
 /// @note パッドとキーボードを同時に接続していても、実際に動かしている側が勝つのが自然なため。
 struct InputAxis {
-    std::string               name;
-    std::vector<InputBinding> positive;
-    std::vector<InputBinding> negative;
-    std::vector<InputBinding> analog;
+    std::string               name; ///< 軸の名前。
+    std::vector<InputBinding> positive; ///< 押されている間 +1 を作るバインド。
+    std::vector<InputBinding> negative; ///< 押されている間 -1 を作るバインド。
+    std::vector<InputBinding> analog; ///< アナログ入力を直結するバインド。
 
     /// アナログ入力のデッドゾーン。GetAxis2D では半径方向に適用される。
     float deadZone = 0.25f;

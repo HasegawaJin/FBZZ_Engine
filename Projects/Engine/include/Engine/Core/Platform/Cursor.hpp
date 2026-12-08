@@ -10,7 +10,7 @@
 
 namespace fbzz::core {
 
-/// @brief Unity の CursorLockMode 相当の入力拘束モード。
+/// @brief カーソルの入力拘束モード。
 /// @note ScriptProxy が Win32 API を直接触ると DLL 境界と Editor 復元処理が散らばるため、Engine 側の小さな状態管理 API に集約する。
 /// @note Locked は毎フレーム OS カーソルを中央へ戻し移動量だけを Input へ流すため «絶対座標» が消え、画面座標を読む自前カーソル描画は中央に貼り付く。ポインターを見せる作りや「画面から出さない」だけが目的なら Confined を選ぶ (絶対座標が生き残る)。
 enum class CursorLockMode {
@@ -19,6 +19,8 @@ enum class CursorLockMode {
     Locked
 };
 
+/// @brief CursorLockMode の名前を返す。
+/// @param[in] mode 対象の値。
 FBZZ_ENGINE_API const char*    ToString(CursorLockMode mode);
 
 /// @brief カーソルの «絵» の種類。ProjectSettings が種類ごとに画像を持ち、ゲームは状況に応じて種類だけを切り替える。
@@ -33,12 +35,14 @@ enum class CursorShape {
 };
 inline constexpr std::size_t kCursorShapeCount = 6;
 
+/// @brief CursorShape の名前を返す。
+/// @param[in] shape 対象の値。
 FBZZ_ENGINE_API const char* ToString(CursorShape shape);
 
 /// @brief カーソルの拘束と表示。要求 1 件ぶんの内容でもあり、実効状態の型でもある。
 struct CursorPolicy {
-    CursorLockMode lockMode = CursorLockMode::None;
-    bool           visible  = true;
+    CursorLockMode lockMode = CursorLockMode::None; ///< カーソルの移動制限。
+    bool           visible  = true; ///< カーソルを表示するか。
 
     /// @brief OS カーソルを «プレイヤーから取り上げている» か。Editor が Escape を横取りしてよいかの判断に使う。
     [[nodiscard]] bool CapturesCursor() const
@@ -62,8 +66,8 @@ inline constexpr CursorRequestId kInvalidCursorRequest = 0;
 /// @brief 積まれている要求 1 件のスナップショット (Editor の表示用)。
 /// @note DLL 境界を越えて std::string や内部ポインターを返すと、Engine 側が要求を畳んだ瞬間に Editor の手元がぶら下がるため、文字列は実体で持つ。
 struct CursorRequestInfo {
-    CursorRequestId id       = kInvalidCursorRequest;
-    int             priority = 0;
+    CursorRequestId id       = kInvalidCursorRequest; ///< 要求の ID。kInvalidCursorRequest は無効。
+    int             priority = 0; ///< 要求の強さ。CursorPriority の値。大きいほど優先する。
     CursorPolicy    policy{};
     std::uint32_t   owner    = 0; ///< 要求元の EntityID の生値 (0 = 無所属)
     char            label[32]{}; ///< 要求元の名前 (スクリプトの型名など)
@@ -76,7 +80,11 @@ enum class CursorSuspendReason {
     NONE = 0, NOT_PLAYING, RELEASED, WINDOW_INACTIVE, GAME_VIEW_UNFOCUSED,
     PAUSED, HOST_OVERRIDE, TARGET_UNAVAILABLE, WINDOW_MOVING
 };
+/// @brief CursorInputOwner の名前を返す。
+/// @param[in] owner 対象の値。
 FBZZ_ENGINE_API const char* ToString(CursorInputOwner owner);
+/// @brief CursorSuspendReason の名前を返す。
+/// @param[in] reason 対象の値。
 FBZZ_ENGINE_API const char* ToString(CursorSuspendReason reason);
 
 /// @brief ゲームが要求した設定と、ホストが現在適用しているカーソル状態。
@@ -84,9 +92,9 @@ FBZZ_ENGINE_API const char* ToString(CursorSuspendReason reason);
 struct CursorState {
     CursorPolicy requested{};
     CursorPolicy effective{};
-    CursorInputOwner inputOwner = CursorInputOwner::HOST;
-    CursorSuspendReason suspendedReason = CursorSuspendReason::NOT_PLAYING;
-    bool windowActive = false;
+    CursorInputOwner inputOwner = CursorInputOwner::HOST; ///< 入力の所有者。
+    CursorSuspendReason suspendedReason = CursorSuspendReason::NOT_PLAYING; ///< 拘束を中断している理由。中断していなければ NONE。
+    bool windowActive = false; ///< ウィンドウがアクティブか。
 };
 
 struct Cursor {
@@ -108,14 +116,19 @@ struct Cursor {
     [[nodiscard]] FBZZ_ENGINE_API static bool CanReadGameInput();
 
     /// @name 基底の要求
-    /// @note 誰も Push していないときの状態。Unity の Cursor.visible / lockState 相当で、「1 画面に主張者が 1 つしか居ない」単純なゲームはこれだけで足りる。
+    /// @note 誰も Push していないときの状態。「1 画面に主張者が 1 つしか居ない」単純なゲームはこれだけで足りる。
     /// @{
     FBZZ_ENGINE_API static void SetVisible(bool visible);
     FBZZ_ENGINE_API static bool IsVisible();
 
+    /// @brief 基底の移動制限を設定する。
+    /// @param[in] mode 設定する移動制限。
     FBZZ_ENGINE_API static void SetLockMode(CursorLockMode mode);
+    /// @brief 基底の移動制限を返す。
     FBZZ_ENGINE_API static CursorLockMode GetLockMode();
 
+    /// @brief 基底の移動制限と表示をまとめて設定する。
+    /// @param[in] policy 設定する内容。
     FBZZ_ENGINE_API static void Apply(const CursorPolicy& policy);
     /// @}
 
@@ -141,12 +154,13 @@ struct Cursor {
     /// @note 遷移先に主張者が居なければ前の画面の拘束が «誰も外さない» 状態で残るため、画面をまたいで持ち越してよいカーソル状態は無いと決めておく。
     FBZZ_ENGINE_API static void ClearRequests();
 
+    /// @brief 積まれている要求の数を返す。
     [[nodiscard]] FBZZ_ENGINE_API static std::size_t GetRequestCount();
     /// @brief index は «優先度の高い順»。実効値を決めている要求が先頭に来る。
     FBZZ_ENGINE_API static bool GetRequest(std::size_t index, CursorRequestInfo& out);
 
     /// @brief 実効値 (要求スタックの勝者。無ければ基底)。IsVisible / GetLockMode と同じ出所。
-    /// @deprecated 従来の意味を維持する。ゲームの要求値は GetRequestedPolicy、OS に適用済みの状態は GetState を使う。
+    /// @deprecated 要求スタックの勝者を返す。ゲームの要求値は GetRequestedPolicy、OS に適用済みの状態は GetState を使う。
     [[nodiscard]] FBZZ_ENGINE_API static CursorPolicy GetEffectivePolicy();
     [[nodiscard]] FBZZ_ENGINE_API static CursorPolicy GetBasePolicy();
     /// @}
@@ -159,9 +173,13 @@ struct Cursor {
     /// @note 失敗しても既定の矢印が残るだけで、拘束や表示には影響しない。
     FBZZ_ENGINE_API static bool SetShapeImage(CursorShape shape, const char* path,
                               float hotspotX, float hotspotY);
+    /// @brief SetShapeImage で設定した画像をすべて外し、OS の既定の矢印へ戻す。
     FBZZ_ENGINE_API static void ClearShapeImages();
 
+    /// @brief 現在のカーソル形状を設定する。
+    /// @param[in] shape 設定する形状。
     FBZZ_ENGINE_API static void SetShape(CursorShape shape);
+    /// @brief 現在のカーソル形状を返す。
     [[nodiscard]] FBZZ_ENGINE_API static CursorShape GetShape();
     /// @}
 

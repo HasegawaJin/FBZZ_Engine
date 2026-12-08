@@ -21,11 +21,11 @@ struct BTNodeDef {
     int parentId = 0; ///< 0 = ルート (親を持たない)。
     int order    = 0; ///< 同一親内の左→右順。これが優先度そのもの。
 
-    BTNodeType  type = BTNodeType::Sequence;
+    BTNodeType  type = BTNodeType::Sequence; ///< ノードの種別。
     std::string name; ///< 表示名 (空ならノード種別名を使う)
 
-    float editorX = 0.0f;
-    float editorY = 0.0f;
+    float editorX = 0.0f; ///< エディタのグラフ上の X 座標。
+    float editorY = 0.0f; ///< エディタのグラフ上の Y 座標。
 
     /// @name Decorator 共通
     /// @{
@@ -35,7 +35,7 @@ struct BTNodeDef {
     /// @name 繰り返し（Repeat）
     /// @{
     int  repeatCount        = 0; ///< 0 = 無限
-    bool repeatUntilFailure = false;
+    bool repeatUntilFailure = false; ///< true なら子が失敗するまで繰り返す。
     /// @}
 
     /// @name 再実行間隔・制限時間・待機
@@ -54,40 +54,40 @@ struct BTNodeDef {
     /// @name Blackboard 参照 (BlackboardCondition / BlackboardCompare / SetBlackboard)
     /// @{
     std::string    keyName; ///< Compile 時に添字へ解決
-    BTCompareOp    compareOp = BTCompareOp::Equal;
-    BlackboardType valueType = BlackboardType::Bool;
-    bool           valueBool    = false;
-    int            valueInt     = 0;
-    float          valueFloat   = 0.0f;
-    math::Vector3  valueVector3 = math::Vector3::ZERO;
-    std::string    valueString;
+    BTCompareOp    compareOp = BTCompareOp::Equal; ///< 比較演算子。
+    BlackboardType valueType = BlackboardType::Bool; ///< 比較する値の型。
+    bool           valueBool    = false; ///< valueType が Bool のときの値。
+    int            valueInt     = 0; ///< valueType が Int のときの値。
+    float          valueFloat   = 0.0f; ///< valueType が Float のときの値。
+    math::Vector3  valueVector3 = math::Vector3::ZERO; ///< valueType が Vector3 のときの値。
+    std::string    valueString; ///< valueType が String のときの値。
     float withinSeconds = 0.0f; ///< 「N 秒以内に書かれた値か」も条件に加える。0 = 時間条件なし。
     /// @}
 
     /// @name 目標地点への移動（MoveTo）
     /// @{
     std::string moveTargetKey; ///< Vector3 か Entity のキー。空なら valueVector3 を使う
-    float       acceptanceRadius = 0.5f;
+    float       acceptanceRadius = 0.5f; ///< 目標に到着したとみなす距離 [m]。
     bool        chaseEntity      = false; ///< true なら SetTarget で追跡し続ける。false なら SetDestination で一度だけ向かう。
-    float       repathInterval   = 0.4f;
+    float       repathInterval   = 0.4f; ///< 経路を引き直す間隔 [s]。
     /// @}
 
     /// @name 対象への注視と距離判定
     /// @{
     float range        = 5.0f;
-    float turnSpeedDeg = 360.0f;
+    float turnSpeedDeg = 360.0f; ///< 注視の旋回速度 [deg/s]。
     /// @}
 
     /// @name アニメーション再生（PlayAnimation）
     /// @{
     std::string animatorTrigger;
-    bool        waitForAnimation = false;
+    bool        waitForAnimation = false; ///< true ならアニメーションの終了まで Running を返す。
     /// @}
 
     /// @name 効果音の再生（PlaySound）
     /// @{
     std::string soundPath;
-    float       volume = 1.0f;
+    float       volume = 1.0f; ///< 再生音量。1.0 が原音。
     /// @}
 
     /// @name スクリプトの実行（RunScript）
@@ -102,9 +102,9 @@ struct BTNodeDef {
 };
 
 struct BehaviorTreeAsset {
-    int         version = 1;
-    std::string name    = "Behavior Tree";
-    std::string description;
+    int         version = 1; ///< アセット形式の版番号。
+    std::string name    = "Behavior Tree"; ///< ビヘイビアツリーの表示名。
+    std::string description; ///< 説明文。
 
     std::vector<BTNodeDef> nodes; ///< 順不同。木構造は parentId / order が持つ。
 
@@ -112,7 +112,13 @@ struct BehaviorTreeAsset {
 
     int nextNodeId = 1; ///< エディタの ID 発番カウンタ。次に作るノードの id。
 
+    /// @brief ID でノードを探す。
+    /// @param[in] id 探すノードの ID。
+    /// @return 見つかったノード。無ければ nullptr。
     [[nodiscard]] FBZZ_ENGINE_API const BTNodeDef* FindNode(int id) const;
+    /// @brief ID でノードを探す (変更可能)。
+    /// @param[in] id 探すノードの ID。
+    /// @return 見つかったノード。無ければ nullptr。
     [[nodiscard]] FBZZ_ENGINE_API BTNodeDef*       FindNode(int id);
     /// @brief 親を持たないノード (parentId == 0) を全部返す。正常な木なら 1 個。
     [[nodiscard]] FBZZ_ENGINE_API std::vector<int> FindRootIds() const;
@@ -122,7 +128,7 @@ struct BehaviorTreeAsset {
 /// @note 手書きの .behaviortree や古いアセットでも bb::Self 等の固定添字が必ず成立することを保証する。
 FBZZ_ENGINE_API void EnsureReservedBlackboardKeys(BehaviorTreeAsset& asset);
 
-/// @name I/O (実装は段階 2)
+/// @name 読み書き
 /// @{
 
 /// @brief 検証込みで読み込む。
@@ -132,6 +138,11 @@ FBZZ_ENGINE_API void EnsureReservedBlackboardKeys(BehaviorTreeAsset& asset);
 /// @brief 検証せず構造だけ返す。壊れたアセットをエディタで開いて直すために使う。
 [[nodiscard]] FBZZ_ENGINE_API bool ParseBehaviorTreeAsset(const std::string& path, BehaviorTreeAsset& out,
                                           std::string* outError = nullptr);
+/// @brief アセットをファイルへ保存する。
+/// @param[in] path 保存先のパス。
+/// @param[in] asset 保存するアセット。
+/// @param[out] outError 失敗の理由。null なら受け取らない。
+/// @return 保存できたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool SaveBehaviorTreeAsset(const std::string& path, const BehaviorTreeAsset& asset,
                                          std::string* outError = nullptr);
 /// @}
@@ -143,10 +154,12 @@ FBZZ_ENGINE_API void EnsureReservedBlackboardKeys(BehaviorTreeAsset& asset);
 
 /// @brief 保存は通すが可視化したい問題。
 struct BTWarning {
-    int         nodeId = 0;
-    std::string code;
-    std::string message;
+    int         nodeId = 0; ///< 警告の対象ノードの ID。
+    std::string code; ///< 警告の種別を示すコード。
+    std::string message; ///< 利用者に見せる警告文。
 };
+/// @brief 保存は通るが可視化したい問題を集める。
+/// @param[in] asset 調べるアセット。
 [[nodiscard]] FBZZ_ENGINE_API std::vector<BTWarning> CollectBehaviorTreeWarnings(const BehaviorTreeAsset& asset);
 
 } // namespace fbzz::ai

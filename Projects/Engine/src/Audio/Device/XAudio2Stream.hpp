@@ -28,15 +28,15 @@ public:
     FBZZ_ENGINE_API void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT) override;
 private:
     FBZZ_ENGINE_API void Run(IXAudio2& device, IXAudio2Voice* destination, const std::string& path, bool loop);
-    IXAudio2SourceVoice* m_voice = nullptr;
+    IXAudio2SourceVoice* m_voice = nullptr; ///< 再生に使うソース voice。
     WaveFormat m_format{};
-    void* m_wake = nullptr;
-    void* m_ready = nullptr;
-    std::thread m_thread;
+    void* m_wake = nullptr; ///< 供給スレッドを起こすイベントのハンドル。
+    void* m_ready = nullptr; ///< 供給スレッドの開始結果を知らせるイベントのハンドル。
+    std::thread m_thread; ///< PCM を供給するスレッド。
     std::atomic<bool> m_stop{false};
     std::atomic<bool> m_finished{false};
     std::atomic<bool> m_failed{false};
-    bool m_started = false;
-    std::vector<uint8_t> m_buffers[3];
+    bool m_started = false; ///< 供給スレッドが再生を開始できたか。
+    std::vector<uint8_t> m_buffers[3]; ///< 供給用の PCM バッファ。3 本を使い回す。
 };
 }

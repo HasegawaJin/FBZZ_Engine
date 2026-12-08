@@ -3,10 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-29
 ///
-/// @note 従来は外部ツール (FBZZ Header Tool / FHT) がフィールド宣言マクロを走査し .generated.hpp に Reflect() を
-/// @note 吐き出していた (生成漏れフットガン・1 スクリプト = 3 ファイル・リポジトリ外ツール依存)。
-/// @note 本ヘッダは __COUNTER__ ベースのタグディスパッチで、フィールド宣言と同じ場所から Reflect() を生成する。
-/// @note 外部ツールも .generated.hpp も不要になり、フィールドを 1 行足すだけで Inspector とシリアライズが
+/// @note __COUNTER__ ベースのタグディスパッチで、フィールド宣言と同じ場所から Reflect() を生成する。
+/// @note 外部ツールや .generated.hpp は要らず、フィールドを 1 行足すだけで Inspector とシリアライズが
 /// @note 自動追従する。
 #pragma once
 #include <string>
@@ -39,6 +37,8 @@ struct IReflector;
 /// @brief Script 内のネスト値型が同じ Reflect 経路へ参加するための最小 interface。
 struct IScriptSerializable {
     virtual ~IScriptSerializable() = default;
+    /// @brief 値型の全フィールドをリフレクターへ渡す。
+    /// @param[in,out] reflector 保存・読み込み・表示のいずれかを担うビジター。
     virtual void Reflect(IReflector& reflector) = 0;
 };
 
@@ -46,18 +46,31 @@ class ScriptSerializableFactory {
 public:
     using Factory = std::function<std::unique_ptr<IScriptSerializable>()>;
 
+    /// @brief 型名と生成関数を登録する。同じ型名があれば置き換える。
+    /// @param[in] typeName Script 内のネスト値型の名前。
+    /// @param[in] factory 型の実体を作る関数。
+    /// @return 登録できたら true。名前が空か生成関数が空なら false。
     FBZZ_ENGINE_API static bool Register(std::string_view typeName, Factory factory);
+    /// @brief 型名から実体を作る。
+    /// @param[in] typeName 登録済みの型名。
+    /// @return 生成した実体。未登録なら null。
     FBZZ_ENGINE_API static std::unique_ptr<IScriptSerializable> Create(std::string_view typeName);
+    /// @brief 登録済みの型名の一覧を返す。
     FBZZ_ENGINE_API static std::vector<std::string> RegisteredTypeNames();
+    /// @brief 登録をすべて外す。
     FBZZ_ENGINE_API static void UnregisterAll();
 };
 
 struct ScriptSerializedReference {
-    std::string type;
-    std::unique_ptr<IScriptSerializable> value;
-    std::string preservedFieldsToml;
+    std::string type; ///< Script の型名。ScriptSerializableFactory に登録した名前。
+    std::unique_ptr<IScriptSerializable> value; ///< 型名から生成した値。型が未登録なら null。
+    std::string preservedFieldsToml; ///< 型が未登録のときも失われないよう保持する、フィールドの TOML 断片。
 
+    /// @brief 型名を設定し、実体を作る。同じ型で実体があれば何もしない。
+    /// @param[in] typeName 設定する型名。
+    /// @return 設定できたら true。未登録の型名なら false で、状態は変わらない。成功時は保存済みの断片を捨てる。
     FBZZ_ENGINE_API bool SetType(std::string_view typeName);
+    /// @brief 型名・実体・保存済みの断片をすべて空にする。
     FBZZ_ENGINE_API void Clear();
 };
 
@@ -70,7 +83,7 @@ struct IReflector {
         Color,
         File,
         AudioBus, ///< @note ミキサーバス名。Inspector は ProjectSettings のバス一覧をドロップダウンで出す。綴りミスは Master へ黙って落ちるため自由入力のまま。
-        Slider,   ///< @note FloatRange / IntRange を塗りつぶしゲージではなく素のスライダーで描く。旧手書き Inspector の SliderInt / SliderFloat と見た目を揃えるための指定。
+        Slider,   ///< @note FloatRange / IntRange を塗りつぶしゲージではなく素のスライダーで描く。ImGui の SliderInt / SliderFloat と見た目を揃えるための指定。
     };
 
     virtual ~IReflector() = default;
@@ -100,21 +113,37 @@ struct IReflector {
         m_previousFieldKeys.clear();
     }
 
+    /// @brief 保存キーを返す。
+    /// @param[in] fallback BeginField で指定が無いときに使うキー。
     [[nodiscard]] const char* PersistentKey(const char* fallback) const
     {
         return m_persistentKey.empty() ? fallback : m_persistentKey.c_str();
     }
 
+    /// @brief 表示名を返す。
+    /// @param[in] fallback BeginField で指定が無いときに使う表示名。
     [[nodiscard]] const char* DisplayName(const char* fallback) const
     {
         return m_displayName.empty() ? fallback : m_displayName.c_str();
     }
 
+    /// @brief 現在のフィールドを Inspector に出すかを設定する。
+    /// @param[in] visible false なら出さない。
     void SetFieldVisible(bool visible) { m_fieldVisible = visible; }
+    /// @brief 現在のフィールドを編集できるかを設定する。
+    /// @param[in] enabled false なら編集できない。
     void SetFieldEnabled(bool enabled) { m_fieldEnabled = enabled; }
+    /// @brief 現在のフィールドを読み取り専用にするかを設定する。
+    /// @param[in] readOnly true なら編集できない。
     void SetFieldReadOnly(bool readOnly) { m_fieldReadOnly = readOnly; }
+    /// @brief 現在のフィールドを隠すかを設定する。
+    /// @param[in] hidden true なら Inspector に出さない。
     void SetFieldHidden(bool hidden) { m_fieldHidden = hidden; }
+    /// @brief 現在のフィールドの描画ヒントを設定する。
+    /// @param[in] hint 描画方法。
     void SetFieldHint(FieldHint hint) { m_fieldHint = hint; }
+    /// @brief 表示レンジの下限を設定する (数値の clamp ではない)。
+    /// @param[in] minimum 下限。
     void SetFieldMin(float minimum)
     {
         m_fieldMin = minimum;
@@ -127,6 +156,8 @@ struct IReflector {
         m_fieldMax = maximum;
         m_hasFieldMax = true;
     }
+    /// @brief ドラッグ編集の刻み幅を設定する。
+    /// @param[in] step 刻み幅。0 なら指定なし。
     void SetFieldStep(float step) { m_fieldStep = step; }
     /// @brief 数値の表示に付ける単位の接尾辞 (例: " m"、"°")。値や保存内容は変えない。
     /// @note 書式文字列ではなく接尾辞だけを受け取る。'%' を含んでも Inspector 側で無害化する。
@@ -138,30 +169,51 @@ struct IReflector {
     void SetFieldFormat(std::string_view format) { m_fieldFormat = format; }
     /// @brief 直前に宣言したフィールドの説明文。ゲージのように 1 行に複数のウィジェットを並べる描画が、自分でホバー範囲を決めるために読む。
     void SetFieldTooltip(std::string_view text) { m_fieldTooltip = text; }
+    /// @brief File ヒントで選べる拡張子を設定し、描画ヒントを File にする。
+    /// @param[in] extensions 拡張子の指定 (例: ".physmat")。
     void SetFileExtensions(std::string_view extensions)
     {
         m_fileExtensions = extensions;
         m_fieldHint = FieldHint::File;
     }
+    /// @brief 配列の要素数を Inspector から増減できないようにするかを設定する。
+    /// @param[in] fixed true なら増減できない。
     void SetFixedList(bool fixed) { m_fixedList = fixed; }
+    /// @brief 読み込み時に探す旧キーを設定する。
+    /// @param[in] keys 改名前の永続キー。
     void SetPreviousFieldKeys(const std::vector<std::string>& keys) { m_previousFieldKeys = keys; }
     /// @note 読み込みの最終参照パスだけ true にし、同一 GUID の未解決 wrapper を明示的に再接続する。
     void SetResolveObjectReferences(bool resolve) { m_resolveObjectReferences = resolve; }
+    /// @brief GUID の参照をシーン内のオブジェクトへ解決するか。
     [[nodiscard]] bool ResolveObjectReferences() const { return m_resolveObjectReferences; }
+    /// @brief 読み込み時に探す旧キーの一覧を返す。
     [[nodiscard]] const std::vector<std::string>& PreviousFieldKeys() const { return m_previousFieldKeys; }
 
+    /// @brief 現在のフィールドを Inspector に出すか。隠す指定があれば false。
     [[nodiscard]] bool FieldVisible() const { return m_fieldVisible && !m_fieldHidden; }
+    /// @brief 現在のフィールドを編集できるか。読み取り専用なら false。
     [[nodiscard]] bool FieldEnabled() const { return m_fieldEnabled && !m_fieldReadOnly; }
+    /// @brief 現在のフィールドが読み取り専用か。
     [[nodiscard]] bool FieldReadOnly() const { return m_fieldReadOnly; }
+    /// @brief 現在のフィールドの描画ヒントを返す。
     [[nodiscard]] FieldHint CurrentFieldHint() const { return m_fieldHint; }
+    /// @brief 表示レンジの下限を返す。HasFieldMin が true のときだけ有効。
     [[nodiscard]] float FieldMin() const { return m_fieldMin; }
+    /// @brief 表示レンジの下限が指定されているか。
     [[nodiscard]] bool HasFieldMin() const { return m_hasFieldMin; }
+    /// @brief 表示レンジの上限を返す。HasFieldMax が true のときだけ有効。
     [[nodiscard]] float FieldMax() const { return m_fieldMax; }
+    /// @brief 表示レンジの上限が指定されているか。
     [[nodiscard]] bool HasFieldMax() const { return m_hasFieldMax; }
+    /// @brief ドラッグ編集の刻み幅を返す。0 なら指定なし。
     [[nodiscard]] float FieldStep() const { return m_fieldStep; }
+    /// @brief 値の後ろに付ける単位の接尾辞を返す。
     [[nodiscard]] const std::string& FieldUnit() const { return m_fieldUnit; }
+    /// @brief 小数の表示桁数を返す。負の値は指定なし。
     [[nodiscard]] int FieldDecimals() const { return m_fieldDecimals; }
+    /// @brief 完全指定の printf 書式を返す。空なら指定なし。
     [[nodiscard]] const std::string& FieldFormat() const { return m_fieldFormat; }
+    /// @brief 説明文を返す。空なら指定なし。
     [[nodiscard]] const std::string& FieldTooltip() const { return m_fieldTooltip; }
 
     /// @brief 宣言された書式・桁数・単位から、数値ウィジェットへ渡す printf 書式を作る。
@@ -187,20 +239,49 @@ struct IReflector {
         }
         return format;
     }
+    /// @brief File ヒントで選べる拡張子の指定を返す。
     [[nodiscard]] const std::string& FileExtensions() const { return m_fileExtensions; }
+    /// @brief 配列の要素数が固定か。
     [[nodiscard]] bool FixedList() const { return m_fixedList; }
 
+    /// @brief float のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, float& v) = 0;
+    /// @brief int のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, int& v) = 0;
+    /// @brief bool のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, bool& v) = 0;
+    /// @brief Vector2 のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, math::Vector2& v) = 0;
+    /// @brief Vector3 のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, math::Vector3& v) = 0;
+    /// @brief Vector4 のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, math::Vector4& v) = 0;
+    /// @brief 文字列 のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, std::string& v) = 0;
+    /// @brief Quaternion のフィールドを読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。保存では読み、読み込みでは上書きする。
     virtual void Field(const char* name, math::Quaternion& v) = 0;
 
     /// @note 参照型。デフォルト実装は非対応 Reflector へのフォールバック。
     virtual void Field(const char* name, EntityID& v) {}
+    /// @brief エンティティ参照のフィールドを読み書きする。GUID があれば ObjectReferenceField へ渡す。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 参照。
     virtual void Field(const char* name, EntityRef& v)
     {
         if (v.guid.empty()) {
@@ -213,6 +294,9 @@ struct IReflector {
         v.id = value.id;
         v.sceneGeneration = value.sceneGeneration;
     }
+    /// @brief Prefab 参照のフィールドを読み書きする。既定はパス文字列として扱う。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 参照。
     virtual void Field(const char* name, PrefabRef& v)  { Field(name, v.path); }
     /// @note DataAsset (純共有 ScriptableObject) 参照。既定は path 文字列をそのまま保存/復元するため TOML リフレクタは無変更でよい。
     /// @note Inspector の ImGuiReflector だけがアセットスロット UI を上書きする。
@@ -227,41 +311,65 @@ struct IReflector {
         (void)type;
         Field(name, v.path);
     }
+    /// @brief float の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<float>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief int の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<int>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief bool の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<bool>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief 文字列 の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<std::string>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief Vector2 の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<math::Vector2>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief Vector3 の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<math::Vector3>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief Vector4 の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<math::Vector4>& values)
     {
         (void)name;
         (void)values;
     }
+    /// @brief エンティティ参照 の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void ListField(const char* name, std::vector<EntityRef>& values)
     {
         (void)name;
@@ -277,6 +385,9 @@ struct IReflector {
         Field(name, stored);
         v = static_cast<uint32_t>(stored);
     }
+    /// @brief uint32_t の配列を読み書きする。既定は int の配列へビットを写す。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 要素。
     virtual void UInt32ListField(const char* name, std::vector<uint32_t>& values)
     {
         std::vector<int> stored;
@@ -309,6 +420,10 @@ struct IReflector {
         (void)typeName;
         ListField(name, values);
     }
+    /// @brief 型付き Asset 参照の配列を読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] values 参照の配列。
+    /// @param[in] type 参照できるアセットの種類。
     virtual void AssetListField(const char* name,
                                 std::vector<ScriptAssetReference>& values,
                                 ScriptAssetType type)
@@ -317,6 +432,9 @@ struct IReflector {
         (void)values;
         (void)type;
     }
+    /// @brief 入れ子の値型を読み書きする。BeginObject と EndObject で挟んで Reflect を呼ぶ。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] value 対象の値型。
     virtual void ObjectField(const char* name, IScriptSerializable& value)
     {
         // BeginObject / EndObject へ委譲する。BeginObject を実装したリフレクタは入れ子化も自動的に手に入る。
@@ -324,6 +442,9 @@ struct IReflector {
         value.Reflect(*this);
         EndObject();
     }
+    /// @brief 型名つきで保存される参照を読み書きする。既定は実体の Reflect だけを呼ぶ。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] value 参照。
     virtual void ReferenceField(const char* name, ScriptSerializedReference& value)
     {
         (void)name;
@@ -341,6 +462,9 @@ struct IReflector {
     /// @note 状態は次の BeginField まで残る。戻し忘れると後続の Field が前のキーを引き継ぎ、TOML が同じキーへの二重挿入を黙って捨てるためエラーも警告もなく保存されなくなる。BeginField を直に呼んだら必ず呼ぶこと。
     void EndField() { BeginField(nullptr, nullptr); }
 
+    /// @brief Vector3 を色として読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 色。
     void ColorField(const char* name, math::Vector3& v)
     {
         BeginField(name, name);
@@ -348,6 +472,9 @@ struct IReflector {
         Field(name, v);
         EndField();
     }
+    /// @brief Vector4 を色として読み書きする。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 色 (RGBA)。
     void ColorField(const char* name, math::Vector4& v)
     {
         BeginField(name, name);
@@ -389,7 +516,16 @@ struct IReflector {
     /// @note デフォルトは Field へフォールバックする。
     /// @{
     virtual void FloatRange(const char* name, float& v, float min, float max)  { Field(name, v); }
+    /// @brief 範囲つきの int を読み書きする。既定は Field と同じ。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 値。
+    /// @param[in] min 下限。
+    /// @param[in] max 上限。
     virtual void IntRange(const char* name, int& v, int min, int max)          { Field(name, v); }
+    /// @brief ラベルで選ぶ列挙値を読み書きする。既定は int の Field と同じ。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v 選択中の添字。
+    /// @param[in] labels 選択肢のラベル。
     virtual void Enum(const char* name, int& v, std::span<const char* const> labels) { Field(name, v); }
     /// @brief 型付きオブジェクト参照スロット。typeName が非空ならその Script 型を持つ GameObject だけを受け付ける (Inspector のドロップ型チェック用)。
     /// @note 型指定はUIだけに使い、永続GUIDは通常参照と同じ経路で保持する。
@@ -400,6 +536,8 @@ struct IReflector {
     }
     /// @brief 直前に描画したフィールドへ説明ツールチップを付ける (Inspector のみ表示、シリアライズ非対象)。
     virtual void Tooltip(const char* text) {}
+    /// @brief 折りたたみ可能な見出しを出す。Inspector だけが描く。
+    /// @param[in] label 見出し。
     virtual void Group(const char* label) {}
     /// @brief 折りたたまない区切り見出し。Inspector だけが描き、保存には影響しない。
     virtual void Section(const char* label) { (void)label; }
@@ -418,8 +556,17 @@ struct IReflector {
         (void)name;
         (void)detail;
     }
+    /// @brief 文字列の読み取り専用項目を表示する。Inspector だけが描く。
+    /// @param[in] name 表示名。
+    /// @param[in] v 表示する値。
     virtual void Readonly(const char* name, const std::string& v) {}
+    /// @brief float の読み取り専用項目を表示する。Inspector だけが描く。
+    /// @param[in] name 表示名。
+    /// @param[in] v 表示する値。
     virtual void Readonly(const char* name, float v)  {}
+    /// @brief int の読み取り専用項目を表示する。Inspector だけが描く。
+    /// @param[in] name 表示名。
+    /// @param[in] v 表示する値。
     virtual void Readonly(const char* name, int v)    {}
     /// @}
 
@@ -430,6 +577,7 @@ struct IReflector {
     /// @brief BeginObject / EndObject で挟んだ範囲を 1 つの入れ子オブジェクトとして扱う。
     /// @note 既定実装は何もしない (= 親と同じ階層へフラット展開、未対応リフレクタと後方互換)。ObjectField でなくスコープ対なのは継承を要求しないため。ObjectField だと renderer::BloomSettings のような他層の構造体に Scene 層の interface が要り、RenderSettings.hpp が Script.hpp を include して依存方向が逆流する。
     virtual void BeginObject(const char* name) { (void)name; }
+    /// @brief BeginObject で始めた入れ子を閉じる。
     virtual void EndObject() {}
 
     /// @brief 構造体の配列。現在の要素数を渡し、リフレクタが決めた新しい要素数を返す。
@@ -440,13 +588,17 @@ struct IReflector {
         (void)name;
         return count;
     }
+    /// @brief 配列の要素の範囲を始める。
+    /// @param[in] index 要素の添字。
     virtual void BeginObjectElement(std::size_t index) { (void)index; }
+    /// @brief BeginObjectElement で始めた要素の範囲を閉じる。
     virtual void EndObjectElement() {}
 
     /// @brief 削除要求のインデックスを返す。要素数未満なら呼び出し側がその要素を erase する。
     /// @return 削除要求が無い場合は NO_REMOVE。
     /// @note 要素数の増加は BeginObjectList の戻り値 + resize で表せるが、途中の要素を消す操作は resize では表せない (必ず末尾が落ちる) ため、削除だけ別経路で伝える。
     static constexpr std::size_t NO_REMOVE = static_cast<std::size_t>(-1);
+    /// @brief 配列の削除要求を受け取る。
     [[nodiscard]] virtual std::size_t EndObjectList() { return NO_REMOVE; }
 
     /// @brief 時間 → 値 / 色のカーブ。Inspector は専用のキャンバスエディタを出す。
@@ -456,6 +608,9 @@ struct IReflector {
         (void)name;
         (void)v;
     }
+    /// @brief パーティクルのグラデーションを読み書きする。既定は何もしない。
+    /// @param[in] name 保存キー。
+    /// @param[in,out] v グラデーション。
     virtual void Field(const char* name, renderer::ParticleGradient& v)
     {
         (void)name;
@@ -518,26 +673,26 @@ struct IReflector {
     /// @}
 
 private:
-    std::string m_persistentKey;
-    std::string m_displayName;
-    bool m_fieldVisible = true;
-    bool m_fieldEnabled = true;
-    bool m_fieldReadOnly = false;
-    bool m_fieldHidden = false;
-    FieldHint m_fieldHint = FieldHint::Default;
-    float m_fieldMin = 0.0f;
-    bool m_hasFieldMin = false;
-    float m_fieldMax = 0.0f;
-    bool m_hasFieldMax = false;
-    float m_fieldStep = 0.0f;
+    std::string m_persistentKey; ///< 保存キー。Scene や Prefab へ書く名前で、表示名を変えても変わらない。
+    std::string m_displayName; ///< Inspector に表示する名前。
+    bool m_fieldVisible = true; ///< false なら Inspector に出さない。
+    bool m_fieldEnabled = true; ///< false なら表示するが編集できない。
+    bool m_fieldReadOnly = false; ///< true なら表示し、編集できない状態にする。
+    bool m_fieldHidden = false; ///< true なら Inspector に出さない。
+    FieldHint m_fieldHint = FieldHint::Default; ///< Inspector の描画方法の指定。
+    float m_fieldMin = 0.0f; ///< 数値フィールドの下限。m_hasFieldMin が true のときだけ有効。
+    bool m_hasFieldMin = false; ///< m_fieldMin が指定されたか。
+    float m_fieldMax = 0.0f; ///< 数値フィールドの上限。m_hasFieldMax が true のときだけ有効。
+    bool m_hasFieldMax = false; ///< m_fieldMax が指定されたか。
+    float m_fieldStep = 0.0f; ///< ドラッグ編集の刻み幅。0 なら指定なし。
     std::string m_fieldUnit; ///< 数値の後ろに付ける単位の接尾辞。
     int m_fieldDecimals = -1; ///< 小数の表示桁数。負の値は指定なし。
     std::string m_fieldFormat; ///< 完全指定の printf 書式。空なら単位と桁数から作る。
     std::string m_fieldTooltip; ///< 宣言された説明文。空なら無し。
-    std::string m_fileExtensions;
-    bool m_fixedList = false;
-    bool m_resolveObjectReferences = false;
-    std::vector<std::string> m_previousFieldKeys;
+    std::string m_fileExtensions; ///< File ヒントで選べる拡張子の指定。
+    bool m_fixedList = false; ///< true なら配列の要素数を Inspector から増減できない。
+    bool m_resolveObjectReferences = false; ///< true なら GUID の参照をシーン内のオブジェクトへ解決する。
+    std::vector<std::string> m_previousFieldKeys; ///< 読み込み時に、改名前のキーを探すための旧キー一覧。
 };
 
 

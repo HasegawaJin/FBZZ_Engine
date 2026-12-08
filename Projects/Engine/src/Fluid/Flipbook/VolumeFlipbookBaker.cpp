@@ -72,64 +72,64 @@ constexpr const char* kUploadShaderPath = "Assets/Shaders/Bake/VolumeFlipbook/Vo
 
 /// @note VolumeUpload.cs.hlsl の cbuffer と 1:1。
 struct alignas(16) UploadConstants {
-    std::uint32_t resolution;
-    std::uint32_t pad[3];
+    std::uint32_t resolution; ///< ボリュームの 1 辺のボクセル数。
+    std::uint32_t pad[3]; ///< 16 バイト境界へ揃える予約。
 };
 static_assert(sizeof(math::Vector4) == 16, "VolumeUpload.cs.hlsl は float4 の StructuredBuffer として読む");
 
 /// @note VolumeRaymarch.hlsl の cbuffer と 1:1。
 struct alignas(16) RaymarchConstants {
-    float camRight[3];
-    float halfExtent;
-    float camUp[3];
-    std::uint32_t tileSize;
-    float camForward[3];
-    std::uint32_t raySteps;
-    float toLight[3];
-    std::uint32_t shadowSteps;
-    float lightColor[3];
-    float extinction;
-    float ambient[3];
-    float emissionIntensity;
-    std::uint32_t displayMode;
-    float anisotropy;
-    float previewMotionScale;
-    std::uint32_t background;
-    float exposure;
-    float liquidThreshold;
-    float liquidSoftness;
-    float liquidExtinction;
-    float liquidSpecular;
-    float liquidGloss;
-    float liquidFresnelF0;
-    float voxelSize;
+    float camRight[3]; ///< カメラの右方向 (ワールド空間)。
+    float halfExtent; ///< 投影範囲の半幅 [bake 単位]。
+    float camUp[3]; ///< カメラの上方向 (ワールド空間)。
+    std::uint32_t tileSize; ///< 1 タイルの 1 辺 [px]。
+    float camForward[3]; ///< カメラの前方向 (ワールド空間)。
+    std::uint32_t raySteps; ///< 視線方向の積分の刻み数。
+    float toLight[3]; ///< 光源へ向かう単位ベクトル。
+    std::uint32_t shadowSteps; ///< 影の積分の刻み数。
+    float lightColor[3]; ///< 光の色。
+    float extinction; ///< 媒質の消散係数。
+    float ambient[3]; ///< 環境光の色。
+    float emissionIntensity; ///< 発光の強さ。
+    std::uint32_t displayMode; ///< 0 ならベイク用の生値、1 ならプレビュー (色)、2 ならプレビュー (α)。
+    float anisotropy; ///< 散乱の異方性。
+    float previewMotionScale; ///< プレビューでの速度の見え方の倍率。
+    std::uint32_t background; ///< プレビューの背景。0 が暗、1 が明、2 がチェッカー。
+    float exposure; ///< 露出。
+    float liquidThreshold; ///< 液体と判定する割合のしきい値。
+    float liquidSoftness; ///< 液体の表面のぼかし幅。
+    float liquidExtinction; ///< 液体の消散係数。
+    float liquidSpecular; ///< 液体の鏡面の強さ。
+    float liquidGloss; ///< 液体の鏡面の鋭さ。
+    float liquidFresnelF0; ///< 液体のフレネル反射の垂直入射値 F0。
+    float voxelSize; ///< 1 ボクセルの幅 [bake 単位]。
     float albedoRamp[kVolumeRampStops][4];
     float emissionRamp[kVolumeRampStops][4];
-    std::uint32_t sixWay;
-    std::uint32_t octaves;
-    std::uint32_t blackbody;
-    std::uint32_t frameIndex;
-    float skyOcclusion;
-    float detailStrength;
-    float detailScale;
-    float detailPeriod;
-    float time;
-    float kelvinMin;
-    float kelvinMax;
-    std::uint32_t distortion;
-    float distortionScale;
-    std::uint32_t fireEmission;
-    float fireEmissionExtinction;
-    float distortionPad;
-    float blackbodyLutMaxKelvin;
-    float blackbodyLutPad[3];
+    std::uint32_t sixWay; ///< 1 なら 6 方向ライトマップをタイル 2 と 3 に描く。
+    std::uint32_t octaves; ///< 多重散乱の段数。1 は単散乱。
+    std::uint32_t blackbody; ///< 1 なら発光の色を黒体放射で決める。
+    std::uint32_t frameIndex; ///< 標本位置のずれをコマごとに変えるためのコマ番号。
+    float skyOcclusion; ///< 環境光を上の煙が遮る割合。
+    float detailStrength; ///< 格子より細かい起伏の強さ。0 で無効。
+    float detailScale; ///< 起伏の空間スケール。
+    float detailPeriod; ///< 起伏を流れに乗せて入れ替える周期 [s]。
+    float time; ///< このコマの時刻 [s]。
+    float kelvinMin; ///< 黒体放射の色の下限の色温度 [K]。これより冷たい所もこの温度の色にする。
+    float kelvinMax; ///< 温度 1 に当たる色温度 [K]。
+    std::uint32_t distortion; ///< 1 なら色の代わりに歪みマップの生値を描く。
+    float distortionScale; ///< 歪みのプレビューの符号化にだけ使う倍率。
+    std::uint32_t fireEmission; ///< 1 なら Fire の放射を密度と独立して積分する。
+    float fireEmissionExtinction; ///< Fire の 6 方向マスクと速度の重みに使う係数。放射には掛けない。
+    float distortionPad; ///< 16 バイト境界へ揃える予約。
+    float blackbodyLutMaxKelvin; ///< 黒体放射の色テーブルが表す色温度の上限 [K]。
+    float blackbodyLutPad[3]; ///< 16 バイト境界へ揃える予約。
     float blackbodyColorLut[kFluidFireColorLutSamples][4];
 };
 static_assert(sizeof(RaymarchConstants) == 4448, "VolumeRaymarch.hlsl の cbuffer と一致させること");
 
 /// @note WIC (PNG の書き出し) は呼び出しスレッドで COM が初期化されている必要がある。
 struct ComScope {
-    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED); ///< CoInitializeEx の結果。成功したときだけ CoUninitialize を対にする。
     ~ComScope()
     {
         if (SUCCEEDED(result)) {
@@ -784,7 +784,7 @@ void VolumeFlipbookBaker::RecordPreview(renderer::IRenderer& renderer, renderer:
                                         const VolumeFlipbookBakeSettings& settings, float time,
                                         const VolumePreviewOptions& options)
 {
-    // ディスクの .fluid を見るこれまでの呼び出し。版数 0 = «編集中の中身は無い»。
+    // ディスクの .fluid を見る呼び出し。版数 0 = «編集中の中身は無い»。
     RecordPreview(renderer, resources, settings, time, options, nullptr, 0);
 }
 

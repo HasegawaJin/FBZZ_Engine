@@ -49,7 +49,7 @@ struct Skeleton {
     /// @note bones と同じインデックス。BuildReferencePose() がロード時に一度だけ構築する。
 
     /// @note 単位行列は正しくない: 頂点がモデル空間そのまま格納されるアセット (Mixamo 等) 以外は、
-    /// @note モデルが倒れる・原点へ潰れるといった破綻が起きる。Unity / Unreal と同じく無アニメ時は
+    /// @note モデルが倒れる・原点へ潰れるといった破綻が起きる。無アニメ時は
     /// @note このリファレンスポーズを既定とする。
     std::vector<math::Matrix4> referencePose; ///< 未再生時に使用する基準姿勢のスキニング行列列。
 };

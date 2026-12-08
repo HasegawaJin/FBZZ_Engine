@@ -21,17 +21,17 @@ constexpr uint32_t FZTERRAIN_PATH_LEN = 256;
 
 struct FzTerrainHeader {
     char     magic[4];          ///< 地形データの識別子 "FZTN"。
-    uint32_t version;
-    uint32_t columns;
-    uint32_t rows;
-    float    cellSize;
-    float    maxHeight;
-    uint32_t chunkSize;
-    uint32_t layerCount;
+    uint32_t version; ///< 形式の版番号 FZTERRAIN_VERSION。
+    uint32_t columns; ///< 頂点格子の列数。
+    uint32_t rows; ///< 頂点格子の行数。
+    float    cellSize; ///< 格子の間隔 [m]。
+    float    maxHeight; ///< 高さデータ 1.0 に対応する高さ [m]。
+    uint32_t chunkSize; ///< チャンクの 1 辺のセル数。
+    uint32_t layerCount; ///< マテリアル層の数。
     uint32_t holeCount;         ///< v2 から。v1 では予約領域 (0)
     float    heightBlendDepth;  ///< v2 から。v1 では予約領域 (0)
     uint32_t surfaceVertexCount; ///< v3 は穴の後ろに表面材質パス、ローカル空間の float3 頂点、三角形リストの添字の順で追加する。
-    uint32_t surfaceIndexCount;
+    uint32_t surfaceIndexCount; ///< 表面形状の三角形リストのインデックス数。
 };
 /// @note v1 の _pad[4] を holeCount / heightBlendDepth に割り当てたので大きさは変わらない。
 static_assert(sizeof(FzTerrainHeader) == 48, "FzTerrainHeader size mismatch");

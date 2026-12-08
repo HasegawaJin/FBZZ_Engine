@@ -39,8 +39,8 @@ TextureAnalysis Fail(std::string message)
 
 /// RGBA float の平面。解析は全てこの形に落としてから行う。
 struct Pixels {
-    int width = 0;
-    int height = 0;
+    int width = 0; ///< 画像の幅 [px]。
+    int height = 0; ///< 画像の高さ [px]。
     std::vector<float> rgba; ///< 幅 × 高さ × 4 チャンネル。
 
     [[nodiscard]] const float* At(int x, int y) const

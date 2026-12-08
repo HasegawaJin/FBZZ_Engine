@@ -20,19 +20,19 @@ namespace fbzz::asset {
 namespace {
 
 struct CachedCapabilities {
-    std::filesystem::file_time_type timestamp;
-    renderer::ShaderCapabilities value;
+    std::filesystem::file_time_type timestamp; ///< キャッシュした時点のファイルの更新時刻。変わったら読み直す。
+    renderer::ShaderCapabilities value; ///< 解析したシェーダーの能力。
 };
 
 struct PreparedShaderReference {
-    std::string reference;
-    std::string guid;
-    std::string path;
-    std::string metaPath;
-    std::filesystem::path nativeSourcePath;
-    std::filesystem::path nativeMetaPath;
-    uint64_t databaseRevision = 0;
-    bool hasDatabaseRevision = false;
+    std::string reference; ///< 参照の文字列そのもの。
+    std::string guid; ///< GUID 参照のときの GUID。
+    std::string path; ///< 解決したアセットのパス。
+    std::string metaPath; ///< .meta のパス。
+    std::filesystem::path nativeSourcePath; ///< ネイティブ形式のソースのパス。
+    std::filesystem::path nativeMetaPath; ///< ネイティブ形式の .meta のパス。
+    uint64_t databaseRevision = 0; ///< 解決した時点のアセットデータベースの版番号。
+    bool hasDatabaseRevision = false; ///< databaseRevision が有効か。
 };
 
 /// @note 保持するのは参照の解析とネイティブパスへの変換のみ。ファイルの存在とメタデータの更新時刻は参照解決ごとに確認する。
@@ -62,9 +62,9 @@ public:
         return entry;
     }
 private:
-    static constexpr size_t MAXIMUM_REFERENCES = 32;
-    std::vector<PreparedShaderReference> m_entries;
-    size_t m_nextEviction = 0;
+    static constexpr size_t MAXIMUM_REFERENCES = 32; ///< 保持する参照の最大数。
+    std::vector<PreparedShaderReference> m_entries; ///< 解析済みの参照。
+    size_t m_nextEviction = 0; ///< 満杯のときに次に置き換える位置。順番に置き換える。
 };
 
 PreparedShaderReference& PrepareShaderReference(std::string_view reference)

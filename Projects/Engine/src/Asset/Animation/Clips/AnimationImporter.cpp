@@ -14,88 +14,88 @@ namespace fbzz::asset {
 namespace {
 
 struct FzAnimV3Extension {
-    double   durationSeconds;
-    float    frameRate;
-    uint8_t  loop;
-    uint8_t  hasRootMotion;
-    uint8_t  rootMotionApplyXZ;
-    uint8_t  rootMotionApplyY;
-    uint8_t  rootMotionApplyRotation;
-    uint8_t  optimized;
-    uint8_t  _pad[2];
-    uint32_t rootMotionTrackIndex;
-    uint32_t eventCount;
-    uint32_t propertyTrackCount;
-    float    positionError;
-    float    rotationErrorDegrees;
-    float    scaleError;
+    double   durationSeconds; ///< クリップの長さ [s]。
+    float    frameRate; ///< サンプリングのフレームレート [fps]。
+    uint8_t  loop; ///< 0 以外ならループ再生。
+    uint8_t  hasRootMotion; ///< 0 以外ならルートモーションを持つ。
+    uint8_t  rootMotionApplyXZ; ///< 0 以外なら XZ 平面の移動をルートモーションとして適用する。
+    uint8_t  rootMotionApplyY; ///< 0 以外なら Y 方向の移動をルートモーションとして適用する。
+    uint8_t  rootMotionApplyRotation; ///< 0 以外なら回転をルートモーションとして適用する。
+    uint8_t  optimized; ///< 0 以外ならキーの間引きを適用済み。
+    uint8_t  _pad[2]; ///< 8 バイト境界へ揃える予約。
+    uint32_t rootMotionTrackIndex; ///< ルートモーションに使うトラックの添字。
+    uint32_t eventCount; ///< イベントの数。
+    uint32_t propertyTrackCount; ///< プロパティトラックの数。
+    float    positionError; ///< 間引きで許した位置の誤差。
+    float    rotationErrorDegrees; ///< 間引きで許した回転の誤差 [度]。
+    float    scaleError; ///< 間引きで許したスケールの誤差。
 };
 static_assert(sizeof(FzAnimV3Extension) == 48, "FzAnimV3Extension size mismatch");
 
 struct FzAnimEventV3 {
-    double  time;
-    char    name[64];
-    int32_t intParam;
-    float   floatParam;
+    double  time; ///< イベントの時刻。
+    char    name[64]; ///< イベント名 (終端 NUL を含む)。
+    int32_t intParam; ///< イベントの整数引数。
+    float   floatParam; ///< イベントの小数引数。
 };
 static_assert(sizeof(FzAnimEventV3) == 80, "FzAnimEventV3 size mismatch");
 
 struct FzAnimTrackHeaderV3 {
-    char     targetPath[256];
-    char     nodeName[128];
-    uint8_t  interp;
-    uint8_t  _pad[3];
-    uint32_t positionCount;
-    uint32_t rotationCount;
-    uint32_t scaleCount;
+    char     targetPath[256]; ///< 対象の階層パス。
+    char     nodeName[128]; ///< 対象のノード名。
+    uint8_t  interp; ///< 補間方法 (AnimInterp の値)。
+    uint8_t  _pad[3]; ///< 4 バイト境界へ揃える予約。
+    uint32_t positionCount; ///< 位置キーの数。
+    uint32_t rotationCount; ///< 回転キーの数。
+    uint32_t scaleCount; ///< スケールキーの数。
 };
 static_assert(sizeof(FzAnimTrackHeaderV3) == 400, "FzAnimTrackHeaderV3 size mismatch");
 
 struct FzPropertyTrackHeaderV3 {
-    char     targetPath[256];
-    char     componentType[64];
-    char     propertyName[128];
-    uint8_t  targetType;
-    uint8_t  valueType;
-    uint8_t  interp;
-    uint8_t  _pad;
-    int32_t  materialSlot;
-    int32_t  meshIndex;
-    uint32_t floatCount;
-    uint32_t vector2Count;
-    uint32_t vector3Count;
-    uint32_t vector4Count;
-    uint32_t intCount;
-    uint32_t boolCount;
+    char     targetPath[256]; ///< 対象の階層パス。
+    char     componentType[64]; ///< 対象のコンポーネント型名。
+    char     propertyName[128]; ///< 対象のプロパティ名。
+    uint8_t  targetType; ///< 対象の種類 (AnimTargetType の値)。
+    uint8_t  valueType; ///< 値の型 (AnimValueType の値)。
+    uint8_t  interp; ///< 補間方法 (AnimInterp の値)。
+    uint8_t  _pad; ///< 予約。
+    int32_t  materialSlot; ///< 対象のマテリアルスロット。対象がマテリアルでなければ未使用。
+    int32_t  meshIndex; ///< 対象のメッシュの添字。
+    uint32_t floatCount; ///< float キーの数。
+    uint32_t vector2Count; ///< Vector2 キーの数。
+    uint32_t vector3Count; ///< Vector3 キーの数。
+    uint32_t vector4Count; ///< Vector4 キーの数。
+    uint32_t intCount; ///< int キーの数。
+    uint32_t boolCount; ///< bool キーの数。
 };
 static_assert(sizeof(FzPropertyTrackHeaderV3) == 484, "FzPropertyTrackHeaderV3 size mismatch");
 
 struct FzFloatKeyV3 {
-    double time;
-    float value;
-    float inTangent;
-    float outTangent;
-    float _pad;
+    double time; ///< キーの時刻 [tick]。
+    float value; ///< キーの値。
+    float inTangent; ///< 入る側の接線。
+    float outTangent; ///< 出る側の接線。
+    float _pad; ///< 24 バイトへ揃える予約。
 };
 static_assert(sizeof(FzFloatKeyV3) == 24, "FzFloatKeyV3 size mismatch");
 
 struct FzVector2KeyV3 {
-    double time;
+    double time; ///< キーの時刻 [tick]。
     float x, y;
 };
 struct FzVector4KeyV3 {
-    double time;
+    double time; ///< キーの時刻 [tick]。
     float x, y, z, w;
 };
 struct FzIntKeyV3 {
-    double time;
-    int32_t value;
-    int32_t _pad;
+    double time; ///< キーの時刻 [tick]。
+    int32_t value; ///< キーの値。
+    int32_t _pad; ///< 16 バイトへ揃える予約。
 };
 struct FzBoolKeyV3 {
-    double time;
-    uint8_t value;
-    uint8_t _pad[7];
+    double time; ///< キーの時刻 [tick]。
+    uint8_t value; ///< キーの値 (0 か 1)。
+    uint8_t _pad[7]; ///< 16 バイトへ揃える予約。
 };
 
 /// @brief rootMotionTrackIndex から人が読めるノード名を復元する。

@@ -28,10 +28,10 @@ constexpr std::string_view kSpriteMarker = "::sprite::";
 /// 1 回きりなので索引もそのとき作る。
 struct CachedMeta {
     std::filesystem::file_time_type writeTime{};
-    bool                            valid = false;
-    TextureImportSettings           settings;
-    std::unordered_map<std::string, std::size_t> byId;
-    std::unordered_map<std::string, std::size_t> byName;
+    bool                            valid = false; ///< 解析に成功したか。
+    TextureImportSettings           settings; ///< .meta から読んだ import 設定。
+    std::unordered_map<std::string, std::size_t> byId; ///< Sprite の ID から sprites の添字を引く索引。
+    std::unordered_map<std::string, std::size_t> byName; ///< Sprite の名前から sprites の添字を引く索引。
 };
 
 std::mutex& MetaCacheMutex()

@@ -22,20 +22,20 @@ enum class ProceduralFlipbookPreset : std::uint8_t {
 /// @note 1行を1本のアニメーションとして生成する。
 /// @note ParticleFlipbookSettings::spriteRandomRow と一致させ、行ごとに見た目の異なる粒子を選べるようにする。
 struct ProceduralFlipbookSettings {
-    ProceduralFlipbookPreset preset = ProceduralFlipbookPreset::Smoke;
-    int frameSize = 128;
-    int columns = 8;
-    int rows = 2;
-    std::uint32_t seed = 1;
-    float noiseScale = 4.0f;
-    float warpStrength = 0.65f;
+    ProceduralFlipbookPreset preset = ProceduralFlipbookPreset::Smoke; ///< 生成する絵の種類。
+    int frameSize = 128; ///< 1 コマの 1 辺 [px]。
+    int columns = 8; ///< アトラスの列数。
+    int rows = 2; ///< アトラスの行数。1 行が 1 本のアニメーションになる。
+    std::uint32_t seed = 1; ///< 乱数のシード。同じ値なら同じ絵になる。
+    float noiseScale = 4.0f; ///< ノイズの空間周波数の倍率。
+    float warpStrength = 0.65f; ///< ノイズによる歪みの強さ。
 };
 
 /// @note 生成結果は実ファイルパスを返す。Editor側でAssets起点パスへ正規化してアセットへ保存する。
 struct ProceduralVFXTextureResult {
-    bool success = false;
-    std::string message;
-    std::string albedoPath;
+    bool success = false; ///< 生成に成功したか。
+    std::string message; ///< 失敗の理由、または成功時の要約。
+    std::string albedoPath; ///< 書き出した PNG の実ファイルパス。
 };
 
 /// @note outputDirectoryへ衝突しない連番名でPNGを書き出す。

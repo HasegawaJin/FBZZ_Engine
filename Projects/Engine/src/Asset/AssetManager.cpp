@@ -497,7 +497,7 @@ static std::string LibraryBakedPath(const std::string& absPath, const std::strin
 }
 
 /// @brief モデル原本 の恒久 GUID から Library/Baked 内のモデルコンテナを引く。
-/// @note Scene / Component には Unity と同じく原本 .fbx を保存し、再生成可能な .fzasset は
+/// @note Scene / Component には原本 .fbx を保存し、再生成可能な .fzasset は
 /// @note AssetBrowser や Inspector に露出しない内部キャッシュとして扱う。
 static std::string LibraryBakedModelPathFromFbx(const std::string& fbxAbsPath, const std::string& basePath)
 {

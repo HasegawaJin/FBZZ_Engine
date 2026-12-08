@@ -16,8 +16,8 @@ namespace fbzz::core {
 /// @note クラッシュ経路はロックを取らず best-effort で読むため、進行中の 1 行は欠けうる。
 class CrashLogTail final : public ILogSink {
 public:
-    static constexpr size_t LINE_COUNT = 200;
-    static constexpr size_t LINE_BYTES = 512;
+    static constexpr size_t LINE_COUNT = 200; ///< 保持する行数。
+    static constexpr size_t LINE_BYTES = 512; ///< 1 行の最大バイト数。
 
     void OnLog(const LogEntry& entry) override
     {

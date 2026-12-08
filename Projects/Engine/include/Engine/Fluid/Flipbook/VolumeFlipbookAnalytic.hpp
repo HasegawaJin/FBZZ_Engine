@@ -71,10 +71,10 @@ static_assert(sizeof(VolumeFillPuffGpu) == 128, "VolumeFill.cs.hlsl の VolumePu
 
 /// @note VolumeFill.cs.hlsl の cbuffer。
 struct alignas(16) VolumeFillHeader {
-    std::uint32_t resolution = 64;
-    std::uint32_t puffCount = 0;
-    float noiseFrequency = 2.2f;
-    float noiseAmplitude = 0.7f;
+    std::uint32_t resolution = 64; ///< ボリュームの 1 辺のボクセル数。
+    std::uint32_t puffCount = 0; ///< 粒子の山の数。
+    float noiseFrequency = 2.2f; ///< ノイズの空間周波数。
+    float noiseAmplitude = 0.7f; ///< ノイズの振幅。
 };
 static_assert(sizeof(VolumeFillHeader) == 16, "VolumeFill.cs.hlsl の cbuffer と一致させること");
 

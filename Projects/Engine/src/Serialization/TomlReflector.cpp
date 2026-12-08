@@ -178,7 +178,7 @@ void TomlReadReflector::AssetField(const char* name, scene::ScriptAssetReference
         value.guid = (*table)["guid"].value_or(std::string{});
         value.path = (*table)["path"].value_or(std::string{});
     } else if (const auto path = node->value<std::string>()) {
-        // 以前の DataAsset は path 文字列だけを保存していた。
+        // path 文字列だけを保存した形式も読めるようにする。
         value.Clear();
         value.SetPath(*path);
     }

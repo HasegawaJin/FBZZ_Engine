@@ -72,10 +72,10 @@ public:
     }
 
 private:
-    CursorInputOwner m_owner = CursorInputOwner::GAME; ///< 明示的なホストの引き渡し前は、既定の所有権で従来のスタンドアロン起動時の挙動を保つ。
-    CursorSuspendReason m_reason = CursorSuspendReason::NONE;
-    bool m_windowActive = true;
-    bool m_physicalInputAllowed = true;
+    CursorInputOwner m_owner = CursorInputOwner::GAME; ///< 入力の所有者。ホストが引き渡すまでは GAME とし、スタンドアロン起動で入力を受けられるようにする。
+    CursorSuspendReason m_reason = CursorSuspendReason::NONE; ///< ゲームが入力を所有していないときの、拘束を中断している理由。
+    bool m_windowActive = true; ///< ウィンドウがアクティブか。
+    bool m_physicalInputAllowed = true; ///< 物理入力を受けてよいか。
 };
 
 } // namespace fbzz::core::cursor_detail

@@ -101,9 +101,9 @@ protected:
     }
 
 private:
-    bool m_overwrite = true;
-    std::vector<toml::table*> m_stack;
-    std::vector<toml::array*> m_listStack;
+    bool m_overwrite = true; ///< true なら同名のキーを上書きし、false なら既存のキーを残す。
+    std::vector<toml::table*> m_stack; ///< 書き込み中のテーブルの入れ子。末尾が現在のスコープ。
+    std::vector<toml::array*> m_listStack; ///< 書き込み中の配列の入れ子。末尾が現在の配列。
 };
 
 /// @brief toml::table から値型フィールドを読み戻す。書き込み側と対称。
@@ -174,8 +174,8 @@ private:
     /// @param[in] key 永続キー。空ならスコープのパスだけを前置する。
     void Note(const std::string& key, const std::string& message) const;
 
-    std::vector<const toml::table*> m_stack;
-    std::vector<const toml::array*> m_listStack;
+    std::vector<const toml::table*> m_stack; ///< 読み込み中のテーブルの入れ子。末尾が現在のスコープ。
+    std::vector<const toml::array*> m_listStack; ///< 読み込み中の配列の入れ子。末尾が現在の配列。
     std::vector<std::string> m_path; ///< 入れ子スコープの名前。m_stack の 2 段目以降と対応する。
     std::vector<std::string> m_listNames; ///< 開いている配列の名前。m_listStack と対応する。
     mutable std::vector<std::string> m_mismatches; ///< 型違いのキー。FindArray (const) からも足すため mutable。

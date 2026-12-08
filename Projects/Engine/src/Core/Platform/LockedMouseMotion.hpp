@@ -30,7 +30,7 @@ public:
     }
 
 private:
-    std::optional<math::Vector2> m_delta;
+    std::optional<math::Vector2> m_delta; ///< このフレームに溜めた相対移動量。パケットが無ければ nullopt。
 };
 
 /// @pre メインスレッドで Win32 の相対移動パケットを受信したときに呼ぶ。

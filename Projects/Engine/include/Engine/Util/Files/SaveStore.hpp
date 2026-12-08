@@ -109,7 +109,7 @@ private:
     /// @note toml++ を公開ヘッダーへ波及させないための pImpl。
     /// @note Application.hpp から間接的に取り込まれると、ほぼ全 TU が toml++ を読むことになる。
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< ファイル入出力の実装。
 };
 
 } // namespace fbzz::util

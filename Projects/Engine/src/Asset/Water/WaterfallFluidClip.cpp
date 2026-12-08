@@ -30,19 +30,19 @@ constexpr std::size_t MAX_CLIP_BYTES = 64 * 1024 * 1024;
 constexpr char INVALID_BAKE_SETTINGS[] = "Invalid waterfall fluid bake settings.";
 
 struct ClipInfo {
-    std::uint32_t frameCount;
-    std::uint32_t framesPerSecond;
+    std::uint32_t frameCount; ///< クリップのフレーム数。
+    std::uint32_t framesPerSecond; ///< 再生時の 1 秒あたりのフレーム数。
 };
 
 struct FrameInfo {
-    std::uint32_t vertices;
-    std::uint32_t indices;
+    std::uint32_t vertices; ///< フレームの頂点数。
+    std::uint32_t indices; ///< フレームのインデックス数。
 };
 
 struct PackedVertex {
-    std::uint16_t position[3];
-    std::int8_t normal[3];
-    std::uint8_t coverage;
+    std::uint16_t position[3]; ///< 量子化した頂点位置。
+    std::int8_t normal[3]; ///< 量子化した法線。
+    std::uint8_t coverage; ///< 水の存在度を 0..255 に量子化した値。
 };
 static_assert(sizeof(PackedVertex) == 10);
 

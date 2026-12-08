@@ -7,6 +7,6 @@
 namespace fbzz::audio {
 /// @note メインスレッド専用。所有者が active を下げるか、音源が最後の共有参照を返すと失効する。
 struct VoiceLifetime {
-    bool active = true;
+    bool active = true; ///< false なら voice は失効している。所有者が下げる。
 };
 } // namespace fbzz::audio

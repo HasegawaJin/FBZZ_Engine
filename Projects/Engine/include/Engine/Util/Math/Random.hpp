@@ -45,7 +45,7 @@ public:
 /// @note Random の 1 本のグローバルストリームでは他スクリプトの draw で値がずれ、部分的な決定論が成立しないため。
 /// @note xorshift64* を使うのは状態が uint64 ひとつで値コピー・シリアライズが容易なため (mt19937 は 2.5KB で不向き)。
 struct RandomStream {
-    uint64_t state = 0x9E3779B97F4A7C15ull;
+    uint64_t state = 0x9E3779B97F4A7C15ull; ///< xorshift64* の内部状態。0 以外の値であること。
 
     RandomStream() = default;
     explicit RandomStream(uint64_t seed) { SetSeed(seed); }

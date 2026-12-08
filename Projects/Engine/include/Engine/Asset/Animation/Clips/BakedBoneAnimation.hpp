@@ -94,7 +94,12 @@ FBZZ_ENGINE_API BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const
 FBZZ_ENGINE_API uint64_t BoneBakeSkeletonFingerprint(const Skeleton& skeleton);
 FBZZ_ENGINE_API uint64_t BoneBakeClipFingerprint(const AnimationClip& clip);
 
+/// @brief ベイク済みのボーンアニメーションが内部で矛盾しないか検証する。
+/// @param[in] bake 検証する対象。
 FBZZ_ENGINE_API BoneBakeStatus ValidateBakedBoneAnimation(const BakedBoneAnimation& bake);
+/// @brief ベイク結果が指定のスケルトンから作られたものとして使えるか検証する。
+/// @param[in] bake 検証する対象。
+/// @param[in] skeleton 照合するスケルトン。
 FBZZ_ENGINE_API BoneBakeStatus ValidateBoneBakeSource(const BakedBoneAnimation& bake, const Skeleton& skeleton,
                                     const AnimationClip& clip, float lodMeshRadius);
 

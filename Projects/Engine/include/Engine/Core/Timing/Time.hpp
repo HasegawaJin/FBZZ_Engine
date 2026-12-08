@@ -53,9 +53,9 @@ struct Time {
     [[nodiscard]] FBZZ_ENGINE_API static float GetLockstepDelta();
 
 private:
-    FBZZ_ENGINE_API static int64_t s_lastCount;
-    FBZZ_ENGINE_API static int64_t s_frequency;
-    FBZZ_ENGINE_API static float   s_lockstepDelta;
+    FBZZ_ENGINE_API static int64_t s_lastCount; ///< 前回の計測値 (QueryPerformanceCounter の値)。
+    FBZZ_ENGINE_API static int64_t s_frequency; ///< 計測カウンターの周波数 [Hz]。
+    FBZZ_ENGINE_API static float   s_lockstepDelta; ///< ロックステップの固定刻み [s]。0 以下なら無効。
 };
 
 } // namespace fbzz

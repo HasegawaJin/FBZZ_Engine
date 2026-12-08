@@ -20,21 +20,21 @@ struct UIThemeStyle {
     math::Vector4 buttonPressedColor{0.7f, 0.7f, 0.7f, 1.0f};
     math::Vector4 buttonDisabledColor{0.5f, 0.5f, 0.5f, 0.5f};
     math::Vector4 buttonFocusColor{0.85f, 0.85f, 0.85f, 1.0f};
-    std::string fontPath;
-    float fontSize = 42.0f;
-    float letterSpacing = 4.0f;
-    float lineSpacing = 1.0f;
-    float spacing = 8.0f;
-    float spacingCross = 8.0f;
+    std::string fontPath; ///< フォントのパス。空なら既定フォント。
+    float fontSize = 42.0f; ///< フォントサイズ [px]。
+    float letterSpacing = 4.0f; ///< 文字の間隔 [px]。
+    float lineSpacing = 1.0f; ///< 行間の倍率。
+    float spacing = 8.0f; ///< 子要素の主軸方向の間隔 [px]。
+    float spacingCross = 8.0f; ///< 子要素の交差方向の間隔 [px]。
     math::Vector4 padding{};
 };
 
 class UIThemeAsset final : public DataAsset {
 public:
-    static constexpr const char* TYPE_NAME = "UIThemeAsset";
+    static constexpr const char* TYPE_NAME = "UIThemeAsset"; ///< DataAsset の型名。
     const char* GetTypeName() const override { return TYPE_NAME; }
     FBZZ_ENGINE_API void Reflect(scene::IReflector& reflector) override;
-    UIThemeStyle style;
+    UIThemeStyle style; ///< テーマのスタイル。
 };
 
 [[nodiscard]] FBZZ_ENGINE_API bool IsUIThemeStyleValid(const UIThemeStyle& style);

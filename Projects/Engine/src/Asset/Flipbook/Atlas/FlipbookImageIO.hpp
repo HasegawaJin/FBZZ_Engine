@@ -4,7 +4,7 @@
 /// @date    2026-09-11
 
 /// @note DirectXTex に依存する実装詳細で、Engine の公開 API にする理由が無いため src 内に閉じる。
-/// @note 同じ処理が生成器ごとの無名名前空間に 3 通り重複していたため、ここへ寄せた。
+/// @note 生成器が共通で使う画像の読み書きをここに集約する。
 #pragma once
 #include <Engine/Api.hpp>
 

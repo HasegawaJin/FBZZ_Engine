@@ -62,6 +62,7 @@ public:
         bool     pinned   = false; ///< 同期 Load<T> が配ったスロット。明示的な Unload まで自動 eviction の対象にしない。
     };
 
+    /// @brief 型 T のストアの唯一のインスタンスを返す。
     static AssetStore& Get()
     {
         static AssetStore s;
@@ -93,6 +94,7 @@ public:
         }
     }
 
+    /// @brief 同期 Load が配ったスロットとして固定されているか。
     [[nodiscard]] bool IsPinned(AssetHandle<T> h) const {
         return IsLive(h) && slots[h.id - 1u].pinned;
     }
@@ -101,6 +103,7 @@ public:
     /// @note 予約中の GetPtr は nullptr。ハンドルは完成前から配れる。
     AssetHandle<T> Reserve() { return Alloc(nullptr); }
 
+    /// @brief ハンドルが現在も有効なスロットを指しているか。世代が違えば false。
     bool IsLive(AssetHandle<T> h) const {
         if (!h.IsValid()) {
             return false;
@@ -117,6 +120,7 @@ public:
         return IsLive(h) && !slots[h.id - 1u].asset;
     }
 
+    /// @brief ハンドルが指すアセット実体を返す。無効なハンドルや予約中のスロットでは nullptr。
     T* GetPtr(AssetHandle<T> h) {
         if (!IsLive(h)) {
             return nullptr;
@@ -134,6 +138,7 @@ public:
         return true;
     }
 
+    /// @brief スロットを解放する。ハンドルが無効なら何もしない。
     void Free(AssetHandle<T> h) {
         if (!IsLive(h)) {
             return;
@@ -184,9 +189,15 @@ public:
     /// @brief 速度場アセットの寿命通知先を登録する。後勝ち。DLL 内部のモジュール間接続用で、export しない。
     static void SetVectorFieldObserver(const VectorFieldObserver& observer);
 
+    /// @brief アセット管理を初期化する。
+    /// @param[in] resources GPU 資源の管理。呼び出し側が所有し、AssetManager より長く生きること。
+    /// @param[in] basePath 相対パスの基準となるアセットのルート。
     FBZZ_ENGINE_API static void Init(renderer::ResourceManager& resources, const std::string& basePath = "assets/");
+    /// @brief 全ストアのアセットを破棄する。
     FBZZ_ENGINE_API static void UnloadAll();
+    /// @brief 失敗として記録した読み込みの履歴を消し、次の要求で再試行できるようにする。
     FBZZ_ENGINE_API static void FlushFailed();
+    /// @brief FlushFailed が呼ばれるたびに進む世代番号。
     FBZZ_ENGINE_API static int  GetFlushGeneration();
 
     /// @note 指定ファイルを参照しているキャッシュ済みアセットを、ハンドルを保ったまま再取り込みする。
@@ -212,6 +223,8 @@ public:
     /// @brief ストアを通さず直読みしているアセット (.mask 等) を差し替えたときの、派生キャッシュへの明示的な世代更新。
     FBZZ_ENGINE_API static void BumpAssetGeneration();
 
+    /// @brief アセットの参照を実ファイルのパスへ解決する。
+    /// @param[in] path 相対パスまたは GUID 参照。
     [[nodiscard]] FBZZ_ENGINE_API static std::string ResolveAssetPath(const std::string& path);
 
     /// @brief ストアのキャッシュキー。非同期要求 (AssetStreamer) の重複集約も同じキーを使う。
@@ -229,14 +242,19 @@ public:
     /// @note AssetBrowser がファイル名を知らない状態でサブアセット (.anim 等) の隔離先ディレクトリを列挙するために使う。ResolveAssetPath は実在ファイルしか返せない。
     [[nodiscard]] FBZZ_ENGINE_API static std::string BakedDirForSource(const std::string& sourceAbsPath);
 
-    /// @name 新統一 API
+    /// @name 型付きの同期ロード API
     /// @{
 
+    /// @brief 型 T のインポーターを登録する。
+    /// @param[in] imp 登録するインポーター。以前のものは置き換える。
     template<typename T>
     static void RegisterImporter(std::unique_ptr<IAssetImporter<T>> imp) {
         AssetStore<T>::Get().importer = std::move(imp);
     }
 
+    /// @brief アセットを同期で読み込む。戻った時点で読めており、明示的な Unload まで固定する。
+    /// @param[in] relativePath アセットの相対パス。
+    /// @return ハンドル。読み込みに失敗すれば Null。
     template<typename T>
     static AssetHandle<T> Load(const std::string& relativePath) {
         assert(S_init() && "AssetManager::Init() must be called first");
@@ -286,6 +304,8 @@ public:
         return filled && store.Replace(handle, std::move(filled));
     }
 
+    /// @brief ハンドルが指すアセット実体を返す。無効なら nullptr。
+    /// @param[in] h 対象のハンドル。
     template<typename T>
     static T* Get(AssetHandle<T> h) {
         return AssetStore<T>::Get().GetPtr(h);
@@ -299,6 +319,8 @@ public:
         return Get<T>(Load<T>(relativePath));
     }
 
+    /// @brief 読み込み済みのアセットを破棄する。
+    /// @param[in] relativePath アセットの相対パス。読み込まれていなければ何もしない。
     template<typename T>
     static void Unload(const std::string& relativePath) {
         const std::string key = CacheKey(relativePath);

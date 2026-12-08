@@ -9,23 +9,23 @@ namespace fbzz::asset::detail {
 
 /// @note CRT の失敗時は閉じる処理、後始末、ログのコールバックより前に errno と Windows 側の元のエラーを保存する。
 struct AtomicWriteError {
-    std::error_code code;
-    unsigned long nativeCode = 0;
+    std::error_code code; ///< 標準のエラーコード。失敗していなければ 0。
+    unsigned long nativeCode = 0; ///< Windows 側の元のエラーコード。失敗していなければ 0。
 
     [[nodiscard]] explicit operator bool() const { return static_cast<bool>(code) || nativeCode != 0; }
 };
 
 /// @note 各操作の失敗にはそれぞれのエラーを保持する。後始末の失敗で公開時の元のエラーを上書きしない。
 struct AtomicWriteResult {
-    AtomicWriteError createParent;
-    AtomicWriteError open;
-    AtomicWriteError write;
-    AtomicWriteError flush;
-    AtomicWriteError close;
-    AtomicWriteError publish;
-    AtomicWriteError cleanup;
-    bool published = false;
-    bool cleanupAttempted = false;
+    AtomicWriteError createParent; ///< 親ディレクトリの作成。
+    AtomicWriteError open; ///< 一時ファイルの排他的な作成。
+    AtomicWriteError write; ///< 一時ファイルへの書き込み。
+    AtomicWriteError flush; ///< フラッシュ。
+    AtomicWriteError close; ///< クローズ。
+    AtomicWriteError publish; ///< 一時ファイルから本来のパスへの公開。
+    AtomicWriteError cleanup; ///< 失敗時の一時ファイルの後始末。
+    bool published = false; ///< 本来のパスへ公開できたか。
+    bool cleanupAttempted = false; ///< 後始末を試みたか。
 };
 
 /// @brief 排他的に作成した一時ファイルへの書き込み・フラッシュ・クローズが完了してから公開する。失敗時はそのパスだけを後始末する。

@@ -63,7 +63,7 @@ public:
                       renderer::ResourceHandle<renderer::TextureTag> velocity);
 
 private:
-    struct Impl;
+    struct Impl; ///< GPU 資源を持つ実装。
     std::unique_ptr<Impl> m_impl; ///< この液体ソルバーが所有する粒子資源と計算状態。
 };
 

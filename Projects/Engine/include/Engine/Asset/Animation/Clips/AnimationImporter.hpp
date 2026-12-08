@@ -11,6 +11,7 @@ namespace fbzz::asset {
 
 class AnimationImporter final : public IAssetImporter<AnimationClip> {
 public:
+    /// @brief .anim を読み込んでクリップを作る。失敗すれば null。
     [[nodiscard]] FBZZ_ENGINE_API std::unique_ptr<AnimationClip> Import(
         const std::string&         absPath,
         renderer::ResourceManager* resources) override;

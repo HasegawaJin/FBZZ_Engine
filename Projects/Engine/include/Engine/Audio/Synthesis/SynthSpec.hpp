@@ -24,14 +24,14 @@ enum class SynthWave : uint8_t {
 /// 同じ SynthSpec からは常に同じ PCM が出る (Noise も seed で再現する)。
 /// 値域外は Synth::Render 側で丸めるため、呼び出し側での事前チェックは不要。
 struct SynthSpec {
-    SynthWave wave = SynthWave::Square;
+    SynthWave wave = SynthWave::Square; ///< 波形の種類。
 
     /// @name エンベロープ (秒)
     /// 総再生長 = attack + sustain + decay。
     ///@{
     float attack  = 0.0f;
-    float sustain = 0.10f;
-    float decay   = 0.20f;
+    float sustain = 0.10f; ///< 音量を保つ時間 [s]。
+    float decay   = 0.20f; ///< 減衰にかかる時間 [s]。
     /// sustain 開始直後の音量ブースト率 (0-1)。sustain の終わりで 1 倍へ戻る。
     float punch   = 0.0f;
     ///@}
@@ -45,7 +45,7 @@ struct SynthSpec {
     float slide          = 0.0f;
     /// 0-1。周波数に対する揺れ幅。
     float vibratoDepth   = 0.0f;
-    float vibratoRate    = 0.0f;
+    float vibratoRate    = 0.0f; ///< ビブラートの速さ [Hz]。
     ///@}
 
     /// @name 音色

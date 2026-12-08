@@ -17,32 +17,32 @@ namespace fbzz::asset {
 
 /// @brief flipbook のコマ割り候補。スコアが低いほど「そのグリッドで切ると境界が自然」。
 struct FlipbookGridCandidate {
-    int columns = 1;
-    int rows = 1;
+    int columns = 1; ///< コマ割りの列数。
+    int rows = 1; ///< コマ割りの行数。
     float seamScore = 0.0f; ///< タイル境界をまたぐ画素差の平均。連続した絵を誤って切ると跳ね上がる。
     float uniformity = 0.0f; ///< 全コマが同程度の内容量を持つか [0,1]。1 に近いほど均質 = アトラスらしい。
 };
 
 struct TextureAnalysis {
-    bool success = false;
+    bool success = false; ///< 解析に成功したか。
     std::string message; ///< 失敗理由 / 成功時の要約
     std::string resolvedPath; ///< 実際に読んだファイルパス
 
-    int width = 0;
-    int height = 0;
-    bool powerOfTwo = false;
+    int width = 0; ///< 画像の幅 [px]。
+    int height = 0; ///< 画像の高さ [px]。
+    bool powerOfTwo = false; ///< 幅と高さがともに 2 の累乗か。
 
     /// @name アルファ
     /// @note hasAlphaChannel はフォーマット上アルファを持つか、alphaIsMeaningful は実際に値のばらつきが
     /// @note あるか (全画素 1.0 なら実質不透明)。
     /// @{
     bool hasAlphaChannel = false;
-    bool alphaIsMeaningful = false;
-    float alphaMin = 0.0f;
-    float alphaMax = 0.0f;
-    float alphaMean = 0.0f;
+    bool alphaIsMeaningful = false; ///< アルファが実際にばらついているか。全画素 1.0 なら false。
+    float alphaMin = 0.0f; ///< アルファの最小値 [0,1]。
+    float alphaMax = 0.0f; ///< アルファの最大値 [0,1]。
+    float alphaMean = 0.0f; ///< アルファの平均 [0,1]。
     float transparentRatio = 0.0f; ///< アルファがほぼ 0 / ほぼ 1 の画素の割合。二値的なマスクかグラデーションかを見る。
-    float opaqueRatio = 0.0f;
+    float opaqueRatio = 0.0f; ///< ほぼ不透明な画素の割合 [0,1]。
     /// @note 事前乗算済み (RGB <= A が全画素で成り立つ) か。
     /// @note 事前乗算素材を Alpha ブレンドで使うと縁が黒く縁取られ、逆にストレート素材を
     /// @note Premultiplied で使うと芯が飛ぶ。見ただけでは判らない。
@@ -52,7 +52,7 @@ struct TextureAnalysis {
     /// @name 輝度・色
     /// @{
     float luminanceMean = 0.0f;
-    float luminanceMax = 0.0f;
+    float luminanceMax = 0.0f; ///< 輝度の最大値。
     float averageColor[3] = { 0.0f, 0.0f, 0.0f }; ///< アルファで重み付けした平均色 (透明部分の色は無視する)。
     float coreHotspot = 0.0f; ///< 中心付近の輝度が周辺よりどれだけ高いか。発光する芯を持つ素材で大きくなる。
     float saturationMean = 0.0f; ///< 彩度の平均。0 に近いとグレースケール素材 (色は色ゆらぎ/グラデーション側で作る)。
@@ -74,7 +74,7 @@ struct TextureAnalysis {
         std::string value; ///< JSON 表記の値 ("0" / "true" / "\"...\"")
         std::string reason; ///< なぜそう決まるか (人が読んで検証できる根拠)
     };
-    std::vector<Recommendation> recommendations;
+    std::vector<Recommendation> recommendations; ///< 解析から導いた設定の推奨。
     /// @note 素材の分類 ("glow" / "smoke" / "spark" / "flipbook" / "mask" / "unknown")。
     /// @note 層構成 (vfx.guide の recipe) のどこへ置く素材かを一言で示す。
     std::string classification;

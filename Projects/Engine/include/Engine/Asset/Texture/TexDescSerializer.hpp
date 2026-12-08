@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-18
 
-/// @note 命名: 元画像に二重拡張子で付随する (`Foo.png` → `Foo.png.meta`、Unity 流)。元画像パスは末尾
+/// @note 命名: 元画像に二重拡張子で付随する (`Foo.png` → `Foo.png.meta`)。元画像パスは末尾
 /// @note `.meta` を除けば一意に導出できるため、source= フィールドは持たない。
 /// @note .meta は TOML の [texture] セクションで、TextureImportSettings の全フィールドを持つ。
 #pragma once

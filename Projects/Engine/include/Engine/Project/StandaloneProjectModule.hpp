@@ -47,16 +47,16 @@ public:
     [[nodiscard]] bool StartedSuccessfully() const { return m_startedSuccessfully; }
 
 private:
-    renderer::IRenderer&       m_renderer;
-    renderer::ResourceManager& m_resources;
-    std::filesystem::path      m_projectRoot;
-    std::filesystem::path      m_startSceneFile;
-    ProjectSettings&           m_settings;
-    ProjectRuntime             m_runtime;
-    bool                       m_managedLoaded = false;
-    bool                       m_exactStartScene = false;
-    bool                       m_startedSuccessfully = false;
-    bool                       m_waitingForStartScene = false;
+    renderer::IRenderer&       m_renderer; ///< 描画器。所有はしない。
+    renderer::ResourceManager& m_resources; ///< リソース管理。所有はしない。
+    std::filesystem::path      m_projectRoot; ///< プロジェクトのルートディレクトリ。
+    std::filesystem::path      m_startSceneFile; ///< 開始シーンのファイルパス。
+    ProjectSettings&           m_settings; ///< プロジェクト設定。所有はしない。
+    ProjectRuntime             m_runtime; ///< プロジェクトの実行系。
+    bool                       m_managedLoaded = false; ///< C# のマネージドゲームを読み込み済みか。OnShutdown で解放する。
+    bool                       m_exactStartScene = false; ///< 開始シーンを指定されたパスのまま使うか。
+    bool                       m_startedSuccessfully = false; ///< 起動に成功したか。exactStartScene のときは最初のフレームで確定する。
+    bool                       m_waitingForStartScene = false; ///< 最初のフレームでの開始シーンの確認待ちか。
 };
 
 }

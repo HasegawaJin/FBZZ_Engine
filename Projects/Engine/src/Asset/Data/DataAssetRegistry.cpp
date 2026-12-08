@@ -87,11 +87,11 @@ using util::TomlWriteReflector;
 
 /// @name キャッシュ
 struct CacheEntry {
-    std::unique_ptr<DataAsset> asset;
-    std::string typeName;
+    std::unique_ptr<DataAsset> asset; ///< 読み込んだデータアセット。
+    std::string typeName; ///< アセットの型名。
 
     std::uint64_t factoryEpoch = 0; ///< 失敗したロードの型登録世代。同世代では同じ失敗を再試行しない。
-    detail::NativeDataAssetType nativeType;
+    detail::NativeDataAssetType nativeType; ///< ネイティブ型の登録情報。
 };
 
 std::unordered_map<std::string, CacheEntry>& Cache()
@@ -102,8 +102,8 @@ std::unordered_map<std::string, CacheEntry>& Cache()
 
 /// @note 保持するのは正規キーで、アセットへのポインターは保持しない。索引を退役させた後は元の解決経路を使い、再読込や取り消しでは現在の登録内容を読む。
 struct LoadedGuidKeys {
-    uint64_t revision = UINT64_MAX;
-    std::unordered_map<std::string, std::string> keys;
+    uint64_t revision = UINT64_MAX; ///< 索引を作った時点のデータベースの版。UINT64_MAX なら未作成。
+    std::unordered_map<std::string, std::string> keys; ///< GUID から正規キーへの対応。
     void Refresh(uint64_t current)
     {
         if (revision == current) {

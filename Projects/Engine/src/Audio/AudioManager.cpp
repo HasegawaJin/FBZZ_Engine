@@ -43,22 +43,22 @@ constexpr int kBgmPriority = 100;
 /// @name RIFF/WAV ヘッダ構造体 (リトルエンディアン前提)
 #pragma pack(push, 1)
 struct RiffHeader {
-    char id[4];
-    uint32_t size;
-    char type[4];
+    char id[4]; ///< チャンク識別子 "RIFF"。
+    uint32_t size; ///< ファイルの残りのバイト数。
+    char type[4]; ///< 形式の識別子 "WAVE"。
 };
 struct ChunkHeader {
-    char id[4];
-    uint32_t size;
+    char id[4]; ///< チャンクの識別子。
+    uint32_t size; ///< チャンク本体のバイト数。
 };
 struct FmtChunk
 {
-    uint16_t audioFormat;
-    uint16_t channels;
-    uint32_t sampleRate;
-    uint32_t byteRate;
-    uint16_t blockAlign;
-    uint16_t bitsPerSample;
+    uint16_t audioFormat; ///< 形式のコード。1 が PCM。
+    uint16_t channels; ///< チャンネル数。
+    uint32_t sampleRate; ///< サンプルレート [Hz]。
+    uint32_t byteRate; ///< 1 秒あたりのバイト数。
+    uint16_t blockAlign; ///< 1 サンプル分のチャンネルを合わせたバイト数。
+    uint16_t bitsPerSample; ///< 1 サンプルあたりのビット数。
 };
 #pragma pack(pop)
 

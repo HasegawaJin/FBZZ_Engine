@@ -37,8 +37,8 @@ const char* ToString(VolumeOverrideCategory category)
 namespace {
 
 struct RegistryData {
-    std::unordered_map<std::string, VolumeOverrideFactory::Factory> factories;
-    std::vector<VolumeOverrideFactory::Entry> entries;
+    std::unordered_map<std::string, VolumeOverrideFactory::Factory> factories; ///< 型名から生成関数を引く表。
+    std::vector<VolumeOverrideFactory::Entry> entries; ///< 登録された型の一覧。
     /// entries はメニュー描画のたびに並べ直したくないので、登録が増えたときだけ整列する。
     bool sorted = false;
 };

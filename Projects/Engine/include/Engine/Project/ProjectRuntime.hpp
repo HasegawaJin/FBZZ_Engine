@@ -28,7 +28,9 @@ struct UISystemContext;
 /// @note Module ごとに個別所有すると、LoadScene を受ける Manager と Update する Manager が分離し、Editor Play と Standalone で挙動差が出る。
 class ProjectRuntime final {
 public:
+    /// @brief シーン管理・物理ワールド・ゲーム UI の所有者を作る。
     FBZZ_ENGINE_API ProjectRuntime();
+    /// @brief 所有する実行系を破棄する。
     FBZZ_ENGINE_API ~ProjectRuntime();
     /// @note ProjectSettingsをPhysics、Scheduler、Game UIへ適用する。
     FBZZ_ENGINE_API void ApplySettings(const ProjectSettings& settings);
@@ -87,28 +89,33 @@ public:
     /// @note ScriptProxyの参照を解除し、外部Sceneバインドを外す。
     FBZZ_ENGINE_API void Shutdown();
 
+    /// @brief シーンの管理を返す。
     [[nodiscard]] SceneManager& GetSceneManager() { return m_sceneManager; }
+    /// @brief シーンの管理を返す (const)。
     [[nodiscard]] const SceneManager& GetSceneManager() const { return m_sceneManager; }
+    /// @brief 物理ワールドを返す。
     [[nodiscard]] physics::World& GetPhysicsWorld() { return m_physicsWorld; }
+    /// @brief ゲーム UI の文脈を返す。初回の呼び出しで作る。
     [[nodiscard]] FBZZ_ENGINE_API UISystemContext& GetGameUIContext();
+    /// @brief 現在アクティブなシーンを返す。無ければ nullptr。
     [[nodiscard]] Scene* GetActiveScene() { return m_sceneManager.GetActive(); }
 
 private:
     struct DisplayIntent {
-        uint64_t scene = 0;
-        uint32_t first = 0, second = 0;
-        bool pending = false;
+        uint64_t scene = 0; ///< 要求を登録した Play シーンの描画世代。一致しなければ破棄する。
+        uint32_t first = 0, second = 0; ///< 要求の引数。ウィンドウモードは first (0 か 1)、クライアントサイズは first (幅) と second (高さ)、垂直同期は first (0 か 1)。
+        bool pending = false; ///< 次のフレームで適用する要求が残っているか。
     };
     /// @note callback の同期処理中には Window/renderer を resize しない。次 frame に exact Scene を再照合する。
     FBZZ_ENGINE_API void ApplyDisplayIntents();
     FBZZ_ENGINE_API void BindDisplayHandler();
     std::array<DisplayIntent, 3> m_displayIntents{};
-    SceneManager     m_sceneManager;
-    physics::World   m_physicsWorld;
-    std::unique_ptr<UISystemContext> m_gameUICtx;
-    ScriptRuntime    m_scriptRuntime;
-    math::Vector2    m_uiPointerPosition;
-    uint64_t         m_uiPointerFrame = UINT64_MAX;
+    SceneManager     m_sceneManager; ///< シーンの管理。
+    physics::World   m_physicsWorld; ///< 物理ワールド。
+    std::unique_ptr<UISystemContext> m_gameUICtx; ///< ゲーム UI の文脈。GetGameUIContext() で遅延生成する。
+    ScriptRuntime    m_scriptRuntime; ///< C# スクリプトのランタイム。
+    math::Vector2    m_uiPointerPosition; ///< UI へ渡すポインター位置。m_uiPointerFrame と同じフレームのときだけ有効。
+    uint64_t         m_uiPointerFrame = UINT64_MAX; ///< m_uiPointerPosition を設定したフレーム番号。UINT64_MAX なら未設定。
 };
 
 }

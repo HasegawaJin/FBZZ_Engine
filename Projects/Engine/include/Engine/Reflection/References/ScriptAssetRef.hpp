@@ -31,9 +31,14 @@ struct ScriptAssetReference {
     std::string guid; ///< アセットを改名・移動後も識別する GUID。
     std::string path; ///< アセットを参照する保存パス。
 
+    /// @brief パスを設定し、AssetDatabase から GUID を引き直す。
+    /// @param[in] assetPath アセットのパス。区切りは正規化する。Sprite 参照は元画像の GUID を引く。
     FBZZ_ENGINE_API void SetPath(std::string_view assetPath);
+    /// @brief GUID とパスを空にする。
     FBZZ_ENGINE_API void Clear();
+    /// @brief 参照が指すパスを返す。GUID が解決できればそのパス、できなければ保存パスを返す。
     [[nodiscard]] FBZZ_ENGINE_API std::string ResolvePath() const;
+    /// @brief GUID かパスのどちらかを持つか。
     [[nodiscard]] FBZZ_ENGINE_API bool IsValid() const;
 };
 
@@ -44,11 +49,18 @@ struct ScriptAssetRef {
     ScriptAssetReference reference; ///< 型に対応するアセットの GUID とパス。
 
     ScriptAssetRef() = default;
+    /// @brief パスから参照を作る。
+    /// @param[in] assetPath アセットのパス。
     explicit ScriptAssetRef(std::string_view assetPath) { SetPath(assetPath); }
 
+    /// @brief パスを設定する。
+    /// @param[in] assetPath アセットのパス。
     void SetPath(std::string_view assetPath) { reference.SetPath(assetPath); }
+    /// @brief 参照を空にする。
     void Clear() { reference.Clear(); }
+    /// @brief 参照が指すパスを返す。
     [[nodiscard]] std::string ResolvePath() const { return reference.ResolvePath(); }
+    /// @brief 参照が設定されているか。
     [[nodiscard]] bool IsValid() const { return reference.IsValid(); }
     explicit operator bool() const { return IsValid(); }
 };

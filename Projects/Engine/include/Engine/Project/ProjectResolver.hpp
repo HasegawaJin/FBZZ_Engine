@@ -15,10 +15,10 @@ namespace fbzz {
 
 /// @note 起動時に解決済みのプロジェクトパスを保持する値型。
 struct LaunchProject {
-    std::filesystem::path root;
-    std::filesystem::path projectFile;
-    std::filesystem::path settingsFile;
-    std::filesystem::path sceneFile;
+    std::filesystem::path root; ///< プロジェクトのルートディレクトリ。
+    std::filesystem::path projectFile; ///< プロジェクト定義ファイル (.fbzz_proj) のパス。
+    std::filesystem::path settingsFile; ///< ProjectSettings ファイルのパス。
+    std::filesystem::path sceneFile; ///< 開始シーンのファイルパス。
 };
 
 /// @note .fbzz_proj / ProjectSettings / 開始シーンのパス解決とエラーメッセージ保持を担当する。
@@ -34,8 +34,8 @@ public:
     [[nodiscard]] const std::wstring& ErrorMessage() const { return m_errorMessage; }
 
 private:
-    LaunchProject m_project;
-    std::wstring  m_errorMessage;
+    LaunchProject m_project; ///< 解決済みのプロジェクト情報。
+    std::wstring  m_errorMessage; ///< Resolve が失敗した理由。成功時は空。
 };
 
 } // namespace fbzz

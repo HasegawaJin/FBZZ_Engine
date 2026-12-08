@@ -129,11 +129,11 @@ public:
     }
 
 private:
-    NodeView m_table;
+    NodeView m_table; ///< 読み取り対象のテーブル。
 };
 
 struct TomlFieldWriter {
-    toml::table table;
+    toml::table table; ///< 書き出し先のテーブル。
     void Float(const char* key, float value) { table.insert(key, NormalizedDouble(value)); }
     void Int(const char* key, int value) { table.insert(key, static_cast<int64_t>(value)); }
     void Bool(const char* key, bool value) { table.insert(key, value); }

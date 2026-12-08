@@ -74,6 +74,7 @@ struct AssetLoadStatus {
 struct RawAssetHandle {
     std::uint32_t id  = 0; ///< 対象ストア内のアセット割り当て番号。0 は無効。
     std::uint32_t gen = 0; ///< 割り当ての世代。番号を再利用したときに以前のハンドルと区別する。
+    /// @brief 割り当て番号が有効か。ロード完了を表すものではない。
     [[nodiscard]] bool IsValid() const { return id != 0; }
     bool operator==(const RawAssetHandle&) const = default;
 };
@@ -126,6 +127,7 @@ class IAssetStreamChannel {
 public:
     virtual ~IAssetStreamChannel() = default;
 
+    /// @brief このチャンネルが扱うアセット型の名前。AssetStreamTypeName<T>() と一致する。
     [[nodiscard]] virtual std::string_view TypeName() const = 0;
 
     /// @name メインスレッド: ストア
@@ -211,12 +213,18 @@ template<typename T>
 class AssetLease {
 public:
     AssetLease() = default;
+    /// @brief AssetStreamer が要求の受付結果から利用権を作る。
+    /// @param[in] owner 利用権を解く先の台帳。受付を拒否された場合は null。
+    /// @param[in] leaseId 受付済み要求の利用権 ID。0 は未保持。
+    /// @param[in] handle 予約したハンドル。
+    /// @param[in] error 受付を拒否された理由。受け付けたなら None。
     AssetLease(AssetStreamer* owner, std::uint64_t leaseId, AssetHandle<T> handle, AssetLoadError error)
         : m_owner(owner), m_leaseId(leaseId), m_handle(handle), m_error(error) {}
     ~AssetLease() { Release(); }
 
     AssetLease(const AssetLease&) = delete;
     AssetLease& operator=(const AssetLease&) = delete;
+    /// @brief 利用権を受け取り、元の利用権は未保持にする。
     AssetLease(AssetLease&& other) noexcept { MoveFrom(other); }
     AssetLease& operator=(AssetLease&& other) noexcept
     {
@@ -233,9 +241,12 @@ public:
     [[nodiscard]] AssetLoadError  RequestError() const { return m_error; }
     [[nodiscard]] bool            IsHeld() const { return m_leaseId != 0; }
 
+    /// @brief 要求の優先度を更新する。
+    /// @param[in] priority 新しい優先度。
     void SetPriority(AssetPriority priority);
     /// @brief 希望品質を更新する。実際の常駐品質はヒステリシスを経て後から追いつく。
     void SetDesiredQuality(AssetQuality quality);
+    /// @brief 利用権を手放す。未保持なら何もしない。
     void Release();
 
 private:
@@ -302,8 +313,14 @@ public:
     /// @brief エンジン全体で共有する台帳 (TaskSystem で実行)。
     [[nodiscard]] FBZZ_ENGINE_API static AssetStreamer& Engine();
 
+    /// @brief 台帳を作る。
+    /// @param[in] executor ジョブ 1 件を実行する関数。
     FBZZ_ENGINE_API explicit AssetStreamer(JobExecutor executor);
+    /// @brief 台帳を設定つきで作る。
+    /// @param[in] executor ジョブ 1 件を実行する関数。
+    /// @param[in] config 同時ジョブ数や転送量の上限などの設定。
     FBZZ_ENGINE_API AssetStreamer(JobExecutor executor, Config config);
+    /// @brief 台帳を破棄する。実行中のジョブの結果は棄却される。
     FBZZ_ENGINE_API ~AssetStreamer();
     AssetStreamer(const AssetStreamer&) = delete;
     AssetStreamer& operator=(const AssetStreamer&) = delete;
@@ -324,6 +341,8 @@ public:
                              AssetHandle<T>{ raw.handle.id, raw.handle.gen }, raw.error);
     }
 
+    /// @brief ハンドルの読み込み状態を返す。
+    /// @param[in] handle 要求時に予約したハンドル。
     template<typename T>
     [[nodiscard]] AssetLoadStatus GetStatus(AssetHandle<T> handle) const
     {
@@ -363,6 +382,7 @@ public:
     /// @brief 同期 Unload<T> がスロットを返した。台帳からも外す。
     FBZZ_ENGINE_API void NotifyUnloaded(std::string_view typeName, const std::string& key);
 
+    /// @brief 処理件数や常駐量などの統計を返す。
     [[nodiscard]] FBZZ_ENGINE_API Stats GetStats() const;
 
     /// @name 型を消した入口 (テンプレートと AssetLease が使う)
@@ -372,12 +392,21 @@ public:
         RawAssetHandle handle; ///< 型付きハンドルの組み立てに使うストア内の割り当て番号と世代。
         AssetLoadError error = AssetLoadError::None; ///< 要求を受け付けられなかったときの理由。
     };
+    /// @brief 型を消した要求の受付。
+    /// @param[in] typeName アセット型の名前。
+    /// @param[in] reference アセットの参照 (パスまたは GUID 参照)。
+    /// @param[in] options 優先度や品質の指定。
     [[nodiscard]] FBZZ_ENGINE_API RawRequest RequestRaw(std::string_view typeName, const std::string& reference,
                                         const AssetRequestOptions& options);
+    /// @brief 型を消した GetStatus。
     [[nodiscard]] FBZZ_ENGINE_API AssetLoadStatus GetStatusRaw(std::string_view typeName, RawAssetHandle handle) const;
+    /// @brief 型を消した TryGet。公開済みでなければ nullptr。
     [[nodiscard]] FBZZ_ENGINE_API void* TryGetRaw(std::string_view typeName, RawAssetHandle handle) const;
+    /// @brief 型を消した Retry。
     FBZZ_ENGINE_API bool RetryRaw(std::string_view typeName, RawAssetHandle handle);
+    /// @brief 型を消した Reload。
     FBZZ_ENGINE_API bool ReloadRaw(std::string_view typeName, RawAssetHandle handle);
+    /// @brief 型を消した CompleteNow。
     FBZZ_ENGINE_API bool CompleteNowRaw(std::string_view typeName, RawAssetHandle handle);
     /// @note 明示的な退役はメインスレッド専用。直接・依存リースや保留中の作業があれば退役を拒否する。
     /// @return 未使用の項目を退役できたら true。同期ピンとチャネルが所有する外部利用者は引き続き保護する。
@@ -389,7 +418,7 @@ public:
     /// @}
 
 private:
-    struct Impl;
+    struct Impl; ///< 台帳と非同期公開を持つ実装。
     std::unique_ptr<Impl> m_impl; ///< この AssetStreamer が所有する台帳と非同期公開の状態。
 };
 

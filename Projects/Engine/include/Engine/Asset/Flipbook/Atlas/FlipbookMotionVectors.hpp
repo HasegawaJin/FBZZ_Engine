@@ -3,8 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-12
 
-/// @note MV アトラスの質がコマ間 warp の滑らかさを決めるが、外部ツール (EmberGen 等) でしか
-/// @note 作れず「機能はあるが使えない」状態だったため、エンジン内でも生成できるようにした。
+/// @note MV アトラスの質がコマ間 warp の滑らかさを決める。外部ツール (EmberGen 等) に頼らず、エンジン内で生成できる。
 /// @note アルゴリズムはブロックマッチング (Lucas-Kanade より単純、コマ間の大きな動きに強い)。
 /// @note 保存値の規約は FlipbookMotionVectorEncoding.hpp に従う。
 #pragma once

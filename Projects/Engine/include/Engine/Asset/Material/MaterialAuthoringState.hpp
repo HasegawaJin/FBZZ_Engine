@@ -63,10 +63,14 @@ public:
         /// @note CreationTag はこの状態だけが生成できる非公開の型。アロケータが引数を転送するため、コンストラクタは公開する。
         Snapshot(CreationTag, std::shared_ptr<const OwnerIdentity> owner,
             uint64_t revision, const Values& values)
+            /// @brief スナップショットを作る。CreationTag を持つ MaterialAuthoringState だけが呼べる。
             : m_owner(std::move(owner)), m_revision(revision), m_values(values) {}
 
+        /// @brief 公開された制作値を返す。
         [[nodiscard]] const Values& Data() const { return m_values; }
+        /// @brief 制作値の版番号を返す。公開のたびに進む。
         [[nodiscard]] uint64_t Revision() const { return m_revision; }
+        /// @brief スナップショットを作った制作状態を識別するトークンを返す。照合にだけ使い、参照先は読まない。
         [[nodiscard]] const void* OwnerToken() const { return m_owner.get(); }
 
     private:
@@ -83,7 +87,9 @@ public:
         Edit& operator=(const Edit&) = delete;
         Edit(Edit&&) = default;
         Edit& operator=(Edit&&) = default;
+        /// @brief 確定前の変更を書き込む制作値を返す。
         [[nodiscard]] Values& Draft() { return m_draft; }
+        /// @brief 確定前の制作値を読み取り専用で返す。
         [[nodiscard]] const Values& Draft() const { return m_draft; }
 
         /// @note 編集は所有者の生ポインターを保持しないため、呼び出し前に現行の対象を取得し直す。
@@ -92,6 +98,7 @@ public:
         {
             return target.CommitAuthoringEdit(*this);
         }
+        /// @brief 編集を取り消す。以降の Commit は成功しない。
         void Cancel() { m_terminal = true; }
 
     private:
@@ -103,8 +110,11 @@ public:
         friend class MaterialAuthoringState;
     };
 
+    /// @brief 既定値の制作状態を作る。
     MaterialAuthoringState()
         : m_snapshot(MakeInitial(Values{})) {}
+    /// @brief 指定した制作値を初期の版とする制作状態を作る。
+    /// @param[in] values 初期の制作値。
     explicit MaterialAuthoringState(const Values& values)
         : m_snapshot(MakeInitial(values)) {}
     /// @note 元のスナップショットを別の場所で保持していても、値をコピーした側は別の編集所有者となる。
@@ -122,6 +132,7 @@ public:
     MaterialAuthoringState(MaterialAuthoringState&&) noexcept = default;
     MaterialAuthoringState& operator=(MaterialAuthoringState&&) noexcept = default;
 
+    /// @brief 現在公開している制作値のスナップショットを返す。変更されても返したスナップショットは不変。
     [[nodiscard]] SnapshotPtr Read() const { return m_snapshot; }
     /// @pre 借用したビューは変更・再読込・コールバックをまたいで使わない。寿命を延ばす場合は Read() で所有する。
     [[nodiscard]] const Snapshot* View() const { return m_snapshot.get(); }

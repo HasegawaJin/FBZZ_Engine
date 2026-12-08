@@ -20,9 +20,9 @@ namespace fbzz::asset {
 namespace {
 
 struct LoadedPlacementReference {
-    AssetHandle<MeshInstancesAsset> placements;
-    AssetHandle<TerrainPaintAsset> paint;
-    std::string resolvedPlacementPath;
+    AssetHandle<MeshInstancesAsset> placements; ///< 読み込んだ配置アセット。
+    AssetHandle<TerrainPaintAsset> paint; ///< 読み込んだ地形ペイントのアセット。
+    std::string resolvedPlacementPath; ///< 解決した配置アセットのパス。
 };
 
 auto& LoadedPlacementReferences()

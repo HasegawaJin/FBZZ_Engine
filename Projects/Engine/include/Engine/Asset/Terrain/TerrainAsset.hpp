@@ -14,11 +14,11 @@
 namespace fbzz::asset {
 
 struct TerrainAsset {
-    uint32_t                   columns   = 65;
-    uint32_t                   rows      = 65;
-    float                      cellSize  = 2.0f;
-    float                      maxHeight = 20.0f;
-    uint32_t                   chunkSize = 32;
+    uint32_t                   columns   = 65; ///< 高さ格子の列数。
+    uint32_t                   rows      = 65; ///< 高さ格子の行数。
+    float                      cellSize  = 2.0f; ///< 格子の間隔 [m]。
+    float                      maxHeight = 20.0f; ///< 高さデータ 1.0 に対応する高さ [m]。
+    uint32_t                   chunkSize = 32; ///< チャンクの 1 辺のセル数。
     float                      heightBlendDepth = 0.2f; ///< 高さブレンドの幅。TerrainComponent::heightBlendDepth と同じ意味。
 
     std::vector<std::string>   layerMaterialPaths = std::vector<std::string>(4); ///< 層ごとの .mat のパス (assets/ 相対)。添字がスプラットの番号。
@@ -31,8 +31,8 @@ struct TerrainAsset {
     std::vector<uint32_t>      holeCells; ///< 穴セルの添字 (cz * (columns - 1) + cx) の昇順列。
 
     std::vector<math::Vector3> surfacePositions; ///< 地形ローカル空間の表面形状。頂点の巻き順と検証規則は TerrainComponent と同じ。
-    std::vector<uint32_t> surfaceIndices;
-    std::string surfaceMaterial;
+    std::vector<uint32_t> surfaceIndices; ///< 表面形状の三角形リストの頂点インデックス。
+    std::string surfaceMaterial; ///< 表面形状に使うマテリアル (.mat) のパス。
 };
 
 } // namespace fbzz::asset

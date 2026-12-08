@@ -92,21 +92,33 @@ inline constexpr std::uint16_t kInvalidNode          = 0xFFFF;
 /// @name ノード種別の述語
 /// @{
 
+/// @brief ノード種別が子を順に評価する Composite か。
+/// @param[in] type 判定する種別。
 [[nodiscard]] FBZZ_ENGINE_API bool BTNodeIsComposite(BTNodeType type) noexcept;
+/// @brief ノード種別が子を 1 つ包む Decorator か。
+/// @param[in] type 判定する種別。
 [[nodiscard]] FBZZ_ENGINE_API bool BTNodeIsDecorator(BTNodeType type) noexcept;
 
 /// @brief 副作用を持たない条件ノードか。
 /// @note observerAborts は Running 中に毎 tick 条件を再評価するため、副作用のあるノードを評価すると中断チェックのたびに世界が変わり木が非決定的になる。ValidateBehaviorTreeAsset がこの述語で abortMode の付与先を制限する。
 [[nodiscard]] FBZZ_ENGINE_API bool BTNodeIsPureCondition(BTNodeType type) noexcept;
 
+/// @brief ノード種別の表示名を返す。
+/// @param[in] type 対象の種別。
 [[nodiscard]] FBZZ_ENGINE_API const char* BTNodeTypeName(BTNodeType type) noexcept;
 
 /// @brief 許容される子の数。0 = リーフ、1 = Decorator、-1 = 無制限 (Composite)。
 [[nodiscard]] FBZZ_ENGINE_API int BTNodeMaxChildren(BTNodeType type) noexcept;
 /// @}
 
+/// @brief 評価結果の表示名を返す。
+/// @param[in] status 対象の結果。
 [[nodiscard]] FBZZ_ENGINE_API const char* BTStatusName(BTStatus status) noexcept;
+/// @brief ブラックボードの値の型名を返す。
+/// @param[in] type 対象の型。
 [[nodiscard]] FBZZ_ENGINE_API const char* BlackboardTypeName(BlackboardType type) noexcept;
+/// @brief 比較演算子の表示名を返す。
+/// @param[in] op 対象の演算子。
 [[nodiscard]] FBZZ_ENGINE_API const char* BTCompareOpName(BTCompareOp op) noexcept;
 
 } // namespace fbzz::ai

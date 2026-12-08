@@ -21,7 +21,7 @@ constexpr int      kNoiseTableSize    = 32;
 /// @note std::mt19937 は標準ライブラリの実装・バージョン差を挟むため使わない。xorshift32 なら
 ///       ここに全部書いてあり、どの環境でも同じ列になる。
 struct Rng {
-    uint32_t state;
+    uint32_t state; ///< 乱数の内部状態。
 
     explicit Rng(uint32_t seed) : state(seed ? seed : 0x9E3779B9u) {}
 

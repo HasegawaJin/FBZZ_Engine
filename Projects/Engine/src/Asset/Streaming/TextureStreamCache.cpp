@@ -20,12 +20,12 @@ namespace {
 
 /// @brief 付帯情報チャンクの中身。
 struct CacheMeta {
-    uint32_t rulesVersion = kDecodeRulesVersion;
-    uint32_t sourceMipCount = 0;
-    uint32_t sourceWidth = 0;
-    uint32_t sourceHeight = 0;
-    uint32_t chunkCount = 0;
-    uint32_t _pad = 0;
+    uint32_t rulesVersion = kDecodeRulesVersion; ///< デコード規則の版。一致しなければキャッシュは古い。
+    uint32_t sourceMipCount = 0; ///< 元画像のミップ数。
+    uint32_t sourceWidth = 0; ///< 元画像の幅 [px]。
+    uint32_t sourceHeight = 0; ///< 元画像の高さ [px]。
+    uint32_t chunkCount = 0; ///< 品質段のチャンクの数。
+    uint32_t _pad = 0; ///< 8 バイト境界へ揃える予約。
 };
 static_assert(sizeof(CacheMeta) == 24, "CacheMeta size mismatch");
 

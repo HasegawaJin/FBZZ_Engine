@@ -69,50 +69,50 @@ constexpr const char* kKernelPaths[] = {
 
 /// @note LiquidCommon.hlsli の cbuffer LiquidStepConstants (b0) と 1:1。
 struct alignas(16) LiquidStepConstants {
-    float time;
-    float dt;
-    float gravity;
-    float cohesion;
-    float viscosity;
-    float radius;
-    float h;
-    float h2;
-    float poly6;
-    float spikyGradient;
-    float inverseRest;
-    float relaxation;
-    float tensileReference;
-    float tensileScale;
-    float maxCorrection;
-    float lifetime;
-    std::uint32_t floorEnabled;
-    float floorHeight;
-    float floorKeep;
-    std::uint32_t particleCount;
-    std::uint32_t cellsX;
-    std::uint32_t cellsY;
-    std::uint32_t cellsZ;
-    std::uint32_t sortCount;
-    float boundsMin[3];
-    float cellSize;
-    float boundsMax[3];
-    std::uint32_t forceCount;
-    std::uint32_t colliderCount;
-    std::uint32_t resolution;
-    float splatRadius;
-    float cellsPerUnit;
-    fluid::FluidGpuForce forces[fluid::kMaxFluidGpuForces];
-    fluid::FluidGpuCollider colliders[fluid::kMaxFluidGpuColliders];
+    float time; ///< シミュレーション開始からの時間 [s]。
+    float dt; ///< このステップの時間刻み [s]。
+    float gravity; ///< 重力加速度 [m/s^2]。
+    float cohesion; ///< 粒子同士を引き合わせる凝集の強さ。0..1。
+    float viscosity; ///< 粘性の強さ。0..1。
+    float radius; ///< 粒子の半径 [m]。
+    float h; ///< カーネルの影響半径 h [m]。
+    float h2; ///< h の 2 乗。距離の 2 乗との比較に使う。
+    float poly6; ///< 密度カーネル (poly6) の正規化係数。
+    float spikyGradient; ///< 圧力勾配カーネル (spiky) の勾配係数。
+    float inverseRest; ///< 静止密度の逆数。密度拘束 C = ρ/ρ0 - 1 の計算に使う。
+    float relaxation; ///< 拘束の緩和係数。ラグランジュ乗数の分母へ加える。
+    float tensileReference; ///< 引張不安定の補正で基準にする poly6 の値。
+    float tensileScale; ///< 引張不安定の補正の強さ。
+    float maxCorrection; ///< 1 反復で動かせる補正量の上限 [m]。
+    float lifetime; ///< 粒子の寿命 [s]。
+    std::uint32_t floorEnabled; ///< 0 以外なら床を有効にする。
+    float floorHeight; ///< 床の高さ [m]。
+    float floorKeep; ///< 1 ステップで床の接触面の速度が残る割合。床摩擦から求める。
+    std::uint32_t particleCount; ///< 粒子の数。
+    std::uint32_t cellsX; ///< 空間格子の X 方向のセル数。
+    std::uint32_t cellsY; ///< 空間格子の Y 方向のセル数。
+    std::uint32_t cellsZ; ///< 空間格子の Z 方向のセル数。
+    std::uint32_t sortCount; ///< 並べ替える要素の数。
+    float boundsMin[3]; ///< 空間格子の最小角 [m]。
+    float cellSize; ///< 空間格子のセル幅 [m]。
+    float boundsMax[3]; ///< 空間格子の最大角 [m]。
+    std::uint32_t forceCount; ///< 有効な外力の数。
+    std::uint32_t colliderCount; ///< 有効なコライダーの数。
+    std::uint32_t resolution; ///< ボリュームの 1 辺のボクセル数。
+    float splatRadius; ///< ボリュームへ書き込むときの粒子の影響半径。
+    float cellsPerUnit; ///< ボリューム座標 [-1,1] を格子へ変換する倍率 (解像度の半分)。
+    fluid::FluidGpuForce forces[fluid::kMaxFluidGpuForces]; ///< 外力。有効な forceCount 件だけを使う。
+    fluid::FluidGpuCollider colliders[fluid::kMaxFluidGpuColliders]; ///< コライダー。有効な colliderCount 件だけを使う。
 };
 static_assert(sizeof(LiquidStepConstants) == 144 + 48 * fluid::kMaxFluidGpuForces + 64 * fluid::kMaxFluidGpuColliders,
               "LiquidCommon.hlsli の LiquidStepConstants と一致させること");
 
 /// @note LiquidCommon.hlsli の cbuffer LiquidPassConstants (b1)。並べ替えの段 (k, j) と、鍵を作る位置の間隔。
 struct alignas(16) LiquidPassConstants {
-    std::uint32_t a;
-    std::uint32_t b;
-    std::uint32_t c;
-    std::uint32_t d;
+    std::uint32_t a; ///< パスごとの引数 1。keys 作成では鍵の読み出し元の種別、並べ替えでは段の k。
+    std::uint32_t b; ///< パスごとの引数 2。並べ替えでは段の j。
+    std::uint32_t c; ///< 予約。0 を入れる。
+    std::uint32_t d; ///< 予約。0 を入れる。
 };
 
 [[nodiscard]] math::Vector3 NormalizeOr(const math::Vector3& v, const math::Vector3& fallback)
@@ -243,8 +243,8 @@ std::vector<GpuLiquidSpawn> BuildGpuLiquidEmission(const fluid::FluidRecipe& rec
     }
 
     struct Event {
-        float time;
-        std::uint32_t source;
+        float time; ///< 発生させる時刻 [s]。
+        std::uint32_t source; ///< 発生源の添字。
     };
     std::vector<Event> events;
     for (std::size_t e = 0; e < sources.size(); ++e) {
@@ -431,38 +431,38 @@ struct FluidGpuLiquidSolver::Impl {
     OwnedBuffer spawn; ///< 湧かせ方 (float4 × 2 / 粒子)。Initialize で一度だけ上げる。
     std::array<OwnedBuffer, 2> state{}; ///< 粒子の状態 (float4 × 2 / 粒子)。粘性は近傍の速度を読むので 2 本を交互に使う。
     std::array<OwnedBuffer, 2> predicted{}; ///< 予測位置 (float4 / 粒子。w = 1 なら生きている)。密度拘束の反復で交互に使う。
-    OwnedBuffer lambda;
+    OwnedBuffer lambda; ///< 密度拘束のラグランジュ乗数を置くバッファ。
     OwnedBuffer sortBuffer; ///< (セル番号, 粒子番号)。sortCount 要素。
     OwnedBuffer rangeBuffer; ///< 粒子ごとの近傍 9 行ぶんの並べ替え済み範囲 [lo, hi)。
 
     std::vector<OwnedConstant> stepConstants; ///< 刻みごとの定数 (FluidGpuSolver と同じ理由で刻みの数だけ別に持つ)。
-    std::size_t nextStepConstant = 0;
-    OwnedConstant outputConstants;
+    std::size_t nextStepConstant = 0; ///< 次に使う stepConstants の添字。フレームの先頭で 0 へ戻す。
+    OwnedConstant outputConstants; ///< ボリューム出力のパスで使う定数。
     OwnedConstant keysFromPredicted; ///< 鍵を作る位置の読み方 (予測位置 = 間隔 1 / 状態の位置 = 間隔 2)。中身は作ったときから変えない。
-    OwnedConstant keysFromState;
+    OwnedConstant keysFromState; ///< 状態の位置から鍵を作るときの定数。
     std::vector<OwnedConstant> sortStageConstants; ///< 並べ替えの段ごとの (k, j)。フレーム内で書き直さないよう段の数だけ持つ。
-    std::vector<GpuLiquidSortStage> sortStages;
-    std::uint32_t sortStagesFor = 0;
+    std::vector<GpuLiquidSortStage> sortStages; ///< 並べ替えの段 (k, j) の列。
+    std::uint32_t sortStagesFor = 0; ///< sortStages を作ったときの sortCount。変わったら作り直す。
 
-    fluid::FluidRecipe recipe;
-    GpuLiquidKernel kernel;
-    GpuLiquidGrid grid;
-    int resolution = 0;
-    float frameDt = 1.0f / 24.0f;
-    int substeps = 1;
-    int iterations = 4;
-    float splatRadius = 0.03f;
-    int particleCount = 0;
-    std::uint32_t sortCount = 0;
-    float time = 0.0f;
-    int warmupFrames = 0;
-    int steppedFrames = 0;
-    std::size_t currentState = 0;
-    int dispatchesThisTick = 0;
-    bool needsClear = true;
-    bool ready = false;
+    fluid::FluidRecipe recipe; ///< 液体のレシピ。
+    GpuLiquidKernel kernel; ///< カーネル係数。
+    GpuLiquidGrid grid; ///< 近傍探索の空間格子。
+    int resolution = 0; ///< 出力ボリュームの 1 辺のボクセル数。
+    float frameDt = 1.0f / 24.0f; ///< 1 フレームの時間 [s]。
+    int substeps = 1; ///< 1 フレームのサブステップ数。
+    int iterations = 4; ///< 密度拘束の反復回数。
+    float splatRadius = 0.03f; ///< ボリュームへ書き込むときの粒子の影響半径。
+    int particleCount = 0; ///< 粒子数。
+    std::uint32_t sortCount = 0; ///< 並べ替える要素数。粒子数を 2 の累乗へ切り上げた値。
+    float time = 0.0f; ///< シミュレーションの経過時間 [s]。
+    int warmupFrames = 0; ///< 出力の前に先行して進めるウォームアップのフレーム数。
+    int steppedFrames = 0; ///< これまでに進めたフレーム数。
+    std::size_t currentState = 0; ///< 現在の粒子状態が入っている state の添字。
+    int dispatchesThisTick = 0; ///< このティックで発行した計算の回数。予算の管理に使う。
+    bool needsClear = true; ///< true なら次のステップの前に状態を初期化する。
+    bool ready = false; ///< 初期化済みで進められるか。
     renderer::ResourceEpoch epoch; ///< 資源を作成した時点の ResourceManager の世代。
-    std::uint64_t resourceOwner = 0;
+    std::uint64_t resourceOwner = 0; ///< 資源の所有者を識別する ResourceManager の ID。
 
     [[nodiscard]] bool Owned(const renderer::ResourceManager& resources) const
     {

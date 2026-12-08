@@ -23,7 +23,7 @@ constexpr uint64_t BONE_BAKE_FNV_OFFSET = 14695981039346656037ull;
 constexpr uint64_t BONE_BAKE_FNV_PRIME = 1099511628211ull;
 
 struct BoneBakeHash {
-    uint64_t value = BONE_BAKE_FNV_OFFSET;
+    uint64_t value = BONE_BAKE_FNV_OFFSET; ///< FNV-1a のハッシュ値。
     void Byte(uint8_t b) { value = (value ^ b) * BONE_BAKE_FNV_PRIME; }
     void Integer(uint64_t v)
     {
@@ -264,7 +264,7 @@ bool BoneBakeCompatible(const BakedBoneAnimation& a, const BakedBoneAnimation& b
 }
 
 struct BoneBakeWriter {
-    std::vector<std::byte> bytes;
+    std::vector<std::byte> bytes; ///< 書き出したバイト列。
     void U32(uint32_t v)
     {
         for (int i = 0; i < 4; ++i) {

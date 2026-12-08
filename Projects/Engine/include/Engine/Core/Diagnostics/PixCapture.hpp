@@ -14,14 +14,14 @@ namespace fbzz::core {
 inline constexpr std::wstring_view PIX_CAPTURE_STABLE_VERSION = L"2603.25";
 
 struct PixCaptureOptions {
-    bool requested = false;
+    bool requested = false; ///< PIX キャプチャを要求したか。
     std::filesystem::path installedDirectory; ///< 空なら Program Files 配下の固定した安定版を選ぶ。明示パスは絶対ディレクトリでなければならない。
 };
 
 struct PixCaptureStatus {
-    bool requested = false;
+    bool requested = false; ///< PIX キャプチャを要求したか。
     bool ready = false; ///< 起動ローダーが選択したモジュールを検証した場合のみ true。ディスク上の存在確認だけでは true にならない。
-    std::string reason;
+    std::string reason; ///< 準備できなかった理由。準備完了なら空。
     std::filesystem::path installedDirectory; ///< 解決したキャプチャ DLL のディレクトリ。要求に失敗しても値が残る場合があり、準備完了の判定には使わない。
 };
 

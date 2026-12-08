@@ -22,8 +22,8 @@ namespace {
 /// @note GPU スキニングシェーダーの定数バッファは 4 ボーン固定のため上位 4 本に絞り、
 /// @note 挿入時は降順ソートを維持して常に影響度の大きいボーンを残す。
 struct VertexInfluences {
-    std::array<uint32_t, 4> indices = {};
-    std::array<float, 4>    weights = {};
+    std::array<uint32_t, 4> indices = {}; ///< 頂点に影響するボーンの添字。
+    std::array<float, 4>    weights = {}; ///< 各ボーンの重み。
 
     /// @note weight が既存スロットの最小ウェイトより大きければ差し替えて降順を維持する。
     void Add(uint32_t boneIndex, float weight)

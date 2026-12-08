@@ -19,23 +19,23 @@ constexpr uint32_t FZCHUNK_FLAG_STORED = 0u;
 
 struct FzChunkFileHeader {
     char     magic[4];     ///< チャンク形式の識別子 "FZCK"。
-    uint32_t version;
-    uint32_t chunkCount;
+    uint32_t version; ///< 形式の版番号 FZCHUNK_VERSION。
+    uint32_t chunkCount; ///< ファイルが持つチャンクの数。
     uint32_t contentKind;  ///< 中身の種類 (FourCC)。読み手は自分の種類でなければ使わない
     /// 元データの世代 (大きさ・更新時刻・展開規則の版から作る)。一致しなければキャッシュは古い。
     uint64_t sourceStamp;
-    uint32_t _pad[2];
+    uint32_t _pad[2]; ///< 8 バイト境界へ揃える予約。0 を書く。
 };
 static_assert(sizeof(FzChunkFileHeader) == 32, "FzChunkFileHeader size mismatch");
 
 struct FzChunkEntry {
-    uint32_t id;
+    uint32_t id; ///< チャンクの識別子 (FourCC)。
     uint32_t flags;        ///< ファイルの属性を表す FZCHUNK_FLAG_*。
     uint64_t offset;       ///< ファイル先頭からのバイト位置
     uint64_t storedSize;   ///< ディスク上の大きさ
     uint64_t rawSize;      ///< 展開後の大きさ
     uint32_t checksum;     ///< 本体 (ディスク上のバイト列) の CRC32
-    uint32_t _pad;
+    uint32_t _pad; ///< 8 バイト境界へ揃える予約。0 を書く。
 };
 static_assert(sizeof(FzChunkEntry) == 40, "FzChunkEntry size mismatch");
 

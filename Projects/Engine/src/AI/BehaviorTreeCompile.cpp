@@ -220,9 +220,9 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
 
     // 明示スタックによる DFS。再帰にしないのは深い木でのスタック溢れを避けるため。
     struct Frame {
-        std::size_t   assetIndex;
-        std::uint16_t emittedIndex;
-        std::size_t   nextChild;
+        std::size_t   assetIndex; ///< 走査中のノードのアセット配列での添字。
+        std::uint16_t emittedIndex; ///< 出力した配列での添字。
+        std::size_t   nextChild; ///< 次に走査する子の位置。
     };
     std::vector<Frame> stack;
 

@@ -3,9 +3,8 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-19
 ///
-/// @note 新形式の ModelAsset (.fzasset) と旧 Model の両方がこの型を持つ必要があるため独立させた。
-///       どちらか一方へ置くと他方が相手をインクルードし「新形式が旧形式に依存する」逆向きの
-///       依存が生まれる。
+/// @note ModelAsset (.fzasset) と Model の両方がこの型を持つため独立させた。
+///       どちらか一方へ置くと他方が相手をインクルードし、依存方向が逆向きになる。
 #pragma once
 #include <Math/LinearAlgebra/Quaternion.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -15,10 +14,10 @@
 
 namespace fbzz::asset {
 
-/// @brief DCC のノード 1 個ぶん = Unity の 1 GameObject に対応する描画単位。
+/// @brief DCC のノード 1 個ぶんの描画単位。シーンでは 1 GameObject になる。
 /// @note Assimp の scene->mMeshes は DCC メッシュをマテリアルごとに分割した結果を平坦に
 ///       並べたもの (2 マテリアルなら aiMesh 2 件)。それを「1 件 = 1 GameObject」にすると
-///       DCC 上で 1 個だったオブジェクトが散らばり階層構造が読めなくなるため、Unity と同じく
+///       DCC 上で 1 個だったオブジェクトが散らばり階層構造が読めなくなるため、
 ///       ノードを分割単位にし、ノード内のマテリアル分割は Renderer の materials 配列の要素
 ///       として区別する。
 struct ModelNode {

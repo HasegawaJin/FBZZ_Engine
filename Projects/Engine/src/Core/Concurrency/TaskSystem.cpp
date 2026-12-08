@@ -21,14 +21,14 @@ class ThreadPool {
     using Task = std::function<void()>;
 
     struct QueuedTask {
-        Task function;
-        std::chrono::steady_clock::time_point enqueuedAt;
+        Task function; ///< 実行する処理。
+        std::chrono::steady_clock::time_point enqueuedAt; ///< 待ち行列へ入れた時刻。待ち時間の計測に使う。
     };
 
-    std::deque<QueuedTask>   m_queue;
-    std::vector<std::thread> m_workers;
-    std::mutex               m_mutex;
-    std::condition_variable  m_cv;
+    std::deque<QueuedTask>   m_queue; ///< 待機中のタスク。
+    std::vector<std::thread> m_workers; ///< ワーカースレッド。
+    std::mutex               m_mutex; ///< m_queue と m_stop を守るミューテックス。
+    std::condition_variable  m_cv; ///< 待機中のワーカーを起こす条件変数。
     std::atomic<bool>        m_stop{ false };
     std::atomic<int>         m_pending{ 0 };
     std::atomic<int>         m_queued{ 0 };

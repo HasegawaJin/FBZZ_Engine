@@ -42,8 +42,8 @@ constexpr const char* kKernelPaths[] = {
 
 /// @note FluidGpuCommon.hlsli の FluidPassConstants と 1:1。
 struct alignas(16) PassConstants {
-    float advectSign;
-    float pad[3];
+    float advectSign; ///< 移流の向きの符号。
+    float pad[3]; ///< 16 バイト境界へ揃える予約。
 };
 
 }

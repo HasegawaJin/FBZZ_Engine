@@ -13,9 +13,9 @@ namespace fbzz::audio
 
 struct WaveFormat
 {
-    uint32_t sampleRate    = 0;
-    uint16_t channels      = 0;
-    uint16_t bitsPerSample = 0;
+    uint32_t sampleRate    = 0; ///< サンプルレート [Hz]。
+    uint16_t channels      = 0; ///< チャンネル数。
+    uint16_t bitsPerSample = 0; ///< 1 サンプルあたりのビット数。
 };
 
 /// @note 再生失敗は戻り値や voiceId で表し、例外は使わない。

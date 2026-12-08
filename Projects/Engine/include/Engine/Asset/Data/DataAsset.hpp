@@ -1,10 +1,9 @@
 /// @file    DataAsset.hpp
-/// @brief   純共有データアセット (Unity の ScriptableObject 相当) の基底。
+/// @brief   純共有データアセットの基底。
 /// @author  Hasegawa Jin
 /// @date    2026-07-01
 ///
-/// @note  .fzdata に値を切り出し、複数スクリプトが Asset<T> で同じ実体を共有する (純共有、Unity の
-/// @note  ScriptableObject 相当)。Script と同じ GetTypeName()/Reflect(IReflector&) を持つため、
+/// @note  .fzdata に値を切り出し、複数スクリプトが Asset<T> で同じ実体を共有する (純共有)。Script と同じ GetTypeName()/Reflect(IReflector&) を持つため、
 /// @note  Inspector・TOML リフレクタをそのまま使い回せる。
 /// @note  型は Engine 内で手書きの GetTypeName()/Reflect() を定義し、DataAssetFactory へ登録する。
 #pragma once
@@ -53,6 +52,7 @@ struct Asset {
     /// @brief 期待型名を埋めておくことで、Inspector のピッカー絞り込み・ドロップ型チェックが効く。
     Asset() { ref.type = T::TYPE_NAME; }
 
+    /// @brief 参照先のデータアセットを返す。未設定や型違いなら nullptr。
     [[nodiscard]] T* Get() const
     {
         if (ref.path.empty()) {
@@ -64,7 +64,9 @@ struct Asset {
     T* operator->() const { return Get(); }
     T& operator*()  const { return *Get(); }
     explicit operator bool() const { return Get() != nullptr; }
+    /// @brief 参照先のパスが設定されているか。
     [[nodiscard]] bool IsAssigned() const { return !ref.path.empty(); }
+    /// @brief 参照を外す。
     void Clear() { ref.path.clear(); }
 };
 

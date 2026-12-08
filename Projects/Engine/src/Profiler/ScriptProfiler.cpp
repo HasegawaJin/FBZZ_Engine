@@ -38,15 +38,15 @@ struct TypeLess {
     }
 };
 struct InstanceState {
-    uint64_t runtimeEpoch = 1;
-    uint64_t dllGeneration = 1;
-    ScriptProfileMode mode = ScriptProfileMode::EDIT;
+    uint64_t runtimeEpoch = 1; ///< ランタイムの世代番号。
+    uint64_t dllGeneration = 1; ///< ゲーム DLL のロード世代番号。
+    ScriptProfileMode mode = ScriptProfileMode::EDIT; ///< 現在のモード。
 };
 struct DescriptorKey {
-    const Script* script = nullptr;
-    uint64_t context = 0;
-    ScriptCallbackKind kind = ScriptCallbackKind::UNKNOWN;
-    std::string_view label;
+    const Script* script = nullptr; ///< 対象のスクリプト。
+    uint64_t context = 0; ///< 実行文脈の ID。
+    ScriptCallbackKind kind = ScriptCallbackKind::UNKNOWN; ///< コールバックの種別。
+    std::string_view label; ///< コールバックの表示名。借用であり、所有はしない。
     bool operator==(const DescriptorKey&) const = default;
 };
 struct DescriptorHash {

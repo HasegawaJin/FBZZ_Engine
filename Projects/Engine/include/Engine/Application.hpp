@@ -32,6 +32,7 @@ class IModule;
 
 class Application {
 public:
+    /// @brief 唯一のインスタンスを返す。
     FBZZ_ENGINE_API static Application& Get();
 
     /// @brief デフォルト設定 (エディタモード) で初期化する。
@@ -41,39 +42,55 @@ public:
     /// @param[in] preferredBackend プロジェクト設定で指定された描画バックエンド。ただしコマンドライン (--renderer=dx11 / dx12) が指定されていればそちらを優先する。
     FBZZ_ENGINE_API bool Init(const Window::Config& windowConfig,
               renderer::RendererBackend preferredBackend = renderer::RendererBackend::DX12);
+    /// @brief 描画器・ウィンドウ・音声などを順に破棄する。
     FBZZ_ENGINE_API void Shutdown();
+    /// @brief モジュールなしでメインループを回す。Quit が呼ばれるかウィンドウが閉じられるまで戻らない。
     FBZZ_ENGINE_API void Run();
+    /// @brief モジュールを動かしながらメインループを回す。
+    /// @param[in] module フレームごとに更新と描画を行うモジュール。Run の間は生存していること。
     FBZZ_ENGINE_API void Run(IModule& module);
+    /// @brief メインループの終了を要求する。現在のフレームの後で抜ける。
     FBZZ_ENGINE_API void Quit();
 
+    /// @brief メインループが動作中か。
     bool                    IsRunning()      const { return m_isRunning; }
+    /// @brief メインウィンドウを返す。Init の後でのみ有効。
     Window&                 GetWindow()      const { return *m_window; }
+    /// @brief クライアント領域の幅 [px]。ウィンドウが無ければ 0。
     uint32_t                GetWindowWidth() const { return m_window ? m_window->GetWidth() : 0u; }
+    /// @brief クライアント領域の高さ [px]。ウィンドウが無ければ 0。
     uint32_t                GetWindowHeight() const { return m_window ? m_window->GetHeight() : 0u; }
+    /// @brief 描画器を返す。Init の後でのみ有効。
     renderer::IRenderer&      GetRenderer()      const { return *m_renderer; }
     /// @note ホストが使用する Manager だけを非所有で登録する。終了済みなら GetResourceManager は nullptr を返す。
     FBZZ_ENGINE_API void SetResourceManager(renderer::ResourceManager* resources);
     [[nodiscard]] FBZZ_ENGINE_API renderer::ResourceManager* GetResourceManager() const;
     renderer::IImGuiRenderer& GetImGuiRenderer() const { return *m_imguiRenderer; }
+    /// @brief シーンの管理を返す。Init の後でのみ有効。
     scene::SceneManager&      GetSceneManager() const { return *m_sceneManager; }
     /// @brief Audio 初期化に失敗した場合は nullptr を返し、描画・編集機能だけで起動を継続する。
     audio::AudioManager*      GetAudioManager() const { return m_audioManager.get(); }
     /// @brief 進行データ (セーブ枠ごと) と環境設定 (枠に依らず 1 本) のランタイム永続化。
     /// @note 同居させると「別のセーブをロードしたら音量設定が戻った」という不具合になるため、セーブ枠を丸ごと差し替える方とは別に持つ。
     util::SaveStore&          GetSaveStore()   const { return *m_saveStore; }
+    /// @brief 環境設定の保存先を返す。
     util::SaveStore&          GetConfigStore() const { return *m_configStore; }
 
     /// @brief ScriptProxy (graphics) が触る「実行中の」描画設定。所有はしない。
     /// @note Editor は Play 専用コピー、Standalone は解決済みランタイム設定を所有し、Application は非所有参照だけ預かる。
     /// @note Editor は Play 中だけ登録し、終了時に解除する。スクリプトの変更は編集用設定や品質アセットへ保存しない。
     void SetActiveRenderSettings(renderer::RenderSettings* settings) { m_activeRenderSettings = settings; }
+    /// @brief 実行中の描画設定を返す。登録されていなければ nullptr。
     [[nodiscard]] renderer::RenderSettings* GetActiveRenderSettings() const { return m_activeRenderSettings; }
 
     /// @brief このプロセスが Editor UI をホストしているか。EditorApp::Init が立てる。
     /// @note Option 画面を持つゲームを Play するたびエディタが全画面へ飛びゲーム側の解像度へ縮むのを防ぐため、Editor は常にウィンドウモードとし窓に触る要求はここを見て握り潰す (Standalone では素通り)。
     void SetEditorHosted(bool hosted) { m_editorHosted = hosted; }
+    /// @brief Editor が Application を内包して動かしているか。
     [[nodiscard]] bool IsEditorHosted() const { return m_editorHosted; }
+    /// @brief メモリ使用量の追跡を返す。
     MemorySystem&           GetMemorySystem() { return m_memorySystem; }
+    /// @brief メモリ使用量の追跡を返す (const)。
     const MemorySystem&     GetMemorySystem() const { return m_memorySystem; }
 
 private:
@@ -87,19 +104,19 @@ private:
     /// @brief 正常に実行したフレームの計測とメモリ追跡を締める。
     void EndFrame();
 
-    bool m_isRunning = true;
-    uint64_t m_resourceOwner = 0;
-    std::unique_ptr<Window>                   m_window;
-    std::unique_ptr<renderer::IRenderer>      m_renderer;
-    std::unique_ptr<renderer::IImGuiRenderer> m_imguiRenderer;
-    std::unique_ptr<scene::SceneManager>      m_sceneManager;
+    bool m_isRunning = true; ///< メインループを続けるか。false でループを抜ける。
+    uint64_t m_resourceOwner = 0; ///< GPU リソースの所有者 ID。終了時に一括解放する単位。
+    std::unique_ptr<Window>                   m_window; ///< メインウィンドウ。
+    std::unique_ptr<renderer::IRenderer>      m_renderer; ///< 描画器。
+    std::unique_ptr<renderer::IImGuiRenderer> m_imguiRenderer; ///< ImGui の描画器。
+    std::unique_ptr<scene::SceneManager>      m_sceneManager; ///< シーンの管理。
     std::unique_ptr<audio::IAudioDevice>      m_audioDevice; ///< AudioManager は IAudioDevice を非所有参照するため、Device を先に宣言して後から破棄する。
-    std::unique_ptr<audio::AudioManager>      m_audioManager;
+    std::unique_ptr<audio::AudioManager>      m_audioManager; ///< 音声の管理。m_audioDevice を非所有参照する。
     std::unique_ptr<util::SaveStore>          m_saveStore; ///< ストアは Window / Renderer に依存しないため、コンストラクタで作る。Get() で取り出した直後から使えると呼び出し側の順序制約が減る。
-    std::unique_ptr<util::SaveStore>          m_configStore;
-    renderer::RenderSettings*                 m_activeRenderSettings = nullptr;
-    bool                                      m_editorHosted = false;
-    MemorySystem                         m_memorySystem;
+    std::unique_ptr<util::SaveStore>          m_configStore; ///< エンジン設定の保存先。
+    renderer::RenderSettings*                 m_activeRenderSettings = nullptr; ///< 描画設定への参照。所有はしない。未設定なら null。
+    bool                                      m_editorHosted = false; ///< Editor が Application を内包して動かしているか。
+    MemorySystem                         m_memorySystem; ///< メモリ使用量の追跡。
 };
 
 } // namespace fbzz::core

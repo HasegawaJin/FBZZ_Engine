@@ -14,40 +14,40 @@
 namespace fbzz::asset {
 
 struct WaterfallFluidObstacle {
-    math::Vector3 center;
-    math::Vector3 halfSize;
-    math::Quaternion rotation;
-    float sphereRadius = 0.0f;
+    math::Vector3 center; ///< 障害物の中心 (ベイク立方体の正規化空間)。
+    math::Vector3 halfSize; ///< 箱の半サイズ。球のときは使わない。
+    math::Quaternion rotation; ///< 箱の回転。
+    float sphereRadius = 0.0f; ///< 0 より大きければ箱でなく球として扱う半径。
 };
 
 /// @note 位置はベイク立方体の [-1,1] に正規化する。重力加速度は立方体の単位毎秒毎秒、速度は立方体の単位毎秒。
 struct WaterfallFluidBakeInput {
-    math::Vector3 inlet;
-    math::Vector3 inletVelocity;
-    math::Vector3 inletAxis;
-    float inletHalfWidth = 0.0f;
-    float receiverHeight = 0.0f;
-    float gravity = 9.81f;
-    int grid = 40;
-    int particlesPerSecond = 850;
-    int frameCount = 48;
-    int framesPerSecond = 24;
-    std::uint64_t stamp = 0;
+    math::Vector3 inlet; ///< 水の入口の中心 (ベイク立方体の正規化空間)。
+    math::Vector3 inletVelocity; ///< 入口から出る水の初速 (立方体の単位毎秒)。
+    math::Vector3 inletAxis; ///< 入口の幅方向の単位ベクトル。入口の中心からこの方向へ粒子の発生源を並べる。
+    float inletHalfWidth = 0.0f; ///< 入口の半幅 (正規化空間)。(0, 1] の範囲。
+    float receiverHeight = 0.0f; ///< 受け皿の水面の高さ (正規化空間の Y)。これより下は水たまりとして扱う。
+    float gravity = 9.81f; ///< 重力加速度 (立方体の単位毎秒毎秒)。0 より大きいこと。
+    int grid = 40; ///< 地形と密度場の格子の 1 辺の分割数。
+    int particlesPerSecond = 850; ///< 1 秒あたりに発生させる粒子数。
+    int frameCount = 48; ///< ベイクするフレーム数。
+    int framesPerSecond = 24; ///< 再生時の 1 秒あたりのフレーム数。
+    std::uint64_t stamp = 0; ///< 保存ファイルに記録する入力の識別値。読み込み時に一致を確かめる。
     std::vector<float> ground; ///< XZ の [-1,1] を grid × grid でサンプルした高さ。X の添字が最も速く変化する。
-    std::vector<WaterfallFluidObstacle> obstacles;
+    std::vector<WaterfallFluidObstacle> obstacles; ///< 水を遮る障害物の一覧。
 };
 
 struct WaterfallFluidFrame {
     struct Vertex {
-        math::Vector3 position;
-        math::Vector3 normal;
-        float coverage;
+        math::Vector3 position; ///< 頂点位置 (ベイク立方体の正規化空間)。
+        math::Vector3 normal; ///< 法線。
+        float coverage; ///< 水の存在度 [0,1]。縁や底で 0 へ近づく。
     };
-    std::vector<Vertex> vertices;
-    std::vector<std::uint16_t> indices;
-    int frame = -1;
-    int frameCount = 0;
-    int framesPerSecond = 0;
+    std::vector<Vertex> vertices; ///< 頂点列。
+    std::vector<std::uint16_t> indices; ///< 三角形の頂点インデックス。
+    int frame = -1; ///< このフレームの番号。未読み込みなら -1。
+    int frameCount = 0; ///< クリップの総フレーム数。
+    int framesPerSecond = 0; ///< 再生時の 1 秒あたりのフレーム数。
 };
 
 /// @brief ローカル液体の表面をシミュレーションし、クリップを保存する。

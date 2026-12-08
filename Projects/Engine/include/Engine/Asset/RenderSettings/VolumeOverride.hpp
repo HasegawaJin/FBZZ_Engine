@@ -6,7 +6,7 @@
 /// @note 効果 1 つ = クラス 1 つにする理由: 巨大な設定構造体 + 個別の bool マスクだと、効果を足すたびに
 /// @note 設定・マスク・Lerp・Reflect・Inspector の 5 か所を同時に触る必要があり、使わないセクションの
 /// @note 値もファイルに残り、Inspector が全セクションを並べて目的の 1 つを探しにくくなる。リストに
-/// @note 載っているものだけが効く実体にすれば解決する (Unity の Volume Override と同じ考え方)。
+/// @note 載っているものだけが効く実体にすれば解決する。
 /// @note Engine/Renderer でなく Engine/Asset に置くのは Reflect(scene::IReflector&) を持つため。
 /// @note Renderer 層に置くと RenderSettings.hpp が Script.hpp へ依存し、依存方向が逆流する。
 #pragma once
@@ -38,6 +38,8 @@ enum class VolumeOverrideCategory {
     Custom            ///< @note 自作 HLSL パス
 };
 
+/// @brief カテゴリの表示名を返す。
+/// @param[in] category 対象のカテゴリ。
 [[nodiscard]] FBZZ_ENGINE_API const char* ToString(VolumeOverrideCategory category);
 
 /// @brief 効果 1 つ分の差分。プロファイルはこれのリストを持つ。
@@ -52,6 +54,7 @@ public:
     virtual const char* GetTypeName() const = 0;
     /// @note Inspector のカード見出し。
     virtual const char* GetDisplayName() const = 0;
+    /// @brief エディターの追加メニューでの分類を返す。
     virtual VolumeOverrideCategory GetCategory() const = 0;
 
     /// @note 解決中の設定へ自分の差分を weight で混ぜる。
@@ -92,7 +95,14 @@ public:
         return Register(T::TYPE_NAME, []() { return std::make_unique<T>(); });
     }
 
+    /// @brief 型名と生成関数を登録する。
+    /// @param[in] typeName 保存キーになる型名。
+    /// @param[in] factory 実体を作る関数。
+    /// @return 登録できたら true。
     FBZZ_ENGINE_API static bool Register(const std::string& typeName, Factory factory);
+    /// @brief 型名から実体を作る。
+    /// @param[in] typeName 登録済みの型名。
+    /// @return 生成した実体。未登録なら null。
     FBZZ_ENGINE_API static std::unique_ptr<VolumeOverride> Create(const std::string& typeName);
 
     /// @note 登録済み全種を、カテゴリ順 → 表示名順で返す (Add Override メニューの並び)。

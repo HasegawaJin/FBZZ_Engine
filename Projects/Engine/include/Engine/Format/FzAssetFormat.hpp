@@ -21,21 +21,21 @@ constexpr uint32_t FZMESH_FLAG_UV2 = 1u << 1; ///< 索引の直後に静的頂�
 /// @brief v1 までの静的頂点。読み込み時の互換変換にだけ使う。
 /// @note 既に焼かれた .mesh/.fzasset を作り直させないため残す。読み手はバージョンを見てこちらで読み、色を白で埋めて renderer::Vertex へ広げる。書き手は常に新版。
 struct FzVertexV1 {
-    float position[3];
-    float normal[3];
-    float tangent[3];
-    float uv[2];
+    float position[3]; ///< 頂点位置 (メッシュのローカル空間)。
+    float normal[3]; ///< 法線。
+    float tangent[3]; ///< 接線。
+    float uv[2]; ///< テクスチャ座標。
 };
 static_assert(sizeof(FzVertexV1) == 44, "FzVertexV1 must match the pre-color renderer::Vertex");
 
 struct FzMeshHeader {
     char     magic[4];        ///< メッシュデータの識別子 "FZMH"。
-    uint32_t version;
+    uint32_t version; ///< 形式の版番号 FZMESH_VERSION。
     uint32_t flags;           ///< FZMESH_FLAG_SKINNED など
-    uint32_t vertexCount;
-    uint32_t indexCount;
-    float    boundsCenter[3];
-    float    boundsRadius;
+    uint32_t vertexCount; ///< 頂点数。
+    uint32_t indexCount; ///< インデックス数。
+    float    boundsCenter[3]; ///< 境界球の中心 (メッシュのローカル空間)。
+    float    boundsRadius; ///< 境界球の半径。
 };
 static_assert(sizeof(FzMeshHeader) == 36, "FzMeshHeader size mismatch");
 /// @}
@@ -48,32 +48,32 @@ constexpr uint32_t FZSKEL_VERSION = 1;
 
 struct FzSkelHeader {
     char     magic[4];        ///< スケルトンデータの識別子 "FZSK"。
-    uint32_t version;
-    int32_t  rootNodeIndex;
-    uint32_t nodeCount;
-    uint32_t boneCount;
+    uint32_t version; ///< 形式の版番号 FZSKEL_VERSION。
+    int32_t  rootNodeIndex; ///< ルートノードの添字。
+    uint32_t nodeCount; ///< ノード数。
+    uint32_t boneCount; ///< ボーン数。
     float    rootInverse[16]; ///< 行優先の Matrix4
 };
 static_assert(sizeof(FzSkelHeader) == 84, "FzSkelHeader size mismatch");
 
 /// @brief 1 SkeletonNode のシリアライズ形式。children は直後に childCount × int32_t が続く。
 struct FzSkeletonNodeData {
-    char     name[64];
-    int32_t  parentIndex;
-    int32_t  boneIndex;
-    float    bindTranslation[3];
+    char     name[64]; ///< ノード名 (終端 NUL を含む)。
+    int32_t  parentIndex; ///< 親ノードの添字。ルートは負値。
+    int32_t  boneIndex; ///< 対応するボーンの添字。ボーンでなければ負値。
+    float    bindTranslation[3]; ///< バインド姿勢の平行移動。
     float    bindRotation[4];     ///< x,y,z,w
-    float    bindScale[3];
-    float    localBindTransform[16];
+    float    bindScale[3]; ///< バインド姿勢のスケール。
+    float    localBindTransform[16]; ///< バインド姿勢のローカル変換行列 (行優先 4x4)。
     uint32_t childCount;          ///< 直後: childCount × int32_t
 };
 static_assert(sizeof(FzSkeletonNodeData) == 180, "FzSkeletonNodeData size mismatch");
 
 /// @brief 1 Bone のシリアライズ形式。
 struct FzBoneData {
-    char     name[64];
-    int32_t  nodeIndex;
-    float    offsetMatrix[16];
+    char     name[64]; ///< ボーン名 (終端 NUL を含む)。
+    int32_t  nodeIndex; ///< ボーンが付くノードの添字。
+    float    offsetMatrix[16]; ///< メッシュ空間からボーン空間への変換行列 (行優先 4x4)。
     float    _pad;    ///< 64 バイトアライン
 };
 static_assert(sizeof(FzBoneData) == 136, "FzBoneData size mismatch");
@@ -87,34 +87,34 @@ constexpr uint32_t FZANIM_VERSION = 3;
 
 struct FzAnimHeader {
     char     magic[4];        ///< アニメーションデータの識別子 "FZAN"。
-    uint32_t version;
-    char     name[128];
-    double   durationTicks;
-    double   ticksPerSecond;
-    uint32_t trackCount;
-    uint32_t _pad;
+    uint32_t version; ///< 形式の版番号 FZANIM_VERSION。
+    char     name[128]; ///< クリップ名 (終端 NUL を含む)。
+    double   durationTicks; ///< クリップの長さ [tick]。
+    double   ticksPerSecond; ///< 1 秒あたりの tick 数。
+    uint32_t trackCount; ///< トラック数。
+    uint32_t _pad; ///< 8 バイト境界へ揃える予約。0 を書く。
 };
 static_assert(sizeof(FzAnimHeader) == 160, "FzAnimHeader size mismatch");
 
 /// @brief 1 トラックのヘッダー。直後に positionCount × FzVectorKey、rotationCount × FzQuaternionKey、scaleCount × FzVectorKey が続く。
 struct FzAnimTrackHeader {
-    char     nodeName[128];
-    uint32_t positionCount;
-    uint32_t rotationCount;
-    uint32_t scaleCount;
-    uint32_t _pad;
+    char     nodeName[128]; ///< 対象ノード名 (終端 NUL を含む)。
+    uint32_t positionCount; ///< 位置キーの数。
+    uint32_t rotationCount; ///< 回転キーの数。
+    uint32_t scaleCount; ///< スケールキーの数。
+    uint32_t _pad; ///< 8 バイト境界へ揃える予約。0 を書く。
 };
 static_assert(sizeof(FzAnimTrackHeader) == 144, "FzAnimTrackHeader size mismatch");
 
 struct FzVectorKey {
-    double time;
+    double time; ///< キーの時刻 [tick]。
     float  x, y, z;
-    float  _pad;
+    float  _pad; ///< 24 バイトへ揃える予約。
 };
 static_assert(sizeof(FzVectorKey) == 24, "FzVectorKey size mismatch");
 
 struct FzQuaternionKey {
-    double time;
+    double time; ///< キーの時刻 [tick]。
     float  x, y, z, w;
 };
 static_assert(sizeof(FzQuaternionKey) == 24, "FzQuaternionKey size mismatch");
@@ -131,7 +131,7 @@ struct FzIblHeader {
     char     magic[6];               ///< IBL データの識別子 "FZIBL\0"。
     uint16_t version;                ///< IBL 形式の版番号 FZIBL_VERSION。
     uint32_t prefilteredMipCount;    ///< Prefiltered Cubemap の mip 数
-    uint32_t _pad;
+    uint32_t _pad; ///< 4 バイト境界へ揃える予約。
     char     envCubemapPath[256];    ///< Environment Cubemap DDS の相対パス
     char     irradiancePath[256];    ///< Irradiance Cubemap DDS の相対パス
     char     prefilteredPath[256];   ///< Prefiltered Cubemap DDS の相対パス

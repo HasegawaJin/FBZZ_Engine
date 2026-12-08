@@ -9,10 +9,10 @@
 
 namespace fbzz::asset::detail {
 
-/// @brief AssetManager の全状態。以前は static データメンバーと AssetManager.cpp のファイル static に散らばっていた。
+/// @brief AssetManager の全状態を 1 か所にまとめた構造体。
 /// @note Engine DLL の内部専用。公開 API (AssetManager) は GetAssetManagerState() 越しに読み書きする。
 /// @note 型別ストア (AssetStore<T>)、インポーター登録、AssetStreamer / StreamedTextureResolver はここに含めず、Stage 1 ではプロセスグローバルのまま。
-/// @note resources / engineBasePath / initialized / brokenRefReports は Init が設定し UnloadAll が畳む。basePath、generation 類、observer は従来どおりセッションを跨いで保持する。
+/// @note resources / engineBasePath / initialized / brokenRefReports は Init が設定し UnloadAll が畳む。basePath、generation 類、observer はセッションを跨いで保持する。
 struct AssetManagerState {
     renderer::ResourceManager* resources = nullptr; ///< アセットの GPU 資源作成に使う ResourceManager の非所有参照。
     std::string basePath = "Assets/"; ///< プロジェクトの相対アセット参照を展開する基準ディレクトリ。UnloadAll では消さない。

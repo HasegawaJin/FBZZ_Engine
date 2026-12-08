@@ -25,12 +25,25 @@
 namespace fbzz::asset {
 
 /// @note 値列は行優先でパディングなし。型・範囲・要素数・転送先を検証し、失敗時は未変更。
+/// @brief double の値列がシェーダー変数へ書けるか検証する。型・範囲・要素数・転送先を調べる。
+/// @param[in] variable 書き込み先の変数の記述。
+/// @param[in] values 行優先でパディングなしの値列。
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateMaterialValues(const renderer::ShaderVarDesc& variable,
                                            std::span<const double> values);
+/// @brief float の値列がシェーダー変数へ書けるか検証する。
+/// @param[in] variable 書き込み先の変数の記述。
+/// @param[in] values 行優先でパディングなしの値列。
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateMaterialValues(const renderer::ShaderVarDesc& variable,
                                            std::span<const float> values);
+/// @brief int64 の値列がシェーダー変数へ書けるか検証する。
+/// @param[in] variable 書き込み先の変数の記述。
+/// @param[in] values 行優先でパディングなしの値列。
 [[nodiscard]] FBZZ_ENGINE_API bool ValidateMaterialValues(const renderer::ShaderVarDesc& variable,
                                            std::span<const int64_t> values);
+/// @brief 値をマテリアル定数バッファの領域へ書く。検証に失敗すれば未変更。
+/// @param[in] variable 書き込み先の変数の記述。
+/// @param[in] values 行優先でパディングなしの値列。
+/// @param[out] destination 書き込み先のバイト列。失敗時は未変更。
 [[nodiscard]] FBZZ_ENGINE_API bool WriteMaterialValues(const renderer::ShaderVarDesc& variable,
                                         std::span<const double> values,
                                         std::span<uint8_t> destination);
@@ -67,6 +80,10 @@ FBZZ_ENGINE_API void ApplyMaterialParamOverrides(
     const renderer::ShaderDescriptor& desc,
     std::vector<uint8_t>& paramData);
 
+/// @brief 整数の上書き値を定数バッファのバイト列へ反映する。
+/// @param[in] overrides 変数名から値列への対応。
+/// @param[in] desc シェーダーの記述。
+/// @param[in,out] paramData マテリアル定数のバイト列。
 FBZZ_ENGINE_API void ApplyMaterialIntegerOverrides(
     const std::unordered_map<std::string, std::vector<int64_t>>& overrides,
     const renderer::ShaderDescriptor& desc,

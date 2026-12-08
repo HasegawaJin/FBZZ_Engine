@@ -13,6 +13,8 @@
 
 namespace fbzz::asset::animator_toml {
 
+/// @brief ブレンドツリーの 1 モーションを TOML テーブルへ書く。
+/// @param[in] motion 書き出すモーション。
 inline toml::table WriteMotion(const scene::BlendTreeMotion& motion)
 {
     toml::table table;
@@ -27,6 +29,8 @@ inline toml::table WriteMotion(const scene::BlendTreeMotion& motion)
     return table;
 }
 
+/// @brief 遷移 1 件を TOML テーブルへ書く。
+/// @param[in] transition 書き出す遷移。
 inline toml::table WriteTransition(const scene::AnimationTransition& transition)
 {
     toml::table table;
@@ -50,6 +54,8 @@ inline toml::table WriteTransition(const scene::AnimationTransition& transition)
     return table;
 }
 
+/// @brief TOML テーブルからモーション 1 件を読む。足りないキーは既定値のまま。
+/// @param[in] table 読み取る対象。
 inline scene::BlendTreeMotion ReadMotion(const toml::table& table)
 {
     scene::BlendTreeMotion motion;
@@ -64,6 +70,8 @@ inline scene::BlendTreeMotion ReadMotion(const toml::table& table)
     return motion;
 }
 
+/// @brief TOML テーブルから遷移 1 件を読む。足りないキーは既定値のまま。
+/// @param[in] table 読み取る対象。
 inline scene::AnimationTransition ReadTransition(const toml::table& table)
 {
     scene::AnimationTransition transition;
@@ -93,6 +101,8 @@ inline scene::AnimationTransition ReadTransition(const toml::table& table)
     return transition;
 }
 
+/// @brief 遷移の配列を TOML の配列へ書く。
+/// @param[in] transitions 書き出す遷移。
 inline toml::array WriteTransitions(const std::vector<scene::AnimationTransition>& transitions)
 {
     toml::array array;
@@ -116,6 +126,8 @@ inline std::vector<scene::AnimationTransition> ReadTransitions(const toml::array
     return transitions;
 }
 
+/// @brief モーションの配列を TOML の配列へ書く。
+/// @param[in] motions 書き出すモーション。
 inline toml::array WriteMotions(const std::vector<scene::BlendTreeMotion>& motions)
 {
     toml::array array;
@@ -125,6 +137,8 @@ inline toml::array WriteMotions(const std::vector<scene::BlendTreeMotion>& motio
     return array;
 }
 
+/// @brief TOML の配列からモーションの列を読む。
+/// @param[in] array 読み取る配列。null なら空の列を返す。
 inline std::vector<scene::BlendTreeMotion> ReadMotions(const toml::array* array)
 {
     std::vector<scene::BlendTreeMotion> motions;

@@ -19,10 +19,10 @@ namespace fbzz::asset {
 /// 値は 0..1 の正規化で持ち、適用時に対象フィールドの最大値へ伸ばす。
 /// @note 同じ「立ち上がって落ちる」形を size(0..1) と velocity(0..10) の双方へ使えるようにする。
 struct ParticleCurvePreset {
-    std::string_view name;
+    std::string_view name; ///< プリセット名。
     std::string_view description; ///< AI がプリセットを選ぶための意味説明
-    renderer::ParticleCurveInterpolation interpolation;
-    std::uint32_t keyCount;
+    renderer::ParticleCurveInterpolation interpolation; ///< キー間の補間方法。
+    std::uint32_t keyCount; ///< 有効なキーの数。
     float keys[renderer::kMaxParticleCurveKeys][2]; ///< 時刻と正規化した値の組。
 };
 

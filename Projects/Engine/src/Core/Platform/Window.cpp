@@ -325,11 +325,11 @@ namespace
             }
         }
 
-        std::unique_ptr<FileDropTarget> m_lifetime;
-        Window* m_window  = nullptr;
-        HWND    m_hwnd    = nullptr;
-        ULONG   m_refCount = 1;
-        bool    m_hasFiles = false;
+        std::unique_ptr<FileDropTarget> m_lifetime; ///< 自分自身を所有するスマートポインター。参照が尽きるまでドロップターゲットを生かす。
+        Window* m_window  = nullptr; ///< 通知先のウィンドウ。
+        HWND    m_hwnd    = nullptr; ///< ドロップを受けるウィンドウのハンドル。
+        ULONG   m_refCount = 1; ///< COM の参照カウント。
+        bool    m_hasFiles = false; ///< ドラッグ中のデータがファイルを含むか。
     };
 
     HICON LoadApplicationIcon(HINSTANCE instance, int size)
@@ -699,8 +699,8 @@ void UpdateLoadingPanel(HWND panel, HWND owner)
 void DisableOwnedWindows(HWND owner, std::vector<HWND>& disabled)
 {
     struct Enumeration {
-        HWND owner;
-        std::vector<HWND>& disabled;
+        HWND owner; ///< 所有ウィンドウを無効化する対象の親ウィンドウ。
+        std::vector<HWND>& disabled; ///< 無効化したウィンドウの記録先。
     } enumeration{owner, disabled};
     EnumThreadWindows(GetCurrentThreadId(), [](HWND hwnd, LPARAM data) -> BOOL {
         auto& context = *std::bit_cast<Enumeration*>(data);

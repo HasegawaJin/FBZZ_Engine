@@ -11,11 +11,9 @@
 /// @note ことで .fzdata の .meta/GUID/リネーム追随・DataAssetRef のドラッグ&ドロップ・
 /// @note DataAssetRegistry の共有キャッシュ・Asset<T> の型安全アクセスが既存機構のまま手に入る。
 
-/// @note 固定の設定構造体 + bool マスクをやめた理由: 以前は 20 セクション分の値を常に保持し
-/// @note 「何を上書きするか」を別の PostProcessOverrides マスクで表していたため、差分プロファイル
-/// @note でも使わない 19 セクションがファイルに残り Inspector も常に全セクションを並べていた。
-/// @note オーバーライドのリストにすると、ファイルの中身がそのまま「このプロファイルの責務」に
-/// @note なり、マスクという二重管理も消える。
+/// @note 固定の設定構造体と bool マスクではなくオーバーライドのリストで持つ。使わないセクションがファイルに残らず、
+/// @note Inspector も必要なセクションだけを並べる。ファイルの中身がそのまま「このプロファイルの責務」になり、
+/// @note マスクとの二重管理も要らない。
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Data/DataAsset.hpp>

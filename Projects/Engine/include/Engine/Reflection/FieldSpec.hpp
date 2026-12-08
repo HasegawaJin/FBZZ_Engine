@@ -32,12 +32,17 @@ struct FieldSpec {
     bool color = false;            ///< true なら Vector3 / Vector4 を色として扱う。
     bool disabled = false;         ///< true なら Inspector で灰色の編集不可の行にする。保存と AI バスからの書き込みは変えない (経過時間のような実行時の値を見せる行に使う)。
 
+    /// @brief Inspector の表示名を指定した FieldSpec を返す。
+    /// @param[in] text 表示名。
     [[nodiscard]] FieldSpec Label(const char* text) const
     {
         FieldSpec spec = *this;
         spec.label = text;
         return spec;
     }
+    /// @brief 下限と上限を指定した FieldSpec を返す。
+    /// @param[in] low 編集できる下限。
+    /// @param[in] high 編集できる上限。
     [[nodiscard]] FieldSpec Range(float low, float high) const
     {
         FieldSpec spec = *this;
@@ -47,6 +52,8 @@ struct FieldSpec {
         spec.max = high;
         return spec;
     }
+    /// @brief 下限だけを指定した FieldSpec を返す。
+    /// @param[in] low 編集できる下限。
     [[nodiscard]] FieldSpec Min(float low) const
     {
         FieldSpec spec = *this;
@@ -54,6 +61,9 @@ struct FieldSpec {
         spec.min = low;
         return spec;
     }
+    /// @brief 範囲を持つ塗りつぶしゲージで描く FieldSpec を返す。
+    /// @param[in] low 下限。
+    /// @param[in] high 上限。
     [[nodiscard]] FieldSpec Gauge(float low, float high) const
     {
         FieldSpec spec = Range(low, high);
@@ -82,36 +92,47 @@ struct FieldSpec {
         spec.format = printfFormat;
         return spec;
     }
+    /// @brief ドラッグ 1 ピクセルあたりの変化量を指定した FieldSpec を返す。
+    /// @param[in] amount 変化量。0 以下なら値の大きさに追従する。
     [[nodiscard]] FieldSpec Step(float amount) const
     {
         FieldSpec spec = *this;
         spec.step = amount;
         return spec;
     }
+    /// @brief 値の後ろに付ける単位の接尾辞を指定した FieldSpec を返す。
+    /// @param[in] suffix 単位の文字列 (例: " m")。
     [[nodiscard]] FieldSpec Unit(const char* suffix) const
     {
         FieldSpec spec = *this;
         spec.unit = suffix;
         return spec;
     }
+    /// @brief 小数の表示桁数を指定した FieldSpec を返す。
+    /// @param[in] count 桁数。
     [[nodiscard]] FieldSpec Decimals(int count) const
     {
         FieldSpec spec = *this;
         spec.decimals = count;
         return spec;
     }
+    /// @brief ホバー時の説明を指定した FieldSpec を返す。
+    /// @param[in] text 説明文。
     [[nodiscard]] FieldSpec Tip(const char* text) const
     {
         FieldSpec spec = *this;
         spec.tooltip = text;
         return spec;
     }
+    /// @brief Inspector に表示するかを指定した FieldSpec を返す。
+    /// @param[in] condition false なら表示しない。保存は常に行う。
     [[nodiscard]] FieldSpec VisibleIf(bool condition) const
     {
         FieldSpec spec = *this;
         spec.visible = condition;
         return spec;
     }
+    /// @brief Vector3 / Vector4 を色として扱う FieldSpec を返す。
     [[nodiscard]] FieldSpec AsColor() const
     {
         FieldSpec spec = *this;

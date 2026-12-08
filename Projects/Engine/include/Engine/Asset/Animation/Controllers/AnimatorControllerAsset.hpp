@@ -39,8 +39,16 @@ struct AnimatorControllerAsset {
     AnimatorGraphLayout                     editorLayout; ///< エディターがグラフを再表示するためのノード位置。
 };
 
+/// @brief アニメーターコントローラーを読み込む。
+/// @param[in] path 読み込むパス。
+/// @param[out] outAsset 読み込んだ内容。
+/// @return 読めたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool LoadAnimatorControllerAsset(const std::string& path,
                                                AnimatorControllerAsset& outAsset);
+/// @brief アニメーターコントローラーを保存する。
+/// @param[in] path 保存先のパス。
+/// @param[in] asset 保存する内容。
+/// @return 保存できたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool SaveAnimatorControllerAsset(const std::string& path,
                                                const AnimatorControllerAsset& asset);
 

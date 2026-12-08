@@ -27,8 +27,8 @@ void FoldDenseWeights(const std::uint8_t* dense, std::uint32_t layerCount, std::
     outIndices.assign(vertexCount * SLOTS, 0u);
     outWeights.assign(vertexCount * SLOTS, 0u);
     struct Candidate {
-        int layer;
-        float weight;
+        int layer; ///< マテリアル層の番号。
+        float weight; ///< その層の重み。
     };
     std::vector<Candidate> candidates;
     candidates.reserve(layerCount);

@@ -62,9 +62,9 @@ enum class FlowFieldSpace : uint8_t {
 /// @note 同じ «流れ» が 2 か所に住んでいる — シーンへ置く FlowField と、
 /// @note ParticleEmitter::localForces。設定型を 1 つにすれば評価器も 1 本で済む。
 struct FlowFieldSettings {
-    bool enabled = true;
-    FlowFieldType fieldType = FlowFieldType::Uniform;
-    FlowFieldSpace space = FlowFieldSpace::World;
+    bool enabled = true; ///< false なら作用しない。
+    FlowFieldType fieldType = FlowFieldType::Uniform; ///< 流れの種類。
+    FlowFieldSpace space = FlowFieldSpace::World; ///< 向きと位置を解釈する座標系。
     /// @brief 流速の大きさ [m/s]。
     /// @note Baked のときだけ無次元の倍率 (焼いた場が既に m/s を持つため)。
     float strength = 5.0f;
@@ -72,9 +72,9 @@ struct FlowFieldSettings {
     float falloffPower = 2.0f; ///< 距離減衰カーブ: influence = (1 - dist/radius)^falloffPower。radius <= 0 のとき無効。
     math::Vector3 direction = { 1.0f, 0.0f, 0.0f }; ///< Uniform: 流れの向き / Vortex: 回転軸。space が決める座標系で解釈する。
     float noiseFrequency = 0.5f; ///< Curl 用: ノイズ格子の空間周波数 [1/m] とスクロール速度。
-    float noiseSpeed = 1.0f;
+    float noiseSpeed = 1.0f; ///< Curl 用のノイズのスクロール速度。
     float waterSwellAmplitude = 0.0f; ///< 水面用の振幅・波長 [m]。半径付き Uniform ではうねり、Vortex では渦の深さと螺旋間隔。
-    float waterSwellWavelength = 32.0f;
+    float waterSwellWavelength = 32.0f; ///< 水面用のうねりの波長 [m]。
     /// @brief ParticleEmitter::flowFieldChannels と 1 ビットでも重なったエミッターにだけ作用する。
     /// @note 既定は全ビット ON なので、マスクを触らない既存シーンの挙動は変わらない。
     /// @note これが無いと «＋の粒子は−の電極へ引かれるが＋の電極には反発する» のように、
@@ -143,7 +143,7 @@ FBZZ_ENGINE_API void ReflectFlowFieldList(IReflector& r, std::vector<FlowFieldSe
 /// @note 環境流 (シーン全体に一律の流れ) はここではなく SceneEnvironment が持つ。
 /// @note 半径 0 は «シーン全体へ減衰なしに作用する» 場で、環境風ではない (環境流は SceneEnvironment)。
 struct FlowField {
-    std::vector<FlowFieldSettings> forces = { FlowFieldSettings{} };
+    std::vector<FlowFieldSettings> forces = { FlowFieldSettings{} }; ///< この場が持つ流れの一覧。すべてが加算で作用する。
 
     const char* GetTypeName() const { return "Flow Field"; }
     void Reflect(IReflector& r) { ReflectFlowFieldList(r, forces, "forces", "Forces"); }

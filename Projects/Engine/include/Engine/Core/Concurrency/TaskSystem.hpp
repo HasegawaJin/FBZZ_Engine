@@ -20,18 +20,18 @@ public:
     enum class ExternalWorkerCategory : std::uint8_t { Other, Audio, VolumeFluid };
 
     struct Stats {
-        int workerCount = 0;
-        int queuedCount = 0;
-        int activeCount = 0;
-        int externalWorkerCount = 0;
-        int externalOtherWorkerCount = 0;
-        int externalAudioWorkerCount = 0;
-        int externalFluidWorkerCount = 0;
-        uint64_t completedCount = 0;
-        double totalQueueWaitMs = 0.0;
-        double totalExecutionMs = 0.0;
-        double maxQueueWaitMs = 0.0;
-        double maxExecutionMs = 0.0;
+        int workerCount = 0; ///< 共有プールのワーカー数。
+        int queuedCount = 0; ///< 待機中のタスク数。
+        int activeCount = 0; ///< 実行中のタスク数。
+        int externalWorkerCount = 0; ///< ExternalWorkerScope に登録された外部ワーカー数の合計。
+        int externalOtherWorkerCount = 0; ///< カテゴリー Other の外部ワーカー数。
+        int externalAudioWorkerCount = 0; ///< カテゴリー Audio の外部ワーカー数。
+        int externalFluidWorkerCount = 0; ///< カテゴリー VolumeFluid の外部ワーカー数。
+        uint64_t completedCount = 0; ///< 完了したタスクの累計。
+        double totalQueueWaitMs = 0.0; ///< 投入から実行開始までの待ち時間の累計 [ms]。
+        double totalExecutionMs = 0.0; ///< 実行時間の累計 [ms]。
+        double maxQueueWaitMs = 0.0; ///< 待ち時間の最大 [ms]。
+        double maxExecutionMs = 0.0; ///< 実行時間の最大 [ms]。
     };
 
     /// @brief 共有プール以外で動くワーカーの実行期間を登録する。
@@ -44,7 +44,7 @@ public:
         ExternalWorkerScope& operator=(const ExternalWorkerScope&) = delete;
 
     private:
-        ExternalWorkerCategory m_category;
+        ExternalWorkerCategory m_category; ///< このスコープが登録したワーカーのカテゴリー。
     };
 
     /// @brief エンジン起動時に一度だけ呼ぶ。numWorkers=0 で hw_concurrency を使用。

@@ -9,8 +9,8 @@
 namespace fbzz {
 
 struct OrderingHints {
-    std::vector<std::type_index> after;
-    std::vector<std::type_index> before;
+    std::vector<std::type_index> after; ///< これらの型を扱うシステムより後に実行する。
+    std::vector<std::type_index> before; ///< これらの型を扱うシステムより前に実行する。
 
     template <typename T>
     OrderingHints& After()

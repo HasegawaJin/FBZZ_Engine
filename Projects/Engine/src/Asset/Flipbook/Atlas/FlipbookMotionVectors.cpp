@@ -28,9 +28,9 @@ namespace {
 /// @note 1 コマ分のグレースケール輝度。マッチングは輝度だけで足りる
 /// @note (色差までは見なくても炎・煙の動きは追える)。
 struct FramePixels {
-    int width = 0;
-    int height = 0;
-    std::vector<float> luminance;
+    int width = 0; ///< コマの幅 [px]。
+    int height = 0; ///< コマの高さ [px]。
+    std::vector<float> luminance; ///< 画素ごとの輝度。行優先で width × height 個。
 
     [[nodiscard]] float At(int x, int y) const
     {
@@ -42,10 +42,10 @@ struct FramePixels {
 };
 
 struct FlowField {
-    int width = 0;
-    int height = 0;
-    std::vector<float> dx;
-    std::vector<float> dy;
+    int width = 0; ///< 場の幅 [px]。
+    int height = 0; ///< 場の高さ [px]。
+    std::vector<float> dx; ///< 画素ごとの X 方向の移動量。
+    std::vector<float> dy; ///< 画素ごとの Y 方向の移動量。
 };
 
 FramePixels ExtractFrame(std::span<const float> rgba, std::uint32_t atlasWidth,

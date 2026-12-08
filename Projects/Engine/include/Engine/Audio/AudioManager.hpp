@@ -84,7 +84,7 @@ public:
     {
         /// @note 上限に達したとき、これより低い優先度の音を畳んで場所を空ける。
         /// @note 同値なら古い方が畳まれる。ループ音は畳まれない。
-        int   priority      = 0;
+        int   priority      = 0; ///< 音の優先度。数値が大きいほど優先する。
         float fadeInSeconds = 0.0f; ///< 0 から鳴らし始めて指定秒で通常音量まで上げる。0 なら即座に本来の音量。
         bool streaming = false; ///< true なら PCM 全体をキャッシュせず分割供給する。.synth は生成クリップを使う。
     };
@@ -148,13 +148,13 @@ public:
         std::string path; ///< 空なら clip を使う
         ClipId      clip = 0; ///< 参照を 1 つ握った状態で積まれる
         float x = 0.0f, y = 0.0f, z = 0.0f; ///< audio モジュールは Math へ依存していないため math::Vector3 を使わない。3 つの float で足りるものに依存を増やさない。
-        float volume      = 1.0f;
-        float minDistance = 1.0f;
-        float maxDistance = 50.0f;
-        float rolloff     = 1.0f;
-        float airAbsorption = 0.0f;
-        int   priority      = 0;
-        BusIndex bus = kMasterBus;
+        float volume      = 1.0f; ///< 音量の倍率。1.0 が原音。
+        float minDistance = 1.0f; ///< この距離 [m] 以内では減衰しない。
+        float maxDistance = 50.0f; ///< この距離 [m] 以上では減衰が頭打ちになる。
+        float rolloff     = 1.0f; ///< 距離減衰の強さ。大きいほど速く減衰する。
+        float airAbsorption = 0.0f; ///< 距離による高域の吸収の強さ。0 で無効。
+        int   priority      = 0; ///< 音の優先度。数値が大きいほど優先する。
+        BusIndex bus = kMasterBus; ///< 出力先のバス。
     };
     FBZZ_ENGINE_API void QueuePositional(PositionalRequest request);
     /// @note 溜まっている要求を引き取る (呼ぶと空になる)。AudioSystem が毎フレーム呼ぶ。
@@ -166,18 +166,18 @@ public:
     {
         WaveFormat     fmt{};
         const uint8_t* pcm   = nullptr; ///< 次にこのクリップが解放されるまで有効
-        size_t         bytes = 0;
-        float          durationSeconds = 0.0f;
+        size_t         bytes = 0; ///< pcm の大きさ [byte]。
+        float          durationSeconds = 0.0f; ///< クリップの長さ [s]。
     };
     [[nodiscard]] FBZZ_ENGINE_API bool DescribeClip(ClipId clip, ClipInfo& out) const;
 
 private:
     struct ClipEntry
     {
-        WaveFormat           fmt;
-        std::vector<uint8_t> pcm;
-        int                  refCount   = 0;
-        int                  voiceCount = 0;
+        WaveFormat           fmt; ///< PCM の形式。
+        std::vector<uint8_t> pcm; ///< デコード済みの PCM。
+        int                  refCount   = 0; ///< クリップを参照している数。0 になり persistent でなければ破棄する。
+        int                  voiceCount = 0; ///< このクリップで鳴っている voice の数。
         bool                 persistent = false; ///< パス由来。Shutdown まで保持し、参照が 0 でも捨てない。
         uint64_t             specHash   = 0; ///< 生成クリップの重複排除キー (persistent なら 0)。
     };
@@ -186,18 +186,18 @@ private:
     /// @note AudioSystem は毎フレーム距離減衰から音量を計算し直して書き込むため、フェードは別変数に分ける。同じ変数へ書くと次フレームで消える。
     struct VoiceState
     {
-        std::weak_ptr<VoiceLifetime> lifetime;
-        bool lifetimeBound = false;
-        ClipId   clip      = 0;
-        float    volume    = 1.0f;
-        float    fadeGain  = 1.0f;
-        float    fadeFrom  = 1.0f;
-        float    fadeTo    = 1.0f;
-        float    elapsed   = 0.0f;
+        std::weak_ptr<VoiceLifetime> lifetime; ///< voice の寿命を見張る弱参照。切れていれば呼び出し側が手放している。
+        bool lifetimeBound = false; ///< lifetime が束ねられているか。
+        ClipId   clip      = 0; ///< 再生中のクリップ。
+        float    volume    = 1.0f; ///< 呼び出し側が指定した音量。
+        float    fadeGain  = 1.0f; ///< フェードによる倍率。デバイスへ送る音量は volume * fadeGain。
+        float    fadeFrom  = 1.0f; ///< フェード開始時の fadeGain。
+        float    fadeTo    = 1.0f; ///< フェード終了時の fadeGain。
+        float    elapsed   = 0.0f; ///< フェード開始からの経過時間 [s]。
         float    duration  = 0.0f; ///< 0 ならフェード中でない
-        bool     stopAtEnd = false;
-        bool     loop      = false;
-        int      priority  = 0;
+        bool     stopAtEnd = false; ///< true ならフェードの終了で停止する。
+        bool     loop      = false; ///< true ならループ再生。
+        int      priority  = 0; ///< 畳む順を決める優先度。
         uint64_t sequence  = 0; ///< 同優先度なら小さい方 (古い方) から畳む
     };
 
@@ -220,23 +220,23 @@ private:
     FBZZ_ENGINE_API void ForgetVoice(uint32_t voiceId);
     FBZZ_ENGINE_API void DropClipIfUnused(ClipId clip);
 
-    IAudioDevice&        m_device;
-    std::vector<BusDesc> m_busLayout;
+    IAudioDevice&        m_device; ///< 出力デバイス。所有はしない。
+    std::vector<BusDesc> m_busLayout; ///< バス構成。
 
-    uint32_t m_bgmVoiceId = 0;
+    uint32_t m_bgmVoiceId = 0; ///< 再生中の BGM の voice ID。鳴っていなければ 0。
 
-    ClipId                                  m_nextClipId = 1;
-    std::unordered_map<ClipId, ClipEntry>   m_clips;
-    std::unordered_map<std::string, ClipId> m_pathToClip;
-    std::unordered_map<uint64_t, ClipId>    m_specToClip;
+    ClipId                                  m_nextClipId = 1; ///< 次に割り当てるクリップ ID。
+    std::unordered_map<ClipId, ClipEntry>   m_clips; ///< クリップ ID から実体への対応。
+    std::unordered_map<std::string, ClipId> m_pathToClip; ///< 読み込み元パスからクリップ ID への対応。
+    std::unordered_map<uint64_t, ClipId>    m_specToClip; ///< 生成クリップの識別ハッシュからクリップ ID への対応。
     std::unordered_map<uint32_t, VoiceState> m_voices; ///< 鳴っている voice。終了を検出してクリップの参照を戻すためにも要る。
-    uint64_t                                m_nextVoiceSequence = 1;
-    size_t                                  m_voiceLimit = 48;
+    uint64_t                                m_nextVoiceSequence = 1; ///< 次に割り当てる voice の通し番号。古さの比較に使う。
+    size_t                                  m_voiceLimit = 48; ///< 同時に鳴らせる voice の上限。
     float                                   m_reverbWet     = -1.0f; ///< reverb 有効バスへ最後に送った値。同じ値を送り続けないための記録。
-    float                                   m_reverbDecay   = 0.0f;
-    float                                   m_reverbHfRatio = 1.0f;
-    size_t                                  m_generatedBytes = 0;
-    std::vector<PositionalRequest>          m_positional;
+    float                                   m_reverbDecay   = 0.0f; ///< reverb の減衰時間 [s]。
+    float                                   m_reverbHfRatio = 1.0f; ///< reverb の高域減衰の比率。
+    size_t                                  m_generatedBytes = 0; ///< 生成クリップが使っているメモリ量 [byte]。
+    std::vector<PositionalRequest>          m_positional; ///< AudioSystem が引き取るまで溜めた 3D 発音要求。
 };
 
 constexpr AudioManager::PlayParams AudioManager::DefaultPlayParams() noexcept

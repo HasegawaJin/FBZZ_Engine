@@ -13,9 +13,9 @@
 
 namespace fbzz::asset::detail {
 
-/// @brief AssetDatabase の全状態。以前は AssetDatabase.cpp の無名名前空間に散らばっていたグローバル変数群。
+/// @brief AssetDatabase の全状態を 1 か所にまとめた構造体。
 /// @note Engine DLL の内部専用。公開 API (AssetDatabase) は GetAssetDatabaseState() 越しに読み書きする。
-/// @note mutex を含むためコピー・ムーブ不可。再初期化は構造体の差し替えではなく、Init / Shutdown が各フィールドを個別に畳む (従来と同じ挙動)。
+/// @note mutex を含むためコピー・ムーブ不可。再初期化は構造体の差し替えではなく、Init / Shutdown が各フィールドを個別に畳む。
 /// @note Stage 1 ではプロセスに 1 つだけ。セッション単位の複数化は後続段階で扱う。
 struct AssetDatabaseState {
     /// @note 双方向インデックス。キーは正規化 (小文字ドライブ + '/' 区切り) した絶対パス。

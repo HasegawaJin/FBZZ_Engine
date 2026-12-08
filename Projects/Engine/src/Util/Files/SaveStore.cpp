@@ -37,10 +37,10 @@ uint64_t AllocateStoreRevision()
 /// @note メモリ上の正本を toml::table で持つ。型ごとの variant を自前で持たずに済み、
 /// @note 保存も oss << table で完結する。
 struct SaveStore::Impl {
-    toml::table table;
-    std::string path;
-    bool        dirty = false;
-    uint64_t    revision = AllocateStoreRevision();
+    toml::table table; ///< メモリ上の正本。
+    std::string path; ///< 保存先の絶対パス。
+    bool        dirty = false; ///< 未保存の変更があるか。
+    uint64_t    revision = AllocateStoreRevision(); ///< このストアの版番号。生成時に一意な値を割り当てる。
 
     [[nodiscard]] std::string ResolveAbsolutePath() const
     {

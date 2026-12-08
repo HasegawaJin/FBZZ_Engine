@@ -5,7 +5,7 @@
 
 /// @note レイヤーごとに対象ボーン集合を切り替えて上半身/下半身を制御する再利用可能アセット。
 /// @note ボーンパスごとに weight (0..1) と blendDepth (分岐点から立ち上げる階層数、腰等の継ぎ目の
-/// @note 折れを防ぐ) を持つ (Unreal の Layered blend per bone の blend depth 相当)。
+/// @note 折れを防ぐ) を持つ。blendDepth は分岐点から子孫方向へ weight を段階的に立ち上げる。
 #pragma once
 #include <Engine/Api.hpp>
 #include <string>
@@ -30,7 +30,7 @@ struct AvatarMaskEntry {
     bool operator==(const AvatarMaskEntry&) const = default;
 };
 
-/// @brief Unity Humanoid 相当の体パーツ。プリセットからエントリ一式を生成するために使う。
+/// @brief ヒューマノイドの体パーツ。プリセットからエントリ一式を生成するために使う。
 enum class HumanoidBodyPart : int {
     Root = 0,   ///< @note ルート (Root Motion 用)。
     Body,       ///< @note 腰〜胸。
@@ -58,7 +58,15 @@ struct AvatarMaskAsset {
     bool operator==(const AvatarMaskAsset&) const = default;
 };
 
+/// @brief アバターマスクを読み込む。
+/// @param[in] path 読み込むパス。
+/// @param[out] outAsset 読み込んだ内容。
+/// @return 読めたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool LoadAvatarMaskAsset(const std::string& path, AvatarMaskAsset& outAsset);
+/// @brief アバターマスクを保存する。
+/// @param[in] path 保存先のパス。
+/// @param[in] asset 保存する内容。
+/// @return 保存できたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool SaveAvatarMaskAsset(const std::string& path, const AvatarMaskAsset& asset);
 
 /// @brief bonePath / boneName に対する最終ウェイト 0..1 を返す。

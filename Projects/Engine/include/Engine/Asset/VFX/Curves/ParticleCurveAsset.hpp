@@ -18,10 +18,10 @@ namespace fbzz::asset {
 /// @note 「この形」を保存する操作は 1 つで拡張子は中身の違いでしかないため型は 1 つにした。
 /// @note 型を 2 つに割ると AssetStore もインポーターも 2 組になり、得るものが無い。
 struct ParticleCurveAsset {
-    renderer::ParticleCurve    curve;
-    renderer::ParticleGradient gradient;
-    bool hasCurve = false;
-    bool hasGradient = false;
+    renderer::ParticleCurve    curve; ///< .curve を読んだときの曲線。hasCurve が true のときだけ有効。
+    renderer::ParticleGradient gradient; ///< .gradient を読んだときのグラデーション。hasGradient が true のときだけ有効。
+    bool hasCurve = false; ///< curve に内容が入っているか。
+    bool hasGradient = false; ///< gradient に内容が入っているか。
 };
 
 /// @note TOML として書き出す。curve と gradient は既存の

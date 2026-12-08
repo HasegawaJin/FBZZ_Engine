@@ -134,8 +134,8 @@ struct AnimationMaskDefinition {
 };
 
 struct AnimationSlotDefinition {
-    float fadeInDuration = 0.15f;
-    float fadeOutDuration = 0.15f;
+    float fadeInDuration = 0.15f; ///< スロットのクリップを再生し始めるときのフェードイン時間 [s]。
+    float fadeOutDuration = 0.15f; ///< スロットのクリップを止めるときのフェードアウト時間 [s]。
 };
 
 struct AnimationStateDefinition {

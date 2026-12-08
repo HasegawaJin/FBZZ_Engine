@@ -78,7 +78,7 @@ std::filesystem::path ParseProjectPath()
 /// @brief ゲームログを exe 隣の game.log に書き出すシンク。
 /// @note WIN32 サブシステムはコンソールがなく printf が見えない。OutputDebugString もデバッガなしでは確認できないため、ファイルに残す。
 struct FileLogSink final : fbzz::core::ILogSink {
-    std::ofstream file;
+    std::ofstream file; ///< ログの書き出し先。
 
     void OnLog(const fbzz::core::LogEntry& entry) override
     {

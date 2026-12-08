@@ -55,8 +55,8 @@ std::string ModelReference(std::string reference)
 }
 
 struct DecodedPlacements final : IDecodedAsset {
-    std::unique_ptr<MeshInstancesAsset> asset;
-    uint64_t bytes = 0;
+    std::unique_ptr<MeshInstancesAsset> asset; ///< デコードした配置アセット。
+    uint64_t bytes = 0; ///< メモリ上のバイト数。
     [[nodiscard]] std::size_t CpuBytes() const override { return static_cast<std::size_t>(bytes); }
 };
 

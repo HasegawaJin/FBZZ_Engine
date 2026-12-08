@@ -27,8 +27,8 @@ enum class RunMode : uint8_t {
 };
 
 struct PhaseConfig {
-    bool  fixedStep  = false;
-    int   hz         = 60;
+    bool  fixedStep  = false; ///< true なら固定ステップで実行する。
+    int   hz         = 60; ///< 固定ステップの頻度 [Hz]。
     float maxCatchUp = 8.0f;   ///< fixedDt × maxCatchUp が accumulator 上限
 };
 

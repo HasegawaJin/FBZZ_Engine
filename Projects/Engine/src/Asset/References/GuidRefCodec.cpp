@@ -33,8 +33,8 @@ bool StartsWithCI(const std::string& s, const std::string& prefix)
 }
 
 struct AssetReferenceParts {
-    std::string base;
-    std::string suffix;
+    std::string base; ///< 接尾辞を除いた参照の本体。
+    std::string suffix; ///< 参照の接尾辞。
 };
 
 /// @brief スプライト名やサブメッシュ番号を、GUID が指す本体パスから分離する。

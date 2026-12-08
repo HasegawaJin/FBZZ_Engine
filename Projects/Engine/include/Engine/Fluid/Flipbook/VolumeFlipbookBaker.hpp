@@ -158,6 +158,8 @@ struct VolumeFlipbookCamera {
     math::Vector3 toLight; ///< 撮影対象からライトへ向くボリューム空間の方向。
 };
 
+/// @brief ベイク設定から正射影カメラを求める。
+/// @param[in] settings ベイク設定。
 [[nodiscard]] FBZZ_ENGINE_API VolumeFlipbookCamera ComputeVolumeFlipbookCamera(const VolumeFlipbookBakeSettings& settings);
 
 /// @note 焼いた Atlas を FPS モードでループ再生してよいか
@@ -258,6 +260,7 @@ enum class VolumeFlipbookBakeState : std::uint8_t {
 
 class VolumeFlipbookBaker {
 public:
+    /// @brief ベイカーを破棄する。GPU 資源は Release で返しておくこと。
     FBZZ_ENGINE_API ~VolumeFlipbookBaker();
     /// @note 検証と CPU / GPU バッファの確保。失敗したら outError に理由を入れて false。
     [[nodiscard]] FBZZ_ENGINE_API bool Begin(const VolumeFlipbookBakeSettings& settings,
@@ -271,13 +274,15 @@ public:
                        const VolumePreviewOptions& options = {});
     /// @note レシピをディスクから読まずに «今編集している中身» で解くプレビュー (Fluid Editor のライブ 3D)。
     /// @note recipe が非 null ならそれを解き、recipeRevision が前と変わっていればストリームを開き直す。
-    /// @note 開き直しの鍵は従来パスと解像度だけで、浮力を変えても解き直さず «3D プレビューだけ古い絵の
-    /// @note       まま» になっていた。中身の版数も鍵に入れて必ず追従させる。
+    /// @note 開き直しの鍵はレシピのパス・解像度・中身の版数。版数も鍵に含めるので、浮力などの編集が 3D プレビューへ必ず反映される。
     FBZZ_ENGINE_API void RecordPreview(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
                        const VolumeFlipbookBakeSettings& settings, float time,
                        const VolumePreviewOptions& options, const fluid::FluidRecipe* recipe,
                        std::uint64_t recipeRevision);
+    /// @brief ベイクの中止を要求する。進行中のコマは破棄する。
     FBZZ_ENGINE_API void Cancel();
+    /// @brief 保持している GPU 資源を ResourceManager へ返す。
+    /// @param[in] resources 資源を作成した ResourceManager。
     FBZZ_ENGINE_API void Release(renderer::ResourceManager& resources);
 
     /// @note 保留中のソルバー切り替えを適用してよいか。false のあいだは前のソルバーのコマを出し続ける。
@@ -307,7 +312,9 @@ public:
                                        std::vector<std::uint8_t>& outRgba8, std::uint32_t& outWidth,
                                        std::uint32_t& outHeight);
 
+    /// @brief ベイクの状態を返す。
     [[nodiscard]] VolumeFlipbookBakeState State() const { return m_state; }
+    /// @brief ベイクが進行中か。記録・取り込み待ち・エンコード・中止処理のいずれか。
     [[nodiscard]] bool IsBusy() const
     {
         return m_state == VolumeFlipbookBakeState::Recording
@@ -315,6 +322,7 @@ public:
             || m_state == VolumeFlipbookBakeState::Encoding
             || m_state == VolumeFlipbookBakeState::Cancelling;
     }
+    /// @brief 記録を終えたコマの数を返す。
     [[nodiscard]] int CompletedFrames() const { return m_frameIndex; }
     /// @note 撮るコマの総数 (ループの重ね分として余分に解くコマを含む)。
     [[nodiscard]] int TotalFrames() const { return m_grid.frameCount + m_loopOverlap; }

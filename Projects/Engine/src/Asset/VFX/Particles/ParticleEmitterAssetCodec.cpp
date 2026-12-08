@@ -88,7 +88,7 @@ toml::table WriteForce(const scene::FlowFieldSettings& force)
     item.insert("channels", static_cast<std::int64_t>(force.channels));
     item.insert("vectorFieldPath", force.vectorFieldPath);
     item.insert("vectorFieldExtents", WriteVector3(force.vectorFieldExtents));
-    // @note 旧 vectorFieldTightness は書かない。全型が緩和になり、«どれだけ場へ従わせるか» は
+    // vectorFieldTightness は書かない。全型が緩和になり、«どれだけ場へ従わせるか» は
     // ParticleEmitterSettings::flowCoupling が一手に持つ。
     return item;
 }
@@ -144,8 +144,8 @@ renderer::ParticleCurveInterpolation ReadInterpolation(const toml::node_view<con
 /// @note テーブル形式: curve = { interp = 0, keys = [[t, v], ...] } (Editor が書き出す形)
 /// @note 配列形式:     curve = [[t, v], ...] (.scene と手書きアセットの形)
 /// @note 手書きの .vfx (Assets/VFX/Templates/*) は配列形式のため、テーブル形式しか
-/// @note 受け付けなかった旧実装では既定値 (白 → 透明) のまま読まれ、テンプレートが
-/// @note 白い粒子になっていた。配列形式を受け付ければ既存アセットは書き換えず直る。
+/// @note テーブル形式だけを受け付けると既定値 (白 → 透明) のまま読まれ、テンプレートが
+/// @note 白い粒子になる。配列形式も受け付けるので既存アセットを書き換える必要は無い。
 const toml::array* CurveKeyArray(const toml::node_view<const toml::node>& value)
 {
     if (const auto* table = value.as_table()) {

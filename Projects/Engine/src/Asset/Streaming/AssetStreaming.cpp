@@ -18,20 +18,20 @@ namespace {
 
 /// @brief ワーカーからメインスレッドへ返す 1 件。照合用の世代を投入時の値のまま持つ。
 struct Completion {
-    std::uint64_t     entryId = 0;
-    std::uint64_t     attempt = 0;
-    std::uint64_t     epoch = 0;
-    std::uint32_t     revision = 0;
-    AssetQuality      quality = 0;
-    AssetDecodeResult result;
+    std::uint64_t     entryId = 0; ///< 対象のエントリー ID。
+    std::uint64_t     attempt = 0; ///< 投入時のエントリーの試行番号。キャンセル後の古い結果の判定に使う。
+    std::uint64_t     epoch = 0; ///< 投入時の世代。
+    std::uint32_t     revision = 0; ///< 投入時の読み直しの番号。
+    AssetQuality      quality = 0; ///< デコードした品質。
+    AssetDecodeResult result; ///< デコード結果。
 };
 
 /// @brief ワーカーとメインスレッドの唯一の共有物。
 /// @note 長さはジョブ枠 (maxJobsInFlight) で抑えるので、ワーカーが push で待つことは無い。
 ///       終了時に join できなくなる «満杯のキューへ詰まったワーカー» を作らないため。
 struct CompletionQueue {
-    std::mutex              mutex;
-    std::vector<Completion> items;
+    std::mutex              mutex; ///< ワーカーとメインスレッドが取り合うためのミューテックス。
+    std::vector<Completion> items; ///< ワーカーが積んだ完了結果。メインスレッドの Pump が取り出す。
 };
 
 /// @note 解放を断られたアセットを試し直すまでの Pump 数。
@@ -60,87 +60,87 @@ std::string HandleKey(std::string_view typeName, RawAssetHandle handle)
 
 struct AssetStreamer::Impl {
     struct Entry {
-        std::uint64_t id = 0;
-        std::shared_ptr<IAssetStreamChannel> channel;
-        std::string    typeName;
-        std::string    key;
-        RawAssetHandle handle;
+        std::uint64_t id = 0; ///< エントリーの ID。
+        std::shared_ptr<IAssetStreamChannel> channel; ///< このエントリーの型を扱うチャンネル。
+        std::string    typeName; ///< アセット型の名前。
+        std::string    key; ///< 型の中でアセットを識別するキー。
+        RawAssetHandle handle; ///< 公開済みのアセットを指すハンドル。
 
-        Phase          phase = Phase::Idle;
-        bool           failed = false;
-        bool           canceled = false;
-        bool           updateFailed = false;
-        AssetLoadError error = AssetLoadError::None;
-        std::string    message;
+        Phase          phase = Phase::Idle; ///< 現在の処理段階。
+        bool           failed = false; ///< 読み込みが失敗したか。
+        bool           canceled = false; ///< キャンセル済みか。
+        bool           updateFailed = false; ///< 読み直しの更新が失敗したか。
+        AssetLoadError error = AssetLoadError::None; ///< 失敗の種別。
+        std::string    message; ///< 失敗の説明文。
 
-        std::vector<std::uint64_t> leaseIds;
-        AssetPriority  priority = AssetPriority::Background;
-        std::uint64_t  enqueuedPump = 0;
+        std::vector<std::uint64_t> leaseIds; ///< このエントリーを使っている利用権の ID。
+        AssetPriority  priority = AssetPriority::Background; ///< ジョブを処理する優先度。
+        std::uint64_t  enqueuedPump = 0; ///< 待ち行列へ入れた Pump の番号。
 
         std::uint64_t  attempt = 1; ///< キャンセル後の再要求で旧ジョブの結果を拾わない。
         std::uint32_t  requestedRevision = 1; ///< これより古い読み直しの結果は公開しない。
-        std::uint32_t  publishedRevision = 0;
+        std::uint32_t  publishedRevision = 0; ///< 公開済みの読み直しの番号。
 
-        std::unique_ptr<IDecodedAsset> decoded;
-        std::uint32_t  decodedRevision = 0;
-        std::vector<std::uint64_t> pendingDependencyLeases;
-        std::vector<std::uint64_t> dependencyLeases;
+        std::unique_ptr<IDecodedAsset> decoded; ///< デコード済みでアップロードを待つ中間結果。
+        std::uint32_t  decodedRevision = 0; ///< decoded の読み直しの番号。
+        std::vector<std::uint64_t> pendingDependencyLeases; ///< 依存の読み込みを待っている利用権の ID。
+        std::vector<std::uint64_t> dependencyLeases; ///< 読み込みを終えた依存の利用権の ID。
 
-        std::unique_ptr<IAssetCandidate> candidate;
-        std::uint64_t  uploadToken = 0;
-        renderer::ResourceEpoch candidateDeviceEpoch;
-        std::uint32_t  candidateRevision = 0;
-        AssetQuality   candidateQuality = 0;
+        std::unique_ptr<IAssetCandidate> candidate; ///< アップロードする候補。
+        std::uint64_t  uploadToken = 0; ///< アップロードの識別トークン。
+        renderer::ResourceEpoch candidateDeviceEpoch; ///< 候補を作った時点のデバイス世代。
+        std::uint32_t  candidateRevision = 0; ///< 候補の読み直しの番号。
+        AssetQuality   candidateQuality = 0; ///< 候補の品質。
 
         /// @name 品質と常駐
         /// @{
         /// @note 次のジョブで作る品質。公開時に residentQuality へ反映する。
         AssetQuality   requestedQuality = 0;
-        AssetQuality   residentQuality = 0;
+        AssetQuality   residentQuality = 0; ///< 公開済みの品質。
         AssetQuality   desiredQuality = 0; ///< 利用権から集約した希望品質と、その値になった Pump。ヒステリシスの起点。
-        std::uint64_t  desiredSincePump = 0;
-        std::uint64_t  residentBytes = 0;
+        std::uint64_t  desiredSincePump = 0; ///< 利用権を集約した希望品質が最初にその値になった Pump の番号。
+        std::uint64_t  residentBytes = 0; ///< 公開済み実体の GPU メモリ量 [byte]。
         std::uint64_t  releasedAtPump = 0; ///< 利用権がゼロになった Pump。LRU の順序と猶予の起点。
         std::uint64_t  evictionRefusedAtPump = 0; ///< 解放を断られた Pump。猶予の間は試し直さない。
-        bool           evictionRefused = false;
+        bool           evictionRefused = false; ///< 解放を断られているか。
         /// @}
     };
 
     struct Lease {
-        std::uint64_t entryId = 0;
-        AssetPriority priority = AssetPriority::Visible;
-        std::optional<AssetQuality> quality;
+        std::uint64_t entryId = 0; ///< 利用権が参照するエントリーの ID。
+        AssetPriority priority = AssetPriority::Visible; ///< 利用権が求める優先度。
+        std::optional<AssetQuality> quality; ///< 利用権が求める品質。指定が無ければ集約に加えない。
         std::uint64_t ownerEntryId = 0; ///< 他のアセットの依存として台帳自身が持つ利用権。
     };
 
-    JobExecutor executor;
-    Config      config;
-    std::shared_ptr<CompletionQueue> completions = std::make_shared<CompletionQueue>();
+    JobExecutor executor; ///< ジョブを実行するエグゼキューター。
+    Config      config; ///< 設定。
+    std::shared_ptr<CompletionQueue> completions = std::make_shared<CompletionQueue>(); ///< ワーカーからの完了結果のキュー。
 
-    std::unordered_map<std::string, std::shared_ptr<IAssetStreamChannel>> channels;
-    std::unordered_map<std::uint64_t, std::unique_ptr<Entry>> entries;
-    std::unordered_map<std::string, std::uint64_t> entryByKey;
-    std::unordered_map<std::string, std::uint64_t> entryByHandle;
-    std::unordered_map<std::uint64_t, Lease> leases;
+    std::unordered_map<std::string, std::shared_ptr<IAssetStreamChannel>> channels; ///< チャンネルを型名で引く表。
+    std::unordered_map<std::uint64_t, std::unique_ptr<Entry>> entries; ///< エントリーを ID で引く表。
+    std::unordered_map<std::string, std::uint64_t> entryByKey; ///< エントリーを型名とキーで引く表。
+    std::unordered_map<std::string, std::uint64_t> entryByHandle; ///< エントリーを型名とハンドルで引く表。
+    std::unordered_map<std::uint64_t, Lease> leases; ///< 利用権を ID で引く表。
 
-    std::uint64_t nextEntryId = 1;
-    std::uint64_t nextLeaseId = 1;
-    std::uint64_t epoch = 1;
-    std::uint64_t pumpIndex = 0;
-    std::uint32_t jobsInFlight = 0;
-    std::uint64_t staleCompletionsDropped = 0;
-    std::uint64_t syncMisses = 0;
-    std::uint64_t uploadedBytesLastPump = 0;
-    std::uint32_t uploadsThisPump = 0;
-    std::uint64_t syncLoads = 0;
-    std::uint64_t evictions = 0;
-    std::uint32_t deferredPrefetches = 0;
+    std::uint64_t nextEntryId = 1; ///< 次に発行するエントリー ID。
+    std::uint64_t nextLeaseId = 1; ///< 次に発行する利用権 ID。
+    std::uint64_t epoch = 1; ///< 現在の世代。
+    std::uint64_t pumpIndex = 0; ///< Pump を呼んだ回数。
+    std::uint32_t jobsInFlight = 0; ///< ワーカーで実行中のジョブ数。
+    std::uint64_t staleCompletionsDropped = 0; ///< 世代や試行が合わず捨てた完了結果の数。
+    std::uint64_t syncMisses = 0; ///< 同期読み込みの要求が間に合わなかった回数。
+    std::uint64_t uploadedBytesLastPump = 0; ///< 直前の Pump でアップロードしたバイト数。
+    std::uint32_t uploadsThisPump = 0; ///< この Pump でアップロードした件数。
+    std::uint64_t syncLoads = 0; ///< 同期読み込みを行った回数。
+    std::uint64_t evictions = 0; ///< 解放した回数。
+    std::uint32_t deferredPrefetches = 0; ///< 予算の都合で先送りしたプリフェッチ数。
     std::uint64_t residentBytes = 0; ///< 公開済み実体 + 保持中の CPU 成果物。Pump のたびに数え直す。
-    bool          overBudget = false;
-    bool          overBudgetReported = false;
+    bool          overBudget = false; ///< メモリ予算を超えているか。
+    bool          overBudgetReported = false; ///< 予算超過を報告済みか。
     AssetQuality  qualityBias = 0; ///< 予算超過が続く間、全アセットの希望品質へ上乗せする段数。
-    std::uint64_t qualityBiasChangedPump = 0;
-    std::unordered_set<std::string> reportedSyncMisses;
+    std::uint64_t qualityBiasChangedPump = 0; ///< 品質バイアスが最後に変わった Pump の番号。
+    std::unordered_set<std::string> reportedSyncMisses; ///< 同期読み込みの間に合わなかった要求のうち、ログへ報告済みのキー。同じキーを繰り返し出さないための記録。
 
     Entry* FindEntry(std::uint64_t id)
     {

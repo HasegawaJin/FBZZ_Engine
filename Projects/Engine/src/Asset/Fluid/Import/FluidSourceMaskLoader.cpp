@@ -72,17 +72,17 @@ float MaskPixelValue(const stbi_uc* rgba)
 }
 
 struct MaskTap {
-    int index = 0;
-    float weight = 0.0f;
+    int index = 0; ///< 画素の添字。
+    float weight = 0.0f; ///< その画素の重み。
 };
 
 /// 画像のどこを使うか (ピクセル)。既定は画像全体。
 struct MaskCrop {
-    int x = 0;
-    int y = 0;
+    int x = 0; ///< 切り抜きの左端 [px]。
+    int y = 0; ///< 切り抜きの上端 [px]。
     /// 0 は «右端 / 下端まで» (SpriteRect の幅 0 = 画像全体という規約に合わせる)。
     int width = 0;
-    int height = 0;
+    int height = 0; ///< 切り抜きの高さ [px]。0 なら下端まで。
 };
 
 /// @brief Sprite 参照の切り抜きを .meta から引く。

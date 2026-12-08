@@ -61,9 +61,9 @@ constexpr int kMaxInternalFrameSize = 1024;
 }
 
 struct Rgb {
-    float r = 0.0f;
-    float g = 0.0f;
-    float b = 0.0f;
+    float r = 0.0f; ///< 赤 (0..1)。
+    float g = 0.0f; ///< 緑 (0..1)。
+    float b = 0.0f; ///< 青 (0..1)。
 };
 
 [[nodiscard]] Rgb LinearColor(const math::Vector4& srgb)
@@ -291,7 +291,7 @@ public:
     ComScope& operator=(const ComScope&) = delete;
 
 private:
-    HRESULT m_result;
+    HRESULT m_result; ///< CoInitializeEx の結果。成功したときだけ CoUninitialize を対にする。
 };
 
 FluidBakeResult Fail(std::string message)

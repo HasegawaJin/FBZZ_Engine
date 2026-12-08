@@ -148,12 +148,22 @@ struct SequenceAsset {
     [[nodiscard]] FBZZ_ENGINE_API double GetDurationSeconds() const;
 };
 
+/// @brief シーケンスを読み込む。
+/// @param[in] path 読み込むパス。
+/// @param[out] outAsset 読み込んだ内容。
+/// @return 読めたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool LoadSequenceAsset(const std::string& path, SequenceAsset& outAsset);
+/// @brief シーケンスを保存する。
+/// @param[in] path 保存先のパス。
+/// @param[in] asset 保存する内容。
+/// @return 保存できたら true。
 [[nodiscard]] FBZZ_ENGINE_API bool SaveSequenceAsset(const std::string& path, const SequenceAsset& asset);
 /// @note 通常のファイル入出力と直接APIのステージングが同じ形式・参照変換を使う。失敗時は出力を保持する。
 [[nodiscard]] FBZZ_ENGINE_API bool LoadSequenceAssetFromToml(std::string_view text, SequenceAsset& outAsset);
 [[nodiscard]] FBZZ_ENGINE_API bool SerializeSequenceAsset(const SequenceAsset& asset, std::string& text);
 
+/// @brief トラック種別の保存名を返す。
+/// @param[in] type 対象の種別。
 [[nodiscard]] FBZZ_ENGINE_API const char* SequenceTrackTypeName(SequenceTrackType type);
 
 } // namespace fbzz::asset

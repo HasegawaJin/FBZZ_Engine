@@ -21,16 +21,15 @@ namespace fbzz::asset {
 /// @note フリップブック (テクスチャシートアニメーション)。.mat の [particle] にはフラットな
 /// @note キー (sprite_columns ...) のまま保存する。
 /// @note この 11 個は «アトラスのどのコマをいつ出すか» という 1 つの仕事にしか使われない。
-/// @note 平たく並べていた頃は再生範囲の丸めを CPU 経路と GPU 定数バッファがそれぞれ書いており、
-/// @note Inspector プレビューを作ると 3 本目になるところだった。型と評価関数を 1 つにして
-/// @note 3 者に同じ答えを出させる。
+/// @note 再生範囲の丸めは CPU 経路・GPU 定数バッファ・Inspector プレビューが使う。
+/// @note 型と評価関数を 1 つにして、3 者に同じ答えを出させる。
 struct ParticleFlipbookSettings {
     int spriteColumns = 1; ///< アトラスの分割数。1x1 なら 1 枚絵として扱う。
-    int spriteRows    = 1;
-    int spriteStartFrame = 0;
+    int spriteRows    = 1; ///< アトラスの行数。
+    int spriteStartFrame = 0; ///< 再生を始めるコマの通し番号。
     int spriteEndFrame   = 0; ///< 0 は「最終フレームまで」を意味する (途中で止めたいときだけ指定する)。
-    scene::ParticleFlipbookMode flipbookMode = scene::ParticleFlipbookMode::Lifetime;
-    float flipbookFramesPerSecond = 24.0f;
+    scene::ParticleFlipbookMode flipbookMode = scene::ParticleFlipbookMode::Lifetime; ///< コマの進め方。
+    float flipbookFramesPerSecond = 24.0f; ///< FPS 系の進め方のときの 1 秒あたりのコマ数。
     bool flipbookFrameBlending = false; ///< 隣接コマを線形補間する。低フレームレートのアトラスを滑らかに見せる。
     bool spriteRandomStartFrame = false; ///< 粒子ごとに再生位相をずらす。同時に湧いた煙が全部同じコマで回るのを防ぐ。
     /// @note アトラスの各行を「見た目の異なるバリエーション」として扱い、粒子ごとに 1 行を選ぶ。
@@ -41,7 +40,7 @@ struct ParticleFlipbookSettings {
     bool motionVectorFlipbook = false;
     /// @note MV アトラスを作ったときの最大移動量 S (Atlas UV)。生成器が返す recommendedStrength を入れる。
     /// @note 典型値は 0.002〜0.02。既定の 0 は «warp しない» (普通のコマ補間と同じ)。
-    /// @note 旧既定の 1 は «Atlas 全幅ぶりずらす» 意味になり、MV を有効にした瞬間に絵が破綻する。
+    /// @note 1 を指定すると «Atlas 全幅ぶりずらす» 意味になり、MV を有効にした瞬間に絵が破綻する。
     float motionVectorStrength = 0.0f;
 
     /// @note 分割数 0 以下を 1 として数えたコマ数。
@@ -53,17 +52,17 @@ struct ParticleFlipbookSettings {
 
 /// @note 丸め済みの再生範囲。first / last はアトラス全体の通し番号 (左上から行優先)。
 struct FlipbookFrameRange {
-    int columns = 1;
-    int rows    = 1;
-    int first   = 0;
-    int last    = 0;
+    int columns = 1; ///< アトラスの列数。
+    int rows    = 1; ///< アトラスの行数。
+    int first   = 0; ///< 再生範囲の先頭コマの通し番号。
+    int last    = 0; ///< 再生範囲の末尾コマの通し番号。
 };
 
 /// @note ある粒子がいま出すコマ。blend は frame → nextFrame への補間率 (Frame Blending 無効なら 0)。
 struct FlipbookFrameSample {
-    int   frame     = 0;
-    int   nextFrame = 0;
-    float blend     = 0.0f;
+    int   frame     = 0; ///< 出すコマの通し番号。
+    int   nextFrame = 0; ///< 補間先となる次のコマの通し番号。
+    float blend     = 0.0f; ///< frame から nextFrame への補間率 [0,1]。
 };
 
 /// @note 分割数 0 や範囲外の Start / End を丸め、spriteEndFrame = 0 を «最後まで» と読む。
@@ -81,7 +80,7 @@ struct FlipbookFrameSample {
                                                         float spriteSeed);
 
 /// @note .mat の [particle] テーブル。既定値は «この機能を使っていない» 状態で、
-/// @note 旧 ParticleEmitter の既定と一致させてある (移行しても見た目が変わらないため)。
+/// @note ParticleEmitter の既定と一致させてある (移行しても見た目が変わらないため)。
 struct ParticleMaterialSettings {
     /// @name 合成
     /// @{
@@ -94,14 +93,14 @@ struct ParticleMaterialSettings {
     /// @note テクスチャのどこを不透明度として読むか。値は Rendering/Mask.hlsli の FBZZ_MASK_*。
     scene::ParticleAlphaSource alphaSource = scene::ParticleAlphaSource::TextureAlpha;
 
-    ParticleFlipbookSettings flipbook;
+    ParticleFlipbookSettings flipbook; ///< フリップブックの設定。
     /// @}
 
     /// @name ソフトパーティクル
     /// @{
     /// @note 背景との交差線を深度差でぼかす。板が地面へ突き刺さって見えるのを防ぐ。
     bool softParticles = false;
-    float softParticleFadeDistance = 0.5f;
+    float softParticleFadeDistance = 0.5f; ///< 深度差でぼかす距離 [ワールド単位]。
     /// @}
 
     /// @name カメラ距離フェード
@@ -113,14 +112,14 @@ struct ParticleMaterialSettings {
     /// @note 有効フラグは持たない。フラグを足すと «有効なのに near == far» という無意味な
     /// @note 組み合わせが Inspector に現れる。
     float cameraFadeNear = 0.0f;
-    float cameraFadeFar  = 0.0f;
+    float cameraFadeFar  = 0.0f; ///< この距離以上で粒子の不透明度が 1 に戻る [ワールド単位]。
     /// @}
 
     /// @name 歪み (熱陽炎)
     /// @{
     /// @note 背景を屈折させる。有効にするとパスがシーン色を退避し、合成はアルファへ倒れる。
     bool distortion = false;
-    float distortionStrength = 0.015f;
+    float distortionStrength = 0.015f; ///< 屈折で背景をずらす強さ [画面 UV]。
     float distortionChromatic = 0.0f; ///< 色収差量 [画面 UV]。RGB を歪み方向へずらして屈折の分散を出す。0 で無効。
     /// @note 歪み専用ノーマルマップは [textures] の normal に置く。未設定なら albedo の RG を使う。
     /// @}
@@ -129,10 +128,10 @@ struct ParticleMaterialSettings {
     /// @{
     /// @note ビルボードの疑似法線で照明応答させる。volumetric とは役割が重複するため排他。
     bool sixWayLighting = false;
-    float lightingStrength = 1.0f;
+    float lightingStrength = 1.0f; ///< 疑似法線によるライティングの強さ。
     float smokeWrap = 0.5f; ///< 巻き込み拡散。光を透かす媒質では明暗の境界が N·L=0 で切れない。
     float smokeTransmission = 0.0f; ///< 逆光透過 (前方散乱)。煙が「向こう側の光で縁から光る」効果。
-    float smokeBackScatterPower = 4.0f;
+    float smokeBackScatterPower = 4.0f; ///< 逆光の散乱を絞る指数。大きいほど光源の真後ろだけが明るくなる。
     /// @note 6 方向ライトマップ (Volume Flipbook Baker の _6wayP / _6wayN) で陰影を付ける。
     /// @note albedo が Positive (右, 上, 奥, α)、emissive スロットが Negative (左, 下, 手前, 発光マスク)。
     /// @note sixWayLighting (疑似法線) より優先する。規約は SixWayLighting.hpp。
@@ -145,17 +144,17 @@ struct ParticleMaterialSettings {
     /// @{
     /// @note ビルボード内で球状密度場をレイマーチして厚みを出す。
     bool volumetric = false;
-    int volumetricSteps = 8;
-    float volumetricDensity = 1.0f;
-    float volumetricAnisotropy = 0.3f;
-    float volumetricNoiseScale = 2.0f;
+    int volumetricSteps = 8; ///< レイマーチの刻み数。
+    float volumetricDensity = 1.0f; ///< 密度場の濃さ。
+    float volumetricAnisotropy = 0.3f; ///< 散乱の異方性。正で前方散乱。
+    float volumetricNoiseScale = 2.0f; ///< 密度場のノイズの空間周波数。
     /// @}
 
     /// @name 影
     /// @{
     /// @note 他の物体が落とす影を受ける。
     bool receiveShadows = false;
-    float shadowStrength = 1.0f;
+    float shadowStrength = 1.0f; ///< 受けた影の濃さ。
     float selfShadowStrength = 0.0f; ///< 自分自身の密度で減光する。0 で無効 (専用 RT を回さない)。
     /// @}
 

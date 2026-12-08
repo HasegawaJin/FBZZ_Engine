@@ -54,10 +54,10 @@ private:
     /// @note 送り先 (バス) は CreateSourceVoice の引数で、後から変えるには SetOutputVoices というオーディオ処理の合間を待つ呼び出しが要るため、«同じバス宛» だけを再利用する。
     struct VoiceKey
     {
-        uint16_t       channels      = 0;
-        uint32_t       sampleRate    = 0;
-        uint16_t       bitsPerSample = 0;
-        IXAudio2Voice* destination   = nullptr;
+        uint16_t       channels      = 0; ///< チャンネル数。
+        uint32_t       sampleRate    = 0; ///< サンプルレート [Hz]。
+        uint16_t       bitsPerSample = 0; ///< 1 サンプルあたりのビット数。
+        IXAudio2Voice* destination   = nullptr; ///< 出力先の voice (バスまたはマスター)。
 
         bool operator==(const VoiceKey& rhs) const
         {
@@ -79,18 +79,18 @@ private:
 
     struct VoiceEntry
     {
-        IXAudio2SourceVoice* voice    = nullptr;
-        bool                 loop     = false;
-        uint16_t             channels = 0;
+        IXAudio2SourceVoice* voice    = nullptr; ///< 再生に使う XAudio2 のソース voice。
+        bool                 loop     = false; ///< true ならループ再生。
+        uint16_t             channels = 0; ///< 音源のチャンネル数。
         IXAudio2Voice*       destination = nullptr; ///< パンの出力行列はこの voice の実際の送り先に対して設定する。バス導入後もマスターへ書くと送り先が違うため何も起きない。
-        uint32_t             destinationChannels = 0;
+        uint32_t             destinationChannels = 0; ///< destination の入力チャンネル数。
         VoiceKey             key{}; ///< 鳴り終わったときにどのプールへ返すか。
-        IXAudio2Voice*       sendDestination = nullptr;
-        float sendLevel = 0.0f;
-        float pan = 0.0f;
-        std::vector<float> mainMatrix;
-        std::vector<float> sendMatrix;
-        std::unique_ptr<XAudio2Stream> stream;
+        IXAudio2Voice*       sendDestination = nullptr; ///< リバーブなどの送り先の voice。送らなければ null。
+        float sendLevel = 0.0f; ///< sendDestination へ送る量 (0..1)。
+        float pan = 0.0f; ///< 左右の定位 (-1 で左、1 で右)。
+        std::vector<float> mainMatrix; ///< 主出力 (destination) への出力行列。channels × destinationChannels。
+        std::vector<float> sendMatrix; ///< 送り先への出力行列。
+        std::unique_ptr<XAudio2Stream> stream; ///< ストリーミング再生のときの供給元。通常再生なら null。
     };
 
     /// @note 鳴り終わった voice をプールへ戻す (溢れていれば畳む)。
@@ -106,24 +106,24 @@ private:
     FBZZ_ENGINE_API void DestroyBuses();
     [[nodiscard]] FBZZ_ENGINE_API IXAudio2Voice* BusVoice(BusIndex bus) const;
 
-    Microsoft::WRL::ComPtr<IXAudio2> m_xaudio2;
-    IXAudio2MasteringVoice*          m_masterVoice = nullptr;
-    uint32_t                         m_masterChannels   = 0;
-    uint32_t                         m_masterSampleRate = 0;
+    Microsoft::WRL::ComPtr<IXAudio2> m_xaudio2; ///< XAudio2 のエンジン。
+    IXAudio2MasteringVoice*          m_masterVoice = nullptr; ///< マスタリング voice。
+    uint32_t                         m_masterChannels   = 0; ///< マスターの出力チャンネル数。
+    uint32_t                         m_masterSampleRate = 0; ///< マスターの出力サンプルレート [Hz]。
     bool                             m_comInitialized = false; ///< CoInitializeEx 成功時だけ CoUninitialize を対にし、初期化途中の失敗でも安全に後始末する。
 
     /// @note 1 本のバス。effect スロット 0 が残響で、持たないバスでは hasReverb が false。
     struct BusEntry
     {
-        IXAudio2SubmixVoice* voice         = nullptr;
-        bool                 hasReverb     = false;
-        bool                 reverbEnabled = false;
+        IXAudio2SubmixVoice* voice         = nullptr; ///< バスのサブミックス voice。
+        bool                 hasReverb     = false; ///< リバーブの効果を持つか。
+        bool                 reverbEnabled = false; ///< リバーブが有効か。
     };
 
     std::vector<BusEntry> m_buses; ///< 添字は BusIndex。先頭が Master。
 
-    uint32_t                                 m_nextId = 1;
-    std::unordered_map<uint32_t, VoiceEntry> m_voices;
+    uint32_t                                 m_nextId = 1; ///< 次に割り当てる voice ID。
+    std::unordered_map<uint32_t, VoiceEntry> m_voices; ///< voice ID から再生中の voice への対応。
 
     static constexpr std::size_t kMaxPooledPerKey = 16; ///< 1 鍵あたりの上限。«同じ音が同時に何本鳴るか» で足りる。
     std::unordered_map<VoiceKey, std::vector<IXAudio2SourceVoice*>, VoiceKeyHash> m_voicePool; ///< 鳴り終わった voice の置き場。形式と送り先が同じものだけを積む。

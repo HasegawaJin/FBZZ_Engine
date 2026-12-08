@@ -35,27 +35,27 @@ std::string TextureVariantKey(const std::string& sourcePath, bool flipGreen)
 
 /// @brief メインスレッドで確定させた import 設定と、GPU 実体が既にあるかの判定。
 struct TextureJobContext final : AssetJobContext {
-    TextureImportSettings settings;
+    TextureImportSettings settings; ///< メインスレッドで確定した import 設定。
     bool gpuAlreadyResident = false; ///< 同じ画像が同じ品質で ResourceManager に載っていれば画素は要らない (転送もしない)。
     std::string cachePath; ///< 品質段キャッシュ (.fztc) の場所と、元画像の世代。場所が空ならキャッシュを使わない。
-    uint64_t    sourceStamp = 0;
-    std::string packagedCachePath;
+    uint64_t    sourceStamp = 0; ///< 元画像の世代。キャッシュが古いかの判定に使う。
+    std::string packagedCachePath; ///< パッケージ済みキャッシュのパス。
 };
 
 struct DecodedTexture final : IDecodedAsset {
-    std::string                   sourcePath;
-    TextureImportSettings         settings;
-    renderer::DecodedTextureRGBA8 pixels;
-    AssetQuality                  quality = 0;
-    bool nativeUpload = false;
+    std::string                   sourcePath; ///< 元画像のパス。
+    TextureImportSettings         settings; ///< デコードに使った import 設定。
+    renderer::DecodedTextureRGBA8 pixels; ///< デコードした画素 (RGBA8)。
+    AssetQuality                  quality = 0; ///< デコードした品質段。
+    bool nativeUpload = false; ///< true ならデコードせず GPU へ直接アップロードする。
 
     [[nodiscard]] std::size_t CpuBytes() const override { return pixels.ByteSize(); }
 };
 
 struct TextureCandidate final : AssetCandidate<TextureAsset> {
     bool         ownsGpuHandle = false; ///< Textures().BeginUpload で作った実体か。パスキャッシュの既存を借りただけなら返さない。
-    bool         nativeUpload = false;
-    AssetQuality quality = 0;
+    bool         nativeUpload = false; ///< true ならデコードせず GPU へ直接アップロードした実体。
+    AssetQuality quality = 0; ///< 候補の品質段。
 };
 
 class TextureStreamChannel final : public AssetStreamChannel<TextureAsset> {
@@ -355,7 +355,7 @@ private:
         return resident == quality;
     }
 
-    renderer::ResourceManager& m_resources;
+    renderer::ResourceManager& m_resources; ///< リソース管理。所有はしない。
     std::unordered_map<std::string, AssetQuality> m_residentQuality; ///< この経路がパスキャッシュへ載せた実体の品質段。載っていなければ同期経路の最高品質。
 };
 

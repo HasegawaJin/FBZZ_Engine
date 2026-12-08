@@ -29,8 +29,8 @@ constexpr int64_t kSequenceFormatVersion = 1;
 /// @note       type = 3 では何のトラックか分からず、列挙へ値を挿し込んだ瞬間に全ファイルがずれる。
 
 struct EnumName {
-    const char* name;
-    int         value;
+    const char* name; ///< 保存名。
+    int         value; ///< 列挙値。
 };
 
 int NameToEnum(std::string_view name, std::span<const EnumName> table, int fallback)

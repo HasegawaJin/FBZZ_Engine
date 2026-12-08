@@ -38,9 +38,9 @@ constexpr int kSpaceWorld = 0;
 constexpr int kSpaceEmitter = 1;
 
 struct Vec3 {
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
+    float x = 0.0f; ///< X 成分。
+    float y = 0.0f; ///< Y 成分。
+    float z = 0.0f; ///< Z 成分。
 };
 
 float GetFloat(const toml::table& table, const char* key, float fallback)

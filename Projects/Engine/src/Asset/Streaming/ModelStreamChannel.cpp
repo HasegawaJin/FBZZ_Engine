@@ -85,15 +85,15 @@ void CreateMeshBuffers(renderer::ResourceManager& resources, renderer::Mesh& mes
 
 /// @brief 同期でしか読めない形式 (.mesh / DCC 直読み) かどうかを、メインスレッドで決めて渡す。
 struct ModelJobContext final : AssetJobContext {
-    bool syncOnly = false;
+    bool syncOnly = false; ///< true ならワーカーで読めず、メインスレッドで読む必要がある。
 };
 
 template<typename T>
 struct DecodedModel final : IDecodedAsset {
-    std::unique_ptr<T> asset;
-    std::string        resolvedPath;
-    bool               syncOnly = false;
-    std::uint64_t      bytes = 0;
+    std::unique_ptr<T> asset; ///< デコードしたアセット。
+    std::string        resolvedPath; ///< 解決した実ファイルのパス。
+    bool               syncOnly = false; ///< true ならメインスレッドで読んだ同期専用の形式。
+    std::uint64_t      bytes = 0; ///< メモリ上のバイト数。CpuBytes が返す。
 
     [[nodiscard]] std::size_t CpuBytes() const override { return static_cast<std::size_t>(bytes); }
 };
@@ -205,7 +205,7 @@ protected:
         }
     }
 
-    renderer::ResourceManager& m_resources;
+    renderer::ResourceManager& m_resources; ///< リソース管理。所有はしない。
 };
 
 class ModelStreamChannel final : public ModelChannelBase<Model> {
@@ -259,7 +259,7 @@ protected:
 };
 
 struct DecodedMaterial final : IDecodedAsset {
-    std::unique_ptr<MaterialAsset> asset;
+    std::unique_ptr<MaterialAsset> asset; ///< デコードしたマテリアル。
 };
 
 class MaterialStreamChannel final : public AssetStreamChannel<MaterialAsset> {

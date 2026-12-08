@@ -13,13 +13,13 @@ namespace fbzz::audio    { class AudioManager; }
 namespace fbzz {
 
 struct SystemContext {
-    scene::Scene&               scene;
-    physics::World&             world;
+    scene::Scene&               scene; ///< 更新対象のシーン。
+    physics::World&             world; ///< 物理ワールド。
     renderer::ResourceManager*  resources;    ///< Update と LateUpdate で利用できる。リソース所有元が無ければ null。
     audio::AudioManager*        audioManager; ///< SetAudioManager で設定するまで null
-    float                       dt;
+    float                       dt; ///< このフレームの経過時間 [s]。
     float                       fixedDt;      ///< 固定ステップの実行中に Scheduler が設定する秒数。
-    bool                        simulating;
+    bool                        simulating; ///< シミュレーション中か。false なら停止中。
     bool                        playing = false; ///< Pause 中も Play セッションと Script のライフサイクルは続く。simulating だけが false になる。
     float                       interpolationAlpha = 0.0f; ///< 固定ステップ間の描画補間係数 [0, 1]
     /// @name フレーム時間 (ホストが毎フレーム 1 度だけ Time から写す。System は Time を直接読まない)

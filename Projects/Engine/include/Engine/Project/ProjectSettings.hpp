@@ -26,9 +26,9 @@ struct IReflector;
 namespace fbzz {
 
 struct PhysicsSettings {
-    int           hz       = 60;
-    int           substeps = 1;
-    math::Vector3 gravity  = { 0.0f, -9.81f, 0.0f };
+    int           hz       = 60; ///< 物理シミュレーションの更新頻度 [Hz]。
+    int           substeps = 1; ///< 1 更新あたりのサブステップ数。
+    math::Vector3 gravity  = { 0.0f, -9.81f, 0.0f }; ///< 重力加速度 (ワールド空間 [m/s^2])。
 
     /// @brief レイヤー同士がぶつかるか。既定は «全部ぶつかる»。
     /// @note 親の剛体だけを除外する当たりにも使うため、BroadPhase の layerFilter へ渡す値を保持する。
@@ -37,19 +37,19 @@ struct PhysicsSettings {
 };
 
 struct AudioSettings {
-    float masterVolume = 1.0f;
+    float masterVolume = 1.0f; ///< 全体の音量。0..1。Master バスの音量へ反映する。
 
     int voiceLimit = 48; ///< 同時 voice の上限。超過時は優先度の低い音を畳んで場所を空ける。
 
-    std::vector<audio::BusDesc> buses = audio::DefaultBusLayout(); ///< 先頭は必ず Master。旧 bgmVolume / seVolume は既定 BGM / SE バスへ移行する。
+    std::vector<audio::BusDesc> buses = audio::DefaultBusLayout(); ///< 先頭は必ず Master。旧キー bgmVolume / seVolume は読まず、移行は SettingsMigrate が行う。
 
     /// @brief masterVolume を反映した AudioManager::ApplyBusLayout 用の構成。
     [[nodiscard]] FBZZ_ENGINE_API std::vector<audio::BusDesc> BuildBusLayout() const;
 };
 
 struct ScreenSettings {
-    int width  = 1920;
-    int height = 1080;
+    int width  = 1920; ///< 画面の横解像度 [px]。
+    int height = 1080; ///< 画面の縦解像度 [px]。
 };
 
 struct AppSettings {
@@ -62,14 +62,14 @@ struct AppSettings {
 /// @brief 配布ゲームのウィンドウ設定。
 /// @note Application::Init より前に読み、正しいサイズとタイトルで生成する。
 struct WindowSettings {
-    std::string title      = "FBZZ Game";
-    int         width      = 1920;
-    int         height     = 1080;
-    bool        fullscreen = false;
+    std::string title      = "FBZZ Game"; ///< ウィンドウのタイトル。
+    int         width      = 1920; ///< クライアント領域の幅 [px]。
+    int         height     = 1080; ///< クライアント領域の高さ [px]。
+    bool        fullscreen = false; ///< true ならフルスクリーンで起動する。
 };
 
 struct UISettings {
-    std::string defaultFontPath = "Assets/Fonts/Default/Roboto/Roboto-VariableFont_wdth,wght";
+    std::string defaultFontPath = "Assets/Fonts/Default/Roboto/Roboto-VariableFont_wdth,wght"; ///< UI の既定フォントのパス (拡張子なし、プロジェクト相対)。
 };
 
 /// @brief カーソルの «絵» だけを持つ設定。拘束と表示はここには置かない。
@@ -78,7 +78,7 @@ struct CursorAppearance {
     struct ShapeImage {
         std::string path; ///< プロジェクト相対パス。空なら OS の既定矢印。
         float       hotspotX = 0.0f; ///< 画像左上から実際に指す点までの画素。
-        float       hotspotY = 0.0f;
+        float       hotspotY = 0.0f; ///< 画像左上から実際に指す点までの縦方向の画素。
     };
 
     bool hardwareCursor = true; ///< false なら OS 既定の矢印を使う。
@@ -89,19 +89,19 @@ struct CursorAppearance {
 };
 
 struct ProjectMetadataSettings {
-    std::string name;
-    std::string defaultScene = "Assets/Scenes/Main.scene";
+    std::string name; ///< プロジェクト名。
+    std::string defaultScene = "Assets/Scenes/Main.scene"; ///< 既定のシーンのパス (プロジェクト相対)。
 };
 
 struct RuntimeSettings {
-    std::string startScene = "Assets/Scenes/Main.scene";
+    std::string startScene = "Assets/Scenes/Main.scene"; ///< 配布ゲームが最初に開くシーンのパス (プロジェクト相対)。
 };
 
 /// @brief ゲーム固有の設定をひとまとめにするサブ構造体。
 /// @note タグ・レイヤー名・シーンパス等を game に集約し、エンジン側の誤った依存を防ぐ。
 struct GameProjectConfig {
-    ProjectMetadataSettings      project;
-    RuntimeSettings              runtime;
+    ProjectMetadataSettings      project; ///< プロジェクトのメタ情報。
+    RuntimeSettings              runtime; ///< 実行時の設定。
     std::vector<std::string>    tags = {
         "Untagged", "Respawn", "Finish", "EditorOnly",
         "MainCamera", "Player", "GameController"
@@ -116,15 +116,15 @@ struct GameProjectConfig {
 
 struct ProjectSettings {
     GameProjectConfig            game; ///< タグ・レイヤー・シーンパス等のゲーム固有設定。
-    PhysicsSettings              physics;
-    renderer::RenderSettings     render;
+    PhysicsSettings              physics; ///< 物理の設定。
+    renderer::RenderSettings     render; ///< 描画の設定。
     scene::DebugViewSettings     debugView; ///< 診断表示の既定。TOML では [render] の showColliders / showUIRects / showDecalBounds と同じ鍵で読み書きする。
     std::string                  renderPipelineAssetPath; ///< 読込時は AssetManager が初期化されるまでこの参照を解決しない。render は割り当て解除やアセット欠落時にも使う代替設定。
-    AudioSettings                audio;
-    UISettings                   ui;
-    ScreenSettings               screen;
-    AppSettings                  app;
-    WindowSettings               window;
+    AudioSettings                audio; ///< 音声の設定。
+    UISettings                   ui; ///< UI の設定。
+    ScreenSettings               screen; ///< 画面の設定。
+    AppSettings                  app; ///< アプリケーションの設定。
+    WindowSettings               window; ///< 配布ゲームのウィンドウの設定。
     CursorAppearance             cursor; ///< カーソルの絵だけ。拘束と表示はスクリプトが持つ。
 
     FBZZ_ENGINE_API static ProjectSettings Default();

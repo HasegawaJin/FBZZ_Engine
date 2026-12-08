@@ -4,8 +4,7 @@
 /// @date    2026-06-18
 
 /// @note メッシュ複数 + LOD + スケルトンを保持する。マテリアル・アニメは別アセット。
-/// @note 旧 Model はメッシュ/マテリアル/アニメを一括保持していたが、
-/// @note 各アセットを独立させることで再利用・差し替えを容易にする。
+/// @note メッシュ・マテリアル・アニメを別アセットに分けているので、再利用と差し替えが容易になる。
 #pragma once
 #include <Engine/Api.hpp>
 #include <Engine/Asset/Model/ModelNode.hpp>

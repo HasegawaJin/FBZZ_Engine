@@ -42,8 +42,8 @@ namespace {
 /// XInput のボタンビットマスク → GamepadButton の対応表。
 /// トリガー 2 種はアナログ値から導出するためこの表には含めない。
 struct ButtonMapping {
-    WORD          mask;
-    GamepadButton button;
+    WORD          mask; ///< XInput のボタンのビットマスク。
+    GamepadButton button; ///< 対応するエンジンのボタン。
 };
 
 constexpr std::array<ButtonMapping, 14> BUTTON_MAPPINGS = {{

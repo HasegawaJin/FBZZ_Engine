@@ -54,7 +54,7 @@ private:
     /// @note 返した参照は、力の配列を拡張すると無効になりうる。
     FluidForce& AddForce(const char* name, FluidForceType type, float strength);
 
-    FluidRecipe m_recipe;
+    FluidRecipe m_recipe; ///< 組み立て中のレシピ。
 };
 
 FluidRecipe FluidPresetBuilder::Build(FluidPreset preset)
@@ -939,9 +939,9 @@ void FluidPresetBuilder::ConfigurePlasmaBurst()
     shell.duration = 0.14f;
     shell.noise = 0.9f;
     struct Branch {
-        const char* name;
-        math::Vector3 direction;
-        math::Vector3 velocity;
+        const char* name; ///< 発生源の名前。
+        math::Vector3 direction; ///< 噴出する向き。
+        math::Vector3 velocity; ///< 噴出の速度。
     };
     // 上下で傾きを揃えない。左右対称だと «X 字» に見えて、枝分かれではなく図形になる。
     const Branch BRANCHES[] = { { "Branch Up", { 0.25f, 1.0f, 0.0f }, { 0.5f, 2.2f, 0.0f } },
@@ -1005,10 +1005,10 @@ void FluidPresetBuilder::ConfigureArcHaze()
     veil.temperature = 0.8f;
     veil.noise = 1.0f;
     struct Ember {
-        const char* name;
-        float x;
-        math::Vector3 rest;
-        math::Vector3 swing;
+        const char* name; ///< 玉の名前。
+        float x; ///< 玉の X 位置。
+        math::Vector3 rest; ///< 玉の基準位置。
+        math::Vector3 swing; ///< 基準位置からの揺れの幅。
     };
     // 端 (0 と 3.5) が同じ位置なので、ループの継ぎ目で玉が跳ばない。左右は位相を逆に取る。
     const Ember EMBERS[] = { { "Ember L", -0.55f, { 0.0f, -0.15f, 0.0f }, { 0.3f, 0.35f, 0.0f } },

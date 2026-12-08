@@ -38,9 +38,9 @@ public:
 
         struct Config
         {
-            std::wstring title      = L"FBZZ Engine";
-            uint32_t     width      = 1920;
-            uint32_t     height     = 1080;
+            std::wstring title      = L"FBZZ Engine"; ///< ウィンドウのタイトル文字列。
+            uint32_t     width      = 1920; ///< クライアント領域の幅 [px]。
+            uint32_t     height     = 1080; ///< クライアント領域の高さ [px]。
             bool         fullscreen = false; ///< Standalone モードでフルスクリーン起動時に true。エディタは常に false (ウィンドウモード)。
         };
 
@@ -65,8 +65,8 @@ public:
             FBZZ_ENGINE_API static void Pump();
 
         private:
-            Window* m_window = nullptr;
-            std::vector<HWND__*> m_disabledOwnedWindows;
+            Window* m_window = nullptr; ///< 対象のウィンドウ。デストラクターで処理を戻す。
+            std::vector<HWND__*> m_disabledOwnedWindows; ///< 編集入力を止めるために無効化した、所有ウィンドウの一覧。
         };
 
         /// @return 読み込み用のメッセージ処理を行った場合に true。
@@ -144,30 +144,30 @@ public:
         /// @brief クライアント寸法から枠込みのウィンドウ寸法を逆算して適用する。位置は動かさない (解像度を変えるたびにウィンドウが飛ぶのを避ける)。
         FBZZ_ENGINE_API void ApplyWindowedClientSize(uint32_t width, uint32_t height);
 
-        HWND__*  m_hwnd        = nullptr;
-        uint32_t m_width       = 0;
-        uint32_t m_height      = 0;
-        bool     m_shouldClose = false;
-        bool     m_resizeAfterLoading = false;
-        bool     m_closeAfterLoading = false;
-        std::wstring m_title;
-        std::wstring m_loadingStatus;
-        HWND__* m_loadingPanel = nullptr;
+        HWND__*  m_hwnd        = nullptr; ///< Win32 のウィンドウハンドル。Initialize 前と Shutdown 後は null。
+        uint32_t m_width       = 0; ///< クライアント領域の幅 [px]。
+        uint32_t m_height      = 0; ///< クライアント領域の高さ [px]。
+        bool     m_shouldClose = false; ///< 閉じる要求を受けたか。ShouldClose() が返す。
+        bool     m_resizeAfterLoading = false; ///< 読み込み中に届いたリサイズ通知を、LoadingScope の終了後に流すための印。
+        bool     m_closeAfterLoading = false; ///< 読み込み中に届いた終了要求を、LoadingScope の終了後に処理するための印。
+        std::wstring m_title; ///< 現在のタイトル文字列。
+        std::wstring m_loadingStatus; ///< 読み込み中パネルへ表示する状況の文字列。
+        HWND__* m_loadingPanel = nullptr; ///< 読み込み中に重ねて表示するパネルのハンドル。表示していなければ null。
 
-        WindowMode m_windowMode = WindowMode::Windowed;
+        WindowMode m_windowMode = WindowMode::Windowed; ///< 現在のウィンドウモード。
         /// @note WS_OVERLAPPEDWINDOW を戻すだけでは位置とサイズがフルスクリーン時のまま残り、ウィンドウへ戻した瞬間に画面いっぱいの枠付きウィンドウになるため、ボーダーレスへ入る直前のウィンドウ配置を覚える。
         struct PlacementState;
-        std::unique_ptr<PlacementState> m_placement;
-        bool            m_hasWindowedPlacement = false;
+        std::unique_ptr<PlacementState> m_placement; ///< ボーダーレスへ入る直前の配置を保持する。
+        bool            m_hasWindowedPlacement = false; ///< m_placement にウィンドウ時の配置を保存済みか。
         uint32_t m_windowedWidth  = 0; ///< ウィンドウモードで狙うクライアント寸法。フルスクリーン中に SetClientSize を呼ばれたら、ここへ溜めて復帰時に適用する。
-        uint32_t m_windowedHeight = 0;
+        uint32_t m_windowedHeight = 0; ///< ウィンドウモードで狙うクライアント高さ [px]。m_windowedWidth と対。
 
-        ResizeCallback        m_resizeCallback;
-        WndProcHook           m_wndProcHook;
-        FileDropCallback      m_fileDropCallback;
-        FileDragOverCallback  m_fileDragOverCallback;
-        FileDragLeaveCallback m_fileDragLeaveCallback;
+        ResizeCallback        m_resizeCallback; ///< リサイズ通知のコールバック。
+        WndProcHook           m_wndProcHook; ///< WndProc の前に呼ぶフック。
+        FileDropCallback      m_fileDropCallback; ///< ファイルのドロップを受けるコールバック。
+        FileDragOverCallback  m_fileDragOverCallback; ///< ファイルがウィンドウ上へドラッグされたときのコールバック。
+        FileDragLeaveCallback m_fileDragLeaveCallback; ///< ファイルのドラッグがウィンドウから出たときのコールバック。
         IDropTarget*          m_dropTarget = nullptr; ///< OLE ドロップターゲット (RegisterDragDrop に登録)。Shutdown で Revoke + Release する。
-        bool                  m_oleInitialized = false;
+        bool                  m_oleInitialized = false; ///< OLE を初期化済みか。Shutdown で解除する。
     };
 } // namespace fbzz::core

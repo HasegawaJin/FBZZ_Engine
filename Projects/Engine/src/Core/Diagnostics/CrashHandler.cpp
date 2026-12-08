@@ -68,29 +68,29 @@ constexpr const char* kCrashBuildConfig = "unknown";
 
 /// @brief 1 回の書き出しの入出力。落ちたときは静的領域のものを使い、落ちたスタックに置かない。
 struct CrashRequest {
-    EXCEPTION_POINTERS* exception = nullptr;
-    DWORD               threadId  = 0;
+    EXCEPTION_POINTERS* exception = nullptr; ///< 落ちた例外の情報。例外が無い書き出しでは null。
+    DWORD               threadId  = 0; ///< 落ちたスレッドの ID。
     char                reason[kCrashReasonBytes] = {}; ///< 空なら例外コードから «何が起きたか» を作る
-    wchar_t             outDir[kCrashPathChars]   = {};
+    wchar_t             outDir[kCrashPathChars]   = {}; ///< 出力先ディレクトリ。
     std::atomic<bool>   claimed{false}; ///< 書き出しスレッドと落ちたスレッドのどちらが書くか
-    bool                written = false;
+    bool                written = false; ///< 書き出しが完了したか。
 };
 
 struct CrashState {
-    bool     installed = false;
+    bool     installed = false; ///< ハンドラーを設置済みか。
     wchar_t  savedDir[kCrashPathChars] = {}; ///< `<根>\Saved`
     wchar_t  crashDir[kCrashPathChars] = {}; ///< `<根>\Saved\Crashes`
-    char     appName[128] = {};
+    char     appName[128] = {}; ///< アプリケーション名。
 
-    LPTOP_LEVEL_EXCEPTION_FILTER prevFilter   = nullptr;
-    _invalid_parameter_handler   prevInvalid  = nullptr;
-    _purecall_handler            prevPurecall = nullptr;
-    _crt_signal_t                prevAbort    = SIG_DFL;
-    unsigned int                 prevAbortBehavior = 0;
+    LPTOP_LEVEL_EXCEPTION_FILTER prevFilter   = nullptr; ///< 設置前の未処理例外フィルター。終了時に戻す。
+    _invalid_parameter_handler   prevInvalid  = nullptr; ///< 設置前の不正引数ハンドラー。
+    _purecall_handler            prevPurecall = nullptr; ///< 設置前の純粋仮想関数呼び出しハンドラー。
+    _crt_signal_t                prevAbort    = SIG_DFL; ///< 設置前の abort シグナルハンドラー。
+    unsigned int                 prevAbortBehavior = 0; ///< 設置前の abort の動作フラグ。
 
     std::atomic<bool> handling{false};
     std::atomic<long> serial{0};
-    CrashRequest      crashRequest;
+    CrashRequest      crashRequest; ///< 書き出し 1 回分の入出力。落ちたスタックに置かないよう状態へ持つ。
 };
 
 CrashState& GetCrashState()
@@ -320,9 +320,9 @@ void CrashRunWriter(CrashRequest& request, DWORD timeoutMs)
 
 /// @brief 呼んだ地点の CONTEXT を例外レコードに包む。ダンプを開くとこの地点で止まって見える。
 struct CrashCapturedContext {
-    CONTEXT            context = {};
-    EXCEPTION_RECORD   record  = {};
-    EXCEPTION_POINTERS pointers = {};
+    CONTEXT            context = {}; ///< 呼んだ地点のスレッドコンテキスト。
+    EXCEPTION_RECORD   record  = {}; ///< 例外レコード。
+    EXCEPTION_POINTERS pointers = {}; ///< context と record を束ねた例外ポインター。
 
     void Capture()
     {

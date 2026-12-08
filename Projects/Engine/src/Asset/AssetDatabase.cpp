@@ -459,7 +459,7 @@ bool AssetDatabase::ShouldHaveFolderMeta(std::string_view folderName)
 
 std::string AssetDatabase::GenerateGuid()
 {
-    // 128bit 乱数 → 32 桁 hex (Unity と同形式)。暗号強度は不要なので mt19937_64 で足りる。
+    // 128bit 乱数 → 32 桁 hex。暗号強度は不要なので mt19937_64 で足りる。
     static std::mt19937_64 gen{ std::random_device{}() };
     static std::mutex genMutex;
     std::lock_guard lock(genMutex);
@@ -695,8 +695,8 @@ void AssetDatabase::Init(const std::string& assetsRoot,
     const fs::path root = util::path_util::FromUtf8(assetsRoot);
     const auto files = util::dir_util::ListFilesRecursive(root);
     struct MetaRead {
-        std::string path;
-        std::string guid;
+        std::string path; ///< .meta のパス。
+        std::string guid; ///< .meta から読んだ GUID。
     };
     std::vector<MetaRead> metaReads;
     metaReads.reserve(files.size());
@@ -1001,7 +1001,7 @@ void AssetDatabase::OnAssetMoved(const std::string& oldAbsPath, const std::strin
 
     // 単一ファイル、または移動元フォルダ自身の GUID を先に付け替える。フォルダにも
     // .meta を発行しているため、フォルダ参照は配下のファイルとは別の GUID を持つ
-    // (従来は配下だけを更新し、フォルダ自身の参照が切れていた)。
+    // (配下だけを更新するとフォルダ自身の参照が切れるため、フォルダの索引も更新する)。
     const auto it = Db().pathToGuid.find(PathKey(oldAbsPath));
     if (it != Db().pathToGuid.end()) {
         const std::string guid = it->second;

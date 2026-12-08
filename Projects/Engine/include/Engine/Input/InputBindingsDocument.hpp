@@ -11,8 +11,8 @@
 
 namespace fbzz::input {
 struct InputBindingsDocument {
-    std::vector<InputAction> actions;
-    std::vector<InputAxis> axes;
+    std::vector<InputAction> actions; ///< ボタン的なアクションの一覧。
+    std::vector<InputAxis> axes; ///< 軸アクションの一覧。
     /// @note TOML解析に失敗した場合は現在の設定を保持する。グローバル入力は変更しない。
     [[nodiscard]] FBZZ_ENGINE_API bool LoadFromToml(std::string_view text);
     [[nodiscard]] FBZZ_ENGINE_API std::string ToToml(bool explicitDefaults = false) const;

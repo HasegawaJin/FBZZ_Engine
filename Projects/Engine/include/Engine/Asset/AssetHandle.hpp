@@ -14,10 +14,12 @@ struct AssetHandle {
     uint32_t id  = 0; ///< 対応する型の AssetStore 内の割り当て番号。0 は無効。
     uint32_t gen = 0; ///< 番号を同じストアで再利用したときに旧ハンドルと区別する世代。
 
+    /// @brief 割り当て番号が有効か。ロード完了を表すものではない。
     [[nodiscard]] bool IsValid()         const { return id != 0; }
     explicit operator bool()             const { return IsValid(); }
     bool operator==(const AssetHandle&) const = default;
 
+    /// @brief どのアセットも指さないハンドルを返す。
     static AssetHandle Null() { return {}; }
 };
 

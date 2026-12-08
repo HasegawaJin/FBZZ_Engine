@@ -83,8 +83,8 @@ Matrix3x3 AxisAngleRotation(const math::Vector3& angularVelocity, float seconds)
 }
 
 struct StretchFrame {
-    math::Vector3 direction = math::Vector3::UP;
-    float sigma = 1.0f;
+    math::Vector3 direction = math::Vector3::UP; ///< 引き伸ばしの向き。
+    float sigma = 1.0f; ///< 引き伸ばしの幅 (標準偏差)。
 };
 
 StretchFrame StretchAt(const VolumePuff& puff, float age)

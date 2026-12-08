@@ -9,9 +9,9 @@
 namespace fbzz {
 
 struct ComponentAccess {
-    std::vector<std::type_index> reads;
-    std::vector<std::type_index> writes;
-    bool                         unrestricted = false;
+    std::vector<std::type_index> reads; ///< システムが読むコンポーネント型。
+    std::vector<std::type_index> writes; ///< システムが書くコンポーネント型。
+    bool                         unrestricted = false; ///< true なら読み書きの範囲を宣言せず、他のシステムと並列にしない。
 
     template <typename... Ts>
     ComponentAccess& Reads()

@@ -11,6 +11,7 @@ namespace fbzz::asset {
 
 class AnimatorControllerImporter final : public IAssetImporter<AnimatorControllerAsset> {
 public:
+    /// @brief コントローラーのファイルを読み込む。失敗すれば null。
     [[nodiscard]] FBZZ_ENGINE_API std::unique_ptr<AnimatorControllerAsset> Import(
         const std::string&         absPath,
         renderer::ResourceManager* resources) override;

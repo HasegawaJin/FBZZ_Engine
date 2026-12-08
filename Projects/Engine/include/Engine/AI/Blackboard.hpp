@@ -20,14 +20,14 @@ namespace fbzz::ai {
 
 /// @brief 1 キーの定義。アセット側が持ち、ランタイムはこの配列の添字をキーとして使う。
 struct BlackboardDef {
-    std::string    name;
-    BlackboardType type = BlackboardType::Bool;
+    std::string    name; ///< キー名。
+    BlackboardType type = BlackboardType::Bool; ///< 値の型。
 
     bool          defaultBool    = false; ///< 既定値。type に応じて 1 つだけ意味を持つ。TOML へ素直に書き出すため variant は使わず、BTNodeDef と同じ平置き方式で揃える。
-    int           defaultInt     = 0;
-    float         defaultFloat   = 0.0f;
-    math::Vector3 defaultVector3 = math::Vector3::ZERO;
-    std::string   defaultString;
+    int           defaultInt     = 0; ///< Int の既定値。
+    float         defaultFloat   = 0.0f; ///< Float の既定値。
+    math::Vector3 defaultVector3 = math::Vector3::ZERO; ///< Vector3 の既定値。
+    std::string   defaultString; ///< String の既定値。
 
     bool reserved = false; ///< PerceptionSystem / BehaviorTreeSystem が自動で書き込む予約キーか。エディタは名前変更と削除を禁止する。
 };
@@ -95,26 +95,33 @@ public:
     /// @brief 現在の tick 番号と経過時刻を設定する。書き込み履歴の基準になる。
     /// @note 「5 秒以内に更新された値か」は tickRate が可変で tick 数から秒を復元できないため、時刻も System から渡す。
     void SetTick(std::uint32_t tick) { m_tick = tick; }
+    /// @brief 現在の時刻を設定する。値の書き込み時刻の記録に使う。
+    /// @param[in] seconds 時刻 [s]。
     void SetTime(float seconds) { m_time = seconds; }
+    /// @brief 現在のティック番号を返す。
     [[nodiscard]] std::uint32_t GetTick() const { return m_tick; }
+    /// @brief 現在の時刻 [s] を返す。
     [[nodiscard]] float         GetTime() const { return m_time; }
 
+    /// @brief キーの数を返す。
     [[nodiscard]] std::size_t Size() const { return m_entries.size(); }
+    /// @brief キーの値の型を返す。
+    /// @param[in] key 対象のキー。
     [[nodiscard]] FBZZ_ENGINE_API BlackboardType TypeOf(BlackboardKey key) const;
 
 private:
     struct Entry {
-        BlackboardType type = BlackboardType::Bool;
-        bool           written = false;
-        std::uint32_t  lastWriteTick = 0;
-        float          lastWriteTime = 0.0f;
+        BlackboardType type = BlackboardType::Bool; ///< 値の型。
+        bool           written = false; ///< 一度でも書き込まれたか。
+        std::uint32_t  lastWriteTick = 0; ///< 最後に書き込んだ tick。
+        float          lastWriteTime = 0.0f; ///< 最後に書き込んだ時刻 [s]。
 
-        bool            b = false;
-        int             i = 0;
-        float           f = 0.0f;
-        math::Vector3   v = math::Vector3::ZERO;
-        scene::EntityID e = scene::EntityID::INVALID;
-        std::string     s;
+        bool            b = false; ///< Bool の値。
+        int             i = 0; ///< Int の値。
+        float           f = 0.0f; ///< Float の値。
+        math::Vector3   v = math::Vector3::ZERO; ///< Vector3 の値。
+        scene::EntityID e = scene::EntityID::INVALID; ///< Entity の値。
+        std::string     s; ///< String の値。
     };
 
     /// @brief 型が一致する Entry を返す。書き込み記録はまだ更新しない。
@@ -124,10 +131,10 @@ private:
     FBZZ_ENGINE_API void AdvanceRevision();
     [[nodiscard]] FBZZ_ENGINE_API const Entry* Peek(BlackboardKey key, BlackboardType expected) const;
 
-    std::vector<Entry> m_entries;
-    std::uint32_t      m_tick = 0;
-    float              m_time = 0.0f;
-    std::uint64_t      m_revision = 0;
+    std::vector<Entry> m_entries; ///< キー添字で引く値の表。
+    std::uint32_t      m_tick = 0; ///< 現在の tick。
+    float              m_time = 0.0f; ///< 現在の時刻 [s]。
+    std::uint64_t      m_revision = 0; ///< 書き込みのたびに増える版番号。変化の検出に使う。
 };
 
 } // namespace fbzz::ai

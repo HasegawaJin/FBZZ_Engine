@@ -17,8 +17,8 @@ namespace fbzz::input::input_detail {
 
 /// @brief Input が保持する全ての可変状態。
 struct InputState final {
-    static constexpr int KEY_COUNT = 256;
-    static constexpr int MOUSE_BUTTON_COUNT = 3;
+    static constexpr int KEY_COUNT = 256; ///< キーの数。
+    static constexpr int MOUSE_BUTTON_COUNT = 3; ///< マウスボタンの数。
 
     std::array<bool, KEY_COUNT> current{};                      ///< 物理キーの現在状態
     std::array<bool, KEY_COUNT> previous{};                     ///< 物理 + 注入を合成した前フレームのキー状態

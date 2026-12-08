@@ -15,11 +15,11 @@
 
 namespace fbzz::audio {
 struct AudioStreamReader::Impl {
-    Microsoft::WRL::ComPtr<IMFSourceReader> reader;
+    Microsoft::WRL::ComPtr<IMFSourceReader> reader; ///< Media Foundation のソースリーダー。
     WaveFormat format{};
-    std::vector<uint8_t> pending;
-    size_t offset = 0;
-    bool ended = false;
+    std::vector<uint8_t> pending; ///< 読み出したが呼び出し側へ返していない PCM。
+    size_t offset = 0; ///< pending の読み出し位置 [byte]。
+    bool ended = false; ///< ソースの終端に達したか。
 };
 AudioStreamReader::AudioStreamReader() : m_impl(std::make_unique<Impl>()) {}
 AudioStreamReader::~AudioStreamReader() = default;

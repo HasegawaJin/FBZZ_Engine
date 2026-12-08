@@ -207,7 +207,7 @@ HCURSOR CreateCursorFromImage(const char* path, int hotspotX, int hotspotY)
 
     // API に実在する BITMAPINFO を渡し、その後ろに V5 の残りのバイトを連続して保持する。
     struct Version5BitmapInfo {
-        BITMAPINFO info;
+        BITMAPINFO info; ///< API へ渡す BITMAPINFO。
         std::array<std::byte, sizeof(BITMAPV5HEADER) - sizeof(BITMAPINFO)> remaining;
     };
     static_assert(std::is_standard_layout_v<Version5BitmapInfo>);

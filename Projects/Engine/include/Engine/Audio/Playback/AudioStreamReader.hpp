@@ -13,7 +13,7 @@ namespace fbzz::audio {
 /// @brief COM と Media Foundation が初期化された単一スレッドで使用する。
 class AudioStreamReader {
 public:
-    static constexpr size_t BLOCK_BYTES = 65536;
+    static constexpr size_t BLOCK_BYTES = 65536; ///< Read が 1 回に返す PCM の最大サイズ [byte]。
     FBZZ_ENGINE_API AudioStreamReader();
     FBZZ_ENGINE_API ~AudioStreamReader();
     FBZZ_ENGINE_API bool Open(const std::string& path);
@@ -23,6 +23,6 @@ public:
     [[nodiscard]] FBZZ_ENGINE_API const WaveFormat& Format() const;
 private:
     struct Impl;
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl; ///< Media Foundation に依存する実装。
 };
 }

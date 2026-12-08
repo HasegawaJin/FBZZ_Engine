@@ -39,7 +39,7 @@ namespace fbzz::audio {
 /// @note AI は音を聴けないため、パラメーターを動かした結果が重くなったか軽くなったかを判断する手がかりが要る。数値で返せば「brightnessHz を下げる」という目標に対して spec を詰められる。
 /// @see Docs/design/audio-system.md §9
 struct SynthAnalysis {
-    float    durationSeconds   = 0.0f;
+    float    durationSeconds   = 0.0f; ///< 総再生長 [s]。
     float    peakAmplitude     = 0.0f;  ///< @note 0-1
     float    rmsAmplitude      = 0.0f; ///< 0-1。体感音量に近い
     /// @note パワー加重の実効周波数 (Hz)。いわゆる「明るさ」。
@@ -51,8 +51,8 @@ struct SynthAnalysis {
     float    zeroCrossingHz    = 0.0f;
     float    timeToPeakSeconds = 0.0f; ///< ピークに達するまでの秒数。小さいほど打撃感が強い。
     float    clippedRatio      = 0.0f; ///< ±1 に張り付いたサンプルの割合 0-1。amplitude 過大の検出に使う。
-    uint32_t sampleRate        = 0;
-    uint32_t sampleCount       = 0;
+    uint32_t sampleRate        = 0; ///< 合成したときのサンプルレート [Hz]。
+    uint32_t sampleCount       = 0; ///< サンプル数。
 };
 
 /// @note spec を合成して特徴量を測る。合成を伴うので毎フレーム呼ぶ用途には向かない。

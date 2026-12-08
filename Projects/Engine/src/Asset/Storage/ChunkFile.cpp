@@ -145,9 +145,9 @@ public:
     [[nodiscard]] const std::filesystem::path& TemporaryPath() const { return m_temporary; }
 
 private:
-    std::filesystem::path m_target;
-    std::filesystem::path m_temporary;
-    std::FILE* m_file = nullptr;
+    std::filesystem::path m_target; ///< 最終的な書き込み先のパス。
+    std::filesystem::path m_temporary; ///< 公開前に書く一時ファイルのパス。
+    std::FILE* m_file = nullptr; ///< 一時ファイルのハンドル。開いていなければ null。
 };
 
 void ReportAtomicFailure(const std::string& path, const NativeAtomicChunkIo& io,

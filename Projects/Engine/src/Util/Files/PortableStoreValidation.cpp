@@ -318,8 +318,8 @@ private:
         }
         return Number();
     }
-    std::string_view m_value;
-    size_t m_position = 0;
+    std::string_view m_value; ///< 解析対象の文字列。
+    size_t m_position = 0; ///< 解析の現在位置 [byte]。
 };
 } // namespace
 bool ValidatePortableStoreDocument(std::string_view json, std::string_view type, std::string_view schema)

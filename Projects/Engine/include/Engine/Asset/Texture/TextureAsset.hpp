@@ -137,43 +137,43 @@ inline constexpr util::EnumTable<TextureWrap, 4> TEXTURE_WRAP_TABLE{{{
 struct SpriteRect {
     /// @note Sprite 名を変更しても参照を維持する永続 ID。
     /// @note 表示名を参照キーにすると、Sprite Editor でのリネームが Scene / Material の参照切れになる。
-    std::string id;
-    std::string name;
-    uint32_t x = 0;
-    uint32_t y = 0;
-    uint32_t width = 0;
-    uint32_t height = 0;
-    float pivotX = 0.5f;
-    float pivotY = 0.5f;
-    float borderLeft = 0.0f;
-    float borderTop = 0.0f;
-    float borderRight = 0.0f;
-    float borderBottom = 0.0f;
+    std::string id; ///< Sprite 名を変えても参照が切れない永続 ID。
+    std::string name; ///< Inspector に表示する Sprite 名。
+    uint32_t x = 0; ///< 矩形の左端 [px]。
+    uint32_t y = 0; ///< 矩形の上端 [px]。
+    uint32_t width = 0; ///< 矩形の幅 [px]。0 なら画像全体 (Single のとき)。
+    uint32_t height = 0; ///< 矩形の高さ [px]。0 なら画像全体 (Single のとき)。
+    float pivotX = 0.5f; ///< ピボットの横位置。矩形の幅に対する 0..1。
+    float pivotY = 0.5f; ///< ピボットの縦位置。矩形の高さに対する 0..1。
+    float borderLeft = 0.0f; ///< 9-slice の左の余白 [px]。
+    float borderTop = 0.0f; ///< 9-slice の上の余白 [px]。
+    float borderRight = 0.0f; ///< 9-slice の右の余白 [px]。
+    float borderBottom = 0.0f; ///< 9-slice の下の余白 [px]。
 
     bool operator==(const SpriteRect&) const = default;
 };
 
 struct TextureImportSettings {
-    TextureType        type               = TextureType::Color;
-    TextureCompression compression        = TextureCompression::Auto;
-    CompQuality        compressionQuality = CompQuality::Normal;
-    bool               srgb              = true;
-    bool               mipmaps           = true;
-    MipFilter          mipFilter         = MipFilter::Kaiser;
-    float              mipSharpen        = 0.0f;
-    float              mipBias           = 0.0f;
-    bool               normalizeMipmaps  = false;
-    bool               flipGreen         = false;
-    uint32_t           maxSize           = 4096;
-    TextureWrap        wrapU             = TextureWrap::Repeat;
-    TextureWrap        wrapV             = TextureWrap::Repeat;
-    TextureFilter      filter            = TextureFilter::Trilinear;
-    uint32_t           anisoLevel        = 4;
-    AlphaMode          alphaMode         = AlphaMode::Straight;
-    bool               alphaDither       = false;
-    SpriteMode         spriteMode        = SpriteMode::Single;
-    float              pixelsPerUnit     = 100.0f;
-    std::vector<SpriteRect> sprites;
+    TextureType        type               = TextureType::Color; ///< テクスチャの用途。
+    TextureCompression compression        = TextureCompression::Auto; ///< GPU 圧縮形式。Auto なら用途から選ぶ。
+    CompQuality        compressionQuality = CompQuality::Normal; ///< 圧縮の品質。
+    bool               srgb              = true; ///< true なら色を sRGB として扱う。
+    bool               mipmaps           = true; ///< true ならミップマップを生成する。
+    MipFilter          mipFilter         = MipFilter::Kaiser; ///< ミップ生成時の縮小フィルター。
+    float              mipSharpen        = 0.0f; ///< ミップの鮮鋭化の強さ。0 で無効。
+    float              mipBias           = 0.0f; ///< ミップレベルの選択に加えるバイアス。
+    bool               normalizeMipmaps  = false; ///< true ならミップ生成後に法線を正規化し直す。
+    bool               flipGreen         = false; ///< true なら法線マップの緑チャンネルを反転する。
+    uint32_t           maxSize           = 4096; ///< 読み込み時に収める最大辺 [px]。
+    TextureWrap        wrapU             = TextureWrap::Repeat; ///< U 方向のラップモード。
+    TextureWrap        wrapV             = TextureWrap::Repeat; ///< V 方向のラップモード。
+    TextureFilter      filter            = TextureFilter::Trilinear; ///< サンプリングのフィルター。
+    uint32_t           anisoLevel        = 4; ///< 異方性フィルターの倍率。
+    AlphaMode          alphaMode         = AlphaMode::Straight; ///< アルファの扱い。
+    bool               alphaDither       = false; ///< true ならアルファにディザをかける。
+    SpriteMode         spriteMode        = SpriteMode::Single; ///< Sprite の分割方式。
+    float              pixelsPerUnit     = 100.0f; ///< ワールド 1 単位あたりのピクセル数。
+    std::vector<SpriteRect> sprites; ///< Multiple のときの Sprite 矩形の一覧。
 
     bool operator==(const TextureImportSettings&) const = default;
 };
@@ -220,15 +220,15 @@ enum class SpriteResolveStatus {
 struct ResolvedSprite {
     std::string   texturePath; ///< 元画像パス (Sprite 参照でなければ入力そのまま)
     std::string   spriteId; ///< Sprite 参照のときだけ非空 (ID か名前)
-    math::Vector2 uvMin      = { 0.0f, 0.0f };
-    math::Vector2 uvMax      = { 1.0f, 1.0f };
+    math::Vector2 uvMin      = { 0.0f, 0.0f }; ///< 切り抜きの左上の UV。
+    math::Vector2 uvMax      = { 1.0f, 1.0f }; ///< 切り抜きの右下の UV。
     math::Vector4 border     = { 0.0f, 0.0f, 0.0f, 0.0f }; ///< 9-slice の余白 L,T,R,B (ピクセル)
     math::Vector2 sizePixels = { 0.0f, 0.0f }; ///< 切り抜きのピクセル寸法 (未解決なら 0)
-    math::Vector2 pivot      = { 0.5f, 0.5f };
-    float pixelsPerUnit      = 100.0f;
+    math::Vector2 pivot      = { 0.5f, 0.5f }; ///< ピボット。切り抜きの幅と高さに対する 0..1。
+    float pixelsPerUnit      = 100.0f; ///< ワールド 1 単位あたりのピクセル数。
     bool  isSpriteReference  = false; ///< 入力が "::sprite::" 形式だった
     bool  resolved           = false; ///< .meta から矩形を取り出せた
-    SpriteResolveStatus status = SpriteResolveStatus::NotASpriteReference;
+    SpriteResolveStatus status = SpriteResolveStatus::NotASpriteReference; ///< 解決の結果。どこで決まったか、失敗したかを示す。
     std::string displayName; ///< 解決できたときの表示名 (Inspector 用)
 
     /// @note 参照が指す Sprite に辿り着けなかった。呼ぶ側はここで «壊れている» と言ってよい。
@@ -257,7 +257,7 @@ struct ResolvedSprite {
 
 /// @note .meta のインポート設定を、書き込み時刻で無効化しながら共有キャッシュから読む。
 /// @note Sprite の解決は毎フレーム・毎ドローで走る。素直に読むと 1 件につき数千行の TOML を毎回
-/// @note パースすることになる (SpriteRenderer が実際そうだった)。
+/// @note パースすることになる。
 /// @param[in] texturePathOrRef 元画像パス。Sprite 参照を渡してもよい (接尾辞は落とす)。
 [[nodiscard]] FBZZ_ENGINE_API bool GetCachedTextureImportSettings(
     std::string_view texturePathOrRef, TextureImportSettings& outSettings);
@@ -268,12 +268,12 @@ FBZZ_ENGINE_API void InvalidateTextureImportSettings(std::string_view texturePat
 
 struct TextureAsset {
     std::string                                    sourcePath; ///< .tex なら source フィールドが指す画像パス、直参照なら自身のパス
-    TextureImportSettings                          settings;
+    TextureImportSettings                          settings; ///< インポート設定。
     renderer::ResourceHandle<renderer::TextureTag> gpuHandle; ///< ロード後に設定
     /// @note 元画像の寸法。品質段で縮小して常駐していても元の値。0 は未知 (GPU 実体の寸法を使う)。
     /// @note スプライト矩形はピクセル単位で書かれているので、UV への換算は必ずこの寸法で行う。
-    uint32_t                                       sourceWidth  = 0;
-    uint32_t                                       sourceHeight = 0;
+    uint32_t                                       sourceWidth  = 0; ///< 元画像の幅 [px]。
+    uint32_t                                       sourceHeight = 0; ///< 元画像の高さ [px]。
 };
 
 } // namespace fbzz::asset

@@ -31,6 +31,8 @@ struct CreatedDataAsset {
     NativeDataAssetType nativeType; ///< 所有実体を要求型へ照合・変換するための実体参照と問合せ関数。
 };
 
+/// @brief 型名からデータアセットを作る。
+/// @param[in] typeName 登録済みの型名。
 [[nodiscard]] CreatedDataAsset CreateDataAsset(const std::string& typeName);
 
 }
@@ -49,7 +51,11 @@ public:
         return RegisterNative(T::TYPE_NAME, &CreateNative<T, Bases...>);
     }
 
+    /// @brief 型名からデータアセットを作る。
+    /// @param[in] typeName 登録済みの型名。
+    /// @return 生成した実体。未登録なら null。
     FBZZ_ENGINE_API static std::unique_ptr<DataAsset> Create(const std::string& typeName);
+    /// @brief 登録済みの型名の一覧を返す。
     FBZZ_ENGINE_API static std::vector<std::string> RegisteredTypeNames();
 
     /// @note 登録内容が変わるたびに進む世代番号。

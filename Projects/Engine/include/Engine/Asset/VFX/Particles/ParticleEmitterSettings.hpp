@@ -35,9 +35,9 @@ struct ParticleBurst {
 };
 
 /// @brief 新しいエミッターの既定の重力加速度 [m/s^2]。
-/// @note 旧 MakeDefaultLocalForces が «下向き strength 5 の Wind» として場に相乗りさせていた値。
+/// @note 下向きに強さ 5 の風として働く値。
 /// @note 重力は媒質の運動ではないので、場ではなくエミッターの加速度として持つ
-/// @note (物理の 9.81 と違うことに気付けなかったのは、場に紛れていたため)。
+/// @note (物理の 9.81 とは別の値。)
 inline constexpr math::Vector3 kDefaultParticleGravity = { 0.0f, -5.0f, 0.0f };
 
 /// @brief Burst と内蔵の力は構造体の可変長リスト。IReflector の BeginObjectList /
@@ -133,7 +133,7 @@ struct ParticleEmitterSettings {
     math::Vector3 gravity = kDefaultParticleGravity; ///< 粒子だけに作用する加速度（m/s²）。
 
     /// @brief 流れへの結合係数 [1/s]。v += (v_flow − v) · flowCoupling · dt。
-    /// @note 旧 «内蔵 Drag の strength» と同じ枠・同じ単位。空気抵抗は流れの種類ではなく
+    /// @note 空気抵抗は流れの種類ではなく
     /// @note «この粒子がどれだけ流れに乗るか» なので、型ではなくエミッターの設定にした。
     /// @note Drag over Lifetime カーブはこの値に掛かる。
     float flowCoupling = kDefaultFlowCoupling; ///< 粒子の速度を周囲の流れへ近づける速さ（1/s）。
@@ -340,7 +340,7 @@ struct ParticleEmitterSettings {
     FBZZ_ENGINE_API FlowFieldSettings& EnsureLocalForce(FlowFieldType type);
 
     /// @brief 重力加速度 [m/s^2]。
-    /// @note 場だった頃の呼び出し側 (プリセット / ScriptProxy / Inspector) を残すための別名。
+    /// @note プリセット・ScriptProxy・Inspector が使う、gravity の別名。
     [[nodiscard]] math::Vector3 GravityAcceleration() const { return gravity; }
     void SetGravityAcceleration(const math::Vector3& acceleration) { gravity = acceleration; }
 
