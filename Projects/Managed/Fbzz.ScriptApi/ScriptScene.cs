@@ -35,6 +35,11 @@ public sealed partial class ScriptScene
         return scope.Bridge.CreateObject(scope, name, Vector3.ZERO, Quaternion.IDENTITY, false);
     }
 
+    /// @brief 位置と向きを指定して空の GameObject を作る。Play の同期 callback 内のみ。
+    /// @param name 名前。空文字や null は例外。
+    /// @param position ワールド座標 [m]。有限であること。
+    /// @param rotation ワールドの向き。有限かつ非退化であること。
+    /// @return 作成した GameObject。容量不足なら null。
     [ApiContract(ParameterUnits = new[] { "position=m" }, ParameterCoordinates = new[] { "position=world" }, Failure = "null_for_capacity_or_missing_prefab; invalid_arguments_or_scope_throws; constructor_has_no_live_scope; lifecycle_runs_from_ScriptSystem")]
     public GameObject? Create(string name, Vector3 position, Quaternion rotation)
     {
@@ -66,8 +71,17 @@ public sealed partial class ScriptScene
         return scope.Bridge.InstantiateObject(scope, prefab, position, rotation, true);
     }
 
+    /// @brief Prefab を、anchor のワールド姿勢で 1 つ生成する。Play 中のみ。
+    /// @param prefab Prefab の参照 (guid: または .prefab のパス)。
+    /// @param anchor 基準にする GameObject。
+    /// @return 生成した GameObject。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Lifetime = "anchor_exact_current_scene_entity; spawned_object_has_independent_lifetime", Summary = "Captures a live anchor's world pose within this synchronous callback and instantiates a prefab at the captured pose. Subsequent anchor motion does not affect the new object.", Failure = "missing_prefab_or_capacity_returns_null; expired_foreign_scene_anchor_or_scope_throws_before_creation")]
     public GameObject? InstantiateAt(string prefab, GameObject anchor) => InstantiateAt(prefab, anchor, Vector3.ZERO, Quaternion.IDENTITY);
+    /// @brief Prefab を、anchor の姿勢にローカルのずれを足して生成する。Play 中のみ。
+    /// @param prefab Prefab の参照 (guid: または .prefab のパス)。
+    /// @param anchor 基準にする GameObject。
+    /// @param localOffset anchor のローカル軸でのずれ [m]。ワールドスケールの符号を含む。
+    /// @return 生成した GameObject。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", ParameterUnits = new[] { "localOffset=m" }, ParameterCoordinates = new[] { "localOffset=anchor_local_axes_with_signed_world_scale" }, Failure = "missing_prefab_or_capacity_returns_null; invalid_offset_expired_foreign_scene_anchor_or_scope_throws_before_creation")]
     public GameObject? InstantiateAt(string prefab, GameObject anchor, Vector3 localOffset)
         => InstantiateAt(prefab, anchor, localOffset, Quaternion.IDENTITY);
@@ -90,6 +104,10 @@ public sealed partial class ScriptScene
         return scope.Bridge.CanCreate(scope, count);
     }
 
+    /// @brief GameObject を破棄キューへ入れる。
+    /// @param target 破棄する GameObject。null なら false。別シーンのものは InvalidOperationException。
+    /// @param delay 破棄までの遅延 [s]。有限かつ非負。
+    /// @return 受理されたら true。
     public bool Destroy(GameObject? target, float delay = 0f)
     {
         ScriptExecutionScope scope = ScriptApiRuntime.RequireScope(m_owner);

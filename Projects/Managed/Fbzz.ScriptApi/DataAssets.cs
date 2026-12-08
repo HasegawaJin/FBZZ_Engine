@@ -6,6 +6,7 @@ using System;
 
 namespace Fbzz;
 
+/// @brief 設定値だけを保存する DataAsset の基底クラス。
 /// @note public field / Setting を保存する純設定型。Authoring callbacks は設定・定数・純粋演算だけを使い、Engine API や runtime cache に依存しない。
 public abstract class DataAsset
 {
@@ -15,29 +16,41 @@ public abstract class DataAsset
     protected virtual void OnValidate() { }
 }
 
+/// @brief DataAsset への参照。値そのものは Load で独立したコピーとして読む。
+/// @tparam T 参照する DataAsset の型。
 /// @note アセットの参照だけを保存する。値は Load 時に独立したコピーとして取得し、変更してもディスクへ書かない。
 public readonly struct DataAssetRef<T> : IDataAssetReference where T : DataAsset
 {
+    /// @brief アセットの参照から DataAssetRef を作る。
+    /// @param reference アセットへの参照文字列。null や空は例外になる。
     public DataAssetRef(string reference)
     {
         ArgumentException.ThrowIfNullOrEmpty(reference);
         Reference = reference;
     }
+    /// @brief アセットへの参照文字列。
     public string Reference { get; }
+    /// @brief 参照が未設定 (空文字) か。
     public bool IsEmpty => string.IsNullOrEmpty(Reference);
     string IAssetReference.AssetKind => "dataAsset";
 }
 
 internal interface IDataAssetReference : IAssetReference { }
 
+/// @brief Script から DataAsset を読み込む入口。
 public sealed class ScriptDataAssets
 {
     readonly ScriptBinding m_owner;
     internal ScriptDataAssets(ScriptBinding owner) { m_owner = owner; }
+    /// @brief 参照から DataAsset を読み込む。
+    /// @param reference 読み込むアセットの参照。空なら null を返す。
     /// @return 型が一致する独立した設定値。不在は null、壊れたデータ・型不一致は診断付き例外。
     [ApiContract(Call = "read")]
     public T? Load<T>(DataAssetRef<T> reference) where T : DataAsset
         => reference.IsEmpty ? null : Load<T>(reference.Reference);
+    /// @brief 参照文字列から DataAsset を読み込む。
+    /// @param reference アセットへの参照文字列。null や空は例外になる。
+    /// @return 型が一致する独立したコピー。見つからなければ null。壊れたデータや型の不一致は例外になる。
     [ApiContract(Call = "read")]
     public T? Load<T>(string reference) where T : DataAsset
     {

@@ -11,10 +11,16 @@ using System.Text;
 
 namespace Fbzz;
 
+/// @brief 原点と方向で表す半直線。
 public readonly struct Ray
 {
+    /// @brief 原点と方向から作る。方向は正規化しない。
+    /// @param origin 原点。
+    /// @param direction 方向。
     public Ray(Vector3 origin, Vector3 direction) { Origin = origin; Direction = direction; }
+    /// @brief 半直線の原点。
     public Vector3 Origin { get; }
+    /// @brief 半直線の方向。
     public Vector3 Direction { get; }
     internal static Ray From(NativeServiceResult result)
     {

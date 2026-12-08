@@ -14,6 +14,11 @@ namespace Fbzz;
 /// @note Host bridge 用の値応答。Engine の所有 pointer を含めない。
 public readonly struct NativeServiceResult
 {
+    /// @brief 値・文字列・整数・GameObject 参照から応答を作る。
+    /// @param values 数値応答。9 個以上でも保持できる。
+    /// @param text 文字列応答。
+    /// @param integer 整数応答 (flag は 0 / 1)。
+    /// @param gameObject 返された GameObject 参照。無ければ null。
     public NativeServiceResult(float[] values, string[] text, long integer, GameObject? gameObject)
         : this(values.AsSpan(), text, integer, gameObject) { }
     /// @note 小さい値応答は inline に所有し、借用 packet や pool の記憶域を保持しない。
@@ -50,8 +55,11 @@ public readonly struct NativeServiceResult
         if (m_values is not null) return m_values[index];
         return index switch { 0 => m_0, 1 => m_1, 2 => m_2, 3 => m_3, 4 => m_4, 5 => m_5, 6 => m_6, _ => m_7 };
     }
+    /// @brief 応答に含まれる文字列。
     public string[] Text { get; }
+    /// @brief 応答に含まれる整数値。bool は 0 / 1、列挙値は番号で返る。
     public long Integer { get; }
+    /// @brief 応答に含まれる GameObject 参照。無ければ null。
     public GameObject? GameObject { get; }
     internal float Scalar => ValueCount == 1 ? Value(0) : throw new InvalidOperationException("Invalid native scalar response.");
     internal bool Flag => Integer switch { 0 => false, 1 => true, _ => throw new InvalidOperationException("Invalid native flag response.") };

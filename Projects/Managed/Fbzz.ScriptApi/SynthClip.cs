@@ -15,5 +15,6 @@ public readonly struct SynthClip
 {
     internal SynthClip(long handle) { Handle = handle; }
     internal long Handle { get; }
+    /// @brief 合成に成功したハンドルか。解放した後や Play の終了後は再利用できない。
     public bool IsValid => Handle != 0;
 }

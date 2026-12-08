@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace Fbzz;
 
+/// @brief ラグドールをいつ有効にするか。ANIMATION は使わない、SELECTED_STATES は指定したステートの間だけ、ALWAYS は常に有効にする。
 public enum RagdollUsage
 {
     ANIMATION = 0,
@@ -27,6 +28,8 @@ public sealed class RagdollStateController
     private bool m_hasRequested;
     private bool m_activeRequested;
 
+    /// @brief 1 つの Ragdoll を制御する。
+    /// @param ragdoll 制御対象。null は ArgumentNullException。
     [ApiContract(Call = "any", Purity = ApiPurity.MANAGED)]
     public RagdollStateController(Ragdoll ragdoll)
     {
@@ -60,6 +63,9 @@ public sealed class RagdollStateController
         m_configurationChanged = true;
     }
 
+    /// @brief 設定した使い方で、このステートがラグドール有効に当たるかを返す。Engine には触れない。
+    /// @param currentState 現在のステート名。null は ArgumentNullException。
+    /// @return 有効にすべきなら true。
     [ApiContract(Call = "any", Purity = ApiPurity.MANAGED,
         Summary = "Evaluates the configured usage for an exact state name without accessing the Engine.")]
     public bool UsesActiveRagdoll(string currentState)

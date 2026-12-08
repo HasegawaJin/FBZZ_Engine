@@ -4,15 +4,21 @@
 /// @date    2026-10-04
 namespace Fbzz;
 
+/// @brief float のスカラー演算とよく使う定数。エンジン本体の演算と同じ比較順・float32 の評価で、非有限値も同じに扱う。
 /// @note Host scope を使わず、native と同じ比較と float32 演算で非有限値を扱う。
 /// @see Math/MathUtils.hpp 定数とスカラー計算の正本。
 /// @see https://github.com/Unity-Technologies/UnityCsReference/blob/master/Runtime/Export/Math/Mathf.cs managed スカラー API の公開形。
 public static class Mathf
 {
+    /// @brief 円周率。
     public const float PI = 3.14159265358979323846f;
+    /// @brief 円周率の 2 倍 (一周の角度 [rad])。
     public const float TWO_PI = PI * 2f;
+    /// @brief 円周率の半分 (直角 [rad])。
     public const float HALF_PI = PI * 0.5f;
+    /// @brief 度をラジアンへ変換する係数。
     public const float DEG2RAD = PI / 180f;
+    /// @brief ラジアンを度へ変換する係数。
     public const float RAD2DEG = 180f / PI;
     /// @note native の退化判定閾値。最小の正の float 値ではない。
     public const float EPSILON = 1e-6f;

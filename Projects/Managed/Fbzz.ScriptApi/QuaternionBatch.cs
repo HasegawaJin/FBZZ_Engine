@@ -65,6 +65,8 @@ public static class QuaternionBatch
     /// @param[out] output May start at exactly the same element as from or to; shifted or cross-type overlaps are rejected before writes.
     /// @param[in] normalizeOutput Apply the additional Normalized call used by callers that require it, including after the near-equal Lerp path.
     /// @note Preserves shortest-arc signs, scalar trigonometry and the original left-associated float32 arithmetic.
+    /// @brief from と to の対応する回転を t で球面線形補間し、output へ書く。
+    /// @note 出力先の長さが足りないときは ArgumentException を投げ、出力は変更しない。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Units = "unitless_quaternion_xyzw", Coordinate = "same_as_inputs",
         Failure = "ArgumentException_before_output_changes_on_short_buffer_or_shifted_overlap; float32_propagation; t_is_not_clamped",
         ParameterUnits = new[] { "from=unitless_quaternion_xyzw", "to=unitless_quaternion_xyzw", "t=ratio", "output=unitless_quaternion_xyzw" })]

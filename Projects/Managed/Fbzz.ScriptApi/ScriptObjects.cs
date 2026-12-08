@@ -16,10 +16,15 @@ public readonly struct BatchResult
         SkippedCount = status == BatchStatus.OK ? skipped : 0;
     }
 
+    /// @brief 要求全体が成功したか (Status が OK)。
     public bool Succeeded => Status == BatchStatus.OK;
+    /// @brief 一括処理の成否。OK 以外では対象を変更しない。
     public BatchStatus Status { get; }
+    /// @brief 渡された対象の数。
     public int InputCount { get; }
+    /// @brief 実際に適用した数。失敗時は 0。
     public int AppliedCount { get; }
+    /// @brief 未設定・失効・除外などで飛ばした数。失敗時は 0。
     public int SkippedCount { get; }
 }
 

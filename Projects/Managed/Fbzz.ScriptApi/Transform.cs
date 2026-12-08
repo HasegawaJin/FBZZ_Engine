@@ -16,17 +16,26 @@ public sealed class Transform : Component, IEquatable<Transform>
 {
     internal Transform(GameObject owner) { m_owner = owner; }
     readonly GameObject m_owner;
+    /// @brief 同じ GameObject の Transform か比較する。
+    /// @param other 比較先。
     public bool Equals(Transform? other) => other is not null && m_owner.Equals(other.m_owner);
+    /// @brief object との比較。Transform なら Equals(Transform) と同じ。
+    /// @param other 比較先。
     public override bool Equals(object? other) => other is Transform transform && Equals(transform);
+    /// @brief 所有する GameObject から求めるハッシュ値。
     public override int GetHashCode() => HashCode.Combine(m_owner, 0U);
+    /// @brief この Transform を持つ GameObject。
     public override GameObject GameObject => m_owner;
+    /// @brief 所有する GameObject がまだ生きているか。
     public override bool IsAlive => m_owner.IsAlive;
+    /// @brief 親から見たローカル座標 [m]。ローカルが正本で、書き込みは親と子孫のワールド姿勢へ即時に反映される。非有限値の書き込みは ArgumentOutOfRangeException。
     [ApiContract(Units = "m", Coordinate = "local_parent_space", Failure = "invalid_scope_lifetime_or_nonfinite_write_throws; local_is_authoritative; write_synchronizes_parent_and_descendants")]
     public Vector3 LocalPosition
    {
         get { ScriptExecutionScope scope = ScriptApiRuntime.RequireScope(); return scope.Bridge.ReadPosition(scope, m_owner.ObjectId, false); }
         set { ValidateFinite(value); ScriptExecutionScope scope = ScriptApiRuntime.RequireScope(); scope.Bridge.WritePosition(scope, m_owner.ObjectId, value, false); }
     }
+    /// @brief ワールド座標 [m]。書き込むとローカルの正本を求め直し、親子へ即時に反映される。非有限値の書き込みは ArgumentOutOfRangeException。
     [ApiContract(Units = "m", Coordinate = "world", Failure = "invalid_scope_lifetime_or_nonfinite_write_throws; local_is_authoritative; write_synchronizes_parent_and_descendants")]
     public Vector3 WorldPosition
    {
@@ -77,10 +86,13 @@ public sealed class Transform : Component, IEquatable<Transform>
         get { ScriptExecutionScope scope = ScriptApiRuntime.RequireScope(); return scope.Bridge.ReadLocalScale(scope, m_owner.ObjectId); }
         set { ValidateFinite(value); ScriptExecutionScope scope = ScriptApiRuntime.RequireScope(); scope.Bridge.WriteLocalScale(scope, m_owner.ObjectId, value); }
     }
+    /// @brief ワールド空間での前方向 (+Z) の単位ベクトル。
     [ApiContract(Units = "unit_direction", Coordinate = "world")]
     public Vector3 Forward => ReadDirection(0);
+    /// @brief ワールド空間での右方向 (+X) の単位ベクトル。
     [ApiContract(Units = "unit_direction", Coordinate = "world")]
     public Vector3 Right => ReadDirection(1);
+    /// @brief ワールド空間での上方向 (+Y) の単位ベクトル。
     [ApiContract(Units = "unit_direction", Coordinate = "world")]
     public Vector3 Up => ReadDirection(2);
     Vector3 ReadDirection(uint direction)

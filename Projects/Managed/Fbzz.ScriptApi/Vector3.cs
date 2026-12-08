@@ -13,18 +13,33 @@ namespace Fbzz;
 [StructLayout(LayoutKind.Sequential)]
 public struct Vector3 : IEquatable<Vector3>
 {
+    /// @brief X 成分。
     public float X;
+    /// @brief Y 成分。
     public float Y;
+    /// @brief Z 成分。
     public float Z;
 
+    /// @brief 成分から作る。
+    /// @param x X 成分。
+    /// @param y Y 成分。
+    /// @param z Z 成分。
     public Vector3(float x, float y, float z) { X = x; Y = y; Z = z; }
+    /// @brief 零ベクトル (0, 0, 0)。
     public static readonly Vector3 ZERO = new(0f, 0f, 0f);
+    /// @brief すべての成分が 1 のベクトル。
     public static readonly Vector3 ONE = new(1f, 1f, 1f);
+    /// @brief 右方向 (+X) の単位ベクトル。
     public static readonly Vector3 RIGHT = new(1f, 0f, 0f);
+    /// @brief 上方向 (+Y) の単位ベクトル。
     public static readonly Vector3 UP = new(0f, 1f, 0f);
+    /// @brief 前方向 (+Z) の単位ベクトル。
     public static readonly Vector3 FORWARD = new(0f, 0f, 1f);
+    /// @brief 全成分が有限値 (NaN と無限大を含まない) か。
     public readonly bool IsFinite => float.IsFinite(X) && float.IsFinite(Y) && float.IsFinite(Z);
+    /// @brief 長さの 2 乗。
     public readonly float LengthSquared => Dot(this, this);
+    /// @brief 長さ。
     public readonly float Length => MathF.Sqrt(LengthSquared);
 
     /// @note 長さが EPSILON 未満なら fallback を無変更で返す。非有限値も native と同じ float32 演算で扱う。
@@ -74,15 +89,19 @@ public struct Vector3 : IEquatable<Vector3>
         return FromVector128(Vector128.Add(first, scaled));
     }
 
+    /// @brief 成分ごとの加算。
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 operator +(Vector3 a, Vector3 b) => FromVector128(Vector128.Add(a.AsVector128(), b.AsVector128()));
+    /// @brief 成分ごとの減算。
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 operator -(Vector3 a, Vector3 b) => FromVector128(Vector128.Subtract(a.AsVector128(), b.AsVector128()));
     /// @note Bitwise sign reversal preserves signed zero and NaN payloads without replacing negation with subtraction.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 operator -(Vector3 value) => FromVector128(Vector128.Xor(value.AsVector128(), Vector128.Create(int.MinValue).AsSingle()));
+    /// @brief 全成分をスカラーで倍にする。
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 operator *(Vector3 value, float scale) => FromVector128(Vector128.Multiply(value.AsVector128(), Vector128.Create(scale, scale, scale, 0f)));
+    /// @brief 全成分をスカラーで倍にする。
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector3 operator *(float scale, Vector3 value) => value * scale;
     /// @note 零除算を置き換えず、native の成分ごとの float32 除算と同じ NaN / Infinity を返す。
@@ -99,7 +118,12 @@ public struct Vector3 : IEquatable<Vector3>
     /// @note The padding lane is never stored into public memory or included in a reduction.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static Vector3 FromVector128(Vector128<float> value) => new(value.GetElement(0), value.GetElement(1), value.GetElement(2));
+    /// @brief 成分ごとの厳密な値の比較。許容誤差は使わない。
+    /// @param other 比較先。
     public readonly bool Equals(Vector3 other) => X.Equals(other.X) && Y.Equals(other.Y) && Z.Equals(other.Z);
+    /// @brief object との比較。Vector3 なら Equals(Vector3) と同じ。
+    /// @param other 比較先。
     public override readonly bool Equals(object? other) => other is Vector3 value && Equals(value);
+    /// @brief 3 成分から求めるハッシュ値。
     public override readonly int GetHashCode() => HashCode.Combine(X, Y, Z);
 }

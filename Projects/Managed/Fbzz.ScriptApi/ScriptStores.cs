@@ -24,30 +24,61 @@ public abstract class ScriptStore
             Call(SaveSelector.SET_PATH, text: [value]);
         }
     }
+    /// @brief 最後の Save / Load の後にメモリ上の値が変更されたか。
     [ApiContract(RunModes = new[] { "Play" }, Read = "read")]
     public bool IsDirty => Call(SaveSelector.GET_IS_DIRTY).Flag;
+    /// @brief キーが存在するか。
+    /// @param key キー。null・空白・NUL を含む名前は ArgumentException。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read")]
     public bool Has(string key) => KeyCall(SaveSelector.HAS_KEY, key).Flag;
+    /// @brief メモリ上のキーを削除する。ディスクへの反映は Save の後。
+    /// @param key キー。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Summary = "Removes a memory key; persistence changes only after Save.")]
     public void Remove(string key) => KeyCall(SaveSelector.REMOVE, key);
+    /// @brief メモリ上の値をすべて消す。ディスクのファイルは Save するまで残る。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Summary = "Clears memory values only; the disk file is retained until Save.")]
     public void Clear() => Call(SaveSelector.CLEAR);
+    /// @brief メモリ上の値を同期的にディスクへ書く。
+    /// @return 書き込みに失敗したら false。その場合、以前のディスクの内容と dirty 状態は変わらない。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Failure = "false_for_io_failure; previous_disk_and_dirty_state_preserved", Summary = "Explicit synchronous disk write; owned temporary replacement succeeds before clearing dirty state.")]
     public bool Save() => Call(SaveSelector.SAVE_TO_DISK).Flag;
+    /// @brief ディスクから同期的に読み込む。ファイルが存在しなければ、空で clean な状態になり成功する。
+    /// @return 読めない・壊れたファイルなら false で、メモリ上の値と dirty 状態は変わらない。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live", Failure = "false_for_unreadable_or_corrupt_file_preserves_values_and_dirty", Summary = "Explicit synchronous load; a genuinely missing file succeeds with empty clean values. It does not reset the other store.")]
     public bool Load() => Call(SaveSelector.LOAD_FROM_DISK).Flag;
+    /// @brief bool の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public bool GetBool(string key, bool defaultValue = false) => KeyCall(SaveSelector.GET_BOOL, key, defaultValue ? 1 : 0).Flag;
+    /// @brief bool の値を書く。
+    /// @param key キー。
+    /// @param value 値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetBool(string key, bool value) => KeyCall(SaveSelector.SET_BOOL, key, value ? 1 : 0);
+    /// @brief int の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public int GetInt(string key, int defaultValue = 0) => KeyCall(SaveSelector.GET_INT, key, defaultValue).Int32;
+    /// @brief int の値を書く。
+    /// @param key キー。
+    /// @param value 値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetInt(string key, int value) => KeyCall(SaveSelector.SET_INT, key, value);
+    /// @brief float の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public float GetFloat(string key, float defaultValue = 0f) => KeyCall(SaveSelector.GET_FLOAT, key, values: [defaultValue]).Scalar;
+    /// @brief float の値を書く。
+    /// @param key キー。
+    /// @param value 値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetFloat(string key, float value) => KeyCall(SaveSelector.SET_FLOAT, key, values: [value]);
+    /// @brief 文字列の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。null は ArgumentNullException。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public string GetString(string key, string defaultValue = "")
     {
@@ -55,6 +86,9 @@ public abstract class ScriptStore
         NativeServiceResult result = KeyCall(SaveSelector.GET_STRING, key);
         return result.Flag ? result.String : defaultValue;
     }
+    /// @brief 文字列の値を書く。
+    /// @param key キー。
+    /// @param value 値。null は ArgumentNullException。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetString(string key, string value)
     {
@@ -62,16 +96,34 @@ public abstract class ScriptStore
         ScriptExecutionScope scope = ScriptApiRuntime.RequireScope(m_owner);
         scope.Bridge.WriteStoreString(scope, m_owner.GameObject.ObjectId, m_service, key, value);
     }
+    /// @brief Vector2 の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public Vector2 GetVector2(string key, Vector2 defaultValue = default) => KeyCall(SaveSelector.GET_VECTOR2, key, values: [defaultValue.X, defaultValue.Y]).Vector2;
+    /// @brief Vector2 の値を書く。
+    /// @param key キー。
+    /// @param value 値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetVector2(string key, Vector2 value) => KeyCall(SaveSelector.SET_VECTOR2, key, values: [value.X, value.Y]);
+    /// @brief Vector3 の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public Vector3 GetVector3(string key, Vector3 defaultValue = default) => KeyCall(SaveSelector.GET_VECTOR3, key, values: [defaultValue.X, defaultValue.Y, defaultValue.Z]).Vector3;
+    /// @brief Vector3 の値を書く。
+    /// @param key キー。
+    /// @param value 値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetVector3(string key, Vector3 value) => KeyCall(SaveSelector.SET_VECTOR3, key, values: [value.X, value.Y, value.Z]);
+    /// @brief Vector4 の値を読む。
+    /// @param key キー。
+    /// @param defaultValue キーが無い、または型が違うときの値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "read", Failure = "missing_or_wrong_type_returns_defaultValue")]
     public Vector4 GetVector4(string key, Vector4 defaultValue = default) => KeyCall(SaveSelector.GET_VECTOR4, key, values: [defaultValue.X, defaultValue.Y, defaultValue.Z, defaultValue.W]).Vector4;
+    /// @brief Vector4 の値を書く。
+    /// @param key キー。
+    /// @param value 値。
     [ApiContract(RunModes = new[] { "Play" }, Call = "live")]
     public void SetVector4(string key, Vector4 value) => KeyCall(SaveSelector.SET_VECTOR4, key, values: [value.X, value.Y, value.Z, value.W]);
     /// @note Serializable field schema を保存する。live Scene 参照は再帰的に拒否し、asset GUID は値として保持する。

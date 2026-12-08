@@ -23,9 +23,16 @@ public abstract class NativeComponent : Component, IEquatable<NativeComponent>
     /// @note 純粋な取得時 identity 比較。失効で null 扱いにせず、Engine scope を要求しない。
     public bool Equals(NativeComponent? other) => other is not null && m_kind == other.m_kind
         && LifetimeToken == other.LifetimeToken && m_owner.Equals(other.m_owner);
+    /// @brief object との比較。NativeComponent なら Equals(NativeComponent) と同じ。
+    /// @param other 比較先。
+    /// @return 同じ identity なら true。
     public override bool Equals(object? other) => other is NativeComponent component && Equals(component);
+    /// @brief 所有オブジェクト・種別・寿命 token から求めるハッシュ値。Equals と整合する。
     public override int GetHashCode() => HashCode.Combine(m_owner, m_kind, LifetimeToken);
+    /// @brief この Component を持つ GameObject。取得時に固定され、失効後も同じ参照を返す。
     public override GameObject GameObject => m_owner;
+    /// @brief この参照が指す Component がまだ生きているか。
+    /// @note 実行中のスクリプト scope が必要。別シーンの参照や、除去・付け直しで寿命 token が変わった参照は false。
     public override bool IsAlive
     {
         get
@@ -44,6 +51,16 @@ public abstract class NativeComponent : Component, IEquatable<NativeComponent>
         return scope;
     }
     private protected UI WidgetUI() { Scope(); return m_owner.UI; }
+    /// @brief サービス番号と selector 番号を直接指定して native サービスを呼ぶ。
+    /// @param service サービス番号。
+    /// @param method サービス内の selector 番号。
+    /// @param readOnly 読み取り専用の呼び出しなら true。
+    /// @param integer 整数引数。
+    /// @param values 数値引数。有限値のみ許可され、NaN / Inf は ArgumentOutOfRangeException。
+    /// @param text 文字列引数。null 要素は ArgumentNullException。
+    /// @param related 関連 GameObject。別シーンや未解決の参照は InvalidOperationException。
+    /// @return native 側の応答。
+    /// @note 呼び出し時に Component の寿命を検査し、失効していれば InvalidOperationException。
     protected NativeServiceResult Invoke(uint service, uint method, bool readOnly, long integer = 0,
         ReadOnlySpan<float> values = default, ReadOnlySpan<string> text = default, GameObject? related = null)
     {

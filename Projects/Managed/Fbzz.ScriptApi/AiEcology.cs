@@ -7,31 +7,70 @@ using System.Text.Json.Serialization;
 
 namespace Fbzz.AI;
 
+/// @brief 種の役割。食べられるかどうかは役割ではなく、食性・タグ・生息域の重なり・体の大きさの範囲で決まる。PRODUCER は生産者、PRIMARY_CONSUMER は一次消費者、SMALL_PREDATOR は小型の捕食者、APEX_PREDATOR は頂点捕食者、SCAVENGER は死骸を食べる者。
 public enum AiEcologyTier { PRODUCER, PRIMARY_CONSUMER, SMALL_PREDATOR, APEX_PREDATOR, SCAVENGER }
+/// @brief 食べ物の種類を表すビット。種の Tags は自分が何として食べられるか、Diet は何を食べるかを表す。PLANKTON はプランクトン、PLANT は植物、GRAZER は草食の個体、PREDATOR は捕食者、CARRION は死骸、CUSTOM_0 と CUSTOM_1 はゲームで自由に使う。
 [Flags]
 public enum AiEcologyFoodTags : ulong { NONE = 0, PLANKTON = 1, PLANT = 2, GRAZER = 4, PREDATOR = 8, CARRION = 16, CUSTOM_0 = 32, CUSTOM_1 = 64 }
+/// @brief スロットの状態。FREE は空き、ALIVE は生存、DORMANT は休眠 (判断の対象外)、CORPSE は死骸、PENDING_SPAWN は出生の要求を出して呼び出し側が実体を作るのを待っている状態。
 public enum AiEcologySlotState { FREE, ALIVE, DORMANT, CORPSE, PENDING_SPAWN }
+/// @brief 個体の移動の意図。WANDER はうろつく、CHASE は目標へ向かう、FLEE は脅威から逃げる、HOLD はその場に留まる。
 public enum AiEcologyIntent { WANDER, CHASE, FLEE, HOLD }
+/// @brief 生態系のイベントの種類。HUNT_STARTED は狩りを始めた、HUNT_FAILED は狩りに失敗した、ESCAPED は獲物が逃げ切った、CONSUMED は食べた (Amount は実際に加わったエネルギー)、DIED は死んだ、RESOURCE は資源が減った (Amount は残りの資源量)、SPAWN_REQUESTED は出生を要求した、BORN は出生が確定した、SPAWN_CANCELLED は出生が取り消された、DESPAWNED はスロットが解放された。
 public enum AiEcologyEventKind { HUNT_STARTED, HUNT_FAILED, ESCAPED, CONSUMED, DIED, RESOURCE, SPAWN_REQUESTED, BORN, SPAWN_CANCELLED, DESPAWNED }
+/// @brief 場所 (サイト) の種類。NUTRIENT は餌になる資源、SPAWNING は出生の場所。
 public enum AiEcologySiteKind { NUTRIENT, SPAWNING }
 
+/// @brief スロットを指すハンドル。世代番号を持ち、スロットが再利用されると古いハンドルは無効になる。
+/// @param Slot スロット番号。
+/// @param Generation スロットの世代番号。0 は無効。
 public readonly record struct AiEcologyHandle(int Slot, uint Generation)
 {
+    /// @brief 何も指さない無効なハンドル。
     public static AiEcologyHandle INVALID => new(-1, 0);
 }
 
+/// @brief 種の設定。Tier は役割を表すだけで、食べられるかどうかは Diet・Tags・生息域・体の大きさの範囲で決まる。時間は [s]、エネルギーは呼び出し側が決める栄養の単位。
 /// @note Tier describes a role only. Diet, tags, habitat overlap and explicit size limits decide edibility.
 public struct AiEcologySpecies
 {
+    /// @brief 種を識別する不変の ID。0 は不可で、同じ生態系の中で重複してはならない。
     public ulong StableId;
+    /// @brief 種の役割。
     public AiEcologyTier Tier;
+    /// @brief Tags はこの種が食べ物として持つタグ。
+    /// Diet はこの種が食べられるタグ。
     public AiEcologyFoodTags Tags, Diet;
+    /// @brief 生息域のビットマスク。0 は不可。食べる側と食べられる側で重なる必要がある。
     public uint HabitatMask;
+    /// @brief BodySize は体の大きさ。0 より大きいこと。
+    /// MinPreySize は食べられる獲物の体の大きさの下限。
+    /// MaxPreySize は食べられる獲物の体の大きさの上限。MinPreySize 以上であること。
+    /// MaxEnergy はエネルギーの上限。0 より大きいこと。
+    /// InitialEnergy は生まれたときのエネルギー。MaxEnergy 以下であること。
+    /// EnergyDrainPerSecond は 1 秒あたりに減るエネルギー。生産者は減らない。
+    /// FoodEnergy は資源 1 単位を食べて得るエネルギー。
     public float BodySize, MinPreySize, MaxPreySize, MaxEnergy, InitialEnergy, EnergyDrainPerSecond, FoodEnergy;
+    /// @brief HuntRadius は獲物を探す半径 [m]。Settings.CellSize 以下であること。
+    /// CaptureRadius は捕獲を試みられる半径 [m]。HuntRadius 以下であること。
+    /// SuccessChance は捕獲の成功確率 (0 から 1)。
+    /// HuntCooldown は狩りの後の待ち時間 [s]。
+    /// EscapeCooldown は捕獲に失敗した獲物が逃げて追われなくなる時間 [s]。
+    /// TargetTimeout は同じ目標を追い続けられる時間 [s]。0 なら制限しない。
+    /// CorpseTTL は死骸が残る時間 [s]。
     public float HuntRadius, CaptureRadius, SuccessChance, HuntCooldown, EscapeCooldown, TargetTimeout, CorpseTTL;
+    /// @brief ReproductionInterval は出生を要求する間隔 [s]。0 なら周期的な出生をしない。
+    /// ResourceUnits は生産者が持つ資源の単位数。
     public float ReproductionInterval, ResourceUnits;
+    /// @brief PopulationFloor は個体数の下限。下限を下回ると出生を要求し、下限以下の種は食べられたり飢え死にしたりしない。
+    /// PopulationCap は個体数の上限。PopulationFloor 以上であること。
     public int PopulationFloor, PopulationCap;
 
+    /// @brief 編集できる既定の種を作る。役割を重ねるときは StableId を重複しない値に変える。
+    /// @param tier 種の役割。
+    /// @param tags この種が持つタグ。
+    /// @param diet この種が食べられるタグ。
+    /// @return 既定の値を入れた種。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Summary = "Create an editable species; assign unique StableId when roles are repeated.")]
     public static AiEcologySpecies CreateDefault(AiEcologyTier tier, AiEcologyFoodTags tags, AiEcologyFoodTags diet) => new()
     {
@@ -43,11 +82,24 @@ public struct AiEcologySpecies
     };
 }
 
+/// @brief 生態系全体の設定。1 回の捕獲の試み (失敗とサイトでの採食を含む) は MaxCaptures を 1 つ消費する。
 /// @note One capture attempt, including failure or site feeding, spends one MaxCaptures unit.
 public struct AiEcologySettings
 {
+    /// @brief StepInterval は 1 回の更新で進める間隔 [s]。0.5 から 60。
+    /// CellSize は近傍探索の格子の大きさ [m]。0 より大きいこと。
+    /// MaxResourceRecoveryPerStep は 1 回の更新でサイト全体が回復できる資源の合計。
     public float StepInterval, CellSize, MaxResourceRecoveryPerStep;
+    /// @brief MaxCaptures は 1 回の更新での捕獲の試みの上限 (0 から 4096)。
+    /// MaxSpawnRequests は 1 回の更新での出生の要求の上限 (0 から 64)。
+    /// CandidateLimit は 1 回の探索で調べる候補数の上限 (1 から 64)。
+    /// MaxPendingSpawns は確定待ちの出生の数の上限 (0 から Capacity)。
+    /// PopulationCap は全体の個体数の上限 (0 から Capacity)。
+    /// MaxDecisions は 1 回の更新で判断するスロット数の上限 (0 から 4096)。
     public int MaxCaptures, MaxSpawnRequests, CandidateLimit, MaxPendingSpawns, PopulationCap, MaxDecisions;
+    /// @brief 既定の設定を作る。
+    /// @param capacity スロット数。個体数の上限と確定待ちの上限をこれに合わせて丸める。
+    /// @return 既定の設定。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     public static AiEcologySettings CreateDefault(int capacity = 1024) => new()
     {
@@ -57,73 +109,153 @@ public struct AiEcologySettings
     };
 }
 
+/// @brief 個体 (またはその予約) 1 つ分の状態。時間は [s]、エネルギーは呼び出し側が決める栄養の単位、Position は呼び出し側が与えるワールド座標。
 /// @note All timers are seconds, energy is caller-defined nutrition, and Position is a caller-supplied world position.
 public struct AiEcologySlot
 {
+    /// @brief 個体に割り当てた不変の ID。
     public ulong StableId;
+    /// @brief Generation はスロットの世代番号。ハンドルの照合に使う。
+    /// Seed は個体ごとの乱数の状態。
     public uint Generation, Seed;
+    /// @brief SpeciesIndex は種の添字。空きスロットは -1。
+    /// SiteIndex は生まれた出生サイトの添字。なければ -1。
+    /// TargetSiteIndex は狙っている餌サイトの添字。なければ -1。
     public int SpeciesIndex, SiteIndex, TargetSiteIndex;
+    /// @brief スロットの状態。
     public AiEcologySlotState State;
+    /// @brief 個体のワールド座標の位置 [m]。呼び出し側が UpdatePositions などで与える。
     public Vector3 Position;
+    /// @brief Energy は現在のエネルギー。
+    /// Resources は食べられる資源の残り (生産者と死骸が持つ)。
+    /// Cooldown は次の狩りまでの残り時間 [s]。
+    /// EscapeRemaining は逃げ切って追われない残り時間 [s]。
+    /// FleeRemaining は脅威から逃げ続ける残り時間 [s]。
+    /// TargetAge は現在の目標を追っている時間 [s]。
+    /// CorpseRemaining は死骸が消えるまでの残り時間 [s]。
     public float Energy, Resources, Cooldown, EscapeRemaining, FleeRemaining, TargetAge, CorpseRemaining;
+    /// @brief Target は狙っている獲物。
+    /// Threat は自分を狙っている捕食者。
     public AiEcologyHandle Target, Threat;
 }
 
+/// @brief スロットごとの移動の指示。Step が書き出し、呼び出し側が実際の移動に使う。
 public struct AiEcologyMovement
 {
+    /// @brief 移動の意図。
     public AiEcologyIntent Intent;
+    /// @brief 追う (または逃げる) 相手の個体。いなければ無効なハンドル。
     public AiEcologyHandle Target;
+    /// @brief 向かう (または逃げる)先のワールド座標 [m]。
     public Vector3 TargetPosition;
+    /// @brief 向かっている餌サイトの添字。なければ -1。
     public int SiteIndex;
 }
 
+/// @brief 生態系で起きた出来事。CONSUMED の Amount は実際に加わったエネルギー、RESOURCE の Amount は資源の残りの単位数。
 /// @note CONSUMED Amount is actual energy added; RESOURCE Amount is remaining source units.
 public struct AiEcologyEvent
 {
+    /// @brief 出来事の種類。
     public AiEcologyEventKind Kind;
+    /// @brief Actor は出来事を起こした個体。
+    /// Target は相手の個体。いなければ無効なハンドル。
     public AiEcologyHandle Actor, Target;
+    /// @brief SpeciesIndex は出来事に関わる種の添字。
+    /// SiteIndex は関わるサイトの添字。なければ -1。
     public int SpeciesIndex, SiteIndex;
+    /// @brief 出来事に付く量。意味は Kind に従う。
     public float Amount;
 }
 
+/// @brief 餌の資源や出生の場所になるサイト。餌のサイトの資源は有限で、RecoveryRate は既定で 0。正の回復は 1 回の更新ごとの全体の予算を分け合う。
 /// @note Nutrient sources are finite; RecoveryRate defaults to zero and positive recovery shares a global step budget.
 public struct AiEcologySite
 {
+    /// @brief サイトを識別する不変の ID。0 は不可で、重複してはならない。
     public ulong StableId;
+    /// @brief サイトの種類。
     public AiEcologySiteKind Kind;
+    /// @brief サイトの中心 (ワールド座標) [m]。
     public Vector3 Position;
+    /// @brief Radius はサイトの半径 [m]。出生の確定位置はこの範囲に入る必要がある。
+    /// Resources は現在の資源量。Capacity 以下であること。
+    /// Capacity は資源量の上限。
+    /// RecoveryRate は 1 秒あたりの資源の回復量。
     public float Radius, Resources, Capacity, RecoveryRate;
+    /// @brief サイトの生息域のビットマスク。0 は不可。利用する種の HabitatMask と重なる必要がある。
     public uint HabitatMask;
+    /// @brief SpeciesTagsMask はこのサイトを利用できる種の Tags のマスク。
+    /// FoodTags はこのサイトが餌として持つタグ。種の Diet と重なる必要がある。
     public AiEcologyFoodTags SpeciesTagsMask, FoodTags;
+    /// @brief SpawnCapacity は出生サイトに同時に存在できる個体数 (0 から 4096)。
+    /// OccupiedLive は今そのサイトで生まれて生きている個体数。
+    /// OccupiedPending は確定待ちの出生の数。
     public int SpawnCapacity, OccupiedLive, OccupiedPending;
 }
 
+/// @brief 直近の Step の統計。
 public struct AiEcologyStats
 {
+    /// @brief Decisions は実行した判断の回数。
+    /// CandidateTests は餌の候補を検査した回数。
+    /// CaptureAttempts は捕獲を試みた回数。
+    /// Captures は捕獲に成功した回数。
+    /// SpawnRequests は出生を要求した回数。
+    /// PendingSpawns は確定待ちの出生の数。
+    /// Population は現在の個体数。
+    /// Deaths は死んだ個体の数。
+    /// EventOverflows は容量が足りずに捨てたイベントの数。
     public int Decisions, CandidateTests, CaptureAttempts, Captures, SpawnRequests, PendingSpawns, Population, Deaths, EventOverflows;
+    /// @brief ResourcesConsumed は食べられた資源の量。
+    /// ResourcesRecovered は回復した資源の量。
     public float ResourcesConsumed, ResourcesRecovered;
 }
 
+/// @brief AiEcology の永続する状態をすべて写し取る保存用のバッファ。1 回作って使い回す。System.Text.Json で保存するには IncludeFields=true が必要。復元するときは公開された状態全体を検証する。
 /// @note Allocate once and reuse; System.Text.Json saves require IncludeFields=true. Restore validates the complete published state.
 public sealed class AiEcologySnapshot
 {
+    /// @brief スナップショットの形式のバージョン。
     public int Version = 1;
+    /// @brief スロット数。
     public int Capacity { get; }
+    /// @brief 種の数。
     public int SpeciesCount { get; }
+    /// @brief 種の設定の配列。
     public AiEcologySpecies[] Species;
+    /// @brief スロットの配列。
     public AiEcologySlot[] Slots;
+    /// @brief スロットごとの移動の指示の配列。
     public AiEcologyMovement[] Movements;
+    /// @brief サイトの配列 (最大 64)。有効な数は SiteCount。
     public AiEcologySite[] Sites = new AiEcologySite[64];
+    /// @brief 種ごとの次の出生までの残り時間 [s]。
     public float[] SpawnTimers;
+    /// @brief Events は直近の Step で読めるイベント。
+    /// QueuedEvents は次の Step で配信する、確定・取り消しなどのイベント。
     public AiEcologyEvent[] Events, QueuedEvents;
+    /// @brief 生態系全体の設定。
     public AiEcologySettings Settings;
+    /// @brief 直近の Step の統計。
     public AiEcologyStats Stats;
+    /// @brief 経過時間 [s]。
     public double TimeSeconds;
+    /// @brief 次の更新までに溜まっている時間 [s]。
     public float Accumulator;
+    /// @brief 次に個体へ割り当てる StableId。
     public ulong NextStableId;
+    /// @brief 乱数の種。
     public uint Seed;
+    /// @brief 判断・格子・出生・空きスロット・サイト・回復の各処理が、次に処理を始める位置。
+    /// SiteCount は有効なサイトの数。
+    /// EventCount は有効なイベントの数。
+    /// QueuedEventCount は有効な、次回配信のイベントの数。
     public int DecisionCursor, GridCursor, SpawnCursor, FreeCursor, SiteCursor, RecoveryCursor, SiteCount, EventCount, QueuedEventCount;
 
+    /// @brief スナップショットを作る。
+    /// @param capacity スロット数。1 から 4096。
+    /// @param speciesCount 種の数。1 から 64。範囲外は ArgumentOutOfRangeException。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     [JsonConstructor]
     public AiEcologySnapshot(int capacity, int speciesCount)
@@ -137,6 +269,7 @@ public sealed class AiEcologySnapshot
     }
 }
 
+/// @brief 個体群・捕食・資源・出生をまとめて扱う生態系シミュレーション。単一の所有者が使い、コールバックやネイティブ呼び出しはない。スロットと移動の出力は固定のスロット番号で並ぶ。Step は実体を動かしたり瞬間移動させたりしない。確定待ちの出生は、呼び出し側が CommitSpawn か CancelSpawn を呼ぶまで容量を確保する。探索は CandidateLimit 個までのハッシュ候補を見るだけで、全体の最近傍ではない。
 /// @note Single owner, no callbacks or native calls. Slots and movement outputs are indexed by fixed slot number.
 /// @note Step never moves or teleports entities. Pending births reserve capacity until caller CommitSpawn or CancelSpawn.
 /// @note Searches inspect at most CandidateLimit hash-list entries; they are bounded local candidates, not global nearest neighbors.
@@ -162,17 +295,31 @@ public sealed class AiEcology
     uint m_seed;
     ulong m_nextStableId = 1;
 
+    /// @brief スロット数。
     public int Capacity => m_slots.Length;
+    /// @brief 種の数。
     public int SpeciesCount => m_species.Length;
+    /// @brief 現在の設定。変更は TryConfigure で行う。
     public AiEcologySettings Settings => m_settings;
+    /// @brief 直近の Step の統計。
     public AiEcologyStats Stats => m_stats;
+    /// @brief 経過時間 [s]。
     public double TimeSeconds => m_time;
+    /// @brief 全スロットの状態。
     public ReadOnlySpan<AiEcologySlot> Slots => m_slots;
+    /// @brief スロットごとの移動の指示。直近の Step で更新される。
     public ReadOnlySpan<AiEcologyMovement> Movements => m_movements;
+    /// @brief 直近の Step で起きたイベント。Step が true を返したときだけ読む。
     public ReadOnlySpan<AiEcologyEvent> Events => m_events.AsSpan(0, m_eventCount);
+    /// @brief 登録されているサイト。
     public ReadOnlySpan<AiEcologySite> Sites => m_sites.AsSpan(0, m_siteCount);
+    /// @brief 種の設定。
     public ReadOnlySpan<AiEcologySpecies> Species => m_species;
 
+    /// @brief 生態系を作る。
+    /// @param capacity スロット数。1 から 4096。
+    /// @param species 種の設定。1 から 64 個で、StableId は重複できない。不正な値は例外になる。
+    /// @param seed 乱数の種。0 は 1 になる。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Lifetime = "caller_owned_managed_object")]
     public AiEcology(int capacity, ReadOnlySpan<AiEcologySpecies> species, uint seed = 1)
     {
@@ -215,6 +362,9 @@ public sealed class AiEcology
         x.CandidateLimit >= 1 && x.CandidateLimit <= 64 && x.MaxPendingSpawns >= 0 && x.MaxPendingSpawns <= Capacity &&
         x.PopulationCap >= 0 && x.PopulationCap <= Capacity && x.MaxDecisions >= 0 && x.MaxDecisions <= 4096;
 
+    /// @brief 設定を変更する。
+    /// @param settings 新しい設定。
+    /// @return 変更できれば true。不正な設定や、予約済みの個体数が新しい上限を超えるときは何も変えずに false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "false_without_change_for_invalid_settings_or_reserved_population")]
     public bool TryConfigure(AiEcologySettings settings)
     {
@@ -223,6 +373,10 @@ public sealed class AiEcology
         m_settings = settings; return true;
     }
 
+    /// @brief 種の設定を差し替える。StableId は変えられない。
+    /// @param index 種の添字。
+    /// @param species 新しい設定。
+    /// @return 変更できれば true。不正な設定、個体数が新しい上限を超える、既存の個体のエネルギーが新しい上限を超えるなどのときは何も変えずに false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     public bool TrySetSpecies(int index, AiEcologySpecies species)
     {
@@ -247,6 +401,9 @@ public sealed class AiEcology
         return x * x + y * y + z * z;
     }
 
+    /// @brief サイトを差し替える。
+    /// @param sites サイト。最大 64 個で、StableId は重複できない。
+    /// @return 差し替えられれば true。不正なとき、サイトに紐づく個体が残っているとき、未読のイベントが参照するサイトの ID が変わるときは何も変えずに false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "false_without_change_when_invalid_or_site_identity_has_live_reservations_or_unread_events")]
     public bool ConfigureSites(ReadOnlySpan<AiEcologySite> sites)
     {
@@ -275,6 +432,7 @@ public sealed class AiEcology
         m_siteCursor = 0; m_recoveryCursor = 0; m_gridCursor %= Capacity + m_siteCount; return true;
     }
 
+    /// @brief ハンドルが今も有効なスロットを指しているか。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     public bool IsValid(AiEcologyHandle handle) => (uint)handle.Slot < (uint)Capacity && handle.Generation != 0 &&
         m_slots[handle.Slot].Generation == handle.Generation && m_slots[handle.Slot].State != AiEcologySlotState.FREE;
@@ -321,6 +479,11 @@ public sealed class AiEcology
 
     void RefreshCounts() { m_stats.Population = m_totalPopulation; m_stats.PendingSpawns = m_totalPending; }
 
+    /// @brief 呼び出し側が作った実体を個体として登録する。シーンの実体を動かすことはしない。
+    /// @param speciesIndex 種の添字。
+    /// @param position ワールド座標 [m]。
+    /// @param handle 登録した個体のハンドル。失敗時は INVALID。
+    /// @return 登録できれば true。個体数の上限に達している、または位置が不正なときは false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Coordinate = "world", Summary = "Register an existing caller-spawned body; never moves a scene entity.")]
     public bool TryAdd(int speciesIndex, Vector3 position, out AiEcologyHandle handle)
     {
@@ -330,6 +493,9 @@ public sealed class AiEcology
         if (i < 0) return false; handle = Handle(i); return true;
     }
 
+    /// @brief 全スロットの位置を 1 回で更新する。
+    /// @param positions スロット数と同じ長さの位置 [m]。使わないスロットの位置も有限であること。
+    /// @return 更新できれば true。長さが違う、または非有限の値があれば何も変えずに false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Coordinate = "world", Summary = "Update every slot position once; unused slot positions must also be finite.")]
     public bool UpdatePositions(ReadOnlySpan<Vector3> positions)
     {
@@ -340,6 +506,10 @@ public sealed class AiEcology
         return true;
     }
 
+    /// @brief 確定待ちの出生を実体として確定する。BORN イベントが次回の Step の出力に入る。
+    /// @param handle SPAWN_REQUESTED のハンドル。
+    /// @param position 実体を置いたワールド座標 [m]。出生サイトがあるときは、そのサイトの半径内であること。
+    /// @return 確定できれば true。ハンドルが無効、位置が範囲外などのときは false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Coordinate = "world")]
     public bool CommitSpawn(AiEcologyHandle handle, Vector3 position)
     {
@@ -353,6 +523,9 @@ public sealed class AiEcology
         Queue(AiEcologyEventKind.BORN, handle, AiEcologyHandle.INVALID, slot.SpeciesIndex, slot.SiteIndex); RefreshCounts(); return true;
     }
 
+    /// @brief 確定待ちの出生を取り消し、確保していた容量を戻す。
+    /// @param handle SPAWN_REQUESTED のハンドル。
+    /// @return 取り消せれば true。確定待ちでなければ false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     public bool CancelSpawn(AiEcologyHandle handle)
     {
@@ -364,6 +537,10 @@ public sealed class AiEcology
         ClearFree(handle.Slot); RefreshCounts(); return true;
     }
 
+    /// @brief 個体を休眠させる・戻す。休眠中は判断の対象外で、狙っている目標は外れる。
+    /// @param handle 個体のハンドル。
+    /// @param dormant true で休眠させる。
+    /// @return 切り替えられれば true。生存・休眠以外の状態では false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     public bool SetDormant(AiEcologyHandle handle, bool dormant)
     {
@@ -374,6 +551,10 @@ public sealed class AiEcology
         slot.Target = AiEcologyHandle.INVALID; slot.TargetSiteIndex = -1; return true;
     }
 
+    /// @brief 実際に消費した密度や外部の餌のエネルギーを個体に与える。上限は MaxEnergy。
+    /// @param handle 生存している個体のハンドル。
+    /// @param actualEnergy 与えるエネルギー。0 以上の有限値。
+    /// @return 与えられれば true。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Summary = "Apply only actually consumed density or external food energy; finite nonnegative inputs, MaxEnergy clamp.")]
     public bool ApplyNutrition(AiEcologyHandle handle, float actualEnergy)
     {
@@ -381,6 +562,9 @@ public sealed class AiEcology
         ref var slot = ref m_slots[handle.Slot]; AddResource(ref slot.Energy, m_species[slot.SpeciesIndex].MaxEnergy, actualEnergy); return true;
     }
 
+    /// @brief 種どうしの捕食関係が成り立つか。食べる側の Diet と相手の Tags が重なり、生息域が重なり、相手の体の大きさが食べる側の獲物の範囲に入るときに true。
+    /// @param hunterSpecies 食べる側の種の添字。
+    /// @param preySpecies 食べられる側の種の添字。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any")]
     public bool CanConsume(int hunterSpecies, int preySpecies)
     {
@@ -646,6 +830,9 @@ public sealed class AiEcology
         }
     }
 
+    /// @brief 時間を進め、StepInterval に達したときに 1 回分の更新を行う。経過時間を溜めて 1 回だけ処理し、追いつくための繰り返しはしない。Events と Movements は true が返ったときだけ読む。
+    /// @param dt 経過時間 [s]。0 から 60 の有限値。
+    /// @return 更新を行えば true。dt が不正、または次の更新の時刻に達していなければ false。
     /// @note One bounded update uses accumulated real seconds; no catch-up loop. Read Events only when this returns true.
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", ParameterUnits = new[] { "dt=s" }, Failure = "false_for_invalid_dt_or_before_next_decision")]
     public bool Step(float dt)
@@ -660,6 +847,9 @@ public sealed class AiEcology
         RequestBirths(elapsed); WriteMovements(); RefreshCounts(); return true;
     }
 
+    /// @brief 永続する状態をすべて、呼び出し側のバッファへ割り当てなしでコピーする。
+    /// @param snapshot 書き込み先。スロット数と種の数が一致していること。
+    /// @return 書き込めれば true。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Summary = "Copy all persistent state into reusable caller storage without allocating.")]
     public bool CaptureSnapshot(AiEcologySnapshot snapshot)
     {
@@ -673,6 +863,9 @@ public sealed class AiEcology
         snapshot.SiteCount = m_siteCount; snapshot.EventCount = m_eventCount; snapshot.QueuedEventCount = m_queuedCount; return true;
     }
 
+    /// @brief スナップショットから状態を復元する。
+    /// @param snapshot CaptureSnapshot で得たバッファ。
+    /// @return 復元できれば true。不正、またはサイズが違うときは何も変えずに false。
     [ApiContract(Purity = ApiPurity.MANAGED, Call = "any", Failure = "false_without_mutation_for_invalid_or_wrong_sized_snapshot")]
     public bool RestoreSnapshot(AiEcologySnapshot snapshot)
     {

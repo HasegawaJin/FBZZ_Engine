@@ -14,15 +14,28 @@ namespace Fbzz;
 [StructLayout(LayoutKind.Sequential)]
 public struct Quaternion : IEquatable<Quaternion>
 {
+    /// @brief 虚部の X 成分。
     public float X;
+    /// @brief 虚部の Y 成分。
     public float Y;
+    /// @brief 虚部の Z 成分。
     public float Z;
+    /// @brief 実部。単位回転 (IDENTITY) では 1。
     public float W;
 
+    /// @brief 成分から作る。正規化はしない。
+    /// @param x 虚部の X。
+    /// @param y 虚部の Y。
+    /// @param z 虚部の Z。
+    /// @param w 実部。
     public Quaternion(float x, float y, float z, float w) { X = x; Y = y; Z = z; W = w; }
+    /// @brief 回転なし (0, 0, 0, 1)。
     public static readonly Quaternion IDENTITY = new(0f, 0f, 0f, 1f);
+    /// @brief 全成分が有限値 (NaN と無限大を含まない) か。
     public readonly bool IsFinite => float.IsFinite(X) && float.IsFinite(Y) && float.IsFinite(Z) && float.IsFinite(W);
+    /// @brief 長さの 2 乗。
     public readonly float LengthSquared => Dot(this, this);
+    /// @brief 長さ (4 成分のノルム)。有効な回転では 1 に近い。
     public readonly float Length => MathF.Sqrt(LengthSquared);
 
     /// @param[in] angleRadians 回転角 [rad]。軸は内部で正規化する。
@@ -49,6 +62,8 @@ public struct Quaternion : IEquatable<Quaternion>
             cy * cx * sz - sy * sx * cz, cy * cx * cz + sy * sx * sz);
     }
 
+    /// @brief +Z を forward へ向け、上方向を Vector3.UP として回転を作る。
+    /// @param forward 向けたい方向。
     public static Quaternion LookRotation(Vector3 forward) => LookRotation(forward, Vector3.UP);
 
     /// @note +Z を forward へ向ける。長さ二乗が EPSILON 未満の forward は IDENTITY、平行な up は native と同じ代替軸を使う。
@@ -138,6 +153,10 @@ public struct Quaternion : IEquatable<Quaternion>
         return FromVector128(Vector128.Add(startWeight, endWeight));
     }
 
+    /// @brief 4 成分の内積。
+    /// @param a 左辺。
+    /// @param b 右辺。
+    /// @return 内積。
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float Dot(Quaternion a, Quaternion b)
     {
@@ -184,6 +203,9 @@ public struct Quaternion : IEquatable<Quaternion>
 
     /// @note Equals は Vector3 と同じ成分の厳密な値比較で、native の NearlyEqual 演算子とは異なる。
     public readonly bool Equals(Quaternion other) => X.Equals(other.X) && Y.Equals(other.Y) && Z.Equals(other.Z) && W.Equals(other.W);
+    /// @brief object との比較。Quaternion なら Equals(Quaternion) と同じ。
+    /// @param other 比較先。
     public override readonly bool Equals(object? other) => other is Quaternion value && Equals(value);
+    /// @brief 4 成分から求めるハッシュ値。
     public override readonly int GetHashCode() => HashCode.Combine(X, Y, Z, W);
 }

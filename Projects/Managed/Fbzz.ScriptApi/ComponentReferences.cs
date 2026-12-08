@@ -15,12 +15,16 @@ internal interface IComponentReferenceLookup
     Component? GetHeldReference(ScriptExecutionScope scope, ComponentReferenceIdentity identity, Type declaredType);
 }
 
+/// @brief Component を保存・保持するための参照。default は未設定、保存アドレスだけで実体が見つからない状態は欠損。
+/// @tparam T 参照する Component の型。
 /// @note default は未設定、保存アドレスだけなら欠損。TryGet は失効参照を GUID で再検索しない。
 public readonly struct ComponentRef<T> : IComponentReference where T : Component
 {
     readonly ComponentReferenceIdentity? m_identity;
     internal ComponentRef(ComponentReferenceIdentity? identity) { m_identity = identity; }
     ComponentReferenceIdentity? IComponentReference.Identity => m_identity;
+    /// @brief 現在の同期 read scope で渡された Component の個体を参照として保持する。
+    /// @param component 参照する Component。失効・未接続・別 Scene のものは例外になる。
     /// @note 現在の同期 read scope で渡された Component の個体を保持する。所有権と user Script の CLR 強参照は保持しない。
     [ApiContract(Call = "read", Failure = "unbound_expired_or_foreign_component_throws", Purity = ApiPurity.ENGINE)]
     public ComponentRef(T component)
@@ -44,12 +48,18 @@ public readonly struct ComponentRef<T> : IComponentReference where T : Component
         }
         if (!TryGet(out _)) throw new InvalidOperationException("Component reference has expired or is pending removal.");
     }
+    /// @brief 何も設定されていない参照か。
     [ApiContract(Purity = ApiPurity.MANAGED, Read = "any")]
     public bool IsEmpty => m_identity is null;
+    /// @brief 参照先が現在の Scene で生きているか。空・失効した参照は false。
     [ApiContract(Read = "read", AccessCondition = "native_reference_identity", ConditionalRead = "query", Failure = "false_for_empty_or_expired_identity; invalid_callback_scope_throws")]
     public bool IsAlive => TryGet(out _);
+    /// @brief 参照が設定されているのに、参照先が見つからないか。空の参照は欠損ではない。
     [ApiContract(Read = "read", AccessCondition = "native_reference_identity", ConditionalRead = "query", Failure = "empty_is_not_missing; invalid_callback_scope_throws")]
     public bool IsMissing => !IsEmpty && !IsAlive;
+    /// @brief 参照先の Component を取得する。失効した参照を GUID で再検索することはしない。
+    /// @param component 取得した Component。失敗時は null。
+    /// @return 参照先が生きていて取得できれば true。
     [ApiContract(Call = "read", AccessCondition = "native_reference_identity", ConditionalCall = "query", Failure = "false_and_null_for_empty_or_expired_identity; never_resolves_GUID")]
     public bool TryGet([NotNullWhen(true)] out T? component)
     {

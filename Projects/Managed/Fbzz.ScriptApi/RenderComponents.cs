@@ -242,6 +242,9 @@ public sealed class MeshRenderer : RenderComponent
     /// @return 資産が無い、または種類が違えば false で何も変えない。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Failure = "false_for_missing_or_wrong_asset_without_changes")]
     public bool TrySetProceduralMaterial(MaterialAssetRef material) => Write(MeshRendererSelector.TRY_SET_PROCEDURAL_MATERIAL, text: [material.Reference]).Flag;
+    /// @brief 手続き生成するメッシュを頂点列と添字列で丸ごと差し替える。時計回りを表とする三角形リスト。添字が不正なら例外で、メッシュは変更しない。
+    /// @param vertices 頂点列。ローカル座標。
+    /// @param indices 三角形の頂点の添字。3 つで 1 枚。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Coordinate = "local", Failure = "invalid_vertex_index_or_transfer_throws_without_mesh_changes", Summary = "Atomically replaces a clockwise triangle mesh; transfer packet capacity does not limit total mesh size.")]
     public void Apply(ReadOnlySpan<MeshVertex> vertices, ReadOnlySpan<uint> indices) => Transfer(vertices, indices, false);
     /// @brief 添字を変えずに頂点だけを置き換える。
@@ -479,6 +482,10 @@ public sealed class LineRenderer : RenderComponent
     /// @return Space で選んだ空間の位置 [m]。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "query", Units = "m", Coordinate = "selected_line_space")]
     public Vector3 GetPosition(int index) => Read(LineRendererSelector.GET_POSITION, index).Vector3;
+    /// @brief 経路を 2 点だけにする。
+    /// @param start 始点 [m]。
+    /// @param end 終点 [m]。
+    /// @param worldSpace true ならワールド座標、false なら所有オブジェクトのローカル座標として解釈する。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", ParameterUnits = new[] { "start=m", "end=m" }, Summary = "Replaces the path with two points; worldSpace selects world or local coordinates.")]
     public void SetLine(Vector3 start, Vector3 end, bool worldSpace = true) => Write(LineRendererSelector.SET_LINE, worldSpace ? 1 : 0, [start.X, start.Y, start.Z, end.X, end.Y, end.Z]);
     /// @brief 始点側と終点側の色を設定する。
@@ -506,6 +513,9 @@ public sealed class LineRenderer : RenderComponent
     /// @return 資産が無い、または種類が違えば false で何も変えない。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Failure = "false_for_missing_or_wrong_asset_without_changes")]
     public bool TrySetSharedMaterial(MaterialAssetRef value) => Write(LineRendererSelector.TRY_SET_SHARED_MATERIAL, text: [value.Reference]).Flag;
+    /// @brief 経路の全点を一度に差し替える。入力が不正なら例外で、経路は変更しない。
+    /// @param positions 点列 [m]。
+    /// @param worldSpace true ならワールド座標、false なら所有オブジェクトのローカル座標として解釈する。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Units = "m", Coordinate = "selected_line_space", Failure = "invalid_input_or_transfer_throws_without_path_changes", Summary = "Atomically replaces every point; internal packet size does not limit the path length.")]
     public void SetPositions(ReadOnlySpan<Vector3> positions, bool worldSpace = true)
     {
@@ -629,6 +639,10 @@ public sealed class SpriteRenderer : RenderComponent
     /// @brief 現在のスプライトの参照文字列。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query")]
     public string SpriteReference => Read(SpriteRendererSelector.GET_SPRITE_REFERENCE).String;
+    /// @brief テクスチャとスプライトを割り当てる。
+    /// @param texture テクスチャ資産の参照。
+    /// @param sprite テクスチャ内のスプライト名またはサブアセット ID。空文字ならテクスチャ全体。
+    /// @return テクスチャやスプライトが無ければ false で何も変えない。
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Call = "live", Failure = "false_for_missing_texture_or_sprite_without_changes", Summary = "Assigns a texture GUID and optional existing sprite name or subasset ID.")]
     public bool TrySetSprite(TextureAssetRef texture, string sprite = "")
     {
