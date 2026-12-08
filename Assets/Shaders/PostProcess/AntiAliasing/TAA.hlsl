@@ -154,7 +154,7 @@ float3 ReconstructSampledRadiance(float3 current, float2 uv, float ndcDepth)
 TAAOutput PSMain(FBZZFullscreenVertex p)
 {
     const float2 uv = p.uv;
-    /// @note Output/history use stable pixel centers; sample the current raster at its jittered location before reconstruction.
+    /// @note 出力と履歴は安定したピクセル中心を使う。再構築の前に、現在のラスタをジッターした位置で標本化する。
     const float2 jitterUV = float2(taaJitterX * 0.5f, -taaJitterY * 0.5f);
     const float2 currentUV = uv + jitterUV;
     const float4 currentRadiance = IsBindlessValid(FbzzPixelSlot(SRV_TAA_RADIANCE_SLOT))

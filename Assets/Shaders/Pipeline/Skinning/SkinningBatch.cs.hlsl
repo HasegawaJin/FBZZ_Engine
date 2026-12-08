@@ -5,7 +5,7 @@
 #include "Common/Binding.hlsli"
 #include "Platform/Backend.hlsli"
 #include "Common/BindlessIndices.hlsli"
-/// @note Layouts match the existing 76-byte SkinnedVertex and 60-byte Vertex.
+/// @note レイアウトは、既存の 76 バイトの SkinnedVertex と 60 バイトの Vertex に一致する。
 struct SkinSrcVertex { float3 position; float3 normal; float3 tangent; float2 uv; uint4 boneIndices; float4 boneWeights; };
 struct SkinnedOutVertex { float3 position; float3 normal; float3 tangent; float2 uv; float4 color; };
 struct SkinningRow { uint boneOffset; uint outputIndex; uint boneCount; uint padding; };
@@ -20,7 +20,7 @@ void CSMain(uint3 dtid : SV_DispatchThreadID)
     if (dtid.x >= gVertexCount || dtid.y >= gInstanceCount) return;
     const SkinningRow row = gSkinningRows[dtid.y];
     const SkinSrcVertex v = gSrcVertices[dtid.x];
-    /// @note Preserve the four-influence formula and normal/tangent convention of SkinningCompute.cs.hlsl.
+    /// @note SkinningCompute.cs.hlsl の 4 影響の式と、法線・接線の規約を保つ。
     float4x4 skin =
           gBoneMatrices[row.boneOffset + v.boneIndices.x] * v.boneWeights.x
         + gBoneMatrices[row.boneOffset + v.boneIndices.y] * v.boneWeights.y

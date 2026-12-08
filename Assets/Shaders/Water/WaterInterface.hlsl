@@ -30,7 +30,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const uint bodyOffset = FBZZ_WATER_MEDIUM_HEADER_ROWS + bodyIndex * FBZZ_WATER_MEDIUM_BODY_ROWS;
     const float4 flags = FBZZ_WaterMediumRow(bodyOffset + 11u);
     if (flags.y < 0.5f && flags.z < 0.5f) discard;
-    /// @note The nearest tap always contributes to the bilinear footprint, so its owner is sufficient for coverage.
+    /// @note 最近傍のタップは、必ずバイリニアの足跡に寄与する。そのため、その所有者だけでカバレッジの判定に足りる。
     float2 atlasPixel;
     int2 pixelMin, pixelMax;
     if (!FBZZ_WaterAtlasCoordinates(bodyIndex, p.worldPos.xz, context, atlasPixel, pixelMin, pixelMax)) discard;

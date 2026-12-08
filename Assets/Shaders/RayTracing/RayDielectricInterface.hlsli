@@ -5,7 +5,7 @@
 #ifndef FBZZ_RAY_DIELECTRIC_INTERFACE_HLSLI
 #define FBZZ_RAY_DIELECTRIC_INTERFACE_HLSLI
 
-/// @note eta is transmitted / incident IOR. Both sides use the same exact Fresnel and TIR condition.
+/// @note eta は、透過側 / 入射側の IOR。両側とも同じ厳密なフレネルと全反射の条件を使う。
 /// @see https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission Dielectric Fresnel
 float RayDielectricFresnel(float cosine, float eta)
 {
@@ -19,7 +19,7 @@ float RayDielectricFresnel(float cosine, float eta)
     return saturate(0.5f * (parallel * parallel + perpendicular * perpendicular));
 }
 bool RayDielectricSmooth(float roughness) { return roughness * roughness < 1e-3f; }
-/// @note A smooth thin sheet sums both interfaces and their internal reflections; transmission stays straight and does not enter a medium.
+/// @note 滑らかな薄いシートは、両方の界面と内部反射を合算する。透過光は直進し、媒質には入らない。
 /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF ThinDielectricBxDF effective R = 2R/(1+R)
 float RayThinReflectance(float cosine, float eta)
 {
@@ -27,7 +27,7 @@ float RayThinReflectance(float cosine, float eta)
     return 2 * reflection / (1 + reflection);
 }
 
-/// @note Hybrid accepts constant rough/smooth solids and smooth white thin sheets; alpha coverage is not optical transmission.
+/// @note Hybrid が受け付けるのは、一定の粗い / 滑らかなソリッドと、滑らかな白い薄いシート。アルファのカバレッジは光学的な透過ではない。
 bool RayHybridDielectricSupported(RaySurfaceRecord surface)
 {
     bool thin = (surface.dielectricFlags & 1u) != 0;
@@ -40,7 +40,7 @@ bool RayHybridDielectricSupported(RaySurfaceRecord surface)
         && isfinite(surface.attenuationDistance) && surface.attenuationDistance > 0;
 }
 
-/// @note The owner includes scene identity; optical values must match on LIFO exit, including a multi-submesh solid.
+/// @note 所有者はシーン上の同一性を含む。複数サブメッシュのソリッドも含め、LIFO で出るときは光学値が一致していなければならない。
 struct RayClosedMedium
 {
     uint objectIndex, objectGeneration, sceneGenerationLow, sceneGenerationHigh;
@@ -58,7 +58,7 @@ bool RaySameMedium(RayClosedMedium first, RayClosedMedium second)
     return RaySameMediumOwner(first, second) && first.ior == second.ior
         && all(first.attenuationColor == second.attenuationColor) && first.attenuationDistance == second.attenuationDistance;
 }
-/// @note Zero distance has unit transmittance; zero-color channels absorb every positive distance without evaluating log(0)*0.
+/// @note 距離 0 の透過率は 1。色が 0 のチャンネルは、log(0)*0 を評価せずに、正の距離をすべて吸収する。
 /// @see https://pbr-book.org/4ed/Volume_Scattering/Transmittance Beer attenuation over actual boundary-to-boundary distance
 float RayAbsorptionChannel(float color, float distanceRatio)
 {
@@ -73,8 +73,8 @@ float3 RayClosedMediumTransmittance(RayClosedMedium medium, float distance)
         RayAbsorptionChannel(medium.attenuationColor.y, ratio), RayAbsorptionChannel(medium.attenuationColor.z, ratio));
 }
 
-/// @note Both Fresnel branches are evaluated, not selected with roulette. Solid transmission carries radiance-mode (etaI/etaT)^2.
-/// @note Geometric-hemisphere null branches keep zero weight; the physical normal is never reoriented using the shading normal.
+/// @note フレネルの 2 つの分岐は、ルーレットで選ばず両方を評価する。ソリッドの透過は、放射輝度モードの (etaI/etaT)^2 を持つ。
+/// @note 幾何学的な半球の外になる null 分岐の重みは 0 のまま。物理的な法線を、シェーディング法線で向き直すことはしない。
 /// @return 0=null interface, 1=finite branches, 2=invalid arithmetic.
 /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF Smooth dielectric and ThinDielectricBxDF
 uint RaySplitSmoothDielectric(RaySurfaceRecord surface, float3 normal, float3 geometricNormal,

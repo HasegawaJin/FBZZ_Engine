@@ -15,7 +15,7 @@
 /// @param depth Receiver depth after the caller applies its fixed bias.
 /// @param atlasRect Cascade atlas rectangle.
 /// @return Fraction of visible taps, independent of decorative shadow strength.
-/// @note Each tap is clamped to the cascade tile so linear comparison filtering cannot read an adjacent tile.
+/// @note 各タップをカスケードのタイル内へクランプし、線形比較フィルタが隣のタイルを読まないようにする。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-to-samplecmp SampleCmp comparison filtering.
 float FBZZ_SampleWaterShadowPcf(Texture2D<float> shadowMap,
                                 SamplerComparisonState shadowSampler,
@@ -46,7 +46,7 @@ float FBZZ_SampleWaterShadowPcf(Texture2D<float> shadowMap,
 /// @param worldPos World-space receiver position.
 /// @return Geometry visibility; samples outside shadow coverage are treated as lit.
 /// @param biasScale One for volume positions; a bounded slope factor for surface receivers.
-/// @note Physical visibility ignores decorative shadow strength and retains cascade blending.
+/// @note 物理的な可視性は、装飾としてのシャドウの強さを無視し、カスケードのブレンドは残す。
 float FBZZ_WaterGeometryVisibilityScaled(Texture2D<float> shadowMap,
                                    SamplerComparisonState shadowSampler,
                                     float3 worldPos, float biasScale)
@@ -90,7 +90,7 @@ float FBZZ_WaterGeometryVisibilityScaled(Texture2D<float> shadowMap,
     return visibility;
 }
 
-/// @note Volume samples have no receiver plane; they retain the fixed physical visibility bias.
+/// @note ボリュームの標本には受け面が無いので、固定の物理的な可視性バイアスを保つ。
 float FBZZ_WaterGeometryVisibility(Texture2D<float> shadowMap,
     SamplerComparisonState shadowSampler, float3 worldPos)
 {

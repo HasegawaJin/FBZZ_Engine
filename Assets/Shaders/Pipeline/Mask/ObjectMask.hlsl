@@ -2,7 +2,7 @@
 /// @brief   宣言されたシルエットの内容を、シーン深度による可視判定付きで描く。
 /// @author  Hasegawa Jin
 /// @date    2026-08-28
-/// @note b2 belongs to the request payload; the mask target can read scene depth independently.
+/// @note b2 はリクエストのペイロードに属する。マスクのターゲットは、シーン深度を独立して読める。
 #define FBZZ_MATERIAL_CONSTANTS
 #include "Common/Constants.hlsli"
 #include "Common/BindlessIndices.hlsli"
@@ -13,7 +13,7 @@ cbuffer ObjectMaskConstants : register(CB_MATERIAL)
     float4 objectMaskPayload; ///< @note そのまま出力する RGBA
     float4 objectMaskFlags; ///< @note x = visibleOnly
 };
-/// @note The visible-only comparison uses reversed-Z scene depth and a small self-surface bias.
+/// @note 可視部分だけの比較には、reversed-Z のシーン深度と、自己表面の小さなバイアスを使う。
 FBZZ_TEX2D_T(float, texSceneDepth, TEX_DEPTH_SLOT);
 static const float kObjectMaskDepthBias = 0.00002f;
 

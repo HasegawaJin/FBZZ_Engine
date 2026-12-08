@@ -20,7 +20,7 @@ ByteAddressBuffer g_meshletRawData : register(FBZZ_REGISTER(t, SRV_MESHLET_RAW_D
 #endif
 
 /// @brief 48-byte meshlet descriptor in the blob's descriptor table.
-/// @note Offsets are byte offsets from the beginning of the meshlet raw-data buffer.
+/// @note オフセットは、メッシュレットの生データバッファの先頭からのバイトオフセット。
 struct FbzzMeshletDescriptor
 {
     float4 boundsMin;
@@ -32,7 +32,7 @@ struct FbzzMeshletDescriptor
 };
 
 /// @brief Per-dispatch culling and raw-vertex metadata.
-/// @note The 112-byte prefix is shared. Terrain and static cluster draws append different data.
+/// @note 先頭の 112 バイトは共通。地形と静的クラスターの描画は、それぞれ別のデータを後ろに続ける。
 cbuffer MeshletGeometryConstants : register(FBZZ_REGISTER(b, CB_MESHLET_GEOMETRY_SLOT))
 {
     float4 g_meshletFrustumPlanes[6];
@@ -75,8 +75,8 @@ FBZZ_SBUFFER_T(uint, g_clusterPageTable, SRV_MESHLET_PAGE_TABLE_SLOT);
 FBZZ_VS_SBUFFER(uint, g_clusterSelection, VS_SB_MESHLET_SELECTION_SLOT);
 #endif
 
-/// @note Bounds the difference of two homogeneous projections over the whole source AABB and error ball.
-/// @note The camera uses reversed Z, while shadow tiles can use forward Z. Retain the fine cut at either clip plane.
+/// @note 元の AABB と誤差球の全体にわたる、2 つの同次射影の差の上限を求める。
+/// @note カメラは reversed Z を使うが、シャドウタイルは順方向の Z を使うことがある。どちらのクリップ面でも細かいカットを残す。
 float4 FbzzClusterClipRow(uint axis, float4x4 objectWorld)
 {
     return g_clusterInstanceMode != 0u ? mul(objectWorld, g_clusterClipRows[axis]) : g_clusterClipRows[axis];
@@ -110,7 +110,7 @@ bool FbzzClusterErrorFits(float3 boundsMin, float3 boundsMax, float error, float
     return isfinite(pixelError) && pixelError <= g_clusterErrorPixels;
 }
 
-/// @note Exactly the highest acceptable ancestor covers each leaf. Nodes without acceptable parents draw independently.
+/// @note 各葉は、許容できる最上位の祖先ちょうど 1 つが覆う。許容できる親を持たないノードは独立して描く。
 bool IsFbzzClusterSelected(uint node, float4x4 objectWorld)
 {
     if (g_clusterNodeOffsetBytes == 0u) return true;
@@ -139,7 +139,7 @@ bool IsFbzzClusterSelected(uint node, float4x4 objectWorld)
 /// @param descriptor Local-space meshlet bounds.
 /// @param objectWorld Row-vector local-to-world matrix used by the geometry vertex path.
 /// @return False only when a finite plane fully excludes the conservatively expanded world AABB.
-/// @note The extent guard scales with world-coordinate magnitude so transform roundoff can only widen culling bounds.
+/// @note 範囲のガードはワールド座標の大きさに比例させる。変換の丸め誤差で変わるのは、カリング境界を広げる方向だけになる。
 /// @see https://learn.microsoft.com/en-us/samples/microsoft/directx-graphics-samples/d3d12-mesh-shader-samples-win32/ - meshlet frustum culling.
 bool IsFbzzMeshletVisible(FbzzMeshletDescriptor descriptor, float4x4 objectWorld)
 {

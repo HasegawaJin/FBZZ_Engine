@@ -21,7 +21,7 @@ FBZZ_TEX2D(texBloom, TEX_BLOOM_SLOT);
 FBZZ_TEX2D_T(float, texDepth, TEX_DEPTH_SLOT);           /// @note 深度 (フォグ計算用)
 FBZZ_TEX3D(texLUT, TEX_LUT_COLOR_GRADE_SLOT); /// @note 3D カラーグレーディング LUT (32x32x32 推奨)
 /// @note ---- Advanced Graphics ----
-/// @note t21 is reused after TAA for the current-view underwater directional scatter result.
+/// @note t21 は TAA の後で、現在のビューの水中の指向性散乱の結果として再利用する。
 FBZZ_TEX2D_T(float4, texUnderwaterVolume, SRV_UNDERWATER_VOLUME_SLOT);
 FBZZ_TEX2D_T(float4, g_waterInterface, SRV_WATER_INTERFACE_SLOT);
 SamplerState sampPointClamp : register(SAMPLER_POINT_CLAMP);
@@ -162,11 +162,11 @@ bool SampleCachedWaterColumn(uint owner, float3 world, float4 bounds, float4 til
                               (float2)first, (float2)last);
     const float tag = (float)(owner + 1u);
     value = g_waterMediumAtlas.SampleLevel(sampLinearClamp, (pixel + 0.5f) / size, 0.0f);
-    /// @note Hardware interpolation has finite fractional precision; retain exact ownership filtering near wave/bottom classification boundaries.
+    /// @note ハードウェア補間の小数精度は有限。波と底の分類の境界付近では、所有の厳密なフィルタリングを残す。
     const float depth = limits.x + value.x - world.y;
     const float physicalDepth = min(max(value.y, 0.0f), max(limits.z, 0.0f));
     const float guard = max(0.01f, displacement * 0.0625f);
-    /// @note A producer-owned tile contains only this tag or zero. A full bilinear tag proves its nearest tap is owned; mixed coverage still checks that tap before fallback.
+    /// @note 生成側が所有するタイルには、このタグか 0 だけが入る。バイリニアで全面がタグなら最近傍のタップが所有されていると証明できる。混在するカバレッジでは、フォールバックの前にそのタップをなお確認する。
     if (value.a == tag && depth > guard && depth < physicalDepth - guard) return true;
     const int2 nearest = clamp((int2)floor(pixel + 0.5f), first, last);
     if ((uint)round(g_waterMediumAtlas.Load(int3(nearest, 0)).a) != owner + 1u) return false;
@@ -247,7 +247,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
     }
     if (endpointDistance <= 1.0e-5f) return hdr;
 
-    /// @note The candidate grid contains no water outside the global XZ bounds; retain the original march cells for intersecting rays.
+    /// @note 候補グリッドには、全体の XZ 境界の外に水が無い。交差するレイには、元のマーチのセルを残す。
     const float4 globalBounds = FBZZ_WaterMediumRow(1u);
     float boundsStart = 0.0f;
     float boundsEnd = endpointDistance;
@@ -266,7 +266,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
     const float4 initialGeometry = initialReady ? FBZZ_WaterMediumRow(initialOffset) : 0.0f;
     const float4 initialFlags = initialReady ? FBZZ_WaterMediumRow(initialOffset + 11u) : 0.0f;
     const float4 initialSpans = initialReady ? FBZZ_WaterMediumRow(initialOffset + 10u) : 0.0f;
-    /// @note Cache only a certified constant-depth rectangle with no plumes or competing footprint anywhere along the view ray; wave heights and dry intervals remain per cell.
+    /// @note キャッシュするのは、視線に沿って噴煙や競合する足跡が無いと確認できた、深さが一定の矩形だけ。波の高さと乾いた区間はセルごとに持つ。
     const bool eligibleOwner = initialReady && initialGeometry.w >= 1.0f && initialGeometry.z < 0.5f
         && initialFlags.w > 0.5f && initialSpans.w == 0.0f
         && FBZZ_WaterRayOwnerIsolated(initial.ownerIndex, rayOrigin, rayDirection, endpointDistance, context);
@@ -274,7 +274,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
     if (!eligibleOwner) discard;
     const bool cachedOwner = true;
 #else
-    /// @note Shared mode 3 draws only the complement of the fast pass; both variants evaluate this same owner predicate before any integration.
+    /// @note 共有モード 3 は、高速パスの補集合だけを描く。どちらの派生も、積分の前に同じ所有判定を評価する。
     if (underwaterOpticalMode > 2.5f && eligibleOwner) discard;
     const bool cachedOwner = eligibleOwner;
 #endif
@@ -285,7 +285,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
     const bool cachedNoExclusions = cachedOwner && (uint)round(initialSpans.y) == 0u;
     float cachedStart = 0.0f;
     float cachedEnd = endpointDistance;
-    /// @note The owner's fixed XZ slabs have the same interval for every cell; clip once while retaining wave-dependent Y clipping.
+    /// @note 所有者の固定された XZ のスラブは全セルで同じ区間になる。1 回だけクリップし、波に依存する Y のクリップは残す。
     if (cachedOwner && (!FBZZ_WaterClipSlab(rayOrigin.x, rayDirection.x, cachedBounds.x, cachedBounds.z, cachedStart, cachedEnd)
         || !FBZZ_WaterClipSlab(rayOrigin.z, rayDirection.z, cachedBounds.y, cachedBounds.w, cachedStart, cachedEnd))) return hdr;
     const bool cachedSingleExclusion = cachedOwner && (uint)round(initialSpans.y) == 1u;
@@ -295,12 +295,12 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
         const uint row = (uint)round(FBZZ_WaterMediumRow(3u).y) + (uint)round(initialSpans.x) * 4u;
         if (row + 3u >= context.tableRows) cachedDryStart = 0.0f;
         else {
-            /// @note This box/ray intersection is fixed across march cells; intersect its interval with each wave-clipped cell instead of transforming the ray again.
+            /// @note このボックスとレイの交差はマーチのセルをまたいで固定。レイを再変換せず、その区間を波でクリップした各セルと交差させる。
             if (!FBZZ_WaterClipExclusion(row, rayOrigin, rayDirection, 0.0f, endpointDistance,
                 context, cachedDryStart, cachedDryEnd)) cachedDryStart = cachedDryEnd = endpointDistance;
         }
     }
-    /// @note With no ambient source, a certified homogeneous view segment needs one Beer evaluation instead of repeated owner/atlas queries.
+    /// @note 環境光源が無いとき、均質と確認できた視線の区間は、所有者・アトラスへの問い合わせを繰り返さず、Beer の評価 1 回で済む。
     /// @see https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance Homogeneous-medium transmittance; dry-volume intervals remain exact.
     [branch]
     if (cachedOwner && all(ambientColor == 0.0f)) {
@@ -320,7 +320,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
     float cachedSegmentDistance = stepDistance;
     WaterOpticalTransport cachedSegment = (WaterOpticalTransport)0;
     if (cachedOwner) cachedSegment = WaterEvaluatePreparedTransport(cachedOptics, stepDistance);
-    /// @note Keep the original integration lattice while omitting cells wholly outside the producer's conservative water union.
+    /// @note 元の積分格子は保ったまま、生成側の保守的な水の和集合の完全に外にあるセルを省く。
     const uint firstStep = min(steps, (uint)max(floor(boundsStart / stepDistance) - 1.0f, 0.0f));
     const uint lastStep = min(steps, (uint)max(ceil(boundsEnd / stepDistance) + 1.0f, 0.0f));
     float3 viewTransmittance = 1.0f;
@@ -371,7 +371,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
         const float3 sigmaS = medium.scattering + plumeScattering;
         WaterOpticalTransport segment;
         if (cachedOwner) {
-            /// @note Reuse only bit-equal wet lengths in this homogeneous owner; boundary/dry cells and float subtraction differences trigger the original Beer evaluation.
+            /// @note この均質な所有者では、ビット単位で等しい水中の長さだけを再利用する。境界・乾いたセル、および float の減算の差がある場合は、元の Beer の評価を行う。
             if (wetDistance != cachedSegmentDistance) {
                 cachedSegment = WaterEvaluatePreparedTransport(cachedOptics, wetDistance);
                 cachedSegmentDistance = wetDistance;
@@ -379,7 +379,7 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
             segment = cachedSegment;
         }
         else segment = WaterEvaluateOpticalTransport(medium.absorption, sigmaS, wetDistance);
-        /// @note Zero ambient radiance or scattering cannot contribute; do not trace a source path that is multiplied by zero.
+        /// @note 環境の放射輝度または散乱が 0 なら寄与しない。0 が掛かるだけの光源パスはトレースしない。
         [branch]
         if (any(ambientColor != 0.0f) && medium.lightStrength > 0.0f
             && any(segment.singleScatterWeight > 0.0f))
@@ -388,11 +388,11 @@ float3 ApplySharedWaterOpticsHDR(float3 hdr, float2 uv, float ndcDepth)
             float3 sourceTransmittance;
             [branch]
             if (cachedOwner) {
-                /// @note The isolated view footprint also excludes other owners at every vertical source column; subtract its dry boxes before Beer attenuation.
+                /// @note 孤立した視線の足跡は、光源の各垂直列で他の所有者も除外する。Beer の減衰の前に、その乾いたボックスを引く。
                 const float sourceDistance = min(verticalSourceDistance, medium.maxDistance);
                 float sourceStart = 0.0f;
                 float sourceEnd = sourceDistance;
-                /// @note A clipped view cell can move the source midpoint outside a rotated footprint; match the single-body source helper's local rectangle interval.
+                /// @note クリップした視線のセルでは、光源の中点が回転した足跡の外へ出ることがある。単一ボディの光源ヘルパーのローカル矩形の区間に合わせる。
                 if (context.bodyCount == 1u)
                 {
                     if (!FBZZ_WaterRectangleClipWetInterval(medium.ownerIndex, wetSamplePosition,
@@ -634,7 +634,7 @@ CompositeOutput PSMain(FBZZFullscreenVertex p)
     uv = ShockRingUV(uv, shockRingCenter, shockRingRadius, shockRingWidth, shockRingAmplitude);
     bool coefficientUnderwater = underwaterOpticalMode > 0.5f && underwaterStrength > 0.0f;
     bool sharedWaterOptics = underwaterOpticalMode > 1.5f;
-    /// @note Shared water is a scene-wide composition mode, while underwaterDepth describes the camera's actual medium.
+    /// @note 共有の水はシーン全体の合成モードで、underwaterDepth はカメラが実際にいる媒質を表す。
     const bool applyAirFog = !coefficientUnderwater || (sharedWaterOptics && underwaterDepth <= 0.0f);
     if (coefficientUnderwater && !sharedWaterOptics && underwaterDistortion > 0.0f)
     {
@@ -674,7 +674,7 @@ CompositeOutput PSMain(FBZZFullscreenVertex p)
     [branch]
     if (applyAirFog && sharedWaterOptics && (fogDensity > 0.0f || froxelGridZ != 0u))
     {
-        /// @note Transparent water does not write opaque depth; terminate air transport at its first visible interface.
+        /// @note 透明な水は不透明の深度を書かない。空気中の輸送は、最初に見える界面で打ち切る。
         /// @see Docs/design/water-gameplay-visuals.md WaterInterface stores view depth normalized by farZ.
         uint interfaceWidth = 0u;
         uint interfaceHeight = 0u;

@@ -2,7 +2,7 @@
 /// @brief   標準 PBR の表面と線形 HDR 発光を 3 枚の MRT に保持する。
 /// @author  Hasegawa Jin
 /// @date    2026-06-23
-/// @note SV_Target0: albedo / roughness、SV_Target1: normal / metallic、SV_Target2: emission / packed Hybrid surface marker and material AO。
+/// @note SV_Target0: albedo / roughness、SV_Target1: normal / metallic、SV_Target2: emission / Hybrid の表面マーカーとマテリアル AO を詰めたもの。
 
 #include "Common/Constants.hlsli"
 #include "Common/Structs.hlsli"
@@ -108,7 +108,7 @@ GBufferOut PSMain(PSInput p, bool frontFace : SV_IsFrontFace)
     float  alpha = rawAlbedo.a * albedo.a;
     clip(alpha - alphaCutoff);
 
-    /// @note Cutout coverage is shared with shadow, depth and velocity passes at the undisplaced UV.
+    /// @note カットアウトのカバレッジは、変位前の UV でシャドウ・深度・速度パスと共有する。
     const ParallaxSurface parallax = ResolveParallaxSurface(FbzzPixelSlot(FBZZ_PARALLAX_HEIGHT_SLOT), sampDefault,
         baseUv, uvDx, uvDy, p.worldPos, worldPositionDx, worldPositionDy, _matPad1.z, textureMask);
     const float2 uv = parallax.uv;
@@ -166,7 +166,7 @@ GBufferOut PSMain(PSInput p, bool frontFace : SV_IsFrontFace)
     o.albedoRoughness = float4(col, rough);
     /// @note 法線は [-1,1] → [0,1] にエンコード (復元: n*2-1)
     o.normalMetallic  = float4(N * 0.5f + 0.5f, met);
-    /// @note The normalized draw material supplies opaque0 / supportedGlass1 / unsupportedTypedGlass2 at float@84; alpha is not emission energy.
+    /// @note 正規化した描画マテリアルが、float@84 に opaque 0 / supportedGlass 1 / unsupportedTypedGlass 2 を与える。アルファは発光エネルギーではない。
     o.emission = float4(emissionTexture * emissiveColor * emissiveScale, PackGBufferSurface(_matPad1.x, materialAO));
     return o;
 }

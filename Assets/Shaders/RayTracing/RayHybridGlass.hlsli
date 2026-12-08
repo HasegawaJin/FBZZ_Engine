@@ -18,7 +18,7 @@ float2 HybridGlassRandom2(inout uint rng)
     float first = Random(rng), second = Random(rng);
     return float2(first, second);
 }
-/// @note Reuse the Reference full GGX dielectric f/pdf with Hybrid's identical VNDF and RNG primitives.
+/// @note Reference の完全な GGX 誘電体の f / pdf を、Hybrid と同一の VNDF と RNG の部品で再利用する。
 #define Basis HybridGlassBasis
 #define VisibleNormal SampleVisibleNormal
 #define Lambda SmithLambda
@@ -39,7 +39,7 @@ RayClosedMedium HybridHitMedium(SurfaceHit hit)
     return medium;
 }
 
-/// @note Pending paths retain only dense table IDs; the immutable submitted tables preserve owner and optics across a multi-submesh exit.
+/// @note 保留中のパスは、密なテーブルの ID だけを保持する。変更されない提出済みテーブルが、複数サブメッシュを出るときも所有者と光学値を保つ。
 bool HybridLoadMedium(uint instanceId, out RayClosedMedium medium)
 {
     medium = (RayClosedMedium)0;
@@ -56,7 +56,7 @@ bool HybridLoadMedium(uint instanceId, out RayClosedMedium medium)
     return true;
 }
 
-/// @note Only a same-owner, same-optics entry within one FP32 T ULP certifies an unresolved boundary pair; no cosine-expanded tolerance is used.
+/// @note 未解決の境界の組を確定できるのは、同じ所有者・同じ光学値で、FP32 の T が 1 ULP 以内のエントリだけ。コサインで広げた許容差は使わない。
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#ray-flags Closest front-only query
 bool HybridUnresolvedBoundary(RayDesc ray, uint mask, SurfaceHit exitHit)
 {
@@ -80,8 +80,8 @@ struct HybridGlassPath
     uint motionBranch;
 };
 
-/// @note A closed owner contains the origin only when both opposite owner-only closest queries exit it; exit order must agree in both directions.
-/// @note Owner/optics are exact and initial nesting is capped at eight. Open or coincident/ambiguous intervals fail closed, not air.
+/// @note 閉じた所有者が原点を含むのは、反対向きの 2 つの所有者限定の最近傍クエリがどちらもその所有者から出るときだけ。出る順序は両方向で一致していなければならない。
+/// @note 所有者と光学値は厳密に扱い、最初の入れ子は 8 段までとする。開いた区間や、重なる・曖昧な区間は、空気とせず失敗側に倒す。
 /// @see https://pbr-book.org/4ed/Volume_Scattering/Transmittance Media boundaries and actual segment transmittance
 bool HybridInitializeGlassPath(RayDesc ray, uint mask, out HybridGlassPath path)
 {
@@ -148,7 +148,7 @@ void HybridStoreMotionTerminal(HybridGlassPath path, SurfaceHit hit, float3 valu
     else { motion.transmitted = guide; motion.transmittedRadiance = value; }
 }
 
-/// @note Physical Fresnel probabilities retain geometric null samples and radiance-mode eta squared through existing weight/probability compensation.
+/// @note 物理的なフレネル確率は、既存の重み・確率の補正を通して、幾何学的な null サンプルと、放射輝度モードの eta の 2 乗を保つ。
 /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF Sample perfect specular dielectric BSDF and ThinDielectricBxDF.
 bool HybridSelectSmoothDielectric(SurfaceHit hit, float3 incident, float etaI, float etaT, inout uint rng,
     inout float reflectionWeight, inout float transmissionWeight)
@@ -168,11 +168,11 @@ bool HybridSelectSmoothDielectric(SurfaceHit hit, float3 incident, float etaI, f
     return isfinite(reflectionWeight) && isfinite(transmissionWeight);
 }
 
-/// @note Deterministic smooth Fresnel evaluates both branches; opt-in single-path visits one compensated branch, while rough sampling remains the shared full f*cos/pdf.
-/// @note Single-path validates visited owners and arithmetic; invalid unselected branches cannot be discovered without evaluating the deterministic tree.
-/// @note Each path has at most 16 boundaries; its remaining radiance is zero at that finite budget. Work over 512 visited states fails closed instead of publishing a partial result.
-/// @note Verified initial closed media and opaque terminals retain their actual Beer segments; unknown environments, non-LIFO overlaps and open solids require fallback.
-/// @note Transmission retains camera/reflection provenance; every reflected branch uses castReflection mask4 while its active solid's exit remains visible.
+/// @note 決定論的な滑らかなフレネルは、両方の分岐を評価する。オプトインの単一パスは、補正した 1 つの分岐だけを辿る。粗いサンプリングは、共有の完全な f*cos/pdf のまま。
+/// @note 単一パスが検証するのは、辿った所有者と演算だけ。選ばれなかった無効な分岐は、決定論的な木を評価しない限り見つけられない。
+/// @note 1 本のパスが持つ境界は最大 16 個で、その有限の上限に達した時点で残りの放射輝度は 0 になる。訪問状態が 512 を超える処理は、途中結果を出さず失敗側に倒す。
+/// @note 検証済みの初期の閉じた媒質と不透明な終端は、実際の Beer の区間を保つ。未知の環境、LIFO でない重なり、開いたソリッドはフォールバックが必要。
+/// @note 透過は、カメラ・反射のどちら由来かを保つ。反射する分岐はすべて castReflection の mask4 を使い、そのとき有効なソリッドの出口は見えたままにする。
 /// @return false leaves the producer's finite alpha0 output intact; no previous-frame glass value may substitute for failure.
 /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF Radiance-mode Fresnel and refraction
 /// @see https://pbr-book.org/4ed/Volume_Scattering/Transmittance Actual boundary-to-boundary medium distance
@@ -182,7 +182,7 @@ bool HybridGlassRadianceWithMotion(HybridGlassPath initial, SurfaceHit firstHit,
     radiance = 0; motion = (RayReflectionGlassMotion)0;
     if (!glassEnabled || !glassBoundaryLimit
         || (firstHit.surface.supported != 1u && !RayHybridDielectricSupported(firstHit.surface))) return false;
-    /// @note The legacy 17 slots held the current path plus at most 16 siblings; only siblings enter this stack.
+    /// @note 従来の 17 スロットは、現在のパスと最大 16 個の兄弟を持っていた。このスタックに入るのは兄弟だけ。
     HybridGlassPath pending[16];
     HybridGlassPath path = initial;
     uint pendingCount = 0u;
@@ -299,7 +299,7 @@ bool HybridGlassRadianceWithMotion(HybridGlassPath initial, SurfaceHit firstHit,
         path.previousPosition = hit.position;
         ++path.boundaryCount;
         path.ray.TMin = 0; path.ray.TMax = 3.402823466e38f;
-        /// @note An index-matched thin interface has exactly zero reflected energy; its constant branch needs no scene query or terminal correspondence.
+        /// @note 屈折率が一致した薄い界面の反射エネルギーは厳密に 0。その一定の分岐には、シーンへの問い合わせも終端の対応付けも要らない。
         if (firstThin && environmentMode == 1u && zeroReflectedEnergy) {
             motion.reflected = (RayReflectionMotionGuide)0;
             motion.reflected.objectPrimitiveKind.w = 2u;
@@ -307,7 +307,7 @@ bool HybridGlassRadianceWithMotion(HybridGlassPath initial, SurfaceHit firstHit,
         }
         if (reflectionWeight > 0) {
             if (pendingCount >= 17u) return false;
-            /// @note Two legacy pushes require two free slots; rejecting before storage preserves the same capacity failure without a seventeenth sibling.
+            /// @note 従来の 2 回の push には、空きスロットが 2 つ要る。保存の前に棄却すれば、17 個目の兄弟を作らずに同じ容量不足の失敗を保てる。
             if (transmissionWeight > 0 && pendingCount >= 16u) return false;
             HybridGlassPath reflected = path;
             reflected.motionBranch = firstThin ? 1u : 0u;

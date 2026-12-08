@@ -36,9 +36,9 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float  leafWindStrength;   ///< @note offset 68
     float  leafWindFrequency;  ///< @note offset 72
     float  leafWindRootHeight; ///< @note offset 76
-    uint   textureMask;        ///< @note bit0 albedo / 1 normal / 2 metalRough / 3 emissive / 4 AO。offset 80
+    uint   textureMask;        ///< @note bit0 アルベド / 1 法線 / 2 メタリック・ラフネス / 3 エミッシブ / 4 AO。offset 80
     float2 _pad1;              ///< @note offset 84
-    float  parallaxDepth;      ///< @note Maximum recess in world metres. offset 92
+    float  parallaxDepth;      ///< @note ワールドメートルで測った最大の凹み。offset 92
     float  clearcoat;
     float  clearcoatRoughness;
     float  sheen;
@@ -120,7 +120,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
     /// @note カットアウト。不透明パスなのでディザリングせず棄却する。
     clip(alpha - alphaCutoff);
 
-    /// @note Cutout coverage is shared with shadow, depth and velocity passes at the undisplaced UV.
+    /// @note カットアウトのカバレッジは、変位前の UV でシャドウ・深度・速度パスと共有する。
     const ParallaxSurface parallax = ResolveParallaxSurface(tex5Index, sampDefault,
         baseUv, uvDx, uvDy, p.worldPos, worldPositionDx, worldPositionDy, parallaxDepth, textureMask);
     const float2 uv = parallax.uv;

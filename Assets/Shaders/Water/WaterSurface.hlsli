@@ -114,8 +114,8 @@ cbuffer WaterCB : register(FBZZ_REGISTER(b, CB_WATER_SLOT))
     float4   g_waveDepthParams; ///< @note w=矩形水域の基流の符号付き速度 [m/s]。
     float4   g_horizonPatchDomain; ///< @note xy=local XZ 最小値, zw=local 寸法。0 寸法は従来の有限矩形。
     float4   g_terrainDomain; ///< @note xy=Terrain 域中心, zw=寸法。Water 軸へ投影した world m。
-    float4   g_riverHorizonCaps[2]; ///< @note xy=world XZ, z=blend radius [m], w=sea level [m].
-    float4   g_waterfallSeams[4]; ///< @note xy=world XZ, zw=flat/fade radii [m]. Negative first w pins the surface.
+    float4   g_riverHorizonCaps[2]; ///< @note xy = ワールド XZ、z = ブレンド半径 [m]、w = 海面の高さ [m]。
+    float4   g_waterfallSeams[4]; ///< @note xy = ワールド XZ、zw = 平坦 / フェードの半径 [m]。w が負なら水面を固定する。
     float4   g_materialBlendMouth;
     float4   g_horizonWaveSeams[4];
     float4   g_horizonLinkedRiverMedia;
@@ -342,7 +342,7 @@ float WaterLocalDataWeight(float2 uv)
     return 1.0f - smoothstep(0.0f, max(g_farOceanParams.z, 0.001f), distance);
 }
 
-/// @note The ripple bake truncates zero to 127 and untouched texels use 128. Both codes represent still water.
+/// @note さざ波のベイクは 0 を 127 に切り捨て、触れていないテクセルは 128 を使う。どちらのコードも静止した水を表す。
 float3 DecodeWaterRipple(float3 encoded)
 {
     const float3 bytes = encoded * 255.0f;
@@ -483,7 +483,7 @@ WaterPSInput EvaluateWaterVertex(WaterVSInput v, uint instanceId)
             const float2 slope = swell.yz * depthState.vertical.x * seamWeight;
             worldPos.y += height;
             relativeSurfaceY += height;
-            /// @note The swell is evaluated after horizontal Gerstner displacement, while depth is sampled before it.
+            /// @note うねりは水平方向の Gerstner 変位の後で評価し、深度はその前に標本化する。
             tangent.y += dot(slope, tangent.xz) + swell.x * depthState.vertical.y * seamWeight;
             binormal.y += dot(slope, binormal.xz) + swell.x * depthState.vertical.z * seamWeight;
             vortexFoam = max(vortexFoam, swell.w * depthState.vertical.x * seamWeight);
@@ -527,7 +527,7 @@ WaterPSInput EvaluateWaterVertex(WaterVSInput v, uint instanceId)
             depthState, meshCellSize, time, seamWeight, riverTravelTimes);
         standingWave = WaterRiverStandingWave(basePos.xz, v.splineData.yz, transportVelocity, v.splineData.x,
             depthState.terrainDepth, meshCellSize, seamWeight, true, standingFoam, standingSection);
-        /// @note Keep the crest readable while retaining the displacement limit shared with culling and the medium atlas.
+        /// @note カリングや媒質アトラスと共有する変位の上限を保ったまま、波頭が見分けられるようにする。
         riverWave *= 1.0f - max(0.76f * standingWave.y, abs(standingWave.x) / RIVER_DISPLACEMENT_LIMIT);
     }
     const float smallWaveHeight = rippleHeight + riverWave.x + standingWave.x;
@@ -551,7 +551,7 @@ WaterPSInput EvaluateWaterVertex(WaterVSInput v, uint instanceId)
     [branch]
     if (lifetime > 0.001f && (crestFoamEnabled || shoreHistory)) {
         if (shoreHistory) {
-            /// @note The fixed shore column needs its own history only where past water can reach the foam band.
+            /// @note 固定の岸の列が独自の履歴を持つ必要があるのは、過去の水が泡の帯に届きうる場所だけ。
             const float2 terrain = SampleWaterTerrainDepth(WaterTerrainUvAtWorldXZ(worldPos.xz));
             const float maxRise = WaterMaximumWaveRise();
             shoreHistory = terrain.x > 0.0f && terrain.y >= -maxRise
@@ -594,7 +594,7 @@ WaterPSInput EvaluateWaterVertex(WaterVSInput v, uint instanceId)
     float3 normal = normalize(cross(binormal, tangent));
 
     o.svPosition = mul(float4(worldPos, 1.0f), viewProjection);
-    /// @note Bias only raster depth. Screen UVs, world height and the medium atlas retain the physical surface.
+    /// @note バイアスを掛けるのはラスタの深度だけ。スクリーン UV、ワールドの高さ、媒質アトラスは、物理的な水面のままにする。
     const float depthTieOffset = WaterHorizonDepthTieOffset(basePos.xz);
     if (depthTieOffset > 0.0f && o.svPosition.w > 0.0f) {
         const float3 forward = float3(view[0][2], view[1][2], view[2][2]);
@@ -627,7 +627,7 @@ WaterPSInput EvaluateWaterVertex(WaterVSInput v, uint instanceId)
 
 /// @brief 既存の indexed Water 経路から共有評価を呼ぶ互換 wrapper。
 /// @note SV_InstanceID は StartInstanceLocation を含まないため、候補の先頭は root constant から明示的に加算する。
-/// @note The backend resets b15 to zero for direct draws and writes the candidate offset in 24-byte indexed-indirect commands.
+/// @note バックエンドは、直接描画では b15 を 0 に戻し、24 バイトのインデックス付き間接コマンドには、候補のオフセットを書き込む。
 /// @see https://microsoft.github.io/hlsl-specs/proposals/0015-extended-command-info/ SV_InstanceID excludes StartInstanceLocation.
 cbuffer WaterGeometryDrawConstants : register(FBZZ_REGISTER(b, CB_INSTANCE_DRAW_OFFSET_SLOT))
 {

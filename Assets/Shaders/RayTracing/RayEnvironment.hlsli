@@ -45,14 +45,14 @@ void RayEnvironmentCubeCoordinates(float3 d, out uint face, out float2 uv)
     else if (a.y >= a.z) { face = d.y >= 0 ? 2u : 3u; uv = float2(d.x, d.y >= 0 ? d.z : -d.z) / a.y; }
     else { face = d.z >= 0 ? 4u : 5u; uv = float2(d.z >= 0 ? d.x : -d.x, -d.y) / a.z; }
 }
-/// @note mode 0 is absent, 1 is constant radiance, 2 is the explicit raw HDR cube; filtered IBL is never used here.
+/// @note mode 0 は無し、1 は一定の放射輝度、2 は明示した生の HDR キューブ。フィルタ済みの IBL はここでは使わない。
 float3 RayEnvironmentRadiance(float3 direction, uint mode, float3 constantRadiance, float rotation, float intensity)
 {
     if (mode == 1u) return constantRadiance;
     if (mode != 2u) return 0;
     return rayEnvironmentTexture.SampleLevel(rayLinearSampler, RayEnvironmentLocal(direction, rotation), 0).rgb * intensity;
 }
-/// @note The discrete PMF is the actual rounded CDF interval; conditional UV sampling uses the same cube Jacobian here and in NEE.
+/// @note 離散 PMF は、実際に丸めた CDF の区間とする。条件付き UV サンプリングは、ここと NEE で同じキューブのヤコビアンを使う。
 /// @see https://pbr-book.org/4ed/Light_Sources/Infinite_Area_Lights Directional importance densities.
 float RayEnvironmentPdf(float3 direction, uint mode, uint tableCount, uint faceSize, float rotation)
 {

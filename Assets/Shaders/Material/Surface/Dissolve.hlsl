@@ -17,21 +17,21 @@
 
 cbuffer MaterialConstants : register(CB_MATERIAL)
 {
-    float4 albedo;             ///< @note RGBA base color at byte offset 0.
-    float  metallic;           ///< @note Metallic factor at byte offset 16.
-    float  roughness;          ///< @note Roughness at byte offset 20.
-    float  normalStrength;     ///< @note Normal-map strength at byte offset 24.
-    float  occlusionStrength;  ///< @note AO strength at byte offset 28.
-    float3 emissiveColor;      ///< @note Edge-emission color at byte offset 32.
-    float  emissiveScale;      ///< @note Edge-emission scale at byte offset 44.
-    float2 uvTiling;           ///< @note UV tiling at byte offset 48.
-    float2 uvOffset;           ///< @note UV offset at byte offset 56.
-    float  alphaCutoff;        ///< @note Dissolve progress at byte offset 64; zero is visible and one is gone.
+    float4 albedo;             ///< @note RGBA のベースカラー。バイトオフセット 0。
+    float  metallic;           ///< @note メタリック係数。バイトオフセット 16。
+    float  roughness;          ///< @note ラフネス。バイトオフセット 20。
+    float  normalStrength;     ///< @note ノーマルマップの強さ。バイトオフセット 24。
+    float  occlusionStrength;  ///< @note AO の強さ。バイトオフセット 28。
+    float3 emissiveColor;      ///< @note 縁の発光色。バイトオフセット 32。
+    float  emissiveScale;      ///< @note 縁の発光スケール。バイトオフセット 44。
+    float2 uvTiling;           ///< @note UV のタイリング。バイトオフセット 48。
+    float2 uvOffset;           ///< @note UV のオフセット。バイトオフセット 56。
+    float  alphaCutoff;        ///< @note ディゾルブの進行度。バイトオフセット 64。0 で見え、1 で消える。
     float3 _pad0;
-    uint   textureMask;        ///< @note Texture-presence flags at byte offset 80.
+    uint   textureMask;        ///< @note テクスチャの有無フラグ。バイトオフセット 80。
     float3 _pad1;
 
-    /// @note Material::Upload writes these bindless texture indices; declared slots appear in the Inspector.
+    /// @note Material::Upload がこれらのバインドレステクスチャ添字を書き込む。宣言したスロットは Inspector に出る。
     uint texAlbedoIndex;
     uint texNormalIndex;
     uint texMetallicIndex;
@@ -72,7 +72,7 @@ float4 PSMain(PSInput p) : SV_Target0
     float3 col   = albedoSample.rgb * albedo.rgb;
     float  alpha = albedoSample.a  * albedo.a;
 
-    /// @note The narrow mask band controls the emissive dissolve edge.
+    /// @note 細いマスクの帯が、ディゾルブ縁の発光を決める。
     float  mask      = DissolveMask(uv);
     float  edgeWidth = 0.06f;
     clip(mask - alphaCutoff);
@@ -104,7 +104,7 @@ float4 PSMain(PSInput p) : SV_Target0
     float3 L      = normalize(-lightDir);
     float  shadow = ComputeShadow(texShadow, sampShadow, p.worldPos,
                                   lightViewProjection, shadowMapTexelSize, shadowBias, N, L);
-    /// @note Forward screen-space AO and contact shadow default to neutral in Deferred.
+    /// @note Forward のスクリーンスペース AO と接触シャドウは、Deferred では中立値を既定にする。
     shadow *= FBZZ_ScreenContactShadow(p.svPosition.xy);
     ao *= FBZZ_ScreenAO(p.svPosition.xy);
     FBZZWaterMediumSample receiverMedium;
@@ -112,7 +112,7 @@ float4 PSMain(PSInput p) : SV_Target0
     float3 result = Lighting_PBR(p.worldPos, N, V, L, col, met, rough,
                                  lightColor, lightIntensity, shadow, ao);
 
-    /// @note ClusteredLights selects the Point/Spot source from the b3 array, structured buffer, or cluster list.
+    /// @note ClusteredLights は Point/Spot の供給元を、b3 の配列・構造化バッファ・クラスターリストから選ぶ。
     FBZZ_PUNCTUAL_BEGIN(p.worldPos, p.svPosition.xy, N)
         const float3 sourceTransmittance = Lighting_WaterPunctualTransmittance(
             p.worldPos, _fbzzLight, ps, receiverInWater, receiverMedium);
@@ -125,7 +125,7 @@ float4 PSMain(PSInput p) : SV_Target0
         : float3(1.0f, 1.0f, 1.0f);
     result += emissiveTex * emissiveColor * emissiveScale;
 
-    /// @note The edge band is twice the regular emissive scale; edgeFactor is one outside the band and zero at the cutoff.
+    /// @note 縁の帯は通常の発光スケールの 2 倍。edgeFactor は帯の外で 1、カットオフで 0 になる。
     result += emissiveColor * emissiveScale * 2.0f * (1.0f - edgeFactor);
 
     return float4(result, alpha);

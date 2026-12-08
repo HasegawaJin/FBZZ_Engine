@@ -5,8 +5,8 @@
 #ifndef FBZZ_RAY_REFLECTION_MOTION_HLSLI
 #define FBZZ_RAY_REFLECTION_MOTION_HLSLI
 
-/// @note Kind1 is an opaque reflected mesh terminal; kind2 is a thin transmitted mesh terminal with a known constant reflected environment.
-/// @note The immutable scene/content key proves unchanged terminal geometry and material; owner/generation/primitive still identify the actual terminal.
+/// @note Kind1 は不透明な反射メッシュの終端。Kind2 は、既知の一定の反射環境を持つ、薄い透過メッシュの終端。
+/// @note 変更されないシーン・コンテンツのキーは、終端のジオメトリとマテリアルが変わっていないことを証明する。実際の終端は、所有者・世代・プリミティブで特定する。
 struct RayReflectionMotionGuide
 {
     float4 terminalPositionParameter;
@@ -19,7 +19,7 @@ struct RayReflectionSurface
     RayReflectionMotionGuide motion;
 };
 
-/// @note These optional guides describe direct first-interface branches only, never the dominant branch of a multi-path sum.
+/// @note これらの任意のガイドが表すのは、最初の界面の直接の分岐だけ。複数パスの総和で支配的な分岐は表さない。
 struct RayReflectionGlassMotion
 {
     RayReflectionMotionGuide reflected, transmitted;

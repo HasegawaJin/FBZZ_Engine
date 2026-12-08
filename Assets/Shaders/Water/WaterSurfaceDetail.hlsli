@@ -30,7 +30,7 @@ struct WaterCurrentAdvection
 };
 
 /// @brief Trace the two noise samples upstream along the local world XZ velocity [m/s].
-/// @note Each sample fades out as its phase wraps, bounding the distance traced through a curved velocity field.
+/// @note 各標本は、位相が一巡するとフェードアウトする。これにより、曲がった速度場の中を辿る距離に上限が付く。
 WaterCurrentAdvection WaterCurrentAt(float2 velocity, float time)
 {
     const float period = 1.6f;
@@ -93,7 +93,7 @@ float3 WaterDetailGradient(float2 worldXZ, float2 flowDir, float2 flowTravel, fl
 
     /// @note オクターブごとに座標を回し、格子が縞として残らないようにする。異方スケールを
     /// @note 初期値に畳んでおけば、以降は回転を掛け足すだけで両方が同時に効く。
-    /// @note Rotating absolute world coordinates by a varying flow direction shears the noise at bends.
+    /// @note 絶対的なワールド座標を、変化する流れの向きで回転させると、曲がり角でノイズがせん断される。
     float2x2 m = followCurrent ? float2x2(1.0f, 0.0f, 0.0f, 1.0f) : aniso;
     const float2x2 step = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
 
@@ -258,7 +258,7 @@ float4 SampleWaterNormal(float2 worldXZ, float2 uv, float2 flowDir, float2 flowT
         flowTravel = 0.0f;
     }
 
-    /// @note Use the warped coordinate's footprint for mip selection and keep the unwarped footprint as a lower bound.
+    /// @note ミップの選択には、ワープした座標の足跡を使い、ワープ前の足跡を下限として保つ。
     dWorldDx += ddx(warpOffset);
     dWorldDy += ddy(warpOffset);
     float detailFootprint = max(footprint, max(length(dWorldDx), length(dWorldDy)));
@@ -276,7 +276,7 @@ float4 SampleWaterNormal(float2 worldXZ, float2 uv, float2 flowDir, float2 flowT
 
     float2 ripple = DecodeWaterRipple(g_rippleTex.Sample(g_samplerClamp, uv).rgb).rg
                  * WaterLocalDataWeight(uv);
-    /// @note A flat interaction normal contributes zero slope. Bound the conversion at grazing slopes.
+    /// @note 平らな相互作用の法線は、傾き 0 を与える。すれすれの傾きでは、変換に上限を設ける。
     /// @see https://jcgt.org/published/0009/03/04/ Mikkelsen (2020), surface gradient composition.
     float rippleNormalZ = sqrt(saturate(1.0f - dot(ripple, ripple)));
     grad -= 0.5f * ripple / max(rippleNormalZ, 0.25f);

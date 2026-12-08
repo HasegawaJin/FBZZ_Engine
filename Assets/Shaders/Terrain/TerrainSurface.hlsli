@@ -20,7 +20,7 @@ cbuffer TerrainCB : register(CB_OBJECT)
 {
     float4x4 worldMatrix;      ///< @note テレインローカル → ワールド
     float4x4 wvpMatrix;        ///< @note テレインローカル → クリップ
-    float4   weather;          ///< @note x=wetness y=darkening z=puddleAmount w=material LOD distance [world m]
+    float4   weather;          ///< @note x=wetness y=darkening z=puddleAmount w=マテリアル LOD の距離 [ワールド m]
     float4   terrainParams;    ///< @note x=ローカル幅 X [m] y=ローカル奥行 Z [m] z=heightBlendDepth w=自動ブレンドを持つ層があるか
     uint     layerBufferIndex; ///< @note TerrainLayer 配列の bindless 添字
     uint     layerCount;
@@ -201,7 +201,7 @@ TerrainCandidates GatherPaintedCandidates(float2 uv)
             const int2 coord = min(base + int2(dx, dy), size - 1);
             const float4 indices = g_splatIndices.Load(int3(coord, 0));
             const float4 weights = g_splatWeights.Load(int3(coord, 0));
-            /// @note Most authored texels have one painted layer. Other texels can still use any of the four slots.
+            /// @note オーサリングしたテクセルの大半は、ペイントしたレイヤーが 1 つだけ。それ以外のテクセルも、4 つのスロットのどれでも使える。
             const uint slots = any(weights.yzw > 0.0f) ? 4u : 1u;
             [loop]
             for (uint s = 0; s < slots; ++s)
@@ -433,7 +433,7 @@ float3 SampleTerrainAlbedo(TerrainLayer layer, TerrainProjection projection)
     return albedo;
 }
 
-/// @note Geometry and layer weights stay independent of material LOD so painted boundaries remain in place.
+/// @note ジオメトリとレイヤーの重みは、マテリアルの LOD に依存させない。ペイントした境界が動かないようにするため。
 float TerrainMaterialDetail(float3 worldPosition)
 {
     if (weather.w <= 0.0f) return 1.0f;

@@ -142,7 +142,7 @@ bool RayIndices(RayHitRecord record, uint primitive, out uint3 indices)
     }
     return all(indices < record.vertexCount);
 }
-/// @note Only nonopaque candidates reach this test. Automatic opaque commits preserve full coverage without late alpha rejection.
+/// @note この判定に来るのは、不透明でない候補だけ。自動で確定した不透明のヒットは、後からアルファで棄却せず、全面のカバレッジを保つ。
 bool AcceptRayCandidate(uint instance, uint primitive, float2 bary, out bool valid)
 {
     valid = false;
@@ -514,7 +514,7 @@ float DirectIncidentIor(PathHit hit, float3 direction)
 {
     return DirectTransmission(hit, direction) ? hit.etaT : hit.etaI;
 }
-/// @note Rough transmission NEE starts in the outgoing medium, not the medium from which the camera path arrived.
+/// @note 粗い透過の NEE は、カメラのパスが来た媒質ではなく、出ていく側の媒質から始める。
 /// @see https://pbr-book.org/4ed/Light_Transport_II_Volume_Rendering/Volume_Scattering_Integrators Transmittance on the sampled light connection
 float3 DirectTransmittance(PathHit hit, float3 direction, float distance)
 {
@@ -617,8 +617,8 @@ uint SampleDielectric(PathHit hit, float3 incident, float etaI, float etaT, inou
     return dot(direction, geometricNormal) < 0 ? 1u : 0u;
 }
 
-/// @note Smooth thin sheets preserve direction, so NEE can include their two-interface transmittance without a refractive shadow approximation.
-/// @note Solid boundaries remain blockers for straight NEE; their refracted paths are sampled by BSDF transport.
+/// @note 滑らかな薄いシートは方向を保つので、NEE は、屈折シャドウの近似を使わずに、2 界面ぶんの透過率を含められる。
+/// @note 直進する NEE では、ソリッドの境界は遮蔽物のまま。屈折する経路は、BSDF の輸送でサンプリングする。
 float3 VisibilityThroughThin(float3 origin, float3 direction, float distance, float incidentIor,
     uint emitterInstance = 0xFFFFFFFFu, uint emitterPrimitive = 0xFFFFFFFFu,
     float targetDistance = 0, float targetError = 0, uint targetShape = 0xFFFFFFFFu)
@@ -727,7 +727,7 @@ float3 SampleEmitter(PathHit hit, float3 view, inout uint rng, out float3 diffus
         bool covered = AcceptRayCandidate(emitter.instanceId, emitter.primitiveId,
             sampledBary, valid);
         if (!valid) return asfloat(0x7FC00000u);
-        /// @note Alpha holes are null area samples, not a conditional PDF. Hit MIS uses the same full triangle area density.
+        /// @note アルファの穴は null の面積サンプルで、条件付き PDF ではない。ヒットの MIS も、同じ三角形全体の面積密度を使う。
         if (!covered) return 0;
     }
     float3 emittedRadiance = emitter.emission;

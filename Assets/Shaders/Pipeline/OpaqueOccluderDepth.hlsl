@@ -30,6 +30,6 @@ void PSMain(DepthVertex input)
 {
     const float2 uv = input.uv * uvTiling + uvOffset;
     const float alpha = ((textureMask & 1u) ? g_albedo.Sample(g_sampler, uv).a : 1.0f) * albedo.a;
-    /// @note The rounding margin can leave holes in the seed without inventing opaque coverage.
+    /// @note 丸めの余裕で、種に穴が残ることはあっても、存在しない不透明なカバレッジは作らない。
     clip(alpha - alphaCutoff - 1.0e-5f);
 }

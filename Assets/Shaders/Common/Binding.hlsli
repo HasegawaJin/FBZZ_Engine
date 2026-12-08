@@ -9,13 +9,13 @@
 #define FBZZ_REGISTER(prefix, slot) FBZZ_REGISTER_TOKEN(prefix, slot)
 
 /// @note ---- cbuffer --------------------------------------------------------
-#define CB_CAMERA       FBZZ_REGISTER(b, CB_CAMERA_SLOT)  /// @note CameraConstants   per-frame
-#define CB_OBJECT       FBZZ_REGISTER(b, CB_OBJECT_SLOT)  /// @note ObjectConstants   per-draw
-#define CB_MATERIAL     FBZZ_REGISTER(b, CB_MATERIAL_SLOT)  /// @note MaterialConstants per-material
-#define CB_LIGHT        FBZZ_REGISTER(b, CB_LIGHT_SLOT)  /// @note LightConstants    per-frame
-#define CB_SHADOW       FBZZ_REGISTER(b, CB_SHADOW_SLOT)  /// @note ShadowConstants   per-frame
-#define CB_POSTPROC     FBZZ_REGISTER(b, CB_POSTPROC_SLOT)  /// @note PostProcConstants per-pass
-#define CB_SKINNING     FBZZ_REGISTER(b, CB_SKINNING_SLOT)  /// @note SkinningConstants per-animated draw
+#define CB_CAMERA       FBZZ_REGISTER(b, CB_CAMERA_SLOT)  /// @note CameraConstants   フレームごと
+#define CB_OBJECT       FBZZ_REGISTER(b, CB_OBJECT_SLOT)  /// @note ObjectConstants   描画ごと
+#define CB_MATERIAL     FBZZ_REGISTER(b, CB_MATERIAL_SLOT)  /// @note MaterialConstants マテリアルごと
+#define CB_LIGHT        FBZZ_REGISTER(b, CB_LIGHT_SLOT)  /// @note LightConstants    フレームごと
+#define CB_SHADOW       FBZZ_REGISTER(b, CB_SHADOW_SLOT)  /// @note ShadowConstants   フレームごと
+#define CB_POSTPROC     FBZZ_REGISTER(b, CB_POSTPROC_SLOT)  /// @note PostProcConstants パスごと
+#define CB_SKINNING     FBZZ_REGISTER(b, CB_SKINNING_SLOT)  /// @note SkinningConstants アニメーション描画ごと
 #define CB_ATMOSPHERE   FBZZ_REGISTER(b, CB_ATMOSPHERE_SLOT)  /// @note AtmosphereConstants per-frame (Skydome のみ)
 
 /// @note Velocity パス専用: 前フレームのボーンパレット。
@@ -32,7 +32,7 @@
 /// @note 意味が無く、逆に UI だけ離れた番号を使うと DrawCall の埋め方が UI だけ
 /// @note 例外になる。代わりに UI シェーダーは Constants.hlsli を include しない、
 /// @note という制約を UICommon.hlsli の #error で機械的に守らせる。
-#define CB_UI           FBZZ_REGISTER(b, CB_UI_SLOT)  /// @note UIConstants per-draw (ortho / color / uvRect / rect)
+#define CB_UI           FBZZ_REGISTER(b, CB_UI_SLOT)  /// @note UIConstants 描画ごと (ortho / color / uvRect / rect)
                             /// @note マテリアルパラメータは CB_MATERIAL (b2) を使う。
                             /// @note 名前も MaterialConstants に揃えること — シェーダー
                             /// @note リフレクションは cbuffer 名で探すため、名前を変えると
@@ -46,7 +46,7 @@
 /// @note (DX11Shader/DX12Shader::BuildDescriptor)。デカール定数をそこへ置くと
 /// @note .mat の params を 1 つも束縛できず、デカールだけマテリアルを持てない
 /// @note 例外になる。b2 は材質へ明け渡し、エンジン側は空きスロットへ逃がす。
-#define CB_DECAL        FBZZ_REGISTER(b, CB_DECAL_SLOT) /// @note DecalConstants per-decal
+#define CB_DECAL        FBZZ_REGISTER(b, CB_DECAL_SLOT) /// @note DecalConstants デカールごと
                             /// @note デカール材質のパラメータは CB_MATERIAL (b2)。
                             /// @note 契約は Material/Decal/DecalCommon.hlsli が持つ。
 
@@ -58,7 +58,7 @@
 /// @note CB_DECAL とまったく同じ理由。リフレクションは cbuffer 名 "MaterialConstants" を
 /// @note b2 に探すため、ここを占有するとパーティクル材質だけ .mat の [params] を
 /// @note 1 つも持てない例外になる。b2 は材質へ明け渡し、エンジン側は空きスロットへ逃がす。
-#define CB_PARTICLE     FBZZ_REGISTER(b, CB_PARTICLE_SLOT) /// @note ParticleRenderConstants per-emitter
+#define CB_PARTICLE     FBZZ_REGISTER(b, CB_PARTICLE_SLOT) /// @note ParticleRenderConstants エミッターごと
                             /// @note パーティクル材質のパラメータは CB_MATERIAL (b2)。
                             /// @note 契約は Material/Effects/ParticleMaterial.hlsli が持つ。
 
@@ -72,20 +72,20 @@
 /// @note b0〜b13 は既に全て別用途で埋まっている。残像の描画は大気も空も読まないので、
 /// @note このパスに限り b6 が空く (CB_PREV_SKINNING が b2 を借りるのと同じ作法)。
 /// @note MeshTrail / SkinnedMeshTrail とその材質シェーダー以外がこの名前を使ってはいけない。
-#define CB_MESHTRAIL    FBZZ_REGISTER(b, CB_MESHTRAIL_SLOT)  /// @note MeshTrailConstants per-sample
+#define CB_MESHTRAIL    FBZZ_REGISTER(b, CB_MESHTRAIL_SLOT)  /// @note MeshTrailConstants サンプルごと
                             /// @note 残像材質のパラメータは CB_MATERIAL (b2)。
                             /// @note 契約は Material/Effects/MeshTrailMaterial.hlsli が持つ。
 
 /// @note ---- Texture (マテリアル, per-draw) ----------------------------------
 #define TEX_ALBEDO          FBZZ_REGISTER(t, TEX_ALBEDO_SLOT)
 #define TEX_NORMAL          FBZZ_REGISTER(t, TEX_NORMAL_SLOT)
-#define TEX_METALLIC_ROUGH  FBZZ_REGISTER(t, TEX_METALLIC_ROUGH_SLOT)  /// @note R=metallic  G=roughness
+#define TEX_METALLIC_ROUGH  FBZZ_REGISTER(t, TEX_METALLIC_ROUGH_SLOT)  /// @note R=メタリック  G=ラフネス
 #define TEX_EMISSIVE        FBZZ_REGISTER(t, TEX_EMISSIVE_SLOT)
 #define TEX_AO              FBZZ_REGISTER(t, TEX_AO_SLOT)
 
 /// @note ---- Texture (パスリソース, per-pass) --------------------------------
-#define TEX_GBUFFER0    FBZZ_REGISTER(t, TEX_GBUFFER0_SLOT)   /// @note albedo(RGB) + roughness(A)
-#define TEX_GBUFFER1    FBZZ_REGISTER(t, TEX_GBUFFER1_SLOT)   /// @note normal(RGB) + metallic(A)
+#define TEX_GBUFFER0    FBZZ_REGISTER(t, TEX_GBUFFER0_SLOT)   /// @note アルベド(RGB) + ラフネス(A)
+#define TEX_GBUFFER1    FBZZ_REGISTER(t, TEX_GBUFFER1_SLOT)   /// @note 法線(RGB) + メタリック(A)
 #define TEX_DEPTH       FBZZ_REGISTER(t, TEX_DEPTH_SLOT)
 #define TEX_SHADOW      FBZZ_REGISTER(t, TEX_SHADOW_SLOT)
 #define TEX_SSAO        FBZZ_REGISTER(t, TEX_SSAO_SLOT)

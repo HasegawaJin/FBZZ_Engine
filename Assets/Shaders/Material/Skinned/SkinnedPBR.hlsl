@@ -36,7 +36,7 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float3 _pad0;
     uint   textureMask;
     float2 _pad1;
-    float  parallaxDepth;      ///< @note Maximum recess in world metres. offset 92
+    float  parallaxDepth;      ///< @note ワールドメートルで測った最大の凹み。offset 92
     float  clearcoat;
     float  clearcoatRoughness;
     float  sheen;
@@ -99,7 +99,7 @@ float4 PSMain(PSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
     float  alpha = rawAlbedo.a * albedo.a;
     clip(alpha - alphaCutoff);
 
-    /// @note Cutout coverage is shared with shadow, depth and velocity passes at the undisplaced UV.
+    /// @note カットアウトのカバレッジは、変位前の UV でシャドウ・深度・速度パスと共有する。
     const ParallaxSurface parallax = ResolveParallaxSurface(tex5Index, sampDefault,
         baseUv, uvDx, uvDy, p.worldPos, worldPositionDx, worldPositionDy, parallaxDepth, textureMask);
     const float2 uv = parallax.uv;

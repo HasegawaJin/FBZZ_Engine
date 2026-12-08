@@ -39,7 +39,7 @@ float3 WaveGroupEnvelope(int index, float2 D, float k, float omega, float2 world
     return float3(1.0f + depth * sin(phase), depth * cos(phase) * groupK * groupDir);
 }
 
-/// @note Keep the crest gain and the height bound in sync with WaterComponent.
+/// @note 波頭のゲインと高さの上限は、WaterComponent と同期させる。
 static const float kWaterCrossingCrestGain = 0.85f;
 
 struct WaterCrossingCrest {
@@ -54,7 +54,7 @@ float WaterMaximumWaveRise()
 }
 
 /// @return x is additional height in meters and yz are its undisplaced world XZ derivatives.
-/// @note S^2 - dot(V,V) is the sum of positive crest products weighted by 2 * (1 - dot(D_i,D_j)).
+/// @note S^2 - dot(V,V) は、2 * (1 - dot(D_i,D_j)) で重み付けした、波頭の積の正の項の総和。
 /// @see https://doi.org/10.1017/jfm.2018.886 McAllister et al. (2019), crest focusing in crossing seas.
 float3 WaterCrossingCrestDisplacement(WaterCrossingCrest crest, float3 attenuation)
 {

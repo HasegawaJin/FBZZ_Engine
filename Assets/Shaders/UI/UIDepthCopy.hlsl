@@ -20,7 +20,7 @@ FBZZFullscreenVertex VSMain(uint id : SV_VertexID)
 
 float PSMain(FBZZFullscreenVertex input) : SV_Depth
 {
-    /// @note Camera HDR uses Reversed-Z; the final viewport/backbuffer can use conventional Z.
+    /// @note カメラの HDR は Reversed-Z を使う。最終的なビューポート・バックバッファは、通常の Z を使うことがある。
     float depth = sceneDepth.SampleLevel(pointClamp, input.uv, 0).r;
     return depthOptions.x > 0.5f ? depth : 1.0f - depth;
 }

@@ -25,7 +25,7 @@ float4 SampleParallaxNeighbours(Texture2D heightMap, SamplerState surfaceSampler
 }
 
 /// @param depth Maximum recess in world metres. The height map's linear red channel is white at the mesh surface.
-/// @note Position and tiled UV derivatives are taken before divergent flow. The UV Jacobian handles mirrored UVs and non-uniform scale.
+/// @note 位置とタイリングした UV の微分は、分岐する制御フローの前に取る。UV のヤコビアンが、ミラーされた UV と不均一なスケールを扱う。
 /// @see https://advances.realtimerendering.com/s2006/Tatarchuk-POM.pdf Height Field Profile: Ray Intersection.
 ParallaxSurface TraceParallaxOcclusion(uint heightIndex, SamplerState surfaceSampler,
     ParallaxSurface surface, float2 uvDx, float2 uvDy, float3 worldDx, float3 worldDy,
@@ -44,7 +44,7 @@ ParallaxSurface TraceParallaxOcclusion(uint heightIndex, SamplerState surfaceSam
     const float distanceFade = smoothstep(0.25f, 1.25f, coverage);
     if (distanceFade <= 0.0f) return surface;
 
-    /// @note The tiled UV gradients are in UV per world metre, including mirrored charts and nonuniform scale.
+    /// @note タイリングした UV の勾配は、ミラーされたチャートや不均一なスケールを含めて、ワールドの 1 m あたりの UV で表す。
     const float3 gradU = uvDx.x * pixelX + uvDy.x * pixelY;
     const float3 gradV = uvDx.y * pixelX + uvDy.y * pixelY;
     const float3 uDirection = SafeNormalize(gradU, SafeNormalize(gradV, float3(0, 0, 0)));
@@ -88,13 +88,13 @@ ParallaxSurface TraceParallaxOcclusion(uint heightIndex, SamplerState surfaceSam
         surface.uv, uvDx, uvDy, alongU, alongV);
     const float4 horizon = saturate((neighbours - hitHeight) * 2.0f);
     surface.occlusion = 1.0f - (0.75f * distanceFade) * dot(horizon, float4(0.25f, 0.25f, 0.25f, 0.25f));
-    /// @note The sample pair spans reliefDepth metres, which cancels the height-to-metres multiplier in the slope.
+    /// @note 標本の組は reliefDepth メートルにまたがるので、傾きの中にある高さからメートルへの倍率が打ち消される。
     surface.normalOffset = ((neighbours.y - neighbours.x) * uDirection
         + (neighbours.w - neighbours.z) * vDirection) * distanceFade;
     return surface;
 }
 
-/// @note Slot 5 is the height map in the standard material contract. Do not resolve its descriptor before checking the mask.
+/// @note 標準のマテリアルの契約では、スロット 5 がハイトマップ。マスクを確認する前に、そのディスクリプタを解決してはならない。
 static const uint FBZZ_PARALLAX_HEIGHT_SLOT = SRV_PARALLAX_HEIGHT_SLOT;
 
 ParallaxSurface ResolveParallaxSurface(uint heightIndex, SamplerState surfaceSampler,

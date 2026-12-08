@@ -7,7 +7,7 @@
 #undef VSMain
 #include "Common/IntegerHash.hlsli"
 
-/// @note The procedural grid width matches WaterRenderPass.cpp. Fade before its edges can enter the view.
+/// @note 手続き型の格子の幅は WaterRenderPass.cpp と一致させる。端がビューに入る前にフェードさせる。
 static const uint SPRAY_GRID_WIDTH = 21u;
 static const float SPRAY_CELL_SIZE = 4.0f;
 static const float SPRAY_INTERVAL = 0.82f;
@@ -27,7 +27,7 @@ float WaterSprayRandom(uint seed)
     return float(seed >> 8u) * (1.0f / 16777216.0f);
 }
 
-/// @note A time bin and world cell identify a launch independently of the camera and previous frames.
+/// @note 時間ビンとワールドのセルで、カメラや前フレームに依存せずに発射を特定する。
 /// @see https://matthias-research.github.io/pages/publications/tallCells.pdf Chentanez and Müller, water spray as a separate particle representation.
 WaterSprayInput VSMain(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 {

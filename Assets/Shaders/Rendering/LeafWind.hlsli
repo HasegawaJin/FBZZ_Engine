@@ -4,7 +4,7 @@
 /// @date    2026-11-05
 #ifndef FBZZ_LEAF_WIND_HLSLI
 #define FBZZ_LEAF_WIND_HLSLI
-/// @note Strength is in model metres; the root mask fixes the base and world phase decorrelates neighbouring trees.
+/// @note 強さはモデル空間のメートル。根元のマスクで付け根を固定し、ワールド空間の位相で隣り合う木の動きを無相関にする。
 float3 FbzzLeafWindDeform(float3 localPosition, float2 uv, float4x4 objectWorld, float sampleTime,
                         bool deformFrame, inout float3 normal, inout float3 tangent)
 {
@@ -21,7 +21,7 @@ float3 FbzzLeafWindDeform(float3 localPosition, float2 uv, float4x4 objectWorld,
     const float2 offset = float2(gust + flutter, gust * 0.36f - flutter * 0.4f);
     if (deformFrame)
     {
-        /// @note Differentiate the spatial wind field at fixed material UV. The vertex layout carries no UV gradient.
+        /// @note 固定のマテリアル UV で、空間的な風の場を微分する。頂点のレイアウトに UV の勾配は無い。
         const float maskSlope = mask > 0.0f && mask < 1.0f ? 0.5f : 0.0f;
         const float3 maskGradient = float3(0.0f, maskSlope, 0.0f);
         const float3 flutterGradient = cos(flutterPhase) * flutterAmplitude * flutterAxis;
@@ -34,7 +34,7 @@ float3 FbzzLeafWindDeform(float3 localPosition, float2 uv, float4x4 objectWorld,
         const float determinant = dot(jacobianX, cofactorX);
         if (abs(determinant) > 1.0e-4f)
         {
-            /// @note Normals use the inverse transpose, tangents use the deformation Jacobian.
+            /// @note 法線には逆転置行列、接線には変形のヤコビアンを使う。
             normal = sign(determinant) * (normal.x * cofactorX
                 + normal.y * cross(jacobianZ, jacobianX) + normal.z * cross(jacobianX, jacobianY));
             tangent += float3(dot(offsetX, tangent), 0.0f, dot(offsetZ, tangent));

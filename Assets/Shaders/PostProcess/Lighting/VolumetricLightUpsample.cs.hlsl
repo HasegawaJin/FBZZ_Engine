@@ -64,7 +64,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
             float2 spatial = lerp(1.0f - fraction, fraction, float2(x, y));
             float relativeDelta = delta / depthWidth;
             const float2 spatialDelta = float2(x, y) - fraction;
-            /// @note Low-frequency quarter-resolution volume estimates use a wider depth-aware reconstruction to suppress sparse-light noise.
+            /// @note 低周波の 1/4 解像度のボリューム推定には、より広い深度考慮の再構築を使い、光が疎なときのノイズを抑える。
             float spatialWeight = quarter ? exp2(-dot(spatialDelta, spatialDelta)) : spatial.x * spatial.y;
             float weight = spatialWeight * exp2(-relativeDelta * relativeDelta);
             sum += sampleValue.rgb * weight;

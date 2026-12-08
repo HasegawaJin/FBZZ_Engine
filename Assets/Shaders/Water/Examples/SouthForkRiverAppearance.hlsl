@@ -9,7 +9,7 @@
 
 float4 PSMain(WaterPSInput input) : SV_Target0
 {
-    /// @note Use the unperturbed height so the overlap with Horizontal Sea does not shift with each wave.
+    /// @note 摂動を加える前の高さを使い、Horizontal Sea との重なりが波ごとにずれないようにする。
     const float coverage = smoothstep(-0.04f, 0.32f, input.baseWorldY);
     float4 shaded = ShadeSouthForkWater(input);
     shaded.a *= coverage;

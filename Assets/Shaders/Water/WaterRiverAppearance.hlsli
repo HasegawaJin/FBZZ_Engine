@@ -100,7 +100,7 @@ float4 WaterRiverStandingStreak(float4 profile, float streakHeight, float alongS
     const float edgeAA = min(0.5f * fwidth(alongMagnitude), 0.10f);
     [branch] if (!any(profile > 0.0f) && trail.x <= 0.001f) return float4(packet, 0.0f, 0.0f, 0.0f);
 
-    /// @note The reflective water and the foam use contours of the same backtraced packet and tear at the same moving gaps.
+    /// @note 反射する水と泡は、同じ逆追跡したパケットの等高線を使い、動く同じ隙間で切れる。
     const float shoulder = smoothstep(0.49f - heightAA, 0.69f + heightAA, streakHeight);
     const float core = smoothstep(0.58f - heightAA, 0.75f + heightAA, streakHeight);
     const float wide = smoothstep(0.41f - heightAA, 0.64f + heightAA, streakHeight);
@@ -114,7 +114,7 @@ float4 WaterRiverStandingStreak(float4 profile, float streakHeight, float alongS
     return float4(lerp(focused, wide, spread) * connected, split, foamBody * connected, core * connected);
 }
 
-/// @note Depth-limited breaking uses the visual wave height relative to the wet column and the local Froude cue.
+/// @note 水深で制限される砕波には、水柱に対する見た目の波高と、局所のフルード数の手がかりを使う。
 /// @see https://www.fhwa.dot.gov/engineering/hydraulics/pubs/hif19059.pdf HEC-25 §5.2, wave breaking in shallow water.
 float WaterRiverBreakingSource(float depth, float speed, float waveAmplitude)
 {
@@ -145,7 +145,7 @@ float4 WaterRiverCrestHistory(WaterRiverWavePhase phase, float2 pixelVelocity, f
     return float4(max(rim.x, 0.88f * rim.y), useShort ? ages.y : ages.x, max(remaining.x, remaining.y), visualAge);
 }
 
-/// @note Scale both GGX axes around the same mean roughness and use the isotropic denominator guard at every aspect ratio.
+/// @note GGX の両軸を同じ平均ラフネスを中心に拡大縮小し、どの縦横比でも等方の分母のガードを使う。
 /// @see https://pbr-book.org/4ed/Reflection_Models/Roughness_Using_Microfacet_Theory PBRT v4 §9.6, anisotropic Trowbridge–Reitz.
 float3 WaterRiverSunSpecular(float3 normal, float3 viewDir, float3 lightDir, float f0,
     float roughness, float3 tangent, float3 binormal, float anisotropy)
@@ -183,7 +183,7 @@ struct WaterRiverAppearanceState
     float foamProximity;
 };
 
-/// @note Derivatives are evaluated with the same coverage and local velocity used by the standard pixel shader.
+/// @note 微分は、標準のピクセルシェーダーと同じカバレッジと局所速度で評価する。
 WaterRiverAppearanceState EvaluateWaterRiverAppearance(WaterPSInput p, WaterMaterialBlendTarget material,
     WaterRiverObstacleFlow obstacleFlow, float2 flowDir, float currentSpeed, float driftScale,
     float2 baseDX, float2 baseDY, float footprint, float2x2 worldToPixel, float2 splineTerrainDepth,
@@ -242,18 +242,18 @@ WaterRiverAppearanceState EvaluateWaterRiverAppearance(WaterPSInput p, WaterMate
             * smoothstep(0.025f, 0.14f, splineMeanDepth);
         const float2 acrossFlow = float2(-flowDir.y, flowDir.x);
         const float crossFootprint = max(abs(dot(baseDX, acrossFlow)), abs(dot(baseDY, acrossFlow)));
-        /// @note At a grazing view the stripe can still be resolved across the current. Cap its range with the full footprint.
+        /// @note すれすれの視線でも、縞は流れを横切る方向で解像できることがある。範囲は足跡全体で打ち切る。
         const float streakFootprint = max(crossFootprint, 0.42f * footprint);
         result.streakVisibility = wetCurrent * (1.0f - smoothstep(0.30f, 1.10f, streakFootprint * streakScale));
         const float driftSpeed = min(currentSpeed * driftScale, 5.0f);
         const float2 velocity = flowDir * driftSpeed;
         const float2 pixelVelocity = mul(worldToPixel, velocity);
-        /// @note Dv/Dt includes both the velocity variation along the streamline and the unsteady wake.
+        /// @note Dv/Dt には、流線に沿った速度の変化と、非定常の後流の両方が含まれる。
         const float driftRatio = driftSpeed / max(currentSpeed, 1.0e-4f);
         float2 acceleration = ddx(velocity) * pixelVelocity.x + ddy(velocity) * pixelVelocity.y
             + driftRatio * obstacleFlow.timeAcceleration;
         acceleration *= min(1.0f, 0.16f * driftSpeed / max(length(acceleration), 1.0e-5f));
-        /// @note Keep the upstream terrain lookup on the shorter, isotropic range.
+        /// @note 上流側の地形の参照は、より短い等方の範囲に留める。
         const float transportVisibility = wetCurrent * (1.0f - smoothstep(0.30f, 1.10f, footprint * streakScale));
         [branch] if (standingSource.x > 0.001f && material.foam.z > 0.0f && material.crestFoam.w > 0.001f
             && transportVisibility > 0.0f) {
@@ -265,7 +265,7 @@ WaterRiverAppearanceState EvaluateWaterRiverAppearance(WaterPSInput p, WaterMate
         const float3 streak = WaterRiverStreakAt(p.baseWorldXZ, flowDir, velocity, acceleration,
             time, streakScale, result.streakVisibility, worldToPixel);
         result.streakPacket = smoothstep(0.43f, 0.70f, streak.z);
-        /// @note Keep the ends of bright streaks sloped along the current so they visibly travel downstream.
+        /// @note 明るい筋の端は流れに沿って傾けておき、下流へ進んでいるのが見えるようにする。
         const float alongSlope = dot(streak.xy, flowDir);
         result.standingStreak.x = result.streakPacket;
         [branch] if (g_riverWaveParams.x > 0.0f)
@@ -283,7 +283,7 @@ WaterRiverAppearanceState EvaluateWaterRiverAppearance(WaterPSInput p, WaterMate
         const float2 shapedSlope = acrossSlope * acrossGain + flowDir * (alongGain * alongSlope);
         const float standingDetail = dot(result.standingWave, float2(0.72f, 0.26f));
         result.flowSlope = shapedSlope * (0.52f * (1.0f + standingDetail) * result.streakVisibility * max(material.detail.z, 0.0f));
-        /// @note The same moving patches that carry foam give the river crests an uneven profile.
+        /// @note 泡を運ぶ同じ動くパッチが、川の波頭に不均一な輪郭を与える。
         const float crestPatch = 0.65f + 0.35f * result.streakPacket * result.streakVisibility;
         result.crestDetail = (0.15f + 0.06f * result.rapids) * crestPatch * wetCurrent * saturate(material.detail.z);
         result.shoreFoamBreakup = 1.0f - 0.62f * result.streakVisibility * (1.0f - result.streakPacket);
@@ -300,7 +300,7 @@ WaterRiverAppearanceState EvaluateWaterRiverAppearance(WaterPSInput p, WaterMate
         float birthDepth = splineMeanDepth;
         [branch] if (g_terrainInfoParams.x > 0.5f && splineTerrainDepth.x > 0.0f
             && (traceCrest || (material.foam.z > 0.0f && filament > 0.0f))) {
-            /// @note Both foam paths share one terrain query at the selected crest age when its residual foam is visible.
+            /// @note 残った泡が見えるとき、2 つの泡の経路は、選んだ波頭の経過時間での地形クエリ 1 回を共有する。
             const float sourceAge = traceCrest ? crestHistory.y : 1.35f;
             const float2 upstreamPixel = mul(worldToPixel, WaterRiverBacktrace(velocity, acceleration, sourceAge));
             const float2 upstreamUv = p.uv + uvDX * upstreamPixel.x + uvDY * upstreamPixel.y;
@@ -308,7 +308,7 @@ WaterRiverAppearanceState EvaluateWaterRiverAppearance(WaterPSInput p, WaterMate
             const float sourceDepth = min(authoredDepth, source.y);
             birthDepth = lerp(splineMeanDepth, sourceDepth, saturate(source.x));
             const float sourceRapids = WaterRapidsWeight(currentSpeed, sourceDepth);
-            /// @note Release bank foam where the traced flow moves out of the shallows.
+            /// @note 追跡した流れが浅瀬から出ていく場所で、岸の泡を放出する。
             const float leavingBank = smoothstep(0.04f, 0.25f, splineMeanDepth - sourceDepth);
             const float bankFoam = WaterSplineShoreCoverage(sourceDepth, foamThreshold, foamFade) * leavingBank;
             result.carriedFoam = source.x * filament * max(0.73f * sourceRapids, 0.43f * bankFoam);

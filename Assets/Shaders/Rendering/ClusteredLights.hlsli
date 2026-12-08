@@ -287,7 +287,7 @@ PunctualSample FBZZ_EvalPunctual(PunctualLight lt, float3 worldPos, float3 N)
 /// @note 呼び出し側が使う。
 #include "Rendering/ManyLightSampling.hlsli"
 
-/// @note Compute/volume callers use normals only to evaluate existing light shapes; they do not have a surface cosine for importance guiding.
+/// @note コンピュート・ボリュームの呼び出し側が法線を使うのは、既存のライト形状を評価するためだけ。重要度ガイドに使う表面のコサインは持たない。
 #ifdef FBZZ_PUNCTUAL_NO_DEBUG
 #define FBZZ_PUNCTUAL_GUIDING_NORMAL(_N) float3(0.0f, 0.0f, 0.0f)
 #else
@@ -314,7 +314,7 @@ PunctualSample FBZZ_EvalPunctual(PunctualLight lt, float3 worldPos, float3 N)
     FBZZ_PUNCTUAL_BEGIN_AT_GUIDED(_lookupPos, _worldPos, _svXY, _N,               \
         FBZZ_ManyLightReceiver(FBZZ_PUNCTUAL_GUIDING_NORMAL(_N)))
 
-/// @note Material-aware guiding changes only the proposal; selected lights keep their authored shading, shadows and medium transmission.
+/// @note マテリアルを考慮したガイドが変えるのは提案分布だけ。選ばれたライトは、オーサリングしたシェーディング・シャドウ・媒質の透過をそのまま保つ。
 #define FBZZ_PUNCTUAL_BEGIN_PBR(_worldPos, _svXY, _N, _V, _albedo, _metallic, _roughness) \
     FBZZ_PUNCTUAL_BEGIN_AT_GUIDED(_worldPos, _worldPos, _svXY, _N,               \
         FBZZ_ManyLightPbrReceiver(_N, _V, _albedo, _metallic, _roughness))

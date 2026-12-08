@@ -11,7 +11,7 @@
 struct ObjectInstance { float4x4 world; float4x4 worldInvTranspose; };
 struct ObjectInstanceMotion { float4x4 world; float4x4 prevWorld; };
 #ifdef FBZZ_RESIDENT_INSTANCES
-/// @note 208-byte layout matches ResidentInstanceRecord; IDs are view-owned, source rows are persistent.
+/// @note 208 バイトのレイアウトは ResidentInstanceRecord と一致する。ID はビューが所有し、元の行は永続する。
 struct ResidentInstanceRecord { float4x4 world; float4x4 normal; float4x4 previousWorld; float4 bounds; };
 FBZZ_VS_SBUFFER(ResidentInstanceRecord,g_residentInstances,VS_SB_INSTANCE_SLOT);
 FBZZ_VS_SBUFFER(uint,g_visibleInstanceIds,VS_SB_BUFFER0_SLOT);
@@ -27,7 +27,7 @@ ObjectInstanceMotion FbzzObjectInstanceMotion(uint id)
     ObjectInstanceMotion result; result.world=record.world; result.prevWorld=record.previousWorld; return result;
 }
 #else
-/// @note Ordinary 128-byte rows retain the existing instance and velocity batch contracts.
+/// @note 通常の 128 バイトの行は、既存のインスタンスと速度バッチの契約を保つ。
 FBZZ_VS_SBUFFER(ObjectInstance,gObjectInstances,VS_SB_INSTANCE_SLOT);
 FBZZ_VS_SBUFFER(ObjectInstanceMotion,gObjectInstancesMotion,VS_SB_INSTANCE_SLOT);
 ObjectInstance FbzzObjectInstance(uint id) { return gObjectInstances[id]; }

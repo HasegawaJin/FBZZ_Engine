@@ -7,7 +7,7 @@
 #include "Common/Binding.hlsli"
 #include "Common/BindlessIndices.hlsli"
 
-/// @note Layout matches Graphics/Frame/RenderData/Effects/RenderTerrainInput.hpp; samples contain a one-vertex border.
+/// @note レイアウトは Graphics/Frame/RenderData/Effects/RenderTerrainInput.hpp に一致する。標本は 1 頂点ぶんの縁を含む。
 struct TerrainGpuPatch
 {
     uint originX, originZ;
@@ -18,7 +18,7 @@ struct TerrainGpuPatch
 };
 FBZZ_VS_SBUFFER(float, g_terrainHeights, VS_SB_BUFFER0_SLOT);
 FBZZ_VS_SBUFFER(TerrainGpuPatch, g_terrainPatches, VS_SB_BUFFER1_SLOT);
-/// @note Indexed indirect commands supply the patch ordinal; direct draws reset the root constant to zero.
+/// @note インデックス付きの間接コマンドがパッチの序数を与える。直接描画では、ルート定数を 0 に戻す。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/indirect-drawing - root constant argument records.
 cbuffer TerrainGeometryDrawConstants : register(FBZZ_REGISTER(b, CB_INSTANCE_DRAW_OFFSET_SLOT))
 {
@@ -31,7 +31,7 @@ struct TerrainGeometryVertex
     float3 tangent;
     float2 uv;
 };
-/// @note SV_VertexID addresses the selected LOD's local grid indices, with BaseVertexLocation zero.
+/// @note SV_VertexID は、選んだ LOD のローカルな格子の添字を指す。BaseVertexLocation は 0。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics - SV_VertexID.
 TerrainGeometryVertex EvaluateTerrainGeometry(uint vertexId)
 {

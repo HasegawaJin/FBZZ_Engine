@@ -67,7 +67,7 @@ float FBZZ_WaterLocalGeometryVisibility(PunctualLight light, float3 worldPositio
 /// @param context Validated table/atlas dimensions retained by the volume operation.
 /// @param medium Current sample returned by the caller's single point query.
 /// @return Scattering source; the caller applies its analytic view-cell scattering weight once.
-/// @note Cluster lookup uses each sample's view Z. Local sources remain active independently of Sun and sky intensity.
+/// @note クラスターの参照には、標本ごとのビュー Z を使う。ローカルの光源は、太陽と空の強度に依らず有効なまま。
 /// @see https://pbr-book.org/4ed/Volume_Scattering/Phase_Functions HG phase convention.
 float3 FBZZ_EvaluateWaterLocalSource(PunctualLight light, float3 worldPosition,
     float3 V, FBZZWaterMediumQueryContext context, FBZZWaterMediumSample medium)
@@ -100,10 +100,10 @@ float3 FBZZ_WaterLocalLightSource(float3 worldPosition, float2 fullPixelCenter,
     FBZZ_PunctualRange(fullPixelCenter, worldPosition, count, base);
     if (clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED) {
         float3 estimate = 0.0f;
-        /// @note Volume cells already integrate many spatial samples; keep their light budget independent of surface BRDF quality.
+        /// @note ボリュームのセルは、すでに多くの空間標本を積分している。そのライトの予算は、表面の BRDF の品質設定と独立に保つ。
         /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/megalights-in-unreal-engine Separate volumetric lighting sampling.
         const uint samples = min(FBZZ_PunctualEvaluationCount(count), 2u);
-        /// @note Independent depth strata prevent repeatedly selecting the same two lights through a whole ray slice.
+        /// @note 深度の層を独立させることで、レイの 1 スライス全体で同じ 2 つのライトを繰り返し選ぶのを防ぐ。
         const uint sequence = (uint)floor(max(mul(float4(worldPosition, 1.0f), view).z, 0.0f) * 8.0f);
         [loop] for (uint sampleIndex = 0u; sampleIndex < samples; ++sampleIndex) {
             const PunctualLight light = FBZZ_PunctualEvaluationAtBudget(base, count, sampleIndex, fullPixelCenter, worldPosition, samples, sequence);
@@ -119,7 +119,7 @@ float3 FBZZ_WaterLocalLightSource(float3 worldPosition, float2 fullPixelCenter,
         scores[slot] = -1.0f;
     }
     uint selectedCount = 0u;
-    /// @note Retain eight strongest valid point/spot candidates before shadow and medium texture reads; the existing cluster/list candidate budget stays unchanged.
+    /// @note シャドウと媒質のテクスチャを読む前に、有効なポイント・スポットの候補のうち強い 8 つを残す。既存のクラスター・リストの候補数の予算は変えない。
     [loop]
     for (uint candidate = 0; candidate < count; ++candidate) {
         PunctualLight light = FBZZ_PunctualAt(base, candidate);

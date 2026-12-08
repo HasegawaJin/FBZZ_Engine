@@ -22,7 +22,7 @@ groupshared uint g_visibleFlags[32];
 [numthreads(32, 1, 1)]
 void CSMain(uint3 dispatchId : SV_DispatchThreadID, uint lane : SV_GroupIndex)
 {
-    /// @note Groups reserve one contiguous range independently of the device wave width.
+    /// @note グループは、デバイスのウェーブ幅に依らず連続した 1 つの範囲を確保する。
     const bool instanced = g_clusterInstanceMode != 0u;
     const uint candidate = instanced ? dispatchId.x % g_meshletCount : dispatchId.x;
     uint instanceId = 0xffffffffu;

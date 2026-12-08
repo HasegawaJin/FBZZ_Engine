@@ -22,7 +22,7 @@ struct FBZZManyLightReceiver
     float roughness;
 };
 
-/// @note A negative roughness selects geometric guiding for non-PBR surfaces and volumes.
+/// @note ラフネスが負なら、PBR でない表面とボリュームに対して、幾何的なガイドを選ぶ。
 FBZZManyLightReceiver FBZZ_ManyLightReceiver(float3 normal)
 {
     FBZZManyLightReceiver receiver = (FBZZManyLightReceiver)0;
@@ -43,7 +43,7 @@ FBZZManyLightReceiver FBZZ_ManyLightPbrReceiver(float3 normal, float3 viewDirect
     return receiver;
 }
 
-/// @note This proposal reads no visibility or medium textures; the selected light retains its original shadow, cookie and BRDF evaluation.
+/// @note この提案分布は、可視性や媒質のテクスチャを読まない。選ばれたライトは、元のシャドウ・クッキー・BRDF の評価をそのまま保つ。
 /// @see https://www.pbr-book.org/4ed/Light_Sources/Light_Sampling Section 12.6: receiver-dependent importance and inverse probability compensation.
 float FBZZ_ManyLightReceiverImportance(PunctualLight light, float3 position, FBZZManyLightReceiver receiver, float estimate)
 {
@@ -61,11 +61,11 @@ float FBZZ_ManyLightReceiverImportance(PunctualLight light, float3 position, FBZ
     float attenuation = LightAttenuation(distance, light.range);
     if (light.type == FBZZ_LIGHT_TYPE_SPOT)
         attenuation *= SpotConeWeight(L, light.direction, light.innerCos, light.outerCos);
-    /// @note A zero normal denotes a volume sample; surface orientation guides only surfaces, with uniform support retained for other shading models.
+    /// @note 法線が 0 なら、ボリュームの標本を表す。表面の向きがガイドするのは表面だけで、他のシェーディングモデルには一様なサポートを残す。
     if (dot(receiver.normal, receiver.normal) > 0.0f)
         attenuation *= saturate(dot(receiver.normal, L));
     float3 reflectedColor = min(max(light.color, 0.0f), 1.0e3f);
-    /// @note Diffuse-only guiding misses glossy and metallic highlights; the base GGX lobe guides selection while uniform support retains extra material lobes and light shapes.
+    /// @note 拡散だけのガイドでは、光沢や金属のハイライトを逃す。ベースの GGX ローブが選択をガイドし、一様なサポートが、追加のマテリアルのローブとライト形状を残す。
     /// @see https://www.pbr-book.org/4ed/Light_Sources/Light_Sampling Section 12.6: effective probabilities vary with the BSDF.
     if (receiver.roughness >= 0.0f) {
         const BRDFResult brdf = EvaluateBRDF(receiver.normal, receiver.viewDirection, L,
@@ -77,7 +77,7 @@ float FBZZ_ManyLightReceiverImportance(PunctualLight light, float3 position, FBZ
     return isfinite(score) ? max(score, 0.0f) : 0.0f;
 }
 
-/// @note Each disjoint stratum samples receiver importance with a 5% uniform mixture; inverse probabilities preserve unequal lengths and pool estimates.
+/// @note 互いに素な各層は、5% の一様な混合を加えて、受け側の重要度で標本化する。確率の逆数により、層の長さの不揃いとプールの推定が保たれる。
 /// @see https://www.pbr-book.org/4ed/Sampling_and_Reconstruction/Stratified_Sampler Section 8.4: disjoint strata reduce variance.
 PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sampleIndex,
                                        float2 pixelCenter, float3 lookupPosition, uint evaluations, uint sequence, FBZZManyLightReceiver receiver)
@@ -89,11 +89,11 @@ PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sample
     const uint seed = pixel.x * 1597334677u ^ pixel.y * 3812015801u
         ^ base ^ (FBZZ_ClusterSliceFromViewZ(viewZ) * 0x9E3779B9u) ^ phase ^ (sequence * 0x85EBCA6Bu);
     if ((gClusterIndices[base - 1u] >> 16u) > FBZZ_MANY_LIGHT_POOL_SIZE) {
-        /// @note One overlapping pool serves all strata of this pixel; choosing a new pool per sample destroys stratification and repeats dominant lights.
+        /// @note このピクセルの全層で、重なり合う 1 つのプールを使う。標本ごとにプールを選び直すと、層化が崩れ、支配的なライトが繰り返される。
         const float2 coordinates = pixelCenter / max(clusterTilePx, 1.0e-4f) - 0.5f;
         const int2 lower = (int2)floor(coordinates);
         const float2 fraction = frac(coordinates);
-        /// @note Keep the overlapping pool stable across phases so its low-discrepancy temporal sequence is not broken by switching pools.
+        /// @note 位相をまたいで重なり合うプールを固定し、プールの切り替えで低食い違い量の時間方向の列が崩れないようにする。
         const uint selection = HashLowBias32(seed ^ phase ^ 0xA511E9B3u);
         const float2 randomPool = float2(selection & 65535u, selection >> 16u) * (1.0f / 65536.0f);
         const uint2 neighbor = (uint2)clamp(lower + (int2)(randomPool < fraction), int2(0, 0),
@@ -118,7 +118,7 @@ PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sample
     float selectedScore = 0.0f;
     float scoreSum = 0.0f;
     if (length > 1u) {
-        /// @note Weighted reservoir selection scans only this stratum, so all samples together inspect at most 32 pool records.
+        /// @note 重み付きリザーバ選択はこの層だけを走査するので、全標本を合わせても、調べるプールのレコードは最大 32 個になる。
         /// @see https://www.pbr-book.org/4ed/Sampling_Algorithms/Reservoir_Sampling Section A.2: weighted reservoir probabilities.
         [loop] for (uint candidate = first; candidate < last; ++candidate) {
             const PunctualLight proposed = FBZZ_PunctualAt(base, candidate);
@@ -156,7 +156,7 @@ PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sample
         evaluations, sequence, FBZZ_ManyLightReceiver(normal));
 }
 
-/// @note Volume sampling has no surface cosine, including the separate two-sample water budget.
+/// @note ボリュームのサンプリングには、水中用の 2 標本の予算を含め、表面のコサインが無い。
 PunctualLight FBZZ_PunctualEvaluationAtBudget(uint base, uint count, uint sampleIndex,
                                        float2 pixelCenter, float3 lookupPosition, uint evaluations, uint sequence)
 {

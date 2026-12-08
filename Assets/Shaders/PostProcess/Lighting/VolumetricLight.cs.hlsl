@@ -58,7 +58,7 @@ float VolumetricRepresentativeDepth(uint2 halfPixel, uint2 fullSize, uint2 strid
 /// @param fullPixel Full-resolution pixel used for stable spatial jitter.
 /// @param taaOffsetPx Current TAA jitter in full-resolution pixels.
 /// @return HDR water-volume radiance; view transmittance is applied later in Composite.
-/// @note Each view cell integrates homogeneous Beer attenuation and scattering exactly; jitter samples local lighting terms.
+/// @note 視線の各セルは、均質な Beer の減衰と散乱を厳密に積分する。ジッターで標本化するのは局所のライティング項。
 /// @see https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance PBRT v4, §11.2 and §11.3; separate light and view transmittance.
 float3 FBZZ_IntegrateUnderwaterLight(float3 origin, float3 rayDir, float endpointDistance,
                                     uint2 fullPixel, float2 taaOffsetPx)
@@ -80,7 +80,7 @@ float3 FBZZ_IntegrateUnderwaterLight(float3 origin, float3 rayDir, float endpoin
     float3 L = lightAxis / lightLength;
     if (L.y <= 1.0e-4f) return 0.0f;
 
-    /// @note Directional light travels from air into water; the reverse direction points from a sample toward its refracted source.
+    /// @note 指向性ライトは空気から水へ進む。逆向きは、標本点から屈折した光源へ向かう方向。
     float3 incidentAir = -L;
     float3 incidentWater = refract(incidentAir, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f);
     float waterLightLength = length(incidentWater);
@@ -122,7 +122,7 @@ float3 FBZZ_IntegrateUnderwaterLight(float3 origin, float3 rayDir, float endpoin
         float3 samplePos = origin + rayDir * sampleT;
         float sampleDepth = max(underwaterSurfaceY - samplePos.y, 0.0f);
 
-        /// @note Sunlight contributes only when its refracted path enters through the top of this authored water rectangle.
+        /// @note 太陽光が寄与するのは、屈折した経路が、オーサリングした水の矩形の上面から入るときだけ。
         float sourceDistance = (underwaterSurfaceY - samplePos.y) / waterToSource.y;
         if (sourceDistance < 0.0f || sourceDistance > underwaterMaxDistance) continue;
         float3 surfaceEntry = samplePos + waterToSource * sourceDistance;
@@ -158,7 +158,7 @@ float3 FBZZ_IntegrateUnderwaterLight(float3 origin, float3 rayDir, float endpoin
 /// @param clippedStart Receives the first in-body distance.
 /// @param clippedEnd Receives the last in-body distance.
 /// @return True when the cell intersects a nonzero body interval.
-/// @note Spline and zone footprints are resolved by the shared point query at the cell sample.
+/// @note スプラインとゾーンの足跡は、セルの標本位置で共有の点クエリにより解決する。
 /// @see Assets/Shaders/Rendering/WaterMedium.hlsli FBZZ_WaterClipSlab.
 bool FBZZ_ClipSharedWaterCell(uint bodyIndex, FBZZWaterMediumSample medium,
                               float3 origin, float3 rayDir,
@@ -202,7 +202,7 @@ bool FBZZ_ClipSharedWaterCell(uint bodyIndex, FBZZWaterMediumSample medium,
 /// @param taaOffsetPx Current TAA jitter in full-resolution pixels.
 /// @param context Validated view-local water table dimensions.
 /// @return HDR single-scattering radiance; Composite applies the accumulated view transmittance.
-/// @note Dry intervals do not attenuate the ray, so a camera in an exclusion can still reach wet cells.
+/// @note 乾いた区間ではレイが減衰しない。除外領域にあるカメラからも、水中のセルへ届く。
 /// @see Assets/Shaders/Rendering/WaterMedium.hlsli FBZZ_QueryWaterMediumWithContext and finite RGB source transport.
 float3 FBZZ_IntegrateSharedWaterLight(float3 origin, float3 rayDir, float endpointDistance,
                                      uint2 fullPixel, float2 taaOffsetPx,
@@ -308,7 +308,7 @@ float3 FBZZ_IntegrateSharedWaterLight(float3 origin, float3 rayDir, float endpoi
                 clippedStart, clippedEnd, context);
             if (wetDistance <= 1.0e-5f) continue;
 
-            /// @note A partially excluded cell uses a nearby wet point for lighting; a fully dry point contributes extinction only.
+            /// @note 一部が除外されたセルは、ライティングに近くの水中の点を使う。完全に乾いた点は消散だけに寄与する。
             const float probeFractions[4] = { 0.125f, 0.375f, 0.625f, 0.875f };
             [unroll]
             for (uint probe = 0u; probe < 4u && !hasWetLightingSample; ++probe)
@@ -441,7 +441,7 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     const int steps = clamp(volSteps, 16, 128);
     const float phaseG = clamp(volScattering, -0.95f, 0.95f);
     float rayLength = min(endpointDistance, volMaxDist);
-    /// @note Air rays stop at the first visible water surface, which is absent from opaque depth.
+    /// @note 空気中のレイは、最初に見える水面で止まる。水面は不透明の深度には含まれない。
     /// @see Docs/design/water-gameplay-visuals.md WaterInterface stores view depth normalized by farZ.
     [branch]
     if (underwaterOpticalMode < 0.0f)

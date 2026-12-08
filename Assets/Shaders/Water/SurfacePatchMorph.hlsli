@@ -129,9 +129,9 @@ float SurfacePatchMorphAlpha(float3 worldPosition, float2 parentCellSize,
 }
 
 /// @brief Compose per-vertex center-fan morphing and return its continuous world wave band.
-/// @note Density is evaluated at each source fan vertex, then the three blended targets are extended linearly.
-/// @note Far strips scale only their tangent grid axis; their outward coordinate stays in the local 0..N row.
-/// @note The effective band samples the density field at finalRootUv so collapsed child and parent endpoints agree.
+/// @note 密度は元のファンの頂点ごとに評価し、ブレンド先の 3 つは線形に延長する。
+/// @note 遠い側の帯は、接線方向の格子軸だけを拡大縮小する。外向きの座標は、ローカルの 0..N の行の中に留める。
+/// @note 有効な帯は finalRootUv で密度の場を標本化する。つぶれた子と親の端点が一致するようにするため。
 SurfacePatchMorphSample SurfacePatchMorphUv(float2 rootUv, float2 unitUv,
     float3 originalWorldPosition, float3 worldRootUAxis, float3 worldRootVAxis,
     float4 patchRect, float cellsPerPatch, float4 morphParams, float4 morphView,

@@ -121,7 +121,7 @@ float3 ShadeParticle(ParticlePSIn p, float3 base, float4 positive, float4 negati
     const bool punctual = (gEffectsFlags & FBZZ_PFX_PUNCTUAL) != 0u;
     const bool premultiplied = (gEffectsFlags & FBZZ_PFX_PREMULTIPLIED) != 0u;
     const bool hasColorMaps = (gEffectsFlags & FBZZ_PFX_SIX_WAY_COLOR_MAPS) != 0u;
-    /// @note LightSystem supplies directional color and intensity independently; scale incoming radiance once, leaving ambient and emission separate.
+    /// @note LightSystem は指向性の色と強度を別々に渡す。入射する放射輝度のスケールは 1 回だけ掛け、環境光と発光は別にしておく。
     /// @see https://pbr-book.org/4ed/Light_Sources/Distant_Lights Distant lights: emitted radiance is the direct-light source.
     const float3 directionalRadiance = lightColor * max(lightIntensity, 0.0f);
     float3 rgb;

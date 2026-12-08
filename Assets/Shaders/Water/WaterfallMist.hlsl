@@ -12,7 +12,7 @@
 cbuffer MaterialConstants : register(CB_MATERIAL)
 {
     float4 albedo;
-    /// @note Extinction in inverse world metres. Zero selects the soft droplet sprite.
+    /// @note 消散係数 [1/ワールドメートル]。0 ならソフトな水滴のスプライトを選ぶ。
     float volumeDensity;
 };
 
@@ -25,7 +25,7 @@ ParticlePSIn VSMain(ParticleVSIn v)
     ParticlePSIn p = ParticleBillboardVS(v);
     if (volumeDensity <= 0.0f) return p;
 
-    /// @note Rasterize a conservative front proxy. The pixel shader limits integration to the actual sphere and opaque depth.
+    /// @note 保守的な手前側のプロキシをラスタライズする。ピクセルシェーダーは、積分を実際の球と不透明の深度の範囲に限る。
     const float3 right = float3(view[0][0], view[1][0], view[2][0]);
     const float3 up = float3(view[0][1], view[1][1], view[2][1]);
     const float3 forward = float3(view[0][2], view[1][2], view[2][2]);

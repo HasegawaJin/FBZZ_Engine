@@ -15,7 +15,7 @@ struct WaterHorizonRefraction
 };
 
 /// @brief Refine the refracted ray against the opaque depth layer with at most two depth reads.
-/// @note A foreground hit, screen exit or depth discontinuity falls back to the original pixel.
+/// @note 手前のヒット、画面の外へ出る場合、深度の不連続では、元のピクセルへフォールバックする。
 /// @see https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission PBRT v4 §9.3.4, water IOR and Snell transmission.
 /// @see https://www.jcgt.org/published/0003/04/04/ McGuire and Mara (2014), view-space ray tests against screen depth.
 WaterHorizonRefraction TraceWaterHorizonRefraction(float2 screenUV, float3 surfaceVS,
@@ -59,7 +59,7 @@ WaterHorizonRefraction TraceWaterHorizonRefraction(float2 screenUV, float3 surfa
     return hit;
 }
 
-/// @note The opaque color and depth snapshots share a texel grid. At a depth edge, sample the color of the validated point hit.
+/// @note 不透明の色と深度のスナップショットは、テクセルの格子を共有する。深度のエッジでは、検証済みの点ヒットの色を標本化する。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/texture2d-gatherred HLSL GatherRed returns the bilinear footprint.
 float3 SampleWaterHorizonRefraction(WaterHorizonRefraction hit, float surfaceDepth, float sceneThickness)
 {
@@ -81,14 +81,14 @@ struct WaterTransmittedSun
 };
 
 /// @param swellNormal Filtered geometric normal without the short-wave normal map.
-/// @note Project flux across the same interface on both sides of the dielectric boundary.
+/// @note 誘電体の境界の両側で、同じ界面を通る放射束を射影する。
 /// @see https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission PBRT v4 §9.3.4–5, Snell transmission and Fresnel reflectance.
 WaterTransmittedSun WaterTransmitSurfaceSun(float3 toSun, float3 irradiance, float3 swellNormal)
 {
     WaterTransmittedSun sun = {float3(0.0f, -1.0f, 0.0f), float3(0.0f, 0.0f, 0.0f)};
     if (toSun.y <= 0.0f || !any(irradiance > 0.0f)) return sun;
 
-    /// @note Temper the local slope in the mean water column and fade it at sunset where wave occlusion is unresolved.
+    /// @note 平均的な水柱の中で局所の傾きを和らげ、日没では、波の遮蔽が解像できないため、その効果を薄める。
     const float swellWeight = 0.5f * smoothstep(0.0f, 0.12f, toSun.y);
     const float3 up = float3(0.0f, 1.0f, 0.0f);
     const float3 entryNormal = SafeNormalize(lerp(up, swellNormal, swellWeight), up);
@@ -103,7 +103,7 @@ WaterTransmittedSun WaterTransmitSurfaceSun(float3 toSun, float3 irradiance, flo
     return sun;
 }
 
-/// @note Depth grows along the viewing ray. Follow the same ray for the scattering phase and the light path.
+/// @note 深度は視線に沿って増える。散乱の位相と光の経路にも、同じレイを辿る。
 float3 WaterEvaluateColumnRadiance(WaterOpticalMedium medium, float pathLength, float3 intoWater,
     float3 bottomRadiance, float3 diffuseSource, WaterTransmittedSun sun, float phaseG)
 {
@@ -118,7 +118,7 @@ float3 WaterEvaluateColumnRadiance(WaterOpticalMedium medium, float pathLength, 
     return radiance;
 }
 
-/// @note The first interface on a perspective ray uses the camera's medium. Mesh facing can change within a single crest.
+/// @note 透視レイの最初の界面には、カメラの媒質を使う。メッシュの向きは、1 つの波頭の中でも変わりうる。
 bool WaterHorizonCameraUnderwater(float baseWorldY, bool faceUnderwater)
 {
     if (isOrthographic > 0.5f) return faceUnderwater;
@@ -153,7 +153,7 @@ struct WaterSplineRefraction
     float weight;
 };
 
-/// @note Project the bent ray at the visible water-column depth. Deep columns damp the smallest ripples.
+/// @note 曲がったレイを、見えている水柱の深さで射影する。深い水柱では、最も細かいさざ波が弱まる。
 /// @see https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission PBRT v4 §9.3.4, Snell transmission.
 WaterSplineRefraction WaterTraceSplineRefraction(float2 screenUV, float3 surfaceVS,
     float3 toCamera, float3 swellNormal, float3 surfaceNormal, float2 columnDepths, float strength, float sceneThickness)
@@ -181,7 +181,7 @@ WaterSplineRefraction WaterTraceSplineRefraction(float2 screenUV, float3 surface
     const float2 uv = lerp(screenUV, shiftedUv, edgeWeight);
     if (all(uv == screenUV)) return hit;
 
-    /// @note Validate all four texels of the bilinear color footprint to reject sampled depth discontinuities.
+    /// @note バイリニアの色の足跡に含まれる 4 テクセルをすべて検証し、標本化した深度の不連続を棄却する。
     /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/texture2d-gatherred HLSL GatherRed footprint.
     const float4 depths = g_sceneDepth.GatherRed(g_samplerClamp, uv);
     const float farthestRaw = min(min(depths.x, depths.y), min(depths.z, depths.w));
@@ -193,7 +193,7 @@ WaterSplineRefraction WaterTraceSplineRefraction(float2 screenUV, float3 surface
     const float mismatch = max(farthest - nearest, max(nearest - originalBottom, originalBottom - farthest));
     if (nearest <= surfaceVS.z + 0.01f || mismatch > tolerance) return hit;
 
-    /// @note Use the accepted bottom depths for color and extinction. A clamped displacement keeps more of the mean path.
+    /// @note 色と消散には、採用した底の深度を使う。変位をクランプすると、平均的な経路がより多く残る。
     const float sampledDepth = 0.5f * (nearest + farthest);
     const float hitPath = (sampledDepth - surfaceVS.z) / rayVS.z;
     hit.uv = uv;

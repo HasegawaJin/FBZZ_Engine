@@ -126,7 +126,7 @@ float3 Lighting_PBR_Resolved(float3 worldPos, float3 N, float3 V, float3 L,
                     float shadow, float ao, bool receiverInWater, FBZZWaterMediumSample medium)
 {
     float3 directTransmittance = 1.0f;
-    /// @note A zero-radiance source has no contribution and needs no water source trace.
+    /// @note 放射輝度が 0 の光源は寄与せず、水中の光源のトレースも要らない。
     [branch] if (lightIntensity != 0.0f && any(lightColor != 0.0f))
         directTransmittance = Lighting_WaterSourceTransmittance(worldPos, L,
             receiverInWater ? medium.maxDistance : 0.0f, receiverInWater, medium);
@@ -466,7 +466,7 @@ float3 Lighting_WaterPunctualTransmittance(float3 worldPos, PunctualLight light,
                                               receiverInWater, receiverMedium);
 }
 
-/// @note Deferred lighting reuses the validated table context across the fixed per-pixel light budget.
+/// @note Deferred のライティングは、ピクセルごとの固定のライト数の上限にわたって、検証済みのテーブルのコンテキストを再利用する。
 float3 Lighting_WaterPunctualTransmittance(float3 worldPos, PunctualLight light,
     PunctualSample punctual, bool receiverInWater, FBZZWaterMediumSample receiverMedium,
     FBZZWaterMediumQueryContext context)

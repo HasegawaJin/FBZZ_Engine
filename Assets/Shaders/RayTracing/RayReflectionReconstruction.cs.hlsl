@@ -2,7 +2,7 @@
 /// @brief   実際の終端でのカメラ移動の検証と、エッジを考慮した HDR 反射の再構成。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
-/// @note Content changes reset globally. Camera motion requires a planar reflected terminal or a proven direct thin transmission; receiver velocity never substitutes for transport motion.
+/// @note コンテンツが変わったときは全体をリセットする。カメラが動くときは、平面の反射終端か、確認済みの直接の薄い透過が要る。受け側の速度で、輸送の動きを代用することはない。
 /// @see https://research.nvidia.com/labs/rtr/publication/schied2017spatiotemporal/ Edge-aware temporal/spatial validation; not a complete SVGF implementation
 #include "Common/BindlessIndices.hlsli"
 #include "RayTracing/RayMaterial.hlsli"
@@ -45,7 +45,7 @@ bool SameSurface(RayReflectionSurface current, RayReflectionSurface other, bool 
         || abs(current.normalRoughness.w - other.normalRoughness.w) > 0.03f) return false;
     float3 delta = current.positionDepth.xyz - other.positionDepth.xyz;
     float3 magnitude = max(abs(current.positionDepth.xyz), abs(other.positionDepth.xyz));
-    /// @note Plane residuals accept neighbouring points on one plane, unlike Euclidean world-position cutoffs.
+    /// @note 平面の残差は、同一平面上の隣接点を受け入れる。ユークリッド距離でワールド位置を切る方式とは違う。
     /// @see https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error Floating-point error bounds and geometric offsets
     float roundoff = 8.0f * 1.192092896e-7f * max(max(magnitude.x, magnitude.y), magnitude.z);
     float tolerance = current.geometricNormalOffset.w + other.geometricNormalOffset.w + roundoff;
@@ -73,12 +73,12 @@ bool ValidRadiance(float4 raw)
 
 bool ValidSample(float4 raw, RayReflectionSurface surface)
 {
-    /// @note Whole dielectric radiance and opaque specular radiance use disjoint history kinds; metadata alone cannot validate a raw sample.
+    /// @note 誘電体の放射輝度全体と不透明のスペキュラーの放射輝度は、別々の履歴の種別を使う。メタデータだけでは、生のサンプルを検証できない。
     return ValidRadiance(raw) && ValidSurface(surface) && raw.a == float(surface.objectMaterialValid.w);
 }
 
-/// @note A half transport belongs to one actual primary owner/material cell; missing coverage never becomes a black history observation.
-/// @note Mirrors, dielectric radiance and initial-medium transport keep their full-resolution RAW; rough cells use point reconstruction, never unconditional bilinear filtering.
+/// @note ハーフ解像度の輸送は、実際の一次の所有者・マテリアルのセル 1 つに属する。カバレッジが欠けても、黒の履歴観測にはしない。
+/// @note 鏡面、誘電体の放射輝度、初期媒質の輸送は、フル解像度の RAW を保つ。粗いセルは点による再構築を使い、無条件のバイリニアフィルタは使わない。
 float4 CurrentObservation(uint2 pixel, StructuredBuffer<RayReflectionSurface> surfaces)
 {
     Texture2D<float4> raw = ResourceDescriptorHeap[FbzzPixelSlot(SRV_REFLECTION_RAW_SLOT)];
@@ -143,7 +143,7 @@ float3 TransportPoint(RayReflectionSurface surface)
     return terminal;
 }
 
-/// @note Reprojection uses a mirror's virtual terminal, or a thin sheet's actual straight-transmission terminal, not its receiver position.
+/// @note リプロジェクションには、受け側の位置ではなく、鏡面の仮想の終端か、薄いシートの実際の直進透過の終端を使う。
 /// @see https://github.com/NVIDIA-RTX/NRD/blob/master/README.md Primary Surface Replacement: planar virtual-space motion and curved-surface limitations
 bool ProjectTerminal(float3 terminalPosition, bool previous, out float2 pixel)
 {
@@ -172,7 +172,7 @@ bool MovingSurfaceMatch(RayReflectionSurface current, RayReflectionSurface old, 
     if (!ProjectTerminal(TransportPoint(current), false, currentProjection)
         || !ProjectTerminal(TransportPoint(old), true, oldProjection)
         || !ProjectTerminal(TransportPoint(current), true, expectedProjection)) return false;
-    /// @note Both guides must lie inside their own center-pixel footprint; an average terminal outside that footprint is not a motion proof.
+    /// @note 2 つのガイドは、どちらも自分の中心ピクセルの足跡の内側になければならない。その足跡の外にある平均の終端は、動きの証明にならない。
     return all(abs(currentProjection - (float2(currentPixel) + 0.5f)) <= 0.5f)
         && all(abs(oldProjection - (float2(oldPixel) + 0.5f)) <= 0.5f)
         && all(abs(expectedProjection - oldProjection) <= 1.0f);
@@ -187,7 +187,7 @@ bool ThinSignal(float4 raw, RayReflectionSurface surface, out float3 signal, out
     float transmission = 1 - reflection;
     if (!isfinite(reflection) || transmission <= 1e-4f) return false;
     signal = (raw.rgb - reflection * constantEnvironmentRadiance.rgb) / transmission;
-    /// @note Negative demodulation after half-output rounding rejects reuse rather than conditioning the estimator on surviving samples.
+    /// @note ハーフ精度の出力に丸めた後で復調が負になったときは、再利用を棄却する。生き残ったサンプルで推定量を条件付けることはしない。
     return all(isfinite(signal)) && all(signal >= 0);
 }
 
@@ -205,7 +205,7 @@ void Temporal(uint2 pixel)
         float3 signal; float reflection;
         bool thin = ThinSignal(current, surface, signal, reflection);
         if (!thin) signal = current.rgb;
-        /// @note Negative count tags demodulated thin transmission; positive counts retain full RAW or opaque specular signal.
+        /// @note カウントが負なら、復調した薄い透過を表すタグ。正なら、完全な RAW か不透明のスペキュラーの信号を保つ。
         result.radianceCount = float4(signal, thin ? -1 : 1);
         if (!resetHistory && temporalAllowed) {
             uint oldIndex = index;
@@ -220,13 +220,13 @@ void Temporal(uint2 pixel)
             } else matched = SameSurface(surface, previousSurfaces[index], true)
                 && (!thin || (all(surface.motion.objectPrimitiveKind == previousSurfaces[index].motion.objectPrimitiveKind)
                     && surface.motion.terminalPositionParameter.w == previousSurfaces[index].motion.terminalPositionParameter.w));
-            /// @note Separate previous/current resources make arbitrary validated reprojection indices safe; no in-place inter-pixel read/write race is possible.
+            /// @note 前フレームと現フレームでリソースを分けているので、検証済みの任意のリプロジェクション添字でも安全に読める。ピクセル間でその場の読み書きの競合は起きない。
             /// @see https://learn.microsoft.com/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states UAV dispatch ordering
             RayReflectionHistoryRecord old = previousHistory[oldIndex];
             float count = abs(old.radianceCount.w);
             if (matched && all(isfinite(old.radianceCount)) && all(old.radianceCount.rgb >= 0)
                 && count >= 1 && count <= 64 && ((old.radianceCount.w < 0) == thin)) {
-                /// @note The configured limit bounds an initial arithmetic mean then an EMA; camera-motion reuse is a short angle-response approximation, not invariant outgoing radiance.
+                /// @note 設定した上限は、最初の算術平均とその後の EMA を制限する。カメラが動くときの再利用は、短い角度応答の近似で、不変の出射放射輝度ではない。
                 uint limit = cameraMotion ? min(historyLimit, movingHistoryLimit) : historyLimit;
                 float weight = min(count, clamp(limit, 1u, 64u) - 1u);
                 float3 mean = old.radianceCount.rgb + (signal - old.radianceCount.rgb) / (weight + 1);
@@ -234,7 +234,7 @@ void Temporal(uint2 pixel)
             }
         }
     }
-    /// @note Every pixel writes even on reset/invalid raw; failed reconstruction rejects partially updated history on the next frame.
+    /// @note リセット時や raw が無効なときも、全ピクセルが書き込む。再構築に失敗したときは、次のフレームで、部分的に更新された履歴を棄却する。
     history[index] = result;
 }
 
@@ -258,7 +258,7 @@ void Spatial(uint2 pixel)
         radiance = constantEnvironmentRadiance.rgb * reflection + radiance * (1 - reflection);
     }
     float totalWeight = 1;
-    /// @note Glass never mixes neighbouring pixels; sharp mirrors remain spatially unfiltered even when their terminal correspondence permits temporal reuse.
+    /// @note ガラスは隣接ピクセルを混ぜない。鋭い鏡面は、終端の対応から時間方向の再利用が許される場合でも、空間フィルタをかけない。
     int radius = center.objectMaterialValid.w == 1u && center.normalRoughness.w >= 0.4f
         ? int(min(spatialRadius, 2u)) : 0;
     for (int y = -radius; y <= radius; ++y) for (int x = -radius; x <= radius; ++x) {
@@ -266,7 +266,7 @@ void Spatial(uint2 pixel)
         if ((x == 0 && y == 0) || any(neighbourPixel < 0) || any(neighbourPixel >= int2(width, height))) continue;
         uint neighbourIndex = uint(neighbourPixel.y) * width + uint(neighbourPixel.x);
         RayReflectionHistoryRecord neighbour = history[neighbourIndex];
-        /// @note Temporal writes zero count for every invalid current observation, including rejected half cells; its positive count already certifies neighbour coverage.
+        /// @note 時間方向の書き込みは、棄却したハーフ解像度のセルを含め、無効な現在の観測すべてでカウントを 0 にする。正のカウントは、すでに隣接のカバレッジを保証している。
         if (neighbour.radianceCount.w < 1
             || !all(isfinite(neighbour.radianceCount)) || !SameSurface(center, surfaces[neighbourIndex], false)) continue;
         if (hasGBuffer) {
@@ -280,7 +280,7 @@ void Spatial(uint2 pixel)
         totalWeight += weight;
     }
     radiance /= totalWeight;
-    /// @note Half-output overflow falls back to current raw, not an infinite filtered value or stale history.
+    /// @note ハーフ精度の出力があふれるときは、無限大のフィルタ値や古い履歴ではなく、現在の raw にフォールバックする。
     output[pixel] = all(isfinite(radiance)) && all(radiance >= 0) && all(radiance <= 65504.0f)
         ? float4(radiance, current.a) : current;
 }

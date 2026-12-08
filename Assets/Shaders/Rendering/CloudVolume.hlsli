@@ -20,13 +20,13 @@ SamplerState      sampCloudNoise : register(SAMPLER_WRAP_LINEAR);
 
 cbuffer VolumetricCloudConstants : register(FBZZ_REGISTER(b, CB_VOLUMETRIC_CLOUD_SLOT))
 {
-    float4 cloudLayer;    /// @note x=bottom, y=top, z=density, w=coverage
+    float4 cloudLayer;    /// @note x=下端, y=上端, z=密度, w=カバレッジ
     float4 cloudNoise;    /// @note x=1/cloudSize, y=detail 倍率, z=time, w=maxDistance
     float4 cloudWind;     /// @note xz=windDir, y=windSpeed, w=stepCount
     float4 cloudLighting; /// @note x=absorption, y=ambientStrength, z=silverLining, w=lightShaftStrength
     float4 cloudAlbedo;   /// @note rgb=albedo, w=ambientGradient
     float4 cloudWeather;  /// @note x=1/weatherSize, y=weatherAmount, z=detailStrength, w=evolutionSpeed
-    float4 cloudShading;  /// @note x=extinction, y=sunIntensity, z=powder, w=multiScatter
+    float4 cloudShading;  /// @note x=消散, y=太陽の強度, z=パウダー, w=多重散乱
     float4 cloudProfile;  /// @note x=bottomSoftness, y=topSoftness, z=anisotropy, w=lightSteps
     float4 cloudRange;    /// @note x=minDistance, y=fadeDistance, z=horizonFade, w=未使用
     float4 cloudSunTint;  /// @note rgb=太陽側の色

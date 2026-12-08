@@ -6,7 +6,7 @@
 #define FBZZ_HIZ_OCCLUSION_HLSLI
 
 /// @brief Tests all hierarchy cells covering a sphere projected into a viewport of the depth target.
-/// @note Bounds are expanded for clip-space arithmetic and raster sample positions. Near and viewport intersections keep the candidate.
+/// @note 境界は、クリップ空間の演算とラスタライズの標本位置に合わせて広げる。ニアプレーンやビューポートと交わる場合は候補を残す。
 /// @see https://developer.nvidia.com/gpugems/gpugems2/part-v-image-oriented-computing/chapter-42-conservative-rasterization Conservative Depth.
 bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, uint2 size,
     uint4 viewport, bool reversedZ, StructuredBuffer<float> hierarchy)
@@ -42,7 +42,7 @@ bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, u
     const float2 lastPixel = float2(high.x * 0.5 + 0.5, 0.5 - low.y * 0.5) * dimensions + 1.0;
     if (!all(isfinite(float4(firstPixel, lastPixel))) || any(firstPixel < 0) || any(lastPixel >= dimensions)) return false;
 
-    /// @note Levels are tightly packed, starting at ceil(viewport/4) with ceil-halving to 1×1.
+    /// @note レベルは隙間なく詰め、ceil(viewport/4) から始めて切り上げ半減で 1×1 まで続ける。
     uint2 tiles = (size + 3u) / 4u;
     uint2 first = (uint2(floor(firstPixel)) + viewport.xy) / 4u;
     uint2 last = (uint2(floor(lastPixel)) + viewport.xy) / 4u;
@@ -53,7 +53,7 @@ bool OccludedByHiZRegion(float3 center, float radius, float4x4 viewProjection, u
         first /= 2u;
         last /= 2u;
     }
-    /// @note Farthest-depth reduction preserves clear pixels, including holes in an occluder.
+    /// @note 最遠深度への縮約により、遮蔽物の穴を含む空きピクセルが保たれる。
     const float guardedNearest = nearest + (reversedZ ? 1.0e-5 : -1.0e-5);
     [loop] for (uint y = first.y; y <= last.y; ++y) {
         [loop] for (uint x = first.x; x <= last.x; ++x) {

@@ -6,8 +6,8 @@
 #define FBZZ_RAY_DIELECTRIC_HLSLI
 
 #include "RayTracing/RayDielectricInterface.hlsli"
-/// @note Full reflection/transmission PDF includes Fresnel branch probability and the refractive half-vector Jacobian.
-/// @note Transmission is radiance mode: f is divided by (etaT/etaI)^2; sampling uses the same full f/pdf.
+/// @note 反射・透過の完全な PDF には、フレネル分岐の確率と、屈折ハーフベクトルのヤコビアンが含まれる。
+/// @note 透過は放射輝度モードで、f を (etaT/etaI)^2 で割る。サンプリングも同じ完全な f / pdf を使う。
 /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF Rough DielectricBxDF f, Sample_f and PDF
 float3 EvaluateRayDielectric(float3 normal, float3 geometricNormal, float3 view, float3 direction,
     float roughness, float etaI, float etaT, out float pdf)
@@ -45,7 +45,7 @@ float3 EvaluateRayDielectric(float3 normal, float3 geometricNormal, float3 view,
     float value = distribution * geometry * (1 - fresnel) * abs(lh * vh / (jacobianDenominator * nv * nl));
     return (value / (eta * eta)).xxx;
 }
-/// @note A sampled Fresnel branch must remain in its macro hemisphere; evaluation must not reclassify an invalid reflection as transmission or change the medium stack.
+/// @note サンプリングしたフレネル分岐は、マクロな半球の中に留まらなければならない。評価で、無効な反射を透過に分類し直したり、媒質スタックを変えたりしてはならない。
 /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF DielectricBxDF::Sample_f SameHemisphere checks
 uint SampleRayRoughDielectric(float3 normal, float3 geometricNormal, float3 incident, float roughness,
     float etaI, float etaT, inout uint rng, out float3 direction, out float3 weight, out float pdf,

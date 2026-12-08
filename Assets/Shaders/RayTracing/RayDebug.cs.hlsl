@@ -5,7 +5,7 @@
 #include "Common/BindlessIndices.hlsli"
 #include "Common/IntegerHash.hlsli"
 
-/// @note LAYOUT: Graphics/Features/RayTracing/Passes/RayDebugPass.hpp; right/up.w store half screen extents.
+/// @note レイアウト: Graphics/Features/RayTracing/Passes/RayDebugPass.hpp。right/up.w に画面の半分の幅・高さを入れる。
 cbuffer RayDebugConstants : register(FBZZ_REGISTER(b, CB_RAY_DEBUG_SLOT))
 {
     float4 cameraPosition;
@@ -67,7 +67,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID)
         RaytracingAccelerationStructure scene = ResourceDescriptorHeap[FbzzPixelSlot(SRV_RAY_SCENE_SLOT)];
         RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
         query.TraceRayInline(scene, RAY_FLAG_NONE, 1u, ray);
-        /// @note Only guaranteed opaque triangles enter this scene; nonopaque candidates are not promoted.
+        /// @note このシーンには、不透明と保証された三角形だけが入る。不透明でない候補は昇格させない。
         while (query.Proceed()) {}
         if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
         {
@@ -89,7 +89,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID)
                 float3x4 toWorld = query.CommittedObjectToWorld3x4();
                 float3 edge1 = mul(toWorld, float4(LoadPosition(hit, indices.y) - LoadPosition(hit, indices.x), 0));
                 float3 edge2 = mul(toWorld, float4(LoadPosition(hit, indices.z) - LoadPosition(hit, indices.x), 0));
-                /// @note World-space edges preserve winding under negative/nonuniform scale; this is not a shading normal.
+                /// @note ワールド空間の辺は、負または不均一なスケールでも巻き順を保つ。シェーディング法線ではない。
                 color = normalize(cross(edge1, edge2)) * 0.5 + 0.5;
             }
             else

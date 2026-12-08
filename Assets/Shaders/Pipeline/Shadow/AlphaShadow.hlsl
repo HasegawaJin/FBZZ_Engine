@@ -15,7 +15,7 @@ ShadowOutput EvaluateAlphaShadow(float3 position, float2 uv, float4x4 objectWorl
 {
     ShadowOutput output;
     float3 casterPosition = position;
-    /// @note The cascade-wide branch skips wind evaluation on the static depth path.
+    /// @note カスケード全体の分岐により、静的な深度パスでは風の評価を省く。
     [branch] if (stableLeafShadow <= 0.5f)
         casterPosition = FbzzLeafWind(position, uv, objectWorld, time);
     output.position = mul(mul(float4(casterPosition, 1), objectWorld), viewProjection);

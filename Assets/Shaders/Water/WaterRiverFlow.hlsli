@@ -6,7 +6,7 @@
 #define FBZZ_WATER_RIVER_FLOW_HLSLI
 
 /// @note WaterStandardAppearance.hlsli から読み込む。
-/// @note Convert a world XZ displacement to screen-pixel axes for local derivatives and UV lookup.
+/// @note ワールド XZ の変位を、局所の微分と UV の参照のためにスクリーンのピクセル軸へ変換する。
 float2x2 WaterRiverWorldToPixel(float2 worldDX, float2 worldDY, out float determinant)
 {
     determinant = worldDX.x * worldDY.y - worldDX.y * worldDY.x;
@@ -14,7 +14,7 @@ float2x2 WaterRiverWorldToPixel(float2 worldDX, float2 worldDY, out float determ
     return float2x2(worldDY.y, -worldDY.x, -worldDX.y, worldDX.x) * inverse;
 }
 
-/// @note A quadratic backtrace follows a locally turning current over a short interval.
+/// @note 2 次の逆追跡で、短い区間で局所的に曲がる流れを辿る。
 /// @see https://web.mit.edu/fluids-modules/www/potential_flows/LecturesHTML/lec02/lecture2.html MIT Marine Hydrodynamics, Lagrangian Acceleration.
 float2 WaterRiverBacktrace(float2 velocity, float2 acceleration, float age)
 {
@@ -32,7 +32,7 @@ float2 WaterRiverStandingFoam(float2 source, float2 authoredVelocity, float2 vel
     const float distance = source.y / max(source.x, 1.0e-5f);
     const float inverseSpeed = rcp(max(forwardSpeed, 0.24f));
     const float linearAge = distance * inverseSpeed;
-    /// @note Invert the same short backtrace to first order along the authored current.
+    /// @note 同じ短い逆追跡を、オーサリングした流れに沿って 1 次近似で反転する。
     const float correction = 0.5f * dot(acceleration, downstream) * inverseSpeed * min(linearAge, duration);
     const float age = linearAge * clamp(1.0f + correction, 0.76f, 1.32f);
     const float relativeAge = age / max(lifetime, 1.0e-3f);
@@ -41,7 +41,7 @@ float2 WaterRiverStandingFoam(float2 source, float2 authoredVelocity, float2 vel
     return float2(source.x * release * survival, smoothstep(0.12f, 1.28f, relativeAge));
 }
 
-/// @note A longer filter footprint along the flow stretches each feature without rotating absolute coordinates.
+/// @note 流れに沿ってフィルタの足跡を長くすると、絶対座標を回転させずに、各特徴が引き伸ばされる。
 float3 WaterRiverStreakTap(float2 position, float2x2 baseGradient, float2x2 backtraceGradient,
     float2x2 worldToPixel, float2 axis, float scale)
 {
@@ -51,14 +51,14 @@ float3 WaterRiverStreakTap(float2 position, float2x2 baseGradient, float2x2 back
     const float acrossFootprint = length(mul(tileGradient, across));
     float3 streak = WaterNoiseTile(position * scale, axis * max(0.72f, alongFootprint),
         across * max(0.05f, acrossFootprint));
-    /// @note Apply the chain rule to the baked slopes so the normals stretch with the advected pattern.
+    /// @note ベイクした傾きに連鎖律を適用し、移流するパターンに合わせて法線も引き伸ばす。
     /// @see https://jcgt.org/published/0009/03/04/ Mikkelsen (2020), surface gradient composition.
     const float2 slopeCorrection = mul(mul(backtraceGradient, streak.xy), worldToPixel);
     streak.xy += clamp(slopeCorrection, -0.35f, 0.35f);
     return streak;
 }
 
-/// @note Phase staggering keeps a long reach from resetting its streaks in unison.
+/// @note 位相をずらすことで、長い区間の筋が一斉にリセットされるのを防ぐ。
 /// @see https://cdn.cloudflare.steamstatic.com/apps/valve/2010/siggraph2010_vlachos_waterflow.pdf Vlachos (2010), dual phases and spatial phase offsets.
 float3 WaterRiverStreakAt(float2 worldXZ, float2 flowDir, float2 velocity, float2 acceleration,
     float time, float scale, float visibility, float2x2 worldToPixel)
@@ -68,7 +68,7 @@ float3 WaterRiverStreakAt(float2 worldXZ, float2 flowDir, float2 velocity, float
         + sin(dot(worldXZ, float2(0.112f, 0.061f))));
     const float2x2 baseGradient = float2x2(ddx(worldXZ), ddy(worldXZ));
     const float2x2 velocityGradient = float2x2(ddx(velocity), ddy(velocity));
-    /// @note Differentiate the unwrapped phase, holding local acceleration fixed for the noise footprint.
+    /// @note 位相を巻き戻した値を微分する。ノイズの足跡の範囲では、局所の加速度を固定とする。
     const float2 ageGradient = period * float2(ddx(jitter), ddy(jitter));
     [branch] if (visibility <= 0.0f) return 0.0f;
 

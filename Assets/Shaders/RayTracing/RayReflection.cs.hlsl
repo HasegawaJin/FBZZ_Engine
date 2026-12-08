@@ -2,7 +2,7 @@
 /// @brief   GBuffer primary の GGX 反射と有界 smooth glass 輸送。
 /// @author  Hasegawa Jin
 /// @date    2026-10-01
-/// @note alpha is a result kind: 0=invalid, 1=opaque indirect specular, 2=dielectric full outgoing radiance.
+/// @note アルファは結果の種別を表す。0 = 無効、1 = 不透明の間接スペキュラー、2 = 誘電体の完全な出射放射輝度。
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html Inline raytracing and RayQuery
 #include "Common/BindlessIndices.hlsli"
 #include "Common/AdvancedGraphicsConstants.hlsli"
@@ -94,8 +94,8 @@ static const float kFloatEpsilon = 1.1920928955078125e-7f;
 /// @see https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error Floating-point forward error gamma(n).
 float RoundoffGamma(float operations) { return operations * kFloatEpsilon / (1 - operations * kFloatEpsilon); }
 
-/// @note Hybrid-only view-dependent normal regularization preserves the GGX model/PDF while avoiding inward mirror lobes on interpolated polygon normals.
-/// @note The minimum mirror clearance is half the incident geometric cosine; this is a game approximation, not reciprocal Reference transport.
+/// @note Hybrid 専用の、視線に依存する法線の正則化は、GGX のモデルと PDF を保ったまま、補間したポリゴン法線で内向きの鏡面ローブが出るのを避ける。
+/// @note 鏡面の最小のクリアランスは、入射の幾何コサインの半分。ゲーム向けの近似で、相反性を持つ Reference の輸送ではない。
 /// @see https://doi.org/10.1145/1866158.1866168 Consistent Normal Interpolation, grazing-angle inconsistency and view-dependent normal correction.
 float3 HybridSpecularNormal(float3 normal, float3 geometricNormal, float3 view)
 {
@@ -176,13 +176,13 @@ uint TraceMeshSurface(RayDesc ray, uint mask, out SurfaceHit hit, uint extraFlag
     if (!instanceCount) return 0u;
     RaytracingAccelerationStructure scene = ResourceDescriptorHeap[FbzzPixelSlot(SRV_RAY_SCENE_SLOT)];
     RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    /// @note Certified Hybrid AS keeps glass nonopaque/two-sided and ordinary surfaces one-sided; owner and two-sided queries still inspect every candidate.
+    /// @note 確認済みの Hybrid の AS では、ガラスを不透明でない両面、通常の面を片面として扱う。所有者の問い合わせと両面の問い合わせは、それでも全候補を調べる。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#ray-flags Instance cull disable and opaque candidate processing
     bool forceCandidates = glassEnabled && ((hybridPolicyFlags & 1u) == 0u || requiredObjectIndex != 0xFFFFFFFFu
         || includeOpaqueBackfaces || mask == 2u);
     query.TraceRayInline(scene, extraFlags | (forceCandidates ? RAY_FLAG_FORCE_NON_OPAQUE : RAY_FLAG_CULL_BACK_FACING_TRIANGLES), mask, ray);
     while (query.Proceed()) {
-        /// @note A glass instance disables hardware face culling; explicit front-only proofs must still reject its exit candidates.
+        /// @note ガラスのインスタンスはハードウェアの面カリングを無効にする。表面のみと明示した証明でも、その出口の候補は棄却しなければならない。
         if ((hybridPolicyFlags & 1u) != 0u && ((extraFlags & RAY_FLAG_CULL_BACK_FACING_TRIANGLES) != 0u
             && !query.CandidateTriangleFrontFace())) continue;
         if (requiredObjectIndex != 0xFFFFFFFFu) {
@@ -244,7 +244,7 @@ uint TraceMeshSurface(RayDesc ray, uint mask, out SurfaceHit hit, uint extraFlag
     float3 objectNormal = cross(edge1, edge2);
     float3 worldNormal = mul(objectNormal, (float3x3)worldToObject);
     if (dot(worldNormal, worldNormal) <= 0) return 2u;
-    /// @note Carry angular uncertainty for the primary plane-conditioning test; skinny or cancellation-dominated normals cannot prove identity.
+    /// @note 一次の平面条件の判定には、角度の不確かさを持たせる。細長い、または桁落ちが支配的な法線では、同一性を証明できない。
     float3 edge1Error = kFloatEpsilon * (abs(v1) + abs(v0));
     float3 edge2Error = kFloatEpsilon * (abs(v2) + abs(v0));
     float3 normalError = RoundoffGamma(2) * (abs(edge1.yzx * edge2.zxy) + abs(edge1.zxy * edge2.yzx))
@@ -280,7 +280,7 @@ uint TraceMeshSurface(RayDesc ray, uint mask, out SurfaceHit hit, uint extraFlag
     if (!RayMaterialEvaluate(hit.surface, uv,
         shadingNormal, tangent, evaluated, shadingNormal, ao)) return 2u;
     hit.surface = evaluated;
-    /// @note Primary coverage is proved by the triangle, not Ns dot V; its view-tangent correction runs after GBuffer plane validation.
+    /// @note 一次のカバレッジは、Ns と V の内積ではなく三角形で証明する。視線方向の接線補正は、GBuffer の平面検証の後に行う。
     if (mask != 1u && mask != 2u && !includeOpaqueBackfaces && hit.surface.supported == 1u && dot(shadingNormal, -ray.Direction) <= 0) return 2u;
     hit.position = worldPosition;
     hit.geometricNormal = hit.surface.supported == 2u ? worldNormal
@@ -298,7 +298,7 @@ uint TraceMeshSurface(RayDesc ray, uint mask, out SurfaceHit hit, uint extraFlag
         && isfinite(hit.geometricNormalError) ? 1u : 2u;
 }
 
-/// @note Virtual area/shape surfaces participate in closest-hit and occlusion; mesh wins exact-distance ties.
+/// @note 仮想の面・形状の表面も、最近傍ヒットと遮蔽に参加する。距離がちょうど等しいときはメッシュが勝つ。
 /// @return 0=miss, 1=hit, 2=unrepresentable arithmetic; a numeric failure cannot turn a light surface into empty space.
 uint TraceVirtualLights(RayDesc ray, out SurfaceHit hit)
 {
@@ -503,7 +503,7 @@ bool EmitterEndpoint(uint instance, uint primitive, float distance, uint targetI
         && dot(candidate.geometricNormal, target.geometricNormal) >= 1 - 1e-5f
         && abs(dot(candidate.v0 - target.v0, target.geometricNormal)) <= error;
 }
-/// @note mask2 follows Hybrid castShadows, mask4 follows castReflection. Virtual light shapes are physical blockers.
+/// @note mask2 は Hybrid の castShadows、mask4 は castReflection に従う。仮想のライト形状は物理的な遮蔽物。
 float ShadowVisibility(float3 origin, float3 direction, float distance, uint mask = 2u,
     uint targetInstance = 0xFFFFFFFFu, uint targetPrimitive = 0xFFFFFFFFu,
     float targetDistance = 0, float targetError = 0, uint targetShape = 0xFFFFFFFFu)
@@ -511,7 +511,7 @@ float ShadowVisibility(float3 origin, float3 direction, float distance, uint mas
     if (glassEnabled) {
         float visibility = 1;
         float3 start = origin;
-        /// @note Straight NEE passes only white smooth thin sheets; closed refractive solids remain blockers, not alpha-blended shadows.
+        /// @note 直進する NEE が通すのは、白い滑らかな薄いシートだけ。閉じた屈折ソリッドは、アルファブレンドのシャドウではなく遮蔽物のまま。
         /// @see https://pbr-book.org/4ed/Reflection_Models/Dielectric_BSDF ThinDielectricBxDF two-interface transmission
         [loop] for (uint boundary = 0; boundary < 64u; ++boundary) {
             float travelled = dot(origin - start, direction);
@@ -567,7 +567,7 @@ float ShadowVisibility(float3 origin, float3 direction, float distance, uint mas
     return targetShape == 0xFFFFFFFFu && EmitterEndpoint(query.CommittedInstanceID(), query.CommittedPrimitiveIndex(),
         query.CommittedRayT(), targetInstance, targetPrimitive, targetDistance, targetError) ? 1 : 0;
 }
-/// @note Artist strength belongs to the sampled light; environment and ordinary mesh emission retain full physical visibility.
+/// @note アーティストが設定した強さは、サンプリングしたライトに属する。環境と通常のメッシュの発光は、物理的な可視性をそのまま保つ。
 float HybridShadow(float visibility, float strength) { return 1 - saturate(strength) * (1 - visibility); }
 float3 HitEmission(SurfaceHit hit)
 {
@@ -598,7 +598,7 @@ float3 SurfaceBrdfCosine(SurfaceHit hit, float3 view, float3 direction, bool spe
         hit.surface.metallic, hit.surface.roughness);
     return ((specularOnly ? 0 : value.diffuse) + value.specular) * value.NdotL;
 }
-/// @note Full scene delta inputs use the same authored PI/intensity units and numeric inverse-square helper as Reference.
+/// @note シーン全体のデルタ入力は、Reference と同じオーサリング上の PI・強度の単位と、数値的な逆 2 乗のヘルパーを使う。
 /// @see https://pbr-book.org/4ed/Light_Sources/Point_Lights Inverse-square point intensity; delta lighting has no area MIS density.
 bool DeltaLighting(SurfaceHit hit, float3 view, out precise float3 result)
 {
@@ -628,7 +628,7 @@ bool DeltaLighting(SurfaceHit hit, float3 view, out precise float3 result)
             || !InverseSquareIrradiance(light.radiance.z, distance, incident.z))) return false;
         float3 origin = OffsetOrigin(hit, direction), shadowDirection = direction;
         if (light.type != 2u && !LightSegment(light.position - origin, shadowDirection, distance)) return false;
-        /// @note Inside a medium, optical boundaries block straight NEE even when the artist disables shadows; refracted caustic NEE is not approximated.
+        /// @note 媒質の中では、アーティストがシャドウを無効にしても、光学的な境界が直進する NEE を遮る。屈折するコースティクスの NEE は近似しない。
         float visibility = hit.inMedium ? ShadowVisibility(origin, shadowDirection, distance, 1u)
             : (light.shadowStrength > 0 ? ShadowVisibility(origin, shadowDirection, distance) : 1);
         float shadow = hit.inMedium ? visibility : HybridShadow(visibility, light.shadowStrength);
@@ -637,7 +637,7 @@ bool DeltaLighting(SurfaceHit hit, float3 view, out precise float3 result)
     }
     return all(isfinite(result));
 }
-/// @note Secondary hit radiance uses NEE only, so it has no complementary secondary BSDF estimator or MIS weight.
+/// @note 二次ヒットの放射輝度は NEE だけを使うので、対になる二次の BSDF 推定量も MIS の重みも無い。
 float3 AreaLighting(SurfaceHit hit, float3 view, inout uint rng)
 {
     if (!emitterCount) return 0;
@@ -730,7 +730,7 @@ float3 ShapeLighting(SurfaceHit hit, float3 view, inout uint rng)
 float3 RayEnvironmentLighting(SurfaceHit hit, float3 view, inout uint rng)
 {
     float r0 = Random(rng), r1 = Random(rng), r2 = Random(rng);
-    /// @note Preserve random-stream ordering for later area/shape samples while omitting zero-contribution environment visibility rays.
+    /// @note 寄与が 0 の環境の可視性レイは省きつつ、後続の面・形状サンプルのために乱数列の順序を保つ。
     if (environmentMode == 1u && all(constantEnvironmentRadiance == 0)) return 0;
     float3 direction, incident; float pdf;
     if (!SampleRayEnvironment(float3(r0, r1, r2), environmentMode, constantEnvironmentRadiance, envTableCount, envFaceSize,
@@ -748,13 +748,13 @@ float3 HitRadiance(SurfaceHit hit, float3 view, inout uint rng)
     if (hit.inMedium && environmentMode == 0u) return asfloat(0x7FC00000u);
     float3 delta;
     if (!DeltaLighting(hit, view, delta)) return asfloat(0x7FC00000u);
-    /// @note Known constant and raw environments both supply actual radiance; raster Probe/ambient is only the unknown-environment approximation.
+    /// @note 既知の一定の環境と生の環境は、どちらも実際の放射輝度を与える。Raster の Probe・環境光は、未知の環境に対する近似にすぎない。
     float3 environment = environmentMode != 0u ? RayEnvironmentLighting(hit, view, rng)
         : EnvironmentRadiance(hit, view) * hit.ambientOcclusion;
     return emission + delta + AreaLighting(hit, view, rng) + ShapeLighting(hit, view, rng) + environment
         + SharedDiffuseIndirect(hit, view);
 }
-/// @note Bit1 selects the explicit Hybrid quality estimator; Reference and legacy fixtures leave it clear.
+/// @note Bit1 は、明示的な Hybrid の品質推定量を選ぶ。Reference と従来のフィクスチャでは立てない。
 bool HybridGlassSinglePathEnabled() { return (hybridPolicyFlags & 2u) != 0u; }
 #include "RayTracing/RayHybridGlass.hlsli"
 float PowerWeight(float first, float second)
@@ -773,19 +773,19 @@ float PrimarySpecularPdf(float3 normal, float3 view, float3 direction, float alp
     float distribution = alpha * alpha / (PI * denominator * denominator);
     return distribution / ((1 + SmithLambda(nv, alpha)) * 4 * nv);
 }
-/// @note Primary NEE contains only indirect specular. Its environment estimator complements GGX miss sampling with power MIS.
+/// @note 一次の NEE が含むのは、間接スペキュラーだけ。その環境推定量は、パワー MIS で GGX のミスサンプリングを補う。
 /// @see https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer Environment NEE and BSDF miss MIS
 float3 PrimaryEnvironmentNee(SurfaceHit primary, float3 normal, float3 view, float3 f0, float alpha, inout uint rng)
 {
     float r0 = Random(rng), r1 = Random(rng), r2 = Random(rng);
-    /// @note Keep the three draws even for known black so secondary light samples are identical to the unoptimized estimator.
+    /// @note 既知の黒でも 3 回の乱数を引く。二次のライトサンプルが、最適化しない推定量と同一になるようにするため。
     if (environmentMode == 1u && all(constantEnvironmentRadiance == 0)) return 0;
     float3 direction, incident; float pdf;
     if (!SampleRayEnvironment(float3(r0, r1, r2), environmentMode, constantEnvironmentRadiance, envTableCount, envFaceSize,
         envRotation, envIntensity, direction, incident, pdf)) return asfloat(0x7FC00000u);
     float nl = dot(normal, direction), nv = dot(normal, view);
     if (nl <= 0) return 0;
-    /// @note The regularized GGX model still clips the geometric hemisphere; null directions retain the original estimator denominator.
+    /// @note 正則化した GGX のモデルも、幾何学的な半球でクリップする。null の方向は、元の推定量の分母をそのまま保つ。
     if (dot(primary.geometricNormal, direction) <= 0) return 0;
     float3 halfVector = normalize(view + direction);
     float specPdf = PrimarySpecularPdf(normal, view, direction, alpha);
@@ -795,7 +795,7 @@ float3 PrimaryEnvironmentNee(SurfaceHit primary, float3 normal, float3 view, flo
         * ShadowVisibility(OffsetOrigin(primary, direction), direction, 3.402823466e38f, 4u) / pdf;
 }
 
-/// @note Every contributing sample must fit its own pixel's virtual/direct terminal footprint; one dominant hit cannot prove a multi-path sum.
+/// @note 寄与するサンプルはすべて、自分のピクセルの仮想・直接の終端の足跡に収まらなければならない。支配的なヒット 1 つでは、複数パスの総和を証明できない。
 /// @see https://github.com/NVIDIA-RTX/NRD/blob/master/README.md Primary Surface Replacement, planar virtual-space correspondence
 bool ReflectionMotionFootprint(SurfaceHit primary, float3 terminal, bool reflected, uint2 pixel)
 {
@@ -810,14 +810,14 @@ bool ReflectionMotionFootprint(SurfaceHit primary, float3 terminal, bool reflect
         && all(abs(projected - (float2(pixel) + 0.5f)) <= 0.5f);
 }
 
-/// @note Zero trace extents preserve legacy full-resolution callers; odd scene extents use ceil division.
+/// @note トレース範囲が 0 のときは、従来のフル解像度の呼び出し側を保つ。シーンの幅や高さが奇数なら、切り上げの除算を使う。
 bool HalfReflectionEnabled()
 {
     return writeMetadata && traceWidth == (width + 1u) / 2u && traceHeight == (height + 1u) / 2u
         && (traceWidth < width || traceHeight < height);
 }
 
-/// @note One missing Scene SSR observation keeps the representative transport active; confidence never scales its radiance.
+/// @note シーンの SSR の観測が 1 つ欠けても、代表の輸送は有効のまま。信頼度で放射輝度をスケールすることはない。
 bool HalfCellScreenCovered(uint2 origin)
 {
     Texture2D<float4> screenReflection = ResourceDescriptorHeap[FbzzPixelSlot(SRV_SCREEN_REFLECTION_SLOT)];
@@ -889,7 +889,7 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
     primaryRay.TMax = farDistance / forwardCosine;
     HybridGlassPath initialGlass = (HybridGlassPath)0;
     if (glassEnabled) {
-        /// @note This proof covers only the shared perspective camera origin, never a secondary or orthographic origin.
+        /// @note この証明が対象とするのは、共有の透視カメラの原点だけ。二次の原点や正射影の原点には使わない。
         if (cameraOriginProvenAir == 1u && !orthographic) {
             if (!all(isfinite(primaryRay.Origin)) || !all(isfinite(primaryRay.Direction))
                 || dot(primaryRay.Direction, primaryRay.Direction) <= 0) return;
@@ -899,7 +899,7 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
     }
     bool cameraInMedium = initialGlass.mediumDepth > 0u;
     bool coarsePrimary = halfResolution && !cameraInMedium && !HybridGlassReceiver(glassMarker) && primary0.a > 0.25f;
-    /// @note A screen-space opaque response cannot replace camera-to-surface transport through a proven initial medium.
+    /// @note スクリーン空間の不透明の応答では、確認済みの初期媒質を通るカメラから表面までの輸送を置き換えられない。
     if (reflectionResolveEnabled == HYBRID_REFLECTION_RESOLVE_FINAL && reflectionSsrEnabled && isfinite(ssrIntensity) && ssrIntensity > 0
         && !cameraInMedium && !HybridGlassReceiver(glassMarker) && !HybridReflectionPrefersRay(primary1.a, primary0.a)) {
         Texture2D<float4> screenReflection = ResourceDescriptorHeap[FbzzPixelSlot(SRV_SCREEN_REFLECTION_SLOT)];
@@ -916,10 +916,10 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
     float expectedT = viewZ / forwardCosine;
     float3 worldPosition = primaryRay.Origin + primaryRay.Direction * expectedT;
     SurfaceHit primaryHit;
-    /// @note Raster culls a containing solid's exit; prove its front-facing receiver separately from the full optical boundary query.
+    /// @note Raster は、内包するソリッドの出口をカリングする。その表向きの受け側は、光学境界の完全なクエリとは別に証明する。
     if (TraceMeshSurface(primaryRay, 1u, primaryHit, cameraInMedium ? RAY_FLAG_CULL_BACK_FACING_TRIANGLES : 0u) != 1u) return;
     if (glassEnabled && ((primaryHit.surface.supported == 2u) != (glassMarker == HYBRID_GLASS_SUPPORTED))) return;
-    /// @note Compare in the committed triangle's normal space: along-ray error grows without bound at grazing incidence.
+    /// @note 確定した三角形の法線空間で比較する。レイに沿った誤差は、すれすれの入射では際限なく大きくなる。
     /// @see https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm Sections 3.2.4.1 and 3.4.1, n.8 vertex snapping also determines interpolation.
     float2 ndcError = RoundoffGamma(5) * (abs((float2(pixel.xy) + 0.5f) / float2(width, height) * 2) + 1
         + abs(float2(jitterNdcX, jitterNdcY)));
@@ -939,7 +939,7 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
     float3 reconstructionError = kFloatEpsilon * (abs(primaryRay.Origin) + abs(primaryRay.Direction * expectedT));
     float planeError = 8 * ((abs(expectedT) * kFloatEpsilon + depthError / forwardCosine) * incidence
         + dot(abs(primaryHit.geometricNormal), reconstructionError) + primaryHit.offsetDistance);
-    /// @note Screen snapping is bounded by one n.8 grid unit per axis, not a scene-unit epsilon or a depth percentage.
+    /// @note スクリーンへのスナップは、軸ごとに n.8 の格子 1 単位までに制限する。シーン単位のイプシロンや、深度の割合ではない。
     float snapError = (2.0f / 256.0f) * (orthographic ? 1 : abs(viewZ))
         * (cameraRight.w / width * abs(dot(primaryHit.geometricNormal, cameraRight.xyz))
             + cameraUp.w / height * abs(dot(primaryHit.geometricNormal, cameraUp.xyz)));
@@ -984,7 +984,7 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
             surface.positionDepth = float4(primaryHit.position, dot(primaryHit.position - cameraPosition.xyz, cameraForward.xyz));
             surface.normalRoughness = float4(primaryHit.normal, primaryHit.surface.roughness);
             surface.geometricNormalOffset = float4(primaryHit.geometricNormal, primaryHit.offsetDistance);
-            /// @note Multi-path solids retain static-only history; this guide certifies only one thin transmission signal with a known constant reflected branch.
+            /// @note 複数パスのソリッドは、静的な履歴だけを保つ。このガイドが確定するのは、既知の一定の反射分岐を持つ薄い透過信号 1 つだけ。
             surface.objectMaterialValid = uint4(primaryHit.objectIndex, primaryHit.objectGeneration, primaryHit.instanceId, 2u);
             if (glassProof) {
                 glassMotion.terminalPositionParameter = float4(glassTerminal / glassSamples, primaryHit.surface.ior);
@@ -1011,7 +1011,7 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
         surface.geometricNormalOffset = float4(primaryHit.geometricNormal, primaryHit.offsetDistance);
         surface.objectMaterialValid = uint4(primaryHit.objectIndex, primaryHit.objectGeneration, primaryHit.instanceId, 1u);
         metadata[pixel.y * width + pixel.x] = surface;
-        /// @note Every Scene pixel keeps an actual primary identity; only coherent rough cells may reuse one representative transport later.
+        /// @note シーンのすべてのピクセルが、実際の一次の同一性を持つ。後で 1 つの代表の輸送を再利用してよいのは、まとまった粗いセルだけ。
         if (!representative) return;
         if (reflectionResolveEnabled == HYBRID_REFLECTION_RESOLVE_FINAL && reflectionSsrEnabled
             && isfinite(ssrIntensity) && ssrIntensity > 0 && HalfCellScreenCovered(pixel.xy)) return;
@@ -1034,7 +1034,7 @@ void CSMain(uint3 pixel : SV_DispatchThreadID)
         float3 direction = reflect(-view, halfVector);
         float nDotL = dot(normal, direction);
         if (nDotL <= 0) { motionProof = false; continue; }
-        /// @note Reject geometric-hemisphere GGX null events without switching the whole pixel's reflection provider or averaging only survivors.
+        /// @note 幾何学的な半球の外になる GGX の null イベントは棄却する。そのときピクセル全体の反射の供給元を切り替えたり、生き残ったサンプルだけを平均したりしない。
         if (dot(primaryHit.geometricNormal, direction) <= 0) { motionProof = false; continue; }
         RayDesc reflectedRay;
         reflectedRay.Origin = OffsetOrigin(primaryHit, direction);

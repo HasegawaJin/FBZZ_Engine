@@ -15,7 +15,7 @@
 #include "Common/Math.hlsli"
 #endif
 
-/// @note Matches C++ RaySurfaceRecord 128B. Encoded UNORM albedo/emission are decoded once, like Raster PBR.
+/// @note C++ の RaySurfaceRecord (128 バイト) に一致する。UNORM で符号化したアルベドと発光は、Raster の PBR と同じく 1 回だけ復号する。
 struct RaySurfaceRecord {
     float4 baseColor;
     float3 emission; float metallic;
@@ -30,7 +30,7 @@ struct RaySurfaceRecord {
 SamplerState rayLinearSampler : register(SAMPLER_DEFAULT);
 #endif
 
-/// @note Vertex layout is position@0, normal@12, tangent@24, uv@36 (60B); indices are local to firstVertex.
+/// @note 頂点のレイアウトは position@0、normal@12、tangent@24、uv@36 (60 バイト)。インデックスは firstVertex からの相対値。
 float2 RayLoadUv(uint vertexSrv, uint stride, uint firstVertex, uint3 indices, float2 bary)
 {
     ByteAddressBuffer vertices = ResourceDescriptorHeap[NonUniformResourceIndex(vertexSrv)];
@@ -38,7 +38,7 @@ float2 RayLoadUv(uint vertexSrv, uint stride, uint firstVertex, uint3 indices, f
     return asfloat(vertices.Load2(addresses.x)) * (1 - bary.x - bary.y)
         + asfloat(vertices.Load2(addresses.y)) * bary.x + asfloat(vertices.Load2(addresses.z)) * bary.y;
 }
-/// @note Transform and normalize each vertex tangent by objectToWorld, then barycentrically interpolate, like PBR VS.
+/// @note PBR の VS と同じく、頂点ごとの接線を objectToWorld で変換して正規化してから、重心座標で補間する。
 float3 RayLoadTangent(uint vertexSrv, uint stride, uint firstVertex, uint3 indices, float2 bary, float3x3 objectToWorld)
 {
     ByteAddressBuffer vertices = ResourceDescriptorHeap[NonUniformResourceIndex(vertexSrv)];
@@ -48,7 +48,7 @@ float3 RayLoadTangent(uint vertexSrv, uint stride, uint firstVertex, uint3 indic
     float3 t2 = SafeNormalize(mul(objectToWorld, asfloat(vertices.Load3(addresses.z))), float3(1, 0, 0));
     return SafeNormalize(t0 * (1 - bary.x - bary.y) + t1 * bary.x + t2 * bary.y, float3(1, 0, 0));
 }
-/// @note SampleLevel 0 is explicit initial filtering, not a replacement for Raster derivatives or ray footprints.
+/// @note SampleLevel 0 は、明示的な初期のフィルタリングで、Raster の微分やレイの足跡の代わりにはならない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-to-samplelevel Explicit texture LOD.
 float4 RayMaterialTexture(RaySurfaceRecord surface, uint slot, float2 uv)
 {
@@ -57,20 +57,20 @@ float4 RayMaterialTexture(RaySurfaceRecord surface, uint slot, float2 uv)
     Texture2D<float4> texture = ResourceDescriptorHeap[NonUniformResourceIndex(surface.textureSrv[slot])];
     return texture.SampleLevel(rayLinearSampler, uv * surface.uvTiling + surface.uvOffset, surface.explicitTextureLod);
 }
-/// @note clip(alpha-cutoff) keeps equality. Call before CommitNonOpaqueTriangleHit; do not discard an automatic opaque commit.
+/// @note clip(alpha-cutoff) は等しい場合を残す。CommitNonOpaqueTriangleHit の前に呼ぶこと。自動で確定した不透明のヒットは破棄しない。
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/Raytracing.html#rayquery Nonopaque triangle candidates.
 float RayMaterialOpacity(RaySurfaceRecord surface, float2 uv)
 {
     return RayMaterialTexture(surface, 0u, uv).a * surface.baseColor.a;
 }
-/// @note NEE and committed hits share the same linear emission at explicit LOD; a full-triangle area PDF includes alpha-hole null samples.
+/// @note NEE と確定したヒットは、明示した LOD で同じ線形の発光を共有する。三角形全体の面積 PDF には、アルファの穴の null サンプルが含まれる。
 /// @see https://pbr-book.org/4ed/Light_Sources/Area_Lights Spatially varying emitted radiance
 float3 RayMaterialEmission(RaySurfaceRecord surface, float2 uv)
 {
     return SRGBToLinear(RayMaterialTexture(surface, 3u, uv).rgb) * surface.emission;
 }
-/// @note AO is returned separately; Reference transport must not multiply this Raster ambient approximation into RAW radiance.
-/// @note Emitter selection is a full-triangle PMF; UV-dependent radiance does not change the conditional uniform-area PDF.
+/// @note AO は別に返す。Reference の輸送で、この Raster の環境光の近似を RAW の放射輝度へ掛けてはならない。
+/// @note エミッターの選択は三角形全体の PMF で行う。UV に依存する放射輝度は、条件付きの一様面積 PDF を変えない。
 /// @see Assets/Shaders/Material/Surface/PBR.hlsl PSMain UV/tint, normal strength and glTF G/B replacement.
 bool RayMaterialEvaluate(RaySurfaceRecord surface, float2 uv, float3 worldNormal, float3 worldTangent,
     out RaySurfaceRecord evaluated, out float3 shadingNormal, out float ambientOcclusion)

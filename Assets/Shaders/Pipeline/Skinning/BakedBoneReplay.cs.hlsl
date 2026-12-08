@@ -23,7 +23,7 @@ cbuffer BakeReplayConstants : register(FBZZ_REGISTER(b, CB_BAKE_REPLAY_SLOT)) {
     uint gNodeCount; uint gBoneCount; uint gSampleCount; uint gRowCount;
 };
 
-/// @note Matches Quaternion::Slerp and its 1e-6 near-parallel threshold; antipodal keys use the shortest arc.
+/// @note Quaternion::Slerp と、ほぼ平行とみなす閾値 1e-6 を揃える。反対向きのキーは最短の弧を使う。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-intrinsic-functions HLSL trigonometric and normalization intrinsics.
 float4 BakeSlerp(float4 a, float4 b, float t)
 {
@@ -44,7 +44,7 @@ BakeTransform BakeLerp(BakeTransform a, BakeTransform b, float t)
     return v;
 }
 
-/// @note GPU matrices represent the transpose of row-major CPU Matrix4; multiplication order is reversed accordingly.
+/// @note GPU の行列は、行優先の CPU 側 Matrix4 の転置を表す。そのため乗算の順序も逆になる。
 float4x4 BakeRowTrs(BakeTransform v)
 {
     const float4 q = normalize(v.rotation);
@@ -58,7 +58,7 @@ float4x4 BakeRowTrs(BakeTransform v)
         v.translation.x, v.translation.y, v.translation.z, 1.0f);
 }
 
-/// @note Rows contain absolute sample offsets into a resident atlas of clips with identical skeleton bindings.
+/// @note 各行は、スケルトンの対応が同一なクリップを常駐させたアトラスへの、標本の絶対オフセットを持つ。
 bool BakeValidRow(BakeReplayRow row)
 {
     if (gNodeCount == 0 || gNodeCount > 1024 || gSampleCount < gNodeCount) return false;

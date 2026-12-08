@@ -190,7 +190,7 @@ FiberPixel FiberVertex(FiberInput v, uint instance)
     o.height = (shellCount - float(instance) - 0.5f) / shellCount;
 #endif
     o.root = mul(float4(localPosition, 1.0f), world).xyz;
-    /// @note Clip by the unbent root in every pass, including shadows and selection.
+    /// @note 曲げる前の根元でクリップする。シャドウと選択を含む全パスで同じにする。
     o.terrainWaterClip = fiberTerrainWaterClip.y > 0.5f ? o.root.y - fiberTerrainWaterClip.x : 1.0f;
     o.normal = FiberNormalize(mul(localNormal, (float3x3)worldInvTranspose), float3(0, 1, 0));
 #if FIBER_FIN == 2
@@ -201,13 +201,13 @@ FiberPixel FiberVertex(FiberInput v, uint instance)
     float2 cardMotion = float2(1.0f, 1.0f);
 #if FIBER_FIN == 2
 #ifdef FBZZ_FIBER_GRASS_CARD
-    /// @note The texture supplies the silhouette; both ribbons retain their full width at the tip.
+    /// @note シルエットはテクスチャが与える。2 本のリボンとも先端で全幅を保つ。
     float side = v.edgeCoordinate;
     o.cardUv = float2(side * 0.5f + 0.5f, 1.0f - v.height);
     o.cardSpecies = FiberCardSpecies(v.position.xz);
     cardMotion = FiberCardMotion(o.cardSpecies);
     if (o.cardSpecies < 4u) {
-        /// @note Keep the animated extent within the existing FiberComponent bounds.
+        /// @note アニメーションした範囲を、既存の FiberComponent の境界内に収める。
         o.lengthScale *= clamp(cardSpeciesHeight[o.cardSpecies], 0.05f, 1.0f);
         side *= clamp(cardSpeciesWidth[o.cardSpecies], 0.05f, 1.0f);
         const float2 tile = float2(o.cardSpecies & 1u, o.cardSpecies >> 1u);
@@ -361,7 +361,7 @@ FiberStrand FiberCoverage(FiberPixel p)
 #endif
 }
 
-/// @note Project hooks change albedo/lighting only; deformation and coverage stay shared in every pass.
+/// @note プロジェクトのフックが変えるのはアルベドとライティングだけ。変形とカバレッジは全パスで共有する。
 /// @see Docs/design/project-effect-shaders.md
 #ifdef FBZZ_FIBER_APPEARANCE
 #include FBZZ_FIBER_APPEARANCE

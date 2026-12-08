@@ -5,8 +5,8 @@
 #ifndef FBZZ_LEAF_WETNESS_HLSLI
 #define FBZZ_LEAF_WETNESS_HLSLI
 
-/// @note PBR tex7 stores tangent-space slopes in RG, retained water in B, and bead coverage in A.
-/// @note Thin leaves keep a broad highlight. Beads carry the narrower reflection, with no standing water.
+/// @note PBR の tex7 は、RG に接空間の傾き、B に残った水、A に水滴のカバレッジを持つ。
+/// @note 薄い葉は広いハイライトを保つ。水滴はより狭い反射を担い、溜まった水は無い。
 WetSurface ApplyLeafWetness(float3 albedo, float roughness, float4 profile,
                             float3 tangent, inout float3 normal)
 {

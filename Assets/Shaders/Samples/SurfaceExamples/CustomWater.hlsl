@@ -37,7 +37,7 @@ float ProjectWaterBand(float value, float count)
     return floor(saturate(value) * (levels - 1.0f) + 0.5f) / (levels - 1.0f);
 }
 
-/// @note Only appearance is replaced: vertex displacement, patch morph, depth and exclusion inputs remain engine-owned.
+/// @note 置き換えるのは見た目だけ。頂点の変位、パッチのモーフ、深度、除外の入力は、エンジンが持ったまま。
 float4 PSMain(WaterPSInput p) : SV_Target0
 {
     if (WaterSurfaceExcluded(p)) discard;

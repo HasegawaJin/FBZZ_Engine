@@ -7,7 +7,7 @@
 #define FIBER_SKINNED 0
 #define FBZZ_FIBER_MATERIAL_FIELDS "Samples/SurfaceExamples/Fiber/AppearanceFields.hlsli"
 #define FBZZ_FIBER_APPEARANCE "Samples/SurfaceExamples/Fiber/SoftFurAppearance.hlsli"
-/// @note Offline precompile scans literal includes only; these inactive dependencies keep its cache current without including hooks twice.
+/// @note オフラインのプリコンパイルは、文字どおりの include だけを走査する。ここにある無効な依存は、フックを二重に include せずに、キャッシュを最新に保つためのもの。
 #if 0
 #include "Samples/SurfaceExamples/Fiber/AppearanceFields.hlsli"
 #include "Samples/SurfaceExamples/Fiber/SoftFurAppearance.hlsli"

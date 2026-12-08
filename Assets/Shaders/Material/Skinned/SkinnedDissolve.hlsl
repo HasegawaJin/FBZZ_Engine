@@ -32,7 +32,7 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     uint   textureMask;
     float3 _pad1;
 
-    /// @note Material::Upload writes these bindless texture indices; declared slots appear in the Inspector.
+    /// @note Material::Upload がこれらのバインドレステクスチャ添字を書き込む。宣言したスロットは Inspector に出る。
     uint texAlbedoIndex;
     uint texNormalIndex;
     uint texMetallicIndex;
@@ -103,13 +103,13 @@ float4 PSMain(PSInput p) : SV_Target0
     float3 L      = normalize(-lightDir);
     float  shadow = ComputeShadow(texShadow, sampShadow, p.worldPos,
                                   lightViewProjection, shadowMapTexelSize, shadowBias, N, L);
-    /// @note Skinned meshes bypass GBuffer, so screen-space AO and contact shadows would sample background pixels.
+    /// @note スキンメッシュは GBuffer を通らないので、スクリーンスペース AO と接触シャドウは背景のピクセルを標本化してしまう。
     FBZZWaterMediumSample receiverMedium;
     const bool receiverInWater = FBZZ_QueryWaterReceiverMedium(p.worldPos, receiverMedium);
     float3 result = Lighting_PBR(p.worldPos, N, V, L, col, met, rough,
                                  lightColor, lightIntensity, shadow, ao);
 
-    /// @note ClusteredLights selects the Point/Spot source from the b3 array, structured buffer, or cluster list.
+    /// @note ClusteredLights は Point/Spot の供給元を、b3 の配列・構造化バッファ・クラスターリストから選ぶ。
     FBZZ_PUNCTUAL_BEGIN(p.worldPos, p.svPosition.xy, N)
         const float3 sourceTransmittance = Lighting_WaterPunctualTransmittance(
             p.worldPos, _fbzzLight, ps, receiverInWater, receiverMedium);
@@ -121,7 +121,7 @@ float4 PSMain(PSInput p) : SV_Target0
         ? texEmissive.Sample(sampDefault, uv).rgb
         : float3(1.0f, 1.0f, 1.0f);
     result += emissiveTex * emissiveColor * emissiveScale;
-    /// @note The edge band is twice the regular emissive scale; edgeFactor is one outside the band and zero at the cutoff.
+    /// @note 縁の帯は通常の発光スケールの 2 倍。edgeFactor は帯の外で 1、カットオフで 0 になる。
     result += emissiveColor * emissiveScale * 2.0f * (1.0f - edgeFactor);
 
     return float4(result, alpha);

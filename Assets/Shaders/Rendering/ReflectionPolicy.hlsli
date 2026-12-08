@@ -6,7 +6,7 @@
 #define REFLECTION_POLICY_HLSLI
 
 /// @brief Select the glossy metallic receivers that prefer available ray tracing.
-/// @note Roughness is the filtered GBuffer value, not the authored value; strong-metal SSR source radiance remains view dependent.
+/// @note ラフネスはオーサリングした値ではなく、フィルタ済みの GBuffer の値。強い金属の SSR の元となる放射輝度は、視線に依存したまま。
 /// @see https://jcgt.org/published/0003/04/04/paper.pdf Section 1: screen-space information and fallback limitations.
 bool HybridReflectionPrefersRay(float materialMetallic, float materialRoughness)
 {

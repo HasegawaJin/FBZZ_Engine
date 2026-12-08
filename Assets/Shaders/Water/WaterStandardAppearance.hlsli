@@ -132,7 +132,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
         const float3 triangleNormal = cross(worldDY, worldDX) * (determinant < 0.0f ? -1.0f : 1.0f);
         facingNormal = dot(triangleNormal, triangleNormal) > 1.0e-12f ? triangleNormal : p.normal;
         const float2 smallWaveGradient = float2(ddx(p.splineSmallWaveHeight), ddy(p.splineSmallWaveHeight));
-        /// @note The rasterized face determines which side the camera sees. Interpolated surface derivatives shade that face.
+        /// @note ラスタライズした面が、カメラから見える側を決める。補間した表面の微分が、その面をシェーディングする。
         if (abs(determinant) > 1.0e-10f) {
             const float2 slope = mul(baseHeightGradient + smallWaveGradient, worldToPixel);
             const float3 tangent = p.tangent + float3(0.0f, slope.x, 0.0f);
@@ -180,7 +180,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const float authoredDepth = max(p.splineSurface.x, 0.0f);
     const float splineMeanDepth = lerp(authoredDepth, min(authoredDepth, splineTerrainDepth.y),
         saturate(splineTerrainDepth.x));
-    /// @note Use the observed shallows for visual advection only. Authored speed still controls breaking.
+    /// @note 観測した浅瀬は、見た目の移流にだけ使う。砕波は、オーサリングした速度が引き続き決める。
     const float bankDrag = saturate(splineTerrainDepth.x) * (1.0f - smoothstep(0.10f, 0.90f, splineMeanDepth));
     const float driftScale = 1.0f - 0.42f * bankDrag;
     const WaterCurrentAdvection current = WaterCurrentAt(currentVelocity * driftScale, time);
@@ -189,7 +189,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const WaterRiverAppearanceState river = EvaluateWaterRiverAppearance(p, material, obstacleFlow, flowDir,
         currentSpeed, driftScale, baseDX, baseDY, footprint, worldToPixel, splineTerrainDepth, splineMeanDepth);
 
-    /// @note Wind-driven surface ripples are independent of swell and the advecting current.
+    /// @note 風が起こす水面のさざ波は、うねりや移流する流れとは独立している。
     /// @see https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Documentation~/water-water-system-simulation.md Unity HDRP, Wind and wave types.
     const bool overrideRipples = dot(g_waveControls.yz, g_waveControls.yz) > 0.5f;
     const bool followCurrent = splineSurface && !overrideRipples;
@@ -237,7 +237,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
         : (g_materialBlendMouth.w > 0.0f ? saturate(p.splineSurface.w - 1.0f) : 0.0f);
     const bool horizonSurface = useCoefficientOptics && horizonWeight > 0.0f;
     if (horizonSurface && (oceanSurface || horizonWeight > 0.5f)) {
-        /// @note The signed XZ area of the rasterized triangle distinguishes the top from the underside even when interpolated swell normals face away.
+        /// @note ラスタライズした三角形の符号付き XZ 面積で、補間したうねりの法線が背を向けていても、表と裏を区別できる。
         const float signedArea = footprintDX.y * footprintDY.x - footprintDX.x * footprintDY.y;
         if (abs(signedArea) > 1.0e-10f) cameraUnderwater = signedArea < 0.0f;
         cameraUnderwater = WaterHorizonCameraUnderwater(p.baseWorldY, cameraUnderwater);
@@ -253,11 +253,11 @@ float4 PSMain(WaterPSInput p) : SV_Target0
         float2 distantDX = baseDX;
         float2 distantDY = baseDY;
         const float meanSurfaceHeight = cameraPos.y - p.baseWorldY;
-        /// @note A grazing ray can hit a nearby crest above the mean plane. Keep its footprint local until the two intersections agree.
+        /// @note すれすれのレイは、平均面より上にある近くの波頭に当たることがある。2 つの交点が一致するまで、その足跡は局所に留める。
         const float surfaceDrop = cameraPos.y - p.worldPos.y;
         const float planeWeight = smoothstep(0.3f, 0.8f, surfaceDrop / max(meanSurfaceHeight, 0.25f));
         if (isOrthographic < 0.5f && meanSurfaceHeight > 0.25f && V.y > 0.001f && planeWeight > 0.0f) {
-            /// @note Differentiate the eye ray's intersection with the mean plane so a crest cannot change its own reflection LOD.
+            /// @note 視線と平均面との交点を微分し、波頭が自分自身の反射の LOD を変えないようにする。
             const float2 planeDX = viewDirectionDX.xz * V.y - V.xz * viewDirectionDX.y;
             const float2 planeDY = viewDirectionDY.xz * V.y - V.xz * viewDirectionDY.y;
             const float planeScale = -meanSurfaceHeight / (V.y * V.y);
@@ -271,7 +271,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
         const float footprintInDetailCells = reflectionFootprint * max(material.detail.x, 1.0e-4f);
         const float distantWeight = smoothstep(0.22f, 0.95f, footprintInDetailCells);
         if (distantWeight > 0.0f) {
-            /// @note Resolve visible long waves analytically before transferring subpixel slopes to BRDF roughness.
+            /// @note サブピクセルの傾きを BRDF のラフネスへ移す前に、見えている長い波を解析的に解決する。
             /// @see https://doi.org/10.1111/j.1467-8659.2009.01618.x Bruneton, Neyret and Holzschuch (2010), geometry-to-BRDF slope filtering.
             const float4 noMesh[4] = {(float4)0.0f, (float4)0.0f, (float4)0.0f, (float4)0.0f};
             float distantVariance;
@@ -288,7 +288,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const float incidentCosine = dot(N, V);
     const float2 incidentGradient = float2(ddx(incidentCosine), ddy(incidentCosine));
     const bool splineOptics = splineSurface && !cameraUnderwater;
-    /// @note Keep the optical normal on the incident hemisphere at grazing silhouettes without flipping an entire wave face.
+    /// @note すれすれのシルエットでも、波の面全体を反転させずに、光学的な法線を入射側の半球に保つ。
     if (horizonSurface || splineOptics) N = normalize(N + V * max(0.0f, 0.001f - incidentCosine));
     float NdotV = saturate(dot(N, V));
 
@@ -307,7 +307,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
         const float normalAmplitude = (1.0f - eta) / (1.0f + eta);
         const float waterF0 = normalAmplitude * normalAmplitude;
         if (splineOptics) {
-            /// @note Reapply the authored normal reflectance and multiplier to the dielectric angular response.
+            /// @note オーサリングした垂直入射の反射率と倍率を、誘電体の角度応答へ掛け直す。
             const float grazing = saturate((interfaceSample.reflectance - waterF0) / (1.0f - waterF0));
             const float angularShape = pow(grazing, 0.2f * max(material.surface.w, 1.0f));
             fresnel = saturate(lerp(f0, 1.0f, angularShape) * material.surface.y);
@@ -360,7 +360,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     if (horizonOptics) {
         [branch]
         if (backgroundMask < 0.5f && fresnel < 0.995f && material.normalReflectionRefraction.z > 0.0f) {
-            /// @note Reuse the material control as a screen-space search budget for the Snell ray.
+            /// @note マテリアルの設定を、スネルの法則に従うレイの、スクリーン空間での探索の予算として再利用する。
             horizonHit = TraceWaterHorizonRefraction(screenUV, surfaceVS, refractedViewRay, linearSceneDepth,
                 min(4.0f * material.normalReflectionRefraction.z, 0.25f));
         }
@@ -411,7 +411,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const float deepDepth = max(material.deepColorDepth.w, 1.0e-4f);
     const float opticalDepth = waterDepth / deepDepth;
     const float depthFactor = smoothstep(0.0f, 1.0f, saturate(opticalDepth));
-    /// @note Gerstner crests temper the legacy scattering tint while the accepted ray controls extinction.
+    /// @note Gerstner の波頭は従来の散乱の色味を和らげ、採用したレイが消散を決める。
     const float colorDepthFactor = saturate(depthFactor * (1.0f - p.waveState.x * 0.40f));
     const float3 scatterAlbedo = lerp(material.shallowColorDepth.xyz, material.deepColorDepth.xyz, colorDepthFactor);
     /// @note 空反射は空連動 IBL の事前フィルタ済みキューブから引く (専用の環境テクスチャは不要)。
@@ -431,9 +431,9 @@ float4 PSMain(WaterPSInput p) : SV_Target0
         ? river.streakVisibility * saturate(material.detail.z * material.normalReflectionRefraction.x) : 0.0f;
     const float2 visibleStandingFoam = cameraUnderwater ? 0.0f : river.standingFoam;
     const float standingCoverage = max(visibleStandingFoam.x, visibleStandingFoam.y);
-    /// @note Thick foam softens the sharp lobe. The shoulders of the same streak remain exposed through the thinner film.
+    /// @note 厚い泡は鋭いローブを和らげる。同じ筋の肩の部分は、薄い膜を通して見えたままになる。
     const float exposedWater = 1.0f - 0.72f * smoothstep(0.025f, 0.49f, standingCoverage);
-    /// @note Sharper reflection travels with the same visible packet as the wave slope and keeps the existing AA variance.
+    /// @note より鋭い反射は、波の傾きと同じ見えるパケットに乗って動き、既存の AA の分散を保つ。
     const float standingFocus = river.streakVisibility * dot(river.standingReflection.xyz, float3(0.42f, 0.72f, 0.33f));
     const float reflectionPacket = cameraUnderwater ? 0.0f
         : saturate((currentAnisoWeight + standingFocus) * river.standingStreak.x) * exposedWater;
@@ -478,13 +478,13 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     /// @note 水平線際で、以前の 0.45 倍で遠い水面が黒く沈んでいた。
     float reflectionWeight = saturate(fresnel);
     if (horizonOptics || splineOptics) {
-        /// @note Only footprints spanning a rapidly changing grazing angle need averaged reflection.
+        /// @note 平均した反射が要るのは、すれすれの角度が急に変わる範囲にまたがる足跡だけ。
         const float angleWidth = abs(incidentGradient.x) + abs(incidentGradient.y);
         const float grazingFilter = smoothstep(0.025f, 0.11f, angleWidth)
             * (1.0f - smoothstep(0.06f, 0.23f, NdotV));
         [branch]
         if (grazingFilter > 0.0f) {
-            /// @note Add the screen-pixel box variance to the unresolved slope variance projected onto the viewing direction.
+            /// @note スクリーンのピクセルのボックス分散を、視線方向へ射影した解像できない傾きの分散に加える。
             const float variance = (1.0f - NdotV * NdotV) * lostSlopeVariance
                 + dot(incidentGradient, incidentGradient) / 12.0f;
             const float sigma = min(sqrt(max(variance, 0.0f)), 0.5f);
@@ -499,10 +499,10 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     if (reflectionWeight > 0.04f && backgroundMask < 0.5f)
     {
         float4 ssrReflection = TraceWaterSSR(p.worldPos, N);
-        /// @note Screen-color SSR is unfiltered; let roughness-AA IBL replace its sharp hit as fine slopes leave the pixel footprint.
+        /// @note スクリーンカラーの SSR はフィルタされない。細かい傾きがピクセルの足跡から外れるにつれて、ラフネス AA の IBL に、その鋭いヒットを置き換えさせる。
         float ssrRoughnessWeight = saturate(1.0f - roughnessAA);
 #ifdef FBZZ_WATER_SMOOTH_SPLINE_OPTICS
-        /// @note Broad river reflections blend with the sky to soften abrupt hits at the banks.
+        /// @note 川の広い反射は空とブレンドし、岸での唐突なヒットを和らげる。
         if (splineSurface) ssrRoughnessWeight *= 0.32f;
 #endif
         reflectColor = lerp(reflectColor, ssrReflection.rgb, ssrReflection.a * ssrRoughnessWeight);
@@ -545,15 +545,15 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     if (useCoefficientOptics) {
         if (cameraUnderwater)
         {
-            /// @note Composite owns the camera-to-interface water path; the surface contributes only the refracted air-side radiance.
+            /// @note カメラから界面までの水中の経路は Composite が担う。水面が寄与するのは、屈折した空気側の放射輝度だけ。
             body = refractColor;
         }
         else
         {
             const float phaseG = material.absorptionPhase.w;
-            /// @note Approximate the environment as uniform radiance over the visible hemisphere; isotropic integration gives one half.
+            /// @note 環境を、見えている半球の一様な放射輝度として近似する。等方に積分すると 1/2 になる。
             const float3 diffuseSource = skyIrradianceOverPi * 0.5f + punctualSingleScatterSource;
-            /// @note Rectangle water over cleared depth has no transmitted bottom; authored spline depth remains finite without terrain.
+            /// @note 深度をクリアした上の矩形の水には、透過して見える底が無い。オーサリングしたスプラインの深さは、地形が無くても有限のまま。
             /// @see https://dev.epicgames.com/documentation/unreal-engine/single-layer-water-shading-model-in-unreal-engine Epic Single Layer Water, homogeneous volume and scene-depth refraction inputs.
             const float bottomTransmission = splineSurface ? 1.0f : (1.0f - backgroundMask);
             const WaterOpticalMedium medium = WaterPrepareOpticalMedium(
@@ -582,11 +582,11 @@ float4 PSMain(WaterPSInput p) : SV_Target0
                 const bool openWater = backgroundMask > 0.5f;
                 if (bentSample) opticalPathLength = horizonHit.pathLength;
                 if (openWater) opticalPathLength = WATER_OPTICAL_MAX_DISTANCE;
-                /// @note The fallback depth estimates path length. The interface sets the scattering direction in every case.
+                /// @note フォールバックの深度は、経路の長さの推定に使う。散乱の方向は、どの場合も界面が決める。
                 /// @see https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission PBRT v4 §9.3.4, the transmitted direction is set at the interface.
                 float3 horizonBody = WaterEvaluateColumnRadiance(medium, opticalPathLength, refractedViewRay,
                     horizonRefractColor * (1.0f - backgroundMask), diffuseSource, sun, phaseG);
-                /// @note Blend complete radiance samples at uncertain hits so the scene colors keep their own path lengths.
+                /// @note 不確かなヒットでは完全な放射輝度の標本をブレンドし、シーンの色が、それぞれ自身の経路長を保つようにする。
                 [branch]
                 if (horizonHit.weight > 0.0f && !bentSample) {
                     const float3 bentColor = SampleWaterHorizonRefraction(horizonHit, linearSurfDepth, sceneThickness);
@@ -617,7 +617,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     /// @note «広がった尾» が出ず、ハイライトが «板に当たった光» に見える。
     /// @note 旗状に伸びる波の筋を横切る軸に粗さを配る。風で進むさざ波では風向がその軸になる。
     const float rippleAniso = saturate((max(g_flowParams.z, 1.0f) - 1.0f) * 0.35f);
-    /// @note Long current streaks have more slope variation across the flow. Crossfade through isotropy as the dominant axis changes.
+    /// @note 流れの長い筋は、流れを横切る方向の傾きの変化が大きい。支配的な軸が変わるときは、等方の状態を経由してクロスフェードする。
     const float crestAniso = river.standingReflection.y * reflectionPacket;
     const float currentAniso = max(rippleAniso, lerp(0.60f, 0.86f, crestAniso));
     const float signedAniso = lerp(rippleAniso, -currentAniso, currentAnisoWeight * (1.0f - 0.48f * reflectionSpread));
@@ -694,7 +694,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
             float washPattern = 0.5f;
             [branch]
             if (terrainDepth.x > 0.0f && contactDepth > 0.0f && contactDepth < foamThreshold + foamFade) {
-                /// @note The slow layer varies the width of the wash; the existing advected foam layer supplies the fine breakup.
+                /// @note 遅い層が波打ち際の幅を変え、既存の移流する泡の層が、細かい途切れを与える。
                 const float washScale = 0.47f * foamScale;
                 const float2 washPosition = p.baseWorldXZ * washScale + float2(11.5f, 23.0f);
                 washPattern = WaterNoiseTile(washPosition, baseDX * washScale, baseDY * washScale).z;
@@ -715,7 +715,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     foamMaskVal *= localDataWeight;
     /// @note 泡のムラもさざ波タイルから引く。ワールド座標なので水面の大きさに依らず粒が揃う。
     const float2 foamAdvection = splineSurface ? 0.0f : flowDir * (time * 0.35f);
-    /// @note The coast follows the changing water level. Open water and incomplete terrain coverage retain the current-driven pattern.
+    /// @note 海岸は水位の変化に追従する。外海や、地形のカバレッジが不完全な場所では、流れが作るパターンを保つ。
     const float2 swashTextureShift = -(swashOffset * foamScale + 0.8f * foamAdvection) * swashWeight;
     const float2 foamXZ = splineSurface ? p.baseWorldXZ : p.worldPos.xz;
     const float2 foamP = foamXZ * foamScale + foamAdvection + swashTextureShift;
@@ -738,7 +738,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     /// @note 乱流 (Curl) はムラのコントラストを上げる。«ざわついた水» は泡の粒が揃わない。
     const float foamContrast = lerp(1.6f, 3.0f, flowSample.chop);
     float foamTexVal = saturate(foamNoise * foamContrast);
-    /// @note Break up the shore band with advected noise independently of vortex and rapids foam.
+    /// @note 岸の帯は、渦や急流の泡とは独立に、移流するノイズで途切れさせる。
     if (splineSurface) shoreFoam *= smoothstep(0.38f, 0.68f, foamNoise) * river.shoreFoamBreakup;
     const float crestStrength = max(material.crestFoam.z, 0.0f);
     const float crestSignal = saturate(horizonOptics ? p.waveState.w : p.waveState.y);
@@ -747,7 +747,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     /// @note 湧き出しは縁で水がぶつかるので、輪として出す。
     float eyeFoam = max(flowSample.eye * 0.9f, flowSample.ring * 0.7f);
     float localFoamAmount = max(max(foamMaskVal, shoreFoam), eyeFoam) * foamTexVal;
-    /// @note Advected noise limits the foam to broken patches outside the stationary shore band.
+    /// @note 移流するノイズで、泡を、固定された岸の帯の外にある途切れたパッチに限る。
     const float standingInfluence = cameraUnderwater ? 0.0f : saturate(max(river.standingReflection.y, river.standingTrail.x));
     const float rapidFoam = 0.85f * river.rapids * smoothstep(0.52f, 0.82f, foamNoise) * (1.0f - 0.70f * standingInfluence);
     localFoamAmount = max(localFoamAmount, max(rapidFoam, river.carriedFoam));
@@ -769,7 +769,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     float freshRiverFoam = 0.0f;
     float residualRiverFoam = 0.0f;
     [branch] if (splineSurface && !cameraUnderwater && any(river.breakingFoam.xy > 0.0f)) {
-        /// @note Reuse the advected streaks to open gaps across old foam and expose the water's reflection.
+        /// @note 移流する筋を再利用して、古い泡に隙間を開け、水の反射を見せる。
         /// @see https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2012JC008147 Callaghan et al. (2012), stages A and B and deformation of residual foam.
         const float age = river.breakingFoam.z;
         const float grain = smoothstep(0.30f, 0.72f, foamNoise);
@@ -783,16 +783,16 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const float grainScale = foamScale * 2.37f;
     [branch]
     if (horizonOptics && crestFoam > 0.0f) {
-        /// @note Compression lights the advancing lip. The older advected foam breaks into weaker patches.
+        /// @note 圧縮された部分が、前進する縁を明るくする。古い移流する泡は、より弱いパッチに分かれていく。
         /// @see https://liris.cnrs.fr/Documents/Liris-5812.pdf Dupuy and Bruneton (2012), deformation-driven whitecap coverage.
         const float compression = smoothstep(0.08f, 0.37f, 1.0f - p.waveJacobian);
         const float crestHeight = smoothstep(0.16f, 0.54f, p.waveState.x);
         const float frontSlope = smoothstep(-0.04f, 0.25f, dot(p.normal.xz, flowDir));
-        /// @note Fade the independent lip with the interpolated crest signal to avoid a jump along triangle contours.
+        /// @note 独立した縁を、補間した波頭の信号でフェードさせ、三角形の輪郭に沿った段差が出ないようにする。
         const float support = smoothstep(0.0f, 0.20f, crestSignal);
         const float breaker = compression * crestHeight * lerp(0.55f, 1.0f, frontSlope)
             * saturate(material.crestFoam.z) * support;
-        /// @note Match the particle coordinate used to evaluate the crest history.
+        /// @note 波頭の履歴の評価に使う、パーティクルの座標に合わせる。
         const float2 grainPosition = p.baseWorldXZ * grainScale + float2(17.6f, 8.3f);
         const float grain = WaterNoiseTile(grainPosition, baseDX * grainScale, baseDY * grainScale).z;
         const float lip = breaker * lerp(0.27f, 1.0f, smoothstep(0.33f, 0.70f, grain));
@@ -802,7 +802,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     const float trailFoam = saturate(p.waveState.z * crestStrength);
     [branch]
     if (horizonOptics && trailFoam > 0.0f) {
-        /// @note Stretch the remaining film in the base current's frame. Its coverage already follows the local flow.
+        /// @note 残った膜を、基準となる流れの座標系で引き伸ばす。そのカバレッジは、すでに局所の流れに従っている。
         const float2 driftAxis = g_flowParams.xy;
         const float2 crossAxis = float2(-driftAxis.y, driftAxis.x);
         const float2x2 stretch = float2x2(0.48f * driftAxis, crossAxis);

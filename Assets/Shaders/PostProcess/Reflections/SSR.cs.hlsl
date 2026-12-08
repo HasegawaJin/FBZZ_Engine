@@ -17,7 +17,7 @@
 FBZZ_TEX2D(texHDR, SRV_POST_COLOR_SLOT);
 FBZZ_TEX2D(texGBuffer0, SRV_SSR_GBUFFER0_SLOT);
 FBZZ_TEX2D(texGBuffer1, TEX_GBUFFER1_SLOT);
-/// @note Hybrid-only t22 contains emission RGB and the typed glass marker; legacy Raster never reads it.
+/// @note Hybrid 専用の t22 は、発光の RGB と型付きのガラスマーカーを持つ。従来の Raster は読まない。
 FBZZ_TEX2D(texGBufferEmission, SRV_GBUFFER_EMISSION_SLOT);
 FBZZ_TEX2D_T(float, texDepth, TEX_DEPTH_SLOT);
 /// @note Raster では Forward 不透明物も含む深度、Hybrid では反射源 HDR と同じ時点の深度。

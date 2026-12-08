@@ -6,7 +6,7 @@
 #define FBZZ_DEFORMED_INSTANCE_HLSLI
 #include "Binding.hlsli"
 #include "BindlessIndices.hlsli"
-/// @note The 144-byte row matches DeformedInstanceData; Vertex retains its 60-byte layout.
+/// @note 144 バイトの行は DeformedInstanceData と一致する。Vertex は 60 バイトのレイアウトを保つ。
 struct DeformedInstanceData { float4x4 world; float4x4 normal; uint vertexIndex; uint3 padding; };
 FBZZ_VS_SBUFFER(DeformedInstanceData, gDeformedInstances, VS_SB_INSTANCE_SLOT);
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html Non-uniform indices.

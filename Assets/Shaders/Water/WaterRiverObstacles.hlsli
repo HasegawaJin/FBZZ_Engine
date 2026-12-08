@@ -6,7 +6,7 @@
 #define FBZZ_WATER_RIVER_OBSTACLES_HLSLI
 
 /// @note WaterStandardAppearance.hlsli から読み込む。
-/// @note Reproject a nearby surface point and accept opaque geometry that emerges near that point in world space.
+/// @note 近くの表面の点を再投影し、その点のワールド空間での近くに現れる不透明なジオメトリを採用する。
 /// @see https://media.gdcvault.com/gdc08/slides/S6172i1.pdf GDC 2008, Shore and Foam, opaque depth as a contact cue.
 float WaterRiverObstacleContact(float3 surfacePoint)
 {
@@ -26,7 +26,7 @@ float WaterRiverObstacleContact(float3 surfacePoint)
     return heightSupport * lateralSupport * smoothstep(0.0f, 0.025f, min(edge.x, edge.y));
 }
 
-/// @note A short bow band stays attached to the contact; the downstream trail uses the advecting foam texture.
+/// @note 短い舳先の帯は接触点に付いたままにする。下流の尾は、移流する泡のテクスチャを使う。
 float WaterRiverObstacleFoam(float3 surfacePoint, float2 slope, float2 flowDir, float speed, float foamNoise)
 {
     const float2 bowOffset = 0.26f * flowDir;
@@ -62,7 +62,7 @@ struct WaterRiverWakeVortex
     float2 phaseDerivative;
 };
 
-/// @note Differentiate a compact stream function in coordinates scaled by the obstacle radius.
+/// @note 障害物の半径で正規化した座標で、コンパクトな流れ関数を微分する。
 /// @see https://www.cs.ubc.ca/~rbridson/docs/bridson-siggraph2007-curlnoise.pdf Bridson et al. (2007), §2.1, curl of a scalar potential.
 /// @see https://ntrs.nasa.gov/api/citations/19930092207/downloads/19930092207.pdf Roshko (1954), wake development behind circular cylinders.
 WaterRiverWakeVortex WaterRiverWakeAt(float downstream, float lateral, float sine, float cosine)
@@ -99,7 +99,7 @@ WaterRiverWakeVortex WaterRiverWakeAt(float downstream, float lateral, float sin
     return wake;
 }
 
-/// @note Use only compact upright boxes intersecting the mean surface as local flow obstacles.
+/// @note 局所の流れの障害物には、平均水面と交わる、コンパクトで直立したボックスだけを使う。
 /// @see https://web.mit.edu/fluids-modules/www/potential_flows/Lectures/lec10/lecture10.pdf MIT Marine Hydrodynamics, Flow Around a Circular Cylinder.
 WaterRiverObstacleFlow WaterRiverFlowAroundExclusions(WaterPSInput p, float2 velocity, float time)
 {
@@ -128,7 +128,7 @@ WaterRiverObstacleFlow WaterRiverFlowAroundExclusions(WaterPSInput p, float2 vel
         const uint row = firstRow + i * FBZZ_WATER_MEDIUM_EXCLUSION_ROWS;
         const float4 y = FBZZ_WaterMediumRow(row + 1u);
         const float3 extent = FBZZ_WaterMediumRow(row + 3u).xyz;
-        /// @note Clipping follows displaced geometry. Flow stays attached to the mean surface.
+        /// @note クリップは変位後のジオメトリに従う。流れは平均水面に付いたままにする。
         const bool testCut = abs(dot(y, displaced)) <= extent.y;
         const float verticalScale = abs(y.y);
         const float maxTilt = 0.001f * verticalScale;
@@ -152,7 +152,7 @@ WaterRiverObstacleFlow WaterRiverFlowAroundExclusions(WaterPSInput p, float2 vel
         if (any(halfSize < 0.12f) || any(halfSize > 3.0f)
             || max(halfSize.x, halfSize.y) > 2.0f * min(halfSize.x, halfSize.y)) continue;
 
-        /// @note Invert the orthogonal horizontal rows, preserving yaw and the signs of both axes.
+        /// @note 直交する水平方向の行を反転し、ヨーと両軸の符号を保つ。
         const float2 local = float2(dot(x, base), dot(z, base)) / inverseScaleSq;
         const float2 delta = local.x * x.xz + local.y * z.xz;
         const float radiusSq = (4.0f / PI) * halfSize.x * halfSize.y;
@@ -181,7 +181,7 @@ WaterRiverObstacleFlow WaterRiverFlowAroundExclusions(WaterPSInput p, float2 vel
         result.wake = max(result.wake, 0.82f * wetSupport * wrap);
         if (downstream <= 0.48f) continue;
 
-        /// @note The two shear layers alternate at St = f * diameter / speed, with phase advecting downstream.
+        /// @note 2 つのせん断層は St = f * diameter / speed で交互に現れ、位相は下流へ移流する。
         /// @see https://ntrs.nasa.gov/api/citations/19970017057/downloads/19970017057.pdf#page=3 NASA TM-110339, Introduction.
         const float angularSpeed = RIVER_WAKE_WAVE_NUMBER * RIVER_WAKE_PHASE_SPEED * speed * inverseRadius;
         float shedding, phaseCosine;

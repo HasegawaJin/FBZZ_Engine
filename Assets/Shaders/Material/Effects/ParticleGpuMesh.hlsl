@@ -2,7 +2,7 @@
 /// @brief   GPU シミュレーションのメッシュパーティクル描画 (インスタンシング)
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note PSO: SOLID or SOLID_NOCULL + ALPHA_BLEND/ADDITIVE + DEPTH_READ
+/// @note PSO: SOLID または SOLID_NOCULL + ALPHA_BLEND/ADDITIVE + DEPTH_READ
 /// @note VS: 通常のメッシュ頂点を読み、SV_InstanceID で StructuredBuffer<GpuParticle> を引いて
 /// @note 位置・サイズ・回転から TRS を組み立てる。
 /// @note メッシュパーティクル (破片・瓦礫) は CPU 経路だと粒子 1 個につき DrawCall 1 本で、

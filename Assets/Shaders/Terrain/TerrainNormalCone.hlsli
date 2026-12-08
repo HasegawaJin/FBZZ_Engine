@@ -12,7 +12,7 @@
 /// @param packedCone Signed axis bytes and upward-rounded cutoff in boundsMin.w.
 /// @param apexDistance Offset along the decoded axis from center to a point behind all triangle planes.
 /// @param eye Local eye position for w=1, local direction toward the eye for w=2, or disabled.
-/// @note Test the sign before squaring. The coordinate-scaled guard retains grazing and near-apex meshlets.
+/// @note 2 乗する前に符号を判定する。座標に比例させたガードで、すれすれのメッシュレットと頂点付近のメッシュレットを残す。
 /// @see https://github.com/zeux/meshoptimizer/blob/master/src/meshoptimizer.h - Cluster bounds perspective and orthographic cone tests.
 /// @see https://github.com/microsoft/DirectX-Graphics-Samples/blob/master/Samples/Desktop/D3D12MeshShaders/src/MeshletCull/MeshletAS.hlsl - Normal cone rejection.
 bool IsTerrainMeshletBackFacing(uint packedCone, float apexDistance, float3 center, float4 eye)

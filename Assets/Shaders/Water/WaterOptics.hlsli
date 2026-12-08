@@ -44,7 +44,7 @@ struct WaterOpticalTransport
     float3 singleScatterWeight;
 };
 
-/// @note Prepared coefficients can be reused only while the medium and plume scattering remain unchanged.
+/// @note 準備した係数を再利用できるのは、媒質と噴煙の散乱が変わらない間だけ。
 struct WaterOpticalMedium
 {
     float3 extinction;
@@ -133,7 +133,7 @@ WaterOpticalTransport WaterEvaluatePreparedTransport(WaterOpticalMedium medium, 
 }
 
 /// @param lightTravelPerViewMeter Meters from the interface along the incident beam per meter of the viewing path.
-/// @note Two Beer factors multiply to exp(-extinction * (1 + lightTravelPerViewMeter) * s).
+/// @note 2 つの Beer の係数を掛けると exp(-extinction * (1 + lightTravelPerViewMeter) * s) になる。
 /// @see https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance PBRT v4 §11.2, beam attenuation along consecutive segments.
 float3 WaterIntegrateDirectionalScatter(WaterOpticalMedium medium, float pathLength, float lightTravelPerViewMeter)
 {

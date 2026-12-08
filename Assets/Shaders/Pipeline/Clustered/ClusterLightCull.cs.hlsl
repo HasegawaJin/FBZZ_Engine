@@ -73,7 +73,7 @@ float SphereAabbDistanceSq(float3 center, float3 aabbMin, float3 aabbMax)
     return dot(d, d);
 }
 
-/// @note Clamps affect only the proposal, not radiance; the uniform mixture preserves support for every candidate.
+/// @note クランプが効くのは提案分布だけで放射輝度には影響しない。一様な混合により、全候補のサポートが保たれる。
 float ManyLightPower(PunctualLight light)
 {
     const float3 color = max(light.color, 0.0f);
@@ -82,7 +82,7 @@ float ManyLightPower(PunctualLight light)
     return min(max(light.intensity, 0.0f), 1.0e6f) * min(peak, 1.0e3f) * chroma;
 }
 
-/// @note Squared distance separates nearby and distant equal-power sources; range-normalized proximity barely distinguishes them within their reach.
+/// @note 距離の 2 乗なら、同じ出力の近い光源と遠い光源を分けられる。範囲で正規化した近さでは、届く範囲内でほとんど区別できない。
 /// @see https://www.pbr-book.org/4ed/Light_Sources/Light_Sampling Section 12.6.3: spatial light importance includes inverse squared distance.
 float ManyLightProposal(float2 powerRange, float distanceSq)
 {
@@ -117,7 +117,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID, uint groupIndex : SV_GroupIn
     const float zNear = ClusterSliceDepth(cz);
     const float zFar  = ClusterSliceDepth(cz + 1);
     const bool sampled = clusterLightMode == FBZZ_LIGHT_MODE_SAMPLED;
-    /// @note Adjacent importance pools are mixed per pixel; a one-tile overlap keeps every contributing light in each pool's support.
+    /// @note 隣り合う重要度プールはピクセルごとに混ぜる。1 タイル重ねることで、寄与する全ての光が各プールのサポートに入る。
     const float margin = sampled ? 1.0f : 0.0f;
 
     /// @note タイルの左右上下を NDC [-1, 1] で表す。y は NDC が上向き、タイル座標が下向きなので反転する。

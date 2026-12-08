@@ -85,8 +85,8 @@ cbuffer PunctualShadowConstants : register(CB_PUNCTUAL_SHADOW)
     float4   legacyPunctualSlots[12];
 
     /// @note レガシー経路用の「大きさを持つ光源」の実体。1 本あたり 6 レジスタ:
-    /// @note [0] xyz = position,  w = range
-    /// @note [1] rgb = color,     w = intensity
+    /// @note [0] xyz = 位置,  w = 範囲
+    /// @note [1] rgb = 色,     w = 強度
     /// @note [2] xyz = direction (面の法線 / 未使用),  w = 予備
     /// @note [3] xyz = tangent (面内軸 / 管の軸),      w = halfWidth  (半径 / 半幅)
     /// @note [4] xyz = bitangent (面内軸 / 未使用),    w = halfHeight (半長 / 半高)

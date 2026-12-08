@@ -12,7 +12,7 @@ FBZZ_SBUFFER_T(CullInstance, g_inputs, SRV_CULL_CANDIDATES_SLOT);
 FBZZ_SBUFFER_T(CullView, g_view, SRV_CULL_VIEW_SLOT);
 FBZZ_RWSBUFFER_T(ObjectInstance, g_output, UAV_CULL_VISIBLE_SLOT);
 FBZZ_RWSBUFFER_T(IndexedArguments, g_arguments, UAV_CULL_ARGUMENTS_SLOT);
-/// @note InterlockedAdd assigns unique output slots; dispatch completion precedes indirect draw and SRV reads.
+/// @note InterlockedAdd が一意な出力スロットを割り当てる。ディスパッチの完了は、間接描画と SRV の読み取りより前に来る。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/interlockedadd - atomic increment semantics.
 [numthreads(64, 1, 1)]
 void CSMain(uint3 id : SV_DispatchThreadID)

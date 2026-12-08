@@ -53,7 +53,7 @@ float3 ApplyNormalMap(float3 normalSample, float3 N, float3 T)
 }
 
 /// @brief Orient the evaluated shading normal to the rasterized side of a two-sided surface.
-/// @note Apply after tangent-space perturbations so the back-face normal is the inverse of the full front-face result.
+/// @note 接空間の摂動の後に適用する。裏面の法線が、表面の結果全体を反転したものになる。
 /// @see https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#double-sided glTF 2.0 Double Sided.
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics SV_IsFrontFace.
 float3 OrientSurfaceNormal(float3 normal, bool frontFace)

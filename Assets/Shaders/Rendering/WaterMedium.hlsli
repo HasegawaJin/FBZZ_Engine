@@ -7,7 +7,7 @@
 
 #include "Common/BindlessIndices.hlsli"
 
-/// @note PS t14/t15 are view-owned water medium data. VS particle t14/t15 and clustered t29/t30 are separate stages.
+/// @note PS の t14 / t15 は、ビューが所有する水の媒質データ。VS のパーティクルの t14 / t15 と、クラスターの t29 / t30 は、別のステージのもの。
 #if BINDLESS_SUPPORTED
 FBZZ_SBUFFER_T(float4, g_waterMediumTable, SRV_WATER_MEDIUM_TABLE_SLOT);
 FBZZ_TEX2D_T(float4, g_waterMediumAtlas, SRV_WATER_MEDIUM_ATLAS_SLOT);
@@ -97,7 +97,7 @@ bool FBZZ_WaterMediumVerticalBounds(bool allowCausticsOnly, out float2 bounds)
     const float mode = FBZZ_WaterMediumRow(2u).w;
     if (!(mode > 0.5f)) return false;
     bounds = FBZZ_WaterMediumRow(4u).zw;
-    /// @note Mode 1 tables carry the all-body bounds only; mode 2 also carries a certified optical upper bound.
+    /// @note モード 1 のテーブルが持つのは全ボディの境界だけ。モード 2 は、確認済みの光学的な上限も持つ。
     if (!allowCausticsOnly && mode > 1.5f)
         bounds.y = FBZZ_WaterMediumRow(3u).x;
     return true;
@@ -250,7 +250,7 @@ bool FBZZ_WaterMediumBodySample(uint bodyIndex, float3 worldPos,
     const float physicalDepth = min(max(atlasValue.y, 0.0f), depthLimit);
     const float waterDepth = surfaceY - worldPos.y;
     float receiverDepth = physicalDepth;
-    /// @note Only Terrain receiver lighting uses its owned atlas footprint and packed-depth error; volume/Composite/Spline queries keep exact depth.
+    /// @note 所有するアトラスの足跡と、詰めた深度の誤差を使うのは、地形の受け側のライティングだけ。ボリューム・Composite・Spline のクエリは、厳密な深度を保つ。
     if (receiverBoundary) {
         const float4 geometry = FBZZ_WaterMediumRow(bodyOffset);
         if (geometry.z > 0.5f && flags.w > 0.5f) {
@@ -329,7 +329,7 @@ bool FBZZ_QueryWaterMediumWithContext(float3 worldPos, FBZZWaterMediumQueryConte
     const float4 cellHeader = FBZZ_WaterMediumRow(cellRow);
     const uint firstCandidate = (uint)round(cellHeader.x);
     const uint candidateCount = min((uint)round(cellHeader.y), 256u);
-    /// @note A cell with one eligible candidate has no priority competition; keep malformed-priority tables on the general path.
+    /// @note 対象の候補が 1 つだけのセルには、優先度の競合が無い。優先度が不正なテーブルは、一般のパスに残す。
     if (candidateCount == 1u && candidateStart + firstCandidate < context.tableRows) {
         const uint body = (uint)round(FBZZ_WaterMediumRow(candidateStart + firstCandidate).x);
         if (body < context.bodyCount) {
@@ -458,7 +458,7 @@ float FBZZ_WaterUnexcludedDistance(uint bodyIndex, float3 origin, float3 directi
     const uint count = (uint)round(spans.y);
     if (count == 0u) return intervalMaximum - intervalMinimum;
     const uint exclusionStart = (uint)round(FBZZ_WaterMediumRow(3u).y);
-    /// @note A single dry interval needs no union scan; preserve the general path's invalid-table suppression.
+    /// @note 乾いた区間が 1 つだけなら、和集合の走査は要らない。一般のパスが持つ、不正なテーブルの抑止は保つ。
     if (count == 1u) {
         const uint row = exclusionStart + first * 4u;
         if (row + 3u >= context.tableRows) return 0.0f;
@@ -510,7 +510,7 @@ bool FBZZ_WaterRectangleClipWetInterval(uint bodyIndex, float3 origin, float3 di
     const float3 localOrigin = float3(dot(rowX, origin4), dot(rowY, origin4), dot(rowZ, origin4));
     const float3 localDirection = float3(dot(rowX.xyz, direction), dot(rowY.xyz, direction), dot(rowZ.xyz, direction));
     const float waterDepth = min(initial.depth, max(FBZZ_WaterMediumRow(bodyOffset + 6u).z, 0.0f));
-    /// @note Rectangle mode 2 is Horizon: the view atlas bounds the work, while horizontal membership is unbounded.
+    /// @note 矩形のモード 2 は Horizon。作業量はビューのアトラスで制限するが、水平方向の所属判定には制限が無い。
     const bool horizon = FBZZ_WaterMediumRow(bodyOffset + 11u).w > 1.5f;
     if ((!horizon && (!FBZZ_WaterClipSlab(localOrigin.x, localDirection.x, -halfExtent.x, halfExtent.x,
                             intervalMinimum, intervalMaximum)
@@ -569,7 +569,7 @@ float FBZZ_WaterRectangleWetDistance(uint bodyIndex, float3 origin, float3 direc
 }
 
 /// @brief Integrate plume extinction at wet subinterval midpoints within one bounded ray cell.
-/// @note Dry subintervals do not contribute; partial cells retain every contiguous wet segment.
+/// @note 乾いた部分区間は寄与しない。一部だけ水のセルは、連続する水中の区間をすべて残す。
 float3 FBZZ_WaterRectanglePlumeCellOpticalDepth(uint bodyIndex, float3 origin, float3 direction,
                                                 float cellStart, float cellEnd,
                                                 FBZZWaterMediumQueryContext context,
@@ -719,7 +719,7 @@ bool FBZZ_WaterRayOwnerIsolated(uint owner, float3 origin, float3 direction, flo
 }
 
 /// @brief Prove a whole segment lies below every possible wave and above every constant-depth bottom.
-/// @note Dry boxes are retained by exact interval subtraction; plumes and variable-depth owners use the general integrator.
+/// @note 乾いたボックスは、区間の厳密な減算で残す。噴煙と、深さが変わる所有者には、一般の積分器を使う。
 /// @see https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance Homogeneous Beer attenuation.
 bool FBZZ_WaterCertifiedSegment(uint owner, float3 origin, float3 direction, float distance,
                                FBZZWaterMediumQueryContext context)
@@ -744,7 +744,7 @@ bool FBZZ_WaterCertifiedSegment(uint owner, float3 origin, float3 direction, flo
 }
 
 /// @brief Prove the resolved vertical column keeps ownership until its surface and has no water beyond it.
-/// @note Compare the same priority, sampled height, and stable index as point queries; dry boxes do not transfer ownership.
+/// @note 点クエリと同じ優先度・標本の高さ・安定した添字で比較する。乾いたボックスは、所有権を移さない。
 bool FBZZ_WaterVerticalSourceOwnerDominates(float3 origin, float distance,
                                            FBZZWaterMediumQueryContext context,
                                            FBZZWaterMediumSample initial)
@@ -766,7 +766,7 @@ bool FBZZ_WaterVerticalSourceOwnerDominates(float3 origin, float distance,
         const float depth = min(max(atlas.y, 0.0f), max(limits.z, 0.0f));
         const float bottom = surface - depth;
         if (depth <= 0.0f || surface <= origin.y || bottom >= rayEndY) continue;
-        /// @note After the initial surface, even a lower-priority column may attenuate a source above the water.
+        /// @note 最初の水面より後では、優先度が低い列でも、水面より上にある光源を減衰させることがある。
         if (surface > initial.surfaceY && rayEndY > max(bottom, initial.surfaceY)) return false;
         const bool wins = initialFlags.y < 0.5f || flags.x > initialFlags.x
             || (flags.x == initialFlags.x && (surface > initial.surfaceY
@@ -812,7 +812,7 @@ float3 FBZZ_WaterSourceRGBTransmittanceInternal(float3 origin, float3 towardSour
         return exp(-min(extinction * wetDistance + plumeDepth, 80.0f));
     }
 
-    /// @note A vertical ray keeps the same atlas column even for waves and terrain depth; dry boxes still remove exact intervals.
+    /// @note 垂直なレイは、波や地形の深さがあっても、同じアトラスの列を保つ。乾いたボックスは、それでも厳密な区間を取り除く。
     /// @see https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance PBRT v4, §11.2 homogeneous Beer law.
     [branch]
     if (all(direction.xz == 0.0f) && direction.y > 0.0f && (uint)round(spans.w) == 0u
@@ -826,7 +826,7 @@ float3 FBZZ_WaterSourceRGBTransmittanceInternal(float3 origin, float3 towardSour
             return exp(-min(extinction * wetDistance, 80.0f));
     }
 
-    /// @note Seed from the nearby surface/bottom, so a two-metre Sun path is not skipped by a 120-metre march.
+    /// @note 近くの水面・底から初期化するので、2 m の太陽光の経路を、120 m のマーチが飛ばすことはない。
     float estimate = distance;
     if (abs(direction.y) > 1.0e-4f)
     {

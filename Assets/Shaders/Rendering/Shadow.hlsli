@@ -137,7 +137,7 @@ float SampleShadowBox7(Texture2D<float> shadowMap, SamplerComparisonState shadow
     float2 sampleWeight[4];
     [unroll] for (int pair = 0; pair < 4; ++pair)
     {
-        /// @note Seven linear comparison samples cover eight texels, with fractional weights at the two ends.
+        /// @note 線形比較の 7 標本で 8 テクセルを覆い、両端には小数の重みを付ける。
         const float2 left = pair == 0 ? 1.0f - phase : float2(1.0f, 1.0f);
         const float2 right = pair == 3 ? phase : float2(1.0f, 1.0f);
         sampleWeight[pair] = left + right;
@@ -161,7 +161,7 @@ float SampleShadowCascadePCF(Texture2D<float> shadowMap,
     float2 uvMin = atlasRect.xy + inset;
     float2 uvMax = atlasRect.xy + atlasRect.zw - inset;
     const float2 atlasUV = CascadeUVToAtlas(uv, atlasRect);
-    /// @note At tile borders, keep the original per-tap clamp rather than combining clamped weights.
+    /// @note タイルの境界では、クランプした重みを合成せず、元のタップごとのクランプを残す。
     [branch] if (radius == 3 && all(atlasUV - 3.0f * atlasTexelSize >= uvMin)
                              && all(atlasUV + 3.0f * atlasTexelSize <= uvMax))
         return SampleShadowBox7(shadowMap, shadowSampler, atlasUV, depth, atlasTexelSize);

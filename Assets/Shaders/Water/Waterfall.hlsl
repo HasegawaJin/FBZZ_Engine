@@ -17,15 +17,15 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
 {
     float4 albedo;
     float4 foamColor;
-    /// @note UV repeats per second; positive moves from UV v=0 at the lip toward v=1 at the foot.
+    /// @note UV の繰り返しは毎秒あたり。正の値では、縁 (UV の v=0) から足元 (v=1) へ向かって動く。
     float flowSpeed;
     float streamDensity;
     float foamAmount;
     float opacity;
-    /// @note Zero selects a curtain; one selects an XZ impact-foam mesh.
+    /// @note 0 はカーテン、1 は XZ の着水の泡のメッシュを選ぶ。
     float foamMode;
     float edgeSoftness;
-    /// @note Generated vertices carry travel time [s], breakup, seam coverage, and surface role in COLOR.
+    /// @note 生成した頂点は、COLOR に、移動時間 [s]、途切れ具合、継ぎ目のカバレッジ、表面の役割を持つ。
     float geometryMode;
 };
 
@@ -94,9 +94,9 @@ float3 ShadeWaterfallWater(float3 worldPos, float3 surfaceNormal, float3 optical
     [branch] if (strength > 0.0f)
         shadow = ComputeShadow(waterfallShadowMap, waterfallShadowSampler, worldPos, lightViewProjection,
             shadowMapTexelSize, shadowBias, surfaceNormal, toSun);
-    /// @note A bounded direct term preserves the contrast between clear water and aerated pockets in HDR.
+    /// @note 上限を設けた直接光の項で、HDR における澄んだ水と、気泡を含む部分とのコントラストを保つ。
     const float3 sun = lightColor * (strength / (1.0f + strength * 0.36f)) * shadow;
-    /// @note The terrain shadow attenuates direct sun. Open-sky reflection and diffuse illumination remain in shade.
+    /// @note 地形のシャドウは、直接の太陽光を減衰させる。開けた空の反射と拡散照明は、日陰でも残る。
     const float3 ambient = max(ambientColor, float3(0.23f, 0.29f, 0.35f));
     const float facing = saturate(dot(opticalNormal, viewDir));
     const float fresnel = 0.02f + 0.98f * pow(1.0f - facing, 5.0f);
@@ -151,7 +151,7 @@ float4 ShadeGeneratedFall(WaterfallPSInput p, bool frontFace)
             phase * (3.6f + breakup * 1.8f) + uv.x * 2.3f);
         const float stream = FilteredWaterfallNoise(lane);
         const float chute = smoothstep(0.59f, 0.97f, uv.y);
-        /// @note A metre-based layer keeps the impact breakup visible on waterfalls with long travel times.
+        /// @note メートル基準の層により、落下時間が長い滝でも、着水の途切れが見えたままになる。
         const float2 detailUv = float2(lane.x * 2.2f + pulse,
             lerp(lane.y * 2.7f + 3.1f, p.worldPos.y * 0.82f + seconds * flowSpeed * 6.3f + lane.x * 0.31f, chute));
         const float detail = FilteredWaterfallNoise(detailUv);
@@ -162,7 +162,7 @@ float4 ShadeGeneratedFall(WaterfallPSInput p, bool frontFace)
         const float edge = smoothstep(0.0f, max(edgeSoftness, 0.025f) + 0.09f * breakup * (1.0f - pulse), outside);
         const float core = lerp(0.24f, 0.82f, saturate(0.45f * stream + aeration * 0.72f));
         coverage = p.fallData.z * lerp(edge * core, max(core, 0.49f), seam);
-        /// @note Cross and down slopes modulate reflections while the river contact bands keep their base normals.
+        /// @note 横方向と下り方向の傾きが反射を変調する。川との接触帯は、基準の法線を保つ。
         const float3 across = cross(normal, float3(0.0f, 1.0f, 0.0f));
         const float3 down = cross(normal, across);
         opticalNormal = normalize(normal + (1.0f - seam)
@@ -212,7 +212,7 @@ float4 PSMain(WaterfallPSInput p, bool frontFace : SV_IsFrontFace) : SV_Target0
         const float3 halfVector = viewDirection + normalize(-lightDir);
         const float3 halfDirection = halfVector * rsqrt(max(dot(halfVector, halfVector), 0.0001f));
         const float glint = pow(saturate(dot(normal, halfDirection)), 48.0f) * lerp(0.3f, 1.0f, n1);
-        /// @note Surface orientation preserves the curved stream silhouette independently of UV streaks.
+        /// @note 表面の向きにより、UV の筋とは独立に、曲がった流れのシルエットが保たれる。
         color *= lerp(0.82f, 1.08f, facing);
         color += lightColor * max(lightIntensity, 0.0f) * (glint * 0.28f + rim * 0.07f)
             * (1.0f - saturate(foam) * 0.6f);

@@ -44,7 +44,7 @@ bool FBZZ_WaterSurfaceFrame(uint bodyIndex, float2 worldXZ,
     const float4 tile = FBZZ_WaterMediumRow(bodyOffset + 8u);
     const float2 span = max(bounds.zw - bounds.xy, 1.0e-4f);
     const float2 tilePixels = max((tile.zw - tile.xy) * float2(context.atlasWidth, context.atlasHeight), 1.0f);
-    /// @note A four-texel stencil averages the piecewise-linear surface capture before deriving focus.
+    /// @note 焦点を求める前に、4 テクセルのステンシルで区分線形の水面キャプチャを平均する。
     const float2 texelWorld = span / tilePixels * 4.0f;
     const float2 leftXZ = max(worldXZ - float2(texelWorld.x, 0.0f), bounds.xy);
     const float2 rightXZ = min(worldXZ + float2(texelWorld.x, 0.0f), bounds.zw);
@@ -72,7 +72,7 @@ bool FBZZ_WaterSurfaceFrame(uint bodyIndex, float2 worldXZ,
         const float rightDistance = rightXZ.x - worldXZ.x;
         const float downDistance = worldXZ.y - downXZ.y;
         const float upDistance = upXZ.y - worldXZ.y;
-        /// @note Reduce confidence as the stencil shortens at an atlas edge or loses a neighbor at the shoreline.
+        /// @note アトラスの端や岸辺でステンシルが短くなる、または隣接を失うときは、信頼度を下げる。
         const bool hasX = hasLeft && hasRight && min(leftDistance, rightDistance) > 1.0e-4f;
         const bool hasZ = hasDown && hasUp && min(downDistance, upDistance) > 1.0e-4f;
         const float xSupport = smoothstep(0.0f, texelWorld.x, min(leftDistance, rightDistance));
@@ -99,7 +99,7 @@ bool FBZZ_WaterSurfaceFrame(uint bodyIndex, float2 worldXZ,
     return isfinite(surfaceY) && all(isfinite(normal)) && isfinite(jacobian) && atlasDepth > 0.0f;
 }
 
-/// @note Convert a refracted ray to horizontal travel per meter of vertical drop.
+/// @note 屈折したレイを、垂直に 1 m 下がるあたりの水平移動量へ変換する。
 float2 FBZZ_CausticRaySlope(float3 incident, float3 normal)
 {
     const float3 transmitted = refract(incident, normal, 1.0f / WATER_REFRACTIVE_INDEX);
@@ -108,7 +108,7 @@ float2 FBZZ_CausticRaySlope(float3 incident, float3 normal)
 
 /// @brief Estimate local light concentration from the change in projected ray footprint area.
 /// @param curvature Surface height Hessian in world XZ, packed as xx, zz, xz [1/m].
-/// @note The reference is the tangent plane. A finite floor on the area models the unresolved focus near a caustic fold.
+/// @note 基準は接平面。面積に有限の下限を置いて、コースティクスの折り目付近の解像できない焦点を表す。
 /// @see https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-2-rendering-water-caustics GPU Gems 2.3, refracted rays projected onto the bottom.
 /// @see https://www.pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission PBRT v4 §9.3.4, Snell's law.
 float FBZZ_CausticCurvatureFocus(float3 incident, float3 normal, float3 curvature, float verticalDepth)
@@ -198,7 +198,7 @@ float4 FBZZ_EvaluateWaterMediumCaustics(float3 worldPos, float3 receiverNormal,
     const float rpDenominator = max(eta * cosIncident + cosTransmitted, 1.0e-5f);
     const float fresnel = 0.5f * (rsNumerator * rsNumerator / (rsDenominator * rsDenominator)
                                 + rpNumerator * rpNumerator / (rpDenominator * rpDenominator));
-    /// @note Surface receivers need the same slope bias as ordinary lighting; volume sample positions do not.
+    /// @note 水面の受け側には通常のライティングと同じ傾斜バイアスが要る。ボリュームの標本位置には要らない。
     /// @see https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps Depth bias and self shadowing.
     const float receiverOffset = min((length(worldDx) + length(worldDy)) * 0.5f, 0.02f);
     const float visibility = FBZZ_WaterGeometryVisibilityScaled(texShadow, sampShadow,
@@ -214,7 +214,7 @@ float4 FBZZ_EvaluateWaterMediumCaustics(float3 worldPos, float3 receiverNormal,
     const float2 uv0 = patternPosition * tiling + float2(timeOffset, timeOffset * 0.73f);
     const float2 uv1 = patternPosition * tiling * 1.37f
                      + float2(-timeOffset * 0.61f, timeOffset * 0.41f);
-    /// @note Explicit receiver-plane footprints remain valid after divergent owner and shadow tests.
+    /// @note 受け面の足跡を明示した場合は、分岐する所有判定やシャドウ判定の後でも有効なまま。
     /// @see https://www.pbr-book.org/4ed/Textures_and_Materials/Image_Texture Image Texture Evaluation.
     const float2 projectedDx = worldDx.xz - waterToSource.xz * (worldDx.y / max(waterToSource.y, 1.0e-5f));
     const float2 projectedDy = worldDy.xz - waterToSource.xz * (worldDy.y / max(waterToSource.y, 1.0e-5f));
@@ -252,7 +252,7 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
     float3 receiverNormal = cross(worldDx, worldDy);
     float normalLength = length(receiverNormal);
     receiverNormal = normalLength > 1.0e-6f ? receiverNormal / normalLength : float3(0.0f, 1.0f, 0.0f);
-    /// @note Facing by world Y flips near-vertical normals with reconstruction roundoff and produces moving speckled caustics.
+    /// @note ワールド Y による向きの判定では、ほぼ垂直な法線が再構築の丸め誤差で反転し、動く斑点状のコースティクスが出る。
     const float3 towardCamera = isOrthographic > 0.5f
         ? -normalize(float3(view[0][2], view[1][2], view[2][2]))
         : cameraPos - worldPos;

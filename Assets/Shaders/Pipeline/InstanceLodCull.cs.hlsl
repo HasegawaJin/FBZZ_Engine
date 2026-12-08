@@ -36,7 +36,7 @@ bool OccludedByShadowHiZ(const View light, float3 center, float radius)
 
 #if !defined(FBZZ_INSTANCE_CASCADE_CULL)
 FBZZ_SBUFFER_T(float4,g_occlusion,SRV_INSTANCE_OCCLUSION_SLOT);
-/// @note Current-view conservative CPU depth, without previous-frame queries or CPU visibility readback.
+/// @note 現在のビューに対する保守的な CPU 深度。前フレームへの問い合わせも、CPU への可視性の読み戻しも行わない。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d11/conservative-rasterization Fully covered cells only.
 bool Occluded(float3 center, float radius)
 {
@@ -56,7 +56,7 @@ bool Occluded(float3 center, float radius)
         if (!all(isfinite(pixel))) return false;
         low = min(low, pixel); high = max(high, pixel);
     }
-    /// @note GPU float rounding expands candidates and moves their depth toward the eye.
+    /// @note GPU の float の丸めに対しては、候補を広げ、深度を視点側へ寄せる。
     low -= 0.01; high += 0.01;
     if (low.x >= metrics.z || low.y >= metrics.w || high.x < 0 || high.y < 0) return false;
     const uint2 first = (uint2)floor(clamp(low, 0, metrics.zw - 1));
@@ -82,7 +82,7 @@ bool IntersectsFrustum(const View view, float4 sphere, float radius)
 }
 
 static const uint SHADOW_CASTER_CULLED = 4u;
-/// @note The resident sphere includes leaf motion; generic visibility padding does not change its shadow footprint.
+/// @note 常駐の球は葉の動きを含む。汎用の可視性の余白は、シャドウの足跡を変えない。
 /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/virtual-shadow-maps-in-unreal-engine#improving-non-nanite-performance Epic, projected-size culling and mesh LOD.
 uint ShadowCasterMinimumLod(const View view, float4 sphere)
 {
@@ -126,7 +126,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
     if (sphere.w<0) return;
     const float radius=sphere.w+view.culling.x;
 #if defined(FBZZ_INSTANCE_CASCADE_CULL)
-    /// @note Cascades share the camera distance and base LOD; the shadow footprint and frustum are per cascade.
+    /// @note カスケードはカメラ距離と基準 LOD を共有する。シャドウの足跡と錐台はカスケードごとに持つ。
     uint cascadeMask = 0u;
     uint cascadeMinLods = 0u;
     const uint cascadeCount = min(view.terrainDepth.w, 4u);
@@ -163,7 +163,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
     const uint last=view.counts.y-1u;
 #if defined(FBZZ_INSTANCE_CASCADE_CULL)
     const uint budgetedLod=view.vegetation.z!=0u && rank>=view.vegetation.z ? max(lod,min(2u,last)) : lod;
-    /// @note Grouped shadows reuse the terrain Hi-Z slot for the mask of near cascades that preserve detail.
+    /// @note グループ化したシャドウは、細部を保つ近いカスケードのマスクに、地形の Hi-Z スロットを再利用する。
     const uint preserveDetailMask=view.terrainDepth.z;
     [loop] while (cascadeMask != 0u) {
         const uint cascade=firstbitlow(cascadeMask);
@@ -174,7 +174,7 @@ void CSMain(uint3 threadId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
         AppendInstance(view, cascade, id, max(shadowLod, min(minimumLod, last)));
     }
 #else
-    /// @note Only the projected-size test can select the distant billboard LOD for shadow casters.
+    /// @note シャドウキャスターで遠距離のビルボード LOD を選べるのは、投影サイズの判定だけ。
     if (view.vegetation.z!=0u && rank>=view.vegetation.z) lod=max(lod,min(2u,last));
     else if (view.vegetation.x!=0u && rank>=view.vegetation.x) lod=max(lod,min(2u,last));
     else if (view.vegetation.y!=0u && rank>=view.vegetation.y) lod=max(lod,min(1u,last));

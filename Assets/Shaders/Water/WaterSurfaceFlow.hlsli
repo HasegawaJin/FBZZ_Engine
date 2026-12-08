@@ -94,7 +94,7 @@ float3 WaterRadialDisplacement(int i, float2 worldXZ)
 }
 
 /// @brief World-anchored swell height and XZ gradient inside a Uniform field.
-/// @note The squared compact envelope keeps the displacement and slope continuous at the boundary.
+/// @note 2 乗したコンパクトなエンベロープにより、境界でも変位と傾きが連続になる。
 /// @see https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models GPU Gems 1, directional waves and deep-water phase speed.
 /// @warning Keep the phase and envelope in sync with WaterComponent::WaterSwellDisplacement.
 float3 WaterSwellDisplacement(int i, float2 worldXZ, float time, float2 meshCellSize)
@@ -127,7 +127,7 @@ float3 WaterSwellDisplacement(int i, float2 worldXZ, float time, float2 meshCell
 }
 
 /// @brief Compact vortex bowl, analytic slope and spiral crest foam.
-/// @note Angular frequency is an integer so crossing the atan2 branch cut does not introduce a seam.
+/// @note 角周波数を整数にしているので、atan2 の分岐の切れ目をまたいでも継ぎ目が出ない。
 /// @warning Keep the bowl and spiral in sync with WaterComponent::WaterSwellDisplacement.
 float4 WaterVortexSwellDisplacement(int i, float2 worldXZ, float time, float2 meshCellSize)
 {
@@ -135,7 +135,7 @@ float4 WaterVortexSwellDisplacement(int i, float2 worldXZ, float time, float2 me
     const float2 band = g_surfaceFlowE[i].xy;
     if (field.w >= 0.0f || field.z <= 0.0f || band.y <= 0.0f) return 0.0f;
     const float diameter = 2.0f * field.z;
-    /// @note The broad depression can remain resolved after the finer spiral falls below the mesh bandwidth.
+    /// @note 細かい渦が、メッシュで表せる帯域を下回った後も、広いくぼみは解像されたまま残りうる。
     const float bowlFade = min(1.0f, WaveMeshFade(diameter, meshCellSize) / band.y);
     if (bowlFade <= 0.0f) return 0.0f;
     const float invRadius = 1.0f / field.z;

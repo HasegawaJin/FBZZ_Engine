@@ -94,7 +94,7 @@ float3 FiberContactRotate(float3 value, float4 rotation)
     return value + rotation.w * twice + cross(rotation.xyz, twice);
 }
 
-/// @note Degenerate and parallel segments are supported; both returned points lie on their closed segments.
+/// @note 退化した線分と平行な線分も扱え、返す 2 点はどちらも閉じた線分上にある。
 /// @see https://realtimecollisiondetection.net/books/rtcd/ Section 5.1.9, Closest Points of Two Line Segments.
 void FiberContactClosestSegments(float3 p, float3 q, float3 a, float3 b, out float3 grass, out float3 collider)
 {
@@ -115,7 +115,7 @@ void FiberContactClosestSegments(float3 p, float3 q, float3 a, float3 b, out flo
     collider = a + v * t;
 }
 
-/// @note The undeformed blade segment is tested in 3D, so overhead colliders do not flatten the ground below them.
+/// @note 曲げる前の葉の線分を 3D で判定するので、頭上のコライダーが下の地面を平らにしない。
 float FiberContactWeight(uint index, float3 root, float3 normal, float lengthValue, out float3 direction)
 {
     float3 center = fiberContactCenters[index].xyz;
@@ -181,7 +181,7 @@ float3 FiberContactOffset(float3 root, float3 normal, float height, float time, 
         if (phase >= 1.0f) continue;
         float3 contactDirection;
         float weight = FiberContactWeight(i, root, normal, lengthValue, contactDirection);
-        /// @note Analytic finite-time recovery needs no per-blade CPU state or frame-rate-dependent integration.
+        /// @note 解析的な有限時間の復元なので、葉ごとの CPU 状態もフレームレート依存の積分も要らない。
         weight *= (1.0f-phase) * (1.0f-phase) * cos(phase * 6.283185307f) * fiberContactTimes[i].y;
         if (abs(weight) > abs(strongest)) {
             strongest = weight;
@@ -215,7 +215,7 @@ float3 FiberBendAt(float3 root, float3 normal, float3 wind, float time,
     float3 gust = float3(sin(phase), 0.0f, cos(phase * 0.79f)) * turbulence;
     float3 force = (wind + gust + localFlow) * response + float3(0.0f, -gravity, 0.0f);
 #ifdef FBZZ_FIBER_GRASS_CARD
-    /// @note World-space phase keeps the breeze coherent across patches and identical in the velocity pass.
+    /// @note ワールド空間の位相にするので、そよ風がパッチをまたいで揃い、速度パスでも同一になる。
     float swayPhase = dot(root.xz, float2(0.81f, 0.47f)) + time * clamp(cardSwayHz * cardMotion.y, 0.0f, 4.0f) * 6.2831853f;
     force += float3(0.89f, 0.0f, 0.46f) * (sin(swayPhase) * clamp(cardSway * cardMotion.x, 0.0f, 0.25f));
 #endif
@@ -252,7 +252,7 @@ float FiberHash(float2 cell)
 
 #ifdef FBZZ_FIBER_GRASS_CARD
 /// @return Atlas cell in row-major order, or 4 for a single-card material.
-/// @note Local roots retain their species across streaming, object movement, and all render passes.
+/// @note ローカルの根元が、ストリーミング・オブジェクトの移動・全レンダーパスをまたいで種を保つ。
 uint FiberCardSpecies(float2 localRoot)
 {
     if (cardSpeciesAtlas == 0u) return 4u;

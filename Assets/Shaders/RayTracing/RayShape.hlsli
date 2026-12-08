@@ -5,7 +5,7 @@
 #ifndef FBZZ_RAY_SHAPE_HLSLI
 #define FBZZ_RAY_SHAPE_HLSLI
 
-/// @note Matches RayPathShapeRecord80B. Tube axis is unit length; halfLength excludes the hemispheres.
+/// @note RayPathShapeRecord (80 バイト) に一致する。チューブの軸は単位長で、halfLength には半球を含めない。
 struct RayPathShapeRecord {
     float3 position; float radius;
     float3 axis; float halfLength;
@@ -23,7 +23,7 @@ float RayShapeLength(float3 value)
     float scale = max(abs(value.x), max(abs(value.y), abs(value.z)));
     return scale == 0 ? 0 : scale * sqrt(dot(value / scale, value / scale));
 }
-/// @note Closest-line discriminant preserves a far small radius; q-form roots separately avoid near-surface cancellation.
+/// @note 最近傍の直線の判別式は、遠くにある小さな半径を保つ。q 形式の根は、別に、表面近くの桁落ちを避ける。
 /// @see https://pbr-book.org/4ed/Shapes/Spheres Sphere quadratic intersection
 bool RayShapeRoots(float3 origin, float3 direction, float radius, out float2 roots,
     out float3 closest, out float span)
@@ -89,7 +89,7 @@ uint IntersectRayShape(RayPathShapeRecord shape, RayDesc ray, out float distance
     distance = best * scale; normal = bestNormal;
     return isfinite(distance) && all(isfinite(normal)) ? 1u : 2u;
 }
-/// @note Uniform area on cylinder and hemispheres; their selection probabilities are their exact surface-area fractions.
+/// @note 円柱と半球の上で面積が一様になるようにする。それぞれを選ぶ確率は、表面積の厳密な割合に等しい。
 /// @see https://pbr-book.org/4ed/Sampling_Algorithms/Sampling_Multidimensional_Functions Uniform sphere sampling
 void SampleRayShape(RayPathShapeRecord shape, float3 random, out float3 position, out float3 normal)
 {

@@ -2,7 +2,7 @@
 /// @brief   GPU パーティクルのソートキー (カメラ距離) を作る
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
-/// @note dispatch: ceil(paddedCount / 256) × 1 × 1
+/// @note ディスパッチ: ceil(paddedCount / 256) × 1 × 1
 /// @note スロット:
 /// @note b0  = GpuParticleSortCB
 /// @note t14 = StructuredBuffer<GpuParticle>  (シミュレーション結果を読むだけ)

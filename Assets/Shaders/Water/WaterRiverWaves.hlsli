@@ -6,7 +6,7 @@
 #define FBZZ_WATER_RIVER_WAVES_HLSLI
 
 /// @note WaterSurface.hlsli から読み込む。
-/// @note Bend the traveling phase locally using the dipole term of a circular obstacle, with bounded overlap.
+/// @note 円形の障害物の双極子項を使い、進行する位相を局所的に曲げる。重なりには上限を設ける。
 /// @see https://web.mit.edu/fluids-modules/www/potential_flows/Lectures/lec10/lecture10.pdf MIT Marine Hydrodynamics, Flow Around a Circular Cylinder.
 float2 WaterRiverWaveRockWarp(float3 basePos, float2 flowDirection)
 {
@@ -117,7 +117,7 @@ float2 WaterRiverStandingPhase(float2 baseUv, float2 uvStep, float3 depths, floa
     }
     const float contrast = orientation * (fromDepth - toDepth);
     const float t = contrast > 1.0e-5f ? saturate(orientation * (fromDepth - midDepth) / contrast) : 0.5f;
-    /// @note A linear bed ramp has unit slope ratio. Require localized relief before shaping a crest.
+    /// @note 直線的な川床の傾斜は、傾きの比が 1 になる。波頭を整形する前に、局所的な起伏があることを条件にする。
     const float slopeRatio = 8.0f * contrast / max(abs(relief), 0.045f);
     const float bend = abs((depths.x - depths.y) - (depths.y - depths.z));
     const float stepWeight = max(smoothstep(1.15f, 2.05f, slopeRatio), smoothstep(0.025f, 0.15f, bend));
@@ -145,7 +145,7 @@ float2 WaterRiverStandingWave(float2 worldXZ, float2 velocity, float2 transportV
     [branch] if (terrainDepth.x <= 0.74f || depth <= 0.06f || seamWeight <= 0.0f || speedSq <= 0.25f
         || (!standingVisible && !traceFoam)) return 0.0f;
 
-    /// @note Use the authored current and the undeformed position so wakes and moving waves cannot move the crest.
+    /// @note オーサリングした流れと、変形前の位置を使い、後流や動く波で波頭が動かないようにする。
     const float2 baseUv = WaterTerrainUvAtWorldXZ(worldXZ);
     const float2 upstreamUvPerMeter = WaterTerrainUvAtWorldXZ(worldXZ - velocity * rsqrt(speedSq)) - baseUv;
     const float atlasRate = length(upstreamUvPerMeter * g_terrainInfoParams.zw);
@@ -171,7 +171,7 @@ float2 WaterRiverStandingWave(float2 worldXZ, float2 velocity, float2 transportV
     }
     [branch] if (!traceFoam) return profile;
 
-    /// @note Move the same three-point stencil upstream one sample at a time. Stop at dry or missing cells.
+    /// @note 同じ 3 点のステンシルを、1 標本ずつ上流へ動かす。乾いたセルや欠けたセルで止める。
     const float searchSpeed = min(5.0f, max(sqrt(speedSq), 1.7f * length(transportVelocity)));
     const float reach = searchSpeed * WaterRiverStandingFoamDuration(g_crestFoamParams.w);
     float weightSum = profile.y;
@@ -224,7 +224,7 @@ float4 WaterRiverWaveVertex(WaterVSInput v, float3 basePos, float2 velocity, Wat
     const float2 phaseSpeed = WaterRiverPhaseSpeeds(authoredSpeed, depth);
     const float2 inverseSpeed = rcp(max(phaseSpeed, 0.25f));
     const float2 rockWarp = WaterRiverWaveRockWarp(basePos, velocity / speed);
-    /// @note Limit local bathymetry to a bounded spatial delay so depth variation never distorts phase as time grows.
+    /// @note 局所の水深は、空間的な遅れの上限の範囲に収め、時間が経っても水深の変化が位相を歪めないようにする。
     float2 terrainDelay = 0.0f;
     if (depth < authoredDepth) {
         const float2 authoredInverse = rcp(max(WaterRiverPhaseSpeeds(authoredSpeed, authoredDepth), 0.25f));

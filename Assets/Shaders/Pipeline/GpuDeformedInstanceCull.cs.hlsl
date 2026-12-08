@@ -18,7 +18,7 @@ FBZZ_RWSBUFFER_T(Instance, g_output, UAV_CULL_VISIBLE_SLOT);
 FBZZ_RWSBUFFER_T(IndexedArguments, g_arguments, UAV_CULL_ARGUMENTS_SLOT);
 groupshared uint prefix[64];
 groupshared uint completed;
-/// @note One group scans consecutive tiles; stable offsets retain primitive order, including equal-depth overlaps.
+/// @note 1 グループが連続するタイルを走査する。安定したオフセットにより、同じ深度で重なる場合も含めてプリミティブの順序が保たれる。
 /// @see https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/groupmemorybarrierwithgroupsync
 [numthreads(64,1,1)]
 void CSMain(uint3 laneId : SV_GroupThreadID)

@@ -36,7 +36,7 @@ cbuffer CbPrefilter : register(FBZZ_REGISTER(b, CB_IBL_PREFILTER_SLOT))
     uint  _pad2;
 };
 
-FBZZ_TEXCUBE_T(float4, g_envMap, SRV_IBL_SOURCE_SLOT); /// @note Environment Cubemap SRV (with mips)
+FBZZ_TEXCUBE_T(float4, g_envMap, SRV_IBL_SOURCE_SLOT); /// @note 環境キューブマップの SRV (ミップ付き)
 FBZZ_RWTEX2DARRAY_T(float4, g_output, UAV_IBL_FACE_SLOT); /// @note Prefiltered Cubemap UAV (1 面×1 mip)
 SamplerState                 g_sampler : register(SAMPLER_DEFAULT); /// @note LinearWrap
 

@@ -12,8 +12,8 @@ float WaterHorizonBreakingStrength(float meanDepth, float crestRise)
 }
 
 /// @brief Move swash foam across the local depth contour with the signed wave height.
-/// @note The first-order contour displacement solves depthGradient · offset = -waveHeight.
-/// @note Regularize flat terrain and cap the texture motion across unresolved atlas cells.
+/// @note 1 次の等高線の変位は、depthGradient · offset = -waveHeight を解いたもの。
+/// @note 平らな地形を正則化し、解像できないアトラスのセルをまたぐテクスチャの動きに上限を設ける。
 /// @see https://pubs.usgs.gov/publication/70030520 Stockdon et al. (2006), swash excursion and foreshore slope.
 float2 WaterHorizonSwashOffset(float2 worldDX, float2 worldDY, float2 depthDerivative, float waveHeight)
 {
@@ -28,7 +28,7 @@ float2 WaterHorizonSwashOffset(float2 worldDX, float2 worldDY, float2 depthDeriv
 }
 
 /// @brief Appearance coverage for the wet edge, breaking crests and foam on retreating water.
-/// @note Depth is world-vertical. The lower ramp and fwidth soften the moving wet edge at pixel scale.
+/// @note 深さはワールドの鉛直方向で測る。下側のランプと fwidth が、動く濡れた縁を、ピクセルの尺度でぼかす。
 /// @see https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models GPU Gems §1.3.1, shoreline depth and wave behavior.
 /// @see https://liris.cnrs.fr/Documents/Liris-5812.pdf Dupuy and Bruneton (2012), wave compression as a foam-generation cue.
 /// @see https://doi.org/10.1029/2012JC008147 Callaghan et al. (2012), decay of residual foam after breaking.
@@ -38,7 +38,7 @@ float WaterHorizonShoreFoam(float meanDepth, float verticalDepth, float depthFoo
     const float wetRamp = max(depthFootprint, 0.025f);
     const float wet = smoothstep(0.0f, wetRamp, verticalDepth);
     const float breaking = WaterHorizonBreakingStrength(meanDepth, crestRise);
-    /// @note The bright rim widens with the incoming crest and thins to a broken line as the water retreats.
+    /// @note 明るい縁は、波頭が寄せるにつれて広がり、水が引くにつれて途切れた細い線になる。
     const float washWidth = max(0.35f * threshold, 0.05f) * lerp(0.45f, 1.55f, washPattern)
         * lerp(0.8f, 1.2f, breaking);
     const float washCoverage = lerp(0.16f, 0.68f, washPattern) * lerp(0.92f, 1.0f, breaking);
@@ -53,7 +53,7 @@ float WaterHorizonShoreFoam(float meanDepth, float verticalDepth, float depthFoo
         [unroll]
         for (int tap = 0; tap < WATER_FOAM_TRAIL_TAPS; ++tap) {
             const float fall = waveHeights[tap] - waveHeights.w;
-            /// @note Keep the current bottom estimate fixed while reconstructing the earlier water column.
+            /// @note 以前の水柱を再構築する間は、現在の底の推定値を固定しておく。
             const float pastDepth = verticalDepth + fall;
             const float pastBand = 1.0f - smoothstep(threshold, bandEnd, pastDepth);
             const float retreat = smoothstep(wetRamp, wetRamp + 0.12f, fall);
@@ -66,7 +66,7 @@ float WaterHorizonShoreFoam(float meanDepth, float verticalDepth, float depthFoo
 }
 
 /// @brief Resolve small terrain contacts from opaque depth while keeping distant intersections tied to the terrain atlas.
-/// @note View depth is converted to a world-space displacement along the original camera ray. Far lateral hits can belong to a different bank.
+/// @note ビュー深度は、元のカメラのレイに沿ったワールド空間の変位へ変換する。横に遠いヒットは、別の岸に属していることがある。
 /// @see https://media.gdcvault.com/gdc08/slides/S6172i1.pdf GDC 2008, Shore and Foam, surface-to-world depth as a contact signal.
 float WaterHorizonContactDepth(float terrainDepth, float3 toCamera, float viewRayZ, float sceneThickness, float hasBottom)
 {

@@ -44,7 +44,7 @@ WaterVSInput LoadWaterRawVertex(uint vertexIndex)
 }
 
 /// @brief Shared Water grid triangles are emitted in their original index order.
-/// @note Duplicating vertices per primitive keeps the existing indexed vertex evaluation identical.
+/// @note プリミティブごとに頂点を複製することで、既存のインデックス付き頂点の評価と同じ結果を保つ。
 [outputtopology("triangle")]
 [numthreads(kWaterMeshTrianglesPerGroup, 1, 1)]
 void MSMain(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID,

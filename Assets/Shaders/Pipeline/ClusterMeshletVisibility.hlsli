@@ -8,7 +8,7 @@
 #include "Pipeline/MeshletGeometry.hlsli"
 #include "Pipeline/HiZOcclusion.hlsli"
 
-/// @note Matches the 208-byte resident placement record used by instance visibility.
+/// @note インスタンス可視性が使う、208 バイトの常駐配置レコードと一致する。
 struct ClusterInstanceRow { float4x4 world, normal, previousWorld; float4 bounds; };
 static const uint CLUSTER_INSTANCE_DISPATCH_WIDTH = 256u;
 
@@ -16,7 +16,7 @@ static const uint CLUSTER_INSTANCE_DISPATCH_WIDTH = 256u;
 FBZZ_SBUFFER_T(float, g_clusterHiZ, SRV_MESHLET_HIZ_SLOT);
 FBZZ_SBUFFER_T(ClusterInstanceRow, g_clusterInstances, SRV_MESHLET_INSTANCE_ROWS_SLOT);
 FBZZ_SBUFFER_T(uint, g_clusterInstanceIds, SRV_MESHLET_INSTANCE_IDS_SLOT);
-/// @note Matches the 24-byte indexed instance command with the leading ID offset.
+/// @note 先頭に ID のオフセットを持つ、24 バイトのインデックス付きインスタンスコマンドと一致する。
 struct ClusterIndexedArguments { uint idOffset, indexCount, instanceCount, startIndex; int baseVertex; uint startInstance; };
 FBZZ_SBUFFER_T(ClusterIndexedArguments, g_clusterIndexedArguments, SRV_MESHLET_INDEXED_ARGUMENTS_SLOT);
 #else

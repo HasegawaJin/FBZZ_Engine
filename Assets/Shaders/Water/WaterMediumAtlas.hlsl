@@ -9,7 +9,7 @@
 #undef FBZZ_WATER_MEDIUM_CAPTURE
 #undef PSMain
 
-/// @note x=table owner index plus one; y=maximum physical depth for columns without terrain sampling.
+/// @note x = テーブルの所有者の添字 + 1。y = 地形を標本化しない列の、物理的な最大深度。
 cbuffer WaterMediumCaptureConstants : register(FBZZ_REGISTER(b, CB_WATER_MEDIUM_CAPTURE_SLOT))
 {
     float4 g_waterMediumCapture;
@@ -26,7 +26,7 @@ float4 PSMain(WaterPSInput p) : SV_Target0
     else if (g_terrainInfoParams.x > 0.5f)
     {
         const float2 terrain = SampleWaterTerrainDepth(WaterTerrainUvAtWorldXZ(p.worldPos.xz));
-        /// @note Terrain is fixed in world space; wave displacement changes column depth, not its bottom.
+        /// @note 地形はワールド空間に固定されている。波の変位が変えるのは、水柱の深さであり、底ではない。
         if (terrain.x > 1.0e-4f) depth = max(terrain.y + p.worldPos.y - p.baseWorldY, 0.0f);
     }
     return float4(p.relativeSurfaceY, depth, p.waveJacobian, max(g_waterMediumCapture.x, 0.0f));

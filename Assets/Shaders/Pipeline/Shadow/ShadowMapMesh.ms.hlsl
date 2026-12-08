@@ -21,7 +21,7 @@ groupshared uint g_instanceId;
 groupshared bool g_meshletVisible;
 
 /// @brief Emits one meshlet's source positions and original-order local triangles into the light view.
-/// @note All lanes reach one uniform SetMeshOutputCounts call; zero counts reject invalid and culled meshlets before vertex loads.
+/// @note 全レーンが一様な 1 回の SetMeshOutputCounts 呼び出しに到達する。出力数 0 で、無効またはカリング済みのメッシュレットを頂点読み込みの前に棄却する。
 [outputtopology("triangle")]
 [numthreads(64, 1, 1)]
 void MSMain(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID,

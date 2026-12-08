@@ -17,7 +17,7 @@
 #include "Rendering/Shadow.hlsli"
 #include "Common/BindlessIndices.hlsli"
 
-FBZZ_TEX2D(texGBuffer0, TEX_GBUFFER0_SLOT);   ///< @note albedo(RGB) + roughness(A)
+FBZZ_TEX2D(texGBuffer0, TEX_GBUFFER0_SLOT);   ///< @note アルベド(RGB) + ラフネス(A)
 FBZZ_TEX2D(texGBuffer1, TEX_GBUFFER1_SLOT);   ///< @note normal(RGB, [0,1] 符号化) + metallic(A)
 /// @note t3 はこのパスでは emission の MRT。材質テクスチャと異なり、既に線形 HDR。
 FBZZ_TEX2D(texGBufferEmission, TEX_EMISSIVE_SLOT);
@@ -25,7 +25,7 @@ FBZZ_TEX2D(texDepth, TEX_DEPTH_SLOT);
 FBZZ_TEX2D_T(float, texShadow, TEX_SHADOW_SLOT);
 FBZZ_TEX2D(texSSAO, TEX_SSAO_SLOT);
 FBZZ_TEX2D_T(float, texContactShadow, TEX_CONTACT_SHADOW_SLOT); ///< @note t24: 接触影マスク (1=非遮蔽, 0=遮蔽)
-/// @note t20 alpha is typed: 1=weighted opaque specular, 2=full dielectric radiance, 0=invalid.
+/// @note t20 のアルファは型を持つ。1 = 重み付けした不透明スペキュラー、2 = 誘電体の完全な放射輝度、0 = 無効。
 FBZZ_TEX2D_T(float4, texRayReflection, SRV_RAY_REFLECTION_SLOT);
 /// @note t23 は Hybrid resolve 専用。RGB は受け側 Fresnel 適用済み、alpha は反射率と独立した信頼度。
 FBZZ_TEX2D_T(float4, texScreenReflection, SRV_SCREEN_REFLECTION_SLOT);
@@ -71,13 +71,13 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
     const bool resolveActive = HybridReflectionResolveActive(reflectionResolveEnabled);
     const float surfaceMarker = GBufferSurfaceMarker(receiverEmission.a);
     const bool glassReceiver = resolveActive && HybridGlassReceiver(surfaceMarker);
-    /// @note The immutable SSR source excludes authored glass rather than lighting its opaque GBuffer proxy.
+    /// @note 変更されない SSR の元画像からは、オーサリングしたガラスを除く。不透明な GBuffer の代替表現をライティングしない。
     if (reflectionResolveEnabled == HYBRID_REFLECTION_RESOLVE_SOURCE && glassReceiver) return float4(0, 0, 0, 1);
     float4 rayReflection = 0.0f;
     [branch]
     if (rayReflectionEnabled > 0.0f && reflectionResolveEnabled != HYBRID_REFLECTION_RESOLVE_SOURCE)
         rayReflection = texRayReflection.Sample(sampGBuffer, uv);
-    /// @note A proven camera-inside/glass result owns complete radiance, including an opaque terminal; Raster lighting must not be added again.
+    /// @note カメラ内部 / ガラスと確定した結果が、不透明な終端を含む完全な放射輝度を持つ。Raster のライティングを重ねて足してはならない。
     if (reflectionResolveEnabled == HYBRID_REFLECTION_RESOLVE_FINAL
         && (surfaceMarker == 0 || surfaceMarker == HYBRID_GLASS_SUPPORTED)
         && rayReflection.a == HYBRID_REFLECTION_DIELECTRIC_FULL && all(isfinite(rayReflection)) && all(rayReflection.rgb >= 0))
@@ -122,7 +122,7 @@ float4 PSMain(FBZZFullscreenVertex p) : SV_Target0
         screenReflection = texScreenReflection.Sample(sampGBuffer, uv);
         if (all(isfinite(screenReflection))) screenWeight = saturate(screenReflection.a * ssrIntensity);
     }
-    /// @note Available RT owns glossy metals even when primary validation fails; those holes fall back to IBL, not unproven SSR.
+    /// @note RT が使えるなら、一次検証が失敗しても光沢のある金属は RT が担当する。その穴は、未確認の SSR ではなく IBL へフォールバックする。
     if (reflectionResolveEnabled == HYBRID_REFLECTION_RESOLVE_FINAL && rayReflectionEnabled > 0.0f
         && HybridReflectionPrefersRay(gb1.a, gb0.a))
         screenWeight = 0.0f;

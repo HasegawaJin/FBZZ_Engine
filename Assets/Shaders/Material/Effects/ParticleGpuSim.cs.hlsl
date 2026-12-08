@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-06-14
 ///
-/// @note dispatch: ceil(maxParticles / 64) × 1 × 1
+/// @note ディスパッチ: ceil(maxParticles / 64) × 1 × 1
 /// @note スロット:
 /// @note b0  = GpuEmitterCB
 /// @note t15 = StructuredBuffer<GpuSpawnEntry>  (スポーンバッファ DYNAMIC SRV)

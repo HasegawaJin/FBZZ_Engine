@@ -44,9 +44,9 @@ cbuffer MaterialConstants : register(CB_MATERIAL)
     float2 uvTiling;              /// @note UV タイリング (X, Y)             offset 48
     float2 uvOffset;              /// @note UV オフセット (X, Y)             offset 56
     float  alphaCutoff;           /// @note アルファカットオフしきい値         offset 64
-    float  leafWindStrength;      /// @note Model metres; zero keeps rigid geometry. offset 68
-    float  leafWindFrequency;     /// @note Angular frequency [rad/s]. offset 72
-    float  leafWindRootHeight;    /// @note Fixed root height in model metres. offset 76
+    float  leafWindStrength;      /// @note モデル空間のメートル。0 なら硬いジオメトリのまま。offset 68
+    float  leafWindFrequency;     /// @note 角周波数 [rad/s]。offset 72
+    float  leafWindRootHeight;    /// @note モデル空間のメートルで測った固定の根元の高さ。offset 76
     uint   textureMask;           /// @note テクスチャ存在フラグ (bit 0-4)    offset 80
     float3 _matPad1;              /// @note offset 84
 };
@@ -149,11 +149,11 @@ cbuffer PostProcConstants : register(CB_POSTPROC)
     float  shockRingRadius;
     float  shockRingWidth;
     float  shockRingAmplitude;
-    /// @note Reads the current frame's ray reflection only when enabled; default zero preserves Raster.
+    /// @note 有効なときだけ現在フレームのレイ反射を読む。既定の 0 では Raster と同じ結果を保つ。
     float  rayReflectionEnabled;
-    /// @note Hybrid resolves indirect specular before post processing; zero retains Raster compatibility.
+    /// @note Hybrid はポストプロセスの前に間接スペキュラーを解決する。0 なら Raster との互換を保つ。
     float  reflectionResolveEnabled;
-    /// @note Reads SSR only after a successful recording in this view and frame.
+    /// @note このビュー・このフレームで記録に成功した後にだけ SSR を読む。
     float  reflectionSsrEnabled;
     /// @note 水面と共有するRGB光学係数 [m^-1]。PostProcCB末尾と一致する。
     float3 underwaterAbsorption;

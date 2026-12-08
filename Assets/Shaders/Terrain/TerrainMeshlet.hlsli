@@ -65,7 +65,7 @@ uint4 LoadTerrainMeshletDraw(uint3 groupId)
         return 0u;
 
 #if FBZZ_TERRAIN_NORMAL_CONE_ENABLED
-    /// @note The fourth AABB lanes carry the packed cone and its apex distance without an extra buffer read.
+    /// @note AABB の 4 番目の成分に、詰めたコーンとその頂点までの距離を持たせ、バッファの追加読み込みを避ける。
     const uint packedCone = boundsMinWords.w;
     if (g_meshletCullingEnabled != 0u && packedCone != 0u && g_terrainMeshletEye.w != 0.0f)
     {
@@ -77,7 +77,7 @@ uint4 LoadTerrainMeshletDraw(uint3 groupId)
     return draw;
 }
 
-/// @note A single lane culls the group before any lane evaluates its terrain vertices.
+/// @note どのレーンも地形の頂点を評価する前に、1 つのレーンがグループをカリングする。
 /// @see https://microsoft.github.io/DirectX-Specs/d3d/MeshShader.html - SetMeshOutputCounts group requirements.
 [outputtopology("triangle")]
 [numthreads(64, 1, 1)]
