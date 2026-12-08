@@ -4,6 +4,8 @@
 /// @date    2026-08-22
 /// @note Hierarchy・メニュー・AI は同じ Operator を呼び、生成と Undo は ObjectCreation.hpp に集約する。
 /// @see Docs/design/editor-operator-model.md
+#include "../Scene/SceneEditInternal.hpp"
+
 #include <Editor/Op/OperatorGroups.hpp>
 
 #include <Editor/EditorContext.hpp>
@@ -14,6 +16,7 @@
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Scripting/ScriptFactory.hpp>
+#include <Engine/Util/Types/Uuid.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -248,14 +251,10 @@ CreateObjectRequest ReadCreateRequest(const OpArgs& args, CreateObjectSource sou
     return request;
 }
 
-/// @note 生成物の種類の誤りは exec で診断し、poll の NOT_AVAILABLE による原因の隠蔽を避ける。
-bool PollCreate(const OpContext& c, const OpArgs& args)
+/// @note 生成物の種類の誤りも親の不在も exec で診断し、poll の NOT_AVAILABLE による原因の隠蔽を避ける。
+bool PollCreate(const OpContext& c, const OpArgs&)
 {
-    if (c.ctx.activeScene == nullptr) {
-        return false;
-    }
-    const std::string parent = args.GetString("parent");
-    return parent.empty() || c.ctx.activeScene->FindByGuid(parent) != nullptr;
+    return c.ctx.activeScene != nullptr;
 }
 
 OpResult ExecCreate(OpContext& c, const CreateObjectRequest& request)
@@ -292,6 +291,54 @@ OpResult ExecCreate(OpContext& c, const CreateObjectRequest& request)
     return result;
 }
 
+/// @brief 適用前の command を返す生成。AI バスの transaction・dryRun を受けるため、先頭のルートの instanceId を適用前に決めて data["createdId"] に載せる。
+/// @note 履歴名は自動実行 (AI) のときだけ "AI: " を付ける。GameObject を作らないプリセット (シーン設定だけ変える) は id を返さない。
+OpResult ExecCreateDeferred(OpContext& c, CreateObjectRequest request)
+{
+    std::string code;
+    std::string message;
+    if (!ValidateCreateObjectRequest(c.ctx, request, code, message)) {
+        return OpResult::Err(std::move(code), std::move(message));
+    }
+
+    const ObjectPreset* preset = request.source == CreateObjectSource::Preset ? FindObjectPreset(request.key) : nullptr;
+    const bool createsObject = preset == nullptr || preset->entityCount != 0;
+    if (createsObject) {
+        request.reservedPrimaryGuid = util::GenerateUUID();
+    }
+
+    OpResult result = scene_edit::Deferred(MakeCreateObjectCommand(
+        c.ctx, request, scene_edit::HistoryLabel(c, CreateObjectLabel(request)), false));
+    if (!result.command) {
+        return OpResult::Err("CREATE_FAILED", "生成に失敗しました: " + request.key);
+    }
+    if (createsObject) {
+        OpData ids = OpData::MakeArray();
+        ids.Push(request.reservedPrimaryGuid);
+        result.data.Set("id", request.reservedPrimaryGuid);
+        result.data.Set("ids", std::move(ids));
+        result.data.Set("createdId", request.reservedPrimaryGuid);
+    }
+
+    // 適用前に分かる情報 (どのプリセットか・Prefab インスタンスの下への注意) を応答の detail にする。
+    OpData detail = OpData::MakeObject();
+    if (preset != nullptr) {
+        detail.Set("preset", std::string(preset->id));
+        detail.Set("label", std::string(preset->label));
+        detail.Set("contents", std::string(preset->description));
+    }
+    const scene::GameObject* parent = request.parentGuid.empty()
+        ? nullptr : c.ctx.activeScene->FindByGuid(request.parentGuid);
+    if (IsInsidePrefabInstance(parent)) {
+        detail.Set("warning", std::string(PrefabInstanceChildWarning()));
+        result.message = PrefabInstanceChildWarning();
+    }
+    if (!detail.AsObject().empty()) {
+        result.data.Set("detail", std::move(detail));
+    }
+    return result;
+}
+
 EditorOperator MakeCreateOperatorBase(const char* id, const char* label, const char* desc)
 {
     EditorOperator op;
@@ -313,9 +360,10 @@ void RegisterCreateOperators(OperatorRegistry& registry)
             "node.create_empty", "Create Empty",
             "コンポーネントを持たない GameObject を作って選択する (プリセット empty と同じ実体)。");
         op.undoLabel = "Create Empty";
+        op.deferredApply = true;
         op.params    = CreateCommonParams();
         op.exec = [](OpContext& c, const OpArgs& args) {
-            return ExecCreate(c, ReadCreateRequest(args, CreateObjectSource::Preset, "empty"));
+            return ExecCreateDeferred(c, ReadCreateRequest(args, CreateObjectSource::Preset, "empty"));
         };
         registry.Register(std::move(op));
     }
@@ -326,16 +374,15 @@ void RegisterCreateOperators(OperatorRegistry& registry)
         OpParam preset;
         preset.name = "preset";
         preset.type = OpParamType::String;
-        preset.desc = "プリセット id (\"3d.cube\" 等)";
-        for (const ObjectPreset& entry : ObjectPresetCatalog()) {
-            preset.enumValues.emplace_back(entry.id);
-        }
+        // 未知の id は enum 検証ではなく生成の検証 (UNKNOWN_PRESET) で診断し、AI バスの応答コードを保つ。
+        preset.desc = "プリセット id (\"3d.cube\" 等。preset.catalog で一覧)";
         op.params = { preset };
         for (OpParam& common : CreateCommonParams()) {
             op.params.push_back(std::move(common));
         }
+        op.deferredApply = true;
         op.exec = [](OpContext& c, const OpArgs& args) {
-            return ExecCreate(c, ReadCreateRequest(args, CreateObjectSource::Preset, args.GetString("preset")));
+            return ExecCreateDeferred(c, ReadCreateRequest(args, CreateObjectSource::Preset, args.GetString("preset")));
         };
         registry.Register(std::move(op));
     }
@@ -389,6 +436,8 @@ void RegisterNodeOperators(OperatorRegistry& registry)
     RegisterNodePropertyOperators(registry);
     RegisterCreateOperators(registry);
     RegisterHierarchyNodeOperators(registry);
+    RegisterNodeEditOperators(registry);
+    RegisterPrefabEditOperators(registry);
 }
 
 } // namespace fbzz::editor

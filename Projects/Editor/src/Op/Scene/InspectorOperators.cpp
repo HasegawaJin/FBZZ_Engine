@@ -6,6 +6,7 @@
 /// @note  Transform の Copy / Paste / Reset とコンポーネントの並べ替えは Inspector のヘッダー右クリック
 /// @note  メニューにしか無く、コマンドパレット・ホットキー・AI から到達できなかった。
 /// @see Docs/design/editor-operator-model.md
+#include "SceneEditInternal.hpp"
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Scene/Components/Terrain/TerrainComponent.hpp>
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
@@ -235,6 +236,8 @@ void RegisterInspectorOperators(OperatorRegistry& registry)
     RegisterScriptRequirementOperators(registry);
     RegisterScriptConfigureOperators(registry);
     RegisterScriptApiCatalogOperator(registry);
+    RegisterComponentEditOperators(registry);
+    RegisterMaterialEditOperators(registry);
     // poll は引数も受け取るので「この呼び出しで対象を解決できるか」を判定できる。node 省略
     // (メニュー・パレット) は選択が必要、node 明示 (AI) は選択不要という非対称な条件を
     // 表現できないと、選択必須だと AI の正当な要求を弾き、シーン有無だけだとパレットで

@@ -6,6 +6,7 @@
 /// @note メニュー・ホットキー・パレットの実行可能条件は poll を共有する。
 /// @note パネル表示と Recent Scenes は m_panels 等から導出するためここに重複登録しない。
 /// @see Docs/design/editor-operator-model.md
+#include "Op/Scene/SceneFileOperators.hpp"
 #include <Editor/EditorApp.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Script/Managed/ManagedScriptEditor.hpp>
@@ -106,30 +107,22 @@ void EditorApp::RegisterBuiltinOperators()
         [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestNewScene(); return OpResult::Ok(); },
         [inPrefabEdit](const OpContext& c, const OpArgs& a) { return !inPrefabEdit(c, a); }, {}, OpDialog::POSSIBLE);
 
-    add("scene.open", "Open Scene...", "File",
-        "ファイルダイアログからシーンを開く。未保存の変更があれば確認する。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestOpenSceneFromDialog(); return OpResult::Ok(); },
-        [hasScene, inPrefabEdit](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && !inPrefabEdit(c, a); },
-        {}, OpDialog::REQUIRED);
+    // path を渡す呼び出し (AI バス) はダイアログを開かず直接実行する。
+    m_operators.Register(MakeSceneOpenOperator([this]() { m_sceneDocument->RequestOpenSceneFromDialog(); }));
 
     // Prefab 編集中は SaveScene が SavePrefabEdit へ読み替わるため、ここでは禁じない。
     // Ctrl+S はインライン編集した未保存アセットも一緒に保存する。
-    add("scene.save", "Save", "File",
-        "現在のシーンと未保存のアセットを保存する (Prefab 編集中は編集中の Prefab を保存する)。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) {
-            if (m_sceneDocument->RejectWhileSceneSaving()) {
-                return OpResult::Err("SCENE_SAVE_BUSY", "Scene save is in progress.");
-            }
-            const int failedAssets = AssetDirtyRegistry::SaveAll();
-            m_sceneDocument->SaveScene(true);
-            if (failedAssets != 0 || AssetDirtyRegistry::HasAny()) {
-                return OpResult::Err("ASSET_SAVE_FAILED", "Some assets could not be saved.");
-            }
-            return OpResult::Ok();
-        },
-        hasScene, {}, OpDialog::POSSIBLE);
+    m_operators.Register(MakeSceneSaveOperator([this]() -> OpResult {
+        if (m_sceneDocument->RejectWhileSceneSaving()) {
+            return OpResult::Err("SCENE_SAVE_BUSY", "Scene save is in progress.");
+        }
+        const int failedAssets = AssetDirtyRegistry::SaveAll();
+        m_sceneDocument->SaveScene(true);
+        if (failedAssets != 0 || AssetDirtyRegistry::HasAny()) {
+            return OpResult::Err("ASSET_SAVE_FAILED", "Some assets could not be saved.");
+        }
+        return OpResult::Ok();
+    }));
 
     add("scene.save_as", "Save Scene As...", "File",
         "保存先を選び直してシーンを保存する。",

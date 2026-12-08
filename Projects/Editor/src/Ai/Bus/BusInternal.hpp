@@ -117,8 +117,6 @@ void RegisterAnimationHandlers(BusHandlerTable& table);
 void RegisterWorldHandlers(BusHandlerTable& table);
 void RegisterFluidHandlers(BusHandlerTable& table);
 void RegisterPlaytestHandlers(BusHandlerTable& table);
-/// @brief Operator を呼ぶだけの Undo 可能 Command (OperatorBackedHandlers.cpp)。
-void RegisterOperatorBackedHandlers(BusHandlerTable& table);
 /// @}
 
 /// @name 共有の補助 (BusCommon.cpp ほか)

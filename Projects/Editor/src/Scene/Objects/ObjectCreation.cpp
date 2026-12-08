@@ -262,6 +262,12 @@ bool RunCreation(EditorContext& ctx, const CreateObjectRequest& request, Creatio
             CollectCreationSubtree(*go, created);
         }
 
+    if (record.allGuids.empty() && !request.reservedPrimaryGuid.empty() && !roots.empty()) {
+        if (auto* primary = activeScene->GetGameObject(roots.front())) {
+            primary->instanceId = request.reservedPrimaryGuid;
+        }
+    }
+
     // 生成は決定的なので、個数が一致すれば同じ順に同じ GameObject が並ぶ。
     if (!record.allGuids.empty() && record.allGuids.size() == created.size()) {
         for (std::size_t i = 0; i < created.size(); ++i) {

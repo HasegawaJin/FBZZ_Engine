@@ -1,80 +1,58 @@
 /// @file    OperatorBackedHandlers.cpp
-/// @brief   Operator を呼ぶだけの Undo 可能 Command の登録。AI バスの薄い口の標準形。
+/// @brief   AI バスの型を Operator へ委ねる仕組み (AddOperatorBuilders / AddOperatorCommands) 。
 /// @author  Hasegawa Jin
 /// @date    2026-12-08
 /// @note 編集の実体 (検証・command の組み立て) は Operator 側にしか無い。ここは payload の引数名を Operator の引数名へ写し、OperatorRegistry::Build で未適用の command を受け取って返すだけ。適用・dryRun・transaction は他のバス Command と同じく Dispatcher が行う。
-/// @note バス型を足す手順は .claude/skills/add-bus-command/SKILL.md。足す先は Operator の登録と、下の対応表 1 行。
-#include "BusInternal.hpp"
+/// @note バス型を足す手順は .claude/skills/add-bus-command/SKILL.md。各領域の対応表はその領域のハンドラーファイルに置く。
+#include "OperatorBacked.hpp"
 
 #include <Editor/Ai/Bus/OperatorBridge.hpp>
+#include <Editor/Ai/Serialization/OpDataJson.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Engine/Scene/Scene.hpp>
 
-#include <span>
-#include <string_view>
+#include <map>
+#include <memory>
 
 namespace fbzz::editor::ai::bus {
 
 namespace {
 
-/// @brief バスの payload のキーと、Operator の引数名の対応 1 件。
-struct OperatorArgBinding {
-    const char* payloadKey; ///< payload に書かれるキー (MCP 契約の引数名)。
-    const char* parameter;  ///< Operator が宣言している引数名。
-};
-
-/// @brief バスの型 1 つと、それが呼ぶ Operator の対応。
-struct OperatorBinding {
-    std::string_view                  busType;          ///< バスの型名 (payload.t)。
-    std::string_view                  operatorId;       ///< 呼ぶ Operator の ID。
-    std::span<const OperatorArgBinding> arguments;      ///< payload のキーから Operator の引数への対応。
-    const char*                       noChangeMessage;  ///< 「変化なし」を NO_CHANGE として返すときの文言の前半。nullptr なら変化なしを失敗にしない。
-    const char*                       noChangeKey;      ///< noChangeMessage の後ろへ付ける payload の値のキー。
-};
-
-constexpr OperatorArgBinding RENAME_ARGUMENTS[] = { {"id", "node"}, {"name", "name"} };
-constexpr OperatorArgBinding SET_ACTIVE_ARGUMENTS[] = { {"id", "node"}, {"active", "active"} };
-constexpr OperatorArgBinding SET_TAG_ARGUMENTS[] = { {"id", "node"}, {"tag", "tag"} };
-constexpr OperatorArgBinding SET_LAYER_ARGUMENTS[] = { {"id", "node"}, {"layer", "layer"} };
-
-/// @brief Operator を呼ぶバス型の一覧。型を足すときはここへ 1 行足す。
-constexpr OperatorBinding OPERATOR_BINDINGS[] = {
-    {"node.rename",    "node.rename",     RENAME_ARGUMENTS,     "名前が変わりません: ", "name"},
-    {"node.setActive", "node.set_active", SET_ACTIVE_ARGUMENTS, nullptr, nullptr},
-    {"node.setTag",    "node.set_tag",    SET_TAG_ARGUMENTS,    nullptr, nullptr},
-    {"node.setLayer",  "node.set_layer",  SET_LAYER_ARGUMENTS,  nullptr, nullptr},
-};
+/// @brief 登録済みのバス型 → 対応。AddOperator* が埋め、BuilderFn / CommandFn が型名で引く。
+/// @note BuilderFn と CommandFn は関数ポインタで対応を持てないので、型名で引く。対応表は静的記憶域の定数なのでポインタは生き続ける。
+std::map<std::string, const OperatorBinding*, std::less<>>& Bindings()
+{
+    static std::map<std::string, const OperatorBinding*, std::less<>> bindings;
+    return bindings;
+}
 
 const OperatorBinding* FindBinding(std::string_view busType)
 {
-    for (const OperatorBinding& binding : OPERATOR_BINDINGS) {
-        if (binding.busType == busType) {
-            return &binding;
-        }
-    }
-    return nullptr;
+    const auto& bindings = Bindings();
+    const auto it = bindings.find(busType);
+    return it != bindings.end() ? it->second : nullptr;
 }
 
-/// @brief バス専用の Operator 登録簿。EditorApp が登録簿を結線していない文脈 (テスト・起動途中) でも同じ Operator を呼べるようにする。
+/// @brief 登録関数ごとのバス専用の登録簿。EditorApp が登録簿を結線していない文脈 (テスト・起動途中) でも同じ Operator を呼べるようにする。
 /// @note エディター本体の登録簿と同じ登録関数で作るので、定義は 1 つのまま。
-const OperatorRegistry& StandaloneOperators()
+OperatorRegistry& StandaloneOperators(OperatorRegisterFn registerOperators)
 {
-    static const OperatorRegistry registry = [] {
-        OperatorRegistry built;
-        RegisterNodeRenameOperator(built);
-        RegisterNodePropertyOperators(built);
-        return built;
-    }();
-    return registry;
+    static std::map<OperatorRegisterFn, std::unique_ptr<OperatorRegistry>> registries;
+    auto& slot = registries[registerOperators];
+    if (slot == nullptr) {
+        slot = std::make_unique<OperatorRegistry>();
+        registerOperators(*slot);
+    }
+    return *slot;
 }
 
 /// @brief エディターの登録簿が持つ Operator ならそれを、無ければバス専用の登録簿を返す。
-const OperatorRegistry& ResolveRegistry(const editor::EditorContext& ctx, std::string_view operatorId)
+OperatorRegistry& ResolveRegistry(const editor::EditorContext& ctx, const OperatorBinding& binding)
 {
-    if (ctx.operators != nullptr && ctx.operators->Find(operatorId) != nullptr) {
+    if (ctx.operators != nullptr && ctx.operators->Find(binding.operatorId) != nullptr) {
         return *ctx.operators;
     }
-    return StandaloneOperators();
+    return StandaloneOperators(binding.registerOperators);
 }
 
 /// @brief payload を Operator の引数へ写す。対象 (NodeId) は存在を先に確かめる。
@@ -83,6 +61,9 @@ const OperatorRegistry& ResolveRegistry(const editor::EditorContext& ctx, std::s
 bool ReadOperatorArguments(const editor::EditorContext& ctx, const OperatorBinding& binding, const EditorOperator& op,
                            const JsonValue& payload, OpArgs& args, OpResult& err)
 {
+    if (binding.readArguments != nullptr) {
+        return binding.readArguments(ctx, op, payload, args, err);
+    }
     for (const OperatorArgBinding& argument : binding.arguments) {
         const OpParam* param = FindOpParam(op, argument.parameter);
         if (param == nullptr) {
@@ -93,6 +74,10 @@ bool ReadOperatorArguments(const editor::EditorContext& ctx, const OperatorBindi
         // バスは対象を必ず明示させる。Operator の「省略すると選択中」をバスから暗黙に使わせない。
         if (param->type == OpParamType::NodeId) {
             const std::string id = StringField(payload, argument.payloadKey);
+            if (ctx.activeScene == nullptr) {
+                err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+                return false;
+            }
             if (ctx.activeScene->FindByGuid(id) == nullptr) {
                 err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
                 return false;
@@ -118,29 +103,37 @@ bool ReadOperatorArguments(const editor::EditorContext& ctx, const OperatorBindi
     return true;
 }
 
-/// @brief バス型に対応する Operator を呼び、未適用の command を返す (BuilderFn)。
-std::unique_ptr<ICommand> BuildThroughOperator(editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
-                                               OpResult& err, std::shared_ptr<std::string>, JsonValue*)
+/// @brief 型名から対応・Operator・引数を揃える。BuilderFn と CommandFn の共通の前半。
+/// @return 揃えば Operator。失敗時は nullptr と err。
+const EditorOperator* PrepareInvocation(editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
+                                        const OperatorBinding*& binding, OperatorRegistry*& registry, OpArgs& args,
+                                        OpResult& err)
 {
-    const OperatorBinding* binding = FindBinding(type);
+    binding = FindBinding(type);
     if (binding == nullptr) {
-        err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
+        err = OpResult::Err("UNSUPPORTED", "Operator の対応がありません: " + type);
         return nullptr;
     }
-    if (ctx.activeScene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-
-    const OperatorRegistry& registry = ResolveRegistry(ctx, binding->operatorId);
-    const EditorOperator* op = registry.Find(binding->operatorId);
+    registry = &ResolveRegistry(ctx, *binding);
+    const EditorOperator* op = registry->Find(binding->operatorId);
     if (op == nullptr) {
         err = OpResult::Err("UNSUPPORTED", "Operator が登録されていません: " + std::string(binding->operatorId));
         return nullptr;
     }
-
-    OpArgs args;
     if (!ReadOperatorArguments(ctx, *binding, *op, payload, args, err)) {
+        return nullptr;
+    }
+    return op;
+}
+
+/// @brief バス型に対応する Operator を呼び、未適用の command を返す (BuilderFn)。
+std::unique_ptr<ICommand> BuildThroughOperator(editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
+                                               OpResult& err, std::shared_ptr<std::string> createdSink, JsonValue* detailSink)
+{
+    const OperatorBinding* binding = nullptr;
+    OperatorRegistry* registry = nullptr;
+    OpArgs args;
+    if (PrepareInvocation(ctx, type, payload, binding, registry, args, err) == nullptr) {
         return nullptr;
     }
 
@@ -149,7 +142,7 @@ std::unique_ptr<ICommand> BuildThroughOperator(editor::EditorContext& ctx, const
     UndoStack& history = ctx.undoStack != nullptr ? *ctx.undoStack : unusedHistory;
     OpContext context{ ctx, history, OpInvocationSource::AUTOMATION };
 
-    OpResult built = registry.Build(binding->operatorId, context, args);
+    OpResult built = registry->Build(binding->operatorId, context, args);
     if (!built.ok) {
         err = OpResult::Err(built.errorCode, built.message);
         return nullptr;
@@ -157,21 +150,85 @@ std::unique_ptr<ICommand> BuildThroughOperator(editor::EditorContext& ctx, const
     if (built.command == nullptr) {
         // 変化が無い要求を、成功のふりをせず NO_CHANGE として返す (従来のバスの応答)。
         if (built.noChange && binding->noChangeMessage != nullptr) {
-            err = OpResult::Err("NO_CHANGE", binding->noChangeMessage + StringField(payload, binding->noChangeKey));
+            const std::string suffix = binding->noChangeKey != nullptr ? StringField(payload, binding->noChangeKey) : std::string();
+            err = OpResult::Err("NO_CHANGE", binding->noChangeMessage + suffix);
         } else {
             err = OpResult::Err("COMMAND_FAILED", "Operator が command を返しませんでした: " + type);
         }
         return nullptr;
     }
+    if (const OpData* created = built.data.Find("createdId"); created != nullptr && createdSink != nullptr) {
+        *createdSink = created->AsString();
+    }
+    if (const OpData* detail = built.data.Find("detail"); detail != nullptr && detailSink != nullptr) {
+        *detailSink = OpDataToJson(*detail);
+    }
     return std::move(built.command);
+}
+
+/// @brief バス型に対応する Operator を直接実行する (CommandFn)。応答は Operator の data。
+OpResult InvokeThroughOperator(BusCall& call)
+{
+    const OperatorBinding* binding = nullptr;
+    OperatorRegistry* registry = nullptr;
+    OpArgs args;
+    OpResult err;
+    const EditorOperator* op = PrepareInvocation(call.ctx, call.type, call.payload, binding, registry, args, err);
+    if (op == nullptr) {
+        return err;
+    }
+
+    UndoStack unusedHistory;
+    UndoStack& history = call.ctx.undoStack != nullptr ? *call.ctx.undoStack : unusedHistory;
+    OpContext context{ call.ctx, history, OpInvocationSource::AUTOMATION };
+
+    if (call.dryRun) {
+        // 引数の検証まで dryRun で返したい Operator は Bool の "dryRun" 引数を宣言し、true のとき状態を変えずに検証結果を data へ載せる。
+        if (const OpParam* dryRunParam = FindOpParam(*op, "dryRun"); dryRunParam != nullptr && dryRunParam->type == OpParamType::Bool) {
+            args.Set("dryRun", true);
+            OpResult checked = registry->Invoke(binding->operatorId, context, args);
+            if (!checked.ok) {
+                return OpResult::Err(checked.errorCode, checked.message);
+            }
+            return OpResult::Data(std::move(checked.data));
+        }
+        if (!registry->CanInvoke(binding->operatorId, context, args)) {
+            return OpResult::Err("NOT_AVAILABLE", "今は実行できません: " + call.type);
+        }
+        return DryRunPreview(call.type);
+    }
+
+    OpResult invoked = registry->Invoke(binding->operatorId, context, args);
+    if (!invoked.ok) {
+        return OpResult::Err(invoked.errorCode, invoked.message);
+    }
+    return OpResult::Data(std::move(invoked.data));
+}
+
+void RememberBindings(std::span<const OperatorBinding> bindings)
+{
+    auto& registered = Bindings();
+    for (const OperatorBinding& binding : bindings) {
+        registered[std::string(binding.busType)] = &binding;
+    }
 }
 
 } // namespace
 
-void RegisterOperatorBackedHandlers(BusHandlerTable& table)
+void AddOperatorBuilders(BusHandlerTable& table, std::span<const OperatorBinding> bindings)
 {
-    for (const OperatorBinding& binding : OPERATOR_BINDINGS) {
-        table.AddBuilder(std::string(binding.busType), BuildThroughOperator);
+    RememberBindings(bindings);
+    for (const OperatorBinding& binding : bindings) {
+        table.AddBuilder(std::string(binding.busType), BuildThroughOperator, binding.returnsCreatedId);
+    }
+}
+
+void AddOperatorCommands(BusHandlerTable& table, std::span<const OperatorBinding> bindings)
+{
+    RememberBindings(bindings);
+    for (const OperatorBinding& binding : bindings) {
+        table.AddCommand(std::string(binding.busType), InvokeThroughOperator,
+                         binding.transactional ? BuildThroughOperator : nullptr);
     }
 }
 

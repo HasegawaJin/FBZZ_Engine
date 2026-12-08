@@ -187,7 +187,6 @@ EditorBusDispatcher::EditorBusDispatcher(editor::EditorContext& context)
     bus::RegisterWorldHandlers(*m_table);
     bus::RegisterFluidHandlers(*m_table);
     bus::RegisterPlaytestHandlers(*m_table);
-    bus::RegisterOperatorBackedHandlers(*m_table);
     m_table->AddCommand("editor.transaction", DoTransaction);
     m_table->AddQuery("editor.bus.list", DoBusList);
     m_table->AddQuery("editor.observation", bus::reliability::Observe);

@@ -38,6 +38,9 @@ struct CreateObjectRequest {
     math::Vector3 position{}; ///< 要求された位置。親がいる場合は親基準のローカル座標。
     /// @brief ルートに置くとき Scene View の注視点を原点にする。子に置くときは無視される。
     bool          placeInView = false; ///< ルートとして配置するとき、Scene View の注視点を配置の基準にするか。
+    /// @brief 初回の生成で主ルートに付ける instanceId。空なら Scene が採番した値のまま。
+    /// @note AI バスは適用前の command から作った対象の id を応答に返すため、id を先に決めておく。Redo は record.allGuids で同じ id に戻る。
+    std::string   reservedPrimaryGuid;
 };
 
 /// @brief 要求が今のシーンで実行できるか。

@@ -1,8 +1,15 @@
 /// @file    SceneHandlers.cpp
-/// @brief   scene.* / node.* / component.* / prefab.* / material.* / physics.* のハンドラー。
+/// @brief   scene.* / node.* / component.* / prefab.* / material.* / physics.* のハンドラー。編集の型は Operator の対応表だけを持つ。
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "OperatorBacked.hpp"
+#include "PayloadArgs.hpp"
+
+#include <initializer_list>
+
+#include "Op/Scene/SceneFileOperators.hpp"
+#include <Editor/Op/OperatorGroups.hpp>
 
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Editor/Inspector/Authoring/ComponentDefaults.hpp>
@@ -206,30 +213,6 @@ OpResult FindSceneNodes(scene::Scene& activeScene, const JsonValue& payload)
     result.Set("truncated", JsonValue(more));
     result.Set("sample", JsonValue("request"));
     return OkJson(std::move(result));
-}
-
-/// @brief `SnapshotComponents` の結果を go へ復元する (delete の Undo)。
-/// @note 反射不可の型は既定値のみ復元する。
-void RestoreComponents(GameObject& go, const JsonValue& snapshot)
-{
-    if (!snapshot.IsArray()) {
-        return;
-    }
-    for (const JsonValue& entry : snapshot.AsArray()) {
-        const std::string type = StringField(entry, "type");
-        if (type.empty()) {
-            continue;
-        }
-        AddComponentByName(go, type);
-        const JsonValue* fields = entry.Find("fields");
-        if (fields == nullptr || !fields->IsObject()) {
-            continue;
-        }
-        for (const auto& member : fields->AsObject()) {
-            std::string ignored;
-            WriteComponentField(go, type, member.first, member.second, ignored);
-        }
-    }
 }
 
 GameObject* FindColliderOwner(scene::Scene& activeScene, const physics::Collider* collider)
@@ -647,111 +630,6 @@ OpResult DoSceneList(editor::EditorContext& ctx)
     return OkJson(std::move(result));
 }
 
-/// @brief アクティブシーンを切り替える。
-/// @note 未保存変更は discardUnsaved を明示しない限り拒否する。確認モーダルを開くと人が操作するまでバスの drain が止まるため。
-OpResult DoSceneOpen(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
-{
-    if (!ctx.openScenePathImmediate) {
-        return OpResult::Err("NO_HOST", "シーンを開く機能が未接続です");
-    }
-    if (ctx.InPrefabEditMode()) {
-        return OpResult::Err("PREFAB_EDIT_MODE", "Prefab 編集モード中はシーンを切り替えられません");
-    }
-    if (ctx.playMode != nullptr && !ctx.playMode->IsInEditor()) {
-        return OpResult::Err("INVALID_PLAY_STATE", "Play 中はシーンを切り替えられません。先に play_control stop を実行してください");
-    }
-
-    const std::string requested = StringField(payload, "path");
-    if (requested.empty()) {
-        return OpResult::Err("BAD_ARG", "path が必要です");
-    }
-    std::filesystem::path absolute;
-    std::string relative;
-    if (!ResolveProjectFile(ctx, requested, absolute, relative)) {
-        return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
-    }
-    if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(absolute.extension())) != asset::AssetKind::Scene) {
-        return OpResult::Err("BAD_PATH", ".scene を指定してください: " + relative);
-    }
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(absolute, ec)) {
-        return OpResult::Err("SCENE_NOT_FOUND", "シーンが見つかりません: " + relative);
-    }
-
-    const JsonValue* discardValue = payload.Find("discardUnsaved");
-    const bool discardUnsaved = discardValue != nullptr && discardValue->AsBool();
-    if (ctx.sceneDirty && !discardUnsaved) {
-        return OpResult::Err("SCENE_DIRTY",
-            "未保存の変更があります。scene_save で保存するか discardUnsaved=true を指定してください");
-    }
-
-    if (dryRun) {
-        OpResult preview = DryRunPreview("scene.open");
-        preview.data.Set("path", OpData(relative));
-        preview.data.Set("wouldDiscard", OpData(ctx.sceneDirty));
-        return preview;
-    }
-
-    if (!ctx.openScenePathImmediate(absolute.generic_string())) {
-        return OpResult::Err("OPEN_FAILED", "シーンの読み込みに失敗しました: " + relative);
-    }
-
-    JsonValue result = JsonValue::MakeObject();
-    result.Set("opened", JsonValue(relative));
-    result.Set("discarded", JsonValue(discardUnsaved));
-    // 開き直すと Undo スタックは破棄される (別シーンの EntityID を持つコマンドは復元できない)。
-    result.Set("undoCleared", JsonValue(true));
-    return OkJson(std::move(result));
-}
-
-/// @brief 現在のシーンを保存する。
-/// @note path 省略で上書き、指定で別名保存 (以降のカレントもそのパスになる)。
-OpResult DoSceneSave(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
-{
-    if (!ctx.saveScenePathImmediate) {
-        return OpResult::Err("NO_HOST", "シーン保存機能が未接続です");
-    }
-    if (ctx.InPrefabEditMode()) {
-        return OpResult::Err("PREFAB_EDIT_MODE", "Prefab 編集モード中はシーンを保存できません");
-    }
-    // Play 中に保存すると、走っているシーン (遷移後は別ファイルの中身) を currentScenePath へ書き込んでしまう。
-    if (ctx.playMode != nullptr && !ctx.playMode->IsInEditor()) {
-        return OpResult::Err("INVALID_PLAY_STATE", "Play 中はシーンを保存できません。先に play_control stop を実行してください");
-    }
-
-    const std::string requested = StringField(payload, "path");
-    std::string relative;
-    std::string absolute;
-    if (!requested.empty()) {
-        std::filesystem::path resolved;
-        if (!ResolveProjectFile(ctx, requested, resolved, relative)) {
-            return OpResult::Err("BAD_PATH", "path は projectRoot 配下で指定してください: " + requested);
-        }
-        if (asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(resolved.extension())) != asset::AssetKind::Scene) {
-            return OpResult::Err("BAD_PATH", ".scene を指定してください: " + relative);
-        }
-        absolute = resolved.generic_string();
-    } else if (ctx.currentScenePath.empty()) {
-        // 名前の決定は設計判断なので機械的に埋めない。AI に明示させる。
-        return OpResult::Err("NO_SCENE_PATH", "現在のシーンは未保存です。path を指定してください");
-    }
-
-    if (dryRun) {
-        OpResult preview = DryRunPreview("scene.save");
-        preview.data.Set("path", OpData(relative.empty() ? ctx.currentScenePath : relative));
-        return preview;
-    }
-
-    if (!ctx.saveScenePathImmediate(absolute)) {
-        return OpResult::Err("SAVE_FAILED", "シーンの保存に失敗しました");
-    }
-
-    JsonValue result = JsonValue::MakeObject();
-    result.Set("saved", JsonValue(relative.empty() ? ctx.currentScenePath : relative));
-    result.Set("dirty", JsonValue(ctx.sceneDirty));
-    return OkJson(std::move(result));
-}
-
 /// @name Add Object プリセット
 
 /// @brief Hierarchy の Add Object メニューと同じ登録表を返す。
@@ -775,1209 +653,6 @@ OpResult DoPresetCatalog(const JsonValue& payload)
     result.Set("count", JsonValue(static_cast<int>(presets.AsArray().size())));
     result.Set("presets", std::move(presets));
     return OkJson(std::move(result));
-}
-
-/// @brief preset.create / node.create の Undo コマンド。適用は UndoStack::Execute に任せる (dryRun で触らない)。
-/// @return 検証に失敗したら nullptr と err。
-std::unique_ptr<ICommand> BuildCreateObjectCommand(editor::EditorContext& ctx,
-                                                   const editor::CreateObjectRequest& request,
-                                                   OpResult& err,
-                                                   const std::shared_ptr<std::string>& createdSink,
-                                                   JsonValue* detailSink)
-{
-    std::string code;
-    std::string message;
-    if (!editor::ValidateCreateObjectRequest(ctx, request, code, message)) {
-        err = OpResult::Err(code, message);
-        return nullptr;
-    }
-
-    if (detailSink != nullptr) {
-        if (const editor::ObjectPreset* preset = editor::FindObjectPreset(request.key)) {
-            detailSink->Set("preset", JsonValue(std::string(preset->id)));
-            detailSink->Set("label", JsonValue(std::string(preset->label)));
-            detailSink->Set("contents", JsonValue(std::string(preset->description)));
-        }
-        const GameObject* parent = request.parentGuid.empty()
-            ? nullptr : ctx.activeScene->FindByGuid(request.parentGuid);
-        if (editor::IsInsidePrefabInstance(parent)) {
-            detailSink->Set("warning", JsonValue(std::string(editor::PrefabInstanceChildWarning())));
-        }
-    }
-
-    return editor::MakeCreateObjectCommand(
-                ctx, request, "AI: " + editor::CreateObjectLabel(request), false,
-        [createdSink](const std::vector<std::string>& ids) {
-            if (createdSink && !ids.empty()) {
-                *createdSink = ids.front();
-            }
-        });
-}
-
-std::unique_ptr<ICommand> BuildPresetCreateCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    // Create プリセット
-    // Hierarchy・GameObject メニュー・node.create_preset Operator と同じ MakeCreateObjectCommand を通す。
-    // Operator を直接呼ばないのは、dryRun と transaction では適用を UndoStack::Execute に任せる必要があるため。
-    if (type == "preset.create") {
-        editor::CreateObjectRequest request;
-        request.source      = editor::CreateObjectSource::Preset;
-        request.key         = StringField(payload, "preset");
-        request.parentGuid  = StringField(payload, "parent");
-        request.name        = StringField(payload, "name");
-        request.hasPosition = ReadVec3(payload, "position", request.position);
-        return BuildCreateObjectCommand(ctx, request, err, createdSink, detailSink);
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildNodeCreateCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    // プリセット empty と同じ実体。名前を省略すると兄弟の中で一意な "GameObject (N)" になる。
-    if (type == "node.create") {
-        editor::CreateObjectRequest request;
-        request.source     = editor::CreateObjectSource::Preset;
-        request.key        = "empty";
-        request.parentGuid = StringField(payload, "parent");
-        request.name       = StringField(payload, "name");
-        return BuildCreateObjectCommand(ctx, request, err, createdSink, detailSink);
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildNodeDuplicateCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "node.duplicate") {
-        const std::string sourceId = StringField(payload, "id");
-        const std::string requestedParentId = StringField(payload, "parent");
-        const std::string requestedName = StringField(payload, "name");
-        GameObject* source = scene->FindByGuid(sourceId);
-        if (source == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + sourceId);
-            return nullptr;
-        }
-        if (!requestedParentId.empty()) {
-            GameObject* requestedParent = scene->FindByGuid(requestedParentId);
-            if (requestedParent == nullptr) {
-                err = OpResult::Err("NODE_NOT_FOUND", "parent が見つかりません: " + requestedParentId);
-                return nullptr;
-            }
-            // 元ノード配下へ複製すると、コピー中に生成物を再帰走査へ取り込み得るため禁止する。
-            if (requestedParent == source || requestedParent->IsDescendantOf(*source)) {
-                err = OpResult::Err("BAD_DUPLICATE_PARENT", "複製先に元ノード自身またはその子孫は指定できません");
-                return nullptr;
-            }
-        }
-
-        auto duplicateGuid = std::make_shared<std::string>();
-        auto previousSelection = std::make_shared<std::vector<EntityID>>(ctx.selectedEntities);
-        editor::EditorContext* context = &ctx;
-        return std::make_unique<LambdaCommand>("AI: Duplicate Node",
-            [context, scene, sourceId, requestedParentId, requestedName,
-             duplicateGuid, createdSink, markDirty]() {
-                GameObject* sourceObject = scene->FindByGuid(sourceId);
-                if (sourceObject == nullptr) {
-                    return;
-                }
-                EntityID parentId{};
-                if (!requestedParentId.empty()) {
-                    if (GameObject* parent = scene->FindByGuid(requestedParentId)) {
-                        parentId = parent->GetID();
-                    }
-                } else if (GameObject* parent = sourceObject->GetParent()) {
-                    parentId = parent->GetID();
-                }
-
-                const EntityID duplicateId = editor::DuplicateHierarchyRecursive(
-                    *context,
-                    sourceObject->GetID(),
-                    parentId,
-                    true);
-                GameObject* duplicate = scene->GetGameObject(duplicateId);
-                if (duplicate == nullptr) {
-                    return;
-                }
-                if (duplicateGuid->empty()) {
-                    *duplicateGuid = duplicate->instanceId;
-                } else {
-                    duplicate->instanceId = *duplicateGuid;
-                }
-                if (!requestedName.empty()) {
-                    duplicate->name = requestedName;
-                }
-                if (createdSink) {
-                    *createdSink = duplicate->instanceId;
-                }
-                editor::SelectEntity(*context, duplicateId);
-                markDirty();
-            },
-            [context, scene, duplicateGuid, previousSelection, markDirty]() {
-                if (!duplicateGuid->empty()) {
-                    if (GameObject* duplicate = scene->FindByGuid(*duplicateGuid)) {
-                        scene->DestroyGameObject(duplicate->GetID());
-                    }
-                }
-                editor::SelectEntities(*context, *previousSelection, editor::SelectionReveal::Skip);
-                editor::PruneSelection(*context);
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildPrefabInstantiateCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "prefab.instantiate") {
-        namespace fs = std::filesystem;
-        if (ctx.projectRoot.empty()) {
-            err = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
-            return nullptr;
-        }
-        const std::string requestedPath = StringField(payload, "path");
-        const std::string parentId = StringField(payload, "parent");
-        std::error_code ec;
-        const fs::path rootPath = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
-        const fs::path prefabPath = fs::weakly_canonical(rootPath / fs::path(requestedPath), ec);
-        const fs::path relativePath = fs::relative(prefabPath, rootPath, ec);
-        if (ec || relativePath.empty() || relativePath.begin()->generic_string() == "..") {
-            err = OpResult::Err("BAD_PATH", "Prefab は projectRoot 配下を指定してください");
-            return nullptr;
-        }
-        if (!editor::IsInstantiableAssetExtension(util::StringUtils::ToLowerCopy(prefabPath.extension().string()))
-            || !fs::is_regular_file(prefabPath, ec)) {
-            err = OpResult::Err("PREFAB_NOT_FOUND", "Prefab が見つかりません: " + requestedPath);
-            return nullptr;
-        }
-        if (!parentId.empty() && scene->FindByGuid(parentId) == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "parent が見つかりません: " + parentId);
-            return nullptr;
-        }
-
-        auto rootGuids = std::make_shared<std::vector<std::string>>();
-        return std::make_unique<LambdaCommand>("AI: Instantiate Prefab",
-            [scene, prefabPath, parentId, rootGuids, createdSink, markDirty]() {
-                std::vector<EntityID> roots;
-                if (!editor::PrefabSerializer::Instantiate(*scene, prefabPath.generic_string(), roots)) {
-                    return;
-                }
-                for (size_t index = 0; index < roots.size(); ++index) {
-                    GameObject* root = scene->GetGameObject(roots[index]);
-                    if (root == nullptr) {
-                        continue;
-                    }
-                    if (index < rootGuids->size()) {
-                        root->instanceId = (*rootGuids)[index];
-                    } else {
-                        rootGuids->push_back(root->instanceId);
-                    }
-                    if (!parentId.empty()) {
-                        if (GameObject* parent = scene->FindByGuid(parentId)) {
-                            root->SetParent(*parent);
-                        }
-                    }
-                }
-                if (createdSink && !rootGuids->empty()) {
-                    *createdSink = rootGuids->front();
-                }
-                markDirty();
-            },
-            [scene, rootGuids, markDirty]() {
-                for (const std::string& guid : *rootGuids) {
-                    if (GameObject* root = scene->FindByGuid(guid)) {
-                        scene->DestroyGameObject(root->GetID());
-                    }
-                }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildPrefabCreateCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "prefab.create") {
-        // 選択 (または payload.ids) から `.prefab` を作りソースをインスタンス接続する。
-        // Hierarchy / AssetBrowser D&D と同じ SaveSelectionAndConnect を通すため、青色表示・Apply/Revert 接続も自動で付く。
-        namespace fs = std::filesystem;
-        if (ctx.projectRoot.empty()) {
-            err = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
-            return nullptr;
-        }
-
-        // 対象ノード: payload.ids があればそれを、無ければ現在の選択を使う。
-        std::vector<std::string> selectionGuids;
-        if (const JsonValue* ids = payload.Find("ids"); ids != nullptr && ids->IsArray()) {
-            for (const JsonValue& v : ids->AsArray())
-                if (v.IsString() && !v.AsString().empty()) {
-                    selectionGuids.push_back(v.AsString());
-                }
-        } else {
-            for (EntityID id : ctx.selectedEntities)
-                if (GameObject* go = scene->GetGameObject(id); go != nullptr && !go->instanceId.empty()) {
-                    selectionGuids.push_back(go->instanceId);
-                }
-        }
-        if (selectionGuids.empty()) {
-            err = OpResult::Err("NO_SELECTION", "prefab 化する対象がありません (ids か選択を指定してください)");
-            return nullptr;
-        }
-
-        // 保存先 `.prefab` パスを projectRoot 配下へ正規化する (まだ存在しなくてよい)。
-        const std::string requestedPath = StringField(payload, "path");
-        if (requestedPath.empty()) {
-            err = OpResult::Err("BAD_PATH", "保存先 path (.prefab) を指定してください");
-            return nullptr;
-        }
-        std::error_code ec;
-        const fs::path rootPath     = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
-        const fs::path prefabPath   = fs::weakly_canonical(rootPath / fs::path(requestedPath), ec);
-        const fs::path relativePath = fs::relative(prefabPath, rootPath, ec);
-        if (ec || relativePath.empty() || relativePath.begin()->generic_string() == "..") {
-            err = OpResult::Err("BAD_PATH", "Prefab は projectRoot 配下を指定してください");
-            return nullptr;
-        }
-        if (!editor::IsInstantiableAssetExtension(util::StringUtils::ToLowerCopy(prefabPath.extension().string()))) {
-            err = OpResult::Err("BAD_PATH", "保存先は .prefab / .vfx 拡張子にしてください");
-            return nullptr;
-        }
-
-        const std::string diskPath = prefabPath.generic_string();
-        auto connectedGuids = std::make_shared<std::vector<std::string>>();
-        return std::make_unique<LambdaCommand>("AI: Create Prefab",
-            [scene, selectionGuids, diskPath, connectedGuids, createdSink, markDirty]() {
-                // guid → EntityID を毎回解決する (redo でも最新 Scene に追随)。
-                std::vector<EntityID> selection;
-                for (const std::string& guid : selectionGuids)
-                    if (GameObject* go = scene->FindByGuid(guid)) {
-                        selection.push_back(go->GetID());
-                    }
-                if (selection.empty()) {
-                    return;
-                }
-
-                std::vector<EntityID> roots;
-                if (!editor::PrefabSerializer::SaveSelectionAndConnect(*scene, selection, diskPath, roots)) {
-                    return;
-                }
-
-                connectedGuids->clear();
-                for (EntityID id : roots)
-                    if (GameObject* go = scene->GetGameObject(id)) {
-                        connectedGuids->push_back(go->instanceId);
-                    }
-                if (createdSink && !connectedGuids->empty()) {
-                    *createdSink = connectedGuids->front();
-                }
-                markDirty();
-            },
-            [scene, diskPath, connectedGuids, markDirty]() {
-                std::error_code rec;
-                std::filesystem::remove(std::filesystem::path(diskPath), rec);
-                for (const std::string& guid : *connectedGuids)
-                    if (GameObject* go = scene->FindByGuid(guid)) {
-                        go->prefabAssetPath.clear();
-                    }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildPrefabApplyCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "prefab.apply") {
-        // インスタンスの現在状態を元 `.prefab` へ書き戻す (ディスクのみ変更)。
-        if (ctx.projectRoot.empty()) {
-            err = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
-            return nullptr;
-        }
-        const std::string id = StringField(payload, "id");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        if (go->prefabAssetPath.empty()) {
-            err = OpResult::Err("NOT_PREFAB_INSTANCE", "prefab インスタンスではありません: " + id);
-            return nullptr;
-        }
-
-        const std::string projectRoot = ctx.projectRoot;
-        auto beforeContent = std::make_shared<std::string>();
-        auto existedBefore = std::make_shared<bool>(false);
-        // Propagate は他インスタンスを作り直すため、アセットだけ戻してもシーンは新定義のまま残る。シーンのスナップショットも併せて持つ。
-        auto beforeScene = std::make_shared<std::string>();
-        auto afterScene  = std::make_shared<std::string>();
-        auto captured    = std::make_shared<bool>(false);
-        return std::make_unique<LambdaCommand>("AI: Apply Prefab",
-            [scene, id, projectRoot, beforeContent, existedBefore,
-             beforeScene, afterScene, captured, markDirty]() {
-                GameObject* target = scene->FindByGuid(id);
-                if (target == nullptr || target->prefabAssetPath.empty()) {
-                    return;
-                }
-                if (!*captured) {
-                    // Apply 前のアセット内容とシーンを退避して undo で書き戻せるようにする。
-                    const std::string disk =
-                        editor::ToProjectAssetDiskPath(projectRoot, target->prefabAssetPath);
-                    *existedBefore = util::FileSystem::ReadText(disk, *beforeContent);
-                    *beforeScene = editor::SceneIO::Serialize(*scene);
-                    // Apply だけでは同じ `.prefab` の他インスタンスが新定義へ揃わず、画面の実体だけ古いままになる。
-                    (void)editor::PrefabSerializer::ApplyAndPropagate(
-                        *scene, target->GetID(), projectRoot);
-                    *afterScene = editor::SceneIO::Serialize(*scene);
-                    *captured = true;
-                } else if (!afterScene->empty()) {
-                    editor::SceneIO::Deserialize(*scene, *afterScene);
-                }
-                markDirty();
-            },
-            [scene, id, projectRoot, beforeContent, existedBefore,
-             beforeScene, markDirty]() {
-                // アセットを戻し、伝播で作り直された実体もシーンごと戻す。
-                if (GameObject* target = scene->FindByGuid(id);
-                    target != nullptr && !target->prefabAssetPath.empty()) {
-                    const std::string disk =
-                        editor::ToProjectAssetDiskPath(projectRoot, target->prefabAssetPath);
-                    if (*existedBefore) {
-                        util::FileSystem::WriteText(disk, *beforeContent);
-                    } else {
-                        std::filesystem::remove(std::filesystem::path(disk));
-                    }
-                }
-                if (!beforeScene->empty()) {
-                    editor::SceneIO::Deserialize(*scene, *beforeScene);
-                }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildPrefabRevertCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "prefab.revert") {
-        // インスタンスを元 `.prefab` の定義へ戻す。シーン変更のため前後スナップショットで undo する。
-        if (ctx.projectRoot.empty()) {
-            err = OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
-            return nullptr;
-        }
-        const std::string id = StringField(payload, "id");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        if (go->prefabAssetPath.empty()) {
-            err = OpResult::Err("NOT_PREFAB_INSTANCE", "prefab インスタンスではありません: " + id);
-            return nullptr;
-        }
-
-        const std::string projectRoot = ctx.projectRoot;
-        auto before   = std::make_shared<std::string>();
-        auto after    = std::make_shared<std::string>();
-        auto captured = std::make_shared<bool>(false);
-        return std::make_unique<LambdaCommand>("AI: Revert Prefab",
-            [scene, id, projectRoot, before, after, captured, markDirty]() {
-                // 初回は revert を実行して前後スナップショットを取り、redo 以降は after を復元する。
-                if (!*captured) {
-                    *before = editor::SceneIO::Serialize(*scene);
-                    GameObject* target = scene->FindByGuid(id);
-                    if (target == nullptr) {
-                        return;
-                    }
-                    std::vector<EntityID> newRoots;
-                    if (!editor::PrefabSerializer::Revert(*scene, target->GetID(), newRoots, projectRoot)) {
-                        return;
-                    }
-                    *after = editor::SceneIO::Serialize(*scene);
-                    *captured = true;
-                } else if (!after->empty()) {
-                    editor::SceneIO::Deserialize(*scene, *after);
-                }
-                markDirty();
-            },
-            [scene, before, captured, markDirty]() {
-                if (*captured && !before->empty()) {
-                    editor::SceneIO::Deserialize(*scene, *before);
-                }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildMaterialAssignCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "material.assign") {
-        namespace fs = std::filesystem;
-        const std::string id = StringField(payload, "id");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        fs::path materialFile;
-        std::string materialPath;
-        if (!ResolveProjectFile(ctx, StringField(payload, "path"), materialFile, materialPath)
-            || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material || !fs::is_regular_file(materialFile)) {
-            err = OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
-            return nullptr;
-        }
-        scene::MaterialComponent* existing = go->GetComponent<scene::MaterialComponent>();
-        const bool wasPresent = existing != nullptr;
-        const std::string oldPath = existing != nullptr ? existing->GetMaterialPath() : std::string{};
-        return std::make_unique<LambdaCommand>("AI: Assign Material",
-            [context = &ctx, scene, id, materialPath, markDirty]() {
-                GameObject* target = scene->FindByGuid(id);
-                if (target == nullptr) {
-                    return;
-                }
-                scene::MaterialComponent* material = target->GetComponent<scene::MaterialComponent>();
-                if (material == nullptr) {
-                    material = &target->AddComponent<scene::MaterialComponent>(scene::MaterialComponent{});
-                }
-                const auto result = editor::material_edit_detail::AssignSlotReference(
-                    editor::material_edit_detail::SlotTarget(*context, *target, 0), materialPath);
-                if (result == asset::detail::MaterialAuthoringCommitResult::COMMITTED) {
-                    markDirty();
-                }
-            },
-            [context = &ctx, scene, id, wasPresent, oldPath, markDirty]() {
-                GameObject* target = scene->FindByGuid(id);
-                if (target == nullptr) {
-                    return;
-                }
-                if (!wasPresent) {
-                    target->RemoveComponent<scene::MaterialComponent>();
-                } else if (auto* material = target->GetComponent<scene::MaterialComponent>()) {
-                    (void)editor::material_edit_detail::AssignSlotReference(
-                        editor::material_edit_detail::SlotTarget(*context, *target, 0), oldPath);
-                }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildMaterialOverrideCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "material.override") {
-        const std::string id = StringField(payload, "id");
-        const std::string parameter = StringField(payload, "parameter");
-        const JsonValue* value = payload.Find("value");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        auto* material = go->GetComponent<scene::MaterialComponent>();
-        if (material == nullptr) {
-            err = OpResult::Err("NOT_PRESENT", "MaterialComponent が装着されていません");
-            return nullptr;
-        }
-        if (parameter.empty() || value == nullptr || !value->IsArray() || value->AsArray().empty() || value->AsArray().size() > 16384) {
-            err = OpResult::Err("BAD_ARG", "parameter と1〜16384要素の value が必要です");
-            return nullptr;
-        }
-        std::vector<double> newValue;
-        for (const JsonValue& element : value->AsArray()) {
-            if (!element.IsNumber()) {
-                err = OpResult::Err("BAD_ARG", "value は数値配列です");
-                return nullptr;
-            }
-            newValue.push_back(element.AsNumber());
-        }
-        const uint64_t sourceGeneration = scene->GetRenderSceneGeneration();
-        const auto sourceAuthoring = material->ReadAuthoring();
-        auto* resources = ctx.resources;
-        if (!resources) {
-            err = OpResult::Err("REFLECTION_UNAVAILABLE", "Material と Shader の読み込みが必要です");
-            return nullptr;
-        }
-        const uint64_t resourceInstance = resources->GetInstanceId();
-        const renderer::ResourceEpoch resourceEpoch = resources->Lifetime().CurrentEpoch();
-        const auto resolveSource = [&]() -> scene::MaterialComponent* {
-            if (ctx.activeScene != scene || scene->GetRenderSceneGeneration() != sourceGeneration
-                || ctx.resources != resources || resources->GetInstanceId() != resourceInstance
-                || !resourceEpoch.IsCurrent(*resources)) {
-                return nullptr;
-            }
-            auto* owner = scene->FindByGuid(id);
-            auto* current = owner ? owner->GetComponent<scene::MaterialComponent>() : nullptr;
-            return current && current->ReadAuthoring() == sourceAuthoring ? current : nullptr;
-        };
-        const bool resolved = material->SyncMaterialAsset();
-        material = resolveSource();
-        if (!material) {
-            err = OpResult::Err("CONFLICT", "Material authoring owner changed while resolving its asset");
-            return nullptr;
-        }
-        if (!resolved) {
-            err = OpResult::Err("REFLECTION_UNAVAILABLE", "Material と Shader の読み込みが必要です");
-            return nullptr;
-        }
-        const auto assetHandle = material->GetMaterialAsset();
-        const auto assetSnapshot = asset::ReadMaterialAuthoring(assetHandle);
-        const std::string shaderPath = assetSnapshot ? assetSnapshot->Data().shaderPath : std::string{};
-        if (!assetSnapshot) {
-            err = OpResult::Err("REFLECTION_UNAVAILABLE", "Material authoring snapshot is unavailable");
-            return nullptr;
-        }
-        material = resolveSource();
-        if (!material || material->GetMaterialAsset() != assetHandle) {
-            err = OpResult::Err("CONFLICT", "Material asset binding changed before shader resolution");
-            return nullptr;
-        }
-        const auto handle = resources->Shaders().Load(shaderPath);
-        material = resolveSource();
-        if (!material || material->GetMaterialAsset() != assetHandle) {
-            err = OpResult::Err("CONFLICT", "Material source changed during shader creation");
-            return nullptr;
-        }
-        const uint64_t shaderVersion = resources->Shaders().Version();
-        const auto descriptor = [&]() -> std::optional<renderer::ShaderDescriptor> {
-            if (const auto* shader = resources->Get(handle)) {
-                return shader->GetDescriptor();
-            }
-            return std::nullopt;
-        }();
-        const auto hasCurrentShaderSource = [&]() {
-            const auto currentAsset = asset::ReadMaterialAuthoring(assetHandle);
-            auto* current = resolveSource();
-            return current && current->GetMaterialAsset() == assetHandle && currentAsset == assetSnapshot
-                && resources->Shaders().Version() == shaderVersion;
-        };
-        if (!hasCurrentShaderSource()) {
-            err = OpResult::Err("CONFLICT", "Material or shader changed while resolving parameter reflection");
-            return nullptr;
-        }
-        const auto* variable = descriptor ? descriptor->FindVar(parameter) : nullptr;
-        if (!variable || !asset::ValidateMaterialValues(*variable, newValue)) {
-            err = OpResult::Err("MATERIAL_TYPE_MISMATCH", "shader.inspect の writable/type/components と値の範囲を確認してください");
-            return nullptr;
-        }
-        const bool integer = variable->varType != renderer::ShaderVarType::Float;
-        if (!hasCurrentShaderSource()) {
-            err = OpResult::Err("CONFLICT", "Material authoring changed while validating parameter values");
-            return nullptr;
-        }
-        const auto authoring = sourceAuthoring;
-        const auto oldFloat = authoring->Data().paramOverrides.find(parameter);
-        const auto oldInteger = authoring->Data().integerParamOverrides.find(parameter);
-        const bool hadFloat = oldFloat != authoring->Data().paramOverrides.end();
-        const bool hadInteger = oldInteger != authoring->Data().integerParamOverrides.end();
-        const auto floatValue = hadFloat ? oldFloat->second : std::vector<float>{};
-        const auto integerValue = hadInteger ? oldInteger->second : std::vector<int64_t>{};
-        auto apply = [scene, id, parameter, markDirty](auto&& update) {
-            if (GameObject* target = scene->FindByGuid(id)) {
-                if (auto* component = target->GetComponent<scene::MaterialComponent>()) {
-                    auto edit = component->BeginAuthoringEdit();
-                    update(edit.Draft());
-                    const auto result = edit.Commit(*component);
-                    if (result == asset::detail::MaterialAuthoringCommitResult::COMMITTED) {
-                        markDirty();
-                    } else if (result == asset::detail::MaterialAuthoringCommitResult::CONFLICT)
-                        FBZZ_LOG_WARN("AI material override edit conflicted with another authoring edit");
-                }
-            }
-        };
-        return std::make_unique<LambdaCommand>("AI: Override Material Parameter",
-            [apply, parameter, newValue, integer]() {
-                apply([&](scene::MaterialSlotAuthoring& draft) {
-                    draft.paramOverrides.erase(parameter);
-                    draft.integerParamOverrides.erase(parameter);
-                    if (integer) {
-                        auto& values = draft.integerParamOverrides[parameter];
-                        for (const double value : newValue) {
-                            values.push_back(static_cast<int64_t>(value));
-                        }
-                    } else {
-                        auto& values = draft.paramOverrides[parameter];
-                        for (const double value : newValue) {
-                            values.push_back(static_cast<float>(value));
-                        }
-                    }
-                });
-            },
-            [apply, parameter, hadFloat, hadInteger, floatValue, integerValue]() {
-                apply([&](scene::MaterialSlotAuthoring& draft) {
-                    if (hadFloat) {
-                        draft.paramOverrides[parameter] = floatValue;
-                    } else {
-                        draft.paramOverrides.erase(parameter);
-                    }
-                    if (hadInteger) {
-                        draft.integerParamOverrides[parameter] = integerValue;
-                    } else {
-                        draft.integerParamOverrides.erase(parameter);
-                    }
-                });
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildMaterialSetShaderCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "material.asset.setShader") {
-        namespace fs = std::filesystem;
-        fs::path materialFile;
-        std::string materialPath;
-        fs::path shaderFile;
-        std::string shaderPath;
-        if (!ResolveProjectFile(ctx, StringField(payload, "path"), materialFile, materialPath)
-            || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material || !fs::is_regular_file(materialFile)) {
-            err = OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
-            return nullptr;
-        }
-        if (!ResolveProjectFile(ctx, StringField(payload, "shaderPath"), shaderFile, shaderPath)
-            || util::StringUtils::ToLowerCopy(shaderFile.extension().string()) != ".hlsl" || !fs::is_regular_file(shaderFile)) {
-            err = OpResult::Err("SHADER_NOT_FOUND", "projectRoot 配下の .hlsl を指定してください");
-            return nullptr;
-        }
-        asset::MaterialAssetAuthoring oldAsset;
-        if (!asset::LoadMaterialAssetFromFile(materialFile.generic_string(), oldAsset)) {
-            err = OpResult::Err("MATERIAL_READ_FAILED", "MaterialAsset を読み取れません: " + materialPath);
-            return nullptr;
-        }
-        asset::MaterialAssetAuthoring newAsset = oldAsset;
-        newAsset.shaderPath = shaderPath;
-        editor::EditorContext* context = &ctx;
-        // Unload はスロットを解放して世代を進めるため、配ってある AssetHandle が一斉に死ぬ。ReloadPath はハンドルを保ったまま実体を差し替える。
-        const auto applyToDisk = [context](const fs::path& file,
-                                           const asset::MaterialAssetAuthoring& value) {
-            if (!asset::SaveMaterialAssetToFile(file.generic_string(), value)) {
-                return;
-            }
-            asset::AssetManager::ReloadPath(file.generic_string());
-            context->requests.Post(request::RefreshAssetBrowser{});
-        };
-        return std::make_unique<LambdaCommand>("AI: Set Material Shader",
-            [applyToDisk, materialFile, newAsset]() { applyToDisk(materialFile, newAsset); },
-            [applyToDisk, materialFile, oldAsset]() { applyToDisk(materialFile, oldAsset); });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildNodeReparentCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "node.reparent") {
-        const std::string id = StringField(payload, "id");
-        const std::string parent = StringField(payload, "parent");
-        const JsonValue* indexValue = payload.Find("index");
-        const int index = (indexValue != nullptr && indexValue->IsNumber()) ? indexValue->AsInt() : 0;
-        GameObject* go = scene->FindByGuid(id);
-        GameObject* parentGo = scene->FindByGuid(parent);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        if (parentGo == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "parent が見つかりません: " + parent);
-            return nullptr;
-        }
-        if (go == parentGo || parentGo->IsDescendantOf(*go)) {
-            err = OpResult::Err("BAD_REPARENT", "循環する親子関係です");
-            return nullptr;
-        }
-        GameObject* oldParent = go->GetParent();
-        auto oldParentGuid = std::make_shared<std::string>(oldParent ? oldParent->instanceId : std::string{});
-        const int oldSibling = go->GetSiblingIndex();
-        return std::make_unique<LambdaCommand>("AI: Reparent Node",
-            [scene, id, parent, index, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                GameObject* p = scene->FindByGuid(parent);
-                if (g && p) {
-                    g->SetParent(*p);
-                    g->SetSiblingIndex(index);
-                }
-                markDirty();
-            },
-            [scene, id, oldParentGuid, oldSibling, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                if (!g) {
-                    return;
-                }
-                if (oldParentGuid->empty()) {
-                    g->ClearParent();
-                } else if (GameObject* p = scene->FindByGuid(*oldParentGuid)) {
-                    g->SetParent(*p);
-                }
-                g->SetSiblingIndex(oldSibling);
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildTransformSetCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "transform.set") {
-        const std::string id = StringField(payload, "id");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        math::Vector3 pos, rotDeg, scl;
-        const bool hasPos   = ReadVec3(payload, "pos", pos);
-        const bool hasRot   = ReadVec3(payload, "rot", rotDeg);
-        const bool hasScale = ReadVec3(payload, "scale", scl);
-        if ((payload.Find("pos") != nullptr && !hasPos) || (payload.Find("rot") != nullptr && !hasRot)
-            || (payload.Find("scale") != nullptr && !hasScale)) {
-            err = OpResult::Err("BAD_ARG", "pos/rot/scale は長さ3の数値配列です");
-            return nullptr;
-        }
-        if (!hasPos && !hasRot && !hasScale) {
-            err = OpResult::Err("BAD_ARG", "pos/rot/scale のいずれかが必要です");
-            return nullptr;
-        }
-        const math::Vector3    oldPos = go->transform.position;
-        const math::Quaternion oldRot = go->transform.rotation;
-        const math::Vector3    oldScale = go->transform.scale;
-        // rot は Euler 度で受け取り Quaternion へ変換する (Inspector と同じ表現)。
-        const math::Quaternion newRot = hasRot
-            ? math::Quaternion::FromEuler({ math::ToRad(rotDeg.x), math::ToRad(rotDeg.y), math::ToRad(rotDeg.z) })
-            : oldRot;
-        return std::make_unique<LambdaCommand>("AI: Set Transform",
-            [scene, id, hasPos, hasRot, hasScale, pos, newRot, scl, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                if (!g) {
-                    return;
-                }
-                if (hasPos) {
-                    g->transform.position = pos;
-                }
-                if (hasRot) {
-                    g->transform.rotation = newRot;
-                }
-                if (hasScale) {
-                    g->transform.scale = scl;
-                }
-                markDirty();
-            },
-            [scene, id, hasPos, hasRot, hasScale, oldPos, oldRot, oldScale, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                if (!g) {
-                    return;
-                }
-                if (hasPos) {
-                    g->transform.position = oldPos;
-                }
-                if (hasRot) {
-                    g->transform.rotation = oldRot;
-                }
-                if (hasScale) {
-                    g->transform.scale = oldScale;
-                }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildNodeDeleteCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "node.delete") {
-        const std::string id = StringField(payload, "id");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        // 単一ノードのスナップショット (子階層は Undo 対象外。MVP の制約)。
-        auto snapshot = std::make_shared<JsonValue>(SnapshotComponents(*go));
-        auto name = std::make_shared<std::string>(go->name);
-        auto tag = std::make_shared<std::string>(go->tag);
-        const int  layer  = go->layer;
-        const bool active = go->activeSelf();
-        const math::Vector3    pos = go->transform.position;
-        const math::Quaternion rot = go->transform.rotation;
-        const math::Vector3    scl = go->transform.scale;
-        GameObject* parent = go->GetParent();
-        auto parentGuid = std::make_shared<std::string>(parent ? parent->instanceId : std::string{});
-        const int sibling = go->GetSiblingIndex();
-        return std::make_unique<LambdaCommand>("AI: Delete Node",
-            [scene, id, markDirty]() {
-                if (GameObject* g = scene->FindByGuid(id)) {
-                    scene->DestroyGameObject(g->GetID());
-                }
-                markDirty();
-            },
-            [scene, id, name, tag, layer, active, pos, rot, scl, parentGuid, sibling, snapshot, markDirty]() {
-                GameObject* created = scene->TryCreateGameObject(*name);
-                if (!created) {
-                    return;
-                }
-                GameObject& go = *created;
-                // NodeId を保って再生成し、参照の安定性を維持する。
-                go.instanceId = id;
-                go.tag = *tag;
-                go.layer = layer;
-                go.transform.position = pos;
-                go.transform.rotation = rot;
-                go.transform.scale = scl;
-                if (!parentGuid->empty()) { if (GameObject* p = scene->FindByGuid(*parentGuid)) go.SetParent(*p); }
-                go.SetSiblingIndex(sibling);
-                RestoreComponents(go, *snapshot);
-                // active は SetParent 後に適用し、activeInHierarchy の再計算を正しく行う。
-                go.SetActive(active);
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildComponentAddCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "component.add") {
-        const std::string id = StringField(payload, "id");
-        const std::string comp = StringField(payload, "comp");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        const TypeInfo info = InspectComponentType(*go, comp);
-        if (!info.known) {
-            err = OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + comp);
-            return nullptr;
-        }
-        if (!info.addable) {
-            err = OpResult::Err("NOT_ADDABLE", "追加できないコンポーネント: " + comp);
-            return nullptr;
-        }
-        // Inspector の Add Component と同じ既定値・依存で付ける。Undo は依存も含めて増えた型だけを外す
-        // (元から在ったものは消さない)。
-        auto added = std::make_shared<std::vector<std::string>>();
-        return std::make_unique<LambdaCommand>("AI: Add Component",
-            [scene, id, comp, added, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                if (!g) {
-                    return;
-                }
-                *added = editor::AddRegisteredComponentByNameTracked(*g, comp);
-                markDirty();
-            },
-            [scene, id, added, markDirty]() {
-                if (GameObject* g = scene->FindByGuid(id))
-                    for (auto it = added->rbegin(); it != added->rend(); ++it) {
-                        RemoveComponentByName(*g, *it);
-                    }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildComponentRemoveCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "component.remove") {
-        const std::string id = StringField(payload, "id");
-        const std::string comp = StringField(payload, "comp");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        const TypeInfo info = InspectComponentType(*go, comp);
-        if (!info.known) {
-            err = OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + comp);
-            return nullptr;
-        }
-        if (!info.present) {
-            err = OpResult::Err("NOT_PRESENT", "そのコンポーネントは装着されていません: " + comp);
-            return nullptr;
-        }
-        // Inspector の Remove と同じ依存規則で止める。AI 経路だけ壊れた組み合わせを作れないようにする。
-        std::string blocker;
-        scene::ForEachRegisteredComponent([&]<typename T, typename Reg>() {
-            if (std::string_view(Reg::serializedName) == comp) {
-                blocker = FindComponentRemovalBlocker(*go, typeid(T));
-            }
-        });
-        if (!blocker.empty()) {
-            err = OpResult::Err("REQUIRED_BY", comp + " は " + blocker + " が必要としているため外せません");
-            return nullptr;
-        }
-        // Undo 用に単一エントリのスナップショットを作る (RestoreComponents で再構築)。
-        JsonValue entry = JsonValue::MakeObject();
-        entry.Set("type", JsonValue(comp));
-        if (auto fields = ReadComponentFields(*go, comp)) {
-            entry.Set("fields", *fields);
-        }
-        auto snapshot = std::make_shared<JsonValue>(JsonValue::MakeArray());
-        snapshot->Push(std::move(entry));
-        return std::make_unique<LambdaCommand>("AI: Remove Component",
-            [scene, id, comp, markDirty]() {
-                if (GameObject* g = scene->FindByGuid(id)) {
-                    RemoveComponentByName(*g, comp);
-                }
-                markDirty();
-            },
-            [scene, id, snapshot, markDirty]() {
-                if (GameObject* g = scene->FindByGuid(id)) {
-                    RestoreComponents(*g, *snapshot);
-                }
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
-}
-
-std::unique_ptr<ICommand> BuildComponentSetCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
-{
-    scene::Scene* scene = ctx.activeScene;
-    if (scene == nullptr) {
-        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
-        return nullptr;
-    }
-    [[maybe_unused]] const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
-
-    if (type == "component.set") {
-        const std::string id = StringField(payload, "id");
-        const std::string comp = StringField(payload, "comp");
-        const std::string field = StringField(payload, "field");
-        const JsonValue* valuePtr = payload.Find("value");
-        GameObject* go = scene->FindByGuid(id);
-        if (go == nullptr) {
-            err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
-            return nullptr;
-        }
-        if (field.empty() || valuePtr == nullptr) {
-            err = OpResult::Err("BAD_ARG", "field / value が必要です");
-            return nullptr;
-        }
-        const TypeInfo info = InspectComponentType(*go, comp);
-        if (!info.known) {
-            err = OpResult::Err("UNKNOWN_COMPONENT", "未知のコンポーネント: " + comp);
-            return nullptr;
-        }
-        if (!info.present) {
-            err = OpResult::Err("NOT_PRESENT", "そのコンポーネントは装着されていません: " + comp);
-            return nullptr;
-        }
-        if (!info.reflectable) {
-            err = OpResult::Err("NOT_REFLECTABLE", "反射できないコンポーネント: " + comp);
-            return nullptr;
-        }
-        auto oldFields = ReadComponentFields(*go, comp);
-        const JsonValue* oldValue = oldFields ? oldFields->Find(field) : nullptr;
-        if (oldValue == nullptr) {
-            err = OpResult::Err("UNKNOWN_FIELD", "未知のフィールド: " + field);
-            return nullptr;
-        }
-        if (!CompatibleJsonType(*oldValue, *valuePtr)) {
-            err = OpResult::Err("TYPE_MISMATCH", "field '" + field + "' の型が一致しません");
-            return nullptr;
-        }
-        // Sprite 参照は解決できないと静かにアトラス全面になる。書き込む前にここで検証する。
-        if (valuePtr->IsString()) {
-            const std::string reference = valuePtr->AsString();
-            std::string spriteTexturePath;
-            std::string spriteToken;
-            if (asset::ParseSpriteReference(reference, spriteTexturePath, spriteToken)
-                && asset::LookupSpriteId(spriteTexturePath, spriteToken).empty()
-                && !IsImplicitSingleSprite(spriteTexturePath, spriteToken)) {
-                err = OpResult::Err("SPRITE_NOT_FOUND",
-                    "この Sprite 参照は解決できません: " + reference
-                    + " (sprite_list で ID / 名前を確認してください)");
-                return nullptr;
-            }
-        }
-        auto newVal = std::make_shared<JsonValue>(*valuePtr);
-        auto oldVal = std::make_shared<JsonValue>(*oldValue);
-        return std::make_unique<LambdaCommand>("AI: Set Component Field",
-            [scene, id, comp, field, newVal, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                if (!g) {
-                    return;
-                }
-                std::string ignored;
-                WriteComponentField(*g, comp, field, *newVal, ignored);
-                markDirty();
-            },
-            [scene, id, comp, field, oldVal, markDirty]() {
-                GameObject* g = scene->FindByGuid(id);
-                if (!g) {
-                    return;
-                }
-                std::string ignored;
-                WriteComponentField(*g, comp, field, *oldVal, ignored);
-                markDirty();
-            });
-    }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
 }
 
 OpResult DoSceneTreeQuery(editor::EditorContext& ctx, const JsonValue& payload)
@@ -2067,6 +742,204 @@ OpResult DoNodeComponentsQuery(editor::EditorContext& ctx, const JsonValue& payl
 }
 } // namespace
 
+namespace {
+
+/// @name Operator への対応表
+/// 編集の実体と検証は Operator が持つ。ここは payload のキーを Operator の引数名へ写す行だけを並べる。
+/// @{
+
+constexpr OperatorArgBinding RENAME_ARGUMENTS[] = { {"id", "node"}, {"name", "name"} };
+constexpr OperatorArgBinding SET_ACTIVE_ARGUMENTS[] = { {"id", "node"}, {"active", "active"} };
+constexpr OperatorArgBinding SET_TAG_ARGUMENTS[] = { {"id", "node"}, {"tag", "tag"} };
+constexpr OperatorArgBinding SET_LAYER_ARGUMENTS[] = { {"id", "node"}, {"layer", "layer"} };
+/// @brief payload の文字列を引数へ写す。無い・文字列でない値は空文字列として写す (従来のバスの StringField と同じ寛容さ)。
+/// @note 存在や形式の検証と失敗の文言は Operator の exec が持つ。ここで弾くと従来の応答コードが変わる。
+void CopyStrings(const JsonValue& payload, OpArgs& args, std::initializer_list<OperatorArgBinding> keys)
+{
+    for (const OperatorArgBinding& key : keys) {
+        CopyString(payload, key.payloadKey, args, key.parameter);
+    }
+}
+
+/// @brief payload[key] があれば (null を含め) 構造化データとして引数へ入れる。型の検証は Operator が行う。
+void CopyData(const JsonValue& payload, const char* key, OpArgs& args, const char* name)
+{
+    if (const JsonValue* value = payload.Find(key); value != nullptr) {
+        args.Set(name, JsonToOpData(*value));
+    }
+}
+
+bool ReadNodeOnlyArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"} });
+    return true;
+}
+
+bool ReadDuplicateArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"}, {"parent", "parent"}, {"name", "name"} });
+    return true;
+}
+
+bool ReadReparentArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"}, {"parent", "parent"} });
+    CopyInt(payload, "index", args, "index");
+    return true;
+}
+
+/// @brief pos / rot / scale は長さ 3 の数値配列だけを写す。
+/// @note あるのに読めないキーは従来どおり BAD_ARG だが、対象の検証 (NO_SCENE → NODE_NOT_FOUND) より後に返すため、ここで同じ順に確かめてから返す。
+bool ReadTransformArguments(const editor::EditorContext& ctx, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult& err)
+{
+    CopyStrings(payload, args, { {"id", "node"} });
+    bool malformed = false;
+    for (const char* key : { "pos", "rot", "scale" }) {
+        math::Vector3 value;
+        if (ReadVec3(payload, key, value)) {
+            args.Set(key, value);
+        } else if (payload.Find(key) != nullptr) {
+            malformed = true;
+        }
+    }
+    if (!malformed) {
+        return true;
+    }
+    if (ctx.activeScene == nullptr) {
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+    } else if (const std::string id = StringField(payload, "id"); ctx.activeScene->FindByGuid(id) == nullptr) {
+        err = OpResult::Err("NODE_NOT_FOUND", "NodeId が見つかりません: " + id);
+    } else {
+        err = OpResult::Err("BAD_ARG", "pos/rot/scale は長さ3の数値配列です");
+    }
+    return false;
+}
+
+bool ReadComponentNameArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"}, {"comp", "comp"} });
+    return true;
+}
+
+bool ReadComponentSetArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"}, {"comp", "comp"}, {"field", "field"} });
+    CopyData(payload, "value", args, "value");
+    return true;
+}
+
+bool ReadMaterialAssignArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"}, {"path", "path"} });
+    return true;
+}
+
+bool ReadMaterialOverrideArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"id", "node"}, {"parameter", "parameter"} });
+    CopyData(payload, "value", args, "value");
+    return true;
+}
+
+bool ReadMaterialShaderArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"path", "path"}, {"shaderPath", "shaderPath"} });
+    return true;
+}
+
+/// @brief ids は配列のときだけ写す (配列でなければ現在の選択を使う従来の挙動)。
+bool ReadPrefabCreateArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"path", "path"} });
+    if (const JsonValue* ids = payload.Find("ids"); ids != nullptr && ids->IsArray()) {
+        args.Set("ids", JsonToOpData(*ids));
+    }
+    return true;
+}
+
+bool ReadPrefabInstantiateArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyStrings(payload, args, { {"path", "path"}, {"parent", "parent"} });
+    return true;
+}
+
+/// @brief node.create / preset.create に共通の引数。親の存在は Operator が診断する。バスの生成はルートでも注視点へ置かない。
+bool ReadCreateCommon(const editor::EditorContext& ctx, const JsonValue& payload, OpArgs& args, OpResult& err)
+{
+    if (ctx.activeScene == nullptr) {
+        err = OpResult::Err("NO_SCENE", "アクティブシーンがありません");
+        return false;
+    }
+    CopyString(payload, "parent", args, "parent");
+    CopyString(payload, "name", args, "name");
+    args.Set("placeInView", false);
+    return true;
+}
+
+bool ReadNodeCreateArguments(const editor::EditorContext& ctx, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult& err)
+{
+    return ReadCreateCommon(ctx, payload, args, err);
+}
+
+bool ReadPresetCreateArguments(const editor::EditorContext& ctx, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult& err)
+{
+    if (!ReadCreateCommon(ctx, payload, args, err)) {
+        return false;
+    }
+    CopyString(payload, "preset", args, "preset");
+    CopyVec3(payload, "position", args, "position");
+    return true;
+}
+
+/// @brief scene.open / scene.save の引数。バスは常にダイアログを開かない直接実行を求める。
+bool ReadSceneFileArguments(const editor::EditorContext&, const EditorOperator&, const JsonValue& payload, OpArgs& args, OpResult&)
+{
+    CopyString(payload, "path", args, "path");
+    CopyBoolIfPresent(payload, "discardUnsaved", args, "discardUnsaved");
+    args.Set("immediate", true);
+    return true;
+}
+
+constexpr OperatorBinding NODE_PROPERTY_BINDINGS[] = {
+    {"node.rename",    "node.rename",     RENAME_ARGUMENTS,     &RegisterNodeRenameOperator,     "名前が変わりません: ", "name"},
+    {"node.setActive", "node.set_active", SET_ACTIVE_ARGUMENTS, &RegisterNodePropertyOperators},
+    {"node.setTag",    "node.set_tag",    SET_TAG_ARGUMENTS,    &RegisterNodePropertyOperators},
+    {"node.setLayer",  "node.set_layer",  SET_LAYER_ARGUMENTS,  &RegisterNodePropertyOperators},
+};
+
+/// @brief GameObject・コンポーネント・マテリアル・Prefab の編集。登録関数は Operator 側の配置 (RegisterNodeOperators / RegisterInspectorOperators) に合わせる。
+constexpr OperatorBinding SCENE_EDIT_BINDINGS[] = {
+    {"node.delete",               "node.delete",               {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadNodeOnlyArguments},
+    {"node.duplicate",            "node.duplicate",            {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadDuplicateArguments,          true},
+    {"node.reparent",             "node.reparent",             {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadReparentArguments},
+    {"transform.set",             "transform.set",             {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadTransformArguments},
+    {"prefab.create",             "prefab.create",             {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadPrefabCreateArguments,       true},
+    {"prefab.apply",              "prefab.apply",              {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadNodeOnlyArguments},
+    {"prefab.revert",             "prefab.revert",             {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadNodeOnlyArguments},
+    {"prefab.instantiate",        "prefab.instantiate_asset",  {}, &RegisterNodeOperators,      nullptr, nullptr, &ReadPrefabInstantiateArguments,  true},
+    {"component.add",             "component.add",             {}, &RegisterInspectorOperators, nullptr, nullptr, &ReadComponentNameArguments},
+    {"component.remove",          "component.remove",          {}, &RegisterInspectorOperators, nullptr, nullptr, &ReadComponentNameArguments},
+    {"component.set",             "component.set_field",       {}, &RegisterInspectorOperators, nullptr, nullptr, &ReadComponentSetArguments},
+    {"material.assign",           "material.assign",           {}, &RegisterInspectorOperators, nullptr, nullptr, &ReadMaterialAssignArguments},
+    {"material.override",         "material.set_override",     {}, &RegisterInspectorOperators, nullptr, nullptr, &ReadMaterialOverrideArguments},
+    {"material.asset.setShader",  "material.asset.set_shader", {}, &RegisterInspectorOperators, nullptr, nullptr, &ReadMaterialShaderArguments},
+};
+
+/// @brief Create メニューと同じ生成 Operator (node.create_empty / node.create_preset) を呼ぶ型。
+constexpr OperatorBinding CREATE_BINDINGS[] = {
+    {"node.create",   "node.create_empty",  {}, &RegisterNodeOperators, nullptr, nullptr, &ReadNodeCreateArguments,   true},
+    {"preset.create", "node.create_preset", {}, &RegisterNodeOperators, nullptr, nullptr, &ReadPresetCreateArguments, true},
+};
+
+constexpr OperatorBinding SCENE_FILE_BINDINGS[] = {
+    {"scene.open", "scene.open", {}, &RegisterSceneFileOperators, nullptr, nullptr, &ReadSceneFileArguments},
+    {"scene.save", "scene.save", {}, &RegisterSceneFileOperators, nullptr, nullptr, &ReadSceneFileArguments},
+};
+
+/// @}
+
+} // namespace
+
 void RegisterSceneHandlers(BusHandlerTable& table)
 {
     table.AddQuery("scene.tree", [](BusCall& call) { return DoSceneTreeQuery(call.ctx, call.payload); });
@@ -2091,26 +964,11 @@ void RegisterSceneHandlers(BusHandlerTable& table)
     table.AddQuery("physics.events", [](BusCall& call) { return DoPhysicsEvents(call.ctx); });
     table.AddQuery("preset.catalog", [](BusCall& call) { return DoPresetCatalog(call.payload); });
 
-    // シーンの入出力は Undo でシーンが閉じる方が事故になるため UndoStack へ載せない。
-    table.AddCommand("scene.open", [](BusCall& call) { return DoSceneOpen(call.ctx, call.payload, call.dryRun); });
-    table.AddCommand("scene.save", [](BusCall& call) { return DoSceneSave(call.ctx, call.payload, call.dryRun); });
-
-    table.AddBuilder("preset.create", BuildPresetCreateCommand, true);
-    table.AddBuilder("node.create", BuildNodeCreateCommand, true);
-    table.AddBuilder("node.duplicate", BuildNodeDuplicateCommand, true);
-    table.AddBuilder("prefab.instantiate", BuildPrefabInstantiateCommand, true);
-    table.AddBuilder("prefab.create", BuildPrefabCreateCommand, true);
-    table.AddBuilder("prefab.apply", BuildPrefabApplyCommand);
-    table.AddBuilder("prefab.revert", BuildPrefabRevertCommand);
-    table.AddBuilder("material.assign", BuildMaterialAssignCommand);
-    table.AddBuilder("material.override", BuildMaterialOverrideCommand);
-    table.AddBuilder("material.asset.setShader", BuildMaterialSetShaderCommand);
-    table.AddBuilder("node.reparent", BuildNodeReparentCommand);
-    table.AddBuilder("transform.set", BuildTransformSetCommand);
-    table.AddBuilder("node.delete", BuildNodeDeleteCommand);
-    table.AddBuilder("component.add", BuildComponentAddCommand);
-    table.AddBuilder("component.remove", BuildComponentRemoveCommand);
-    table.AddBuilder("component.set", BuildComponentSetCommand);
+    // シーンの入出力は Undo でシーンが閉じる方が事故になるため UndoStack へ載せない (直接実行)。
+    AddOperatorCommands(table, SCENE_FILE_BINDINGS);
+    AddOperatorBuilders(table, NODE_PROPERTY_BINDINGS);
+    AddOperatorBuilders(table, SCENE_EDIT_BINDINGS);
+    AddOperatorBuilders(table, CREATE_BINDINGS);
 }
 
 } // namespace fbzz::editor::ai::bus

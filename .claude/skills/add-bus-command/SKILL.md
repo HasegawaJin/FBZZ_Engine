@@ -19,9 +19,11 @@ description: FBZZ Editor の AI Command Bus (MCP から Editor を操作する�
    - 引数は `OpParam` で宣言する (型・必須・`enumValues`・`hasRange`)。型検査は `ReadOpArg`、範囲・列挙は `ValidateArgs` が登録簿の入口で行うので、exec に書き写さない。
    - Undo 可能にするなら `deferredApply = true` を宣言し、exec は **適用前の** command を `result.command` に載せて `result.commandApplied = false` を返す。適用はレジストリ (UI は `Invoke`) とバス (`Build` の結果を `UndoStack::Execute`) が行う。履歴の名前は `c.source == OpInvocationSource::AUTOMATION` のとき `AI: ` を付ける。
    - 登録関数を `OperatorGroups.hpp` に宣言し、`RegisterBuiltinOperators` (`BuiltinOperators.cpp`) からの呼び出し連鎖に足す。
-2. **バスの口を 1 行足す** (`Projects/Editor/src/Ai/Bus/OperatorBackedHandlers.cpp`)。
-   - 引数の対応表 (`{payload のキー, Operator の引数名}`) と `OPERATOR_BINDINGS` に 1 件。変化なしを `NO_CHANGE` にしたいときは `noChangeMessage` を付ける。
-   - 登録簿が結線されていない文脈 (テスト・起動途中) でも動くよう、`StandaloneOperators()` の登録関数の一覧へその Operator の登録関数を足す。
+2. **バスの口を 1 行足す** (その領域の `Projects/Editor/src/Ai/Bus/<領域>Handlers.cpp`)。
+   - 領域の対応表 (`constexpr OperatorBinding XXX_BINDINGS[]`) に 1 件: `{バス型, Operator ID, 引数の対応, Operator の登録関数}`。引数の対応は `{payload のキー, Operator の引数名}` の配列。表で書けない payload (配列の展開・既定値の補完) は `readArguments` に関数を渡す。
+   - Undo 可能な型は `AddOperatorBuilders(table, XXX_BINDINGS)`、Undo を残さない直接実行は `AddOperatorCommands(table, XXX_BINDINGS)` で `Register<領域>Handlers` から登録する (`OperatorBacked.hpp`)。
+   - 登録関数は、登録簿が結線されていない文脈 (テスト・起動途中) でバス専用の登録簿を作るのにも使う。エディター本体と同じ関数を渡す。
+   - 変化なしを `NO_CHANGE` にしたいときは `noChangeMessage` を付ける。作った対象の id を応答に返す型は `returnsCreatedId = true` にし、Operator は `data["createdId"]` に載せる (適用前に分かる副作用は `data["detail"]`)。
    - バスは対象 (NodeId) を必ず明示させる。Operator の「省略すると選択中」は暗黙に使わない (対応表の処理が `NODE_NOT_FOUND` にする)。
 3. 契約と MCP ツール → 手順 C。
 
