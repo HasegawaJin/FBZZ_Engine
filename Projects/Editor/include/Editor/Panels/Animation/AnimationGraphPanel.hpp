@@ -166,7 +166,7 @@ private:
     /// @brief ステートマシンのノードキャンバスを描く。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @param[in,out] animator 編集対象の Animator。
-    /// @param[in] instanceId 対象を識別するインスタンス ID。
+    /// @param[in] instanceId ctx.graphLayouts の鍵。GameObject の instanceId、Controller アセットでは docPath。
     void DrawNodeCanvas(EditorContext& ctx, scene::AnimatorComponent& animator, const std::string& instanceId);
     void DrawBlendTreeCanvas(EditorContext& ctx,
                              scene::AnimatorComponent& animator,
@@ -201,13 +201,13 @@ private:
     /// @brief ステートの位置を自動で整列する。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @param[in,out] animator 編集対象の Animator。
-    /// @param[in] instanceId 対象を識別するインスタンス ID。
+    /// @param[in] instanceId ctx.graphLayouts の鍵。GameObject の instanceId、Controller アセットでは docPath。
     void AutoLayoutStates(EditorContext& ctx, scene::AnimatorComponent& animator, const std::string& instanceId);
     /// @brief ステートを削除する。
     /// @param[in,out] ctx パネルと操作が共有する Editor 状態。
     /// @param[in,out] animator 編集対象の Animator。
     /// @param[in] stateIndex 削除するステートの添字。
-    /// @param[in] instanceId 対象を識別するインスタンス ID。
+    /// @param[in] instanceId ctx.graphLayouts の鍵。GameObject の instanceId、Controller アセットでは docPath。
     void DeleteState(EditorContext& ctx, scene::AnimatorComponent& animator, int stateIndex, const std::string& instanceId);
     void RenameState(EditorContext& ctx,
                      scene::AnimatorComponent& animator,
