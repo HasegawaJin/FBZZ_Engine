@@ -123,6 +123,9 @@ if(MSVC)
     # @note MSVC は clang-cl でも真。/MP と /FS は cl.exe 固有で、clang-cl では TU ごとに unknown argument 警告が出る。
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         add_compile_options(/MP${FBZZ_BUILD_JOBS} /FS)
+        # @note C4717 (どの経路でも自分を呼び続ける関数) は警告のまま見逃すと実行時のスタック溢れになる。同名のメンバー関数と名前空間関数の取り違えで実際に起きたのでエラーにする。
+        # @see https://learn.microsoft.com/cpp/error-messages/compiler-warnings/compiler-warning-level-1-c4717 Compiler Warning (level 1) C4717
+        add_compile_options(/we4717)
     endif()
 
     # @note <Windows.h> の min / max は std::min / max を C2589 で壊す。include 順に依存させずビルド全体で定義する。

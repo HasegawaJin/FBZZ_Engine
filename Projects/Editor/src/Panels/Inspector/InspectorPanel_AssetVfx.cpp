@@ -84,7 +84,8 @@ void InspectorPanel::DrawVfxAssetInspector(EditorContext& ctx, const std::string
 {
     // .vfx の再生面は Prefab 編集モード (Docs/design/vfx-prefab.md §8.2)。
     // ここが受け持つのは «開く前に中身の見当を付ける» ところまで。
-    DrawVfxAssetInspector(ctx, absPath);
+    // 同名のメンバー関数 (この関数自身) ではなく、VfxAssetSummary の名前空間関数を明示して呼ぶ。
+    ::fbzz::editor::DrawVfxAssetInspector(ctx, absPath);
     ImGui::SeparatorText("Preview");
     const VfxAssetSummary& summary = GetVfxAssetSummary(absPath);
     std::string previewTexturePath;
