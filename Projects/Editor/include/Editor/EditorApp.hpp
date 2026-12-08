@@ -49,6 +49,8 @@ namespace fbzz::editor::ai { class EditorBusDispatcher; class NamedPipeServer; }
 
 namespace fbzz::editor {
 
+struct ProfilerViewState;
+
 class ViewportPanel;
 class BuildOutputPanel;
 class HotkeyEditorPanel;
@@ -234,6 +236,7 @@ private:
     std::unique_ptr<StatusBar>           m_statusBar; ///< Editor ウィンドウ下部の操作と状態表示を担当する、所有するバー。
 
     UndoStack          m_undoStack; ///< 現在の編集操作を取り消し・再適用するための履歴。
+    std::shared_ptr<ProfilerViewState> m_profilerView; ///< Profiler / Memory 診断表示の UI 状態。
     HotkeyManager      m_hotkeys; ///< 編集中のパネルやモードに応じてショートカットを解決する。
     HotkeyEditorPanel* m_hotkeyEditorPanel = nullptr; ///< ショートカット設定の表示を制御するパネル。実体は m_panels が所有する。
     OperatorRegistry   m_operators; ///< メニュー、キー、パレット、AI バスから共通で呼ぶ編集操作の登録簿。

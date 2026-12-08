@@ -2227,7 +2227,8 @@ void DrawAutomaticInspectors(scene::ComponentCategory category,
                              EditorContext& ctx,
                              std::any& componentClipboard,
                              const std::type_info*& componentClipboardType);
-void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType);
+struct TerrainWaterInspectorState;
+void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, TerrainWaterInspectorState& inspectorState, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType);
 void DrawNavigationInspectors(scene::GameObject* go, EditorContext& ctx, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType);
 /// @note スクリプトカードを Component 並びへ個別登録するための描画ライフサイクル。
 /// @note Begin/End は 1 GameObject の全カードを囲み、DrawScriptCard は 1 枚だけ描く。

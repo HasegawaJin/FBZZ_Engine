@@ -6,6 +6,7 @@
 #include <Engine/Scene/Components/Water/WaterComponent.hpp>
 #include <Engine/Scene/ControlPoints/ControlPointOwnerAdapter.hpp>
 #include "InspectorCommon.hpp"
+#include "InspectorTerrainWaterState.hpp"
 #include "InspectorUI.hpp"
 #include "../../Material/MaterialAuthoringEditing.hpp"
 #include <Tools/TerrainAuthoring.hpp>
@@ -28,7 +29,7 @@ namespace {
 
 enum class NatureInspection { RELIEF, RIVER, SEAM };
 
-void DrawNatureRules(scene::GameObject& owner, EditorContext& context, NatureInspection kind)
+void DrawNatureRules(scene::GameObject& owner, EditorContext& context, TerrainWaterInspectorState& inspectorState, NatureInspection kind)
 {
     const bool river = kind == NatureInspection::RIVER;
     const bool seam = kind == NatureInspection::SEAM;
@@ -39,16 +40,7 @@ void DrawNatureRules(scene::GameObject& owner, EditorContext& context, NatureIns
         return;
     }
 
-    struct InspectionState {
-        std::uint64_t sceneGeneration = 0;
-        std::string node;
-        std::string target;
-        OpArgs args;
-        OpResult lastResult;
-        bool inspected = false;
-    };
-    static InspectionState riverState, reliefState, seamState;
-    auto& state = seam ? seamState : river ? riverState : reliefState;
+    auto& state = seam ? inspectorState.seam : river ? inspectorState.river : inspectorState.relief;
     const auto generation = context.activeScene->GetRenderSceneGeneration();
     if (state.sceneGeneration != generation || state.node != owner.instanceId) {
         state = {};
@@ -216,10 +208,10 @@ std::unique_ptr<ICommand> MakeTerrainInspectorCommand(scene::GameObject& owner, 
 /// @note Terrain の配列は最初の変更直前だけ保存し、ドラッグ終了まで同じ Undo 操作にまとめる。
 class TerrainInspectorEdit {
 public:
-    TerrainInspectorEdit(scene::GameObject& object, EditorContext& context, scene::TerrainComponent& terrain)
-        : m_object(object), m_context(context), m_terrain(terrain)
+    TerrainInspectorEdit(scene::GameObject& object, EditorContext& context, scene::TerrainComponent& terrain,
+                         TerrainInspectorEditState& state)
+        : m_object(object), m_context(context), m_terrain(terrain), m_state(state)
     {
-        auto& state = State();
         const uint64_t generation = context.activeScene ? context.activeScene->GetRenderSceneGeneration() : 0;
         const auto lifetime = context.activeScene
             ? context.activeScene->GetComponentLifetime<scene::TerrainComponent>(object.GetID()) : 0;
@@ -236,7 +228,7 @@ public:
     }
     ~TerrainInspectorEdit()
     {
-        auto& state = State();
+        auto& state = m_state;
         if (state.before && (state.activeId == 0 || state.activeId != ImGui::GetActiveID())) {
             Commit();
         }
@@ -244,7 +236,7 @@ public:
     template<typename ChangeFn>
     void Change(ChangeFn change)
     {
-        auto& state = State();
+        auto& state = m_state;
         const ImGuiID activeId = ImGui::GetActiveID();
         if (state.before && state.activeId != activeId) {
             Commit();
@@ -256,19 +248,9 @@ public:
         change();
     }
 private:
-    struct EditState {
-        scene::Scene* scene = nullptr;
-        uint64_t sceneGeneration = 0;
-        scene::EntityID id;
-        uint64_t lifetime = 0;
-        UndoStack* undo = nullptr;
-        ImGuiID activeId = 0;
-        std::unique_ptr<scene::TerrainComponent> before;
-    };
-    static EditState& State() { static EditState state; return state; }
     void Commit()
     {
-        auto& state = State();
+        auto& state = m_state;
         auto before = std::move(state.before);
         if (!before || !m_context.activeScene) {
             return;
@@ -288,15 +270,16 @@ private:
     scene::GameObject& m_object;
     EditorContext& m_context;
     scene::TerrainComponent& m_terrain;
+    TerrainInspectorEditState& m_state;
 };
 
 } // namespace
 
-void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType)
+void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, TerrainWaterInspectorState& inspectorState, std::any& m_componentClipboard, const std::type_info*& m_componentClipboardType)
 {
     DrawComponentSection<scene::TerrainComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Terrain",
-        [go](scene::TerrainComponent& tc, EditorContext& ctx) {
-            TerrainInspectorEdit edit(*go, ctx, tc);
+        [go, &inspectorState](scene::TerrainComponent& tc, EditorContext& ctx) {
+            TerrainInspectorEdit edit(*go, ctx, tc, inspectorState.terrainEdit);
             ImGui::SeparatorText("Asset");
             {
                 std::string assetPath = tc.terrainAssetPath;
@@ -328,34 +311,32 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
 
             ImGui::SeparatorText("Grid");
             // ドラッグ終了時だけ Resize() し、毎フレームのチャンク再構築と heightData のサイズ不整合を防ぐ。
-            static int s_pendingCols = -1;
-            static int s_pendingRows = -1;
             {
-                int cols = (s_pendingCols >= 2) ? s_pendingCols : tc.columns;
+                int cols = (inspectorState.terrainPendingCols >= 2) ? inspectorState.terrainPendingCols : tc.columns;
                 property::DragInt("Columns", &cols, 1.0f, 2, 4097);
                 if (ImGui::IsItemActive()) {
-                    s_pendingCols = cols;
+                    inspectorState.terrainPendingCols = cols;
                 }
                 if (ImGui::IsItemDeactivatedAfterEdit()) {
-                    if (s_pendingCols >= 2 && s_pendingCols != tc.columns) {
-                        edit.Change([&] { tc.Resize(s_pendingCols, tc.rows); });
+                    if (inspectorState.terrainPendingCols >= 2 && inspectorState.terrainPendingCols != tc.columns) {
+                        edit.Change([&] { tc.Resize(inspectorState.terrainPendingCols, tc.rows); });
                     }
                     tc.heightDirty = tc.splatDirty = tc.colliderDirty = true;
-                    s_pendingCols = -1;
+                    inspectorState.terrainPendingCols = -1;
                 }
             }
             {
-                int rows = (s_pendingRows >= 2) ? s_pendingRows : tc.rows;
+                int rows = (inspectorState.terrainPendingRows >= 2) ? inspectorState.terrainPendingRows : tc.rows;
                 property::DragInt("Rows", &rows, 1.0f, 2, 4097);
                 if (ImGui::IsItemActive()) {
-                    s_pendingRows = rows;
+                    inspectorState.terrainPendingRows = rows;
                 }
                 if (ImGui::IsItemDeactivatedAfterEdit()) {
-                    if (s_pendingRows >= 2 && s_pendingRows != tc.rows) {
-                        edit.Change([&] { tc.Resize(tc.columns, s_pendingRows); });
+                    if (inspectorState.terrainPendingRows >= 2 && inspectorState.terrainPendingRows != tc.rows) {
+                        edit.Change([&] { tc.Resize(tc.columns, inspectorState.terrainPendingRows); });
                     }
                     tc.heightDirty = tc.splatDirty = tc.colliderDirty = true;
-                    s_pendingRows = -1;
+                    inspectorState.terrainPendingRows = -1;
                 }
             }
             // CellSize / MaxHeight はサイズ変化なし。ドラッグ終了時のみ再構築して FPS スパイクを防ぐ。
@@ -533,12 +514,12 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                                "Height Dirty : %s", tc.heightDirty   ? "Yes" : "No");
             ImGui::TextColored(tc.colliderDirty ? ImVec4{1,0.5f,0.2f,1} : ImVec4{0.5f,1,0.5f,1},
                                "Collider Dirty: %s", tc.colliderDirty ? "Yes" : "No");
-            DrawNatureRules(*go, ctx, NatureInspection::RELIEF);
-            DrawNatureRules(*go, ctx, NatureInspection::SEAM);
+            DrawNatureRules(*go, ctx, inspectorState, NatureInspection::RELIEF);
+            DrawNatureRules(*go, ctx, inspectorState, NatureInspection::SEAM);
         });
 
     DrawComponentSection<scene::WaterComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Water",
-        [go](scene::WaterComponent& water, EditorContext& ctx) {
+        [go, &inspectorState](scene::WaterComponent& water, EditorContext& ctx) {
             if (water.zoneOwner.IsValid()) {
                 const auto* owner = go && go->GetScene() ? go->GetScene()->GetGameObject(water.zoneOwner) : nullptr;
                 ImGui::TextDisabled("Water Zone: %s", owner ? owner->name.c_str() : "(missing)");
@@ -590,7 +571,6 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
 
             ImGui::Spacing();
             ImGui::SeparatorText("Surface Shape");
-            static constexpr const char* SHAPE_NAMES[] = {"Rectangle", "Spline Lake", "Spline River"};
             int surfaceShape = static_cast<int>(water.surfaceShape);
             const auto initializeSpline = [&water]() {
                 water.splinePoints.clear();
@@ -722,7 +702,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
                 if (water.horizonMaterialReceiver.IsAssigned())
                     ImGui::TextDisabled("%s", water.horizonWaveSeams.front().w > 0.0f
                         ? "Connected" : "Place the endpoint within 1 m of an active Horizontal Sea.");
-                DrawNatureRules(*go, ctx, NatureInspection::RIVER);
+                DrawNatureRules(*go, ctx, inspectorState, NatureInspection::RIVER);
             }
             ImGui::SeparatorText("Geometry");
             const bool splineGeometry = scene::UsesWaterSurfaceGeometry(water) || water.zoneOwner.IsValid();
@@ -1037,7 +1017,7 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
         });
 
     DrawComponentSection<scene::TerrainGridComponent>(go, ctx, m_componentClipboard, m_componentClipboardType, "Terrain Grid",
-        [](scene::TerrainGridComponent& tgc, EditorContext& ctx) {
+        [&inspectorState](scene::TerrainGridComponent& tgc, EditorContext& ctx) {
             ImGui::SeparatorText("Grid");
             ImGui::Text("Grid Size: %d cols x %d rows  (%d cells total)",
                 tgc.cellCountX, tgc.cellCountZ, tgc.cellCountX * tgc.cellCountZ);
@@ -1048,28 +1028,26 @@ void DrawTerrainWaterInspectors(scene::GameObject* go, EditorContext& ctx, std::
             ImGui::TextDisabled("Applied when adding new cells and for batch operations.");
 
             // ドラッグ終了時のみ更新し、一括適用に意図しない中間値が残るのを防ぐ。
-            static int s_pendingCols = -1;
-            static int s_pendingRows = -1;
             {
-                int cols = (s_pendingCols >= 2) ? s_pendingCols : tgc.defaultColumns;
+                int cols = (inspectorState.gridPendingCols >= 2) ? inspectorState.gridPendingCols : tgc.defaultColumns;
                 property::DragInt("Default Columns", &cols, 1.0f, 2, 4097);
                 if (ImGui::IsItemActive()) {
-                    s_pendingCols = cols;
+                    inspectorState.gridPendingCols = cols;
                 }
                 if (ImGui::IsItemDeactivatedAfterEdit()) {
-                    tgc.defaultColumns = std::max(2, s_pendingCols);
-                    s_pendingCols = -1;
+                    tgc.defaultColumns = std::max(2, inspectorState.gridPendingCols);
+                    inspectorState.gridPendingCols = -1;
                 }
             }
             {
-                int rows = (s_pendingRows >= 2) ? s_pendingRows : tgc.defaultRows;
+                int rows = (inspectorState.gridPendingRows >= 2) ? inspectorState.gridPendingRows : tgc.defaultRows;
                 property::DragInt("Default Rows",    &rows, 1.0f, 2, 4097);
                 if (ImGui::IsItemActive()) {
-                    s_pendingRows = rows;
+                    inspectorState.gridPendingRows = rows;
                 }
                 if (ImGui::IsItemDeactivatedAfterEdit()) {
-                    tgc.defaultRows = std::max(2, s_pendingRows);
-                    s_pendingRows = -1;
+                    tgc.defaultRows = std::max(2, inspectorState.gridPendingRows);
+                    inspectorState.gridPendingRows = -1;
                 }
             }
             property::DragFloat("Default Cell Size",  &tgc.defaultCellSize,  0.01f, 0.01f, 100.0f);

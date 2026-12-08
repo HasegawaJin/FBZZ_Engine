@@ -16,6 +16,8 @@
 #include "InspectorCommon.hpp"
 #include "InspectorCore.hpp"
 #include "InspectorMultiEdit.hpp"
+#include "InspectorPrefabOverrideCache.hpp"
+#include "InspectorTerrainWaterState.hpp"
 #include "InspectorUI.hpp"
 #include <Editor/Play/PlayModeController.hpp>
 #include <Editor/Play/PlaySettingsAdoption.hpp>
@@ -137,6 +139,14 @@ void DrawSceneEnvironment(EditorContext& ctx)
 
 } // namespace
 
+TerrainWaterInspectorState& InspectorPanel::TerrainWaterState()
+{
+    if (!m_terrainWaterState) {
+        m_terrainWaterState = std::make_unique<TerrainWaterInspectorState>();
+    }
+    return *m_terrainWaterState;
+}
+
 void InspectorPanel::OnShutdown()
 {
     ResetPendingDataAssetSaves();
@@ -149,6 +159,11 @@ void InspectorPanel::OnShutdown()
     m_lockedEntityId = {};
     m_inspectedAssetPath.clear();
     m_inspectedMat = {};
+    m_namingEntity = {};
+    m_nameBeforeEdit.clear();
+    m_overrideCache.reset();
+    m_terrainWaterState.reset();
+    m_multiSelectState.reset();
     m_fontPreview.Release();
 }
 
@@ -341,7 +356,10 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     if (!m_locked &&
         resolvedSelection.type == EditorContext::InspectorSelection::Type::MultiEntity &&
         ctx.activeScene) {
-        DrawMultiSelectInspector(ctx, ctx.selectedEntities);
+        if (!m_multiSelectState) {
+            m_multiSelectState = std::make_unique<MultiSelectInspectorState>();
+        }
+        DrawMultiSelectInspector(ctx, *m_multiSelectState, ctx.selectedEntities);
         return;
     }
 
@@ -492,14 +510,10 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         // Overrides: このインスタンスがアセット定義とどこで違うか
         // 大きな Prefab も通常の編集で照合しない。差分一覧を開いた時点で対象階層を取得する。
         {
-            struct OverrideCache {
-                std::string       guid;
-                std::string       sourceSnapshot;
-                std::size_t       undoRevision = static_cast<std::size_t>(-1);
-                PrefabOverrideSet set;
-                bool              valid = false;
-            };
-            static OverrideCache cache;
+            if (!m_overrideCache) {
+                m_overrideCache = std::make_unique<InspectorPrefabOverrideCache>();
+            }
+            InspectorPrefabOverrideCache& cache = *m_overrideCache;
 
             const std::size_t revision =
                 ctx.undoStack ? ctx.undoStack->GetRevision() : 0;
@@ -682,8 +696,6 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     char nameBuf[256];
     std::snprintf(nameBuf, sizeof(nameBuf), "%s", go->name.c_str());
     ImGui::SetNextItemWidth(-1.0f);
-    static scene::EntityID namingEntity;
-    static std::string nameBeforeEdit;
     const std::string nameAtFrameStart = go->name;
     // 名前欄はカードの主役なので 1 段高く取る。Tag / Layer と同じ高さだと
     // 「今どのオブジェクトか」が周りの設定行に埋もれる。
@@ -696,15 +708,15 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         go->name = nameBuf;
     }
     if (ImGui::IsItemActivated()) {
-        namingEntity = go->GetID();
-        nameBeforeEdit = nameAtFrameStart;
+        m_namingEntity = go->GetID();
+        m_nameBeforeEdit = nameAtFrameStart;
     }
-    if (ImGui::IsItemDeactivatedAfterEdit() && namingEntity == go->GetID()) {
+    if (ImGui::IsItemDeactivatedAfterEdit() && m_namingEntity == go->GetID()) {
         PushGameObjectPropertyCommand(
-            ctx, go->GetID(), "Rename GameObject", nameBeforeEdit, go->name,
+            ctx, go->GetID(), "Rename GameObject", m_nameBeforeEdit, go->name,
             [](scene::GameObject& target, const std::string& value) { target.name = value; });
-        namingEntity = {};
-        nameBeforeEdit.clear();
+        m_namingEntity = {};
+        m_nameBeforeEdit.clear();
     }
 
     auto& ps = ctx.projectSettings;
@@ -812,7 +824,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
         }
         { FBZZ_PROFILE_SCOPE("Inspector::TerrainWater");
           DrawTerrainWaterInspectors(
-               go, ctx, m_componentClipboard, m_componentClipboardType); }
+               go, ctx, TerrainWaterState(), m_componentClipboard, m_componentClipboardType); }
         componentCollector.DrawInOrder();
         ctx.inspectorComponentCollector = nullptr;
         return;
@@ -850,7 +862,7 @@ void InspectorPanel::OnRenderContent(EditorContext& ctx)
     { FBZZ_PROFILE_SCOPE("Inspector::AutomaticUI");
       drawAutomatic(scene::ComponentCategory::UI); }
     { FBZZ_PROFILE_SCOPE("Inspector::TerrainWater");
-      DrawTerrainWaterInspectors(go, ctx, m_componentClipboard, m_componentClipboardType); }
+      DrawTerrainWaterInspectors(go, ctx, TerrainWaterState(), m_componentClipboard, m_componentClipboardType); }
     drawAutomatic(scene::ComponentCategory::Terrain);
     drawAutomatic(scene::ComponentCategory::Misc);
     auto* scriptComponent = go->GetComponent<scene::ScriptComponent>();

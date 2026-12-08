@@ -5,6 +5,9 @@
 #include <Editor/Inspector/Widgets/PropertyControls.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include "InspectorCommon.hpp"
+#include "InspectorMultiEdit.hpp"
+#include "InspectorPrefabOverrideCache.hpp"
+#include "InspectorTerrainWaterState.hpp"
 #include "../../Material/MaterialAuthoringEditing.hpp"
 #include <optional>
 #include <Editor/Panels/Inspector/AssetInspectorState.hpp>

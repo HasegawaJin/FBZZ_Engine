@@ -12,68 +12,59 @@
 #include <imgui.h>
 namespace fbzz::editor {
 namespace {
-void DrawCollectionControls(EditorContext& ctx)
+void DrawCollectionControls(EditorContext& ctx, PerformanceCollectionControlsState& state)
 {
     if (!ImGui::CollapsingHeader("CPU collection range")) {
         return;
     }
-    static char category[129] = {};
-    static char scope[257] = {};
-    static profiler::PerformanceCaptureFilter observed;
     const auto requested = profiler::Profiler::GetRequestedCaptureFilter();
-    if (requested != observed) {
-        std::snprintf(category, sizeof(category), "%s", requested.category.c_str());
-        std::snprintf(scope, sizeof(scope), "%s", requested.scope.c_str());
-        observed = requested;
+    if (requested != state.observed) {
+        std::snprintf(state.category, sizeof(state.category), "%s", requested.category.c_str());
+        std::snprintf(state.scope, sizeof(state.scope), "%s", requested.scope.c_str());
+        state.observed = requested;
     }
     ImGui::BeginDisabled(GetPerformanceBenchmarkCapture().IsActive());
-    ImGui::InputTextWithHint("Category to collect", "Exact category; empty = all", category, sizeof(category));
-    ImGui::InputTextWithHint("Scope to collect", "Case-sensitive name substring; empty = all", scope, sizeof(scope));
+    ImGui::InputTextWithHint("Category to collect", "Exact category; empty = all", state.category, sizeof(state.category));
+    ImGui::InputTextWithHint("Scope to collect", "Case-sensitive name substring; empty = all", state.scope, sizeof(state.scope));
     if (ImGui::Button("Apply collection range")) {
         OpArgs args;
-        args.Set("category", std::string(category));
-        args.Set("scope", std::string(scope));
+        args.Set("category", std::string(state.category));
+        args.Set("scope", std::string(state.scope));
         InvokeOperator(ctx, "profiler.performance.set_capture_filter", args);
     }
     ImGui::SameLine();
     if (ImGui::Button("Collect all")) {
         InvokeOperator(ctx, "profiler.performance.set_capture_filter");
-        category[0] = '\0';
-        scope[0] = '\0';
-        observed = {};
+        state.category[0] = '\0';
+        state.scope[0] = '\0';
+        state.observed = {};
     }
     ImGui::EndDisabled();
     ImGui::TextWrapped("Applied before descriptor registration and timing, at the next frame boundary. Changes start a new capture session. Matching children remain visible under excluded parents.");
     ImGui::TextDisabled("Table search/category controls below only change the displayed rows.");
 }
-void DrawBenchmarkControls(EditorContext& ctx)
+void DrawBenchmarkControls(EditorContext& ctx, PerformanceBenchmarkControlsState& state)
 {
     if (!ImGui::CollapsingHeader("Same-condition benchmark")) {
         return;
     }
-    static char label[257] = "capture";
-    static char scenario[257] = {};
-    static char camera[257] = {};
-    static char configuration[1025] = {};
-    static int warmupFrames = 120;
-    static int sampleFrames = 600;
     const auto& capture = GetPerformanceBenchmarkCapture();
     const auto& status = capture.Status();
     ImGui::BeginDisabled(capture.IsActive());
-    ImGui::InputText("Capture label", label, sizeof(label));
-    ImGui::InputTextWithHint("Scenario", "Scene + workload/replay revision", scenario, sizeof(scenario));
-    ImGui::InputTextWithHint("Camera", "Fixed camera or repeatable camera path", camera, sizeof(camera));
-    ImGui::InputTextWithHint("Fixed configuration", "dt, seed, quality, pacing, build/hardware", configuration, sizeof(configuration));
-    ImGui::InputInt("Warmup frames", &warmupFrames);
-    ImGui::InputInt("Sample frames", &sampleFrames);
+    ImGui::InputText("Capture label", state.label, sizeof(state.label));
+    ImGui::InputTextWithHint("Scenario", "Scene + workload/replay revision", state.scenario, sizeof(state.scenario));
+    ImGui::InputTextWithHint("Camera", "Fixed camera or repeatable camera path", state.camera, sizeof(state.camera));
+    ImGui::InputTextWithHint("Fixed configuration", "dt, seed, quality, pacing, build/hardware", state.configuration, sizeof(state.configuration));
+    ImGui::InputInt("Warmup frames", &state.warmupFrames);
+    ImGui::InputInt("Sample frames", &state.sampleFrames);
     if (ImGui::Button("Start benchmark")) {
         OpArgs args;
-        args.Set("label", std::string(label));
-        args.Set("warmupFrames", warmupFrames);
-        args.Set("sampleFrames", sampleFrames);
-        args.Set("scenario", std::string(scenario));
-        args.Set("camera", std::string(camera));
-        args.Set("configuration", std::string(configuration));
+        args.Set("label", std::string(state.label));
+        args.Set("warmupFrames", state.warmupFrames);
+        args.Set("sampleFrames", state.sampleFrames);
+        args.Set("scenario", std::string(state.scenario));
+        args.Set("camera", std::string(state.camera));
+        args.Set("configuration", std::string(state.configuration));
         const auto result = InvokeOperator(ctx, "profiler.benchmark.start", args);
         if (!result.ok) {
             ImGui::OpenPopup("Invalid benchmark settings");
@@ -138,8 +129,8 @@ void PerformanceProfilerPanel::OnRenderContent(EditorContext& ctx)
 {
     if (ImGui::BeginTabBar("PerformanceTabs")) {
         if (ImGui::BeginTabItem("CPU")) {
-            DrawCollectionControls(ctx);
-            DrawBenchmarkControls(ctx);
+            DrawCollectionControls(ctx, m_collection);
+            DrawBenchmarkControls(ctx, m_benchmark);
             DrawPerformanceCpu(ctx);
             ImGui::EndTabItem();
         }

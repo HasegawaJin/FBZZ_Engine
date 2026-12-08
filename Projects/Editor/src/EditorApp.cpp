@@ -295,6 +295,8 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     m_ctx.hotkeyManager = &m_hotkeys;
     m_ctx.operators     = &m_operators;
     m_ctx.undoStack   = &m_undoStack;
+    m_profilerView    = CreateProfilerViewState();
+    m_ctx.profilerView = m_profilerView.get();
     m_ctx.buildConsole = &m_buildConsole;
     m_ctx.packageBuild = &m_packageBuild;
     m_ctx.packageOtherBuildBusy = [this] {
@@ -1909,7 +1911,7 @@ void EditorApp::OnShutdown()
     m_ctx.undoStack = &m_undoStack;
     m_playMode.Cancel();
     ResetProfilerHistory();
-    ResetProfilerWidgets();
+    ResetProfilerWidgets(*m_profilerView);
     // 窓を閉じて中断されたシナリオも «不合格» のレポートを残し、ロックステップを解く。
     m_playtest.Cancel("エディターが終了した");
     m_playtestDispatcher.reset();

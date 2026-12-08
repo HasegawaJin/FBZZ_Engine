@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-05-23
 #pragma once
+#include <Editor/Import/Fbx/FbxImportTool.hpp>
 #include <Editor/Panels/IPanel.hpp>
 #include <Engine/Project/ProjectSettings.hpp>
 #include <Engine/Input/InputBindingsDocument.hpp>
@@ -11,8 +12,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace fbzz::editor {
+
+/// .import_presets 配下の 1 ファイルぶんのインポート設定プリセット。
+struct ImportPresetEntry {
+    std::string      name;    ///< プリセット名。
+    std::string      path;    ///< プリセットファイルの実パス。
+    FbxImportOptions options; ///< プリセットが持つ FBX インポート設定。
+};
 
 /// @brief Project Settings パネル。保存は自動 (ProjectSettings.toml は EditorApp、Input.inputactions はパネル)。
 /// @note 行は Field() で描く。ラベル列・既定値との差分印・右クリックの «既定値に戻す»・横断検索を 1 か所で持つ。
@@ -116,6 +125,10 @@ private:
     Section       m_currentSection = Section::Application; ///< 設定パネルで現在表示しているカテゴリ。
     char          m_search[64] = {}; ///< プロジェクト設定をカテゴリ横断で絞る入力文字列。
     char          m_newTag[64] = {}; ///< タグ一覧に追加する名前を編集中のバッファ。
+    char          m_newAxis[64] = {}; ///< Input の Axis 一覧に追加する名前を編集中のバッファ。
+    char          m_newAction[64] = {}; ///< Input の Action 一覧に追加する名前を編集中のバッファ。
+    std::vector<ImportPresetEntry> m_importPresets; ///< Import Presets 節に出す、読み込み済みのプリセット一覧。
+    bool          m_importPresetsLoaded = false; ///< m_importPresets をディスクから読み込み済みか。Refresh で false に戻す。
     std::string   m_pipelineAssetError; ///< レンダーパイプラインアセットの読み込みや作成に失敗した理由。
     std::uint64_t m_editGeneration = 0; ///< 設定の構造を変更したときに進めるリビジョン。構造変更を通常の入力操作と区別する。
     UndoTracker   m_undo; ///< 設定ウィジェットの連続編集を一回の Undo にまとめるための状態。

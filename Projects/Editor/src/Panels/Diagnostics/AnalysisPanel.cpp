@@ -448,7 +448,6 @@ struct ProfilerDisplayState {
     float    spikeThresholdMs = 20.0f;
 };
 
-ProfilerDisplayState s_profilerDisplay;
 
 struct ProfilerFilterState {
     char        nameFilter[128] = {};
@@ -458,7 +457,6 @@ struct ProfilerFilterState {
     std::string selectedKey;
     std::string selectedLabel;
 };
-ProfilerFilterState s_profilerFilter;
 
 const char* const k_profilerCategoryNames[] = {
     "All", "Rendering", "Scripts", "Physics", "Animation",
@@ -469,12 +467,10 @@ constexpr int k_profilerCategoryCount = 12;
 struct MemoryFilterState {
     char tagFilter[64] = {};
 };
-MemoryFilterState s_memoryFilter;
 
 struct RenderingFilterState {
     char passFilter[64] = {};
 };
-RenderingFilterState s_renderingFilter;
 
 
 struct MemoryHistoryState {
@@ -486,7 +482,6 @@ struct MemoryHistoryState {
     std::optional<ImPlotRect> limits;
     bool applyLimits = false;
 };
-MemoryHistoryState s_memHistory;
 
 using RenderingSample = detail::GpuHistoryDisplaySample;
 
@@ -503,7 +498,6 @@ struct RenderingHistoryState {
     std::string selectedPassLabel;
     bool autoFit = true;
 };
-RenderingHistoryState s_renderHistory;
 
 struct CpuDisplayRow {
     std::string key, name, category, parentKey;
@@ -513,20 +507,67 @@ struct CpuDisplayRow {
     bool totalAvailable = false, selfAvailable = false, flat = false;
     [[nodiscard]] size_t DynamicBytes() const { return key.capacity() + name.capacity() + category.capacity() + parentKey.capacity() + 4; }
 };
-detail::ProfilerDisplayRows<CpuDisplayRow> s_cpuRows;
-detail::ProfilerDisplayRows<CpuDisplayRow> s_cpuPassRows{128, 256 * 1024};
-detail::ProfilerDisplayRows<detail::GpuDisplayRow> s_gpuRows{512, 1024 * 1024};
-AnalysisProfTree s_profTree;
-AnalysisProfTree s_visibleProfTree;
-detail::ProfilerDisplayOrder s_cpuTreeOrder, s_cpuFlatOrder, s_gpuOrder;
-std::unordered_map<std::string, size_t> s_cpuTreeRanks;
-std::unordered_map<std::string, bool> s_cpuExpanded;
-ImGuiStorage s_cpuTreeStorage;
-std::weak_ptr<const PerformanceCapture> s_displaySource;
-std::string s_displayGpuContext;
-bool s_displayFrozen = false;
-uint64_t s_displayGpuPhysical = 0, s_displayGpuEpoch = 0;
-bool s_displayHasGpuSource = false;
+
+/// @note 生存リソースの集計は台帳を全走査するため、表示用に保持して毎フレームは回さない。
+struct LiveResourceState {
+    std::vector<MemoryLeakGroup> groups;
+    float       elapsed   = 0.0f;
+    bool        collected = false;
+    std::size_t liveCount = 0;
+    std::size_t liveBytes = 0;
+};
+
+/// @note リーク差分の比較は台帳を全走査するため、表示用に保持して毎フレームは回さない。
+struct LeakDiffState {
+    MemoryLeakReport live;
+    MemoryLeakReport session;
+    float            elapsed        = 0.0f;
+    float            refreshInterval = 0.5f;
+    bool             autoRefresh    = true;
+    bool             showPinned     = true;
+};
+
+} // namespace
+
+/// Profiler / Memory / Rendering 診断表示の UI 状態と表示用の派生データ。EditorApp が所有し、EditorContext 経由で各パネル・Operator・Tick が共有する。
+/// @note 履歴本体 (所有履歴) は ProfilerHistory が持つ。ここは表示範囲・フィルター・派生行だけを保持する。
+struct ProfilerViewState {
+    ProfilerDisplayState profilerDisplay;   ///< 表示範囲とスパイク判定の cursor。
+    ProfilerFilterState  profilerFilter;    ///< CPU 表のフィルターと選択。
+    MemoryFilterState    memoryFilter;      ///< Memory 表のタグフィルター。
+    RenderingFilterState renderingFilter;   ///< Rendering 表のパスフィルター。
+    MemoryHistoryState   memHistory;        ///< Memory 履歴の派生表示。
+    RenderingHistoryState renderHistory;    ///< Rendering (GPU) 履歴の派生表示。
+    detail::ProfilerDisplayRows<CpuDisplayRow> cpuRows;                              ///< CPU 表の表示行。
+    detail::ProfilerDisplayRows<CpuDisplayRow> cpuPassRows{128, 256 * 1024};         ///< GPU パス表に添える CPU 側の行。
+    detail::ProfilerDisplayRows<detail::GpuDisplayRow> gpuRows{512, 1024 * 1024};    ///< GPU 表の表示行。
+    AnalysisProfTree profTree;              ///< 選択フレームの CPU ツリー。
+    AnalysisProfTree visibleProfTree;       ///< フィルター適用後の CPU ツリー。
+    detail::ProfilerDisplayOrder cpuTreeOrder; ///< CPU ツリー表示順。
+    detail::ProfilerDisplayOrder cpuFlatOrder; ///< CPU フラット表示順。
+    detail::ProfilerDisplayOrder gpuOrder;     ///< GPU 表示順。
+    std::unordered_map<std::string, size_t> cpuTreeRanks; ///< CPU ツリーのキーごとの並び順位。
+    std::unordered_map<std::string, bool> cpuExpanded;    ///< CPU ツリーのキーごとの展開状態。
+    ImGuiStorage cpuTreeStorage;            ///< CPU ツリーの ImGui 開閉状態。
+    std::weak_ptr<const PerformanceCapture> displaySource; ///< 表示行の元になったキャプチャ。
+    std::string displayGpuContext;          ///< 表示行の GPU 文脈 (シーン / View / 出力の組)。
+    bool displayFrozen = false;             ///< 表示行が Freeze 中か。
+    uint64_t displayGpuPhysical = 0;        ///< 表示行が参照した GPU 物理フレーム通し番号。
+    uint64_t displayGpuEpoch = 0;           ///< 表示行が参照した GPU デバイス世代。
+    bool displayHasGpuSource = false;       ///< 表示行に GPU 元データがあるか。
+    AnalysisProfHistory profHistory;        ///< CPU 履歴の派生表示。
+    std::weak_ptr<const PerformanceCapture> treeSource; ///< profTree の元になったキャプチャ。
+    LiveResourceState liveResources;        ///< 生存リソース集計の表示キャッシュ。
+    LeakDiffState leakDiff;                 ///< リーク差分の表示キャッシュ。
+    std::string renderPlanText;             ///< InputTextMultiline は可変バッファを要求するので持つ、構成テキストの写し。
+};
+
+std::shared_ptr<ProfilerViewState> CreateProfilerViewState()
+{
+    return std::make_shared<ProfilerViewState>();
+}
+
+namespace {
 
 std::string DisplayContext(const renderer::GpuProfilerViewMetadata& view, bool gpu)
 {
@@ -536,69 +577,69 @@ std::string DisplayContext(const renderer::GpuProfilerViewMetadata& view, bool g
     return result;
 }
 
-void ClearDisplayRows()
+void ClearDisplayRows(ProfilerViewState& st)
 {
-    s_cpuRows.Clear();
-    s_cpuPassRows.Clear();
-    s_gpuRows.Clear();
-    s_visibleProfTree = {};
-    s_cpuTreeOrder.Clear();
-    s_cpuFlatOrder.Clear();
-    s_gpuOrder.Clear();
-    s_displayHasGpuSource = false;
-    s_displaySource.reset();
-    s_displayGpuContext.clear();
-    s_cpuTreeRanks.clear();
-    s_cpuExpanded.clear();
-    s_cpuTreeStorage.Clear();
-    s_profilerFilter.selectedKey.clear();
-    s_profilerFilter.selectedLabel.clear();
-    s_renderHistory.selectedPass.clear();
-    s_renderHistory.selectedPassLabel.clear();
+    st.cpuRows.Clear();
+    st.cpuPassRows.Clear();
+    st.gpuRows.Clear();
+    st.visibleProfTree = {};
+    st.cpuTreeOrder.Clear();
+    st.cpuFlatOrder.Clear();
+    st.gpuOrder.Clear();
+    st.displayHasGpuSource = false;
+    st.displaySource.reset();
+    st.displayGpuContext.clear();
+    st.cpuTreeRanks.clear();
+    st.cpuExpanded.clear();
+    st.cpuTreeStorage.Clear();
+    st.profilerFilter.selectedKey.clear();
+    st.profilerFilter.selectedLabel.clear();
+    st.renderHistory.selectedPass.clear();
+    st.renderHistory.selectedPassLabel.clear();
 }
 
-void SyncDisplayRows()
+void SyncDisplayRows(ProfilerViewState& st)
 {
     const auto& history = GetPerformanceHistory();
-    if (!history.selected) { if (!s_cpuRows.Rows().empty() || !s_gpuRows.Rows().empty()) ClearDisplayRows(); return; }
-    const bool modeChanged = s_displayFrozen != history.frozen;
-    if (s_displaySource.lock() == history.selected && !modeChanged) {
+    if (!history.selected) { if (!st.cpuRows.Rows().empty() || !st.gpuRows.Rows().empty()) ClearDisplayRows(st); return; }
+    const bool modeChanged = st.displayFrozen != history.frozen;
+    if (st.displaySource.lock() == history.selected && !modeChanged) {
         return;
     }
-    s_displaySource = history.selected;
-    s_displayFrozen = history.frozen;
+    st.displaySource = history.selected;
+    st.displayFrozen = history.frozen;
     const auto& frame = *history.selected;
-    std::vector<std::string> parents(s_profTree.nodes.size());
-    for (const auto& node : s_profTree.nodes)
+    std::vector<std::string> parents(st.profTree.nodes.size());
+    for (const auto& node : st.profTree.nodes)
         for (const int child : node.children) {
             parents[static_cast<size_t>(child)] = node.key;
         }
     std::vector<CpuDisplayRow> rows;
-    rows.reserve(s_profTree.nodes.size() + s_profTree.flat.size());
-    for (size_t i = 0; i < s_profTree.nodes.size(); ++i) {
-        const auto& node = s_profTree.nodes[i];
+    rows.reserve(st.profTree.nodes.size() + st.profTree.flat.size());
+    for (size_t i = 0; i < st.profTree.nodes.size(); ++i) {
+        const auto& node = st.profTree.nodes[i];
         rows.push_back({node.key, node.name, node.category.name, parents[i], node.category.color,
             node.totalMs, node.selfMs, node.calls, node.depth, node.totalAvailable, node.selfAvailable, false});
     }
-    for (const auto& row : s_profTree.flat)
+    for (const auto& row : st.profTree.flat)
         rows.push_back({row.key, row.name, row.category.name, {}, row.category.color, row.totalMs, row.selfMs,
             row.calls, 0, row.totalAvailable, row.selfAvailable, true});
-    const uint64_t generation = s_cpuRows.Generation();
+    const uint64_t generation = st.cpuRows.Generation();
     const auto& filter = frame.captureFilter;
     const std::string cpuContext = DisplayContext(frame.rendering.gpuCurrentView, false)
         + "/" + std::to_string(filter.category.size()) + ":" + filter.category
         + "/" + std::to_string(filter.scope.size()) + ":" + filter.scope;
-    s_cpuRows.Update(frame.captureSessionId, frame.applicationFrameSerial, cpuContext, history.frozen, rows);
-    if (generation != s_cpuRows.Generation()) {
-        s_profilerFilter.selectedKey.clear();
-        s_cpuTreeOrder.Clear();
-        s_cpuFlatOrder.Clear();
-        s_cpuExpanded.clear();
+    st.cpuRows.Update(frame.captureSessionId, frame.applicationFrameSerial, cpuContext, history.frozen, rows);
+    if (generation != st.cpuRows.Generation()) {
+        st.profilerFilter.selectedKey.clear();
+        st.cpuTreeOrder.Clear();
+        st.cpuFlatOrder.Clear();
+        st.cpuExpanded.clear();
     }
-    s_visibleProfTree = {};
-    s_visibleProfTree.frameMs = s_profTree.frameMs;
+    st.visibleProfTree = {};
+    st.visibleProfTree.frameMs = st.profTree.frameMs;
     std::unordered_map<std::string_view, int> indices;
-    for (const auto& entry : s_cpuRows.Rows()) {
+    for (const auto& entry : st.cpuRows.Rows()) {
         const auto& row = entry.value;
         if (row.flat) {
             AnalysisProfFlatRow item;
@@ -610,7 +651,7 @@ void SyncDisplayRows()
             item.calls = row.calls;
             item.totalAvailable = entry.present && row.totalAvailable;
             item.selfAvailable = entry.present && row.selfAvailable;
-            s_visibleProfTree.flat.push_back(std::move(item));
+            st.visibleProfTree.flat.push_back(std::move(item));
         } else {
             AnalysisProfNode item;
             item.name = row.name.c_str();
@@ -622,53 +663,53 @@ void SyncDisplayRows()
             item.depth = row.depth;
             item.totalAvailable = entry.present && row.totalAvailable;
             item.selfAvailable = entry.present && row.selfAvailable;
-            indices.emplace(row.key, static_cast<int>(s_visibleProfTree.nodes.size()));
-            s_visibleProfTree.nodes.push_back(std::move(item));
+            indices.emplace(row.key, static_cast<int>(st.visibleProfTree.nodes.size()));
+            st.visibleProfTree.nodes.push_back(std::move(item));
         }
     }
-    for (const auto& entry : s_cpuRows.Rows()) {
+    for (const auto& entry : st.cpuRows.Rows()) {
         if (entry.value.flat) {
             continue;
         }
         const int index = indices.at(entry.value.key);
         const auto parent = indices.find(entry.value.parentKey);
         if (parent == indices.end()) {
-            s_visibleProfTree.roots.push_back(index);
+            st.visibleProfTree.roots.push_back(index);
         } else {
-            s_visibleProfTree.nodes[static_cast<size_t>(parent->second)].children.push_back(index);
+            st.visibleProfTree.nodes[static_cast<size_t>(parent->second)].children.push_back(index);
         }
     }
-    for (auto item = s_cpuExpanded.begin(); item != s_cpuExpanded.end();) {
+    for (auto item = st.cpuExpanded.begin(); item != st.cpuExpanded.end();) {
         if (!indices.contains(item->first)) {
-            item = s_cpuExpanded.erase(item);
+            item = st.cpuExpanded.erase(item);
         } else {
             ++item;
         }
     }
     const auto& gpu = frame.rendering.gpuProfiler;
-    const bool sourceChanged = !s_displayHasGpuSource || s_displayGpuEpoch != gpu.deviceEpoch || s_displayGpuPhysical != gpu.physicalFrameSerial;
+    const bool sourceChanged = !st.displayHasGpuSource || st.displayGpuEpoch != gpu.deviceEpoch || st.displayGpuPhysical != gpu.physicalFrameSerial;
     const bool newSource = gpu.supported && gpu.available && sourceChanged;
-    const uint64_t gpuGeneration = s_gpuRows.Generation();
+    const uint64_t gpuGeneration = st.gpuRows.Generation();
     const std::string gpuContext = DisplayContext(frame.rendering.gpuCurrentView, true) + "/device/"
-        + std::to_string(gpu.available ? gpu.deviceEpoch : s_displayGpuEpoch);
-    const bool contextChanged = s_displayGpuContext != gpuContext || s_gpuRows.Serial() > frame.applicationFrameSerial || modeChanged;
-    s_gpuRows.Update(frame.captureSessionId, frame.applicationFrameSerial, gpuContext, history.frozen,
+        + std::to_string(gpu.available ? gpu.deviceEpoch : st.displayGpuEpoch);
+    const bool contextChanged = st.displayGpuContext != gpuContext || st.gpuRows.Serial() > frame.applicationFrameSerial || modeChanged;
+    st.gpuRows.Update(frame.captureSessionId, frame.applicationFrameSerial, gpuContext, history.frozen,
         newSource || contextChanged || history.frozen ? detail::BuildGpuDisplayRows(gpu) : std::vector<detail::GpuDisplayRow>{});
-    if (gpuGeneration != s_gpuRows.Generation()) {
-        s_renderHistory.selectedPass.clear();
-        s_gpuOrder.Clear();
+    if (gpuGeneration != st.gpuRows.Generation()) {
+        st.renderHistory.selectedPass.clear();
+        st.gpuOrder.Clear();
     }
-    s_displayGpuContext = gpuContext;
+    st.displayGpuContext = gpuContext;
     if (newSource) {
-        s_displayHasGpuSource = true;
-        s_displayGpuPhysical = gpu.physicalFrameSerial;
-        s_displayGpuEpoch = gpu.deviceEpoch;
+        st.displayHasGpuSource = true;
+        st.displayGpuPhysical = gpu.physicalFrameSerial;
+        st.displayGpuEpoch = gpu.deviceEpoch;
     }
     std::vector<CpuDisplayRow> cpuPasses;
     for (const auto& [name, ms] : frame.rendering.passTimings) {
         cpuPasses.push_back({name, name, {}, {}, 0, ms, 0.0, 0, 0, std::isfinite(ms) && ms >= 0.0, false, true});
     }
-    s_cpuPassRows.Update(frame.captureSessionId, frame.applicationFrameSerial,
+    st.cpuPassRows.Update(frame.captureSessionId, frame.applicationFrameSerial,
         DisplayContext(frame.rendering.gpuCurrentView, true), history.frozen, cpuPasses);
 }
 
@@ -868,8 +909,6 @@ ProfilerCategory ClassifyProfileRecord(const profiler::ProfileRecord& record)
     return { "Others", IM_COL32(140, 140, 140, 225) };
 }
 
-AnalysisProfHistory s_profHistory;
-std::weak_ptr<const PerformanceCapture> s_treeSource;
 
 enum class AnalysisProfCol : int { Name = 0, Category = 1, Total = 2, Self = 3, Share = 4, Calls = 5, Avg = 6, Peak = 7, State = 8, Count = 9 };
 
@@ -878,53 +917,53 @@ struct AnalysisProfSort {
     bool            descending = true;
 };
 
-void SyncPerformanceView()
+void SyncPerformanceView(ProfilerViewState& st)
 {
     const auto& history = GetPerformanceHistory();
-    if (!history.selected || s_treeSource.lock() != history.selected) {
-        s_profTree = {};
+    if (!history.selected || st.treeSource.lock() != history.selected) {
+        st.profTree = {};
         if (history.selected) {
-            s_profTree = BuildRecordedProfTree(*history.selected, ClassifyProfileRecord);
+            st.profTree = BuildRecordedProfTree(*history.selected, ClassifyProfileRecord);
         }
-        s_treeSource = history.selected;
+        st.treeSource = history.selected;
     }
-    const size_t limit = static_cast<size_t>((std::max)(1, s_profilerDisplay.historyFrameLimit));
-    const bool changed = ProjectSelectedHistory(history, s_profHistory.cursor, limit,
+    const size_t limit = static_cast<size_t>((std::max)(1, st.profilerDisplay.historyFrameLimit));
+    const bool changed = ProjectSelectedHistory(history, st.profHistory.cursor, limit,
         [&](const PerformanceCapture& frame) {
             if (history.selected.get() == &frame) {
-                detail::PushAnalysisProfHistory(s_profHistory, s_profTree, frame.cpuFrameElapsedMs, limit);
+                detail::PushAnalysisProfHistory(st.profHistory, st.profTree, frame.cpuFrameElapsedMs, limit);
             } else {
-                detail::PushAnalysisProfHistory(s_profHistory, BuildRecordedProfTree(frame, ClassifyProfileRecord), frame.cpuFrameElapsedMs, limit);
+                detail::PushAnalysisProfHistory(st.profHistory, BuildRecordedProfTree(frame, ClassifyProfileRecord), frame.cpuFrameElapsedMs, limit);
             }
-        }, [] {
-            s_profHistory.frames.clear();
-            s_profHistory.frameMs.clear();
-            s_profHistory.elapsedMs.clear();
-            s_profHistory.unavailableKeys.clear();
-            s_profHistory.completeFrames.clear();
-            s_profHistory.stats.clear();
-            s_profHistory.completeFrameCount = 0;
-            s_profHistory.retainedBytes = 0;
-            s_profHistory.budgetLimited = false;
+        }, [&] {
+            st.profHistory.frames.clear();
+            st.profHistory.frameMs.clear();
+            st.profHistory.elapsedMs.clear();
+            st.profHistory.unavailableKeys.clear();
+            st.profHistory.completeFrames.clear();
+            st.profHistory.stats.clear();
+            st.profHistory.completeFrameCount = 0;
+            st.profHistory.retainedBytes = 0;
+            st.profHistory.budgetLimited = false;
         });
     if (changed) {
-        detail::UpdateAnalysisProfStats(s_profHistory);
+        detail::UpdateAnalysisProfStats(st.profHistory);
     }
-    SyncDisplayRows();
+    SyncDisplayRows(st);
 }
 
-void SyncMemoryView()
+void SyncMemoryView(ProfilerViewState& st)
 {
-    ProjectSelectedHistory(GetMemoryHistory(), s_memHistory.cursor, MemoryHistoryState::kMaxFrames,
-        [](const MemoryProfileSnapshot& frame) {
+    ProjectSelectedHistory(GetMemoryHistory(), st.memHistory.cursor, MemoryHistoryState::kMaxFrames,
+        [&](const MemoryProfileSnapshot& frame) {
             for (const auto& tag : frame.tags) {
-                auto& values = s_memHistory.tagUsedMB[tag.name];
+                auto& values = st.memHistory.tagUsedMB[tag.name];
                 values.push_back(static_cast<float>(tag.stats.used) / (1024.0f * 1024.0f));
                 while (values.size() > MemoryHistoryState::kMaxFrames) {
                     values.pop_front();
                 }
             }
-        }, [] { s_memHistory.tagUsedMB.clear(); s_memHistory.autoFit = true; });
+        }, [&] { st.memHistory.tagUsedMB.clear(); st.memHistory.autoFit = true; });
 }
 
 /// @note GPU 履歴は同名パスでもビューと全世代で分け、同じ遅延結果を複数の CPU フレームで数えない。
@@ -937,74 +976,74 @@ size_t GpuSeriesBytes(const std::string& key, const std::vector<RenderingSample>
     return key.capacity() + 1 + GPU_SERIES_OVERHEAD + values.capacity() * sizeof(RenderingSample);
 }
 
-size_t GpuHistoryBaseBytes()
+size_t GpuHistoryBaseBytes(ProfilerViewState& st)
 {
     // 固定枠は observedFrames の deque/map と作業領域を含む。bucket は MSVC の 2 iterator/slot を上限として数える。
-    return 16 * 1024 + s_renderHistory.passGpuMs.bucket_count() * sizeof(void*) * 2;
+    return 16 * 1024 + st.renderHistory.passGpuMs.bucket_count() * sizeof(void*) * 2;
 }
 
-bool RetireOldestGpuSeries(size_t& bytes)
+bool RetireOldestGpuSeries(ProfilerViewState& st, size_t& bytes)
 {
-    if (s_renderHistory.passGpuMs.empty()) {
+    if (st.renderHistory.passGpuMs.empty()) {
         return false;
     }
-    const auto oldest = std::min_element(s_renderHistory.passGpuMs.begin(), s_renderHistory.passGpuMs.end(),
+    const auto oldest = std::min_element(st.renderHistory.passGpuMs.begin(), st.renderHistory.passGpuMs.end(),
         [](const auto& a, const auto& b) { return a.second.front().observedSerial < b.second.front().observedSerial; });
     bytes -= GpuSeriesBytes(oldest->first, oldest->second);
-    s_renderHistory.passGpuMs.erase(oldest);
-    s_renderHistory.budgetLimited = true;
+    st.renderHistory.passGpuMs.erase(oldest);
+    st.renderHistory.budgetLimited = true;
     return true;
 }
 
 /// @note 新しい文字列・系列・sample の確保前に退役する。大きい key 単体で予算を満たせない場合は派生履歴だけを拒否する。
-bool MakeRoomForGpuHistory(size_t incomingBytes, size_t& bytes)
+bool MakeRoomForGpuHistory(ProfilerViewState& st, size_t incomingBytes, size_t& bytes)
 {
-    if (incomingBytes > GPU_HISTORY_BUDGET - GpuHistoryBaseBytes()) {
-        s_renderHistory.budgetLimited = true;
+    if (incomingBytes > GPU_HISTORY_BUDGET - GpuHistoryBaseBytes(st)) {
+        st.renderHistory.budgetLimited = true;
         return false;
     }
     while (bytes > GPU_HISTORY_BUDGET - incomingBytes)
-        if (!RetireOldestGpuSeries(bytes)) {
+        if (!RetireOldestGpuSeries(st, bytes)) {
             return false;
         }
     return true;
 }
 
-void SyncRenderingView()
+void SyncRenderingView(ProfilerViewState& st)
 {
-    ProjectSelectedHistory(GetPerformanceHistory(), s_renderHistory.cursor, RenderingHistoryState::kMaxFrames,
-        [](const PerformanceCapture& frame) {
+    ProjectSelectedHistory(GetPerformanceHistory(), st.renderHistory.cursor, RenderingHistoryState::kMaxFrames,
+        [&](const PerformanceCapture& frame) {
             // 最大系列数を先に予約し、sample 挿入時の bucket 再確保による一時増幅を避ける。
-            if (s_renderHistory.passGpuMs.bucket_count() < MAX_GPU_SERIES) {
-                s_renderHistory.passGpuMs.reserve(MAX_GPU_SERIES);
+            if (st.renderHistory.passGpuMs.bucket_count() < MAX_GPU_SERIES) {
+                st.renderHistory.passGpuMs.reserve(MAX_GPU_SERIES);
             }
-            s_renderHistory.observedFrames.push_back(frame.applicationFrameSerial);
-            while (s_renderHistory.observedFrames.size() > RenderingHistoryState::kMaxFrames) {
-                s_renderHistory.observedFrames.pop_front();
+            st.renderHistory.observedFrames.push_back(frame.applicationFrameSerial);
+            while (st.renderHistory.observedFrames.size() > RenderingHistoryState::kMaxFrames) {
+                st.renderHistory.observedFrames.pop_front();
             }
-            const uint64_t oldest = s_renderHistory.observedFrames.front();
-            size_t bytes = GpuHistoryBaseBytes();
-            for (auto it = s_renderHistory.passGpuMs.begin(); it != s_renderHistory.passGpuMs.end();) {
+            const uint64_t oldest = st.renderHistory.observedFrames.front();
+            size_t bytes = GpuHistoryBaseBytes(st);
+            for (auto it = st.renderHistory.passGpuMs.begin(); it != st.renderHistory.passGpuMs.end();) {
                 auto& values = it->second;
                 values.erase(std::remove_if(values.begin(), values.end(), [&](const RenderingSample& sample) {
                     return sample.observedSerial < oldest;
                 }), values.end());
                 if (values.empty()) {
-                    it = s_renderHistory.passGpuMs.erase(it);
+                    it = st.renderHistory.passGpuMs.erase(it);
                 } else {
                     bytes += GpuSeriesBytes(it->first, values);
                     ++it;
                 }
             }
             const auto& gpu = frame.rendering.gpuProfiler;
-            const bool newGpuSource = !s_renderHistory.hasGpuSource || gpu.physicalFrameSerial != s_renderHistory.lastGpuPhysicalSerial ||
-                                      gpu.deviceEpoch != s_renderHistory.lastGpuDeviceEpoch;
+            const bool newGpuSource = !st.renderHistory.hasGpuSource || gpu.physicalFrameSerial != st.renderHistory.lastGpuPhysicalSerial ||
+                                      gpu.deviceEpoch != st.renderHistory.lastGpuDeviceEpoch;
             if (!gpu.available || !newGpuSource) {
                 return;
             }
-            s_renderHistory.hasGpuSource = true;
-            s_renderHistory.lastGpuPhysicalSerial = gpu.physicalFrameSerial;
-            s_renderHistory.lastGpuDeviceEpoch = gpu.deviceEpoch;
+            st.renderHistory.hasGpuSource = true;
+            st.renderHistory.lastGpuPhysicalSerial = gpu.physicalFrameSerial;
+            st.renderHistory.lastGpuDeviceEpoch = gpu.deviceEpoch;
             for (const auto& group : detail::BuildGpuPassGroups(gpu)) {
                 if (!group.available || group.gpuMs > (std::numeric_limits<float>::max)()) {
                     continue;
@@ -1012,16 +1051,16 @@ void SyncRenderingView()
                 const auto& pass = *group.source;
                 // key 構築の capacity 丸めを 2 倍で先に確保し、構築後は実 capacity で系列を見積もる。
                 if (pass.name.size() > GPU_HISTORY_BUDGET / 4) {
-                    s_renderHistory.budgetLimited = true;
+                    st.renderHistory.budgetLimited = true;
                     continue;
                 }
                 const size_t temporaryKeyBytes = (pass.name.size() + 288 + 1) * 2 + 64;
-                if (!MakeRoomForGpuHistory(temporaryKeyBytes, bytes)) {
+                if (!MakeRoomForGpuHistory(st, temporaryKeyBytes, bytes)) {
                     continue;
                 }
                 std::string key = detail::GpuPassSeriesKey(pass);
-                const auto found = s_renderHistory.passGpuMs.find(key);
-                if (found != s_renderHistory.passGpuMs.end()) {
+                const auto found = st.renderHistory.passGpuMs.find(key);
+                if (found != st.renderHistory.passGpuMs.end()) {
                     auto& values = found->second;
                     const bool seen = std::any_of(values.begin(), values.end(), [&](const RenderingSample& sample) {
                         return sample.applicationSerial == pass.metadata.applicationFrameSerial && sample.physicalSerial == pass.physicalFrameSerial;
@@ -1036,34 +1075,34 @@ void SyncRenderingView()
                         group.partial || !gpu.complete || gpu.droppedPassCount != 0});
                     continue;
                 }
-                while (s_renderHistory.passGpuMs.size() >= MAX_GPU_SERIES) {
-                    RetireOldestGpuSeries(bytes);
+                while (st.renderHistory.passGpuMs.size() >= MAX_GPU_SERIES) {
+                    RetireOldestGpuSeries(st, bytes);
                 }
                 const size_t reserveBytes = key.capacity() + 1 + GPU_SERIES_OVERHEAD +
                     RenderingHistoryState::kMaxFrames * sizeof(RenderingSample) * 2;
-                if (!MakeRoomForGpuHistory(reserveBytes, bytes)) {
+                if (!MakeRoomForGpuHistory(st, reserveBytes, bytes)) {
                     continue;
                 }
                 std::vector<RenderingSample> values;
                 values.reserve(RenderingHistoryState::kMaxFrames);
                 const size_t incomingBytes = GpuSeriesBytes(key, values);
-                if (!MakeRoomForGpuHistory(incomingBytes, bytes)) {
+                if (!MakeRoomForGpuHistory(st, incomingBytes, bytes)) {
                     continue;
                 }
                 values.push_back({frame.applicationFrameSerial, pass.metadata.applicationFrameSerial, pass.physicalFrameSerial, static_cast<float>(group.gpuMs), group.intervalCount, group.measuredIntervals,
                         group.partial || !gpu.complete || gpu.droppedPassCount != 0});
                 bytes += incomingBytes;
-                s_renderHistory.passGpuMs.emplace(std::move(key), std::move(values));
+                st.renderHistory.passGpuMs.emplace(std::move(key), std::move(values));
             }
-        }, [] {
-            s_renderHistory.passGpuMs.clear();
-            s_renderHistory.observedFrames.clear();
-            s_renderHistory.hasGpuSource = false;
-            s_renderHistory.budgetLimited = false;
+        }, [&] {
+            st.renderHistory.passGpuMs.clear();
+            st.renderHistory.observedFrames.clear();
+            st.renderHistory.hasGpuSource = false;
+            st.renderHistory.budgetLimited = false;
         });
 }
 
-void DrawSelectedFrameTime(float targetMs, float height)
+void DrawSelectedFrameTime(ProfilerViewState& st, float targetMs, float height)
 {
     const auto& selected = GetPerformanceHistory().selected;
     if (!selected) {
@@ -1077,17 +1116,17 @@ void DrawSelectedFrameTime(float targetMs, float height)
     } else {
         ImGui::TextDisabled("Measured frame interval unavailable.");
     }
-    if (!s_profHistory.elapsedMs.empty()) {
-        const std::vector<float> values(s_profHistory.elapsedMs.begin(), s_profHistory.elapsedMs.end());
+    if (!st.profHistory.elapsedMs.empty()) {
+        const std::vector<float> values(st.profHistory.elapsedMs.begin(), st.profHistory.elapsedMs.end());
         DrawAnalysisHistoryPlot("##cpuElapsedHistory", "Main thread frame elapsed (includes waits)", "ms", values,
-                                {-FLT_MIN, height}, s_profHistory.elapsedAutoFit);
+                                {-FLT_MIN, height}, st.profHistory.elapsedAutoFit);
     }
 }
 
-const AnalysisProfHistory::Stat* FindAnalysisProfStat(const std::string& key)
+const AnalysisProfHistory::Stat* FindAnalysisProfStat(ProfilerViewState& st, const std::string& key)
 {
-    const auto it = s_profHistory.stats.find(key);
-    return it == s_profHistory.stats.end() ? nullptr : &it->second;
+    const auto it = st.profHistory.stats.find(key);
+    return it == st.profHistory.stats.end() ? nullptr : &it->second;
 }
 
 int AnalysisProfCategoryIndex(const char* name)
@@ -1100,17 +1139,17 @@ int AnalysisProfCategoryIndex(const char* name)
     return 0;
 }
 
-bool AnalysisProfMatches(const char* name, const ProfilerCategory& category, double ms,
+bool AnalysisProfMatches(ProfilerViewState& st, const char* name, const ProfilerCategory& category, double ms,
                          const std::string& nameFilter)
 {
     if (!nameFilter.empty() && !util::StringUtils::ContainsCI(name, nameFilter)) {
         return false;
     }
-    const int categoryIndex = s_profilerFilter.categoryFilterIndex;
+    const int categoryIndex = st.profilerFilter.categoryFilterIndex;
     if (categoryIndex > 0 && std::strcmp(category.name, k_profilerCategoryNames[categoryIndex]) != 0) {
         return false;
     }
-    if (s_profilerFilter.minMsFilter > 0.0f && ms < static_cast<double>(s_profilerFilter.minMsFilter)) {
+    if (st.profilerFilter.minMsFilter > 0.0f && ms < static_cast<double>(st.profilerFilter.minMsFilter)) {
         return false;
     }
     return true;
@@ -1160,7 +1199,7 @@ void AnalysisShareBar(double value, double total, ImU32 color)
 
 /// @brief カテゴリ別 Self 時間の積み上げバーと、押すと絞り込める凡例。
 /// @note Self で積む。Total だと入れ子のぶん同じ時間を何重にも数える。
-void DrawAnalysisProfCategoryBar(const AnalysisProfTree& tree)
+void DrawAnalysisProfCategoryBar(ProfilerViewState& st, const AnalysisProfTree& tree)
 {
     if (!tree.complete || std::any_of(tree.nodes.begin(), tree.nodes.end(), [](const auto& node) { return !node.selfAvailable; })) {
         ImGui::TextDisabled("Self breakdown unavailable for external, faulted or incomplete intervals.");
@@ -1221,11 +1260,11 @@ void DrawAnalysisProfCategoryBar(const AnalysisProfTree& tree)
         }
 
         const int    categoryIndex = AnalysisProfCategoryIndex(t.name);
-        const bool   active        = categoryIndex != 0 && s_profilerFilter.categoryFilterIndex == categoryIndex;
+        const bool   active        = categoryIndex != 0 && st.profilerFilter.categoryFilterIndex == categoryIndex;
         const ImVec2 cp            = ImGui::GetCursorScreenPos();
         ImGui::PushID(t.name);
         if (ImGui::InvisibleButton("##chip", { chipW, lineH }))
-            s_profilerFilter.categoryFilterIndex = active ? 0 : categoryIndex;
+            st.profilerFilter.categoryFilterIndex = active ? 0 : categoryIndex;
         ImGui::PopID();
         const bool chipHovered = ImGui::IsItemHovered();
         if (chipHovered) {
@@ -1259,7 +1298,7 @@ AnalysisProfSort ReadAnalysisProfSort()
 
 /// @note Node と FlatRow は同じ名前のメンバーを持つので、並べ替えとセル描画を共有する。
 template <class Row>
-double AnalysisProfNumeric(const Row& row, AnalysisProfCol column, bool flat)
+double AnalysisProfNumeric(ProfilerViewState& st, const Row& row, AnalysisProfCol column, bool flat)
 {
     switch (column) {
     case AnalysisProfCol::Total: return row.totalMs;
@@ -1267,11 +1306,11 @@ double AnalysisProfNumeric(const Row& row, AnalysisProfCol column, bool flat)
     case AnalysisProfCol::Share: return flat ? row.selfMs : row.totalMs;
     case AnalysisProfCol::Calls: return static_cast<double>(row.calls);
     case AnalysisProfCol::Avg: {
-        const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(row.key);
+        const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(st, row.key);
         return stat ? stat->avg : 0.0;
     }
     case AnalysisProfCol::Peak: {
-        const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(row.key);
+        const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(st, row.key);
         return stat ? stat->peak : 0.0;
     }
     default: return 0.0;
@@ -1279,7 +1318,7 @@ double AnalysisProfNumeric(const Row& row, AnalysisProfCol column, bool flat)
 }
 
 template <class Row>
-bool AnalysisProfLess(const Row& a, const Row& b, const AnalysisProfSort& sort, bool flat)
+bool AnalysisProfLess(ProfilerViewState& st, const Row& a, const Row& b, const AnalysisProfSort& sort, bool flat)
 {
     int cmp = 0;
     if (sort.column == AnalysisProfCol::Name) {
@@ -1287,18 +1326,18 @@ bool AnalysisProfLess(const Row& a, const Row& b, const AnalysisProfSort& sort, 
     } else if (sort.column == AnalysisProfCol::Category) {
         cmp = std::strcmp(a.category.name, b.category.name);
     } else {
-        const double va = AnalysisProfNumeric(a, sort.column, flat);
-        const double vb = AnalysisProfNumeric(b, sort.column, flat);
+        const double va = AnalysisProfNumeric(st, a, sort.column, flat);
+        const double vb = AnalysisProfNumeric(st, b, sort.column, flat);
         cmp = (va < vb) ? -1 : (va > vb ? 1 : 0);
     }
     return sort.descending ? cmp > 0 : cmp < 0;
 }
 
 template <class Row>
-void DrawAnalysisProfValueCells(const Row& row, bool flat, double frameMs)
+void DrawAnalysisProfValueCells(ProfilerViewState& st, const Row& row, bool flat, double frameMs)
 {
-    const auto entry = std::find_if(s_cpuRows.Rows().begin(), s_cpuRows.Rows().end(), [&](const auto& value) { return value.value.key == row.key; });
-    const bool retained = entry != s_cpuRows.Rows().end() && !entry->present;
+    const auto entry = std::find_if(st.cpuRows.Rows().begin(), st.cpuRows.Rows().end(), [&](const auto& value) { return value.value.key == row.key; });
+    const bool retained = entry != st.cpuRows.Rows().end() && !entry->present;
     const auto timeCell = [&](double ms, bool available, bool lastAvailable) {
         if (retained && lastAvailable) {
             char value[48];
@@ -1321,8 +1360,8 @@ void DrawAnalysisProfValueCells(const Row& row, bool flat, double frameMs)
         ImGui::SetCursorScreenPos({ p.x + sq + 4.0f, p.y });
         ImGui::TextDisabled("%s", row.category.name);
     }
-    ImGui::TableNextColumn(); timeCell(row.totalMs, row.totalAvailable, entry != s_cpuRows.Rows().end() && entry->value.totalAvailable);
-    ImGui::TableNextColumn(); timeCell(row.selfMs, row.selfAvailable, entry != s_cpuRows.Rows().end() && entry->value.selfAvailable);
+    ImGui::TableNextColumn(); timeCell(row.totalMs, row.totalAvailable, entry != st.cpuRows.Rows().end() && entry->value.totalAvailable);
+    ImGui::TableNextColumn(); timeCell(row.selfMs, row.selfAvailable, entry != st.cpuRows.Rows().end() && entry->value.selfAvailable);
     ImGui::TableNextColumn(); if (flat ? row.selfAvailable : row.totalAvailable) AnalysisShareBar(flat ? row.selfMs : row.totalMs, frameMs, row.category.color); else ImGui::TextDisabled("unavailable");
     ImGui::TableNextColumn();
     {
@@ -1336,11 +1375,11 @@ void DrawAnalysisProfValueCells(const Row& row, bool flat, double frameMs)
     }
     ImGui::TableNextColumn();
     if (retained) {
-        ImGui::TextDisabled("missing / %llu frames", static_cast<unsigned long long>(s_cpuRows.Serial() - entry->lastSeenFrame));
+        ImGui::TextDisabled("missing / %llu frames", static_cast<unsigned long long>(st.cpuRows.Serial() - entry->lastSeenFrame));
     } else {
         ImGui::TextDisabled("%s", row.totalAvailable ? "measured" : "unavailable");
     }
-    const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(row.key);
+    const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(st, row.key);
     ImGui::TableNextColumn(); if (stat && stat->available) AnalysisCellMs(stat->avg); else ImGui::TextDisabled("unavailable");
     ImGui::TableNextColumn(); if (stat && stat->available) AnalysisCellMs(stat->peak); else ImGui::TextDisabled("unavailable");
 }
@@ -1380,38 +1419,38 @@ struct AnalysisProfTreeDraw {
     double                   frameMs      = 0.0;
 };
 
-void SortAnalysisProfNodes(std::vector<int>& ids, const AnalysisProfSort& sort)
+void SortAnalysisProfNodes(ProfilerViewState& st, std::vector<int>& ids, const AnalysisProfSort& sort)
 {
     if (sort.column == AnalysisProfCol::Count) {
         return;
     }
     std::stable_sort(ids.begin(), ids.end(), [&](int a, int b) {
-        return s_cpuTreeRanks.at(s_visibleProfTree.nodes[static_cast<size_t>(a)].key)
-            < s_cpuTreeRanks.at(s_visibleProfTree.nodes[static_cast<size_t>(b)].key);
+        return st.cpuTreeRanks.at(st.visibleProfTree.nodes[static_cast<size_t>(a)].key)
+            < st.cpuTreeRanks.at(st.visibleProfTree.nodes[static_cast<size_t>(b)].key);
     });
 }
 
-void ToggleAnalysisProfSelection(const std::string& key, const char* label)
+void ToggleAnalysisProfSelection(ProfilerViewState& st, const std::string& key, const char* label)
 {
-    if (s_profilerFilter.selectedKey == key) {
-        s_profilerFilter.selectedKey.clear();
+    if (st.profilerFilter.selectedKey == key) {
+        st.profilerFilter.selectedKey.clear();
     } else {
-        s_profilerFilter.selectedKey   = key;
-        s_profilerFilter.selectedLabel = label;
+        st.profilerFilter.selectedKey   = key;
+        st.profilerFilter.selectedLabel = label;
     }
-    s_profHistory.autoFit = true;
+    st.profHistory.autoFit = true;
 }
 
-void DrawAnalysisProfTreeRow(int index, const AnalysisProfTreeDraw& dc)
+void DrawAnalysisProfTreeRow(ProfilerViewState& st, int index, const AnalysisProfTreeDraw& dc)
 {
-    const AnalysisProfNode& node = s_visibleProfTree.nodes[static_cast<std::size_t>(index)];
+    const AnalysisProfNode& node = st.visibleProfTree.nodes[static_cast<std::size_t>(index)];
     std::vector<int> children;
     for (const int child : node.children) {
         if ((*dc.visible)[static_cast<std::size_t>(child)]) {
             children.push_back(child);
         }
     }
-    SortAnalysisProfNodes(children, dc.sort);
+    SortAnalysisProfNodes(st, children, dc.sort);
 
     ImGui::TableNextRow();
     ImGui::TableNextColumn();
@@ -1420,13 +1459,13 @@ void DrawAnalysisProfTreeRow(int index, const AnalysisProfTreeDraw& dc)
     if (children.empty()) {
         flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
     }
-    if (s_profilerFilter.selectedKey == node.key) {
+    if (st.profilerFilter.selectedKey == node.key) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
     // 絞り込み中は一致した行の祖先をすべて開く。閉じたままだと «一致したのに見えない» になる。
     if (dc.filterActive) {
         ImGui::SetNextItemOpen(true);
-    } else if (const auto saved = s_cpuExpanded.find(node.key); saved != s_cpuExpanded.end()) {
+    } else if (const auto saved = st.cpuExpanded.find(node.key); saved != st.cpuExpanded.end()) {
         ImGui::SetNextItemOpen(saved->second);
     } else if (node.depth < 2) {
         flags |= ImGuiTreeNodeFlags_DefaultOpen;
@@ -1434,34 +1473,34 @@ void DrawAnalysisProfTreeRow(int index, const AnalysisProfTreeDraw& dc)
 
     const bool open = ImGui::TreeNodeEx(node.key.c_str(), flags, "%s", node.name);
     if (!dc.filterActive && !children.empty()) {
-        s_cpuExpanded[node.key] = open;
+        st.cpuExpanded[node.key] = open;
     }
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen()) {
-        ToggleAnalysisProfSelection(node.key, node.name);
+        ToggleAnalysisProfSelection(st, node.key, node.name);
     }
     ImGui::SetItemTooltip("%s", node.key.c_str());
 
-    DrawAnalysisProfValueCells(node, false, dc.frameMs);
+    DrawAnalysisProfValueCells(st, node, false, dc.frameMs);
 
     if (open && !children.empty()) {
         for (const int child : children) {
-            DrawAnalysisProfTreeRow(child, dc);
+            DrawAnalysisProfTreeRow(st, child, dc);
         }
         ImGui::TreePop();
     }
 }
 
-void DrawAnalysisProfTreeTable(float height)
+void DrawAnalysisProfTreeTable(ProfilerViewState& st, float height)
 {
-    const std::string nameFilter(s_profilerFilter.nameFilter);
-    const bool filterActive = !nameFilter.empty() || s_profilerFilter.categoryFilterIndex > 0 ||
-                              s_profilerFilter.minMsFilter > 0.0f;
+    const std::string nameFilter(st.profilerFilter.nameFilter);
+    const bool filterActive = !nameFilter.empty() || st.profilerFilter.categoryFilterIndex > 0 ||
+                              st.profilerFilter.minMsFilter > 0.0f;
 
     // nodes は親が子より前に並ぶので、後ろから回せば子の判定が先に済む。
-    std::vector<char> visible(s_visibleProfTree.nodes.size(), 0);
-    for (std::size_t i = s_visibleProfTree.nodes.size(); i-- > 0;) {
-        const AnalysisProfNode& node = s_visibleProfTree.nodes[i];
-        bool show = !filterActive || AnalysisProfMatches(node.name, node.category, node.totalMs, nameFilter);
+    std::vector<char> visible(st.visibleProfTree.nodes.size(), 0);
+    for (std::size_t i = st.visibleProfTree.nodes.size(); i-- > 0;) {
+        const AnalysisProfNode& node = st.visibleProfTree.nodes[i];
+        bool show = !filterActive || AnalysisProfMatches(st, node.name, node.category, node.totalMs, nameFilter);
         for (std::size_t c = 0; !show && c < node.children.size(); ++c) {
             show = visible[static_cast<std::size_t>(node.children[c])] != 0;
         }
@@ -1478,38 +1517,38 @@ void DrawAnalysisProfTreeTable(float height)
     dc.visible      = &visible;
     dc.sort         = ReadAnalysisProfSort();
     dc.filterActive = filterActive;
-    dc.frameMs      = s_profTree.frameMs;
+    dc.frameMs      = st.profTree.frameMs;
 
     std::vector<int> ordered;
-    for (size_t i = 0; i < s_visibleProfTree.nodes.size(); ++i) {
+    for (size_t i = 0; i < st.visibleProfTree.nodes.size(); ++i) {
         ordered.push_back(static_cast<int>(i));
     }
     auto* specs = ImGui::TableGetSortSpecs();
-    s_cpuTreeOrder.Apply(ordered, [](int i) -> const std::string& { return s_visibleProfTree.nodes[static_cast<size_t>(i)].key; },
-        [&](int a, int b) { return dc.sort.column != AnalysisProfCol::Count && AnalysisProfLess(s_visibleProfTree.nodes[static_cast<size_t>(a)], s_visibleProfTree.nodes[static_cast<size_t>(b)], dc.sort, false); },
+    st.cpuTreeOrder.Apply(ordered, [&](int i) -> const std::string& { return st.visibleProfTree.nodes[static_cast<size_t>(i)].key; },
+        [&](int a, int b) { return dc.sort.column != AnalysisProfCol::Count && AnalysisProfLess(st, st.visibleProfTree.nodes[static_cast<size_t>(a)], st.visibleProfTree.nodes[static_cast<size_t>(b)], dc.sort, false); },
         static_cast<int>(dc.sort.column) * 2 + static_cast<int>(dc.sort.descending), ImGui::GetTime() * 1000.0, specs && specs->SpecsDirty);
     if (specs) {
         specs->SpecsDirty = false;
     }
-    s_cpuTreeRanks.clear();
+    st.cpuTreeRanks.clear();
     for (size_t i = 0; i < ordered.size(); ++i) {
-        s_cpuTreeRanks.emplace(s_visibleProfTree.nodes[static_cast<size_t>(ordered[i])].key, i);
+        st.cpuTreeRanks.emplace(st.visibleProfTree.nodes[static_cast<size_t>(ordered[i])].key, i);
     }
 
     std::vector<int> roots;
-    for (const int root : s_visibleProfTree.roots) {
+    for (const int root : st.visibleProfTree.roots) {
         if (visible[static_cast<std::size_t>(root)]) {
             roots.push_back(root);
         }
     }
-    SortAnalysisProfNodes(roots, dc.sort);
+    SortAnalysisProfNodes(st, roots, dc.sort);
     // Retired scope IDs must not accumulate in ImGui's window storage; bounded saved expansion is authoritative.
     ImGuiStorage* previousStorage = ImGui::GetStateStorage();
-    s_cpuTreeStorage.Clear();
-    ImGui::SetStateStorage(&s_cpuTreeStorage);
-    ImGui::PushID(static_cast<int>(s_cpuRows.Generation()));
+    st.cpuTreeStorage.Clear();
+    ImGui::SetStateStorage(&st.cpuTreeStorage);
+    ImGui::PushID(static_cast<int>(st.cpuRows.Generation()));
     for (const int root : roots) {
-        DrawAnalysisProfTreeRow(root, dc);
+        DrawAnalysisProfTreeRow(st, root, dc);
     }
     ImGui::PopID();
     ImGui::SetStateStorage(previousStorage);
@@ -1522,14 +1561,14 @@ void DrawAnalysisProfTreeTable(float height)
     ImGui::EndTable();
 }
 
-void DrawAnalysisProfFlatTable(float height)
+void DrawAnalysisProfFlatTable(ProfilerViewState& st, float height)
 {
-    const std::string nameFilter(s_profilerFilter.nameFilter);
+    const std::string nameFilter(st.profilerFilter.nameFilter);
     std::vector<int> rows;
-    rows.reserve(s_visibleProfTree.flat.size());
-    for (std::size_t i = 0; i < s_visibleProfTree.flat.size(); ++i) {
-        const AnalysisProfFlatRow& row = s_visibleProfTree.flat[i];
-        if (!AnalysisProfMatches(row.name, row.category, row.selfMs, nameFilter)) {
+    rows.reserve(st.visibleProfTree.flat.size());
+    for (std::size_t i = 0; i < st.visibleProfTree.flat.size(); ++i) {
+        const AnalysisProfFlatRow& row = st.visibleProfTree.flat[i];
+        if (!AnalysisProfMatches(st, row.name, row.category, row.selfMs, nameFilter)) {
             continue;
         }
         rows.push_back(static_cast<int>(i));
@@ -1543,8 +1582,8 @@ void DrawAnalysisProfFlatTable(float height)
 
     const AnalysisProfSort sort = ReadAnalysisProfSort();
     auto* specs = ImGui::TableGetSortSpecs();
-    s_cpuFlatOrder.Apply(rows, [](int i) -> const std::string& { return s_visibleProfTree.flat[static_cast<size_t>(i)].key; },
-        [&](int a, int b) { return sort.column != AnalysisProfCol::Count && AnalysisProfLess(s_visibleProfTree.flat[static_cast<size_t>(a)], s_visibleProfTree.flat[static_cast<size_t>(b)], sort, true); },
+    st.cpuFlatOrder.Apply(rows, [&](int i) -> const std::string& { return st.visibleProfTree.flat[static_cast<size_t>(i)].key; },
+        [&](int a, int b) { return sort.column != AnalysisProfCol::Count && AnalysisProfLess(st, st.visibleProfTree.flat[static_cast<size_t>(a)], st.visibleProfTree.flat[static_cast<size_t>(b)], sort, true); },
         static_cast<int>(sort.column) * 2 + static_cast<int>(sort.descending), ImGui::GetTime() * 1000.0, specs && specs->SpecsDirty);
     if (specs) {
         specs->SpecsDirty = false;
@@ -1554,16 +1593,16 @@ void DrawAnalysisProfFlatTable(float height)
     clipper.Begin(static_cast<int>(rows.size()));
     while (clipper.Step()) {
         for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-            const AnalysisProfFlatRow& row = s_visibleProfTree.flat[static_cast<std::size_t>(rows[static_cast<std::size_t>(i)])];
+            const AnalysisProfFlatRow& row = st.visibleProfTree.flat[static_cast<std::size_t>(rows[static_cast<std::size_t>(i)])];
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(row.key.c_str());
-            if (ImGui::Selectable(row.name, s_profilerFilter.selectedKey == row.key,
+            if (ImGui::Selectable(row.name, st.profilerFilter.selectedKey == row.key,
                                   ImGuiSelectableFlags_SpanAllColumns)) {
-                ToggleAnalysisProfSelection(row.key, row.name);
+                ToggleAnalysisProfSelection(st, row.key, row.name);
             }
             ImGui::PopID();
-            DrawAnalysisProfValueCells(row, true, s_profTree.frameMs);
+            DrawAnalysisProfValueCells(st, row, true, st.profTree.frameMs);
         }
     }
     if (rows.empty()) {
@@ -1575,14 +1614,14 @@ void DrawAnalysisProfFlatTable(float height)
 }
 
 /// @brief 選択行 (無ければフレーム全体) の履歴。表の下へ常に出す。
-void DrawAnalysisProfGraph()
+void DrawAnalysisProfGraph(ProfilerViewState& st)
 {
-    const bool hasSelection = !s_profilerFilter.selectedKey.empty();
+    const bool hasSelection = !st.profilerFilter.selectedKey.empty();
     if (hasSelection) {
-        const auto entry = std::find_if(s_cpuRows.Rows().begin(), s_cpuRows.Rows().end(), [](const auto& row) { return row.value.key == s_profilerFilter.selectedKey; });
-        ImGui::TextDisabled("Selected row: %s", entry == s_cpuRows.Rows().end() ? "expired or outside this captured frame" : entry->present ? "present" : "missing; last observation retained");
+        const auto entry = std::find_if(st.cpuRows.Rows().begin(), st.cpuRows.Rows().end(), [&](const auto& row) { return row.value.key == st.profilerFilter.selectedKey; });
+        ImGui::TextDisabled("Selected row: %s", entry == st.cpuRows.Rows().end() ? "expired or outside this captured frame" : entry->present ? "present" : "missing; last observation retained");
     }
-    const auto values = detail::AnalysisProfSeriesValues(s_profHistory, hasSelection ? s_profilerFilter.selectedKey : std::string{});
+    const auto values = detail::AnalysisProfSeriesValues(st.profHistory, hasSelection ? st.profilerFilter.selectedKey : std::string{});
     float peak = 0.0f;
     double sum = 0.0;
     size_t validCount = 0;
@@ -1594,7 +1633,7 @@ void DrawAnalysisProfGraph()
         sum += value;
         ++validCount;
     }
-    ImGui::TextUnformatted(hasSelection ? s_profilerFilter.selectedLabel.c_str() : "Root scope sum (may overlap)");
+    ImGui::TextUnformatted(hasSelection ? st.profilerFilter.selectedLabel.c_str() : "Root scope sum (may overlap)");
     ImGui::SameLine();
     if (validCount == 0) {
         ImGui::TextDisabled("No measured history; time unavailable.");
@@ -1611,8 +1650,8 @@ void DrawAnalysisProfGraph()
     if (hasSelection) {
         ImGui::SameLine();
         if (ImGui::SmallButton("x##profGraphClose")) {
-            s_profilerFilter.selectedKey.clear();
-            s_profHistory.autoFit = true;
+            st.profilerFilter.selectedKey.clear();
+            st.profHistory.autoFit = true;
         }
         ImGui::SetItemTooltip("Back to the frame total");
     }
@@ -1622,8 +1661,8 @@ void DrawAnalysisProfGraph()
         ImGui::TextDisabled("No history yet.");
         return;
     }
-    DrawAnalysisHistoryPlot("##profHistory", hasSelection ? s_profilerFilter.selectedLabel.c_str() : "Root scope sum (may overlap)",
-                             "ms", values, { -FLT_MIN, height }, s_profHistory.autoFit);
+    DrawAnalysisHistoryPlot("##profHistory", hasSelection ? st.profilerFilter.selectedLabel.c_str() : "Root scope sum (may overlap)",
+                             "ms", values, { -FLT_MIN, height }, st.profHistory.autoFit);
 }
 
 /// @brief Console から «問題» だけを抜き出して報告へ足す。
@@ -1704,53 +1743,43 @@ void DrawOriginButton(const std::string& origin, int id)
     }
 }
 
-/// @note 生存リソースの集計は台帳を全走査するため、表示用に保持して毎フレームは回さない。
-struct LiveResourceState {
-    std::vector<MemoryLeakGroup> groups;
-    float       elapsed   = 0.0f;
-    bool        collected = false;
-    std::size_t liveCount = 0;
-    std::size_t liveBytes = 0;
-};
-LiveResourceState s_liveResources;
-
 /// @brief 生存中の Renderer リソースを «発生位置ごと» に出す。
 /// @note 同じ file:line の本数で並べる。撒いた数だけ増えているものが先頭に来る。
-void DrawLiveResources(EditorContext& ctx)
+void DrawLiveResources(ProfilerViewState& st, EditorContext& ctx)
 {
     if (ctx.resources == nullptr) {
         return;
     }
 
     constexpr float kRefreshInterval = 0.5f;
-    s_liveResources.elapsed += ImGui::GetIO().DeltaTime;
-    if (s_liveResources.elapsed >= kRefreshInterval || !s_liveResources.collected) {
-        s_liveResources.elapsed   = 0.0f;
-        s_liveResources.collected = true;
-        s_liveResources.groups    = SummarizeLiveResources(*ctx.resources);
-        s_liveResources.liveCount = 0;
-        s_liveResources.liveBytes = 0;
-        for (const MemoryLeakGroup& group : s_liveResources.groups) {
-            s_liveResources.liveCount += group.count;
-            s_liveResources.liveBytes += group.bytes;
+    st.liveResources.elapsed += ImGui::GetIO().DeltaTime;
+    if (st.liveResources.elapsed >= kRefreshInterval || !st.liveResources.collected) {
+        st.liveResources.elapsed   = 0.0f;
+        st.liveResources.collected = true;
+        st.liveResources.groups    = SummarizeLiveResources(*ctx.resources);
+        st.liveResources.liveCount = 0;
+        st.liveResources.liveBytes = 0;
+        for (const MemoryLeakGroup& group : st.liveResources.groups) {
+            st.liveResources.liveCount += group.count;
+            st.liveResources.liveBytes += group.bytes;
         }
     }
 
     char bytes[32]{};
     ImGui::Separator();
     ImGui::Text("Live renderer resources: %zu (%s) / %zu origins",
-                s_liveResources.liveCount,
-                FormatBytes(s_liveResources.liveBytes, bytes),
-                s_liveResources.groups.size());
+                st.liveResources.liveCount,
+                FormatBytes(st.liveResources.liveBytes, bytes),
+                st.liveResources.groups.size());
 
-    if (s_liveResources.groups.empty()) {
+    if (st.liveResources.groups.empty()) {
         return;
     }
 
     constexpr ImGuiTableFlags kFlags =
         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
     const float height =
-        (std::min)(static_cast<float>(s_liveResources.groups.size()) * 22.0f + 28.0f, 200.0f);
+        (std::min)(static_cast<float>(st.liveResources.groups.size()) * 22.0f + 28.0f, 200.0f);
     if (!ImGui::BeginTable("LiveResources##Analysis", 4, kFlags, { -1.0f, height })) {
         return;
     }
@@ -1762,8 +1791,8 @@ void DrawLiveResources(EditorContext& ctx)
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableHeadersRow();
 
-    for (std::size_t i = 0; i < s_liveResources.groups.size(); ++i) {
-        const MemoryLeakGroup& group = s_liveResources.groups[i];
+    for (std::size_t i = 0; i < st.liveResources.groups.size(); ++i) {
+        const MemoryLeakGroup& group = st.liveResources.groups[i];
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::Text("x%zu", group.count);
@@ -1777,17 +1806,6 @@ void DrawLiveResources(EditorContext& ctx)
     }
     ImGui::EndTable();
 }
-
-/// @note リーク差分の比較は台帳を全走査するため、表示用に保持して毎フレームは回さない。
-struct LeakDiffState {
-    MemoryLeakReport live;
-    MemoryLeakReport session;
-    float            elapsed        = 0.0f;
-    float            refreshInterval = 0.5f;
-    bool             autoRefresh    = true;
-    bool             showPinned     = true;
-};
-LeakDiffState s_leakDiff;
 
 void DrawLeakRows(const MemoryLeakReport& report, const char* tableId)
 {
@@ -1856,7 +1874,7 @@ void DrawLeakReportSummary(const MemoryLeakReport& report)
 
 /// @brief Renderer リソースの «基準からの増分» を発生位置ごとに出す。
 /// @note Live 一覧は «今あるもの» の羅列で Play/Stop の作り直しでは余分が読めないため、増えた発生位置だけを残す。
-void DrawLeakDiff(EditorContext& ctx)
+void DrawLeakDiff(ProfilerViewState& st, EditorContext& ctx)
 {
     if (ctx.memoryLeakDiff == nullptr || ctx.resources == nullptr) {
         return;
@@ -1869,24 +1887,24 @@ void DrawLeakDiff(EditorContext& ctx)
 
     if (ImGui::Button("Snapshot##leakDiff")) {
         diff.CaptureBaseline(*ctx.resources, "Manual");
-        s_leakDiff.live = diff.Compare(*ctx.resources);
-        s_leakDiff.elapsed = 0.0f;
+        st.leakDiff.live = diff.Compare(*ctx.resources);
+        st.leakDiff.elapsed = 0.0f;
     }
     ImGui::SameLine();
     if (ImGui::Button("Compare now##leakDiff")) {
-        s_leakDiff.live = diff.Compare(*ctx.resources);
-        s_leakDiff.elapsed = 0.0f;
+        st.leakDiff.live = diff.Compare(*ctx.resources);
+        st.leakDiff.elapsed = 0.0f;
     }
     ImGui::SameLine();
     if (ImGui::Button("Clear##leakDiff")) {
         diff.ClearBaseline();
         // 累計の基準も一緒に捨てる。«ここから数え直す» が押した人の意図。
         diff.ClearSessionBaseline();
-        s_leakDiff.live    = {};
-        s_leakDiff.session = {};
+        st.leakDiff.live    = {};
+        st.leakDiff.session = {};
     }
     ImGui::SameLine();
-    ImGui::Checkbox("Auto##leakDiff", &s_leakDiff.autoRefresh);
+    ImGui::Checkbox("Auto##leakDiff", &st.leakDiff.autoRefresh);
 
     if (!diff.HasBaseline()) {
         ImGui::TextDisabled("No baseline. Press Snapshot, or start Play (a baseline is taken automatically).");
@@ -1894,29 +1912,29 @@ void DrawLeakDiff(EditorContext& ctx)
         ImGui::TextDisabled("Baseline: %s (%zu resources)",
                             diff.GetBaselineLabel().c_str(), diff.GetBaselineCount());
 
-        if (s_leakDiff.autoRefresh) {
-            s_leakDiff.elapsed += ImGui::GetIO().DeltaTime;
-            if (s_leakDiff.elapsed >= s_leakDiff.refreshInterval) {
-                s_leakDiff.elapsed = 0.0f;
+        if (st.leakDiff.autoRefresh) {
+            st.leakDiff.elapsed += ImGui::GetIO().DeltaTime;
+            if (st.leakDiff.elapsed >= st.leakDiff.refreshInterval) {
+                st.leakDiff.elapsed = 0.0f;
                 // 比較は台帳の全走査なので、2 本まとめてこの間隔でだけ回す。
-                s_leakDiff.live = diff.Compare(*ctx.resources);
+                st.leakDiff.live = diff.Compare(*ctx.resources);
                 if (diff.HasSessionBaseline()) {
-                    s_leakDiff.session = diff.CompareSession(*ctx.resources);
+                    st.leakDiff.session = diff.CompareSession(*ctx.resources);
                 }
             }
         }
 
-        if (s_leakDiff.live.valid) {
-            DrawLeakReportSummary(s_leakDiff.live);
-            DrawLeakRows(s_leakDiff.live, "LeakDiffLive##Analysis");
+        if (st.leakDiff.live.valid) {
+            DrawLeakReportSummary(st.leakDiff.live);
+            DrawLeakRows(st.leakDiff.live, "LeakDiffLive##Analysis");
         }
     }
 
     const MemoryLeakReport& pinned = diff.GetPinnedReport();
     if (pinned.valid) {
         ImGui::Spacing();
-        ImGui::Checkbox("Last Play -> Stop##leakDiff", &s_leakDiff.showPinned);
-        if (s_leakDiff.showPinned) {
+        ImGui::Checkbox("Last Play -> Stop##leakDiff", &st.leakDiff.showPinned);
+        if (st.leakDiff.showPinned) {
             DrawLeakReportSummary(pinned);
             DrawLeakRows(pinned, "LeakDiffPinned##Analysis");
         }
@@ -1924,7 +1942,7 @@ void DrawLeakDiff(EditorContext& ctx)
 
     // 累計。«初回だけ増えた» のか «毎回増える» のかは 1 往復では判定できない。
     const int cycles = diff.GetCycleCount();
-    if (s_leakDiff.session.valid && cycles > 0) {
+    if (st.leakDiff.session.valid && cycles > 0) {
         ImGui::Spacing();
         ImGui::Text("Since first Play (%d cycles, last cycle %+lld resources)", cycles,
                     static_cast<long long>(diff.GetLastCycleCountDelta()));
@@ -1935,8 +1953,8 @@ void DrawLeakDiff(EditorContext& ctx)
                               "バイト数は RT の張り直し (ビューポートの寸法) で上下するため、\n"
                               "リークの判定には本数を見てください。");
         }
-        DrawLeakReportSummary(s_leakDiff.session);
-        DrawLeakRows(s_leakDiff.session, "LeakDiffSession##Analysis");
+        DrawLeakReportSummary(st.leakDiff.session);
+        DrawLeakRows(st.leakDiff.session, "LeakDiffSession##Analysis");
     }
 }
 
@@ -1944,10 +1962,11 @@ void DrawLeakDiff(EditorContext& ctx)
 
 void DrawPerformanceCpu(EditorContext& ctx)
 {
-    const ImGuiStyle& st    = ImGui::GetStyle();
-    const float       sp    = st.ItemSpacing.x;
+    ProfilerViewState& st = *ctx.profilerView;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const float       sp    = style.ItemSpacing.x;
     const float       fontH = ImGui::GetFontSize();
-    const auto btnW = [&](const char* s) { return ImGui::CalcTextSize(s, nullptr, true).x + st.FramePadding.x * 2.0f; };
+    const auto btnW = [&](const char* s) { return ImGui::CalcTextSize(s, nullptr, true).x + style.FramePadding.x * 2.0f; };
 
     auto& performanceHistory = GetPerformanceHistory();
     bool enabled = profiler::Profiler::IsEnabled();
@@ -1986,19 +2005,19 @@ void DrawPerformanceCpu(EditorContext& ctx)
     }
     if (ImGui::BeginPopup("##profOptions")) {
         ImGui::SetNextItemWidth(fontH * 10.0f);
-        ImGui::SliderInt("History", &s_profilerDisplay.historyFrameLimit, 10, 240, "%d frames");
-        ImGui::Checkbox("Catch spikes over", &s_profilerDisplay.catchSpikes);
+        ImGui::SliderInt("History", &st.profilerDisplay.historyFrameLimit, 10, 240, "%d frames");
+        ImGui::Checkbox("Catch spikes over", &st.profilerDisplay.catchSpikes);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(fontH * 5.0f);
-        ImGui::DragFloat("##spikeThreshold", &s_profilerDisplay.spikeThresholdMs, 0.5f, 1.0f, 1000.0f, "%.1f ms");
-        s_profilerDisplay.spikeThresholdMs = (std::max)(1.0f, s_profilerDisplay.spikeThresholdMs);
+        ImGui::DragFloat("##spikeThreshold", &st.profilerDisplay.spikeThresholdMs, 0.5f, 1.0f, 1000.0f, "%.1f ms");
+        st.profilerDisplay.spikeThresholdMs = (std::max)(1.0f, st.profilerDisplay.spikeThresholdMs);
         if (ImGui::Button("Clear history")) {
             ClearPerformanceHistory();
-            s_profTree = {};
-            s_profHistory = {};
-            s_renderHistory = {};
-            s_treeSource.reset();
-            ClearDisplayRows();
+            st.profTree = {};
+            st.profHistory = {};
+            st.renderHistory = {};
+            st.treeSource.reset();
+            ClearDisplayRows(st);
         }
         ImGui::TextDisabled("Right-click the table header to show or hide columns.");
         ImGui::EndPopup();
@@ -2015,24 +2034,24 @@ void DrawPerformanceCpu(EditorContext& ctx)
             performanceHistory.frozen = true;
         }
     }
-    SyncPerformanceView();
-    SyncRenderingView();
+    SyncPerformanceView(st);
+    SyncRenderingView(st);
     ImGui::BeginChild("##cpuCaptureSummary", {0.0f, fontH * 15.0f});
     ImGui::TextDisabled("Live values; sort refresh 100 ms. Missing rows retained for 120 application frames.");
     if (!enabled) {
         ImGui::TextDisabled("Recording stopped; displaying retained captures.");
     }
-    if (s_cpuRows.Limited()) {
+    if (st.cpuRows.Limited()) {
         ImGui::TextDisabled("Display row limit reached (2048 rows / 2 MiB); some rows omitted.");
     }
     if (performanceHistory.budgetBlocked) {
         ImGui::TextDisabled("History paused: retained snapshot budget reached.");
     }
-    if (s_profHistory.budgetLimited) {
+    if (st.profHistory.budgetLimited) {
         ImGui::TextDisabled("Scope history range reduced to its 4 MiB derived budget.");
     }
-    if (s_profTree.unavailableReason != nullptr) {
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "%s", s_profTree.unavailableReason);
+    if (st.profTree.unavailableReason != nullptr) {
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.2f, 1.0f), "%s", st.profTree.unavailableReason);
     }
     const auto taskStats = TaskSystem::GetStats();
     const double averageQueueWaitMs = taskStats.completedCount == 0 ? 0.0
@@ -2086,52 +2105,52 @@ void DrawPerformanceCpu(EditorContext& ctx)
         }
     }
 
-    DrawAnalysisProfCategoryBar(s_profTree);
+    DrawAnalysisProfCategoryBar(st, st.profTree);
     ImGui::EndChild();
 
-    if (ImGui::RadioButton("Hierarchy", !s_profilerFilter.flatView)) {
-        s_profilerFilter.flatView = false;
-        s_profHistory.autoFit = true;
+    if (ImGui::RadioButton("Hierarchy", !st.profilerFilter.flatView)) {
+        st.profilerFilter.flatView = false;
+        st.profHistory.autoFit = true;
     }
     ImGui::SetItemTooltip("Call tree. Same-named scopes under one parent are merged (see Calls).");
     ImGui::SameLine();
-    if (ImGui::RadioButton("Flat", s_profilerFilter.flatView)) {
-        s_profilerFilter.flatView = true;
-        s_profHistory.autoFit = true;
+    if (ImGui::RadioButton("Flat", st.profilerFilter.flatView)) {
+        st.profilerFilter.flatView = true;
+        st.profHistory.autoFit = true;
     }
     ImGui::SetItemTooltip("Every scope summed across the frame, sorted by Self time.\n"
                           "Answers \"what spends the most time by itself?\"");
     ImGui::SameLine(0.0f, sp * 2.0f);
 
     ImGui::SetNextItemWidth(fontH * 7.0f);
-    ImGui::Combo("##profCategory", &s_profilerFilter.categoryFilterIndex, k_profilerCategoryNames, k_profilerCategoryCount);
+    ImGui::Combo("##profCategory", &st.profilerFilter.categoryFilterIndex, k_profilerCategoryNames, k_profilerCategoryCount);
     ImGui::SetItemTooltip("Category");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(fontH * 6.0f);
-    ImGui::DragFloat("##profMinMs", &s_profilerFilter.minMsFilter, 0.01f, 0.0f, 100.0f, "min %.2f ms");
-    s_profilerFilter.minMsFilter = (std::max)(0.0f, s_profilerFilter.minMsFilter);
+    ImGui::DragFloat("##profMinMs", &st.profilerFilter.minMsFilter, 0.01f, 0.0f, 100.0f, "min %.2f ms");
+    st.profilerFilter.minMsFilter = (std::max)(0.0f, st.profilerFilter.minMsFilter);
     ImGui::SetItemTooltip("Hide scopes faster than this (drag, or Ctrl+click to type)");
     ImGui::SameLine();
 
-    const bool anyFilter = s_profilerFilter.nameFilter[0] != '\0' || s_profilerFilter.categoryFilterIndex > 0 ||
-                           s_profilerFilter.minMsFilter > 0.0f;
+    const bool anyFilter = st.profilerFilter.nameFilter[0] != '\0' || st.profilerFilter.categoryFilterIndex > 0 ||
+                           st.profilerFilter.minMsFilter > 0.0f;
     const float clearW = anyFilter ? btnW("Clear") + sp : 0.0f;
     ImGui::SetNextItemWidth((std::max)(fontH * 6.0f, ImGui::GetContentRegionAvail().x - clearW));
-    ImGui::InputTextWithHint("##profSearch", "Search scopes...", s_profilerFilter.nameFilter,
-                             sizeof(s_profilerFilter.nameFilter));
+    ImGui::InputTextWithHint("##profSearch", "Search scopes...", st.profilerFilter.nameFilter,
+                             sizeof(st.profilerFilter.nameFilter));
     if (anyFilter) {
         ImGui::SameLine();
         if (ImGui::Button("Clear##profFilter")) {
-            s_profilerFilter.nameFilter[0]       = '\0';
-            s_profilerFilter.categoryFilterIndex = 0;
-            s_profilerFilter.minMsFilter         = 0.0f;
+            st.profilerFilter.nameFilter[0]       = '\0';
+            st.profilerFilter.categoryFilterIndex = 0;
+            st.profilerFilter.minMsFilter         = 0.0f;
         }
     }
 
-    if (s_visibleProfTree.nodes.empty()) {
+    if (st.visibleProfTree.nodes.empty()) {
         ImGui::Spacing();
         if (performanceHistory.selected) {
-            ImGui::TextDisabled("Recorded frame contains no scopes."); DrawAnalysisProfGraph();
+            ImGui::TextDisabled("Recorded frame contains no scopes."); DrawAnalysisProfGraph(st);
         } else {
             ImGui::TextDisabled("%s", enabled ? "Waiting for a completed capture." : "Record is stopped; no retained capture.");
         }
@@ -2140,18 +2159,19 @@ void DrawPerformanceCpu(EditorContext& ctx)
 
     // 表とグラフで高さを分け合う (グラフが画面外へ押し出されないように、先に取り分ける)。
     const float graphH = fontH * 6.0f;
-    const float tableH = (std::max)(fontH * 8.0f, ImGui::GetContentRegionAvail().y - graphH - st.ItemSpacing.y);
-    if (s_profilerFilter.flatView) {
-        DrawAnalysisProfFlatTable(tableH);
+    const float tableH = (std::max)(fontH * 8.0f, ImGui::GetContentRegionAvail().y - graphH - style.ItemSpacing.y);
+    if (st.profilerFilter.flatView) {
+        DrawAnalysisProfFlatTable(st, tableH);
     } else {
-        DrawAnalysisProfTreeTable(tableH);
+        DrawAnalysisProfTreeTable(st, tableH);
     }
 
-    DrawAnalysisProfGraph();
+    DrawAnalysisProfGraph(st);
 }
 
 void DrawMemoryDebug(EditorContext& ctx)
 {
+    ProfilerViewState& st = *ctx.profilerView;
     if (ctx.memorySystem == nullptr || !ctx.memorySystem->IsInitialized()) {
         ImGui::TextDisabled("MemorySystem is not initialized.");
         return;
@@ -2175,7 +2195,7 @@ void DrawMemoryDebug(EditorContext& ctx)
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
         ClearMemoryHistory();
-        s_memHistory = {};
+        st.memHistory = {};
         return;
     }
     if (!memoryHistory.frames.empty()) {
@@ -2190,7 +2210,7 @@ void DrawMemoryDebug(EditorContext& ctx)
             memoryHistory.frozen = true;
         }
     }
-    SyncMemoryView();
+    SyncMemoryView(st);
     if (memoryHistory.budgetBlocked) {
         ImGui::TextDisabled("History paused: retained snapshot budget reached.");
     }
@@ -2224,11 +2244,11 @@ void DrawMemoryDebug(EditorContext& ctx)
     }
 
     ImGui::SetNextItemWidth(200.0f);
-    ImGui::InputText("Filter tags##memory", s_memoryFilter.tagFilter, sizeof(s_memoryFilter.tagFilter));
-    if (s_memoryFilter.tagFilter[0] != '\0') {
+    ImGui::InputText("Filter tags##memory", st.memoryFilter.tagFilter, sizeof(st.memoryFilter.tagFilter));
+    if (st.memoryFilter.tagFilter[0] != '\0') {
         ImGui::SameLine();
         if (ImGui::SmallButton("Clear##memFilter")) {
-            s_memoryFilter.tagFilter[0] = '\0';
+            st.memoryFilter.tagFilter[0] = '\0';
         }
     }
 
@@ -2237,8 +2257,8 @@ void DrawMemoryDebug(EditorContext& ctx)
     tagRows.reserve(kTagCount);
     for (std::size_t i = 0; i < kTagCount && i < selected->tags.size(); ++i) {
         const char* tagName = selected->tags[i].name.c_str();
-        if (s_memoryFilter.tagFilter[0] != '\0' &&
-            std::strstr(tagName, s_memoryFilter.tagFilter) == nullptr) {
+        if (st.memoryFilter.tagFilter[0] != '\0' &&
+            std::strstr(tagName, st.memoryFilter.tagFilter) == nullptr) {
             continue;
         }
         tagRows.push_back({ tagName, tagStats[i] });
@@ -2293,13 +2313,13 @@ void DrawMemoryDebug(EditorContext& ctx)
         ImGui::SeparatorText("Live allocation diagnostics");
         ImGui::Text("Tracked allocations: %zu / %zu", tracker.GetActiveAllocationCount(), tracker.GetMaxTrackedAllocationCount());
         ImGui::Text("Dropped tracking entries: %zu", tracker.GetDroppedAllocationCount());
-        DrawLiveResources(ctx);
-        DrawLeakDiff(ctx);
+        DrawLiveResources(st, ctx);
+        DrawLeakDiff(st, ctx);
     } else {
         ImGui::TextDisabled("Live allocation diagnostics paused while viewing a retained capture.");
     }
 
-    if (!s_memHistory.tagUsedMB.empty()) {
+    if (!st.memHistory.tagUsedMB.empty()) {
         ImGui::Separator();
         ImGui::TextUnformatted("Memory history");
 
@@ -2312,34 +2332,34 @@ void DrawMemoryDebug(EditorContext& ctx)
 
         int selIdx = 0;
         for (int i = 0; i < static_cast<int>(tagNames.size()); ++i) {
-            if (s_memHistory.selectedTag == tagNames[static_cast<std::size_t>(i)]) {
+            if (st.memHistory.selectedTag == tagNames[static_cast<std::size_t>(i)]) {
                 selIdx = i;
                 break;
             }
         }
         ImGui::SetNextItemWidth(200.0f);
         if (ImGui::Combo("Tag##memGraph", &selIdx, tagNames.data(), static_cast<int>(tagNames.size()))) {
-            s_memHistory.selectedTag = tagNames[static_cast<std::size_t>(selIdx)];
-            s_memHistory.autoFit = true;
+            st.memHistory.selectedTag = tagNames[static_cast<std::size_t>(selIdx)];
+            st.memHistory.autoFit = true;
         }
-        if (s_memHistory.selectedTag.empty() && !tagNames.empty()) {
-            s_memHistory.selectedTag = tagNames[0];
+        if (st.memHistory.selectedTag.empty() && !tagNames.empty()) {
+            st.memHistory.selectedTag = tagNames[0];
         }
 
         // RENDERER 以外は追跡側が未実装であり、0 MB の測定結果として描画しない。
         const size_t instrumentedTag = static_cast<size_t>(core::MemoryTag::RENDERER);
         if (instrumentedTag >= selected->tags.size() ||
-            s_memHistory.selectedTag != selected->tags[instrumentedTag].name) {
+            st.memHistory.selectedTag != selected->tags[instrumentedTag].name) {
             ImGui::TextDisabled("History unavailable: this memory tag is not instrumented.");
             return;
         }
-        const auto it = s_memHistory.tagUsedMB.find(s_memHistory.selectedTag);
-        if (it != s_memHistory.tagUsedMB.end() && !it->second.empty()) {
+        const auto it = st.memHistory.tagUsedMB.find(st.memHistory.selectedTag);
+        if (it != st.memHistory.tagUsedMB.end() && !it->second.empty()) {
             const std::vector<float> vals(it->second.begin(), it->second.end());
             ImGui::SameLine();
             ImGui::TextDisabled("%.3f MB", static_cast<double>(vals.back()));
-            DrawAnalysisHistoryPlot("##memHistory", s_memHistory.selectedTag.c_str(), "MB", vals,
-                                     { -1.0f, 60.0f }, s_memHistory.autoFit, nullptr, &s_memHistory);
+            DrawAnalysisHistoryPlot("##memHistory", st.memHistory.selectedTag.c_str(), "MB", vals,
+                                     { -1.0f, 60.0f }, st.memHistory.autoFit, nullptr, &st.memHistory);
         }
     }
 }
@@ -2555,7 +2575,7 @@ void DrawGpuMetadata(const renderer::GpuProfilerViewMetadata& view, uint64_t phy
 }
 
 /// @note CPU パスにはビュー出自がないため、遅延 GPU 区間とは別表で表示する。
-void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, uint64_t cpuSerial)
+void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOverlay::Snapshot& snap, uint64_t cpuSerial)
 {
     const auto& gpu = snap.gpuProfiler;
     const auto summary = detail::SummarizeGpuDisplay(gpu, cpuSerial);
@@ -2565,10 +2585,10 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
     if (!profiler::Profiler::IsEnabled()) {
         ImGui::TextDisabled("Recording stopped; displaying retained captures.");
     }
-    if (s_gpuRows.Limited()) {
+    if (st.gpuRows.Limited()) {
         ImGui::TextDisabled("Display row limit reached (512 rows / 1 MiB); some rows omitted.");
     }
-    if (s_renderHistory.budgetLimited) {
+    if (st.renderHistory.budgetLimited) {
         ImGui::TextDisabled("GPU history reduced or skipped to its 2 MiB derived budget.");
     }
     ImGui::TextDisabled("CPU application frame %llu; CPU/GPU observations are not joined.", static_cast<unsigned long long>(cpuSerial));
@@ -2599,7 +2619,7 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
     ImGui::EndChild();
 
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##renderPassFilter", "Filter passes...", s_renderingFilter.passFilter, sizeof(s_renderingFilter.passFilter));
+    ImGui::InputTextWithHint("##renderPassFilter", "Filter passes...", st.renderingFilter.passFilter, sizeof(st.renderingFilter.passFilter));
     struct PassRow {
         detail::GpuPassGroup group;
         std::string key;
@@ -2612,10 +2632,10 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
         uint64_t lastSeenFrame = 0;
     };
     std::vector<PassRow> rows;
-    const std::string filter(s_renderingFilter.passFilter);
+    const std::string filter(st.renderingFilter.passFilter);
     const double passSumMs = summary.passSumMs;
     double shownMs = 0.0;
-    for (const auto& entry : s_gpuRows.Rows()) {
+    for (const auto& entry : st.gpuRows.Rows()) {
         const auto& value = entry.value;
         const auto& pass = value.source;
         if (!filter.empty() && !util::StringUtils::ContainsCI(pass.name, filter)) {
@@ -2630,7 +2650,7 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
         if (!row.retained && value.available) {
             shownMs += value.gpuMs;
         }
-        if (const auto history = s_renderHistory.passGpuMs.find(row.key); history != s_renderHistory.passGpuMs.end() && !history->second.empty()) {
+        if (const auto history = st.renderHistory.passGpuMs.find(row.key); history != st.renderHistory.passGpuMs.end() && !history->second.empty()) {
             row.hasHistory = true;
             for (const auto& sample : history->second) {
                 row.avgMs += sample.ms;
@@ -2674,7 +2694,7 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
                 default: return 0.0;
                 }
             };
-            s_gpuOrder.Apply(rows, [](const PassRow& row) -> const std::string& { return row.rowKey; }, [&](const PassRow& a, const PassRow& b) {
+            st.gpuOrder.Apply(rows, [](const PassRow& row) -> const std::string& { return row.rowKey; }, [&](const PassRow& a, const PassRow& b) {
                 const int comparison = column == AnalysisPassCol::Name ? a.group.source->name.compare(b.group.source->name) :
                     value(a) < value(b) ? -1 : value(a) > value(b) ? 1 : 0;
                 return descending ? comparison > 0 : comparison < 0;
@@ -2687,10 +2707,10 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
             const std::string label = pass.name + " (" + std::to_string(row.group.measuredIntervals) + "/"
                 + std::to_string(row.group.intervalCount) + " intervals)###pass";
             ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::PushID(row.rowKey.c_str());
-            if (ImGui::Selectable(label.c_str(), s_renderHistory.selectedPass == row.key, ImGuiSelectableFlags_SpanAllColumns)) {
-                s_renderHistory.selectedPass = s_renderHistory.selectedPass == row.key ? std::string{} : row.key;
-                s_renderHistory.selectedPassLabel = pass.name + " / same-name interval sum";
-                s_renderHistory.autoFit = true;
+            if (ImGui::Selectable(label.c_str(), st.renderHistory.selectedPass == row.key, ImGuiSelectableFlags_SpanAllColumns)) {
+                st.renderHistory.selectedPass = st.renderHistory.selectedPass == row.key ? std::string{} : row.key;
+                st.renderHistory.selectedPassLabel = pass.name + " / same-name interval sum";
+                st.renderHistory.autoFit = true;
             }
             ImGui::PopID();
             if (ImGui::IsItemHovered()) {
@@ -2748,14 +2768,14 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
     }
     ImGui::TextDisabled("* Avg/Peak includes partial capture sums; hover the pass for its partial sample count.");
     ImGui::BeginChild("##gpuHistoryRegion", {0.0f, fontH * 8.0f});
-    if (const auto history = s_renderHistory.passGpuMs.find(s_renderHistory.selectedPass);
-        history != s_renderHistory.passGpuMs.end() && !history->second.empty()) {
+    if (const auto history = st.renderHistory.passGpuMs.find(st.renderHistory.selectedPass);
+        history != st.renderHistory.passGpuMs.end() && !history->second.empty()) {
         std::vector<float> values;
         values.reserve(history->second.size());
         double sum = 0.0;
         float peak = 0.0f;
         size_t partialSamples = 0;
-        const auto plotSamples = detail::BuildGpuObservationPlot(history->second, s_renderHistory.observedFrames);
+        const auto plotSamples = detail::BuildGpuObservationPlot(history->second, st.renderHistory.observedFrames);
         for (const auto& sample : plotSamples) {
             values.push_back(sample.ms);
         }
@@ -2766,7 +2786,7 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
                 ++partialSamples;
             }
         }
-        ImGui::Text("%s / %zu distinct GPU samples", s_renderHistory.selectedPassLabel.c_str(), history->second.size());
+        ImGui::Text("%s / %zu distinct GPU samples", st.renderHistory.selectedPassLabel.c_str(), history->second.size());
         ImGui::TextDisabled("Gaps mark captures without a new GPU measurement; retained values are not plotted as new samples.");
         if (partialSamples != 0) {
             ImGui::TextDisabled("History includes %zu partial capture sums; missing intervals are not filled with zero.", partialSamples);
@@ -2776,16 +2796,16 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
                              sum / static_cast<double>(history->second.size()), static_cast<double>(peak));
         ImGui::SameLine();
         if (ImGui::SmallButton("x##renderGraphClose")) {
-            s_renderHistory.selectedPass.clear();
-            s_renderHistory.autoFit = true;
+            st.renderHistory.selectedPass.clear();
+            st.renderHistory.autoFit = true;
         }
-        DrawAnalysisHistoryPlot("##renderHistory", s_renderHistory.selectedPassLabel.c_str(), "ms", values,
-                                {-FLT_MIN, fontH * 4.0f}, s_renderHistory.autoFit, &plotSamples);
+        DrawAnalysisHistoryPlot("##renderHistory", st.renderHistory.selectedPassLabel.c_str(), "ms", values,
+                                {-FLT_MIN, fontH * 4.0f}, st.renderHistory.autoFit, &plotSamples);
     } else {
-        if (!s_renderHistory.selectedPass.empty()) {
-            ImGui::TextDisabled("Selected GPU series expired or has no measured history: %s", s_renderHistory.selectedPassLabel.c_str());
+        if (!st.renderHistory.selectedPass.empty()) {
+            ImGui::TextDisabled("Selected GPU series expired or has no measured history: %s", st.renderHistory.selectedPassLabel.c_str());
             if (ImGui::SmallButton("Clear selection##expiredGpu")) {
-                s_renderHistory.selectedPass.clear();
+                st.renderHistory.selectedPass.clear();
             }
         } else {
             ImGui::TextDisabled("Select a GPU pass with retained measurements to plot its history.");
@@ -2794,13 +2814,13 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
     ImGui::EndChild();
     if (ImGui::CollapsingHeader("CPU passes / separate observation")) {
         ImGui::TextDisabled("CPU view metadata unavailable; same-named GPU rows do not identify this CPU observation.");
-        if (s_cpuPassRows.Limited()) {
+        if (st.cpuPassRows.Limited()) {
             ImGui::TextDisabled("CPU pass display limited to 128 rows / 256 KiB.");
         }
         if (ImGui::BeginTable("CpuPasses##Analysis", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY,
             {0.0f, fontH * 8.0f})) {
             ImGui::TableSetupColumn("Pass"); ImGui::TableSetupColumn("CPU ms"); ImGui::TableSetupColumn("Observation"); ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
-            for (const auto& entry : s_cpuPassRows.Rows()) {
+            for (const auto& entry : st.cpuPassRows.Rows()) {
                 const auto& row = entry.value;
                 ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextUnformatted(row.name.c_str());
                 ImGui::TableNextColumn();
@@ -2823,13 +2843,12 @@ void DrawAnalysisGpuPasses(const renderer::RenderDebugOverlay::Snapshot& snap, u
     }
 }
 
-/// @note InputTextMultiline は可変バッファを要求するので、構成テキストの写しを持つ。
-std::string s_renderPlanText;
 
 }
 
 void DrawPerformanceRendering(EditorContext& ctx)
 {
+    ProfilerViewState& st = *ctx.profilerView;
     auto& history = GetPerformanceHistory();
     bool recording = profiler::Profiler::IsEnabled();
     if (ImGui::Checkbox("Record", &recording)) {
@@ -2849,11 +2868,11 @@ void DrawPerformanceRendering(EditorContext& ctx)
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
         ClearPerformanceHistory();
-        s_profTree = {};
-        s_profHistory = {};
-        s_renderHistory = {};
-        s_treeSource.reset();
-        ClearDisplayRows();
+        st.profTree = {};
+        st.profHistory = {};
+        st.renderHistory = {};
+        st.treeSource.reset();
+        ClearDisplayRows(st);
         return;
     }
     if (!history.frames.empty()) {
@@ -2865,8 +2884,8 @@ void DrawPerformanceRendering(EditorContext& ctx)
             history.frozen = true;
         }
     }
-    SyncPerformanceView();
-    SyncRenderingView();
+    SyncPerformanceView(st);
+    SyncRenderingView(st);
     if (history.budgetBlocked) {
         ImGui::TextDisabled("History paused: retained snapshot budget reached.");
     }
@@ -2882,7 +2901,7 @@ void DrawPerformanceRendering(EditorContext& ctx)
     ImGui::Text("Session %llu / application frame %llu", static_cast<unsigned long long>(selected->captureSessionId),
         static_cast<unsigned long long>(selected->applicationFrameSerial));
     ImGui::TextDisabled("CPU budget %.1f ms (%d fps)", targetMs, targetFps);
-    DrawSelectedFrameTime(targetMs, fontH * 3.0f);
+    DrawSelectedFrameTime(st, targetMs, fontH * 3.0f);
     ImGui::Spacing();
 
     if (snap.width != 0 && snap.height != 0) {
@@ -2897,7 +2916,7 @@ void DrawPerformanceRendering(EditorContext& ctx)
     // Profiler タブは CPU スコープのみ表示するため、GPU 負荷のボトルネックはここで可視化する。
     ImGui::Spacing();
     ImGui::SeparatorText("GPU passes");
-    DrawAnalysisGpuPasses(snap, selected->applicationFrameSerial);
+    DrawAnalysisGpuPasses(st, snap, selected->applicationFrameSerial);
 
     // 画像から判別できない実行順・カリング・エイリアス割り当ての変更を、テキスト差分で比較できるようにする。
     ImGui::Spacing();
@@ -2931,13 +2950,13 @@ void DrawPerformanceRendering(EditorContext& ctx)
             // 読み取り専用の入力欄: 差分箇所だけ範囲選択してコピーしたいため。TextUnformatted は全文コピーしかできない。
             constexpr size_t PREVIEW_LIMIT = 1024 * 1024;
             const size_t previewSize = (std::min)(snap.planDescription.size(), PREVIEW_LIMIT);
-            if (s_renderPlanText.size() != previewSize || snap.planDescription.compare(0, previewSize, s_renderPlanText) != 0) {
-                s_renderPlanText.assign(snap.planDescription, 0, previewSize);
+            if (st.renderPlanText.size() != previewSize || snap.planDescription.compare(0, previewSize, st.renderPlanText) != 0) {
+                st.renderPlanText.assign(snap.planDescription, 0, previewSize);
             }
             if (previewSize != snap.planDescription.size()) {
                 ImGui::TextDisabled("Preview limited to 1 MiB; Copy and Save retain the complete owned plan.");
             }
-            ImGui::InputTextMultiline("##renderPlanText", s_renderPlanText.data(), s_renderPlanText.size() + 1,
+            ImGui::InputTextMultiline("##renderPlanText", st.renderPlanText.data(), st.renderPlanText.size() + 1,
                                       { -FLT_MIN, fontH * 16.0f }, ImGuiInputTextFlags_ReadOnly);
         }
     }
@@ -2945,23 +2964,23 @@ void DrawPerformanceRendering(EditorContext& ctx)
 
 void TickProfilerWidgets(EditorContext& ctx)
 {
-    (void)ctx;
+    ProfilerViewState& st = *ctx.profilerView;
     auto& history = GetPerformanceHistory();
     for (const auto& frame : history.frames) {
-        if (frame->captureSessionId < s_profilerDisplay.lastObservedSession ||
-            (frame->captureSessionId == s_profilerDisplay.lastObservedSession && frame->applicationFrameSerial <= s_profilerDisplay.lastObservedSerial)) {
+        if (frame->captureSessionId < st.profilerDisplay.lastObservedSession ||
+            (frame->captureSessionId == st.profilerDisplay.lastObservedSession && frame->applicationFrameSerial <= st.profilerDisplay.lastObservedSerial)) {
             continue;
         }
-        s_profilerDisplay.lastObservedSession = frame->captureSessionId;
-        s_profilerDisplay.lastObservedSerial = frame->applicationFrameSerial;
-        if (s_profilerDisplay.catchSpikes && frame->wallFrameIntervalAvailable && frame->wallFrameIntervalMs >= s_profilerDisplay.spikeThresholdMs &&
+        st.profilerDisplay.lastObservedSession = frame->captureSessionId;
+        st.profilerDisplay.lastObservedSerial = frame->applicationFrameSerial;
+        if (st.profilerDisplay.catchSpikes && frame->wallFrameIntervalAvailable && frame->wallFrameIntervalMs >= st.profilerDisplay.spikeThresholdMs &&
             (!history.spike || frame->wallFrameIntervalMs > history.spike->wallFrameIntervalMs)) {
             history.spike = frame;
         }
     }
-    SyncPerformanceView();
-    SyncMemoryView();
-    SyncRenderingView();
+    SyncPerformanceView(st);
+    SyncMemoryView(st);
+    SyncRenderingView(st);
 }
 
 void RegisterProfilerViewOperators(OperatorRegistry& registry)
@@ -2997,17 +3016,18 @@ void RegisterProfilerViewOperators(OperatorRegistry& registry)
                     {"spikeThresholdMs", OpParamType::Float, "Spike duration threshold", false, {}}
                 };
             }
-            op.exec = [memory, configure](OpContext&, const OpArgs& args) {
-                auto* filter = memory ? s_memoryFilter.tagFilter : s_profilerFilter.nameFilter;
-                const size_t capacity = memory ? sizeof(s_memoryFilter.tagFilter) : sizeof(s_profilerFilter.nameFilter);
+            op.exec = [memory, configure](OpContext& opContext, const OpArgs& args) {
+                ProfilerViewState& st = *opContext.ctx.profilerView;
+                auto* filter = memory ? st.memoryFilter.tagFilter : st.profilerFilter.nameFilter;
+                const size_t capacity = memory ? sizeof(st.memoryFilter.tagFilter) : sizeof(st.profilerFilter.nameFilter);
                 if (configure) {
                     const auto search = args.GetString("search");
                     if (search.size() >= capacity || search.find('\0') != std::string::npos) {
                         return OpResult::Err("BAD_ARG", "search");
                     }
                     if (memory) {
-                        const auto tag = args.GetString("tag", s_memHistory.selectedTag);
-                        if (args.Has("tag") && !tag.empty() && !s_memHistory.tagUsedMB.contains(tag)) {
+                        const auto tag = args.GetString("tag", st.memHistory.selectedTag);
+                        if (args.Has("tag") && !tag.empty() && !st.memHistory.tagUsedMB.contains(tag)) {
                             return OpResult::Err("BAD_ARG", "tag");
                         }
                         const bool axis = args.Has("xMin") || args.Has("xMax") || args.Has("yMin") || args.Has("yMax");
@@ -3028,35 +3048,35 @@ void RegisterProfilerViewOperators(OperatorRegistry& registry)
                             }
                         }
 
-                        const bool autoFit = args.GetBool("autoFit", tag != s_memHistory.selectedTag || s_memHistory.autoFit);
-                        s_memHistory.selectedTag = tag;
-                        s_memHistory.autoFit = !axis && autoFit;
-                        if (s_memHistory.autoFit) {
-                            s_memHistory.applyLimits = false;
+                        const bool autoFit = args.GetBool("autoFit", tag != st.memHistory.selectedTag || st.memHistory.autoFit);
+                        st.memHistory.selectedTag = tag;
+                        st.memHistory.autoFit = !axis && autoFit;
+                        if (st.memHistory.autoFit) {
+                            st.memHistory.applyLimits = false;
                         }
                         if (axis) {
-                            s_memHistory.limits.emplace(xMin, xMax, yMin, yMax);
-                            s_memHistory.applyLimits = true;
+                            st.memHistory.limits.emplace(xMin, xMax, yMin, yMax);
+                            st.memHistory.applyLimits = true;
                         }
                     } else {
-                        const auto category = args.GetString("category", k_profilerCategoryNames[s_profilerFilter.categoryFilterIndex]);
+                        const auto category = args.GetString("category", k_profilerCategoryNames[st.profilerFilter.categoryFilterIndex]);
                         const auto categoryIt = std::find(std::begin(k_profilerCategoryNames), std::end(k_profilerCategoryNames), category);
-                        const int frames = args.GetInt("historyFrames", s_profilerDisplay.historyFrameLimit);
-                        const float minMs = args.GetFloat("minMs", s_profilerFilter.minMsFilter);
-                        const float threshold = args.GetFloat("spikeThresholdMs", s_profilerDisplay.spikeThresholdMs);
+                        const int frames = args.GetInt("historyFrames", st.profilerDisplay.historyFrameLimit);
+                        const float minMs = args.GetFloat("minMs", st.profilerFilter.minMsFilter);
+                        const float threshold = args.GetFloat("spikeThresholdMs", st.profilerDisplay.spikeThresholdMs);
                         if (categoryIt == std::end(k_profilerCategoryNames) || frames < 10 || frames > 240
                             || !std::isfinite(minMs) || minMs < 0 || !(threshold >= 1 && threshold <= 1000)) {
                             return OpResult::Err("BAD_ARG", "category/historyFrames/minMs/spikeThresholdMs");
                         }
-                        s_profilerFilter.categoryFilterIndex = static_cast<int>(categoryIt - std::begin(k_profilerCategoryNames));
-                        s_profilerFilter.minMsFilter = minMs;
+                        st.profilerFilter.categoryFilterIndex = static_cast<int>(categoryIt - std::begin(k_profilerCategoryNames));
+                        st.profilerFilter.minMsFilter = minMs;
                         if (args.Has("flat")) {
-                            s_profilerFilter.flatView = args.GetBool("flat");
-                            s_profHistory.autoFit = true;
+                            st.profilerFilter.flatView = args.GetBool("flat");
+                            st.profHistory.autoFit = true;
                         }
-                        s_profilerDisplay.historyFrameLimit = frames;
-                        s_profilerDisplay.spikeThresholdMs = threshold;
-                        s_profilerDisplay.catchSpikes = args.GetBool("catchSpikes", s_profilerDisplay.catchSpikes);
+                        st.profilerDisplay.historyFrameLimit = frames;
+                        st.profilerDisplay.spikeThresholdMs = threshold;
+                        st.profilerDisplay.catchSpikes = args.GetBool("catchSpikes", st.profilerDisplay.catchSpikes);
                     }
                     if (args.Has("search")) {
                         std::copy(search.begin(), search.end(), filter);
@@ -3066,22 +3086,22 @@ void RegisterProfilerViewOperators(OperatorRegistry& registry)
                 auto data = OpData::MakeObject();
                 data.Set("search", std::string(filter));
                 if (memory) {
-                    data.Set("tag", s_memHistory.selectedTag);
-                    data.Set("autoFit", s_memHistory.autoFit);
-                    if (s_memHistory.limits) {
-                        const auto& limits = *s_memHistory.limits;
+                    data.Set("tag", st.memHistory.selectedTag);
+                    data.Set("autoFit", st.memHistory.autoFit);
+                    if (st.memHistory.limits) {
+                        const auto& limits = *st.memHistory.limits;
                         data.Set("xMin", limits.X.Min);
                         data.Set("xMax", limits.X.Max);
                         data.Set("yMin", limits.Y.Min);
                         data.Set("yMax", limits.Y.Max);
                     }
                 } else {
-                    data.Set("category", k_profilerCategoryNames[s_profilerFilter.categoryFilterIndex]);
-                    data.Set("minMs", s_profilerFilter.minMsFilter);
-                    data.Set("flat", s_profilerFilter.flatView);
-                    data.Set("historyFrames", s_profilerDisplay.historyFrameLimit);
-                    data.Set("catchSpikes", s_profilerDisplay.catchSpikes);
-                    data.Set("spikeThresholdMs", s_profilerDisplay.spikeThresholdMs);
+                    data.Set("category", k_profilerCategoryNames[st.profilerFilter.categoryFilterIndex]);
+                    data.Set("minMs", st.profilerFilter.minMsFilter);
+                    data.Set("flat", st.profilerFilter.flatView);
+                    data.Set("historyFrames", st.profilerDisplay.historyFrameLimit);
+                    data.Set("catchSpikes", st.profilerDisplay.catchSpikes);
+                    data.Set("spikeThresholdMs", st.profilerDisplay.spikeThresholdMs);
                 }
                 return OpResult::Data(std::move(data));
             };
@@ -3090,17 +3110,17 @@ void RegisterProfilerViewOperators(OperatorRegistry& registry)
     }
 }
 
-void ResetProfilerWidgets()
+void ResetProfilerWidgets(ProfilerViewState& st)
 {
-    s_profilerDisplay = {};
-    s_profilerFilter = {};
-    s_profTree = {};
-    s_profHistory = {};
-    s_memHistory = {};
-    s_renderHistory = {};
-    s_treeSource.reset();
-    s_renderPlanText.clear();
-    ClearDisplayRows();
+    st.profilerDisplay = {};
+    st.profilerFilter = {};
+    st.profTree = {};
+    st.profHistory = {};
+    st.memHistory = {};
+    st.renderHistory = {};
+    st.treeSource.reset();
+    st.renderPlanText.clear();
+    ClearDisplayRows(st);
 }
 
 }

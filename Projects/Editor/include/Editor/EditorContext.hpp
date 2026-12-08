@@ -43,6 +43,7 @@ namespace fbzz::editor {
 
 struct InspectorComponentDrawCollector;
 struct FiberPaintTransaction;
+struct ProfilerViewState;
 
 struct EditorContext {
     /// @note  Animation Graph 上で選択中の編集対象をパネル間で共有する。
@@ -557,6 +558,7 @@ struct EditorContext {
     /// @note  Util (非所有)
     HotkeyManager*      hotkeyManager = nullptr; ///< EditorApp が所有するショートカット管理器。
     UndoStack*          undoStack   = nullptr; ///< EditorApp が所有する現在の編集操作の Undo / Redo 履歴。
+    ProfilerViewState*  profilerView = nullptr; ///< EditorApp が所有する Profiler / Memory 診断表示の UI 状態。パネル・Operator・Tick が共有する。
     /// @note  エディター操作の登録簿 (EditorApp 所有)。メニュー・ホットキー・パレットに加え、AI Command Bus の editor.op.list / editor.op.invoke がここを読む。
     /// @note AI 専用の実装経路を作らないための唯一の入口。
     /// @see Docs/design/editor-operator-model.md

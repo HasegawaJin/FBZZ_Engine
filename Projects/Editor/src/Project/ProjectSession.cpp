@@ -242,7 +242,9 @@ bool ProjectSession::Open(const std::string& projectRoot, const std::string& pro
     scene::ScriptProfiler::AdvanceRuntimeEpoch();
     scene::ScriptProfiler::SetExecutionMode(false);
     ResetProfilerHistory();
-    ResetProfilerWidgets();
+    if (ctx.profilerView) {
+        ResetProfilerWidgets(*ctx.profilerView);
+    }
     if (!ctx.activeScene || !ctx.resources) {
         return false;
     }

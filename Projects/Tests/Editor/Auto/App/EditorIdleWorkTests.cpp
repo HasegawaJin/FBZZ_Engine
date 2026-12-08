@@ -23,6 +23,7 @@
 #include <Engine/Core/Concurrency/TaskSystem.hpp>
 #include <Core/Util/FileSystem.hpp>
 #include "Panels/Inspector/InspectorCommon.hpp"
+#include "Panels/Inspector/InspectorTerrainWaterState.hpp"
 #include "Panels/Viewport/ViewportCommon.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -100,11 +101,12 @@ protected:
     }
     void TerrainFrame(scene::GameObject& object, const char* action = nullptr)
     {
-        Frame([&] { editor::DrawTerrainWaterInspectors(&object, Context(), m_clipboard, m_clipboardType); }, action);
+        Frame([&] { editor::DrawTerrainWaterInspectors(&object, Context(), m_terrainWaterState, m_clipboard, m_clipboardType); }, action);
     }
     editor::UndoStack m_undo;
     ImGuiContext* m_previous = nullptr;
     ImGuiContext* m_gui = nullptr;
+    editor::TerrainWaterInspectorState m_terrainWaterState;
     std::any m_clipboard;
     const std::type_info* m_clipboardType = nullptr;
 };

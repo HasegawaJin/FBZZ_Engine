@@ -47,6 +47,12 @@ namespace fbzz::editor::assetrefs { class Scan; }
 
 namespace fbzz::editor {
 
+/// Model Import Settings で保存・適用できる名前付きインポート設定。
+struct ImportPreset {
+    std::string      name;    ///< プリセット名。.import_presets 配下のファイル名になる。
+    FbxImportOptions options; ///< プリセットが持つ FBX インポート設定。
+};
+
 /// @note サムネイルと種別アイコンのテクスチャの寿命は AssetThumbnailService が持つ。パネルは一覧の描画と入力だけを行う。
 class AssetBrowserPanel : public IPanel {
 public:
@@ -467,6 +473,9 @@ private:
     std::future<FbxScanResult>  m_scanFuture; ///< 未インポート原本の非同期走査の結果を受け取る future。
     FbxScanResult               m_scanResult; ///< プロジェクト内の原本走査で直近に得られた検出結果。
     bool                        m_scanPending = false; ///< 非同期の原本走査から受け取る結果があるか。
+    std::vector<ImportPreset>   m_importPresets; ///< Model Import Settings に出す、プロジェクト内のプリセット一覧。
+    int                         m_importPresetSel = -1; ///< m_importPresets の選択中の添字。未選択は -1。
+    char                        m_importPresetNameBuf[64] = {}; ///< 新規プリセット名の入力欄。
 
     /// @note 5-2: Find References ポップアップ
     struct FindRefsState {

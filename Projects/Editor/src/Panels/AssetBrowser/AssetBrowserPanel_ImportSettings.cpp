@@ -18,11 +18,6 @@ namespace fbzz::editor {
 
 namespace {
 
-struct ImportPreset {
-    std::string      name;
-    FbxImportOptions options;
-};
-
 std::string GetPresetsDir(const std::string& rootPath)
 {
     return util::FileSystem::PathToUtf8(
@@ -571,15 +566,10 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
 
     // 初期化（ポップアップが開くたびに実行）
     const std::string presetsDir = GetPresetsDir(m_rootPath);
-    static std::vector<ImportPreset> s_presets;
-    static std::size_t               s_loadRevision = static_cast<std::size_t>(-1);
-    static int                       s_presetSel = -1;
-    static char                      s_presetNameBuf[64] = {};
     if (initPanel) {
-        s_presets      = LoadPresetsFromDir(presetsDir);
-        s_loadRevision = 0;
-        s_presetSel    = -1;
-        s_presetNameBuf[0] = '\0';
+        m_importPresets      = LoadPresetsFromDir(presetsDir);
+        m_importPresetSel    = -1;
+        m_importPresetNameBuf[0] = '\0';
         m_scanResult  = {};
         if (!isMulti) {
             FbxImportOptions metaOptions = m_importSettings.options;
@@ -689,17 +679,17 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
     ImGui::Spacing();
 
     // プリセット
-    if (!s_presets.empty()) {
+    if (!m_importPresets.empty()) {
         ImGui::TextDisabled("Preset");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
-        const char* previewName = (s_presetSel >= 0 && s_presetSel < (int)s_presets.size())
-            ? s_presets[s_presetSel].name.c_str() : "(select)";
+        const char* previewName = (m_importPresetSel >= 0 && m_importPresetSel < (int)m_importPresets.size())
+            ? m_importPresets[m_importPresetSel].name.c_str() : "(select)";
         if (ImGui::BeginCombo("##preset", previewName)) {
-            for (int i = 0; i < (int)s_presets.size(); ++i) {
-                const bool sel = (s_presetSel == i);
-                if (ImGui::Selectable(s_presets[i].name.c_str(), sel)) {
-                    s_presetSel = i;
+            for (int i = 0; i < (int)m_importPresets.size(); ++i) {
+                const bool sel = (m_importPresetSel == i);
+                if (ImGui::Selectable(m_importPresets[i].name.c_str(), sel)) {
+                    m_importPresetSel = i;
                 }
                 if (sel) {
                     ImGui::SetItemDefaultFocus();
@@ -708,12 +698,12 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
             ImGui::EndCombo();
         }
         ImGui::SameLine();
-        const bool canLoad = (s_presetSel >= 0 && s_presetSel < (int)s_presets.size());
+        const bool canLoad = (m_importPresetSel >= 0 && m_importPresetSel < (int)m_importPresets.size());
         if (!canLoad) {
             ImGui::BeginDisabled();
         }
             if (ImGui::SmallButton("Load")) {
-                m_importSettings.options = s_presets[s_presetSel].options;
+                m_importSettings.options = m_importPresets[m_importPresetSel].options;
             }
         if (!canLoad) {
             ImGui::EndDisabled();
@@ -722,10 +712,10 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
         if (canLoad && ImGui::SmallButton("Delete")) {
             const std::string delPath = util::FileSystem::PathToUtf8(
                 util::FileSystem::PathFromUtf8(presetsDir)
-                / (s_presets[s_presetSel].name + ".toml"));
+                / (m_importPresets[m_importPresetSel].name + ".toml"));
             util::FileSystem::RemoveAll(util::FileSystem::PathFromUtf8(delPath));
-            s_presets = LoadPresetsFromDir(presetsDir);
-            s_presetSel = -1;
+            m_importPresets = LoadPresetsFromDir(presetsDir);
+            m_importPresetSel = -1;
         }
         ImGui::Spacing();
     }
@@ -888,16 +878,16 @@ void AssetBrowserPanel::DrawModelImportWindow(EditorContext& ctx)
 
     // プリセット保存
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::InputTextWithHint("##preset_name", "Preset name...", s_presetNameBuf, sizeof(s_presetNameBuf));
+    ImGui::InputTextWithHint("##preset_name", "Preset name...", m_importPresetNameBuf, sizeof(m_importPresetNameBuf));
     ImGui::SameLine();
-    const bool hasName = (s_presetNameBuf[0] != '\0');
+    const bool hasName = (m_importPresetNameBuf[0] != '\0');
     if (!hasName) {
         ImGui::BeginDisabled();
     }
     if (ImGui::SmallButton("Save Preset")) {
-        if (SavePreset(presetsDir, s_presetNameBuf, m_importSettings.options)) {
-            s_presets = LoadPresetsFromDir(presetsDir);
-            s_presetNameBuf[0] = '\0';
+        if (SavePreset(presetsDir, m_importPresetNameBuf, m_importSettings.options)) {
+            m_importPresets = LoadPresetsFromDir(presetsDir);
+            m_importPresetNameBuf[0] = '\0';
         }
     }
     if (!hasName) {

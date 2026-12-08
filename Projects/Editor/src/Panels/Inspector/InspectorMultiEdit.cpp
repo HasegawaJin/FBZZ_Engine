@@ -32,16 +32,14 @@
 namespace fbzz::editor {
 
 namespace {
-void DrawManagedSelectionSettings(EditorContext& ctx, const std::vector<scene::GameObject*>& owners)
+void DrawManagedSelectionSettings(EditorContext& ctx, MultiSelectInspectorState& state, const std::vector<scene::GameObject*>& owners)
 {
     if (owners.empty() || !ctx.activeScene) {
         return;
     }
-    static uint64_t selectionScene = 0;
-    static std::unordered_map<std::string, std::string> selectedScripts;
-    if (selectionScene != ctx.activeScene->GetRenderSceneGeneration()) {
-        selectedScripts.clear();
-        selectionScene = ctx.activeScene->GetRenderSceneGeneration();
+    if (state.managedSelectionScene != ctx.activeScene->GetRenderSceneGeneration()) {
+        state.managedSelectedScripts.clear();
+        state.managedSelectionScene = ctx.activeScene->GetRenderSceneGeneration();
     }
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     const auto* first = owners.front()->GetComponent<scene::ScriptComponent>();
@@ -80,7 +78,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, const std::vector<scene::G
             const scene::ScriptEntry* entry = matches[index].size() == 1 ? matches[index].front() : nullptr;
             if (!entry) {
                 const std::string key = owners[index]->instanceId + '/' + type;
-                for (const auto* candidate : matches[index]) if (candidate->savedScriptId == selectedScripts[key]) entry = candidate;
+                for (const auto* candidate : matches[index]) if (candidate->savedScriptId == state.managedSelectedScripts[key]) entry = candidate;
             }
             if (entry) {
                 selected.emplace_back(owners[index], entry);
@@ -110,7 +108,7 @@ void DrawManagedSelectionSettings(EditorContext& ctx, const std::vector<scene::G
                 const scene::ScriptEntry* entry = matches[index].size() == 1 ? matches[index].front() : nullptr;
                 if (!entry) {
                     const std::string key = owners[index]->instanceId + '/' + type;
-                    std::string& choice = selectedScripts[key];
+                    std::string& choice = state.managedSelectedScripts[key];
                     for (const auto* candidate : matches[index]) if (candidate->savedScriptId == choice) entry = candidate;
                     ImGui::PushID(owners[index]->instanceId.c_str());
                     const std::string label = owners[index]->name + " のスクリプト";
@@ -353,8 +351,6 @@ struct ApplyFieldReflector final : scene::IReflector {
 
 /// @name Transform 一括編集
 
-enum class TransformEditMode { Set, Offset };
-
 /// @note 選択全体の Transform を before/after で 1 コマンドにまとめて Undo へ積む。
 void PushBulkTransformUndo(EditorContext& ctx,
                            const std::vector<std::string>& guids,
@@ -407,20 +403,13 @@ std::vector<scene::Transform> TransformsOf(const std::vector<scene::GameObject*>
 }
 
 /// @note 「全員を同じ値にする」モード。従来の挙動をそのまま踏襲する。
-void DrawTransformSetMode(EditorContext& ctx, const std::vector<scene::GameObject*>& gos)
+void DrawTransformSetMode(EditorContext& ctx, MultiSelectInspectorState& state, const std::vector<scene::GameObject*>& gos)
 {
-    struct AxisEdit {
-        const scene::Scene* scene = nullptr;
-        std::vector<std::string> guids;
-        std::vector<scene::Transform> before;
-        std::vector<scene::Transform> after;
-    };
-    static std::array<AxisEdit, 3> edits;
     const auto guids = GuidsOf(gos);
 
     const auto draw = [&](int index, const char* label, const char* undo,
                           auto get, auto set, float speed, float min, float max, const char* format) {
-        auto& edit = edits[static_cast<std::size_t>(index)];
+        auto& edit = state.axisEdits[static_cast<std::size_t>(index)];
         if (edit.scene != ctx.activeScene) {
             edit = {};
         }
@@ -502,11 +491,11 @@ void DrawTransformSetMode(EditorContext& ctx, const std::vector<scene::GameObjec
 /// @note Set モードでは「全員を +Y に 2m」ができない (全員が同じ Y に揃う)。その場適用でなく
 /// @note [Apply] ボタン式にしているのは、ドラッグ中の毎フレーム加算による発散を避け、
 /// @note Undo を 1 操作 = 1 コマンドに保つため。
-void DrawTransformOffsetMode(EditorContext& ctx, const std::vector<scene::GameObject*>& gos)
+void DrawTransformOffsetMode(EditorContext& ctx, MultiSelectInspectorState& state, const std::vector<scene::GameObject*>& gos)
 {
-    static float moveDelta[3]  = { 0.0f, 0.0f, 0.0f };
-    static float rotDelta[3]   = { 0.0f, 0.0f, 0.0f };
-    static float scaleMul[3]   = { 1.0f, 1.0f, 1.0f };
+    float (&moveDelta)[3] = state.moveDelta;
+    float (&rotDelta)[3]  = state.rotDelta;
+    float (&scaleMul)[3]  = state.scaleMul;
 
     ImGui::TextDisabled("Applies a relative change to every selected object.");
     ImGui::Spacing();
@@ -733,6 +722,7 @@ void DrawRemoveFromAllSelectedButton(EditorContext& ctx,
 /// @note プライマリを Reflect() で描き、変更されたフィールドだけを他の選択の同名フィールドへ配る。
 template<typename T, typename Registration>
 void DrawSharedComponentSection(EditorContext& ctx,
+                                MultiSelectInspectorState& state,
                                 const std::vector<scene::GameObject*>& gos,
                                 const char* label)
 {
@@ -772,13 +762,7 @@ void DrawSharedComponentSection(EditorContext& ctx,
         ImGui::Spacing();
 
         // ドラッグ 1 回を 1 コマンドにまとめる編集状態 (型ごとに別インスタンス)。
-        struct BulkEdit {
-            std::vector<std::string> guids;
-            std::vector<T>           before;
-            ImGuiID                  activeId = 0;
-            bool                     active   = false;
-        };
-        static BulkEdit edit;
+        MultiBulkEdit<T>& edit = state.BulkEditFor<T>();
 
         const bool    canUndo      = CanRecordEditorUndo(ctx) && ctx.activeScene;
         const ImGuiID activeBefore = ImGui::GetActiveID();
@@ -866,7 +850,7 @@ void DrawSharedComponentSection(EditorContext& ctx,
 
 } // namespace
 
-void DrawMultiSelectInspector(EditorContext& ctx, const std::vector<scene::EntityID>& ids)
+void DrawMultiSelectInspector(EditorContext& ctx, MultiSelectInspectorState& state, const std::vector<scene::EntityID>& ids)
 {
     if (!ctx.activeScene) {
         return;
@@ -889,7 +873,7 @@ void DrawMultiSelectInspector(EditorContext& ctx, const std::vector<scene::Entit
     // Transform
     if (ctx.playMode && !ctx.playMode->IsInEditor()) {
         ImGui::TextWrapped("Play の C# 設定は一時編集です。Edit の設定と履歴には影響しません。");
-        DrawManagedSelectionSettings(ctx, gos);
+        DrawManagedSelectionSettings(ctx, state, gos);
         return;
     }
     const widgets::ComponentHeaderResult transformHeader =
@@ -899,7 +883,7 @@ void DrawMultiSelectInspector(EditorContext& ctx, const std::vector<scene::Entit
             widgets::BeginComponentBody(transformHeader, EditorTheme::ColorU32(ThemeColor::Accent));
         ImGui::Spacing();
 
-        static TransformEditMode mode = TransformEditMode::Set;
+        TransformEditMode& mode = state.mode;
         const auto modeButton = [&](const char* label, TransformEditMode value, const char* tip) {
             const bool active = (mode == value);
             if (active)
@@ -923,9 +907,9 @@ void DrawMultiSelectInspector(EditorContext& ctx, const std::vector<scene::Entit
         ImGui::Spacing();
 
         if (mode == TransformEditMode::Set) {
-            DrawTransformSetMode(ctx, gos);
+            DrawTransformSetMode(ctx, state, gos);
         } else {
-            DrawTransformOffsetMode(ctx, gos);
+            DrawTransformOffsetMode(ctx, state, gos);
         }
 
         ImGui::Spacing();
@@ -950,14 +934,14 @@ void DrawMultiSelectInspector(EditorContext& ctx, const std::vector<scene::Entit
                 return;
             }
             anyShared = true;
-            DrawSharedComponentSection<T, Registration>(ctx, gos, Registration::displayName);
+            DrawSharedComponentSection<T, Registration>(ctx, state, gos, Registration::displayName);
         }
     });
 
     if (!anyShared) {
         ImGui::TextDisabled("The selected objects have no component in common.");
     }
-    DrawManagedSelectionSettings(ctx, gos);
+    DrawManagedSelectionSettings(ctx, state, gos);
 
     // 選択全体へコンポーネントを追加
     // 既に持っている対象は飛ばし、追加ぶんは 1 回の Undo でまとめて戻る
@@ -966,10 +950,9 @@ void DrawMultiSelectInspector(EditorContext& ctx, const std::vector<scene::Entit
     ImGui::Separator();
     ImGui::Spacing();
     {
-        static char filterBuffer[64] = {};
         char label[64];
         std::snprintf(label, sizeof(label), "Add Component to %zu objects", gos.size());
-        DrawAddComponentMenuMulti(gos, filterBuffer, ctx, label);
+        DrawAddComponentMenuMulti(gos, state.addComponentFilter, ctx, label);
     }
 }
 

@@ -20,6 +20,9 @@
 namespace fbzz::editor {
 
 struct AssetInspectorState;
+struct MultiSelectInspectorState;
+struct InspectorPrefabOverrideCache;
+struct TerrainWaterInspectorState;
 
 class InspectorPanel : public IPanel {
 public:
@@ -68,12 +71,19 @@ private:
     FontPreviewView     m_fontPreview; ///< フォントの Inspector 下部プレビュー。
 
     /// @note DrawAssetInspector の初回呼び出しで生成する。
+    std::unique_ptr<InspectorPrefabOverrideCache> m_overrideCache; ///< Prefab Overrides 差分一覧のキャッシュ。初回描画時に生成する。
+    scene::EntityID m_namingEntity = {}; ///< 名前欄を編集中の GameObject。確定時に Undo 対象を特定する。
+    std::string     m_nameBeforeEdit; ///< 名前欄の編集開始時の名前。Undo の復元値になる。
+    std::unique_ptr<TerrainWaterInspectorState> m_terrainWaterState; ///< Terrain / Water Inspector の UI 状態。初回描画時に生成する。
+    std::unique_ptr<MultiSelectInspectorState> m_multiSelectState; ///< 複数選択 Inspector の UI 状態。初回描画時に生成する。
     std::unique_ptr<AssetInspectorState> m_assetState; ///< アセット Inspector の編集中ドラフト・Undo 追跡・読み込みキャッシュ。
 
     /// @brief 選択中のアセットの Inspector を描く。パスから種別を引き、下の種別ごとの描画関数へ振り分ける。
     /// @param[in,out] ctx エディターの文脈。
     /// @param[in] assetPath 選択中のアセットのパス。原本 (モデル・画像) なら隣の .meta を描く。
     void DrawAssetInspector(EditorContext& ctx, const std::string& assetPath);
+    /// @brief Terrain / Water Inspector の UI 状態を返す。未生成なら作る。
+    TerrainWaterInspectorState& TerrainWaterState();
 
     /// @name 種別ごとのアセット Inspector
     /// 実装は InspectorPanel_Asset<種別>.cpp。引数の absPath は描く対象のファイル (原本の場合は隣の .meta)、ext はその小文字の拡張子。

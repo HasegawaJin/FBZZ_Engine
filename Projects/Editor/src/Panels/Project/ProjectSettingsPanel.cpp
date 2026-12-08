@@ -188,15 +188,9 @@ std::string ImportPresetsDir(const EditorContext& ctx)
     return util::FileSystem::PathToUtf8(util::FileSystem::PathFromUtf8(root) / ".import_presets");
 }
 
-struct PresetEntry {
-    std::string      name;
-    std::string      path;
-    FbxImportOptions options;
-};
-
-std::vector<PresetEntry> LoadImportPresets(const std::string& presetsDir)
+std::vector<ImportPresetEntry> LoadImportPresets(const std::string& presetsDir)
 {
-    std::vector<PresetEntry> result;
+    std::vector<ImportPresetEntry> result;
     namespace fs = std::filesystem;
     const fs::path dir = util::FileSystem::PathFromUtf8(presetsDir);
     if (!util::FileSystem::Exists(dir)) {
@@ -221,7 +215,7 @@ std::vector<PresetEntry> LoadImportPresets(const std::string& presetsDir)
         if (!parsed) {
             continue;
         }
-        PresetEntry p;
+        ImportPresetEntry p;
         p.name = util::FileSystem::PathToUtf8(entry.path().stem());
         p.path = util::FileSystem::PathToUtf8(entry.path());
         const auto& tbl = parsed.table();
@@ -252,19 +246,8 @@ std::vector<PresetEntry> LoadImportPresets(const std::string& presetsDir)
         result.push_back(std::move(p));
     }
     std::sort(result.begin(), result.end(),
-              [](const PresetEntry& a, const PresetEntry& b) { return a.name < b.name; });
+              [](const ImportPresetEntry& a, const ImportPresetEntry& b) { return a.name < b.name; });
     return result;
-}
-
-struct PresetCache {
-    std::vector<PresetEntry> presets;
-    bool loaded = false;
-};
-
-PresetCache& Presets()
-{
-    static PresetCache cache;
-    return cache;
 }
 
 /// @note ランタイム側 (ProjectSettings::Load) が同じ規則で探す。ここが唯一の定義。
@@ -1559,18 +1542,17 @@ void ProjectSettingsPanel::DrawInputAxes(bool& dirty)
         }
 
         if (!Searching()) {
-            static char s_newAxis[64] = {};
             ImGui::Spacing();
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-            const bool submit = ImGui::InputTextWithHint("##newaxis", LOCT("New axis name"), s_newAxis,
-                                                         sizeof(s_newAxis), ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool submit = ImGui::InputTextWithHint("##newaxis", LOCT("New axis name"), m_newAxis,
+                                                         sizeof(m_newAxis), ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SameLine();
-            ImGui::BeginDisabled(s_newAxis[0] == '\0');
-            if ((ImGui::SmallButton(LOC("Add Axis")) || submit) && s_newAxis[0] != '\0') {
+            ImGui::BeginDisabled(m_newAxis[0] == '\0');
+            if ((ImGui::SmallButton(LOC("Add Axis")) || submit) && m_newAxis[0] != '\0') {
                 input::InputAxis axis{};
-                axis.name = s_newAxis;
+                axis.name = m_newAxis;
                 if (input::InputActionMap::AddAxis(axis)) {
-                    s_newAxis[0] = '\0';
+                    m_newAxis[0] = '\0';
                     dirty = true;
                 }
             }
@@ -1632,18 +1614,17 @@ void ProjectSettingsPanel::DrawInputActions(bool& dirty)
         }
 
         if (!Searching()) {
-            static char s_newAction[64] = {};
             ImGui::Spacing();
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
-            const bool submit = ImGui::InputTextWithHint("##newaction", LOCT("New action name"), s_newAction,
-                                                         sizeof(s_newAction), ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool submit = ImGui::InputTextWithHint("##newaction", LOCT("New action name"), m_newAction,
+                                                         sizeof(m_newAction), ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SameLine();
-            ImGui::BeginDisabled(s_newAction[0] == '\0');
-            if ((ImGui::SmallButton(LOC("Add Action")) || submit) && s_newAction[0] != '\0') {
+            ImGui::BeginDisabled(m_newAction[0] == '\0');
+            if ((ImGui::SmallButton(LOC("Add Action")) || submit) && m_newAction[0] != '\0') {
                 input::InputAction action{};
-                action.name = s_newAction;
+                action.name = m_newAction;
                 if (input::InputActionMap::AddAction(action)) {
-                    s_newAction[0] = '\0';
+                    m_newAction[0] = '\0';
                     dirty = true;
                 }
             }
@@ -1969,17 +1950,16 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
     EndGroup();
 
     if (BeginGroup("Import Presets", true, "preset プリセット") && Matches("Import Presets", "preset プリセット")) {
-        PresetCache& cache = Presets();
         const std::string presetsDir = ImportPresetsDir(ctx);
-        if (!cache.loaded) {
-            cache.presets = LoadImportPresets(presetsDir);
-            cache.loaded  = true;
+        if (!m_importPresetsLoaded) {
+            m_importPresets = LoadImportPresets(presetsDir);
+            m_importPresetsLoaded  = true;
         }
         if (ImGui::SmallButton(LOC("Refresh"))) {
-            cache.loaded = false;
+            m_importPresetsLoaded = false;
         }
 
-        if (cache.presets.empty()) {
+        if (m_importPresets.empty()) {
             ImGui::TextDisabled("%s", LOCT("No presets in Assets/.import_presets/."));
             ImGui::TextDisabled("%s", LOCT("Create one from the Import Settings dialog (right-click an FBX > Import with Settings...)."));
         } else if (ImGui::BeginTable("##presets", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg
@@ -1990,8 +1970,8 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
             ImGui::TableHeadersRow();
 
             int deleteIndex = -1;
-            for (int i = 0; i < static_cast<int>(cache.presets.size()); ++i) {
-                const PresetEntry& p = cache.presets[static_cast<std::size_t>(i)];
+            for (int i = 0; i < static_cast<int>(m_importPresets.size()); ++i) {
+                const ImportPresetEntry& p = m_importPresets[static_cast<std::size_t>(i)];
                 ImGui::PushID(i);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
@@ -2025,11 +2005,11 @@ void ProjectSettingsPanel::DrawImport(EditorContext& ctx)
             ImGui::EndTable();
 
             if (deleteIndex >= 0) {
-                const std::string path = cache.presets[static_cast<std::size_t>(deleteIndex)].path;
+                const std::string path = m_importPresets[static_cast<std::size_t>(deleteIndex)].path;
                 std::error_code ec;
                 if (std::filesystem::remove(util::FileSystem::PathFromUtf8(path), ec)) {
                     FBZZ_LOG_INFO("Deleted import preset: %s", path.c_str());
-                    cache.presets.erase(cache.presets.begin() + deleteIndex);
+                    m_importPresets.erase(m_importPresets.begin() + deleteIndex);
                 } else {
                     FBZZ_LOG_ERROR("Failed to delete preset: %s", path.c_str());
                 }
