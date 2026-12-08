@@ -8,6 +8,8 @@
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
 
+#include "Op/Animation/AnimationOperatorsInternal.hpp"
+
 #include <Editor/EditorContext.hpp>
 #include <Editor/GraphEditor/AnimatorGraphOps.hpp>
 #include <Editor/GraphEditor/GraphLayout.hpp>
@@ -246,6 +248,12 @@ void RegisterAnimationOperators(OperatorRegistry& registry)
         op.exec = CreateControllerFromCurrent;
         registry.Register(std::move(op));
     }
+
+    // AI バスの animation.* / avatarMask.write が呼ぶ、Animator 編集の Operator 群。
+    RegisterAnimatorGraphOperators(registry);
+    RegisterAnimatorLayerOperators(registry);
+    RegisterAnimatorDriveOperators(registry);
+    RegisterAvatarMaskWriteOperator(registry);
 }
 
 void RegisterAssetOperators(OperatorRegistry& registry)
