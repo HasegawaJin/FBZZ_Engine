@@ -9,7 +9,7 @@
 /// @note 明示的にアセット化する。
 #pragma once
 #include <Engine/Api.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <string>
 
 namespace fbzz::asset {
@@ -18,8 +18,8 @@ namespace fbzz::asset {
 /// @note 「この形」を保存する操作は 1 つで拡張子は中身の違いでしかないため型は 1 つにした。
 /// @note 型を 2 つに割ると AssetStore もインポーターも 2 組になり、得るものが無い。
 struct ParticleCurveAsset {
-    scene::ParticleCurve    curve;
-    scene::ParticleGradient gradient;
+    renderer::ParticleCurve    curve;
+    renderer::ParticleGradient gradient;
     bool hasCurve = false;
     bool hasGradient = false;
 };

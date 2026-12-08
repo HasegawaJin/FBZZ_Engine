@@ -178,12 +178,12 @@ void StageGpuParticleSpawns(ParticleEmitter& emitter, const Transform& transform
 }
 
 /// @brief カーブを GPU 定数へ詰める。有効キーより先は最終キーの時刻と値で埋める。
-auto PackParticleSimulationCurve(const ParticleCurve& curve)
+auto PackParticleSimulationCurve(const renderer::ParticleCurve& curve)
 {
     constexpr size_t KEYS_PER_VECTOR = 2;
-    std::array<math::Vector4, kMaxParticleCurveKeys / KEYS_PER_VECTOR> packed;
+    std::array<math::Vector4, renderer::kMaxParticleCurveKeys / KEYS_PER_VECTOR> packed;
     const size_t last = static_cast<size_t>(
-        (std::max)(1u, (std::min)(curve.keyCount, kMaxParticleCurveKeys)) - 1u);
+        (std::max)(1u, (std::min)(curve.keyCount, renderer::kMaxParticleCurveKeys)) - 1u);
     for (size_t group = 0; group < packed.size(); ++group) {
         const size_t first = group * KEYS_PER_VECTOR;
         const auto& firstKey = curve.keys[(std::min)(first, last)];
@@ -270,9 +270,9 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
         emitter.settings.useColorGradient ? 1.0f : 0.0f,
         emitter.runtime.material.flipbook.flipbookFrameBlending ? 1.0f : 0.0f
     };
-    const auto curveKeyCount = [](const ParticleCurve& curve) {
+    const auto curveKeyCount = [](const renderer::ParticleCurve& curve) {
         return static_cast<float>(
-            (std::max)(1u, (std::min)(curve.keyCount, kMaxParticleCurveKeys)));
+            (std::max)(1u, (std::min)(curve.keyCount, renderer::kMaxParticleCurveKeys)));
     };
     const auto sizeKeys = PackParticleSimulationCurve(emitter.settings.sizeCurve);
     constants.sizeCurveKeys01 = sizeKeys[0];
@@ -287,7 +287,7 @@ renderer::GpuParticleEmitterCB BuildGpuSimulationConstants(ParticleEmitter& emit
     // 黒体モードを焼き込んだ実効グラデーションを渡す。CPU 経路も同じ runtimeGradient を見る。
     const auto& gradient = emitter.runtime.runtimeGradient;
     const size_t lastGradientKey = static_cast<size_t>(
-        (std::max)(1u, (std::min)(gradient.keyCount, kMaxParticleCurveKeys)) - 1u);
+        (std::max)(1u, (std::min)(gradient.keyCount, renderer::kMaxParticleCurveKeys)) - 1u);
     const auto gradientTime = [&](size_t index) {
         return gradient.keys[(std::min)(index, lastGradientKey)].time;
     };

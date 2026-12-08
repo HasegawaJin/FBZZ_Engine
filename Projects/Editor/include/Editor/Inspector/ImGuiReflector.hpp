@@ -1340,7 +1340,7 @@ struct ImGuiReflector : scene::IReflector {
 
     /// @note  カーブ / グラデーションは 1 行に収まらないキャンバス型のウィジェットで、
     /// @note  ラベルと補間モードの選択を自前で描く。プロパティ行には乗せず、そのまま流す。
-    void Field(const char* name, scene::ParticleCurve& v) override
+    void Field(const char* name, renderer::ParticleCurve& v) override
     {
         m_rowSkipped = !m_groupOpen || !FieldVisible() || IsOtherThanOnlyKey(name);
         if (m_rowSkipped) {
@@ -1357,7 +1357,7 @@ struct ImGuiReflector : scene::IReflector {
         }
     }
 
-    void Field(const char* name, scene::ParticleGradient& v) override
+    void Field(const char* name, renderer::ParticleGradient& v) override
     {
         m_rowSkipped = !m_groupOpen || !FieldVisible() || IsOtherThanOnlyKey(name);
         if (m_rowSkipped) {

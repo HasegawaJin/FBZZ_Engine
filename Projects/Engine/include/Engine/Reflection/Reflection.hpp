@@ -16,7 +16,7 @@
 #include <Engine/Reflection/References/PrefabRef.hpp>
 #include <Engine/Reflection/References/DataAssetRef.hpp>
 #include <Engine/Reflection/References/ScriptAssetRef.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <Engine/Reflection/References/Ref.hpp>
 #include <Engine/Input/KeyCode.hpp>
 #include <Math/LinearAlgebra/Quaternion.hpp>
@@ -402,8 +402,8 @@ struct IReflector {
 
     /// @brief 時間 → 値 / 色のカーブ。Inspector は専用のキャンバスエディタを出す。
     /// @note 縦軸の最大値は SetFieldMax で伝える (未指定なら 1.0)。既定が no-op なのは未対応リフレクタでクラッシュさせないため。保存を伴うリフレクタ (TomlWrite/Read・Snapshot) は必ず override すること (落とすと Play/Stop で既定へ戻る)。
-    virtual void Field(const char* name, ParticleCurve& v) { (void)name; (void)v; }
-    virtual void Field(const char* name, ParticleGradient& v) { (void)name; (void)v; }
+    virtual void Field(const char* name, renderer::ParticleCurve& v) { (void)name; (void)v; }
+    virtual void Field(const char* name, renderer::ParticleGradient& v) { (void)name; (void)v; }
 
     /// @brief 構造体配列の並び替え要求。EndObjectList の直後に呼ばれる。
     /// @note 戻り値 1 つでは「どこからどこへ」を運べないので削除とは別の経路にする。同じフレームで削除と並び替えが重なったら削除だけを通すこと (index がずれる)。

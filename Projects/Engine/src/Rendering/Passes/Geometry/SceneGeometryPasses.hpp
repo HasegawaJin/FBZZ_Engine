@@ -17,7 +17,7 @@
 #include <Graphics/RHI/Commands/DrawCall.hpp>
 #include <Graphics/RHI/State/RenderState.hpp>
 #include <Graphics/Frame/Visibility/RenderVisibility.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include "Engine/Scene/Hierarchy/Transform.hpp"
 #include <Math/Geometry/Frustum.hpp>
 #include <Math/Scalar/MathUtils.hpp>

@@ -10,7 +10,7 @@
 #include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
 #include <Engine/Asset/VFX/Fields/FlowField.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <algorithm>
 #include <array>
@@ -196,20 +196,20 @@ struct ParticleEmitterSettings {
     float angularVelocityMax = 0.0f; ///< 生成時に抽選する回転角速度の上限（rad/s）。
     bool randomStartRotation = true; ///< false なら生成時の板の向きを 0 rad に固定する。角速度には影響しない。
     bool useSizeCurve = false; ///< 開始・終了サイズの既定補間に代えて寿命カーブを適用する。
-    ParticleCurve sizeCurve; ///< 正規化寿命から粒子の大きさを決めるカーブ。
+    renderer::ParticleCurve sizeCurve; ///< 正規化寿命から粒子の大きさを決めるカーブ。
     bool useVelocityCurve = false; ///< 正規化寿命に応じて速度カーブを適用する。
-    ParticleCurve velocityCurve; ///< 正規化寿命から粒子の速度倍率を決めるカーブ。
+    renderer::ParticleCurve velocityCurve; ///< 正規化寿命から粒子の速度倍率を決めるカーブ。
     bool useColorGradient = false; ///< 開始・終了色の既定補間に代えて寿命グラデーションを適用する。
-    ParticleGradient colorGradient; ///< 正規化寿命から粒子の RGBA 色を決めるグラデーション。
+    renderer::ParticleGradient colorGradient; ///< 正規化寿命から粒子の RGBA 色を決めるグラデーション。
 
     /// @brief 角速度に掛ける時間倍率。定数の angularVelocity だけでは
     /// @brief 「勢いよく回り始めて減速する」火の粉・破片の動きが作れない。
     bool useRotationCurve = false; ///< 正規化寿命に応じて回転角速度のカーブを適用する。
-    ParticleCurve rotationCurve; ///< 正規化寿命から回転角速度に掛ける倍率を求めるカーブ。
+    renderer::ParticleCurve rotationCurve; ///< 正規化寿命から回転角速度に掛ける倍率を求めるカーブ。
     /// @brief flowCoupling に掛ける時間倍率。噴き出し直後は素直に飛び、
     /// @brief 後半で急に流れへ乗る、といった作り分けに使う。
     bool useDragCurve = false; ///< 正規化寿命に応じて flowCoupling のカーブを適用する。
-    ParticleCurve dragCurve; ///< 正規化寿命から流れへの結合係数に掛ける倍率を求めるカーブ。
+    renderer::ParticleCurve dragCurve; ///< 正規化寿命から流れへの結合係数に掛ける倍率を求めるカーブ。
 
     /// @name 発生量の時間変化
     /// @{
@@ -217,7 +217,7 @@ struct ParticleEmitterSettings {
     /// @brief burst を刻んで近似すると粒の湧き方が段になって «脈打つ» ように見える。
     /// @brief loop するエミッターでは playTime を duration で割った余りで引く。
     bool useEmitRateCurve = false; ///< 発生レートにエミッター再生時刻ベースのカーブを適用する。
-    ParticleCurve emitRateCurve; ///< エミッターの正規化再生時刻から発生レートの倍率を求めるカーブ。
+    renderer::ParticleCurve emitRateCurve; ///< エミッターの正規化再生時刻から発生レートの倍率を求めるカーブ。
     /// @}
 
     /// @name 速度による見た目
@@ -228,9 +228,9 @@ struct ParticleEmitterSettings {
     /// @brief 正規化: speed / speedRange を 0..1 にクランプしてカーブを引く。
     float speedRange = 10.0f; ///< 速度依存のカーブを最大入力にする粒子速度（m/s）。
     bool useSpeedSizeCurve = false; ///< 粒子の速度に応じた大きさの補正を適用する。
-    ParticleCurve speedSizeCurve; ///< size への倍率
+    renderer::ParticleCurve speedSizeCurve; ///< size への倍率
     bool useSpeedColorGradient = false; ///< 粒子の速度に応じた色の補正を適用する。
-    ParticleGradient speedColorGradient; ///< 寿命の色へ乗算する
+    renderer::ParticleGradient speedColorGradient; ///< 寿命の色へ乗算する
 
     /// @brief 周回 (Vortex) と放射 (Source) は localForces に space = Emitter で入る。
     /// @brief 発生時にエミッター自身の移動速度を初速へ加算する割合 [0,1]。
@@ -287,10 +287,10 @@ struct ParticleEmitterSettings {
     /// @brief 寿命 [0,1] → 色温度 [K]。既定は焚き火の実測域 (根元 1900K → 先端 1100K)。
     /// @note ParticleCurve の既定キーは 0→1 なので、そのまま温度に使うと 1K = 真っ黒になる。
     /// @note 有効化した瞬間に炎らしい値が出ないと機能に気付けない。
-    ParticleCurve temperatureCurve{
+    renderer::ParticleCurve temperatureCurve{
         {{ {0.0f, 1900.0f}, {1.0f, 1100.0f}, {1.0f, 1100.0f}, {1.0f, 1100.0f},
            {1.0f, 1100.0f}, {1.0f, 1100.0f}, {1.0f, 1100.0f}, {1.0f, 1100.0f} }},
-        2, ParticleCurveInterpolation::Linear };
+        2, renderer::ParticleCurveInterpolation::Linear };
     float blackbodyReferenceTemperature = 1800.0f; ///< ここで intensity 倍の明るさになる
     float blackbodyIntensity = 1.0f; ///< 基準色温度における黒体放射の明るさ倍率。
     ParticleTrailSettings trail; ///< 粒子の履歴を使って軌跡や連続リボンを描く設定。

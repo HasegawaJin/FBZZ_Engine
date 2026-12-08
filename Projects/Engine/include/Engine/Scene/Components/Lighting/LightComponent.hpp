@@ -3,7 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2025-06-12
 #pragma once
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <Engine/Reflection/FieldSpec.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
@@ -117,10 +117,10 @@ struct LightComponent {
     float    flickerPhase     = 0.0f; ///< 位相オフセット [0, 1)。同じ設定のライトを並べたときに揃って光らないようずらす。
     std::uint32_t flickerSeed = 0; ///< ノイズ列の種。同じ seed と同じ位相なら、いつ何回走らせても同じ揺れになる。
     /// @note Curve モードの波形。横軸は 1 周期の正規化時間、縦軸は倍率 [0, 1] 想定。
-    ParticleCurve flickerCurve{
+    renderer::ParticleCurve flickerCurve{
         {{ {0.0f, 1.0f}, {0.5f, 0.25f}, {1.0f, 1.0f}, {1.0f, 1.0f},
            {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f} }},
-        3, ParticleCurveInterpolation::Smooth };
+        3, renderer::ParticleCurveInterpolation::Smooth };
     /// @}
 
     /// @name 明滅のランタイム状態 (シリアライズしない)

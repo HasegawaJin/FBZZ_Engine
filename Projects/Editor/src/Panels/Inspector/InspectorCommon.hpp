@@ -253,7 +253,7 @@ public:
         Put(name);
         m_out += std::to_string(static_cast<int>(v));
     }
-    void Field(const char* name, scene::ParticleCurve& v) override
+    void Field(const char* name, renderer::ParticleCurve& v) override
     {
         Put(name);
         m_out += std::to_string(static_cast<int>(v.interpolation));
@@ -262,7 +262,7 @@ public:
             Nums({ v.keys[i].time, v.keys[i].value });
         }
     }
-    void Field(const char* name, scene::ParticleGradient& v) override
+    void Field(const char* name, renderer::ParticleGradient& v) override
     {
         Put(name);
         m_out += std::to_string(static_cast<int>(v.interpolation));

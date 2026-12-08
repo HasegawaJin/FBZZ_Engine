@@ -10,6 +10,7 @@
 #include <Editor/Inspector/Authoring/ComponentDefaults.hpp>
 #include <Editor/Scene/Editing/UndoStack.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 #include <Engine/Asset/AssetDatabase.hpp>
 #include <Engine/Scene/Components/Lighting/LightProbeVolumeComponent.hpp>
 #include <Engine/Scene/Systems/Physics/ColliderSync.hpp>
@@ -160,7 +161,7 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
                 return OpResult::Err("SAVE_FAILED", "フォルダを作成できません。");
             }
             const auto output = util::path_util::ToUtf8(file);
-            const auto controller = asset::MakeAnimatorControllerAsset(*animator);
+            const auto controller = scene::MakeAnimatorControllerAsset(*animator);
             if (!asset::SaveAnimatorControllerAsset(output, controller)) {
                 return OpResult::Err("SAVE_FAILED", "Controllerを保存できません。");
             }

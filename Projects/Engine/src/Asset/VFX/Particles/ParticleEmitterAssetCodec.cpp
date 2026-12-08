@@ -121,7 +121,7 @@ scene::FlowFieldSettings ReadForce(const toml::table& item)
 /// @note カーブとグラデーションは補間モードとキー配列を 1 テーブルへまとめて保存する。
 namespace {
 
-toml::array WriteCurveKeys(const scene::ParticleCurve& curve)
+toml::array WriteCurveKeys(const renderer::ParticleCurve& curve)
 {
     toml::array array;
     const std::uint32_t count = (std::min)(curve.keyCount,
@@ -133,11 +133,11 @@ toml::array WriteCurveKeys(const scene::ParticleCurve& curve)
 }
 
 /// @note 補間モードを int から復元する。範囲外は Linear へ倒す (壊れたアセットで落とさない)。
-scene::ParticleCurveInterpolation ReadInterpolation(const toml::node_view<const toml::node>& value)
+renderer::ParticleCurveInterpolation ReadInterpolation(const toml::node_view<const toml::node>& value)
 {
     const int mode = static_cast<int>(value.value_or(std::int64_t{0}));
-    return static_cast<scene::ParticleCurveInterpolation>(
-        std::clamp(mode, 0, static_cast<int>(scene::ParticleCurveInterpolation::Smooth)));
+    return static_cast<renderer::ParticleCurveInterpolation>(
+        std::clamp(mode, 0, static_cast<int>(renderer::ParticleCurveInterpolation::Smooth)));
 }
 
 /// @note キー配列を取り出す。2 つの表記を両方受け付ける。
@@ -156,7 +156,7 @@ const toml::array* CurveKeyArray(const toml::node_view<const toml::node>& value)
 
 } // namespace
 
-toml::table SerializeParticleCurve(const scene::ParticleCurve& curve)
+toml::table SerializeParticleCurve(const renderer::ParticleCurve& curve)
 {
     toml::table table;
     table.insert("interp", static_cast<std::int64_t>(curve.interpolation));
@@ -165,7 +165,7 @@ toml::table SerializeParticleCurve(const scene::ParticleCurve& curve)
 }
 
 void DeserializeParticleCurve(const toml::table& table, const char* key,
-                              scene::ParticleCurve& outCurve)
+                              renderer::ParticleCurve& outCurve)
 {
     const auto value = table[key];
     const auto* array = CurveKeyArray(value);
@@ -186,7 +186,7 @@ void DeserializeParticleCurve(const toml::table& table, const char* key,
     }
 }
 
-toml::table SerializeParticleGradient(const scene::ParticleGradient& gradient)
+toml::table SerializeParticleGradient(const renderer::ParticleGradient& gradient)
 {
     toml::array array;
     const std::uint32_t count = (std::min)(gradient.keyCount,
@@ -203,7 +203,7 @@ toml::table SerializeParticleGradient(const scene::ParticleGradient& gradient)
 }
 
 void DeserializeParticleGradient(const toml::table& table, const char* key,
-                                 scene::ParticleGradient& outGradient)
+                                 renderer::ParticleGradient& outGradient)
 {
     const auto value = table[key];
     const auto* array = CurveKeyArray(value);
@@ -355,9 +355,9 @@ toml::table SerializeParticleEmitterSettings(const scene::ParticleEmitterSetting
             table.insert(key, WriteVector3(value));
         } else if constexpr (std::is_same_v<Value, math::Vector4>) {
             table.insert(key, WriteVector4(value));
-        } else if constexpr (std::is_same_v<Value, scene::ParticleCurve>) {
+        } else if constexpr (std::is_same_v<Value, renderer::ParticleCurve>) {
             table.insert(key, SerializeParticleCurve(value));
-        } else if constexpr (std::is_same_v<Value, scene::ParticleGradient>) {
+        } else if constexpr (std::is_same_v<Value, renderer::ParticleGradient>) {
             table.insert(key, SerializeParticleGradient(value));
         } else {
             table.insert(key, value);
@@ -414,9 +414,9 @@ void DeserializeParticleEmitterSettings(const toml::table& table,
             value = ReadVector3(table[key], value);
         } else if constexpr (std::is_same_v<Value, math::Vector4>) {
             value = ReadVector4(table[key], value);
-        } else if constexpr (std::is_same_v<Value, scene::ParticleCurve>) {
+        } else if constexpr (std::is_same_v<Value, renderer::ParticleCurve>) {
             DeserializeParticleCurve(table, key, value);
-        } else if constexpr (std::is_same_v<Value, scene::ParticleGradient>) {
+        } else if constexpr (std::is_same_v<Value, renderer::ParticleGradient>) {
             DeserializeParticleGradient(table, key, value);
         } else {
             static_assert(std::is_same_v<Value, bool> || std::is_same_v<Value, std::string>);

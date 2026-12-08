@@ -10,6 +10,7 @@
 #include <Editor/Asset/Storage/AssetDirtyRegistry.hpp>
 #include <Editor/Asset/Storage/AssetPath.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Core/Util/StringUtils.hpp>
 
@@ -93,7 +94,7 @@ bool SaveAnimatorControllerWithLayout(EditorContext& ctx,
                                       const std::string& path,
                                       const scene::AnimatorComponent& animator)
 {
-    auto controller = asset::MakeAnimatorControllerAsset(animator);
+    auto controller = scene::MakeAnimatorControllerAsset(animator);
     controller.editorLayout = ToAssetGraphLayout(ctx.graphLayouts[path]);
     return asset::SaveAnimatorControllerAsset(path, controller);
 }

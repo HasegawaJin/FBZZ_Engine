@@ -59,8 +59,8 @@ public:
     void Field(const char* name, math::Vector3& v) override { Put(name, Vec3ToArr(v)); }
     void Field(const char* name, math::Vector4& v) override { Put(name, Vec4ToArr(v)); }
     void Field(const char* name, math::Quaternion& v) override { Put(name, QuatToArr(v)); }
-    FBZZ_ENGINE_API void Field(const char* name, scene::ParticleCurve& v) override;
-    FBZZ_ENGINE_API void Field(const char* name, scene::ParticleGradient& v) override;
+    FBZZ_ENGINE_API void Field(const char* name, renderer::ParticleCurve& v) override;
+    FBZZ_ENGINE_API void Field(const char* name, renderer::ParticleGradient& v) override;
     FBZZ_ENGINE_API void Field(const char* name, input::KeyCode& v) override;
     FBZZ_ENGINE_API void AssetField(const char* name, scene::ScriptAssetReference& value, scene::ScriptAssetType type) override;
     FBZZ_ENGINE_API void AssetListField(const char* name, std::vector<scene::ScriptAssetReference>& values, scene::ScriptAssetType type) override;
@@ -134,8 +134,8 @@ public:
     void Field(const char* name, math::Vector3& v) override { v = ArrToVec3(FindArray(name), v); }
     void Field(const char* name, math::Vector4& v) override { v = ArrToVec4(FindArray(name), v); }
     void Field(const char* name, math::Quaternion& v) override { v = ArrToQuat(FindArray(name), v); }
-    FBZZ_ENGINE_API void Field(const char* name, scene::ParticleCurve& v) override;
-    FBZZ_ENGINE_API void Field(const char* name, scene::ParticleGradient& v) override;
+    FBZZ_ENGINE_API void Field(const char* name, renderer::ParticleCurve& v) override;
+    FBZZ_ENGINE_API void Field(const char* name, renderer::ParticleGradient& v) override;
     FBZZ_ENGINE_API void Field(const char* name, input::KeyCode& v) override;
     FBZZ_ENGINE_API void AssetField(const char* name, scene::ScriptAssetReference& value, scene::ScriptAssetType type) override;
     FBZZ_ENGINE_API void AssetListField(const char* name, std::vector<scene::ScriptAssetReference>& values, scene::ScriptAssetType type) override;

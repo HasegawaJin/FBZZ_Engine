@@ -12,7 +12,7 @@
 #include <Engine/Asset/VFX/Particles/ParticleEmitterAssetCodec.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleEmitterDocumentMigration.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 
 #include <toml++/toml.hpp>
 
@@ -20,47 +20,47 @@ namespace fbzz::tests {
 namespace {
 
 /// @brief 既定値と全部違うカーブ。«書き忘れた項目» を既定値との一致で炙り出す。
-scene::ParticleCurve DistinctCurve()
+renderer::ParticleCurve DistinctCurve()
 {
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]       = { 0.0f, 0.25f };
     curve.keys[1]       = { 0.3f, 1.5f };
     curve.keys[2]       = { 0.7f, 0.75f };
     curve.keys[3]       = { 1.0f, 0.0f };
     curve.keyCount      = 4;
-    curve.interpolation = scene::ParticleCurveInterpolation::Smooth;
+    curve.interpolation = renderer::ParticleCurveInterpolation::Smooth;
     return curve;
 }
 
-scene::ParticleGradient DistinctGradient()
+renderer::ParticleGradient DistinctGradient()
 {
-    scene::ParticleGradient gradient;
+    renderer::ParticleGradient gradient;
     // HDR の RGB
     gradient.keys[0]     = { 0.0f, { 2.0f, 0.5f, 0.25f, 1.0f } };
     gradient.keys[1]     = { 0.6f, { 1.0f, 1.0f, 0.0f, 0.5f } };
     gradient.keys[2]     = { 1.0f, { 0.0f, 0.0f, 0.0f, 0.0f } };
     gradient.keyCount    = 3;
-    gradient.interpolation = scene::ParticleCurveInterpolation::Step;
+    gradient.interpolation = renderer::ParticleCurveInterpolation::Step;
     return gradient;
 }
 
 /// @brief 1 つのテーブルへ書き出し、同じキーで読み戻す。
-scene::ParticleCurve RoundTrip(const scene::ParticleCurve& curve)
+renderer::ParticleCurve RoundTrip(const renderer::ParticleCurve& curve)
 {
     toml::table root;
     root.insert("curve", asset::SerializeParticleCurve(curve));
 
-    scene::ParticleCurve restored;
+    renderer::ParticleCurve restored;
     asset::DeserializeParticleCurve(root, "curve", restored);
     return restored;
 }
 
-scene::ParticleGradient RoundTrip(const scene::ParticleGradient& gradient)
+renderer::ParticleGradient RoundTrip(const renderer::ParticleGradient& gradient)
 {
     toml::table root;
     root.insert("gradient", asset::SerializeParticleGradient(gradient));
 
-    scene::ParticleGradient restored;
+    renderer::ParticleGradient restored;
     asset::DeserializeParticleGradient(root, "gradient", restored);
     return restored;
 }
@@ -74,9 +74,9 @@ class ParticleCodecTest : public testkit::EngineFixture {};
 /// @brief Curve keeps its keys through a round trip.
 TEST_F(ParticleCodecTest, CurveKeepsItsKeysThroughARoundTrip)
 {
-    const scene::ParticleCurve original = DistinctCurve();
+    const renderer::ParticleCurve original = DistinctCurve();
 
-    const scene::ParticleCurve restored = RoundTrip(original);
+    const renderer::ParticleCurve restored = RoundTrip(original);
 
     ASSERT_EQ(restored.keyCount, original.keyCount);
     for (std::uint32_t i = 0; i < original.keyCount; ++i) {
@@ -89,17 +89,17 @@ TEST_F(ParticleCodecTest, CurveKeepsItsKeysThroughARoundTrip)
 TEST_F(ParticleCodecTest, CurveKeepsItsInterpolationMode)
 {
     // モードを落とすと «なめらかにしたカーブが折れ線に戻る»。値は合っているので気づけない。
-    const scene::ParticleCurve restored = RoundTrip(DistinctCurve());
+    const renderer::ParticleCurve restored = RoundTrip(DistinctCurve());
 
-    EXPECT_EQ(restored.interpolation, scene::ParticleCurveInterpolation::Smooth);
+    EXPECT_EQ(restored.interpolation, renderer::ParticleCurveInterpolation::Smooth);
 }
 
 /// @brief Curve evaluates the same after a round trip.
 TEST_F(ParticleCodecTest, CurveEvaluatesTheSameAfterARoundTrip)
 {
     // 最終的に一致していてほしいのは «同じ時刻で同じ値» であること。
-    const scene::ParticleCurve original = DistinctCurve();
-    const scene::ParticleCurve restored = RoundTrip(original);
+    const renderer::ParticleCurve original = DistinctCurve();
+    const renderer::ParticleCurve restored = RoundTrip(original);
 
     for (int step = 0; step <= 20; ++step) {
         const float t = static_cast<float>(step) / 20.0f;
@@ -114,12 +114,12 @@ TEST_F(ParticleCodecTest, DeserialisingAMissingKeyLeavesTheTargetAlone)
 {
     // 古い .particle には新しい項目が無い。読めなくなるのではなく既定値のまま残す。
     const toml::table empty;
-    scene::ParticleCurve curve = DistinctCurve();
+    renderer::ParticleCurve curve = DistinctCurve();
 
     asset::DeserializeParticleCurve(empty, "curve", curve);
 
     EXPECT_EQ(curve.keyCount, 4u);
-    EXPECT_EQ(curve.interpolation, scene::ParticleCurveInterpolation::Smooth);
+    EXPECT_EQ(curve.interpolation, renderer::ParticleCurveInterpolation::Smooth);
 }
 
 /// @name グラデーション
@@ -127,9 +127,9 @@ TEST_F(ParticleCodecTest, DeserialisingAMissingKeyLeavesTheTargetAlone)
 /// @brief Gradient keeps every channel through a round trip.
 TEST_F(ParticleCodecTest, GradientKeepsEveryChannelThroughARoundTrip)
 {
-    const scene::ParticleGradient original = DistinctGradient();
+    const renderer::ParticleGradient original = DistinctGradient();
 
-    const scene::ParticleGradient restored = RoundTrip(original);
+    const renderer::ParticleGradient restored = RoundTrip(original);
 
     ASSERT_EQ(restored.keyCount, original.keyCount);
     for (std::uint32_t i = 0; i < original.keyCount; ++i) {
@@ -144,7 +144,7 @@ TEST_F(ParticleCodecTest, GradientKeepsEveryChannelThroughARoundTrip)
 TEST_F(ParticleCodecTest, GradientKeepsHdrValuesAboveOne)
 {
     // RGB は 1 を超えてよい (HDR)。保存時にクランプすると発光が死ぬ。
-    const scene::ParticleGradient restored = RoundTrip(DistinctGradient());
+    const renderer::ParticleGradient restored = RoundTrip(DistinctGradient());
 
     EXPECT_GT(restored.keys[0].color.x, 1.0f);
 }
@@ -152,16 +152,16 @@ TEST_F(ParticleCodecTest, GradientKeepsHdrValuesAboveOne)
 /// @brief Gradient keeps its interpolation mode.
 TEST_F(ParticleCodecTest, GradientKeepsItsInterpolationMode)
 {
-    const scene::ParticleGradient restored = RoundTrip(DistinctGradient());
+    const renderer::ParticleGradient restored = RoundTrip(DistinctGradient());
 
-    EXPECT_EQ(restored.interpolation, scene::ParticleCurveInterpolation::Step);
+    EXPECT_EQ(restored.interpolation, renderer::ParticleCurveInterpolation::Step);
 }
 
 /// @brief Gradient evaluates the same after a round trip.
 TEST_F(ParticleCodecTest, GradientEvaluatesTheSameAfterARoundTrip)
 {
-    const scene::ParticleGradient original = DistinctGradient();
-    const scene::ParticleGradient restored = RoundTrip(original);
+    const renderer::ParticleGradient original = DistinctGradient();
+    const renderer::ParticleGradient restored = RoundTrip(original);
 
     for (int step = 0; step <= 20; ++step) {
         const float t = static_cast<float>(step) / 20.0f;
@@ -175,9 +175,9 @@ TEST_F(ParticleCodecTest, GradientEvaluatesTheSameAfterARoundTrip)
 TEST_F(ParticleCodecTest, ADefaultCurveSurvivesTheRoundTripUnchanged)
 {
     // 既定値そのものが往復で変わると、触っていないエフェクトの差分が出る。
-    const scene::ParticleCurve original;
+    const renderer::ParticleCurve original;
 
-    const scene::ParticleCurve restored = RoundTrip(original);
+    const renderer::ParticleCurve restored = RoundTrip(original);
 
     EXPECT_EQ(restored.keyCount, original.keyCount);
     EXPECT_EQ(restored.interpolation, original.interpolation);

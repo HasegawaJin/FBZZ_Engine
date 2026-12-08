@@ -18,7 +18,7 @@
 #include <Engine/Scene/Scripting/ScriptComponent.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Systems/Transform/TransformSystem.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <type_traits>
 #include <algorithm>
 #include <array>
@@ -472,7 +472,7 @@ public:
         Text(value.path);
         Text(value.type);
     }
-    void Field(const char* name, scene::ParticleCurve& value) override
+    void Field(const char* name, renderer::ParticleCurve& value) override
     {
         Start(name, 27);
         Number(value.keyCount);
@@ -482,7 +482,7 @@ public:
             Number(std::bit_cast<uint32_t>(key.value));
         }
     }
-    void Field(const char* name, scene::ParticleGradient& value) override
+    void Field(const char* name, renderer::ParticleGradient& value) override
     {
         Start(name, 28);
         Number(value.keyCount);

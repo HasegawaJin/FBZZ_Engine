@@ -61,7 +61,7 @@ function(fbzz_validate_engine_module ROOT MODULE)
     set(ALLOWED_Platform Api Platform Core Math)
     set(ALLOWED_Audio ${COMMON} Audio AssetContracts)
     set(ALLOWED_AI ${COMMON} AI AssetContracts)
-    set(ALLOWED_Assets ${COMMON} Assets AssetContracts Audio AI SceneContracts RenderingContracts Graphics Physics Fluid)
+    set(ALLOWED_Assets ${COMMON} Assets AssetContracts Audio AI RenderingContracts Graphics Physics Fluid)
     # @note EngineFluid は Assets・Scene の Component／値型・Graphics・Fluid ライブラリだけを読める。Scene 実行系、Rendering、Managed は読めない。Assets は EngineFluid を読めない。
     set(ALLOWED_Fluid ${COMMON} EngineFluid Assets AssetContracts SceneContracts Graphics Fluid)
     set(ALLOWED_Scene ${COMMON} HostContracts Scene SceneContracts AssetContracts Assets Audio AI Managed ManagedContracts RenderingContracts Graphics Physics Fluid)

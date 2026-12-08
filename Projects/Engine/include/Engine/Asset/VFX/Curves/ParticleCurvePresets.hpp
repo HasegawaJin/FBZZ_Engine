@@ -21,48 +21,48 @@ namespace fbzz::asset {
 struct ParticleCurvePreset {
     std::string_view name;
     std::string_view description; ///< AI がプリセットを選ぶための意味説明
-    scene::ParticleCurveInterpolation interpolation;
+    renderer::ParticleCurveInterpolation interpolation;
     std::uint32_t keyCount;
-    float keys[scene::kMaxParticleCurveKeys][2]; ///< 時刻と正規化した値の組。
+    float keys[renderer::kMaxParticleCurveKeys][2]; ///< 時刻と正規化した値の組。
 };
 
 [[nodiscard]] inline std::span<const ParticleCurvePreset> ParticleCurvePresets()
 {
     static constexpr ParticleCurvePreset kPresets[] = {
-        { "Ramp Up", "0 から最大へ直線的に増える", scene::ParticleCurveInterpolation::Linear,
+        { "Ramp Up", "0 から最大へ直線的に増える", renderer::ParticleCurveInterpolation::Linear,
           2, {{0,0},{1,1}} },
-        { "Ramp Down", "最大から 0 へ直線的に減る", scene::ParticleCurveInterpolation::Linear,
+        { "Ramp Down", "最大から 0 へ直線的に減る", renderer::ParticleCurveInterpolation::Linear,
           2, {{0,1},{1,0}} },
         { "Constant 1", "常に最大。カーブを一時的に無効化したいとき",
-          scene::ParticleCurveInterpolation::Linear, 2, {{0,1},{1,1}} },
+          renderer::ParticleCurveInterpolation::Linear, 2, {{0,1},{1,1}} },
         { "Ease In", "ゆっくり始まって加速する。溜めのある動き",
-          scene::ParticleCurveInterpolation::Linear, 4, {{0,0},{0.4f,0.08f},{0.75f,0.42f},{1,1}} },
+          renderer::ParticleCurveInterpolation::Linear, 4, {{0,0},{0.4f,0.08f},{0.75f,0.42f},{1,1}} },
         { "Ease Out", "速く始まって減速する。着地・減衰の基本形",
-          scene::ParticleCurveInterpolation::Linear, 4, {{0,0},{0.25f,0.58f},{0.6f,0.92f},{1,1}} },
+          renderer::ParticleCurveInterpolation::Linear, 4, {{0,0},{0.25f,0.58f},{0.6f,0.92f},{1,1}} },
         { "Ease In-Out", "両端で速度 0。機械的な折れ線に見えない",
-          scene::ParticleCurveInterpolation::Smooth, 2, {{0,0},{1,1}} },
+          renderer::ParticleCurveInterpolation::Smooth, 2, {{0,0},{1,1}} },
         { "Spike", "一瞬で立ち上がりすぐ落ちて余韻を引く。爆発の閃光・ヒットフラッシュ",
-          scene::ParticleCurveInterpolation::Linear, 4, {{0,0},{0.06f,1},{0.35f,0.22f},{1,0}} },
+          renderer::ParticleCurveInterpolation::Linear, 4, {{0,0},{0.06f,1},{0.35f,0.22f},{1,0}} },
         { "Breathe", "ゆっくりした呼吸。ループ端を先頭と同値にして継ぎ目が飛ばない。炎の光量",
-          scene::ParticleCurveInterpolation::Smooth, 4,
+          renderer::ParticleCurveInterpolation::Smooth, 4,
           {{0,0.75f},{0.35f,1},{0.7f,0.62f},{1,0.75f}} },
         { "Blink", "中間値を取らない点滅。Step 補間。警告灯・明滅する魔法陣",
-          scene::ParticleCurveInterpolation::Step, 4, {{0,1},{0.25f,0},{0.5f,1},{0.75f,0}} },
+          renderer::ParticleCurveInterpolation::Step, 4, {{0,1},{0.25f,0},{0.5f,1},{0.75f,0}} },
         { "Grow And Settle", "大きく出て少し戻り落ち着く。衝撃波・膨張シェル",
-          scene::ParticleCurveInterpolation::Smooth, 4, {{0,0},{0.3f,1},{0.55f,0.82f},{1,0.9f}} },
+          renderer::ParticleCurveInterpolation::Smooth, 4, {{0,0},{0.3f,1},{0.55f,0.82f},{1,0.9f}} },
         { "Late Fade", "終盤まで保ってから一気に消える。煙の消え際",
-          scene::ParticleCurveInterpolation::Smooth, 4, {{0,1},{0.6f,0.92f},{0.85f,0.45f},{1,0}} },
+          renderer::ParticleCurveInterpolation::Smooth, 4, {{0,1},{0.6f,0.92f},{0.85f,0.45f},{1,0}} },
     };
     return kPresets;
 }
 
 /// maxValue: 対象フィールドの実用上限 (size カーブなら 1.0、velocity なら 10.0 など)。
-inline void ApplyParticleCurvePreset(scene::ParticleCurve& curve,
+inline void ApplyParticleCurvePreset(renderer::ParticleCurve& curve,
                                      const ParticleCurvePreset& preset,
                                      float maxValue)
 {
     const std::uint32_t count = preset.keyCount < 2 ? 2u
-        : (preset.keyCount > scene::kMaxParticleCurveKeys ? scene::kMaxParticleCurveKeys
+        : (preset.keyCount > renderer::kMaxParticleCurveKeys ? renderer::kMaxParticleCurveKeys
                                                           : preset.keyCount);
     curve.keyCount = count;
     for (std::uint32_t index = 0; index < count; ++index) {

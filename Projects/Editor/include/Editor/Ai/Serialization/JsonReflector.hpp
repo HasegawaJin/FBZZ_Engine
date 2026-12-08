@@ -80,8 +80,8 @@ public:
             Store(PersistentKey(name), JsonValue(static_cast<int>(value)));
         }
     }
-    void Field(const char* name, scene::ParticleCurve&) override { Unsupported(name, "particleCurve"); }
-    void Field(const char* name, scene::ParticleGradient&) override { Unsupported(name, "particleGradient"); }
+    void Field(const char* name, renderer::ParticleCurve&) override { Unsupported(name, "particleCurve"); }
+    void Field(const char* name, renderer::ParticleGradient&) override { Unsupported(name, "particleGradient"); }
 
     /// @note 収集済みの {フィールド名: 値} オブジェクトを返す。
     const JsonValue& Result() const { return m_result; }
@@ -394,8 +394,8 @@ public:
         field.Set("count", JsonValue(static_cast<int>(values.size())));
         CurrentFields().Push(std::move(field));
     }
-    void Field(const char* name, scene::ParticleCurve&) override { Unsupported(name, "particleCurve"); }
-    void Field(const char* name, scene::ParticleGradient&) override { Unsupported(name, "particleGradient"); }
+    void Field(const char* name, renderer::ParticleCurve&) override { Unsupported(name, "particleCurve"); }
+    void Field(const char* name, renderer::ParticleGradient&) override { Unsupported(name, "particleGradient"); }
     void Readonly(const char* name, const std::string&) override { BeginObservation(name, "string"); }
     void Readonly(const char* name, float) override { BeginObservation(name, "float"); }
     void Readonly(const char* name, int) override { BeginObservation(name, "int"); }

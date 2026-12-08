@@ -10,7 +10,7 @@
 #include <Graphics/RHI/Resources/ResourceEpoch.hpp>
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Asset/VFX/Particles/ParticleColorSpace.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -141,17 +141,17 @@ struct ParticleRuntime : TransientGpuState<ParticleRuntimeGpuState> {
     math::Vector4         materialTint = { 1.0f, 1.0f, 1.0f, 1.0f }; ///< .mat の [params] albedo。リニアへ変換済み。
     /// @brief 黒体放射を焼き込んだ後の実効グラデーション。blackbodyEnabled が false なら
     /// @brief colorGradient のコピー。シミュレーションと GPU 定数バッファはこちらだけを見る。
-    ParticleGradient      runtimeGradient; ///< 黒体放射も反映してからシミュレーションと描画に渡す色のグラデーション。
+    renderer::ParticleGradient      runtimeGradient; ///< 黒体放射も反映してからシミュレーションと描画に渡す色のグラデーション。
     bool                                                       runtimeGradientValid = false; ///< RefreshRuntimeGradient の再計算判定に使う入力の写し。シーン保存対象外。
     bool                                                       runtimeGradientBlackbody = false; ///< グラデーション計算時に参照した黒体放射の有効状態。
     float                                                      runtimeGradientReference = 0.0f; ///< グラデーション計算時の基準色温度（K）。
     float                                                      runtimeGradientIntensity = 0.0f; ///< グラデーション計算時の黒体放射の明るさ倍率。
-    std::array<ParticleGradientKey, kMaxParticleCurveKeys>     runtimeGradientSourceKeys{}; ///< 実効色の再計算を判定するために保存した元グラデーションのキー。
+    std::array<renderer::ParticleGradientKey, renderer::kMaxParticleCurveKeys>     runtimeGradientSourceKeys{}; ///< 実効色の再計算を判定するために保存した元グラデーションのキー。
     uint32_t                                                   runtimeGradientSourceCount = 0; ///< runtimeGradientSourceKeys に格納された有効キーの数。
-    std::array<ParticleCurveKey, kMaxParticleCurveKeys>        runtimeGradientTemperatureKeys{}; ///< 実効色の再計算を判定するために保存した色温度カーブのキー。
+    std::array<renderer::ParticleCurveKey, renderer::kMaxParticleCurveKeys>        runtimeGradientTemperatureKeys{}; ///< 実効色の再計算を判定するために保存した色温度カーブのキー。
     uint32_t                                                   runtimeGradientTemperatureCount = 0; ///< runtimeGradientTemperatureKeys に格納された有効キーの数。
-    ParticleCurveInterpolation runtimeGradientSourceInterpolation = ParticleCurveInterpolation::Linear; ///< キャッシュ作成時の元グラデーションの補間方式。
-    ParticleCurveInterpolation runtimeGradientTemperatureInterpolation = ParticleCurveInterpolation::Linear; ///< キャッシュ作成時の色温度カーブの補間方式。
+    renderer::ParticleCurveInterpolation runtimeGradientSourceInterpolation = renderer::ParticleCurveInterpolation::Linear; ///< キャッシュ作成時の元グラデーションの補間方式。
+    renderer::ParticleCurveInterpolation runtimeGradientTemperatureInterpolation = renderer::ParticleCurveInterpolation::Linear; ///< キャッシュ作成時の色温度カーブの補間方式。
     ParticleColorSpace runtimeGradientSourceColorSpace = ParticleColorSpace::Gamma; ///< キャッシュ作成時の元グラデーションの色空間。
 
     uint64_t lastCpuSimulationFrame = UINT64_MAX; ///< CPU 粒子の更新を最後に行ったフレームの番号。未処理は UINT64_MAX。

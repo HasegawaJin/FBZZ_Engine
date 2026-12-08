@@ -250,12 +250,12 @@ void TomlReadReflector::ReferenceField(const char* name, scene::ScriptSerialized
 
 /// @name 反射フィールドから TOML への書き出し
 
-void TomlWriteReflector::Field(const char* name, scene::ParticleCurve& v)
+void TomlWriteReflector::Field(const char* name, renderer::ParticleCurve& v)
 {
     Put(name, asset::SerializeParticleCurve(v));
 }
 
-void TomlWriteReflector::Field(const char* name, scene::ParticleGradient& v)
+void TomlWriteReflector::Field(const char* name, renderer::ParticleGradient& v)
 {
     Put(name, asset::SerializeParticleGradient(v));
 }
@@ -477,14 +477,14 @@ void TomlReadReflector::Field(const char* name, bool& v)
 }
 
 /// @note codec 側は「キーが無ければ何もしない」ため、欠損スコープでも既定値が残る。
-void TomlReadReflector::Field(const char* name, scene::ParticleCurve& v)
+void TomlReadReflector::Field(const char* name, renderer::ParticleCurve& v)
 {
     if (const toml::table* table = Current()) {
         asset::DeserializeParticleCurve(*table, PersistentKey(name), v);
     }
 }
 
-void TomlReadReflector::Field(const char* name, scene::ParticleGradient& v)
+void TomlReadReflector::Field(const char* name, renderer::ParticleGradient& v)
 {
     if (const toml::table* table = Current()) {
         asset::DeserializeParticleGradient(*table, PersistentKey(name), v);

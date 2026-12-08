@@ -13,6 +13,7 @@
 #include <Engine/Scene/Components/Geometry/MaterialComponent.hpp>
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 #include <Core/Logger/Logger.hpp>
 
 namespace fbzz::scene {
@@ -155,7 +156,7 @@ void RefreshAnimatorAssets(AnimatorComponent& animator)
         animator.loadedControllerPath != animator.controllerPath) {
         asset::AnimatorControllerAsset controller;
         if (asset::LoadAnimatorControllerAsset(animator.controllerPath, controller)) {
-            asset::ApplyAnimatorControllerAsset(controller, animator);
+            scene::ApplyAnimatorControllerAsset(controller, animator);
         }
         animator.loadedControllerPath = animator.controllerPath;
         animator.appliedAssetGeneration = asset::AssetManager::GetAssetGeneration();
@@ -169,7 +170,7 @@ void RefreshAnimatorAssets(AnimatorComponent& animator)
         if (!animator.controllerPath.empty()) {
             asset::AnimatorControllerAsset controller;
             if (asset::LoadAnimatorControllerAsset(animator.controllerPath, controller)) {
-                asset::ApplyAnimatorControllerAsset(controller, animator);
+                scene::ApplyAnimatorControllerAsset(controller, animator);
             }
         }
         // クリップ参照と直接読込の mask は、資産更新後に明示的に再解決する。

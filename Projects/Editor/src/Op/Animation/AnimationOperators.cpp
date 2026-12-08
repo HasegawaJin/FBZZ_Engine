@@ -19,6 +19,7 @@
 #include <Core/Util/DirectoryUtil.hpp>
 #include <Core/Util/FileIO.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorComponent.hpp>
 #include <Engine/Scene/GameObject.hpp>
 #include <Engine/Scene/Scene.hpp>
@@ -93,7 +94,7 @@ OpResult CreateControllerFromCurrent(OpContext& c, const OpArgs& args)
     }
 
     // ファイルへ書けたときだけ Animator へ結ぶ。失敗時は何も変えない。
-    const auto controller = asset::MakeAnimatorControllerAsset(*animator);
+    const auto controller = scene::MakeAnimatorControllerAsset(*animator);
     if (!asset::SaveAnimatorControllerAsset(path, controller)) {
         return OpResult::Err("SAVE_FAILED", "Controller を保存できません: " + path);
     }

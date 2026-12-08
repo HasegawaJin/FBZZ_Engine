@@ -25,7 +25,7 @@ namespace fbzz::editor::widgets {
 ///   曲線・バーはキーを直線で結ぶのではなく Evaluate() をサンプルして描くため、
 ///   補間モードを増やしても表示は自動で追従する。
 /// @return true if curve was changed
-bool CurveEditor(const char* label, scene::ParticleCurve& curve,
+bool CurveEditor(const char* label, renderer::ParticleCurve& curve,
                  float maxValue, float height = 96.0f,
                  const std::string* projectRoot = nullptr);
 
@@ -33,7 +33,7 @@ bool CurveEditor(const char* label, scene::ParticleCurve& curve,
 ///   マーカーをドラッグで時刻変更、クリックで選択して色編集、
 ///   バーをダブルクリックでキー追加 (最大 kMaxParticleCurveKeys)、マーカーを右クリックで削除 (最小2)。
 /// @return true if gradient was changed
-bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
+bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
                     const std::string* projectRoot = nullptr);
 
 } // namespace fbzz::editor::widgets

@@ -45,8 +45,8 @@ std::string CurveAssetFileName(const char* label)
 /// @note 専用のライブラリを Assets/Curves に決め打ちする: ファイルピッカーを開かせると «良い形ができたので残す» という一瞬の操作が中断され結局誰も保存しなくなる。1 か所に集めれば «この演出で使う減衰» が一覧になり選ぶだけで揃う。
 ///
 /// @return true if the inline curve/gradient was replaced by a loaded asset
-bool CurveAssetMenuItems(const char* label, scene::ParticleCurve* curve,
-                         scene::ParticleGradient* gradient, const std::string& projectRoot)
+bool CurveAssetMenuItems(const char* label, renderer::ParticleCurve* curve,
+                         renderer::ParticleGradient* gradient, const std::string& projectRoot)
 {
     const bool isGradient = gradient != nullptr;
     const char* extension = isGradient ? ".gradient" : ".curve";
@@ -125,14 +125,14 @@ ImU32 ToImColor(const math::Vector4& c, float alphaOverride = -1.0f)
 
 /// カーブ / グラデーションのクリップボード。
 /// @note 同じ減衰カーブを size / velocity / drag へ揃えたい、あるアセットの色遷移を別アセットへ持っていきたい、という要求は制作中に必ず出る。無いと 8 キーぶんのドラッグを目分量でやり直すことになる。
-scene::ParticleCurve    s_curveClipboard;
+renderer::ParticleCurve    s_curveClipboard;
 bool                    s_hasCurveClipboard = false;
-scene::ParticleGradient s_gradientClipboard;
+renderer::ParticleGradient s_gradientClipboard;
 bool                    s_hasGradientClipboard = false;
 
 } // namespace
 
-bool CurveEditor(const char* label, scene::ParticleCurve& curve, float maxValue, float height,
+bool CurveEditor(const char* label, renderer::ParticleCurve& curve, float maxValue, float height,
                  const std::string* projectRoot)
 {
     bool changed = false;
@@ -148,7 +148,7 @@ bool CurveEditor(const char* label, scene::ParticleCurve& curve, float maxValue,
         int mode = static_cast<int>(curve.interpolation);
         ImGui::SetNextItemWidth(110.0f);
         if (ImGui::Combo("##curve_interp", &mode, kModes, IM_ARRAYSIZE(kModes))) {
-            curve.interpolation = static_cast<scene::ParticleCurveInterpolation>(mode);
+            curve.interpolation = static_cast<renderer::ParticleCurveInterpolation>(mode);
             changed = true;
         }
         if (ImGui::IsItemHovered())
@@ -367,7 +367,7 @@ bool CurveEditor(const char* label, scene::ParticleCurve& curve, float maxValue,
     return changed;
 }
 
-bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
+bool GradientEditor(const char* label, renderer::ParticleGradient& gradient,
                     const std::string* projectRoot)
 {
     bool changed = false;
@@ -382,7 +382,7 @@ bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
         int mode = static_cast<int>(gradient.interpolation);
         ImGui::SetNextItemWidth(110.0f);
         if (ImGui::Combo("##gradient_interp", &mode, kModes, IM_ARRAYSIZE(kModes))) {
-            gradient.interpolation = static_cast<scene::ParticleCurveInterpolation>(mode);
+            gradient.interpolation = static_cast<renderer::ParticleCurveInterpolation>(mode);
             changed = true;
         }
         if (ImGui::IsItemHovered()) {
@@ -563,7 +563,7 @@ bool GradientEditor(const char* label, scene::ParticleGradient& gradient,
     }
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && dragKey >= 0) {
         // ソートすると index が変わるため、ドラッグしていたキーを追跡して選択を維持する
-        const scene::ParticleGradientKey dragged = gradient.keys[static_cast<uint32_t>(dragKey)];
+        const renderer::ParticleGradientKey dragged = gradient.keys[static_cast<uint32_t>(dragKey)];
         SortKeysByTime(gradient.keys, gradient.keyCount);
         for (uint32_t i = 0; i < gradient.keyCount; ++i) {
             if (gradient.keys[i].time == dragged.time

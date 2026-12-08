@@ -69,11 +69,11 @@ public:
 
     /// @note Undo はこのスナップショットの差分で戻すため必須。落とすとカーブだけ
     ///       「編集はできるが元に戻せない」フィールドになる。
-    void Field(const char* name, scene::ParticleCurve& v) override
+    void Field(const char* name, renderer::ParticleCurve& v) override
     {
         Current().insert_or_assign(PersistentKey(name), asset::SerializeParticleCurve(v));
     }
-    void Field(const char* name, scene::ParticleGradient& v) override
+    void Field(const char* name, renderer::ParticleGradient& v) override
     {
         Current().insert_or_assign(PersistentKey(name), asset::SerializeParticleGradient(v));
     }
@@ -307,13 +307,13 @@ public:
         const auto* a = FindArray(name);
         v = { ArrAt(a, 0, v.x), ArrAt(a, 1, v.y), ArrAt(a, 2, v.z), ArrAt(a, 3, v.w) };
     }
-    void Field(const char* name, scene::ParticleCurve& v) override
+    void Field(const char* name, renderer::ParticleCurve& v) override
     {
         if (const toml::table* table = Current()) {
             asset::DeserializeParticleCurve(*table, PersistentKey(name), v);
         }
     }
-    void Field(const char* name, scene::ParticleGradient& v) override
+    void Field(const char* name, renderer::ParticleGradient& v) override
     {
         if (const toml::table* table = Current()) {
             asset::DeserializeParticleGradient(*table, PersistentKey(name), v);

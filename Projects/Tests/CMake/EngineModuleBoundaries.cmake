@@ -44,20 +44,24 @@ if(DEFINED CASE)
             "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Rendering"
             "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Components")
         file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Systems/Physics/PhysicsSystem.hpp" "#pragma once\n")
-        file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Components/Probe.hpp" "#pragma once\n")
-        file(WRITE "${PROBE}" "#include <Engine/Scene/Components/Probe.hpp>\n")
-        if(CASE STREQUAL "assets_system")
+        file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Rendering/DebugCamera.hpp" "#pragma once\n")
+        file(WRITE "${PROBE}" "#include <Engine/Rendering/DebugCamera.hpp>\n")
+        # Assets が読んでよい契約 (RenderingContracts) を基準の probe にする。Scene のコンポーネント (SceneContracts) は Assets から読めない。
+        if(CASE STREQUAL "assets_scene_contracts")
+            file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Components/Probe.hpp" "#pragma once\n")
+            file(WRITE "${PROBE}" "#include <Engine/Scene/Components/Probe.hpp>\n")
+        elseif(CASE STREQUAL "assets_system")
             file(WRITE "${PROBE}" "#include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>\n")
         elseif(CASE STREQUAL "assets_render_system")
             file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Rendering/RenderSystem.hpp" "#pragma once\n")
             file(WRITE "${PROBE}" "#include <Engine/Rendering/RenderSystem.hpp>\n")
         elseif(CASE STREQUAL "assets_transitive_system")
-            file(APPEND "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Components/Probe.hpp"
+            file(APPEND "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Rendering/DebugCamera.hpp"
                 "#include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>\n")
         elseif(CASE STREQUAL "assets_transitive_c_header")
-            file(APPEND "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Components/Probe.hpp"
+            file(APPEND "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Rendering/DebugCamera.hpp"
                 "#include \"Probe.h\"\n")
-            file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Components/Probe.h"
+            file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Rendering/Probe.h"
                 "#include <Engine/Scene/Systems/Physics/PhysicsSystem.hpp>\n")
         elseif(CASE STREQUAL "assets_scene")
             file(WRITE "${FIXTURE_ROOT}/Projects/Engine/include/Engine/Scene/Scene.hpp" "#pragma once\n")
@@ -124,7 +128,7 @@ endwhile()
 foreach(CASE allowed direct transitive backend link host_editor
     scene_allowed scene_render_private scene_render_public scene_render_context scene_render_transitive rendering_scene_allowed host_render_allowed
     graphics_allowed graphics_private graphics_transitive_private
-    assets_allowed assets_system assets_render_system assets_transitive_system assets_transitive_c_header assets_scene assets_bake_runtime assets_fluid
+    assets_allowed assets_scene_contracts assets_system assets_render_system assets_transitive_system assets_transitive_c_header assets_scene assets_bake_runtime assets_fluid
     fluid_allowed fluid_scene)
     execute_process(COMMAND "${CMAKE_COMMAND}"
         "-DSOURCE_ROOT=${SOURCE_ROOT}" "-DCASE=${CASE}" "-DFIXTURE_ROOT=${FIXTURE_BASE}-${SUFFIX}/${CASE}"

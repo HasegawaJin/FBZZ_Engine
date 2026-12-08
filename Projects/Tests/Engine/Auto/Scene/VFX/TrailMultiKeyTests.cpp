@@ -17,13 +17,13 @@ namespace fbzz::tests {
 namespace {
 
 /// 0 → 1 へ立ち上がるだけの 2 キーのカーブ。
-scene::ParticleCurve Ramp()
+renderer::ParticleCurve Ramp()
 {
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]       = { 0.0f, 0.0f };
     curve.keys[1]       = { 1.0f, 1.0f };
     curve.keyCount      = 2;
-    curve.interpolation = scene::ParticleCurveInterpolation::Linear;
+    curve.interpolation = renderer::ParticleCurveInterpolation::Linear;
     return curve;
 }
 

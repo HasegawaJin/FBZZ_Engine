@@ -725,13 +725,13 @@ scene::GameObject* MakeMeshTrail(EditorContext& ctx)
 /// @name VFX (.vfx プレハブ) の部品
 
 /// @brief 立ち上がり 0.1 → ピーク → 減衰。閃光・画面フラッシュの重み。
-scene::ParticleCurve MakeFlashWeightCurve()
+renderer::ParticleCurve MakeFlashWeightCurve()
 {
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0] = { 0.0f, 0.0f };
     curve.keys[1] = { 0.1f, 1.0f };
     curve.keys[2] = { 1.0f, 0.0f };
-    for (std::size_t i = 3; i < scene::kMaxParticleCurveKeys; ++i) {
+    for (std::size_t i = 3; i < renderer::kMaxParticleCurveKeys; ++i) {
         curve.keys[i] = curve.keys[2];
     }
     curve.keyCount = 3;
@@ -739,15 +739,15 @@ scene::ParticleCurve MakeFlashWeightCurve()
 }
 
 /// @brief 頭でっかちに減衰する。カメラ揺れの重み (旧 falloffPower = 2 相当)。
-scene::ParticleCurve MakeDecayWeightCurve()
+renderer::ParticleCurve MakeDecayWeightCurve()
 {
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0] = { 0.0f, 1.0f };
     curve.keys[1] = { 0.25f, 0.56f };
     curve.keys[2] = { 0.5f, 0.25f };
     curve.keys[3] = { 0.75f, 0.06f };
     curve.keys[4] = { 1.0f, 0.0f };
-    for (std::size_t i = 5; i < scene::kMaxParticleCurveKeys; ++i) {
+    for (std::size_t i = 5; i < renderer::kMaxParticleCurveKeys; ++i) {
         curve.keys[i] = curve.keys[4];
     }
     curve.keyCount = 5;

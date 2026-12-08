@@ -9,7 +9,7 @@
 /// @note 時間の駆動元 (VFX) 側に置く。
 #pragma once
 #include <Engine/Scene/Components/VFX/VFXElement.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 
 namespace fbzz::scene {
@@ -19,16 +19,16 @@ struct VFXAudioEnvelope {
 
     /// @note 窓の進捗 0..1 に対する音量倍率。基準は AudioSourceComponent::volume。
     /// @note 既定は「立ち上がり 10% → 保持 → 消え際 30%」。
-    ParticleCurve volumeCurve{
+    renderer::ParticleCurve volumeCurve{
         {{ {0.0f, 0.0f}, {0.1f, 1.0f}, {0.7f, 1.0f}, {1.0f, 0.0f},
            {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f} }},
-        4, ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗から音源の基準音量に掛ける倍率を求めるカーブ。
+        4, renderer::ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗から音源の基準音量に掛ける倍率を求めるカーブ。
 
     bool usePitchCurve = false; ///< ピッチも動かす。チャージ音が上がっていく表現に使う。
-    ParticleCurve pitchCurve{
+    renderer::ParticleCurve pitchCurve{
         {{ {0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f},
            {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f} }},
-        2, ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗から音源の基準ピッチに掛ける倍率を求めるカーブ。
+        2, renderer::ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗から音源の基準ピッチに掛ける倍率を求めるカーブ。
 
     /// @name ランタイム
     /// @{

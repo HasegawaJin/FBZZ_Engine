@@ -6,7 +6,6 @@
 #include <Engine/Api.hpp>
 
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerDefinition.hpp>
-namespace fbzz::scene { struct AnimatorComponent; }
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -26,7 +25,7 @@ struct AnimatorGraphLayout {
     std::unordered_map<std::string, std::vector<Vec2>> blendTreeMotionPositions; ///< ツリー名で引く各モーションノードの表示位置列。
 };
 
-/// @brief AnimatorComponent のランタイム状態を除いた Controller 定義。
+/// @brief ランタイム状態を除いた Controller 定義。AnimatorComponent との相互コピーは Scene 側の AnimatorControllerBinding.hpp が行う。
 /// @note 複数 GameObject が同じ遷移グラフを参照し、Hierarchy 選択なしで編集できる。
 struct AnimatorControllerAsset {
     std::string                             defaultStateName; ///< ベースレイヤーの Entry から最初に遷移する状態名。
@@ -44,9 +43,5 @@ struct AnimatorControllerAsset {
                                                AnimatorControllerAsset& outAsset);
 [[nodiscard]] FBZZ_ENGINE_API bool SaveAnimatorControllerAsset(const std::string& path,
                                                const AnimatorControllerAsset& asset);
-FBZZ_ENGINE_API void ApplyAnimatorControllerAsset(const AnimatorControllerAsset& asset,
-                                  scene::AnimatorComponent& animator);
-[[nodiscard]] FBZZ_ENGINE_API AnimatorControllerAsset MakeAnimatorControllerAsset(
-    const scene::AnimatorComponent& animator);
 
 } // namespace fbzz::asset

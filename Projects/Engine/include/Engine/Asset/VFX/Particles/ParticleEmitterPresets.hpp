@@ -62,7 +62,7 @@ inline void ApplyParticleEmitterPreset(scene::ParticleEmitterSettings& settings,
     settings.sizeCurve.keys[1] = {0.15f, 0.06f};
     settings.sizeCurve.keys[2] = {0.65f, 0.45f};
     settings.sizeCurve.keys[3] = {1.0f, 1.0f};
-    settings.sizeCurve.interpolation = scene::ParticleCurveInterpolation::Smooth;
+    settings.sizeCurve.interpolation = renderer::ParticleCurveInterpolation::Smooth;
     settings.materialPath = "guid:ccbabd52040442c29349f96d6d81c5f9";
 
     switch (preset) {
@@ -211,7 +211,7 @@ inline void ApplyParticleEmitterPreset(scene::ParticleEmitterSettings& settings,
     settings.colorGradient.keys[1] = {0.12f, settings.colorStart};
     settings.colorGradient.keys[2] = {0.65f, {settings.colorEnd.x, settings.colorEnd.y, settings.colorEnd.z, settings.colorStart.w * 0.6f}};
     settings.colorGradient.keys[3] = {1.0f, settings.colorEnd};
-    settings.colorGradient.interpolation = scene::ParticleCurveInterpolation::Smooth;
+    settings.colorGradient.interpolation = renderer::ParticleCurveInterpolation::Smooth;
 }
 
 } // namespace fbzz::asset

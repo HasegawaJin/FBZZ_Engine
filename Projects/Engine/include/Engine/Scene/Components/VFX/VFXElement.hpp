@@ -8,7 +8,7 @@
 /// @note エンベロープは VFX 専用にしない: DecalComponent の age 等からも進捗を解決できるため
 /// @note (VFXSystem::ResolveProgress)、VFXElement が無いオブジェクトでも使える。
 #pragma once
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <string>
@@ -61,10 +61,10 @@ struct VFXElement {
     /// @note 窓の進捗 0..1 に対する重み。既定は矩形 (常に 1)。
     /// @note VFXScreenEffect / VFXCameraShake / VFXTimeScale の weight へそのまま入り、
     /// @note エンベロープ各種はこれではなく進捗そのものを見る。
-    ParticleCurve weightCurve{
+    renderer::ParticleCurve weightCurve{
         {{ {0.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f},
            {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f} }},
-        2, ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗を、画面・揺れ・時間演出へ渡す適用重みに変える。
+        2, renderer::ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗を、画面・揺れ・時間演出へ渡す適用重みに変える。
 
     /// @note 空でなければ時間ではなく VFXComponent::Trigger(name) で開始する。
     /// @note 旧 .vfx の OnCollision / OnDeath / OnAnimationEvent / OnTrigger の置き換え。
@@ -101,15 +101,15 @@ struct VFXLightEnvelope {
     bool enabled = true; ///< 光源の強度や色へ進捗に応じたエンベロープを適用する。
 
     bool useIntensityCurve = true; ///< intensity への倍率。0..1 想定だが 1 超で増幅もできる。
-    ParticleCurve intensityCurve{
+    renderer::ParticleCurve intensityCurve{
         {{ {0.0f, 1.0f}, {0.12f, 0.55f}, {1.0f, 0.0f}, {1.0f, 0.0f},
            {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f} }},
-        3, ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗から保存した光源強度に掛ける倍率を求める。
+        3, renderer::ParticleCurveInterpolation::Linear }; ///< 生存窓の進捗から保存した光源強度に掛ける倍率を求める。
 
     /// @note 色の推移。alpha は明るさ倍率として rgb へ乗算する
     /// @note (白熱 → 橙 → 暗赤 のような色温度変化を 1 本で作れるようにするため)。
     bool useColorGradient = false;
-    ParticleGradient colorGradient; ///< 効果進捗から求める光源の色。アルファは強度の倍率にする。
+    renderer::ParticleGradient colorGradient; ///< 効果進捗から求める光源の色。アルファは強度の倍率にする。
 
     /// @name ランタイム
     /// @{
@@ -141,10 +141,10 @@ struct VFXTransformEnvelope {
     /// @note localScale への倍率。既定は 0.1 倍から 4 倍へ、頭で一気に開いて減速する形。
     /// @note 線形だと «風船が膨らむ» 動きになり衝撃波に見えないため、既定は減速カーブ。
     bool useScaleCurve = true;
-    ParticleCurve scaleCurve{
+    renderer::ParticleCurve scaleCurve{
         {{ {0.0f, 0.1f}, {0.35f, 2.8f}, {1.0f, 4.0f}, {1.0f, 4.0f},
            {1.0f, 4.0f}, {1.0f, 4.0f}, {1.0f, 4.0f}, {1.0f, 4.0f} }},
-        3, ParticleCurveInterpolation::Smooth }; ///< 生存窓の進捗からローカルスケールに掛ける倍率を求める。
+        3, renderer::ParticleCurveInterpolation::Smooth }; ///< 生存窓の進捗からローカルスケールに掛ける倍率を求める。
 
     /// @name ランタイム
     /// @{
@@ -176,12 +176,12 @@ struct VFXMaterialEnvelope {
 
     bool        useColorGradient = true; ///< 効果進捗から求めた色を colorParamName へ書き込む。
     std::string colorParamName   = "albedo"; ///< 色グラデーションの書き込み先となるシェーダーのパラメータ名。
-    ParticleGradient colorGradient; ///< 効果進捗に応じて材質へ書き込む RGBA 色。
+    renderer::ParticleGradient colorGradient; ///< 効果進捗に応じて材質へ書き込む RGBA 色。
 
     /// @note 追加で動かしたいシェーダー変数 1 本 (任意)。空なら書かない。
     /// @note 例: Surface/Dissolve.hlsl の "alphaCutoff" (0 = 表示, 1 = 消滅)。
     std::string   paramName; ///< スカラーの時間変化を書き込むパラメータ名。空なら書き込まない。
-    ParticleCurve paramCurve; ///< 効果進捗から paramName へ書くスカラー値を求めるカーブ。
+    renderer::ParticleCurve paramCurve; ///< 効果進捗から paramName へ書くスカラー値を求めるカーブ。
 
     /// @name ランタイム
     /// @{
@@ -216,13 +216,13 @@ struct VFXDecalEnvelope {
     bool enabled = true; ///< デカールの寿命に合わせて不透明度や発光を更新する。
 
     /// @note opacity へ入る値。
-    ParticleCurve fadeCurve{
+    renderer::ParticleCurve fadeCurve{
         {{ {0.0f, 1.0f}, {0.65f, 0.95f}, {1.0f, 0.0f}, {1.0f, 0.0f},
            {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f} }},
-        3, ParticleCurveInterpolation::Linear }; ///< デカール寿命の進捗から書き込む不透明度を求める。
+        3, renderer::ParticleCurveInterpolation::Linear }; ///< デカール寿命の進捗から書き込む不透明度を求める。
 
     bool          driveEmissive = false; ///< emissiveScale への倍率も動かす。組み込み経路 (materialPath が空) でのみ効く。
-    ParticleCurve emissiveCurve; ///< デカール寿命の進捗から発光の倍率を求めるカーブ。
+    renderer::ParticleCurve emissiveCurve; ///< デカール寿命の進捗から発光の倍率を求めるカーブ。
 
     /// @name ランタイム
     /// @{

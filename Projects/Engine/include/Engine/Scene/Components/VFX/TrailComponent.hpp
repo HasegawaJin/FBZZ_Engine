@@ -6,7 +6,7 @@
 #include <Engine/Scene/Components/Rendering/TransientGpuState.hpp>
 
 #include <Graphics/Frame/RenderData/Effects/RenderTrailInput.hpp>
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 #include <Engine/Reflection/Reflection.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 #include <Math/LinearAlgebra/Vector4.hpp>
@@ -56,14 +56,14 @@ struct TrailComponent : TransientGpuState<TrailComponentGpuState> {
     /// @note 読み書き・TOML シリアライズが既に通っている。widthStart を倍率の基準として残すのは、
     /// @note カーブは形だけを持たせ実寸を 1 か所で決められるようにするため。
     bool widthCurveEnabled = false; ///< 帯の幅を widthCurve に従って変化させる。
-    ParticleCurve widthCurve; ///< age に対する倍率。実寸 = widthStart × この値
+    renderer::ParticleCurve widthCurve; ///< age に対する倍率。実寸 = widthStart × この値
 
     /// @brief 色の多キー化。無効 (既定) なら colorStart/colorEnd の 2 点のまま。時刻 0 が帯の
     /// @note 先端 (colorStart 側)、1 が消え際 (colorEnd 側)。
     /// @note 補間は GPU (Trail.hlsl) 側で行うため、キーの間はリニア空間で混ざる。
     /// @note ParticleGradient::colorSpace は帯では効かない (キーの色そのものは一致する)。
     bool colorGradientEnabled = false; ///< 帯の色を二点間の補間に代えて colorGradient から求める。
-    ParticleGradient colorGradient; ///< 軌跡の新しい先端を 0、古い端を 1 とする帯の RGBA 色。
+    renderer::ParticleGradient colorGradient; ///< 軌跡の新しい先端を 0、古い端を 1 とする帯の RGBA 色。
     bool beamMode = false; ///< Beam は移動履歴ではなくローカル2端点を毎フレーム固定リボンとして描く。
     math::Vector3 beamStart = math::Vector3::ZERO; ///< ビームの始点。beamWorldSpace でワールド、通常はオブジェクトローカル。
     math::Vector3 beamEnd = { 0.0f, 0.0f, 5.0f }; ///< ビームの終点。beamWorldSpace でワールド、通常はオブジェクトローカル。

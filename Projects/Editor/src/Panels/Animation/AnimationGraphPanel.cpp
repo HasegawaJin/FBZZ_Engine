@@ -13,6 +13,7 @@
 #include <Engine/Asset/AssetManager.hpp>
 #include <Engine/Asset/Animation/Clips/AnimationClip.hpp>
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 #include <Engine/Asset/Animation/Rig/AvatarMaskAsset.hpp>
 #include <Engine/Asset/Model/Model.hpp>
 #include <Engine/Asset/Animation/Rig/Skeleton.hpp>
@@ -2726,7 +2727,7 @@ bool AnimationGraphPanel::LoadControllerDocument(EditorContext& ctx, const std::
         return false;
     }
     ctx.animationControllerEditor = std::make_shared<scene::AnimatorComponent>();
-    asset::ApplyAnimatorControllerAsset(
+    scene::ApplyAnimatorControllerAsset(
         controller, *ctx.animationControllerEditor);
     ctx.animationControllerDirty = false;
     ctx.graphLayouts[docPath] =
@@ -2810,7 +2811,7 @@ void AnimationGraphPanel::DrawControllerDocument(
                     for (auto [sceneAnimator] :
                          ctx.activeScene->View<scene::AnimatorComponent>()) {
                         if (NormalizeAssetPath(sceneAnimator.controllerPath) == savedPath) {
-                            asset::ApplyAnimatorControllerAsset(
+                            scene::ApplyAnimatorControllerAsset(
                                 controller, sceneAnimator);
                             sceneAnimator.loadedControllerPath =
                                 sceneAnimator.controllerPath;
@@ -3341,7 +3342,7 @@ void AnimationGraphPanel::DrawLayerComposition(
             ImGui::TextDisabled("%s", label);
         } else {
             if (ImGui::SmallButton(label)) {
-                RequestAnimationMaskPreview(maskPath);
+                RequestAnimationMaskPreview(ctx, maskPath);
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 ImGui::SetTooltip("Animation Mask Preview でこのレイヤーのマスクを見る\n%s",

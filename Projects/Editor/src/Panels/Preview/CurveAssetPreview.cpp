@@ -26,7 +26,7 @@ ImU32 ToImColor(const math::Vector4& color)
 
 } // namespace
 
-void DrawCurve(ImDrawList* draw, const scene::ParticleCurve& curve, ImVec2 origin, ImVec2 size)
+void DrawCurve(ImDrawList* draw, const renderer::ParticleCurve& curve, ImVec2 origin, ImVec2 size)
 {
     if (!draw || size.x <= 0.0f || size.y <= 0.0f) {
         return;
@@ -86,7 +86,7 @@ void DrawCurve(ImDrawList* draw, const scene::ParticleCurve& curve, ImVec2 origi
     draw->PopClipRect();
 }
 
-void DrawGradient(ImDrawList* draw, const scene::ParticleGradient& gradient,
+void DrawGradient(ImDrawList* draw, const renderer::ParticleGradient& gradient,
                   ImVec2 origin, ImVec2 size)
 {
     if (!draw || size.x <= 0.0f || size.y <= 0.0f) {

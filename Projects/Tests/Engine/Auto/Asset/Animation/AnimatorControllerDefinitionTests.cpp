@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-10-31
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
+#include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 namespace fbzz::tests {
 template<class T> concept CompleteControllerType = requires { sizeof(T); };
 template<class T> concept HasControllerRuntime = requires(T value) { value.runtime; };
@@ -69,13 +70,13 @@ TEST_F(AnimatorControllerDefinitionTest, SavingLiveAnimatorRetainsAuthoredFields
     layer.additiveReference.time = 0.7f;
     layer.retargetMappings.push_back({"Hip", "Pelvis", math::Quaternion::Identity(), 1.2f});
     live.layers.push_back(layer);
-    const auto definition = asset::MakeAnimatorControllerAsset(live);
+    const auto definition = scene::MakeAnimatorControllerAsset(live);
     const auto path = temp.File("Walk.animcontroller").generic_string();
     ASSERT_TRUE(asset::SaveAnimatorControllerAsset(path, definition));
     asset::AnimatorControllerAsset loaded;
     ASSERT_TRUE(asset::LoadAnimatorControllerAsset(path, loaded));
     scene::AnimatorComponent restored;
-    asset::ApplyAnimatorControllerAsset(loaded, restored);
+    scene::ApplyAnimatorControllerAsset(loaded, restored);
     ASSERT_EQ(restored.states.size(), 1u);
     ASSERT_EQ(restored.layers.size(), 1u);
     const auto& restoredState = restored.states.front();
@@ -117,13 +118,13 @@ TEST_F(AnimatorControllerDefinitionTest, ReapplyingSameControllerKeepsPlaybackFo
     definition.layers.push_back(layer);
     scene::AnimatorComponent live;
     live.controllerPath = live.loadedControllerPath = "guid:controller";
-    asset::ApplyAnimatorControllerAsset(definition, live);
+    scene::ApplyAnimatorControllerAsset(definition, live);
     live.currentStateName = "Walk";
     live.stateTime = 2.0f;
     live.layers.front().runtime.currentStateName = "Walk";
     live.layers.front().runtime.stateTime = 3.0f;
     definition.states.front().speed = 1.8f;
-    asset::ApplyAnimatorControllerAsset(definition, live);
+    scene::ApplyAnimatorControllerAsset(definition, live);
     EXPECT_EQ(live.currentStateName, "Walk");
     EXPECT_NEAR(live.stateTime, 2.0f, testkit::kTolerance);
     EXPECT_NEAR(live.layers.front().runtime.stateTime, 3.0f, testkit::kTolerance);

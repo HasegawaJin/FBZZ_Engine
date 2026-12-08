@@ -10,7 +10,7 @@
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <TestKit/Engine/EngineFixture.hpp>
 
-#include <Engine/Reflection/ParticleCurve.hpp>
+#include <Graphics/Frame/RenderData/Effects/ParticleCurve.hpp>
 
 #include <Math/LinearAlgebra/Vector4.hpp>
 
@@ -18,10 +18,10 @@ namespace fbzz::tests {
 namespace {
 
 /// @note 0 → 1 へ立ち上がるだけの 2 キーのカーブ。
-scene::ParticleCurve Ramp(scene::ParticleCurveInterpolation mode
-                          = scene::ParticleCurveInterpolation::Linear)
+renderer::ParticleCurve Ramp(renderer::ParticleCurveInterpolation mode
+                          = renderer::ParticleCurveInterpolation::Linear)
 {
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]       = { 0.0f, 0.0f };
     curve.keys[1]       = { 1.0f, 1.0f };
     curve.keyCount      = 2;
@@ -38,7 +38,7 @@ class ParticleCurveTest : public testkit::EngineFixture {};
 /// @brief Returns the endpoints at both ends.
 TEST_F(ParticleCurveTest, ReturnsTheEndpointsAtBothEnds)
 {
-    const scene::ParticleCurve curve = Ramp();
+    const renderer::ParticleCurve curve = Ramp();
 
     EXPECT_NEAR(curve.Evaluate(0.0f), 0.0f, testkit::kTolerance);
     EXPECT_NEAR(curve.Evaluate(1.0f), 1.0f, testkit::kTolerance);
@@ -48,7 +48,7 @@ TEST_F(ParticleCurveTest, ReturnsTheEndpointsAtBothEnds)
 TEST_F(ParticleCurveTest, ClampsOutsideTheKeyRange)
 {
     // 寿命 0..1 の外へ出る呼び方は普通に起きる (寿命が伸びる演出)。外挿しない。
-    const scene::ParticleCurve curve = Ramp();
+    const renderer::ParticleCurve curve = Ramp();
 
     EXPECT_NEAR(curve.Evaluate(-1.0f), 0.0f, testkit::kTolerance);
     EXPECT_NEAR(curve.Evaluate(2.0f), 1.0f, testkit::kTolerance);
@@ -57,7 +57,7 @@ TEST_F(ParticleCurveTest, ClampsOutsideTheKeyRange)
 /// @brief A single key is constant.
 TEST_F(ParticleCurveTest, ASingleKeyIsConstant)
 {
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]  = { 0.5f, 0.75f };
     curve.keyCount = 1;
 
@@ -69,7 +69,7 @@ TEST_F(ParticleCurveTest, ASingleKeyIsConstant)
 TEST_F(ParticleCurveTest, TreatsAZeroKeyCountAsOne)
 {
     // 壊れたアセットや初期化途中で 0 が来る。0 除算や範囲外参照へ落ちないこと。
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keyCount = 0;
 
     EXPECT_NEAR(curve.Evaluate(0.5f), curve.keys[0].value, testkit::kTolerance);
@@ -78,10 +78,10 @@ TEST_F(ParticleCurveTest, TreatsAZeroKeyCountAsOne)
 /// @brief Ignores a key count beyond the capacity.
 TEST_F(ParticleCurveTest, IgnoresAKeyCountBeyondTheCapacity)
 {
-    scene::ParticleCurve curve = Ramp();
-    curve.keyCount = scene::kMaxParticleCurveKeys + 10;
+    renderer::ParticleCurve curve = Ramp();
+    curve.keyCount = renderer::kMaxParticleCurveKeys + 10;
 
-    EXPECT_NEAR(curve.Evaluate(1.0f), curve.keys[scene::kMaxParticleCurveKeys - 1].value,
+    EXPECT_NEAR(curve.Evaluate(1.0f), curve.keys[renderer::kMaxParticleCurveKeys - 1].value,
                 testkit::kTolerance);
 }
 
@@ -90,7 +90,7 @@ TEST_F(ParticleCurveTest, IgnoresAKeyCountBeyondTheCapacity)
 /// @brief Linear interpolates evenly.
 TEST_F(ParticleCurveTest, LinearInterpolatesEvenly)
 {
-    const scene::ParticleCurve curve = Ramp();
+    const renderer::ParticleCurve curve = Ramp();
 
     EXPECT_NEAR(curve.Evaluate(0.25f), 0.25f, testkit::kTolerance);
     EXPECT_NEAR(curve.Evaluate(0.5f), 0.5f, testkit::kTolerance);
@@ -100,7 +100,7 @@ TEST_F(ParticleCurveTest, LinearInterpolatesEvenly)
 TEST_F(ParticleCurveTest, StepHoldsThePreviousValue)
 {
     // フリップブックの段階切替や点滅。区間の途中で中間値を作ってはいけない。
-    const scene::ParticleCurve curve = Ramp(scene::ParticleCurveInterpolation::Step);
+    const renderer::ParticleCurve curve = Ramp(renderer::ParticleCurveInterpolation::Step);
 
     EXPECT_NEAR(curve.Evaluate(0.5f), 0.0f, testkit::kTolerance);
     EXPECT_NEAR(curve.Evaluate(0.99f), 0.0f, testkit::kTolerance);
@@ -113,7 +113,7 @@ TEST_F(ParticleCurveTest, StepSwitchesExactlyOnTheNextKey)
     // 越えたときにしか切り替わらないと、寿命 0..1 のカーブでは t=1.0 が
     // 最後のフレームなので、最終キー (フリップブックの最終コマ・消え際の点滅) が
     // 一度も表示されないまま粒子が死ぬ。
-    const scene::ParticleCurve curve = Ramp(scene::ParticleCurveInterpolation::Step);
+    const renderer::ParticleCurve curve = Ramp(renderer::ParticleCurveInterpolation::Step);
 
     EXPECT_NEAR(curve.Evaluate(0.999f), 0.0f, testkit::kTolerance);
     EXPECT_NEAR(curve.Evaluate(1.0f), 1.0f, testkit::kTolerance);
@@ -123,13 +123,13 @@ TEST_F(ParticleCurveTest, StepSwitchesExactlyOnTheNextKey)
 TEST_F(ParticleCurveTest, StepShowsEveryKeyOfAFlipbook)
 {
     // 4 コマのフリップブック。どのコマも «自分のキー時刻ちょうど» で出ること。
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]       = { 0.0f, 0.0f };
     curve.keys[1]       = { 0.25f, 1.0f };
     curve.keys[2]       = { 0.5f, 2.0f };
     curve.keys[3]       = { 1.0f, 3.0f };
     curve.keyCount      = 4;
-    curve.interpolation = scene::ParticleCurveInterpolation::Step;
+    curve.interpolation = renderer::ParticleCurveInterpolation::Step;
 
     EXPECT_NEAR(curve.Evaluate(0.0f), 0.0f, testkit::kTolerance);
     EXPECT_NEAR(curve.Evaluate(0.25f), 1.0f, testkit::kTolerance);
@@ -142,7 +142,7 @@ TEST_F(ParticleCurveTest, StepShowsEveryKeyOfAFlipbook)
 /// @brief Smooth eases in and out but keeps the midpoint.
 TEST_F(ParticleCurveTest, SmoothEasesInAndOutButKeepsTheMidpoint)
 {
-    const scene::ParticleCurve curve = Ramp(scene::ParticleCurveInterpolation::Smooth);
+    const renderer::ParticleCurve curve = Ramp(renderer::ParticleCurveInterpolation::Smooth);
 
     EXPECT_NEAR(curve.Evaluate(0.5f), 0.5f, testkit::kTolerance);
     // 立ち上がりは遅い
@@ -155,7 +155,7 @@ TEST_F(ParticleCurveTest, SmoothEasesInAndOutButKeepsTheMidpoint)
 TEST_F(ParticleCurveTest, SmoothStaysInsideTheKeyValues)
 {
     // smoothstep は行き過ぎない。1 を超えると加算パーティクルが白飛びする。
-    const scene::ParticleCurve curve = Ramp(scene::ParticleCurveInterpolation::Smooth);
+    const renderer::ParticleCurve curve = Ramp(renderer::ParticleCurveInterpolation::Smooth);
 
     for (int step = 0; step <= 20; ++step) {
         const float t = static_cast<float>(step) / 20.0f;
@@ -170,19 +170,19 @@ TEST_F(ParticleCurveTest, InterpolationHelperMatchesEachMode)
 {
     // GPU 側 (ParticleGpuSim.cs.hlsl の ApplyCurveInterpolation) と同じ式であることを、
     // 係数そのもので固定する。片方だけ直すと «CPU では正しいが GPU では違う» になる。
-    EXPECT_NEAR(scene::ApplyCurveInterpolation(0.3f, scene::ParticleCurveInterpolation::Linear),
+    EXPECT_NEAR(renderer::ApplyCurveInterpolation(0.3f, renderer::ParticleCurveInterpolation::Linear),
                 0.3f, testkit::kTolerance);
-    EXPECT_NEAR(scene::ApplyCurveInterpolation(0.5f, scene::ParticleCurveInterpolation::Smooth),
+    EXPECT_NEAR(renderer::ApplyCurveInterpolation(0.5f, renderer::ParticleCurveInterpolation::Smooth),
                 0.5f, testkit::kTolerance);
 
     // Step は区間の途中では 0、次のキーへ到達した時点で 1。
-    EXPECT_NEAR(scene::ApplyCurveInterpolation(0.0f, scene::ParticleCurveInterpolation::Step),
+    EXPECT_NEAR(renderer::ApplyCurveInterpolation(0.0f, renderer::ParticleCurveInterpolation::Step),
                 0.0f, testkit::kTolerance);
-    EXPECT_NEAR(scene::ApplyCurveInterpolation(0.3f, scene::ParticleCurveInterpolation::Step),
+    EXPECT_NEAR(renderer::ApplyCurveInterpolation(0.3f, renderer::ParticleCurveInterpolation::Step),
                 0.0f, testkit::kTolerance);
-    EXPECT_NEAR(scene::ApplyCurveInterpolation(0.999f, scene::ParticleCurveInterpolation::Step),
+    EXPECT_NEAR(renderer::ApplyCurveInterpolation(0.999f, renderer::ParticleCurveInterpolation::Step),
                 0.0f, testkit::kTolerance);
-    EXPECT_NEAR(scene::ApplyCurveInterpolation(1.0f, scene::ParticleCurveInterpolation::Step),
+    EXPECT_NEAR(renderer::ApplyCurveInterpolation(1.0f, renderer::ParticleCurveInterpolation::Step),
                 1.0f, testkit::kTolerance);
 }
 
@@ -192,7 +192,7 @@ TEST_F(ParticleCurveTest, InterpolationHelperMatchesEachMode)
 TEST_F(ParticleCurveTest, PicksTheRightSegmentAmongManyKeys)
 {
     // 「立ち上がり → 保持 → 減衰」。区間の選び方が 1 つずれると保持が消える。
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]  = { 0.0f, 0.0f };
     curve.keys[1]  = { 0.2f, 1.0f };
     curve.keys[2]  = { 0.8f, 1.0f };
@@ -208,7 +208,7 @@ TEST_F(ParticleCurveTest, PicksTheRightSegmentAmongManyKeys)
 TEST_F(ParticleCurveTest, SurvivesTwoKeysAtTheSameTime)
 {
     // Editor でキーを重ねると起きる。0 除算で NaN を出さないこと。
-    scene::ParticleCurve curve;
+    renderer::ParticleCurve curve;
     curve.keys[0]  = { 0.0f, 0.0f };
     curve.keys[1]  = { 0.5f, 1.0f };
     curve.keys[2]  = { 0.5f, 0.0f };
@@ -225,7 +225,7 @@ TEST_F(ParticleCurveTest, SurvivesTwoKeysAtTheSameTime)
 /// @brief Gradient interpolates every channel.
 TEST_F(ParticleCurveTest, GradientInterpolatesEveryChannel)
 {
-    scene::ParticleGradient gradient;
+    renderer::ParticleGradient gradient;
     gradient.keys[0]  = { 0.0f, { 1.0f, 0.0f, 0.0f, 1.0f } };
     gradient.keys[1]  = { 1.0f, { 0.0f, 1.0f, 0.0f, 0.0f } };
     gradient.keyCount = 2;
@@ -238,7 +238,7 @@ TEST_F(ParticleCurveTest, GradientInterpolatesEveryChannel)
 /// @brief Gradient clamps outside the key range.
 TEST_F(ParticleCurveTest, GradientClampsOutsideTheKeyRange)
 {
-    scene::ParticleGradient gradient;
+    renderer::ParticleGradient gradient;
     gradient.keys[0]  = { 0.0f, { 1.0f, 0.0f, 0.0f, 1.0f } };
     gradient.keys[1]  = { 1.0f, { 0.0f, 0.0f, 1.0f, 1.0f } };
     gradient.keyCount = 2;
@@ -254,11 +254,11 @@ TEST_F(ParticleCurveTest, GradientStepSwitchesExactlyOnTheNextKey)
 {
     // 色も同じ規則。「炎から煙へ切り替わる瞬間」を作るのが Step の用途なので、
     // 切り替え先の色がその時刻に出ないと意味が無い。
-    scene::ParticleGradient gradient;
+    renderer::ParticleGradient gradient;
     gradient.keys[0]       = { 0.0f, { 1.0f, 0.0f, 0.0f, 1.0f } };
     gradient.keys[1]       = { 0.5f, { 0.0f, 1.0f, 0.0f, 1.0f } };
     gradient.keyCount      = 2;
-    gradient.interpolation = scene::ParticleCurveInterpolation::Step;
+    gradient.interpolation = renderer::ParticleCurveInterpolation::Step;
 
     EXPECT_VEC4_NEAR(gradient.Evaluate(0.4f), math::Vector4(1.0f, 0.0f, 0.0f, 1.0f),
                      testkit::kLooseTolerance);
@@ -271,7 +271,7 @@ TEST_F(ParticleCurveTest, LinearisedGradientIsDarkerThanTheAuthoredColour)
 {
     // キーは «カラーピッカーに見える値» (sRGB)。シェーダーへ渡る直前に一度だけ
     // リニアへ落とす。二重に掛けても掛け忘れても、絵の明るさが変わる。
-    scene::ParticleGradient gradient;
+    renderer::ParticleGradient gradient;
     gradient.keys[0]  = { 0.0f, { 0.5f, 0.5f, 0.5f, 1.0f } };
     gradient.keys[1]  = { 1.0f, { 0.5f, 0.5f, 0.5f, 1.0f } };
     gradient.keyCount = 2;
@@ -293,7 +293,7 @@ TEST_F(ParticleCurveTest, RuntimeGradientReflectsInterpolationOnlyEdits)
     emitter.settings.colorGradient.keys[1] = {1.0f, {0.0f, 0.0f, 1.0f, 0.0f}};
     emitter.RefreshRuntimeGradient();
     const float before = emitter.runtime.runtimeGradient.Evaluate(0.5f).w;
-    emitter.settings.colorGradient.interpolation = scene::ParticleCurveInterpolation::Step;
+    emitter.settings.colorGradient.interpolation = renderer::ParticleCurveInterpolation::Step;
     emitter.RefreshRuntimeGradient();
     EXPECT_NEAR(before, 0.5f, testkit::kTolerance);
     EXPECT_NEAR(emitter.runtime.runtimeGradient.Evaluate(0.5f).w, 1.0f, testkit::kTolerance);
@@ -323,7 +323,7 @@ TEST_F(ParticleCurveTest, BlackbodyReflectsTemperatureInterpolationOnlyEdits)
     emitter.settings.colorGradient.keys[2] = {1.0f, {1.0f, 1.0f, 1.0f, 0.0f}};
     emitter.RefreshRuntimeGradient();
     const float before = emitter.runtime.runtimeGradient.keys[1].color.x;
-    emitter.settings.temperatureCurve.interpolation = scene::ParticleCurveInterpolation::Step;
+    emitter.settings.temperatureCurve.interpolation = renderer::ParticleCurveInterpolation::Step;
     emitter.RefreshRuntimeGradient();
     scene::ParticleRuntime fresh;
     scene::RefreshParticleRuntimeGradient(emitter.settings, fresh);

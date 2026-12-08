@@ -30,8 +30,8 @@ public:
     void Field(const char* name, scene::EntityID& value) override { m_owner.Value(name, value); }
     void Field(const char* name, scene::EntityRef& value) override { m_owner.Value(name, value); }
     void Field(const char* name, input::KeyCode& value) override { m_owner.Value(name, value); }
-    void Field(const char* name, scene::ParticleCurve& value) override { m_owner.Value(name, value); }
-    void Field(const char* name, scene::ParticleGradient& value) override { m_owner.Value(name, value); }
+    void Field(const char* name, renderer::ParticleCurve& value) override { m_owner.Value(name, value); }
+    void Field(const char* name, renderer::ParticleGradient& value) override { m_owner.Value(name, value); }
     void ListField(const char* name, std::vector<float>& values) override { m_owner.Value(name, values); }
     void ListField(const char* name, std::vector<int>& values) override { m_owner.Value(name, values); }
     void ListField(const char* name, std::vector<bool>& values) override { m_owner.Value(name, values); }
