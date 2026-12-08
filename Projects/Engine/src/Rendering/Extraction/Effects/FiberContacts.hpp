@@ -80,7 +80,10 @@ inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& act
         } else {
             const math::Vector3 half{collider->size.x * absolute.x * 0.5f,
                 collider->size.y * absolute.y * 0.5f, collider->size.z * absolute.z * 0.5f};
-            if (half.x <= 0 || half.y <= 0 || half.z <= 0) { sample.m_center.w = 0; return; }
+            if (half.x <= 0 || half.y <= 0 || half.z <= 0) {
+                sample.m_center.w = 0;
+                return;
+            }
             sample.m_extent = {half.x, half.y, half.z, 0};
             sample.m_center.w = half.Length();
             sample.m_time.w = 2.0f;
@@ -101,7 +104,9 @@ inline bool ReadFiberContact(GameObject& go, const FiberInteractorComponent& act
         }
         sample.m_center.w = std::clamp(actor.m_radius, 0.01f, 10.0f);
     }
-    sample.m_center.x = center.x; sample.m_center.y = center.y; sample.m_center.z = center.z;
+    sample.m_center.x = center.x;
+    sample.m_center.y = center.y;
+    sample.m_center.z = center.z;
     const math::Vector3 extent{sample.m_extent.x, sample.m_extent.y, sample.m_extent.z};
     return math::IsFinite(center) && math::IsFinite(extent)
         && std::isfinite(FiberContactRadius(sample)) && sample.m_center.w > 0.0f;
@@ -159,7 +164,8 @@ inline bool FiberContactCells(const math::Vector3& center, float radius, int bud
         if (first < INT32_MIN || last >= INT32_MAX || last - first + 1 > budget) {
             return false;
         }
-        low[axis] = static_cast<int>(first); high[axis] = static_cast<int>(last);
+        low[axis] = static_cast<int>(first);
+        high[axis] = static_cast<int>(last);
         count *= static_cast<int64_t>(high[axis]) - low[axis] + 1;
         if (count > budget) {
             return false;
@@ -170,7 +176,8 @@ inline bool FiberContactCells(const math::Vector3& center, float radius, int bud
 
 inline void BuildFiberContactIndex(FiberContactIndex& index, const std::vector<FiberContactSample>& samples)
 {
-    index.m_cells.clear(); index.m_large.clear();
+    index.m_cells.clear();
+    index.m_large.clear();
     for (size_t i = 0; i < samples.size(); ++i) {
         std::array<int, 3> low{}, high{};
         if (!FiberContactCells(FiberContactPosition(samples[i]), FiberContactRadius(samples[i]), 64, low, high)) {
@@ -246,13 +253,17 @@ inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene, uint64_t
     if (cache.m_frame == frameCount) {
         return;
     }
-    if (!std::isfinite(time)) { cache = {}; return; }
+    if (!std::isfinite(time)) {
+        cache = {};
+        return;
+    }
     if (time < cache.m_time || (cache.m_frame != UINT64_MAX && frameCount < cache.m_frame)) {
         cache = {};
     }
     const bool consecutive = cache.m_frame != UINT64_MAX && frameCount == cache.m_frame + 1;
     cache.m_previousTime = cache.m_time;
-    cache.m_time = time; cache.m_frame = frameCount;
+    cache.m_time = time;
+    cache.m_frame = frameCount;
     std::swap(cache.m_previous, cache.m_current);
     std::swap(cache.m_previousIndex, cache.m_currentIndex);
     cache.m_current.clear();
@@ -280,7 +291,8 @@ inline void UpdateFiberContacts(FiberContactCache& cache, Scene& scene, uint64_t
             if (sample.m_center.w <= 0 || age < 0 || age >= sample.m_time.z) {
                 continue;
             }
-            cache.m_current.push_back(sample); alive = true;
+            cache.m_current.push_back(sample);
+            alive = true;
         }
         if (!alive) {
             it = cache.m_actors.erase(it);
@@ -303,7 +315,8 @@ inline void SelectFiberContactSide(FiberContactCache& cache, const std::vector<F
 {
     auto& candidates = cache.m_candidates;
     auto& ranked = cache.m_ranked;
-    candidates.clear(); ranked.clear();
+    candidates.clear();
+    ranked.clear();
     std::array<int, 3> low{}, high{};
     if (hasBounds && FiberContactCells(center, radius, 512, low, high)) {
         candidates.insert(candidates.end(), index.m_large.begin(), index.m_large.end());
@@ -369,7 +382,8 @@ inline renderer::FiberContactCB SelectFiberContacts(FiberContactCache& cache, co
         const bool consecutive = surface.m_frame != UINT64_MAX && surface.m_frame + 1 == frameCount;
         surface.m_previousCenter = consecutive ? surface.m_center : input.boundsCenter;
         surface.m_previousRadius = consecutive ? surface.m_radius : input.boundsRadius;
-        surface.m_center = input.boundsCenter; surface.m_radius = input.boundsRadius;
+        surface.m_center = input.boundsCenter;
+        surface.m_radius = input.boundsRadius;
         surface.m_frame = frameCount;
     }
     SelectFiberContactSide(cache, cache.m_current, cache.m_currentIndex, input.boundsCenter,

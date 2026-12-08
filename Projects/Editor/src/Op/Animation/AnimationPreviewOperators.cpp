@@ -21,8 +21,19 @@ void RegisterAnimationMaskPreviewOperators(OperatorRegistry& registry);
 
 namespace {
 using namespace animpreview;
-struct PreviewJob { int id = 0; std::string project; std::string filename; OpData result; bool finished = false; bool rendered = false; renderer::ResourceHandle<renderer::RenderTargetTag> target; };
-struct PreviewJobs { int nextId = 1; std::vector<PreviewJob> jobs; };
+struct PreviewJob {
+    int id = 0;
+    std::string project;
+    std::string filename;
+    OpData result;
+    bool finished = false;
+    bool rendered = false;
+    renderer::ResourceHandle<renderer::RenderTargetTag> target;
+};
+struct PreviewJobs {
+    int nextId = 1;
+    std::vector<PreviewJob> jobs;
+};
 std::weak_ptr<PreviewJobs> activePreviewJobs;
 std::string PreviewPath(EditorContext& ctx, const std::string& input)
 {
@@ -78,7 +89,13 @@ bool SelectClip(PreviewTarget& target, const std::string& name)
     if (!model) {
         return false;
     }
-    for (const auto& clip : model->clips) if (clip.name == name) { target.clipName = name; target.animAssetPath.clear(); return true; }
+    for (const auto& clip : model->clips) {
+        if (clip.name == name) {
+            target.clipName = name;
+            target.animAssetPath.clear();
+            return true;
+        }
+    }
     return false;
 }
 } // namespace
@@ -112,7 +129,8 @@ void CompleteAnimationPreviewRequests(EditorContext& ctx)
             if (!ctx.renderer || !ctx.resources) {
                 return OpResult::Err("NO_RENDERER", "描画デバイスがありません。");
             }
-            std::vector<uint8_t> png; uint32_t width = 0, height = 0;
+            std::vector<uint8_t> png;
+            uint32_t width = 0, height = 0;
             if (!ctx.renderer->CaptureRenderTargetToPng(job.target, *ctx.resources, png, width, height) || png.empty()) {
                 return OpResult::Err("CAPTURE_FAILED", "画像を読み戻せません。");
             }
@@ -236,7 +254,11 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
             auto& ctx = context.ctx;
             auto& pv = *ctx.animationPreview;
             if (name == "status") {
-                for (const auto& job : jobs->jobs) if (job.id == args.GetInt("job")) return OpResult::Data(job.result);
+                for (const auto& job : jobs->jobs) {
+                    if (job.id == args.GetInt("job")) {
+                        return OpResult::Data(job.result);
+                    }
+                }
                 return OpResult::Err("PREVIEW_JOB_NOT_FOUND", "そのキャプチャジョブはありません。");
             }
             if (name == "open") {
@@ -377,7 +399,11 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 if (filename.empty() || filename.size() > 128 || filename.find_first_of("/\\:*?\"<>|") != std::string::npos || util::path_util::FromUtf8(filename).extension() != ".png") {
                     return OpResult::Err("BAD_ARG", "nameはPNGファイル名です。");
                 }
-                for (const auto& pending : jobs->jobs) if (!pending.finished) return OpResult::Err("PREVIEW_CAPTURE_BUSY", "前のキャプチャが実行待ちです。");
+                for (const auto& pending : jobs->jobs) {
+                    if (!pending.finished) {
+                        return OpResult::Err("PREVIEW_CAPTURE_BUSY", "前のキャプチャが実行待ちです。");
+                    }
+                }
                 if (jobs->jobs.size() >= 32) {
                     jobs->jobs.erase(jobs->jobs.begin());
                 }
@@ -393,7 +419,8 @@ void RegisterAnimationPreviewOperators(OperatorRegistry& registry)
                 return OpResult::Data(std::move(result));
             }
             return OpResult::Data(State(pv));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

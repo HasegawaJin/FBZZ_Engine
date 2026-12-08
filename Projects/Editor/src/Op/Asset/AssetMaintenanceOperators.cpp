@@ -60,7 +60,11 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
                         continue;
                     }
                     found = true;
-                    for (std::size_t i = 1; i < group.entries.size(); ++i) if (group.entries[i].exists) ++expected;
+                    for (std::size_t i = 1; i < group.entries.size(); ++i) {
+                        if (group.entries[i].exists) {
+                            ++expected;
+                        }
+                    }
                     fixed += FixGroup(group);
                 }
                 if (!found && guid != "all") {
@@ -92,7 +96,8 @@ void AssetMaintenancePanel::OnRegisterOperators(OperatorRegistry& registry)
             data.Set("fixed", OpData(fixed));
             data.Set("failed", OpData(expected - fixed));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

@@ -245,9 +245,11 @@ const std::string& MaterialInstance::ResolvePropertyName(
         const auto snapshot = material.ReadAuthoring();
         if (snapshot && (snapshot->Data().paramOverrides.contains("grassShading")
             || snapshot->Data().integerParamOverrides.contains("grassShading"))) {
-            auto edit = material.BeginAuthoringEdit(); auto& values = edit.Draft();
+            auto edit = material.BeginAuthoringEdit();
+            auto& values = edit.Draft();
             if (values.paramOverrides.contains("planarShading") || values.integerParamOverrides.contains("planarShading")) {
-                values.paramOverrides.erase("grassShading"); values.integerParamOverrides.erase("grassShading");
+                values.paramOverrides.erase("grassShading");
+                values.integerParamOverrides.erase("grassShading");
             } else {
                 NormalizeMaterialShadingOverride(values.paramOverrides);
                 if (values.paramOverrides.contains("planarShading")) {
@@ -298,10 +300,18 @@ bool MaterialInstance::ValidateProperty(MaterialPropertyId property, PropertyKin
     if (valid) {
         using Type = renderer::ShaderVarType;
         switch (kind) {
-        case PropertyKind::FLOAT: valid = variable->varType == Type::Float && variable->varClass == renderer::ShaderVarClass::Scalar; break;
-        case PropertyKind::INT: valid = variable->varType == Type::Int && variable->varClass == renderer::ShaderVarClass::Scalar; break;
-        case PropertyKind::UINT: valid = variable->varType == Type::UInt && variable->varClass == renderer::ShaderVarClass::Scalar; break;
-        case PropertyKind::BOOL: valid = variable->varType == Type::Bool && variable->varClass == renderer::ShaderVarClass::Scalar; break;
+        case PropertyKind::FLOAT:
+            valid = variable->varType == Type::Float && variable->varClass == renderer::ShaderVarClass::Scalar;
+            break;
+        case PropertyKind::INT:
+            valid = variable->varType == Type::Int && variable->varClass == renderer::ShaderVarClass::Scalar;
+            break;
+        case PropertyKind::UINT:
+            valid = variable->varType == Type::UInt && variable->varClass == renderer::ShaderVarClass::Scalar;
+            break;
+        case PropertyKind::BOOL:
+            valid = variable->varType == Type::Bool && variable->varClass == renderer::ShaderVarClass::Scalar;
+            break;
         case PropertyKind::VECTOR2:
         case PropertyKind::VECTOR3:
         case PropertyKind::VECTOR4:
@@ -312,7 +322,9 @@ bool MaterialInstance::ValidateProperty(MaterialPropertyId property, PropertyKin
             valid = variable->varType == Type::Float && variable->varClass == renderer::ShaderVarClass::Matrix
                 && variable->rows == 4 && variable->columns == 4;
             break;
-        default: valid = false; break;
+        default:
+            valid = false;
+            break;
         }
     }
     if (!valid) FBZZ_LOG_WARN("Material property missing, unsupported or type mismatch: %.*s",
@@ -339,13 +351,17 @@ bool MaterialInstance::SetValues(MaterialPropertyId property, std::span<const do
     if (key.empty()) {
         return false;
     }
-    auto edit = material->BeginAuthoringEdit(); auto& draft = edit.Draft();
+    auto edit = material->BeginAuthoringEdit();
+    auto& draft = edit.Draft();
     if (variable->varType == renderer::ShaderVarType::Float) {
-        auto& destination = draft.paramOverrides[key]; destination.resize(values.size());
+        auto& destination = draft.paramOverrides[key];
+        destination.resize(values.size());
         std::transform(values.begin(), values.end(), destination.begin(), [](double value) { return static_cast<float>(value); });
         draft.integerParamOverrides.erase(key);
     } else {
-        auto& destination = draft.integerParamOverrides[key]; destination.clear(); destination.reserve(values.size());
+        auto& destination = draft.integerParamOverrides[key];
+        destination.clear();
+        destination.reserve(values.size());
         for (const double value : values) {
             destination.push_back(static_cast<int64_t>(value));
         }
@@ -559,7 +575,8 @@ bool MaterialInstance::SetTexture(MaterialPropertyId property, const TextureRef&
     if (!material) {
         return false;
     }
-    auto edit = material->BeginAuthoringEdit(); edit.Draft().textureOverrides[key] = path;
+    auto edit = material->BeginAuthoringEdit();
+    edit.Draft().textureOverrides[key] = path;
     if (edit.Commit(*material) == asset::detail::MaterialAuthoringCommitResult::CONFLICT) {
         return false;
     }
@@ -575,8 +592,7 @@ bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::
     auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
     auto* context = m_script ? m_script->m_scene : nullptr;
     auto* resources = context ? context->GetResourceManager() : nullptr;
-    const auto available = [&] { return resources && resources == context->GetResourceManager()
-        && resourceEpoch.IsCurrent(*resources) && resources->Get(texture); };
+    const auto available = [&] { return resources && resources == context->GetResourceManager() && resourceEpoch.IsCurrent(*resources) && resources->Get(texture); };
     if (!material || !property.IsValid() || !texture.IsValid() || !available()) {
         return false;
     }
@@ -602,7 +618,9 @@ bool MaterialInstance::SetRuntimeTexture(MaterialPropertyId property, renderer::
         }
         if (reflected.name == property.name || reflected.name == canonical || reflected.slot == ParseTextureSlot(property.name)
             || property.name == asset::kMaterialTextureSlotNames[reflected.slot]) {
-            textureSlot = reflected.slot; reflectedName = reflected.name; break;
+            textureSlot = reflected.slot;
+            reflectedName = reflected.name;
+            break;
         }
     }
     if (textureSlot >= asset::kMaterialTextureSlotNames.size()) {
@@ -723,7 +741,8 @@ bool MaterialInstance::ClearOverride(MaterialPropertyId property) const
     if (key.empty() || textureKey.empty()) {
         return false;
     }
-    auto edit = material->BeginAuthoringEdit(); auto& values = edit.Draft();
+    auto edit = material->BeginAuthoringEdit();
+    auto& values = edit.Draft();
     const size_t removed = values.paramOverrides.erase(key) + values.integerParamOverrides.erase(key) + values.textureOverrides.erase(textureKey);
     const bool runtime = std::any_of(material->runtimeTextureOverrides.begin(), material->runtimeTextureOverrides.end(),
         [&](const auto& entry) { return entry.first == textureKey || entry.second.propertyName == property.name; });
@@ -745,9 +764,14 @@ bool MaterialInstance::ClearAllOverrides() const
     if (!material) {
         return false;
     }
-    auto edit = material->BeginAuthoringEdit(); auto& values = edit.Draft();
-    values.paramOverrides.clear(); values.integerParamOverrides.clear(); values.textureOverrides.clear();
-    values.hasBlendModeOverride = false; values.hasDoubleSidedOverride = false; values.hasRenderQueueOverride = false;
+    auto edit = material->BeginAuthoringEdit();
+    auto& values = edit.Draft();
+    values.paramOverrides.clear();
+    values.integerParamOverrides.clear();
+    values.textureOverrides.clear();
+    values.hasBlendModeOverride = false;
+    values.hasDoubleSidedOverride = false;
+    values.hasRenderQueueOverride = false;
     if (edit.Commit(*material) == asset::detail::MaterialAuthoringCommitResult::CONFLICT) {
         return false;
     }
@@ -758,16 +782,26 @@ bool MaterialInstance::ClearAllOverrides() const
 
 bool MaterialInstance::SetDoubleSided(bool doubleSided) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false)); if (!material) return false;
-    auto edit = material->BeginAuthoringEdit(); edit.Draft().doubleSidedOverride = doubleSided; edit.Draft().hasDoubleSidedOverride = true;
+    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    if (!material) {
+        return false;
+    }
+    auto edit = material->BeginAuthoringEdit();
+    edit.Draft().doubleSidedOverride = doubleSided;
+    edit.Draft().hasDoubleSidedOverride = true;
     return edit.Commit(*material) != asset::detail::MaterialAuthoringCommitResult::CONFLICT;
 }
 
 
 bool MaterialInstance::SetRenderQueue(int32_t renderQueue) const
 {
-    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false)); if (!material) return false;
-    auto edit = material->BeginAuthoringEdit(); edit.Draft().renderQueueOverride = renderQueue; edit.Draft().hasRenderQueueOverride = true;
+    auto* material = static_cast<MaterialSlot*>(ResolveComponent(false));
+    if (!material) {
+        return false;
+    }
+    auto edit = material->BeginAuthoringEdit();
+    edit.Draft().renderQueueOverride = renderQueue;
+    edit.Draft().hasRenderQueueOverride = true;
     return edit.Commit(*material) != asset::detail::MaterialAuthoringCommitResult::CONFLICT;
 }
 
@@ -795,19 +829,33 @@ bool ScriptMaterialProxy::SetSharedMaterial(EntityRef target,
                                             uint32_t slot) const
 {
     MaterialInstance instance{script, target, slot};
-    auto* material = static_cast<MaterialSlot*>(instance.ResolveComponent(true)); if (!material) return false;
+    auto* material = static_cast<MaterialSlot*>(instance.ResolveComponent(true));
+    if (!material) {
+        return false;
+    }
     const std::string path = materialRef.ResolvePath();
     const auto handle = path.empty() ? asset::AssetHandle<asset::MaterialAsset>{} : asset::AssetManager::Load<asset::MaterialAsset>(path);
     if (!path.empty() && !handle.IsValid()) {
-        FBZZ_LOG_WARN("Shared material could not be loaded: %s", path.c_str()); return false;
+        FBZZ_LOG_WARN("Shared material could not be loaded: %s", path.c_str());
+        return false;
     }
-    material = static_cast<MaterialSlot*>(instance.ResolveComponent(true)); if (!material) return false;
-    auto edit = material->BeginAuthoringEdit(); auto& values = edit.Draft();
+    material = static_cast<MaterialSlot*>(instance.ResolveComponent(true));
+    if (!material) {
+        return false;
+    }
+    auto edit = material->BeginAuthoringEdit();
+    auto& values = edit.Draft();
     if (values.materialPath != path) {
-        values.paramOverrides.clear(); values.integerParamOverrides.clear(); values.textureOverrides.clear();
-        values.hasBlendModeOverride = false; values.hasDoubleSidedOverride = false; values.hasRenderQueueOverride = false;
+        values.paramOverrides.clear();
+        values.integerParamOverrides.clear();
+        values.textureOverrides.clear();
+        values.hasBlendModeOverride = false;
+        values.hasDoubleSidedOverride = false;
+        values.hasRenderQueueOverride = false;
     }
-    values.materialPath = path; values.materialAsset = handle; values.hasPresentationMaterialOverride = true;
+    values.materialPath = path;
+    values.materialAsset = handle;
+    values.hasPresentationMaterialOverride = true;
     const auto result = edit.Commit(*material);
     if (result == asset::detail::MaterialAuthoringCommitResult::CONFLICT) {
         return false;
@@ -824,7 +872,8 @@ bool ScriptMaterialProxy::SetSharedMaterial(EntityRef target,
     if (!material) {
         return false;
     }
-    material->propertyValidationCache.clear(); material->propertyValidationDescriptor = nullptr;
+    material->propertyValidationCache.clear();
+    material->propertyValidationDescriptor = nullptr;
     return true;
 }
 

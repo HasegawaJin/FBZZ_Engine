@@ -39,7 +39,9 @@ static asset::MaterialAsset::AuthoringSnapshotPtr ReadTerrainMaterial(TerrainRen
     const auto revision = asset::AssetDatabase::Revision();
     const auto generation = asset::AssetManager::GetAssetGeneration();
     if (cache.materialIndexRevision != revision || cache.materialAssetGeneration != generation) {
-        cache.materials.clear(); cache.materialIndexRevision = revision; cache.materialAssetGeneration = generation;
+        cache.materials.clear();
+        cache.materialIndexRevision = revision;
+        cache.materialAssetGeneration = generation;
     }
     if (const auto found = cache.materials.find(path); found != cache.materials.end()) {
         if (const auto* material = asset::AssetManager::Get(found->second)) {
@@ -246,7 +248,8 @@ bool ApplyTerrainSurfaceMaterial(TerrainRenderCache& cache, const TerrainCompone
     const auto materialAuthoringSnapshot = ReadTerrainMaterial(cache, terrain.surfaceMaterial);
     const auto* material = materialAuthoringSnapshot ? &materialAuthoringSnapshot->Data() : nullptr;
     auto layer = ReadTerrainLayerParamsImpl(material, {});
-    layer.triplanar = 1.0f; layer.autoBlendEnabled = 0.0f;
+    layer.triplanar = 1.0f;
+    layer.autoBlendEnabled = 0.0f;
     FillTerrainLayerTextureIndicesImpl(resources, material, {}, cache.fallback, layer);
     if (!gpu.surfaceLayerBuffer.IsValid()) {
         gpu.surfaceLayerBuffer = resources.Buffers().CreateStructured(&layer, 1, sizeof(layer));
@@ -267,7 +270,8 @@ bool ApplyTerrainSurfaceMaterial(TerrainRenderCache& cache, const TerrainCompone
     surface.constants.layerCount = 1;
     surface.constants.splatColumns = surface.constants.splatRows = 1;
     surface.constants.terrainParams.w = 0;
-    surface.splatIndices = gpu.surfaceSplatIndices; surface.splatWeights = gpu.surfaceSplatWeights;
+    surface.splatIndices = gpu.surfaceSplatIndices;
+    surface.splatWeights = gpu.surfaceSplatWeights;
     return true;
 }
 

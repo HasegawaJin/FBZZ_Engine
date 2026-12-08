@@ -146,7 +146,8 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
             vertices = static_cast<uint32_t>(integer);
         } else {
             const uint64_t counts = std::bit_cast<uint64_t>(integer);
-            vertices = static_cast<uint32_t>(counts); indices = static_cast<uint32_t>(counts >> 32);
+            vertices = static_cast<uint32_t>(counts);
+            indices = static_cast<uint32_t>(counts >> 32);
             if (indices % 3 || (values[0] == 1 && indices != 0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -169,11 +170,13 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
             if (vertices > record.vertices.max_size() || indices > record.indices.max_size()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            record.vertices.reserve(vertices); record.indices.reserve(indices);
+            record.vertices.reserve(vertices);
+            record.indices.reserve(indices);
         }
         const uint64_t token = m_impl->next++;
         m_impl->records.emplace(token, std::move(record));
-        result = {}; result.integer = static_cast<int64_t>(token);
+        result = {};
+        result.integer = static_cast<int64_t>(token);
         return ManagedBridgeStatus::OK;
     }
     if (integer <= 0) {
@@ -189,13 +192,18 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
         || record.entity != target.GetID() || record.object != std::bit_cast<uint64_t>(request.integer)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
-    if (record.birth != birth) { m_impl->records.erase(found); return ManagedBridgeStatus::NOT_FOUND; }
+    if (record.birth != birth) {
+        m_impl->records.erase(found);
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
     const auto invalid = [&] { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; };
     if (step == TransferStep::ABORT) {
         if (!values.empty() || !text.empty()) {
             return invalid();
         }
-        m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK;
+        m_impl->records.erase(found);
+        result = {};
+        return ManagedBridgeStatus::OK;
     }
     if (step == TransferStep::APPEND_PAGE) {
         uint64_t offset = 0;
@@ -221,7 +229,8 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
                 record.vertices.push_back(vertex);
             }
         }
-        result = {}; result.integer = static_cast<int64_t>(line ? record.points.size() : record.vertices.size());
+        result = {};
+        result.integer = static_cast<int64_t>(line ? record.points.size() : record.vertices.size());
         return ManagedBridgeStatus::OK;
     }
     if (step == TransferStep::APPEND_INDEX_PAGE) {
@@ -240,7 +249,8 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
             page.push_back(static_cast<uint32_t>(value));
         }
         record.indices.insert(record.indices.end(), page.begin(), page.end());
-        result = {}; result.integer = static_cast<int64_t>(record.indices.size());
+        result = {};
+        result.integer = static_cast<int64_t>(record.indices.size());
         return ManagedBridgeStatus::OK;
     }
     if (step != TransferStep::COMMIT || !values.empty() || !text.empty()) {
@@ -283,16 +293,26 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
             procedural->dirty = MeshDirty::All;
             procedural->enabled = true;
             auto* renderer = target.GetComponent<MeshRenderer>();
-            renderer->meshPath.clear(); renderer->meshPathDirty = false; renderer->enabled = true;
+            renderer->meshPath.clear();
+            renderer->meshPathDirty = false;
+            renderer->enabled = true;
         }
     }
-    m_impl->records.erase(found); result = {}; result.integer = 1;
+    m_impl->records.erase(found);
+    result = {};
+    result.integer = 1;
     return ManagedBridgeStatus::OK;
 }
 void ManagedRenderTransfers::CancelOwner(uint64_t owner)
-{ std::erase_if(m_impl->records, [owner](const auto& entry) { return entry.second.owner == owner; }); }
+{
+    std::erase_if(m_impl->records, [owner](const auto& entry) { return entry.second.owner == owner; });
+}
 void ManagedRenderTransfers::RetireGeneration(uint64_t generation)
-{ std::erase_if(m_impl->records, [generation](const auto& entry) { return entry.second.generation == generation; }); }
+{
+    std::erase_if(m_impl->records, [generation](const auto& entry) { return entry.second.generation == generation; });
+}
 void ManagedRenderTransfers::EndCall(uint64_t call)
-{ std::erase_if(m_impl->records, [call](const auto& entry) { return entry.second.call == call; }); }
+{
+    std::erase_if(m_impl->records, [call](const auto& entry) { return entry.second.call == call; });
+}
 } // namespace fbzz::scene::managed_detail

@@ -37,7 +37,9 @@ protected:
             EXPECT_LE((m_positions[i] - m_targets[i].position).Length(), 0.12001f);
             EXPECT_GE(std::abs(math::Quaternion::Dot(m_rotations[i], m_targets[i].rotation)),
                       std::cos(0.125f) - 1.0e-5f);
-            if (i > 0) EXPECT_NEAR((m_positions[i] - m_positions[i - 1]).Length(), 1.0f, 1.0e-5f);
+            if (i > 0) {
+                EXPECT_NEAR((m_positions[i] - m_positions[i - 1]).Length(), 1.0f, 1.0e-5f);
+            }
         }
     }
 };

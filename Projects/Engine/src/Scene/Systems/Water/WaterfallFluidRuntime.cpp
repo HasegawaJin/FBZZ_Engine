@@ -40,10 +40,18 @@ struct InputStamp {
         Add(std::isfinite(number) ? static_cast<std::uint64_t>(std::llround(std::clamp(number, -1.0e8f, 1.0e8f)
             * 10000.0)) : std::numeric_limits<std::uint64_t>::max());
     }
-    void AddVector(const Vector3& v) { AddFloat(v.x); AddFloat(v.y); AddFloat(v.z); }
+    void AddVector(const Vector3& v)
+    {
+        AddFloat(v.x);
+        AddFloat(v.y);
+        AddFloat(v.z);
+    }
 };
 
-Vector3 Center(const Vector3& a, const Vector3& b) { return (a + b) * 0.5f; }
+Vector3 Center(const Vector3& a, const Vector3& b)
+{
+    return (a + b) * 0.5f;
+}
 
 float HalfSize(const WaterfallComponent& waterfall)
 {
@@ -246,7 +254,8 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
     std::uint64_t terrainRevision, bool waterChanged, float dt)
 {
     auto* part = scene.GetGameObject(waterfall.parts[FLUID_PART]);
-    const auto hide = [&] { if (part) part->SetActive(false); };
+    const auto hide = [&] { if (part){ part->SetActive(false);
+} };
     const bool requested = std::exchange(waterfall.fluidViewDemand, false);
     if (waterfall.fluidClip.empty()) {
         hide();

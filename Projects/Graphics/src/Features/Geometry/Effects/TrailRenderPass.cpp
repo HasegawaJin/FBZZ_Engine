@@ -211,17 +211,28 @@ void FillTrailGradient(const RenderTrailInput& trail, TrailCB& cb)
         // 時刻は float4 × 2 に詰めてある (HLSL の float 配列は 1 要素 16 バイトを食う)。
         math::Vector4& slot = cb.gradientTimes[i / 4];
         switch (i % 4) {
-        case 0:  slot.x = key.time; break;
-        case 1:  slot.y = key.time; break;
-        case 2:  slot.z = key.time; break;
-        default: slot.w = key.time; break;
+        case 0:
+            slot.x = key.time;
+            break;
+        case 1:
+            slot.y = key.time;
+            break;
+        case 2:
+            slot.z = key.time;
+            break;
+        default:
+            slot.w = key.time;
+            break;
         }
     }
     cb.gradientKeyCount = count;
     cb.gradientInterpolation = static_cast<uint32_t>(trail.colorGradient.interpolation);
 }
 }
-std::string_view TrailRenderPass::Name() const { return "Trail"; }
+std::string_view TrailRenderPass::Name() const
+{
+    return "Trail";
+}
 
 void TrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
@@ -275,7 +286,10 @@ void TrailRenderPass::Execute(PassResources&, RenderPassContext& ctx)
             high = {std::max(high.x, vertex.position.x), std::max(high.y, vertex.position.y), std::max(high.z, vertex.position.z)};
         }
         ++ctx.statsTotalObjects;
-        if (IsViewAabbOccluded(ctx, math::Matrix4::Identity(), low, high)) { ++ctx.statsOcclusionCulled; continue; }
+        if (IsViewAabbOccluded(ctx, math::Matrix4::Identity(), low, high)) {
+            ++ctx.statsOcclusionCulled;
+            continue;
+        }
 
         const size_t maxVertices =
             static_cast<size_t>(trail->points.size() - 1) *

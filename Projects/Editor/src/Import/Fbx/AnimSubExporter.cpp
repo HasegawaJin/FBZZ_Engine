@@ -401,7 +401,11 @@ bool AnimSubExporter::Export(FbxImportContext& ctx)
         temporary += "." + asset::AssetDatabase::GenerateGuid() + ".tmp";
         struct TempClip {
             const fs::path& path;
-            ~TempClip() { std::error_code error; fs::remove(path, error); }
+            ~TempClip()
+            {
+                std::error_code error;
+                fs::remove(path, error);
+            }
         } guard{temporary};
         std::ofstream out(temporary, std::ios::binary);
         if (!out) {

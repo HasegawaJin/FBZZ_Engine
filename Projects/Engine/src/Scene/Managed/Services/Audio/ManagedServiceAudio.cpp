@@ -45,7 +45,9 @@ bool DecodeSpec(std::span<const float> values, int64_t integer, audio::SynthSpec
     spec.repeatRate = values[16];
     spec.arpeggioMod = values[17];
     spec.amplitude = values[18];
-    const uint64_t packed = std::bit_cast<uint64_t>(integer); spec.seed = static_cast<uint32_t>(packed); spec.sampleRate = static_cast<uint32_t>(packed >> 32);
+    const uint64_t packed = std::bit_cast<uint64_t>(integer);
+    spec.seed = static_cast<uint32_t>(packed);
+    spec.sampleRate = static_cast<uint32_t>(packed >> 32);
     return true;
 }
 void EncodeSpec(const audio::SynthSpec& spec, ManagedServiceResult& result)
@@ -290,7 +292,8 @@ ManagedBridgeStatus ManagedServiceAudio::RunAdvanced(Scene& scene, Script& calle
             output.integer = loopRecord->second.loop.IsValid() ? 1 : 0;
         }
         return ManagedBridgeStatus::OK;
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
 }
 
@@ -526,7 +529,8 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
         ScriptProxyFor<ScriptAudioProxy>(view).SetBusLowPass(text[0], values[0]);
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     return ManagedBridgeStatus::OK;
 }
@@ -534,11 +538,18 @@ ManagedBridgeStatus ManagedServiceAudio::Run(Scene& scene, Script& caller, Scrip
 void ManagedServiceAudio::CancelOwner(uint64_t ownerId, Script* caller, Script& view)
 {
     for (auto it = m_clips.begin(); it != m_clips.end();) {
-        if (it->second.owner != ownerId) { ++it; continue; }
-        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(it->second.clip); it = m_clips.erase(it);
+        if (it->second.owner != ownerId) {
+            ++it;
+            continue;
+        }
+        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(it->second.clip);
+        it = m_clips.erase(it);
     }
     for (auto it = m_loops.begin(); it != m_loops.end();) {
-        if (it->second.owner != ownerId) { ++it; continue; }
+        if (it->second.owner != ownerId) {
+            ++it;
+            continue;
+        }
         if (caller) {
             ScriptProxyFor<ScriptAudioProxy>(caller).ReleaseLoop(it->second.loop);
         }
@@ -549,8 +560,12 @@ void ManagedServiceAudio::CancelOwner(uint64_t ownerId, Script* caller, Script& 
 void ManagedServiceAudio::RetireGeneration(uint64_t generation, Script& view)
 {
     for (auto it = m_clips.begin(); it != m_clips.end();) {
-        if (it->second.generation != generation) { ++it; continue; }
-        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(it->second.clip); it = m_clips.erase(it);
+        if (it->second.generation != generation) {
+            ++it;
+            continue;
+        }
+        ScriptProxyFor<ScriptAudioProxy>(view).ReleaseClip(it->second.clip);
+        it = m_clips.erase(it);
     }
     std::erase_if(m_loops, [generation](const auto& entry) { return entry.second.generation == generation; });
 }

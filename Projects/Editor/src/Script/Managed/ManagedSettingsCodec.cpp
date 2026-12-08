@@ -16,11 +16,16 @@ bool SameSettingsValue(const OpData& first, const OpData& second)
         return false;
     }
     switch (first.GetType()) {
-    case OpData::Type::Null: return true;
-    case OpData::Type::Bool: return first.AsBool() == second.AsBool();
-    case OpData::Type::Int: return first.AsInt64() == second.AsInt64();
-    case OpData::Type::Float: return first.AsDouble() == second.AsDouble();
-    case OpData::Type::String: return first.AsString() == second.AsString();
+    case OpData::Type::Null:
+        return true;
+    case OpData::Type::Bool:
+        return first.AsBool() == second.AsBool();
+    case OpData::Type::Int:
+        return first.AsInt64() == second.AsInt64();
+    case OpData::Type::Float:
+        return first.AsDouble() == second.AsDouble();
+    case OpData::Type::String:
+        return first.AsString() == second.AsString();
     case OpData::Type::Vec3: {
         const auto a = first.AsVec3(), b = second.AsVec3();
         return a.x == b.x && a.y == b.y && a.z == b.z;
@@ -70,10 +75,18 @@ private:
         }
     }
     bool Take(char value) {
-        if (m_at == m_input.size() || m_input[m_at] != value) return false; ++m_at; return true;
+        if (m_at == m_input.size() || m_input[m_at] != value) {
+            return false;
+        }
+        ++m_at;
+        return true;
     }
     bool Literal(std::string_view text) {
-        if (m_input.substr(m_at, text.size()) != text) return false; m_at += text.size(); return true;
+        if (m_input.substr(m_at, text.size()) != text) {
+            return false;
+        }
+        m_at += text.size();
+        return true;
     }
     bool Value(OpData& value, std::size_t depth)
     {
@@ -81,12 +94,17 @@ private:
             return false;
         }
         if (m_input[m_at] == '{') {
-            ++m_at; Skip(); value = OpData::MakeObject();
+            ++m_at;
+            Skip();
+            value = OpData::MakeObject();
             if (Take('}')) {
                 return true;
             }
             for (;;) {
-                std::string key; if (!String(key) || value.Find(key)) return false;
+                std::string key;
+                if (!String(key) || value.Find(key)) {
+                    return false;
+                }
                 Skip();
                 if (!Take(':')) {
                     return false;
@@ -108,7 +126,9 @@ private:
             }
         }
         if (m_input[m_at] == '[') {
-            ++m_at; Skip(); value = OpData::MakeArray();
+            ++m_at;
+            Skip();
+            value = OpData::MakeArray();
             if (Take(']')) {
                 return true;
             }
@@ -128,10 +148,35 @@ private:
                 Skip();
             }
         }
-        if (m_input[m_at] == '"') { std::string text; if (!String(text)) return false; value = OpData(std::move(text)); return true; }
-        if (m_input[m_at] == 't') { if (!Literal("true")) return false; value = OpData(true); return true; }
-        if (m_input[m_at] == 'f') { if (!Literal("false")) return false; value = OpData(false); return true; }
-        if (m_input[m_at] == 'n') { if (!Literal("null")) return false; value = {}; return true; }
+        if (m_input[m_at] == '"') {
+            std::string text;
+            if (!String(text)) {
+                return false;
+            }
+            value = OpData(std::move(text));
+            return true;
+        }
+        if (m_input[m_at] == 't') {
+            if (!Literal("true")) {
+                return false;
+            }
+            value = OpData(true);
+            return true;
+        }
+        if (m_input[m_at] == 'f') {
+            if (!Literal("false")) {
+                return false;
+            }
+            value = OpData(false);
+            return true;
+        }
+        if (m_input[m_at] == 'n') {
+            if (!Literal("null")) {
+                return false;
+            }
+            value = {};
+            return true;
+        }
         return Number(value);
     }
     bool Hex(std::uint32_t& value)
@@ -186,19 +231,39 @@ private:
                 }
                 const char escape = m_input[m_at++];
                 switch (escape) {
-                case '"': case '\\': case '/': text.push_back(escape); break;
-                case 'b': text.push_back('\b'); break;
-                case 'f': text.push_back('\f'); break;
-                case 'n': text.push_back('\n'); break;
-                case 'r': text.push_back('\r'); break;
-                case 't': text.push_back('\t'); break;
+                case '"':
+                case '\\':
+                case '/':
+                    text.push_back(escape);
+                    break;
+                case 'b':
+                    text.push_back('\b');
+                    break;
+                case 'f':
+                    text.push_back('\f');
+                    break;
+                case 'n':
+                    text.push_back('\n');
+                    break;
+                case 'r':
+                    text.push_back('\r');
+                    break;
+                case 't':
+                    text.push_back('\t');
+                    break;
                 case 'u': {
-                    std::uint32_t code; if (!Hex(code)) return false;
+                    std::uint32_t code;
+                    if (!Hex(code)) {
+                        return false;
+                    }
                     if (code >= 0xD800 && code <= 0xDBFF) {
                         if (!Take('\\') || !Take('u')) {
                             return false;
                         }
-                        std::uint32_t low; if (!Hex(low) || low < 0xDC00 || low > 0xDFFF) return false;
+                        std::uint32_t low;
+                        if (!Hex(low) || low < 0xDC00 || low > 0xDFFF) {
+                            return false;
+                        }
                         code = 0x10000 + ((code - 0xD800) << 10) + low - 0xDC00;
                     } else if (code >= 0xDC00 && code <= 0xDFFF) {
                         return false;
@@ -206,7 +271,8 @@ private:
                     Utf8(text, code);
                     break;
                 }
-                default: return false;
+                default:
+                    return false;
                 }
             } else if (byte < 0x80) {
                 text.push_back(static_cast<char>(byte));
@@ -303,7 +369,11 @@ struct StructuredReader final : scene::IReflector {
         }
     }
     void ObjectReferenceListField(const char* name, std::vector<scene::ScriptObjectReference>& value) override
-    { if (std::string_view(name) == "objectGuids") references = value; }
+    {
+        if (std::string_view(name) == "objectGuids") {
+            references = value;
+        }
+    }
 };
 bool IndexReferences(const OpData& value, std::string_view path,
     const std::vector<scene::ScriptObjectReference>& references, std::size_t& index,
@@ -440,7 +510,8 @@ bool ReadManagedStructuredSetting(scene::IScriptSerializable& value, OpData& out
 }
 std::string ManagedSettingChildPath(std::string_view parent, std::string_view key)
 {
-    std::string result(parent); result.push_back('/');
+    std::string result(parent);
+    result.push_back('/');
     for (char character : key) {
         if (character == '~') {
             result.append("~0");

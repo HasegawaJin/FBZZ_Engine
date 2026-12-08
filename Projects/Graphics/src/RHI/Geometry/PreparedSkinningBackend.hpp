@@ -10,7 +10,9 @@
 
 namespace fbzz::renderer::prepared_skinning_detail {
 
-struct BufferWriteVersion { std::atomic<uint64_t> value{0}; };
+struct BufferWriteVersion {
+    std::atomic<uint64_t> value{0};
+};
 struct ResourceOwner {
     uint64_t instance = 0;
     ResourceEpoch epoch; ///< 持ち主を作った時点の世代。

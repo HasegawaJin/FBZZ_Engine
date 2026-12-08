@@ -95,7 +95,12 @@ void SaveBoneBakeCache(const std::string& path, const asset::BakedBoneAnimation&
 /// @note ファイル I/O とベイク計算を行うので、準備段階 (PrepareBoneBakeAssets) からだけ呼ぶ。
 BoneBakeCachedValue LoadBoneBake(const asset::Model& model, const asset::AnimationClip& clip, float rate, int generation)
 {
-    if (s_boneBakeGeneration != generation) { s_boneBakeBlendRadii.clear(); s_boneBakeLookup.clear(); s_boneBakeContent.clear(); s_boneBakeGeneration = generation; }
+    if (s_boneBakeGeneration != generation) {
+        s_boneBakeBlendRadii.clear();
+        s_boneBakeLookup.clear();
+        s_boneBakeContent.clear();
+        s_boneBakeGeneration = generation;
+    }
     const BoneBakeLookupKey lookup{&model, &clip, std::bit_cast<uint32_t>(rate)};
     if (const auto it = s_boneBakeLookup.find(lookup); it != s_boneBakeLookup.end()) {
         return it->second;
@@ -145,11 +150,13 @@ BoneBakeCachedValue LoadBoneBake(const asset::Model& model, const asset::Animati
                 SaveBoneBakeCache(cache, bake);
             }
             result.bake = std::make_shared<const asset::BakedBoneAnimation>(std::move(bake));
+        } else {
+            FBZZ_LOG_WARN("BoneBake: clip '%s' rejected, status=%d; continuing ordinary Animator", clip.name.c_str(), static_cast<int>(result.status));
         }
-        else FBZZ_LOG_WARN("BoneBake: clip '%s' rejected, status=%d; continuing ordinary Animator", clip.name.c_str(), static_cast<int>(result.status));
         s_boneBakeContent.emplace(key, result);
     }
-    s_boneBakeLookup.emplace(lookup, result); return result;
+    s_boneBakeLookup.emplace(lookup, result);
+    return result;
 }
 
 /// @brief 準備済みのベイクを引く。読み込みも生成もしない。
@@ -175,21 +182,36 @@ BoneBakeCachedValue FindCachedBoneBake(const asset::Model& model, const asset::A
 const char* BoneBakeFallbackName(BoneBakeFallback reason)
 {
     switch (reason) {
-    case BoneBakeFallback::NONE: return "None";
-    case BoneBakeFallback::DISABLED: return "Legacy mode";
-    case BoneBakeFallback::NEAR_CAMERA: return "Near camera or no camera";
-    case BoneBakeFallback::CPU_BONES_REQUIRED: return "CPU bone transforms required";
-    case BoneBakeFallback::RIG_CONTROL: return "IK, spring bone, external pose or motion warp";
-    case BoneBakeFallback::ROOT_MOTION: return "Root motion or stripping";
-    case BoneBakeFallback::LAYERS_OR_MASK: return "Layers or mask";
-    case BoneBakeFallback::MORPH: return "Morph weights";
-    case BoneBakeFallback::MUTABLE_CLIP: return "Mutable runtime clip";
-    case BoneBakeFallback::CLIP_COUNT: return "Unsupported blend or clip weights";
-    case BoneBakeFallback::INVALID_SOURCE: return "Invalid or unsupported bake source";
-    case BoneBakeFallback::INVALID_CLOCK: return "Invalid sample clock";
-    case BoneBakeFallback::INCOMPATIBLE_LOD: return "LOD skeleton or vertex bounds mismatch; CPU palette used";
-    case BoneBakeFallback::GPU_RESOURCE: return "GPU resource unavailable; CPU palette used";
-    case BoneBakeFallback::GPU_DISPATCH: return "GPU replay failed; CPU palette used";
+    case BoneBakeFallback::NONE:
+        return "None";
+    case BoneBakeFallback::DISABLED:
+        return "Legacy mode";
+    case BoneBakeFallback::NEAR_CAMERA:
+        return "Near camera or no camera";
+    case BoneBakeFallback::CPU_BONES_REQUIRED:
+        return "CPU bone transforms required";
+    case BoneBakeFallback::RIG_CONTROL:
+        return "IK, spring bone, external pose or motion warp";
+    case BoneBakeFallback::ROOT_MOTION:
+        return "Root motion or stripping";
+    case BoneBakeFallback::LAYERS_OR_MASK:
+        return "Layers or mask";
+    case BoneBakeFallback::MORPH:
+        return "Morph weights";
+    case BoneBakeFallback::MUTABLE_CLIP:
+        return "Mutable runtime clip";
+    case BoneBakeFallback::CLIP_COUNT:
+        return "Unsupported blend or clip weights";
+    case BoneBakeFallback::INVALID_SOURCE:
+        return "Invalid or unsupported bake source";
+    case BoneBakeFallback::INVALID_CLOCK:
+        return "Invalid sample clock";
+    case BoneBakeFallback::INCOMPATIBLE_LOD:
+        return "LOD skeleton or vertex bounds mismatch; CPU palette used";
+    case BoneBakeFallback::GPU_RESOURCE:
+        return "GPU resource unavailable; CPU palette used";
+    case BoneBakeFallback::GPU_DISPATCH:
+        return "GPU replay failed; CPU palette used";
     }
     return "Unknown";
 }
@@ -293,7 +315,10 @@ bool MaterializeBoneBakeCpu(AnimatorComponent& animator, renderer::ResourceManag
             previous.target.get(), previous.target ? &previous.targetFrame : nullptr, previous.blendWeight, &runtime.workspace)
             == asset::BoneBakeStatus::OK;
         animator.prevBoneMatricesValid = previousHistoryValid && valid;
-        if (valid) { animator.prevBoneMatrices = previousMatrices; publishPrevious = true; }
+        if (valid) {
+            animator.prevBoneMatrices = previousMatrices;
+            publishPrevious = true;
+        }
     }
     if (current && runtime.cpuDeferred && runtime.active && runtime.source) {
         const bool evaluated = asset::EvaluateBakedBoneAnimation(*runtime.source, runtime.frame,
@@ -301,7 +326,11 @@ bool MaterializeBoneBakeCpu(AnimatorComponent& animator, renderer::ResourceManag
             runtime.target ? &runtime.targetFrame : nullptr, runtime.blendWeight, &runtime.workspace)
             == asset::BoneBakeStatus::OK;
         valid &= evaluated;
-        if (evaluated) { animator.boneMatrices = currentMatrices; animator.nodeGlobalTransforms = globals; publishCurrent = true; }
+        if (evaluated) {
+            animator.boneMatrices = currentMatrices;
+            animator.nodeGlobalTransforms = globals;
+            publishCurrent = true;
+        }
     }
     runtime.previousCpuDeferred = false;
     if (current) {
@@ -330,19 +359,34 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
     if (!model.skeleton || model.meshes.empty()) {
         return false;
     }
-    if (animator.sharedClips.empty()) { runtime.fallback = BoneBakeFallback::MUTABLE_CLIP; return false; }
-    if (clips.empty() || clips.size() > 2) { runtime.fallback = BoneBakeFallback::CLIP_COUNT; return false; }
+    if (animator.sharedClips.empty()) {
+        runtime.fallback = BoneBakeFallback::MUTABLE_CLIP;
+        return false;
+    }
+    if (clips.empty() || clips.size() > 2) {
+        runtime.fallback = BoneBakeFallback::CLIP_COUNT;
+        return false;
+    }
     float sum = 0.0f;
     for (const auto& input : clips) {
-        if (!input.clip || !std::isfinite(input.weight) || input.weight <= 0.0f) { runtime.fallback = BoneBakeFallback::CLIP_COUNT; return false; }
+        if (!input.clip || !std::isfinite(input.weight) || input.weight <= 0.0f) {
+            runtime.fallback = BoneBakeFallback::CLIP_COUNT;
+            return false;
+        }
         sum += input.weight;
         bool shared = false;
         for (const auto& clip : animator.Clips()) {
             shared |= &clip == input.clip;
         }
-        if (!shared) { runtime.fallback = BoneBakeFallback::MUTABLE_CLIP; return false; }
+        if (!shared) {
+            runtime.fallback = BoneBakeFallback::MUTABLE_CLIP;
+            return false;
+        }
     }
-    if (!std::isfinite(sum) || std::abs(sum - 1.0f) > 0.0001f) { runtime.fallback = BoneBakeFallback::CLIP_COUNT; return false; }
+    if (!std::isfinite(sum) || std::abs(sum - 1.0f) > 0.0001f) {
+        runtime.fallback = BoneBakeFallback::CLIP_COUNT;
+        return false;
+    }
     const int generation = asset::AssetManager::GetAssetGeneration();
     const auto source = FindCachedBoneBake(model, *clips[0].clip, animator.boneBakeSampleRate, generation);
     runtime.bakeStatus = source.status;
@@ -361,7 +405,8 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
     // ループ・クランプ・速度は状態機械が適用済みのため、clip.loop や animator.speed を重ねて適用しない。
     if (asset::ResolveBakedBoneFrame(*source.bake, clips[0].ticks / clips[0].clip->ticksPerSecond, 1.0, 0.0, false, frame) != asset::BoneBakeStatus::OK
         || (target.bake && asset::ResolveBakedBoneFrame(*target.bake, clips[1].ticks / clips[1].clip->ticksPerSecond, 1.0, 0.0, false, targetFrame) != asset::BoneBakeStatus::OK)) {
-        runtime.fallback = BoneBakeFallback::INVALID_CLOCK; return false;
+        runtime.fallback = BoneBakeFallback::INVALID_CLOCK;
+        return false;
     }
     const float weight = target.bake ? clips[1].weight / sum : 0.0f;
     if (runtime.source && (runtime.generation != generation
@@ -403,11 +448,19 @@ bool TryEvaluateBoneBake(AnimatorComponent& animator, const asset::Model& model,
             s_boneBakeBlendRadii.emplace(key, radius);
         }
     }
-    runtime.source = source.bake; runtime.target = target.bake;
-    runtime.frame = frame; runtime.targetFrame = targetFrame; runtime.blendWeight = weight;
-    runtime.radius = radius; runtime.generation = generation; runtime.sampleRate = animator.boneBakeSampleRate;
-    runtime.active = true; runtime.cpuDeferred = deferCpu; runtime.fallback = BoneBakeFallback::NONE;
-    animator.skinnedBoundsCenter = math::Vector3::ZERO; animator.skinnedBoundsRadius = radius;
+    runtime.source = source.bake;
+    runtime.target = target.bake;
+    runtime.frame = frame;
+    runtime.targetFrame = targetFrame;
+    runtime.blendWeight = weight;
+    runtime.radius = radius;
+    runtime.generation = generation;
+    runtime.sampleRate = animator.boneBakeSampleRate;
+    runtime.active = true;
+    runtime.cpuDeferred = deferCpu;
+    runtime.fallback = BoneBakeFallback::NONE;
+    animator.skinnedBoundsCenter = math::Vector3::ZERO;
+    animator.skinnedBoundsRadius = radius;
     return true;
 }
 }

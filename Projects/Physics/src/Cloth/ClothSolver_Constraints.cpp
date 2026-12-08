@@ -32,7 +32,8 @@ bool cloth_detail::ComputeDihedral(const std::array<Vector3,4>& positions, float
     }
     const auto unit0 = firstNormal/std::sqrt(firstNormalSquared), unit1 = secondNormal/std::sqrt(secondNormalSquared);
     outAngle = std::atan2(Vector3::Dot(Vector3::Cross(unit0,unit1),edge/length),Vector3::Dot(unit0,unit1));
-    firstNormal = firstNormal/firstNormalSquared; secondNormal = secondNormal/secondNormalSquared;
+    firstNormal = firstNormal / firstNormalSquared;
+    secondNormal = secondNormal / secondNormalSquared;
     outGradient[0] = firstNormal * -length;
     outGradient[1] = secondNormal * -length;
     outGradient[2] = (firstNormal*Vector3::Dot(positions[0]-positions[3],edge)+secondNormal*Vector3::Dot(positions[1]-positions[3],edge)) / -length;

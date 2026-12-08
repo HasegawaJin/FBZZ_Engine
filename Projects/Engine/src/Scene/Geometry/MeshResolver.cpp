@@ -122,7 +122,10 @@ renderer::Mesh* ResolveMeshPath(const std::string& path, renderer::ResourceManag
         const std::string_view suffix(path.data() + colonPos + 1, path.size() - colonPos - 1);
         bool allDigits = !suffix.empty();
         for (char c : suffix) {
-            if (!std::isdigit(static_cast<unsigned char>(c))) { allDigits = false; break; }
+            if (!std::isdigit(static_cast<unsigned char>(c))) {
+                allDigits = false;
+                break;
+            }
         }
         if (allDigits) {
             filePath = path.substr(0, colonPos);

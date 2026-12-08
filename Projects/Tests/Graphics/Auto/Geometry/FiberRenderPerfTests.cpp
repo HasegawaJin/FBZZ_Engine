@@ -128,26 +128,40 @@ protected:
         m_handles.advancedGraphicsCB = resources.Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
         r::LightConstantsCB light{};
         light.lightDir = {0.3f, -1.0f, 0.2f};
-        light.lightColor = {1, 1, 1}; light.lightIntensity = 1;
+        light.lightColor = {1, 1, 1};
+        light.lightIntensity = 1;
         light.ambientColor = {0.2f, 0.2f, 0.2f};
         resources.Update(m_handles.lightCB, &light, sizeof(light));
         r::AdvancedGraphicsCB advanced{};
         resources.Update(m_handles.advancedGraphicsCB, &advanced, sizeof(advanced));
         m_light.m_projection = r::ProjectionMode::Orthographic;
-        m_light.m_aspect = 1; m_light.m_orthoHeight = 80;
-        m_light.m_position = {25, 65, -15}; m_light.LookAt({25, 0, 25});
+        m_light.m_aspect = 1;
+        m_light.m_orthoHeight = 80;
+        m_light.m_position = {25, 65, -15};
+        m_light.LookAt({25, 0, 25});
         ASSERT_TRUE(m_color && m_shadow && m_handles.frameCB && m_handles.objectCB && m_handles.lightCB
             && m_handles.shadowCB && m_handles.advancedGraphicsCB);
     }
     void TearDown() override
     {
-        if (m_frameOpen) End();
-        m_scenes.clear(); m_resources.reset(); m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
-        m_bundle.renderer.reset(); r::SetShaderPathResolver(nullptr);
+        if (m_frameOpen) {
+            End();
+        }
+        m_scenes.clear();
+        m_resources.reset();
+        m_bundle.imguiRenderer.reset();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
+        m_bundle.renderer.reset();
+        r::SetShaderPathResolver(nullptr);
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         EXPECT_EQ(m_validationErrors, 0u);
         Fixture::TearDown();
     }
@@ -158,41 +172,64 @@ protected:
         if (!inserted || requested == 0) {
             return prepared;
         }
-        r::Mesh mesh; mesh.cpuVertices.resize(4);
-        mesh.cpuVertices[0].position = {0, 0, 0}; mesh.cpuVertices[1].position = {50, 0, 0};
-        mesh.cpuVertices[2].position = {0, 0, 50}; mesh.cpuVertices[3].position = {50, 0, 50};
+        r::Mesh mesh;
+        mesh.cpuVertices.resize(4);
+        mesh.cpuVertices[0].position = {0, 0, 0};
+        mesh.cpuVertices[1].position = {50, 0, 0};
+        mesh.cpuVertices[2].position = {0, 0, 50};
+        mesh.cpuVertices[3].position = {50, 0, 50};
         for (auto& vertex : mesh.cpuVertices) vertex.normal = {0, 1, 0};
-        mesh.cpuIndices = {0, 2, 1, 1, 2, 3}; mesh.ComputeBounds();
+        mesh.cpuIndices = {0, 2, 1, 1, 2, 3};
+        mesh.ComputeBounds();
         r::FiberPaintData paint;
-        if (!r::CreateFiberPaintData(mesh, 0.5f, 1, paint)) { ADD_FAILURE() << "Fiber paint creation failed"; return prepared; }
+        if (!r::CreateFiberPaintData(mesh, 0.5f, 1, paint)) {
+            ADD_FAILURE() << "Fiber paint creation failed";
+            return prepared;
+        }
         r::FiberPlacementOptions options;
         options.density = static_cast<float>(requested) / 2500.0f;
-        options.seed = 17; options.maxBlades = 1100000;
+        options.seed = 17;
+        options.maxBlades = 1100000;
         r::FiberPlacementCache placement;
-        if (!r::UpdateFiberPlacement(mesh, paint, options, placement)) { ADD_FAILURE() << "Fiber placement failed"; return prepared; }
+        if (!r::UpdateFiberPlacement(mesh, paint, options, placement)) {
+            ADD_FAILURE() << "Fiber placement failed";
+            return prepared;
+        }
         prepared.roots = placement.bladeCount;
         EXPECT_NEAR(prepared.roots, requested, 1000u);
         const auto white = m_resources->Textures().GetWhite();
         const auto* mask = m_resources->Get(white);
-        if (!mask) { ADD_FAILURE() << "Fiber white mask missing"; return prepared; }
+        if (!mask) {
+            ADD_FAILURE() << "Fiber white mask missing";
+            return prepared;
+        }
         for (const auto& chunk : placement.chunks) {
             for (size_t first = 0; first < chunk.roots.size(); first += r::FIBER_MAX_BLADES) {
                 const auto count = static_cast<uint32_t>(std::min<size_t>(r::FIBER_MAX_BLADES, chunk.roots.size() - first));
                 r::RenderFiberInput surface;
                 surface.identity = prepared.scene->EditView().fibers.size() + 1;
                 surface.object.world = surface.object.worldInvTranspose = math::Matrix4::Identity();
-                surface.hasBounds = true; surface.boundsCenter = chunk.center + math::Vector3{0, 0.1f, 0};
-                surface.boundsRadius = chunk.radius + 0.4f; surface.lodCenter = chunk.center;
-                surface.settings.m_mode = r::FiberRenderMode::BLADE; surface.settings.m_distanceLod = false;
+                surface.hasBounds = true;
+                surface.boundsCenter = chunk.center + math::Vector3{0, 0.1f, 0};
+                surface.boundsRadius = chunk.radius + 0.4f;
+                surface.lodCenter = chunk.center;
+                surface.settings.m_mode = r::FiberRenderMode::BLADE;
+                surface.settings.m_distanceLod = false;
                 surface.material.m_rootColor = {0.025f, 0.065f, 0.008f, 1};
                 surface.material.m_tipColor = {0.18f, 0.42f, 0.035f, 1};
-                surface.material.m_length = 0.18f; surface.material.m_density = 0.8f;
-                surface.material.m_thickness = 0.34f; surface.material.m_taper = 0.95f;
-                surface.material.m_planarShading = 1; surface.material.m_worldMapping = 1;
+                surface.material.m_length = 0.18f;
+                surface.material.m_density = 0.8f;
+                surface.material.m_thickness = 0.34f;
+                surface.material.m_taper = 0.95f;
+                surface.material.m_planarShading = 1;
+                surface.material.m_worldMapping = 1;
                 surface.material.m_maskIndex = mask->GetBindlessIndex();
-                surface.material.m_windResponse = 0.05f; surface.material.m_maxBend = 0.12f;
-                surface.material.m_gravityBend = 0.005f; surface.material.m_transmission = 0.55f;
-                surface.frame.m_wind = {1.5f, 0, 0.5f}; surface.frame.m_time = 2;
+                surface.material.m_windResponse = 0.05f;
+                surface.material.m_maxBend = 0.12f;
+                surface.material.m_gravityBend = 0.005f;
+                surface.material.m_transmission = 0.55f;
+                surface.frame.m_wind = {1.5f, 0, 0.5f};
+                surface.frame.m_time = 2;
                 surface.blades.m_bladeCount = count;
                 surface.blades.m_blades = m_resources->Buffers().CreateGpuLocalStructured(chunk.roots.data() + first, count, sizeof(r::FiberBladeRoot));
                 EXPECT_TRUE(surface.blades.m_blades.IsValid());
@@ -201,14 +238,26 @@ protected:
         }
         return prepared;
     }
-    void Begin() { m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true; }
-    void End() { m_bundle.renderer->SetRenderTarget({}, *m_resources); m_bundle.renderer->EndFrame(); m_frameOpen = false; }
+    void Begin()
+    {
+        m_resources->Lifetime().AdvanceFrame();
+        m_bundle.renderer->BeginFrame();
+        m_frameOpen = true;
+    }
+    void End()
+    {
+        m_bundle.renderer->SetRenderTarget({}, *m_resources);
+        m_bundle.renderer->EndFrame();
+        m_frameOpen = false;
+    }
     r::Camera CorrectnessCamera() const
     {
         r::Camera camera;
         camera.m_projection = r::ProjectionMode::Orthographic;
-        camera.m_aspect = static_cast<float>(WIDTH) / HEIGHT; camera.m_orthoHeight = 60;
-        camera.m_position = {25, 45, -35}; camera.LookAt({25, 0, 25});
+        camera.m_aspect = static_cast<float>(WIDTH) / HEIGHT;
+        camera.m_orthoHeight = 60;
+        camera.m_position = {25, 45, -35};
+        camera.LookAt({25, 0, 25});
         return camera;
     }
     void MakeStraight(const std::shared_ptr<r::RenderInputs>& scene)
@@ -256,7 +305,9 @@ protected:
             if (instanced) {
                 constexpr uint8_t CARD_PIXELS[]{255, 255, 255, 255, 128, 255, 128, 32,
                                                 128, 255, 128, 32, 255, 255, 255, 255};
-                if (!m_cardAlbedo) m_cardAlbedo = m_resources->Textures().Create(CARD_PIXELS, 2, 2);
+                if (!m_cardAlbedo) {
+                    m_cardAlbedo = m_resources->Textures().Create(CARD_PIXELS, 2, 2);
+                }
                 const auto* card = m_resources->Get(m_cardAlbedo);
                 ASSERT_NE(card, nullptr);
                 index = card->GetBindlessIndex();
@@ -289,44 +340,59 @@ protected:
         r::ShadowConstantsCB shadow{};
         shadow.lightViewProjection = lightFrame.viewProjection;
         shadow.cascadeViewProjection[0] = lightFrame.viewProjection;
-        shadow.cascadeAtlasRect[0] = {0, 0, 1, 1}; shadow.cascadeCount = 1;
+        shadow.cascadeAtlasRect[0] = {0, 0, 1, 1};
+        shadow.cascadeCount = 1;
         shadow.shadowMapTexelSize[0] = shadow.shadowMapTexelSize[1] = 1.0f / 2048;
         shadow.shadowStrength = shadows ? 0.7f : 0.0f;
         resources.Update(m_handles.shadowCB, &shadow, sizeof(shadow));
         Begin();
         r::RenderPassContext context{{}, {device, resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
-        context.renderInputs = scene; context.width = WIDTH; context.height = HEIGHT;
-        context.frameStamp = resources.Lifetime().FrameStamp(); context.isDeferred = false;
-        context.cameraFrustum = &frustum; context.frustumCullingEnabled = true;
-        context.occlusionCuller = m_occlusion; context.occlusionCullingEnabled = m_occlusion != nullptr;
+        context.renderInputs = scene;
+        context.width = WIDTH;
+        context.height = HEIGHT;
+        context.frameStamp = resources.Lifetime().FrameStamp();
+        context.isDeferred = false;
+        context.cameraFrustum = &frustum;
+        context.frustumCullingEnabled = true;
+        context.occlusionCuller = m_occlusion;
+        context.occlusionCullingEnabled = m_occlusion != nullptr;
         if (m_occlusion) {
             r::PrepareViewOcclusion(context);
-            if (m_occlusionSeed) m_occlusion->TestAndRaster(camera.m_position + camera.GetForward() * 10.0f, 9.0f, 9.0f);
+            if (m_occlusionSeed) {
+                m_occlusion->TestAndRaster(camera.m_position + camera.GetForward() * 10.0f, 9.0f, 9.0f);
+            }
         }
         context.resourceRegistry.BindTarget("HDR", m_color);
         context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
         if (shadows) {
-            device.SetRenderTarget(m_shadow, resources); device.Clear({0, 0, 0, 0});
+            device.SetRenderTarget(m_shadow, resources);
+            device.Clear({0, 0, 0, 0});
             r::SubmitFiberShadowCasters(context, lightFrame, lightFrustum);
         }
-        device.SetRenderTarget(m_color, resources); device.Clear({0, 0, 0, 0});
+        device.SetRenderTarget(m_color, resources);
+        device.Clear({0, 0, 0, 0});
         r::ExecuteFiberPass(context);
-        result.draws = context.statsDrawCalls; result.shadowDraws = context.statsShadowDrawCalls;
-        result.vertices = context.statsVertexCount; result.triangles = context.statsTriangleCount;
+        result.draws = context.statsDrawCalls;
+        result.shadowDraws = context.statsShadowDrawCalls;
+        result.vertices = context.statsVertexCount;
+        result.triangles = context.statsTriangleCount;
         result.shadowTriangles = context.statsShadowTriangleCount;
         if (duplicate && duplicateTarget) {
             context.outputRT = duplicateTarget;
             context.resourceRegistry.BindTarget("HDR", duplicateTarget);
-            device.SetRenderTarget(duplicateTarget, resources); device.Clear({0, 0, 0, 0});
+            device.SetRenderTarget(duplicateTarget, resources);
+            device.Clear({0, 0, 0, 0});
             r::ExecuteFiberPass(context);
         }
         End();
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(m_color, resources, result.pixels, width, height));
-        EXPECT_EQ(width, WIDTH); EXPECT_EQ(height, HEIGHT);
+        EXPECT_EQ(width, WIDTH);
+        EXPECT_EQ(height, HEIGHT);
         if (duplicate && duplicateTarget) {
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(duplicateTarget, resources, result.duplicatePixels, width, height));
-            EXPECT_EQ(width, WIDTH); EXPECT_EQ(height, HEIGHT);
+            EXPECT_EQ(width, WIDTH);
+            EXPECT_EQ(height, HEIGHT);
             resources.Release(duplicateTarget);
         }
         return result;
@@ -338,15 +404,20 @@ protected:
         bool finite = true;
         for (size_t i = 0; i + 3 < image.pixels.size(); i += 4) {
             for (size_t channel = 0; channel < 4; ++channel) finite = finite && std::isfinite(image.pixels[i + channel]);
-            if (image.pixels[i] > 0.00001f || image.pixels[i + 1] > 0.00001f || image.pixels[i + 2] > 0.00001f) ++covered;
+            if (image.pixels[i] > 0.00001f || image.pixels[i + 1] > 0.00001f || image.pixels[i + 2] > 0.00001f) {
+                ++covered;
+            }
         }
         EXPECT_TRUE(finite);
-        if (nonempty) EXPECT_GT(covered, 100u);
+        if (nonempty) {
+            EXPECT_GT(covered, 100u);
+        }
         return covered;
     }
     void ExpectSamePixels(const std::vector<float>& reference, const std::vector<float>& actual, float tolerance)
     {
-        ASSERT_EQ(actual.size(), reference.size()); ASSERT_FALSE(reference.empty());
+        ASSERT_EQ(actual.size(), reference.size());
+        ASSERT_FALSE(reference.empty());
         float maximum = 0;
         bool finite = true;
         for (size_t i = 0; i < actual.size(); ++i) {
@@ -373,13 +444,17 @@ protected:
             return;
         }
         const auto directory = std::filesystem::path(configured);
-        std::error_code error; std::filesystem::create_directories(directory, error); ASSERT_FALSE(error);
-        std::vector<uint8_t> png; uint32_t width = 0, height = 0;
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        ASSERT_FALSE(error);
+        std::vector<uint8_t> png;
+        uint32_t width = 0, height = 0;
         ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToPng(target, *m_resources, png, width, height));
         const auto path = directory / (name + ".png");
         std::ofstream image(path, std::ios::binary);
         image.write(static_cast<const char*>(static_cast<const void*>(png.data())), static_cast<std::streamsize>(png.size()));
-        ASSERT_TRUE(image); RecordProperty(name + "_image", path.generic_string());
+        ASSERT_TRUE(image);
+        RecordProperty(name + "_image", path.generic_string());
     }
     void SaveQaMetrics(const std::string& name, const std::map<std::string, double>& metrics)
     {
@@ -389,33 +464,50 @@ protected:
             return;
         }
         const auto directory = std::filesystem::path(configured);
-        std::error_code error; std::filesystem::create_directories(directory, error); ASSERT_FALSE(error);
-        std::ofstream output(directory / (name + ".json")); ASSERT_TRUE(output); output.precision(12);
-        output << "{"; bool comma = false;
-        for (const auto& [key, value] : metrics) { output << (comma ? "," : "") << "\"" << key << "\":" << value; comma = true; }
-        output << "}\n"; output.close(); EXPECT_TRUE(output);
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        ASSERT_FALSE(error);
+        std::ofstream output(directory / (name + ".json"));
+        ASSERT_TRUE(output);
+        output.precision(12);
+        output << "{";
+        bool comma = false;
+        for (const auto& [key, value] : metrics) {
+            output << (comma ? "," : "") << "\"" << key << "\":" << value;
+            comma = true;
+        }
+        output << "}\n";
+        output.close();
+        EXPECT_TRUE(output);
     }
     /// @note この短い芝の画像予算。Alpha の二値境界は RGB 誤差へ混ぜず、前景の和集合で正規化して背景による希釈を防ぐ。
     void ExpectSelectedQualityImage(const std::vector<float>& reference, const std::vector<float>& selected, const std::string& name)
     {
-        ASSERT_EQ(reference.size(), selected.size()); ASSERT_FALSE(reference.empty());
+        ASSERT_EQ(reference.size(), selected.size());
+        ASSERT_FALSE(reference.empty());
         size_t beforeCovered = 0, afterCovered = 0, unionCovered = 0, maskDifferences = 0, badRgbPixels = 0;
-        double sumRgbDifference = 0; float maximumRgbDifference = 0;
+        double sumRgbDifference = 0;
+        float maximumRgbDifference = 0;
         for (size_t offset = 0; offset + 3 < reference.size(); offset += 4) {
             const bool before = reference[offset + 3] > 0.5f, after = selected[offset + 3] > 0.5f;
-            beforeCovered += before; afterCovered += after; maskDifferences += before != after;
+            beforeCovered += before;
+            afterCovered += after;
+            maskDifferences += before != after;
             if (!before && !after) {
                 continue;
             }
-            ++unionCovered; float pixelMaximum = 0;
+            ++unionCovered;
+            float pixelMaximum = 0;
             for (size_t channel = 0; channel < 3; ++channel) {
                 const float difference = std::abs(reference[offset + channel] - selected[offset + channel]);
-                sumRgbDifference += difference; pixelMaximum = std::max(pixelMaximum, difference);
+                sumRgbDifference += difference;
+                pixelMaximum = std::max(pixelMaximum, difference);
             }
             maximumRgbDifference = std::max(maximumRgbDifference, pixelMaximum);
             badRgbPixels += pixelMaximum > 0.03f;
         }
-        ASSERT_GT(beforeCovered, 100u); ASSERT_GT(unionCovered, 100u);
+        ASSERT_GT(beforeCovered, 100u);
+        ASSERT_GT(unionCovered, 100u);
         const double coverageRatio = static_cast<double>(afterCovered) / beforeCovered;
         const double maskRatio = static_cast<double>(maskDifferences) / unionCovered;
         const double mae = sumRgbDifference / (3.0 * unionCovered);
@@ -424,8 +516,11 @@ protected:
             {"unionCovered", static_cast<double>(unionCovered)}, {"coverageRatio", coverageRatio}, {"maskDifferenceRatio", maskRatio},
             {"rgbMaeOnForegroundUnion", mae}, {"rgbBadPixelRatioAbove003", badRatio}, {"rgbMaxDifference", maximumRgbDifference}});
         // 既定品質との同一性ではなく、短い芝に許容する前景被覆差 2%・RGB 平均差 0.005・大きな RGB 差の画素 2% を検査する。
-        EXPECT_GE(coverageRatio, 0.98); EXPECT_LE(coverageRatio, 1.02);
-        EXPECT_LE(maskRatio, 0.02); EXPECT_LE(mae, 0.005); EXPECT_LE(badRatio, 0.02);
+        EXPECT_GE(coverageRatio, 0.98);
+        EXPECT_LE(coverageRatio, 1.02);
+        EXPECT_LE(maskRatio, 0.02);
+        EXPECT_LE(mae, 0.005);
+        EXPECT_LE(badRatio, 0.02);
     }
     /// @note 影の通常 Z 深度を同寸法の RGBA32F へ写す。読戻しは性能計測から独立した QA だけで使う。
     std::vector<float> ReadShadowDepth(r::ResourceHandle<r::ShaderTag> shader,
@@ -433,14 +528,21 @@ protected:
     {
         auto& device = *m_bundle.renderer;
         auto& resources = *m_resources;
-        Begin(); device.SetRenderTarget(target, resources); device.Clear({0, 0, 0, 0});
+        Begin();
+        device.SetRenderTarget(target, resources);
+        device.Clear({0, 0, 0, 0});
         r::DrawCall draw;
-        draw.shader = shader; draw.pipelineState = state; draw.vertexCount = 3;
+        draw.shader = shader;
+        draw.pipelineState = state;
+        draw.vertexCount = 3;
         draw.textures[7] = resources.RenderTargets().GetDepthTexture(m_shadow);
-        device.Submit(draw, resources); End();
-        std::vector<float> pixels; uint32_t width = 0, height = 0;
+        device.Submit(draw, resources);
+        End();
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, pixels, width, height));
-        EXPECT_EQ(width, 2048u); EXPECT_EQ(height, 2048u);
+        EXPECT_EQ(width, 2048u);
+        EXPECT_EQ(height, 2048u);
         return pixels;
     }
     FiberMeasurement Measure(const FiberCase& configuration, uint64_t viewId, uint32_t warmup, uint32_t samples,
@@ -453,21 +555,29 @@ protected:
         } else {
             for (auto& surface : prepared.scene->EditView().fibers) surface.appearance.reset();
         }
-        FiberMeasurement result{configuration}; result.roots = prepared.roots;
-        result.bladeSegments = segments; result.shadowBladeSegments = shadowSegments;
+        FiberMeasurement result{configuration};
+        result.roots = prepared.roots;
+        result.bladeSegments = segments;
+        result.shadowBladeSegments = shadowSegments;
         SetSegments(prepared.scene, static_cast<int>(segments), static_cast<int>(shadowSegments));
         result.pages = static_cast<uint32_t>(prepared.scene->EditView().fibers.size());
-        r::Camera camera; camera.m_projection = r::ProjectionMode::Orthographic;
-        camera.m_aspect = static_cast<float>(WIDTH) / HEIGHT; camera.m_orthoHeight = configuration.view == 1 ? 20.0f : 60.0f;
+        r::Camera camera;
+        camera.m_projection = r::ProjectionMode::Orthographic;
+        camera.m_aspect = static_cast<float>(WIDTH) / HEIGHT;
+        camera.m_orthoHeight = configuration.view == 1 ? 20.0f : 60.0f;
         const float center = configuration.view == 1 ? 65.0f : configuration.view == 2 ? 200.0f : 25.0f;
-        camera.m_position = {center, 45, -35}; camera.LookAt({center, 0, 25});
+        camera.m_position = {center, 45, -35};
+        camera.LookAt({center, 0, 25});
         const auto frustum = math::Frustum::FromViewProjection(camera.GetViewProjection());
         auto lightFrame = r::MakeCameraFrameCB(m_light, 0, 0);
-        lightFrame.projection = m_light.GetProjectionMatrix(); lightFrame.viewProjection = lightFrame.projection * lightFrame.view;
+        lightFrame.projection = m_light.GetProjectionMatrix();
+        lightFrame.viewProjection = lightFrame.projection * lightFrame.view;
         const auto lightFrustum = math::Frustum::FromViewProjection(lightFrame.viewProjection);
         r::ShadowConstantsCB shadow{};
-        shadow.lightViewProjection = lightFrame.viewProjection; shadow.cascadeViewProjection[0] = lightFrame.viewProjection;
-        shadow.cascadeAtlasRect[0] = {0, 0, 1, 1}; shadow.cascadeCount = 1;
+        shadow.lightViewProjection = lightFrame.viewProjection;
+        shadow.cascadeViewProjection[0] = lightFrame.viewProjection;
+        shadow.cascadeAtlasRect[0] = {0, 0, 1, 1};
+        shadow.cascadeCount = 1;
         shadow.shadowMapTexelSize[0] = shadow.shadowMapTexelSize[1] = 1.0f / 2048;
         shadow.shadowStrength = configuration.shadow ? 0.7f : 0.0f;
         m_resources->Update(m_handles.shadowCB, &shadow, sizeof(shadow));
@@ -494,60 +604,105 @@ protected:
                 if (!inMeasurement) {
                     continue;
                 }
-                if (pass.name == "FiberColor") { colorAvailable = true; colorMs = pass.gpuMs; }
-                if (pass.name == "FiberShadow") { shadowAvailable = true; shadowMs = pass.gpuMs; }
+                if (pass.name == "FiberColor") {
+                    colorAvailable = true;
+                    colorMs = pass.gpuMs;
+                }
+                if (pass.name == "FiberShadow") {
+                    shadowAvailable = true;
+                    shadowMs = pass.gpuMs;
+                }
             }
-            if (colorAvailable) result.gpuColor.push_back(colorMs);
-            if (configuration.shadow && shadowAvailable) result.gpuShadow.push_back(shadowMs);
-            if (colorAvailable && shadowAvailable) result.gpuIntervals.push_back(colorMs + shadowMs);
+            if (colorAvailable) {
+                result.gpuColor.push_back(colorMs);
+            }
+            if (configuration.shadow && shadowAvailable) {
+                result.gpuShadow.push_back(shadowMs);
+            }
+            if (colorAvailable && shadowAvailable) {
+                result.gpuIntervals.push_back(colorMs + shadowMs);
+            }
         };
         for (uint32_t frame = 0; frame < warmup + samples + 8; ++frame) {
-            const auto wallStart = Clock::now(); Begin(); collect();
+            const auto wallStart = Clock::now();
+            Begin();
+            collect();
             const bool measured = frame >= warmup && frame < warmup + samples;
-            if (measured) { if (firstFrame == 0) firstFrame = m_resources->Lifetime().FrameStamp(); lastFrame = m_resources->Lifetime().FrameStamp(); }
+            if (measured) {
+                if (firstFrame == 0) {
+                    firstFrame = m_resources->Lifetime().FrameStamp();
+                }
+                lastFrame = m_resources->Lifetime().FrameStamp();
+            }
             r::GpuProfilerViewMetadata metadata;
-            metadata.applicationFrameSerial = m_resources->Lifetime().FrameStamp(); metadata.viewId = viewId;
-            metadata.sceneGeneration = 1; metadata.planGeneration = 1; metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
-            metadata.width = WIDTH; metadata.height = HEIGHT; metadata.outputId = m_color.id; metadata.outputGeneration = m_color.gen;
+            metadata.applicationFrameSerial = m_resources->Lifetime().FrameStamp();
+            metadata.viewId = viewId;
+            metadata.sceneGeneration = 1;
+            metadata.planGeneration = 1;
+            metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
+            metadata.width = WIDTH;
+            metadata.height = HEIGHT;
+            metadata.outputId = m_color.id;
+            metadata.outputGeneration = m_color.gen;
             EXPECT_TRUE(m_bundle.renderer->GpuProfBeginView(metadata));
             r::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, m_settings, m_color, UINT32_MAX, m_handles}};
-            context.renderInputs = prepared.scene; context.width = WIDTH; context.height = HEIGHT;
+            context.renderInputs = prepared.scene;
+            context.width = WIDTH;
+            context.height = HEIGHT;
             context.isDeferred = false;
-            context.cameraFrustum = &frustum; context.frustumCullingEnabled = true;
-            context.resourceRegistry.BindTarget("HDR", m_color); context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
+            context.cameraFrustum = &frustum;
+            context.frustumCullingEnabled = true;
+            context.resourceRegistry.BindTarget("HDR", m_color);
+            context.resourceRegistry.BindTarget("ShadowMap", m_shadow);
             double cpuMs = 0;
             if (configuration.shadow) {
-                m_bundle.renderer->SetRenderTarget(m_shadow, *m_resources); m_bundle.renderer->Clear({0, 0, 0, 0});
-                m_bundle.renderer->GpuProfBeginPass("FiberShadow"); const auto start = Clock::now();
+                m_bundle.renderer->SetRenderTarget(m_shadow, *m_resources);
+                m_bundle.renderer->Clear({0, 0, 0, 0});
+                m_bundle.renderer->GpuProfBeginPass("FiberShadow");
+                const auto start = Clock::now();
                 r::SubmitFiberShadowCasters(context, lightFrame, lightFrustum);
                 cpuMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
                 m_bundle.renderer->GpuProfEndPass("FiberShadow");
             }
-            m_bundle.renderer->SetRenderTarget(m_color, *m_resources); m_bundle.renderer->Clear({0, 0, 0, 0});
-            m_bundle.renderer->GpuProfBeginPass("FiberColor"); const auto start = Clock::now();
+            m_bundle.renderer->SetRenderTarget(m_color, *m_resources);
+            m_bundle.renderer->Clear({0, 0, 0, 0});
+            m_bundle.renderer->GpuProfBeginPass("FiberColor");
+            const auto start = Clock::now();
             r::ExecuteFiberPass(context);
             cpuMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-            m_bundle.renderer->GpuProfEndPass("FiberColor"); m_bundle.renderer->GpuProfEndView(); End();
+            m_bundle.renderer->GpuProfEndPass("FiberColor");
+            m_bundle.renderer->GpuProfEndView();
+            End();
             if (measured) {
-                result.cpu.push_back(cpuMs); result.wall.push_back(std::chrono::duration<double, std::milli>(Clock::now() - wallStart).count());
-                result.draws = context.statsDrawCalls; result.shadowDraws = context.statsShadowDrawCalls;
-                result.submittedVertices = context.statsVertexCount; result.shadowTriangles = context.statsShadowTriangleCount;
+                result.cpu.push_back(cpuMs);
+                result.wall.push_back(std::chrono::duration<double, std::milli>(Clock::now() - wallStart).count());
+                result.draws = context.statsDrawCalls;
+                result.shadowDraws = context.statsShadowDrawCalls;
+                result.submittedVertices = context.statsVertexCount;
+                result.shadowTriangles = context.statsShadowTriangleCount;
                 result.frustumCulled = context.statsFrustumCulled;
             }
             collect();
         }
         // GPU 読戻しと PNG 保存は計測区間の外だけで行う。
-        std::vector<float> pixels; uint32_t width = 0, height = 0;
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_color, *m_resources, pixels, width, height));
-        EXPECT_EQ(width, WIDTH); EXPECT_EQ(height, HEIGHT);
+        EXPECT_EQ(width, WIDTH);
+        EXPECT_EQ(height, HEIGHT);
         bool finite = true;
         for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
             finite = finite && std::isfinite(pixels[i]) && std::isfinite(pixels[i + 1]) && std::isfinite(pixels[i + 2]);
-            if (pixels[i] > 0.00001f || pixels[i + 1] > 0.00001f || pixels[i + 2] > 0.00001f) ++result.coveredPixels;
+            if (pixels[i] > 0.00001f || pixels[i + 1] > 0.00001f || pixels[i + 2] > 0.00001f) {
+                ++result.coveredPixels;
+            }
         }
         EXPECT_TRUE(finite);
-        if (configuration.targetRoots && configuration.view != 2) EXPECT_GT(result.coveredPixels, 100u);
-        else EXPECT_EQ(result.coveredPixels, 0u);
+        if (configuration.targetRoots && configuration.view != 2) {
+            EXPECT_GT(result.coveredPixels, 100u);
+        } else {
+            EXPECT_EQ(result.coveredPixels, 0u);
+        }
         std::vector<uint8_t> png;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToPng(m_color, *m_resources, png, width, height));
         std::ofstream image(directory / (std::string(configuration.name) + ".png"), std::ios::binary);
@@ -555,24 +710,35 @@ protected:
         EXPECT_TRUE(image);
         collect();
         EXPECT_GE(result.gpuIntervals.size(), samples / 2);
-        if (configuration.shadow && configuration.targetRoots) EXPECT_GT(result.shadowDraws, 0u);
-        if (configuration.targetRoots && configuration.view != 2) EXPECT_GT(result.draws, 0u);
-        else EXPECT_EQ(result.draws, 0u);
+        if (configuration.shadow && configuration.targetRoots) {
+            EXPECT_GT(result.shadowDraws, 0u);
+        }
+        if (configuration.targetRoots && configuration.view != 2) {
+            EXPECT_GT(result.draws, 0u);
+        } else {
+            EXPECT_EQ(result.draws, 0u);
+        }
         return result;
     }
     void OnLog(const core::LogEntry& entry) override
     {
         if (entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
-            ++m_validationErrors; ADD_FAILURE() << entry.message;
+            ++m_validationErrors;
+            ADD_FAILURE() << entry.message;
         }
     }
-    HRESULT m_com = E_FAIL; HWND m_window = nullptr;
-    r::RendererBundle m_bundle; std::unique_ptr<r::ResourceManager> m_resources;
+    HRESULT m_com = E_FAIL;
+    HWND m_window = nullptr;
+    r::RendererBundle m_bundle;
+    std::unique_ptr<r::ResourceManager> m_resources;
     r::ResourceHandle<r::RenderTargetTag> m_color, m_shadow;
     r::ResourceHandle<r::TextureTag> m_cardAlbedo;
-    r::RenderPassHandles m_handles{}; r::RenderSettings m_settings{}; r::Camera m_light;
+    r::RenderPassHandles m_handles{};
+    r::RenderSettings m_settings{};
+    r::Camera m_light;
     std::map<uint32_t, PreparedFiberScene> m_scenes;
-    uint32_t m_validationErrors = 0; bool m_frameOpen = false;
+    uint32_t m_validationErrors = 0;
+    bool m_frameOpen = false;
     r::OcclusionCuller* m_occlusion = nullptr;
     bool m_occlusionSeed = true;
 };
@@ -636,7 +802,9 @@ TEST_F(FiberRenderPerfTest, ShadedBladesReceiveEnvironmentLightWithoutDirectLigh
     EXPECT_GT(ExpectFiniteImage(shaded, true), 100u);
     double red = 0, green = 0, blue = 0;
     for (size_t i = 0; i + 3 < shaded.pixels.size(); i += 4) {
-        red += shaded.pixels[i]; green += shaded.pixels[i + 1]; blue += shaded.pixels[i + 2];
+        red += shaded.pixels[i];
+        green += shaded.pixels[i + 1];
+        blue += shaded.pixels[i + 2];
     }
     EXPECT_GT(green, red * 2.5);
     EXPECT_GT(blue, green * 2.0);
@@ -654,7 +822,8 @@ TEST_F(FiberRenderPerfTest, ColliderShapeLayoutCompilesForEveryFiberPassAndSkinn
             const auto path = std::string("Assets/Shaders/Fiber/") + family + pass + ".hlsl";
             SCOPED_TRACE(path);
             const auto handle = m_resources->Shaders().Load(path);
-            ASSERT_TRUE(handle.IsValid()); ASSERT_NE(m_resources->Get(handle), nullptr);
+            ASSERT_TRUE(handle.IsValid());
+            ASSERT_NE(m_resources->Get(handle), nullptr);
         }
 }
 
@@ -684,12 +853,16 @@ TEST_F(FiberRenderPerfTest, ColliderShapesBendGrassAndFiniteTimeRecoveryRestores
         double difference = 0;
         for (size_t i = 0; i < bent.pixels.size(); ++i) difference += std::abs(bent.pixels[i] - baseline.pixels[i]);
         EXPECT_GT(difference, 0.01);
-        if (kind == 0) spherePixels = bent.pixels;
-        else {
+        if (kind == 0) {
+            spherePixels = bent.pixels;
+        } else {
             EXPECT_NE(bent.pixels, spherePixels);
             for (auto& surface : prepared.scene->EditView().fibers) {
-                if (kind == 1) surface.contacts.m_extents[0] = {0, 0, 10, 0};
-                else surface.contacts.m_rotations[0] = {0, 0, 0, 1};
+                if (kind == 1) {
+                    surface.contacts.m_extents[0] = {0, 0, 10, 0};
+                } else {
+                    surface.contacts.m_rotations[0] = {0, 0, 0, 1};
+                }
             }
             EXPECT_NE(RenderOnce(prepared.scene, camera).pixels, bent.pixels);
         }
@@ -725,13 +898,17 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
 {
     RecordProperty("depthComparison", "zero raster bias; normal-Z world height slab; selected quality is not pixel-equivalent");
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
+    ASSERT_GT(prepared.roots, 0u);
+    ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     MakeStraight(prepared.scene);
     const auto camera = CorrectnessCamera();
-    testkit::TempDir temporary{"FiberShadowDepth"}; ASSERT_TRUE(temporary.IsValid());
+    testkit::TempDir temporary{"FiberShadowDepth"};
+    ASSERT_TRUE(temporary.IsValid());
     const auto shaderRoot = temporary.File("Shaders");
     const auto sourceRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
-    std::error_code error; std::filesystem::create_directories(shaderRoot, error); ASSERT_FALSE(error);
+    std::error_code error;
+    std::filesystem::create_directories(shaderRoot, error);
+    ASSERT_FALSE(error);
     for (const auto* name : {"Common", "Platform"}) {
         std::filesystem::copy(sourceRoot / name, shaderRoot / name, std::filesystem::copy_options::recursive, error);
         ASSERT_FALSE(error);
@@ -778,7 +955,8 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
         ASSERT_EQ(depth.size(), PIXELS * 4u);
         bool valid = true;
         size_t covered = 0, clear = 0;
-        bool insideSlab = true; float minimumY = HEIGHT, maximumY = 0;
+        bool insideSlab = true;
+        float minimumY = HEIGHT, maximumY = 0;
         for (size_t pixel = 0; pixel < PIXELS; ++pixel) {
             const float value = depth[pixel * 4u];
             valid = valid && std::isfinite(value) && value >= 0.0f && value <= 1.0f;
@@ -788,19 +966,29 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
                 const float y = 1 - (static_cast<float>(pixel / 2048u) + 0.5f) * (2.0f / 2048);
                 const float worldY = unproject(x, y, value).y;
                 insideSlab = insideSlab && std::isfinite(worldY) && worldY >= -WORLD_TOLERANCE && worldY <= HEIGHT + WORLD_TOLERANCE;
-                minimumY = std::min(minimumY, worldY); maximumY = std::max(maximumY, worldY);
+                minimumY = std::min(minimumY, worldY);
+                maximumY = std::max(maximumY, worldY);
             } else ++clear;
         }
-        ASSERT_TRUE(valid); EXPECT_TRUE(insideSlab); ASSERT_GT(covered, 100u); EXPECT_GT(clear, 100u);
+        ASSERT_TRUE(valid);
+        EXPECT_TRUE(insideSlab);
+        ASSERT_GT(covered, 100u);
+        EXPECT_GT(clear, 100u);
         SaveQaMetrics(label, {{"covered", static_cast<double>(covered)}, {"clear", static_cast<double>(clear)},
             {"minimumWorldY", minimumY}, {"maximumWorldY", maximumY}, {"depthBias", 0}, {"depthSlopeBias", 0}});
-        if (segments == 6) { reference = std::move(depth); referenceCovered = covered; continue; }
+        if (segments == 6) {
+            reference = std::move(depth);
+            referenceCovered = covered;
+            continue;
+        }
         size_t maskDifferences = 0, commonCovered = 0;
         float maximumDepthDifference = 0;
         for (size_t pixel = 0; pixel < PIXELS; ++pixel) {
             const float before = reference[pixel * 4u], after = depth[pixel * 4u];
             const bool beforeCovered = before < 0.999f, afterCovered = after < 0.999f;
-            if (beforeCovered != afterCovered) ++maskDifferences;
+            if (beforeCovered != afterCovered) {
+                ++maskDifferences;
+            }
             if (beforeCovered && afterCovered) {
                 ++commonCovered;
                 maximumDepthDifference = std::max(maximumDepthDifference, std::abs(before - after));
@@ -813,7 +1001,9 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
             {"commonCovered", static_cast<double>(commonCovered)}, {"maximumDepthDifference", maximumDepthDifference},
             {"maximumRayDistanceDifferenceMeters", maximumDepthDifference * depthSpan}, {"analyticDepthDifferenceBound", depthDifferenceBound}});
         // 0.384 画素以下の細い葉は分割で被覆が変わる。同じ画像とは主張せず、短い芝の被覆差の予算を 2% に制限する。
-        EXPECT_LE(maskRatio, 0.02); EXPECT_GE(coverageRatio, 0.98); EXPECT_LE(coverageRatio, 1.02);
+        EXPECT_LE(maskRatio, 0.02);
+        EXPECT_GE(coverageRatio, 0.98);
+        EXPECT_LE(coverageRatio, 1.02);
         EXPECT_GT(commonCovered, 100u);
         EXPECT_LE(maximumDepthDifference, depthDifferenceBound);
     }
@@ -829,7 +1019,9 @@ TEST_F(FiberRenderPerfTest, StraightBladeShadowDepthKeepsBoundedCoverageAcrossSe
         entirelyClear = entirelyClear && std::isfinite(value) && std::abs(value - 1.0f) <= 1.0e-6f;
     }
     EXPECT_TRUE(entirelyClear);
-    m_resources->Release(target); m_resources->Release(state); m_resources->Release(shader);
+    m_resources->Release(target);
+    m_resources->Release(state);
+    m_resources->Release(shader);
 }
 
 /// @brief Selected blade quality keeps bounded image error and shadow segment contract.
@@ -837,7 +1029,8 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityKeepsBoundedImageErrorAndShadowS
 {
     RecordProperty("imageComparison", "default6 exact; selected short-grass foreground coverage 2%, RGB MAE .005, bad RGB pixels 2%; not equal quality");
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
+    ASSERT_GT(prepared.roots, 0u);
+    ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     MakeStraight(prepared.scene);
     const auto camera = CorrectnessCamera();
     for (const auto& surface : prepared.scene->EditView().fibers) {
@@ -858,8 +1051,11 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityKeepsBoundedImageErrorAndShadowS
         SaveQaTarget(label, m_color);
         ExpectFiniteImage(color, true);
         EXPECT_EQ(color.vertices, static_cast<uint64_t>(prepared.roots) * verticesPerRoot);
-        if (segments == 6) ExpectSamePixels(defaults.pixels, color.pixels, 0.0f);
-        else ExpectSelectedQualityImage(defaults.pixels, color.pixels, label);
+        if (segments == 6) {
+            ExpectSamePixels(defaults.pixels, color.pixels, 0.0f);
+        } else {
+            ExpectSelectedQualityImage(defaults.pixels, color.pixels, label);
+        }
         const auto inherited = RenderOnce(prepared.scene, camera, true);
         ExpectFiniteImage(inherited, true);
         EXPECT_GT(inherited.shadowDraws, 0u);
@@ -881,7 +1077,8 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityKeepsBoundedImageErrorAndShadowS
 TEST_F(FiberRenderPerfTest, SelectedBladeQualityRemainsFiniteAndMovesWithWindAcrossViews)
 {
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
+    ASSERT_GT(prepared.roots, 0u);
+    ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     for (auto& surface : prepared.scene->EditView().fibers) {
         surface.boundsRadius += 4;
         surface.material.m_length = 0.9f;
@@ -889,14 +1086,16 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityRemainsFiniteAndMovesWithWindAcr
         surface.material.m_maxBend = 0.8f;
         surface.material.m_gravityBend = 0.05f;
         surface.frame.m_wind = {8, 0, 3};
-        surface.frame.m_turbulence = 0.35f; surface.frame.m_pulseFrequency = 1.5f;
+        surface.frame.m_turbulence = 0.35f;
+        surface.frame.m_pulseFrequency = 1.5f;
     }
     for (const int segments : {6, 3}) {
         SCOPED_TRACE(segments);
         SetSegments(prepared.scene, segments);
         for (const uint32_t view : {0u, 1u}) {
             SCOPED_TRACE(view);
-            auto camera = CorrectnessCamera(); camera.m_orthoHeight = 12;
+            auto camera = CorrectnessCamera();
+            camera.m_orthoHeight = 12;
             camera.m_position = view == 0 ? math::Vector3{25, 9, 13} : math::Vector3{37, 13, 22};
             camera.LookAt({25, 0, 25});
             for (auto& surface : prepared.scene->EditView().fibers) surface.frame.m_time = 0.37f;
@@ -917,7 +1116,8 @@ TEST_F(FiberRenderPerfTest, SelectedBladeQualityRemainsFiniteAndMovesWithWindAcr
 TEST_F(FiberRenderPerfTest, DensityLodBoundariesRemainIndependentOfBladeSegmentQuality)
 {
     auto& prepared = Prepare(100000);
-    ASSERT_GT(prepared.roots, 0u); ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
+    ASSERT_GT(prepared.roots, 0u);
+    ASSERT_FALSE(prepared.scene->EditView().fibers.empty());
     MakeStraight(prepared.scene);
     const auto camera = CorrectnessCamera();
     uint64_t previousDefault = UINT64_MAX, previousSelected = UINT64_MAX, nearSelected = 0;
@@ -925,7 +1125,8 @@ TEST_F(FiberRenderPerfTest, DensityLodBoundariesRemainIndependentOfBladeSegmentQ
         SCOPED_TRACE(distance);
         for (auto& surface : prepared.scene->EditView().fibers) {
             surface.settings.m_distanceLod = true;
-            surface.settings.m_lodNear = 10; surface.settings.m_lodFar = 30;
+            surface.settings.m_lodNear = 10;
+            surface.settings.m_lodFar = 30;
             surface.lodCenter = camera.m_position + math::Vector3{0, 0, distance};
         }
         SetSegments(prepared.scene, 6);
@@ -938,14 +1139,22 @@ TEST_F(FiberRenderPerfTest, DensityLodBoundariesRemainIndependentOfBladeSegmentQ
         EXPECT_EQ(defaults.draws, selected.draws);
         EXPECT_LE(defaults.vertices, previousDefault);
         EXPECT_LE(selected.vertices, previousSelected);
-        if (distance < 10) nearSelected = selected.vertices;
-        else if (distance < 11) EXPECT_GE(selected.vertices, nearSelected * 99 / 100);
-        else if (distance < 29) { EXPECT_GT(selected.vertices, 0u); EXPECT_LT(selected.vertices, nearSelected); }
-        if (distance >= 30) {
-            EXPECT_EQ(defaults.vertices, 0u); EXPECT_EQ(selected.vertices, 0u);
-            EXPECT_EQ(defaultCovered, 0u); EXPECT_EQ(selectedCovered, 0u);
+        if (distance < 10) {
+            nearSelected = selected.vertices;
+        } else if (distance < 11) {
+            EXPECT_GE(selected.vertices, nearSelected * 99 / 100);
+        } else if (distance < 29) {
+            EXPECT_GT(selected.vertices, 0u);
+            EXPECT_LT(selected.vertices, nearSelected);
         }
-        previousDefault = defaults.vertices; previousSelected = selected.vertices;
+        if (distance >= 30) {
+            EXPECT_EQ(defaults.vertices, 0u);
+            EXPECT_EQ(selected.vertices, 0u);
+            EXPECT_EQ(defaultCovered, 0u);
+            EXPECT_EQ(selectedCovered, 0u);
+        }
+        previousDefault = defaults.vertices;
+        previousSelected = selected.vertices;
     }
 }
 
@@ -957,7 +1166,9 @@ TEST_F(FiberRenderPerfTest, InstancedBladeTopologiesPreserveBladeAndCardCoverage
     const auto camera = CorrectnessCamera();
     for (const bool grassCard : {false, true}) {
         SCOPED_TRACE(grassCard ? "GrassCard" : "FiberBlade");
-        if (grassCard) ASSERT_NO_FATAL_FAILURE(SetBladeAppearance(prepared.scene, "Assets/Shaders/Fiber/GrassCard", true));
+        if (grassCard) {
+            ASSERT_NO_FATAL_FAILURE(SetBladeAppearance(prepared.scene, "Assets/Shaders/Fiber/GrassCard", true));
+        }
         for (const int segments : {6, 3, 1}) {
             SCOPED_TRACE(segments);
             SetSegments(prepared.scene, segments, 2);
@@ -1007,7 +1218,9 @@ TEST_F(FiberRenderPerfTest, DISABLED_MeasuresResidentBladePagesWithNativeProfile
     const char* configured = std::getenv("FBZZ_FIBER_BENCH_REPORT");
     const auto report = configured && configured[0] ? std::filesystem::path(configured)
         : std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT).parent_path().parent_path() / "Scratch/FiberBenchmark.json";
-    std::error_code error; std::filesystem::create_directories(report.parent_path(), error); ASSERT_FALSE(error);
+    std::error_code error;
+    std::filesystem::create_directories(report.parent_path(), error);
+    ASSERT_FALSE(error);
     const uint32_t warmup = Setting("FBZZ_FIBER_BENCH_WARMUP", 30, 0, 6000);
     const uint32_t samples = Setting("FBZZ_FIBER_BENCH_FRAMES", 120, 16, 6000);
     const uint32_t segments = Setting("FBZZ_FIBER_BENCH_SEGMENTS", 6, 1, 6);
@@ -1034,7 +1247,8 @@ TEST_F(FiberRenderPerfTest, DISABLED_MeasuresResidentBladePagesWithNativeProfile
         SCOPED_TRACE(cases[i].name);
         results.push_back(Measure(cases[i], i + 1, warmup, samples, report.parent_path(), segments, shadowSegments));
     }
-    std::ofstream output(report); ASSERT_TRUE(output);
+    std::ofstream output(report);
+    ASSERT_TRUE(output);
     output << "{\"schema\":\"fbzz-fiber-benchmark/1\",\"resolution\":[1920,1080],\"surfaceMeters\":[50,50],\"warmupFrames\":" << warmup
         << ",\"sampleFrames\":" << samples << ",\"bladeSegments\":" << segments << ",\"shadowBladeSegments\":" << shadowSegments
         << ",\"rawSamplesIncluded\":" << (writeRaw ? "true" : "false")
@@ -1050,7 +1264,11 @@ TEST_F(FiberRenderPerfTest, DISABLED_MeasuresResidentBladePagesWithNativeProfile
             << ",\"cpuMedianMs\":" << Percentile(value.cpu, 0.5) << ",\"cpuP95Ms\":" << Percentile(value.cpu, 0.95)
             << ",\"frameWallMedianMs\":" << Percentile(value.wall, 0.5) << ",\"frameWallP95Ms\":" << Percentile(value.wall, 0.95)
             << ",\"gpuColorMedianMs\":" << Percentile(value.gpuColor, 0.5) << ",\"gpuShadowMedianMs\":";
-        if (value.configuration.shadow) output << Percentile(value.gpuShadow, 0.5); else output << "null";
+        if (value.configuration.shadow) {
+            output << Percentile(value.gpuShadow, 0.5);
+        } else {
+            output << "null";
+        }
         output << ",\"gpuIntervalsMedianMs\":" << Percentile(value.gpuIntervals, 0.5) << ",\"gpuIntervalsP95Ms\":" << Percentile(value.gpuIntervals, 0.95)
             << ",\"gpuSamples\":" << value.gpuIntervals.size() << ",\"gpuMissingSamples\":" << samples - std::min<size_t>(samples, value.gpuIntervals.size());
         if (writeRaw) {
@@ -1065,7 +1283,9 @@ TEST_F(FiberRenderPerfTest, DISABLED_MeasuresResidentBladePagesWithNativeProfile
             value.roots, value.pages, Percentile(value.cpu, 0.5), Percentile(value.gpuIntervals, 0.5), Percentile(value.wall, 0.5), value.draws,
             static_cast<unsigned long long>(value.coveredPixels));
     }
-    output << "]}\n"; output.close(); EXPECT_TRUE(output);
+    output << "]}\n";
+    output.close();
+    EXPECT_TRUE(output);
     RecordProperty("fiber_benchmark_report", report.generic_string());
 }
 } /// @note namespace fbzz::tests

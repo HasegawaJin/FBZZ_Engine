@@ -48,7 +48,9 @@ void EditorFixture::TearDown()
 
 scene::Scene& EditorFixture::AttachScene()
 {
-    if (!m_scene) m_scene = std::make_unique<scene::Scene>();
+    if (!m_scene) {
+        m_scene = std::make_unique<scene::Scene>();
+    }
     m_context.activeScene = m_scene.get();
     m_context.editScene   = m_scene.get();
     return *m_scene;

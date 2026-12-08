@@ -171,9 +171,13 @@ TEST_F(RayEnvironmentTest, InvalidCameraRgbOrActiveSkyIntensityDoesNotModifyOutp
         for (uint32_t channel = 0; channel < 3; ++channel) {
             SCOPED_TRACE(channel);
             camera.m_backgroundColor = {1, 2, 3, 1};
-            if (channel == 0) camera.m_backgroundColor.x = invalid;
-            else if (channel == 1) camera.m_backgroundColor.y = invalid;
-            else camera.m_backgroundColor.z = invalid;
+            if (channel == 0) {
+                camera.m_backgroundColor.x = invalid;
+            } else if (channel == 1) {
+                camera.m_backgroundColor.y = invalid;
+            } else {
+                camera.m_backgroundColor.z = invalid;
+            }
             math::Vector3 radiance{7, 8, 9};
             EXPECT_FALSE(renderer::ResolveRayConstantEnvironment(environment, camera, radiance));
             EXPECT_VEC3_NEAR(radiance, (math::Vector3{7, 8, 9}), 0.0f);

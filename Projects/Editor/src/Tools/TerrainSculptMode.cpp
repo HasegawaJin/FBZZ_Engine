@@ -59,15 +59,24 @@ TerrainSculptMode::TerrainSculptMode(TerrainToolState& state)
 const char* TerrainSculptMode::Label(TerrainSculptOp op)
 {
     switch (op) {
-        case TerrainSculptOp::Raise:            return "Raise";
-        case TerrainSculptOp::Lower:            return "Lower";
-        case TerrainSculptOp::Smooth:           return "Smooth";
-        case TerrainSculptOp::Flatten:          return "Flatten";
-        case TerrainSculptOp::Stamp:            return "Stamp";
-        case TerrainSculptOp::Noise:            return "Noise";
-        case TerrainSculptOp::ThermalErosion:   return "Thermal";
-        case TerrainSculptOp::HydraulicErosion: return "Hydraulic";
-        case TerrainSculptOp::Terrace:          return "Terrace";
+    case TerrainSculptOp::Raise:
+        return "Raise";
+    case TerrainSculptOp::Lower:
+        return "Lower";
+    case TerrainSculptOp::Smooth:
+        return "Smooth";
+    case TerrainSculptOp::Flatten:
+        return "Flatten";
+    case TerrainSculptOp::Stamp:
+        return "Stamp";
+    case TerrainSculptOp::Noise:
+        return "Noise";
+    case TerrainSculptOp::ThermalErosion:
+        return "Thermal";
+    case TerrainSculptOp::HydraulicErosion:
+        return "Hydraulic";
+    case TerrainSculptOp::Terrace:
+        return "Terrace";
     }
     return "?";
 }
@@ -111,30 +120,30 @@ void TerrainSculptMode::DrawContent()
         return;
     }
     switch (m_selected) {
-        case TerrainSculptOp::Noise:
-            ImGui::SliderFloat("Noise Scale [m]", &m_state.brush.noiseScale, 0.5f, 200.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
-            ImGui::SliderInt("Octaves", &m_state.brush.noiseOctaves, 1, 8);
-            ImGui::InputScalar("Seed", ImGuiDataType_U32, &m_state.brush.seed);
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Next")) {
-                ++m_state.brush.seed;
-            }
-            break;
-        case TerrainSculptOp::ThermalErosion:
-            ImGui::SliderFloat("Talus [deg]", &m_state.brush.talusDegrees, 5.0f, 85.0f, "%.0f");
-            ImGui::TextDisabled("Slopes steeper than the talus angle crumble.");
-            break;
-        case TerrainSculptOp::HydraulicErosion:
-            ImGui::SliderInt("Droplets", &m_state.brush.erosionDroplets, 1, 512);
-            ImGui::InputScalar("Seed", ImGuiDataType_U32, &m_state.brush.seed);
-            break;
-        case TerrainSculptOp::Terrace:
-            ImGui::SliderFloat("Step [m]", &m_state.brush.terraceStep, 0.1f, 50.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
-            ImGui::SliderFloat("Sharpness", &m_state.brush.terraceSharpness, 0.0f, 1.0f, "%.2f");
-            break;
-        default:
-            ImGui::TextDisabled("Shift+drag: Smooth   Ctrl+drag: Lower");
-            break;
+    case TerrainSculptOp::Noise:
+        ImGui::SliderFloat("Noise Scale [m]", &m_state.brush.noiseScale, 0.5f, 200.0f, "%.1f", ImGuiSliderFlags_Logarithmic);
+        ImGui::SliderInt("Octaves", &m_state.brush.noiseOctaves, 1, 8);
+        ImGui::InputScalar("Seed", ImGuiDataType_U32, &m_state.brush.seed);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Next")) {
+            ++m_state.brush.seed;
+        }
+        break;
+    case TerrainSculptOp::ThermalErosion:
+        ImGui::SliderFloat("Talus [deg]", &m_state.brush.talusDegrees, 5.0f, 85.0f, "%.0f");
+        ImGui::TextDisabled("Slopes steeper than the talus angle crumble.");
+        break;
+    case TerrainSculptOp::HydraulicErosion:
+        ImGui::SliderInt("Droplets", &m_state.brush.erosionDroplets, 1, 512);
+        ImGui::InputScalar("Seed", ImGuiDataType_U32, &m_state.brush.seed);
+        break;
+    case TerrainSculptOp::Terrace:
+        ImGui::SliderFloat("Step [m]", &m_state.brush.terraceStep, 0.1f, 50.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        ImGui::SliderFloat("Sharpness", &m_state.brush.terraceSharpness, 0.0f, 1.0f, "%.2f");
+        break;
+    default:
+        ImGui::TextDisabled("Shift+drag: Smooth   Ctrl+drag: Lower");
+        break;
     }
 }
 

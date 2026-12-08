@@ -290,7 +290,11 @@ scene::TerrainHeightRegion TerrainBrushHydraulic(scene::TerrainComponent& terrai
     const float maxZ = static_cast<float>(terrain.rows - 1);
 
     // 削りの重み: 半径 2 マスの円錐を正規化する。1 点だけ削ると針状の穴が残る。
-    struct KernelTap { int dx; int dz; float weight; };
+    struct KernelTap {
+        int dx;
+        int dz;
+        float weight;
+    };
     std::vector<KernelTap> kernel;
     float kernelSum = 0.0f;
     for (int dz = -kErosionRadius; dz <= kErosionRadius; ++dz)
@@ -467,14 +471,14 @@ float TerrainBrushWeight(const TerrainBrush& brush, float dist)
     // t ∈ [0, 1)
     const float t = dist / r;
     switch (brush.falloff) {
-        case TerrainFalloff::Linear:
-            return 1.0f - t;
-        case TerrainFalloff::Smooth:
-            // smoothstep: t²(3 - 2t)
-            return 1.0f - t * t * (3.0f - 2.0f * t);
-        case TerrainFalloff::Gaussian:
-            // exp(-3 * t²) → t=0 で 1、t=1 で exp(-3) ≒ 0.05
-            return std::exp(-3.0f * t * t);
+    case TerrainFalloff::Linear:
+        return 1.0f - t;
+    case TerrainFalloff::Smooth:
+        // smoothstep: t²(3 - 2t)
+        return 1.0f - t * t * (3.0f - 2.0f * t);
+    case TerrainFalloff::Gaussian:
+        // exp(-3 * t²) → t=0 で 1、t=1 で exp(-3) ≒ 0.05
+        return std::exp(-3.0f * t * t);
     }
     return 0.0f;
 }
@@ -559,47 +563,47 @@ scene::TerrainHeightRegion ApplyTerrainSculpt(scene::TerrainComponent& terrain,
             const float before = h;
 
             switch (op) {
-                case TerrainSculptOp::Raise:
-                    h = std::clamp(h + brush.strength * w * dt, -1.0f, 1.0f);
-                    break;
-                case TerrainSculptOp::Lower:
-                    // heightData=0 はフラットな基準面。0 でクランプすると溝・川床・クレーターを作れないため負値を許す。
-                    h = std::clamp(h - brush.strength * w * dt, -1.0f, 1.0f);
-                    break;
-                case TerrainSculptOp::Flatten: {
-                    const float targetNorm = flattenTargetWorldHeight / safeMaxHeight;
-                    h = math::Lerp(h, targetNorm, brush.strength * w * dt);
-                    break;
-                }
-                case TerrainSculptOp::Smooth: {
-                    const float avg = TerrainBrushAvg4(terrain, x, z);
-                    h = math::Lerp(h, avg, brush.strength * w * dt);
-                    break;
-                }
-                case TerrainSculptOp::Stamp:
-                    // ブラシ中心が最高点になるよう既存高さと weight の最大値を取る。押し付けなので既存の高い部分は下げない。
-                    h = std::max(h, w);
-                    break;
-                case TerrainSculptOp::Noise: {
-                    // 地形ローカル XZ で引くので、同じ種なら隣接 Terrain の共有頂点でも同じ値になる (境界に段差を作らない)。
-                    const float n = TerrainBrushFbm(wx * noiseInvScale, wz * noiseInvScale, brush.seed, noiseOctaves);
-                    h = std::clamp(h + (n * 2.0f - 1.0f) * brush.strength * w * dt, -1.0f, 1.0f);
-                    break;
-                }
-                case TerrainSculptOp::Terrace: {
-                    const float step = std::max(brush.terraceStep, 0.001f);
-                    const float s    = h * safeMaxHeight / step;
-                    const float k    = std::floor(s);
-                    const float f    = s - k;
-                    const float sharp = math::Clamp01(brush.terraceSharpness);
-                    // target = (k + f^(1 + 8·sharpness))·step。sharpness 0 で恒等写像になる。
-                    const float target = (k + std::pow(f, 1.0f + 8.0f * sharp)) * step / safeMaxHeight;
-                    h = std::clamp(math::Lerp(h, target, math::Clamp01(brush.strength * w * dt)), -1.0f, 1.0f);
-                    break;
-                }
-                case TerrainSculptOp::ThermalErosion:
-                case TerrainSculptOp::HydraulicErosion:
-                    break;
+            case TerrainSculptOp::Raise:
+                h = std::clamp(h + brush.strength * w * dt, -1.0f, 1.0f);
+                break;
+            case TerrainSculptOp::Lower:
+                // heightData=0 はフラットな基準面。0 でクランプすると溝・川床・クレーターを作れないため負値を許す。
+                h = std::clamp(h - brush.strength * w * dt, -1.0f, 1.0f);
+                break;
+            case TerrainSculptOp::Flatten: {
+                const float targetNorm = flattenTargetWorldHeight / safeMaxHeight;
+                h = math::Lerp(h, targetNorm, brush.strength * w * dt);
+                break;
+            }
+            case TerrainSculptOp::Smooth: {
+                const float avg = TerrainBrushAvg4(terrain, x, z);
+                h = math::Lerp(h, avg, brush.strength * w * dt);
+                break;
+            }
+            case TerrainSculptOp::Stamp:
+                // ブラシ中心が最高点になるよう既存高さと weight の最大値を取る。押し付けなので既存の高い部分は下げない。
+                h = std::max(h, w);
+                break;
+            case TerrainSculptOp::Noise: {
+                // 地形ローカル XZ で引くので、同じ種なら隣接 Terrain の共有頂点でも同じ値になる (境界に段差を作らない)。
+                const float n = TerrainBrushFbm(wx * noiseInvScale, wz * noiseInvScale, brush.seed, noiseOctaves);
+                h = std::clamp(h + (n * 2.0f - 1.0f) * brush.strength * w * dt, -1.0f, 1.0f);
+                break;
+            }
+            case TerrainSculptOp::Terrace: {
+                const float step = std::max(brush.terraceStep, 0.001f);
+                const float s = h * safeMaxHeight / step;
+                const float k = std::floor(s);
+                const float f = s - k;
+                const float sharp = math::Clamp01(brush.terraceSharpness);
+                // target = (k + f^(1 + 8·sharpness))·step。sharpness 0 で恒等写像になる。
+                const float target = (k + std::pow(f, 1.0f + 8.0f * sharp)) * step / safeMaxHeight;
+                h = std::clamp(math::Lerp(h, target, math::Clamp01(brush.strength * w * dt)), -1.0f, 1.0f);
+                break;
+            }
+            case TerrainSculptOp::ThermalErosion:
+            case TerrainSculptOp::HydraulicErosion:
+                break;
             }
             if (h != before) {
                 changed.Include({x, z, x, z});

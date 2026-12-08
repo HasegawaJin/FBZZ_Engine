@@ -40,16 +40,26 @@ bool IsArray(scene::ManagedValueKind kind)
 const char* KindName(scene::ManagedValueKind kind)
 {
     switch (kind) {
-    case scene::ManagedValueKind::FLOAT: return "float";
-    case scene::ManagedValueKind::INT: return "int";
-    case scene::ManagedValueKind::BOOL: return "bool";
-    case scene::ManagedValueKind::STRING: return "string";
-    case scene::ManagedValueKind::VECTOR3: return "vector3";
-    case scene::ManagedValueKind::GAME_OBJECT: return "gameObject";
-    case scene::ManagedValueKind::QUATERNION: return "quaternion";
-    case scene::ManagedValueKind::STRUCTURED: return "object";
-    case scene::ManagedValueKind::ASSET_REFERENCE: return "dataAssetRef";
-    default: return "unsupported";
+    case scene::ManagedValueKind::FLOAT:
+        return "float";
+    case scene::ManagedValueKind::INT:
+        return "int";
+    case scene::ManagedValueKind::BOOL:
+        return "bool";
+    case scene::ManagedValueKind::STRING:
+        return "string";
+    case scene::ManagedValueKind::VECTOR3:
+        return "vector3";
+    case scene::ManagedValueKind::GAME_OBJECT:
+        return "gameObject";
+    case scene::ManagedValueKind::QUATERNION:
+        return "quaternion";
+    case scene::ManagedValueKind::STRUCTURED:
+        return "object";
+    case scene::ManagedValueKind::ASSET_REFERENCE:
+        return "dataAssetRef";
+    default:
+        return "unsupported";
     }
 }
 

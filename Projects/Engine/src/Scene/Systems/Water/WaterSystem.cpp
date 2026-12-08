@@ -1572,11 +1572,17 @@ void WaterSystem::Update(SystemContext& ctx)
     std::erase_if(m_waveAssets, [](const auto& entry) { return !entry.second.seen; });
 
     // 編集中は «前回どこに居たか» を持ち越さない。持ち越すと、水中に置いた物体が Play 開始の瞬間に一斉に «着水» したことになる。
-    if (!ctx.playing) { m_bodies.clear(); return; }
+    if (!ctx.playing) {
+        m_bodies.clear();
+        return;
+    }
     if (!ctx.simulating) {
         return;
     }
-    if (targets.empty()) { m_bodies.clear(); return; }
+    if (targets.empty()) {
+        m_bodies.clear();
+        return;
+    }
 
     const float time = ctx.time;
     for (auto& entry : m_bodies) {

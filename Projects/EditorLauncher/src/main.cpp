@@ -375,7 +375,9 @@ int Run()
             FBZZ_LOG_ERROR("EditorLauncher: --pix-capture requires the DirectX 12 backend.");
             return batch ? 2 : 1;
         }
-        if (!core::InitializePixCapture(args.pixCapture)) return batch ? 2 : 1;
+        if (!core::InitializePixCapture(args.pixCapture)) {
+            return batch ? 2 : 1;
+        }
         // Hidden batch runs must not activate briefly before the later SW_HIDE.
         if (batch) {
             core::Cursor::SetPhysicalInputAllowed(false);

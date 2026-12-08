@@ -126,10 +126,15 @@ namespace r = renderer;
 class TestShader final : public r::IShader {
 public:
     TestShader(std::string path, uint32_t size, const std::vector<r::ShaderVarDesc>& variables = {})
-        : m_path(std::move(path)) { m_descriptor.cbufferSize = size; m_descriptor.vars = variables; }
+        : m_path(std::move(path))
+    {
+        m_descriptor.cbufferSize = size;
+        m_descriptor.vars = variables;
+    }
     const std::string& GetPath() const override { return m_path; }
     const r::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
     void SetVariables(const std::vector<r::ShaderVarDesc>& variables) { m_descriptor.vars = variables; }
+
 private:
     std::string m_path;
     r::ShaderDescriptor m_descriptor;
@@ -149,7 +154,9 @@ public:
             dataCallback(data, size);
         }
         auto callback = m_callback;
-        if (callback) callback(size);
+        if (callback) {
+            callback(size);
+        }
     }
 private:
     size_t m_size;
@@ -192,6 +199,7 @@ class TestPipeline final : public r::IPipelineState {
 public:
     explicit TestPipeline(const r::PipelineStateDesc& desc) : m_desc(desc) {}
     const r::PipelineStateDesc& GetDesc() const override { return m_desc; }
+
 private:
     r::PipelineStateDesc m_desc;
 };
@@ -204,6 +212,7 @@ public:
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetColorCount() const override { return m_colors; }
     void* GetNativeSRV(int = 0) const override { return nullptr; }
+
 private:
     uint32_t m_width, m_height, m_colors;
 };
@@ -213,6 +222,7 @@ public:
     ExtractionTexture(uint32_t width, uint32_t height) : m_width(width), m_height(height) {}
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
+
 private:
     uint32_t m_width, m_height;
 };
@@ -238,7 +248,9 @@ public:
 
     bool PrepareShaderReload() override {
         ++prepareCalls;
-        if (beforeReplace) beforeReplace();
+        if (beforeReplace) {
+            beforeReplace();
+        }
         return allowReload;
     }
     std::unique_ptr<r::IShader> CreateNativeShader(const std::string& path) override {
@@ -254,7 +266,9 @@ public:
     }
     std::unique_ptr<r::IConstantBuffer> CreateNativeConstantBuffer(size_t size) override {
         auto callback = std::exchange(beforeConstantBufferCreate, {});
-        if (callback) callback();
+        if (callback) {
+            callback();
+        }
         if (failConstantBuffers) {
             return {};
         }
@@ -559,7 +573,10 @@ protected:
             return false;
         }
         uint64_t hash = 14695981039346656037ull;
-        for (const unsigned char character : name) { hash ^= character; hash *= 1099511628211ull; }
+        for (const unsigned char character : name) {
+            hash ^= character;
+            hash *= 1099511628211ull;
+        }
         const std::string suffix = std::to_string(hash);
         const std::string guid = std::string(32 - suffix.size(), '0') + suffix;
         const std::string meta = "[meta]\nguid='" + guid + "'\n[shader]\n"
@@ -1293,7 +1310,9 @@ TEST_F(MaterialScriptIntegrationTest, LegacyFiberPropertyNamesReadWriteAndClearT
         SCOPED_TRACE(shaderName);
         m_backend.shaderVars = {{shaderName, 0, 4, 1, 1, r::ShaderVarClass::Scalar, r::ShaderVarType::Float}};
         m_backend.shaderSize = 4;
-        if (reload) ASSERT_TRUE(m_resources->Shaders().Reload("typed.hlsl"));
+        if (reload) {
+            ASSERT_TRUE(m_resources->Shaders().Reload("typed.hlsl"));
+        }
         const auto instance = m_proxy.Instance();
         const scene::MaterialPropertyId legacy("grassShading"), canonical("planarShading");
         EXPECT_TRUE(instance.HasProperty(legacy));
@@ -1522,7 +1541,9 @@ protected:
     {
         r::Camera camera;
         r::RenderSettings settings;
-        if (ray) settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
+        if (ray) {
+            settings.modeRequest.mode = r::RenderMode::PATH_TRACING;
+        }
         r::RenderPassHandles handles;
         scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
         context.isDeferred = true;
@@ -1550,7 +1571,9 @@ protected:
         context.cullProjScaleY = 1;
         context.height = 600;
         context.frameCount = m_frame;
-        if (configure) configure(context);
+        if (configure) {
+            configure(context);
+        }
         if (scoped) {
             scene::material_demand_detail::BindingDemandScope demand(context);
             if (nested) {
@@ -1642,7 +1665,9 @@ TEST_F(ShadowPreparationRenderTest, SkipsSceneBoundsWhenNoLayersAreVisible)
         EXPECT_TRUE(profiler::Profiler::GetSnapshot().complete);
         unsigned count = 0;
         for (const auto& record : profiler::Profiler::GetLastFrameRecords())
-            if (std::strcmp(record.name, "RenderSystem::ComputeShadowBounds") == 0) ++count;
+            if (std::strcmp(record.name, "RenderSystem::ComputeShadowBounds") == 0) {
+                ++count;
+            }
         return count;
     };
 
@@ -1903,36 +1928,80 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
                     };
                     const uint32_t albedoBit = 1;
                     switch (materialCase) {
-                    case 1: set(64, 0.5f); break;
-                    case 2: set(64, 0.5f); set(12, 0.0f); break;
-                    case 3: object.lodDither = 0.5f; break;
-                    case 4: set(68, 0.1f); break;
-                    case 5: material.shaderCapabilities.vertex = r::ShaderVertexContract::UNKNOWN; break;
-                    case 6: material.shaderCapabilities.opacity = r::ShaderOpacityContract::UNKNOWN; break;
-                    case 7: material.shaderCapabilities.variants = r::ShaderVariantSet::NONE; break;
-                    case 8: material.depthBias = 1; break;
-                    case 9: material.depthBiasSlope = 1; break;
-                    case 10: settings.viewMode = r::ViewMode::WireframeLit; break;
-                    case 11: item.EditGeometry().occluderRadius = 0; break;
-                    case 12: material.valid = false; break;
+                    case 1:
+                        set(64, 0.5f);
+                        break;
+                    case 2:
+                        set(64, 0.5f);
+                        set(12, 0.0f);
+                        break;
+                    case 3:
+                        object.lodDither = 0.5f;
+                        break;
+                    case 4:
+                        set(68, 0.1f);
+                        break;
+                    case 5:
+                        material.shaderCapabilities.vertex = r::ShaderVertexContract::UNKNOWN;
+                        break;
+                    case 6:
+                        material.shaderCapabilities.opacity = r::ShaderOpacityContract::UNKNOWN;
+                        break;
+                    case 7:
+                        material.shaderCapabilities.variants = r::ShaderVariantSet::NONE;
+                        break;
+                    case 8:
+                        material.depthBias = 1;
+                        break;
+                    case 9:
+                        material.depthBiasSlope = 1;
+                        break;
+                    case 10:
+                        settings.viewMode = r::ViewMode::WireframeLit;
+                        break;
+                    case 11:
+                        item.EditGeometry().occluderRadius = 0;
+                        break;
+                    case 12:
+                        material.valid = false;
+                        break;
                     case 13:
                         item.material.capabilities.blend = r::BlendMode::ALPHA_BLEND;
                         break;
-                    case 14: object.skinned = true; break;
-                    case 15: set(64, std::numeric_limits<float>::quiet_NaN()); break;
-                    case 16: set(12, std::numeric_limits<float>::quiet_NaN()); break;
-                    case 17: set(68, std::numeric_limits<float>::quiet_NaN()); break;
-                    case 18: set(12, -1.0f); break;
-                    case 19: material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT; break;
-                    case 20: set(12, 0.0f); break;
-                    case 21: std::memcpy(material.gbufferParams.data() + 80, &albedoBit, sizeof(albedoBit)); break;
-                    case 22: material.textures[0] = albedoTexture; break;
+                    case 14:
+                        object.skinned = true;
+                        break;
+                    case 15:
+                        set(64, std::numeric_limits<float>::quiet_NaN());
+                        break;
+                    case 16:
+                        set(12, std::numeric_limits<float>::quiet_NaN());
+                        break;
+                    case 17:
+                        set(68, std::numeric_limits<float>::quiet_NaN());
+                        break;
+                    case 18:
+                        set(12, -1.0f);
+                        break;
+                    case 19:
+                        material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
+                        break;
+                    case 20:
+                        set(12, 0.0f);
+                        break;
+                    case 21:
+                        std::memcpy(material.gbufferParams.data() + 80, &albedoBit, sizeof(albedoBit));
+                        break;
+                    case 22:
+                        material.textures[0] = albedoTexture;
+                        break;
                     case 23:
                         material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
                         std::memcpy(material.gbufferParams.data() + 80, &albedoBit, sizeof(albedoBit));
                         material.textures[0] = albedoTexture;
                         break;
-                    default: break;
+                    default:
+                        break;
                     }
                 }
                 const auto& submittedMaterial = item.material;
@@ -1952,8 +2021,11 @@ TEST_F(MaterialExtractionSharingTest, FiltersOpaqueCoverageInForwardAndGBufferOc
             r::PrepareViewOcclusion(context);
             const auto before = m_backend.drawSubmits;
 
-            if (gbuffer) r::ExecuteGBufferPass(context);
-            else r::ExecuteForwardPasses(context);
+            if (gbuffer) {
+                r::ExecuteGBufferPass(context);
+            } else {
+                r::ExecuteForwardPasses(context);
+            }
 
             const bool provenOpaque = materialCase == 0 || materialCase == 19 || materialCase == 20 || materialCase == 23;
             const bool omittedNear = materialCase == 13 || (!gbuffer && materialCase == 12);
@@ -2077,21 +2149,31 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         camera.m_position = {};
         camera.LookAt({0, 0, 1});
         camera.m_projection = r::ProjectionMode::Orthographic;
-        camera.m_orthoHeight = 7.2f; camera.m_aspect = 128.0f / 72.0f;
-        camera.m_near = 0.1f; camera.m_far = 100;
+        camera.m_orthoHeight = 7.2f;
+        camera.m_aspect = 128.0f / 72.0f;
+        camera.m_near = 0.1f;
+        camera.m_far = 100;
         auto frustum = math::Frustum::FromViewProjection(camera.GetViewProjection());
         r::RenderSettings settings;
         auto snapshot = std::make_shared<r::RenderInputs>();
-        snapshot->snapshotSerial = 1; snapshot->sceneGeneration = 2; snapshot->frameStamp = 3;
+        snapshot->snapshotSerial = 1;
+        snapshot->sceneGeneration = 2;
+        snapshot->frameStamp = 3;
         r::RenderObject object;
-        object.colorEligible = true; object.itemCount = 1;
-        object.boundsCenter = {0, 0, 10}; object.boundsRadius = std::sqrt(3.0f);
+        object.colorEligible = true;
+        object.itemCount = 1;
+        object.boundsCenter = {0, 0, 10};
+        object.boundsRadius = std::sqrt(3.0f);
         object.world.m[2][3] = 10;
         snapshot->geometry.EditObjects().push_back(object);
         r::RenderMeshItem item;
-        item.EditGeometry().vertexBuffer = vb; item.EditGeometry().indexBuffer = ib; item.EditGeometry().indexCount = 36; item.EditGeometry().vertexCount = 8;
+        item.EditGeometry().vertexBuffer = vb;
+        item.EditGeometry().indexBuffer = ib;
+        item.EditGeometry().indexCount = 36;
+        item.EditGeometry().vertexCount = 8;
         item.EditGeometry().occluderRadius = 1;
-        item.material.valid = true; item.material.shader = shader;
+        item.material.valid = true;
+        item.material.shader = shader;
         item.material.shaderCapabilities.vertex = r::ShaderVertexContract::STANDARD_SURFACE;
         item.material.shaderCapabilities.surface = r::ShaderSurfaceContract::STANDARD_PBR;
         item.material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
@@ -2101,51 +2183,103 @@ TEST_F(MaterialExtractionSharingTest, InvalidatesCpuAndGpuOcclusionWitnessAfterV
         snapshot->items.push_back(item);
         r::OcclusionCuller culler, otherCuller;
         scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-        context.renderInputs = snapshot; context.occlusionCuller = &culler;
-        context.occlusionCullingEnabled = true; context.frustumCullingEnabled = false;
+        context.renderInputs = snapshot;
+        context.occlusionCuller = &culler;
+        context.occlusionCullingEnabled = true;
+        context.frustumCullingEnabled = false;
         context.cameraFrustum = &frustum;
         r::PrepareViewOcclusion(context);
         ASSERT_TRUE(r::IsViewOcclusionCurrent(context));
         ASSERT_TRUE(r::IsViewOccluded(context, {0, 0, 20}, 0.01f));
-        auto target = math::Matrix4::Identity(); target.m[2][3] = 20;
+        auto target = math::Matrix4::Identity();
+        target.m[2][3] = 20;
         ASSERT_TRUE(r::IsViewAabbOccluded(context, target, {-0.01f, -0.01f, -0.01f}, {0.01f, 0.01f, 0.01f}));
         context.occlusionGpuRows = {77, 1};
         switch (mutation) {
         case 0: {
             auto replacement = std::make_shared<r::RenderInputs>(*snapshot);
-            replacement->items.clear(); replacement->EditView().terrains.clear();
+            replacement->items.clear();
+            replacement->EditView().terrains.clear();
             context.renderInputs = std::move(replacement);
             break;
         }
-        case 1: ++snapshot->snapshotSerial; break;
-        case 2: camera.m_position.x = 10; break;
-        case 3: camera.LookAt({1, 0, 1}); break;
-        case 4: camera.m_aspect = 2; break;
-        case 5: camera.m_near = 0.2f; break;
-        case 6: camera.m_projection = r::ProjectionMode::Perspective; break;
-        case 7: context.taaJitterNdcX = 0.1f; break;
-        case 8: context.cullingMask = 0; break;
-        case 9: context.cullMaxDistance = 5; break;
-        case 10: context.hasLayerCullDistances = true; context.cullLayerDistances[0] = 5; break;
-        case 11: context.smallObjectScreenHeight = 0.5f; break;
-        case 12: frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity()); break;
+        case 1:
+            ++snapshot->snapshotSerial;
+            break;
+        case 2:
+            camera.m_position.x = 10;
+            break;
+        case 3:
+            camera.LookAt({1, 0, 1});
+            break;
+        case 4:
+            camera.m_aspect = 2;
+            break;
+        case 5:
+            camera.m_near = 0.2f;
+            break;
+        case 6:
+            camera.m_projection = r::ProjectionMode::Perspective;
+            break;
+        case 7:
+            context.taaJitterNdcX = 0.1f;
+            break;
+        case 8:
+            context.cullingMask = 0;
+            break;
+        case 9:
+            context.cullMaxDistance = 5;
+            break;
+        case 10:
+            context.hasLayerCullDistances = true;
+            context.cullLayerDistances[0] = 5;
+            break;
+        case 11:
+            context.smallObjectScreenHeight = 0.5f;
+            break;
+        case 12:
+            frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
+            break;
         case 13: {
-            r::RenderPassOverride over; over.name = "ForwardOpaque"; over.enabled = false;
-            settings.passOverrides.push_back(std::move(over)); break;
+            r::RenderPassOverride over;
+            over.name = "ForwardOpaque";
+            over.enabled = false;
+            settings.passOverrides.push_back(std::move(over));
+            break;
         }
-        case 14: settings.viewMode = r::ViewMode::WireframeLit; break;
-        case 15: context.isDeferred = true; break;
-        case 16: context.occlusionCuller = &otherCuller; break;
-        case 17: context.width = 256; break;
+        case 14:
+            settings.viewMode = r::ViewMode::WireframeLit;
+            break;
+        case 15:
+            context.isDeferred = true;
+            break;
+        case 16:
+            context.occlusionCuller = &otherCuller;
+            break;
+        case 17:
+            context.width = 256;
+            break;
         case 18: {
-            r::RenderPassOverride over; over.name = "ForwardOpaque"; over.extraReads.push_back("LateDepth");
-            settings.passOverrides.push_back(std::move(over)); break;
+            r::RenderPassOverride over;
+            over.name = "ForwardOpaque";
+            over.extraReads.push_back("LateDepth");
+            settings.passOverrides.push_back(std::move(over));
+            break;
         }
-        case 19: context.cullingBoundsPadding = 1; break;
-        case 20: context.renderInputs.reset(); break;
-        case 21: culler.Reset(camera); break;
-        case 22: m_resources->Lifetime().Reset(); break;
-        default: break;
+        case 19:
+            context.cullingBoundsPadding = 1;
+            break;
+        case 20:
+            context.renderInputs.reset();
+            break;
+        case 21:
+            culler.Reset(camera);
+            break;
+        case 22:
+            m_resources->Lifetime().Reset();
+            break;
+        default:
+            break;
         }
         EXPECT_FALSE(r::IsViewOcclusionCurrent(context));
         EXPECT_FALSE(r::IsViewOccluded(context, {0, 0, 20}, 0.01f));
@@ -2188,15 +2322,23 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
     auto snapshot = std::make_shared<r::RenderInputs>();
     for (uint32_t index = 0; index < 2; ++index) {
         r::RenderObject object;
-        object.colorEligible = true; object.firstItem = index; object.itemCount = 1;
+        object.colorEligible = true;
+        object.firstItem = index;
+        object.itemCount = 1;
         object.boundsCenter = {0, 0, index == 0 ? 10.0f : 20.0f};
         object.boundsRadius = index == 0 ? std::sqrt(3.0f) : 0.01f;
         object.world.m[2][3] = object.boundsCenter.z;
         snapshot->geometry.EditObjects().push_back(object);
         r::RenderMeshItem item;
-        item.EditGeometry().objectIndex = index; item.EditGeometry().vertexBuffer = vb; item.EditGeometry().indexBuffer = ib;
-        item.EditGeometry().indexCount = 36; item.EditGeometry().vertexCount = 8; item.EditGeometry().occluderRadius = index == 0 ? 1.0f : 0.0f;
-        item.material.valid = true; item.material.shader = shader; item.material.paramsBuffer = params;
+        item.EditGeometry().objectIndex = index;
+        item.EditGeometry().vertexBuffer = vb;
+        item.EditGeometry().indexBuffer = ib;
+        item.EditGeometry().indexCount = 36;
+        item.EditGeometry().vertexCount = 8;
+        item.EditGeometry().occluderRadius = index == 0 ? 1.0f : 0.0f;
+        item.material.valid = true;
+        item.material.shader = shader;
+        item.material.paramsBuffer = params;
         item.material.shaderCapabilities.vertex = r::ShaderVertexContract::STANDARD_SURFACE;
         item.material.shaderCapabilities.surface = r::ShaderSurfaceContract::STANDARD_PBR;
         item.material.shaderCapabilities.opacity = r::ShaderOpacityContract::OPAQUE_OUTPUT;
@@ -2206,21 +2348,30 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         snapshot->items.push_back(item);
     }
     r::Camera camera;
-    camera.m_position = {}; camera.LookAt({0, 0, 1});
+    camera.m_position = {};
+    camera.LookAt({0, 0, 1});
     camera.m_projection = r::ProjectionMode::Orthographic;
-    camera.m_orthoHeight = 7.2f; camera.m_aspect = 128.0f / 72.0f;
-    camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_orthoHeight = 7.2f;
+    camera.m_aspect = 128.0f / 72.0f;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     r::RenderSettings settings;
     r::RenderPassHandles handles;
     r::OcclusionCuller culler;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-    context.renderInputs = snapshot; context.occlusionCuller = &culler;
-    context.occlusionCullingEnabled = true; context.frustumCullingEnabled = false;
+    context.renderInputs = snapshot;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
+    context.frustumCullingEnabled = false;
     r::RenderPipeline pipeline;
     r::ResolvedRenderPlan resolved;
     r::GpuProfilerViewMetadata view;
     uint64_t previousGeneration = 0;
-    struct Stage { bool readSource; bool disabled; bool occluded; };
+    struct Stage {
+        bool readSource;
+        bool disabled;
+        bool occluded;
+    };
     const Stage stages[]{{true, false, true}, {true, false, true}, {true, true, false},
         {true, true, false}, {false, false, false}, {false, false, false}, {true, false, true}};
     for (size_t frame = 0; frame < std::size(stages); ++frame) {
@@ -2228,12 +2379,17 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         const auto stage = stages[frame];
         pipeline.BeginBuild();
         r::RenderGraphResourceDesc desc;
-        desc.kind = r::RenderGraphResourceKind::Buffer; desc.external = true; desc.transient = false;
-        desc.byteSize = sizeof(vertices); desc.stride = sizeof(r::Vertex);
+        desc.kind = r::RenderGraphResourceKind::Buffer;
+        desc.external = true;
+        desc.transient = false;
+        desc.byteSize = sizeof(vertices);
+        desc.stride = sizeof(r::Vertex);
         pipeline.DeclareBuffer("UnusedSource", vb, desc);
         pipeline.DeclareBuffer("ObserverOutput", vb, desc);
         pipeline.SetOutputs({"ObserverOutput"});
-        r::RenderPassOverride over; over.name = "ForwardOpaque"; over.enabled = !stage.disabled;
+        r::RenderPassOverride over;
+        over.name = "ForwardOpaque";
+        over.enabled = !stage.disabled;
         settings.passOverrides = {over};
         pipeline.SetPassOverrides(settings.passOverrides);
         int sourceRuns = 0, observerRuns = 0;
@@ -2243,8 +2399,11 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
             ++observerRuns;
             occluded = r::IsViewOccluded(context, snapshot->Objects()[1].boundsCenter, snapshot->Objects()[1].boundsRadius);
         };
-        if (stage.readSource) pipeline.AddRawPass("OcclusionObserver", {"UnusedSource"}, {"ObserverOutput"}, observer, false);
-        else pipeline.AddRawPass("OcclusionObserver", {}, {"ObserverOutput"}, observer, false);
+        if (stage.readSource) {
+            pipeline.AddRawPass("OcclusionObserver", {"UnusedSource"}, {"ObserverOutput"}, observer, false);
+        } else {
+            pipeline.AddRawPass("OcclusionObserver", {}, {"ObserverOutput"}, observer, false);
+        }
         const r::GpuViewRecording gpuRecording{m_backend, view, resolved};
         ASSERT_TRUE(pipeline.Execute(context, nullptr, &gpuRecording));
         EXPECT_EQ(observerRuns, 1);
@@ -2252,8 +2411,11 @@ TEST_F(MaterialExtractionSharingTest, OccludersFollowExecutedPassesAcrossPlanCac
         EXPECT_EQ(occluded, stage.occluded);
         EXPECT_EQ(pipeline.LastReport().culledPasses.size(), !stage.disabled && !stage.readSource ? 1u : 0u);
         const auto generation = pipeline.LastGpuProfilerView().planGeneration;
-        if (frame == 1 || frame == 3 || frame == 5) EXPECT_EQ(generation, previousGeneration);
-        else EXPECT_GT(generation, previousGeneration);
+        if (frame == 1 || frame == 3 || frame == 5) {
+            EXPECT_EQ(generation, previousGeneration);
+        } else {
+            EXPECT_GT(generation, previousGeneration);
+        }
         previousGeneration = generation;
     }
 }
@@ -2327,7 +2489,9 @@ protected:
     {
         r::Camera camera;
         r::RenderPassHandles handles;
-        if (cache) handles.bindPoseSkinningCB = cache->identityPalette;
+        if (cache) {
+            handles.bindPoseSkinningCB = cache->identityPalette;
+        }
         scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
         context.isDeferred = true;
         context.height = 600;
@@ -2674,18 +2838,22 @@ TEST_F(MaterialExtractionSharingTest, SharesDefaultsOnceAndReevaluatesMaterialEd
 /// @brief Overrides and presentation remain independent of shared defaults.
 TEST_F(MaterialExtractionSharingTest, OverridesAndPresentationRemainIndependentOfSharedDefaults)
 {
-    AddObject(); AddObject();
+    AddObject();
+    AddObject();
     auto& tint = *AddObject().GetComponent<scene::MaterialComponent>();
     EditMaterialAuthoring(tint, [&](auto& values) { values.paramOverrides["roughness"] = {0.1f}; });
     auto& integer = *AddObject().GetComponent<scene::MaterialComponent>();
     EditMaterialAuthoring(integer, [&](auto& values) { values.integerParamOverrides["flags"] = {4294967295ll}; });
     EditMaterialAuthoring(*AddObject().GetComponent<scene::MaterialComponent>(), [&](auto& values) { values.textureOverrides["albedo"] = ""; });
     auto& blend = *AddObject().GetComponent<scene::MaterialComponent>();
-    EditMaterialAuthoring(blend, [&](auto& values) { values.hasBlendModeOverride = true; }); EditMaterialAuthoring(blend, [&](auto& values) { values.blendModeOverride = r::BlendMode::ALPHA_BLEND; });
+    EditMaterialAuthoring(blend, [&](auto& values) { values.hasBlendModeOverride = true; });
+    EditMaterialAuthoring(blend, [&](auto& values) { values.blendModeOverride = r::BlendMode::ALPHA_BLEND; });
     auto& sided = *AddObject().GetComponent<scene::MaterialComponent>();
-    EditMaterialAuthoring(sided, [&](auto& values) { values.hasDoubleSidedOverride = true; }); EditMaterialAuthoring(sided, [&](auto& values) { values.doubleSidedOverride = true; });
+    EditMaterialAuthoring(sided, [&](auto& values) { values.hasDoubleSidedOverride = true; });
+    EditMaterialAuthoring(sided, [&](auto& values) { values.doubleSidedOverride = true; });
     auto& queue = *AddObject().GetComponent<scene::MaterialComponent>();
-    EditMaterialAuthoring(queue, [&](auto& values) { values.hasRenderQueueOverride = true; }); EditMaterialAuthoring(queue, [&](auto& values) { values.renderQueueOverride = 2021; });
+    EditMaterialAuthoring(queue, [&](auto& values) { values.hasRenderQueueOverride = true; });
+    EditMaterialAuthoring(queue, [&](auto& values) { values.renderQueueOverride = 2021; });
     auto& presentation = *AddObject().GetComponent<scene::MaterialComponent>();
     EditMaterialAuthoring(presentation, [&](auto& values) { values.hasPresentationDefaults = true; });
     EditMaterialAuthoring(presentation, [&](auto& values) { values.presentationParamDefaults["roughness"] = {0.2f}; });
@@ -2744,9 +2912,15 @@ TEST_F(MaterialExtractionSharingTest, PackingPlanKeepsDistinctOverridesBeyondThe
     const auto shader = first->items[0].material.shader;
     m_backend.shaderSize = 160;
     for (auto& variable : m_backend.shaderVars) {
-        if (variable.name == "albedo") variable.offset = 112;
-        if (variable.name == "metallic") variable.offset = 96;
-        if (variable.name == "roughness") variable.offset = 100;
+        if (variable.name == "albedo") {
+            variable.offset = 112;
+        }
+        if (variable.name == "metallic") {
+            variable.offset = 96;
+        }
+        if (variable.name == "roughness") {
+            variable.offset = 100;
+        }
     }
     ASSERT_TRUE(m_resources->Shaders().Reload(ShaderPath("Shared.hlsl")));
     auto* firstMaterial = m_scene.GetComponent<scene::MaterialComponent>(owners[0]);
@@ -2994,7 +3168,8 @@ TEST_F(MaterialExtractionSharingTest, KeepsProjectedTextureRequestsAndSkinContra
 /// @brief Ray inputs keep per object synchronization and canonical surface values.
 TEST_F(MaterialExtractionSharingTest, RayInputsKeepPerObjectSynchronizationAndCanonicalSurfaceValues)
 {
-    AddObject(); AddObject();
+    AddObject();
+    AddObject();
 
     const auto output = Extract(true);
 
@@ -3008,7 +3183,8 @@ TEST_F(MaterialExtractionSharingTest, RayInputsKeepPerObjectSynchronizationAndCa
 /// @brief Shader reload and resource reset cannot reuse previous extraction bindings.
 TEST_F(MaterialExtractionSharingTest, ShaderReloadAndResourceResetCannotReusePreviousExtractionBindings)
 {
-    AddObject(); AddObject();
+    AddObject();
+    AddObject();
     const auto first = Extract();
     m_backend.shaderSize = 112;
     m_backend.shaderVars[2].offset = 100;
@@ -3104,7 +3280,8 @@ TEST_F(MaterialExtractionSharingTest, InstancePartsShareMaterialBindingsAndPrese
         EXPECT_EQ(batch.data, definition->Snapshot());
         EXPECT_FLOAT_EQ(batch.maxDistance, 90 + static_cast<float>(i));
         ASSERT_EQ(batch.parts.size(), 2u);
-        EXPECT_EQ(batch.parts[0].lod, 0u); EXPECT_EQ(batch.parts[1].lod, 1u);
+        EXPECT_EQ(batch.parts[0].lod, 0u);
+        EXPECT_EQ(batch.parts[1].lod, 1u);
         EXPECT_EQ(batch.parts[0].mesh.material.paramsBuffer, buffer);
         EXPECT_EQ(batch.parts[1].mesh.material.paramsBuffer, buffer);
     }
@@ -3132,11 +3309,15 @@ TEST_F(MaterialExtractionSharingTest, PaintPreviewIsViewLocalAndLeavesSceneAndSh
     auto data = std::make_shared<r::InstanceSetData>();
     data->placements.push_back({9, {1, 2, 3}, {0, 0.3f, 0}, {2, 2, 2}, true});
     const std::array<scene::RenderInstancePreview, 1> previews{{{file, data, math::Matrix4::Identity(), 71, true}}};
-    scene::RenderSystemUIOptions ui; ui.instancePreviews = previews;
-    r::Camera camera; r::RenderSettings settings; r::RenderPassHandles handles;
+    scene::RenderSystemUIOptions ui;
+    ui.instancePreviews = previews;
+    r::Camera camera;
+    r::RenderSettings settings;
+    r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     scene::RenderFrameGeometryCache cache;
-    context.uiOptions = &ui; PrepareViewInputsInRenderOrder(context, &cache);
+    context.uiOptions = &ui;
+    PrepareViewInputsInRenderOrder(context, &cache);
     ASSERT_EQ(context.renderInputs->View().instances.size(), 1u);
     EXPECT_EQ(context.renderInputs->View().instances[0].data, data);
     EXPECT_TRUE(context.renderInputs->View().instances[0].selectionOnly);
@@ -3144,9 +3325,13 @@ TEST_F(MaterialExtractionSharingTest, PaintPreviewIsViewLocalAndLeavesSceneAndSh
     EXPECT_FALSE(context.renderInputs->View().instances[0].castShadows);
     ASSERT_EQ(context.renderInputs->View().instances[0].parts.size(), 1u);
     bool empty = true;
-    for (const auto& object : m_scene.GameObjects()) { (void)object; empty = false; }
+    for (const auto& object : m_scene.GameObjects()) {
+        (void)object;
+        empty = false;
+    }
     EXPECT_TRUE(empty);
-    context.uiOptions = nullptr; PrepareViewInputsInRenderOrder(context, &cache);
+    context.uiOptions = nullptr;
+    PrepareViewInputsInRenderOrder(context, &cache);
     EXPECT_TRUE(context.renderInputs->View().instances.empty());
 }
 
@@ -3159,10 +3344,13 @@ TEST_F(MaterialExtractionSharingTest, LeafWindParametersPackIntoTheStandardPrefi
     auto* material = asset::AssetManager::Get<asset::MaterialAsset>(m_asset);
     ASSERT_NE(material, nullptr);
     EditMaterialAuthoring(*material, [](auto& values) {
-        values.params["leafWindStrength"] = {0.15f}; values.params["leafWindFrequency"] = {1.8f}; values.params["leafWindRootHeight"] = {1.6f};
+        values.params["leafWindStrength"] = {0.15f};
+        values.params["leafWindFrequency"] = {1.8f};
+        values.params["leafWindRootHeight"] = {1.6f};
     });
     AddObject();
-    const auto output = Extract(); ASSERT_EQ(output->items.size(), 1u);
+    const auto output = Extract();
+    ASSERT_EQ(output->items.size(), 1u);
     const auto scalar = [](const auto& value, size_t offset) { float result = 0; std::memcpy(&result, value.gbufferParams.data() + offset, 4); return result; };
     EXPECT_FLOAT_EQ(scalar(output->items[0].material, 68), 0.15f);
     EXPECT_FLOAT_EQ(scalar(output->items[0].material, 72), 1.8f);
@@ -3187,7 +3375,8 @@ TEST_F(MaterialExtractionSharingTest, RetainedCpuTemplatesRestoreRuntimeBytesAnd
     EXPECT_FLOAT_EQ(roughness, 0.65f);
     EXPECT_EQ(restored->textures.size(), 8u);
     const auto oldAuthoring = asset::ReadMaterialAuthoring(m_asset);
-    auto replacement = oldAuthoring->Data(); replacement.params["roughness"] = {0.83f};
+    auto replacement = oldAuthoring->Data();
+    replacement.params["roughness"] = {0.83f};
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(m_materialPath, replacement));
     ASSERT_EQ(asset::AssetManager::ReloadPath(m_materialPath), 1);
     EXPECT_EQ(asset::AssetManager::Load<asset::MaterialAsset>(m_materialPath), m_asset);
@@ -3207,23 +3396,28 @@ TEST_F(MaterialExtractionSharingTest, LiveFallbackAndSlotRelocationUseTheCurrent
     testkit::BindMaterialReference(component.extraSlots[0], "extra.mat", m_asset);
     EditMaterialAuthoring(component.extraSlots[0], [&](auto& values) { values.paramOverrides["roughness"] = {0.22f}; });
     const auto readRoughness = [](const r::Material& material) {
-        float value = 0; std::memcpy(&value, material.paramData.data() + 20, sizeof(value)); return value;
+        float value = 0;
+        std::memcpy(&value, material.paramData.data() + 20, sizeof(value));
+        return value;
     };
     const auto* first = SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr);
-    ASSERT_NE(first, nullptr); EXPECT_FLOAT_EQ(readRoughness(*first), 0.22f);
+    ASSERT_NE(first, nullptr);
+    EXPECT_FLOAT_EQ(readRoughness(*first), 0.22f);
     component.extraSlots[0].visible = false;
     EXPECT_EQ(SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr), nullptr);
     component.extraSlots[0].visible = true;
     component.extraSlots[0].SetMaterialPath("");
     const auto* fallback = SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr);
-    ASSERT_NE(fallback, nullptr); EXPECT_FLOAT_EQ(readRoughness(*fallback), 0.65f);
+    ASSERT_NE(fallback, nullptr);
+    EXPECT_FLOAT_EQ(readRoughness(*fallback), 0.65f);
     scene::MaterialSlot replacement;
     testkit::BindMaterialReference(replacement, "replacement.mat", m_asset);
     EditMaterialAuthoring(replacement, [&](auto& values) { values.paramOverrides["roughness"] = {0.91f}; });
     component.extraSlots[0] = replacement;
     component.extraSlots.reserve(component.extraSlots.capacity() + 8);
     const auto* replaced = SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr);
-    ASSERT_NE(replaced, nullptr); EXPECT_FLOAT_EQ(readRoughness(*replaced), 0.91f);
+    ASSERT_NE(replaced, nullptr);
+    EXPECT_FLOAT_EQ(readRoughness(*replaced), 0.91f);
     component.enabled = false;
     EXPECT_EQ(SyncThenPrepareMaterialSlot(component, 1, *m_resources, false, 0.0f, nullptr), nullptr);
 }
@@ -3393,39 +3587,57 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandKeepsRayInputsOutsideTheRast
 /// @brief Material demand restores earlier masked binding after later slot changes the view.
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierMaskedBindingAfterLaterSlotChangesTheView)
 {
-    auto& masked=AddObject(10);masked.layer=1;AddObject(10);
-    r::RenderSettings settings;settings.shadowEnabled=false;
+    auto& masked = AddObject(10);
+    masked.layer = 1;
+    AddObject(10);
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
     bool changed=false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
-        m_backend.beforeConstantBufferCreate=[&context,&changed]{context.cullingMask=3;changed=true;};
+        m_backend.beforeConstantBufferCreate = [&context, &changed] {context.cullingMask=3;changed=true; };
     });
-    ASSERT_TRUE(changed);ASSERT_EQ(output->items.size(),2u);
-    EXPECT_TRUE(output->items[0].material.valid);EXPECT_TRUE(output->items[1].material.valid);
+    ASSERT_TRUE(changed);
+    ASSERT_EQ(output->items.size(), 2u);
+    EXPECT_TRUE(output->items[0].material.valid);
+    EXPECT_TRUE(output->items[1].material.valid);
 }
 
 /// @brief Material demand restores earlier off camera binding after later slot adds a probe.
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierOffCameraBindingAfterLaterSlotAddsAProbe)
 {
-    auto& outside=AddObject(10);outside.transform.position=outside.transform.worldPosition={0,-10,10};AddObject(10);
-    m_mesh.vertexBuffer={10,1};m_mesh.indexBuffer={20,1};
-    math::Frustum frustum;r::RenderSettings settings;settings.shadowEnabled=false;bool changed=false;
-    const auto output=ExtractDemand(settings,[&](auto& context){
-        context.cameraFrustum=&frustum;context.frustumCullingEnabled=true;
+    auto& outside = AddObject(10);
+    outside.transform.position = outside.transform.worldPosition = {0, -10, 10};
+    AddObject(10);
+    m_mesh.vertexBuffer = {10, 1};
+    m_mesh.indexBuffer = {20, 1};
+    math::Frustum frustum;
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    bool changed = false;
+    const auto output = ExtractDemand(settings, [&](auto& context) {
+        context.cameraFrustum = &frustum;
+        context.frustumCullingEnabled = true;
         m_backend.beforeConstantBufferCreate=[&]{
             m_scene.CreateGameObject("Late probe").AddComponent<scene::ReflectionProbeComponent>().captureMode=scene::ReflectionProbeCaptureMode::DynamicScene;
             changed=true;
         };
     });
-    ASSERT_TRUE(changed);ASSERT_EQ(output->items.size(),2u);
-    EXPECT_TRUE(output->items[0].material.valid);EXPECT_TRUE(output->items[1].material.valid);
+    ASSERT_TRUE(changed);
+    ASSERT_EQ(output->items.size(), 2u);
+    EXPECT_TRUE(output->items[0].material.valid);
+    EXPECT_TRUE(output->items[1].material.valid);
 }
 
 /// @brief Material demand restores earlier binding after later slot adds a native script.
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierBindingAfterLaterSlotAddsANativeScript)
 {
-    auto& masked=AddObject(10);masked.layer=1;auto& visible=AddObject(10);
-    r::RenderSettings settings;settings.shadowEnabled=false;bool changed=false;
+    auto& masked = AddObject(10);
+    masked.layer = 1;
+    auto& visible = AddObject(10);
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    bool changed = false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
         m_backend.beforeConstantBufferCreate=[&]{
@@ -3433,60 +3645,88 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresEarlierBindingAfterL
             changed=true;
         };
     });
-    ASSERT_TRUE(changed);ASSERT_EQ(output->items.size(),2u);
-    EXPECT_TRUE(output->items[0].material.valid);EXPECT_TRUE(output->items[1].material.valid);
+    ASSERT_TRUE(changed);
+    ASSERT_EQ(output->items.size(), 2u);
+    EXPECT_TRUE(output->items[0].material.valid);
+    EXPECT_TRUE(output->items[1].material.valid);
 }
 
 /// @brief Material demand restores binding after a different extractor changes the view.
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRestoresBindingAfterADifferentExtractorChangesTheView)
 {
-    auto& masked=AddObject(10);masked.layer=1;
-    asset::MaterialAssetAuthoring decalMaterial;decalMaterial.shaderPath=ShaderPath("Shared.hlsl");decalMaterial.renderPath=asset::RenderPath::Decal;
-    const auto path=m_temp.File("LateDecal.mat").generic_string();ASSERT_TRUE(asset::SaveMaterialAssetToFile(path,decalMaterial));
+    auto& masked = AddObject(10);
+    masked.layer = 1;
+    asset::MaterialAssetAuthoring decalMaterial;
+    decalMaterial.shaderPath = ShaderPath("Shared.hlsl");
+    decalMaterial.renderPath = asset::RenderPath::Decal;
+    const auto path = m_temp.File("LateDecal.mat").generic_string();
+    ASSERT_TRUE(asset::SaveMaterialAssetToFile(path, decalMaterial));
     m_scene.CreateGameObject("Late decal").AddComponent<scene::DecalComponent>().materialPath=path;
-    r::RenderSettings settings;settings.shadowEnabled=false;bool changed=false;
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    bool changed = false;
     const auto output=ExtractDemand(settings,[&](auto& context){
         context.cullingMask=1;
-        m_backend.beforeConstantBufferCreate=[&context,&changed]{context.cullingMask=3;changed=true;};
+        m_backend.beforeConstantBufferCreate = [&context, &changed] {context.cullingMask=3;changed=true; };
     });
-    ASSERT_TRUE(changed);ASSERT_EQ(output->items.size(),1u);EXPECT_FALSE(output->View().decals.empty());
+    ASSERT_TRUE(changed);
+    ASSERT_EQ(output->items.size(), 1u);
+    EXPECT_FALSE(output->View().decals.empty());
     EXPECT_TRUE(output->items[0].material.valid);
 }
 
 /// @brief Material demand late completion copies the published snapshot and restores all omissions once.
 TEST_F(MaterialExtractionSharingTest, MaterialDemandLateCompletionCopiesThePublishedSnapshotAndRestoresAllOmissionsOnce)
 {
-    AddObject(10);AddObject(20);
-    r::RenderSettings settings;settings.shadowEnabled=false;r::Camera camera;r::RenderPassHandles handles;
+    AddObject(10);
+    AddObject(20);
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    r::Camera camera;
+    r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene,m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles);
-    context.isDeferred=true;context.height=600;context.cullProjScaleY=1;context.cullingMask=0;
+    context.isDeferred = true;
+    context.height = 600;
+    context.cullProjScaleY = 1;
+    context.cullingMask = 0;
     scene::material_demand_detail::BindingDemandScope demand(context);
     scene::RenderFrameGeometryCache geometry;
     PrepareViewInputsInRenderOrder(context,&geometry);
-    const auto original=context.renderInputs;ASSERT_EQ(original->items.size(),2u);
-    ASSERT_FALSE(original->items[0].material.valid);ASSERT_FALSE(original->items[1].material.valid);
-    scene::material_demand_detail::CompleteBindings(context);EXPECT_EQ(context.renderInputs,original);
+    const auto original = context.renderInputs;
+    ASSERT_EQ(original->items.size(), 2u);
+    ASSERT_FALSE(original->items[0].material.valid);
+    ASSERT_FALSE(original->items[1].material.valid);
+    scene::material_demand_detail::CompleteBindings(context);
+    EXPECT_EQ(context.renderInputs, original);
     context.cullingMask=UINT32_MAX;
     std::shared_ptr<const r::RenderInputs> nested;
     int callbacks=0;
-    m_backend.beforeConstantBufferCreate=[&]{
-        ++callbacks;context.cullingMask=0;
+    m_backend.beforeConstantBufferCreate = [&] {
+        ++callbacks;
+        context.cullingMask = 0;
         scene::material_demand_detail::CompleteBindings(context);
-        scene::PrepareViewRenderInputs(context);nested=context.renderInputs;
+        scene::PrepareViewRenderInputs(context);
+        nested = context.renderInputs;
     };
     scene::material_demand_detail::CompleteBindings(context);
-    ASSERT_NE(context.renderInputs,original);ASSERT_NE(nested,nullptr);EXPECT_EQ(callbacks,1);
+    ASSERT_NE(context.renderInputs, original);
+    ASSERT_NE(nested, nullptr);
+    EXPECT_EQ(callbacks, 1);
     EXPECT_EQ(&context.renderInputs->geometry.Read(), &original->geometry.Read());
     EXPECT_NE(context.renderInputs->snapshotSerial,original->snapshotSerial);
     EXPECT_EQ(context.renderInputs->Objects().size(),original->Objects().size());
     for(size_t index=0;index<original->items.size();++index){
         EXPECT_FALSE(original->items[index].material.valid);
-        EXPECT_TRUE(context.renderInputs->items[index].material.valid);EXPECT_TRUE(nested->items[index].material.valid);
+        EXPECT_TRUE(context.renderInputs->items[index].material.valid);
+        EXPECT_TRUE(nested->items[index].material.valid);
         EXPECT_EQ(context.renderInputs->items[index].Geometry().objectIndex,original->items[index].Geometry().objectIndex);
     }
-    const auto completed=context.renderInputs;const auto updates=m_backend.constantBufferUpdates;
-    context.cullingMask=UINT32_MAX;scene::material_demand_detail::CompleteBindings(context);
-    EXPECT_EQ(context.renderInputs,completed);EXPECT_EQ(m_backend.constantBufferUpdates,updates);
+    const auto completed = context.renderInputs;
+    const auto updates = m_backend.constantBufferUpdates;
+    context.cullingMask = UINT32_MAX;
+    scene::material_demand_detail::CompleteBindings(context);
+    EXPECT_EQ(context.renderInputs, completed);
+    EXPECT_EQ(m_backend.constantBufferUpdates, updates);
 }
 
 /// @brief 遅延材質の補完は、既に公開したデカールと姿勢を次の描画入力でも共有する。
@@ -3531,16 +3771,22 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandCompletionSharesPublishedVie
 TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeScriptCompletesAPreviouslyPublishedSnapshot)
 {
     auto& object=AddObject(10);
-    r::RenderSettings settings;settings.shadowEnabled=false;r::Camera camera;r::RenderPassHandles handles;
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    r::Camera camera;
+    r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene,m_backend,*m_resources,camera,settings,{},UINT32_MAX,handles);
-    context.cullingMask=0;scene::material_demand_detail::BindingDemandScope demand(context);
-    PrepareViewInputsInRenderOrder(context);const auto original=context.renderInputs;
+    context.cullingMask = 0;
+    scene::material_demand_detail::BindingDemandScope demand(context);
+    PrepareViewInputsInRenderOrder(context);
+    const auto original = context.renderInputs;
     ASSERT_FALSE(original->items[0].material.valid);
     scene::material_demand_detail::CompleteBindings(context);
     scene::material_demand_detail::CompleteBindings(context);
     object.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script=std::make_unique<scene::Script>();
     scene::material_demand_detail::CompleteBindings(context);
-    ASSERT_NE(context.renderInputs,original);EXPECT_TRUE(context.renderInputs->items[0].material.valid);
+    ASSERT_NE(context.renderInputs, original);
+    EXPECT_TRUE(context.renderInputs->items[0].material.valid);
     EXPECT_FALSE(original->items[0].material.valid);
 }
 
@@ -3548,13 +3794,18 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandLateNativeScriptCompletesAPr
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsAfterRepeatedNoDemandBoundaries)
 {
     AddObject(20);
-    m_mesh.vertexBuffer = {10, 1}; m_mesh.indexBuffer = {20, 1};
-    r::RenderSettings settings; settings.shadowEnabled = false;
-    r::Camera camera; r::RenderPassHandles handles;
+    m_mesh.vertexBuffer = {10, 1};
+    m_mesh.indexBuffer = {20, 1};
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    r::Camera camera;
+    r::RenderPassHandles handles;
     auto frustum = math::Frustum::FromViewProjection(math::Matrix4::Identity());
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-    context.frustumCullingEnabled = true; context.cameraFrustum = &frustum;
-    context.cullProjScaleY = 1; context.height = 600;
+    context.frustumCullingEnabled = true;
+    context.cameraFrustum = &frustum;
+    context.cullProjScaleY = 1;
+    context.height = 600;
     scene::material_demand_detail::BindingDemandScope demand(context);
     PrepareViewInputsInRenderOrder(context);
     const auto original = context.renderInputs;
@@ -3564,7 +3815,8 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
     scene::material_demand_detail::CompleteBindings(context);
     scene::material_demand_detail::CompleteBindings(context);
     EXPECT_EQ(context.renderInputs, original);
-    auto wider = math::Matrix4::Identity(); wider.m[2][2] = 0.01f;
+    auto wider = math::Matrix4::Identity();
+    wider.m[2][2] = 0.01f;
     frustum = math::Frustum::FromViewProjection(wider);
     scene::material_demand_detail::CompleteBindings(context);
 
@@ -3577,12 +3829,18 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksInPlaceFrustumEditsA
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksLayerDistanceAfterNoDemandBoundaries)
 {
     AddObject(20);
-    m_mesh.vertexBuffer = {10, 1}; m_mesh.indexBuffer = {20, 1};
-    r::RenderSettings settings; settings.shadowEnabled = false;
-    r::Camera camera; r::RenderPassHandles handles;
+    m_mesh.vertexBuffer = {10, 1};
+    m_mesh.indexBuffer = {20, 1};
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    r::Camera camera;
+    r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
-    context.frustumCullingEnabled = false; context.hasLayerCullDistances = true;
-    context.cullLayerDistances[0] = 5; context.cullProjScaleY = 1; context.height = 600;
+    context.frustumCullingEnabled = false;
+    context.hasLayerCullDistances = true;
+    context.cullLayerDistances[0] = 5;
+    context.cullProjScaleY = 1;
+    context.height = 600;
     scene::material_demand_detail::BindingDemandScope demand(context);
     PrepareViewInputsInRenderOrder(context);
     const auto original = context.renderInputs;
@@ -3602,8 +3860,10 @@ TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksLayerDistanceAfterNo
 TEST_F(MaterialExtractionSharingTest, MaterialDemandRechecksResourceFrameAfterNoDemandBoundaries)
 {
     AddObject(20);
-    r::RenderSettings settings; settings.shadowEnabled = false;
-    r::Camera camera; r::RenderPassHandles handles;
+    r::RenderSettings settings;
+    settings.shadowEnabled = false;
+    r::Camera camera;
+    r::RenderPassHandles handles;
     scene::RenderPassContext context(m_scene, m_backend, *m_resources, camera, settings, {}, UINT32_MAX, handles);
     context.cullingMask = 0;
     scene::material_demand_detail::BindingDemandScope demand(context);

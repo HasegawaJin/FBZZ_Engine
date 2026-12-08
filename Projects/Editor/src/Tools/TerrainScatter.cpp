@@ -633,7 +633,12 @@ bool BuildTerrainScatter(const scene::TerrainComponent& terrain,
             if (slope < settings.minSlope || slope > settings.maxSlope) {
                 return record(TerrainPaintReason::SLOPE);
             }
-            if (classify) { const auto rejected = classify(worldPosition); if (rejected != TerrainPaintReason::ACCEPTED) return record(rejected); }
+            if (classify) {
+                const auto rejected = classify(worldPosition);
+                if (rejected != TerrainPaintReason::ACCEPTED) {
+                    return record(rejected);
+                }
+            }
             if (accepts && !accepts(worldPosition)) {
                 return record(TerrainPaintReason::OBSTACLE);
             }

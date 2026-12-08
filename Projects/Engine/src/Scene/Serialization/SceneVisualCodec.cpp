@@ -354,7 +354,10 @@ void WriteVisualComponents(GameObject& go, toml::table& goTbl, Scene& scene)
         {
             bool anyLayerDistance = false;
             for (int i = 0; i < kCullLayerCount; ++i)
-                if (cc->layerCullDistances[i] > 0.0f) { anyLayerDistance = true; break; }
+                if (cc->layerCullDistances[i] > 0.0f) {
+                    anyLayerDistance = true;
+                    break;
+                }
             if (anyLayerDistance) {
                 toml::array layerArr;
                 for (int i = 0; i < kCullLayerCount; ++i) {

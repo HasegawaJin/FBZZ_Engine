@@ -267,21 +267,30 @@ HCURSOR CreateCursorFromImage(const char* path, int hotspotX, int hotspotY)
 const char* ToString(CursorLockMode mode)
 {
     switch (mode) {
-    case CursorLockMode::Confined: return "Confined";
-    case CursorLockMode::Locked:   return "Locked";
-    default:                       return "None";
+    case CursorLockMode::Confined:
+        return "Confined";
+    case CursorLockMode::Locked:
+        return "Locked";
+    default:
+        return "None";
     }
 }
 
 const char* ToString(CursorShape shape)
 {
     switch (shape) {
-    case CursorShape::Clickable: return "Clickable";
-    case CursorShape::Grab:      return "Grab";
-    case CursorShape::Text:      return "Text";
-    case CursorShape::Aim:       return "Aim";
-    case CursorShape::Busy:      return "Busy";
-    default:                     return "Default";
+    case CursorShape::Clickable:
+        return "Clickable";
+    case CursorShape::Grab:
+        return "Grab";
+    case CursorShape::Text:
+        return "Text";
+    case CursorShape::Aim:
+        return "Aim";
+    case CursorShape::Busy:
+        return "Busy";
+    default:
+        return "Default";
     }
 }
 
@@ -316,10 +325,19 @@ CursorState Cursor::GetState()
     return state;
 }
 
-bool Cursor::IsGameInputOwned() { return Context().control.OwnsGameInput(); }
-bool Cursor::CanReadGameInput() { return Context().control.OwnsGameInput(); }
+bool Cursor::IsGameInputOwned()
+{
+    return Context().control.OwnsGameInput();
+}
+bool Cursor::CanReadGameInput()
+{
+    return Context().control.OwnsGameInput();
+}
 
-bool Cursor::IsPhysicalInputAllowed() { return Context().control.IsPhysicalInputAllowed(); }
+bool Cursor::IsPhysicalInputAllowed()
+{
+    return Context().control.IsPhysicalInputAllowed();
+}
 
 void Cursor::SetPhysicalInputAllowed(bool allowed)
 {
@@ -370,16 +388,26 @@ const char* ToString(CursorInputOwner owner)
 const char* ToString(CursorSuspendReason reason)
 {
     switch (reason) {
-    case CursorSuspendReason::NONE: return "None";
-    case CursorSuspendReason::NOT_PLAYING: return "Not playing";
-    case CursorSuspendReason::RELEASED: return "Released";
-    case CursorSuspendReason::WINDOW_INACTIVE: return "Window focus lost; click to reacquire";
-    case CursorSuspendReason::GAME_VIEW_UNFOCUSED: return "Game View unfocused";
-    case CursorSuspendReason::PAUSED: return "Paused";
-    case CursorSuspendReason::HOST_OVERRIDE: return "Cursor override: Free";
-    case CursorSuspendReason::TARGET_UNAVAILABLE: return "Game target unavailable";
-    case CursorSuspendReason::WINDOW_MOVING: return "Window moving";
-    default: return "Unknown";
+    case CursorSuspendReason::NONE:
+        return "None";
+    case CursorSuspendReason::NOT_PLAYING:
+        return "Not playing";
+    case CursorSuspendReason::RELEASED:
+        return "Released";
+    case CursorSuspendReason::WINDOW_INACTIVE:
+        return "Window focus lost; click to reacquire";
+    case CursorSuspendReason::GAME_VIEW_UNFOCUSED:
+        return "Game View unfocused";
+    case CursorSuspendReason::PAUSED:
+        return "Paused";
+    case CursorSuspendReason::HOST_OVERRIDE:
+        return "Cursor override: Free";
+    case CursorSuspendReason::TARGET_UNAVAILABLE:
+        return "Game target unavailable";
+    case CursorSuspendReason::WINDOW_MOVING:
+        return "Window moving";
+    default:
+        return "Unknown";
     }
 }
 
@@ -500,7 +528,7 @@ void Cursor::Release(CursorRequestId id)
 bool Cursor::IsRequestActive(CursorRequestId id)
 {
     return id != kInvalidCursorRequest && std::any_of(Context().requests.begin(), Context().requests.end(),
-        [id](const Request& request) { return request.id == id; });
+                                              [id](const Request& request) { return request.id == id; });
 }
 
 void Cursor::ClearRequests()

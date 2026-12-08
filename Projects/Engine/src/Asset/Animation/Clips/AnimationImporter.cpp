@@ -79,10 +79,24 @@ struct FzFloatKeyV3 {
 };
 static_assert(sizeof(FzFloatKeyV3) == 24, "FzFloatKeyV3 size mismatch");
 
-struct FzVector2KeyV3 { double time; float x, y; };
-struct FzVector4KeyV3 { double time; float x, y, z, w; };
-struct FzIntKeyV3 { double time; int32_t value; int32_t _pad; };
-struct FzBoolKeyV3 { double time; uint8_t value; uint8_t _pad[7]; };
+struct FzVector2KeyV3 {
+    double time;
+    float x, y;
+};
+struct FzVector4KeyV3 {
+    double time;
+    float x, y, z, w;
+};
+struct FzIntKeyV3 {
+    double time;
+    int32_t value;
+    int32_t _pad;
+};
+struct FzBoolKeyV3 {
+    double time;
+    uint8_t value;
+    uint8_t _pad[7];
+};
 
 /// @brief rootMotionTrackIndex から人が読めるノード名を復元する。
 /// @note .anim v3 のヘッダーにはノード名を入れる余地が無いため、トラック配列から引いて

@@ -33,7 +33,14 @@ scene::GameObject* Resolve(OpContext& context, const OpArgs& args)
     const auto node = args.GetString("node");
     return context.ctx.activeScene ? (node.empty() ? context.ctx.GetSelectedGO() : context.ctx.activeScene->FindByGuid(node)) : nullptr;
 }
-OpParam Node() { OpParam p; p.name = "node"; p.type = OpParamType::NodeId; p.required = false; return p; }
+OpParam Node()
+{
+    OpParam p;
+    p.name = "node";
+    p.type = OpParamType::NodeId;
+    p.required = false;
+    return p;
+}
 } // namespace
 void RegisterComponentActionOperators(OperatorRegistry& registry)
 {
@@ -97,7 +104,8 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
                 return run(go->GetComponent<scene::MeshColliderComponent>());
             }
             return run(go->GetComponent<scene::ConvexHullColliderComponent>());
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     for (const bool bake : {false, true}) {
         EditorOperator op;
@@ -113,7 +121,12 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             if (!probes) {
                 return OpResult::Err("NOT_PRESENT", "LightProbeVolumeがありません。");
             }
-            if (bake) { if (!context.ctx.renderer) return OpResult::Err("NO_RENDERER", "描画デバイスがありません。"); probes->bakeRequested = true; }
+            if (bake) {
+                if (!context.ctx.renderer) {
+                    return OpResult::Err("NO_RENDERER", "描画デバイスがありません。");
+                }
+                probes->bakeRequested = true;
+            }
             OpData data = OpData::MakeObject();
             data.Set("queued", OpData(probes->bakeRequested));
             data.Set("baking", OpData(probes->runtimeBaking));
@@ -122,7 +135,8 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             data.Set("pass", OpData(probes->runtimePass));
             data.Set("probeCount", OpData(probes->ProbeCount()));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     {
         EditorOperator op;
@@ -151,7 +165,9 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             if (file.is_relative()) {
                 file = root / file;
             }
-            std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
+            std::error_code error;
+            file = std::filesystem::weakly_canonical(file, error);
+            const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
             const auto relative = file.lexically_relative(assets);
             if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::AnimatorController || relative.empty() || relative.is_absolute() || *relative.begin() == ".."
                 || util::file_io::Exists(file) || util::file_io::Exists(asset::MetaSidecarPath(file.string()))) {
@@ -187,14 +203,13 @@ void RegisterComponentActionOperators(OperatorRegistry& registry)
             }
             ctx.requests.Post(request::RefreshAssetBrowser{});
             OpResult result = OpResult::Ok();
-            result.command = std::make_unique<CheckedLambdaCommand>("Create Animator Controller",
-                [apply, previous, next](std::string& reason) { return apply(previous, next, reason); },
-                [apply, previous, next](std::string& reason) { return apply(next, previous, reason); });
+            result.command = std::make_unique<CheckedLambdaCommand>("Create Animator Controller", [apply, previous, next](std::string& reason) { return apply(previous, next, reason); }, [apply, previous, next](std::string& reason) { return apply(next, previous, reason); });
             result.data = OpData::MakeObject();
             result.data.Set("path", OpData(output));
             result.data.Set("reference", OpData(next));
             return result;
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

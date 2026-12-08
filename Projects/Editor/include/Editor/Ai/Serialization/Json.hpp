@@ -34,8 +34,18 @@ public:
     JsonValue(const char* value) : m_type(Type::String), m_string(value) {}
     JsonValue(std::string value) : m_type(Type::String), m_string(std::move(value)) {}
 
-    static JsonValue MakeArray()  { JsonValue v; v.m_type = Type::Array;  return v; }
-    static JsonValue MakeObject() { JsonValue v; v.m_type = Type::Object; return v; }
+    static JsonValue MakeArray()
+    {
+        JsonValue v;
+        v.m_type = Type::Array;
+        return v;
+    }
+    static JsonValue MakeObject()
+    {
+        JsonValue v;
+        v.m_type = Type::Object;
+        return v;
+    }
 
     Type GetType() const { return m_type; }
     bool IsNull()   const { return m_type == Type::Null; }
@@ -82,7 +92,11 @@ public:
     const Object& AsObject() const { return m_object; }
 
     /// @brief 配列へ値を追加する。
-    void Push(JsonValue value) { m_type = Type::Array; m_array.push_back(std::move(value)); }
+    void Push(JsonValue value)
+    {
+        m_type = Type::Array;
+        m_array.push_back(std::move(value));
+    }
 
     /// @brief 同名キーを更新し、それ以外は object の末尾へ追加する。
     void Set(std::string key, JsonValue value)

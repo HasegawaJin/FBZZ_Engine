@@ -180,8 +180,12 @@ bool EvaluateJsonCondition(const JsonValue* actual, std::string_view op, const J
 {
     const auto fail = [&](std::string message) { detail = std::move(message); return false; };
 
-    if (op == "exists") return actual != nullptr ? true : fail("値が存在しない");
-    if (op == "missing") return actual == nullptr ? true : fail("値が存在する: " + Describe(actual));
+    if (op == "exists") {
+        return actual != nullptr ? true : fail("値が存在しない");
+    }
+    if (op == "missing") {
+        return actual == nullptr ? true : fail("値が存在する: " + Describe(actual));
+    }
     if (actual == nullptr) {
         return fail("値が存在しない (op=" + std::string(op) + ")");
     }
@@ -189,8 +193,12 @@ bool EvaluateJsonCondition(const JsonValue* actual, std::string_view op, const J
         return fail("op=" + std::string(op) + " には value が必要");
     }
 
-    if (op == "==") return ValuesEqual(*actual, *expected) ? true : fail(Describe(actual) + " != " + Describe(expected));
-    if (op == "!=") return !ValuesEqual(*actual, *expected) ? true : fail(Describe(actual) + " == " + Describe(expected));
+    if (op == "==") {
+        return ValuesEqual(*actual, *expected) ? true : fail(Describe(actual) + " != " + Describe(expected));
+    }
+    if (op == "!=") {
+        return !ValuesEqual(*actual, *expected) ? true : fail(Describe(actual) + " == " + Describe(expected));
+    }
 
     if (op == "<" || op == "<=" || op == ">" || op == ">=") {
         if (!actual->IsNumber() || !expected->IsNumber()) {

@@ -125,9 +125,8 @@ bool WriteImportCacheFile(const std::string& projectRoot)
 /// ファイルごと壊れて、他の全アセットの fingerprint まで道連れになる。
 bool IsWellFormedGuid(const std::string& guid)
 {
-    return guid.size() == 32
-        && std::all_of(guid.begin(), guid.end(),
-                       [](unsigned char c) { return std::isxdigit(c) != 0; });
+    return guid.size() == 32 && std::all_of(guid.begin(), guid.end(),
+                                    [](unsigned char c) { return std::isxdigit(c) != 0; });
 }
 
 } // namespace

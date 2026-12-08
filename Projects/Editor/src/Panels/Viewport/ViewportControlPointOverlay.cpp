@@ -90,9 +90,12 @@ const char* SourceLabel(const scene::ControlPointSourceTraits& source)
 const char* RuntimeLabel(scene::ControlPointRuntimeMode mode)
 {
     switch (mode) {
-    case scene::ControlPointRuntimeMode::LIVE: return "LIVE";
-    case scene::ControlPointRuntimeMode::BAKED_STATIC: return "BAKED_STATIC";
-    default: return "不正な実行モード";
+    case scene::ControlPointRuntimeMode::LIVE:
+        return "LIVE";
+    case scene::ControlPointRuntimeMode::BAKED_STATIC:
+        return "BAKED_STATIC";
+    default:
+        return "不正な実行モード";
     }
 }
 

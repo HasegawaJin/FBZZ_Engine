@@ -76,10 +76,14 @@ int ResolvePad(int padIndex)
 float MouseAxisValue(uint32_t code)
 {
     switch (static_cast<MouseAxis>(code)) {
-    case MouseAxis::DELTA_X: return input_detail::GameInputAccess::MouseDelta().x;
-    case MouseAxis::DELTA_Y: return input_detail::GameInputAccess::MouseDelta().y;
-    case MouseAxis::SCROLL:  return input_detail::GameInputAccess::MouseScrollDelta();
-    default:                 return 0.0f;
+    case MouseAxis::DELTA_X:
+        return input_detail::GameInputAccess::MouseDelta().x;
+    case MouseAxis::DELTA_Y:
+        return input_detail::GameInputAccess::MouseDelta().y;
+    case MouseAxis::SCROLL:
+        return input_detail::GameInputAccess::MouseScrollDelta();
+    default:
+        return 0.0f;
     }
 }
 
@@ -292,10 +296,14 @@ bool CaptureFirstPressedInput(InputBinding& out)
 std::vector<InputBinding>* ResolveAxisSlot(InputAxis& axis, int slot)
 {
     switch (slot) {
-    case 0:  return &axis.positive;
-    case 1:  return &axis.negative;
-    case 2:  return &axis.analog;
-    default: return nullptr;
+    case 0:
+        return &axis.positive;
+    case 1:
+        return &axis.negative;
+    case 2:
+        return &axis.analog;
+    default:
+        return nullptr;
     }
 }
 
@@ -445,12 +453,16 @@ void InputActionMap::LoadDefaults()
     }
 
     // ボタンアクション
-    const struct { const char* name; InputBinding keyboard; InputBinding pad; } DEFAULT_ACTIONS[] = {
-        { "Jump",     key(Vk(KeyCode::SPACE)),  padButton(GamepadButton::A) },
-        { "Attack",   mouseButton(0),           padButton(GamepadButton::X) },
-        { "Dodge",    key(Vk(KeyCode::SHIFT)),  padButton(GamepadButton::B) },
-        { "Interact", key(Vk(KeyCode::E)),      padButton(GamepadButton::Y) },
-        { "Pause",    key(Vk(KeyCode::ESCAPE)), padButton(GamepadButton::START) },
+    const struct {
+        const char* name;
+        InputBinding keyboard;
+        InputBinding pad;
+    } DEFAULT_ACTIONS[] = {
+        {"Jump", key(Vk(KeyCode::SPACE)), padButton(GamepadButton::A)},
+        {"Attack", mouseButton(0), padButton(GamepadButton::X)},
+        {"Dodge", key(Vk(KeyCode::SHIFT)), padButton(GamepadButton::B)},
+        {"Interact", key(Vk(KeyCode::E)), padButton(GamepadButton::Y)},
+        {"Pause", key(Vk(KeyCode::ESCAPE)), padButton(GamepadButton::START)},
     };
     for (const auto& entry : DEFAULT_ACTIONS) {
         InputAction action{};
@@ -666,8 +678,14 @@ math::Vector2 InputActionMap::GetAxis2D(std::string_view xName, std::string_view
 
 /// @name 編集
 
-const std::vector<InputAction>& InputActionMap::GetActions() { return Ctx().actions; }
-const std::vector<InputAxis>&   InputActionMap::GetAxes()    { return Ctx().axes; }
+const std::vector<InputAction>& InputActionMap::GetActions()
+{
+    return Ctx().actions;
+}
+const std::vector<InputAxis>& InputActionMap::GetAxes()
+{
+    return Ctx().axes;
+}
 
 InputAction* InputActionMap::FindAction(std::string_view name)
 {

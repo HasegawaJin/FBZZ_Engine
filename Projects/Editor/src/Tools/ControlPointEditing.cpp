@@ -300,16 +300,32 @@ public:
     ReferenceSignatureReflector(scene::Scene& scene, const AffectedTargets* affected)
         : m_scene(scene), m_affected(affected) {}
 
-    void Field(const char* name, float& value) override { Start(name, 1); Number(std::bit_cast<uint32_t>(value)); }
-    void Field(const char* name, int& value) override { Start(name, 2); Number(static_cast<uint32_t>(value)); }
-    void Field(const char* name, bool& value) override { Start(name, 3); Number(value); }
+    void Field(const char* name, float& value) override
+    {
+        Start(name, 1);
+        Number(std::bit_cast<uint32_t>(value));
+    }
+    void Field(const char* name, int& value) override
+    {
+        Start(name, 2);
+        Number(static_cast<uint32_t>(value));
+    }
+    void Field(const char* name, bool& value) override
+    {
+        Start(name, 3);
+        Number(value);
+    }
     void Field(const char* name, math::Vector2& value) override
     {
         Start(name, 4);
         Number(std::bit_cast<uint32_t>(value.x));
         Number(std::bit_cast<uint32_t>(value.y));
     }
-    void Field(const char* name, math::Vector3& value) override { Start(name, 5); Vector(value); }
+    void Field(const char* name, math::Vector3& value) override
+    {
+        Start(name, 5);
+        Vector(value);
+    }
     void Field(const char* name, math::Vector4& value) override
     {
         Start(name, 6);
@@ -318,7 +334,11 @@ public:
         Number(std::bit_cast<uint32_t>(value.z));
         Number(std::bit_cast<uint32_t>(value.w));
     }
-    void Field(const char* name, std::string& value) override { Start(name, 7); Text(value); }
+    void Field(const char* name, std::string& value) override
+    {
+        Start(name, 7);
+        Text(value);
+    }
     void Field(const char* name, math::Quaternion& value) override
     {
         Start(name, 8);
@@ -504,9 +524,17 @@ public:
         Number(count);
         return count;
     }
-    void BeginObjectElement(std::size_t index) override { Number(32); Number(index); }
+    void BeginObjectElement(std::size_t index) override
+    {
+        Number(32);
+        Number(index);
+    }
     void EndObjectElement() override { Number(33); }
-    std::size_t EndObjectList() override { Number(34); return scene::IReflector::NO_REMOVE; }
+    std::size_t EndObjectList() override
+    {
+        Number(34);
+        return scene::IReflector::NO_REMOVE;
+    }
     [[nodiscard]] bool ReferencesAffected() const { return m_referencesAffected; }
     [[nodiscard]] uint64_t Signature() const { return m_signature; }
 
@@ -636,13 +664,15 @@ void ReflectIKChain(ReferenceSignatureReflector& reflector, const scene::IKChain
     reflector.Field("targetName", targetName);
     auto targetGuid = chain.targetGuid;
     reflector.Field("targetGuid", targetGuid);
-    scene::ObjectReference targetGuidReference; targetGuidReference.guid = chain.targetGuid;
+    scene::ObjectReference targetGuidReference;
+    targetGuidReference.guid = chain.targetGuid;
     reflector.ObjectReferenceField("targetGuidReference", targetGuidReference);
     auto poleName = chain.poleName;
     reflector.Field("poleName", poleName);
     auto poleGuid = chain.poleGuid;
     reflector.Field("poleGuid", poleGuid);
-    scene::ObjectReference poleGuidReference; poleGuidReference.guid = chain.poleGuid;
+    scene::ObjectReference poleGuidReference;
+    poleGuidReference.guid = chain.poleGuid;
     reflector.ObjectReferenceField("poleGuidReference", poleGuidReference);
     auto targetOffset = chain.targetOffset;
     reflector.Field("targetOffset", targetOffset);
@@ -753,7 +783,8 @@ bool CaptureScriptConsumers(scene::Scene& scene, scene::GameObject& owner,
                 if (guid.empty() || serializedFields.find(guid) == std::string::npos) {
                     continue;
                 }
-                scene::ObjectReference reference; reference.guid = guid;
+                scene::ObjectReference reference;
+                reference.guid = guid;
                 reflector.ObjectReferenceField("serializedReference", reference);
             }
         }
@@ -1139,9 +1170,7 @@ OpResult ExecuteMove(OpContext& context, const OpArgs& args)
     if (!CaptureOwners(*ctx.activeScene, plan->beforeAffected, plan->beforeOwners)) {
         return OpResult::Err("REFERENCE_SCAN_FAILED", "接続されたScriptの参照を安全に確認できません");
     }
-    auto command = std::make_unique<CheckedLambdaCommand>("Move Target Points",
-        [plan](std::string& reason) { return ApplyMove(plan, true, reason); },
-        [plan](std::string& reason) { return ApplyMove(plan, false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Move Target Points", [plan](std::string& reason) { return ApplyMove(plan, true, reason); }, [plan](std::string& reason) { return ApplyMove(plan, false, reason); });
     std::string reason;
     if (!command->TryExecute(reason)) {
         return OpResult::Err("STALE_TARGET", std::move(reason));
@@ -1449,7 +1478,16 @@ void ControlPointMoveSession::Cancel()
     m_impl->previews.clear();
 }
 
-bool ControlPointMoveSession::Active() const { return m_impl && m_impl->active; }
-math::Vector3 ControlPointMoveSession::Pivot() const { return m_impl->pivot; }
-const std::vector<ControlPointPreview>& ControlPointMoveSession::Preview() const { return m_impl->previews; }
+bool ControlPointMoveSession::Active() const
+{
+    return m_impl && m_impl->active;
+}
+math::Vector3 ControlPointMoveSession::Pivot() const
+{
+    return m_impl->pivot;
+}
+const std::vector<ControlPointPreview>& ControlPointMoveSession::Preview() const
+{
+    return m_impl->previews;
+}
 } // namespace fbzz::editor

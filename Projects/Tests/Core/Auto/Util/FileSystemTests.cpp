@@ -169,20 +169,34 @@ TEST_F(FileSystemTest, ResolvesExistingAndMissingPathsConsistently)
 /// @brief Atomic unicode replacement preserves unowned temporary and leaves no owned orphans.
 TEST_F(FileSystemTest, AtomicUnicodeReplacementPreservesUnownedTemporaryAndLeavesNoOwnedOrphans)
 {
-    const auto directory = m_temp.Path() / L"日本語の保存先"; const auto target = directory / L"設定データ.toml";
+    const auto directory = m_temp.Path() / L"日本語の保存先";
+    const auto target = directory / L"設定データ.toml";
     const auto unrelated = directory / L".設定データ.toml.tmp";
-    ASSERT_TRUE(file_io::WriteText(target, "old")); ASSERT_TRUE(file_io::WriteText(unrelated, "unowned"));
+    ASSERT_TRUE(file_io::WriteText(target, "old"));
+    ASSERT_TRUE(file_io::WriteText(unrelated, "unowned"));
     ASSERT_TRUE(file_io::WriteTextAtomic(path_util::ToUtf8(target), "\xE3\x81\x82-new"));
-    std::string text; ASSERT_TRUE(file_io::ReadText(target, text)); EXPECT_EQ(text, "\xE3\x81\x82-new");
-    ASSERT_TRUE(file_io::ReadText(unrelated, text)); EXPECT_EQ(text, "unowned");
+    std::string text;
+    ASSERT_TRUE(file_io::ReadText(target, text));
+    EXPECT_EQ(text, "\xE3\x81\x82-new");
+    ASSERT_TRUE(file_io::ReadText(unrelated, text));
+    EXPECT_EQ(text, "unowned");
     const HANDLE locked = ::CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(locked, INVALID_HANDLE_VALUE);
-    struct Close { HANDLE handle; ~Close() { ::CloseHandle(handle); } } close{locked};
+    struct Close {
+        HANDLE handle;
+        ~Close() { ::CloseHandle(handle); }
+    } close{locked};
     EXPECT_FALSE(file_io::WriteTextAtomic(path_util::ToUtf8(target), "must-not-replace"));
-    ASSERT_TRUE(file_io::ReadText(target, text)); EXPECT_EQ(text, "\xE3\x81\x82-new");
-    std::error_code error; size_t files = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) { (void)entry; ++files; }
-    EXPECT_FALSE(error); EXPECT_EQ(files, 2u);
+    ASSERT_TRUE(file_io::ReadText(target, text));
+    EXPECT_EQ(text, "\xE3\x81\x82-new");
+    std::error_code error;
+    size_t files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(directory, error)) {
+        (void)entry;
+        ++files;
+    }
+    EXPECT_FALSE(error);
+    EXPECT_EQ(files, 2u);
 }
 /// @brief Atomic binary replacement preserves bytes and locked original.
 TEST_F(FileSystemTest, AtomicBinaryReplacementPreservesBytesAndLockedOriginal)
@@ -199,7 +213,10 @@ TEST_F(FileSystemTest, AtomicBinaryReplacementPreservesBytesAndLockedOriginal)
         const HANDLE locked = ::CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         ASSERT_NE(locked, INVALID_HANDLE_VALUE);
-        struct Close { HANDLE handle; ~Close() { ::CloseHandle(handle); } } close{locked};
+        struct Close {
+            HANDLE handle;
+            ~Close() { ::CloseHandle(handle); }
+        } close{locked};
         const std::vector<uint8_t> replacement{42};
 
         EXPECT_FALSE(file_io::WriteBinaryAtomic(target, replacement.data(), replacement.size()));

@@ -1031,7 +1031,7 @@ void HandleUINudge(EditorContext& ctx, bool allowed)
     if (ctx.undoStack) {
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Nudge UI Element",
-            [apply, after]()  { apply(after); },
+            [apply, after]() { apply(after); },
             [apply, before]() { apply(before); }));
     }
     if (markDirty) {

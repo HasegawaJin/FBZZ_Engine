@@ -110,7 +110,9 @@ std::vector<std::uint8_t> ReadIconGroup(const std::filesystem::path& exePath)
         const DWORD size = SizeofResource(module, found);
         if (HGLOBAL loaded = LoadResource(module, found); loaded && size > 0) {
             const auto* bytes = static_cast<const std::uint8_t*>(LockResource(loaded));
-            if (bytes) out.assign(bytes, bytes + size);
+            if (bytes) {
+                out.assign(bytes, bytes + size);
+            }
         }
     }
     FreeLibrary(module);
@@ -132,7 +134,9 @@ std::vector<std::uint8_t> ReadIconImage(const std::filesystem::path& exePath, in
         const DWORD size = SizeofResource(module, found);
         if (HGLOBAL loaded = LoadResource(module, found); loaded && size > 0) {
             const auto* bytes = static_cast<const std::uint8_t*>(LockResource(loaded));
-            if (bytes) out.assign(bytes, bytes + size);
+            if (bytes) {
+                out.assign(bytes, bytes + size);
+            }
         }
     }
     FreeLibrary(module);

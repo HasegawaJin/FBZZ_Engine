@@ -67,15 +67,24 @@ bool BeginModule(const char* name, bool* enabled, bool defaultOpen, bool& change
 const char* GpuFallbackLabel(scene::ParticleGpuFallbackReason reason)
 {
     switch (reason) {
-    case scene::ParticleGpuFallbackReason::LocalSpace: return "Local simulation space";
-    case scene::ParticleGpuFallbackReason::Collision: return "Scene / plane collisions";
-    case scene::ParticleGpuFallbackReason::Prewarm: return "Prewarm";
-    case scene::ParticleGpuFallbackReason::Trail: return "Particle trails";
-    case scene::ParticleGpuFallbackReason::SubEmitter: return "Sub emitters";
-    case scene::ParticleGpuFallbackReason::SelfShadow: return "Material self shadow";
-    case scene::ParticleGpuFallbackReason::SpeedModule: return "Color / size by speed";
-    case scene::ParticleGpuFallbackReason::Light: return "Particle lights";
-    default: return "Selected features";
+    case scene::ParticleGpuFallbackReason::LocalSpace:
+        return "Local simulation space";
+    case scene::ParticleGpuFallbackReason::Collision:
+        return "Scene / plane collisions";
+    case scene::ParticleGpuFallbackReason::Prewarm:
+        return "Prewarm";
+    case scene::ParticleGpuFallbackReason::Trail:
+        return "Particle trails";
+    case scene::ParticleGpuFallbackReason::SubEmitter:
+        return "Sub emitters";
+    case scene::ParticleGpuFallbackReason::SelfShadow:
+        return "Material self shadow";
+    case scene::ParticleGpuFallbackReason::SpeedModule:
+        return "Color / size by speed";
+    case scene::ParticleGpuFallbackReason::Light:
+        return "Particle lights";
+    default:
+        return "Selected features";
     }
 }
 

@@ -298,10 +298,11 @@ void BeginTimelineDrag(State& state, TimelineDragKind kind, const TimelineRow& r
             drag.baseKeyTimes.push_back(key.time);
         }
         // 障害物には量のエンベロープが無い (部品の型ごとに分岐を増やさずに «ある物だけ» 見る)。
-        if constexpr (requires { part.amount; })
+        if constexpr (requires { part.amount; }) {
             for (const fluid::FluidAmountKey& key : part.amount.keys) {
                 drag.baseAmountKeyTimes.push_back(key.time);
             }
+        }
     });
     state.timelineDrag = std::move(drag);
     // 帯やキーを掴むのは «出番をずらす» 編集で、時間の操作ではない。再生は続ける

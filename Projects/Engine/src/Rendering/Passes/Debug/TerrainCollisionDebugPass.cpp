@@ -21,7 +21,10 @@ constexpr float kDetailRadius = 80.0f;
 
 } // namespace
 
-std::string_view TerrainCollisionDebugPass::Name() const { return "TerrainCollisionDebug"; }
+std::string_view TerrainCollisionDebugPass::Name() const
+{
+    return "TerrainCollisionDebug";
+}
 
 bool TerrainCollisionDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

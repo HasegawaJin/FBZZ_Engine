@@ -10,7 +10,10 @@
 
 namespace fbzz::scene::managed_detail {
 struct ManagedObjectRegistry::Impl {
-    struct SceneRecords { uint64_t lifetime = 0; std::unordered_map<uint32_t, uint64_t> slots; };
+    struct SceneRecords {
+        uint64_t lifetime = 0;
+        std::unordered_map<uint32_t, uint64_t> slots;
+    };
     uint64_t nextToken = 1;
     std::unordered_map<uint64_t, Record> records;
     std::unordered_map<Scene*, SceneRecords> scenes;
@@ -93,6 +96,13 @@ void ManagedObjectRegistry::RetireScene(Scene& scene)
     }
     m_impl->scenes.erase(bucket);
 }
-void ManagedObjectRegistry::Clear() { m_impl->records.clear(); m_impl->scenes.clear(); }
-size_t ManagedObjectRegistry::Count() const { return m_impl->records.size(); }
+void ManagedObjectRegistry::Clear()
+{
+    m_impl->records.clear();
+    m_impl->scenes.clear();
+}
+size_t ManagedObjectRegistry::Count() const
+{
+    return m_impl->records.size();
+}
 } // namespace fbzz::scene::managed_detail

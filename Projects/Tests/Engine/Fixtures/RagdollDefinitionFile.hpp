@@ -48,17 +48,28 @@ inline bool WriteRagdollDefinition(const std::string& path, const scene::Ragdoll
             {"half_extents",ragdoll_file_detail::Array(b.halfExtents)},{"mass",b.mass},{"inertia",ragdoll_file_detail::Array(b.inertia)},{"density",b.settings.density},
             {"joint_anchor",ragdoll_file_detail::Array(b.jointAnchor)},{"joint_rotation",ragdoll_file_detail::Array(b.jointRotation.Normalized())}};
         const auto& l=b.settings.limits;
-        t.insert("limits_enabled",l.enabled); t.insert("limit_compliance",l.compliance);
-        t.insert("twist_min",l.twistMin*math::RAD2DEG); t.insert("twist_max",l.twistMax*math::RAD2DEG);
-        t.insert("swing_y_min",l.swingMinY*math::RAD2DEG); t.insert("swing_y_max",l.swingMaxY*math::RAD2DEG);
-        t.insert("swing_z_min",l.swingMinZ*math::RAD2DEG); t.insert("swing_z_max",l.swingMaxZ*math::RAD2DEG);
-        t.insert("servo_enabled",b.settings.servo.enabled); t.insert("servo_torque_scale",b.settings.servo.torqueScale);
-        t.insert("servo_hold_sag",b.settings.servo.holdSag); t.insert("servo_damping",b.settings.servo.damping);
+        t.insert("limits_enabled", l.enabled);
+        t.insert("limit_compliance", l.compliance);
+        t.insert("twist_min", l.twistMin * math::RAD2DEG);
+        t.insert("twist_max", l.twistMax * math::RAD2DEG);
+        t.insert("swing_y_min", l.swingMinY * math::RAD2DEG);
+        t.insert("swing_y_max", l.swingMaxY * math::RAD2DEG);
+        t.insert("swing_z_min", l.swingMinZ * math::RAD2DEG);
+        t.insert("swing_z_max", l.swingMaxZ * math::RAD2DEG);
+        t.insert("servo_enabled", b.settings.servo.enabled);
+        t.insert("servo_torque_scale", b.settings.servo.torqueScale);
+        t.insert("servo_hold_sag", b.settings.servo.holdSag);
+        t.insert("servo_damping", b.settings.servo.damping);
         const auto& d=b.drive;
-        t.insert("drive_enabled",d.enabled); t.insert("drive_space",d.space==scene::RagdollDriveSpace::WORLD?"world":"parent");
-        t.insert("linear_frequency",d.linearFrequency); t.insert("angular_frequency",d.angularFrequency);
-        t.insert("linear_damping_ratio",d.linearDampingRatio); t.insert("angular_damping_ratio",d.angularDampingRatio);
-        t.insert("max_force",d.maxForce); t.insert("max_torque",d.maxTorque); t.insert("target_velocity_multiplier",d.targetVelocityMultiplier);
+        t.insert("drive_enabled", d.enabled);
+        t.insert("drive_space", d.space == scene::RagdollDriveSpace::WORLD ? "world" : "parent");
+        t.insert("linear_frequency", d.linearFrequency);
+        t.insert("angular_frequency", d.angularFrequency);
+        t.insert("linear_damping_ratio", d.linearDampingRatio);
+        t.insert("angular_damping_ratio", d.angularDampingRatio);
+        t.insert("max_force", d.maxForce);
+        t.insert("max_torque", d.maxTorque);
+        t.insert("target_velocity_multiplier", d.targetVelocityMultiplier);
         bodies.push_back(std::move(t));
     }
     root.insert("bodies",std::move(bodies));
@@ -67,7 +78,8 @@ inline bool WriteRagdollDefinition(const std::string& path, const scene::Ragdoll
         exclusions.push_back(toml::table{{"body_a",p.bodyA},{"body_b",p.bodyB}});
     }
     root.insert("collision_exclusions",std::move(exclusions));
-    std::ostringstream stream; stream<<root;
+    std::ostringstream stream;
+    stream << root;
     return util::file_io::WriteTextAtomic(path,stream.str()) || ragdoll_file_detail::Fail(error,"Cannot save "+path);
 }
 

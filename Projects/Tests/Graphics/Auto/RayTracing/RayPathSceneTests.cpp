@@ -271,16 +271,26 @@ TEST_F(RayPathSceneTest, ExactContentChangesResetRevisionWithoutRelyingOnFloatTo
         EXPECT_GT(revision, previous);
         previous = revision;
     };
-    m_scene.instances[0].surface.roughness = std::nextafter(0.5f, 1.0f); changed();
-    m_scene.instances[0].surface.baseColor.x = std::nextafter(1.0f, 2.0f); changed();
-    m_scene.instances[0].world.m[0][3] = std::nextafter(0.0f, 1.0f); changed();
-    m_scene.instances[0].mask &= static_cast<uint8_t>(~renderer::RAY_PRIMARY_MASK); changed();
-    m_scene.layerMask = 1; changed();
-    m_scene.sceneGeneration = 8; changed();
-    m_lighting.directionalRadiance = {1, 2, 3}; changed();
-    m_lighting.environmentRadiance = {0.1f, 0.2f, 0.3f}; changed();
-    m_lighting.direction.x = std::nextafter(0.0f, 1.0f); changed();
-    ++m_lighting.environmentContentVersion; changed();
+    m_scene.instances[0].surface.roughness = std::nextafter(0.5f, 1.0f);
+    changed();
+    m_scene.instances[0].surface.baseColor.x = std::nextafter(1.0f, 2.0f);
+    changed();
+    m_scene.instances[0].world.m[0][3] = std::nextafter(0.0f, 1.0f);
+    changed();
+    m_scene.instances[0].mask &= static_cast<uint8_t>(~renderer::RAY_PRIMARY_MASK);
+    changed();
+    m_scene.layerMask = 1;
+    changed();
+    m_scene.sceneGeneration = 8;
+    changed();
+    m_lighting.directionalRadiance = {1, 2, 3};
+    changed();
+    m_lighting.environmentRadiance = {0.1f, 0.2f, 0.3f};
+    changed();
+    m_lighting.direction.x = std::nextafter(0.0f, 1.0f);
+    changed();
+    ++m_lighting.environmentContentVersion;
+    changed();
 }
 
 /// @brief Unsupported readers partial data invalid indices and ranges fail closed.
@@ -366,7 +376,8 @@ TEST_F(RayPathSceneTest, SupportsSolidDielectricAndTracksEveryOpticalParameterWi
     const auto initial = Build();
     ASSERT_TRUE(initial.coverageComplete);
     EXPECT_TRUE(initial.emitters.empty());
-    ++m_scene.snapshotSerial; ++m_scene.frameStamp;
+    ++m_scene.snapshotSerial;
+    ++m_scene.frameStamp;
     EXPECT_EQ(Build().contentRevision, initial.contentRevision);
     auto previous = initial.contentRevision;
     const auto changed = [&] {
@@ -404,9 +415,14 @@ TEST_F(RayPathSceneTest, CollectsEveryDirectionalPointAndSpotWithTypeSpecificUni
     m_lighting.useSceneLights = true;
     m_lighting.directionalRadiance.x = std::numeric_limits<float>::infinity();
     auto point = Light(renderer::RayLightType::POINT);
-    point.position = {4, 2, -1}; point.color = {0.5f, 1, 2}; point.intensity = 2; point.range = 8;
+    point.position = {4, 2, -1};
+    point.color = {0.5f, 1, 2};
+    point.intensity = 2;
+    point.range = 8;
     auto spot = Light(renderer::RayLightType::SPOT, 41);
-    spot.direction = {0, 0, 4}; spot.innerCone = 10; spot.outerCone = 30;
+    spot.direction = {0, 0, 4};
+    spot.innerCone = 10;
+    spot.outerCone = 30;
     auto directional = Light(renderer::RayLightType::DIRECTIONAL, 42);
     directional.direction = {0, -2, 0};
     auto otherDirectional = Light(renderer::RayLightType::DIRECTIONAL, 43);
@@ -444,9 +460,11 @@ TEST_F(RayPathSceneTest, HybridKeepsIndependentShadowStrengthAcrossEveryLightTab
     auto area = Light(renderer::RayLightType::AREA, 43);
     area.shadowStrength = 0.75f;
     auto sphere = Light(renderer::RayLightType::SPHERE, 44);
-    sphere.sourceRadius = 1; sphere.shadowStrength = 0.125f;
+    sphere.sourceRadius = 1;
+    sphere.shadowStrength = 0.125f;
     auto tube = Light(renderer::RayLightType::TUBE, 45);
-    tube.sourceRadius = 1; tube.shadowStrength = 0.375f;
+    tube.sourceRadius = 1;
+    tube.shadowStrength = 0.375f;
     m_lighting.lights = {directional, point, spot, area, sphere, tube};
     auto path = Build(true);
     ASSERT_TRUE(path.coverageComplete);
@@ -556,7 +574,9 @@ TEST_F(RayPathSceneTest, AreaProxyShadowSettingDoesNotChangeAuthoritativeRadianc
     SetThinCubeEmitter();
     m_lighting.useSceneLights = true;
     auto area = Light(renderer::RayLightType::AREA, m_scene.instances[0].objectId.index);
-    area.areaWidth = area.areaHeight = 2; area.intensity = 3; area.shadowStrength = 0.375f;
+    area.areaWidth = area.areaHeight = 2;
+    area.intensity = 3;
+    area.shadowStrength = 0.375f;
     m_lighting.lights = {area};
     const auto fractional = Build(true);
     ASSERT_TRUE(fractional.coverageComplete);
@@ -584,8 +604,12 @@ TEST_F(RayPathSceneTest, VirtualAreaUsesTwoTrianglesOwnerRangeAndRadianceWithout
     m_scene.instances[0].surface.emission = {};
     m_lighting.useSceneLights = true;
     auto area = Light(renderer::RayLightType::AREA);
-    area.areaWidth = 2; area.areaHeight = 4; area.intensity = 3; area.range = 9;
-    area.color = {1, 0.5f, 0.25f}; area.twoSided = true;
+    area.areaWidth = 2;
+    area.areaHeight = 4;
+    area.intensity = 3;
+    area.range = 9;
+    area.color = {1, 0.5f, 0.25f};
+    area.twoSided = true;
     m_lighting.lights.push_back(area);
     const auto path = Build();
     ASSERT_TRUE(path.coverageComplete);
@@ -612,7 +636,9 @@ TEST_F(RayPathSceneTest, ProvenThinCubeAreaProxyReplacesOnlyForwardFaceAndRetain
     SetThinCubeEmitter();
     m_lighting.useSceneLights = true;
     auto area = Light(renderer::RayLightType::AREA, m_scene.instances[0].objectId.index);
-    area.areaWidth = area.areaHeight = 2; area.intensity = 3; area.range = 7;
+    area.areaWidth = area.areaHeight = 2;
+    area.intensity = 3;
+    area.range = 7;
     m_lighting.lights = {area};
     auto path = Build();
     ASSERT_TRUE(path.coverageComplete);
@@ -643,7 +669,8 @@ TEST_F(RayPathSceneTest, AmbiguousAreaProxyDimensionsDuplicateCornersAndTwoSided
     SetThinCubeEmitter();
     m_lighting.useSceneLights = true;
     auto area = Light(renderer::RayLightType::AREA, m_scene.instances[0].objectId.index);
-    area.areaWidth = 2.1f; area.areaHeight = 2;
+    area.areaWidth = 2.1f;
+    area.areaHeight = 2;
     m_lighting.lights = {area};
     auto path = Build();
     EXPECT_FALSE(path.coverageComplete);
@@ -654,7 +681,8 @@ TEST_F(RayPathSceneTest, AmbiguousAreaProxyDimensionsDuplicateCornersAndTwoSided
     m_lighting.lights[0].twoSided = false;
     m_indices.SetData(std::vector<uint32_t>{0, 1, 2, 0, 1, 2}, 0);
     m_scene.geometries[0].key.indexCount = 6;
-    SyncGeometryInput(); m_builder.Reset();
+    SyncGeometryInput();
+    m_builder.Reset();
     path = Build();
     EXPECT_FALSE(path.coverageComplete);
     EXPECT_TRUE(HasIssue(path, renderer::RayPathSceneIssue::AREA_MESH_BINDING_UNSUPPORTED));
@@ -667,7 +695,8 @@ TEST_F(RayPathSceneTest, NonemissiveOwnerMeshIsAProvenLuminaireRatherThanAnEmbed
     m_scene.instances[0].surface.emission = {};
     m_lighting.useSceneLights = true;
     auto area = Light(renderer::RayLightType::AREA, m_scene.instances[0].objectId.index);
-    area.areaWidth = area.areaHeight = 2; area.intensity = 4;
+    area.areaWidth = area.areaHeight = 2;
+    area.intensity = 4;
     m_lighting.lights = {area};
     const auto path = Build();
     ASSERT_TRUE(path.coverageComplete);
@@ -685,10 +714,12 @@ TEST_F(RayPathSceneTest, NonemissiveSiblingGeometryCannotHideAnUnprovenForwardBo
 {
     SetThinCubeEmitter();
     auto key = m_scene.geometries[0].key;
-    key.firstIndex = 30; key.indexCount = 3;
+    key.firstIndex = 30;
+    key.indexCount = 3;
     m_scene.geometries.push_back({key, {key.vertices, key.indices, 0, 8, 0, 30, 3, true}});
     auto blocker = m_scene.instances[0];
-    blocker.denseInstanceId = 1; blocker.geometryIndex = 1;
+    blocker.denseInstanceId = 1;
+    blocker.geometryIndex = 1;
     blocker.surface.emission = {};
     blocker.world = math::Matrix4::Translate({0, 0, 0.02f});
     m_scene.instances.push_back(blocker);
@@ -760,7 +791,8 @@ TEST_F(RayPathSceneTest, LayerFilteringPrecedesUnsupportedSourcesAndTracksOnlyIn
     m_lighting.useSceneLights = true;
     m_scene.layerMask = 1;
     auto excluded = Light(renderer::RayLightType::SPHERE);
-    excluded.layerMask = 2; excluded.intensity = -1;
+    excluded.layerMask = 2;
+    excluded.intensity = -1;
     excluded.unsupportedFlags = renderer::RAY_LIGHT_UNSUPPORTED_COOKIE;
     m_lighting.lights = {excluded};
     const auto first = Build();
@@ -806,7 +838,8 @@ TEST_F(RayPathSceneTest, InvalidSourceDomainOwnerAndCookieParticleCoverageFailCl
     m_lighting.lights[0].tangent = m_lighting.lights[0].direction;
     EXPECT_FALSE(Build().coverageComplete);
     m_lighting.lights = {Light(renderer::RayLightType::SPOT)};
-    m_lighting.lights[0].innerCone = 40; m_lighting.lights[0].outerCone = 30;
+    m_lighting.lights[0].innerCone = 40;
+    m_lighting.lights[0].outerCone = 30;
     EXPECT_FALSE(Build().coverageComplete);
 }
 
@@ -815,10 +848,14 @@ TEST_F(RayPathSceneTest, BuildsSphereAndCapsuleWithPointFluxUnitsAndActualRounde
 {
     m_lighting.useSceneLights = true;
     auto sphere = Light(renderer::RayLightType::SPHERE);
-    sphere.sourceRadius = 2; sphere.intensity = 8;
+    sphere.sourceRadius = 2;
+    sphere.intensity = 8;
     auto tube = Light(renderer::RayLightType::TUBE, 41);
-    tube.sourceRadius = 1; tube.sourceLength = 2; tube.intensity = 8;
-    tube.tangent = {0, 5, 0}; tube.range = 30;
+    tube.sourceRadius = 1;
+    tube.sourceLength = 2;
+    tube.intensity = 8;
+    tube.tangent = {0, 5, 0};
+    tube.range = 30;
     m_lighting.lights = {sphere, tube};
     const auto path = Build();
     ASSERT_TRUE(path.coverageComplete);
@@ -843,7 +880,9 @@ TEST_F(RayPathSceneTest, ShapeZeroEnergyRemainsSolidAndShapeDomainAndMeshBinding
 {
     m_lighting.useSceneLights = true;
     auto light = Light(renderer::RayLightType::TUBE);
-    light.sourceRadius = 1; light.sourceLength = 0; light.intensity = 0;
+    light.sourceRadius = 1;
+    light.sourceLength = 0;
+    light.intensity = 0;
     m_lighting.lights = {light};
     auto path = Build();
     ASSERT_TRUE(path.coverageComplete);
@@ -877,16 +916,25 @@ TEST_F(RayPathSceneTest, ShapeTextureAndEnvironmentSamplingInputsAdvanceContentR
     EXPECT_EQ(Build().contentRevision, revision);
     m_lighting.lights[0].sourceRadius = 2;
     auto next = Build().contentRevision;
-    EXPECT_GT(next, revision); revision = next;
+    EXPECT_GT(next, revision);
+    revision = next;
     m_scene.instances[0].surface.textures[0].texture = {27, 3};
     m_scene.instances[0].surface.textures[0].contentVersion = 9;
-    next = Build().contentRevision; EXPECT_GT(next, revision); revision = next;
+    next = Build().contentRevision;
+    EXPECT_GT(next, revision);
+    revision = next;
     ++m_scene.instances[0].surface.textures[0].contentVersion;
-    next = Build().contentRevision; EXPECT_GT(next, revision); revision = next;
+    next = Build().contentRevision;
+    EXPECT_GT(next, revision);
+    revision = next;
     m_scene.instances[0].surface.uvOffset[0] = 0.25f;
-    next = Build().contentRevision; EXPECT_GT(next, revision); revision = next;
+    next = Build().contentRevision;
+    EXPECT_GT(next, revision);
+    revision = next;
     m_lighting.environmentRotation = 0.5f;
-    next = Build().contentRevision; EXPECT_GT(next, revision); revision = next;
+    next = Build().contentRevision;
+    EXPECT_GT(next, revision);
+    revision = next;
     m_lighting.environmentIntensity = 2;
     EXPECT_GT(Build().contentRevision, revision);
     m_lighting.environmentIntensity = -1;

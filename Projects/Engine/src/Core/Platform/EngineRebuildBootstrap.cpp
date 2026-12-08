@@ -19,7 +19,10 @@ namespace fbzz::core {
 /// @note Release (配布構成) では自己リビルド機構を持たない。
 #if defined(NDEBUG)
 
-bool CheckEngineFreshnessAndRelaunch() { return false; }
+bool CheckEngineFreshnessAndRelaunch()
+{
+    return false;
+}
 
 #else
 
@@ -55,7 +58,10 @@ std::wstring GetModulePath(HMODULE module)
         if (len == 0) {
             return {};
         }
-        if (len < path.size()) { path.resize(len); return path; }
+        if (len < path.size()) {
+            path.resize(len);
+            return path;
+        }
         path.resize(path.size() * 2);
     }
 }
@@ -80,9 +86,11 @@ bool FindDevBuildInfo(const fs::path& dllDir, DevBuildInfo& out)
                 const fs::path value = util::StringUtils::ToWide(util::StringUtils::Trim(line.substr(eq + 1)));
                 if (key == "build_dir") {
                     out.buildDir = value;
+                } else if (key == "engine_root") {
+                    out.engineRoot = value;
+                } else if (key == "cmake_exe") {
+                    out.cmakeExe = value;
                 }
-                else if (key == "engine_root") out.engineRoot = value;
-                else if (key == "cmake_exe")   out.cmakeExe = value;
             }
             return !out.buildDir.empty() && !out.engineRoot.empty();
         }

@@ -107,14 +107,17 @@ bool ScriptSceneProxy::TryGetTerrainFloorAt(const math::Vector3& reference, floa
             if (TrySampleTerrainFloorWorld(*terrain, owner->transform, reference, maxDistance, sample)
                 && (!found || sample.position.y > best.position.y
                     || (sample.position.y == best.position.y && earlierInScene(owner)))) {
-                best = sample; bestOwner = owner; found = true;
+                best = sample;
+                bestOwner = owner;
+                found = true;
             }
         }
     }
     if (!found) {
         return false;
     }
-    position = best.position; normal = best.normal;
+    position = best.position;
+    normal = best.normal;
     return true;
 }
 
@@ -151,14 +154,17 @@ bool ScriptSceneProxy::TryGetTerrainCeilingAt(const math::Vector3& reference, fl
             if (TrySampleTerrainCeilingWorld(*terrain, owner->transform, reference, maxDistance, sample)
                 && (!found || sample.position.y < best.position.y
                     || (sample.position.y == best.position.y && earlierInScene(owner)))) {
-                best = sample; bestOwner = owner; found = true;
+                best = sample;
+                bestOwner = owner;
+                found = true;
             }
         }
     }
     if (!found) {
         return false;
     }
-    position = best.position; normal = best.normal;
+    position = best.position;
+    normal = best.normal;
     return true;
 }
 

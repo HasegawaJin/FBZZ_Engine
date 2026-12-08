@@ -194,11 +194,15 @@ public:
         }
         dirty |= ImGui::SliderInt("点数", &m_count, 1, 200);
         dirty |= ImGui::SliderInt("乱数の種", &m_seed, 0, 64);
-        if (dirty) Rebuild();
+        if (dirty) {
+            Rebuild();
+        }
 
         ImGui::Separator();
         ImGui::Checkbox("回す", &m_spin);
-        if (!m_spin && ImGui::SliderFloat("角度", &m_angle, 0.0f, 6.283f, "%.2f rad")) Transform();
+        if (!m_spin && ImGui::SliderFloat("角度", &m_angle, 0.0f, 6.283f, "%.2f rad")) {
+            Transform();
+        }
         ImGui::Checkbox("入力点を表示", &m_showInput);
         ImGui::SliderFloat("探索方向", &m_dirAngle, 0.0f, 6.283f, "%.2f rad");
 
@@ -343,7 +347,9 @@ private:
                     continue;
                 }
                 normal = normal * (1.0f / length);
-                if (math::Vector3::Dot(normal, a - centroid) < 0.0f) normal = normal * -1.0f;
+                if (math::Vector3::Dot(normal, a - centroid) < 0.0f) {
+                    normal = normal * -1.0f;
+                }
 
                 worst = (std::max)(worst, math::Vector3::Dot(normal, p - a));
             }
@@ -376,6 +382,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<BenchScene> MakeConvexHullScene() { return std::make_unique<ConvexHullScene>(); }
+std::unique_ptr<BenchScene> MakeConvexHullScene()
+{
+    return std::make_unique<ConvexHullScene>();
+}
 
 } // namespace fbzz::bench

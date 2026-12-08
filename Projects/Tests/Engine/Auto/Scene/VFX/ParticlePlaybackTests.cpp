@@ -22,7 +22,11 @@
 namespace fbzz::tests {
 class ParticlePlaybackTest : public testkit::EngineFixture {
 protected:
-    void SetUp() override { EngineFixture::SetUp(); m_frame = Time::frameCount; }
+    void SetUp() override
+    {
+        EngineFixture::SetUp();
+        m_frame = Time::frameCount;
+    }
     scene::ParticleEmitter& Create(const char* name)
     {
         m_object = &m_scene.CreateGameObject(name);

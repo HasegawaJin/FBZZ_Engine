@@ -49,8 +49,8 @@ TEST_F(HotkeyManagerTest, ConflictingGlobalBindingsExecuteOnce)
     editor::HotkeyManager manager;
     int saveCount = 0;
     int playCount = 0;
-    manager.Register({ .name = "Save", .imguiKey = ImGuiKey_K, .callback = [&] { ++saveCount; } });
-    manager.Register({ .name = "Play", .imguiKey = ImGuiKey_K, .callback = [&] { ++playCount; } });
+    manager.Register({.name = "Save", .imguiKey = ImGuiKey_K, .callback = [&] { ++saveCount; }});
+    manager.Register({.name = "Play", .imguiKey = ImGuiKey_K, .callback = [&] { ++playCount; }});
 
     Press(manager, ImGuiKey_K);
 
@@ -63,7 +63,7 @@ TEST_F(HotkeyManagerTest, KeyOwnedByFocusedWidgetDoesNotTriggerGlobalAction)
 {
     editor::HotkeyManager manager;
     int count = 0;
-    manager.Register({ .name = "Global Action", .imguiKey = ImGuiKey_K, .callback = [&] { ++count; } });
+    manager.Register({.name = "Global Action", .imguiKey = ImGuiKey_K, .callback = [&] { ++count; }});
 
     ImGui::GetIO().AddKeyEvent(ImGuiKey_K, true);
     ImGui::NewFrame();

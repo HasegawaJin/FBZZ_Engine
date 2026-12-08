@@ -15,7 +15,10 @@ namespace {
 using namespace operator_geometry_detail;
 
 /// @note sign(0) を +1 に倒す。0 を返すと箱の中心ちょうどで法線が長さ 0 になり、押し出す向きが無くなる。
-[[nodiscard]] float SignOrPositive(float value) { return value < 0.0f ? -1.0f : 1.0f; }
+[[nodiscard]] float SignOrPositive(float value)
+{
+    return value < 0.0f ? -1.0f : 1.0f;
+}
 
 /// @note 芯の上で «外向き» が決まらないときに返す向き。軸に直交する 1 本を決まった手順で選ぶ
 /// @note (up を返すと軸が上向きのとき芯に沿って押してしまう)。

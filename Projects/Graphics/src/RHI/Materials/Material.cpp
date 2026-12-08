@@ -47,6 +47,7 @@ class MaterialTransferBusyScope final {
 public:
     explicit MaterialTransferBusyScope(bool& busy) : m_busy(busy) { m_busy = true; }
     ~MaterialTransferBusyScope() { m_busy = false; }
+
 private:
     bool& m_busy;
 };

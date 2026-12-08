@@ -171,7 +171,8 @@ void DrawAnimatorLayers(scene::AnimatorComponent& anim, EditorContext& ctx)
     ImGui::TextDisabled(
         "Base Layer が全身のポーズを作り、各レイヤーが Mask のボーンだけを上書き / 加算します。");
 
-    const auto markDirty = [&ctx]() { if (ctx.markSceneDirty) ctx.markSceneDirty(); };
+    const auto markDirty = [&ctx]() { if (ctx.markSceneDirty){ ctx.markSceneDirty();
+} };
     const auto markLayerDirty = [&]() {
         SyncOpenControllerLayers(ctx, anim);
         markDirty();

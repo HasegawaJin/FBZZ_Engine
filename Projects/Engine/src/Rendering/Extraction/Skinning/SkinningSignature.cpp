@@ -106,7 +106,8 @@ DirectSignatureResult CompareCurrentSignature(const SkinnedMeshRenderer& skin,
         if (offset >= published.size() || published[offset] != value) {
             return false;
         }
-        ++offset; return true;
+        ++offset;
+        return true;
     };
     if (!word(static_cast<uint32_t>(matrices.size()))) {
         return DirectSignatureResult::DIFFERENT;
@@ -265,20 +266,29 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
         if (anim && anim->boneBake.active && anim->boneBake.source) {
             const auto& bake = anim->boneBake;
             const auto appendHash = [&signatureWords](uint64_t value) {
-                signatureWords.Append(static_cast<uint32_t>(value)); signatureWords.Append(static_cast<uint32_t>(value >> 32));
+                signatureWords.Append(static_cast<uint32_t>(value));
+                signatureWords.Append(static_cast<uint32_t>(value >> 32));
             };
-            appendHash(bake.source->skeletonFingerprint); appendHash(bake.source->clipFingerprint);
+            appendHash(bake.source->skeletonFingerprint);
+            appendHash(bake.source->clipFingerprint);
             appendHash(bake.target ? bake.target->clipFingerprint : 0);
             signatureWords.Append(static_cast<uint32_t>(bake.generation));
-            signatureWords.Append(bake.frame.first); signatureWords.Append(bake.frame.second); signatureWords.Append(std::bit_cast<uint32_t>(bake.frame.alpha));
-            signatureWords.Append(bake.targetFrame.first); signatureWords.Append(bake.targetFrame.second);
-            signatureWords.Append(std::bit_cast<uint32_t>(bake.targetFrame.alpha)); signatureWords.Append(std::bit_cast<uint32_t>(bake.blendWeight));
+            signatureWords.Append(bake.frame.first);
+            signatureWords.Append(bake.frame.second);
+            signatureWords.Append(std::bit_cast<uint32_t>(bake.frame.alpha));
+            signatureWords.Append(bake.targetFrame.first);
+            signatureWords.Append(bake.targetFrame.second);
+            signatureWords.Append(std::bit_cast<uint32_t>(bake.targetFrame.alpha));
+            signatureWords.Append(std::bit_cast<uint32_t>(bake.blendWeight));
             signatureWords.Append(static_cast<uint32_t>(anim->boneBakeMode));
         }
         outputsReady = smr->gpuSkinnedThisFrame;
         for (size_t slot = 0; slot < smr->SubmeshCount(); ++slot) {
             const auto* mesh = smr->SubmeshMesh(slot);
-            if (!mesh) { outputsReady = false; continue; }
+            if (!mesh) {
+                outputsReady = false;
+                continue;
+            }
             const auto source = smr->ResolveSlotVertexBuffer(slot, mesh->vertexBuffer);
             [[maybe_unused]] bool observedMorphPath=false,observedDifferentSource=false;
             if constexpr(TRACE_ENABLED) {
@@ -306,9 +316,9 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
                 }
                 if(!sourceState.live) {
                     ++trace->sourceLookupNullSlots;
-                }
-                else if(observedMorphPath)++trace->sourceLookupNonNullMorphPathSlots;
-                else {
+                } else if (observedMorphPath) {
+                    ++trace->sourceLookupNonNullMorphPathSlots;
+                } else {
                     ++trace->sourceLookupNonNullBasePathSlots;
                 }
                 if(version==0) {
@@ -316,8 +326,10 @@ StageResult MatchFullSignature(SkinningPassState& pass, RendererStep& step)
                 }
             }
             signatureWords.Append(smr->SubmeshAt(slot));
-            signatureWords.Append(source.id); signatureWords.Append(source.gen);
-            signatureWords.Append(static_cast<uint32_t>(version)); signatureWords.Append(static_cast<uint32_t>(version >> 32));
+            signatureWords.Append(source.id);
+            signatureWords.Append(source.gen);
+            signatureWords.Append(static_cast<uint32_t>(version));
+            signatureWords.Append(static_cast<uint32_t>(version >> 32));
             signatureWords.Append(static_cast<uint32_t>(mesh->cpuSkinnedVertices.size()));
             renderer::BufferResourceState outputState;
             if (useBufferStates) {

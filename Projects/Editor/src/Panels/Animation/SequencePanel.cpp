@@ -47,10 +47,13 @@ int ChannelCount(SequenceTrackType type)
 {
     switch (type) {
     // position / rotation / scale
-    case SequenceTrackType::Transform: return 3;
+    case SequenceTrackType::Transform:
+        return 3;
     // float / v2 / v3 / v4 / int / bool
-    case SequenceTrackType::Property:  return 6;
-    default:                           return 1;
+    case SequenceTrackType::Property:
+        return 6;
+    default:
+        return 1;
     }
 }
 
@@ -58,19 +61,28 @@ const char* ChannelName(SequenceTrackType type, int channel)
 {
     if (type == SequenceTrackType::Transform) {
         switch (channel) {
-        case 0: return "Position";
-        case 1: return "Rotation";
-        default: return "Scale";
+        case 0:
+            return "Position";
+        case 1:
+            return "Rotation";
+        default:
+            return "Scale";
         }
     }
     if (type == SequenceTrackType::Property) {
         switch (channel) {
-        case 0: return "Float";
-        case 1: return "Vector2";
-        case 2: return "Vector3";
-        case 3: return "Vector4";
-        case 4: return "Int";
-        default: return "Bool";
+        case 0:
+            return "Float";
+        case 1:
+            return "Vector2";
+        case 2:
+            return "Vector3";
+        case 3:
+            return "Vector4";
+        case 4:
+            return "Int";
+        default:
+            return "Bool";
         }
     }
     return "Items";
@@ -79,13 +91,20 @@ const char* ChannelName(SequenceTrackType type, int channel)
 ImU32 TrackColor(SequenceTrackType type)
 {
     switch (type) {
-    case SequenceTrackType::Animation:  return IM_COL32(196, 150, 60, 255);
-    case SequenceTrackType::Transform:  return IM_COL32(80, 150, 110, 255);
-    case SequenceTrackType::Property:   return IM_COL32(90, 130, 190, 255);
-    case SequenceTrackType::Activation: return IM_COL32(120, 120, 132, 255);
-    case SequenceTrackType::Audio:      return IM_COL32(178, 76, 130, 255);
-    case SequenceTrackType::VFX:        return IM_COL32(200, 82, 120, 255);
-    case SequenceTrackType::Event:      return IM_COL32(226, 176, 70, 255);
+    case SequenceTrackType::Animation:
+        return IM_COL32(196, 150, 60, 255);
+    case SequenceTrackType::Transform:
+        return IM_COL32(80, 150, 110, 255);
+    case SequenceTrackType::Property:
+        return IM_COL32(90, 130, 190, 255);
+    case SequenceTrackType::Activation:
+        return IM_COL32(120, 120, 132, 255);
+    case SequenceTrackType::Audio:
+        return IM_COL32(178, 76, 130, 255);
+    case SequenceTrackType::VFX:
+        return IM_COL32(200, 82, 120, 255);
+    case SequenceTrackType::Event:
+        return IM_COL32(226, 176, 70, 255);
     }
     return IM_COL32(120, 120, 120, 255);
 }
@@ -96,9 +115,12 @@ ImU32 ChannelColor(SequenceTrackType type, int channel)
 {
     if (type == SequenceTrackType::Transform) {
         switch (channel) {
-        case 0: return IM_COL32(110, 200, 130, 255);
-        case 1: return IM_COL32(230, 165, 80, 255);
-        default: return IM_COL32(110, 165, 230, 255);
+        case 0:
+            return IM_COL32(110, 200, 130, 255);
+        case 1:
+            return IM_COL32(230, 165, 80, 255);
+        default:
+            return IM_COL32(110, 165, 230, 255);
         }
     }
     return TrackColor(type);
@@ -126,13 +148,26 @@ void WithChannel(SequenceTrack& track, int channel, Fn&& fn)
         break;
     case SequenceTrackType::Property:
         switch (channel) {
-        case 0: fn(track.property.floatKeys);   break;
-        case 1: fn(track.property.vector2Keys); break;
-        case 2: fn(track.property.vector3Keys); break;
-        case 3: fn(track.property.vector4Keys); break;
-        case 4: fn(track.property.intKeys);     break;
-        case 5: fn(track.property.boolKeys);    break;
-        default: break;
+        case 0:
+            fn(track.property.floatKeys);
+            break;
+        case 1:
+            fn(track.property.vector2Keys);
+            break;
+        case 2:
+            fn(track.property.vector3Keys);
+            break;
+        case 3:
+            fn(track.property.vector4Keys);
+            break;
+        case 4:
+            fn(track.property.intKeys);
+            break;
+        case 5:
+            fn(track.property.boolKeys);
+            break;
+        default:
+            break;
         }
         break;
     case SequenceTrackType::Activation:

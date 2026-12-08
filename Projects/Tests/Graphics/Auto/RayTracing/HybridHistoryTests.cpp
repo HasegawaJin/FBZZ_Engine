@@ -83,14 +83,22 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -182,7 +190,9 @@ protected:
         renderer::RenderSettings settings;
         settings.taa.enabled = passOverride;
         settings.postProcess.fxaaEnabled = false;
-        if (passOverride) settings.passOverrides.push_back({"TAA", false});
+        if (passOverride) {
+            settings.passOverrides.push_back({"TAA", false});
+        }
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
         renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, camera, settings, {}, ~0u, handles}};
@@ -262,7 +272,9 @@ private:
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(target, *m_resources, pixels, width, height));
-        EXPECT_EQ(width, 3u); EXPECT_EQ(height, 3u); EXPECT_EQ(pixels.size(), 36u);
+        EXPECT_EQ(width, 3u);
+        EXPECT_EQ(height, 3u);
+        EXPECT_EQ(pixels.size(), 36u);
         if (pixels.size() != 36) {
             return {};
         }
@@ -308,16 +320,20 @@ TEST_F(HybridHistoryTest, ProviderChangesAndRejectedReflectionResetGpuFeedbackWi
 {
     renderer::RenderViewResources view;
     auto pixels = Render(view, renderer::RenderMode::HYBRID, true, 10);
-    ExpectBlended(pixels.before); ExpectCurrent(pixels.after);
+    ExpectBlended(pixels.before);
+    ExpectCurrent(pixels.after);
     const auto initialEpoch = view.taa.provider.epoch;
     pixels = Render(view, renderer::RenderMode::HYBRID, true, 11);
-    ExpectBlended(pixels.before); ExpectBlended(pixels.after);
+    ExpectBlended(pixels.before);
+    ExpectBlended(pixels.after);
     EXPECT_EQ(view.taa.provider.epoch, initialEpoch);
     pixels = Render(view, renderer::RenderMode::HYBRID, false, 12);
-    ExpectBlended(pixels.before); ExpectCurrent(pixels.after);
+    ExpectBlended(pixels.before);
+    ExpectCurrent(pixels.after);
     EXPECT_GT(view.taa.provider.epoch, initialEpoch);
     pixels = Render(view, renderer::RenderMode::RASTER, false, 13);
-    ExpectBlended(pixels.before); ExpectCurrent(pixels.after);
+    ExpectBlended(pixels.before);
+    ExpectCurrent(pixels.after);
     pixels = Render(view, renderer::RenderMode::RASTER, false, 14);
     ExpectBlended(pixels.after);
 }

@@ -77,13 +77,13 @@ TEST_F(RenderGraphTest, CaptureHookRunsAfterProfilingAndBeforeTheNextOverwrite)
     int imageValue = 0;
     bool gpuActive = false;
     std::vector<int> captured;
-    graph.Declaration().AddPass("Opaque", {}, { "HDR" }, [&] { imageValue = 7; });
-    graph.Declaration().AddPass("Unused", {}, { "UnusedImage" }, [&] { ADD_FAILURE(); });
-    graph.Declaration().AddPass("Transparent", { "HDR" }, { "HDR" }, [&] { imageValue = 42; });
+    graph.Declaration().AddPass("Opaque", {}, {"HDR"}, [&] { imageValue = 7; });
+    graph.Declaration().AddPass("Unused", {}, {"UnusedImage"}, [&] { ADD_FAILURE(); });
+    graph.Declaration().AddPass("Transparent", {"HDR"}, {"HDR"}, [&] { imageValue = 42; });
     graph.Declaration().AddPass("Composite", { "HDR" }, { "Output" }, [] {});
     graph.Declaration().SetOutputs({ "Output" });
     graph.Executor().SetGpuProfilerHooks([&](std::string_view) { gpuActive = true; },
-                              [&](std::string_view) { gpuActive = false; });
+        [&](std::string_view) { gpuActive = false; });
     graph.Executor().SetPassCompletedHook([&](size_t index) {
         EXPECT_FALSE(gpuActive);
         EXPECT_NE(index, 1u);
@@ -586,9 +586,9 @@ TEST_F(RenderGraphTest, InvokesCallbacksOfLivePassesOnlyAndInExecutionOrder)
     graph.Declaration().DeclareResource("Output", ImportedRT());
 
     std::vector<std::string> invoked;
-    graph.Declaration().AddPass("Geometry", {}, { "HDR" }, [&invoked] { invoked.push_back("Geometry"); });
-    graph.Declaration().AddPass("Orphan", {}, { "Unused" }, [&invoked] { invoked.push_back("Orphan"); });
-    graph.Declaration().AddPass("Present", { "HDR" }, { "Output" }, [&invoked] { invoked.push_back("Present"); });
+    graph.Declaration().AddPass("Geometry", {}, {"HDR"}, [&invoked] { invoked.push_back("Geometry"); });
+    graph.Declaration().AddPass("Orphan", {}, {"Unused"}, [&invoked] { invoked.push_back("Orphan"); });
+    graph.Declaration().AddPass("Present", {"HDR"}, {"Output"}, [&invoked] { invoked.push_back("Present"); });
     graph.Declaration().SetOutputs({ "Output" });
 
     ASSERT_TRUE(graph.Execute());

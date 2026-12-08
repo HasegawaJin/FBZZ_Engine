@@ -39,7 +39,8 @@ std::string ResolveFluid(const EditorContext& ctx, std::string path, bool create
     if (file.is_relative()) {
         file = root / file;
     }
-    std::error_code error; file = std::filesystem::weakly_canonical(file, error);
+    std::error_code error;
+    file = std::filesystem::weakly_canonical(file, error);
     if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) != asset::AssetKind::Fluid || (!create && !std::filesystem::is_regular_file(file, error))) {
         return {};
     }
@@ -138,7 +139,15 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             p.type = OpParamType::Data;
             op.params.push_back(p);
         }
-        if (name == "bake") { for (const char* key : {"draft", "makeVfx"}) { OpParam p; p.name = key; p.type = OpParamType::Bool; p.required = false; op.params.push_back(p); } }
+        if (name == "bake") {
+            for (const char* key : {"draft", "makeVfx"}) {
+                OpParam p;
+                p.name = key;
+                p.type = OpParamType::Bool;
+                p.required = false;
+                op.params.push_back(p);
+            }
+        }
         if (name == "part") {
             OpParam p;
             p.name = "kind";
@@ -163,13 +172,24 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (document.IsDirty() && !args.GetBool("discard")) {
                     return OpResult::Err("UNSAVED_ASSET", "先に保存するかdiscard=trueを指定してください。");
                 }
-                if (name == "close") { if (document.IsOpen()) AssetDirtyRegistry::MarkClean(document.Path()); m_registeredDirtyPath.clear(); document.Close(); state.playing = false; m_apiPreview = false; }
-                else {
+                if (name == "close") {
+                    if (document.IsOpen()) {
+                        AssetDirtyRegistry::MarkClean(document.Path());
+                    }
+                    m_registeredDirtyPath.clear();
+                    document.Close();
+                    state.playing = false;
+                    m_apiPreview = false;
+                } else {
                     const auto path = ResolveFluid(ctx, name == "open" ? args.GetString("path") : document.Path());
                     if (path.empty()) {
                         return OpResult::Err("BAD_PATH", "Assets配下の.fluidを指定してください。");
                     }
-                    fluid::FluidRecipe staged; std::string error; if (!asset::LoadFluidRecipe(path, staged, &error)) return OpResult::Err("FLUID_READ_FAILED", error);
+                    fluid::FluidRecipe staged;
+                    std::string error;
+                    if (!asset::LoadFluidRecipe(path, staged, &error)) {
+                        return OpResult::Err("FLUID_READ_FAILED", error);
+                    }
                     if (document.IsOpen()) {
                         AssetDirtyRegistry::MarkClean(document.Path());
                     }
@@ -209,7 +229,9 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                         return OpResult::Err("SAVE_FAILED", "コピーを保存できません。");
                     }
                     static_cast<void>(asset::AssetDatabase::GuidFromPath(path));
-                    fluideditor::FluidSaveAsResult saved; saved.action = fluideditor::FluidSaveAsAction::SavedCopy; saved.path = path;
+                    fluideditor::FluidSaveAsResult saved;
+                    saved.action = fluideditor::FluidSaveAsAction::SavedCopy;
+                    saved.path = path;
                     FinishSaveAs(ctx, saved);
                     m_apiProject = ctx.projectRoot;
                 } else if (name == "keep_local") {
@@ -389,7 +411,8 @@ void FluidEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             playback.Set("pitch", OpData(state.volumeOrbit.pitchDegrees));
             data.Set("playback", std::move(playback));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

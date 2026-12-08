@@ -5,5 +5,8 @@
 #include <Editor/Panels/Diagnostics/MemoryDebugPanel.hpp>
 #include <Editor/Profiler/ProfilerWidgets.hpp>
 namespace fbzz::editor {
-void MemoryDebugPanel::OnRenderContent(EditorContext& ctx) { DrawMemoryDebug(ctx); }
+void MemoryDebugPanel::OnRenderContent(EditorContext& ctx)
+{
+    DrawMemoryDebug(ctx);
+}
 }

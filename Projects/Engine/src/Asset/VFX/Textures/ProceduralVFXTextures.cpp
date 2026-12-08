@@ -235,10 +235,14 @@ ProceduralVFXTextureResult Fail(std::string message)
 const char* ProceduralFlipbookPresetName(ProceduralFlipbookPreset preset)
 {
     switch (preset) {
-    case ProceduralFlipbookPreset::Smoke: return "Smoke";
-    case ProceduralFlipbookPreset::Fire: return "Fire";
-    case ProceduralFlipbookPreset::Explosion: return "Explosion";
-    case ProceduralFlipbookPreset::Distortion: return "Distortion";
+    case ProceduralFlipbookPreset::Smoke:
+        return "Smoke";
+    case ProceduralFlipbookPreset::Fire:
+        return "Fire";
+    case ProceduralFlipbookPreset::Explosion:
+        return "Explosion";
+    case ProceduralFlipbookPreset::Distortion:
+        return "Distortion";
     }
     return "VFX";
 }

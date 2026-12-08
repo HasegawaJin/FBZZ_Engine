@@ -25,7 +25,10 @@ bool DrawMaterialTextureField(asset::MaterialAssetAuthoring& mat, const char* la
 /// @note textureDirty はテクスチャパス変更 (レイヤーテクスチャ再ロードが要る)、
 /// @note paramDirty は float / bool パラメータ変更 (CB 再構築のみでスプラットマップの
 /// @note 再アップロードは不要)。
-struct TerrainLayerDirtyFlags { bool textureDirty = false; bool paramDirty = false; };
+struct TerrainLayerDirtyFlags {
+    bool textureDirty = false;
+    bool paramDirty = false;
+};
 
 /// @brief Terrain レイヤー用 .mat のパラメータを編集する。
 /// @note プレフィックスなし ("diffuse", "tilingX" 等) で各レイヤーが独立した fzmat を持つ設計に対応。

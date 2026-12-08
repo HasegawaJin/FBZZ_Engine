@@ -35,8 +35,14 @@ void QueueWaterSplash(Scene& scene, EntityID owner, const math::Vector3& worldPo
 }
 
 namespace {
-uint64_t Key(EntityID id) { return (static_cast<uint64_t>(id.generation) << 32) | id.index; }
-bool Positive(float value) { return std::isfinite(value) && value > 0; }
+uint64_t Key(EntityID id)
+{
+    return (static_cast<uint64_t>(id.generation) << 32) | id.index;
+}
+bool Positive(float value)
+{
+    return std::isfinite(value) && value > 0;
+}
 bool ValidSettings(const WaterInteractionSettings& settings)
 {
     return Positive(settings.minimumMotionSpeed) && Positive(settings.motionInterval)
@@ -225,7 +231,10 @@ ParticleEmitter* SyncInteractionEmitter(Scene& scene, EntityID owner, size_t ind
     created->SetRuntimeGenerated(true);
     created->AddComponent<ParticleEmitter>();
     water = scene.GetComponent<WaterComponent>(owner);
-    if (!water) { scene.DestroyGameObject(id); return nullptr; }
+    if (!water) {
+        scene.DestroyGameObject(id);
+        return nullptr;
+    }
     ParticleEmitter* emitter = scene.GetComponent<ParticleEmitter>(id);
     emitter->settings.enabled = true;
     emitter->settings.playing = true;
@@ -496,7 +505,11 @@ void WaterInteractionSystem::Update(SystemContext& context)
     if (!m_store) {
         return;
     }
-    if (!context.playing) { ClearWaterInteractions(scene); m_store.reset(); return; }
+    if (!context.playing) {
+        ClearWaterInteractions(scene);
+        m_store.reset();
+        return;
+    }
     if (m_store->invalidated) {
         m_store = AcquireStore(scene);
     }

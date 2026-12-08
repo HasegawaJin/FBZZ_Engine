@@ -10,7 +10,10 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::scene { class Scene; struct EntityID; }
+namespace fbzz::scene {
+class Scene;
+struct EntityID;
+}
 
 namespace fbzz::editor {
 

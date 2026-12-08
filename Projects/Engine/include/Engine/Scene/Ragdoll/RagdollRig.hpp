@@ -401,7 +401,11 @@ private:
     [[nodiscard]] FBZZ_ENGINE_API int OwnBodyIndex(const physics::RigidBody* body) const;
     FBZZ_ENGINE_API void CaptureContactPoses();
     FBZZ_ENGINE_API void UpdateRest(float dt);
-    void ResetRest() { m_resting = false; m_restTime = 0.0f; }
+    void ResetRest()
+    {
+        m_resting = false;
+        m_restTime = 0.0f;
+    }
 
     std::vector<BodyLink>  m_bodies;
     std::vector<JointLink> m_joints;

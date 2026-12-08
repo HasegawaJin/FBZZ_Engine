@@ -199,7 +199,9 @@ PointAuthoring Capture(scene::GameObject& owner, bool waterKind)
 template<typename T>
 void AssignChanged(T& field, const T& before, const T& after, bool apply)
 {
-    if (before != after) field = apply ? after : before;
+    if (before != after) {
+        field = apply ? after : before;
+    }
 }
 
 /// @note Component全体やsnapshot/physics handleを復元せず、変更したauthoring fieldだけを適用する。
@@ -586,7 +588,12 @@ bool ApplyPlan(const std::shared_ptr<PointPlan>& plan, bool apply, std::string& 
             for (auto& object : scene.GameObjects()) {
                 occupied.insert(object.instanceId);
             }
-            for (const auto& object : plan->created) if (!occupied.insert(object.guid).second) { reason = "作成するGUIDが既に使われています"; return false; }
+            for (const auto& object : plan->created) {
+                if (!occupied.insert(object.guid).second) {
+                    reason = "作成するGUIDが既に使われています";
+                    return false;
+                }
+            }
         } else {
             std::unordered_set<std::string> createdGuids;
             for (const auto& created : plan->created) {
@@ -695,9 +702,7 @@ OpResult Commit(const std::shared_ptr<PointPlan>& plan, const std::string& label
         result.noChange = true;
         return result;
     }
-    auto command = std::make_unique<CheckedLambdaCommand>(label,
-        [plan](std::string& reason) { return ApplyPlan(plan, true, reason); },
-        [plan](std::string& reason) { return ApplyPlan(plan, false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>(label, [plan](std::string& reason) { return ApplyPlan(plan, true, reason); }, [plan](std::string& reason) { return ApplyPlan(plan, false, reason); });
     std::string reason;
     if (!command->TryExecute(reason)) {
         return OpResult::Err("CONFLICT", std::move(reason));
@@ -711,7 +716,9 @@ OpResult Commit(const std::shared_ptr<PointPlan>& plan, const std::string& label
 
 scene::ObjectReference MakeReference(const NewObject& object)
 {
-    scene::ObjectReference reference; reference.guid = object.guid; return reference;
+    scene::ObjectReference reference;
+    reference.guid = object.guid;
+    return reference;
 }
 
 NewObject& AddContainer(PointPlan& plan)
@@ -965,7 +972,8 @@ OpResult Bake(OpContext& context, const OpArgs& args)
     if (!FiniteChain(scene.GetGameObject(plan->ownerId))) {
         return OpResult::Err("INVALID_TRANSFORM", "所有者のTransformが不正です");
     }
-    scene::FlushWorldTransforms(scene); AddDependencies(*plan);
+    scene::FlushWorldTransforms(scene);
+    AddDependencies(*plan);
     auto* owner = scene.GetGameObject(plan->ownerId);
     if (plan->waterKind) {
         auto result = scene::ResolveWaterControlPointAuthoring(scene, plan->ownerId, *owner->GetComponent<scene::WaterComponent>(), scene::ControlPointRuntimeMode::BAKED_STATIC);
@@ -1463,7 +1471,8 @@ OpResult PrepareClothBinding(ClothBindingPlan& plan, const scene::ClothComponent
             if (plan.after.size() >= scene::MAX_CONTROL_POINT_BINDINGS) {
                 return OpResult::Err("LIMIT", "接続数の上限を越えています");
             }
-            scene::ClothAttachment attachment; attachment.particle = particle;
+            scene::ClothAttachment attachment;
+            attachment.particle = particle;
             plan.after.push_back(attachment);
             row = std::prev(plan.after.end());
         }
@@ -1490,9 +1499,7 @@ OpResult CommitClothBinding(const std::shared_ptr<ClothBindingPlan>& plan)
         result.noChange = true;
         return result;
     }
-    auto command = std::make_unique<CheckedLambdaCommand>("Edit Cloth Target Binding",
-        [plan](std::string& reason) { return ApplyClothBinding(plan, true, reason); },
-        [plan](std::string& reason) { return ApplyClothBinding(plan, false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Edit Cloth Target Binding", [plan](std::string& reason) { return ApplyClothBinding(plan, true, reason); }, [plan](std::string& reason) { return ApplyClothBinding(plan, false, reason); });
     std::string reason;
     if (!command->TryExecute(reason)) {
         return OpResult::Err("CONFLICT", std::move(reason));

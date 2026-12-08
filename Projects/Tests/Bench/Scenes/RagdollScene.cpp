@@ -87,10 +87,14 @@ constexpr float kSpanFloor     = 1.0e-3f;
 ImU32 ColorOf(scene::RagdollDebugLine::Kind kind)
 {
     switch (kind) {
-    case scene::RagdollDebugLine::Kind::Joint:          return colors::kNormal;
-    case scene::RagdollDebugLine::Kind::JointSaturated: return colors::kBodyAlt;
-    case scene::RagdollDebugLine::Kind::Contact:        return colors::kContact;
-    default:                                            return colors::kBody;
+    case scene::RagdollDebugLine::Kind::Joint:
+        return colors::kNormal;
+    case scene::RagdollDebugLine::Kind::JointSaturated:
+        return colors::kBodyAlt;
+    case scene::RagdollDebugLine::Kind::Contact:
+        return colors::kContact;
+    default:
+        return colors::kBody;
     }
 }
 
@@ -143,7 +147,9 @@ public:
 
         // 実行時の RagdollSystem と同じ順序。順を入れ替えると «押し返しが 1 フレーム遅れる»
         // という形でしか症状が出ないので、ここでも同じ並びにしておく。
-        if (m_driveOn) m_rig->UpdateDriveTargets(m_clip);
+        if (m_driveOn) {
+            m_rig->UpdateDriveTargets(m_clip);
+        }
         m_rig->RefreshContacts(nullptr);
         m_rig->Step(dt);
         m_rig->ApplyContactReactions();
@@ -208,8 +214,12 @@ public:
 
     void DrawControls() override
     {
-        if (ImGui::Checkbox("人型プロファイル (切ると重機)", &m_humanoid)) Rebuild();
-        if (ImGui::Button("組み直す")) Rebuild();
+        if (ImGui::Checkbox("人型プロファイル (切ると重機)", &m_humanoid)) {
+            Rebuild();
+        }
+        if (ImGui::Button("組み直す")) {
+            Rebuild();
+        }
         ImGui::SameLine();
         if (ImGui::Button("クリップ姿勢へ戻す") && m_rig) {
             Animate();
@@ -226,14 +236,18 @@ public:
         drive |= ImGui::SliderFloat("根からの減衰 (falloff)", &m_driveFalloff, 0.3f, 1.0f, "%.2f");
         drive |= ImGui::SliderFloat("減衰倍率", &m_driveDamping, 0.0f, 2.0f, "%.2f");
         drive |= ImGui::SliderFloat("根の繋ぎ止め", &m_anchorScale, 0.0f, 6.0f, "%.2f");
-        if (drive) ApplyDrive();
+        if (drive) {
+            ApplyDrive();
+        }
 
         ImGui::Separator();
         if (ImGui::SliderFloat("重力", &m_gravity, 0.0f, 30.0f, "%.2f m/s^2") && m_rig)
             m_rig->SetGravity({ 0.0f, -m_gravity, 0.0f });
         if (ImGui::SliderInt("サブステップ", &m_substeps, 1, 24) && m_rig)
             m_rig->SetSubsteps(m_substeps);
-        if (ImGui::Checkbox("床", &m_useGround)) ApplyGround();
+        if (ImGui::Checkbox("床", &m_useGround)) {
+            ApplyGround();
+        }
         if (ImGui::Checkbox("可動域を学習", &m_learnLimits) && m_rig)
             m_rig->SetLimitLearning(m_learnLimits, 0.09f);
 
@@ -281,7 +295,9 @@ public:
     void Draw(Viewport2D& view) override
     {
         view.DrawGrid(0.5f);
-        if (m_useGround) view.DrawGroundLine(0.0f, colors::kGround);
+        if (m_useGround) {
+            view.DrawGroundLine(0.0f, colors::kGround);
+        }
 
         // クリップの骨格。物理を切っても必ずここへ戻るべき «正解»。
         if (m_showClip) {
@@ -316,7 +332,9 @@ public:
             }
         }
 
-        if (m_rig && m_showCom) view.DrawPoint(CenterOfMass(*m_rig), colors::kContact, 5.0f);
+        if (m_rig && m_showCom) {
+            view.DrawPoint(CenterOfMass(*m_rig), colors::kContact, 5.0f);
+        }
     }
 
     void ConfigureView(Viewport2D& view) override
@@ -378,8 +396,11 @@ private:
         if (!m_rig) {
             return;
         }
-        if (m_useGround) m_rig->SetGround(0.0f, 0.9f);
-        else             m_rig->DisableGround();
+        if (m_useGround) {
+            m_rig->SetGround(0.0f, 0.9f);
+        } else {
+            m_rig->DisableGround();
+        }
     }
 
     void Rebuild()
@@ -434,6 +455,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<BenchScene> MakeRagdollScene() { return std::make_unique<RagdollScene>(); }
+std::unique_ptr<BenchScene> MakeRagdollScene()
+{
+    return std::make_unique<RagdollScene>();
+}
 
 } // namespace fbzz::bench

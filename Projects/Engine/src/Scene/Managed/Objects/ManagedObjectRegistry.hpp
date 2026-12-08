@@ -16,7 +16,12 @@ namespace managed_detail {
 /// @note メインスレッド限定。Scene の破棄通知は pointer 比較だけで記録を回収し、managed callback を呼ばない。
 class ManagedObjectRegistry final {
 public:
-    struct Record { Scene* scene; uint64_t sceneGeneration; EntityID entity; std::string guid; };
+    struct Record {
+        Scene* scene;
+        uint64_t sceneGeneration;
+        EntityID entity;
+        std::string guid;
+    };
     FBZZ_ENGINE_API ManagedObjectRegistry();
     FBZZ_ENGINE_API ~ManagedObjectRegistry();
     ManagedObjectRegistry(const ManagedObjectRegistry&) = delete;

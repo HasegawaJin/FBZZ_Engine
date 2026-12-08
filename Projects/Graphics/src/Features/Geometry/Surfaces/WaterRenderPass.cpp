@@ -46,8 +46,10 @@ bool IsAnyWaterVisibleInView(RenderPassContext& ctx, const RenderInputs& scene)
         auto low = input.aabbMin, high = input.aabbMax;
         math::Vector2 outerMin, outerMax;
         if (ResolveWaterHorizonRectangle(input, ctx.camera, outerMin, outerMax)) {
-            low.x = outerMin.x; low.z = outerMin.y;
-            high.x = outerMax.x; high.z = outerMax.y;
+            low.x = outerMin.x;
+            low.z = outerMin.y;
+            high.x = outerMax.x;
+            high.z = outerMax.y;
         }
         if (!ctx.frustumCullingEnabled
             || WaterPatchVisitor::IsAabbVisible(frustum, input.constants.worldMatrix, low, high, input.margin)) {
@@ -161,7 +163,10 @@ void DrawWaterCrestSpray(RenderPassContext& ctx, const RenderInputs& scene, cons
 
 /// @name IRenderPass
 
-std::string_view WaterRenderPass::Name() const { return "WaterForward"; }
+std::string_view WaterRenderPass::Name() const
+{
+    return "WaterForward";
+}
 
 void WaterRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {

@@ -94,7 +94,12 @@ uint64_t Hash(std::string_view text)
     }
     return h ? h : 1;
 }
-std::string Dump(const toml::table& table) { std::ostringstream s; s << table; return s.str(); }
+std::string Dump(const toml::table& table)
+{
+    std::ostringstream s;
+    s << table;
+    return s.str();
+}
 
 bool ResolvePath(const EditorContext& ctx, const std::string& reference, std::filesystem::path& absolute, std::string& relative)
 {
@@ -122,7 +127,8 @@ bool ResolvePath(const EditorContext& ctx, const std::string& reference, std::fi
 
 bool MakeDirectory(const std::filesystem::path& path, std::string& error)
 {
-    std::error_code ec; std::filesystem::create_directories(path.parent_path(), ec);
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
     if (ec) {
         error = "Cannot create world asset directory: " + ec.message();
         return false;
@@ -153,7 +159,11 @@ bool EnsureMeta(const std::filesystem::path& path, const std::string& owner, con
                 return false;
             }
         } else {
-            std::error_code ec;if(std::filesystem::exists(util::path_util::FromUtf8(asset::MetaSidecarPath(utf8)),ec)||ec){error="Cannot read existing asset metadata";return false;}
+            std::error_code ec;
+            if (std::filesystem::exists(util::path_util::FromUtf8(asset::MetaSidecarPath(utf8)), ec) || ec) {
+                error = "Cannot read existing asset metadata";
+                return false;
+            }
             guid = asset::AssetDatabase::DeriveGuid(owner, relative);
             const std::string other = asset::AssetDatabase::PathFromGuid(guid);
             if (!other.empty() && asset::AssetManager::CanonicalKey(other) != asset::AssetManager::CanonicalKey(utf8)) {
@@ -176,8 +186,14 @@ bool EnsureMeta(const std::filesystem::path& path, const std::string& owner, con
 
 bool WriteText(const EditorContext& ctx, const std::string& relative, const std::string& content, const std::string& owner, std::string& reference, std::string& error)
 {
-    std::filesystem::path path; std::string canonical;
-    if (!ResolvePath(ctx, relative, path, canonical) || !MakeDirectory(path, error)) { if (error.empty()) error = "World output must remain inside project Assets"; return false; }
+    std::filesystem::path path;
+    std::string canonical;
+    if (!ResolvePath(ctx, relative, path, canonical) || !MakeDirectory(path, error)) {
+        if (error.empty()) {
+            error = "World output must remain inside project Assets";
+        }
+        return false;
+    }
     std::string existing;
     if (util::file_io::ReadText(path, existing)) {
         if (existing != content) {
@@ -193,8 +209,14 @@ bool WriteText(const EditorContext& ctx, const std::string& relative, const std:
 
 bool WriteInstances(const EditorContext& ctx, const std::string& relative, const asset::MeshInstancesAsset& data, const std::string& owner, std::string& reference, std::string& error)
 {
-    std::filesystem::path path; std::string canonical;
-    if (!ResolvePath(ctx, relative, path, canonical) || !MakeDirectory(path, error)) { if (error.empty()) error = "Instance output must remain inside project Assets"; return false; }
+    std::filesystem::path path;
+    std::string canonical;
+    if (!ResolvePath(ctx, relative, path, canonical) || !MakeDirectory(path, error)) {
+        if (error.empty()) {
+            error = "Instance output must remain inside project Assets";
+        }
+        return false;
+    }
     std::error_code ec;
     if (std::filesystem::exists(path, ec)) {
         asset::MeshInstancesAsset existing;
@@ -258,7 +280,8 @@ bool HasHlodMaterials(std::span<const asset::InstanceMeshPart> parts)
 
 std::string InstanceKey(const asset::InstanceSetAsset& instances)
 {
-    std::ostringstream s; s << std::setprecision(9);
+    std::ostringstream s;
+    s << std::setprecision(9);
     for (const auto& part : instances.Parts()) {
         s << part.meshPath << '\n' << part.materialPath << '\n' << part.lod << '\n';
     }
@@ -498,11 +521,13 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     if (!scene::ValidateWorldCellGrid(grid,error)) {
         return OpResult::Err("BAD_GRID",error);
     }
-    std::filesystem::path manifestPath; std::string manifestRelative;
+    std::filesystem::path manifestPath;
+    std::string manifestRelative;
     if (!ResolvePath(ctx,settings.manifestPath,manifestPath,manifestRelative) || asset::ClassifyAssetExtension(util::path_util::ToUtf8(manifestPath.extension())) != asset::AssetKind::WorldCells) {
         return OpResult::Err("BAD_PATH","Manifest must be a .worldcells asset in this project's Assets directory");
     }
-    std::string priorManifest;const bool hadManifest=util::file_io::ReadText(manifestPath,priorManifest);
+    std::string priorManifest;
+    const bool hadManifest = util::file_io::ReadText(manifestPath, priorManifest);
     const int maxCells = args.GetInt("maxCells",4096), maxInstances = args.GetInt("maxInstances",1048576);
     if (maxCells < 1 || maxCells > 4096 || maxInstances < 1 || maxInstances > 1048576) {
         return OpResult::Err("BAD_ARG","Invalid cell or instance bake budget");
@@ -522,7 +547,8 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
         if (const auto* object = value.as_table()) {
             records.emplace((*object)["instanceId"].value_or(std::string{}),*object);
         }
-    std::vector<Source> sources; size_t pinned = 0, total = 0;
+    std::vector<Source> sources;
+    size_t pinned = 0, total = 0;
     for (auto& node : ctx.activeScene->GameObjects()) {
         if (node.IsRuntimeGenerated() || !node.activeInHierarchy() || node.GetID() == manager->GetID()) {
             continue;
@@ -565,7 +591,8 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
             sources.push_back(std::move(source));
             continue;
         }
-        auto* instances = node.GetComponent<scene::InstancedMeshComponent>(); auto* mesh = node.GetComponent<scene::MeshRenderer>();
+        auto* instances = node.GetComponent<scene::InstancedMeshComponent>();
+        auto* mesh = node.GetComponent<scene::MeshRenderer>();
         if (farOnlyMesh && (!mesh || instances || terrain || node.GetParent() || !node.prefabAssetPath.empty())) {
             return OpResult::Err("INVALID_HLOD_PROXY", "A far-only mesh must be a standalone MeshRenderer: " + node.name);
         }
@@ -628,7 +655,9 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
             }
             source.parts.push_back({mesh->meshPath,material?material->GetMaterialPath():std::string{},0});
             source.heights={0.0f};
-            renderer::InstancePlacement p; p.id=1; source.placements.push_back(p);
+            renderer::InstancePlacement p;
+            p.id = 1;
+            source.placements.push_back(p);
             if(source.actor.empty()) {
                 return OpResult::Err("SERIALIZE_FAILED","Static actor was not captured");
             }
@@ -655,7 +684,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
         }
         sources.push_back(std::move(source));
     }
-    std::sort(sources.begin(),sources.end(),[](const auto& a,const auto& b){return a.id<b.id;});
+    std::sort(sources.begin(), sources.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     std::set<std::string> candidateIds;for(const auto& s:sources)if(!candidateIds.insert(s.id).second)return OpResult::Err("DUPLICATE_ID","Authored source identities must be unique");
     std::set<std::string> terrainIds;
     for (const auto& source : sources) if (source.terrain) terrainIds.insert(source.id);
@@ -686,10 +715,14 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     }
     for (size_t i = 0; i < pendingPins.size(); ++i) {
         const auto edges = referenceGraph.find(pendingPins[i]);
-        if (edges != referenceGraph.end()) for (const auto& target : edges->second) pin(target);
+        if (edges != referenceGraph.end()) {
+            for (const auto& target : edges->second) {
+                pin(target);
+            }
+        }
     }
     pinned+=pinnedIds.size();
-    std::erase_if(sources,[&](const auto& source){return pinnedIds.contains(source.id);});
+    std::erase_if(sources, [&](const auto& source) { return pinnedIds.contains(source.id); });
     total=0;
     for(const auto& source:sources)if(!source.lightProbe)total+=source.placements.size();
     if (sources.empty()) {
@@ -733,7 +766,8 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     std::map<scene::WorldCellId,CellDraft> drafts;
     const std::string owner=manager->instanceId;
     const auto folderPath=util::path_util::FromUtf8(manifestRelative).parent_path()/(manifestPath.stem().string()+".cells");
-    std::string folder=util::path_util::ToUtf8(folderPath);std::replace(folder.begin(),folder.end(),'\\','/');
+    std::string folder = util::path_util::ToUtf8(folderPath);
+    std::replace(folder.begin(), folder.end(), '\\', '/');
     const size_t maxCellBytes = static_cast<size_t>((std::max)(settings.maxCellMegabytes, 0)) * 1024 * 1024;
     for (const auto& [cell, tile] : terrainTiles) {
         const auto& source = sources[tile.source];
@@ -821,7 +855,9 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
             draft.identityText+=signature;
             Dependencies(draft,s.parts,reference);
         } else {
-            toml::table object=s.actor;object.insert_or_assign("parent","");object.insert_or_assign("parentInstanceId","");
+            toml::table object = s.actor;
+            object.insert_or_assign("parent", "");
+            object.insert_or_assign("parentInstanceId", "");
             object.insert_or_assign("WorldHlodSourceComponent",toml::table{{"includeHlod",s.hlod},{"farOnlyMesh",s.farOnlyMesh}});
             if (s.farOnlyMesh) {
                 object["MeshRenderer"].as_table()->insert_or_assign("enabled", false);
@@ -840,7 +876,8 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
             IncludeTransformed(draft,s.bounds,math::Matrix4::TRS(origin,math::Quaternion::Identity(),math::Vector3::ONE)*math::Matrix4::TRS(p.position,math::Quaternion::FromEuler(p.eulerRadians),p.scale));
         }
     }
-    scene::WorldPartitionManifest manifest;manifest.grid=grid;
+    scene::WorldPartitionManifest manifest;
+    manifest.grid = grid;
     for(const auto& s:sources) {
         manifest.sourceInstanceIds.push_back(s.id);
     }
@@ -850,7 +887,10 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
         const auto& proxy=proxies[i];
         const std::string signature=std::to_string(Hash(InstanceKey(proxy.proxy.instances)));
         const std::string relative=folder+"/"+scene::WorldCellName(proxy.cell)+"/hlod_"+asset::AssetDatabase::DeriveGuid(owner,signature+std::to_string(i))+".meshinstances";
-        std::string reference;if(!WriteInstances(ctx,relative,proxy.proxy,owner,reference,error))return OpResult::Err("WRITE_FAILED",error);
+        std::string reference;
+        if (!WriteInstances(ctx, relative, proxy.proxy, owner, reference, error)) {
+            return OpResult::Err("WRITE_FAILED", error);
+        }
         proxyObjects[proxy.cell].push_back(InstanceNode("World HLOD "+scene::WorldCellName(proxy.cell)+" / "+std::to_string(i),asset::AssetDatabase::DeriveGuid(owner,"hlod:"+scene::WorldCellName(proxy.cell)+":"+signature+":"+std::to_string(i)),proxy.origin,proxy.layer,proxy.castShadows,reference));
         if(!drafts.contains(proxy.cell)) {
             return OpResult::Err("CELL_MISMATCH","HLOD output escaped its near-cell ownership");
@@ -858,14 +898,19 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     }
     std::string revisionKey;
     for(auto& [cell,draft]:drafts){
-        scene::WorldPartitionCell entry;entry.id=cell;entry.bounds=draft.bounds;
+        scene::WorldPartitionCell entry;
+        entry.id = cell;
+        entry.bounds = draft.bounds;
         const std::string nearText=Dump(toml::table{{"scene",toml::table{{"format_version",2}}},{"gameobjects",std::move(draft.objects)}});
         if (draft.terrainBytes != 0 && nearText.size() > maxCellBytes - draft.terrainBytes) {
             return OpResult::Err("BUDGET_EXCEEDED", "Terrain and near payload exceed the cell byte budget");
         }
         entry.revision=Hash(nearText+draft.identityText);
         entry.nearPath=folder+"/"+scene::WorldCellName(cell)+"/near_"+std::to_string(entry.revision)+".scene";
-        std::string unused;if(!WriteText(ctx,entry.nearPath,nearText,owner,unused,error))return OpResult::Err("WRITE_FAILED",error);
+        std::string unused;
+        if (!WriteText(ctx, entry.nearPath, nearText, owner, unused, error)) {
+            return OpResult::Err("WRITE_FAILED", error);
+        }
         if(auto found=proxyObjects.find(cell);found!=proxyObjects.end()){
             const auto text=Dump(toml::table{{"scene",toml::table{{"format_version",2}}},{"gameobjects",std::move(found->second)}});
             if (draft.terrainBytes != 0 && text.size() > maxCellBytes - draft.terrainBytes) {
@@ -876,7 +921,7 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
                 return OpResult::Err("WRITE_FAILED",error);
             }
         }
-        std::sort(draft.dependencies.begin(),draft.dependencies.end(),[](const auto& a,const auto& b){return std::tie(a.typeName,a.reference)<std::tie(b.typeName,b.reference);});
+        std::sort(draft.dependencies.begin(), draft.dependencies.end(), [](const auto& a, const auto& b) { return std::tie(a.typeName, a.reference) < std::tie(b.typeName, b.reference); });
         draft.dependencies.erase(std::unique(draft.dependencies.begin(),draft.dependencies.end()),draft.dependencies.end());
         entry.dependencies=std::move(draft.dependencies);
         revisionKey+=entry.nearPath+entry.hlodPath;
@@ -889,8 +934,12 @@ OpResult BakeWorldCells(OpContext& context, const OpArgs& args)
     if(!MakeDirectory(manifestPath,error)) {
         return OpResult::Err("WRITE_FAILED",error);
     }
-    std::string reference;if(!EnsureMeta(manifestPath,owner,manifestRelative,reference,error))return OpResult::Err("META_FAILED",error);
-    std::string current;const bool hasCurrent=util::file_io::ReadText(manifestPath,current);
+    std::string reference;
+    if (!EnsureMeta(manifestPath, owner, manifestRelative, reference, error)) {
+        return OpResult::Err("META_FAILED", error);
+    }
+    std::string current;
+    const bool hasCurrent = util::file_io::ReadText(manifestPath, current);
     if(hasCurrent!=hadManifest||(hadManifest&&current!=priorManifest)) {
         return OpResult::Err("STALE_MANIFEST","Manifest changed while cells were built");
     }
@@ -928,7 +977,8 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
         return OpResult::Err("NO_PARTITION",error);
     }
     const auto& settings=*manager->GetComponent<scene::WorldPartitionComponent>();
-    std::filesystem::path manifestPath;std::string relative;
+    std::filesystem::path manifestPath;
+    std::string relative;
     if(!ResolvePath(ctx,settings.manifestPath,manifestPath,relative)) {
         return OpResult::Err("BAD_PATH","Invalid project manifest path");
     }
@@ -951,7 +1001,8 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
     std::vector<Source> sources;
     std::map<scene::WorldCellId,toml::array> objects;
     for(const auto& cell:manifest.cells){
-        std::filesystem::path path;std::string normalized,text;
+        std::filesystem::path path;
+        std::string normalized, text;
         if(!ResolvePath(ctx,cell.nearPath,path,normalized)||!util::file_io::ReadText(path,text)) {
             return OpResult::Err("READ_FAILED","Cannot read baked near payload");
         }
@@ -1015,7 +1066,10 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
                 const auto* material=node.GetComponent<scene::MaterialComponent>();
                 source.parts.push_back({mesh->meshPath,material?material->GetMaterialPath():std::string{},0});
                 source.heights={0.0f};
-                renderer::InstancePlacement placement;placement.id=1;source.placements.push_back(placement);source.shadows=mesh->castShadows;
+                renderer::InstancePlacement placement;
+                placement.id = 1;
+                source.placements.push_back(placement);
+                source.shadows = mesh->castShadows;
             }else {
                 continue;
             }
@@ -1036,12 +1090,16 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
     if(!scene::BuildWorldHlod(views,{manifest.grid,static_cast<uint32_t>(maxGroups),static_cast<uint32_t>(maxInstances)},proxies,error)) {
         return OpResult::Err("HLOD_FAILED",error);
     }
-    std::string folder=util::path_util::ToUtf8(util::path_util::FromUtf8(relative).parent_path()/(manifestPath.stem().string()+".cells"));std::replace(folder.begin(),folder.end(),'\\','/');
+    std::string folder = util::path_util::ToUtf8(util::path_util::FromUtf8(relative).parent_path() / (manifestPath.stem().string() + ".cells"));
+    std::replace(folder.begin(), folder.end(), '\\', '/');
     for(size_t i=0;i<proxies.size();++i){
         const auto& p=proxies[i];
         const auto signature=std::to_string(Hash(InstanceKey(p.proxy.instances)));
         const std::string output=folder+"/"+scene::WorldCellName(p.cell)+"/hlod_"+asset::AssetDatabase::DeriveGuid(manager->instanceId,signature+std::to_string(i))+".meshinstances";
-        std::string reference;if(!WriteInstances(ctx,output,p.proxy,manager->instanceId,reference,error))return OpResult::Err("WRITE_FAILED",error);
+        std::string reference;
+        if (!WriteInstances(ctx, output, p.proxy, manager->instanceId, reference, error)) {
+            return OpResult::Err("WRITE_FAILED", error);
+        }
         objects[p.cell].push_back(InstanceNode("World HLOD "+scene::WorldCellName(p.cell)+" / "+std::to_string(i),asset::AssetDatabase::DeriveGuid(manager->instanceId,"hlod:"+scene::WorldCellName(p.cell)+":"+signature+":"+std::to_string(i)),p.origin,p.layer,p.castShadows,reference));
     }
     std::string revision;
@@ -1050,18 +1108,27 @@ OpResult BuildWorldHlod(OpContext& context, const OpArgs& args)
         if(auto found=objects.find(cell.id);found!=objects.end()){
             const std::string text=Dump(toml::table{{"scene",toml::table{{"format_version",2}}},{"gameobjects",std::move(found->second)}});
             cell.hlodPath=folder+"/"+scene::WorldCellName(cell.id)+"/hlod_"+std::to_string(Hash(text))+".scene";
-            std::string reference;if(!WriteText(ctx,cell.hlodPath,text,manager->instanceId,reference,error))return OpResult::Err("WRITE_FAILED",error);
+            std::string reference;
+            if (!WriteText(ctx, cell.hlodPath, text, manager->instanceId, reference, error)) {
+                return OpResult::Err("WRITE_FAILED", error);
+            }
         }
         revision+=cell.nearPath+cell.hlodPath;
     }
     for(const auto& [cell,array]:objects)if(std::none_of(manifest.cells.begin(),manifest.cells.end(),[&](const auto& c){return c.id==cell;}))return OpResult::Err("CELL_MISMATCH","Proxy ownership does not match persisted near cells");
     manifest.revision=Hash(revision);
-    std::string current;if(!util::file_io::ReadText(manifestPath,current)||current!=before)return OpResult::Err("STALE_MANIFEST","Manifest changed while HLOD was built");
+    std::string current;
+    if (!util::file_io::ReadText(manifestPath, current) || current != before) {
+        return OpResult::Err("STALE_MANIFEST", "Manifest changed while HLOD was built");
+    }
     std::string manifestReference;
     if(!EnsureMeta(manifestPath,manager->instanceId,relative,manifestReference,error)) {
         return OpResult::Err("META_FAILED",error);
     }
-    std::string published;if(!scene::SerializeWorldPartitionManifest(manifest,published,error))return OpResult::Err("MANIFEST_INVALID",error);
+    std::string published;
+    if (!scene::SerializeWorldPartitionManifest(manifest, published, error)) {
+        return OpResult::Err("MANIFEST_INVALID", error);
+    }
     const bool unchanged=published==before;
     if(!unchanged&&!scene::SaveWorldPartitionManifest(util::path_util::ToUtf8(manifestPath),manifest,error)) {
         return OpResult::Err("WRITE_FAILED",error);

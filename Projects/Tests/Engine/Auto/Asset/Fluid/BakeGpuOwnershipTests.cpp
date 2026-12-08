@@ -87,13 +87,19 @@ protected:
 };
 /// @brief Gas switch returns original resources and destructor cleans up.
 TEST_F(BakeGpuOwnershipTest, GasSwitchReturnsOriginalResourcesAndDestructorCleansUp)
-{ SwitchAndRelease<asset::FluidGpuSolver>(fluid::FluidKind::Gas); }
+{
+    SwitchAndRelease<asset::FluidGpuSolver>(fluid::FluidKind::Gas);
+}
 /// @brief Liquid switch returns original resources and destructor cleans up.
 TEST_F(BakeGpuOwnershipTest, LiquidSwitchReturnsOriginalResourcesAndDestructorCleansUp)
-{ SwitchAndRelease<asset::FluidGpuLiquidSolver>(fluid::FluidKind::Liquid); }
+{
+    SwitchAndRelease<asset::FluidGpuLiquidSolver>(fluid::FluidKind::Liquid);
+}
 /// @brief Gas reset and failed initialization preserve unrelated resources.
 TEST_F(BakeGpuOwnershipTest, GasResetAndFailedInitializationPreserveUnrelatedResources)
-{ ResetAndFailure<asset::FluidGpuSolver>(fluid::FluidKind::Gas); }
+{
+    ResetAndFailure<asset::FluidGpuSolver>(fluid::FluidKind::Gas);
+}
 /// @brief Gas solver registered as a resource owner releases its state on Reset and rebuilds on Initialize.
 TEST_F(BakeGpuOwnershipTest, GasSolverIsReleasedByResetHookAndRebuilt)
 {
@@ -116,7 +122,9 @@ TEST_F(BakeGpuOwnershipTest, GasSolverIsReleasedByResetHookAndRebuilt)
 }
 /// @brief Liquid reset and failed initialization preserve unrelated resources.
 TEST_F(BakeGpuOwnershipTest, LiquidResetAndFailedInitializationPreserveUnrelatedResources)
-{ ResetAndFailure<asset::FluidGpuLiquidSolver>(fluid::FluidKind::Liquid); }
+{
+    ResetAndFailure<asset::FluidGpuLiquidSolver>(fluid::FluidKind::Liquid);
+}
 
 /// @brief Moving owned handle transfers exactly one release responsibility.
 TEST_F(BakeGpuOwnershipTest, MovingOwnedHandleTransfersExactlyOneReleaseResponsibility)

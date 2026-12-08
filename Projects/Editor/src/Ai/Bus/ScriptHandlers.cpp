@@ -98,8 +98,9 @@ JsonValue ResolveReference(scene::Scene& activeScene, scene::EntityID entity, co
     const char* status = target ? "resolved" : entity.IsValid() ? "missing" : "none";
     if (target && !expectedType.empty() && expectedType != "GameObject") {
         const auto component = component_reflection::Inspect(*target, expectedType);
-        if (component.known) status = component.present ? "resolved" : "typeMismatch";
-        else {
+        if (component.known) {
+            status = component.present ? "resolved" : "typeMismatch";
+        } else {
             int matches = 0;
             if (const auto* scripts = target->GetComponent<scene::ScriptComponent>()) {
                 for (const auto& entry : scripts->scripts)

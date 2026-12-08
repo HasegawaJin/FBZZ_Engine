@@ -214,7 +214,8 @@ void RestoreEnvelopes(GameObject& gameObject)
     //       自分が書いたキーだけを消す (手で足した override を巻き込まないため)。
     if (auto* env = gameObject.GetComponent<VFXMaterialEnvelope>()) {
         if (auto* material = gameObject.GetComponent<MaterialComponent>()) {
-            auto edit = material->BeginAuthoringEdit(); auto& values = edit.Draft();
+            auto edit = material->BeginAuthoringEdit();
+            auto& values = edit.Draft();
             if (!env->writtenColorParam.empty()) {
                 values.paramOverrides.erase(env->writtenColorParam);
             }
@@ -343,7 +344,8 @@ void ApplyEnvelopes(GameObject& gameObject, float progress)
 
     if (auto* env = gameObject.GetComponent<VFXMaterialEnvelope>(); env != nullptr && env->enabled) {
         if (auto* material = gameObject.GetComponent<MaterialComponent>()) {
-            auto edit = material->BeginAuthoringEdit(); auto& values = edit.Draft();
+            auto edit = material->BeginAuthoringEdit();
+            auto& values = edit.Draft();
             // 書いたキーを覚えておく。RestoreEnvelopes がこれだけを取り除く。
             if (env->useColorGradient && !env->colorParamName.empty()) {
                 const math::Vector4 color = env->colorGradient.Evaluate(progress);
@@ -581,8 +583,9 @@ void UpdateRoot(SystemContext& ctx, GameObject& owner, VFXComponent& vfx, bool n
         && vfx.editorScrubFrame + 2 >= ctx.frameCount;
     if (scrubbing) {
         vfx.time = vfx.editorScrubTime;
+    } else if (vfx.playing) {
+        vfx.time += ctx.dt * (std::max)(vfx.speed, 0.0f);
     }
-    else if (vfx.playing) vfx.time += ctx.dt * (std::max)(vfx.speed, 0.0f);
 
     ApplySubtree(owner, vfx);
     vfx.pendingTriggers.clear();

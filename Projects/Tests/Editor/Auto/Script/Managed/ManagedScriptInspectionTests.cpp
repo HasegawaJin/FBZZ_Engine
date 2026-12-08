@@ -77,9 +77,17 @@ protected:
         JsonValue payload = JsonValue::MakeObject();
         payload.Set("t", JsonValue(type));
         payload.Set("id", JsonValue(id));
-        if (std::string_view(type) == "script.catalog") payload.Set("type", JsonValue(id));
-        if (!scriptId.empty()) payload.Set("scriptId", JsonValue(scriptId));
-        if (options) for (const auto& [key, value] : options->AsObject()) payload.Set(key, value);
+        if (std::string_view(type) == "script.catalog") {
+            payload.Set("type", JsonValue(id));
+        }
+        if (!scriptId.empty()) {
+            payload.Set("scriptId", JsonValue(scriptId));
+        }
+        if (options) {
+            for (const auto& [key, value] : options->AsObject()) {
+                payload.Set(key, value);
+            }
+        }
         JsonValue request = JsonValue::MakeObject();
         request.Set("protocol", JsonValue(editor::ai::kEditorProtocol));
         request.Set("id", JsonValue("managed-inspection-test"));
@@ -123,13 +131,15 @@ TEST_F(ManagedScriptInspectionTest, ReturnsSafeFieldsAndOriginalFaultWithoutRunn
     ASSERT_TRUE(runtime.Load(FBZZ_MANAGED_FIXTURE_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
     const auto trap = Send("script.catalog", "ManagedFixtures.DiscoveryConstructorTrapComponent");
     ASSERT_NE(trap.Find("result"), nullptr) << editor::ai::SerializeJson(trap);
-    const auto& trapTypes = trap.Find("result")->Find("types")->AsArray(); ASSERT_EQ(trapTypes.size(), 1u);
+    const auto& trapTypes = trap.Find("result")->Find("types")->AsArray();
+    ASSERT_EQ(trapTypes.size(), 1u);
     EXPECT_EQ(trapTypes.front().Find("defaultSource")->AsString(), "inert_schema");
     ASSERT_NE(Schema(trapTypes.front(), "value", "fields"), nullptr);
     EXPECT_EQ(Schema(trapTypes.front(), "value", "fields")->Find("default")->AsInt(), 0);
     const auto staticTrap = Send("script.catalog", "ManagedFixtures.DiscoveryStaticConstructorTrapComponent");
     ASSERT_NE(staticTrap.Find("result"), nullptr) << editor::ai::SerializeJson(staticTrap);
-    const auto& staticTypes = staticTrap.Find("result")->Find("types")->AsArray(); ASSERT_EQ(staticTypes.size(), 1u);
+    const auto& staticTypes = staticTrap.Find("result")->Find("types")->AsArray();
+    ASSERT_EQ(staticTypes.size(), 1u);
     EXPECT_EQ(staticTypes.front().Find("defaultSource")->AsString(), "inert_schema");
     const auto catalogResponse = Send("script.catalog", "ManagedFixtures.FaultObservationComponent");
     ASSERT_NE(catalogResponse.Find("result"), nullptr) << editor::ai::SerializeJson(catalogResponse);
@@ -167,14 +177,19 @@ TEST_F(ManagedScriptInspectionTest, ReturnsSafeFieldsAndOriginalFaultWithoutRunn
     JsonValue settings = JsonValue::MakeObject();
     settings.Set("target", JsonValue(targetGuid));
     JsonValue targets = JsonValue::MakeArray();
-    targets.Push(JsonValue(targetGuid)); targets.Push(JsonValue{}); targets.Push(JsonValue("missing-object-guid")); targets.Push(JsonValue(targetGuid));
+    targets.Push(JsonValue(targetGuid));
+    targets.Push(JsonValue{});
+    targets.Push(JsonValue("missing-object-guid"));
+    targets.Push(JsonValue(targetGuid));
     settings.Set("targets", std::move(targets));
     JsonValue nested = JsonValue::MakeObject();
     nested.Set("label", JsonValue("plain value"));
     nested.Set("target", JsonValue(targetGuid));
     // 構造値の復元は constructor を呼ばないため、保持する値は入力に明示する。
     nested.Set("$version", JsonValue(23));
-    JsonValue weights = JsonValue::MakeArray(); weights.Push(JsonValue(1.0)); weights.Push(JsonValue(2.0));
+    JsonValue weights = JsonValue::MakeArray();
+    weights.Push(JsonValue(1.0));
+    weights.Push(JsonValue(2.0));
     nested.Set("weights", std::move(weights));
     JsonValue rotations = JsonValue::MakeArray();
     JsonValue rotation = JsonValue::MakeArray();
@@ -304,7 +319,9 @@ TEST_F(ManagedScriptInspectionTest, LargeArraySummaryAndSnapshotPagesUseTheActua
     ASSERT_NE(adapter, nullptr);
     std::string values = R"({"settings":{"weights":[)";
     for (int index = 0; index < 50000; ++index) {
-        if (index) values += ',';
+        if (index) {
+            values += ',';
+        }
         values += std::to_string(index);
     }
     values += "]}}";
@@ -319,7 +336,9 @@ TEST_F(ManagedScriptInspectionTest, LargeArraySummaryAndSnapshotPagesUseTheActua
     EXPECT_EQ(deferred->Find("$deferred")->AsString(), "/settings/weights");
     EXPECT_FALSE(summary.Find("result")->Find("snapshot")->AsBool());
     JsonValue page = JsonValue::MakeObject();
-    page.Set("path", JsonValue("/settings/weights")); page.Set("start", JsonValue(45000)); page.Set("count", JsonValue(3));
+    page.Set("path", JsonValue("/settings/weights"));
+    page.Set("start", JsonValue(45000));
+    page.Set("count", JsonValue(3));
     const auto first = Send("script.inspect", owner.instanceId, handle, &page);
     ASSERT_NE(first.Find("result"), nullptr) << editor::ai::SerializeJson(first);
     const auto* observation = first.Find("result")->Find("observation");
@@ -328,11 +347,14 @@ TEST_F(ManagedScriptInspectionTest, LargeArraySummaryAndSnapshotPagesUseTheActua
     EXPECT_EQ(observation->Find("nextStart")->AsInt64(), 45003);
     const std::string token = observation->Find("observationId")->AsString();
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"settings":{"weights":[-1]}})"));
-    page.Set("observationId", JsonValue(token)); page.Set("start", JsonValue(45003));
+    page.Set("observationId", JsonValue(token));
+    page.Set("start", JsonValue(45003));
     const auto next = Send("script.inspect", owner.instanceId, handle, &page);
     ASSERT_NE(next.Find("result"), nullptr) << editor::ai::SerializeJson(next);
     EXPECT_EQ(next.Find("result")->Find("observation")->Find("items")->AsArray().front().AsInt(), 45003);
-    JsonValue close = JsonValue::MakeObject(); close.Set("observationId", JsonValue(token)); close.Set("close", JsonValue(true));
+    JsonValue close = JsonValue::MakeObject();
+    close.Set("observationId", JsonValue(token));
+    close.Set("close", JsonValue(true));
     const auto closed = Send("script.inspect", owner.instanceId, handle, &close);
     ASSERT_NE(closed.Find("result"), nullptr);
     EXPECT_TRUE(closed.Find("result")->Find("closed")->AsBool());
@@ -353,17 +375,20 @@ TEST_F(ManagedScriptInspectionTest, PublicSavedScriptIdsReacquireDuplicateTypesA
         entry.script = scene::ScriptFactory::Create("cs-internal:ManagedFixtures.HealthComponent", entry.savedScriptId);
         ASSERT_NE(entry.script, nullptr);
         entry.script->SetContext(AttachedScene(), &owner);
-        auto* adapter = runtime.FindAdapter(entry.script.get()); ASSERT_NE(adapter, nullptr);
+        auto* adapter = runtime.FindAdapter(entry.script.get());
+        ASSERT_NE(adapter, nullptr);
         ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"health\":" + std::to_string(health) + "}"));
     }
     const auto initial = Send("node.components", ownerGuid);
     ASSERT_NE(initial.Find("result"), nullptr);
     const auto& rows = initial.Find("result")->Find("scripts")->AsArray();
     ASSERT_EQ(rows.size(), 2u);
-    ASSERT_NE(rows[0].Find("savedScriptId"), nullptr); ASSERT_NE(rows[1].Find("savedScriptId"), nullptr);
+    ASSERT_NE(rows[0].Find("savedScriptId"), nullptr);
+    ASSERT_NE(rows[1].Find("savedScriptId"), nullptr);
     const std::string first = rows[0].Find("savedScriptId")->AsString(), second = rows[1].Find("savedScriptId")->AsString();
     const std::string originalHandle = rows[0].Find("scriptId")->AsString();
-    EXPECT_FALSE(first.empty()); EXPECT_NE(first, second);
+    EXPECT_FALSE(first.empty());
+    EXPECT_NE(first, second);
     EXPECT_NE(rows[0].Find("scriptId")->AsString(), rows[1].Find("scriptId")->AsString());
     const auto verify = [&]() {
         const auto listed = Send("node.components", ownerGuid);
@@ -375,11 +400,17 @@ TEST_F(ManagedScriptInspectionTest, PublicSavedScriptIdsReacquireDuplicateTypesA
         EXPECT_EQ(current.size(), 2u);
         for (const auto& row : current) {
             const auto* persistent = row.Find("savedScriptId");
-            EXPECT_NE(persistent, nullptr); if (!persistent) continue;
+            EXPECT_NE(persistent, nullptr);
+            if (!persistent) {
+                continue;
+            }
             const std::string saved = persistent->AsString();
             EXPECT_TRUE(saved == first || saved == second);
             const auto inspected = Send("script.inspect", ownerGuid, row.Find("scriptId")->AsString());
-            EXPECT_NE(inspected.Find("result"), nullptr); if (!inspected.Find("result")) continue;
+            EXPECT_NE(inspected.Find("result"), nullptr);
+            if (!inspected.Find("result")) {
+                continue;
+            }
             EXPECT_EQ(inspected.Find("result")->Find("savedScriptId")->AsString(), saved);
             EXPECT_EQ(inspected.Find("result")->Find("fields")->Find("health")->AsInt(), saved == first ? 3 : 7);
         }
@@ -387,8 +418,10 @@ TEST_F(ManagedScriptInspectionTest, PublicSavedScriptIdsReacquireDuplicateTypesA
     // Editor fixture の公開 assembly を新 ALC に再読込し、保存 ID と個体 handle の境界を検証する。
     ASSERT_TRUE(runtime.Reload(*AttachedScene(), FBZZ_MANAGED_FIXTURE_TEST_ASSEMBLY, true));
     verify();
-    const std::string text = scene::SceneSerializer::SaveToText(*AttachedScene()); ASSERT_FALSE(text.empty());
-    auto restored = scene::SceneSerializer::LoadDataFromText(text, "duplicate-identities.fbzz"); ASSERT_NE(restored, nullptr);
+    const std::string text = scene::SceneSerializer::SaveToText(*AttachedScene());
+    ASSERT_FALSE(text.empty());
+    auto restored = scene::SceneSerializer::LoadDataFromText(text, "duplicate-identities.fbzz");
+    ASSERT_NE(restored, nullptr);
     *AttachedScene() = std::move(*restored);
     verify();
     const auto current = Send("node.components", ownerGuid);

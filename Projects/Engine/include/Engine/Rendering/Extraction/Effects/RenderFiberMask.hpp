@@ -8,7 +8,10 @@
 #include <string>
 
 namespace fbzz::asset { struct MaterialAsset; }
-namespace fbzz::renderer { struct FiberMaterialSettings; class ResourceManager; }
+namespace fbzz::renderer {
+struct FiberMaterialSettings;
+class ResourceManager;
+}
 
 namespace fbzz::scene {
 

@@ -47,18 +47,30 @@ namespace {
 const char* ComponentCategoryName(scene::ComponentCategory category)
 {
     switch (category) {
-    case scene::ComponentCategory::Rendering:   return "Rendering";
-    case scene::ComponentCategory::Lighting:    return "Lighting";
-    case scene::ComponentCategory::Physics:     return "Physics";
-    case scene::ComponentCategory::Animation:   return "Animation";
-    case scene::ComponentCategory::Audio:       return "Audio";
-    case scene::ComponentCategory::Effects:     return "Effects";
-    case scene::ComponentCategory::Environment: return "Environment";
-    case scene::ComponentCategory::Navigation:  return "Navigation";
-    case scene::ComponentCategory::Terrain:     return "Terrain";
-    case scene::ComponentCategory::UI:          return "UI";
-    case scene::ComponentCategory::Misc:        return "Misc";
-    case scene::ComponentCategory::Internal:    return "Internal";
+    case scene::ComponentCategory::Rendering:
+        return "Rendering";
+    case scene::ComponentCategory::Lighting:
+        return "Lighting";
+    case scene::ComponentCategory::Physics:
+        return "Physics";
+    case scene::ComponentCategory::Animation:
+        return "Animation";
+    case scene::ComponentCategory::Audio:
+        return "Audio";
+    case scene::ComponentCategory::Effects:
+        return "Effects";
+    case scene::ComponentCategory::Environment:
+        return "Environment";
+    case scene::ComponentCategory::Navigation:
+        return "Navigation";
+    case scene::ComponentCategory::Terrain:
+        return "Terrain";
+    case scene::ComponentCategory::UI:
+        return "UI";
+    case scene::ComponentCategory::Misc:
+        return "Misc";
+    case scene::ComponentCategory::Internal:
+        return "Internal";
     }
     return "Misc";
 }
@@ -66,9 +78,12 @@ const char* ComponentCategoryName(scene::ComponentCategory category)
 const char* ComponentInspectorName(scene::ComponentInspectorMode mode)
 {
     switch (mode) {
-    case scene::ComponentInspectorMode::Automatic: return "automatic";
-    case scene::ComponentInspectorMode::Custom:    return "custom";
-    case scene::ComponentInspectorMode::Hidden:    return "hidden";
+    case scene::ComponentInspectorMode::Automatic:
+        return "automatic";
+    case scene::ComponentInspectorMode::Custom:
+        return "custom";
+    case scene::ComponentInspectorMode::Hidden:
+        return "hidden";
     }
     return "hidden";
 }
@@ -148,11 +163,16 @@ JsonValue ShaderVarsToJson(const renderer::ShaderDescriptor& descriptor)
 {
     const auto typeName = [](renderer::ShaderVarType type) -> const char* {
         switch (type) {
-        case renderer::ShaderVarType::Int:  return "int";
-        case renderer::ShaderVarType::UInt: return "uint";
-        case renderer::ShaderVarType::Bool: return "bool";
-        case renderer::ShaderVarType::Float: return "float";
-        default: return "unsupported";
+        case renderer::ShaderVarType::Int:
+            return "int";
+        case renderer::ShaderVarType::UInt:
+            return "uint";
+        case renderer::ShaderVarType::Bool:
+            return "bool";
+        case renderer::ShaderVarType::Float:
+            return "float";
+        default:
+            return "unsupported";
         }
     };
     JsonValue vars = JsonValue::MakeArray();
@@ -619,10 +639,18 @@ OpResult DoBuildStatus(editor::EditorContext& ctx, const JsonValue& payload)
         entry.Set("kind", JsonValue("hlsl"));
         const char* resultName = "building";
         switch (record.result) {
-        case editor::BuildRecord::Result::Success:   resultName = "success"; break;
-        case editor::BuildRecord::Result::Failed:    resultName = "failed"; break;
-        case editor::BuildRecord::Result::Cancelled: resultName = "cancelled"; break;
-        case editor::BuildRecord::Result::Building:  resultName = "building"; break;
+        case editor::BuildRecord::Result::Success:
+            resultName = "success";
+            break;
+        case editor::BuildRecord::Result::Failed:
+            resultName = "failed";
+            break;
+        case editor::BuildRecord::Result::Cancelled:
+            resultName = "cancelled";
+            break;
+        case editor::BuildRecord::Result::Building:
+            resultName = "building";
+            break;
         }
         entry.Set("result", JsonValue(resultName));
         entry.Set("exitCode", JsonValue(record.exitCode));

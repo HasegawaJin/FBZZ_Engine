@@ -22,7 +22,10 @@ thread_local BufferStateReadScope* s_bufferReadScope = nullptr;
 BufferStateReadScope::BufferStateReadScope(ResourceManager& resources, IRenderContext& expectedFacade) noexcept
     : m_resources(resources), m_facade(expectedFacade), m_previous(std::exchange(s_bufferReadScope, this)) {}
 
-BufferStateReadScope::~BufferStateReadScope() { s_bufferReadScope = m_previous; }
+BufferStateReadScope::~BufferStateReadScope()
+{
+    s_bufferReadScope = m_previous;
+}
 
 bool BufferStateReadScope::TryReadStable(std::span<const ResourceHandle<BufferTag>> handles,
     std::span<BufferResourceState> out)
@@ -102,7 +105,10 @@ IBuffer* BufferStateReadScope::Get(ResourceHandle<BufferTag> handle)
 {
     if (HasCurrentReadBoundary()) {
         const cpu_trace::SourceScope source(cpu_trace::Source::BUFFER_GET, "BufferStore::GetAtCurrentReadBoundary", true);
-        if (!handle.IsValid()) { cpu_trace::Count(cpu_trace::Counter::BUFFER_INVALID); return nullptr; }
+        if (!handle.IsValid()) {
+            cpu_trace::Count(cpu_trace::Counter::BUFFER_INVALID);
+            return nullptr;
+        }
         cpu_trace::Count(cpu_trace::Counter::BUFFER_PRODUCER);
         return m_resources.Buffers().GetAtReadBoundary(handle);
     }

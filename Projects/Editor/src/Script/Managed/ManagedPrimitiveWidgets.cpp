@@ -17,10 +17,26 @@
 
 namespace fbzz::editor {
 namespace {
-std::string Text(const OpData& schema, const char* key) { const auto* data = schema.Find(key); return data && data->IsString() ? data->AsString() : std::string{}; }
-bool Unsigned(std::string_view kind) { return kind == "uint8" || kind == "uint16" || kind == "uint" || kind == "uint64" || kind == "char"; }
-int Width(std::string_view kind) { return kind.ends_with('8') ? 8 : kind.ends_with("16") || kind == "char" ? 16 : kind == "int" || kind == "uint" ? 32 : 64; }
-uint64_t Mask(std::string_view kind) { const int width = Width(kind); return width == 64 ? UINT64_MAX : (uint64_t{1} << width) - 1; }
+std::string Text(const OpData& schema, const char* key)
+{
+    const auto* data = schema.Find(key);
+    return data && data->IsString() ? data->AsString() : std::string{};
+}
+bool Unsigned(std::string_view kind)
+{
+    return kind == "uint8" || kind == "uint16" || kind == "uint" || kind == "uint64" || kind == "char";
+}
+int Width(std::string_view kind)
+{
+    return kind.ends_with('8') ? 8 : kind.ends_with("16") || kind == "char" ? 16
+                                 : kind == "int" || kind == "uint"          ? 32
+                                                                            : 64;
+}
+uint64_t Mask(std::string_view kind)
+{
+    const int width = Width(kind);
+    return width == 64 ? UINT64_MAX : (uint64_t{1} << width) - 1;
+}
 bool Bits(std::string_view kind, const OpData& data, uint64_t& result)
 {
     if (kind == "uint64") {
@@ -41,9 +57,18 @@ bool Bits(std::string_view kind, const OpData& data, uint64_t& result)
         if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || std::to_string(number) != text) {
             return false;
         }
-    } else { if (!data.IsInt()) return false; number = data.AsInt64(); }
-    if (Unsigned(kind)) { if (number < 0 || static_cast<uint64_t>(number) > Mask(kind)) return false; result = static_cast<uint64_t>(number); }
-    else {
+    } else {
+        if (!data.IsInt()) {
+            return false;
+        }
+        number = data.AsInt64();
+    }
+    if (Unsigned(kind)) {
+        if (number < 0 || static_cast<uint64_t>(number) > Mask(kind)) {
+            return false;
+        }
+        result = static_cast<uint64_t>(number);
+    } else {
         const int width = Width(kind);
         if (width != 64 && (number < -(int64_t{1} << (width - 1)) || number > (int64_t{1} << (width - 1)) - 1)) {
             return false;
@@ -55,7 +80,9 @@ bool Bits(std::string_view kind, const OpData& data, uint64_t& result)
 OpData Value(std::string_view kind, uint64_t bits)
 {
     bits &= Mask(kind);
-    if (Unsigned(kind)) return kind == "uint64" ? OpData(std::to_string(bits)) : OpData(static_cast<int64_t>(bits));
+    if (Unsigned(kind)) {
+        return kind == "uint64" ? OpData(std::to_string(bits)) : OpData(static_cast<int64_t>(bits));
+    }
     if (Width(kind) < 64 && (bits & (uint64_t{1} << (Width(kind) - 1)))) {
         bits |= ~Mask(kind);
     }
@@ -76,7 +103,14 @@ bool Enum(ImGuiReflector& ui, const char* label, const OpData& schema, OpData& v
     const auto* flag = schema.Find("flags");
     const bool flags = flag && flag->IsBool() && flag->AsBool();
     std::string preview = value.IsString() ? value.AsString() : std::to_string(value.AsInt64());
-    for (const auto& candidate : candidates->AsArray()) { uint64_t bits = 0; const auto* number = candidate.Find("value"); if (number && Bits(kind, *number, bits) && bits == current) { preview = Text(candidate, "name"); break; } }
+    for (const auto& candidate : candidates->AsArray()) {
+        uint64_t bits = 0;
+        const auto* number = candidate.Find("value");
+        if (number && Bits(kind, *number, bits) && bits == current) {
+            preview = Text(candidate, "name");
+            break;
+        }
+    }
     if (ImGui::BeginCombo("##primitive", preview.c_str())) {
         for (const auto& candidate : candidates->AsArray()) {
             uint64_t bits = 0;
@@ -87,7 +121,12 @@ bool Enum(ImGuiReflector& ui, const char* label, const OpData& schema, OpData& v
             const std::string name = Text(candidate, "name");
             if (flags) {
                 bool selected = bits == 0 ? current == 0 : (current & bits) == bits;
-                if (ImGui::Checkbox(name.c_str(), &selected)) { current = bits == 0 ? (selected ? 0 : current) : selected ? current | bits : current & ~bits; value = Value(kind, current); ui.m_changed = true; }
+                if (ImGui::Checkbox(name.c_str(), &selected)) {
+                    current = bits == 0 ? (selected ? 0 : current) : selected ? current | bits
+                                                                              : current & ~bits;
+                    value = Value(kind, current);
+                    ui.m_changed = true;
+                }
             } else if (ImGui::Selectable(name.c_str(), current == bits)) {
                 current = bits;
                 value = *number;
@@ -112,12 +151,20 @@ template<class T> bool Integer(ImGuiReflector& ui, const char* label, const OpDa
     }
     if (ImGui::InputScalar("##primitive", dataType, &number)) {
         // Schema bounds only constrain the visible draft; Host normalization validates the final typed candidate.
-        if (const auto* minimum = schema.Find("minimum"); minimum) { uint64_t limit = 0; if (Bits(kind, *minimum, limit)) {
-            const T bound = Unsigned(kind) ? static_cast<T>(limit) : static_cast<T>(std::bit_cast<int64_t>(limit | ((Width(kind) < 64 && (limit & (uint64_t{1} << (Width(kind) - 1)))) ? ~Mask(kind) : 0)));
-            number = std::max(number, bound); } }
-        if (const auto* maximum = schema.Find("maximum"); maximum) { uint64_t limit = 0; if (Bits(kind, *maximum, limit)) {
-            const T bound = Unsigned(kind) ? static_cast<T>(limit) : static_cast<T>(std::bit_cast<int64_t>(limit | ((Width(kind) < 64 && (limit & (uint64_t{1} << (Width(kind) - 1)))) ? ~Mask(kind) : 0)));
-            number = std::min(number, bound); } }
+        if (const auto* minimum = schema.Find("minimum"); minimum) {
+            uint64_t limit = 0;
+            if (Bits(kind, *minimum, limit)) {
+                const T bound = Unsigned(kind) ? static_cast<T>(limit) : static_cast<T>(std::bit_cast<int64_t>(limit | ((Width(kind) < 64 && (limit & (uint64_t{1} << (Width(kind) - 1)))) ? ~Mask(kind) : 0)));
+                number = std::max(number, bound);
+            }
+        }
+        if (const auto* maximum = schema.Find("maximum"); maximum) {
+            uint64_t limit = 0;
+            if (Bits(kind, *maximum, limit)) {
+                const T bound = Unsigned(kind) ? static_cast<T>(limit) : static_cast<T>(std::bit_cast<int64_t>(limit | ((Width(kind) < 64 && (limit & (uint64_t{1} << (Width(kind) - 1)))) ? ~Mask(kind) : 0)));
+                number = std::min(number, bound);
+            }
+        }
         value = Value(kind, static_cast<uint64_t>(number));
         ui.m_changed = true;
     }
@@ -170,7 +217,14 @@ bool DrawManagedPrimitive(ImGuiReflector& ui, const char* label, const OpData& s
     if (kind == "uint64") {
         return Integer<uint64_t>(ui, label, schema, kind, ImGuiDataType_U64, value);
     }
-    if (kind == "decimal") { std::string text = value.IsString() ? value.AsString() : std::string{}; ui.Field(label, text); if (ui.m_changed) value = OpData(std::move(text)); return true; }
+    if (kind == "decimal") {
+        std::string text = value.IsString() ? value.AsString() : std::string{};
+        ui.Field(label, text);
+        if (ui.m_changed) {
+            value = OpData(std::move(text));
+        }
+        return true;
+    }
     if (kind == "float" || kind == "double") {
         double number = 0;
         if (!TryReadManagedPrimitiveReal(value, number)) {
@@ -180,8 +234,13 @@ bool DrawManagedPrimitive(ImGuiReflector& ui, const char* label, const OpData& s
             return true;
         }
         bool changed = false;
-        if (kind == "float") { float single = static_cast<float>(number); if (std::isfinite(single)) { changed = ImGui::InputScalar("##primitive", ImGuiDataType_Float, &single, nullptr, nullptr, "%.9g"); number = single; } }
-        else {
+        if (kind == "float") {
+            float single = static_cast<float>(number);
+            if (std::isfinite(single)) {
+                changed = ImGui::InputScalar("##primitive", ImGuiDataType_Float, &single, nullptr, nullptr, "%.9g");
+                number = single;
+            }
+        } else {
             changed = ImGui::InputScalar("##primitive", ImGuiDataType_Double, &number, nullptr, nullptr, "%.17g");
         }
         if (changed && std::isfinite(number)) {

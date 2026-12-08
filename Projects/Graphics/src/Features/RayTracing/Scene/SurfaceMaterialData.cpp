@@ -197,14 +197,22 @@ std::array<uint8_t, 96> MakeHybridGBufferParams(const std::array<uint8_t, 96>& c
 const char* DescribeSurfaceMaterialIssue(SurfaceMaterialIssue issue)
 {
     switch (issue) {
-    case SurfaceMaterialIssue::NONE: return "Constant standard PBR supported";
-    case SurfaceMaterialIssue::UNSUPPORTED_SHADER: return "Hit surface is not canonical standard PBR";
-    case SurfaceMaterialIssue::TEXTURE_UNSUPPORTED: return "Textured hit surface unsupported";
-    case SurfaceMaterialIssue::ADVANCED_LOBES_UNSUPPORTED: return "Clearcoat / sheen / anisotropy hit surface unsupported";
-    case SurfaceMaterialIssue::INVALID_CONSTANTS: return "Nonfinite or negative surface constants";
-    case SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED: return "Dielectric requires nonemissive full coverage; rough thin sheets unsupported";
-    case SurfaceMaterialIssue::TEXTURE_UNAVAILABLE: return "Ray material texture or stable content version unavailable";
-    case SurfaceMaterialIssue::TEXTURED_EMISSION_UNSUPPORTED: return "Textured emission distribution unsupported";
+    case SurfaceMaterialIssue::NONE:
+        return "Constant standard PBR supported";
+    case SurfaceMaterialIssue::UNSUPPORTED_SHADER:
+        return "Hit surface is not canonical standard PBR";
+    case SurfaceMaterialIssue::TEXTURE_UNSUPPORTED:
+        return "Textured hit surface unsupported";
+    case SurfaceMaterialIssue::ADVANCED_LOBES_UNSUPPORTED:
+        return "Clearcoat / sheen / anisotropy hit surface unsupported";
+    case SurfaceMaterialIssue::INVALID_CONSTANTS:
+        return "Nonfinite or negative surface constants";
+    case SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED:
+        return "Dielectric requires nonemissive full coverage; rough thin sheets unsupported";
+    case SurfaceMaterialIssue::TEXTURE_UNAVAILABLE:
+        return "Ray material texture or stable content version unavailable";
+    case SurfaceMaterialIssue::TEXTURED_EMISSION_UNSUPPORTED:
+        return "Textured emission distribution unsupported";
     }
     return "Unknown surface material issue";
 }

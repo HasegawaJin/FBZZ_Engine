@@ -129,33 +129,50 @@ renderer::ShaderCapabilities ReadCapabilities(const std::string& path)
     const std::string variants = table["variants"].value_or(std::string{});
     if (vertex == "standard_surface_v1") {
         result.vertex = ShaderVertexContract::STANDARD_SURFACE;
+    } else if (vertex == "standard_skinned_v1") {
+        result.vertex = ShaderVertexContract::STANDARD_SKINNED;
+    } else if (vertex == "water_surface_v1") {
+        result.vertex = ShaderVertexContract::WATER_SURFACE;
+    } else if (vertex == "fiber_shell_v1") {
+        result.vertex = ShaderVertexContract::FIBER_SHELL;
+    } else if (vertex == "fiber_fin_v1") {
+        result.vertex = ShaderVertexContract::FIBER_FIN;
+    } else if (vertex == "fiber_blade_v1") {
+        result.vertex = ShaderVertexContract::FIBER_BLADE;
+    } else if (vertex != "custom") {
+        return {};
     }
-    else if (vertex == "standard_skinned_v1") result.vertex = ShaderVertexContract::STANDARD_SKINNED;
-    else if (vertex == "water_surface_v1") result.vertex = ShaderVertexContract::WATER_SURFACE;
-    else if (vertex == "fiber_shell_v1") result.vertex = ShaderVertexContract::FIBER_SHELL;
-    else if (vertex == "fiber_fin_v1") result.vertex = ShaderVertexContract::FIBER_FIN;
-    else if (vertex == "fiber_blade_v1") result.vertex = ShaderVertexContract::FIBER_BLADE;
-    else if (vertex != "custom") return {};
     if (surface == "metallic_roughness_v1") {
         result.surface = ShaderSurfaceContract::STANDARD_PBR;
+    } else if (surface == "lambert_v1") {
+        result.surface = ShaderSurfaceContract::LAMBERT;
+    } else if (surface == "unlit_v1") {
+        result.surface = ShaderSurfaceContract::UNLIT;
+    } else if (surface == "water_v1") {
+        result.surface = ShaderSurfaceContract::WATER;
+    } else if (surface == "terrain_v1") {
+        result.surface = ShaderSurfaceContract::TERRAIN;
+    } else if (surface != "custom") {
+        return {};
     }
-    else if (surface == "lambert_v1") result.surface = ShaderSurfaceContract::LAMBERT;
-    else if (surface == "unlit_v1") result.surface = ShaderSurfaceContract::UNLIT;
-    else if (surface == "water_v1") result.surface = ShaderSurfaceContract::WATER;
-    else if (surface == "terrain_v1") result.surface = ShaderSurfaceContract::TERRAIN;
-    else if (surface != "custom") return {};
     if (opacity == "alpha_clip_v1") {
         result.opacity = ShaderOpacityContract::ALPHA_CLIP;
+    } else if (opacity == "opaque_v1") {
+        result.opacity = ShaderOpacityContract::OPAQUE_OUTPUT;
+    } else if (opacity != "custom") {
+        return {};
     }
-    else if (opacity == "opaque_v1") result.opacity = ShaderOpacityContract::OPAQUE_OUTPUT;
-    else if (opacity != "custom") return {};
     if (variants == "standard_surface_v1") {
         result.variants = ShaderVariantSet::STANDARD_SURFACE;
+    } else if (variants == "standard_skinned_v1") {
+        result.variants = ShaderVariantSet::STANDARD_SKINNED;
+    } else if (variants == "fiber_blade_instanced_v1") {
+        result.variants = ShaderVariantSet::FIBER_BLADE_INSTANCED;
+    } else if (variants == "resident_forward_v1") {
+        result.variants = ShaderVariantSet::RESIDENT_FORWARD;
+    } else if (variants != "none") {
+        return {};
     }
-    else if (variants == "standard_skinned_v1") result.variants = ShaderVariantSet::STANDARD_SKINNED;
-    else if (variants == "fiber_blade_instanced_v1") result.variants = ShaderVariantSet::FIBER_BLADE_INSTANCED;
-    else if (variants == "resident_forward_v1") result.variants = ShaderVariantSet::RESIDENT_FORWARD;
-    else if (variants != "none") return {};
     if (result.variants != ShaderVariantSet::NONE && !result.HasStandardVariants()
         && !result.SupportsInstancedFiberBlade() && !result.SupportsResidentForward()) {
         return {};
@@ -164,25 +181,41 @@ renderer::ShaderCapabilities ReadCapabilities(const std::string& path)
     if (preview.empty()) {
         if (result.surface == ShaderSurfaceContract::WATER) {
             result.preview = ShaderPreviewKind::WATER;
+        } else if (result.surface == ShaderSurfaceContract::TERRAIN) {
+            result.preview = ShaderPreviewKind::TERRAIN;
+        } else if (result.vertex == ShaderVertexContract::STANDARD_SKINNED) {
+            result.preview = ShaderPreviewKind::SKINNED;
+        } else if (result.vertex == ShaderVertexContract::STANDARD_SURFACE) {
+            result.preview = ShaderPreviewKind::SURFACE;
         }
-        else if (result.surface == ShaderSurfaceContract::TERRAIN) result.preview = ShaderPreviewKind::TERRAIN;
-        else if (result.vertex == ShaderVertexContract::STANDARD_SKINNED) result.preview = ShaderPreviewKind::SKINNED;
-        else if (result.vertex == ShaderVertexContract::STANDARD_SURFACE) result.preview = ShaderPreviewKind::SURFACE;
     } else if (preview == "surface") result.preview = ShaderPreviewKind::SURFACE;
-    else if (preview == "skinned") result.preview = ShaderPreviewKind::SKINNED;
-    else if (preview == "water") result.preview = ShaderPreviewKind::WATER;
-    else if (preview == "terrain") result.preview = ShaderPreviewKind::TERRAIN;
-    else if (preview == "ui") result.preview = ShaderPreviewKind::UI;
-    else if (preview == "particle") result.preview = ShaderPreviewKind::PARTICLE;
-    else if (preview == "trail") result.preview = ShaderPreviewKind::TRAIL;
-    else if (preview == "decal") result.preview = ShaderPreviewKind::DECAL;
-    else if (preview == "post_process") result.preview = ShaderPreviewKind::POST_PROCESS;
-    else if (preview == "mesh_trail") result.preview = ShaderPreviewKind::MESH_TRAIL;
-    else if (preview == "gpu_particle") result.preview = ShaderPreviewKind::GPU_PARTICLE;
-    else if (preview == "fiber_shell") result.preview = ShaderPreviewKind::FIBER_SHELL;
-    else if (preview == "fiber_fin") result.preview = ShaderPreviewKind::FIBER_FIN;
-    else if (preview == "fiber_blade") result.preview = ShaderPreviewKind::FIBER_BLADE;
-    else {
+    else if (preview == "skinned") {
+        result.preview = ShaderPreviewKind::SKINNED;
+    } else if (preview == "water") {
+        result.preview = ShaderPreviewKind::WATER;
+    } else if (preview == "terrain") {
+        result.preview = ShaderPreviewKind::TERRAIN;
+    } else if (preview == "ui") {
+        result.preview = ShaderPreviewKind::UI;
+    } else if (preview == "particle") {
+        result.preview = ShaderPreviewKind::PARTICLE;
+    } else if (preview == "trail") {
+        result.preview = ShaderPreviewKind::TRAIL;
+    } else if (preview == "decal") {
+        result.preview = ShaderPreviewKind::DECAL;
+    } else if (preview == "post_process") {
+        result.preview = ShaderPreviewKind::POST_PROCESS;
+    } else if (preview == "mesh_trail") {
+        result.preview = ShaderPreviewKind::MESH_TRAIL;
+    } else if (preview == "gpu_particle") {
+        result.preview = ShaderPreviewKind::GPU_PARTICLE;
+    } else if (preview == "fiber_shell") {
+        result.preview = ShaderPreviewKind::FIBER_SHELL;
+    } else if (preview == "fiber_fin") {
+        result.preview = ShaderPreviewKind::FIBER_FIN;
+    } else if (preview == "fiber_blade") {
+        result.preview = ShaderPreviewKind::FIBER_BLADE;
+    } else {
         return {};
     }
     return result;

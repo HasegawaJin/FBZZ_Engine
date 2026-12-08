@@ -34,8 +34,11 @@ protected:
     void SetUp() override
     {
         Fixture::SetUp();
-        m_terrain.Resize(5, 5); m_terrain.cellSize = 2.0f; m_terrain.maxHeight = 10.0f;
-        m_terrain.InitFlat(); m_settings.spacing = 2.0f;
+        m_terrain.Resize(5, 5);
+        m_terrain.cellSize = 2.0f;
+        m_terrain.maxHeight = 10.0f;
+        m_terrain.InitFlat();
+        m_settings.spacing = 2.0f;
     }
     bool Build() { return editor::BuildTerrainScatter(m_terrain, m_terrainTransform, m_targetTransform, m_settings, m_placements, m_reason); }
     /// @see Docs/design/terrain-scatter.md 密度や個数上限を変更しても採用された格子 ID の姿勢を保持する。
@@ -79,8 +82,11 @@ TEST_F(TerrainScatterTest, WaterClearanceDistanceMatchesExistingThresholdSearch)
         float low = 0.0f, high = radius;
         for (int step = 0; step < 16; ++step) {
             const float middle = (low + high) * 0.5f;
-            if (clearance.NearWater(point, middle)) high = middle;
-            else low = middle;
+            if (clearance.NearWater(point, middle)) {
+                high = middle;
+            } else {
+                low = middle;
+            }
         }
         return high;
     };
@@ -135,18 +141,25 @@ TEST_F(TerrainScatterTest, CombinedPathClearancePreservesSharedSamplesAndHoles)
 /// @brief Same seed reproduces transforms and density keeps candidate identity.
 TEST_F(TerrainScatterTest, SameSeedReproducesTransformsAndDensityKeepsCandidateIdentity)
 {
-    ASSERT_TRUE(Build()) << m_reason; ASSERT_EQ(m_placements.size(), 16u);
+    ASSERT_TRUE(Build()) << m_reason;
+    ASSERT_EQ(m_placements.size(), 16u);
     const auto before = m_placements;
-    ASSERT_TRUE(Build()); ASSERT_EQ(m_placements.size(), before.size());
+    ASSERT_TRUE(Build());
+    ASSERT_EQ(m_placements.size(), before.size());
     for (size_t i = 0; i < before.size(); ++i) {
         EXPECT_EQ(m_placements[i].id, before[i].id);
         EXPECT_VEC3_NEAR(m_placements[i].position, before[i].position, 0.0f);
         EXPECT_VEC3_NEAR(m_placements[i].eulerRadians, before[i].eulerRadians, 0.0f);
         EXPECT_VEC3_NEAR(m_placements[i].scale, before[i].scale, 0.0f);
     }
-    m_settings.density = 0.5f; ASSERT_TRUE(Build()); ASSERT_FALSE(m_placements.empty()); EXPECT_LT(m_placements.size(), before.size());
+    m_settings.density = 0.5f;
+    ASSERT_TRUE(Build());
+    ASSERT_FALSE(m_placements.empty());
+    EXPECT_LT(m_placements.size(), before.size());
     for (const auto& placement : m_placements) ExpectPreservedPlacement(placement, before);
-    m_settings.density = 0.0f; ASSERT_TRUE(Build()); EXPECT_TRUE(m_placements.empty());
+    m_settings.density = 0.0f;
+    ASSERT_TRUE(Build());
+    EXPECT_TRUE(m_placements.empty());
 }
 
 /// @brief Limits placements in world cells before applying the total limit.
@@ -182,12 +195,14 @@ TEST_F(TerrainScatterTest, LimitsPlacementsInWorldCellsBeforeApplyingTheTotalLim
 /// @brief Minimum separation and world filter apply to existing and new points.
 TEST_F(TerrainScatterTest, MinimumSeparationAndWorldFilterApplyToExistingAndNewPoints)
 {
-    m_settings.spacing = 0.5f; m_settings.minimumDistance = 1.5f;
+    m_settings.spacing = 0.5f;
+    m_settings.minimumDistance = 1.5f;
     const std::array<math::Vector3, 1> centers{{{4, 0, 4}}};
     const editor::TerrainScatterBrush brush{centers, 10, false};
     m_placements = {{701, {6, 0, 4}, {}, {1, 1, 1}, true}};
     ASSERT_TRUE(editor::BuildTerrainScatter(m_terrain, m_terrainTransform, m_targetTransform, m_settings,
-        m_placements, m_reason, &brush, [](const auto& point) { return point.x > 4; })) << m_reason;
+        m_placements, m_reason, &brush, [](const auto& point) { return point.x > 4; }))
+        << m_reason;
     ASSERT_GT(m_placements.size(), 1u);
     for (size_t i = 0; i < m_placements.size(); ++i) {
         EXPECT_GT(m_placements[i].position.x, 4);
@@ -197,7 +212,8 @@ TEST_F(TerrainScatterTest, MinimumSeparationAndWorldFilterApplyToExistingAndNewP
     const auto before = m_placements;
     m_settings.minimumDistance = std::numeric_limits<float>::quiet_NaN();
     EXPECT_FALSE(editor::BuildTerrainScatter(m_terrain, m_terrainTransform, m_targetTransform, m_settings, m_placements, m_reason, &brush));
-    ASSERT_EQ(m_placements.size(), before.size()); EXPECT_EQ(m_placements[0].id, 701u);
+    ASSERT_EQ(m_placements.size(), before.size());
+    EXPECT_EQ(m_placements[0].id, 701u);
 }
 
 /// @brief Polygon fill handles concavity and rejects crossings without changing placements.
@@ -210,7 +226,8 @@ TEST_F(TerrainScatterTest, PolygonFillHandlesConcavityAndRejectsCrossingsWithout
     ASSERT_FALSE(m_placements.empty());
     for(const auto& p:m_placements)EXPECT_TRUE(p.position.x<3||p.position.z<3);
     const auto before=m_placements;
-    const std::array<math::Vector3,4> crossed{{{0,0,0},{8,0,8},{0,0,8},{8,0,0}}};brush.centers=crossed;
+    const std::array<math::Vector3, 4> crossed{{{0, 0, 0}, {8, 0, 8}, {0, 0, 8}, {8, 0, 0}}};
+    brush.centers = crossed;
     EXPECT_FALSE(editor::BuildTerrainScatter(m_terrain,m_terrainTransform,m_targetTransform,m_settings,m_placements,m_reason,&brush));
     EXPECT_EQ(m_placements.size(),before.size());
 }
@@ -219,16 +236,23 @@ TEST_F(TerrainScatterTest, PolygonFillHandlesConcavityAndRejectsCrossingsWithout
 TEST_F(TerrainScatterTest, SoftBoundaryIsDeterministicAndDiagnosticsAccountForEveryCandidate)
 {
     m_settings.spacing=0.5f;
-    const std::array<math::Vector3,1> center{{{4,0,4}}};editor::TerrainScatterBrush brush{center,4,false,false,0};
+    const std::array<math::Vector3, 1> center{{{4, 0, 4}}};
+    editor::TerrainScatterBrush brush{center, 4, false, false, 0};
     editor::TerrainPaintDiagnostics hard;
     ASSERT_TRUE(editor::BuildTerrainScatter(m_terrain,m_terrainTransform,m_targetTransform,m_settings,m_placements,m_reason,&brush,{},&hard));
-    const auto before=m_placements; m_placements.clear();brush.feather=0.8f;editor::TerrainPaintDiagnostics soft;
+    const auto before = m_placements;
+    m_placements.clear();
+    brush.feather = 0.8f;
+    editor::TerrainPaintDiagnostics soft;
     ASSERT_TRUE(editor::BuildTerrainScatter(m_terrain,m_terrainTransform,m_targetTransform,m_settings,m_placements,m_reason,&brush,{},&soft));
-    EXPECT_LT(m_placements.size(),before.size());EXPECT_GT(m_placements.size(),0u);
+    EXPECT_LT(m_placements.size(), before.size());
+    EXPECT_GT(m_placements.size(), 0u);
     EXPECT_EQ(soft.counts[static_cast<size_t>(editor::TerrainPaintReason::ACCEPTED)],m_placements.size());
     size_t visits=0;for(size_t count:soft.counts)visits+=count;
-    EXPECT_EQ(visits,before.size());EXPECT_GT(soft.counts[static_cast<size_t>(editor::TerrainPaintReason::DENSITY)],0u);
-    const auto repeated=m_placements;m_placements.clear();
+    EXPECT_EQ(visits, before.size());
+    EXPECT_GT(soft.counts[static_cast<size_t>(editor::TerrainPaintReason::DENSITY)], 0u);
+    const auto repeated = m_placements;
+    m_placements.clear();
     ASSERT_TRUE(editor::BuildTerrainScatter(m_terrain,m_terrainTransform,m_targetTransform,m_settings,m_placements,m_reason,&brush));
     ASSERT_EQ(repeated.size(),m_placements.size());for(size_t n=0;n<repeated.size();++n)EXPECT_EQ(repeated[n].id,m_placements[n].id);
 }
@@ -269,17 +293,31 @@ TEST_F(TerrainScatterTest, LongEraseStrokeMatchesDirectCoverageAcrossCells)
 TEST_F(TerrainScatterTest, HolesHeightSlopeAndSavedLayerRestrictTheSameSurface)
 {
     ASSERT_TRUE(m_terrain.SetHoleCell(0, 0, true));
-    ASSERT_TRUE(Build()); EXPECT_EQ(m_placements.size(), 15u);
+    ASSERT_TRUE(Build());
+    EXPECT_EQ(m_placements.size(), 15u);
     for (const auto& placement : m_placements) EXPECT_FALSE(m_terrain.IsHoleAtLocal(placement.position.x, placement.position.z));
-    m_settings.layer = 1; ASSERT_TRUE(Build()); EXPECT_TRUE(m_placements.empty());
-    m_settings.layer = 0; ASSERT_TRUE(Build()); EXPECT_EQ(m_placements.size(), 15u);
-    m_settings.minHeight = 1; ASSERT_TRUE(Build()); EXPECT_TRUE(m_placements.empty());
-    m_settings.minHeight = -100; m_settings.minSlope = 5; ASSERT_TRUE(Build()); EXPECT_TRUE(m_placements.empty());
-    m_settings.minSlope = 0; m_settings.maxSlope = 10;
+    m_settings.layer = 1;
+    ASSERT_TRUE(Build());
+    EXPECT_TRUE(m_placements.empty());
+    m_settings.layer = 0;
+    ASSERT_TRUE(Build());
+    EXPECT_EQ(m_placements.size(), 15u);
+    m_settings.minHeight = 1;
+    ASSERT_TRUE(Build());
+    EXPECT_TRUE(m_placements.empty());
+    m_settings.minHeight = -100;
+    m_settings.minSlope = 5;
+    ASSERT_TRUE(Build());
+    EXPECT_TRUE(m_placements.empty());
+    m_settings.minSlope = 0;
+    m_settings.maxSlope = 10;
     for (int z = 0; z < m_terrain.rows; ++z) for (int x = 0; x < m_terrain.columns; ++x)
         m_terrain.heightData[static_cast<size_t>(z) * m_terrain.columns + x] = static_cast<float>(x) * 0.2f;
-    ASSERT_TRUE(Build()); EXPECT_TRUE(m_placements.empty());
-    m_settings.maxSlope = 50; ASSERT_TRUE(Build()); EXPECT_EQ(m_placements.size(), 15u);
+    ASSERT_TRUE(Build());
+    EXPECT_TRUE(m_placements.empty());
+    m_settings.maxSlope = 50;
+    ASSERT_TRUE(Build());
+    EXPECT_EQ(m_placements.size(), 15u);
 }
 
 /// @brief World sampling and normals agree after rotated negative nonuniform terrain transform.
@@ -290,10 +328,14 @@ TEST_F(TerrainScatterTest, WorldSamplingAndNormalsAgreeAfterRotatedNegativeNonun
     m_terrainTransform.worldScale = {-2.0f, 1.5f, 3.0f};
     m_terrainTransform.worldRotation = math::Quaternion::FromEuler({0.12f, 0.4f, -0.1f});
     m_terrainTransform.worldPosition = {20, 10, -4};
-    m_targetTransform.worldPosition = {-5, 3, 2}; m_targetTransform.worldScale = {2, 2, 2};
+    m_targetTransform.worldPosition = {-5, 3, 2};
+    m_targetTransform.worldScale = {2, 2, 2};
     m_targetTransform.worldRotation = math::Quaternion::FromEuler({0.1f, -0.3f, 0.2f});
-    m_settings.alignToNormal = true; m_settings.minScale = 1.4f; m_settings.maxScale = 1.4f;
-    ASSERT_TRUE(Build()) << m_reason; ASSERT_FALSE(m_placements.empty());
+    m_settings.alignToNormal = true;
+    m_settings.minScale = 1.4f;
+    m_settings.maxScale = 1.4f;
+    ASSERT_TRUE(Build()) << m_reason;
+    ASSERT_FALSE(m_placements.empty());
     for (const auto& placement : m_placements) {
         const auto point = m_targetTransform.GetWorldMatrix() * math::Vector4{placement.position.x, placement.position.y, placement.position.z, 1};
         scene::TerrainSurfaceSample sample;
@@ -359,15 +401,30 @@ TEST_F(TerrainScatterTest, DownslopeOnFlatGroundUsesTheExistingYawRange)
 /// @brief Invalid inputs and both budgets preserve previous output.
 TEST_F(TerrainScatterTest, InvalidInputsAndBothBudgetsPreservePreviousOutput)
 {
-    ASSERT_TRUE(Build()); const auto before = m_placements;
-    m_settings.maxInstances = 2; EXPECT_FALSE(Build()); EXPECT_EQ(m_placements.size(), before.size());
-    m_settings.maxInstances = 100000; m_settings.spacing = std::numeric_limits<float>::quiet_NaN(); EXPECT_FALSE(Build());
-    m_settings.spacing = 2.0f; m_settings.embedDepth = -0.1f; EXPECT_FALSE(Build());
-    m_settings.embedDepth = 0.0f; m_settings.downslopeJitter = 181.0f; EXPECT_FALSE(Build());
+    ASSERT_TRUE(Build());
+    const auto before = m_placements;
+    m_settings.maxInstances = 2;
+    EXPECT_FALSE(Build());
+    EXPECT_EQ(m_placements.size(), before.size());
+    m_settings.maxInstances = 100000;
+    m_settings.spacing = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(Build());
+    m_settings.spacing = 2.0f;
+    m_settings.embedDepth = -0.1f;
+    EXPECT_FALSE(Build());
+    m_settings.embedDepth = 0.0f;
+    m_settings.downslopeJitter = 181.0f;
+    EXPECT_FALSE(Build());
     m_settings.downslopeJitter = 0.0f;
-    m_settings.spacing = 0.25f; m_terrainTransform.worldScale = {1000, 1, 1000}; EXPECT_FALSE(Build());
-    m_terrainTransform.worldScale = {1, 1, 1}; m_targetTransform.worldScale = {1, 2, 1}; EXPECT_FALSE(Build());
-    m_targetTransform.worldScale = {1, 1, 1}; m_terrain.heightData[0] = std::numeric_limits<float>::infinity(); EXPECT_FALSE(Build());
+    m_settings.spacing = 0.25f;
+    m_terrainTransform.worldScale = {1000, 1, 1000};
+    EXPECT_FALSE(Build());
+    m_terrainTransform.worldScale = {1, 1, 1};
+    m_targetTransform.worldScale = {1, 2, 1};
+    EXPECT_FALSE(Build());
+    m_targetTransform.worldScale = {1, 1, 1};
+    m_terrain.heightData[0] = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(Build());
     ASSERT_EQ(m_placements.size(), before.size());
     for (size_t i = 0; i < before.size(); ++i) EXPECT_VEC3_NEAR(m_placements[i].position, before[i].position, 0.0f);
 }
@@ -377,29 +434,39 @@ protected:
     void SetUp() override
     {
         EditorFixture::SetUp();
-        editor::AssetDirtyRegistry::DiscardAll(); asset::DataAssetRegistry::ClearCache();
+        editor::AssetDirtyRegistry::DiscardAll();
+        asset::DataAssetRegistry::ClearCache();
         Context().projectRoot = util::path_util::ToUtf8(ProjectRoot());
         asset::AssetManager::Init(m_resources, util::path_util::ToUtf8(ProjectRoot() / "Assets"));
         auto& scene = AttachScene();
-        auto& terrainNode = scene.CreateGameObject("Mountain"); m_terrainId = terrainNode.instanceId;
+        auto& terrainNode = scene.CreateGameObject("Mountain");
+        m_terrainId = terrainNode.instanceId;
         auto& terrain = terrainNode.AddComponent<scene::TerrainComponent>();
-        terrain.Resize(5, 5); terrain.cellSize = 2; terrain.InitFlat();
-        auto& target = scene.CreateGameObject("Trees"); m_targetId = target.instanceId;
+        terrain.Resize(5, 5);
+        terrain.cellSize = 2;
+        terrain.InitFlat();
+        auto& target = scene.CreateGameObject("Trees");
+        m_targetId = target.instanceId;
         m_source = util::path_util::ToUtf8(ProjectRoot() / "Assets" / "Template.fzdata");
         ASSERT_TRUE(asset::DataAssetRegistry::Create(m_source, asset::InstanceSetAsset::TYPE_NAME));
         auto* source = static_cast<asset::InstanceSetAsset*>(asset::DataAssetRegistry::Resolve(m_source));
         ASSERT_NE(source, nullptr);
         const std::array<asset::InstanceMeshPart, 1> parts{{{"primitive:cone", "guid:test-material", 0}}};
         const std::array<float, 1> lod{0};
-        ASSERT_TRUE(source->Replace(parts, lod, {})); ASSERT_TRUE(asset::DataAssetRegistry::Save(m_source));
+        ASSERT_TRUE(source->Replace(parts, lod, {}));
+        ASSERT_TRUE(asset::DataAssetRegistry::Save(m_source));
         m_sourceSnapshot = asset::DataAssetRegistry::Snapshot(m_source);
-        Context().operators = &m_registry; Context().undoStack = &m_undo;
+        Context().operators = &m_registry;
+        Context().undoStack = &m_undo;
         editor::RegisterTerrainScatterOperators(m_registry);
     }
     void TearDown() override
     {
-        m_undo.Clear(); editor::AssetDirtyRegistry::DiscardAll();
-        asset::DataAssetRegistry::ClearCache(); asset::AssetManager::UnloadAll(); EditorFixture::TearDown();
+        m_undo.Clear();
+        editor::AssetDirtyRegistry::DiscardAll();
+        asset::DataAssetRegistry::ClearCache();
+        asset::AssetManager::UnloadAll();
+        EditorFixture::TearDown();
     }
     scene::InstancedMeshComponent* Target()
     {
@@ -407,8 +474,12 @@ protected:
     }
     editor::OpResult Scatter(int cap = 100000)
     {
-        editor::OpArgs args; args.Set("terrain", m_terrainId); args.Set("target", m_targetId); args.Set("source", m_source);
-        args.Set("spacing", 2.0f); args.Set("maxInstances", cap);
+        editor::OpArgs args;
+        args.Set("terrain", m_terrainId);
+        args.Set("target", m_targetId);
+        args.Set("source", m_source);
+        args.Set("spacing", 2.0f);
+        args.Set("maxInstances", cap);
         return editor::InvokeOperator(Context(), "terrain.scatter", args);
     }
     editor::OpArgs PaintArguments(std::span<const std::string> paths, const math::Vector3& center, float radius, bool erase = false)
@@ -483,7 +554,9 @@ TEST_F(TerrainScatterOperatorTest, MixedBrushSharesCandidateDensityAndUndoAcross
         size_t count = 0;
         for (const auto id : AttachedScene()->GetEntities<scene::InstancedMeshComponent>()) {
             const auto snapshot = AttachedScene()->GetComponent<scene::InstancedMeshComponent>(id)->Snapshot();
-            if (snapshot) count += snapshot->placements.size();
+            if (snapshot) {
+                count += snapshot->placements.size();
+            }
         }
         return count;
     };
@@ -513,17 +586,25 @@ TEST_F(TerrainScatterOperatorTest, MixedBrushSharesCandidateDensityAndUndoAcross
 /// @brief Empty target gets independent saved asset and undo redo.
 TEST_F(TerrainScatterOperatorTest, EmptyTargetGetsIndependentSavedAssetAndUndoRedo)
 {
-    const auto result = Scatter(); ASSERT_TRUE(result.ok) << result.message;
-    ASSERT_TRUE(Target()); ASSERT_TRUE(Target()->Snapshot()); EXPECT_EQ(Target()->Snapshot()->placements.size(), 16u);
+    const auto result = Scatter();
+    ASSERT_TRUE(result.ok) << result.message;
+    ASSERT_TRUE(Target());
+    ASSERT_TRUE(Target()->Snapshot());
+    EXPECT_EQ(Target()->Snapshot()->placements.size(), 16u);
     EXPECT_EQ(asset::DataAssetRegistry::Snapshot(m_source), m_sourceSnapshot);
     EXPECT_TRUE(asset::AssetDatabase::IsGuidRef(Target()->m_instanceSetRef.path));
     const auto reference = Target()->m_instanceSetRef.path;
     const auto disk = asset::AssetDatabase::PathFromGuid(asset::AssetDatabase::GuidFromRef(reference));
-    ASSERT_FALSE(disk.empty()); EXPECT_TRUE(util::file_io::Exists(util::path_util::FromUtf8(disk)));
-    ASSERT_TRUE(m_undo.Undo()); EXPECT_FALSE(Target()); ASSERT_TRUE(m_undo.Redo()); ASSERT_TRUE(Target());
+    ASSERT_FALSE(disk.empty());
+    EXPECT_TRUE(util::file_io::Exists(util::path_util::FromUtf8(disk)));
+    ASSERT_TRUE(m_undo.Undo());
+    EXPECT_FALSE(Target());
+    ASSERT_TRUE(m_undo.Redo());
+    ASSERT_TRUE(Target());
     EXPECT_EQ(Target()->m_instanceSetRef.path, reference);
     EXPECT_EQ(util::path_util::GetExtension(disk), ".meshinstances");
-    ASSERT_GT(asset::AssetManager::ReloadPath(disk), 0); ASSERT_TRUE(Target()->Snapshot());
+    ASSERT_GT(asset::AssetManager::ReloadPath(disk), 0);
+    ASSERT_TRUE(Target()->Snapshot());
     EXPECT_EQ(Target()->Snapshot()->placements.size(), 16u);
 }
 
@@ -549,44 +630,60 @@ TEST_F(TerrainScatterOperatorTest, SharedOriginalAndSiblingAreUnchangedAndRepeat
 {
     auto& first = AttachedScene()->FindByGuid(m_targetId)->AddComponent<scene::InstancedMeshComponent>();
     first.m_instanceSetRef.path = m_source;
-    auto& sibling = AttachedScene()->CreateGameObject("Other Trees"); const auto siblingId = sibling.instanceId;
+    auto& sibling = AttachedScene()->CreateGameObject("Other Trees");
+    const auto siblingId = sibling.instanceId;
     sibling.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = m_source;
-    const auto shared = first.Snapshot(); ASSERT_TRUE(shared);
-    ASSERT_TRUE(Scatter().ok); const auto firstBake = Target()->m_instanceSetRef.path;
+    const auto shared = first.Snapshot();
+    ASSERT_TRUE(shared);
+    ASSERT_TRUE(Scatter().ok);
+    const auto firstBake = Target()->m_instanceSetRef.path;
     EXPECT_EQ(AttachedScene()->FindByGuid(siblingId)->GetComponent<scene::InstancedMeshComponent>()->Snapshot(), shared);
-    ASSERT_TRUE(Scatter().ok); EXPECT_NE(Target()->m_instanceSetRef.path, firstBake);
-    ASSERT_TRUE(m_undo.Undo()); EXPECT_EQ(Target()->m_instanceSetRef.path, firstBake);
-    ASSERT_TRUE(m_undo.Undo()); EXPECT_EQ(Target()->m_instanceSetRef.path, m_source);
+    ASSERT_TRUE(Scatter().ok);
+    EXPECT_NE(Target()->m_instanceSetRef.path, firstBake);
+    ASSERT_TRUE(m_undo.Undo());
+    EXPECT_EQ(Target()->m_instanceSetRef.path, firstBake);
+    ASSERT_TRUE(m_undo.Undo());
+    EXPECT_EQ(Target()->m_instanceSetRef.path, m_source);
     EXPECT_EQ(asset::DataAssetRegistry::Snapshot(m_source), m_sourceSnapshot);
 }
 
 /// @brief Failed bake creates no component or history and stale undo is rejected.
 TEST_F(TerrainScatterOperatorTest, FailedBakeCreatesNoComponentOrHistoryAndStaleUndoIsRejected)
 {
-    EXPECT_FALSE(Scatter(1).ok); EXPECT_FALSE(Target()); EXPECT_EQ(m_undo.GetHistorySize(), 0u);
-    ASSERT_TRUE(Scatter().ok); Target()->m_enabled = false;
-    EXPECT_FALSE(m_undo.Undo()); ASSERT_TRUE(Target()); EXPECT_FALSE(Target()->m_enabled);
+    EXPECT_FALSE(Scatter(1).ok);
+    EXPECT_FALSE(Target());
+    EXPECT_EQ(m_undo.GetHistorySize(), 0u);
+    ASSERT_TRUE(Scatter().ok);
+    Target()->m_enabled = false;
+    EXPECT_FALSE(m_undo.Undo());
+    ASSERT_TRUE(Target());
+    EXPECT_FALSE(Target()->m_enabled);
     EXPECT_EQ(m_undo.GetCursor(), 1u);
 }
 
 /// @brief Scene clear with reused GUID cannot receive old redo.
 TEST_F(TerrainScatterOperatorTest, SceneClearWithReusedGuidCannotReceiveOldRedo)
 {
-    ASSERT_TRUE(Scatter().ok); ASSERT_TRUE(m_undo.Undo());
+    ASSERT_TRUE(Scatter().ok);
+    ASSERT_TRUE(m_undo.Undo());
     AttachedScene()->Clear();
-    auto& replacement = AttachedScene()->CreateGameObject("Replacement"); replacement.instanceId = m_targetId;
-    EXPECT_FALSE(m_undo.Redo()); EXPECT_FALSE(replacement.GetComponent<scene::InstancedMeshComponent>());
+    auto& replacement = AttachedScene()->CreateGameObject("Replacement");
+    replacement.instanceId = m_targetId;
+    EXPECT_FALSE(m_undo.Redo());
+    EXPECT_FALSE(replacement.GetComponent<scene::InstancedMeshComponent>());
     EXPECT_EQ(m_undo.GetCursor(), 0u);
 }
 
 /// @brief External instance override prevents undo from discarding the edit.
 TEST_F(TerrainScatterOperatorTest, ExternalInstanceOverridePreventsUndoFromDiscardingTheEdit)
 {
-    ASSERT_TRUE(Scatter().ok); ASSERT_TRUE(Target());
+    ASSERT_TRUE(Scatter().ok);
+    ASSERT_TRUE(Target());
     const auto id = Target()->Snapshot()->placements.front().id;
     ASSERT_TRUE(Target()->SetTransform(id, {100, 2, 3}, {}, {1, 1, 1}));
     const auto edited = Target()->Snapshot();
-    EXPECT_FALSE(m_undo.Undo()); EXPECT_EQ(Target()->Snapshot(), edited);
+    EXPECT_FALSE(m_undo.Undo());
+    EXPECT_EQ(Target()->Snapshot(), edited);
     EXPECT_EQ(m_undo.GetCursor(), 1u);
 }
 } /// @note namespace fbzz::tests

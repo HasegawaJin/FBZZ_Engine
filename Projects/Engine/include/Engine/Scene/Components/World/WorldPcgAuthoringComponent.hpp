@@ -33,9 +33,12 @@ struct WorldBiomeVolumeComponent {
     const char* GetTypeName() const { return "WorldBiomeVolume"; }
     void Reflect(IReflector& r)
     {
-        r.Field("enabled", enabled); r.Field("biome", biome);
-        r.Field("boundsMin", boundsMin); r.Field("boundsMax", boundsMax);
-        r.Field("density", density); r.Field("priority", priority);
+        r.Field("enabled", enabled);
+        r.Field("biome", biome);
+        r.Field("boundsMin", boundsMin);
+        r.Field("boundsMax", boundsMax);
+        r.Field("density", density);
+        r.Field("priority", priority);
     }
 };
 
@@ -54,8 +57,10 @@ struct WorldPcgVolumeComponent {
         r.Field("enabled", enabled);
         r.Field("profilePath", profilePath);
         r.Field("overrideBounds", overrideBounds);
-        r.Field("boundsMin", boundsMin); r.Field("boundsMax", boundsMax);
-        r.Field("overrideSeed", overrideSeed); r.Field("seed", seed);
+        r.Field("boundsMin", boundsMin);
+        r.Field("boundsMax", boundsMax);
+        r.Field("overrideSeed", overrideSeed);
+        r.Field("seed", seed);
         r.Field("protectManual", protectManual);
     }
 };
@@ -71,9 +76,12 @@ struct WorldPcgGeneratedComponent {
     const char* GetTypeName() const { return "WorldPcgGenerated"; }
     void Reflect(IReflector& r)
     {
-        r.Field("volumeId", volumeId); r.Field("ruleKey", ruleKey);
-        r.Field("cellX", cellX); r.Field("cellZ", cellZ);
-        r.Field("signature", signature); r.Field("manualOverride", manualOverride);
+        r.Field("volumeId", volumeId);
+        r.Field("ruleKey", ruleKey);
+        r.Field("cellX", cellX);
+        r.Field("cellZ", cellZ);
+        r.Field("signature", signature);
+        r.Field("manualOverride", manualOverride);
         r.Field("includeHlod", includeHlod);
     }
 };

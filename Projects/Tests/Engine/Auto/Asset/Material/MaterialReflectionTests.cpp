@@ -605,7 +605,10 @@ TEST_F(MaterialReflectionTest, WholeValueUndoPublicationCopiesValuesAndFailedLoa
     EXPECT_NE(saved, replaced);
     testkit::TempDir directory("material-owned-load");
     const auto path = directory.File("invalid.mat").generic_string();
-    { std::ofstream file(path); file << "[dielectric]\nior = true\n"; }
+    {
+        std::ofstream file(path);
+        file << "[dielectric]\nior = true\n";
+    }
     EXPECT_FALSE(asset::LoadMaterialAssetFromFile(path, material));
     EXPECT_EQ(material.ReadAuthoring(), replaced);
     EXPECT_FALSE(asset::LoadMaterialAssetFromFile(path, values));

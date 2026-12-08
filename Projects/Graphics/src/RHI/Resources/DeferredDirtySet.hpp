@@ -53,7 +53,10 @@ public:
             entry.reasons = static_cast<ReasonBits>(entry.reasons | reasons);
             return MarkResult::MERGED;
         }
-        if (m_pending.size() >= m_slots.size() / 2) { GrowIndex(); slot = FindSlot(key); }
+        if (m_pending.size() >= m_slots.size() / 2) {
+            GrowIndex();
+            slot = FindSlot(key);
+        }
         m_slots[slot] = {m_pending.size(), m_epoch};
         m_pending.push_back({key, reasons});
         return MarkResult::ADDED;
@@ -80,7 +83,10 @@ public:
     }
 
 private:
-    struct Slot { size_t entry = 0; uint64_t epoch = 0; };
+    struct Slot {
+        size_t entry = 0;
+        uint64_t epoch = 0;
+    };
 
     size_t FindSlot(const Key& key) const
     {

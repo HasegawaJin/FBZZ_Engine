@@ -37,7 +37,9 @@ std::string Path(const EditorContext& ctx, std::string value, const char* extens
     if (file.is_relative()) {
         file = root / file;
     }
-    std::error_code error; file = std::filesystem::weakly_canonical(file, error); const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
+    std::error_code error;
+    file = std::filesystem::weakly_canonical(file, error);
+    const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(root), error);
     const auto relative = file.lexically_relative(assets);
     if (error || relative.empty() || relative.is_absolute() || *relative.begin() == ".." || (*extension && file.extension() != extension)) {
         return {};
@@ -84,7 +86,12 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                     return OpResult::Err("SEQUENCE_NOT_FOUND", error.empty() ? "連番は1024枚までです。" : error);
                 }
                 OpData data = OpData::MakeObject(), list = OpData::MakeArray();
-                for (const auto& frame : frames) { if (Path(ctx, frame, "").empty()) return OpResult::Err("BAD_PATH", "連番にAssets外の画像があります。"); list.Push(OpData(frame)); }
+                for (const auto& frame : frames) {
+                    if (Path(ctx, frame, "").empty()) {
+                        return OpResult::Err("BAD_PATH", "連番にAssets外の画像があります。");
+                    }
+                    list.Push(OpData(frame));
+                }
                 data.Set("frames", std::move(list));
                 data.Set("frameCount", OpData(static_cast<std::int64_t>(frames.size())));
                 return OpResult::Data(std::move(data));
@@ -95,17 +102,28 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
             }
             const auto requestedMaterial = args.GetString("material");
             const auto materialPath = requestedMaterial.empty() ? "" : Path(ctx, requestedMaterial, ".mat");
-            asset::MaterialAssetAuthoring material; std::string before;
+            asset::MaterialAssetAuthoring material;
+            std::string before;
             if (!requestedMaterial.empty() && (materialPath.empty() || AssetDirtyRegistry::IsDirty(materialPath)
                 || !asset::LoadMaterialAssetFromFile(materialPath, material) || !util::file_io::ReadText(materialPath, before))) {
                 return OpResult::Err("MATERIAL_NOT_READY", "Assets内の保存済み材質を指定してください。");
             }
-            std::string output; int columns = 0, rows = 0, frameCount = 0;
+            std::string output;
+            int columns = 0, rows = 0, frameCount = 0;
             if (name == "bake_atlas") {
                 asset::FlipbookAtlasBakeSettings settings;
                 for (const auto& [key, value] : patch->AsObject()) {
                     if (key == "frames" && value.IsArray() && value.AsArray().size() >= 2 && value.AsArray().size() <= 1024) {
-                        for (const auto& frame : value.AsArray()) { if (!frame.IsString()) return OpResult::Err("BAD_ARG", key); const auto file = Path(ctx, frame.AsString(), ""); if (file.empty()) return OpResult::Err("BAD_PATH", "frames"); settings.framePaths.push_back(file); }
+                        for (const auto& frame : value.AsArray()) {
+                            if (!frame.IsString()) {
+                                return OpResult::Err("BAD_ARG", key);
+                            }
+                            const auto file = Path(ctx, frame.AsString(), "");
+                            if (file.empty()) {
+                                return OpResult::Err("BAD_PATH", "frames");
+                            }
+                            settings.framePaths.push_back(file);
+                        }
                     } else if (key == "output" && value.IsString()) {
                         settings.outputPath = Path(ctx, value.AsString(), ".png");
                     } else if (key == "columns" && value.IsInt() && value.AsInt64() >= 0 && value.AsInt64() <= 64) {
@@ -134,11 +152,18 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                 flipbook.spriteEndFrame = 0;
                 flipbook.spriteRandomRow = false;
             } else {
-                asset::ProceduralFlipbookSettings settings; std::string directory = Path(ctx, "Assets/Textures/Generated/VFX", "");
+                asset::ProceduralFlipbookSettings settings;
+                std::string directory = Path(ctx, "Assets/Textures/Generated/VFX", "");
                 for (const auto& [key, value] : patch->AsObject()) {
                     if (key == "preset" && value.IsString()) {
                         bool found = false;
-                        for (int i = 0; i < 4; ++i) { const auto preset = static_cast<asset::ProceduralFlipbookPreset>(i); if (value.AsString() == asset::ProceduralFlipbookPresetName(preset)) { settings.preset = preset; found = true; } }
+                        for (int i = 0; i < 4; ++i) {
+                            const auto preset = static_cast<asset::ProceduralFlipbookPreset>(i);
+                            if (value.AsString() == asset::ProceduralFlipbookPresetName(preset)) {
+                                settings.preset = preset;
+                                found = true;
+                            }
+                        }
                         if (!found) {
                             return OpResult::Err("BAD_ARG", key);
                         }
@@ -225,7 +250,10 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                     result.message = "画像は生成済みですが材質を保存できません。";
                     return result;
                 }
-                std::string after; if (!util::file_io::ReadText(materialPath, after)) return OpResult::Err("READ_FAILED", "保存した材質を検証できません。");
+                std::string after;
+                if (!util::file_io::ReadText(materialPath, after)) {
+                    return OpResult::Err("READ_FAILED", "保存した材質を検証できません。");
+                }
                 const std::string project = ctx.projectRoot;
                 const auto apply = [&ctx, project, materialPath](const std::string& expected, const std::string& text, std::string& reason) {
                     std::string current;
@@ -237,7 +265,8 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
                         reason = "Material write failed.";
                         return false;
                     }
-                    asset::AssetManager::ReloadPath(materialPath); return true;
+                    asset::AssetManager::ReloadPath(materialPath);
+                    return true;
                 };
                 result.command = std::make_unique<CheckedLambdaCommand>("Apply Generated Flipbook", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
                 asset::AssetManager::ReloadPath(materialPath);
@@ -247,7 +276,8 @@ void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
             }
             ctx.requests.Post(request::RefreshAssetBrowser{});
             return result;
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

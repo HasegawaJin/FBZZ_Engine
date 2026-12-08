@@ -25,7 +25,10 @@ using fluid::FluidForceType;
 using fluid::FluidSource;
 using fluid::FluidSourceShape;
 
-float Length(const math::Vector3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+float Length(const math::Vector3& v)
+{
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
 
 void ExpectVectorNear(const math::Vector3& actual, const math::Vector3& expected, float tolerance = 1.0e-5f)
 {
@@ -41,10 +44,18 @@ FluidSource MakeSource(FluidSourceShape shape)
     source.center = { 0.1f, -0.2f, 0.05f };
     source.direction = { 0.0f, 1.0f, 0.0f };
     switch (shape) {
-    case FluidSourceShape::Sphere: source.size = { 0.3f, 0.3f, 0.3f }; break;
-    case FluidSourceShape::Box:    source.size = { 0.3f, 0.2f, 0.25f }; break;
-    case FluidSourceShape::Cone:   source.size = { 0.2f, 0.5f, 0.0f }; break;
-    case FluidSourceShape::Ring:   source.size = { 0.4f, 0.1f, 0.0f }; break;
+    case FluidSourceShape::Sphere:
+        source.size = {0.3f, 0.3f, 0.3f};
+        break;
+    case FluidSourceShape::Box:
+        source.size = {0.3f, 0.2f, 0.25f};
+        break;
+    case FluidSourceShape::Cone:
+        source.size = {0.2f, 0.5f, 0.0f};
+        break;
+    case FluidSourceShape::Ring:
+        source.size = {0.4f, 0.1f, 0.0f};
+        break;
     case FluidSourceShape::Texture:
         source.size = { 0.4f, 0.3f, 0.05f };
         source.direction = { 0.0f, 0.0f, 1.0f };

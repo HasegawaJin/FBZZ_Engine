@@ -564,8 +564,7 @@ void DX12Renderer::BindDrawPipeline(ID3D12GraphicsCommandList& commands, ID3D12P
     }
     // 直接索引するルートシグネチャは、先に CBV/SRV/UAV ヒープを束縛する必要がある。
     if (ID3D12DescriptorHeap* srvHeap = m_context.GetDescriptors().GetResourceSrvHeap();
-        m_recording.NeedsDescriptorHeap(srvHeap))
-    {
+        m_recording.NeedsDescriptorHeap(srvHeap)) {
         ID3D12DescriptorHeap* heaps[] = {srvHeap};
         commands.SetDescriptorHeaps(1, heaps);
         m_recording.NoteDescriptorHeap(srvHeap);

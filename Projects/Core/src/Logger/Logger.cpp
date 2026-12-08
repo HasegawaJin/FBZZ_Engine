@@ -68,7 +68,10 @@ std::string FormatLogMessage(const char* fmt, va_list args)
 
 } // namespace
 
-void Logger::SetMinLevel(LogLevel level) { s_minLevel = level; }
+void Logger::SetMinLevel(LogLevel level)
+{
+    s_minLevel = level;
+}
 
 void Logger::Log(LogLevel level, const char* fmt, va_list args)
 {

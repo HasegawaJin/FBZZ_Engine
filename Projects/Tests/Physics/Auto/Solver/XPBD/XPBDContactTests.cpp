@@ -36,9 +36,14 @@ std::unique_ptr<physics::RigidBody> MakeBody(const math::Vector3& position)
 
 void StepContact(physics::XPBDContact& contact,physics::RigidBody& body,float dt)
 {
-    physics::XPBDSolver solver; solver.SetGravity(math::Vector3::ZERO); solver.SetSubsteps(1);
-    solver.AddBody(&body); solver.AddTransient(&contact); solver.Step(dt);
-    solver.ClearTransient(); solver.ClearBodies();
+    physics::XPBDSolver solver;
+    solver.SetGravity(math::Vector3::ZERO);
+    solver.SetSubsteps(1);
+    solver.AddBody(&body);
+    solver.AddTransient(&contact);
+    solver.Step(dt);
+    solver.ClearTransient();
+    solver.ClearBodies();
 }
 
 } /// @note namespace
@@ -188,7 +193,8 @@ TEST_F(XPBDContactTest, DepenetrationDoesNotBecomeLaunchVelocityAtSmallerSubstep
 /// @brief Depenetration preserves intentional separating velocity.
 TEST_F(XPBDContactTest, DepenetrationPreservesIntentionalSeparatingVelocity)
 {
-    auto body=MakeBody(math::Vector3::ZERO); body->SetVelocity({0,2,0});
+    auto body = MakeBody(math::Vector3::ZERO);
+    body->SetVelocity({0, 2, 0});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,math::Vector3::ZERO,math::Vector3::UP,0.05f,0,0);
     StepContact(contact,*body,kSubstep);
@@ -197,7 +203,8 @@ TEST_F(XPBDContactTest, DepenetrationPreservesIntentionalSeparatingVelocity)
 /// @brief Restitution uses impact speed instead of projection speed.
 TEST_F(XPBDContactTest, RestitutionUsesImpactSpeedInsteadOfProjectionSpeed)
 {
-    auto body=MakeBody(math::Vector3::ZERO); body->SetVelocity({0,-2,0});
+    auto body = MakeBody(math::Vector3::ZERO);
+    body->SetVelocity({0, -2, 0});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,math::Vector3::ZERO,math::Vector3::UP,0.05f,0,0.5f);
     StepContact(contact,*body,kSubstep);
@@ -222,10 +229,12 @@ TEST_F(XPBDContactTest, GeometryThatOpensAContactDoesNotCauseRestitution)
 /// @brief Predictive contact allows closing an actual gap without floating.
 TEST_F(XPBDContactTest, PredictiveContactAllowsClosingAnActualGapWithoutFloating)
 {
-    auto body=MakeBody(math::Vector3::ZERO); body->SetVelocity({0,-0.1f,0});
+    auto body = MakeBody(math::Vector3::ZERO);
+    body->SetVelocity({0, -0.1f, 0});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,math::Vector3::ZERO,math::Vector3::UP,-0.01f,1,0);
-    contact.SetContactSlop(0.001f); StepContact(contact,*body,kSubstep);
+    contact.SetContactSlop(0.001f);
+    StepContact(contact, *body, kSubstep);
     EXPECT_FALSE(contact.IsTouching());
     EXPECT_NEAR(contact.GetPenetration(),0,testkit::kTolerance);
     EXPECT_NEAR(body->GetVelocity().y,-0.1f,testkit::kTolerance);
@@ -234,10 +243,12 @@ TEST_F(XPBDContactTest, PredictiveContactAllowsClosingAnActualGapWithoutFloating
 /// @brief Contact slop maintains near surface velocity without inventing penetration.
 TEST_F(XPBDContactTest, ContactSlopMaintainsNearSurfaceVelocityWithoutInventingPenetration)
 {
-    auto body=MakeBody(math::Vector3::ZERO); body->SetVelocity({0,-0.01f,0});
+    auto body = MakeBody(math::Vector3::ZERO);
+    body->SetVelocity({0, -0.01f, 0});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,math::Vector3::ZERO,math::Vector3::UP,-0.0005f,1,0);
-    contact.SetContactSlop(0.001f); StepContact(contact,*body,kSubstep);
+    contact.SetContactSlop(0.001f);
+    StepContact(contact, *body, kSubstep);
     EXPECT_TRUE(contact.IsTouching());
     EXPECT_NEAR(contact.GetPenetration(),0,testkit::kTolerance);
     EXPECT_NEAR(body->GetVelocity().y,0,testkit::kTolerance);
@@ -250,7 +261,8 @@ TEST_F(XPBDContactTest, ExternalCollisionRespectsBothMassesWithoutIntegratingThe
         for (int substeps:{1,12,24,48}) for (float restitution:{0.0f,0.5f,1.0f}) {
             const float h=kSubstep/static_cast<float>(substeps);
             auto body=MakeBody(math::Vector3::ZERO),other=MakeBody(math::Vector3::ZERO);
-            body->SetMass(2); other->SetMass(otherMass);
+            body->SetMass(2);
+            other->SetMass(otherMass);
             body->SetVelocity({-2,0,0});
             physics::XPBDContact contact;
             contact.Set(body.get(),other.get(),false,body->GetPosition(),math::Vector3::RIGHT,0.01f,0,restitution);
@@ -271,8 +283,10 @@ TEST_F(XPBDContactTest, ExternalFrictionConservesMomentumAcrossWideMassRatios)
 {
     for (float otherMass:{0.002f,0.2f,2.0f,200.0f,2000.0f}) {
         auto body=MakeBody(math::Vector3::ZERO),other=MakeBody(math::Vector3::ZERO);
-        body->SetMass(2); other->SetMass(otherMass);
-        ASSERT_TRUE(body->SetInertiaDiagonal({1,1,1})); ASSERT_TRUE(other->SetInertiaDiagonal({1,1,1}));
+        body->SetMass(2);
+        other->SetMass(otherMass);
+        ASSERT_TRUE(body->SetInertiaDiagonal({1, 1, 1}));
+        ASSERT_TRUE(other->SetInertiaDiagonal({1, 1, 1}));
         body->SetVelocity({-2,1,0});
         physics::XPBDContact contact;
         contact.Set(body.get(),other.get(),false,body->GetPosition(),math::Vector3::RIGHT,0.01f,0.5f,0);
@@ -291,24 +305,31 @@ TEST_F(XPBDContactTest, ExternalFrictionConservesMomentumAcrossWideMassRatios)
 /// @brief Checks iteration retracts an earlier normal impulse without attracting.
 TEST_F(XPBDContactTest, IterationRetractsAnEarlierNormalImpulseWithoutAttracting)
 {
-    auto body=MakeBody(math::Vector3::ZERO); body->SetVelocity({0,-1,0});
+    auto body = MakeBody(math::Vector3::ZERO);
+    body->SetVelocity({0, -1, 0});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,math::Vector3::ZERO,math::Vector3::UP,0,0,0);
-    contact.ResetLambda(); contact.SolveVelocity(kSubstep);
-    body->ApplyImpulse({0,0.5f,0}); contact.SolveVelocity(kSubstep);
+    contact.ResetLambda();
+    contact.SolveVelocity(kSubstep);
+    body->ApplyImpulse({0, 0.5f, 0});
+    contact.SolveVelocity(kSubstep);
     EXPECT_NEAR(body->GetVelocity().y,0,testkit::kTolerance);
-    body->ApplyImpulse({0,1,0}); contact.SolveVelocity(kSubstep);
+    body->ApplyImpulse({0, 1, 0});
+    contact.SolveVelocity(kSubstep);
     EXPECT_NEAR(body->GetVelocity().y,0.5f,testkit::kTolerance);
 }
 /// @brief Checks opening contact retracts its accumulated friction.
 TEST_F(XPBDContactTest, OpeningContactRetractsItsAccumulatedFriction)
 {
-    auto body=MakeBody(math::Vector3::ZERO); body->SetVelocity({2,-2,0});
+    auto body = MakeBody(math::Vector3::ZERO);
+    body->SetVelocity({2, -2, 0});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,math::Vector3::ZERO,math::Vector3::UP,0,0.5f,0);
-    contact.ResetLambda(); contact.SolveVelocity(kSubstep);
+    contact.ResetLambda();
+    contact.SolveVelocity(kSubstep);
     EXPECT_VEC3_NEAR(body->GetVelocity(),(math::Vector3{1,0,0}),testkit::kTolerance);
-    body->ApplyImpulse({0,3,0}); contact.SolveVelocity(kSubstep);
+    body->ApplyImpulse({0, 3, 0});
+    contact.SolveVelocity(kSubstep);
     EXPECT_VEC3_NEAR(body->GetVelocity(),(math::Vector3{2,1,0}),testkit::kTolerance);
 }
 /// @brief Checks external velocity iterations converge without repeating the impact.
@@ -316,8 +337,13 @@ TEST_F(XPBDContactTest, ExternalVelocityIterationsConvergeWithoutRepeatingTheImp
 {
     for (float ratio:{0.001f,0.01f,0.1f,1.0f,10.0f,100.0f,1000.0f}) for (float restitution:{0.0f,0.5f,1.0f})
     for (bool sleeping:{false,true}) {
-        physics::RigidBody own,other; own.SetMass(1); other.SetMass(ratio); own.SetVelocity({0,-2,0});
-        if (sleeping) other.Sleep();
+        physics::RigidBody own, other;
+        own.SetMass(1);
+        other.SetMass(ratio);
+        own.SetVelocity({0, -2, 0});
+        if (sleeping) {
+            other.Sleep();
+        }
         physics::XPBDContact contact;
         contact.Set(&own,&other,false,math::Vector3::ZERO,math::Vector3::UP,0,0,restitution);
         contact.ResetLambda();
@@ -337,12 +363,17 @@ TEST_F(XPBDContactTest, ExternalVelocityIterationsConvergeWithoutRepeatingTheImp
 /// @brief Restitution retains the incoming speed across geometric iterations.
 TEST_F(XPBDContactTest, RestitutionRetainsTheIncomingSpeedAcrossGeometricIterations)
 {
-    auto body=MakeBody(math::Vector3::ZERO); ASSERT_TRUE(body->SetInertiaDiagonal({1,1,1}));
-    body->SetVelocity({0,-5,0}); body->SetAngularVelocity({0,0,5});
+    auto body = MakeBody(math::Vector3::ZERO);
+    ASSERT_TRUE(body->SetInertiaDiagonal({1, 1, 1}));
+    body->SetVelocity({0, -5, 0});
+    body->SetAngularVelocity({0, 0, 5});
     physics::XPBDContact contact;
     contact.Set(body.get(),nullptr,false,{0.5f,0,0},math::Vector3::UP,0.1f,0,1);
-    contact.ResetLambda(); contact.SolvePosition(kSubstep); contact.SolvePosition(kSubstep);
-    body->SetVelocity(math::Vector3::ZERO); body->SetAngularVelocity(math::Vector3::ZERO);
+    contact.ResetLambda();
+    contact.SolvePosition(kSubstep);
+    contact.SolvePosition(kSubstep);
+    body->SetVelocity(math::Vector3::ZERO);
+    body->SetAngularVelocity(math::Vector3::ZERO);
     contact.SolveVelocity(kSubstep);
     const auto arm=body->GetRotation()*math::Vector3{0.5f,0,0};
     EXPECT_NEAR((body->GetVelocity()+math::Vector3::Cross(body->GetAngularVelocity(),arm)).y,2.5f,testkit::kTolerance);
@@ -352,12 +383,17 @@ TEST_F(XPBDContactTest, RestitutionRetainsTheIncomingSpeedAcrossGeometricIterati
 TEST_F(XPBDContactTest, MultiplePartsShareTheUpdatedVelocityOfOneExternalBody)
 {
     for (float ratio:{0.001f,1.0f,1000.0f}) {
-        physics::RigidBody left,right,other; left.SetMass(1); right.SetMass(1); other.SetMass(ratio);
-        left.SetVelocity({0,-1,0}); right.SetVelocity({0,-1,0});
+        physics::RigidBody left, right, other;
+        left.SetMass(1);
+        right.SetMass(1);
+        other.SetMass(ratio);
+        left.SetVelocity({0, -1, 0});
+        right.SetVelocity({0, -1, 0});
         physics::XPBDContact a,b;
         a.Set(&left,&other,false,math::Vector3::ZERO,math::Vector3::UP,0,0,0);
         b.Set(&right,&other,false,math::Vector3::ZERO,math::Vector3::UP,0,0,0);
-        a.ResetLambda(); b.ResetLambda();
+        a.ResetLambda();
+        b.ResetLambda();
         for (int iteration=0;iteration<8;++iteration) for (auto* contact:{&a,&b}) {
             contact->SolveVelocity(kSubstep);
             other.ApplyImpulseAtPoint(contact->TakeReactionImpulse(),math::Vector3::ZERO);

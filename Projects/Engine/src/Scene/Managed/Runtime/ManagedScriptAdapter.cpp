@@ -16,24 +16,33 @@ namespace fbzz::scene {
 namespace {
 std::string AuthoringInput(std::string_view fields, const std::vector<std::string>& rebindReferences)
 {
-    std::string result = "{\"fields\":"; result.append(fields); result.append(",\"rebind\":[");
+    std::string result = "{\"fields\":";
+    result.append(fields);
+    result.append(",\"rebind\":[");
     constexpr char hexadecimal[] = "0123456789abcdef";
     bool first = true;
     for (const std::string& path : rebindReferences) {
         if (!first) {
             result.push_back(',');
         }
-        first = false; result.push_back('"');
+        first = false;
+        result.push_back('"');
         for (unsigned char value : path) {
-            if (value == '"' || value == '\\') { result.push_back('\\'); result.push_back(static_cast<char>(value)); }
-            else if (value < 32) { result.append("\\u00"); result.push_back(hexadecimal[value >> 4]); result.push_back(hexadecimal[value & 15]); }
-            else {
+            if (value == '"' || value == '\\') {
+                result.push_back('\\');
+                result.push_back(static_cast<char>(value));
+            } else if (value < 32) {
+                result.append("\\u00");
+                result.push_back(hexadecimal[value >> 4]);
+                result.push_back(hexadecimal[value & 15]);
+            } else {
                 result.push_back(static_cast<char>(value));
             }
         }
         result.push_back('"');
     }
-    result.append("]}"); return result;
+    result.append("]}");
+    return result;
 }
 
 /// @return 配列を復元できない場合は false。元の転送データと変更フラグを保つ。
@@ -55,12 +64,18 @@ bool ReflectPrimitiveList(ManagedValueKind kind, IReflector& reflector, const ch
     std::string& text, bool& changed)
 {
     switch (kind) {
-    case ManagedValueKind::FLOAT_ARRAY: return ReflectList<float>(reflector, name, text, changed);
-    case ManagedValueKind::INT_ARRAY: return ReflectList<int>(reflector, name, text, changed);
-    case ManagedValueKind::BOOL_ARRAY: return ReflectList<bool>(reflector, name, text, changed);
-    case ManagedValueKind::STRING_ARRAY: return ReflectList<std::string>(reflector, name, text, changed);
-    case ManagedValueKind::VECTOR3_ARRAY: return ReflectList<math::Vector3>(reflector, name, text, changed);
-    default: return false;
+    case ManagedValueKind::FLOAT_ARRAY:
+        return ReflectList<float>(reflector, name, text, changed);
+    case ManagedValueKind::INT_ARRAY:
+        return ReflectList<int>(reflector, name, text, changed);
+    case ManagedValueKind::BOOL_ARRAY:
+        return ReflectList<bool>(reflector, name, text, changed);
+    case ManagedValueKind::STRING_ARRAY:
+        return ReflectList<std::string>(reflector, name, text, changed);
+    case ManagedValueKind::VECTOR3_ARRAY:
+        return ReflectList<math::Vector3>(reflector, name, text, changed);
+    default:
+        return false;
     }
 }
 } // namespace
@@ -73,7 +88,11 @@ ManagedScriptAdapter::ManagedScriptAdapter(ManagedScriptRuntime& runtime, std::s
     m_referenceBirth = InspectionId();
 }
 
-ManagedScriptAdapter::~ManagedScriptAdapter() { m_runtime.CancelOwned(*this); m_runtime.Release(*this); }
+ManagedScriptAdapter::~ManagedScriptAdapter()
+{
+    m_runtime.CancelOwned(*this);
+    m_runtime.Release(*this);
+}
 
 bool ManagedScriptAdapter::HasLiveContext() const
 {
@@ -82,7 +101,10 @@ bool ManagedScriptAdapter::HasLiveContext() const
         && m_scene->GetGameObject(m_contextEntity) == m_gameObject;
 }
 
-bool ManagedScriptAdapter::RefreshOwnerBinding() { return m_runtime.BindOwner(*this); }
+bool ManagedScriptAdapter::RefreshOwnerBinding()
+{
+    return m_runtime.BindOwner(*this);
+}
 
 bool ManagedScriptAdapter::ValidateSettingsJson(std::string_view json, SettingsValidationPurpose purpose,
     const std::vector<std::string>& rebindReferences)
@@ -113,7 +135,8 @@ bool ManagedScriptAdapter::ValidateReferences()
 
 bool ManagedScriptAdapter::ResolveSavedComponentReferences()
 {
-    ManagedBridgeRequest request; request.op = ManagedBridgeOp::RESOLVE_SAVED_COMPONENT_REFERENCES;
+    ManagedBridgeRequest request;
+    request.op = ManagedBridgeOp::RESOLVE_SAVED_COMPONENT_REFERENCES;
     ManagedBridgeReply reply;
     return m_runtime.DispatchPrepared(*this, request, reply);
 }
@@ -125,8 +148,9 @@ void ManagedScriptAdapter::Invoke(ManagedCallback callback)
     }
     if (!m_runtime.Invoke(*this, callback)) {
         RecordFault();
+    } else if (callback == ManagedCallback::CONNECT) {
+        m_connectionsActive = true;
     }
-    else if (callback == ManagedCallback::CONNECT) m_connectionsActive = true;
 }
 
 void ManagedScriptAdapter::InvokeCollision(ManagedCallback callback, const CollisionInfo& collision)
@@ -146,8 +170,10 @@ void ManagedScriptAdapter::RecordFault()
     }
     if (m_faultDiagnostic.find("CS_REQUIRED_COMPONENT") != std::string::npos) {
         BlockForMissingRequirements();
+    } else {
+        m_runtimeFaulted = true;
+        enabled = false;
     }
-    else { m_runtimeFaulted = true; enabled = false; }
     m_runtime.CancelOwned(*this);
 }
 
@@ -161,9 +187,11 @@ void ManagedScriptAdapter::OnDrawGizmos()
         gizmo.SetDepthTest(command.depthTest);
         if (command.type == ScriptDebugDrawType::Line) {
             gizmo.DrawLine(command.a, command.b, command.color);
+        } else if (command.type == ScriptDebugDrawType::Sphere) {
+            gizmo.DrawSphere(command.a, command.radius, command.color);
+        } else if (command.type == ScriptDebugDrawType::Box) {
+            gizmo.DrawBox(command.a, command.halfExtents, command.color);
         }
-        else if (command.type == ScriptDebugDrawType::Sphere) gizmo.DrawSphere(command.a, command.radius, command.color);
-        else if (command.type == ScriptDebugDrawType::Box) gizmo.DrawBox(command.a, command.halfExtents, command.color);
     }
     gizmo.SetDepthTest(false);
 }
@@ -178,9 +206,11 @@ void ManagedScriptAdapter::OnDrawGizmosSelected()
         gizmo.SetDepthTest(command.depthTest);
         if (command.type == ScriptDebugDrawType::Line) {
             gizmo.DrawLine(command.a, command.b, command.color);
+        } else if (command.type == ScriptDebugDrawType::Sphere) {
+            gizmo.DrawSphere(command.a, command.radius, command.color);
+        } else if (command.type == ScriptDebugDrawType::Box) {
+            gizmo.DrawBox(command.a, command.halfExtents, command.color);
         }
-        else if (command.type == ScriptDebugDrawType::Sphere) gizmo.DrawSphere(command.a, command.radius, command.color);
-        else if (command.type == ScriptDebugDrawType::Box) gizmo.DrawBox(command.a, command.halfExtents, command.color);
     }
     gizmo.SetDepthTest(false);
 }
@@ -195,7 +225,12 @@ void ManagedScriptAdapter::OnAwake()
 void ManagedScriptAdapter::OnStart()
 {
     Invoke(ManagedCallback::START);
-    if (!m_runtimeFaulted && !RequirementsBlocked()) { m_managedStarted = true; if (enabled) Invoke(ManagedCallback::CONNECT); }
+    if (!m_runtimeFaulted && !RequirementsBlocked()) {
+        m_managedStarted = true;
+        if (enabled) {
+            Invoke(ManagedCallback::CONNECT);
+        }
+    }
 }
 void ManagedScriptAdapter::OnEnable()
 {
@@ -204,10 +239,23 @@ void ManagedScriptAdapter::OnEnable()
         Invoke(ManagedCallback::CONNECT);
     }
 }
-void ManagedScriptAdapter::OnDisable() { Invoke(ManagedCallback::DISABLE); m_runtime.CancelOwned(*this); }
-void ManagedScriptAdapter::OnUpdate() { Invoke(ManagedCallback::UPDATE); }
-void ManagedScriptAdapter::OnFixedUpdate() { Invoke(ManagedCallback::FIXED_UPDATE); }
-void ManagedScriptAdapter::OnLateUpdate() { Invoke(ManagedCallback::LATE_UPDATE); }
+void ManagedScriptAdapter::OnDisable()
+{
+    Invoke(ManagedCallback::DISABLE);
+    m_runtime.CancelOwned(*this);
+}
+void ManagedScriptAdapter::OnUpdate()
+{
+    Invoke(ManagedCallback::UPDATE);
+}
+void ManagedScriptAdapter::OnFixedUpdate()
+{
+    Invoke(ManagedCallback::FIXED_UPDATE);
+}
+void ManagedScriptAdapter::OnLateUpdate()
+{
+    Invoke(ManagedCallback::LATE_UPDATE);
+}
 void ManagedScriptAdapter::OnDestroy()
 {
     m_runtime.CancelOwned(*this);
@@ -215,33 +263,95 @@ void ManagedScriptAdapter::OnDestroy()
     m_managedAwoken = false;
     m_managedStarted = false;
 }
-void ManagedScriptAdapter::Reset() { Invoke(ManagedCallback::RESET); }
-void ManagedScriptAdapter::OnValidate() { Invoke(ManagedCallback::VALIDATE); }
-void ManagedScriptAdapter::OnBeforeSerialize() { Invoke(ManagedCallback::BEFORE_SERIALIZE); }
-void ManagedScriptAdapter::OnAfterDeserialize() { Invoke(ManagedCallback::AFTER_DESERIALIZE); }
-void ManagedScriptAdapter::OnCollisionEnter(const CollisionInfo& collision) { InvokeCollision(ManagedCallback::COLLISION_ENTER, collision); }
-void ManagedScriptAdapter::OnCollisionStay(const CollisionInfo& collision) { InvokeCollision(ManagedCallback::COLLISION_STAY, collision); }
-void ManagedScriptAdapter::OnCollisionExit(const CollisionInfo& collision) { InvokeCollision(ManagedCallback::COLLISION_EXIT, collision); }
-void ManagedScriptAdapter::OnTriggerEnter(const CollisionInfo& collision) { InvokeCollision(ManagedCallback::TRIGGER_ENTER, collision); }
-void ManagedScriptAdapter::OnTriggerStay(const CollisionInfo& collision) { InvokeCollision(ManagedCallback::TRIGGER_STAY, collision); }
-void ManagedScriptAdapter::OnTriggerExit(const CollisionInfo& collision) { InvokeCollision(ManagedCallback::TRIGGER_EXIT, collision); }
+void ManagedScriptAdapter::Reset()
+{
+    Invoke(ManagedCallback::RESET);
+}
+void ManagedScriptAdapter::OnValidate()
+{
+    Invoke(ManagedCallback::VALIDATE);
+}
+void ManagedScriptAdapter::OnBeforeSerialize()
+{
+    Invoke(ManagedCallback::BEFORE_SERIALIZE);
+}
+void ManagedScriptAdapter::OnAfterDeserialize()
+{
+    Invoke(ManagedCallback::AFTER_DESERIALIZE);
+}
+void ManagedScriptAdapter::OnCollisionEnter(const CollisionInfo& collision)
+{
+    InvokeCollision(ManagedCallback::COLLISION_ENTER, collision);
+}
+void ManagedScriptAdapter::OnCollisionStay(const CollisionInfo& collision)
+{
+    InvokeCollision(ManagedCallback::COLLISION_STAY, collision);
+}
+void ManagedScriptAdapter::OnCollisionExit(const CollisionInfo& collision)
+{
+    InvokeCollision(ManagedCallback::COLLISION_EXIT, collision);
+}
+void ManagedScriptAdapter::OnTriggerEnter(const CollisionInfo& collision)
+{
+    InvokeCollision(ManagedCallback::TRIGGER_ENTER, collision);
+}
+void ManagedScriptAdapter::OnTriggerStay(const CollisionInfo& collision)
+{
+    InvokeCollision(ManagedCallback::TRIGGER_STAY, collision);
+}
+void ManagedScriptAdapter::OnTriggerExit(const CollisionInfo& collision)
+{
+    InvokeCollision(ManagedCallback::TRIGGER_EXIT, collision);
+}
 
 void ManagedScriptAdapter::OnAnimationEvent(const AnimationEventInfo& info)
-{ if (Script::IsInPlayMode() && !m_runtime.InvokeAnimationEvent(*this, info)) RecordFault(); }
+{
+    if (Script::IsInPlayMode() && !m_runtime.InvokeAnimationEvent(*this, info)) {
+        RecordFault();
+    }
+}
 void ManagedScriptAdapter::OnAnimatorMove(const RootMotionInfo& info)
-{ if (Script::IsInPlayMode() && !m_runtime.InvokeAnimatorMove(*this, info)) RecordFault(); }
+{
+    if (Script::IsInPlayMode() && !m_runtime.InvokeAnimatorMove(*this, info)) {
+        RecordFault();
+    }
+}
 void ManagedScriptAdapter::OnSequenceEvent(const SequenceEventInfo& info)
-{ if (Script::IsInPlayMode() && !m_runtime.InvokeSequenceEvent(*this, info)) RecordFault(); }
+{
+    if (Script::IsInPlayMode() && !m_runtime.InvokeSequenceEvent(*this, info)) {
+        RecordFault();
+    }
+}
 void ManagedScriptAdapter::OnSequenceFinished(const char* sequenceName)
-{ if (Script::IsInPlayMode() && !m_runtime.InvokeSequenceFinished(*this, sequenceName ? sequenceName : "")) RecordFault(); }
+{
+    if (Script::IsInPlayMode() && !m_runtime.InvokeSequenceFinished(*this, sequenceName ? sequenceName : "")) {
+        RecordFault();
+    }
+}
 void ManagedScriptAdapter::OnNavMeshDestinationReached()
-{ if (Script::IsInPlayMode()) Invoke(ManagedCallback::NAV_DESTINATION_REACHED); }
+{
+    if (Script::IsInPlayMode()) {
+        Invoke(ManagedCallback::NAV_DESTINATION_REACHED);
+    }
+}
 void ManagedScriptAdapter::OnNavMeshPathFailed()
-{ if (Script::IsInPlayMode()) Invoke(ManagedCallback::NAV_PATH_FAILED); }
+{
+    if (Script::IsInPlayMode()) {
+        Invoke(ManagedCallback::NAV_PATH_FAILED);
+    }
+}
 void ManagedScriptAdapter::OnNavMeshTargetSpotted()
-{ if (Script::IsInPlayMode()) Invoke(ManagedCallback::NAV_TARGET_SPOTTED); }
+{
+    if (Script::IsInPlayMode()) {
+        Invoke(ManagedCallback::NAV_TARGET_SPOTTED);
+    }
+}
 void ManagedScriptAdapter::OnNavMeshTargetLost()
-{ if (Script::IsInPlayMode()) Invoke(ManagedCallback::NAV_TARGET_LOST); }
+{
+    if (Script::IsInPlayMode()) {
+        Invoke(ManagedCallback::NAV_TARGET_LOST);
+    }
+}
 
 bool ManagedScriptAdapter::InitializeFields()
 {
@@ -340,7 +450,12 @@ bool ManagedScriptAdapter::ReadSettingsPage(std::string_view path, uint64_t star
     constexpr char HEX[] = "0123456789abcdef";
     for (const char character : path) {
         const auto byte = static_cast<unsigned char>(character);
-        if (byte < 32) { escaped += "\\u00"; escaped += HEX[byte >> 4]; escaped += HEX[byte & 15]; continue; }
+        if (byte < 32) {
+            escaped += "\\u00";
+            escaped += HEX[byte >> 4];
+            escaped += HEX[byte & 15];
+            continue;
+        }
         if (character == '"' || character == '\\') {
             escaped += '\\';
         }
@@ -348,31 +463,42 @@ bool ManagedScriptAdapter::ReadSettingsPage(std::string_view path, uint64_t star
     }
     const std::string input = "{\"path\":\"" + escaped + "\",\"start\":" + std::to_string(start)
         + ",\"count\":" + std::to_string(count) + ",\"packetBytes\":65536}";
-    ManagedBridgeRequest request; request.op = ManagedBridgeOp::READ_SETTINGS_PAGE;
-    request.generation = m_generation; request.instanceId = m_instanceId;
-    request.input = input.data(); request.inputBytes = static_cast<uint32_t>(input.size());
-    ManagedBridgeReply reply; return m_runtime.Dispatch(request, reply, &json);
+    ManagedBridgeRequest request;
+    request.op = ManagedBridgeOp::READ_SETTINGS_PAGE;
+    request.generation = m_generation;
+    request.instanceId = m_instanceId;
+    request.input = input.data();
+    request.inputBytes = static_cast<uint32_t>(input.size());
+    ManagedBridgeReply reply;
+    return m_runtime.Dispatch(request, reply, &json);
 }
 bool ManagedScriptAdapter::OpenSettingsEdit(uint64_t& sessionId, std::string& revision)
 {
     if (!RefreshOwnerBinding()) {
         return false;
     }
-    ManagedBridgeRequest request; request.op = ManagedBridgeOp::OPEN_SETTINGS_EDIT;
-    request.generation = m_generation; request.instanceId = m_instanceId;
+    ManagedBridgeRequest request;
+    request.op = ManagedBridgeOp::OPEN_SETTINGS_EDIT;
+    request.generation = m_generation;
+    request.instanceId = m_instanceId;
     ManagedBridgeReply reply;
     if (!m_runtime.Dispatch(request, reply, &revision)) {
         return false;
     }
-    sessionId = std::bit_cast<uint64_t>(reply.integer); return sessionId != 0;
+    sessionId = std::bit_cast<uint64_t>(reply.integer);
+    return sessionId != 0;
 }
 void ManagedScriptAdapter::CloseSettingsEdit(uint64_t sessionId, bool retainPrepared)
 {
     const std::string input = retainPrepared ? "{\"retainPrepared\":true}" : "{\"retainPrepared\":false}";
-    ManagedBridgeRequest request; request.op = ManagedBridgeOp::CLOSE_SETTINGS_EDIT;
-    request.generation = m_generation; request.integer = std::bit_cast<int64_t>(sessionId);
-    request.input = input.data(); request.inputBytes = static_cast<uint32_t>(input.size());
-    ManagedBridgeReply reply; (void)m_runtime.Dispatch(request, reply);
+    ManagedBridgeRequest request;
+    request.op = ManagedBridgeOp::CLOSE_SETTINGS_EDIT;
+    request.generation = m_generation;
+    request.integer = std::bit_cast<int64_t>(sessionId);
+    request.input = input.data();
+    request.inputBytes = static_cast<uint32_t>(input.size());
+    ManagedBridgeReply reply;
+    (void)m_runtime.Dispatch(request, reply);
 }
 bool ManagedScriptAdapter::ReadSettingsRevision(uint64_t& revision)
 {
@@ -395,7 +521,11 @@ void ManagedScriptAdapter::CommitInstance(uint64_t generation, uint64_t instance
     const bool blocked = RequirementsBlocked();
     const bool wasEnabled = enabled;
     // 初回 enabled 通知だけ張り直し、既存の障害・必須設定ラッチを復帰させない。
-    if (!preserveLifecycle) { ResetLifecycleState(); m_managedAwoken = false; m_managedStarted = false; }
+    if (!preserveLifecycle) {
+        ResetLifecycleState();
+        m_managedAwoken = false;
+        m_managedStarted = false;
+    }
     m_connectionsActive = false;
     m_runtimeFaulted = faulted;
     if (blocked) {
@@ -407,9 +537,15 @@ void ManagedScriptAdapter::CommitInstance(uint64_t generation, uint64_t instance
     m_fields = std::move(fields);
 }
 
-void ManagedScriptAdapter::Reflect(IReflector& reflector) { (void)ReflectFields(reflector, true); }
+void ManagedScriptAdapter::Reflect(IReflector& reflector)
+{
+    (void)ReflectFields(reflector, true);
+}
 
-void ManagedScriptAdapter::ReflectReadOnly(IReflector& reflector) { (void)ReflectFields(reflector, false); }
+void ManagedScriptAdapter::ReflectReadOnly(IReflector& reflector)
+{
+    (void)ReflectFields(reflector, false);
+}
 
 bool ManagedScriptAdapter::ReflectForSerialization(IReflector& reflector, std::string& diagnostic, bool invokeCallbacks)
 {
@@ -526,7 +662,10 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             math::Quaternion edited{value.x, value.y, value.z, value.w};
             reflector.Field(field.name.c_str(), edited);
             changed = edited.x != value.x || edited.y != value.y || edited.z != value.z || edited.w != value.w;
-            value.x = edited.x; value.y = edited.y; value.z = edited.z; value.w = edited.w;
+            value.x = edited.x;
+            value.y = edited.y;
+            value.z = edited.z;
+            value.w = edited.w;
             break;
         }
         case ManagedValueKind::STRUCTURED: {

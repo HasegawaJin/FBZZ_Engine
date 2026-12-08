@@ -13,7 +13,10 @@
 
 namespace fbzz::scene {
 
-std::string_view RigidBodyDebugPass::Name() const { return "RigidBodyDebug"; }
+std::string_view RigidBodyDebugPass::Name() const
+{
+    return "RigidBodyDebug";
+}
 
 /// @note 全剛体に矢印を出すと群衆や瓦礫で画面が埋まるので、選択中だけに絞る。
 bool RigidBodyDebugPass::IsEnabled(const RenderPassContext& ctx) const

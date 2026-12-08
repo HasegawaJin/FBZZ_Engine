@@ -178,15 +178,33 @@ TEST_F(RenderPassCaptureTest, EverySourceMetadataDifferenceRejectsTheDelayedGpuS
         auto delayed = valid;
         auto& source = delayed.passes[0].metadata;
         switch (difference) {
-        case 0: --source.applicationFrameSerial; break;
-        case 1: ++source.viewId; break;
-        case 2: ++source.sceneGeneration; break;
-        case 3: ++source.planGeneration; break;
-        case 4: ++source.resourceEpoch; break;
-        case 5: ++source.width; break;
-        case 6: ++source.height; break;
-        case 7: ++source.outputId; break;
-        default: ++source.outputGeneration; break;
+        case 0:
+            --source.applicationFrameSerial;
+            break;
+        case 1:
+            ++source.viewId;
+            break;
+        case 2:
+            ++source.sceneGeneration;
+            break;
+        case 3:
+            ++source.planGeneration;
+            break;
+        case 4:
+            ++source.resourceEpoch;
+            break;
+        case 5:
+            ++source.width;
+            break;
+        case 6:
+            ++source.height;
+            break;
+        case 7:
+            ++source.outputId;
+            break;
+        default:
+            ++source.outputGeneration;
+            break;
         }
         capture.Finish(report, delayed, metadata);
         EXPECT_LT(capture.Passes()[0].gpuMs, 0);
@@ -208,10 +226,18 @@ TEST_F(RenderPassCaptureTest, PhysicalFrameAndDeviceMustMatchTheCompletedSnapsho
         EXPECT_DOUBLE_EQ(capture.Passes()[0].gpuMs, 4);
         auto mismatched = valid;
         switch (difference) {
-        case 0: ++mismatched.passes[0].physicalFrameSerial; break;
-        case 1: ++mismatched.passes[0].deviceEpoch; break;
-        case 2: ++mismatched.physicalFrameSerial; break;
-        default: ++mismatched.deviceEpoch; break;
+        case 0:
+            ++mismatched.passes[0].physicalFrameSerial;
+            break;
+        case 1:
+            ++mismatched.passes[0].deviceEpoch;
+            break;
+        case 2:
+            ++mismatched.physicalFrameSerial;
+            break;
+        default:
+            ++mismatched.deviceEpoch;
+            break;
         }
         capture.Finish(report, mismatched, metadata);
         EXPECT_LT(capture.Passes()[0].gpuMs, 0);
@@ -232,10 +258,20 @@ TEST_F(RenderPassCaptureTest, PartialUnavailableAndMissingSnapshotsNeverRetainAn
         EXPECT_DOUBLE_EQ(capture.Passes()[0].gpuMs, 4);
         auto missing = valid;
         switch (failure) {
-        case 0: missing.complete = false; missing.droppedPassCount = 1; break;
-        case 1: missing.available = false; break;
-        case 2: missing.passes.clear(); missing.recordedPassCount = 0; break;
-        default: missing = {}; break;
+        case 0:
+            missing.complete = false;
+            missing.droppedPassCount = 1;
+            break;
+        case 1:
+            missing.available = false;
+            break;
+        case 2:
+            missing.passes.clear();
+            missing.recordedPassCount = 0;
+            break;
+        default:
+            missing = {};
+            break;
         }
         capture.Finish(report, missing, metadata);
         EXPECT_LT(capture.Passes()[0].gpuMs, 0);
@@ -256,10 +292,18 @@ TEST_F(RenderPassCaptureTest, NonfiniteNegativeAndUnavailablePassDurationsAreNot
         EXPECT_DOUBLE_EQ(capture.Passes()[0].gpuMs, 4);
         auto invalid = valid;
         switch (failure) {
-        case 0: invalid.passes[0].gpuMs = std::numeric_limits<double>::quiet_NaN(); break;
-        case 1: invalid.passes[0].gpuMs = std::numeric_limits<double>::infinity(); break;
-        case 2: invalid.passes[0].gpuMs = -1; break;
-        default: invalid.passes[0].available = false; break;
+        case 0:
+            invalid.passes[0].gpuMs = std::numeric_limits<double>::quiet_NaN();
+            break;
+        case 1:
+            invalid.passes[0].gpuMs = std::numeric_limits<double>::infinity();
+            break;
+        case 2:
+            invalid.passes[0].gpuMs = -1;
+            break;
+        default:
+            invalid.passes[0].available = false;
+            break;
         }
         capture.Finish(report, invalid, metadata);
         EXPECT_LT(capture.Passes()[0].gpuMs, 0);

@@ -99,7 +99,9 @@ TEST_F(WaterNoiseBakeTest, MipChainHalvesDownToASingleTexel)
     for (size_t level = 0; level < tile.mips.size(); ++level) {
         const std::uint32_t side = tile.sizes[level];
         EXPECT_EQ(tile.mips[level].size(), static_cast<size_t>(side) * side * 4u);
-        if (level > 0) EXPECT_EQ(side, tile.sizes[level - 1] / 2u);
+        if (level > 0) {
+            EXPECT_EQ(side, tile.sizes[level - 1] / 2u);
+        }
     }
 }
 

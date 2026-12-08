@@ -62,7 +62,7 @@ public:
         };
         auto pt  = std::make_shared<std::packaged_task<R()>>(std::move(bound));
         auto fut = pt->get_future();
-        SubmitRaw([pt = std::move(pt)]{ (*pt)(); });
+        SubmitRaw([pt = std::move(pt)] { (*pt)(); });
         return fut;
     }
 

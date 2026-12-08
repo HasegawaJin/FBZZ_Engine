@@ -17,7 +17,10 @@ namespace {
 
 using terrain_height_detail::TryAddTerrainHeightSample;
 
-uint64_t TerrainEntityKey(EntityID entity) { return (uint64_t(entity.generation) << 32) | entity.index; }
+uint64_t TerrainEntityKey(EntityID entity)
+{
+    return (uint64_t(entity.generation) << 32) | entity.index;
+}
 
 float SampleStitchedTerrainHeight(
     const TerrainComponent& terrain,

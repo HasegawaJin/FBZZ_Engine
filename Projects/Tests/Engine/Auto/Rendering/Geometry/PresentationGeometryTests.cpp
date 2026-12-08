@@ -59,9 +59,17 @@ scene::ProceduralMeshComponent& AssignProceduralBuilder(scene::GameObject& owner
 class PresentationCpuBuffer final : public renderer::IBuffer {
 public:
     PresentationCpuBuffer(const void* data, size_t size, uint32_t stride) : m_data(size), m_stride(stride)
-    { if (data) std::memcpy(m_data.data(), data, size); }
+    {
+        if (data) {
+            std::memcpy(m_data.data(), data, size);
+        }
+    }
     void Update(const void* data, size_t size) override
-    { if (data && size <= m_data.size()) std::memcpy(m_data.data(), data, size); }
+    {
+        if (data && size <= m_data.size()) {
+            std::memcpy(m_data.data(), data, size);
+        }
+    }
     size_t GetSize() const override { return m_data.size(); }
     uint32_t GetStride() const override { return m_stride; }
     bool CopyData(size_t offset, size_t size, void* output) const override
@@ -93,9 +101,13 @@ public:
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void* data, size_t size, uint32_t stride) override
-    { return std::make_unique<PresentationCpuBuffer>(data, size, stride); }
+    {
+        return std::make_unique<PresentationCpuBuffer>(data, size, stride);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
-    { return std::make_unique<PresentationCpuBuffer>(data, static_cast<size_t>(count) * sizeof(uint32_t), 0); }
+    {
+        return std::make_unique<PresentationCpuBuffer>(data, static_cast<size_t>(count) * sizeof(uint32_t), 0);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData*, uint32_t) override { return {}; }
@@ -126,8 +138,10 @@ protected:
     {
         asset::ResolvedSprite sprite;
         sprite.resolved = sprite.isSpriteReference = true;
-        sprite.uvMin = {0.2f, 0.3f}; sprite.uvMax = {0.8f, 0.9f};
-        sprite.sizePixels = {100, 50}; sprite.pixelsPerUnit = 10;
+        sprite.uvMin = {0.2f, 0.3f};
+        sprite.uvMax = {0.8f, 0.9f};
+        sprite.sizePixels = {100, 50};
+        sprite.pixelsPerUnit = 10;
         sprite.border = {2, 3, 4, 1};
         return sprite;
     }
@@ -154,7 +168,9 @@ TEST_F(PresentationGeometryTest, ClosedTubeDuplicatesSeamWithDistinctEndColor)
 {
     auto line = Line();
     line.points = {{0, 0, 0}, {2, 0, 0}, {1, 2, 0}};
-    line.loop = true; line.shape = scene::LineShape::Tube; line.radialSegments = 4;
+    line.loop = true;
+    line.shape = scene::LineShape::Tube;
+    line.radialSegments = 4;
     ASSERT_TRUE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
     ASSERT_EQ(m_vertices.size(), 20u);
     ASSERT_EQ(m_indices.size(), 72u);
@@ -167,9 +183,11 @@ TEST_F(PresentationGeometryTest, ClosedTubeDuplicatesSeamWithDistinctEndColor)
 /// @brief Repeated points do not produce degenerate ribbon indices.
 TEST_F(PresentationGeometryTest, RepeatedPointsDoNotProduceDegenerateRibbonIndices)
 {
-    auto line = Line(); line.points = {{0, 0, 0}, {0, 0, 0}, {2, 0, 0}};
+    auto line = Line();
+    line.points = {{0, 0, 0}, {0, 0, 0}, {2, 0, 0}};
     ASSERT_TRUE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
-    EXPECT_EQ(m_vertices.size(), 4u); EXPECT_EQ(m_indices.size(), 6u);
+    EXPECT_EQ(m_vertices.size(), 4u);
+    EXPECT_EQ(m_indices.size(), 6u);
     EXPECT_FLOAT_EQ(m_vertices.front().color.x, 1);
     EXPECT_FLOAT_EQ(m_vertices.back().color.z, 1);
 }
@@ -177,9 +195,12 @@ TEST_F(PresentationGeometryTest, RepeatedPointsDoNotProduceDegenerateRibbonIndic
 /// @brief World points and width survive rotated nonuniform negative scale.
 TEST_F(PresentationGeometryTest, WorldPointsAndWidthSurviveRotatedNonuniformNegativeScale)
 {
-    auto line = Line(); line.points = {{2, 3, 4}, {6, 3, 4}}; line.space = scene::LineSpace::World;
+    auto line = Line();
+    line.points = {{2, 3, 4}, {6, 3, 4}};
+    line.space = scene::LineSpace::World;
     line.startWidth = line.endWidth = 2;
-    m_transform.worldPosition = {10, -2, 3}; m_transform.worldScale = {-2, 3, 4};
+    m_transform.worldPosition = {10, -2, 3};
+    m_transform.worldScale = {-2, 3, 4};
     m_transform.worldRotation = math::Quaternion::FromEuler({0.3f, 0.8f, -0.4f});
     ASSERT_TRUE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
     const auto world = [&](const math::Vector3& p) {
@@ -196,47 +217,70 @@ TEST_F(PresentationGeometryTest, WorldPointsAndWidthSurviveRotatedNonuniformNega
 /// @brief Singular world pose and invalid geometry clear the output.
 TEST_F(PresentationGeometryTest, SingularWorldPoseAndInvalidGeometryClearTheOutput)
 {
-    auto line = Line(); line.space = scene::LineSpace::World;
-    m_vertices.resize(1); m_indices.push_back(42); m_transform.SetWorldScale({m_transform.worldScale.x, 0, m_transform.worldScale.z});
+    auto line = Line();
+    line.space = scene::LineSpace::World;
+    m_vertices.resize(1);
+    m_indices.push_back(42);
+    m_transform.SetWorldScale({m_transform.worldScale.x, 0, m_transform.worldScale.z});
     EXPECT_FALSE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
-    EXPECT_TRUE(m_vertices.empty()); EXPECT_TRUE(m_indices.empty());
-    m_transform.SetWorldScale({m_transform.worldScale.x, 1, m_transform.worldScale.z}); line.points[1].x = std::numeric_limits<float>::infinity();
+    EXPECT_TRUE(m_vertices.empty());
+    EXPECT_TRUE(m_indices.empty());
+    m_transform.SetWorldScale({m_transform.worldScale.x, 1, m_transform.worldScale.z});
+    line.points[1].x = std::numeric_limits<float>::infinity();
     EXPECT_FALSE(scene::BuildLineGeometry(line, m_transform, nullptr, m_vertices, m_indices));
-    EXPECT_TRUE(m_vertices.empty()); EXPECT_TRUE(m_indices.empty());
+    EXPECT_TRUE(m_vertices.empty());
+    EXPECT_TRUE(m_indices.empty());
 }
 
 /// @brief Cache inputs preserve point order and every coordinate.
 TEST_F(PresentationGeometryTest, CacheInputsPreservePointOrderAndEveryCoordinate)
 {
-    auto line = Line(); std::vector<float> original, changed;
+    auto line = Line();
+    std::vector<float> original, changed;
     scene::CaptureLineGeometryInputs(line, m_transform, nullptr, original);
     std::swap(line.points[0], line.points[1]);
-    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed); EXPECT_NE(original, changed);
-    line = Line(); line.points[1] = {32, -1, 0};
-    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed); EXPECT_NE(original, changed);
+    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed);
+    EXPECT_NE(original, changed);
+    line = Line();
+    line.points[1] = {32, -1, 0};
+    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed);
+    EXPECT_NE(original, changed);
 }
 
 /// @brief Cache includes space billboard camera and complete world pose.
 TEST_F(PresentationGeometryTest, CacheIncludesSpaceBillboardCameraAndCompleteWorldPose)
 {
-    auto line = Line(); line.space = scene::LineSpace::World;
+    auto line = Line();
+    line.space = scene::LineSpace::World;
     std::vector<float> original, changed;
     scene::CaptureLineGeometryInputs(line, m_transform, nullptr, original);
     m_transform.worldScale = {1, 2, 1};
-    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed); EXPECT_NE(original, changed);
-    m_transform.worldScale = math::Vector3::ONE; m_transform.worldRotation = math::Quaternion::FromEuler({0, 0.3f, 0});
-    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed); EXPECT_NE(original, changed);
-    m_transform.worldRotation = math::Quaternion::Identity(); line.space = scene::LineSpace::Local;
-    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed); EXPECT_NE(original, changed);
-    line = Line(); line.billboard = true; math::Vector3 camera{0, 0, 4};
+    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed);
+    EXPECT_NE(original, changed);
+    m_transform.worldScale = math::Vector3::ONE;
+    m_transform.worldRotation = math::Quaternion::FromEuler({0, 0.3f, 0});
+    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed);
+    EXPECT_NE(original, changed);
+    m_transform.worldRotation = math::Quaternion::Identity();
+    line.space = scene::LineSpace::Local;
+    scene::CaptureLineGeometryInputs(line, m_transform, nullptr, changed);
+    EXPECT_NE(original, changed);
+    line = Line();
+    line.billboard = true;
+    math::Vector3 camera{0, 0, 4};
     scene::CaptureLineGeometryInputs(line, m_transform, &camera, original);
     line.billboard = false;
-    scene::CaptureLineGeometryInputs(line, m_transform, &camera, changed); EXPECT_NE(original, changed);
-    line.billboard = true; camera.y = 1;
-    scene::CaptureLineGeometryInputs(line, m_transform, &camera, changed); EXPECT_NE(original, changed);
+    scene::CaptureLineGeometryInputs(line, m_transform, &camera, changed);
+    EXPECT_NE(original, changed);
+    line.billboard = true;
+    camera.y = 1;
+    scene::CaptureLineGeometryInputs(line, m_transform, &camera, changed);
+    EXPECT_NE(original, changed);
     line.shape = scene::LineShape::Tube;
-    scene::CaptureLineGeometryInputs(line, m_transform, &camera, original); camera.x = 8;
-    scene::CaptureLineGeometryInputs(line, m_transform, &camera, changed); EXPECT_EQ(original, changed);
+    scene::CaptureLineGeometryInputs(line, m_transform, &camera, original);
+    camera.x = 8;
+    scene::CaptureLineGeometryInputs(line, m_transform, &camera, changed);
+    EXPECT_EQ(original, changed);
 }
 
 /// @brief Point object lines resolve in order with local and world-space semantics.
@@ -539,9 +583,12 @@ TEST_F(PresentationGeometryTest, PointObjectLineAndMotionWarpReferencesRoundTrip
 /// @brief Sliced sprite keeps pixel borders and atlas UV.
 TEST_F(PresentationGeometryTest, SlicedSpriteKeepsPixelBordersAndAtlasUv)
 {
-    scene::SpriteRendererComponent sprite; sprite.drawMode = scene::SpriteDrawMode::Sliced; sprite.size = {20, 10};
+    scene::SpriteRendererComponent sprite;
+    sprite.drawMode = scene::SpriteDrawMode::Sliced;
+    sprite.size = {20, 10};
     ASSERT_TRUE(scene::BuildSpriteGeometry(sprite, Sprite(), m_vertices, m_indices));
-    ASSERT_EQ(m_vertices.size(), 36u); ASSERT_EQ(m_indices.size(), 54u);
+    ASSERT_EQ(m_vertices.size(), 36u);
+    ASSERT_EQ(m_indices.size(), 54u);
     EXPECT_NEAR(m_vertices[0].position.x, -10, 0.00001f);
     EXPECT_NEAR(m_vertices[1].position.x, -9.8f, 0.00001f);
     EXPECT_NEAR(m_vertices[2].position.y, 4.7f, 0.00001f);
@@ -553,22 +600,29 @@ TEST_F(PresentationGeometryTest, SlicedSpriteKeepsPixelBordersAndAtlasUv)
 /// @brief Sliced flip swaps asymmetric borders and never samples neighbor sprites.
 TEST_F(PresentationGeometryTest, SlicedFlipSwapsAsymmetricBordersAndNeverSamplesNeighborSprites)
 {
-    scene::SpriteRendererComponent sprite; sprite.drawMode = scene::SpriteDrawMode::Sliced; sprite.size = {20, 10};
+    scene::SpriteRendererComponent sprite;
+    sprite.drawMode = scene::SpriteDrawMode::Sliced;
+    sprite.size = {20, 10};
     sprite.flipX = sprite.flipY = true;
     ASSERT_TRUE(scene::BuildSpriteGeometry(sprite, Sprite(), m_vertices, m_indices));
     EXPECT_NEAR(m_vertices[1].position.x - m_vertices[0].position.x, 0.4f, 0.00001f);
     EXPECT_NEAR(m_vertices[0].position.y - m_vertices[2].position.y, 0.1f, 0.00001f);
-    EXPECT_NEAR(m_vertices[0].uv.x, 0.8f, 0.00001f); EXPECT_NEAR(m_vertices[0].uv.y, 0.9f, 0.00001f);
+    EXPECT_NEAR(m_vertices[0].uv.x, 0.8f, 0.00001f);
+    EXPECT_NEAR(m_vertices[0].uv.y, 0.9f, 0.00001f);
     for (const auto& vertex : m_vertices) {
-        EXPECT_GE(vertex.uv.x, 0.2f); EXPECT_LE(vertex.uv.x, 0.8f);
-        EXPECT_GE(vertex.uv.y, 0.3f); EXPECT_LE(vertex.uv.y, 0.9f);
+        EXPECT_GE(vertex.uv.x, 0.2f);
+        EXPECT_LE(vertex.uv.x, 0.8f);
+        EXPECT_GE(vertex.uv.y, 0.3f);
+        EXPECT_LE(vertex.uv.y, 0.9f);
     }
 }
 
 /// @brief Narrow sliced sprite shrinks borders without overlap.
 TEST_F(PresentationGeometryTest, NarrowSlicedSpriteShrinksBordersWithoutOverlap)
 {
-    scene::SpriteRendererComponent sprite; sprite.drawMode = scene::SpriteDrawMode::Sliced; sprite.size = {0.3f, 0.2f};
+    scene::SpriteRendererComponent sprite;
+    sprite.drawMode = scene::SpriteDrawMode::Sliced;
+    sprite.size = {0.3f, 0.2f};
     ASSERT_TRUE(scene::BuildSpriteGeometry(sprite, Sprite(), m_vertices, m_indices));
     EXPECT_NEAR(m_vertices[1].position.x - m_vertices[0].position.x, 0.1f, 0.00001f);
     EXPECT_NEAR(m_vertices[0].position.y - m_vertices[2].position.y, 0.15f, 0.00001f);
@@ -581,11 +635,17 @@ TEST_F(PresentationGeometryTest, NarrowSlicedSpriteShrinksBordersWithoutOverlap)
 /// @brief Sprite cache tracks metadata border and draw mode.
 TEST_F(PresentationGeometryTest, SpriteCacheTracksMetadataBorderAndDrawMode)
 {
-    scene::SpriteRendererComponent sprite; auto resolved = Sprite(); std::vector<float> original, changed;
+    scene::SpriteRendererComponent sprite;
+    auto resolved = Sprite();
+    std::vector<float> original, changed;
     scene::CaptureSpriteGeometryInputs(sprite, resolved, original);
-    resolved.border.z = 5; scene::CaptureSpriteGeometryInputs(sprite, resolved, changed); EXPECT_NE(original, changed);
-    resolved = Sprite(); sprite.drawMode = scene::SpriteDrawMode::Sliced;
-    scene::CaptureSpriteGeometryInputs(sprite, resolved, changed); EXPECT_NE(original, changed);
+    resolved.border.z = 5;
+    scene::CaptureSpriteGeometryInputs(sprite, resolved, changed);
+    EXPECT_NE(original, changed);
+    resolved = Sprite();
+    sprite.drawMode = scene::SpriteDrawMode::Sliced;
+    scene::CaptureSpriteGeometryInputs(sprite, resolved, changed);
+    EXPECT_NE(original, changed);
 }
 
 /// @brief Presentation updates preserve every explicit material override.
@@ -593,104 +653,172 @@ TEST_F(PresentationGeometryTest, PresentationUpdatesPreserveEveryExplicitMateria
 {
     scene::MaterialComponent material;
     material.SetPresentationDefaults("sprite.mat", {1, 0, 0, 1}, "sprite.png", 5, false);
-    material.enabled = false; EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.5f}; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.integerParamOverrides["receiveLighting"] = {0}; }); EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "user.png"; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.hasDoubleSidedOverride = true; }); EditMaterialAuthoring(material, [&](auto& values) { values.doubleSidedOverride = false; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.hasRenderQueueOverride = true; }); EditMaterialAuthoring(material, [&](auto& values) { values.renderQueueOverride = -17; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.hasPresentationMaterialOverride = true; }); material.SetMaterialPath("user.mat");
+    material.enabled = false;
+    EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.5f}; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.integerParamOverrides["receiveLighting"] = {0}; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "user.png"; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.hasDoubleSidedOverride = true; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.doubleSidedOverride = false; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.hasRenderQueueOverride = true; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.renderQueueOverride = -17; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.hasPresentationMaterialOverride = true; });
+    material.SetMaterialPath("user.mat");
     material.SetPresentationDefaults("changed.mat", {0, 0, 1, 1}, "changed.png", 11, true);
-    EXPECT_FALSE(material.enabled); EXPECT_EQ(material.GetMaterialPath(), "user.mat");
+    EXPECT_FALSE(material.enabled);
+    EXPECT_EQ(material.GetMaterialPath(), "user.mat");
     EXPECT_EQ(material.Authoring().paramOverrides.at("albedo"), (std::vector<float>{0, 1, 0, 0.5f}));
     EXPECT_EQ(material.Authoring().textureOverrides.at("albedo"), "user.png");
     EXPECT_EQ(material.Authoring().integerParamOverrides.at("receiveLighting"), (std::vector<int64_t>{0}));
-    EXPECT_FALSE(material.IsDoubleSided()); EXPECT_EQ(material.GetRenderQueue(), -17);
+    EXPECT_FALSE(material.IsDoubleSided());
+    EXPECT_EQ(material.GetRenderQueue(), -17);
     EXPECT_EQ(material.Authoring().presentationParamDefaults.at("receiveLighting"), (std::vector<float>{1}));
     EditMaterialAuthoring(material, [&](auto& values) { values.hasDoubleSidedOverride = values.hasRenderQueueOverride = false; });
-    EXPECT_TRUE(material.IsDoubleSided()); EXPECT_EQ(material.GetRenderQueue(), 3011);
-    material.SetMaterialPath(""); material.SetPresentationDefaults("changed.mat", {1, 1, 1, 1}, "", 0, false);
-    EXPECT_TRUE(material.GetMaterialPath().empty()); EXPECT_TRUE(material.Authoring().presentationTextureDefaults.empty());
+    EXPECT_TRUE(material.IsDoubleSided());
+    EXPECT_EQ(material.GetRenderQueue(), 3011);
+    material.SetMaterialPath("");
+    material.SetPresentationDefaults("changed.mat", {1, 1, 1, 1}, "", 0, false);
+    EXPECT_TRUE(material.GetMaterialPath().empty());
+    EXPECT_TRUE(material.Authoring().presentationTextureDefaults.empty());
 }
 
 /// @brief Presentation system preserves renderer and material state across authoring changes.
 TEST_F(PresentationGeometryTest, PresentationSystemPreservesRendererAndMaterialStateAcrossAuthoringChanges)
 {
-    PresentationCpuRenderer renderer; renderer::ResourceManager resources{renderer}; scene::Scene scene; physics::World world;
+    PresentationCpuRenderer renderer;
+    renderer::ResourceManager resources{renderer};
+    scene::Scene scene;
+    physics::World world;
     auto& owner = scene.CreateGameObject("Sprite");
     auto& sprite = owner.AddComponent<scene::SpriteRendererComponent>();
-    auto& mesh = owner.AddComponent<scene::MeshRenderer>(); mesh.enabled = false;
-    auto& material = owner.AddComponent<scene::MaterialComponent>(); material.enabled = false;
-    EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.25f}; }); EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "override.png"; });
-    EditMaterialAuthoring(material, [&](auto& values) { values.hasRenderQueueOverride = true; }); EditMaterialAuthoring(material, [&](auto& values) { values.renderQueueOverride = -19; });
+    auto& mesh = owner.AddComponent<scene::MeshRenderer>();
+    mesh.enabled = false;
+    auto& material = owner.AddComponent<scene::MaterialComponent>();
+    material.enabled = false;
+    EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.25f}; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "override.png"; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.hasRenderQueueOverride = true; });
+    EditMaterialAuthoring(material, [&](auto& values) { values.renderQueueOverride = -19; });
     SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
-    scene::PresentationSystem system; system.Update(context);
-    EXPECT_FALSE(mesh.enabled); EXPECT_FALSE(material.enabled); EXPECT_NE(mesh.mesh, nullptr);
-    sprite.color = {1, 0, 0, 1}; sprite.orderInLayer = 18; sprite.receiveLighting = true;
+    scene::PresentationSystem system;
     system.Update(context);
-    EXPECT_FALSE(mesh.enabled); EXPECT_FALSE(material.enabled); EXPECT_EQ(material.GetRenderQueue(), -19);
+    EXPECT_FALSE(mesh.enabled);
+    EXPECT_FALSE(material.enabled);
+    EXPECT_NE(mesh.mesh, nullptr);
+    sprite.color = {1, 0, 0, 1};
+    sprite.orderInLayer = 18;
+    sprite.receiveLighting = true;
+    system.Update(context);
+    EXPECT_FALSE(mesh.enabled);
+    EXPECT_FALSE(material.enabled);
+    EXPECT_EQ(material.GetRenderQueue(), -19);
     EXPECT_EQ(material.Authoring().paramOverrides.at("albedo"), (std::vector<float>{0, 1, 0, 0.25f}));
     EXPECT_EQ(material.Authoring().textureOverrides.at("albedo"), "override.png");
     EXPECT_EQ(material.Authoring().presentationParamDefaults.at("receiveLighting"), (std::vector<float>{1}));
-    sprite.enabled = false; mesh.enabled = true; system.Update(context);
-    EXPECT_TRUE(mesh.enabled); EXPECT_EQ(mesh.mesh, nullptr);
+    sprite.enabled = false;
+    mesh.enabled = true;
+    system.Update(context);
+    EXPECT_TRUE(mesh.enabled);
+    EXPECT_EQ(mesh.mesh, nullptr);
 }
 
 /// @brief Presentation system rebuilds ordered points and end color.
 TEST_F(PresentationGeometryTest, PresentationSystemRebuildsOrderedPointsAndEndColor)
 {
-    PresentationCpuRenderer renderer; renderer::ResourceManager resources{renderer}; scene::Scene scene; physics::World world;
-    auto& owner = scene.CreateGameObject("Line"); auto& line = owner.AddComponent<scene::LineRendererComponent>();
-    line = Line(); SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
-    scene::PresentationSystem system; system.Update(context);
+    PresentationCpuRenderer renderer;
+    renderer::ResourceManager resources{renderer};
+    scene::Scene scene;
+    physics::World world;
+    auto& owner = scene.CreateGameObject("Line");
+    auto& line = owner.AddComponent<scene::LineRendererComponent>();
+    line = Line();
+    SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
+    scene::PresentationSystem system;
+    system.Update(context);
     ASSERT_NE(line.runtimeMesh.Current(), nullptr);
     const auto firstMesh = line.runtimeMesh.Current();
-    std::swap(line.points[0], line.points[1]); line.endColor = {0, 1, 0, 0.2f}; system.Update(context);
-    ASSERT_NE(line.runtimeMesh.Current(), nullptr); EXPECT_NE(line.runtimeMesh.Current(), firstMesh);
+    std::swap(line.points[0], line.points[1]);
+    line.endColor = {0, 1, 0, 0.2f};
+    system.Update(context);
+    ASSERT_NE(line.runtimeMesh.Current(), nullptr);
+    EXPECT_NE(line.runtimeMesh.Current(), firstMesh);
     const auto& vertices = line.runtimeMesh.Current()->cpuVertices;
     ASSERT_GE(vertices.size(), 4u);
     EXPECT_VEC3_NEAR((vertices[0].position + vertices[1].position) * 0.5f, line.points[0], 0.00001f);
-    EXPECT_FLOAT_EQ(vertices.back().color.y, 1); EXPECT_FLOAT_EQ(vertices.back().color.w, 0.2f);
-    const auto* material = owner.GetComponent<scene::MaterialComponent>(); ASSERT_NE(material, nullptr);
+    EXPECT_FLOAT_EQ(vertices.back().color.y, 1);
+    EXPECT_FLOAT_EQ(vertices.back().color.w, 0.2f);
+    const auto* material = owner.GetComponent<scene::MaterialComponent>();
+    ASSERT_NE(material, nullptr);
     EXPECT_EQ(material->Authoring().presentationParamDefaults.at("albedo"), (std::vector<float>{1, 1, 1, 1}));
 }
 
 /// @brief Checks derived sorting saturates only at final queue and preserves Int32 fields.
 TEST_F(PresentationGeometryTest, DerivedSortingSaturatesOnlyAtFinalQueueAndPreservesInt32Fields)
 {
-    PresentationCpuRenderer renderer; renderer::ResourceManager resources{renderer}; scene::Scene scene; physics::World world;
-    auto& parent = scene.CreateGameObject("Sort parent"); auto& group = parent.AddComponent<scene::SortingGroupComponent>();
-    auto& owner = scene.CreateGameObject("Sorted Sprite"); owner.SetParent(parent);
+    PresentationCpuRenderer renderer;
+    renderer::ResourceManager resources{renderer};
+    scene::Scene scene;
+    physics::World world;
+    auto& parent = scene.CreateGameObject("Sort parent");
+    auto& group = parent.AddComponent<scene::SortingGroupComponent>();
+    auto& owner = scene.CreateGameObject("Sorted Sprite");
+    owner.SetParent(parent);
     auto& sprite = owner.AddComponent<scene::SpriteRendererComponent>();
     group.sortingLayer = group.orderInLayer = sprite.sortingLayer = sprite.orderInLayer = INT32_MAX;
-    SystemContext context{scene, world, &resources, nullptr, 0, 0, false}; scene::PresentationSystem system;
-    system.Update(context); auto* material = owner.GetComponent<scene::MaterialComponent>(); ASSERT_NE(material, nullptr);
+    SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
+    scene::PresentationSystem system;
+    system.Update(context);
+    auto* material = owner.GetComponent<scene::MaterialComponent>();
+    ASSERT_NE(material, nullptr);
     EXPECT_EQ(material->GetRenderQueue(), INT32_MAX);
-    EXPECT_EQ(sprite.sortingLayer, INT32_MAX); EXPECT_EQ(sprite.orderInLayer, INT32_MAX);
-    EXPECT_EQ(group.sortingLayer, INT32_MAX); EXPECT_EQ(group.orderInLayer, INT32_MAX);
+    EXPECT_EQ(sprite.sortingLayer, INT32_MAX);
+    EXPECT_EQ(sprite.orderInLayer, INT32_MAX);
+    EXPECT_EQ(group.sortingLayer, INT32_MAX);
+    EXPECT_EQ(group.orderInLayer, INT32_MAX);
     group.sortingLayer = group.orderInLayer = sprite.sortingLayer = sprite.orderInLayer = INT32_MIN;
-    system.Update(context); EXPECT_EQ(material->GetRenderQueue(), INT32_MIN);
-    EXPECT_EQ(sprite.sortingLayer, INT32_MIN); EXPECT_EQ(sprite.orderInLayer, INT32_MIN);
-    EXPECT_EQ(group.sortingLayer, INT32_MIN); EXPECT_EQ(group.orderInLayer, INT32_MIN);
+    system.Update(context);
+    EXPECT_EQ(material->GetRenderQueue(), INT32_MIN);
+    EXPECT_EQ(sprite.sortingLayer, INT32_MIN);
+    EXPECT_EQ(sprite.orderInLayer, INT32_MIN);
+    EXPECT_EQ(group.sortingLayer, INT32_MIN);
+    EXPECT_EQ(group.orderInLayer, INT32_MIN);
 }
 
 /// @brief Vertex only update copies changed topology into alternate buffer slot.
 TEST_F(PresentationGeometryTest, VertexOnlyUpdateCopiesChangedTopologyIntoAlternateBufferSlot)
 {
-    PresentationCpuRenderer renderer; renderer::ResourceManager resources{renderer}; scene::Scene scene; physics::World world;
+    PresentationCpuRenderer renderer;
+    renderer::ResourceManager resources{renderer};
+    scene::Scene scene;
+    physics::World world;
     auto& owner = scene.CreateGameObject("Alternating topology");
-    scene::MeshBuilder first; first.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP);
-    scene::RuntimeMeshSystem system; SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
-    AssignProceduralBuilder(owner, first); system.Update(context);
-    auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>(); ASSERT_NE(procedural, nullptr);
-    const auto firstSlot = procedural->runtimeMesh.Current(); ASSERT_NE(firstSlot, nullptr);
+    scene::MeshBuilder first;
+    first.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP);
+    scene::RuntimeMeshSystem system;
+    SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
+    AssignProceduralBuilder(owner, first);
+    system.Update(context);
+    auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>();
+    ASSERT_NE(procedural, nullptr);
+    const auto firstSlot = procedural->runtimeMesh.Current();
+    ASSERT_NE(firstSlot, nullptr);
     ASSERT_TRUE(firstSlot->indexBuffer.IsValid());
-    scene::MeshBuilder second = first; std::swap(second.Indices()[1], second.Indices()[2]);
-    const auto expected = second.Indices(); ASSERT_NE(expected, first.Indices());
-    AssignProceduralBuilder(owner, second); system.Update(context); EXPECT_NE(procedural->runtimeMesh.Current(), firstSlot);
-    auto& vertices = procedural->builder.Vertices(); ASSERT_FALSE(vertices.empty()); vertices[0].position.z = 2;
-    procedural->dirty = scene::MeshDirty::Vertices; system.Update(context);
+    scene::MeshBuilder second = first;
+    std::swap(second.Indices()[1], second.Indices()[2]);
+    const auto expected = second.Indices();
+    ASSERT_NE(expected, first.Indices());
+    AssignProceduralBuilder(owner, second);
+    system.Update(context);
+    EXPECT_NE(procedural->runtimeMesh.Current(), firstSlot);
+    auto& vertices = procedural->builder.Vertices();
+    ASSERT_FALSE(vertices.empty());
+    vertices[0].position.z = 2;
+    procedural->dirty = scene::MeshDirty::Vertices;
+    system.Update(context);
     ASSERT_EQ(procedural->runtimeMesh.Current(), firstSlot);
-    EXPECT_EQ(firstSlot->cpuIndices, expected); EXPECT_FLOAT_EQ(firstSlot->cpuVertices[0].position.z, 2);
-    const auto* buffer = resources.Get(firstSlot->indexBuffer); ASSERT_NE(buffer, nullptr);
+    EXPECT_EQ(firstSlot->cpuIndices, expected);
+    EXPECT_FLOAT_EQ(firstSlot->cpuVertices[0].position.z, 2);
+    const auto* buffer = resources.Get(firstSlot->indexBuffer);
+    ASSERT_NE(buffer, nullptr);
     std::vector<uint32_t> uploaded(expected.size());
     ASSERT_TRUE(buffer->CopyData(0, uploaded.size() * sizeof(uint32_t), uploaded.data()));
     EXPECT_EQ(uploaded, expected);
@@ -699,23 +827,40 @@ TEST_F(PresentationGeometryTest, VertexOnlyUpdateCopiesChangedTopologyIntoAltern
 /// @brief Procedural default assignment preserves disabled material and explicit replacement.
 TEST_F(PresentationGeometryTest, ProceduralDefaultAssignmentPreservesDisabledMaterialAndExplicitReplacement)
 {
-    PresentationCpuRenderer renderer; renderer::ResourceManager resources{renderer}; scene::Scene scene; physics::World world;
-    auto& owner = scene.CreateGameObject("Procedural material"); auto& material = owner.AddComponent<scene::MaterialComponent>();
-    material.enabled = false; EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.2f}; });
+    PresentationCpuRenderer renderer;
+    renderer::ResourceManager resources{renderer};
+    scene::Scene scene;
+    physics::World world;
+    auto& owner = scene.CreateGameObject("Procedural material");
+    auto& material = owner.AddComponent<scene::MaterialComponent>();
+    material.enabled = false;
+    EditMaterialAuthoring(material, [&](auto& values) { values.paramOverrides["albedo"] = {0, 1, 0, 0.2f}; });
     EditMaterialAuthoring(material, [&](auto& values) { values.textureOverrides["albedo"] = "explicit.png"; });
-    scene::Script view; view.SetContext(&scene, &owner); scene::MeshBuilder builder;
-    builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP); AssignProceduralBuilder(owner, builder);
-    scene::RuntimeMeshSystem system; SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
-    system.Update(context); EXPECT_FALSE(material.enabled);
-    auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>(); ASSERT_NE(procedural, nullptr);
+    scene::Script view;
+    view.SetContext(&scene, &owner);
+    scene::MeshBuilder builder;
+    builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP);
+    AssignProceduralBuilder(owner, builder);
+    scene::RuntimeMeshSystem system;
+    SystemContext context{scene, world, &resources, nullptr, 0, 0, false};
+    system.Update(context);
+    EXPECT_FALSE(material.enabled);
+    auto* procedural = owner.GetComponent<scene::ProceduralMeshComponent>();
+    ASSERT_NE(procedural, nullptr);
     EXPECT_EQ(material.GetMaterialPath(), procedural->materialPath);
-    EditMaterialAuthoring(material, [&](auto& values) { values.hasPresentationMaterialOverride = true; }); material.SetMaterialPath("explicit.mat");
-    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).SetProceduralMaterial("new-default.mat"); system.Update(context);
-    EXPECT_FALSE(material.enabled); EXPECT_EQ(material.GetMaterialPath(), "explicit.mat");
+    EditMaterialAuthoring(material, [&](auto& values) { values.hasPresentationMaterialOverride = true; });
+    material.SetMaterialPath("explicit.mat");
+    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).SetProceduralMaterial("new-default.mat");
+    system.Update(context);
+    EXPECT_FALSE(material.enabled);
+    EXPECT_EQ(material.GetMaterialPath(), "explicit.mat");
     EXPECT_EQ(material.Authoring().paramOverrides.at("albedo"), (std::vector<float>{0, 1, 0, 0.2f}));
     EXPECT_EQ(material.Authoring().textureOverrides.at("albedo"), "explicit.png");
-    material.SetMaterialPath(""); scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).SetProceduralMaterial("another-default.mat"); system.Update(context);
-    EXPECT_TRUE(material.GetMaterialPath().empty()); EXPECT_FALSE(material.enabled);
+    material.SetMaterialPath("");
+    scene::ScriptProxyFor<scene::ScriptMeshProxy>(view).SetProceduralMaterial("another-default.mat");
+    system.Update(context);
+    EXPECT_TRUE(material.GetMaterialPath().empty());
+    EXPECT_FALSE(material.enabled);
     view.SetContext(nullptr, nullptr);
 }
 } /// @note namespace fbzz::tests

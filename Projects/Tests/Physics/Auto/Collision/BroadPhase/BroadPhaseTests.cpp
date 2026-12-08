@@ -48,12 +48,36 @@ public:
         return instance;
     }
 
-    Body& AsStatic()          { m_body.m_isStatic = true; return *this; }
-    Body& AsSleeping()        { m_body.Sleep();           return *this; }
-    Body& Awake()             { m_body.WakeUp();          return *this; }
-    Body& AsTrigger()         { m_trigger = true;         return *this; }
-    Body& WithoutBody()       { m_hasBody = false;        return *this; }
-    Body& OnLayer(int layer)  { m_layer = layer;          return *this; }
+    Body& AsStatic()
+    {
+        m_body.m_isStatic = true;
+        return *this;
+    }
+    Body& AsSleeping()
+    {
+        m_body.Sleep();
+        return *this;
+    }
+    Body& Awake()
+    {
+        m_body.WakeUp();
+        return *this;
+    }
+    Body& AsTrigger()
+    {
+        m_trigger = true;
+        return *this;
+    }
+    Body& WithoutBody()
+    {
+        m_hasBody = false;
+        return *this;
+    }
+    Body& OnLayer(int layer)
+    {
+        m_layer = layer;
+        return *this;
+    }
 
 private:
     std::unique_ptr<physics::SphereCollider> m_collider;
@@ -205,8 +229,8 @@ TEST_F(BroadPhaseTest, DropsPairsRejectedByTheLayerFilter)
     Body b({ 1.0f, 0.0f, 0.0f });
     b.OnLayer(3);
 
-    const auto pairs = Sweep({ a.Instance(), b.Instance() },
-                             [](int layerA, int layerB) { return layerA == layerB; });
+    const auto pairs = Sweep({a.Instance(), b.Instance()},
+        [](int layerA, int layerB) { return layerA == layerB; });
 
     EXPECT_TRUE(pairs.empty());
 }
@@ -218,8 +242,8 @@ TEST_F(BroadPhaseTest, KeepsPairsAcceptedByTheLayerFilter)
     Body b({ 1.0f, 0.0f, 0.0f });
     b.OnLayer(3);
 
-    const auto pairs = Sweep({ a.Instance(), b.Instance() },
-                             [](int, int) { return true; });
+    const auto pairs = Sweep({a.Instance(), b.Instance()},
+        [](int, int) { return true; });
 
     EXPECT_EQ(pairs.size(), 1u);
 }
@@ -329,8 +353,8 @@ TEST_F(BroadPhaseTest, AppliesTheLayerFilterEvenToTriggers)
     zone.AsTrigger();
     wall.OnLayer(3);
 
-    const auto pairs = Sweep({ zone.Instance(), wall.Instance() },
-                             [](int layerA, int layerB) { return layerA == layerB; });
+    const auto pairs = Sweep({zone.Instance(), wall.Instance()},
+        [](int layerA, int layerB) { return layerA == layerB; });
 
     EXPECT_TRUE(pairs.empty());
 }

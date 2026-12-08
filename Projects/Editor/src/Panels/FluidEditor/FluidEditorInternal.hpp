@@ -172,10 +172,14 @@ bool VisitPart(Recipe& recipe, FluidSelectionKind list, int index, Fn&& fn)
         return true;
     };
     switch (list) {
-    case FluidSelectionKind::Source:   return visit(recipe.sources);
-    case FluidSelectionKind::Force:    return visit(recipe.forces);
-    case FluidSelectionKind::Collider: return visit(recipe.colliders);
-    default:                           return false;
+    case FluidSelectionKind::Source:
+        return visit(recipe.sources);
+    case FluidSelectionKind::Force:
+        return visit(recipe.forces);
+    case FluidSelectionKind::Collider:
+        return visit(recipe.colliders);
+    default:
+        return false;
     }
 }
 

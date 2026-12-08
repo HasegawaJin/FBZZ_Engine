@@ -269,9 +269,9 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
         alphaSum += alpha;
         if (alpha < 0.02f) {
             ++transparent;
-        }
-        else if (alpha > 0.98f) ++opaque;
-        else {
+        } else if (alpha > 0.98f) {
+            ++opaque;
+        } else {
             anyPartialAlpha = true;
         }
         if (alpha > 0.1f) {
@@ -326,8 +326,13 @@ void AnalyzeStatistics(const Pixels& image, TextureAnalysis& out)
             const float* pixel = image.At(x, y);
             // アルファを掛けた「実際に見える明るさ」で比べる。
             const float visible = Luminance(pixel) * (out.alphaIsMeaningful ? pixel[3] : 1.0f);
-            if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) { centerSum += visible; ++centerCount; }
-            else { edgeSum += visible; ++edgeCount; }
+            if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) {
+                centerSum += visible;
+                ++centerCount;
+            } else {
+                edgeSum += visible;
+                ++edgeCount;
+            }
         }
     const float centerMean = centerCount > 0 ? static_cast<float>(centerSum / centerCount) : 0.0f;
     const float edgeMean = edgeCount > 0 ? static_cast<float>(edgeSum / edgeCount) : 0.0f;
@@ -433,12 +438,15 @@ void BuildRecommendations(TextureAnalysis& out)
     // 分類。層構成のどこへ置く素材かを一言で示す。
     if (isFlipbook) {
         out.classification = "flipbook";
-    }
-    else if (out.coreHotspot > 2.2f && out.radialSymmetry > 0.6f) out.classification = "glow";
-    else if (out.coverage > 0.45f && out.edgeHardness < 0.3f) out.classification = "smoke";
-    else if (out.coverage < 0.12f) out.classification = "spark";
-    else if (!out.alphaIsMeaningful) out.classification = "mask";
-    else {
+    } else if (out.coreHotspot > 2.2f && out.radialSymmetry > 0.6f) {
+        out.classification = "glow";
+    } else if (out.coverage > 0.45f && out.edgeHardness < 0.3f) {
+        out.classification = "smoke";
+    } else if (out.coverage < 0.12f) {
+        out.classification = "spark";
+    } else if (!out.alphaIsMeaningful) {
+        out.classification = "mask";
+    } else {
         out.classification = "unknown";
     }
 }
@@ -514,8 +522,9 @@ TextureAnalysis AnalyzeTexture(const std::string& sourcePath, int maxSampleDimen
     //       事前乗算と誤判定しうるため、明示情報がある場合は必ず優先する。
     if (declaredAlphaMode == DirectX::TEX_ALPHA_MODE_PREMULTIPLIED) {
         result.likelyPremultiplied = true;
+    } else if (declaredAlphaMode == DirectX::TEX_ALPHA_MODE_STRAIGHT) {
+        result.likelyPremultiplied = false;
     }
-    else if (declaredAlphaMode == DirectX::TEX_ALPHA_MODE_STRAIGHT) result.likelyPremultiplied = false;
     BuildRecommendations(result);
 
     result.message = result.classification + " / " + std::to_string(result.width) + "x"

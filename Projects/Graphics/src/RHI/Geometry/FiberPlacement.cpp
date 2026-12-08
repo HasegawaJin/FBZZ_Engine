@@ -43,8 +43,14 @@ uint64_t Mix(uint64_t x)
     x = (x ^ (x >> 27)) * 0x94d049bb133111ebull;
     return x ^ (x >> 31);
 }
-void Hash(uint64_t& hash, uint64_t value) { hash = Mix(hash ^ Mix(value + 0x9e3779b97f4a7c15ull)); }
-void HashFloat(uint64_t& hash, float value) { Hash(hash, std::bit_cast<uint32_t>(value)); }
+void Hash(uint64_t& hash, uint64_t value)
+{
+    hash = Mix(hash ^ Mix(value + 0x9e3779b97f4a7c15ull));
+}
+void HashFloat(uint64_t& hash, float value)
+{
+    Hash(hash, std::bit_cast<uint32_t>(value));
+}
 float Random(uint64_t key, uint32_t lane)
 {
     return static_cast<float>(Mix(key + static_cast<uint64_t>(lane) * 0x9e3779b97f4a7c15ull) >> 40) / 16777216.0f;
@@ -96,8 +102,10 @@ bool VisitTiles(const Mesh& mesh, float cellSize, Visitor&& visitor,
             const auto bound = [divisions](float value) {
                 return static_cast<int>(std::clamp(std::floor(value*static_cast<float>(divisions)), -1.0f, static_cast<float>(divisions)));
             };
-            firstU = std::max(0,bound(std::min(p.x,q.x)-ru)); lastU = std::min(divisions-1,bound(std::max(p.x,q.x)+ru));
-            firstV = std::max(0,bound(std::min(p.y,q.y)-rv)); lastV = std::min(divisions-1,bound(std::max(p.y,q.y)+rv));
+            firstU = std::max(0, bound(std::min(p.x, q.x) - ru));
+            lastU = std::min(divisions - 1, bound(std::max(p.x, q.x) + ru));
+            firstV = std::max(0, bound(std::min(p.y, q.y) - rv));
+            lastV = std::min(divisions - 1, bound(std::max(p.y, q.y) + rv));
         }
         for (int u = firstU; u <= lastU; ++u) {
             for (int v = firstV; v <= lastV && u+v < divisions; ++v) {
@@ -109,9 +117,12 @@ bool VisitTiles(const Mesh& mesh, float cellSize, Visitor&& visitor,
                 tile.divisions = static_cast<uint32_t>(divisions);
                 tile.key = (static_cast<uint64_t>(tile.triangle)<<32) | (static_cast<uint64_t>(u)<<16) | static_cast<uint64_t>(v);
                 tile.origin = a.position + ab*(static_cast<float>(u)*inv) + ac*(static_cast<float>(v)*inv);
-                tile.edgeU = ab*inv; tile.edgeV = ac*inv; tile.normal = normal;
+                tile.edgeU = ab * inv;
+                tile.edgeV = ac * inv;
+                tile.normal = normal;
                 tile.uv = a.uv + (b.uv-a.uv)*(static_cast<float>(u)*inv) + (c.uv-a.uv)*(static_cast<float>(v)*inv);
-                tile.uvU = (b.uv-a.uv)*inv; tile.uvV = (c.uv-a.uv)*inv;
+                tile.uvU = (b.uv - a.uv) * inv;
+                tile.uvV = (c.uv - a.uv) * inv;
                 tile.half = u+v == divisions-1;
                 if (!visitor(tile)) {
                     return false;
@@ -135,8 +146,11 @@ float SegmentDistance(const math::Vector3& p, const math::Vector3& a, const math
 uint64_t OptionsSignature(const FiberPlacementOptions& options)
 {
     uint64_t hash = 1;
-    HashFloat(hash,options.density); HashFloat(hash,options.width); HashFloat(hash,options.maxSlope);
-    Hash(hash,options.seed); Hash(hash,options.maxBlades);
+    HashFloat(hash, options.density);
+    HashFloat(hash, options.width);
+    HashFloat(hash, options.maxSlope);
+    Hash(hash, options.seed);
+    Hash(hash, options.maxBlades);
     // 平行移動では根元も密度も変わらない。回転と非一様スケールは傾斜・ワールド面積へ影響する。
     for (int row = 0; row < 3; ++row) {
         for (int col = 0; col < 3; ++col) {
@@ -176,14 +190,18 @@ bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
                 continue;
             }
             float u = Random(key,2), v = Random(key,3);
-            if (tile.half && u+v > 1) { u = 1-u; v = 1-v; }
+            if (tile.half && u + v > 1) {
+                u = 1 - u;
+                v = 1 - v;
+            }
             FiberBladeRoot root;
             root.m_position = tile.origin + tile.edgeU*u + tile.edgeV*v;
             root.m_normal = tile.normal;
             root.m_height = value.length*(0.65f+0.35f*Random(key,4));
             root.m_rank = Random(key,5);
             const auto uv = tile.uv + tile.uvU*u + tile.uvV*v;
-            root.m_u = uv.x; root.m_v = uv.y;
+            root.m_u = uv.x;
+            root.m_v = uv.y;
             const float angle = Random(key,6)*6.283185307179586f;
             for (uint32_t ribbon = 0; ribbon < 2; ++ribbon) {
                 const float turn = angle + static_cast<float>(ribbon)*1.570796326794897f;
@@ -198,18 +216,25 @@ bool GenerateChunk(FiberPlacementChunk& chunk, const FiberPaintData& paint,
         }
     }
     // 先頭から減らす既存 LOD が特定のセルを丸ごと消さないよう、独立した決定的順位で混ぜる。
-    std::stable_sort(roots.begin(),roots.end(),[](const auto& a, const auto& b) { return a.m_rank < b.m_rank; });
-    chunk.center = {}; chunk.radius = 0;
+    std::stable_sort(roots.begin(), roots.end(), [](const auto& a, const auto& b) { return a.m_rank < b.m_rank; });
+    chunk.center = {};
+    chunk.radius = 0;
     if (!roots.empty()) {
         auto min = roots.front().m_position, max = min;
         for (const auto& root : roots) {
-            min.x = std::min(min.x,root.m_position.x); min.y = std::min(min.y,root.m_position.y); min.z = std::min(min.z,root.m_position.z);
-            max.x = std::max(max.x,root.m_position.x); max.y = std::max(max.y,root.m_position.y); max.z = std::max(max.z,root.m_position.z);
+            min.x = std::min(min.x, root.m_position.x);
+            min.y = std::min(min.y, root.m_position.y);
+            min.z = std::min(min.z, root.m_position.z);
+            max.x = std::max(max.x, root.m_position.x);
+            max.y = std::max(max.y, root.m_position.y);
+            max.z = std::max(max.z, root.m_position.z);
         }
         chunk.center = (min+max)*0.5f;
         chunk.radius = (max-min).Length()*0.5f;
     }
-    chunk.roots = std::move(roots); chunk.contentSignature = content; ++chunk.revision;
+    chunk.roots = std::move(roots);
+    chunk.contentSignature = content;
+    ++chunk.revision;
     return true;
 }
 } // namespace
@@ -221,14 +246,22 @@ uint64_t FiberMeshSignature(const Mesh& mesh)
         return 0;
     }
     uint64_t hash = 1;
-    Hash(hash,mesh.cpuVertices.size()); Hash(hash,mesh.cpuIndices.size());
+    Hash(hash, mesh.cpuVertices.size());
+    Hash(hash, mesh.cpuIndices.size());
     for (const auto& vertex : mesh.cpuVertices) {
         if (!math::IsFinite(vertex.position)) {
             return 0;
         }
-        HashFloat(hash,vertex.position.x); HashFloat(hash,vertex.position.y); HashFloat(hash,vertex.position.z);
+        HashFloat(hash, vertex.position.x);
+        HashFloat(hash, vertex.position.y);
+        HashFloat(hash, vertex.position.z);
     }
-    for (uint32_t index : mesh.cpuIndices) { if (index >= mesh.cpuVertices.size()) return 0; Hash(hash,index); }
+    for (uint32_t index : mesh.cpuIndices) {
+        if (index >= mesh.cpuVertices.size()) {
+            return 0;
+        }
+        Hash(hash, index);
+    }
     return hash == 0 ? 1 : hash;
 }
 bool ValidateFiberPaintData(const FiberPaintData& data)
@@ -247,7 +280,9 @@ bool ValidateFiberPaintData(const FiberPaintData& data)
 bool CreateFiberPaintData(const Mesh& mesh, float cellSize, float density, FiberPaintData& out)
 {
     FiberPaintData result;
-    result.meshSignature = FiberMeshSignature(mesh); result.cellSize = cellSize; result.defaults.density = density;
+    result.meshSignature = FiberMeshSignature(mesh);
+    result.cellSize = cellSize;
+    result.defaults.density = density;
     if (!ValidateFiberPaintData(result) || !VisitTiles(mesh,cellSize,[](const auto&) { return true; })) {
         return false;
     }
@@ -286,13 +321,15 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
     }
 
     uint64_t layout = paint.meshSignature;
-    HashFloat(layout,paint.cellSize); HashFloat(layout,options.chunkSize);
+    HashFloat(layout, paint.cellSize);
+    HashFloat(layout, options.chunkSize);
     // UV はペイント座標へ影響しないが、元の材質マスクを読む根元 UV は更新する。
     for (const auto& vertex : mesh.cpuVertices) {
         if (!std::isfinite(vertex.uv.x) || !std::isfinite(vertex.uv.y)) {
             return false;
         }
-        HashFloat(layout,vertex.uv.x); HashFloat(layout,vertex.uv.y);
+        HashFloat(layout, vertex.uv.x);
+        HashFloat(layout, vertex.uv.y);
     }
     // チャンク配置が変わったときは別のキャッシュを組み、失敗しても呼び出し元の配置を保つ。
     FiberPlacementCache replacement;
@@ -312,7 +349,11 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
                 cell[axis] = static_cast<int>(value);
             }
             const auto [it,inserted] = lookup.emplace(cell,working->chunks.size());
-            if (inserted) { FiberPlacementChunk chunk; chunk.cell = cell; working->chunks.push_back(std::move(chunk)); }
+            if (inserted) {
+                FiberPlacementChunk chunk;
+                chunk.cell = cell;
+                working->chunks.push_back(std::move(chunk));
+            }
             working->chunks[it->second].tiles.push_back(tile);
             return true;
         })) {
@@ -327,10 +368,16 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
     for (size_t i = 0; i < working->chunks.size(); ++i) {
         const auto& chunk = working->chunks[i];
         uint64_t content = settings;
-        for (const auto& tile : chunk.tiles) { const auto value = Value(paint,tile.key); HashFloat(content,value.density); HashFloat(content,value.length); }
+        for (const auto& tile : chunk.tiles) {
+            const auto value = Value(paint, tile.key);
+            HashFloat(content, value.density);
+            HashFloat(content, value.length);
+        }
         if (chunk.revision == 0 || content != chunk.contentSignature) {
             FiberPlacementChunk update;
-            update.cell = chunk.cell; update.tiles = chunk.tiles; update.revision = chunk.revision;
+            update.cell = chunk.cell;
+            update.tiles = chunk.tiles;
+            update.revision = chunk.revision;
             if (!GenerateChunk(update,paint,options,content)) {
                 return false;
             }
@@ -350,7 +397,8 @@ bool UpdateFiberPlacement(const Mesh& mesh, const FiberPaintData& paint, const F
     if (!changes.empty() || rebuild) {
         ++working->revision;
     }
-    working->bladeCount = static_cast<uint32_t>(total); working->optionsSignature = settings;
+    working->bladeCount = static_cast<uint32_t>(total);
+    working->optionsSignature = settings;
     if (rebuild) {
         cache = std::move(replacement);
     }
@@ -411,7 +459,9 @@ bool PaintFiberSurface(const Mesh& mesh, const math::Matrix4& world, const Fiber
                     continue;
                 }
                 const auto neighbor = Value(data,(static_cast<uint64_t>(tile.triangle)<<32)|(static_cast<uint64_t>(nu)<<16)|static_cast<uint64_t>(nv));
-                density += neighbor.density; length += neighbor.length; ++count;
+                density += neighbor.density;
+                length += neighbor.length;
+                ++count;
             }
             value.density += (density/static_cast<float>(count)-value.density)*weight;
             value.length += (length/static_cast<float>(count)-value.length)*weight;
@@ -466,7 +516,9 @@ bool RaycastFiberSurface(const Mesh& mesh, const math::Matrix4& world, const mat
         float d = 0;
         if (ray.IntersectTriangle(Point(world,mesh.cpuVertices[ia].position),Point(world,mesh.cpuVertices[ib].position),
             Point(world,mesh.cpuVertices[ic].position),d) && d >= 0 && d < distance) {
-            distance = d; triangle = static_cast<uint32_t>(i/3); hit = true;
+            distance = d;
+            triangle = static_cast<uint32_t>(i / 3);
+            hit = true;
         }
     }
     return hit;

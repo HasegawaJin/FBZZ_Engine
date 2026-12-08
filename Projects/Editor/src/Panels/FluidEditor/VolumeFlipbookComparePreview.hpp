@@ -15,7 +15,10 @@
 #include <cstdint>
 #include <string>
 
-namespace fbzz::renderer { class IRenderer; class ResourceManager; }
+namespace fbzz::renderer {
+class IRenderer;
+class ResourceManager;
+}
 
 namespace fbzz::editor {
 

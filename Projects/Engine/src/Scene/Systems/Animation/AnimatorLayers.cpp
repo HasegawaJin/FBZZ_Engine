@@ -112,7 +112,10 @@ const asset::AnimationClip* UpdateLayerSlot(
     AnimatorComponent& animator, AnimationLayer& layer, float dt)
 {
     AnimationSlotPlayback& slot = layer.slot;
-    if (!slot.active) { slot.weight = 0.0f; return nullptr; }
+    if (!slot.active) {
+        slot.weight = 0.0f;
+        return nullptr;
+    }
 
     const asset::AnimationClip* clip =
         FindClipBySource(animator, slot.sourcePath, slot.clipName);
@@ -250,7 +253,10 @@ void AccumulateLayerClips(AnimatorComponent& animator,
             // 線形探索で足りる (レイヤー内のクリップは多くて数本)。
             LayerBonePose* pose = nullptr;
             for (auto& p : poses)
-                if (p.target == target) { pose = &p; break; }
+                if (p.target == target) {
+                    pose = &p;
+                    break;
+                }
             if (!pose) {
                 poses.push_back(LayerBonePose{});
                 pose = &poses.back();

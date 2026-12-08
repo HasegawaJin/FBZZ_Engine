@@ -25,13 +25,43 @@ constexpr uint64_t BONE_BAKE_FNV_PRIME = 1099511628211ull;
 struct BoneBakeHash {
     uint64_t value = BONE_BAKE_FNV_OFFSET;
     void Byte(uint8_t b) { value = (value ^ b) * BONE_BAKE_FNV_PRIME; }
-    void Integer(uint64_t v) { for (int i = 0; i < 8; ++i) { Byte(static_cast<uint8_t>(v)); v >>= 8; } }
+    void Integer(uint64_t v)
+    {
+        for (int i = 0; i < 8; ++i) {
+            Byte(static_cast<uint8_t>(v));
+            v >>= 8;
+        }
+    }
     void Float(float v) { Integer(std::bit_cast<uint32_t>(v)); }
     void Double(double v) { Integer(std::bit_cast<uint64_t>(v)); }
-    void String(std::string_view v) { Integer(v.size()); for (unsigned char c : v) Byte(c); }
-    void Vector(const math::Vector3& v) { Float(v.x); Float(v.y); Float(v.z); }
-    void Quaternion(const math::Quaternion& v) { Float(v.x); Float(v.y); Float(v.z); Float(v.w); }
-    void Matrix(const math::Matrix4& v) { for (const auto& row : v.m) for (float x : row) Float(x); }
+    void String(std::string_view v)
+    {
+        Integer(v.size());
+        for (unsigned char c : v) {
+            Byte(c);
+        }
+    }
+    void Vector(const math::Vector3& v)
+    {
+        Float(v.x);
+        Float(v.y);
+        Float(v.z);
+    }
+    void Quaternion(const math::Quaternion& v)
+    {
+        Float(v.x);
+        Float(v.y);
+        Float(v.z);
+        Float(v.w);
+    }
+    void Matrix(const math::Matrix4& v)
+    {
+        for (const auto& row : v.m) {
+            for (float x : row) {
+                Float(x);
+            }
+        }
+    }
 };
 
 bool BoneBakeUnit(const math::Quaternion& q)
@@ -67,7 +97,8 @@ bool BoneBakeOrder(const BakedBoneAnimation& b, std::vector<uint32_t>& order, st
     if (b.nodes.empty() || b.nodes.size() > BONE_BAKE_MAX_NODES || b.root >= b.nodes.size()) {
         return false;
     }
-    order.clear(); order.reserve(b.nodes.size());
+    order.clear();
+    order.reserve(b.nodes.size());
     std::vector<uint8_t> temporary;
     auto& done = visited ? *visited : temporary;
     done.assign(b.nodes.size(), 0);
@@ -87,7 +118,8 @@ bool BoneBakeOrder(const BakedBoneAnimation& b, std::vector<uint32_t>& order, st
             if (parent >= 0 && !done[static_cast<size_t>(parent)]) {
                 continue;
             }
-            done[i] = 1; order.push_back(i);
+            done[i] = 1;
+            order.push_back(i);
         }
         if (order.size() == b.nodes.size()) {
             return true;
@@ -129,8 +161,12 @@ double BoneBakeLinearNorm(const math::Matrix4& m)
     double one = 0.0, infinity = 0.0;
     for (int i = 0; i < 3; ++i) {
         double row = 0.0, column = 0.0;
-        for (int j = 0; j < 3; ++j) { row += std::abs(m.m[i][j]); column += std::abs(m.m[j][i]); }
-        one = (std::max)(one, column); infinity = (std::max)(infinity, row);
+        for (int j = 0; j < 3; ++j) {
+            row += std::abs(m.m[i][j]);
+            column += std::abs(m.m[j][i]);
+        }
+        one = (std::max)(one, column);
+        infinity = (std::max)(infinity, row);
     }
     return std::sqrt(one * infinity);
 }
@@ -145,17 +181,22 @@ float BoneBakeRadius(const BakedBoneAnimation& b, const std::vector<uint32_t>& o
     std::vector<double> localT(b.nodes.size()), localS(b.nodes.size()), globalT(b.nodes.size()), globalS(b.nodes.size());
     const auto add = [&](const BakedBoneAnimation& clip) {
         for (size_t k = 0; k < clip.samples.size(); ++k) {
-            const auto& v = clip.samples[k]; const size_t n = k % b.nodes.size();
+            const auto& v = clip.samples[k];
+            const size_t n = k % b.nodes.size();
             localT[n] = (std::max)(localT[n], std::hypot(static_cast<double>(v.translation.x), static_cast<double>(v.translation.y), static_cast<double>(v.translation.z)));
             localS[n] = (std::max)(localS[n], static_cast<double>((std::max)({std::abs(v.scale.x), std::abs(v.scale.y), std::abs(v.scale.z)})));
         }
     };
-    add(b); if (target) add(*target);
+    add(b);
+    if (target) {
+        add(*target);
+    }
     for (uint32_t i : order) {
         const int32_t p = b.nodes[i].parent;
         const double pt = p < 0 ? 0.0 : globalT[static_cast<size_t>(p)];
         const double ps = p < 0 ? 1.0 : globalS[static_cast<size_t>(p)];
-        globalT[i] = pt + ps * localT[i]; globalS[i] = ps * localS[i];
+        globalT[i] = pt + ps * localT[i];
+        globalS[i] = ps * localS[i];
     }
     double radius = 0.0;
     const double meshRadius = target ? (std::max)(b.sourceMeshRadius, target->sourceMeshRadius) : b.sourceMeshRadius;
@@ -224,12 +265,35 @@ bool BoneBakeCompatible(const BakedBoneAnimation& a, const BakedBoneAnimation& b
 
 struct BoneBakeWriter {
     std::vector<std::byte> bytes;
-    void U32(uint32_t v) { for (int i = 0; i < 4; ++i) { bytes.push_back(static_cast<std::byte>(v & 255)); v >>= 8; } }
-    void U64(uint64_t v) { U32(static_cast<uint32_t>(v)); U32(static_cast<uint32_t>(v >> 32)); }
+    void U32(uint32_t v)
+    {
+        for (int i = 0; i < 4; ++i) {
+            bytes.push_back(static_cast<std::byte>(v & 255));
+            v >>= 8;
+        }
+    }
+    void U64(uint64_t v)
+    {
+        U32(static_cast<uint32_t>(v));
+        U32(static_cast<uint32_t>(v >> 32));
+    }
     void Float(float v) { U32(std::bit_cast<uint32_t>(v)); }
     void Double(double v) { U64(std::bit_cast<uint64_t>(v)); }
-    void Matrix(const math::Matrix4& m) { for (const auto& row : m.m) for (float v : row) Float(v); }
-    void Vector(const math::Vector4& v) { Float(v.x); Float(v.y); Float(v.z); Float(v.w); }
+    void Matrix(const math::Matrix4& m)
+    {
+        for (const auto& row : m.m) {
+            for (float v : row) {
+                Float(v);
+            }
+        }
+    }
+    void Vector(const math::Vector4& v)
+    {
+        Float(v.x);
+        Float(v.y);
+        Float(v.z);
+        Float(v.w);
+    }
 };
 struct BoneBakeReader {
     std::span<const std::byte> bytes; ///< この読み取りで参照できるバイト範囲。
@@ -248,11 +312,28 @@ struct BoneBakeReader {
         }
         return value;
     }
-    uint64_t U64() { const uint64_t low = U32(); return low | (static_cast<uint64_t>(U32()) << 32); }
+    uint64_t U64()
+    {
+        const uint64_t low = U32();
+        return low | (static_cast<uint64_t>(U32()) << 32);
+    }
     float Float() { return std::bit_cast<float>(U32()); }
     double Double() { return std::bit_cast<double>(U64()); }
-    math::Matrix4 Matrix() { math::Matrix4 m; for (auto& row : m.m) for (float& v : row) v = Float(); return m; }
-    math::Vector4 Vector() { const float x = Float(), y = Float(), z = Float(), w = Float(); return {x, y, z, w}; }
+    math::Matrix4 Matrix()
+    {
+        math::Matrix4 m;
+        for (auto& row : m.m) {
+            for (float& v : row) {
+                v = Float();
+            }
+        }
+        return m;
+    }
+    math::Vector4 Vector()
+    {
+        const float x = Float(), y = Float(), z = Float(), w = Float();
+        return {x, y, z, w};
+    }
 };
 uint64_t BoneBakeChecksum(std::span<const std::byte> bytes)
 {
@@ -262,26 +343,61 @@ uint64_t BoneBakeChecksum(std::span<const std::byte> bytes)
 
 uint64_t BoneBakeSkeletonFingerprint(const Skeleton& skeleton)
 {
-    BoneBakeHash h; h.Integer(BakedBoneAnimation::FORMAT_VERSION); h.Integer(static_cast<uint64_t>(skeleton.rootNodeIndex));
-    h.Matrix(skeleton.rootInverseTransform); h.Integer(skeleton.nodes.size()); h.Integer(skeleton.bones.size());
+    BoneBakeHash h;
+    h.Integer(BakedBoneAnimation::FORMAT_VERSION);
+    h.Integer(static_cast<uint64_t>(skeleton.rootNodeIndex));
+    h.Matrix(skeleton.rootInverseTransform);
+    h.Integer(skeleton.nodes.size());
+    h.Integer(skeleton.bones.size());
     for (const auto& n : skeleton.nodes) {
-        h.String(n.name); h.Integer(static_cast<uint64_t>(n.parentIndex)); h.Integer(static_cast<uint64_t>(n.boneIndex));
-        h.Vector(n.bindTranslation); h.Quaternion(n.bindRotation); h.Vector(n.bindScale); h.Matrix(n.localBindTransform);
+        h.String(n.name);
+        h.Integer(static_cast<uint64_t>(n.parentIndex));
+        h.Integer(static_cast<uint64_t>(n.boneIndex));
+        h.Vector(n.bindTranslation);
+        h.Quaternion(n.bindRotation);
+        h.Vector(n.bindScale);
+        h.Matrix(n.localBindTransform);
         h.Integer(n.children.size()); for (int c : n.children) h.Integer(static_cast<uint64_t>(c));
     }
-    for (const auto& b : skeleton.bones) { h.String(b.name); h.Integer(static_cast<uint64_t>(b.nodeIndex)); h.Matrix(b.offsetMatrix); }
+    for (const auto& b : skeleton.bones) {
+        h.String(b.name);
+        h.Integer(static_cast<uint64_t>(b.nodeIndex));
+        h.Matrix(b.offsetMatrix);
+    }
     return h.value;
 }
 uint64_t BoneBakeClipFingerprint(const AnimationClip& clip)
 {
-    BoneBakeHash h; h.Integer(BakedBoneAnimation::FORMAT_VERSION); h.String(clip.name);
-    h.Double(clip.durationSeconds); h.Double(clip.durationTicks); h.Double(clip.ticksPerSecond); h.Float(clip.frameRate);
-    h.Integer(clip.loop); h.Integer(clip.hasRootMotion); h.Integer(clip.propertyTracks.size()); h.Integer(clip.tracks.size());
+    BoneBakeHash h;
+    h.Integer(BakedBoneAnimation::FORMAT_VERSION);
+    h.String(clip.name);
+    h.Double(clip.durationSeconds);
+    h.Double(clip.durationTicks);
+    h.Double(clip.ticksPerSecond);
+    h.Float(clip.frameRate);
+    h.Integer(clip.loop);
+    h.Integer(clip.hasRootMotion);
+    h.Integer(clip.propertyTracks.size());
+    h.Integer(clip.tracks.size());
     for (const auto& t : clip.tracks) {
-        h.String(t.nodeName); h.String(t.targetPath); h.Integer(static_cast<uint8_t>(t.interp));
-        h.Integer(t.positions.size()); for (const auto& k : t.positions) { h.Double(k.time); h.Vector(k.value); }
-        h.Integer(t.rotations.size()); for (const auto& k : t.rotations) { h.Double(k.time); h.Quaternion(k.value); }
-        h.Integer(t.scales.size()); for (const auto& k : t.scales) { h.Double(k.time); h.Vector(k.value); }
+        h.String(t.nodeName);
+        h.String(t.targetPath);
+        h.Integer(static_cast<uint8_t>(t.interp));
+        h.Integer(t.positions.size());
+        for (const auto& k : t.positions) {
+            h.Double(k.time);
+            h.Vector(k.value);
+        }
+        h.Integer(t.rotations.size());
+        for (const auto& k : t.rotations) {
+            h.Double(k.time);
+            h.Quaternion(k.value);
+        }
+        h.Integer(t.scales.size());
+        for (const auto& k : t.scales) {
+            h.Double(k.time);
+            h.Vector(k.value);
+        }
     }
     return h.value;
 }
@@ -353,9 +469,14 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& 
     }
 
     BakedBoneAnimation b;
-    b.skeletonFingerprint = BoneBakeSkeletonFingerprint(skeleton); b.clipFingerprint = BoneBakeClipFingerprint(clip);
-    b.durationSeconds = clip.durationSeconds; b.sampleRate = settings.sampleRate; b.sourceMeshRadius = settings.meshRadius;
-    b.frameCount = static_cast<uint32_t>(intervals) + 1u; b.root = static_cast<uint32_t>(skeleton.rootNodeIndex); b.loop = clip.loop;
+    b.skeletonFingerprint = BoneBakeSkeletonFingerprint(skeleton);
+    b.clipFingerprint = BoneBakeClipFingerprint(clip);
+    b.durationSeconds = clip.durationSeconds;
+    b.sampleRate = settings.sampleRate;
+    b.sourceMeshRadius = settings.meshRadius;
+    b.frameCount = static_cast<uint32_t>(intervals) + 1u;
+    b.root = static_cast<uint32_t>(skeleton.rootNodeIndex);
+    b.loop = clip.loop;
     b.rootInverse = skeleton.rootInverseTransform;
     std::unordered_map<std::string, uint32_t> names;
     for (uint32_t i = 0; i < skeleton.nodes.size(); ++i) {
@@ -418,7 +539,8 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& 
     for (uint32_t frame = 0; frame < b.frameCount; ++frame) {
         const double ticks = clip.durationTicks * (static_cast<double>(frame) / (b.frameCount - 1u));
         for (size_t i = 0; i < skeleton.nodes.size(); ++i) {
-            const auto& n = skeleton.nodes[i]; const auto* t = tracks[i];
+            const auto& n = skeleton.nodes[i];
+            const auto* t = tracks[i];
             b.samples.push_back({
                 BoneBakePacked(t ? SampleVectorKeys(t->positions, ticks, n.bindTranslation) : n.bindTranslation),
                 BoneBakePacked(t ? SampleQuaternionKeys(t->rotations, ticks, n.bindRotation) : n.bindRotation),
@@ -429,7 +551,8 @@ BoneBakeStatus BakeBoneAnimation(const Skeleton& skeleton, const AnimationClip& 
     if (const auto status = ValidateBakedBoneAnimation(b); status != BoneBakeStatus::OK) {
         return status;
     }
-    output = std::move(b); return BoneBakeStatus::OK;
+    output = std::move(b);
+    return BoneBakeStatus::OK;
 }
 
 BoneBakeStatus ValidateBoneBakeSource(const BakedBoneAnimation& bake, const Skeleton& skeleton,
@@ -460,8 +583,12 @@ BoneBakeStatus ResolveBakedBoneFrame(const BakedBoneAnimation& b, double elapsed
     if (!std::isfinite(time)) {
         return BoneBakeStatus::INVALID_DATA;
     }
-    if (loop) { time = std::fmod(time, b.durationSeconds); if (time < 0.0) time += b.durationSeconds; }
-    else {
+    if (loop) {
+        time = std::fmod(time, b.durationSeconds);
+        if (time < 0.0) {
+            time += b.durationSeconds;
+        }
+    } else {
         time = std::clamp(time, 0.0, b.durationSeconds);
     }
     const double position = std::clamp(time / b.durationSeconds * (b.frameCount - 1u), 0.0, static_cast<double>(b.frameCount - 1u));
@@ -486,7 +613,8 @@ BoneBakeStatus BoneBakeBlendRadius(const BakedBoneAnimation& b, const BakedBoneA
     if (radius < 0.0f) {
         return BoneBakeStatus::INVALID_DATA;
     }
-    output = radius; return BoneBakeStatus::OK;
+    output = radius;
+    return BoneBakeStatus::OK;
 }
 
 BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const BakedBoneFrame& f,
@@ -520,8 +648,10 @@ BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const Bak
     if (!BoneBakeOrder(b, order, &scratch.visited)) {
         return BoneBakeStatus::INVALID_SKELETON;
     }
-    auto& globals = scratch.globals; auto& matrices = scratch.matrices;
-    globals.resize(b.nodes.size()); matrices.resize(b.bones.size());
+    auto& globals = scratch.globals;
+    auto& matrices = scratch.matrices;
+    globals.resize(b.nodes.size());
+    matrices.resize(b.bones.size());
     for (uint32_t i : order) {
         const auto& a = b.samples[static_cast<size_t>(f.first) * b.nodes.size() + i];
         const auto& z = b.samples[static_cast<size_t>(f.second) * b.nodes.size() + i];
@@ -553,7 +683,9 @@ BoneBakeStatus EvaluateBakedBoneAnimation(const BakedBoneAnimation& b, const Bak
             return BoneBakeStatus::INVALID_DATA;
         }
     }
-    palette.swap(matrices); nodeGlobals.swap(globals); return BoneBakeStatus::OK;
+    palette.swap(matrices);
+    nodeGlobals.swap(globals);
+    return BoneBakeStatus::OK;
 }
 
 BoneBakeStatus EncodeBoneBake(const BakedBoneAnimation& bake, std::vector<std::byte>& output)
@@ -561,16 +693,37 @@ BoneBakeStatus EncodeBoneBake(const BakedBoneAnimation& bake, std::vector<std::b
     if (const auto status = ValidateBakedBoneAnimation(bake); status != BoneBakeStatus::OK) {
         return status;
     }
-    BoneBakeWriter w; w.U32(BONE_BAKE_MAGIC); w.U32(BakedBoneAnimation::FORMAT_VERSION);
-    w.U64(bake.skeletonFingerprint); w.U64(bake.clipFingerprint); w.Double(bake.durationSeconds);
-    w.Float(bake.sampleRate); w.Float(bake.sourceMeshRadius); w.Float(bake.conservativeRadius);
-    w.U32(bake.frameCount); w.U32(bake.root); w.U32(bake.loop ? 1u : 0u);
-    w.U32(static_cast<uint32_t>(bake.nodes.size())); w.U32(static_cast<uint32_t>(bake.bones.size()));
+    BoneBakeWriter w;
+    w.U32(BONE_BAKE_MAGIC);
+    w.U32(BakedBoneAnimation::FORMAT_VERSION);
+    w.U64(bake.skeletonFingerprint);
+    w.U64(bake.clipFingerprint);
+    w.Double(bake.durationSeconds);
+    w.Float(bake.sampleRate);
+    w.Float(bake.sourceMeshRadius);
+    w.Float(bake.conservativeRadius);
+    w.U32(bake.frameCount);
+    w.U32(bake.root);
+    w.U32(bake.loop ? 1u : 0u);
+    w.U32(static_cast<uint32_t>(bake.nodes.size()));
+    w.U32(static_cast<uint32_t>(bake.bones.size()));
     w.Matrix(bake.rootInverse);
-    for (const auto& n : bake.nodes) { w.U32(std::bit_cast<uint32_t>(n.parent)); w.U32(std::bit_cast<uint32_t>(n.bone)); }
-    for (const auto& bone : bake.bones) { w.Matrix(bone.offset); w.U32(bone.node); }
-    for (const auto& s : bake.samples) { w.Vector(s.translation); w.Vector(s.rotation); w.Vector(s.scale); }
-    w.U64(BoneBakeChecksum(w.bytes)); output = std::move(w.bytes); return BoneBakeStatus::OK;
+    for (const auto& n : bake.nodes) {
+        w.U32(std::bit_cast<uint32_t>(n.parent));
+        w.U32(std::bit_cast<uint32_t>(n.bone));
+    }
+    for (const auto& bone : bake.bones) {
+        w.Matrix(bone.offset);
+        w.U32(bone.node);
+    }
+    for (const auto& s : bake.samples) {
+        w.Vector(s.translation);
+        w.Vector(s.rotation);
+        w.Vector(s.scale);
+    }
+    w.U64(BoneBakeChecksum(w.bytes));
+    output = std::move(w.bytes);
+    return BoneBakeStatus::OK;
 }
 
 BoneBakeStatus DecodeBoneBake(std::span<const std::byte> bytes, BakedBoneAnimation& output)

@@ -28,9 +28,20 @@ ComponentChunkStorage::ComponentChunkStorage() = default;
 ComponentChunkStorage::~ComponentChunkStorage() = default;
 ComponentChunkStorage::ComponentChunkStorage(ComponentChunkStorage&& other) noexcept = default;
 ComponentChunkStorage& ComponentChunkStorage::operator=(ComponentChunkStorage&& other) noexcept = default;
-void ComponentChunkStorage::Add(void* memory, void (*deleter)(void*)) { m_chunks.emplace_back(memory, deleter); }
-void ComponentChunkStorage::Clear() { m_chunks.clear(); }
-size_t ComponentChunkStorage::Count() const { return m_chunks.size(); }
-void* ComponentChunkStorage::Get(size_t index) const { return m_chunks[index].get(); }
-
+void ComponentChunkStorage::Add(void* memory, void (*deleter)(void*))
+{
+    m_chunks.emplace_back(memory, deleter);
+}
+void ComponentChunkStorage::Clear()
+{
+    m_chunks.clear();
+}
+size_t ComponentChunkStorage::Count() const
+{
+    return m_chunks.size();
+}
+void* ComponentChunkStorage::Get(size_t index) const
+{
+    return m_chunks[index].get();
+}
 }

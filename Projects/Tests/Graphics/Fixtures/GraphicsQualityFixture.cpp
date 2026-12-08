@@ -13,8 +13,12 @@ struct GraphicsQualityPlatformState {
     HWND window = nullptr;
     HRESULT com = E_FAIL;
     ~GraphicsQualityPlatformState() {
-        if (window) DestroyWindow(window);
-        if (SUCCEEDED(com)) CoUninitialize();
+        if (window) {
+            DestroyWindow(window);
+        }
+        if (SUCCEEDED(com)) {
+            CoUninitialize();
+        }
     }
 };
 GraphicsQualityShaderTest::GraphicsQualityShaderTest() = default;
@@ -49,7 +53,9 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
             const bool foreground = thinGeometry
                 ? std::abs(sampleX - 4.5f - displacement) < 0.15f
                 : sampleX > sampleY * 0.6f + 1.8f + displacement;
-            if (foreground && x >= 3u && x <= 5u && y >= 3u && y <= 5u) footprintHasForeground = true;
+            if (foreground && x >= 3u && x <= 5u && y >= 3u && y <= 5u) {
+                footprintHasForeground = true;
+            }
             const uint8_t shade = foreground ? 255u : 0u;
             const uint8_t ndc = foreground ? 230u : (skyBackground ? 0u : 128u);
             color[offset] = color[offset + 1u] = color[offset + 2u] = shade;
@@ -60,7 +66,9 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
             motion[offset + 2u] = 255u;
             motion[offset + 3u] = ndc;
         }
-        if (textureIndex < 8u && !footprintHasForeground) ++emptyFootprintPhases;
+        if (textureIndex < 8u && !footprintHasForeground) {
+            ++emptyFootprintPhases;
+        }
         textures[textureIndex].color = m_resources->Textures().Create(color.data(), 8, 8);
         textures[textureIndex].depth = m_resources->Textures().Create(depth.data(), 8, 8);
         textures[textureIndex].motion = m_resources->Textures().Create(motion.data(), 8, 8);
@@ -75,10 +83,16 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
     std::array<r::ResourceHandle<r::RenderTargetTag>, 8> rawPhases{};
     for (auto& raw : rawPhases) {
         raw = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
-        if (!raw) { ADD_FAILURE() << "Raw phase allocation failed"; return {}; }
+        if (!raw) {
+            ADD_FAILURE() << "Raw phase allocation failed";
+            return {};
+        }
     }
     const auto clusterCB = m_resources->Buffers().CreateConstant(sizeof(r::ClusterConstantsCB));
-    if (!clusterCB) { ADD_FAILURE() << "TAA cluster constants allocation failed"; return {}; }
+    if (!clusterCB) {
+        ADD_FAILURE() << "TAA cluster constants allocation failed";
+        return {};
+    }
     bool hdrMode = hdr;
     TaaSilhouetteReadback result;
     result.emptyFootprintPhases = emptyFootprintPhases;
@@ -96,11 +110,14 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
         const auto cameraFrame = r::MakeCameraFrameCB(m_camera, m_data.taaJitterX, m_data.taaJitterY);
         m_resources->Update(m_frame, &cameraFrame, sizeof(cameraFrame));
         r::TaaCycleCB cycle{};
-        cycle.phaseIndex = phase; cycle.enabled = 1u;
+        cycle.phaseIndex = phase;
+        cycle.enabled = 1u;
         cycle.reserved[0] = staticProof && (input == Input::STATIC || input == Input::WHITE) ? 1u : 0u;
         m_resources->Update(m_taaCycle, &cycle, sizeof(cycle));
         r::ClusterConstantsCB cluster{};
-        if (hdrMode) cluster.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::SAMPLED);
+        if (hdrMode) {
+            cluster.clusterLightMode = static_cast<uint32_t>(r::ClusterLightMode::SAMPLED);
+        }
         m_resources->Update(clusterCB, &cluster, sizeof(cluster));
         auto post = r::MakeScreenPostProcCB(8, 8);
         post.exposure = post.saturation = post.userBrightness = 1.0f;
@@ -109,7 +126,9 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
             {write, 0u}, {write, 1u}, {rawPhases[phase], 0u}
         }};
         if (!m_bundle.renderer->SetRenderTargetColors(attachments, *m_resources)) {
-            End(); ADD_FAILURE() << "TAA cycle MRT binding failed"; return false;
+            End();
+            ADD_FAILURE() << "TAA cycle MRT binding failed";
+            return false;
         }
         auto draw = Draw(m_taa);
         draw.constantBuffers[9] = clusterCB;
@@ -117,22 +136,30 @@ GraphicsQualityShaderTest::TaaSilhouetteReadback GraphicsQualityShaderTest::TaaS
             if (rawPhase != phase)
                 draw.textures[RAW_SLOTS[rawPhase]] = m_resources->RenderTargets().GetColorTexture(rawPhases[rawPhase], 0);
         draw.textures[5] = input == Input::WHITE ? m_white : textures[textureIndex].color;
-        if (hdrMode) draw.textures[8] = draw.textures[5];
+        if (hdrMode) {
+            draw.textures[8] = draw.textures[5];
+        }
         draw.textures[7] = textures[textureIndex].depth;
         draw.textures[21] = m_resources->RenderTargets().GetColorTexture(read, 0);
         draw.textures[6] = m_resources->RenderTargets().GetColorTexture(read, 1);
-        if (velocity || input == Input::MOTION) draw.textures[26] = textures[textureIndex].motion;
-        if (input == Input::REACTIVE) draw.textures[9] = m_white;
+        if (velocity || input == Input::MOTION) {
+            draw.textures[26] = textures[textureIndex].motion;
+        }
+        if (input == Input::REACTIVE) {
+            draw.textures[9] = m_white;
+        }
         m_bundle.renderer->Submit(draw, *m_resources);
         End();
-        lastOutput = write; lastRaw = rawPhases[phase];
+        lastOutput = write;
+        lastRaw = rawPhases[phase];
         return true;
     };
     const auto capture = [&](r::ResourceHandle<r::RenderTargetTag> target, std::vector<float>& pixels) {
         uint32_t width = 0, height = 0;
         if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(target, *m_resources, pixels, width, height)
             || width != 8u || height != 8u) {
-            ADD_FAILURE() << "Silhouette readback failed"; return false;
+            ADD_FAILURE() << "Silhouette readback failed";
+            return false;
         }
         return true;
     };
@@ -280,7 +307,8 @@ void GraphicsQualityShaderTest::SetUp()
         for (uint32_t y = 0; y < 8; ++y) for (uint32_t x = 0; x < 8; ++x) {
             const auto i = (y * 8 + x) * 4;
             const uint8_t value = (x + y) % 2 ? 255 : 0;
-            checker[i] = checker[i+1] = checker[i+2] = value; checker[i+3] = 255;
+            checker[i] = checker[i + 1] = checker[i + 2] = value;
+            checker[i + 3] = 255;
         }
         m_current = m_resources->Textures().Create(checker.data(), 8, 8);
         const uint8_t white[]{255,255,255,255}, depth[]{128,128,128,255};
@@ -293,18 +321,26 @@ void GraphicsQualityShaderTest::SetUp()
         ASSERT_TRUE(m_frame && m_post && m_advanced && m_quality && m_taaCycle && m_output && m_history && m_delta);
         ASSERT_TRUE(m_current && m_white && m_depth && m_cube && m_sh && m_visibility);
         m_camera.m_projection = r::ProjectionMode::Orthographic;
-        m_camera.m_orthoHeight = 2; m_camera.m_near = 0.1f; m_camera.m_far = 20;
+        m_camera.m_orthoHeight = 2;
+        m_camera.m_near = 0.1f;
+        m_camera.m_far = 20;
         m_data.taaPreviousNearZ = m_camera.m_near;
         m_data.taaPreviousFarZ = m_camera.m_far;
         m_data.taaPreviousOrthographic = 1.0f;
     }
 void GraphicsQualityShaderTest::TearDown()
     {
-        if (m_open) End();
+        if (m_open) {
+            End();
+        }
         m_resources.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
-        m_bundle.imguiRenderer.reset(); m_bundle.renderer.reset();
-        r::SetShaderPathResolver(nullptr); core::Logger::RemoveSink(this);
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
+        m_bundle.imguiRenderer.reset();
+        m_bundle.renderer.reset();
+        r::SetShaderPathResolver(nullptr);
+        core::Logger::RemoveSink(this);
         m_platform.reset();
         EXPECT_EQ(m_validationFailures, 0u);
         testkit::Fixture::TearDown();

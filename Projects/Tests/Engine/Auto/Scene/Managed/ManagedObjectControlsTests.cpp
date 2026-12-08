@@ -86,13 +86,15 @@ TEST_F(ManagedObjectControlsTest, PendingRemovalHasNoLifetimeAndCannotBeCancelle
     ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_REMOVE, exists), Status::OK);
     uint64_t pending = 99;
     ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_READ, exists, &pending), Status::OK);
-    EXPECT_FALSE(exists); EXPECT_EQ(pending, 0U);
+    EXPECT_FALSE(exists);
+    EXPECT_EQ(pending, 0U);
     EXPECT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_ADD, exists), Status::INVALID_ARGUMENT);
     ASSERT_NE(object.GetComponent<scene::RigidBodyComponent>(), nullptr);
     Controls::FlushScriptRemovals(m_scene);
     uint64_t replacement = 0;
     ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_ADD, exists, &replacement), Status::OK);
-    EXPECT_NE(replacement, first); EXPECT_NE(replacement, 0U);
+    EXPECT_NE(replacement, first);
+    EXPECT_NE(replacement, 0U);
 }
 
 /// @brief Authored rigid body row keeps its birth across physics initialization.
@@ -102,9 +104,12 @@ TEST_F(ManagedObjectControlsTest, AuthoredRigidBodyRowKeepsItsBirthAcrossPhysics
     auto& body = object.AddComponent<scene::RigidBodyComponent>();
     ASSERT_EQ(body.rigidBody, nullptr);
     const auto birth = m_scene.GetComponentLifetime<scene::RigidBodyComponent>(object.GetID());
-    bool exists = false; uint64_t observed = 0;
+    bool exists = false;
+    uint64_t observed = 0;
     ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_READ, exists, &observed), Status::OK);
-    EXPECT_TRUE(exists); EXPECT_EQ(observed, birth); EXPECT_NE(observed, 0U);
+    EXPECT_TRUE(exists);
+    EXPECT_EQ(observed, birth);
+    EXPECT_NE(observed, 0U);
     ASSERT_EQ(Controls::Component(object, 1, scene::ManagedBridgeOp::COMPONENT_ADD, exists, &observed), Status::OK);
     ASSERT_NE(object.GetComponent<scene::RigidBodyComponent>()->rigidBody, nullptr);
     EXPECT_EQ(observed, birth);
@@ -118,7 +123,8 @@ TEST_F(ManagedObjectControlsTest, ObjectRegistryKeepsStableTokensAndRetiresChang
     std::vector<scene::GameObject*> objects;
     for (int index = 0; index < 128; ++index) {
         auto& object = m_scene.CreateGameObject();
-        objects.push_back(&object); tokens.push_back(registry.Register(m_scene, object));
+        objects.push_back(&object);
+        tokens.push_back(registry.Register(m_scene, object));
     }
     for (size_t index = 0; index < objects.size(); ++index) {
         EXPECT_EQ(registry.Register(m_scene, *objects[index]), tokens[index]);
@@ -141,16 +147,21 @@ TEST_F(ManagedObjectControlsTest, ObjectRegistryNeverReusesClearedOrDestroyedTok
     const auto entity = first.GetID();
     const auto guid = first.instanceId;
     const uint64_t token = registry.Register(m_scene, first);
-    registry.RetireObject(m_scene, entity); ASSERT_TRUE(m_scene.DestroyGameObject(entity)); m_scene.FlushDestroyQueue(0.0f);
-    auto& second = m_scene.CreateGameObject(); second.instanceId = guid;
+    registry.RetireObject(m_scene, entity);
+    ASSERT_TRUE(m_scene.DestroyGameObject(entity));
+    m_scene.FlushDestroyQueue(0.0f);
+    auto& second = m_scene.CreateGameObject();
+    second.instanceId = guid;
     EXPECT_NE(second.GetID(), entity);
     EXPECT_EQ(registry.Resolve(m_scene, token), nullptr);
     const uint64_t replacement = registry.Register(m_scene, second);
-    EXPECT_NE(replacement, token); EXPECT_EQ(registry.Count(), 1U);
+    EXPECT_NE(replacement, token);
+    EXPECT_EQ(registry.Count(), 1U);
     registry.Clear();
     EXPECT_NE(registry.Register(m_scene, second), replacement);
     m_scene.Clear();
-    auto& third = m_scene.CreateGameObject(); third.instanceId = guid;
+    auto& third = m_scene.CreateGameObject();
+    third.instanceId = guid;
     EXPECT_EQ(registry.Resolve(m_scene, replacement), nullptr);
     EXPECT_NE(registry.Register(m_scene, third), replacement);
     EXPECT_EQ(registry.Count(), 1U);
@@ -163,12 +174,15 @@ TEST_F(ManagedObjectControlsTest, DeepTraversalExcludesRootAndKeepsPrefabInstanc
     scene::GameObject* parent = &root;
     for (int index = 0; index < 1024; ++index) {
         auto& child = m_scene.CreateGameObject("Part");
-        child.SetParent(*parent); parent = &child;
-        child.tag = "Enemy"; child.prefabSourceId = "source-child";
+        child.SetParent(*parent);
+        parent = &child;
+        child.tag = "Enemy";
+        child.prefabSourceId = "source-child";
     }
     auto& other = m_scene.CreateGameObject("OtherRoot");
     auto& otherPart = m_scene.CreateGameObject("Part");
-    otherPart.prefabSourceId = "source-child"; otherPart.SetParent(other);
+    otherPart.prefabSourceId = "source-child";
+    otherPart.SetParent(other);
     std::vector<scene::GameObject*> result;
     ASSERT_EQ(Controls::Query(m_scene, &root, 2, "", "", "", true, result), Status::OK);
     ASSERT_EQ(result.size(), 1024);
@@ -188,20 +202,24 @@ TEST_F(ManagedObjectControlsTest, DeepTraversalExcludesRootAndKeepsPrefabInstanc
 TEST_F(ManagedObjectControlsTest, SceneSearchReturnsAllBeyondEditorPageLimitInHierarchyOrder)
 {
     auto& root = m_scene.CreateGameObject("Root");
-    auto& first = m_scene.CreateGameObject("Enemy"); first.SetParent(root);
-    auto& last = m_scene.CreateGameObject("Enemy"); last.SetParent(root);
+    auto& first = m_scene.CreateGameObject("Enemy");
+    first.SetParent(root);
+    auto& last = m_scene.CreateGameObject("Enemy");
+    last.SetParent(root);
     for (int index = 0; index < 1000; ++index) m_scene.CreateGameObject("Enemy");
     std::vector<scene::GameObject*> result;
     ASSERT_EQ(Controls::Query(m_scene, nullptr, 0, "Enemy", "", "", true, result), Status::OK);
     ASSERT_EQ(result.size(), 1002);
-    EXPECT_EQ(result[0], &first); EXPECT_EQ(result[1], &last);
+    EXPECT_EQ(result[0], &first);
+    EXPECT_EQ(result[1], &last);
 }
 
 /// @brief Reparent rejects cycles and overflow before changing hierarchy or transforms.
 TEST_F(ManagedObjectControlsTest, ReparentRejectsCyclesAndOverflowBeforeChangingHierarchyOrTransforms)
 {
     auto& root = m_scene.CreateGameObject("Root");
-    auto& child = m_scene.CreateGameObject("Child"); child.SetParent(root);
+    auto& child = m_scene.CreateGameObject("Child");
+    child.SetParent(root);
     auto& target = m_scene.CreateGameObject("Target");
     target.transform.position = {2, 0, 0};
     root.transform.worldScale = {std::numeric_limits<float>::max(), 1, 1};

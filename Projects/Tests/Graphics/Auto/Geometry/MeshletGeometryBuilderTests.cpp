@@ -90,7 +90,9 @@ TEST_F(MeshletGeometryBuilderTest, ClusterLodReducesTrianglesAndKeepsEveryMixedL
     ASSERT_EQ(packed.streamMetadata.size(), packed.streamNodeOffsetBytes + nodeBytes);
     for (size_t page = 0; page < packed.streamPages.size(); ++page) {
         EXPECT_LE(packed.streamPages[page].words.size() * sizeof(uint32_t), 64u * 1024u);
-        if (page != 0) EXPECT_GE(packed.streamPages[page].depth, packed.streamPages[page - 1].depth);
+        if (page != 0) {
+            EXPECT_GE(packed.streamPages[page].depth, packed.streamPages[page - 1].depth);
+        }
     }
     using Edges = std::map<std::pair<uint32_t, uint32_t>, int>;
     std::vector<Edges> borders(nodes.size());
@@ -130,7 +132,9 @@ TEST_F(MeshletGeometryBuilderTest, ClusterLodReducesTrianglesAndKeepsEveryMixedL
     uint32_t fineTriangles = 0, coarseTriangles = 0;
     for (size_t i = 0; i < nodes.size(); ++i) {
         const auto& node = nodes[i];
-        if (node.error == 0.0f) fineTriangles += triangleCounts[i];
+        if (node.error == 0.0f) {
+            fineTriangles += triangleCounts[i];
+        }
         if (node.parent == UINT32_MAX) {
             EXPECT_EQ(packed.streamTable[i], 0u);
             coarseTriangles += triangleCounts[i];

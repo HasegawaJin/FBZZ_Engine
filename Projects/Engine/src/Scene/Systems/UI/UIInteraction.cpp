@@ -321,8 +321,13 @@ void ApplyLayout(GameObject& go, const UILayoutGroup& layout,
             (horizontal ? sizes[i].x : sizes[i].y) += share;
         }
         if (layout.stretchCross && resizable && crossInner > 0.0f) {
-            if (horizontal) { t.scale.y = crossInner; sizes[i].y = crossInner; }
-            else            { t.scale.x = crossInner; sizes[i].x = crossInner; }
+            if (horizontal) {
+                t.scale.y = crossInner;
+                sizes[i].y = crossInner;
+            } else {
+                t.scale.x = crossInner;
+                sizes[i].x = crossInner;
+            }
         }
 
         const float crossSlack = crossInner - (horizontal ? sizes[i].y : sizes[i].x);
@@ -1114,11 +1119,17 @@ bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
     // いまのフォーカス。消えていたら選び直す。
     const UINavCandidate* current = nullptr;
     for (const UINavCandidate& candidate : scratch)
-        if (candidate.go->GetID() == canvas.focusedObject.id) { current = &candidate; break; }
+        if (candidate.go->GetID() == canvas.focusedObject.id) {
+            current = &candidate;
+            break;
+        }
 
     if (!current) {
         for (const UINavCandidate& candidate : scratch)
-            if (candidate.nav->selectOnStart) { current = &candidate; break; }
+            if (candidate.nav->selectOnStart) {
+                current = &candidate;
+                break;
+            }
         if (!current) {
             current = &scratch.front();
         }
@@ -1160,7 +1171,10 @@ bool UINavigationSystem(Scene& scene, UICanvas& canvas, GameObject& canvasGO,
             const UINavCandidate* next = nullptr;
             if (explicitNext) {
                 for (const UINavCandidate& candidate : scratch)
-                    if (candidate.go == explicitNext) { next = &candidate; break; }
+                    if (candidate.go == explicitNext) {
+                        next = &candidate;
+                        break;
+                    }
             } else if (nav.mode == UINavigationMode::Automatic) {
                 next = FindNearestInDirection(scratch, *current, dir, current->go);
             }
@@ -1265,9 +1279,12 @@ void UIEventSystem(Scene& scene,
             const UITransform2D canvasRoot =
                 BuildCanvasRootTransform(*entry.canvas, viewportWidth, viewportHeight);
             if (UINavigationSystem(scene, *entry.canvas, *entry.go, canvasRoot, navScratch,
-                                   ctx, ctx.gameplayInput, navigationPointerPosition, navigationPointerPressed, unscaledDeltaTime))
-                // フォーカスは画面に 1 つ。最初に受け持った Canvas が持つ。
-                { navigationPointerActive = true; break; }
+                    ctx, ctx.gameplayInput, navigationPointerPosition, navigationPointerPressed, unscaledDeltaTime))
+            // フォーカスは画面に 1 つ。最初に受け持った Canvas が持つ。
+            {
+                navigationPointerActive = true;
+                break;
+            }
         }
     }
 
@@ -1379,8 +1396,9 @@ bool UIPointerOverUI(Scene& scene, const UIInputView& view)
         math::Vector2 pointer;
         if (overridden) {
             pointer = UIPointer::Position();
+        } else if (!ResolveCanvasPhysicalPointer(*object, *canvas, view, pointer)) {
+            continue;
         }
-        else if (!ResolveCanvasPhysicalPointer(*object, *canvas, view, pointer)) continue;
         if (HitUIElement(*object, BuildCanvasRootTransform(*canvas, view.width, view.height), pointer, false)) {
             return true;
         }

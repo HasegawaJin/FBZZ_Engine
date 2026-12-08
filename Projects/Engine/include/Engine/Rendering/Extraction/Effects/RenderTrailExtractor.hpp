@@ -5,4 +5,7 @@
 #pragma once
 #include <Graphics/Frame/RenderData/RenderInputsFwd.hpp>
 #include <Engine/Api.hpp>
-namespace fbzz::scene { struct RenderPassContext; FBZZ_ENGINE_API void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output); }
+namespace fbzz::scene {
+struct RenderPassContext;
+FBZZ_ENGINE_API void CollectTrailInputs(RenderPassContext& context, renderer::EffectRenderInputs& output);
+}

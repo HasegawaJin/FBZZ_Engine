@@ -112,7 +112,8 @@ void VFXTimelinePanel::OnRegisterOperators(OperatorRegistry& registry)
             data.Set("scrubTime", OpData(m_apiScrubTime));
             data.Set("duration", OpData(vfx->resolvedDuration));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

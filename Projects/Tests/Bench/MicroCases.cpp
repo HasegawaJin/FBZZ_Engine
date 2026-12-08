@@ -91,9 +91,18 @@ Outputs& GetOutputs()
 }
 
 /// @return 実行時に決まる位置の成分。どの書き込みも読まれうるので、最適化で書き込みを省けない。
-double Pick(const Matrix4& m)        { return m.m[1][2]; }
-double Pick(const math::Vector4& v)  { return v.y; }
-double Pick(const Vector3& v)        { return v.y; }
+double Pick(const Matrix4& m)
+{
+    return m.m[1][2];
+}
+double Pick(const math::Vector4& v)
+{
+    return v.y;
+}
+double Pick(const Vector3& v)
+{
+    return v.y;
+}
 
 double Matrix4Multiply(int ops)
 {

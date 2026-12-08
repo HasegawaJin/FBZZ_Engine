@@ -8,7 +8,12 @@ namespace fbzz::renderer {
 struct ViewPipelineExtensions;
 struct DebugDrawCapture;
 }
-namespace fbzz::scene { class Scene; class RenderPipeline; struct RenderPassContext; struct RenderSystemUIOptions; }
+namespace fbzz::scene {
+class Scene;
+class RenderPipeline;
+struct RenderPassContext;
+struct RenderSystemUIOptions;
+}
 
 
 namespace fbzz::scene::render_view_detail {

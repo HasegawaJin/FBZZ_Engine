@@ -107,7 +107,11 @@ bool ResolveManagedGameAssembly(const std::filesystem::path& root, std::string_v
         if (!FindManagedGameProject(root, project, diagnostic)) {
             return false;
         }
-        if (project.empty()) { assembly.clear(); diagnostic.clear(); return true; }
+        if (project.empty()) {
+            assembly.clear();
+            diagnostic.clear();
+            return true;
+        }
         const std::filesystem::path output = root / L"Library" / L"ManagedScripts" / std::string(configuration);
         std::string generation;
         if (!util::file_io::ReadText(output / L"current.txt", generation)) {

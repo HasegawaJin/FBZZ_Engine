@@ -10,7 +10,10 @@
 #include <string>
 #include <string_view>
 
-namespace fbzz::physics {class XPBDSolver;class World;}
+namespace fbzz::physics {
+class XPBDSolver;
+class World;
+}
 namespace fbzz::scene {
 class RagdollRig;
 struct RagdollBodyTarget {

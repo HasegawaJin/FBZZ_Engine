@@ -165,8 +165,10 @@ struct FiberAppearance {
     for (const auto& texture : first.textures) {
         bool matched = false;
         for (const auto& other : second.textures) {
-            if (texture.name == other.name && texture.slot == other.slot
-                && texture.constantOffset == other.constantOffset) { matched = true; break; }
+            if (texture.name == other.name && texture.slot == other.slot && texture.constantOffset == other.constantOffset) {
+                matched = true;
+                break;
+            }
         }
         if (!matched) {
             return false;

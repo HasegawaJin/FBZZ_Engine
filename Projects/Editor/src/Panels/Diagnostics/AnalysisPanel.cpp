@@ -200,7 +200,10 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
     tree.flat.reserve(initial);
     tree.roots.reserve(initial);
     bytes += initial * (sizeof(AnalysisProfNode) + sizeof(AnalysisProfFlatRow) + sizeof(int));
-    struct DescriptorSlot { const profiler::PerformanceDescriptor* descriptor = nullptr; ProfilePathId path; };
+    struct DescriptorSlot {
+        const profiler::PerformanceDescriptor* descriptor = nullptr;
+        ProfilePathId path;
+    };
     std::unordered_map<uint64_t, DescriptorSlot> descriptors;
     descriptors.reserve(snapshot.descriptors.size());
     for (const auto& descriptor : snapshot.descriptors) {
@@ -209,7 +212,10 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
             MarkTreeIncomplete(tree, "Derived scope tree partial: conflicting descriptor identities.");
         }
     }
-    struct RowSlot { size_t index = 0; const profiler::PerformanceDescriptor* descriptor = nullptr; };
+    struct RowSlot {
+        size_t index = 0;
+        const profiler::PerformanceDescriptor* descriptor = nullptr;
+    };
     std::unordered_map<uint64_t, size_t> sampleNodes;
     std::unordered_map<NodeKey, RowSlot, NodeHash> nodes;
     std::unordered_map<ProfilePathId, NodeKey, PathHash> paths;
@@ -284,7 +290,10 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
             item.pathId = path;
             item.key = ProfilePathKey(path);
             item.depth = hasParent ? tree.nodes[parentIndex].depth + 1 : 0;
-            profiler::ProfileRecord record; record.name = item.name; record.category = descriptor.category.c_str(); record.color = descriptor.color;
+            profiler::ProfileRecord record;
+            record.name = item.name;
+            record.category = descriptor.category.c_str();
+            record.color = descriptor.color;
             item.category = classify ? classify(record) : ProfilerCategory{record.category, record.color};
             const size_t index = tree.nodes.size();
             tree.nodes.push_back(std::move(item));
@@ -333,7 +342,8 @@ AnalysisProfTree BuildRecordedProfTree(const profiler::PerformanceSnapshot& snap
         flatItem.totalAvailable &= totalAvailable;
         item.selfAvailable &= selfAvailable;
         flatItem.selfAvailable &= selfAvailable;
-        ++item.calls; ++flatItem.calls;
+        ++item.calls;
+        ++flatItem.calls;
     }
     return tree;
 }
@@ -342,7 +352,8 @@ void UpdateAnalysisProfStats(AnalysisProfHistory& history)
 {
     const double count = static_cast<double>((std::max)(size_t{1}, history.completeFrameCount));
     for (auto& [key, stat] : history.stats) {
-        (void)key; stat.avg = stat.total / count;
+        (void)key;
+        stat.avg = stat.total / count;
         stat.available = stat.unavailableCount == 0 && history.completeFrameCount != 0;
     }
 }
@@ -601,7 +612,12 @@ void ClearDisplayRows(ProfilerViewState& st)
 void SyncDisplayRows(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
     const auto& history = store.Performance();
-    if (!history.selected) { if (!st.cpuRows.Rows().empty() || !st.gpuRows.Rows().empty()) ClearDisplayRows(st); return; }
+    if (!history.selected) {
+        if (!st.cpuRows.Rows().empty() || !st.gpuRows.Rows().empty()) {
+            ClearDisplayRows(st);
+        }
+        return;
+    }
     const bool modeChanged = st.displayFrozen != history.frozen;
     if (st.displaySource.lock() == history.selected && !modeChanged) {
         return;
@@ -954,16 +970,14 @@ void SyncPerformanceView(ProfilerViewState& st, ProfilerHistoryStore& store)
 
 void SyncMemoryView(ProfilerViewState& st, ProfilerHistoryStore& store)
 {
-    ProjectSelectedHistory(store.Memory(), st.memHistory.cursor, MemoryHistoryState::kMaxFrames,
-        [&](const MemoryProfileSnapshot& frame) {
+    ProjectSelectedHistory(store.Memory(), st.memHistory.cursor, MemoryHistoryState::kMaxFrames, [&](const MemoryProfileSnapshot& frame) {
             for (const auto& tag : frame.tags) {
                 auto& values = st.memHistory.tagUsedMB[tag.name];
                 values.push_back(static_cast<float>(tag.stats.used) / (1024.0f * 1024.0f));
                 while (values.size() > MemoryHistoryState::kMaxFrames) {
                     values.pop_front();
                 }
-            }
-        }, [&] { st.memHistory.tagUsedMB.clear(); st.memHistory.autoFit = true; });
+            } }, [&] { st.memHistory.tagUsedMB.clear(); st.memHistory.autoFit = true; });
 }
 
 /// @note GPU 履歴は同名パスでもビューと全世代で分け、同じ遅延結果を複数の CPU フレームで数えない。
@@ -1301,10 +1315,14 @@ template <class Row>
 double AnalysisProfNumeric(ProfilerViewState& st, const Row& row, AnalysisProfCol column, bool flat)
 {
     switch (column) {
-    case AnalysisProfCol::Total: return row.totalMs;
-    case AnalysisProfCol::Self:  return row.selfMs;
-    case AnalysisProfCol::Share: return flat ? row.selfMs : row.totalMs;
-    case AnalysisProfCol::Calls: return static_cast<double>(row.calls);
+    case AnalysisProfCol::Total:
+        return row.totalMs;
+    case AnalysisProfCol::Self:
+        return row.selfMs;
+    case AnalysisProfCol::Share:
+        return flat ? row.selfMs : row.totalMs;
+    case AnalysisProfCol::Calls:
+        return static_cast<double>(row.calls);
     case AnalysisProfCol::Avg: {
         const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(st, row.key);
         return stat ? stat->avg : 0.0;
@@ -1313,7 +1331,8 @@ double AnalysisProfNumeric(ProfilerViewState& st, const Row& row, AnalysisProfCo
         const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(st, row.key);
         return stat ? stat->peak : 0.0;
     }
-    default: return 0.0;
+    default:
+        return 0.0;
     }
 }
 
@@ -1360,9 +1379,16 @@ void DrawAnalysisProfValueCells(ProfilerViewState& st, const Row& row, bool flat
         ImGui::SetCursorScreenPos({ p.x + sq + 4.0f, p.y });
         ImGui::TextDisabled("%s", row.category.name);
     }
-    ImGui::TableNextColumn(); timeCell(row.totalMs, row.totalAvailable, entry != st.cpuRows.Rows().end() && entry->value.totalAvailable);
-    ImGui::TableNextColumn(); timeCell(row.selfMs, row.selfAvailable, entry != st.cpuRows.Rows().end() && entry->value.selfAvailable);
-    ImGui::TableNextColumn(); if (flat ? row.selfAvailable : row.totalAvailable) AnalysisShareBar(flat ? row.selfMs : row.totalMs, frameMs, row.category.color); else ImGui::TextDisabled("unavailable");
+    ImGui::TableNextColumn();
+    timeCell(row.totalMs, row.totalAvailable, entry != st.cpuRows.Rows().end() && entry->value.totalAvailable);
+    ImGui::TableNextColumn();
+    timeCell(row.selfMs, row.selfAvailable, entry != st.cpuRows.Rows().end() && entry->value.selfAvailable);
+    ImGui::TableNextColumn();
+    if (flat ? row.selfAvailable : row.totalAvailable) {
+        AnalysisShareBar(flat ? row.selfMs : row.totalMs, frameMs, row.category.color);
+    } else {
+        ImGui::TextDisabled("unavailable");
+    }
     ImGui::TableNextColumn();
     {
         char calls[16];
@@ -1380,8 +1406,18 @@ void DrawAnalysisProfValueCells(ProfilerViewState& st, const Row& row, bool flat
         ImGui::TextDisabled("%s", row.totalAvailable ? "measured" : "unavailable");
     }
     const AnalysisProfHistory::Stat* stat = FindAnalysisProfStat(st, row.key);
-    ImGui::TableNextColumn(); if (stat && stat->available) AnalysisCellMs(stat->avg); else ImGui::TextDisabled("unavailable");
-    ImGui::TableNextColumn(); if (stat && stat->available) AnalysisCellMs(stat->peak); else ImGui::TextDisabled("unavailable");
+    ImGui::TableNextColumn();
+    if (stat && stat->available) {
+        AnalysisCellMs(stat->avg);
+    } else {
+        ImGui::TextDisabled("unavailable");
+    }
+    ImGui::TableNextColumn();
+    if (stat && stat->available) {
+        AnalysisCellMs(stat->peak);
+    } else {
+        ImGui::TextDisabled("unavailable");
+    }
 }
 
 constexpr ImGuiTableFlags kAnalysisProfTableFlags =
@@ -1524,9 +1560,7 @@ void DrawAnalysisProfTreeTable(ProfilerViewState& st, float height)
         ordered.push_back(static_cast<int>(i));
     }
     auto* specs = ImGui::TableGetSortSpecs();
-    st.cpuTreeOrder.Apply(ordered, [&](int i) -> const std::string& { return st.visibleProfTree.nodes[static_cast<size_t>(i)].key; },
-        [&](int a, int b) { return dc.sort.column != AnalysisProfCol::Count && AnalysisProfLess(st, st.visibleProfTree.nodes[static_cast<size_t>(a)], st.visibleProfTree.nodes[static_cast<size_t>(b)], dc.sort, false); },
-        static_cast<int>(dc.sort.column) * 2 + static_cast<int>(dc.sort.descending), ImGui::GetTime() * 1000.0, specs && specs->SpecsDirty);
+    st.cpuTreeOrder.Apply(ordered, [&](int i) -> const std::string& { return st.visibleProfTree.nodes[static_cast<size_t>(i)].key; }, [&](int a, int b) { return dc.sort.column != AnalysisProfCol::Count && AnalysisProfLess(st, st.visibleProfTree.nodes[static_cast<size_t>(a)], st.visibleProfTree.nodes[static_cast<size_t>(b)], dc.sort, false); }, static_cast<int>(dc.sort.column) * 2 + static_cast<int>(dc.sort.descending), ImGui::GetTime() * 1000.0, specs && specs->SpecsDirty);
     if (specs) {
         specs->SpecsDirty = false;
     }
@@ -1582,9 +1616,7 @@ void DrawAnalysisProfFlatTable(ProfilerViewState& st, float height)
 
     const AnalysisProfSort sort = ReadAnalysisProfSort();
     auto* specs = ImGui::TableGetSortSpecs();
-    st.cpuFlatOrder.Apply(rows, [&](int i) -> const std::string& { return st.visibleProfTree.flat[static_cast<size_t>(i)].key; },
-        [&](int a, int b) { return sort.column != AnalysisProfCol::Count && AnalysisProfLess(st, st.visibleProfTree.flat[static_cast<size_t>(a)], st.visibleProfTree.flat[static_cast<size_t>(b)], sort, true); },
-        static_cast<int>(sort.column) * 2 + static_cast<int>(sort.descending), ImGui::GetTime() * 1000.0, specs && specs->SpecsDirty);
+    st.cpuFlatOrder.Apply(rows, [&](int i) -> const std::string& { return st.visibleProfTree.flat[static_cast<size_t>(i)].key; }, [&](int a, int b) { return sort.column != AnalysisProfCol::Count && AnalysisProfLess(st, st.visibleProfTree.flat[static_cast<size_t>(a)], st.visibleProfTree.flat[static_cast<size_t>(b)], sort, true); }, static_cast<int>(sort.column) * 2 + static_cast<int>(sort.descending), ImGui::GetTime() * 1000.0, specs && specs->SpecsDirty);
     if (specs) {
         specs->SpecsDirty = false;
     }
@@ -2151,7 +2183,8 @@ void DrawPerformanceCpu(EditorContext& ctx)
     if (st.visibleProfTree.nodes.empty()) {
         ImGui::Spacing();
         if (performanceHistory.selected) {
-            ImGui::TextDisabled("Recorded frame contains no scopes."); DrawAnalysisProfGraph(st);
+            ImGui::TextDisabled("Recorded frame contains no scopes.");
+            DrawAnalysisProfGraph(st);
         } else {
             ImGui::TextDisabled("%s", enabled ? "Waiting for a completed capture." : "Record is stopped; no retained capture.");
         }
@@ -2254,7 +2287,10 @@ void DrawMemoryDebug(EditorContext& ctx)
         }
     }
 
-    struct MemTagRow { const char* label; core::MemoryStats stats; };
+    struct MemTagRow {
+        const char* label;
+        core::MemoryStats stats;
+    };
     std::vector<MemTagRow> tagRows;
     tagRows.reserve(kTagCount);
     for (std::size_t i = 0; i < kTagCount && i < selected->tags.size(); ++i) {
@@ -2430,10 +2466,14 @@ const char* FormatAnalysisCount(std::uint64_t value, char (&buffer)[32])
 const char* RenderStatsViewName(std::uint64_t viewId)
 {
     switch (viewId) {
-    case static_cast<std::uint64_t>(scene::UIRenderTargetView::GameViewport) + 1: return "Game View";
-    case static_cast<std::uint64_t>(scene::UIRenderTargetView::SceneViewport) + 1: return "Scene View";
-    case static_cast<std::uint64_t>(scene::UIRenderTargetView::CanvasEditor) + 1: return "Canvas Editor";
-    default: return "Render View";
+    case static_cast<std::uint64_t>(scene::UIRenderTargetView::GameViewport) + 1:
+        return "Game View";
+    case static_cast<std::uint64_t>(scene::UIRenderTargetView::SceneViewport) + 1:
+        return "Scene View";
+    case static_cast<std::uint64_t>(scene::UIRenderTargetView::CanvasEditor) + 1:
+        return "Canvas Editor";
+    default:
+        return "Render View";
     }
 }
 
@@ -2679,21 +2719,32 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
         ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, fontH * 8.0f, static_cast<ImGuiID>(AnalysisPassCol::Status));
         ImGui::TableSetupColumn("Avg sum ms", numeric, fontH * 5.6f, static_cast<ImGuiID>(AnalysisPassCol::Avg));
         ImGui::TableSetupColumn("Peak sum ms", numeric, fontH * 5.6f, static_cast<ImGuiID>(AnalysisPassCol::Peak));
-        ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableHeadersRow();
         if (auto* specs = ImGui::TableGetSortSpecs(); specs != nullptr && specs->SpecsCount > 0) {
             const auto column = static_cast<AnalysisPassCol>(specs->Specs[0].ColumnUserID);
             const bool descending = specs->Specs[0].SortDirection == ImGuiSortDirection_Descending;
             const auto value = [&](const PassRow& row) -> double {
                 const auto& pass = *row.group.source;
                 switch (column) {
-                case AnalysisPassCol::Gpu: case AnalysisPassCol::Share: return row.group.available ? row.group.gpuMs : -1.0;
-                case AnalysisPassCol::Source: return static_cast<double>(pass.metadata.applicationFrameSerial);
-                case AnalysisPassCol::Age: return row.group.available && pass.metadata.applicationFrameSerial != 0 && cpuSerial >= pass.metadata.applicationFrameSerial ? static_cast<double>(cpuSerial - pass.metadata.applicationFrameSerial) : -1.0;
-                case AnalysisPassCol::View: return static_cast<double>(pass.metadata.viewId);
-                case AnalysisPassCol::Status: return row.retained ? -1.0 : row.group.available ? row.group.partial ? 0.5 : 1.0 : 0.0;
-                case AnalysisPassCol::Avg: return row.hasHistory ? row.avgMs : -1.0;
-                case AnalysisPassCol::Peak: return row.hasHistory ? row.peakMs : -1.0;
-                default: return 0.0;
+                case AnalysisPassCol::Gpu:
+                case AnalysisPassCol::Share:
+                    return row.group.available ? row.group.gpuMs : -1.0;
+                case AnalysisPassCol::Source:
+                    return static_cast<double>(pass.metadata.applicationFrameSerial);
+                case AnalysisPassCol::Age:
+                    return row.group.available && pass.metadata.applicationFrameSerial != 0 && cpuSerial >= pass.metadata.applicationFrameSerial ? static_cast<double>(cpuSerial - pass.metadata.applicationFrameSerial) : -1.0;
+                case AnalysisPassCol::View:
+                    return static_cast<double>(pass.metadata.viewId);
+                case AnalysisPassCol::Status:
+                    return row.retained ? -1.0 : row.group.available ? row.group.partial ? 0.5 : 1.0
+                                                                     : 0.0;
+                case AnalysisPassCol::Avg:
+                    return row.hasHistory ? row.avgMs : -1.0;
+                case AnalysisPassCol::Peak:
+                    return row.hasHistory ? row.peakMs : -1.0;
+                default:
+                    return 0.0;
                 }
             };
             st.gpuOrder.Apply(rows, [](const PassRow& row) -> const std::string& { return row.rowKey; }, [&](const PassRow& a, const PassRow& b) {
@@ -2708,7 +2759,9 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
             const bool available = row.group.available;
             const std::string label = pass.name + " (" + std::to_string(row.group.measuredIntervals) + "/"
                 + std::to_string(row.group.intervalCount) + " intervals)###pass";
-            ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::PushID(row.rowKey.c_str());
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::PushID(row.rowKey.c_str());
             if (ImGui::Selectable(label.c_str(), st.renderHistory.selectedPass == row.key, ImGuiSelectableFlags_SpanAllColumns)) {
                 st.renderHistory.selectedPass = st.renderHistory.selectedPass == row.key ? std::string{} : row.key;
                 st.renderHistory.selectedPassLabel = pass.name + " / same-name interval sum";
@@ -2716,13 +2769,15 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
             }
             ImGui::PopID();
             if (ImGui::IsItemHovered()) {
-                ImGui::BeginTooltip(); DrawGpuMetadata(pass.metadata, pass.physicalFrameSerial, pass.deviceEpoch);
+                ImGui::BeginTooltip();
+                DrawGpuMetadata(pass.metadata, pass.physicalFrameSerial, pass.deviceEpoch);
                 ImGui::Text("Sum of %zu / %zu measured intervals; history contains %zu partial capture sums.",
                     row.group.measuredIntervals, row.group.intervalCount, row.partialHistoryCount);
                 ImGui::Text("Last new observation at CPU frame %llu / age %llu frames%s",
                     static_cast<unsigned long long>(row.lastSeenFrame), static_cast<unsigned long long>(cpuSerial - row.lastSeenFrame),
                     row.retained ? " / retained; no new observation" : "");
-                ImGui::TextUnformatted("Separate GPU observation; no strict CPU/GPU join."); ImGui::EndTooltip();
+                ImGui::TextUnformatted("Separate GPU observation; no strict CPU/GPU join.");
+                ImGui::EndTooltip();
             }
             ImGui::TableNextColumn();
             if (available && row.retained) {
@@ -2732,10 +2787,22 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
             } else {
                 ImGui::TextDisabled("unavailable");
             }
-            ImGui::TableNextColumn(); if (!row.retained && available && summary.passSumAvailable && passSumMs > 0.0) AnalysisShareBar(row.group.gpuMs, passSumMs, IM_COL32(255, 170, 50, 255)); else ImGui::TextDisabled("n/a");
-            ImGui::TableNextColumn(); ImGui::Text("%llu", static_cast<unsigned long long>(pass.metadata.applicationFrameSerial));
-            ImGui::TableNextColumn(); if (available && pass.metadata.applicationFrameSerial != 0 && cpuSerial >= pass.metadata.applicationFrameSerial) ImGui::Text("%llu", static_cast<unsigned long long>(cpuSerial - pass.metadata.applicationFrameSerial)); else ImGui::TextDisabled("unavailable");
-            ImGui::TableNextColumn(); ImGui::Text("%llu", static_cast<unsigned long long>(pass.metadata.viewId));
+            ImGui::TableNextColumn();
+            if (!row.retained && available && summary.passSumAvailable && passSumMs > 0.0) {
+                AnalysisShareBar(row.group.gpuMs, passSumMs, IM_COL32(255, 170, 50, 255));
+            } else {
+                ImGui::TextDisabled("n/a");
+            }
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", static_cast<unsigned long long>(pass.metadata.applicationFrameSerial));
+            ImGui::TableNextColumn();
+            if (available && pass.metadata.applicationFrameSerial != 0 && cpuSerial >= pass.metadata.applicationFrameSerial) {
+                ImGui::Text("%llu", static_cast<unsigned long long>(cpuSerial - pass.metadata.applicationFrameSerial));
+            } else {
+                ImGui::TextDisabled("unavailable");
+            }
+            ImGui::TableNextColumn();
+            ImGui::Text("%llu", static_cast<unsigned long long>(pass.metadata.viewId));
             ImGui::TableNextColumn();
             if (row.retained) {
                 ImGui::TextDisabled("retained / %llu frames", static_cast<unsigned long long>(cpuSerial - row.lastSeenFrame));
@@ -2821,10 +2888,16 @@ void DrawAnalysisGpuPasses(ProfilerViewState& st, const renderer::RenderDebugOve
         }
         if (ImGui::BeginTable("CpuPasses##Analysis", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY,
             {0.0f, fontH * 8.0f})) {
-            ImGui::TableSetupColumn("Pass"); ImGui::TableSetupColumn("CPU ms"); ImGui::TableSetupColumn("Observation"); ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
+            ImGui::TableSetupColumn("Pass");
+            ImGui::TableSetupColumn("CPU ms");
+            ImGui::TableSetupColumn("Observation");
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableHeadersRow();
             for (const auto& entry : st.cpuPassRows.Rows()) {
                 const auto& row = entry.value;
-                ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextUnformatted(row.name.c_str());
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(row.name.c_str());
                 ImGui::TableNextColumn();
                 if (!row.totalAvailable) {
                     ImGui::TextDisabled("unavailable");

@@ -760,8 +760,9 @@ bool BuildRiver(WaterSplineSnapshot& snapshot, std::span<const WaterSplinePoint>
         }
         if (stripOrientation == 0.0) {
             stripOrientation = orientation;
+        } else if (orientation * stripOrientation <= 0.0) {
+            return false;
         }
-        else if (orientation * stripOrientation <= 0.0) return false;
         if (!AddTriangle(snapshot, left[i], right[i], right[i + 1])
             || !AddTriangle(snapshot, left[i], right[i + 1], left[i + 1])) {
             return false;

@@ -76,7 +76,12 @@ void CaptureScriptGizmos(RenderPassContext& ctx, renderer::DebugDrawCapture& out
     ctx.debugDraw->BeginCapture(out);
 
     if (ctx.debugView.showScriptGizmos) {
-        struct Target { EntityID entity; std::string entry; std::string instance; bool selected; };
+        struct Target {
+            EntityID entity;
+            std::string entry;
+            std::string instance;
+            bool selected;
+        };
         std::vector<Target> targets;
         for (const EntityID id : scene.GetEntities<ScriptComponent>()) {
             auto* sc = scene.GetComponent<ScriptComponent>(id);

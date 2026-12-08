@@ -839,9 +839,7 @@ void VolumeFlipbookBakePanel::ApplyToMaterial(EditorContext& ctx)
         context->requests.Post(request::RefreshAssetBrowser{});
         return true;
     };
-    auto command = std::make_unique<CheckedLambdaCommand>("Apply Volume Flipbook",
-        [applyToDisk, newAsset](std::string& reason) { return applyToDisk(newAsset, reason); },
-        [applyToDisk, oldAsset](std::string& reason) { return applyToDisk(oldAsset, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Apply Volume Flipbook", [applyToDisk, newAsset](std::string& reason) { return applyToDisk(newAsset, reason); }, [applyToDisk, oldAsset](std::string& reason) { return applyToDisk(oldAsset, reason); });
     std::string reason;
     const bool applied = ctx.undoStack ? ctx.undoStack->Execute(std::move(command)) : command->TryExecute(reason);
     if (!applied) {

@@ -75,7 +75,11 @@ struct TerrainGridComponent {
     bool TryGetGridPos(EntityID id, int& outGx, int& outGz) const {
         for (int z = 0; z < cellCountZ; ++z)
             for (int x = 0; x < cellCountX; ++x)
-                if (GetCell(x, z) == id) { outGx = x; outGz = z; return true; }
+                if (GetCell(x, z) == id) {
+                    outGx = x;
+                    outGz = z;
+                    return true;
+                }
         return false;
     }
 

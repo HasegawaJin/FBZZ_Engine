@@ -399,8 +399,8 @@ double SequenceAsset::GetDurationSeconds() const
                           derived);
         derived = MaxTime(track.positions, [](const VectorKey& k) { return k.time; }, derived);
         derived = MaxTime(track.rotations, [](const QuaternionKey& k) { return k.time; }, derived);
-        derived = MaxTime(track.scales,    [](const VectorKey& k) { return k.time; }, derived);
-        derived = MaxTime(track.ranges,    [](const SequenceRange& r) { return r.end; }, derived);
+        derived = MaxTime(track.scales, [](const VectorKey& k) { return k.time; }, derived);
+        derived = MaxTime(track.ranges, [](const SequenceRange& r) { return r.end; }, derived);
         derived = MaxTime(track.audioClips,
                           [](const SequenceAudioClip& c) { return (std::max)(c.start, c.end); },
                           derived);
@@ -408,12 +408,12 @@ double SequenceAsset::GetDurationSeconds() const
                           [](const SequenceVfxClip& c) { return (std::max)(c.start, c.end); },
                           derived);
         derived = MaxTime(track.eventKeys, [](const SequenceEventKey& k) { return k.time; }, derived);
-        derived = MaxTime(track.property.floatKeys,   [](const FloatKey& k) { return k.time; }, derived);
+        derived = MaxTime(track.property.floatKeys, [](const FloatKey& k) { return k.time; }, derived);
         derived = MaxTime(track.property.vector2Keys, [](const Vector2Key& k) { return k.time; }, derived);
         derived = MaxTime(track.property.vector3Keys, [](const VectorKey& k) { return k.time; }, derived);
         derived = MaxTime(track.property.vector4Keys, [](const Vector4Key& k) { return k.time; }, derived);
-        derived = MaxTime(track.property.intKeys,     [](const IntKey& k) { return k.time; }, derived);
-        derived = MaxTime(track.property.boolKeys,    [](const BoolKey& k) { return k.time; }, derived);
+        derived = MaxTime(track.property.intKeys, [](const IntKey& k) { return k.time; }, derived);
+        derived = MaxTime(track.property.boolKeys, [](const BoolKey& k) { return k.time; }, derived);
     }
     return derived;
 }

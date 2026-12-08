@@ -371,9 +371,12 @@ struct AutoBounds {
 
     void Expand(const math::Vector3& p)
     {
-        mn.x = std::min(mn.x, p.x); mx.x = std::max(mx.x, p.x);
-        mn.y = std::min(mn.y, p.y); mx.y = std::max(mx.y, p.y);
-        mn.z = std::min(mn.z, p.z); mx.z = std::max(mx.z, p.z);
+        mn.x = std::min(mn.x, p.x);
+        mx.x = std::max(mx.x, p.x);
+        mn.y = std::min(mn.y, p.y);
+        mx.y = std::max(mx.y, p.y);
+        mn.z = std::min(mn.z, p.z);
+        mx.z = std::max(mx.z, p.z);
         valid = true;
     }
 };
@@ -483,7 +486,10 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
                     continue;
                 }
                 const float topY = surf.TopY();
-                if (topY > h) { h = topY; cornerRaised[ci] = 1; }
+                if (topY > h) {
+                    h = topY;
+                    cornerRaised[ci] = 1;
+                }
             }
         }
     });
@@ -528,7 +534,10 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
 
             bool cellFlat = false;
             for (const auto& surf : walkableSurfs) {
-                if (surf.ContainsXZ(worldX, worldZ)) { cellFlat = true; break; }
+                if (surf.ContainsXZ(worldX, worldZ)) {
+                    cellFlat = true;
+                    break;
+                }
             }
 
             NavMeshBakeCell state = NavMeshBakeCell::NoSurface;
@@ -561,7 +570,10 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
                 // 4 で割った高さが -2.5e29 になって障害物判定が常に外れていた。
                 const math::Vector3 wp = { worldX, cornerSum / static_cast<float>(cornerCount), worldZ };
                 for (const auto& obs : obstacles) {
-                    if (PointInObstacle(wp, obs)) { state = NavMeshBakeCell::Obstructed; break; }
+                    if (PointInObstacle(wp, obs)) {
+                        state = NavMeshBakeCell::Obstructed;
+                        break;
+                    }
                 }
             }
 
@@ -575,10 +587,14 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
             if (cellState[static_cast<size_t>(iz) * gridW + ix] != kWalkable) {
                 continue;
             }
-            float sum = 0.0f; int cnt = 0;
+            float sum = 0.0f;
+            int cnt = 0;
             for (int dz = 0; dz <= 1; ++dz) for (int dx = 0; dx <= 1; ++dx) {
                 const float h = CornerH(ix + dx, iz + dz);
-                if (h > kNoSurface + 1.0f) { sum += h; ++cnt; }
+                if (h > kNoSurface + 1.0f) {
+                    sum += h;
+                    ++cnt;
+                }
             }
             if (cnt == 0 || cnt == 4) {
                 continue;
@@ -615,7 +631,10 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
         for (int z = 0; z < gridD; ++z) {
             for (int x = 0; x < gridW; ++x) {
                 const size_t i = static_cast<size_t>(z) * gridW + x;
-                if (cellState[i] != kWalkable) { dist[i] = 0; continue; }
+                if (cellState[i] != kWalkable) {
+                    dist[i] = 0;
+                    continue;
+                }
                 if (seedNeighbor(x - 1, z) || seedNeighbor(x + 1, z)
                  || seedNeighbor(x, z - 1) || seedNeighbor(x, z + 1)) {
                     dist[i] = 0;
@@ -634,13 +653,17 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
         };
         for (int z = 0; z < gridD; ++z) for (int x = 0; x < gridW; ++x) {
             const size_t i = static_cast<size_t>(z) * gridW + x;
-            relax(i, x - 1, z, 2); relax(i, x - 1, z - 1, 3);
-            relax(i, x, z - 1, 2); relax(i, x + 1, z - 1, 3);
+            relax(i, x - 1, z, 2);
+            relax(i, x - 1, z - 1, 3);
+            relax(i, x, z - 1, 2);
+            relax(i, x + 1, z - 1, 3);
         }
         for (int z = gridD - 1; z >= 0; --z) for (int x = gridW - 1; x >= 0; --x) {
             const size_t i = static_cast<size_t>(z) * gridW + x;
-            relax(i, x + 1, z, 2); relax(i, x + 1, z + 1, 3);
-            relax(i, x, z + 1, 2); relax(i, x - 1, z + 1, 3);
+            relax(i, x + 1, z, 2);
+            relax(i, x + 1, z + 1, 3);
+            relax(i, x, z + 1, 2);
+            relax(i, x - 1, z + 1, 3);
         }
 
         for (size_t i = 0; i < cellState.size(); ++i) {
@@ -657,12 +680,23 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
     result.stats.boundsMax = boundsMax;
     for (uint8_t s : cellState) {
         switch (static_cast<NavMeshBakeCell>(s)) {
-        case NavMeshBakeCell::Walkable:    ++result.stats.walkableCells;   break;
-        case NavMeshBakeCell::TooSteep:    ++result.stats.steepCells;      break;
-        case NavMeshBakeCell::TooHighStep: ++result.stats.stepCells;       break;
-        case NavMeshBakeCell::Obstructed:  ++result.stats.obstructedCells; break;
-        case NavMeshBakeCell::Eroded:      ++result.stats.erodedCells;     break;
-        default: break;
+        case NavMeshBakeCell::Walkable:
+            ++result.stats.walkableCells;
+            break;
+        case NavMeshBakeCell::TooSteep:
+            ++result.stats.steepCells;
+            break;
+        case NavMeshBakeCell::TooHighStep:
+            ++result.stats.stepCells;
+            break;
+        case NavMeshBakeCell::Obstructed:
+            ++result.stats.obstructedCells;
+            break;
+        case NavMeshBakeCell::Eroded:
+            ++result.stats.erodedCells;
+            break;
+        default:
+            break;
         }
     }
     if (static_cast<int64_t>(gridW) * gridD <= NavMeshBakeDebugGrid::kMaxDebugCells) {
@@ -698,8 +732,12 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
             // Terrain 描画面と一致させる。旧実装 (bl→tr 対角) は分割が異なるため、
             // 「谷型」地形で NavMesh 面が Terrain 面より大幅に低くなり、エージェントが
             // 地面の裏にスナップされるバグがあった。
-            low.verts  = { bl, br, tl }; low.alive  = true; low.neighbors  = { -1, static_cast<int>(highId), -1 };
-            high.verts = { br, tr, tl }; high.alive = true; high.neighbors = { -1, -1, static_cast<int>(lowId) };
+            low.verts = {bl, br, tl};
+            low.alive = true;
+            low.neighbors = {-1, static_cast<int>(highId), -1};
+            high.verts = {br, tr, tl};
+            high.alive = true;
+            high.neighbors = {-1, -1, static_cast<int>(lowId)};
             if (CellWalkable(ix,   iz-1)) {
                 low.neighbors[0]  = static_cast<int>((static_cast<size_t>(iz-1)*gridW+ix)*2+1);
             }
@@ -756,7 +794,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
                         continue;
                     }
                     if (NearlyEqualXZ(B.verts[k], wantA1) && NearlyEqualXZ(B.verts[(k+1)%B.verts.size()], wantA0)) {
-                        ej = static_cast<int>(k); break;
+                        ej = static_cast<int>(k);
+                        break;
                     }
                 }
                 if (ej < 0) {
@@ -767,7 +806,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
                 if (!TryMergeConvex(A, static_cast<int>(ei), B, ej, mergedVerts, mergedNeighbors)) {
                     continue;
                 }
-                A.verts = std::move(mergedVerts); A.neighbors = std::move(mergedNeighbors);
+                A.verts = std::move(mergedVerts);
+                A.neighbors = std::move(mergedNeighbors);
                 B.alive = false;
                 for (int nbId : B.neighbors) {
                     if (nbId < 0 || nbId == idA) {
@@ -779,7 +819,8 @@ static NavMeshBakeResult RunNavMeshBake(BakeInput inp, std::atomic<float>* progr
                     }
                     for (auto& nb : nbPoly.neighbors) if (nb == idB) nb = idA;
                 }
-                mergedAny = true; break;
+                mergedAny = true;
+                break;
             }
         }
     }
@@ -859,7 +900,10 @@ void HashBytes(uint64_t& h, const void* data, size_t size)
 }
 
 template <class T>
-void HashValue(uint64_t& h, const T& v) { HashBytes(h, &v, sizeof(T)); }
+void HashValue(uint64_t& h, const T& v)
+{
+    HashBytes(h, &v, sizeof(T));
+}
 
 void HashTransform(uint64_t& h, const GameObject& go)
 {

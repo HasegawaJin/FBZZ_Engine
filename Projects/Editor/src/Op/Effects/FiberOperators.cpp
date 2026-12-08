@@ -50,8 +50,16 @@ class FiberRegistrationCommand final : public ICommand {
 public:
     FiberRegistrationCommand(EditorContext& ctx, std::vector<Registration> entries)
         : m_context(&ctx), m_owner(ctx.activeScene), m_entries(std::move(entries)) {}
-    void Execute() override { std::string reason; (void)TryExecute(reason); }
-    void Undo() override { std::string reason; (void)TryUndo(reason); }
+    void Execute() override
+    {
+        std::string reason;
+        (void)TryExecute(reason);
+    }
+    void Undo() override
+    {
+        std::string reason;
+        (void)TryUndo(reason);
+    }
     std::string GetDescription() const override { return "Add Grass"; }
     bool SupportsLegacyComposition() const override { return false; }
     bool ValidateHistory(std::string& reason) const override
@@ -72,8 +80,9 @@ public:
         }
         return true;
     }
-    bool TryExecute(std::string& reason) override { return Apply(true,reason); }
-    bool TryUndo(std::string& reason) override { return Apply(false,reason); }
+    bool TryExecute(std::string& reason) override { return Apply(true, reason); }
+    bool TryUndo(std::string& reason) override { return Apply(false, reason); }
+
 private:
     bool Apply(bool after, std::string& reason)
     {
@@ -117,7 +126,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     add.kind = OpKind::Mutation;
     add.undoLabel = "Add Grass";
     add.params = {Parameter("preset",OpParamType::Int,1),Parameter("painted",OpParamType::Bool,false)};
-    add.poll = [](const OpContext& c,const OpArgs&) { return Editable(c.ctx) && !c.ctx.projectRoot.empty() && !FiberPaintTargets(c.ctx,false,false).empty(); };
+    add.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.projectRoot.empty() && !FiberPaintTargets(c.ctx, false, false).empty(); };
     add.exec = [](OpContext& c,const OpArgs& args) {
         const int preset = args.GetInt("preset",1);
         if (preset < 0 || preset > 2) {
@@ -215,10 +224,9 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     mode.label = "Paint Grass";
     mode.category = "Fiber";
     mode.desc = "Scene View の草ブラシを切り替える。Shift=消去、[ ]=サイズ、Esc=中断。";
-    mode.poll = [](const OpContext& c,const OpArgs&) { return Editable(c.ctx) && !c.ctx.mapEditingMode
-        && (c.ctx.fiberPainting || !FiberPaintTargets(c.ctx,false).empty()); };
-    mode.checked = [](const OpContext& c,const OpArgs&) { return c.ctx.fiberPainting; };
-    mode.exec = [](OpContext& c,const OpArgs&) { c.ctx.fiberPainting = !c.ctx.fiberPainting; c.ctx.clothPinPainting = false; return OpResult::Ok(); };
+    mode.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && !c.ctx.mapEditingMode && (c.ctx.fiberPainting || !FiberPaintTargets(c.ctx, false).empty()); };
+    mode.checked = [](const OpContext& c, const OpArgs&) { return c.ctx.fiberPainting; };
+    mode.exec = [](OpContext& c, const OpArgs&) { c.ctx.fiberPainting = !c.ctx.fiberPainting; c.ctx.clothPinPainting = false; return OpResult::Ok(); };
     registry.Register(std::move(mode));
 
     EditorOperator commit;
@@ -228,8 +236,8 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     commit.desc = "プレビュー済みの草ストロークを一括で確定する。";
     commit.kind = OpKind::Mutation;
     commit.undoLabel = "Paint Grass";
-    commit.poll = [](const OpContext& c,const OpArgs&) { return Editable(c.ctx) && c.ctx.fiberPaintPending; };
-    commit.exec = [](OpContext& c,const OpArgs&) { return CommitFiberPaintTransaction(c.ctx,*c.ctx.fiberPaintPending); };
+    commit.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx) && c.ctx.fiberPaintPending; };
+    commit.exec = [](OpContext& c, const OpArgs&) { return CommitFiberPaintTransaction(c.ctx, *c.ctx.fiberPaintPending); };
     registry.Register(std::move(commit));
 
     EditorOperator fill;
@@ -240,7 +248,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
     fill.kind = OpKind::Mutation;
     fill.undoLabel = "Paint Grass";
     fill.params = {Parameter("density",OpParamType::Float,1.0f),Parameter("all",OpParamType::Bool,false)};
-    fill.poll = [](const OpContext& c,const OpArgs&) { return Editable(c.ctx); };
+    fill.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx); };
     fill.exec = [](OpContext& c,const OpArgs& args) {
         const float density = args.GetFloat("density",1);
         if (!std::isfinite(density) || density < 0 || density > 1) {
@@ -287,7 +295,7 @@ void RegisterFiberOperators(OperatorRegistry& registry)
         Parameter("radius",OpParamType::Float,2.0f),Parameter("target",OpParamType::Float,1.0f),Parameter("softness",OpParamType::Float,0.35f),
         Parameter("mode",OpParamType::String,std::string("density")),Parameter("all",OpParamType::Bool,false),Parameter("visible",OpParamType::Bool,false)};
     stroke.params[5].enumValues = {"density","length","smooth"};
-    stroke.poll = [](const OpContext& c,const OpArgs&) { return Editable(c.ctx); };
+    stroke.poll = [](const OpContext& c, const OpArgs&) { return Editable(c.ctx); };
     stroke.exec = [](OpContext& c,const OpArgs& args) {
         renderer::FiberPaintStroke value;
         value.from = args.GetVec3("from");

@@ -141,7 +141,10 @@ struct SequencePlayerComponent {
     void Bind(std::string_view key, EntityRef target)
     {
         for (auto& binding : bindings) {
-            if (binding.key == key) { binding.target = target; return; }
+            if (binding.key == key) {
+                binding.target = target;
+                return;
+            }
         }
         bindings.push_back(SequenceBinding{ std::string(key), target });
     }

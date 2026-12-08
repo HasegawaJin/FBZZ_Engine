@@ -44,10 +44,19 @@ namespace {
 using Runtime = scene::ManagedScriptRuntime;
 using Operation = scene::ManagedBridgeOp;
 std::string Text(const OpData& data, std::string_view key)
-{ const auto* value = data.Find(key); return value && value->IsString() ? value->AsString() : std::string{}; }
-bool Fail(std::string& reason, std::string message) { reason = std::move(message); return false; }
+{
+    const auto* value = data.Find(key);
+    return value && value->IsString() ? value->AsString() : std::string{};
+}
+bool Fail(std::string& reason, std::string message)
+{
+    reason = std::move(message);
+    return false;
+}
 bool Editable(const EditorContext& context)
-{ return !context.projectRoot.empty() && (!context.playMode || context.playMode->IsInEditor()); }
+{
+    return !context.projectRoot.empty() && (!context.playMode || context.playMode->IsInEditor());
+}
 /// @note 原本と履歴は改行・制御文字も含めて同じバイト列で競合判定する。
 bool ReadFileBytes(const std::filesystem::path& path, std::string& bytes)
 {
@@ -300,7 +309,10 @@ struct ManagedAssetDocument {
 bool Call(Operation operation, const ManagedAssetDocument& document, uint32_t flags, std::string_view input, std::string& output,
           scene::ManagedBridgeReply& reply, uint64_t offset = 0, uint32_t count = 0)
 {
-    scene::ManagedBridgeRequest request; request.op = operation; request.generation = document.m_generation; request.instanceId = document.m_documentId;
+    scene::ManagedBridgeRequest request;
+    request.op = operation;
+    request.generation = document.m_generation;
+    request.instanceId = document.m_documentId;
     request.flags = flags;
     request.input = input.data();
     request.inputBytes = static_cast<uint32_t>(input.size());
@@ -311,7 +323,8 @@ bool Call(Operation operation, const ManagedAssetDocument& document, uint32_t fl
 }
 bool Transfer(Operation operation, const ManagedAssetDocument& document, const std::string& bytes, OpData& summary, std::string& reason)
 {
-    scene::ManagedBridgeReply reply; std::string output;
+    scene::ManagedBridgeReply reply;
+    std::string output;
     if (operation == Operation::PREPARE_DATA_ASSET_DOCUMENT && !Call(operation, document, 0, {}, output, reply)) {
         return Fail(reason, Runtime::Instance().LastDiagnostic());
     }
@@ -327,8 +340,12 @@ bool Transfer(Operation operation, const ManagedAssetDocument& document, const s
 bool TypeSchema(const std::string& key, OpData& schema)
 {
     for (uint32_t index = 0;; ++index) {
-        scene::ManagedBridgeRequest request; request.op = Operation::GET_DATA_ASSET_SCHEMA; request.generation = Runtime::Instance().GetAppliedGeneration(); request.index = index;
-        scene::ManagedBridgeReply reply; std::string type;
+        scene::ManagedBridgeRequest request;
+        request.op = Operation::GET_DATA_ASSET_SCHEMA;
+        request.generation = Runtime::Instance().GetAppliedGeneration();
+        request.index = index;
+        scene::ManagedBridgeReply reply;
+        std::string type;
         if (!Runtime::Instance().Dispatch(request, reply, &type)) {
             return false;
         }
@@ -350,7 +367,8 @@ bool Open(ManagedAssetDocument& document, const std::string& type, const std::st
     input.Set("type", type);
     input.Set("guid", guid);
     input.Set("create", create);
-    std::string output, packet; scene::ManagedBridgeReply reply;
+    std::string output, packet;
+    scene::ManagedBridgeReply reply;
     if (!WriteOpDataJson(input, packet)) {
         return Fail(reason, "DataAsset open arguments cannot be represented as finite UTF8 JSON.");
     }
@@ -440,7 +458,11 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
         }
         plan->m_assetGuid = asset::AssetDatabase::GenerateGuid();
         plan->m_scriptType = args.GetString("type");
-        toml::table meta; meta.insert("meta", toml::table{{"guid", plan->m_assetGuid}}); std::ostringstream serialized; serialized << meta; plan->m_metaBytes = serialized.str();
+        toml::table meta;
+        meta.insert("meta", toml::table{{"guid", plan->m_assetGuid}});
+        std::ostringstream serialized;
+        serialized << meta;
+        plan->m_metaBytes = serialized.str();
     } else {
         if (!ReadFileBytes(util::path_util::FromUtf8(plan->m_assetPath), bytes) || !SourceJson(bytes, plan->m_scriptType, source)) {
             Fail(reason, "Managed .fzdata format is invalid or unavailable.");
@@ -488,11 +510,16 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
     if (patches) {
         request.Set("patches", *patches);
     }
-    std::string packet; if (!WriteOpDataJson(request, packet)) { Fail(reason, "DataAsset candidate arguments contain unsupported or nonfinite JSON values."); return {}; }
+    std::string packet;
+    if (!WriteOpDataJson(request, packet)) {
+        Fail(reason, "DataAsset candidate arguments contain unsupported or nonfinite JSON values.");
+        return {};
+    }
     if (!Transfer(Operation::PREPARE_DATA_ASSET_DOCUMENT, plan->m_document, packet, plan->m_summary, reason)) {
         return {};
     }
-    std::string prepared, output; scene::ManagedBridgeReply reply;
+    std::string prepared, output;
+    scene::ManagedBridgeReply reply;
     for (uint64_t offset = 0;;) {
         if (!Call(Operation::READ_PREPARED_DATA_ASSET, plan->m_document, 0, {}, output, reply, offset, 65536)) {
             Fail(reason, Runtime::Instance().LastDiagnostic());
@@ -508,7 +535,10 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
             break;
         }
     }
-    toml::table asset; asset.insert("formatVersion", 2); asset.insert("type", plan->m_scriptType); asset.insert("json", prepared);
+    toml::table asset;
+    asset.insert("formatVersion", 2);
+    asset.insert("type", plan->m_scriptType);
+    asset.insert("json", prepared);
     std::ostringstream file;
     file << asset;
     if (!plan->m_afterEdit.Capture(file.str())) {
@@ -518,7 +548,10 @@ std::shared_ptr<DataAssetEditPlan> Preview(EditorContext& context, const OpArgs&
     return plan;
 }
 bool MatchMeta(const DataAssetEditPlan& plan)
-{ std::string current; return util::file_io::ReadText(asset::MetaSidecarPath(plan.m_assetPath), current) && current == plan.m_metaBytes; }
+{
+    std::string current;
+    return util::file_io::ReadText(asset::MetaSidecarPath(plan.m_assetPath), current) && current == plan.m_metaBytes;
+}
 bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::string& reason)
 {
     if (!Editable(context) || context.projectRoot != plan.m_projectRoot) {
@@ -631,9 +664,23 @@ bool Publish(EditorContext& context, DataAssetEditPlan& plan, bool undo, std::st
     return true;
 }
 OpData Describe(const DataAssetEditPlan& plan)
-{ OpData result = plan.m_summary; result.Set("plan", plan.m_previewToken); result.Set("path", plan.m_assetPath); result.Set("assetGuid", plan.m_assetGuid); result.Set("type", plan.m_scriptType); result.Set("applied", plan.m_isApplied); return result; }
+{
+    OpData result = plan.m_summary;
+    result.Set("plan", plan.m_previewToken);
+    result.Set("path", plan.m_assetPath);
+    result.Set("assetGuid", plan.m_assetGuid);
+    result.Set("type", plan.m_scriptType);
+    result.Set("applied", plan.m_isApplied);
+    return result;
+}
 OpParam Parameter(std::string name, OpParamType type, bool required)
-{ OpParam parameter; parameter.name = std::move(name); parameter.type = type; parameter.required = required; return parameter; }
+{
+    OpParam parameter;
+    parameter.name = std::move(name);
+    parameter.type = type;
+    parameter.required = required;
+    return parameter;
+}
 } // namespace
 
 void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
@@ -652,15 +699,31 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
         }
         OpData result = OpData::MakeObject(), types = OpData::MakeArray();
         uint32_t total = 0;
-        if (count == 0) { scene::ManagedBridgeRequest request; request.op = Operation::GET_DATA_ASSET_SCHEMA; request.generation = Runtime::Instance().GetAppliedGeneration(); scene::ManagedBridgeReply reply; std::string ignored;
+        if (count == 0) {
+            scene::ManagedBridgeRequest request;
+            request.op = Operation::GET_DATA_ASSET_SCHEMA;
+            request.generation = Runtime::Instance().GetAppliedGeneration();
+            scene::ManagedBridgeReply reply;
+            std::string ignored;
             if (!Runtime::Instance().Dispatch(request, reply, &ignored) && reply.status != scene::ManagedBridgeStatus::NOT_FOUND) {
                 return OpResult::Err("ASSET_SCHEMA_UNAVAILABLE", Runtime::Instance().LastDiagnostic());
             }
-            total = reply.index; }
+            total = reply.index;
+        }
         for (int index = start; index < start + count; ++index) {
-            scene::ManagedBridgeRequest request; request.op = Operation::GET_DATA_ASSET_SCHEMA; request.generation = Runtime::Instance().GetAppliedGeneration(); request.index = static_cast<uint32_t>(index);
-            scene::ManagedBridgeReply reply; std::string key;
-            if (!Runtime::Instance().Dispatch(request, reply, &key)) { if (reply.status == scene::ManagedBridgeStatus::NOT_FOUND) { total = reply.index; break; } return OpResult::Err("ASSET_SCHEMA_UNAVAILABLE", Runtime::Instance().LastDiagnostic()); }
+            scene::ManagedBridgeRequest request;
+            request.op = Operation::GET_DATA_ASSET_SCHEMA;
+            request.generation = Runtime::Instance().GetAppliedGeneration();
+            request.index = static_cast<uint32_t>(index);
+            scene::ManagedBridgeReply reply;
+            std::string key;
+            if (!Runtime::Instance().Dispatch(request, reply, &key)) {
+                if (reply.status == scene::ManagedBridgeStatus::NOT_FOUND) {
+                    total = reply.index;
+                    break;
+                }
+                return OpResult::Err("ASSET_SCHEMA_UNAVAILABLE", Runtime::Instance().LastDiagnostic());
+            }
             total = reply.index;
             request.flags = 2;
             std::string name;
@@ -680,7 +743,8 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
         result.Set("returned", static_cast<int64_t>(returned));
         result.Set("nextStart", start + returned < total ? OpData(static_cast<int64_t>(start + returned)) : OpData{});
         return OpResult::Data(std::move(result));
-    }; registry.Register(std::move(catalog));
+    };
+    registry.Register(std::move(catalog));
     EditorOperator schema;
     schema.id = "asset.data.schema";
     schema.label = "Managed DataAsset Schema";
@@ -696,7 +760,10 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
     inspect.kind = OpKind::Query;
     inspect.params = {Parameter("path", OpParamType::String, true), Parameter("page", OpParamType::Data, false)};
     inspect.exec = [](OpContext& context, const OpArgs& args) {
-        std::string path, reason, bytes, type, json; if (!ResolvePath(context.ctx, args.GetString("path"), path, reason)) return OpResult::Err("BAD_ASSET_PATH", reason);
+        std::string path, reason, bytes, type, json;
+        if (!ResolvePath(context.ctx, args.GetString("path"), path, reason)) {
+            return OpResult::Err("BAD_ASSET_PATH", reason);
+        }
         if (!util::file_io::ReadText(path, bytes) || !SourceJson(bytes, type, json)) {
             return OpResult::Err("BAD_ASSET_FORMAT", "Managed .fzdata requires its portable format2 value document.");
         }
@@ -713,14 +780,18 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
         std::string output;
         scene::ManagedBridgeReply reply;
         OpData result;
-        std::string packet = "{\"path\":\"\"}"; if (page && !WriteOpDataJson(*page, packet)) return OpResult::Err("ASSET_PAGE_INPUT", "Page arguments contain unsupported or nonfinite JSON values.");
+        std::string packet = "{\"path\":\"\"}";
+        if (page && !WriteOpDataJson(*page, packet)) {
+            return OpResult::Err("ASSET_PAGE_INPUT", "Page arguments contain unsupported or nonfinite JSON values.");
+        }
         if (!Call(Operation::READ_DATA_ASSET_PAGE, document, 0, packet, output, reply) || !ReadManagedSettingsJson(output, result)) {
             return OpResult::Err("ASSET_PAGE_FAILED", Runtime::Instance().LastDiagnostic());
         }
         result.Set("type", type);
         result.Set("pathOnDisk", path);
         return OpResult::Data(std::move(result));
-    }; registry.Register(std::move(inspect));
+    };
+    registry.Register(std::move(inspect));
     const auto preview = [&](const char* id, bool create) {
         EditorOperator operation;
         operation.id = id;
@@ -732,10 +803,15 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
             if (state->m_byToken.size() >= 32) {
                 return OpResult::Err("ASSET_PLAN_LIMIT", "Discard unused DataAsset previews.");
             }
-            std::string reason; auto plan = Preview(context.ctx, args, create, reason); if (!plan) return OpResult::Err("ASSET_PREPARE_FAILED", reason);
+            std::string reason;
+            auto plan = Preview(context.ctx, args, create, reason);
+            if (!plan) {
+                return OpResult::Err("ASSET_PREPARE_FAILED", reason);
+            }
             state->m_byToken.emplace(plan->m_previewToken, plan);
             return OpResult::Data(Describe(*plan));
-        }; registry.Register(std::move(operation));
+        };
+        registry.Register(std::move(operation));
     };
     preview("asset.data.create.preview", true);
     preview("asset.data.configure.preview", false);
@@ -754,14 +830,18 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
         if (plan->m_document.m_generation != Runtime::Instance().GetAppliedGeneration()) {
             return OpResult::Err("STALE_GENERATION", "C# reloaded; reopen the DataAsset with the current schema.");
         }
-        std::string reason; if (!Publish(context.ctx, *plan, false, reason)) return OpResult::Err("ASSET_SAVE_FAILED", reason);
+        std::string reason;
+        if (!Publish(context.ctx, *plan, false, reason)) {
+            return OpResult::Err("ASSET_SAVE_FAILED", reason);
+        }
         plan->m_document.Close();
         state->m_byToken.erase(found);
         auto* editor = &context.ctx;
         OpResult result = OpResult::Data(Describe(*plan));
-        result.command = std::make_unique<CheckedLambdaCommand>("Save DataAsset " + plan->m_assetPath,
-            [editor, plan](std::string& reason) { return Publish(*editor, *plan, false, reason); }, [editor, plan](std::string& reason) { return Publish(*editor, *plan, true, reason); }); return result;
-    }; registry.Register(std::move(commit));
+        result.command = std::make_unique<CheckedLambdaCommand>("Save DataAsset " + plan->m_assetPath, [editor, plan](std::string& reason) { return Publish(*editor, *plan, false, reason); }, [editor, plan](std::string& reason) { return Publish(*editor, *plan, true, reason); });
+        return result;
+    };
+    registry.Register(std::move(commit));
     EditorOperator review;
     review.id = "asset.data.review";
     review.label = "Review Managed DataAsset";
@@ -777,12 +857,16 @@ void RegisterManagedDataAssetOperators(OperatorRegistry& registry)
         std::string output;
         scene::ManagedBridgeReply reply;
         OpData result;
-        std::string packet = "{}"; if (page && !WriteOpDataJson(*page, packet)) return OpResult::Err("ASSET_REVIEW_INPUT", "Review arguments contain unsupported or nonfinite JSON values.");
+        std::string packet = "{}";
+        if (page && !WriteOpDataJson(*page, packet)) {
+            return OpResult::Err("ASSET_REVIEW_INPUT", "Review arguments contain unsupported or nonfinite JSON values.");
+        }
         if (!Call(Operation::READ_PREPARED_DATA_ASSET, found->second->m_document, 1, packet, output, reply) || !ReadManagedSettingsJson(output, result)) {
             return OpResult::Err("ASSET_REVIEW_FAILED", Runtime::Instance().LastDiagnostic());
         }
         return OpResult::Data(std::move(result));
-    }; registry.Register(std::move(review));
+    };
+    registry.Register(std::move(review));
     EditorOperator discard;
     discard.id = "asset.data.discard";
     discard.label = "Discard Managed DataAsset Preview";
@@ -858,8 +942,14 @@ const OpData* Page(DataAssetInspectorState& view, const std::string& path, uint6
     request.Set("path", path);
     request.Set("start", static_cast<int64_t>(start));
     request.Set("count", static_cast<int64_t>(count));
-    scene::ManagedBridgeReply reply; std::string json; OpData page;
-    std::string packet; if (!WriteOpDataJson(request, packet)) { view.m_diagnostic = "DataAsset page request contains unsupported JSON values."; return nullptr; }
+    scene::ManagedBridgeReply reply;
+    std::string json;
+    OpData page;
+    std::string packet;
+    if (!WriteOpDataJson(request, packet)) {
+        view.m_diagnostic = "DataAsset page request contains unsupported JSON values.";
+        return nullptr;
+    }
     if (!Call(Operation::READ_DATA_ASSET_PAGE, view.m_document, 0, packet, json, reply) || !ReadManagedSettingsJson(json, page)) {
         view.m_diagnostic = Runtime::Instance().LastDiagnostic();
         return nullptr;
@@ -914,16 +1004,31 @@ bool ValidAssetPage(const OpData& page, uint64_t expectedStart)
     return count != 0 || size == 0 || expectedStart == size;
 }
 void Queue(DataAssetInspectorState& view, const std::string& path, const OpData& value)
-{ OpData patch = OpData::MakeObject(); patch.Set("path", path); patch.Set("value", value); view.m_pendingPatches[path] = std::move(patch); view.m_fieldValues[path] = value; }
+{
+    OpData patch = OpData::MakeObject();
+    patch.Set("path", path);
+    patch.Set("value", value);
+    view.m_pendingPatches[path] = std::move(patch);
+    view.m_fieldValues[path] = value;
+}
 void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std::string& path, const std::string& label, const OpData& schema, const OpData& supplied)
 {
-    ImGui::PushID(path.c_str()); const std::string kind = Text(schema, "valueKind"); OpData value = supplied;
+    ImGui::PushID(path.c_str());
+    const std::string kind = Text(schema, "valueKind");
+    OpData value = supplied;
     if (const auto found = view.m_fieldValues.find(path); found != view.m_fieldValues.end()) {
         value = found->second;
     }
     if (value.Find("$deferred") || kind == "list" || kind == "object") {
         if (value.IsNull() && kind == "object") {
-            ImGui::TextUnformatted(label.c_str()); ImGui::SameLine(); if (ImGui::SmallButton("作成")) { OpData patch = OpData::MakeObject(); patch.Set("path", path); patch.Set("action", "create"); view.m_pendingPatches[path] = std::move(patch); }
+            ImGui::TextUnformatted(label.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("作成")) {
+                OpData patch = OpData::MakeObject();
+                patch.Set("path", path);
+                patch.Set("action", "create");
+                view.m_pendingPatches[path] = std::move(patch);
+            }
         } else if (ImGui::TreeNodeEx("##node", 0, "%s", label.c_str())) {
             ManagedSettingsPageCursor& cursor = view.m_pageCursors[path];
             const OpData* page = Page(view, path, cursor.Start(), 32);
@@ -939,7 +1044,8 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                     page = nullptr;
                 }
             }
-            ImGui::EndDisabled(); ImGui::SameLine();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
             ImGui::BeginDisabled(!page || !cursor.CanAdvance(*page));
             if (ImGui::SmallButton("次へ") && page && cursor.Advance(*page)) {
                 page = Page(view, path, cursor.Start(), 32);
@@ -951,7 +1057,8 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
             ImGui::EndDisabled();
             if (page) {
                 const auto* pageStart = page->Find("start"), *pageReturned = page->Find("returned"), *pageTotal = page->Find("total");
-                ImGui::SameLine(); ImGui::Text("%zu · %lld +%lld / %lld", cursor.PageNumber(), pageStart->AsInt64(), pageReturned->AsInt64(), pageTotal->AsInt64());
+                ImGui::SameLine();
+                ImGui::Text("%zu · %lld +%lld / %lld", cursor.PageNumber(), pageStart->AsInt64(), pageReturned->AsInt64(), pageTotal->AsInt64());
                 const auto* items = page->Find("items"), *text = page->Find("text");
                 if (items && items->IsArray()) for (size_t index = 0; index < items->AsArray().size(); ++index) {
                     const auto& item = items->AsArray()[index];
@@ -961,7 +1068,15 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                         key = Text(item, "name");
                         child = item.Find("value");
                         childSchema = nullptr;
-                        if (const auto* fields = schema.Find("fields"); fields && fields->IsArray()) for (const auto& field : fields->AsArray()) if (Text(field, "name") == key) { childSchema = field.Find("value"); childLabel = Text(field, "label"); break; }
+                        if (const auto* fields = schema.Find("fields"); fields && fields->IsArray()) {
+                            for (const auto& field : fields->AsArray()) {
+                                if (Text(field, "name") == key) {
+                                    childSchema = field.Find("value");
+                                    childLabel = Text(field, "label");
+                                    break;
+                                }
+                            }
+                        }
                     }
                     if (child && childSchema) {
                         DrawValue(context, view, ManagedSettingChildPath(path, key), childLabel, *childSchema, *child);
@@ -970,7 +1085,10 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                 if (text && text->IsString()) {
                     const int64_t observedStart = pageStart->AsInt64(), observedCount = pageReturned->AsInt64();
                     const std::string patchKey = path + "@text:" + std::to_string(observedStart);
-                    std::string edited = text->AsString(); if (auto previous = view.m_pendingPatches.find(patchKey); previous != view.m_pendingPatches.end()) edited = Text(previous->second, "value");
+                    std::string edited = text->AsString();
+                    if (auto previous = view.m_pendingPatches.find(patchKey); previous != view.m_pendingPatches.end()) {
+                        edited = Text(previous->second, "value");
+                    }
                     const std::string pageId = std::to_string(observedStart);
                     ImGui::PushID(pageId.c_str());
                     ImGuiReflector ui;
@@ -996,19 +1114,30 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
             }
             ImGui::TreePop();
         }
-        ImGui::PopID(); return;
+        ImGui::PopID();
+        return;
     }
     ImGuiReflector ui;
-    if (value.IsBool()) { bool next = value.AsBool(); ui.Field(label.c_str(), next); if (ui.m_changed) value = OpData(next); }
-    else if (DrawManagedPrimitive(ui, label.c_str(), schema, value)) {}
-    else if (value.IsArray()) {
+    if (value.IsBool()) {
+        bool next = value.AsBool();
+        ui.Field(label.c_str(), next);
+        if (ui.m_changed) {
+            value = OpData(next);
+        }
+    } else if (DrawManagedPrimitive(ui, label.c_str(), schema, value)) {
+    } else if (value.IsArray()) {
         float next[4]{};
         const auto count = value.AsArray().size();
         if (count >= 2 && count <= 4 && ui.BeginRow(label.c_str())) {
             for (size_t index = 0; index < count; ++index) next[index] = value.AsArray()[index].IsInt() ? static_cast<float>(value.AsArray()[index].AsInt64()) : static_cast<float>(value.AsArray()[index].AsDouble());
             ui.m_changed = widgets::DragAxes("##value", next, static_cast<int>(count), 0.01f);
             ui.EndRow();
-            if (ui.m_changed) { value = OpData::MakeArray(); for (size_t index = 0; index < count; ++index) value.Push(next[index]); }
+            if (ui.m_changed) {
+                value = OpData::MakeArray();
+                for (size_t index = 0; index < count; ++index) {
+                    value.Push(next[index]);
+                }
+            }
         }
     } else if (kind == "materialAssetRef" || kind == "textureAssetRef" || kind == "modelAssetRef" || kind == "dataAssetRef") {
         const std::string before = value.IsString() ? value.AsString() : std::string{};
@@ -1030,9 +1159,18 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
                         accepted = asset::AssetManager::Load<asset::TextureAsset>(path).IsValid();
                     } else if (kind == "modelAssetRef") {
                         accepted = asset::AssetManager::Load<asset::ModelAsset>(path).IsValid();
-                    } else { std::string bytes, type, json; OpData selectedSchema; accepted = util::file_io::ReadText(path, bytes) && SourceJson(bytes, type, json)
-                        && TypeSchema(type, selectedSchema) && Text(selectedSchema, "displayName") == Text(schema, "targetType"); }
-                    if (accepted) { const auto guid = asset::AssetDatabase::GuidFromPath(path); accepted = !guid.empty(); if (accepted) value = OpData("guid:" + guid); }
+                    } else {
+                        std::string bytes, type, json;
+                        OpData selectedSchema;
+                        accepted = util::file_io::ReadText(path, bytes) && SourceJson(bytes, type, json) && TypeSchema(type, selectedSchema) && Text(selectedSchema, "displayName") == Text(schema, "targetType");
+                    }
+                    if (accepted) {
+                        const auto guid = asset::AssetDatabase::GuidFromPath(path);
+                        accepted = !guid.empty();
+                        if (accepted) {
+                            value = OpData("guid:" + guid);
+                        }
+                    }
                 } else {
                     value = OpData("");
                 }
@@ -1043,7 +1181,13 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
             }
             ui.EndRow();
         }
-    } else if (value.IsString()) { std::string next = value.AsString(); ui.Field(label.c_str(), next); if (ui.m_changed) value = OpData(std::move(next)); }
+    } else if (value.IsString()) {
+        std::string next = value.AsString();
+        ui.Field(label.c_str(), next);
+        if (ui.m_changed) {
+            value = OpData(std::move(next));
+        }
+    }
     if (ui.m_changed) {
         Queue(view, path, value);
     }
@@ -1053,8 +1197,13 @@ void DrawValue(EditorContext& context, DataAssetInspectorState& view, const std:
 
 bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& input)
 {
-    std::string path, reason; if (!ResolvePath(context, input, path, reason)) return false;
-    std::error_code error; const auto native = util::path_util::FromUtf8(path); const auto stamp = std::filesystem::last_write_time(native, error);
+    std::string path, reason;
+    if (!ResolvePath(context, input, path, reason)) {
+        return false;
+    }
+    std::error_code error;
+    const auto native = util::path_util::FromUtf8(path);
+    const auto stamp = std::filesystem::last_write_time(native, error);
     if (error) {
         return false;
     }
@@ -1089,7 +1238,10 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         return view.m_lastWriteTime != stamp || view.m_fileSizeBytes != size || view.m_assetGuid != currentGuid;
     };
     if (!pending && needsReload()) {
-        std::string bytes, type, json; if (!util::file_io::ReadText(path, bytes) || !SourceJson(bytes, type, json)) return false;
+        std::string bytes, type, json;
+        if (!util::file_io::ReadText(path, bytes) || !SourceJson(bytes, type, json)) {
+            return false;
+        }
         auto openedView = std::make_shared<DataAssetInspectorState>();
         auto& view = *openedView;
         view.m_projectRoot = context.projectRoot;
@@ -1100,8 +1252,11 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
         OpData opened;
         const auto guid = currentGuid;
         view.m_assetGuid = guid;
-        if (guid.empty() || !TypeSchema(type, view.m_schema) || !Open(view.m_document, type, guid, false, json, opened, view.m_diagnostic)) { if (view.m_diagnostic.empty()) view.m_diagnostic = "型または参照が利用できません。C# を適用してから再取得してください。"; }
-        else {
+        if (guid.empty() || !TypeSchema(type, view.m_schema) || !Open(view.m_document, type, guid, false, json, opened, view.m_diagnostic)) {
+            if (view.m_diagnostic.empty()) {
+                view.m_diagnostic = "型または参照が利用できません。C# を適用してから再取得してください。";
+            }
+        } else {
             view.m_loadedRevision = Text(opened, "revision");
         }
         selected = assetViews.insert_or_assign(path, std::move(openedView)).first;
@@ -1151,7 +1306,11 @@ bool DrawManagedDataAssetInspector(EditorContext& context, const std::string& in
             return true;
         }
     }
-    ImGui::EndDisabled(); if (!view.m_diagnostic.empty()) ImGui::TextWrapped("%s", view.m_diagnostic.c_str()); return true;
+    ImGui::EndDisabled();
+    if (!view.m_diagnostic.empty()) {
+        ImGui::TextWrapped("%s", view.m_diagnostic.c_str());
+    }
+    return true;
 }
 
 void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& directory)
@@ -1165,7 +1324,15 @@ void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& d
         start = 0;
         pages.clear();
     }
-    if (!pages.contains(start)) { OpArgs request; request.Set("start", start); const auto catalog = InvokeOperator(context, "asset.data.catalog", request); if (!catalog.ok) return; pages.emplace(start, catalog.data); }
+    if (!pages.contains(start)) {
+        OpArgs request;
+        request.Set("start", start);
+        const auto catalog = InvokeOperator(context, "asset.data.catalog", request);
+        if (!catalog.ok) {
+            return;
+        }
+        pages.emplace(start, catalog.data);
+    }
     const auto& catalog = pages.at(start);
     const auto* types = catalog.Find("types");
     if (!types || !types->IsArray()) {
@@ -1177,7 +1344,8 @@ void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& d
             continue;
         }
         std::string name = label.substr(label.find_last_of('.') == std::string::npos ? 0 : label.find_last_of('.') + 1);
-        std::string path = directory + "/New " + name + ".fzdata"; int suffix = 1;
+        std::string path = directory + "/New " + name + ".fzdata";
+        int suffix = 1;
         while (util::file_io::Exists(path) || util::file_io::Exists(asset::MetaSidecarPath(path))) {
             path = directory + "/New " + name + " " + std::to_string(suffix++) + ".fzdata";
         }
@@ -1198,7 +1366,10 @@ void DrawManagedDataAssetCreateMenu(EditorContext& context, const std::string& d
             (void)InvokeOperator(context, "asset.data.discard", commit);
         }
     }
-    ImGui::Separator(); if (start > 0 && ImGui::MenuItem("前の型一覧")) start = std::max(0, start - 32);
+    ImGui::Separator();
+    if (start > 0 && ImGui::MenuItem("前の型一覧")) {
+        start = std::max(0, start - 32);
+    }
     const auto* next = catalog.Find("nextStart");
     int following = 0;
     if (next && next->TryGetInt32(following) && following > start && ImGui::MenuItem("次の型一覧")) {

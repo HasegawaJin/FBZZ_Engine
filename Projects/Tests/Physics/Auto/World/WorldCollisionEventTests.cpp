@@ -59,7 +59,7 @@ public:
         return instance;
     }
 
-    physics::RigidBody&      Body()  { return m_body; }
+    physics::RigidBody& Body() { return m_body; }
     const physics::Collider* Shape() const { return &m_shape; }
 
 private:

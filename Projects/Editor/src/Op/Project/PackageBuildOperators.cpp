@@ -141,9 +141,7 @@ void RegisterPackageBuildOperators(OperatorRegistry& registry)
             return OpResult::Err("BUILD_SETTINGS_FAILED", reason);
         }
         auto result = OpResult::Data(DescribeSettings(after));
-        result.command = std::make_unique<CheckedLambdaCommand>("Edit Build Settings",
-            [apply, after](std::string& error) { return apply(after, error); },
-            [apply, before](std::string& error) { return apply(before, error); });
+        result.command = std::make_unique<CheckedLambdaCommand>("Edit Build Settings", [apply, after](std::string& error) { return apply(after, error); }, [apply, before](std::string& error) { return apply(before, error); });
         return result;
     };
     registry.Register(std::move(configure));

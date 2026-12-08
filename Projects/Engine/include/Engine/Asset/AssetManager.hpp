@@ -62,7 +62,11 @@ public:
         bool     pinned   = false; ///< 同期 Load<T> が配ったスロット。明示的な Unload まで自動 eviction の対象にしない。
     };
 
-    static AssetStore& Get() { static AssetStore s; return s; }
+    static AssetStore& Get()
+    {
+        static AssetStore s;
+        return s;
+    }
 
     /// @brief id=0 を Null として予約するため、内部インデックスへ +1 のオフセットを掛けて確保する。
     AssetHandle<T> Alloc(std::unique_ptr<T> asset_) {

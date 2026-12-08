@@ -54,14 +54,22 @@ inline constexpr size_t MAX_CACHE_ENTRIES = 192;
 [[nodiscard]] constexpr const char* IconName(Icon icon)
 {
     switch (icon) {
-    case Icon::SCRIPT: return "Script";
-    case Icon::SCENE: return "Scene";
-    case Icon::PREFAB: return "Prefab";
-    case Icon::AUDIO: return "Audio";
-    case Icon::ANIMATION: return "Animation";
-    case Icon::SHADER: return "Shader";
-    case Icon::FOLDER: return "Folder";
-    default: return "";
+    case Icon::SCRIPT:
+        return "Script";
+    case Icon::SCENE:
+        return "Scene";
+    case Icon::PREFAB:
+        return "Prefab";
+    case Icon::AUDIO:
+        return "Audio";
+    case Icon::ANIMATION:
+        return "Animation";
+    case Icon::SHADER:
+        return "Shader";
+    case Icon::FOLDER:
+        return "Folder";
+    default:
+        return "";
     }
 }
 

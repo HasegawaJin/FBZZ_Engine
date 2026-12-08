@@ -117,14 +117,23 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     }
                 }
                 next.cells.assign(static_cast<std::size_t>(next.cellCountX * next.cellCountZ), scene::EntityID::INVALID);
-                for (int z = 0; z < grid->cellCountZ; ++z) for (int x = 0; x < grid->cellCountX; ++x) {
-                    const auto cell = grid->GetCell(x, z);
-                    if (x >= next.cellCountX || z >= next.cellCountZ) { if (scene.IsValid(cell)) return OpResult::Err("OCCUPIED_CELL", "範囲外になるセルを先に外してください。"); }
-                    else {
-                        next.SetCell(x, z, cell);
+                for (int z = 0; z < grid->cellCountZ; ++z) {
+                    for (int x = 0; x < grid->cellCountX; ++x) {
+                        const auto cell = grid->GetCell(x, z);
+                        if (x >= next.cellCountX || z >= next.cellCountZ) {
+                            if (scene.IsValid(cell)) {
+                                return OpResult::Err("OCCUPIED_CELL", "範囲外になるセルを先に外してください。");
+                            }
+                        } else {
+                            next.SetCell(x, z, cell);
+                        }
                     }
                 }
-                *grid = std::move(next); RefreshGrid(ctx, gridId); if (ctx.markSceneDirty) ctx.markSceneDirty();
+                *grid = std::move(next);
+                RefreshGrid(ctx, gridId);
+                if (ctx.markSceneDirty) {
+                    ctx.markSceneDirty();
+                }
             } else if (name == "fill" || name == "cell") {
                 const int x = args.GetInt("x", -1), z = args.GetInt("z", -1);
                 const auto action = args.GetString("action");
@@ -139,21 +148,31 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     if (name == "cell" && scene.IsValid(grid->GetCell(x, z))) {
                         return OpResult::Err("OCCUPIED_CELL", "セルには地形があります。");
                     }
-                    if (name == "fill") for (int cz = 0; cz < grid->cellCountZ; ++cz) for (int cx = 0; cx < grid->cellCountX; ++cx) if (!scene.IsValid(grid->GetCell(cx, cz))) ++needed;
+                    if (name == "fill") {
+                        for (int cz = 0; cz < grid->cellCountZ; ++cz) {
+                            for (int cx = 0; cx < grid->cellCountX; ++cx) {
+                                if (!scene.IsValid(grid->GetCell(cx, cz))) {
+                                    ++needed;
+                                }
+                            }
+                        }
+                    }
                     if (!scene.CanCreateGameObjects(static_cast<std::size_t>(needed))) {
                         return OpResult::Err("CAPACITY", "空セルを埋める容量がありません。");
                     }
                     const int width = grid->cellCountX, height = grid->cellCountZ;
-                    for (int cz = 0; cz < height; ++cz) for (int cx = 0; cx < width; ++cx) {
-                        if (name == "cell" && (cx != x || cz != z)) {
-                            continue;
-                        }
-                        grid = scene.GetComponent<scene::TerrainGridComponent>(gridId);
-                        if (!scene.IsValid(grid->GetCell(cx, cz))) {
-                            if (!scene.IsValid(CreateGridTerrain(ctx, gridId, cx, cz))) {
-                                return OpResult::Err("CREATE_FAILED", "地形を作成できません。");
+                    for (int cz = 0; cz < height; ++cz) {
+                        for (int cx = 0; cx < width; ++cx) {
+                            if (name == "cell" && (cx != x || cz != z)) {
+                                continue;
                             }
-                            ++created;
+                            grid = scene.GetComponent<scene::TerrainGridComponent>(gridId);
+                            if (!scene.IsValid(grid->GetCell(cx, cz))) {
+                                if (!scene.IsValid(CreateGridTerrain(ctx, gridId, cx, cz))) {
+                                    return OpResult::Err("CREATE_FAILED", "地形を作成できません。");
+                                }
+                                ++created;
+                            }
                         }
                     }
                     RefreshGrid(ctx, gridId);
@@ -168,8 +187,12 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                     }
                     m_gridSelectedX = x;
                     m_gridSelectedZ = z;
-                    if (action == "remove") { DetachGridCell(ctx, gridId, x, z); if (ctx.markSceneDirty) ctx.markSceneDirty(); }
-                    else if (action == "select") {
+                    if (action == "remove") {
+                        DetachGridCell(ctx, gridId, x, z);
+                        if (ctx.markSceneDirty) {
+                            ctx.markSceneDirty();
+                        }
+                    } else if (action == "select") {
                         SelectEntity(ctx, cell);
                     } else if (action == "focus") {
                         const auto* terrain = target->GetComponent<scene::TerrainComponent>();
@@ -185,13 +208,15 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
                 grid->SyncInstanceIds(scene);
             }
             OpData data = OpData::MakeObject(), cells = OpData::MakeArray(), settings = OpData::MakeObject();
-            for (int z = 0; z < grid->cellCountZ; ++z) for (int x = 0; x < grid->cellCountX; ++x) {
-                const auto* target = scene.GetGameObject(grid->GetCell(x, z));
-                OpData row = OpData::MakeObject();
-                row.Set("x", OpData(x));
-                row.Set("z", OpData(z));
-                row.Set("node", OpData(target ? target->instanceId : ""));
-                cells.Push(std::move(row));
+            for (int z = 0; z < grid->cellCountZ; ++z) {
+                for (int x = 0; x < grid->cellCountX; ++x) {
+                    const auto* target = scene.GetGameObject(grid->GetCell(x, z));
+                    OpData row = OpData::MakeObject();
+                    row.Set("x", OpData(x));
+                    row.Set("z", OpData(z));
+                    row.Set("node", OpData(target ? target->instanceId : ""));
+                    cells.Push(std::move(row));
+                }
             }
             settings.Set("cellCountX", OpData(grid->cellCountX));
             settings.Set("cellCountZ", OpData(grid->cellCountZ));
@@ -204,7 +229,8 @@ void MapEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
             data.Set("settings", std::move(settings));
             data.Set("created", OpData(created));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

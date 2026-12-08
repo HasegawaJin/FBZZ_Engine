@@ -169,9 +169,11 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
         const auto shape=(*t)["shape"].value_or(std::string{"capsule"});
         if (shape=="sphere") {
             b.shape=RagdollBodyShape::SPHERE;
+        } else if (shape == "box") {
+            b.shape = RagdollBodyShape::BOX;
+        } else if (shape != "capsule") {
+            return Fail(error, "Unknown shape: " + shape);
         }
-        else if (shape=="box") b.shape=RagdollBodyShape::BOX;
-        else if (shape!="capsule") return Fail(error,"Unknown shape: "+shape);
         if (!ReadVector(*t,"center",b.center) || !ReadVector(*t,"half_extents",b.halfExtents)
             || !ReadVector(*t,"inertia",b.inertia) || !ReadVector(*t,"joint_anchor",b.jointAnchor)
             || !ReadRotation(*t,"rotation",b.rotation) || !ReadRotation(*t,"joint_rotation",b.jointRotation)) {
@@ -199,8 +201,9 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
         const auto space=(*t)["drive_space"].value_or(std::string{"parent"});
         if (space=="world") {
             d.space=RagdollDriveSpace::WORLD;
+        } else if (space != "parent") {
+            return Fail(error, "Unknown drive space");
         }
-        else if (space!="parent") return Fail(error,"Unknown drive space");
         d.linearFrequency=(*t)["linear_frequency"].value_or(d.linearFrequency);
         d.angularFrequency=(*t)["angular_frequency"].value_or(d.angularFrequency);
         d.linearDampingRatio=(*t)["linear_damping_ratio"].value_or(d.linearDampingRatio);
@@ -220,9 +223,15 @@ bool LoadRagdollDefinition(const std::string& reference, RagdollDefinition& out,
     if (!ValidateRagdollDefinition(value,error)) {
         return false;
     }
-    for (auto& b:value.bodies) { b.rotation=b.rotation.Normalized(); b.jointRotation=b.jointRotation.Normalized(); }
+    for (auto& b : value.bodies) {
+        b.rotation = b.rotation.Normalized();
+        b.jointRotation = b.jointRotation.Normalized();
+    }
     value.signature=14695981039346656037ull;
-    for (unsigned char c:text) { value.signature^=c; value.signature*=1099511628211ull; }
+    for (unsigned char c : text) {
+        value.signature ^= c;
+        value.signature *= 1099511628211ull;
+    }
     out=std::move(value);
     return true;
 }
@@ -232,6 +241,10 @@ void ApplyRagdollDefinition(const RagdollDefinition& value, RagdollProfile& prof
     profile.definitionsOnly=value.definitionsOnly;
     profile.bodies=value.bodies;
     profile.collisionExclusions=value.collisionExclusions;
-    if (value.definitionsOnly) { profile.excludeNames.clear(); profile.excludePatterns.clear(); profile.noBodyPatterns.clear(); }
+    if (value.definitionsOnly) {
+        profile.excludeNames.clear();
+        profile.excludePatterns.clear();
+        profile.noBodyPatterns.clear();
+    }
 }
 }

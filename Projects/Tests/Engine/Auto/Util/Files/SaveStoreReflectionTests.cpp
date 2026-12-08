@@ -26,7 +26,9 @@ struct ReentrantSaveValue final : scene::IScriptSerializable {
     {
         reflector.Field("first", m_first);
         reflector.BeginObject("nested");
-        if (m_callback) m_callback();
+        if (m_callback) {
+            m_callback();
+        }
         reflector.Field("second", m_second);
         reflector.Field("name", m_name);
         reflector.ListField("values", m_values);

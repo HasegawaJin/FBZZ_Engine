@@ -78,15 +78,38 @@ std::string ProfilePath(EditorContext& context,const std::string& input,bool all
 std::string HashText(std::string_view text);
 bool Editable(EditorContext& context);
 
-void AddHash(uint64_t& hash,uint64_t value) { hash=(hash^value)*1099511628211ull; }
+void AddHash(uint64_t& hash, uint64_t value)
+{
+    hash = (hash ^ value) * 1099511628211ull;
+}
 void AddHash(uint64_t& hash,std::string_view value) {
     for(unsigned char c:value)AddHash(hash,c);AddHash(hash,0);
 }
-void AddFloat(uint64_t& hash,float value) { AddHash(hash,std::bit_cast<uint32_t>(value)); }
-void AddVector(uint64_t& hash,const math::Vector3& value) { AddFloat(hash,value.x);AddFloat(hash,value.y);AddFloat(hash,value.z); }
-std::string Hex(uint64_t hash) { std::ostringstream text;text<<std::hex<<hash;return text.str(); }
+void AddFloat(uint64_t& hash, float value)
+{
+    AddHash(hash, std::bit_cast<uint32_t>(value));
+}
+void AddVector(uint64_t& hash, const math::Vector3& value)
+{
+    AddFloat(hash, value.x);
+    AddFloat(hash, value.y);
+    AddFloat(hash, value.z);
+}
+std::string Hex(uint64_t hash)
+{
+    std::ostringstream text;
+    text << std::hex << hash;
+    return text.str();
+}
 
-std::string HashText(std::string_view text) {uint64_t hash=1469598103934665603ull;for(unsigned char c:text)AddHash(hash,c);return Hex(hash);}
+std::string HashText(std::string_view text)
+{
+    uint64_t hash = 1469598103934665603ull;
+    for (unsigned char c : text) {
+        AddHash(hash, c);
+    }
+    return Hex(hash);
+}
 bool Editable(EditorContext& context)
 {
     return context.activeScene&&!context.managedBuildBusy&&(context.editScene==nullptr||context.editScene==context.activeScene)
@@ -105,7 +128,11 @@ std::string ProfilePath(EditorContext& context,const std::string& input,bool all
     if(path.is_relative()) {
         path=util::path_util::FromUtf8(context.projectRoot)/path;
     }
-    std::error_code error;path=std::filesystem::weakly_canonical(path,error);if(error||asset::ClassifyAssetExtension(util::path_util::ToUtf8(path.extension())) != asset::AssetKind::Pcg)return {};
+    std::error_code error;
+    path = std::filesystem::weakly_canonical(path, error);
+    if (error || asset::ClassifyAssetExtension(util::path_util::ToUtf8(path.extension())) != asset::AssetKind::Pcg) {
+        return {};
+    }
     const auto root=std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(context.projectRoot)),error);
     if(error) {
         return {};
@@ -138,9 +165,13 @@ bool ReadWorld(const scene::GameObject& object,scene::Transform& out)
         }
         chain.push_back(node);
     }
-    scene::Transform world;bool parent=false;
+    scene::Transform world;
+    bool parent = false;
     for(auto iterator=chain.rbegin();iterator!=chain.rend();++iterator){auto next=(*iterator)->transform;
-        scene::UpdateWorldTransform(next,parent?&world:nullptr);if(!math::IsFinite(next.worldPosition)||!math::IsFinite(next.worldScale)||!std::isfinite(next.worldRotation.Length())||next.worldRotation.Length()<0.000001f)return false;
+        scene::UpdateWorldTransform(next, parent ? &world : nullptr);
+        if (!math::IsFinite(next.worldPosition) || !math::IsFinite(next.worldScale) || !std::isfinite(next.worldRotation.Length()) || next.worldRotation.Length() < 0.000001f) {
+            return false;
+        }
         world=next;
         parent=true;}
     out=world;
@@ -148,7 +179,9 @@ bool ReadWorld(const scene::GameObject& object,scene::Transform& out)
 }
 
 bool SameGenerated(const scene::WorldPcgGeneratedComponent& a,const scene::WorldPcgGeneratedComponent& b)
-{ return a.volumeId==b.volumeId&&a.ruleKey==b.ruleKey&&a.cellX==b.cellX&&a.cellZ==b.cellZ&&a.signature==b.signature&&a.manualOverride==b.manualOverride&&a.includeHlod==b.includeHlod; }
+{
+    return a.volumeId == b.volumeId && a.ruleKey == b.ruleKey && a.cellX == b.cellX && a.cellZ == b.cellZ && a.signature == b.signature && a.manualOverride == b.manualOverride && a.includeHlod == b.includeHlod;
+}
 
 asset::MeshInstancesAsset* PlacementAsset(const std::string& reference, std::string* resolvedPath = nullptr)
 {
@@ -191,10 +224,11 @@ std::string OwnerSignature(scene::GameObject& owner, const scene::WorldPcgGenera
     AddFloat(hash,component.m_maxDistance);
     AddHash(hash,asset.terrainPaintRef);
     size_t extraComponents=0;
-    scene::ForEachRegisteredComponent([&]<typename T,typename Registration>(){
+    scene::ForEachRegisteredComponent([&]<typename T, typename Registration>() {
         (void)sizeof(Registration);if constexpr(!std::is_same_v<T,scene::InstancedMeshComponent>&&!std::is_same_v<T,scene::WorldPcgGeneratedComponent>)
-            if(owner.GetComponent<T>())++extraComponents;});
-            AddHash(hash,extraComponents);
+            if(owner.GetComponent<T>()){++extraComponents;
+} });
+    AddHash(hash, extraComponents);
     for(const auto& part:asset.instances.Parts()) {
         AddHash(hash,part.meshPath);
         AddHash(hash,part.materialPath);
@@ -229,7 +263,9 @@ std::string OwnerSignature(scene::GameObject& owner, const scene::WorldPcgGenera
 }
 
 bool InBounds(const scene::WorldCellBounds& bounds,const math::Vector3& point)
-{ return point.x>=bounds.min.x&&point.x<bounds.max.x&&point.z>=bounds.min.z&&point.z<bounds.max.z; }
+{
+    return point.x >= bounds.min.x && point.x < bounds.max.x && point.z >= bounds.min.z && point.z < bounds.max.z;
+}
 
 bool IntersectsXZ(const scene::WorldCellBounds& a, const scene::WorldCellBounds& b)
 {
@@ -332,8 +368,14 @@ public:
     }
 
 private:
-    struct Entry { scene::WorldCellBounds bounds; std::size_t source; };
-    struct Node { scene::WorldCellBounds bounds; std::size_t first, end, right; };
+    struct Entry {
+        scene::WorldCellBounds bounds;
+        std::size_t source;
+    };
+    struct Node {
+        scene::WorldCellBounds bounds;
+        std::size_t first, end, right;
+    };
 
     static bool Contains(const scene::WorldCellBounds& bounds, float x, float z)
     {
@@ -762,7 +804,12 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
     if(volume->overrideBounds) {
         plan.profile.bounds={volume->boundsMin,volume->boundsMax};
     }
-    if(volume->overrideSeed){if(volume->seed<0)return OpResult::Err("BAD_ARG","PCG seed must be nonnegative");plan.profile.seed=static_cast<uint64_t>(volume->seed);}
+    if (volume->overrideSeed) {
+        if (volume->seed < 0) {
+            return OpResult::Err("BAD_ARG", "PCG seed must be nonnegative");
+        }
+        plan.profile.seed = static_cast<uint64_t>(volume->seed);
+    }
     if(args.Has("boundsMin")!=args.Has("boundsMax")) {
         return OpResult::Err("BAD_ARG","Both boundsMin and boundsMax are required");
     }
@@ -821,9 +868,18 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
         math::Matrix4 worldToLocal = math::Matrix4::Identity();
         bool uprightHeightfield = false;
     };
-    struct Water { const scene::WaterComponent* data; scene::Transform world; float wetHeightLimit; };
-    struct Biome { const scene::WorldBiomeVolumeComponent* data;std::string id; };
-    std::vector<Ground> grounds;std::vector<Water> waters;std::vector<Biome> biomes;
+    struct Water {
+        const scene::WaterComponent* data;
+        scene::Transform world;
+        float wetHeightLimit;
+    };
+    struct Biome {
+        const scene::WorldBiomeVolumeComponent* data;
+        std::string id;
+    };
+    std::vector<Ground> grounds;
+    std::vector<Water> waters;
+    std::vector<Biome> biomes;
     uint64_t guard=1469598103934665603ull;
     if (!plan.terrainRefresh) {
         AddHash(guard,scene.GetRenderSceneGeneration());
@@ -842,7 +898,8 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
     }
     for(auto id:scene.GetEntities<scene::TerrainComponent>()){
         auto* owner=scene.GetGameObject(id);
-        const auto* data=scene.GetComponent<scene::TerrainComponent>(id);scene::Transform world;
+        const auto* data = scene.GetComponent<scene::TerrainComponent>(id);
+        scene::Transform world;
         if(!owner||!owner->activeInHierarchy()||!data||!data->enabled) {
             continue;
         }
@@ -920,7 +977,8 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
     }
     for(auto id:scene.GetEntities<scene::WaterComponent>()){
         auto* owner=scene.GetGameObject(id);
-        const auto* data=scene.GetComponent<scene::WaterComponent>(id);scene::Transform world;
+        const auto* data = scene.GetComponent<scene::WaterComponent>(id);
+        scene::Transform world;
         if(owner&&owner->activeInHierarchy()&&data&&data->enabled&&ReadWorld(*owner,world))
             waters.push_back({data, world, HorizonWetHeightLimit(*data, world)});}
     for(auto id:scene.GetEntities<scene::WorldBiomeVolumeComponent>()){
@@ -944,7 +1002,7 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
         }
         biomes.push_back({data, owner->instanceId});
     }
-    std::sort(biomes.begin(),biomes.end(),[](const auto& a,const auto& b){return a.data->priority==b.data->priority?a.id<b.id:a.data->priority>b.data->priority;});
+    std::sort(biomes.begin(), biomes.end(), [](const auto& a, const auto& b) { return a.data->priority == b.data->priority ? a.id < b.id : a.data->priority > b.data->priority; });
     if (live && (waters.size() > 8 || biomes.size() > 32)) {
         return LivePreviewBudgetExceeded();
     }
@@ -1080,7 +1138,11 @@ OpResult PreparePcg(OpContext& context,const OpArgs& args,PcgPlan& plan,bool pre
             }
             protect(world.worldPosition);
         }}
-    if (!plan.terrainRefresh) for(const auto& point:protectedPositions)AddVector(guard,point);
+    if (!plan.terrainRefresh) {
+        for (const auto& point : protectedPositions) {
+            AddVector(guard, point);
+        }
+    }
     float waterMargin = 0.0f, pathMargin = 0.0f, embedMargin = 0.0f;
     bool useWaterLevel = false, usePathBand = false;
     for (const auto& rule : plan.profile.rules) {
@@ -1558,8 +1620,7 @@ void PublishDraft(const PcgChange& change,const std::shared_ptr<asset::MeshInsta
     if(auto* current=PlacementAsset(change.path)) {
         *current=*value;
     }
-    AssetDirtyRegistry::RegisterDraft(change.path,change.reference,"PCG MESH INSTANCES",value,
-        [path=change.path, persisted=change.persisted](const asset::MeshInstancesAsset& draft) {
+    AssetDirtyRegistry::RegisterDraft(change.path, change.reference, "PCG MESH INSTANCES", value, [path = change.path, persisted = change.persisted](const asset::MeshInstancesAsset& draft) {
             const auto* current = PlacementAsset(path);
             if (!current || !asset::MeshInstancesAssetsEqual(*current, draft)
                 || !MatchesPersistedPlacement(path, *persisted)
@@ -1569,21 +1630,27 @@ void PublishDraft(const PcgChange& change,const std::shared_ptr<asset::MeshInsta
             persisted->asset = draft;
             // Validate new bytes on the next read instead of parsing a file we just wrote on every save.
             persisted->bytes.clear();
-            return true;
-        },
-        [path=change.path]{(void)asset::AssetManager::ReloadPath(path);});
+            return true; }, [path = change.path] { (void)asset::AssetManager::ReloadPath(path); });
 }
 
 class PcgCommand final:public ICommand {
 public:
     PcgCommand(EditorContext& context,std::vector<PcgChange> changes):m_context(context),m_scene(context.activeScene),
         m_generation(m_scene->GetRenderSceneGeneration()),m_epoch(AssetDirtyRegistry::DiscardEpoch()),m_changes(std::move(changes)){}
-    void Execute() override {std::string diagnostic;(void)TryExecute(diagnostic);}
-    void Undo() override {std::string diagnostic;(void)TryUndo(diagnostic);}
-    bool TryExecute(std::string& diagnostic) override {return Apply(true,diagnostic);}
-    bool TryUndo(std::string& diagnostic) override {return Apply(false,diagnostic);}
-    bool SupportsLegacyComposition() const override {return false;}
-    std::string GetDescription() const override {return "Generate World PCG";}
+    void Execute() override
+    {
+        std::string diagnostic;
+        (void)TryExecute(diagnostic);
+    }
+    void Undo() override
+    {
+        std::string diagnostic;
+        (void)TryUndo(diagnostic);
+    }
+    bool TryExecute(std::string& diagnostic) override { return Apply(true, diagnostic); }
+    bool TryUndo(std::string& diagnostic) override { return Apply(false, diagnostic); }
+    bool SupportsLegacyComposition() const override { return false; }
+    std::string GetDescription() const override { return "Generate World PCG"; }
     bool ApplyValidated(bool after, std::string& diagnostic)
     {
         if (after == m_applied || !Editable(m_context) || m_context.activeScene != m_scene
@@ -1604,8 +1671,12 @@ public:
         for(const auto& change:m_changes){
             const asset::MeshInstancesAsset* current = nullptr;
             auto* owner=m_scene->GetGameObject(change.identity->entity);
-            if(!m_applied&&change.created){if(m_scene->FindByGuid(change.ownerId)){diagnostic="PCG owner ID has been claimed";return false;}}
-            else {
+            if (!m_applied && change.created) {
+                if (m_scene->FindByGuid(change.ownerId)) {
+                    diagnostic = "PCG owner ID has been claimed";
+                    return false;
+                }
+            } else {
                 const auto* component=owner?owner->GetComponent<scene::InstancedMeshComponent>():nullptr;
                 const auto* metadata=owner?owner->GetComponent<scene::WorldPcgGeneratedComponent>():nullptr;
                 const auto& expectedMetadata=m_applied?change.afterMetadata:*change.beforeMetadata;
@@ -1678,7 +1749,15 @@ private:
             diagnostic="PCG scene object budget exceeded";
             return false;
         }
-        for(const auto& change:m_changes){if(after)PublishDraft(change,change.afterAsset);else if(change.reuse)PublishDraft(change,change.beforeAsset);else AssetDirtyRegistry::MarkClean(change.path);}
+        for (const auto& change : m_changes) {
+            if (after) {
+                PublishDraft(change, change.afterAsset);
+            } else if (change.reuse) {
+                PublishDraft(change, change.beforeAsset);
+            } else {
+                AssetDirtyRegistry::MarkClean(change.path);
+            }
+        }
         for(auto& change:m_changes){
             auto* owner=m_scene->GetGameObject(change.identity->entity);
             if(!after&&change.created) {
@@ -1722,7 +1801,11 @@ private:
         diagnostic.clear();
         return true;
     }
-    EditorContext& m_context;scene::Scene* m_scene;uint64_t m_generation,m_epoch;std::vector<PcgChange> m_changes;bool m_applied=false;
+    EditorContext& m_context;
+    scene::Scene* m_scene;
+    uint64_t m_generation, m_epoch;
+    std::vector<PcgChange> m_changes;
+    bool m_applied = false;
 };
 
 OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::WorldCellBounds> terrainEdits = {},
@@ -1742,7 +1825,11 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
     auto& ctx=context.ctx;
     auto& scene=*ctx.activeScene;
     std::map<GroupKey,const scene::WorldPcgCellGroup*> desired;for(const auto& group:plan.generated.groups)desired.emplace(GroupKey{group.cell,group.ruleKey},&group);
-    std::set<GroupKey> touched;for(const auto& [key,group]:desired){(void)group;touched.insert(key);}
+    std::set<GroupKey> touched;
+    for (const auto& [key, group] : desired) {
+        (void)group;
+        touched.insert(key);
+    }
     for(const auto& [key,owned]:plan.owned){
         if (plan.terrainRefresh && (owned.outside || owned.IsProtected())) {
             continue;
@@ -1752,9 +1839,19 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             return OpResult::Err("PCG_CONFLICT","Generated snapshot or transform is invalid");
         }
         const auto matrix = owned.world.GetWorldMatrix();
-        for(const auto& p:snapshot->placements)if(p.active){const auto v=matrix*math::Vector4{p.position,1};if(InBounds(plan.profile.bounds,{v.x,v.y,v.z})){touched.insert(key);break;}}
+        for (const auto& p : snapshot->placements) {
+            if (p.active) {
+                const auto v = matrix * math::Vector4{p.position, 1};
+                if (InBounds(plan.profile.bounds, {v.x, v.y, v.z})) {
+                    touched.insert(key);
+                    break;
+                }
+            }
+        }
     }
-    std::vector<PcgChange> changes;size_t keptOutside=0;std::unordered_set<std::string> plannedOwners;
+    std::vector<PcgChange> changes;
+    size_t keptOutside = 0;
+    std::unordered_set<std::string> plannedOwners;
     std::optional<PlacementReferences> references;
     std::size_t totalPlacements = 0;
     if (plan.terrainRefresh) for (auto& [key, owned] : plan.owned) {
@@ -1792,7 +1889,9 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             }
             plannedOwners.insert(change.ownerId);
         }
-        std::vector<renderer::InstancePlacement> placements;std::vector<asset::InstanceMeshPart> parts;std::vector<float> lods;
+        std::vector<renderer::InstancePlacement> placements;
+        std::vector<asset::InstanceMeshPart> parts;
+        std::vector<float> lods;
         if(owned){
             const auto& snapshot=owned->snapshot;
             const auto& world = owned->world;
@@ -1812,9 +1911,7 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             if(!placements.empty()){
                 const auto oldParts=owned->asset->instances.Parts();
                 const auto oldLods=owned->asset->instances.LodHeights();
-                const bool same=owned->metadata->includeHlod==group.includeHlod&&oldParts.size()==group.parts.size()&&oldLods.size()==group.lodHeights.size()
-                    &&std::equal(oldLods.begin(),oldLods.end(),group.lodHeights.begin())
-                    &&std::equal(oldParts.begin(),oldParts.end(),group.parts.begin(),[](const auto& a,const auto& b){return a.meshPath==b.meshPath&&a.materialPath==b.materialPath&&a.lod==b.lod;});
+                const bool same = owned->metadata->includeHlod == group.includeHlod && oldParts.size() == group.parts.size() && oldLods.size() == group.lodHeights.size() && std::equal(oldLods.begin(), oldLods.end(), group.lodHeights.begin()) && std::equal(oldParts.begin(), oldParts.end(), group.parts.begin(), [](const auto& a, const auto& b) { return a.meshPath == b.meshPath && a.materialPath == b.materialPath && a.lod == b.lod; });
                 if(!same)return OpResult::Err("PCG_PARTIAL_DEFINITION_CHANGE","Changing a rule definition requires regenerating all its owned rows or using a new rule key");}
             parts=group.parts;
             lods=group.lodHeights;
@@ -1888,8 +1985,14 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
             }
             change.after=*owned->component;
         }
-        if(!change.reuse){const auto file=asset::AssetDatabase::GenerateGuid();const auto folder=asset::AssetDatabase::DeriveGuid(plan.volume->instanceId,"PCG Assets");change.path=ctx.projectRoot+"/Assets/World/PCG/"+folder+"/"+file+".meshinstances";
-            if(util::file_io::Exists(util::path_util::FromUtf8(change.path)))return OpResult::Err("PCG_FILE_CONFLICT","PCG output path already exists without exclusive ownership: "+change.path);}
+        if (!change.reuse) {
+            const auto file = asset::AssetDatabase::GenerateGuid();
+            const auto folder = asset::AssetDatabase::DeriveGuid(plan.volume->instanceId, "PCG Assets");
+            change.path = ctx.projectRoot + "/Assets/World/PCG/" + folder + "/" + file + ".meshinstances";
+            if (util::file_io::Exists(util::path_util::FromUtf8(change.path))) {
+                return OpResult::Err("PCG_FILE_CONFLICT", "PCG output path already exists without exclusive ownership: " + change.path);
+            }
+        }
         changes.push_back(std::move(change));
     }
     if(changes.empty()) {
@@ -1954,7 +2057,13 @@ OpResult BakePcg(OpContext& context, const OpArgs& args, std::span<const scene::
 } // namespace world_pcg_authoring
 
 OpResult PreviewWorldPcg(OpContext& context,const OpArgs& args)
-{world_pcg_authoring::PcgPlan plan;if(auto result=world_pcg_authoring::PreparePcg(context,args,plan,true);!result.ok)return result;return OpResult::Data(std::move(plan.summary));}
+{
+    world_pcg_authoring::PcgPlan plan;
+    if (auto result = world_pcg_authoring::PreparePcg(context, args, plan, true); !result.ok) {
+        return result;
+    }
+    return OpResult::Data(std::move(plan.summary));
+}
 
 bool SameWorldPcgProfile(EditorContext& context, const std::string& first, const std::string& second)
 {
@@ -1969,7 +2078,10 @@ bool SameWorldPcgProfile(EditorContext& context, const std::string& first, const
     std::error_code error;
     return std::filesystem::equivalent(util::path_util::FromUtf8(path), util::path_util::FromUtf8(other), error);
 }
-OpResult GenerateWorldPcg(OpContext& context,const OpArgs& args) {return world_pcg_authoring::BakePcg(context,args);}
+OpResult GenerateWorldPcg(OpContext& context, const OpArgs& args)
+{
+    return world_pcg_authoring::BakePcg(context, args);
+}
 
 namespace {
 
@@ -2193,9 +2305,7 @@ std::unique_ptr<ICommand> RefreshTerrainPcg(OpContext& context, std::span<const 
     }
     const auto description = terrainCommand->GetDescription();
     const auto history = std::make_shared<TerrainPcgHistory>(context.ctx, std::move(terrainCommand), std::move(generated));
-    return std::make_unique<CheckedLambdaCommand>(description,
-        [history](std::string& reason) { return history->Apply(true, reason); },
-        [history](std::string& reason) { return history->Apply(false, reason); });
+    return std::make_unique<CheckedLambdaCommand>(description, [history](std::string& reason) { return history->Apply(true, reason); }, [history](std::string& reason) { return history->Apply(false, reason); });
 }
 
 } // namespace fbzz::editor
@@ -2211,7 +2321,8 @@ namespace world_pcg_profile_draft {
 bool ReadProfileBytes(const std::string& path, std::string& bytes)
 {
     // The filesystem::path overload is binary; the string overload normalizes CRLF on Windows.
-    std::error_code error;const auto size=std::filesystem::file_size(util::path_util::FromUtf8(path),error);
+    std::error_code error;
+    const auto size = std::filesystem::file_size(util::path_util::FromUtf8(path), error);
     if(error||size>8*1024*1024) {
         return false;
     }
@@ -2254,8 +2365,9 @@ template<typename T> bool Same(const T& a,const T& b)
 
 template<typename Ignored> std::string SnapshotMetadata(scene::Scene& scene,scene::GameObject& node)
 {
-    std::ostringstream out;out<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    const auto text=[&](std::string_view value){out<<value.size()<<':'<<value<<';';};
+    std::ostringstream out;
+    out << std::setprecision(std::numeric_limits<float>::max_digits10);
+    const auto text = [&](std::string_view value) { out << value.size() << ':' << value << ';'; };
     text(node.instanceId);
     text(node.name);
     text(node.tag);
@@ -2264,7 +2376,7 @@ template<typename Ignored> std::string SnapshotMetadata(scene::Scene& scene,scen
     text(node.prefabSourceSnapshot);
     text(node.GetParent()?node.GetParent()->instanceId:std::string{});
     out<<node.layer<<';'<<node.activeSelf()<<';'<<node.IsRuntimeGenerated()<<';';
-    const auto vec=[&](const math::Vector3& v){out<<v.x<<','<<v.y<<','<<v.z<<';';};
+    const auto vec = [&](const math::Vector3& v) { out << v.x << ',' << v.y << ',' << v.z << ';'; };
     vec(node.transform.position);
     vec(node.transform.scale);
     const auto q=node.transform.rotation;
@@ -2318,7 +2430,11 @@ template<typename T> std::shared_ptr<uint64_t> LifetimeToken(WorldPcgAuthoringSt
 {
     auto& table=state.LifetimeTokens<T>();
     PruneExpiredTokens(table.tokens, table.nextPrune);
-    if(lifetime){if(auto token=table.tokens[lifetime].lock())return token;}
+    if (lifetime) {
+        if (auto token = table.tokens[lifetime].lock()) {
+            return token;
+        }
+    }
     auto token=std::make_shared<uint64_t>(lifetime);
     if(lifetime) {
         table.tokens[lifetime]=token;
@@ -2348,7 +2464,8 @@ public:
         :m_context(context),m_scene(context.editScene),m_generation(m_scene->GetRenderSceneGeneration()),
          m_id(std::move(id)),m_before(std::move(before)),m_after(std::move(after)),m_created(created),m_label(std::move(label))
     {
-        scene::EntityID entity{};uint64_t lifetime=0;
+        scene::EntityID entity{};
+        uint64_t lifetime = 0;
         if(auto* node=m_scene->FindByGuid(m_id)) {
             entity=node->GetID();
             lifetime=m_scene->GetComponentLifetime<T>(entity);
@@ -2357,11 +2474,19 @@ public:
         m_identity=NodeToken(AuthoringState(context),m_generation,m_id,entity);
         m_lifetime=LifetimeToken<T>(AuthoringState(context),lifetime);
     }
-    std::string GetDescription() const override{return m_label;}
-    bool SupportsLegacyComposition() const override{return false;}
-    void Execute() override{std::string reason;(void)TryExecute(reason);}
-    void Undo() override{std::string reason;(void)TryUndo(reason);}
-    bool ValidateHistory(std::string& reason) const override{return Check(reason);}
+    std::string GetDescription() const override { return m_label; }
+    bool SupportsLegacyComposition() const override { return false; }
+    void Execute() override
+    {
+        std::string reason;
+        (void)TryExecute(reason);
+    }
+    void Undo() override
+    {
+        std::string reason;
+        (void)TryUndo(reason);
+    }
+    bool ValidateHistory(std::string& reason) const override { return Check(reason); }
     bool TryExecute(std::string& reason) override
     {
         if(m_applied) {
@@ -2371,7 +2496,14 @@ public:
             return false;
         }
         auto* node=m_scene->FindByGuid(m_id);
-        if(m_created){node=m_scene->TryCreateGameObject("World PCG Volume");if(!node)return Reject(reason,"Scene entity capacity exhausted");node->instanceId=m_id;m_identity->entity=node->GetID();}
+        if (m_created) {
+            node = m_scene->TryCreateGameObject("World PCG Volume");
+            if (!node) {
+                return Reject(reason, "Scene entity capacity exhausted");
+            }
+            node->instanceId = m_id;
+            m_identity->entity = node->GetID();
+        }
         Apply(*node,m_after);
         m_applied=true;
         Capture(*node);
@@ -2393,14 +2525,17 @@ public:
         auto* node=m_scene->FindByGuid(m_id);
         if(m_created){
             size_t count=0;
-            scene::ForEachRegisteredComponent([&]<typename U,typename Registration>(){(void)sizeof(Registration);if(m_scene->HasComponent<U>(m_identity->entity))++count;});
+            scene::ForEachRegisteredComponent([&]<typename U, typename Registration>() {(void)sizeof(Registration);if(m_scene->HasComponent<U>(m_identity->entity)){++count;
+} });
             if(count!=1||node->GetChildCount()!=0) {
                 return Reject(reason,"Created PCG volume contains manual additions");
             }
             if(!m_scene->DestroyGameObject(m_identity->entity)) {
                 return Reject(reason,"PCG volume could not be removed");
             }
-            *m_lifetime=0;m_identity->entity={};m_metadata.clear();
+            *m_lifetime = 0;
+            m_identity->entity = {};
+            m_metadata.clear();
         }else {
             Apply(*node,m_before);
             Capture(*node);
@@ -2414,14 +2549,27 @@ public:
         return true;
     }
 private:
-    static bool Reject(std::string& reason,const char* text){reason=text;return false;}
+    static bool Reject(std::string& reason, const char* text)
+    {
+        reason = text;
+        return false;
+    }
     bool Check(std::string& reason) const
     {
         if(!world_pcg_authoring::Editable(m_context)||m_context.editScene!=m_scene||m_scene->GetRenderSceneGeneration()!=m_generation) {
             return Reject(reason,"PCG editing Scene changed");
         }
         auto* node=m_scene->FindByGuid(m_id);
-        if(m_created&&!m_applied){if(node)return Reject(reason,"PCG volume identity is already occupied");if(!m_scene->CanCreateGameObjects())return Reject(reason,"Scene entity capacity exhausted");reason.clear();return true;}
+        if (m_created && !m_applied) {
+            if (node) {
+                return Reject(reason, "PCG volume identity is already occupied");
+            }
+            if (!m_scene->CanCreateGameObjects()) {
+                return Reject(reason, "Scene entity capacity exhausted");
+            }
+            reason.clear();
+            return true;
+        }
         if(!node||node->GetID()!=m_identity->entity||SnapshotMetadata<T>(*m_scene,*node)!=m_metadata) {
             return Reject(reason,"PCG node was changed outside this command");
         }
@@ -2435,19 +2583,44 @@ private:
         return true;
     }
     void Apply(scene::GameObject& node,const std::optional<T>& value)
-    {if(value){if(auto* current=node.GetComponent<T>())*current=*value;else node.AddComponent<T>(*value);}else node.RemoveComponent<T>();}
-    void Capture(scene::GameObject& node){*m_lifetime=m_scene->GetComponentLifetime<T>(node.GetID());if(*m_lifetime)AuthoringState(m_context).LifetimeTokens<T>().tokens[*m_lifetime]=m_lifetime;m_metadata=SnapshotMetadata<T>(*m_scene,node);}
-    EditorContext& m_context;scene::Scene* m_scene;uint64_t m_generation=0;
-    std::shared_ptr<uint64_t> m_lifetime;std::shared_ptr<NodeIdentity> m_identity;
-    std::string m_id,m_metadata;std::optional<T> m_before,m_after;
-    bool m_created=false,m_applied=false;std::string m_label;
+    {
+        if (value) {
+            if (auto* current = node.GetComponent<T>()) {
+                *current = *value;
+            } else {
+                node.AddComponent<T>(*value);
+            }
+        } else {
+            node.RemoveComponent<T>();
+        }
+    }
+    void Capture(scene::GameObject& node)
+    {
+        *m_lifetime = m_scene->GetComponentLifetime<T>(node.GetID());
+        if (*m_lifetime) {
+            AuthoringState(m_context).LifetimeTokens<T>().tokens[*m_lifetime] = m_lifetime;
+        }
+        m_metadata = SnapshotMetadata<T>(*m_scene, node);
+    }
+    EditorContext& m_context;
+    scene::Scene* m_scene;
+    uint64_t m_generation = 0;
+    std::shared_ptr<uint64_t> m_lifetime;
+    std::shared_ptr<NodeIdentity> m_identity;
+    std::string m_id, m_metadata;
+    std::optional<T> m_before, m_after;
+    bool m_created = false, m_applied = false;
+    std::string m_label;
 };
 
 template<typename T> OpResult ApplyChecked(EditorContext& context,std::string node,std::optional<T> before,
     std::optional<T> after,bool created,const char* label)
 {
     auto command=std::make_unique<CheckedPcgComponentCommand<T>>(context,node,std::move(before),std::move(after),created,label);
-    std::string reason;if(!command->TryExecute(reason))return OpResult::Err("CONFLICT",reason);
+    std::string reason;
+    if (!command->TryExecute(reason)) {
+        return OpResult::Err("CONFLICT", reason);
+    }
     auto data=OpData::MakeObject();
     data.Set("node",node);
     data.Set("volume",node);
@@ -2477,7 +2650,12 @@ OpResult InspectWorldPcgProfile(OpContext& context,const OpArgs& args)
             }
             profile = scene::CreateRockNaturePcgProfile(rock, pebble);
         } else {
-            scene::WorldPcgRule rule;rule.key="trees";rule.name="Trees";rule.parts={{"primitive:cube","Assets/Materials/Default.mat",0}};rule.lodHeights={0};profile.rules.push_back(std::move(rule));
+            scene::WorldPcgRule rule;
+            rule.key = "trees";
+            rule.name = "Trees";
+            rule.parts = {{"primitive:cube", "Assets/Materials/Default.mat", 0}};
+            rule.lodHeights = {0};
+            profile.rules.push_back(std::move(rule));
         }
         if(!scene::SerializeWorldPcgProfile(profile,text,diagnostic)) {
             return OpResult::Err("BAD_PROFILE",diagnostic);
@@ -2532,16 +2710,24 @@ OpResult SaveWorldPcgProfile(OpContext& context,const OpArgs& args)
     if(path.empty()) {
         return OpResult::Err("BAD_PATH","Choose a .pcg path inside the project Assets directory");
     }
-    std::string diagnostic;scene::WorldPcgProfile profile;
+    std::string diagnostic;
+    scene::WorldPcgProfile profile;
     if(!scene::DeserializeWorldPcgProfile(args.GetString("text"),profile,diagnostic)) {
         return OpResult::Err("BAD_PROFILE",diagnostic);
     }
-    std::string canonical;if(!scene::SerializeWorldPcgProfile(profile,canonical,diagnostic))return OpResult::Err("BAD_PROFILE",diagnostic);
-    std::error_code error;const bool exists=std::filesystem::exists(util::path_util::FromUtf8(path),error);
+    std::string canonical;
+    if (!scene::SerializeWorldPcgProfile(profile, canonical, diagnostic)) {
+        return OpResult::Err("BAD_PROFILE", diagnostic);
+    }
+    std::error_code error;
+    const bool exists = std::filesystem::exists(util::path_util::FromUtf8(path), error);
     if(error) {
         return OpResult::Err("IO_FAILED","Cannot inspect the current profile file");
     }
-    std::string before;if(exists&&!ReadProfileBytes(path,before))return OpResult::Err("IO_FAILED","Cannot read the current profile file");
+    std::string before;
+    if (exists && !ReadProfileBytes(path, before)) {
+        return OpResult::Err("IO_FAILED", "Cannot read the current profile file");
+    }
     if(args.Has("expected")&&args.GetString("expected")!=(exists?world_pcg_authoring::HashText(before):std::string{})) {
         return OpResult::Err("CONFLICT","Profile changed since it was inspected");
     }
@@ -2560,7 +2746,10 @@ OpResult SaveWorldPcgProfile(OpContext& context,const OpArgs& args)
         return OpResult::Err("META_FAILED","Profile was saved but its metadata could not be registered: "+path);
     }
     context.ctx.requests.Post(request::RefreshAssetBrowser{});
-    std::string saved;if(!ReadProfileBytes(path,saved))return OpResult::Err("IO_FAILED","Profile was saved but could not be read back: "+path);
+    std::string saved;
+    if (!ReadProfileBytes(path, saved)) {
+        return OpResult::Err("IO_FAILED", "Profile was saved but could not be read back: " + path);
+    }
     return OpResult::Data(ProfileData(path,saved,profile));
 }
 
@@ -2579,7 +2768,12 @@ OpResult ConfigureWorldPcgVolume(OpContext& context,const OpArgs& args)
     if(!requested.empty()&&!node) {
         return OpResult::Err("NOT_FOUND","PCG volume node does not exist");
     }
-    std::optional<scene::WorldPcgVolumeComponent> before;if(node)if(const auto* old=node->GetComponent<scene::WorldPcgVolumeComponent>())before=*old;
+    std::optional<scene::WorldPcgVolumeComponent> before;
+    if (node) {
+        if (const auto* old = node->GetComponent<scene::WorldPcgVolumeComponent>()) {
+            before = *old;
+        }
+    }
     scene::WorldPcgVolumeComponent after=before.value_or(scene::WorldPcgVolumeComponent{});
     const auto input=args.Has("profile")?args.GetString("profile"):after.profilePath;
     if(input.empty()) {
@@ -2589,7 +2783,11 @@ OpResult ConfigureWorldPcgVolume(OpContext& context,const OpArgs& args)
     if(path.empty()) {
         return OpResult::Err("BAD_PATH","Choose an existing .pcg profile in project Assets");
     }
-    scene::WorldPcgProfile profile;std::string diagnostic;if(!scene::LoadWorldPcgProfile(path,profile,diagnostic))return OpResult::Err("BAD_PROFILE",diagnostic);
+    scene::WorldPcgProfile profile;
+    std::string diagnostic;
+    if (!scene::LoadWorldPcgProfile(path, profile, diagnostic)) {
+        return OpResult::Err("BAD_PROFILE", diagnostic);
+    }
     if(args.Has("boundsMin")!=args.Has("boundsMax")) {
         return OpResult::Err("BAD_ARG","Provide both boundsMin and boundsMax");
     }
@@ -2616,8 +2814,20 @@ OpResult ConfigureWorldPcgVolume(OpContext& context,const OpArgs& args)
     if(after.overrideBounds) {
         profile.bounds={after.boundsMin,after.boundsMax};
     }
-    if(args.Has("seed")){const int seed=args.GetInt("seed",-1);if(seed< -1)return OpResult::Err("BAD_ARG","Seed must be -1 or a nonnegative Int");after.overrideSeed=seed>=0;after.seed=seed>=0?seed:1;}
-    if(after.overrideSeed){if(after.seed<0)return OpResult::Err("BAD_ARG","Seed override must be nonnegative");profile.seed=static_cast<uint64_t>(after.seed);}
+    if (args.Has("seed")) {
+        const int seed = args.GetInt("seed", -1);
+        if (seed < -1) {
+            return OpResult::Err("BAD_ARG", "Seed must be -1 or a nonnegative Int");
+        }
+        after.overrideSeed = seed >= 0;
+        after.seed = seed >= 0 ? seed : 1;
+    }
+    if (after.overrideSeed) {
+        if (after.seed < 0) {
+            return OpResult::Err("BAD_ARG", "Seed override must be nonnegative");
+        }
+        profile.seed = static_cast<uint64_t>(after.seed);
+    }
     if(!scene::ValidateWorldPcgProfile(profile,diagnostic)) {
         return OpResult::Err("BAD_ARG",diagnostic);
     }

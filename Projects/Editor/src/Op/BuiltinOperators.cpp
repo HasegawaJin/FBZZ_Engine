@@ -86,10 +86,10 @@ void EditorApp::RegisterBuiltinOperators()
 
     // 共通の述語
     // メニュー・ホットキー・パレットは同じ条件を共有する。
-    const auto hasScene      = [](const OpContext& c, const OpArgs&) { return c.ctx.activeScene != nullptr; };
-    const auto inPrefabEdit  = [](const OpContext& c, const OpArgs&) { return c.ctx.InPrefabEditMode(); };
-    const auto hasSelection  = [](const OpContext& c, const OpArgs&) { return !c.ctx.selectedEntities.empty(); };
-    const auto inEditor      = [this](const OpContext&, const OpArgs&) { return m_playMode.IsInEditor(); };
+    const auto hasScene = [](const OpContext& c, const OpArgs&) { return c.ctx.activeScene != nullptr; };
+    const auto inPrefabEdit = [](const OpContext& c, const OpArgs&) { return c.ctx.InPrefabEditMode(); };
+    const auto hasSelection = [](const OpContext& c, const OpArgs&) { return !c.ctx.selectedEntities.empty(); };
+    const auto inEditor = [this](const OpContext&, const OpArgs&) { return m_playMode.IsInEditor(); };
 
     // 「シーンを編集できる状態か」— Play 中と Prefab 編集中は対象が違う。
     const auto canEditScene = [hasScene, inEditor](const OpContext& c, const OpArgs& a) {
@@ -101,11 +101,7 @@ void EditorApp::RegisterBuiltinOperators()
 
     // File
     // Prefab 編集中にシーンを新規作成/切り替えできてはいけない。
-    add("scene.new", "New Scene", "File",
-        "編集中のシーンを閉じて新しいシーンを作る。未保存の変更があれば確認する。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestNewScene(); return OpResult::Ok(); },
-        [inPrefabEdit](const OpContext& c, const OpArgs& a) { return !inPrefabEdit(c, a); }, {}, OpDialog::POSSIBLE);
+    add("scene.new", "New Scene", "File", "編集中のシーンを閉じて新しいシーンを作る。未保存の変更があれば確認する。", OpKind::Action, [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestNewScene(); return OpResult::Ok(); }, [inPrefabEdit](const OpContext& c, const OpArgs& a) { return !inPrefabEdit(c, a); }, {}, OpDialog::POSSIBLE);
 
     // path を渡す呼び出し (AI バス) はダイアログを開かず直接実行する。
     m_operators.Register(MakeSceneOpenOperator([this]() { m_sceneDocument->RequestOpenSceneFromDialog(); }));
@@ -124,41 +120,20 @@ void EditorApp::RegisterBuiltinOperators()
         return OpResult::Ok();
     }));
 
-    add("scene.save_as", "Save Scene As...", "File",
-        "保存先を選び直してシーンを保存する。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_sceneDocument->SaveSceneAsDialog(true); return OpResult::Ok(); },
-        [hasScene, inPrefabEdit](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && !inPrefabEdit(c, a); },
-        {}, OpDialog::REQUIRED);
+    add("scene.save_as", "Save Scene As...", "File", "保存先を選び直してシーンを保存する。", OpKind::Action, [this](OpContext&, const OpArgs&) { m_sceneDocument->SaveSceneAsDialog(true); return OpResult::Ok(); }, [hasScene, inPrefabEdit](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && !inPrefabEdit(c, a); }, {}, OpDialog::REQUIRED);
 
-    add("asset.save_all", "Save All Assets", "File",
-        "未保存の編集を持つアセットをまとめて保存する。",
-        OpKind::Action,
-        [](OpContext&, const OpArgs&) {
+    add("asset.save_all", "Save All Assets", "File", "未保存の編集を持つアセットをまとめて保存する。", OpKind::Action, [](OpContext&, const OpArgs&) {
             if (AssetDirtyRegistry::SaveAll() != 0 || AssetDirtyRegistry::HasAny()) {
                 return OpResult::Err("ASSET_SAVE_FAILED", "Some assets could not be saved.");
             }
-            return OpResult::Ok();
-        },
-        [](const OpContext&, const OpArgs&) { return AssetDirtyRegistry::HasAny(); });
+            return OpResult::Ok(); }, [](const OpContext&, const OpArgs&) { return AssetDirtyRegistry::HasAny(); });
 
-    add("app.exit", "Exit", "File",
-        "エディターを終了する。未保存の変更があれば確認する。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestExit(); return OpResult::Ok(); }, {}, {}, OpDialog::POSSIBLE);
+    add("app.exit", "Exit", "File", "エディターを終了する。未保存の変更があれば確認する。", OpKind::Action, [this](OpContext&, const OpArgs&) { m_sceneDocument->RequestExit(); return OpResult::Ok(); }, {}, {}, OpDialog::POSSIBLE);
 
     // Edit
-    add("edit.undo", "Undo", "Edit",
-        "直前の編集を取り消す。",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) { return c.undo.Undo() ? OpResult::Ok() : OpResult::Err("UNDO_CONFLICT", c.undo.LastDiagnostic()); },
-        [](const OpContext& c, const OpArgs&) { return c.undo.CanUndo(); });
+    add("edit.undo", "Undo", "Edit", "直前の編集を取り消す。", OpKind::Action, [](OpContext& c, const OpArgs&) { return c.undo.Undo() ? OpResult::Ok() : OpResult::Err("UNDO_CONFLICT", c.undo.LastDiagnostic()); }, [](const OpContext& c, const OpArgs&) { return c.undo.CanUndo(); });
 
-    add("edit.redo", "Redo", "Edit",
-        "取り消した編集をやり直す。",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) { return c.undo.Redo() ? OpResult::Ok() : OpResult::Err("REDO_CONFLICT", c.undo.LastDiagnostic()); },
-        [](const OpContext& c, const OpArgs&) { return c.undo.CanRedo(); });
+    add("edit.redo", "Redo", "Edit", "取り消した編集をやり直す。", OpKind::Action, [](OpContext& c, const OpArgs&) { return c.undo.Redo() ? OpResult::Ok() : OpResult::Err("REDO_CONFLICT", c.undo.LastDiagnostic()); }, [](const OpContext& c, const OpArgs&) { return c.undo.CanRedo(); });
 
     // Mutation は Undo コマンドを返し、レジストリだけが UndoStack へ積む。
     add("edit.delete_selected", "Delete Selected", "Edit",
@@ -287,22 +262,20 @@ void EditorApp::RegisterBuiltinOperators()
         hasSelection);
 
     // 軸ビュー操作はメニュー・パレット・ホットキー・AI で同じ経路を共有する。
-    add("view.toggle_projection", "Toggle Orthographic", "Viewport",
-        "Scene View を遠近投影 / 平行投影で切り替える。",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) {
+    add("view.toggle_projection", "Toggle Orthographic", "Viewport", "Scene View を遠近投影 / 平行投影で切り替える。", OpKind::Action, [](OpContext& c, const OpArgs&) {
             if (!c.ctx.editorCamera) {
                 return OpResult::Err("NO_CAMERA", "Scene View カメラがありません");
             }
             SetEditorCameraProjection(c.ctx,
                 IsEditorCameraOrthographic(c.ctx) ? renderer::ProjectionMode::Perspective
                                                   : renderer::ProjectionMode::Orthographic);
-            return OpResult::Ok();
-        },
-        {},
-        [](const OpContext& c, const OpArgs&) { return IsEditorCameraOrthographic(c.ctx); });
+            return OpResult::Ok(); }, {}, [](const OpContext& c, const OpArgs&) { return IsEditorCameraOrthographic(c.ctx); });
 
-    struct AxisViewEntry { const char* id; const char* label; AxisView view; };
+    struct AxisViewEntry {
+        const char* id;
+        const char* label;
+        AxisView view;
+    };
     static constexpr AxisViewEntry kAxisViews[] = {
         { "view.axis_front",  "View Front",  AxisView::Front  },
         { "view.axis_back",   "View Back",   AxisView::Back   },
@@ -393,14 +366,9 @@ void EditorApp::RegisterBuiltinOperators()
             return c.ctx.gizmoPivot == EditorContext::GizmoPivot::Center;
         });
 
-    add("gizmo.toggle_snap", "Toggle Grid Snap", "Gizmo",
-        "グリッドスナップの ON / OFF を切り替える。",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) {
+    add("gizmo.toggle_snap", "Toggle Grid Snap", "Gizmo", "グリッドスナップの ON / OFF を切り替える。", OpKind::Action, [](OpContext& c, const OpArgs&) {
             c.ctx.snapEnabled = !c.ctx.snapEnabled;
-            return OpResult::Ok();
-        }, gizmoEnabled,
-        [](const OpContext& c, const OpArgs&) { return c.ctx.snapEnabled; });
+            return OpResult::Ok(); }, gizmoEnabled, [](const OpContext& c, const OpArgs&) { return c.ctx.snapEnabled; });
 
     // Play
     RegisterStandalonePlayOperators(m_operators);
@@ -411,63 +379,31 @@ void EditorApp::RegisterBuiltinOperators()
             || c.ctx.hotReloadState == EditorContext::HotReloadState::Reloading;
     };
 
-    add("play.start", "Play", "Play",
-        "Play モードを開始する。",
-        OpKind::Action,
-        [this](OpContext& c, const OpArgs&) { m_playMode.StartSession(false, c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); },
-        [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) {
-            return hasScene(c, a) && inEditor(c, a) && !m_standalonePlay.IsActive()
-                && !m_playMode.IsShadowBakePending() && !buildBusy(c, a);
-        });
+    add("play.start", "Play", "Play", "Play モードを開始する。", OpKind::Action, [this](OpContext& c, const OpArgs&) { m_playMode.StartSession(false, c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); }, [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) { return hasScene(c, a) && inEditor(c, a) && !m_standalonePlay.IsActive() && !m_playMode.IsShadowBakePending() && !buildBusy(c, a); });
 
-    add("play.stop", "Stop", "Play",
-        "Play モードを停止して編集状態へ戻す。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_playMode.StopSession(); return OpResult::Ok(); },
-        [this, hasScene, inEditor](const OpContext& c, const OpArgs& a) {
-            return m_playMode.IsShadowBakePending() || m_standalonePlay.IsActive() || (hasScene(c, a) && !inEditor(c, a));
-        });
+    add("play.stop", "Stop", "Play", "Play モードを停止して編集状態へ戻す。", OpKind::Action, [this](OpContext&, const OpArgs&) { m_playMode.StopSession(); return OpResult::Ok(); }, [this, hasScene, inEditor](const OpContext& c, const OpArgs& a) { return m_playMode.IsShadowBakePending() || m_standalonePlay.IsActive() || (hasScene(c, a) && !inEditor(c, a)); });
 
     // 開始と停止を 1 キーへまとめたもの。停止は常に許し、開始だけ buildBusy を見る。
-    add("play.toggle", "Play / Stop", "Play",
-        "Play モードを開始/停止する。",
-        OpKind::Action,
-        [this](OpContext& c, const OpArgs&) { m_playMode.ToggleSession(c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); },
-        [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) {
+    add("play.toggle", "Play / Stop", "Play", "Play モードを開始/停止する。", OpKind::Action, [this](OpContext& c, const OpArgs&) { m_playMode.ToggleSession(c.source == OpInvocationSource::INTERACTIVE); return OpResult::Ok(); }, [this, hasScene, inEditor, buildBusy](const OpContext& c, const OpArgs& a) {
             if (m_standalonePlay.IsActive() || m_playMode.IsShadowBakePending()) {
                 return true;
             }
             if (!hasScene(c, a)) {
                 return false;
             }
-            return inEditor(c, a) ? !buildBusy(c, a) : true;
-        });
+            return inEditor(c, a) ? !buildBusy(c, a) : true; });
 
-    add("play.pause", "Pause", "Play",
-        "Play 中のシーンを一時停止する / 再開する。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_playMode.Pause(); return OpResult::Ok(); },
-        [inEditor](const OpContext& c, const OpArgs& a) { return !inEditor(c, a); });
+    add("play.pause", "Pause", "Play", "Play 中のシーンを一時停止する / 再開する。", OpKind::Action, [this](OpContext&, const OpArgs&) { m_playMode.Pause(); return OpResult::Ok(); }, [inEditor](const OpContext& c, const OpArgs& a) { return !inEditor(c, a); });
 
-    add("play.step", "Step", "Play",
-        "一時停止中のシーンを 1 フレームだけ進める。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) { m_playMode.RequestStep(); return OpResult::Ok(); },
-        [this](const OpContext&, const OpArgs&) { return m_playMode.IsPaused(); });
+    add("play.step", "Step", "Play", "一時停止中のシーンを 1 フレームだけ進める。", OpKind::Action, [this](OpContext&, const OpArgs&) { m_playMode.RequestStep(); return OpResult::Ok(); }, [this](const OpContext&, const OpArgs&) { return m_playMode.IsPaused(); });
 
     ManagedScriptEditor::RegisterOperator(m_operators);
     RegisterPackageBuildOperators(m_operators);
 
     // Tools
-    add("tools.map_editing_mode", "Map Editing Mode", "Tools",
-        "マップ編集用のレイアウトへ切り替える。",
-        OpKind::Action,
-        [](OpContext& c, const OpArgs&) {
+    add("tools.map_editing_mode", "Map Editing Mode", "Tools", "マップ編集用のレイアウトへ切り替える。", OpKind::Action, [](OpContext& c, const OpArgs&) {
             c.ctx.requests.Post(request::ToggleMapEditingMode{});
-            return OpResult::Ok();
-        },
-        canEditScene,
-        [](const OpContext& c, const OpArgs&) { return c.ctx.mapEditingMode; });
+            return OpResult::Ok(); }, canEditScene, [](const OpContext& c, const OpArgs&) { return c.ctx.mapEditingMode; });
 
     add("tools.build_settings", "Build Settings...", "Tools",
         "ビルド設定を開く。",
@@ -498,15 +434,9 @@ void EditorApp::RegisterBuiltinOperators()
         OpKind::Action,
         [this](OpContext&, const OpArgs&) { m_commandPaletteOpen = true; return OpResult::Ok(); });
 
-    add("panel.shortcut_list", "Shortcut List", "Panels",
-        "ショートカット一覧オーバーレイの表示を切り替える。",
-        OpKind::Action,
-        [this](OpContext&, const OpArgs&) {
+    add("panel.shortcut_list", "Shortcut List", "Panels", "ショートカット一覧オーバーレイの表示を切り替える。", OpKind::Action, [this](OpContext&, const OpArgs&) {
             m_showShortcutsOverlay = !m_showShortcutsOverlay;
-            return OpResult::Ok();
-        },
-        {},
-        [this](const OpContext&, const OpArgs&) { return m_showShortcutsOverlay; });
+            return OpResult::Ok(); }, {}, [this](const OpContext&, const OpArgs&) { return m_showShortcutsOverlay; });
 
     // EditorApp に依存しない操作群
     // パネル操作は m_panels を必要とするため EditorApp のメンバーとして別ファイルへ置く。

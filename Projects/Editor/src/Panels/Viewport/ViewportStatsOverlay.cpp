@@ -17,10 +17,14 @@ namespace {
 ImU32 CullColor(int index)
 {
     switch (index) {
-    case 0:  return EditorTheme::ColorU32(ThemeColor::Accent);
-    case 1:  return EditorTheme::ColorU32(ThemeColor::Secondary);
-    case 2:  return EditorTheme::ColorU32(ThemeColor::Info, 0.75f);
-    default: return EditorTheme::ColorU32(ThemeColor::Warning);
+    case 0:
+        return EditorTheme::ColorU32(ThemeColor::Accent);
+    case 1:
+        return EditorTheme::ColorU32(ThemeColor::Secondary);
+    case 2:
+        return EditorTheme::ColorU32(ThemeColor::Info, 0.75f);
+    default:
+        return EditorTheme::ColorU32(ThemeColor::Warning);
     }
 }
 

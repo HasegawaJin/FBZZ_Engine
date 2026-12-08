@@ -626,14 +626,22 @@ private:
     static const char* AssetTypeName(scene::ScriptAssetType type)
     {
         switch (type) {
-        case scene::ScriptAssetType::Material:      return "Material";
-        case scene::ScriptAssetType::Texture:       return "Texture";
-        case scene::ScriptAssetType::Sprite:        return "Sprite";
-        case scene::ScriptAssetType::AudioClip:     return "AudioClip";
-        case scene::ScriptAssetType::AnimationClip: return "AnimationClip";
-        case scene::ScriptAssetType::Scene:         return "Scene";
-        case scene::ScriptAssetType::Shader:        return "Shader";
-        case scene::ScriptAssetType::VFX:           return "VFX";
+        case scene::ScriptAssetType::Material:
+            return "Material";
+        case scene::ScriptAssetType::Texture:
+            return "Texture";
+        case scene::ScriptAssetType::Sprite:
+            return "Sprite";
+        case scene::ScriptAssetType::AudioClip:
+            return "AudioClip";
+        case scene::ScriptAssetType::AnimationClip:
+            return "AnimationClip";
+        case scene::ScriptAssetType::Scene:
+            return "Scene";
+        case scene::ScriptAssetType::Shader:
+            return "Shader";
+        case scene::ScriptAssetType::VFX:
+            return "VFX";
         }
         return "Unknown";
     }

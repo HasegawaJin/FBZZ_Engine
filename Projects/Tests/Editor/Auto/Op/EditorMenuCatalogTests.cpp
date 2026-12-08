@@ -21,6 +21,7 @@ public:
     const char* GetWindowName() const override { return m_name.c_str(); }
     bool ShowInViewMenu() const override { return m_listed; }
     const char* GetMenuCategory() const override { return m_category; }
+
 protected:
     void OnRenderContent(editor::EditorContext&) override {}
 private:

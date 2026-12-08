@@ -75,18 +75,48 @@ constexpr std::array<std::pair<const char*, std::string WorldPcgRule::*>, 7> OPT
 constexpr std::array<std::tuple<const char*, int WorldPcgRule::*, int>, 2> OPTIONAL_RULE_COUNTS{{
     {"minCanopyCount", &WorldPcgRule::minCanopyCount, 0}, {"maxCanopyCount", &WorldPcgRule::maxCanopyCount, -1}}};
 
-bool Range(float value,float low,float high) { return std::isfinite(value)&&value>=low&&value<=high; }
-bool Fail(std::string& diagnostic,const std::string& message) { diagnostic=message;return false; }
-void Hash(uint64_t& hash,uint64_t value) { hash=(hash^value)*HASH_PRIME; }
-void Hash(uint64_t& hash,std::string_view value) { for(unsigned char c:value)Hash(hash,c);Hash(hash,0); }
-void HashFloat(uint64_t& hash,float value) { Hash(hash,std::bit_cast<uint32_t>(value)); }
-void HashVector(uint64_t& hash,const math::Vector3& v) { HashFloat(hash,v.x);HashFloat(hash,v.y);HashFloat(hash,v.z); }
+bool Range(float value, float low, float high)
+{
+    return std::isfinite(value) && value >= low && value <= high;
+}
+bool Fail(std::string& diagnostic, const std::string& message)
+{
+    diagnostic = message;
+    return false;
+}
+void Hash(uint64_t& hash, uint64_t value)
+{
+    hash = (hash ^ value) * HASH_PRIME;
+}
+void Hash(uint64_t& hash, std::string_view value)
+{
+    for (unsigned char c : value) {
+        Hash(hash, c);
+    }
+    Hash(hash, 0);
+}
+void HashFloat(uint64_t& hash, float value)
+{
+    Hash(hash, std::bit_cast<uint32_t>(value));
+}
+void HashVector(uint64_t& hash, const math::Vector3& v)
+{
+    HashFloat(hash, v.x);
+    HashFloat(hash, v.y);
+    HashFloat(hash, v.z);
+}
 uint64_t Mix(uint64_t value)
 {
-    value^=value>>30;value*=0xbf58476d1ce4e5b9ull;
-    value^=value>>27;value*=0x94d049bb133111ebull;return value^(value>>31);
+    value ^= value >> 30;
+    value *= 0xbf58476d1ce4e5b9ull;
+    value ^= value >> 27;
+    value *= 0x94d049bb133111ebull;
+    return value ^ (value >> 31);
 }
-float Unit(uint64_t key,uint64_t stream) { return static_cast<float>(Mix(key+stream*0x9e3779b97f4a7c15ull)>>40)/16777216.0f; }
+float Unit(uint64_t key, uint64_t stream)
+{
+    return static_cast<float>(Mix(key + stream * 0x9e3779b97f4a7c15ull) >> 40) / 16777216.0f;
+}
 
 float PlacementScale(const WorldPcgRule& rule, uint64_t key)
 {
@@ -138,7 +168,11 @@ bool LatticeRange(const WorldPcgProfile& profile,const WorldPcgRule& rule,int32_
     if(a<LOW||b>HIGH||c<LOW||d>HIGH) {
         return false;
     }
-    x0=static_cast<int32_t>(a);x1=static_cast<int32_t>(b);z0=static_cast<int32_t>(c);z1=static_cast<int32_t>(d);return true;
+    x0 = static_cast<int32_t>(a);
+    x1 = static_cast<int32_t>(b);
+    z0 = static_cast<int32_t>(c);
+    z1 = static_cast<int32_t>(d);
+    return true;
 }
 
 float Noise(uint64_t seed,float x,float z,float scale)
@@ -146,8 +180,9 @@ float Noise(uint64_t seed,float x,float z,float scale)
     const double gx=static_cast<double>(x)/scale,gz=static_cast<double>(z)/scale;
     const auto ix=static_cast<int32_t>(std::floor(gx)),iz=static_cast<int32_t>(std::floor(gz));
     float tx=static_cast<float>(gx-ix),tz=static_cast<float>(gz-iz);
-    tx=tx*tx*(3.0f-2.0f*tx);tz=tz*tz*(3.0f-2.0f*tz);
-    const auto value=[&](int32_t dx,int32_t dz){return Unit(WorldCellSeed(seed,{ix+dx,iz+dz},91),7);};
+    tx = tx * tx * (3.0f - 2.0f * tx);
+    tz = tz * tz * (3.0f - 2.0f * tz);
+    const auto value = [&](int32_t dx, int32_t dz) { return Unit(WorldCellSeed(seed, {ix + dx, iz + dz}, 91), 7); };
     return std::lerp(std::lerp(value(0,0),value(1,0),tx),std::lerp(value(0,1),value(1,1),tx),tz);
 }
 
@@ -179,7 +214,10 @@ math::Vector3 Rotation(const WorldPcgRule& rule, uint64_t key, const math::Vecto
 }
 
 struct PlacementSiteIndex {
-    struct Site { math::Vector3 position; float radius; };
+    struct Site {
+        math::Vector3 position;
+        float radius;
+    };
     using Cell = std::pair<int64_t, int64_t>;
     struct CellHash {
         std::size_t operator()(const Cell& cell) const
@@ -210,7 +248,10 @@ struct PlacementSiteIndex {
         int count = 0;
         const auto [x,z]=Locate(p);
         for(int dx=-1;dx<=1;++dx)for(int dz=-1;dz<=1;++dz){
-            const auto found=cells.find({x+dx,z+dz});if(found==cells.end())continue;
+                const auto found = cells.find({x + dx, z + dz});
+                if (found == cells.end()) {
+                    continue;
+                }
             for(const auto& item:found->second){
                 if (remainingTests) {
                     if (*remainingTests == 0) {
@@ -350,7 +391,9 @@ float ReliefDensity(const WorldPcgRule& rule, float height, float slope)
 }
 
 bool Inside(const WorldCellBounds& box,const math::Vector3& p)
-{ return p.x>=box.min.x&&p.x<=box.max.x&&p.y>=box.min.y&&p.y<=box.max.y&&p.z>=box.min.z&&p.z<=box.max.z; }
+{
+    return p.x >= box.min.x && p.x <= box.max.x && p.y >= box.min.y && p.y <= box.max.y && p.z >= box.min.z && p.z <= box.max.z;
+}
 
 /// @note 除外判定は真偽値だけを返すため、走査の順序に依存せず候補の順位と除外数が決まる。
 class PlacementExclusions {
@@ -434,25 +477,52 @@ private:
 
 uint64_t ProfileHash(const WorldPcgProfile& profile,const std::vector<const WorldPcgRule*>& rules)
 {
-    uint64_t hash=HASH_OFFSET;Hash(hash,profile.key);Hash(hash,profile.name);Hash(hash,profile.seed);
-    HashVector(hash,profile.grid.origin);HashFloat(hash,profile.grid.cellSize);HashVector(hash,profile.bounds.min);HashVector(hash,profile.bounds.max);
-    Hash(hash,profile.maxInstances);Hash(hash,profile.maxCandidates);
-    if (!profile.pathMaterial.empty()) { Hash(hash, "pathMaterial"); Hash(hash, profile.pathMaterial); }
+    uint64_t hash = HASH_OFFSET;
+    Hash(hash, profile.key);
+    Hash(hash, profile.name);
+    Hash(hash, profile.seed);
+    HashVector(hash, profile.grid.origin);
+    HashFloat(hash, profile.grid.cellSize);
+    HashVector(hash, profile.bounds.min);
+    HashVector(hash, profile.bounds.max);
+    Hash(hash, profile.maxInstances);
+    Hash(hash, profile.maxCandidates);
+    if (!profile.pathMaterial.empty()) {
+        Hash(hash, "pathMaterial");
+        Hash(hash, profile.pathMaterial);
+    }
     if (profile.maxPlacementsPerCell) {
         Hash(hash, "maxPlacementsPerCell");
         Hash(hash, profile.maxPlacementsPerCell);
     }
-    for(const auto& box:profile.exclusions){HashVector(hash,box.min);HashVector(hash,box.max);}
+    for (const auto& box : profile.exclusions) {
+        HashVector(hash, box.min);
+        HashVector(hash, box.max);
+    }
     for(const auto* rule:rules){Hash(hash,rule->key);Hash(hash,rule->name);Hash(hash,rule->biome);Hash(hash,rule->prototypeRef);
-        for(const auto& [name,member]:RULE_NUMBERS){(void)name;HashFloat(hash,rule->*member);}Hash(hash,rule->alignToSurface?1:0);Hash(hash,rule->includeHlod?1:0);
+        for (const auto& [name, member] : RULE_NUMBERS) {
+            (void)name;
+            HashFloat(hash, rule->*member);
+        }
+        Hash(hash, rule->alignToSurface ? 1 : 0);
+        Hash(hash, rule->includeHlod ? 1 : 0);
         for (const auto& [field, member, initial] : OPTIONAL_RULE_NUMBERS) {
-            if (rule->*member != initial) { Hash(hash, field); HashFloat(hash, rule->*member); }
+            if (rule->*member != initial) {
+                Hash(hash, field);
+                HashFloat(hash, rule->*member);
+            }
         }
         for (const auto& [field, member] : OPTIONAL_RULE_STRINGS) {
-            if (!(rule->*member).empty()) { Hash(hash, field); Hash(hash, rule->*member); }
+            if (!(rule->*member).empty()) {
+                Hash(hash, field);
+                Hash(hash, rule->*member);
+            }
         }
         for (const auto& [field, member, initial] : OPTIONAL_RULE_COUNTS) {
-            if (rule->*member != initial) { Hash(hash, field); Hash(hash, static_cast<uint64_t>(rule->*member)); }
+            if (rule->*member != initial) {
+                Hash(hash, field);
+                Hash(hash, static_cast<uint64_t>(rule->*member));
+            }
         }
         if (rule->scaleCompetitionRadius) {
             Hash(hash, "scaleCompetitionRadius");
@@ -463,7 +533,11 @@ uint64_t ProfileHash(const WorldPcgProfile& profile,const std::vector<const Worl
         if (rule->alignDownslope) {
             Hash(hash, "alignDownslope");
         }
-        for(const auto& part:rule->parts){Hash(hash,part.meshPath);Hash(hash,part.materialPath);Hash(hash,part.lod);}
+        for (const auto& part : rule->parts) {
+            Hash(hash, part.meshPath);
+            Hash(hash, part.materialPath);
+            Hash(hash, part.lod);
+        }
         for(float height:rule->lodHeights) {
             HashFloat(hash,height);
         }
@@ -474,11 +548,21 @@ uint64_t ProfileHash(const WorldPcgProfile& profile,const std::vector<const Worl
 toml::array VectorData(const math::Vector3& v) { return toml::array{v.x,v.y,v.z}; }
 bool ReadVector(const toml::node_view<const toml::node>& view,math::Vector3& value)
 {
-    const auto* array=view.as_array();if(!array||array->size()!=3)return false;
+    const auto* array = view.as_array();
+    if (!array || array->size() != 3) {
+        return false;
+    }
     const auto x=(*array)[0].value<float>(),y=(*array)[1].value<float>(),z=(*array)[2].value<float>();
-    if(!x||!y||!z)return false;value={*x,*y,*z};return true;
+    if (!x || !y || !z) {
+        return false;
+    }
+    value = {*x, *y, *z};
+    return true;
 }
-bool ReadBounds(const toml::table& table,WorldCellBounds& box) { return ReadVector(table["min"],box.min)&&ReadVector(table["max"],box.max); }
+bool ReadBounds(const toml::table& table, WorldCellBounds& box)
+{
+    return ReadVector(table["min"], box.min) && ReadVector(table["max"], box.max);
+}
 toml::table BoundsData(const WorldCellBounds& box) { return toml::table{{"min",VectorData(box.min)},{"max",VectorData(box.max)}}; }
 
 }
@@ -491,44 +575,70 @@ WorldPcgProfile CreateRockNaturePcgProfile(std::string_view rockPrototype, std::
     profile.maxPlacementsPerCell = 12000;
     const auto make = [](const char* key, std::string_view source, float spacing, float low, float high) {
         WorldPcgRule rule;
-        rule.key = key; rule.name = key; rule.prototypeRef = source;
-        rule.spacing = spacing; rule.minScale = low; rule.maxScale = high;
-        rule.density = 0.85f; rule.noiseScale = 18.0f; rule.clusterStrength = 0.8f;
-        rule.scaleBias = 2.5f; rule.alignToSurface = true;
-        rule.maxSlope = 42.0f; rule.slopeFade = 6.0f;
-        rule.embedDepth = low * 0.12f; rule.embedJitter = low * 0.15f;
+        rule.key = key;
+        rule.name = key;
+        rule.prototypeRef = source;
+        rule.spacing = spacing;
+        rule.minScale = low;
+        rule.maxScale = high;
+        rule.density = 0.85f;
+        rule.noiseScale = 18.0f;
+        rule.clusterStrength = 0.8f;
+        rule.scaleBias = 2.5f;
+        rule.alignToSurface = true;
+        rule.maxSlope = 42.0f;
+        rule.slopeFade = 6.0f;
+        rule.embedDepth = low * 0.12f;
+        rule.embedJitter = low * 0.15f;
         return rule;
     };
     auto boulders = make("boulders", rockPrototype, 14.0f, 0.7f, 1.8f);
-    boulders.density = 0.5f; boulders.minSpacing = 7.0f; boulders.noiseScale = 48.0f;
+    boulders.density = 0.5f;
+    boulders.minSpacing = 7.0f;
+    boulders.noiseScale = 48.0f;
     profile.rules.push_back(boulders);
 
     auto debris = make("boulder_debris", pebblePrototype, 0.9f, 0.06f, 0.4f);
-    debris.neighborRule = "boulders"; debris.minNeighborDistance = 1.5f; debris.maxNeighborDistance = 6.0f;
+    debris.neighborRule = "boulders";
+    debris.minNeighborDistance = 1.5f;
+    debris.maxNeighborDistance = 6.0f;
     debris.includeHlod = false;
     profile.rules.push_back(debris);
 
     auto shore = make("shore_pebbles", pebblePrototype, 0.6f, 0.035f, 0.22f);
     shore.includeHlod = false;
-    shore.useWaterLevel = true; shore.minWaterOffset = -0.35f; shore.maxWaterOffset = 2.2f;
-    shore.waterLevelFade = 0.3f; shore.maxWaterDistance = 18.0f;
+    shore.useWaterLevel = true;
+    shore.minWaterOffset = -0.35f;
+    shore.maxWaterOffset = 2.2f;
+    shore.waterLevelFade = 0.3f;
+    shore.maxWaterDistance = 18.0f;
     shore.maxSlope = 30.0f;
     profile.rules.push_back(shore);
 
     auto bed = make("riverbed_pebbles", pebblePrototype, 0.65f, 0.045f, 0.28f);
     bed.includeHlod = false;
-    bed.useWaterLevel = true; bed.minWaterOffset = -15.0f; bed.maxWaterOffset = -0.25f; bed.waterLevelFade = 0.3f;
+    bed.useWaterLevel = true;
+    bed.minWaterOffset = -15.0f;
+    bed.maxWaterOffset = -0.25f;
+    bed.waterLevelFade = 0.3f;
     profile.rules.push_back(bed);
 
     auto bedRocks = make("riverbed_rocks", rockPrototype, 4.0f, 0.25f, 0.9f);
-    bedRocks.useWaterLevel = true; bedRocks.minWaterOffset = -15.0f; bedRocks.maxWaterOffset = -0.4f;
-    bedRocks.waterLevelFade = 0.5f; bedRocks.minSpacing = 2.0f; bedRocks.density = 0.6f;
+    bedRocks.useWaterLevel = true;
+    bedRocks.minWaterOffset = -15.0f;
+    bedRocks.maxWaterOffset = -0.4f;
+    bedRocks.waterLevelFade = 0.5f;
+    bedRocks.minSpacing = 2.0f;
+    bedRocks.density = 0.6f;
     profile.rules.push_back(bedRocks);
 
     auto talus = make("cliff_scree", rockPrototype, 1.5f, 0.12f, 1.1f);
-    talus.maxCliffDistance = 20.0f; talus.cliffFarScale = 0.25f;
-    talus.minSlope = 4.0f; talus.maxSlope = 55.0f;
-    talus.alignDownslope = true; talus.downslopeJitter = 35.0f;
+    talus.maxCliffDistance = 20.0f;
+    talus.cliffFarScale = 0.25f;
+    talus.minSlope = 4.0f;
+    talus.maxSlope = 55.0f;
+    talus.alignDownslope = true;
+    talus.downslopeJitter = 35.0f;
     profile.rules.push_back(talus);
     return profile;
 }
@@ -890,8 +1000,12 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         return Fail(diagnostic,"PCG protected-placement budget exceeded");
     }
     PlacementSiteIndex protectedIndex;
-    std::vector<const WorldPcgRule*> rules;for(const auto& rule:profile.rules){rules.push_back(&rule);protectedIndex.size=std::max(protectedIndex.size,rule.protectedDistance);}
-    std::sort(rules.begin(),rules.end(),[](const auto* a,const auto* b){return a->key<b->key;});
+    std::vector<const WorldPcgRule*> rules;
+    for (const auto& rule : profile.rules) {
+        rules.push_back(&rule);
+        protectedIndex.size = std::max(protectedIndex.size, rule.protectedDistance);
+    }
+    std::sort(rules.begin(), rules.end(), [](const auto* a, const auto* b) { return a->key < b->key; });
     RuleStages stages;
     if (!BuildRuleStages(profile, stages, diagnostic)) {
         return false;
@@ -915,15 +1029,22 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         index.size = (std::max)({index.size, rule->minNeighborDistance, rule->maxNeighborDistance});
     }
     for(const auto& position:protectedPositions){if(!math::IsFinite(position))return Fail(diagnostic,"PCG protected positions must be finite");
-        if(protectedIndex.size>0){const auto x=static_cast<double>(position.x)/protectedIndex.size,z=static_cast<double>(position.z)/protectedIndex.size;
+        if (protectedIndex.size > 0) {
+            const auto x = static_cast<double>(position.x) / protectedIndex.size, z = static_cast<double>(position.z) / protectedIndex.size;
             if(std::abs(x)>9.0e18||std::abs(z)>9.0e18) {
                 return Fail(diagnostic,"PCG protected-position index exceeds its range");
             }
-            protectedIndex.Insert(position);}}
+            protectedIndex.Insert(position);
+        }
+    }
     uint64_t estimated=0;
     for(const auto* rule:rules){int32_t x0,x1,z0,z1;(void)LatticeRange(profile,*rule,x0,x1,z0,z1);
         const auto nx=static_cast<uint64_t>(static_cast<int64_t>(x1)-x0),nz=static_cast<uint64_t>(static_cast<int64_t>(z1)-z0);
-        if(nz&&nx>(profile.maxCandidates-estimated)/nz)return Fail(diagnostic,"PCG candidate budget exceeded before sampling");estimated+=nx*nz;}
+        if (nz && nx > (profile.maxCandidates - estimated) / nz) {
+            return Fail(diagnostic, "PCG candidate budget exceeded before sampling");
+        }
+        estimated += nx * nz;
+    }
     const PlacementExclusions exclusions(profile.exclusions);
     WorldPcgResult staged;
     const std::size_t sampleLimit = diagnostics ? diagnostics->maxSamples : 0;
@@ -1019,11 +1140,17 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
     uint64_t remainingCompetitionTests = MAX_COMPETITION_DISTANCE_TESTS;
     uint64_t remainingCanopyTests = MAX_CANOPY_DISTANCE_TESTS;
     const auto generateRule = [&](const WorldPcgRule* rule) {
-        uint64_t ruleSeed=HASH_OFFSET;Hash(ruleSeed,profile.key);Hash(ruleSeed,rule->key);Hash(ruleSeed,profile.seed);HashFloat(ruleSeed,rule->spacing);
+        uint64_t ruleSeed = HASH_OFFSET;
+        Hash(ruleSeed, profile.key);
+        Hash(ruleSeed, rule->key);
+        Hash(ruleSeed, profile.seed);
+        HashFloat(ruleSeed, rule->spacing);
         uint64_t patchSeed = ruleSeed;
         if (!rule->patchGroup.empty()) {
             patchSeed = HASH_OFFSET;
-            Hash(patchSeed, profile.key); Hash(patchSeed, profile.seed); Hash(patchSeed, rule->patchGroup);
+            Hash(patchSeed, profile.key);
+            Hash(patchSeed, profile.seed);
+            Hash(patchSeed, rule->patchGroup);
         }
         const bool filterPatch = rule->minPatch > 0.0f || rule->maxPatch < 1.0f;
         const bool filterAspect = rule->aspectHalfAngle < 180.0f;
@@ -1038,192 +1165,212 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         PlacementSiteIndex spacing;
         spacing.size = rule->minSpacing;
         std::size_t spacingReservations = 0;
-        int32_t x0,x1,z0,z1;(void)LatticeRange(profile,*rule,x0,x1,z0,z1);
-        for(int64_t iz=z0;iz<z1;++iz)for(int64_t ix=x0;ix<x1;++ix){
-            const uint64_t candidate=WorldCellSeed(ruleSeed,{static_cast<int32_t>(ix),static_cast<int32_t>(iz)},17);
-            const float x=static_cast<float>((static_cast<double>(ix)+0.15+0.7*Unit(candidate,1))*rule->spacing);
-            const float z=static_cast<float>((static_cast<double>(iz)+0.15+0.7*Unit(candidate,2))*rule->spacing);
-            WorldPcgSurfaceSample surface;
-            if(!sample(x,z,surface)||!math::IsFinite(surface.position)||!math::IsFinite(surface.normal)||!std::isfinite(surface.normal.LengthSq())||surface.normal.LengthSq()<0.000001f
-                ||!Range(surface.biomeDensity,0,1)||!Range(surface.waterDistance,0,1000000)) {
-                if(x>=profile.bounds.min.x&&x<profile.bounds.max.x&&z>=profile.bounds.min.z&&z<profile.bounds.max.z){++staged.stats.candidates;++staged.stats.noSurface;}continue;}
-            const auto normal=surface.normal.Normalized();math::Vector3 position{x,surface.position.y,z};
-            const auto authoredPosition=position-normal*Embedding(*rule, candidate);
-            if(authoredPosition.x<profile.bounds.min.x||authoredPosition.x>=profile.bounds.max.x||authoredPosition.z<profile.bounds.min.z||authoredPosition.z>=profile.bounds.max.z) {
-                continue;
-            }
-            ++staged.stats.candidates;
-            if(!rule->biome.empty()&&surface.biome!=rule->biome){reject(staged.stats.biomeRejected,"biome",*rule,candidate,position);continue;}
-            if(surface.excluded || exclusions.Contains(position))
-                {reject(staged.stats.exclusionRejected,"exclusion",*rule,candidate,position);continue;}
-            if((!rule->useWaterLevel && surface.water)||surface.waterDistance<rule->minWaterDistance||surface.waterDistance>rule->maxWaterDistance)
-                {reject(staged.stats.waterRejected,"water",*rule,candidate,position);continue;}
-            if(position.y<rule->minHeight||position.y>rule->maxHeight){reject(staged.stats.heightRejected,"height",*rule,candidate,position);continue;}
-            const float slope=math::ToDeg(std::acos(std::clamp(normal.y,-1.0f,1.0f)));
-            if(slope<rule->minSlope||slope>rule->maxSlope){reject(staged.stats.slopeRejected,"slope",*rule,candidate,position);continue;}
-            float aspectWeight = 1.0f;
-            if (filterAspect && slope >= rule->aspectMinSlope) {
-                const float horizontal = std::hypot(normal.x, normal.z);
-                if (horizontal > 0.000001f) {
-                    // 上向き地形法線の水平投影は斜面の下り方向を指す。
-                    /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-framework-node-reference-in-unreal-engine Epic PCG Node Reference: Normal To Density.
-                    const float dot = std::clamp((normal.x * aspectX + normal.z * aspectZ) / horizontal, -1.0f, 1.0f);
-                    const float angle = math::ToDeg(std::acos(dot));
-                    constexpr float ANGLE_ROUNDING_TOLERANCE = 0.0001f;
-                    const float remainingAngle = rule->aspectHalfAngle - angle;
-                    if (remainingAngle < -ANGLE_ROUNDING_TOLERANCE) {
-                        reject(staged.stats.aspectRejected, "aspect", *rule, candidate, position);
+        int32_t x0, x1, z0, z1;
+        (void)LatticeRange(profile, *rule, x0, x1, z0, z1);
+        for (int64_t iz = z0; iz < z1; ++iz) {
+            for (int64_t ix = x0; ix < x1; ++ix) {
+                const uint64_t candidate = WorldCellSeed(ruleSeed, {static_cast<int32_t>(ix), static_cast<int32_t>(iz)}, 17);
+                const float x = static_cast<float>((static_cast<double>(ix) + 0.15 + 0.7 * Unit(candidate, 1)) * rule->spacing);
+                const float z = static_cast<float>((static_cast<double>(iz) + 0.15 + 0.7 * Unit(candidate, 2)) * rule->spacing);
+                WorldPcgSurfaceSample surface;
+                if (!sample(x, z, surface) || !math::IsFinite(surface.position) || !math::IsFinite(surface.normal) || !std::isfinite(surface.normal.LengthSq()) || surface.normal.LengthSq() < 0.000001f || !Range(surface.biomeDensity, 0, 1) || !Range(surface.waterDistance, 0, 1000000)) {
+                    if (x >= profile.bounds.min.x && x < profile.bounds.max.x && z >= profile.bounds.min.z && z < profile.bounds.max.z) {
+                        ++staged.stats.candidates;
+                        ++staged.stats.noSurface;
+                    }
+                    continue;
+                }
+                const auto normal = surface.normal.Normalized();
+                math::Vector3 position{x, surface.position.y, z};
+                const auto authoredPosition = position - normal * Embedding(*rule, candidate);
+                if (authoredPosition.x < profile.bounds.min.x || authoredPosition.x >= profile.bounds.max.x || authoredPosition.z < profile.bounds.min.z || authoredPosition.z >= profile.bounds.max.z) {
+                    continue;
+                }
+                ++staged.stats.candidates;
+                if (!rule->biome.empty() && surface.biome != rule->biome) {
+                    reject(staged.stats.biomeRejected, "biome", *rule, candidate, position);
+                    continue;
+                }
+                if (surface.excluded || exclusions.Contains(position)) {
+                    reject(staged.stats.exclusionRejected, "exclusion", *rule, candidate, position);
+                    continue;
+                }
+                if ((!rule->useWaterLevel && surface.water) || surface.waterDistance < rule->minWaterDistance || surface.waterDistance > rule->maxWaterDistance) {
+                    reject(staged.stats.waterRejected, "water", *rule, candidate, position);
+                    continue;
+                }
+                if (position.y < rule->minHeight || position.y > rule->maxHeight) {
+                    reject(staged.stats.heightRejected, "height", *rule, candidate, position);
+                    continue;
+                }
+                const float slope = math::ToDeg(std::acos(std::clamp(normal.y, -1.0f, 1.0f)));
+                if (slope < rule->minSlope || slope > rule->maxSlope) {
+                    reject(staged.stats.slopeRejected, "slope", *rule, candidate, position);
+                    continue;
+                }
+                float aspectWeight = 1.0f;
+                if (filterAspect && slope >= rule->aspectMinSlope) {
+                    const float horizontal = std::hypot(normal.x, normal.z);
+                    if (horizontal > 0.000001f) {
+                        // 上向き地形法線の水平投影は斜面の下り方向を指す。
+                        /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-framework-node-reference-in-unreal-engine Epic PCG Node Reference: Normal To Density.
+                        const float dot = std::clamp((normal.x * aspectX + normal.z * aspectZ) / horizontal, -1.0f, 1.0f);
+                        const float angle = math::ToDeg(std::acos(dot));
+                        constexpr float ANGLE_ROUNDING_TOLERANCE = 0.0001f;
+                        const float remainingAngle = rule->aspectHalfAngle - angle;
+                        if (remainingAngle < -ANGLE_ROUNDING_TOLERANCE) {
+                            reject(staged.stats.aspectRejected, "aspect", *rule, candidate, position);
+                            continue;
+                        }
+                        aspectWeight = FadeFromEdge(remainingAngle > ANGLE_ROUNDING_TOLERANCE ? remainingAngle : 0.0f, rule->aspectFade);
+                    }
+                }
+                const float material = MaterialWeight(surface, rule->includeMaterial, 1.0f);
+                const float excludedMaterial = MaterialWeight(surface, rule->excludeMaterial, 0.0f);
+                if (!Range(material, rule->minMaterialWeight, 1.0f) || !Range(excludedMaterial, 0.0f, 1.0f) || excludedMaterial >= rule->excludeMaterialWeight) {
+                    reject(staged.stats.materialRejected, "material", *rule, candidate, position);
+                    continue;
+                }
+                if (filterPatch) {
+                    const float patch = Noise(patchSeed, x, z, rule->noiseScale);
+                    if (patch < rule->minPatch || (rule->maxPatch < 1.0f && patch >= rule->maxPatch)) {
+                        reject(staged.stats.patchRejected, "patch", *rule, candidate, position);
                         continue;
                     }
-                    aspectWeight = FadeFromEdge(remainingAngle > ANGLE_ROUNDING_TOLERANCE ? remainingAngle : 0.0f, rule->aspectFade);
                 }
-            }
-            const float material = MaterialWeight(surface, rule->includeMaterial, 1.0f);
-            const float excludedMaterial = MaterialWeight(surface, rule->excludeMaterial, 0.0f);
-            if (!Range(material, rule->minMaterialWeight, 1.0f) || !Range(excludedMaterial, 0.0f, 1.0f)
-                || excludedMaterial >= rule->excludeMaterialWeight) {
-                reject(staged.stats.materialRejected, "material", *rule, candidate, position);
-                continue;
-            }
-            if (filterPatch) {
-                const float patch = Noise(patchSeed, x, z, rule->noiseScale);
-                if (patch < rule->minPatch || (rule->maxPatch < 1.0f && patch >= rule->maxPatch)) {
-                    reject(staged.stats.patchRejected, "patch", *rule, candidate, position);
+                if (source != neighborSources.end()) {
+                    const auto& index = source->second;
+                    if (index.Near(position, rule->minNeighborDistance) || (rule->maxNeighborDistance > 0.0f && !index.Near(position, rule->maxNeighborDistance, true))) {
+                        reject(staged.stats.neighborRejected, "neighbor", *rule, candidate, position);
+                        continue;
+                    }
+                }
+                if (needsHabitat && sampleHabitat) {
+                    sampleHabitat(*rule, surface);
+                }
+                if (rule->useWaterLevel && !Range(surface.waterOffset, rule->minWaterOffset, rule->maxWaterOffset)) {
+                    reject(staged.stats.waterLevelRejected, "waterLevel", *rule, candidate, position);
                     continue;
                 }
-            }
-            if (source != neighborSources.end()) {
-                const auto& index = source->second;
-                if (index.Near(position, rule->minNeighborDistance)
-                    || (rule->maxNeighborDistance > 0.0f && !index.Near(position, rule->maxNeighborDistance, true))) {
-                    reject(staged.stats.neighborRejected, "neighbor", *rule, candidate, position);
+                if ((rule->UsesNearRelief() && !Range(surface.nearRelief, rule->minNearRelief, rule->maxNearRelief)) || (rule->UsesFarRelief() && !Range(surface.farRelief, rule->minFarRelief, rule->maxFarRelief))) {
+                    reject(staged.stats.reliefRejected, "relief", *rule, candidate, position);
                     continue;
                 }
-            }
-            if (needsHabitat && sampleHabitat) {
-                sampleHabitat(*rule, surface);
-            }
-            if (rule->useWaterLevel && !Range(surface.waterOffset, rule->minWaterOffset, rule->maxWaterOffset)) {
-                reject(staged.stats.waterLevelRejected, "waterLevel", *rule, candidate, position);
-                continue;
-            }
-            if ((rule->UsesNearRelief()
-                    && !Range(surface.nearRelief, rule->minNearRelief, rule->maxNearRelief))
-                || (rule->UsesFarRelief()
-                    && !Range(surface.farRelief, rule->minFarRelief, rule->maxFarRelief))) {
-                reject(staged.stats.reliefRejected, "relief", *rule, candidate, position);
-                continue;
-            }
-            float habitatWeight = 1.0f;
-            if (rule->useWaterLevel && rule->waterLevelFade > 0.0f) {
-                habitatWeight *= FadeFromEdge(surface.waterOffset - rule->minWaterOffset, rule->waterLevelFade)
-                    * FadeFromEdge(rule->maxWaterOffset - surface.waterOffset, rule->waterLevelFade);
-            }
-            float sizeMultiplier = 1.0f;
-            if (rule->maxCliffDistance > 0.0f) {
-                if (!Range(surface.cliffDistance, 0.0f, rule->maxCliffDistance)) {
-                    reject(staged.stats.cliffRejected, "cliff", *rule, candidate, position);
+                float habitatWeight = 1.0f;
+                if (rule->useWaterLevel && rule->waterLevelFade > 0.0f) {
+                    habitatWeight *= FadeFromEdge(surface.waterOffset - rule->minWaterOffset, rule->waterLevelFade) * FadeFromEdge(rule->maxWaterOffset - surface.waterOffset, rule->waterLevelFade);
+                }
+                float sizeMultiplier = 1.0f;
+                if (rule->maxCliffDistance > 0.0f) {
+                    if (!Range(surface.cliffDistance, 0.0f, rule->maxCliffDistance)) {
+                        reject(staged.stats.cliffRejected, "cliff", *rule, candidate, position);
+                        continue;
+                    }
+                    const float distance = surface.cliffDistance / rule->maxCliffDistance;
+                    habitatWeight *= 1.0f - distance * distance * (3.0f - 2.0f * distance);
+                    sizeMultiplier = std::lerp(1.0f, rule->cliffFarScale, distance);
+                }
+                /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-framework-node-reference-in-unreal-engine Epic PCG Node Reference: Distance and Density Filter.
+                if (rule->UsesPathBand()) {
+                    if (surface.onPath || !Range(surface.pathDistance, rule->minPathDistance, rule->maxPathDistance)) {
+                        reject(staged.stats.pathRejected, "path", *rule, candidate, position);
+                        continue;
+                    }
+                    habitatWeight *= FadeFromEdge(surface.pathDistance - rule->minPathDistance, rule->pathFade);
+                    if (rule->maxPathDistance < 1000000.0f) {
+                        habitatWeight *= FadeFromEdge(rule->maxPathDistance - surface.pathDistance, rule->pathFade);
+                    }
+                }
+                const float clusterWeight = rule->clusterStrength == 0.0f ? 1.0f
+                                                                          : std::lerp(1.0f, Noise(ruleSeed, x, z, rule->noiseScale), rule->clusterStrength);
+                const float chance = rule->density * surface.biomeDensity * clusterWeight * WaterDensity(*rule, surface.waterDistance) * material * ReliefDensity(*rule, position.y, slope) * aspectWeight * habitatWeight;
+                if (Unit(candidate, 3) >= chance) {
+                    reject(staged.stats.densityRejected, "density", *rule, candidate, position);
                     continue;
                 }
-                const float distance = surface.cliffDistance / rule->maxCliffDistance;
-                habitatWeight *= 1.0f - distance * distance * (3.0f - 2.0f * distance);
-                sizeMultiplier = std::lerp(1.0f, rule->cliffFarScale, distance);
-            }
-            /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-framework-node-reference-in-unreal-engine Epic PCG Node Reference: Distance and Density Filter.
-            if (rule->UsesPathBand()) {
-                if (surface.onPath || !Range(surface.pathDistance, rule->minPathDistance, rule->maxPathDistance)) {
-                    reject(staged.stats.pathRejected, "path", *rule, candidate, position);
+                if (protectedIndex.Near(position, rule->protectedDistance)) {
+                    reject(staged.stats.protectedRejected, "protected", *rule, candidate, position);
                     continue;
                 }
-                habitatWeight *= FadeFromEdge(surface.pathDistance - rule->minPathDistance, rule->pathFade);
-                if (rule->maxPathDistance < 1000000.0f) {
-                    habitatWeight *= FadeFromEdge(rule->maxPathDistance - surface.pathDistance, rule->pathFade);
+                /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-framework-node-reference-in-unreal-engine Epic PCG Node Reference: Point Neighborhood.
+                if (canopyGroup != canopy.end()) {
+                    const int count = canopyGroup->second.CountNear(position, rule->canopyRadius, true, canopyStopAt, &remainingCanopyTests);
+                    if (remainingCanopyTests == 0) {
+                        return Fail(diagnostic, "PCG canopy distance test budget exceeded; narrow the region or canopy radius");
+                    }
+                    if (count < rule->minCanopyCount || (rule->maxCanopyCount >= 0 && count > rule->maxCanopyCount)) {
+                        reject(staged.stats.canopyRejected, "canopy", *rule, candidate, position);
+                        continue;
+                    }
                 }
-            }
-            const float clusterWeight = rule->clusterStrength == 0.0f ? 1.0f
-                : std::lerp(1.0f, Noise(ruleSeed, x, z, rule->noiseScale), rule->clusterStrength);
-            const float chance = rule->density * surface.biomeDensity * clusterWeight * WaterDensity(*rule, surface.waterDistance)
-                * material * ReliefDensity(*rule, position.y, slope) * aspectWeight * habitatWeight;
-            if(Unit(candidate,3)>=chance){reject(staged.stats.densityRejected,"density",*rule,candidate,position);continue;}
-            if(protectedIndex.Near(position,rule->protectedDistance)){reject(staged.stats.protectedRejected,"protected",*rule,candidate,position);continue;}
-            /// @see https://dev.epicgames.com/documentation/en-us/unreal-engine/procedural-content-generation-framework-node-reference-in-unreal-engine Epic PCG Node Reference: Point Neighborhood.
-            if (canopyGroup != canopy.end()) {
-                const int count = canopyGroup->second.CountNear(position, rule->canopyRadius, true, canopyStopAt, &remainingCanopyTests);
-                if (remainingCanopyTests == 0) {
-                    return Fail(diagnostic, "PCG canopy distance test budget exceeded; narrow the region or canopy radius");
-                }
-                if (count < rule->minCanopyCount || (rule->maxCanopyCount >= 0 && count > rule->maxCanopyCount)) {
-                    reject(staged.stats.canopyRejected, "canopy", *rule, candidate, position);
+                if (spacing.Near(position, spacing.size)) {
+                    reject(staged.stats.spacingRejected, "spacing", *rule, candidate, position);
                     continue;
                 }
-            }
-            if (spacing.Near(position, spacing.size)) {
-                reject(staged.stats.spacingRejected, "spacing", *rule, candidate, position);
-                continue;
-            }
-            // 仮採用地点はセルごとの上限を適用する前に、排他円の全域を確保する。
-            /// @see https://dev.epicgames.com/documentation/unreal-engine/open-world-tools-property-reference-in-unreal-engine Epic Open World Tools: Collision Radius and Overlap Priority.
-            if (competitors != competition.end()) {
-                auto& index = competitors->second;
-                const float radius = CompetitionRadius(*rule, rule->scaleCompetitionRadius
-                    ? PlacementScale(*rule, candidate) * sizeMultiplier : 1.0f);
-                const bool overlaps = index.Near(position, radius, false, &remainingCompetitionTests);
-                if (remainingCompetitionTests == 0) {
-                    return Fail(diagnostic, "PCG competition distance test budget exceeded; narrow the region or separate competition groups");
+                // 仮採用地点はセルごとの上限を適用する前に、排他円の全域を確保する。
+                /// @see https://dev.epicgames.com/documentation/unreal-engine/open-world-tools-property-reference-in-unreal-engine Epic Open World Tools: Collision Radius and Overlap Priority.
+                if (competitors != competition.end()) {
+                    auto& index = competitors->second;
+                    const float radius = CompetitionRadius(*rule, rule->scaleCompetitionRadius
+                                                                      ? PlacementScale(*rule, candidate) * sizeMultiplier
+                                                                      : 1.0f);
+                    const bool overlaps = index.Near(position, radius, false, &remainingCompetitionTests);
+                    if (remainingCompetitionTests == 0) {
+                        return Fail(diagnostic, "PCG competition distance test budget exceeded; narrow the region or separate competition groups");
+                    }
+                    if (overlaps) {
+                        reject(staged.stats.competitionRejected, "competition", *rule, candidate, position);
+                        continue;
+                    }
+                    if (competitionSites == MAX_PCG_PLACEMENTS) {
+                        return Fail(diagnostic, "PCG competition site reservation budget exceeded");
+                    }
+                    index.Insert(position, radius);
+                    ++competitionSites;
                 }
-                if (overlaps) {
-                    reject(staged.stats.competitionRejected, "competition", *rule, candidate, position);
+                if (spacing.size > 0.0f) {
+                    if (spacingReservations == MAX_PCG_PLACEMENTS) {
+                        return Fail(diagnostic, "PCG minimum spacing exceeded the site reservation budget: " + rule->key);
+                    }
+                    spacing.Insert(position);
+                    ++spacingReservations;
+                }
+                const PlacementCandidate placement{rule, {static_cast<int32_t>(ix), static_cast<int32_t>(iz)}, candidate, position, normal, sizeMultiplier};
+                if (!profile.maxPlacementsPerCell) {
+                    if (!emit(placement)) {
+                        return false;
+                    }
                     continue;
                 }
-                if (competitionSites == MAX_PCG_PLACEMENTS) {
-                    return Fail(diagnostic, "PCG competition site reservation budget exceeded");
+                WorldCellId budgetCell;
+                if (!TryLocateWorldCell(budgetGrid, authoredPosition, budgetCell)) {
+                    return Fail(diagnostic, "PCG candidate has no valid placement budget cell");
                 }
-                index.Insert(position, radius);
-                ++competitionSites;
-            }
-            if (spacing.size > 0.0f) {
-                if (spacingReservations == MAX_PCG_PLACEMENTS) {
-                    return Fail(diagnostic, "PCG minimum spacing exceeded the site reservation budget: " + rule->key);
-                }
-                spacing.Insert(position);
-                ++spacingReservations;
-            }
-            const PlacementCandidate placement{rule, {static_cast<int32_t>(ix), static_cast<int32_t>(iz)},
-                candidate, position, normal, sizeMultiplier};
-            if (!profile.maxPlacementsPerCell) {
-                if (!emit(placement)) {
-                    return false;
-                }
-                continue;
-            }
-            WorldCellId budgetCell;
-            if (!TryLocateWorldCell(budgetGrid, authoredPosition, budgetCell)) {
-                return Fail(diagnostic, "PCG candidate has no valid placement budget cell");
-            }
-            const auto used = usedCellSlots.find(budgetCell);
-            const auto remaining = profile.maxPlacementsPerCell - (used == usedCellSlots.end() ? 0 : used->second);
-            if (remaining == 0) {
-                reject(staged.stats.cellBudgetRejected, "cellBudget", *rule, candidate, position);
-                continue;
-            }
-            auto& ranked = placementCells[budgetCell];
-            const RankedPlacement next{Mix(candidate ^ PLACEMENT_BUDGET_STREAM), placement};
-            if (ranked.size() < remaining) {
-                if (retainedPlacements >= profile.maxInstances) {
-                    return Fail(diagnostic, "PCG instance budget exceeded; no partial result was published");
-                }
-                ranked.push_back(next);
-                std::push_heap(ranked.begin(), ranked.end(), PlacementRankLess);
-                ++retainedPlacements;
-            } else {
-                if (PlacementRankLess(next, ranked.front())) {
-                    std::pop_heap(ranked.begin(), ranked.end(), PlacementRankLess);
-                    const auto& removed = ranked.back().candidate;
-                    reject(staged.stats.cellBudgetRejected, "cellBudget", *removed.rule, removed.key, removed.groundPosition);
-                    ranked.back() = next;
-                    std::push_heap(ranked.begin(), ranked.end(), PlacementRankLess);
-                } else {
+                const auto used = usedCellSlots.find(budgetCell);
+                const auto remaining = profile.maxPlacementsPerCell - (used == usedCellSlots.end() ? 0 : used->second);
+                if (remaining == 0) {
                     reject(staged.stats.cellBudgetRejected, "cellBudget", *rule, candidate, position);
+                    continue;
+                }
+                auto& ranked = placementCells[budgetCell];
+                const RankedPlacement next{Mix(candidate ^ PLACEMENT_BUDGET_STREAM), placement};
+                if (ranked.size() < remaining) {
+                    if (retainedPlacements >= profile.maxInstances) {
+                        return Fail(diagnostic, "PCG instance budget exceeded; no partial result was published");
+                    }
+                    ranked.push_back(next);
+                    std::push_heap(ranked.begin(), ranked.end(), PlacementRankLess);
+                    ++retainedPlacements;
+                } else {
+                    if (PlacementRankLess(next, ranked.front())) {
+                        std::pop_heap(ranked.begin(), ranked.end(), PlacementRankLess);
+                        const auto& removed = ranked.back().candidate;
+                        reject(staged.stats.cellBudgetRejected, "cellBudget", *removed.rule, removed.key, removed.groundPosition);
+                        ranked.back() = next;
+                        std::push_heap(ranked.begin(), ranked.end(), PlacementRankLess);
+                    } else {
+                        reject(staged.stats.cellBudgetRejected, "cellBudget", *rule, candidate, position);
+                    }
                 }
             }
         }
@@ -1252,30 +1399,65 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
     for (auto& [key, output] : groups) {
         (void)key;
         auto& group = output.data;
-        Hash(fingerprint,static_cast<uint32_t>(group.cell.x));Hash(fingerprint,static_cast<uint32_t>(group.cell.z));Hash(fingerprint,group.ruleKey);
+        Hash(fingerprint, static_cast<uint32_t>(group.cell.x));
+        Hash(fingerprint, static_cast<uint32_t>(group.cell.z));
+        Hash(fingerprint, group.ruleKey);
         for(size_t i=0;i<group.placements.size();++i){const auto& placement=group.placements[i];Hash(fingerprint,group.candidateKeys[i]);Hash(fingerprint,placement.id);
-            HashVector(fingerprint,placement.position);HashVector(fingerprint,placement.eulerRadians);HashVector(fingerprint,placement.scale);}
+            HashVector(fingerprint, placement.position);
+            HashVector(fingerprint, placement.eulerRadians);
+            HashVector(fingerprint, placement.scale);
+        }
         staged.groups.push_back(std::move(group));
     }
-    Hash(fingerprint,staged.stats.candidates);Hash(fingerprint,staged.stats.noSurface);Hash(fingerprint,staged.stats.biomeRejected);
-    Hash(fingerprint,staged.stats.densityRejected);Hash(fingerprint,staged.stats.heightRejected);Hash(fingerprint,staged.stats.slopeRejected);
-    Hash(fingerprint,staged.stats.waterRejected);Hash(fingerprint,staged.stats.exclusionRejected);Hash(fingerprint,staged.stats.protectedRejected);
+    Hash(fingerprint, staged.stats.candidates);
+    Hash(fingerprint, staged.stats.noSurface);
+    Hash(fingerprint, staged.stats.biomeRejected);
+    Hash(fingerprint, staged.stats.densityRejected);
+    Hash(fingerprint, staged.stats.heightRejected);
+    Hash(fingerprint, staged.stats.slopeRejected);
+    Hash(fingerprint, staged.stats.waterRejected);
+    Hash(fingerprint, staged.stats.exclusionRejected);
+    Hash(fingerprint, staged.stats.protectedRejected);
     if (profile.maxPlacementsPerCell) {
         Hash(fingerprint, staged.stats.cellBudgetRejected);
     }
-    if (staged.stats.patchRejected) { Hash(fingerprint, "patchRejected"); Hash(fingerprint, staged.stats.patchRejected); }
-    if (staged.stats.neighborRejected) { Hash(fingerprint, "neighborRejected"); Hash(fingerprint, staged.stats.neighborRejected); }
-    if (staged.stats.spacingRejected) { Hash(fingerprint, "spacingRejected"); Hash(fingerprint, staged.stats.spacingRejected); }
-    if (staged.stats.materialRejected) { Hash(fingerprint, "materialRejected"); Hash(fingerprint, staged.stats.materialRejected); }
-    if (staged.stats.competitionRejected) { Hash(fingerprint, "competitionRejected"); Hash(fingerprint, staged.stats.competitionRejected); }
-    if (staged.stats.aspectRejected) { Hash(fingerprint, "aspectRejected"); Hash(fingerprint, staged.stats.aspectRejected); }
-    if (staged.stats.canopyRejected) { Hash(fingerprint, "canopyRejected"); Hash(fingerprint, staged.stats.canopyRejected); }
+    if (staged.stats.patchRejected) {
+        Hash(fingerprint, "patchRejected");
+        Hash(fingerprint, staged.stats.patchRejected);
+    }
+    if (staged.stats.neighborRejected) {
+        Hash(fingerprint, "neighborRejected");
+        Hash(fingerprint, staged.stats.neighborRejected);
+    }
+    if (staged.stats.spacingRejected) {
+        Hash(fingerprint, "spacingRejected");
+        Hash(fingerprint, staged.stats.spacingRejected);
+    }
+    if (staged.stats.materialRejected) {
+        Hash(fingerprint, "materialRejected");
+        Hash(fingerprint, staged.stats.materialRejected);
+    }
+    if (staged.stats.competitionRejected) {
+        Hash(fingerprint, "competitionRejected");
+        Hash(fingerprint, staged.stats.competitionRejected);
+    }
+    if (staged.stats.aspectRejected) {
+        Hash(fingerprint, "aspectRejected");
+        Hash(fingerprint, staged.stats.aspectRejected);
+    }
+    if (staged.stats.canopyRejected) {
+        Hash(fingerprint, "canopyRejected");
+        Hash(fingerprint, staged.stats.canopyRejected);
+    }
     for (const auto& [name, count] : std::array{
             std::pair{"waterLevelRejected", staged.stats.waterLevelRejected},
             std::pair{"reliefRejected", staged.stats.reliefRejected},
             std::pair{"cliffRejected", staged.stats.cliffRejected},
             std::pair{"pathRejected", staged.stats.pathRejected}}) {
-        if (count) { Hash(fingerprint, name); Hash(fingerprint, count); }
+        if (count) {
+            Hash(fingerprint, name);
+            Hash(fingerprint, count);
+        }
     }
     if (diagnostics) {
         std::sort_heap(rejected.begin(), rejected.end(), rankLess);
@@ -1286,7 +1468,12 @@ bool GenerateWorldPcg(const WorldPcgProfile& profile,const WorldPcgSampler& samp
         }
         diagnostics->rejected = std::move(samples);
     }
-    std::ostringstream text;text<<std::hex<<fingerprint;staged.fingerprint=text.str();out=std::move(staged);diagnostic.clear();return true;
+    std::ostringstream text;
+    text << std::hex << fingerprint;
+    staged.fingerprint = text.str();
+    out = std::move(staged);
+    diagnostic.clear();
+    return true;
 }
 
 bool SerializeWorldPcgProfile(const WorldPcgProfile& profile,std::string& outText,std::string& diagnostic)
@@ -1338,17 +1525,24 @@ bool SerializeWorldPcgProfile(const WorldPcgProfile& profile,std::string& outTex
         for(float height:rule.lodHeights) {
             lods.push_back(height);
         }
-        row.insert("parts",std::move(parts));row.insert("lodHeights",std::move(lods));rules.push_back(std::move(row));
+        row.insert("parts", std::move(parts));
+        row.insert("lodHeights", std::move(lods));
+        rules.push_back(std::move(row));
     }
     for(const auto& box:profile.exclusions) {
         exclusions.push_back(BoundsData(box));
     }
-    document.insert("rules",std::move(rules));document.insert("exclusions",std::move(exclusions));
-    std::ostringstream text;text<<document;auto encoded=text.str();
+    document.insert("rules", std::move(rules));
+    document.insert("exclusions", std::move(exclusions));
+    std::ostringstream text;
+    text << document;
+    auto encoded = text.str();
     if(encoded.size()>8*1024*1024) {
         return Fail(diagnostic,"PCG profile exceeds 8 MiB");
     }
-    outText=std::move(encoded);diagnostic.clear();return true;
+    outText = std::move(encoded);
+    diagnostic.clear();
+    return true;
 }
 
 bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::string& diagnostic)
@@ -1364,7 +1558,9 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
     WorldPcgProfile staged;
     const auto key=parsed["key"].value<std::string>(),name=parsed["name"].value<std::string>(),seed=parsed["seed"].value<std::string>();
     const auto maxInstances=parsed["maxInstances"].value<int64_t>(),maxCandidates=parsed["maxCandidates"].value<int64_t>();
-    const auto* grid=parsed["grid"].as_table();const auto* bounds=parsed["bounds"].as_table();const auto* rules=parsed["rules"].as_array();
+    const auto* grid = parsed["grid"].as_table();
+    const auto* bounds = parsed["bounds"].as_table();
+    const auto* rules = parsed["rules"].as_array();
     if(!key||!name||!seed||!maxInstances||!maxCandidates||!grid||!bounds||!rules||rules->empty()||rules->size()>256
         ||*maxInstances<1||*maxInstances>MAX_PCG_PLACEMENTS||*maxCandidates<1||*maxCandidates>10000000) {
         return Fail(diagnostic,"PCG profile fields are incomplete");
@@ -1387,24 +1583,47 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
     if(conversion.ec!=std::errc{}||conversion.ptr!=seed->data()+seed->size()) {
         return Fail(diagnostic,"PCG seed is not an unsigned 64-bit decimal value");
     }
-    staged.key=*key;staged.name=*name;staged.maxInstances=static_cast<uint32_t>(*maxInstances);staged.maxCandidates=static_cast<uint64_t>(*maxCandidates);
+    staged.key = *key;
+    staged.name = *name;
+    staged.maxInstances = static_cast<uint32_t>(*maxInstances);
+    staged.maxCandidates = static_cast<uint64_t>(*maxCandidates);
     const auto cellSize=(*grid)["cellSize"].value<float>();
     if(!cellSize||!ReadVector((*grid)["origin"],staged.grid.origin)||!ReadBounds(*bounds,staged.bounds)) {
         return Fail(diagnostic,"PCG grid or bounds are incomplete");
     }
     staged.grid.cellSize=*cellSize;
     for(const auto& node:*rules){
-        const auto* row=node.as_table();if(!row)return Fail(diagnostic,"PCG rule must be a table");WorldPcgRule rule;
+        const auto* row = node.as_table();
+        if (!row) {
+            return Fail(diagnostic, "PCG rule must be a table");
+        }
+        WorldPcgRule rule;
         const auto ruleKey=(*row)["key"].value<std::string>(),ruleName=(*row)["name"].value<std::string>(),biome=(*row)["biome"].value<std::string>(),prototype=(*row)["prototypeRef"].value<std::string>();
-        const auto align=(*row)["alignToSurface"].value<bool>();const auto* parts=(*row)["parts"].as_array();const auto* lods=(*row)["lodHeights"].as_array();
+        const auto align = (*row)["alignToSurface"].value<bool>();
+        const auto* parts = (*row)["parts"].as_array();
+        const auto* lods = (*row)["lodHeights"].as_array();
         if(!ruleKey||!ruleName||!biome||!prototype||!align||!parts||parts->size()>64||!lods||lods->size()>4) {
             return Fail(diagnostic,"PCG rule fields are incomplete");
         }
-        rule.key=*ruleKey;rule.name=*ruleName;rule.biome=*biome;rule.prototypeRef=*prototype;rule.alignToSurface=*align;rule.includeHlod=(*row)["includeHlod"].value_or(true);
-        for(const auto& [field,member]:RULE_NUMBERS){const auto value=(*row)[field].value<float>();if(!value)return Fail(diagnostic,"Missing PCG rule number: "+std::string(field));rule.*member=*value;}
+        rule.key = *ruleKey;
+        rule.name = *ruleName;
+        rule.biome = *biome;
+        rule.prototypeRef = *prototype;
+        rule.alignToSurface = *align;
+        rule.includeHlod = (*row)["includeHlod"].value_or(true);
+        for (const auto& [field, member] : RULE_NUMBERS) {
+            const auto value = (*row)[field].value<float>();
+            if (!value) {
+                return Fail(diagnostic, "Missing PCG rule number: " + std::string(field));
+            }
+            rule.*member = *value;
+        }
         for (const auto& [field, member, initial] : OPTIONAL_RULE_NUMBERS) {
             const auto fieldNode = (*row)[field];
-            if (!fieldNode) { rule.*member = initial; continue; }
+            if (!fieldNode) {
+                rule.*member = initial;
+                continue;
+            }
             const auto value = fieldNode.value<float>();
             if (!value) {
                 return Fail(diagnostic, "Invalid PCG vegetation number: " + std::string(field));
@@ -1424,7 +1643,10 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
         }
         for (const auto& [field, member, initial] : OPTIONAL_RULE_COUNTS) {
             const auto fieldNode = (*row)[field];
-            if (!fieldNode) { rule.*member = initial; continue; }
+            if (!fieldNode) {
+                rule.*member = initial;
+                continue;
+            }
             const auto value = fieldNode.value_exact<int64_t>();
             if (!value || *value < -1 || *value > MAX_CANOPY_COUNT) {
                 return Fail(diagnostic, "Invalid PCG canopy count: " + std::string(field));
@@ -1453,26 +1675,50 @@ bool DeserializeWorldPcgProfile(std::string_view text,WorldPcgProfile& out,std::
             rule.scaleCompetitionRadius = *value;
         }
         for(const auto& partNode:*parts){const auto* part=partNode.as_table();if(!part)return Fail(diagnostic,"PCG mesh part must be a table");
-            const auto mesh=(*part)["mesh"].value<std::string>(),material=(*part)["material"].value<std::string>();const auto lod=(*part)["lod"].value<int64_t>();
-            if(!mesh||!material||!lod||*lod<0||*lod>3)return Fail(diagnostic,"PCG mesh part fields are incomplete");rule.parts.push_back({*mesh,*material,static_cast<uint32_t>(*lod)});}
-        rule.lodHeights.clear();for(const auto& lod:*lods){const auto value=lod.value<float>();if(!value)return Fail(diagnostic,"PCG LOD height is not numeric");rule.lodHeights.push_back(*value);}
+            const auto mesh = (*part)["mesh"].value<std::string>(), material = (*part)["material"].value<std::string>();
+            const auto lod = (*part)["lod"].value<int64_t>();
+            if (!mesh || !material || !lod || *lod < 0 || *lod > 3) {
+                return Fail(diagnostic, "PCG mesh part fields are incomplete");
+            }
+            rule.parts.push_back({*mesh, *material, static_cast<uint32_t>(*lod)});
+        }
+        rule.lodHeights.clear();
+        for (const auto& lod : *lods) {
+            const auto value = lod.value<float>();
+            if (!value) {
+                return Fail(diagnostic, "PCG LOD height is not numeric");
+            }
+            rule.lodHeights.push_back(*value);
+        }
         staged.rules.push_back(std::move(rule));
     }
     if(const auto* exclusions=parsed["exclusions"].as_array()){
         if(exclusions->size()>4096) {
             return Fail(diagnostic,"PCG exclusion budget exceeded");
         }
-        for(const auto& node:*exclusions){const auto* row=node.as_table();WorldCellBounds box;if(!row||!ReadBounds(*row,box))return Fail(diagnostic,"Invalid PCG exclusion bounds");staged.exclusions.push_back(box);}
+        for (const auto& node : *exclusions) {
+            const auto* row = node.as_table();
+            WorldCellBounds box;
+            if (!row || !ReadBounds(*row, box)) {
+                return Fail(diagnostic, "Invalid PCG exclusion bounds");
+            }
+            staged.exclusions.push_back(box);
+        }
     }else return Fail(diagnostic,"PCG exclusions array is missing");
     if(!ValidateWorldPcgProfile(staged,diagnostic)) {
         return false;
     }
-    out=std::move(staged);diagnostic.clear();return true;
+    out = std::move(staged);
+    diagnostic.clear();
+    return true;
 }
 
 bool SaveWorldPcgProfile(std::string_view path,const WorldPcgProfile& profile,std::string& diagnostic)
 {
-    std::string text;if(!SerializeWorldPcgProfile(profile,text,diagnostic))return false;
+    std::string text;
+    if (!SerializeWorldPcgProfile(profile, text, diagnostic)) {
+        return false;
+    }
     if(path.empty()) {
         return world_pcg_detail::Fail(diagnostic,"PCG profile path is empty");
     }
@@ -1480,12 +1726,14 @@ bool SaveWorldPcgProfile(std::string_view path,const WorldPcgProfile& profile,st
     if(!util::dir_util::EnsureParentDirectory(util::path_util::FromUtf8(filename))||!util::file_io::WriteTextAtomic(filename,text)) {
         return world_pcg_detail::Fail(diagnostic,"PCG profile atomic write failed: "+filename);
     }
-    diagnostic.clear();return true;
+    diagnostic.clear();
+    return true;
 }
 
 bool LoadWorldPcgProfile(std::string_view path,WorldPcgProfile& out,std::string& diagnostic)
 {
-    std::string text;std::error_code error;
+    std::string text;
+    std::error_code error;
     const auto size=std::filesystem::file_size(util::path_util::FromUtf8(std::string(path)),error);
     if(error||size>8*1024*1024||!util::file_io::ReadText(std::string(path),text)) {
         return world_pcg_detail::Fail(diagnostic,"PCG profile read failed or exceeds 8 MiB");

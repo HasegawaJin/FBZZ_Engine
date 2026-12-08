@@ -33,7 +33,10 @@
 #include <utility>
 #include <vector>
 
-namespace fbzz::asset { struct BakedBoneAnimation; struct Model; }
+namespace fbzz::asset {
+struct BakedBoneAnimation;
+struct Model;
+}
 
 namespace fbzz::scene::skinning_preparation_detail {
 

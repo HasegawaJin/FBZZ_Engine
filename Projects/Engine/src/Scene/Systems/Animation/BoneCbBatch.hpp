@@ -18,8 +18,15 @@ class BoneCbBatch {
 public:
     BoneCbBatch(renderer::ResourceManager& resources, bool enabled, size_t actorHint)
         : m_resources(resources), m_enabled(enabled && resources.Buffers().DefersResourceUpdates()), m_actorHint(actorHint)
-    { m_previous = s_current; s_current = this; }
-    ~BoneCbBatch() { Flush(); s_current = m_previous; }
+    {
+        m_previous = s_current;
+        s_current = this;
+    }
+    ~BoneCbBatch()
+    {
+        Flush();
+        s_current = m_previous;
+    }
     void SetActorEligible(bool eligible)
     {
         if (!eligible) {
@@ -77,9 +84,11 @@ private:
             if (packet.use_count() != 1) {
                 continue;
             }
-            packet->entries.clear(); packet->bytes.clear();
+            packet->entries.clear();
+            packet->bytes.clear();
             const size_t rows = (std::min)(hint,static_cast<size_t>(4096));
-            packet->entries.reserve(rows); packet->bytes.reserve((std::min)(rows * 8192,MAX_PACKET_BYTES));
+            packet->entries.reserve(rows);
+            packet->bytes.reserve((std::min)(rows * 8192, MAX_PACKET_BYTES));
             return packet;
         }
         return {};
@@ -92,15 +101,24 @@ private:
         if (!m_packet) {
             m_packet = Acquire(m_actorHint * 2 + 16);
         }
-        if (!m_packet) { m_actorEligible = false; return false; }
+        if (!m_packet) {
+            m_actorEligible = false;
+            return false;
+        }
         if (size > MAX_PACKET_BYTES - m_packet->bytes.size()) {
-            Flush(); m_actorEligible = m_enabled; m_packet = Acquire(m_actorHint * 2 + 16);
-            if (!m_packet) { m_actorEligible = false; return false; }
+            Flush();
+            m_actorEligible = m_enabled;
+            m_packet = Acquire(m_actorHint * 2 + 16);
+            if (!m_packet) {
+                m_actorEligible = false;
+                return false;
+            }
         }
         const size_t offset = m_packet->bytes.size();
         m_packet->bytes.resize(offset + size);
         std::memcpy(m_packet->bytes.data() + offset,data,size);
-        m_packet->entries.push_back({handle,offset,size}); return true;
+        m_packet->entries.push_back({handle, offset, size});
+        return true;
     }
     static const std::array<math::Matrix4,asset::MAX_SKINNING_BONES>& IdentityPalette()
     {
@@ -131,7 +149,10 @@ private:
     }
     void Flush()
     {
-        if (!m_packet || m_packet->entries.empty()) { m_packet.reset(); return; }
+        if (!m_packet || m_packet->entries.empty()) {
+            m_packet.reset();
+            return;
+        }
         AnimationWorkScope scope(AnimationWorkPart::BATCH_SUBMIT);
         m_resources.Buffers().UpdateConstantBuffers(m_packet);
         if (auto* row = CurrentAnimationWorkRow()) {

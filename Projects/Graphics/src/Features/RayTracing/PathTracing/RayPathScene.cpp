@@ -57,37 +57,60 @@ void Append(std::vector<uint32_t>& key, float value)
 
 void Append(std::vector<uint32_t>& key, const math::Vector3& value)
 {
-    Append(key, value.x); Append(key, value.y); Append(key, value.z);
+    Append(key, value.x);
+    Append(key, value.y);
+    Append(key, value.z);
 }
 
 void Append(std::vector<uint32_t>& key, const RayObjectId& value)
 {
     Append(key, value.sceneGeneration);
-    key.push_back(value.index); key.push_back(value.generation);
+    key.push_back(value.index);
+    key.push_back(value.generation);
 }
 
 void Append(std::vector<uint32_t>& words, const RayGeometryKey& key)
 {
-    words.push_back(key.vertices.id); words.push_back(key.vertices.gen);
-    words.push_back(key.indices.id); words.push_back(key.indices.gen);
-    Append(words, key.vertexContentVersion); Append(words, key.indexContentVersion);
-    words.push_back(key.vertexStride); words.push_back(key.firstVertex); words.push_back(key.vertexCount);
-    words.push_back(key.positionOffset); words.push_back(key.firstIndex); words.push_back(key.indexCount);
-    words.push_back(key.opaque); words.push_back(key.doubleSided);
+    words.push_back(key.vertices.id);
+    words.push_back(key.vertices.gen);
+    words.push_back(key.indices.id);
+    words.push_back(key.indices.gen);
+    Append(words, key.vertexContentVersion);
+    Append(words, key.indexContentVersion);
+    words.push_back(key.vertexStride);
+    words.push_back(key.firstVertex);
+    words.push_back(key.vertexCount);
+    words.push_back(key.positionOffset);
+    words.push_back(key.firstIndex);
+    words.push_back(key.indexCount);
+    words.push_back(key.opaque);
+    words.push_back(key.doubleSided);
 }
 
 void Append(std::vector<uint32_t>& key, const RayLightInput& light, bool respectArtistShadows)
 {
     Append(key, light.objectId);
-    key.push_back(light.layerMask); key.push_back(static_cast<uint32_t>(light.type));
-    Append(key, light.position); Append(key, light.direction);
-    Append(key, light.tangent); Append(key, light.bitangent); Append(key, light.color);
-    Append(key, light.intensity); Append(key, light.range);
-    Append(key, light.innerCone); Append(key, light.outerCone);
-    Append(key, light.areaWidth); Append(key, light.areaHeight);
-    Append(key, light.sourceRadius); Append(key, light.sourceLength);
-    key.push_back(light.twoSided); key.push_back(light.unsupportedFlags);
-    if (respectArtistShadows) { key.push_back(light.castShadows); Append(key, light.shadowStrength); }
+    key.push_back(light.layerMask);
+    key.push_back(static_cast<uint32_t>(light.type));
+    Append(key, light.position);
+    Append(key, light.direction);
+    Append(key, light.tangent);
+    Append(key, light.bitangent);
+    Append(key, light.color);
+    Append(key, light.intensity);
+    Append(key, light.range);
+    Append(key, light.innerCone);
+    Append(key, light.outerCone);
+    Append(key, light.areaWidth);
+    Append(key, light.areaHeight);
+    Append(key, light.sourceRadius);
+    Append(key, light.sourceLength);
+    key.push_back(light.twoSided);
+    key.push_back(light.unsupportedFlags);
+    if (respectArtistShadows) {
+        key.push_back(light.castShadows);
+        Append(key, light.shadowStrength);
+    }
 }
 
 std::vector<uint32_t> ContentKey(const RayScene& scene, const RayPathScene& path, bool respectArtistShadows)
@@ -102,8 +125,10 @@ std::vector<uint32_t> ContentKey(const RayScene& scene, const RayPathScene& path
     Append(key, static_cast<uint64_t>(scene.instances.size()));
     for (const auto& instance : scene.instances) {
         Append(key, instance.objectId);
-        key.push_back(instance.geometryIndex); key.push_back(instance.denseInstanceId);
-        key.push_back(instance.sourceSubmesh); key.push_back(instance.materialSlot);
+        key.push_back(instance.geometryIndex);
+        key.push_back(instance.denseInstanceId);
+        key.push_back(instance.sourceSubmesh);
+        key.push_back(instance.materialSlot);
         // Reference の全 transport query は PRIMARY だけを消費し、Hybrid 用 opt-out では蓄積を捨てない。
         key.push_back(respectArtistShadows ? instance.mask : instance.mask & RAY_PRIMARY_MASK);
         key.push_back(instance.doubleSided);
@@ -113,15 +138,24 @@ std::vector<uint32_t> ContentKey(const RayScene& scene, const RayPathScene& path
             }
         }
         const auto& surface = instance.surface;
-        Append(key, surface.baseColor.x); Append(key, surface.baseColor.y);
-        Append(key, surface.baseColor.z); Append(key, surface.baseColor.w);
-        Append(key, surface.emission); Append(key, surface.metallic); Append(key, surface.roughness);
-        key.push_back(surface.standardSurfaceSupported); key.push_back(static_cast<uint32_t>(surface.issue));
-        Append(key, surface.dielectric.transmission); Append(key, surface.dielectric.ior);
-        Append(key, surface.dielectric.attenuationColor); Append(key, surface.dielectric.attenuationDistance);
-        key.push_back(surface.dielectric.thinWalled); key.push_back(surface.solidDielectricSupported);
+        Append(key, surface.baseColor.x);
+        Append(key, surface.baseColor.y);
+        Append(key, surface.baseColor.z);
+        Append(key, surface.baseColor.w);
+        Append(key, surface.emission);
+        Append(key, surface.metallic);
+        Append(key, surface.roughness);
+        key.push_back(surface.standardSurfaceSupported);
+        key.push_back(static_cast<uint32_t>(surface.issue));
+        Append(key, surface.dielectric.transmission);
+        Append(key, surface.dielectric.ior);
+        Append(key, surface.dielectric.attenuationColor);
+        Append(key, surface.dielectric.attenuationDistance);
+        key.push_back(surface.dielectric.thinWalled);
+        key.push_back(surface.solidDielectricSupported);
         for (const auto& texture : surface.textures) {
-            key.push_back(texture.texture.id); key.push_back(texture.texture.gen);
+            key.push_back(texture.texture.id);
+            key.push_back(texture.texture.gen);
             Append(key, texture.contentVersion);
         }
         for (float value : surface.uvTiling) {
@@ -130,38 +164,45 @@ std::vector<uint32_t> ContentKey(const RayScene& scene, const RayPathScene& path
         for (float value : surface.uvOffset) {
             Append(key, value);
         }
-        Append(key, surface.normalStrength); Append(key, surface.occlusionStrength);
-        Append(key, surface.alphaCutoff); Append(key, surface.explicitTextureLod);
+        Append(key, surface.normalStrength);
+        Append(key, surface.occlusionStrength);
+        Append(key, surface.alphaCutoff);
+        Append(key, surface.explicitTextureLod);
         key.push_back(surface.textureMask);
     }
     key.push_back(path.lighting.useSceneLights);
     key.push_back(respectArtistShadows);
     if (path.lighting.useSceneLights) {
         Append(key, static_cast<uint64_t>(std::count_if(path.lighting.lights.begin(), path.lighting.lights.end(),
-            [&](const RayLightInput& light) { return (light.layerMask & scene.layerMask) != 0
-                || (light.unsupportedFlags & RAY_LIGHT_INVALID_LAYER) != 0; })));
+                        [&](const RayLightInput& light) { return (light.layerMask & scene.layerMask) != 0 || (light.unsupportedFlags & RAY_LIGHT_INVALID_LAYER) != 0; })));
         for (const auto& light : path.lighting.lights) {
             if ((light.layerMask & scene.layerMask) != 0 || (light.unsupportedFlags & RAY_LIGHT_INVALID_LAYER) != 0) {
                 Append(key, light, respectArtistShadows);
             }
         }
     } else {
-        Append(key, path.lighting.direction); Append(key, path.lighting.directionalRadiance);
+        Append(key, path.lighting.direction);
+        Append(key, path.lighting.directionalRadiance);
     }
-    Append(key, path.lighting.environmentRadiance); Append(key, path.lighting.environmentContentVersion);
-    Append(key, path.lighting.environmentRotation); Append(key, path.lighting.environmentIntensity);
+    Append(key, path.lighting.environmentRadiance);
+    Append(key, path.lighting.environmentContentVersion);
+    Append(key, path.lighting.environmentRotation);
+    Append(key, path.lighting.environmentIntensity);
     key.push_back(path.lighting.supported);
     Append(key, static_cast<uint64_t>(scene.diagnostics.size()));
     for (const auto& diagnostic : scene.diagnostics) {
-        Append(key, diagnostic.objectId); key.push_back(static_cast<uint32_t>(diagnostic.issue));
+        Append(key, diagnostic.objectId);
+        key.push_back(static_cast<uint32_t>(diagnostic.issue));
     }
     Append(key, static_cast<uint64_t>(scene.surfaceDiagnostics.size()));
     for (const auto& diagnostic : scene.surfaceDiagnostics) {
-        Append(key, diagnostic.objectId); key.push_back(static_cast<uint32_t>(diagnostic.issue));
+        Append(key, diagnostic.objectId);
+        key.push_back(static_cast<uint32_t>(diagnostic.issue));
     }
     Append(key, static_cast<uint64_t>(path.diagnostics.size()));
     for (const auto& diagnostic : path.diagnostics) {
-        key.push_back(diagnostic.instanceId); key.push_back(static_cast<uint32_t>(diagnostic.issue));
+        key.push_back(diagnostic.instanceId);
+        key.push_back(static_cast<uint32_t>(diagnostic.issue));
         Append(key, diagnostic.objectId);
     }
     return key;
@@ -245,7 +286,10 @@ double EmissionSides(const RayPathEmitterRecord& emitter)
     return (emitter.flags & RAY_PATH_EMITTER_TWO_SIDED) != 0 ? 2.0 : 1.0;
 }
 
-double EmissionSides(const RayPathShapeRecord&) { return 1.0; }
+double EmissionSides(const RayPathShapeRecord&)
+{
+    return 1.0;
+}
 
 template<class Record>
 bool NormalizeSelection(std::vector<Record>& emitters)
@@ -468,7 +512,10 @@ bool BindAreaMesh(const RayLightInput& light, const math::Vector3& radiance,
                 || std::abs(std::abs(y) - static_cast<double>(light.areaHeight) * 0.5) > tolerance) {
                 return false;
             }
-            if (first) { plane = z; first = false; }
+            if (first) {
+                plane = z;
+                first = false;
+            }
             if (std::abs(z - plane) > tolerance) {
                 return false;
             }
@@ -515,7 +562,10 @@ bool BindAreaMesh(const RayLightInput& light, const math::Vector3& radiance,
     std::vector<RayPathEmitterRecord> retained;
     retained.reserve(emitters.size());
     for (size_t i = 0; i < emitters.size(); ++i) {
-        if (!SameOwner(emitters[i], light)) { retained.push_back(emitters[i]); continue; }
+        if (!SameOwner(emitters[i], light)) {
+            retained.push_back(emitters[i]);
+            continue;
+        }
         if (std::find(selected.begin(), selected.end(), i) == selected.end()) {
             continue;
         }
@@ -690,7 +740,10 @@ RayPathScene RayPathSceneBuilder::Build(const RayScene& scene, const RayPathBuff
     std::vector<RayObjectId> lightOwners;
     if (lighting.useSceneLights) {
         for (auto light : lighting.lights) {
-            if (!respectArtistShadows) { light.castShadows = true; light.shadowStrength = 1; }
+            if (!respectArtistShadows) {
+                light.castShadows = true;
+                light.shadowStrength = 1;
+            }
             if ((light.unsupportedFlags & RAY_LIGHT_INVALID_LAYER) != 0 || light.layerMask == 0) {
                 diagnose(UINT32_MAX, RayPathSceneIssue::INVALID_LIGHT_SOURCE, light.objectId);
                 continue;
@@ -713,7 +766,10 @@ RayPathScene RayPathSceneBuilder::Build(const RayScene& scene, const RayPathBuff
                 diagnose(UINT32_MAX, RayPathSceneIssue::INVALID_LIGHT_SOURCE, light.objectId);
                 continue;
             }
-            if (light.type == RayLightType::AREA) { areaLights.push_back(light); continue; }
+            if (light.type == RayLightType::AREA) {
+                areaLights.push_back(light);
+                continue;
+            }
             if (light.type == RayLightType::SPHERE || light.type == RayLightType::TUBE) {
                 RayPathShapeRecord shape;
                 const bool hasMesh = std::any_of(scene.instances.begin(), scene.instances.end(),
@@ -846,7 +902,11 @@ RayPathScene RayPathSceneBuilder::Build(const RayScene& scene, const RayPathBuff
         m_contentKey = std::move(key);
     }
     result.contentRevision = m_contentRevision;
-    if (!result.coverageComplete) { result.emitters.clear(); result.deltaLights.clear(); result.shapes.clear(); }
+    if (!result.coverageComplete) {
+        result.emitters.clear();
+        result.deltaLights.clear();
+        result.shapes.clear();
+    }
     return result;
 }
 
@@ -859,21 +919,36 @@ void RayPathSceneBuilder::Reset()
 const char* DescribeRayPathSceneIssue(RayPathSceneIssue issue)
 {
     switch (issue) {
-    case RayPathSceneIssue::RAY_SCENE_COVERAGE_INCOMPLETE: return "Path geometry / opacity coverage incomplete";
-    case RayPathSceneIssue::SURFACE_UNSUPPORTED: return "Path surface unsupported";
-    case RayPathSceneIssue::LIGHTING_UNSUPPORTED: return "Path light / environment unsupported";
-    case RayPathSceneIssue::INVALID_LIGHTING: return "Path light radiance / direction invalid";
-    case RayPathSceneIssue::INVALID_INSTANCE: return "Path dense instance / transform invalid";
-    case RayPathSceneIssue::EMITTER_DOUBLE_SIDED_UNSUPPORTED: return "Double-sided Path emitter unsupported";
-    case RayPathSceneIssue::BUFFER_READER_UNSUPPORTED: return "Path emitter CPU snapshot unavailable";
-    case RayPathSceneIssue::BUFFER_CONTENT_MISMATCH: return "Path emitter buffer content version mismatch";
-    case RayPathSceneIssue::INVALID_EMITTER_GEOMETRY: return "Path emitter range / index / triangle invalid";
-    case RayPathSceneIssue::INVALID_EMISSION: return "Path emitter radiance invalid";
-    case RayPathSceneIssue::UNREPRESENTABLE_SELECTION_PDF: return "Path emitter probability not representable";
-    case RayPathSceneIssue::UNSUPPORTED_LIGHT_SOURCE: return "Path cookie / particle / day-night light unsupported";
-    case RayPathSceneIssue::INVALID_LIGHT_SOURCE: return "Path owner / layer / light unit / shape invalid";
-    case RayPathSceneIssue::AREA_MESH_BINDING_UNSUPPORTED: return "Path Area proxy is not a proven two-triangle rectangle";
-    case RayPathSceneIssue::SHAPE_MESH_BINDING_UNSUPPORTED: return "Path Sphere / Tube owner mesh binding is ambiguous";
+    case RayPathSceneIssue::RAY_SCENE_COVERAGE_INCOMPLETE:
+        return "Path geometry / opacity coverage incomplete";
+    case RayPathSceneIssue::SURFACE_UNSUPPORTED:
+        return "Path surface unsupported";
+    case RayPathSceneIssue::LIGHTING_UNSUPPORTED:
+        return "Path light / environment unsupported";
+    case RayPathSceneIssue::INVALID_LIGHTING:
+        return "Path light radiance / direction invalid";
+    case RayPathSceneIssue::INVALID_INSTANCE:
+        return "Path dense instance / transform invalid";
+    case RayPathSceneIssue::EMITTER_DOUBLE_SIDED_UNSUPPORTED:
+        return "Double-sided Path emitter unsupported";
+    case RayPathSceneIssue::BUFFER_READER_UNSUPPORTED:
+        return "Path emitter CPU snapshot unavailable";
+    case RayPathSceneIssue::BUFFER_CONTENT_MISMATCH:
+        return "Path emitter buffer content version mismatch";
+    case RayPathSceneIssue::INVALID_EMITTER_GEOMETRY:
+        return "Path emitter range / index / triangle invalid";
+    case RayPathSceneIssue::INVALID_EMISSION:
+        return "Path emitter radiance invalid";
+    case RayPathSceneIssue::UNREPRESENTABLE_SELECTION_PDF:
+        return "Path emitter probability not representable";
+    case RayPathSceneIssue::UNSUPPORTED_LIGHT_SOURCE:
+        return "Path cookie / particle / day-night light unsupported";
+    case RayPathSceneIssue::INVALID_LIGHT_SOURCE:
+        return "Path owner / layer / light unit / shape invalid";
+    case RayPathSceneIssue::AREA_MESH_BINDING_UNSUPPORTED:
+        return "Path Area proxy is not a proven two-triangle rectangle";
+    case RayPathSceneIssue::SHAPE_MESH_BINDING_UNSUPPORTED:
+        return "Path Sphere / Tube owner mesh binding is ambiguous";
     }
     return "Unknown Path scene issue";
 }

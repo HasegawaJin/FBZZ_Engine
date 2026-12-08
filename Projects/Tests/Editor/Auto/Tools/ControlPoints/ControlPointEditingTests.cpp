@@ -68,7 +68,9 @@ protected:
     {
         auto& point = AttachedScene()->CreateGameObject(name);
         point.transform.position = position;
-        if (parent) (void)point.SetParent(parent);
+        if (parent) {
+            (void)point.SetParent(parent);
+        }
         point.AddComponent<scene::TargetPointComponent>();
         scene::FlushWorldTransforms(*AttachedScene());
         return point;
@@ -348,7 +350,8 @@ TEST_F(ControlPointEditingTest, InspectConnectionsFindsReferencesButDoesNotTreat
     scripts.scripts.push_back(std::move(entry));
     const auto loosePointId = MakePoint("Unconnected Child", {}, AttachedScene()->GetGameObject(ownerId)).GetID();
 
-    editor::OpArgs args; args.Set("target", pointGuid);
+    editor::OpArgs args;
+    args.Set("target", pointGuid);
     const auto result = editor::InvokeOperator(Context(), "target_point.inspect_connections", args);
     ASSERT_TRUE(result.ok);
     const auto* owners = result.data.Find("owners");
@@ -357,7 +360,8 @@ TEST_F(ControlPointEditingTest, InspectConnectionsFindsReferencesButDoesNotTreat
     ASSERT_EQ(owners->AsArray().size(), 2u);
     const auto contains = [&](const std::string& guid) {
         return std::any_of(owners->AsArray().begin(), owners->AsArray().end(), [&](const auto& item) {
-            const auto* value = item.Find("guid"); return value && value->AsString() == guid;
+            const auto* value = item.Find("guid");
+            return value && value->AsString() == guid;
         });
     };
     EXPECT_TRUE(contains(AttachedScene()->GetGameObject(ownerId)->instanceId));
@@ -383,7 +387,8 @@ TEST_F(ControlPointEditingTest, InspectConnectionsUsesCanonicalGuidRatherThanSta
     warp.targetReference.guid = "missing-canonical-target";
     warp.targetReference.id = pointId;
     warp.targetReference.sceneGeneration = AttachedScene()->GetRenderSceneGeneration();
-    editor::OpArgs args; args.Set("target", pointGuid);
+    editor::OpArgs args;
+    args.Set("target", pointGuid);
     const auto result = editor::InvokeOperator(Context(), "target_point.inspect_connections", args);
     ASSERT_TRUE(result.ok);
     ASSERT_NE(result.data.Find("owners"), nullptr);

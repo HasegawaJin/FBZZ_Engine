@@ -54,13 +54,20 @@ physics::RigidBody* FindAncestorJointBody(GameObject& go)
 physics::ConstraintType ToPhysicsConstraintType(JointType type)
 {
     switch (type) {
-    case JointType::Distance: return physics::ConstraintType::DISTANCE;
-    case JointType::Rope:     return physics::ConstraintType::ROPE;
-    case JointType::Spring:   return physics::ConstraintType::SPRING;
-    case JointType::Hinge:    return physics::ConstraintType::HINGE;
-    case JointType::Slider:   return physics::ConstraintType::SLIDER;
-    case JointType::Chain:    return physics::ConstraintType::CHAIN;
-    case JointType::Fixed:    break;
+    case JointType::Distance:
+        return physics::ConstraintType::DISTANCE;
+    case JointType::Rope:
+        return physics::ConstraintType::ROPE;
+    case JointType::Spring:
+        return physics::ConstraintType::SPRING;
+    case JointType::Hinge:
+        return physics::ConstraintType::HINGE;
+    case JointType::Slider:
+        return physics::ConstraintType::SLIDER;
+    case JointType::Chain:
+        return physics::ConstraintType::CHAIN;
+    case JointType::Fixed:
+        break;
     }
     return physics::ConstraintType::FIXED;
 }

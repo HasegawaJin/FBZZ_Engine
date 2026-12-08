@@ -1755,7 +1755,9 @@ TEST_F(TerrainAuthoringTest, FlowNetworkWaterPreviewExtendsTributariesOntoTheDow
                 }
             }
             EXPECT_TRUE(overlap);
-            if (overlap) ++tributaries;
+            if (overlap) {
+                ++tributaries;
+            }
         }
         confluence |= tributaries > 1;
     }

@@ -59,11 +59,16 @@ inline constexpr std::uint64_t kMaxStoredMessages = 1024;
 [[nodiscard]] inline const char* SeverityName(int severity)
 {
     switch (severity) {
-    case 0:  return "CORRUPTION";
-    case 1:  return "ERROR";
-    case 2:  return "WARNING";
-    case 3:  return "INFO";
-    default: return "MESSAGE";
+    case 0:
+        return "CORRUPTION";
+    case 1:
+        return "ERROR";
+    case 2:
+        return "WARNING";
+    case 3:
+        return "INFO";
+    default:
+        return "MESSAGE";
     }
 }
 

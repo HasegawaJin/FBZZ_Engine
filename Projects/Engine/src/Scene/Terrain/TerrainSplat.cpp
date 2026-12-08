@@ -51,11 +51,15 @@ void Canonicalize(const int* layers, const float* weights, int count,
         }
         int found = -1;
         for (int j = 0; j < mergedCount; ++j)
-            if (merged[j].layer == layer) { found = j; break; }
+            if (merged[j].layer == layer) {
+                found = j;
+                break;
+            }
         if (found >= 0) {
             merged[found].weight += weight;
+        } else if (mergedCount < kMaxEntries) {
+            merged[mergedCount++] = {layer, weight};
         }
-        else if (mergedCount < kMaxEntries) merged[mergedCount++] = { layer, weight };
     }
     std::sort(merged.begin(), merged.begin() + mergedCount, Before);
 
@@ -78,7 +82,10 @@ void Canonicalize(const int* layers, const float* weights, int count,
         total += merged[j].weight;
     }
 
-    for (int i = 0; i < TERRAIN_SPLAT_SLOTS; ++i) { outIndices[i] = 0; outWeights[i] = 0; }
+    for (int i = 0; i < TERRAIN_SPLAT_SLOTS; ++i) {
+        outIndices[i] = 0;
+        outWeights[i] = 0;
+    }
     if (kept == 0 || !(total > 0.0f)) {
         outWeights[0] = 255;
         return;
@@ -178,11 +185,17 @@ void BlendToward(std::uint8_t* indices, std::uint8_t* weights, int layer, float 
     int donor = -1;
     int empty = -1;
     for (int i = 0; i < TERRAIN_SPLAT_SLOTS; ++i) {
-        if (weights[i] == 0) { if (empty < 0) empty = i; continue; }
+        if (weights[i] == 0) {
+            if (empty < 0) {
+                empty = i;
+            }
+            continue;
+        }
         if (indices[i] == layer) {
             target = i;
+        } else if (donor < 0 || weights[i] <= weights[donor]) {
+            donor = i;
         }
-        else if (donor < 0 || weights[i] <= weights[donor]) donor = i;
     }
     if (donor < 0) {
         return;

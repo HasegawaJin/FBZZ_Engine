@@ -306,16 +306,20 @@ void MaterialPreviewView::DrawBackground(ImVec2 min, ImVec2 max) const
 {
     auto& draw = *ImGui::GetWindowDrawList();
     switch (m_background) {
-        case MaterialPreviewBackground::Checker: DrawChecker(draw, min, max); break;
-        case MaterialPreviewBackground::Grid:    DrawGrid(draw, min, max);    break;
-        case MaterialPreviewBackground::Solid:
-            draw.AddRectFilled(min, max, ImGui::GetColorU32({ m_solidColor[0], m_solidColor[1], m_solidColor[2], 1.0f }));
-            break;
-        case MaterialPreviewBackground::Gradient: {
-            const ImU32 top = IM_COL32(44, 47, 56, 255), bottom = IM_COL32(19, 20, 24, 255);
-            draw.AddRectFilledMultiColor(min, max, top, top, bottom, bottom);
-            break;
-        }
+    case MaterialPreviewBackground::Checker:
+        DrawChecker(draw, min, max);
+        break;
+    case MaterialPreviewBackground::Grid:
+        DrawGrid(draw, min, max);
+        break;
+    case MaterialPreviewBackground::Solid:
+        draw.AddRectFilled(min, max, ImGui::GetColorU32({m_solidColor[0], m_solidColor[1], m_solidColor[2], 1.0f}));
+        break;
+    case MaterialPreviewBackground::Gradient: {
+        const ImU32 top = IM_COL32(44, 47, 56, 255), bottom = IM_COL32(19, 20, 24, 255);
+        draw.AddRectFilledMultiColor(min, max, top, top, bottom, bottom);
+        break;
+    }
     }
 }
 

@@ -14,7 +14,10 @@
 #include <unordered_set>
 namespace fbzz::editor {
 namespace {
-OpData Id(uint64_t value) { return OpData(std::to_string(value)); }
+OpData Id(uint64_t value)
+{
+    return OpData(std::to_string(value));
+}
 bool ParseId(const std::string& value, uint64_t& result)
 {
     const auto parsed = std::from_chars(value.data(), value.data() + value.size(), result);
@@ -97,7 +100,10 @@ OpData CaptureFilter(const profiler::PerformanceCaptureFilter& filter)
     data.Set("match", OpData("category_exact_scope_case_sensitive_substring"));
     return data;
 }
-ProfilerHistoryStore& StoreOf(OpContext& context) { return *context.ctx.profilerHistory; }
+ProfilerHistoryStore& StoreOf(OpContext& context)
+{
+    return *context.ctx.profilerHistory;
+}
 OpData BenchmarkComparison(ProfilerHistoryStore& store, const PerformanceBenchmarkReport& report)
 {
     const auto* reference = store.BenchmarkReference();
@@ -297,7 +303,9 @@ OpResult ScriptQuery(ProfilerHistoryStore& store, const OpArgs& args)
         const auto group = groupBy == "type" ? ScriptProfileGroup::TYPE : groupBy == "callback" ? ScriptProfileGroup::CALLBACK_KIND : ScriptProfileGroup::INSTANCE;
         auto rows = AggregateScriptProfiles({&snapshot}, group, filter);
         const auto sort = args.GetString("sort", "self");
-        const auto metric = [&](const ScriptProfileRow& row) { return sort == "inclusive" ? row.inclusiveMs : sort == "calls" ? static_cast<double>(row.calls) : sort == "max_call" ? row.maxCallMs : row.selfMs; };
+        const auto metric = [&](const ScriptProfileRow& row) { return sort == "inclusive" ? row.inclusiveMs : sort == "calls"  ? static_cast<double>(row.calls)
+                                                                                                          : sort == "max_call" ? row.maxCallMs
+                                                                                                                               : row.selfMs; };
         std::stable_sort(rows.begin(), rows.end(), [&](const auto& a, const auto& b) { return sort == "name" ? a.descriptor.typeName < b.descriptor.typeName : metric(a) > metric(b); });
         for (size_t i = 0; i < rows.size() && i < limit; ++i) {
             const auto& row = rows[i];
@@ -381,21 +389,31 @@ OpParam StringParam(const char* name, std::vector<std::string> choices = {})
 const char* BenchmarkState(PerformanceBenchmarkState state)
 {
     switch (state) {
-    case PerformanceBenchmarkState::WARMUP: return "warmup";
-    case PerformanceBenchmarkState::SAMPLING: return "sampling";
-    case PerformanceBenchmarkState::COMPLETE: return "complete";
-    case PerformanceBenchmarkState::FAILED: return "failed";
-    case PerformanceBenchmarkState::CANCELLED: return "cancelled";
-    default: return "idle";
+    case PerformanceBenchmarkState::WARMUP:
+        return "warmup";
+    case PerformanceBenchmarkState::SAMPLING:
+        return "sampling";
+    case PerformanceBenchmarkState::COMPLETE:
+        return "complete";
+    case PerformanceBenchmarkState::FAILED:
+        return "failed";
+    case PerformanceBenchmarkState::CANCELLED:
+        return "cancelled";
+    default:
+        return "idle";
     }
 }
 const char* BenchmarkFailure(PerformanceBenchmarkFailure failure)
 {
     switch (failure) {
-    case PerformanceBenchmarkFailure::SESSION_CHANGED: return "capture_session_changed";
-    case PerformanceBenchmarkFailure::FRAME_ORDER_CHANGED: return "frame_serial_moved_backwards";
-    case PerformanceBenchmarkFailure::RECORDING_STOPPED: return "performance_recording_stopped";
-    default: return "";
+    case PerformanceBenchmarkFailure::SESSION_CHANGED:
+        return "capture_session_changed";
+    case PerformanceBenchmarkFailure::FRAME_ORDER_CHANGED:
+        return "frame_serial_moved_backwards";
+    case PerformanceBenchmarkFailure::RECORDING_STOPPED:
+        return "performance_recording_stopped";
+    default:
+        return "";
     }
 }
 OpData BenchmarkStatus(ProfilerHistoryStore& store)
@@ -577,11 +595,16 @@ OpData PassiveFrame(const profiler::detail::ApplicationFrameElapsedSnapshot& fra
 const char* PassiveFailure(PassiveFrameElapsedFailure failure)
 {
     switch (failure) {
-    case PassiveFrameElapsedFailure::MODE_CHANGED: return "recording_mode_changed";
-    case PassiveFrameElapsedFailure::SESSION_CHANGED: return "session_or_runtime_epoch_changed";
-    case PassiveFrameElapsedFailure::FRAME_ORDER_CHANGED: return "frame_or_publication_order_changed";
-    case PassiveFrameElapsedFailure::PLAY_CHANGED: return "ordinary_play_stopped_or_paused";
-    default: return "";
+    case PassiveFrameElapsedFailure::MODE_CHANGED:
+        return "recording_mode_changed";
+    case PassiveFrameElapsedFailure::SESSION_CHANGED:
+        return "session_or_runtime_epoch_changed";
+    case PassiveFrameElapsedFailure::FRAME_ORDER_CHANGED:
+        return "frame_or_publication_order_changed";
+    case PassiveFrameElapsedFailure::PLAY_CHANGED:
+        return "ordinary_play_stopped_or_paused";
+    default:
+        return "";
     }
 }
 OpData PassiveStatus(ProfilerHistoryStore& store)
@@ -664,7 +687,11 @@ OpData PassiveDistribution(const PassiveFrameElapsedDistribution& value)
     auto data = BenchmarkDistribution(value);
     const bool available = value.available && value.count != 0;
     data.Set("available", OpData(available));
-    if (!available) for (const char* field : {"p50Ms", "p95Ms", "p99Ms", "maxMs"}) data.Set(field, OpData{});
+    if (!available) {
+        for (const char* field : {"p50Ms", "p95Ms", "p99Ms", "maxMs"}) {
+            data.Set(field, OpData{});
+        }
+    }
     return data;
 }
 OpResult PassiveResult(ProfilerHistoryStore& store, const OpArgs& args)
@@ -797,7 +824,8 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
                     return run(StoreOf(context).Script());
                 }
                 return run(StoreOf(context).Memory());
-            }; registry.Register(std::move(op));
+            };
+            registry.Register(std::move(op));
         }
     }
     for (const bool script : {false, true}) {
@@ -882,7 +910,8 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
             op.params.push_back(StringParam("groupBy", {"type", "callback", "instance", "call_tree"}));
             op.params.push_back(StringParam("sort", {"self", "inclusive", "calls", "max_call", "name"}));
         }
-        op.exec = [domain](OpContext& context, const OpArgs& args) { return domain == "script" ? ScriptQuery(StoreOf(context), args) : domain == "performance" ? PerformanceQuery(StoreOf(context), args) : MemoryQuery(StoreOf(context), args); };
+        op.exec = [domain](OpContext& context, const OpArgs& args) { return domain == "script" ? ScriptQuery(StoreOf(context), args) : domain == "performance" ? PerformanceQuery(StoreOf(context), args)
+                                                                                                                                                               : MemoryQuery(StoreOf(context), args); };
         registry.Register(std::move(op));
     }
     {
@@ -999,7 +1028,8 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
                 return OpResult::Err("OFF_PLAY_REQUIRED", "Ordinary unpaused Play with Native effective/requested OFF and Script effective OFF is required; this action changes none of those states.");
             }
             return OpResult::Data(PassiveStatus(StoreOf(context)));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     for (const char* operation : {"status", "result", "cancel", "set_reference"}) {
         const std::string name = operation;
@@ -1027,7 +1057,8 @@ void RegisterProfilerOperators(OperatorRegistry& registry)
                 return OpResult::Err("NOT_COMPLETE", "Complete a passive capture before retaining its reference summary.");
             }
             return OpResult::Data(PassiveStatus(StoreOf(context)));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 
 }

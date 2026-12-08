@@ -37,7 +37,10 @@ namespace dir_util = util::dir_util;
 namespace file_io = util::file_io;
 namespace path_util = util::path_util;
 
-struct AssetKind { const char* name; const char* extension; };
+struct AssetKind {
+    const char* name;
+    const char* extension;
+};
 constexpr AssetKind KINDS[] = {{"folder", ""}, {"scene", ".scene"}, {"material", ".mat"}, {"vector_field", ".png"},
     {"fluid", ".fluid"}, {"post_process_profile", ".fzdata"}, {"animator_controller", ".animcontroller"},
     {"sequence", ".sequence"}, {"avatar_mask", ".mask"}, {"behavior_tree", ".behaviortree"},
@@ -444,7 +447,8 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             data.Set("synthPresets", std::move(synth));
             data.Set("dataAssetTypes", std::move(types));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     {
         EditorOperator op;
@@ -494,9 +498,11 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             if (path.empty()) {
                 return OpResult::Err("CREATE_FAILED", "HLSLを作成できません。既存ファイルと書込先を確認してください。");
             }
-            static_cast<void>(asset::AssetDatabase::GuidFromPath(path)); context.ctx.requests.Post(request::RefreshAssetBrowser{});
+            static_cast<void>(asset::AssetDatabase::GuidFromPath(path));
+            context.ctx.requests.Post(request::RefreshAssetBrowser{});
             return OpResult::Data(ResultPath(path));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     for (const char* action : {"create", "move", "rename", "duplicate", "extract", "trash"}) {
         EditorOperator op;
@@ -557,14 +563,20 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             if (name == "create") {
                 const std::string kind = args.GetString("kind");
                 const std::string extension = util::StringUtils::ToLower(util::path_util::GetExtension(source));
-                for (const auto& entry : KINDS) if (kind == entry.name && extension != entry.extension && kind != "folder")
-                    return OpResult::Err("BAD_PATH", "kindと拡張子が一致しません。");
+                for (const auto& entry : KINDS) {
+                    if (kind == entry.name && extension != entry.extension && kind != "folder") {
+                        return OpResult::Err("BAD_PATH", "kindと拡張子が一致しません。");
+                    }
+                }
                 if (!CreateEditorAsset(kind, source, args.GetString("preset"))) {
                     return OpResult::Err("CREATE_FAILED", "アセットを作成できません。presetと型名を確認してください。");
                 }
                 destination = source;
             } else if (name == "trash") {
-                std::string trash; if (TrashAssets({source}, ctx, &trash) != 1) return OpResult::Err("TRASH_FAILED", "ごみ箱へ退避できません。");
+                std::string trash;
+                if (TrashAssets({source}, ctx, &trash) != 1) {
+                    return OpResult::Err("TRASH_FAILED", "ごみ箱へ退避できません。");
+                }
                 OpData data = OpData::MakeObject();
                 data.Set("source", OpData(source));
                 data.Set("trashRoot", OpData(trash));
@@ -600,9 +612,11 @@ void RegisterAssetFileOperators(OperatorRegistry& registry)
             if (!asset::IsModelSourcePath(destination)) {
                 static_cast<void>(asset::AssetDatabase::GuidFromPath(destination));
             }
-            asset::AssetManager::FlushFailed(); ctx.requests.Post(request::RefreshAssetBrowser{});
+            asset::AssetManager::FlushFailed();
+            ctx.requests.Post(request::RefreshAssetBrowser{});
             return OpResult::Data(ResultPath(destination));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

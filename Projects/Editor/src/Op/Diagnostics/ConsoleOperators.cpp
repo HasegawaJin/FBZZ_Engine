@@ -45,7 +45,8 @@ void ConsolePanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (!sequences || !sequences->IsArray() || sequences->AsArray().size() > ConsoleSink::MAX_ENTRIES) {
                     return OpResult::Err("BAD_ARG", "sequencesは表示行の通し番号の配列です。");
                 }
-                std::unordered_set<std::uint64_t> next; std::uint64_t detail = 0;
+                std::unordered_set<std::uint64_t> next;
+                std::uint64_t detail = 0;
                 for (const auto& value : sequences->AsArray()) {
                     if (!value.IsInt() || value.AsInt64() <= 0 || RowIndexOf(static_cast<std::uint64_t>(value.AsInt64())) < 0) {
                         return OpResult::Err("STALE_ROW", "表示中の行が見つかりません。");
@@ -82,7 +83,8 @@ void ConsolePanel::OnRegisterOperators(OperatorRegistry& registry)
             data.Set("selectedText", OpData(SelectedText()));
             data.Set("revision", OpData(static_cast<std::int64_t>(m_sink.GetRevision())));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

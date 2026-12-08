@@ -422,8 +422,10 @@ void PrepareGpuEmitter(ParticleEmitter& emitter, const Transform& transform, con
     PrepareGpuParticleSort(emitter, sortCapacity, resources);
     if (meshParticleRenderer && meshParticleRenderer->enabled && meshParticleRenderer->mesh && !meshParticleRenderer->mesh->isSkinned) {
         const auto& mesh = *meshParticleRenderer->mesh;
-        input.meshVertices = mesh.vertexBuffer; input.meshIndices = mesh.indexBuffer;
-        input.meshIndexCount = mesh.indexCount; input.meshVertexCount = mesh.vertexCount;
+        input.meshVertices = mesh.vertexBuffer;
+        input.meshIndices = mesh.indexBuffer;
+        input.meshIndexCount = mesh.indexCount;
+        input.meshVertexCount = mesh.vertexCount;
     }
 }
 

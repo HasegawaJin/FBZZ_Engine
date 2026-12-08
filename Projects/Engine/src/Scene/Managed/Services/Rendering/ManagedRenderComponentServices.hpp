@@ -8,7 +8,9 @@
 #include <span>
 #include <string>
 namespace fbzz::scene {
-class Scene; class Script; class GameObject;
+class Scene;
+class Script;
+class GameObject;
 namespace managed_detail {
 struct ManagedServiceResult;
 /// @return 入力・権限・rowの検証失敗は対象とresultを変更しない。

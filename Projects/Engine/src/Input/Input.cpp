@@ -350,9 +350,15 @@ bool Input::KeyHeld(KeyCode key)
     return State().current[k] || State().injectedKeys[k];
 }
 
-bool Input::MouseButton    (int button) { return  State().mouseCurrent[button] || State().injectedMouseButtons[button]; }
+bool Input::MouseButton(int button)
+{
+    return State().mouseCurrent[button] || State().injectedMouseButtons[button];
+}
 
-math::Vector2 Input::MousePosition() { return State().mousePos; }
+math::Vector2 Input::MousePosition()
+{
+    return State().mousePos;
+}
 math::Vector2 Input::MouseDelta()
 {
     if (State().hasOverrideMouseDelta) {
@@ -385,7 +391,10 @@ float Input::MouseScrollDelta()
     return State().scrollDelta;
 }
 
-void Input::HandleMouseScroll(float delta) { State().scrollDelta += delta; }
+void Input::HandleMouseScroll(float delta)
+{
+    State().scrollDelta += delta;
+}
 
 void Input::HandleTextInput(wchar_t character)
 {
@@ -428,12 +437,30 @@ void Input::HandleMouseButton(unsigned int msg)
 {
     switch (msg)
     {
-    case WM_LBUTTONDOWN: State().mouseCurrent[0] = true;  State().current[VK_LBUTTON] = true;  break;
-    case WM_LBUTTONUP:   State().mouseCurrent[0] = false; State().current[VK_LBUTTON] = false; break;
-    case WM_RBUTTONDOWN: State().mouseCurrent[1] = true;  State().current[VK_RBUTTON] = true;  break;
-    case WM_RBUTTONUP:   State().mouseCurrent[1] = false; State().current[VK_RBUTTON] = false; break;
-    case WM_MBUTTONDOWN: State().mouseCurrent[2] = true;  State().current[VK_MBUTTON] = true;  break;
-    case WM_MBUTTONUP:   State().mouseCurrent[2] = false; State().current[VK_MBUTTON] = false; break;
+    case WM_LBUTTONDOWN:
+        State().mouseCurrent[0] = true;
+        State().current[VK_LBUTTON] = true;
+        break;
+    case WM_LBUTTONUP:
+        State().mouseCurrent[0] = false;
+        State().current[VK_LBUTTON] = false;
+        break;
+    case WM_RBUTTONDOWN:
+        State().mouseCurrent[1] = true;
+        State().current[VK_RBUTTON] = true;
+        break;
+    case WM_RBUTTONUP:
+        State().mouseCurrent[1] = false;
+        State().current[VK_RBUTTON] = false;
+        break;
+    case WM_MBUTTONDOWN:
+        State().mouseCurrent[2] = true;
+        State().current[VK_MBUTTON] = true;
+        break;
+    case WM_MBUTTONUP:
+        State().mouseCurrent[2] = false;
+        State().current[VK_MBUTTON] = false;
+        break;
     }
 }
 

@@ -55,7 +55,12 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct DiagnosticSink : core::ILogSink {
@@ -76,14 +81,21 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"Hybrid screen-first graph", WS_POPUP,
             0, 0, 32, 32, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 32, 32);
     ASSERT_NE(bundle.renderer, nullptr);
     auto& device = *bundle.renderer;
     device.SetRenderWhenOccluded(true);
-    if (!device.GetCapabilities().inlineRayQuery) GTEST_SKIP() << "Inline ray queries are unavailable";
+    if (!device.GetCapabilities().inlineRayQuery) {
+        GTEST_SKIP() << "Inline ray queries are unavailable";
+    }
     {
         renderer::ResourceManager resources(device);
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
@@ -140,9 +152,15 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
         camera.m_backgroundColor = {0, 0, 0, 1};
         for (uint32_t frame = 0; frame < 7; ++frame) {
             settings.passOverrides.clear();
-            if (frame == 1) settings.passOverrides.push_back({"SSR", false});
-            if (frame == 2) settings.passOverrides.push_back({"ReflectionSourceLighting", false});
-            if (frame == 4) settings.passOverrides.push_back({"DeferredGBuffer", false});
+            if (frame == 1) {
+                settings.passOverrides.push_back({"SSR", false});
+            }
+            if (frame == 2) {
+                settings.passOverrides.push_back({"ReflectionSourceLighting", false});
+            }
+            if (frame == 4) {
+                settings.passOverrides.push_back({"DeferredGBuffer", false});
+            }
             for (size_t viewIndex = 0; viewIndex < views.size(); ++viewIndex)
                 ASSERT_TRUE(rendering.PrepareView(*views[viewIndex], device, outputs[viewIndex],
                     viewIndex == 0 ? settings : secondSettings));
@@ -212,7 +230,9 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                 ASSERT_NE(lighting, executed.end());
                 EXPECT_EQ(find("DeferredGBuffer") != executed.end(), !gbufferDisabled);
                 EXPECT_EQ(reflection != executed.end(), expectedRay);
-                if (expectedRay) EXPECT_LT(reflection, lighting);
+                if (expectedRay) {
+                    EXPECT_LT(reflection, lighting);
+                }
                 EXPECT_EQ(std::count(executed.begin(), executed.end(), "Sky"), 1);
                 EXPECT_EQ(std::count(executed.begin(), executed.end(), "VolumetricCloud"), 1);
                 EXPECT_LT(lighting, find("VolumetricCloud"));
@@ -222,7 +242,9 @@ TEST_F(RayRenderPlanTest, HybridScreenFirstOverridesKeepCurrentReceiptsAndIndepe
                     EXPECT_LT(find("ReflectionSourceLighting"), find("Sky"));
                     EXPECT_LT(find("Sky"), find("SSR"));
                     EXPECT_LT(find("SSR"), lighting);
-                    if (expectedRay) EXPECT_LT(find("SSR"), reflection);
+                    if (expectedRay) {
+                        EXPECT_LT(find("SSR"), reflection);
+                    }
                 }
             }
             EXPECT_NE(firstView.ssrResult, secondView.ssrResult);
@@ -240,7 +262,12 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct DiagnosticSink : core::ILogSink {
@@ -262,14 +289,21 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"Path view probe regression", WS_POPUP,
             0, 0, 32, 32, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 32, 32);
     ASSERT_NE(bundle.renderer, nullptr);
     auto& device = *bundle.renderer;
     device.SetRenderWhenOccluded(true);
-    if (!device.GetCapabilities().inlineRayQuery) GTEST_SKIP() << "Inline ray queries are unavailable";
+    if (!device.GetCapabilities().inlineRayQuery) {
+        GTEST_SKIP() << "Inline ray queries are unavailable";
+    }
     {
         renderer::ResourceManager resources(device);
         auto& rendering = resources.Lifetime().AcquireOwnedSystem<renderer::RenderResources>();
@@ -444,7 +478,9 @@ TEST_F(RayRenderPlanTest, ReferencePathKeepsAccumulatingAfterAnotherViewPrepares
         point.intensity = 3;
         renderer::EditRayLighting(context.Lighting()).lights = {area, point};
         for (uint32_t frame = 0; frame < 3; ++frame) {
-            if (frame == 2) renderer::EditRayLighting(context.Lighting()).lights[1].intensity = 4;
+            if (frame == 2) {
+                renderer::EditRayLighting(context.Lighting()).lights[1].intensity = 4;
+            }
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             ASSERT_TRUE(rendering.PrepareView(gameView, device, gameOutput, settings));
@@ -491,7 +527,12 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct DiagnosticSink : core::ILogSink {
@@ -505,7 +546,12 @@ TEST_F(RayRenderPlanTest, RayResourcesAndPathReadbackAreAvailableWithoutEngine)
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"Ray render plan standalone test", WS_POPUP,
                                       0, 0, 64, 64, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 64, 64);

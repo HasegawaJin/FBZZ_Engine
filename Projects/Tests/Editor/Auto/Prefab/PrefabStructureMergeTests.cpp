@@ -243,7 +243,12 @@ public:
     int setting = 7;
     const char* GetTypeName() const override { return "PrefabRestoreMutationScript"; }
     void Reflect(scene::IReflector& reflector) override { reflector.Field("setting", setting); }
-    void OnAfterDeserialize() override { if (rewriteAfterLoad) setting = 99; }
+    void OnAfterDeserialize() override
+    {
+        if (rewriteAfterLoad) {
+            setting = 99;
+        }
+    }
 };
 } /// @note namespace
 
@@ -262,7 +267,9 @@ protected:
     {
         PrefabRestoreMutationScript::rewriteAfterLoad = false;
         PrefabStructureMergeTest::TearDown();
-        if (m_registered) scene::ScriptFactory::UnregisterManaged();
+        if (m_registered) {
+            scene::ScriptFactory::UnregisterManaged();
+        }
     }
     PrefabRestoreMutationScript* AddExternalCallback(scene::Scene& destination)
     {
@@ -462,9 +469,7 @@ TEST_F(PrefabStructureMergeTest, AutomaticRefusalPreservesLocalTopologyReference
     incoming.SetParent(*author);
     editor::UndoStack undo;
     const auto oldTag = a->tag;
-    ASSERT_TRUE(undo.Execute(std::make_unique<editor::LambdaCommand>("Local property",
-        [&destination, aGuid] { destination.FindByGuid(aGuid)->tag = "local override"; },
-        [&destination, aGuid, oldTag] { destination.FindByGuid(aGuid)->tag = oldTag; })));
+    ASSERT_TRUE(undo.Execute(std::make_unique<editor::LambdaCommand>("Local property", [&destination, aGuid] { destination.FindByGuid(aGuid)->tag = "local override"; }, [&destination, aGuid, oldTag] { destination.FindByGuid(aGuid)->tag = oldTag; })));
     const auto cursor = undo.GetCursor(), revision = undo.GetRevision();
 
     ASSERT_EQ(editor::PrefabSerializer::ApplyAndPropagate(destination, authorId, ProjectRoot().generic_string()), 0);

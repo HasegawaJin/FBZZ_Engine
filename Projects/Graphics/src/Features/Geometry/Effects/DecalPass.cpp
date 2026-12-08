@@ -21,7 +21,10 @@
 #include <algorithm>
 namespace fbzz::renderer {
 namespace {
-bool ContainsLayer(uint32_t mask, uint32_t layer) { return (mask & (1u << (layer & 31u))) != 0; }
+bool ContainsLayer(uint32_t mask, uint32_t layer)
+{
+    return (mask & (1u << (layer & 31u))) != 0;
+}
 bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
 {
     auto& r         = ctx.commands;
@@ -86,7 +89,10 @@ bool RenderDecalReceiverLayers(RenderPassContext& ctx, uint32_t markMask)
             dc.pipelineState = h.decalMaskPSO;
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
             dc.constantBuffers[cb::OBJECT] = h.objectCB;
-            if (object.skinned) { dc.constantBuffers[cb::SKINNING] = object.skinningPalette; BindGpuBonePalette(dc, object); }
+            if (object.skinned) {
+                dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
+                BindGpuBonePalette(dc, object);
+            }
             dc.constantBuffers[cb::DECAL] = h.decalReceiverCB;
             dc.textures[srv::DEPTH] = depthTex;
             r.Submit(dc, resources);
@@ -116,8 +122,14 @@ void ExecuteDecalPass(RenderPassContext& ctx) {
         }
         ++ctx.statsTotalObjects;
         if (IsViewAabbOccluded(ctx, math::Matrix4::Inverse(input.projection.invDecalWorld),
-            {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f})) { ++ctx.statsOcclusionCulled; continue; }
-        if (input.projection.receiverLayerMask != ~0u) { alwaysReceive &= input.projection.receiverLayerMask; anyFiltered = true; }
+                {-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f})) {
+            ++ctx.statsOcclusionCulled;
+            continue;
+        }
+        if (input.projection.receiverLayerMask != ~0u) {
+            alwaysReceive &= input.projection.receiverLayerMask;
+            anyFiltered = true;
+        }
         pending.push_back(&input);
     }
     std::stable_sort(pending.begin(), pending.end(), [](const auto* a, const auto* b) { return a->sortOrder < b->sortOrder; });

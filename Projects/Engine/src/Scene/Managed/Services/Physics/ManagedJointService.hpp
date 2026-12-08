@@ -7,7 +7,12 @@
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <span>
 #include <string>
-namespace fbzz::scene { class Scene; class Script; class GameObject; struct JointComponent; }
+namespace fbzz::scene {
+class Scene;
+class Script;
+class GameObject;
+struct JointComponent;
+}
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 FBZZ_ENGINE_API ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObject& owner, GameObject* related,

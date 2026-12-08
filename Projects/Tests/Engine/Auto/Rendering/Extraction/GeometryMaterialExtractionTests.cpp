@@ -94,15 +94,15 @@ TEST_F(GeometryMaterialExtractionTest, LobeOverridesCanEnableAndDisableSharedFea
         material.params[name] = { 0.5f };
         scene::MaterialSlot slot;
         EXPECT_TRUE(ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)).advancedLobe) << name;
-        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = { 0.0f }; });
+        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = {0.0f}; });
         EXPECT_FALSE(ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)).advancedLobe) << name;
-        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = { -0.5f }; });
+        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = {-0.5f}; });
         EXPECT_TRUE(ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)).advancedLobe) << name;
         EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = {}; });
         EXPECT_FALSE(ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)).advancedLobe) << name;
-        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = { 1.0e-4f }; });
+        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = {1.0e-4f}; });
         EXPECT_FALSE(ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)).advancedLobe) << name;
-        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = { 2.0e-4f }; });
+        EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides[name] = {2.0e-4f}; });
         EXPECT_TRUE(ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)).advancedLobe) << name;
     }
 }
@@ -113,7 +113,7 @@ TEST_F(GeometryMaterialExtractionTest, ClothRemainsForwardWhenSheenIsZero)
     asset::MaterialAssetAuthoring material;
     material.params["clothSheenColor"] = { 0.0f, 0.0f, 0.0f };
     scene::MaterialSlot slot;
-    EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides["sheen"] = { 0.0f }; });
+    EditMaterialAuthoring(slot, [&](auto& values) { values.paramOverrides["sheen"] = {0.0f}; });
     const auto input = ExtractGeometryMaterial(slot.Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath));
     EXPECT_TRUE(input.advancedLobe);
     EXPECT_EQ(ResolveGeometryRoute(input, true), GeometryRoute::ForwardOpaque);
@@ -146,7 +146,7 @@ TEST_F(GeometryMaterialExtractionTest, SubmeshSlotsKeepIndependentRoutesAcrossVi
     std::array<scene::MaterialSlot, 3> slots;
     EditMaterialAuthoring(slots[1], [&](auto& values) { values.hasBlendModeOverride = true; });
     EditMaterialAuthoring(slots[1], [&](auto& values) { values.blendModeOverride = renderer::BlendMode::PREMULTIPLIED; });
-    EditMaterialAuthoring(slots[2], [&](auto& values) { values.paramOverrides["clearcoat"] = { 1.0f }; });
+    EditMaterialAuthoring(slots[2], [&](auto& values) { values.paramOverrides["clearcoat"] = {1.0f}; });
     const std::array inputs{
         ExtractGeometryMaterial(slots[0].Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)),
         ExtractGeometryMaterial(slots[1].Authoring(), &material, scene::IsGBufferEquivalentShader(material.shaderPath)),

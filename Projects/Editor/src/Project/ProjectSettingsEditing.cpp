@@ -52,9 +52,7 @@ std::unique_ptr<ICommand> CommitProjectSettingsEdit(EditorContext& context,
         ApplySettings(context, next);
         return true;
     };
-    auto command = std::make_unique<CheckedLambdaCommand>("Edit Project Settings",
-        [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-        [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Edit Project Settings", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
     ApplySettings(context, after);
     return command;
 }

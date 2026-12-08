@@ -8,7 +8,10 @@
 #include <span>
 
 namespace fbzz::renderer { class ResourceManager; }
-namespace fbzz::asset { struct Model; struct AnimationClip; }
+namespace fbzz::asset {
+struct Model;
+struct AnimationClip;
+}
 namespace fbzz::scene {
 struct AnimatorComponent;
 

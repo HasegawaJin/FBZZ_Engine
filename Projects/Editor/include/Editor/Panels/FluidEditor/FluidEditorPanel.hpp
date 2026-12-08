@@ -15,7 +15,10 @@
 #include <vector>
 
 namespace fbzz::renderer { class ResourceManager; }
-namespace fbzz::editor::fluideditor { struct State; struct FluidSaveAsResult; }
+namespace fbzz::editor::fluideditor {
+struct State;
+struct FluidSaveAsResult;
+}
 
 namespace fbzz::editor {
 

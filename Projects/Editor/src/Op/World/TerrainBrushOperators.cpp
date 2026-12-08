@@ -202,9 +202,7 @@ std::unique_ptr<ICommand> MakeTerrainEditCommand(scene::Scene* activeScene, cons
     };
     auto beforeShared = std::make_shared<std::vector<TerrainSnapshot>>(std::move(before));
     auto afterShared  = std::make_shared<std::vector<TerrainSnapshot>>(std::move(after));
-    return std::make_unique<LambdaCommand>(label,
-        [apply, afterShared]()  { apply(*afterShared); },
-        [apply, beforeShared]() { apply(*beforeShared); });
+    return std::make_unique<LambdaCommand>(label, [apply, afterShared]() { apply(*afterShared); }, [apply, beforeShared]() { apply(*beforeShared); });
 }
 
 /// @brief Terrain が 1 枚も重ならないときのエラー。

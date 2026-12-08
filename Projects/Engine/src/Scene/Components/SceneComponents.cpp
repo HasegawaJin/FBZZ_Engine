@@ -60,9 +60,15 @@ void Scene::ComponentStorage::MoveFrom(ComponentStorage& source) noexcept
 }
 
 namespace detail {
-#define FBZZ_COMPONENT_ENTRY(Kind, Type, ...) \
-ComponentArray<Type>& ComponentStorageAccess<Type>::Get(Scene& scene) { return std::get<ComponentArray<Type>>(scene.m_components->m_arrays); } \
-const ComponentArray<Type>& ComponentStorageAccess<Type>::Get(const Scene& scene) { return std::get<ComponentArray<Type>>(scene.m_components->m_arrays); }
+#define FBZZ_COMPONENT_ENTRY(Kind, Type, ...)                                         \
+    ComponentArray<Type>& ComponentStorageAccess<Type>::Get(Scene& scene)             \
+    {                                                                                 \
+        return std::get<ComponentArray<Type>>(scene.m_components->m_arrays);          \
+    }                                                                                 \
+    const ComponentArray<Type>& ComponentStorageAccess<Type>::Get(const Scene& scene) \
+    {                                                                                 \
+        return std::get<ComponentArray<Type>>(scene.m_components->m_arrays);          \
+    }
 #define FBZZ_COMPONENT_FIRST FBZZ_COMPONENT_ENTRY
 #include <Engine/Scene/Components/ComponentRegistry.inl>
 #undef FBZZ_COMPONENT_FIRST
@@ -138,7 +144,10 @@ void Scene::CopyScriptComponentFrom(const Scene& srcScene, EntityID src, EntityI
         return;
     }
     dstArr.Add(dst, std::move(cloned));
-    struct Identity { std::string entry; std::string birth; };
+    struct Identity {
+        std::string entry;
+        std::string birth;
+    };
     std::vector<Identity> identities;
     for (auto& entry : dstArr.Get(dst).scripts) {
         if (!entry.script) {

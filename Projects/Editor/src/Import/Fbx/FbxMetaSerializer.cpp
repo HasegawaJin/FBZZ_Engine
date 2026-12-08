@@ -25,8 +25,10 @@ namespace {
 const char* NormalMapConventionToString(NormalMapConvention value)
 {
     switch (value) {
-    case NormalMapConvention::DirectX: return "DirectX";
-    case NormalMapConvention::OpenGL:  return "OpenGL";
+    case NormalMapConvention::DirectX:
+        return "DirectX";
+    case NormalMapConvention::OpenGL:
+        return "OpenGL";
     }
     return "DirectX";
 }

@@ -7,7 +7,10 @@
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <span>
 #include <string>
-namespace fbzz::scene { class Script; class Scene; }
+namespace fbzz::scene {
+class Script;
+class Scene;
+}
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 FBZZ_ENGINE_API ManagedBridgeStatus RunManagedRenderService(Scene& scene, Script& proxy, const ManagedBridgeRequest& request,

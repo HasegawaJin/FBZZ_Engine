@@ -230,9 +230,12 @@ TEST_F(XPBDPlaneContactTest, SupportsANonVerticalPlane)
 TEST_F(XPBDPlaneContactTest, PenetrationCorrectionPreservesSeparatingVelocityWithoutFriction)
 {
     auto* body=MakeBody({0,0.49f,0});
-    body->m_linearDrag=0; body->m_angularDrag=0;
+    body->m_linearDrag = 0;
+    body->m_angularDrag = 0;
     body->SetVelocity({2,1,0});
-    solver.SetGravity(math::Vector3::ZERO); solver.SetSubsteps(1); solver.AddBody(body);
+    solver.SetGravity(math::Vector3::ZERO);
+    solver.SetSubsteps(1);
+    solver.AddBody(body);
     auto contact=std::make_unique<physics::XPBDPlaneContact>(body,math::Vector3::ZERO,0.5f,math::Vector3::UP,0.0f);
     contact->SetFriction(1);
     solver.AddConstraint(std::move(contact));
@@ -245,9 +248,12 @@ TEST_F(XPBDPlaneContactTest, PenetrationCorrectionPreservesSeparatingVelocityWit
 TEST_F(XPBDPlaneContactTest, ClosingVelocityReceivesOnlyCompressiveFriction)
 {
     auto* body=MakeBody({0,0.49f,0});
-    body->m_linearDrag=0; body->m_angularDrag=0;
+    body->m_linearDrag = 0;
+    body->m_angularDrag = 0;
     body->SetVelocity({2,-1,0});
-    solver.SetGravity(math::Vector3::ZERO); solver.SetSubsteps(1); solver.AddBody(body);
+    solver.SetGravity(math::Vector3::ZERO);
+    solver.SetSubsteps(1);
+    solver.AddBody(body);
     auto contact=std::make_unique<physics::XPBDPlaneContact>(body,math::Vector3::ZERO,0.5f,math::Vector3::UP,0.0f);
     contact->SetFriction(0.5f);
     solver.AddConstraint(std::move(contact));

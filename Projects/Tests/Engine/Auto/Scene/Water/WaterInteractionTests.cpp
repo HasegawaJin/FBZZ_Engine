@@ -150,7 +150,9 @@ TEST_F(WaterInteractionTest, RepeatedEventsReuseTwoEmittersAndRespectParticleAnd
     for (int frame = 0; frame < 3; ++frame) {
         for (int index = 0; index < 32; ++index) {
             auto impulse = Bubble();
-            if (index & 1) impulse.kind = scene::WaterInteractionKind::SEDIMENT;
+            if (index & 1) {
+                impulse.kind = scene::WaterInteractionKind::SEDIMENT;
+            }
             ASSERT_TRUE(scene::QueueWaterInteraction(source, owner, impulse));
         }
         Update(source, system);
@@ -292,12 +294,20 @@ TEST_F(WaterInteractionTest, PauseRetiresDeletedRemovedAndDisabledOwnersWithoutA
         Update(source, system, 0.2f, true, false);
         EXPECT_EQ(scene::WaterInteractionSnapshot(*water), initial);
         EXPECT_FLOAT_EQ(initial->plumes[0].age, 0);
-        if (mutation == 0) ASSERT_TRUE(source.DestroyGameObject(owner));
-        if (mutation == 1) source.RemoveComponent<scene::WaterComponent>(owner);
-        if (mutation == 2) water->interactionSettings.enabled = false;
+        if (mutation == 0) {
+            ASSERT_TRUE(source.DestroyGameObject(owner));
+        }
+        if (mutation == 1) {
+            source.RemoveComponent<scene::WaterComponent>(owner);
+        }
+        if (mutation == 2) {
+            water->interactionSettings.enabled = false;
+        }
         Update(source, system, 0.2f, true, false);
         EXPECT_EQ(source.GetGameObject(emitter), nullptr);
-        if (mutation == 2) EXPECT_EQ(scene::WaterInteractionSnapshot(*water), nullptr);
+        if (mutation == 2) {
+            EXPECT_EQ(scene::WaterInteractionSnapshot(*water), nullptr);
+        }
     }
 }
 
@@ -319,9 +329,11 @@ TEST_F(WaterInteractionTest, MixedEventLifetimesRemainDistinctInsideOneReusedPar
     auto* emitter = source.GetComponent<scene::ParticleEmitter>(emitterId);
     ASSERT_NE(emitter, nullptr);
     EXPECT_GT(std::count_if(emitter->runtime.particles.begin(), emitter->runtime.particles.end(),
-        [](const auto& particle) { return particle.lifetime == 2; }), 0);
+                  [](const auto& particle) { return particle.lifetime == 2; }),
+        0);
     EXPECT_GT(std::count_if(emitter->runtime.particles.begin(), emitter->runtime.particles.end(),
-        [](const auto& particle) { return particle.lifetime == 5; }), 0);
+                  [](const auto& particle) { return particle.lifetime == 5; }),
+        0);
     source.GetComponent<scene::WaterComponent>(owner)->interactionSettings.bubbleLifetime = 7;
     ASSERT_TRUE(scene::QueueWaterInteraction(source, owner, Bubble()));
     Update(source, system);

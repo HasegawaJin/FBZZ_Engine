@@ -90,12 +90,18 @@ ManagedBridgeStatus ManagedAiCrowdTransfer::Run(const ManagedBridgeRequest& requ
     }
     // バイト列を作業領域にコピーし、シミュレーションの結果を出力バッファと分離する。
     m_inFlight = true;
-    struct FlightGuard { bool& flight; ~FlightGuard() { flight = false; } } guard{m_inFlight};
+    struct FlightGuard {
+        bool& flight;
+        ~FlightGuard() { flight = false; }
+    } guard{m_inFlight};
     std::size_t offset = HEADER_BYTES;
     ai::CrowdSettings settings{};
-    std::memcpy(&settings, request.input + offset, sizeof(settings)); offset += sizeof(settings);
-    Read(request.input, offset, profiles, m_profiles); Read(request.input, offset, agents, m_agents);
-    Read(request.input, offset, threats, m_threats); Read(request.input, offset, obstacles, m_obstacles);
+    std::memcpy(&settings, request.input + offset, sizeof(settings));
+    offset += sizeof(settings);
+    Read(request.input, offset, profiles, m_profiles);
+    Read(request.input, offset, agents, m_agents);
+    Read(request.input, offset, threats, m_threats);
+    Read(request.input, offset, obstacles, m_obstacles);
     m_output.resize(agents);
     ai::CrowdStats stats{};
     {

@@ -420,7 +420,8 @@ ManagedBridgeStatus RunManagedAnimatorService(Script& view, GameObject& target, 
         }
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     return ManagedBridgeStatus::OK;
 }

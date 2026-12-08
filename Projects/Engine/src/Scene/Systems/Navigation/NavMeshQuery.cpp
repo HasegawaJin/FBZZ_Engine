@@ -39,7 +39,10 @@ int FindNearestPolygon(const NavMesh& navMesh, const math::Vector3& pos)
 bool FindPolygonPath(const NavMesh& navMesh, int startPoly, int goalPoly, std::vector<int>& outPath,
                      int areaMask, const float* areaCosts, int agentTypeId)
 {
-    if (startPoly == goalPoly) { outPath = { startPoly }; return true; }
+    if (startPoly == goalPoly) {
+        outPath = {startPoly};
+        return true;
+    }
 
     const size_t n = navMesh.Polygons().size();
     std::vector<float> gScore(n, FLT_MAX);
@@ -149,7 +152,9 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
     }
 
     // チャンネル構築: 各境界の Portal を進行方向基準の左右へ並べ直す
-    struct ChannelPortal { math::Vector3 left, right; };
+    struct ChannelPortal {
+        math::Vector3 left, right;
+    };
     std::vector<ChannelPortal> channel;
     channel.push_back({ startPos, startPos });
 
@@ -159,7 +164,10 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
 
         const NavMeshPolygon::Portal* found = nullptr;
         for (const auto& portal : cur.portals) {
-            if (portal.neighbor == polyPath[i + 1]) { found = &portal; break; }
+            if (portal.neighbor == polyPath[i + 1]) {
+                found = &portal;
+                break;
+            }
         }
         if (!found) {
             const math::Vector3 mid = math::Vector3::Lerp(cur.Center(), nxt.Center(), 0.5f);
@@ -189,11 +197,16 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
 
         if (TriArea2(apex, right, cr) <= 0.0f) {
             if (NearlyEqualXZ(apex, right) || TriArea2(apex, left, cr) > 0.0f) {
-                right = cr; rightIndex = i;
+                right = cr;
+                rightIndex = i;
             } else {
                 result.push_back(left);
-                apex = left; apexIndex = leftIndex;
-                left = apex; right = apex; leftIndex = apexIndex; rightIndex = apexIndex;
+                apex = left;
+                apexIndex = leftIndex;
+                left = apex;
+                right = apex;
+                leftIndex = apexIndex;
+                rightIndex = apexIndex;
                 i = apexIndex;
                 continue;
             }
@@ -201,11 +214,16 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
 
         if (TriArea2(apex, left, cl) >= 0.0f) {
             if (NearlyEqualXZ(apex, left) || TriArea2(apex, right, cl) < 0.0f) {
-                left = cl; leftIndex = i;
+                left = cl;
+                leftIndex = i;
             } else {
                 result.push_back(right);
-                apex = right; apexIndex = rightIndex;
-                left = apex; right = apex; leftIndex = apexIndex; rightIndex = apexIndex;
+                apex = right;
+                apexIndex = rightIndex;
+                left = apex;
+                right = apex;
+                leftIndex = apexIndex;
+                rightIndex = apexIndex;
                 i = apexIndex;
                 continue;
             }

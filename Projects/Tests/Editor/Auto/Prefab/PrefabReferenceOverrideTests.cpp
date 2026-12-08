@@ -154,7 +154,9 @@ TEST_F(PrefabReferenceOverrideTest, ActualReferenceChangeIsStillAnOverride)
 
     bool changed = false;
     for (const auto& entry : overrides.entries)
-        if (entry.path == "IKSolverComponent.chains") changed = true;
+        if (entry.path == "IKSolverComponent.chains") {
+            changed = true;
+        }
     EXPECT_TRUE(changed);
 }
 

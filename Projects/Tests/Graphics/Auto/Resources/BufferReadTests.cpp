@@ -61,13 +61,21 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -102,7 +110,9 @@ protected:
             dispatch.srvRawBuffers[0] = vertices;
             dispatch.srvRawBuffers[1] = indices;
         }
-        if (extraDependency.IsValid()) dispatch.indirectReadBuffers.push_back(extraDependency);
+        if (extraDependency.IsValid()) {
+            dispatch.indirectReadBuffers.push_back(extraDependency);
+        }
         m_bundle.renderer->Dispatch(dispatch, *m_resources);
     }
 
@@ -510,8 +520,14 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
     const auto shader = m_resources->Shaders().Load(path.generic_string());
     const auto compute = m_resources->Shaders().Load(computePath.generic_string());
     ASSERT_TRUE(shader.IsValid() && compute.IsValid());
-    struct Vertex { math::Vector4 position; math::Vector4 color; };
-    struct PaddedVertex { Vertex value; math::Vector4 padding; };
+    struct Vertex {
+        math::Vector4 position;
+        math::Vector4 color;
+    };
+    struct PaddedVertex {
+        Vertex value;
+        math::Vector4 padding;
+    };
     const std::array<math::Vector4, 5> positions{{{-1, -1, 0, 1}, {-1, 3, 0, 1}, {3, -1, 0, 1}, {-1, 0, 0, 1}, {1, 0, 0, 1}}};
     std::array<Vertex, 5> red{}, green{}, blue{};
     std::array<PaddedVertex, 5> yellow{};
@@ -548,18 +564,26 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
             if (row == 3) {
                 m_resources->Update(secondVertices, blue.data(), sizeof(blue));
                 renderer::ComputeCall dispatch;
-                dispatch.shader = compute; dispatch.uavOutputs[0] = m_output;
+                dispatch.shader = compute;
+                dispatch.uavOutputs[0] = m_output;
                 ASSERT_TRUE(m_bundle.renderer->TryDispatch(dispatch, *m_resources));
             }
-            if (row == 4) m_resources->Update(indices, degenerate, sizeof(degenerate));
-            if (row == 5) m_resources->Update(indices, triangle, sizeof(triangle));
+            if (row == 4) {
+                m_resources->Update(indices, degenerate, sizeof(degenerate));
+            }
+            if (row == 5) {
+                m_resources->Update(indices, triangle, sizeof(triangle));
+            }
             renderer::DrawCall draw;
-            draw.shader = shader; draw.pipelineState = m_state;
+            draw.shader = shader;
+            draw.pipelineState = m_state;
             draw.vertexBuffer = row < 2 ? firstVertices : row == 10 ? paddedVertices : secondVertices;
             draw.indexBuffer = row == 6 ? lineIndices : indices;
             draw.indexCount = row == 6 ? 2u : 3u;
             draw.topology = row == 6 ? renderer::PrimitiveTopology::LINE_LIST : renderer::PrimitiveTopology::TRIANGLE_LIST;
-            if (row == 8) draw.indirectArguments = indirect;
+            if (row == 8) {
+                draw.indirectArguments = indirect;
+            }
             m_bundle.renderer->SetRenderTarget(targets[row], *m_resources);
             m_bundle.renderer->Clear({0, 0, 0, 0});
             m_bundle.renderer->Submit(draw, *m_resources);
@@ -573,7 +597,9 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
             std::vector<float> rgba;
             uint32_t width = 0, height = 0;
             ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(targets[row], *m_resources, rgba, width, height));
-            ASSERT_EQ(width, 8u); ASSERT_EQ(height, 8u); ASSERT_EQ(rgba.size(), 256u);
+            ASSERT_EQ(width, 8u);
+            ASSERT_EQ(height, 8u);
+            ASSERT_EQ(rgba.size(), 256u);
             const math::Vector4 expected = row < 2 ? math::Vector4{1, 0, 0, 1}
                 : row == 2 ? math::Vector4{0, 1, 0, 1} : row == 10 ? math::Vector4{1, 1, 0, 1} : math::Vector4{0, 0, 1, 1};
             uint32_t colored = 0;
@@ -582,12 +608,19 @@ cbuffer Indices : register(b14) { uint4 pixel[8]; uint4 vertex[1]; uint4 uav[2];
                     continue;
                 }
                 ++colored;
-                EXPECT_FLOAT_EQ(rgba[pixel], expected.x); EXPECT_FLOAT_EQ(rgba[pixel + 1], expected.y);
-                EXPECT_FLOAT_EQ(rgba[pixel + 2], expected.z); EXPECT_FLOAT_EQ(rgba[pixel + 3], 1);
+                EXPECT_FLOAT_EQ(rgba[pixel], expected.x);
+                EXPECT_FLOAT_EQ(rgba[pixel + 1], expected.y);
+                EXPECT_FLOAT_EQ(rgba[pixel + 2], expected.z);
+                EXPECT_FLOAT_EQ(rgba[pixel + 3], 1);
             }
-            if (row == 4) EXPECT_EQ(colored, 0u);
-            else if (row == 6) { EXPECT_GT(colored, 0u); EXPECT_LT(colored, 64u); }
-            else EXPECT_EQ(colored, 64u);
+            if (row == 4) {
+                EXPECT_EQ(colored, 0u);
+            } else if (row == 6) {
+                EXPECT_GT(colored, 0u);
+                EXPECT_LT(colored, 64u);
+            } else {
+                EXPECT_EQ(colored, 64u);
+            }
         }
     }
 }
@@ -749,13 +782,17 @@ protected:
         core::Logger::AddSink(this);
         m_sinkAdded = true;
         BufferReadTest::SetUp();
-        if (m_bundle.renderer) m_bundle.renderer->SetRenderWhenOccluded(true);
+        if (m_bundle.renderer) {
+            m_bundle.renderer->SetRenderWhenOccluded(true);
+        }
     }
 
     void TearDown() override
     {
         BufferReadTest::TearDown();
-        if (m_sinkAdded) core::Logger::RemoveSink(this);
+        if (m_sinkAdded) {
+            core::Logger::RemoveSink(this);
+        }
         EXPECT_EQ(m_gpuErrors, 0u);
     }
 

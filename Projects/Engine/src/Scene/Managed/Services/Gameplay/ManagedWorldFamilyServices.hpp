@@ -7,7 +7,11 @@
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <span>
 #include <string>
-namespace fbzz::scene { class Scene; class Script; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class Script;
+class GameObject;
+}
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 /// @pre Runtime/bridge が exact caller scope と target/related tokens を検証し、view は target に同期 bind されている。

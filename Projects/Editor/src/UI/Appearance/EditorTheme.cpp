@@ -153,25 +153,44 @@ ImFont*    s_headingFont  = nullptr;
 ImVec4 EditorTheme::Color(ThemeColor color)
 {
     switch (color) {
-    case ThemeColor::Canvas:        return CANVAS;
-    case ThemeColor::Surface:       return SURFACE;
-    case ThemeColor::SurfaceRaised: return SURFACE_RAISED;
-    case ThemeColor::SurfaceHover:  return SURFACE_HOVER;
-    case ThemeColor::Field:         return FIELD;
-    case ThemeColor::Border:        return BORDER;
-    case ThemeColor::BorderStrong:  return BORDER_STRONG;
-    case ThemeColor::Text:          return TEXT_MAIN;
-    case ThemeColor::TextMuted:     return TEXT_MUTED;
-    case ThemeColor::TextFaint:     return TEXT_FAINT;
-    case ThemeColor::Accent:        return ACCENT;
-    case ThemeColor::AccentHover:   return ACCENT_HOVER;
-    case ThemeColor::AccentActive:  return ACCENT_ACTIVE;
-    case ThemeColor::AccentSoft:    return ACCENT_SOFT;
-    case ThemeColor::Secondary:     return SECONDARY;
-    case ThemeColor::Success:       return SUCCESS;
-    case ThemeColor::Warning:       return WARNING;
-    case ThemeColor::Danger:        return DANGER;
-    case ThemeColor::Info:          return INFO;
+    case ThemeColor::Canvas:
+        return CANVAS;
+    case ThemeColor::Surface:
+        return SURFACE;
+    case ThemeColor::SurfaceRaised:
+        return SURFACE_RAISED;
+    case ThemeColor::SurfaceHover:
+        return SURFACE_HOVER;
+    case ThemeColor::Field:
+        return FIELD;
+    case ThemeColor::Border:
+        return BORDER;
+    case ThemeColor::BorderStrong:
+        return BORDER_STRONG;
+    case ThemeColor::Text:
+        return TEXT_MAIN;
+    case ThemeColor::TextMuted:
+        return TEXT_MUTED;
+    case ThemeColor::TextFaint:
+        return TEXT_FAINT;
+    case ThemeColor::Accent:
+        return ACCENT;
+    case ThemeColor::AccentHover:
+        return ACCENT_HOVER;
+    case ThemeColor::AccentActive:
+        return ACCENT_ACTIVE;
+    case ThemeColor::AccentSoft:
+        return ACCENT_SOFT;
+    case ThemeColor::Secondary:
+        return SECONDARY;
+    case ThemeColor::Success:
+        return SUCCESS;
+    case ThemeColor::Warning:
+        return WARNING;
+    case ThemeColor::Danger:
+        return DANGER;
+    case ThemeColor::Info:
+        return INFO;
     }
     return TEXT_MAIN;
 }

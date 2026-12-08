@@ -307,8 +307,14 @@ void InstanceBatcher::Flush()
         BindObjectConstants(gpuCall, PerObjectCB{});
         if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitStatic(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, gpuInstances, gpuCall)) {
             // SubmitStatic already enqueued the draw; only publish candidate statistics here.
-            if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall); }
-            else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(gpuCall); m_ctx.statsTriangleCount += DrawCallTriangleCount(gpuCall); }
+            if (m_shadow) {
+                ++m_ctx.statsShadowDrawCalls;
+                m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(gpuCall);
+            } else {
+                ++m_ctx.statsDrawCalls;
+                m_ctx.statsVertexCount += DrawCallVertexCount(gpuCall);
+                m_ctx.statsTriangleCount += DrawCallTriangleCount(gpuCall);
+            }
             return;
         }
     }
@@ -318,17 +324,27 @@ void InstanceBatcher::Flush()
         bool ready = true;
         for (size_t i = 0; i < pending.size(); ++i) {
             const auto* buffer = m_ctx.resources.Get(vertices[i]);
-            if (!buffer || !buffer->GetContentVersion() || buffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) { ready = false; break; }
+            if (!buffer || !buffer->GetContentVersion() || buffer->GetBindlessSrvIndex() == INVALID_BINDLESS_INDEX) {
+                ready = false;
+                break;
+            }
             instances.push_back({pending[i].world, pending[i].worldInvTranspose, buffer->GetBindlessSrvIndex(), {}});
         }
         DrawCall call = m_prototype;
-        call.shader = m_deformedShader; call.vertexBuffer = {};
+        call.shader = m_deformedShader;
+        call.vertexBuffer = {};
         call.indirectReadBuffers = vertices;
         if (ready) {
             BindObjectConstants(call, PerObjectCB{});
             if (m_ctx.resources.Lifetime().AcquireOwnedSystem<InstanceBatchGpu>().instanceCulling.SubmitDeformed(m_ctx.commands, m_ctx.info, m_ctx.resources, *m_gpuFrustum, instances, bounds, call)) {
-                if (m_shadow) { ++m_ctx.statsShadowDrawCalls; m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call); }
-                else { ++m_ctx.statsDrawCalls; m_ctx.statsVertexCount += DrawCallVertexCount(call); m_ctx.statsTriangleCount += DrawCallTriangleCount(call); }
+                if (m_shadow) {
+                    ++m_ctx.statsShadowDrawCalls;
+                    m_ctx.statsShadowTriangleCount += DrawCallTriangleCount(call);
+                } else {
+                    ++m_ctx.statsDrawCalls;
+                    m_ctx.statsVertexCount += DrawCallVertexCount(call);
+                    m_ctx.statsTriangleCount += DrawCallTriangleCount(call);
+                }
                 return;
             }
         }

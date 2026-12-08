@@ -84,14 +84,20 @@ PhysicsBenchmarkRow PhysicsRow(const profiler::PerformanceSnapshot& snapshot)
             continue;
         }
         if (sample.status == profiler::ProfileSampleStatus::FAULTED) {
-            ++row.faultedScopeCount; row.complete = false; continue;
+            ++row.faultedScopeCount;
+            row.complete = false;
+            continue;
         }
         if (sample.status == profiler::ProfileSampleStatus::ABORTED) {
-            ++row.abortedScopeCount; row.complete = false; continue;
+            ++row.abortedScopeCount;
+            row.complete = false;
+            continue;
         }
         if (sample.sampleKind != profiler::ProfileSampleKind::TIMED_SCOPE
             || !std::isfinite(sample.inclusiveMs) || sample.inclusiveMs < 0.0) {
-            ++row.invalidScopeCount; row.complete = false; continue;
+            ++row.invalidScopeCount;
+            row.complete = false;
+            continue;
         }
         if (scope == PhysicsBenchmarkScope::SYSTEM) {
             bool valid = true;
@@ -106,7 +112,8 @@ PhysicsBenchmarkRow PhysicsRow(const profiler::PerformanceSnapshot& snapshot)
             }
         }
         auto& value = row.scopes[static_cast<size_t>(scope)];
-        ++value.calls; value.totalMs += sample.inclusiveMs;
+        ++value.calls;
+        value.totalMs += sample.inclusiveMs;
     }
     row.stepCount = row.scopes[static_cast<size_t>(PhysicsBenchmarkScope::WORLD_STEP)].calls;
     return row;
@@ -259,14 +266,22 @@ std::string RowKey(const scene::ScriptProfileDescriptor& descriptor, const scene
 const char* PhysicsBenchmarkScopeName(PhysicsBenchmarkScope scope)
 {
     switch (scope) {
-    case PhysicsBenchmarkScope::WORLD_STEP: return "physics::World::Step";
-    case PhysicsBenchmarkScope::SYSTEM: return "PhysicsSystem";
-    case PhysicsBenchmarkScope::SYNC_RIGID_BODIES: return "PhysicsSystem::SyncRigidBodies";
-    case PhysicsBenchmarkScope::SYNC_COLLIDERS: return "PhysicsSystem::SyncColliders";
-    case PhysicsBenchmarkScope::SUBMIT_SCENE_STATE: return "PhysicsSystem::SubmitSceneState";
-    case PhysicsBenchmarkScope::DISPATCH_COLLISION_EVENTS: return "PhysicsSystem::DispatchCollisionEvents";
-    case PhysicsBenchmarkScope::WRITE_BACK_TRANSFORMS: return "PhysicsSystem::WriteBackTransforms";
-    default: return "";
+    case PhysicsBenchmarkScope::WORLD_STEP:
+        return "physics::World::Step";
+    case PhysicsBenchmarkScope::SYSTEM:
+        return "PhysicsSystem";
+    case PhysicsBenchmarkScope::SYNC_RIGID_BODIES:
+        return "PhysicsSystem::SyncRigidBodies";
+    case PhysicsBenchmarkScope::SYNC_COLLIDERS:
+        return "PhysicsSystem::SyncColliders";
+    case PhysicsBenchmarkScope::SUBMIT_SCENE_STATE:
+        return "PhysicsSystem::SubmitSceneState";
+    case PhysicsBenchmarkScope::DISPATCH_COLLISION_EVENTS:
+        return "PhysicsSystem::DispatchCollisionEvents";
+    case PhysicsBenchmarkScope::WRITE_BACK_TRANSFORMS:
+        return "PhysicsSystem::WriteBackTransforms";
+    default:
+        return "";
     }
 }
 bool PerformanceBenchmarkCapture::IsActive() const
@@ -526,7 +541,10 @@ bool ProfilerHistoryStore::SetBenchmarkReference()
     m_benchmarkReference = m_benchmark.Report();
     return true;
 }
-const PerformanceBenchmarkReport* ProfilerHistoryStore::BenchmarkReference() const { return m_benchmarkReference ? &*m_benchmarkReference : nullptr; }
+const PerformanceBenchmarkReport* ProfilerHistoryStore::BenchmarkReference() const
+{
+    return m_benchmarkReference ? &*m_benchmarkReference : nullptr;
+}
 bool PerformanceBenchmarkCapture::Cancel()
 {
     if (!IsActive()) {
@@ -556,8 +574,14 @@ bool ProfilerHistoryStore::CancelBenchmark()
     }
     return cancelled;
 }
-PassiveFrameElapsedCapture& ProfilerHistoryStore::PassiveCapture() { return m_passive->capture; }
-const PassiveFrameElapsedCapture& ProfilerHistoryStore::PassiveCapture() const { return m_passive->capture; }
+PassiveFrameElapsedCapture& ProfilerHistoryStore::PassiveCapture()
+{
+    return m_passive->capture;
+}
+const PassiveFrameElapsedCapture& ProfilerHistoryStore::PassiveCapture() const
+{
+    return m_passive->capture;
+}
 void ProfilerHistoryStore::SetMemoryRecording(bool recording)
 {
     if (recording && !m_memoryRecording) {
@@ -565,7 +589,11 @@ void ProfilerHistoryStore::SetMemoryRecording(bool recording)
     }
     m_memoryRecording = recording;
 }
-void ProfilerHistoryStore::ClearMemory() { ClearHistory(m_memory); ++m_memorySession; }
+void ProfilerHistoryStore::ClearMemory()
+{
+    ClearHistory(m_memory);
+    ++m_memorySession;
+}
 void ProfilerHistoryStore::Tick(EditorContext& ctx)
 {
     if (m_passive->capture.IsActive()) {
@@ -631,9 +659,29 @@ void ProfilerHistoryStore::Tick(EditorContext& ctx)
         Capture(m_memory, std::move(memory));
     }
 }
-void ProfilerHistoryStore::Reset() { CancelPassive(); m_passive->capture = {}; m_passive->reference.reset(); CancelBenchmark(); m_benchmark = {}; m_benchmarkReference.reset(); ClearHistory(m_performance); ClearHistory(m_script); ClearHistory(m_memory); ++m_memorySession; }
-void ProfilerHistoryStore::ClearPerformance() { ClearHistory(m_performance); profiler::Profiler::RequestClear(); }
-void ProfilerHistoryStore::ClearScript() { ClearHistory(m_script); scene::ScriptProfiler::RequestClear(); }
+void ProfilerHistoryStore::Reset()
+{
+    CancelPassive();
+    m_passive->capture = {};
+    m_passive->reference.reset();
+    CancelBenchmark();
+    m_benchmark = {};
+    m_benchmarkReference.reset();
+    ClearHistory(m_performance);
+    ClearHistory(m_script);
+    ClearHistory(m_memory);
+    ++m_memorySession;
+}
+void ProfilerHistoryStore::ClearPerformance()
+{
+    ClearHistory(m_performance);
+    profiler::Profiler::RequestClear();
+}
+void ProfilerHistoryStore::ClearScript()
+{
+    ClearHistory(m_script);
+    scene::ScriptProfiler::RequestClear();
+}
 const scene::ScriptProfileDescriptor* FindScriptDescriptor(const scene::ScriptProfileSnapshot& snapshot, uint64_t key)
 {
     for (const auto& value : snapshot.descriptors) if (value.sampleKey == key) return &value;
@@ -946,7 +994,8 @@ bool ProfilerHistoryStore::CancelPassive()
     if (cancelled) {
         profiler::frame_timeline::CancelCapture(m_passive->capture.Status().observerSessionId);
     }
-    profiler::detail::RequestStopApplicationFrameElapsedObserver(); return cancelled;
+    profiler::detail::RequestStopApplicationFrameElapsedObserver();
+    return cancelled;
 }
 bool ProfilerHistoryStore::SetPassiveReference()
 {

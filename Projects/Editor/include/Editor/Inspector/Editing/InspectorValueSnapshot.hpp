@@ -71,9 +71,17 @@ public:
     void Value(const char* name, T (&values)[N])
     {
         std::array<T, N> copy{};
-        if (!m_applying) for (size_t index = 0; index < N; ++index) copy[index] = values[index];
+        if (!m_applying) {
+            for (size_t index = 0; index < N; ++index) {
+                copy[index] = values[index];
+            }
+        }
         Value(name, copy);
-        if (m_applying) for (size_t index = 0; index < N; ++index) values[index] = copy[index];
+        if (m_applying) {
+            for (size_t index = 0; index < N; ++index) {
+                values[index] = copy[index];
+            }
+        }
     }
 private:
     template<typename T>
@@ -123,7 +131,10 @@ private:
         for (size_t index = 0; index < a.size(); ++index) if (!Equal(a[index], b[index])) return false;
         return true;
     }
-    struct Entry { std::string name; std::any value; };
+    struct Entry {
+        std::string name;
+        std::any value;
+    };
     class ValueReflector;
     std::vector<Entry> m_entries;
     size_t m_cursor = 0;

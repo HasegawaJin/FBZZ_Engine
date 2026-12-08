@@ -42,8 +42,15 @@ constexpr int kBgmPriority = 100;
 
 /// @name RIFF/WAV ヘッダ構造体 (リトルエンディアン前提)
 #pragma pack(push, 1)
-struct RiffHeader  { char id[4]; uint32_t size; char type[4]; };
-struct ChunkHeader { char id[4]; uint32_t size; };
+struct RiffHeader {
+    char id[4];
+    uint32_t size;
+    char type[4];
+};
+struct ChunkHeader {
+    char id[4];
+    uint32_t size;
+};
 struct FmtChunk
 {
     uint16_t audioFormat;
@@ -139,7 +146,10 @@ void AudioManager::Update(float dt)
             ApplyVoiceGain(voiceId, state);
             if (t >= 1.0f) {
                 state.duration = 0.0f;
-                if (state.stopAtEnd) { fadedOut.push_back(voiceId); continue; }
+                if (state.stopAtEnd) {
+                    fadedOut.push_back(voiceId);
+                    continue;
+                }
             }
         }
         if (!m_device.IsPlaying(voiceId)) {
@@ -524,8 +534,14 @@ void AudioManager::FadeOutAndStop(uint32_t voiceId, float seconds)
     }
     const auto it = m_voices.find(voiceId);
     // 追跡していない voice はフェードを掛ける先が無いので、そのまま畳む。
-    if (it == m_voices.end()) { m_device.StopBuffer(voiceId); return; }
-    if (seconds <= 0.0f) { StopVoiceImmediate(voiceId); return; }
+    if (it == m_voices.end()) {
+        m_device.StopBuffer(voiceId);
+        return;
+    }
+    if (seconds <= 0.0f) {
+        StopVoiceImmediate(voiceId);
+        return;
+    }
 
     VoiceState& state = it->second;
     state.fadeFrom  = state.fadeGain;
@@ -601,7 +617,11 @@ void AudioManager::StopAllVoices()
     // スクリプト DLL ごと作り直され、ハンドルの持ち主が消えているため。
     // (ScriptAudioProxy::SynthClip のコメントと対)
     for (auto it = m_clips.begin(); it != m_clips.end();) {
-        if (it->second.persistent) { it->second.voiceCount = 0; ++it; continue; }
+        if (it->second.persistent) {
+            it->second.voiceCount = 0;
+            ++it;
+            continue;
+        }
         if (it->second.specHash != 0) {
             m_specToClip.erase(it->second.specHash);
         }

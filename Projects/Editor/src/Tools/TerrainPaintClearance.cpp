@@ -15,8 +15,14 @@
 
 namespace fbzz::editor {
 namespace terrain_paint_clearance {
-int Cell(float value, float size) { return static_cast<int>(std::clamp(std::floor(static_cast<double>(value)/size),-1000000000.0,1000000000.0)); }
-uint64_t Key(int x,int z) { return (static_cast<uint64_t>(static_cast<uint32_t>(x))<<32)|static_cast<uint32_t>(z); }
+int Cell(float value, float size)
+{
+    return static_cast<int>(std::clamp(std::floor(static_cast<double>(value) / size), -1000000000.0, 1000000000.0));
+}
+uint64_t Key(int x, int z)
+{
+    return (static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) | static_cast<uint32_t>(z);
+}
 void Index(std::span<const TerrainPaintEdge> edges,float margin,TerrainPaintEdgeIndex& index)
 {
     index.cellSize=std::max(4.0f,margin);
@@ -49,7 +55,14 @@ bool VisitEdges(std::span<const TerrainPaintEdge> edges,const TerrainPaintEdgeIn
     if(margin<=0) {
         return false;
     }
-    if(index.cells.empty()&&index.global.empty()){for(const auto& e:edges)if(test(e))return true;return false;}
+    if (index.cells.empty() && index.global.empty()) {
+        for (const auto& e : edges) {
+            if (test(e)) {
+                return true;
+            }
+        }
+        return false;
+    }
     for(size_t i:index.global)if(test(edges[i]))return true;
     if (index.cells.empty()) {
         return false;
@@ -114,7 +127,8 @@ bool Nearest(std::span<const TerrainPaintEdge> edges, const TerrainPaintEdgeInde
 }
 void Contour(const math::Vector3* p,const float* v,float threshold,std::vector<TerrainPaintEdge>& edges)
 {
-    math::Vector3 hits[3];size_t count=0;
+    math::Vector3 hits[3];
+    size_t count = 0;
     for(int i=0;i<3;++i){const int j=(i+1)%3;if((v[i]>=threshold)==(v[j]>=threshold))continue;
         const float t=(threshold-v[i])/(v[j]-v[i]);
         hits[count++]=p[i]+(p[j]-p[i])*t;}
@@ -123,7 +137,10 @@ void Contour(const math::Vector3* p,const float* v,float threshold,std::vector<T
     }
 }
 } // namespace terrain_paint_clearance
-bool TerrainPaintClearance::NearWater(const math::Vector3& position,float distance) const {return terrain_paint_clearance::Near(water,waterIndex,position,distance,true);}
+bool TerrainPaintClearance::NearWater(const math::Vector3& position, float distance) const
+{
+    return terrain_paint_clearance::Near(water, waterIndex, position, distance, true);
+}
 float TerrainPaintClearance::WaterDistance(const math::Vector3& position, float radius) const
 {
     using namespace terrain_paint_clearance;
@@ -155,7 +172,10 @@ float TerrainPaintClearance::WaterDistance(const math::Vector3& position, float 
     });
     return nearest;
 }
-bool TerrainPaintClearance::NearPath(const math::Vector3& position,float distance) const {return terrain_paint_clearance::Near(paths,pathIndex,position,distance,false);}
+bool TerrainPaintClearance::NearPath(const math::Vector3& position, float distance) const
+{
+    return terrain_paint_clearance::Near(paths, pathIndex, position, distance, false);
+}
 bool TerrainPaintClearance::NearestWater(const math::Vector3& position, float radius, math::Vector3& nearest) const
 {
     return terrain_paint_clearance::Nearest(water, waterIndex, position, radius, nearest);
@@ -220,7 +240,8 @@ TerrainPaintClearance BuildTerrainPaintClearance(const scene::TerrainComponent& 
             if (!spend(4)) {
                 return out;
             }
-            math::Vector3 corners[4];const auto matrix=pose->GetWorldMatrix();
+            math::Vector3 corners[4];
+            const auto matrix = pose->GetWorldMatrix();
             const float signs[][2]={{-1,-1},{1,-1},{1,1},{-1,1}};
             for(int i=0;i<4;++i) {
                 const auto p=matrix*math::Vector4{signs[i][0]*surface->extentX*0.5f,0,signs[i][1]*surface->extentZ*0.5f,1};

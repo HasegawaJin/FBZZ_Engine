@@ -89,7 +89,10 @@ protected:
         std::string identifier(guid);
         if (identifier.empty()) {
             uint64_t hash = 14695981039346656037ull;
-            for (const unsigned char character : name) { hash ^= character; hash *= 1099511628211ull; }
+            for (const unsigned char character : name) {
+                hash ^= character;
+                hash *= 1099511628211ull;
+            }
             const std::string suffix = std::to_string(hash);
             identifier = std::string(32 - suffix.size(), '0') + suffix;
         }

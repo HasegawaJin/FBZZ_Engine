@@ -74,13 +74,17 @@ public:
     WaterCpuBuffer(const void* data, size_t bytes, uint32_t stride, size_t& alive)
         : m_data(bytes), m_stride(stride), m_alive(alive)
     {
-        if (data) std::memcpy(m_data.data(), data, bytes);
+        if (data) {
+            std::memcpy(m_data.data(), data, bytes);
+        }
         ++m_alive;
     }
     ~WaterCpuBuffer() override { --m_alive; }
     void Update(const void* data, size_t bytes) override
     {
-        if (data && bytes <= m_data.size()) std::memcpy(m_data.data(), data, bytes);
+        if (data && bytes <= m_data.size()) {
+            std::memcpy(m_data.data(), data, bytes);
+        }
     }
     size_t GetSize() const override { return m_data.size(); }
     uint32_t GetStride() const override { return m_stride; }
@@ -101,11 +105,22 @@ private:
 class WaterCpuTexture final : public renderer::ITexture {
 public:
     WaterCpuTexture(uint32_t width, uint32_t height, uint32_t depth = 1, size_t* alive = nullptr)
-        : m_width(width), m_height(height), m_depth(depth), m_alive(alive) { if (m_alive) ++*m_alive; }
-    ~WaterCpuTexture() override { if (m_alive) --*m_alive; }
+        : m_width(width), m_height(height), m_depth(depth), m_alive(alive)
+    {
+        if (m_alive) {
+            ++*m_alive;
+        }
+    }
+    ~WaterCpuTexture() override
+    {
+        if (m_alive) {
+            --*m_alive;
+        }
+    }
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetDepth() const override { return m_depth; }
+
 private:
     uint32_t m_width, m_height, m_depth;
     size_t* m_alive;
@@ -215,12 +230,16 @@ private:
         return std::make_unique<WaterCpuBuffer>(data, bytes, stride, buffersAlive);
     }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
-    { return std::make_unique<WaterCpuBuffer>(data, static_cast<size_t>(count) * sizeof(uint32_t), 0, buffersAlive); }
+    {
+        return std::make_unique<WaterCpuBuffer>(data, static_cast<size_t>(count) * sizeof(uint32_t), 0, buffersAlive);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t* pixels, uint32_t width, uint32_t height) override
     {
         ++textureUploads;
         auto texture = std::make_unique<WaterCpuTexture>(width, height);
-        if (pixels) texturePixels[texture.get()] = std::vector<uint8_t>(pixels, pixels + static_cast<size_t>(width) * height * 4u);
+        if (pixels) {
+            texturePixels[texture.get()] = std::vector<uint8_t>(pixels, pixels + static_cast<size_t>(width) * height * 4u);
+        }
         return texture;
     }
     std::unique_ptr<renderer::ITexture> CreateNativeDynamicTexture(
@@ -249,9 +268,13 @@ private:
         return std::make_unique<WaterCpuDynamicTexture>(width, height, texturePixels, rippleTextureUploads);
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData* mips, uint32_t count) override
-    { return mips && count ? std::make_unique<WaterCpuTexture>(mips[0].width, mips[0].height) : nullptr; }
+    {
+        return mips && count ? std::make_unique<WaterCpuTexture>(mips[0].width, mips[0].height) : nullptr;
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t width, uint32_t height, uint32_t depth) override
-    { return std::make_unique<WaterCpuTexture>(width, height, depth); }
+    {
+        return std::make_unique<WaterCpuTexture>(width, height, depth);
+    }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
@@ -340,7 +363,11 @@ TEST_F(DynamicPoolOwnershipTest, ManagedTextureDisposeAndRetirementUseTheirCreat
     auto& target = scene.CreateGameObject("Texture owner");
     class Caller final : public scene::Script {
     public:
-        void Bind(scene::Scene& scene, scene::GameObject& object) { m_scene = &scene; m_gameObject = &object; }
+        void Bind(scene::Scene& scene, scene::GameObject& object)
+        {
+            m_scene = &scene;
+            m_gameObject = &object;
+        }
     } caller;
     caller.Bind(scene, target);
     scene::Script::SetInPlayMode(true);
@@ -377,10 +404,13 @@ protected:
     uint64_t m_frame = 0; ///< System へ渡すフレーム番号。Time のグローバルは書き換えず、テストが進める。
     renderer::RenderWaterInput ExtractWithOwner(scene::Scene& source, WaterCpuRenderer& device, renderer::ResourceManager& resources)
     {
-        renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
+        renderer::Camera camera;
+        renderer::RenderSettings settings;
+        renderer::RenderPassHandles handles;
         scene::RenderPassContext context(source, device, resources, camera, settings, {}, UINT32_MAX, handles);
         context.time = m_time;
-        renderer::EffectRenderInputs output; scene::CollectWaterInputs(context, output);
+        renderer::EffectRenderInputs output;
+        scene::CollectWaterInputs(context, output);
         EXPECT_EQ(output.water.size(), 1u);
         return output.water.empty() ? renderer::RenderWaterInput{} : std::move(output.water.front());
     }
@@ -396,8 +426,12 @@ protected:
     void TearDown() override
     {
         // 各テストの Scene は先に破棄し、共有 Noise / Atlas を含む manager 自身は最後に畳む。
-        if (m_assetsInitialized) asset::AssetManager::UnloadAll();
-        if (m_resources) m_resources->Lifetime().Reset();
+        if (m_assetsInitialized) {
+            asset::AssetManager::UnloadAll();
+        }
+        if (m_resources) {
+            m_resources->Lifetime().Reset();
+        }
         EXPECT_EQ(m_renderer.buffersAlive, 0u);
         m_resources.reset();
         EXPECT_EQ(renderer::ResourceManager::Active(), nullptr);
@@ -419,7 +453,9 @@ protected:
         renderer::GeometryDrawMode mode = renderer::GeometryDrawMode::CPU)
     {
         renderer::Camera camera;
-        if (cameraOverride) camera = *cameraOverride;
+        if (cameraOverride) {
+            camera = *cameraOverride;
+        }
         renderer::RenderSettings settings;
         settings.geometryDrawMode = mode;
         renderer::RenderPassHandles handles;
@@ -504,11 +540,14 @@ protected:
 /// @brief Alternating managers preserves meshes and clear returns both owners.
 TEST_F(WaterRenderResourceTest, AlternatingManagersPreservesMeshesAndClearReturnsBothOwners)
 {
-    scene::Scene source; AddWater(source);
-    WaterCpuRenderer device; renderer::ResourceManager other(device);
+    scene::Scene source;
+    AddWater(source);
+    WaterCpuRenderer device;
+    renderer::ResourceManager other(device);
     const auto first = ExtractWithOwner(source, m_renderer, *m_resources);
     const auto second = ExtractWithOwner(source, device, other);
-    ASSERT_FALSE(first.patches.empty()); ASSERT_FALSE(second.patches.empty());
+    ASSERT_FALSE(first.patches.empty());
+    ASSERT_FALSE(second.patches.empty());
 
     for (int iteration = 0; iteration < 4; ++iteration) {
         const auto a = ExtractWithOwner(source, m_renderer, *m_resources);
@@ -518,7 +557,8 @@ TEST_F(WaterRenderResourceTest, AlternatingManagersPreservesMeshesAndClearReturn
     }
     source.Clear();
 
-    EXPECT_EQ(m_renderer.buffersAlive, 0u); EXPECT_EQ(device.buffersAlive, 0u);
+    EXPECT_EQ(m_renderer.buffersAlive, 0u);
+    EXPECT_EQ(device.buffersAlive, 0u);
     EXPECT_EQ(m_resources->Get(first.patches[0].vertexBuffer), nullptr);
     EXPECT_EQ(other.Get(second.patches[0].vertexBuffer), nullptr);
     EXPECT_EQ(m_resources->Get(first.foam), nullptr);
@@ -529,14 +569,17 @@ TEST_F(WaterRenderResourceTest, AlternatingManagersPreservesMeshesAndClearReturn
 /// @brief Removing water component releases every creation owner.
 TEST_F(WaterRenderResourceTest, RemovingWaterComponentReleasesEveryCreationOwner)
 {
-    scene::Scene source; const auto id = AddWater(source);
-    WaterCpuRenderer device; renderer::ResourceManager other(device);
+    scene::Scene source;
+    const auto id = AddWater(source);
+    WaterCpuRenderer device;
+    renderer::ResourceManager other(device);
     const auto first = ExtractWithOwner(source, m_renderer, *m_resources);
     const auto second = ExtractWithOwner(source, device, other);
 
     source.RemoveComponent<scene::WaterComponent>(id);
 
-    EXPECT_EQ(m_renderer.buffersAlive, 0u); EXPECT_EQ(device.buffersAlive, 0u);
+    EXPECT_EQ(m_renderer.buffersAlive, 0u);
+    EXPECT_EQ(device.buffersAlive, 0u);
     EXPECT_EQ(m_resources->Get(first.patches[0].vertexBuffer), nullptr);
     EXPECT_EQ(other.Get(second.patches[0].vertexBuffer), nullptr);
     EXPECT_EQ(m_resources->Get(first.foam), nullptr);
@@ -547,8 +590,10 @@ TEST_F(WaterRenderResourceTest, RemovingWaterComponentReleasesEveryCreationOwner
 /// @brief Dirty geometry rebuilds both owners after the first view consumes the flag.
 TEST_F(WaterRenderResourceTest, DirtyGeometryRebuildsBothOwnersAfterTheFirstViewConsumesTheFlag)
 {
-    scene::Scene source; const auto id = AddWater(source);
-    WaterCpuRenderer device; renderer::ResourceManager other(device);
+    scene::Scene source;
+    const auto id = AddWater(source);
+    WaterCpuRenderer device;
+    renderer::ResourceManager other(device);
     const auto first = ExtractWithOwner(source, m_renderer, *m_resources);
     const auto second = ExtractWithOwner(source, device, other);
     source.GetComponent<scene::WaterComponent>(id)->meshDirty = true;
@@ -584,17 +629,22 @@ TEST_F(WaterRenderResourceTest, DirtyTexturesRebuildBothOwnersAfterTheFirstViewC
 /// @brief Reset and early owner destruction preserves other water meshes.
 TEST_F(WaterRenderResourceTest, ResetAndEarlyOwnerDestructionPreservesOtherWaterMeshes)
 {
-    scene::Scene source; AddWater(source);
-    WaterCpuRenderer device; auto other = std::make_unique<renderer::ResourceManager>(device);
+    scene::Scene source;
+    AddWater(source);
+    WaterCpuRenderer device;
+    auto other = std::make_unique<renderer::ResourceManager>(device);
     const auto first = ExtractWithOwner(source, m_renderer, *m_resources);
     ExtractWithOwner(source, device, *other);
-    other->Lifetime().Reset(); ExtractWithOwner(source, device, *other); other.reset();
+    other->Lifetime().Reset();
+    ExtractWithOwner(source, device, *other);
+    other.reset();
 
     const auto repeated = ExtractWithOwner(source, m_renderer, *m_resources);
 
     EXPECT_EQ(first.patches[0].vertexBuffer, repeated.patches[0].vertexBuffer);
     EXPECT_EQ(device.buffersAlive, 0u);
-    source.Clear(); EXPECT_EQ(m_renderer.buffersAlive, 0u);
+    source.Clear();
+    EXPECT_EQ(m_renderer.buffersAlive, 0u);
 }
 
 /// @brief Component removal returns buffers to their creating manager.
@@ -956,7 +1006,10 @@ TEST_F(WaterRenderResourceTest, UnchangedRippleInputsReuseTheTextureAcrossViews)
     scene::Scene scene;
     const auto id = AddWater(scene);
     auto* water = scene.GetComponent<scene::WaterComponent>(id);
-    scene::WaterRipple ripple; ripple.radius = 1; ripple.amplitude = 0.5f; ripple.meshFade = 1;
+    scene::WaterRipple ripple;
+    ripple.radius = 1;
+    ripple.amplitude = 0.5f;
+    ripple.meshFade = 1;
     water->ripples.push_back(ripple);
     const auto first = Extract(scene, 1);
     const auto repeated = Extract(scene, 1);
@@ -970,11 +1023,20 @@ TEST_F(WaterRenderResourceTest, RippleZeroTailRejectionPreservesTheCanonicalBake
     scene::Scene scene;
     const auto id = AddWater(scene);
     auto* water = scene.GetComponent<scene::WaterComponent>(id);
-    water->extentX = 32.0f; water->extentZ = 20.0f;
-    scene::WaterRipple first; first.center = {2.3f, -1.7f}; first.radius = 4.1f;
-    first.width = 0.08f; first.amplitude = 0.7f; first.meshFade = 0.8f;
-    scene::WaterRipple second = first; second.center = {-3.1f, 2.8f}; second.radius = 1.7f;
-    second.width = 0.3f; second.amplitude = 0.4f; second.meshFade = 0.2f;
+    water->extentX = 32.0f;
+    water->extentZ = 20.0f;
+    scene::WaterRipple first;
+    first.center = {2.3f, -1.7f};
+    first.radius = 4.1f;
+    first.width = 0.08f;
+    first.amplitude = 0.7f;
+    first.meshFade = 0.8f;
+    scene::WaterRipple second = first;
+    second.center = {-3.1f, 2.8f};
+    second.radius = 1.7f;
+    second.width = 0.3f;
+    second.amplitude = 0.4f;
+    second.meshFade = 0.2f;
     water->ripples = {first, second};
     const auto input = Extract(scene);
     const auto* texture = m_resources->Get(input.ripple);
@@ -988,7 +1050,8 @@ TEST_F(WaterRenderResourceTest, RippleZeroTailRejectionPreservesTheCanonicalBake
                               (static_cast<float>(y) + 0.5f) / texture->GetHeight()};
         const auto point = worldMatrix * math::Vector4{(uv.x - 0.5f) * water->extentX, 0,
                                                        (uv.y - 0.5f) * water->extentZ, 1};
-        math::Vector2 offset{}; float height = 0;
+        math::Vector2 offset{};
+        float height = 0;
         for (const auto& ripple : water->ripples) {
             const math::Vector2 delta{point.x - ripple.center.x, point.z - ripple.center.y};
             const float distance = delta.Length();
@@ -1037,7 +1100,8 @@ TEST_F(WaterRenderResourceTest, RippleBakePreservesCanonicalPixelsAcrossCountsTr
         const auto id = AddWater(scene);
         auto* water = scene.GetComponent<scene::WaterComponent>(id);
         auto* object = scene.GetGameObject(id);
-        water->extentX = scenario.extent.x; water->extentZ = scenario.extent.y;
+        water->extentX = scenario.extent.x;
+        water->extentZ = scenario.extent.y;
         object->transform.position = scenario.position;
         object->transform.rotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, scenario.yaw);
         object->transform.scale = scenario.scale;
@@ -1067,7 +1131,8 @@ TEST_F(WaterRenderResourceTest, RippleBakePreservesCanonicalPixelsAcrossCountsTr
             ripple.meshFade = static_cast<float>(index % 4u) / 3.0f;
             if (scenario.fullSupport) {
                 ripple.center = {scenario.position.x, scenario.position.z};
-                ripple.radius = 0.5f; ripple.width = 2.0f;
+                ripple.radius = 0.5f;
+                ripple.width = 2.0f;
             }
             water->ripples.push_back(ripple);
         }
@@ -1099,7 +1164,10 @@ TEST_F(WaterRenderResourceTest, RippleSignatureTracksInputsAndClearsOnceAfterThe
     const auto id = AddWater(scene);
     auto* water = scene.GetComponent<scene::WaterComponent>(id);
     scene::WaterRipple ripple;
-    ripple.radius = 3.0f; ripple.width = 0.4f; ripple.amplitude = 0.8f; ripple.meshFade = 1.0f;
+    ripple.radius = 3.0f;
+    ripple.width = 0.4f;
+    ripple.amplitude = 0.8f;
+    ripple.meshFade = 1.0f;
     water->ripples.push_back(ripple);
     ExpectCanonicalRipplePixels(scene, id, 1u);
     ASSERT_EQ(m_renderer.rippleTextureCreations, 1u);
@@ -1153,11 +1221,21 @@ TEST_F(WaterRenderResourceTest, NonFiniteActiveRipplesRemainUnsupportedAndInacti
         auto* water = scene.GetComponent<scene::WaterComponent>(id);
         scene::WaterRipple ripple;
         ripple.amplitude = 0.5f;
-        if (field == 0u) ripple.center.x = nonFinite;
-        if (field == 1u) ripple.radius = nonFinite;
-        if (field == 2u) ripple.width = nonFinite;
-        if (field == 3u) ripple.amplitude = nonFinite;
-        if (field == 4u) ripple.meshFade = nonFinite;
+        if (field == 0u) {
+            ripple.center.x = nonFinite;
+        }
+        if (field == 1u) {
+            ripple.radius = nonFinite;
+        }
+        if (field == 2u) {
+            ripple.width = nonFinite;
+        }
+        if (field == 3u) {
+            ripple.amplitude = nonFinite;
+        }
+        if (field == 4u) {
+            ripple.meshFade = nonFinite;
+        }
         water->ripples.push_back(ripple);
         renderer::Camera camera;
         renderer::RenderSettings settings;
@@ -1171,7 +1249,9 @@ TEST_F(WaterRenderResourceTest, NonFiniteActiveRipplesRemainUnsupportedAndInacti
     const auto id = AddWater(scene);
     auto* water = scene.GetComponent<scene::WaterComponent>(id);
     scene::WaterRipple inactive;
-    inactive.amplitude = 0.0f; inactive.center.x = nonFinite; inactive.width = nonFinite;
+    inactive.amplitude = 0.0f;
+    inactive.center.x = nonFinite;
+    inactive.width = nonFinite;
     water->ripples.push_back(inactive);
     ExpectCanonicalRipplePixels(scene, id);
     inactive.amplitude = -0.5f;
@@ -1417,8 +1497,11 @@ TEST_F(WaterRenderResourceTest, HorizonPhysicsAppliesBuoyancyOutsideTheOriginalR
         physics::World* previousWorld = scene::Script::GetPhysicsWorld();
         system.Update(context);
         scene::Script::SetPhysicsWorld(previousWorld);
-        if (horizon) EXPECT_GT(body.rigidBody->GetVelocity().y, 0);
-        else EXPECT_FLOAT_EQ(body.rigidBody->GetVelocity().y, 0);
+        if (horizon) {
+            EXPECT_GT(body.rigidBody->GetVelocity().y, 0);
+        } else {
+            EXPECT_FLOAT_EQ(body.rigidBody->GetVelocity().y, 0);
+        }
     }
 }
 

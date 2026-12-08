@@ -274,15 +274,24 @@ const char* ScriptRagdollProxy::GetStatus() const
         return "NoComponent";
     }
     switch (ragdoll->runtimeStatus) {
-    case RagdollStatus::Idle:          return "Idle";
-    case RagdollStatus::Disabled:      return "Disabled";
-    case RagdollStatus::NotPlaying:    return "NotPlaying";
-    case RagdollStatus::NoAnimator:    return "NoAnimator";
-    case RagdollStatus::NoSkinnedMesh: return "NoSkinnedMesh";
-    case RagdollStatus::NoParticles:   return "NoParticles";
-    case RagdollStatus::NoBones:       return "NoBones";
-    case RagdollStatus::Running:       return "Running";
-    case RagdollStatus::InvalidPhysicsAsset: return "InvalidPhysicsAsset";
+    case RagdollStatus::Idle:
+        return "Idle";
+    case RagdollStatus::Disabled:
+        return "Disabled";
+    case RagdollStatus::NotPlaying:
+        return "NotPlaying";
+    case RagdollStatus::NoAnimator:
+        return "NoAnimator";
+    case RagdollStatus::NoSkinnedMesh:
+        return "NoSkinnedMesh";
+    case RagdollStatus::NoParticles:
+        return "NoParticles";
+    case RagdollStatus::NoBones:
+        return "NoBones";
+    case RagdollStatus::Running:
+        return "Running";
+    case RagdollStatus::InvalidPhysicsAsset:
+        return "InvalidPhysicsAsset";
     }
     return "Unknown";
 }

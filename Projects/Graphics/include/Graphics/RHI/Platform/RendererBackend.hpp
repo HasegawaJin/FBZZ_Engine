@@ -22,7 +22,8 @@ enum class RendererBackend : uint8_t {
 inline const char* ToString(RendererBackend backend)
 {
     switch (backend) {
-    case RendererBackend::DX12: return "dx12";
+    case RendererBackend::DX12:
+        return "dx12";
     }
     return "dx12";
 }

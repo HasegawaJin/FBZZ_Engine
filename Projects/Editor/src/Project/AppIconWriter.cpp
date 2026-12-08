@@ -85,8 +85,14 @@ bool IsIcoPath(const std::filesystem::path& path)
 
 /// RT_ICON / RT_GROUP_ICON は UNICODE の定義次第で LPSTR にもなるマクロで、
 /// そのままでは UpdateResourceW (LPCWSTR) に渡せない。W 版の ID として持ち直す。
-LPCWSTR RtIcon()      { return MAKEINTRESOURCEW(3); }
-LPCWSTR RtGroupIcon() { return MAKEINTRESOURCEW(14); }
+LPCWSTR RtIcon()
+{
+    return MAKEINTRESOURCEW(3);
+}
+LPCWSTR RtGroupIcon()
+{
+    return MAKEINTRESOURCEW(14);
+}
 
 std::string LastErrorText(const char* what)
 {

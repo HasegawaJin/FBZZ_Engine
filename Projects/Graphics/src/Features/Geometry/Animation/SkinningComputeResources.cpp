@@ -18,7 +18,9 @@ void SkinningComputeResources::CreateResources(ResourceManager& resources)
     skinningCB = resources.Buffers().CreateConstant(16);
 
     // スキンドメッシュに AnimatorComponent がない場合のアイデンティティボーンパレット
-    struct BindPoseData { math::Matrix4 bones[RENDER_SKINNING_BONES]; };
+    struct BindPoseData {
+        math::Matrix4 bones[RENDER_SKINNING_BONES];
+    };
     BindPoseData bindPose{};
     for (auto& bone : bindPose.bones) {
         bone = math::Matrix4::Identity();

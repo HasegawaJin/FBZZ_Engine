@@ -13,8 +13,16 @@
 #include <unordered_set>
 namespace fbzz::editor {
 namespace {
-bool Failed(std::string& diagnostic, const std::string& message) { diagnostic = message; return false; }
-std::string Text(const OpData& value, std::string_view key) { const auto* item = value.Find(key); return item && item->IsString() ? item->AsString() : std::string{}; }
+bool Failed(std::string& diagnostic, const std::string& message)
+{
+    diagnostic = message;
+    return false;
+}
+std::string Text(const OpData& value, std::string_view key)
+{
+    const auto* item = value.Find(key);
+    return item && item->IsString() ? item->AsString() : std::string{};
+}
 bool Token(const OpData& value, std::string_view key, uint64_t expected)
 {
     const std::string text = Text(value, key);
@@ -41,8 +49,10 @@ bool PlaySettingsBirthTable::Capture(scene::Scene& edit, scene::Scene& play, std
     PlaySettingsBirthTable next;
     next.m_editLifetime = edit.GetRenderSceneGeneration();
     next.m_playLifetime = play.GetRenderSceneGeneration();
-    auto& runtime = scene::ManagedScriptRuntime::Instance(); std::vector<scene::GameObject*> pending = edit.GetRootGameObjects();
-    std::unordered_set<scene::GameObject*> visited; std::unordered_set<std::string> guids;
+    auto& runtime = scene::ManagedScriptRuntime::Instance();
+    std::vector<scene::GameObject*> pending = edit.GetRootGameObjects();
+    std::unordered_set<scene::GameObject*> visited;
+    std::unordered_set<std::string> guids;
     while (!pending.empty()) {
         auto* original = pending.back();
         pending.pop_back();
@@ -90,7 +100,9 @@ bool PlaySettingsBirthTable::Capture(scene::Scene& edit, scene::Scene& play, std
             }
         next.m_owners.push_back(std::move(owner));
     }
-    *this = std::move(next); diagnostic.clear(); return true;
+    *this = std::move(next);
+    diagnostic.clear();
+    return true;
 }
 bool PlaySettingsBirthTable::LiveOwners(scene::Scene& edit, scene::Scene& play, const Owner& owner, std::string& diagnostic) const
 {

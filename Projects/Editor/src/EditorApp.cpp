@@ -154,7 +154,10 @@ EditorApp::EditorApp()
 {
     SceneIO::SetEditorSceneState(&m_ctx.editorSceneState);
 }
-EditorApp::~EditorApp() { m_runtime.SetScriptQuitHandler(nullptr, nullptr); }
+EditorApp::~EditorApp()
+{
+    m_runtime.SetScriptQuitHandler(nullptr, nullptr);
+}
 
 bool EditorApp::StartAiCommandBus()
 {
@@ -406,7 +409,7 @@ bool EditorApp::Init(renderer::IRenderer& renderer, renderer::IImGuiRenderer& im
     m_runtime.GetSceneManager().SetAudioManager(application.GetAudioManager());
     m_terrainTool     = std::make_unique<TerrainTool>();
     m_ctx.terrainTool = m_terrainTool.get();
-    m_ctx.markSceneDirty  = [document]() { document->MarkSceneDirty(); };
+    m_ctx.markSceneDirty = [document]() { document->MarkSceneDirty(); };
     m_ctx.requestOpenScene = [document](const std::string& path) { document->RequestOpenScenePath(path); };
     // AI (Command Bus) からの入出力はモーダル確認を挟まない実体を直接呼ぶ。
     // 未保存変更の扱いは EditorBusDispatcher 側が discardUnsaved 引数で判定する。

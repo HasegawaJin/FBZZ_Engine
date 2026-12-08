@@ -75,9 +75,15 @@ void RecordStatus(BTTickContext& ctx, std::uint16_t node, BTStatus status)
     }
 
     switch (status) {
-    case BTStatus::Success: (*ctx.outNodeStatus)[node] = 1; break;
-    case BTStatus::Failure: (*ctx.outNodeStatus)[node] = 2; break;
-    case BTStatus::Running: (*ctx.outNodeStatus)[node] = 3; break;
+    case BTStatus::Success:
+        (*ctx.outNodeStatus)[node] = 1;
+        break;
+    case BTStatus::Failure:
+        (*ctx.outNodeStatus)[node] = 2;
+        break;
+    case BTStatus::Running:
+        (*ctx.outNodeStatus)[node] = 3;
+        break;
     }
 }
 
@@ -86,13 +92,20 @@ template<class T>
 bool CompareValues(BTCompareOp op, T lhs, T rhs)
 {
     switch (op) {
-    case BTCompareOp::Equal:        return lhs == rhs;
-    case BTCompareOp::NotEqual:     return lhs != rhs;
-    case BTCompareOp::Less:         return lhs <  rhs;
-    case BTCompareOp::LessEqual:    return lhs <= rhs;
-    case BTCompareOp::Greater:      return lhs >  rhs;
-    case BTCompareOp::GreaterEqual: return lhs >= rhs;
-    default:                        return false;
+    case BTCompareOp::Equal:
+        return lhs == rhs;
+    case BTCompareOp::NotEqual:
+        return lhs != rhs;
+    case BTCompareOp::Less:
+        return lhs < rhs;
+    case BTCompareOp::LessEqual:
+        return lhs <= rhs;
+    case BTCompareOp::Greater:
+        return lhs > rhs;
+    case BTCompareOp::GreaterEqual:
+        return lhs >= rhs;
+    default:
+        return false;
     }
 }
 
@@ -197,8 +210,10 @@ bool EvaluateBTCondition(const BehaviorTreeRuntime& tree, std::uint16_t node,
     const BTNodeParams& params = tree.params[btNode.paramIndex];
 
     switch (btNode.type) {
-    case BTNodeType::AlwaysSucceed: return true;
-    case BTNodeType::AlwaysFail:    return false;
+    case BTNodeType::AlwaysSucceed:
+        return true;
+    case BTNodeType::AlwaysFail:
+        return false;
 
     case BTNodeType::BlackboardCondition:
     case BTNodeType::BlackboardCompare:
@@ -249,8 +264,10 @@ bool IsHandledAction(BTNodeType type)
     case BTNodeType::LookAt:
     case BTNodeType::PlayAnimation:
     case BTNodeType::PlayAudio:
-    case BTNodeType::RunScript: return true;
-    default: return false;
+    case BTNodeType::RunScript:
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -294,7 +311,10 @@ void RewindAncestors(const BehaviorTreeRuntime& tree, BTInstanceState& state,
             || tree.nodes[parent].type == BTNodeType::Selector) {
             std::uint16_t sibling = tree.nodes[parent].firstChild;
             for (std::uint16_t slot = 0; slot < tree.nodes[parent].childCount; ++slot) {
-                if (sibling == child) { state.cursor[parent] = slot; break; }
+                if (sibling == child) {
+                    state.cursor[parent] = slot;
+                    break;
+                }
                 sibling = tree.subtreeEnd[sibling];
             }
         }
@@ -522,7 +542,10 @@ BTStatus TickComposite(const BehaviorTreeRuntime& tree, std::uint16_t node,
                     continue;
                 }
                 roll -= w;
-                if (roll <= 0.0f) { chosen = i; break; }
+                if (roll <= 0.0f) {
+                    chosen = i;
+                    break;
+                }
                 chosen = i;
             }
             state.cursor[node] = chosen;
@@ -673,8 +696,10 @@ BTStatus TickLeaf(const BehaviorTreeRuntime& tree, std::uint16_t node,
     const BTNodeParams& params = tree.params[btNode.paramIndex];
 
     switch (btNode.type) {
-    case BTNodeType::AlwaysSucceed: return BTStatus::Success;
-    case BTNodeType::AlwaysFail:    return BTStatus::Failure;
+    case BTNodeType::AlwaysSucceed:
+        return BTStatus::Success;
+    case BTNodeType::AlwaysFail:
+        return BTStatus::Failure;
     case BTNodeType::AlwaysRunning:
         state.runningLeaf = node;
         return BTStatus::Running;
@@ -701,14 +726,28 @@ BTStatus TickLeaf(const BehaviorTreeRuntime& tree, std::uint16_t node,
         }
         bool ok = false;
         switch (params.valueType) {
-        case BlackboardType::Bool:    ok = blackboard.SetBool   (params.key, params.valueBool);    break;
-        case BlackboardType::Int:     ok = blackboard.SetInt    (params.key, params.valueInt);     break;
-        case BlackboardType::Float:   ok = blackboard.SetFloat  (params.key, params.valueFloat);   break;
-        case BlackboardType::Vector3: ok = blackboard.SetVector3(params.key, params.valueVector3); break;
-        case BlackboardType::String:  ok = blackboard.SetString (params.key, params.valueString);  break;
+        case BlackboardType::Bool:
+            ok = blackboard.SetBool(params.key, params.valueBool);
+            break;
+        case BlackboardType::Int:
+            ok = blackboard.SetInt(params.key, params.valueInt);
+            break;
+        case BlackboardType::Float:
+            ok = blackboard.SetFloat(params.key, params.valueFloat);
+            break;
+        case BlackboardType::Vector3:
+            ok = blackboard.SetVector3(params.key, params.valueVector3);
+            break;
+        case BlackboardType::String:
+            ok = blackboard.SetString(params.key, params.valueString);
+            break;
         // 定数の Entity は表現できない
-        case BlackboardType::Entity:  ok = false; break;
-        default: ok = false; break;
+        case BlackboardType::Entity:
+            ok = false;
+            break;
+        default:
+            ok = false;
+            break;
         }
         return ok ? BTStatus::Success : BTStatus::Failure;
     }
@@ -760,9 +799,9 @@ BTStatus TickNode(const BehaviorTreeRuntime& tree, std::uint16_t node,
 
     if (BTNodeIsComposite(type)) {
         status = TickComposite(tree, node, state, blackboard, ctx);
-    }
-    else if (BTNodeIsDecorator(type)) status = TickDecorator(tree, node, state, blackboard, ctx);
-    else {
+    } else if (BTNodeIsDecorator(type)) {
+        status = TickDecorator(tree, node, state, blackboard, ctx);
+    } else {
         status = TickLeaf(tree, node, state, blackboard, ctx);
     }
 

@@ -275,15 +275,30 @@ void DebugDraw::Replay(const DebugDrawCapture& capture, DebugDrawLayer layers)
     }
 }
 
-void DebugDraw::SetDepthTest(bool enabled) { m_depthTest = enabled; }
+void DebugDraw::SetDepthTest(bool enabled)
+{
+    m_depthTest = enabled;
+}
 
-bool DebugDraw::IsDepthTest() const { return m_depthTest; }
+bool DebugDraw::IsDepthTest() const
+{
+    return m_depthTest;
+}
 
-size_t DebugDraw::PendingLineVertices() const { return m_batch.size(); }
+size_t DebugDraw::PendingLineVertices() const
+{
+    return m_batch.size();
+}
 
-size_t DebugDraw::PendingTriangleVertices() const { return m_triBatch.size(); }
+size_t DebugDraw::PendingTriangleVertices() const
+{
+    return m_triBatch.size();
+}
 
-size_t DebugDraw::MaxBatchVertices() { return MAX_DEBUG_VERTICES; }
+size_t DebugDraw::MaxBatchVertices()
+{
+    return MAX_DEBUG_VERTICES;
+}
 
 void DebugDraw::Line(const math::Vector3& from, const math::Vector3& to,
                      const math::Vector4& color)
@@ -365,12 +380,18 @@ void DebugDraw::Box(const math::Vector3& center, const math::Vector3& h,
         center + rotation * math::Vector3{-h.x, +h.y, +h.z},
     };
 
-    AddSegment(c[0], c[1], color); AddSegment(c[1], c[2], color);
-    AddSegment(c[2], c[3], color); AddSegment(c[3], c[0], color);
-    AddSegment(c[4], c[5], color); AddSegment(c[5], c[6], color);
-    AddSegment(c[6], c[7], color); AddSegment(c[7], c[4], color);
-    AddSegment(c[0], c[4], color); AddSegment(c[1], c[5], color);
-    AddSegment(c[2], c[6], color); AddSegment(c[3], c[7], color);
+    AddSegment(c[0], c[1], color);
+    AddSegment(c[1], c[2], color);
+    AddSegment(c[2], c[3], color);
+    AddSegment(c[3], c[0], color);
+    AddSegment(c[4], c[5], color);
+    AddSegment(c[5], c[6], color);
+    AddSegment(c[6], c[7], color);
+    AddSegment(c[7], c[4], color);
+    AddSegment(c[0], c[4], color);
+    AddSegment(c[1], c[5], color);
+    AddSegment(c[2], c[6], color);
+    AddSegment(c[3], c[7], color);
 }
 
 void DebugDraw::Sphere(const math::Vector3& center, float radius,

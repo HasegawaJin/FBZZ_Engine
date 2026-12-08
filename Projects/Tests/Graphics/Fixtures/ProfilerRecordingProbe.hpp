@@ -31,12 +31,17 @@ public:
     {
         ++m_result.clears;
         m_result.Event("draw");
-        if (std::exchange(m_result.blockClear, false)) { m_result.entered.release(); m_result.resume.acquire(); }
+        if (std::exchange(m_result.blockClear, false)) {
+            m_result.entered.release();
+            m_result.resume.acquire();
+        }
     }
     bool GpuProfBeginView(const renderer::GpuProfilerViewMetadata& metadata) override
     {
         ++m_result.begins;
-        if (m_result.log) m_result.views.push_back(metadata);
+        if (m_result.log) {
+            m_result.views.push_back(metadata);
+        }
         m_result.Event("begin:" + std::to_string(metadata.viewId));
         if (m_result.reject || m_open) {
             return false;
@@ -44,12 +49,27 @@ public:
         m_open = true;
         return true;
     }
-    void GpuProfEndView() override { ++m_result.ends; m_result.Event("end"); m_open = false; }
-    void GpuProfBeginPass(const char* name) override { ++m_result.passes; if (m_result.log) m_result.Event(std::string("pass:") + name); }
+    void GpuProfEndView() override
+    {
+        ++m_result.ends;
+        m_result.Event("end");
+        m_open = false;
+    }
+    void GpuProfBeginPass(const char* name) override
+    {
+        ++m_result.passes;
+        if (m_result.log) {
+            m_result.Event(std::string("pass:") + name);
+        }
+    }
     void GpuProfEndPass(const char* name) override { if (m_result.log) m_result.Event(std::string("end-pass:") + name); }
     void Submit(const renderer::DrawCall&, renderer::ResourceManager&) override {}
     void Dispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override {}
-    bool TryDispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override { m_result.Event("dispatch-receipt"); return false; }
+    bool TryDispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override
+    {
+        m_result.Event("dispatch-receipt");
+        return false;
+    }
     void Resize(uint32_t, uint32_t) override {}
     uint32_t GetWidth() const override { return 32; }
     uint32_t GetHeight() const override { return 32; }

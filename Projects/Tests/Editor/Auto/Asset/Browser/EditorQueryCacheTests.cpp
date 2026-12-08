@@ -111,7 +111,10 @@ TEST_F(EditorQueryCacheTest, SceneClearAndReusedEntitySlotsDoNotReturnOldResults
 TEST_F(EditorQueryCacheTest, AssetCacheReusesOwnedResultsAndUpdatesAfterIndexRebuild)
 {
     std::filesystem::create_directories(File("Assets"));
-    { std::ofstream output(File("Assets/Player.mat")); output << "material"; }
+    {
+        std::ofstream output(File("Assets/Player.mat"));
+        output << "material";
+    }
     const auto root = util::path_util::ToUtf8(ProjectRoot());
     editor::AssetSearch::SetProjectRoot(root);
     editor::AssetQueryCache cache;
@@ -119,7 +122,10 @@ TEST_F(EditorQueryCacheTest, AssetCacheReusesOwnedResultsAndUpdatesAfterIndexReb
     ASSERT_EQ(cache.Results().size(), 1u);
     EXPECT_FALSE(cache.Update("Player", {}, 200));
     const auto originalName = cache.Results()[0].entry.filename;
-    { std::ofstream output(File("Assets/PlayerNew.mat")); output << "new"; }
+    {
+        std::ofstream output(File("Assets/PlayerNew.mat"));
+        output << "new";
+    }
     editor::AssetSearch::Rebuild();
     EXPECT_EQ(cache.Results()[0].entry.filename, originalName);
     ASSERT_TRUE(cache.Update("Player", {}, 200));

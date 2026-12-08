@@ -26,30 +26,49 @@
 
 namespace fbzz::bench {
 namespace {
-void HashWord(uint64_t& hash, uint32_t value) { hash = (hash ^ value) * 1099511628211ULL; }
-void HashFloat(uint64_t& hash, float value) { HashWord(hash, std::bit_cast<uint32_t>(value)); }
+void HashWord(uint64_t& hash, uint32_t value)
+{
+    hash = (hash ^ value) * 1099511628211ULL;
+}
+void HashFloat(uint64_t& hash, float value)
+{
+    HashWord(hash, std::bit_cast<uint32_t>(value));
+}
 uint64_t HashGeometry(const renderer::RenderInputs& snapshot)
 {
     uint64_t hash = 14695981039346656037ULL;
     for (const auto& object : snapshot.Objects()) {
-        HashWord(hash, object.sourceIndex); HashWord(hash, object.sourceGeneration);
-        HashWord(hash, object.firstItem); HashWord(hash, object.itemCount); HashWord(hash, object.layer);
-        HashWord(hash, object.castShadows); HashWord(hash, object.lodVisible);
+        HashWord(hash, object.sourceIndex);
+        HashWord(hash, object.sourceGeneration);
+        HashWord(hash, object.firstItem);
+        HashWord(hash, object.itemCount);
+        HashWord(hash, object.layer);
+        HashWord(hash, object.castShadows);
+        HashWord(hash, object.lodVisible);
         HashFloat(hash, object.lodDither);
         for (const auto* matrix : {&object.world, &object.worldInvTranspose, &object.previousWorld})
             for (const auto& row : matrix->m) for (float value : row) HashFloat(hash, value);
         for (const auto& v : {object.sortPosition, object.boundsCenter}) {
-            HashFloat(hash, v.x); HashFloat(hash, v.y); HashFloat(hash, v.z);
+            HashFloat(hash, v.x);
+            HashFloat(hash, v.y);
+            HashFloat(hash, v.z);
         }
         HashFloat(hash, object.boundsRadius);
     }
     for (const auto& item : snapshot.items) {
-        HashWord(hash, item.Geometry().objectIndex); HashWord(hash, item.Geometry().vertexCount); HashWord(hash, item.Geometry().indexCount);
-        HashWord(hash, item.Geometry().vertexBuffer.id); HashWord(hash, item.Geometry().vertexBuffer.gen);
-        HashWord(hash, item.Geometry().indexBuffer.id); HashWord(hash, item.Geometry().indexBuffer.gen);
-        HashWord(hash, item.Geometry().vertexStride); HashWord(hash, item.Geometry().reliableOccluder);
-        HashFloat(hash, item.Geometry().boundsCenter.x); HashFloat(hash, item.Geometry().boundsCenter.y);
-        HashFloat(hash, item.Geometry().boundsCenter.z); HashFloat(hash, item.Geometry().boundsRadius);
+        HashWord(hash, item.Geometry().objectIndex);
+        HashWord(hash, item.Geometry().vertexCount);
+        HashWord(hash, item.Geometry().indexCount);
+        HashWord(hash, item.Geometry().vertexBuffer.id);
+        HashWord(hash, item.Geometry().vertexBuffer.gen);
+        HashWord(hash, item.Geometry().indexBuffer.id);
+        HashWord(hash, item.Geometry().indexBuffer.gen);
+        HashWord(hash, item.Geometry().vertexStride);
+        HashWord(hash, item.Geometry().reliableOccluder);
+        HashFloat(hash, item.Geometry().boundsCenter.x);
+        HashFloat(hash, item.Geometry().boundsCenter.y);
+        HashFloat(hash, item.Geometry().boundsCenter.z);
+        HashFloat(hash, item.Geometry().boundsRadius);
     }
     return hash;
 }
@@ -81,9 +100,12 @@ int Measure(int argc, char** argv)
     std::array<renderer::Mesh, 8> meshes;
     for (uint32_t index = 0; index < meshes.size(); ++index) {
         auto& mesh = meshes[index];
-        mesh.vertexBuffer = {10 + index, 2}; mesh.indexBuffer = {30 + index, 3};
-        mesh.vertexCount = 24; mesh.indexCount = 36;
-        mesh.boundsCenter = {0.25f, -0.5f, 0.75f}; mesh.boundsRadius = 1.25f;
+        mesh.vertexBuffer = {10 + index, 2};
+        mesh.indexBuffer = {30 + index, 3};
+        mesh.vertexCount = 24;
+        mesh.indexCount = 36;
+        mesh.boundsCenter = {0.25f, -0.5f, 0.75f};
+        mesh.boundsRadius = 1.25f;
         mesh.boundsExtents = {1, 1, 1};
     }
     std::vector<scene::EntityID> entities;
@@ -100,9 +122,12 @@ int Measure(int argc, char** argv)
     std::vector<uint64_t> hashes;
     scene::Script serviceView;
     const bool previousPlay = scene::Script::IsInPlayMode();
-    if (service) scene::Script::SetInPlayMode(true);
+    if (service) {
+        scene::Script::SetInPlayMode(true);
+    }
     scene::ManagedBridgeRequest request;
-    request.op = scene::ManagedBridgeOp::SERVICE_MESH; request.index = 3;
+    request.op = scene::ManagedBridgeOp::SERVICE_MESH;
+    request.index = 3;
     scene::managed_detail::ManagedServiceResult serviceResult;
     bool valid = true;
     for (int frame = 0; frame < samples + warmup; ++frame) {
@@ -131,10 +156,15 @@ int Measure(int argc, char** argv)
                     request, frame % 2, {}, {}, serviceResult) == scene::ManagedBridgeStatus::OK && valid;
             }
         }
-        if (service) serviceView.SetContext(nullptr, nullptr);
+        if (service) {
+            serviceView.SetContext(nullptr, nullptr);
+        }
         const auto start = std::chrono::steady_clock::now();
         const uint64_t stamp = static_cast<uint64_t>(frame + 1) * (pair ? 2 : 1);
-        if (pair) { const auto first = tests::CollectSceneMeshInputs(scene, stamp - 1); valid = valid && first.items.size() == static_cast<size_t>(count); }
+        if (pair) {
+            const auto first = tests::CollectSceneMeshInputs(scene, stamp - 1);
+            valid = valid && first.items.size() == static_cast<size_t>(count);
+        }
         const auto snapshot = tests::CollectSceneMeshInputs(scene, stamp);
         const auto end = std::chrono::steady_clock::now();
         valid = valid && snapshot.Objects().size() == static_cast<size_t>(count) && snapshot.items.size() == static_cast<size_t>(count);
@@ -143,7 +173,9 @@ int Measure(int argc, char** argv)
             hashes.push_back(HashGeometry(snapshot));
         }
     }
-    if (service) scene::Script::SetInPlayMode(previousPlay);
+    if (service) {
+        scene::Script::SetInPlayMode(previousPlay);
+    }
     HMODULE engine = GetModuleHandleW(L"FBZZEngine.dll");
     wchar_t modulePath[MAX_PATH]{};
     if (!engine || !GetModuleFileNameW(engine, modulePath, MAX_PATH)) {
@@ -158,9 +190,13 @@ int Measure(int argc, char** argv)
         valid ? "true" : "false", count, mode.c_str(), warmup, samples,
         service ? "native-service-and-extraction" : "extraction", pair ? 2 : 1);
     for (wchar_t ch : std::wstring(modulePath)) {
-        if (ch == L'\\') std::fputs("/", output);
-        else if (ch < 128) std::fputc(static_cast<char>(ch), output);
-        else valid = false;
+        if (ch == L'\\') {
+            std::fputs("/", output);
+        } else if (ch < 128) {
+            std::fputc(static_cast<char>(ch), output);
+        } else {
+            valid = false;
+        }
     }
     std::fputs("\",\"frames\":[", output);
     for (size_t index = 0; index < timings.size(); ++index)
@@ -169,4 +205,7 @@ int Measure(int argc, char** argv)
     return valid ? 0 : 5;
 }
 }
-int main(int argc, char** argv) { return fbzz::bench::Measure(argc, argv); }
+int main(int argc, char** argv)
+{
+    return fbzz::bench::Measure(argc, argv);
+}

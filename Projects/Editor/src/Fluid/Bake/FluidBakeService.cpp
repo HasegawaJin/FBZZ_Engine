@@ -894,7 +894,8 @@ struct FluidBakeService::Impl {
             job.status.outputSeconds += sinceLast;
             job.status.stage = 2;
             break;
-        default: break;
+        default:
+            break;
         }
         baker.Tick(*ctx.renderer, *ctx.resources);
         const int completed = baker.CompletedFrames();

@@ -47,7 +47,8 @@ inline constexpr const char* ManagedCallbackPolicy(ManagedCallback callback)
 {
     switch (callback) {
     case ManagedCallback::EVENT:
-    case ManagedCallback::JOB: return "live";
+    case ManagedCallback::JOB:
+        return "live";
 #define FBZZ_MANAGED_CONST(...)
 #define FBZZ_MANAGED_ENUM_BEGIN(...)
 #define FBZZ_MANAGED_ENUM_VALUE(...)
@@ -71,7 +72,8 @@ inline constexpr const char* ManagedCallbackPolicy(ManagedCallback callback)
 #undef FBZZ_MANAGED_OFFSET
 #undef FBZZ_MANAGED_CALL
 #undef FBZZ_MANAGED_CALLBACK
-    default: return "no_engine_api";
+    default:
+        return "no_engine_api";
     }
 }
 

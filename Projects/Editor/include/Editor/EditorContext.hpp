@@ -33,11 +33,33 @@
 #include <vector>
 
 namespace fbzz::renderer { class Camera; }
-namespace fbzz::renderer { class IImGuiRenderer; class IRenderer; class ResourceManager; }
+namespace fbzz::renderer {
+class IImGuiRenderer;
+class IRenderer;
+class ResourceManager;
+}
 namespace fbzz::core     { class MemorySystem; }
-namespace fbzz::scene    { struct AnimatorComponent; class ProjectRuntime; }
-namespace fbzz::editor::playtest { class PlaytestRunner; class InputRecorder; }
-namespace fbzz::editor   { class UndoStack; class PlayModeController; class TerrainTool; class HotkeyManager; class BuildConsole; class ConsoleSink; class OperatorRegistry; class MemoryLeakDiff; class FluidBakeService; class ManagedScriptEditor; class PackageBuildService; }
+namespace fbzz::scene {
+struct AnimatorComponent;
+class ProjectRuntime;
+}
+namespace fbzz::editor::playtest {
+class PlaytestRunner;
+class InputRecorder;
+}
+namespace fbzz::editor {
+class UndoStack;
+class PlayModeController;
+class TerrainTool;
+class HotkeyManager;
+class BuildConsole;
+class ConsoleSink;
+class OperatorRegistry;
+class MemoryLeakDiff;
+class FluidBakeService;
+class ManagedScriptEditor;
+class PackageBuildService;
+}
 
 namespace fbzz::editor {
 

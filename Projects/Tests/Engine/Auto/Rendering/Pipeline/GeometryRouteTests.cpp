@@ -127,9 +127,15 @@ TEST_F(GeometryRouteTest, EveryCombinationResolvesToExactlyOneRoute)
                     input.advancedLobe            = advanced;
 
                     switch (ResolveGeometryRoute(input, pipeline)) {
-                    case GeometryRoute::GBuffer:            ++gbuffer;            break;
-                    case GeometryRoute::ForwardOpaque:      ++forwardOpaque;      break;
-                    case GeometryRoute::ForwardTransparent: ++forwardTransparent; break;
+                    case GeometryRoute::GBuffer:
+                        ++gbuffer;
+                        break;
+                    case GeometryRoute::ForwardOpaque:
+                        ++forwardOpaque;
+                        break;
+                    case GeometryRoute::ForwardTransparent:
+                        ++forwardTransparent;
+                        break;
                     }
                 }
             }

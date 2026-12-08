@@ -44,9 +44,16 @@ std::string Quote(std::string_view value)
     constexpr char HEX[] = "0123456789abcdef";
     std::string result = "\"";
     for (const unsigned char character : value) {
-        if (character == '"' || character == '\\') { result += '\\'; result += static_cast<char>(character); }
-        else if (character < 32) { result += "\\u00"; result += HEX[character >> 4]; result += HEX[character & 15]; }
-        else result += static_cast<char>(character);
+        if (character == '"' || character == '\\') {
+            result += '\\';
+            result += static_cast<char>(character);
+        } else if (character < 32) {
+            result += "\\u00";
+            result += HEX[character >> 4];
+            result += HEX[character & 15];
+        } else {
+            result += static_cast<char>(character);
+        }
     }
     return result + '"';
 }
@@ -58,52 +65,95 @@ bool Parse(int argc, char** argv, Options& options)
         }
         const std::string_view key = argv[index++];
         const char* value = argv[index];
-        if (key == "--family") options.family = value;
-        else if (key == "--case") options.selected = value;
-        else if (key == "--label") options.label = value;
-        else if (key == "--output") options.output = value;
-        else if (key == "--samples" || key == "--warmup") {
+        if (key == "--family") {
+            options.family = value;
+        } else if (key == "--case") {
+            options.selected = value;
+        } else if (key == "--label") {
+            options.label = value;
+        } else if (key == "--output") {
+            options.output = value;
+        } else if (key == "--samples" || key == "--warmup") {
             char* end = nullptr;
             const long number = std::strtol(value, &end, 10);
             if (end == value || *end != 0 || number < (key == "--samples" ? 1 : 0) || number > 256) {
                 return false;
             }
             (key == "--samples" ? options.samples : options.warmup) = static_cast<int>(number);
-        } else return false;
+        } else {
+            return false;
+        }
     }
     return options.family == "all" || options.family == "profiler_tree" || options.family == "shadow_bounds"
         || options.family == "shadow_views" || options.family == "hierarchy";
 }
 struct Hash {
     uint64_t value = 14695981039346656037ULL;
-    void Word(uint64_t word) { for (int byte = 0; byte < 8; ++byte) { value = (value ^ (word & 255)) * 1099511628211ULL; word >>= 8; } }
-    void Text(std::string_view text) { Word(text.size()); for (const unsigned char byte : text) value = (value ^ byte) * 1099511628211ULL; }
+    void Word(uint64_t word)
+    {
+        for (int byte = 0; byte < 8; ++byte) {
+            value = (value ^ (word & 255)) * 1099511628211ULL;
+            word >>= 8;
+        }
+    }
+    void Text(std::string_view text)
+    {
+        Word(text.size());
+        for (const unsigned char byte : text) {
+            value = (value ^ byte) * 1099511628211ULL;
+        }
+    }
     void Scalar(float scalar) { Word(std::bit_cast<uint32_t>(scalar)); }
     void Scalar(double scalar) { Word(std::bit_cast<uint64_t>(scalar)); }
 };
 uint64_t TreeHash(const editor::detail::AnalysisProfTree& tree)
 {
     Hash hash;
-    hash.Word(tree.complete); hash.Word(tree.frameTotalAvailable); hash.Scalar(tree.frameMs);
+    hash.Word(tree.complete);
+    hash.Word(tree.frameTotalAvailable);
+    hash.Scalar(tree.frameMs);
     hash.Text(tree.unavailableReason ? tree.unavailableReason : "");
-    hash.Word(tree.nodes.size()); hash.Word(tree.flat.size()); hash.Word(tree.roots.size());
+    hash.Word(tree.nodes.size());
+    hash.Word(tree.flat.size());
+    hash.Word(tree.roots.size());
     for (const int root : tree.roots) hash.Word(static_cast<uint64_t>(root));
     for (const auto& node : tree.nodes) {
-        hash.Text(node.name); hash.Text(node.category.name); hash.Word(node.category.color); hash.Text(node.key);
-        hash.Word(node.pathId.low); hash.Word(node.pathId.high); hash.Word(node.calls); hash.Word(node.depth);
-        hash.Scalar(node.totalMs); hash.Scalar(node.selfMs); hash.Word(node.totalAvailable); hash.Word(node.selfAvailable);
+        hash.Text(node.name);
+        hash.Text(node.category.name);
+        hash.Word(node.category.color);
+        hash.Text(node.key);
+        hash.Word(node.pathId.low);
+        hash.Word(node.pathId.high);
+        hash.Word(node.calls);
+        hash.Word(node.depth);
+        hash.Scalar(node.totalMs);
+        hash.Scalar(node.selfMs);
+        hash.Word(node.totalAvailable);
+        hash.Word(node.selfAvailable);
         hash.Word(node.children.size()); for (const int child : node.children) hash.Word(static_cast<uint64_t>(child));
     }
     for (const auto& row : tree.flat) {
-        hash.Text(row.name); hash.Text(row.category.name); hash.Word(row.category.color); hash.Text(row.key);
-        hash.Scalar(row.totalMs); hash.Scalar(row.selfMs); hash.Word(row.totalAvailable); hash.Word(row.selfAvailable); hash.Word(row.calls);
+        hash.Text(row.name);
+        hash.Text(row.category.name);
+        hash.Word(row.category.color);
+        hash.Text(row.key);
+        hash.Scalar(row.totalMs);
+        hash.Scalar(row.selfMs);
+        hash.Word(row.totalAvailable);
+        hash.Word(row.selfAvailable);
+        hash.Word(row.calls);
     }
     return hash.value;
 }
 uint64_t BoundsHash(const renderer::ShadowBounds& bounds)
 {
-    Hash hash; hash.Word(bounds.valid); hash.Scalar(bounds.center.x); hash.Scalar(bounds.center.y);
-    hash.Scalar(bounds.center.z); hash.Scalar(bounds.radius); return hash.value;
+    Hash hash;
+    hash.Word(bounds.valid);
+    hash.Scalar(bounds.center.x);
+    hash.Scalar(bounds.center.y);
+    hash.Scalar(bounds.center.z);
+    hash.Scalar(bounds.radius);
+    return hash.value;
 }
 
 uint64_t ViewBoundsHash(const std::array<renderer::ShadowBounds, 3>& views)
@@ -124,7 +174,12 @@ void Series(std::ostream& output, const char* name, const std::vector<double>& v
 {
     output << ',' << Quote(name) << ":{\"p50Us\":" << Percentile(values, 0.50)
         << ",\"p95Us\":" << Percentile(values, 0.95) << ",\"p99Us\":" << Percentile(values, 0.99) << ",\"rawUs\":[";
-    for (size_t index = 0; index < values.size(); ++index) { if (index) output << ','; output << values[index]; }
+    for (size_t index = 0; index < values.size(); ++index) {
+        if (index) {
+            output << ',';
+        }
+        output << values[index];
+    }
     output << "]}";
 }
 struct Result {
@@ -136,14 +191,23 @@ struct Result {
     bool hasBounds = false;
     uint64_t checksum = 14695981039346656037ULL;
     bool valid = true, complete = true;
-    explicit Result(int samples) { total.reserve(samples); operation.reserve(samples); update.reserve(samples); hashes.reserve(samples); }
+    explicit Result(int samples)
+    {
+        total.reserve(samples);
+        operation.reserve(samples);
+        update.reserve(samples);
+        hashes.reserve(samples);
+    }
     void Observe(int iteration, const Options& options, double totalUs, double operationUs, double updateUs, uint64_t hash, uint64_t expectedHash, bool finished)
     {
-        valid &= hash == expectedHash; complete &= finished;
+        valid &= hash == expectedHash;
+        complete &= finished;
         if (iteration < options.warmup) {
             return;
         }
-        total.push_back(totalUs); operation.push_back(operationUs); update.push_back(updateUs);
+        total.push_back(totalUs);
+        operation.push_back(operationUs);
+        update.push_back(updateUs);
         hashes.push_back(hash);
         checksum = (checksum ^ hash) * 1099511628211ULL;
     }
@@ -163,13 +227,22 @@ void Write(std::ostream& output, const Options& options, const char* family, con
         << ",\"complete\":" << (result.complete ? "true" : "false") << ",\"checksum\":" << Quote(std::to_string(result.checksum))
         << ",\"expectedStateHashes\":[" << Quote(std::to_string(result.expected[0])) << ',' << Quote(std::to_string(result.expected[1]))
         << "],\"memoryBytes\":null,\"allocationCount\":null,\"rawHashes\":[";
-    for (size_t index = 0; index < result.hashes.size(); ++index) { if (index) output << ','; output << Quote(std::to_string(result.hashes[index])); }
+    for (size_t index = 0; index < result.hashes.size(); ++index) {
+        if (index) {
+            output << ',';
+        }
+        output << Quote(std::to_string(result.hashes[index]));
+    }
     output << "],\"lastBounds\":";
     if (result.hasBounds) output << "{\"valid\":" << (result.lastBounds.valid ? "true" : "false")
         << ",\"center\":[" << result.lastBounds.center.x << ',' << result.lastBounds.center.y << ',' << result.lastBounds.center.z
         << "],\"radius\":" << result.lastBounds.radius << '}';
-    else output << "null";
-    Series(output, "total", result.total); Series(output, "operation", result.operation); Series(output, "update", result.update);
+    else {
+        output << "null";
+    }
+    Series(output, "total", result.total);
+    Series(output, "operation", result.operation);
+    Series(output, "update", result.update);
     output << "}\n";
 }
 profiler::PerformanceSnapshot TreeInput(size_t count, bool sparse, bool branched)
@@ -189,10 +262,13 @@ profiler::PerformanceSnapshot TreeInput(size_t count, bool sparse, bool branched
         const bool root = index < roots;
         sample.sampleKey = !branched ? 1 : root ? index + 1 : roots + 1 + (index - roots) % (descriptorCount - roots);
         sample.parentSampleId = root ? 0 : id((index - roots) % roots);
-        sample.depth = root ? 0 : 1; sample.completionOrder = static_cast<uint32_t>(index + 1);
+        sample.depth = root ? 0 : 1;
+        sample.completionOrder = static_cast<uint32_t>(index + 1);
         sample.inclusiveMs = root ? static_cast<double>(count) + 1.0 : 0.125;
         sample.selfMs = root ? 1.0 : 0.125;
-        if (root) snapshot.scopeRootSumMs += sample.inclusiveMs;
+        if (root) {
+            snapshot.scopeRootSumMs += sample.inclusiveMs;
+        }
         snapshot.samples.push_back(sample);
     }
     return snapshot;
@@ -208,7 +284,8 @@ bool RunTrees(const Options& options, std::ostream& output, size_t& executed)
             }
             auto snapshot = TreeInput(count, sparse, branched);
             const auto reference = editor::detail::BuildRecordedProfTree(snapshot);
-            Result result(options.samples); result.expected.fill(TreeHash(reference));
+            Result result(options.samples);
+            result.expected.fill(TreeHash(reference));
             const auto semanticTwin = TreeInput(count, !sparse, branched);
             result.valid = result.expected[0] == TreeHash(editor::detail::BuildRecordedProfTree(semanticTwin));
             for (int iteration = 0; iteration < options.warmup + options.samples; ++iteration) {
@@ -218,7 +295,8 @@ bool RunTrees(const Options& options, std::ostream& output, size_t& executed)
                 result.Observe(iteration, options, Us(begin, end), Us(begin, end), 0, TreeHash(tree), result.expected[0], tree.complete);
             }
             Write(output, options, "profiler_tree", name, count, 0, snapshot.descriptors.size(), reference.roots.size(), result);
-            valid &= result.valid && result.complete; ++executed;
+            valid &= result.valid && result.complete;
+            ++executed;
         }
     return valid;
 }
@@ -350,30 +428,41 @@ bool RunBoundsCase(const Options& options, std::ostream& output, const std::stri
     if (!Selected(options, family, name)) {
         return true;
     }
-    asset::Model model; renderer::Mesh mesh; scene::Scene owner;
-    mesh.boundsRadius = 1; mesh.boundsExtents = {1, 1, 1};
-    auto skin = std::make_unique<renderer::Mesh>(); skin->boundsRadius = 1; skin->isSkinned = true;
+    asset::Model model;
+    renderer::Mesh mesh;
+    scene::Scene owner;
+    mesh.boundsRadius = 1;
+    mesh.boundsExtents = {1, 1, 1};
+    auto skin = std::make_unique<renderer::Mesh>();
+    skin->boundsRadius = 1;
+    skin->isSkinned = true;
     model.meshes.push_back(std::move(skin));
     const size_t count = shape == "static10000" ? 10000 : shape == "mixed1000" ? 1000 : 16;
     const int side = shape == "terrain16x129" ? 129 : 65;
     std::vector<scene::EntityID> entities, terrains;
     for (size_t index = 0; index < count; ++index) {
-        auto& object = owner.CreateGameObject("ScenePreparationMeasure"); entities.push_back(object.GetID());
+        auto& object = owner.CreateGameObject("ScenePreparationMeasure");
+        entities.push_back(object.GetID());
         object.transform.worldPosition = object.transform.position = {static_cast<float>(index % 100) * 3, 0, static_cast<float>(index / 100) * 3};
         if (shape == "terrain16x129" || (shape == "mixed1000" && index % 100 == 0)) {
             auto& terrain = object.AddComponent<scene::TerrainComponent>();
-            terrain.columns = terrain.rows = side; terrain.cellSize = 1; terrain.maxHeight = 20;
+            terrain.columns = terrain.rows = side;
+            terrain.cellSize = 1;
+            terrain.maxHeight = 20;
             terrain.heightData.resize(static_cast<size_t>(side * side));
             for (size_t point = 0; point < terrain.heightData.size(); ++point)
                 terrain.heightData[point] = static_cast<float>(static_cast<int>(point % 17) - 8) / 16;
             terrains.push_back(object.GetID());
         } else if (shape == "mixed1000" && index % 10 == 0) object.AddComponent<scene::SkinnedMeshRenderer>().model = &model;
-        else object.AddComponent<scene::MeshRenderer>().mesh = &mesh;
+        else {
+            object.AddComponent<scene::MeshRenderer>().mesh = &mesh;
+        }
     }
     const auto update = [&](int state) {
         for (size_t index = 0; index < (std::max)(size_t{1}, count / 100); ++index) {
             auto* object = owner.GetGameObject(entities[index]);
-            object->transform.SetWorldPosition({object->transform.worldPosition.x, state ? 0.25f : -0.25f, object->transform.worldPosition.z}); object->layer = state ? 1 : 0;
+            object->transform.SetWorldPosition({object->transform.worldPosition.x, state ? 0.25f : -0.25f, object->transform.worldPosition.z});
+            object->layer = state ? 1 : 0;
         }
         for (const auto id : terrains) owner.GetComponent<scene::TerrainComponent>(id)->heightData[0] = state ? 1.0f : -1.0f;
     };
@@ -386,9 +475,13 @@ bool RunBoundsCase(const Options& options, std::ostream& output, const std::stri
                 : scene::shadow_preparation_detail::ResolveSceneBounds(owner, mask);
         };
         std::array<renderer::ShadowBounds, 2> references{};
-        if (mutate) update(0);
+        if (mutate) {
+            update(0);
+        }
         references[0] = compute();
-        if (mutate) update(1);
+        if (mutate) {
+            update(1);
+        }
         references[1] = compute();
         for (int state = 0; state < 2; ++state)
             result.expected[state] = ViewBoundsHash({references[state], references[state], references[1 - state]});
@@ -397,13 +490,17 @@ bool RunBoundsCase(const Options& options, std::ostream& output, const std::stri
             const int state = iteration % 2;
             ++Time::frameCount;
             const auto begin = Clock::now();
-            if (mutate) update(state);
+            if (mutate) {
+                update(state);
+            }
             const auto first = Clock::now();
             const auto firstView = resolve();
             const auto secondView = resolve();
             const auto beforeEdit = Clock::now();
             // 同一フレームの 3 ビュー目だけが通知なしの入力変更を見る。
-            if (mutate) update(1 - state);
+            if (mutate) {
+                update(1 - state);
+            }
             const auto afterEdit = Clock::now();
             const auto thirdView = resolve();
             const auto end = Clock::now();
@@ -419,22 +516,29 @@ bool RunBoundsCase(const Options& options, std::ostream& output, const std::stri
         return result.valid && result.complete;
     }
     if (mutate) {
-        for (int state = 0; state < 2; ++state) { update(state); result.expected[state] = BoundsHash(compute()); }
+        for (int state = 0; state < 2; ++state) {
+            update(state);
+            result.expected[state] = BoundsHash(compute());
+        }
         update(1);
     } else result.expected.fill(BoundsHash(compute()));
     for (int iteration = 0; iteration < options.warmup + options.samples; ++iteration) {
         const int state = iteration % 2;
         const auto begin = Clock::now();
-        if (mutate) update(state);
+        if (mutate) {
+            update(state);
+        }
         const auto updated = Clock::now();
         const auto bounds = compute();
         const auto end = Clock::now();
         result.Observe(iteration, options, Us(begin, end), Us(updated, end), Us(begin, updated), BoundsHash(bounds),
             result.expected[mutate ? state : 0], bounds.valid);
-        result.lastBounds = bounds; result.hasBounds = true;
+        result.lastBounds = bounds;
+        result.hasBounds = true;
     }
     Write(output, options, family, name, count, terrains.size() * static_cast<size_t>(side * side), 0, 0, result);
-    ++executed; return result.valid && result.complete;
+    ++executed;
+    return result.valid && result.complete;
 }
 }
 }
@@ -449,7 +553,12 @@ int main(int argc, char** argv)
     }
     fbzz::profiler::Profiler::SetEnabled(false);
     std::ofstream file;
-    if (!options.output.empty()) { file.open(options.output, std::ios::binary); if (!file) return 2; }
+    if (!options.output.empty()) {
+        file.open(options.output, std::ios::binary);
+        if (!file) {
+            return 2;
+        }
+    }
     std::ostream& output = options.output.empty() ? std::cout : file;
     const char* workset = std::getenv("FBZZ_RENDERER_WORKSET_MODE");
     output << std::setprecision(17) << "{\"kind\":\"metadata\",\"label\":" << Quote(options.label)

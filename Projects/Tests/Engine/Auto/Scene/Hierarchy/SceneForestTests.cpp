@@ -142,7 +142,9 @@ protected:
     }
     void TearDown() override
     {
-        if (m_registered) scene::ScriptFactory::UnregisterManaged();
+        if (m_registered) {
+            scene::ScriptFactory::UnregisterManaged();
+        }
         EngineFixture::TearDown();
     }
     void ExpectRejected(scene::Scene& destination, const std::string& document)

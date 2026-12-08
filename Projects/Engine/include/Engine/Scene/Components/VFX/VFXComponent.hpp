@@ -66,7 +66,12 @@ struct VFXComponent {
     void Play()    { playing = true; }
     void Pause()   { playing = false; }
     void Resume()  { playing = true; }
-    void Stop()    { playing = false; time = 0.0f; restartRequested = true; }
+    void Stop()
+    {
+        playing = false;
+        time = 0.0f;
+        restartRequested = true;
+    }
 
     /// @note 頭出しして再生する。プールから取り出した実体を鳴らすときの入口。
     void Restart()

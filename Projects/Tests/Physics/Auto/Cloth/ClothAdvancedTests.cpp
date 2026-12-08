@@ -61,13 +61,16 @@ TEST_F(ClothAdvancedTest, DihedralPreservesNonPlanarRestAndDoesNotResistPlanarSt
     const std::array<uint32_t,6> triangles{0,2,3,1,3,2};
     const std::array<float,4> masses{1,1,1,1};
     ASSERT_TRUE(solver.Initialize(p,triangles,masses));
-    auto settings = Quiet(); settings.dihedralBending = true; settings.bendCompliance = 0;
+    auto settings = Quiet();
+    settings.dihedralBending = true;
+    settings.bendCompliance = 0;
     ASSERT_TRUE(solver.SetSettings(settings));
     ASSERT_TRUE(solver.Step(0.01f));
     for (size_t i = 0; i < 4; ++i) EXPECT_VEC3_NEAR(solver.Positions()[i],p[i],1.0e-6f);
     p[0].z = 0;
     ASSERT_TRUE(solver.Initialize(p,triangles,masses));
-    settings.stretchCompliance = 1.0e12f; settings.damping = 1000000;
+    settings.stretchCompliance = 1.0e12f;
+    settings.damping = 1000000;
     ASSERT_TRUE(solver.SetSettings(settings));
     std::vector<physics::ClothMotionConstraint> motion;
     for (uint32_t i = 0; i < 4; ++i) motion.push_back({i,p[i]*2,p[i]*2,0});
@@ -84,7 +87,8 @@ TEST_F(ClothAdvancedTest, SmallValidTrianglesRemainSupportedWithEitherBendingMod
     for (bool dihedral : {false,true}) {
         physics::ClothSolver solver;
         ASSERT_TRUE(solver.Initialize(p,triangles,masses));
-        auto settings = Quiet(); settings.dihedralBending = dihedral;
+        auto settings = Quiet();
+        settings.dihedralBending = dihedral;
         ASSERT_TRUE(solver.SetSettings(settings));
         ASSERT_TRUE(solver.Step(0.01f));
         for (size_t i = 0; i < p.size(); ++i) EXPECT_VEC3_NEAR(solver.Positions()[i],p[i],1.0e-8f);
@@ -98,9 +102,13 @@ TEST_F(ClothAdvancedTest, ContactResponseBalancesLinearAndAngularImpulse)
     const std::array<uint32_t,3> indices{0,1,2};
     const std::array<float,3> masses{1,1,1};
     ASSERT_TRUE(solver.Initialize(p,indices,masses));
-    auto settings = Quiet(); settings.gravity = {0,-10,0}; settings.friction = 0;
+    auto settings = Quiet();
+    settings.gravity = {0, -10, 0};
+    settings.friction = 0;
     ASSERT_TRUE(solver.SetSettings(settings));
-    physics::ClothContact plane; plane.type = physics::ClothContactType::PLANE; plane.inverseMass = 0.5f;
+    physics::ClothContact plane;
+    plane.type = physics::ClothContactType::PLANE;
+    plane.inverseMass = 0.5f;
     ASSERT_TRUE(solver.Step(0.1f,{&plane,1}));
     ASSERT_EQ(solver.ContactResponses().size(),1u);
     math::Vector3 momentum{}, torque{};
@@ -121,11 +129,16 @@ TEST_F(ClothAdvancedTest, FrictionUsesRotatingSurfaceVelocity)
 {
     physics::ClothSolver solver;
     const std::array<math::Vector3,3> p{{{1,0.005f,0},{2,0.005f,0},{1,0.005f,1}}};
-    const std::array<uint32_t,3> indices{0,1,2}; const std::array<float,3> masses{1,1,1};
+    const std::array<uint32_t, 3> indices{0, 1, 2};
+    const std::array<float, 3> masses{1, 1, 1};
     ASSERT_TRUE(solver.Initialize(p,indices,masses));
-    auto settings = Quiet(); settings.gravity = {0,-1,0}; settings.friction = 1;
+    auto settings = Quiet();
+    settings.gravity = {0, -1, 0};
+    settings.friction = 1;
     ASSERT_TRUE(solver.SetSettings(settings));
-    physics::ClothContact plane; plane.type = physics::ClothContactType::PLANE; plane.angularVelocity = {0,2,0};
+    physics::ClothContact plane;
+    plane.type = physics::ClothContactType::PLANE;
+    plane.angularVelocity = {0, 2, 0};
     ASSERT_TRUE(solver.Step(0.01f,{&plane,1}));
     EXPECT_NEAR(solver.Velocities()[0].z,-2,1.0e-5f);
     EXPECT_NEAR(solver.Velocities()[1].z,-4,1.0e-5f);
@@ -134,7 +147,8 @@ TEST_F(ClothAdvancedTest, FrictionUsesRotatingSurfaceVelocity)
 TEST_F(ClothAdvancedTest, InterCollisionSeparatesByMassAndHonorsMasks)
 {
     physics::ClothSolver a,b;
-    Triangle(a,0,1); Triangle(b,0.02f,0.5f);
+    Triangle(a, 0, 1);
+    Triangle(b, 0.02f, 0.5f);
     std::array<physics::ClothInteraction,2> group{{{&a,0.1f,0,0u,{}},{&b,0.1f,1,~0u,{}}}};
     ASSERT_TRUE(physics::ClothSolver::SolveInterCollision(group,0.01f));
     EXPECT_NEAR(a.Positions()[0].z,0,1.0e-6f);
@@ -148,12 +162,14 @@ TEST_F(ClothAdvancedTest, InterCollisionSeparatesByMassAndHonorsMasks)
 TEST_F(ClothAdvancedTest, InterCollisionKeepsAnchorsAndRejectsInvalidGroupTransactionally)
 {
     physics::ClothSolver a,b;
-    Triangle(a,0,0); Triangle(b,0.02f);
+    Triangle(a, 0, 0);
+    Triangle(b, 0.02f);
     std::array<physics::ClothInteraction,2> group{{{&a,0.1f,0,~0u,{}},{&b,0.1f,1,~0u,{}}}};
     ASSERT_TRUE(physics::ClothSolver::SolveInterCollision(group,0.01f));
     EXPECT_NEAR(a.Positions()[0].z,0,1.0e-6f);
     EXPECT_NEAR(b.Positions()[0].z,0.1f,1.0e-5f);
-    const auto before = b.Positions(); group[1].layer = 32;
+    const auto before = b.Positions();
+    group[1].layer = 32;
     EXPECT_FALSE(physics::ClothSolver::SolveInterCollision(group,0.01f));
     for (size_t i = 0; i < before.size(); ++i) EXPECT_VEC3_NEAR(b.Positions()[i],before[i],1.0e-6f);
 }

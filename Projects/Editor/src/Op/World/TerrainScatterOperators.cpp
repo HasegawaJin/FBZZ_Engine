@@ -146,11 +146,9 @@ void PublishPlacementDraft(const ScatterChange& change, const std::shared_ptr<as
     if (auto* current = ResolvePlacement(change.diskPath)) {
         *current = *value;
     }
-    AssetDirtyRegistry::RegisterDraft(change.diskPath, change.after.m_instanceSetRef.path, "MESH INSTANCES", value,
-        [path = change.diskPath](const asset::MeshInstancesAsset& draft) {
+    AssetDirtyRegistry::RegisterDraft(change.diskPath, change.after.m_instanceSetRef.path, "MESH INSTANCES", value, [path = change.diskPath](const asset::MeshInstancesAsset& draft) {
             const auto* current = ResolvePlacement(path);
-            return current && asset::MeshInstancesAssetsEqual(*current, draft) && asset::SaveMeshInstancesAsset(path, draft);
-        }, [path = change.diskPath] { (void)asset::AssetManager::ReloadPath(path); });
+            return current && asset::MeshInstancesAssetsEqual(*current, draft) && asset::SaveMeshInstancesAsset(path, draft); }, [path = change.diskPath] { (void)asset::AssetManager::ReloadPath(path); });
 }
 
 class ScatterCommand final : public ICommand {
@@ -159,8 +157,16 @@ public:
         : m_context(context), m_scene(context.activeScene), m_sceneGeneration(m_scene->GetRenderSceneGeneration()),
           m_discardEpoch(AssetDirtyRegistry::DiscardEpoch()), m_changes(std::move(changes)) {}
 
-    void Execute() override { std::string reason; (void)TryExecute(reason); }
-    void Undo() override { std::string reason; (void)TryUndo(reason); }
+    void Execute() override
+    {
+        std::string reason;
+        (void)TryExecute(reason);
+    }
+    void Undo() override
+    {
+        std::string reason;
+        (void)TryUndo(reason);
+    }
     bool TryExecute(std::string& reason) override { return Apply(true, reason); }
     bool TryUndo(std::string& reason) override { return Apply(false, reason); }
     bool SupportsLegacyComposition() const override { return false; }
@@ -793,11 +799,20 @@ OpResult PlanPaint(EditorContext& ctx, const OpArgs& args, PaintPlan& plan)
                 }
             }
         }
-        std::sort(excludedLayers.begin(),excludedLayers.end());excludedLayers.erase(std::unique(excludedLayers.begin(),excludedLayers.end()),excludedLayers.end());
+        std::sort(excludedLayers.begin(), excludedLayers.end());
+        excludedLayers.erase(std::unique(excludedLayers.begin(), excludedLayers.end()), excludedLayers.end());
         float maxWater=0,maxPath=0,sourceWater=0,sourcePath=0;
-        for(const auto& set:palette)if(set.paintAsset){maxWater=std::max(maxWater,set.paintAsset->placement.waterClearance);maxPath=std::max(maxPath,set.paintAsset->placement.pathClearance);}
+        for (const auto& set : palette) {
+            if (set.paintAsset) {
+                maxWater = std::max(maxWater, set.paintAsset->placement.waterClearance);
+                maxPath = std::max(maxPath, set.paintAsset->placement.pathClearance);
+            }
+        }
         const auto clearance=BuildTerrainPaintClearance(*terrain,terrainNode->transform,brush,excludedLayers,water,maxWater,maxPath);
-        struct Obstacle { math::Matrix4 inverse; math::Vector3 center, extents; };
+        struct Obstacle {
+            math::Matrix4 inverse;
+            math::Vector3 center, extents;
+        };
         std::vector<Obstacle> obstacles;
         for (const auto id : scene.GetEntities<scene::MeshRenderer>()) {
             const auto* owner = scene.GetGameObject(id);
@@ -1058,7 +1073,11 @@ bool BuildTerrainPaintPreview(EditorContext& ctx, const OpArgs& args, std::vecto
     if (!result.ok) {
         return false;
     }
-    if(plan.erase)for(const auto& set:plan.sets)plan.diagnostics.sources[set.sourceIndex]+=set.removed.size();
+    if (plan.erase) {
+        for (const auto& set : plan.sets) {
+            plan.diagnostics.sources[set.sourceIndex] += set.removed.size();
+        }
+    }
     if(diagnostics) {
         *diagnostics=std::move(plan.diagnostics);
     }

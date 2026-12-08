@@ -70,8 +70,7 @@ namespace fbzz::physics
             //       World::Step の sleep early-out が効かなくなる)。
             body.ApplyForceNoWake(m_settings.gravity * body.GetMass());
             break;
-        case VolumeType::Vortex:
-        {
+        case VolumeType::Vortex: {
             const math::Vector3 toCenter = center - body.GetPosition();
             const math::Vector3 flat = { toCenter.x, 0.0f, toCenter.z };
             const math::Vector3 inward = flat.LengthSq() > 1e-6f ? flat.Normalized() : math::Vector3::ZERO;
@@ -81,8 +80,7 @@ namespace fbzz::physics
                                    math::Vector3::UP * m_settings.liftStrength) * body.GetMass());
             break;
         }
-        case VolumeType::Explosion:
-        {
+        case VolumeType::Explosion: {
             // Explosion は継続力ではなく瞬間インパルスとして扱う。
             //       duration が短い Volume と組み合わせて 1 回だけ発火させる想定。
             const math::Vector3 delta = body.GetPosition() - center;

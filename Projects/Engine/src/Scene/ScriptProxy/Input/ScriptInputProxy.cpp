@@ -36,11 +36,20 @@ int ResolveScriptPad(int pad)
 }
 
 } // namespace
-bool ScriptInputProxy::GetKey(input::KeyCode key) const { return input::Input::GameKeyHeld(key); }
+bool ScriptInputProxy::GetKey(input::KeyCode key) const
+{
+    return input::Input::GameKeyHeld(key);
+}
 
-bool ScriptInputProxy::GetKeyDown(input::KeyCode key) const { return input::Input::GameKeyDown(key); }
+bool ScriptInputProxy::GetKeyDown(input::KeyCode key) const
+{
+    return input::Input::GameKeyDown(key);
+}
 
-bool ScriptInputProxy::GetKeyUp(input::KeyCode key) const { return input::Input::GameKeyUp(key); }
+bool ScriptInputProxy::GetKeyUp(input::KeyCode key) const
+{
+    return input::Input::GameKeyUp(key);
+}
 
 void ScriptInputProxy::SetVibration(float lowFrequency, float highFrequency,
                                     float durationSeconds, int pad) const

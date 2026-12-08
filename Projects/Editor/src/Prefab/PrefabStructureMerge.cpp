@@ -682,7 +682,12 @@ bool ApplyPrefabStructureMerge(scene::Scene& scene, const PrefabStructureMergePl
 std::unique_ptr<ICommand> MakePrefabStructureMergeCommand(EditorContext& context,
                                                          const PrefabStructureMergePlan& plan)
 {
-    struct State { bool appliedOnce = false; std::string before; std::string after; std::uint64_t sceneGeneration = 0; };
+    struct State {
+        bool appliedOnce = false;
+        std::string before;
+        std::string after;
+        std::uint64_t sceneGeneration = 0;
+    };
     auto state = std::make_shared<State>();
     state->before = plan.sceneBefore;
     if (context.activeScene) {

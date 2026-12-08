@@ -5,11 +5,16 @@
 #include <Engine/Asset/Animation/Controllers/AnimatorControllerAsset.hpp>
 #include <Engine/Scene/Components/Animation/AnimatorControllerBinding.hpp>
 namespace fbzz::tests {
-template<class T> concept CompleteControllerType = requires { sizeof(T); };
-template<class T> concept HasControllerRuntime = requires(T value) { value.runtime; };
-template<class T> concept HasMaskCache = requires(T value) { value.loaded; };
-template<class T> concept HasBlendCache = requires(T value) { value.dampedValue; };
-template<class T> concept HasSlotRequest = requires(T value) { value.active; value.sourcePath; };
+template <class T>
+concept CompleteControllerType = requires { sizeof(T); };
+template <class T>
+concept HasControllerRuntime = requires(T value) { value.runtime; };
+template <class T>
+concept HasMaskCache = requires(T value) { value.loaded; };
+template <class T>
+concept HasBlendCache = requires(T value) { value.dampedValue; };
+template <class T>
+concept HasSlotRequest = requires(T value) { value.active; value.sourcePath; };
 static_assert(!CompleteControllerType<scene::AnimatorComponent>);
 static_assert(!HasControllerRuntime<asset::AnimationLayerDefinition>);
 static_assert(!HasMaskCache<asset::AnimationMaskDefinition>);

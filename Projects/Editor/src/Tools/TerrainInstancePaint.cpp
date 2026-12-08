@@ -63,11 +63,17 @@ ImVec2 Project(const renderer::Camera& camera,const ImVec2& origin,const ImVec2&
 ImU32 Color(TerrainPaintReason reason)
 {
     switch(reason){
-    case TerrainPaintReason::WATER:return IM_COL32(99,169,223,210);
-    case TerrainPaintReason::PATH:return IM_COL32(223,185,101,210);
-    case TerrainPaintReason::SLOPE:return IM_COL32(218,125,109,210);
-    case TerrainPaintReason::SPACING:case TerrainPaintReason::OCCUPIED:return IM_COL32(190,151,213,210);
-    default:return IM_COL32(179,185,189,180);
+    case TerrainPaintReason::WATER:
+        return IM_COL32(99, 169, 223, 210);
+    case TerrainPaintReason::PATH:
+        return IM_COL32(223, 185, 101, 210);
+    case TerrainPaintReason::SLOPE:
+        return IM_COL32(218, 125, 109, 210);
+    case TerrainPaintReason::SPACING:
+    case TerrainPaintReason::OCCUPIED:
+        return IM_COL32(190, 151, 213, 210);
+    default:
+        return IM_COL32(179, 185, 189, 180);
     }
 }
 } // namespace terrain_instance_paint_draw
@@ -393,7 +399,8 @@ void TerrainInstancePaint::UpdateArea(EditorContext& context,const renderer::Cam
         m_scatter.Status()=result.message;
         m_nextPaintPreviewTime=0;
     }
-    auto* draw=ImGui::GetForegroundDrawList();draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
+    auto* draw = ImGui::GetForegroundDrawList();
+    draw->PushClipRect(origin, {origin.x + size.x, origin.y + size.y}, true);
     for(size_t i=0;i<m_paintArea.size();++i){const auto a=terrain_instance_paint_draw::Project(camera,origin,size,m_paintArea[i]);draw->AddCircleFilled(a,4,IM_COL32(99,181,138,255));
         if(m_paintArea.size()>1) {
             const auto b=terrain_instance_paint_draw::Project(camera,origin,size,m_paintArea[(i+1)%m_paintArea.size()]);
@@ -407,7 +414,8 @@ void TerrainInstancePaint::DrawDiagnostics(const renderer::Camera& camera,const 
     if(!m_paintShowDiagnostics||!m_showPaintPreview) {
         return;
     }
-    auto* draw=ImGui::GetForegroundDrawList();draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
+    auto* draw = ImGui::GetForegroundDrawList();
+    draw->PushClipRect(origin, {origin.x + size.x, origin.y + size.y}, true);
     for(const auto& point:m_paintDiagnostics.points){
         const auto screen=terrain_instance_paint_draw::Project(camera,origin,size,point.position+math::Vector3{0,0.05f,0});
         const auto color=terrain_instance_paint_draw::Color(point.reason);
@@ -450,7 +458,13 @@ void TerrainInstancePaint::DrawWorkspace(EditorContext& context)
             const auto result=InvokeOperator(context,"terrain.paint_instances",args);
             m_scatter.Status()=result.message;
             m_nextPaintPreviewTime=0;
-        }ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button("Clear Area")){m_paintArea.clear();m_nextPaintPreviewTime=0;}
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Clear Area")) {
+            m_paintArea.clear();
+            m_nextPaintPreviewTime = 0;
+        }
     }
     if(m_instanceMode==1) {
         m_editor->DrawSelectionControls(context);
@@ -480,7 +494,8 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             if(!LoadTerrainPaintMix(entry.absolutePath,mix)) {
                 continue;
             }
-            std::vector<std::string> refs;std::vector<float> weights;
+            std::vector<std::string> refs;
+            std::vector<float> weights;
             for(const auto& source:mix.sources) {
                 refs.push_back(source.reference);
                 weights.push_back(source.weight);
@@ -539,14 +554,21 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             const std::string name=paint?paint->name:util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
             ImGui::PushID(static_cast<int>(index));
             if(ImGui::BeginTable("##SourceCard",2,ImGuiTableFlags_SizingStretchProp)){
-                ImGui::TableSetupColumn("Preview",ImGuiTableColumnFlags_WidthFixed,64);ImGui::TableSetupColumn("Settings");ImGui::TableNextRow();ImGui::TableNextColumn();
+                ImGui::TableSetupColumn("Preview", ImGuiTableColumnFlags_WidthFixed, 64);
+                ImGui::TableSetupColumn("Settings");
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
                 if(void* image=m_paintLibrary.Thumbnail(context,source.reference)) {
                     ImGui::Image(widgets::ToImTextureID(image),{64,64});
                 } else {
                     ImGui::Dummy({64,64});
                 }
-                ImGui::TableNextColumn();ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TerrainPaintColor(index)),"%s",name.c_str());
-                ImGui::SameLine();if(ImGui::SmallButton("x##RemovePaintSource"))removeIndex=index;
+                ImGui::TableNextColumn();
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TerrainPaintColor(index)), "%s", name.c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("x##RemovePaintSource")) {
+                    removeIndex = index;
+                }
                 ImGui::SetNextItemWidth(-1);
                 if(ImGui::SliderFloat("##weight",&source.weight,0,100,"Weight %.0f",ImGuiSliderFlags_AlwaysClamp)) {
                     m_nextPaintPreviewTime=0;
@@ -603,7 +625,8 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
     }
     ImGui::SliderFloat(native ? "Density Multiplier" : "Density", &m_scatter.Params().density, 0.0f, 1.0f);
     if(ImGui::CollapsingHeader("Placement boundaries")) {
-        ImGui::Checkbox("Avoid Water", &m_paintAvoidWater);ImGui::Checkbox("Avoid Paths", &m_paintAvoidPaths);
+        ImGui::Checkbox("Avoid Water", &m_paintAvoidWater);
+        ImGui::Checkbox("Avoid Paths", &m_paintAvoidPaths);
         ImGui::SetItemTooltip("Named Path / Road / Trail layers are detected. Choose any additional ground materials below.");
         ImGui::DragFloat("Minimum Separation [m]", &m_paintMinimumDistance, 0.1f, 0.0f, 1000.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SliderFloat("Soft edge",&m_paintFeather,0,1,"%.2f");
@@ -630,7 +653,10 @@ void TerrainInstancePaint::DrawContent(EditorContext& context, scene::GameObject
             if(ImGui::Checkbox(name.empty()?reference.c_str():name.c_str(),&checked)){
                 if(checked) {
                     m_paintExcludedMaterials.push_back(reference);
-                } else if(found!=m_paintExcludedMaterials.end())m_paintExcludedMaterials.erase(found);m_nextPaintPreviewTime=0;
+                } else if (found != m_paintExcludedMaterials.end()) {
+                    m_paintExcludedMaterials.erase(found);
+                }
+                m_nextPaintPreviewTime = 0;
             }
             ImGui::PopID();
         }

@@ -53,7 +53,8 @@ void AppendFiberPlacementPages(GameObject& owner, FiberComponent& fiber, const r
         for (const auto& [pageKey,placementPage] : placementResources.pages) {
             auto chunkInput = input;
             chunkInput.identity = placementPage.identity;
-            chunkInput.blades.m_blades = placementPage.buffer; chunkInput.blades.m_bladeCount = placementPage.count;
+            chunkInput.blades.m_blades = placementPage.buffer;
+            chunkInput.blades.m_bladeCount = placementPage.count;
             const auto center = input.object.world*math::Vector4{placementPage.center.x,placementPage.center.y,placementPage.center.z,1};
             chunkInput.hasBounds = true;
             chunkInput.boundsCenter = {center.x,center.y,center.z};
@@ -158,8 +159,12 @@ void CollectFiberInputs(RenderPassContext& context, renderer::EffectRenderInputs
             input.frame.m_flowCount = CountFiberFlows(flows.m_current, input.frame.m_flowChannels, input.boundsCenter, input.boundsRadius);
             input.frame.m_flowPreviousFirst = static_cast<uint32_t>(flows.m_currentPacked.size());
             input.frame.m_flowPreviousCount = CountFiberFlows(flows.m_previous, input.frame.m_flowChannels, input.boundsCenter, input.boundsRadius);
-            input.vertices = surface.vertices; input.indices = mesh->indexBuffer; input.indexCount = mesh->indexCount;
-            input.skinnedVertices = surface.skinnedVertices; input.skin = surface.skin; input.previousSkin = surface.previousSkin;
+            input.vertices = surface.vertices;
+            input.indices = mesh->indexBuffer;
+            input.indexCount = mesh->indexCount;
+            input.skinnedVertices = surface.skinnedVertices;
+            input.skin = surface.skin;
+            input.previousSkin = surface.previousSkin;
             input.flows = flows.m_buffer;
             input.velocityField = asset::VelocityFieldAtlas::Texture(resources);
             const auto resolveShape = [&](bool blades) {

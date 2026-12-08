@@ -352,7 +352,9 @@ TEST(FluidGasSolverTest, SphereColliderKeepsSmokeOutAndTheFlowProjected)
         source.density = 20.0f;
         source.noise = 0.0f;
         recipe.sources.push_back(source);
-        if (blocked) recipe.colliders.push_back(collider);
+        if (blocked) {
+            recipe.colliders.push_back(collider);
+        }
         fluid::FluidGasSolver solver;
         solver.Reset(recipe, 32, 32, 1);
         // 止まった場から 1 回の Advance で進めると CFL の分割が 1 回になり、2 秒を 1 刻みで解いてしまう。
@@ -481,7 +483,9 @@ TEST(FluidLiquidSolverTest, TiltedPlaneColliderCatchesTheParticles)
     // 受け止めた後は斜面を下る (左へ流れる)。
     double meanX = 0.0;
     for (const auto& particle : solver.Particles()) meanX += particle.x;
-    if (!solver.Particles().empty()) meanX /= static_cast<double>(solver.Particles().size());
+    if (!solver.Particles().empty()) {
+        meanX /= static_cast<double>(solver.Particles().size());
+    }
     EXPECT_LT(meanX, 0.3);
 }
 

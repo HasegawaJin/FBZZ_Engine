@@ -102,14 +102,18 @@ protected:
     {
         editor::OpContext context{Context(), m_undo};
         auto result = service(context, args);
-        if (result.ok && result.command) EXPECT_TRUE(m_undo.Push(std::move(result.command)));
+        if (result.ok && result.command) {
+            EXPECT_TRUE(m_undo.Push(std::move(result.command)));
+        }
         return result;
     }
 
     editor::OpArgs PartitionArgs() const
     {
         editor::OpArgs args;
-        if (!m_partition.empty()) args.Set("partition", m_partition);
+        if (!m_partition.empty()) {
+            args.Set("partition", m_partition);
+        }
         return args;
     }
 
@@ -246,7 +250,9 @@ protected:
                 }
                 const auto snapshot = component->Snapshot(*definition);
                 EXPECT_NE(snapshot, nullptr);
-                if (snapshot) result += snapshot->placements.size();
+                if (snapshot) {
+                    result += snapshot->placements.size();
+                }
             }
         }
         return result;

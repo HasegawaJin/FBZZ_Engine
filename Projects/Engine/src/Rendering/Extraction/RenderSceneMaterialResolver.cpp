@@ -248,7 +248,8 @@ bool RenderMaterialResolver::CopyPacked(const MaterialSlot& slot, const renderer
     const renderer::ResourceManager& resources, const GBufferCopyPlan*& copyPlan,
     const renderer::ShaderDescriptor*& layout)
 {
-    copyPlan = nullptr; layout = nullptr;
+    copyPlan = nullptr;
+    layout = nullptr;
     const auto snapshot = asset::ReadMaterialAuthoring(slot.GetMaterialAsset());
     const auto found = m_prepared.find(snapshot);
     if (found == m_prepared.end()) {
@@ -259,7 +260,8 @@ bool RenderMaterialResolver::CopyPacked(const MaterialSlot& slot, const renderer
         if (packed.shaderVersion != shaderVersion || packed.shader != source.shader || packed.sourceBytes != source.paramData) {
             continue;
         }
-        output.gbufferParams = packed.params; output.directGBufferParams = packed.direct;
+        output.gbufferParams = packed.params;
+        output.directGBufferParams = packed.direct;
         return true;
     }
     const auto& defaults = found->second.defaults;
@@ -277,7 +279,8 @@ bool RenderMaterialResolver::CopyPacked(const MaterialSlot& slot, const renderer
     if (currentShaderLayout && (vertex == renderer::ShaderVertexContract::STANDARD_SURFACE
         || vertex == renderer::ShaderVertexContract::STANDARD_SKINNED)) {
         // ポインターはこの抽出のキャッシュを参照し、コールバックを挟まないレイアウト照合にだけ使う。
-        copyPlan = &*defaults->copyPlan; layout = prepared.descriptor.get();
+        copyPlan = &*defaults->copyPlan;
+        layout = prepared.descriptor.get();
     }
     return false;
 }

@@ -110,15 +110,23 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) End();
+        if (m_frameOpen) {
+            End();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
         m_source.reset();
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -178,14 +186,18 @@ protected:
         EXPECT_TRUE(m_bundle.renderer->TryDispatch(call, *m_resources));
         m_bundle.renderer->SetRenderTarget(m_target, *m_resources);
         renderer::DrawCall copy;
-        copy.shader = m_copy; copy.pipelineState = m_pipeline; copy.vertexCount = 3;
+        copy.shader = m_copy;
+        copy.pipelineState = m_pipeline;
+        copy.vertexCount = 3;
         copy.textures[5] = m_output;
         m_bundle.renderer->Submit(copy, *m_resources);
         End();
         std::vector<float> rgba;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target, *m_resources, rgba, width, height));
-        EXPECT_EQ(width, 4u); EXPECT_EQ(height, 1u); EXPECT_EQ(rgba.size(), 16u);
+        EXPECT_EQ(width, 4u);
+        EXPECT_EQ(height, 1u);
+        EXPECT_EQ(rgba.size(), 16u);
         Pixels result{};
         if (rgba.size() == 16)
             for (uint32_t i = 0; i < 4; ++i) result[i] = {rgba[4*i], rgba[4*i+1], rgba[4*i+2], rgba[4*i+3]};
@@ -359,7 +371,8 @@ TEST_F(RayHybridDiffuseGITest, PublishedIrradianceHistoryRequiresExactOwnerEpoch
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalFeaturesEnabled = true;
-    context.width = context.height = 2; context.frameStamp = 1;
+    context.width = context.height = 2;
+    context.frameStamp = 1;
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
     EXPECT_EQ(state.constantsData.temporalAllowed, 0u);
@@ -404,7 +417,8 @@ TEST_F(RayHybridDiffuseGITest, ShBindingsAndParametersInvalidateHistoryAndUnvers
     renderer::RayTracingShared(shared).reflectionReconstructionShader = m_reconstruction;
     renderer::RenderPassContext context{{}, {*m_bundle.renderer, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.experimentalFeaturesEnabled = true;
-    context.width = context.height = 2; context.frameStamp = 1;
+    context.width = context.height = 2;
+    context.frameStamp = 1;
     context.iblIrradiancePublication = {m_handles.iblIrradiance, m_resources.get(), m_resources->Lifetime().CurrentEpoch()};
     auto& state = renderer::RayTracingView(view).reflection.reconstruction;
     ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));

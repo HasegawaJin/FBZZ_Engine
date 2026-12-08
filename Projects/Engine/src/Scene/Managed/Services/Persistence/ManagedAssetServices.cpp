@@ -69,11 +69,19 @@ bool TextureInteger(std::string_view text, T& value)
 }
 class TextureProxy final : public Script {
 public:
-    void Bind(Scene& scene, GameObject& target) { m_scene = &scene; m_gameObject = &target; }
+    void Bind(Scene& scene, GameObject& target)
+    {
+        m_scene = &scene;
+        m_gameObject = &target;
+    }
 };
 }
 struct ManagedAssetServices::Impl {
-    struct Lease { Script* caller; uint64_t owner, generation, instance, scene; EntityID entity; };
+    struct Lease {
+        Script* caller;
+        uint64_t owner, generation, instance, scene;
+        EntityID entity;
+    };
     std::unordered_map<uint64_t, Lease> leases;
     std::unordered_map<int64_t, TextureRecord> textures;
     std::unordered_map<int64_t, TextureReception> textureReceptions;
@@ -119,7 +127,10 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         auto* resources = scene.GetResourceManager();
-        if (!resources || nextTexture == (std::numeric_limits<int64_t>::max)()) { result = {}; return ManagedBridgeStatus::OK; }
+        if (!resources || nextTexture == (std::numeric_limits<int64_t>::max)()) {
+            result = {};
+            return ManagedBridgeStatus::OK;
+        }
         const auto format = values[2] == 0 ? renderer::DynamicTextureFormat::R8 : renderer::DynamicTextureFormat::RGBA8;
         const auto texture = resources->RenderTargets().CreateDynamicTexture(static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]), format);
         if (texture.IsValid()) {
@@ -129,14 +140,16 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
                 static_cast<uint32_t>(values[0]), static_cast<uint32_t>(values[1]), values[2] == 0 ? 1u : 4u});
             output.integer = token;
         }
-        result = std::move(output); return ManagedBridgeStatus::OK;
+        result = std::move(output);
+        return ManagedBridgeStatus::OK;
     }
     if (request.index >= SelectorNumber(AssetsSelector::SEND_TEXTURE_CHUNK) && request.index <= SelectorNumber(AssetsSelector::CANCEL_TEXTURE_UPLOAD)) {
         if (request.flags || !request.input || request.inputBytes < 8 || request.inputBytes > kManagedBatchPacketMaxBytes) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         const std::string_view bytes(request.input, request.inputBytes);
-        size_t offset = 0; uint64_t token = 0;
+        size_t offset = 0;
+        uint64_t token = 0;
         if (!ReadManagedValue(bytes, offset, token) || token > INT64_MAX) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
@@ -150,14 +163,16 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
             return ManagedBridgeStatus::INVALID_SCOPE;
         }
         if (request.index == SelectorNumber(AssetsSelector::SEND_TEXTURE_CHUNK)) {
-            uint64_t byteOffset = 0; uint32_t count = 0, reserved = 0;
+            uint64_t byteOffset = 0;
+            uint32_t count = 0, reserved = 0;
             if (!ReadManagedValue(bytes, offset, byteOffset) || !ReadManagedValue(bytes, offset, count)
                 || !ReadManagedValue(bytes, offset, reserved) || reserved || count == 0 || count != bytes.size() - offset
                 || byteOffset != reception.received || count > reception.bytes.size() - reception.received) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             std::memcpy(reception.bytes.data() + reception.received, bytes.data() + offset, count);
-            reception.received += count; output.integer = static_cast<int64_t>(reception.received);
+            reception.received += count;
+            output.integer = static_cast<int64_t>(reception.received);
         } else {
             if (offset != bytes.size()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -181,7 +196,8 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
             }
             textureReceptions.erase(found);
         }
-        result = std::move(output); return ManagedBridgeStatus::OK;
+        result = std::move(output);
+        return ManagedBridgeStatus::OK;
     }
     int64_t token = integer;
     if (binding) {
@@ -191,7 +207,10 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         }
     }
     const auto found = textures.find(token);
-    if (found == textures.end()) { result = {}; return ManagedBridgeStatus::OK; }
+    if (found == textures.end()) {
+        result = {};
+        return ManagedBridgeStatus::OK;
+    }
     const TextureRecord record = found->second;
     if (!OwnedTexture(record, scene, caller, request)) {
         return ManagedBridgeStatus::INVALID_SCOPE;
@@ -205,7 +224,8 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (TextureAvailable(record)) {
-            TextureProxy view; view.Bind(scene, target);
+            TextureProxy view;
+            view.Bind(scene, target);
             output.integer = ScriptProxyFor<ScriptMaterialProxy>(view).Instance(static_cast<uint32_t>(integer)).SetRuntimeTexture(
                 MaterialPropertyId(text[0]), record.texture, record.resourceEpoch) ? 1 : 0;
         }
@@ -213,7 +233,10 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         if (!values.empty() || text.size() != 5) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        TextureReception reception; reception.owner = record; reception.call = request.callId; reception.texture = token;
+        TextureReception reception;
+        reception.owner = record;
+        reception.call = request.callId;
+        reception.texture = token;
         if (!TextureInteger(text[0], reception.x) || !TextureInteger(text[1], reception.y)
             || !TextureInteger(text[2], reception.width) || !TextureInteger(text[3], reception.height)
             || !TextureInteger(text[4], reception.rowPitch) || reception.width == 0 || reception.height == 0
@@ -230,7 +253,8 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         if (TextureAvailable(record) && nextReception != (std::numeric_limits<int64_t>::max)()) {
             reception.bytes.resize(static_cast<size_t>(required));
             const int64_t receptionToken = nextReception++;
-            textureReceptions.emplace(receptionToken, std::move(reception)); output.integer = receptionToken;
+            textureReceptions.emplace(receptionToken, std::move(reception));
+            output.integer = receptionToken;
         }
     } else if (request.index == SelectorNumber(AssetsSelector::IS_TEXTURE_VALID) || request.index == SelectorNumber(AssetsSelector::RELEASE_TEXTURE)) {
         if (!values.empty() || !text.empty()) {
@@ -241,12 +265,15 @@ ManagedBridgeStatus ManagedAssetServices::Impl::RunTexture(Scene& scene, Script&
         }
         else {
             std::erase_if(textureReceptions, [token](const auto& entry) { return entry.second.texture == token; });
-            ReleaseTexture(record); textures.erase(found); output.integer = 1;
+            ReleaseTexture(record);
+            textures.erase(found);
+            output.integer = 1;
         }
     } else {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    result = std::move(output); return ManagedBridgeStatus::OK;
+    result = std::move(output);
+    return ManagedBridgeStatus::OK;
 }
 ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, GameObject& target,
     const ManagedBridgeRequest& request, int64_t integer, std::span<const float> values,
@@ -300,7 +327,8 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
         if (!values.empty() || text.size() != (selector == AssetsSelector::SET_LEASE_QUALITY ? 1U : 0U)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        const uint64_t token = std::bit_cast<uint64_t>(integer); const auto found = m_impl->leases.find(token);
+        const uint64_t token = std::bit_cast<uint64_t>(integer);
+        const auto found = m_impl->leases.find(token);
         if (found == m_impl->leases.end()) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
@@ -316,7 +344,8 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
                 static_cast<float>(status.residentQuality), static_cast<float>(status.desiredQuality)};
             output.text = {std::to_string(status.residentBytes), status.message};
         } else if (selector == AssetsSelector::SET_LEASE_QUALITY) {
-            int quality = 0; const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), quality);
+            int quality = 0;
+            const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), quality);
             if (parsed.ec != std::errc{} || parsed.ptr != text[0].data() + text[0].size() || quality < 0 || quality > 255) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -335,11 +364,18 @@ ManagedBridgeStatus ManagedAssetServices::Run(Scene& scene, Script& caller, Game
 void ManagedAssetServices::CancelOwner(uint64_t owner, Script* caller) {
     std::erase_if(m_impl->textureReceptions, [owner](const auto& entry) { return entry.second.owner.owner == owner; });
     for (auto it = m_impl->textures.begin(); it != m_impl->textures.end();) {
-        if (it->second.owner != owner) { ++it; continue; }
-        ReleaseTexture(it->second); it = m_impl->textures.erase(it);
+        if (it->second.owner != owner) {
+            ++it;
+            continue;
+        }
+        ReleaseTexture(it->second);
+        it = m_impl->textures.erase(it);
     }
     for (auto it = m_impl->leases.begin(); it != m_impl->leases.end();) {
-        if (it->second.owner != owner) { ++it; continue; }
+        if (it->second.owner != owner) {
+            ++it;
+            continue;
+        }
         if (caller && caller == it->second.caller) {
             caller->assets.Release(it->first);
         }
@@ -352,12 +388,20 @@ void ManagedAssetServices::CancelOwner(uint64_t owner, Script* caller) {
 void ManagedAssetServices::RetireGeneration(uint64_t generation) {
     std::erase_if(m_impl->textureReceptions, [generation](const auto& entry) { return entry.second.owner.generation == generation; });
     for (auto it = m_impl->textures.begin(); it != m_impl->textures.end();) {
-        if (it->second.generation != generation) { ++it; continue; }
-        ReleaseTexture(it->second); it = m_impl->textures.erase(it);
+        if (it->second.generation != generation) {
+            ++it;
+            continue;
+        }
+        ReleaseTexture(it->second);
+        it = m_impl->textures.erase(it);
     }
     for (auto it = m_impl->leases.begin(); it != m_impl->leases.end();) {
-        if (it->second.generation != generation) { ++it; continue; }
-        asset::AssetStreamer::Engine().ReleaseLease(it->first); it = m_impl->leases.erase(it);
+        if (it->second.generation != generation) {
+            ++it;
+            continue;
+        }
+        asset::AssetStreamer::Engine().ReleaseLease(it->first);
+        it = m_impl->leases.erase(it);
     }
 }
 void ManagedAssetServices::EndCall(uint64_t call)

@@ -256,8 +256,9 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
             OpArgs select;
             select.Set("target", targetGuid);
             const auto result = InvokeOperator(ctx, "control_points.select", select);
-            if (!result.ok) FBZZ_LOG_WARN("Cloth anchor: %s", result.message.c_str());
-            else {
+            if (!result.ok) {
+                FBZZ_LOG_WARN("Cloth anchor: %s", result.message.c_str());
+            } else {
                 ctx.clothPinPainting = false;
             }
         }
@@ -277,7 +278,9 @@ bool DrawClothPinBrush(EditorContext& ctx, ClothPinBrush& brush, const ImVec2& m
                 args.Set("distance", brush.strokeDistance);
                 args.Set("inherit", brush.remove);
                 const auto result = InvokeOperator(ctx, brush.strokeDistanceMode ? "cloth.paint_max_distance" : "cloth.paint_pins", args);
-                if (!result.ok) FBZZ_LOG_WARN("Cloth brush: %s", result.message.c_str());
+                if (!result.ok) {
+                    FBZZ_LOG_WARN("Cloth brush: %s", result.message.c_str());
+                }
             }
             brush.dragging = false;
         } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {

@@ -107,8 +107,8 @@ bool IsOwnedManagedGenerationName(std::string name)
     const std::string suffix = name.substr(11);
     const std::size_t separator = suffix.find('-');
     return separator != std::string::npos && separator != 0 && separator + 1 < suffix.size() &&
-        std::count(suffix.begin(), suffix.end(), '-') == 1 &&
-        std::all_of(suffix.begin(), suffix.end(), [](unsigned char value) { return (value >= '0' && value <= '9') || value == '-'; });
+           std::count(suffix.begin(), suffix.end(), '-') == 1 &&
+           std::all_of(suffix.begin(), suffix.end(), [](unsigned char value) { return (value >= '0' && value <= '9') || value == '-'; });
 }
 
 std::string OwnedGenerationLedger(const std::vector<std::filesystem::path>& paths)
@@ -598,16 +598,26 @@ ManagedBuildRequest ManagedBuildHistory::WithCurrentTiming(const ManagedBuildReq
 const char* ManagedBuildHistory::StateName(ManagedBuildState state)
 {
     switch (state) {
-    case ManagedBuildState::SCANNING: return "scanning";
-    case ManagedBuildState::QUEUED: return "queued";
-    case ManagedBuildState::COMPILING: return "compiling";
-    case ManagedBuildState::VALIDATING: return "validating";
-    case ManagedBuildState::COMPILED: return "compiled";
-    case ManagedBuildState::APPLYING: return "applying";
-    case ManagedBuildState::APPLIED: return "applied";
-    case ManagedBuildState::FAILED: return "failed";
-    case ManagedBuildState::DEFERRED: return "deferred";
-    case ManagedBuildState::SUPERSEDED: return "superseded";
+    case ManagedBuildState::SCANNING:
+        return "scanning";
+    case ManagedBuildState::QUEUED:
+        return "queued";
+    case ManagedBuildState::COMPILING:
+        return "compiling";
+    case ManagedBuildState::VALIDATING:
+        return "validating";
+    case ManagedBuildState::COMPILED:
+        return "compiled";
+    case ManagedBuildState::APPLYING:
+        return "applying";
+    case ManagedBuildState::APPLIED:
+        return "applied";
+    case ManagedBuildState::FAILED:
+        return "failed";
+    case ManagedBuildState::DEFERRED:
+        return "deferred";
+    case ManagedBuildState::SUPERSEDED:
+        return "superseded";
     }
     return "failed";
 }
@@ -778,7 +788,10 @@ ManagedScriptEditor::ManagedScriptEditor(std::unique_ptr<IManagedSourceWatcher> 
     : m_compiler(std::make_unique<Compiler>()),
       m_sourceWatcher(watcher ? std::move(watcher) : std::make_unique<ThreadedManagedSourceWatcher>()),
       m_publication(std::make_unique<ManagedScriptPublicationState>()) {}
-ManagedScriptEditor::~ManagedScriptEditor() { CompleteGenerationCleanup(true); }
+ManagedScriptEditor::~ManagedScriptEditor()
+{
+    CompleteGenerationCleanup(true);
+}
 
 void ManagedScriptEditor::Init(const std::filesystem::path& projectRoot, const std::filesystem::path& engineRoot)
 {
@@ -981,7 +994,9 @@ void ManagedScriptEditor::EndPlaySession()
     if (m_ready) {
         m_availabilityDiagnostic = "Verifying source changes across Play/Stop before automatic Edit apply.";
     }
-    if (m_publication->RequiresExplicitEditApply()) FBZZ_LOG_INFO("C# Scripts: original Edit generation restored; request Build C# Scripts to validate/apply newer code explicitly.");
+    if (m_publication->RequiresExplicitEditApply()) {
+        FBZZ_LOG_INFO("C# Scripts: original Edit generation restored; request Build C# Scripts to validate/apply newer code explicitly.");
+    }
 }
 
 void ManagedScriptEditor::RegisterOperator(OperatorRegistry& registry)
@@ -1112,7 +1127,9 @@ void ManagedScriptEditor::CompleteGenerationCleanup(bool wait)
     if (!wait && m_generationOwnershipSave.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
     }
-    if (!m_generationOwnershipSave.get()) FBZZ_LOG_WARN("C# Scripts: generation ownership could not be recorded");
+    if (!m_generationOwnershipSave.get()) {
+        FBZZ_LOG_WARN("C# Scripts: generation ownership could not be recorded");
+    }
 }
 
 void ManagedScriptEditor::LoadPrevious()

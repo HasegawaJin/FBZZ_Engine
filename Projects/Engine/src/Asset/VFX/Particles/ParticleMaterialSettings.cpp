@@ -26,9 +26,12 @@ constexpr std::array<std::string_view, 5> kTextureExtensions = {
 [[nodiscard]] const char* BlendFileSuffix(scene::ParticleBlendMode blend)
 {
     switch (blend) {
-    case scene::ParticleBlendMode::Alpha:         return "Alpha";
-    case scene::ParticleBlendMode::Premultiplied: return "Premultiplied";
-    default:                               return "Additive";
+    case scene::ParticleBlendMode::Alpha:
+        return "Alpha";
+    case scene::ParticleBlendMode::Premultiplied:
+        return "Premultiplied";
+    default:
+        return "Additive";
     }
 }
 

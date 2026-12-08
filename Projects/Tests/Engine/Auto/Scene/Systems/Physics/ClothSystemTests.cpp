@@ -29,9 +29,10 @@ namespace {
 class ClothCpuBuffer final : public renderer::IBuffer {
 public:
     ClothCpuBuffer(size_t size, uint32_t stride) : m_size(size), m_stride(stride) {}
-    void Update(const void*, size_t size) override { EXPECT_LE(size,m_size); }
+    void Update(const void*, size_t size) override { EXPECT_LE(size, m_size); }
     size_t GetSize() const override { return m_size; }
     uint32_t GetStride() const override { return m_stride; }
+
 private:
     size_t m_size;
     uint32_t m_stride;
@@ -54,9 +55,13 @@ public:
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t size, uint32_t stride) override
-    { return std::make_unique<ClothCpuBuffer>(size,stride); }
+    {
+        return std::make_unique<ClothCpuBuffer>(size, stride);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t count) override
-    { return std::make_unique<ClothCpuBuffer>(count*sizeof(uint32_t),0); }
+    {
+        return std::make_unique<ClothCpuBuffer>(count * sizeof(uint32_t), 0);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override { return {}; }
@@ -90,7 +95,9 @@ protected:
     }
     void TearDown() override
     {
-        if (m_skinResources) asset::AssetManager::UnloadAll();
+        if (m_skinResources) {
+            asset::AssetManager::UnloadAll();
+        }
         m_skinResources.reset();
         testkit::EngineFixture::TearDown();
     }

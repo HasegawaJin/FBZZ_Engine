@@ -171,9 +171,11 @@ void DrawAnimationMaskPreviewPanelContent(EditorContext& ctx)
     widgets::AssetPathField("Mask", maskPath, ".mask,.maskpreset", ctx.projectRoot);
 
     // ウェイトの読み方を色見本で示す。数値を出すより «赤 = 効かない» が一目で通る。
-    const struct { float weight; const char* label; } legend[] = {
-        { 0.0f, "0.0 Excluded" }, { 0.5f, "0.5 Blended" }, { 1.0f, "1.0 Included" }
-    };
+    const struct {
+        float weight;
+        const char* label;
+    } legend[] = {
+        {0.0f, "0.0 Excluded"}, {0.5f, "0.5 Blended"}, {1.0f, "1.0 Included"}};
     for (int i = 0; i < 3; ++i) {
         if (i > 0) {
             ImGui::SameLine(0.0f, 14.0f);

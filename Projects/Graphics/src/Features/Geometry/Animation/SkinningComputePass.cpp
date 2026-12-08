@@ -27,7 +27,9 @@
 namespace fbzz::renderer {
 namespace {
 thread_local skinning_trace_detail::RequestCounters* s_skinningWorkTrace=nullptr;
-struct SkinningRow { uint32_t boneOffset, outputIndex, boneCount, padding; };
+struct SkinningRow {
+    uint32_t boneOffset, outputIndex, boneCount, padding;
+};
 static_assert(sizeof(SkinningRow) == 16);
 /// @note Forward the original factory unchanged; counts are observed at its real Create call, not inferred from pool sizes.
 struct SkinningRowBufferFactory {
@@ -35,9 +37,13 @@ struct SkinningRowBufferFactory {
     static ResourceHandle<StructuredBufferTag> Create(ResourceManager& resources,size_t capacity,uint32_t stride,Where where)
     {
         auto* trace=s_skinningWorkTrace;
-        if(trace)++trace->backendRowPoolCreateAttempts;
+        if (trace) {
+            ++trace->backendRowPoolCreateAttempts;
+        }
         const auto handle=detail::DynamicBufferFactory<StructuredBufferTag>::Create(resources,capacity,stride,where);
-        if(trace && handle.IsValid())++trace->backendRowPoolCreateSuccesses;
+        if (trace && handle.IsValid()) {
+            ++trace->backendRowPoolCreateSuccesses;
+        }
         return handle;
     }
 };
@@ -112,7 +118,10 @@ void DispatchOne(const RenderSkinningInput& input, RenderPassContext& ctx)
         }
         ctx.resources.Update(palette, ctx.skinningMatrices.data() + input.boneOffset,
             input.boneCount * sizeof(math::Matrix4));
-        if(trace){++trace->bonePaletteUploadCalls;trace->bonePaletteUploadBytes+=input.boneCount*sizeof(math::Matrix4);}
+        if (trace) {
+            ++trace->bonePaletteUploadCalls;
+            trace->bonePaletteUploadBytes += input.boneCount * sizeof(math::Matrix4);
+        }
         ctx.statsSkinningPaletteUploadBytes += input.boneCount * sizeof(math::Matrix4);
         ++ctx.statsSkinningPaletteUploads;
     }
@@ -125,9 +134,14 @@ void DispatchOne(const RenderSkinningInput& input, RenderPassContext& ctx)
     call.srvBuffers[srv::SKIN_BONES] = palette;
     call.uavVertexBuffer = input.outputVertices;
     call.dispatchX = (input.vertexCount - 1u) / 64u + 1u;
-    if(trace)++trace->backendDispatchAttempts;
+    if (trace) {
+        ++trace->backendDispatchAttempts;
+    }
     if (ctx.commands.TryDispatch(call, ctx.resources)) {
-        if(trace){++trace->backendDispatchSuccesses;trace->backendDispatchedVertexCount+=input.vertexCount;}
+        if (trace) {
+            ++trace->backendDispatchSuccesses;
+            trace->backendDispatchedVertexCount += input.vertexCount;
+        }
         ++ctx.statsSkinningDispatchCount;
         ctx.statsSkinningVertexCount += input.vertexCount;
     }
@@ -186,7 +200,10 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
         palette = ctx.resources.Lifetime().AcquireOwnedSystem<SkinningPassPools>().palettePool.Acquire(ctx.resources, ctx.skinningMatrices.size(), sizeof(math::Matrix4));
         if (palette.IsValid()) {
             ctx.resources.Update(palette, ctx.skinningMatrices.data(), ctx.skinningMatrices.size() * sizeof(math::Matrix4));
-            if(trace){++trace->bonePaletteUploadCalls;trace->bonePaletteUploadBytes+=ctx.skinningMatrices.size()*sizeof(math::Matrix4);}
+            if (trace) {
+                ++trace->bonePaletteUploadCalls;
+                trace->bonePaletteUploadBytes += ctx.skinningMatrices.size() * sizeof(math::Matrix4);
+            }
             ctx.statsSkinningPaletteUploadBytes += ctx.skinningMatrices.size() * sizeof(math::Matrix4);
             ++ctx.statsSkinningPaletteUploads;
         }
@@ -199,7 +216,8 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
         }
         const auto inputPalette = input.gpuBonePalette ? input.bonePalette : palette;
         if (!shader.IsValid() || !inputPalette.IsValid() || !input.boneCount || input.vertexCount > 65535u * 64u) {
-            DispatchOne(input, ctx); continue;
+            DispatchOne(input, ctx);
+            continue;
         }
         groups[{input.sourceVertices.id, input.sourceVertices.gen, input.vertexCount, inputPalette.id, inputPalette.gen}].push_back(&input);
     }
@@ -233,11 +251,16 @@ static void ExecuteSkinningRequestsControl(RenderPassContext& ctx)
                 call.dispatchX = (group[start]->vertexCount - 1u) / 64u + 1u;
                 call.dispatchY = static_cast<uint32_t>(count);
                 // One synchronization per mesh group confirms PSO/descriptor allocation before selecting the fallback.
-                if(trace)++trace->backendDispatchAttempts;
+                if (trace) {
+                    ++trace->backendDispatchAttempts;
+                }
                 dispatched = ctx.commands.TryDispatch(call, ctx.resources);
             }
             if (dispatched) {
-                if(trace){++trace->backendDispatchSuccesses;trace->backendDispatchedVertexCount+=static_cast<uint64_t>(count)*group[start]->vertexCount;}
+                if (trace) {
+                    ++trace->backendDispatchSuccesses;
+                    trace->backendDispatchedVertexCount += static_cast<uint64_t>(count) * group[start]->vertexCount;
+                }
                 ++ctx.statsSkinningDispatchCount;
                 for (size_t i = start; i < start + count; ++i) {
                     ctx.statsSkinningVertexCount += group[i]->vertexCount;
@@ -367,8 +390,12 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderCont
         }
         resources.Update(palette, work.matrices.data() + input.boneOffset, input.boneCount * sizeof(math::Matrix4));
         const uint64_t bytes = input.boneCount * sizeof(math::Matrix4);
-        work.paletteBytes += bytes; ++work.paletteUploads;
-        if (work.traceEnabled) { ++work.trace.bonePaletteUploadCalls; work.trace.bonePaletteUploadBytes += bytes; }
+        work.paletteBytes += bytes;
+        ++work.paletteUploads;
+        if (work.traceEnabled) {
+            ++work.trace.bonePaletteUploadCalls;
+            work.trace.bonePaletteUploadBytes += bytes;
+        }
     }
     const uint32_t constants[4] = {input.vertexCount, input.gpuBonePalette ? input.boneOffset : 0u, 0, 0};
     resources.Update(work.constants, constants, sizeof(constants));
@@ -386,8 +413,12 @@ void DispatchOwnedSkinningOne(size_t index, OwnedSkinningWork& work, IRenderCont
         return;
     }
     LogOwnedSkinningSuccess(work);
-    ++work.dispatches; work.vertices += input.vertexCount;
-    if (work.traceEnabled) { ++work.trace.backendDispatchSuccesses; work.trace.backendDispatchedVertexCount += input.vertexCount; }
+    ++work.dispatches;
+    work.vertices += input.vertexCount;
+    if (work.traceEnabled) {
+        ++work.trace.backendDispatchSuccesses;
+        work.trace.backendDispatchedVertexCount += input.vertexCount;
+    }
 }
 
 void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, ResourceManager& resources)
@@ -398,13 +429,15 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
     }
     // A full bounded registry uses uncached native work, retiring its pools after the batch closes instead of changing geometry/fallback behavior.
     struct TransientPoolScope {
-        OwnedSkinningWork& work; ResourceManager& resources;
+        OwnedSkinningWork& work;
+        ResourceManager& resources;
         ~TransientPoolScope()
         {
             if (!work.cache->transient || !work.cache->epoch.IsCurrent(resources)) {
                 return;
             }
-            work.cache->palettePool.ReleaseAll(resources); work.cache->rowPool.ReleaseAll(resources);
+            work.cache->palettePool.ReleaseAll(resources);
+            work.cache->rowPool.ReleaseAll(resources);
         }
     } transientPools{work, resources};
     skinning_trace_detail::RequestCounterScope traceScope(work.traceEnabled ? &work.trace : nullptr);
@@ -420,14 +453,21 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
         if (palette.IsValid()) {
             const uint64_t bytes = work.matrices.size() * sizeof(math::Matrix4);
             resources.Update(palette, work.matrices.data(), bytes);
-            work.paletteBytes += bytes; ++work.paletteUploads;
-            if (work.traceEnabled) { ++work.trace.bonePaletteUploadCalls; work.trace.bonePaletteUploadBytes += bytes; }
+            work.paletteBytes += bytes;
+            ++work.paletteUploads;
+            if (work.traceEnabled) {
+                ++work.trace.bonePaletteUploadCalls;
+                work.trace.bonePaletteUploadBytes += bytes;
+            }
         }
     }
     std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>, std::vector<size_t>> groups;
     facade.BeginComputeBatch();
     // Close native UAV barriers even when validation/allocation/dispatch rejects every row.
-    struct EndBatchScope { IRenderContext& facade; ~EndBatchScope() { facade.EndComputeBatch(); } } endBatch{facade};
+    struct EndBatchScope {
+        IRenderContext& facade;
+        ~EndBatchScope() { facade.EndComputeBatch(); }
+    } endBatch{facade};
     for (size_t index = 0; index < work.requests.size(); ++index) {
         const auto& input = work.requests[index];
         if (!ValidRequest(input, resources, work.matrices)) {
@@ -435,14 +475,16 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
         }
         const auto inputPalette = input.gpuBonePalette ? input.bonePalette : palette;
         if (!shader.IsValid() || !inputPalette.IsValid() || !input.boneCount || input.vertexCount > 65535u * 64u) {
-            DispatchOwnedSkinningOne(index, work, facade, resources); continue;
+            DispatchOwnedSkinningOne(index, work, facade, resources);
+            continue;
         }
         groups[{input.sourceVertices.id, input.sourceVertices.gen, input.vertexCount, inputPalette.id, inputPalette.gen}].push_back(index);
     }
     // Only owned values survive between groups; clear row and output lists while retaining this operation's capacity.
     std::vector<SkinningRow> rows;
     ComputeCall call;
-    call.shader = shader; call.constantBuffers[cb::SKIN_COMPUTE] = work.constants;
+    call.shader = shader;
+    call.constantBuffers[cb::SKIN_COMPUTE] = work.constants;
     for (const auto& [key, group] : groups) {
         /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-dispatch Dispatch limits.
         for (size_t start = 0; start < group.size(); start += 65535u) {
@@ -459,7 +501,10 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
             for (size_t offset = start; offset < start + count; ++offset) {
                 const auto& input = work.requests[group[offset]];
                 const auto* output = resources.Get(input.outputVertices);
-                if (!output || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) { rowsReady = false; break; }
+                if (!output || output->GetBindlessUavIndex() == INVALID_BINDLESS_INDEX) {
+                    rowsReady = false;
+                    break;
+                }
                 rows.push_back({input.boneOffset, output->GetBindlessUavIndex(), input.boneCount, 0});
                 call.indirectWriteVertexBuffers.push_back(input.outputVertices);
             }
@@ -475,7 +520,8 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
                 resources.Update(call.srvBuffers[srv::SKIN_ROWS], rows.data(), rows.size() * sizeof(SkinningRow));
                 const uint32_t constants[4] = {first.vertexCount, static_cast<uint32_t>(count), 0, 0};
                 resources.Update(work.constants, constants, sizeof(constants));
-                call.dispatchX = (first.vertexCount - 1u) / 64u + 1u; call.dispatchY = static_cast<uint32_t>(count);
+                call.dispatchX = (first.vertexCount - 1u) / 64u + 1u;
+                call.dispatchY = static_cast<uint32_t>(count);
                 if (work.traceEnabled) {
                     ++work.trace.backendDispatchAttempts;
                 }
@@ -496,8 +542,12 @@ void RunOwnedSkinningWork(OwnedSkinningWork& work, IRenderContext& facade, Resou
             }
             LogOwnedSkinningSuccess(work);
             const uint64_t vertices = static_cast<uint64_t>(count) * first.vertexCount;
-            ++work.dispatches; work.vertices += vertices;
-            if (work.traceEnabled) { ++work.trace.backendDispatchSuccesses; work.trace.backendDispatchedVertexCount += vertices; }
+            ++work.dispatches;
+            work.vertices += vertices;
+            if (work.traceEnabled) {
+                ++work.trace.backendDispatchSuccesses;
+                work.trace.backendDispatchedVertexCount += vertices;
+            }
         }
     }
 }
@@ -525,7 +575,10 @@ void ExecuteSkinningRequests(RenderPassContext& ctx)
             FBZZ_LOG_INFO("OwnedSkinningBatch path=control selected=0 work=0 resourceFrame=%llu", static_cast<unsigned long long>(ctx.resources.Lifetime().FrameStamp()));
         }
     }
-    if (!owned) { ExecuteSkinningRequestsControl(ctx); return; }
+    if (!owned) {
+        ExecuteSkinningRequestsControl(ctx);
+        return;
+    }
     if (ctx.skinningExecuted) {
         return;
     }

@@ -56,10 +56,19 @@ bool Utf8Text(std::string_view value)
         uint32_t codepoint = 0;
         uint32_t minimum = 0;
         int remaining = 0;
-        if (first >= 0xc2 && first <= 0xdf) { codepoint = first & 0x1fu; minimum = 0x80; remaining = 1; }
-        else if (first >= 0xe0 && first <= 0xef) { codepoint = first & 0x0fu; minimum = 0x800; remaining = 2; }
-        else if (first >= 0xf0 && first <= 0xf4) { codepoint = first & 0x07u; minimum = 0x10000; remaining = 3; }
-        else {
+        if (first >= 0xc2 && first <= 0xdf) {
+            codepoint = first & 0x1fu;
+            minimum = 0x80;
+            remaining = 1;
+        } else if (first >= 0xe0 && first <= 0xef) {
+            codepoint = first & 0x0fu;
+            minimum = 0x800;
+            remaining = 2;
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            codepoint = first & 0x07u;
+            minimum = 0x10000;
+            remaining = 3;
+        } else {
             return false;
         }
         if (value.size() - offset < static_cast<std::size_t>(remaining)) {

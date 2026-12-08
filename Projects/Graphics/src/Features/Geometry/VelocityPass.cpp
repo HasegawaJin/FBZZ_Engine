@@ -189,10 +189,16 @@ void ExecuteVelocityPass(RenderPassContext& ctx)
             dc.layer = renderer::RenderLayer::OPAQUE_LAYER;
             dc.constantBuffers[cb::CAMERA] = h.frameCB;
             dc.constantBuffers[cb::OBJECT] = h.objectCB;
-            if (gpuHistory) { dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current; dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = object.gpuBones.previous; }
+            if (gpuHistory) {
+                dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current;
+                dc.vsBuffers[VertexBufferIndex(vsSlot::BUFFER1)] = object.gpuBones.previous;
+            }
             dc.constantBuffers[cb::PREV_SKINNING] = object.previousSkinningPalette;
             dc.constantBuffers[cb::SKINNING] = object.skinningPalette;
-            if (gpuHistory) { dc.constantBuffers[cb::PREV_SKINNING] = {}; dc.constantBuffers[cb::SKINNING] = {}; }
+            if (gpuHistory) {
+                dc.constantBuffers[cb::PREV_SKINNING] = {};
+                dc.constantBuffers[cb::SKINNING] = {};
+            }
             dc.constantBuffers[cb::ADVANCED_GRAPHICS] = h.advancedGraphicsCB;
             dc.textures[srv::DEPTH] = sceneDepth;
             SubmitCounted(ctx, dc);

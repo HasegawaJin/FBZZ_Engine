@@ -15,10 +15,22 @@
 
 namespace fbzz::editor {
 namespace {
-struct ReferenceJob { int id = 0; assetrefs::Scan scan; };
-struct ReferenceJobs { int nextId = 1; std::vector<std::unique_ptr<ReferenceJob>> jobs; };
-struct GraphJob { int id = 0; assetrefs::GraphScan scan; };
-struct GraphJobs { int nextId = 1; std::vector<std::unique_ptr<GraphJob>> jobs; };
+struct ReferenceJob {
+    int id = 0;
+    assetrefs::Scan scan;
+};
+struct ReferenceJobs {
+    int nextId = 1;
+    std::vector<std::unique_ptr<ReferenceJob>> jobs;
+};
+struct GraphJob {
+    int id = 0;
+    assetrefs::GraphScan scan;
+};
+struct GraphJobs {
+    int nextId = 1;
+    std::vector<std::unique_ptr<GraphJob>> jobs;
+};
 OpData Metadata(const assetrefs::ImportMetadata& metadata)
 {
     OpData data = OpData::MakeObject();
@@ -41,7 +53,8 @@ std::string ResolveTarget(EditorContext& ctx, const std::string& input)
     if (absolute.is_relative()) {
         absolute = util::path_util::FromUtf8(ctx.projectRoot) / absolute;
     }
-    std::error_code error; absolute = std::filesystem::weakly_canonical(absolute, error);
+    std::error_code error;
+    absolute = std::filesystem::weakly_canonical(absolute, error);
     if (error || !std::filesystem::is_regular_file(absolute, error)) {
         return {};
     }
@@ -62,10 +75,17 @@ OpData DescribeNode(const assetrefs::GraphNode& node)
 {
     const char* state = "unverified";
     switch (node.state) {
-    case assetrefs::GraphNodeState::RESOLVED: state = "resolved"; break;
-    case assetrefs::GraphNodeState::MISSING_GUID: state = "missingGuid"; break;
-    case assetrefs::GraphNodeState::MISSING_PATH: state = "missingPath"; break;
-    case assetrefs::GraphNodeState::UNVERIFIED: break;
+    case assetrefs::GraphNodeState::RESOLVED:
+        state = "resolved";
+        break;
+    case assetrefs::GraphNodeState::MISSING_GUID:
+        state = "missingGuid";
+        break;
+    case assetrefs::GraphNodeState::MISSING_PATH:
+        state = "missingPath";
+        break;
+    case assetrefs::GraphNodeState::UNVERIFIED:
+        break;
     }
     OpData data = OpData::MakeObject();
     data.Set("guid", node.guid);
@@ -271,7 +291,12 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
                 job = created.get();
                 state->jobs.push_back(std::move(created));
             } else {
-                for (auto& candidate : state->jobs) if (candidate->id == args.GetInt("job")) { job = candidate.get(); break; }
+                for (auto& candidate : state->jobs) {
+                    if (candidate->id == args.GetInt("job")) {
+                        job = candidate.get();
+                        break;
+                    }
+                }
                 if (!job) {
                     return OpResult::Err("REFERENCE_JOB_NOT_FOUND", "その参照検索ジョブはありません。");
                 }
@@ -291,10 +316,13 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
                 row.Set("kind", OpData(owner.kind));
                 row.Set("metadata", Metadata(owner.metadata));
                 OpData evidence = OpData::MakeArray();
-                for (const auto& entry : owner.evidence) { OpData value = OpData::MakeObject(); value.Set("field", OpData(entry.field));
+                for (const auto& entry : owner.evidence) {
+                    OpData value = OpData::MakeObject();
+                    value.Set("field", OpData(entry.field));
                     value.Set("kind", OpData(entry.kind));
                     value.Set("line", OpData(entry.line));
-                    evidence.Push(std::move(value)); }
+                    evidence.Push(std::move(value));
+                }
                 row.Set("evidence", std::move(evidence));
                 owners.Push(std::move(row));
             }
@@ -315,7 +343,8 @@ void RegisterAssetReferenceOperators(OperatorRegistry& registry)
             data.Set("unresolvedHints", OpData(static_cast<std::int64_t>(report.unresolvedHints)));
             data.Set("metadata", Metadata(report.metadata));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

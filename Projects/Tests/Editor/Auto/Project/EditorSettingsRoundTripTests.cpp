@@ -260,25 +260,25 @@ TEST_F(EditorSettingsRoundTripTest, MissingKeysKeepDefaultsAndBuildScenes)
 /// @brief パネル別の構造体ごとに、書く → 読む → 書くが同じ本文になり、従来のテーブル名だけを書く。
 TEST_F(EditorSettingsRoundTripTest, SharedSectionsRoundTripWithTheirOwnTables)
 {
-    ExpectSectionRoundTrip<editor::UiSettings>([](auto& s) { s.language = "en"; s.scale = 1.5f; s.multiViewport = true; }, { "ui" }, kReflect);
-    ExpectSectionRoundTrip<editor::SceneViewSettings>([](auto& s) { s.showGrid = false; s.hiddenSceneIcons = { "Light" }; s.showStats = false; }, { "view" }, kReflect);
-    ExpectSectionRoundTrip<editor::SnapSettings>([](auto& s) { s.enabled = true; s.rot = 30.0f; }, { "snap" }, kReflect);
-    ExpectSectionRoundTrip<editor::GizmoSettings>([](auto& s) { s.mode = 2; s.pivot = 1; }, { "gizmo" }, kReflect);
-    ExpectSectionRoundTrip<editor::GameViewSettings>([](auto& s) { s.aspect = 4; s.playFocusMode = 2; }, { "game_view" }, kReflect);
-    ExpectSectionRoundTrip<editor::GeneralSettings>([](auto& s) { s.hotReloadSound = false; s.developerMode = true; }, { "misc" }, kReflect);
-    ExpectSectionRoundTrip<editor::TerrainToolSettings>([](auto& s) { s.showWindow = true; s.brushRadius = 9.5f; s.paintLayer = 4000000000u; }, { "tools", "terrain_tool" }, kReflect);
-    ExpectSectionRoundTrip<editor::MapModeSettings>([](auto& s) { s.hierarchyFilter = false; s.activeTool = 2; }, { "map_mode" }, kReflect);
-    ExpectSectionRoundTrip<editor::HierarchySettings>([](auto& s) { s.showGeneratedObjects = true; }, { "hierarchy" }, kReflect);
-    ExpectSectionRoundTrip<editor::HotkeySettings>([](auto& s) { s.overrides = { { "scene.save", 600, true, false, true } }; }, { "hotkeys" }, kReflect);
-    ExpectSectionRoundTrip<editor::AutosaveSettings>([](auto& s) { s.intervalSec = 90; s.fluidEditor = true; }, { "autosave" }, kReflect);
-    ExpectSectionRoundTrip<editor::DebugOverlaySettings>([](auto& s) { s.showColliders = true; s.navMeshDrawDistance = 33.0f; s.viewMode = 2; }, { "debug" }, kReflect);
+    ExpectSectionRoundTrip<editor::UiSettings>([](auto& s) { s.language = "en"; s.scale = 1.5f; s.multiViewport = true; }, {"ui"}, kReflect);
+    ExpectSectionRoundTrip<editor::SceneViewSettings>([](auto& s) { s.showGrid = false; s.hiddenSceneIcons = { "Light" }; s.showStats = false; }, {"view"}, kReflect);
+    ExpectSectionRoundTrip<editor::SnapSettings>([](auto& s) { s.enabled = true; s.rot = 30.0f; }, {"snap"}, kReflect);
+    ExpectSectionRoundTrip<editor::GizmoSettings>([](auto& s) { s.mode = 2; s.pivot = 1; }, {"gizmo"}, kReflect);
+    ExpectSectionRoundTrip<editor::GameViewSettings>([](auto& s) { s.aspect = 4; s.playFocusMode = 2; }, {"game_view"}, kReflect);
+    ExpectSectionRoundTrip<editor::GeneralSettings>([](auto& s) { s.hotReloadSound = false; s.developerMode = true; }, {"misc"}, kReflect);
+    ExpectSectionRoundTrip<editor::TerrainToolSettings>([](auto& s) { s.showWindow = true; s.brushRadius = 9.5f; s.paintLayer = 4000000000u; }, {"tools", "terrain_tool"}, kReflect);
+    ExpectSectionRoundTrip<editor::MapModeSettings>([](auto& s) { s.hierarchyFilter = false; s.activeTool = 2; }, {"map_mode"}, kReflect);
+    ExpectSectionRoundTrip<editor::HierarchySettings>([](auto& s) { s.showGeneratedObjects = true; }, {"hierarchy"}, kReflect);
+    ExpectSectionRoundTrip<editor::HotkeySettings>([](auto& s) { s.overrides = {{"scene.save", 600, true, false, true}}; }, {"hotkeys"}, kReflect);
+    ExpectSectionRoundTrip<editor::AutosaveSettings>([](auto& s) { s.intervalSec = 90; s.fluidEditor = true; }, {"autosave"}, kReflect);
+    ExpectSectionRoundTrip<editor::DebugOverlaySettings>([](auto& s) { s.showColliders = true; s.navMeshDrawDistance = 33.0f; s.viewMode = 2; }, {"debug"}, kReflect);
 }
 
 /// @brief 個人状態の構造体ごとに、書く → 読む → 書くが同じ本文になり、従来のテーブル名だけを書く。
 TEST_F(EditorSettingsRoundTripTest, LocalSectionsRoundTripWithTheirOwnTables)
 {
-    ExpectSectionRoundTrip<editor::SceneCameraSettings>([](auto& s) { s.speed = 8.0f; s.lastPx = 125.5f; s.bookmarks[2].valid = true; s.bookmarks[2].rw = 0.5f; }, { "camera", "camera_bookmarks" }, kReflect);
-    ExpectSectionRoundTrip<editor::SceneFileSettings>([](auto& s) { s.lastPath = "Assets/A.scene"; s.recent = { "Assets/A.scene", "Assets/B.scene" }; }, { "scene" }, kReflect);
+    ExpectSectionRoundTrip<editor::SceneCameraSettings>([](auto& s) { s.speed = 8.0f; s.lastPx = 125.5f; s.bookmarks[2].valid = true; s.bookmarks[2].rw = 0.5f; }, {"camera", "camera_bookmarks"}, kReflect);
+    ExpectSectionRoundTrip<editor::SceneFileSettings>([](auto& s) { s.lastPath = "Assets/A.scene"; s.recent = { "Assets/A.scene", "Assets/B.scene" }; }, {"scene"}, kReflect);
     ExpectSectionRoundTrip<editor::AssetBrowserSettings>([](auto& s) {
         s.panels.resize(2);
         s.panels[1].iconSize = 120.0f;
@@ -287,11 +287,11 @@ TEST_F(EditorSettingsRoundTripTest, LocalSectionsRoundTripWithTheirOwnTables)
         s.folderColors = { { "Assets/Models", 0xFF8040C0u } };
         s.recentFolderColors = { 0xFF8040C0u };
     }, { "asset_browser" }, kReflect);
-    ExpectSectionRoundTrip<editor::ConsoleSettings>([](auto& s) { s.collapse = true; s.detailRatio = 0.5f; }, { "console" }, kReflect);
-    ExpectSectionRoundTrip<editor::AnimationPreviewSettings>([](auto& s) { s.showGhost = true; s.speed = 2.0f; s.fov = 60.0f; }, { "animation_preview" }, kReflect);
-    ExpectSectionRoundTrip<editor::ProfilerSettings>([](auto& s) { s.scriptRange = 60; s.scriptNameFilter = "Update"; }, { "profiler" }, kReflect);
-    ExpectSectionRoundTrip<editor::PanelStateSettings>([](auto& s) { s.visibility = { { "Console", false } }; s.inspectorSections = { { 0xDEADBEEFu, true } }; }, { "panels", "inspector_sections" }, kReflect);
-    ExpectSectionRoundTrip<editor::SfxEditorSettings>([](auto& s) { s.autoPreview = false; }, { "sfx_editor" }, kReflect);
+    ExpectSectionRoundTrip<editor::ConsoleSettings>([](auto& s) { s.collapse = true; s.detailRatio = 0.5f; }, {"console"}, kReflect);
+    ExpectSectionRoundTrip<editor::AnimationPreviewSettings>([](auto& s) { s.showGhost = true; s.speed = 2.0f; s.fov = 60.0f; }, {"animation_preview"}, kReflect);
+    ExpectSectionRoundTrip<editor::ProfilerSettings>([](auto& s) { s.scriptRange = 60; s.scriptNameFilter = "Update"; }, {"profiler"}, kReflect);
+    ExpectSectionRoundTrip<editor::PanelStateSettings>([](auto& s) { s.visibility = { { "Console", false } }; s.inspectorSections = { { 0xDEADBEEFu, true } }; }, {"panels", "inspector_sections"}, kReflect);
+    ExpectSectionRoundTrip<editor::SfxEditorSettings>([](auto& s) { s.autoPreview = false; }, {"sfx_editor"}, kReflect);
 }
 
 /// @brief Fluid Editor は共有の [fluid_editor] と個人の [fluid_editor_state] に分かれ、それぞれ別の Reflect で往復する。
@@ -299,8 +299,8 @@ TEST_F(EditorSettingsRoundTripTest, FluidEditorSettingsSplitSharedAndLocalTables
 {
     const auto shared = [](auto& section, scene::IReflector& reflector) { section.ReflectShared(reflector); };
     const auto local = [](auto& section, scene::IReflector& reflector) { section.ReflectLocal(reflector); };
-    ExpectSectionRoundTrip<editor::FluidEditorSettings>([](auto& s) { s.followSelection = false; }, { "fluid_editor" }, shared);
-    ExpectSectionRoundTrip<editor::FluidEditorSettings>([](auto& s) { s.view.zoom = 2.5f; s.recent = { "Assets/A.fluid" }; }, { "fluid_editor_state" }, local);
+    ExpectSectionRoundTrip<editor::FluidEditorSettings>([](auto& s) { s.followSelection = false; }, {"fluid_editor"}, shared);
+    ExpectSectionRoundTrip<editor::FluidEditorSettings>([](auto& s) { s.view.zoom = 2.5f; s.recent = { "Assets/A.fluid" }; }, {"fluid_editor_state"}, local);
 }
 
 } // namespace fbzz::tests

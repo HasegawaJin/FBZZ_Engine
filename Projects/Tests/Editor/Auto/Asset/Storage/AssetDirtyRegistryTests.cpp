@@ -95,7 +95,9 @@ public:
     void Field(const char*, math::Quaternion&) override {}
     void Field(const char* name, std::string& value) override
     {
-        if (std::string_view(name) == "name") value.clear();
+        if (std::string_view(name) == "name") {
+            value.clear();
+        }
     }
 };
 
@@ -104,13 +106,15 @@ public:
 /// @note 静的な登録簿をテスト間で持ち越さない。
 class AssetDirtyRegistryTest : public testkit::Fixture {
 protected:
-    void SetUp() override    { AssetDirtyRegistry::DiscardAll(); }
+    void SetUp() override { AssetDirtyRegistry::DiscardAll(); }
     void TearDown() override { AssetDirtyRegistry::DiscardAll(); }
 
     static void RegisterOk(const std::string& path, bool* flag = nullptr)
     {
         AssetDirtyRegistry::Register(path, path, "MAT", [flag] {
-            if (flag != nullptr) *flag = true;
+            if (flag != nullptr) {
+                *flag = true;
+            }
             return true;
         });
     }
@@ -275,7 +279,8 @@ TEST_F(AssetDirtyRegistryTest, DiscardRunsTheLatestRollbackAfterClearingEntriesA
         AssetDirtyRegistry::Register("C:/b.mat", "b", "MAT", [] { return true; });
     });
     AssetDirtyRegistry::DiscardAll();
-    EXPECT_FALSE(oldCalled); EXPECT_TRUE(called);
+    EXPECT_FALSE(oldCalled);
+    EXPECT_TRUE(called);
     EXPECT_TRUE(AssetDirtyRegistry::IsDirty("C:/b.mat"));
 }
 

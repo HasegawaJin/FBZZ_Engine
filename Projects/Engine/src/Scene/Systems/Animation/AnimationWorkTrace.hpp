@@ -52,7 +52,8 @@ inline PaletteEquality CompareEffectivePalettes(std::span<const math::Matrix4> c
     result.previousClampedCount=static_cast<uint32_t>((std::min)(previous.size(),size_t{128}));
     const uint32_t common=(std::min)(result.currentClampedCount,result.previousClampedCount);
     if(common) {
-        const size_t bytes=common*sizeof(math::Matrix4); result.compareArgumentBytes+=bytes;
+        const size_t bytes = common * sizeof(math::Matrix4);
+        result.compareArgumentBytes += bytes;
         if(std::memcmp(current.data(),previous.data(),bytes)!=0) {
             return result;
         }
@@ -66,7 +67,8 @@ inline PaletteEquality CompareEffectivePalettes(std::span<const math::Matrix4> c
             return result;
         }
     }
-    result.equal=true; return result;
+    result.equal = true;
+    return result;
 }
 struct ActorRow {
     ActorKey key;
@@ -98,24 +100,44 @@ struct HeldHistory {
         const bool continuous=valid && row.Complete() && row.actualDecisionAvailable && lastKey==row.key && !row.previousHistoryInvalidatedAfterSnapshot && lastResourceFrame!=UINT64_MAX && lastTimeFrame!=UINT64_MAX && lastOrdinal!=UINT64_MAX
             && row.resourceFrame==lastResourceFrame+1 && row.timeFrame==lastTimeFrame+1 && row.updateOrdinal==lastOrdinal+1;
         row.previousObservationContinuous=continuous;
-        row.previousHeldAvailable=continuous; row.previousHeld=continuous && lastHeld;
+        row.previousHeldAvailable = continuous;
+        row.previousHeld = continuous && lastHeld;
         row.consecutiveHeldAtLeast2Available=continuous && row.actualDecisionAvailable && row.Complete();
         row.consecutiveHeldAtLeast2=row.consecutiveHeldAtLeast2Available && lastHeld && !row.actualRefresh;
         row.cpuSameDesiredPotentialAvailable=continuous && lastSnapshot && row.Complete() && row.desiredEqualityAvailable && !row.previousHistoryInvalidatedAfterSnapshot;
         row.cpuSameDesiredPotential=row.cpuSameDesiredPotentialAvailable && row.desiredEqual;
-        if(!row.Complete() || !row.actualDecisionAvailable) { valid=false; exact=false; heldSuffix=0; return; }
-        if(row.actualRefresh) { heldSuffix=0; exact=true; }
-        else { heldSuffix=continuous?heldSuffix+1:1; exact=continuous && exact; }
-        row.heldSuffixLowerBound=heldSuffix; row.heldStreakExactAvailable=exact;
-        lastKey=row.key; lastResourceFrame=row.resourceFrame; lastTimeFrame=row.timeFrame; lastOrdinal=row.updateOrdinal;
-        lastHeld=!row.actualRefresh; lastSnapshot=row.snapshotObserved && row.snapshotGuardPassed && !row.previousHistoryInvalidatedAfterSnapshot;
+        if (!row.Complete() || !row.actualDecisionAvailable) {
+            valid = false;
+            exact = false;
+            heldSuffix = 0;
+            return;
+        }
+        if (row.actualRefresh) {
+            heldSuffix = 0;
+            exact = true;
+        } else {
+            heldSuffix = continuous ? heldSuffix + 1 : 1;
+            exact = continuous && exact;
+        }
+        row.heldSuffixLowerBound = heldSuffix;
+        row.heldStreakExactAvailable = exact;
+        lastKey = row.key;
+        lastResourceFrame = row.resourceFrame;
+        lastTimeFrame = row.timeFrame;
+        lastOrdinal = row.updateOrdinal;
+        lastHeld = !row.actualRefresh;
+        lastSnapshot = row.snapshotObserved && row.snapshotGuardPassed && !row.previousHistoryInvalidatedAfterSnapshot;
         valid=true;
     }
 };
 /// @note 本体の上限付き収集と、容量を決定的に検証するテストが共有する。
 inline bool ClaimBoundedSlot(uint32_t& count,uint32_t capacity,uint32_t& index)
 {
-    if(count>=capacity)return false; index=count++; return true;
+    if (count >= capacity) {
+        return false;
+    }
+    index = count++;
+    return true;
 }
 }
 class Scene;
@@ -183,14 +205,17 @@ struct AnimationWorkRow {
     /// @brief 既存の終了時の入力列を変更せず、更新開始時の入力情報を保存する。
     void BeginSource(uint64_t frame, uint64_t generation, uint64_t epoch)
     {
-        resourceFrame = beginResourceFrame = frame; sceneGeneration = beginSceneGeneration = generation;
+        resourceFrame = beginResourceFrame = frame;
+        sceneGeneration = beginSceneGeneration = generation;
         resourceEpoch = beginResourceEpoch = epoch;
     }
     /// @brief 完了処理を繰り返しても、終了時の元の識別情報と観測済みの不連続を保持する。
     void FinalizeSource(uint64_t frame, uint64_t generation, uint64_t epoch)
     {
-        resourceFrame = endResourceFrame = frame; sceneGeneration = endSceneGeneration = generation;
-        resourceEpoch = endResourceEpoch = epoch; sourceIdentityFinalized = true;
+        resourceFrame = endResourceFrame = frame;
+        sceneGeneration = endSceneGeneration = generation;
+        resourceEpoch = endResourceEpoch = epoch;
+        sourceIdentityFinalized = true;
         sourceIdentityMismatch |= beginResourceFrame != frame || beginSceneGeneration != generation || beginResourceEpoch != epoch;
     }
     /// @return 完了済みで入力元が連続し、既存列と終了時列が整合する場合に限り true。
@@ -208,10 +233,19 @@ struct AnimationWorkRow {
     /// @brief 状態機械の更新後に確定した判断を記録し、スケジューリングには反映しない。
     void CountPoseDecision(bool lodGatePassed, bool reducedInterval, bool refreshEntered)
     {
-        ++posePathActors; if (lodGatePassed) ++poseLodGatePassed; if (reducedInterval) ++poseReducedIntervalActors;
+        ++posePathActors;
+        if (lodGatePassed) {
+            ++poseLodGatePassed;
+        }
+        if (reducedInterval) {
+            ++poseReducedIntervalActors;
+        }
         if (refreshEntered) {
             ++poseRefreshEntered;
-        } else { ++poseHeld; ++heldCurrentPaletteUpdates; }
+        } else {
+            ++poseHeld;
+            ++heldCurrentPaletteUpdates;
+        }
     }
 };
 /// @note シミュレーション中の AnimatorSystem の更新内だけでスレッドローカルの作業行が有効となり、完了した行は共有領域で直列化する。
@@ -231,9 +265,12 @@ struct Source {
     std::array<uint32_t,6> lodSettings{};
     bool operator==(const Source&) const = default;
 };
-struct RefreshOutcome { bool refreshEntered=false,successfulLegacy=false,verifySuccess=false; };
+struct RefreshOutcome {
+    bool refreshEntered = false, successfulLegacy = false, verifySuccess = false;
+};
 struct Ticket {
-    Key key; Source source;
+    Key key;
+    Source source;
     float interval=0,credit=0;
     uint64_t version=0,rejectionEpoch=0;
     uint32_t index=NO_ENTRY;
@@ -250,7 +287,9 @@ public:
     FBZZ_ENGINE_API Ticket Prepare(const Key& key,const Source& source,float interval,bool eligible);
     FBZZ_ENGINE_API bool Complete(const Ticket& ticket,const RefreshOutcome& outcome,bool coherentEligible,float& seededCredit);
     FBZZ_ENGINE_API void Cancel(const Key& key);
-    Ledger(const Ledger&)=delete; Ledger& operator=(const Ledger&)=delete;
+    Ledger(const Ledger&) = delete;
+    Ledger& operator=(const Ledger&) = delete;
+
 private:
     struct Entry;
     std::unique_ptr<Entry[]> m_entries;
@@ -320,7 +359,10 @@ class AnimationSkinningCpuFrame {
 public:
     AnimationSkinningCpuFrame(uint64_t frame,uint64_t scene,uint64_t epoch,uint64_t instance):m_enabled(AnimationGpuTraceRequested())
     {
-        row.resourceFrame=frame;row.sceneGeneration=scene;row.resourceEpoch=epoch;row.resourceInstanceId=instance;
+        row.resourceFrame = frame;
+        row.sceneGeneration = scene;
+        row.resourceEpoch = epoch;
+        row.resourceInstanceId = instance;
         if(m_enabled) {
             AssignAnimationSkinningPassOrdinal(row);
         }
@@ -345,7 +387,8 @@ public:
     AnimationSkinningCpuFrame(const AnimationSkinningCpuFrame&)=delete;
     AnimationSkinningCpuFrame& operator=(const AnimationSkinningCpuFrame&)=delete;
 private:
-    bool m_enabled=false;uint64_t m_start=0;
+    bool m_enabled = false;
+    uint64_t m_start = 0;
 };
 
 class AnimationWorkScope {

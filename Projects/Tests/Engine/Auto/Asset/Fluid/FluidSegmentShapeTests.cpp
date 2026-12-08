@@ -35,8 +35,14 @@ using fluid::FluidSourceShape;
 constexpr float kRadius = 0.2f;
 constexpr float kHalf = 0.5f;
 
-float Length(const math::Vector3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
-float Dot(const math::Vector3& a, const math::Vector3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+float Length(const math::Vector3& v)
+{
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+float Dot(const math::Vector3& a, const math::Vector3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
 
 void ExpectVectorNear(const math::Vector3& actual, const math::Vector3& expected, float tolerance = 1.0e-5f)
 {
@@ -83,7 +89,10 @@ math::Vector3 Normal(const FluidCollider& collider, const math::Vector3& p, bool
 
 /// @name HLSL の写し (式を変えたらシェーダーとここを同時に直す)
 
-float Saturate(float v) { return std::clamp(v, 0.0f, 1.0f); }
+float Saturate(float v)
+{
+    return std::clamp(v, 0.0f, 1.0f);
+}
 
 /// FluidOperatorEval.cpp の NormalizeOr と同じ式 (逆数を掛ける)。
 /// @note math::Vector3::NormalizedOr は長さで割るため最下位ビットが異なり、«式が同じか» を
@@ -358,11 +367,17 @@ TEST(FluidSegmentShapeTest, SampledPointsStayInsideAndReachTheHemisphereOnlyForT
                             EXPECT_GT(Weight(source, p, 0.0f, volumetric), 0.0f)
                                 << "shape " << static_cast<int>(shape) << " volumetric " << volumetric
                                 << " u " << u0 << "," << u1 << "," << u2;
-                            if (!volumetric) EXPECT_EQ(p.z, source.center.z);
-                            if (std::fabs(Dot(p - source.center, unit)) > kHalf) beyondTheFlatEnd = true;
+                            if (!volumetric) {
+                                EXPECT_EQ(p.z, source.center.z);
+                            }
+                            if (std::fabs(Dot(p - source.center, unit)) > kHalf) {
+                                beyondTheFlatEnd = true;
+                            }
                         }
                 // 円柱は芯の端より先へ 1 粒も出ない。カプセルは出る (= 端が半球になっている)。
-                if (cylinder) EXPECT_FALSE(beyondTheFlatEnd) << "volumetric " << volumetric;
+                if (cylinder) {
+                    EXPECT_FALSE(beyondTheFlatEnd) << "volumetric " << volumetric;
+                }
             }
         }
     }
@@ -379,8 +394,12 @@ TEST(FluidSegmentShapeTest, VolumetricCapsuleSamplesReachBothHemispheres)
         const float u0 = (static_cast<float>(k) + 0.5f) / 64.0f;
         for (const float u1 : { 0.05f, 0.95f }) {
             const math::Vector3 p = fluid::SampleFluidSourcePoint(capsule, capsule.center, u0, u1, 0.25f, true);
-            if (p.y > kHalf) top = true;
-            if (p.y < -kHalf) bottom = true;
+            if (p.y > kHalf) {
+                top = true;
+            }
+            if (p.y < -kHalf) {
+                bottom = true;
+            }
         }
     }
     EXPECT_TRUE(top);

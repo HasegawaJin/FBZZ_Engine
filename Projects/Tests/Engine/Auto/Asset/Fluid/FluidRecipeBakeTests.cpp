@@ -98,7 +98,9 @@ void CollectTomlKeys(const toml::table& table, const std::string& prefix, std::s
             continue;
         }
         keys.insert(path);
-        if (const auto text = node.value<std::string>()) strings.emplace(path, *text);
+        if (const auto text = node.value<std::string>()) {
+            strings.emplace(path, *text);
+        }
     }
 }
 
@@ -106,7 +108,9 @@ std::string Join(const std::set<std::string>& keys)
 {
     std::string joined;
     for (const std::string& key : keys) {
-        if (!joined.empty()) joined += ", ";
+        if (!joined.empty()) {
+            joined += ", ";
+        }
         joined += key;
     }
     return joined.empty() ? "(なし)" : joined;
@@ -286,7 +290,10 @@ fluid::FluidRecipe LoadText(const testkit::TempDir& temp, const char* fileName, 
     return loaded;
 }
 
-float ToLinear(float c) { return std::pow(c, 2.2f); }
+float ToLinear(float c)
+{
+    return std::pow(c, 2.2f);
+}
 
 /// @note 無圧縮 32bit の TGA を書く (rgba は上の行から)。stb_image が読める一番単純な形で、PNG の符号化器を要らなくする。
 bool WriteTgaRgba8(const std::filesystem::path& file, int width, int height, const std::vector<std::uint8_t>& rgba)
@@ -864,7 +871,9 @@ TEST(FluidRecipeBakeTest, PresetsAreBuiltFromTheSameParts)
     // 障害物の見本は噴流の岩 1 つだけ (他のプリセットの絵は変えない)。岩は床に接地している。
     int withColliders = 0;
     for (int i = 0; i < static_cast<int>(asset::FluidPreset::Count); ++i)
-        if (!asset::MakeFluidPreset(static_cast<asset::FluidPreset>(i)).colliders.empty()) ++withColliders;
+        if (!asset::MakeFluidPreset(static_cast<asset::FluidPreset>(i)).colliders.empty()) {
+            ++withColliders;
+        }
     EXPECT_EQ(withColliders, 1);
     const fluid::FluidRecipe jet = asset::MakeFluidPreset(asset::FluidPreset::WaterJet);
     ASSERT_EQ(jet.colliders.size(), 1u);

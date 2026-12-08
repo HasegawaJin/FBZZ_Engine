@@ -20,7 +20,10 @@
 
 namespace fbzz::scene {
 
-std::string_view DebugCollidersPass::Name() const { return "DebugColliders"; }
+std::string_view DebugCollidersPass::Name() const
+{
+    return "DebugColliders";
+}
 
 namespace {
 

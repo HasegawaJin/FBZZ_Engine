@@ -151,14 +151,22 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
     }
 
     std::vector<float> Render(const ReflectionCase& testCase, uint32_t requestedExtent = 0)
@@ -185,7 +193,9 @@ protected:
             vertices[1].position = front ? math::Vector3{0, extent, z} : math::Vector3{extent, -extent, z};
             vertices[2].position = front ? math::Vector3{extent, -extent, z} : math::Vector3{0, extent, z};
             if (testCase.meshNee && mask == 7) {
-                vertices[0].position = {2, 1, z}; vertices[1].position = {2, 3, z}; vertices[2].position = {4, 1, z};
+                vertices[0].position = {2, 1, z};
+                vertices[1].position = {2, 3, z};
+                vertices[2].position = {4, 1, z};
             }
             if (mask == 5) {
                 if (testCase.rasterPrimary) {
@@ -199,8 +209,11 @@ protected:
                 ? (front ? math::Vector3{testCase.glassSlopeX, 0, -1}
                     : math::Vector3{-testCase.glassSlopeX, 0, 1}).Normalized() : normal;
             for (auto& vertex : vertices) {
-                if (glass) vertex.position.z += testCase.glassSlopeX * vertex.position.x;
-                vertex.normal = surfaceNormal; vertex.tangent = {1, 0, 0};
+                if (glass) {
+                    vertex.position.z += testCase.glassSlopeX * vertex.position.x;
+                }
+                vertex.normal = surfaceNormal;
+                vertex.tangent = {1, 0, 0};
             }
             const auto buffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::Vertex));
             EXPECT_TRUE(buffer.IsValid());
@@ -306,7 +319,9 @@ protected:
             addTriangle(-3, testCase.secondaryBackFace, 6, testCase.secondarySupported, testCase.secondaryNormal, testCase.emission);
         if (testCase.blocker) addTriangle(testCase.blockerZ, !testCase.blockerBackFace, testCase.blockerMask,
             testCase.blockerSupported, testCase.blockerBackFace ? math::Vector3{0, 0, 1} : math::Vector3{0, 0, -1}, {});
-        if (testCase.meshNee) addTriangle(0, true, 7, true, {0, 0, -1}, {18, 18, 18});
+        if (testCase.meshNee) {
+            addTriangle(0, true, 7, true, {0, 0, -1}, {18, 18, 18});
+        }
         gpu.instanceCount = static_cast<uint32_t>(records.size());
         gpu.hybridCandidatePolicy = testCase.hybridCandidatePolicy;
         gpu.topLevel = resources.Buffers().CreateAccelerationStructure(topDescription);
@@ -356,7 +371,8 @@ protected:
             object.world.m[2][3] = testCase.rasterLayerOffset;
             std::array<float, 24> material{};
             material[0] = material[1] = material[2] = material[3] = 1;
-            material[4] = testCase.metallic; material[5] = testCase.roughness;
+            material[4] = testCase.metallic;
+            material[5] = testCase.roughness;
             material[6] = material[7] = material[12] = material[13] = 1;
             material[21] = testCase.primaryGlass ? 1.0f : 0.0f;
             renderer::AdvancedGraphicsCB advanced{};
@@ -446,13 +462,16 @@ protected:
         context.Lighting().shadowStrength = testCase.shadowStrength;
         if (testCase.rawEnvironment) {
             auto pixels = std::make_shared<renderer::RayEnvironmentPixels>();
-            pixels->faceSize = 1; pixels->contentVersion = 1;
+            pixels->faceSize = 1;
+            pixels->contentVersion = 1;
             for (const auto& face : testCase.environmentFaces) pixels->radiance.push_back({face.x, face.y, face.z});
             auto inputs = std::make_shared<renderer::RenderInputs>();
             auto& raw = renderer::EditRayEnvironment(inputs->EditView().environment);
             raw.rawTexture = testCase.rawEnvironmentTexture ? testCase.rawEnvironmentTexture : resources.RenderTargets().GetCubemapTexture(environment);
-            raw.requested = raw.ready = true; raw.pixels = pixels;
-            raw.rotationRadians = testCase.environmentRotation; raw.intensity = testCase.environmentIntensity;
+            raw.requested = raw.ready = true;
+            raw.pixels = pixels;
+            raw.rotationRadians = testCase.environmentRotation;
+            raw.intensity = testCase.environmentIntensity;
             EXPECT_TRUE(renderer::BuildRayEnvironmentDistribution(raw, renderer::RayTracingView(view).reflection.environmentDistribution));
             renderer::RayTracingView(view).reflection.environment = raw.rawTexture;
             const auto& table = renderer::RayTracingView(view).reflection.environmentDistribution.records;
@@ -487,7 +506,9 @@ protected:
         m_frameOpen = true;
         for (const auto bottom : bottomLevels) EXPECT_TRUE(device.BuildAccelerationStructure(bottom, resources));
         EXPECT_TRUE(device.BuildAccelerationStructure(gpu.topLevel, resources));
-        if (handles.advancedGraphicsCB) resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        if (handles.advancedGraphicsCB) {
+            resources.Update(handles.advancedGraphicsCB, &advanced, sizeof(advanced));
+        }
         if (screenReflection) {
             device.SetRenderTarget(screenReflection, resources);
             device.Clear(testCase.screenReflection);
@@ -515,7 +536,9 @@ protected:
         }
         device.SetRenderTarget(gbuffer, resources);
         device.SetViewport(0, 0, renderSize, renderSize);
-        if (testCase.rasterPrimary) device.Clear({});
+        if (testCase.rasterPrimary) {
+            device.Clear({});
+        }
         device.ClearDepth();
         renderer::DrawCall draw;
         draw.shader = fill;
@@ -583,7 +606,10 @@ protected:
             const auto metadataOutput = resources.RenderTargets().CreateComputeTexture(1, 1);
             const auto metadataTarget = resources.RenderTargets().Create(1, 1, {1, renderer::Format::RGBA16F, false});
             testkit::TempDir temporary("reflection_metadata_read");
-            if (!temporary.IsValid()) { ADD_FAILURE() << "Metadata fixture directory failed"; return {}; }
+            if (!temporary.IsValid()) {
+                ADD_FAILURE() << "Metadata fixture directory failed";
+                return {};
+            }
             const auto metadataPath = temporary.File("Read.cs.hlsl");
             {
                 std::ofstream stream(metadataPath, std::ios::binary);
@@ -615,9 +641,12 @@ struct Surface {
             }
             const auto metadataShader = resources.Shaders().Load(metadataPath.generic_string());
             if (!surface || !metadataOutput || !metadataTarget || !metadataShader) {
-                ADD_FAILURE() << "Metadata readback resources failed"; return {};
+                ADD_FAILURE() << "Metadata readback resources failed";
+                return {};
             }
-            resources.Lifetime().AdvanceFrame(); device.BeginFrame(); m_frameOpen = true;
+            resources.Lifetime().AdvanceFrame();
+            device.BeginFrame();
+            m_frameOpen = true;
             if (screenReflection) {
                 device.SetRenderTarget(screenReflection, resources);
                 device.Clear({0, 0, 0, 1});
@@ -645,18 +674,24 @@ struct Surface {
             context.passResources = nullptr;
             EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
             renderer::ComputeCall read;
-            read.shader = metadataShader; read.srvBuffers[14] = surface; read.uavOutputs[0] = metadataOutput;
+            read.shader = metadataShader;
+            read.srvBuffers[14] = surface;
+            read.uavOutputs[0] = metadataOutput;
             EXPECT_TRUE(device.TryDispatch(read, resources));
             const auto copyTexture = [&](auto destination, auto source) {
                 device.SetRenderTarget(destination, resources);
                 renderer::DrawCall copyDraw;
-                copyDraw.shader = copy; copyDraw.pipelineState = copyState; copyDraw.vertexCount = 3;
+                copyDraw.shader = copy;
+                copyDraw.pipelineState = copyState;
+                copyDraw.vertexCount = 3;
                 copyDraw.textures[5] = source;
                 device.Submit(copyDraw, resources);
             };
             copyTexture(target, renderer::RayTracingView(view).reflection.output);
             copyTexture(metadataTarget, metadataOutput);
-            device.SetRenderTarget({}, resources); device.EndFrame(); m_frameOpen = false;
+            device.SetRenderTarget({}, resources);
+            device.EndFrame();
+            m_frameOpen = false;
             std::vector<float> metadataPixels;
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, rgba, width, height));
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(metadataTarget, resources, metadataPixels, width, height));
@@ -741,11 +776,21 @@ struct Surface {
         const auto path = temp.File("Raw.dds");
         const auto write = [&](float scale, uint32_t faceSize = 1, bool negative = false) {
             std::array<uint32_t, 37> header{};
-            header[0] = 0x20534444; header[1] = 124; header[2] = 0x100F;
-            header[3] = header[4] = faceSize; header[7] = 1; header[5] = 16 * faceSize;
-            header[19] = 32; header[20] = 4; header[21] = 0x30315844;
-            header[27] = 0x1008; header[28] = 0xFE00;
-            header[32] = 2; header[33] = 3; header[34] = 4; header[35] = 1;
+            header[0] = 0x20534444;
+            header[1] = 124;
+            header[2] = 0x100F;
+            header[3] = header[4] = faceSize;
+            header[7] = 1;
+            header[5] = 16 * faceSize;
+            header[19] = 32;
+            header[20] = 4;
+            header[21] = 0x30315844;
+            header[27] = 0x1008;
+            header[28] = 0xFE00;
+            header[32] = 2;
+            header[33] = 3;
+            header[34] = 4;
+            header[35] = 1;
             const auto headerBytes = std::bit_cast<std::array<char, sizeof(header)>>(header);
             std::ofstream file(path, std::ios::binary);
             file.write(headerBytes.data(), headerBytes.size());
@@ -767,27 +812,35 @@ struct Surface {
         EXPECT_GT(textureVersion, 0u);
         renderer::RayEnvironmentCache cache;
         const auto first = cache.Load(path.generic_string(), texture, 1, resources);
-        ASSERT_NE(first, nullptr); EXPECT_EQ(first->faceSize, 1u); ASSERT_EQ(first->radiance.size(), 6u);
+        ASSERT_NE(first, nullptr);
+        EXPECT_EQ(first->faceSize, 1u);
+        ASSERT_EQ(first->radiance.size(), 6u);
         for (uint32_t face = 0; face < 6; ++face) {
             EXPECT_FLOAT_EQ(first->radiance[face][0], face + 1.0f);
-            EXPECT_FLOAT_EQ(first->radiance[face][1], 2); EXPECT_FLOAT_EQ(first->radiance[face][2], 4);
+            EXPECT_FLOAT_EQ(first->radiance[face][1], 2);
+            EXPECT_FLOAT_EQ(first->radiance[face][2], 4);
         }
         EXPECT_EQ(cache.Load(path.generic_string(), texture, 1, resources), first);
         EXPECT_EQ(cache.Load(path.generic_string(), texture, 0, resources), nullptr);
         ReflectionCase testCase;
-        testCase.sceneLighting = testCase.rawEnvironment = true; testCase.secondary = false;
+        testCase.sceneLighting = testCase.rawEnvironment = true;
+        testCase.secondary = false;
         testCase.rawEnvironmentTexture = texture;
         for (uint32_t face = 0; face < 6; ++face)
             testCase.environmentFaces[face] = {face + 1.0f, 2, 4};
         const auto native = Render(testCase);
         ASSERT_EQ(native.size(), 4u);
-        EXPECT_NEAR(native[0], 6, 0.04f); EXPECT_NEAR(native[1], 2, 0.04f);
-        EXPECT_NEAR(native[2], 4, 0.04f); EXPECT_NEAR(native[3], 1, 0.001f);
+        EXPECT_NEAR(native[0], 6, 0.04f);
+        EXPECT_NEAR(native[1], 2, 0.04f);
+        EXPECT_NEAR(native[2], 4, 0.04f);
+        EXPECT_NEAR(native[3], 1, 0.001f);
         testCase.environmentRotation = 1.57079632679489661923f;
         const auto rotated = Render(testCase);
         ASSERT_EQ(rotated.size(), 4u);
-        EXPECT_NEAR(rotated[0], 1, 0.04f); EXPECT_NEAR(rotated[1], 2, 0.04f);
-        EXPECT_NEAR(rotated[2], 4, 0.04f); EXPECT_NEAR(rotated[3], 1, 0.001f);
+        EXPECT_NEAR(rotated[0], 1, 0.04f);
+        EXPECT_NEAR(rotated[1], 2, 0.04f);
+        EXPECT_NEAR(rotated[2], 4, 0.04f);
+        EXPECT_NEAR(rotated[3], 1, 0.001f);
         const uint8_t white[] = {255, 255, 255, 255};
         const auto materialTexture = resources.Textures().Create(white, 1, 1);
         EXPECT_EQ(cache.Load(path.generic_string(), materialTexture, 1, resources), nullptr);
@@ -803,23 +856,28 @@ struct Surface {
         ASSERT_EQ(reloaded, texture);
         EXPECT_GT(resources.Get(reloaded)->GetContentVersion(), textureVersion);
         const auto second = cache.Load(path.generic_string(), texture, 1, resources);
-        ASSERT_NE(second, nullptr); EXPECT_GT(second->contentVersion, first->contentVersion);
-        EXPECT_FLOAT_EQ(second->radiance[0][0], 2); EXPECT_FLOAT_EQ(first->radiance[0][0], 1);
+        ASSERT_NE(second, nullptr);
+        EXPECT_GT(second->contentVersion, first->contentVersion);
+        EXPECT_FLOAT_EQ(second->radiance[0][0], 2);
+        EXPECT_FLOAT_EQ(first->radiance[0][0], 1);
         cache.Reset();
         const auto afterReset = cache.Load(path.generic_string(), texture, 2, resources);
-        ASSERT_NE(afterReset, nullptr); EXPECT_GT(afterReset->contentVersion, second->contentVersion);
+        ASSERT_NE(afterReset, nullptr);
+        EXPECT_GT(afterReset->contentVersion, second->contentVersion);
         resources.Lifetime().Reset();
         texture = resources.Textures().Load(path.generic_string());
         ASSERT_TRUE(texture);
         const auto deviceReset = cache.Load(path.generic_string(), texture, 2, resources);
-        ASSERT_NE(deviceReset, nullptr); EXPECT_GT(deviceReset->contentVersion, afterReset->contentVersion);
+        ASSERT_NE(deviceReset, nullptr);
+        EXPECT_GT(deviceReset->contentVersion, afterReset->contentVersion);
         write(2, 256, true);
         ASSERT_EQ(resources.Textures().Reload(path.generic_string()), texture);
         EXPECT_EQ(cache.Load(path.generic_string(), texture, 2, resources), nullptr);
         write(2, 256);
         ASSERT_EQ(resources.Textures().Reload(path.generic_string()), texture);
         const auto reduced = cache.Load(path.generic_string(), texture, 2, resources);
-        ASSERT_NE(reduced, nullptr); EXPECT_EQ(reduced->faceSize, 128u);
+        ASSERT_NE(reduced, nullptr);
+        EXPECT_EQ(reduced->faceSize, 128u);
         EXPECT_GT(reduced->contentVersion, deviceReset->contentVersion);
         EXPECT_FLOAT_EQ(reduced->radiance[0][0], 2);
     }
@@ -1078,16 +1136,30 @@ TEST_F(RayReflectionTest, FullSceneDirectionalPointSpotLightsAreNotCappedOrDoubl
 {
     constexpr float pi = 3.14159265358979323846f;
     ReflectionCase testCase;
-    testCase.sceneLighting = true; testCase.emission = {}; testCase.lightIntensity = 100;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
+    testCase.lightIntensity = 100;
     renderer::RayPathDeltaRecord light;
-    light.type = 2; light.direction = {0, 0, -1}; light.radiance = {pi, 0, 0};
+    light.type = 2;
+    light.direction = {0, 0, -1};
+    light.radiance = {pi, 0, 0};
     testCase.deltaLights.push_back(light);
-    light.radiance = {0, 2 * pi, 0}; testCase.deltaLights.push_back(light);
-    light.type = 0; light.position = {0, 0, 0}; light.radiance = {0, 0, 9 * pi}; testCase.deltaLights.push_back(light);
-    light.type = 1; light.innerCos = 0.99f; light.outerCos = 0.95f; light.radiance = {9 * pi, 0, 0}; testCase.deltaLights.push_back(light);
+    light.radiance = {0, 2 * pi, 0};
+    testCase.deltaLights.push_back(light);
+    light.type = 0;
+    light.position = {0, 0, 0};
+    light.radiance = {0, 0, 9 * pi};
+    testCase.deltaLights.push_back(light);
+    light.type = 1;
+    light.innerCos = 0.99f;
+    light.outerCos = 0.95f;
+    light.radiance = {9 * pi, 0, 0};
+    testCase.deltaLights.push_back(light);
     const auto lit = Render(testCase);
     ASSERT_EQ(lit.size(), 4u);
-    EXPECT_NEAR(lit[0], 2.24f, 0.05f); EXPECT_NEAR(lit[1], 2.24f, 0.05f); EXPECT_NEAR(lit[2], 1.12f, 0.04f);
+    EXPECT_NEAR(lit[0], 2.24f, 0.05f);
+    EXPECT_NEAR(lit[1], 2.24f, 0.05f);
+    EXPECT_NEAR(lit[2], 1.12f, 0.04f);
     EXPECT_NEAR(lit[3], 1, 0.001f);
     testCase.blocker = true;
     const auto blocked = Render(testCase);
@@ -1100,13 +1172,23 @@ TEST_F(RayReflectionTest, FullSceneLightShadowsAreIndependentOfTheLegacyDirectio
 {
     constexpr float pi = 3.14159265358979323846f;
     ReflectionCase testCase;
-    testCase.sceneLighting = true; testCase.emission = {}; testCase.shadowStrength = 0;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
+    testCase.shadowStrength = 0;
     renderer::RayPathDeltaRecord light;
-    light.type = 2; light.direction = {0, 0, -1}; light.radiance = {pi, 0, 0};
-    light.shadowStrength = 1; testCase.deltaLights.push_back(light);
-    light.radiance = {0, pi, 0}; light.shadowStrength = 0; testCase.deltaLights.push_back(light);
-    light.type = 0; light.position = {0, 0, 0}; light.radiance = {0, 0, 9 * pi};
-    light.shadowStrength = 0.25f; testCase.deltaLights.push_back(light);
+    light.type = 2;
+    light.direction = {0, 0, -1};
+    light.radiance = {pi, 0, 0};
+    light.shadowStrength = 1;
+    testCase.deltaLights.push_back(light);
+    light.radiance = {0, pi, 0};
+    light.shadowStrength = 0;
+    testCase.deltaLights.push_back(light);
+    light.type = 0;
+    light.position = {0, 0, 0};
+    light.radiance = {0, 0, 9 * pi};
+    light.shadowStrength = 0.25f;
+    testCase.deltaLights.push_back(light);
     const auto lit = Render(testCase);
     ASSERT_EQ(lit.size(), 4u);
     for (size_t i = 0; i < 3; ++i) EXPECT_GT(lit[i], 1);
@@ -1125,7 +1207,8 @@ TEST_F(RayReflectionTest, FullSceneLightShadowsAreIndependentOfTheLegacyDirectio
     ASSERT_EQ(pointWithoutShadows.size(), 4u);
     EXPECT_NEAR(pointWithoutShadows[2], lit[2], 0.005f);
     testCase.deltaLights[2].type = 1;
-    testCase.deltaLights[2].innerCos = 0.99f; testCase.deltaLights[2].outerCos = 0.95f;
+    testCase.deltaLights[2].innerCos = 0.99f;
+    testCase.deltaLights[2].outerCos = 0.95f;
     testCase.deltaLights[2].shadowStrength = 0.5f;
     const auto fractionalSpot = Render(testCase);
     ASSERT_EQ(fractionalSpot.size(), 4u);
@@ -1137,44 +1220,76 @@ TEST_F(RayReflectionTest, FullSceneLightShadowsAreIndependentOfTheLegacyDirectio
 /// @brief 有限のデルタ、範囲、円錐、大距離が数値契約と一致する。
 TEST_F(RayReflectionTest, FiniteDeltaRangeConeAndHugeDistanceMatchNumericContract)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.emission = {};
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
     renderer::RayPathDeltaRecord light;
-    light.position = {0, 0, 1e19f}; light.radiance = {1e36f, 1e36f, 1e36f};
+    light.position = {0, 0, 1e19f};
+    light.radiance = {1e36f, 1e36f, 1e36f};
     testCase.deltaLights = {light};
     const auto distant = Render(testCase);
     ASSERT_EQ(distant.size(), 4u);
     EXPECT_NEAR(distant[0], 1.12f * 0.01f / 3.14159265358979323846f, 0.0002f);
     EXPECT_NEAR(distant[3], 1, 0.001f);
-    light.position = {0, 0, 0}; light.range = 3; light.radiance = {10, 10, 10};
+    light.position = {0, 0, 0};
+    light.range = 3;
+    light.radiance = {10, 10, 10};
     testCase.deltaLights = {light};
     const auto range = Render(testCase);
-    ASSERT_EQ(range.size(), 4u); EXPECT_NEAR(range[0], 0, 0.001f); EXPECT_NEAR(range[3], 1, 0.001f);
-    light.range = 0; light.type = 1; light.direction = {0, 0, 1}; light.innerCos = 0.9f; light.outerCos = 0.8f;
+    ASSERT_EQ(range.size(), 4u);
+    EXPECT_NEAR(range[0], 0, 0.001f);
+    EXPECT_NEAR(range[3], 1, 0.001f);
+    light.range = 0;
+    light.type = 1;
+    light.direction = {0, 0, 1};
+    light.innerCos = 0.9f;
+    light.outerCos = 0.8f;
     testCase.deltaLights = {light};
     const auto cone = Render(testCase);
-    ASSERT_EQ(cone.size(), 4u); EXPECT_NEAR(cone[0], 0, 0.001f); EXPECT_NEAR(cone[3], 1, 0.001f);
+    ASSERT_EQ(cone.size(), 4u);
+    EXPECT_NEAR(cone[0], 0, 0.001f);
+    EXPECT_NEAR(cone[3], 1, 0.001f);
 }
 /// @brief 仮想面光源と形状光源が見え、プロキシの発光が材質の発光を置き換える。
 TEST_F(RayReflectionTest, VirtualAreaAndShapeAreVisibleAndProxyEmissionReplacesMaterial)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.secondary = false;
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.secondary = false;
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {-10000, -10000, -3}; emitter.edge1 = {20000, 0, 0}; emitter.edge2 = {10000, 20000, 0};
-    emitter.geometricNormal = {0, 0, 1}; emitter.emission = {2, 4, 6};
-    emitter.instanceId = UINT32_MAX; emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
+    emitter.v0 = {-10000, -10000, -3};
+    emitter.edge1 = {20000, 0, 0};
+    emitter.edge2 = {10000, 20000, 0};
+    emitter.geometricNormal = {0, 0, 1};
+    emitter.emission = {2, 4, 6};
+    emitter.instanceId = UINT32_MAX;
+    emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
     testCase.emitters = {emitter};
     const auto area = Render(testCase);
     ASSERT_EQ(area.size(), 4u);
-    EXPECT_NEAR(area[0], 2, 0.03f); EXPECT_NEAR(area[1], 4, 0.03f); EXPECT_NEAR(area[2], 6, 0.03f); EXPECT_NEAR(area[3], 1, 0.001f);
-    emitter.geometricNormal = {0, 0, -1}; testCase.emitters = {emitter};
+    EXPECT_NEAR(area[0], 2, 0.03f);
+    EXPECT_NEAR(area[1], 4, 0.03f);
+    EXPECT_NEAR(area[2], 6, 0.03f);
+    EXPECT_NEAR(area[3], 1, 0.001f);
+    emitter.geometricNormal = {0, 0, -1};
+    testCase.emitters = {emitter};
     const auto back = Render(testCase);
-    ASSERT_EQ(back.size(), 4u); EXPECT_NEAR(back[0], 0, 0.001f); EXPECT_NEAR(back[3], 1, 0.001f);
-    testCase.secondary = true; testCase.emission = {50, 50, 50};
-    emitter.geometricNormal = {0, 0, 1}; emitter.instanceId = 1; emitter.flags = renderer::RAY_PATH_EMITTER_MESH_LIGHT_PROXY;
-    emitter.objectIndex = 101; emitter.objectGeneration = 1;
+    ASSERT_EQ(back.size(), 4u);
+    EXPECT_NEAR(back[0], 0, 0.001f);
+    EXPECT_NEAR(back[3], 1, 0.001f);
+    testCase.secondary = true;
+    testCase.emission = {50, 50, 50};
+    emitter.geometricNormal = {0, 0, 1};
+    emitter.instanceId = 1;
+    emitter.flags = renderer::RAY_PATH_EMITTER_MESH_LIGHT_PROXY;
+    emitter.objectIndex = 101;
+    emitter.objectGeneration = 1;
     testCase.emitters = {emitter};
     const auto proxy = Render(testCase);
-    ASSERT_EQ(proxy.size(), 4u); EXPECT_NEAR(proxy[0], 2, 0.03f); EXPECT_NEAR(proxy[1], 4, 0.03f); EXPECT_NEAR(proxy[3], 1, 0.001f);
+    ASSERT_EQ(proxy.size(), 4u);
+    EXPECT_NEAR(proxy[0], 2, 0.03f);
+    EXPECT_NEAR(proxy[1], 4, 0.03f);
+    EXPECT_NEAR(proxy[3], 1, 0.001f);
     // プロキシが個体の発光を所有する。設定済みの放射輝度を放つのは選択したプリミティブだけ。
     emitter.primitiveId = 1;
     testCase.emitters = {emitter};
@@ -1182,47 +1297,78 @@ TEST_F(RayReflectionTest, VirtualAreaAndShapeAreVisibleAndProxyEmissionReplacesM
     ASSERT_EQ(nonselected.size(), 4u);
     for (size_t channel = 0; channel < 3; ++channel) EXPECT_FLOAT_EQ(nonselected[channel], 0);
     EXPECT_FLOAT_EQ(nonselected[3], 1);
-    testCase.emitters.clear(); testCase.secondary = false;
+    testCase.emitters.clear();
+    testCase.secondary = false;
     renderer::RayPathShapeRecord shape;
-    shape.position = {0, 0, -3}; shape.radius = 0.5f; shape.axis = {0, 1, 0}; shape.emission = {2, 4, 6};
+    shape.position = {0, 0, -3};
+    shape.radius = 0.5f;
+    shape.axis = {0, 1, 0};
+    shape.emission = {2, 4, 6};
     testCase.shapes = {shape};
     const auto sphere = Render(testCase);
-    ASSERT_EQ(sphere.size(), 4u); EXPECT_NEAR(sphere[0], 2, 0.03f); EXPECT_NEAR(sphere[3], 1, 0.001f);
-    shape.type = 1; shape.halfLength = 1; testCase.shapes = {shape};
+    ASSERT_EQ(sphere.size(), 4u);
+    EXPECT_NEAR(sphere[0], 2, 0.03f);
+    EXPECT_NEAR(sphere[3], 1, 0.001f);
+    shape.type = 1;
+    shape.halfLength = 1;
+    testCase.shapes = {shape};
     const auto tube = Render(testCase);
-    ASSERT_EQ(tube.size(), 4u); EXPECT_NEAR(tube[0], 2, 0.03f); EXPECT_NEAR(tube[3], 1, 0.001f);
+    ASSERT_EQ(tube.size(), 4u);
+    EXPECT_NEAR(tube[0], 2, 0.03f);
+    EXPECT_NEAR(tube[3], 1, 0.001f);
 }
 /// @brief 二次ヒットでの面光源 NEE がシャドウマスクと終点を使う。
 TEST_F(RayReflectionTest, AreaNeeAtSecondaryHitUsesShadowMaskAndEndpoint)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.emission = {};
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {2, 1, 0}; emitter.edge1 = {2, 0, 0}; emitter.edge2 = {0, 2, 0};
-    emitter.geometricNormal = {0, 0, -1}; emitter.emission = {18, 18, 18}; emitter.area = 2;
-    emitter.instanceId = UINT32_MAX; emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
+    emitter.v0 = {2, 1, 0};
+    emitter.edge1 = {2, 0, 0};
+    emitter.edge2 = {0, 2, 0};
+    emitter.geometricNormal = {0, 0, -1};
+    emitter.emission = {18, 18, 18};
+    emitter.area = 2;
+    emitter.instanceId = UINT32_MAX;
+    emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
     emitter.selectionPdf = emitter.selectionCdf = 1;
     testCase.emitters = {emitter};
     const auto lit = Render(testCase);
-    ASSERT_EQ(lit.size(), 4u); EXPECT_GT(lit[0], 0.1f); EXPECT_NEAR(lit[3], 1, 0.001f);
+    ASSERT_EQ(lit.size(), 4u);
+    EXPECT_GT(lit[0], 0.1f);
+    EXPECT_NEAR(lit[3], 1, 0.001f);
     testCase.blocker = true;
     const auto blocked = Render(testCase);
-    ASSERT_EQ(blocked.size(), 4u); EXPECT_NEAR(blocked[0], 0, 0.001f); EXPECT_NEAR(blocked[3], 1, 0.001f);
+    ASSERT_EQ(blocked.size(), 4u);
+    EXPECT_NEAR(blocked[0], 0, 0.001f);
+    EXPECT_NEAR(blocked[3], 1, 0.001f);
 }
 /// @brief 面光源と形状光源の NEE が各所有者の影の強さを使う。
 TEST_F(RayReflectionTest, AreaAndShapeNeeUseTheirOwnerShadowStrength)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.emission = {}; testCase.shadowStrength = 0;
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
+    testCase.shadowStrength = 0;
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {2, 1, 0}; emitter.edge1 = {2, 0, 0}; emitter.edge2 = {0, 2, 0};
-    emitter.geometricNormal = {0, 0, -1}; emitter.emission = {18, 18, 18}; emitter.area = 2;
-    emitter.instanceId = UINT32_MAX; emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
+    emitter.v0 = {2, 1, 0};
+    emitter.edge1 = {2, 0, 0};
+    emitter.edge2 = {0, 2, 0};
+    emitter.geometricNormal = {0, 0, -1};
+    emitter.emission = {18, 18, 18};
+    emitter.area = 2;
+    emitter.instanceId = UINT32_MAX;
+    emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
     emitter.selectionPdf = emitter.selectionCdf = 1;
     testCase.emitters = {emitter};
     const auto areaLit = Render(testCase);
-    ASSERT_EQ(areaLit.size(), 4u); EXPECT_GT(areaLit[0], 0.1f);
+    ASSERT_EQ(areaLit.size(), 4u);
+    EXPECT_GT(areaLit[0], 0.1f);
     testCase.blocker = true;
     const auto areaBlocked = Render(testCase);
-    ASSERT_EQ(areaBlocked.size(), 4u); EXPECT_NEAR(areaBlocked[0], 0, 0.001f);
+    ASSERT_EQ(areaBlocked.size(), 4u);
+    EXPECT_NEAR(areaBlocked[0], 0, 0.001f);
     testCase.emitters[0].shadowStrength = 0;
     const auto areaShadowOff = Render(testCase);
     ASSERT_EQ(areaShadowOff.size(), 4u);
@@ -1233,17 +1379,23 @@ TEST_F(RayReflectionTest, AreaAndShapeNeeUseTheirOwnerShadowStrength)
         EXPECT_NEAR(areaShadowOff[i], areaLit[i], 0.005f);
         EXPECT_NEAR(areaFractional[i], 0.75f * areaLit[i], 0.005f);
     }
-    testCase.emitters.clear(); testCase.blocker = false;
+    testCase.emitters.clear();
+    testCase.blocker = false;
     renderer::RayPathShapeRecord shape;
-    shape.position = {3, 2, 0}; shape.radius = 0.5f; shape.axis = {0, 1, 0};
-    shape.emission = {18, 18, 18}; shape.area = 3.14159265358979323846f;
+    shape.position = {3, 2, 0};
+    shape.radius = 0.5f;
+    shape.axis = {0, 1, 0};
+    shape.emission = {18, 18, 18};
+    shape.area = 3.14159265358979323846f;
     shape.selectionPdf = shape.selectionCdf = 1;
     testCase.shapes = {shape};
     const auto shapeLit = Render(testCase);
-    ASSERT_EQ(shapeLit.size(), 4u); EXPECT_GT(shapeLit[0], 0.001f);
+    ASSERT_EQ(shapeLit.size(), 4u);
+    EXPECT_GT(shapeLit[0], 0.001f);
     testCase.blocker = true;
     const auto shapeBlocked = Render(testCase);
-    ASSERT_EQ(shapeBlocked.size(), 4u); EXPECT_NEAR(shapeBlocked[0], 0, 0.001f);
+    ASSERT_EQ(shapeBlocked.size(), 4u);
+    EXPECT_NEAR(shapeBlocked[0], 0, 0.001f);
     testCase.shapes[0].shadowStrength = 0;
     const auto shapeShadowOff = Render(testCase);
     ASSERT_EQ(shapeShadowOff.size(), 4u);
@@ -1260,34 +1412,55 @@ TEST_F(RayReflectionTest, AreaAndShapeNeeUseTheirOwnerShadowStrength)
 /// @brief 表現できない有限面光源は代替経路へ戻り、環境光の漏れを防ぐ。
 TEST_F(RayReflectionTest, UnrepresentableFiniteVirtualAreaFallsBackInsteadOfLeakingEnvironment)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.secondary = false; testCase.rawEnvironment = true;
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.secondary = false;
+    testCase.rawEnvironment = true;
     const auto environment = Render(testCase);
     ASSERT_EQ(environment.size(), 4u);
-    EXPECT_GT(environment[0], 0); EXPECT_NEAR(environment[3], 1, 0.001f);
+    EXPECT_GT(environment[0], 0);
+    EXPECT_NEAR(environment[3], 1, 0.001f);
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {-5e18f, -5e18f, -1e30f}; emitter.edge1 = {1e19f, 0, 0}; emitter.edge2 = {0, 1e19f, 0};
-    emitter.area = 5e37f; emitter.geometricNormal = {0, 0, 1}; emitter.emission = {2, 4, 6};
-    emitter.instanceId = UINT32_MAX; emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
+    emitter.v0 = {-5e18f, -5e18f, -1e30f};
+    emitter.edge1 = {1e19f, 0, 0};
+    emitter.edge2 = {0, 1e19f, 0};
+    emitter.area = 5e37f;
+    emitter.geometricNormal = {0, 0, 1};
+    emitter.emission = {2, 4, 6};
+    emitter.instanceId = UINT32_MAX;
+    emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
     emitter.selectionPdf = emitter.selectionCdf = 1;
     testCase.emitters = {emitter};
     const auto fallback = Render(testCase);
     ASSERT_EQ(fallback.size(), 4u);
-    EXPECT_NEAR(fallback[0], 0, 0.001f); EXPECT_NEAR(fallback[1], 0, 0.001f);
-    EXPECT_NEAR(fallback[2], 0, 0.001f); EXPECT_NEAR(fallback[3], 0, 0.001f);
+    EXPECT_NEAR(fallback[0], 0, 0.001f);
+    EXPECT_NEAR(fallback[1], 0, 0.001f);
+    EXPECT_NEAR(fallback[2], 0, 0.001f);
+    EXPECT_NEAR(fallback[3], 0, 0.001f);
 }
 /// @brief 明示的な未加工環境へのミスは線形かつ回転済みで、露出倍率を掛けない。
 TEST_F(RayReflectionTest, ExplicitRawEnvironmentMissIsLinearRotatedAndNotExposureScaled)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.secondary = false; testCase.rawEnvironment = true;
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.secondary = false;
+    testCase.rawEnvironment = true;
     for (auto& face : testCase.environmentFaces) face = {1, 1, 1};
-    testCase.environmentFaces[5] = {2, 4, 8}; testCase.environmentFaces[0] = {8, 4, 2};
+    testCase.environmentFaces[5] = {2, 4, 8};
+    testCase.environmentFaces[0] = {8, 4, 2};
     const auto unrotated = Render(testCase);
     ASSERT_EQ(unrotated.size(), 4u);
-    EXPECT_NEAR(unrotated[0], 2, 0.08f); EXPECT_NEAR(unrotated[1], 4, 0.08f); EXPECT_NEAR(unrotated[2], 8, 0.1f);
+    EXPECT_NEAR(unrotated[0], 2, 0.08f);
+    EXPECT_NEAR(unrotated[1], 4, 0.08f);
+    EXPECT_NEAR(unrotated[2], 8, 0.1f);
     EXPECT_NEAR(unrotated[3], 1, 0.001f);
-    testCase.environmentRotation = 1.57079632679489661923f; testCase.exposure = 8;
+    testCase.environmentRotation = 1.57079632679489661923f;
+    testCase.exposure = 8;
     const auto rotated = Render(testCase);
-    ASSERT_EQ(rotated.size(), 4u); EXPECT_NEAR(rotated[0], 8, 0.1f); EXPECT_NEAR(rotated[2], 2, 0.08f); EXPECT_NEAR(rotated[3], 1, 0.001f);
+    ASSERT_EQ(rotated.size(), 4u);
+    EXPECT_NEAR(rotated[0], 8, 0.1f);
+    EXPECT_NEAR(rotated[2], 2, 0.08f);
+    EXPECT_NEAR(rotated[3], 1, 0.001f);
     testCase.environmentIntensity = 0.5f;
     const auto scaled = Render(testCase);
     ASSERT_EQ(scaled.size(), 4u);
@@ -1296,33 +1469,49 @@ TEST_F(RayReflectionTest, ExplicitRawEnvironmentMissIsLinearRotatedAndNotExposur
 /// @brief 候補のアルファ、影、ヒット法線マップは間接テクスチャ宣言を使う。
 TEST_F(RayReflectionTest, CandidateAlphaShadowAndHitNormalMapUseIndirectTextureDeclarations)
 {
-    ReflectionCase testCase; testCase.emission = {}; testCase.lightIntensity = 1; testCase.blocker = true;
+    ReflectionCase testCase;
+    testCase.emission = {};
+    testCase.lightIntensity = 1;
+    testCase.blocker = true;
     const auto blocked = Render(testCase);
-    ASSERT_EQ(blocked.size(), 4u); EXPECT_NEAR(blocked[0], 0, 0.001f);
+    ASSERT_EQ(blocked.size(), 4u);
+    EXPECT_NEAR(blocked[0], 0, 0.001f);
     testCase.alphaBlocker = true;
     const auto clip = Render(testCase);
-    ASSERT_EQ(clip.size(), 4u); EXPECT_NEAR(clip[0], 1.12f, 0.04f); EXPECT_NEAR(clip[3], 1, 0.001f);
+    ASSERT_EQ(clip.size(), 4u);
+    EXPECT_NEAR(clip[0], 1.12f, 0.04f);
+    EXPECT_NEAR(clip[3], 1, 0.001f);
     testCase.secondaryNormalMap = true;
     const auto mapped = Render(testCase);
-    ASSERT_EQ(mapped.size(), 4u); EXPECT_LT(mapped[0], clip[0] - 0.1f); EXPECT_NEAR(mapped[3], 1, 0.001f);
+    ASSERT_EQ(mapped.size(), 4u);
+    EXPECT_LT(mapped[0], clip[0] - 0.1f);
+    EXPECT_NEAR(mapped[3], 1, 0.001f);
 }
 /// @brief テクスチャ付き発光のヒットは線形値を使い、プロキシの値は引き続き優先する。
 TEST_F(RayReflectionTest, TexturedEmissionHitUsesLinearValuesAndProxyRemainsAuthoritative)
 {
-    ReflectionCase testCase; testCase.secondaryEmissionTexture = true;
+    ReflectionCase testCase;
+    testCase.secondaryEmissionTexture = true;
     const auto textured = Render(testCase);
     ASSERT_EQ(textured.size(), 4u);
     const float linearTexture = std::pow(128.0f / 255.0f, 2.2f);
-    EXPECT_NEAR(textured[0], 2 * linearTexture, 0.005f); EXPECT_NEAR(textured[1], 4, 0.03f);
-    EXPECT_NEAR(textured[2], 0, 0.001f); EXPECT_NEAR(textured[3], 1, 0.001f);
+    EXPECT_NEAR(textured[0], 2 * linearTexture, 0.005f);
+    EXPECT_NEAR(textured[1], 4, 0.03f);
+    EXPECT_NEAR(textured[2], 0, 0.001f);
+    EXPECT_NEAR(textured[3], 1, 0.001f);
     testCase.sceneLighting = true;
     renderer::RayPathEmitterRecord proxy;
-    proxy.instanceId = 1; proxy.flags = renderer::RAY_PATH_EMITTER_MESH_LIGHT_PROXY; proxy.emission = {2, 4, 6};
-    proxy.objectIndex = 101; proxy.objectGeneration = 1;
+    proxy.instanceId = 1;
+    proxy.flags = renderer::RAY_PATH_EMITTER_MESH_LIGHT_PROXY;
+    proxy.emission = {2, 4, 6};
+    proxy.objectIndex = 101;
+    proxy.objectGeneration = 1;
     testCase.emitters = {proxy};
     const auto authoritative = Render(testCase);
     ASSERT_EQ(authoritative.size(), 4u);
-    EXPECT_NEAR(authoritative[0], 2, 0.03f); EXPECT_NEAR(authoritative[2], 6, 0.03f); EXPECT_NEAR(authoritative[3], 1, 0.001f);
+    EXPECT_NEAR(authoritative[0], 2, 0.03f);
+    EXPECT_NEAR(authoritative[2], 6, 0.03f);
+    EXPECT_NEAR(authoritative[3], 1, 0.001f);
 }
 /// @brief 実際の線形 HDR DDS を読み込み、不変の内容版をキャッシュする。
 TEST_F(RayReflectionTest, LoadsActualLinearHdrDdsAndCachesImmutableContentVersions)
@@ -1332,49 +1521,76 @@ TEST_F(RayReflectionTest, LoadsActualLinearHdrDdsAndCachesImmutableContentVersio
 /// @brief 三角形全体の NEE が実際のテクスチャ付き発光を評価し、PDF は変えない。
 TEST_F(RayReflectionTest, FullTriangleNeeEvaluatesActualTexturedEmissionWithoutChangingItsPdf)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.emission = {}; testCase.meshNee = true;
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
+    testCase.meshNee = true;
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {2, 1, 0}; emitter.edge1 = {0, 2, 0}; emitter.edge2 = {2, 0, 0};
-    emitter.geometricNormal = {0, 0, -1}; emitter.emission = {18, 18, 18}; emitter.area = 2;
-    emitter.instanceId = 2; emitter.selectionPdf = emitter.selectionCdf = 1;
+    emitter.v0 = {2, 1, 0};
+    emitter.edge1 = {0, 2, 0};
+    emitter.edge2 = {2, 0, 0};
+    emitter.geometricNormal = {0, 0, -1};
+    emitter.emission = {18, 18, 18};
+    emitter.area = 2;
+    emitter.instanceId = 2;
+    emitter.selectionPdf = emitter.selectionCdf = 1;
     testCase.emitters = {emitter};
     const auto constant = Render(testCase);
-    ASSERT_EQ(constant.size(), 4u); EXPECT_GT(constant[1], 0.1f); EXPECT_NEAR(constant[3], 1, 0.001f);
+    ASSERT_EQ(constant.size(), 4u);
+    EXPECT_GT(constant[1], 0.1f);
+    EXPECT_NEAR(constant[3], 1, 0.001f);
     testCase.meshNeeTexture = true;
     const auto textured = Render(testCase);
     ASSERT_EQ(textured.size(), 4u);
     const float linearTexture = std::pow(128.0f / 255.0f, 2.2f);
     EXPECT_NEAR(textured[0], constant[0] * linearTexture, 0.005f);
-    EXPECT_NEAR(textured[1], constant[1], 0.005f); EXPECT_NEAR(textured[2], 0, 0.001f); EXPECT_NEAR(textured[3], 1, 0.001f);
+    EXPECT_NEAR(textured[1], constant[1], 0.005f);
+    EXPECT_NEAR(textured[2], 0, 0.001f);
+    EXPECT_NEAR(textured[3], 1, 0.001f);
 }
 
 /// @brief 一次ジオメトリがアーティスト設定の影に依存せず、メッシュ発光と未加工環境を物理的に遮蔽する。
 TEST_F(RayReflectionTest, PrimaryGeometryPhysicallyOccludesMeshEmissionAndRawEnvironmentWithoutArtistShadows)
 {
-    ReflectionCase testCase; testCase.sceneLighting = true; testCase.emission = {};
-    testCase.meshNee = true; testCase.shadowStrength = 0; testCase.blockerMask = 1;
+    ReflectionCase testCase;
+    testCase.sceneLighting = true;
+    testCase.emission = {};
+    testCase.meshNee = true;
+    testCase.shadowStrength = 0;
+    testCase.blockerMask = 1;
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {2, 1, 0}; emitter.edge1 = {0, 2, 0}; emitter.edge2 = {2, 0, 0};
-    emitter.geometricNormal = {0, 0, -1}; emitter.emission = {18, 18, 18}; emitter.area = 2;
-    emitter.instanceId = 2; emitter.selectionPdf = emitter.selectionCdf = 1;
+    emitter.v0 = {2, 1, 0};
+    emitter.edge1 = {0, 2, 0};
+    emitter.edge2 = {2, 0, 0};
+    emitter.geometricNormal = {0, 0, -1};
+    emitter.emission = {18, 18, 18};
+    emitter.area = 2;
+    emitter.instanceId = 2;
+    emitter.selectionPdf = emitter.selectionCdf = 1;
     testCase.emitters = {emitter};
     const auto meshLit = Render(testCase);
-    ASSERT_EQ(meshLit.size(), 4u); EXPECT_GT(meshLit[0], 0.1f);
-    testCase.blocker = true; testCase.emitters[0].instanceId = 3;
+    ASSERT_EQ(meshLit.size(), 4u);
+    EXPECT_GT(meshLit[0], 0.1f);
+    testCase.blocker = true;
+    testCase.emitters[0].instanceId = 3;
     const auto meshBlocked = Render(testCase);
     ASSERT_EQ(meshBlocked.size(), 4u);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(meshBlocked[i], 0, 0.001f);
     // PRIMARY 専用の遮蔽物で、物理的可視性をラスタの castShadow mask2 と反射探索 mask4 から分離する。
-    testCase.meshNee = false; testCase.emitters[0].instanceId = UINT32_MAX;
+    testCase.meshNee = false;
+    testCase.emitters[0].instanceId = UINT32_MAX;
     testCase.emitters[0].flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
     const auto authoredArea = Render(testCase);
     ASSERT_EQ(authoredArea.size(), 4u);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(authoredArea[i], meshLit[i], 0.005f);
     testCase = ReflectionCase{};
     testCase.sceneLighting = testCase.rawEnvironment = testCase.smallPrimary = true;
-    testCase.emission = {}; testCase.shadowStrength = 0; testCase.blockerMask = 1;
+    testCase.emission = {};
+    testCase.shadowStrength = 0;
+    testCase.blockerMask = 1;
     const auto environmentLit = Render(testCase);
-    ASSERT_EQ(environmentLit.size(), 4u); EXPECT_GT(environmentLit[0], 0.001f);
+    ASSERT_EQ(environmentLit.size(), 4u);
+    EXPECT_GT(environmentLit[0], 0.001f);
     testCase.blocker = true;
     const auto environmentBlocked = Render(testCase);
     ASSERT_EQ(environmentBlocked.size(), 4u);
@@ -1410,7 +1626,9 @@ TEST_F(RayReflectionTest, RegularizesTiltedPrimaryNormalMapWithoutChangingTheRef
 TEST_F(RayReflectionTest, RegularizesSmoothGrazingPrimaryWithoutBlackFallbackInBrightEnvironment)
 {
     ReflectionCase testCase;
-    testCase.sceneLighting = true; testCase.secondary = false; testCase.rawEnvironment = true;
+    testCase.sceneLighting = true;
+    testCase.secondary = false;
+    testCase.rawEnvironment = true;
     // 傾きの浅いポリゴン法線とやや滑らかな頂点法線で凸球の輪郭を再現する。鏡面ローブは Ng より下で Ns より上にある。
     testCase.primarySlopeX = std::sqrt(1.0f - 0.05f * 0.05f) / 0.05f;
     testCase.primaryNormal = {std::sqrt(1.0f - 0.01f * 0.01f), 0, -0.01f};
@@ -1431,14 +1649,16 @@ TEST_F(RayReflectionTest, RegularizesSmoothGrazingPrimaryWithoutBlackFallbackInB
     testCase.primaryNormal = geometricNormal;
     const auto matched = Render(testCase);
     ASSERT_EQ(matched.size(), 4u);
-    EXPECT_GT(matched[0], 0.1f); EXPECT_NEAR(matched[3], 1, 0.001f);
+    EXPECT_GT(matched[0], 0.1f);
+    EXPECT_NEAR(matched[3], 1, 0.001f);
 }
 
 /// @brief シェーディング法線の下にある GGX の無効サンプルも有効な試行として扱い、寄与したサンプルだけで再正規化しない。
 TEST_F(RayReflectionTest, ProperBelowShadingNormalGgxNullSamplesRemainValidWithoutSurvivorRenormalization)
 {
     ReflectionCase testCase;
-    testCase.sceneLighting = true; testCase.emission = {4, 4, 4};
+    testCase.sceneLighting = true;
+    testCase.emission = {4, 4, 4};
     testCase.roughness = 1;
     // frame0 で Ns=Ng、V=N のとき、粗い GGX VNDF の 4 層の NdotL は (.75,.25,-.25,-.75)。無効な 2 個も分母 4 に含め、放射輝度は 4 * (6/7 + 2/5) / 4。
     const auto rough = Render(testCase);
@@ -1533,7 +1753,9 @@ TEST_F(RayReflectionTest, PrimaryGeometricFrontFaceSurvivesShadingNormalViewTang
         for (size_t channel = 0; channel < 3; ++channel) {
             EXPECT_TRUE(std::isfinite(result[channel]));
             EXPECT_GT(result[channel], 0.1f);
-            if (!previous.empty()) EXPECT_NEAR(result[channel], previous[channel], 0.03f);
+            if (!previous.empty()) {
+                EXPECT_NEAR(result[channel], previous[channel], 0.03f);
+            }
         }
         previous = result;
     }
@@ -1550,14 +1772,22 @@ TEST_F(RayReflectionTest, KnownBlackVisibilitySkipPreservesAreaAndShapeSampleStr
     testCase.sceneLighting = testCase.constantEnvironmentKnown = true;
     testCase.emission = {};
     renderer::RayPathEmitterRecord emitter;
-    emitter.v0 = {2, 1, 0}; emitter.edge1 = {2, 0, 0}; emitter.edge2 = {0, 2, 0};
-    emitter.geometricNormal = {0, 0, -1}; emitter.emission = {18, 12, 6}; emitter.area = 2;
-    emitter.instanceId = UINT32_MAX; emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
+    emitter.v0 = {2, 1, 0};
+    emitter.edge1 = {2, 0, 0};
+    emitter.edge2 = {0, 2, 0};
+    emitter.geometricNormal = {0, 0, -1};
+    emitter.emission = {18, 12, 6};
+    emitter.area = 2;
+    emitter.instanceId = UINT32_MAX;
+    emitter.flags = renderer::RAY_PATH_EMITTER_VIRTUAL;
     emitter.selectionPdf = emitter.selectionCdf = 1;
     testCase.emitters = {emitter};
     renderer::RayPathShapeRecord shape;
-    shape.position = {3, 2, 0}; shape.radius = 0.5f; shape.axis = {0, 1, 0};
-    shape.emission = {6, 12, 18}; shape.area = 3.14159265358979323846f;
+    shape.position = {3, 2, 0};
+    shape.radius = 0.5f;
+    shape.axis = {0, 1, 0};
+    shape.emission = {6, 12, 18};
+    shape.area = 3.14159265358979323846f;
     shape.selectionPdf = shape.selectionCdf = 1;
     testCase.shapes = {shape};
     for (float roughness : {0.045f, 0.5f, 1.0f}) {
@@ -2397,7 +2627,9 @@ TEST_F(RayReflectionTest, HybridCandidatePolicyKeepsTextureEvaluationAndThinMoti
         testCase.verifyGlassMotionMetadata = textureCase == 0;
         testCase.secondaryNormalMap = textureCase == 1;
         testCase.secondaryEmissionTexture = textureCase == 2;
-        if (textureCase == 1) testCase.deltaLights.push_back({{0, 0, -2}, 0, {4, 4, 4}, 0});
+        if (textureCase == 1) {
+            testCase.deltaLights.push_back({{0, 0, -2}, 0, {4, 4, 4}, 0});
+        }
         const auto original = Render(testCase);
         testCase.hybridCandidatePolicy = true;
         const auto optimized = Render(testCase);

@@ -55,8 +55,14 @@ float FiniteAmount(float value)
     return std::isfinite(value) ? std::clamp(value, 0.0f, 2.0f) : 1.0f;
 }
 
-Vector3 Center(const WaterfallSection& section) { return Midpoint(section.left, section.right); }
-Vector3 InnerCenter(const WaterfallSection& section) { return Midpoint(section.insideLeft, section.insideRight); }
+Vector3 Center(const WaterfallSection& section)
+{
+    return Midpoint(section.left, section.right);
+}
+Vector3 InnerCenter(const WaterfallSection& section)
+{
+    return Midpoint(section.insideLeft, section.insideRight);
+}
 } // namespace
 
 bool GetWaterfallRiverSection(const WaterSplineSnapshot& snapshot, bool atStart, bool incoming, WaterfallSection& out)

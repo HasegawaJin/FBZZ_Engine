@@ -49,13 +49,17 @@ std::array<uint32_t, 96> CaptureOcclusionView(const RenderPassContext& ctx)
     if (ctx.cameraFrustum) {
         for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
             const auto plane = ctx.cameraFrustum->GetPlane(index);
-            put(plane.normal.x); put(plane.normal.y); put(plane.normal.z); put(plane.distance);
+            put(plane.normal.x);
+            put(plane.normal.y);
+            put(plane.normal.z);
+            put(plane.distance);
         }
     } else {
         offset += math::Frustum::PLANE_COUNT * 4;
     }
     result[offset++] = ctx.cullingMask;
-    result[offset++] = ctx.width; result[offset++] = ctx.height;
+    result[offset++] = ctx.width;
+    result[offset++] = ctx.height;
     result[offset++] = static_cast<uint32_t>(camera.m_projection);
     result[offset++] = static_cast<uint32_t>(ctx.settings.pipeline);
     result[offset++] = static_cast<uint32_t>(ctx.settings.geometryDrawMode);

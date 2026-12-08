@@ -87,10 +87,18 @@ struct FileLogSink final : fbzz::core::ILogSink {
         }
         const char* prefix = "";
         switch (entry.level) {
-        case fbzz::core::LogLevel::DEBUG:     prefix = "[DEBUG] "; break;
-        case fbzz::core::LogLevel::INFO:      prefix = "[INFO]  "; break;
-        case fbzz::core::LogLevel::WARNING:   prefix = "[WARN]  "; break;
-        case fbzz::core::LogLevel::LOG_ERROR: prefix = "[ERROR] "; break;
+        case fbzz::core::LogLevel::DEBUG:
+            prefix = "[DEBUG] ";
+            break;
+        case fbzz::core::LogLevel::INFO:
+            prefix = "[INFO]  ";
+            break;
+        case fbzz::core::LogLevel::WARNING:
+            prefix = "[WARN]  ";
+            break;
+        case fbzz::core::LogLevel::LOG_ERROR:
+            prefix = "[ERROR] ";
+            break;
         }
         file << prefix << entry.message << '\n';
         file.flush();

@@ -184,7 +184,10 @@ bool EvaluateSurfacePatchParentMap(math::Vector2 gridCoordinate, uint8_t axisMas
         || std::abs(gridCoordinate.y) > MAX_GRID_COORDINATE || !ValidAxisMask(axisMask)) {
         return false;
     }
-    if (axisMask == 0) { out = gridCoordinate; return true; }
+    if (axisMask == 0) {
+        out = gridCoordinate;
+        return true;
+    }
     FanTriangle triangle;
     if (!EvaluateFanTriangle(gridCoordinate, axisMask, triangle)) {
         return false;
@@ -207,7 +210,10 @@ bool ComputeSurfacePatchMorphAlpha(math::Vector3 worldPosition, math::Vector2 pa
         || parentCellSize.x <= 0.0f || parentCellSize.y <= 0.0f) {
         return false;
     }
-    if (!settings.morphEnabled) { outAlpha = 0.0f; return true; }
+    if (!settings.morphEnabled) {
+        outAlpha = 0.0f;
+        return true;
+    }
 
     const float cell = (std::max)(parentCellSize.x, parentCellSize.y);
     const math::Vector3 delta = worldPosition - view.cameraPosition;

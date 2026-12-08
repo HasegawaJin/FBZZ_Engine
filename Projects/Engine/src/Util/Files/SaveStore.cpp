@@ -84,8 +84,15 @@ SaveStore::~SaveStore() = default;
 SaveStore::SaveStore(SaveStore&&) noexcept = default;
 SaveStore& SaveStore::operator=(SaveStore&&) noexcept = default;
 
-void SaveStore::SetPath(const std::string& path) { m_impl->path = path; m_impl->revision = AllocateStoreRevision(); }
-const std::string& SaveStore::GetPath() const { return m_impl->path; }
+void SaveStore::SetPath(const std::string& path)
+{
+    m_impl->path = path;
+    m_impl->revision = AllocateStoreRevision();
+}
+const std::string& SaveStore::GetPath() const
+{
+    return m_impl->path;
+}
 
 /// @name ユーザー定義型
 
@@ -95,7 +102,10 @@ bool SaveStore::Write(std::string_view key, scene::IScriptSerializable& object)
     std::string ownedKey(key);
     // 完成するまで独立した heap table を所有し、nested pointer は writer の生存中に移さない。
     auto candidate = std::make_unique<toml::table>();
-    { TomlWriteReflector writer(*candidate); object.Reflect(writer); }
+    {
+        TomlWriteReflector writer(*candidate);
+        object.Reflect(writer);
+    }
     m_impl->table.insert_or_assign(std::move(ownedKey), std::move(*candidate));
     m_impl->dirty = true;
     m_impl->revision = AllocateStoreRevision();
@@ -320,8 +330,14 @@ bool SaveStore::Load()
     return true;
 }
 
-bool SaveStore::IsDirty() const { return m_impl->dirty; }
-uint64_t SaveStore::GetRevision() const { return m_impl->revision; }
+bool SaveStore::IsDirty() const
+{
+    return m_impl->dirty;
+}
+uint64_t SaveStore::GetRevision() const
+{
+    return m_impl->revision;
+}
 
 bool SaveStore::CommitString(std::string_view key, std::string&& value, uint64_t expectedRevision, std::string_view expectedPath)
 {
@@ -344,10 +360,14 @@ bool SaveStore::CommitDocument(std::string_view key, std::string type, std::stri
         return false;
     }
     auto candidate = std::make_unique<toml::table>();
-    candidate->insert("formatVersion", 1); candidate->insert("type", std::move(type));
-    candidate->insert("schema", std::move(schema)); candidate->insert("json", std::move(json));
+    candidate->insert("formatVersion", 1);
+    candidate->insert("type", std::move(type));
+    candidate->insert("schema", std::move(schema));
+    candidate->insert("json", std::move(json));
     m_impl->table.insert_or_assign(std::string(key), std::move(*candidate));
-    m_impl->dirty = true; m_impl->revision = AllocateStoreRevision(); return true;
+    m_impl->dirty = true;
+    m_impl->revision = AllocateStoreRevision();
+    return true;
 }
 
 bool SaveStore::TryGetDocumentView(std::string_view key, std::string_view& type, std::string_view& schema, std::string_view& json) const
@@ -357,12 +377,16 @@ bool SaveStore::TryGetDocumentView(std::string_view key, std::string_view& type,
     if (!table || (*table)["formatVersion"].value_or(0) != 1) {
         return false;
     }
-    const auto* storedType = (*table)["type"].as_string(); const auto* storedSchema = (*table)["schema"].as_string();
+    const auto* storedType = (*table)["type"].as_string();
+    const auto* storedSchema = (*table)["schema"].as_string();
     const auto* storedJson = (*table)["json"].as_string();
     if (!storedType || !storedSchema || !storedJson) {
         return false;
     }
-    type = storedType->get(); schema = storedSchema->get(); json = storedJson->get(); return true;
+    type = storedType->get();
+    schema = storedSchema->get();
+    json = storedJson->get();
+    return true;
 }
 
 } // namespace fbzz::util

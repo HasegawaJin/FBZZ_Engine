@@ -42,7 +42,9 @@ protected:
     void SetUp() override
     {
         EngineFixture::SetUp();
-        m_play = scene::Script::IsInPlayMode(); m_delta = Time::deltaTime; m_unscaled = Time::unscaledDeltaTime;
+        m_play = scene::Script::IsInPlayMode();
+        m_delta = Time::deltaTime;
+        m_unscaled = Time::unscaledDeltaTime;
         scene::Script::SetInPlayMode(false);
         Time::deltaTime = Time::unscaledDeltaTime = 0.25f;
         auto& runtime = scene::ManagedScriptRuntime::Instance();
@@ -52,15 +54,20 @@ protected:
     void TearDown() override
     {
         auto& runtime = scene::ManagedScriptRuntime::Instance();
-        runtime.Unload(&m_scene); m_scene.Clear();
+        runtime.Unload(&m_scene);
+        m_scene.Clear();
         EXPECT_TRUE(runtime.Shutdown()) << runtime.LastDiagnostic();
-        scene::Script::SetInPlayMode(m_play); Time::deltaTime = m_delta; Time::unscaledDeltaTime = m_unscaled;
+        scene::Script::SetInPlayMode(m_play);
+        Time::deltaTime = m_delta;
+        Time::unscaledDeltaTime = m_unscaled;
         EngineFixture::TearDown();
     }
     scene::ManagedScriptAdapter* Add(scene::GameObject& object, const char* type)
     {
         auto* component = object.GetComponent<scene::ScriptComponent>();
-        if (!component) component = &object.AddComponent<scene::ScriptComponent>();
+        if (!component) {
+            component = &object.AddComponent<scene::ScriptComponent>();
+        }
         auto& entry = component->scripts.emplace_back();
     entry.script = scene::ScriptFactory::Create(type, entry.savedScriptId);
         if (!entry.script) {
@@ -71,12 +78,19 @@ protected:
         return adapter && adapter->RefreshOwnerBinding() ? adapter : nullptr;
     }
     void Tick()
-    { SystemContext context{m_scene, m_world, nullptr, nullptr, 0.25f, 0.02f, true, true}; scene::ScriptSystem{}.Update(context); }
+    {
+        SystemContext context{m_scene, m_world, nullptr, nullptr, 0.25f, 0.02f, true, true};
+        scene::ScriptSystem{}.Update(context);
+    }
     scene::ManagedBridgeReply Read(scene::ManagedScriptAdapter& adapter, std::string_view field)
     {
         scene::ManagedBridgeRequest request;
-        request.op = scene::ManagedBridgeOp::READ_FIELD; request.generation = adapter.Generation(); request.instanceId = adapter.InstanceId();
-        request.ownerId = adapter.OwnerId(); request.input = field.data(); request.inputBytes = static_cast<uint32_t>(field.size());
+        request.op = scene::ManagedBridgeOp::READ_FIELD;
+        request.generation = adapter.Generation();
+        request.instanceId = adapter.InstanceId();
+        request.ownerId = adapter.OwnerId();
+        request.input = field.data();
+        request.inputBytes = static_cast<uint32_t>(field.size());
         scene::ManagedBridgeReply reply;
         EXPECT_TRUE(scene::ManagedScriptRuntime::Instance().Dispatch(request, reply)) << field;
         return reply;
@@ -84,8 +98,12 @@ protected:
     std::string ReadText(scene::ManagedScriptAdapter& adapter, std::string_view field)
     {
         scene::ManagedBridgeRequest request;
-        request.op = scene::ManagedBridgeOp::READ_FIELD; request.generation = adapter.Generation(); request.instanceId = adapter.InstanceId();
-        request.ownerId = adapter.OwnerId(); request.input = field.data(); request.inputBytes = static_cast<uint32_t>(field.size());
+        request.op = scene::ManagedBridgeOp::READ_FIELD;
+        request.generation = adapter.Generation();
+        request.instanceId = adapter.InstanceId();
+        request.ownerId = adapter.OwnerId();
+        request.input = field.data();
+        request.inputBytes = static_cast<uint32_t>(field.size());
         scene::ManagedBridgeReply reply;
         std::string text;
         EXPECT_TRUE(scene::ManagedScriptRuntime::Instance().Dispatch(request, reply, &text)) << field;
@@ -106,7 +124,8 @@ TEST_F(ManagedCompletionTest, OwnedJobsAndSynchronousEventsUseTheRealHostAndStop
     auto& target = m_scene.CreateGameObject("Target");
     auto* first = Add(caller, "cs-internal:ManagedFixtures.CompletionComponent");
     auto* second = Add(target, "cs-internal:ManagedFixtures.CompletionComponent");
-    ASSERT_NE(first, nullptr); ASSERT_NE(second, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
     Tick();
     EXPECT_EQ(Read(*first, "connectCount").integer, 1);
     EXPECT_EQ(Read(*second, "connectCount").integer, 1);
@@ -135,7 +154,8 @@ TEST_F(ManagedCompletionTest, OwnedJobsAndSynchronousEventsUseTheRealHostAndStop
     Tick();
     EXPECT_EQ(Read(*second, "connectCount").integer, 2);
     ASSERT_TRUE(testkit::WriteManagedSettings(*first, R"({"command":3})"));
-    Tick(); Tick();
+    Tick();
+    Tick();
     EXPECT_EQ(Read(*first, "eventSum").integer, 9);
     EXPECT_EQ(Read(*second, "eventSum").integer, 6);
     EXPECT_EQ(Read(*second, "connectCount").integer, 2);
@@ -153,7 +173,8 @@ TEST_F(ManagedCompletionTest, PlayReloadKeepsStateAndEntryFlagsWithoutRepeatingA
     auto& disabledObject = m_scene.CreateGameObject("Disabled");
     auto* health = Add(target, "cs-internal:ManagedFixtures.HealthComponent");
     auto* disabled = Add(disabledObject, "cs-internal:ManagedFixtures.CompletionComponent");
-    ASSERT_NE(health, nullptr); ASSERT_NE(disabled, nullptr);
+    ASSERT_NE(health, nullptr);
+    ASSERT_NE(disabled, nullptr);
     auto* adapter = Add(object, "cs-internal:ManagedFixtures.CompletionComponent");
     ASSERT_NE(adapter, nullptr);
     Tick();
@@ -168,44 +189,56 @@ TEST_F(ManagedCompletionTest, PlayReloadKeepsStateAndEntryFlagsWithoutRepeatingA
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     ASSERT_FALSE(runtime.Reload(m_scene, FBZZ_MANAGED_INVALID_TEST_ASSEMBLY, true));
     EXPECT_FALSE(runtime.LastDiagnostic().empty());
-    EXPECT_EQ(adapter->Generation(), oldGeneration); EXPECT_EQ(adapter->InstanceId(), oldInstance);
-    EXPECT_TRUE(adapter->enabled); EXPECT_FALSE(disabled->enabled);
+    EXPECT_EQ(adapter->Generation(), oldGeneration);
+    EXPECT_EQ(adapter->InstanceId(), oldInstance);
+    EXPECT_TRUE(adapter->enabled);
+    EXPECT_FALSE(disabled->enabled);
     EXPECT_TRUE(entry.m_awoken && entry.m_started);
     ASSERT_TRUE(runtime.Reload(m_scene, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
     EXPECT_EQ(entry.script.get(), adapter);
-    EXPECT_NE(adapter->Generation(), oldGeneration); EXPECT_NE(adapter->InstanceId(), oldInstance);
+    EXPECT_NE(adapter->Generation(), oldGeneration);
+    EXPECT_NE(adapter->InstanceId(), oldInstance);
     EXPECT_TRUE(entry.m_awoken && entry.m_started);
-    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     EXPECT_NEAR(Read(*adapter, "m_elapsed").x, elapsed, testkit::kTolerance);
     EXPECT_NEAR(Read(*adapter, "ManagedFixtures.CompletionComponent.m_transient").x, 0, testkit::kTolerance);
     EXPECT_EQ(Read(*adapter, "afterReloadCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
     EXPECT_FALSE(disabled->enabled);
-    EXPECT_EQ(Read(*disabled, "awakeCount").integer, 1); EXPECT_EQ(Read(*disabled, "startCount").integer, 1);
+    EXPECT_EQ(Read(*disabled, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*disabled, "startCount").integer, 1);
     EXPECT_EQ(Read(*disabled, "connectCount").integer, 1);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"command":4})"));
     Tick();
-    EXPECT_EQ(Read(*adapter, "cacheChecks").integer, 1); EXPECT_EQ(Read(*adapter, "cacheFailures").integer, 0);
+    EXPECT_EQ(Read(*adapter, "cacheChecks").integer, 1);
+    EXPECT_EQ(Read(*adapter, "cacheFailures").integer, 0);
     EXPECT_FALSE(Read(*adapter, "cacheScriptExpired").integer);
     EXPECT_NEAR(target.transform.position.x, 2, testkit::kTolerance);
     EXPECT_EQ(Read(*health, "health").integer, 9);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"command":3})"));
     Tick();
-    EXPECT_EQ(Read(*adapter, "eventSum").integer, 3); EXPECT_EQ(Read(*disabled, "eventSum").integer, 0);
+    EXPECT_EQ(Read(*adapter, "eventSum").integer, 3);
+    EXPECT_EQ(Read(*disabled, "eventSum").integer, 0);
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
     disabled->enabled = true;
     Tick();
     EXPECT_EQ(Read(*disabled, "connectCount").integer, 2);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"command":3})"));
     Tick();
-    EXPECT_EQ(Read(*adapter, "eventSum").integer, 6); EXPECT_EQ(Read(*disabled, "eventSum").integer, 3);
-    EXPECT_EQ(Read(*adapter, "connectCount").integer, 2); EXPECT_EQ(Read(*disabled, "connectCount").integer, 2);
+    EXPECT_EQ(Read(*adapter, "eventSum").integer, 6);
+    EXPECT_EQ(Read(*disabled, "eventSum").integer, 3);
+    EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
+    EXPECT_EQ(Read(*disabled, "connectCount").integer, 2);
     const auto currentGeneration = adapter->Generation();
     ASSERT_FALSE(runtime.Reload(m_scene, FBZZ_MANAGED_INVALID_TEST_ASSEMBLY, true));
     EXPECT_FALSE(runtime.LastDiagnostic().empty());
     EXPECT_EQ(adapter->Generation(), currentGeneration);
-    Tick(); Tick(); Tick();
-    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+    Tick();
+    Tick();
+    Tick();
+    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "jobCount").integer, 0);
 }
 
@@ -219,8 +252,10 @@ TEST_F(ManagedCompletionTest, PlayReloadResolvesEntriesAfterAddingScriptsToTheSa
     auto* sameObserver = Add(sameObject, "cs-internal:ManagedFixtures.CompletionComponent");
     auto* caller = Add(callerObject, "cs-internal:ManagedFixtures.CompletionComponent");
     auto* laterObserver = Add(laterObject, "cs-internal:ManagedFixtures.CompletionComponent");
-    ASSERT_NE(sameCaller, nullptr); ASSERT_NE(sameObserver, nullptr);
-    ASSERT_NE(caller, nullptr); ASSERT_NE(laterObserver, nullptr);
+    ASSERT_NE(sameCaller, nullptr);
+    ASSERT_NE(sameObserver, nullptr);
+    ASSERT_NE(caller, nullptr);
+    ASSERT_NE(laterObserver, nullptr);
     Tick();
     const std::array originals{sameCaller, sameObserver, caller, laterObserver};
     auto& sameEntries = sameObject.GetComponent<scene::ScriptComponent>()->scripts;
@@ -233,33 +268,41 @@ TEST_F(ManagedCompletionTest, PlayReloadResolvesEntriesAfterAddingScriptsToTheSa
     const auto laterIdentity = laterEntries.front().inspectionId;
     const auto entities = m_scene.GetEntities<scene::ScriptComponent>();
     ASSERT_EQ(entities.size(), 3);
-    ASSERT_EQ(entities[1], callerObject.GetID()); ASSERT_EQ(entities[2], laterObject.GetID());
+    ASSERT_EQ(entities[1], callerObject.GetID());
+    ASSERT_EQ(entities[2], laterObject.GetID());
     ASSERT_TRUE(testkit::WriteManagedSettings(*sameCaller, R"({"reloadAddCount":1})"));
     ASSERT_TRUE(testkit::WriteManagedSettings(*caller, "{\"reloadAddCount\":1,\"reloadAddTarget\":\"" + laterObject.instanceId + "\"}"));
 
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     ASSERT_TRUE(runtime.Reload(m_scene, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
 
-    EXPECT_GT(sameEntries.capacity(), sameCapacity); EXPECT_GT(laterEntries.capacity(), laterCapacity);
-    ASSERT_EQ(sameEntries.size(), sameCapacity + 1); ASSERT_EQ(laterEntries.size(), laterCapacity + 1);
-    EXPECT_EQ(sameEntries.front().inspectionId, sameIdentity); EXPECT_EQ(laterEntries.front().inspectionId, laterIdentity);
-    EXPECT_EQ(Read(*sameCaller, "reloadAddedCount").integer, 1); EXPECT_EQ(Read(*caller, "reloadAddedCount").integer, 1);
+    EXPECT_GT(sameEntries.capacity(), sameCapacity);
+    EXPECT_GT(laterEntries.capacity(), laterCapacity);
+    ASSERT_EQ(sameEntries.size(), sameCapacity + 1);
+    ASSERT_EQ(laterEntries.size(), laterCapacity + 1);
+    EXPECT_EQ(sameEntries.front().inspectionId, sameIdentity);
+    EXPECT_EQ(laterEntries.front().inspectionId, laterIdentity);
+    EXPECT_EQ(Read(*sameCaller, "reloadAddedCount").integer, 1);
+    EXPECT_EQ(Read(*caller, "reloadAddedCount").integer, 1);
     for (auto* adapter : originals) {
         EXPECT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
         EXPECT_EQ(Read(*adapter, "afterReloadCount").integer, 1);
         EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
-        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     }
     EXPECT_TRUE(sameEntries.front().m_awoken && sameEntries.front().m_started);
     EXPECT_TRUE(sameEntries[1].m_awoken && sameEntries[1].m_started);
     EXPECT_TRUE(laterEntries.front().m_awoken && laterEntries.front().m_started);
     auto* sameAdded = runtime.FindAdapter(sameEntries.back().script.get());
     auto* laterAdded = runtime.FindAdapter(laterEntries.back().script.get());
-    ASSERT_NE(sameAdded, nullptr); ASSERT_NE(laterAdded, nullptr);
+    ASSERT_NE(sameAdded, nullptr);
+    ASSERT_NE(laterAdded, nullptr);
     const std::array added{sameAdded, laterAdded};
     for (auto* adapter : added) {
         EXPECT_EQ(Read(*adapter, "afterReloadCount").integer, 0);
-        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 0); EXPECT_EQ(Read(*adapter, "startCount").integer, 0);
+        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 0);
+        EXPECT_EQ(Read(*adapter, "startCount").integer, 0);
         EXPECT_EQ(Read(*adapter, "connectCount").integer, 0);
     }
     EXPECT_FALSE(sameEntries.back().m_awoken || sameEntries.back().m_started);
@@ -267,13 +310,15 @@ TEST_F(ManagedCompletionTest, PlayReloadResolvesEntriesAfterAddingScriptsToTheSa
     Tick();
     for (auto* adapter : added) {
         EXPECT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
-        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
         EXPECT_EQ(Read(*adapter, "connectCount").integer, 1);
     }
     for (auto* adapter : originals) {
         EXPECT_EQ(Read(*adapter, "afterReloadCount").integer, 1);
         EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
-        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     }
 }
 
@@ -307,7 +352,8 @@ TEST_F(ManagedCompletionTest, FailedConnectNeverPublishesAndFaultedOwnerNeverRec
     auto& failedObject = m_scene.CreateGameObject("Failed");
     auto* publisher = Add(publisherObject, "cs-internal:ManagedFixtures.CompletionComponent");
     auto* failed = Add(failedObject, "cs-internal:ManagedFixtures.CompletionComponent");
-    ASSERT_NE(publisher, nullptr); ASSERT_NE(failed, nullptr);
+    ASSERT_NE(publisher, nullptr);
+    ASSERT_NE(failed, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*failed, R"({"failConnect":true})"));
     Tick();
     ASSERT_TRUE(failed->IsRuntimeFaulted());
@@ -318,7 +364,8 @@ TEST_F(ManagedCompletionTest, FailedConnectNeverPublishesAndFaultedOwnerNeverRec
     EXPECT_EQ(Read(*failed, "connectCount").integer, 1);
     failed->enabled = true;
     Tick();
-    EXPECT_TRUE(failed->IsRuntimeFaulted()); EXPECT_TRUE(failed->enabled);
+    EXPECT_TRUE(failed->IsRuntimeFaulted());
+    EXPECT_TRUE(failed->enabled);
     EXPECT_EQ(Read(*failed, "connectCount").integer, 1);
     ASSERT_TRUE(testkit::WriteManagedSettings(*publisher, R"({"command":3})"));
     Tick();
@@ -343,14 +390,16 @@ TEST_F(ManagedCompletionTest, ExplicitResumeRetriesFailedStagesAndRevalidatesReq
         ASSERT_NE(diagnostic.find("FaultRecovery phase " + std::to_string(phase)), std::string::npos);
         ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"failPhase":0,"target":null})"));
         EXPECT_FALSE(runtime.Resume(*adapter));
-        EXPECT_TRUE(adapter->IsRuntimeFaulted()); EXPECT_FALSE(adapter->enabled);
+        EXPECT_TRUE(adapter->IsRuntimeFaulted());
+        EXPECT_FALSE(adapter->enabled);
         EXPECT_EQ(adapter->FaultDiagnostic(), diagnostic);
         EXPECT_FALSE(adapter->ResumeDiagnostic().empty());
         ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{" + target + "}"));
         const auto awakeBefore = Read(*adapter, "awakeCount").integer;
         const auto startBefore = Read(*adapter, "startCount").integer;
         ASSERT_TRUE(runtime.Resume(*adapter)) << runtime.LastDiagnostic();
-        EXPECT_FALSE(adapter->IsRuntimeFaulted()); EXPECT_TRUE(adapter->FaultDiagnostic().empty());
+        EXPECT_FALSE(adapter->IsRuntimeFaulted());
+        EXPECT_TRUE(adapter->FaultDiagnostic().empty());
         EXPECT_TRUE(adapter->ResumeDiagnostic().empty());
         EXPECT_EQ(Read(*adapter, "awakeCount").integer, awakeBefore);
         EXPECT_EQ(Read(*adapter, "startCount").integer, startBefore);
@@ -370,15 +419,18 @@ TEST_F(ManagedCompletionTest, ResumeClearsRequiredBlockWithoutRepeatingSuccessfu
     auto* adapter = Add(object, "cs-internal:ManagedFixtures.FaultRecoveryComponent");
     ASSERT_NE(adapter, nullptr);
     Tick();
-    ASSERT_TRUE(adapter->RequirementsBlocked()); ASSERT_FALSE(adapter->IsRuntimeFaulted());
+    ASSERT_TRUE(adapter->RequirementsBlocked());
+    ASSERT_FALSE(adapter->IsRuntimeFaulted());
     EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "startCount").integer, 0);
     auto& runtime = scene::ManagedScriptRuntime::Instance();
-    EXPECT_FALSE(runtime.Resume(*adapter)); EXPECT_TRUE(adapter->RequirementsBlocked());
+    EXPECT_FALSE(runtime.Resume(*adapter));
+    EXPECT_TRUE(adapter->RequirementsBlocked());
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\"}"));
     ASSERT_TRUE(runtime.Resume(*adapter)) << runtime.LastDiagnostic();
     Tick();
-    EXPECT_FALSE(adapter->RequirementsBlocked()); EXPECT_FALSE(adapter->IsRuntimeFaulted());
+    EXPECT_FALSE(adapter->RequirementsBlocked());
+    EXPECT_FALSE(adapter->IsRuntimeFaulted());
     EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 1);
@@ -392,19 +444,24 @@ TEST_F(ManagedCompletionTest, ResumeRevalidatesAfterCancellingARoutineThatChange
     ASSERT_NE(adapter, nullptr);
     const std::string target = "{\"target\":\"" + object.instanceId + "\"}";
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\",\"clearRequiredOnRoutineDispose\":true}"));
-    Tick(); ASSERT_TRUE(adapter->RequirementsBlocked());
+    Tick();
+    ASSERT_TRUE(adapter->RequirementsBlocked());
     EXPECT_EQ(Read(*adapter, "routineStartCount").integer, 0);
     EXPECT_EQ(Read(*adapter, "routineDisposeCount").integer, 0);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, target));
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     EXPECT_FALSE(runtime.Resume(*adapter));
-    EXPECT_TRUE(adapter->RequirementsBlocked()); EXPECT_FALSE(adapter->enabled);
+    EXPECT_TRUE(adapter->RequirementsBlocked());
+    EXPECT_FALSE(adapter->enabled);
     EXPECT_EQ(Read(*adapter, "routineStartCount").integer, 0);
     EXPECT_EQ(Read(*adapter, "routineDisposeCount").integer, 1);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, target));
-    ASSERT_TRUE(runtime.Resume(*adapter)) << runtime.LastDiagnostic(); Tick();
-    EXPECT_FALSE(adapter->RequirementsBlocked()); EXPECT_FALSE(adapter->IsRuntimeFaulted());
-    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+    ASSERT_TRUE(runtime.Resume(*adapter)) << runtime.LastDiagnostic();
+    Tick();
+    EXPECT_FALSE(adapter->RequirementsBlocked());
+    EXPECT_FALSE(adapter->IsRuntimeFaulted());
+    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "routineDisposeCount").integer, 1);
 }
 
@@ -415,24 +472,31 @@ TEST_F(ManagedCompletionTest, DisabledResumeKeepsCancelledJobsAndReconnectsExact
     auto& publisherObject = m_scene.CreateGameObject("Publisher");
     auto* adapter = Add(object, "cs-internal:ManagedFixtures.FaultRecoveryComponent");
     auto* publisher = Add(publisherObject, "cs-internal:ManagedFixtures.CompletionComponent");
-    ASSERT_NE(adapter, nullptr); ASSERT_NE(publisher, nullptr);
+    ASSERT_NE(adapter, nullptr);
+    ASSERT_NE(publisher, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\"}"));
     Tick();
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"failPhase":4,"command":2})"));
     Tick();
     ASSERT_TRUE(adapter->IsRuntimeFaulted());
-    ASSERT_TRUE(testkit::WriteManagedSettings(*publisher, R"({"command":3})")); Tick();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*publisher, R"({"command":3})"));
+    Tick();
     EXPECT_EQ(Read(*adapter, "eventCount").integer, 0);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"failPhase":0})"));
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     ASSERT_TRUE(runtime.Resume(*adapter, false)) << runtime.LastDiagnostic();
     for (int frame = 0; frame < 4; ++frame) Tick();
-    EXPECT_FALSE(adapter->enabled); EXPECT_EQ(Read(*adapter, "jobCount").integer, 0);
-    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+    EXPECT_FALSE(adapter->enabled);
+    EXPECT_EQ(Read(*adapter, "jobCount").integer, 0);
+    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 1);
-    adapter->enabled = true; Tick(); Tick();
+    adapter->enabled = true;
+    Tick();
+    Tick();
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
-    ASSERT_TRUE(testkit::WriteManagedSettings(*publisher, R"({"command":3})")); Tick();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*publisher, R"({"command":3})"));
+    Tick();
     EXPECT_EQ(Read(*adapter, "eventCount").integer, 3);
     EXPECT_EQ(Read(*adapter, "jobCount").integer, 0);
 }
@@ -443,17 +507,24 @@ TEST_F(ManagedCompletionTest, ResumeDefersReconnectWhileTheGameObjectIsInactive)
     auto& object = m_scene.CreateGameObject("InactiveRecovery");
     auto* adapter = Add(object, "cs-internal:ManagedFixtures.FaultRecoveryComponent");
     ASSERT_NE(adapter, nullptr);
-    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\",\"failPhase\":4}")); Tick();
+    ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\",\"failPhase\":4}"));
+    Tick();
     ASSERT_TRUE(adapter->IsRuntimeFaulted());
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"failPhase":0})"));
     object.SetActive(false);
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Resume(*adapter));
-    Tick(); Tick();
-    EXPECT_TRUE(adapter->enabled); EXPECT_FALSE(adapter->IsRuntimeFaulted());
-    EXPECT_EQ(Read(*adapter, "connectCount").integer, 1); EXPECT_EQ(Read(*adapter, "updateCount").integer, 1);
-    object.SetActive(true); Tick(); Tick();
+    Tick();
+    Tick();
+    EXPECT_TRUE(adapter->enabled);
+    EXPECT_FALSE(adapter->IsRuntimeFaulted());
+    EXPECT_EQ(Read(*adapter, "connectCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "updateCount").integer, 1);
+    object.SetActive(true);
+    Tick();
+    Tick();
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
-    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
 }
 
 /// @brief Resume also clears owned job and event failures without replaying their work.
@@ -464,11 +535,15 @@ TEST_F(ManagedCompletionTest, ResumeAlsoClearsOwnedJobAndEventFailuresWithoutRep
         auto& object = m_scene.CreateGameObject("OwnedRecovery" + std::to_string(phase));
         auto* adapter = Add(object, "cs-internal:ManagedFixtures.FaultRecoveryComponent");
         ASSERT_NE(adapter, nullptr);
-        ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\"}")); Tick();
+        ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\"}"));
+        Tick();
         ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"failPhase\":" + std::to_string(phase)
             + ",\"command\":" + std::to_string(phase == 6 ? 2 : 1) + "}"));
         Tick();
-        if (phase == 6) { Tick(); Tick(); }
+        if (phase == 6) {
+            Tick();
+            Tick();
+        }
         ASSERT_TRUE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
         const auto jobs = Read(*adapter, "jobCount").integer;
         const auto events = Read(*adapter, "eventCount").integer;
@@ -476,7 +551,8 @@ TEST_F(ManagedCompletionTest, ResumeAlsoClearsOwnedJobAndEventFailuresWithoutRep
         ASSERT_TRUE(runtime.Resume(*adapter)) << runtime.LastDiagnostic();
         for (int frame = 0; frame < 3; ++frame) Tick();
         EXPECT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
-        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+        EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
         EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
         EXPECT_EQ(Read(*adapter, "jobCount").integer, jobs);
         EXPECT_EQ(Read(*adapter, "eventCount").integer, events);
@@ -491,14 +567,16 @@ TEST_F(ManagedCompletionTest, InvalidUtf16ExceptionMessageKeepsTheOriginalFailur
     ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"target\":\"" + object.instanceId + "\",\"failPhase\":4,\"invalidMessage\":true}"));
     Tick();
-    ASSERT_TRUE(adapter->IsRuntimeFaulted()); EXPECT_FALSE(adapter->enabled);
+    ASSERT_TRUE(adapter->IsRuntimeFaulted());
+    EXPECT_FALSE(adapter->enabled);
     const auto diagnostic = adapter->FaultDiagnostic();
     EXPECT_TRUE(diagnostic.starts_with("System.InvalidOperationException: FaultRecovery phase 4:"));
     EXPECT_NE(diagnostic.find("invalid \xEF\xBF\xBD message"), std::string::npos);
     EXPECT_EQ(diagnostic.find("EncoderFallbackException"), std::string::npos);
     EXPECT_EQ(Read(*adapter, "updateCount").integer, 1);
     Tick();
-    EXPECT_TRUE(adapter->IsRuntimeFaulted()); EXPECT_EQ(adapter->FaultDiagnostic(), diagnostic);
+    EXPECT_TRUE(adapter->IsRuntimeFaulted());
+    EXPECT_EQ(adapter->FaultDiagnostic(), diagnostic);
     EXPECT_EQ(Read(*adapter, "updateCount").integer, 1);
 }
 
@@ -519,13 +597,16 @@ TEST_F(ManagedCompletionTest, ReloadKeepsFaultLatchedUntilExplicitResumeAndLongD
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"failPhase":0,"longMessage":false})"));
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     ASSERT_TRUE(runtime.Reload(m_scene, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
-    EXPECT_TRUE(adapter->IsRuntimeFaulted()); EXPECT_FALSE(adapter->enabled);
+    EXPECT_TRUE(adapter->IsRuntimeFaulted());
+    EXPECT_FALSE(adapter->enabled);
     EXPECT_EQ(adapter->FaultDiagnostic(), diagnostic);
-    Tick(); EXPECT_EQ(Read(*adapter, "updateCount").integer, 1);
+    Tick();
+    EXPECT_EQ(Read(*adapter, "updateCount").integer, 1);
     ASSERT_TRUE(runtime.Resume(*adapter)) << runtime.LastDiagnostic();
     Tick();
     EXPECT_FALSE(adapter->IsRuntimeFaulted());
-    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1); EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "awakeCount").integer, 1);
+    EXPECT_EQ(Read(*adapter, "startCount").integer, 1);
     EXPECT_EQ(Read(*adapter, "updateCount").integer, 2);
     EXPECT_EQ(Read(*adapter, "connectCount").integer, 2);
 }
@@ -556,13 +637,15 @@ TEST_F(ManagedCompletionTest, LoadsDataAssetAndRoundTripsStructuredSettingsThrou
     auto* restoredOwner = restored->Find("Owner");
     ASSERT_NE(restoredOwner, nullptr);
     auto* component = restoredOwner->GetComponent<scene::ScriptComponent>();
-    ASSERT_NE(component, nullptr); ASSERT_EQ(component->scripts.size(), 1);
+    ASSERT_NE(component, nullptr);
+    ASSERT_EQ(component->scripts.size(), 1);
     auto* restoredAdapter = scene::ManagedScriptRuntime::Instance().FindAdapter(component->scripts.front().script.get());
     ASSERT_NE(restoredAdapter, nullptr);
     EXPECT_EQ(ReadText(*restoredAdapter, "settings"), settings);
     EXPECT_EQ(ReadText(*restoredAdapter, "weapon"), path.generic_string());
     const auto rotation = Read(*restoredAdapter, "rotation");
-    EXPECT_NEAR(rotation.z, 0.5f, testkit::kTolerance); EXPECT_NEAR(rotation.w, 0.5f, testkit::kTolerance);
+    EXPECT_NEAR(rotation.z, 0.5f, testkit::kTolerance);
+    EXPECT_NEAR(rotation.w, 0.5f, testkit::kTolerance);
     auto* restoredTarget = restored->Find("SettingsTarget");
     ASSERT_NE(restoredTarget, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*restoredAdapter, R"({"command":6})"));
@@ -634,7 +717,9 @@ TEST_F(ManagedCompletionTest, EarlierRemovalStopsRequiredDependentInSameFrameFor
         auto* dependent = Add(owner, "cs-internal:ManagedFixtures.RequiredAuthoringComponent");
         auto* peer = Add(owner, "cs-internal:ManagedFixtures.RequiredPeerComponent");
         auto* remover = Add(owner, "cs-internal:ManagedFixtures.RequirementRemovalComponent");
-        ASSERT_NE(dependent, nullptr); ASSERT_NE(peer, nullptr); ASSERT_NE(remover, nullptr);
+        ASSERT_NE(dependent, nullptr);
+        ASSERT_NE(peer, nullptr);
+        ASSERT_NE(remover, nullptr);
         Tick();
         const auto before = Read(*dependent, "updates").integer;
         ASSERT_TRUE(testkit::WriteManagedSettings(*remover, "{\"command\":" + std::to_string(command) + "}"));
@@ -652,7 +737,8 @@ TEST_F(ManagedCompletionTest, ManagedExecutionOrderMetadataControlsNativeSchedul
     auto& owner = m_scene.CreateGameObject("ManagedOrdered");
     auto* late = Add(owner, "cs-internal:ManagedFixtures.OrderedLateComponent");
     auto* early = Add(owner, "cs-internal:ManagedFixtures.OrderedEarlyComponent");
-    ASSERT_NE(late, nullptr); ASSERT_NE(early, nullptr);
+    ASSERT_NE(late, nullptr);
+    ASSERT_NE(early, nullptr);
     Tick();
     EXPECT_NEAR(owner.transform.position.x, 10.0f, testkit::kTolerance);
     ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().Reload(m_scene, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true));
@@ -685,9 +771,16 @@ public:
     SnapshotReentryScript(std::vector<int>& record, int tag, int order, std::function<void()> nested)
         : m_record(record), m_tag(tag), m_order(order), m_nested(std::move(nested)) {}
     int ExecutionOrder() const override { return m_order; }
-    void OnUpdate() override { m_record.push_back(m_tag); if (m_nested) m_nested(); }
+    void OnUpdate() override
+    {
+        m_record.push_back(m_tag);
+        if (m_nested) {
+            m_nested();
+        }
+    }
     void OnFixedUpdate() override { m_record.push_back(m_tag + 1000); }
     void OnLateUpdate() override { m_record.push_back(m_tag + 2000); }
+
 private:
     std::vector<int>& m_record;
     int m_tag, m_order;
@@ -695,8 +788,16 @@ private:
 };
 class ScriptSnapshotWorkspaceTest : public testkit::EngineFixture {
 protected:
-    void SetUp() override { EngineFixture::SetUp(); m_play = scene::Script::IsInPlayMode(); }
-    void TearDown() override { scene::Script::SetInPlayMode(m_play); EngineFixture::TearDown(); }
+    void SetUp() override
+    {
+        EngineFixture::SetUp();
+        m_play = scene::Script::IsInPlayMode();
+    }
+    void TearDown() override
+    {
+        scene::Script::SetInPlayMode(m_play);
+        EngineFixture::TearDown();
+    }
     bool m_play = false;
 };
 } /// @note namespace
@@ -731,7 +832,8 @@ TEST_F(ScriptSnapshotWorkspaceTest, NestedAndSuccessiveScenesKeepIndependentIden
     scene::LateScriptSystem{}.Update(context);
     EXPECT_EQ(record, (std::vector<int>{0,1,2,1000,1001,1002,2000,2001,2002}));
     record.clear();
-    outer.Clear(); nested.Clear();
+    outer.Clear();
+    nested.Clear();
     append(outer, 9, 0);
     scene::ScriptSystem{}.Update(context);
     EXPECT_EQ(record, (std::vector<int>{9}));
@@ -1067,10 +1169,15 @@ TEST_F(ManagedCompletionTest, WorldFamiliesUseActualClrFacadesFixedGeometryAndRe
 {
     scene::Script::SetInPlayMode(true);
     auto& owner = m_scene.CreateGameObject("WorldFamilyInterop");
-    owner.transform.position = {0, 7, 0}; scene::FlushWorldTransforms(owner);
+    owner.transform.position = {0, 7, 0};
+    scene::FlushWorldTransforms(owner);
     auto& terrain = owner.AddComponent<scene::TerrainComponent>();
-    terrain.columns = terrain.rows = 3; terrain.cellSize = 1; terrain.maxHeight = 10; terrain.InitFlat();
-    auto& water = owner.AddComponent<scene::WaterComponent>(); water.enableGerstnerWaves = false;
+    terrain.columns = terrain.rows = 3;
+    terrain.cellSize = 1;
+    terrain.maxHeight = 10;
+    terrain.InitFlat();
+    auto& water = owner.AddComponent<scene::WaterComponent>();
+    water.enableGerstnerWaves = false;
     auto& vfx = owner.AddComponent<scene::VFXComponent>();
     auto& sequence = owner.AddComponent<scene::SequencePlayerComponent>();
     auto* adapter = Add(owner, "cs-internal:ManagedFixtures.WorldFamiliesComponent");
@@ -1082,11 +1189,15 @@ TEST_F(ManagedCompletionTest, WorldFamiliesUseActualClrFacadesFixedGeometryAndRe
     EXPECT_EQ(Read(*adapter, "sampled").integer, 1);
     adapter->OnFixedUpdate();
     ASSERT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
-    EXPECT_TRUE(terrain.heightDirty); EXPECT_TRUE(terrain.colliderDirty);
+    EXPECT_TRUE(terrain.heightDirty);
+    EXPECT_TRUE(terrain.colliderDirty);
     EXPECT_NEAR(terrain.heightData[4], 0.4f, testkit::kTolerance);
-    EXPECT_TRUE(vfx.playing); EXPECT_TRUE(vfx.restartRequested);
-    ASSERT_EQ(vfx.pendingTriggers.size(), 1U); EXPECT_EQ(vfx.pendingTriggers[0], "Hit");
-    EXPECT_TRUE(sequence.pendingPlay); EXPECT_EQ(sequence.pendingSeek, 1000000000000.125);
+    EXPECT_TRUE(vfx.playing);
+    EXPECT_TRUE(vfx.restartRequested);
+    ASSERT_EQ(vfx.pendingTriggers.size(), 1U);
+    EXPECT_EQ(vfx.pendingTriggers[0], "Hit");
+    EXPECT_TRUE(sequence.pendingPlay);
+    EXPECT_EQ(sequence.pendingSeek, 1000000000000.125);
     sequence.time = sequence.pendingSeek;
     adapter->OnUpdate();
     ASSERT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
@@ -1100,7 +1211,8 @@ TEST_F(ManagedCompletionTest, WorldFamiliesUseActualClrFacadesFixedGeometryAndRe
     EXPECT_VEC3_NEAR(commands[0].a, (math::Vector3{1, 11, 1}), testkit::kTolerance);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"rejectDrawMutation":true})"));
     EXPECT_FALSE(runtime.CaptureGizmos(*adapter, false, commands));
-    EXPECT_TRUE(commands.empty()); EXPECT_TRUE(vfx.playing);
+    EXPECT_TRUE(commands.empty());
+    EXPECT_TRUE(vfx.playing);
     EXPECT_FALSE(adapter->IsRuntimeFaulted());
 }
 
@@ -1126,10 +1238,12 @@ TEST_F(ManagedCompletionTest, RetainedEditGenerationActivatesWithoutReplacingPar
     EXPECT_NE(firstPlayGeneration, originalGeneration);
     ASSERT_TRUE(runtime.Reload(play, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
     EXPECT_NE(runtime.GetAppliedGeneration(), firstPlayGeneration);
-    EXPECT_EQ(original->Generation(), originalGeneration); EXPECT_EQ(original->InstanceId(), originalInstance);
+    EXPECT_EQ(original->Generation(), originalGeneration);
+    EXPECT_EQ(original->InstanceId(), originalInstance);
     ASSERT_TRUE(runtime.ActivateRetainedGeneration(lease)) << runtime.LastDiagnostic();
     EXPECT_EQ(runtime.GetAppliedGeneration(), originalGeneration);
-    EXPECT_EQ(original->Generation(), originalGeneration); EXPECT_EQ(original->InstanceId(), originalInstance);
+    EXPECT_EQ(original->Generation(), originalGeneration);
+    EXPECT_EQ(original->InstanceId(), originalInstance);
     EXPECT_EQ(originalOwner.GetComponent<scene::ScriptComponent>()->scripts.front().script.get(), original);
     EXPECT_EQ(Read(*original, "health").integer, 10);
     runtime.ReleaseRetainedGeneration(lease);
@@ -1153,8 +1267,11 @@ TEST_F(ManagedCompletionTest, InitialPlayForkIsolatesManagedStaticsAndRestoresOr
     const std::string assembly = FBZZ_MANAGED_FIXTURE_TEST_ASSEMBLY;
     for (const uint64_t generation : {100ULL, 101ULL}) {
         scene::ManagedBridgeRequest load;
-        load.op = scene::ManagedBridgeOp::LOAD_CANDIDATE; load.generation = generation; load.flags = 1;
-        load.input = assembly.data(); load.inputBytes = static_cast<uint32_t>(assembly.size());
+        load.op = scene::ManagedBridgeOp::LOAD_CANDIDATE;
+        load.generation = generation;
+        load.flags = 1;
+        load.input = assembly.data();
+        load.inputBytes = static_cast<uint32_t>(assembly.size());
         scene::ManagedBridgeReply loaded;
         ASSERT_TRUE(runtime.Dispatch(load, loaded));
     }
@@ -1163,7 +1280,9 @@ TEST_F(ManagedCompletionTest, InitialPlayForkIsolatesManagedStaticsAndRestoresOr
     EXPECT_EQ(original->InstanceId(), originalInstance);
     EXPECT_EQ(Read(*original, "observedUpdates").integer, 1);
     for (const uint64_t generation : {100ULL, 101ULL}) {
-        scene::ManagedBridgeRequest retire; retire.op = scene::ManagedBridgeOp::RETIRE_GENERATION; retire.generation = generation;
+        scene::ManagedBridgeRequest retire;
+        retire.op = scene::ManagedBridgeOp::RETIRE_GENERATION;
+        retire.generation = generation;
         scene::ManagedBridgeReply retired;
         ASSERT_TRUE(runtime.Dispatch(retire, retired));
     }
@@ -1201,42 +1320,62 @@ TEST_F(ManagedCompletionTest, TypedReferencesLoadForwardPeersAndReloadExactBirth
     bodyOwner.AddComponent<scene::RigidBodyComponent>();
     auto* first = Add(owner, "cs-internal:ManagedFixtures.TypedReferenceComponent");
     auto* second = Add(owner, "cs-internal:ManagedFixtures.TypedReferenceComponent");
-    ASSERT_NE(first, nullptr); ASSERT_NE(second, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
     const std::string savedId = second->SavedScriptId(), originalBirth = second->ReferenceBirth();
     const std::string settings = "{\"target\":{\"$component\":{\"kind\":\"script\",\"ownerGuid\":\"" + owner.instanceId
         + "\",\"componentKind\":4294967295,\"savedScriptId\":\"" + savedId
         + "\",\"typeKey\":\"cs-internal:ManagedFixtures.TypedReferenceComponent\"}},\"bodies\":[{\"$component\":{\"kind\":\"native\",\"ownerGuid\":\""
         + bodyOwner.instanceId + "\",\"componentKind\":1,\"savedScriptId\":\"\",\"typeKey\":\"\"}}],\"material\":\"guid:missing-material\",\"texture\":\"guid:missing-texture\"}";
     ASSERT_TRUE(testkit::WriteManagedSettings(*first, settings));
-    std::string snapshot; ASSERT_TRUE(first->ReadSettingsSnapshot(snapshot));
+    std::string snapshot;
+    ASSERT_TRUE(first->ReadSettingsSnapshot(snapshot));
     EXPECT_NE(snapshot.find("\"scriptBirth\":\"" + originalBirth + "\""), std::string::npos);
     EXPECT_NE(snapshot.find("\"componentLifetime\":\"" + std::to_string(m_scene.GetComponentLifetime<scene::RigidBodyComponent>(bodyOwner.GetID())) + "\""), std::string::npos);
-    const std::string text = scene::SceneSerializer::SaveToText(m_scene); ASSERT_FALSE(text.empty());
-    auto restored = scene::SceneSerializer::LoadDataFromText(text, "typed-references.fbzz"); ASSERT_NE(restored, nullptr);
-    auto* restoredOwner = restored->Find("TypedOwner"); ASSERT_NE(restoredOwner, nullptr);
-    auto* restoredEntries = restoredOwner->GetComponent<scene::ScriptComponent>(); ASSERT_NE(restoredEntries, nullptr); ASSERT_EQ(restoredEntries->scripts.size(), 2);
+    const std::string text = scene::SceneSerializer::SaveToText(m_scene);
+    ASSERT_FALSE(text.empty());
+    auto restored = scene::SceneSerializer::LoadDataFromText(text, "typed-references.fbzz");
+    ASSERT_NE(restored, nullptr);
+    auto* restoredOwner = restored->Find("TypedOwner");
+    ASSERT_NE(restoredOwner, nullptr);
+    auto* restoredEntries = restoredOwner->GetComponent<scene::ScriptComponent>();
+    ASSERT_NE(restoredEntries, nullptr);
+    ASSERT_EQ(restoredEntries->scripts.size(), 2);
     auto& runtime = scene::ManagedScriptRuntime::Instance();
     auto* restoredFirst = runtime.FindAdapter(restoredEntries->scripts[0].script.get());
-    auto* restoredSecond = runtime.FindAdapter(restoredEntries->scripts[1].script.get()); ASSERT_NE(restoredFirst, nullptr); ASSERT_NE(restoredSecond, nullptr);
+    auto* restoredSecond = runtime.FindAdapter(restoredEntries->scripts[1].script.get());
+    ASSERT_NE(restoredFirst, nullptr);
+    ASSERT_NE(restoredSecond, nullptr);
     ASSERT_TRUE(restoredFirst->ReadSettingsSnapshot(snapshot));
-    EXPECT_EQ(restoredSecond->SavedScriptId(), savedId); EXPECT_NE(restoredSecond->ReferenceBirth(), originalBirth);
+    EXPECT_EQ(restoredSecond->SavedScriptId(), savedId);
+    EXPECT_NE(restoredSecond->ReferenceBirth(), originalBirth);
     EXPECT_NE(snapshot.find("\"scriptBirth\":\"" + restoredSecond->ReferenceBirth() + "\""), std::string::npos);
-    EXPECT_NE(snapshot.find("guid:missing-material"), std::string::npos); EXPECT_NE(snapshot.find("guid:missing-texture"), std::string::npos);
+    EXPECT_NE(snapshot.find("guid:missing-material"), std::string::npos);
+    EXPECT_NE(snapshot.find("guid:missing-texture"), std::string::npos);
     restored.reset();
     auto prefab = toml::parse(text);
     scene::RemapPrefabObjectReferences(prefab, {{owner.instanceId, "clone-owner-guid"}, {bodyOwner.instanceId, "clone-body-guid"}});
-    std::ostringstream prefabText; prefabText << prefab;
-    auto instance = scene::SceneSerializer::LoadDataFromText(prefabText.str(), "typed-prefab.fbzz"); ASSERT_NE(instance, nullptr);
-    auto* instanceOwner = instance->Find("TypedOwner"); ASSERT_NE(instanceOwner, nullptr);
-    auto* instanceEntries = instanceOwner->GetComponent<scene::ScriptComponent>(); ASSERT_NE(instanceEntries, nullptr); ASSERT_EQ(instanceEntries->scripts.size(), 2);
-    auto* instanceFirst = runtime.FindAdapter(instanceEntries->scripts[0].script.get()); ASSERT_NE(instanceFirst, nullptr);
+    std::ostringstream prefabText;
+    prefabText << prefab;
+    auto instance = scene::SceneSerializer::LoadDataFromText(prefabText.str(), "typed-prefab.fbzz");
+    ASSERT_NE(instance, nullptr);
+    auto* instanceOwner = instance->Find("TypedOwner");
+    ASSERT_NE(instanceOwner, nullptr);
+    auto* instanceEntries = instanceOwner->GetComponent<scene::ScriptComponent>();
+    ASSERT_NE(instanceEntries, nullptr);
+    ASSERT_EQ(instanceEntries->scripts.size(), 2);
+    auto* instanceFirst = runtime.FindAdapter(instanceEntries->scripts[0].script.get());
+    ASSERT_NE(instanceFirst, nullptr);
     ASSERT_TRUE(instanceFirst->ReadSettingsSnapshot(snapshot));
-    EXPECT_NE(snapshot.find("clone-owner-guid"), std::string::npos); EXPECT_NE(snapshot.find("clone-body-guid"), std::string::npos);
-    EXPECT_EQ(snapshot.find(owner.instanceId), std::string::npos); EXPECT_EQ(snapshot.find(bodyOwner.instanceId), std::string::npos);
+    EXPECT_NE(snapshot.find("clone-owner-guid"), std::string::npos);
+    EXPECT_NE(snapshot.find("clone-body-guid"), std::string::npos);
+    EXPECT_EQ(snapshot.find(owner.instanceId), std::string::npos);
+    EXPECT_EQ(snapshot.find(bodyOwner.instanceId), std::string::npos);
     instance.reset();
     const uint64_t previousPeer = second->InstanceId();
     ASSERT_TRUE(runtime.Reload(m_scene, FBZZ_MANAGED_FIXTURE_V2_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
-    EXPECT_NE(second->InstanceId(), previousPeer); EXPECT_EQ(second->ReferenceBirth(), originalBirth);
+    EXPECT_NE(second->InstanceId(), previousPeer);
+    EXPECT_EQ(second->ReferenceBirth(), originalBirth);
     ASSERT_TRUE(first->ReadSettingsSnapshot(snapshot));
     EXPECT_NE(snapshot.find("\"scriptBirth\":\"" + originalBirth + "\""), std::string::npos);
     EXPECT_NE(snapshot.find("\"scriptInstanceId\":\"" + std::to_string(second->InstanceId()) + "\""), std::string::npos);
@@ -1246,18 +1385,23 @@ TEST_F(ManagedCompletionTest, TypedReferencesLoadForwardPeersAndReloadExactBirth
 TEST_F(ManagedCompletionTest, RuntimeDataAssetLoadStreamsLargeJapanesePathWithoutRunningConstructor)
 {
     const auto path = m_temp.Path() / std::filesystem::path(u8"大きな設定.fzdata");
-    toml::table data; data.insert("type", "ManagedFixtures.LargePortableProfileDataAsset");
+    toml::table data;
+    data.insert("type", "ManagedFixtures.LargePortableProfileDataAsset");
     data.insert("text", std::string(18U * 1024U * 1024U, 'x') + "終端");
     toml::array values; for (int index = 0; index <= 40000; ++index) values.push_back(index); data.insert("values", std::move(values));
-    std::ostringstream file; file << data; ASSERT_GT(file.str().size(), 16U * 1024U * 1024U);
+    std::ostringstream file;
+    file << data;
+    ASSERT_GT(file.str().size(), 16U * 1024U * 1024U);
     ASSERT_TRUE(util::file_io::WriteText(path, file.str()));
     auto& owner = m_scene.CreateGameObject("LargeAssetReader");
-    auto* adapter = Add(owner, "cs-internal:ManagedFixtures.LargeDataAssetLoadComponent"); ASSERT_NE(adapter, nullptr);
+    auto* adapter = Add(owner, "cs-internal:ManagedFixtures.LargeDataAssetLoadComponent");
+    ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"profile\":\"" + util::path_util::ToUtf8(path) + "\"}"));
     Tick();
     EXPECT_FALSE(adapter->IsRuntimeFaulted()) << adapter->FaultDiagnostic();
     EXPECT_EQ(Read(*adapter, "textLength").integer, 18 * 1024 * 1024 + 2);
-    EXPECT_EQ(Read(*adapter, "lastValue").integer, 40000); EXPECT_EQ(Read(*adapter, "tailValid").integer, 1);
+    EXPECT_EQ(Read(*adapter, "lastValue").integer, 40000);
+    EXPECT_EQ(Read(*adapter, "tailValid").integer, 1);
     EXPECT_EQ(Read(*adapter, "constructorCalls").integer, 0);
 }
 

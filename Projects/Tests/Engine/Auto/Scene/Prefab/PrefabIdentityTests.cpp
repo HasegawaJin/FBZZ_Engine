@@ -178,29 +178,34 @@ TEST_F(PrefabIdentityTest, DestroyedSceneAddressAndEntityIdCannotReviveAnOldPool
     std::optional<scene::Scene> storage(std::in_place);
     const auto* address = &*storage;
     auto& old = storage->CreateGameObject("Pooled");
-    const auto oldId = old.GetID(); old.prefabAssetPath = m_reference;
+    const auto oldId = old.GetID();
+    old.prefabAssetPath = m_reference;
     ASSERT_TRUE(scene::PrefabPool::Despawn(*storage, old));
     ASSERT_EQ(scene::PrefabPool::AvailableCount(*storage, m_reference), 1u);
     storage.reset();
     storage.emplace();
     ASSERT_EQ(&*storage, address);
     auto& unrelated = storage->CreateGameObject("Unrelated");
-    ASSERT_EQ(unrelated.GetID(), oldId); unrelated.SetActive(false);
+    ASSERT_EQ(unrelated.GetID(), oldId);
+    unrelated.SetActive(false);
     EXPECT_EQ(scene::PrefabPool::AvailableCount(*storage, m_reference), 0u);
     EXPECT_EQ(scene::PrefabPool::Spawn(*storage, m_reference, {}, math::Quaternion::Identity()), nullptr);
-    EXPECT_FALSE(unrelated.activeSelf()); EXPECT_EQ(unrelated.name, "Unrelated");
+    EXPECT_FALSE(unrelated.activeSelf());
+    EXPECT_EQ(unrelated.name, "Unrelated");
 }
 
 /// @brief Clear and move do not carry pool entries into another scene lifetime.
 TEST_F(PrefabIdentityTest, ClearAndMoveDoNotCarryPoolEntriesIntoAnotherSceneLifetime)
 {
     scene::Scene source, destination;
-    auto& pooled = source.CreateGameObject("Pooled"); pooled.prefabAssetPath = m_reference;
+    auto& pooled = source.CreateGameObject("Pooled");
+    pooled.prefabAssetPath = m_reference;
     ASSERT_TRUE(scene::PrefabPool::Despawn(source, pooled));
     destination = std::move(source);
     EXPECT_EQ(scene::PrefabPool::AvailableCount(destination, m_reference), 0u);
     EXPECT_EQ(scene::PrefabPool::AvailableCount(source, m_reference), 0u);
-    auto* moved = destination.Find("Pooled"); ASSERT_NE(moved, nullptr);
+    auto* moved = destination.Find("Pooled");
+    ASSERT_NE(moved, nullptr);
     ASSERT_TRUE(scene::PrefabPool::Despawn(destination, *moved));
     destination.Clear();
     EXPECT_EQ(scene::PrefabPool::AvailableCount(destination, m_reference), 0u);
@@ -210,7 +215,8 @@ TEST_F(PrefabIdentityTest, ClearAndMoveDoNotCarryPoolEntriesIntoAnotherSceneLife
 TEST_F(PrefabIdentityTest, RejectsReturningAnObjectOwnedByAnotherScene)
 {
     scene::Scene source, other;
-    auto& pooled = source.CreateGameObject("Pooled"); pooled.prefabAssetPath = m_reference;
+    auto& pooled = source.CreateGameObject("Pooled");
+    pooled.prefabAssetPath = m_reference;
     EXPECT_FALSE(scene::PrefabPool::Despawn(other, pooled));
     EXPECT_TRUE(pooled.activeSelf());
     EXPECT_EQ(scene::PrefabPool::AvailableCount(source, m_reference), 0u);

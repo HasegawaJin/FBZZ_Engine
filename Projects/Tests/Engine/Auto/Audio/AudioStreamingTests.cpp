@@ -42,7 +42,11 @@ public:
     uint32_t next = 1;
     bool Init() override { return true; }
     void Shutdown() override { voices.clear(); }
-    bool RebuildBuses(const audio::BusDesc*, size_t) override { voices.clear(); return true; }
+    bool RebuildBuses(const audio::BusDesc*, size_t) override
+    {
+        voices.clear();
+        return true;
+    }
     void SetBusVolume(audio::BusIndex, float) override {}
     void SetBusLowPass(audio::BusIndex, float) override {}
     void SetBusReverb(audio::BusIndex, float, float, float) override {}
@@ -101,7 +105,9 @@ protected:
     }
     void TearDown() override {
         m_audio.Shutdown();
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         testkit::EngineFixture::TearDown();
     }
     std::string WriteWave(const std::vector<uint8_t>& pcm) {
@@ -110,10 +116,18 @@ protected:
         const auto number = [&](uint32_t value, unsigned bytes) {
             for (unsigned i = 0; i < bytes; ++i) file.put(static_cast<char>((value >> (8 * i)) & 255));
         };
-        file.write("RIFF", 4); number(36 + static_cast<uint32_t>(pcm.size()), 4);
-        file.write("WAVEfmt ", 8); number(16, 4); number(1, 2); number(1, 2);
-        number(48000, 4); number(96000, 4); number(2, 2); number(16, 2);
-        file.write("data", 4); number(static_cast<uint32_t>(pcm.size()), 4);
+        file.write("RIFF", 4);
+        number(36 + static_cast<uint32_t>(pcm.size()), 4);
+        file.write("WAVEfmt ", 8);
+        number(16, 4);
+        number(1, 2);
+        number(1, 2);
+        number(48000, 4);
+        number(96000, 4);
+        number(2, 2);
+        number(16, 2);
+        file.write("data", 4);
+        number(static_cast<uint32_t>(pcm.size()), 4);
         file.write(static_cast<const char*>(static_cast<const void*>(pcm.data())), static_cast<std::streamsize>(pcm.size()));
         return path.generic_string();
     }
@@ -172,7 +186,9 @@ TEST_F(AudioStreamingTest, NativeStreamStopsWhilePausedAndRebuildsBusesWithoutKe
     ASSERT_HRESULT_SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, endpoints.GetAddressOf()));
     UINT endpointCount = 0;
     ASSERT_HRESULT_SUCCEEDED(endpoints->GetCount(&endpointCount));
-    if (endpointCount == 0) GTEST_SKIP() << "No active audio output endpoint is available";
+    if (endpointCount == 0) {
+        GTEST_SKIP() << "No active audio output endpoint is available";
+    }
 
     audio::XAudio2Device device;
     ASSERT_TRUE(device.Init());

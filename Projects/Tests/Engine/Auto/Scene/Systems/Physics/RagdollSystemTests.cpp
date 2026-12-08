@@ -132,19 +132,33 @@ TEST_F(RagdollSystemTest, StartWaitsForAnimatorModelAndBoneEntities)
 /// @brief Disable inactive hierarchy and end release all grips.
 TEST_F(RagdollSystemTest, DisableInactiveHierarchyAndEndReleaseAllGrips)
 {
-    Actor().AddComponent<scene::AnimatorComponent>();PrepareModel();PrepareBones();
-    Ragdoll().activateOnStart=true;Ragdoll().blendOut=0;
+    Actor().AddComponent<scene::AnimatorComponent>();
+    PrepareModel();
+    PrepareBones();
+    Ragdoll().activateOnStart = true;
+    Ragdoll().blendOut = 0;
     for(int action=0;action<3;++action) {
-        Ragdoll().enabled=true;Actor().SetActive(true);
-        Ragdoll().beginRequested=true;Ragdoll().activeRequested=true;Tick();
+        Ragdoll().enabled = true;
+        Actor().SetActive(true);
+        Ragdoll().beginRequested = true;
+        Ragdoll().activeRequested = true;
+        Tick();
         ASSERT_NE(Ragdoll().runtime.rig,nullptr);
         auto& controls=Ragdoll().runtime.rig->Controls();
-        const auto body=controls.BodyState("Body");ASSERT_TRUE(body.valid);
-        physics::XPBDGripSettings settings;settings.breakForce=0;
+        const auto body = controls.BodyState("Body");
+        ASSERT_TRUE(body.valid);
+        physics::XPBDGripSettings settings;
+        settings.breakForce = 0;
         ASSERT_TRUE(controls.Grab("Body",nullptr,body.position,settings));
-        if(action==0)Ragdoll().enabled=false;
-        if(action==1)Actor().SetActive(false);
-        if(action==2)Ragdoll().endRequested=true;
+        if (action == 0) {
+            Ragdoll().enabled = false;
+        }
+        if (action == 1) {
+            Actor().SetActive(false);
+        }
+        if (action == 2) {
+            Ragdoll().endRequested = true;
+        }
         Tick();
         EXPECT_EQ(controls.GrabState("Body").status,physics::XPBDGripStatus::RELEASED);
         EXPECT_FALSE(controls.HasGrabs());
@@ -185,8 +199,11 @@ TEST_F(RagdollSystemTest, PauseReleasesGripsWhenDisabledOrAncestorInactive)
         EXPECT_TRUE(controls.HasGrabs());
         EXPECT_TRUE(Ragdoll().endRequested);
 
-        if (disableComponent) Ragdoll().enabled = false;
-        else parent.SetActive(false);
+        if (disableComponent) {
+            Ragdoll().enabled = false;
+        } else {
+            parent.SetActive(false);
+        }
 
         Tick(0.5f, false);
 
@@ -198,25 +215,34 @@ TEST_F(RagdollSystemTest, PauseReleasesGripsWhenDisabledOrAncestorInactive)
 /// @brief Physics asset reload is transactional and serialized reference survives.
 TEST_F(RagdollSystemTest, PhysicsAssetReloadIsTransactionalAndSerializedReferenceSurvives)
 {
-    Actor().AddComponent<scene::AnimatorComponent>(); PrepareModel(); PrepareBones();
-    testkit::TempDir temp("ragdoll-system"); ASSERT_TRUE(temp.IsValid());
+    Actor().AddComponent<scene::AnimatorComponent>();
+    PrepareModel();
+    PrepareBones();
+    testkit::TempDir temp("ragdoll-system");
+    ASSERT_TRUE(temp.IsValid());
     const auto path=temp.File("Actor.ragdoll").string();
     scene::RagdollDefinition definition;
-    scene::RagdollBodyDefinition body; body.bone="Body"; body.shape=scene::RagdollBodyShape::SPHERE; body.mass=7;
+    scene::RagdollBodyDefinition body;
+    body.bone = "Body";
+    body.shape = scene::RagdollBodyShape::SPHERE;
+    body.mass = 7;
     definition.bodies.push_back(body);
     ASSERT_TRUE(WriteRagdollDefinition(path,definition));
-    Ragdoll().physicsAssetPath=path; Ragdoll().activateOnStart=true;
+    Ragdoll().physicsAssetPath = path;
+    Ragdoll().activateOnStart = true;
     Tick();
     ASSERT_EQ(Ragdoll().runtimeStatus,scene::RagdollStatus::Running);
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),7,1.0e-6f);
     auto* original=Ragdoll().runtime.rig.get();
     ASSERT_TRUE(util::file_io::WriteTextAtomic(path,"[ragdoll]\nversion=99\n"));
-    asset::AssetManager::BumpAssetGeneration(); Tick();
+    asset::AssetManager::BumpAssetGeneration();
+    Tick();
     EXPECT_EQ(Ragdoll().runtime.rig.get(),original);
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),7,1.0e-6f);
     definition.bodies[0].mass=11;
     ASSERT_TRUE(WriteRagdollDefinition(path,definition));
-    asset::AssetManager::BumpAssetGeneration(); Tick();
+    asset::AssetManager::BumpAssetGeneration();
+    Tick();
     EXPECT_NEAR(Ragdoll().runtime.rig->GetBody(0)->GetMass(),11,1.0e-6f);
     EXPECT_EQ(Ragdoll().runtimeStatus,scene::RagdollStatus::Running);
     scene::RagdollComponent copied=Ragdoll();
@@ -616,37 +642,58 @@ TEST_F(RagdollSystemTest, PausePreservesGuardPoseAndDefersPendingInputUntilResum
 /// @brief Managed removal releases active contact solver and readd gets fresh rig.
 TEST_F(RagdollSystemTest, ManagedRemovalReleasesActiveContactSolverAndReaddGetsFreshRig)
 {
-    Actor().AddComponent<scene::AnimatorComponent>(); PrepareModel(); PrepareBones();
-    Ragdoll().beginRequested = true; Ragdoll().contactWorld = true;
-    physics::OBBCollider floor{{20, 1, 20}}; floor.Update({0, -1, 0}, math::Quaternion::Identity());
+    Actor().AddComponent<scene::AnimatorComponent>();
+    PrepareModel();
+    PrepareBones();
+    Ragdoll().beginRequested = true;
+    Ragdoll().contactWorld = true;
+    physics::OBBCollider floor{{20, 1, 20}};
+    floor.Update({0, -1, 0}, math::Quaternion::Identity());
     const physics::PhysicsMaterial material;
-    m_world.BeginSceneSync(); m_world.Registry().SyncCollider({}, physics::ColliderInstance{&floor, nullptr, &material, math::Vector3::ZERO, false, 0}); m_world.EndSceneSync();
+    m_world.BeginSceneSync();
+    m_world.Registry().SyncCollider({}, physics::ColliderInstance{&floor, nullptr, &material, math::Vector3::ZERO, false, 0});
+    m_world.EndSceneSync();
     Tick();
     ASSERT_NE(Ragdoll().runtime.rig, nullptr);
-    auto& rig = *Ragdoll().runtime.rig; ASSERT_GT(rig.GetBodyCount(), 0);
-    ASSERT_NE(rig.GetBody(0), nullptr); rig.GetBody(0)->SetPosition({0, -0.1f, 0}); rig.RefreshContacts(&m_world);
+    auto& rig = *Ragdoll().runtime.rig;
+    ASSERT_GT(rig.GetBodyCount(), 0);
+    ASSERT_NE(rig.GetBody(0), nullptr);
+    rig.GetBody(0)->SetPosition({0, -0.1f, 0});
+    rig.RefreshContacts(&m_world);
     ASSERT_GT(rig.GetContactCount(), 0);
     const uint64_t original = m_scene.GetComponentLifetime<scene::RagdollComponent>(m_actor);
     const uint64_t animator = m_scene.GetComponentLifetime<scene::AnimatorComponent>(m_actor);
     using Controls = scene::managed_detail::ManagedObjectControls;
     const auto kind = static_cast<uint32_t>(scene::ManagedNativeComponentKind::RAGDOLL);
-    bool exists = false; uint64_t held = original;
+    bool exists = false;
+    uint64_t held = original;
     ASSERT_EQ(Controls::Component(Actor(), kind, scene::ManagedBridgeOp::COMPONENT_REMOVE, exists), scene::ManagedBridgeStatus::OK);
     EXPECT_TRUE(exists);
     ASSERT_EQ(Controls::Component(Actor(), kind, scene::ManagedBridgeOp::COMPONENT_READ, exists, &held), scene::ManagedBridgeStatus::OK);
-    EXPECT_FALSE(exists); EXPECT_EQ(held, 0U);
+    EXPECT_FALSE(exists);
+    EXPECT_EQ(held, 0U);
     Controls::FlushScriptRemovals(m_scene);
     EXPECT_EQ(Actor().GetComponent<scene::RagdollComponent>(), nullptr);
     EXPECT_EQ(m_scene.GetComponentLifetime<scene::AnimatorComponent>(m_actor), animator);
-    EXPECT_TRUE(m_world.Registry().GetConstraints().empty()); m_world.Step(1.0f / 60.0f); Tick();
+    EXPECT_TRUE(m_world.Registry().GetConstraints().empty());
+    m_world.Step(1.0f / 60.0f);
+    Tick();
     const auto hits = m_world.Query().RaycastAll({0, 2, 0}, {0, -1, 0}, 10);
-    ASSERT_EQ(hits.size(), 1U); EXPECT_EQ(hits[0].collider, &floor);
+    ASSERT_EQ(hits.size(), 1U);
+    EXPECT_EQ(hits[0].collider, &floor);
     uint64_t replacement = 0;
     ASSERT_EQ(Controls::Component(Actor(), kind, scene::ManagedBridgeOp::COMPONENT_ADD, exists, &replacement), scene::ManagedBridgeStatus::OK);
-    EXPECT_TRUE(exists); EXPECT_NE(replacement, original); EXPECT_EQ(Ragdoll().runtime.rig, nullptr);
-    EXPECT_FALSE(Ragdoll().beginRequested); EXPECT_TRUE(Ragdoll().pendingImpulses.empty());
-    Ragdoll().beginRequested = true; Tick(); ASSERT_NE(Ragdoll().runtime.rig, nullptr); EXPECT_GT(Ragdoll().runtimeBodyCount, 0);
-    m_world.BeginSceneSync(); m_world.EndSceneSync();
+    EXPECT_TRUE(exists);
+    EXPECT_NE(replacement, original);
+    EXPECT_EQ(Ragdoll().runtime.rig, nullptr);
+    EXPECT_FALSE(Ragdoll().beginRequested);
+    EXPECT_TRUE(Ragdoll().pendingImpulses.empty());
+    Ragdoll().beginRequested = true;
+    Tick();
+    ASSERT_NE(Ragdoll().runtime.rig, nullptr);
+    EXPECT_GT(Ragdoll().runtimeBodyCount, 0);
+    m_world.BeginSceneSync();
+    m_world.EndSceneSync();
 }
 
 } /// @note namespace fbzz::tests

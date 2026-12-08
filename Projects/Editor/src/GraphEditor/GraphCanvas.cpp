@@ -43,7 +43,10 @@ constexpr float PROGRESS_BAR_HEIGHT = 3.0f;
 constexpr ImU32 PROGRESS_DEFAULT_COLOR = IM_COL32(120, 210, 255, 235);
 constexpr ImU32 PROGRESS_TRACK_COLOR   = IM_COL32(20, 24, 30, 180);
 
-ImU32 Or(ImU32 color, ImU32 fallback) { return color != 0 ? color : fallback; }
+ImU32 Or(ImU32 color, ImU32 fallback)
+{
+    return color != 0 ? color : fallback;
+}
 
 /// @brief 直前のアイテム (通常はタイトル帯のグループ) を最小幅まで右へ詰める。
 /// @note ImNodes はノード内アイテムの最大幅をノード幅にするので、これだけで下限が効く。高さ 0 の
@@ -80,23 +83,32 @@ float SafeTextScale(float scale)
 ImNodesPinShape ToImNodesPinShape(GraphPinShape shape)
 {
     switch (shape) {
-    case GraphPinShape::Circle:          return ImNodesPinShape_Circle;
-    case GraphPinShape::Triangle:        return ImNodesPinShape_Triangle;
-    case GraphPinShape::TriangleFilled:  return ImNodesPinShape_TriangleFilled;
-    case GraphPinShape::Quad:            return ImNodesPinShape_Quad;
-    case GraphPinShape::QuadFilled:      return ImNodesPinShape_QuadFilled;
+    case GraphPinShape::Circle:
+        return ImNodesPinShape_Circle;
+    case GraphPinShape::Triangle:
+        return ImNodesPinShape_Triangle;
+    case GraphPinShape::TriangleFilled:
+        return ImNodesPinShape_TriangleFilled;
+    case GraphPinShape::Quad:
+        return ImNodesPinShape_Quad;
+    case GraphPinShape::QuadFilled:
+        return ImNodesPinShape_QuadFilled;
     case GraphPinShape::CircleFilled:
-    default:                              return ImNodesPinShape_CircleFilled;
+    default:
+        return ImNodesPinShape_CircleFilled;
     }
 }
 
 float ToImNodesLinkPattern(GraphLinkPattern pattern)
 {
     switch (pattern) {
-    case GraphLinkPattern::Dashed: return static_cast<float>(ImNodesLinkPattern_Dashed);
-    case GraphLinkPattern::Dotted: return static_cast<float>(ImNodesLinkPattern_Dotted);
+    case GraphLinkPattern::Dashed:
+        return static_cast<float>(ImNodesLinkPattern_Dashed);
+    case GraphLinkPattern::Dotted:
+        return static_cast<float>(ImNodesLinkPattern_Dotted);
     case GraphLinkPattern::Solid:
-    default:                        return static_cast<float>(ImNodesLinkPattern_Solid);
+    default:
+        return static_cast<float>(ImNodesLinkPattern_Solid);
     }
 }
 
@@ -208,9 +220,15 @@ void GraphCanvas::ClearSelection()
     m_pendingSelection.clear();
 }
 
-void GraphCanvas::RequestFrameAll() { m_frameAllRequested = true; }
+void GraphCanvas::RequestFrameAll()
+{
+    m_frameAllRequested = true;
+}
 
-void GraphCanvas::RequestFrameSelection() { m_frameSelectionRequested = true; }
+void GraphCanvas::RequestFrameSelection()
+{
+    m_frameSelectionRequested = true;
+}
 
 void GraphCanvas::ResetView()
 {

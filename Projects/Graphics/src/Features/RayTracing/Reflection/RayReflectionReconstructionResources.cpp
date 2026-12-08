@@ -26,11 +26,15 @@ void AppendEpoch(std::vector<uint32_t>& key, ResourceEpoch epoch)
     AppendVersion(key, epoch.GetInstanceId());
     AppendVersion(key, epoch.GetGeneration());
 }
-void AppendFloat(std::vector<uint32_t>& key, float value) { key.push_back(std::bit_cast<uint32_t>(value)); }
+void AppendFloat(std::vector<uint32_t>& key, float value)
+{
+    key.push_back(std::bit_cast<uint32_t>(value));
+}
 void AppendTexture(std::vector<uint32_t>& key, ResourceHandle<TextureTag> handle,
     ResourceManager& resources, bool& knownContent, const RenderTexturePublication* publication = nullptr)
 {
-    key.push_back(handle.id); key.push_back(handle.gen);
+    key.push_back(handle.id);
+    key.push_back(handle.gen);
     const auto* texture = resources.Get(handle);
     const auto version = texture ? texture->GetContentVersion() : 0;
     AppendVersion(key, version);
@@ -81,7 +85,9 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
             resources.Release(history);
         }
         resources.Release(state.output);
-        state.surfaces = {}; state.histories = {}; state.output = {};
+        state.surfaces = {};
+        state.histories = {};
+        state.output = {};
         state.width = state.height = state.surfaceReadIndex = 0;
         return reject();
     }
@@ -111,8 +117,11 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
             resources.Release(history);
         }
         resources.Release(state.output);
-        state.surfaces = {}; state.histories = {}; state.output = {};
-        state.historyValid = false; state.surfaceReadIndex = 0;
+        state.surfaces = {};
+        state.histories = {};
+        state.output = {};
+        state.historyValid = false;
+        state.surfaceReadIndex = 0;
         const auto count = static_cast<uint32_t>(pixelCount);
         // Null initial data avoids an in-frame upload/Flush; resetHistory writes every output record before reading it.
         for (auto& surface : state.surfaces) {
@@ -122,7 +131,8 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
             history = resources.Buffers().CreateRWStructured(nullptr, count, sizeof(RayReflectionHistoryRecord));
         }
         state.output = resources.RenderTargets().CreateComputeTexture(context.width, context.height);
-        state.width = context.width; state.height = context.height;
+        state.width = context.width;
+        state.height = context.height;
     }
     const auto* currentConstants = resources.Get(state.constants);
     if (!currentConstants || currentConstants->GetSize() < sizeof(RayReflectionReconstructionConstants)) {
@@ -153,16 +163,24 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     AppendVersion(key, rayView.reflection.pathScene.contentRevision);
     AppendVersion(key, resources.Shaders().Version());
     AppendEpoch(key, resources.Lifetime().CurrentEpoch());
-    key.push_back(context.width); key.push_back(context.height); key.push_back(context.cullingMask);
+    key.push_back(context.width);
+    key.push_back(context.height);
+    key.push_back(context.cullingMask);
     const auto& camera = context.camera;
     for (float value : {camera.m_fovY, camera.m_aspect, camera.m_near, camera.m_far, camera.m_orthoHeight}) {
         AppendFloat(key, value);
     }
     key.push_back(static_cast<uint32_t>(camera.m_projection));
-    key.push_back(quality.reflectionSamples); key.push_back(quality.historyLimit); key.push_back(quality.spatialRadius);
-    key.push_back(quality.glassBoundaryLimit); AppendFloat(key, quality.maxTraceDistance);
-    key.push_back(quality.reflectionResolutionDivisor); key.push_back(quality.glassStochastic ? 1u : 0u);
-    key.push_back(rayView.reflection.resolutionDivisor); key.push_back(traceWidth); key.push_back(traceHeight);
+    key.push_back(quality.reflectionSamples);
+    key.push_back(quality.historyLimit);
+    key.push_back(quality.spatialRadius);
+    key.push_back(quality.glassBoundaryLimit);
+    AppendFloat(key, quality.maxTraceDistance);
+    key.push_back(quality.reflectionResolutionDivisor);
+    key.push_back(quality.glassStochastic ? 1u : 0u);
+    key.push_back(rayView.reflection.resolutionDivisor);
+    key.push_back(traceWidth);
+    key.push_back(traceHeight);
     std::vector<uint32_t> cameraKey;
     for (float value : {camera.m_position.x, camera.m_position.y, camera.m_position.z,
         camera.m_rotation.x, camera.m_rotation.y, camera.m_rotation.z, camera.m_rotation.w}) {
@@ -243,10 +261,15 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     state.cameraKey = std::move(cameraKey);
     auto& constants = state.constantsData;
     constants = {};
-    constants.cameraPosition = basis.cameraPosition; constants.cameraPosition.w = static_cast<float>(basis.orthographic);
-    constants.cameraRight = basis.cameraRight; constants.cameraUp = basis.cameraUp; constants.cameraForward = basis.cameraForward;
-    constants.width = context.width; constants.height = context.height;
-    constants.traceWidth = traceWidth; constants.traceHeight = traceHeight;
+    constants.cameraPosition = basis.cameraPosition;
+    constants.cameraPosition.w = static_cast<float>(basis.orthographic);
+    constants.cameraRight = basis.cameraRight;
+    constants.cameraUp = basis.cameraUp;
+    constants.cameraForward = basis.cameraForward;
+    constants.width = context.width;
+    constants.height = context.height;
+    constants.traceWidth = traceWidth;
+    constants.traceHeight = traceHeight;
     constants.resolutionDivisor = rayView.reflection.resolutionDivisor;
     constants.resetHistory = reset ? 1u : 0u;
     constants.temporalAllowed = knownContent ? 1u : 0u;
@@ -259,10 +282,13 @@ bool PrepareRayReflectionReconstruction(RenderPassContext& context, RenderViewRe
     constants.constantEnvironmentRadiance = {rayView.reflection.constantEnvironmentRadiance.x,
         rayView.reflection.constantEnvironmentRadiance.y, rayView.reflection.constantEnvironmentRadiance.z,
         rayView.reflection.constantEnvironmentKnown ? 1.0f : 0.0f};
-    constants.nearDistance = camera.m_near; constants.farDistance = camera.m_far;
+    constants.nearDistance = camera.m_near;
+    constants.farDistance = camera.m_far;
     constants.cameraMotion = cameraMotion ? 1u : 0u;
-    constants.previousJitterX = state.previousJitterX; constants.previousJitterY = state.previousJitterY;
-    constants.currentJitterX = context.taaJitterNdcX; constants.currentJitterY = context.taaJitterNdcY;
+    constants.previousJitterX = state.previousJitterX;
+    constants.previousJitterY = state.previousJitterY;
+    constants.currentJitterX = context.taaJitterNdcX;
+    constants.currentJitterY = context.taaJitterNdcY;
     constants.hasGBuffer = resources.Get(view.gbuffer) ? 1u : 0u;
     state.prepared = true;
     context.rayReflectionReconstructionPrepared = true;

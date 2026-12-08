@@ -984,7 +984,10 @@ void WorldAuthoringPanel::DrawSceneDebug(EditorContext& context, const ImVec2& o
     draw->PopClipRect();
 }
 
-int SceneIconTypeCount() { return kSceneIconCount; }
+int SceneIconTypeCount()
+{
+    return kSceneIconCount;
+}
 
 const char* SceneIconTypeKey(int type)
 {
@@ -1355,8 +1358,14 @@ float NavShortestAngle(float from, float to)
 
 } // namespace
 
-bool IsOrientationGizmoHovered() { return g_navGizmo.hovered; }
-bool IsOrientationGizmoActive()  { return g_navGizmo.pressed || g_navGizmo.animActive; }
+bool IsOrientationGizmoHovered()
+{
+    return g_navGizmo.hovered;
+}
+bool IsOrientationGizmoActive()
+{
+    return g_navGizmo.pressed || g_navGizmo.animActive;
+}
 
 void DrawOrientationGizmo(EditorContext& ctx, const ImVec2& viewportMin, const ImVec2& viewportSize)
 {

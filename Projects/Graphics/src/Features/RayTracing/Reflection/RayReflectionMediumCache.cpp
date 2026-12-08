@@ -87,7 +87,10 @@ void RayReflectionMediumCache::BeginScene(const RayScene& scene)
     if (!scene.sceneGeneration || !scene.diagnostics.empty() || !scene.surfaceDiagnostics.empty()) {
         return;
     }
-    if (m_sceneGeneration != scene.sceneGeneration) { m_geometry.clear(); m_sceneGeneration = scene.sceneGeneration; }
+    if (m_sceneGeneration != scene.sceneGeneration) {
+        m_geometry.clear();
+        m_sceneGeneration = scene.sceneGeneration;
+    }
     std::erase_if(m_geometry, [&](const GeometryEntry& entry) {
         return std::none_of(scene.geometries.begin(), scene.geometries.end(),
             [&](const RaySceneGeometry& geometry) { return SameGeometryRange(entry.key, geometry.key); });
@@ -180,12 +183,17 @@ const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeo
     }
 
     GeometryEntry entry;
-    entry.key = key; entry.vertices = vertices; entry.indices = indices;
+    entry.key = key;
+    entry.vertices = vertices;
+    entry.indices = indices;
     entry.local.lower.fill(std::numeric_limits<double>::infinity());
     entry.local.upper.fill(-std::numeric_limits<double>::infinity());
     entry.minimumNormalLength = entry.minimumCrossLength = std::numeric_limits<double>::infinity();
     entry.minimumNormalizedProjection = 1;
-    struct VertexInput { Components position, normal; double normalLength = 0; };
+    struct VertexInput {
+        Components position, normal;
+        double normalLength = 0;
+    };
     std::vector<VertexInput> input(key.vertexCount);
     for (uint32_t i = 0; i < key.vertexCount; ++i) {
         std::array<float, 6> attributes{};
@@ -197,7 +205,8 @@ const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeo
             if (!ValidComponent(attributes[axis]) || !ValidComponent(attributes[axis + 3])) {
                 return nullptr;
             }
-            input[i].position[axis] = attributes[axis]; input[i].normal[axis] = attributes[axis + 3];
+            input[i].position[axis] = attributes[axis];
+            input[i].normal[axis] = attributes[axis + 3];
             entry.local.lower[axis] = std::min(entry.local.lower[axis], input[i].position[axis]);
             entry.local.upper[axis] = std::max(entry.local.upper[axis], input[i].position[axis]);
         }
@@ -235,7 +244,8 @@ const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeo
         /// @see https://developer.nvidia.com/blog/solving-self-intersection-artifacts-in-directx-raytracing/ Listings 1-3, object reconstruction and normal transforms.
         Components edge1{}, edge2{}, error1{}, error2{}, crossError{};
         for (uint32_t axis = 0; axis < 3; ++axis) {
-            edge1[axis] = v1.position[axis] - v0.position[axis]; edge2[axis] = v2.position[axis] - v0.position[axis];
+            edge1[axis] = v1.position[axis] - v0.position[axis];
+            edge2[axis] = v2.position[axis] - v0.position[axis];
             error1[axis] = FLOAT_EPSILON * (std::abs(v1.position[axis]) + std::abs(v0.position[axis]));
             error2[axis] = FLOAT_EPSILON * (std::abs(v2.position[axis]) + std::abs(v0.position[axis]));
         }
@@ -256,7 +266,8 @@ const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeo
             const auto& normal = input[vertex].normal;
             double alignment = 0, magnitude = 0;
             for (uint32_t axis = 0; axis < 3; ++axis) {
-                alignment += normal[axis] * cross[axis]; magnitude += std::abs(normal[axis] * cross[axis]);
+                alignment += normal[axis] * cross[axis];
+                magnitude += std::abs(normal[axis] * cross[axis]);
             }
             const double normalLength = input[vertex].normalLength;
             const double projection = (alignment - Gamma(8) * magnitude - normalLength * errorLength)
@@ -276,7 +287,10 @@ const RayReflectionMediumCache::GeometryEntry* RayReflectionMediumCache::ReadGeo
         return nullptr;
     }
     for (auto& cached : m_geometry) {
-        if (SameGeometryRange(cached.key, key)) { cached = std::move(entry); return &cached; }
+        if (SameGeometryRange(cached.key, key)) {
+            cached = std::move(entry);
+            return &cached;
+        }
     }
     m_geometry.push_back(std::move(entry));
     return &m_geometry.back();
@@ -314,7 +328,8 @@ bool RayReflectionMediumCache::WorldBounds(const GeometryEntry& geometry, const 
     for (uint32_t row = 0; row < 3; ++row) {
         for (uint32_t col = 0; col < 3; ++col) {
             inverse[row][col] /= determinant;
-            linearSquared += linear[row][col] * linear[row][col]; inverseSquared += inverse[row][col] * inverse[row][col];
+            linearSquared += linear[row][col] * linear[row][col];
+            inverseSquared += inverse[row][col] * inverse[row][col];
         }
     }
     const double linearNorm = std::sqrt(linearSquared), inverseNorm = std::sqrt(inverseSquared);
@@ -353,7 +368,8 @@ bool RayReflectionMediumCache::WorldBounds(const GeometryEntry& geometry, const 
             magnitude += std::abs(coefficient) * std::max(std::abs(geometry.local.lower[col]), std::abs(geometry.local.upper[col]));
         }
         const double padding = Gamma(7) * magnitude + 7 * FLOAT_MINIMUM;
-        lower -= padding; upper += padding;
+        lower -= padding;
+        upper += padding;
         if (!std::isfinite(lower) || !std::isfinite(upper) || lower < -FLOAT_MAXIMUM || upper > FLOAT_MAXIMUM) {
             return false;
         }
@@ -362,7 +378,8 @@ bool RayReflectionMediumCache::WorldBounds(const GeometryEntry& geometry, const 
         if (!std::isfinite(outwardLower) || !std::isfinite(outwardUpper)) {
             return false;
         }
-        bounds.lower[row] = outwardLower; bounds.upper[row] = outwardUpper;
+        bounds.lower[row] = outwardLower;
+        bounds.upper[row] = outwardUpper;
     }
     return true;
 }
@@ -405,7 +422,8 @@ bool RayReflectionMediumCache::IsOriginProvenAirImpl(const RayScene& scene,
             continue;
         }
         Bounds owner;
-        owner.lower.fill(std::numeric_limits<double>::infinity()); owner.upper.fill(-std::numeric_limits<double>::infinity());
+        owner.lower.fill(std::numeric_limits<double>::infinity());
+        owner.upper.fill(-std::numeric_limits<double>::infinity());
         for (size_t sibling = i; sibling < scene.instances.size(); ++sibling) {
             const auto& part = scene.instances[sibling];
             if (part.objectId != instance.objectId) {

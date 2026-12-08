@@ -65,8 +65,11 @@ public:
 class ThemeAssetRuntime final {
 public:
     explicit ThemeAssetRuntime(const std::string& assetsRoot)
-    { asset::AssetManager::Init(m_resources, assetsRoot); }
+    {
+        asset::AssetManager::Init(m_resources, assetsRoot);
+    }
     ~ThemeAssetRuntime() { asset::AssetManager::UnloadAll(); }
+
 private:
     ThemeCpuRenderer m_renderer;
     renderer::ResourceManager m_resources{m_renderer};
@@ -80,8 +83,11 @@ public:
     using util::TomlReadReflector::Field;
     void Field(const char* name, std::string& value) override
     {
-        if (std::string(name) == "fontPath") value = m_selectedFont;
-        else TomlReadReflector::Field(name, value);
+        if (std::string(name) == "fontPath") {
+            value = m_selectedFont;
+        } else {
+            TomlReadReflector::Field(name, value);
+        }
     }
 private:
     std::string m_selectedFont;

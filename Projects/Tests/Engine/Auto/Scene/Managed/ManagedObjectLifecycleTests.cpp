@@ -171,7 +171,8 @@ TEST_F(ManagedObjectLifecycleKernelTest, BulkFailureRollsBackPreviouslyCreatedRo
     auto& original = m_scene.CreateGameObject("Original");
     int calls = 0;
     scene::Script::SetPrefabInstantiationCallback([&](scene::Scene& scene, const std::string&, std::vector<scene::EntityID>& roots) {
-        auto& added = scene.CreateGameObject("Partial"); roots.push_back(added.GetID());
+        auto& added = scene.CreateGameObject("Partial");
+        roots.push_back(added.GetID());
         return ++calls < 2;
     });
     const std::array<Lifecycle::SpawnPose, 3> poses{{
@@ -254,8 +255,9 @@ TEST_F(ManagedObjectLifecycleKernelTest, BulkInjectedHierarchyCannotAnnexAnEarli
     scene::Script::SetPrefabInstantiationCallback([&](scene::Scene& destination, const std::string&,
         std::vector<scene::EntityID>& roots) {
         auto& added = destination.CreateGameObject("InjectedRoot");
-        if (++calls == 1) earlier = &added;
-        else {
+        if (++calls == 1) {
+            earlier = &added;
+        } else {
             earlier->SetParent(added);
             child.SetParent(added);
             child.transform.worldPosition = {99, 98, 97};
@@ -331,8 +333,11 @@ TEST_F(ManagedObjectLifecycleKernelTest, BulkInjectedHierarchyCannotAnnexAnEarli
     scene::Script::SetPrefabInstantiationCallback([&](scene::Scene& destination, const std::string&,
         std::vector<scene::EntityID>& roots) {
         auto& root = destination.CreateGameObject("InjectedRoot");
-        if (++calls == 1) auxiliary = &destination.CreateGameObject("Auxiliary");
-        else auxiliary->SetParent(root);
+        if (++calls == 1) {
+            auxiliary = &destination.CreateGameObject("Auxiliary");
+        } else {
+            auxiliary->SetParent(root);
+        }
         roots.push_back(root.GetID());
         return true;
     });
@@ -595,7 +600,9 @@ protected:
     scene::ManagedScriptAdapter* Attach(scene::Scene& destination, scene::GameObject& object, const char* type)
     {
         auto* component = object.GetComponent<scene::ScriptComponent>();
-        if (!component) component = &object.AddComponent<scene::ScriptComponent>();
+        if (!component) {
+            component = &object.AddComponent<scene::ScriptComponent>();
+        }
         auto& entry = component->scripts.emplace_back();
     entry.script = scene::ScriptFactory::Create(type, entry.savedScriptId);
         if (!entry.script) {
@@ -637,7 +644,10 @@ protected:
         child.transform.position = {1, 0, 0};
         child.SetParent(root);
         auto* adapter = Attach(definition, root, "cs-internal:ObjectLifecycleChildComponent");
-        if (!adapter) { ADD_FAILURE() << "Cannot create managed Prefab Script"; return {}; }
+        if (!adapter) {
+            ADD_FAILURE() << "Cannot create managed Prefab Script";
+            return {};
+        }
         EXPECT_TRUE(testkit::WriteManagedSettings(*adapter, R"({"target":"managed-source-child"})"));
         const std::string path = m_temp.File("Assets/Managed.prefab").generic_string();
         EXPECT_TRUE(util::file_io::WriteText(path, scene::SceneSerializer::SaveToText(definition)));

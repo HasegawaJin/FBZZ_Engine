@@ -161,7 +161,9 @@ inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
         return true;
     }
     state.active.insert(key);
-    struct Conditional { Condition parent, previous; };
+    struct Conditional {
+        Condition parent, previous;
+    };
     std::vector<Conditional> conditions;
     Condition active = Condition::TRUE_VALUE;
     std::string line;
@@ -235,8 +237,13 @@ inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
                 if (found == state.macros.end()) {
                     continue;
                 }
-                if (active == Condition::TRUE_VALUE) { state.macros.erase(found); ++state.revision; }
-                else if (!found->second.mayBeUndefined) { found->second.mayBeUndefined = true; ++state.revision; }
+                if (active == Condition::TRUE_VALUE) {
+                    state.macros.erase(found);
+                    ++state.revision;
+                } else if (!found->second.mayBeUndefined) {
+                    found->second.mayBeUndefined = true;
+                    ++state.revision;
+                }
                 continue;
             }
             const std::string replacement(Trim(text));

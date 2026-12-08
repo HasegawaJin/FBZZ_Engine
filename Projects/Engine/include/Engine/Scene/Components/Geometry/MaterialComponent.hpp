@@ -105,7 +105,8 @@ public:
             m_resolvedAsset = other.GetMaterialAsset();
             m_resolvedReferenceRevision = m_referenceRevision;
             propertyNameCache = other.propertyNameCache;
-            propertyValidationCache.clear(); propertyValidationDescriptor = nullptr;
+            propertyValidationCache.clear();
+            propertyValidationDescriptor = nullptr;
             material = other.material ? std::make_unique<renderer::Material>(other.material->CloneWithoutGpuResources()) : nullptr;
         }
         return *this;
@@ -159,10 +160,12 @@ public:
     /// @pre 呼び出し中は所有者が生存すること。ネイティブ資源の解放は最後に行い、その後はメンバーに触れない。
     void InvalidateResolvedMaterialReference()
     {
-        m_resolvedAsset = {}; m_resolvedReferenceRevision = 0;
+        m_resolvedAsset = {};
+        m_resolvedReferenceRevision = 0;
         m_referenceRevision = m_referenceRevision == (std::numeric_limits<uint64_t>::max)() ? 1u : m_referenceRevision + 1u;
         m_effectiveTemplates = {};
-        propertyValidationCache.clear(); propertyValidationDescriptor = nullptr;
+        propertyValidationCache.clear();
+        propertyValidationDescriptor = nullptr;
         material.reset();
     }
 
@@ -193,7 +196,8 @@ public:
             return;
         }
         auto edit = BeginAuthoringEdit();
-        edit.Draft().materialPath = std::move(path); edit.Draft().materialAsset = {};
+        edit.Draft().materialPath = std::move(path);
+        edit.Draft().materialAsset = {};
         CommitSetter(edit);
     }
     void SetVisible(bool visible)
@@ -204,12 +208,14 @@ public:
     void SetPresentationDefaults(const std::string& path, const math::Vector4& tint,
         const std::string& texture, int64_t sortValue, bool receiveLighting)
     {
-        auto edit = BeginAuthoringEdit(); auto& values = edit.Draft();
+        auto edit = BeginAuthoringEdit();
+        auto& values = edit.Draft();
         if (!values.hasPresentationDefaults && !values.materialPath.empty() && values.materialPath != path) {
             values.hasPresentationMaterialOverride = true;
         }
         if (!values.hasPresentationMaterialOverride && values.materialPath != path) {
-            values.materialPath = path; values.materialAsset = {};
+            values.materialPath = path;
+            values.materialAsset = {};
         }
         values.hasPresentationDefaults = true;
         values.presentationParamDefaults["albedo"] = {tint.x, tint.y, tint.z, tint.w};
@@ -275,7 +281,8 @@ private:
         if (!current || current->OwnerToken() != expected->OwnerToken() || referenceRevision != m_referenceRevision) {
             return false;
         }
-        m_resolvedAsset = handle; m_resolvedReferenceRevision = referenceRevision;
+        m_resolvedAsset = handle;
+        m_resolvedReferenceRevision = referenceRevision;
         return handle.IsValid();
     }
     asset::detail::MaterialAuthoringCommitResult CommitAuthoringEdit(AuthoringEdit& edit)
@@ -364,7 +371,8 @@ public:
     void Reflect(IReflector& reflector)
     {
         std::string path = GetMaterialPath();
-        reflector.Field("enabled", enabled); reflector.Field("materialPath", path);
+        reflector.Field("enabled", enabled);
+        reflector.Field("materialPath", path);
         SetMaterialPath(std::move(path));
     }
 

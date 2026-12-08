@@ -135,7 +135,8 @@ scene::TerrainComponent CaveTerrain()
 {
     scene::TerrainComponent tc;
     tc.columns = tc.rows = 7;
-    tc.cellSize = 2; tc.maxHeight = 10;
+    tc.cellSize = 2;
+    tc.maxHeight = 10;
     tc.InitFlat();
     for (int z = 0; z < 2; ++z) for (int x = 1; x < 5; ++x) tc.SetHoleCell(x, z, true);
     const auto quad = [&](math::Vector3 a, math::Vector3 b, math::Vector3 c, math::Vector3 d) {
@@ -543,7 +544,10 @@ TEST_F(TerrainAssetSerializerTest, FztnFailedReplacementPreservesOriginalAsset)
     const HANDLE locked = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     ASSERT_NE(locked, INVALID_HANDLE_VALUE);
-    struct Close { HANDLE handle; ~Close() { ::CloseHandle(handle); } } close{locked};
+    struct Close {
+        HANDLE handle;
+        ~Close() { ::CloseHandle(handle); }
+    } close{locked};
     source.heightData.assign(4, .75f);
 
     EXPECT_FALSE(asset::FzTerrainSerializer{}.Save(source, path));
@@ -641,8 +645,10 @@ TEST_F(TerrainAssetSerializerTest, CaveFloorDoesNotSelectExteriorGroundAndCeilin
     EXPECT_FLOAT_EQ(top.position.y, 0);
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(tc, transform, {6,-4,7}, 10, floor));
     ASSERT_TRUE(scene::TrySampleTerrainCeilingWorld(tc, transform, {6,-4,7}, 10, ceiling));
-    EXPECT_FLOAT_EQ(floor.position.y, -6); EXPECT_GT(floor.normal.y, .99f);
-    EXPECT_FLOAT_EQ(ceiling.position.y, -2); EXPECT_LT(ceiling.normal.y, -.99f);
+    EXPECT_FLOAT_EQ(floor.position.y, -6);
+    EXPECT_GT(floor.normal.y, .99f);
+    EXPECT_FLOAT_EQ(ceiling.position.y, -2);
+    EXPECT_LT(ceiling.normal.y, -.99f);
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(tc, transform, {6,-5.35f,7}, 1, floor));
     EXPECT_FLOAT_EQ(floor.position.y, -6);
     ASSERT_TRUE(scene::TrySampleTerrainCeilingWorld(tc, transform, {6,-2.4f,7}, 1, ceiling));
@@ -673,7 +679,8 @@ TEST_F(TerrainAssetSerializerTest, CaveFloorAndCeilingRespectWorldPoseAndGeometr
 {
     const auto tc = CaveTerrain();
     scene::Transform pose;
-    pose.worldPosition = {100,20,-50}; pose.worldScale = {2,3,4};
+    pose.worldPosition = {100, 20, -50};
+    pose.worldScale = {2, 3, 4};
     scene::TerrainSurfaceSample sample;
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(tc, pose, {112,8,-22}, 10, sample));
     EXPECT_FLOAT_EQ(sample.position.y, 2);
@@ -690,13 +697,19 @@ TEST_F(TerrainAssetSerializerTest, CaveColliderHasOpenEntranceSolidWallsFloorAnd
     ASSERT_TRUE(scene::PrepareCollider(scene, go, col));
     ASSERT_EQ(col.collider->GetType(), physics::ColliderType::TRIANGLE_MESH);
     physics::World world;
-    physics::ColliderInstance instance; instance.collider = col.collider.get();
-    world.BeginSceneSync(); world.Registry().SyncCollider({}, instance); world.EndSceneSync();
+    physics::ColliderInstance instance;
+    instance.collider = col.collider.get();
+    world.BeginSceneSync();
+    world.Registry().SyncCollider({}, instance);
+    world.EndSceneSync();
     physics::RaycastHit hit;
     EXPECT_FALSE(world.Query().Raycast({6,-4,3}, {0,0,1}, 5, hit));
-    ASSERT_TRUE(world.Query().Raycast({6,-4,7}, {1,0,0}, 10, hit)); EXPECT_NEAR(hit.distance,4,1e-4f);
-    ASSERT_TRUE(world.Query().Raycast({6,-4,7}, {0,-1,0}, 10, hit)); EXPECT_NEAR(hit.point.y,-6,1e-4f);
-    ASSERT_TRUE(world.Query().Raycast({6,-4,7}, {0,1,0}, 10, hit)); EXPECT_NEAR(hit.point.y,-2,1e-4f);
+    ASSERT_TRUE(world.Query().Raycast({6, -4, 7}, {1, 0, 0}, 10, hit));
+    EXPECT_NEAR(hit.distance, 4, 1e-4f);
+    ASSERT_TRUE(world.Query().Raycast({6, -4, 7}, {0, -1, 0}, 10, hit));
+    EXPECT_NEAR(hit.point.y, -6, 1e-4f);
+    ASSERT_TRUE(world.Query().Raycast({6, -4, 7}, {0, 1, 0}, 10, hit));
+    EXPECT_NEAR(hit.point.y, -2, 1e-4f);
     EXPECT_FALSE(world.Query().Raycast({6,1,2}, {0,-1,0}, 2, hit));
     testkit::SetTerrainSurfaceGeometry(*go.GetComponent<scene::TerrainComponent>(), {}, {});
     ASSERT_TRUE(scene::PrepareCollider(scene, go, col));
@@ -710,18 +723,24 @@ TEST_F(TerrainAssetSerializerTest, CaveTomlBinaryAndInlineSceneRoundTripsPreserv
     const auto tomlPath = m_temp.File("cave.terrain").string();
     ASSERT_TRUE(scene::TerrainAssetSerializer::Save(source,tomlPath));
     ASSERT_TRUE(scene::TerrainAssetSerializer::Load(tomlPath,loaded));
-    EXPECT_EQ(loaded.surfaceIndices,source.surfaceIndices); EXPECT_EQ(loaded.holeData,source.holeData);
+    EXPECT_EQ(loaded.surfaceIndices, source.surfaceIndices);
+    EXPECT_EQ(loaded.holeData, source.holeData);
     ASSERT_EQ(loaded.surfacePositions.size(),source.surfacePositions.size());
     for (size_t i=0;i<source.surfacePositions.size();++i) EXPECT_VEC3_NEAR(loaded.surfacePositions[i],source.surfacePositions[i],0);
     asset::TerrainAsset binary;
-    binary.columns=source.columns; binary.rows=source.rows; binary.heightData=source.heightData;
-    binary.surfacePositions=source.surfacePositions; binary.surfaceIndices=source.surfaceIndices;
-    binary.surfaceMaterial=source.surfaceMaterial; binary.holeCells={1,2,3,4,7,8,9,10};
+    binary.columns = source.columns;
+    binary.rows = source.rows;
+    binary.heightData = source.heightData;
+    binary.surfacePositions = source.surfacePositions;
+    binary.surfaceIndices = source.surfaceIndices;
+    binary.surfaceMaterial = source.surfaceMaterial;
+    binary.holeCells = {1, 2, 3, 4, 7, 8, 9, 10};
     asset::TerrainAsset restored;
     const auto binaryPath=m_temp.File("cave.fztn").string();
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Save(binary,binaryPath));
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Load(binaryPath,restored));
-    EXPECT_EQ(restored.surfaceIndices,binary.surfaceIndices); EXPECT_EQ(restored.holeCells,binary.holeCells);
+    EXPECT_EQ(restored.surfaceIndices, binary.surfaceIndices);
+    EXPECT_EQ(restored.holeCells, binary.holeCells);
     EXPECT_EQ(restored.surfaceMaterial,binary.surfaceMaterial);
     scene::Scene original;
     original.CreateGameObject("InlineCave").AddComponent<scene::TerrainComponent>(source);
@@ -731,7 +750,8 @@ TEST_F(TerrainAssetSerializerTest, CaveTomlBinaryAndInlineSceneRoundTripsPreserv
     ASSERT_NE(clone,nullptr);
     const auto* inlineTerrain=clone->Find("InlineCave")->GetComponent<scene::TerrainComponent>();
     ASSERT_NE(inlineTerrain,nullptr);
-    EXPECT_EQ(inlineTerrain->surfaceIndices,source.surfaceIndices); EXPECT_EQ(inlineTerrain->holeData,source.holeData);
+    EXPECT_EQ(inlineTerrain->surfaceIndices, source.surfaceIndices);
+    EXPECT_EQ(inlineTerrain->holeData, source.holeData);
     scene::TerrainSurfaceSample floor;
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(*inlineTerrain,{}, {6,-4,7},10,floor));
     EXPECT_FLOAT_EQ(floor.position.y,-6);
@@ -739,7 +759,8 @@ TEST_F(TerrainAssetSerializerTest, CaveTomlBinaryAndInlineSceneRoundTripsPreserv
 /// @brief Cave invalid geometry is rejected transactionally.
 TEST_F(TerrainAssetSerializerTest, CaveInvalidGeometryIsRejectedTransactionally)
 {
-    auto tc=CaveTerrain(); const auto original=tc.surfaceIndices;
+    auto tc = CaveTerrain();
+    const auto original = tc.surfaceIndices;
     EXPECT_FALSE(scene::TerrainAssetSerializer::Deserialize(
         "[terrain]\ncolumns=2\nrows=2\nheightData=[0.0,0.0,0.0,0.0]\nsurfacePositions=[0.0,0.0,0.0]\nsurfaceIndices=[0,1,2]\n",tc));
     EXPECT_EQ(tc.surfaceIndices,original);
@@ -751,8 +772,11 @@ TEST_F(TerrainAssetSerializerTest, FztnV2ClearsCaveGeometryAndKeepsHoleMask)
     const auto file = m_temp.File("old-v2.fztn").string();
     asset::FzTerrainHeader header{};
     std::memcpy(header.magic, "FZTN", 4);
-    header.version = 2; header.columns = header.rows = 2;
-    header.cellSize = 2; header.maxHeight = 10; header.holeCount = 1;
+    header.version = 2;
+    header.columns = header.rows = 2;
+    header.cellSize = 2;
+    header.maxHeight = 10;
+    header.holeCount = 1;
     const float heights[4]{0, .1f, .2f, .3f};
     const uint8_t indices[16]{}, weights[16]{255,0,0,0,255,0,0,0,255,0,0,0,255,0,0,0};
     const uint32_t hole = 0;
@@ -766,12 +790,16 @@ TEST_F(TerrainAssetSerializerTest, FztnV2ClearsCaveGeometryAndKeepsHoleMask)
     }
     asset::TerrainAsset loaded;
     const auto cave = CaveTerrain();
-    loaded.surfacePositions = cave.surfacePositions; loaded.surfaceIndices = cave.surfaceIndices;
+    loaded.surfacePositions = cave.surfacePositions;
+    loaded.surfaceIndices = cave.surfaceIndices;
     loaded.surfaceMaterial = cave.surfaceMaterial;
     ASSERT_TRUE(asset::FzTerrainSerializer{}.Load(file, loaded));
-    EXPECT_TRUE(loaded.surfacePositions.empty()); EXPECT_TRUE(loaded.surfaceIndices.empty());
-    EXPECT_TRUE(loaded.surfaceMaterial.empty()); EXPECT_EQ(loaded.holeCells, std::vector<uint32_t>{0});
-    ASSERT_EQ(loaded.heightData.size(), 4u); EXPECT_FLOAT_EQ(loaded.heightData[3], .3f);
+    EXPECT_TRUE(loaded.surfacePositions.empty());
+    EXPECT_TRUE(loaded.surfaceIndices.empty());
+    EXPECT_TRUE(loaded.surfaceMaterial.empty());
+    EXPECT_EQ(loaded.holeCells, std::vector<uint32_t>{0});
+    ASSERT_EQ(loaded.heightData.size(), 4u);
+    EXPECT_FLOAT_EQ(loaded.heightData[3], .3f);
 }
 /// @brief Invalid fztn v 3 leaves existing output untouched.
 TEST_F(TerrainAssetSerializerTest, InvalidFztnV3LeavesExistingOutputUntouched)
@@ -779,16 +807,21 @@ TEST_F(TerrainAssetSerializerTest, InvalidFztnV3LeavesExistingOutputUntouched)
     const auto file = m_temp.File("truncated-v3.fztn").string();
     asset::FzTerrainHeader header{};
     std::memcpy(header.magic, "FZTN", 4);
-    header.version = 3; header.columns = header.rows = 2;
-    header.surfaceVertexCount = 3; header.surfaceIndexCount = 3;
+    header.version = 3;
+    header.columns = header.rows = 2;
+    header.surfaceVertexCount = 3;
+    header.surfaceIndexCount = 3;
     {
         std::ofstream output(file, std::ios::binary);
         output.write(static_cast<const char*>(static_cast<const void*>(&header)), sizeof(header));
     }
     asset::TerrainAsset loaded;
-    loaded.columns = 77; loaded.heightData = {42}; loaded.surfaceMaterial = "keep";
+    loaded.columns = 77;
+    loaded.heightData = {42};
+    loaded.surfaceMaterial = "keep";
     EXPECT_FALSE(asset::FzTerrainSerializer{}.Load(file, loaded));
-    EXPECT_EQ(loaded.columns, 77u); EXPECT_EQ(loaded.heightData, std::vector<float>{42});
+    EXPECT_EQ(loaded.columns, 77u);
+    EXPECT_EQ(loaded.heightData, std::vector<float>{42});
     EXPECT_EQ(loaded.surfaceMaterial, "keep");
 }
 /// @brief Cave sphere can travel through entrance and stops at walls floor and roof.
@@ -800,16 +833,27 @@ TEST_F(TerrainAssetSerializerTest, CaveSphereCanTravelThroughEntranceAndStopsAtW
     auto& collider = object.AddComponent<scene::TerrainColliderComponent>();
     ASSERT_TRUE(scene::PrepareCollider(source, object, collider));
     physics::SphereCollider sphere(.4f);
-    physics::PhysicsMaterial material; material.restitution = 0;
+    physics::PhysicsMaterial material;
+    material.restitution = 0;
     physics::RigidBody body;
-    body.m_useGravity = false; body.m_allowSleeping = false;
-    body.SetPosition({6,-4,3.5f}); body.SetVelocity({0,0,2});
+    body.m_useGravity = false;
+    body.m_allowSleeping = false;
+    body.SetPosition({6, -4, 3.5f});
+    body.SetVelocity({0, 0, 2});
     body.SetInertiaFromCollider(&sphere);
     physics::World world;
-    physics::ColliderInstance caveInstance; caveInstance.collider = collider.collider.get(); caveInstance.material = &material;
-    physics::ColliderInstance sphereInstance; sphereInstance.collider = &sphere; sphereInstance.body = &body; sphereInstance.material = &material;
-    world.BeginSceneSync(); world.Registry().SyncBody({}, &body);
-    world.Registry().SyncCollider({}, caveInstance); world.Registry().SyncCollider({}, sphereInstance); world.EndSceneSync();
+    physics::ColliderInstance caveInstance;
+    caveInstance.collider = collider.collider.get();
+    caveInstance.material = &material;
+    physics::ColliderInstance sphereInstance;
+    sphereInstance.collider = &sphere;
+    sphereInstance.body = &body;
+    sphereInstance.material = &material;
+    world.BeginSceneSync();
+    world.Registry().SyncBody({}, &body);
+    world.Registry().SyncCollider({}, caveInstance);
+    world.Registry().SyncCollider({}, sphereInstance);
+    world.EndSceneSync();
     for (int i = 0; i < 120; ++i) world.Step(1.0f / 60.0f);
     EXPECT_NEAR(body.GetPosition().z, 7.5f, .02f);
     EXPECT_NEAR(body.GetPosition().y, -4, .02f);
@@ -817,10 +861,12 @@ TEST_F(TerrainAssetSerializerTest, CaveSphereCanTravelThroughEntranceAndStopsAtW
     for (int i = 0; i < 120; ++i) world.Step(1.0f / 60.0f);
     // PhysicsSolver permits 1cm contact slop; include float rounding without weakening passage checks.
     EXPECT_NEAR(body.GetPosition().x, 9.6f, .02f);
-    body.SetPosition({6,-4,7}); body.SetVelocity({0,-2,0});
+    body.SetPosition({6, -4, 7});
+    body.SetVelocity({0, -2, 0});
     for (int i = 0; i < 120; ++i) world.Step(1.0f / 60.0f);
     EXPECT_NEAR(body.GetPosition().y, -5.6f, .02f);
-    body.SetPosition({6,-4,7}); body.SetVelocity({0,2,0});
+    body.SetPosition({6, -4, 7});
+    body.SetVelocity({0, 2, 0});
     for (int i = 0; i < 120; ++i) world.Step(1.0f / 60.0f);
     EXPECT_NEAR(body.GetPosition().y, -2.4f, .02f);
 }
@@ -831,7 +877,8 @@ TEST_F(TerrainAssetSerializerTest, SurfaceOutsideHeightfieldAndExactContactAreQu
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{20,-6,4},{20,-6,6},{22,-6,4}}, {0,1,2}));
     scene::TerrainSurfaceSample floor;
     ASSERT_TRUE(scene::TrySampleTerrainFloorWorld(terrain, {}, {20.5f,-6,4.5f}, 0, floor));
-    EXPECT_FLOAT_EQ(floor.position.y, -6); EXPECT_GT(floor.normal.y, .99f);
+    EXPECT_FLOAT_EQ(floor.position.y, -6);
+    EXPECT_GT(floor.normal.y, .99f);
     EXPECT_FALSE(scene::TrySampleTerrainCeilingWorld(terrain, {}, {20.5f,-6,4.5f}, 100, floor));
 }
 
@@ -848,7 +895,8 @@ TEST_F(TerrainAssetSerializerTest, CaveRenderPatchBoundsIncludeUndergroundFloorA
         hasFloor |= vertex.position.y == -6 && vertex.normal.y > .99f;
         hasCeiling |= vertex.position.y == -2 && vertex.normal.y < -.99f;
     }
-    EXPECT_TRUE(hasFloor); EXPECT_TRUE(hasCeiling);
+    EXPECT_TRUE(hasFloor);
+    EXPECT_TRUE(hasCeiling);
 }
 
 /// @brief Preserves first triangle normals at shared floor and roof seams.
@@ -1023,8 +1071,14 @@ TEST_F(TerrainSplatTest, MatchesLargeSurfaceFallbackBitsAcrossRepeatedFloorCeili
 {
     auto small = SurfaceOnlyTerrain();
     std::vector<math::Vector3> positions(512);
-    positions[0] = {0,0,0}; positions[1] = {0,0,2}; positions[2] = {2,0,0}; positions[3] = {2,2,2};
-    positions[4] = {0,4,0}; positions[5] = {0,4,2}; positions[6] = {2,4,0}; positions[7] = {2,6,2};
+    positions[0] = {0, 0, 0};
+    positions[1] = {0, 0, 2};
+    positions[2] = {2, 0, 0};
+    positions[3] = {2, 2, 2};
+    positions[4] = {0, 4, 0};
+    positions[5] = {0, 4, 2};
+    positions[6] = {2, 4, 0};
+    positions[7] = {2, 6, 2};
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, positions, {0,1,2,2,1,3,4,6,5,6,7,5}));
     auto large = small;
     large.surfacePositions.resize(513);
@@ -1063,7 +1117,10 @@ TEST_F(TerrainSplatTest, PreservesProjectionEpsilonAndDeterminantBoundariesAcros
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, {{0,0,0},{0,0,1},{1,0,0}}, {0,1,2}));
     auto large = small;
     large.surfacePositions.resize(513);
-    struct Probe { float x, z; bool hit; };
+    struct Probe {
+        float x, z;
+        bool hit;
+    };
     const std::array<Probe, 6> probes{{{-.5e-6f,.25f,true},{-2e-6f,.25f,false},
         {.25f,-.5e-6f,true},{.25f,-2e-6f,false},{1.0f+.5e-6f,0,true},{1.0f+2e-6f,0,false}}};
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
@@ -1079,8 +1136,9 @@ TEST_F(TerrainSplatTest, PreservesProjectionEpsilonAndDeterminantBoundariesAcros
             ASSERT_EQ(scene::TrySampleTerrainFloorWorld(large, {}, {probe.x,0,probe.z}, 0, largeSample), probe.hit);
 
             ExpectSurfaceBits(smallSample, largeSample);
-            if (!probe.hit) ExpectSurfaceBits(smallSample, sentinel);
-            else {
+            if (!probe.hit) {
+                ExpectSurfaceBits(smallSample, sentinel);
+            } else {
                 EXPECT_FLOAT_EQ(smallSample.position.y, 0);
                 EXPECT_VEC3_NEAR(smallSample.normal, math::Vector3::UP, testkit::kTolerance);
             }
@@ -1157,13 +1215,22 @@ TEST_F(TerrainSplatTest, ProjectionBlocksKeepPartialBlocksAndFirstTriangleHeight
         positions.insert(positions.end(), {{x,13,0},{x,13,1},{x+1,13,0}});
         indices.insert(indices.end(), {3*triangle,3*triangle+1,3*triangle+2});
     }
-    positions[0]={0,0,0}; positions[1]={0,0,1}; positions[2]={1,1,0};
-    positions[48]={0,.5f,0}; positions[49]={0,.5f,1}; positions[50]={1,-.5f,0};
+    positions[0] = {0, 0, 0};
+    positions[1] = {0, 0, 1};
+    positions[2] = {1, 1, 0};
+    positions[48] = {0, .5f, 0};
+    positions[49] = {0, .5f, 1};
+    positions[50] = {1, -.5f, 0};
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, positions,indices));
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
     for (unsigned winding = 0; winding < 2; ++winding) {
-        if (winding) for (size_t i=0; i<small.surfaceIndices.size(); i+=3) std::swap(small.surfaceIndices[i+1],small.surfaceIndices[i+2]);
-        auto large=small; large.surfacePositions.resize(513);
+        if (winding) {
+            for (size_t i = 0; i < small.surfaceIndices.size(); i += 3) {
+                std::swap(small.surfaceIndices[i + 1], small.surfaceIndices[i + 2]);
+            }
+        }
+        auto large = small;
+        large.surfacePositions.resize(513);
         for (const auto point : {math::Vector3{.25f,0,.25f},math::Vector3{512.25f,0,.25f},
             math::Vector3{-.5e-6f,0,.25f},math::Vector3{5000,0,5000}}) {
             auto actual=sentinel,expected=sentinel;
@@ -1179,11 +1246,13 @@ TEST_F(TerrainSplatTest, ProjectionBlocksKeepPartialBlocksAndFirstTriangleHeight
                 ASSERT_TRUE(scene::TryTerrainNormalToWorld({},math::Vector3::Cross(b-a,c-a),firstNormal));
                 EXPECT_VEC3_NEAR(actual.normal,firstNormal,0);
             }
-            actual=sentinel; expected=sentinel;
+            actual = sentinel;
+            expected = sentinel;
             EXPECT_EQ(scene::TrySampleTerrainFloorWorld(small,{}, {point.x,50,point.z},100,actual),
                 scene::TrySampleTerrainFloorWorld(large,{}, {point.x,50,point.z},100,expected));
             ExpectSurfaceBits(actual,expected);
-            actual=sentinel; expected=sentinel;
+            actual = sentinel;
+            expected = sentinel;
             EXPECT_EQ(scene::TrySampleTerrainCeilingWorld(small,{}, {point.x,-50,point.z},100,actual),
                 scene::TrySampleTerrainCeilingWorld(large,{}, {point.x,-50,point.z},100,expected));
             ExpectSurfaceBits(actual,expected);
@@ -1202,9 +1271,12 @@ TEST_F(TerrainSplatTest, UncertainProjectionKeepsItsWholeBlockSearchable)
         positions.insert(positions.end(),{{x,0,0},{x,0,1},{x+1,0,0}});
         indices.insert(indices.end(),{3*triangle,3*triangle+1,3*triangle+2});
     }
-    positions[21]={10000,7,10000}; positions[22]={1010001,7,1010001.0625f}; positions[23]={1010000,7,1010000};
+    positions[21] = {10000, 7, 10000};
+    positions[22] = {1010001, 7, 1010001.0625f};
+    positions[23] = {1010000, 7, 1010000};
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(small, positions,indices));
-    auto large=small; large.surfacePositions.resize(513);
+    auto large = small;
+    large.surfacePositions.resize(513);
     const scene::TerrainSurfaceSample sentinel{{71,72,73},{74,75,76}};
     for (const auto point : {math::Vector3{10000,7,10000},math::Vector3{510000.25f,7,510000.25f},
         math::Vector3{-1e30f,7,1e30f},math::Vector3{1e30f,7,-1e30f}}) {
@@ -1212,7 +1284,10 @@ TEST_F(TerrainSplatTest, UncertainProjectionKeepsItsWholeBlockSearchable)
         const bool hit=scene::TrySampleTerrainWorld(small,{},point.x,point.z,actual);
         EXPECT_EQ(hit,scene::TrySampleTerrainWorld(large,{},point.x,point.z,expected));
         ExpectSurfaceBits(actual,expected);
-        if (point.x==10000) { EXPECT_TRUE(hit); EXPECT_FLOAT_EQ(actual.position.y,7); }
+        if (point.x == 10000) {
+            EXPECT_TRUE(hit);
+            EXPECT_FLOAT_EQ(actual.position.y, 7);
+        }
     }
 }
 
@@ -1263,7 +1338,9 @@ TEST_F(TerrainSplatTest, PreservesQueriesAcross2046And2049SurfaceIndices)
         auto terrain = SurfaceOnlyTerrain();
         std::vector<uint32_t> indices(indexCount);
         for (size_t i = 0; i < indexCount; i += 3) {
-            indices[i] = 0; indices[i+1] = 1; indices[i+2] = 2;
+            indices[i] = 0;
+            indices[i + 1] = 1;
+            indices[i + 2] = 2;
         }
         ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(terrain, {{0,2,0},{0,2,2},{2,2,0}}, indices));
         scene::TerrainSurfaceSample sample;
@@ -1273,7 +1350,8 @@ TEST_F(TerrainSplatTest, PreservesQueriesAcross2046And2049SurfaceIndices)
         EXPECT_VEC3_NEAR(sample.position, math::Vector3(.5f,2,.5f), testkit::kTolerance);
         EXPECT_VEC3_NEAR(sample.normal, math::Vector3::UP, testkit::kTolerance);
         for (size_t i = 0; i < indexCount; i += 3) {
-            terrain.surfaceIndices[i+1] = 2; terrain.surfaceIndices[i+2] = 1;
+            terrain.surfaceIndices[i + 1] = 2;
+            terrain.surfaceIndices[i + 2] = 1;
         }
         ASSERT_TRUE(scene::TrySampleTerrainCeilingWorld(terrain, {}, {.5f,1,.5f}, 1, sample));
         EXPECT_VEC3_NEAR(sample.position, math::Vector3(.5f,2,.5f), testkit::kTolerance);
@@ -1329,21 +1407,30 @@ TEST_F(TerrainSplatTest, SceneTerrainProxyKeepsAncestorActivityFirstTieAndFalseO
 {
     scene::Scene queryScene;
     auto& host=queryScene.CreateGameObject("Proxy host");
-    scene::Script probe;probe.SetContext(&queryScene,&host);
+    scene::Script probe;
+    probe.SetContext(&queryScene, &host);
     auto& first=queryScene.CreateGameObject("First flat");
     auto& flat=first.AddComponent<scene::TerrainComponent>();
-    flat.rows=flat.columns=2;flat.cellSize=1;flat.maxHeight=10;flat.InitFlat(1.f);
+    flat.rows = flat.columns = 2;
+    flat.cellSize = 1;
+    flat.maxHeight = 10;
+    flat.InitFlat(1.f);
     auto& second=queryScene.CreateGameObject("Second equal-height ramp");
     auto& ramp=second.AddComponent<scene::TerrainComponent>();
-    ramp.rows=ramp.columns=2;ramp.cellSize=1;ramp.maxHeight=10;ramp.InitFlat(0);
+    ramp.rows = ramp.columns = 2;
+    ramp.cellSize = 1;
+    ramp.maxHeight = 10;
+    ramp.InitFlat(0);
     ramp.heightData={0,.2f,0,.2f};
-    auto& ancestor=queryScene.CreateGameObject("Ancestor");ASSERT_TRUE(second.SetParent(&ancestor));
+    auto& ancestor = queryScene.CreateGameObject("Ancestor");
+    ASSERT_TRUE(second.SetParent(&ancestor));
     for(int i=0;i<128;++i)queryScene.CreateGameObject("Non terrain");
     const auto compare=[&](bool ceiling) {
         const math::Vector3 reference{.5f,ceiling?-5.f:5.f,.5f};
         const math::Vector3 sentinel{71,72,73};
         math::Vector3 expectedPosition=sentinel,expectedNormal=sentinel;
-        bool expected=false;scene::TerrainSurfaceSample best;
+        bool expected = false;
+        scene::TerrainSurfaceSample best;
         for(auto& object:queryScene.GameObjects()) {
             if(!object.activeInHierarchy()) {
                 continue;
@@ -1356,23 +1443,36 @@ TEST_F(TerrainSplatTest, SceneTerrainProxyKeepsAncestorActivityFirstTieAndFalseO
             const bool hit=ceiling?scene::TrySampleTerrainCeilingWorld(*terrain,object.transform,reference,10,candidate)
                 :scene::TrySampleTerrainFloorWorld(*terrain,object.transform,reference,10,candidate);
             if(hit && (!expected || (ceiling?candidate.position.y<best.position.y:candidate.position.y>best.position.y))) {
-                expected=true;best=candidate;
+                expected = true;
+                best = candidate;
             }
         }
-        if(expected){expectedPosition=best.position;expectedNormal=best.normal;}
+        if (expected) {
+            expectedPosition = best.position;
+            expectedNormal = best.normal;
+        }
         auto actualPosition=sentinel,actualNormal=sentinel;
         const bool actual=ceiling?scene::ScriptProxyFor<scene::ScriptSceneProxy>(probe).TryGetTerrainCeilingAt(reference,10,actualPosition,actualNormal)
             :scene::ScriptProxyFor<scene::ScriptSceneProxy>(probe).TryGetTerrainFloorAt(reference,10,actualPosition,actualNormal);
-        EXPECT_EQ(actual,expected);EXPECT_VEC3_NEAR(actualPosition,expectedPosition,testkit::kTolerance);
+        EXPECT_EQ(actual, expected);
+        EXPECT_VEC3_NEAR(actualPosition, expectedPosition, testkit::kTolerance);
         EXPECT_VEC3_NEAR(actualNormal,expectedNormal,testkit::kTolerance);
     };
-    compare(false);compare(true);
+    compare(false);
+    compare(true);
     math::Vector3 point,normal;
     ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptSceneProxy>(probe).TryGetTerrainFloorAt({.5f,5,.5f},10,point,normal));
     EXPECT_VEC3_NEAR(normal,math::Vector3::UP,testkit::kTolerance);
-    flat.enabled=false;compare(false);compare(true);
-    ancestor.SetActive(false);compare(false);compare(true);
-    flat.enabled=true;first.SetActive(false);compare(false);compare(true);
+    flat.enabled = false;
+    compare(false);
+    compare(true);
+    ancestor.SetActive(false);
+    compare(false);
+    compare(true);
+    flat.enabled = true;
+    first.SetActive(false);
+    compare(false);
+    compare(true);
 }
 
 } /// @note namespace fbzz::tests

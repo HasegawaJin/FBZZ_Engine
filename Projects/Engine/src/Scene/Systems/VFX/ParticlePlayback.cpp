@@ -10,7 +10,10 @@
 namespace fbzz::scene {
 namespace particle_runtime_detail {
 namespace {
-float Clamp01(float value) { return (std::max)(0.0f, (std::min)(value, 1.0f)); }
+float Clamp01(float value)
+{
+    return (std::max)(0.0f, (std::min)(value, 1.0f));
+}
 void ClearEmitterRuntime(ParticleEmitter& emitter)
 {
     emitter.runtime.particles.clear();

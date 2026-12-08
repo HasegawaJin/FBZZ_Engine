@@ -12,15 +12,24 @@ namespace fbzz::asset {
 const char* ToString(VolumeOverrideCategory category)
 {
     switch (category) {
-    case VolumeOverrideCategory::Exposure:         return "Exposure";
-    case VolumeOverrideCategory::AntiAliasing:     return "Anti-Aliasing";
-    case VolumeOverrideCategory::AmbientOcclusion: return "Ambient Occlusion";
-    case VolumeOverrideCategory::Color:            return "Color";
-    case VolumeOverrideCategory::Lens:             return "Lens";
-    case VolumeOverrideCategory::Atmosphere:       return "Atmosphere";
-    case VolumeOverrideCategory::Shadowing:        return "Shadowing & Reflection";
-    case VolumeOverrideCategory::Stylize:          return "Stylize";
-    case VolumeOverrideCategory::Custom:           return "Custom";
+    case VolumeOverrideCategory::Exposure:
+        return "Exposure";
+    case VolumeOverrideCategory::AntiAliasing:
+        return "Anti-Aliasing";
+    case VolumeOverrideCategory::AmbientOcclusion:
+        return "Ambient Occlusion";
+    case VolumeOverrideCategory::Color:
+        return "Color";
+    case VolumeOverrideCategory::Lens:
+        return "Lens";
+    case VolumeOverrideCategory::Atmosphere:
+        return "Atmosphere";
+    case VolumeOverrideCategory::Shadowing:
+        return "Shadowing & Reflection";
+    case VolumeOverrideCategory::Stylize:
+        return "Stylize";
+    case VolumeOverrideCategory::Custom:
+        return "Custom";
     }
     return "Other";
 }

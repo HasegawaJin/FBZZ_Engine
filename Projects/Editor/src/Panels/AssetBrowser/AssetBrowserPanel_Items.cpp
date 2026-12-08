@@ -194,12 +194,18 @@ ImVec4 ColorFromExt(const std::string& ext)
     const float q  = v * (1.0f - s * f);
     const float t  = v * (1.0f - s * (1.0f - f));
     switch (i % 6) {
-    case 0: return { v, t, p, 1.0f };
-    case 1: return { q, v, p, 1.0f };
-    case 2: return { p, v, t, 1.0f };
-    case 3: return { p, q, v, 1.0f };
-    case 4: return { t, p, v, 1.0f };
-    default:return { v, p, q, 1.0f };
+    case 0:
+        return {v, t, p, 1.0f};
+    case 1:
+        return {q, v, p, 1.0f};
+    case 2:
+        return {p, v, t, 1.0f};
+    case 3:
+        return {p, q, v, 1.0f};
+    case 4:
+        return {t, p, v, 1.0f};
+    default:
+        return {v, p, q, 1.0f};
     }
 }
 
@@ -1204,7 +1210,7 @@ void AssetBrowserPanel::DrawFolderDestinationMenu(EditorContext& ctx, const std:
         ImGui::EndMenu();
     }
     const bool canPaste = available && std::any_of(m_clipboardPaths.begin(), m_clipboardPaths.end(),
-        [&](const std::string& path) { return CanPasteClipboardPath(path, directory); });
+                                           [&](const std::string& path) { return CanPasteClipboardPath(path, directory); });
     const char* shortcut = util::path_util::SamePathText(directory, m_currentPath) ? "Ctrl+V" : nullptr;
     if (ImGui::MenuItem(LOC("Paste Here"), shortcut, false, canPaste)) {
         m_pendingMenuAction = [this, &ctx, directory] { PasteClipboardAssets(ctx, directory); };

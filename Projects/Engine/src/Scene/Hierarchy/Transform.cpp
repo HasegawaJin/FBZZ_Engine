@@ -20,9 +20,18 @@ void Transform::NotifyShadowBoundsChanged(const GameObject& owner)
     }
 }
 
-math::Vector3 Transform::Forward() const { return worldRotation * math::Vector3::FORWARD; }
-math::Vector3 Transform::Up()      const { return worldRotation * math::Vector3::UP;      }
-math::Vector3 Transform::Right()   const { return worldRotation * math::Vector3::RIGHT;   }
+math::Vector3 Transform::Forward() const
+{
+    return worldRotation * math::Vector3::FORWARD;
+}
+math::Vector3 Transform::Up() const
+{
+    return worldRotation * math::Vector3::UP;
+}
+math::Vector3 Transform::Right() const
+{
+    return worldRotation * math::Vector3::RIGHT;
+}
 
 void Transform::Translate(const math::Vector3& delta, bool worldSpace) {
     if (worldSpace) {

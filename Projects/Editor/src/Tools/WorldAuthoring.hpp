@@ -7,7 +7,11 @@
 #include <Engine/Scene/World/WorldCell.hpp>
 #include <span>
 
-namespace fbzz::scene { class GameObject; struct TerrainComponent; struct TerrainHeightRegion; }
+namespace fbzz::scene {
+class GameObject;
+struct TerrainComponent;
+struct TerrainHeightRegion;
+}
 
 namespace fbzz::editor {
 /// @note Appends conservative world XZ bounds for changes that affect terrain sampling by PCG.

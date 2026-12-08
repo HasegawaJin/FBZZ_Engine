@@ -58,7 +58,8 @@ bool LoadFiberPaintAssetFromFile(std::string_view path, FiberPaintAsset& out)
         || !ReadHex(table["mesh_signature"],result.data.meshSignature)) {
         return false;
     }
-    result.data.cellSize = *cellSize; result.data.defaults = {*density,*length};
+    result.data.cellSize = *cellSize;
+    result.data.defaults = {*density, *length};
     for (const auto& node : *cells) {
         const auto* record = node.as_table();
         if (!record) {

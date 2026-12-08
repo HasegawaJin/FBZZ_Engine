@@ -117,8 +117,10 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
     auto asset = std::make_unique<BoneReplayGpuAsset>();
     asset->owner = resources.GetInstanceId();
     asset->epoch = resources.Lifetime().CurrentEpoch();
-    asset->nodeCount = source.nodeCount; asset->boneCount = source.boneCount;
-    asset->sampleCount = static_cast<uint32_t>(sampleCount); asset->rootInverse = source.rootInverse;
+    asset->nodeCount = source.nodeCount;
+    asset->boneCount = source.boneCount;
+    asset->sampleCount = static_cast<uint32_t>(sampleCount);
+    asset->rootInverse = source.rootInverse;
     asset->samples = resources.Buffers().CreateGpuLocalStructured(source.samples.data(), asset->sampleCount, 48);
     asset->nodes = resources.Buffers().CreateGpuLocalStructured(source.nodes.data(), asset->nodeCount, 16);
     asset->bindings = resources.Buffers().CreateGpuLocalStructured(source.bindings.data(), asset->boneCount, 80);
@@ -132,12 +134,18 @@ std::unique_ptr<BoneReplayGpuAsset> UploadBakedBoneReplay(ResourceManager& resou
         && matchesResourceEpoch();
     if (!readyInSameEpoch) {
         // 生成中にリセットされると新世代の表も混ざり得るため、返されたハンドルを個別に解放する。
-        resources.Release(asset->samples); resources.Release(asset->nodes); resources.Release(asset->bindings);
-        asset->samples = {}; asset->nodes = {}; asset->bindings = {};
-        status = BoneReplayStatus::RESOURCE_FAILED; return {};
+        resources.Release(asset->samples);
+        resources.Release(asset->nodes);
+        resources.Release(asset->bindings);
+        asset->samples = {};
+        asset->nodes = {};
+        asset->bindings = {};
+        status = BoneReplayStatus::RESOURCE_FAILED;
+        return {};
     }
     asset->residentBytes = source.samples.size() + source.nodes.size() + source.bindings.size();
-    status = BoneReplayStatus::OK; return asset;
+    status = BoneReplayStatus::OK;
+    return asset;
 }
 
 BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAsset& asset,
@@ -207,16 +215,21 @@ BoneReplayResult ReplayBakedBones(RenderPassContext& ctx, const BoneReplayGpuAss
     ComputeCall call;
     call.shader = shader;
     call.constantBuffers[cb::BAKE_REPLAY] = program.constants;
-    call.srvBuffers[srv::BAKE_SAMPLES] = asset.samples; call.srvBuffers[srv::BAKE_NODES] = asset.nodes;
-    call.srvBuffers[srv::BAKE_BINDINGS] = asset.bindings; call.srvBuffers[srv::BAKE_ROWS] = rowBuffer;
+    call.srvBuffers[srv::BAKE_SAMPLES] = asset.samples;
+    call.srvBuffers[srv::BAKE_NODES] = asset.nodes;
+    call.srvBuffers[srv::BAKE_BINDINGS] = asset.bindings;
+    call.srvBuffers[srv::BAKE_ROWS] = rowBuffer;
     call.uavBuffers[StructuredUavIndex(uav::BAKE_PALETTE)] = palette;
-    call.dispatchX = (asset.boneCount - 1) / 64 + 1; call.dispatchY = static_cast<uint32_t>(rows.size());
+    call.dispatchX = (asset.boneCount - 1) / 64 + 1;
+    call.dispatchY = static_cast<uint32_t>(rows.size());
     result.status = BoneReplayStatus::DISPATCH_FAILED;
     if (!ctx.commands.TryDispatch(call, ctx.resources)) {
         return result;
     }
-    result.status = BoneReplayStatus::OK; result.palette = palette;
-    result.rowUploadBytes = rows.size_bytes() + sizeof(constants); result.dispatchCount = 1;
+    result.status = BoneReplayStatus::OK;
+    result.palette = palette;
+    result.rowUploadBytes = rows.size_bytes() + sizeof(constants);
+    result.dispatchCount = 1;
     return result;
 }
 

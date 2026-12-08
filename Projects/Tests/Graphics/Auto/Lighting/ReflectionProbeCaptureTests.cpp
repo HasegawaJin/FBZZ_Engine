@@ -47,7 +47,10 @@ namespace {
 namespace r = renderer;
 constexpr uint32_t kConstantWords = (sizeof(r::ShadowConstantsCB) + sizeof(r::PunctualShadowConstantsCB)) / 4;
 static_assert(kConstantWords == 828);
-struct ReadConstants { uint32_t mode = 0; uint32_t reserved[3]{}; };
+struct ReadConstants {
+    uint32_t mode = 0;
+    uint32_t reserved[3]{};
+};
 struct ProbeMaterialConstants {
     math::Vector4 albedo{0.6f, 0.6f, 0.6f, 1};
     float metallic = 0, roughness = 0.6f, normalStrength = 1, occlusionStrength = 1;
@@ -164,19 +167,27 @@ protected:
     }
     void TearDown() override
     {
-        if (m_frameOpen && m_bundle.renderer) m_bundle.renderer->EndFrame();
+        if (m_frameOpen && m_bundle.renderer) {
+            m_bundle.renderer->EndFrame();
+        }
         if (m_assetManagerInitialized) {
             asset::AssetManager::UnloadAll();
             m_assetManagerInitialized = false;
         }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         r::SetShaderPathResolver(nullptr);
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         EXPECT_EQ(m_validationFailures, 0u);
         testkit::Fixture::TearDown();
     }
@@ -255,8 +266,10 @@ protected:
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
-        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_output, *m_resources, pixels, width, height)
-            || width != 8 || height != 8) { ADD_FAILURE() << "Cube readback failed"; return {}; }
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_output, *m_resources, pixels, width, height) || width != 8 || height != 8) {
+            ADD_FAILURE() << "Cube readback failed";
+            return {};
+        }
         const size_t center = (4 * 8 + 4) * 4;
         return {pixels[center], pixels[center + 1], pixels[center + 2]};
     }
@@ -278,8 +291,10 @@ protected:
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
-        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_bytes, *m_resources, pixels, width, height)
-            || width != kConstantWords || height != 1) { ADD_FAILURE() << "Constants readback failed"; return {}; }
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_bytes, *m_resources, pixels, width, height) || width != kConstantWords || height != 1) {
+            ADD_FAILURE() << "Constants readback failed";
+            return {};
+        }
         std::vector<uint8_t> bytes(pixels.size());
         for (size_t i = 0; i < pixels.size(); ++i) bytes[i] = static_cast<uint8_t>(std::lround(pixels[i] * 255.0f));
         return bytes;
@@ -306,7 +321,9 @@ protected:
         for (auto target : {m_shadow, m_punctual}) {
             m_bundle.renderer->SetRenderTarget(target, *m_resources);
             m_bundle.renderer->ClearDepth();
-            if (enabled) m_bundle.renderer->Submit(draw, *m_resources);
+            if (enabled) {
+                m_bundle.renderer->Submit(draw, *m_resources);
+            }
         }
         draw.pipelineState = m_noDepth;
         m_bundle.renderer->SetRenderTarget(m_cookie, *m_resources);
@@ -333,8 +350,10 @@ protected:
 private:
     void OnLog(const core::LogEntry& entry) override
     {
-        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]")
-            || entry.message.starts_with("  [CORRUPTION]")) { ++m_validationFailures; ADD_FAILURE() << entry.message; }
+        if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
+            ++m_validationFailures;
+            ADD_FAILURE() << entry.message;
+        }
     }
     uint32_t m_validationFailures = 0;
 };
@@ -424,8 +443,11 @@ TEST_F(ReflectionProbeCaptureTest, IgnoresPreviousCameraProvidersAndKeepsMainCon
         End();
         const auto color = CubeColor();
         EXPECT_GT(color.x, 0.05f);
-        if (enabled) EXPECT_VEC3_NEAR(color, reference, 0.001f);
-        else reference = color;
+        if (enabled) {
+            EXPECT_VEC3_NEAR(color, reference, 0.001f);
+        } else {
+            reference = color;
+        }
         EXPECT_EQ(ConstantBytes(m_handles.shadowCB, m_handles.punctualShadowCB), before);
     }
     context.Lighting().legacyShapedLightCount = 0;
@@ -437,24 +459,40 @@ TEST_F(ReflectionProbeCaptureTest, IgnoresPreviousCameraProvidersAndKeepsMainCon
 /// @brief カメラと入力元が変わっても、常駐インスタンスの捕捉は通常の捕捉と一致する。
 TEST_F(ReflectionProbeCaptureTest, ResidentInstancesMatchOrdinaryCaptureAcrossCameraAndProviderChanges)
 {
-    auto context=Context();ProbeMaterialConstants material;
-    Begin();m_resources->Update(m_material,&material,sizeof(material));ASSERT_TRUE(Capture(context));End();
-    const auto reference=CubeColor();ASSERT_GT(reference.x,0.05f);
+    auto context = Context();
+    ProbeMaterialConstants material;
+    Begin();
+    m_resources->Update(m_material, &material, sizeof(material));
+    ASSERT_TRUE(Capture(context));
+    End();
+    const auto reference = CubeColor();
+    ASSERT_GT(reference.x, 0.05f);
     auto mesh=m_scene->items[0];
     mesh.material.shaderCapabilities={r::ShaderVertexContract::STANDARD_SURFACE,r::ShaderSurfaceContract::STANDARD_PBR,
         r::ShaderOpacityContract::ALPHA_CLIP,r::ShaderVariantSet::STANDARD_SURFACE};
     std::memcpy(mesh.material.gbufferParams.data(),&material,mesh.material.gbufferParams.size());
     auto data=std::make_shared<r::InstanceSetData>();
     for (uint32_t id=1;id<=64;++id) data->placements.push_back({id,{},{},{1,1,1},true});
-    r::RenderInstanceInput input;input.identity={1,(uint64_t{3}<<32)|7};input.data=data;
-    input.localBoundsCenter={0,0,2};input.localBoundsRadius=1.5f;input.lodCount=1;input.parts.push_back({mesh,0});
-    m_scene->geometry.EditObjects().clear();m_scene->items.clear();m_scene->EditView().instances.push_back(input);
-    m_camera.m_position={80,30,-40};m_camera.LookAt({100,80,100});
+    r::RenderInstanceInput input;
+    input.identity = {1, (uint64_t{3} << 32) | 7};
+    input.data = data;
+    input.localBoundsCenter = {0, 0, 2};
+    input.localBoundsRadius = 1.5f;
+    input.lodCount = 1;
+    input.parts.push_back({mesh, 0});
+    m_scene->geometry.EditObjects().clear();
+    m_scene->items.clear();
+    m_scene->EditView().instances.push_back(input);
+    m_camera.m_position = {80, 30, -40};
+    m_camera.LookAt({100, 80, 100});
     for (bool gpu : {false,true}) {
         m_settings.geometryDrawMode=gpu ? r::GeometryDrawMode::GPU_INDIRECT : r::GeometryDrawMode::CPU;
-        m_settings.bulkInstanceGpuCulling=gpu;Poison(context,true);
+        m_settings.bulkInstanceGpuCulling = gpu;
+        Poison(context, true);
         const auto before=ConstantBytes(m_handles.shadowCB,m_handles.punctualShadowCB);
-        Begin();ASSERT_TRUE(Capture(context));End();
+        Begin();
+        ASSERT_TRUE(Capture(context));
+        End();
         EXPECT_VEC3_NEAR(CubeColor(),reference,0.003f);
         EXPECT_EQ(ConstantBytes(m_handles.shadowCB,m_handles.punctualShadowCB),before);
     }
@@ -462,15 +500,28 @@ TEST_F(ReflectionProbeCaptureTest, ResidentInstancesMatchOrdinaryCaptureAcrossCa
 /// @brief 常駐プローブの所有者は自分自身を捕捉しない。
 TEST_F(ReflectionProbeCaptureTest, ResidentProbeOwnerDoesNotCaptureItself)
 {
-    auto context=Context();ProbeMaterialConstants material;
-    auto mesh=m_scene->items[0];std::memcpy(mesh.material.gbufferParams.data(),&material,mesh.material.gbufferParams.size());
+    auto context = Context();
+    ProbeMaterialConstants material;
+    auto mesh = m_scene->items[0];
+    std::memcpy(mesh.material.gbufferParams.data(), &material, mesh.material.gbufferParams.size());
     mesh.material.shaderCapabilities={r::ShaderVertexContract::STANDARD_SURFACE,r::ShaderSurfaceContract::STANDARD_PBR,
         r::ShaderOpacityContract::ALPHA_CLIP,r::ShaderVariantSet::STANDARD_SURFACE};
-    auto data=std::make_shared<r::InstanceSetData>();data->placements.push_back({1,{},{},{1,1,1},true});
-    r::RenderInstanceInput input;input.identity={1,99};input.data=data;input.localBoundsCenter={0,0,2};
-    input.localBoundsRadius=1.5f;input.lodCount=1;input.parts.push_back({mesh,0});
-    m_scene->geometry.EditObjects().clear();m_scene->items.clear();m_scene->EditView().instances.push_back(input);
-    Begin();m_resources->Update(m_material,&material,sizeof(material));ASSERT_TRUE(Capture(context));End();
+    auto data = std::make_shared<r::InstanceSetData>();
+    data->placements.push_back({1, {}, {}, {1, 1, 1}, true});
+    r::RenderInstanceInput input;
+    input.identity = {1, 99};
+    input.data = data;
+    input.localBoundsCenter = {0, 0, 2};
+    input.localBoundsRadius = 1.5f;
+    input.lodCount = 1;
+    input.parts.push_back({mesh, 0});
+    m_scene->geometry.EditObjects().clear();
+    m_scene->items.clear();
+    m_scene->EditView().instances.push_back(input);
+    Begin();
+    m_resources->Update(m_material, &material, sizeof(material));
+    ASSERT_TRUE(Capture(context));
+    End();
     EXPECT_VEC3_NEAR(CubeColor(),(math::Vector3{}),0.001f);
 }
 
@@ -529,7 +580,9 @@ TEST_F(ReflectionProbeCaptureTest, KeepsCurrentCloudAndLightShapeWhileUnbindingC
     const auto expected = r::MakePunctualShadowConstants(context);
     for (int i = 0; i < r::kLegacyShapedLightStride; ++i) {
         auto light = expected.legacyShapedLight[i];
-        if (i == 5) light.z = -1;
+        if (i == 5) {
+            light.z = -1;
+        }
         EXPECT_VEC4_NEAR(punctual.legacyShapedLight[i], light, 0.0f);
     }
 }
@@ -623,8 +676,10 @@ TEST_F(ReflectionProbeCaptureTest, SurfaceViewShadesWithMainViewIblWhileCubeCapt
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
-        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(input.target, *m_resources, pixels, width, height)
-            || width != 64 || height != 16) { ADD_FAILURE() << "Surface readback failed"; return {}; }
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(input.target, *m_resources, pixels, width, height) || width != 64 || height != 16) {
+            ADD_FAILURE() << "Surface readback failed";
+            return {};
+        }
         const size_t center = ((height / 2) * width + width / 2) * 4;
         return {pixels[center], pixels[center + 1], pixels[center + 2], pixels[center + 3]};
     };
@@ -846,7 +901,8 @@ TEST_F(ReflectionProbeCaptureTest, HiddenMaterialSlotDoesNotOccludeLaterVisibleS
     context.Lighting().legacyShapedLightCount = 0;
     Begin();
     ProbeMaterialConstants material;
-    material.emission = {2, 0, 0}; material.emissionScale = 1;
+    material.emission = {2, 0, 0};
+    material.emissionScale = 1;
     m_resources->Update(m_material, &material, sizeof(material));
     material.emission = {0, 2, 0};
     m_resources->Update(secondParams, &material, sizeof(material));
@@ -868,17 +924,23 @@ TEST_F(ReflectionProbeCaptureTest, OpaqueCapturePrecedesTransparentEvenWhenScene
     m_scene->items[0].material.renderQueue = 3000;
     m_scene->items.push_back(opaque);
     auto opaqueObject = m_scene->geometry.EditObjects()[0];
-    opaqueObject.sourceIndex = 8; opaqueObject.firstItem = 1;
+    opaqueObject.sourceIndex = 8;
+    opaqueObject.firstItem = 1;
     m_scene->geometry.EditObjects().push_back(opaqueObject);
     m_scene->geometry.EditObjects()[0].world.m[2][3] = -0.25f;
-    auto context = Context(); context.Lighting().legacyShapedLightCount = 0;
+    auto context = Context();
+    context.Lighting().legacyShapedLightCount = 0;
     Begin();
     ProbeMaterialConstants material;
-    material.albedo.w = 0.5f; material.emission = {2,0,0}; material.emissionScale = 1;
+    material.albedo.w = 0.5f;
+    material.emission = {2, 0, 0};
+    material.emissionScale = 1;
     m_resources->Update(m_material, &material, sizeof(material));
-    material.albedo.w = 1; material.emission = {0,2,0};
+    material.albedo.w = 1;
+    material.emission = {0, 2, 0};
     m_resources->Update(opaqueParams, &material, sizeof(material));
-    ASSERT_TRUE(Capture(context)); End();
+    ASSERT_TRUE(Capture(context));
+    End();
     EXPECT_VEC3_NEAR(CubeColor(), (math::Vector3{1,1,0}), 0.01f);
 }
 
@@ -889,23 +951,29 @@ TEST_F(ReflectionProbeCaptureTest, TransparentCaptureUsesFaceDepthInsteadOfScene
     m_scene->items[0].material.renderQueue = 3000;
     m_scene->items[0].EditGeometry().boundsCenter = {0,0,2};
     auto farItem = m_scene->items[0];
-    farItem.EditGeometry().objectIndex = 1; farItem.EditGeometry().boundsCenter = {0,0,3};
+    farItem.EditGeometry().objectIndex = 1;
+    farItem.EditGeometry().boundsCenter = {0, 0, 3};
     const auto farParams = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
     ASSERT_TRUE(farParams.IsValid());
     farItem.material.paramsBuffer = farParams;
     m_scene->items.push_back(farItem);
     auto farObject = m_scene->geometry.EditObjects()[0];
-    farObject.sourceIndex = 8; farObject.firstItem = 1;
+    farObject.sourceIndex = 8;
+    farObject.firstItem = 1;
     farObject.world.m[2][3] = 1;
     m_scene->geometry.EditObjects().push_back(farObject);
-    auto context = Context(); context.Lighting().legacyShapedLightCount = 0;
+    auto context = Context();
+    context.Lighting().legacyShapedLightCount = 0;
     Begin();
     ProbeMaterialConstants material;
-    material.albedo.w = 0.5f; material.emission = {2,0,0}; material.emissionScale = 1;
+    material.albedo.w = 0.5f;
+    material.emission = {2, 0, 0};
+    material.emissionScale = 1;
     m_resources->Update(m_material, &material, sizeof(material));
     material.emission = {0,2,0};
     m_resources->Update(farParams, &material, sizeof(material));
-    ASSERT_TRUE(Capture(context)); End();
+    ASSERT_TRUE(Capture(context));
+    End();
     EXPECT_VEC3_NEAR(CubeColor(), (math::Vector3{1,0.5f,0}), 0.01f);
 }
 
@@ -913,7 +981,8 @@ TEST_F(ReflectionProbeCaptureTest, TransparentCaptureUsesFaceDepthInsteadOfScene
 TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndRespectsHiddenSlots)
 {
     // スロットの発光だけを画素値で照合するため、Context の既定の環境光 0 を維持する。
-    auto context = Context(); context.Lighting().legacyShapedLightCount = 0;
+    auto context = Context();
+    context.Lighting().legacyShapedLightCount = 0;
     const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     m_handles.lightProbeCaptureFrameCB = m_resources->Buffers().CreateConstant(sizeof(r::PerFrameCB));
     m_handles.lightProbeCaptureAdvancedCB = m_resources->Buffers().CreateConstant(sizeof(r::AdvancedGraphicsCB));
@@ -921,30 +990,41 @@ TEST_F(ReflectionProbeCaptureTest, LightProbeCaptureIncludesLaterOpaqueSlotsAndR
     m_handles.lightProbeProjectCS = m_resources->Shaders().Load((root / "IBL/LightProbeProject.cs.hlsl").generic_string());
     ASSERT_TRUE(m_handles.lightProbeProjectCS.IsValid());
     r::RenderLightProbeInput volume;
-    volume.sourceIndex = 99; volume.boxMin = {-1,-1,-1}; volume.boxSize = {2,2,2};
-    volume.runtimeGrid = {1,1,1}; volume.runtimeFaceSize = 32;
+    volume.sourceIndex = 99;
+    volume.boxMin = {-1, -1, -1};
+    volume.boxSize = {2, 2, 2};
+    volume.runtimeGrid = {1, 1, 1};
+    volume.runtimeFaceSize = 32;
     for (auto& face : volume.runtimeFaces) face = m_resources->RenderTargets().Create(32,32,1);
     volume.runtimeRawVolume = m_resources->RenderTargets().CreateComputeTexture3D(1,1,7);
     volume.runtimeVisibility = m_resources->RenderTargets().CreateComputeTexture3D(8,8,1);
-    auto later = m_scene->items[0]; later.EditGeometry().materialSlot = 1;
+    auto later = m_scene->items[0];
+    later.EditGeometry().materialSlot = 1;
     const auto laterParams = m_resources->Buffers().CreateConstant(sizeof(ProbeMaterialConstants));
     later.material.paramsBuffer = laterParams;
-    m_scene->items.push_back(later); m_scene->geometry.EditObjects()[0].itemCount = 2;
+    m_scene->items.push_back(later);
+    m_scene->geometry.EditObjects()[0].itemCount = 2;
     for (bool hidden : {false, true}) {
         SCOPED_TRACE(hidden);
         m_scene->items[0].material.valid = hidden;
         m_scene->items[0].slotVisible = !hidden;
         Begin();
-        ProbeMaterialConstants material; material.emissionScale = 1; material.emission = {2,0,0};
+        ProbeMaterialConstants material;
+        material.emissionScale = 1;
+        material.emission = {2, 0, 0};
         m_resources->Update(m_material, &material, sizeof(material));
-        material.emission = {0,2,0}; m_resources->Update(laterParams, &material, sizeof(material));
+        material.emission = {0, 2, 0};
+        m_resources->Update(laterParams, &material, sizeof(material));
         const r::AdvancedGraphicsCB advanced{};
         m_resources->Update(m_handles.lightProbeCaptureAdvancedCB, &advanced, sizeof(advanced));
         m_resources->Update(m_handles.lightCB, &context.Lighting().lightData, sizeof(context.Lighting().lightData));
-        r::BakeLightProbe(context, volume, 0, {}); End();
-        std::vector<float> pixels; uint32_t width = 0, height = 0;
+        r::BakeLightProbe(context, volume, 0, {});
+        End();
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
         ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(volume.runtimeFaces[4], *m_resources, pixels, width, height));
-        ASSERT_EQ(width, 32u); ASSERT_EQ(height, 32u);
+        ASSERT_EQ(width, 32u);
+        ASSERT_EQ(height, 32u);
         const auto center = (16 * 32 + 16) * 4;
         EXPECT_NEAR(pixels[center], 0.0f, 0.01f);
         EXPECT_NEAR(pixels[center+1], 2.0f, 0.01f);

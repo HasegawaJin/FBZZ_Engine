@@ -123,7 +123,9 @@ TEST(SpriteSlicerGrid, EveryGeneratedSpriteGetsItsOwnId)
     for (const auto& sprite : result.sprites) {
         EXPECT_FALSE(sprite.id.empty());
         for (const auto& other : result.sprites) {
-            if (&sprite != &other) EXPECT_NE(sprite.id, other.id);
+            if (&sprite != &other) {
+                EXPECT_NE(sprite.id, other.id);
+            }
         }
     }
 }

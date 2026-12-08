@@ -20,11 +20,16 @@
 
 namespace fbzz::scene {
 ProjectRuntime::ProjectRuntime() : m_gameUICtx(std::make_unique<UISystemContext>()) {}
-UISystemContext& ProjectRuntime::GetGameUIContext() { return *m_gameUICtx; }
+UISystemContext& ProjectRuntime::GetGameUIContext()
+{
+    return *m_gameUICtx;
+}
 ProjectRuntime::~ProjectRuntime()
 {
-    m_scriptRuntime.requestDisplay = nullptr; m_scriptRuntime.displayContext = nullptr;
-    m_scriptRuntime.queryPointerOverUI = nullptr; m_scriptRuntime.pointerContext = nullptr;
+    m_scriptRuntime.requestDisplay = nullptr;
+    m_scriptRuntime.displayContext = nullptr;
+    m_scriptRuntime.queryPointerOverUI = nullptr;
+    m_scriptRuntime.pointerContext = nullptr;
     SetScriptQuitHandler(nullptr, nullptr);
     if (ScriptRuntime::GetOverride() == &m_scriptRuntime) {
         ScriptRuntime::Override(nullptr);
@@ -156,7 +161,8 @@ void ProjectRuntime::BindDisplayHandler()
     };
     m_scriptRuntime.displayContext = this;
     m_scriptRuntime.requestDisplay = [](void* context, uint64_t lifetime, uint32_t operation, uint32_t first, uint32_t second) {
-        auto& owner = *static_cast<ProjectRuntime*>(context); auto& app = core::Application::Get();
+        auto& owner = *static_cast<ProjectRuntime*>(context);
+        auto& app = core::Application::Get();
         const Scene* scene = owner.GetActiveScene();
         if (operation >= owner.m_displayIntents.size() || !scene || scene->GetRenderSceneGeneration() != lifetime
             || app.IsEditorHosted() || !app.GetWindowWidth() || !app.GetWindowHeight()) {
@@ -168,14 +174,17 @@ void ProjectRuntime::BindDisplayHandler()
         if (operation == 1 && (!first || !second || first > INT32_MAX || second > INT32_MAX)) {
             return false;
         }
-        owner.m_displayIntents[operation] = {lifetime, first, second, true}; return true;
+        owner.m_displayIntents[operation] = {lifetime, first, second, true};
+        return true;
     };
 }
 void ProjectRuntime::ApplyDisplayIntents()
 {
-    const Scene* scene = GetActiveScene(); auto& app = core::Application::Get();
+    const Scene* scene = GetActiveScene();
+    auto& app = core::Application::Get();
     for (uint32_t operation = 0; operation < m_displayIntents.size(); ++operation) {
-        const auto intent = m_displayIntents[operation]; m_displayIntents[operation].pending = false;
+        const auto intent = m_displayIntents[operation];
+        m_displayIntents[operation].pending = false;
         // 要求を登録した Play シーンが現在も実行中か確認する。
         if (!intent.pending || !scene || !Script::IsInPlayMode() || scene->GetRenderSceneGeneration() != intent.scene) {
             continue;
@@ -187,9 +196,11 @@ void ProjectRuntime::ApplyDisplayIntents()
 
         if (operation == 0) {
             app.GetWindow().SetWindowMode(intent.first ? core::WindowMode::BorderlessFullscreen : core::WindowMode::Windowed);
+        } else if (operation == 1) {
+            app.GetWindow().SetClientSize(intent.first, intent.second);
+        } else if (m_scriptRuntime.renderer) {
+            m_scriptRuntime.renderer->SetVSync(intent.first != 0);
         }
-        else if (operation == 1) app.GetWindow().SetClientSize(intent.first, intent.second);
-        else if (m_scriptRuntime.renderer) m_scriptRuntime.renderer->SetVSync(intent.first != 0);
     }
 }
 
@@ -207,8 +218,11 @@ void ProjectRuntime::Shutdown()
     m_sceneManager.ClearScenes();
     // Play 中の OnDestroy が終了を要求できるため、すべての終了コールバックが戻るまでホストフックと設定の上書きを保持する。
     SetScriptQuitHandler(nullptr, nullptr);
-    m_scriptRuntime.requestDisplay = nullptr; m_scriptRuntime.displayContext = nullptr; m_displayIntents = {};
-    m_scriptRuntime.queryPointerOverUI = nullptr; m_scriptRuntime.pointerContext = nullptr;
+    m_scriptRuntime.requestDisplay = nullptr;
+    m_scriptRuntime.displayContext = nullptr;
+    m_displayIntents = {};
+    m_scriptRuntime.queryPointerOverUI = nullptr;
+    m_scriptRuntime.pointerContext = nullptr;
     m_uiPointerFrame = UINT64_MAX;
     Script::SetPhysicsWorld(nullptr);
     if (ScriptRuntime::GetOverride() == &m_scriptRuntime) {

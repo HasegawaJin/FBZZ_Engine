@@ -26,9 +26,12 @@ constexpr const char* kParticleMaterialDir = "Assets/Materials/Particles";
 [[nodiscard]] const char* BlendModeName(scene::ParticleBlendMode blend)
 {
     switch (blend) {
-    case scene::ParticleBlendMode::Alpha:         return "AlphaBlend";
-    case scene::ParticleBlendMode::Premultiplied: return "Premultiplied";
-    default:                                      return "Additive";
+    case scene::ParticleBlendMode::Alpha:
+        return "AlphaBlend";
+    case scene::ParticleBlendMode::Premultiplied:
+        return "Premultiplied";
+    default:
+        return "Additive";
     }
 }
 

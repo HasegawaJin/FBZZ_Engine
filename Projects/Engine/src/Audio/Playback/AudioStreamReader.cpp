@@ -23,7 +23,10 @@ struct AudioStreamReader::Impl {
 };
 AudioStreamReader::AudioStreamReader() : m_impl(std::make_unique<Impl>()) {}
 AudioStreamReader::~AudioStreamReader() = default;
-const WaveFormat& AudioStreamReader::Format() const { return m_impl->format; }
+const WaveFormat& AudioStreamReader::Format() const
+{
+    return m_impl->format;
+}
 
 bool AudioStreamReader::Open(const std::string& path)
 {

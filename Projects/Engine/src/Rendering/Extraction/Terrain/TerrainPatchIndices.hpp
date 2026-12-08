@@ -13,9 +13,10 @@ namespace fbzz::scene {
 /// @note 穴がある区画は元のセル幅を保ち、粗い隣接区画との共有辺を分割して T 字接続を防ぐ。
 inline void BuildTerrainPatchLodIndices(const TerrainComponent& terrain,int x0,int z0,int x1,int z1,int step,std::vector<uint32_t>& output)
 {
-    assert(step>0); const int width=x1-x0,height=z1-z0,stride=width+1;
+    assert(step > 0);
+    const int width = x1 - x0, height = z1 - z0, stride = width + 1;
     const bool holes=terrain.holeData.size()==terrain.CellCount();
-    const auto index=[&](int x,int z){return static_cast<uint32_t>(z*stride+x);};
+    const auto index = [&](int x, int z) { return static_cast<uint32_t>(z * stride + x); };
     const auto hasHole=[&](int x,int z,int endX,int endZ) {
         if (!holes) {
             return false;
@@ -47,7 +48,10 @@ inline void BuildTerrainPatchLodIndices(const TerrainComponent& terrain,int x0,i
         const bool right=endX==width || width-endX==1 || hasHole(endX,z,std::min(endX+step,width),endZ);
         const bool top=endZ==height || height-endZ==1 || hasHole(x,endZ,endX,std::min(endZ+step,height));
         const bool bottom=z==0 || hasHole(x,std::max(z-step,0),endX,z);
-        if (!left && !right && !top && !bottom) { quad(x,z,endX,endZ); continue; }
+        if (!left && !right && !top && !bottom) {
+            quad(x, z, endX, endZ);
+            continue;
+        }
         const int centerX=x+(endX-x)/2,centerZ=z+(endZ-z)/2;
         const uint32_t center=index(centerX,centerZ);
         const auto triangle=[&](int ax,int az,int bx,int bz) {

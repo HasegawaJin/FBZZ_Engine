@@ -773,14 +773,22 @@ struct ImGuiReflector : scene::IReflector {
     static const char* ExtensionsForAssetType(scene::ScriptAssetType type)
     {
         switch (type) {
-        case scene::ScriptAssetType::Material:      return ".mat";
-        case scene::ScriptAssetType::Texture:       return ".png,.jpg,.jpeg,.tga,.dds,.hdr,.exr,.bmp";
-        case scene::ScriptAssetType::Sprite:        return ".png,.jpg,.jpeg,.tga,.dds,.bmp";
-        case scene::ScriptAssetType::AudioClip:     return widgets::kAudioClipAssetFilter;
-        case scene::ScriptAssetType::AnimationClip: return ".anim";
-        case scene::ScriptAssetType::Scene:         return ".scene";
-        case scene::ScriptAssetType::Shader:        return ".hlsl,.hlsli";
-        case scene::ScriptAssetType::VFX:           return ".vfx";
+        case scene::ScriptAssetType::Material:
+            return ".mat";
+        case scene::ScriptAssetType::Texture:
+            return ".png,.jpg,.jpeg,.tga,.dds,.hdr,.exr,.bmp";
+        case scene::ScriptAssetType::Sprite:
+            return ".png,.jpg,.jpeg,.tga,.dds,.bmp";
+        case scene::ScriptAssetType::AudioClip:
+            return widgets::kAudioClipAssetFilter;
+        case scene::ScriptAssetType::AnimationClip:
+            return ".anim";
+        case scene::ScriptAssetType::Scene:
+            return ".scene";
+        case scene::ScriptAssetType::Shader:
+            return ".hlsl,.hlsli";
+        case scene::ScriptAssetType::VFX:
+            return ".vfx";
         }
         return "";
     }
@@ -1547,34 +1555,77 @@ struct ImGuiReflector : scene::IReflector {
                 s_listeningPtr = nullptr;
             } else {
                 // ImGuiKey → Win32 VK の主要対応表でスキャン
-                static constexpr struct { ImGuiKey imk; int vk; } kMap[] = {
-                    {ImGuiKey_A,'A'},{ImGuiKey_B,'B'},{ImGuiKey_C,'C'},{ImGuiKey_D,'D'},
-                    {ImGuiKey_E,'E'},{ImGuiKey_F,'F'},{ImGuiKey_G,'G'},{ImGuiKey_H,'H'},
-                    {ImGuiKey_I,'I'},{ImGuiKey_J,'J'},{ImGuiKey_K,'K'},{ImGuiKey_L,'L'},
-                    {ImGuiKey_M,'M'},{ImGuiKey_N,'N'},{ImGuiKey_O,'O'},{ImGuiKey_P,'P'},
-                    {ImGuiKey_Q,'Q'},{ImGuiKey_R,'R'},{ImGuiKey_S,'S'},{ImGuiKey_T,'T'},
-                    {ImGuiKey_U,'U'},{ImGuiKey_V,'V'},{ImGuiKey_W,'W'},{ImGuiKey_X,'X'},
-                    {ImGuiKey_Y,'Y'},{ImGuiKey_Z,'Z'},
-                    {ImGuiKey_0,'0'},{ImGuiKey_1,'1'},{ImGuiKey_2,'2'},{ImGuiKey_3,'3'},
-                    {ImGuiKey_4,'4'},{ImGuiKey_5,'5'},{ImGuiKey_6,'6'},{ImGuiKey_7,'7'},
-                    {ImGuiKey_8,'8'},{ImGuiKey_9,'9'},
+                static constexpr struct {
+                    ImGuiKey imk;
+                    int vk;
+                } kMap[] = {
+                    {ImGuiKey_A, 'A'},
+                    {ImGuiKey_B, 'B'},
+                    {ImGuiKey_C, 'C'},
+                    {ImGuiKey_D, 'D'},
+                    {ImGuiKey_E, 'E'},
+                    {ImGuiKey_F, 'F'},
+                    {ImGuiKey_G, 'G'},
+                    {ImGuiKey_H, 'H'},
+                    {ImGuiKey_I, 'I'},
+                    {ImGuiKey_J, 'J'},
+                    {ImGuiKey_K, 'K'},
+                    {ImGuiKey_L, 'L'},
+                    {ImGuiKey_M, 'M'},
+                    {ImGuiKey_N, 'N'},
+                    {ImGuiKey_O, 'O'},
+                    {ImGuiKey_P, 'P'},
+                    {ImGuiKey_Q, 'Q'},
+                    {ImGuiKey_R, 'R'},
+                    {ImGuiKey_S, 'S'},
+                    {ImGuiKey_T, 'T'},
+                    {ImGuiKey_U, 'U'},
+                    {ImGuiKey_V, 'V'},
+                    {ImGuiKey_W, 'W'},
+                    {ImGuiKey_X, 'X'},
+                    {ImGuiKey_Y, 'Y'},
+                    {ImGuiKey_Z, 'Z'},
+                    {ImGuiKey_0, '0'},
+                    {ImGuiKey_1, '1'},
+                    {ImGuiKey_2, '2'},
+                    {ImGuiKey_3, '3'},
+                    {ImGuiKey_4, '4'},
+                    {ImGuiKey_5, '5'},
+                    {ImGuiKey_6, '6'},
+                    {ImGuiKey_7, '7'},
+                    {ImGuiKey_8, '8'},
+                    {ImGuiKey_9, '9'},
                     // VK_SPACE
-                    {ImGuiKey_Space,   0x20},
+                    {ImGuiKey_Space, 0x20},
                     // VK_RETURN
-                    {ImGuiKey_Enter,   0x0D},
+                    {ImGuiKey_Enter, 0x0D},
                     // VK_BACK
-                    {ImGuiKey_Backspace,0x08},
+                    {ImGuiKey_Backspace, 0x08},
                     // VK_SHIFT
-                    {ImGuiKey_LeftShift,0x10},{ImGuiKey_RightShift,0x10},
+                    {ImGuiKey_LeftShift, 0x10},
+                    {ImGuiKey_RightShift, 0x10},
                     // VK_CONTROL
-                    {ImGuiKey_LeftCtrl, 0x11},{ImGuiKey_RightCtrl, 0x11},
+                    {ImGuiKey_LeftCtrl, 0x11},
+                    {ImGuiKey_RightCtrl, 0x11},
                     // VK_MENU
-                    {ImGuiKey_LeftAlt,  0x12},{ImGuiKey_RightAlt,  0x12},
-                    {ImGuiKey_LeftArrow,0x25},{ImGuiKey_RightArrow,0x27},
-                    {ImGuiKey_UpArrow,  0x26},{ImGuiKey_DownArrow, 0x28},
-                    {ImGuiKey_F1,0x70},{ImGuiKey_F2,0x71},{ImGuiKey_F3,0x72},{ImGuiKey_F4,0x73},
-                    {ImGuiKey_F5,0x74},{ImGuiKey_F6,0x75},{ImGuiKey_F7,0x76},{ImGuiKey_F8,0x77},
-                    {ImGuiKey_F9,0x78},{ImGuiKey_F10,0x79},{ImGuiKey_F11,0x7A},{ImGuiKey_F12,0x7B},
+                    {ImGuiKey_LeftAlt, 0x12},
+                    {ImGuiKey_RightAlt, 0x12},
+                    {ImGuiKey_LeftArrow, 0x25},
+                    {ImGuiKey_RightArrow, 0x27},
+                    {ImGuiKey_UpArrow, 0x26},
+                    {ImGuiKey_DownArrow, 0x28},
+                    {ImGuiKey_F1, 0x70},
+                    {ImGuiKey_F2, 0x71},
+                    {ImGuiKey_F3, 0x72},
+                    {ImGuiKey_F4, 0x73},
+                    {ImGuiKey_F5, 0x74},
+                    {ImGuiKey_F6, 0x75},
+                    {ImGuiKey_F7, 0x76},
+                    {ImGuiKey_F8, 0x77},
+                    {ImGuiKey_F9, 0x78},
+                    {ImGuiKey_F10, 0x79},
+                    {ImGuiKey_F11, 0x7A},
+                    {ImGuiKey_F12, 0x7B},
                 };
                 for (auto& e : kMap) {
                     if (ImGui::IsKeyPressed(e.imk, false)) {

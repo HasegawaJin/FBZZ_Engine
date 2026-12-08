@@ -73,69 +73,69 @@ struct Velocity {};
 /// @note テスト用の System は中身が同じでも別の型として書く必要がある。
 struct WriteA final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "WriteA"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "WriteA"; }
+    Phase GetPhase() const override { return Phase::Script; }
     ComponentAccess  GetAccess() const override { return ComponentAccess{}.Writes<Position>(); }
 };
 
 struct WriteB final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "WriteB"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "WriteB"; }
+    Phase GetPhase() const override { return Phase::Script; }
     ComponentAccess  GetAccess() const override { return ComponentAccess{}.Writes<Position>(); }
 };
 
 struct ReadPosition final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "ReadPosition"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "ReadPosition"; }
+    Phase GetPhase() const override { return Phase::Script; }
     ComponentAccess  GetAccess() const override { return ComponentAccess{}.Reads<Position>(); }
 };
 
 struct ReadVelocity final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "ReadVelocity"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "ReadVelocity"; }
+    Phase GetPhase() const override { return Phase::Script; }
     ComponentAccess  GetAccess() const override { return ComponentAccess{}.Reads<Velocity>(); }
 };
 
 struct TouchesEverything final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "TouchesEverything"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "TouchesEverything"; }
+    Phase GetPhase() const override { return Phase::Script; }
     ComponentAccess  GetAccess() const override { return ComponentAccess{}.Unrestricted(); }
 };
 
 struct Leader final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "Leader"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "Leader"; }
+    Phase GetPhase() const override { return Phase::Script; }
 };
 
 struct FollowerAfterLeader final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "FollowerAfterLeader"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "FollowerAfterLeader"; }
+    Phase GetPhase() const override { return Phase::Script; }
     OrderingHints    GetOrder() const override { return OrderingHints{}.After<Leader>(); }
 };
 
 struct Closer final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "Closer"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "Closer"; }
+    Phase GetPhase() const override { return Phase::Script; }
 };
 
 struct OpenerBeforeCloser final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "OpenerBeforeCloser"; }
-    Phase            GetPhase() const override { return Phase::Script; }
+    std::string_view Name() const override { return "OpenerBeforeCloser"; }
+    Phase GetPhase() const override { return Phase::Script; }
     OrderingHints    GetOrder() const override { return OrderingHints{}.Before<Closer>(); }
 };
 
 struct FixedStepCounter final : ISystem {
     void Update(SystemContext&) override { SharedTrace().Record(Name()); }
-    std::string_view Name()     const override { return "FixedStepCounter"; }
-    Phase            GetPhase() const override { return Phase::Physics; }
+    std::string_view Name() const override { return "FixedStepCounter"; }
+    Phase GetPhase() const override { return Phase::Physics; }
 };
 
 struct LateOnly final : ISystem {
@@ -144,8 +144,8 @@ struct LateOnly final : ISystem {
         SharedTrace().Record(Name());
         observedAlpha = ctx.interpolationAlpha;
     }
-    std::string_view Name()     const override { return "LateOnly"; }
-    Phase            GetPhase() const override { return Phase::LateUpdate; }
+    std::string_view Name() const override { return "LateOnly"; }
+    Phase GetPhase() const override { return Phase::LateUpdate; }
 
     float observedAlpha = -1.0f;
 };

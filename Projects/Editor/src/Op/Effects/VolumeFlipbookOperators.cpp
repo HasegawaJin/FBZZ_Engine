@@ -196,7 +196,8 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                 if (name == "configure" && (!patch || !patch->IsObject())) {
                     return OpResult::Err("BAD_ARG", "settingsはオブジェクトです。");
                 }
-                std::size_t consumed = 0; bool valid = true;
+                std::size_t consumed = 0;
+                bool valid = true;
                 if (name == "reset_look") {
                     asset::ApplyVolumeSourceLook(next);
                 }
@@ -225,8 +226,14 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                         }
                         ++consumed;
                         using T = std::remove_cvref_t<decltype(value)>;
-                        if constexpr (std::is_same_v<T, bool>) { if (!data->IsBool()) valid = false; else value = data->AsBool(); }
-                        else { double number = 0;
+                        if constexpr (std::is_same_v<T, bool>) {
+                            if (!data->IsBool()) {
+                                valid = false;
+                            } else {
+                                value = data->AsBool();
+                            }
+                        } else {
+                            double number = 0;
                             if (!Number(*data, number) || number < lower || number > upper || (std::is_integral_v<T> && std::floor(number) != number)) {
                                 valid = false;
                             } else {
@@ -265,7 +272,11 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
                         } else {
                             arrow = value.AsBool();
                         }
-                    } else { double number = 0; if (!Number(value, number)) return OpResult::Err("BAD_ARG", key);
+                    } else {
+                        double number = 0;
+                        if (!Number(value, number)) {
+                            return OpResult::Err("BAD_ARG", key);
+                        }
                         if (key == "time" && number >= 0 && number <= BakeDuration()) {
                             time = static_cast<float>(number);
                         } else if (key == "speed" && number >= 0.05 && number <= 4) {
@@ -413,7 +424,8 @@ void VolumeFlipbookBakePanel::OnRegisterOperators(OperatorRegistry& registry)
             playback.Set("showLightArrow", OpData(m_showLightArrow));
             data.Set("playback", std::move(playback));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

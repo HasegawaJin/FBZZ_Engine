@@ -137,11 +137,21 @@ std::string QuoteJson(const std::string& text)
     std::string quoted = "\"";
     for (const char ch : text) {
         switch (ch) {
-        case '"':  quoted += "\\\""; break;
-        case '\\': quoted += "\\\\"; break;
-        case '\n': quoted += "\\n";  break;
-        case '\r': quoted += "\\r";  break;
-        case '\t': quoted += "\\t";  break;
+        case '"':
+            quoted += "\\\"";
+            break;
+        case '\\':
+            quoted += "\\\\";
+            break;
+        case '\n':
+            quoted += "\\n";
+            break;
+        case '\r':
+            quoted += "\\r";
+            break;
+        case '\t':
+            quoted += "\\t";
+            break;
         default:
             if (static_cast<unsigned char>(ch) < 0x20) {
                 char escaped[8] = {};
@@ -189,7 +199,9 @@ void PrintResult(const Result& result)
                 result.kind.c_str(), result.phase.c_str(), Median(result.samples),
                 Percentile(result.samples, 0.95), *minIt, *maxIt, result.unit.c_str(),
                 allocation.c_str(), regenerations.c_str(), result.name.c_str());
-    if (!result.note.empty()) std::printf("       %s\n", result.note.c_str());
+    if (!result.note.empty()) {
+        std::printf("       %s\n", result.note.c_str());
+    }
     std::fflush(stdout);
 }
 
@@ -260,16 +272,24 @@ bool ParseMeasureOptions(int argc, char** argv, MeasureOptions& out)
         } else if (std::strcmp(arg, "--dirty") == 0) {
             parsed.dirty = true;
         } else if (next != nullptr && std::strcmp(arg, "--steps") == 0) {
-            if (!ReadPositiveInt(next, parsed.steps)) parsed.steps = -1;
+            if (!ReadPositiveInt(next, parsed.steps)) {
+                parsed.steps = -1;
+            }
             ++i;
         } else if (next != nullptr && std::strcmp(arg, "--warmup") == 0) {
-            if (!ReadPositiveInt(next, parsed.warmupSteps)) parsed.warmupSteps = -1;
+            if (!ReadPositiveInt(next, parsed.warmupSteps)) {
+                parsed.warmupSteps = -1;
+            }
             ++i;
         } else if (next != nullptr && std::strcmp(arg, "--repeats") == 0) {
-            if (!ReadPositiveInt(next, parsed.repeats)) parsed.repeats = -1;
+            if (!ReadPositiveInt(next, parsed.repeats)) {
+                parsed.repeats = -1;
+            }
             ++i;
         } else if (next != nullptr && std::strcmp(arg, "--ops") == 0) {
-            if (!ReadPositiveInt(next, parsed.ops)) parsed.ops = -1;
+            if (!ReadPositiveInt(next, parsed.ops)) {
+                parsed.ops = -1;
+            }
             ++i;
         } else if (next != nullptr && std::strcmp(arg, "--json") == 0) {
             parsed.jsonPath = next;
@@ -282,7 +302,9 @@ bool ParseMeasureOptions(int argc, char** argv, MeasureOptions& out)
             ++i;
         }
     }
-    if (found) out = parsed;
+    if (found) {
+        out = parsed;
+    }
     return found;
 }
 

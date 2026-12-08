@@ -21,6 +21,7 @@ class DestroyObserver final : public scene::Script {
 public:
     explicit DestroyObserver(std::function<void()> callback) : m_callback(std::move(callback)) {}
     void OnDestroy() override { m_callback(); }
+
 private:
     std::function<void()> m_callback;
 };
@@ -34,7 +35,9 @@ protected:
     void Observe(scene::GameObject& object, std::function<void()> callback)
     {
         auto* component = object.GetComponent<scene::ScriptComponent>();
-        if (!component) component = &object.AddComponent<scene::ScriptComponent>();
+        if (!component) {
+            component = &object.AddComponent<scene::ScriptComponent>();
+        }
         auto& entry = component->scripts.emplace_back();
         entry.script = std::make_unique<DestroyObserver>(std::move(callback));
         entry.script->SetContext(&m_scene, &object);

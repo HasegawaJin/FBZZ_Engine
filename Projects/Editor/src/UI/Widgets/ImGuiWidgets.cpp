@@ -1837,10 +1837,14 @@ namespace {
 ImU32 AxisMarkerColor(int axis)
 {
     switch (axis) {
-    case 0:  return IM_COL32(214,  87,  96, 255);
-    case 1:  return IM_COL32(126, 190,  92, 255);
-    case 2:  return IM_COL32( 84, 148, 224, 255);
-    default: return IM_COL32(150, 150, 158, 255);
+    case 0:
+        return IM_COL32(214, 87, 96, 255);
+    case 1:
+        return IM_COL32(126, 190, 92, 255);
+    case 2:
+        return IM_COL32(84, 148, 224, 255);
+    default:
+        return IM_COL32(150, 150, 158, 255);
     }
 }
 
@@ -2232,11 +2236,21 @@ bool ListGlyphButton(const char* id, ListGlyph glyph, bool enabled, const char* 
 
     ImDrawList* drawList = ImGui::GetWindowDrawList();
     switch (glyph) {
-    case ListGlyph::Up:     DrawChevronGlyph(drawList, center, size, color, true);  break;
-    case ListGlyph::Down:   DrawChevronGlyph(drawList, center, size, color, false); break;
-    case ListGlyph::Remove: DrawClearGlyph(drawList, center, size, color);          break;
-    case ListGlyph::Add:    DrawPlusGlyph(drawList, center, size, color);           break;
-    case ListGlyph::Grip:   DrawGripGlyph(drawList, center, size, color);           break;
+    case ListGlyph::Up:
+        DrawChevronGlyph(drawList, center, size, color, true);
+        break;
+    case ListGlyph::Down:
+        DrawChevronGlyph(drawList, center, size, color, false);
+        break;
+    case ListGlyph::Remove:
+        DrawClearGlyph(drawList, center, size, color);
+        break;
+    case ListGlyph::Add:
+        DrawPlusGlyph(drawList, center, size, color);
+        break;
+    case ListGlyph::Grip:
+        DrawGripGlyph(drawList, center, size, color);
+        break;
     }
     ImGui::EndDisabled();
 

@@ -58,7 +58,10 @@ void DrawPath(RenderPassContext& ctx, const std::vector<math::Vector3>& points, 
 
 } // namespace
 
-std::string_view VFXPathDebugPass::Name() const { return "VFXPathDebug"; }
+std::string_view VFXPathDebugPass::Name() const
+{
+    return "VFXPathDebug";
+}
 
 bool VFXPathDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

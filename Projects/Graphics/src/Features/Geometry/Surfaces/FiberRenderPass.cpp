@@ -578,11 +578,26 @@ void FiberRenderPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) 
     DeclareScreenSpaceOcclusionReads(builder, ctx);
 }
 
-bool FiberRenderPass::IsEnabled(const RenderPassContext& ctx) const { return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty(); }
-void ExecuteFiberSelectionMask(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx,FiberPassMode::SELECTION); }
-void ExecuteFiberPass(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx, FiberPassMode::COLOR); }
-void ExecuteFiberGBufferPass(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx, FiberPassMode::GBUFFER); }
-void ExecuteFiberVelocityPass(RenderPassContext& ctx) { ExecuteFiberGeometry(ctx, FiberPassMode::VELOCITY); }
+bool FiberRenderPass::IsEnabled(const RenderPassContext& ctx) const
+{
+    return ctx.renderInputs && !ctx.renderInputs->View().fibers.empty();
+}
+void ExecuteFiberSelectionMask(RenderPassContext& ctx)
+{
+    ExecuteFiberGeometry(ctx, FiberPassMode::SELECTION);
+}
+void ExecuteFiberPass(RenderPassContext& ctx)
+{
+    ExecuteFiberGeometry(ctx, FiberPassMode::COLOR);
+}
+void ExecuteFiberGBufferPass(RenderPassContext& ctx)
+{
+    ExecuteFiberGeometry(ctx, FiberPassMode::GBUFFER);
+}
+void ExecuteFiberVelocityPass(RenderPassContext& ctx)
+{
+    ExecuteFiberGeometry(ctx, FiberPassMode::VELOCITY);
+}
 void SubmitFiberShadowCasters(RenderPassContext& ctx, const PerFrameCB& frame, const math::Frustum& frustum)
 {
     ExecuteFiberGeometry(ctx, FiberPassMode::SHADOW, &frame, &frustum);

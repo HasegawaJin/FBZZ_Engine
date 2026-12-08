@@ -64,13 +64,26 @@ std::string Text(const OpData& data, std::string_view key) {
     const auto* value = data.Find(key);
     return value && value->IsString() ? value->AsString() : std::string{};
 }
-bool Fail(std::string& reason, std::string message) { reason = std::move(message); return false; }
-std::string Json(const OpData& data) { std::string result; (void)WriteOpDataJson(data, result); return result; }
+bool Fail(std::string& reason, std::string message)
+{
+    reason = std::move(message);
+    return false;
+}
+std::string Json(const OpData& data)
+{
+    std::string result;
+    (void)WriteOpDataJson(data, result);
+    return result;
+}
 Births ComponentBirths(Scene& scene, EntityID id) {
     return {scene.GetComponentLifetime<CameraComponent>(id), scene.GetComponentLifetime<TargetPointComponent>(id),
         scene.GetComponentLifetime<TransformConstraintComponent>(id)};
 }
-std::string ParentGuid(GameObject& object) { auto* parent = object.GetParent(); return parent ? parent->instanceId : std::string{}; }
+std::string ParentGuid(GameObject& object)
+{
+    auto* parent = object.GetParent();
+    return parent ? parent->instanceId : std::string{};
+}
 OpData Vec4(float x, float y, float z, float w) {
     OpData result = OpData::MakeArray();
     result.Push(x);
@@ -385,8 +398,15 @@ std::string SerializeNodes(const std::vector<Node>& nodes, std::string& reason) 
     scene::FlushWorldTransforms(scratch);
     return scene::SceneSerializer::CapturePassiveClone(scratch, reason);
 }
-struct Original { std::string guid, parent; EntityID edit, play; Births editBirths{}, playBirths{}; };
-struct Patch { Original original; OpData before, after; };
+struct Original {
+    std::string guid, parent;
+    EntityID edit, play;
+    Births editBirths{}, playBirths{};
+};
+struct Patch {
+    Original original;
+    OpData before, after;
+};
 struct Draft {
     uint64_t id = 0;
     std::vector<Patch> patches;
@@ -444,7 +464,11 @@ public:
     }
 private:
     std::string Path(const std::string& name) const { return m_path.empty() ? name : m_path + "." + name; }
-    void Conflict(const std::string& path) { m_clean = false; m_reason = "INCOMING_REFERENCE: " + m_owner + "/" + path + " references an adopted owner; clear that outside reference before Undo."; }
+    void Conflict(const std::string& path)
+    {
+        m_clean = false;
+        m_reason = "INCOMING_REFERENCE: " + m_owner + "/" + path + " references an adopted owner; clear that outside reference before Undo.";
+    }
     Scene& m_scene;
     const Draft& m_draft;
     std::string m_owner, m_path;
@@ -568,7 +592,8 @@ bool NoIncomingSavedReferences(Scene& scene, const Draft& draft, std::string& re
     if (!NoIncomingNativeReferences(scene, draft, reason)) {
         return false;
     }
-    std::string diagnostic; const auto text = scene::SceneSerializer::CapturePassiveClone(scene, diagnostic);
+    std::string diagnostic;
+    const auto text = scene::SceneSerializer::CapturePassiveClone(scene, diagnostic);
     if (text.empty()) {
         return Fail(reason, "REFERENCE_PROOF_UNAVAILABLE: passive reference capture failed: " + diagnostic);
     }
@@ -705,7 +730,12 @@ void PlayChangesAdoptionState::Finish(bool stopped) {
     }
     m_impl->active = false;
     m_impl->stopped = stopped;
-    if (!stopped) for (auto& draft : m_impl->drafts) { draft->prepared = false; draft->diagnostic = "CANCELLED: Play session did not complete a safe Stop."; }
+    if (!stopped) {
+        for (auto& draft : m_impl->drafts) {
+            draft->prepared = false;
+            draft->diagnostic = "CANCELLED: Play session did not complete a safe Stop.";
+        }
+    }
 }
 OpResult PlayChangesAdoptionState::Capture(EditorContext& context, const OpData& selection) {
     using namespace play_changes_detail;
@@ -937,7 +967,8 @@ bool PlayChangesAdoptionState::Impl::Transition(EditorContext& context, play_cha
     }
     Scene& scene = *context.activeScene;
     if (apply) {
-        std::vector<EntityID> created; created.reserve(draft.generated.size());
+        std::vector<EntityID> created;
+        created.reserve(draft.generated.size());
         const auto rollback = [&]() { scene.DestroyGameObjects(created); };
         for (const auto& node : draft.generated) {
             auto* object = scene.TryCreateGameObject(node.name);
@@ -1022,9 +1053,7 @@ OpResult PlayChangesAdoptionState::Apply(EditorContext& context, uint64_t id) {
     auto impl = m_impl;
     auto* retainedContext = &context;
     OpResult result = OpResult::Data(Describe(*draft));
-    result.command = std::make_unique<CheckedLambdaCommand>("Adopt selected Play changes",
-        [impl, draft, retainedContext](std::string& reason) { return impl->Transition(*retainedContext, *draft, true, reason); },
-        [impl, draft, retainedContext](std::string& reason) { return impl->Transition(*retainedContext, *draft, false, reason); });
+    result.command = std::make_unique<CheckedLambdaCommand>("Adopt selected Play changes", [impl, draft, retainedContext](std::string& reason) { return impl->Transition(*retainedContext, *draft, true, reason); }, [impl, draft, retainedContext](std::string& reason) { return impl->Transition(*retainedContext, *draft, false, reason); });
     return result;
 }
 void PlayChangesAdoptionState::Discard(uint64_t id) {
@@ -1045,7 +1074,8 @@ void RegisterPlayChangesAdoptionOperators(OperatorRegistry& registry) {
         auto session = state(c);
         const auto* selection = args.GetData("selection");
         return session && selection ? session->Capture(c.ctx, *selection) : OpResult::Err("NO_PLAY_CAPTURE", "No native Play capture session or selection.");
-    }; registry.Register(std::move(capture));
+    };
+    registry.Register(std::move(capture));
     for (const std::string action : {"review", "prepare", "apply", "discard"}) {
         EditorOperator operation;
         operation.id = "scene.play_changes." + action;
@@ -1071,7 +1101,8 @@ void RegisterPlayChangesAdoptionOperators(OperatorRegistry& registry) {
             }
             session->Discard(id);
             return OpResult::Ok();
-        }; registry.Register(std::move(operation));
+        };
+        registry.Register(std::move(operation));
     }
 }
 void PlayChangesAdoptionState::Draw(EditorContext& context) {
@@ -1083,7 +1114,9 @@ void PlayChangesAdoptionState::Draw(EditorContext& context) {
         bool transform = storage->GetBool(ImGui::GetID("adopt.transform"), true);
         bool metadata = storage->GetBool(ImGui::GetID("adopt.metadata"), false);
         bool components = storage->GetBool(ImGui::GetID("adopt.components"), false);
-        ImGui::Checkbox("Local Transform", &transform); ImGui::SameLine(); ImGui::Checkbox("Name / tag / layer / active", &metadata);
+        ImGui::Checkbox("Local Transform", &transform);
+        ImGui::SameLine();
+        ImGui::Checkbox("Name / tag / layer / active", &metadata);
         ImGui::Checkbox("Supported component values", &components);
         storage->SetBool(ImGui::GetID("adopt.transform"), transform);
         storage->SetBool(ImGui::GetID("adopt.metadata"), metadata);
@@ -1145,10 +1178,30 @@ void PlayChangesAdoptionState::Draw(EditorContext& context) {
             ImGui::TreePop();
         }
         ImGui::BeginDisabled(!m_impl->stopped || draft->consumed || !context.playMode->IsInEditor());
-        if (ImGui::Button("Validate / prepare preview")) { OpArgs args; args.Set("adoptionId", std::to_string(draft->id)); const auto result = InvokeOperator(context, "scene.play_changes.prepare", args); if (!result.ok) draft->diagnostic = result.message; }
-        ImGui::SameLine(); ImGui::BeginDisabled(!draft->prepared);
-        if (ImGui::Button("Apply to original Edit")) { OpArgs args; args.Set("adoptionId", std::to_string(draft->id)); const auto result = InvokeOperator(context, "scene.play_changes.apply", args); if (!result.ok) draft->diagnostic = result.message; }
-        ImGui::EndDisabled(); ImGui::EndDisabled(); ImGui::SameLine(); if (ImGui::Button("Discard capture")) discard = draft->id;
+        if (ImGui::Button("Validate / prepare preview")) {
+            OpArgs args;
+            args.Set("adoptionId", std::to_string(draft->id));
+            const auto result = InvokeOperator(context, "scene.play_changes.prepare", args);
+            if (!result.ok) {
+                draft->diagnostic = result.message;
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!draft->prepared);
+        if (ImGui::Button("Apply to original Edit")) {
+            OpArgs args;
+            args.Set("adoptionId", std::to_string(draft->id));
+            const auto result = InvokeOperator(context, "scene.play_changes.apply", args);
+            if (!result.ok) {
+                draft->diagnostic = result.message;
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Discard capture")) {
+            discard = draft->id;
+        }
         ImGui::PopID();
     }
     if (discard) {
@@ -1156,6 +1209,10 @@ void PlayChangesAdoptionState::Draw(EditorContext& context) {
     }
 }
 void DrawPlayChangesAdoptionReview(EditorContext& context) {
-    if (context.playMode) if (auto state = context.playMode->ChangesAdoption()) state->Draw(context);
+    if (context.playMode) {
+        if (auto state = context.playMode->ChangesAdoption()) {
+            state->Draw(context);
+        }
+    }
 }
 } // namespace fbzz::editor

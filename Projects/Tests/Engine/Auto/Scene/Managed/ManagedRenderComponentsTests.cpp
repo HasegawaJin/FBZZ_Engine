@@ -46,17 +46,26 @@ protected:
     bool m_previousPlay = false;
     void SetUp() override
     {
-        EngineFixture::SetUp(); m_previousPlay = scene::Script::IsInPlayMode(); scene::Script::SetInPlayMode(true);
-        m_owner = &m_scene.CreateGameObject("Render row"); m_view.SetContext(&m_scene, m_owner);
+        EngineFixture::SetUp();
+        m_previousPlay = scene::Script::IsInPlayMode();
+        scene::Script::SetInPlayMode(true);
+        m_owner = &m_scene.CreateGameObject("Render row");
+        m_view.SetContext(&m_scene, m_owner);
     }
     void TearDown() override
     {
-        m_view.SetContext(nullptr, nullptr); m_scene.Clear(); scene::Script::SetInPlayMode(m_previousPlay); EngineFixture::TearDown();
+        m_view.SetContext(nullptr, nullptr);
+        m_scene.Clear();
+        scene::Script::SetInPlayMode(m_previousPlay);
+        EngineFixture::TearDown();
     }
     RenderStatus Run(RenderOp op, uint32_t method, bool read, int64_t integer = 0,
         std::span<const float> values = {}, std::span<const std::string> text = {})
     {
-        scene::ManagedBridgeRequest request; request.op = op; request.index = method; request.flags = read ? 1 : 0;
+        scene::ManagedBridgeRequest request;
+        request.op = op;
+        request.index = method;
+        request.flags = read ? 1 : 0;
         return scene::managed_detail::RunRenderComponentServices(m_scene, m_view, *m_owner, nullptr,
             request, integer, values, text, m_result);
     }
@@ -67,17 +76,21 @@ TEST_F(ManagedRenderComponentServicesTest, RenderingRowsUseBirthsAndPendingRemov
 {
     for (const auto kind : std::array<RenderKind, 7>{RenderKind::LINE_RENDERER, RenderKind::SPRITE_RENDERER, RenderKind::SORTING_GROUP,
         RenderKind::TRAIL, RenderKind::MESH_TRAIL, RenderKind::MESH_RENDERER, RenderKind::SKINNED_MESH_RENDERER}) {
-        bool exists = false; uint64_t first = 0, pending = 99, replacement = 0;
+        bool exists = false;
+        uint64_t first = 0, pending = 99, replacement = 0;
         const auto index = static_cast<uint32_t>(kind);
         ASSERT_EQ(RenderControls::Component(*m_owner, index, RenderOp::COMPONENT_ADD, exists, &first), RenderStatus::OK);
-        ASSERT_TRUE(exists); ASSERT_NE(first, 0u);
+        ASSERT_TRUE(exists);
+        ASSERT_NE(first, 0u);
         ASSERT_EQ(RenderControls::Component(*m_owner, index, RenderOp::COMPONENT_REMOVE, exists), RenderStatus::OK);
         EXPECT_TRUE(RenderControls::IsPendingComponentRemoval(*m_owner, index));
         ASSERT_EQ(RenderControls::Component(*m_owner, index, RenderOp::COMPONENT_READ, exists, &pending), RenderStatus::OK);
-        EXPECT_FALSE(exists); EXPECT_EQ(pending, 0u);
+        EXPECT_FALSE(exists);
+        EXPECT_EQ(pending, 0u);
         RenderControls::FlushScriptRemovals(m_scene);
         ASSERT_EQ(RenderControls::Component(*m_owner, index, RenderOp::COMPONENT_ADD, exists, &replacement), RenderStatus::OK);
-        EXPECT_TRUE(exists); EXPECT_NE(first, replacement);
+        EXPECT_TRUE(exists);
+        EXPECT_NE(first, replacement);
     }
 }
 
@@ -99,7 +112,8 @@ TEST_F(ManagedRenderComponentServicesTest, NativeLineProxyNumericWritesSelectInl
     auto& second = m_scene.CreateGameObject("Line point B");
     first.transform.position = {1.0f, 2.0f, 3.0f};
     second.transform.position = {4.0f, 5.0f, 6.0f};
-    first.AddComponent<scene::TargetPointComponent>(); second.AddComponent<scene::TargetPointComponent>();
+    first.AddComponent<scene::TargetPointComponent>();
+    second.AddComponent<scene::TargetPointComponent>();
     line.pointBindings[0].target = {first.instanceId, first.GetID(), m_scene.GetRenderSceneGeneration()};
     line.pointBindings[1].target = {second.instanceId, second.GetID(), m_scene.GetRenderSceneGeneration()};
     const size_t objectCount = m_scene.GameObjectCount();
@@ -142,7 +156,8 @@ TEST_F(ManagedRenderComponentServicesTest, NativePatrolProxyReadsAndMaterializes
     auto& second = m_scene.CreateGameObject("Patrol point B");
     first.transform.position = {1.0f, 2.0f, 3.0f};
     second.transform.position = {4.0f, 5.0f, 6.0f};
-    first.AddComponent<scene::TargetPointComponent>(); second.AddComponent<scene::TargetPointComponent>();
+    first.AddComponent<scene::TargetPointComponent>();
+    second.AddComponent<scene::TargetPointComponent>();
     patrol.waypointBindings[0].target = {first.instanceId, first.GetID(), m_scene.GetRenderSceneGeneration()};
     patrol.waypointBindings[1].target = {second.instanceId, second.GetID(), m_scene.GetRenderSceneGeneration()};
     const size_t objectCount = m_scene.GameObjectCount();
@@ -254,17 +269,20 @@ TEST_F(ManagedRenderComponentServicesTest, LinePairsRejectMalformedPacketsAndPre
     auto& line = m_owner->AddComponent<scene::LineRendererComponent>();
     const std::array<float, 8> colors{1, 0, 0, 0.75f, 0, 0, 1, 0.125f};
     ASSERT_EQ(Run(RenderOp::SERVICE_LINE, 29, false, 0, colors), RenderStatus::OK);
-    EXPECT_FLOAT_EQ(line.startColor.w, 0.75f); EXPECT_FLOAT_EQ(line.endColor.w, 0.125f);
+    EXPECT_FLOAT_EQ(line.startColor.w, 0.75f);
+    EXPECT_FLOAT_EQ(line.endColor.w, 0.125f);
     const auto before = line.endColor;
     EXPECT_EQ(Run(RenderOp::SERVICE_LINE, 29, false, 0, std::span(colors).first(7)), RenderStatus::INVALID_ARGUMENT);
     EXPECT_FLOAT_EQ(line.endColor.w, before.w);
     const std::array<float, 2> widths{0.3f, 0.8f}, negative{1, -1};
     ASSERT_EQ(Run(RenderOp::SERVICE_LINE, 30, false, 0, widths), RenderStatus::OK);
     EXPECT_EQ(Run(RenderOp::SERVICE_LINE, 30, false, 0, negative), RenderStatus::INVALID_ARGUMENT);
-    EXPECT_FLOAT_EQ(line.startWidth, 0.3f); EXPECT_FLOAT_EQ(line.endWidth, 0.8f);
+    EXPECT_FLOAT_EQ(line.startWidth, 0.3f);
+    EXPECT_FLOAT_EQ(line.endWidth, 0.8f);
     EXPECT_EQ(Run(RenderOp::SERVICE_LINE, 23, false, INT32_MIN), RenderStatus::OK);
     EXPECT_EQ(Run(RenderOp::SERVICE_LINE, 25, false, INT32_MAX), RenderStatus::OK);
-    EXPECT_EQ(line.sortingLayer, INT32_MIN); EXPECT_EQ(line.orderInLayer, INT32_MAX);
+    EXPECT_EQ(line.sortingLayer, INT32_MIN);
+    EXPECT_EQ(line.orderInLayer, INT32_MAX);
     EXPECT_EQ(Run(RenderOp::SERVICE_LINE, 21, false, 2), RenderStatus::INVALID_ARGUMENT);
     EXPECT_EQ(line.radialSegments, 8);
     const std::array<float, 1> invalid{std::numeric_limits<float>::infinity()};
@@ -275,18 +293,28 @@ TEST_F(ManagedRenderComponentServicesTest, LinePairsRejectMalformedPacketsAndPre
 /// @brief Trail stop keeps samples when fade was requested and requires play.
 TEST_F(ManagedRenderComponentServicesTest, TrailStopKeepsSamplesWhenFadeWasRequestedAndRequiresPlay)
 {
-    auto& trail = m_owner->AddComponent<scene::TrailComponent>(); trail.ringCount = 3;
-    auto& meshTrail = m_owner->AddComponent<scene::MeshTrailComponent>(); meshTrail.sampleCount = 2;
+    auto& trail = m_owner->AddComponent<scene::TrailComponent>();
+    trail.ringCount = 3;
+    auto& meshTrail = m_owner->AddComponent<scene::MeshTrailComponent>();
+    meshTrail.sampleCount = 2;
     const std::array<float, 1> fade{0}, clear{1};
     ASSERT_EQ(Run(RenderOp::SERVICE_TRAIL, 1, false, 0, fade), RenderStatus::OK);
-    EXPECT_FALSE(trail.enabled); EXPECT_FALSE(trail.clearOnDisable); EXPECT_EQ(trail.ringCount, 3);
+    EXPECT_FALSE(trail.enabled);
+    EXPECT_FALSE(trail.clearOnDisable);
+    EXPECT_EQ(trail.ringCount, 3);
     ASSERT_EQ(Run(RenderOp::SERVICE_MESH_TRAIL, 1, false, 0, fade), RenderStatus::OK);
-    EXPECT_FALSE(meshTrail.enabled); EXPECT_FALSE(meshTrail.clearOnDisable); EXPECT_FALSE(meshTrail.clearRequested);
-    ASSERT_EQ(Run(RenderOp::SERVICE_TRAIL, 1, false, 0, clear), RenderStatus::OK); EXPECT_EQ(trail.ringCount, 0);
-    ASSERT_EQ(Run(RenderOp::SERVICE_MESH_TRAIL, 5, false), RenderStatus::OK); EXPECT_TRUE(meshTrail.clearRequested);
+    EXPECT_FALSE(meshTrail.enabled);
+    EXPECT_FALSE(meshTrail.clearOnDisable);
+    EXPECT_FALSE(meshTrail.clearRequested);
+    ASSERT_EQ(Run(RenderOp::SERVICE_TRAIL, 1, false, 0, clear), RenderStatus::OK);
+    EXPECT_EQ(trail.ringCount, 0);
+    ASSERT_EQ(Run(RenderOp::SERVICE_MESH_TRAIL, 5, false), RenderStatus::OK);
+    EXPECT_TRUE(meshTrail.clearRequested);
     scene::Script::SetInPlayMode(false);
-    EXPECT_EQ(Run(RenderOp::SERVICE_TRAIL, 1, false, 1, fade), RenderStatus::INVALID_SCOPE); EXPECT_FALSE(trail.enabled);
-    ASSERT_EQ(Run(RenderOp::SERVICE_TRAIL, 0, true), RenderStatus::OK); EXPECT_EQ(m_result.integer, 0);
+    EXPECT_EQ(Run(RenderOp::SERVICE_TRAIL, 1, false, 1, fade), RenderStatus::INVALID_SCOPE);
+    EXPECT_FALSE(trail.enabled);
+    ASSERT_EQ(Run(RenderOp::SERVICE_TRAIL, 0, true), RenderStatus::OK);
+    EXPECT_EQ(m_result.integer, 0);
 }
 
 /// @brief Static mesh clear removes shape without changing renderer enable.
@@ -294,9 +322,13 @@ TEST_F(ManagedRenderComponentServicesTest, StaticMeshClearRemovesShapeWithoutCha
 {
     renderer::Mesh retained;
     auto& mesh = m_owner->AddComponent<scene::MeshRenderer>();
-    mesh.mesh = &retained; mesh.meshPath = "primitive:sphere"; mesh.meshPathDirty = true;
+    mesh.mesh = &retained;
+    mesh.meshPath = "primitive:sphere";
+    mesh.meshPathDirty = true;
     ASSERT_EQ(Run(RenderOp::SERVICE_MESH, 9, false), RenderStatus::OK);
-    EXPECT_EQ(mesh.mesh, nullptr); EXPECT_TRUE(mesh.meshPath.empty()); EXPECT_TRUE(mesh.enabled);
+    EXPECT_EQ(mesh.mesh, nullptr);
+    EXPECT_TRUE(mesh.meshPath.empty());
+    EXPECT_TRUE(mesh.enabled);
 }
 
 /// @brief Fresh static mesh primitive and model clear do not require a procedural row.
@@ -355,25 +387,38 @@ protected:
     bool m_previousPlay = false;
     void SetUp() override
     {
-        EngineFixture::SetUp(); m_previousPlay = scene::Script::IsInPlayMode(); scene::Script::SetInPlayMode(true);
+        EngineFixture::SetUp();
+        m_previousPlay = scene::Script::IsInPlayMode();
+        scene::Script::SetInPlayMode(true);
         auto& runtime = scene::ManagedScriptRuntime::Instance();
         ASSERT_TRUE(runtime.Initialize(FBZZ_MANAGED_HOST_TEST_DIRECTORY)) << runtime.LastDiagnostic();
         ASSERT_TRUE(runtime.Load(FBZZ_MANAGED_FIXTURE_TEST_ASSEMBLY, true)) << runtime.LastDiagnostic();
         m_owner = &m_scene.CreateGameObject("CLR Render");
-        m_owner->AddComponent<scene::LineRendererComponent>(); m_owner->AddComponent<scene::SpriteRendererComponent>();
-        m_owner->AddComponent<scene::SortingGroupComponent>(); m_owner->AddComponent<scene::TrailComponent>();
-        m_owner->AddComponent<scene::MeshTrailComponent>(); m_owner->AddComponent<scene::MeshRenderer>();
+        m_owner->AddComponent<scene::LineRendererComponent>();
+        m_owner->AddComponent<scene::SpriteRendererComponent>();
+        m_owner->AddComponent<scene::SortingGroupComponent>();
+        m_owner->AddComponent<scene::TrailComponent>();
+        m_owner->AddComponent<scene::MeshTrailComponent>();
+        m_owner->AddComponent<scene::MeshRenderer>();
         m_owner->AddComponent<scene::SkinnedMeshRenderer>();
         auto& entry = m_owner->AddComponent<scene::ScriptComponent>().scripts.emplace_back();
         entry.script = scene::ScriptFactory::Create("cs-internal:ManagedFixtures.RenderComponentsComponent", entry.savedScriptId);
-        ASSERT_NE(entry.script, nullptr); entry.script->SetContext(&m_scene, m_owner);
-        m_adapter = runtime.FindAdapter(entry.script.get()); ASSERT_NE(m_adapter, nullptr); ASSERT_TRUE(m_adapter->RefreshOwnerBinding());
+        ASSERT_NE(entry.script, nullptr);
+        entry.script->SetContext(&m_scene, m_owner);
+        m_adapter = runtime.FindAdapter(entry.script.get());
+        ASSERT_NE(m_adapter, nullptr);
+        ASSERT_TRUE(m_adapter->RefreshOwnerBinding());
     }
     void TearDown() override
     {
-        auto& runtime = scene::ManagedScriptRuntime::Instance(); runtime.Unload(&m_scene); m_scene.Clear();
-        m_owner = nullptr; m_adapter = nullptr; EXPECT_TRUE(runtime.Shutdown()) << runtime.LastDiagnostic();
-        scene::Script::SetInPlayMode(m_previousPlay); EngineFixture::TearDown();
+        auto& runtime = scene::ManagedScriptRuntime::Instance();
+        runtime.Unload(&m_scene);
+        m_scene.Clear();
+        m_owner = nullptr;
+        m_adapter = nullptr;
+        EXPECT_TRUE(runtime.Shutdown()) << runtime.LastDiagnostic();
+        scene::Script::SetInPlayMode(m_previousPlay);
+        EngineFixture::TearDown();
     }
     bool Call(int operation)
     {
@@ -384,30 +429,54 @@ protected:
     }
     scene::ManagedBridgeReply Field(std::string_view name)
     {
-        scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::READ_FIELD;
-        request.generation = m_adapter->Generation(); request.instanceId = m_adapter->InstanceId(); request.ownerId = m_adapter->OwnerId();
-        request.input = name.data(); request.inputBytes = static_cast<uint32_t>(name.size());
-        scene::ManagedBridgeReply reply; EXPECT_TRUE(scene::ManagedScriptRuntime::Instance().Dispatch(request, reply)); return reply;
+        scene::ManagedBridgeRequest request;
+        request.op = scene::ManagedBridgeOp::READ_FIELD;
+        request.generation = m_adapter->Generation();
+        request.instanceId = m_adapter->InstanceId();
+        request.ownerId = m_adapter->OwnerId();
+        request.input = name.data();
+        request.inputBytes = static_cast<uint32_t>(name.size());
+        scene::ManagedBridgeReply reply;
+        EXPECT_TRUE(scene::ManagedScriptRuntime::Instance().Dispatch(request, reply));
+        return reply;
     }
 };
 
 /// @brief Actual CLR facades reach distinct native rows and return queries.
 TEST_F(ManagedRenderComponentsRuntimeTest, ActualClrFacadesReachDistinctNativeRowsAndReturnQueries)
 {
-    auto& trail = *m_owner->GetComponent<scene::TrailComponent>(); trail.ringCount = 3;
+    auto& trail = *m_owner->GetComponent<scene::TrailComponent>();
+    trail.ringCount = 3;
     ASSERT_TRUE(Call(1)) << m_adapter->FaultDiagnostic();
-    EXPECT_EQ(Field("connectionMask").integer, 127); EXPECT_EQ(Field("observedCount").integer, 2);
-    EXPECT_FLOAT_EQ(Field("observedWidth").x, 0.8f); EXPECT_NE(Field("capacityPreserved").integer, 0);
-    const auto observed = Field("observedPosition"); EXPECT_VEC3_NEAR((math::Vector3{observed.x, observed.y, observed.z}), (math::Vector3{8, 9, 10}), 0.00001f);
-    const auto* line = m_owner->GetComponent<scene::LineRendererComponent>(); ASSERT_NE(line, nullptr);
-    EXPECT_EQ(line->shape, scene::LineShape::Tube); EXPECT_EQ(line->space, scene::LineSpace::World);
-    EXPECT_FALSE(line->billboard); EXPECT_TRUE(line->loop); EXPECT_EQ(line->radialSegments, 7);
-    EXPECT_EQ(line->sortingLayer, INT32_MIN); EXPECT_EQ(line->orderInLayer, INT32_MAX); EXPECT_FLOAT_EQ(line->endColor.w, 0.125f);
-    const auto* sprite = m_owner->GetComponent<scene::SpriteRendererComponent>(); ASSERT_NE(sprite, nullptr);
-    EXPECT_TRUE(sprite->receiveLighting); EXPECT_TRUE(sprite->flipX); EXPECT_EQ(sprite->drawMode, scene::SpriteDrawMode::Sliced);
-    EXPECT_FALSE(trail.enabled); EXPECT_FALSE(trail.clearOnDisable); EXPECT_EQ(trail.ringCount, 3); EXPECT_EQ(trail.attachBone, "Hand");
-    EXPECT_FLOAT_EQ(trail.uvScrollSpeed, -2); EXPECT_FLOAT_EQ(trail.uvTiling, 3);
-    EXPECT_FALSE(m_owner->GetComponent<scene::MeshRenderer>()->enabled); EXPECT_FALSE(m_owner->GetComponent<scene::MeshRenderer>()->castShadows);
+    EXPECT_EQ(Field("connectionMask").integer, 127);
+    EXPECT_EQ(Field("observedCount").integer, 2);
+    EXPECT_FLOAT_EQ(Field("observedWidth").x, 0.8f);
+    EXPECT_NE(Field("capacityPreserved").integer, 0);
+    const auto observed = Field("observedPosition");
+    EXPECT_VEC3_NEAR((math::Vector3{observed.x, observed.y, observed.z}), (math::Vector3{8, 9, 10}), 0.00001f);
+    const auto* line = m_owner->GetComponent<scene::LineRendererComponent>();
+    ASSERT_NE(line, nullptr);
+    EXPECT_EQ(line->shape, scene::LineShape::Tube);
+    EXPECT_EQ(line->space, scene::LineSpace::World);
+    EXPECT_FALSE(line->billboard);
+    EXPECT_TRUE(line->loop);
+    EXPECT_EQ(line->radialSegments, 7);
+    EXPECT_EQ(line->sortingLayer, INT32_MIN);
+    EXPECT_EQ(line->orderInLayer, INT32_MAX);
+    EXPECT_FLOAT_EQ(line->endColor.w, 0.125f);
+    const auto* sprite = m_owner->GetComponent<scene::SpriteRendererComponent>();
+    ASSERT_NE(sprite, nullptr);
+    EXPECT_TRUE(sprite->receiveLighting);
+    EXPECT_TRUE(sprite->flipX);
+    EXPECT_EQ(sprite->drawMode, scene::SpriteDrawMode::Sliced);
+    EXPECT_FALSE(trail.enabled);
+    EXPECT_FALSE(trail.clearOnDisable);
+    EXPECT_EQ(trail.ringCount, 3);
+    EXPECT_EQ(trail.attachBone, "Hand");
+    EXPECT_FLOAT_EQ(trail.uvScrollSpeed, -2);
+    EXPECT_FLOAT_EQ(trail.uvTiling, 3);
+    EXPECT_FALSE(m_owner->GetComponent<scene::MeshRenderer>()->enabled);
+    EXPECT_FALSE(m_owner->GetComponent<scene::MeshRenderer>()->castShadows);
     EXPECT_FALSE(m_owner->GetComponent<scene::SkinnedMeshRenderer>()->enabled);
     EXPECT_FALSE(m_adapter->IsRuntimeFaulted());
 }
@@ -415,21 +484,33 @@ TEST_F(ManagedRenderComponentsRuntimeTest, ActualClrFacadesReachDistinctNativeRo
 /// @brief Removed facade and saved reference never attach to new birth.
 TEST_F(ManagedRenderComponentsRuntimeTest, RemovedFacadeAndSavedReferenceNeverAttachToNewBirth)
 {
-    ASSERT_TRUE(Call(1)); ASSERT_TRUE(Call(3)); EXPECT_EQ(Field("cachedIsAlive").integer, 0); EXPECT_NE(Field("savedReferenceMissing").integer, 0);
-    RenderControls::FlushScriptRemovals(m_scene); ASSERT_EQ(m_owner->GetComponent<scene::LineRendererComponent>(), nullptr);
+    ASSERT_TRUE(Call(1));
+    ASSERT_TRUE(Call(3));
+    EXPECT_EQ(Field("cachedIsAlive").integer, 0);
+    EXPECT_NE(Field("savedReferenceMissing").integer, 0);
+    RenderControls::FlushScriptRemovals(m_scene);
+    ASSERT_EQ(m_owner->GetComponent<scene::LineRendererComponent>(), nullptr);
     ASSERT_TRUE(Call(4)) << m_adapter->FaultDiagnostic();
-    EXPECT_EQ(Field("cachedIsAlive").integer, 0); EXPECT_NE(Field("savedReferenceMissing").integer, 0); EXPECT_NE(Field("staleWriteRejected").integer, 0);
-    const auto* replacement = m_owner->GetComponent<scene::LineRendererComponent>(); ASSERT_NE(replacement, nullptr);
-    EXPECT_FLOAT_EQ(replacement->startWidth, 0.05f); EXPECT_FLOAT_EQ(replacement->endWidth, 0.05f);
+    EXPECT_EQ(Field("cachedIsAlive").integer, 0);
+    EXPECT_NE(Field("savedReferenceMissing").integer, 0);
+    EXPECT_NE(Field("staleWriteRejected").integer, 0);
+    const auto* replacement = m_owner->GetComponent<scene::LineRendererComponent>();
+    ASSERT_NE(replacement, nullptr);
+    EXPECT_FLOAT_EQ(replacement->startWidth, 0.05f);
+    EXPECT_FLOAT_EQ(replacement->endWidth, 0.05f);
 }
 
 /// @brief Typed facade on another object uses that objects native rows.
 TEST_F(ManagedRenderComponentsRuntimeTest, TypedFacadeOnAnotherObjectUsesThatObjectsNativeRows)
 {
     auto& target = m_scene.CreateGameObject("Remote render target");
-    target.AddComponent<scene::LineRendererComponent>(); target.AddComponent<scene::SpriteRendererComponent>();
-    target.AddComponent<scene::SortingGroupComponent>(); target.AddComponent<scene::TrailComponent>(); target.AddComponent<scene::MeshTrailComponent>();
-    target.AddComponent<scene::MeshRenderer>(); target.AddComponent<scene::SkinnedMeshRenderer>();
+    target.AddComponent<scene::LineRendererComponent>();
+    target.AddComponent<scene::SpriteRendererComponent>();
+    target.AddComponent<scene::SortingGroupComponent>();
+    target.AddComponent<scene::TrailComponent>();
+    target.AddComponent<scene::MeshTrailComponent>();
+    target.AddComponent<scene::MeshRenderer>();
+    target.AddComponent<scene::SkinnedMeshRenderer>();
     ASSERT_TRUE(testkit::WriteManagedSettings(*m_adapter, "{\"target\":\"" + target.instanceId + "\"}"));
     ASSERT_TRUE(Call(1)) << m_adapter->FaultDiagnostic();
     EXPECT_EQ(target.GetComponent<scene::LineRendererComponent>()->points.size(), 2u);
@@ -441,9 +522,12 @@ TEST_F(ManagedRenderComponentsRuntimeTest, TypedFacadeOnAnotherObjectUsesThatObj
 /// @brief Invalid writes and empty shared material are validated through real CLR.
 TEST_F(ManagedRenderComponentsRuntimeTest, InvalidWritesAndEmptySharedMaterialAreValidatedThroughRealClr)
 {
-    ASSERT_TRUE(Call(1)); ASSERT_TRUE(Call(5)) << m_adapter->FaultDiagnostic();
-    EXPECT_EQ(Field("invalidRejected").integer, 7); EXPECT_FLOAT_EQ(Field("observedWidth").x, 0.3f);
-    ASSERT_TRUE(Call(7)); EXPECT_NE(Field("materialCleared").integer, 0);
+    ASSERT_TRUE(Call(1));
+    ASSERT_TRUE(Call(5)) << m_adapter->FaultDiagnostic();
+    EXPECT_EQ(Field("invalidRejected").integer, 7);
+    EXPECT_FLOAT_EQ(Field("observedWidth").x, 0.3f);
+    ASSERT_TRUE(Call(7));
+    EXPECT_NE(Field("materialCleared").integer, 0);
     EXPECT_TRUE(m_owner->GetComponent<scene::LineRendererComponent>()->materialPath.empty());
     EXPECT_TRUE(m_owner->GetComponent<scene::SpriteRendererComponent>()->materialPath.empty());
     EXPECT_TRUE(m_owner->GetComponent<scene::TrailComponent>()->materialPath.empty());
@@ -453,10 +537,14 @@ TEST_F(ManagedRenderComponentsRuntimeTest, InvalidWritesAndEmptySharedMaterialAr
 /// @brief Mesh clear from CLR also clears static primitive reference.
 TEST_F(ManagedRenderComponentsRuntimeTest, MeshClearFromClrAlsoClearsStaticPrimitiveReference)
 {
-    auto* mesh = m_owner->GetComponent<scene::MeshRenderer>(); ASSERT_NE(mesh, nullptr);
-    mesh->meshPath = "primitive:sphere"; mesh->meshPathDirty = true;
+    auto* mesh = m_owner->GetComponent<scene::MeshRenderer>();
+    ASSERT_NE(mesh, nullptr);
+    mesh->meshPath = "primitive:sphere";
+    mesh->meshPathDirty = true;
     ASSERT_TRUE(Call(6)) << m_adapter->FaultDiagnostic();
-    EXPECT_TRUE(mesh->meshPath.empty()); EXPECT_EQ(mesh->mesh, nullptr); EXPECT_TRUE(mesh->enabled);
+    EXPECT_TRUE(mesh->meshPath.empty());
+    EXPECT_EQ(mesh->mesh, nullptr);
+    EXPECT_TRUE(mesh->enabled);
 }
 
 /// @brief Actual fresh CLR mesh supports primitive and typed empty model assignment.
@@ -488,18 +576,27 @@ TEST_F(ManagedRenderComponentsRuntimeTest, ActualFreshClrMeshSupportsPrimitiveAn
 /// @brief Catalog and settings snapshot preserve registered render reference identity.
 TEST_F(ManagedRenderComponentsRuntimeTest, CatalogAndSettingsSnapshotPreserveRegisteredRenderReferenceIdentity)
 {
-    std::string catalog; ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().GetApiCatalog(catalog));
+    std::string catalog;
+    ASSERT_TRUE(scene::ManagedScriptRuntime::Instance().GetApiCatalog(catalog));
     for (const char* type : {"Fbzz.LineRenderer", "Fbzz.SpriteRenderer", "Fbzz.SortingGroup", "Fbzz.TrailRenderer", "Fbzz.MeshTrail", "Fbzz.MeshRenderer", "Fbzz.SkinnedMeshRenderer"})
         EXPECT_NE(catalog.find(type), std::string::npos) << type;
-    ASSERT_TRUE(Call(1)); std::string snapshot; ASSERT_TRUE(m_adapter->ReadSettingsSnapshot(snapshot));
+    ASSERT_TRUE(Call(1));
+    std::string snapshot;
+    ASSERT_TRUE(m_adapter->ReadSettingsSnapshot(snapshot));
     EXPECT_NE(snapshot.find("lineReference"), std::string::npos);
     EXPECT_NE(snapshot.find(m_owner->instanceId), std::string::npos);
     EXPECT_NE(snapshot.find("\"componentKind\":35"), std::string::npos);
-    const auto source = scene::SceneSerializer::SaveToText(m_scene); ASSERT_FALSE(source.empty());
-    auto restored = scene::SceneSerializer::LoadDataFromText(source, "render-components.fbzz"); ASSERT_NE(restored, nullptr);
-    auto* restoredOwner = restored->Find("CLR Render"); ASSERT_NE(restoredOwner, nullptr);
-    auto* scripts = restoredOwner->GetComponent<scene::ScriptComponent>(); ASSERT_NE(scripts, nullptr); ASSERT_EQ(scripts->scripts.size(), 1u);
-    auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(scripts->scripts[0].script.get()); ASSERT_NE(adapter, nullptr);
+    const auto source = scene::SceneSerializer::SaveToText(m_scene);
+    ASSERT_FALSE(source.empty());
+    auto restored = scene::SceneSerializer::LoadDataFromText(source, "render-components.fbzz");
+    ASSERT_NE(restored, nullptr);
+    auto* restoredOwner = restored->Find("CLR Render");
+    ASSERT_NE(restoredOwner, nullptr);
+    auto* scripts = restoredOwner->GetComponent<scene::ScriptComponent>();
+    ASSERT_NE(scripts, nullptr);
+    ASSERT_EQ(scripts->scripts.size(), 1u);
+    auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(scripts->scripts[0].script.get());
+    ASSERT_NE(adapter, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"operation\":2}"));
     ASSERT_TRUE(adapter->ExecuteProfiledCallback(&scene::Script::OnUpdate, scene::ScriptCallbackKind::UPDATE, "OnUpdate"));
     ASSERT_TRUE(adapter->ReadSettingsSnapshot(snapshot));

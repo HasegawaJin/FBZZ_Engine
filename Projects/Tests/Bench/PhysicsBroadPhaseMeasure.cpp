@@ -209,11 +209,17 @@ int main(int argc, char** argv)
     int repeats = 3;
     for (int index = 1; index + 1 < argc; index += 2) {
         const std::string option = argv[index];
-        if (option == "--json") output = argv[index + 1];
-        else if (option == "--warmup") warmup = std::atoi(argv[index + 1]);
-        else if (option == "--steps") steps = std::atoi(argv[index + 1]);
-        else if (option == "--repeats") repeats = std::atoi(argv[index + 1]);
-        else return 2;
+        if (option == "--json") {
+            output = argv[index + 1];
+        } else if (option == "--warmup") {
+            warmup = std::atoi(argv[index + 1]);
+        } else if (option == "--steps") {
+            steps = std::atoi(argv[index + 1]);
+        } else if (option == "--repeats") {
+            repeats = std::atoi(argv[index + 1]);
+        } else {
+            return 2;
+        }
     }
     if (!output || warmup < 1 || steps < 1 || repeats < 1) {
         return 2;

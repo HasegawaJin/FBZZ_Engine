@@ -44,7 +44,9 @@ std::string Metadata(const char* name, const std::string& guid = TYPE_GUID, cons
 {
     std::string text = "[meta]\nguid = '22222222222222222222222222222222'\n"
         "[custom]\nkeep = 'untouched'\n[[managed.types]]\nguid = '" + guid + "'\nclrName = '" + name + "'\n";
-    if (previous) text += std::string("previousClrNames = ['") + previous + "']\n";
+    if (previous) {
+        text += std::string("previousClrNames = ['") + previous + "']\n";
+    }
     return text;
 }
 

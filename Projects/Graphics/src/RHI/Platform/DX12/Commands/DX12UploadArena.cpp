@@ -13,7 +13,10 @@
 
 namespace fbzz::renderer {
 
-DX12UploadArena::~DX12UploadArena() { Shutdown(); }
+DX12UploadArena::~DX12UploadArena()
+{
+    Shutdown();
+}
 
 bool DX12UploadArena::Initialize(ID3D12Device* device, size_t bytesPerFrame, size_t maxBytesPerFrame)
 {

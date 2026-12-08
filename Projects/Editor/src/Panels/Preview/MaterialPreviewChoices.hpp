@@ -36,11 +36,15 @@ inline constexpr std::array<MaterialPreviewBackground, 4> BACKGROUNDS = {
 inline const char* BackgroundLabel(MaterialPreviewBackground background)
 {
     switch (background) {
-        case MaterialPreviewBackground::Checker: return "Checker";
-        case MaterialPreviewBackground::Solid:   return "Solid";
-        case MaterialPreviewBackground::Grid:    return "Grid";
-        case MaterialPreviewBackground::Gradient:
-        default:                                 return "Gradient";
+    case MaterialPreviewBackground::Checker:
+        return "Checker";
+    case MaterialPreviewBackground::Solid:
+        return "Solid";
+    case MaterialPreviewBackground::Grid:
+        return "Grid";
+    case MaterialPreviewBackground::Gradient:
+    default:
+        return "Gradient";
     }
 }
 

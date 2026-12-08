@@ -44,7 +44,11 @@ struct Interval {
     uint64_t wall = 0, kernel = 0, user = 0, cycles = 0;
     bool cpu = false, cyclesAvailable = false;
 };
-struct PhaseRow { Context context{}; Interval interval{}; bool complete = false; };
+struct PhaseRow {
+    Context context{};
+    Interval interval{};
+    bool complete = false;
+};
 struct DomainRow {
     Context context{};
     std::array<uint64_t, COUNTER_COUNT> counters{};
@@ -80,7 +84,11 @@ struct Global {
     bool environmentInitialized = false;
 };
 
-Global& State() { static Global state; return state; }
+Global& State()
+{
+    static Global state;
+    return state;
+}
 thread_local Context s_context{};
 thread_local WaitScope* s_wait = nullptr;
 
@@ -96,8 +104,10 @@ void Drop(Capture& capture)
 
 void Add(Capture& capture, uint64_t& value, uint64_t amount)
 {
-    if (amount > std::numeric_limits<uint64_t>::max() - value) { value = std::numeric_limits<uint64_t>::max(); Drop(capture); }
-    else {
+    if (amount > std::numeric_limits<uint64_t>::max() - value) {
+        value = std::numeric_limits<uint64_t>::max();
+        Drop(capture);
+    } else {
         value += amount;
     }
 }
@@ -150,7 +160,10 @@ Interval Difference(const Stamp& before, const Stamp& after)
     result.wall = after.wall >= before.wall ? after.wall - before.wall : 0;
     result.cpu = before.cpuAvailable && after.cpuAvailable && before.thread == after.thread
         && after.kernel >= before.kernel && after.user >= before.user;
-    if (result.cpu) { result.kernel = after.kernel - before.kernel; result.user = after.user - before.user; }
+    if (result.cpu) {
+        result.kernel = after.kernel - before.kernel;
+        result.user = after.user - before.user;
+    }
     result.cyclesAvailable = before.cyclesAvailable && after.cyclesAvailable && before.thread == after.thread
         && after.cycles >= before.cycles;
     if (result.cyclesAvailable) {
@@ -196,19 +209,28 @@ uint16_t InternApi(Capture& capture, const char* api)
     while (size < MAX_API_ORIGIN_BYTES && api[size]) {
         ++size;
     }
-    if (size == MAX_API_ORIGIN_BYTES) { Drop(capture); return 0; }
+    if (size == MAX_API_ORIGIN_BYTES) {
+        Drop(capture);
+        return 0;
+    }
     for (uint32_t i = 1; i < capture.apiCount; ++i) {
         if (std::strcmp(capture.apis[i].data(), api) == 0) {
             return static_cast<uint16_t>(i);
         }
     }
-    if (capture.apiCount == MAX_API_ORIGINS) { Drop(capture); return 0; }
+    if (capture.apiCount == MAX_API_ORIGINS) {
+        Drop(capture);
+        return 0;
+    }
     const auto index = capture.apiCount++;
     std::memcpy(capture.apis[index].data(), api, size + 1);
     return static_cast<uint16_t>(index);
 }
 
-uint64_t Mix(uint64_t hash, uint64_t value) { return (hash ^ value) * 1099511628211ULL; }
+uint64_t Mix(uint64_t hash, uint64_t value)
+{
+    return (hash ^ value) * 1099511628211ULL;
+}
 bool SameDomain(const Context& a, const Context& b)
 {
     return a.threadId == b.threadId && a.token == b.token && a.viewOrdinal == b.viewOrdinal
@@ -228,7 +250,10 @@ uint32_t Domain(Capture& capture, const Context& context)
         if (slot) {
             continue;
         }
-        if (capture.domainCount == MAX_DOMAINS) { Drop(capture); return INVALID_ROW; }
+        if (capture.domainCount == MAX_DOMAINS) {
+            Drop(capture);
+            return INVALID_ROW;
+        }
         const auto row = capture.domainCount++;
         capture.domains[row].context = context;
         slot = row + 1;
@@ -247,7 +272,10 @@ uint32_t CurrentDomain()
 
 uint32_t NewPhase(Capture& capture, Phase phase)
 {
-    if (capture.phaseCount == MAX_PHASES) { Drop(capture); return INVALID_ROW; }
+    if (capture.phaseCount == MAX_PHASES) {
+        Drop(capture);
+        return INVALID_ROW;
+    }
     const auto row = capture.phaseCount++;
     capture.phases[row].context = s_context;
     capture.phases[row].context.phase = phase;
@@ -322,7 +350,12 @@ const char* WaitName(WaitKind kind)
 std::string Quote(const char* text)
 {
     std::string result = "\"";
-    for (const char* character = text; *character; ++character) { if (*character == '"') result += '"'; result += *character; }
+    for (const char* character = text; *character; ++character) {
+        if (*character == '"') {
+            result += '"';
+        }
+        result += *character;
+    }
     return result + '"';
 }
 
@@ -358,8 +391,14 @@ void IntervalRows(std::ostringstream& output, const Capture& capture, const char
 
 } // namespace
 
-bool IsEnabled() { return State().enabled.load(std::memory_order_acquire); }
-bool HasSelectedFrame() { return IsEnabled() && s_context.token != 0; }
+bool IsEnabled()
+{
+    return State().enabled.load(std::memory_order_acquire);
+}
+bool HasSelectedFrame()
+{
+    return IsEnabled() && s_context.token != 0;
+}
 
 void InitializeFromEnvironment()
 {
@@ -529,7 +568,10 @@ ViewScope::ViewScope(uint64_t resourceInstance, uint64_t resourceEpoch, uint64_t
     {
         std::lock_guard lock(state.mutex);
         auto& capture = *state.capture;
-        if (capture.views == MAX_VIEWS || s_context.depth == MAX_REENTRY) { Drop(capture); return; }
+        if (capture.views == MAX_VIEWS || s_context.depth == MAX_REENTRY) {
+            Drop(capture);
+            return;
+        }
         m_previous = s_context;
         s_context.resourceInstance = resourceInstance;
         s_context.resourceEpoch = resourceEpoch;
@@ -549,7 +591,12 @@ ViewScope::ViewScope(uint64_t resourceInstance, uint64_t resourceEpoch, uint64_t
     m_viewStart = m_phaseStart = ReadStamp();
 }
 
-void ViewScope::SetViewId(uint32_t viewId) { if (m_active) s_context.viewId = viewId; }
+void ViewScope::SetViewId(uint32_t viewId)
+{
+    if (m_active) {
+        s_context.viewId = viewId;
+    }
+}
 void ViewScope::SetPhase(Phase phase)
 {
     if (!m_active || s_context.phase == phase) {
@@ -684,7 +731,10 @@ AcquireScope::AcquireScope(AcquireKind kind) : m_kind(kind)
         m_start = WallNow();
     }
 }
-AcquireScope::~AcquireScope() { Acquired(); }
+AcquireScope::~AcquireScope()
+{
+    Acquired();
+}
 void AcquireScope::Acquired()
 {
     if (m_cell == INVALID_ROW) {
@@ -716,8 +766,15 @@ void BindPacket(const void* thread, uint64_t serial, uint64_t commands)
     if (!entry) {
         return;
     }
-    if (capture.packetCount == capture.packetLimit) { Drop(capture); entry->pendingPacket = INVALID_ROW; return; }
-    if (entry->pendingPacket != INVALID_ROW && !capture.packets[entry->pendingPacket].complete) { Drop(capture); return; }
+    if (capture.packetCount == capture.packetLimit) {
+        Drop(capture);
+        entry->pendingPacket = INVALID_ROW;
+        return;
+    }
+    if (entry->pendingPacket != INVALID_ROW && !capture.packets[entry->pendingPacket].complete) {
+        Drop(capture);
+        return;
+    }
     const auto row = capture.packetCount++;
     entry->pendingPacket = row;
     entry->serial = serial;
@@ -742,7 +799,10 @@ void PacketAccepted(const void* thread, uint64_t serial, bool accepted)
     }
     auto& packet = capture.packets[entry->pendingPacket];
     packet.accepted = accepted;
-    if (!accepted) { packet.complete = true; entry->pendingPacket = INVALID_ROW; }
+    if (!accepted) {
+        packet.complete = true;
+        entry->pendingPacket = INVALID_ROW;
+    }
 }
 
 PacketScope::PacketScope(const void* thread, uint64_t serial)

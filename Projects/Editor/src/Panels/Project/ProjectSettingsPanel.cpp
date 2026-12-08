@@ -64,7 +64,10 @@ constexpr float kMarkerGutter = 6.0f;
 constexpr float kInputSaveDelay = 1.0f;
 
 /// @note px 直値だと UI スケールを上げたときに名前がはみ出す (日本語だと «アプリケーション» が最初に溢れる)。
-float SidebarWidth() { return ImGui::GetFontSize() * 11.0f; }
+float SidebarWidth()
+{
+    return ImGui::GetFontSize() * 11.0f;
+}
 
 struct SectionInfo {
     const char* name;
@@ -92,7 +95,10 @@ constexpr SectionInfo kSections[] = {
       "editor language hot reload sound 言語 日本語 ホットリロード" },
 };
 
-const SectionInfo& Info(Section section) { return kSections[static_cast<std::size_t>(section)]; }
+const SectionInfo& Info(Section section)
+{
+    return kSections[static_cast<std::size_t>(section)];
+}
 
 bool ContainsCI(const char* text, const char* query)
 {
@@ -119,18 +125,30 @@ const EditorSettings& EditorDefaults()
 
 /// @note 配列版と曖昧にならないよう、汎用版は配列を受けない (MSVC は部分順序で決め切らない)。
 template <class T>
-    requires (!std::is_array_v<T>)
-bool SameValue(const T& a, const T& b) { return a == b; }
+    requires(!std::is_array_v<T>)
+bool SameValue(const T& a, const T& b)
+{
+    return a == b;
+}
 
 template <class T, std::size_t N>
-bool SameValue(const T (&a)[N], const T (&b)[N]) { return std::equal(a, a + N, b); }
+bool SameValue(const T (&a)[N], const T (&b)[N])
+{
+    return std::equal(a, a + N, b);
+}
 
 template <class T>
-    requires (!std::is_array_v<T>)
-void AssignValue(T& target, const T& source) { target = source; }
+    requires(!std::is_array_v<T>)
+void AssignValue(T& target, const T& source)
+{
+    target = source;
+}
 
 template <class T, std::size_t N>
-void AssignValue(T (&target)[N], const T (&source)[N]) { std::copy(source, source + N, target); }
+void AssignValue(T (&target)[N], const T (&source)[N])
+{
+    std::copy(source, source + N, target);
+}
 
 /// @brief 列挙値のコンボ。labels の並びが列挙子の値と一致していること。
 template <class E, std::size_t N>
@@ -589,15 +607,32 @@ void ProjectSettingsPanel::DrawSection(EditorContext& ctx, Section section)
     m_editingProjectSettings = section != Section::Import && section != Section::Editor;
     auto& settings = ctx.projectSettings;
     switch (section) {
-    case Section::Application:   DrawApplication(ctx, settings); break;
-    case Section::Graphics:      DrawGraphics(ctx, settings); break;
-    case Section::Physics:       DrawPhysics(settings); break;
-    case Section::Input:         DrawInput(ctx); break;
-    case Section::Audio:         DrawAudio(settings); break;
-    case Section::TagsAndLayers: DrawTagsAndLayers(settings); break;
-    case Section::Import:        DrawImport(ctx); break;
-    case Section::Editor:        DrawEditorPreferences(ctx); break;
-    case Section::Count:         break;
+    case Section::Application:
+        DrawApplication(ctx, settings);
+        break;
+    case Section::Graphics:
+        DrawGraphics(ctx, settings);
+        break;
+    case Section::Physics:
+        DrawPhysics(settings);
+        break;
+    case Section::Input:
+        DrawInput(ctx);
+        break;
+    case Section::Audio:
+        DrawAudio(settings);
+        break;
+    case Section::TagsAndLayers:
+        DrawTagsAndLayers(settings);
+        break;
+    case Section::Import:
+        DrawImport(ctx);
+        break;
+    case Section::Editor:
+        DrawEditorPreferences(ctx);
+        break;
+    case Section::Count:
+        break;
     }
     EndGroup();
     m_editingProjectSettings = true;
@@ -1517,15 +1552,9 @@ void ProjectSettingsPanel::DrawInputAxes(bool& dirty)
                 InfoRow("Current Value", current);
 
                 ImGui::Spacing();
-                DrawBindingList(LOCT("Positive (+1 while held)"), axis->positive,
-                    [&](int i) { input::InputActionMap::BeginRebindAxis(name, 0, i); },
-                    [&](int i) { return input::InputActionMap::IsRebindTarget(name, 0, i); }, dirty);
-                DrawBindingList(LOCT("Negative (-1 while held)"), axis->negative,
-                    [&](int i) { input::InputActionMap::BeginRebindAxis(name, 1, i); },
-                    [&](int i) { return input::InputActionMap::IsRebindTarget(name, 1, i); }, dirty);
-                DrawBindingList(LOCT("Analog (stick / mouse axis)"), axis->analog,
-                    [&](int i) { input::InputActionMap::BeginRebindAxis(name, 2, i); },
-                    [&](int i) { return input::InputActionMap::IsRebindTarget(name, 2, i); }, dirty);
+                DrawBindingList(LOCT("Positive (+1 while held)"), axis->positive, [&](int i) { input::InputActionMap::BeginRebindAxis(name, 0, i); }, [&](int i) { return input::InputActionMap::IsRebindTarget(name, 0, i); }, dirty);
+                DrawBindingList(LOCT("Negative (-1 while held)"), axis->negative, [&](int i) { input::InputActionMap::BeginRebindAxis(name, 1, i); }, [&](int i) { return input::InputActionMap::IsRebindTarget(name, 1, i); }, dirty);
+                DrawBindingList(LOCT("Analog (stick / mouse axis)"), axis->analog, [&](int i) { input::InputActionMap::BeginRebindAxis(name, 2, i); }, [&](int i) { return input::InputActionMap::IsRebindTarget(name, 2, i); }, dirty);
 
                 ImGui::Spacing();
                 if (ImGui::SmallButton(LOC("Remove Axis"))) {
@@ -1597,9 +1626,7 @@ void ProjectSettingsPanel::DrawInputActions(bool& dirty)
             }
 
             if (open) {
-                DrawBindingList(LOCT("Bindings"), action->bindings,
-                    [&](int i) { input::InputActionMap::BeginRebindAction(name, i); },
-                    [&](int i) { return input::InputActionMap::IsRebindTarget(name, -1, i); }, dirty);
+                DrawBindingList(LOCT("Bindings"), action->bindings, [&](int i) { input::InputActionMap::BeginRebindAction(name, i); }, [&](int i) { return input::InputActionMap::IsRebindTarget(name, -1, i); }, dirty);
                 ImGui::Spacing();
                 if (ImGui::SmallButton(LOC("Remove Action"))) {
                     actionToRemove = name;

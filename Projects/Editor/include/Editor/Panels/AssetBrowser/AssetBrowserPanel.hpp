@@ -42,7 +42,10 @@
 #include <imgui.h>
 #include <Core/Util/DirectoryUtil.hpp>
 
-namespace fbzz::renderer { class ResourceManager; class IImGuiRenderer; }
+namespace fbzz::renderer {
+class ResourceManager;
+class IImGuiRenderer;
+}
 
 namespace fbzz::editor::assetrefs { class Scan; }
 

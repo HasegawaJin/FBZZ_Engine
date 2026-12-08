@@ -37,17 +37,22 @@ bool Parse(int argc, char** argv, Options& options)
         }
         const std::string_view key = argv[index++];
         const char* value = argv[index];
-        if (key == "--case") options.selected = value;
-        else if (key == "--label") options.label = value;
-        else if (key == "--output") options.output = value;
-        else if (key == "--samples" || key == "--warmup") {
+        if (key == "--case") {
+            options.selected = value;
+        } else if (key == "--label") {
+            options.label = value;
+        } else if (key == "--output") {
+            options.output = value;
+        } else if (key == "--samples" || key == "--warmup") {
             char* end = nullptr;
             const long number = std::strtol(value, &end, 10);
             if (end == value || *end != 0 || number < (key == "--samples" ? 1 : 0) || number > 256) {
                 return false;
             }
             (key == "--samples" ? options.samples : options.warmup) = static_cast<int>(number);
-        } else return false;
+        } else {
+            return false;
+        }
     }
     return true;
 }
@@ -57,9 +62,16 @@ std::string Quote(std::string_view value)
     constexpr char HEX[] = "0123456789abcdef";
     std::string result = "\"";
     for (const unsigned char character : value) {
-        if (character == '"' || character == '\\') { result += '\\'; result += static_cast<char>(character); }
-        else if (character < 32) { result += "\\u00"; result += HEX[character >> 4]; result += HEX[character & 15]; }
-        else result += static_cast<char>(character);
+        if (character == '"' || character == '\\') {
+            result += '\\';
+            result += static_cast<char>(character);
+        } else if (character < 32) {
+            result += "\\u00";
+            result += HEX[character >> 4];
+            result += HEX[character & 15];
+        } else {
+            result += static_cast<char>(character);
+        }
     }
     return result + '"';
 }
@@ -191,7 +203,12 @@ void WriteSeries(std::ostream& output, const char* name, const std::vector<doubl
 {
     output << ',' << Quote(name) << ":{\"p50Us\":" << Percentile(values, 0.50)
         << ",\"p95Us\":" << Percentile(values, 0.95) << ",\"p99Us\":" << Percentile(values, 0.99) << ",\"rawUs\":[";
-    for (size_t index = 0; index < values.size(); ++index) { if (index) output << ','; output << values[index]; }
+    for (size_t index = 0; index < values.size(); ++index) {
+        if (index) {
+            output << ',';
+        }
+        output << values[index];
+    }
     output << "]}";
 }
 
@@ -199,7 +216,9 @@ void WriteDigest(std::ostream& output, const char* name, const Digest& digest)
 {
     output << ',' << Quote(name) << ":{";
     for (size_t field = 0; field < digest.size(); ++field) {
-        if (field) output << ',';
+        if (field) {
+            output << ',';
+        }
         output << Quote(FIELD_NAMES[field]) << ':' << Quote(std::to_string(digest[field]));
     }
     output << '}';
@@ -229,22 +248,32 @@ bool Run(const Options& options, std::ostream& output, size_t objectCount, size_
     valid &= visible == objectCount / 2 && offscreen == objectCount / 2;
     std::vector<double> legacyUs, preparedUs;
     std::vector<uint8_t> legacyFirst;
-    legacyUs.reserve(options.samples); preparedUs.reserve(options.samples); legacyFirst.reserve(options.samples);
+    legacyUs.reserve(options.samples);
+    preparedUs.reserve(options.samples);
+    legacyFirst.reserve(options.samples);
     for (int iteration = 0; iteration < options.warmup + options.samples; ++iteration) {
         double oldTime = 0, newTime = 0;
         const bool oldFirst = iteration % 2 == 0;
         const auto oldOperation = [&] { oldTime = Time([&] { Legacy(input, legacy); }); };
         const auto newOperation = [&] { newTime = Time([&] { Prepared(input, prepared); }); };
-        if (oldFirst) { oldOperation(); newOperation(); }
-        else { newOperation(); oldOperation(); }
-        legacyDigest = Checksums(legacy); preparedDigest = Checksums(prepared);
+        if (oldFirst) {
+            oldOperation();
+            newOperation();
+        } else {
+            newOperation();
+            oldOperation();
+        }
+        legacyDigest = Checksums(legacy);
+        preparedDigest = Checksums(prepared);
         const size_t currentMismatches = Mismatches(legacy, prepared);
         mismatches += currentMismatches;
         valid &= currentMismatches == 0 && legacyDigest == expected && preparedDigest == expected;
         if (iteration < options.warmup) {
             continue;
         }
-        legacyUs.push_back(oldTime); preparedUs.push_back(newTime); legacyFirst.push_back(oldFirst ? 1 : 0);
+        legacyUs.push_back(oldTime);
+        preparedUs.push_back(newTime);
+        legacyFirst.push_back(oldFirst ? 1 : 0);
     }
     output << "{\"kind\":\"case\",\"case\":" << Quote(name) << ",\"label\":" << Quote(options.label)
         << ",\"N\":" << objectCount << ",\"M\":" << slots << ",\"evaluatedSlots\":" << resultCount
@@ -252,12 +281,18 @@ bool Run(const Options& options, std::ostream& output, size_t objectCount, size_
         << ",\"warmup\":" << options.warmup << ",\"samples\":" << options.samples
         << ",\"valid\":" << (valid ? "true" : "false") << ",\"mismatchedResults\":" << mismatches
         << ",\"memoryBytes\":null,\"allocationCount\":null,\"legacyFirst\":[";
-    for (size_t index = 0; index < legacyFirst.size(); ++index) { if (index) output << ','; output << static_cast<int>(legacyFirst[index]); }
+    for (size_t index = 0; index < legacyFirst.size(); ++index) {
+        if (index) {
+            output << ',';
+        }
+        output << static_cast<int>(legacyFirst[index]);
+    }
     output << ']';
     WriteDigest(output, "expectedChecksums", expected);
     WriteDigest(output, "legacyChecksums", legacyDigest);
     WriteDigest(output, "preparedChecksums", preparedDigest);
-    WriteSeries(output, "legacy", legacyUs); WriteSeries(output, "prepared", preparedUs);
+    WriteSeries(output, "legacy", legacyUs);
+    WriteSeries(output, "prepared", preparedUs);
     output << "}\n";
     ++executed;
     return valid;
@@ -274,7 +309,12 @@ int main(int argc, char** argv)
         return 2;
     }
     std::ofstream file;
-    if (!options.output.empty()) { file.open(options.output, std::ios::binary); if (!file) return 2; }
+    if (!options.output.empty()) {
+        file.open(options.output, std::ios::binary);
+        if (!file) {
+            return 2;
+        }
+    }
     std::ostream& output = options.output.empty() ? std::cout : file;
     output << std::setprecision(17) << "{\"kind\":\"metadata\",\"label\":" << Quote(options.label)
         << ",\"config\":" << Quote(FBZZ_MATERIAL_VISIBILITY_CONFIG)

@@ -237,7 +237,8 @@ void DrawReflectedMaterialParam(asset::MaterialAssetAuthoring& material, const r
                 values[i] = value ? 1 : 0;
                 break;
             }
-            default: break;
+            default:
+                break;
             }
             ImGui::PopID();
         }

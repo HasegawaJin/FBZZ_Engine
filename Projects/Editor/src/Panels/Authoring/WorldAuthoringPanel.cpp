@@ -833,7 +833,8 @@ void WorldAuthoringPanel::DrawPcgDebugControls(EditorContext& context)
             if (ImGui::Selectable(name.c_str(), selected == name)) {
                 selected = name;
             }
-            ImGui::SameLine(); ImGui::TextDisabled("%lld", static_cast<long long>(count.AsInt64()));
+            ImGui::SameLine();
+            ImGui::TextDisabled("%lld", static_cast<long long>(count.AsInt64()));
             ImGui::PopID();
         }
         ImGui::EndCombo();
@@ -1161,21 +1162,30 @@ void WorldAuthoringPanel::DrawStreaming(EditorContext& context)
         DrawCellGrid(cells->AsArray(), m_cell);
     }
     if (cells && cells->IsArray() && ImGui::BeginTable("World cell status", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 180))) {
-        ImGui::TableSetupColumn("Cell"); ImGui::TableSetupColumn("Desired"); ImGui::TableSetupColumn("Resident");
-        ImGui::TableSetupColumn("State"); ImGui::TableSetupColumn("Objects"); ImGui::TableHeadersRow();
+        ImGui::TableSetupColumn("Cell");
+        ImGui::TableSetupColumn("Desired");
+        ImGui::TableSetupColumn("Resident");
+        ImGui::TableSetupColumn("State");
+        ImGui::TableSetupColumn("Objects");
+        ImGui::TableHeadersRow();
         ImGuiListClipper clipper;
         clipper.Begin(static_cast<int>(cells->AsArray().size()));
         while (clipper.Step()) for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index) {
             const auto& cell = cells->AsArray()[static_cast<std::size_t>(index)];
-            ImGui::TableNextRow(); ImGui::TableSetColumnIndex(0);
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
             ImGui::Text("%d, %d", Integer(cell, "x"), Integer(cell, "z"));
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(String(cell, "desired"));
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(String(cell, "resident"));
-            ImGui::TableNextColumn(); ImGui::TextUnformatted(String(cell, "state"));
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(String(cell, "desired"));
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(String(cell, "resident"));
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(String(cell, "state"));
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s", String(cell, "diagnostic"));
             }
-            ImGui::TableNextColumn(); ImGui::Text("%d", Integer(cell, "objects"));
+            ImGui::TableNextColumn();
+            ImGui::Text("%d", Integer(cell, "objects"));
         }
         ImGui::EndTable();
     }
@@ -1196,7 +1206,8 @@ void WorldAuthoringPanel::OnRenderContent(EditorContext& context)
     }
     if (!m_error.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.45f, 0.35f, 1));
-        ImGui::TextWrapped("%s", m_error.c_str()); ImGui::PopStyleColor();
+        ImGui::TextWrapped("%s", m_error.c_str());
+        ImGui::PopStyleColor();
     } else if (!m_message.empty()) {
         ImGui::TextWrapped("%s", m_message.c_str());
     }
@@ -1207,7 +1218,9 @@ void WorldAuthoringPanel::OnRenderContent(EditorContext& context)
     ImGui::Separator();
     if (!m_details.empty() && ImGui::TreeNode("Last operation details")) {
         ImGui::BeginChild("World operation result", ImVec2(0, 160), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
-        ImGui::TextUnformatted(m_details.c_str()); ImGui::EndChild(); ImGui::TreePop();
+        ImGui::TextUnformatted(m_details.c_str());
+        ImGui::EndChild();
+        ImGui::TreePop();
     }
 }
 

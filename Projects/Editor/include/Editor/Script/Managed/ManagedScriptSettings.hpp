@@ -7,7 +7,10 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-namespace fbzz::scene { class GameObject; struct ScriptEntry; }
+namespace fbzz::scene {
+class GameObject;
+struct ScriptEntry;
+}
 namespace fbzz::editor {
 struct ManagedSettingsTarget {
     std::uint64_t sceneLifetime = 0; ///< 入力を採取したシーンの世代番号。適用時に別シーンへ書かないため照合する。

@@ -41,7 +41,10 @@ const char* kDrawModeNames[] = { "Solid", "Transparent", "Areas", "Portals", "Vo
 /// 描画モードごとの凡例。色の意味を絵の外に置かないと、Voxels の 5 色は当てずっぽうになる。
 void DrawLegend(scene::NavMeshDrawMode mode)
 {
-    struct Entry { ImVec4 color; const char* text; };
+    struct Entry {
+        ImVec4 color;
+        const char* text;
+    };
     static const Entry kSolid[] = {
         { { 0.30f, 0.62f, 0.98f, 1.0f }, "歩行可能面" },
         { { 1.00f, 0.58f, 0.12f, 1.0f }, "外周エッジ (NavMesh の縁・穴)" },
@@ -80,7 +83,8 @@ void DrawLegend(scene::NavMeshDrawMode mode)
         entries = kVoxels;
         count = static_cast<int>(std::size(kVoxels));
         break;
-    default: break;
+    default:
+        break;
     }
 
     for (int i = 0; i < count; ++i) {

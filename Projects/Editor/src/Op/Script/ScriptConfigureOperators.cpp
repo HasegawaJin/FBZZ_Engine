@@ -258,7 +258,11 @@ bool Resolve(scene::Scene& scene, const OpData& selector, GameObject* owner,
             return false;
         }
         std::vector<GameObject*> level = root ? std::vector<GameObject*>{} : scene.GetRootGameObjects();
-        if (root) for (int i = 0; i < root->GetChildCount(); ++i) level.push_back(root->GetChild(i));
+        if (root) {
+            for (int i = 0; i < root->GetChildCount(); ++i) {
+                level.push_back(root->GetChild(i));
+            }
+        }
         for (std::size_t index = 0; index < parts.size(); ++index) {
             std::vector<GameObject*> matches;
             for (GameObject* object : level)
@@ -371,9 +375,15 @@ bool SettingsOperation(scene::ManagedBridgeOp op, uint64_t generation, uint64_t 
 bool SettingsChunkHash(std::string_view input, std::string& output)
 {
     struct Handles {
-        BCRYPT_ALG_HANDLE algorithm = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
+        BCRYPT_ALG_HANDLE algorithm = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
         ~Handles() {
-            if (hash) BCryptDestroyHash(hash); if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
+            if (hash) {
+                BCryptDestroyHash(hash);
+            }
+            if (algorithm) {
+                BCryptCloseAlgorithmProvider(algorithm, 0);
+            }
         }
     } handles;
     if (BCryptOpenAlgorithmProvider(&handles.algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0
@@ -402,7 +412,10 @@ bool StageSettingsInput(uint64_t generation, uint64_t session, std::string_view 
     for (size_t offset = 0; offset < input.size();) {
         const size_t count = std::min(packetBytes, input.size() - offset);
         const std::string_view chunk = input.substr(offset, count);
-        std::string hash; if (!SettingsChunkHash(chunk, hash)) return false;
+        std::string hash;
+        if (!SettingsChunkHash(chunk, hash)) {
+            return false;
+        }
         std::vector<uint8_t> bytes(chunk.begin(), chunk.end());
         OpData packet = OpData::MakeObject();
         packet.Set("offset", static_cast<int64_t>(offset));
@@ -458,7 +471,11 @@ bool ReferenceValue(scene::Scene& scene, GameObject& owner, const OpData& reques
         return Fail(diagnostic, "単一 GameObject 参照には一件だけ指定してください");
     }
     value = array ? OpData::MakeArray() : OpData(objects.front()->instanceId);
-    if (array) for (GameObject* object : objects) value.Push(object->instanceId);
+    if (array) {
+        for (GameObject* object : objects) {
+            value.Push(object->instanceId);
+        }
+    }
     return true;
 }
 
@@ -475,7 +492,11 @@ bool ArrayEdit(const OpData& request, const OpData& before, OpData& after, std::
         if (!values || !values->IsArray() || indices) {
             return Fail(diagnostic, "replace/append は values 配列を指定してください");
         }
-        if (edit == "append") for (const OpData& item : before.AsArray()) after.Push(item);
+        if (edit == "append") {
+            for (const OpData& item : before.AsArray()) {
+                after.Push(item);
+            }
+        }
         for (const OpData& item : values->AsArray()) {
             after.Push(item);
         }
@@ -582,7 +603,9 @@ bool NormalizeFields(scene::Scene& scene, GameObject& owner, ManagedScriptAdapte
 }
 
 bool WithinSettingPath(std::string_view path, std::string_view root)
-{ return path == root || (path.starts_with(root) && path.size() > root.size() && path[root.size()] == '/'); }
+{
+    return path == root || (path.starts_with(root) && path.size() > root.size() && path[root.size()] == '/');
+}
 
 /// @note Array edit indices identify original slots; move the snapshot's exact tokens with those slots, including duplicate GUIDs.
 bool AppendArrayReferenceMoves(const OpData& fields, const OpData& snapshot, OpData& moves, std::string& diagnostic)
@@ -643,7 +666,13 @@ std::string Handle(const scene::ScriptEntry& entry)
 scene::ScriptEntry* Entry(GameObject& object, const std::string& handle)
 {
     auto* component = object.GetComponent<scene::ScriptComponent>();
-    if (component) for (auto& entry : component->scripts) if (Handle(entry) == handle) return &entry;
+    if (component) {
+        for (auto& entry : component->scripts) {
+            if (Handle(entry) == handle) {
+                return &entry;
+            }
+        }
+    }
     return nullptr;
 }
 
@@ -695,7 +724,9 @@ struct Target {
     OpData summary;
 };
 
-struct ReceiptState { bool undone = false; };
+struct ReceiptState {
+    bool undone = false;
+};
 struct Plan {
     ~Plan() {
         if (hostToken) {
@@ -793,7 +824,12 @@ OpData Describe(const Plan& plan, bool replay = false)
 OpResult Review(OpContext& context, const std::string& token, const OpData& options, Plans& plans)
 {
     std::shared_ptr<Plan> plan;
-    for (const auto& prepared : plans.prepared) if (prepared->token == token) { plan = prepared; break; }
+    for (const auto& prepared : plans.prepared) {
+        if (prepared->token == token) {
+            plan = prepared;
+            break;
+        }
+    }
     if (!plan) for (const auto& receipt : plans.receipts)
         if (receipt.token == token) {
             plan = receipt.history.lock();
@@ -828,7 +864,8 @@ bool LoadPreparedPlan(Plan& plan, std::string& diagnostic)
     while (offset < plan.targets.size()) {
         const std::string options = "{\"mode\":\"plan\",\"targetOffset\":" + std::to_string(offset)
             + ",\"targetCount\":16,\"wireBytes\":7168}";
-        std::string pageJson; OpData page;
+        std::string pageJson;
+        OpData page;
         if (!SettingsOperation(scene::ManagedBridgeOp::GET_PREPARED_REVIEW, plan.generation, plan.hostToken, options, &pageJson)
             || !ReadManagedSettingsJson(pageJson, page)) {
             return Fail(diagnostic, "C# 候補 metadata の取得: " + ManagedScriptRuntime::Instance().LastDiagnostic());
@@ -1029,7 +1066,9 @@ OpResult Preview(OpContext& c, const OpData& request, Plans& plans)
         }
         Target target;
         struct PendingEditGuard {
-            Target& target; uint64_t generation; bool transferred = false;
+            Target& target;
+            uint64_t generation;
+            bool transferred = false;
             ~PendingEditGuard() {
                 if (!transferred && target.editSession) {
                     SettingsOperation(scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT, generation, target.editSession);
@@ -1224,7 +1263,8 @@ bool ValidateTargets(EditorContext& ctx, Plan& plan, bool after, std::string& di
     }
     std::string options = std::string("{\"mode\":\"validate\",\"side\":\"") + (after ? "after" : "before")
         + "\",\"deltaOnly\":" + (deltaOnly ? "true" : "false") + ",\"wireBytes\":8192}";
-    std::string validationJson; OpData validation;
+    std::string validationJson;
+    OpData validation;
     if (!SettingsOperation(scene::ManagedBridgeOp::GET_PREPARED_REVIEW, plan.generation, plan.hostToken, options, &validationJson)
         || !ReadManagedSettingsJson(validationJson, validation)) {
         return Fail(diagnostic, "C# 設定 preflight: " + ManagedScriptRuntime::Instance().LastDiagnostic());
@@ -1311,7 +1351,12 @@ bool Publish(EditorContext& ctx, Plan& plan, std::string& diagnostic)
     }
     if (plan.temporary) {
         ctx.playMode->MarkTemporarySettingsChanged();
-    } else { if (ctx.markSceneDirty) ctx.markSceneDirty(); ctx.sceneDirty = true; }
+    } else {
+        if (ctx.markSceneDirty) {
+            ctx.markSceneDirty();
+        }
+        ctx.sceneDirty = true;
+    }
     plan.applied = true;
     plan.undone = false;
     if (plan.receiptState) {
@@ -1354,7 +1399,12 @@ bool UndoPlan(EditorContext& ctx, Plan& plan, std::string& diagnostic)
     }
     if (plan.temporary) {
         ctx.playMode->MarkTemporarySettingsChanged();
-    } else { if (ctx.markSceneDirty) ctx.markSceneDirty(); ctx.sceneDirty = true; }
+    } else {
+        if (ctx.markSceneDirty) {
+            ctx.markSceneDirty();
+        }
+        ctx.sceneDirty = true;
+    }
     // 後始末 callback は全対象の取り消し後に呼び、vector iterator を user code の間に保持しない。
     for (auto& script : destroyed) {
         script->ExecuteProfiledCallback(&scene::Script::OnDestroy, scene::ScriptCallbackKind::DESTROY, "OnDestroy");
@@ -1392,7 +1442,11 @@ OpResult Apply(OpContext& c, const std::string& token, Plans& plans)
         }
         return OpResult::Err("APPLY_FAILED", diagnostic);
     }
-    if (plan->isAdoption) if (auto draft = plan->adoption.lock()) draft->Consume();
+    if (plan->isAdoption) {
+        if (auto draft = plan->adoption.lock()) {
+            draft->Consume();
+        }
+    }
     plans.prepared.erase(found);
     for (auto& target : plan->targets) {
         target.candidate.reset();
@@ -1424,8 +1478,7 @@ OpResult Apply(OpContext& c, const std::string& token, Plans& plans)
     while (plans.receipts.size() > 128) {
         plans.receipts.pop_front();
     }
-    result.command = std::make_unique<CheckedLambdaCommand>("Configure Script " + scene::ScriptFactory::DisplayName(plan->type),
-        [ctx, plan](std::string& diagnostic) {
+    result.command = std::make_unique<CheckedLambdaCommand>("Configure Script " + scene::ScriptFactory::DisplayName(plan->type), [ctx, plan](std::string& diagnostic) {
             if (!plan->undone) {
                 return Fail(diagnostic, "この設定 transaction は取り消されていません");
             }
@@ -1435,9 +1488,9 @@ OpResult Apply(OpContext& c, const std::string& token, Plans& plans)
             if (Publish(*ctx, *plan, diagnostic)) {
                 return true;
             }
-            for (auto& target : plan->targets) if (target.candidate) { target.candidate->SetContext(nullptr, nullptr); target.candidate.reset(); }
-            return false;
-        }, [ctx, plan](std::string& diagnostic) { return UndoPlan(*ctx, *plan, diagnostic); });
+            for (auto& target : plan->targets){ if (target.candidate) { target.candidate->SetContext(nullptr, nullptr); target.candidate.reset(); }
+}
+            return false; }, [ctx, plan](std::string& diagnostic) { return UndoPlan(*ctx, *plan, diagnostic); });
     return result;
 }
 } // namespace
@@ -1505,8 +1558,15 @@ void RegisterScriptConfigureOperators(OperatorRegistry& registry)
         }
         for (const OpData& specified : targets->AsArray()) {
             GameObject* owner = plan->scene->FindByGuid(Text(specified, "ownerGuid"));
-            auto* component = owner ? owner->GetComponent<scene::ScriptComponent>() : nullptr; scene::ScriptEntry* selected = nullptr;
-            if (component) for (auto& entry : component->scripts) if (entry.savedScriptId == Text(specified, "savedScriptId")) selected = &entry;
+            auto* component = owner ? owner->GetComponent<scene::ScriptComponent>() : nullptr;
+            scene::ScriptEntry* selected = nullptr;
+            if (component) {
+                for (auto& entry : component->scripts) {
+                    if (entry.savedScriptId == Text(specified, "savedScriptId")) {
+                        selected = &entry;
+                    }
+                }
+            }
             auto* adapter = selected ? ManagedScriptRuntime::Instance().FindAdapter(selected->script.get()) : nullptr;
             if (!adapter || adapter->ReferenceBirth() != Text(specified, "scriptBirth") || adapter->Generation() != plan->generation) {
                 return OpResult::Err("ADOPTION_BIRTH_CHANGED", "元の Script 個体が削除・再追加されました");

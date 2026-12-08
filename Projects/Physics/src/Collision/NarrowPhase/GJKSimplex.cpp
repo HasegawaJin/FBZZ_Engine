@@ -108,10 +108,14 @@ namespace fbzz::physics
     {
         switch (simplex.size)
         {
-        case 2: return ReduceLine(simplex, searchDirection);
-        case 3: return ReduceTriangle(simplex, searchDirection);
-        case 4: return ReduceTetrahedron(simplex, searchDirection);
-        default: return false;
+        case 2:
+            return ReduceLine(simplex, searchDirection);
+        case 3:
+            return ReduceTriangle(simplex, searchDirection);
+        case 4:
+            return ReduceTetrahedron(simplex, searchDirection);
+        default:
+            return false;
         }
     }
 }

@@ -14,7 +14,10 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::scene { class GameObject; class Scene; }
+namespace fbzz::scene {
+class GameObject;
+class Scene;
+}
 
 namespace fbzz::editor {
 

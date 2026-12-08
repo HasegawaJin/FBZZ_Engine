@@ -104,11 +104,26 @@ inline bool ApplyRichTag(std::string_view tag, float baseFontSize, UIRichTextSta
         return false;
     }
 
-    if (tag == "br") { outLineBreak = true; return true; }
-    if (tag == "b")  { state.bold = true;   return true; }
-    if (tag == "/b") { state.bold = false;  return true; }
-    if (tag == "i")  { state.italic = true;  return true; }
-    if (tag == "/i") { state.italic = false; return true; }
+    if (tag == "br") {
+        outLineBreak = true;
+        return true;
+    }
+    if (tag == "b") {
+        state.bold = true;
+        return true;
+    }
+    if (tag == "/b") {
+        state.bold = false;
+        return true;
+    }
+    if (tag == "i") {
+        state.italic = true;
+        return true;
+    }
+    if (tag == "/i") {
+        state.italic = false;
+        return true;
+    }
 
     if (tag == "/color") {
         if (state.colorDepth > 0) {

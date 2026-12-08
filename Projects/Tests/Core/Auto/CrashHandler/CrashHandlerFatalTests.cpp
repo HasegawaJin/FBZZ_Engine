@@ -113,7 +113,9 @@ protected:
         EXPECT_NE(text.find("dump:    crash.dmp"), std::string::npos);
         EXPECT_NE(text.find("[DEBUG] fatal-debug-tail"), std::string::npos);
         EXPECT_NE(text.find("[ERROR] fatal-error-tail"), std::string::npos);
-        if (expectedDetail) EXPECT_NE(text.find(expectedDetail), std::string::npos);
+        if (expectedDetail) {
+            EXPECT_NE(text.find(expectedDetail), std::string::npos);
+        }
         std::ifstream dump(reports[0].directory / "crash.dmp", std::ios::binary);
         char signature[4]{};
         ASSERT_TRUE(dump.read(signature, sizeof(signature)));

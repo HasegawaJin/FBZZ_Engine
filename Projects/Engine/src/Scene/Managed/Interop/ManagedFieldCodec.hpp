@@ -49,7 +49,11 @@ struct StructuredValue final : IScriptSerializable {
     explicit StructuredValue(std::string value) : json(std::move(value))
     {
         m_valid = Extract(json, objectGuids) && ExtractOwners(json, componentOwnerGuids);
-        if (m_valid) for (const auto& guid : objectGuids) objectReferences.push_back({guid, EntityID::INVALID});
+        if (m_valid) {
+            for (const auto& guid : objectGuids) {
+                objectReferences.push_back({guid, EntityID::INVALID});
+            }
+        }
     }
     bool Valid() const { return m_valid; }
     void Reflect(IReflector& reflector) override
@@ -59,9 +63,15 @@ struct StructuredValue final : IScriptSerializable {
         reflector.Field("json", json);
         reflector.EndField();
         if (previous != json) {
-            objectGuids.clear(); objectReferences.clear(); componentOwnerGuids.clear();
+            objectGuids.clear();
+            objectReferences.clear();
+            componentOwnerGuids.clear();
             m_valid = Extract(json, objectGuids) && ExtractOwners(json, componentOwnerGuids);
-            if (m_valid) for (const auto& guid : objectGuids) objectReferences.push_back({guid, EntityID::INVALID});
+            if (m_valid) {
+                for (const auto& guid : objectGuids) {
+                    objectReferences.push_back({guid, EntityID::INVALID});
+                }
+            }
         }
         if (m_valid) {
             reflector.BeginField("objectGuids", "objectGuids");
@@ -251,7 +261,10 @@ std::string EncodeArray(const std::vector<T>& values)
                 }
             }();
             if constexpr (std::is_same_v<T, ScriptObjectReference>) {
-                if (text.empty()) { Append(bytes, std::numeric_limits<uint32_t>::max()); continue; }
+                if (text.empty()) {
+                    Append(bytes, std::numeric_limits<uint32_t>::max());
+                    continue;
+                }
             }
             Append(bytes, static_cast<uint32_t>(text.size()));
             bytes.append(text);
@@ -337,7 +350,8 @@ bool ArrayFromToml(const toml::node& node, std::string& bytes)
 inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
 {
     switch (field.value.valueKind) {
-    case ManagedValueKind::FLOAT: return FloatFromToml(node, field.value.x);
+    case ManagedValueKind::FLOAT:
+        return FloatFromToml(node, field.value.x);
     case ManagedValueKind::INT: {
         const auto value = node.value<int64_t>();
         if (!value || *value < std::numeric_limits<int32_t>::min() || *value > std::numeric_limits<int32_t>::max()) {
@@ -401,7 +415,10 @@ inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
         if (const auto* owners = (*table)["componentOwnerGuids"].as_array()) {
             value.componentOwnerGuids.clear();
             for (const auto& owner : *owners) {
-                const auto guid = owner.value<std::string>(); if (!guid) return false;
+                const auto guid = owner.value<std::string>();
+                if (!guid) {
+                    return false;
+                }
                 value.componentOwnerGuids.push_back(*guid);
             }
         }
@@ -418,13 +435,20 @@ inline bool ReadSavedField(const toml::node& node, ManagedFieldValue& field)
         field.text = std::move(value.json);
         return true;
     }
-    case ManagedValueKind::FLOAT_ARRAY: return ArrayFromToml<float>(node, field.text);
-    case ManagedValueKind::INT_ARRAY: return ArrayFromToml<int>(node, field.text);
-    case ManagedValueKind::BOOL_ARRAY: return ArrayFromToml<bool>(node, field.text);
-    case ManagedValueKind::STRING_ARRAY: return ArrayFromToml<std::string>(node, field.text);
-    case ManagedValueKind::VECTOR3_ARRAY: return ArrayFromToml<math::Vector3>(node, field.text);
-    case ManagedValueKind::GAME_OBJECT_ARRAY: return ArrayFromToml<ScriptObjectReference>(node, field.text);
-    default: return false;
+    case ManagedValueKind::FLOAT_ARRAY:
+        return ArrayFromToml<float>(node, field.text);
+    case ManagedValueKind::INT_ARRAY:
+        return ArrayFromToml<int>(node, field.text);
+    case ManagedValueKind::BOOL_ARRAY:
+        return ArrayFromToml<bool>(node, field.text);
+    case ManagedValueKind::STRING_ARRAY:
+        return ArrayFromToml<std::string>(node, field.text);
+    case ManagedValueKind::VECTOR3_ARRAY:
+        return ArrayFromToml<math::Vector3>(node, field.text);
+    case ManagedValueKind::GAME_OBJECT_ARRAY:
+        return ArrayFromToml<ScriptObjectReference>(node, field.text);
+    default:
+        return false;
     }
 }
 

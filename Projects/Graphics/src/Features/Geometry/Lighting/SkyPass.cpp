@@ -85,7 +85,10 @@ void ExecuteSunMoonPass(RenderPassContext& ctx)
 }
 
 
-std::string_view SkyPass::Name() const { return "Sky"; }
+std::string_view SkyPass::Name() const
+{
+    return "Sky";
+}
 
 void SkyPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
@@ -103,7 +106,10 @@ void SkyPass::Execute(PassResources&, RenderPassContext& ctx)
     ExecuteSkyPass(ctx);
 }
 
-std::string_view SunMoonPass::Name() const { return "SunMoon"; }
+std::string_view SunMoonPass::Name() const
+{
+    return "SunMoon";
+}
 
 void SunMoonPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

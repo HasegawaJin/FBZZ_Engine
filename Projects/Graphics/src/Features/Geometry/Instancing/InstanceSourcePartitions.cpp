@@ -54,8 +54,8 @@ void InstanceSource::PrepareVegetationCells()
         return a.slot<b.slot;
     });
     vegetationSlots.reserve(sorted.size());
-    const auto negative=[](float value) { return std::nextafter(value,-PARTITION_POSITIVE_INFINITY); };
-    const auto positive=[](float value) { return std::nextafter(value,PARTITION_POSITIVE_INFINITY); };
+    const auto negative = [](float value) { return std::nextafter(value, -PARTITION_POSITIVE_INFINITY); };
+    const auto positive = [](float value) { return std::nextafter(value, PARTITION_POSITIVE_INFINITY); };
     for (size_t i=0;i<sorted.size();++i) {
         const auto slot=sorted[i].slot;
         const auto& sphere=rows[slot].bounds;

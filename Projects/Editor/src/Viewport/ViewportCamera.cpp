@@ -37,15 +37,27 @@ void SetEditorCameraAxisView(EditorContext& ctx, AxisView view)
     // yaw は「forward を +Z から時計回りに何度回すか」(atan2(fwd.x, fwd.z))。
     switch (view) {
     // -Z から +Z を見る
-    case AxisView::Front:  PointEditorCamera(ctx,    0.0f,   0.0f); break;
-    case AxisView::Back:   PointEditorCamera(ctx,  180.0f,   0.0f); break;
+    case AxisView::Front:
+        PointEditorCamera(ctx, 0.0f, 0.0f);
+        break;
+    case AxisView::Back:
+        PointEditorCamera(ctx, 180.0f, 0.0f);
+        break;
     // -X から +X を見る
-    case AxisView::Left:   PointEditorCamera(ctx,   90.0f,   0.0f); break;
-    case AxisView::Right:  PointEditorCamera(ctx,  -90.0f,   0.0f); break;
+    case AxisView::Left:
+        PointEditorCamera(ctx, 90.0f, 0.0f);
+        break;
+    case AxisView::Right:
+        PointEditorCamera(ctx, -90.0f, 0.0f);
+        break;
     // 真上 / 真下は yaw を 0 に固定する。直前の yaw を残すと、押すたびに
     // 平面図の «北» が変わって寸法を読み違える。
-    case AxisView::Top:    PointEditorCamera(ctx,    0.0f,  90.0f); break;
-    case AxisView::Bottom: PointEditorCamera(ctx,    0.0f, -90.0f); break;
+    case AxisView::Top:
+        PointEditorCamera(ctx, 0.0f, 90.0f);
+        break;
+    case AxisView::Bottom:
+        PointEditorCamera(ctx, 0.0f, -90.0f);
+        break;
     }
 }
 

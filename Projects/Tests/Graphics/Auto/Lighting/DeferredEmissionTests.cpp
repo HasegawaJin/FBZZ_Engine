@@ -69,8 +69,12 @@ protected:
     void TearDown() override
     {
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -869,7 +873,9 @@ TEST_F(DeferredEmissionTest, PreservesHdrTextureAndOcclusionContracts)
             lighting.textures[16] = resources.RenderTargets().GetCubemapTexture(environment);
             lighting.textures[17] = resources.RenderTargets().GetCubemapTexture(environment);
             lighting.textures[18] = brdfTexture;
-            if (rayEnabled) lighting.textures[20] = resources.RenderTargets().GetColorTexture(rayResult, 0);
+            if (rayEnabled) {
+                lighting.textures[20] = resources.RenderTargets().GetColorTexture(rayResult, 0);
+            }
             lighting.textures[24] = blackTexture;
             device.Submit(lighting, resources);
             device.SetRenderTarget({}, resources);
@@ -970,9 +976,13 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
         ASSERT_TRUE(uniformNormals.IsValid() && varyingNormals.IsValid() && depth.IsValid() && black.IsValid());
         renderer::PerFrameCB frame{};
         frame.view = frame.projection = frame.viewProjection = frame.invViewProjection = math::Matrix4::Identity();
-        frame.cameraPos = {0, 0, 10}; frame.nearZ = 0.1f; frame.farZ = 20;
+        frame.cameraPos = {0, 0, 10};
+        frame.nearZ = 0.1f;
+        frame.farZ = 20;
         renderer::LightConstantsCB light{};
-        light.lightDir = {0, 0, -1}; light.lightColor = {1, 1, 1}; light.lightIntensity = 0.1f;
+        light.lightDir = {0, 0, -1};
+        light.lightColor = {1, 1, 1};
+        light.lightIntensity = 0.1f;
         renderer::ShadowConstantsCB shadow{};
         renderer::PostProcCB post{};
         renderer::AdvancedGraphicsCB advanced{};
@@ -996,12 +1006,18 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
             device.SetViewport(0, 0, extent, extent);
             device.Clear({0, 0, 0, 0});
             renderer::DrawCall draw;
-            draw.shader = shader; draw.pipelineState = state; draw.vertexCount = 3;
-            draw.constantBuffers[0] = frameCB; draw.constantBuffers[3] = lightCB;
-            draw.constantBuffers[4] = shadowCB; draw.constantBuffers[5] = postCB;
+            draw.shader = shader;
+            draw.pipelineState = state;
+            draw.vertexCount = 3;
+            draw.constantBuffers[0] = frameCB;
+            draw.constantBuffers[3] = lightCB;
+            draw.constantBuffers[4] = shadowCB;
+            draw.constantBuffers[5] = postCB;
             draw.constantBuffers[8] = advancedCB;
-            draw.textures[3] = black; draw.textures[5] = material;
-            draw.textures[6] = normals; draw.textures[7] = depth;
+            draw.textures[3] = black;
+            draw.textures[5] = material;
+            draw.textures[6] = normals;
+            draw.textures[7] = depth;
             device.Submit(draw, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -1009,7 +1025,8 @@ TEST_F(DeferredEmissionTest, ConsumesFinalGBufferRoughnessWithoutFilteringAcross
             std::vector<float> pixels;
             uint32_t width = 0, height = 0;
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pixels, width, height));
-            EXPECT_EQ(width, extent); EXPECT_EQ(height, extent);
+            EXPECT_EQ(width, extent);
+            EXPECT_EQ(height, extent);
             return pixels;
         };
         // 2×2 の各クアッドで隣接法線だけを変え、評価点の法線、材質、深度を固定する。ddx で再フィルターすると実際の BRDF 出力が変わる。
@@ -1102,7 +1119,9 @@ TEST_F(DeferredEmissionTest, CompositeDoesNotReapplyResolvedScreenOrRayReflectio
             draw.constantBuffers[8] = advancedCB;
             draw.textures[5] = resources.RenderTargets().GetColorTexture(hdr, 0);
             draw.textures[19] = resources.RenderTargets().GetColorTexture(ssr, 0);
-            if (enabled) draw.textures[20] = resources.RenderTargets().GetColorTexture(ray, 0);
+            if (enabled) {
+                draw.textures[20] = resources.RenderTargets().GetColorTexture(ray, 0);
+            }
             device.Submit(draw, resources);
             device.SetRenderTarget({}, resources);
             device.EndFrame();
@@ -1164,13 +1183,19 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
             && environment && state && depth && brdf);
         renderer::PerFrameCB frame{};
         frame.view = frame.projection = frame.viewProjection = frame.invViewProjection = math::Matrix4::Identity();
-        frame.cameraPos = {0, 0, 10}; frame.nearZ = 0.1f; frame.farZ = 20;
+        frame.cameraPos = {0, 0, 10};
+        frame.nearZ = 0.1f;
+        frame.farZ = 20;
         renderer::LightConstantsCB light{};
-        light.lightDir = {0, 0, -1}; light.lightColor = {1, 1, 1}; light.lightIntensity = 1;
+        light.lightDir = {0, 0, -1};
+        light.lightColor = {1, 1, 1};
+        light.lightIntensity = 1;
         renderer::ShadowConstantsCB shadow{};
         renderer::PostProcCB post = renderer::MakeScreenPostProcCB(extent, extent);
         renderer::AdvancedGraphicsCB advanced{};
-        advanced.iblIntensity = 1; advanced.iblDiffuseScale = 0.5f; advanced.iblSpecularScale = 1;
+        advanced.iblIntensity = 1;
+        advanced.iblDiffuseScale = 0.5f;
+        advanced.iblSpecularScale = 1;
         const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
         const auto lightCB = resources.Buffers().CreateConstant(sizeof(light));
         const auto shadowCB = resources.Buffers().CreateConstant(sizeof(shadow));
@@ -1179,48 +1204,70 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
         ASSERT_TRUE(frameCB && lightCB && shadowCB && postCB && advancedCB);
         const math::Vector3 baseEmission{0.5f, 1, 2};
         const auto render = [&](math::Vector4 screen, math::Vector4 traced, float intensity = 1,
-            bool screenEnabled = true, bool tracedEnabled = true, bool resolveEnabled = true,
-            math::Vector3 emissive = math::Vector3{0.5f, 1, 2}, float roughness = 0.25f, float metallic = 0,
-            float glassMarker = 0, float resolveModeOverride = -1) {
-            resources.Lifetime().AdvanceFrame(); device.BeginFrame();
+                                bool screenEnabled = true, bool tracedEnabled = true, bool resolveEnabled = true,
+                                math::Vector3 emissive = math::Vector3{0.5f, 1, 2}, float roughness = 0.25f, float metallic = 0,
+                                float glassMarker = 0, float resolveModeOverride = -1) {
+            resources.Lifetime().AdvanceFrame();
+            device.BeginFrame();
             const auto clear = [&](auto target, math::Vector4 value) {
-                device.SetRenderTarget(target, resources); device.Clear(value);
+                device.SetRenderTarget(target, resources);
+                device.Clear(value);
             };
             clear(material, {0.5f, 0.25f, 0.75f, roughness});
             clear(normals, {0.5f, 0.5f, 1, metallic});
             clear(emission, {emissive.x, emissive.y, emissive.z, glassMarker});
-            clear(ray, traced); clear(ssr, screen);
+            clear(ray, traced);
+            clear(ssr, screen);
             m_allowHdrCubeClearMetadataWarning = true;
             for (uint32_t face = 0; face < 6; ++face) {
-                device.SetRenderTargetFace(environment, face, 0, resources); device.Clear({4, 4, 4, 1});
+                device.SetRenderTargetFace(environment, face, 0, resources);
+                device.Clear({4, 4, 4, 1});
             }
             post.reflectionResolveEnabled = resolveModeOverride >= 0 ? resolveModeOverride : (resolveEnabled ? 1.0f : 0.0f);
             post.reflectionSsrEnabled = screenEnabled ? 1.0f : 0.0f;
             post.rayReflectionEnabled = tracedEnabled ? 1.0f : 0.0f;
             advanced.ssrIntensity = intensity;
-            resources.Update(frameCB, &frame, sizeof(frame)); resources.Update(lightCB, &light, sizeof(light));
-            resources.Update(shadowCB, &shadow, sizeof(shadow)); resources.Update(postCB, &post, sizeof(post));
+            resources.Update(frameCB, &frame, sizeof(frame));
+            resources.Update(lightCB, &light, sizeof(light));
+            resources.Update(shadowCB, &shadow, sizeof(shadow));
+            resources.Update(postCB, &post, sizeof(post));
             resources.Update(advancedCB, &advanced, sizeof(advanced));
-            clear(hdr, {}); device.SetViewport(0, 0, extent, extent);
+            clear(hdr, {});
+            device.SetViewport(0, 0, extent, extent);
             renderer::DrawCall draw;
-            draw.shader = shader; draw.pipelineState = state; draw.vertexCount = 3;
-            draw.constantBuffers[0] = frameCB; draw.constantBuffers[3] = lightCB;
-            draw.constantBuffers[4] = shadowCB; draw.constantBuffers[5] = postCB;
+            draw.shader = shader;
+            draw.pipelineState = state;
+            draw.vertexCount = 3;
+            draw.constantBuffers[0] = frameCB;
+            draw.constantBuffers[3] = lightCB;
+            draw.constantBuffers[4] = shadowCB;
+            draw.constantBuffers[5] = postCB;
             draw.constantBuffers[8] = advancedCB;
             draw.textures[3] = resources.RenderTargets().GetColorTexture(emission, 0);
             draw.textures[5] = resources.RenderTargets().GetColorTexture(material, 0);
-            draw.textures[6] = resources.RenderTargets().GetColorTexture(normals, 0); draw.textures[7] = depth;
+            draw.textures[6] = resources.RenderTargets().GetColorTexture(normals, 0);
+            draw.textures[7] = depth;
             draw.textures[16] = draw.textures[17] = resources.RenderTargets().GetCubemapTexture(environment);
             draw.textures[18] = brdf;
-            if (tracedEnabled) draw.textures[20] = resources.RenderTargets().GetColorTexture(ray, 0);
-            if (screenEnabled) draw.textures[23] = resources.RenderTargets().GetColorTexture(ssr, 0);
-            device.Submit(draw, resources); device.SetRenderTarget({}, resources); device.EndFrame();
+            if (tracedEnabled) {
+                draw.textures[20] = resources.RenderTargets().GetColorTexture(ray, 0);
+            }
+            if (screenEnabled) {
+                draw.textures[23] = resources.RenderTargets().GetColorTexture(ssr, 0);
+            }
+            device.Submit(draw, resources);
+            device.SetRenderTarget({}, resources);
+            device.EndFrame();
             m_allowHdrCubeClearMetadataWarning = false;
             std::vector<float> pixels;
             uint32_t width = 0, height = 0;
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(hdr, resources, pixels, width, height));
-            EXPECT_EQ(width, extent); EXPECT_EQ(height, extent);
-            if (pixels.size() != extent * extent * 4u) { ADD_FAILURE() << "Specular resolve HDR readback failed"; return math::Vector3{}; }
+            EXPECT_EQ(width, extent);
+            EXPECT_EQ(height, extent);
+            if (pixels.size() != extent * extent * 4u) {
+                ADD_FAILURE() << "Specular resolve HDR readback failed";
+                return math::Vector3{};
+            }
             const size_t offset = (2u * extent + 2u) * 4u;
             EXPECT_NEAR(pixels[offset + 3], 1, 0.001f);
             return math::Vector3{pixels[offset], pixels[offset + 1], pixels[offset + 2]};
@@ -1283,7 +1330,10 @@ TEST_F(DeferredEmissionTest, ResolvesScreenFirstSpecularWithoutBlendingDirectLig
         EXPECT_VEC3_NEAR(render(screen, traced, 1, true, true, false, baseEmission, 0.045f, 1),
             (mirrorBase + rayRgb), 0.01f);
         // 方針のしきい値に隣接する RGBA16F 表現値を用い、クリア時の量子化で境界を越えないことを保証する。
-        struct PolicyBoundary { float roughness, metallic; bool preferRay; };
+        struct PolicyBoundary {
+            float roughness, metallic;
+            bool preferRay;
+        };
         for (const auto boundary : {PolicyBoundary{0.2498779296875f, 0.900390625f, true},
                  PolicyBoundary{0.25f, 1, true},
                  PolicyBoundary{0.250244140625f, 1, false},
@@ -1412,10 +1462,16 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
         renderer::Camera camera;
         camera.m_projection = renderer::ProjectionMode::Orthographic;
         camera.m_position = {};
-        camera.m_orthoHeight = 4; camera.m_aspect = 1; camera.m_near = 0.1f; camera.m_far = 10;
+        camera.m_orthoHeight = 4;
+        camera.m_aspect = 1;
+        camera.m_near = 0.1f;
+        camera.m_far = 10;
         const auto frame = renderer::MakeCameraFrameCB(camera, 0, 0);
         renderer::AdvancedGraphicsCB advanced{};
-        advanced.ssrMaxDistance = 3; advanced.ssrThickness = 0.15f; advanced.ssrSteps = 64; advanced.ssrIntensity = 1;
+        advanced.ssrMaxDistance = 3;
+        advanced.ssrThickness = 0.15f;
+        advanced.ssrSteps = 64;
+        advanced.ssrIntensity = 1;
         const auto frameCB = resources.Buffers().CreateConstant(sizeof(frame));
         const auto advancedCB = resources.Buffers().CreateConstant(sizeof(advanced));
         const auto postCB = resources.Buffers().CreateConstant(sizeof(renderer::PostProcCB));
@@ -1453,20 +1509,28 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             renderer::PostProcCB post{};
             post.reflectionResolveEnabled = post.reflectionSsrEnabled = unified ? 1.0f : 0.0f;
             advanced.ssrSteps = targetCase == TargetCase::THICKNESS_GAP ? 1 : 64;
-            advanced.ssrThickness = thickness; advanced.ssrIntensity = intensity;
+            advanced.ssrThickness = thickness;
+            advanced.ssrIntensity = intensity;
             advanced.ssrMaxDistance = maxDistance;
-            resources.Lifetime().AdvanceFrame(); device.BeginFrame();
+            resources.Lifetime().AdvanceFrame();
+            device.BeginFrame();
             device.SetViewport(0, 0, extent, extent);
-            device.SetRenderTarget(hdr, resources); device.Clear({source.x, source.y, source.z, 1});
-            device.SetRenderTarget(glassMarkerSource, resources); device.Clear({0, 0, 0, targetGlassMarker});
-            device.SetRenderTarget(glassMarkers, resources); device.Clear({0, 0, 0, receiverGlassMarker});
+            device.SetRenderTarget(hdr, resources);
+            device.Clear({source.x, source.y, source.z, 1});
+            device.SetRenderTarget(glassMarkerSource, resources);
+            device.Clear({0, 0, 0, targetGlassMarker});
+            device.SetRenderTarget(glassMarkers, resources);
+            device.Clear({0, 0, 0, receiverGlassMarker});
             device.SetViewport(targetBoundary, 0, extent - targetBoundary, extent);
             renderer::DrawCall fillMarker;
-            fillMarker.shader = copy; fillMarker.pipelineState = state; fillMarker.vertexCount = 3;
+            fillMarker.shader = copy;
+            fillMarker.pipelineState = state;
+            fillMarker.vertexCount = 3;
             fillMarker.textures[5] = resources.RenderTargets().GetColorTexture(glassMarkerSource, 0);
             device.Submit(fillMarker, resources);
             device.SetViewport(0, 0, extent, extent);
-            device.SetRenderTarget(material, resources); device.Clear({0.2f, 0.4f, 0.8f, roughness});
+            device.SetRenderTarget(material, resources);
+            device.Clear({0.2f, 0.4f, 0.8f, roughness});
             // 本来の対象では受光面で N.z=-3/4。SELF は Raster の粗い自己ヒットを再現し、Hybrid で棄却される。
             device.SetRenderTarget(normals, resources);
             device.Clear(targetCase == TargetCase::SELF ? math::Vector4{0.9f, 0.5f, 0.2f, metallic}
@@ -1474,7 +1538,9 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             if (targetCase != TargetCase::SELF) {
                 device.SetViewport(targetBoundary, 0, extent - targetBoundary, extent);
                 renderer::DrawCall fillTarget;
-                fillTarget.shader = copy; fillTarget.pipelineState = state; fillTarget.vertexCount = 3;
+                fillTarget.shader = copy;
+                fillTarget.pipelineState = state;
+                fillTarget.vertexCount = 3;
                 fillTarget.textures[5] = targetNormal;
                 device.Submit(fillTarget, resources);
                 device.SetViewport(0, 0, extent, extent);
@@ -1484,24 +1550,36 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             resources.Update(advancedCB, &advanced, sizeof(advanced));
             resources.Update(postCB, &post, sizeof(post));
             renderer::ComputeCall dispatch;
-            dispatch.shader = shader; dispatch.constantBuffers[0] = frameCB;
-            dispatch.constantBuffers[5] = postCB; dispatch.constantBuffers[8] = advancedCB;
+            dispatch.shader = shader;
+            dispatch.constantBuffers[0] = frameCB;
+            dispatch.constantBuffers[5] = postCB;
+            dispatch.constantBuffers[8] = advancedCB;
             dispatch.srvInputs[0] = resources.RenderTargets().GetColorTexture(material, 0);
             dispatch.srvInputs[5] = resources.RenderTargets().GetColorTexture(hdr, 0);
             dispatch.srvInputs[6] = resources.RenderTargets().GetColorTexture(normals, 0);
             dispatch.srvInputs[7] = dispatch.srvInputs[25] = sceneDepth;
             dispatch.srvInputs[22] = resources.RenderTargets().GetColorTexture(glassMarkers, 0);
-            dispatch.uavOutputs[3] = output; dispatch.dispatchX = dispatch.dispatchY = extent / 8;
+            dispatch.uavOutputs[3] = output;
+            dispatch.dispatchX = dispatch.dispatchY = extent / 8;
             EXPECT_TRUE(device.TryDispatch(dispatch, resources));
             device.SetRenderTarget(target, resources);
             renderer::DrawCall draw;
-            draw.shader = copy; draw.pipelineState = state; draw.vertexCount = 3; draw.textures[5] = output;
-            device.Submit(draw, resources); device.SetRenderTarget({}, resources); device.EndFrame();
+            draw.shader = copy;
+            draw.pipelineState = state;
+            draw.vertexCount = 3;
+            draw.textures[5] = output;
+            device.Submit(draw, resources);
+            device.SetRenderTarget({}, resources);
+            device.EndFrame();
             std::vector<float> pixels;
             uint32_t width = 0, height = 0;
             EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, pixels, width, height));
-            EXPECT_EQ(width, extent); EXPECT_EQ(height, extent);
-            if (pixels.size() != extent * extent * 4u) { ADD_FAILURE() << "SSR adapter readback failed"; return math::Vector4{}; }
+            EXPECT_EQ(width, extent);
+            EXPECT_EQ(height, extent);
+            if (pixels.size() != extent * extent * 4u) {
+                ADD_FAILURE() << "SSR adapter readback failed";
+                return math::Vector4{};
+            }
             const size_t offset = (16u * extent + receiverX) * 4u;
             return math::Vector4{pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]};
         };
@@ -1513,19 +1591,23 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
         EXPECT_NEAR(dielectric.y, incident.y * dielectricFresnel, 0.005f);
         EXPECT_NEAR(dielectric.z, incident.z * dielectricFresnel, 0.008f);
         // ポイントサンプルした UNORM 深度の量子化で小さな非ゼロの距離が残る。確信度は 1 に近いが完全交差として扱わない。
-        EXPECT_GT(dielectric.w, 0.98f); EXPECT_LE(dielectric.w, 1);
+        EXPECT_GT(dielectric.w, 0.98f);
+        EXPECT_LE(dielectric.w, 1);
         const auto metallic = render(1, true);
         EXPECT_NEAR(metallic.x, incident.x * (0.2f + 0.8f * fifthPower), 0.005f);
         EXPECT_NEAR(metallic.y, incident.y * (0.4f + 0.6f * fifthPower), 0.01f);
         EXPECT_NEAR(metallic.z, incident.z * (0.8f + 0.2f * fifthPower), 0.02f);
         EXPECT_NEAR(metallic.w, dielectric.w, 0.001f);
         const auto edge = render(0, true, 29, 24);
-        EXPECT_GT(edge.w, 0); EXPECT_LT(edge.w, 0.5f);
+        EXPECT_GT(edge.w, 0);
+        EXPECT_LT(edge.w, 0.5f);
         EXPECT_NEAR(edge.x, dielectric.x, 0.003f);
         EXPECT_NEAR(edge.y, dielectric.y, 0.005f);
         EXPECT_NEAR(edge.z, dielectric.z, 0.008f);
         const auto black = render(0, true, 16, 8, {});
-        EXPECT_FLOAT_EQ(black.x, 0); EXPECT_FLOAT_EQ(black.y, 0); EXPECT_FLOAT_EQ(black.z, 0);
+        EXPECT_FLOAT_EQ(black.x, 0);
+        EXPECT_FLOAT_EQ(black.y, 0);
+        EXPECT_FLOAT_EQ(black.z, 0);
         EXPECT_NEAR(black.w, dielectric.w, 0.001f);
         // IBL 無効時、Raster の符号付き差分はフレネルで重み付けした入射放射輝度に幾何学的な確信度を掛けた値。
         /// @see Docs/design/graphics-quality.md 不透明の鏡面反射。
@@ -1540,7 +1622,8 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
         EXPECT_NEAR(rasterMetallic.y, incident.y * (0.4f + 0.6f * fifthPower), 0.01f);
         EXPECT_NEAR(rasterMetallic.z, incident.z * (0.8f + 0.2f * fifthPower), 0.02f);
         const auto rasterEdge = render(0, false, 29, 24);
-        EXPECT_GT(rasterEdge.w, 0); EXPECT_LT(rasterEdge.w, 0.5f);
+        EXPECT_GT(rasterEdge.w, 0);
+        EXPECT_LT(rasterEdge.w, 0.5f);
         EXPECT_NEAR(rasterEdge.x, incident.x * dielectricFresnel * rasterEdge.w, 0.003f);
         EXPECT_NEAR(rasterEdge.y, incident.y * dielectricFresnel * rasterEdge.w, 0.005f);
         EXPECT_NEAR(rasterEdge.z, incident.z * dielectricFresnel * rasterEdge.w, 0.008f);
@@ -1551,16 +1634,20 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
             const auto targetGlass = render(0, true, 16, 8, incident, TargetCase::FRONT_PLANE,
                 0.045f, 0.15f, 1, 3, 0, marker);
             for (const auto rejected : {receiverGlass, targetGlass}) {
-                EXPECT_FLOAT_EQ(rejected.x, 0); EXPECT_FLOAT_EQ(rejected.y, 0);
-                EXPECT_FLOAT_EQ(rejected.z, 0); EXPECT_FLOAT_EQ(rejected.w, 0);
+                EXPECT_FLOAT_EQ(rejected.x, 0);
+                EXPECT_FLOAT_EQ(rejected.y, 0);
+                EXPECT_FLOAT_EQ(rejected.z, 0);
+                EXPECT_FLOAT_EQ(rejected.w, 0);
             }
         }
         for (const TargetCase falseHit : {TargetCase::SELF, TargetCase::BACK_FACE,
                 TargetCase::BACKGROUND, TargetCase::THICKNESS_GAP}) {
             SCOPED_TRACE(static_cast<uint32_t>(falseHit));
             const auto rejected = render(0, true, 16, 8, incident, falseHit);
-            EXPECT_FLOAT_EQ(rejected.x, 0); EXPECT_FLOAT_EQ(rejected.y, 0);
-            EXPECT_FLOAT_EQ(rejected.z, 0); EXPECT_FLOAT_EQ(rejected.w, 0);
+            EXPECT_FLOAT_EQ(rejected.x, 0);
+            EXPECT_FLOAT_EQ(rejected.y, 0);
+            EXPECT_FLOAT_EQ(rejected.z, 0);
+            EXPECT_FLOAT_EQ(rejected.w, 0);
             const auto rasterCandidate = render(0, false, 16, 8, incident, falseHit);
             if (falseHit == TargetCase::SELF || falseHit == TargetCase::BACK_FACE) {
                 // Raster は粗いヒット判定を維持し、重み付き RGB と材質に依存しない確信度を公開する。
@@ -1571,24 +1658,31 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
                 EXPECT_NEAR(rasterCandidate.y, incident.y * rasterFresnel * rasterCandidate.w, 0.005f);
                 EXPECT_NEAR(rasterCandidate.z, incident.z * rasterFresnel * rasterCandidate.w, 0.008f);
             } else {
-                EXPECT_FLOAT_EQ(rasterCandidate.x, 0); EXPECT_FLOAT_EQ(rasterCandidate.y, 0);
-                EXPECT_FLOAT_EQ(rasterCandidate.z, 0); EXPECT_FLOAT_EQ(rasterCandidate.w, 0);
+                EXPECT_FLOAT_EQ(rasterCandidate.x, 0);
+                EXPECT_FLOAT_EQ(rasterCandidate.y, 0);
+                EXPECT_FLOAT_EQ(rasterCandidate.z, 0);
+                EXPECT_FLOAT_EQ(rasterCandidate.w, 0);
             }
         }
         for (float roughness : {0.25f, 0.5f}) {
             SCOPED_TRACE(roughness);
             const auto rejected = render(0, true, 16, 8, incident, TargetCase::FRONT_PLANE, roughness);
-            EXPECT_FLOAT_EQ(rejected.x, 0); EXPECT_FLOAT_EQ(rejected.y, 0);
-            EXPECT_FLOAT_EQ(rejected.z, 0); EXPECT_FLOAT_EQ(rejected.w, 0);
+            EXPECT_FLOAT_EQ(rejected.x, 0);
+            EXPECT_FLOAT_EQ(rejected.y, 0);
+            EXPECT_FLOAT_EQ(rejected.z, 0);
+            EXPECT_FLOAT_EQ(rejected.w, 0);
             const auto rasterRough = render(0, false, 16, 8, incident, TargetCase::FRONT_PLANE, roughness);
             if (roughness < 0.35f) {
-                EXPECT_GT(rasterRough.w, 0); EXPECT_LT(rasterRough.w, raster.w);
+                EXPECT_GT(rasterRough.w, 0);
+                EXPECT_LT(rasterRough.w, raster.w);
                 EXPECT_NEAR(rasterRough.x, incident.x * dielectricFresnel * rasterRough.w, 0.003f);
                 EXPECT_NEAR(rasterRough.y, incident.y * dielectricFresnel * rasterRough.w, 0.005f);
                 EXPECT_NEAR(rasterRough.z, incident.z * dielectricFresnel * rasterRough.w, 0.008f);
             } else {
-                EXPECT_FLOAT_EQ(rasterRough.x, 0); EXPECT_FLOAT_EQ(rasterRough.y, 0);
-                EXPECT_FLOAT_EQ(rasterRough.z, 0); EXPECT_FLOAT_EQ(rasterRough.w, 0);
+                EXPECT_FLOAT_EQ(rasterRough.x, 0);
+                EXPECT_FLOAT_EQ(rasterRough.y, 0);
+                EXPECT_FLOAT_EQ(rasterRough.z, 0);
+                EXPECT_FLOAT_EQ(rasterRough.w, 0);
             }
         }
         const float invalid = std::numeric_limits<float>::quiet_NaN();
@@ -1596,16 +1690,20 @@ TEST_F(DeferredEmissionTest, ProducesWeightedSsrWithMaterialIndependentConfidenc
         for (float thickness : {0.0f, -0.1f, invalid, infinite}) {
             SCOPED_TRACE(thickness);
             const auto rejected = render(0, true, 16, 8, incident, TargetCase::FRONT_PLANE, 0.045f, thickness);
-            EXPECT_FLOAT_EQ(rejected.x, 0); EXPECT_FLOAT_EQ(rejected.y, 0);
-            EXPECT_FLOAT_EQ(rejected.z, 0); EXPECT_FLOAT_EQ(rejected.w, 0);
+            EXPECT_FLOAT_EQ(rejected.x, 0);
+            EXPECT_FLOAT_EQ(rejected.y, 0);
+            EXPECT_FLOAT_EQ(rejected.z, 0);
+            EXPECT_FLOAT_EQ(rejected.w, 0);
         }
         for (float setting : {invalid, infinite}) {
             SCOPED_TRACE(setting);
             const auto invalidIntensity = render(0, true, 16, 8, incident, TargetCase::FRONT_PLANE, 0.045f, 0.15f, setting);
             const auto invalidDistance = render(0, true, 16, 8, incident, TargetCase::FRONT_PLANE, 0.045f, 0.15f, 1, setting);
             for (const auto value : {invalidIntensity, invalidDistance}) {
-                EXPECT_FLOAT_EQ(value.x, 0); EXPECT_FLOAT_EQ(value.y, 0);
-                EXPECT_FLOAT_EQ(value.z, 0); EXPECT_FLOAT_EQ(value.w, 0);
+                EXPECT_FLOAT_EQ(value.x, 0);
+                EXPECT_FLOAT_EQ(value.y, 0);
+                EXPECT_FLOAT_EQ(value.z, 0);
+                EXPECT_FLOAT_EQ(value.w, 0);
             }
         }
         resources.Lifetime().Reset();

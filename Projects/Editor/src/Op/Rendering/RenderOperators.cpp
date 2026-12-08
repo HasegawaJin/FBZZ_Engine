@@ -257,9 +257,7 @@ EditorOperator MakeDirectionalShadowMode()
             }
             return true;
         };
-        auto command = std::make_unique<CheckedLambdaCommand>("Set Directional Shadow Mode",
-            [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-            [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+        auto command = std::make_unique<CheckedLambdaCommand>("Set Directional Shadow Mode", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
         std::string reason;
         if (!command->TryExecute(reason)) {
             return OpResult::Err("CONFLICT", std::move(reason));
@@ -348,9 +346,7 @@ void RegisterRenderOperators(OperatorRegistry& registry)
                 }
                 return true;
             };
-            auto command = std::make_unique<CheckedLambdaCommand>("Set Main Swell Heading",
-                [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-                [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+            auto command = std::make_unique<CheckedLambdaCommand>("Set Main Swell Heading", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
             std::string reason;
             if (!command->TryExecute(reason)) {
                 return OpResult::Err("CONFLICT", std::move(reason));

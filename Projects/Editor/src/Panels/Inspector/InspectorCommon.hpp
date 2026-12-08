@@ -230,14 +230,46 @@ class ComponentReflectDigest final : public scene::IReflector {
 public:
     [[nodiscard]] const std::string& Result() const { return m_out; }
 
-    void Field(const char* name, float& v) override         { Put(name); m_out += std::to_string(v); }
-    void Field(const char* name, int& v) override           { Put(name); m_out += std::to_string(v); }
-    void Field(const char* name, bool& v) override          { Put(name); m_out += (v ? '1' : '0'); }
-    void Field(const char* name, std::string& v) override   { Put(name); m_out += v; }
-    void Field(const char* name, math::Vector2& v) override { Put(name); Nums({ v.x, v.y }); }
-    void Field(const char* name, math::Vector3& v) override { Put(name); Nums({ v.x, v.y, v.z }); }
-    void Field(const char* name, math::Vector4& v) override { Put(name); Nums({ v.x, v.y, v.z, v.w }); }
-    void Field(const char* name, math::Quaternion& v) override { Put(name); Nums({ v.x, v.y, v.z, v.w }); }
+    void Field(const char* name, float& v) override
+    {
+        Put(name);
+        m_out += std::to_string(v);
+    }
+    void Field(const char* name, int& v) override
+    {
+        Put(name);
+        m_out += std::to_string(v);
+    }
+    void Field(const char* name, bool& v) override
+    {
+        Put(name);
+        m_out += (v ? '1' : '0');
+    }
+    void Field(const char* name, std::string& v) override
+    {
+        Put(name);
+        m_out += v;
+    }
+    void Field(const char* name, math::Vector2& v) override
+    {
+        Put(name);
+        Nums({v.x, v.y});
+    }
+    void Field(const char* name, math::Vector3& v) override
+    {
+        Put(name);
+        Nums({v.x, v.y, v.z});
+    }
+    void Field(const char* name, math::Vector4& v) override
+    {
+        Put(name);
+        Nums({v.x, v.y, v.z, v.w});
+    }
+    void Field(const char* name, math::Quaternion& v) override
+    {
+        Put(name);
+        Nums({v.x, v.y, v.z, v.w});
+    }
 
     /// @note 既定実装が空の入口も埋める。埋め忘れるとその型のフィールドが digest に載らず、
     /// @note 「編集したのに Undo できない」側へ倒れる。
@@ -303,7 +335,12 @@ public:
     }
 
 private:
-    void Put(const char* name) { m_out += ';'; m_out += name ? name : ""; m_out += '='; }
+    void Put(const char* name)
+    {
+        m_out += ';';
+        m_out += name ? name : "";
+        m_out += '=';
+    }
     void Nums(std::initializer_list<float> values)
     {
         for (float x : values) {
@@ -854,18 +891,30 @@ inline ImU32 ComponentCategoryAccent(scene::ComponentCategory category)
 {
     using Category = scene::ComponentCategory;
     switch (category) {
-    case Category::Rendering:   return IM_COL32( 90, 160, 245, 255);
-    case Category::Lighting:    return IM_COL32(245, 200,  80, 255);
-    case Category::Physics:     return IM_COL32(120, 205, 140, 255);
-    case Category::Animation:   return IM_COL32(210, 130, 235, 255);
-    case Category::Audio:       return IM_COL32( 90, 210, 205, 255);
-    case Category::Effects:     return IM_COL32(240, 140, 180, 255);
-    case Category::Environment: return IM_COL32(140, 200, 235, 255);
-    case Category::Navigation:  return IM_COL32(150, 190, 110, 255);
-    case Category::Terrain:     return IM_COL32(200, 165, 110, 255);
-    case Category::UI:          return IM_COL32(235, 165,  95, 255);
-    case Category::Misc:        return IM_COL32(150, 155, 170, 255);
-    case Category::Internal:    return IM_COL32(120, 125, 140, 255);
+    case Category::Rendering:
+        return IM_COL32(90, 160, 245, 255);
+    case Category::Lighting:
+        return IM_COL32(245, 200, 80, 255);
+    case Category::Physics:
+        return IM_COL32(120, 205, 140, 255);
+    case Category::Animation:
+        return IM_COL32(210, 130, 235, 255);
+    case Category::Audio:
+        return IM_COL32(90, 210, 205, 255);
+    case Category::Effects:
+        return IM_COL32(240, 140, 180, 255);
+    case Category::Environment:
+        return IM_COL32(140, 200, 235, 255);
+    case Category::Navigation:
+        return IM_COL32(150, 190, 110, 255);
+    case Category::Terrain:
+        return IM_COL32(200, 165, 110, 255);
+    case Category::UI:
+        return IM_COL32(235, 165, 95, 255);
+    case Category::Misc:
+        return IM_COL32(150, 155, 170, 255);
+    case Category::Internal:
+        return IM_COL32(120, 125, 140, 255);
     }
     return IM_COL32(150, 155, 170, 255);
 }
@@ -905,8 +954,7 @@ inline ImU32 ComponentAccent()
 template<typename T>
 [[nodiscard]] constexpr bool ComponentHasEnabled()
 {
-    return requires(T& value) { static_cast<bool&>(value.enabled); }
-        || requires(T& value) { static_cast<bool&>(value.settings.enabled); };
+    return requires(T& value) { static_cast<bool&>(value.enabled); } || requires(T& value) { static_cast<bool&>(value.settings.enabled); };
 }
 
 template<typename T>
@@ -1021,7 +1069,7 @@ inline void MoveInspectorComponentWithUndo(scene::GameObject& go,
         };
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Reorder Components",
-            [apply, after]()  { apply(after); },
+            [apply, after]() { apply(after); },
             [apply, before]() { apply(before); }));
     }
     if (ctx.markSceneDirty) {
@@ -1412,18 +1460,30 @@ inline const char* ComponentCategoryLabel(scene::ComponentCategory category)
 {
     using Category = scene::ComponentCategory;
     switch (category) {
-    case Category::Rendering:   return "Rendering";
-    case Category::Lighting:    return "Lighting";
-    case Category::Physics:     return "Physics";
-    case Category::Animation:   return "Animation";
-    case Category::Audio:       return "Audio";
-    case Category::Effects:     return "Effects";
-    case Category::Environment: return "Environment";
-    case Category::Navigation:  return "Navigation";
-    case Category::Terrain:     return "Terrain & Water";
-    case Category::UI:          return "UI";
-    case Category::Misc:        return "Misc";
-    case Category::Internal:    return "Internal";
+    case Category::Rendering:
+        return "Rendering";
+    case Category::Lighting:
+        return "Lighting";
+    case Category::Physics:
+        return "Physics";
+    case Category::Animation:
+        return "Animation";
+    case Category::Audio:
+        return "Audio";
+    case Category::Effects:
+        return "Effects";
+    case Category::Environment:
+        return "Environment";
+    case Category::Navigation:
+        return "Navigation";
+    case Category::Terrain:
+        return "Terrain & Water";
+    case Category::UI:
+        return "UI";
+    case Category::Misc:
+        return "Misc";
+    case Category::Internal:
+        return "Internal";
     }
     return "Misc";
 }
@@ -1484,7 +1544,7 @@ void DrawComponentSectionCustom(
         };
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             desc,
-            [doApply, after]()  { doApply(after); },
+            [doApply, after]() { doApply(after); },
             [doApply, before]() { doApply(before); }));
     };
 
@@ -1744,7 +1804,7 @@ inline std::unique_ptr<ICommand> MakeAddedComponentsCommand(
 
     return std::make_unique<LambdaCommand>(
         std::move(description),
-        [apply, adders]()   { apply(adders); },
+        [apply, adders]() { apply(adders); },
         [apply, removers]() { apply(removers); });
 }
 

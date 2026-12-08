@@ -16,10 +16,28 @@ void ReleaseOwner(ResourceHandle<Tag> handle)
     }
 }
 } // namespace
-void ReleaseOwnedResource(ResourceHandle<TextureTag> handle) { ReleaseOwner(handle); }
-void ReleaseOwnedResource(ResourceHandle<BufferTag> handle) { ReleaseOwner(handle); }
-void ReleaseOwnedResource(ResourceHandle<ConstantBufferTag> handle) { ReleaseOwner(handle); }
-void ReleaseOwnedResource(ResourceHandle<StructuredBufferTag> handle) { ReleaseOwner(handle); }
-void ReleaseOwnedResource(ResourceHandle<RenderTargetTag> handle) { ReleaseOwner(handle); }
-void ReleaseOwnedResource(ResourceHandle<PipelineStateTag> handle) { ReleaseOwner(handle); }
+void ReleaseOwnedResource(ResourceHandle<TextureTag> handle)
+{
+    ReleaseOwner(handle);
+}
+void ReleaseOwnedResource(ResourceHandle<BufferTag> handle)
+{
+    ReleaseOwner(handle);
+}
+void ReleaseOwnedResource(ResourceHandle<ConstantBufferTag> handle)
+{
+    ReleaseOwner(handle);
+}
+void ReleaseOwnedResource(ResourceHandle<StructuredBufferTag> handle)
+{
+    ReleaseOwner(handle);
+}
+void ReleaseOwnedResource(ResourceHandle<RenderTargetTag> handle)
+{
+    ReleaseOwner(handle);
+}
+void ReleaseOwnedResource(ResourceHandle<PipelineStateTag> handle)
+{
+    ReleaseOwner(handle);
+}
 } // namespace fbzz::renderer

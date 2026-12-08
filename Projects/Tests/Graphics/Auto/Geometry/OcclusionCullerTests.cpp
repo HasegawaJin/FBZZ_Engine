@@ -75,13 +75,19 @@ TEST_F(MeshOcclusionTest, RejectsOpenReversedDegenerateAndNonmanifoldSurfaces)
     for (int shape = 0; shape < 4; ++shape) {
         SCOPED_TRACE(shape);
         auto mesh = ClosedCube();
-        if (shape == 0) mesh.cpuIndices.resize(mesh.cpuIndices.size() - 6);
+        if (shape == 0) {
+            mesh.cpuIndices.resize(mesh.cpuIndices.size() - 6);
+        }
         if (shape == 1) {
             std::swap(mesh.cpuIndices[1], mesh.cpuIndices[2]);
             std::swap(mesh.cpuIndices[4], mesh.cpuIndices[5]);
         }
-        if (shape == 2) mesh.cpuIndices[1] = mesh.cpuIndices[0];
-        if (shape == 3) mesh.cpuIndices.insert(mesh.cpuIndices.end(), {0, 2, 1});
+        if (shape == 2) {
+            mesh.cpuIndices[1] = mesh.cpuIndices[0];
+        }
+        if (shape == 3) {
+            mesh.cpuIndices.insert(mesh.cpuIndices.end(), {0, 2, 1});
+        }
         mesh.indexCount = static_cast<uint32_t>(mesh.cpuIndices.size());
 
         mesh.ComputeBounds();
@@ -96,11 +102,21 @@ TEST_F(MeshOcclusionTest, RejectsMalformedIndicesAndNonfiniteGeometry)
     for (int invalid = 0; invalid < 5; ++invalid) {
         SCOPED_TRACE(invalid);
         auto mesh = ClosedCube();
-        if (invalid == 0) mesh.cpuIndices[0] = static_cast<uint32_t>(mesh.cpuVertices.size());
-        if (invalid == 1) mesh.cpuIndices.pop_back();
-        if (invalid == 2) --mesh.indexCount;
-        if (invalid == 3) mesh.cpuVertices[0].position.x = std::numeric_limits<float>::quiet_NaN();
-        if (invalid == 4) mesh.cpuVertices[0].position.x = std::numeric_limits<float>::infinity();
+        if (invalid == 0) {
+            mesh.cpuIndices[0] = static_cast<uint32_t>(mesh.cpuVertices.size());
+        }
+        if (invalid == 1) {
+            mesh.cpuIndices.pop_back();
+        }
+        if (invalid == 2) {
+            --mesh.indexCount;
+        }
+        if (invalid == 3) {
+            mesh.cpuVertices[0].position.x = std::numeric_limits<float>::quiet_NaN();
+        }
+        if (invalid == 4) {
+            mesh.cpuVertices[0].position.x = std::numeric_limits<float>::infinity();
+        }
 
         mesh.ComputeBounds();
 
@@ -114,9 +130,15 @@ TEST_F(MeshOcclusionTest, RejectsSkinnedAndMorphingGeometry)
     for (int deformation = 0; deformation < 3; ++deformation) {
         SCOPED_TRACE(deformation);
         auto mesh = ClosedCube();
-        if (deformation == 0) mesh.isSkinned = true;
-        if (deformation == 1) mesh.cpuSkinnedVertices.resize(3);
-        if (deformation == 2) mesh.morphTargets.emplace_back();
+        if (deformation == 0) {
+            mesh.isSkinned = true;
+        }
+        if (deformation == 1) {
+            mesh.cpuSkinnedVertices.resize(3);
+        }
+        if (deformation == 2) {
+            mesh.morphTargets.emplace_back();
+        }
 
         mesh.ComputeBounds();
 
@@ -231,9 +253,15 @@ TEST_F(OcclusionCullerTest, NeverRegistersUnknownOrUnprovenOpaqueInteriors)
         SCOPED_TRACE(unknown);
         renderer::OcclusionCuller culler;
         culler.Reset(Camera());
-        if (unknown == 0) EXPECT_TRUE(culler.TestAndRaster({0, 0, 10}, 2.0f));
-        if (unknown == 1) EXPECT_TRUE(culler.TestAndRaster({0, 0, 10}, 0.0f, 1.0f));
-        if (unknown == 2) EXPECT_TRUE(culler.TestAndRaster({0, 0, 10}, 2.0f, -1.0f));
+        if (unknown == 0) {
+            EXPECT_TRUE(culler.TestAndRaster({0, 0, 10}, 2.0f));
+        }
+        if (unknown == 1) {
+            EXPECT_TRUE(culler.TestAndRaster({0, 0, 10}, 0.0f, 1.0f));
+        }
+        if (unknown == 2) {
+            EXPECT_TRUE(culler.TestAndRaster({0, 0, 10}, 2.0f, -1.0f));
+        }
 
         EXPECT_TRUE(culler.TestAndRaster({0, 0, 20}, 0.05f));
     }
@@ -475,7 +503,8 @@ TEST_F(OcclusionCullerTest, RasterBoxesMatchTheQueriedSixFaceDepthReferenceAcros
                                 const auto b = translation + math::Vector3{-20,20,4};
                                 const auto c = translation + math::Vector3{right,20,4};
                                 const auto d = translation + math::Vector3{right,-20,4};
-                                actual->RasterQuad(a,b,c,d); reference->RasterQuad(a,b,c,d);
+                                actual->RasterQuad(a, b, c, d);
+                                reference->RasterQuad(a, b, c, d);
                             }
                             actual->RasterBox(low,high,mask);
                             // The reference repeats the former box query and independent face submissions without sharing projected vertices.
@@ -499,8 +528,11 @@ TEST_F(OcclusionCullerTest, RasterBoxesMatchTheQueriedSixFaceDepthReferenceAcros
                             }
                             const auto foreground = translation + math::Vector3{0,0,2};
                             EXPECT_EQ(actual->TestAndRaster(foreground,0.05f),reference->TestAndRaster(foreground,0.05f));
-                            if (box == 0) EXPECT_TRUE(actual->TestAndRaster(foreground,0.05f));
-                            actual->CopyGpuRows(actualRows); reference->CopyGpuRows(referenceRows);
+                            if (box == 0) {
+                                EXPECT_TRUE(actual->TestAndRaster(foreground, 0.05f));
+                            }
+                            actual->CopyGpuRows(actualRows);
+                            reference->CopyGpuRows(referenceRows);
                             ASSERT_EQ(std::memcmp(actualRows.data(),referenceRows.data(),actualRows.size() * sizeof(math::Vector4)),0);
                         }
                     }
@@ -522,9 +554,14 @@ protected:
         // 地形の上面をカメラ側へ向け、軸ごとに異なる倍率を適用する。
         auto& world = input.constants.worldMatrix;
         world = math::Matrix4::Identity();
-        world.m[0][0] = 4; world.m[0][3] = -2;
-        world.m[1][1] = 0; world.m[1][2] = 4; world.m[1][3] = -2;
-        world.m[2][1] = -1; world.m[2][2] = 0; world.m[2][3] = 10;
+        world.m[0][0] = 4;
+        world.m[0][3] = -2;
+        world.m[1][1] = 0;
+        world.m[1][2] = 4;
+        world.m[1][3] = -2;
+        world.m[2][1] = -1;
+        world.m[2][2] = 0;
+        world.m[2][3] = 10;
         renderer::RenderTerrainPatch patch;
         patch.aabbMin = {};
         patch.aabbMax = {1, 0, 1};
@@ -559,7 +596,9 @@ protected:
         context.occlusionCuller = &culler;
         context.occlusionCullingEnabled = true;
         context.frustumCullingEnabled = false;
-        if (configure) configure(context);
+        if (configure) {
+            configure(context);
+        }
 
         renderer::RasterTerrainOccluders(context);
 
@@ -600,16 +639,37 @@ TEST_F(TerrainOcclusionRasterTest, MissingResourcesOrInconsistentGridAndDrawCoun
         auto geometry = std::make_shared<renderer::TerrainOcclusionGeometry>(*patch.occlusion);
         patch.occlusion = geometry;
         switch (invalid) {
-        case 0: patch.vertexBuffer = {}; break;
-        case 1: patch.indexBufferLOD[0] = {}; break;
-        case 2: patch.indexCountLOD[0] = 0; break;
-        case 3: patch.indexCountLOD[0] = 3; break;
-        case 4: geometry->indices[0].pop_back(); patch.indexCountLOD[0] = 5; break;
-        case 5: patch.gpuPatch.rows = 0; break;
-        case 6: patch.gpuPatch.columns = 3; break;
-        case 7: patch.gpuPatch.cellSize = 0; break;
-        case 8: patch.gpuPatch.cellSize = std::numeric_limits<float>::quiet_NaN(); break;
-        case 9: patch.gpuPatch.originX = UINT32_MAX; break;
+        case 0:
+            patch.vertexBuffer = {};
+            break;
+        case 1:
+            patch.indexBufferLOD[0] = {};
+            break;
+        case 2:
+            patch.indexCountLOD[0] = 0;
+            break;
+        case 3:
+            patch.indexCountLOD[0] = 3;
+            break;
+        case 4:
+            geometry->indices[0].pop_back();
+            patch.indexCountLOD[0] = 5;
+            break;
+        case 5:
+            patch.gpuPatch.rows = 0;
+            break;
+        case 6:
+            patch.gpuPatch.columns = 3;
+            break;
+        case 7:
+            patch.gpuPatch.cellSize = 0;
+            break;
+        case 8:
+            patch.gpuPatch.cellSize = std::numeric_limits<float>::quiet_NaN();
+            break;
+        case 9:
+            patch.gpuPatch.originX = UINT32_MAX;
+            break;
         }
 
         EXPECT_FALSE(Hidden(snapshot, {-1, -1, 20}));
@@ -639,14 +699,18 @@ TEST_F(TerrainOcclusionRasterTest, NonuniformWorldTransformsPreserveCoverageAndM
 {
     auto snapshot = Terrain();
     auto& world = snapshot->EditView().terrains[0].constants.worldMatrix;
-    world.m[0][0] = 8; world.m[0][3] = -4;
-    world.m[1][2] = 0.5f; world.m[1][3] = -0.25f;
+    world.m[0][0] = 8;
+    world.m[0][3] = -4;
+    world.m[1][2] = 0.5f;
+    world.m[1][3] = -0.25f;
 
     EXPECT_TRUE(Hidden(snapshot));
     EXPECT_FALSE(Hidden(snapshot, {0, 0.8f, 20}));
-    world.m[0][0] = -8; world.m[0][3] = 4;
+    world.m[0][0] = -8;
+    world.m[0][3] = 4;
     EXPECT_FALSE(Hidden(snapshot));
-    world.m[0][0] = 8; world.m[0][3] = -4;
+    world.m[0][0] = 8;
+    world.m[0][3] = -4;
     world.m[3][3] = 2;
     EXPECT_FALSE(Hidden(snapshot));
 }

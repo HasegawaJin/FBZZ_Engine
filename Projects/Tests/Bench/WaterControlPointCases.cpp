@@ -390,13 +390,12 @@ bool MeasureScenario(Workset& workset, const Scenario& scenario,
             })) return false;
 
     auto& resolve = add("resolve-signature");
-    if (!MeasurePhase(resolve, warmupIterations, repeats,
-            [&](std::uint64_t iteration) {
+    if (!MeasurePhase(resolve, warmupIterations, repeats, [&](std::uint64_t iteration) {
                 SetTargetMotion(workset, scenario.motion, iteration);
                 scene::FlushWorldTransforms(workset.world);
-                return true;
-            },
-            [&](std::uint64_t&) { return ResolveAll(workset); })) return false;
+                return true; }, [&](std::uint64_t&) { return ResolveAll(workset); })) {
+        return false;
+    }
 
     auto& mesh = add("mesh-bvh-build");
     if (!MeasurePhase(mesh, warmupIterations, repeats,

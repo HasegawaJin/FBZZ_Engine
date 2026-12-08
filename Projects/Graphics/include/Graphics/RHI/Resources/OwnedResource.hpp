@@ -28,7 +28,10 @@ public:
     OwnedResource(OwnedResource&& other) noexcept : m_handle(std::exchange(other.m_handle, {})) {}
     OwnedResource& operator=(OwnedResource&& other) noexcept
     {
-        if (this != &other) { Reset(); m_handle = std::exchange(other.m_handle, {}); }
+        if (this != &other) {
+            Reset();
+            m_handle = std::exchange(other.m_handle, {});
+        }
         return *this;
     }
     /// @note 戻り値と暗黙変換は非所有参照。所有権は移さない。

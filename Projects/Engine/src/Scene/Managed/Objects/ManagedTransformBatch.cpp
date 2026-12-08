@@ -380,7 +380,8 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
     case ManagedBridgeOp::TRANSFORM_ROTATE:
     case ManagedBridgeOp::TRANSFORM_LOOK_AT:
         break;
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     if (request.index) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;

@@ -47,7 +47,8 @@ int Measure(int argc, char** argv)
     }
     auto& r = *bundle.renderer;
     r.SetRenderWaitPump(&PumpRenderWaitMessages);
-    r.SetVSync(false); r.SetRenderWhenOccluded(true);
+    r.SetVSync(false);
+    r.SetRenderWhenOccluded(true);
     bool valid = true;
     double pixelChecksum = 0;
     uint64_t profiledPasses = 0;
@@ -62,28 +63,49 @@ int Measure(int argc, char** argv)
         for (int frame = 0; frame < samples + WARMUP; ++frame) {
             resources.Lifetime().AdvanceFrame();
             const auto start = std::chrono::steady_clock::now();
-            r.BeginCpuFrame(frame + 1); r.BeginFrame();
-            if (gpu) r.SetRenderTarget(output, resources);
+            r.BeginCpuFrame(frame + 1);
+            r.BeginFrame();
+            if (gpu) {
+                r.SetRenderTarget(output, resources);
+            }
             for (int view = 0; view < views; ++view) {
                 renderer::GpuProfilerViewMetadata metadata;
-                metadata.viewId = view + 1; metadata.width = metadata.height = 32;
+                metadata.viewId = view + 1;
+                metadata.width = metadata.height = 32;
                 metadata.applicationFrameSerial = resources.Lifetime().FrameStamp();
-                metadata.sceneGeneration = 1; metadata.planGeneration = 1;
+                metadata.sceneGeneration = 1;
+                metadata.planGeneration = 1;
                 metadata.resourceEpoch = resources.Lifetime().CurrentEpoch().GetGeneration();
-                metadata.outputId = output.id; metadata.outputGeneration = output.gen;
+                metadata.outputId = output.id;
+                metadata.outputGeneration = output.gen;
                 const bool opened = queued ? r.GpuProfRecordView(metadata) : r.GpuProfBeginView(metadata);
                 for (int pass = 0; pass < 16; ++pass) {
                     const std::string name = "Pass" + std::to_string(pass);
-                    if (opened) r.GpuProfBeginPass(name.c_str());
+                    if (opened) {
+                        r.GpuProfBeginPass(name.c_str());
+                    }
                     r.Clear({0.25f, 0.5f, 0.75f, 1.0f});
-                    if (opened) r.GpuProfEndPass(name.c_str());
+                    if (opened) {
+                        r.GpuProfEndPass(name.c_str());
+                    }
                 }
-                if (opened) { if (queued) r.GpuProfEndRecordedView(); else r.GpuProfEndView(); }
+                if (opened) {
+                    if (queued) {
+                        r.GpuProfEndRecordedView();
+                    } else {
+                        r.GpuProfEndView();
+                    }
+                }
             }
-            if (views == 0) r.Clear({0.25f, 0.5f, 0.75f, 1.0f});
-            if (gpu) r.SetRenderTarget({}, resources);
+            if (views == 0) {
+                r.Clear({0.25f, 0.5f, 0.75f, 1.0f});
+            }
+            if (gpu) {
+                r.SetRenderTarget({}, resources);
+            }
             const auto recorded = std::chrono::steady_clock::now();
-            r.EndFrame(); r.WaitForCpuFrame();
+            r.EndFrame();
+            r.WaitForCpuFrame();
             const auto completed = std::chrono::steady_clock::now();
             if (frame >= WARMUP) {
                 recordMs.push_back(std::chrono::duration<double, std::milli>(recorded - start).count());
@@ -100,7 +122,8 @@ int Measure(int argc, char** argv)
                 valid &= std::isfinite(pixels[index]) && std::abs(pixels[index] - expected[index % 4]) < 0.01f;
                 pixelChecksum += pixels[index];
             }
-            r.GpuProfCollect(); r.WaitForCpuFrame();
+            r.GpuProfCollect();
+            r.WaitForCpuFrame();
             const auto snapshot = r.GpuProfGetSnapshot();
             profiledPasses = snapshot.passes.size();
             if (views != 0) {
@@ -117,9 +140,15 @@ int Measure(int argc, char** argv)
             valid &= result.passes == static_cast<uint64_t>((samples + WARMUP) * views * 16);
         }
     }
-    r.Shutdown(); bundle.imguiRenderer.reset(); bundle.renderer.reset();
-    if (window) DestroyWindow(window);
-    if (SUCCEEDED(com)) CoUninitialize();
+    r.Shutdown();
+    bundle.imguiRenderer.reset();
+    bundle.renderer.reset();
+    if (window) {
+        DestroyWindow(window);
+    }
+    if (SUCCEEDED(com)) {
+        CoUninitialize();
+    }
     char modulePath[MAX_PATH]{};
     GetModuleFileNameA(GetModuleHandleA("FBZZGraphics.dll"), modulePath, MAX_PATH);
     std::string graphicsDll = modulePath;
@@ -132,8 +161,12 @@ int Measure(int argc, char** argv)
     for (size_t index = 0; index < recordMs.size(); ++index) std::fprintf(file, "%s%.9f", index ? "," : "", recordMs[index]);
     std::fprintf(file, "],\"completeMs\":[");
     for (size_t index = 0; index < completeMs.size(); ++index) std::fprintf(file, "%s%.9f", index ? "," : "", completeMs[index]);
-    std::fprintf(file, "]}\n"); std::fclose(file);
+    std::fprintf(file, "]}\n");
+    std::fclose(file);
     return valid ? 0 : 1;
 }
 }
-int main(int argc, char** argv) { return fbzz::bench::Measure(argc, argv); }
+int main(int argc, char** argv)
+{
+    return fbzz::bench::Measure(argc, argv);
+}

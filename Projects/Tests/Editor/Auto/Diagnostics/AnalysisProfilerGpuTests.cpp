@@ -235,7 +235,9 @@ TEST_F(AnalysisProfilerGpuTest, KeepsDisplayIdentityAcrossNewSourcesAndChangingI
         auto pass = Pass(3.0);
         pass.physicalFrameSerial = m_snapshot.physicalFrameSerial;
         pass.metadata.applicationFrameSerial = 101;
-        if (interval == 0) m_snapshot.passes.clear();
+        if (interval == 0) {
+            m_snapshot.passes.clear();
+        }
         m_snapshot.passes.push_back(pass);
     }
     const auto after = editor::detail::BuildGpuDisplayRows(m_snapshot);
@@ -250,8 +252,10 @@ TEST_F(AnalysisProfilerGpuTest, KeepsDisplayIdentityAcrossNewSourcesAndChangingI
 /// @brief Keeps same named contexts and concurrent source slots distinct.
 TEST_F(AnalysisProfilerGpuTest, KeepsSameNamedContextsAndConcurrentSourceSlotsDistinct)
 {
-    auto older = Pass(2.0); older.metadata.applicationFrameSerial = 99;
-    auto otherView = Pass(4.0); otherView.metadata.viewId = 9;
+    auto older = Pass(2.0);
+    older.metadata.applicationFrameSerial = 99;
+    auto otherView = Pass(4.0);
+    otherView.metadata.viewId = 9;
     m_snapshot.passes = {older, Pass(3.0), otherView};
 
     const auto rows = editor::detail::BuildGpuDisplayRows(m_snapshot);

@@ -18,17 +18,24 @@ namespace {
 math::Vector4 ColorOf(RagdollDebugLine::Kind kind)
 {
     switch (kind) {
-    case RagdollDebugLine::Kind::Body:           return { 0.35f, 0.75f, 1.00f, 1.0f };
-    case RagdollDebugLine::Kind::Joint:          return { 0.30f, 0.95f, 0.45f, 1.0f };
-    case RagdollDebugLine::Kind::JointSaturated: return { 1.00f, 0.25f, 0.20f, 1.0f };
-    case RagdollDebugLine::Kind::Contact:        return { 1.00f, 0.85f, 0.15f, 1.0f };
+    case RagdollDebugLine::Kind::Body:
+        return {0.35f, 0.75f, 1.00f, 1.0f};
+    case RagdollDebugLine::Kind::Joint:
+        return {0.30f, 0.95f, 0.45f, 1.0f};
+    case RagdollDebugLine::Kind::JointSaturated:
+        return {1.00f, 0.25f, 0.20f, 1.0f};
+    case RagdollDebugLine::Kind::Contact:
+        return {1.00f, 0.85f, 0.15f, 1.0f};
     }
     return { 1.0f, 1.0f, 1.0f, 1.0f };
 }
 
 } // namespace
 
-std::string_view RagdollDebugPass::Name() const { return "RagdollDebug"; }
+std::string_view RagdollDebugPass::Name() const
+{
+    return "RagdollDebug";
+}
 
 bool RagdollDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

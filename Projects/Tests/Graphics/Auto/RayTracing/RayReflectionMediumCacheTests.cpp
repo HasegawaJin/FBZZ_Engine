@@ -41,7 +41,9 @@ public:
     {
         bytes.resize(data.size() * sizeof(T));
         std::memcpy(bytes.data(), data.data(), bytes.size());
-        capacity = bytes.size(); stride = elementStride; ++version;
+        capacity = bytes.size();
+        stride = elementStride;
+        ++version;
     }
     std::vector<uint8_t> bytes;
     size_t capacity = 0;
@@ -73,7 +75,8 @@ protected:
         m_vertices.SetData(m_sourceVertices, sizeof(renderer::Vertex));
         m_indices.SetData(m_sourceIndices, 0);
         auto& key = m_scene.geometries[0].key;
-        key.vertexContentVersion = m_vertices.version; key.indexContentVersion = m_indices.version;
+        key.vertexContentVersion = m_vertices.version;
+        key.indexContentVersion = m_indices.version;
         key.vertexCount = static_cast<uint32_t>(m_sourceVertices.size());
         key.indexCount = static_cast<uint32_t>(m_sourceIndices.size());
         SyncInput();
@@ -104,11 +107,15 @@ protected:
         testkit::Fixture::SetUp();
         m_scene.sceneGeneration = 7;
         renderer::RayGeometryKey key;
-        key.vertices = m_liveVertexHandle; key.indices = m_liveIndexHandle; key.vertexStride = sizeof(renderer::Vertex);
+        key.vertices = m_liveVertexHandle;
+        key.indices = m_liveIndexHandle;
+        key.vertexStride = sizeof(renderer::Vertex);
         m_scene.geometries.push_back({key, {}});
         renderer::RaySceneInstance instance;
-        instance.objectId = {7, 91, 13}; instance.surface.issue = renderer::SurfaceMaterialIssue::NONE;
-        instance.surface.solidDielectricSupported = true; instance.surface.roughness = 0;
+        instance.objectId = {7, 91, 13};
+        instance.surface.issue = renderer::SurfaceMaterialIssue::NONE;
+        instance.surface.solidDielectricSupported = true;
+        instance.surface.roughness = 0;
         instance.surface.dielectric.transmission = 1;
         m_scene.instances.push_back(instance);
         AddFace({math::Vector3{1, -1, -1}, {1, 1, -1}, {1, 1, 1}, {1, -1, 1}}, {1, 0, 0});
@@ -147,7 +154,8 @@ TEST_F(RayReflectionMediumCacheTest, ReusesExactLocalSnapshotButRecomputesCurren
 TEST_F(RayReflectionMediumCacheTest, UnionsEverySubmeshOfOneOwnerInsteadOfAcceptingDisjointPartBounds)
 {
     auto sibling = m_scene.instances[0];
-    sibling.denseInstanceId = 1; sibling.world = math::Matrix4::Translate({6, 0, 0});
+    sibling.denseInstanceId = 1;
+    sibling.world = math::Matrix4::Translate({6, 0, 0});
     m_scene.instances.push_back(sibling);
     EXPECT_FALSE(Air());
     EXPECT_TRUE(Air({9, 0, 0}));
@@ -157,7 +165,9 @@ TEST_F(RayReflectionMediumCacheTest, UnionsEverySubmeshOfOneOwnerInsteadOfAccept
 TEST_F(RayReflectionMediumCacheTest, RequiresOutsideEverySolidOwnerAndIndependentOriginsForTwoViews)
 {
     auto other = m_scene.instances[0];
-    other.objectId.index = 92; other.denseInstanceId = 1; other.world = math::Matrix4::Translate({6, 0, 0});
+    other.objectId.index = 92;
+    other.denseInstanceId = 1;
+    other.world = math::Matrix4::Translate({6, 0, 0});
     m_scene.instances.push_back(other);
     EXPECT_TRUE(Air());
     EXPECT_FALSE(Air({6, 0, 0}));
@@ -169,7 +179,8 @@ TEST_F(RayReflectionMediumCacheTest, RequiresOutsideEverySolidOwnerAndIndependen
 TEST_F(RayReflectionMediumCacheTest, PreservesConservativeBoundsForShearAndNegativeNonuniformScale)
 {
     auto world = math::Matrix4::Scale({-2, 3, 0.5f});
-    world.m[0][1] = 2; world.m[0][3] = 4;
+    world.m[0][1] = 2;
+    world.m[0][3] = 4;
     m_scene.instances[0].world = world;
     EXPECT_FALSE(Air({7.5f, 0, 0}));
     EXPECT_FALSE(Air({8, 0, 0}));
@@ -199,11 +210,15 @@ TEST_F(RayReflectionMediumCacheTest, KeepsLargeTranslationUlpNeighborhoodUnknown
 TEST_F(RayReflectionMediumCacheTest, RejectsNonfiniteProjectiveSingularAndIllConditionedTransforms)
 {
     ASSERT_TRUE(Air());
-    m_scene.instances[0].world.m[0][3] = std::numeric_limits<float>::infinity(); EXPECT_FALSE(Air());
+    m_scene.instances[0].world.m[0][3] = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(Air());
     m_scene.instances[0].world = math::Matrix4::Identity();
-    m_scene.instances[0].world.m[3][0] = 1; EXPECT_FALSE(Air());
-    m_scene.instances[0].world = math::Matrix4::Scale({0, 1, 1}); EXPECT_FALSE(Air());
-    m_scene.instances[0].world = math::Matrix4::Scale({1e-8f, 1, 1}); EXPECT_FALSE(Air());
+    m_scene.instances[0].world.m[3][0] = 1;
+    EXPECT_FALSE(Air());
+    m_scene.instances[0].world = math::Matrix4::Scale({0, 1, 1});
+    EXPECT_FALSE(Air());
+    m_scene.instances[0].world = math::Matrix4::Scale({1e-8f, 1, 1});
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Rejects unrepresentable outward world bounds and subnormal inputs.
@@ -214,7 +229,8 @@ TEST_F(RayReflectionMediumCacheTest, RejectsUnrepresentableOutwardWorldBoundsAnd
     EXPECT_FALSE(Air({maximum, 0, 0}));
     m_scene.instances[0].world = math::Matrix4::Identity();
     EXPECT_FALSE(Air({std::numeric_limits<float>::denorm_min(), 3, 0}));
-    m_scene.instances[0].world.m[0][3] = std::numeric_limits<float>::denorm_min(); EXPECT_FALSE(Air());
+    m_scene.instances[0].world.m[0][3] = std::numeric_limits<float>::denorm_min();
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Rejects stale versions and rebuilds changed same handle geometry.
@@ -251,34 +267,51 @@ TEST_F(RayReflectionMediumCacheTest, RejectsMissingReusedHandlesAndUntrackedVers
 {
     ASSERT_TRUE(Air());
     auto& key = m_scene.geometries[0].key;
-    ++key.vertices.gen; SyncInput(); EXPECT_FALSE(Air());
-    m_liveVertexHandle = key.vertices; EXPECT_TRUE(Air());
-    key.vertexContentVersion = 0; EXPECT_FALSE(Air());
+    ++key.vertices.gen;
+    SyncInput();
+    EXPECT_FALSE(Air());
+    m_liveVertexHandle = key.vertices;
+    EXPECT_TRUE(Air());
+    key.vertexContentVersion = 0;
+    EXPECT_FALSE(Air());
     key.vertexContentVersion = m_vertices.version;
-    key.indexContentVersion = 0; EXPECT_FALSE(Air());
+    key.indexContentVersion = 0;
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Cached CPU readability and non UAV ownership must remain live.
 TEST_F(RayReflectionMediumCacheTest, CachedCpuReadabilityAndNonUavOwnershipMustRemainLive)
 {
     ASSERT_TRUE(Air());
-    m_vertices.readable = false; EXPECT_FALSE(Air());
-    m_vertices.readable = true; m_vertices.uavIndex = 5; EXPECT_FALSE(Air());
+    m_vertices.readable = false;
+    EXPECT_FALSE(Air());
+    m_vertices.readable = true;
+    m_vertices.uavIndex = 5;
+    EXPECT_FALSE(Air());
     m_vertices.uavIndex = renderer::INVALID_BINDLESS_INDEX;
-    m_indices.readable = false; EXPECT_FALSE(Air());
-    m_indices.readable = true; m_indices.uavIndex = 7; EXPECT_FALSE(Air());
-    m_indices.uavIndex = renderer::INVALID_BINDLESS_INDEX; EXPECT_TRUE(Air());
+    m_indices.readable = false;
+    EXPECT_FALSE(Air());
+    m_indices.readable = true;
+    m_indices.uavIndex = 7;
+    EXPECT_FALSE(Air());
+    m_indices.uavIndex = renderer::INVALID_BINDLESS_INDEX;
+    EXPECT_TRUE(Air());
 }
 
 /// @brief Rejects capacity only proof and mismatched typed triangle input.
 TEST_F(RayReflectionMediumCacheTest, RejectsCapacityOnlyProofAndMismatchedTypedTriangleInput)
 {
     ASSERT_TRUE(Air());
-    const auto last = m_vertices.bytes.back(); m_vertices.bytes.pop_back(); EXPECT_FALSE(Air());
+    const auto last = m_vertices.bytes.back();
+    m_vertices.bytes.pop_back();
+    EXPECT_FALSE(Air());
     m_vertices.bytes.push_back(last);
-    ++m_scene.geometries[0].triangles.firstVertex; EXPECT_FALSE(Air());
-    SyncInput(); EXPECT_TRUE(Air());
-    m_vertices.stride = 16; EXPECT_FALSE(Air());
+    ++m_scene.geometries[0].triangles.firstVertex;
+    EXPECT_FALSE(Air());
+    SyncInput();
+    EXPECT_TRUE(Air());
+    m_vertices.stride = 16;
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Validates vertex index offsets and rejects out-of-range indices.
@@ -288,7 +321,11 @@ TEST_F(RayReflectionMediumCacheTest, ValidatesVertexIndexOffsetsAndRejectsOutOfR
     m_sourceIndices.insert(m_sourceIndices.begin(), UINT32_MAX);
     Upload();
     auto& key = m_scene.geometries[0].key;
-    key.firstVertex = 1; --key.vertexCount; key.firstIndex = 1; --key.indexCount; SyncInput();
+    key.firstVertex = 1;
+    --key.vertexCount;
+    key.firstIndex = 1;
+    --key.indexCount;
+    SyncInput();
     EXPECT_TRUE(Air());
     m_sourceIndices[1] = key.vertexCount;
     m_indices.Update(m_sourceIndices.data(), m_sourceIndices.size() * sizeof(uint32_t));
@@ -301,9 +338,13 @@ TEST_F(RayReflectionMediumCacheTest, SupportsNonindexedClosedGeometry)
 {
     std::vector<renderer::Vertex> expanded;
     for (auto index : m_sourceIndices) expanded.push_back(m_sourceVertices[index]);
-    m_sourceVertices = std::move(expanded); m_sourceIndices.clear(); Upload();
+    m_sourceVertices = std::move(expanded);
+    m_sourceIndices.clear();
+    Upload();
     auto& key = m_scene.geometries[0].key;
-    key.indices = {}; key.indexContentVersion = 0; SyncInput();
+    key.indices = {};
+    key.indexContentVersion = 0;
+    SyncInput();
     EXPECT_TRUE(Air());
     EXPECT_FALSE(Air({0, 0, 0}));
 }
@@ -311,19 +352,28 @@ TEST_F(RayReflectionMediumCacheTest, SupportsNonindexedClosedGeometry)
 /// @brief Rejects invalid positions normals and nonduplicate collinear geometry.
 TEST_F(RayReflectionMediumCacheTest, RejectsInvalidPositionsNormalsAndNonduplicateCollinearGeometry)
 {
-    m_sourceVertices[0].normal = {}; Upload(); EXPECT_FALSE(Air());
+    m_sourceVertices[0].normal = {};
+    Upload();
+    EXPECT_FALSE(Air());
     m_sourceVertices[0].normal = {1, 0, 0};
-    m_sourceVertices[0].position.x = std::numeric_limits<float>::quiet_NaN(); Upload(); EXPECT_FALSE(Air());
+    m_sourceVertices[0].position.x = std::numeric_limits<float>::quiet_NaN();
+    Upload();
+    EXPECT_FALSE(Air());
     m_sourceVertices[0].position = {1, -1, -1};
-    m_sourceVertices[1].position = {1, 0, 0}; m_sourceVertices[2].position = {1, 1, 1}; Upload(); EXPECT_FALSE(Air());
+    m_sourceVertices[1].position = {1, 0, 0};
+    m_sourceVertices[2].position = {1, 1, 1};
+    Upload();
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Keeps near degenerate normal uncertainty unknown without scene unit `epsilon`.
 TEST_F(RayReflectionMediumCacheTest, KeepsNearDegenerateNormalUncertaintyUnknownWithoutSceneUnitEpsilon)
 {
-    m_sourceVertices[0].position = {1, 0, 0}; m_sourceVertices[1].position = {1, 1, 1};
+    m_sourceVertices[0].position = {1, 0, 0};
+    m_sourceVertices[1].position = {1, 1, 1};
     m_sourceVertices[2].position = {1, 2, std::nextafter(2.0f, 3.0f)};
-    Upload(); EXPECT_FALSE(Air());
+    Upload();
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Supports small well conditioned closed solids without absolute geometry floor.
@@ -377,7 +427,8 @@ TEST_F(RayReflectionMediumCacheTest, KeepsWorldNormalizedInterpolationUnknownWhe
 /// @brief Accepts sphere pole duplicate triangles but not an entire degenerate mesh.
 TEST_F(RayReflectionMediumCacheTest, AcceptsSpherePoleDuplicateTrianglesButNotAnEntireDegenerateMesh)
 {
-    m_sourceVertices.clear(); m_sourceIndices.clear();
+    m_sourceVertices.clear();
+    m_sourceIndices.clear();
     constexpr uint32_t segments = 32, rings = segments / 2;
     constexpr float pi = 3.14159265358979323846f;
     for (uint32_t ring = 0; ring <= rings; ++ring) for (uint32_t segment = 0; segment <= segments; ++segment) {
@@ -391,52 +442,80 @@ TEST_F(RayReflectionMediumCacheTest, AcceptsSpherePoleDuplicateTrianglesButNotAn
         const uint32_t a = ring * (segments + 1) + segment, b = (ring + 1) * (segments + 1) + segment;
         for (uint32_t index : {a, a + 1, b, b, a + 1, b + 1}) m_sourceIndices.push_back(index);
     }
-    Upload(); EXPECT_TRUE(Air()); EXPECT_FALSE(Air({0, 0, 0}));
-    m_sourceIndices = {0, 1, 2}; Upload(); EXPECT_FALSE(Air());
+    Upload();
+    EXPECT_TRUE(Air());
+    EXPECT_FALSE(Air({0, 0, 0}));
+    m_sourceIndices = {0, 1, 2};
+    Upload();
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Rejects mixed opaque thin and mismatched optics within one full owner.
 TEST_F(RayReflectionMediumCacheTest, RejectsMixedOpaqueThinAndMismatchedOpticsWithinOneFullOwner)
 {
-    auto sibling = m_scene.instances[0]; sibling.denseInstanceId = 1;
+    auto sibling = m_scene.instances[0];
+    sibling.denseInstanceId = 1;
     m_scene.instances.push_back(sibling);
     ASSERT_TRUE(Air());
     auto& surface = m_scene.instances[1].surface;
-    surface.dielectric.ior = 1.6f; EXPECT_FALSE(Air());
-    surface = m_scene.instances[0].surface; surface.dielectric.attenuationColor.x = 0.9f; EXPECT_FALSE(Air());
-    surface = m_scene.instances[0].surface; surface.dielectric.attenuationDistance = 2; EXPECT_FALSE(Air());
-    surface = m_scene.instances[0].surface; surface.dielectric.thinWalled = true; EXPECT_FALSE(Air());
-    surface = m_scene.instances[0].surface; surface.dielectric.transmission = 0;
-    surface.solidDielectricSupported = false; surface.standardSurfaceSupported = true; EXPECT_FALSE(Air());
+    surface.dielectric.ior = 1.6f;
+    EXPECT_FALSE(Air());
+    surface = m_scene.instances[0].surface;
+    surface.dielectric.attenuationColor.x = 0.9f;
+    EXPECT_FALSE(Air());
+    surface = m_scene.instances[0].surface;
+    surface.dielectric.attenuationDistance = 2;
+    EXPECT_FALSE(Air());
+    surface = m_scene.instances[0].surface;
+    surface.dielectric.thinWalled = true;
+    EXPECT_FALSE(Air());
+    surface = m_scene.instances[0].surface;
+    surface.dielectric.transmission = 0;
+    surface.solidDielectricSupported = false;
+    surface.standardSurfaceSupported = true;
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Distinguishes owner generations and scene reset before reusing local bounds.
 TEST_F(RayReflectionMediumCacheTest, DistinguishesOwnerGenerationsAndSceneResetBeforeReusingLocalBounds)
 {
-    auto opaque = m_scene.instances[0]; opaque.denseInstanceId = 1; ++opaque.objectId.generation;
-    opaque.surface.dielectric.transmission = 0; opaque.surface.solidDielectricSupported = false;
-    opaque.surface.standardSurfaceSupported = true; m_scene.instances.push_back(opaque);
+    auto opaque = m_scene.instances[0];
+    opaque.denseInstanceId = 1;
+    ++opaque.objectId.generation;
+    opaque.surface.dielectric.transmission = 0;
+    opaque.surface.solidDielectricSupported = false;
+    opaque.surface.standardSurfaceSupported = true;
+    m_scene.instances.push_back(opaque);
     ASSERT_TRUE(Air());
     const auto copies = m_vertices.copies;
     ++m_scene.sceneGeneration;
     for (auto& instance : m_scene.instances) instance.objectId.sceneGeneration = m_scene.sceneGeneration;
-    EXPECT_TRUE(Air()); EXPECT_GT(m_vertices.copies, copies + 2);
+    EXPECT_TRUE(Air());
+    EXPECT_GT(m_vertices.copies, copies + 2);
     m_cache.Reset();
     const auto afterGeneration = m_vertices.copies;
-    EXPECT_TRUE(Air()); EXPECT_GT(m_vertices.copies, afterGeneration + 2);
+    EXPECT_TRUE(Air());
+    EXPECT_GT(m_vertices.copies, afterGeneration + 2);
 }
 
 /// @brief Rejects invalid solid support and incomplete scene instead of publishing old air.
 TEST_F(RayReflectionMediumCacheTest, RejectsInvalidSolidSupportAndIncompleteSceneInsteadOfPublishingOldAir)
 {
     ASSERT_TRUE(Air());
-    m_scene.instances[0].surface.dielectric.ior = std::numeric_limits<float>::quiet_NaN(); EXPECT_FALSE(Air());
+    m_scene.instances[0].surface.dielectric.ior = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_FALSE(Air());
     m_scene.instances[0].surface.dielectric.ior = 1.5f;
-    m_scene.diagnostics.push_back({}); EXPECT_FALSE(Air()); m_scene.diagnostics.clear();
-    m_scene.surfaceDiagnostics.push_back({}); EXPECT_FALSE(Air()); m_scene.surfaceDiagnostics.clear();
-    m_scene.instances[0].mask &= static_cast<uint8_t>(~renderer::RAY_PRIMARY_MASK); EXPECT_FALSE(Air());
+    m_scene.diagnostics.push_back({});
+    EXPECT_FALSE(Air());
+    m_scene.diagnostics.clear();
+    m_scene.surfaceDiagnostics.push_back({});
+    EXPECT_FALSE(Air());
+    m_scene.surfaceDiagnostics.clear();
+    m_scene.instances[0].mask &= static_cast<uint8_t>(~renderer::RAY_PRIMARY_MASK);
+    EXPECT_FALSE(Air());
     m_scene.instances[0].mask |= renderer::RAY_PRIMARY_MASK;
-    ++m_scene.instances[0].denseInstanceId; EXPECT_FALSE(Air());
+    ++m_scene.instances[0].denseInstanceId;
+    EXPECT_FALSE(Air());
 }
 
 /// @brief Checks empty or thin only scene proves air without inventing solid interior.
@@ -444,8 +523,10 @@ TEST_F(RayReflectionMediumCacheTest, EmptyOrThinOnlySceneProvesAirWithoutInventi
 {
     m_scene.instances[0].surface.dielectric.thinWalled = true;
     EXPECT_TRUE(Air({0, 0, 0}));
-    m_scene.instances.clear(); EXPECT_TRUE(Air({0, 0, 0}));
-    m_scene.sceneGeneration = 0; EXPECT_FALSE(Air());
+    m_scene.instances.clear();
+    EXPECT_TRUE(Air({0, 0, 0}));
+    m_scene.sceneGeneration = 0;
+    EXPECT_FALSE(Air());
 }
 
 } /// @note namespace

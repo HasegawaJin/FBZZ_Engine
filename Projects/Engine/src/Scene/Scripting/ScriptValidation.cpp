@@ -58,12 +58,24 @@ public:
     void Field(const char*, math::Quaternion&) override {}
     void Field(const char*, std::string&) override {}
     void BeginObject(const char* name) override { m_scope.emplace_back(PersistentKey(name)); }
-    void EndObject() override { if (!m_scope.empty()) m_scope.pop_back(); }
+    void EndObject() override
+    {
+        if (!m_scope.empty()) {
+            m_scope.pop_back();
+        }
+    }
     std::size_t BeginObjectList(const char* name, std::size_t count) override
-    { BeginObject(name); return count; }
+    {
+        BeginObject(name);
+        return count;
+    }
     void BeginObjectElement(std::size_t index) override { m_scope.push_back(std::to_string(index)); }
     void EndObjectElement() override { EndObject(); }
-    std::size_t EndObjectList() override { EndObject(); return NO_REMOVE; }
+    std::size_t EndObjectList() override
+    {
+        EndObject();
+        return NO_REMOVE;
+    }
 
     void RequireReference(const char* name, const EntityRef& reference, const char* type) override
     {

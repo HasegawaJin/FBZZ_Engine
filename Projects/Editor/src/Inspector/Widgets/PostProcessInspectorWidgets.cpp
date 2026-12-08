@@ -38,15 +38,24 @@ using asset::VolumeOverrideFactory;
 ImU32 CategoryAccent(VolumeOverrideCategory category)
 {
     switch (category) {
-    case VolumeOverrideCategory::Exposure:         return IM_COL32(245, 210, 110, 255);
-    case VolumeOverrideCategory::AntiAliasing:     return IM_COL32(150, 155, 170, 255);
-    case VolumeOverrideCategory::AmbientOcclusion: return IM_COL32(130, 140, 165, 255);
-    case VolumeOverrideCategory::Color:            return IM_COL32( 90, 160, 245, 255);
-    case VolumeOverrideCategory::Lens:             return IM_COL32(235, 165,  95, 255);
-    case VolumeOverrideCategory::Atmosphere:       return IM_COL32(140, 200, 235, 255);
-    case VolumeOverrideCategory::Shadowing:        return IM_COL32(120, 205, 140, 255);
-    case VolumeOverrideCategory::Stylize:          return IM_COL32(210, 130, 235, 255);
-    case VolumeOverrideCategory::Custom:           return IM_COL32(240, 140, 180, 255);
+    case VolumeOverrideCategory::Exposure:
+        return IM_COL32(245, 210, 110, 255);
+    case VolumeOverrideCategory::AntiAliasing:
+        return IM_COL32(150, 155, 170, 255);
+    case VolumeOverrideCategory::AmbientOcclusion:
+        return IM_COL32(130, 140, 165, 255);
+    case VolumeOverrideCategory::Color:
+        return IM_COL32(90, 160, 245, 255);
+    case VolumeOverrideCategory::Lens:
+        return IM_COL32(235, 165, 95, 255);
+    case VolumeOverrideCategory::Atmosphere:
+        return IM_COL32(140, 200, 235, 255);
+    case VolumeOverrideCategory::Shadowing:
+        return IM_COL32(120, 205, 140, 255);
+    case VolumeOverrideCategory::Stylize:
+        return IM_COL32(210, 130, 235, 255);
+    case VolumeOverrideCategory::Custom:
+        return IM_COL32(240, 140, 180, 255);
     }
     return IM_COL32(150, 155, 170, 255);
 }
@@ -426,11 +435,20 @@ PostProcessInspectorResult DrawVolumeOverrideListInspector(
 
         switch (DrawOverrideCard(*entry, i, count, reflector, result.changed, drag,
                                  renderSettings)) {
-        case CardAction::Remove:   removeIndex = i; break;
-        case CardAction::MoveUp:   swapIndex   = i - 1; break;
-        case CardAction::MoveDown: swapIndex   = i; break;
-        case CardAction::Reset:    resetIndex  = i; break;
-        case CardAction::None:     break;
+        case CardAction::Remove:
+            removeIndex = i;
+            break;
+        case CardAction::MoveUp:
+            swapIndex = i - 1;
+            break;
+        case CardAction::MoveDown:
+            swapIndex = i;
+            break;
+        case CardAction::Reset:
+            resetIndex = i;
+            break;
+        case CardAction::None:
+            break;
         }
         ImGui::Spacing();
     }

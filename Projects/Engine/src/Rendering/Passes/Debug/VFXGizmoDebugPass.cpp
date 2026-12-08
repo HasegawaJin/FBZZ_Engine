@@ -73,7 +73,10 @@ void DrawEmitterShapes(RenderPassContext& ctx)
 
 } // namespace
 
-std::string_view VFXGizmoDebugPass::Name() const { return "VFXGizmoDebug"; }
+std::string_view VFXGizmoDebugPass::Name() const
+{
+    return "VFXGizmoDebug";
+}
 
 bool VFXGizmoDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

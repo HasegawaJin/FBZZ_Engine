@@ -74,7 +74,7 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
         return !related || (allowRelated && related->GetScene() == target.GetScene()
             && target.GetScene()->GetGameObject(related->GetID()) == related);
     };
-    const auto v3=[&](size_t i=0){return math::Vector3{values[i],values[i+1],values[i+2]};};
+    const auto v3 = [&](size_t i = 0) { return math::Vector3{values[i], values[i + 1], values[i + 2]}; };
     auto* c=row.runtime.rig ? &row.runtime.rig->Controls() : nullptr;
     switch(selector) {
     case RagdollSelector::GET_BODY_STATE: {
@@ -158,7 +158,8 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
             if(!related||!related->activeInHierarchy()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            uint64_t expected=0,current=0;bool exists=false;
+            uint64_t expected = 0, current = 0;
+            bool exists = false;
             const auto parsed=std::from_chars(text[1].data(),text[1].data()+text[1].size(),expected);
             if(parsed.ec!=std::errc{}||parsed.ptr!=text[1].data()+text[1].size()||expected==0) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -172,8 +173,14 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
             other=rb->rigidBody.get();
         }
         physics::XPBDGripSettings s;
-        s.frequency=values[3];s.dampingRatio=values[4];s.maxForce=values[5];s.maxTorque=values[6];
-        s.breakForce=values[7];s.breakDistance=values[8];s.maxReach=values[9];s.constrainRotation=integer!=0;
+        s.frequency = values[3];
+        s.dampingRatio = values[4];
+        s.maxForce = values[5];
+        s.maxTorque = values[6];
+        s.breakForce = values[7];
+        s.breakDistance = values[8];
+        s.maxReach = values[9];
+        s.constrainRotation = integer != 0;
         output.integer=c&&row.enabled&&target.activeInHierarchy()&&row.phase!=RagdollPhase::Idle&&c->Grab(text[0],other,v3(),s);
         break;
     }
@@ -205,15 +212,17 @@ std::optional<ManagedBridgeStatus> RunRagdollControls(RagdollComponent& row,Game
         }
         const auto s=c ? c->Contact(text[0],static_cast<int>(integer)) : RagdollBodyContact{};
         output.integer=(s.valid?1:0)|(s.self?2:0)|(s.dynamic?4:0);
-        output.values={s.point.x,s.point.y,s.point.z,s.normal.x,s.normal.y,s.normal.z,
-            s.otherVelocity.x,s.otherVelocity.y,s.otherVelocity.z,s.penetration};output.text={s.otherBone};
-            break;
+        output.values = {s.point.x, s.point.y, s.point.z, s.normal.x, s.normal.y, s.normal.z,
+            s.otherVelocity.x, s.otherVelocity.y, s.otherVelocity.z, s.penetration};
+        output.text = {s.otherBone};
+        break;
     }
     case RagdollSelector::GET_BODY_DRIVE: {
         if(!args(0,1)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        RagdollBodyDrive s;const bool valid=c&&c->BodyDrive(text[0],s);
+        RagdollBodyDrive s;
+        const bool valid = c && c->BodyDrive(text[0], s);
         output.integer=(valid?1:0)|(s.enabled?2:0)|(s.space==RagdollDriveSpace::WORLD?4:0);
         output.values={s.linearFrequency,s.angularFrequency,s.linearDampingRatio,s.angularDampingRatio,s.maxForce,s.maxTorque,s.targetVelocityMultiplier};
         break;

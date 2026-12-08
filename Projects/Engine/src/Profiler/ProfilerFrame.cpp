@@ -21,10 +21,22 @@ detail::ApplicationFrameElapsedModeWitness FrameElapsedMode()
 }
 } // namespace
 namespace detail {
-uint64_t ArmApplicationFrameElapsedObserver() { return s_frameElapsedObserver.Arm(); }
-void RequestStopApplicationFrameElapsedObserver() { s_frameElapsedObserver.RequestStop(); }
-ApplicationFrameElapsedSnapshot ReadApplicationFrameElapsedObserver() { return s_frameElapsedObserver.Read(); }
-void MarkApplicationFrameElapsedAborted() { s_frameElapsedObserver.MarkAborted(); }
+uint64_t ArmApplicationFrameElapsedObserver()
+{
+    return s_frameElapsedObserver.Arm();
+}
+void RequestStopApplicationFrameElapsedObserver()
+{
+    s_frameElapsedObserver.RequestStop();
+}
+ApplicationFrameElapsedSnapshot ReadApplicationFrameElapsedObserver()
+{
+    return s_frameElapsedObserver.Read();
+}
+void MarkApplicationFrameElapsedAborted()
+{
+    s_frameElapsedObserver.MarkAborted();
+}
 } // namespace detail
 
 void BeginApplicationProfileFrame(const renderer::ResourceManager* resources)

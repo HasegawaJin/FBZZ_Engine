@@ -74,6 +74,8 @@ uint64_t WorldCellSeed(uint64_t seed, WorldCellId id, uint64_t stream)
     return Mix(cell ^ stream ^ 0xe7037ed1a0b428dbull);
 }
 
-std::string WorldCellName(WorldCellId id) { return std::to_string(id.x) + "_" + std::to_string(id.z); }
-
+std::string WorldCellName(WorldCellId id)
+{
+    return std::to_string(id.x) + "_" + std::to_string(id.z);
+}
 }

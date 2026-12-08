@@ -129,7 +129,9 @@ class SpatialProducerEnvironment {
 public:
     explicit SpatialProducerEnvironment(const char* mode = "journal")
     {
-        if (const char* value = std::getenv("FBZZ_MESH_SPATIAL_PRODUCER")) m_previous = value;
+        if (const char* value = std::getenv("FBZZ_MESH_SPATIAL_PRODUCER")) {
+            m_previous = value;
+        }
         _putenv_s("FBZZ_MESH_SPATIAL_PRODUCER", mode ? mode : "");
     }
     ~SpatialProducerEnvironment()
@@ -145,7 +147,9 @@ class ExtractionScanEnvironment {
 public:
     explicit ExtractionScanEnvironment(const char* mode)
     {
-        if (const char* value = std::getenv("FBZZ_RENDER_EXTRACTION_SCAN_MODE")) m_previous = value;
+        if (const char* value = std::getenv("FBZZ_RENDER_EXTRACTION_SCAN_MODE")) {
+            m_previous = value;
+        }
         _putenv_s("FBZZ_RENDER_EXTRACTION_SCAN_MODE", mode ? mode : "");
     }
     ~ExtractionScanEnvironment()
@@ -163,7 +167,9 @@ public:
     std::unique_ptr<asset::MaterialAsset> Import(const std::string&, renderer::ResourceManager*) override
     {
         auto callback = std::move(beforeImport);
-        if (callback) callback();
+        if (callback) {
+            callback();
+        }
         return std::make_unique<asset::MaterialAsset>();
     }
 };
@@ -186,6 +192,7 @@ public:
         : m_sourceScene(sourceScene), m_snapshot(snapshot) {}
     bool ExecuteInEditMode() const override { return true; }
     void OnDestroy() override { m_snapshot = CollectSceneMeshInputs(m_sourceScene, 10); }
+
 private:
     scene::Scene& m_sourceScene;
     renderer::RenderInputs& m_snapshot;
@@ -248,7 +255,9 @@ protected:
     void TearDown() override
     {
         m_scene.Clear();
-        if (m_assetsInitialized) asset::AssetManager::UnloadAll();
+        if (m_assetsInitialized) {
+            asset::AssetManager::UnloadAll();
+        }
         m_resources.reset();
         profiler::Profiler::SetEnabled(false);
         profiler::Profiler::SetEnabled(m_wasProfilerEnabled);
@@ -348,8 +357,11 @@ private:
 /// @brief Retained snapshots stay immutable after worker retirement and scene clear.
 TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWorkerRetirementAndSceneClear)
 {
-    m_mesh.vertexBuffer = {11, 2}; m_mesh.indexBuffer = {12, 3};
-    m_mesh.vertexCount = 3; m_mesh.indexCount = 3; m_mesh.boundsRadius = 1;
+    m_mesh.vertexBuffer = {11, 2};
+    m_mesh.indexBuffer = {12, 3};
+    m_mesh.vertexCount = 3;
+    m_mesh.indexCount = 3;
+    m_mesh.boundsRadius = 1;
     auto& object = StaticObject();
     auto& material = object.AddComponent<scene::MaterialComponent>();
     material.enabled = false;
@@ -372,7 +384,8 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     worker.join();
 
     object.transform.position = object.transform.worldPosition = {3, 0, 0};
-    m_mesh.vertexCount = 6; m_mesh.indexCount = 12;
+    m_mesh.vertexCount = 6;
+    m_mesh.indexCount = 12;
     material.SetVisible(false);
     scene::RenderFrameGeometryCache thirdCache;
     m_frame = 3;
@@ -388,7 +401,8 @@ TEST_F(RenderSceneExtractorMaterialTest, RetainedSnapshotsStayImmutableAfterWork
     EXPECT_EQ(retained->items[0].Geometry().vertexCount, 3u);
     EXPECT_TRUE(retained->items[0].slotVisible);
 
-    current.reset(); thirdCache = {};
+    current.reset();
+    thirdCache = {};
     m_scene.Clear();
     scene::RenderFrameGeometryCache emptyCache;
     m_frame = 4;
@@ -407,17 +421,22 @@ TEST_F(RenderSceneExtractorTest, SparseCameraQueriesPreserveScenePriorityAndObse
     auto& second = m_scene.CreateGameObject("SecondCameraOwner");
     auto& secondCamera = second.AddComponent<scene::CameraComponent>();
     auto& firstCamera = first.AddComponent<scene::CameraComponent>();
-    first.transform.worldPosition = {1, 2, 3}; second.transform.worldPosition = {9, 8, 7};
-    firstCamera.fovY = 41; secondCamera.fovY = 73;
-    firstCamera.cullingMask = 3; secondCamera.cullingMask = 5;
+    first.transform.worldPosition = {1, 2, 3};
+    second.transform.worldPosition = {9, 8, 7};
+    firstCamera.fovY = 41;
+    secondCamera.fovY = 73;
+    firstCamera.cullingMask = 3;
+    secondCamera.cullingMask = 5;
     firstCamera.backgroundColor = {0.1f, 0.2f, 0.3f, 1};
     secondCamera.backgroundColor = {0.7f, 0.6f, 0.5f, 1};
-    firstCamera.maxDrawDistance = -4; firstCamera.layerCullDistances[3] = -2;
+    firstCamera.maxDrawDistance = -4;
+    firstCamera.layerCullDistances[3] = -2;
     renderer::Camera editorFallback;
     editorFallback.m_position = {100, 200, 300};
     auto result = scene::ResolveGameCamera(m_scene, 1.75f);
     EXPECT_VEC3_NEAR(result.m_position, first.transform.worldPosition, 0.0f);
-    EXPECT_FLOAT_EQ(result.m_fovY, 41); EXPECT_FLOAT_EQ(firstCamera.aspectRatio, 1.75f);
+    EXPECT_FLOAT_EQ(result.m_fovY, 41);
+    EXPECT_FLOAT_EQ(firstCamera.aspectRatio, 1.75f);
     EXPECT_EQ(scene::ResolveGameCullingMask(m_scene), 3u);
     EXPECT_FLOAT_EQ(scene::ResolveGameBackgroundColor(m_scene).x, 0.1f);
     EXPECT_FLOAT_EQ(scene::ResolveEditorGameCamera(m_scene, editorFallback, 2.0f).m_fovY, 41);
@@ -433,7 +452,8 @@ TEST_F(RenderSceneExtractorTest, SparseCameraQueriesPreserveScenePriorityAndObse
     EXPECT_FLOAT_EQ(scene::ResolveGameCamera(m_scene, 1.25f).m_aspect, 1.25f);
     EXPECT_VEC3_NEAR(scene::ResolveEditorGameCamera(m_scene, editorFallback, 1.25f).m_position,
         editorFallback.m_position, 0.0f);
-    first.SetActive(true); secondCamera.enabled = true;
+    first.SetActive(true);
+    secondCamera.enabled = true;
     second.RemoveComponent<scene::CameraComponent>();
     EXPECT_FLOAT_EQ(scene::ResolveGameCamera(m_scene, 1.5f).m_fovY, 59);
 }
@@ -608,9 +628,15 @@ TEST_F(RenderSceneExtractorTest, SelectsCanonicalLodZeroWithoutFilteringRasterHi
         const scene::EntityID source{ object.sourceIndex, object.sourceGeneration };
         EXPECT_FALSE(object.lodSelectionCameraIndependent);
         EXPECT_EQ(object.lodZeroVisible, source != hiddenId);
-        if (source == selectedId) EXPECT_TRUE(object.lodVisible);
-        if (source == hiddenId) EXPECT_FALSE(object.lodVisible);
-        if (source == unrelatedId) EXPECT_FALSE(object.lodSelectionCameraIndependent);
+        if (source == selectedId) {
+            EXPECT_TRUE(object.lodVisible);
+        }
+        if (source == hiddenId) {
+            EXPECT_FALSE(object.lodVisible);
+        }
+        if (source == unrelatedId) {
+            EXPECT_FALSE(object.lodSelectionCameraIndependent);
+        }
         EXPECT_FLOAT_EQ(object.lodDither, 0.0f);
     }
 }
@@ -830,7 +856,8 @@ TEST_F(RenderSceneExtractorMaterialTest, LeafWindBoundsFollowAssetOverridesAndSc
     EditMaterialAuthoring(material, [](auto& authored) { authored.integerParamOverrides["leafWindStrength"] = {1}; });
     EXPECT_FLOAT_EQ(CollectSceneMeshInputs(m_scene, 10).Objects()[0].boundsRadius, 16);
     EditMaterialAuthoring(material, [](auto& authored) {
-        authored.paramOverrides.clear(); authored.integerParamOverrides.clear();
+        authored.paramOverrides.clear();
+        authored.integerParamOverrides.clear();
     });
     auto* sourceAsset = asset::AssetManager::Get<asset::MaterialAsset>(handle);
     ASSERT_NE(sourceAsset, nullptr);
@@ -1753,7 +1780,9 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
     context.renderInputs = snapshot;
     for (int route = 0; route < 3; ++route) {
         SCOPED_TRACE(route);
-        if (route == 1) snapshot->EditView().selection.Publish({0, 1});
+        if (route == 1) {
+            snapshot->EditView().selection.Publish({0, 1});
+        }
         if (route == 2) {
             settings.selectedObjects.insert(settings.selectedObjects.end(), filler.begin(), filler.end());
             auto editable = std::make_shared<renderer::RenderInputs>(*snapshot);
@@ -1767,7 +1796,9 @@ TEST_F(RenderSceneExtractorTest, SelectionMaskKeepsMeshAndParticleDrawOrder)
         device.m_drawCalls = nullptr;
         const size_t meshCount = route == 2 ? 1u : 2u;
         ASSERT_EQ(draws.size(), meshCount + 2);
-        if (meshCount == 2) EXPECT_EQ(draws[0].shader, handles.selectionMaskShader);
+        if (meshCount == 2) {
+            EXPECT_EQ(draws[0].shader, handles.selectionMaskShader);
+        }
         EXPECT_EQ(draws[meshCount - 1].shader, handles.selectionMaskSkinnedShader);
         EXPECT_EQ(draws[meshCount].constantBuffers[renderer::kParticleConstantSlot],
             first.GetComponent<scene::ParticleEmitter>()->runtime.renderCB.Get());
@@ -1862,7 +1893,9 @@ TEST_F(RenderSceneExtractorMaterialTest, SharedGeometryKeepsFourViewsIndependent
             scene::RenderFrameGeometryCache cache;
             auto first = ExtractView({}, cache);
             std::weak_ptr<const renderer::RenderInputs> seed = first;
-            if (!retainFirst) first.reset();
+            if (!retainFirst) {
+                first.reset();
+            }
             EditMaterialAuthoring(material, [](auto& draft) { draft.hasRenderQueueOverride = true; draft.renderQueueOverride = 2450; });
             renderer::RenderSettings selected;
             selected.selectedObjects.push_back({id.index, id.generation});
@@ -2170,7 +2203,8 @@ TEST_F(RenderSceneExtractorMaterialTest, ManagedMeshWritesInvalidateSharedViewsW
     scene::Script view;
     view.SetContext(&m_scene, &owner);
     scene::ManagedBridgeRequest request;
-    request.op = scene::ManagedBridgeOp::SERVICE_MESH; request.index = 3;
+    request.op = scene::ManagedBridgeOp::SERVICE_MESH;
+    request.index = 3;
     scene::managed_detail::ManagedServiceResult result;
     const auto status = scene::managed_detail::RunRenderComponentServices(m_scene, view, owner, nullptr,
         request, 0, {}, {}, result);
@@ -2847,19 +2881,23 @@ class GuidMeshResolutionTest : public testkit::EngineFixture {
 protected:
     void SetUp() override
     {
-        EngineFixture::SetUp(); ASSERT_TRUE(m_temp.IsValid());
+        EngineFixture::SetUp();
+        ASSERT_TRUE(m_temp.IsValid());
         m_resources = std::make_unique<renderer::ResourceManager>(m_renderer);
         asset::AssetManager::Init(*m_resources, m_temp.Path().generic_string() + "/");
     }
     void TearDown() override
     {
-        asset::AssetManager::UnloadAll(); m_resources.reset(); EngineFixture::TearDown();
+        asset::AssetManager::UnloadAll();
+        m_resources.reset();
+        EngineFixture::TearDown();
     }
     std::string MakeReference(const std::string& name)
     {
         const auto path = m_temp.File(name).generic_string();
         WriteModel(path);
-        const auto guid = asset::AssetDatabase::GuidFromPath(path); EXPECT_FALSE(guid.empty());
+        const auto guid = asset::AssetDatabase::GuidFromPath(path);
+        EXPECT_FALSE(guid.empty());
         return "guid:" + guid;
     }
     void WriteModel(const std::string& path)
@@ -2887,15 +2925,24 @@ protected:
 TEST_F(GuidMeshResolutionTest, RepeatedGuidLoadsObserveExplicitUnloadAndCurrentModelContents)
 {
     const auto reference = MakeReference("first.ply");
-    auto* first = scene::ResolveMeshPath(reference, *m_resources); ASSERT_NE(first, nullptr);
-    EXPECT_EQ(first->indexCount, 3u); EXPECT_EQ(scene::ResolveMeshPath(reference, *m_resources), first);
-    m_marker = 6; WriteModel(m_temp.File("first.ply").generic_string()); asset::AssetManager::Unload<asset::Model>(reference);
-    auto* second = scene::ResolveMeshPath(reference, *m_resources); ASSERT_NE(second, nullptr);
+    auto* first = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->indexCount, 3u);
+    EXPECT_EQ(scene::ResolveMeshPath(reference, *m_resources), first);
+    m_marker = 6;
+    WriteModel(m_temp.File("first.ply").generic_string());
+    asset::AssetManager::Unload<asset::Model>(reference);
+    auto* second = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(second, nullptr);
     EXPECT_EQ(second->indexCount, 6u);
-    auto* model = asset::AssetManager::LoadAndGet<asset::Model>(reference); ASSERT_NE(model, nullptr);
-    auto replacement = std::make_unique<renderer::Mesh>(); replacement->indexCount = 9;
+    auto* model = asset::AssetManager::LoadAndGet<asset::Model>(reference);
+    ASSERT_NE(model, nullptr);
+    auto replacement = std::make_unique<renderer::Mesh>();
+    replacement->indexCount = 9;
     model->meshes[0] = std::move(replacement);
-    auto* third = scene::ResolveMeshPath(reference, *m_resources); ASSERT_NE(third, nullptr); EXPECT_EQ(third->indexCount, 9u);
+    auto* third = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(third, nullptr);
+    EXPECT_EQ(third->indexCount, 9u);
 }
 
 /// @brief GUID を持たない配置メッシュは通常のパスで読み、毎フレームのパス解決を省く。
@@ -2939,13 +2986,22 @@ TEST_F(GuidMeshResolutionTest, RepeatedDirectMeshLoadsSkipPathResolutionAndObser
 TEST_F(GuidMeshResolutionTest, StableGuidFollowsIndexMovesAndOldPathHints)
 {
     const auto reference = MakeReference("before.ply");
-    auto* before = scene::ResolveMeshPath(reference, *m_resources); ASSERT_NE(before, nullptr); EXPECT_EQ(before->indexCount, 3u);
+    auto* before = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(before, nullptr);
+    EXPECT_EQ(before->indexCount, 3u);
     const auto oldPath = m_temp.File("before.ply").generic_string();
     const auto newPath = m_temp.File("after.ply").generic_string();
-    std::error_code error; std::filesystem::rename(oldPath, newPath, error); ASSERT_FALSE(error);
-    std::filesystem::rename(oldPath + ".meta", newPath + ".meta", error); ASSERT_FALSE(error);
-    asset::AssetDatabase::OnAssetMoved(oldPath, newPath); m_marker = 12; WriteModel(newPath);
-    auto* after = scene::ResolveMeshPath(reference + "|" + oldPath, *m_resources); ASSERT_NE(after, nullptr); EXPECT_EQ(after->indexCount, 12u);
+    std::error_code error;
+    std::filesystem::rename(oldPath, newPath, error);
+    ASSERT_FALSE(error);
+    std::filesystem::rename(oldPath + ".meta", newPath + ".meta", error);
+    ASSERT_FALSE(error);
+    asset::AssetDatabase::OnAssetMoved(oldPath, newPath);
+    m_marker = 12;
+    WriteModel(newPath);
+    auto* after = scene::ResolveMeshPath(reference + "|" + oldPath, *m_resources);
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(after->indexCount, 12u);
     EXPECT_EQ(scene::ResolveMeshPath(reference, *m_resources), after);
 }
 
@@ -2956,25 +3012,34 @@ TEST_F(GuidMeshResolutionTest, ProjectRetirementDoesNotReviveCachedModelHandles)
     ASSERT_NE(scene::ResolveMeshPath(reference, *m_resources), nullptr);
     asset::AssetManager::UnloadAll();
     asset::AssetManager::Init(*m_resources, m_temp.Path().generic_string() + "/");
-    m_marker = 15; WriteModel(m_temp.File("retired.ply").generic_string());
-    auto* current = scene::ResolveMeshPath(reference, *m_resources); ASSERT_NE(current, nullptr); EXPECT_EQ(current->indexCount, 15u);
+    m_marker = 15;
+    WriteModel(m_temp.File("retired.ply").generic_string());
+    auto* current = scene::ResolveMeshPath(reference, *m_resources);
+    ASSERT_NE(current, nullptr);
+    EXPECT_EQ(current->indexCount, 15u);
 }
 
 /// @brief Dense geometry keeps chunk edges shared mesh edits and snapshot ownership.
 TEST_F(RenderSceneExtractorTest, DenseGeometryKeepsChunkEdgesSharedMeshEditsAndSnapshotOwnership)
 {
-    m_mesh.vertexBuffer = {3, 2}; m_mesh.indexBuffer = {4, 2};
-    m_mesh.vertexCount = 42; m_mesh.indexCount = 63;
-    m_mesh.boundsCenter = {1, 2, 3}; m_mesh.boundsRadius = 4; m_mesh.boundsExtents = {2, 2, 2};
+    m_mesh.vertexBuffer = {3, 2};
+    m_mesh.indexBuffer = {4, 2};
+    m_mesh.vertexCount = 42;
+    m_mesh.indexCount = 63;
+    m_mesh.boundsCenter = {1, 2, 3};
+    m_mesh.boundsRadius = 4;
+    m_mesh.boundsExtents = {2, 2, 2};
     std::vector<scene::EntityID> ids;
     for (int i = 0; i < 131; ++i) {
-        auto& owner = StaticObject(); ids.push_back(owner.GetID());
+        auto& owner = StaticObject();
+        ids.push_back(owner.GetID());
         owner.transform.position = {static_cast<float>(i), 0, 0};
         owner.transform.scale = {-2, 3, 1};
     }
     scene::FlushWorldTransforms(m_scene);
     const auto first = CollectSceneMeshInputs(m_scene, 20);
-    ASSERT_EQ(first.Objects().size(), ids.size()); ASSERT_EQ(first.items.size(), ids.size());
+    ASSERT_EQ(first.Objects().size(), ids.size());
+    ASSERT_EQ(first.items.size(), ids.size());
     for (size_t i = 0; i < ids.size(); ++i) {
         EXPECT_EQ(first.Objects()[i].sourceIndex, ids[i].index);
         EXPECT_EQ(first.items[i].Geometry().objectIndex, i);
@@ -2982,8 +3047,11 @@ TEST_F(RenderSceneExtractorTest, DenseGeometryKeepsChunkEdgesSharedMeshEditsAndS
         EXPECT_EQ(first.items[i].Geometry().boundsRadius, 12.0f);
         EXPECT_VEC3_NEAR(first.items[i].Geometry().boundsCenter, (math::Vector3{static_cast<float>(i)-2, 6, 3}), 0.0f);
     }
-    m_mesh.vertexCount = 87; m_mesh.indexCount = 120; m_mesh.vertexBuffer = {9, 4};
-    m_mesh.boundsRadius = 2; m_mesh.boundsCenter = {2, 0, 0};
+    m_mesh.vertexCount = 87;
+    m_mesh.indexCount = 120;
+    m_mesh.vertexBuffer = {9, 4};
+    m_mesh.boundsRadius = 2;
+    m_mesh.boundsCenter = {2, 0, 0};
     m_scene.GetGameObject(ids[64])->SetActive(false);
     const auto second = CollectSceneMeshInputs(m_scene, 20);
     ASSERT_EQ(second.items.size(), ids.size()-1);

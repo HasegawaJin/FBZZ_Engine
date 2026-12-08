@@ -108,7 +108,9 @@ void ExecuteFroxelFogPass(RenderPassContext& ctx)
     data.historyBlend  = historyValid ? (1.0f / 32.0f) : 1.0f;
 
     state.prevViewProjection = viewProj;
-    state.grid[0] = gridX; state.grid[1] = gridY; state.grid[2] = gridZ;
+    state.grid[0] = gridX;
+    state.grid[1] = gridY;
+    state.grid[2] = gridZ;
     data.cameraPos     = ctx.camera.m_position;
     data.nearDistance  = (std::max)(fog.nearDistance, 0.01f);
     data.farDistance   = (std::max)(fog.farDistance, data.nearDistance * 2.0f);

@@ -178,8 +178,9 @@ float VFXLineEnvelope(const VFXLineComponent& line, float time)
     float local = time;
     if (line.loop) {
         local = std::fmod((std::max)(time, 0.0f), line.duration);
+    } else if (time >= line.duration) {
+        return 0.0f;
     }
-    else if (time >= line.duration) return 0.0f;
     const float in = fadeIn > 0.0f ? std::clamp(local / fadeIn, 0.0f, 1.0f) : 1.0f;
     const float outValue = fadeOut > 0.0f ? std::clamp((line.duration - local) / fadeOut, 0.0f, 1.0f) : 1.0f;
     return (std::min)(in, outValue);
@@ -203,12 +204,18 @@ float VFXLineBrightness(const VFXLineComponent& line, float time, std::uint32_t 
 const char* VFXLinePresetName(VFXLinePreset preset)
 {
     switch (preset) {
-    case VFXLinePreset::Lightning:   return "Lightning";
-    case VFXLinePreset::ElectricArc: return "Electric Arc";
-    case VFXLinePreset::Laser:       return "Laser";
-    case VFXLinePreset::EnergyBeam:  return "Energy Beam";
-    case VFXLinePreset::Tether:      return "Tether";
-    case VFXLinePreset::Count:       break;
+    case VFXLinePreset::Lightning:
+        return "Lightning";
+    case VFXLinePreset::ElectricArc:
+        return "Electric Arc";
+    case VFXLinePreset::Laser:
+        return "Laser";
+    case VFXLinePreset::EnergyBeam:
+        return "Energy Beam";
+    case VFXLinePreset::Tether:
+        return "Tether";
+    case VFXLinePreset::Count:
+        break;
     }
     return "";
 }

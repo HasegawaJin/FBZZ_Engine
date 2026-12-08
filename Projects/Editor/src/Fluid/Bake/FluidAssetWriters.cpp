@@ -370,7 +370,8 @@ std::vector<FluidEffectLayer> MakeFluidEffectLayers(FluidEffectTemplate preset)
         add("Core", asset::FluidPreset::PlasmaBurst, 0.25f, 1.8f);
         add("Mist", asset::FluidPreset::ColdMist, 0.5f, 3.0f);
         break;
-    default: break;
+    default:
+        break;
     }
     return layers;
 }

@@ -82,10 +82,14 @@ std::size_t DibStride(std::int32_t width, std::uint16_t bitCount)
 std::uint32_t PaletteIndexAt(const std::uint8_t* row, std::int32_t x, std::uint16_t bitCount)
 {
     switch (bitCount) {
-        case 8: return row[x];
-        case 4: return (x & 1) ? (row[x / 2] & 0x0Fu) : (row[x / 2] >> 4);
-        case 1: return (row[x / 8] >> (7 - (x & 7))) & 0x01u;
-        default: return 0;
+    case 8:
+        return row[x];
+    case 4:
+        return (x & 1) ? (row[x / 2] & 0x0Fu) : (row[x / 2] >> 4);
+    case 1:
+        return (row[x / 8] >> (7 - (x & 7))) & 0x01u;
+    default:
+        return 0;
     }
 }
 

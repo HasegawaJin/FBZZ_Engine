@@ -84,7 +84,10 @@ GameObject* FindDescendantByName(GameObject& base, const std::string& name)
 
 /// @name 逆運動学の表示
 
-std::string_view IKDebugPass::Name() const { return "IKDebug"; }
+std::string_view IKDebugPass::Name() const
+{
+    return "IKDebug";
+}
 
 bool IKDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
@@ -149,7 +152,10 @@ void IKDebugPass::Execute(renderer::PassResources&, RenderPassContext& ctx)
 
 /// @name ばねボーンの表示
 
-std::string_view SpringBoneDebugPass::Name() const { return "SpringBoneDebug"; }
+std::string_view SpringBoneDebugPass::Name() const
+{
+    return "SpringBoneDebug";
+}
 
 bool SpringBoneDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {
@@ -218,7 +224,10 @@ void SpringBoneDebugPass::Execute(renderer::PassResources&, RenderPassContext& c
 
 /// @name ソケットと変換制約
 
-std::string_view AttachmentDebugPass::Name() const { return "AttachmentDebug"; }
+std::string_view AttachmentDebugPass::Name() const
+{
+    return "AttachmentDebug";
+}
 
 bool AttachmentDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

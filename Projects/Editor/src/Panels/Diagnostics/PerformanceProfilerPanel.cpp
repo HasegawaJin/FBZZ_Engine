@@ -124,8 +124,14 @@ void DrawBenchmarkControls(EditorContext& ctx, PerformanceBenchmarkControlsState
     }
 }
 } // namespace
-void PerformanceProfilerPanel::OnLoadSettings(const EditorSettings& settings) { profiler::Profiler::RequestRecording(settings.profiler.performanceRecording); }
-void PerformanceProfilerPanel::OnSaveSettings(EditorSettings& settings) const { settings.profiler.performanceRecording = profiler::Profiler::IsEnabled(); }
+void PerformanceProfilerPanel::OnLoadSettings(const EditorSettings& settings)
+{
+    profiler::Profiler::RequestRecording(settings.profiler.performanceRecording);
+}
+void PerformanceProfilerPanel::OnSaveSettings(EditorSettings& settings) const
+{
+    settings.profiler.performanceRecording = profiler::Profiler::IsEnabled();
+}
 void PerformanceProfilerPanel::OnRenderContent(EditorContext& ctx)
 {
     if (ImGui::BeginTabBar("PerformanceTabs")) {

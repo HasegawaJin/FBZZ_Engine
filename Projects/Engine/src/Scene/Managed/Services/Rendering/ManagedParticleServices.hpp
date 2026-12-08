@@ -7,7 +7,10 @@
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <span>
 #include <string>
-namespace fbzz::scene { class Script; class GameObject; }
+namespace fbzz::scene {
+class Script;
+class GameObject;
+}
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 /// @brief ParticleEmitter の selector 13 以降 (形状・描画・衝突・サブエミッター・素材などの設定) を実行する。

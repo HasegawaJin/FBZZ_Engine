@@ -358,15 +358,17 @@ void PushTransformSnapshotUndo(scene::GameObject& go,
             }
         }
     };
-    ctx.undoStack->Push(std::make_unique<LambdaCommand>(desc,
-        [apply, after]()  { apply(after); },
-        [apply, before]() { apply(before); }));
+    ctx.undoStack->Push(std::make_unique<LambdaCommand>(desc, [apply, after]() { apply(after); }, [apply, before]() { apply(before); }));
 }
 
 /// @note  スケールの等比リンク状態。
 /// @note エディターの操作モードであってシーンのデータではないため、GameObject 側には持たせず
 /// @note        セッション内の 1 つのトグルとして扱う (シーンを汚さない)。
-bool& UniformScaleLock() { static bool locked = false; return locked; }
+bool& UniformScaleLock()
+{
+    static bool locked = false;
+    return locked;
+}
 
 /// @note  ラベルの右クリックで「この行だけ既定値へ戻す」メニューを出す。
 /// @note  Ctrl+Z は直前の他の編集まで巻き戻すので、行単位で戻せる口を別に用意する。
@@ -1044,7 +1046,7 @@ void EndScriptInspectorFrame(scene::GameObject* go, EditorContext& ctx)
 
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Edit Script (" + type + ")",
-            [apply, after]()  { apply(after); },
+            [apply, after]() { apply(after); },
             [apply, before]() { apply(before); }));
     };
 

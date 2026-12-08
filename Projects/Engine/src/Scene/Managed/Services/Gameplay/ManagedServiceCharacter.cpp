@@ -152,7 +152,8 @@ ManagedBridgeStatus RunManagedCharacterService(GameObject& target, const Managed
         }
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     if (!candidate.IsFiniteState() || (body && !bodyCandidate.IsFiniteState())) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;

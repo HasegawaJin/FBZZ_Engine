@@ -127,7 +127,9 @@ public:
     explicit SpatialTraceCapture(const Configuration& config)
         : m_path(config.tracePath), m_mode(config.options.mode), m_dense(config.options.denseUpdate),
           m_updateMode(config.options.updateMode), m_validate(config.validate)
-    { m_rows.reserve(MAX_ROWS); }
+    {
+        m_rows.reserve(MAX_ROWS);
+    }
 
     void Add(SpatialTraceRow row)
     {
@@ -153,7 +155,11 @@ public:
             return;
         }
         auto* output = _fdopen(descriptor, "wb");
-        if (!output) { _close(descriptor); std::fprintf(stderr, "MeshSpatialTrace: cannot open output stream\n"); return; }
+        if (!output) {
+            _close(descriptor);
+            std::fprintf(stderr, "MeshSpatialTrace: cannot open output stream\n");
+            return;
+        }
         const auto* mode = ModeName(m_mode, m_validate);
         const auto* dense = DenseName(m_dense);
         const auto* updateMode = UpdateName(m_updateMode);

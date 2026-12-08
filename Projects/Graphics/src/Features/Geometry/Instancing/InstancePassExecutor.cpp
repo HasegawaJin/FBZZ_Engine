@@ -170,7 +170,7 @@ bool InstancePassExecutor::ProcessInput(const RenderInstanceInput& input)
     if (!ResourcesCurrent()) {
         return false;
     }
-    auto* preparedSource=cache.PrepareSource(ctx,input,[this](const InstanceSource&) { return SubmitPending(); });
+    auto* preparedSource = cache.PrepareSource(ctx, input, [this](const InstanceSource&) { return SubmitPending(); });
     if (!preparedSource || !ResourcesCurrent()) {
         return false;
     }

@@ -107,7 +107,8 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
         }
         if (form.parts.size() > 1 && ImGui::SmallButton("Remove Part")) {
             form.parts.erase(form.parts.begin() + i);
-            ImGui::PopID(); break;
+            ImGui::PopID();
+            break;
         }
         ImGui::PopID();
     }
@@ -121,7 +122,9 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
             ImGui::PopID();
         }
         if (form.heights.size() < 4 && ImGui::SmallButton("Add LOD")) {
-            if (form.heights.back() == 0.0f) form.heights.back() = form.heights.size() == 1 ? 0.2f : form.heights[form.heights.size() - 2] * 0.5f;
+            if (form.heights.back() == 0.0f) {
+                form.heights.back() = form.heights.size() == 1 ? 0.2f : form.heights[form.heights.size() - 2] * 0.5f;
+            }
             form.heights.push_back(0.0f);
         }
         if (form.heights.size() > 1) {
@@ -181,7 +184,12 @@ bool DrawForm(EditorContext& ctx, PaintForm& form, bool modal)
             }
         }
     }
-    if (modal) { ImGui::SameLine(); if (ImGui::Button("Close")) ImGui::CloseCurrentPopup(); }
+    if (modal) {
+        ImGui::SameLine();
+        if (ImGui::Button("Close")) {
+            ImGui::CloseCurrentPopup();
+        }
+    }
     DrawStatus(form.status);
     return saved;
 }
@@ -309,7 +317,10 @@ struct TerrainPaintLibrary::Impl {
             for (const auto& part : asset.definition.Parts()) {
                 lod = std::min(lod, part.lod);
             }
-            struct Part { renderer::Mesh* mesh; const asset::InstanceMeshPart* source; };
+            struct Part {
+                renderer::Mesh* mesh;
+                const asset::InstanceMeshPart* source;
+            };
             std::vector<Part> parts;
             math::Vector3 center{};
             for (const auto& part : asset.definition.Parts()) {
@@ -339,7 +350,9 @@ struct TerrainPaintLibrary::Impl {
                     matpreview::GpuData gpu;
                     const auto material = std::make_shared<const asset::MaterialAssetAuthoring>(live->Data());
                     if (matpreview::DetectFlavor(*material) != matpreview::Flavor::Surface || !matpreview::BuildGpuData(gpu, *material, *resources, ctx.projectRoot)) {
-                        matpreview::ResetGpuData(gpu, resources); valid = false; break;
+                        matpreview::ResetGpuData(gpu, resources);
+                        valid = false;
+                        break;
                     }
                     matpreview::RenderDesc desc;
                     desc.target = thumbnail.target;
@@ -366,7 +379,10 @@ struct TerrainPaintLibrary::Impl {
 };
 
 TerrainPaintLibrary::TerrainPaintLibrary() : m_impl(std::make_unique<Impl>()) {}
-TerrainPaintLibrary::~TerrainPaintLibrary() { m_impl->Release(); }
+TerrainPaintLibrary::~TerrainPaintLibrary()
+{
+    m_impl->Release();
+}
 
 void* TerrainPaintLibrary::Thumbnail(EditorContext& context,const std::string& reference)
 {
@@ -403,7 +419,8 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
     if(!ctx.renderer||!ctx.resources||!ctx.imguiRenderer||references.empty()||references.size()>16||references.size()!=weights.size()) {
         return nullptr;
     }
-    std::string signature;float total=0;
+    std::string signature;
+    float total = 0;
     std::vector<const asset::TerrainPaintAsset*> sources;
     for(size_t i=0;i<references.size();++i){if(!std::isfinite(weights[i])||weights[i]<0||weights[i]>100)return nullptr;const auto path=asset::AssetManager::ResolveAssetPath(references[i]);if(asset::ClassifyAssetPath(path) != asset::AssetKind::TerrainPaint)return nullptr;const auto* value=state.Source(path);if(!value)return nullptr;
         sources.push_back(value);
@@ -414,7 +431,7 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
     }
     auto& thumbnails=state.Thumbnails();
     if(thumbnails.size()>=48&&!thumbnails.contains(key)){
-        auto oldest=std::min_element(thumbnails.begin(),thumbnails.end(),[](const auto& a,const auto& b){return a.second.usedFrame<b.second.usedFrame;});
+        auto oldest = std::min_element(thumbnails.begin(), thumbnails.end(), [](const auto& a, const auto& b) { return a.second.usedFrame < b.second.usedFrame; });
         if(oldest==thumbnails.end()||oldest->second.usedFrame>=state.frame-1) {
             return nullptr;
         }
@@ -436,8 +453,12 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
     if(!thumb.rendered&&!thumb.attempted&&state.renderedThisFrame<2&&thumb.target.IsValid()){
         thumb.attempted=true;
         ++state.renderedThisFrame;
-        struct Specimen{const asset::TerrainPaintAsset* source;math::Matrix4 world;};
-        std::vector<Specimen> specimens;float spacing=1;
+        struct Specimen {
+            const asset::TerrainPaintAsset* source;
+            math::Matrix4 world;
+        };
+        std::vector<Specimen> specimens;
+        float spacing = 1;
         for(const auto* source:sources) {
             spacing=std::max(spacing,std::min(12.0f,source->placement.spacing));
         }
@@ -476,13 +497,19 @@ void* TerrainPaintLibrary::MixThumbnail(EditorContext& ctx,const std::string& ke
                 valid=false;
                 continue;
             }
-            matpreview::GpuData gpu;const auto values=std::make_shared<const asset::MaterialAssetAuthoring>(material->Data());
+            matpreview::GpuData gpu;
+            const auto values = std::make_shared<const asset::MaterialAssetAuthoring>(material->Data());
             if(!matpreview::BuildGpuData(gpu,*values,*ctx.resources,ctx.projectRoot)) {
                 matpreview::ResetGpuData(gpu,ctx.resources);
                 valid=false;
                 continue;
             }
-            matpreview::RenderDesc desc;desc.target=thumb.target;desc.mesh=mesh;desc.material=values;desc.gpu=&gpu;desc.clear=clear;
+            matpreview::RenderDesc desc;
+            desc.target = thumb.target;
+            desc.mesh = mesh;
+            desc.material = values;
+            desc.gpu = &gpu;
+            desc.clear = clear;
             desc.world=specimen.world;
             desc.overrideCenter=center;
             desc.overrideRadius=radius;
@@ -547,7 +574,8 @@ bool TerrainPaintLibrary::Draw(EditorContext& context, std::span<const std::stri
             }
             const auto reference = "guid:" + guid + "|" + entry.relativePath;
             bool checked = std::any_of(next.begin(), next.end(), [&](const auto& item) { return asset::AssetDatabase::GuidFromRef(item) == guid; });
-            ImGui::TableNextColumn(); ImGui::PushID(guid.c_str());
+            ImGui::TableNextColumn();
+            ImGui::PushID(guid.c_str());
             const auto origin = ImGui::GetCursorScreenPos();
             const float size = std::min(88.0f, ImGui::GetContentRegionAvail().x);
             ImGui::InvisibleButton("##PaintThumbnail", {size, size});

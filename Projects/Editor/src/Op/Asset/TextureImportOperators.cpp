@@ -117,19 +117,77 @@ bool ReadSprites(const OpData& data, std::vector<asset::SpriteRect>& sprites)
         }
         asset::SpriteRect sprite;
         for (const auto& [key, value] : row.AsObject()) {
-            if (key == "id") { if (!value.IsString()) return false; sprite.id = value.AsString(); }
-            else if (key == "name") { if (!value.IsString()) return false; sprite.name = value.AsString(); }
-            else if (key == "x") { double number = 0; if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) return false; sprite.x = static_cast<uint32_t>(number); }
-            else if (key == "y") { double number = 0; if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) return false; sprite.y = static_cast<uint32_t>(number); }
-            else if (key == "width") { double number = 0; if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) return false; sprite.width = static_cast<uint32_t>(number); }
-            else if (key == "height") { double number = 0; if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) return false; sprite.height = static_cast<uint32_t>(number); }
-            else if (key == "pivotX") { double number = 0; if (!ReadNumber(value, 0, 1, number)) return false; sprite.pivotX = static_cast<float>(number); }
-            else if (key == "pivotY") { double number = 0; if (!ReadNumber(value, 0, 1, number)) return false; sprite.pivotY = static_cast<float>(number); }
-            else if (key == "borderLeft") { double number = 0; if (!ReadNumber(value, 0, 1000000, number)) return false; sprite.borderLeft = static_cast<float>(number); }
-            else if (key == "borderTop") { double number = 0; if (!ReadNumber(value, 0, 1000000, number)) return false; sprite.borderTop = static_cast<float>(number); }
-            else if (key == "borderRight") { double number = 0; if (!ReadNumber(value, 0, 1000000, number)) return false; sprite.borderRight = static_cast<float>(number); }
-            else if (key == "borderBottom") { double number = 0; if (!ReadNumber(value, 0, 1000000, number)) return false; sprite.borderBottom = static_cast<float>(number); }
-            else {
+            if (key == "id") {
+                if (!value.IsString()) {
+                    return false;
+                }
+                sprite.id = value.AsString();
+            } else if (key == "name") {
+                if (!value.IsString()) {
+                    return false;
+                }
+                sprite.name = value.AsString();
+            } else if (key == "x") {
+                double number = 0;
+                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.x = static_cast<uint32_t>(number);
+            } else if (key == "y") {
+                double number = 0;
+                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.y = static_cast<uint32_t>(number);
+            } else if (key == "width") {
+                double number = 0;
+                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.width = static_cast<uint32_t>(number);
+            } else if (key == "height") {
+                double number = 0;
+                if (!value.IsInt() || !ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.height = static_cast<uint32_t>(number);
+            } else if (key == "pivotX") {
+                double number = 0;
+                if (!ReadNumber(value, 0, 1, number)) {
+                    return false;
+                }
+                sprite.pivotX = static_cast<float>(number);
+            } else if (key == "pivotY") {
+                double number = 0;
+                if (!ReadNumber(value, 0, 1, number)) {
+                    return false;
+                }
+                sprite.pivotY = static_cast<float>(number);
+            } else if (key == "borderLeft") {
+                double number = 0;
+                if (!ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.borderLeft = static_cast<float>(number);
+            } else if (key == "borderTop") {
+                double number = 0;
+                if (!ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.borderTop = static_cast<float>(number);
+            } else if (key == "borderRight") {
+                double number = 0;
+                if (!ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.borderRight = static_cast<float>(number);
+            } else if (key == "borderBottom") {
+                double number = 0;
+                if (!ReadNumber(value, 0, 1000000, number)) {
+                    return false;
+                }
+                sprite.borderBottom = static_cast<float>(number);
+            } else {
                 return false;
             }
         }
@@ -158,27 +216,102 @@ bool Patch(const OpData& data, TextureImportSettings& settings)
         }
     }
     for (const auto& [key, value] : data.AsObject()) {
-        if (key == "type") { if (!ReadEnum(value, settings.type, typeValues)) return false; }
-        else if (key == "compression") { if (!ReadEnum(value, settings.compression, compressionValues)) return false; }
-        else if (key == "compressionQuality") { if (!ReadEnum(value, settings.compressionQuality, compressionQualityValues)) return false; }
-        else if (key == "srgb") { if (!value.IsBool()) return false; settings.srgb = value.AsBool(); }
-        else if (key == "mipmaps") { if (!value.IsBool()) return false; settings.mipmaps = value.AsBool(); }
-        else if (key == "mipFilter") { if (!ReadEnum(value, settings.mipFilter, mipFilterValues)) return false; }
-        else if (key == "mipSharpen") { double number = 0; if (!ReadNumber(value, 0, 10, number)) return false; settings.mipSharpen = static_cast<float>(number); }
-        else if (key == "mipBias") { double number = 0; if (!ReadNumber(value, -16, 16, number)) return false; settings.mipBias = static_cast<float>(number); }
-        else if (key == "normalizeMipmaps") { if (!value.IsBool()) return false; settings.normalizeMipmaps = value.AsBool(); }
-        else if (key == "flipGreen") { if (!value.IsBool()) return false; settings.flipGreen = value.AsBool(); }
-        else if (key == "maxSize") { double number = 0; if (!value.IsInt() || !ReadNumber(value, 1, 16384, number)) return false; settings.maxSize = static_cast<uint32_t>(number); }
-        else if (key == "wrapU") { if (!ReadEnum(value, settings.wrapU, wrapUValues)) return false; }
-        else if (key == "wrapV") { if (!ReadEnum(value, settings.wrapV, wrapVValues)) return false; }
-        else if (key == "filter") { if (!ReadEnum(value, settings.filter, filterValues)) return false; }
-        else if (key == "anisoLevel") { double number = 0; if (!value.IsInt() || !ReadNumber(value, 1, 16, number)) return false; settings.anisoLevel = static_cast<uint32_t>(number); }
-        else if (key == "alphaMode") { if (!ReadEnum(value, settings.alphaMode, alphaModeValues)) return false; }
-        else if (key == "alphaDither") { if (!value.IsBool()) return false; settings.alphaDither = value.AsBool(); }
-        else if (key == "spriteMode") { if (!ReadEnum(value, settings.spriteMode, spriteModeValues)) return false; }
-        else if (key == "pixelsPerUnit") { double number = 0; if (!ReadNumber(value, 0.001, 100000, number)) return false; settings.pixelsPerUnit = static_cast<float>(number); }
-        else if (key == "sprites") { if (!ReadSprites(value, settings.sprites)) return false; }
-        else {
+        if (key == "type") {
+            if (!ReadEnum(value, settings.type, typeValues)) {
+                return false;
+            }
+        } else if (key == "compression") {
+            if (!ReadEnum(value, settings.compression, compressionValues)) {
+                return false;
+            }
+        } else if (key == "compressionQuality") {
+            if (!ReadEnum(value, settings.compressionQuality, compressionQualityValues)) {
+                return false;
+            }
+        } else if (key == "srgb") {
+            if (!value.IsBool()) {
+                return false;
+            }
+            settings.srgb = value.AsBool();
+        } else if (key == "mipmaps") {
+            if (!value.IsBool()) {
+                return false;
+            }
+            settings.mipmaps = value.AsBool();
+        } else if (key == "mipFilter") {
+            if (!ReadEnum(value, settings.mipFilter, mipFilterValues)) {
+                return false;
+            }
+        } else if (key == "mipSharpen") {
+            double number = 0;
+            if (!ReadNumber(value, 0, 10, number)) {
+                return false;
+            }
+            settings.mipSharpen = static_cast<float>(number);
+        } else if (key == "mipBias") {
+            double number = 0;
+            if (!ReadNumber(value, -16, 16, number)) {
+                return false;
+            }
+            settings.mipBias = static_cast<float>(number);
+        } else if (key == "normalizeMipmaps") {
+            if (!value.IsBool()) {
+                return false;
+            }
+            settings.normalizeMipmaps = value.AsBool();
+        } else if (key == "flipGreen") {
+            if (!value.IsBool()) {
+                return false;
+            }
+            settings.flipGreen = value.AsBool();
+        } else if (key == "maxSize") {
+            double number = 0;
+            if (!value.IsInt() || !ReadNumber(value, 1, 16384, number)) {
+                return false;
+            }
+            settings.maxSize = static_cast<uint32_t>(number);
+        } else if (key == "wrapU") {
+            if (!ReadEnum(value, settings.wrapU, wrapUValues)) {
+                return false;
+            }
+        } else if (key == "wrapV") {
+            if (!ReadEnum(value, settings.wrapV, wrapVValues)) {
+                return false;
+            }
+        } else if (key == "filter") {
+            if (!ReadEnum(value, settings.filter, filterValues)) {
+                return false;
+            }
+        } else if (key == "anisoLevel") {
+            double number = 0;
+            if (!value.IsInt() || !ReadNumber(value, 1, 16, number)) {
+                return false;
+            }
+            settings.anisoLevel = static_cast<uint32_t>(number);
+        } else if (key == "alphaMode") {
+            if (!ReadEnum(value, settings.alphaMode, alphaModeValues)) {
+                return false;
+            }
+        } else if (key == "alphaDither") {
+            if (!value.IsBool()) {
+                return false;
+            }
+            settings.alphaDither = value.AsBool();
+        } else if (key == "spriteMode") {
+            if (!ReadEnum(value, settings.spriteMode, spriteModeValues)) {
+                return false;
+            }
+        } else if (key == "pixelsPerUnit") {
+            double number = 0;
+            if (!ReadNumber(value, 0.001, 100000, number)) {
+                return false;
+            }
+            settings.pixelsPerUnit = static_cast<float>(number);
+        } else if (key == "sprites") {
+            if (!ReadSprites(value, settings.sprites)) {
+                return false;
+            }
+        } else {
             return false;
         }
     }
@@ -222,7 +355,9 @@ bool SaveSettings(const std::string& path, const TextureImportSettings& settings
     if (asset::AssetDatabase::EnsureGuidMetaUnindexed(path).empty()) {
         return false;
     }
-    asset::TextureAsset texture; texture.sourcePath = path; texture.settings = settings;
+    asset::TextureAsset texture;
+    texture.sourcePath = path;
+    texture.settings = settings;
     return asset::TexDescSerializer{}.Save(texture, asset::MetaSidecarPath(path));
 }
 } // namespace
@@ -421,9 +556,7 @@ void RegisterTextureImportOperators(OperatorRegistry& registry)
                         ctx.requests.Post(request::RefreshAssetBrowser{});
                         return true;
                     };
-                    result.command = std::make_unique<CheckedLambdaCommand>("Edit Texture Import Settings",
-                        [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-                        [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+                    result.command = std::make_unique<CheckedLambdaCommand>("Edit Texture Import Settings", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
                     ctx.requests.Post(request::RefreshAssetBrowser{});
                 }
             } else if (name == "import") {

@@ -77,7 +77,9 @@ protected:
         handles.particleGpuSortLocalCS = resources.Shaders().Load("ParticleLocal.hlsl");
         const uint32_t indices[]{0, 1, 2};
         handles.particleIB = resources.Buffers().CreateIndex(indices, 3);
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.deltaTime = m_delta;
+        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
+        context.deltaTime = m_delta;
         renderer::EffectRenderInputs output;
         scene::CollectParticleInputs(context, output);
         resources.Release(handles.particleIB);
@@ -110,9 +112,15 @@ TEST_F(ParticleGpuOwnershipTest, ClearRestartAndCapacityChangeReturnOwnedBuffers
     ASSERT_NE(m_resources->Get(previous.runtime.gpuSortCB), nullptr);
     const auto constants = m_device.m_constantsAlive;
     for (int operation = 0; operation < 3; ++operation) {
-        if (operation == 0) m_emitter->ClearParticles();
-        if (operation == 1) m_emitter->ResetPlayback();
-        if (operation == 2) m_emitter->settings.maxParticles = 64;
+        if (operation == 0) {
+            m_emitter->ClearParticles();
+        }
+        if (operation == 1) {
+            m_emitter->ResetPlayback();
+        }
+        if (operation == 2) {
+            m_emitter->settings.maxParticles = 64;
+        }
         ++m_frame;
         const auto current = Extract(m_device, *m_resources);
         ExpectReturned(previous, *m_resources);
@@ -229,7 +237,9 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
         settings.particleBudgetEnabled = test.enabled;
         settings.particleBudget = test.configured;
         for (const bool firstView : {true, false}) {
-            scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.deltaTime = m_delta;
+            scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+            context.frameCount = m_frame;
+            context.deltaTime = m_delta;
             auto frame = std::make_shared<renderer::RenderInputs>();
             scene::CollectParticleInputs(context, frame->EditView());
             EXPECT_EQ(context.statsParticleEmitters, 3);
@@ -244,8 +254,12 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
             const renderer::RenderParticleInput* cpuDraw = nullptr;
             const renderer::RenderParticleInput* lastGpu = nullptr;
             for (const auto& particle : frame->EditView().particles) {
-                if (particle.priority == 1) cpuDraw = &particle;
-                if (particle.priority == 2) lastGpu = &particle;
+                if (particle.priority == 1) {
+                    cpuDraw = &particle;
+                }
+                if (particle.priority == 2) {
+                    lastGpu = &particle;
+                }
             }
             if (test.cpuDraw == 0) {
                 EXPECT_EQ(cpuDraw, nullptr);
@@ -260,7 +274,9 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
                 EXPECT_EQ(lastGpu->drawCount, test.gpuDraw);
                 EXPECT_EQ(lastGpu->simulate, firstView);
             }
-            if (!firstView && lastGpu) EXPECT_FALSE(lastGpu->simulate);
+            if (!firstView && lastGpu) {
+                EXPECT_FALSE(lastGpu->simulate);
+            }
 
             context.renderInputs = std::move(frame);
             std::vector<renderer::DrawCall> draws;
@@ -271,7 +287,9 @@ TEST_F(ParticleGpuOwnershipTest, DrawBudgetExhaustionDoesNotReopenBudgetOrSkipGp
             EXPECT_EQ(m_device.m_dispatches - dispatches, firstView ? 2u : 0u);
             std::vector<uint32_t> gpuVertexCounts;
             for (const auto& draw : draws)
-                if (draw.vsBuffers[0].IsValid()) gpuVertexCounts.push_back(draw.vertexCount);
+                if (draw.vsBuffers[0].IsValid()) {
+                    gpuVertexCounts.push_back(draw.vertexCount);
+                }
             const auto expectedGpuVertices = test.gpuDraw > 0
                 ? std::vector<uint32_t>{24u, static_cast<uint32_t>(test.gpuDraw) * 6u} : std::vector<uint32_t>{24u};
             EXPECT_EQ(gpuVertexCounts, expectedGpuVertices);
@@ -330,7 +348,9 @@ TEST_F(ParticleGpuOwnershipTest, CpuBillboardDrawsPreserveQuadPayloadAndTrailBud
         indices.insert(indices.end(), {first, first + 1, first + 2, first + 2, first + 1, first + 3});
     }
     handles.particleIB = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
-    scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.deltaTime = m_delta;
+    scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+    context.frameCount = m_frame;
+    context.deltaTime = m_delta;
     context.selectionOutlineEnabled = true;
     const std::array<math::Vector2, 4> expectedUv{{{0, 0}, {1, 0}, {0, 1}, {1, 1}}};
 
@@ -429,7 +449,9 @@ TEST_F(ParticleGpuOwnershipTest, ReplayedParticleSnapshotSortsBillboardsAndRibbo
     const auto checkView = [&](float cameraX, float expectedParticleX) {
         renderer::Camera camera;
         camera.m_position = {cameraX, 0, 5};
-        scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.deltaTime = m_delta;
+        scene::RenderPassContext context(m_scene, m_device, resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
+        context.deltaTime = m_delta;
         context.renderInputs = snapshot;
         std::vector<renderer::DrawCall> draws;
         m_device.m_drawCalls = &draws;

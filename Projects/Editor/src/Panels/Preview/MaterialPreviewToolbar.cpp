@@ -20,15 +20,23 @@ namespace choices = previewchoices;
 const char* FixedGeometry(mp::Flavor flavor)
 {
     switch (flavor) {
-        case mp::Flavor::Terrain:
-        case mp::Flavor::Water:       return "Plane";
-        case mp::Flavor::Ui:          return "Rect";
-        case mp::Flavor::Particle:    return "Billboard";
-        case mp::Flavor::Trail:       return "Ribbon";
-        case mp::Flavor::Decal:       return "Projected";
-        case mp::Flavor::PostProcess: return "Fullscreen";
-        case mp::Flavor::Unsupported: return "Swatch";
-        default:                      return nullptr;
+    case mp::Flavor::Terrain:
+    case mp::Flavor::Water:
+        return "Plane";
+    case mp::Flavor::Ui:
+        return "Rect";
+    case mp::Flavor::Particle:
+        return "Billboard";
+    case mp::Flavor::Trail:
+        return "Ribbon";
+    case mp::Flavor::Decal:
+        return "Projected";
+    case mp::Flavor::PostProcess:
+        return "Fullscreen";
+    case mp::Flavor::Unsupported:
+        return "Swatch";
+    default:
+        return nullptr;
     }
 }
 
@@ -44,44 +52,44 @@ void DrawShapeGlyph(mp::Shape shape, ImVec2 center, float radius)
     const auto light = tone(1.0f), mid = tone(0.76f), dark = tone(0.50f);
     const float line = std::max(1.0f, radius * 0.12f);
     switch (shape) {
-        case mp::Shape::Sphere:
-            draw.AddCircleFilled(center, radius * 0.96f, mid, 24);
-            draw.AddBezierCubic(p(-0.77f, 0.41f), p(-0.94f, -0.07f), p(-0.50f, -0.76f), p(0.10f, -0.80f), light, line);
-            draw.AddBezierCubic(p(0.76f, -0.36f), p(0.89f, 0.15f), p(0.48f, 0.75f), p(-0.05f, 0.79f), dark, line);
-            break;
-        case mp::Shape::Cube:
-            draw.AddQuadFilled(p(0, -1), p(0.91f, -0.52f), p(0, -0.03f), p(-0.91f, -0.52f), light);
-            draw.AddQuadFilled(p(-0.91f, -0.52f), p(0, -0.03f), p(0, 1), p(-0.91f, 0.51f), mid);
-            draw.AddQuadFilled(p(0, -0.03f), p(0.91f, -0.52f), p(0.91f, 0.51f), p(0, 1), dark);
-            break;
-        case mp::Shape::Plane:
-        case mp::Shape::Quad:
-            draw.AddQuadFilled(p(0.22f, -0.66f), p(1.0f, -0.10f), p(-0.22f, 0.66f), p(-1.0f, 0.10f), mid);
-            draw.AddLine(p(-0.39f, -0.28f), p(0.39f, 0.28f), light, line);
-            draw.AddLine(p(-0.61f, 0.38f), p(0.61f, -0.38f), light, line);
-            break;
-        case mp::Shape::Cylinder: {
-            const ImVec2 cap{ 0.77f * radius, 0.32f * radius };
-            draw.AddEllipseFilled(p(0, 0.64f), cap, mid);
-            draw.AddRectFilled(p(-0.77f, -0.64f), p(0.77f, 0.64f), mid);
-            draw.AddEllipseFilled(p(0, -0.64f), cap, light);
-            break;
-        }
-        case mp::Shape::Cone:
-            draw.AddEllipseFilled(p(0, 0.61f), { radius * 0.92f, radius * 0.31f }, mid);
-            draw.AddTriangleFilled(p(0, -1), p(0.92f, 0.61f), p(-0.92f, 0.61f), mid);
-            draw.AddTriangleFilled(p(0, -1), p(-0.16f, 0.72f), p(-0.92f, 0.61f), light);
-            break;
-        case mp::Shape::Torus: {
-            const ImVec2 ring{ radius * 0.74f, radius * 0.45f };
-            draw.AddEllipse(p(0, 0.15f), ring, dark, -0.32f, 32, radius * 0.47f);
-            draw.AddEllipse(p(0, -0.09f), ring, light, -0.32f, 32, radius * 0.43f);
-            break;
-        }
-        case mp::Shape::Capsule:
-            draw.AddRectFilled(p(-0.55f, -1), p(0.55f, 1), mid, radius * 0.55f);
-            draw.AddBezierCubic(p(-0.35f, 0.28f), p(-0.35f, -0.42f), p(-0.41f, -0.69f), p(-0.04f, -0.80f), light, line);
-            break;
+    case mp::Shape::Sphere:
+        draw.AddCircleFilled(center, radius * 0.96f, mid, 24);
+        draw.AddBezierCubic(p(-0.77f, 0.41f), p(-0.94f, -0.07f), p(-0.50f, -0.76f), p(0.10f, -0.80f), light, line);
+        draw.AddBezierCubic(p(0.76f, -0.36f), p(0.89f, 0.15f), p(0.48f, 0.75f), p(-0.05f, 0.79f), dark, line);
+        break;
+    case mp::Shape::Cube:
+        draw.AddQuadFilled(p(0, -1), p(0.91f, -0.52f), p(0, -0.03f), p(-0.91f, -0.52f), light);
+        draw.AddQuadFilled(p(-0.91f, -0.52f), p(0, -0.03f), p(0, 1), p(-0.91f, 0.51f), mid);
+        draw.AddQuadFilled(p(0, -0.03f), p(0.91f, -0.52f), p(0.91f, 0.51f), p(0, 1), dark);
+        break;
+    case mp::Shape::Plane:
+    case mp::Shape::Quad:
+        draw.AddQuadFilled(p(0.22f, -0.66f), p(1.0f, -0.10f), p(-0.22f, 0.66f), p(-1.0f, 0.10f), mid);
+        draw.AddLine(p(-0.39f, -0.28f), p(0.39f, 0.28f), light, line);
+        draw.AddLine(p(-0.61f, 0.38f), p(0.61f, -0.38f), light, line);
+        break;
+    case mp::Shape::Cylinder: {
+        const ImVec2 cap{0.77f * radius, 0.32f * radius};
+        draw.AddEllipseFilled(p(0, 0.64f), cap, mid);
+        draw.AddRectFilled(p(-0.77f, -0.64f), p(0.77f, 0.64f), mid);
+        draw.AddEllipseFilled(p(0, -0.64f), cap, light);
+        break;
+    }
+    case mp::Shape::Cone:
+        draw.AddEllipseFilled(p(0, 0.61f), {radius * 0.92f, radius * 0.31f}, mid);
+        draw.AddTriangleFilled(p(0, -1), p(0.92f, 0.61f), p(-0.92f, 0.61f), mid);
+        draw.AddTriangleFilled(p(0, -1), p(-0.16f, 0.72f), p(-0.92f, 0.61f), light);
+        break;
+    case mp::Shape::Torus: {
+        const ImVec2 ring{radius * 0.74f, radius * 0.45f};
+        draw.AddEllipse(p(0, 0.15f), ring, dark, -0.32f, 32, radius * 0.47f);
+        draw.AddEllipse(p(0, -0.09f), ring, light, -0.32f, 32, radius * 0.43f);
+        break;
+    }
+    case mp::Shape::Capsule:
+        draw.AddRectFilled(p(-0.55f, -1), p(0.55f, 1), mid, radius * 0.55f);
+        draw.AddBezierCubic(p(-0.35f, 0.28f), p(-0.35f, -0.42f), p(-0.41f, -0.69f), p(-0.04f, -0.80f), light, line);
+        break;
     }
 }
 

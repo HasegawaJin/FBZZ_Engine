@@ -64,7 +64,8 @@ bool UploadRuntimeMesh(DoubleBufferedMesh& target, renderer::ResourceManager& re
     const auto vertexCount = static_cast<uint32_t>(vertices.size());
     const auto indexCount = static_cast<uint32_t>(indices.size());
     if (vertices.empty() || indices.empty()) {
-        mesh.cpuVertices.clear(); mesh.cpuIndices.clear();
+        mesh.cpuVertices.clear();
+        mesh.cpuIndices.clear();
         mesh.vertexCount = mesh.indexCount = 0;
         mesh.InvalidateCpuGeometry();
         mesh.ComputeBounds();
@@ -100,7 +101,8 @@ bool UploadRuntimeMesh(DoubleBufferedMesh& target, renderer::ResourceManager& re
         renderer::ReleaseOwnedResource(mesh.indexBuffer);
         mesh.indexBuffer = indexReplacement.Release();
     }
-    mesh.vertexCapacity = vertexCapacity; mesh.indexCapacity = indexCapacity;
+    mesh.vertexCapacity = vertexCapacity;
+    mesh.indexCapacity = indexCapacity;
     mesh.cpuVertices.assign(vertices.begin(), vertices.end());
     mesh.vertexCount = vertexCount;
     if (uploadIndices) {

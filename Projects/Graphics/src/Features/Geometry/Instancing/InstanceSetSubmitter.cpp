@@ -255,7 +255,8 @@ void InstanceSetSubmitter::DrawPart(const SetDraw& set,uint32_t partIndex) const
             break;
         }
         for (uint32_t slot : visible[part.lod]) {
-            PerObjectCB object{}; object.world=source.rows[slot].world;
+            PerObjectCB object{};
+            object.world = source.rows[slot].world;
             object.worldInvTranspose=pass==InstancePass::VELOCITY ? source.rows[slot].previousWorld : source.rows[slot].normal;
             object.objectParams.y = cardWireframe;
             ctx.resources.Update(ctx.handles.objectCB,&object,sizeof(object));

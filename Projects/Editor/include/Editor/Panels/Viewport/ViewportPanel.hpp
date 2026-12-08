@@ -13,7 +13,10 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <Engine/Reflection/References/Entity.hpp>
 
-namespace fbzz::renderer { class IRenderer; class ResourceManager; }
+namespace fbzz::renderer {
+class IRenderer;
+class ResourceManager;
+}
 
 namespace fbzz::editor {
 

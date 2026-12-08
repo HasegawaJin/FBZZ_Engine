@@ -98,9 +98,7 @@ std::unique_ptr<ICommand> MakeTerrainAssetPathCommand(EditorContext& context, st
         reason.clear();
         return true;
     };
-    return std::make_unique<CheckedLambdaCommand>(std::move(label),
-        [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-        [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+    return std::make_unique<CheckedLambdaCommand>(std::move(label), [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
 }
 
 EditorOperator TerrainAssetOperator(const char* id, const char* label, OpKind kind)

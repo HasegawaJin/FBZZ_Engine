@@ -75,9 +75,15 @@ bool ResolvePayload(const std::string& projectRoot, const std::string& relative,
 {
     std::error_code error;
     const auto root = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
-    if (error) { diagnostic = "Cannot resolve project Assets root"; return false; }
+    if (error) {
+        diagnostic = "Cannot resolve project Assets root";
+        return false;
+    }
     const auto path = std::filesystem::weakly_canonical(util::path_util::FromUtf8(projectRoot) / util::path_util::FromUtf8(relative), error);
-    if (error || !Inside(root, path) || root == path) { diagnostic = "Cell payload escapes project Assets: " + relative; return false; }
+    if (error || !Inside(root, path) || root == path) {
+        diagnostic = "Cell payload escapes project Assets: " + relative;
+        return false;
+    }
     out = util::path_util::ToUtf8(path);
     return true;
 }
@@ -88,15 +94,22 @@ bool ReadBounded(const std::string& path, uint64_t limit, const std::atomic<bool
         return false;
     }
     std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary | std::ios::ate);
-    if (!file) { diagnostic = "Cannot open cell payload: " + path; return false; }
+    if (!file) {
+        diagnostic = "Cannot open cell payload: " + path;
+        return false;
+    }
     const auto size = file.tellg();
     if (size <= 0 || static_cast<uint64_t>(size) > limit || static_cast<uint64_t>(size) > static_cast<uint64_t>((std::numeric_limits<std::streamsize>::max)())) {
-        diagnostic = "Cell payload is empty or exceeds maxCellBytes: " + path; return false;
+        diagnostic = "Cell payload is empty or exceeds maxCellBytes: " + path;
+        return false;
     }
     std::string text(static_cast<size_t>(size), '\0');
     file.seekg(0);
     file.read(text.data(), static_cast<std::streamsize>(size));
-    if (!file || file.peek() != std::char_traits<char>::eof()) { diagnostic = "Cell payload changed or could not be read completely: " + path; return false; }
+    if (!file || file.peek() != std::char_traits<char>::eof()) {
+        diagnostic = "Cell payload changed or could not be read completely: " + path;
+        return false;
+    }
     if (canceled.load(std::memory_order_relaxed)) {
         return false;
     }
@@ -180,7 +193,11 @@ void BindResidentMeshes(Scene& scene, const std::vector<EntityID>& owners, asset
 }
 
 using ServiceMap = std::unordered_map<const Scene*, std::shared_ptr<WorldPartitionRuntime>>;
-ServiceMap& Services() { static ServiceMap services; return services; }
+ServiceMap& Services()
+{
+    static ServiceMap services;
+    return services;
+}
 std::unordered_map<const Scene*, WorldPartitionRuntime*>& Owners()
 {
     static std::unordered_map<const Scene*, WorldPartitionRuntime*> owners;
@@ -188,7 +205,12 @@ std::unordered_map<const Scene*, WorldPartitionRuntime*>& Owners()
 }
 std::shared_ptr<WorldPartitionRuntime> RetainService(const WorldPartitionRuntime* runtime)
 {
-    for (const auto& [scene, service] : Services()) { (void)scene; if (service.get() == runtime) return service; }
+    for (const auto& [scene, service] : Services()) {
+        (void)scene;
+        if (service.get() == runtime) {
+            return service;
+        }
+    }
     return {};
 }
 }
@@ -198,7 +220,8 @@ bool ValidateWorldPartitionSettings(const WorldPartitionSettings& settings, std:
     if (!std::isfinite(settings.nearDistance) || !std::isfinite(settings.hlodDistance) || !std::isfinite(settings.hysteresis)
         || settings.nearDistance < 0 || settings.hlodDistance < settings.nearDistance || settings.hysteresis < 0
         || settings.hysteresis > settings.nearDistance || settings.hysteresis * 2 > settings.hlodDistance - settings.nearDistance) {
-        diagnostic = "Streaming distances must be finite, ordered and leave room for hysteresis"; return false;
+        diagnostic = "Streaming distances must be finite, ordered and leave room for hysteresis";
+        return false;
     }
     // ストリーミングで同時に処理するジョブと、一度に公開する件数を制限する。
     constexpr char INVALID_BUDGET[] = "Invalid world streaming job, publication or memory budget";
@@ -222,19 +245,37 @@ bool ValidateWorldPartitionSettings(const WorldPartitionSettings& settings, std:
 
 const char* WorldCellRepresentationName(WorldCellRepresentation representation)
 {
-    switch (representation) { case WorldCellRepresentation::NEAR: return "near"; case WorldCellRepresentation::HLOD: return "hlod"; default: return "unloaded"; }
+    switch (representation) {
+    case WorldCellRepresentation::NEAR:
+        return "near";
+    case WorldCellRepresentation::HLOD:
+        return "hlod";
+    default:
+        return "unloaded";
+    }
 }
 const char* WorldCellLoadStateName(WorldCellLoadState state)
 {
     switch (state) {
-    case WorldCellLoadState::QUEUED: return "queued"; case WorldCellLoadState::READING: return "reading";
-    case WorldCellLoadState::WAITING_ASSETS: return "waiting_assets"; case WorldCellLoadState::RESIDENT: return "resident";
-    case WorldCellLoadState::FAILED: return "failed"; default: return "unloaded";
+    case WorldCellLoadState::QUEUED:
+        return "queued";
+    case WorldCellLoadState::READING:
+        return "reading";
+    case WorldCellLoadState::WAITING_ASSETS:
+        return "waiting_assets";
+    case WorldCellLoadState::RESIDENT:
+        return "resident";
+    case WorldCellLoadState::FAILED:
+        return "failed";
+    default:
+        return "unloaded";
     }
 }
 
 struct WorldPartitionRuntime::Impl {
-    struct Ticket { std::atomic<bool> canceled{false}; };
+    struct Ticket {
+        std::atomic<bool> canceled{false};
+    };
     struct Completion {
         uint64_t epoch = 0, attempt = 0;
         size_t cell = 0;
@@ -244,7 +285,10 @@ struct WorldPartitionRuntime::Impl {
         std::vector<std::pair<size_t, std::string>> terrainReferences;
         std::vector<std::string> instanceReferences;
     };
-    struct Completions { std::mutex mutex; std::vector<Completion> pending; };
+    struct Completions {
+        std::mutex mutex;
+        std::vector<Completion> pending;
+    };
     struct Cell {
         WorldPartitionCell spec;
         WorldCellRepresentation desired = WorldCellRepresentation::UNLOADED, resident = WorldCellRepresentation::UNLOADED;
@@ -291,7 +335,14 @@ struct WorldPartitionRuntime::Impl {
         };
     }
     bool Live() const { return scene && !resetRequested && scene->GetRenderSceneGeneration() == generation; }
-    uint64_t ResidentBytes() const { uint64_t bytes = 0; for (const auto& cell : cells) bytes += cell.bytes; return bytes; }
+    uint64_t ResidentBytes() const
+    {
+        uint64_t bytes = 0;
+        for (const auto& cell : cells) {
+            bytes += cell.bytes;
+        }
+        return bytes;
+    }
     void EvictPlacements(const std::string& reference)
     {
         (void)streamer->EvictUnusedRaw(asset::AssetStreamTypeName<asset::MeshInstancesAsset>(), reference);
@@ -301,8 +352,10 @@ struct WorldPartitionRuntime::Impl {
         if (cell.ticket) {
             cell.ticket->canceled.store(true, std::memory_order_relaxed);
         }
-        cell.ticket.reset(); ++cell.attempt;
-        std::string{}.swap(cell.pendingText); cell.pendingPath.clear();
+        cell.ticket.reset();
+        ++cell.attempt;
+        std::string{}.swap(cell.pendingText);
+        cell.pendingPath.clear();
         if (!cell.quarantined) {
             cell.pendingLeases.Release();
             for (const auto& reference : cell.pendingInstanceReferences) {
@@ -320,14 +373,19 @@ struct WorldPartitionRuntime::Impl {
             cell.diagnostic = "Cell unload refused: a nonowned descendant is attached; detach it before unloading";
             return false;
         }
-        std::vector<EntityID>{}.swap(cell.roots); std::vector<EntityID>{}.swap(cell.entities); cell.bytes = 0;
-        cell.resident = WorldCellRepresentation::UNLOADED; cell.state = WorldCellLoadState::UNLOADED; cell.diagnostic.clear();
+        std::vector<EntityID>{}.swap(cell.roots);
+        std::vector<EntityID>{}.swap(cell.entities);
+        cell.bytes = 0;
+        cell.resident = WorldCellRepresentation::UNLOADED;
+        cell.state = WorldCellLoadState::UNLOADED;
+        cell.diagnostic.clear();
         cell.leases.Release();
         for (const auto& reference : cell.instanceReferences) {
             EvictPlacements(reference);
         }
         cell.instanceReferences.clear();
-        cell.quarantined = false; cell.pendingLeases.Release();
+        cell.quarantined = false;
+        cell.pendingLeases.Release();
         for (const auto& reference : cell.pendingInstanceReferences) {
             EvictPlacements(reference);
         }
@@ -336,40 +394,75 @@ struct WorldPartitionRuntime::Impl {
     }
     bool SourceClosure(std::string& error)
     {
-        if (!Live()) { error = "Source Scene generation changed"; return false; }
+        if (!Live()) {
+            error = "Source Scene generation changed";
+            return false;
+        }
         for (const auto& [guid, identity] : sourcesToRetire) {
             auto* owner = scene->GetGameObject(identity);
-            if (!owner || owner->instanceId != guid) { error = "Authored source changed during streaming preflight: " + guid; return false; }
+            if (!owner || owner->instanceId != guid) {
+                error = "Authored source changed during streaming preflight: " + guid;
+                return false;
+            }
             if (!CanRetireAuthoredSource(*owner)) {
-                error = "Authored streaming sources cannot include a camera, partition manager, script or non-leaf terrain"; return false;
+                error = "Authored streaming sources cannot include a camera, partition manager, script or non-leaf terrain";
+                return false;
             }
             for (int i = 0; i < owner->GetChildCount(); ++i) {
                 const auto* object = owner->GetChild(i);
-                if (object && !sourcesToRetire.contains(object->instanceId)) { error = "Authored source forest contains an unbaked child"; return false; }
+                if (object && !sourcesToRetire.contains(object->instanceId)) {
+                    error = "Authored source forest contains an unbaked child";
+                    return false;
+                }
             }
         }
         return true;
     }
     void SubmitSourcePreflight()
     {
-        auto ticket = std::make_shared<Ticket>(); sourceTicket = ticket; sourcePending = true; ++jobs;
-        auto queue = completions; const auto revision = epoch; const auto maximum = settings.maxCellBytes, identityBudget = settings.maxResidentBytes;
+        auto ticket = std::make_shared<Ticket>();
+        sourceTicket = ticket;
+        sourcePending = true;
+        ++jobs;
+        auto queue = completions;
+        const auto revision = epoch;
+        const auto maximum = settings.maxCellBytes, identityBudget = settings.maxResidentBytes;
         std::vector<std::string> paths;
-        for (const auto& cell : cells) { std::string path, error; if (ResolvePayload(projectRoot, cell.spec.nearPath, path, error)) paths.push_back(std::move(path)); else { diagnostic = error; sourcesReady = false; sourcePending = false; --jobs; return; } }
+        for (const auto& cell : cells) {
+            std::string path, error;
+            if (ResolvePayload(projectRoot, cell.spec.nearPath, path, error)) {
+                paths.push_back(std::move(path));
+            } else {
+                diagnostic = error;
+                sourcesReady = false;
+                sourcePending = false;
+                --jobs;
+                return;
+            }
+        }
         const auto expected = manifest.sourceInstanceIds;
         executor([ticket, queue, revision, maximum, identityBudget, paths = std::move(paths), expected] {
-            Completion result; result.epoch = revision; result.sourcePreflight = true;
+            Completion result;
+            result.epoch = revision;
+            result.sourcePreflight = true;
             std::unordered_set<std::string> all;
             uint64_t identityBytes = 0;
             for (const auto& path : paths) {
-                std::string text; std::vector<std::string> ids;
+                std::string text;
+                std::vector<std::string> ids;
                 if (!ReadBounded(path, maximum, ticket->canceled, text, result.diagnostic) || !ValidateDocument(text, ids, result.diagnostic)) {
                     break;
                 }
                 for (auto& id : ids) {
                     const auto bytes = static_cast<uint64_t>(id.size()) * 2 + 192;
-                    if (bytes > identityBudget || identityBytes > identityBudget - bytes) { result.diagnostic = "Source identity preflight exceeds world resident byte budget"; break; }
-                    if (!all.insert(id).second) { result.diagnostic = "Near payloads contain duplicate global instanceId: " + id; break; }
+                    if (bytes > identityBudget || identityBytes > identityBudget - bytes) {
+                        result.diagnostic = "Source identity preflight exceeds world resident byte budget";
+                        break;
+                    }
+                    if (!all.insert(id).second) {
+                        result.diagnostic = "Near payloads contain duplicate global instanceId: " + id;
+                        break;
+                    }
                     identityBytes += bytes;
                 }
                 if (!result.diagnostic.empty()) {
@@ -377,13 +470,21 @@ struct WorldPartitionRuntime::Impl {
                 }
             }
             if (result.diagnostic.empty() && !ticket->canceled.load(std::memory_order_relaxed)) {
-                for (const auto& id : expected) if (!all.contains(id)) { result.diagnostic = "Baked source is missing from near payloads: " + id; break; }
+                for (const auto& id : expected) {
+                    if (!all.contains(id)) {
+                        result.diagnostic = "Baked source is missing from near payloads: " + id;
+                        break;
+                    }
+                }
                 if (result.diagnostic.empty()) {
                     result.objectIds.assign(all.begin(), all.end());
                 }
             }
             std::scoped_lock lock(queue->mutex);
-            if (ticket->canceled.load(std::memory_order_relaxed)) { std::string{}.swap(result.text); std::vector<std::string>{}.swap(result.objectIds); }
+            if (ticket->canceled.load(std::memory_order_relaxed)) {
+                std::string{}.swap(result.text);
+                std::vector<std::string>{}.swap(result.objectIds);
+            }
             queue->pending.push_back(std::move(result));
         });
     }
@@ -419,25 +520,40 @@ struct WorldPartitionRuntime::Impl {
         auto& cell = cells[cellIndex];
         const auto& path = cell.desired == WorldCellRepresentation::NEAR ? cell.spec.nearPath : cell.spec.hlodPath;
         std::string resolved;
-        if (!ResolvePayload(projectRoot, path, resolved, cell.diagnostic)) { cell.state = WorldCellLoadState::FAILED; return; }
-        cell.pendingRepresentation = cell.desired; cell.pendingPath = resolved; cell.state = WorldCellLoadState::READING;
-        auto ticket = std::make_shared<Ticket>(); cell.ticket = ticket;
+        if (!ResolvePayload(projectRoot, path, resolved, cell.diagnostic)) {
+            cell.state = WorldCellLoadState::FAILED;
+            return;
+        }
+        cell.pendingRepresentation = cell.desired;
+        cell.pendingPath = resolved;
+        cell.state = WorldCellLoadState::READING;
+        auto ticket = std::make_shared<Ticket>();
+        cell.ticket = ticket;
         const auto attempt = ++cell.attempt, revision = epoch, maximum = settings.maxCellBytes;
-        auto queue = completions; ++jobs;
+        auto queue = completions;
+        ++jobs;
         executor([ticket, queue, revision, attempt, cellIndex, maximum, resolved] {
-            Completion result; result.epoch = revision; result.attempt = attempt; result.cell = cellIndex;
+            Completion result;
+            result.epoch = revision;
+            result.attempt = attempt;
+            result.cell = cellIndex;
             if (ReadBounded(resolved, maximum, ticket->canceled, result.text, result.diagnostic)
                 && ValidateDocument(result.text, result.objectIds, result.diagnostic)) {
                 CollectCellInputs(result);
             }
             std::scoped_lock lock(queue->mutex);
-            if (ticket->canceled.load(std::memory_order_relaxed)) { std::string{}.swap(result.text); std::vector<std::string>{}.swap(result.objectIds); }
+            if (ticket->canceled.load(std::memory_order_relaxed)) {
+                std::string{}.swap(result.text);
+                std::vector<std::string>{}.swap(result.objectIds);
+            }
             queue->pending.push_back(std::move(result));
         });
     }
     void Fail(Cell& cell, std::string error)
     {
-        Cancel(cell); cell.state = WorldCellLoadState::FAILED; cell.diagnostic = std::move(error);
+        Cancel(cell);
+        cell.state = WorldCellLoadState::FAILED;
+        cell.diagnostic = std::move(error);
     }
     bool SubmitTerrainReads(Completion& input)
     {
@@ -454,24 +570,39 @@ struct WorldPartitionRuntime::Impl {
                 path = asset::AssetManager::ResolveAssetPath(reference);
             }
             else if (reference.starts_with("Assets/")) {
-                if (!ResolvePayload(projectRoot, reference, path, cell.diagnostic)) { Fail(cell, cell.diagnostic); return true; }
+                if (!ResolvePayload(projectRoot, reference, path, cell.diagnostic)) {
+                    Fail(cell, cell.diagnostic);
+                    return true;
+                }
             } else {
                 std::error_code error;
                 const auto assets = std::filesystem::weakly_canonical(asset::ProjectAssetsDirPath(util::path_util::FromUtf8(projectRoot)), error);
                 const auto source = util::path_util::FromUtf8(cell.pendingPath).parent_path();
                 const auto resolved = std::filesystem::weakly_canonical(source / util::path_util::FromUtf8(reference), error);
-                if (error || !Inside(assets, resolved)) { Fail(cell, "Terrain reference escapes project Assets"); return true; }
+                if (error || !Inside(assets, resolved)) {
+                    Fail(cell, "Terrain reference escapes project Assets");
+                    return true;
+                }
                 path = util::path_util::ToUtf8(resolved);
             }
-            if (path.empty()) { Fail(cell, "Terrain reference cannot be resolved: " + reference); return true; }
+            if (path.empty()) {
+                Fail(cell, "Terrain reference cannot be resolved: " + reference);
+                return true;
+            }
             paths.emplace_back(index, std::move(path));
         }
-        auto ticket = std::make_shared<Ticket>(); cell.ticket = ticket; cell.state = WorldCellLoadState::READING;
+        auto ticket = std::make_shared<Ticket>();
+        cell.ticket = ticket;
+        cell.state = WorldCellLoadState::READING;
         const auto attempt = cell.attempt, revision = epoch, maximum = settings.maxCellBytes;
-        auto queue = completions; ++jobs;
+        auto queue = completions;
+        ++jobs;
         executor([ticket, queue, attempt, revision, maximum, cellIndex, paths = std::move(paths),
-            text = std::move(input.text), instances = std::move(input.instanceReferences)]() mutable {
-            Completion result; result.cell = cellIndex; result.attempt = attempt; result.epoch = revision;
+                     text = std::move(input.text), instances = std::move(input.instanceReferences)]() mutable {
+            Completion result;
+            result.cell = cellIndex;
+            result.attempt = attempt;
+            result.epoch = revision;
             result.instanceReferences = std::move(instances);
             auto document = toml::parse(text);
             auto* objects = document ? document.table()["gameobjects"].as_array() : nullptr;
@@ -484,20 +615,31 @@ struct WorldPartitionRuntime::Impl {
                     break;
                 }
                 std::string terrainText;
-                if (total >= maximum) { result.diagnostic = "Combined terrain cell exceeds maxCellBytes"; break; }
+                if (total >= maximum) {
+                    result.diagnostic = "Combined terrain cell exceeds maxCellBytes";
+                    break;
+                }
                 if (!ReadBounded(path, maximum - total, ticket->canceled, terrainText, result.diagnostic)) {
                     break;
                 }
                 total += terrainText.size();
                 auto terrainDocument = toml::parse(terrainText);
-                if (!terrainDocument || !terrainDocument.table()["terrain"].is_table()) { result.diagnostic = "Referenced terrain is not a complete terrain document: " + path; break; }
+                if (!terrainDocument || !terrainDocument.table()["terrain"].is_table()) {
+                    result.diagnostic = "Referenced terrain is not a complete terrain document: " + path;
+                    break;
+                }
                 auto* owner = (*objects)[index].as_table();
                 auto* terrain = owner ? (*owner)["TerrainComponent"].as_table() : nullptr;
-                if (!terrain) { result.diagnostic = "Terrain owner changed during preparation"; break; }
+                if (!terrain) {
+                    result.diagnostic = "Terrain owner changed during preparation";
+                    break;
+                }
                 terrain->insert_or_assign("inlineData", std::move(terrainDocument.table()));
             }
             if (result.diagnostic.empty() && !ticket->canceled.load(std::memory_order_relaxed)) {
-                std::ostringstream serialized; serialized << document.table(); result.text = serialized.str();
+                std::ostringstream serialized;
+                serialized << document.table();
+                result.text = serialized.str();
                 if (result.text.size() > maximum) {
                     result.diagnostic = "Prepared terrain cell exceeds maxCellBytes";
                 }
@@ -506,7 +648,10 @@ struct WorldPartitionRuntime::Impl {
                 }
             }
             std::scoped_lock lock(queue->mutex);
-            if (ticket->canceled.load(std::memory_order_relaxed)) { std::string{}.swap(result.text); std::vector<std::string>{}.swap(result.objectIds); }
+            if (ticket->canceled.load(std::memory_order_relaxed)) {
+                std::string{}.swap(result.text);
+                std::vector<std::string>{}.swap(result.objectIds);
+            }
             queue->pending.push_back(std::move(result));
         });
         return true;
@@ -537,7 +682,8 @@ struct WorldPartitionRuntime::Impl {
             std::error_code error;
             const auto bytes = path.empty() ? uintmax_t{0} : std::filesystem::file_size(util::path_util::FromUtf8(path), error);
             if (path.empty() || error || bytes == 0 || bytes > settings.maxCellBytes) {
-                Fail(cell, "Placement asset is missing or exceeds maxCellBytes: " + reference); return false;
+                Fail(cell, "Placement asset is missing or exceeds maxCellBytes: " + reference);
+                return false;
             }
         }
         for (const auto& item : CollectSceneAssetReferences(cell.pendingText, [](std::string_view reference) {
@@ -555,7 +701,10 @@ struct WorldPartitionRuntime::Impl {
                 options.quality = asset::AssetQuality{0};
             }
             const auto error = cell.pendingLeases.Add(type, reference, options);
-            if (error != asset::AssetLoadError::None) { Fail(cell, "Asset dependency request refused: " + type + " " + reference); return false; }
+            if (error != asset::AssetLoadError::None) {
+                Fail(cell, "Asset dependency request refused: " + type + " " + reference);
+                return false;
+            }
         }
         cell.state = WorldCellLoadState::WAITING_ASSETS;
         return true;
@@ -563,17 +712,29 @@ struct WorldPartitionRuntime::Impl {
     void Drain()
     {
         std::vector<Completion> finished;
-        { std::scoped_lock lock(completions->mutex); finished.swap(completions->pending); }
+        {
+            std::scoped_lock lock(completions->mutex);
+            finished.swap(completions->pending);
+        }
         for (auto& result : finished) {
             if (jobs > 0) {
                 --jobs;
             }
-            if (!Live() || result.epoch != epoch) { ++stale; continue; }
+            if (!Live() || result.epoch != epoch) {
+                ++stale;
+                continue;
+            }
             if (result.sourcePreflight) {
                 sourcePending = false;
-                if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) { ++stale; continue; }
+                if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) {
+                    ++stale;
+                    continue;
+                }
                 sourceTicket.reset();
-                if (!result.diagnostic.empty()) { diagnostic = std::move(result.diagnostic); continue; }
+                if (!result.diagnostic.empty()) {
+                    diagnostic = std::move(result.diagnostic);
+                    continue;
+                }
                 if (!SourceClosure(diagnostic)) {
                     continue;
                 }
@@ -584,7 +745,13 @@ struct WorldPartitionRuntime::Impl {
                     if (!allowed.contains(object.instanceId)) {
                         persistentIds.insert(object.instanceId);
                     }
-                for (const auto& id : result.objectIds) if (persistentIds.contains(id)) { diagnostic = "Cell ID collides with a persistent object: " + id; collision = true; break; }
+                for (const auto& id : result.objectIds) {
+                    if (persistentIds.contains(id)) {
+                        diagnostic = "Cell ID collides with a persistent object: " + id;
+                        collision = true;
+                        break;
+                    }
+                }
                 if (collision) {
                     continue;
                 }
@@ -598,20 +765,37 @@ struct WorldPartitionRuntime::Impl {
                     retiredSources.insert(id);
                 }
                 scene->DestroyGameObjects(roots);
-                if (!Live()) { ++stale; continue; }
-                sourcesToRetire.clear(); sourcesReady = true; diagnostic.clear();
+                if (!Live()) {
+                    ++stale;
+                    continue;
+                }
+                sourcesToRetire.clear();
+                sourcesReady = true;
+                diagnostic.clear();
                 continue;
             }
-            if (result.cell >= cells.size()) { ++stale; continue; }
+            if (result.cell >= cells.size()) {
+                ++stale;
+                continue;
+            }
             auto& cell = cells[result.cell];
-            if (result.attempt != cell.attempt || !cell.ticket || cell.ticket->canceled.load(std::memory_order_relaxed)) { ++stale; continue; }
+            if (result.attempt != cell.attempt || !cell.ticket || cell.ticket->canceled.load(std::memory_order_relaxed)) {
+                ++stale;
+                continue;
+            }
             cell.ticket.reset();
-            if (!result.diagnostic.empty() || result.text.empty()) { Fail(cell, result.diagnostic.empty() ? "Cell read was canceled" : std::move(result.diagnostic)); continue; }
+            if (!result.diagnostic.empty() || result.text.empty()) {
+                Fail(cell, result.diagnostic.empty() ? "Cell read was canceled" : std::move(result.diagnostic));
+                continue;
+            }
             if (SubmitTerrainReads(result)) {
                 continue;
             }
             const auto resident = ResidentBytes();
-            if (result.text.size() > settings.maxResidentBytes || resident - cell.bytes > settings.maxResidentBytes - result.text.size()) { Fail(cell, "Cell payload exceeds resident byte budget"); continue; }
+            if (result.text.size() > settings.maxResidentBytes || resident - cell.bytes > settings.maxResidentBytes - result.text.size()) {
+                Fail(cell, "Cell payload exceeds resident byte budget");
+                continue;
+            }
             cell.pendingText = std::move(result.text);
             (void)Acquire(cell, result.instanceReferences);
         }
@@ -622,21 +806,31 @@ struct WorldPartitionRuntime::Impl {
             return false;
         }
         if (cell.quarantined || !scene->CanDestroyOwnedGameObjects(cell.entities)) {
-            Fail(cell, "Cell replacement refused: detach nonowned descendants before changing representation"); return false;
+            Fail(cell, "Cell replacement refused: detach nonowned descendants before changing representation");
+            return false;
         }
         const auto progress = cell.pendingLeases.GetProgress();
         if (!progress.IsSettled()) {
             return false;
         }
-        if (progress.failed != 0) { Fail(cell, "A required cell dependency failed to load"); return false; }
+        if (progress.failed != 0) {
+            Fail(cell, "A required cell dependency failed to load");
+            return false;
+        }
         uint64_t bytes = cell.pendingText.size();
         for (const auto& reference : cell.pendingInstanceReferences) {
             const auto placements = asset::MeshInstancesResidentBytes(reference);
-            if (placements > settings.maxResidentBytes || bytes > settings.maxResidentBytes - placements) { Fail(cell, "Cell placements exceed resident byte budget"); return false; }
+            if (placements > settings.maxResidentBytes || bytes > settings.maxResidentBytes - placements) {
+                Fail(cell, "Cell placements exceed resident byte budget");
+                return false;
+            }
             bytes += placements;
         }
         const auto residentBytes = ResidentBytes();
-        if (bytes > settings.maxResidentBytes || residentBytes - cell.bytes > settings.maxResidentBytes - bytes) { Fail(cell, "Cell publication exceeds resident byte budget"); return false; }
+        if (bytes > settings.maxResidentBytes || residentBytes - cell.bytes > settings.maxResidentBytes - bytes) {
+            Fail(cell, "Cell publication exceeds resident byte budget");
+            return false;
+        }
 
         // 置換先の検証と追加が完了するまで元の表現を保持する。再利用する保存済み ID を隠すのはこの処理中だけ。
         std::vector<std::pair<EntityID, std::string>> hidden;
@@ -648,11 +842,21 @@ struct WorldPartitionRuntime::Impl {
         std::string error;
         const bool appended = AppendSceneForest(*scene, cell.pendingText, cell.pendingPath, nullptr, roots, entities, error);
         if (!appended || !Live()) {
-            if (Live()) for (const auto& [id, guid] : hidden) if (auto* object = scene->GetGameObject(id)) object->instanceId = guid;
-            Fail(cell, error.empty() ? "Scene changed while publishing a cell" : std::move(error)); return false;
+            if (Live()) {
+                for (const auto& [id, guid] : hidden) {
+                    if (auto* object = scene->GetGameObject(id)) {
+                        object->instanceId = guid;
+                    }
+                }
+            }
+            Fail(cell, error.empty() ? "Scene changed while publishing a cell" : std::move(error));
+            return false;
         }
         if (!scene->DestroyOwnedGameObjects(cell.entities)) {
-            if (!Live()) { Fail(cell, "Scene retired during cell replacement"); return false; }
+            if (!Live()) {
+                Fail(cell, "Scene retired during cell replacement");
+                return false;
+            }
             if (scene->DestroyOwnedGameObjects(entities)) {
                 for (const auto& [id, guid] : hidden) if (auto* object = scene->GetGameObject(id)) object->instanceId = guid;
                 Fail(cell, "Cell replacement refused because a callback attached a nonowned descendant");
@@ -664,7 +868,8 @@ struct WorldPartitionRuntime::Impl {
                 for (const auto& [id, guid] : hidden) if (auto* object = scene->GetGameObject(id)) object->instanceId = guid;
                 cell.entities.insert(cell.entities.end(), entities.begin(), entities.end());
                 cell.roots.insert(cell.roots.end(), roots.begin(), roots.end());
-                cell.quarantined = true; cell.state = WorldCellLoadState::FAILED;
+                cell.quarantined = true;
+                cell.state = WorldCellLoadState::FAILED;
                 cell.diagnostic = "Publication rollback retained an edited forest; detach foreign descendants before retrying";
                 std::string{}.swap(cell.pendingText);
             }
@@ -676,9 +881,15 @@ struct WorldPartitionRuntime::Impl {
         BindResidentMeshes(*scene, entities, *streamer, resources);
         auto oldLeases = std::move(cell.leases);
         auto oldInstances = std::move(cell.instanceReferences);
-        cell.roots = std::move(roots); cell.entities = std::move(entities); cell.bytes = bytes;
-        cell.resident = cell.pendingRepresentation; cell.state = WorldCellLoadState::RESIDENT;
-        cell.leases = std::move(cell.pendingLeases); std::string{}.swap(cell.pendingText); cell.pendingPath.clear(); cell.diagnostic.clear();
+        cell.roots = std::move(roots);
+        cell.entities = std::move(entities);
+        cell.bytes = bytes;
+        cell.resident = cell.pendingRepresentation;
+        cell.state = WorldCellLoadState::RESIDENT;
+        cell.leases = std::move(cell.pendingLeases);
+        std::string{}.swap(cell.pendingText);
+        cell.pendingPath.clear();
+        cell.diagnostic.clear();
         cell.instanceReferences = std::move(cell.pendingInstanceReferences);
         cell.pendingRepresentation = WorldCellRepresentation::UNLOADED;
         oldLeases.Release();
@@ -708,18 +919,34 @@ WorldPartitionRuntime::~WorldPartitionRuntime()
 bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest& manifest, const std::string& projectRoot,
     const WorldPartitionSettings& settings, std::string& diagnostic)
 {
-    const auto retained = RetainService(this); (void)retained;
-    if (m_impl->inUpdate || m_impl->inReset) { diagnostic = "A partition cannot be reconfigured during its publication or retirement callbacks"; return false; }
-    if (const auto found = Owners().find(&scene); found != Owners().end() && found->second != this) { diagnostic = "Another runtime already owns this Scene partition"; return false; }
+    const auto retained = RetainService(this);
+    (void)retained;
+    if (m_impl->inUpdate || m_impl->inReset) {
+        diagnostic = "A partition cannot be reconfigured during its publication or retirement callbacks";
+        return false;
+    }
+    if (const auto found = Owners().find(&scene); found != Owners().end() && found->second != this) {
+        diagnostic = "Another runtime already owns this Scene partition";
+        return false;
+    }
     if (!ValidateWorldPartitionManifest(manifest, diagnostic) || !ValidateWorldPartitionSettings(settings, diagnostic)) {
         return false;
     }
-    if (!manifest.sourceInstanceIds.empty() && !settings.retireSourceObjects) { diagnostic = "Authored source retirement is allowed only in an isolated Play scene"; return false; }
+    if (!manifest.sourceInstanceIds.empty() && !settings.retireSourceObjects) {
+        diagnostic = "Authored source retirement is allowed only in an isolated Play scene";
+        return false;
+    }
     std::error_code error;
     const auto suppliedRoot = util::path_util::FromUtf8(projectRoot);
-    if (!suppliedRoot.is_absolute()) { diagnostic = "World partition requires an absolute projectRoot"; return false; }
+    if (!suppliedRoot.is_absolute()) {
+        diagnostic = "World partition requires an absolute projectRoot";
+        return false;
+    }
     const auto root = std::filesystem::weakly_canonical(suppliedRoot, error);
-    if (error || root.empty() || !root.is_absolute()) { diagnostic = "World partition requires an absolute projectRoot"; return false; }
+    if (error || root.empty() || !root.is_absolute()) {
+        diagnostic = "World partition requires an absolute projectRoot";
+        return false;
+    }
     const auto rootText = util::path_util::ToUtf8(root);
     for (const auto& cell : manifest.cells) {
         std::string resolved;
@@ -742,49 +969,82 @@ bool WorldPartitionRuntime::Configure(Scene& scene, const WorldPartitionManifest
     }
     for (const auto& [id, entity] : sources) {
         auto* object = scene.GetGameObject(entity);
-        if (!object) { diagnostic = "Missing authored source object: " + id; return false; }
-        if (!CanRetireAuthoredSource(*object)) { diagnostic = "Source whitelist includes an always-loaded or scripted object"; return false; }
+        if (!object) {
+            diagnostic = "Missing authored source object: " + id;
+            return false;
+        }
+        if (!CanRetireAuthoredSource(*object)) {
+            diagnostic = "Source whitelist includes an always-loaded or scripted object";
+            return false;
+        }
         for (int i = 0; i < object->GetChildCount(); ++i) {
             const auto* value = object->GetChild(i);
-            if (value && !sources.contains(value->instanceId)) { diagnostic = "Source whitelist is not a closed descendant forest"; return false; }
+            if (value && !sources.contains(value->instanceId)) {
+                diagnostic = "Source whitelist is not a closed descendant forest";
+                return false;
+            }
         }
     }
     auto nextManifest = manifest;
     const auto nextSettings = settings;
     const auto expectedGeneration = scene.GetRenderSceneGeneration();
     Reset();
-    if (m_impl->scene || !m_impl->cells.empty()) { diagnostic = "Previous cell ownership is unsafe; detach foreign descendants before reconfiguring"; return false; }
-    if (scene.GetRenderSceneGeneration() != expectedGeneration) { diagnostic = "Scene changed while retiring the previous partition"; return false; }
+    if (m_impl->scene || !m_impl->cells.empty()) {
+        diagnostic = "Previous cell ownership is unsafe; detach foreign descendants before reconfiguring";
+        return false;
+    }
+    if (scene.GetRenderSceneGeneration() != expectedGeneration) {
+        diagnostic = "Scene changed while retiring the previous partition";
+        return false;
+    }
     auto& state = *m_impl;
     if (!sameRetiredScene) {
         state.retiredSources.clear();
     }
-    state.scene = &scene; state.generation = scene.GetRenderSceneGeneration(); state.retiredScene = &scene; state.retiredGeneration = state.generation;
+    state.scene = &scene;
+    state.generation = scene.GetRenderSceneGeneration();
+    state.retiredScene = &scene;
+    state.retiredGeneration = state.generation;
     Owners()[&scene] = this;
-    state.manifest = std::move(nextManifest); state.settings = nextSettings; state.projectRoot = rootText; state.diagnostic.clear(); state.hostDiagnostic = false;
-    state.sourcesToRetire = std::move(sources); state.sourcesReady = state.manifest.sourceInstanceIds.empty() || state.sourcesToRetire.empty();
+    state.manifest = std::move(nextManifest);
+    state.settings = nextSettings;
+    state.projectRoot = rootText;
+    state.diagnostic.clear();
+    state.hostDiagnostic = false;
+    state.sourcesToRetire = std::move(sources);
+    state.sourcesReady = state.manifest.sourceInstanceIds.empty() || state.sourcesToRetire.empty();
     for (const auto& spec : state.manifest.cells) {
-        state.index.emplace(spec.id, state.cells.size()); state.cells.emplace_back(); state.cells.back().spec = spec;
+        state.index.emplace(spec.id, state.cells.size());
+        state.cells.emplace_back();
+        state.cells.back().spec = spec;
     }
     if (!state.sourcesReady && state.jobs < state.settings.maxConcurrentLoads) {
         state.SubmitSourcePreflight();
     }
-    diagnostic.clear(); return true;
+    diagnostic.clear();
+    return true;
 }
 
 bool WorldPartitionRuntime::Open(Scene& scene, const std::string& reference, const WorldPartitionSettings& settings, std::string& diagnostic)
 {
-    const auto retained = RetainService(this); (void)retained;
+    const auto retained = RetainService(this);
+    (void)retained;
     const auto fail = [&] { m_impl->diagnostic = diagnostic; return false; };
     const std::string manifestReference = reference;
     const auto path = asset::AssetManager::ResolveAssetPath(manifestReference);
-    if (path.empty()) { diagnostic = "Cannot resolve world manifest reference"; return fail(); }
+    if (path.empty()) {
+        diagnostic = "Cannot resolve world manifest reference";
+        return fail();
+    }
     WorldPartitionManifest manifest;
     if (!LoadWorldPartitionManifest(path, manifest, diagnostic)) {
         return fail();
     }
     const auto root = asset::AssetDatabase::ProjectRoot();
-    if (root.empty()) { diagnostic = "AssetDatabase project is not initialized"; return fail(); }
+    if (root.empty()) {
+        diagnostic = "AssetDatabase project is not initialized";
+        return fail();
+    }
     if (!Configure(scene, manifest, root, settings, diagnostic)) {
         return fail();
     }
@@ -794,7 +1054,8 @@ bool WorldPartitionRuntime::Open(Scene& scene, const std::string& reference, con
 
 void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::ResourceManager* resources)
 {
-    const auto retained = RetainService(this); (void)retained;
+    const auto retained = RetainService(this);
+    (void)retained;
     auto& state = *m_impl;
     if (state.inUpdate || state.inReset) {
         return;
@@ -803,14 +1064,27 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
     struct UpdateScope {
         WorldPartitionRuntime& owner;
         Impl& state;
-        ~UpdateScope() { state.inUpdate = false; if (state.resetRequested) { state.resetRequested = false; owner.Reset(); } }
+        ~UpdateScope()
+        {
+            state.inUpdate = false;
+            if (state.resetRequested) {
+                state.resetRequested = false;
+                owner.Reset();
+            }
+        }
     } scope{*this, state};
     if (resources && state.Live()) {
         state.scene->SetResourceManager(resources);
     }
     state.Drain();
-    if (!state.Live()) { DetachRetiredScene(); return; }
-    if (!math::IsFinite(source)) { state.diagnostic = "Streaming source position must be finite"; return; }
+    if (!state.Live()) {
+        DetachRetiredScene();
+        return;
+    }
+    if (!math::IsFinite(source)) {
+        state.diagnostic = "Streaming source position must be finite";
+        return;
+    }
     state.source = source;
     if (!state.sourcesReady) {
         if (!state.sourcePending && state.diagnostic.empty() && state.jobs < state.settings.maxConcurrentLoads) {
@@ -833,14 +1107,20 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
             const float farThreshold = state.settings.hlodDistance + (cell.resident != WorldCellRepresentation::UNLOADED ? state.settings.hysteresis : 0.0f);
             if (distance <= nearThreshold) {
                 target = WorldCellRepresentation::NEAR;
+            } else if (distance <= farThreshold && !cell.spec.hlodPath.empty()) {
+                target = WorldCellRepresentation::HLOD;
             }
-            else if (distance <= farThreshold && !cell.spec.hlodPath.empty()) target = WorldCellRepresentation::HLOD;
         }
         if (target != cell.desired) {
-            state.Cancel(cell); cell.desired = target; cell.diagnostic.clear();
+            state.Cancel(cell);
+            cell.desired = target;
+            cell.diagnostic.clear();
             cell.state = cell.resident == WorldCellRepresentation::UNLOADED ? WorldCellLoadState::UNLOADED : WorldCellLoadState::RESIDENT;
         }
-        if (cell.quarantined) { cell.state = WorldCellLoadState::FAILED; cell.diagnostic = "Detach foreign descendants from the retained forest before retrying"; }
+        if (cell.quarantined) {
+            cell.state = WorldCellLoadState::FAILED;
+            cell.diagnostic = "Detach foreign descendants from the retained forest before retrying";
+        }
         if (target != WorldCellRepresentation::UNLOADED) {
             wanted.emplace_back(distance, i);
         }
@@ -898,13 +1178,26 @@ void WorldPartitionRuntime::Update(const math::Vector3& source, renderer::Resour
 
 bool WorldPartitionRuntime::RequestCell(WorldCellId id, WorldCellRepresentation representation, std::string& diagnostic)
 {
-    const auto retained = RetainService(this); (void)retained;
-    if (m_impl->inReset) { diagnostic = "Cell controls are unavailable during retirement callbacks"; return false; }
+    const auto retained = RetainService(this);
+    (void)retained;
+    if (m_impl->inReset) {
+        diagnostic = "Cell controls are unavailable during retirement callbacks";
+        return false;
+    }
     const auto found = m_impl->index.find(id);
-    if (found == m_impl->index.end()) { diagnostic = "Cell is not present in the manifest"; return false; }
+    if (found == m_impl->index.end()) {
+        diagnostic = "Cell is not present in the manifest";
+        return false;
+    }
     auto& cell = m_impl->cells[found->second];
-    if (representation != WorldCellRepresentation::UNLOADED && representation != WorldCellRepresentation::NEAR && representation != WorldCellRepresentation::HLOD) { diagnostic = "Unknown cell representation"; return false; }
-    if (representation == WorldCellRepresentation::HLOD && cell.spec.hlodPath.empty()) { diagnostic = "Cell has no HLOD payload"; return false; }
+    if (representation != WorldCellRepresentation::UNLOADED && representation != WorldCellRepresentation::NEAR && representation != WorldCellRepresentation::HLOD) {
+        diagnostic = "Unknown cell representation";
+        return false;
+    }
+    if (representation == WorldCellRepresentation::HLOD && cell.spec.hlodPath.empty()) {
+        diagnostic = "Cell has no HLOD payload";
+        return false;
+    }
     cell.overrideRepresentation = representation;
     if (representation == WorldCellRepresentation::UNLOADED) {
         cell.desired = representation;
@@ -912,15 +1205,23 @@ bool WorldPartitionRuntime::RequestCell(WorldCellId id, WorldCellRepresentation 
             m_impl->inUpdate = true;
             m_impl->Unload(cell);
             m_impl->inUpdate = false;
-            if (m_impl->resetRequested) { m_impl->resetRequested = false; Reset(); }
+            if (m_impl->resetRequested) {
+                m_impl->resetRequested = false;
+                Reset();
+            }
         }
     }
-    diagnostic.clear(); return true;
+    diagnostic.clear();
+    return true;
 }
 bool WorldPartitionRuntime::ClearCellOverride(WorldCellId id)
 {
-    const auto found = m_impl->index.find(id); if (found == m_impl->index.end()) return false;
-    m_impl->cells[found->second].overrideRepresentation.reset(); return true;
+    const auto found = m_impl->index.find(id);
+    if (found == m_impl->index.end()) {
+        return false;
+    }
+    m_impl->cells[found->second].overrideRepresentation.reset();
+    return true;
 }
 void WorldPartitionRuntime::RetryFailed()
 {
@@ -932,7 +1233,8 @@ void WorldPartitionRuntime::RetryFailed()
         if (cell.quarantined && !state.Unload(cell)) {
             continue;
         }
-        cell.state = WorldCellLoadState::QUEUED; cell.diagnostic.clear();
+        cell.state = WorldCellLoadState::QUEUED;
+        cell.diagnostic.clear();
     }
     if (!state.sourcesReady && !state.sourcePending && state.Live()) {
         state.diagnostic.clear();
@@ -944,18 +1246,23 @@ void WorldPartitionRuntime::RetryFailed()
 void WorldPartitionRuntime::Reset()
 {
     auto& state = *m_impl;
-    if (state.inUpdate) { state.resetRequested = true; return; }
+    if (state.inUpdate) {
+        state.resetRequested = true;
+        return;
+    }
     if (state.inReset) {
         return;
     }
-    const auto retained = RetainService(this); (void)retained;
+    const auto retained = RetainService(this);
+    (void)retained;
     state.inReset = true;
     auto* previousScene = state.scene;
     ++state.epoch;
     if (state.sourceTicket) {
         state.sourceTicket->canceled.store(true, std::memory_order_relaxed);
     }
-    state.sourceTicket.reset(); state.sourcePending = false;
+    state.sourceTicket.reset();
+    state.sourcePending = false;
     for (auto& cell : state.cells) {
         state.Cancel(cell);
     }
@@ -964,11 +1271,16 @@ void WorldPartitionRuntime::Reset()
         if (!state.scene->CanDestroyOwnedGameObjects(cell.entities)) {
             cell.state = WorldCellLoadState::FAILED;
             cell.diagnostic = "Cell retirement refused: detach nonowned descendants first";
-            state.diagnostic = cell.diagnostic; safe = false;
+            state.diagnostic = cell.diagnostic;
+            safe = false;
         }
     }
     if (safe && state.Live()) for (auto& cell : state.cells) {
-        if (!state.Unload(cell)) { state.diagnostic = cell.diagnostic; safe = false; break; }
+            if (!state.Unload(cell)) {
+                state.diagnostic = cell.diagnostic;
+                safe = false;
+                break;
+            }
         if (!state.Live()) {
             break;
         }
@@ -979,7 +1291,8 @@ void WorldPartitionRuntime::Reset()
         }
         state.scene = nullptr;
         for (auto& cell : state.cells) {
-            cell.leases.Release(); cell.pendingLeases.Release();
+            cell.leases.Release();
+            cell.pendingLeases.Release();
             for (const auto& reference : cell.instanceReferences) {
                 state.EvictPlacements(reference);
             }
@@ -987,12 +1300,23 @@ void WorldPartitionRuntime::Reset()
                 state.EvictPlacements(reference);
             }
         }
-        state.cells.clear(); state.index.clear(); state.sourcesToRetire.clear(); state.sourcesReady = true;
-        state.manifest = {}; state.manifestPath.clear(); state.diagnostic.clear();
+        state.cells.clear();
+        state.index.clear();
+        state.sourcesToRetire.clear();
+        state.sourcesReady = true;
+        state.manifest = {};
+        state.manifestPath.clear();
+        state.diagnostic.clear();
     }
     {
         std::scoped_lock lock(state.completions->mutex);
-        for (const auto& completion : state.completions->pending) { (void)completion; if (state.jobs > 0) --state.jobs; ++state.stale; }
+        for (const auto& completion : state.completions->pending) {
+            (void)completion;
+            if (state.jobs > 0) {
+                --state.jobs;
+            }
+            ++state.stale;
+        }
         state.completions->pending.clear();
     }
     state.inReset = false;
@@ -1005,17 +1329,36 @@ void WorldPartitionRuntime::DetachRetiredScene()
         Owners().erase(found);
     }
     state.scene = nullptr;
-    Reset(); state.retiredSources.clear(); state.retiredScene = nullptr; state.retiredGeneration = 0;
+    Reset();
+    state.retiredSources.clear();
+    state.retiredScene = nullptr;
+    state.retiredGeneration = 0;
 }
 WorldPartitionStatus WorldPartitionRuntime::Status() const
 {
-    const auto& state = *m_impl; WorldPartitionStatus out;
-    out.configured = state.scene != nullptr; out.manifestPath = state.manifestPath; out.diagnostic = state.diagnostic;
-    out.grid = state.manifest.grid; out.settings = state.settings; out.revision = state.manifest.revision; out.source = state.source; out.loadsInFlight = state.jobs; out.staleCompletionsDropped = state.stale;
+    const auto& state = *m_impl;
+    WorldPartitionStatus out;
+    out.configured = state.scene != nullptr;
+    out.manifestPath = state.manifestPath;
+    out.diagnostic = state.diagnostic;
+    out.grid = state.manifest.grid;
+    out.settings = state.settings;
+    out.revision = state.manifest.revision;
+    out.source = state.source;
+    out.loadsInFlight = state.jobs;
+    out.staleCompletionsDropped = state.stale;
     for (const auto& cell : state.cells) {
-        WorldPartitionCellStatus value; value.id = cell.spec.id; value.desired = cell.desired; value.resident = cell.resident; value.state = cell.state;
-        value.revision = cell.spec.revision; value.residentBytes = cell.bytes; value.objectCount = static_cast<uint32_t>(cell.entities.size()); value.diagnostic = cell.diagnostic;
-        out.cells.push_back(std::move(value)); out.residentBytes += cell.bytes;
+        WorldPartitionCellStatus value;
+        value.id = cell.spec.id;
+        value.desired = cell.desired;
+        value.resident = cell.resident;
+        value.state = cell.state;
+        value.revision = cell.spec.revision;
+        value.residentBytes = cell.bytes;
+        value.objectCount = static_cast<uint32_t>(cell.entities.size());
+        value.diagnostic = cell.diagnostic;
+        out.cells.push_back(std::move(value));
+        out.residentBytes += cell.bytes;
         if (cell.resident == WorldCellRepresentation::NEAR) {
             ++out.residentNear;
         }
@@ -1025,32 +1368,47 @@ WorldPartitionStatus WorldPartitionRuntime::Status() const
     }
     return out;
 }
-const WorldPartitionManifest& WorldPartitionRuntime::Manifest() const { return m_impl->manifest; }
+const WorldPartitionManifest& WorldPartitionRuntime::Manifest() const
+{
+    return m_impl->manifest;
+}
 
 WorldPartitionRuntime& GetWorldPartitionRuntime(Scene& scene)
 {
     if (const auto found = Owners().find(&scene); found != Owners().end()) {
         return *found->second;
     }
-    auto& service = Services()[&scene]; if (!service) service = std::make_shared<WorldPartitionRuntime>(); return *service;
+    auto& service = Services()[&scene];
+    if (!service) {
+        service = std::make_shared<WorldPartitionRuntime>();
+    }
+    return *service;
 }
 const WorldPartitionRuntime* FindWorldPartitionRuntime(const Scene& scene)
 {
     if (const auto found = Owners().find(&scene); found != Owners().end()) {
         return found->second;
     }
-    const auto found = Services().find(&scene); return found == Services().end() ? nullptr : found->second.get();
+    const auto found = Services().find(&scene);
+    return found == Services().end() ? nullptr : found->second.get();
 }
 void ForgetWorldPartitionRuntime(Scene& scene)
 {
     WorldPartitionRuntime* owner = nullptr;
-    if (const auto found = Owners().find(&scene); found != Owners().end()) { owner = found->second; Owners().erase(found); }
+    if (const auto found = Owners().find(&scene); found != Owners().end()) {
+        owner = found->second;
+        Owners().erase(found);
+    }
     std::shared_ptr<WorldPartitionRuntime> retained;
-    if (const auto found = Services().find(&scene); found != Services().end()) { retained = std::move(found->second); Services().erase(found); }
+    if (const auto found = Services().find(&scene); found != Services().end()) {
+        retained = std::move(found->second);
+        Services().erase(found);
+    }
     if (owner) {
         owner->DetachRetiredScene();
+    } else if (retained) {
+        retained->DetachRetiredScene();
     }
-    else if (retained) retained->DetachRetiredScene();
 }
 void TransferWorldPartitionRuntime(Scene& source, Scene& destination)
 {
@@ -1059,46 +1417,68 @@ void TransferWorldPartitionRuntime(Scene& source, Scene& destination)
         return;
     }
     auto* runtime = found->second;
-    Owners().erase(found); Owners()[&destination] = runtime;
+    Owners().erase(found);
+    Owners()[&destination] = runtime;
     if (const auto service = Services().find(&source); service != Services().end()) {
-        auto retained = std::move(service->second); Services().erase(service); Services()[&destination] = std::move(retained);
+        auto retained = std::move(service->second);
+        Services().erase(service);
+        Services()[&destination] = std::move(retained);
     }
     auto& state = *runtime->m_impl;
-    state.scene = &destination; state.generation = destination.GetRenderSceneGeneration(); ++state.epoch;
-    state.retiredScene = &destination; state.retiredGeneration = state.generation;
+    state.scene = &destination;
+    state.generation = destination.GetRenderSceneGeneration();
+    ++state.epoch;
+    state.retiredScene = &destination;
+    state.retiredGeneration = state.generation;
     if (state.sourceTicket) {
         state.sourceTicket->canceled.store(true, std::memory_order_relaxed);
     }
-    state.sourceTicket.reset(); state.sourcePending = false;
-    for (auto& cell : state.cells) { state.Cancel(cell); cell.state = cell.resident == WorldCellRepresentation::UNLOADED ? WorldCellLoadState::UNLOADED : WorldCellLoadState::RESIDENT; }
+    state.sourceTicket.reset();
+    state.sourcePending = false;
+    for (auto& cell : state.cells) {
+        state.Cancel(cell);
+        cell.state = cell.resident == WorldCellRepresentation::UNLOADED ? WorldCellLoadState::UNLOADED : WorldCellLoadState::RESIDENT;
+    }
 }
 void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resources, bool playing)
 {
     WorldPartitionComponent* component = nullptr;
     for (const auto id : scene.GetEntities<WorldPartitionComponent>()) {
-        auto* owner = scene.GetGameObject(id); auto* candidate = scene.GetComponent<WorldPartitionComponent>(id);
+        auto* owner = scene.GetGameObject(id);
+        auto* candidate = scene.GetComponent<WorldPartitionComponent>(id);
         if (!owner || !owner->activeInHierarchy() || !candidate || !candidate->enabled) {
             continue;
         }
         if (component) {
             auto& state = *GetWorldPartitionRuntime(scene).m_impl;
-            state.diagnostic = "Only one active WorldPartitionComponent may control a Scene"; state.hostDiagnostic = true;
+            state.diagnostic = "Only one active WorldPartitionComponent may control a Scene";
+            state.hostDiagnostic = true;
             return;
         }
         component = candidate;
     }
     if (!component || component->manifestPath.empty() || (!playing && !component->streamInEditor)) {
-        const auto found = Services().find(&scene); if (found != Services().end()) found->second->Reset(); return;
+        const auto found = Services().find(&scene);
+        if (found != Services().end()) {
+            found->second->Reset();
+        }
+        return;
     }
     auto componentSnapshot = *component;
     component = &componentSnapshot;
     auto& runtime = GetWorldPartitionRuntime(scene);
     const auto retained = RetainService(&runtime);
     (void)retained;
-    if (runtime.m_impl->hostDiagnostic) { runtime.m_impl->diagnostic.clear(); runtime.m_impl->hostDiagnostic = false; }
+    if (runtime.m_impl->hostDiagnostic) {
+        runtime.m_impl->diagnostic.clear();
+        runtime.m_impl->hostDiagnostic = false;
+    }
     WorldPartitionSettings settings;
-    settings.nearDistance = component->nearDistance; settings.hlodDistance = component->hlodDistance; settings.hysteresis = component->hysteresis;
-    settings.maxConcurrentLoads = static_cast<uint32_t>(component->maxConcurrentLoads); settings.maxPublishesPerFrame = static_cast<uint32_t>(component->maxPublishesPerFrame);
+    settings.nearDistance = component->nearDistance;
+    settings.hlodDistance = component->hlodDistance;
+    settings.hysteresis = component->hysteresis;
+    settings.maxConcurrentLoads = static_cast<uint32_t>(component->maxConcurrentLoads);
+    settings.maxPublishesPerFrame = static_cast<uint32_t>(component->maxPublishesPerFrame);
     settings.maxResidentCells = static_cast<uint32_t>(component->maxResidentCells);
     settings.maxCellBytes = component->maxCellMegabytes > 0 ? static_cast<uint64_t>(component->maxCellMegabytes) * 1024ull * 1024ull : 0;
     settings.maxResidentBytes = component->maxResidentMegabytes > 0 ? static_cast<uint64_t>(component->maxResidentMegabytes) * 1024ull * 1024ull : 0;
@@ -1113,13 +1493,19 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         const auto path = asset::AssetManager::ResolveAssetPath(component->manifestPath);
         WorldPartitionManifest manifest;
         if (path.empty() || !LoadWorldPartitionManifest(path, manifest, error)) {
-            runtime.m_impl->diagnostic = error.empty() ? "Cannot resolve world partition manifest" : error; runtime.m_impl->hostDiagnostic = true; return;
+            runtime.m_impl->diagnostic = error.empty() ? "Cannot resolve world partition manifest" : error;
+            runtime.m_impl->hostDiagnostic = true;
+            return;
         }
         if (!matchesGrid(manifest.grid)) {
-            runtime.m_impl->diagnostic = "World manifest grid differs from the authoring grid; rebake world cells before streaming"; runtime.m_impl->hostDiagnostic = true; return;
+            runtime.m_impl->diagnostic = "World manifest grid differs from the authoring grid; rebake world cells before streaming";
+            runtime.m_impl->hostDiagnostic = true;
+            return;
         }
         if (!runtime.Configure(scene, manifest, asset::AssetDatabase::ProjectRoot(), settings, error)) {
-            runtime.m_impl->diagnostic = error; runtime.m_impl->hostDiagnostic = true; return;
+            runtime.m_impl->diagnostic = error;
+            runtime.m_impl->hostDiagnostic = true;
+            return;
         }
         runtime.m_impl->manifestPath = component->manifestPath;
     }
@@ -1130,12 +1516,18 @@ void UpdateWorldPartitionRuntime(Scene& scene, renderer::ResourceManager* resour
         if (!component->sourceCamera.guid.empty()) {
             const auto* camera = sourceObject ? sourceObject->GetComponent<CameraComponent>() : nullptr;
             if (!sourceObject || !sourceObject->activeInHierarchy() || !camera || !camera->enabled) {
-                runtime.m_impl->diagnostic = "Configured streaming source must be an active CameraComponent"; runtime.m_impl->hostDiagnostic = true; return;
+                runtime.m_impl->diagnostic = "Configured streaming source must be an active CameraComponent";
+                runtime.m_impl->hostDiagnostic = true;
+                return;
             }
         }
         if (!sourceObject) for (const auto id : scene.GetEntities<CameraComponent>()) {
-            auto* owner = scene.GetGameObject(id); const auto* camera = scene.GetComponent<CameraComponent>(id);
-            if (owner && owner->activeInHierarchy() && camera && camera->enabled && camera->isMain) { sourceObject = owner; break; }
+                auto* owner = scene.GetGameObject(id);
+                const auto* camera = scene.GetComponent<CameraComponent>(id);
+                if (owner && owner->activeInHierarchy() && camera && camera->enabled && camera->isMain) {
+                    sourceObject = owner;
+                    break;
+                }
         }
         if (sourceObject) {
             source = sourceObject->transform.worldPosition;

@@ -122,8 +122,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
     if (m_commandPaletteQuery[0] == '\0') {
         for (const std::string& sp : m_settings.sceneFile.recent) {
             const bool exists = util::file_io::Exists(sp);
-            add("Recent", util::path_util::GetFilename(sp),
-                [this, sp] { m_sceneDocument->RequestOpenScenePath(sp); }, exists, util::path_util::GetDirectory(sp));
+            add("Recent", util::path_util::GetFilename(sp), [this, sp] { m_sceneDocument->RequestOpenScenePath(sp); }, exists, util::path_util::GetDirectory(sp));
         }
     }
 
@@ -149,9 +148,7 @@ void EditorApp::DrawCommandPalette(EditorContext& ctx)
             // 値ごとに 1 行へ展開すれば普通の操作として扱えるため例外にする。
             const std::vector<OpParam>& params = op.params;
             const bool singleEnumParam =
-                params.size() >= 1 && params[0].required && !params[0].enumValues.empty()
-                && std::none_of(params.begin() + 1, params.end(),
-                                [](const OpParam& p) { return p.required; });
+                params.size() >= 1 && params[0].required && !params[0].enumValues.empty() && std::none_of(params.begin() + 1, params.end(), [](const OpParam& p) { return p.required; });
 
             if (singleEnumParam) {
                 const std::string id        = op.id;

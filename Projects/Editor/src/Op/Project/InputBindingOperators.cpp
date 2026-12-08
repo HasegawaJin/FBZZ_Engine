@@ -29,9 +29,21 @@ bool ValidBindings(const std::vector<input::InputBinding>& bindings)
             return false;
         }
         switch (binding.source) {
-        case input::BindingSource::KEY: if (binding.code > 255) return false; break;
-        case input::BindingSource::MOUSE_BUTTON: if (binding.code > 2) return false; break;
-        case input::BindingSource::MOUSE_AXIS: if (binding.code > 2) return false; break;
+        case input::BindingSource::KEY:
+            if (binding.code > 255) {
+                return false;
+            }
+            break;
+        case input::BindingSource::MOUSE_BUTTON:
+            if (binding.code > 2) {
+                return false;
+            }
+            break;
+        case input::BindingSource::MOUSE_AXIS:
+            if (binding.code > 2) {
+                return false;
+            }
+            break;
         case input::BindingSource::GAMEPAD_BUTTON:
             if (binding.code >= static_cast<unsigned>(input::GamepadButton::COUNT)) {
                 return false;
@@ -42,7 +54,8 @@ bool ValidBindings(const std::vector<input::InputBinding>& bindings)
                 return false;
             }
             break;
-        default: return false;
+        default:
+            return false;
         }
     }
     return true;

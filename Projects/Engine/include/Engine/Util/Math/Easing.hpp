@@ -30,7 +30,11 @@ struct Easing {
     /// @name Cubic (3次)
     /// @{
     static inline float EaseInCubic   (float t) { return t * t * t; }
-    static inline float EaseOutCubic  (float t) { float u = 1.0f - t; return 1.0f - u*u*u; }
+    static inline float EaseOutCubic(float t)
+    {
+        float u = 1.0f - t;
+        return 1.0f - u * u * u;
+    }
     static inline float EaseInOutCubic(float t) {
         return (t < 0.5f) ? 4.0f * t * t * t
                            : 1.0f - std::pow(-2.0f * t + 2.0f, 3.0f) * 0.5f;

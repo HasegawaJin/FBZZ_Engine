@@ -27,6 +27,7 @@ class CallHits {
 public:
     void Hit(RendererCall call) { m_counts[static_cast<size_t>(call)].fetch_add(1); }
     int Get(RendererCall call) const { return m_counts[static_cast<size_t>(call)].load(); }
+
 private:
     std::array<std::atomic<int>, renderer::RENDERER_CALL_COUNT> m_counts{}; ///< 呼び出しごとの到達回数。
 };

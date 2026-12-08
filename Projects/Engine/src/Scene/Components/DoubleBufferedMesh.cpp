@@ -7,8 +7,14 @@
 #include <utility>
 
 namespace fbzz::scene {
-DoubleBufferedMesh::~DoubleBufferedMesh() { Reset(); }
-DoubleBufferedMesh::DoubleBufferedMesh(DoubleBufferedMesh&& other) noexcept { *this = std::move(other); }
+DoubleBufferedMesh::~DoubleBufferedMesh()
+{
+    Reset();
+}
+DoubleBufferedMesh::DoubleBufferedMesh(DoubleBufferedMesh&& other) noexcept
+{
+    *this = std::move(other);
+}
 DoubleBufferedMesh& DoubleBufferedMesh::operator=(DoubleBufferedMesh&& other) noexcept
 {
     if (this == &other) {

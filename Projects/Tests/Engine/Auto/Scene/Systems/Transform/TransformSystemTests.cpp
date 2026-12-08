@@ -443,7 +443,9 @@ TEST_F(TransformSystemTest, PrePhysicsInitializesChunkedBodiesAndPreservesExisti
         object.transform.position = {static_cast<float>(index + 10), 0.0f, 0.0f};
         scene::RigidBodyComponent body;
         body.rigidBody = std::make_unique<physics::RigidBody>();
-        if (index == 0) body.enabled = false;
+        if (index == 0) {
+            body.enabled = false;
+        }
         if (index == 64) {
             body.rigidBody->SetPosition({99.0f, 0.0f, 0.0f});
             body.ResetPhysicsSyncState({99.0f, 0.0f, 0.0f}, math::Quaternion::Identity());
@@ -461,7 +463,9 @@ TEST_F(TransformSystemTest, PrePhysicsInitializesChunkedBodiesAndPreservesExisti
         const math::Vector3 expected{index == 0 ? 0.0f : index == 64 ? 99.0f : static_cast<float>(index + 10), 0.0f, 0.0f};
         EXPECT_VEC3_NEAR(body.rigidBody->GetPosition(), expected, testkit::kTolerance);
         EXPECT_EQ(body.hasPhysicsSyncState, index != 0);
-        if (index != 0) EXPECT_VEC3_NEAR(body.lastPhysicsPosition, expected, testkit::kTolerance);
+        if (index != 0) {
+            EXPECT_VEC3_NEAR(body.lastPhysicsPosition, expected, testkit::kTolerance);
+        }
         ++index;
     }
 }

@@ -136,17 +136,24 @@ math::Vector3 ClosestWeights(const math::Vector3& p, const math::Vector3& a,
         return {0,1,0};
     }
     const float vc = d1*d4-d3*d2;
-    if (vc <= 0 && d1 >= 0 && d3 <= 0) { const float t = d1/(d1-d3); return {1-t,t,0}; }
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+        const float t = d1 / (d1 - d3);
+        return {1 - t, t, 0};
+    }
     const auto cp = p-c;
     const float d5 = Vector3::Dot(ab, cp), d6 = Vector3::Dot(ac, cp);
     if (d6 >= 0 && d5 <= d6) {
         return {0,0,1};
     }
     const float vb = d5*d2-d1*d6;
-    if (vb <= 0 && d2 >= 0 && d6 <= 0) { const float t = d2/(d2-d6); return {1-t,0,t}; }
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+        const float t = d2 / (d2 - d6);
+        return {1 - t, 0, t};
+    }
     const float va = d3*d6-d5*d4;
     if (va <= 0 && d4-d3 >= 0 && d5-d6 >= 0) {
-        const float t = (d4-d3)/((d4-d3)+(d5-d6)); return {0,1-t,t};
+        const float t = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return {0, 1 - t, t};
     }
     const float sum = va+vb+vc;
     return {va/sum,vb/sum,vc/sum};
@@ -235,7 +242,9 @@ bool BindClothRenderMesh(const ClothAsset& simulation, const renderer::Mesh& ren
         bool found = false;
         for (size_t i = 0; i < result.simulationIndices.size(); i += 3) {
             const uint32_t ia = result.simulationIndices[i], ib = result.simulationIndices[i+1], ic = result.simulationIndices[i+2];
-            const auto& a = result.particles[ia]; const auto& b = result.particles[ib]; const auto& c = result.particles[ic];
+            const auto& a = result.particles[ia];
+            const auto& b = result.particles[ib];
+            const auto& c = result.particles[ic];
             const auto w = ClosestWeights(vertex.position,a,b,c);
             const auto delta = vertex.position-(a*w.x+b*w.y+c*w.z);
             const float distance = delta.LengthSq();

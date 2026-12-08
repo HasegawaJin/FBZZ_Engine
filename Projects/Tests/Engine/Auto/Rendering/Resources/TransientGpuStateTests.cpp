@@ -60,7 +60,8 @@ protected:
 TEST_F(TransientGpuStateTest, ComponentAndUndoValueCopiesKeepSettingsWithoutOwningTheSourcePalette)
 {
     scene::AnimatorComponent source;
-    source.skinningBuffer = Constant(); source.prevSkinningBuffer = Constant();
+    source.skinningBuffer = Constant();
+    source.prevSkinningBuffer = Constant();
     source.speed = 2.0f;
     const auto handle = source.skinningBuffer.Get();
     const std::any undo = source;
@@ -108,10 +109,12 @@ TEST_F(TransientGpuStateTest, SkinnedCopiesRetainRequestedWeightsAndRebuildEvery
 TEST_F(TransientGpuStateTest, ParticleCopiesRestartCpuHistoryAndResetOwnedAndBorrowedGpuState)
 {
     scene::ParticleEmitter source;
-    source.runtime.gpuEmitterCB = Constant(); source.runtime.renderCB = Constant();
+    source.runtime.gpuEmitterCB = Constant();
+    source.runtime.renderCB = Constant();
     source.runtime.gpuParticleBuffer = m_resources->Buffers().CreateStructured(nullptr, 8, 16);
     source.runtime.gpuSpawnBuffer = source.runtime.gpuParticleBuffer;
-    source.runtime.gpuInitialized = true; source.runtime.gpuCapacity = 8;
+    source.runtime.gpuInitialized = true;
+    source.runtime.gpuCapacity = 8;
     source.runtime.particles.resize(1);
     source.runtime.particles[0].age = 0.5f;
     source.settings.emitRate = 23.0f;
@@ -141,7 +144,8 @@ TEST_F(TransientGpuStateTest, TrailAndSampleCopiesRecreateBuffersWithoutAnExtern
     scene::MeshTrailComponent source;
     source.duration = 1.5f;
     source.meshTrailCB = Constant();
-    source.samples.resize(1); source.samples[0].skinningCB = Constant();
+    source.samples.resize(1);
+    source.samples[0].skinningCB = Constant();
     source.samples[0].skinningCBDirty = false;
     source.samples[0].boneMatrices.push_back(math::Matrix4::Identity());
     const auto sample = source.samples[0];
@@ -172,7 +176,8 @@ TEST_F(TransientGpuStateTest, ProbeCopiesResetPublicationAndReturnReplacedTextur
     scene::LightProbeVolumeComponent volume;
     volume.runtimeVolume = Texture();
     volume.runtimeFaces[0] = m_resources->RenderTargets().Create(4, 4);
-    volume.runtimeReady = true; volume.runtimeCursor = 3;
+    volume.runtimeReady = true;
+    volume.runtimeCursor = 3;
     const auto replaced = volume.runtimeVolume.Get();
     const scene::LightProbeVolumeComponent empty;
     volume = empty;
@@ -185,7 +190,8 @@ TEST_F(TransientGpuStateTest, ProbeCopiesResetPublicationAndReturnReplacedTextur
 TEST_F(TransientGpuStateTest, DoubleBufferedMeshCopyAssignmentMoveAndDestructionReturnBothSlots)
 {
     scene::DoubleBufferedMesh source, target;
-    Populate(source); Populate(target);
+    Populate(source);
+    Populate(target);
     const auto sourceBuffer = source.Current()->vertexBuffer;
     const auto replaced = target.Current()->vertexBuffer;
     target = source;

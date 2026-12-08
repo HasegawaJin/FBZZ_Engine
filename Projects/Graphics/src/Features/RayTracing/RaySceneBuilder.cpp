@@ -64,10 +64,14 @@ bool HasResolvedFiberGeometry(const RenderFiberInput& fiber)
         && fiber.indices.IsValid() && fiber.indexCount >= 3;
     const bool fin = fiber.fins.m_vertices.IsValid() && fiber.fins.m_indices.IsValid() && fiber.fins.m_indexCount > 0;
     switch (fiber.settings.m_mode) {
-    case FiberRenderMode::SHELL: return shell;
-    case FiberRenderMode::FIN: return fin;
-    case FiberRenderMode::HYBRID: return shell || fin;
-    case FiberRenderMode::BLADE: return !fiber.skinned && fiber.blades.m_blades.IsValid() && fiber.blades.m_bladeCount > 0;
+    case FiberRenderMode::SHELL:
+        return shell;
+    case FiberRenderMode::FIN:
+        return fin;
+    case FiberRenderMode::HYBRID:
+        return shell || fin;
+    case FiberRenderMode::BLADE:
+        return !fiber.skinned && fiber.blades.m_blades.IsValid() && fiber.blades.m_bladeCount > 0;
     }
     return true;
 }
@@ -126,10 +130,20 @@ size_t RayGeometryKeyHash::operator()(const RayGeometryKey& key) const
 {
     size_t hash = 0;
     const auto add = [&](uint64_t value) { hash = hash * 131u + std::hash<uint64_t>{}(value); };
-    add(key.vertices.id); add(key.vertices.gen); add(key.indices.id); add(key.indices.gen);
-    add(key.vertexContentVersion); add(key.indexContentVersion); add(key.vertexStride);
-    add(key.firstVertex); add(key.vertexCount); add(key.positionOffset); add(key.firstIndex);
-    add(key.indexCount); add(key.opaque); add(key.doubleSided);
+    add(key.vertices.id);
+    add(key.vertices.gen);
+    add(key.indices.id);
+    add(key.indices.gen);
+    add(key.vertexContentVersion);
+    add(key.indexContentVersion);
+    add(key.vertexStride);
+    add(key.firstVertex);
+    add(key.vertexCount);
+    add(key.positionOffset);
+    add(key.firstIndex);
+    add(key.indexCount);
+    add(key.opaque);
+    add(key.doubleSided);
     return hash;
 }
 
@@ -274,20 +288,34 @@ RayScene BuildRayScene(const RenderInputs& scene, RaySceneBuildOptions options)
 const char* DescribeRaySceneIssue(RaySceneIssue issue)
 {
     switch (issue) {
-    case RaySceneIssue::SCENE_ID_UNAVAILABLE: return "Scene generation unavailable";
-    case RaySceneIssue::INVALID_OBJECT_RANGE: return "Invalid object / submesh association";
-    case RaySceneIssue::INVALID_TRANSFORM: return "Nonfinite, projective or singular transform";
-    case RaySceneIssue::INVALID_GEOMETRY: return "Invalid vertex format or triangle range";
-    case RaySceneIssue::CONTENT_VERSION_UNAVAILABLE: return "Buffer content version unavailable";
-    case RaySceneIssue::MATERIAL_UNRESOLVED: return "Material unresolved";
-    case RaySceneIssue::SKINNED_UNSUPPORTED: return "Skinned / morph geometry unsupported";
-    case RaySceneIssue::CUSTOM_GEOMETRY_UNSUPPORTED: return "Custom shader geometry unsupported";
-    case RaySceneIssue::ALPHA_TEST_UNSUPPORTED: return "Alpha / opacity evaluation unsupported";
-    case RaySceneIssue::TRANSPARENT_UNSUPPORTED: return "Transparent surface unsupported";
-    case RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED: return "Instanced mesh / terrain / water / VFX / decal unsupported";
-    case RaySceneIssue::INSTANCE_LIMIT_EXCEEDED: return "DXR 24-bit instance ID capacity exceeded";
-    case RaySceneIssue::SOLID_DIELECTRIC_UNSUPPORTED: return "Solid dielectric requires Path opt-in and supported material";
-    case RaySceneIssue::LOD_SELECTION_UNRESOLVED: return "Ray LOD0 selection is ambiguous";
+    case RaySceneIssue::SCENE_ID_UNAVAILABLE:
+        return "Scene generation unavailable";
+    case RaySceneIssue::INVALID_OBJECT_RANGE:
+        return "Invalid object / submesh association";
+    case RaySceneIssue::INVALID_TRANSFORM:
+        return "Nonfinite, projective or singular transform";
+    case RaySceneIssue::INVALID_GEOMETRY:
+        return "Invalid vertex format or triangle range";
+    case RaySceneIssue::CONTENT_VERSION_UNAVAILABLE:
+        return "Buffer content version unavailable";
+    case RaySceneIssue::MATERIAL_UNRESOLVED:
+        return "Material unresolved";
+    case RaySceneIssue::SKINNED_UNSUPPORTED:
+        return "Skinned / morph geometry unsupported";
+    case RaySceneIssue::CUSTOM_GEOMETRY_UNSUPPORTED:
+        return "Custom shader geometry unsupported";
+    case RaySceneIssue::ALPHA_TEST_UNSUPPORTED:
+        return "Alpha / opacity evaluation unsupported";
+    case RaySceneIssue::TRANSPARENT_UNSUPPORTED:
+        return "Transparent surface unsupported";
+    case RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED:
+        return "Instanced mesh / terrain / water / VFX / decal unsupported";
+    case RaySceneIssue::INSTANCE_LIMIT_EXCEEDED:
+        return "DXR 24-bit instance ID capacity exceeded";
+    case RaySceneIssue::SOLID_DIELECTRIC_UNSUPPORTED:
+        return "Solid dielectric requires Path opt-in and supported material";
+    case RaySceneIssue::LOD_SELECTION_UNRESOLVED:
+        return "Ray LOD0 selection is ambiguous";
     }
     return "Unknown ray scene issue";
 }

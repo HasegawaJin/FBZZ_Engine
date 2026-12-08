@@ -101,7 +101,9 @@ protected:
         ImGui::LogFinish();
         ImGui::End();
         ImGui::EndFrame();
-        if (handled) *handled = didHandle;
+        if (handled) {
+            *handled = didHandle;
+        }
         EXPECT_FALSE(m_imgui->WithinFrameScope);
         EXPECT_EQ(m_imgui->CurrentWindowStack.Size, 0);
         return text;

@@ -43,7 +43,8 @@ void SliceAxis(float start, float end, float uvStart, float uvEnd, float sourceP
     const float extent = std::abs(end - start);
     if (low + high > extent && low + high > 0) {
         const float scale = extent / (low + high);
-        low *= scale; high *= scale;
+        low *= scale;
+        high *= scale;
     }
     const float direction = end >= start ? 1.0f : -1.0f;
     coordinates = {start, start + direction * low, end - direction * high, end};
@@ -67,14 +68,16 @@ void CaptureLineGeometryInputs(const LineGeometryView& geometry, const Transform
     output.insert(output.end(), {line.startWidth, line.endWidth, static_cast<float>(geometry.space),
         static_cast<float>(line.loop), static_cast<float>(line.billboard), static_cast<float>(line.shape),
         static_cast<float>(line.radialSegments)});
-    Append(output, line.startColor); Append(output, line.endColor);
+    Append(output, line.startColor);
+    Append(output, line.endColor);
     for (const auto& point : geometry.points) {
         Append(output, point);
     }
     const bool cameraFacing = line.shape == LineShape::Ribbon && line.billboard && cameraWorldPosition;
     output.push_back(cameraFacing ? 1.0f : 0.0f);
     if (geometry.space == LineSpace::World || cameraFacing) {
-        Append(output, transform.worldPosition); Append(output, transform.worldScale);
+        Append(output, transform.worldPosition);
+        Append(output, transform.worldScale);
         output.insert(output.end(), {transform.worldRotation.x, transform.worldRotation.y, transform.worldRotation.z, transform.worldRotation.w});
     }
     if (cameraFacing) {
@@ -103,7 +106,8 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
 {
     const LineRendererComponent& line = geometry.settings;
     const std::span<const math::Vector3> points = geometry.points;
-    vertices.clear(); indices.clear();
+    vertices.clear();
+    indices.clear();
     // 生成に必要な制御点の数と、断面を決める色・幅を確認してから全座標を調べる。
     if (points.size() < 2) {
         return false;
@@ -227,15 +231,20 @@ bool BuildLineGeometry(const LineGeometryView& geometry, const Transform& transf
         }
     }
     if (!std::all_of(vertices.begin(), vertices.end(), [](const auto& vertex) {
-        return math::IsFinite(vertex.position) && math::IsFinite(vertex.normal) && math::IsFinite(vertex.tangent) && math::IsFinite(vertex.color);
-    })) { vertices.clear(); indices.clear(); return false; }
+            return math::IsFinite(vertex.position) && math::IsFinite(vertex.normal) && math::IsFinite(vertex.tangent) && math::IsFinite(vertex.color);
+        })) {
+        vertices.clear();
+        indices.clear();
+        return false;
+    }
     return !indices.empty();
 }
 
 bool BuildSpriteGeometry(const SpriteRendererComponent& sprite, const asset::ResolvedSprite& resolved,
     std::vector<renderer::Vertex>& vertices, std::vector<uint32_t>& indices)
 {
-    vertices.clear(); indices.clear();
+    vertices.clear();
+    indices.clear();
     // スプライトの面積と基準点を確認し、テクスチャ上の切り出しに使う値を検証する。
     if (!std::isfinite(sprite.size.x) || !std::isfinite(sprite.size.y) || sprite.size.x <= 0 || sprite.size.y <= 0) {
         return false;

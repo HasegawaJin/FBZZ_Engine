@@ -318,10 +318,22 @@ void AssetSearch::ApplyFileEvents(std::span<const AssetFileWatcher::FileEvent> e
     }
 }
 
-const std::vector<AssetSearchEntry>& AssetSearch::Entries() { return Ctx().entries; }
-std::size_t AssetSearch::Count()                            { return Ctx().entries.size(); }
-const std::string& AssetSearch::ProjectRoot()               { return Ctx().projectRoot; }
-uint64_t AssetSearch::Revision() { return Ctx().revision; }
+const std::vector<AssetSearchEntry>& AssetSearch::Entries()
+{
+    return Ctx().entries;
+}
+std::size_t AssetSearch::Count()
+{
+    return Ctx().entries.size();
+}
+const std::string& AssetSearch::ProjectRoot()
+{
+    return Ctx().projectRoot;
+}
+uint64_t AssetSearch::Revision()
+{
+    return Ctx().revision;
+}
 
 /// @name マッチング
 

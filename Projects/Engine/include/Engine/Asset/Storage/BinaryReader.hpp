@@ -49,9 +49,15 @@ struct BinaryReader {
             m_file = nullptr;
             return false;
         }
-        if (_fseeki64(m_file, 0, SEEK_END) != 0) { Close(); return false; }
+        if (_fseeki64(m_file, 0, SEEK_END) != 0) {
+            Close();
+            return false;
+        }
         const long long size = _ftelli64(m_file);
-        if (size < 0 || _fseeki64(m_file, 0, SEEK_SET) != 0) { Close(); return false; }
+        if (size < 0 || _fseeki64(m_file, 0, SEEK_SET) != 0) {
+            Close();
+            return false;
+        }
         m_fileSize = static_cast<uint64_t>(size);
         return true;
     }
@@ -77,7 +83,10 @@ struct BinaryReader {
         if (m_file) {
             const size_t transferred = std::fread(dst, 1, bytes, m_file);
             bytesRead += transferred;
-            if (transferred != bytes) { Close(); return false; }
+            if (transferred != bytes) {
+                Close();
+                return false;
+            }
         } else {
             std::memcpy(dst, data.data() + pos, bytes);
         }

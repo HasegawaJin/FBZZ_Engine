@@ -112,7 +112,11 @@ void AppendBoneTree(RagdollRuntime& runtime,
         return;
     }
 
-    struct Pending { int node; int parent; int depth; };
+    struct Pending {
+        int node;
+        int parent;
+        int depth;
+    };
     std::vector<Pending> queue;
     queue.push_back({ rootNode, -1, 0 });
 

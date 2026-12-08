@@ -70,9 +70,15 @@ Matrix3x3 AxisAngleRotation(const math::Vector3& angularVelocity, float seconds)
     const float c = std::cos(angle);
     const float s = std::sin(angle);
     const float t = 1.0f - c;
-    r.m[0][0] = c + t * k.x * k.x;       r.m[0][1] = t * k.x * k.y - s * k.z; r.m[0][2] = t * k.x * k.z + s * k.y;
-    r.m[1][0] = t * k.y * k.x + s * k.z; r.m[1][1] = c + t * k.y * k.y;       r.m[1][2] = t * k.y * k.z - s * k.x;
-    r.m[2][0] = t * k.z * k.x - s * k.y; r.m[2][1] = t * k.z * k.y + s * k.x; r.m[2][2] = c + t * k.z * k.z;
+    r.m[0][0] = c + t * k.x * k.x;
+    r.m[0][1] = t * k.x * k.y - s * k.z;
+    r.m[0][2] = t * k.x * k.z + s * k.y;
+    r.m[1][0] = t * k.y * k.x + s * k.z;
+    r.m[1][1] = c + t * k.y * k.y;
+    r.m[1][2] = t * k.y * k.z - s * k.x;
+    r.m[2][0] = t * k.z * k.x - s * k.y;
+    r.m[2][1] = t * k.z * k.y + s * k.x;
+    r.m[2][2] = c + t * k.z * k.z;
     return r;
 }
 

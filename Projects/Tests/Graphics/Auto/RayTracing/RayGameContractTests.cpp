@@ -32,9 +32,11 @@ TEST_F(RayGameContractTest, CameraCutSeparatesOrdinaryMotionFromProjectionAndLar
     EXPECT_FALSE(renderer::IsRayGameCameraCut(previous, current));
     current.m_position.x = 2;
     EXPECT_TRUE(renderer::IsRayGameCameraCut(previous, current));
-    current = previous; current.m_fovY = 61;
+    current = previous;
+    current.m_fovY = 61;
     EXPECT_TRUE(renderer::IsRayGameCameraCut(previous, current));
-    current = previous; current.LookAt({1, 0, 0});
+    current = previous;
+    current.LookAt({1, 0, 0});
     EXPECT_TRUE(renderer::IsRayGameCameraCut(previous, current));
 }
 

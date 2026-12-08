@@ -111,10 +111,14 @@ void DrawFrameFallback(ImDrawList* drawList, const asset::FluidFrameImage& frame
 const char* UndoLabelFor(FluidHandleKind kind)
 {
     switch (kind) {
-    case FluidHandleKind::Center:    return "Move Fluid Part";
-    case FluidHandleKind::Size:      return "Resize Fluid Part";
-    case FluidHandleKind::Direction: return "Rotate Fluid Part";
-    case FluidHandleKind::MotionKey: return "Move Fluid Motion Key";
+    case FluidHandleKind::Center:
+        return "Move Fluid Part";
+    case FluidHandleKind::Size:
+        return "Resize Fluid Part";
+    case FluidHandleKind::Direction:
+        return "Rotate Fluid Part";
+    case FluidHandleKind::MotionKey:
+        return "Move Fluid Motion Key";
     }
     return "Move Fluid Part";
 }

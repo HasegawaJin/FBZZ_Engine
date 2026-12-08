@@ -220,7 +220,10 @@ public:
     AssetLease(AssetLease&& other) noexcept { MoveFrom(other); }
     AssetLease& operator=(AssetLease&& other) noexcept
     {
-        if (this != &other) { Release(); MoveFrom(other); }
+        if (this != &other) {
+            Release();
+            MoveFrom(other);
+        }
         return *this;
     }
 

@@ -46,7 +46,9 @@ protected:
         m_bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, m_window, 64, 64);
         ASSERT_NE(m_bundle.renderer, nullptr);
         m_bundle.renderer->SetRenderWhenOccluded(true);
-        if (!m_bundle.renderer->GetCapabilities().inlineRayQuery) GTEST_SKIP() << "Inline RayQuery unavailable";
+        if (!m_bundle.renderer->GetCapabilities().inlineRayQuery) {
+            GTEST_SKIP() << "Inline RayQuery unavailable";
+        }
         m_resources = std::make_unique<renderer::ResourceManager>(*m_bundle.renderer);
         auto& resources = *m_resources;
         const auto root = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
@@ -76,15 +78,25 @@ protected:
     }
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
-        if (m_resources) m_cache.Release(*m_resources);
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
+        if (m_resources) {
+            m_cache.Release(*m_resources);
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
     }
     void AddTriangle(float z, bool cameraFacing, const math::Vector3& emission,
         float metallic = 1, const math::Matrix4& world = math::Matrix4::Identity(), bool invalidNormal = false)
@@ -237,7 +249,9 @@ protected:
         ++m_state.scene.snapshotSerial;
         m_state.pathScene = m_state.sceneBuilder.Build(m_state.scene, resources, m_lighting);
         EXPECT_TRUE(m_state.pathScene.coverageComplete);
-        if (forceReset) m_state.history.Reset();
+        if (forceReset) {
+            m_state.history.Reset();
+        }
         auto& constants = m_state.constantsData;
         renderer::RayPathIntegratorSettings integrator;
         integrator.maxBounces = constants.maxBounces;
@@ -343,9 +357,15 @@ protected:
                 call.uavBuffers[0] = passResources.StructuredBuffer("RayPathHistory");
                 call.uavBuffers[1] = passResources.StructuredBuffer("RayPathIds");
                 call.srvInputs[4] = passResources.Texture("RayPathEnvironment");
-                if (constants.emitterCount) call.srvBuffers[3] = passResources.StructuredBuffer("RayPathEmitters");
-                if (constants.deltaLightCount) call.srvBuffers[5] = passResources.StructuredBuffer("RayPathDeltaLights");
-                if (constants.shapeLightCount) call.srvBuffers[6] = passResources.StructuredBuffer("RayPathShapes");
+                if (constants.emitterCount) {
+                    call.srvBuffers[3] = passResources.StructuredBuffer("RayPathEmitters");
+                }
+                if (constants.deltaLightCount) {
+                    call.srvBuffers[5] = passResources.StructuredBuffer("RayPathDeltaLights");
+                }
+                if (constants.shapeLightCount) {
+                    call.srvBuffers[6] = passResources.StructuredBuffer("RayPathShapes");
+                }
                 if (constants.instanceCount) {
                     call.accelerationStructures[0] = passResources.AccelerationStructure("RaySceneTLAS");
                     call.srvBuffers[1] = passResources.StructuredBuffer("RayHitRecords");
@@ -366,7 +386,11 @@ protected:
         auto texture = auxiliary.IsValid() ? auxiliary : m_state.output;
         if (rawScale != 0 || readMode != 0) {
             texture = resources.RenderTargets().CreateComputeTexture(1, 1);
-            struct ReadConstants { float scale; uint32_t mode; float reserved[2]{}; } readConstants{rawScale, readMode};
+            struct ReadConstants {
+                float scale;
+                uint32_t mode;
+                float reserved[2]{};
+            } readConstants{rawScale, readMode};
             const auto cb = resources.Buffers().CreateConstant(sizeof(readConstants));
             resources.Update(cb, &readConstants, sizeof(readConstants));
             renderer::ComputeCall read;
@@ -389,7 +413,8 @@ protected:
         std::vector<float> rgba;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(m_target, resources, rgba, width, height));
-        EXPECT_EQ(width, 1u); EXPECT_EQ(height, 1u);
+        EXPECT_EQ(width, 1u);
+        EXPECT_EQ(height, 1u);
         return rgba;
     }
     renderer::RayPathViewResources m_state;
@@ -418,16 +443,25 @@ private:
 TEST_F(RayPathTracingTest, NormalMapUsesPerVertexInverseTransposeAndTangentTransformForMirroredNonuniformInstances)
 {
     std::vector<renderer::Vertex> vertices(3);
-    vertices[0].position = {-2, -2, 3}; vertices[1].position = {0, 2, 3}; vertices[2].position = {2, -2, 3};
-    vertices[0].normal = {0.2f, 0, -1}; vertices[1].normal = {-0.15f, 0.25f, -1}; vertices[2].normal = {0, -0.3f, -1};
-    vertices[0].tangent = {0.9f, 0.2f, 0.1f}; vertices[1].tangent = {0.8f, -0.1f, 0.25f}; vertices[2].tangent = {1, 0.15f, -0.2f};
+    vertices[0].position = {-2, -2, 3};
+    vertices[1].position = {0, 2, 3};
+    vertices[2].position = {2, -2, 3};
+    vertices[0].normal = {0.2f, 0, -1};
+    vertices[1].normal = {-0.15f, 0.25f, -1};
+    vertices[2].normal = {0, -0.3f, -1};
+    vertices[0].tangent = {0.9f, 0.2f, 0.1f};
+    vertices[1].tangent = {0.8f, -0.1f, 0.25f};
+    vertices[2].tangent = {1, 0.15f, -0.2f};
     for (auto& vertex : vertices) vertex.uv = {0.5f, 0.5f};
     const auto instance = AddMesh(vertices, false);
     const float sine = std::sin(0.35f), cosine = std::cos(0.35f);
     auto world = math::Matrix4::Scale({-2, 3, 0.5f});
-    world.m[0][0] = -2 * cosine; world.m[0][2] = 0.5f * sine;
-    world.m[2][0] = 2 * sine; world.m[2][2] = 0.5f * cosine;
-    world.m[0][3] = -3 * world.m[0][2]; world.m[2][3] = 3 - 3 * world.m[2][2];
+    world.m[0][0] = -2 * cosine;
+    world.m[0][2] = 0.5f * sine;
+    world.m[2][0] = 2 * sine;
+    world.m[2][2] = 0.5f * cosine;
+    world.m[0][3] = -3 * world.m[0][2];
+    world.m[2][3] = 3 - 3 * world.m[2][2];
     m_state.scene.instances[instance].world = world;
     const std::array<uint8_t, 4> normalPixel{230, 80, 230, 255};
     BindNormalTexture(instance, normalPixel);
@@ -443,7 +477,8 @@ TEST_F(RayPathTracingTest, NormalMapUsesPerVertexInverseTransposeAndTangentTrans
         normal += transform(inverseTranspose, vertices[i].normal) * weights[i];
         tangent += transform(world, vertices[i].tangent) * weights[i];
     }
-    normal = normal.Normalized(); tangent = tangent.Normalized();
+    normal = normal.Normalized();
+    tangent = tangent.Normalized();
     const auto bitangent = math::Vector3::Cross(normal, tangent).Normalized();
     const math::Vector3 mapped{2 * normalPixel[0] / 255.0f - 1, 2 * normalPixel[1] / 255.0f - 1,
         2 * normalPixel[2] / 255.0f - 1};
@@ -465,15 +500,18 @@ TEST_F(RayPathTracingTest, AccumulatesConstantEnvironmentWithoutSnapshotResetAnd
     m_lighting.environmentRadiance = {1, 2, 3};
     const auto first = Render(4, false, 1);
     ASSERT_EQ(first.size(), 4u);
-    EXPECT_NEAR(first[0], 4, 0.001f); EXPECT_NEAR(first[3], 4, 0.001f);
+    EXPECT_NEAR(first[0], 4, 0.001f);
+    EXPECT_NEAR(first[3], 4, 0.001f);
     const auto second = Render(4, false, 1);
     ASSERT_EQ(second.size(), 4u);
-    EXPECT_NEAR(second[1], 16, 0.001f); EXPECT_NEAR(second[3], 8, 0.001f);
+    EXPECT_NEAR(second[1], 16, 0.001f);
+    EXPECT_NEAR(second[3], 8, 0.001f);
     EXPECT_EQ(m_state.history.GetSampleCount(), 8u);
     m_lighting.environmentRadiance = {2, 1, 0.5f};
     const auto changed = Render(1, false, 1);
     ASSERT_EQ(changed.size(), 4u);
-    EXPECT_NEAR(changed[0], 2, 0.001f); EXPECT_NEAR(changed[3], 1, 0.001f);
+    EXPECT_NEAR(changed[0], 2, 0.001f);
+    EXPECT_NEAR(changed[3], 1, 0.001f);
 }
 
 /// @brief Retains raw HDR above half range and outputs center reversed depth.
@@ -482,7 +520,9 @@ TEST_F(RayPathTracingTest, RetainsRawHdrAboveHalfRangeAndOutputsCenterReversedDe
     AddTriangle(3, true, {100000, 200000, 300000});
     const auto raw = Render(2, false, 0.00001f);
     ASSERT_EQ(raw.size(), 4u);
-    EXPECT_NEAR(raw[0], 2, 0.005f); EXPECT_NEAR(raw[1], 4, 0.005f); EXPECT_NEAR(raw[2], 6, 0.005f);
+    EXPECT_NEAR(raw[0], 2, 0.005f);
+    EXPECT_NEAR(raw[1], 4, 0.005f);
+    EXPECT_NEAR(raw[2], 6, 0.005f);
     EXPECT_NEAR(raw[3], 2, 0.001f);
     const auto surface = Render(1, false, 0, 0, m_state.firstSurface);
     ASSERT_EQ(surface.size(), 4u);
@@ -503,7 +543,9 @@ TEST_F(RayPathTracingTest, UsesBsdfEmitterMisWithoutDoubleCountingAndSupportsMir
     AddTriangle(-3, false, {2, 4, 6}, 1, math::Matrix4::Scale({-1, 1, 1}));
     const auto mis = Render(64);
     ASSERT_EQ(mis.size(), 4u);
-    EXPECT_NEAR(mis[0], 2, 0.15f); EXPECT_NEAR(mis[1], 4, 0.3f); EXPECT_NEAR(mis[2], 6, 0.45f);
+    EXPECT_NEAR(mis[0], 2, 0.15f);
+    EXPECT_NEAR(mis[1], 4, 0.3f);
+    EXPECT_NEAR(mis[2], 6, 0.45f);
     EXPECT_NEAR(mis[3], 1, 0.001f);
     m_state.constantsData.enableNee = 0;
     const auto bsdfOnly = Render(64);
@@ -544,7 +586,8 @@ TEST_F(RayPathTracingTest, MarksMalformedPathStickyUntilContentResetWithoutCondi
     SetNormal(0, {0, 0, -1});
     const auto repaired = Render(1, false, 1);
     ASSERT_EQ(repaired.size(), 4u);
-    EXPECT_NEAR(repaired[0], 2, 0.001f); EXPECT_NEAR(repaired[3], 1, 0.001f);
+    EXPECT_NEAR(repaired[0], 2, 0.001f);
+    EXPECT_NEAR(repaired[3], 1, 0.001f);
 }
 
 /// @brief Applies actual solid distance absorption and resets on optical changes.
@@ -561,17 +604,22 @@ TEST_F(RayPathTracingTest, AppliesActualSolidDistanceAbsorptionAndResetsOnOptica
     surface.dielectric.attenuationDistance = 2;
     const auto first = Render(16);
     ASSERT_EQ(first.size(), 4u);
-    EXPECT_NEAR(first[0], 0.5f, 0.002f); EXPECT_NEAR(first[1], 0.25f, 0.002f); EXPECT_NEAR(first[2], 1, 0.002f);
+    EXPECT_NEAR(first[0], 0.5f, 0.002f);
+    EXPECT_NEAR(first[1], 0.25f, 0.002f);
+    EXPECT_NEAR(first[2], 1, 0.002f);
     surface.dielectric.attenuationDistance = 1;
     const auto doubleAbsorption = Render(16);
     ASSERT_EQ(doubleAbsorption.size(), 4u);
-    EXPECT_NEAR(doubleAbsorption[0], 0.25f, 0.002f); EXPECT_NEAR(doubleAbsorption[1], 0.0625f, 0.002f);
+    EXPECT_NEAR(doubleAbsorption[0], 0.25f, 0.002f);
+    EXPECT_NEAR(doubleAbsorption[1], 0.0625f, 0.002f);
     EXPECT_EQ(m_state.history.GetSampleCount(), 16u);
     surface.dielectric.attenuationColor = {0, 1, 0.5f};
     surface.dielectric.attenuationDistance = 2;
     const auto zero = Render(4);
     ASSERT_EQ(zero.size(), 4u);
-    EXPECT_NEAR(zero[0], 0, 0.001f); EXPECT_NEAR(zero[1], 1, 0.002f); EXPECT_NEAR(zero[2], 0.5f, 0.002f);
+    EXPECT_NEAR(zero[0], 0, 0.001f);
+    EXPECT_NEAR(zero[1], 1, 0.002f);
+    EXPECT_NEAR(zero[2], 0.5f, 0.002f);
     EXPECT_EQ(m_state.history.GetSampleCount(), 4u);
 }
 
@@ -585,7 +633,9 @@ TEST_F(RayPathTracingTest, CancelsTwoBoundaryEtaAndKeepsDeltaEnvironmentOutsideM
     const auto glass = AddClosedBox(2, 4, 1.5f);
     const auto mis = Render(64);
     ASSERT_EQ(mis.size(), 4u);
-    EXPECT_NEAR(mis[0], 2, 0.002f); EXPECT_NEAR(mis[1], 4, 0.004f); EXPECT_NEAR(mis[2], 6, 0.006f);
+    EXPECT_NEAR(mis[0], 2, 0.002f);
+    EXPECT_NEAR(mis[1], 4, 0.004f);
+    EXPECT_NEAR(mis[2], 6, 0.006f);
     m_state.constantsData.enableNee = 0;
     m_state.constantsData.enableMis = 0;
     const auto bsdf = Render(64);
@@ -594,13 +644,16 @@ TEST_F(RayPathTracingTest, CancelsTwoBoundaryEtaAndKeepsDeltaEnvironmentOutsideM
     m_state.scene.instances[glass].surface.dielectric.ior = 1;
     const auto matched = Render(4);
     ASSERT_EQ(matched.size(), 4u);
-    EXPECT_NEAR(matched[0], 2, 0.002f); EXPECT_EQ(m_state.history.GetSampleCount(), 4u);
+    EXPECT_NEAR(matched[0], 2, 0.002f);
+    EXPECT_EQ(m_state.history.GetSampleCount(), 4u);
     m_state.scene.instances[glass].surface.dielectric.ior = 1.5f;
     m_state.constantsData.rouletteStart = 1;
     std::vector<float> roulette;
     for (uint32_t dispatch = 0; dispatch < 4; ++dispatch) roulette = Render(64);
     ASSERT_EQ(roulette.size(), 4u);
-    EXPECT_NEAR(roulette[0], 2, 0.25f); EXPECT_NEAR(roulette[1], 4, 0.5f); EXPECT_NEAR(roulette[2], 6, 0.75f);
+    EXPECT_NEAR(roulette[0], 2, 0.25f);
+    EXPECT_NEAR(roulette[1], 4, 0.5f);
+    EXPECT_NEAR(roulette[2], 6, 0.75f);
 }
 
 /// @brief Matches closed slab fresnel reflection and index matched zero.
@@ -643,12 +696,14 @@ TEST_F(RayPathTracingTest, RefractsObliqueRayToSnellTargetAndRestoresParallelExi
     std::vector<float> refracted;
     for (uint32_t dispatch = 0; dispatch < 4; ++dispatch) refracted = Render(64);
     ASSERT_EQ(refracted.size(), 4u);
-    EXPECT_GT(refracted[0], 1.5f); EXPECT_LT(refracted[0], 2.05f);
+    EXPECT_GT(refracted[0], 1.5f);
+    EXPECT_LT(refracted[0], 2.05f);
     EXPECT_NEAR(refracted[1], 0, 0.001f);
     m_state.scene.instances[glass].surface.dielectric.ior = 1;
     const auto straight = Render(16);
     ASSERT_EQ(straight.size(), 4u);
-    EXPECT_NEAR(straight[0], 0, 0.001f); EXPECT_EQ(m_state.history.GetSampleCount(), 16u);
+    EXPECT_NEAR(straight[0], 0, 0.001f);
+    EXPECT_EQ(m_state.history.GetSampleCount(), 16u);
 }
 
 /// @brief Internally reflects above critical angle before leaving closed prism.
@@ -664,8 +719,10 @@ TEST_F(RayPathTracingTest, InternallyReflectsAboveCriticalAngleBeforeLeavingClos
     std::vector<float> tir;
     for (uint32_t dispatch = 0; dispatch < 4; ++dispatch) tir = Render(64);
     ASSERT_EQ(tir.size(), 4u);
-    EXPECT_GT(tir[0], 1.5f); EXPECT_LT(tir[0], 2.05f);
-    EXPECT_NEAR(tir[1], 0, 0.001f); EXPECT_NEAR(tir[3], 1, 0.001f);
+    EXPECT_GT(tir[0], 1.5f);
+    EXPECT_LT(tir[0], 2.05f);
+    EXPECT_NEAR(tir[1], 0, 0.001f);
+    EXPECT_NEAR(tir[3], 1, 0.001f);
 }
 
 /// @brief Tracks mirrored closed solid owner across submesh boundary.
@@ -683,7 +740,9 @@ TEST_F(RayPathTracingTest, TracksMirroredClosedSolidOwnerAcrossSubmeshBoundary)
     }
     const auto result = Render(16);
     ASSERT_EQ(result.size(), 4u);
-    EXPECT_NEAR(result[0], 0.5f, 0.002f); EXPECT_NEAR(result[1], 0.25f, 0.002f); EXPECT_NEAR(result[2], 1, 0.002f);
+    EXPECT_NEAR(result[0], 0.5f, 0.002f);
+    EXPECT_NEAR(result[1], 0.25f, 0.002f);
+    EXPECT_NEAR(result[2], 1, 0.002f);
 }
 
 /// @brief Diagnoses missing exit instead of treating open glass as thin transparency.
@@ -741,7 +800,8 @@ TEST_F(RayPathTracingTest, DiagnosesNonLifoOverlapAndStackCapacityInsteadOfSilen
     const auto overlap = Render(1, false, 0, 1);
     ASSERT_EQ(overlap.size(), 4u);
     EXPECT_NEAR(overlap[0], 1, 0.001f);
-    m_state.scene.instances.clear(); m_state.scene.geometries.clear();
+    m_state.scene.instances.clear();
+    m_state.scene.geometries.clear();
     for (uint32_t i = 0; i < 9; ++i) AddClosedBox(2.0f + i, 30.0f - i, 1, 100.0f - i);
     const auto capacity = Render(1, false, 0, 1);
     ASSERT_EQ(capacity.size(), 4u);
@@ -801,7 +861,8 @@ TEST_F(RayPathTracingTest, CountsThinShadingNormalDisagreementAsNullWithoutStick
     m_state.scene.instances[glass].surface.dielectric.thinWalled = true;
     const auto first = Render(64, false, 0, 1);
     ASSERT_EQ(first.size(), 4u);
-    EXPECT_NEAR(first[0], 0, 0.001f); EXPECT_NEAR(first[1], 64, 0.001f);
+    EXPECT_NEAR(first[0], 0, 0.001f);
+    EXPECT_NEAR(first[1], 64, 0.001f);
     const auto radiance = Render(64);
     ASSERT_EQ(radiance.size(), 4u);
     for (uint32_t channel = 0; channel < 3; ++channel) EXPECT_NEAR(radiance[channel], 0, 0.001f);
@@ -824,8 +885,10 @@ TEST_F(RayPathTracingTest, ThinSheetTransmitsPointLightNeeWithEffectiveFresnel)
     m_state.scene.instances[glass].surface.dielectric.thinWalled = true;
     m_lighting.useSceneLights = true;
     renderer::RayLightInput point;
-    point.objectId = {42, 100, 1}; point.type = renderer::RayLightType::POINT;
-    point.position = {0, 0, 1}; point.intensity = 4;
+    point.objectId = {42, 100, 1};
+    point.type = renderer::RayLightType::POINT;
+    point.position = {0, 0, 1};
+    point.intensity = 4;
     m_lighting.lights = {point};
     const auto result = Render(1);
     ASSERT_EQ(result.size(), 4u);
@@ -846,7 +909,8 @@ TEST_F(RayPathTracingTest, RoughSolidGgxTransportStaysFiniteAndMatchesNeeMisAndB
     for (uint32_t i = 0; i < 16; ++i) mis = Render(64);
     ASSERT_EQ(mis.size(), 4u);
     EXPECT_TRUE(std::isfinite(mis[0]));
-    EXPECT_GT(mis[0], 0.5f); EXPECT_LT(mis[0], 1.2f);
+    EXPECT_GT(mis[0], 0.5f);
+    EXPECT_LT(mis[0], 1.2f);
     // Rare microfacet samples in the opposite macro hemisphere are null events, never a different branch with an inconsistent medium stack.
     const auto misHealthy = Render(1, false, 0, 1);
     ASSERT_EQ(misHealthy.size(), 4u);
@@ -900,10 +964,13 @@ TEST_F(RayPathTracingTest, RoughTintedSolidNeeUsesTheOutgoingMediumAndAgreesWith
     m_state.constantsData.enableNee = m_state.constantsData.enableMis = 0;
     std::vector<float> bsdf;
     for (uint32_t i = 0; i < 32; ++i) bsdf = Render(64);
-    ASSERT_EQ(mis.size(), 4u); ASSERT_EQ(bsdf.size(), 4u);
+    ASSERT_EQ(mis.size(), 4u);
+    ASSERT_EQ(bsdf.size(), 4u);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(mis[i], bsdf[i], 0.025f);
-    EXPECT_GT(mis[0], 0.2f); EXPECT_LT(mis[0], 0.75f);
-    EXPECT_LT(mis[0], mis[1]); EXPECT_LT(mis[1], mis[2]);
+    EXPECT_GT(mis[0], 0.2f);
+    EXPECT_LT(mis[0], 0.75f);
+    EXPECT_LT(mis[0], mis[1]);
+    EXPECT_LT(mis[1], mis[2]);
     const auto bsdfHealthy = Render(1, false, 0, 1);
     ASSERT_EQ(bsdfHealthy.size(), 4u);
     EXPECT_NEAR(bsdfHealthy[0], 0, 0.001f);
@@ -917,8 +984,11 @@ TEST_F(RayPathTracingTest, FarSphereAndCapsuleRetainTheirFiniteRadiusAndGrazingS
     m_camera.m_orthoHeight = 0.0001f;
     m_lighting.useSceneLights = true;
     renderer::RayLightInput shape;
-    shape.objectId = {42, 100, 1}; shape.type = renderer::RayLightType::SPHERE;
-    shape.position = {0, 0, 10000}; shape.sourceRadius = 1; shape.intensity = 2;
+    shape.objectId = {42, 100, 1};
+    shape.type = renderer::RayLightType::SPHERE;
+    shape.position = {0, 0, 10000};
+    shape.sourceRadius = 1;
+    shape.intensity = 2;
     m_lighting.lights = {shape};
     auto result = Render(1);
     ASSERT_EQ(result.size(), 4u);
@@ -930,7 +1000,8 @@ TEST_F(RayPathTracingTest, FarSphereAndCapsuleRetainTheirFiniteRadiusAndGrazingS
     result = Render(1);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(result[i], 0, 0.001f);
     m_lighting.lights[0].type = renderer::RayLightType::TUBE;
-    m_lighting.lights[0].tangent = {0, 1, 0}; m_lighting.lights[0].sourceLength = 2;
+    m_lighting.lights[0].tangent = {0, 1, 0};
+    m_lighting.lights[0].sourceLength = 2;
     m_camera.m_position.x = 0;
     result = Render(1);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(result[i], 1, 0.002f);
@@ -946,8 +1017,11 @@ TEST_F(RayPathTracingTest, VirtualSphereAndCapsulePrimaryHitsUseSurfaceRadianceA
     m_camera.m_orthoHeight = 0.001f;
     m_lighting.useSceneLights = true;
     renderer::RayLightInput shape;
-    shape.objectId = {42, 100, 1}; shape.type = renderer::RayLightType::SPHERE;
-    shape.position = {0, 0, 3}; shape.sourceRadius = 1; shape.intensity = 2;
+    shape.objectId = {42, 100, 1};
+    shape.type = renderer::RayLightType::SPHERE;
+    shape.position = {0, 0, 3};
+    shape.sourceRadius = 1;
+    shape.intensity = 2;
     m_lighting.lights = {shape};
     auto result = Render(1);
     ASSERT_EQ(result.size(), 4u);
@@ -957,7 +1031,8 @@ TEST_F(RayPathTracingTest, VirtualSphereAndCapsulePrimaryHitsUseSurfaceRadianceA
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(result[i], 2 * 0.87890625f, 0.003f);
     m_lighting.lights[0].range = 0;
     m_lighting.lights[0].type = renderer::RayLightType::TUBE;
-    m_lighting.lights[0].tangent = {1, 0, 0}; m_lighting.lights[0].sourceLength = 2;
+    m_lighting.lights[0].tangent = {1, 0, 0};
+    m_lighting.lights[0].sourceLength = 2;
     result = Render(1);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(result[i], 1, 0.002f);
     m_lighting.lights[0].sourceLength = 0;
@@ -982,8 +1057,11 @@ TEST_F(RayPathTracingTest, SphereAndCapsuleNeeHitMisAgreeAndTheirSolidSurfacesCa
     m_state.scene.instances[opaque].surface.roughness = 1;
     m_lighting.useSceneLights = true;
     renderer::RayLightInput shape;
-    shape.objectId = {42, 100, 1}; shape.type = renderer::RayLightType::SPHERE;
-    shape.position = {0, 0, 1}; shape.sourceRadius = 0.5f; shape.intensity = 2;
+    shape.objectId = {42, 100, 1};
+    shape.type = renderer::RayLightType::SPHERE;
+    shape.position = {0, 0, 1};
+    shape.sourceRadius = 0.5f;
+    shape.intensity = 2;
     m_lighting.lights = {shape};
     std::vector<float> mis;
     for (uint32_t i = 0; i < 16; ++i) mis = Render(64);
@@ -994,7 +1072,8 @@ TEST_F(RayPathTracingTest, SphereAndCapsuleNeeHitMisAgreeAndTheirSolidSurfacesCa
     for (uint32_t i = 0; i < 16; ++i) bsdf = Render(64);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(mis[i], bsdf[i], 0.12f);
     m_lighting.lights[0].type = renderer::RayLightType::TUBE;
-    m_lighting.lights[0].tangent = {1, 0, 0}; m_lighting.lights[0].sourceLength = 1;
+    m_lighting.lights[0].tangent = {1, 0, 0};
+    m_lighting.lights[0].sourceLength = 1;
     m_state.constantsData.enableNee = m_state.constantsData.enableMis = 1;
     std::vector<float> tube;
     for (uint32_t i = 0; i < 16; ++i) tube = Render(64);
@@ -1020,10 +1099,12 @@ TEST_F(RayPathTracingTest, CountsGrazingSmoothNormalNullEventsWithoutStickyOrExc
     AddClosedBox(2, 4, 1.5f, 100, false, {0.866025404f, 0, -0.5f});
     const auto first = Render(64, false, 0, 1);
     ASSERT_EQ(first.size(), 4u);
-    EXPECT_NEAR(first[0], 0, 0.001f); EXPECT_NEAR(first[1], 64, 0.001f);
+    EXPECT_NEAR(first[0], 0, 0.001f);
+    EXPECT_NEAR(first[1], 64, 0.001f);
     const auto second = Render(64, false, 0, 1);
     ASSERT_EQ(second.size(), 4u);
-    EXPECT_NEAR(second[0], 0, 0.001f); EXPECT_NEAR(second[1], 128, 0.001f);
+    EXPECT_NEAR(second[0], 0, 0.001f);
+    EXPECT_NEAR(second[1], 128, 0.001f);
     EXPECT_EQ(m_state.history.GetSampleCount(), 128u);
 }
 
@@ -1064,7 +1145,8 @@ TEST_F(RayPathTracingTest, ClosesPrimitiveSphereSeamAndPolesBitExactlyAndTransmi
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(transmitted[i], 1, 0.002f);
     const auto healthy = Render(64, false, 0, 1);
     ASSERT_EQ(healthy.size(), 4u);
-    EXPECT_NEAR(healthy[0], 0, 0.001f); EXPECT_NEAR(healthy[1], 128, 0.001f);
+    EXPECT_NEAR(healthy[0], 0, 0.001f);
+    EXPECT_NEAR(healthy[1], 128, 0.001f);
 }
 
 /// @brief Checks index matched grazing normal transmits without numerical total reflection.
@@ -1082,7 +1164,8 @@ TEST_F(RayPathTracingTest, IndexMatchedGrazingNormalTransmitsWithoutNumericalTot
     EXPECT_NEAR(matched[3], 64, 0.001f);
     const auto healthy = Render(64, false, 0, 1);
     ASSERT_EQ(healthy.size(), 4u);
-    EXPECT_NEAR(healthy[0], 0, 0.001f); EXPECT_NEAR(healthy[1], 128, 0.001f);
+    EXPECT_NEAR(healthy[0], 0, 0.001f);
+    EXPECT_NEAR(healthy[1], 128, 0.001f);
 }
 
 /// @brief Unresolved sphere entry exit tie counts null sample without sticky medium failure.
@@ -1214,10 +1297,14 @@ TEST_F(RayPathTracingTest, DiagnosesUnrepresentableVirtualAreaIntersectionInstea
     m_camera.m_orthoHeight = 0.001f;
     m_lighting.useSceneLights = true;
     renderer::RayLightInput area;
-    area.objectId = {42, 100, 1}; area.type = renderer::RayLightType::AREA;
-    area.position = {0, 0, 1e30f}; area.direction = {0, 0, -1};
-    area.tangent = {1, 0, 0}; area.bitangent = {0, -1, 0};
-    area.areaWidth = area.areaHeight = 1e10f; area.intensity = 1;
+    area.objectId = {42, 100, 1};
+    area.type = renderer::RayLightType::AREA;
+    area.position = {0, 0, 1e30f};
+    area.direction = {0, 0, -1};
+    area.tangent = {1, 0, 0};
+    area.bitangent = {0, -1, 0};
+    area.areaWidth = area.areaHeight = 1e10f;
+    area.intensity = 1;
     m_lighting.lights = {area};
     const auto diagnostic = Render(1, false, 0, 1);
     ASSERT_EQ(diagnostic.size(), 4u);
@@ -1351,7 +1438,8 @@ TEST_F(RayPathTracingTest, ResolvesHighContrastBackgroundThroughClearSphereWitho
     }
     const auto withoutGlass = Render(64);
     ASSERT_EQ(withoutGlass.size(), 4u);
-    EXPECT_NEAR(withoutGlass[0], 0, 0.001f); EXPECT_NEAR(withoutGlass[1], 2, 0.002f);
+    EXPECT_NEAR(withoutGlass[0], 0, 0.001f);
+    EXPECT_NEAR(withoutGlass[1], 2, 0.002f);
     const auto* sphere = PrimitiveSphere(32);
     ASSERT_NE(sphere, nullptr);
     const auto glass = AddMesh(sphere->cpuVertices, true, 1, sphere->cpuIndices);
@@ -1361,8 +1449,10 @@ TEST_F(RayPathTracingTest, ResolvesHighContrastBackgroundThroughClearSphereWitho
     m_state.scene.instances[glass].surface.dielectric.ior = 1.5f;
     std::vector<float> refracted;
     for (uint32_t i = 0; i < 8; ++i) refracted = Render(64);
-    EXPECT_GT(refracted[0], 1.5f); EXPECT_LT(refracted[0], 2.05f);
-    EXPECT_LT(refracted[1], 0.05f); EXPECT_NEAR(refracted[2], 0, 0.001f);
+    EXPECT_GT(refracted[0], 1.5f);
+    EXPECT_LT(refracted[0], 2.05f);
+    EXPECT_LT(refracted[1], 0.05f);
+    EXPECT_NEAR(refracted[2], 0, 0.001f);
     const auto healthy = Render(1, false, 0, 1);
     EXPECT_NEAR(healthy[0], 0, 0.001f);
 }
@@ -1543,7 +1633,8 @@ TEST_F(RayPathTracingTest, PreservesDeltaClampZeroSubnormalRecoveryAndMaximumWhi
     const auto clamped = Render(1);
     ASSERT_EQ(clamped.size(), 4u);
     EXPECT_NEAR(clamped[0], 0.97f, 0.002f);
-    EXPECT_NEAR(clamped[1], 0, 0.001f); EXPECT_NEAR(clamped[2], 0, 0.001f);
+    EXPECT_NEAR(clamped[1], 0, 0.001f);
+    EXPECT_NEAR(clamped[2], 0, 0.001f);
     m_lighting.lights[0].color = {};
     const auto zero = Render(1);
     for (size_t i = 0; i < 3; ++i) EXPECT_NEAR(zero[i], 0, 0.001f);
@@ -1559,9 +1650,11 @@ TEST_F(RayPathTracingTest, PreservesDeltaClampZeroSubnormalRecoveryAndMaximumWhi
     const auto recovered = Render(1, false, 1e37f);
     // Subnormal radiant intensity / .01 produces a normal irradiance and a normal RAW sum; only display is rescaled.
     const uint32_t subnormal = std::bit_cast<uint32_t>(m_state.pathScene.deltaLights[0].radiance[0]);
-    EXPECT_NE(subnormal & 0x007FFFFFu, 0u); EXPECT_EQ(subnormal & 0x7F800000u, 0u);
+    EXPECT_NE(subnormal & 0x007FFFFFu, 0u);
+    EXPECT_EQ(subnormal & 0x7F800000u, 0u);
     EXPECT_NEAR(recovered[0], 0.97f / math::PI, 0.001f);
-    EXPECT_NEAR(recovered[1], 0, 0.001f); EXPECT_NEAR(recovered[2], 0, 0.001f);
+    EXPECT_NEAR(recovered[1], 0, 0.001f);
+    EXPECT_NEAR(recovered[2], 0, 0.001f);
     EXPECT_NEAR(recovered[3], 1, 0.001f);
     const float maximum = (std::numeric_limits<float>::max)();
     // This authored intensity/color pair rounds the double pi conversion to exact FLT_MAX without exceeding the CPU limit.
@@ -1572,7 +1665,8 @@ TEST_F(RayPathTracingTest, PreservesDeltaClampZeroSubnormalRecoveryAndMaximumWhi
     EXPECT_EQ(std::bit_cast<uint32_t>(m_state.pathScene.deltaLights[0].radiance[0]), 0x7F7FFFFFu);
     const float maximumExpected = static_cast<float>(static_cast<double>(maximum) * 0.97 / math::PI * 1e-37);
     EXPECT_NEAR(maximumNormal[0], maximumExpected, 0.01f);
-    EXPECT_NEAR(maximumNormal[1], 0, 0.001f); EXPECT_NEAR(maximumNormal[2], 0, 0.001f);
+    EXPECT_NEAR(maximumNormal[1], 0, 0.001f);
+    EXPECT_NEAR(maximumNormal[2], 0, 0.001f);
     EXPECT_NEAR(maximumNormal[3], 1, 0.001f);
     m_lighting.lights[0].position.z = 2.95f;
     const auto overflow = Render(1, false, 0, 1);

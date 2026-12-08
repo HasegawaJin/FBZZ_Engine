@@ -43,19 +43,27 @@ protected:
         bool fixed = true, uint32_t flags = 0)
     {
         scene::ManagedBridgeRequest request;
-        request.op = op; request.index = selector; request.flags = flags;
-        request.x = value.x; request.y = value.y; request.z = value.z;
+        request.op = op;
+        request.index = selector;
+        request.flags = flags;
+        request.x = value.x;
+        request.y = value.y;
+        request.z = value.z;
         scene::ManagedBridgeReply reply;
         return m_kernel.RunBody(object, request, reply, fixed);
     }
 
     scene::ManagedBridgeStatus Write(scene::GameObject& object, scene::ManagedPhysicsBodyValue field,
         const math::Vector3& value)
-    { return BodyRequest(object, scene::ManagedBridgeOp::PHYSICS_BODY_WRITE, static_cast<uint32_t>(field), value); }
+    {
+        return BodyRequest(object, scene::ManagedBridgeOp::PHYSICS_BODY_WRITE, static_cast<uint32_t>(field), value);
+    }
 
     scene::ManagedBridgeStatus Command(scene::GameObject& object, scene::ManagedPhysicsBodyCommand command,
         const math::Vector3& value = math::Vector3::ZERO, uint32_t flags = 0)
-    { return BodyRequest(object, scene::ManagedBridgeOp::PHYSICS_BODY_COMMAND, static_cast<uint32_t>(command), value, true, flags); }
+    {
+        return BodyRequest(object, scene::ManagedBridgeOp::PHYSICS_BODY_COMMAND, static_cast<uint32_t>(command), value, true, flags);
+    }
 
     scene::ManagedBridgeStatus Query(scene::ManagedBridgeOp op, const math::Vector3& origin,
         const math::Vector3& direction, float distance, float radius,
@@ -63,7 +71,10 @@ protected:
     {
         const std::array<float, 4> input{direction.x, direction.y, direction.z, radius};
         scene::ManagedBridgeRequest request;
-        request.op = op; request.x = origin.x; request.y = origin.y; request.z = origin.z;
+        request.op = op;
+        request.x = origin.x;
+        request.y = origin.y;
+        request.z = origin.z;
         request.w = op == scene::ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE ? radius : distance;
         if (op != scene::ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE) {
             request.input = std::bit_cast<const char*>(input.data());
@@ -85,7 +96,9 @@ enum class OwnerQueryKind { RAY, ALL, SPHERE, OVERLAP };
 template<class T> void AddReferenceOwner(scene::GameObject& object, std::unordered_map<const physics::Collider*,scene::GameObject*>& owners)
 {
     const auto* component=object.GetComponent<T>();
-    if (component && component->enabled && component->collider) owners.emplace(component->collider.get(),&object);
+    if (component && component->enabled && component->collider) {
+        owners.emplace(component->collider.get(), &object);
+    }
 }
 /// @note Old Scene-wide owner oracle compares only accepted query behavior, not private cache state or timing.
 std::vector<QueryHit> ExhaustiveOwnerQuery(scene::Scene& queryScene, const physics::World& world, OwnerQueryKind kind,
@@ -93,10 +106,14 @@ std::vector<QueryHit> ExhaustiveOwnerQuery(scene::Scene& queryScene, const physi
 {
     std::unordered_map<const physics::Collider*,scene::GameObject*> owners;
     for (auto& object:queryScene.GameObjects()) if (object.activeInHierarchy()) {
-        AddReferenceOwner<scene::AabbColliderComponent>(object,owners); AddReferenceOwner<scene::BoxColliderComponent>(object,owners);
-        AddReferenceOwner<scene::SphereColliderComponent>(object,owners); AddReferenceOwner<scene::CapsuleColliderComponent>(object,owners);
-        AddReferenceOwner<scene::CylinderColliderComponent>(object,owners); AddReferenceOwner<scene::MeshColliderComponent>(object,owners);
-        AddReferenceOwner<scene::ConvexHullColliderComponent>(object,owners); AddReferenceOwner<scene::TerrainColliderComponent>(object,owners);
+            AddReferenceOwner<scene::AabbColliderComponent>(object, owners);
+            AddReferenceOwner<scene::BoxColliderComponent>(object, owners);
+            AddReferenceOwner<scene::SphereColliderComponent>(object, owners);
+            AddReferenceOwner<scene::CapsuleColliderComponent>(object, owners);
+            AddReferenceOwner<scene::CylinderColliderComponent>(object, owners);
+            AddReferenceOwner<scene::MeshColliderComponent>(object, owners);
+            AddReferenceOwner<scene::ConvexHullColliderComponent>(object, owners);
+            AddReferenceOwner<scene::TerrainColliderComponent>(object, owners);
     }
     const auto filter=[&](const physics::ColliderInstance& instance) {
         const auto it=owners.find(instance.collider);
@@ -105,11 +122,14 @@ std::vector<QueryHit> ExhaustiveOwnerQuery(scene::Scene& queryScene, const physi
             && (triggers==0 || (triggers==1 ? !instance.isTrigger : instance.isTrigger));
     };
     std::vector<QueryHit> result;
-    const auto append=[&](const physics::RaycastHit& hit) { result.push_back({owners.at(hit.collider),hit.point,hit.normal,hit.distance}); };
+    const auto append = [&](const physics::RaycastHit& hit) { result.push_back({owners.at(hit.collider), hit.point, hit.normal, hit.distance}); };
     if (kind==OwnerQueryKind::OVERLAP) {
         std::unordered_set<scene::GameObject*> seen;
         for (const auto* hit:world.Query().OverlapSphere({0,0,8},20,filter)) {
-            auto* owner=owners.at(hit->collider); if (seen.insert(owner).second) result.push_back({owner});
+            auto* owner = owners.at(hit->collider);
+            if (seen.insert(owner).second) {
+                result.push_back({owner});
+            }
         }
     } else if (kind==OwnerQueryKind::ALL) {
         for (const auto& hit:world.Query().RaycastAll({},math::Vector3::FORWARD,100,filter)) append(hit);
@@ -117,7 +137,9 @@ std::vector<QueryHit> ExhaustiveOwnerQuery(scene::Scene& queryScene, const physi
         physics::RaycastHit hit;
         const bool found=kind==OwnerQueryKind::SPHERE ? world.Query().SphereCast({},.25f,math::Vector3::FORWARD,100,hit,filter)
             : world.Query().Raycast({},math::Vector3::FORWARD,100,hit,filter);
-        if (found) append(hit);
+        if (found) {
+            append(hit);
+        }
     }
     return result;
 }
@@ -134,17 +156,24 @@ void ExpectOwnerQueryEquivalent(scene::Scene& queryScene, const physics::World& 
             const uint32_t base=kind==OwnerQueryKind::OVERLAP ? 0u : kind==OwnerQueryKind::SPHERE ? 16u : 12u;
             std::array<char,32> packet{};
             const std::array<float,4> direction{0,0,1,.25f};
-            if (base) std::memcpy(packet.data(),direction.data(),base);
-            std::memcpy(packet.data()+base,&mask,4); std::memcpy(packet.data()+base+4,&triggers,4);
-            request.input=packet.data();request.inputBytes=base+16;
-            request.z=kind==OwnerQueryKind::OVERLAP ? 8.f : 0.f;request.w=kind==OwnerQueryKind::OVERLAP ? 20.f : 100.f;
+            if (base) {
+                std::memcpy(packet.data(), direction.data(), base);
+            }
+            std::memcpy(packet.data() + base, &mask, 4);
+            std::memcpy(packet.data() + base + 4, &triggers, 4);
+            request.input = packet.data();
+            request.inputBytes = base + 16;
+            request.z = kind == OwnerQueryKind::OVERLAP ? 8.f : 0.f;
+            request.w = kind == OwnerQueryKind::OVERLAP ? 20.f : 100.f;
             const auto expected=ExhaustiveOwnerQuery(queryScene,world,kind,mask,triggers,ignored);
             std::vector<QueryHit> actual;
             ASSERT_EQ(kernel.Query(queryScene,world,request,actual,ignored),scene::ManagedBridgeStatus::OK);
             ASSERT_EQ(actual.size(),expected.size());
             for (size_t i=0;i<actual.size();++i) {
-                EXPECT_EQ(actual[i].object,expected[i].object);EXPECT_NEAR(actual[i].distance,expected[i].distance,testkit::kTolerance);
-                EXPECT_VEC3_NEAR(actual[i].point,expected[i].point,testkit::kTolerance);EXPECT_VEC3_NEAR(actual[i].normal,expected[i].normal,testkit::kTolerance);
+                EXPECT_EQ(actual[i].object, expected[i].object);
+                EXPECT_NEAR(actual[i].distance, expected[i].distance, testkit::kTolerance);
+                EXPECT_VEC3_NEAR(actual[i].point, expected[i].point, testkit::kTolerance);
+                EXPECT_VEC3_NEAR(actual[i].normal, expected[i].normal, testkit::kTolerance);
             }
         }
 }
@@ -170,11 +199,13 @@ TEST_F(ManagedPhysicsBridgeTest, BodyValuesMatchNativeLocksSleepStaticAndZeroMas
     ASSERT_EQ(Command(object, scene::ManagedPhysicsBodyCommand::WAKE), scene::ManagedBridgeStatus::OK);
     EXPECT_FALSE(body.IsSleeping());
     ASSERT_EQ(Write(object, scene::ManagedPhysicsBodyValue::IS_STATIC, {1, 0, 0}), scene::ManagedBridgeStatus::OK);
-    EXPECT_TRUE(body.IsStatic()); EXPECT_EQ(body.GetInvMass(), 0.0f);
+    EXPECT_TRUE(body.IsStatic());
+    EXPECT_EQ(body.GetInvMass(), 0.0f);
     ASSERT_EQ(Write(object, scene::ManagedPhysicsBodyValue::IS_STATIC, {}), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(body.GetInvMass(), 0.5f, testkit::kTolerance);
     ASSERT_EQ(Write(object, scene::ManagedPhysicsBodyValue::MASS, {}), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(body.GetMass(), 0.0f); EXPECT_EQ(body.GetInvMass(), 0.0f);
+    EXPECT_EQ(body.GetMass(), 0.0f);
+    EXPECT_EQ(body.GetInvMass(), 0.0f);
 }
 
 /// @brief Rejects missing disabled wrong phase and invalid input without mutation.
@@ -202,7 +233,8 @@ TEST_F(ManagedPhysicsBridgeTest, RejectsMissingDisabledWrongPhaseAndInvalidInput
     EXPECT_EQ(Write(object, scene::ManagedPhysicsBodyValue::VELOCITY, {std::numeric_limits<float>::infinity(), 0, 0}), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(Command(object, scene::ManagedPhysicsBodyCommand::FREEZE_POSITION, {}, 8), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(BodyRequest(object, scene::ManagedBridgeOp::PHYSICS_BODY_COMMAND, 999), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    EXPECT_EQ(body.GetMass(), 1.0f); EXPECT_FALSE(body.IsStatic());
+    EXPECT_EQ(body.GetMass(), 1.0f);
+    EXPECT_FALSE(body.IsStatic());
     EXPECT_VEC3_NEAR(body.GetVelocity(), math::Vector3::ZERO, testkit::kTolerance);
 }
 
@@ -225,17 +257,21 @@ TEST_F(ManagedPhysicsBridgeTest, RejectsAccumulationAndImpulseOverflowBeforeTouc
     EXPECT_EQ(Command(object, scene::ManagedPhysicsBodyCommand::TORQUE, {maximum, 0, 0}), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_TRUE(body.IsFiniteState());
     physics::RigidBody expected = body;
-    expected.Integrate(1.0e-20f); body.Integrate(1.0e-20f);
+    expected.Integrate(1.0e-20f);
+    body.Integrate(1.0e-20f);
     EXPECT_VEC3_NEAR(body.GetAngularVelocity(), expected.GetAngularVelocity(), testkit::kTolerance);
     body.Sleep();
     const std::array<float, 3> point{maximum, maximum, maximum};
     scene::ManagedBridgeRequest request;
     request.op = scene::ManagedBridgeOp::PHYSICS_BODY_COMMAND;
     request.index = static_cast<uint32_t>(scene::ManagedPhysicsBodyCommand::FORCE_AT_POINT);
-    request.x = maximum; request.input = std::bit_cast<const char*>(point.data()); request.inputBytes = 12;
+    request.x = maximum;
+    request.input = std::bit_cast<const char*>(point.data());
+    request.inputBytes = 12;
     scene::ManagedBridgeReply reply;
     EXPECT_EQ(m_kernel.RunBody(object, request, reply, true), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    EXPECT_TRUE(body.IsSleeping()); EXPECT_TRUE(body.IsFiniteState());
+    EXPECT_TRUE(body.IsSleeping());
+    EXPECT_TRUE(body.IsFiniteState());
 }
 
 /// @brief Mass and static refresh only live scene owned inertia sources.
@@ -261,13 +297,17 @@ TEST_F(ManagedPhysicsBridgeTest, MassAndStaticRefreshOnlyLiveSceneOwnedInertiaSo
     replacement.SetRadius(2);
     ASSERT_NE(oldSource, replacement.collider.get());
     ASSERT_EQ(Write(object, scene::ManagedPhysicsBodyValue::IS_STATIC, {1, 0, 0}), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(body.GetInertiaCollider(), nullptr); EXPECT_TRUE(body.IsStatic()); EXPECT_TRUE(body.IsFiniteState());
+    EXPECT_EQ(body.GetInertiaCollider(), nullptr);
+    EXPECT_TRUE(body.IsStatic());
+    EXPECT_TRUE(body.IsFiniteState());
     ASSERT_EQ(Write(object, scene::ManagedPhysicsBodyValue::IS_STATIC, {}), scene::ManagedBridgeStatus::OK);
-    body.SetAngularVelocity({}); body.ApplyAngularImpulse({1, 0, 0});
+    body.SetAngularVelocity({});
+    body.ApplyAngularImpulse({1, 0, 0});
     EXPECT_VEC3_NEAR(body.GetAngularVelocity(), (math::Vector3{0.25f, 0, 0}), testkit::kTolerance);
     body.SetInertiaFromCollider(replacement.collider.get());
     ASSERT_EQ(Write(object, scene::ManagedPhysicsBodyValue::MASS, {2, 0, 0}), scene::ManagedBridgeStatus::OK);
-    body.SetAngularVelocity({}); body.ApplyAngularImpulse({1, 0, 0});
+    body.SetAngularVelocity({});
+    body.ApplyAngularImpulse({1, 0, 0});
     EXPECT_VEC3_NEAR(body.GetAngularVelocity(), (math::Vector3{0.3125f, 0, 0}), testkit::kTolerance);
 }
 
@@ -277,15 +317,21 @@ TEST_F(ManagedPhysicsBridgeTest, TeleportSynchronizesHierarchyLocksAndSubsequent
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& target = m_scene.CreateGameObject("Body");
     auto& child = m_scene.CreateGameObject("Child");
-    ASSERT_TRUE(target.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&target));
-    parent.transform.position = {10, 2, 3}; parent.transform.scale = {2, 3, 4};
+    ASSERT_TRUE(target.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&target));
+    parent.transform.position = {10, 2, 3};
+    parent.transform.scale = {2, 3, 4};
     parent.transform.rotation = math::Quaternion::FromEuler({0.2f, -0.4f, 0.1f});
-    target.transform.position = {1, 2, 3}; child.transform.position = {1, 0, 0}; child.SetActive(false);
+    target.transform.position = {1, 2, 3};
+    child.transform.position = {1, 0, 0};
+    child.SetActive(false);
     scene::FlushWorldTransforms(m_scene);
     auto& component = Body(target);
     auto& body = *component.rigidBody;
-    body.SetPosition(target.transform.worldPosition); body.SetRotation(target.transform.worldRotation);
-    body.SetVelocity({1, 2, 3}); body.SetFreezePosition({false, true, false});
+    body.SetPosition(target.transform.worldPosition);
+    body.SetRotation(target.transform.worldRotation);
+    body.SetVelocity({1, 2, 3});
+    body.SetFreezePosition({false, true, false});
     const float frozenY = body.GetPosition().y;
     const math::Quaternion localRotation = target.transform.rotation;
     const math::Vector3 localScale = target.transform.scale;
@@ -294,7 +340,8 @@ TEST_F(ManagedPhysicsBridgeTest, TeleportSynchronizesHierarchyLocksAndSubsequent
     EXPECT_VEC3_NEAR(target.transform.worldPosition, body.GetPosition(), testkit::kTolerance);
     EXPECT_QUAT_NEAR(target.transform.rotation, localRotation, testkit::kTolerance);
     EXPECT_VEC3_NEAR(target.transform.scale, localScale, testkit::kTolerance);
-    EXPECT_TRUE(component.hasPhysicsSyncState); EXPECT_TRUE(component.hasPhysicsPoseHistory);
+    EXPECT_TRUE(component.hasPhysicsSyncState);
+    EXPECT_TRUE(component.hasPhysicsPoseHistory);
     EXPECT_VEC3_NEAR(component.lastPhysicsPosition, target.transform.worldPosition, testkit::kTolerance);
     scene::Transform expectedChild = child.transform;
     scene::UpdateWorldTransform(expectedChild, &target.transform);
@@ -313,8 +360,10 @@ TEST_F(ManagedPhysicsBridgeTest, TeleportRejectsZeroScaleProjectionAndDescendant
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& target = m_scene.CreateGameObject("Body");
     auto& child = m_scene.CreateGameObject("Child");
-    ASSERT_TRUE(target.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&target));
-    parent.transform.scale = {0, 1, 1}; target.transform.position = {3, 0, 0};
+    ASSERT_TRUE(target.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&target));
+    parent.transform.scale = {0, 1, 1};
+    target.transform.position = {3, 0, 0};
     scene::FlushWorldTransforms(m_scene);
     auto& component = Body(target);
     component.rigidBody->SetPosition(target.transform.worldPosition);
@@ -323,8 +372,10 @@ TEST_F(ManagedPhysicsBridgeTest, TeleportRejectsZeroScaleProjectionAndDescendant
     EXPECT_VEC3_NEAR(target.transform.position, oldTarget.position, testkit::kTolerance);
     EXPECT_VEC3_NEAR(component.rigidBody->GetPosition(), math::Vector3::ZERO, testkit::kTolerance);
     EXPECT_FALSE(component.hasPhysicsSyncState);
-    parent.transform.scale = {1, 1, 1}; child.transform.position = {std::numeric_limits<float>::max(), 0, 0};
-    target.transform.worldPosition = {123, 0, 0}; parent.transform.worldPosition = {321, 0, 0};
+    parent.transform.scale = {1, 1, 1};
+    child.transform.position = {std::numeric_limits<float>::max(), 0, 0};
+    target.transform.worldPosition = {123, 0, 0};
+    parent.transform.worldPosition = {321, 0, 0};
     const math::Vector3 oldParent = parent.transform.worldPosition;
     EXPECT_EQ(Command(target, scene::ManagedPhysicsBodyCommand::TELEPORT, {std::numeric_limits<float>::max(), 0, 0}), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_VEC3_NEAR(target.transform.worldPosition, (math::Vector3{123, 0, 0}), testkit::kTolerance);
@@ -338,8 +389,10 @@ TEST_F(ManagedPhysicsBridgeTest, TeleportZeroScaleDoesNotRelaxProjectionAtLargeW
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& target = m_scene.CreateGameObject("Body");
     ASSERT_TRUE(target.SetParent(&parent));
-    parent.transform.position = {1.0e6f, 0, 0}; parent.transform.scale = {0, 1, 1};
-    target.transform.position = {3, 0, 0}; scene::FlushWorldTransforms(m_scene);
+    parent.transform.position = {1.0e6f, 0, 0};
+    parent.transform.scale = {0, 1, 1};
+    target.transform.position = {3, 0, 0};
+    scene::FlushWorldTransforms(m_scene);
     auto& component = Body(target);
     component.rigidBody->SetPosition(target.transform.worldPosition);
     EXPECT_EQ(Command(target, scene::ManagedPhysicsBodyCommand::TELEPORT, {1.0e6f + 1, 0, 0}), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
@@ -353,14 +406,19 @@ TEST_F(ManagedPhysicsBridgeTest, TeleportZeroScaleDoesNotRelaxProjectionAtLargeW
 TEST_F(ManagedPhysicsBridgeTest, WorldReadsValidateLayerBoundsAndPreserveCollisionMatrix)
 {
     m_world.SetGravity({1, -2, 3});
-    LayerCollisionMatrix matrix; matrix.Set(3, 7, false); m_world.SetCollisionMatrix(matrix);
-    scene::ManagedBridgeRequest request; scene::ManagedBridgeReply reply;
+    LayerCollisionMatrix matrix;
+    matrix.Set(3, 7, false);
+    m_world.SetCollisionMatrix(matrix);
+    scene::ManagedBridgeRequest request;
+    scene::ManagedBridgeReply reply;
     request.op = scene::ManagedBridgeOp::PHYSICS_WORLD_READ;
     ASSERT_EQ(m_kernel.RunWorld(m_world, request, reply), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR((math::Vector3{reply.x, reply.y, reply.z}), (math::Vector3{1, -2, 3}), testkit::kTolerance);
     request.index = static_cast<uint32_t>(scene::ManagedPhysicsWorldValue::LAYERS_COLLIDE);
-    request.x = 3; request.y = 7;
-    ASSERT_EQ(m_kernel.RunWorld(m_world, request, reply), scene::ManagedBridgeStatus::OK); EXPECT_EQ(reply.integer, 0);
+    request.x = 3;
+    request.y = 7;
+    ASSERT_EQ(m_kernel.RunWorld(m_world, request, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(reply.integer, 0);
     request.x = 32;
     EXPECT_EQ(m_kernel.RunWorld(m_world, request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     request.x = 3.5f;
@@ -375,24 +433,36 @@ TEST_F(ManagedPhysicsBridgeTest, QueriesKeepShapeHitsButDeduplicateOverlapAndFil
     auto& sphere = object.AddComponent<scene::SphereColliderComponent>();
     auto& box = object.AddComponent<scene::BoxColliderComponent>();
     auto& inactive = m_scene.CreateGameObject("Inactive");
-    auto& inactiveShape = inactive.AddComponent<scene::SphereColliderComponent>(); inactive.SetActive(false);
+    auto& inactiveShape = inactive.AddComponent<scene::SphereColliderComponent>();
+    inactive.SetActive(false);
     auto& disabled = m_scene.CreateGameObject("Disabled");
-    auto& disabledShape = disabled.AddComponent<scene::SphereColliderComponent>(); disabledShape.enabled = false;
-    physics::SphereCollider foreign(1); foreign.Update({0, 0, 1}, math::Quaternion::Identity());
-    m_world.BeginSceneSync(); Sync(sphere, {0, 0, 5}); Sync(box, {0, 0, 5});
-    Sync(inactiveShape, {0, 0, 2}); Sync(disabledShape, {0, 0, 3});
-    m_world.Registry().SyncCollider({}, {&foreign, nullptr, nullptr, math::Vector3::ZERO, false, 0}); m_world.EndSceneSync();
+    auto& disabledShape = disabled.AddComponent<scene::SphereColliderComponent>();
+    disabledShape.enabled = false;
+    physics::SphereCollider foreign(1);
+    foreign.Update({0, 0, 1}, math::Quaternion::Identity());
+    m_world.BeginSceneSync();
+    Sync(sphere, {0, 0, 5});
+    Sync(box, {0, 0, 5});
+    Sync(inactiveShape, {0, 0, 2});
+    Sync(disabledShape, {0, 0, 3});
+    m_world.Registry().SyncCollider({}, {&foreign, nullptr, nullptr, math::Vector3::ZERO, false, 0});
+    m_world.EndSceneSync();
     std::vector<scene::managed_detail::ManagedPhysicsHit> hits;
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST_ALL, {}, math::Vector3::FORWARD, 100, 0, hits), scene::ManagedBridgeStatus::OK);
-    ASSERT_EQ(hits.size(), 2u); EXPECT_EQ(hits[0].object, &object); EXPECT_EQ(hits[1].object, &object);
+    ASSERT_EQ(hits.size(), 2u);
+    EXPECT_EQ(hits[0].object, &object);
+    EXPECT_EQ(hits[1].object, &object);
     EXPECT_NEAR(hits[0].distance, 4.5f, testkit::kTolerance);
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, math::Vector3::FORWARD, 4.5f, 0, hits), scene::ManagedBridgeStatus::OK);
-    ASSERT_EQ(hits.size(), 1u); EXPECT_NEAR(hits[0].distance, 4.5f, testkit::kTolerance);
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_NEAR(hits[0].distance, 4.5f, testkit::kTolerance);
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_SPHERE_CAST, {}, math::Vector3::FORWARD, 100, 0.5f, hits), scene::ManagedBridgeStatus::OK);
-    ASSERT_EQ(hits.size(), 1u); EXPECT_NEAR(hits[0].distance, 4, testkit::kTolerance);
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_NEAR(hits[0].distance, 4, testkit::kTolerance);
     EXPECT_VEC3_NEAR(hits[0].point, (math::Vector3{0, 0, 4}), testkit::kTolerance);
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE, {0, 0, 5}, {}, 0, 1, hits), scene::ManagedBridgeStatus::OK);
-    ASSERT_EQ(hits.size(), 1u); EXPECT_EQ(hits[0].object, &object);
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_EQ(hits[0].object, &object);
 }
 
 /// @brief Queries reject malformed input and ignore removed collider pointers.
@@ -400,12 +470,16 @@ TEST_F(ManagedPhysicsBridgeTest, QueriesRejectMalformedInputAndIgnoreRemovedColl
 {
     auto& object = m_scene.CreateGameObject("Deleted");
     auto& sphere = object.AddComponent<scene::SphereColliderComponent>();
-    m_world.BeginSceneSync(); Sync(sphere, {0, 0, 5}); m_world.EndSceneSync();
+    m_world.BeginSceneSync();
+    Sync(sphere, {0, 0, 5});
+    m_world.EndSceneSync();
     std::vector<scene::managed_detail::ManagedPhysicsHit> hits{{&object, {}, {}, 12}};
     EXPECT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, {std::numeric_limits<float>::max(), 0, 0}, 10, 0, hits), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    ASSERT_EQ(hits.size(), 1u); EXPECT_EQ(hits[0].distance, 12.0f);
+    ASSERT_EQ(hits.size(), 1u);
+    EXPECT_EQ(hits[0].distance, 12.0f);
     EXPECT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_SPHERE_CAST, {}, math::Vector3::FORWARD, 10, -1, hits), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    ASSERT_TRUE(m_scene.DestroyGameObject(object.GetID())); m_scene.FlushDestroyQueue(0);
+    ASSERT_TRUE(m_scene.DestroyGameObject(object.GetID()));
+    m_scene.FlushDestroyQueue(0);
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, math::Vector3::FORWARD, 10, 0, hits), scene::ManagedBridgeStatus::OK);
     EXPECT_TRUE(hits.empty());
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_OVERLAP_SPHERE, {0, 0, 5}, {}, 0, 10, hits), scene::ManagedBridgeStatus::OK);
@@ -417,7 +491,9 @@ TEST_F(ManagedPhysicsBridgeTest, LargestFiniteNoHitAndDegenerateNormalsNeverBeco
 {
     auto& object = m_scene.CreateGameObject("OffAxis");
     auto& sphere = object.AddComponent<scene::SphereColliderComponent>();
-    m_world.BeginSceneSync(); Sync(sphere, {20, 0, 5}); m_world.EndSceneSync();
+    m_world.BeginSceneSync();
+    Sync(sphere, {20, 0, 5});
+    m_world.EndSceneSync();
     std::vector<scene::managed_detail::ManagedPhysicsHit> hits;
     const float maximum = std::numeric_limits<float>::max();
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, math::Vector3::FORWARD, maximum, 0, hits), scene::ManagedBridgeStatus::OK);
@@ -426,7 +502,8 @@ TEST_F(ManagedPhysicsBridgeTest, LargestFiniteNoHitAndDegenerateNormalsNeverBeco
     EXPECT_TRUE(hits.empty());
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, {}, maximum, 0, hits), scene::ManagedBridgeStatus::OK);
     EXPECT_TRUE(hits.empty());
-    auto* native = static_cast<physics::SphereCollider*>(sphere.collider.get()); native->m_radius = 0;
+    auto* native = static_cast<physics::SphereCollider*>(sphere.collider.get());
+    native->m_radius = 0;
     native->Update({}, math::Quaternion::Identity());
     ASSERT_EQ(Query(scene::ManagedBridgeOp::PHYSICS_RAYCAST, {}, math::Vector3::FORWARD, 10, 0, hits), scene::ManagedBridgeStatus::OK);
     EXPECT_TRUE(hits.empty());
@@ -437,39 +514,66 @@ TEST_F(ManagedPhysicsBridgeTest, LargestFiniteNoHitAndDegenerateNormalsNeverBeco
 /// @brief Candidate owners match old filters closest all sphere and compound overlap.
 TEST_F(ManagedPhysicsBridgeTest, CandidateOwnersMatchOldFiltersClosestAllSphereAndCompoundOverlap)
 {
-    auto& near=m_scene.CreateGameObject("Compound");near.layer=3;
-    auto& sphere=near.AddComponent<scene::SphereColliderComponent>();auto& box=near.AddComponent<scene::BoxColliderComponent>();
-    auto& far=m_scene.CreateGameObject("Trigger");far.layer=7;auto& trigger=far.AddComponent<scene::SphereColliderComponent>();
-    auto& disabled=m_scene.CreateGameObject("Disabled");auto& disabledShape=disabled.AddComponent<scene::SphereColliderComponent>();disabledShape.enabled=false;
-    auto& inactive=m_scene.CreateGameObject("Inactive");auto& inactiveShape=inactive.AddComponent<scene::SphereColliderComponent>();inactive.SetActive(false);
-    physics::SphereCollider foreign(.2f);foreign.Update({0,0,1},math::Quaternion::Identity());
-    m_world.BeginSceneSync();Sync(sphere,{0,0,5});Sync(box,{0,0,6});Sync(disabledShape,{0,0,2});Sync(inactiveShape,{0,0,3});
+    auto& near = m_scene.CreateGameObject("Compound");
+    near.layer = 3;
+    auto& sphere = near.AddComponent<scene::SphereColliderComponent>();
+    auto& box = near.AddComponent<scene::BoxColliderComponent>();
+    auto& far = m_scene.CreateGameObject("Trigger");
+    far.layer = 7;
+    auto& trigger = far.AddComponent<scene::SphereColliderComponent>();
+    auto& disabled = m_scene.CreateGameObject("Disabled");
+    auto& disabledShape = disabled.AddComponent<scene::SphereColliderComponent>();
+    disabledShape.enabled = false;
+    auto& inactive = m_scene.CreateGameObject("Inactive");
+    auto& inactiveShape = inactive.AddComponent<scene::SphereColliderComponent>();
+    inactive.SetActive(false);
+    physics::SphereCollider foreign(.2f);
+    foreign.Update({0, 0, 1}, math::Quaternion::Identity());
+    m_world.BeginSceneSync();
+    Sync(sphere, {0, 0, 5});
+    Sync(box, {0, 0, 6});
+    Sync(disabledShape, {0, 0, 2});
+    Sync(inactiveShape, {0, 0, 3});
     trigger.collider->Update({0,0,9},math::Quaternion::Identity());
     m_world.Registry().SyncCollider({}, {trigger.collider.get(),nullptr,&trigger.material,{},true,7});
-    m_world.Registry().SyncCollider({}, {&foreign,nullptr,nullptr,{},false,0});m_world.EndSceneSync();
-    ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel,&near);
-    near.layer=7;trigger.enabled=false;inactive.SetActive(true);
+    m_world.Registry().SyncCollider({}, {&foreign, nullptr, nullptr, {}, false, 0});
+    m_world.EndSceneSync();
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel);
+    ExpectOwnerQueryEquivalent(m_scene, m_world, m_kernel, &near);
+    near.layer = 7;
+    trigger.enabled = false;
+    inactive.SetActive(true);
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
 }
 /// @brief Candidate owners do not survive removal type replacement scene clear or exchange.
 TEST_F(ManagedPhysicsBridgeTest, CandidateOwnersDoNotSurviveRemovalTypeReplacementSceneClearOrExchange)
 {
-    auto& object=m_scene.CreateGameObject("Replace");object.layer=3;
+    auto& object = m_scene.CreateGameObject("Replace");
+    object.layer = 3;
     auto& sphere=object.AddComponent<scene::SphereColliderComponent>();
-    m_world.BeginSceneSync();Sync(sphere,{0,0,5});m_world.EndSceneSync();
+    m_world.BeginSceneSync();
+    Sync(sphere, {0, 0, 5});
+    m_world.EndSceneSync();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
-    auto oldShape=std::move(sphere.collider);object.RemoveComponent<scene::SphereColliderComponent>();
+    auto oldShape = std::move(sphere.collider);
+    object.RemoveComponent<scene::SphereColliderComponent>();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
     auto& box=object.AddComponent<scene::BoxColliderComponent>();
-    m_world.BeginSceneSync();Sync(box,{0,0,5});m_world.EndSceneSync();
+    m_world.BeginSceneSync();
+    Sync(box, {0, 0, 5});
+    m_world.EndSceneSync();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
     scene::Scene other;
     ExpectOwnerQueryEquivalent(other,m_world,m_kernel);
-    auto retained=std::move(box.collider);m_scene.Clear();
+    auto retained = std::move(box.collider);
+    m_scene.Clear();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
-    auto& replacement=m_scene.CreateGameObject("New scene lifetime");replacement.layer=7;
+    auto& replacement = m_scene.CreateGameObject("New scene lifetime");
+    replacement.layer = 7;
     auto& newShape=replacement.AddComponent<scene::SphereColliderComponent>();
-    m_world.BeginSceneSync();Sync(newShape,{0,0,8});m_world.EndSceneSync();
+    m_world.BeginSceneSync();
+    Sync(newShape, {0, 0, 8});
+    m_world.EndSceneSync();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
 }
 /// @brief Broad candidate fallback matches old map without scanning decoration objects.
@@ -478,8 +582,10 @@ TEST_F(ManagedPhysicsBridgeTest, BroadCandidateFallbackMatchesOldMapWithoutScann
     for (int i=0;i<128;++i) m_scene.CreateGameObject("Decoration");
     m_world.BeginSceneSync();
     for (int i=0;i<12;++i) {
-        auto& object=m_scene.CreateGameObject("Collider");object.layer=i%2==0 ? 3 : 7;
-        auto& sphere=object.AddComponent<scene::SphereColliderComponent>();Sync(sphere,{0,0,static_cast<float>(i+2)});
+        auto& object = m_scene.CreateGameObject("Collider");
+        object.layer = i % 2 == 0 ? 3 : 7;
+        auto& sphere = object.AddComponent<scene::SphereColliderComponent>();
+        Sync(sphere, {0, 0, static_cast<float>(i + 2)});
     }
     m_world.EndSceneSync();
     ExpectOwnerQueryEquivalent(m_scene,m_world,m_kernel);
@@ -662,7 +768,9 @@ TEST_F(ManagedPhysicsBridgeTest, IndexedQueriesSurviveComponentRemovalShapeRepla
         int index = 0;
         for (auto& object : m_scene.GameObjects()) {
             auto* sphere = object.GetComponent<scene::SphereColliderComponent>();
-            if (sphere) Sync(*sphere, index++ == 0 ? math::Vector3(0, 0, 5) : math::Vector3(100 + index * 4.0f, 0, 5));
+            if (sphere) {
+                Sync(*sphere, index++ == 0 ? math::Vector3(0, 0, 5) : math::Vector3(100 + index * 4.0f, 0, 5));
+            }
         }
         m_world.EndSceneSync();
     };

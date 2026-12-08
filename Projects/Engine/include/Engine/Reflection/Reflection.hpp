@@ -115,10 +115,18 @@ struct IReflector {
     void SetFieldReadOnly(bool readOnly) { m_fieldReadOnly = readOnly; }
     void SetFieldHidden(bool hidden) { m_fieldHidden = hidden; }
     void SetFieldHint(FieldHint hint) { m_fieldHint = hint; }
-    void SetFieldMin(float minimum) { m_fieldMin = minimum; m_hasFieldMin = true; }
+    void SetFieldMin(float minimum)
+    {
+        m_fieldMin = minimum;
+        m_hasFieldMin = true;
+    }
     /// @brief 表示レンジの上限を設定する (数値の clamp ではない)。
     /// @note カーブの縦軸表示に使う。
-    void SetFieldMax(float maximum) { m_fieldMax = maximum; m_hasFieldMax = true; }
+    void SetFieldMax(float maximum)
+    {
+        m_fieldMax = maximum;
+        m_hasFieldMax = true;
+    }
     void SetFieldStep(float step) { m_fieldStep = step; }
     /// @brief 数値の表示に付ける単位の接尾辞 (例: " m"、"°")。値や保存内容は変えない。
     /// @note 書式文字列ではなく接尾辞だけを受け取る。'%' を含んでも Inspector 側で無害化する。
@@ -195,10 +203,15 @@ struct IReflector {
     virtual void Field(const char* name, EntityID& v) {}
     virtual void Field(const char* name, EntityRef& v)
     {
-        if (v.guid.empty()) { Field(name, v.id); return; }
+        if (v.guid.empty()) {
+            Field(name, v.id);
+            return;
+        }
         ObjectReference value{v.guid, v.id, v.sceneGeneration};
         ObjectReferenceField(name, value);
-        v.guid = std::move(value.guid); v.id = value.id; v.sceneGeneration = value.sceneGeneration;
+        v.guid = std::move(value.guid);
+        v.id = value.id;
+        v.sceneGeneration = value.sceneGeneration;
     }
     virtual void Field(const char* name, PrefabRef& v)  { Field(name, v.path); }
     /// @note DataAsset (純共有 ScriptableObject) 参照。既定は path 文字列をそのまま保存/復元するため TOML リフレクタは無変更でよい。
@@ -214,14 +227,46 @@ struct IReflector {
         (void)type;
         Field(name, v.path);
     }
-    virtual void ListField(const char* name, std::vector<float>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<int>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<bool>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<std::string>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<math::Vector2>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<math::Vector3>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<math::Vector4>& values) { (void)name; (void)values; }
-    virtual void ListField(const char* name, std::vector<EntityRef>& values) { (void)name; (void)values; }
+    virtual void ListField(const char* name, std::vector<float>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<int>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<bool>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<std::string>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<math::Vector2>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<math::Vector3>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<math::Vector4>& values)
+    {
+        (void)name;
+        (void)values;
+    }
+    virtual void ListField(const char* name, std::vector<EntityRef>& values)
+    {
+        (void)name;
+        (void)values;
+    }
 
     /// @name 32 ビット符号なし整数
     /// @note ImGuiID や IM_COL32 のように int の範囲を超える値を保存するための口。既定は int のフィールドへビットをそのまま写す。TOML など符号なしで保存できるリフレクタは override して 0 以上の整数として書く。
@@ -348,7 +393,11 @@ struct IReflector {
     virtual void Enum(const char* name, int& v, std::span<const char* const> labels) { Field(name, v); }
     /// @brief 型付きオブジェクト参照スロット。typeName が非空ならその Script 型を持つ GameObject だけを受け付ける (Inspector のドロップ型チェック用)。
     /// @note 型指定はUIだけに使い、永続GUIDは通常参照と同じ経路で保持する。
-    virtual void RefField(const char* name, EntityRef& v, const char* typeName) { (void)typeName; Field(name, v); }
+    virtual void RefField(const char* name, EntityRef& v, const char* typeName)
+    {
+        (void)typeName;
+        Field(name, v);
+    }
     /// @brief 直前に描画したフィールドへ説明ツールチップを付ける (Inspector のみ表示、シリアライズ非対象)。
     virtual void Tooltip(const char* text) {}
     virtual void Group(const char* label) {}
@@ -402,8 +451,16 @@ struct IReflector {
 
     /// @brief 時間 → 値 / 色のカーブ。Inspector は専用のキャンバスエディタを出す。
     /// @note 縦軸の最大値は SetFieldMax で伝える (未指定なら 1.0)。既定が no-op なのは未対応リフレクタでクラッシュさせないため。保存を伴うリフレクタ (TomlWrite/Read・Snapshot) は必ず override すること (落とすと Play/Stop で既定へ戻る)。
-    virtual void Field(const char* name, renderer::ParticleCurve& v) { (void)name; (void)v; }
-    virtual void Field(const char* name, renderer::ParticleGradient& v) { (void)name; (void)v; }
+    virtual void Field(const char* name, renderer::ParticleCurve& v)
+    {
+        (void)name;
+        (void)v;
+    }
+    virtual void Field(const char* name, renderer::ParticleGradient& v)
+    {
+        (void)name;
+        (void)v;
+    }
 
     /// @brief 構造体配列の並び替え要求。EndObjectList の直後に呼ばれる。
     /// @note 戻り値 1 つでは「どこからどこへ」を運べないので削除とは別の経路にする。同じフレームで削除と並び替えが重なったら削除だけを通すこと (index がずれる)。

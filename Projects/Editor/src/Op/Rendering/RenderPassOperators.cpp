@@ -43,11 +43,24 @@ bool PatchView(const OpData& data, Capture::ViewSettings& view)
                 return false;
             }
             view.mode = static_cast<Capture::DisplayMode>(found);
-        } else if (key == "gamma") { if (!value.IsBool()) return false; view.gamma = value.AsBool(); }
-        else if (key == "exposure") { if (!Number(value, view.exposure) || view.exposure < -16 || view.exposure > 16) return false; }
-        else if (key == "rangeMin") { if (!Number(value, view.rangeMin)) return false; }
-        else if (key == "rangeMax") { if (!Number(value, view.rangeMax)) return false; }
-        else {
+        } else if (key == "gamma") {
+            if (!value.IsBool()) {
+                return false;
+            }
+            view.gamma = value.AsBool();
+        } else if (key == "exposure") {
+            if (!Number(value, view.exposure) || view.exposure < -16 || view.exposure > 16) {
+                return false;
+            }
+        } else if (key == "rangeMin") {
+            if (!Number(value, view.rangeMin)) {
+                return false;
+            }
+        } else if (key == "rangeMax") {
+            if (!Number(value, view.rangeMax)) {
+                return false;
+            }
+        } else {
             return false;
         }
     }
@@ -120,8 +133,12 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                         if (!value.IsString()) {
                             return OpResult::Err("BAD_ARG", key);
                         }
-                        if (key == "view") { if (value.AsString() != "scene" && value.AsString() != "game") return OpResult::Err("BAD_ARG", "viewはscene/gameです。"); game = value.AsString() == "game"; }
-                        else if (key == "pass") {
+                        if (key == "view") {
+                            if (value.AsString() != "scene" && value.AsString() != "game") {
+                                return OpResult::Err("BAD_ARG", "viewはscene/gameです。");
+                            }
+                            game = value.AsString() == "game";
+                        } else if (key == "pass") {
                             request.passName = value.AsString();
                         } else {
                             request.outputName = value.AsString();
@@ -131,9 +148,15 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                             return OpResult::Err("BAD_ARG", key);
                         }
                         request.occurrence = static_cast<std::size_t>(value.AsInt64());
-                    } else if (key == "viewSettings") { if (!PatchView(value, request.view)) return OpResult::Err("BAD_ARG", key); }
-                    else if (key == "galleryView") { if (!PatchView(value, galleryView)) return OpResult::Err("BAD_ARG", key); }
-                    else {
+                    } else if (key == "viewSettings") {
+                        if (!PatchView(value, request.view)) {
+                            return OpResult::Err("BAD_ARG", key);
+                        }
+                    } else if (key == "galleryView") {
+                        if (!PatchView(value, galleryView)) {
+                            return OpResult::Err("BAD_ARG", key);
+                        }
+                    } else {
                         return OpResult::Err("BAD_ARG", key);
                     }
                 }
@@ -171,11 +194,13 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                     available = false;
                     if (m_capture.galleryEnabled && !m_capture.Passes().empty()
                         && m_capture.CapturedGalleryView() == m_capture.galleryView && m_capturedGameView == m_gameView)
-                        for (const auto& tile : m_capture.Gallery()) if (tile.label == resource && tile.hasImage) {
-                            target = tile.image.Handle();
-                            output = tile.label;
-                            available = true;
-                            break;
+                        for (const auto& tile : m_capture.Gallery()) {
+                            if (tile.label == resource && tile.hasImage) {
+                                target = tile.image.Handle();
+                                output = tile.label;
+                                available = true;
+                                break;
+                            }
                         }
                 }
                 if (!available || !CanReadCaptureFrame(ctx, source, source.target, minFrame)) {
@@ -186,7 +211,8 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                     || util::path_util::FromUtf8(filename).extension() != ".png") {
                     return OpResult::Err("BAD_ARG", "nameはPNGファイル名です。");
                 }
-                std::vector<uint8_t> png; uint32_t width = 0, height = 0;
+                std::vector<uint8_t> png;
+                uint32_t width = 0, height = 0;
                 if (!ctx.renderer->CaptureRenderTargetToPng(target, *ctx.resources, png, width, height) || png.empty()) {
                     return OpResult::Err("CAPTURE_FAILED", "画像を読み戻せません。");
                 }
@@ -223,24 +249,34 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
                 row.Set("cpuMs", OpData(pass.cpuMs));
                 row.Set("gpuMs", OpData(pass.gpuMs));
                 OpData accesses = OpData::MakeArray();
-                for (const auto& access : pass.accesses) { OpData value = OpData::MakeObject(); value.Set("name", OpData(access.name));
+                for (const auto& access : pass.accesses) {
+                    OpData value = OpData::MakeObject();
+                    value.Set("name", OpData(access.name));
                     value.Set("usage", OpData(access.usage == renderer::RenderResourceUsage::Read ? "read" : access.usage == renderer::RenderResourceUsage::Write ? "write" : "read_write"));
-                    accesses.Push(std::move(value)); }
+                    accesses.Push(std::move(value));
+                }
                 row.Set("accesses", std::move(accesses));
                 passes.Push(std::move(row));
             }
             OpData outputs = OpData::MakeArray(), gallery = OpData::MakeArray();
-            for (const auto& output : m_capture.Outputs()) { OpData row = OpData::MakeObject(); row.Set("name", OpData(output.name));
+            for (const auto& output : m_capture.Outputs()) {
+                OpData row = OpData::MakeObject();
+                row.Set("name", OpData(output.name));
                 row.Set("width", OpData(output.width));
                 row.Set("height", OpData(output.height));
                 row.Set("depth", OpData(output.depth));
-                outputs.Push(std::move(row)); }
-            for (const auto& tile : m_capture.Gallery()) { OpData row = OpData::MakeObject(); row.Set("resource", OpData(tile.resource)); row.Set("label", OpData(tile.label));
+                outputs.Push(std::move(row));
+            }
+            for (const auto& tile : m_capture.Gallery()) {
+                OpData row = OpData::MakeObject();
+                row.Set("resource", OpData(tile.resource));
+                row.Set("label", OpData(tile.label));
                 row.Set("issue", OpData(static_cast<int>(tile.issue)));
                 row.Set("hasImage", OpData(tile.hasImage));
                 row.Set("width", OpData(tile.sourceWidth));
                 row.Set("height", OpData(tile.sourceHeight));
-                gallery.Push(std::move(row)); }
+                gallery.Push(std::move(row));
+            }
             OpData data = OpData::MakeObject();
             data.Set("settings", std::move(settings));
             data.Set("passes", std::move(passes));
@@ -251,7 +287,8 @@ void RenderPassViewerPanel::OnRegisterOperators(OperatorRegistry& registry)
             data.Set("hasPreview", OpData(m_capture.HasPreview()));
             data.Set("resolvedOutput", OpData(m_capture.ResolvedOutputName()));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

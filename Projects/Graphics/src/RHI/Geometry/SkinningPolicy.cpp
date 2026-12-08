@@ -7,7 +7,10 @@
 #include <cstdlib>
 #include <cstring>
 namespace fbzz::renderer {
-bool UseOwnedSkinningBatch() { return skinning_batch_detail::Enabled(); }
+bool UseOwnedSkinningBatch()
+{
+    return skinning_batch_detail::Enabled();
+}
 
 bool UseSkinningWaitOptimization()
 {

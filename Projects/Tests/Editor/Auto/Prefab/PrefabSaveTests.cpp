@@ -158,7 +158,8 @@ TEST_F(PrefabSaveTest, RejectsExternalPointBindingsBeforeReplacingAnExistingPref
 
     auto& cloth = owner.AddComponent<scene::ClothComponent>();
     scene::ClothAttachment attachment;
-    attachment.bindingId = 43; attachment.targetReference = reference;
+    attachment.bindingId = 43;
+    attachment.targetReference = reference;
     cloth.attachments.push_back(attachment);
     EXPECT_FALSE(PrefabSerializer::SaveSelection(scene, {owner.GetID()}, PrefabPathUtf8()));
     EXPECT_EQ(SavedText(), original);
@@ -175,8 +176,10 @@ TEST_F(PrefabSaveTest, RejectsMissingNullAndUnsavedPointTargetsWithoutChangingTh
     auto& spline = owner.AddComponent<scene::SplineComponent>();
     spline.pointSourceMode = scene::ControlPointSourceMode::POINT_OBJECTS;
     scene::SplineControlPointBinding row;
-    row.id = 5; row.target.guid = "missing-point-guid";
-    row.target.id = target.GetID(); row.target.sceneGeneration = scene.GetRenderSceneGeneration();
+    row.id = 5;
+    row.target.guid = "missing-point-guid";
+    row.target.id = target.GetID();
+    row.target.sceneGeneration = scene.GetRenderSceneGeneration();
     spline.pointBindings.push_back(row);
 
     EXPECT_FALSE(PrefabSerializer::SaveSelection(scene, {owner.GetID()}, PrefabPathUtf8()));
@@ -200,7 +203,8 @@ TEST_F(PrefabSaveTest, SavesSharedPointClosureAndRemapsEachPrefabInstanceInterna
     auto& splineOwner = source.CreateGameObject("Spline");
     auto& point = source.CreateGameObject("Point");
     point.AddComponent<scene::TargetPointComponent>();
-    scene::ObjectReference reference; reference.guid = point.instanceId;
+    scene::ObjectReference reference;
+    reference.guid = point.instanceId;
     auto& water = waterOwner.AddComponent<scene::WaterComponent>();
     water.pointSourceMode = scene::ControlPointSourceMode::POINT_OBJECTS;
     water.pointBindings.push_back({17, reference, 5.0f, 2.0f, 3.0f});
@@ -214,14 +218,16 @@ TEST_F(PrefabSaveTest, SavesSharedPointClosureAndRemapsEachPrefabInstanceInterna
     std::vector<scene::EntityID> firstRoots, secondRoots;
     ASSERT_TRUE(PrefabSerializer::Instantiate(destination, PrefabPathUtf8(), firstRoots));
     ASSERT_TRUE(PrefabSerializer::Instantiate(destination, PrefabPathUtf8(), secondRoots));
-    ASSERT_EQ(firstRoots.size(), 3u); ASSERT_EQ(secondRoots.size(), 3u);
+    ASSERT_EQ(firstRoots.size(), 3u);
+    ASSERT_EQ(secondRoots.size(), 3u);
     const auto findRoot = [&destination](const auto& roots, const std::string& sourceGuid) -> scene::GameObject* {
         for (const auto id : roots) if (auto* object = destination.GetGameObject(id); object && object->prefabSourceId == sourceGuid) return object;
         return nullptr;
     };
     auto* firstPoint = findRoot(firstRoots, point.instanceId);
     auto* secondPoint = findRoot(secondRoots, point.instanceId);
-    ASSERT_NE(firstPoint, nullptr); ASSERT_NE(secondPoint, nullptr);
+    ASSERT_NE(firstPoint, nullptr);
+    ASSERT_NE(secondPoint, nullptr);
     EXPECT_NE(firstPoint->instanceId, secondPoint->instanceId);
     EXPECT_NE(firstPoint->name, secondPoint->name);
     for (const auto* roots : {&firstRoots, &secondRoots}) {
@@ -229,11 +235,14 @@ TEST_F(PrefabSaveTest, SavesSharedPointClosureAndRemapsEachPrefabInstanceInterna
         auto* instanceWater = findRoot(*roots, waterOwner.instanceId);
         auto* instanceSpline = findRoot(*roots, splineOwner.instanceId);
         ASSERT_NE(instancePoint, nullptr);
-        ASSERT_NE(instanceWater, nullptr); ASSERT_NE(instanceSpline, nullptr);
+        ASSERT_NE(instanceWater, nullptr);
+        ASSERT_NE(instanceSpline, nullptr);
         auto* waterComponent = instanceWater->GetComponent<scene::WaterComponent>();
         auto* splineComponent = instanceSpline->GetComponent<scene::SplineComponent>();
-        ASSERT_NE(waterComponent, nullptr); ASSERT_NE(splineComponent, nullptr);
-        ASSERT_EQ(waterComponent->pointBindings.size(), 1u); ASSERT_EQ(splineComponent->pointBindings.size(), 1u);
+        ASSERT_NE(waterComponent, nullptr);
+        ASSERT_NE(splineComponent, nullptr);
+        ASSERT_EQ(waterComponent->pointBindings.size(), 1u);
+        ASSERT_EQ(splineComponent->pointBindings.size(), 1u);
         EXPECT_EQ(waterComponent->pointBindings.front().target.guid, instancePoint->instanceId);
         EXPECT_EQ(splineComponent->pointBindings.front().target.guid, instancePoint->instanceId);
         EXPECT_EQ(waterComponent->pointBindings.front().id, 17u);
@@ -476,10 +485,13 @@ TEST_F(PrefabSaveTest, KeepsLegacyClothEntityReferencesAndInactiveInlineRowsSave
     auto& owner = scene.CreateGameObject("Owner");
     auto& external = scene.CreateGameObject("External");
     auto& cloth = owner.AddComponent<scene::ClothComponent>();
-    scene::ClothAttachment attachment; attachment.target = external.GetID();
+    scene::ClothAttachment attachment;
+    attachment.target = external.GetID();
     cloth.attachments.push_back(attachment);
     auto& spline = owner.AddComponent<scene::SplineComponent>();
-    scene::SplineControlPointBinding row; row.id = 1; row.target.guid = "inactive-missing-point";
+    scene::SplineControlPointBinding row;
+    row.id = 1;
+    row.target.guid = "inactive-missing-point";
     spline.pointBindings.push_back(row);
 
     EXPECT_TRUE(PrefabSerializer::SaveSelection(scene, {owner.GetID()}, PrefabPathUtf8()));
@@ -495,7 +507,8 @@ TEST_F(PrefabSaveTest, SavesAnExplicitClothTargetWithoutRequiringAMarker)
     bone.SetParent(owner);
     auto& cloth = owner.AddComponent<scene::ClothComponent>();
     scene::ClothAttachment row;
-    row.bindingId = 4; row.targetReference.guid = bone.instanceId;
+    row.bindingId = 4;
+    row.targetReference.guid = bone.instanceId;
     cloth.attachments.push_back(row);
 
     EXPECT_TRUE(PrefabSerializer::SaveSelection(scene, {owner.GetID()}, PrefabPathUtf8()));

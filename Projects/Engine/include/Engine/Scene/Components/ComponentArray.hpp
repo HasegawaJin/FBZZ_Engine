@@ -78,7 +78,12 @@ public:
         Iterator end() const { return {m_owner, m_count, m_count}; }
         size_t size() const { return m_count; }
         bool empty() const { return m_count == 0; }
-        Reference operator[](size_t index) const { assert(index < m_count); return m_owner->DenseAt(index); }
+        Reference operator[](size_t index) const
+        {
+            assert(index < m_count);
+            return m_owner->DenseAt(index);
+        }
+
     private:
         Owner* m_owner;
         uint32_t m_count;

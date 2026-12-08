@@ -380,8 +380,12 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         || (!state.pathScene.emitters.empty() && !resources.Get(state.emitters))
         || (!state.pathScene.deltaLights.empty() && !resources.Get(state.deltaLights))
         || (!state.pathScene.shapes.empty() && !resources.Get(state.shapes))) {
-        resources.Release(state.emitters); resources.Release(state.deltaLights); resources.Release(state.shapes);
-        state.emitters = {}; state.deltaLights = {}; state.shapes = {};
+        resources.Release(state.emitters);
+        resources.Release(state.deltaLights);
+        resources.Release(state.shapes);
+        state.emitters = {};
+        state.deltaLights = {};
+        state.shapes = {};
         if (!state.pathScene.emitters.empty()) {
             state.emitters = resources.Buffers().CreateStructured(state.pathScene.emitters.data(),
                 static_cast<uint32_t>(state.pathScene.emitters.size()), sizeof(RayPathEmitterRecord));
@@ -415,7 +419,9 @@ bool PrepareRayReflectionView(RenderPassContext& context, RenderViewResources& v
         state.environment = environment.rawTexture;
     } else {
         resources.Release(state.environmentTable);
-        state.environmentTable = {}; state.environment = {}; state.environmentDistribution = {};
+        state.environmentTable = {};
+        state.environment = {};
+        state.environmentDistribution = {};
     }
     const auto tableReady = [&](ResourceHandle<StructuredBufferTag> table, bool required) {
         return !required || (resources.Get(table) && resources.Get(table)->GetBindlessIndex() != INVALID_BINDLESS_INDEX);
@@ -513,12 +519,16 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
             pipeline.DeclareTexture(resname::RAY_REFLECTION_HALF_RAW, state.halfRaw, halfTexture);
         }
         RenderGraphResourceDesc buffer;
-        buffer.external = true; buffer.transient = false; buffer.allowAliasing = false;
+        buffer.external = true;
+        buffer.transient = false;
+        buffer.allowAliasing = false;
         const uint64_t count = static_cast<uint64_t>(state.width) * state.height;
-        buffer.stride = sizeof(RayReflectionSurface); buffer.byteSize = count * buffer.stride;
+        buffer.stride = sizeof(RayReflectionSurface);
+        buffer.byteSize = count * buffer.stride;
         pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_SURFACE, reconstruction.surfaces[reconstruction.surfaceReadIndex ^ 1u], buffer);
         pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_SURFACE_PREVIOUS, reconstruction.surfaces[reconstruction.surfaceReadIndex], buffer);
-        buffer.stride = sizeof(RayReflectionHistoryRecord); buffer.byteSize = count * buffer.stride;
+        buffer.stride = sizeof(RayReflectionHistoryRecord);
+        buffer.byteSize = count * buffer.stride;
         pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_HISTORY, reconstruction.histories[reconstruction.surfaceReadIndex ^ 1u], buffer);
         pipeline.DeclareStructuredBuffer(resname::RAY_REFLECTION_HISTORY_PREVIOUS, reconstruction.histories[reconstruction.surfaceReadIndex], buffer);
     }
@@ -594,8 +604,11 @@ void BuildRayReflectionPipeline(RenderPipeline& pipeline, RenderViewResources& v
         }
     }
     RayReflectionLightingResources lighting;
-    lighting.emitters = state.emitters; lighting.deltaLights = state.deltaLights; lighting.shapes = state.shapes;
-    lighting.environment = state.environment; lighting.environmentTable = state.environmentTable;
+    lighting.emitters = state.emitters;
+    lighting.deltaLights = state.deltaLights;
+    lighting.shapes = state.shapes;
+    lighting.environment = state.environment;
+    lighting.environmentTable = state.environmentTable;
     lighting.sceneLighting = state.sceneLighting;
     lighting.diffuseIndirectEnabled = state.diffuseIndirectEnabled;
     lighting.glassEnabled = std::any_of(state.scene.instances.begin(), state.scene.instances.end(),

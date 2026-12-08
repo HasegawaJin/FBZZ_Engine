@@ -33,7 +33,11 @@ public:
         return true;
     }
     virtual bool SupportsLegacyComposition() const { return true; }
-    virtual bool ValidateHistory(std::string& reason) const { reason.clear(); return true; }
+    virtual bool ValidateHistory(std::string& reason) const
+    {
+        reason.clear();
+        return true;
+    }
 };
 
 class LambdaCommand final : public ICommand {

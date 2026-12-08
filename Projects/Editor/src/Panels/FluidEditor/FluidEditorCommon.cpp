@@ -23,10 +23,14 @@ float ClampF(float value, float lo, float hi)
 const char* ListTitle(FluidSelectionKind list)
 {
     switch (list) {
-    case FluidSelectionKind::Source:   return "Sources";
-    case FluidSelectionKind::Force:    return "Forces";
-    case FluidSelectionKind::Collider: return "Colliders";
-    default:                           return "";
+    case FluidSelectionKind::Source:
+        return "Sources";
+    case FluidSelectionKind::Force:
+        return "Forces";
+    case FluidSelectionKind::Collider:
+        return "Colliders";
+    default:
+        return "";
     }
 }
 
@@ -34,20 +38,28 @@ ImU32 ListColor(FluidSelectionKind list, float alpha)
 {
     const int a = static_cast<int>(ClampF(alpha, 0.0f, 1.0f) * 255.0f + 0.5f);
     switch (list) {
-    case FluidSelectionKind::Source:   return IM_COL32(236, 142, 64, a);
-    case FluidSelectionKind::Force:    return IM_COL32(86, 152, 236, a);
-    case FluidSelectionKind::Collider: return IM_COL32(160, 160, 172, a);
-    default:                           return IM_COL32(200, 200, 200, a);
+    case FluidSelectionKind::Source:
+        return IM_COL32(236, 142, 64, a);
+    case FluidSelectionKind::Force:
+        return IM_COL32(86, 152, 236, a);
+    case FluidSelectionKind::Collider:
+        return IM_COL32(160, 160, 172, a);
+    default:
+        return IM_COL32(200, 200, 200, a);
     }
 }
 
 int MaxParts(FluidSelectionKind list)
 {
     switch (list) {
-    case FluidSelectionKind::Source:   return fluid::kMaxFluidSources;
-    case FluidSelectionKind::Force:    return fluid::kMaxFluidForces;
-    case FluidSelectionKind::Collider: return fluid::kMaxFluidColliders;
-    default:                           return 0;
+    case FluidSelectionKind::Source:
+        return fluid::kMaxFluidSources;
+    case FluidSelectionKind::Force:
+        return fluid::kMaxFluidForces;
+    case FluidSelectionKind::Collider:
+        return fluid::kMaxFluidColliders;
+    default:
+        return 0;
     }
 }
 

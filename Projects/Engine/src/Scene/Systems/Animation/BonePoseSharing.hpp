@@ -48,7 +48,11 @@ public:
             return asset::BoneBakeStatus::INVALID_DATA;
         }
         if (m_frame != frameSerial || m_generation != generation || m_rate != rate) {
-            m_entries.clear(); m_payloadBytes = 0; m_frame = frameSerial; m_generation = generation; m_rate = rate;
+            m_entries.clear();
+            m_payloadBytes = 0;
+            m_frame = frameSerial;
+            m_generation = generation;
+            m_rate = rate;
         }
         if (rate == 0) return asset::EvaluateBakedBoneAnimation(*source,frame,palette,globals,target.get(),
                                                                target ? &targetFrame : nullptr,weight,&workspace);
@@ -67,7 +71,9 @@ public:
             target ? targetFrame.first : 0,target ? targetFrame.second : 0,
             target ? std::bit_cast<uint32_t>(targetFrame.alpha) : 0,std::bit_cast<uint32_t>(weight)};
         if (const auto existing = m_entries.find(key); existing != m_entries.end()) {
-            palette = existing->second.palette; globals = existing->second.globals; hit = true;
+            palette = existing->second.palette;
+            globals = existing->second.globals;
+            hit = true;
             return asset::BoneBakeStatus::OK;
         }
         const auto status = asset::EvaluateBakedBoneAnimation(*source,frame,palette,globals,target.get(),
@@ -78,7 +84,8 @@ public:
         const uint64_t bytes = static_cast<uint64_t>(palette.size() + globals.size()) * sizeof(math::Matrix4);
         // 件数上限はマップ要素・配列・アセット参照の費用も抑え、超過時はキャッシュせず評価する。
         if (m_entries.size() < 4096 && bytes <= PAYLOAD_BUDGET - m_payloadBytes) {
-            m_entries.emplace(key,Value{palette,globals}); m_payloadBytes += bytes;
+            m_entries.emplace(key, Value{palette, globals});
+            m_payloadBytes += bytes;
         }
         return status;
     }

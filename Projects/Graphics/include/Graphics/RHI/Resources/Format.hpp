@@ -49,13 +49,20 @@ struct RenderTargetDesc {
 [[nodiscard]] constexpr uint32_t BytesPerPixel(Format format)
 {
     switch (format) {
-    case Format::RGBA16F:    return 8;
-    case Format::RGBA8:      return 4;
-    case Format::R11G11B10F: return 4;
-    case Format::RG16F:      return 4;
-    case Format::R16F:       return 2;
-    case Format::R8:         return 1;
-    case Format::RGBA32F:    return 16;
+    case Format::RGBA16F:
+        return 8;
+    case Format::RGBA8:
+        return 4;
+    case Format::R11G11B10F:
+        return 4;
+    case Format::RG16F:
+        return 4;
+    case Format::R16F:
+        return 2;
+    case Format::R8:
+        return 1;
+    case Format::RGBA32F:
+        return 16;
     }
     return 8;
 }

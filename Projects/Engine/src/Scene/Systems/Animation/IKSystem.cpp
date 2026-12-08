@@ -1231,12 +1231,18 @@ void IKSystem::Update(SystemContext& ctx)
         if (fullBodyBiped) {
             auto solverPriority = [](IKSolverType type) {
                 switch (type) {
-                case IKSolverType::FootPlace: return 0;
-                case IKSolverType::TwoBone:   return 10;
-                case IKSolverType::FABRIK:    return 20;
-                case IKSolverType::AimAt:     return 30;
-                case IKSolverType::HandPlace: return 40;
-                default:                      return 50;
+                case IKSolverType::FootPlace:
+                    return 0;
+                case IKSolverType::TwoBone:
+                    return 10;
+                case IKSolverType::FABRIK:
+                    return 20;
+                case IKSolverType::AimAt:
+                    return 30;
+                case IKSolverType::HandPlace:
+                    return 40;
+                default:
+                    return 50;
                 }
             };
             std::stable_sort(sortedChains.begin(), sortedChains.end(),

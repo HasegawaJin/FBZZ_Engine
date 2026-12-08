@@ -60,7 +60,10 @@ scene::ActiveFlowField UprightVortex(float speed, float radius, float falloffPow
 }
 
 /// @note Bernoulli の素の値 [m]。v^2 / 2g。
-float Bernoulli(float speed) { return speed * speed / 19.6f; }
+float Bernoulli(float speed)
+{
+    return speed * speed / 19.6f;
+}
 
 /// @note XZ 一様な速度場を手で組む。中身が定数なのでトリリニア補間はどこでも同じ値を返す。
 fluid::VectorFieldAsset UniformXZField(float speed)
@@ -428,7 +431,9 @@ TEST_F(WaterVortexTest, AFlowWithAShapeOutranksOneWithout)
     ASSERT_EQ(water.surfaceFlowCount, scene::kWaterSurfaceFlowCount);
     int shaped = 0;
     for (int i = 0; i < water.surfaceFlowCount; ++i)
-        if (water.surfaceFlows[static_cast<size_t>(i)].height != 0.0f) ++shaped;
+        if (water.surfaceFlows[static_cast<size_t>(i)].height != 0.0f) {
+            ++shaped;
+        }
     EXPECT_EQ(shaped, 1);
 }
 

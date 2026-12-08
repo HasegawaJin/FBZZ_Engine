@@ -16,9 +16,11 @@ protected:
     {
         ASSERT_TRUE(solver.Initialize(m_positions,m_indices,m_masses));
         physics::ClothSettings settings;
-        settings.gravity = {}; settings.damping = 0;
+        settings.gravity = {};
+        settings.damping = 0;
         settings.windVelocity = wind;
-        settings.substeps = 4; settings.iterations = 1;
+        settings.substeps = 4;
+        settings.iterations = 1;
         ASSERT_TRUE(solver.SetSettings(settings));
     }
 };
@@ -29,7 +31,7 @@ TEST_F(ClothWindTest, ConstantSamplerAddsToTheExistingUniformWind)
     Prepare(reference,{0,0,3});
     Prepare(sampled,{0,0,1});
     ASSERT_TRUE(reference.Step(0.01f));
-    ASSERT_TRUE(sampled.Step(0.01f,{},{},[](const math::Vector3&) { return math::Vector3{0,0,2}; }));
+    ASSERT_TRUE(sampled.Step(0.01f, {}, {}, [](const math::Vector3&) { return math::Vector3{0, 0, 2}; }));
     for (size_t i = 0; i < m_positions.size(); ++i) {
         EXPECT_VEC3_NEAR(sampled.Positions()[i],reference.Positions()[i],1.0e-6f);
         EXPECT_VEC3_NEAR(sampled.Velocities()[i],reference.Velocities()[i],1.0e-6f);
@@ -69,7 +71,7 @@ TEST_F(ClothWindTest, InvalidSampleRollsBackEarlierTrianglesAndCanRecover)
         EXPECT_VEC3_NEAR(solver.Positions()[i],m_positions[i],1.0e-6f);
         EXPECT_VEC3_NEAR(solver.Velocities()[i],math::Vector3{},1.0e-6f);
     }
-    ASSERT_TRUE(solver.Step(0.01f,{},{},[](const math::Vector3&) { return math::Vector3{0,0,2}; }));
+    ASSERT_TRUE(solver.Step(0.01f, {}, {}, [](const math::Vector3&) { return math::Vector3{0, 0, 2}; }));
     EXPECT_GT(solver.Positions()[1].z,0);
 }
 }

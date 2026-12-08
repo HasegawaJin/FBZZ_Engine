@@ -28,9 +28,7 @@ protected:
 
     void Order(std::vector<DisplayRow>& rows, double nowMs, bool ascending = false, bool changed = false)
     {
-        m_order.Apply(rows, [](const DisplayRow& row) -> const std::string& { return row.key; },
-            [=](const DisplayRow& a, const DisplayRow& b) { return ascending ? a.ms < b.ms : a.ms > b.ms; },
-            ascending ? 1 : 0, nowMs, changed);
+        m_order.Apply(rows, [](const DisplayRow& row) -> const std::string& { return row.key; }, [=](const DisplayRow& a, const DisplayRow& b) { return ascending ? a.ms < b.ms : a.ms > b.ms; }, ascending ? 1 : 0, nowMs, changed);
     }
 };
 
@@ -219,22 +217,28 @@ TEST_F(ProfilerDisplayRowsTest, KeepsTieOrderStableWhenInputEnumerationChanges)
 TEST_F(ProfilerDisplayRowsTest, KeepsSameNamedCpuScopesUnderDifferentParentsDistinctAcrossRecordIds)
 {
     profiler::PerformanceSnapshot snapshot;
-    snapshot.available = true; snapshot.complete = true;
+    snapshot.available = true;
+    snapshot.complete = true;
     snapshot.descriptors = {{1, "Parent A", "Rendering"}, {2, "Shared", "Rendering"},
         {3, "Parent B", "Rendering"}, {4, "Shared", "Rendering"}};
     for (uint64_t id = 1; id <= 4; ++id) {
         profiler::ProfileSample sample;
-        sample.sampleKey = id; sample.sampleId = id;
+        sample.sampleKey = id;
+        sample.sampleId = id;
         sample.parentSampleId = id == 2 ? 1 : id == 4 ? 3 : 0;
-        sample.inclusiveMs = id % 2 == 0 ? 1.0 : 5.0; sample.selfMs = 1.0;
+        sample.inclusiveMs = id % 2 == 0 ? 1.0 : 5.0;
+        sample.selfMs = 1.0;
         snapshot.samples.push_back(sample);
     }
     const auto before = editor::detail::BuildRecordedProfTree(snapshot);
 
     for (auto& descriptor : snapshot.descriptors) descriptor.sampleKey += 100;
     for (auto& sample : snapshot.samples) {
-        sample.sampleKey += 100; sample.sampleId += 100;
-        if (sample.parentSampleId != 0) sample.parentSampleId += 100;
+        sample.sampleKey += 100;
+        sample.sampleId += 100;
+        if (sample.parentSampleId != 0) {
+            sample.parentSampleId += 100;
+        }
     }
     const auto after = editor::detail::BuildRecordedProfTree(snapshot);
 
@@ -256,11 +260,13 @@ TEST_F(ProfilerDisplayRowsTest, KeepsParentTopologyForContiguousSparseDuplicateA
     for (const auto& ids : cases) {
         SCOPED_TRACE(ids[0]);
         profiler::PerformanceSnapshot snapshot;
-        snapshot.available = true; snapshot.complete = true;
+        snapshot.available = true;
+        snapshot.complete = true;
         snapshot.descriptors = {{1, "First", "Rendering"}, {2, "Second", "Rendering"}, {3, "Child", "Rendering"}};
         for (size_t index = 0; index < ids.size(); ++index) {
             profiler::ProfileSample sample;
-            sample.sampleId = ids[index]; sample.sampleKey = index + 1;
+            sample.sampleId = ids[index];
+            sample.sampleKey = index + 1;
             sample.parentSampleId = index == 2 ? ids[1] : 0;
             sample.inclusiveMs = sample.selfMs = 1.0;
             snapshot.samples.push_back(sample);
@@ -282,17 +288,23 @@ TEST_F(ProfilerDisplayRowsTest, DoesNotPublishSkippedContiguousSamplesAsParents)
     for (const uint64_t skippedParent : {uint64_t{0}, uint64_t{2}, uint64_t{3}, uint64_t{99}}) {
         SCOPED_TRACE(skippedParent);
         profiler::PerformanceSnapshot snapshot;
-        snapshot.available = true; snapshot.complete = true;
+        snapshot.available = true;
+        snapshot.complete = true;
         snapshot.descriptors = {{1, "First", "Rendering"}, {2, "Skipped", "Rendering"}, {3, "Child", "Rendering"}};
         for (uint64_t id = 1; id <= 3; ++id) {
             profiler::ProfileSample sample;
             sample.sampleId = sample.sampleKey = id;
             sample.inclusiveMs = sample.selfMs = 1.0;
             if (id == 2) {
-                if (skippedParent == 0) sample.sampleKey = 99;
-                else sample.parentSampleId = skippedParent;
+                if (skippedParent == 0) {
+                    sample.sampleKey = 99;
+                } else {
+                    sample.parentSampleId = skippedParent;
+                }
             }
-            if (id == 3) sample.parentSampleId = 2;
+            if (id == 3) {
+                sample.parentSampleId = 2;
+            }
             snapshot.samples.push_back(sample);
         }
         const auto tree = editor::detail::BuildRecordedProfTree(snapshot);

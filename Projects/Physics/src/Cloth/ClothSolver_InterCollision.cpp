@@ -84,7 +84,8 @@ ContactWeights InterWeights(const std::vector<Vector3>& p, bool edgeEdge)
         const uint32_t b = a == 3 ? 1 : a+1;
         const float t = InterSegmentParameters(p[0],p[0],p[a],p[b]).second;
         ContactWeights candidate{1,0,0,0};
-        candidate[a] = -(1-t); candidate[b] = -t;
+        candidate[a] = -(1 - t);
+        candidate[b] = -t;
         const float distance = WeightedOffset(p,LOCAL,candidate).LengthSq();
         if (distance < best) {
             result = candidate;
@@ -204,11 +205,13 @@ bool SolveInterPrimitives(std::vector<Vector3>& x, const std::vector<Vector3>& s
         if (++scanned > MAX_COLLISION_CANDIDATES) {
             return false;
         }
-        const auto& a = primitives[boxes[i].primitive]; const auto& b = primitives[boxes[j].primitive];
+        const auto& a = primitives[boxes[i].primitive];
+        const auto& b = primitives[boxes[j].primitive];
         if (a.cloth == b.cloth || !BoxesOverlapYZ(boxes[i].lower,boxes[i].upper,boxes[j].lower,boxes[j].upper)) {
             continue;
         }
-        const auto& ca = cloths[a.cloth]; const auto& cb = cloths[b.cloth];
+        const auto& ca = cloths[a.cloth];
+        const auto& cb = cloths[b.cloth];
         if (!(ca.mask & (1u<<cb.layer)) || !(cb.mask & (1u<<ca.layer))) {
             continue;
         }
@@ -425,7 +428,7 @@ bool ClothSolver::SolveInterCollision(std::span<const ClothInteraction> cloths, 
                 for (int y = -1; y <= 1; ++y) {
                     for (int z = -1; z <= 1; ++z) {
                 const std::array<int64_t,3> cell{point.cell[0]+x,point.cell[1]+y,point.cell[2]+z};
-                auto it = std::lower_bound(particleCells.begin(),particleCells.end(),cell,[](const ParticleCell& p,const auto& key) { return p.cell < key; });
+                auto it = std::lower_bound(particleCells.begin(), particleCells.end(), cell, [](const ParticleCell& p, const auto& key) { return p.cell < key; });
                 for (; it != particleCells.end() && it->cell == cell; ++it) {
                     if (it->cloth <= point.cloth) {
                         continue;
@@ -433,16 +436,19 @@ bool ClothSolver::SolveInterCollision(std::span<const ClothInteraction> cloths, 
                     if (++candidates > MAX_COLLISION_CANDIDATES) {
                         return rollback();
                     }
-                    const auto& a = cloths[point.cloth]; const auto& b = cloths[it->cloth];
+                    const auto& a = cloths[point.cloth];
+                    const auto& b = cloths[it->cloth];
                     if (!(a.mask & (1u<<b.layer)) || !(b.mask & (1u<<a.layer))) {
                         continue;
                     }
-                    auto& sa = *a.solver; auto& sb = *b.solver;
+                    auto& sa = *a.solver;
+                    auto& sb = *b.solver;
                     const float wa = sa.m_stepInverseMasses[point.particle], wb = sb.m_stepInverseMasses[it->particle];
                     if (wa+wb == 0) {
                         continue;
                     }
-                    auto& pa = sa.m_positions[point.particle]; auto& pb = sb.m_positions[it->particle];
+                    auto& pa = sa.m_positions[point.particle];
+                    auto& pb = sb.m_positions[it->particle];
                     const Vector3 delta = pa-pb;
                     const float length = delta.Length(), distance = std::max(a.distance,b.distance);
                     if (length >= distance) {
@@ -450,7 +456,8 @@ bool ClothSolver::SolveInterCollision(std::span<const ClothInteraction> cloths, 
                     }
                     const Vector3 normal = delta.NormalizedOr((savedPositions[point.cloth][point.particle]-savedPositions[it->cloth][it->particle]).NormalizedOr(Vector3::UP));
                     const Vector3 correction = normal*((distance-length)/(wa+wb));
-                    pa += correction*wa; pb -= correction*wb;
+                    pa += correction * wa;
+                    pb -= correction * wb;
                 }
             }
                 }

@@ -124,10 +124,11 @@ private:
     class Buffer final : public renderer::IBuffer {
     public:
         Buffer(size_t size,uint32_t stride) : m_size(size),m_stride(stride) {}
-        void Update(const void*,size_t) override { ++m_version; }
+        void Update(const void*, size_t) override { ++m_version; }
         size_t GetSize() const override { return m_size; }
         uint32_t GetStride() const override { return m_stride; }
         uint64_t GetContentVersion() const override { return m_version; }
+
     private:
         size_t m_size;
         uint32_t m_stride;
@@ -138,16 +139,23 @@ private:
         explicit Shader(std::string path) : m_path(std::move(path)) {}
         const std::string& GetPath() const override { return m_path; }
         const renderer::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+
     private:
         std::string m_path;
         renderer::ShaderDescriptor m_descriptor;
     };
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*,size_t size,uint32_t stride) override
-    { return std::make_unique<Buffer>(size,stride); }
+    {
+        return std::make_unique<Buffer>(size, stride);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*,uint32_t count) override
-    { return std::make_unique<Buffer>(count*sizeof(uint32_t),0); }
+    {
+        return std::make_unique<Buffer>(count * sizeof(uint32_t), 0);
+    }
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override
-    { return std::make_unique<Shader>(path); }
+    {
+        return std::make_unique<Shader>(path);
+    }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*,uint32_t,uint32_t) override { return {}; }
@@ -165,9 +173,12 @@ protected:
     std::shared_ptr<renderer::RenderInputs> Scene()
     {
         auto scene=std::make_shared<renderer::RenderInputs>();
-        scene->sceneGeneration=1; scene->snapshotSerial=1;
+        scene->sceneGeneration = 1;
+        scene->snapshotSerial = 1;
         renderer::RenderObject object;
-        object.colorEligible=true; object.itemCount=1; object.boundsRadius=2;
+        object.colorEligible = true;
+        object.itemCount = 1;
+        object.boundsRadius = 2;
         scene->geometry.EditObjects().push_back(object);
         const std::array<renderer::Vertex,3> vertices{};
         const uint32_t indices[]{0,1,2};
@@ -175,7 +186,9 @@ protected:
         item.EditGeometry().vertexBuffer=m_resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(renderer::Vertex));
         item.EditGeometry().indexBuffer=m_resources.Buffers().CreateIndex(indices,3);
         item.EditGeometry().vertexCount=item.EditGeometry().indexCount=3;
-        item.EditGeometry().vertexStride=sizeof(renderer::Vertex); item.EditGeometry().boundsRadius=2; item.EditGeometry().occluderRadius=0.5f;
+        item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
+        item.EditGeometry().boundsRadius = 2;
+        item.EditGeometry().occluderRadius = 0.5f;
         item.material.valid=true;
         item.material.shader=m_resources.Shaders().Load("TaaDepthWitnessFixture.hlsl");
         item.material.capabilities.gbufferEquivalentShader=true;
@@ -188,7 +201,8 @@ protected:
     bool Build(const std::shared_ptr<renderer::RenderInputs>& scene,std::vector<uint64_t>& witness)
     {
         renderer::RenderPassContext context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
-        context.renderInputs=scene; context.width=context.height=8;
+        context.renderInputs = scene;
+        context.width = context.height = 8;
         return renderer::taa_depth_detail::BuildDepthWitness(context,witness);
     }
     DepthWitnessRenderer m_renderer;
@@ -204,12 +218,16 @@ TEST_F(TaaDepthWitnessTest, OccluderInteriorChangesInvalidateDepthWhileUnchanged
     const auto scene=Scene();
     m_settings.pipeline=renderer::RenderingPipeline::Deferred;
     std::vector<uint64_t> original,unchanged,changed;
-    ASSERT_TRUE(Build(scene,original)); ASSERT_FALSE(original.empty());
-    ASSERT_TRUE(Build(scene,unchanged)); EXPECT_EQ(original,unchanged);
+    ASSERT_TRUE(Build(scene, original));
+    ASSERT_FALSE(original.empty());
+    ASSERT_TRUE(Build(scene, unchanged));
+    EXPECT_EQ(original, unchanged);
     scene->items[0].EditGeometry().occluderRadius=0.25f;
-    ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
+    ASSERT_TRUE(Build(scene, changed));
+    EXPECT_NE(original, changed);
     scene->items[0].EditGeometry().occluderRadius=0.5f;
-    ASSERT_TRUE(Build(scene,unchanged)); EXPECT_EQ(original,unchanged);
+    ASSERT_TRUE(Build(scene, unchanged));
+    EXPECT_EQ(original, unchanged);
     scene->geometry.EditObjects()[0].leafWindBoundsPadding=0.5f;
     EXPECT_FALSE(Build(scene,changed));
     scene->geometry.EditObjects()[0].leafWindBoundsPadding=-1;
@@ -245,17 +263,20 @@ TEST_F(TaaDepthWitnessTest, OpacityContractsAndCoverageParametersInvalidateTheDe
     std::vector<uint64_t> original,changed;
     ASSERT_TRUE(Build(scene,original));
     scene->items[0].material.shaderCapabilities.opacity=renderer::ShaderOpacityContract::OPAQUE_OUTPUT;
-    ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
+    ASSERT_TRUE(Build(scene, changed));
+    EXPECT_NE(original, changed);
     scene->items[0].material=originalMaterial;
     scene->items[0].material.shaderCapabilities.opacity=renderer::ShaderOpacityContract::UNKNOWN;
     EXPECT_FALSE(Build(scene,changed));
     scene->items[0].material=originalMaterial;
     const float cutoff=0.5f;
     std::memcpy(scene->items[0].material.gbufferParams.data()+64,&cutoff,sizeof(cutoff));
-    ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
+    ASSERT_TRUE(Build(scene, changed));
+    EXPECT_NE(original, changed);
     scene->items[0].material=originalMaterial;
     scene->items[0].material.depthBias=1;
-    ASSERT_TRUE(Build(scene,changed)); EXPECT_NE(original,changed);
+    ASSERT_TRUE(Build(scene, changed));
+    EXPECT_NE(original, changed);
     scene->items[0].material=originalMaterial;
     scene->items[0].material.shaderCapabilities.variants=renderer::ShaderVariantSet::NONE;
     EXPECT_FALSE(Build(scene,changed));
@@ -265,18 +286,26 @@ TEST_F(TaaDepthWitnessTest, OpacityContractsAndCoverageParametersInvalidateTheDe
 TEST_F(TaaDepthWitnessTest, GpuFrustumEstimateKeepsTheFirstCullingReasonWhenOcclusionAlsoRejects)
 {
     m_camera.m_projection=renderer::ProjectionMode::Orthographic;
-    m_camera.m_orthoHeight=10; m_camera.m_aspect=1;
-    m_camera.m_position={0,0,0}; m_camera.LookAt({0,0,1}); m_camera.m_near=0.1f; m_camera.m_far=10;
+    m_camera.m_orthoHeight = 10;
+    m_camera.m_aspect = 1;
+    m_camera.m_position = {0, 0, 0};
+    m_camera.LookAt({0, 0, 1});
+    m_camera.m_near = 0.1f;
+    m_camera.m_far = 10;
     const auto frustum=math::Frustum::FromViewProjection(m_camera.GetViewProjection());
     renderer::OcclusionCuller culler;
     renderer::RenderPassContext context{{},{m_renderer,m_resources,m_camera,m_settings,{},~0u,m_handles}};
-    context.cameraFrustum=&frustum; context.occlusionCuller=&culler; context.occlusionCullingEnabled=true;
+    context.cameraFrustum = &frustum;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
     context.renderInputs=Scene();
     renderer::PrepareViewOcclusion(context);
     culler.RasterQuad({-3,-3,2},{-3,3,2},{3,3,2},{3,-3,2});
     ASSERT_FALSE(culler.TestAndRaster({0,0,20},0.5f));
     context.statsTotalObjects=1;
-    renderer::RenderObject object; object.boundsCenter={0,0,20}; object.boundsRadius=0.5f;
+    renderer::RenderObject object;
+    object.boundsCenter = {0, 0, 20};
+    object.boundsRadius = 0.5f;
     EXPECT_FALSE(renderer::IsRenderObjectVisible(context,object,true));
     EXPECT_EQ(context.statsFrustumCulled,1);
     EXPECT_EQ(context.statsOcclusionCulled,0);
@@ -298,7 +327,9 @@ TEST_F(GraphicsStandaloneTest, AgilityPackageRejectsMissingCoreEvenOnNewerOperat
     wchar_t host[32768]{};
     ASSERT_GT(GetModuleFileNameW(nullptr, host, static_cast<DWORD>(std::size(host))), 0u);
     const auto executable = std::filesystem::path(host);
-    if (!std::filesystem::exists(executable.parent_path() / "D3D12/D3D12Core.dll")) GTEST_SKIP() << "DX12-disabled configuration";
+    if (!std::filesystem::exists(executable.parent_path() / "D3D12/D3D12Core.dll")) {
+        GTEST_SKIP() << "DX12-disabled configuration";
+    }
     testkit::TempDir isolated("agility-missing-core");
     ASSERT_TRUE(isolated.IsValid());
     std::error_code error;
@@ -420,8 +451,11 @@ TEST_F(GraphicsStandaloneTest, SkyCacheMovingCloudsWaitHalfASecondForWindOrEvolu
         renderer::EnvironmentResources environment;
         renderer::EnvironmentResources::SkySignature signature;
         signature.cloudEnabled = true;
-        if (useWind) signature.cloud.cloudWind.y = 1.0f;
-        else signature.cloud.cloudWeather.w = 1.0f;
+        if (useWind) {
+            signature.cloud.cloudWind.y = 1.0f;
+        } else {
+            signature.cloud.cloudWeather.w = 1.0f;
+        }
         ASSERT_TRUE(environment.ConsumeDirty(signature, 0.0f, 1));
         signature.cloud.cloudNoise.z = 1.0f;
         EXPECT_FALSE(environment.ConsumeDirty(signature, 0.499f, 2));

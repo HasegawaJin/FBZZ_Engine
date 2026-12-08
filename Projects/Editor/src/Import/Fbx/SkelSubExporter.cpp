@@ -202,7 +202,8 @@ bool SkelSubExporter::Export(FbxImportContext& ctx)
     const std::string tempPath = outputPath + ".tmp";
 
     struct TempGuard {
-        std::string path; bool committed = false;
+        std::string path;
+        bool committed = false;
         ~TempGuard() {
             if (!committed && !path.empty()) {
                 util::dir_util::RemoveAll(util::path_util::FromUtf8(path));

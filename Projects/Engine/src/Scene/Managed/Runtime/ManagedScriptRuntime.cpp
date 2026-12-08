@@ -187,7 +187,8 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
         || request.callId != m_impl->calls.scope.callId || request.generation != m_impl->calls.scope.generation
         || request.instanceId != m_impl->calls.scope.instanceId || request.ownerId != m_impl->calls.scope.ownerId
         || request.index != static_cast<uint32_t>(m_impl->calls.scope.callback))) {
-        reply = {}; reply.status = ManagedBridgeStatus::INVALID_SCOPE;
+        reply = {};
+        reply.status = ManagedBridgeStatus::INVALID_SCOPE;
         m_impl->diagnostic = "Managed callback request does not match the active native invocation scope.";
         if (output) {
             output->clear();
@@ -259,14 +260,26 @@ bool ManagedScriptRuntime::Dispatch(ManagedBridgeRequest request, ManagedBridgeR
     }
 }
 
-bool ManagedScriptRuntime::IsLoaded() const { return m_impl->loader.generation != 0; }
-bool ManagedScriptRuntime::IsCollectionPending() const { return m_impl->loader.collectionPending; }
-const std::string& ManagedScriptRuntime::LastDiagnostic() const { return m_impl->diagnostic; }
+bool ManagedScriptRuntime::IsLoaded() const
+{
+    return m_impl->loader.generation != 0;
+}
+bool ManagedScriptRuntime::IsCollectionPending() const
+{
+    return m_impl->loader.collectionPending;
+}
+const std::string& ManagedScriptRuntime::LastDiagnostic() const
+{
+    return m_impl->diagnostic;
+}
 bool ManagedScriptRuntime::IsDispatchIdle() const
 {
     return std::this_thread::get_id() == m_impl->loader.mainThread && !m_impl->calls.scope.callId && !m_impl->instances.preparation && m_impl->instances.settingsPreparation.empty();
 }
-uint64_t ManagedScriptRuntime::GetAppliedGeneration() const { return m_impl->loader.generation; }
+uint64_t ManagedScriptRuntime::GetAppliedGeneration() const
+{
+    return m_impl->loader.generation;
+}
 std::string ManagedScriptRuntime::GetTypeSourcesJson(std::string_view typeKey) const
 {
     const auto found = m_impl->loader.applied.sources.find(std::string(typeKey));
@@ -384,7 +397,8 @@ uint64_t ManagedScriptRuntime::ReferenceComponentLifetime(Scene& scene, EntityID
     if (!object || managed_detail::ManagedObjectControls::IsPendingComponentRemoval(*object, kind)) {
         return 0;
     }
-    bool exists = false; uint64_t lifetime = 0;
+    bool exists = false;
+    uint64_t lifetime = 0;
     if (managed_detail::ManagedObjectControls::Component(*object, kind, ManagedBridgeOp::COMPONENT_READ, exists, &lifetime) != ManagedBridgeStatus::OK || !exists) {
         return 0;
     }
@@ -453,7 +467,10 @@ bool ManagedScriptRuntime::ResolveReference(ManagedScriptAdapter& adapter, Scrip
         if (object.instanceId != reference.guid) {
             continue;
         }
-        if (match) { m_impl->diagnostic = "GameObject GUID is ambiguous: " + reference.guid; return false; }
+        if (match) {
+            m_impl->diagnostic = "GameObject GUID is ambiguous: " + reference.guid;
+            return false;
+        }
         match = &object;
     }
     if (match) {
@@ -529,7 +546,10 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
                                        std::vector<std::string>& types, bool internalMode)
 {
     m_impl->loader.collectionPending = false;
-    if (!m_impl->loader.dispatch) { m_impl->diagnostic = "Managed Host has not been initialized."; return false; }
+    if (!m_impl->loader.dispatch) {
+        m_impl->diagnostic = "Managed Host has not been initialized.";
+        return false;
+    }
     std::error_code error;
     const auto absolute = std::filesystem::absolute(path, error);
     if (error || !std::filesystem::is_regular_file(absolute, error)) {
@@ -573,8 +593,10 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
             declaredTypes = reply.index;
         }
         // 件数は Host の Int32 リスト表現に由来し、型の総数を制限する仕様値ではない。検証済みの終端まで、すべての応答で件数が一致する必要がある。
-        if (type.empty() || declaredTypes == 0 || declaredTypes > static_cast<uint32_t>(std::numeric_limits<int>::max())
-            || reply.index != declaredTypes || index >= declaredTypes) { Retire(generation); return false; }
+        if (type.empty() || declaredTypes == 0 || declaredTypes > static_cast<uint32_t>(std::numeric_limits<int>::max()) || reply.index != declaredTypes || index >= declaredTypes) {
+            Retire(generation);
+            return false;
+        }
         if (!type.starts_with("cs:") && !type.starts_with(kTypePrefix)) {
             m_impl->diagnostic = "Managed Script type key conflicts with an existing registration: " + type;
             const std::string diagnostic = m_impl->diagnostic;
@@ -586,7 +608,10 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
         m_impl->loader.candidate.executeAlways.insert_or_assign(type, (reply.flags & 1U) != 0);
         // GET_TYPE flags=0 の bit 1 は gizmo presence の対応を表し、Integer の bit 0/1 が通常/選択 callback。
         if ((reply.flags & TYPE_GIZMO_METADATA_FLAG) != 0) {
-            if (reply.integer < 0 || reply.integer > GIZMO_CALLBACK_MASK) { Retire(generation); return false; }
+            if (reply.integer < 0 || reply.integer > GIZMO_CALLBACK_MASK) {
+                Retire(generation);
+                return false;
+            }
             m_impl->loader.candidate.gizmoCallbacks.emplace(type, static_cast<uint32_t>(reply.integer));
         }
         if ((reply.flags & TYPE_LIFECYCLE_METADATA_FLAG) != 0) {
@@ -602,16 +627,24 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
         m_impl->loader.candidate.sourceNames.emplace(type, std::move(sourceName));
         request.flags = 2;
         std::string sourceJson;
-        if (!Dispatch(request, reply, &sourceJson) || reply.index != declaredTypes) { Retire(generation); return false; }
+        if (!Dispatch(request, reply, &sourceJson) || reply.index != declaredTypes) {
+            Retire(generation);
+            return false;
+        }
         m_impl->loader.candidate.sources.emplace(type, std::move(sourceJson));
         request.flags = 3;
         std::string schemaJson;
-        if (!Dispatch(request, reply, &schemaJson) || reply.index != declaredTypes) { Retire(generation); return false; }
+        if (!Dispatch(request, reply, &schemaJson) || reply.index != declaredTypes) {
+            Retire(generation);
+            return false;
+        }
         m_impl->loader.candidate.schemas.emplace(type, std::move(schemaJson));
         request.flags = 4;
         std::string requirements;
-        if (!Dispatch(request, reply, &requirements) || reply.index != declaredTypes || reply.integer < std::numeric_limits<int>::min()
-            || reply.integer > std::numeric_limits<int>::max()) { Retire(generation); return false; }
+        if (!Dispatch(request, reply, &requirements) || reply.index != declaredTypes || reply.integer < std::numeric_limits<int>::min() || reply.integer > std::numeric_limits<int>::max()) {
+            Retire(generation);
+            return false;
+        }
         m_impl->loader.candidate.executionOrders.emplace(type, static_cast<int>(reply.integer));
         std::vector<std::string> required;
         std::istringstream lines(requirements);
@@ -629,7 +662,10 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
     request.op = ManagedBridgeOp::GET_DIAGNOSTICS;
     request.generation = generation;
     std::string diagnostics;
-    if (!Dispatch(request, reply, &diagnostics)) { Retire(generation); return false; }
+    if (!Dispatch(request, reply, &diagnostics)) {
+        Retire(generation);
+        return false;
+    }
     m_impl->diagnostic = std::move(diagnostics);
     m_impl->loader.candidate.assemblyPath = absolute;
     m_impl->loader.candidate.internalMode = internalMode;
@@ -668,7 +704,10 @@ bool ManagedScriptRuntime::Publish(uint64_t generation, const std::vector<std::s
 uint64_t ManagedScriptRuntime::RetainAppliedGeneration()
 {
     const uint64_t generation = m_impl->loader.generation;
-    if (!generation || !IsDispatchIdle()) { m_impl->diagnostic = "Generation retention requires an applied generation at an idle main-thread boundary."; return 0; }
+    if (!generation || !IsDispatchIdle()) {
+        m_impl->diagnostic = "Generation retention requires an applied generation at an idle main-thread boundary.";
+        return 0;
+    }
     auto request = InstanceRequest(ManagedBridgeOp::RETAIN_GENERATION, generation, 0, 0);
     ManagedBridgeReply reply;
     if (!Dispatch(request, reply)) {
@@ -685,7 +724,10 @@ bool ManagedScriptRuntime::ActivateRetainedGeneration(uint64_t generation)
         return false;
     }
     const auto found = m_impl->loader.generationMetadata.find(generation);
-    if (found == m_impl->loader.generationMetadata.end()) { m_impl->diagnostic = "Retained generation metadata is absent."; return false; }
+    if (found == m_impl->loader.generationMetadata.end()) {
+        m_impl->diagnostic = "Retained generation metadata is absent.";
+        return false;
+    }
     if (generation == m_impl->loader.generation) {
         return true;
     }
@@ -720,15 +762,24 @@ bool ManagedScriptRuntime::ForkRetainedGenerationForPlay(uint64_t originalGenera
     if (!LoadCandidate(assemblyPath, generation, types, internalMode)) {
         return false;
     }
-    if (!Publish(generation, types)) { Retire(generation); return false; }
+    if (!Publish(generation, types)) {
+        Retire(generation);
+        return false;
+    }
     return true;
 }
 
 void ManagedScriptRuntime::ReleaseRetainedGeneration(uint64_t generation)
 {
-    if (!IsDispatchIdle()) { m_impl->diagnostic = "Generation lease release requires an idle main-thread boundary."; return; }
+    if (!IsDispatchIdle()) {
+        m_impl->diagnostic = "Generation lease release requires an idle main-thread boundary.";
+        return;
+    }
     const auto lease = m_impl->loader.generationLeases.find(generation);
-    if (lease == m_impl->loader.generationLeases.end()) { m_impl->diagnostic = "Generation has no owned native lease to release."; return; }
+    if (lease == m_impl->loader.generationLeases.end()) {
+        m_impl->diagnostic = "Generation has no owned native lease to release.";
+        return;
+    }
     auto request = InstanceRequest(ManagedBridgeOp::RELEASE_GENERATION, generation, 0, 0);
     ManagedBridgeReply reply;
     if (!Dispatch(request, reply)) {
@@ -743,13 +794,19 @@ void ManagedScriptRuntime::ReleaseRetainedGeneration(uint64_t generation)
 bool ManagedScriptRuntime::Load(const std::filesystem::path& gameAssemblyPath, bool internalMode)
 {
     m_impl->loader.collectionPending = false;
-    if (IsLoaded()) { m_impl->diagnostic = "Use Reload with the active Scene to replace a managed assembly."; return false; }
+    if (IsLoaded()) {
+        m_impl->diagnostic = "Use Reload with the active Scene to replace a managed assembly.";
+        return false;
+    }
     uint64_t generation = 0;
     std::vector<std::string> types;
     if (!LoadCandidate(gameAssemblyPath, generation, types, internalMode)) {
         return false;
     }
-    if (!Publish(generation, types)) { Retire(generation); return false; }
+    if (!Publish(generation, types)) {
+        Retire(generation);
+        return false;
+    }
     return true;
 }
 
@@ -790,7 +847,10 @@ void ManagedScriptRuntime::Retire(uint64_t generation)
     request.op = ManagedBridgeOp::RETIRE_GENERATION;
     request.generation = generation;
     ManagedBridgeReply reply;
-    if (Dispatch(request, reply)) { m_impl->loader.deferredRetirements.erase(generation); m_impl->loader.generationMetadata.erase(generation); }
+    if (Dispatch(request, reply)) {
+        m_impl->loader.deferredRetirements.erase(generation);
+        m_impl->loader.generationMetadata.erase(generation);
+    }
 }
 
 void ManagedScriptRuntime::Release(ManagedScriptAdapter& adapter)

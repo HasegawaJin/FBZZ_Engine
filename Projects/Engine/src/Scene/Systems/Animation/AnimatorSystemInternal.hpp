@@ -19,7 +19,10 @@
 
 namespace fbzz::asset { struct Skeleton; }
 namespace fbzz::renderer { class ResourceManager; }
-namespace fbzz::scene { class GameObject; class Scene; }
+namespace fbzz::scene {
+class GameObject;
+class Scene;
+}
 
 namespace fbzz::scene::animator_system_detail {
 

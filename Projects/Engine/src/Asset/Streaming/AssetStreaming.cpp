@@ -182,12 +182,18 @@ struct AssetStreamer::Impl {
             return AssetLoadState::Canceled;
         }
         switch (entry.phase) {
-        case Phase::Queued:              return AssetLoadState::Queued;
-        case Phase::Decoding:            return AssetLoadState::Decoding;
-        case Phase::WaitingDependencies: return AssetLoadState::WaitingDependencies;
-        case Phase::UploadQueued:        return AssetLoadState::UploadQueued;
-        case Phase::Uploading:           return AssetLoadState::Uploading;
-        case Phase::Idle:                break;
+        case Phase::Queued:
+            return AssetLoadState::Queued;
+        case Phase::Decoding:
+            return AssetLoadState::Decoding;
+        case Phase::WaitingDependencies:
+            return AssetLoadState::WaitingDependencies;
+        case Phase::UploadQueued:
+            return AssetLoadState::UploadQueued;
+        case Phase::Uploading:
+            return AssetLoadState::Uploading;
+        case Phase::Idle:
+            break;
         }
         return AssetLoadState::Queued;
     }
@@ -1177,13 +1183,24 @@ AssetStreamer::Stats AssetStreamer::GetStats() const
     stats.overBudget = impl.overBudget;
     for (const auto& [id, entry] : impl.entries) {
         switch (Impl::StateOf(*entry)) {
-        case AssetLoadState::Queued:              ++stats.queued; break;
-        case AssetLoadState::WaitingDependencies: ++stats.waitingDependencies; break;
+        case AssetLoadState::Queued:
+            ++stats.queued;
+            break;
+        case AssetLoadState::WaitingDependencies:
+            ++stats.waitingDependencies;
+            break;
         case AssetLoadState::UploadQueued:
-        case AssetLoadState::Uploading:           ++stats.uploading; break;
-        case AssetLoadState::Ready:               ++stats.ready; break;
-        case AssetLoadState::Failed:              ++stats.failed; break;
-        default: break;
+        case AssetLoadState::Uploading:
+            ++stats.uploading;
+            break;
+        case AssetLoadState::Ready:
+            ++stats.ready;
+            break;
+        case AssetLoadState::Failed:
+            ++stats.failed;
+            break;
+        default:
+            break;
         }
         if (entry->decoded) {
             stats.decodedBytesHeld += entry->decoded->CpuBytes();

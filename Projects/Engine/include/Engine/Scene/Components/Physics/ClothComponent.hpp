@@ -78,7 +78,11 @@ struct ClothRuntime {
     ClothRuntime() = default;
     /// @note 複製先は質点・Scene 参照を継承せず、自分の Transform で初期化する。
     ClothRuntime(const ClothRuntime&) {}
-    ClothRuntime& operator=(const ClothRuntime&) { *this = ClothRuntime{}; return *this; }
+    ClothRuntime& operator=(const ClothRuntime&)
+    {
+        *this = ClothRuntime{};
+        return *this;
+    }
     ClothRuntime(ClothRuntime&&) noexcept = default;
     ClothRuntime& operator=(ClothRuntime&&) noexcept = default;
 };
@@ -118,7 +122,11 @@ struct ClothComponent {
     ClothRuntime runtime; ///< 個体ごとに所有する未保存の布ソルバーと準備状態。
     DoubleBufferedMesh runtimeMesh; ///< 布の描画メッシュの更新と公開を入れ替える二重バッファ。
 
-    void ResetGpuRuntime() { runtimeMesh.Reset(); runtime.initialized = false; }
+    void ResetGpuRuntime()
+    {
+        runtimeMesh.Reset();
+        runtime.initialized = false;
+    }
 
     const char* GetTypeName() const { return "Cloth"; }
     void Reflect(IReflector& r)

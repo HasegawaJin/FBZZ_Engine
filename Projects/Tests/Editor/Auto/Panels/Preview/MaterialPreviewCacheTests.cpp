@@ -24,6 +24,7 @@ public:
     void Update(const void*, std::size_t) override {}
     std::size_t GetSize() const override { return m_size; }
     std::uint32_t GetStride() const override { return m_stride; }
+
 private:
     std::size_t m_size;
     std::uint32_t m_stride;
@@ -47,9 +48,13 @@ public:
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(std::size_t) override { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, std::size_t size, std::uint32_t stride) override
-    { return std::make_unique<PreviewLifetimeBuffer>(size, stride); }
+    {
+        return std::make_unique<PreviewLifetimeBuffer>(size, stride);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, std::uint32_t count) override
-    { return std::make_unique<PreviewLifetimeBuffer>(static_cast<std::size_t>(count) * sizeof(std::uint32_t), 0); }
+    {
+        return std::make_unique<PreviewLifetimeBuffer>(static_cast<std::size_t>(count) * sizeof(std::uint32_t), 0);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const std::uint8_t*, std::uint32_t, std::uint32_t) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData*, std::uint32_t) override { return {}; }

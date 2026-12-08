@@ -29,6 +29,7 @@ class RendererDestroyObserver final : public scene::Script {
 public:
     explicit RendererDestroyObserver(std::function<void()> callback) : m_callback(std::move(callback)) {}
     void OnDestroy() override { m_callback(); }
+
 private:
     std::function<void()> m_callback;
 };
@@ -66,7 +67,9 @@ protected:
                 const bool included = scene.HasComponent<scene::SkinnedMeshRenderer>(object.GetID())
                     || (set != RendererSet::SKINNED && scene.HasComponent<scene::MeshRenderer>(object.GetID()))
                     || (set == RendererSet::GEOMETRY_AND_TERRAIN && scene.HasComponent<scene::TerrainComponent>(object.GetID()));
-                if (included) expected.push_back(object.GetID());
+                if (included) {
+                    expected.push_back(object.GetID());
+                }
             }
             EXPECT_EQ(Ids(scene, set), expected);
         }
@@ -91,9 +94,13 @@ protected:
         std::array<size_t, 3> counts{};
         for (const auto& record : profiler::Profiler::GetLastFrameRecords()) {
             const std::string_view name = record.name;
-            if (name == "Scene::RendererIndexLegacy") ++counts[0];
-            else if (name == "Scene::RendererIndexRevisionRefresh") ++counts[1];
-            else if (name == "Scene::RendererIndexRevisionReuse") ++counts[2];
+            if (name == "Scene::RendererIndexLegacy") {
+                ++counts[0];
+            } else if (name == "Scene::RendererIndexRevisionRefresh") {
+                ++counts[1];
+            } else if (name == "Scene::RendererIndexRevisionReuse") {
+                ++counts[2];
+            }
         }
         return counts;
     }
@@ -143,8 +150,11 @@ TEST_F(SceneRendererIndexTest, ClearMoveAssignmentAndSidecarEvictionNeverReuseAn
     for (int index = 0; index < 8; ++index) {
         auto& scene = *scenes.emplace_back(std::make_unique<scene::Scene>());
         auto& object = scene.CreateGameObject("Other");
-        if (index % 2 == 0) object.AddComponent<scene::MeshRenderer>();
-        else object.AddComponent<scene::SkinnedMeshRenderer>();
+        if (index % 2 == 0) {
+            object.AddComponent<scene::MeshRenderer>();
+        } else {
+            object.AddComponent<scene::SkinnedMeshRenderer>();
+        }
         ExpectCurrent(scene);
     }
     for (auto& scene : scenes) ExpectCurrent(*scene);
@@ -254,8 +264,11 @@ TEST_F(SceneRendererIndexTest, ProfileRecordsOneSelectedPathAndSkipsUnchangedStr
     });
 
     EXPECT_EQ(paths[0] + paths[1] + paths[2], 3u);
-    if (paths[0] != 0) EXPECT_EQ(paths, (std::array<size_t, 3>{3, 0, 0}));
-    else EXPECT_EQ(paths, (std::array<size_t, 3>{0, 1, 2}));
+    if (paths[0] != 0) {
+        EXPECT_EQ(paths, (std::array<size_t, 3>{3, 0, 0}));
+    } else {
+        EXPECT_EQ(paths, (std::array<size_t, 3>{0, 1, 2}));
+    }
     ExpectCurrent(m_scene);
 }
 
@@ -279,8 +292,11 @@ TEST_F(SceneRendererIndexTest, NonRendererCompactionRefreshesSkinnedOwnersBefore
         EXPECT_EQ(Ids(m_scene, RendererSet::SKINNED), saved);
     });
 
-    if (paths[0] != 0) EXPECT_EQ(paths, (std::array<size_t, 3>{2, 0, 0}));
-    else EXPECT_EQ(paths, (std::array<size_t, 3>{0, 1, 1}));
+    if (paths[0] != 0) {
+        EXPECT_EQ(paths, (std::array<size_t, 3>{2, 0, 0}));
+    } else {
+        EXPECT_EQ(paths, (std::array<size_t, 3>{0, 1, 1}));
+    }
     ASSERT_TRUE(m_scene.MoveGameObjectToIndex(skinned.GetID(), 0));
     ExpectCurrent(m_scene);
 }

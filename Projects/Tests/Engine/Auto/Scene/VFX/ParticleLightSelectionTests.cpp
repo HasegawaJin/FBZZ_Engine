@@ -113,7 +113,9 @@ TEST(ParticleLightSelectionTest, RatioIsStablePerParticleAndRoughlyProportional)
         const float seed = static_cast<float>(i) / 1000.0f;
         const bool first = scene::ParticlePassesLightRatio(seed, 0.25f);
         EXPECT_EQ(first, scene::ParticlePassesLightRatio(seed, 0.25f));
-        if (first) ++passed;
+        if (first) {
+            ++passed;
+        }
     }
     EXPECT_GT(passed, 200);
     EXPECT_LT(passed, 300);

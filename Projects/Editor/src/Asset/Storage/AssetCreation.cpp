@@ -73,30 +73,43 @@ bool CreateEditorAsset(std::string_view kind, const std::string& path, const std
         return asset::SaveAnimatorControllerAsset(path, asset::AnimatorControllerAsset{});
     }
     if (kind == "sequence") {
-        asset::SequenceAsset sequence; sequence.name = util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem()); sequence.duration = 3.0;
-        asset::SequenceTrack cues; cues.type = asset::SequenceTrackType::Event; cues.name = "Cues";
+        asset::SequenceAsset sequence;
+        sequence.name = util::path_util::ToUtf8(util::path_util::FromUtf8(path).stem());
+        sequence.duration = 3.0;
+        asset::SequenceTrack cues;
+        cues.type = asset::SequenceTrackType::Event;
+        cues.name = "Cues";
         sequence.tracks.push_back(std::move(cues));
         return asset::SaveSequenceAsset(path, sequence);
     }
     if (kind == "avatar_mask") {
-        asset::AvatarMaskAsset mask; mask.name = "New Avatar Mask"; mask.defaultInclude = false;
+        asset::AvatarMaskAsset mask;
+        mask.name = "New Avatar Mask";
+        mask.defaultInclude = false;
         return asset::SaveAvatarMaskAsset(path, mask);
     }
     if (kind == "behavior_tree") {
-        ai::BehaviorTreeAsset tree; ai::EnsureReservedBlackboardKeys(tree);
-        ai::BTNodeDef root; root.id = 1; root.type = ai::BTNodeType::Selector; root.name = "Root";
+        ai::BehaviorTreeAsset tree;
+        ai::EnsureReservedBlackboardKeys(tree);
+        ai::BTNodeDef root;
+        root.id = 1;
+        root.type = ai::BTNodeType::Selector;
+        root.name = "Root";
         root.editorX = 80.0f;
         root.editorY = 80.0f;
         tree.nodes.push_back(root);
         tree.nextNodeId = 2;
-        std::string error; return ai::SaveBehaviorTreeAsset(path, tree, &error);
+        std::string error;
+        return ai::SaveBehaviorTreeAsset(path, tree, &error);
     }
     if (kind == "physics_material") {
         for (int i = 0; i < physics::PhysicsMaterial::PRESET_COUNT; ++i) {
             if (preset != physics::PhysicsMaterial::PresetName(i)) {
                 continue;
             }
-            asset::PhysicsMaterialAsset material; material.material = *physics::PhysicsMaterial::PresetAt(i); material.presetName = preset;
+            asset::PhysicsMaterialAsset material;
+            material.material = *physics::PhysicsMaterial::PresetAt(i);
+            material.presetName = preset;
             return asset::SavePhysicsMaterialAssetToFile(path, material);
         }
         return false;
@@ -107,7 +120,9 @@ bool CreateEditorAsset(std::string_view kind, const std::string& path, const std
             if (preset != audio::PresetToString(value)) {
                 continue;
             }
-            asset::SynthAsset synth; synth.spec = audio::MakePreset(value); synth.presetName = preset;
+            asset::SynthAsset synth;
+            synth.spec = audio::MakePreset(value);
+            synth.presetName = preset;
             return asset::SaveSynthAssetToFile(path, synth);
         }
         return false;

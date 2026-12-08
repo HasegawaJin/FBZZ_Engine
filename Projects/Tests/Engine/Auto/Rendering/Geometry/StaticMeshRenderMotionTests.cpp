@@ -70,8 +70,11 @@ TEST_F(StaticMeshRenderReuseTest, RechecksVolatileScenesWithinABoundedNumberOfBu
         EXPECT_FLOAT_EQ(stopped.Objects()[0].world.m[0][3], 4);
         EXPECT_FLOAT_EQ(stopped.Objects()[0].previousWorld.m[0][3], 4);
         EXPECT_VEC3_NEAR(stopped.items.back().Geometry().boundsCenter, (math::Vector3{5, 0, 0}), testkit::kTolerance);
-        if (Rebuilds() != 0) rebuilt = true;
-        else if (rebuilt && SampleCount("RenderSceneExtractor::DenseGeometryFallback") == 0) reusedAfterRebuild = true;
+        if (Rebuilds() != 0) {
+            rebuilt = true;
+        } else if (rebuilt && SampleCount("RenderSceneExtractor::DenseGeometryFallback") == 0) {
+            reusedAfterRebuild = true;
+        }
     }
     EXPECT_TRUE(rebuilt);
     EXPECT_TRUE(reusedAfterRebuild);

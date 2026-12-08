@@ -43,8 +43,11 @@ template<typename T>
 T Read(std::string_view bytes, size_t offset)
 {
     T value{};
-    if (offset + sizeof(value) <= bytes.size()) std::memcpy(&value, bytes.data() + offset, sizeof(value));
-    else ADD_FAILURE() << "Truncated managed field payload.";
+    if (offset + sizeof(value) <= bytes.size()) {
+        std::memcpy(&value, bytes.data() + offset, sizeof(value));
+    } else {
+        ADD_FAILURE() << "Truncated managed field payload.";
+    }
     return value;
 }
 
@@ -53,7 +56,9 @@ std::string Targets(std::initializer_list<const scene::GameObject*> objects)
     std::string json = "{\"targets\":[";
     bool first = true;
     for (const auto* object : objects) {
-        if (!first) json += ',';
+        if (!first) {
+            json += ',';
+        }
         first = false;
         json += object ? '"' + object->instanceId + '"' : "null";
     }
@@ -437,7 +442,11 @@ protected:
         std::string bytes;
         Append(bytes, objectId);
         Append(bytes, lifetime);
-        if (position) { Append(bytes, position->x); Append(bytes, position->y); Append(bytes, position->z); }
+        if (position) {
+            Append(bytes, position->x);
+            Append(bytes, position->y);
+            Append(bytes, position->z);
+        }
         return bytes;
     }
 
@@ -446,7 +455,9 @@ protected:
         return m_kernel.Run(m_scene, request, reply, &Resolve, this);
     }
     scene::ManagedBridgeStatus Phase(scene::ManagedBridgeRequest& request, scene::ManagedBridgeReply& reply)
-    { return m_transfers.Run(m_scene, request, reply, m_kernel, &Resolve, this); }
+    {
+        return m_transfers.Run(m_scene, request, reply, m_kernel, &Resolve, this);
+    }
 };
 
 /// @brief Paged candidate commits five thousand distinct objects only after complete validation.
@@ -462,10 +473,15 @@ TEST_F(ManagedObjectBatchKernelTest, PagedCandidateCommitsFiveThousandDistinctOb
     const auto base = [&] {
         scene::ManagedBridgeRequest request;
         request.op = scene::ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS;
-        request.generation = 7; request.ownerId = 101; request.instanceId = 9; request.callId = 13;
+        request.generation = 7;
+        request.ownerId = 101;
+        request.instanceId = 9;
+        request.callId = 13;
         return request;
     };
-    auto request = base(); request.flags = 256; request.index = count;
+    auto request = base();
+    request.flags = 256;
+    request.index = count;
     scene::ManagedBridgeReply reply;
     ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
     const int64_t token = reply.integer;
@@ -477,12 +493,18 @@ TEST_F(ManagedObjectBatchKernelTest, PagedCandidateCommitsFiveThousandDistinctOb
             const math::Vector3 position{static_cast<float>(index + 1), 2, 3};
             bytes += Row(static_cast<uint64_t>(index) + 1, lifetime, &position);
         }
-        request = base(); request.flags = 512; request.integer = token; request.index = offset;
-        request.input = bytes.data(); request.inputBytes = static_cast<uint32_t>(bytes.size());
+        request = base();
+        request.flags = 512;
+        request.integer = token;
+        request.index = offset;
+        request.input = bytes.data();
+        request.inputBytes = static_cast<uint32_t>(bytes.size());
         ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
         offset += pageCount;
     }
-    request = base(); request.flags = 768; request.integer = token;
+    request = base();
+    request.flags = 768;
+    request.integer = token;
     ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(reply.index, count);
     for (const auto& [id, object] : m_objects) EXPECT_EQ(object->transform.worldPosition.x, 0);
@@ -499,7 +521,8 @@ TEST_F(ManagedObjectBatchKernelTest, PagedCandidateCommitsFiveThousandDistinctOb
     std::string rows;
     for (const auto& [id, object] : m_objects) rows += Row(id, lifetime, &replacement);
     std::string output(static_cast<size_t>(count) * 4, 'x');
-    request = base(); request.index = count;
+    request = base();
+    request.index = count;
     EXPECT_EQ(m_kernel.RunAggregate(m_scene, request, rows, output, reply, &Resolve, this), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
     EXPECT_EQ(output, std::string(static_cast<size_t>(count) * 4, 'x'));
     for (uint32_t index = 0; index < count; ++index)
@@ -528,7 +551,8 @@ TEST_F(ManagedObjectBatchKernelTest, ReparentAndTransformServicesSynchronizeEver
     ASSERT_EQ(scene::managed_detail::ManagedObjectControls::Query(m_scene, &root, 2, {}, {}, {}, true, queried), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(queried, children);
     scene::ManagedBridgeRequest request;
-    request.op = scene::ManagedBridgeOp::TRANSFORM_WRITE_LOCAL; request.x = 7;
+    request.op = scene::ManagedBridgeOp::TRANSFORM_WRITE_LOCAL;
+    request.x = 7;
     ASSERT_EQ(m_kernel.RunPosition(root, request), scene::ManagedBridgeStatus::OK);
     EXPECT_EQ(root.transform.worldPosition.x, 10);
     for (scene::GameObject* child : children) EXPECT_EQ(child->transform.worldPosition.x, 11);
@@ -540,76 +564,166 @@ TEST_F(ManagedObjectBatchKernelTest, ReparentAndTransformServicesSynchronizeEver
 /// @brief Large ordered candidate keeps the world unchanged until one complete commit.
 TEST_F(ManagedObjectBatchKernelTest, LargeOrderedCandidateKeepsTheWorldUnchangedUntilOneCompleteCommit)
 {
-    auto& object = m_scene.CreateGameObject("Repeated"); m_objects.emplace_back(1, &object);
+    auto& object = m_scene.CreateGameObject("Repeated");
+    m_objects.emplace_back(1, &object);
     const auto prepare = [&] { scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::OBJECTS_TRANSLATE_WORLD;
         request.generation = 7; request.ownerId = 101; request.instanceId = 9; request.callId = 13; return request; };
-    auto request = prepare(); request.flags = 256; request.index = 40001; request.x = 1;
-    scene::ManagedBridgeReply reply; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); const int64_t token = reply.integer;
-    const std::string row = Row(1, m_scene.GetRenderSceneGeneration()); uint32_t offset = 0;
+    auto request = prepare();
+    request.flags = 256;
+    request.index = 40001;
+    request.x = 1;
+    scene::ManagedBridgeReply reply;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    const int64_t token = reply.integer;
+    const std::string row = Row(1, m_scene.GetRenderSceneGeneration());
+    uint32_t offset = 0;
     while (offset < 40001) {
-        const uint32_t count = std::min<uint32_t>(4096, 40001 - offset); std::string bytes;
+        const uint32_t count = std::min<uint32_t>(4096, 40001 - offset);
+        std::string bytes;
         for (uint32_t index = 0; index < count; ++index) bytes += row;
-        request = prepare(); request.integer = token; request.flags = 512; request.index = offset; request.input = bytes.data(); request.inputBytes = static_cast<uint32_t>(bytes.size());
-        ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); offset += count; EXPECT_EQ(reply.integer, offset);
+        request = prepare();
+        request.integer = token;
+        request.flags = 512;
+        request.index = offset;
+        request.input = bytes.data();
+        request.inputBytes = static_cast<uint32_t>(bytes.size());
+        ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+        offset += count;
+        EXPECT_EQ(reply.integer, offset);
         EXPECT_EQ(object.transform.position.x, 0);
     }
-    request = prepare(); request.integer = token; request.flags = 768;
-    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); EXPECT_EQ(reply.index, 40001u); EXPECT_EQ(object.transform.position.x, 0);
-    request.flags = 1536; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); EXPECT_EQ(object.transform.position.x, 40001);
-    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT); EXPECT_EQ(object.transform.position.x, 40001);
+    request = prepare();
+    request.integer = token;
+    request.flags = 768;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(reply.index, 40001u);
+    EXPECT_EQ(object.transform.position.x, 0);
+    request.flags = 1536;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(object.transform.position.x, 40001);
+    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(object.transform.position.x, 40001);
 }
 
 /// @brief Invalid late row and incomplete candidate cannot publish an earlier prefix.
 TEST_F(ManagedObjectBatchKernelTest, InvalidLateRowAndIncompleteCandidateCannotPublishAnEarlierPrefix)
 {
-    auto& object = m_scene.CreateGameObject("Atomic"); m_objects.emplace_back(1, &object);
-    scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS;
-    request.generation = 7; request.ownerId = 101; request.instanceId = 9; request.callId = 13; request.flags = 256; request.index = 3001;
-    scene::ManagedBridgeReply reply; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); const int64_t token = reply.integer;
-    math::Vector3 destination{9, 0, 0}; const std::string row = Row(1, m_scene.GetRenderSceneGeneration(), &destination);
+    auto& object = m_scene.CreateGameObject("Atomic");
+    m_objects.emplace_back(1, &object);
+    scene::ManagedBridgeRequest request;
+    request.op = scene::ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS;
+    request.generation = 7;
+    request.ownerId = 101;
+    request.instanceId = 9;
+    request.callId = 13;
+    request.flags = 256;
+    request.index = 3001;
+    scene::ManagedBridgeReply reply;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    const int64_t token = reply.integer;
+    math::Vector3 destination{9, 0, 0};
+    const std::string row = Row(1, m_scene.GetRenderSceneGeneration(), &destination);
     std::string bytes; for (unsigned index = 0; index < 2000; ++index) bytes += row;
-    request.flags = 512; request.integer = token; request.index = 0; request.input = bytes.data(); request.inputBytes = static_cast<uint32_t>(bytes.size());
+    request.flags = 512;
+    request.integer = token;
+    request.index = 0;
+    request.input = bytes.data();
+    request.inputBytes = static_cast<uint32_t>(bytes.size());
     ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
     bytes.clear(); for (unsigned index = 0; index < 1000; ++index) bytes += row;
-    destination.x = std::numeric_limits<float>::infinity(); bytes += Row(1, m_scene.GetRenderSceneGeneration(), &destination);
-    request.index = 2000; request.input = bytes.data(); request.inputBytes = static_cast<uint32_t>(bytes.size());
+    destination.x = std::numeric_limits<float>::infinity();
+    bytes += Row(1, m_scene.GetRenderSceneGeneration(), &destination);
+    request.index = 2000;
+    request.input = bytes.data();
+    request.inputBytes = static_cast<uint32_t>(bytes.size());
     ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
-    request.flags = 768; request.index = 0; request.input = nullptr; request.inputBytes = 0;
-    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT); EXPECT_EQ(object.transform.position.x, 0);
-    request.flags = 256; request.integer = 0; request.index = 1; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
-    request.integer = reply.integer; request.flags = 768; request.index = 0;
-    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT); EXPECT_EQ(object.transform.position.x, 0);
+    request.flags = 768;
+    request.index = 0;
+    request.input = nullptr;
+    request.inputBytes = 0;
+    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(object.transform.position.x, 0);
+    request.flags = 256;
+    request.integer = 0;
+    request.index = 1;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    request.integer = reply.integer;
+    request.flags = 768;
+    request.index = 0;
+    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    EXPECT_EQ(object.transform.position.x, 0);
 }
 
 /// @brief A failed second result page and changed reference proof leave the physical world unchanged.
 TEST_F(ManagedObjectBatchKernelTest, AFailedSecondResultPageAndChangedReferenceProofLeaveThePhysicalWorldUnchanged)
 {
-    auto& object = m_scene.CreateGameObject("BeforePublication"); m_objects.emplace_back(1, &object);
+    auto& object = m_scene.CreateGameObject("BeforePublication");
+    m_objects.emplace_back(1, &object);
     const auto base = [&] { scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::OBJECTS_SET_WORLD_POSITIONS;
         request.ownerId = 101; request.instanceId = 9; request.generation = 7; request.callId = 13; return request; };
-    auto request = base(); request.flags = 256; request.index = 40001; scene::ManagedBridgeReply reply;
-    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); const int64_t token = reply.integer;
-    const math::Vector3 point{9, 0, 0}; const std::string row = Row(1, m_scene.GetRenderSceneGeneration(), &point);
-    for (uint32_t offset = 0; offset < 40001;) {
-        uint32_t count = std::min<uint32_t>(2340, 40001 - offset); std::string bytes;
-        for (uint32_t index = 0; index < count; ++index) bytes += row;
-        request = base(); request.flags = 512; request.integer = token; request.index = offset; request.input = bytes.data(); request.inputBytes = static_cast<uint32_t>(bytes.size());
-        ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); offset += count;
-    }
-    request = base(); request.flags = 768; request.integer = token; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(object.transform.position.x, 0);
-    std::string output(65536, 'x'); request = base(); request.flags = 1024; request.integer = token; request.output = output.data(); request.outputCapacity = 65536;
-    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); EXPECT_EQ(object.transform.position.x, 0);
-    request.reserved0 = 65536; request.ownerId = 102;
-    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_SCOPE); EXPECT_EQ(object.transform.position.x, 0);
-    m_transfers.EndCall(13); request = base(); request.flags = 1536; request.integer = token;
-    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_SCOPE); EXPECT_EQ(object.transform.position.x, 0);
-    request = base(); request.flags = 256; request.index = 1; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK); const int64_t changed = reply.integer;
-    request = base(); request.flags = 512; request.integer = changed; request.input = row.data(); request.inputBytes = static_cast<uint32_t>(row.size());
+    auto request = base();
+    request.flags = 256;
+    request.index = 40001;
+    scene::ManagedBridgeReply reply;
     ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
-    request = base(); request.flags = 768; request.integer = changed; ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
-    m_objects.clear(); request.flags = 1536;
-    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_SCOPE); EXPECT_EQ(object.transform.position.x, 0);
+    const int64_t token = reply.integer;
+    const math::Vector3 point{9, 0, 0};
+    const std::string row = Row(1, m_scene.GetRenderSceneGeneration(), &point);
+    for (uint32_t offset = 0; offset < 40001;) {
+        uint32_t count = std::min<uint32_t>(2340, 40001 - offset);
+        std::string bytes;
+        for (uint32_t index = 0; index < count; ++index) bytes += row;
+        request = base();
+        request.flags = 512;
+        request.integer = token;
+        request.index = offset;
+        request.input = bytes.data();
+        request.inputBytes = static_cast<uint32_t>(bytes.size());
+        ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+        offset += count;
+    }
+    request = base();
+    request.flags = 768;
+    request.integer = token;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(object.transform.position.x, 0);
+    std::string output(65536, 'x');
+    request = base();
+    request.flags = 1024;
+    request.integer = token;
+    request.output = output.data();
+    request.outputCapacity = 65536;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(object.transform.position.x, 0);
+    request.reserved0 = 65536;
+    request.ownerId = 102;
+    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_SCOPE);
+    EXPECT_EQ(object.transform.position.x, 0);
+    m_transfers.EndCall(13);
+    request = base();
+    request.flags = 1536;
+    request.integer = token;
+    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_SCOPE);
+    EXPECT_EQ(object.transform.position.x, 0);
+    request = base();
+    request.flags = 256;
+    request.index = 1;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    const int64_t changed = reply.integer;
+    request = base();
+    request.flags = 512;
+    request.integer = changed;
+    request.input = row.data();
+    request.inputBytes = static_cast<uint32_t>(row.size());
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    request = base();
+    request.flags = 768;
+    request.integer = changed;
+    ASSERT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::OK);
+    m_objects.clear();
+    request.flags = 1536;
+    EXPECT_EQ(Phase(request, reply), scene::ManagedBridgeStatus::INVALID_SCOPE);
+    EXPECT_EQ(object.transform.position.x, 0);
 }
 
 /// @brief Rejects malformed rows flags and output capacity before any writes.

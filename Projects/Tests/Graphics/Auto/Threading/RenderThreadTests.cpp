@@ -88,7 +88,9 @@ protected:
     }
     void TearDown() override
     {
-        if (!m_resumed) m_result->resume.release();
+        if (!m_resumed) {
+            m_result->resume.release();
+        }
         m_thread.reset();
         m_result.reset();
         testkit::Fixture::TearDown();
@@ -303,16 +305,22 @@ public:
     ~TestConstantBuffer() override { m_result.releasedValues.push_back(m_result.currentValue); }
     void Update(const void* data, size_t size) override
     {
-        if (size == sizeof(int)) std::memcpy(&m_result.currentValue, data, size);
+        if (size == sizeof(int)) {
+            std::memcpy(&m_result.currentValue, data, size);
+        }
         m_result.threads.push_back(std::this_thread::get_id());
         m_result.transfers.push_back(m_result.currentValue);
-        if (m_result.transferProbe) { auto probe = std::exchange(m_result.transferProbe, {}); probe(); }
+        if (m_result.transferProbe) {
+            auto probe = std::exchange(m_result.transferProbe, {});
+            probe();
+        }
         if (m_result.blockTransferNumber == m_result.transfers.size()) {
             m_result.entered.release();
             m_result.resume.acquire();
         }
     }
     size_t GetSize() const override { return sizeof(int); }
+
 private:
     RhiResult& m_result;
 };
@@ -321,26 +329,41 @@ class TraceTestBuffer final : public renderer::IBuffer {
 public:
     TraceTestBuffer(RhiResult& result, const void* data, size_t bytes, uint32_t stride)
         : m_result(result), m_data(bytes), m_stride(stride)
-    { if (data && bytes) std::memcpy(m_data.data(), data, bytes); }
+    {
+        if (data && bytes) {
+            std::memcpy(m_data.data(), data, bytes);
+        }
+    }
     void Update(const void* data, size_t bytes) override
     {
         if (data && bytes <= m_data.size()) {
             std::memcpy(m_data.data(), data, bytes);
-            if (m_result.bufferTracksWrites) ++m_version;
+            if (m_result.bufferTracksWrites) {
+                ++m_version;
+            }
         }
     }
     size_t GetSize() const override
     {
         const size_t bytes = m_data.size();
         if (m_result.bufferSizeProbe) {
-            if (m_result.bufferSizeProbeSkip != 0) --m_result.bufferSizeProbeSkip;
-            else { auto probe = std::exchange(m_result.bufferSizeProbe, {}); probe(); }
+            if (m_result.bufferSizeProbeSkip != 0) {
+                --m_result.bufferSizeProbeSkip;
+            } else {
+                auto probe = std::exchange(m_result.bufferSizeProbe, {});
+                probe();
+            }
         }
         return bytes;
     }
     uint32_t GetStride() const override { return m_stride; }
     uint64_t GetContentVersion() const override { return m_version; }
-    void NotifyGpuWrite() override { if (m_result.bufferTracksWrites) ++m_version; }
+    void NotifyGpuWrite() override
+    {
+        if (m_result.bufferTracksWrites) {
+            ++m_version;
+        }
+    }
     bool CopyData(size_t offset, size_t bytes, void* out) const override
     {
         if (!out || offset > m_data.size() || bytes > m_data.size() - offset) {
@@ -361,13 +384,20 @@ public:
     TestStructuredBuffer(RhiResult& result, uint32_t count, uint32_t stride)
         : m_result(result), m_count(count), m_stride(stride) {}
     void Update(const void* data, size_t bytes) override
-    { if (data && bytes == sizeof(int)) std::memcpy(&m_result.structuredValue, data, bytes); }
+    {
+        if (data && bytes == sizeof(int)) {
+            std::memcpy(&m_result.structuredValue, data, bytes);
+        }
+    }
     uint32_t GetElementCount() const override { return m_count; }
     uint32_t GetStride() const override { return m_stride; }
     size_t GetSize() const override
     {
         const size_t bytes = static_cast<size_t>(m_count) * m_stride;
-        if (m_result.structuredSizeProbe) { auto probe = std::exchange(m_result.structuredSizeProbe, {}); probe(); }
+        if (m_result.structuredSizeProbe) {
+            auto probe = std::exchange(m_result.structuredSizeProbe, {});
+            probe();
+        }
         return bytes;
     }
 private:
@@ -427,10 +457,14 @@ public:
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
 private:
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
-    { return std::make_unique<TraceTestBuffer>(m_result, data, bytes, stride); }
+    {
+        return std::make_unique<TraceTestBuffer>(m_result, data, bytes, stride);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override
-    { return std::make_unique<TestConstantBuffer>(m_result); }
+    {
+        return std::make_unique<TestConstantBuffer>(m_result);
+    }
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return {}; }
@@ -440,7 +474,9 @@ private:
     std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t, uint32_t, const renderer::RenderTargetDesc&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
-    { return std::make_unique<TestStructuredBuffer>(m_result, count, stride); }
+    {
+        return std::make_unique<TestStructuredBuffer>(m_result, count, stride);
+    }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override { return {}; }
     RhiResult& m_result;
 };
@@ -453,6 +489,7 @@ public:
     /// @note Model immutable texture provenance so reload exercises the same-handle content-version contract.
     uint64_t GetContentVersion() const override { return m_version; }
     void AdoptContentVersion(uint64_t previousVersion) override { m_version = previousVersion + 1; }
+
 private:
     uint64_t m_version = 1;
 };
@@ -567,7 +604,9 @@ public:
     }
     bool RecordResourceUpdate(std::function<void()> operation) override
     {
-        if (onRecord) onRecord();
+        if (onRecord) {
+            onRecord();
+        }
         ExecuteResourceOperation(operation);
         return true;
     }
@@ -609,6 +648,7 @@ public:
     void ImGuiRenderPlatformWindows() override {}
     void* GetImTextureID(renderer::ResourceHandle<renderer::RenderTargetTag>, renderer::ResourceManager&, int) override { return nullptr; }
     void* GetImTextureID(renderer::ResourceHandle<renderer::TextureTag>, renderer::ResourceManager&) override { return nullptr; }
+
 private:
     static void ChangeViewport(ImGuiViewport*)
     {
@@ -639,10 +679,15 @@ protected:
     }
     void TearDown() override
     {
-        if ((m_result.blockFirst || m_result.blockFirstCompute || m_result.blockTransferNumber != 0) && !m_resumed) m_result.resume.release();
+        if ((m_result.blockFirst || m_result.blockFirstCompute || m_result.blockTransferNumber != 0) && !m_resumed) {
+            m_result.resume.release();
+        }
         m_bundle.renderer->WaitForCpuFrame();
         m_bundle.imguiRenderer->ImGuiShutdown();
-        if (m_guiContext) { ImGui::DestroyContext(m_guiContext); ImGui::SetCurrentContext(nullptr); }
+        if (m_guiContext) {
+            ImGui::DestroyContext(m_guiContext);
+            ImGui::SetCurrentContext(nullptr);
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
         m_bundle.renderer.reset();
@@ -859,6 +904,7 @@ public:
     explicit OwnedProbeShader(std::string path) : m_path(std::move(path)) {}
     const std::string& GetPath() const override { return m_path; }
     const renderer::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+
 private:
     std::string m_path;
     renderer::ShaderDescriptor m_descriptor;
@@ -871,10 +917,15 @@ public:
     void Update(const void*, size_t) override {}
     size_t GetSize() const override { return m_bytes; }
     uint32_t GetStride() const override { return m_stride; }
-    uint32_t GetBindlessSrvIndex() const override { ++m_probe.srvReads; return m_descriptor + 100; }
+    uint32_t GetBindlessSrvIndex() const override
+    {
+        ++m_probe.srvReads;
+        return m_descriptor + 100;
+    }
     uint32_t GetBindlessUavIndex() const override { return m_descriptor; }
     uint64_t GetContentVersion() const override { return m_version; }
     void NotifyGpuWrite() override { ++m_version; }
+
 private:
     OwnedSkinningProbe& m_probe;
     size_t m_bytes;
@@ -885,18 +936,28 @@ private:
 class OwnedProbeStructured final : public renderer::IStructuredBuffer {
 public:
     OwnedProbeStructured(OwnedSkinningProbe& probe, const void* data, uint32_t count, uint32_t stride)
-        : m_probe(probe), m_count(count), m_stride(stride) { if (data) Update(data, static_cast<size_t>(count) * stride); }
+        : m_probe(probe), m_count(count), m_stride(stride)
+    {
+        if (data) {
+            Update(data, static_cast<size_t>(count) * stride);
+        }
+    }
     void Update(const void* data, size_t bytes) override
     {
         if (!data || bytes < sizeof(float)) {
             return;
         }
-        if (m_stride == sizeof(renderer::SkinnedVertex)) std::memcpy(&m_probe.sourceValue, data, sizeof(float));
-        if (m_stride == sizeof(math::Matrix4)) std::memcpy(&m_probe.paletteValue, data, sizeof(float));
+        if (m_stride == sizeof(renderer::SkinnedVertex)) {
+            std::memcpy(&m_probe.sourceValue, data, sizeof(float));
+        }
+        if (m_stride == sizeof(math::Matrix4)) {
+            std::memcpy(&m_probe.paletteValue, data, sizeof(float));
+        }
     }
     uint32_t GetElementCount() const override { return m_count; }
     uint32_t GetStride() const override { return m_stride; }
     size_t GetSize() const override { return static_cast<size_t>(m_count) * m_stride; }
+
 private:
     OwnedSkinningProbe& m_probe;
     uint32_t m_count, m_stride;
@@ -906,8 +967,13 @@ class OwnedProbeConstants final : public renderer::IConstantBuffer {
 public:
     OwnedProbeConstants(OwnedSkinningProbe& probe, size_t bytes) : m_probe(probe), m_bytes(bytes) {}
     void Update(const void* data, size_t bytes) override
-    { if (data && bytes == sizeof(m_probe.constants) && bytes <= m_bytes) std::memcpy(m_probe.constants.data(), data, bytes); }
+    {
+        if (data && bytes == sizeof(m_probe.constants) && bytes <= m_bytes) {
+            std::memcpy(m_probe.constants.data(), data, bytes);
+        }
+    }
     size_t GetSize() const override { return m_bytes; }
+
 private:
     OwnedSkinningProbe& m_probe;
     size_t m_bytes;
@@ -917,15 +983,29 @@ class OwnedProbeRhi final : public TestRhi {
 public:
     OwnedProbeRhi(RhiResult& result, OwnedSkinningProbe& probe) : TestRhi(result), m_probe(probe) {}
     renderer::GraphicsCapabilities GetCapabilities() const override
-    { m_capabilities.bindless = m_probe.bindless; return m_capabilities; }
+    {
+        m_capabilities.bindless = m_probe.bindless;
+        return m_capabilities;
+    }
     bool IsRenderThread() const override { return m_executing; }
     bool RecordResourceUpdate(std::function<void()> operation) override
-    { if (m_executing) return false; m_pending.push_back(std::move(operation)); return true; }
+    {
+        if (m_executing) {
+            return false;
+        }
+        m_pending.push_back(std::move(operation));
+        return true;
+    }
     void WaitForCpuFrame() override { if (!m_executing && !m_pending.empty()) ExecuteResourceOperation([] {}); }
     void ExecuteResourceOperation(const std::function<void()>& operation) override
     {
-        if (!m_executing) ++m_probe.operations;
-        if (m_probe.beforeOperation) { auto callback = std::exchange(m_probe.beforeOperation, {}); callback(); }
+        if (!m_executing) {
+            ++m_probe.operations;
+        }
+        if (m_probe.beforeOperation) {
+            auto callback = std::exchange(m_probe.beforeOperation, {});
+            callback();
+        }
         const bool previous = m_executing;
         m_executing = true;
         auto pending = std::move(m_pending);
@@ -947,18 +1027,26 @@ public:
         if (m_probe.rejectAll || (m_probe.rejectGroup && !call.indirectWriteVertexBuffers.empty())) {
             return false;
         }
-        if (auto* output = resources.Get(call.uavVertexBuffer)) output->NotifyGpuWrite();
+        if (auto* output = resources.Get(call.uavVertexBuffer)) {
+            output->NotifyGpuWrite();
+        }
         for (auto handle : call.indirectWriteVertexBuffers) if (auto* output = resources.Get(handle)) output->NotifyGpuWrite();
         return true;
     }
 private:
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t bytes) override
-    { return std::make_unique<OwnedProbeConstants>(m_probe, bytes); }
+    {
+        return std::make_unique<OwnedProbeConstants>(m_probe, bytes);
+    }
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override { return std::make_unique<OwnedProbeShader>(path); }
     std::unique_ptr<renderer::IBuffer> CreateNativeGpuWritableVertexBuffer(size_t bytes, uint32_t stride) override
-    { return std::make_unique<OwnedProbeOutput>(m_probe, bytes, stride, ++m_descriptor); }
+    {
+        return std::make_unique<OwnedProbeOutput>(m_probe, bytes, stride, ++m_descriptor);
+    }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void* data, uint32_t count, uint32_t stride) override
-    { return std::make_unique<OwnedProbeStructured>(m_probe, data, count, stride); }
+    {
+        return std::make_unique<OwnedProbeStructured>(m_probe, data, count, stride);
+    }
     OwnedSkinningProbe& m_probe;
     mutable renderer::GraphicsCapabilities m_capabilities;
     std::vector<std::function<void()>> m_pending;
@@ -972,12 +1060,18 @@ public:
     SkinningBatchEnvironment(const char* owned, const char* demand = "0", const char* readinessReuse = nullptr)
         : m_overrideReadiness(readinessReuse != nullptr)
     {
-        if (const char* value = std::getenv("FBZZ_OWNED_SKINNING_BATCH")) m_owned = value;
-        if (const char* value = std::getenv("FBZZ_GPU_SKINNING_DEMAND")) m_demand = value;
+        if (const char* value = std::getenv("FBZZ_OWNED_SKINNING_BATCH")) {
+            m_owned = value;
+        }
+        if (const char* value = std::getenv("FBZZ_GPU_SKINNING_DEMAND")) {
+            m_demand = value;
+        }
         _putenv_s("FBZZ_OWNED_SKINNING_BATCH", owned ? owned : "");
         _putenv_s("FBZZ_GPU_SKINNING_DEMAND", demand ? demand : "");
         if (m_overrideReadiness) {
-            if (const char* value = std::getenv("FBZZ_DEFORMED_BATCH_READINESS_REUSE")) m_readiness = value;
+            if (const char* value = std::getenv("FBZZ_DEFORMED_BATCH_READINESS_REUSE")) {
+                m_readiness = value;
+            }
             _putenv_s("FBZZ_DEFORMED_BATCH_READINESS_REUSE", readinessReuse);
         }
     }
@@ -1009,8 +1103,11 @@ protected:
     void TearDown() override
     {
         m_probe.beforeOperation = {};
-        if (m_resources) renderer::ReleaseSkinningRequestCaches(*m_resources);
-        m_resources.reset(); m_rhi.reset();
+        if (m_resources) {
+            renderer::ReleaseSkinningRequestCaches(*m_resources);
+        }
+        m_resources.reset();
+        m_rhi.reset();
         testkit::Fixture::TearDown();
     }
     renderer::RenderSkinningInput Request()
@@ -1030,7 +1127,9 @@ protected:
     renderer::Camera m_camera;
     renderer::RenderSettings m_settings;
     bool OwnedRequested() const
-    { return renderer::skinning_batch_detail::Enabled(); }
+    {
+        return renderer::skinning_batch_detail::Enabled();
+    }
 };
 
 /// @brief Deformed readiness reuses lookup without moving completion.
@@ -1109,15 +1208,19 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
     m_probe.operations = 0;
     renderer::ExecuteSkinningRequests(context);
     EXPECT_EQ(m_probe.operations, 1u);
-    EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u); EXPECT_EQ(m_probe.attempts, 4u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 4u); EXPECT_EQ(context.statsSkinningVertexCount, 12u);
+    EXPECT_EQ(m_probe.begin, 1u);
+    EXPECT_EQ(m_probe.end, 1u);
+    EXPECT_EQ(m_probe.attempts, 4u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 4u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 12u);
     ASSERT_TRUE(context.skinningBatchReceipt.ownedPath);
     ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 4u);
     for (size_t index = 0; index < context.skinningRequests.size(); ++index) {
         const auto& write = context.skinningBatchReceipt.writes[index];
         EXPECT_EQ(write.output, context.skinningRequests[index].outputVertices);
         EXPECT_TRUE(write.recorded);
-        EXPECT_EQ(write.previousVersion, 5u); EXPECT_EQ(write.resultingVersion, 6u);
+        EXPECT_EQ(write.previousVersion, 5u);
+        EXPECT_EQ(write.resultingVersion, 6u);
         ASSERT_NE(m_resources->Get(write.output), nullptr);
         EXPECT_EQ(m_resources->Get(write.output)->GetContentVersion(), 6u);
     }
@@ -1128,16 +1231,20 @@ TEST_F(OwnedSkinningOperationTest, DefaultOwnedBatchCompletesDistinctGroupsAndLe
 TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureFallbacks)
 {
     const SkinningBatchEnvironment environment("0");
-    m_probe.bindless = true; m_probe.rejectGroup = true;
+    m_probe.bindless = true;
+    m_probe.rejectGroup = true;
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
     renderer::ExecuteSkinningRequests(context);
     EXPECT_GE(m_probe.operations, 6u);
-    EXPECT_EQ(m_probe.attempts, 6u); EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u);
+    EXPECT_EQ(m_probe.attempts, 6u);
+    EXPECT_EQ(m_probe.begin, 1u);
+    EXPECT_EQ(m_probe.end, 1u);
     EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 3u); EXPECT_EQ(context.statsSkinningVertexCount, 9u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 3u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 9u);
     for (const auto& request : context.skinningRequests) {
         ASSERT_NE(m_resources->Get(request.outputVertices), nullptr);
         EXPECT_EQ(m_resources->Get(request.outputVertices)->GetContentVersion(), 6u);
@@ -1149,19 +1256,24 @@ TEST_F(OwnedSkinningOperationTest, ExplicitControlPreservesMultipleGroupFailureF
 TEST_F(OwnedSkinningOperationTest, OwnedMultipleGroupFailureFallbacksRemainInsideOneOperation)
 {
     const SkinningBatchEnvironment environment("1");
-    m_probe.bindless = true; m_probe.rejectGroup = true;
+    m_probe.bindless = true;
+    m_probe.rejectGroup = true;
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     context.skinningRequests = {Request(), Request(), Request()};
     context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.operations = 0;
     renderer::ExecuteSkinningRequests(context);
     EXPECT_EQ(m_probe.operations, 1u);
-    EXPECT_EQ(m_probe.attempts, 6u); EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 3u); EXPECT_EQ(context.statsSkinningVertexCount, 9u);
+    EXPECT_EQ(m_probe.attempts, 6u);
+    EXPECT_EQ(m_probe.begin, 1u);
+    EXPECT_EQ(m_probe.end, 1u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 3u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 9u);
     ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 3u);
     for (const auto& write : context.skinningBatchReceipt.writes) {
         EXPECT_TRUE(write.recorded);
-        EXPECT_EQ(write.previousVersion, 5u); EXPECT_EQ(write.resultingVersion, 6u);
+        EXPECT_EQ(write.previousVersion, 5u);
+        EXPECT_EQ(write.resultingVersion, 6u);
     }
 }
 
@@ -1171,13 +1283,17 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
 {
     const SkinningBatchEnvironment environment("1");
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-    context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
+    context.skinningRequests = {Request()};
+    context.skinningMatrices = {math::Matrix4::Identity()};
     const auto epoch = m_resources->Lifetime().CurrentEpoch();
     m_probe.beforeOperation = [&] { m_resources->Lifetime().Reset(); };
     renderer::ExecuteSkinningRequests(context);
     EXPECT_FALSE(epoch.IsCurrent(*m_resources));
-    EXPECT_EQ(m_probe.attempts, 0u); EXPECT_EQ(m_probe.begin, 0u); EXPECT_EQ(m_probe.end, 0u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 0u); EXPECT_EQ(context.statsSkinningVertexCount, 0u);
+    EXPECT_EQ(m_probe.attempts, 0u);
+    EXPECT_EQ(m_probe.begin, 0u);
+    EXPECT_EQ(m_probe.end, 0u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 0u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 0u);
     EXPECT_TRUE(context.skinningBatchReceipt.ownedPath);
     EXPECT_TRUE(context.skinningBatchReceipt.resourceEpoch == epoch);
     EXPECT_TRUE(context.skinningBatchReceipt.writes.empty());
@@ -1187,16 +1303,22 @@ TEST_F(OwnedSkinningOperationTest, OwnedBoundaryResetDoesNotPublishAnOldResource
 /// @note A GPU-demand experiment retains its original control path; explicit owned selection still has precedence.
 TEST_F(OwnedSkinningOperationTest, ExplicitModesAndGpuDemandKeepTheirOriginalExecutionBoundaries)
 {
-    struct Mode { const char* owned; const char* demand; bool expectedOwned; };
+    struct Mode {
+        const char* owned;
+        const char* demand;
+        bool expectedOwned;
+    };
     for (const auto& mode : {Mode{"0", "0", false}, Mode{"1", "0", true}, Mode{nullptr, "1", false}, Mode{"1", "1", true}}) {
         SCOPED_TRACE(mode.owned ? mode.owned : "unset");
         SCOPED_TRACE(mode.demand);
         const SkinningBatchEnvironment environment(mode.owned, mode.demand);
         renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-        context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
+        context.skinningRequests = {Request()};
+        context.skinningMatrices = {math::Matrix4::Identity()};
         renderer::ExecuteSkinningRequests(context);
         EXPECT_EQ(context.skinningBatchReceipt.ownedPath, mode.expectedOwned);
-        EXPECT_EQ(context.statsSkinningDispatchCount, 1u); EXPECT_EQ(context.statsSkinningVertexCount, 3u);
+        EXPECT_EQ(context.statsSkinningDispatchCount, 1u);
+        EXPECT_EQ(context.statsSkinningVertexCount, 3u);
         ASSERT_NE(m_resources->Get(context.skinningRequests[0].outputVertices), nullptr);
         EXPECT_EQ(m_resources->Get(context.skinningRequests[0].outputVertices)->GetContentVersion(), 6u);
     }
@@ -1217,7 +1339,8 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
     bool callback = false;
     if (OwnedRequested()) m_probe.beforeOperation = [&] {
         callback = true;
-        context.skinningRequests.clear(); context.skinningRequests.shrink_to_fit();
+        context.skinningRequests.clear();
+        context.skinningRequests.shrink_to_fit();
         context.skinningMatrices.assign(24, math::Matrix4::Identity());
         context.skinningMatrices[0].m[0][0] = -40;
     };
@@ -1226,25 +1349,31 @@ TEST_F(OwnedSkinningOperationTest, OwnsRequestsAndMatricesWhileQueuedSourceBytes
     EXPECT_FLOAT_EQ(m_probe.sourceValue, 9);
     EXPECT_FLOAT_EQ(m_probe.paletteValue, 3);
     EXPECT_EQ(m_probe.constants, (std::array<uint32_t, 4>{3, 0, 0, 0}));
-    EXPECT_EQ(context.statsSkinningDispatchCount, 1u); EXPECT_EQ(context.statsSkinningVertexCount, 3u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 1u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 3u);
     if (OwnedRequested()) {
         ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 1u);
         EXPECT_EQ(context.skinningBatchReceipt.writes[0].output, request.outputVertices);
         EXPECT_TRUE(context.skinningBatchReceipt.writes[0].recorded);
         EXPECT_GT(context.skinningBatchReceipt.writes[0].resultingVersion, context.skinningBatchReceipt.writes[0].previousVersion);
     } else EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
-    EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u);
+    EXPECT_EQ(m_probe.begin, 1u);
+    EXPECT_EQ(m_probe.end, 1u);
 }
 
 /// @brief Rejected dispatch closes batch without publishing an old native version.
 TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingAnOldNativeVersion)
 {
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
-    context.skinningRequests = {Request()}; context.skinningMatrices = {math::Matrix4::Identity()};
+    context.skinningRequests = {Request()};
+    context.skinningMatrices = {math::Matrix4::Identity()};
     m_probe.rejectAll = true;
     renderer::ExecuteSkinningRequests(context);
-    EXPECT_EQ(m_probe.attempts, 1u); EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 0u); EXPECT_EQ(context.statsSkinningVertexCount, 0u);
+    EXPECT_EQ(m_probe.attempts, 1u);
+    EXPECT_EQ(m_probe.begin, 1u);
+    EXPECT_EQ(m_probe.end, 1u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 0u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 0u);
     if (OwnedRequested()) {
         ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 1u);
         EXPECT_EQ(context.skinningBatchReceipt.writes[0].previousVersion, 5u);
@@ -1256,19 +1385,25 @@ TEST_F(OwnedSkinningOperationTest, RejectedDispatchClosesBatchWithoutPublishingA
 /// @brief Rejected mesh group uses worker fallback and confirms each independent output.
 TEST_F(OwnedSkinningOperationTest, RejectedMeshGroupUsesWorkerFallbackAndConfirmsEachIndependentOutput)
 {
-    m_probe.bindless = true; m_probe.rejectGroup = true;
+    m_probe.bindless = true;
+    m_probe.rejectGroup = true;
     renderer::RenderPassContext context{{}, {*m_rhi, *m_resources, m_camera, m_settings, {}, ~0u, m_handles}};
     const auto first = Request();
     auto second = first;
     second.outputVertices = m_resources->Buffers().CreateGpuWritableVertex(3 * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
-    context.skinningRequests = {first, second}; context.skinningMatrices = {math::Matrix4::Identity()};
+    context.skinningRequests = {first, second};
+    context.skinningMatrices = {math::Matrix4::Identity()};
     renderer::ExecuteSkinningRequests(context);
-    EXPECT_EQ(m_probe.attempts, 3u); EXPECT_EQ(m_probe.begin, 1u); EXPECT_EQ(m_probe.end, 1u);
-    EXPECT_EQ(context.statsSkinningDispatchCount, 2u); EXPECT_EQ(context.statsSkinningVertexCount, 6u);
+    EXPECT_EQ(m_probe.attempts, 3u);
+    EXPECT_EQ(m_probe.begin, 1u);
+    EXPECT_EQ(m_probe.end, 1u);
+    EXPECT_EQ(context.statsSkinningDispatchCount, 2u);
+    EXPECT_EQ(context.statsSkinningVertexCount, 6u);
     if (OwnedRequested()) {
         ASSERT_EQ(context.skinningBatchReceipt.writes.size(), 2u);
         for (const auto& write : context.skinningBatchReceipt.writes) {
-            EXPECT_TRUE(write.recorded); EXPECT_GT(write.resultingVersion, write.previousVersion);
+            EXPECT_TRUE(write.recorded);
+            EXPECT_GT(write.resultingVersion, write.previousVersion);
         }
         EXPECT_NE(context.skinningBatchReceipt.writes[0].output, context.skinningBatchReceipt.writes[1].output);
     } else EXPECT_FALSE(context.skinningBatchReceipt.ownedPath);
@@ -1312,8 +1447,11 @@ void ExpectCapturedCircle(const std::vector<renderer::DebugDrawVertex>& vertices
         EXPECT_NEAR(math::Vector3::Dot(startUnit, endUnit), expectedCosine, tolerance);
         const float turn = math::Vector3::Dot(unitNormal, math::Vector3::Cross(startUnit, endUnit));
         EXPECT_NEAR(std::abs(turn), expectedSine, tolerance);
-        if (segment == 0) firstTurn = turn;
-        else EXPECT_GT(firstTurn * turn, 0.0f);
+        if (segment == 0) {
+            firstTurn = turn;
+        } else {
+            EXPECT_GT(firstTurn * turn, 0.0f);
+        }
     }
     if (cardinalAxis1 && cardinalAxis2) {
         EXPECT_VEC3_NEAR(vertices[firstVertex].position, center + *cardinalAxis1 * radius, tolerance);
@@ -1600,11 +1738,21 @@ TEST_F(ThreadedRhiTest, CoalescesQueuedCommandsWithSyncAndPreservesReceiptOrder)
     uint64_t completionKey = 0;
     uint64_t callerKey = 0;
     for (const auto& descriptor : snapshot.descriptors) {
-        if (descriptor.name == "ThreadedRenderer::Sync") syncKey = descriptor.sampleKey;
-        if (descriptor.name == "ThreadedRenderer::SubmitCommandsBackpressure") backpressureKey = descriptor.sampleKey;
-        if (descriptor.name == "ThreadedRenderer::SubmitPacket") packetKey = descriptor.sampleKey;
-        if (descriptor.name == "ThreadedRenderer::PacketAcceptance") acceptanceKey = descriptor.sampleKey;
-        if (descriptor.name == "ThreadedRenderer::PacketCompletionWait") completionKey = descriptor.sampleKey;
+        if (descriptor.name == "ThreadedRenderer::Sync") {
+            syncKey = descriptor.sampleKey;
+        }
+        if (descriptor.name == "ThreadedRenderer::SubmitCommandsBackpressure") {
+            backpressureKey = descriptor.sampleKey;
+        }
+        if (descriptor.name == "ThreadedRenderer::SubmitPacket") {
+            packetKey = descriptor.sampleKey;
+        }
+        if (descriptor.name == "ThreadedRenderer::PacketAcceptance") {
+            acceptanceKey = descriptor.sampleKey;
+        }
+        if (descriptor.name == "ThreadedRenderer::PacketCompletionWait") {
+            completionKey = descriptor.sampleKey;
+        }
         if (descriptor.category == "Render synchronization"
             && descriptor.name.find("ThreadedRenderer::TryDispatch") != std::string::npos) callerKey = descriptor.sampleKey;
     }
@@ -1627,17 +1775,25 @@ TEST_F(ThreadedRhiTest, CoalescesQueuedCommandsWithSyncAndPreservesReceiptOrder)
         }
     }
     for (const auto& sample : snapshot.samples)
-        if (sample.sampleKey == backpressureKey && sample.parentSampleId == syncSampleId) ++syncBackpressureCount;
+        if (sample.sampleKey == backpressureKey && sample.parentSampleId == syncSampleId) {
+            ++syncBackpressureCount;
+        }
     for (const auto& sample : snapshot.samples)
-        if (sample.sampleKey == packetKey && sample.parentSampleId == syncSampleId) ++syncPacketCount;
+        if (sample.sampleKey == packetKey && sample.parentSampleId == syncSampleId) {
+            ++syncPacketCount;
+        }
     EXPECT_TRUE(foundSync);
     EXPECT_EQ(syncBackpressureCount, 1u);
     EXPECT_EQ(syncPacketCount, 1u);
     uint64_t packetSampleId = 0;
     bool callerFound = false;
     for (const auto& sample : snapshot.samples) {
-        if (sample.sampleKey == packetKey && sample.parentSampleId == syncSampleId) packetSampleId = sample.sampleId;
-        if (sample.sampleKey == callerKey && sample.sampleId == syncParentId) callerFound = true;
+        if (sample.sampleKey == packetKey && sample.parentSampleId == syncSampleId) {
+            packetSampleId = sample.sampleId;
+        }
+        if (sample.sampleKey == callerKey && sample.sampleId == syncParentId) {
+            callerFound = true;
+        }
     }
     uint32_t acceptanceCount = 0;
     uint32_t completionCount = 0;
@@ -1645,8 +1801,12 @@ TEST_F(ThreadedRhiTest, CoalescesQueuedCommandsWithSyncAndPreservesReceiptOrder)
         if (sample.parentSampleId != packetSampleId) {
             continue;
         }
-        if (sample.sampleKey == acceptanceKey) ++acceptanceCount;
-        if (sample.sampleKey == completionKey) ++completionCount;
+        if (sample.sampleKey == acceptanceKey) {
+            ++acceptanceCount;
+        }
+        if (sample.sampleKey == completionKey) {
+            ++completionCount;
+        }
     }
     EXPECT_TRUE(callerFound);
     EXPECT_EQ(acceptanceCount, 1u);
@@ -2313,7 +2473,9 @@ TEST_F(ThreadedRhiTest, CancelDiscardsPendingUpdatesAndNextFrameReusesCommittedV
 TEST_F(ThreadedRhiTest, ReleaseResetAndShutdownDrainCommittedTransfersBeforeResourceDestruction)
 {
     for (int iteration = 0; iteration < 3; ++iteration) {
-        if (iteration != 0) m_constants = m_resources->Buffers().CreateConstant(sizeof(int));
+        if (iteration != 0) {
+            m_constants = m_resources->Buffers().CreateConstant(sizeof(int));
+        }
         m_result.blockTransferNumber = static_cast<size_t>(iteration) + 1;
         m_resumed = false;
         m_bundle.renderer->BeginCpuFrame(static_cast<uint64_t>(iteration) + 1);
@@ -2324,9 +2486,13 @@ TEST_F(ThreadedRhiTest, ReleaseResetAndShutdownDrainCommittedTransfersBeforeReso
         EarlySubmitPumpState state{.renderer = m_bundle.renderer.get(), .resume = &m_result.resume, .resumed = &m_resumed};
         s_earlySubmitPump = &state;
         m_bundle.renderer->SetRenderWaitPump(&EarlySubmitWaitPump);
-        if (iteration == 0) m_resources->Release(m_constants);
-        else if (iteration == 1) m_resources->Lifetime().Reset();
-        else m_resources->Lifetime().PrepareRendererShutdown();
+        if (iteration == 0) {
+            m_resources->Release(m_constants);
+        } else if (iteration == 1) {
+            m_resources->Lifetime().Reset();
+        } else {
+            m_resources->Lifetime().PrepareRendererShutdown();
+        }
         m_bundle.renderer->SetRenderWaitPump(nullptr);
         s_earlySubmitPump = nullptr;
         EXPECT_TRUE(state.invoked);
@@ -2411,6 +2577,7 @@ public:
         m_result.updates.push_back({m_state->owner, data, m_state->bytes});
     }
     size_t GetSize() const override { return m_state->bytes.size(); }
+
 private:
     MaterialTransferResult& m_result;
     std::shared_ptr<MaterialTransferBufferState> m_state;
@@ -2422,6 +2589,7 @@ public:
     uint32_t GetWidth() const override { return 1; }
     uint32_t GetHeight() const override { return 1; }
     uint32_t GetBindlessIndex() const override { return m_result.textureIndex.load(); }
+
 private:
     MaterialTransferResult& m_result;
 };
@@ -2447,7 +2615,9 @@ private:
         return buffer;
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override
-    { return std::make_unique<MaterialTransferTestTexture>(m_result); }
+    {
+        return std::make_unique<MaterialTransferTestTexture>(m_result);
+    }
     MaterialTransferResult& m_result;
     std::unordered_map<const renderer::IConstantBuffer*, std::shared_ptr<MaterialTransferBufferState>> m_buffers;
 };
@@ -2465,7 +2635,9 @@ public:
     bool RecordResourceUpdate(std::function<void()>) override
     {
         ++recordCalls;
-        if (onRecord) onRecord();
+        if (onRecord) {
+            onRecord();
+        }
         return false;
     }
     size_t recordCalls = 0;
@@ -2476,6 +2648,7 @@ private:
     public:
         explicit ExecutionScope(bool& executing) : m_executing(executing), m_previous(std::exchange(executing, true)) {}
         ~ExecutionScope() { m_executing = m_previous; }
+
     private:
         bool& m_executing;
         bool m_previous;
@@ -2487,7 +2660,9 @@ thread_local std::function<void()>* s_materialTransferWaitPump = nullptr;
 
 void MaterialTransferWaitPump()
 {
-    if (auto* callback = std::exchange(s_materialTransferWaitPump, nullptr)) (*callback)();
+    if (auto* callback = std::exchange(s_materialTransferWaitPump, nullptr)) {
+        (*callback)();
+    }
 }
 
 class MaterialTransferPayloadTest : public testkit::Fixture {
@@ -2916,7 +3091,9 @@ TEST_F(RenderThreadTest, IdleProbeRejectsAnotherProducersReservationWithoutCommi
     });
     reserved.acquire();
     EXPECT_TRUE(valid);
-    if (valid) EXPECT_FALSE(m_thread->TryIsIdle());
+    if (valid) {
+        EXPECT_FALSE(m_thread->TryIsIdle());
+    }
     release.release();
     producer.join();
     EXPECT_FALSE(m_thread->WaitUntilCompleted(1));
@@ -2949,7 +3126,10 @@ TEST_F(ThreadedRhiTest, EmptyQueueBusyWorkerKeepsNestedPumpGuardAndDrainsNewReco
     m_bundle.renderer->SetRenderWaitPump(nullptr);
     s_earlySubmitPump = nullptr;
     EXPECT_TRUE(state.invoked);
-    if (!state.invoked) { m_resumed = true; m_result.resume.release(); }
+    if (!state.invoked) {
+        m_resumed = true;
+        m_result.resume.release();
+    }
     packetReached.acquire();
     m_bundle.renderer->WaitForCpuFrame();
     EXPECT_FALSE(state.attemptResult);
@@ -3009,7 +3189,10 @@ TEST_F(ThreadedRhiTest, EmptyQueueWaitIncludesSubmittedCommandOwnerDestruction)
         lifetime->armed.store(true);
     });
     EXPECT_TRUE(accepted);
-    if (!accepted) { m_bundle.renderer->CancelCpuFrame(); return; }
+    if (!accepted) {
+        m_bundle.renderer->CancelCpuFrame();
+        return;
+    }
     m_bundle.renderer->EndFrame();
     lifetime->destructionEntered.acquire();
     IdleWaitDestructionPumpState pump{.resume = &lifetime->resume};
@@ -3020,7 +3203,9 @@ TEST_F(ThreadedRhiTest, EmptyQueueWaitIncludesSubmittedCommandOwnerDestruction)
     s_idleWaitDestructionPump = nullptr;
     EXPECT_TRUE(pump.invoked);
     EXPECT_TRUE(lifetime->destroyed.load());
-    if (!pump.invoked) lifetime->resume.release();
+    if (!pump.invoked) {
+        lifetime->resume.release();
+    }
     lifetime->finished.acquire();
     m_bundle.renderer->WaitForCpuFrame();
     EXPECT_NE(lifetime->executionThread, std::this_thread::get_id());
@@ -3074,6 +3259,7 @@ public:
         m_lifetime->destructionThreads.push_back(std::this_thread::get_id());
     }
     int Value() const { return m_value; }
+
 private:
     std::shared_ptr<RecycledCommandLifetime> m_lifetime;
     int m_value;

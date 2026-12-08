@@ -54,23 +54,48 @@ struct AtomicChunkIoFake {
     bool opened = false;
     bool targetUnchanged = true;
 
-    Error CreateParent() { calls.emplace_back("parent"); return parentFailure; }
+    Error CreateParent()
+    {
+        calls.emplace_back("parent");
+        return parentFailure;
+    }
     Error Open() {
         calls.emplace_back("open");
-        if (!openFailure) { temporaryExists = true; opened = true; }
+        if (!openFailure) {
+            temporaryExists = true;
+            opened = true;
+        }
         return openFailure;
     }
-    Error Write() { calls.emplace_back("write"); return writeFailure; }
-    Error Flush() { calls.emplace_back("flush"); return flushFailure; }
-    Error Close() { calls.emplace_back("close"); opened = false; return closeFailure; }
+    Error Write()
+    {
+        calls.emplace_back("write");
+        return writeFailure;
+    }
+    Error Flush()
+    {
+        calls.emplace_back("flush");
+        return flushFailure;
+    }
+    Error Close()
+    {
+        calls.emplace_back("close");
+        opened = false;
+        return closeFailure;
+    }
     Error Publish() {
         calls.emplace_back("rename");
-        if (!renameFailure) { targetUnchanged = false; temporaryExists = false; }
+        if (!renameFailure) {
+            targetUnchanged = false;
+            temporaryExists = false;
+        }
         return renameFailure;
     }
     Error Cleanup() {
         calls.emplace_back("cleanup");
-        if (!cleanupFailure) temporaryExists = false;
+        if (!cleanupFailure) {
+            temporaryExists = false;
+        }
         return cleanupFailure;
     }
 };
@@ -84,11 +109,16 @@ std::size_t TemporaryCount(const std::filesystem::path& directory)
 {
     std::size_t count = 0;
     for (const auto& entry : std::filesystem::directory_iterator(directory))
-        if (entry.path().wstring().find(L".tmp") != std::wstring::npos) ++count;
+        if (entry.path().wstring().find(L".tmp") != std::wstring::npos) {
+            ++count;
+        }
     return count;
 }
 
-std::vector<uint8_t> Bytes(std::initializer_list<uint8_t> values) { return values; }
+std::vector<uint8_t> Bytes(std::initializer_list<uint8_t> values)
+{
+    return values;
+}
 
 /// @brief Distribution cache survives relocation and rejects changed source.
 TEST_F(AssetPartialIoTest, DistributionCacheSurvivesRelocationAndRejectsChangedSource)
@@ -159,7 +189,10 @@ DecodedTextureRGBA8 MakeSingleMip(uint32_t width, uint32_t height)
     return image;
 }
 
-std::uintmax_t FileSize(const std::string& path) { return std::filesystem::file_size(path); }
+std::uintmax_t FileSize(const std::string& path)
+{
+    return std::filesystem::file_size(path);
+}
 
 /// @brief 値のバイト列を末尾へ足す。
 void AppendRaw(std::vector<uint8_t>& out, const void* data, std::size_t size)
@@ -168,8 +201,11 @@ void AppendRaw(std::vector<uint8_t>& out, const void* data, std::size_t size)
     out.insert(out.end(), bytes, bytes + size);
 }
 
-template<typename T>
-void Append(std::vector<uint8_t>& out, const T& value) { AppendRaw(out, &value, sizeof(T)); }
+template <typename T>
+void Append(std::vector<uint8_t>& out, const T& value)
+{
+    AppendRaw(out, &value, sizeof(T));
+}
 
 void WriteFileBytes(const std::string& path, const std::vector<uint8_t>& bytes)
 {
@@ -471,7 +507,9 @@ TEST_F(AssetPartialIoTest, AtomicWriteReplacesAnExistingFile)
     EXPECT_EQ(reader.Header().sourceStamp, 2u);
     std::size_t leftovers = 0;
     for (const auto& entry : std::filesystem::directory_iterator(m_temp.Path()))
-        if (entry.path().wstring().find(L".tmp") != std::wstring::npos) ++leftovers;
+        if (entry.path().wstring().find(L".tmp") != std::wstring::npos) {
+            ++leftovers;
+        }
     EXPECT_EQ(leftovers, 0u) << "一時ファイルを残さない";
 }
 
@@ -591,7 +629,8 @@ TEST_F(AssetPartialIoTest, ConcurrentAtomicWritersPublishOneCompletePayloadWitho
     std::jthread b([&] { start.arrive_and_wait(); completed[1] = second.WriteAtomically(path, 1, 77); });
 
     start.arrive_and_wait();
-    a.join(); b.join();
+    a.join();
+    b.join();
 
     EXPECT_TRUE(completed[0] || completed[1]);
     asset::ChunkFileReader reader;

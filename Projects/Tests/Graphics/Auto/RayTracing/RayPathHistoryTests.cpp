@@ -60,8 +60,10 @@ TEST_F(RayPathHistoryTest, AdvancesOnlyCommittedSamplesAndPreservesUnchangedHist
 TEST_F(RayPathHistoryTest, ResetsForSceneDeviceShaderAndInternalExtent)
 {
     ASSERT_TRUE(m_history.Prepare(Key()));
-    ++m_scene.contentRevision; ExpectReset(Key());
-    ++m_scene.sceneGeneration; ExpectReset(Key());
+    ++m_scene.contentRevision;
+    ExpectReset(Key());
+    ++m_scene.sceneGeneration;
+    ExpectReset(Key());
     ExpectReset(Key(640, 720));
     ExpectReset(Key(640, 360));
     ExpectReset(Key(640, 360, 2));
@@ -72,14 +74,22 @@ TEST_F(RayPathHistoryTest, ResetsForSceneDeviceShaderAndInternalExtent)
 TEST_F(RayPathHistoryTest, UsesExactUnjitteredCameraAndProjectionInputs)
 {
     ASSERT_TRUE(m_history.Prepare(Key()));
-    m_camera.m_position.x = std::nextafter(0.0f, 1.0f); ExpectReset(Key());
-    m_camera.m_rotation.y = std::nextafter(0.0f, 1.0f); ExpectReset(Key());
-    m_camera.m_fovY = 45; ExpectReset(Key());
-    m_camera.m_aspect = 1; ExpectReset(Key());
-    m_camera.m_near = 0.2f; ExpectReset(Key());
-    m_camera.m_far = 200; ExpectReset(Key());
-    m_camera.m_projection = renderer::ProjectionMode::Orthographic; ExpectReset(Key());
-    m_camera.m_orthoHeight = 15; ExpectReset(Key());
+    m_camera.m_position.x = std::nextafter(0.0f, 1.0f);
+    ExpectReset(Key());
+    m_camera.m_rotation.y = std::nextafter(0.0f, 1.0f);
+    ExpectReset(Key());
+    m_camera.m_fovY = 45;
+    ExpectReset(Key());
+    m_camera.m_aspect = 1;
+    ExpectReset(Key());
+    m_camera.m_near = 0.2f;
+    ExpectReset(Key());
+    m_camera.m_far = 200;
+    ExpectReset(Key());
+    m_camera.m_projection = renderer::ProjectionMode::Orthographic;
+    ExpectReset(Key());
+    m_camera.m_orthoHeight = 15;
+    ExpectReset(Key());
 }
 
 /// @brief Resets for integrator and sampler meaning but not post color controls.
@@ -91,13 +101,20 @@ TEST_F(RayPathHistoryTest, ResetsForIntegratorAndSamplerMeaningButNotPostColorCo
     m_camera.m_clearMode = renderer::CameraClearMode::DepthOnly;
     EXPECT_FALSE(m_history.Prepare(Key()));
     EXPECT_EQ(m_history.GetSampleCount(), 8u);
-    ++m_integrator.maxBounces; ExpectReset(Key());
-    ++m_integrator.rouletteStartBounce; ExpectReset(Key());
-    ++m_integrator.seed; ExpectReset(Key());
-    ++m_integrator.samplerVersion; ExpectReset(Key());
-    ++m_integrator.integratorVersion; ExpectReset(Key());
-    m_integrator.maxDistance = std::nextafter(m_integrator.maxDistance, 2000.0f); ExpectReset(Key());
-    m_integrator.radianceClamp = 10; ExpectReset(Key());
+    ++m_integrator.maxBounces;
+    ExpectReset(Key());
+    ++m_integrator.rouletteStartBounce;
+    ExpectReset(Key());
+    ++m_integrator.seed;
+    ExpectReset(Key());
+    ++m_integrator.samplerVersion;
+    ExpectReset(Key());
+    ++m_integrator.integratorVersion;
+    ExpectReset(Key());
+    m_integrator.maxDistance = std::nextafter(m_integrator.maxDistance, 2000.0f);
+    ExpectReset(Key());
+    m_integrator.radianceClamp = 10;
+    ExpectReset(Key());
 }
 
 /// @brief Rejects sample counter overflow without changing the average denominator.

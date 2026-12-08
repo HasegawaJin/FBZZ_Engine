@@ -74,7 +74,9 @@ std::string Join(const std::set<std::string>& keys)
 {
     std::string joined;
     for (const std::string& key : keys) {
-        if (!joined.empty()) joined += ", ";
+        if (!joined.empty()) {
+            joined += ", ";
+        }
         joined += key;
     }
     return joined.empty() ? "(なし)" : joined;
@@ -330,7 +332,9 @@ TEST_F(ComponentReflectionParityTest, AFoldedComponentKeepsItsValues)
 
     scene::GameObject* restoredObject = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "Probe") restoredObject = &candidate;
+        if (candidate.name == "Probe") {
+            restoredObject = &candidate;
+        }
     ASSERT_NE(restoredObject, nullptr);
 
     const auto* restored = restoredObject->GetComponent<scene::ReflectionProbeComponent>();
@@ -370,7 +374,9 @@ TEST_F(ComponentReflectionParityTest, LightProbeVolumeKeepsSettingsButNotBakeSta
     ASSERT_NE(loaded, nullptr);
     const scene::LightProbeVolumeComponent* restored = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "GI") restored = candidate.GetComponent<scene::LightProbeVolumeComponent>();
+        if (candidate.name == "GI") {
+            restored = candidate.GetComponent<scene::LightProbeVolumeComponent>();
+        }
     ASSERT_NE(restored, nullptr);
     EXPECT_VEC3_NEAR(restored->boxExtents, math::Vector3(6.0f, 3.0f, 4.0f), testkit::kTolerance);
     EXPECT_EQ(restored->probeCountX, 12);
@@ -442,7 +448,9 @@ pulseFrequency = 3.0
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "Wind Zone") object = &candidate;
+        if (candidate.name == "Wind Zone") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     // 環境風は GameObject ではなくシーン設定へ移る。«どれが環境風か» が並び順で
@@ -479,7 +487,9 @@ forces = [ { fieldType = 1, strength = 9.0, radius = 3.0 } ]
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "Old Field") object = &candidate;
+        if (candidate.name == "Old Field") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     const auto* field = object->GetComponent<scene::FlowField>();
@@ -512,7 +522,9 @@ direction = [0.0, 1.0, 0.0]
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "Vortex") object = &candidate;
+        if (candidate.name == "Vortex") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     const auto* field = object->GetComponent<scene::FlowField>();
@@ -593,7 +605,9 @@ forces = [ { fieldType = 5, strength = 2.0 }, { fieldType = 2, strength = 10.0, 
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "Mixed") object = &candidate;
+        if (candidate.name == "Mixed") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     const auto* field = object->GetComponent<scene::FlowField>();
@@ -644,7 +658,9 @@ keys = [[0.0, 1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.0]]
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "Smoke") object = &candidate;
+        if (candidate.name == "Smoke") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     const auto* emitter = object->GetComponent<scene::ParticleEmitter>();
@@ -705,7 +721,9 @@ sourceLength = 2.5
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "TubeLamp") object = &candidate;
+        if (candidate.name == "TubeLamp") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     const auto* light = object->GetComponent<scene::LightComponent>();
@@ -852,7 +870,9 @@ outerCone = 45.0
 
     scene::GameObject* object = nullptr;
     for (auto& candidate : loaded->GameObjects())
-        if (candidate.name == "SpotLamp") object = &candidate;
+        if (candidate.name == "SpotLamp") {
+            object = &candidate;
+        }
     ASSERT_NE(object, nullptr);
 
     const auto* light = object->GetComponent<scene::LightComponent>();

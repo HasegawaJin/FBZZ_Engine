@@ -66,9 +66,7 @@ std::unique_ptr<ICommand> MakeAttributeCommand(const OpContext& context, std::st
             markDirty();
         }
     };
-    return std::make_unique<LambdaCommand>(std::move(label),
-        [run, apply]() { run(apply); },
-        [run, revert]() { run(revert); });
+    return std::make_unique<LambdaCommand>(std::move(label), [run, apply]() { run(apply); }, [run, revert]() { run(revert); });
 }
 
 /// @brief 3 つの Operator に共通の部分 (宣言・対象の解決) を組み立てる。
@@ -107,9 +105,7 @@ void RegisterSetActiveOperator(OperatorRegistry& registry)
         const bool active = args.GetBool("active");
         const bool previous = target->activeSelf();
         OpResult result;
-        result.command = MakeAttributeCommand(context, HistoryLabel(context, "Set Node Active"), target->instanceId,
-            [active](scene::GameObject& node) { node.SetActive(active); },
-            [previous](scene::GameObject& node) { node.SetActive(previous); });
+        result.command = MakeAttributeCommand(context, HistoryLabel(context, "Set Node Active"), target->instanceId, [active](scene::GameObject& node) { node.SetActive(active); }, [previous](scene::GameObject& node) { node.SetActive(previous); });
         result.commandApplied = false;
         return result;
     };
@@ -138,9 +134,7 @@ void RegisterSetTagOperator(OperatorRegistry& registry)
         }
         const std::string previous = target->tag;
         OpResult result;
-        result.command = MakeAttributeCommand(context, HistoryLabel(context, "Set Node Tag"), target->instanceId,
-            [tag](scene::GameObject& node) { node.tag = tag; },
-            [previous](scene::GameObject& node) { node.tag = previous; });
+        result.command = MakeAttributeCommand(context, HistoryLabel(context, "Set Node Tag"), target->instanceId, [tag](scene::GameObject& node) { node.tag = tag; }, [previous](scene::GameObject& node) { node.tag = previous; });
         result.commandApplied = false;
         return result;
     };
@@ -169,9 +163,7 @@ void RegisterSetLayerOperator(OperatorRegistry& registry)
         const int layer = args.GetInt("layer");
         const int previous = target->layer;
         OpResult result;
-        result.command = MakeAttributeCommand(context, HistoryLabel(context, "Set Node Layer"), target->instanceId,
-            [layer](scene::GameObject& node) { node.layer = layer; },
-            [previous](scene::GameObject& node) { node.layer = previous; });
+        result.command = MakeAttributeCommand(context, HistoryLabel(context, "Set Node Layer"), target->instanceId, [layer](scene::GameObject& node) { node.layer = layer; }, [previous](scene::GameObject& node) { node.layer = previous; });
         result.commandApplied = false;
         return result;
     };

@@ -213,7 +213,7 @@ TEST_F(VolumeFlipbookFramingTest, FlatLoopBeginsWithTheActualContinuationIncludi
     ASSERT_EQ(images.size(), 2u);
     ASSERT_FALSE(images[1].rgba.empty());
     EXPECT_TRUE(std::any_of(images[1].rgba.begin(), images[1].rgba.end(),
-                           [](float value) { return value > 0.0f; }));
+        [](float value) { return value > 0.0f; }));
     EXPECT_EQ(images[0].rgba, images[1].rgba);
     EXPECT_EQ(images[0].motion, images[1].motion);
 }

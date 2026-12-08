@@ -435,7 +435,10 @@ void ScriptAnimatorProxy::SetLayerMask(
         return;
     }
     AnimationLayer* layer = animator->FindLayer(layerName);
-    if (!layer) { ReportUnknownAnimationLayer("SetLayerMask", layerName, animator->layers); return; }
+    if (!layer) {
+        ReportUnknownAnimationLayer("SetLayerMask", layerName, animator->layers);
+        return;
+    }
     layer->mask.path = std::string(maskPath);
     // ロード済みキャッシュを落とし、次フレームの AnimatorSystem に読み直させる。
     layer->mask.Invalidate();
@@ -498,7 +501,10 @@ void ScriptAnimatorProxy::SetSlotSpeed(std::string_view layerName, float speed) 
         return;
     }
     AnimationLayer* layer = animator->FindLayer(layerName);
-    if (!layer) { ReportUnknownAnimationLayer("SetSlotSpeed", layerName, animator->layers); return; }
+    if (!layer) {
+        ReportUnknownAnimationLayer("SetSlotSpeed", layerName, animator->layers);
+        return;
+    }
     if (layer->slot.active) {
         layer->slot.speed = speed;
     }
@@ -523,7 +529,10 @@ void ScriptAnimatorProxy::SetStateSpeed(std::string_view stateName, float speed)
         return;
     }
     for (AnimationState& state : animator->states)
-        if (state.name == stateName) { state.speed = speed; return; }
+        if (state.name == stateName) {
+            state.speed = speed;
+            return;
+        }
 }
 
 

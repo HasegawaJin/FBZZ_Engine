@@ -185,8 +185,7 @@ void DrawContentGlyph(ContentGlyph type, ImVec2 center, float size, ImU32 color)
         line(10.5f, 2, 9.5f, 4);
         rect(2, 7, 14, 14);
         line(5, 10.5f, 10, 10.5f);
-    }
-        break;
+    } break;
     case ContentGlyph::AUDIO:
         line(6, 11, 6, 4);
         line(6, 4, 13, 2.5f);

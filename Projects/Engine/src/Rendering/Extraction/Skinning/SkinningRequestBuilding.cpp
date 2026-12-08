@@ -114,7 +114,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
     publication.resourceOwner = resources.GetInstanceId();
     publication.resourceEpoch = resources.Lifetime().CurrentEpoch();
     publication.resourceFrame = resources.Lifetime().FrameStamp();
-    publication.frame = frameStamp; publication.model = smr->model;
+    publication.frame = frameStamp;
+    publication.model = smr->model;
     publication.demandCandidate = gpuDemand && !gpuDemand->cancelled && !ownedBatchRequested && packed
         && !demandRequired;
     // 次の dirty 姿勢は旧 ticket 出力へ書かない。旧 snapshot がその lease を引き続き保持する。
@@ -122,10 +123,12 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
     smr->preparedSkinningRows.clear();
     smr->preparedSkinningFrame = (std::numeric_limits<uint64_t>::max)();
     if (ownedBatchRequested) {
-        publication.modelMeshCount = meshCount; publication.slotCount = smr->SubmeshCount();
+        publication.modelMeshCount = meshCount;
+        publication.slotCount = smr->SubmeshCount();
         publication.animator = animatorEntity;
         publication.animatorLifetime = anim ? inputs.scene.GetComponentLifetime<AnimatorComponent>(animatorEntity) : 0;
-        publication.pose = *matrices; publication.content.assign(content.begin(), content.end());
+        publication.pose = *matrices;
+        publication.content.assign(content.begin(), content.end());
         if (anim) {
             const auto& bake = anim->boneBake;
             publication.bake = {anim->boneBakeMode, bake.active && bake.source != nullptr, bake.generation, bake.source, bake.target,
@@ -142,11 +145,17 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
     const size_t slotCount = smr->SubmeshCount();
     for (size_t slot = 0; slot < slotCount; ++slot) {
         const uint32_t submeshIndex = smr->SubmeshAt(slot);
-        if (submeshIndex == UINT32_MAX || submeshIndex >= meshCount) { allSkinned = false; continue; }
+        if (submeshIndex == UINT32_MAX || submeshIndex >= meshCount) {
+            allSkinned = false;
+            continue;
+        }
         // 以降の mi は model->meshes / 各バッファ配列と同じ添字。
         const size_t mi = static_cast<size_t>(submeshIndex);
         const auto& meshPtr = smr->model->meshes[mi];
-        if (!meshPtr) { allSkinned = false; continue; }
+        if (!meshPtr) {
+            allSkinned = false;
+            continue;
+        }
         const auto source = smr->ResolveSlotVertexBuffer(slot, meshPtr->vertexBuffer);
         uint64_t capturedSourceVersion = 0;
         const auto srcVertices = skinning_cache_detail::EnsureSourceVertexBuffer(resources, *meshPtr, source, matrices->size(), trace,
@@ -167,7 +176,12 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
         // 同じ model/source handle の topology growth でも旧容量へ書かない。解放は ResourceManager の GPU fence へ委ねる。
         if (output && (output->GetStride() != sizeof(renderer::Vertex) || output->GetSize() < outputBytes
             || output->GetBindlessUavIndex() == renderer::INVALID_BINDLESS_INDEX)) {
-            if(trace){++trace->outputReleaseCalls;if(output->GetSize()<outputBytes)++trace->outputCapacityRejects;}
+            if (trace) {
+                ++trace->outputReleaseCalls;
+                if (output->GetSize() < outputBytes) {
+                    ++trace->outputCapacityRejects;
+                }
+            }
             resources.Release(outBuffer.Get());
             outBuffer = {};
         } else if (!output) outBuffer = {};
@@ -179,7 +193,10 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
                 outputBytes,
                 static_cast<uint32_t>(sizeof(renderer::Vertex)));
             // バックエンド未対応ならここで無効ハンドルが返る。VS 経路へ落とす。
-            if (!outBuffer.IsValid()) { allSkinned = false; break; }
+            if (!outBuffer.IsValid()) {
+                allSkinned = false;
+                break;
+            }
             if(trace) {
                 ++trace->outputCreateSuccesses;
             }
@@ -206,7 +223,10 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
                 boneOffset, static_cast<uint32_t>(matrices->size())});
             publication.slots.push_back({slot, mi, meshPtr.get(), source, outBuffer, vertexCount, 0, 0});
         }
-        if(trace){++trace->requestedDispatches;trace->requestedVertexCount+=vertexCount;}
+        if (trace) {
+            ++trace->requestedDispatches;
+            trace->requestedVertexCount += vertexCount;
+        }
         if (packed && anim && anim->boneBake.active && anim->boneBakeMode >= static_cast<int>(BoneBakeMode::GPU_SHARED)) {
             bakeRequests.push_back({static_cast<uint32_t>(inputs.requests.size() - 1u), &anim->boneBake, smr->model, animatorEntity, inputs.scene.GetComponentLifetime<AnimatorComponent>(animatorEntity)});
             if(trace) {
@@ -251,7 +271,8 @@ void BuildSkinningRequests(SkinningPassState& pass, RendererStep& step)
         }
     }
     if (ownedBatchRequested || publication.demandCandidate) {
-        publication.vertices = skinnedVertexCount; publication.dispatches = skinningDispatchCount;
+        publication.vertices = skinnedVertexCount;
+        publication.dispatches = skinningDispatchCount;
     }
     if (allSkinned) {
         pendingPublications.push_back(std::move(publication));

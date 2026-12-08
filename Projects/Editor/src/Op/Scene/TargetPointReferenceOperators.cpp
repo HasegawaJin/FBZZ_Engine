@@ -201,7 +201,10 @@ void WriteSlot(scene::Scene& scene, scene::GameObject& owner, const SlotKey& key
     }
 }
 
-bool SameFloat(float lhs, float rhs) { return std::bit_cast<uint32_t>(lhs) == std::bit_cast<uint32_t>(rhs); }
+bool SameFloat(float lhs, float rhs)
+{
+    return std::bit_cast<uint32_t>(lhs) == std::bit_cast<uint32_t>(rhs);
+}
 bool SameVector(math::Vector3 lhs, math::Vector3 rhs)
 {
     return SameFloat(lhs.x, rhs.x) && SameFloat(lhs.y, rhs.y) && SameFloat(lhs.z, rhs.z);
@@ -611,9 +614,7 @@ OpResult Commit(const std::shared_ptr<ReferencePlan>& plan)
         result.noChange = true;
         return result;
     }
-    auto command = std::make_unique<CheckedLambdaCommand>("Connect TargetPoint",
-        [plan](std::string& reason) { return ApplyPlan(plan, true, reason); },
-        [plan](std::string& reason) { return ApplyPlan(plan, false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Connect TargetPoint", [plan](std::string& reason) { return ApplyPlan(plan, true, reason); }, [plan](std::string& reason) { return ApplyPlan(plan, false, reason); });
     std::string reason;
     if (!command->TryExecute(reason)) {
         return OpResult::Err("CONFLICT", std::move(reason));

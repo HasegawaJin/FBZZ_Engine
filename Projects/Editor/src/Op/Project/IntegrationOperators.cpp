@@ -30,7 +30,10 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
                     return OpResult::Err("MCP_NOT_FOUND", "MCPの配布ファイルが見つかりません。");
                 }
                 if (name == "register_desktop") {
-                    std::string error; if (!ai::AiSetupService::RegisterClaudeDesktop(status.mcpStdioPath, args.GetString("permission"), error)) return OpResult::Err("REGISTRATION_FAILED", error);
+                    std::string error;
+                    if (!ai::AiSetupService::RegisterClaudeDesktop(status.mcpStdioPath, args.GetString("permission"), error)) {
+                        return OpResult::Err("REGISTRATION_FAILED", error);
+                    }
                     status = ai::AiSetupService::Inspect(context.ctx.engineRoot);
                 } else {
                     OpData data = OpData::MakeObject();
@@ -38,7 +41,10 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
                     return OpResult::Data(std::move(data));
                 }
             } else if (name == "launch_desktop") {
-                std::string error; if (!ai::AiSetupService::LaunchClaudeDesktop(error)) return OpResult::Err("LAUNCH_FAILED", error);
+                std::string error;
+                if (!ai::AiSetupService::LaunchClaudeDesktop(error)) {
+                    return OpResult::Err("LAUNCH_FAILED", error);
+                }
             }
             OpData data = OpData::MakeObject();
             data.Set("nodeFound", OpData(status.nodeFound));
@@ -52,7 +58,8 @@ void RegisterIntegrationOperators(OperatorRegistry& registry)
             data.Set("busEnabled", OpData(context.ctx.aiCommandBusEnabled));
             data.Set("busPipe", OpData(ai::DEFAULT_EDITOR_COMMAND_BUS_PIPE));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 
     EditorOperator codexConfig;

@@ -51,16 +51,23 @@ bool InstancedMeshComponent::MakeWritable()
 }
 bool InstancedMeshComponent::SetTransform(uint32_t id, const math::Vector3& position, const math::Vector3& eulerRadians, const math::Vector3& scale)
 {
-    const auto finite=[](math::Vector3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);};
+    const auto finite = [](math::Vector3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
     if (!finite(position)||!finite(eulerRadians)||!finite(scale)||std::abs(scale.x)<0.00001f||std::abs(scale.y)<0.00001f||std::abs(scale.z)<0.00001f) {
         return false;
     }
     if (!MakeWritable()) {
         return false;
     }
-    const auto it=m_idToSlot.find(id); if (it==m_idToSlot.end()) return false;
-    auto& value=m_runtime->placements[it->second]; value.position=position; value.eulerRadians=eulerRadians; value.scale=scale;
-    m_runtime->dirtySlots.push_back(static_cast<uint32_t>(it->second)); ++m_runtime->revision;
+    const auto it = m_idToSlot.find(id);
+    if (it == m_idToSlot.end()) {
+        return false;
+    }
+    auto& value = m_runtime->placements[it->second];
+    value.position = position;
+    value.eulerRadians = eulerRadians;
+    value.scale = scale;
+    m_runtime->dirtySlots.push_back(static_cast<uint32_t>(it->second));
+    ++m_runtime->revision;
     return true;
 }
 bool InstancedMeshComponent::Remove(uint32_t id)
@@ -68,15 +75,25 @@ bool InstancedMeshComponent::Remove(uint32_t id)
     if (!MakeWritable()) {
         return false;
     }
-    const auto it=m_idToSlot.find(id); if (it==m_idToSlot.end()) return false;
+    const auto it = m_idToSlot.find(id);
+    if (it == m_idToSlot.end()) {
+        return false;
+    }
     m_runtime->placements[it->second].active=false;
-    m_runtime->dirtySlots.push_back(static_cast<uint32_t>(it->second)); m_idToSlot.erase(it); ++m_runtime->revision;
+    m_runtime->dirtySlots.push_back(static_cast<uint32_t>(it->second));
+    m_idToSlot.erase(it);
+    ++m_runtime->revision;
     return true;
 }
-void InstancedMeshComponent::ResetOverrides() { m_runtime.reset(); m_idToSlot.clear(); m_runtimeAssetPath.clear(); }
+void InstancedMeshComponent::ResetOverrides()
+{
+    m_runtime.reset();
+    m_idToSlot.clear();
+    m_runtimeAssetPath.clear();
+}
 uint32_t InstancedMeshComponent::Add(const math::Vector3& position,const math::Vector3& eulerRadians,const math::Vector3& scale)
 {
-    const auto finite=[](math::Vector3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);};
+    const auto finite = [](math::Vector3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
     if (!finite(position)||!finite(eulerRadians)||!finite(scale)||std::abs(scale.x)<0.00001f||std::abs(scale.y)<0.00001f||std::abs(scale.z)<0.00001f) {
         return 0;
     }
@@ -84,7 +101,10 @@ uint32_t InstancedMeshComponent::Add(const math::Vector3& position,const math::V
         return 0;
     }
     const uint32_t id=m_nextId++, slot=static_cast<uint32_t>(m_runtime->placements.size());
-    m_runtime->placements.push_back({id,position,eulerRadians,scale,true}); m_idToSlot.emplace(id,slot);
-    m_runtime->dirtySlots.push_back(slot); ++m_runtime->revision; return id;
+    m_runtime->placements.push_back({id, position, eulerRadians, scale, true});
+    m_idToSlot.emplace(id, slot);
+    m_runtime->dirtySlots.push_back(slot);
+    ++m_runtime->revision;
+    return id;
 }
 }

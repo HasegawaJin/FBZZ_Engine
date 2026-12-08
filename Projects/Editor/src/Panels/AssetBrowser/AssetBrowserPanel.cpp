@@ -804,7 +804,10 @@ void AssetBrowserPanel::DrawTreeSplitter(float width, float limit, float height)
 
 void AssetBrowserPanel::DrawBreadcrumb(EditorContext&)
 {
-    struct Crumb { std::string label; std::string path; };
+    struct Crumb {
+        std::string label;
+        std::string path;
+    };
     std::vector<Crumb> crumbs;
 
     const std::string cur = util::path_util::NormalizePathSeparators(m_currentPath);
@@ -1070,7 +1073,9 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
             for (size_t i = 0; i < n; ++i) {
                 const int ca = std::tolower(static_cast<unsigned char>(a[i]));
                 const int cb = std::tolower(static_cast<unsigned char>(b[i]));
-                if (ca != cb) return ca < cb ? -1 : 1;
+                if (ca != cb) {
+                    return ca < cb ? -1 : 1;
+                }
             }
             return (a.size() == b.size()) ? 0 : (a.size() < b.size() ? -1 : 1);
         };
@@ -1084,12 +1089,22 @@ void AssetBrowserPanel::DrawListView(EditorContext& ctx, const std::string& filt
             }
             int cmp = 0;
             switch (col) {
-            case 1:  cmp = ciCmp(ea.ext, eb.ext); break;
-            case 2:  { const auto sa = ListMetadataFor(ea).size, sb = ListMetadataFor(eb).size;
-                       cmp = (sa < sb) ? -1 : (sa > sb) ? 1 : 0; } break;
-            case 3:  { const auto ta = ListMetadataFor(ea).modified, tb = ListMetadataFor(eb).modified;
-                       cmp = (ta < tb) ? -1 : (ta > tb) ? 1 : 0; } break;
-            default: cmp = ciCmp(ea.name, eb.name); break;
+            case 1:
+                cmp = ciCmp(ea.ext, eb.ext);
+                break;
+            case 2: {
+                const auto sa = ListMetadataFor(ea).size, sb = ListMetadataFor(eb).size;
+                cmp = (sa < sb) ? -1 : (sa > sb) ? 1
+                                                 : 0;
+            } break;
+            case 3: {
+                const auto ta = ListMetadataFor(ea).modified, tb = ListMetadataFor(eb).modified;
+                cmp = (ta < tb) ? -1 : (ta > tb) ? 1
+                                                 : 0;
+            } break;
+            default:
+                cmp = ciCmp(ea.name, eb.name);
+                break;
             }
             if (cmp == 0) {
                 cmp = ciCmp(ea.name, eb.name);

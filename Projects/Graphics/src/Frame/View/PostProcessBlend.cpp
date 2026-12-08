@@ -18,9 +18,15 @@ float BlendFloat(float a, float b, float t)
     return a + (b - a) * t;
 }
 
-bool BlendBool(bool a, bool b, float t) { return t >= 0.5f ? b : a; }
+bool BlendBool(bool a, bool b, float t)
+{
+    return t >= 0.5f ? b : a;
+}
 
-int BlendInt(int a, int b, float t) { return t >= 0.5f ? b : a; }
+int BlendInt(int a, int b, float t)
+{
+    return t >= 0.5f ? b : a;
+}
 
 void BlendColor3(const float (&a)[3], const float (&b)[3], float t, float (&out)[3])
 {

@@ -20,8 +20,11 @@ protected:
     }
     void Assembly(const std::filesystem::path& path)
     {
-        Write(path); auto deps = path; deps.replace_extension(L".deps.json");
-        Write(deps); Write(path.wstring() + L".scripts.json");
+        Write(path);
+        auto deps = path;
+        deps.replace_extension(L".deps.json");
+        Write(deps);
+        Write(path.wstring() + L".scripts.json");
     }
 };
 

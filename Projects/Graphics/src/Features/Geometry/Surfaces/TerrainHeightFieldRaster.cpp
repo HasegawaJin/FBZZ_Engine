@@ -49,8 +49,11 @@ bool NearPlaneAboveTerrainHeightField(RenderPassContext& ctx, const TerrainHeigh
                 if (i + 2 >= indices.size()) {
                     return false;
                 }
-                struct NearPoint { double x, y, z; };
-                std::array<NearPoint,8> polygon{}, clipped{}; size_t count = 3;
+                struct NearPoint {
+                    double x, y, z;
+                };
+                std::array<NearPoint, 8> polygon{}, clipped{};
+                size_t count = 3;
                 for (size_t v = 0; v < 3; ++v) {
                     const auto index = indices[i + v];
                     if (index >= geometry.heights.size()) {

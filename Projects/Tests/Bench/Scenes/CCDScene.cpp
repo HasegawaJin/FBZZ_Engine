@@ -77,7 +77,9 @@ public:
         // 表示上のコマ送り。判定そのものは Rebuild が全フレームぶん済ませてある。
         m_cursorTime += dt * m_frameRate;
         const float count = static_cast<float>(m_samples.size());
-        while (m_cursorTime >= count) m_cursorTime -= count;
+        while (m_cursorTime >= count) {
+            m_cursorTime -= count;
+        }
     }
 
     void DetectAnomalies(AnomalyLog& log) override
@@ -135,7 +137,9 @@ public:
         dirty |= ImGui::SliderFloat("フレームレート", &m_frameRate, 15.0f, 240.0f, "%.0f fps");
 
         ImGui::Checkbox("流す", &m_playing);
-        if (dirty) Rebuild();
+        if (dirty) {
+            Rebuild();
+        }
 
         ImGui::Separator();
         ImGui::Text("1 フレームの移動量 %.3f m", StepLength());
@@ -145,8 +149,11 @@ public:
 
         // NeedsCCD のしきい値そのもの。«不要» なのに跨ぐ速度があれば、そこが判定の穴。
         const bool needsCCD = NeedsCCD();
-        if (needsCCD) ImGui::TextColored({1.0f, 0.72f, 0.36f, 1.0f}, "NeedsCCD: 必要");
-        else          ImGui::TextColored({0.74f, 0.77f, 0.81f, 1.0f}, "NeedsCCD: 不要");
+        if (needsCCD) {
+            ImGui::TextColored({1.0f, 0.72f, 0.36f, 1.0f}, "NeedsCCD: 必要");
+        } else {
+            ImGui::TextColored({0.74f, 0.77f, 0.81f, 1.0f}, "NeedsCCD: 不要");
+        }
 
         ImGui::Separator();
         if (m_hit.hit) {
@@ -273,7 +280,9 @@ private:
 
         m_overlappingFrames = 0;
         for (const float x : m_samples)
-            if (Overlaps(x)) ++m_overlappingFrames;
+            if (Overlaps(x)) {
+                ++m_overlappingFrames;
+            }
 
         m_hit       = {};
         m_hitFrame  = -1;
@@ -319,6 +328,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<BenchScene> MakeCCDScene() { return std::make_unique<CCDScene>(); }
+std::unique_ptr<BenchScene> MakeCCDScene()
+{
+    return std::make_unique<CCDScene>();
+}
 
 } // namespace fbzz::bench

@@ -64,7 +64,9 @@ public:
     std::function<void()> beforeShaderCreate;
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override
     {
-        if (auto callback = std::exchange(beforeShaderCreate, {})) callback();
+        if (auto callback = std::exchange(beforeShaderCreate, {})) {
+            callback();
+        }
         return {};
     }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
@@ -123,7 +125,9 @@ protected:
         EditorFixture::TearDown();
     }
     std::string Path(const char* name) const
-    { return util::path_util::ToUtf8(ProjectRoot() / "Assets" / name); }
+    {
+        return util::path_util::ToUtf8(ProjectRoot() / "Assets" / name);
+    }
     std::string Bytes(const std::string& path) const
     {
         std::ifstream file(util::path_util::FromUtf8(path), std::ios::binary);
@@ -142,21 +146,31 @@ protected:
         ImGui::Begin("Asset Persistence Test");
         ImGuiID activatedId = 0;
         if (widget) {
-            if (scope) ImGui::PushID(scope);
-            if (nestedScope) ImGui::PushID(nestedScope);
+            if (scope) {
+                ImGui::PushID(scope);
+            }
+            if (nestedScope) {
+                ImGui::PushID(nestedScope);
+            }
             const auto id = ImGui::GetID(widget);
             activatedId = id;
             GImGui->NavActivateId = id;
             GImGui->NavActivateDownId = id;
             GImGui->NavActivatePressedId = id;
             GImGui->NavActivateFlags = textInput ? ImGuiActivateFlags_PreferInput : ImGuiActivateFlags_None;
-            if (nestedScope) ImGui::PopID();
-            if (scope) ImGui::PopID();
+            if (nestedScope) {
+                ImGui::PopID();
+            }
+            if (scope) {
+                ImGui::PopID();
+            }
         }
         ImGui::LogToBuffer();
         m_panel.Draw(Context());
         const std::string text = GImGui->LogBuffer.c_str();
-        if (textInput) EXPECT_EQ(GImGui->ActiveId, activatedId) << text;
+        if (textInput) {
+            EXPECT_EQ(GImGui->ActiveId, activatedId) << text;
+        }
         ImGui::LogFinish();
         ImGui::End();
         ImGui::EndFrame();
@@ -193,8 +207,10 @@ protected:
 TEST_F(AssetInspectorPersistenceTest, ImportsGltfGlbAndObjWithoutFbxUnitConversion)
 {
     std::string binary(36, '\0');
-    binary[14] = static_cast<char>(0x80); binary[15] = static_cast<char>(0x3f);
-    binary[30] = static_cast<char>(0x80); binary[31] = static_cast<char>(0x3f);
+    binary[14] = static_cast<char>(0x80);
+    binary[15] = static_cast<char>(0x3f);
+    binary[30] = static_cast<char>(0x80);
+    binary[31] = static_cast<char>(0x3f);
     for (const std::string extension : { ".gltf", ".glb", ".obj" }) {
         const std::string stem = "Triangle_" + extension.substr(1);
         const std::string source = Path((stem + extension).c_str());
@@ -206,22 +222,31 @@ TEST_F(AssetInspectorPersistenceTest, ImportsGltfGlbAndObjWithoutFbxUnitConversi
             if (extension == ".gltf")
                 json += R"(,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA")";
             json += R"(}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
-            if (extension == ".gltf") bytes = json;
-            else {
-                while (json.size() % 4 != 0) json += ' ';
+            if (extension == ".gltf") {
+                bytes = json;
+            } else {
+                while (json.size() % 4 != 0) {
+                    json += ' ';
+                }
                 const auto appendUint = [&bytes](uint32_t value) {
                     for (unsigned shift = 0; shift < 32; shift += 8)
                         bytes.push_back(static_cast<char>((value >> shift) & 0xffu));
                 };
-                appendUint(0x46546c67u); appendUint(2u);
+                appendUint(0x46546c67u);
+                appendUint(2u);
                 appendUint(static_cast<uint32_t>(28 + json.size() + binary.size()));
-                appendUint(static_cast<uint32_t>(json.size())); appendUint(0x4e4f534au);
+                appendUint(static_cast<uint32_t>(json.size()));
+                appendUint(0x4e4f534au);
                 bytes += json;
-                appendUint(static_cast<uint32_t>(binary.size())); appendUint(0x004e4942u);
+                appendUint(static_cast<uint32_t>(binary.size()));
+                appendUint(0x004e4942u);
                 bytes += binary;
             }
         }
-        { std::ofstream out(util::path_util::FromUtf8(source), std::ios::binary); out << bytes; }
+        {
+            std::ofstream out(util::path_util::FromUtf8(source), std::ios::binary);
+            out << bytes;
+        }
         ASSERT_TRUE(editor::FbxImportTool::Import(source, Path(stem.c_str()), source, {})) << extension;
         const auto* model = asset::AssetManager::LoadAndGet<asset::ModelAsset>(source);
         ASSERT_NE(model, nullptr) << extension;
@@ -676,7 +701,11 @@ TEST_F(AssetInspectorPersistenceTest, MaterialOverrideRejectsSceneSwitchDuringNa
         editor::EditorContext& context;
         scene::Scene* scene;
         renderer::ResourceManager* resources;
-        ~RestoreContext() { context.activeScene = scene; context.resources = resources; }
+        ~RestoreContext()
+        {
+            context.activeScene = scene;
+            context.resources = resources;
+        }
     } restore{Context(), Context().activeScene, Context().resources};
     Context().resources = &m_resources;
     bool called = false;

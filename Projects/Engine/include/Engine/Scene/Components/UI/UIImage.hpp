@@ -63,22 +63,32 @@ enum class UIImageFillMethod {
             return origin;
         }
         switch (origin) {
-        case Origin::Left:   return Origin::TopLeft;
-        case Origin::Right:  return Origin::TopRight;
-        case Origin::Bottom: return Origin::BottomLeft;
-        case Origin::Top:    return Origin::TopLeft;
-        default:             return Origin::BottomLeft;
+        case Origin::Left:
+            return Origin::TopLeft;
+        case Origin::Right:
+            return Origin::TopRight;
+        case Origin::Bottom:
+            return Origin::BottomLeft;
+        case Origin::Top:
+            return Origin::TopLeft;
+        default:
+            return Origin::BottomLeft;
         }
     }
     if (!isCorner) {
         return origin;
     }
     switch (origin) {
-    case Origin::BottomLeft:  return Origin::Bottom;
-    case Origin::BottomRight: return Origin::Bottom;
-    case Origin::TopLeft:     return Origin::Top;
-    case Origin::TopRight:    return Origin::Top;
-    default:                  return Origin::Left;
+    case Origin::BottomLeft:
+        return Origin::Bottom;
+    case Origin::BottomRight:
+        return Origin::Bottom;
+    case Origin::TopLeft:
+        return Origin::Top;
+    case Origin::TopRight:
+        return Origin::Top;
+    default:
+        return Origin::Left;
     }
 }
 

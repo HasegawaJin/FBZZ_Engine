@@ -43,7 +43,9 @@ protected:
     void TearDown() override
     {
         auto& runtime = scene::ManagedScriptRuntime::Instance();
-        runtime.Unload(&m_scene); m_scene.Clear(); m_adapter = nullptr;
+        runtime.Unload(&m_scene);
+        m_scene.Clear();
+        m_adapter = nullptr;
         EXPECT_TRUE(runtime.Shutdown()) << runtime.LastDiagnostic();
         scene::Script::SetInPlayMode(m_previousPlay);
         EngineFixture::TearDown();
@@ -58,9 +60,12 @@ protected:
     int64_t Field(std::string_view key)
     {
         scene::ManagedBridgeRequest request;
-        request.op = scene::ManagedBridgeOp::READ_FIELD; request.generation = m_adapter->Generation();
-        request.instanceId = m_adapter->InstanceId(); request.ownerId = m_adapter->OwnerId();
-        request.input = key.data(); request.inputBytes = static_cast<uint32_t>(key.size());
+        request.op = scene::ManagedBridgeOp::READ_FIELD;
+        request.generation = m_adapter->Generation();
+        request.instanceId = m_adapter->InstanceId();
+        request.ownerId = m_adapter->OwnerId();
+        request.input = key.data();
+        request.inputBytes = static_cast<uint32_t>(key.size());
         scene::ManagedBridgeReply reply;
         auto& runtime = scene::ManagedScriptRuntime::Instance();
         EXPECT_TRUE(runtime.Dispatch(request, reply)) << runtime.LastDiagnostic();
@@ -73,17 +78,25 @@ TEST_F(ManagedObjectControlsRuntimeTest, BulkCreationAndComponentCleanupPreserve
 {
     ASSERT_TRUE(Update(1)) << m_adapter->FaultDiagnostic();
     EXPECT_EQ(m_scene.GameObjectCount(), 4);
-    EXPECT_EQ(Field("childrenCount"), 2); EXPECT_EQ(Field("descendantsCount"), 3);
-    EXPECT_EQ(Field("configured"), 1); EXPECT_EQ(Field("bodyAlive"), 1);
+    EXPECT_EQ(Field("childrenCount"), 2);
+    EXPECT_EQ(Field("descendantsCount"), 3);
+    EXPECT_EQ(Field("configured"), 1);
+    EXPECT_EQ(Field("bodyAlive"), 1);
     EXPECT_EQ(Field("receiverEvents"), 3);
     scene::GameObject* controlled = nullptr;
-    for (auto& object : m_scene.GameObjects()) if (object.name == "Controlled") { controlled = &object; break; }
+    for (auto& object : m_scene.GameObjects()) {
+        if (object.name == "Controlled") {
+            controlled = &object;
+            break;
+        }
+    }
     ASSERT_NE(controlled, nullptr);
     EXPECT_NE(controlled->GetComponent<scene::RigidBodyComponent>(), nullptr);
     EXPECT_NE(controlled->GetComponent<scene::SphereColliderComponent>(), nullptr);
     scene::managed_detail::TickManagedJobs(m_scene, 0.016f, 0.016f);
     ASSERT_TRUE(Update(0)) << m_adapter->FaultDiagnostic();
-    EXPECT_EQ(Field("callerJobs"), 1); EXPECT_EQ(Field("receiverJobs"), 0);
+    EXPECT_EQ(Field("callerJobs"), 1);
+    EXPECT_EQ(Field("receiverJobs"), 0);
     ASSERT_TRUE(Update(2)) << m_adapter->FaultDiagnostic();
     EXPECT_EQ(Field("removed"), 1);
     EXPECT_NE(controlled->GetComponent<scene::RigidBodyComponent>(), nullptr);
@@ -91,7 +104,8 @@ TEST_F(ManagedObjectControlsRuntimeTest, BulkCreationAndComponentCleanupPreserve
     EXPECT_EQ(controlled->GetComponent<scene::RigidBodyComponent>(), nullptr);
     EXPECT_TRUE(controlled->GetComponent<scene::ScriptComponent>()->scripts.empty());
     ASSERT_TRUE(Update(0)) << m_adapter->FaultDiagnostic();
-    EXPECT_EQ(Field("bodyAlive"), 0); EXPECT_EQ(Field("destroyed"), 1);
+    EXPECT_EQ(Field("bodyAlive"), 0);
+    EXPECT_EQ(Field("destroyed"), 1);
     EXPECT_FALSE(m_adapter->IsRuntimeFaulted());
 }
 } /// @note namespace fbzz::tests

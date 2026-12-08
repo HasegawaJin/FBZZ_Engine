@@ -36,10 +36,18 @@ void StandaloneApp::FileLogSink::OnLog(const core::LogEntry& entry)
     }
     const char* prefix = "";
     switch (entry.level) {
-    case core::LogLevel::DEBUG:     prefix = "[DEBUG] "; break;
-    case core::LogLevel::INFO:      prefix = "[INFO]  "; break;
-    case core::LogLevel::WARNING:   prefix = "[WARN]  "; break;
-    case core::LogLevel::LOG_ERROR: prefix = "[ERROR] "; break;
+    case core::LogLevel::DEBUG:
+        prefix = "[DEBUG] ";
+        break;
+    case core::LogLevel::INFO:
+        prefix = "[INFO]  ";
+        break;
+    case core::LogLevel::WARNING:
+        prefix = "[WARN]  ";
+        break;
+    case core::LogLevel::LOG_ERROR:
+        prefix = "[ERROR] ";
+        break;
     }
     file << prefix << entry.message << '\n';
     file.flush();
@@ -134,7 +142,10 @@ void StandaloneApp::OnRender()
 {
     auto& app = core::Application::Get();
 
-    { FBZZ_PROFILE_SCOPE("Renderer::BeginFrame"); m_renderer.BeginFrame(); }
+    {
+        FBZZ_PROFILE_SCOPE("Renderer::BeginFrame");
+        m_renderer.BeginFrame();
+    }
     m_renderer.SetRenderTarget({}, m_resources);
     m_renderer.Clear({ 0.02f, 0.02f, 0.05f, 1.0f });
 
@@ -146,7 +157,10 @@ void StandaloneApp::OnRender()
     // 遷移前 Scene を保持せず ProjectRuntime の Active Scene を参照する。
     scene::Scene* activeScene = m_runtime.GetActiveScene();
     if (!activeScene) {
-        { FBZZ_PROFILE_SCOPE("Renderer::EndFrame"); m_renderer.EndFrame(); }
+        {
+            FBZZ_PROFILE_SCOPE("Renderer::EndFrame");
+            m_renderer.EndFrame();
+        }
         return;
     }
     const renderer::Camera gameCamera = scene::ResolveGameCamera(*activeScene, aspect);
@@ -191,7 +205,10 @@ void StandaloneApp::OnRender()
         ImGui::Spacing();
 
         // カテゴリ別集計
-        struct CatSum { const char* name; double ms; };
+        struct CatSum {
+            const char* name;
+            double ms;
+        };
         CatSum cats[] = {
             { "Input",   0.0 }, { "Scene",  0.0 }, { "Physics", 0.0 },
             { "Render",  0.0 }, { "Memory", 0.0 }, { "Other",   0.0 },
@@ -228,7 +245,10 @@ void StandaloneApp::OnRender()
     ImGui::Render();
     m_imguiRenderer.ImGuiRenderDrawData();
 
-    { FBZZ_PROFILE_SCOPE("Renderer::EndFrame"); m_renderer.EndFrame(); }
+    {
+        FBZZ_PROFILE_SCOPE("Renderer::EndFrame");
+        m_renderer.EndFrame();
+    }
 }
 
 void StandaloneApp::OnShutdown()

@@ -13,7 +13,10 @@
 #include <span>
 #include <vector>
 
-namespace fbzz::math { struct Frustum; struct Matrix4; }
+namespace fbzz::math {
+struct Frustum;
+struct Matrix4;
+}
 
 namespace fbzz::renderer {
 

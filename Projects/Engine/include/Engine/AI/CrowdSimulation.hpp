@@ -106,7 +106,10 @@ struct CrowdThreat {
     float memory = 1.5f;
     std::uint32_t group = UINT32_MAX;
 };
-struct CrowdObstacle { math::Vector3 position{}; float radius = 1; };
+struct CrowdObstacle {
+    math::Vector3 position{};
+    float radius = 1;
+};
 struct CrowdStats {
     std::uint32_t decisions = 0;
     std::uint32_t candidateTests = 0;
@@ -129,8 +132,13 @@ public:
 private:
     /// @note 球はバッチごとに再構築する。候補は元入力の添字で、StepCrowd の外部へ渡さない。
     struct SpatialIndex {
-        struct Bounds { double minimum[3]{}, maximum[3]{}; };
-        struct Node { Bounds bounds; std::uint16_t begin = 0, end = 0, left = 0, right = 0; };
+        struct Bounds {
+            double minimum[3]{}, maximum[3]{};
+        };
+        struct Node {
+            Bounds bounds;
+            std::uint16_t begin = 0, end = 0, left = 0, right = 0;
+        };
         std::vector<Bounds> m_bounds;
         std::vector<Node> m_nodes;
         std::vector<std::uint16_t> m_order;
@@ -145,7 +153,10 @@ private:
         FBZZ_ENGINE_API static Bounds MakeBounds(math::Vector3 position, float radius);
         FBZZ_ENGINE_API static bool Overlaps(const Bounds& left, const Bounds& right);
     };
-    struct Cell { int x = 0, y = 0, z = 0, head = -1; std::uint32_t stamp = 0; };
+    struct Cell {
+        int x = 0, y = 0, z = 0, head = -1;
+        std::uint32_t stamp = 0;
+    };
     std::vector<Cell> m_cells;
     std::vector<int> m_next;
     std::uint32_t m_stamp = 0;

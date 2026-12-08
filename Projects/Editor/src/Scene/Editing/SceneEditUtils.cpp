@@ -436,8 +436,7 @@ void SetGameObjectsActive(EditorContext& ctx, std::span<const scene::EntityID> i
         }
     };
     if (ctx.undoStack)
-        ctx.undoStack->Execute(std::make_unique<LambdaCommand>(description,
-            [apply] { apply(true); }, [apply] { apply(false); }));
+        ctx.undoStack->Execute(std::make_unique<LambdaCommand>(description, [apply] { apply(true); }, [apply] { apply(false); }));
     else {
         apply(true);
     }

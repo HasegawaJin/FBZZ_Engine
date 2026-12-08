@@ -219,9 +219,12 @@ Domain ParseDomain(std::string_view kind, bool& valid)
 std::uint64_t ComponentLifetime(scene::Scene& world, Domain domain, scene::EntityID owner)
 {
     switch (domain) {
-    case Domain::PATROL: return world.GetComponentLifetime<scene::NavMeshPatrolComponent>(owner);
-    case Domain::LINE: return world.GetComponentLifetime<scene::LineRendererComponent>(owner);
-    case Domain::NAV_LINK: return world.GetComponentLifetime<scene::NavMeshOffMeshLinkComponent>(owner);
+    case Domain::PATROL:
+        return world.GetComponentLifetime<scene::NavMeshPatrolComponent>(owner);
+    case Domain::LINE:
+        return world.GetComponentLifetime<scene::LineRendererComponent>(owner);
+    case Domain::NAV_LINK:
+        return world.GetComponentLifetime<scene::NavMeshOffMeshLinkComponent>(owner);
     }
     return 0;
 }
@@ -229,9 +232,12 @@ std::uint64_t ComponentLifetime(scene::Scene& world, Domain domain, scene::Entit
 bool HasDomainComponent(scene::GameObject& owner, Domain domain)
 {
     switch (domain) {
-    case Domain::PATROL: return owner.GetComponent<scene::NavMeshPatrolComponent>() != nullptr;
-    case Domain::LINE: return owner.GetComponent<scene::LineRendererComponent>() != nullptr;
-    case Domain::NAV_LINK: return owner.GetComponent<scene::NavMeshOffMeshLinkComponent>() != nullptr;
+    case Domain::PATROL:
+        return owner.GetComponent<scene::NavMeshPatrolComponent>() != nullptr;
+    case Domain::LINE:
+        return owner.GetComponent<scene::LineRendererComponent>() != nullptr;
+    case Domain::NAV_LINK:
+        return owner.GetComponent<scene::NavMeshOffMeshLinkComponent>() != nullptr;
     }
     return false;
 }
@@ -898,9 +904,7 @@ OpResult Commit(const std::shared_ptr<Plan>& plan, const char* label)
         result.noChange = true;
         return result;
     }
-    auto command = std::make_unique<CheckedLambdaCommand>(label,
-        [plan](std::string& reason) { return ApplyPlan(plan, true, reason); },
-        [plan](std::string& reason) { return ApplyPlan(plan, false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>(label, [plan](std::string& reason) { return ApplyPlan(plan, true, reason); }, [plan](std::string& reason) { return ApplyPlan(plan, false, reason); });
     std::string reason;
     if (!command->TryExecute(reason)) {
         return OpResult::Err("CONFLICT", std::move(reason));
@@ -915,8 +919,16 @@ OpResult Commit(const std::shared_ptr<Plan>& plan, const char* label)
 std::uint32_t NextId(const AuthoringState& state, Domain domain)
 {
     std::unordered_set<std::uint32_t> used;
-    if (domain == Domain::PATROL) for (const auto& row : state.patrolBindings) used.insert(row.id);
-    if (domain == Domain::LINE) for (const auto& row : state.lineBindings) used.insert(row.id);
+    if (domain == Domain::PATROL) {
+        for (const auto& row : state.patrolBindings) {
+            used.insert(row.id);
+        }
+    }
+    if (domain == Domain::LINE) {
+        for (const auto& row : state.lineBindings) {
+            used.insert(row.id);
+        }
+    }
     for (std::uint32_t id = 1; id <= 0x7fffffffu; ++id) if (!used.contains(id)) return id;
     return 0;
 }
@@ -1202,7 +1214,8 @@ OpResult EditRow(OpContext& context, Domain domain, const OpArgs& args,
             if (other.guid == guid) {
                 return OpResult::Err("DUPLICATE_TARGET", "StartとEndには別のTargetPointを指定してください");
             }
-            scene::ObjectReference reference; reference.guid = guid;
+            scene::ObjectReference reference;
+            reference.guid = guid;
             (id == 1 ? plan->after.linkStartTarget : plan->after.linkEndTarget) = std::move(reference);
         } else if (opId == "control_points.unbind") {
             (id == 1 ? plan->after.linkStartTarget : plan->after.linkEndTarget) = {};

@@ -244,7 +244,8 @@ static animation_phase_detail::Source PhaseSource(Scene& scene,renderer::Resourc
     animation_phase_detail::Source source{resources.Lifetime().FrameStamp(),frameCount,scene.GetRenderSceneGeneration(),resources.GetInstanceId(),resources.Lifetime().CurrentEpoch().GetGeneration()};
     source.assetGeneration=static_cast<uint64_t>(asset::AssetManager::GetAssetGeneration());
     source.rendererLifetime=scene.GetComponentLifetime<SkinnedMeshRenderer>(rendererID);
-    source.rendererIndex=rendererID.index;source.rendererGeneration=rendererID.generation;
+    source.rendererIndex = rendererID.index;
+    source.rendererGeneration = rendererID.generation;
     // 生存中のレンダラーから読んだ識別値は診断専用であり、ポインターへの復元や寿命判定には使わない。
     source.modelIdentity=static_cast<uint64_t>(std::bit_cast<uintptr_t>(renderer.model));
     source.skeletonIdentity=renderer.model?static_cast<uint64_t>(std::bit_cast<uintptr_t>(renderer.model->skeleton.get())):0;
@@ -257,9 +258,17 @@ static animation_phase_detail::Source PhaseSource(Scene& scene,renderer::Resourc
 }
 static SkinnedMeshRenderer* LivePhaseRenderer(GameObject& owner,EntityID& rendererID)
 {
-    if(auto* renderer=owner.GetComponent<SkinnedMeshRenderer>()){rendererID=owner.GetID();return renderer;}
+    if (auto* renderer = owner.GetComponent<SkinnedMeshRenderer>()) {
+        rendererID = owner.GetID();
+        return renderer;
+    }
     for(int child=0;child<owner.GetChildCount();++child)
-        if(auto* object=owner.GetChild(child))if(auto* renderer=object->GetComponent<SkinnedMeshRenderer>()){rendererID=object->GetID();return renderer;}
+        if (auto* object = owner.GetChild(child)) {
+            if (auto* renderer = object->GetComponent<SkinnedMeshRenderer>()) {
+                rendererID = object->GetID();
+                return renderer;
+            }
+        }
     return nullptr;
 }
 
@@ -311,11 +320,17 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
             size_t count = 0;
             bool supported = true;
             for (const auto& weighted : clips) {
-                if (weighted.rootMotion.HasTrack()) { supported = false; break; }
+                if (weighted.rootMotion.HasTrack()) {
+                    supported = false;
+                    break;
+                }
                 if (!weighted.clip || weighted.weight <= math::EPSILON) {
                     continue;
                 }
-                if (count == inputs.size()) { supported = false; break; }
+                if (count == inputs.size()) {
+                    supported = false;
+                    break;
+                }
                 inputs[count++] = {weighted.clip, weighted.ticks, weighted.weight};
             }
             holdBakedPose = supported && CanHoldBoneBake(animator, *smr.model,
@@ -331,7 +346,8 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     animator.poseEvaluatedThisFrame = evaluatePose || animator.poseStateName != animator.currentStateName
         || !animator.blendToState.empty() || (!holdBakedPose && forceBakeRefresh);
     if(auto* observation=CurrentAnimationActorRow()) {
-        observation->actualDecisionAvailable=true; observation->actualRefresh=animator.poseEvaluatedThisFrame;
+        observation->actualDecisionAvailable = true;
+        observation->actualRefresh = animator.poseEvaluatedThisFrame;
         observation->forceReasonsAvailable=true;
         observation->forceReasons=(animator.poseStateName!=animator.currentStateName?animation_actor_detail::STATE_CHANGED:0u)
             |(!animator.blendToState.empty()?animation_actor_detail::BLENDING:0u)
@@ -386,13 +402,18 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
         return hierarchyReady;
     };
     if ((!allowBoneBake || animator.rootMotion.Extracts()) && !syncHierarchy()) {
-        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
+        UploadBindPose(animator, resources, &skeleton);
+        ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
+        return;
     }
 
     // externalPose は Script が骨のローカルを直接書く構成。バインド姿勢へ戻さず、今の骨からパレットを組む。
     // パレットを埋めるのは Animator だけなので、Animator を外す運用ではメッシュが動かない。
     const auto applyRestPose = [&]() {
-        if (!syncHierarchy()) { UploadBindPose(animator,resources,&skeleton); return; }
+        if (!syncHierarchy()) {
+            UploadBindPose(animator, resources, &skeleton);
+            return;
+        }
         if (animator.externalPose) {
             PublishSkeletonPose(scene, go, skeleton, smr, animator);
             return;
@@ -487,9 +508,11 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     animator.currentIKWeight = std::clamp(animator.currentIKWeight, 0.0f, 1.0f);
 
     // 遷移中は currentClips に遷移元・遷移先が weight 付きで入るので、移動量も姿勢と同じ比率で混ざる。
-    const bool rootControl = std::any_of(currentClips.begin(),currentClips.end(),[](const auto& weighted) { return weighted.rootMotion.HasTrack(); });
+    const bool rootControl = std::any_of(currentClips.begin(), currentClips.end(), [](const auto& weighted) { return weighted.rootMotion.HasTrack(); });
     if (rootControl && !syncHierarchy()) {
-        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
+        UploadBindPose(animator, resources, &skeleton);
+        ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
+        return;
     }
     ProcessRootMotion(scene, animator, go, currentClips, dt, frameCount);
 
@@ -516,7 +539,9 @@ static void RunStateMachineAnimatorPath(AnimatorComponent& animator,
     }
 
     if (!syncHierarchy()) {
-        UploadBindPose(animator,resources,&skeleton); ProcessRootMotion(scene,animator,go,{},dt, frameCount); return;
+        UploadBindPose(animator, resources, &skeleton);
+        ProcessRootMotion(scene, animator, go, {}, dt, frameCount);
+        return;
     }
     BlendedLocalPoseWorkspace localPoses(skeleton, currentClips, snapshot.nodes, targetWeight);
     auto& evaluationVisited = localPoses.EvaluationVisited();
@@ -834,7 +859,10 @@ void AnimatorSystem::Update(SystemContext& ctx)
         if (!smr) {
             for (int ci = 0, cn = go.GetChildCount(); ci < cn; ++ci) {
                 if (auto* child = go.GetChild(ci)) {
-                    if (auto* s = child->GetComponent<SkinnedMeshRenderer>()) { smr = s; break; }
+                    if (auto* s = child->GetComponent<SkinnedMeshRenderer>()) {
+                        smr = s;
+                        break;
+                    }
                 }
             }
         }
@@ -850,7 +878,12 @@ void AnimatorSystem::Update(SystemContext& ctx)
             AnimationWorkScope preparationWork(AnimationWorkPart::BAKE_PREPARATION);
             PrepareBoneBakeAssets(*animator, *smr->model);
         }
-        if (auto* row = CurrentAnimationWorkRow()) { ++row->animators; if (skeleton) row->boneMatrices += skeleton->bones.size(); }
+        if (auto* row = CurrentAnimationWorkRow()) {
+            ++row->animators;
+            if (skeleton) {
+                row->boneMatrices += skeleton->bones.size();
+            }
+        }
 
         // AutoDetect のトラック解決は Skeleton を持たない BuildStateClips からも呼ばれるので、ルート名を焼いておく。
         animator->skeletonRootNodeName.clear();
@@ -901,27 +934,33 @@ void AnimatorSystem::Update(SystemContext& ctx)
             const float nearDistance = (std::max)(0.0f, animator->poseLodNearDistance);
             const float farDistance = (std::max)(nearDistance, animator->poseLodFarDistance);
             if(actorObservation) {
-                actorObservation->lodBandAvailable=true; actorObservation->nearestCameraDistanceSquared=nearestSq;
+                actorObservation->lodBandAvailable = true;
+                actorObservation->nearestCameraDistanceSquared = nearestSq;
                 actorObservation->selectedLodBand=nearestSq>farDistance*farDistance?2u:(nearestSq>nearDistance*nearDistance?1u:0u);
             }
             if (nearestSq > farDistance * farDistance) {
                 interval = animator->poseLodFarInterval;
+            } else if (nearestSq > nearDistance * nearDistance) {
+                interval = animator->poseLodMidInterval;
             }
-            else if (nearestSq > nearDistance * nearDistance) interval = animator->poseLodMidInterval;
             if (!std::isfinite(interval)) {
                 interval = 0.0f;
             }
             interval = std::clamp(interval, 0.0f, 1.0f);
         }
         if(actorObservation) {
-            actorObservation->posePathStatus=1; actorObservation->lodDecisionAvailable=true; actorObservation->safeLod=safeLod;
-            actorObservation->effectiveInterval=interval; actorObservation->elapsedBeforeAdd=animator->poseUpdateElapsed;
+            actorObservation->posePathStatus = 1;
+            actorObservation->lodDecisionAvailable = true;
+            actorObservation->safeLod = safeLod;
+            actorObservation->effectiveInterval = interval;
+            actorObservation->elapsedBeforeAdd = animator->poseUpdateElapsed;
         }
         animator->poseUpdateElapsed += (std::max)(0.0f, ctx.dt);
         const bool evaluatePose = interval == 0.0f || animator->poseSkeleton != skeleton || animator->boneMatrices.empty()
             || animator->poseUpdateElapsed + math::EPSILON >= interval;
         if(actorObservation) {
-            actorObservation->elapsedAtDecision=animator->poseUpdateElapsed; actorObservation->dueArgument=evaluatePose;
+            actorObservation->elapsedAtDecision = animator->poseUpdateElapsed;
+            actorObservation->dueArgument = evaluatePose;
             actorObservation->dueReasons=(interval==0.0f?animation_actor_detail::ZERO_INTERVAL:0u)
                 |(animator->poseSkeleton!=skeleton?animation_actor_detail::SKELETON_CHANGED:0u)
                 |(animator->boneMatrices.empty()?animation_actor_detail::EMPTY_PALETTE:0u)
@@ -931,7 +970,8 @@ void AnimatorSystem::Update(SystemContext& ctx)
         std::optional<PhaseRun> phaseRun;
         if(phaseEnabled) {
             phaseRun.emplace();
-            EntityID rendererID=EntityID::INVALID;auto* liveRenderer=LivePhaseRenderer(go,rendererID);
+            EntityID rendererID = EntityID::INVALID;
+            auto* liveRenderer = LivePhaseRenderer(go, rendererID);
             if(liveRenderer)phaseRun->ticket=PrepareAnimationPhaseDistribution(PhaseKey(scene,id),
                 PhaseSource(scene,resources,*animator,*liveRenderer,rendererID,ctx.frameCount),interval,
                 PhaseEligible(*animator,go,*liveRenderer,safeLod,interval));
@@ -940,7 +980,8 @@ void AnimatorSystem::Update(SystemContext& ctx)
             }
             if(phaseRun->ticket.credit>0 && (!liveRenderer || !liveRenderer->model || !liveRenderer->model->skeleton
                 || !PhaseHierarchyEligible(scene,*liveRenderer->model->skeleton,*liveRenderer))) {
-                CancelAnimationPhaseDistribution(phaseRun->ticket.key);phaseRun->ticket.credit=0;
+                CancelAnimationPhaseDistribution(phaseRun->ticket.key);
+                phaseRun->ticket.credit = 0;
             }
             phaseRun->outcome.verifySuccess=phaseRun->ticket.canSeed;
             phaseRun->creditDue=animation_phase_detail::CreditDue(evaluatePose,animator->poseUpdateElapsed,interval,phaseRun->ticket.credit);
@@ -1008,9 +1049,9 @@ void AnimatorSystem::Update(SystemContext& ctx)
         if (auto* row = CurrentAnimationWorkRow()) {
             if (!animator->boneBake.active) {
                 ++row->legacyPoses;
-            }
-            else if (animator->boneBakeMode >= static_cast<int>(BoneBakeMode::GPU_SHARED)) ++row->bakedGpuPoses;
-            else {
+            } else if (animator->boneBakeMode >= static_cast<int>(BoneBakeMode::GPU_SHARED)) {
+                ++row->bakedGpuPoses;
+            } else {
                 ++row->bakedCpuPoses;
             }
         }
@@ -1021,8 +1062,10 @@ void AnimatorSystem::Update(SystemContext& ctx)
         if(phaseRun) {
             // 姿勢・演出のコールバック後に再取得できるよう、記録にはスカラーの識別値だけを保持する。
             const auto key=PhaseKey(scene,id);
-            const auto* live=scene.GetComponent<AnimatorComponent>(id);auto* owner=scene.GetGameObject(id);
-            EntityID rendererID=EntityID::INVALID;auto* liveRenderer=owner?LivePhaseRenderer(*owner,rendererID):nullptr;
+            const auto* live = scene.GetComponent<AnimatorComponent>(id);
+            auto* owner = scene.GetGameObject(id);
+            EntityID rendererID = EntityID::INVALID;
+            auto* liveRenderer = owner ? LivePhaseRenderer(*owner, rendererID) : nullptr;
             const bool coherent=key==phaseRun->ticket.key && live && owner && liveRenderer
                 && PhaseSource(scene,resources,*live,*liveRenderer,rendererID,ctx.frameCount)==phaseRun->ticket.source
                 && PhaseEligible(*live,*owner,*liveRenderer,safeLod,interval)

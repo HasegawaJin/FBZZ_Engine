@@ -24,8 +24,14 @@
 
 namespace fbzz::scene::managed_detail {
 namespace {
-bool Flag(int64_t value) { return value == 0 || value == 1; }
-bool Nonnegative(float value) { return std::isfinite(value) && value >= 0; }
+bool Flag(int64_t value)
+{
+    return value == 0 || value == 1;
+}
+bool Nonnegative(float value)
+{
+    return std::isfinite(value) && value >= 0;
+}
 /// @brief Light と Particle の selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
 /// @param[in] request 検査する要求。op と index を見る。
 /// @param[in] read 要求の flags が読み取りを示すなら true。
@@ -50,7 +56,13 @@ bool Policy(std::span<const float> values)
 } // namespace
 
 struct ManagedRuntimeServices::Impl {
-    struct CursorRecord { uint64_t generation; uint64_t owner; uint64_t scene; EntityID entity; core::CursorRequestId request; };
+    struct CursorRecord {
+        uint64_t generation;
+        uint64_t owner;
+        uint64_t scene;
+        EntityID entity;
+        core::CursorRequestId request;
+    };
     int64_t nextCursor = 1;
     std::unordered_map<int64_t, CursorRecord> cursors;
 };
@@ -64,15 +76,23 @@ ManagedRuntimeServices::~ManagedRuntimeServices()
 void ManagedRuntimeServices::CancelOwner(uint64_t owner)
 {
     for (auto it = m_impl->cursors.begin(); it != m_impl->cursors.end();) {
-        if (it->second.owner != owner) { ++it; continue; }
-        core::Cursor::Release(it->second.request); it = m_impl->cursors.erase(it);
+        if (it->second.owner != owner) {
+            ++it;
+            continue;
+        }
+        core::Cursor::Release(it->second.request);
+        it = m_impl->cursors.erase(it);
     }
 }
 void ManagedRuntimeServices::RetireGeneration(uint64_t generation)
 {
     for (auto it = m_impl->cursors.begin(); it != m_impl->cursors.end();) {
-        if (it->second.generation != generation) { ++it; continue; }
-        core::Cursor::Release(it->second.request); it = m_impl->cursors.erase(it);
+        if (it->second.generation != generation) {
+            ++it;
+            continue;
+        }
+        core::Cursor::Release(it->second.request);
+        it = m_impl->cursors.erase(it);
     }
 }
 ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, GameObject& target,
@@ -246,7 +266,8 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
                 if (found->second.owner != request.ownerId || found->second.generation != request.generation) {
                     return ManagedBridgeStatus::INVALID_SCOPE;
                 }
-                core::Cursor::Release(found->second.request); m_impl->cursors.erase(found);
+                core::Cursor::Release(found->second.request);
+                m_impl->cursors.erase(found);
             }
         }
         break;
@@ -426,7 +447,8 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         }
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     result = std::move(output);
     return ManagedBridgeStatus::OK;

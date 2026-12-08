@@ -63,8 +63,10 @@ renderer::ResourceHandle<renderer::TextureTag> CreateProceduralCaustics(renderer
                     const float dx = static_cast<float>(cellX) + jitterX - gridX;
                     const float dy = static_cast<float>(cellY) + jitterY - gridY;
                     const float distance = dx * dx + dy * dy;
-                    if (distance < first) { second = first; first = distance; }
-                    else if (distance < second) {
+                    if (distance < first) {
+                        second = first;
+                        first = distance;
+                    } else if (distance < second) {
                         second = distance;
                     }
                 }

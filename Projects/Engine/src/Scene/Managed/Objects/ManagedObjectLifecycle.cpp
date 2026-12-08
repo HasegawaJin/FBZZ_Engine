@@ -415,7 +415,11 @@ ManagedBridgeStatus ManagedObjectLifecycle::DestroyMany(Scene& scene, std::span<
         seen[index] = true;
         unique.push_back(target);
     }
-    if (publish) for (GameObject* target : unique) GameObject::Destroy(*target, delay);
+    if (publish) {
+        for (GameObject* target : unique) {
+            GameObject::Destroy(*target, delay);
+        }
+    }
     applied = static_cast<uint32_t>(unique.size());
     skipped = static_cast<uint32_t>(targets.size()) - applied;
     return ManagedBridgeStatus::OK;

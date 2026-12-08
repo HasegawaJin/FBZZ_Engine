@@ -22,7 +22,10 @@ namespace managed_detail {
 /// @pre Runtime が main thread・Play・現在の live callback と caller の Scene 寿命を検証済み。
 class ManagedObjectLifecycle final {
 public:
-    struct SpawnPose { math::Vector3 position; math::Quaternion rotation; };
+    struct SpawnPose {
+        math::Vector3 position;
+        math::Quaternion rotation;
+    };
     /// @note 全 pose と子孫を含む総容量を検証し、一件でも失敗すると今回の生成を全て戻す。
     FBZZ_ENGINE_API static ManagedBridgeStatus SpawnMany(Scene& scene, std::string_view reference, bool prefab,
         std::span<const SpawnPose> poses, std::vector<GameObject*>& created);

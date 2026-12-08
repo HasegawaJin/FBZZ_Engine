@@ -57,7 +57,10 @@ bool DX12StructuredBuffer::UpdateRegion(const void* data, size_t sizeBytes, size
     if (!data || sizeBytes==0 || offsetBytes>GetSize() || sizeBytes>GetSize()-offsetBytes || m_gpuLocalReadOnly) {
         return false;
     }
-    if (!m_readWrite) { std::memcpy(m_mapped+offsetBytes,data,sizeBytes); return true; }
+    if (!m_readWrite) {
+        std::memcpy(m_mapped + offsetBytes, data, sizeBytes);
+        return true;
+    }
     if (!m_context || !m_context->GetFrameSync().IsFrameOpen()) {
         return false;
     }

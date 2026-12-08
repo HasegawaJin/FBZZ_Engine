@@ -25,7 +25,10 @@ constexpr uint32_t kBusChannels = 2;
 } // namespace
 
 XAudio2Device::XAudio2Device() = default;
-XAudio2Device::~XAudio2Device() { Shutdown(); }
+XAudio2Device::~XAudio2Device()
+{
+    Shutdown();
+}
 
 bool XAudio2Device::Init()
 {
@@ -91,7 +94,10 @@ void XAudio2Device::Shutdown()
 void XAudio2Device::DestroyAllSourceVoices()
 {
     for (auto& [id, entry] : m_voices) {
-        if (entry.stream) { entry.stream.reset(); continue; }
+        if (entry.stream) {
+            entry.stream.reset();
+            continue;
+        }
         if (entry.voice) {
             entry.voice->Stop();
             entry.voice->DestroyVoice();
@@ -612,7 +618,10 @@ IXAudio2SourceVoice* XAudio2Device::TakePooledVoice(const VoiceKey& key)
 void XAudio2Device::PurgeFinishedVoices()
 {
     for (auto it = m_voices.begin(); it != m_voices.end();) {
-        if (it->second.loop || it->second.stream) { ++it; continue; }
+        if (it->second.loop || it->second.stream) {
+            ++it;
+            continue;
+        }
         XAUDIO2_VOICE_STATE state{};
         it->second.voice->GetState(&state);
         if (state.BuffersQueued == 0) {

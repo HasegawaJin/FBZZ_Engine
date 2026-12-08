@@ -68,15 +68,32 @@ void DrawRenderingInspectors(scene::GameObject* go, EditorContext& ctx, std::any
                     mr.meshPath = kPrimitivePaths[sel];
                     if (auto* res = ctx.resources) {
                         switch (sel) {
-                        case 1: mr.mesh = renderer::PrimitiveMesh::Cube(*res);         break;
-                        case 2: mr.mesh = renderer::PrimitiveMesh::Sphere(*res);       break;
-                        case 3: mr.mesh = renderer::PrimitiveMesh::Plane(*res);        break;
-                        case 4: mr.mesh = renderer::PrimitiveMesh::Quad(*res);         break;
-                        case 5: mr.mesh = renderer::PrimitiveMesh::Cylinder(*res);     break;
-                        case 6: mr.mesh = renderer::PrimitiveMesh::Cone(*res);         break;
-                        case 7: mr.mesh = renderer::PrimitiveMesh::Torus(*res);        break;
-                        case 8: mr.mesh = renderer::PrimitiveMesh::Capsule(*res);      break;
-                        default: break;
+                        case 1:
+                            mr.mesh = renderer::PrimitiveMesh::Cube(*res);
+                            break;
+                        case 2:
+                            mr.mesh = renderer::PrimitiveMesh::Sphere(*res);
+                            break;
+                        case 3:
+                            mr.mesh = renderer::PrimitiveMesh::Plane(*res);
+                            break;
+                        case 4:
+                            mr.mesh = renderer::PrimitiveMesh::Quad(*res);
+                            break;
+                        case 5:
+                            mr.mesh = renderer::PrimitiveMesh::Cylinder(*res);
+                            break;
+                        case 6:
+                            mr.mesh = renderer::PrimitiveMesh::Cone(*res);
+                            break;
+                        case 7:
+                            mr.mesh = renderer::PrimitiveMesh::Torus(*res);
+                            break;
+                        case 8:
+                            mr.mesh = renderer::PrimitiveMesh::Capsule(*res);
+                            break;
+                        default:
+                            break;
                         }
                     }
                 } else {

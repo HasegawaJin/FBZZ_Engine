@@ -39,7 +39,12 @@ struct DebugDrawCapture {
     std::vector<DebugDrawVertex> depthLines;
     std::vector<DebugDrawVertex> triangles;
 
-    void Clear() { overlayLines.clear(); depthLines.clear(); triangles.clear(); }
+    void Clear()
+    {
+        overlayLines.clear();
+        depthLines.clear();
+        triangles.clear();
+    }
     [[nodiscard]] bool Empty() const
     {
         return overlayLines.empty() && depthLines.empty() && triangles.empty();

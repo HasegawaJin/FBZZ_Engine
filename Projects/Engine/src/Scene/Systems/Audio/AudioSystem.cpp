@@ -181,7 +181,10 @@ void AudioSystem::Update(SystemContext& ctx)
         outPan         = 0.0f;
         outLowPass     = 1.0f;
         const float blend = std::clamp(spatialBlend, 0.0f, 1.0f);
-        if (!listener || !listenerTransform) { outAttenuation = 1.0f - blend; return; }
+        if (!listener || !listenerTransform) {
+            outAttenuation = 1.0f - blend;
+            return;
+        }
         if (blend <= 0.0f) {
             return;
         }

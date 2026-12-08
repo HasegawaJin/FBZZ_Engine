@@ -60,7 +60,8 @@ inline void UpdateFiberPlacementResources(FiberPlacementResources& state, const 
     state.input = input;
     state.valid = false;
     fiber.m_placementFailed = true;
-    fiber.m_placementRootCount = 0; fiber.m_placementChunkCount = 0;
+    fiber.m_placementRootCount = 0;
+    fiber.m_placementChunkCount = 0;
     if (!fiber.m_paintPath.empty() && !paint) {
         return;
     }
@@ -73,9 +74,13 @@ inline void UpdateFiberPlacementResources(FiberPlacementResources& state, const 
         }
     }
     renderer::FiberPlacementOptions options;
-    options.density = fiber.m_bladeDensity; options.width = fiber.m_bladeWidth;
-    options.chunkSize = fiber.m_chunkSize; options.maxSlope = fiber.m_maxSlope;
-    options.seed = static_cast<uint32_t>(fiber.m_seed); options.maxBlades = static_cast<uint32_t>(fiber.m_maxBlades); options.world = world;
+    options.density = fiber.m_bladeDensity;
+    options.width = fiber.m_bladeWidth;
+    options.chunkSize = fiber.m_chunkSize;
+    options.maxSlope = fiber.m_maxSlope;
+    options.seed = static_cast<uint32_t>(fiber.m_seed);
+    options.maxBlades = static_cast<uint32_t>(fiber.m_maxBlades);
+    options.world = world;
     if (!renderer::UpdateFiberPlacement(mesh,paint ? paint->data : state.fullSurface,options,state.cpu)) {
         core::Logger::Warn("Fiber: surface placement rejected topology, invalid input or total blade budget; check paint asset, density and maxBlades");
         return;
@@ -95,20 +100,28 @@ inline void UpdateFiberPlacementResources(FiberPlacementResources& state, const 
                 if (!fresh.IsValid()) {
                     return;
                 }
-                resources.Release(page.buffer); page.buffer = fresh;
-                page.revision = chunk.revision; page.layout = state.cpu.layoutSignature;
+                resources.Release(page.buffer);
+                page.buffer = fresh;
+                page.revision = chunk.revision;
+                page.layout = state.cpu.layoutSignature;
             }
-            page.count = count; page.center = chunk.center; page.radius = chunk.radius;
+            page.count = count;
+            page.center = chunk.center;
+            page.radius = chunk.radius;
         }
     }
     for (auto it = state.pages.begin(); it != state.pages.end();) {
-        if (it->second.seen != state.cpu.revision) { resources.Release(it->second.buffer); it = state.pages.erase(it); }
-        else {
+        if (it->second.seen != state.cpu.revision) {
+            resources.Release(it->second.buffer);
+            it = state.pages.erase(it);
+        } else {
             ++it;
         }
     }
-    state.valid = true; fiber.m_placementFailed = false;
-    fiber.m_placementRootCount = state.cpu.bladeCount; fiber.m_placementChunkCount = static_cast<uint32_t>(state.pages.size());
+    state.valid = true;
+    fiber.m_placementFailed = false;
+    fiber.m_placementRootCount = state.cpu.bladeCount;
+    fiber.m_placementChunkCount = static_cast<uint32_t>(state.pages.size());
 }
 } // namespace fiber_extraction_detail
 } // namespace fbzz::scene

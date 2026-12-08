@@ -8,7 +8,10 @@
 #include <memory>
 #include <span>
 #include <string>
-namespace fbzz::scene { class Scene; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class GameObject;
+}
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 class ManagedRagdollTransfers final {

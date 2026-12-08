@@ -101,7 +101,9 @@ TEST_F(CanvasGeometryGuardTest, NestedCanvasesProbeEveryReachableNodeOnce)
     std::vector<scene::GameObject*> nodes;
     for (std::size_t index = 0; index < NODE_COUNT; ++index) {
         auto& object = m_scene.CreateGameObject("Nested");
-        if (!nodes.empty()) object.SetParent(*nodes.back());
+        if (!nodes.empty()) {
+            object.SetParent(*nodes.back());
+        }
         nodes.push_back(&object);
     }
     for (auto it = nodes.rbegin(); it != nodes.rend(); ++it)

@@ -144,7 +144,9 @@ void DrawMeshCollider(scene::MeshColliderComponent& col, scene::GameObject& go, 
         args.Set("component", std::string("MeshCollider"));
         args.Set("source", std::string(source));
         const auto result = InvokeOperator(ctx, "component.collider.rebuild", args);
-        if (!result.ok) FBZZ_LOG_WARN("Collider rebuild failed: %s", result.message.c_str());
+        if (!result.ok) {
+            FBZZ_LOG_WARN("Collider rebuild failed: %s", result.message.c_str());
+        }
     };
     if (ImGui::Button("Rebuild From Renderer")) {
         rebuild("renderer");
@@ -177,7 +179,9 @@ void DrawConvexHullCollider(scene::ConvexHullColliderComponent& col, scene::Game
         args.Set("component", std::string("ConvexHullCollider"));
         args.Set("source", std::string(source));
         const auto result = InvokeOperator(ctx, "component.collider.rebuild", args);
-        if (!result.ok) FBZZ_LOG_WARN("Collider rebuild failed: %s", result.message.c_str());
+        if (!result.ok) {
+            FBZZ_LOG_WARN("Collider rebuild failed: %s", result.message.c_str());
+        }
     };
     if (ImGui::Button("Rebuild From Renderer")) {
         rebuild("renderer");

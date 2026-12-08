@@ -91,7 +91,10 @@ struct DynamicFontSource::Impl {
                 return;
             }
             if (!dirty) {
-                dirtyX0 = x; dirtyY0 = y; dirtyX1 = x + w; dirtyY1 = y + h;
+                dirtyX0 = x;
+                dirtyY0 = y;
+                dirtyX1 = x + w;
+                dirtyY1 = y + h;
                 dirty   = true;
                 return;
             }
@@ -185,10 +188,22 @@ bool DynamicFontSource::Load(const std::string& fontPath, float pixelHeight)
     return m_impl->valid;
 }
 
-bool  DynamicFontSource::IsValid() const           { return m_impl->valid; }
-float DynamicFontSource::GetLineHeight() const     { return m_impl->lineHeight; }
-float DynamicFontSource::GetBase() const           { return m_impl->base; }
-float DynamicFontSource::GetFallbackAdvance() const{ return m_impl->fallbackAdvance; }
+bool DynamicFontSource::IsValid() const
+{
+    return m_impl->valid;
+}
+float DynamicFontSource::GetLineHeight() const
+{
+    return m_impl->lineHeight;
+}
+float DynamicFontSource::GetBase() const
+{
+    return m_impl->base;
+}
+float DynamicFontSource::GetFallbackAdvance() const
+{
+    return m_impl->fallbackAdvance;
+}
 
 float DynamicFontSource::GetKerning(char32_t previous, char32_t next) const
 {
@@ -260,7 +275,10 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         for (auto& page : m_impl->pages) {
             rect.was_packed = 0;
             stbrp_pack_rects(&page->packer, &rect, 1);
-            if (rect.was_packed) { target = page.get(); break; }
+            if (rect.was_packed) {
+                target = page.get();
+                break;
+            }
         }
         if (!target) {
             if (width > m_impl->atlasSize || height > m_impl->atlasSize) {
@@ -303,7 +321,10 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         // ページ番号は m_impl->pages のインデックス。FontAtlas の pages 配列と一致させる。
         int pageIndex = 0;
         for (std::size_t i = 0; i < m_impl->pages.size(); ++i) {
-            if (m_impl->pages[i].get() == target) { pageIndex = static_cast<int>(i); break; }
+            if (m_impl->pages[i].get() == target) {
+                pageIndex = static_cast<int>(i);
+                break;
+            }
         }
 
         const float atlasSizeF = static_cast<float>(m_impl->atlasSize);
@@ -353,7 +374,10 @@ bool DynamicFontSource::AddGlyphs(const std::vector<char32_t>&             codeP
         }
 
         ITexture* texture = resources.Get(page.texture);
-        if (!texture) { page.dirty = false; continue; }
+        if (!texture) {
+            page.dirty = false;
+            continue;
+        }
 
         const std::uint32_t w = page.dirtyX1 - page.dirtyX0;
         const std::uint32_t h = page.dirtyY1 - page.dirtyY0;

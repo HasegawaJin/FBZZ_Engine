@@ -69,8 +69,14 @@ constexpr float kTimeEpsilon = 1.0e-4f;
 /// @name 比較
 /// @note 自前で比べる: math::Vector3::operator== は NearlyEqual (許容誤差つき) で、ドラッグで少しずつ動かした値を «同じ» と見なすと解き直しが要るのに古いコマが残る。
 
-bool Same(float a, float b) { return a == b; }
-bool Same(const math::Vector3& a, const math::Vector3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool Same(float a, float b)
+{
+    return a == b;
+}
+bool Same(const math::Vector3& a, const math::Vector3& b)
+{
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
 bool Same(const math::Vector4& a, const math::Vector4& b)
 {
     return a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;

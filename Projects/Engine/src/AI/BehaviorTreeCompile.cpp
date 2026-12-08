@@ -88,10 +88,17 @@ BTNodeParams MakeParams(const BTNodeDef& def, const std::vector<BlackboardDef>& 
 
     // 種別ごとに 1 本しか使わない文字列を text に畳む。
     switch (def.type) {
-    case BTNodeType::PlayAnimation: params.text = def.animatorTrigger; break;
-    case BTNodeType::PlayAudio:     params.text = def.soundPath;       break;
-    case BTNodeType::RunScript:     params.text = def.scriptMethod;    break;
-    default: break;
+    case BTNodeType::PlayAnimation:
+        params.text = def.animatorTrigger;
+        break;
+    case BTNodeType::PlayAudio:
+        params.text = def.soundPath;
+        break;
+    case BTNodeType::RunScript:
+        params.text = def.scriptMethod;
+        break;
+    default:
+        break;
     }
 
     // Blackboard キーの解決。失敗しても compile を落とさず警告に積む。
@@ -155,7 +162,10 @@ bool CompileBehaviorTree(const BehaviorTreeAsset& asset, BehaviorTreeRuntime& ou
 
     for (std::size_t i = 0; i < asset.nodes.size(); ++i) {
         const BTNodeDef& def = asset.nodes[i];
-        if (def.parentId == 0) { roots.push_back(i); continue; }
+        if (def.parentId == 0) {
+            roots.push_back(i);
+            continue;
+        }
 
         const auto it = indexOfId.find(def.parentId);
         if (it == indexOfId.end()) {

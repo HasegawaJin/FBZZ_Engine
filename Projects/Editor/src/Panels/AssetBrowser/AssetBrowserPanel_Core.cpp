@@ -88,7 +88,9 @@ void AssetBrowserPanel::OnRegisterOperators(OperatorRegistry& registry)
             if (args.Has("searchAllFolders")) {
                 m_searchAllFolders = args.GetBool("searchAllFolders");
             }
-            if (args.Has("view")) m_viewMode = args.GetString("view") == "grid" ? ViewMode::Grid : ViewMode::List;
+            if (args.Has("view")) {
+                m_viewMode = args.GetString("view") == "grid" ? ViewMode::Grid : ViewMode::List;
+            }
             m_typeFilterMask = mask;
             m_listCacheDirty = true;
             return OpResult::Ok();
@@ -164,7 +166,7 @@ bool SaveHierarchyPayloadAsPrefab(const ImGuiPayload* payload,
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Link Prefab Instance",
             [applyLink, relPath]() { applyLink(relPath); },
-            [applyLink]()          { applyLink({}); }));
+            [applyLink]() { applyLink({}); }));
     }
     ctx.requests.Post(request::RefreshAssetBrowser{});
     return true;
@@ -573,14 +575,17 @@ void AssetBrowserPanel::RefreshDirectory()
             return a.isDir > b.isDir;
         }
         switch (m_sortMode) {
-        case SortMode::NameDesc:    return a.name > b.name;
-        case SortMode::Type:        return a.ext < b.ext;
+        case SortMode::NameDesc:
+            return a.name > b.name;
+        case SortMode::Type:
+            return a.ext < b.ext;
         case SortMode::Modified: {
             const auto left = ListMetadataFor(a).modified;
             const auto right = ListMetadataFor(b).modified;
             return left == right ? a.name < b.name : left > right;
         }
-        default:                    return a.name < b.name;
+        default:
+            return a.name < b.name;
         }
     });
 

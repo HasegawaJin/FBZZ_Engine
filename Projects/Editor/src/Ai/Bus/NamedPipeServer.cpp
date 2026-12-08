@@ -243,7 +243,10 @@ struct NamedPipeServer::Impl {
 };
 
 NamedPipeServer::NamedPipeServer() : m_impl(std::make_unique<Impl>()) {}
-NamedPipeServer::~NamedPipeServer() { Stop(); }
+NamedPipeServer::~NamedPipeServer()
+{
+    Stop();
+}
 
 bool NamedPipeServer::Start(const std::wstring& pipeName)
 {

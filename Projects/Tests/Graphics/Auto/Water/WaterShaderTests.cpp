@@ -179,13 +179,19 @@ protected:
     void TearDown() override
     {
         m_resources.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.imguiRenderer.reset();
         m_bundle.renderer.reset();
         renderer::SetShaderPathResolver(nullptr);
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -350,17 +356,25 @@ protected:
         effects.minShallowAlpha = 0;
         effects.specularStrength = 0;
         effects.rippleRingStrength = rippleRingStrength;
-        if (visual) effects = visual->effects;
+        if (visual) {
+            effects = visual->effects;
+        }
         renderer::LightConstantsCB light{};
         light.lightDir = {0, -1, 0};
         light.lightColor = {1, 1, 1};
         light.skyDimmer = 0;
         light.ambientColor = hasBottom ? math::Vector3{} : math::Vector3{1, 1, 1};
-        if (ambientOverride) light.ambientColor = *ambientOverride;
-        if (lightOverride) light = *lightOverride;
+        if (ambientOverride) {
+            light.ambientColor = *ambientOverride;
+        }
+        if (lightOverride) {
+            light = *lightOverride;
+        }
         renderer::ShadowConstantsCB shadow{};
         renderer::AdvancedGraphicsCB advanced{};
-        if (visual) advanced = visual->advanced;
+        if (visual) {
+            advanced = visual->advanced;
+        }
         renderer::PerObjectCB object{};
         object.world = object.worldInvTranspose = math::Matrix4::Identity();
         resources.Update(m_cameraCB, &frame, sizeof(frame));
@@ -496,8 +510,13 @@ protected:
                     constants.patchMorphCellSize = {patch.morphCellSize.x, patch.morphCellSize.y, 0, 0};
                 }
                 if (instancePatches) {
-                    if (!instances.empty() && batchMask != patch.coarseEdgeMask) flush();
-                    if (instances.empty()) { base = constants; batchMask = patch.coarseEdgeMask; }
+                    if (!instances.empty() && batchMask != patch.coarseEdgeMask) {
+                        flush();
+                    }
+                    if (instances.empty()) {
+                        base = constants;
+                        batchMask = patch.coarseEdgeMask;
+                    }
                     std::array<math::Vector4, 12> rows{};
                     rows[0] = constants.patchRect;
                     rows[1] = constants.patchCellSize;
@@ -550,7 +569,9 @@ protected:
         auto& resources = *m_resources;
         auto& device = *m_bundle.renderer;
         renderer::RenderSettings settings;
-        if (measurement) settings.rasterGeometryMode = measurement->mode;
+        if (measurement) {
+            settings.rasterGeometryMode = measurement->mode;
+        }
         renderer::RenderPassHandles handles{};
         renderer::SizedRenderTarget sceneColor, sceneDepth;
         handles.lightCB = m_lightCB;
@@ -575,7 +596,9 @@ protected:
         input.constants.wvpMatrix = camera.GetGpuViewProjection();
         input.shader = shader;
         input.appearanceParameters = appearance;
-        if (poisonTextures) input.appearanceTextures.fill(m_white);
+        if (poisonTextures) {
+            input.appearanceTextures.fill(m_white);
+        }
         input.foam = m_black;
         input.detailNoise = m_neutral;
         input.ripple = m_neutral;
@@ -670,12 +693,16 @@ protected:
                 metadata.outputId = m_selectionTarget.id;
                 metadata.outputGeneration = m_selectionTarget.gen;
                 metadata.width = metadata.height = EXTENT;
-                if (firstMeasuredSerial == 0) firstMeasuredSerial = metadata.applicationFrameSerial;
+                if (firstMeasuredSerial == 0) {
+                    firstMeasuredSerial = metadata.applicationFrameSerial;
+                }
                 lastMeasuredSerial = metadata.applicationFrameSerial;
                 recording = device.GpuProfBeginView(metadata);
                 EXPECT_TRUE(recording);
             }
-            if (recording) device.GpuProfBeginPass("WaterRasterTopology");
+            if (recording) {
+                device.GpuProfBeginPass("WaterRasterTopology");
+            }
             auto passResources = context.Res();
             pass.Execute(passResources, context);
             if (recording) {
@@ -819,7 +846,8 @@ protected:
             || width != m_captureExtent || height != m_captureExtent) return false;
         const auto directory = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT).parent_path().parent_path()
             / "Scratch/WaterVisual" / stage;
-        std::error_code error; std::filesystem::create_directories(directory, error);
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
         if (error) {
             return false;
         }
@@ -834,7 +862,9 @@ protected:
     renderer::ResourceHandle<renderer::TextureTag> RaisedRipple(bool withRing = false)
     {
         uint8_t raised[] = {128, 128, 255, 255};
-        if (withRing) raised[0] = 255;
+        if (withRing) {
+            raised[0] = 255;
+        }
         return m_resources->Textures().Create(raised, 1, 1);
     }
 
@@ -1304,7 +1334,9 @@ TEST_F(ProductionWaterShaderTest, ProductionRasterStripMatchesRegularAndAdaptive
             ASSERT_TRUE(std::isfinite(baseline[i]));
             ASSERT_TRUE(std::isfinite(result[i]));
             maxDifference = (std::max)(maxDifference, std::abs(result[i] - baseline[i]));
-            if (i % 4 == 3 && baseline[i] > 0.01f) ++coveredPixels;
+            if (i % 4 == 3 && baseline[i] > 0.01f) {
+                ++coveredPixels;
+            }
         }
         EXPECT_GT(coveredPixels, 500u);
         EXPECT_LE(maxDifference, 0.002f);
@@ -1329,7 +1361,9 @@ TEST_F(ProductionWaterShaderTest, DISABLED_BenchmarkWaterRasterListAndStrip)
             WaterRasterMeasurement measurement;
             measurement.adaptive = adaptive;
             measurement.profile = true;
-            if (strip) measurement.mode = renderer::RasterGeometryMode::TRIANGLE_STRIP;
+            if (strip) {
+                measurement.mode = renderer::RasterGeometryMode::TRIANGLE_STRIP;
+            }
             const auto pixels = RenderProductionWater(camera, water, {}, {}, false, nullptr, &measurement);
             ASSERT_EQ(pixels.size(), EXTENT * EXTENT * 4u);
             ASSERT_GE(measurement.gpuMs.size(), 20u);
@@ -1504,13 +1538,17 @@ TEST_F(WaterShaderTest, SelectionMaskSharesFocusedGridWavesAndEdgeDiscard)
             const bool selected = selection[pixel * 4] > 0.5f;
             mismatches += selected != (coverage[pixel] != 0);
             visible += selected;
-            if (!previous.empty()) changed += coverage[pixel] != previous[pixel];
+            if (!previous.empty()) {
+                changed += coverage[pixel] != previous[pixel];
+            }
         }
         EXPECT_EQ(mismatches, 0u);
         EXPECT_GT(visible, 1000u);
         EXPECT_LT(visible, coverage.size() - 1000u);
         // 静止した矩形同士の一致を合格にせず、波の時間変化でシルエットが動いたことも要求する。
-        if (!previous.empty()) EXPECT_GT(changed, 64u);
+        if (!previous.empty()) {
+            EXPECT_GT(changed, 64u);
+        }
         previous = std::move(coverage);
     }
 }
@@ -1594,7 +1632,9 @@ TEST_F(WaterShaderTest, ProjectAppearanceUsesItsOwnReflectedBufferAndMatchesInde
     for (size_t index = 0; index < indexed.size(); ++index) {
         ASSERT_TRUE(std::isfinite(instanced[index]));
         difference += std::abs(indexed[index] - instanced[index]);
-        if (index % 4u == 2u) blueEnergy += instanced[index];
+        if (index % 4u == 2u) {
+            blueEnergy += instanced[index];
+        }
     }
     EXPECT_LT(difference, 0.1);
     EXPECT_GT(blueEnergy, 100.0);
@@ -1642,8 +1682,12 @@ TEST_F(ProductionWaterShaderTest, ProductionRejectsUnknownWaterDeformationAndIso
     ASSERT_FALSE(error);
     std::array<float, 32> poison{};
     poison.fill(37.0f);
-    poison[0] = 0.95f; poison[1] = 0.02f; poison[2] = 0.8f; poison[3] = 1;
-    poison[4] = 0.6f; poison[5] = poison[6] = poison[7] = 0;
+    poison[0] = 0.95f;
+    poison[1] = 0.02f;
+    poison[2] = 0.8f;
+    poison[3] = 1;
+    poison[4] = 0.6f;
+    poison[5] = poison[6] = poison[7] = 0;
     const auto poisonBuffer = resources.Buffers().CreateConstant(sizeof(poison));
     ASSERT_TRUE(poisonBuffer.IsValid());
     resources.Update(poisonBuffer, poison.data(), sizeof(poison));
@@ -1654,7 +1698,11 @@ struct Pixel { float4 position : SV_Position; };
 Pixel VSMain(Input v) { Pixel p; p.position = float4(v.position.x / 4.0 + rogueOffset.x, v.position.z / 3.0, 0.5, 1); return p; }
 float4 PSMain(Pixel p) : SV_Target0 { return rogueTint; }
 )HLSL";
-    struct Declaration { const char* name; const char* vertex; const char* surface; };
+    struct Declaration {
+        const char* name;
+        const char* vertex;
+        const char* surface;
+    };
     const Declaration declarations[] = {
         {"Undeclared", nullptr, nullptr},
         {"WrongVertex", "standard_surface_v1", "water_v1"},
@@ -1664,7 +1712,11 @@ float4 PSMain(Pixel p) : SV_Target0 { return rogueTint; }
         const auto& declaration = declarations[index];
         SCOPED_TRACE(declaration.name);
         const auto source = directory / (std::string(declaration.name) + ".hlsl");
-        { std::ofstream file(source); ASSERT_TRUE(file); file << shaderSource; }
+        {
+            std::ofstream file(source);
+            ASSERT_TRUE(file);
+            file << shaderSource;
+        }
         if (declaration.vertex) {
             std::ofstream meta(source.string() + ".meta");
             ASSERT_TRUE(meta);
@@ -1677,8 +1729,12 @@ float4 PSMain(Pixel p) : SV_Target0 { return rogueTint; }
         ASSERT_TRUE(shader.IsValid());
         const auto capabilities = resources.Shaders().GetCapabilities(shader);
         ASSERT_FALSE(capabilities.SupportsWaterGeometry());
-        if (index == 1) EXPECT_EQ(capabilities.vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
-        if (index == 2) EXPECT_EQ(capabilities.surface, renderer::ShaderSurfaceContract::UNLIT);
+        if (index == 1) {
+            EXPECT_EQ(capabilities.vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
+        }
+        if (index == 2) {
+            EXPECT_EQ(capabilities.surface, renderer::ShaderSurfaceContract::UNLIT);
+        }
         if (index == 0) {
             const auto raw = RenderWater(camera, water, false, false, false, nullptr, nullptr, {}, 0, {}, nullptr, {},
                 nullptr, nullptr, {}, {}, 0, {}, nullptr, false, shader, false, false, poisonBuffer);
@@ -1895,7 +1951,9 @@ TEST_F(WaterShaderTest, MixedPatchLodsKeepTheWavySurfaceWatertightAndSelectable)
                 const bool selected = selection[offset] > 0.5f;
                 mismatches += covered != selected;
                 // 外周から 1m 以上内側の ROI は波の水平移動後も水域内で、継ぎ目の背景露出だけを数える。
-                if (x >= 24 && x < 104 && y >= 42 && y < 86) holes += !selected;
+                if (x >= 24 && x < 104 && y >= 42 && y < 86) {
+                    holes += !selected;
+                }
             }
         }
         EXPECT_EQ(mismatches, 0u);
@@ -1958,7 +2016,9 @@ TEST_F(WaterShaderTest, InstancedPatchRunsPreserveWaveMorphColorAndSelectionPixe
             for (size_t offset = 0; offset < reference.size(); ++offset) {
                 ASSERT_TRUE(std::isfinite(batched[offset]));
                 maximumDifference = (std::max)(maximumDifference, std::abs(batched[offset] - reference[offset]));
-                if (offset % 4u == 0u) visible += reference[offset] > 0.5f;
+                if (offset % 4u == 0u) {
+                    visible += reference[offset] > 0.5f;
+                }
             }
             EXPECT_GT(visible, 1000u);
             EXPECT_LE(maximumDifference, 0.001f);
@@ -1970,7 +2030,9 @@ TEST_F(WaterShaderTest, InstancedPatchRunsPreserveWaveMorphColorAndSelectionPixe
 TEST_F(WaterShaderTest, MeshShaderMatchesIndexedWaterForStitchedMorphPatchesAndDispatchModes)
 {
     auto& device = *m_bundle.renderer;
-    if (!device.SupportsMeshShaders()) GTEST_SKIP();
+    if (!device.SupportsMeshShaders()) {
+        GTEST_SKIP();
+    }
     const bool supportsIndirect = device.SupportsIndirectDraw();
     const auto shaderRoot = std::filesystem::path(FBZZ_GRAPHICS_SHADER_ROOT);
     m_waterMeshShader = m_resources->Shaders().Load((shaderRoot / "Water/WaterMesh.ms.hlsl").generic_string());
@@ -2005,7 +2067,9 @@ TEST_F(WaterShaderTest, MeshShaderMatchesIndexedWaterForStitchedMorphPatchesAndD
         ASSERT_FALSE(patches.patches.empty());
         size_t stitchedPatchCount = 0;
         for (const auto& patch : patches.patches) stitchedPatchCount += patch.coarseEdgeMask != 0;
-        if (orthographic) ASSERT_GT(stitchedPatchCount, 0u);
+        if (orthographic) {
+            ASSERT_GT(stitchedPatchCount, 0u);
+        }
 
         renderer::Camera camera;
         camera.m_position = {0, 7, -2};
@@ -2039,7 +2103,9 @@ TEST_F(WaterShaderTest, MeshShaderMatchesIndexedWaterForStitchedMorphPatchesAndD
                 : std::vector<float>{};
             ASSERT_EQ(indexed.size(), static_cast<size_t>(EXTENT) * EXTENT * 4u);
             ASSERT_EQ(directMesh.size(), indexed.size());
-            if (supportsIndirect) ASSERT_EQ(indirectMesh.size(), indexed.size());
+            if (supportsIndirect) {
+                ASSERT_EQ(indirectMesh.size(), indexed.size());
+            }
 
             size_t visible = 0;
             float directDifference = 0;
@@ -2053,11 +2119,15 @@ TEST_F(WaterShaderTest, MeshShaderMatchesIndexedWaterForStitchedMorphPatchesAndD
                     indirectDifference = (std::max)(indirectDifference,
                         std::abs(indexed[offset] - indirectMesh[offset]));
                 }
-                if (offset % 4u == 0u) visible += indexed[offset] > 0.5f;
+                if (offset % 4u == 0u) {
+                    visible += indexed[offset] > 0.5f;
+                }
             }
             EXPECT_GT(visible, 1000u);
             EXPECT_LE(directDifference, 0.001f);
-            if (supportsIndirect) EXPECT_LE(indirectDifference, 0.001f);
+            if (supportsIndirect) {
+                EXPECT_LE(indirectDifference, 0.001f);
+            }
         }
     }
 }
@@ -2329,7 +2399,9 @@ TEST_F(WaterShaderTest, FarOceanPatchesRemoveTheFiniteEdgeDiscardAndRemainSelect
             newlyVisible += shown && finite[offset] <= 0.5f;
             mismatches += shown != (selected[offset] > 0.5f);
             // ROI は有限水域 X=4m の外で、隣接 far パッチの矩形内にある。
-            if (x >= 60 && x < 90 && y >= 32 && y < 96) outsideVisible += shown;
+            if (x >= 60 && x < 90 && y >= 32 && y < 96) {
+                outsideVisible += shown;
+            }
         }
     }
     EXPECT_GT(newlyVisible, 2000u);
@@ -2541,7 +2613,9 @@ TEST_F(WaterShaderTest, AdditionalWaveCountAndPhaseOffsetsChangeProjectedCoverag
                 }
             }
         }
-        if (stats.visible > 0) stats.centerY = ySum / static_cast<double>(stats.visible);
+        if (stats.visible > 0) {
+            stats.centerY = ySum / static_cast<double>(stats.visible);
+        }
         return stats;
     };
     size_t zeroFourMismatches = 0;
@@ -2745,8 +2819,11 @@ TEST_F(WaterShaderTest, HorizonTransmissionUsesDielectricFresnelAtNormalAndObliq
     constexpr float WATER_IOR = 1.333f;
     for (float horizontalDistance : {0.0f, 16.0f}) {
         camera.m_position = {0, 6, -horizontalDistance};
-        if (horizontalDistance > 0.0f) camera.LookAt({0, 0, 0});
-        else camera.m_rotation = math::Quaternion::FromAxisAngle(math::Vector3::RIGHT, math::PI * 0.5f);
+        if (horizontalDistance > 0.0f) {
+            camera.LookAt({0, 0, 0});
+        } else {
+            camera.m_rotation = math::Quaternion::FromAxisAngle(math::Vector3::RIGHT, math::PI * 0.5f);
+        }
         water.wvpMatrix = camera.GetGpuViewProjection();
         const auto pixels = RenderOpticalWater(camera, water, dark, true);
         ASSERT_EQ(pixels.size(), EXTENT * EXTENT * 4u);
@@ -4963,7 +5040,8 @@ TEST_F(WaterShaderTest, ProductionMediumAtlasKeepsFlatAndSlopedTerrainBottomFixe
         for (float time : {0.0f, 1.7f}) {
             water.timeParams.w = time;
             const auto atlas = CaptureProductionMediumAtlas(water, false, 0, false, false, terrain);
-            ASSERT_EQ(atlas.bodyCount, 1u); ASSERT_GT(atlas.tileResolution, 0u);
+            ASSERT_EQ(atlas.bodyCount, 1u);
+            ASSERT_GT(atlas.tileResolution, 0u);
             float maxError = 0, maxWave = 0;
             size_t covered = 0;
             for (uint32_t y = atlas.tileResolution / 4; y < atlas.tileResolution * 3 / 4; ++y) {
@@ -5045,7 +5123,10 @@ TEST_F(WaterShaderTest, ProductionMediumAtlasPreservesSplineCoverageHeightAndExp
     for (uint32_t y = 0; y < wet.tileResolution; ++y) {
         for (uint32_t x = 0; x < wet.tileResolution; ++x) {
             const size_t pixel = (static_cast<size_t>(y) * wet.width + x) * 4u;
-            if (wet.pixels[pixel + 3] < 0.5f) { ++outsideCount; continue; }
+            if (wet.pixels[pixel + 3] < 0.5f) {
+                ++outsideCount;
+                continue;
+            }
             EXPECT_NEAR(wet.pixels[pixel + 1], 2.3f, 0.001f);
             EXPECT_NEAR(dry.pixels[pixel + 1], 0, 0.001f);
             EXPECT_NEAR(dry.pixels[pixel + 3], 1, 0.001f);

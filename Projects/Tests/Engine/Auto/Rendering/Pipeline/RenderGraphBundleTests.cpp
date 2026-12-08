@@ -58,13 +58,13 @@ TEST_F(RenderGraphBundleTest, ExecutePlansFirstAndSkipsPassesWhenPlanFails)
 {
     RG ok;
     int ran = 0;
-    ok.Declaration().AddPass("A", {}, { "Out" }, [&] { ++ran; });
+    ok.Declaration().AddPass("A", {}, {"Out"}, [&] { ++ran; });
     ok.Declaration().SetOutputs({ "Out" });
     EXPECT_TRUE(ok.Execute());
     EXPECT_EQ(ran, 1);
 
     RG broken;
-    broken.Declaration().AddPass("A", {}, { "X" }, [&] { ++ran; });
+    broken.Declaration().AddPass("A", {}, {"X"}, [&] { ++ran; });
     broken.Declaration().SetOutputs({ "Missing" });
     EXPECT_FALSE(broken.Execute());
     EXPECT_EQ(ran, 1);

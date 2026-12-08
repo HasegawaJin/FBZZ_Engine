@@ -52,9 +52,12 @@ std::string MakeSpriteId(
 
 const char* MipFilterToStr(MipFilter f) {
     switch (f) {
-    case MipFilter::Box:     return "Box";
-    case MipFilter::Kaiser:  return "Kaiser";
-    case MipFilter::Lanczos: return "Lanczos";
+    case MipFilter::Box:
+        return "Box";
+    case MipFilter::Kaiser:
+        return "Kaiser";
+    case MipFilter::Lanczos:
+        return "Lanczos";
     }
     return "Kaiser";
 }
@@ -71,9 +74,12 @@ MipFilter StrToMipFilter(std::string_view s) {
 
 const char* AlphaModeToStr(AlphaMode a) {
     switch (a) {
-    case AlphaMode::Straight:     return "Straight";
-    case AlphaMode::Premultiplied: return "Premultiplied";
-    case AlphaMode::None:         return "None";
+    case AlphaMode::Straight:
+        return "Straight";
+    case AlphaMode::Premultiplied:
+        return "Premultiplied";
+    case AlphaMode::None:
+        return "None";
     }
     return "Straight";
 }
@@ -124,13 +130,9 @@ void ReflectSpriteRect(scene::IReflector& reflector, SpriteRect& sprite)
 /// @note sprite_mode / pixels_per_unit / sprites は常に宣言する。Sprite でない型の保存では SaveSettingsTable が書かない。
 void ReflectTextureImportSettings(scene::IReflector& reflector, TextureImportSettings& s)
 {
-    util::NamedEnumField(reflector, "type", s.type,
-        [](TextureType v) { return TEXTURE_TYPE_TABLE.ToString(v, "color"); },
-        [](std::string_view v) { return TEXTURE_TYPE_TABLE.FromStringOr(v, TextureType::Color); });
+    util::NamedEnumField(reflector, "type", s.type, [](TextureType v) { return TEXTURE_TYPE_TABLE.ToString(v, "color"); }, [](std::string_view v) { return TEXTURE_TYPE_TABLE.FromStringOr(v, TextureType::Color); });
     reflector.Field("srgb", s.srgb);
-    util::NamedEnumField(reflector, "compression", s.compression,
-        [](TextureCompression v) { return TEXTURE_COMPRESSION_TABLE.ToString(v, "Auto"); },
-        [](std::string_view v) { return TEXTURE_COMPRESSION_TABLE.FromStringOr(v, TextureCompression::Auto); });
+    util::NamedEnumField(reflector, "compression", s.compression, [](TextureCompression v) { return TEXTURE_COMPRESSION_TABLE.ToString(v, "Auto"); }, [](std::string_view v) { return TEXTURE_COMPRESSION_TABLE.FromStringOr(v, TextureCompression::Auto); });
     util::IntegralField(reflector, "compression_quality", s.compressionQuality);
     reflector.Field("mipmaps", s.mipmaps);
     util::NamedEnumField(reflector, "mip_filter", s.mipFilter, MipFilterToStr, StrToMipFilter);
@@ -139,15 +141,9 @@ void ReflectTextureImportSettings(scene::IReflector& reflector, TextureImportSet
     reflector.Field("normalize_mipmaps", s.normalizeMipmaps);
     reflector.Field("flip_green", s.flipGreen);
     reflector.UInt32Field("max_size", s.maxSize);
-    util::NamedEnumField(reflector, "wrap_u", s.wrapU,
-        [](TextureWrap v) { return TEXTURE_WRAP_TABLE.ToString(v, "Repeat"); },
-        [](std::string_view v) { return TEXTURE_WRAP_TABLE.FromStringOr(v, TextureWrap::Repeat); });
-    util::NamedEnumField(reflector, "wrap_v", s.wrapV,
-        [](TextureWrap v) { return TEXTURE_WRAP_TABLE.ToString(v, "Repeat"); },
-        [](std::string_view v) { return TEXTURE_WRAP_TABLE.FromStringOr(v, TextureWrap::Repeat); });
-    util::NamedEnumField(reflector, "filter", s.filter,
-        [](TextureFilter v) { return TEXTURE_FILTER_TABLE.ToString(v, "Trilinear"); },
-        [](std::string_view v) { return TEXTURE_FILTER_TABLE.FromStringOr(v, TextureFilter::Trilinear); });
+    util::NamedEnumField(reflector, "wrap_u", s.wrapU, [](TextureWrap v) { return TEXTURE_WRAP_TABLE.ToString(v, "Repeat"); }, [](std::string_view v) { return TEXTURE_WRAP_TABLE.FromStringOr(v, TextureWrap::Repeat); });
+    util::NamedEnumField(reflector, "wrap_v", s.wrapV, [](TextureWrap v) { return TEXTURE_WRAP_TABLE.ToString(v, "Repeat"); }, [](std::string_view v) { return TEXTURE_WRAP_TABLE.FromStringOr(v, TextureWrap::Repeat); });
+    util::NamedEnumField(reflector, "filter", s.filter, [](TextureFilter v) { return TEXTURE_FILTER_TABLE.ToString(v, "Trilinear"); }, [](std::string_view v) { return TEXTURE_FILTER_TABLE.FromStringOr(v, TextureFilter::Trilinear); });
     reflector.UInt32Field("aniso", s.anisoLevel);
     util::NamedEnumField(reflector, "alpha_mode", s.alphaMode, AlphaModeToStr, StrToAlphaMode);
     reflector.Field("alpha_dither", s.alphaDither);
@@ -310,9 +306,7 @@ bool TexDescSerializer::Load(const std::string& absPath, TextureAsset& outAsset)
     // 既定値は型ごとに違うため、type だけ先に読んで既定値を入れてから全キーを読む。
     util::TomlReadReflector typeReader(*tex);
     TextureType type = s.type;
-    util::NamedEnumField(typeReader, "type", type,
-        [](TextureType v) { return TEXTURE_TYPE_TABLE.ToString(v, "color"); },
-        [](std::string_view v) { return TEXTURE_TYPE_TABLE.FromStringOr(v, TextureType::Color); });
+    util::NamedEnumField(typeReader, "type", type, [](TextureType v) { return TEXTURE_TYPE_TABLE.ToString(v, "color"); }, [](std::string_view v) { return TEXTURE_TYPE_TABLE.FromStringOr(v, TextureType::Color); });
     s = DefaultSettingsForType(type);
 
     util::TomlReadReflector reader(*tex);

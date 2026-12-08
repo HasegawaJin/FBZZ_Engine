@@ -52,7 +52,9 @@ protected:
         const std::filesystem::path dir = CrashesDir() / name;
         std::filesystem::create_directories(dir);
         std::ofstream(dir / "report.txt") << "FBZZ crash report\r\nwhat:    " << what << "\r\n";
-        if (reported) std::ofstream(dir / "reported");
+        if (reported) {
+            std::ofstream(dir / "reported");
+        }
     }
 
     [[nodiscard]] std::filesystem::path CrashesDir() const { return temp.Path() / "Saved" / "Crashes"; }

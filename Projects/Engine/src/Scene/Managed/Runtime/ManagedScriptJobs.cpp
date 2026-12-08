@@ -71,7 +71,11 @@ struct Job {
     ScriptEventToken subscription;
     ScriptEventToken nativeSubscription;
 };
-std::map<uint64_t, Job>& Jobs() { static std::map<uint64_t, Job> jobs; return jobs; }
+std::map<uint64_t, Job>& Jobs()
+{
+    static std::map<uint64_t, Job> jobs;
+    return jobs;
+}
 bool Live(const Job& job)
 {
     return job.owner && job.owner->Generation() == job.generation && job.owner->HasLiveContext()
@@ -164,7 +168,10 @@ ManagedBridgeStatus SubscribeManagedEvent(ManagedScriptAdapter& owner, uint64_t 
         return ManagedBridgeStatus::CAPACITY_LIMIT;
     }
     Job job;
-    job.owner = &owner; job.generation = owner.Generation(); job.token = token; job.kind = 4;
+    job.owner = &owner;
+    job.generation = owner.Generation();
+    job.token = token;
+    job.kind = 4;
     job.subscription = ScriptEventBus::SubscribeRaw(&owner, channel, [token](const void* value) {
         const auto found = Jobs().find(token);
         if (found == Jobs().end() || !Live(found->second)) {
@@ -222,7 +229,10 @@ void TickManagedJobs(Scene& scene, float scaledDelta, float unscaledDelta)
         if (found == Jobs().end()) {
             continue;
         }
-        if (!Live(found->second)) { CancelManagedOwner(*found->second.owner); continue; }
+        if (!Live(found->second)) {
+            CancelManagedOwner(*found->second.owner);
+            continue;
+        }
         Job& job = found->second;
         const double delta = job.unscaled ? unscaledDelta : scaledDelta;
         bool completed = true;
@@ -238,7 +248,10 @@ void TickManagedJobs(Scene& scene, float scaledDelta, float unscaledDelta)
             if (job.remaining > 0) {
                 continue;
             }
-            if (job.kind == 2) { job.remaining += job.interval; completed = false; }
+            if (job.kind == 2) {
+                job.remaining += job.interval;
+                completed = false;
+            }
         }
         const Job snapshot = job;
         if (completed) {

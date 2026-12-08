@@ -71,15 +71,23 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
         renderer::SetShaderPathResolver(nullptr);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
     }
 
     void BeginFrame()
@@ -211,7 +219,10 @@ private:
 /// @brief Traces submeshes transformed instances and purpose masks after retirement.
 TEST_F(RayTracingTest, TracesSubmeshesTransformedInstancesAndPurposeMasksAfterRetirement)
 {
-    struct TestVertex { float padding; math::Vector3 position; };
+    struct TestVertex {
+        float padding;
+        math::Vector3 position;
+    };
     const TestVertex vertices[] = {{0, {99, 99, 99}}, {0, {-2.75f, -0.75f, 3}},
         {0, {-2, 0.75f, 3}}, {0, {-1.25f, -0.75f, 3}}, {0, {1.25f, -0.75f, 6}},
         {0, {2, 0.75f, 6}}, {0, {2.75f, -0.75f, 6}}};
@@ -687,25 +698,34 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     const auto target = resources.RenderTargets().Create(4, 1, {1, renderer::Format::RGBA16F, false});
     const auto pipeline = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
-    struct MaterialConstants { float uv[2]{0.5f, 0.5f}; uint32_t mode = 0, reserved = 0; } constants;
+    struct MaterialConstants {
+        float uv[2]{0.5f, 0.5f};
+        uint32_t mode = 0, reserved = 0;
+    } constants;
     const auto cb = resources.Buffers().CreateConstant(sizeof(constants));
     resources.Update(cb, &constants, sizeof(constants));
     ASSERT_TRUE(copy && output && target && pipeline && cb && texture && replacement);
     const auto readSurface = [&](const renderer::RaySceneGpu& gpu) {
         renderer::ComputeCall call;
-        call.shader = shader; call.constantBuffers[0] = cb;
-        call.srvBuffers[14] = gpu.surfaceMaterials; call.uavOutputs[0] = output;
+        call.shader = shader;
+        call.constantBuffers[0] = cb;
+        call.srvBuffers[14] = gpu.surfaceMaterials;
+        call.uavOutputs[0] = output;
         call.indirectReadTextures = gpu.readTextures;
         device.Dispatch(call, resources);
         device.SetRenderTarget(target, resources);
         renderer::DrawCall draw;
-        draw.shader = copy; draw.pipelineState = pipeline; draw.vertexCount = 3; draw.textures[5] = output;
+        draw.shader = copy;
+        draw.pipelineState = pipeline;
+        draw.vertexCount = 3;
+        draw.textures[5] = output;
         device.Submit(draw, resources);
         EndFrame();
         std::vector<float> result;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(target, resources, result, width, height));
-        EXPECT_EQ(width, 4u); EXPECT_EQ(height, 1u);
+        EXPECT_EQ(width, 4u);
+        EXPECT_EQ(height, 1u);
         return result;
     };
     BeginFrame();
@@ -714,7 +734,8 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     EXPECT_EQ(first.readTextures, (std::vector{texture}));
     const auto before = readSurface(first);
     ASSERT_EQ(before.size(), 16u);
-    EXPECT_NEAR(before[0], 1, 0.0005f); EXPECT_NEAR(before[1], 0, 0.0001f);
+    EXPECT_NEAR(before[0], 1, 0.0005f);
+    EXPECT_NEAR(before[1], 0, 0.0001f);
     const auto firstVersion = material.textures[0].contentVersion;
     const auto firstDescriptor = resources.Get(texture)->GetBindlessIndex();
     ASSERT_TRUE(resources.Textures().ReplaceContents(texture, replacement));
@@ -726,17 +747,22 @@ TEST_F(RayTracingTest, SameHandleTextureReplacementRejectsStaleContentAndUpdates
     material.textures[0].contentVersion = resources.Get(texture)->GetContentVersion();
     const auto updated = cache.Prepare(scene, context);
     ASSERT_TRUE(updated.ready);
-    EXPECT_EQ(updated.topLevel, first.topLevel); EXPECT_EQ(updated.hitRecords, first.hitRecords);
+    EXPECT_EQ(updated.topLevel, first.topLevel);
+    EXPECT_EQ(updated.hitRecords, first.hitRecords);
     // Capture has completed the old fence; descriptor reuse keeps the packed GPU record unchanged without retaining old texture contents.
     if (resources.Get(texture)->GetBindlessIndex() != firstDescriptor)
         EXPECT_NE(updated.surfaceMaterials, first.surfaceMaterials);
-    else EXPECT_EQ(updated.surfaceMaterials, first.surfaceMaterials);
-    EXPECT_EQ(updated.builtBottomLevels, 0u); EXPECT_FALSE(updated.builtTopLevel);
+    else {
+        EXPECT_EQ(updated.surfaceMaterials, first.surfaceMaterials);
+    }
+    EXPECT_EQ(updated.builtBottomLevels, 0u);
+    EXPECT_FALSE(updated.builtTopLevel);
     EXPECT_EQ(updated.readTextures, first.readTextures);
     EXPECT_EQ(cache.BottomLevelCount(), 1u);
     const auto after = readSurface(updated);
     ASSERT_EQ(after.size(), 16u);
-    EXPECT_NEAR(after[0], 0, 0.0001f); EXPECT_NEAR(after[1], 1, 0.0005f);
+    EXPECT_NEAR(after[0], 0, 0.0001f);
+    EXPECT_NEAR(after[1], 1, 0.0005f);
     cache.Release(resources);
 }
 

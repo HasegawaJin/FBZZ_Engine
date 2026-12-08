@@ -56,10 +56,14 @@ private:
     static const char* LevelPrefix(LogLevel level)
     {
         switch (level) {
-        case LogLevel::DEBUG:     return "[DEBUG] ";
-        case LogLevel::INFO:      return "[INFO]  ";
-        case LogLevel::WARNING:   return "[WARN]  ";
-        case LogLevel::LOG_ERROR: return "[ERROR] ";
+        case LogLevel::DEBUG:
+            return "[DEBUG] ";
+        case LogLevel::INFO:
+            return "[INFO]  ";
+        case LogLevel::WARNING:
+            return "[WARN]  ";
+        case LogLevel::LOG_ERROR:
+            return "[ERROR] ";
         }
         return "";
     }

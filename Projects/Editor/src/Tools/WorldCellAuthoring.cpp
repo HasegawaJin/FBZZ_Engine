@@ -134,7 +134,8 @@ OpData PartitionData(EditorContext& ctx, const scene::GameObject& node, const Pa
     data.Set("maxConcurrentReads", c.maxConcurrentLoads);
     data.Set("maxCommitsPerUpdate", c.maxPublishesPerFrame);
     data.Set("streamInEditor", c.streamInEditor);
-    std::string path, text, error; scene::WorldPartitionManifest manifest;
+    std::string path, text, error;
+    scene::WorldPartitionManifest manifest;
     const bool saved = ProjectAssetPath(ctx, c.manifestPath, path) && util::file_io::ReadText(path, text)
         && scene::DeserializeWorldPartitionManifest(text, manifest, error);
     data.Set("persisted", saved);
@@ -213,7 +214,12 @@ OpResult ConfigureWorldCells(OpContext& context, const OpArgs& args)
         result.noChange = true;
         return result;
     }
-    struct State { std::string id; bool applied = false; scene::EntityID entity; uint64_t lifetime = 0; };
+    struct State {
+        std::string id;
+        bool applied = false;
+        scene::EntityID entity;
+        uint64_t lifetime = 0;
+    };
     auto state = std::make_shared<State>();
     if (node) {
         state->id = node->instanceId;
@@ -307,8 +313,7 @@ OpResult ConfigureWorldCells(OpContext& context, const OpArgs& args)
         ctx.sceneDirty = true;
         return true;
     };
-    auto command = std::make_unique<CheckedLambdaCommand>("Configure World Partition",
-        [apply](std::string& reason) { return apply(true, reason); }, [apply](std::string& reason) { return apply(false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Configure World Partition", [apply](std::string& reason) { return apply(true, reason); }, [apply](std::string& reason) { return apply(false, reason); });
     if (!command->TryExecute(error)) {
         return OpResult::Err("CONFIGURE_FAILED", error);
     }
@@ -368,7 +373,8 @@ OpResult ControlWorldStreaming(OpContext& context, const OpArgs& args)
     if (!ctx.activeScene) {
         return OpResult::Err("NO_SCENE", "No active scene");
     }
-    std::string error; auto* node = PartitionNode(ctx, args.GetString("partition"), error);
+    std::string error;
+    auto* node = PartitionNode(ctx, args.GetString("partition"), error);
     if (!node) {
         return OpResult::Err("NO_PARTITION", error);
     }
@@ -390,7 +396,8 @@ OpResult ControlWorldStreaming(OpContext& context, const OpArgs& args)
         runtime.Reset();
         return InspectWorldStreaming(context, args);
     }
-    std::string manifestFile;scene::WorldPartitionManifest manifest;
+    std::string manifestFile;
+    scene::WorldPartitionManifest manifest;
     if(!ProjectAssetPath(ctx,component.manifestPath,manifestFile)||!scene::LoadWorldPartitionManifest(manifestFile,manifest,error)) {
         return OpResult::Err("OPEN_FAILED",error.empty()?"Invalid project manifest":error);
     }

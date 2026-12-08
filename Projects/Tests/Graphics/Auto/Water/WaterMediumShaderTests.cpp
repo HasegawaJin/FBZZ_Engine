@@ -817,7 +817,8 @@ TEST_F(WaterMediumShaderTest, CertifiedDeepSourceKeepsExactDryIntervals)
     body.certifiedWaveDisplacement = 0.5f;
     body.exclusions.push_back({math::Vector4{1,0,0,0}, math::Vector4{0,1,0,2},
         math::Vector4{0,0,1,0}, math::Vector4{2,2,1,0}});
-    SetMedium({body}); SetAtlas(0, 5, 1, 1);
+    SetMedium({body});
+    SetAtlas(0, 5, 1, 1);
     const auto beer = Query({-6,-2,0}, 1, {1,0,0}, 12);
     EXPECT_NEAR(beer.x, std::exp(-0.3f * 8), 0.02f);
     EXPECT_NEAR(beer.z, std::exp(-0.35f * 8), 0.02f);
@@ -826,8 +827,10 @@ TEST_F(WaterMediumShaderTest, CertifiedDeepSourceKeepsExactDryIntervals)
 /// @brief Certified source still clips the surface and bottom.
 TEST_F(WaterMediumShaderTest, CertifiedSourceStillClipsTheSurfaceAndBottom)
 {
-    WaterMediumProbeBody body; body.certifiedWaveDisplacement = 0.5f;
-    SetMedium({body}); SetAtlas(0, 5, 1, 1);
+    WaterMediumProbeBody body;
+    body.certifiedWaveDisplacement = 0.5f;
+    SetMedium({body});
+    SetAtlas(0, 5, 1, 1);
     EXPECT_NEAR(Query({0,-2,0}, 1, {0,1,0}, 8).x, std::exp(-0.3f * 2), 0.015f);
     EXPECT_NEAR(Query({0,-2,0}, 1, {0,-1,0}, 8).x, std::exp(-0.3f * 3), 0.015f);
 }
@@ -835,8 +838,11 @@ TEST_F(WaterMediumShaderTest, CertifiedSourceStillClipsTheSurfaceAndBottom)
 /// @brief Certified source rejects variable depth proofs.
 TEST_F(WaterMediumShaderTest, CertifiedSourceRejectsVariableDepthProofs)
 {
-    WaterMediumProbeBody body; body.certifiedWaveDisplacement = 0.5f; body.variableDepth = true;
-    SetMedium({body}); SetAtlas(0, 2, 1, 1);
+    WaterMediumProbeBody body;
+    body.certifiedWaveDisplacement = 0.5f;
+    body.variableDepth = true;
+    SetMedium({body});
+    SetAtlas(0, 2, 1, 1);
     EXPECT_NEAR(Query({0,-1,0}, 1, {0,-1,0}, 8).x, std::exp(-0.3f), 0.02f);
 }
 

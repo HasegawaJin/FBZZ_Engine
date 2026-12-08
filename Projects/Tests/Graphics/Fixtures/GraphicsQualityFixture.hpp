@@ -38,7 +38,12 @@
 namespace fbzz::tests {
 namespace r = renderer;
 struct GraphicsQualityPlatformState;
-struct QualityConstants { uint32_t mode = 0; float value = 0; uint32_t blocked = 0; float reserved = 0; };
+struct QualityConstants {
+    uint32_t mode = 0;
+    float value = 0;
+    uint32_t blocked = 0;
+    float reserved = 0;
+};
 inline std::filesystem::path ResolveQualityShader(const std::filesystem::path& requested)
 {
     return testkit::ResolveShaderPath(requested, FBZZ_GRAPHICS_SHADER_ROOT);
@@ -51,7 +56,9 @@ protected:
     void TearDown() override;
     void Begin()
     {
-        m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_open = true;
+        m_resources->Lifetime().AdvanceFrame();
+        m_bundle.renderer->BeginFrame();
+        m_open = true;
         const auto camera = r::MakeCameraFrameCB(m_camera, 0, 0);
         m_resources->Update(m_frame, &camera, sizeof(camera));
         const auto post = r::MakeScreenPostProcCB(8, 8);
@@ -63,11 +70,15 @@ protected:
     void End()
     {
         m_bundle.renderer->SetRenderTarget({}, *m_resources);
-        m_bundle.renderer->EndFrame(); m_open = false;
+        m_bundle.renderer->EndFrame();
+        m_open = false;
     }
     r::DrawCall Draw(r::ResourceHandle<r::ShaderTag> shader)
     {
-        r::DrawCall draw; draw.shader = shader; draw.pipelineState = m_opaque; draw.vertexCount = 3;
+        r::DrawCall draw;
+        draw.shader = shader;
+        draw.pipelineState = m_opaque;
+        draw.vertexCount = 3;
         draw.constantBuffers[0] = m_frame;
         // b2 の内容はシェーダーごとに異なる。テスト用プローブと TAA にだけ、それぞれの定数を渡す。
         if (shader == m_probe) {
@@ -75,7 +86,8 @@ protected:
         } else if (shader == m_taa) {
             draw.constantBuffers[r::cb::TAA_CYCLE] = m_taaCycle;
         }
-        draw.constantBuffers[5] = m_post; draw.constantBuffers[8] = m_advanced;
+        draw.constantBuffers[5] = m_post;
+        draw.constantBuffers[8] = m_advanced;
         return draw;
     }
     void Probe(r::ResourceHandle<r::RenderTargetTag> target, QualityConstants constants)
@@ -84,15 +96,19 @@ protected:
         m_bundle.renderer->SetRenderTarget(target, *m_resources);
         auto draw = Draw(m_probe);
         draw.textures[17] = m_resources->RenderTargets().GetCubemapTexture(m_cube);
-        draw.textures[18] = m_white; draw.textures[22] = m_sh;
+        draw.textures[18] = m_white;
+        draw.textures[22] = m_sh;
         draw.indirectReadTextures[0] = m_visibility;
         m_bundle.renderer->Submit(draw, *m_resources);
     }
     math::Vector4 Read()
     {
-        std::vector<float> pixels; uint32_t width = 0, height = 0;
-        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_output, *m_resources, pixels, width, height)
-            || width != 8 || height != 8) { ADD_FAILURE() << "Readback failed"; return {}; }
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_output, *m_resources, pixels, width, height) || width != 8 || height != 8) {
+            ADD_FAILURE() << "Readback failed";
+            return {};
+        }
         const auto i = (4 * 8 + 4) * 4;
         return {pixels[i],pixels[i+1],pixels[i+2],pixels[i+3]};
     }
@@ -100,8 +116,10 @@ protected:
                      bool sampled = false)
     {
         const auto camera = r::MakeCameraFrameCB(m_camera, 0, 0);
-        m_data.taaFeedback = 0.9f; m_data.prevViewProjection = camera.viewProjection;
-        Begin(); Probe(m_history, {0, historyDepth});
+        m_data.taaFeedback = 0.9f;
+        m_data.prevViewProjection = camera.viewProjection;
+        Begin();
+        Probe(m_history, {0, historyDepth});
         r::ResourceHandle<r::RenderTargetTag> motion;
         if (previousNdcDepth >= 0.0f) {
             motion = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
@@ -109,7 +127,9 @@ protected:
             m_bundle.renderer->Clear({0,0,1,previousNdcDepth});
         }
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-        auto draw = Draw(m_taa); draw.textures[5] = m_current; draw.textures[7] = m_depth;
+        auto draw = Draw(m_taa);
+        draw.textures[5] = m_current;
+        draw.textures[7] = m_depth;
         if (sampled) {
             const std::array<uint8_t, 4> black{0, 0, 0, 255};
             draw.textures[5] = m_resources->Textures().Create(black.data(), 1, 1);
@@ -121,9 +141,14 @@ protected:
         }
         draw.textures[21] = m_resources->RenderTargets().GetColorTexture(m_history, 0);
         draw.textures[6] = m_resources->RenderTargets().GetColorTexture(m_history, 1);
-        if (reactive) draw.textures[9] = m_white;
-        if (motion.IsValid()) draw.textures[26] = m_resources->RenderTargets().GetColorTexture(motion, 0);
-        m_bundle.renderer->Submit(draw, *m_resources); End();
+        if (reactive) {
+            draw.textures[9] = m_white;
+        }
+        if (motion.IsValid()) {
+            draw.textures[26] = m_resources->RenderTargets().GetColorTexture(motion, 0);
+        }
+        m_bundle.renderer->Submit(draw, *m_resources);
+        End();
         return Read();
     }
     math::Vector4 TaaCurrentRampAtJitter(float jitterPixels)
@@ -143,8 +168,11 @@ protected:
         const auto frame = r::MakeCameraFrameCB(m_camera, m_data.taaJitterX, 0.0f);
         m_resources->Update(m_frame, &frame, sizeof(frame));
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
-        auto draw = Draw(m_taa); draw.textures[5] = current; draw.textures[7] = m_depth;
-        m_bundle.renderer->Submit(draw, *m_resources); End();
+        auto draw = Draw(m_taa);
+        draw.textures[5] = current;
+        draw.textures[7] = m_depth;
+        m_bundle.renderer->Submit(draw, *m_resources);
+        End();
         return Read();
     }
     struct TaaSilhouetteReadback {
@@ -168,12 +196,15 @@ protected:
                              bool reactive = false, float brightness = 1.0f, float fade = 0.0f)
     {
         const auto camera = r::MakeCameraFrameCB(m_camera, 0, 0);
-        m_data.taaFeedback = 0.9f; m_data.prevViewProjection = camera.viewProjection;
+        m_data.taaFeedback = 0.9f;
+        m_data.prevViewProjection = camera.viewProjection;
         const auto radiance = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
         Begin();
         auto post = r::MakeScreenPostProcCB(8, 8);
-        post.exposure = 1.0f; post.saturation = 1.0f;
-        post.userBrightness = brightness; post.screenFadeAlpha = fade;
+        post.exposure = 1.0f;
+        post.saturation = 1.0f;
+        post.userBrightness = brightness;
+        post.screenFadeAlpha = fade;
         m_resources->Update(m_post, &post, sizeof(post));
         m_bundle.renderer->SetRenderTarget(radiance, *m_resources);
         m_bundle.renderer->Clear({current.x, current.y, current.z, 1});
@@ -186,12 +217,16 @@ protected:
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
         auto draw = Draw(m_taa);
         draw.constantBuffers[9] = constants;
-        draw.textures[5] = m_current; draw.textures[7] = m_depth;
+        draw.textures[5] = m_current;
+        draw.textures[7] = m_depth;
         draw.textures[8] = m_resources->RenderTargets().GetColorTexture(radiance, 0);
         draw.textures[21] = m_resources->RenderTargets().GetColorTexture(m_history, 0);
         draw.textures[6] = m_resources->RenderTargets().GetColorTexture(m_history, 1);
-        if (reactive) draw.textures[9] = m_white;
-        m_bundle.renderer->Submit(draw, *m_resources); End();
+        if (reactive) {
+            draw.textures[9] = m_white;
+        }
+        m_bundle.renderer->Submit(draw, *m_resources);
+        End();
         return Read();
     }
     math::Vector4 CompositeRadiance(math::Vector3 radiance, float brightness = 1.0f, float fade = 0.0f)
@@ -200,15 +235,19 @@ protected:
         const auto source = m_resources->RenderTargets().Create(8, 8, {1, r::Format::RGBA16F, false});
         Begin();
         auto post = r::MakeScreenPostProcCB(8, 8);
-        post.exposure = 1.0f; post.saturation = 1.0f;
-        post.userBrightness = brightness; post.screenFadeAlpha = fade;
+        post.exposure = 1.0f;
+        post.saturation = 1.0f;
+        post.userBrightness = brightness;
+        post.screenFadeAlpha = fade;
         m_resources->Update(m_post, &post, sizeof(post));
         m_bundle.renderer->SetRenderTarget(source, *m_resources);
         m_bundle.renderer->Clear({radiance.x, radiance.y, radiance.z, 1});
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
         auto draw = Draw(shader);
-        draw.textures[5] = m_resources->RenderTargets().GetColorTexture(source, 0); draw.textures[7] = m_depth;
-        m_bundle.renderer->Submit(draw, *m_resources); End();
+        draw.textures[5] = m_resources->RenderTargets().GetColorTexture(source, 0);
+        draw.textures[7] = m_depth;
+        m_bundle.renderer->Submit(draw, *m_resources);
+        End();
         return Read();
     }
     math::Vector4 TaaSpatial(uint32_t edge)
@@ -246,29 +285,42 @@ protected:
         m_bundle.renderer->SetRenderTarget(m_output, *m_resources);
         auto draw = Draw(m_taa);
         draw.constantBuffers[9] = constants;
-        draw.textures[5] = m_current; draw.textures[7] = surfaceDepth; draw.textures[8] = current;
-        draw.textures[11] = surfaceMaterial; draw.textures[12] = surfaceNormal; draw.textures[13] = surfaceDepth;
-        m_bundle.renderer->Submit(draw, *m_resources); End();
+        draw.textures[5] = m_current;
+        draw.textures[7] = surfaceDepth;
+        draw.textures[8] = current;
+        draw.textures[11] = surfaceMaterial;
+        draw.textures[12] = surfaceNormal;
+        draw.textures[13] = surfaceDepth;
+        m_bundle.renderer->Submit(draw, *m_resources);
+        End();
         return Read();
     }
     math::Vector4 Gi(uint32_t blocked, bool visibility)
     {
         m_data.probeVolumes[0].boxMin = {-1,-1,-1};
         m_data.probeVolumes[0].invSize = {0.5f,0.5f,0.5f};
-        m_data.probeVolumes[0].grid[0] = 2; m_data.probeVolumes[0].intensity = 1;
+        m_data.probeVolumes[0].grid[0] = 2;
+        m_data.probeVolumes[0].intensity = 1;
         m_data.probeVisibilityIndices[0] = visibility ? m_resources->Get(m_visibility)->GetBindlessIndex() : r::INVALID_BINDLESS_INDEX;
         Begin();
         const QualityConstants constants{0,0,blocked};
         m_resources->Update(m_quality, &constants, sizeof(constants));
-        r::ComputeCall fill; fill.shader = m_fill; fill.constantBuffers[2] = m_quality;
-        fill.uavOutputs[0] = m_sh; fill.uavOutputs[1] = m_visibility; fill.dispatchX = 2;
+        r::ComputeCall fill;
+        fill.shader = m_fill;
+        fill.constantBuffers[2] = m_quality;
+        fill.uavOutputs[0] = m_sh;
+        fill.uavOutputs[1] = m_visibility;
+        fill.dispatchX = 2;
         m_bundle.renderer->Dispatch(fill, *m_resources);
-        Probe(m_output, {3}); End(); return Read();
+        Probe(m_output, {3});
+        End();
+        return Read();
     }
     void OnLog(const core::LogEntry& entry) override
     {
         if (entry.message.starts_with("  [WARNING]") || entry.message.starts_with("  [ERROR]") || entry.message.starts_with("  [CORRUPTION]")) {
-            ++m_validationFailures; ADD_FAILURE() << entry.message;
+            ++m_validationFailures;
+            ADD_FAILURE() << entry.message;
         }
     }
     r::RendererBundle m_bundle;

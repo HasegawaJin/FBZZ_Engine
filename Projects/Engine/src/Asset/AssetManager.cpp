@@ -299,7 +299,10 @@ AssetManagerState& GetAssetManagerState() noexcept
 
 namespace {
 /// @brief 全状態への短縮入口。状態の実体と各フィールドの意味は AssetManagerState.hpp にある。
-inline detail::AssetManagerState& Mgr() noexcept { return detail::GetAssetManagerState(); }
+inline detail::AssetManagerState& Mgr() noexcept
+{
+    return detail::GetAssetManagerState();
+}
 } // namespace
 
 /// @name 速度場アセットの寿命通知
@@ -311,9 +314,18 @@ void AssetManager::SetVectorFieldObserver(const VectorFieldObserver& observer)
 
 /// @name DLL 境界ヘルパー
 
-bool                       AssetManager::S_init() noexcept { return Mgr().initialized; }
-const std::string&         AssetManager::S_base() noexcept { return Mgr().basePath; }
-renderer::ResourceManager* AssetManager::S_res()  noexcept { return Mgr().resources; }
+bool AssetManager::S_init() noexcept
+{
+    return Mgr().initialized;
+}
+const std::string& AssetManager::S_base() noexcept
+{
+    return Mgr().basePath;
+}
+renderer::ResourceManager* AssetManager::S_res() noexcept
+{
+    return Mgr().resources;
+}
 
 /// @name パスユーティリティ
 
@@ -850,13 +862,33 @@ void AssetManager::NotifyStreamerUnloaded(std::string_view typeName, const std::
     AssetStreamer::Engine().NotifyUnloaded(typeName, key);
 }
 
-#define FBZZ_ASSET_TYPE(Type, Importer, Reloadable) \
-    template<> AssetStore<Type>& AssetStore<Type>::Get() { static AssetStore<Type> store; return store; } \
-    template<> void AssetManager::RegisterImporter<Type>(std::unique_ptr<IAssetImporter<Type>> importer) \
-    { AssetStore<Type>::Get().importer = std::move(importer); } \
-    template<> AssetHandle<Type> AssetManager::Load<Type>(const std::string& path) { return LoadFromStore<Type>(path); } \
-    template<> Type* AssetManager::Get<Type>(AssetHandle<Type> handle) { return GetFromStore<Type>(handle); } \
-    template<> void AssetManager::Unload<Type>(const std::string& path) { UnloadFromStore<Type>(path); }
+#define FBZZ_ASSET_TYPE(Type, Importer, Reloadable)                                           \
+    template <>                                                                               \
+    AssetStore<Type>& AssetStore<Type>::Get()                                                 \
+    {                                                                                         \
+        static AssetStore<Type> store;                                                        \
+        return store;                                                                         \
+    }                                                                                         \
+    template <>                                                                               \
+    void AssetManager::RegisterImporter<Type>(std::unique_ptr<IAssetImporter<Type>> importer) \
+    {                                                                                         \
+        AssetStore<Type>::Get().importer = std::move(importer);                               \
+    }                                                                                         \
+    template <>                                                                               \
+    AssetHandle<Type> AssetManager::Load<Type>(const std::string& path)                       \
+    {                                                                                         \
+        return LoadFromStore<Type>(path);                                                     \
+    }                                                                                         \
+    template <>                                                                               \
+    Type* AssetManager::Get<Type>(AssetHandle<Type> handle)                                   \
+    {                                                                                         \
+        return GetFromStore<Type>(handle);                                                    \
+    }                                                                                         \
+    template <>                                                                               \
+    void AssetManager::Unload<Type>(const std::string& path)                                  \
+    {                                                                                         \
+        UnloadFromStore<Type>(path);                                                          \
+    }
 #include <Engine/Asset/Registry/AssetTypes.inl>
 #undef FBZZ_ASSET_TYPE
 
@@ -871,9 +903,18 @@ void AssetManager::FlushFailed()
     ++Mgr().assetGeneration;
 }
 
-int AssetManager::GetFlushGeneration() { return Mgr().flushGeneration; }
-int  AssetManager::GetAssetGeneration()  { return Mgr().assetGeneration; }
-void AssetManager::BumpAssetGeneration() { ++Mgr().assetGeneration; }
+int AssetManager::GetFlushGeneration()
+{
+    return Mgr().flushGeneration;
+}
+int AssetManager::GetAssetGeneration()
+{
+    return Mgr().assetGeneration;
+}
+void AssetManager::BumpAssetGeneration()
+{
+    ++Mgr().assetGeneration;
+}
 
 /// @brief 監視イベントの絶対パスと、キャッシュキーを解決した実パスを同じ土俵で比べる。
 /// @note キャッシュキーは `guid:...` / `Assets/...` / 絶対パスが混在し、解決結果も区切り
@@ -898,10 +939,16 @@ int AssetManager::ReloadFromStore(const std::string& absPath)
         // エラーログを出すが、ここはファイルが変わるたびに全キャッシュを走査するので
         // 触ると 1 回の保存でログが件数分あふれる。参照が切れたままの項目の掃除は
         // FlushFailed の役目。
-        if (!it->second.IsValid() && AssetDatabase::IsGuidRef(it->first)) { ++it; continue; }
+        if (!it->second.IsValid() && AssetDatabase::IsGuidRef(it->first)) {
+            ++it;
+            continue;
+        }
 
         const std::string resolved = ResolvePath(it->first, Mgr().basePath);
-        if (!SameFilePathCI(resolved, absPath)) { ++it; continue; }
+        if (!SameFilePathCI(resolved, absPath)) {
+            ++it;
+            continue;
+        }
 
         // 失敗として焼き付いている項目は、消しておけば次の Load が取り直す。
         if (!it->second.IsValid()) {

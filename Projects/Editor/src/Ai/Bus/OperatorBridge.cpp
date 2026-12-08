@@ -24,9 +24,12 @@ namespace {
 const char* KindName(OpKind kind)
 {
     switch (kind) {
-    case OpKind::Query:    return "query";
-    case OpKind::Action:   return "action";
-    case OpKind::Mutation: return "mutation";
+    case OpKind::Query:
+        return "query";
+    case OpKind::Action:
+        return "action";
+    case OpKind::Mutation:
+        return "mutation";
     }
     return "action";
 }
@@ -34,13 +37,20 @@ const char* KindName(OpKind kind)
 const char* ParamTypeName(OpParamType type)
 {
     switch (type) {
-    case OpParamType::Bool:   return "bool";
-    case OpParamType::Int:    return "int";
-    case OpParamType::Float:  return "float";
-    case OpParamType::String: return "string";
-    case OpParamType::Vec3:   return "vec3";
-    case OpParamType::NodeId: return "nodeId";
-    case OpParamType::Data:   return "data";
+    case OpParamType::Bool:
+        return "bool";
+    case OpParamType::Int:
+        return "int";
+    case OpParamType::Float:
+        return "float";
+    case OpParamType::String:
+        return "string";
+    case OpParamType::Vec3:
+        return "vec3";
+    case OpParamType::NodeId:
+        return "nodeId";
+    case OpParamType::Data:
+        return "data";
     }
     return "string";
 }
@@ -265,10 +275,14 @@ bool ConvertArgs(const EditorOperator& op, const JsonValue* argsValue,
 const char* DialogName(const EditorOperator& op)
 {
     switch (op.dialog) {
-    case OpDialog::NONE: return "none";
-    case OpDialog::POSSIBLE: return "possible";
-    case OpDialog::REQUIRED: return "required";
-    case OpDialog::UNSPECIFIED: return op.kind == OpKind::Query ? "none" : "unknown";
+    case OpDialog::NONE:
+        return "none";
+    case OpDialog::POSSIBLE:
+        return "possible";
+    case OpDialog::REQUIRED:
+        return "required";
+    case OpDialog::UNSPECIFIED:
+        return op.kind == OpKind::Query ? "none" : "unknown";
     }
     return "unknown";
 }

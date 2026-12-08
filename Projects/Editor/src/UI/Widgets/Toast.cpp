@@ -35,11 +35,15 @@ namespace {
 ImVec4 AccentColor(Toast::Level level)
 {
     switch (level) {
-    case Toast::Level::Success: return { 0.32f, 0.82f, 0.42f, 1.0f };
-    case Toast::Level::Warning: return { 0.95f, 0.68f, 0.20f, 1.0f };
-    case Toast::Level::Error:   return { 0.93f, 0.36f, 0.34f, 1.0f };
+    case Toast::Level::Success:
+        return {0.32f, 0.82f, 0.42f, 1.0f};
+    case Toast::Level::Warning:
+        return {0.95f, 0.68f, 0.20f, 1.0f};
+    case Toast::Level::Error:
+        return {0.93f, 0.36f, 0.34f, 1.0f};
     case Toast::Level::Info:
-    default:                    return { 0.35f, 0.62f, 0.95f, 1.0f };
+    default:
+        return {0.35f, 0.62f, 0.95f, 1.0f};
     }
 }
 
@@ -48,12 +52,16 @@ const char* Glyph(Toast::Level level)
 {
     switch (level) {
     // ✓
-    case Toast::Level::Success: return "\xE2\x9C\x93";
-    case Toast::Level::Warning: return "!";
+    case Toast::Level::Success:
+        return "\xE2\x9C\x93";
+    case Toast::Level::Warning:
+        return "!";
     // ×
-    case Toast::Level::Error:   return "\xC3\x97";
+    case Toast::Level::Error:
+        return "\xC3\x97";
     case Toast::Level::Info:
-    default:                    return "i";
+    default:
+        return "i";
     }
 }
 

@@ -102,8 +102,7 @@ namespace fbzz::physics::world_query_detail
 
         switch (collider.GetType())
         {
-        case ColliderType::SPHERE:
-        {
+        case ColliderType::SPHERE: {
             const auto& sphere = static_cast<const SphereCollider&>(collider);
             const float combinedRadius = radius + sphere.m_radius;
             return (center - sphere.GetAABB().Center()).LengthSq() <= combinedRadius * combinedRadius;
@@ -117,8 +116,7 @@ namespace fbzz::physics::world_query_detail
             return DistanceSquaredToBounds(center, collider.GetAABB()) <= radius * radius;
         case ColliderType::CAPSULE:
             return SphereOverlapsCapsule(center, radius, static_cast<const CapsuleCollider&>(collider));
-        case ColliderType::CYLINDER:
-        {
+        case ColliderType::CYLINDER: {
             const auto& cylinder = static_cast<const CylinderCollider&>(collider);
             const Vector3 closestOnCylinder = cylinder.ClosestPoint(center);
             return (center - closestOnCylinder).LengthSq() <= radius * radius;
@@ -135,8 +133,7 @@ namespace fbzz::physics::world_query_detail
         const Collider& collider = *instance.collider;
         switch (collider.GetType())
         {
-        case ColliderType::SPHERE:
-        {
+        case ColliderType::SPHERE: {
             const auto& sphere = static_cast<const SphereCollider&>(collider);
             RaySphere(origin, unitDirection, maxDistance, sphere.GetAABB().Center(),
                       sphere.m_radius + expansionRadius, hitDistance, hitNormal);

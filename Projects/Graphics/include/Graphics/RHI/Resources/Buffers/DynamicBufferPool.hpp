@@ -71,7 +71,10 @@ public:
     DynamicBufferPool(DynamicBufferPool&& other) noexcept : DynamicBufferPool() { Swap(other); }
     DynamicBufferPool& operator=(DynamicBufferPool&& other) noexcept
     {
-        if (this != &other) { ReleaseAll(); Swap(other); }
+        if (this != &other) {
+            ReleaseAll();
+            Swap(other);
+        }
         return *this;
     }
 

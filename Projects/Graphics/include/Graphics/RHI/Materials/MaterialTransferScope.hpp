@@ -24,7 +24,10 @@ public:
     MaterialTransferPayloadScope& operator=(const MaterialTransferPayloadScope&) = delete;
 private:
     friend class fbzz::renderer::Material;
-    struct Entry { uint64_t hash = 0; std::shared_ptr<const OwnedConstantBufferData> payload; };
+    struct Entry {
+        uint64_t hash = 0;
+        std::shared_ptr<const OwnedConstantBufferData> payload;
+    };
     /// @note Verify the exact live manager/facade and producer on each lookup before touching source bytes.
     [[nodiscard]] FBZZ_GRAPHICS_API static std::shared_ptr<const OwnedConstantBufferData> CopyOrReuse(
         ResourceManager& resources, std::span<const uint8_t> bytes);

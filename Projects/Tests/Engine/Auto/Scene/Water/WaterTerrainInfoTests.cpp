@@ -123,7 +123,8 @@ TEST_F(WaterTerrainInfoTest, RespectsParentYawSignedScaleAndWaterUvWorldMapping)
     EXPECT_TRUE(sample.hasBottom);
     EXPECT_NEAR(sample.bottomY, 4.75f, testkit::kTolerance);
     auto water = Water();
-    water.extentX = 0.5f; water.extentZ = 0.25f;
+    water.extentX = 0.5f;
+    water.extentZ = 0.25f;
     scene::Transform pose;
     pose.worldPosition = {point.x, 5.0f, point.z};
     pose.worldRotation = parent.transform.worldRotation;
@@ -217,7 +218,8 @@ TEST_F(WaterTerrainInfoTest, PacksSignedDepthAtTexelCentersWithinTheSixteenBitQu
     scene::Transform pose;
     pose.worldPosition = {1.0f, 0.0f, 1.0f};
     scene::WaterTerrainBakeSettings settings;
-    settings.width = 5; settings.height = 1;
+    settings.width = 5;
+    settings.height = 1;
     settings.foamThreshold = 1.0f;
     scene::WaterTerrainInfoAtlas atlas;
     ASSERT_TRUE(scene::TryBakeWaterTerrainInfo(inputs, water, pose, settings, atlas));
@@ -540,12 +542,15 @@ TEST_F(WaterTerrainInfoTest, CaveSurfaceExpandsBoundsAndInvalidatesExteriorDepth
     const auto signature = inputs.signature;
     scene::WaterTerrainSample sample;
     ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, 2, 20, .3f, .5f, sample));
-    EXPECT_TRUE(sample.hasBottom); EXPECT_FLOAT_EQ(sample.bottomY, -6); EXPECT_FLOAT_EQ(sample.depth, 8);
+    EXPECT_TRUE(sample.hasBottom);
+    EXPECT_FLOAT_EQ(sample.bottomY, -6);
+    EXPECT_FLOAT_EQ(sample.depth, 8);
     // このアトラスには外部から見た最上面を格納する。カメラ位置の内外判定には方向付きの床面クエリを使う。
     ASSERT_TRUE(testkit::SetTerrainSurfaceGeometry(*terrain, {{0,-2,0},{0,-2,1},{1,-2,0}}, {0,1,2}));
     ASSERT_TRUE(cache.TryCollect(source, inputs));
     EXPECT_NE(inputs.signature, signature);
     ASSERT_TRUE(scene::TrySampleWaterTerrainInfo(inputs, {.25f,.25f}, 2, 20, .3f, .5f, sample));
-    EXPECT_FLOAT_EQ(sample.bottomY, -2); EXPECT_FLOAT_EQ(sample.depth, 4);
+    EXPECT_FLOAT_EQ(sample.bottomY, -2);
+    EXPECT_FLOAT_EQ(sample.depth, 4);
 }
 } /// @note namespace fbzz::tests

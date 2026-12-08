@@ -10,7 +10,10 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-namespace fbzz::scene { class Scene; class ManagedScriptAdapter; }
+namespace fbzz::scene {
+class Scene;
+class ManagedScriptAdapter;
+}
 namespace fbzz::editor {
 class PlaySettingsBirthTable {
 public:
@@ -24,7 +27,9 @@ public:
     uint64_t EditLifetime() const { return m_editLifetime; }
     uint64_t PlayLifetime() const { return m_playLifetime; }
 private:
-    struct ScriptBirth { std::string savedId, type, editBirth, playBirth; };
+    struct ScriptBirth {
+        std::string savedId, type, editBirth, playBirth;
+    };
     struct Owner {
         std::string guid;
         scene::EntityID editEntity, playEntity;

@@ -16,11 +16,28 @@
 namespace fbzz::renderer {
 namespace prepared_skinning_detail {
 namespace {
-struct BackendEntry { IRenderer* native = nullptr; NativeFactory factory = nullptr; };
-struct BackendRegistry { std::mutex mutex; std::array<BackendEntry, 16> entries; };
-BackendRegistry& Backends() { static BackendRegistry registry; return registry; }
-struct OwnerRegistry { std::mutex mutex; std::array<std::weak_ptr<ResourceOwner>, 64> entries; };
-OwnerRegistry& Owners() { static OwnerRegistry registry; return registry; }
+struct BackendEntry {
+    IRenderer* native = nullptr;
+    NativeFactory factory = nullptr;
+};
+struct BackendRegistry {
+    std::mutex mutex;
+    std::array<BackendEntry, 16> entries;
+};
+BackendRegistry& Backends()
+{
+    static BackendRegistry registry;
+    return registry;
+}
+struct OwnerRegistry {
+    std::mutex mutex;
+    std::array<std::weak_ptr<ResourceOwner>, 64> entries;
+};
+OwnerRegistry& Owners()
+{
+    static OwnerRegistry registry;
+    return registry;
+}
 } // namespace
 
 std::shared_ptr<ResourceOwner> AcquireResourceOwner(const ResourceManager& resources)
@@ -64,7 +81,10 @@ void RegisterBackend(IRenderer& native, NativeFactory factory)
     auto& registry = Backends();
     std::lock_guard lock(registry.mutex);
     for (auto& entry : registry.entries) {
-        if (entry.native == &native || !entry.native) { entry = {&native, factory}; return; }
+        if (entry.native == &native || !entry.native) {
+            entry = {&native, factory};
+            return;
+        }
     }
 }
 
@@ -99,7 +119,10 @@ std::unique_ptr<NativeWork> PrepareExactNative(IRenderer& native, ResourceManage
         auto& registry = Backends();
         std::lock_guard lock(registry.mutex);
         for (const auto& entry : registry.entries) {
-            if (entry.native == &native) { factory = entry.factory; break; }
+            if (entry.native == &native) {
+                factory = entry.factory;
+                break;
+            }
         }
     }
     return factory ? factory(native, resources, shader, requests, matrices) : nullptr;
@@ -121,13 +144,34 @@ bool TicketFactory::MatchesFacade(const ResourceManager& resources, const IRende
 PreparedSkinningTicket::PreparedSkinningTicket(ConstructionKey, std::unique_ptr<prepared_skinning_detail::NativeWork> native)
     : m_native(std::move(native)) {}
 PreparedSkinningTicket::~PreparedSkinningTicket() = default;
-bool PreparedSkinningTicket::Submit() noexcept { return m_native && m_native->Submit(); }
-bool SubmitPreparedSkinning(const std::shared_ptr<PreparedSkinningTicket>& ticket) noexcept { return ticket && ticket->Submit(); }
-std::span<const PreparedSkinningWrite> PreparedSkinningTicket::Writes() const noexcept { return m_native->writes; }
-bool PreparedSkinningTicket::IsWriteCurrent(uint32_t row) const noexcept { return m_native && m_native->OutputResource(row) != nullptr; }
-uint64_t PreparedSkinningTicket::ResourceInstance() const noexcept { return m_native->instance; }
-ResourceEpoch PreparedSkinningTicket::GetResourceEpoch() const noexcept { return m_native->epoch; }
-uint64_t PreparedSkinningTicket::ResourceFrame() const noexcept { return m_native->frame; }
+bool PreparedSkinningTicket::Submit() noexcept
+{
+    return m_native && m_native->Submit();
+}
+bool SubmitPreparedSkinning(const std::shared_ptr<PreparedSkinningTicket>& ticket) noexcept
+{
+    return ticket && ticket->Submit();
+}
+std::span<const PreparedSkinningWrite> PreparedSkinningTicket::Writes() const noexcept
+{
+    return m_native->writes;
+}
+bool PreparedSkinningTicket::IsWriteCurrent(uint32_t row) const noexcept
+{
+    return m_native && m_native->OutputResource(row) != nullptr;
+}
+uint64_t PreparedSkinningTicket::ResourceInstance() const noexcept
+{
+    return m_native->instance;
+}
+ResourceEpoch PreparedSkinningTicket::GetResourceEpoch() const noexcept
+{
+    return m_native->epoch;
+}
+uint64_t PreparedSkinningTicket::ResourceFrame() const noexcept
+{
+    return m_native->frame;
+}
 
 bool GpuSkinningDemandEnabled() noexcept
 {

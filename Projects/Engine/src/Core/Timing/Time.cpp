@@ -45,8 +45,9 @@ void Time::Tick()
             if (sleepTicks > 0) {
                 Sleep((DWORD)(sleepTicks * 1000LL / s_frequency));
             }
-            do { QueryPerformanceCounter(&cur); }
-            while ((cur.QuadPart - s_lastCount) < targetTicks);
+            do {
+                QueryPerformanceCounter(&cur);
+            } while ((cur.QuadPart - s_lastCount) < targetTicks);
         }
     }
 

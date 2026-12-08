@@ -52,7 +52,11 @@ struct TimelineState {
     size_t eventCapacity = DEFAULT_EVENTS; ///< 収集開始時に予約するイベント行数の上限。
     bool initialized = false;              ///< プロセスの環境設定を読み取り済みなら true。
 };
-TimelineState& State() { static TimelineState state; return state; }
+TimelineState& State()
+{
+    static TimelineState state;
+    return state;
+}
 thread_local Context s_context{};
 thread_local uint64_t s_mainFrameTicket = 0;
 thread_local uint64_t s_mainFrameIndex = INVALID_INDEX;
@@ -133,6 +137,7 @@ public:
     }
     ~CaptureWriter() { m_capture.activeWriters.fetch_sub(1, std::memory_order_release); }
     [[nodiscard]] bool Valid() const { return m_valid; }
+
 private:
     Capture& m_capture; ///< この書き込みを受け付けるプロセスの収集領域。
     bool m_valid = false; ///< 収集停止前に書き込みを開始できた場合に true。
@@ -268,7 +273,10 @@ void InitializeFromEnvironment()
     state.eventCapacity = EventLimitFromEnvironment();
 }
 
-bool IsEnabled() { return State().enabled.load(std::memory_order_acquire); }
+bool IsEnabled()
+{
+    return State().enabled.load(std::memory_order_acquire);
+}
 
 bool ArmFromEnvironment(uint64_t observerSession, size_t warmupFrames, size_t sampleFrames)
 {
@@ -392,7 +400,10 @@ void Mark(Event event, Context context, uint64_t value)
 }
 
 Scope::Scope(Event event, Context context, uint64_t value, bool threadCpu) : m_ticket(Begin(event, context, value, threadCpu)) {}
-Scope::~Scope() { End(m_ticket); }
+Scope::~Scope()
+{
+    End(m_ticket);
+}
 
 void BeginApplicationFrame(uint64_t applicationFrameSerial, uint64_t resourceFrameSerial, double profileStartMs)
 {

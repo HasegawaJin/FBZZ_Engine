@@ -405,9 +405,12 @@ float ClampZoom(float zoom)
 ImVec4 StateModeTextColor(scene::AnimationStateMode mode)
 {
     switch (mode) {
-    case scene::AnimationStateMode::Clip:        return ImVec4(0.52f, 0.72f, 1.00f, 1.0f);
-    case scene::AnimationStateMode::BlendTree1D: return ImVec4(0.35f, 0.88f, 0.94f, 1.0f);
-    case scene::AnimationStateMode::BlendTree2D: return ImVec4(0.78f, 0.58f, 1.00f, 1.0f);
+    case scene::AnimationStateMode::Clip:
+        return ImVec4(0.52f, 0.72f, 1.00f, 1.0f);
+    case scene::AnimationStateMode::BlendTree1D:
+        return ImVec4(0.35f, 0.88f, 0.94f, 1.0f);
+    case scene::AnimationStateMode::BlendTree2D:
+        return ImVec4(0.78f, 0.58f, 1.00f, 1.0f);
     }
     return ImVec4(0.75f, 0.75f, 0.75f, 1.0f);
 }
@@ -1603,14 +1606,20 @@ static void DrawTransitionEditor(EditorContext& ctx,
 
 /// @note ImNodes のコンテキストは GraphCanvas が所有する。以前は旧描画経路のために
 /// @note パネル側でも 1 つ作っており、パン・ズーム・選択が二重に存在していた。
-void AnimationGraphPanel::OnInit(EditorContext&) { m_graphCanvas.CreateContexts(); }
+void AnimationGraphPanel::OnInit(EditorContext&)
+{
+    m_graphCanvas.CreateContexts();
+}
 
 void AnimationGraphPanel::OnRegisterOperators(OperatorRegistry& registry)
 {
     m_graphCanvas.RegisterViewOperators(registry, "animation.graph.view", &m_canvasZoom);
 }
 
-void AnimationGraphPanel::OnShutdown() { m_graphCanvas.DestroyContexts(); }
+void AnimationGraphPanel::OnShutdown()
+{
+    m_graphCanvas.DestroyContexts();
+}
 
 /// @name 選択の同一性 (名前が権威 / 添字は派生値)
 
@@ -1685,8 +1694,12 @@ void AnimationGraphPanel::ResolveSelectionIndices(const scene::AnimatorComponent
     m_renamingNode = IndexOfState(animator, m_renamingStateName);
 
     switch (m_pendingTransitionKind) {
-    case NodeKind::Entry:    m_pendingTransitionFrom = -3; break;
-    case NodeKind::AnyState: m_pendingTransitionFrom = -2; break;
+    case NodeKind::Entry:
+        m_pendingTransitionFrom = -3;
+        break;
+    case NodeKind::AnyState:
+        m_pendingTransitionFrom = -2;
+        break;
     case NodeKind::State: {
         const int from = IndexOfState(animator, m_pendingTransitionFromName);
         m_pendingTransitionFrom = from;
@@ -1695,7 +1708,9 @@ void AnimationGraphPanel::ResolveSelectionIndices(const scene::AnimatorComponent
         }
         break;
     }
-    default: m_pendingTransitionFrom = -1; break;
+    default:
+        m_pendingTransitionFrom = -1;
+        break;
     }
 }
 
@@ -1791,16 +1806,34 @@ int AnimationGraphPanel::LinkId(int fromStateIndex, int transitionIndex)
     return (fromStateIndex << 16) | transitionIndex;
 }
 
-int AnimationGraphPanel::AnyStateNodeId() { return 1000000; }
-int AnimationGraphPanel::AnyStateOutputPinId() { return 1000002; }
+int AnimationGraphPanel::AnyStateNodeId()
+{
+    return 1000000;
+}
+int AnimationGraphPanel::AnyStateOutputPinId()
+{
+    return 1000002;
+}
 int AnimationGraphPanel::AnyStateLinkId(int transitionIndex)
 {
     return 0x70000000 | transitionIndex;
 }
-int AnimationGraphPanel::EntryNodeId() { return 1000010; }
-int AnimationGraphPanel::EntryOutputPinId() { return 1000012; }
-int AnimationGraphPanel::EntryLinkId() { return 0x60000000; }
-int AnimationGraphPanel::SlotNodeId() { return 1000020; }
+int AnimationGraphPanel::EntryNodeId()
+{
+    return 1000010;
+}
+int AnimationGraphPanel::EntryOutputPinId()
+{
+    return 1000012;
+}
+int AnimationGraphPanel::EntryLinkId()
+{
+    return 0x60000000;
+}
+int AnimationGraphPanel::SlotNodeId()
+{
+    return 1000020;
+}
 
 void AnimationGraphPanel::DrawNodeCanvas(
     EditorContext& ctx,

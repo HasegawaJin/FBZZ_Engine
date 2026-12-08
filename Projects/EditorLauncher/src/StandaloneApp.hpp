@@ -17,7 +17,10 @@
 
 struct ImGuiContext;
 
-namespace fbzz::renderer { class IImGuiRenderer; class IRenderer; }
+namespace fbzz::renderer {
+class IImGuiRenderer;
+class IRenderer;
+}
 
 namespace fbzz::editor_launcher {
 

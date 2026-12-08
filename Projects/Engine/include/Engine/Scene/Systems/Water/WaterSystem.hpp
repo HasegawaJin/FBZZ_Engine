@@ -20,7 +20,12 @@
 #include <unordered_map>
 #include <vector>
 
-namespace fbzz::asset { class DataAsset; class WaterWavesAsset; struct MaterialAsset; struct MaterialAssetAuthoring; }
+namespace fbzz::asset {
+class DataAsset;
+class WaterWavesAsset;
+struct MaterialAsset;
+struct MaterialAssetAuthoring;
+}
 
 namespace fbzz::scene {
 

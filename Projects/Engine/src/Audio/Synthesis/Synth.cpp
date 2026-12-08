@@ -33,7 +33,7 @@ struct Rng {
         return state;
     }
 
-    float Unit()   { return static_cast<float>(Next() >> 8) / 16777216.0f; }
+    float Unit() { return static_cast<float>(Next() >> 8) / 16777216.0f; }
     float Signed() { return Unit() * 2.0f - 1.0f; }
 };
 
@@ -94,10 +94,14 @@ float EnvelopeAt(const SynthSpec& spec, float t)
 float Oscillate(SynthWave wave, float phase, float duty, const float* noise)
 {
     switch (wave) {
-    case SynthWave::Sine:     return std::sin(kTwoPi * phase);
-    case SynthWave::Square:   return phase < duty ? 1.0f : -1.0f;
-    case SynthWave::Saw:      return 1.0f - 2.0f * phase;
-    case SynthWave::Triangle: return 4.0f * std::fabs(phase - 0.5f) - 1.0f;
+    case SynthWave::Sine:
+        return std::sin(kTwoPi * phase);
+    case SynthWave::Square:
+        return phase < duty ? 1.0f : -1.0f;
+    case SynthWave::Saw:
+        return 1.0f - 2.0f * phase;
+    case SynthWave::Triangle:
+        return 4.0f * std::fabs(phase - 0.5f) - 1.0f;
     case SynthWave::Noise:
     default: {
         const int index = static_cast<int>(phase * kNoiseTableSize);
@@ -270,49 +274,71 @@ SynthSpec MakePreset(SynthPreset preset, uint32_t seed)
     switch (preset) {
     case SynthPreset::Pickup:
         s.wave = SynthWave::Square;
-        s.sustain = 0.05f; s.decay = 0.12f; s.punch = 0.25f;
+        s.sustain = 0.05f;
+        s.decay = 0.12f;
+        s.punch = 0.25f;
         s.startFrequency = 900.0f;
-        s.repeatRate = 12.0f; s.arpeggioMod = 1.5f;
+        s.repeatRate = 12.0f;
+        s.arpeggioMod = 1.5f;
         s.amplitude = 0.45f;
         break;
     case SynthPreset::Laser:
         s.wave = SynthWave::Saw;
-        s.sustain = 0.04f; s.decay = 0.16f;
-        s.startFrequency = 1100.0f; s.minFrequency = 120.0f; s.slide = -6.0f;
+        s.sustain = 0.04f;
+        s.decay = 0.16f;
+        s.startFrequency = 1100.0f;
+        s.minFrequency = 120.0f;
+        s.slide = -6.0f;
         s.lowPassCutoff = 0.9f;
         s.amplitude = 0.42f;
         break;
     case SynthPreset::Explosion:
         s.wave = SynthWave::Noise;
-        s.sustain = 0.10f; s.decay = 0.40f; s.punch = 0.5f;
-        s.startFrequency = 260.0f; s.slide = -1.6f;
-        s.lowPassCutoff = 0.55f; s.lowPassSweep = -0.4f;
+        s.sustain = 0.10f;
+        s.decay = 0.40f;
+        s.punch = 0.5f;
+        s.startFrequency = 260.0f;
+        s.slide = -1.6f;
+        s.lowPassCutoff = 0.55f;
+        s.lowPassSweep = -0.4f;
         s.amplitude = 0.55f;
         break;
     case SynthPreset::PowerUp:
         s.wave = SynthWave::Triangle;
-        s.attack = 0.02f; s.sustain = 0.12f; s.decay = 0.25f;
-        s.startFrequency = 420.0f; s.slide = 2.2f;
-        s.vibratoDepth = 0.12f; s.vibratoRate = 14.0f;
+        s.attack = 0.02f;
+        s.sustain = 0.12f;
+        s.decay = 0.25f;
+        s.startFrequency = 420.0f;
+        s.slide = 2.2f;
+        s.vibratoDepth = 0.12f;
+        s.vibratoRate = 14.0f;
         s.amplitude = 0.40f;
         break;
     case SynthPreset::Hit:
         s.wave = SynthWave::Noise;
-        s.sustain = 0.03f; s.decay = 0.14f;
-        s.startFrequency = 480.0f; s.slide = -2.4f;
-        s.lowPassCutoff = 0.7f; s.highPassCutoff = 0.08f;
+        s.sustain = 0.03f;
+        s.decay = 0.14f;
+        s.startFrequency = 480.0f;
+        s.slide = -2.4f;
+        s.lowPassCutoff = 0.7f;
+        s.highPassCutoff = 0.08f;
         s.amplitude = 0.50f;
         break;
     case SynthPreset::Jump:
         s.wave = SynthWave::Square;
-        s.attack = 0.005f; s.sustain = 0.06f; s.decay = 0.10f;
-        s.startFrequency = 340.0f; s.slide = 2.0f; s.dutyCycle = 0.4f;
+        s.attack = 0.005f;
+        s.sustain = 0.06f;
+        s.decay = 0.10f;
+        s.startFrequency = 340.0f;
+        s.slide = 2.0f;
+        s.dutyCycle = 0.4f;
         s.amplitude = 0.40f;
         break;
     case SynthPreset::Blip:
     default:
         s.wave = SynthWave::Square;
-        s.sustain = 0.02f; s.decay = 0.05f;
+        s.sustain = 0.02f;
+        s.decay = 0.05f;
         s.startFrequency = 900.0f;
         s.amplitude = 0.35f;
         break;

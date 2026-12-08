@@ -437,7 +437,11 @@ TEST_F(WorldSceneSyncTest, BroadPhaseDebugDisabledDoesNotReadAdditionalShapeBoun
     struct CountedSphere final : physics::SphereCollider {
         CountedSphere() : SphereCollider(1.0f) {}
         mutable int reads = 0;
-        physics::AABB GetAABB() const override { ++reads; return SphereCollider::GetAABB(); }
+        physics::AABB GetAABB() const override
+        {
+            ++reads;
+            return SphereCollider::GetAABB();
+        }
     };
     CountedSphere first;
     CountedSphere second;

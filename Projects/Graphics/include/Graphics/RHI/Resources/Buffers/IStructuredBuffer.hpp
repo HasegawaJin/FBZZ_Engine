@@ -29,7 +29,8 @@ public:
         if (offsetBytes!=0 || sizeBytes!=GetSize()) {
             return false;
         }
-        Update(data,sizeBytes); return true;
+        Update(data, sizeBytes);
+        return true;
     }
 
     virtual uint32_t GetElementCount() const = 0;

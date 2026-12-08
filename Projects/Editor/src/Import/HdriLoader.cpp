@@ -65,7 +65,7 @@ HdriPixels HdriLoader::Load(const std::string& absPath)
         }
 
         HdriPixels result;
-        result.data  = { raw, [](void* p){ stbi_image_free(p); } };
+        result.data = {raw, [](void* p) { stbi_image_free(p); }};
         result.width  = static_cast<uint32_t>(w);
         result.height = static_cast<uint32_t>(h);
         return result;
@@ -90,7 +90,7 @@ HdriPixels HdriLoader::Load(const std::string& absPath)
 
         // TinyEXR v1.x は RGBA float を返す (4ch)
         HdriPixels result;
-        result.data  = { raw, [](void* p){ free(p); } };
+        result.data = {raw, [](void* p) { free(p); }};
         result.width  = static_cast<uint32_t>(w);
         result.height = static_cast<uint32_t>(h);
         return result;

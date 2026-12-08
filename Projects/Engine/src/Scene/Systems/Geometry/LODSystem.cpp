@@ -124,7 +124,9 @@ void LODSystem::Update(SystemContext& ctx)
                 for (auto& renderer : level.renderers) {
                     SetRendererVisible(ctx.scene, renderer, true);
                 }
-            group->activeLevel = -1; group->fadingLevel = -1; group->fadeElapsed = 0.0f;
+            group->activeLevel = -1;
+            group->fadingLevel = -1;
+            group->fadeElapsed = 0.0f;
             continue;
         }
         group->runtimeCenterValid = true;

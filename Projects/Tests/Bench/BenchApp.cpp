@@ -109,8 +109,11 @@ bool BenchApp::OnInit()
     io.IniFilename = nullptr;
     ImGui::StyleColorsDark();
 
-    if (ImFont* font = LoadJapaneseFont(io)) io.FontDefault = font;
-    else                                     io.Fonts->AddFontDefault();
+    if (ImFont* font = LoadJapaneseFont(io)) {
+        io.FontDefault = font;
+    } else {
+        io.Fonts->AddFontDefault();
+    }
 
     // フォントアトラスはこの中で GPU テクスチャになる。フォントを足すのは必ずこの前。
     core::Application::Get().GetImGuiRenderer().ImGuiInit(
@@ -264,13 +267,19 @@ void BenchApp::DrawSidebar()
     }
 
     ImGui::SeparatorText("再生");
-    if (ImGui::Button(m_paused ? "再生" : "一時停止", {110.0f, 0.0f})) m_paused = !m_paused;
+    if (ImGui::Button(m_paused ? "再生" : "一時停止", {110.0f, 0.0f})) {
+        m_paused = !m_paused;
+    }
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_paused);
-    if (ImGui::Button("1 ステップ", {110.0f, 0.0f})) m_stepRequested = true;
+    if (ImGui::Button("1 ステップ", {110.0f, 0.0f})) {
+        m_stepRequested = true;
+    }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("リセット", {100.0f, 0.0f})) SelectScene(m_selected);
+    if (ImGui::Button("リセット", {100.0f, 0.0f})) {
+        SelectScene(m_selected);
+    }
     ImGui::SliderFloat("速度", &m_speed, 0.05f, 3.0f, "x%.2f");
 
     DrawPerformance();
@@ -308,7 +317,9 @@ void BenchApp::DrawPerformance()
         ImGui::TextColored(kWarnColor, "刻みが追いつかず %d フレーム分を捨てた",
                            m_droppedFrames);
         ImGui::SameLine();
-        if (ImGui::SmallButton("消す##dropped")) m_droppedFrames = 0;
+        if (ImGui::SmallButton("消す##dropped")) {
+            m_droppedFrames = 0;
+        }
         ImGui::TextDisabled("絵は実時間より遅い。負荷 (サブステップ・剛体数) を下げて比べる");
     }
 }
@@ -337,7 +348,9 @@ void BenchApp::DrawAnomalies()
         ImGui::TextDisabled("この場面で %d フレーム検出 / 最初: %s", m_anomalies.Frames(),
                             m_anomalies.FirstSeen().c_str());
         ImGui::PopTextWrapPos();
-        if (ImGui::SmallButton("履歴を消す")) m_anomalies.ClearHistory();
+        if (ImGui::SmallButton("履歴を消す")) {
+            m_anomalies.ClearHistory();
+        }
     }
 }
 
@@ -345,7 +358,9 @@ void BenchApp::DrawViewportPanel()
 {
     m_view.Begin("##viewport", {0.0f, 0.0f});
     m_view.HandlePanZoom();
-    if (!m_scenes.empty()) m_scenes[static_cast<size_t>(m_selected)]->Draw(m_view);
+    if (!m_scenes.empty()) {
+        m_scenes[static_cast<size_t>(m_selected)]->Draw(m_view);
+    }
     m_view.End();
 }
 

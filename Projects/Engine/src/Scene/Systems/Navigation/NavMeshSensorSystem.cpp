@@ -102,7 +102,10 @@ void NavMeshSensorSystem::Update(SystemContext& ctx)
         GameObject* targetGo = nullptr;
         if (!sensor->targetTag.empty()) {
             for (auto& candidate : scene.GameObjects()) {
-                if (candidate.tag == sensor->targetTag && candidate.activeInHierarchy()) { targetGo = &candidate; break; }
+                if (candidate.tag == sensor->targetTag && candidate.activeInHierarchy()) {
+                    targetGo = &candidate;
+                    break;
+                }
             }
         }
         bool detected = false;

@@ -30,7 +30,9 @@ constexpr size_t MAX_TICKET_BYTES = 32u * 1024u * 1024u;
 size_t Align256(size_t bytes) { return (bytes + 255u) & ~size_t{255}; }
 
 /// @note 分割 list の途中 fence ではなく、physical frame の最後の提出だけが値を確定する。
-struct FrameRetirement { std::atomic<uint64_t> actualFence{0}; };
+struct FrameRetirement {
+    std::atomic<uint64_t> actualFence{0};
+};
 
 struct OutputLease {
     ResourceHandle<BufferTag> handle;
@@ -105,7 +107,11 @@ class DX12PreparedSkinningPool final {
 public:
     explicit DX12PreparedSkinningPool(DX12Context& context) : device(context.GetDevice()), queue(context.GetFrameSync().GetCommandQueue()),
         computeQueue(context.GetFrameSync().GetComputeCommandQueue()), frameFence(context.GetFrameSync().GetFrameRetirementFence()), heap(context.GetDescriptors().GetResourceSrvHeap())
-    { for (auto& marker : frameMarkers) marker = std::make_shared<FrameRetirement>(); }
+    {
+        for (auto& marker : frameMarkers) {
+            marker = std::make_shared<FrameRetirement>();
+        }
+    }
     std::atomic<bool> alive{true};
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
@@ -193,12 +199,20 @@ public:
         && writes[row].recorded && m_pool->slots[m_index].outputs[row].version->value.load(std::memory_order_acquire) == writes[row].resultingVersion
         ? m_pool->slots[m_index].outputs[row].resource.Get() : nullptr; }
     uint64_t OutputAddress(size_t row) const noexcept override
-    { const auto* resource = static_cast<const ID3D12Resource*>(OutputResource(row)); return resource ? const_cast<ID3D12Resource*>(resource)->GetGPUVirtualAddress() : 0; }
+    {
+        const auto* resource = static_cast<const ID3D12Resource*>(OutputResource(row));
+        return resource ? const_cast<ID3D12Resource*>(resource)->GetGPUVirtualAddress() : 0;
+    }
     uint32_t OutputBytes(size_t row) const noexcept override
-    { return row < writes.size() && writes[row].recorded ? m_pool->slots[m_index].outputs[row].bytes : 0; }
+    {
+        return row < writes.size() && writes[row].recorded ? m_pool->slots[m_index].outputs[row].bytes : 0;
+    }
     uint32_t OutputSrv(size_t row) const noexcept override
-    { return row < writes.size() && writes[row].recorded ? m_pool->slots[m_index].outputs[row].srv : INVALID_BINDLESS_INDEX; }
+    {
+        return row < writes.size() && writes[row].recorded ? m_pool->slots[m_index].outputs[row].srv : INVALID_BINDLESS_INDEX;
+    }
     const void* DeviceIdentity() const noexcept override { return m_pool->device.Get(); }
+
 private:
     std::shared_ptr<DX12PreparedSkinningPool> m_pool;
     size_t m_index;
@@ -316,7 +330,13 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
         return {};
     }
     auto& slot = pool->slots[index];
-    struct SourceLayout { ResourceHandle<BufferTag> handle; uint64_t version = 0; uint32_t count = 0, largestBone = 0; size_t offset = 0; bool copied = false; };
+    struct SourceLayout {
+        ResourceHandle<BufferTag> handle;
+        uint64_t version = 0;
+        uint32_t count = 0, largestBone = 0;
+        size_t offset = 0;
+        bool copied = false;
+    };
     std::array<SourceLayout, 256> sources{};
     std::array<size_t, 256> requestSources{};
     size_t sourceCount = 0;
@@ -385,7 +405,12 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
     struct RecordingGuard {
         ID3D12GraphicsCommandList* commands;
         bool closed = false;
-        ~RecordingGuard() { if (!closed) commands->Close(); }
+        ~RecordingGuard()
+        {
+            if (!closed) {
+                commands->Close();
+            }
+        }
     } recording{slot.commands.Get()};
     if (slot.uploadCapacity < uploadBytes) {
         slot.upload.Reset();
@@ -428,14 +453,16 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
         const size_t sourceBytes = static_cast<size_t>(request.vertexCount) * sizeof(SkinnedVertex);
         if (!capturedSource.copied) {
             auto* source = static_cast<DX12Buffer*>(resources.Get(request.sourceVertices));
-            if (callbackObserved || !owner->alive.load(std::memory_order_acquire)
-                || !source || source->IsGpuWritable() || source->GetStride() != sizeof(SkinnedVertex)
-                || source->GetDataSize() < sourceBytes || source->GetContentVersion() != request.sourceVersion) { valid = false; break; }
+            if (callbackObserved || !owner->alive.load(std::memory_order_acquire) || !source || source->IsGpuWritable() || source->GetStride() != sizeof(SkinnedVertex) || source->GetDataSize() < sourceBytes || source->GetContentVersion() != request.sourceVersion) {
+                valid = false;
+                break;
+            }
             SourceSnapshot* captured = nullptr;
             for (auto& snapshot : slot.sourceSnapshots) {
-                if (snapshot.source == request.sourceVertices && snapshot.resourceInstance == resources.GetInstanceId()
-                    && snapshot.resourceEpoch.IsCurrent(resources) && snapshot.contentVersion == request.sourceVersion
-                    && snapshot.vertexCount == request.vertexCount) { captured = &snapshot; break; }
+                if (snapshot.source == request.sourceVertices && snapshot.resourceInstance == resources.GetInstanceId() && snapshot.resourceEpoch.IsCurrent(resources) && snapshot.contentVersion == request.sourceVersion && snapshot.vertexCount == request.vertexCount) {
+                    captured = &snapshot;
+                    break;
+                }
             }
             if (!captured) {
                 captured = &slot.sourceSnapshots[slot.nextSourceSnapshot];
@@ -445,21 +472,29 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
                     const size_t oldCapacity = captured->bytes.capacity();
                     const size_t retainedSlotBytes = slotSourceBytes - oldCapacity;
                     const size_t retainedPoolBytes = accountedBytes - oldCapacity;
-                    if (sourceBytes > MAX_TICKET_BYTES - retainedSlotBytes || sourceBytes > MAX_BYTES - retainedPoolBytes) { valid = false; break; }
+                    if (sourceBytes > MAX_TICKET_BYTES - retainedSlotBytes || sourceBytes > MAX_BYTES - retainedPoolBytes) {
+                        valid = false;
+                        break;
+                    }
                     // 旧容量を解放してから確保し、vector の実 capacity を公開前に両上限へ照合する。
                     std::vector<uint8_t>().swap(captured->bytes);
                     slotSourceBytes = retainedSlotBytes;
                     accountedBytes = retainedPoolBytes;
                     std::vector<uint8_t> bytes(sourceBytes);
-                    if (bytes.capacity() > MAX_TICKET_BYTES - slotSourceBytes || bytes.capacity() > MAX_BYTES - accountedBytes) { valid = false; break; }
+                    if (bytes.capacity() > MAX_TICKET_BYTES - slotSourceBytes || bytes.capacity() > MAX_BYTES - accountedBytes) {
+                        valid = false;
+                        break;
+                    }
                     slotSourceBytes += bytes.capacity();
                     accountedBytes += bytes.capacity();
                     captured->bytes.swap(bytes);
                 } else {
                     captured->bytes.resize(sourceBytes);
                 }
-                if (!source->CopyData(0, sourceBytes, captured->bytes.data())
-                    || source->GetContentVersion() != request.sourceVersion || !owner->alive.load(std::memory_order_acquire)) { valid = false; break; }
+                if (!source->CopyData(0, sourceBytes, captured->bytes.data()) || source->GetContentVersion() != request.sourceVersion || !owner->alive.load(std::memory_order_acquire)) {
+                    valid = false;
+                    break;
+                }
                 const auto* vertices = static_cast<const SkinnedVertex*>(static_cast<const void*>(captured->bytes.data()));
                 uint32_t largestBone = 0;
                 for (uint32_t vertex = 0; vertex < request.vertexCount; ++vertex) {
@@ -477,8 +512,10 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             // 完全一致 hit も native 版と owner を再検証し、UPLOAD は CPU 書込み先に限定する。
             /// @see https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12resource-map Simple Usage Models: avoid CPU reads from UPLOAD heaps.
             std::memcpy(mapped + sourceOffset, captured->bytes.data(), sourceBytes);
-            if (callbackObserved || !owner->alive.load(std::memory_order_acquire)
-                || source->GetContentVersion() != request.sourceVersion) { valid = false; break; }
+            if (callbackObserved || !owner->alive.load(std::memory_order_acquire) || source->GetContentVersion() != request.sourceVersion) {
+                valid = false;
+                break;
+            }
             capturedSource.largestBone = captured->largestBone;
             capturedSource.copied = true;
         }
@@ -490,14 +527,20 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
         }
         auto& output = slot.outputs[i];
         auto* buffer = output.owner == owner ? static_cast<DX12Buffer*>(resources.Get(output.handle)) : nullptr;
-        if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) { valid = false; break; }
+        if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) {
+            valid = false;
+            break;
+        }
         const auto required = static_cast<uint32_t>(request.vertexCount * sizeof(Vertex));
         if (!buffer || !output.resource || buffer->GetResource() != output.resource.Get()
             || !output.version || output.bytes < required) {
             if (output.handle.IsValid() && buffer && buffer->GetResource() == output.resource.Get()) {
                 resources.Release(output.handle);
             }
-            if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) { valid = false; break; }
+            if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) {
+                valid = false;
+                break;
+            }
             if (output.srv != INVALID_BINDLESS_INDEX) {
                 context.GetDescriptors().FreeBindlessSlot(output.srv);
             }
@@ -505,15 +548,24 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             output = {};
             output.srv = INVALID_BINDLESS_INDEX;
             output.handle = resources.Buffers().CreateGpuWritableVertex(required, sizeof(Vertex));
-            if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) { valid = false; break; }
+            if (callbackObserved || !owner->alive.load(std::memory_order_acquire)) {
+                valid = false;
+                break;
+            }
             buffer = static_cast<DX12Buffer*>(resources.Get(output.handle));
-            if (!buffer || !buffer->IsGpuWritable()) { valid = false; break; }
+            if (!buffer || !buffer->IsGpuWritable()) {
+                valid = false;
+                break;
+            }
             output.resource = buffer->GetResource();
             output.owner = owner;
             output.version = buffer->RetainPreparedWriteVersion();
             output.bytes = required;
             output.srv = context.GetDescriptors().AllocateBindlessSlot();
-            if (output.srv == INVALID_BINDLESS_INDEX) { valid = false; break; }
+            if (output.srv == INVALID_BINDLESS_INDEX) {
+                valid = false;
+                break;
+            }
             D3D12_SHADER_RESOURCE_VIEW_DESC raw{};
             raw.Format = DXGI_FORMAT_R32_TYPELESS;
             raw.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
@@ -523,7 +575,10 @@ std::unique_ptr<prepared_skinning_detail::NativeWork> PrepareDX12Skinning(
             device->CreateShaderResourceView(output.resource.Get(), &raw, context.GetDescriptors().GetBindlessCpu(output.srv));
         }
         const uint64_t previous = output.version->value.load(std::memory_order_acquire);
-        if (previous == (std::numeric_limits<uint64_t>::max)()) { valid = false; break; }
+        if (previous == (std::numeric_limits<uint64_t>::max)()) {
+            valid = false;
+            break;
+        }
         // 再利用した buffer は final-mainframe fence 完了済みで、ExecuteCommandLists 境界の buffer decay 後にある。
         /// @see https://learn.microsoft.com/en-us/windows/win32/direct3d12/using-resource-barriers-to-synchronize-resource-states-in-direct3d-12 State decay to COMMON.
         tracker.Register(output.resource.Get(), D3D12_RESOURCE_STATE_COMMON);

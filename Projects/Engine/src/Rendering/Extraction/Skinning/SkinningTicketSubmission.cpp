@@ -75,7 +75,10 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
         uint64_t vertices = 0;
         uint32_t dispatches = 0;
         for (size_t slot = 0; slot < smr->SubmeshCount(); ++slot)
-            if (const auto* mesh = smr->SubmeshMesh(slot)) { vertices += mesh->cpuSkinnedVertices.size(); ++dispatches; }
+            if (const auto* mesh = smr->SubmeshMesh(slot)) {
+                vertices += mesh->cpuSkinnedVertices.size();
+                ++dispatches;
+            }
         gpuDemand->publications.push_back({entity, readComponentLifetime, readSceneGeneration, smr->model, ticket, vertices, dispatches});
         if (!ticket->Writes().empty() && !ticket->Writes().front().recorded) {
             inputs.statsDemandPrepared += dispatches;
@@ -88,7 +91,10 @@ StageResult ResolveTicketReuse(SkinningPassState& pass, RendererStep& step)
             for (size_t slot = 0; slot < smr->SubmeshCount(); ++slot) {
                 const uint32_t submesh = smr->SubmeshAt(slot);
                 const uint32_t row = submesh < smr->preparedSkinningRows.size() ? smr->preparedSkinningRows[submesh] : UINT32_MAX;
-                if (row >= writes.size()) { recorded = false; break; }
+                if (row >= writes.size()) {
+                    recorded = false;
+                    break;
+                }
                 if (!writes[row].recorded) {
                     needsSubmit = true;
                 }
@@ -175,7 +181,8 @@ void SubmitDemandCapturedTicket(SkinningPassState& pass)
                     }
                     component->gpuSkinnedThisFrame = false;
                     component->gpuSkinningFrame = (std::numeric_limits<uint64_t>::max)();
-                    component->gpuSkinningVertexCount = 0; component->gpuSkinningDispatchCount = 0;
+                    component->gpuSkinningVertexCount = 0;
+                    component->gpuSkinningDispatchCount = 0;
                     gpuDemand->publications.push_back({publication.owner, publication.componentLifetime, publication.sceneGeneration,
                         publication.model, ticket, publication.vertices, publication.dispatches});
                     publication.deferred = true;
@@ -231,7 +238,10 @@ void ConfirmOwnedBatchPublications(SkinningPassState& pass)
             AnimatorComponent* animator = nullptr;
             EntityID animatorOwner = EntityID::INVALID;
             for (auto* ancestor = object; ancestor; ancestor = ancestor->GetParent())
-                if ((animator = ancestor->GetComponent<AnimatorComponent>())) { animatorOwner = ancestor->GetID(); break; }
+                if ((animator = ancestor->GetComponent<AnimatorComponent>())) {
+                    animatorOwner = ancestor->GetID();
+                    break;
+                }
             current &= animatorOwner == publication.animator
                 && (!animator || inputs.scene.GetComponentLifetime<AnimatorComponent>(animatorOwner) == publication.animatorLifetime);
             const auto* currentPose = animator && !animator->boneMatrices.empty() ? &animator->boneMatrices

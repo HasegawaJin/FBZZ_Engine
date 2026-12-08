@@ -107,20 +107,28 @@ protected:
 
         ASSERT_TRUE(m_target.IsValid() && m_pipelineState.IsValid() && m_vertexShader.IsValid()
             && m_vertexBuffer.IsValid() && m_indexBuffer.IsValid() && m_instanceBuffer.IsValid());
-        if (m_bundle.renderer->SupportsMeshShaders()) ASSERT_TRUE(m_meshShader.IsValid());
+        if (m_bundle.renderer->SupportsMeshShaders()) {
+            ASSERT_TRUE(m_meshShader.IsValid());
+        }
         InitializeViewAndCandidates();
     }
 
     void TearDown() override
     {
         m_resources.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.imguiRenderer.reset();
         m_bundle.renderer.reset();
         renderer::SetShaderPathResolver(nullptr);
         g_rejectGeometrySelectionShader = false;
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -182,7 +190,9 @@ TEST_F(GpuGeometrySelectionTest, DispatchesOrderedIndexedArgumentsAndCullsOutsid
 {
     auto& device = *m_bundle.renderer;
     auto& resources = *m_resources;
-    if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    if (!device.SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    }
 
     renderer::GpuGeometryDispatch untouched;
     untouched.candidateCount = 0x1234u;
@@ -238,9 +248,15 @@ TEST_F(GpuGeometrySelectionTest, DispatchesOrderedIndexedArgumentsAndCullsOutsid
         const float red = pixels[offset];
         const float green = pixels[offset + 1];
         const float blue = pixels[offset + 2];
-        if (red > 0.9f && green < 0.1f && blue < 0.1f) ++redPixels;
-        if (green > 0.9f && red < 0.1f && blue < 0.1f) ++greenPixels;
-        if (blue > 0.9f && red < 0.1f && green < 0.1f) ++bluePixels;
+        if (red > 0.9f && green < 0.1f && blue < 0.1f) {
+            ++redPixels;
+        }
+        if (green > 0.9f && red < 0.1f && blue < 0.1f) {
+            ++greenPixels;
+        }
+        if (blue > 0.9f && red < 0.1f && green < 0.1f) {
+            ++bluePixels;
+        }
     }
     EXPECT_GT(redPixels, 0u);
     EXPECT_GT(greenPixels, 0u);
@@ -252,7 +268,9 @@ TEST_F(GpuGeometrySelectionTest, GpuHiZReducesActualAtlasDepthAndPreservesIndepe
 {
     auto& device = *m_bundle.renderer;
     auto& resources = *m_resources;
-    if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    if (!device.SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    }
 
     struct ProbeConstants {
         float depth;
@@ -363,7 +381,9 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     namespace r = renderer;
     auto& device = *m_bundle.renderer;
     auto& resources = *m_resources;
-    if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    if (!device.SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    }
 
     const auto seed = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(0));
     const auto gbuffer = resources.RenderTargets().Create(kExtent, kExtent, r::CameraDepthTargetDesc(3));
@@ -476,7 +496,9 @@ TEST_F(GpuGeometrySelectionTest, DepthPrepassFeedsRegularMeshIndirectDrawsThroug
     ASSERT_TRUE(Capture(pixels));
     std::array<uint32_t, 4> visiblePixels{};
     for (size_t pixel = 0; pixel < pixels.size() / 4; ++pixel)
-        if (pixels[pixel * 4] > 0.9f) ++visiblePixels[pixel % kExtent / 16];
+        if (pixels[pixel * 4] > 0.9f) {
+            ++visiblePixels[pixel % kExtent / 16];
+        }
     EXPECT_GT(visiblePixels[0], 0u);
     EXPECT_EQ(visiblePixels[1], 0u);
     EXPECT_GT(visiblePixels[2], 0u);
@@ -495,8 +517,12 @@ TEST_F(GpuGeometrySelectionTest, MeshShaderMatchesGpuSelectedIndexedLodAndInstan
 {
     auto& device = *m_bundle.renderer;
     auto& resources = *m_resources;
-    if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
-    if (!device.SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders are unavailable";
+    if (!device.SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    }
+    if (!device.SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders are unavailable";
+    }
 
     resources.Lifetime().AdvanceFrame();
     device.BeginFrame();
@@ -546,7 +572,9 @@ TEST_F(GpuGeometrySelectionTest, ResourceManagerSwitchAndResourceFailurePreserve
 {
     auto& device = *m_bundle.renderer;
     auto& originalResources = *m_resources;
-    if (!device.SupportsIndirectDraw()) GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    if (!device.SupportsIndirectDraw()) {
+        GTEST_SKIP() << "Indexed indirect drawing is unavailable";
+    }
 
     originalResources.Lifetime().AdvanceFrame();
     device.BeginFrame();

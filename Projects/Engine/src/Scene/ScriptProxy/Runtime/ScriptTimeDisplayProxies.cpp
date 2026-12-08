@@ -27,9 +27,15 @@
 namespace fbzz::scene {
 using namespace script_proxy_detail;
 
-float ScriptTimeProxy::DeltaTime() const { return fbzz::Time::deltaTime; }
+float ScriptTimeProxy::DeltaTime() const
+{
+    return fbzz::Time::deltaTime;
+}
 
-float ScriptTimeProxy::FixedDeltaTime() const { return fbzz::Time::fixedDeltaTime; }
+float ScriptTimeProxy::FixedDeltaTime() const
+{
+    return fbzz::Time::fixedDeltaTime;
+}
 
 
 DisplayResolution ScriptDisplayProxy::GetMonitorSize() const

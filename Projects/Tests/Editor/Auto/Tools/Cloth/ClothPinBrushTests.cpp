@@ -241,7 +241,8 @@ TEST_F(ClothPinBrushTest, DistanceStrokeCommitsOnceAndCancelsOnSettingChange)
     Context().clothPinPainting = true;
     m_brush.distanceMode = true;
     m_brush.distance = 0.3f;
-    Frame(false); Frame(true);
+    Frame(false);
+    Frame(true);
     ASSERT_TRUE(m_brush.dragging);
     EXPECT_TRUE(Cloth().maxDistances.empty());
     Frame(false);
@@ -260,7 +261,8 @@ TEST_F(ClothPinBrushTest, DistanceStrokeCommitsOnceAndCancelsOnSettingChange)
 TEST_F(ClothPinBrushTest, DistanceOperatorRestoresInheritanceAndRejectsPartialInvalidStroke)
 {
     editor::OpArgs args;
-    args.Set("particles",std::string("4 8 4")); args.Set("distance",0.2f);
+    args.Set("particles", std::string("4 8 4"));
+    args.Set("distance", 0.2f);
     ASSERT_TRUE(editor::InvokeOperator(Context(),"cloth.paint_max_distance",args).ok);
     const auto before = Cloth().maxDistances;
     EXPECT_EQ(before.size(),2u);
@@ -268,12 +270,15 @@ TEST_F(ClothPinBrushTest, DistanceOperatorRestoresInheritanceAndRejectsPartialIn
     args.Set("particles",std::string("0 9"));
     EXPECT_FALSE(editor::InvokeOperator(Context(),"cloth.paint_max_distance",args).ok);
     EXPECT_EQ(Cloth().maxDistances,before);
-    args.Set("particles",std::string("4")); args.Set("inherit",true);
+    args.Set("particles", std::string("4"));
+    args.Set("inherit", true);
     ASSERT_TRUE(editor::InvokeOperator(Context(),"cloth.paint_max_distance",args).ok);
     ASSERT_EQ(Cloth().maxDistances.size(),1u);
     EXPECT_EQ(Cloth().maxDistances[0].particle,8);
-    m_undo.Undo(); EXPECT_EQ(Cloth().maxDistances,before);
-    m_undo.Redo(); EXPECT_EQ(Cloth().maxDistances.size(),1u);
+    m_undo.Undo();
+    EXPECT_EQ(Cloth().maxDistances, before);
+    m_undo.Redo();
+    EXPECT_EQ(Cloth().maxDistances.size(), 1u);
 }
 
 /// @brief Clicking an anchor creates at the particle and reuses its existing target.
@@ -282,7 +287,8 @@ TEST_F(ClothPinBrushTest, ClickingAnAnchorCreatesAtTheParticleAndReusesItsExisti
     Context().clothPinPainting = true;
     m_brush.anchorMode = true;
     const auto expectedPosition = Cloth().runtime.restLocal[4];
-    Frame(false); Frame(true);
+    Frame(false);
+    Frame(true);
     ASSERT_EQ(Cloth().attachments.size(), 1u);
     const auto attachment = Cloth().attachments.front();
     EXPECT_EQ(attachment.particle, 4);
@@ -296,7 +302,8 @@ TEST_F(ClothPinBrushTest, ClickingAnAnchorCreatesAtTheParticleAndReusesItsExisti
 
     Context().selectedEntities = {m_id};
     Context().clothPinPainting = true;
-    Frame(false); Frame(true);
+    Frame(false);
+    Frame(true);
     EXPECT_EQ(AttachedScene()->GameObjectCount(), 2u);
     EXPECT_EQ(m_undo.GetHistorySize(), 1u);
     ASSERT_TRUE(m_undo.Undo()) << m_undo.LastDiagnostic();
@@ -312,10 +319,12 @@ TEST_F(ClothPinBrushTest, AnchorClickRejectsChangedTopologyAndPlayTransition)
     Context().clothPinPainting = true;
     m_brush.anchorMode = true;
     Cloth().width = 3.0f;
-    Frame(false); Frame(true);
+    Frame(false);
+    Frame(true);
     EXPECT_TRUE(Cloth().attachments.empty());
     Cloth().width = 2.0f;
-    Frame(false, false); Frame(true, false);
+    Frame(false, false);
+    Frame(true, false);
     EXPECT_TRUE(Cloth().attachments.empty());
     EXPECT_EQ(m_undo.GetHistorySize(), 0u);
 }

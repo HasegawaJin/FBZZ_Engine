@@ -28,7 +28,10 @@
 #include <limits>
 namespace fbzz::scene::managed_detail {
 namespace {
-bool Flag(int64_t value) { return value == 0 || value == 1; }
+bool Flag(int64_t value)
+{
+    return value == 0 || value == 1;
+}
 bool ParseIndex(const std::string& text, int& value)
 {
     const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -36,7 +39,10 @@ bool ParseIndex(const std::string& text, int& value)
 }
 bool MaterialPath(const std::string& reference, std::string& path)
 {
-    if (reference.empty()) { path.clear(); return true; }
+    if (reference.empty()) {
+        path.clear();
+        return true;
+    }
     if (reference.rfind("guid:", 0) != 0) {
         return false;
     }
@@ -51,11 +57,13 @@ bool DoubleText(double value, std::vector<std::string>& output)
     if (!std::isfinite(value)) {
         return false;
     }
-    char buffer[64]; const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::general, std::numeric_limits<double>::max_digits10);
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::general, std::numeric_limits<double>::max_digits10);
     if (result.ec != std::errc{}) {
         return false;
     }
-    output.emplace_back(buffer, result.ptr); return true;
+    output.emplace_back(buffer, result.ptr);
+    return true;
 }
 /// @brief Terrain・Water・VFX の selector が契約の表に宣言され、読み取りの区別と実行条件が合っているかを検査する。
 /// @param[in] request 検査する要求。op と index を見る。
@@ -486,12 +494,14 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (!Flag(integer) || !values.empty() || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            sequence->enabled = integer != 0; break;
+            sequence->enabled = integer != 0;
+            break;
         case SequencePlayerSelector::SET_SPEED:
             if (integer || values.size() != 1 || !text.empty()) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            sequence->speed = values[0]; break;
+            sequence->speed = values[0];
+            break;
         case SequencePlayerSelector::PLAY:
         case SequencePlayerSelector::STOP:
         case SequencePlayerSelector::PAUSE:
@@ -520,25 +530,30 @@ ManagedBridgeStatus RunWorldFamilyServices(Scene& scene, Script& view, GameObjec
             if (integer || !values.empty() || text.size() != 1) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            double seconds = 0; const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), seconds);
+            double seconds = 0;
+            const auto parsed = std::from_chars(text[0].data(), text[0].data() + text[0].size(), seconds);
             if (parsed.ec != std::errc{} || parsed.ptr != text[0].data() + text[0].size() || !std::isfinite(seconds)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            sequence->SetTime(seconds); break;
+            sequence->SetTime(seconds);
+            break;
         }
         case SequencePlayerSelector::BIND:
             if (integer || !values.empty() || text.size() != 1 || text[0].empty() || (related && related->GetScene() != &scene)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            ScriptProxyFor<ScriptSequenceProxy>(view).Bind(text[0], related); break;
+            ScriptProxyFor<ScriptSequenceProxy>(view).Bind(text[0], related);
+            break;
         }
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     if (!std::all_of(output.values.begin(), output.values.end(), [](float value) { return std::isfinite(value); })) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    result = std::move(output); return ManagedBridgeStatus::OK;
+    result = std::move(output);
+    return ManagedBridgeStatus::OK;
 }
 } // namespace fbzz::scene::managed_detail

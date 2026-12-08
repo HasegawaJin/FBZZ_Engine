@@ -119,12 +119,18 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
                 }
                 const auto recipe = args.GetString("recipe");
                 fluid::VectorFieldRecipe selected = fluid::VectorFieldRecipe::Curl;
-                for (int i = 0; i < 5; ++i) if (recipe == fluid::VectorFieldRecipeName(static_cast<fluid::VectorFieldRecipe>(i))) selected = static_cast<fluid::VectorFieldRecipe>(i);
+                for (int i = 0; i < 5; ++i) {
+                    if (recipe == fluid::VectorFieldRecipeName(static_cast<fluid::VectorFieldRecipe>(i))) {
+                        selected = static_cast<fluid::VectorFieldRecipe>(i);
+                    }
+                }
                 fluid::BakeVectorField(selected, static_cast<std::uint32_t>(resolution), extents, static_cast<std::uint32_t>(seed), strength, field);
                 if (!util::dir_util::EnsureDirectory(file.parent_path()) || !asset::SaveVectorField(path, field)) {
                     return OpResult::Err("SAVE_FAILED", "速度場を保存できません。");
                 }
-                asset::AssetManager::Unload<fluid::VectorFieldAsset>(path); asset::AssetManager::BumpAssetGeneration(); ctx.requests.Post(request::RefreshAssetBrowser{});
+                asset::AssetManager::Unload<fluid::VectorFieldAsset>(path);
+                asset::AssetManager::BumpAssetGeneration();
+                ctx.requests.Post(request::RefreshAssetBrowser{});
             } else if (!(asset::ClassifyAssetExtension(util::path_util::ToUtf8(file.extension())) == asset::AssetKind::VelocityField ? asset::ImportFgaFile(path, field) : asset::LoadVectorFieldFile(path, field))) {
                 return OpResult::Err("READ_FAILED", "速度場を読み取れません。");
             }
@@ -140,7 +146,8 @@ void RegisterVectorFieldOperators(OperatorRegistry& registry)
             data.Set("maxMagnitude", OpData(field.maxMagnitude));
             data.Set("sampleCount", OpData(static_cast<std::int64_t>(field.data.size())));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

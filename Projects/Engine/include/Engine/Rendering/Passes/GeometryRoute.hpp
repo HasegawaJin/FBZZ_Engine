@@ -7,7 +7,10 @@
 #include <Graphics/RHI/Geometry/GeometryRoute.hpp>
 #include <string_view>
 
-namespace fbzz::asset { struct MaterialAsset; struct MaterialAssetAuthoring; }
+namespace fbzz::asset {
+struct MaterialAsset;
+struct MaterialAssetAuthoring;
+}
 
 namespace fbzz::scene {
 

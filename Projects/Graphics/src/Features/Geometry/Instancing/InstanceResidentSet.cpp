@@ -19,8 +19,14 @@
 
 namespace fbzz::renderer::instancing {
 namespace {
-bool SameMatrix(const math::Matrix4& a,const math::Matrix4& b) { return std::memcmp(&a,&b,sizeof(a))==0; }
-bool SameVector(math::Vector3 a,math::Vector3 b) { return a.x==b.x&&a.y==b.y&&a.z==b.z; }
+bool SameMatrix(const math::Matrix4& a, const math::Matrix4& b)
+{
+    return std::memcmp(&a, &b, sizeof(a)) == 0;
+}
+bool SameVector(math::Vector3 a, math::Vector3 b)
+{
+    return a.x == b.x && a.y == b.y && a.z == b.z;
+}
 constexpr float POSITIVE_INFINITY=std::numeric_limits<float>::infinity();
 constexpr double MAX_FLOAT=static_cast<double>((std::numeric_limits<float>::max)());
 /// @note AᵀA の最大絶対行和は最大伸長の二乗の上界。float の外向き 1 ULP で集計と格納の丸めを吸収する。
@@ -244,7 +250,8 @@ InstanceSource* InstanceResources::PrepareSource(RenderPassContext& ctx,const Re
         source.vegetationSlots.clear();
         source.vegetationCells.clear();
         source.vegetationPrepared=false;
-        ctx.resources.Release(source.vegetationGpu); source.vegetationGpu={};
+        ctx.resources.Release(source.vegetationGpu);
+        source.vegetationGpu = {};
         if (partial) {
             changed.insert(changed.end(),input.data->dirtySlots.begin(),input.data->dirtySlots.end());
         }

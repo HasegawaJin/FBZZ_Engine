@@ -67,19 +67,25 @@ private:
             return Fail("値がありません");
         }
         switch (Peek()) {
-            case '{': return ParseObject(out);
-            case '[': return ParseArray(out);
-            case '"': {
-                std::string s;
-                if (!ParseString(s)) {
-                    return false;
-                }
-                out = JsonValue(std::move(s));
-                return true;
+        case '{':
+            return ParseObject(out);
+        case '[':
+            return ParseArray(out);
+        case '"': {
+            std::string s;
+            if (!ParseString(s)) {
+                return false;
             }
-            case 't': case 'f': return ParseBool(out);
-            case 'n': return ParseNull(out);
-            default:  return ParseNumber(out);
+            out = JsonValue(std::move(s));
+            return true;
+        }
+        case 't':
+        case 'f':
+            return ParseBool(out);
+        case 'n':
+            return ParseNull(out);
+        default:
+            return ParseNumber(out);
         }
     }
 
@@ -178,16 +184,37 @@ private:
                 }
                 const char esc = m_text[m_pos++];
                 switch (esc) {
-                    case '"':  out.push_back('"');  break;
-                    case '\\': out.push_back('\\'); break;
-                    case '/':  out.push_back('/');  break;
-                    case 'b':  out.push_back('\b'); break;
-                    case 'f':  out.push_back('\f'); break;
-                    case 'n':  out.push_back('\n'); break;
-                    case 'r':  out.push_back('\r'); break;
-                    case 't':  out.push_back('\t'); break;
-                    case 'u':  if (!ParseUnicodeEscape(out)) return false; break;
-                    default:   return Fail("不正なエスケープです");
+                case '"':
+                    out.push_back('"');
+                    break;
+                case '\\':
+                    out.push_back('\\');
+                    break;
+                case '/':
+                    out.push_back('/');
+                    break;
+                case 'b':
+                    out.push_back('\b');
+                    break;
+                case 'f':
+                    out.push_back('\f');
+                    break;
+                case 'n':
+                    out.push_back('\n');
+                    break;
+                case 'r':
+                    out.push_back('\r');
+                    break;
+                case 't':
+                    out.push_back('\t');
+                    break;
+                case 'u':
+                    if (!ParseUnicodeEscape(out)) {
+                        return false;
+                    }
+                    break;
+                default:
+                    return Fail("不正なエスケープです");
                 }
             } else {
                 out.push_back(c);
@@ -362,22 +389,36 @@ void SerializeString(const std::string& s, std::string& out)
     out.push_back('"');
     for (const char c : s) {
         switch (c) {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b";  break;
-            case '\f': out += "\\f";  break;
-            case '\n': out += "\\n";  break;
-            case '\r': out += "\\r";  break;
-            case '\t': out += "\\t";  break;
-            default:
-                if (static_cast<unsigned char>(c) < 0x20) {
-                    // 制御文字は \u00XX でエスケープ (UTF-8 マルチバイトはそのまま通す)。
-                    std::array<char, 8> buffer{};
-                    std::snprintf(buffer.data(), buffer.size(), "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
-                    out += buffer.data();
-                } else {
-                    out.push_back(c);
-                }
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\b':
+            out += "\\b";
+            break;
+        case '\f':
+            out += "\\f";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            if (static_cast<unsigned char>(c) < 0x20) {
+                // 制御文字は \u00XX でエスケープ (UTF-8 マルチバイトはそのまま通す)。
+                std::array<char, 8> buffer{};
+                std::snprintf(buffer.data(), buffer.size(), "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
+                out += buffer.data();
+            } else {
+                out.push_back(c);
+            }
         }
     }
     out.push_back('"');
@@ -398,44 +439,50 @@ void SerializeNumber(double value, std::string& out)
 void SerializeValue(const JsonValue& value, std::string& out)
 {
     switch (value.GetType()) {
-        case JsonValue::Type::Null:   out += "null"; break;
-        case JsonValue::Type::Bool:   out += value.AsBool() ? "true" : "false"; break;
-        case JsonValue::Type::Number:
-            if (value.IsInteger()) {
-                out += std::to_string(value.AsInt64());
-            } else {
-                SerializeNumber(value.AsNumber(), out);
-            }
-            break;
-        case JsonValue::Type::String: SerializeString(value.AsString(), out); break;
-        case JsonValue::Type::Array: {
-            out.push_back('[');
-            bool first = true;
-            for (const auto& element : value.AsArray()) {
-                if (!first) {
-                    out.push_back(',');
-                }
-                first = false;
-                SerializeValue(element, out);
-            }
-            out.push_back(']');
-            break;
+    case JsonValue::Type::Null:
+        out += "null";
+        break;
+    case JsonValue::Type::Bool:
+        out += value.AsBool() ? "true" : "false";
+        break;
+    case JsonValue::Type::Number:
+        if (value.IsInteger()) {
+            out += std::to_string(value.AsInt64());
+        } else {
+            SerializeNumber(value.AsNumber(), out);
         }
-        case JsonValue::Type::Object: {
-            out.push_back('{');
-            bool first = true;
-            for (const auto& member : value.AsObject()) {
-                if (!first) {
-                    out.push_back(',');
-                }
-                first = false;
-                SerializeString(member.first, out);
-                out.push_back(':');
-                SerializeValue(member.second, out);
+        break;
+    case JsonValue::Type::String:
+        SerializeString(value.AsString(), out);
+        break;
+    case JsonValue::Type::Array: {
+        out.push_back('[');
+        bool first = true;
+        for (const auto& element : value.AsArray()) {
+            if (!first) {
+                out.push_back(',');
             }
-            out.push_back('}');
-            break;
+            first = false;
+            SerializeValue(element, out);
         }
+        out.push_back(']');
+        break;
+    }
+    case JsonValue::Type::Object: {
+        out.push_back('{');
+        bool first = true;
+        for (const auto& member : value.AsObject()) {
+            if (!first) {
+                out.push_back(',');
+            }
+            first = false;
+            SerializeString(member.first, out);
+            out.push_back(':');
+            SerializeValue(member.second, out);
+        }
+        out.push_back('}');
+        break;
+    }
     }
 }
 

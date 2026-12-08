@@ -21,7 +21,10 @@ std::string ScopeLabel(HotkeyScope scope)
     if (HasScope(scope, HotkeyScope::Global)) {
         return LOCT("Anywhere");
     }
-    struct Entry { HotkeyScope scope; const char* label; };
+    struct Entry {
+        HotkeyScope scope;
+        const char* label;
+    };
     constexpr Entry scopes[] = {
         { HotkeyScope::SceneViewport, "Scene View" },
         { HotkeyScope::Hierarchy, "Hierarchy" },

@@ -201,9 +201,11 @@ void PrepareTerrainGpuGeometry(TerrainGpuState& state, const TerrainComponent& t
     if (state.geometryDirty) {
         resources.Release(state.patches);
         resources.Release(state.indices);
-        state.patches = {}; state.indices = {};
+        state.patches = {};
+        state.indices = {};
         state.indexStarts.clear();
-        state.indexCount = 0; state.vertexCapacity = 0;
+        state.indexCount = 0;
+        state.vertexCapacity = 0;
         std::vector<renderer::TerrainGpuPatch> patches;
         std::vector<uint32_t> indices;
         patches.reserve(input.patches.size());

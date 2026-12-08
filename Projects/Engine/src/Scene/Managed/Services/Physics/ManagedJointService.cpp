@@ -108,16 +108,24 @@ bool PrepareJointChain(Scene& scene, GameObject& owner, std::span<GameObject* co
     if (!Body(scene, owner) || targets.empty() || !std::isfinite(distance) || !iterations || iterations > INT32_MAX) {
         return false;
     }
-    std::unordered_set<GameObject*> seen{&owner}; std::vector<EntityRef> references; references.reserve(targets.size());
+    std::unordered_set<GameObject*> seen{&owner};
+    std::vector<EntityRef> references;
+    references.reserve(targets.size());
     for (GameObject* target : targets) {
         if (!target || !Body(scene, *target) || !seen.insert(target).second) {
             return false;
         }
         references.push_back({target->GetID()});
     }
-    candidate.type = JointType::Chain; candidate.enabled = true; candidate.connectedBody.id = EntityID::INVALID;
-    candidate.connectToParent = false; candidate.chainBodies = std::move(references); candidate.solverIterations = static_cast<int>(iterations);
-    Distance(candidate, distance); candidate.connected = false; return true;
+    candidate.type = JointType::Chain;
+    candidate.enabled = true;
+    candidate.connectedBody.id = EntityID::INVALID;
+    candidate.connectToParent = false;
+    candidate.chainBodies = std::move(references);
+    candidate.solverIterations = static_cast<int>(iterations);
+    Distance(candidate, distance);
+    candidate.connected = false;
+    return true;
 }
 ManagedBridgeStatus RunManagedJointService(Scene& scene, Script& proxy, GameObject& owner, GameObject* related,
     const ManagedBridgeRequest& request, std::span<const float> values, std::span<const std::string> text, ManagedServiceResult& result, bool fixed)

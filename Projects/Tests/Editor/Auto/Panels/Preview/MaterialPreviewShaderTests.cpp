@@ -126,15 +126,25 @@ protected:
     }
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
         asset::AssetManager::UnloadAll();
-        if (m_resources) m_resources->Lifetime().Reset();
+        if (m_resources) {
+            m_resources->Lifetime().Reset();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         Fixture::TearDown();
     }
     std::vector<float> Capture(const asset::MaterialAssetAuthoring& material, const char* name,
@@ -153,7 +163,9 @@ protected:
         preview::RenderDesc desc;
         desc.target = m_target;
         desc.flavor = preview::DetectFlavor(material);
-        if (desc.flavor == preview::Flavor::Fiber) desc.fiberMode = fiberMode.value_or(preview::DefaultFiberMode(material));
+        if (desc.flavor == preview::Flavor::Fiber) {
+            desc.fiberMode = fiberMode.value_or(preview::DefaultFiberMode(material));
+        }
         desc.mesh = preview::ShapeMesh(*m_resources, preview::ThumbnailShape(material, desc.flavor), desc.flavor);
         desc.material = std::make_shared<const asset::MaterialAssetAuthoring>(material);
         desc.gpu = &gpu;
@@ -195,7 +207,11 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
     struct ImGuiScope {
         ImGuiContext* previous = ImGui::GetCurrentContext();
         ImGuiContext* current = ImGui::CreateContext();
-        ~ImGuiScope() { ImGui::DestroyContext(current); ImGui::SetCurrentContext(previous); }
+        ~ImGuiScope()
+        {
+            ImGui::DestroyContext(current);
+            ImGui::SetCurrentContext(previous);
+        }
     } imgui;
     class PreviewIds final : public renderer::IImGuiRenderer {
     public:
@@ -206,12 +222,18 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
         void ImGuiRenderDrawData() override {}
         void ImGuiRenderPlatformWindows() override {}
         void* GetImTextureID(renderer::ResourceHandle<renderer::RenderTargetTag> value, renderer::ResourceManager&, int) override
-        { target = value; return this; }
+        {
+            target = value;
+            return this;
+        }
         void* GetImTextureID(renderer::ResourceHandle<renderer::TextureTag>, renderer::ResourceManager&) override { return this; }
     } ids;
     auto& io = ImGui::GetIO();
-    io.IniFilename = nullptr; io.DisplaySize = {900, 700}; io.DeltaTime = 1.0f / 60.0f;
-    unsigned char* font = nullptr; int fontWidth = 0, fontHeight = 0;
+    io.IniFilename = nullptr;
+    io.DisplaySize = {900, 700};
+    io.DeltaTime = 1.0f / 60.0f;
+    unsigned char* font = nullptr;
+    int fontWidth = 0, fontHeight = 0;
     io.Fonts->GetTexDataAsRGBA32(&font, &fontWidth, &fontHeight);
     asset::MaterialAssetAuthoring material;
     ASSERT_TRUE(asset::LoadMaterialAssetFromFile((m_root / "Assets/Materials/Samples/SurfaceExamples/BaseSurface.mat").generic_string(), material));
@@ -219,7 +241,8 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
     const auto materialPath = (m_project / "Assets/PaintPreview.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(materialPath, material));
     const auto materialRef = "guid:" + asset::AssetDatabase::GuidFromPath(materialPath);
-    asset::TerrainPaintAsset paint; paint.name = "Preview Cone";
+    asset::TerrainPaintAsset paint;
+    paint.name = "Preview Cone";
     const std::array<asset::InstanceMeshPart, 1> parts{{{"primitive:cone", materialRef, 0}}};
     const std::array<float, 1> heights{0.0f};
     ASSERT_TRUE(paint.definition.Replace(parts, heights, {}));
@@ -227,24 +250,35 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
     ASSERT_TRUE(asset::SaveTerrainPaintAsset(paintPath, paint));
     ASSERT_FALSE(asset::AssetDatabase::GuidFromPath(paintPath).empty());
     editor::EditorContext context;
-    context.projectRoot = m_project.generic_string(); context.renderer = m_bundle.renderer.get();
-    context.resources = m_resources.get(); context.imguiRenderer = &ids;
+    context.projectRoot = m_project.generic_string();
+    context.renderer = m_bundle.renderer.get();
+    context.resources = m_resources.get();
+    context.imguiRenderer = &ids;
     editor::TerrainPaintLibrary library;
     const auto capture = [&](const char* name) {
         for (int frame = 0; frame < 3; ++frame) {
-            m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
-            ImGui::NewFrame(); ImGui::SetNextWindowSize({900, 700});
+            m_resources->Lifetime().AdvanceFrame();
+            m_bundle.renderer->BeginFrame();
+            m_frameOpen = true;
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize({900, 700});
             ImGui::Begin("Terrain Paint GPU Test", nullptr, ImGuiWindowFlags_NoSavedSettings);
             std::vector<std::string> selected;
             (void)library.Draw(context, {}, selected);
-            ImGui::End(); ImGui::Render();
-            m_bundle.renderer->EndFrame(); m_frameOpen = false;
+            ImGui::End();
+            ImGui::Render();
+            m_bundle.renderer->EndFrame();
+            m_frameOpen = false;
         }
         std::vector<float> pixels;
-        if (!ids.target.IsValid()) { ADD_FAILURE() << "No Paint thumbnail was rendered"; return pixels; }
+        if (!ids.target.IsValid()) {
+            ADD_FAILURE() << "No Paint thumbnail was rendered";
+            return pixels;
+        }
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(ids.target, *m_resources, pixels, width, height));
-        EXPECT_EQ(width, 128u); EXPECT_EQ(height, 128u);
+        EXPECT_EQ(width, 128u);
+        EXPECT_EQ(height, 128u);
         std::vector<uint8_t> png;
         if (m_bundle.renderer->CaptureRenderTargetToPng(ids.target, *m_resources, png, width, height)) {
             const auto path = m_root / "Scratch/TerrainPaintLibrary" / (std::string(name) + ".png");
@@ -253,11 +287,13 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
         }
         return pixels;
     };
-    const auto red = capture("Red"); ASSERT_FALSE(red.empty());
+    const auto red = capture("Red");
+    ASSERT_FALSE(red.empty());
     material.params["albedo"] = {0.02f, 0.04f, 0.8f, 1.0f};
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(materialPath, material));
     ASSERT_GT(asset::AssetManager::ReloadPath(materialPath), 0);
-    const auto blue = capture("Blue"); ASSERT_EQ(blue.size(), red.size());
+    const auto blue = capture("Blue");
+    ASSERT_EQ(blue.size(), red.size());
     double difference = 0.0;
     for (size_t index = 0; index < red.size(); ++index) difference += std::abs(red[index] - blue[index]);
     EXPECT_GT(difference, 1.0);
@@ -266,55 +302,135 @@ TEST_F(MaterialPreviewShaderTest, TerrainPaintLibraryRendersItsMeshAndRefreshesA
 /// @brief Paint mix thumbnails reflect weights and viewport picking selects one instance.
 TEST_F(MaterialPreviewShaderTest, PaintMixThumbnailsReflectWeightsAndViewportPickingSelectsOneInstance)
 {
-    struct ImGuiScope{ImGuiContext* previous=ImGui::GetCurrentContext();ImGuiContext* current=ImGui::CreateContext();~ImGuiScope(){ImGui::DestroyContext(current);ImGui::SetCurrentContext(previous);}} imgui;
+    struct ImGuiScope {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* current = ImGui::CreateContext();
+        ~ImGuiScope()
+        {
+            ImGui::DestroyContext(current);
+            ImGui::SetCurrentContext(previous);
+        }
+    } imgui;
     class PreviewIds final:public renderer::IImGuiRenderer {
     public: renderer::ResourceHandle<renderer::RenderTargetTag> target;
         void ImGuiInit(void*)override{}void ImGuiShutdown()override{}void ImGuiNewFrame()override{}void ImGuiRenderDrawData()override{}void ImGuiRenderPlatformWindows()override{}
-        void* GetImTextureID(renderer::ResourceHandle<renderer::RenderTargetTag> value,renderer::ResourceManager&,int)override{target=value;return this;}
-        void* GetImTextureID(renderer::ResourceHandle<renderer::TextureTag>,renderer::ResourceManager&)override{return this;}
+        void* GetImTextureID(renderer::ResourceHandle<renderer::RenderTargetTag> value, renderer::ResourceManager&, int) override
+        {
+            target = value;
+            return this;
+        }
+        void* GetImTextureID(renderer::ResourceHandle<renderer::TextureTag>, renderer::ResourceManager&) override { return this; }
     } ids;
-    auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DisplaySize={900,900};io.DeltaTime=1.0f/60;io.ConfigInputTrickleEventQueue=false;
-    unsigned char* font=nullptr;int width=0,height=0;io.Fonts->GetTexDataAsRGBA32(&font,&width,&height);
-    std::vector<std::string> references;asset::TerrainPaintAsset cube;
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {900, 900};
+    io.DeltaTime = 1.0f / 60;
+    io.ConfigInputTrickleEventQueue = false;
+    unsigned char* font = nullptr;
+    int width = 0, height = 0;
+    io.Fonts->GetTexDataAsRGBA32(&font, &width, &height);
+    std::vector<std::string> references;
+    asset::TerrainPaintAsset cube;
     for(int i=0;i<2;++i){
-        asset::MaterialAssetAuthoring material;ASSERT_TRUE(asset::LoadMaterialAssetFromFile((m_root/"Assets/Materials/Samples/SurfaceExamples/BaseSurface.mat").generic_string(),material));
+        asset::MaterialAssetAuthoring material;
+        ASSERT_TRUE(asset::LoadMaterialAssetFromFile((m_root / "Assets/Materials/Samples/SurfaceExamples/BaseSurface.mat").generic_string(), material));
         material.params["albedo"]=i==0?std::vector<float>{0.8f,0.02f,0.02f,1}:std::vector<float>{0.02f,0.02f,0.8f,1};
-        const auto mat=(m_project/"Assets"/("Mix"+std::to_string(i)+".mat")).generic_string();ASSERT_TRUE(asset::SaveMaterialAssetToFile(mat,material));
-        asset::TerrainPaintAsset paint;paint.name=i==0?"Red cube":"Blue cone";paint.placement.spacing=1;paint.placement.minScale=paint.placement.maxScale=1;
-        const std::array<asset::InstanceMeshPart,1> parts{{{i==0?"primitive:cube":"primitive:cone","guid:"+asset::AssetDatabase::GuidFromPath(mat),0}}};const std::array<float,1> heights{0};
-        ASSERT_TRUE(paint.definition.Replace(parts,heights,{}));const auto file=(m_project/"Assets"/("Mix"+std::to_string(i)+".terrainpaint")).generic_string();
-        ASSERT_TRUE(asset::SaveTerrainPaintAsset(file,paint));references.push_back("guid:"+asset::AssetDatabase::GuidFromPath(file));if(i==0)cube=paint;
+        const auto mat = (m_project / "Assets" / ("Mix" + std::to_string(i) + ".mat")).generic_string();
+        ASSERT_TRUE(asset::SaveMaterialAssetToFile(mat, material));
+        asset::TerrainPaintAsset paint;
+        paint.name = i == 0 ? "Red cube" : "Blue cone";
+        paint.placement.spacing = 1;
+        paint.placement.minScale = paint.placement.maxScale = 1;
+        const std::array<asset::InstanceMeshPart, 1> parts{{{i == 0 ? "primitive:cube" : "primitive:cone", "guid:" + asset::AssetDatabase::GuidFromPath(mat), 0}}};
+        const std::array<float, 1> heights{0};
+        ASSERT_TRUE(paint.definition.Replace(parts, heights, {}));
+        const auto file = (m_project / "Assets" / ("Mix" + std::to_string(i) + ".terrainpaint")).generic_string();
+        ASSERT_TRUE(asset::SaveTerrainPaintAsset(file, paint));
+        references.push_back("guid:" + asset::AssetDatabase::GuidFromPath(file));
+        if (i == 0) {
+            cube = paint;
+        }
     }
-    editor::EditorContext context;context.projectRoot=m_project.generic_string();context.renderer=m_bundle.renderer.get();context.resources=m_resources.get();context.imguiRenderer=&ids;
+    editor::EditorContext context;
+    context.projectRoot = m_project.generic_string();
+    context.renderer = m_bundle.renderer.get();
+    context.resources = m_resources.get();
+    context.imguiRenderer = &ids;
     editor::TerrainPaintLibrary library;
     const auto capture=[&](std::array<float,2> weights,const char* name){
         for(int frame=0;frame<3;++frame){m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGui::Begin("Mix thumbnails");
-            static_cast<void>(library.MixThumbnail(context,"#testMix",references,weights));ImGui::End();ImGui::Render();m_bundle.renderer->EndFrame();m_frameOpen=false;}
-        std::vector<float> pixels;uint32_t width=0,height=0;
-        EXPECT_TRUE(ids.target.IsValid());EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(ids.target,*m_resources,pixels,width,height));
+            static_cast<void>(library.MixThumbnail(context, "#testMix", references, weights));
+            ImGui::End();
+            ImGui::Render();
+            m_bundle.renderer->EndFrame();
+            m_frameOpen = false;
+        }
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        EXPECT_TRUE(ids.target.IsValid());
+        EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(ids.target, *m_resources, pixels, width, height));
         std::vector<uint8_t> png;if(m_bundle.renderer->CaptureRenderTargetToPng(ids.target,*m_resources,png,width,height)){
-            const auto path=m_root/"Scratch/TerrainPaintLibrary"/(std::string(name)+".png");EXPECT_TRUE(util::dir_util::EnsureParentDirectory(path));EXPECT_TRUE(util::file_io::WriteBinary(path,png.data(),png.size()));}
+            const auto path = m_root / "Scratch/TerrainPaintLibrary" / (std::string(name) + ".png");
+            EXPECT_TRUE(util::dir_util::EnsureParentDirectory(path));
+            EXPECT_TRUE(util::file_io::WriteBinary(path, png.data(), png.size()));
+        }
         return pixels;
     };
-    const auto red=capture({100,0},"MixRed"),blue=capture({0,100},"MixBlue");ASSERT_EQ(red.size(),blue.size());ASSERT_FALSE(red.empty());
-    EXPECT_GT(RgbEnergy(red),1.0f);EXPECT_GT(RgbEnergy(blue),1.0f);
+    const auto red = capture({100, 0}, "MixRed"), blue = capture({0, 100}, "MixBlue");
+    ASSERT_EQ(red.size(), blue.size());
+    ASSERT_FALSE(red.empty());
+    EXPECT_GT(RgbEnergy(red), 1.0f);
+    EXPECT_GT(RgbEnergy(blue), 1.0f);
     double difference=0;for(size_t i=0;i<red.size();++i)difference+=std::abs(red[i]-blue[i]);EXPECT_GT(difference,1.0);
-    m_resources->Lifetime().Reset();const auto afterReset=capture({0,100},"MixBlueAfterReset");ASSERT_EQ(afterReset.size(),blue.size());EXPECT_GT(RgbEnergy(afterReset),1.0f);
+    m_resources->Lifetime().Reset();
+    const auto afterReset = capture({0, 100}, "MixBlueAfterReset");
+    ASSERT_EQ(afterReset.size(), blue.size());
+    EXPECT_GT(RgbEnergy(afterReset), 1.0f);
     double resetDifference=0;for(size_t i=0;i<blue.size();++i)resetDifference+=std::abs(blue[i]-afterReset[i]);EXPECT_LT(resetDifference,0.01);
-    scene::Scene world;context.activeScene=&world;auto& ground=world.CreateGameObject("Ground");auto& terrain=ground.AddComponent<scene::TerrainComponent>();terrain.Resize(9,9);terrain.cellSize=2;terrain.InitFlat();
-    asset::MeshInstancesAsset placements;placements.terrainPaintRef=references[0];
+    scene::Scene world;
+    context.activeScene = &world;
+    auto& ground = world.CreateGameObject("Ground");
+    auto& terrain = ground.AddComponent<scene::TerrainComponent>();
+    terrain.Resize(9, 9);
+    terrain.cellSize = 2;
+    terrain.InitFlat();
+    asset::MeshInstancesAsset placements;
+    placements.terrainPaintRef = references[0];
     const std::array<renderer::InstancePlacement,2> points{{{7,{10,0,4},{},{1,1,1},true},{93,{0,0,4},{},{1,1,1},true}}};
-    ASSERT_TRUE(placements.instances.Replace(cube.definition.Parts(),cube.definition.LodHeights(),points));const auto file=(m_project/"Assets/Pick.meshinstances").generic_string();ASSERT_TRUE(asset::SaveMeshInstancesAsset(file,placements));
-    auto& owner=world.CreateGameObject("Painted cubes");owner.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path=file;
-    editor::TerrainTool tool;tool.InstancePaint().SetPalette({references[0]},false);ASSERT_TRUE(tool.SelectPaintInstance(context,owner.instanceId,7));
-    renderer::Camera camera;camera.m_position={0,2,-8};camera.m_aspect=1;camera.LookAt({0,0,4});
+    ASSERT_TRUE(placements.instances.Replace(cube.definition.Parts(), cube.definition.LodHeights(), points));
+    const auto file = (m_project / "Assets/Pick.meshinstances").generic_string();
+    ASSERT_TRUE(asset::SaveMeshInstancesAsset(file, placements));
+    auto& owner = world.CreateGameObject("Painted cubes");
+    owner.AddComponent<scene::InstancedMeshComponent>().m_instanceSetRef.path = file;
+    editor::TerrainTool tool;
+    tool.InstancePaint().SetPalette({references[0]}, false);
+    ASSERT_TRUE(tool.SelectPaintInstance(context, owner.instanceId, 7));
+    renderer::Camera camera;
+    camera.m_position = {0, 2, -8};
+    camera.m_aspect = 1;
+    camera.LookAt({0, 0, 4});
     for(int frame=0;frame<3;++frame){
-        io.AddMousePosEvent(128,128);io.AddMouseButtonEvent(ImGuiMouseButton_Left,frame==1);
-        m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;ImGui::NewFrame();ImGuizmo::BeginFrame();ImGui::Begin("Scene");
-        tool.Update(context,camera,1.0f/60,true,{0,0},{256,256});ImGui::End();ImGui::Render();m_bundle.renderer->EndFrame();m_frameOpen=false;
+        io.AddMousePosEvent(128, 128);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 1);
+        m_resources->Lifetime().AdvanceFrame();
+        m_bundle.renderer->BeginFrame();
+        m_frameOpen = true;
+        ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
+        ImGui::Begin("Scene");
+        tool.Update(context, camera, 1.0f / 60, true, {0, 0}, {256, 256});
+        ImGui::End();
+        ImGui::Render();
+        m_bundle.renderer->EndFrame();
+        m_frameOpen = false;
     }
-    const auto preview=tool.InstancePaint().PreviewInputs(world);ASSERT_EQ(preview.size(),1u);ASSERT_EQ(preview[0].data->placements.size(),1u);EXPECT_EQ(preview[0].data->placements[0].id,93u);
-    EXPECT_TRUE(preview[0].erase);EXPECT_TRUE(preview[0].highlight);EXPECT_EQ(owner.GetComponent<scene::InstancedMeshComponent>()->Snapshot()->placements.size(),2u);
+    const auto preview = tool.InstancePaint().PreviewInputs(world);
+    ASSERT_EQ(preview.size(), 1u);
+    ASSERT_EQ(preview[0].data->placements.size(), 1u);
+    EXPECT_EQ(preview[0].data->placements[0].id, 93u);
+    EXPECT_TRUE(preview[0].erase);
+    EXPECT_TRUE(preview[0].highlight);
+    EXPECT_EQ(owner.GetComponent<scene::InstancedMeshComponent>()->Snapshot()->placements.size(), 2u);
     context.activeScene=nullptr;
 }
 
@@ -323,11 +439,14 @@ TEST_F(MaterialPreviewShaderTest, SunHasNaturalAngularSizeAndFollowsTheObserverH
 {
     const auto shaderRoot=m_project/"Assets/Shaders";
     for(const auto* relative:{"Common/Math.hlsli","Rendering/Atmosphere.hlsli"}){
-        const auto destination=shaderRoot/relative;ASSERT_TRUE(util::dir_util::EnsureParentDirectory(destination));
-        std::error_code error;ASSERT_TRUE(std::filesystem::copy_file(m_root/"Assets/Shaders"/relative,destination,error));ASSERT_FALSE(error);
+        const auto destination = shaderRoot / relative;
+        ASSERT_TRUE(util::dir_util::EnsureParentDirectory(destination));
+        std::error_code error;
+        ASSERT_TRUE(std::filesystem::copy_file(m_root / "Assets/Shaders" / relative, destination, error));
+        ASSERT_FALSE(error);
     }
     const auto path=(shaderRoot/"SolarProbe.hlsl").generic_string();
-    const std::string source=R"HLSL(/// @file    SolarProbe.hlsl
+    const std::string source = R"HLSL(/// @file    SolarProbe.hlsl
 /// @brief   本番の太陽ディスクと地平線を角度指定で撮影する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
@@ -348,19 +467,43 @@ float4 PSMain(float4 pixel:SV_POSITION):SV_Target0
     ASSERT_TRUE(util::file_io::WriteText(path,source));
     const auto shader=m_resources->Shaders().Load(path);
     const auto state=m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});
-    const auto settings=m_resources->Buffers().CreateConstant(sizeof(math::Vector4));ASSERT_TRUE(shader.IsValid()&&state.IsValid()&&settings.IsValid());
-    const auto render=[&](float altitude,float height){
-        const math::Vector4 config{math::ToRad(altitude),height,math::ToRad(altitude),0};m_resources->Update(settings,&config,sizeof(config));
-        m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});
-        renderer::DrawCall draw;draw.shader=shader;draw.pipelineState=state;draw.vertexCount=3;draw.constantBuffers[13]=settings;m_bundle.renderer->Submit(draw,*m_resources);
-        m_bundle.renderer->EndFrame();m_frameOpen=false;std::vector<float> pixels;uint32_t width=0,heightPixels=0;
-        EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target,*m_resources,pixels,width,heightPixels));EXPECT_EQ(width,256u);EXPECT_EQ(heightPixels,256u);return pixels;
+    const auto settings = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    ASSERT_TRUE(shader.IsValid() && state.IsValid() && settings.IsValid());
+    const auto render = [&](float altitude, float height) {
+        const math::Vector4 config{math::ToRad(altitude), height, math::ToRad(altitude), 0};
+        m_resources->Update(settings, &config, sizeof(config));
+        m_resources->Lifetime().AdvanceFrame();
+        m_bundle.renderer->BeginFrame();
+        m_frameOpen = true;
+        m_bundle.renderer->SetRenderTarget(m_target, *m_resources);
+        m_bundle.renderer->Clear({0, 0, 0, 0});
+        renderer::DrawCall draw;
+        draw.shader = shader;
+        draw.pipelineState = state;
+        draw.vertexCount = 3;
+        draw.constantBuffers[13] = settings;
+        m_bundle.renderer->Submit(draw, *m_resources);
+        m_bundle.renderer->EndFrame();
+        m_frameOpen = false;
+        std::vector<float> pixels;
+        uint32_t width = 0, heightPixels = 0;
+        EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target, *m_resources, pixels, width, heightPixels));
+        EXPECT_EQ(width, 256u);
+        EXPECT_EQ(heightPixels, 256u);
+        return pixels;
     };
     const auto flux=[](const auto& pixels){double sum=0;for(size_t i=0;i<pixels.size();i+=4){EXPECT_TRUE(std::isfinite(pixels[i]));sum+=pixels[i];}return sum;};
-    const auto full=render(10,0);ASSERT_EQ(full.size(),256u*256u*4u);const auto energy=flux(full);EXPECT_GT(energy,700);EXPECT_LT(energy,1100);
+    const auto full = render(10, 0);
+    ASSERT_EQ(full.size(), 256u * 256u * 4u);
+    const auto energy = flux(full);
+    EXPECT_GT(energy, 700);
+    EXPECT_LT(energy, 1100);
     size_t diameter=0;for(size_t x=0;x<256;++x)if(full[(127*256+x)*4]>0.5f)++diameter;EXPECT_GE(diameter,32u);EXPECT_LE(diameter,36u);
-    const auto half=flux(render(0,0));EXPECT_GT(half/energy,0.46);EXPECT_LT(half/energy,0.54);
-    EXPECT_GT(flux(render(-0.1f,100))/energy,0.90);EXPECT_LT(flux(render(-1,0)),0.001);
+    const auto half = flux(render(0, 0));
+    EXPECT_GT(half / energy, 0.46);
+    EXPECT_LT(half / energy, 0.54);
+    EXPECT_GT(flux(render(-0.1f, 100)) / energy, 0.90);
+    EXPECT_LT(flux(render(-1, 0)), 0.001);
 }
 
 /// @brief Highlight compression keeps white and brightness ordering.
@@ -368,31 +511,59 @@ TEST_F(MaterialPreviewShaderTest, HighlightCompressionKeepsWhiteAndBrightnessOrd
 {
     const auto shaderRoot=m_project/"Assets/Shaders";
     for(const auto* relative:{"Common/Color.hlsli","Common/Math.hlsli"}){
-        const auto destination=shaderRoot/relative;ASSERT_TRUE(util::dir_util::EnsureParentDirectory(destination));
-        std::error_code error;ASSERT_TRUE(std::filesystem::copy_file(m_root/"Assets/Shaders"/relative,destination,error));ASSERT_FALSE(error);
+        const auto destination = shaderRoot / relative;
+        ASSERT_TRUE(util::dir_util::EnsureParentDirectory(destination));
+        std::error_code error;
+        ASSERT_TRUE(std::filesystem::copy_file(m_root / "Assets/Shaders" / relative, destination, error));
+        ASSERT_FALSE(error);
     }
-    std::string production;ASSERT_TRUE(util::file_io::ReadText(m_root/"Assets/Shaders/Rendering/PostProcess.hlsli",production));
-    const auto begin=production.find("float3 ApplyShadowHighlight("),end=production.find("float3 ApplyColorFilter(",begin);ASSERT_NE(begin,std::string::npos);ASSERT_NE(end,std::string::npos);
+    std::string production;
+    ASSERT_TRUE(util::file_io::ReadText(m_root / "Assets/Shaders/Rendering/PostProcess.hlsli", production));
+    const auto begin = production.find("float3 ApplyShadowHighlight("), end = production.find("float3 ApplyColorFilter(", begin);
+    ASSERT_NE(begin, std::string::npos);
+    ASSERT_NE(end, std::string::npos);
     const auto path=(shaderRoot/"HighlightProbe.hlsl").generic_string();
-    const std::string prefix=R"HLSL(/// @file    HighlightProbe.hlsl
+    const std::string prefix = R"HLSL(/// @file    HighlightProbe.hlsl
 /// @brief   本番ハイライト補正へ黒から白の階調を入力する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-05
 #include "Common/Color.hlsli"
 cbuffer Probe : register(b13) { float4 strength; };
 )HLSL";
-    const std::string suffix=R"HLSL(
+    const std::string suffix = R"HLSL(
 float4 VSMain(uint id:SV_VertexID):SV_POSITION { float2 p=float2((id<<1)&2,id&2);return float4(p*float2(2,-2)+float2(-1,1),0,1); }
 float4 PSMain(float4 pixel:SV_POSITION):SV_Target0 { float value=saturate((pixel.x-0.5)/255.0);return float4(ApplyShadowHighlight(value.xxx,0.015,strength.x),1); }
 )HLSL";
     ASSERT_TRUE(util::file_io::WriteText(path,prefix+production.substr(begin,end-begin)+suffix));
-    const auto shader=m_resources->Shaders().Load(path);const auto settings=m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
-    const auto state=m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,renderer::BlendMode::OPAQUE_BLEND,renderer::DepthMode::DEPTH_OFF});ASSERT_TRUE(shader.IsValid()&&settings.IsValid()&&state.IsValid());
+    const auto shader = m_resources->Shaders().Load(path);
+    const auto settings = m_resources->Buffers().CreateConstant(sizeof(math::Vector4));
+    const auto state = m_resources->Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL, renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
+    ASSERT_TRUE(shader.IsValid() && settings.IsValid() && state.IsValid());
     for(float amount:{0.0f,0.3f,1.0f}){
-        const math::Vector4 value{amount,0,0,0};m_resources->Update(settings,&value,sizeof(value));m_resources->Lifetime().AdvanceFrame();m_bundle.renderer->BeginFrame();m_frameOpen=true;
-        m_bundle.renderer->SetRenderTarget(m_target,*m_resources);m_bundle.renderer->Clear({0,0,0,0});renderer::DrawCall draw;draw.shader=shader;draw.pipelineState=state;draw.vertexCount=3;draw.constantBuffers[13]=settings;m_bundle.renderer->Submit(draw,*m_resources);
-        m_bundle.renderer->EndFrame();m_frameOpen=false;std::vector<float> pixels;uint32_t width=0,height=0;ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target,*m_resources,pixels,width,height));ASSERT_EQ(width,256u);
-        EXPECT_NEAR(pixels[255*4],1,0.0001f);for(size_t x=1;x<256;++x){EXPECT_TRUE(std::isfinite(pixels[x*4]));EXPECT_GE(pixels[x*4]+0.00001f,pixels[(x-1)*4])<<"amount="<<amount<<" x="<<x;}
+        const math::Vector4 value{amount, 0, 0, 0};
+        m_resources->Update(settings, &value, sizeof(value));
+        m_resources->Lifetime().AdvanceFrame();
+        m_bundle.renderer->BeginFrame();
+        m_frameOpen = true;
+        m_bundle.renderer->SetRenderTarget(m_target, *m_resources);
+        m_bundle.renderer->Clear({0, 0, 0, 0});
+        renderer::DrawCall draw;
+        draw.shader = shader;
+        draw.pipelineState = state;
+        draw.vertexCount = 3;
+        draw.constantBuffers[13] = settings;
+        m_bundle.renderer->Submit(draw, *m_resources);
+        m_bundle.renderer->EndFrame();
+        m_frameOpen = false;
+        std::vector<float> pixels;
+        uint32_t width = 0, height = 0;
+        ASSERT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target, *m_resources, pixels, width, height));
+        ASSERT_EQ(width, 256u);
+        EXPECT_NEAR(pixels[255 * 4], 1, 0.0001f);
+        for (size_t x = 1; x < 256; ++x) {
+            EXPECT_TRUE(std::isfinite(pixels[x * 4]));
+            EXPECT_GE(pixels[x * 4] + 0.00001f, pixels[(x - 1) * 4]) << "amount=" << amount << " x=" << x;
+        }
     }
 }
 
@@ -502,7 +673,11 @@ struct Pixel { float4 position : SV_Position; };
 Pixel VSMain(Vertex v) { Pixel p; p.position = float4(v.position.x + 1000.0f, v.position.y + 1000.0f, 0.5f, 1.0f); return p; }
 float4 PSMain(Pixel p) : SV_Target0 { return unsafeColor; }
 )hlsl";
-    struct Declaration { const char* name; const char* vertex; const char* surface; };
+    struct Declaration {
+        const char* name;
+        const char* vertex;
+        const char* surface;
+    };
     const Declaration declarations[] = {
         {"CustomVertex", "custom", "water_v1"},
         {"WrongVertex", "standard_surface_v1", "water_v1"},
@@ -623,8 +798,11 @@ TEST_F(MaterialPreviewShaderTest, ProjectGrassAndFurAppearanceEditReloadPreserve
         double difference = 0, coverageDifference = 0;
         for (size_t index = 0; index < blue.size(); ++index) {
             ASSERT_TRUE(std::isfinite(blue[index]));
-            if (index % 4 == 3) coverageDifference += std::abs(red[index] - blue[index]);
-            else difference += std::abs(red[index] - blue[index]);
+            if (index % 4 == 3) {
+                coverageDifference += std::abs(red[index] - blue[index]);
+            } else {
+                difference += std::abs(red[index] - blue[index]);
+            }
         }
         EXPECT_GT(difference, 1.0);
         EXPECT_LT(coverageDifference, 0.001);
@@ -665,8 +843,11 @@ TEST_F(MaterialPreviewShaderTest, ProjectHybridPreviewUsesShellAndFinAppearanceA
     for (size_t index = 0; index < red.size(); ++index) {
         ASSERT_TRUE(std::isfinite(red[index]));
         ASSERT_TRUE(std::isfinite(blue[index]));
-        if (index % 4 == 3) alphaDifference += std::abs(red[index] - blue[index]);
-        else colorDifference += std::abs(red[index] - blue[index]);
+        if (index % 4 == 3) {
+            alphaDifference += std::abs(red[index] - blue[index]);
+        } else {
+            colorDifference += std::abs(red[index] - blue[index]);
+        }
         shellDifference += std::abs(red[index] - shells[index]);
         finDifference += std::abs(red[index] - fins[index]);
     }
@@ -684,23 +865,27 @@ TEST_F(MaterialPreviewShaderTest, IncompleteHybridPreviewFallsBackAsOneCompatibl
     const auto shaderRoot = m_project / "Assets/Shaders";
     std::error_code error;
     for (const char* directory : {"Common", "Platform", "Rendering", "Fiber"}) {
-        std::filesystem::create_directories(shaderRoot / directory, error); ASSERT_FALSE(error);
+        std::filesystem::create_directories(shaderRoot / directory, error);
+        ASSERT_FALSE(error);
         std::filesystem::copy(m_root / "Assets/Shaders" / directory, shaderRoot / directory,
             std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, error);
         ASSERT_FALSE(error);
     }
     const auto familyRoot = shaderRoot / "Examples/Fiber";
-    std::filesystem::create_directories(familyRoot, error); ASSERT_FALSE(error);
+    std::filesystem::create_directories(familyRoot, error);
+    ASSERT_FALSE(error);
     for (const char* include : {"AppearanceFields.hlsli", "StripeFurAppearance.hlsli"}) {
         ASSERT_TRUE(std::filesystem::copy_file(m_root / "Assets/Shaders/Examples/Fiber" / include,
-            familyRoot / include, error)); ASSERT_FALSE(error);
+            familyRoot / include, error));
+        ASSERT_FALSE(error);
     }
     for (int skin = 0; skin < 2; ++skin) {
         for (const char* suffix : {"", "GBuffer", "Velocity", "Shadow", "Selection"}) {
             const std::string ending = std::string(skin ? "Skinned" : "") + suffix + ".hlsl";
             for (const char* extra : {"", ".meta"}) {
                 ASSERT_TRUE(std::filesystem::copy_file(m_root / "Assets/Shaders/Examples/Fiber" / ("StripeFur" + ending + extra),
-                    familyRoot / ("IncompleteFur" + ending + extra), error)); ASSERT_FALSE(error);
+                    familyRoot / ("IncompleteFur" + ending + extra), error));
+                ASSERT_FALSE(error);
             }
         }
     }
@@ -730,7 +915,8 @@ TEST_F(MaterialPreviewShaderTest, HybridPreviewUsesTheIndependentProjectFinAppea
     const auto shaderRoot = m_project / "Assets/Shaders";
     std::error_code error;
     for (const char* directory : {"Common", "Platform", "Rendering", "Fiber", "Examples/Fiber"}) {
-        std::filesystem::create_directories(shaderRoot / directory, error); ASSERT_FALSE(error);
+        std::filesystem::create_directories(shaderRoot / directory, error);
+        ASSERT_FALSE(error);
         std::filesystem::copy(m_root / "Assets/Shaders" / directory, shaderRoot / directory,
             std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, error);
         ASSERT_FALSE(error);
@@ -778,8 +964,11 @@ TEST_F(MaterialPreviewShaderTest, HybridPreviewUsesTheIndependentProjectFinAppea
     for (size_t index = 0; index < hybridRed.size(); ++index) {
         ASSERT_TRUE(std::isfinite(hybridRed[index]));
         ASSERT_TRUE(std::isfinite(hybridBlue[index]));
-        if (index % 4 == 3) alphaDifference += std::abs(hybridRed[index] - hybridBlue[index]);
-        else finDifference += std::abs(hybridRed[index] - hybridBlue[index]);
+        if (index % 4 == 3) {
+            alphaDifference += std::abs(hybridRed[index] - hybridBlue[index]);
+        } else {
+            finDifference += std::abs(hybridRed[index] - hybridBlue[index]);
+        }
         shellDifference += std::abs(shellBefore[index] - shellAfter[index]);
     }
     EXPECT_GT(finDifference, 1.0);
@@ -879,8 +1068,11 @@ TEST_F(MaterialPreviewShaderTest, SurfaceExampleMaterialEditSaveReloadChangesCol
         for (size_t index = 0; index < red.size(); ++index) {
             ASSERT_TRUE(std::isfinite(red[index]));
             ASSERT_TRUE(std::isfinite(blue[index]));
-            if (index % 4 == 3) alphaDifference += std::abs(red[index] - blue[index]);
-            else rgbDifference += std::abs(red[index] - blue[index]);
+            if (index % 4 == 3) {
+                alphaDifference += std::abs(red[index] - blue[index]);
+            } else {
+                rgbDifference += std::abs(red[index] - blue[index]);
+            }
         }
         EXPECT_GT(rgbDifference, 1.0);
         EXPECT_LT(alphaDifference, 0.001);
@@ -912,8 +1104,11 @@ TEST_F(MaterialPreviewShaderTest, StandardPbrParallaxChangesShadingAndPreservesC
     for (size_t index = 0; index < relief.size(); ++index) {
         ASSERT_TRUE(std::isfinite(relief[index]));
         const float difference = std::abs(relief[index] - flat[index]);
-        if (index % 4 == 3) alphaDifference += difference;
-        else rgbDifference += difference;
+        if (index % 4 == 3) {
+            alphaDifference += difference;
+        } else {
+            rgbDifference += difference;
+        }
     }
     EXPECT_GT(rgbDifference, 1.0);
     EXPECT_LT(alphaDifference, 0.001);

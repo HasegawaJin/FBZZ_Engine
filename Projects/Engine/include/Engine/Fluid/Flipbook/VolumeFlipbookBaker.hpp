@@ -35,7 +35,10 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::renderer { class IRenderer; class ResourceManager; }
+namespace fbzz::renderer {
+class IRenderer;
+class ResourceManager;
+}
 
 namespace fbzz::asset {
 

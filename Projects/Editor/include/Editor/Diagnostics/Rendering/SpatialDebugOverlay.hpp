@@ -10,7 +10,11 @@
 #include <vector>
 
 namespace fbzz::renderer { struct RenderBvhDebugSnapshot; }
-namespace fbzz::scene { class Scene; struct ScriptDebugDrawCommand; struct PhysicsSpatialDebugSnapshot; }
+namespace fbzz::scene {
+class Scene;
+struct ScriptDebugDrawCommand;
+struct PhysicsSpatialDebugSnapshot;
+}
 namespace fbzz::editor {
 struct EditorContext;
 

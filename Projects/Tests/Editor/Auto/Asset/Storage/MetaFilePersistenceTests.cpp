@@ -100,7 +100,9 @@ TEST_F(MetaFilePersistenceTest, NormalizesCrLfOnceWithoutChangingCommentsOrTomlV
     const std::string expected = SeedMeta();
     std::string crlf;
     for (const char value : expected) {
-        if (value == '\n') crlf.push_back('\r');
+        if (value == '\n') {
+            crlf.push_back('\r');
+        }
         crlf.push_back(value);
     }
     Write(path, crlf);

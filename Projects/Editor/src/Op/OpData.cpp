@@ -55,11 +55,20 @@ bool AppendValue(const OpData& value, std::string& output, std::size_t depth)
         return false;
     }
     switch (value.GetType()) {
-    case OpData::Type::Null: output += "null"; return true;
-    case OpData::Type::Bool: output += value.AsBool() ? "true" : "false"; return true;
-    case OpData::Type::Int: output += std::to_string(value.AsInt64()); return true;
-    case OpData::Type::Float: return AppendNumber(value.AsDouble(), output);
-    case OpData::Type::String: AppendString(value.AsString(), output); return true;
+    case OpData::Type::Null:
+        output += "null";
+        return true;
+    case OpData::Type::Bool:
+        output += value.AsBool() ? "true" : "false";
+        return true;
+    case OpData::Type::Int:
+        output += std::to_string(value.AsInt64());
+        return true;
+    case OpData::Type::Float:
+        return AppendNumber(value.AsDouble(), output);
+    case OpData::Type::String:
+        AppendString(value.AsString(), output);
+        return true;
     case OpData::Type::Vec3: {
         const math::Vector3 vector = value.AsVec3();
         output += '[';

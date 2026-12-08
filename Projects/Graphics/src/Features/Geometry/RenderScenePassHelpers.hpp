@@ -103,9 +103,15 @@ inline bool IsRenderObjectVisible(RenderPassContext& ctx, const renderer::Render
     }
     switch (renderer::EvaluateVisibility(view,
         { bounds.center, bounds.radius, DrawDistance(ctx, object) })) {
-    case renderer::VisibilityResult::DISTANCE_CULLED: ++ctx.statsDistanceCulled; return false;
-    case renderer::VisibilityResult::SMALL_OBJECT_CULLED: ++ctx.statsSmallObjectCulled; return false;
-    case renderer::VisibilityResult::FRUSTUM_CULLED: ++ctx.statsFrustumCulled; return false;
+    case renderer::VisibilityResult::DISTANCE_CULLED:
+        ++ctx.statsDistanceCulled;
+        return false;
+    case renderer::VisibilityResult::SMALL_OBJECT_CULLED:
+        ++ctx.statsSmallObjectCulled;
+        return false;
+    case renderer::VisibilityResult::FRUSTUM_CULLED:
+        ++ctx.statsFrustumCulled;
+        return false;
     case renderer::VisibilityResult::VISIBLE:
         if (gpuEstimateOutside) {
             ++ctx.statsFrustumCulled;
@@ -124,7 +130,10 @@ inline bool IsRenderObjectVisible(RenderPassContext& ctx, const renderer::Render
 /// @note t14/t15 は VS のボーンパレット専用で、粒子やメッシュレットの描画には束縛しない。
 inline void BindGpuBonePalette(DrawCall& draw, const RenderObject& object)
 {
-    if (object.gpuBones.current.IsValid()) { draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current; draw.constantBuffers[cb::SKINNING] = {}; }
+    if (object.gpuBones.current.IsValid()) {
+        draw.vsBuffers[VertexBufferIndex(vsSlot::BUFFER0)] = object.gpuBones.current;
+        draw.constantBuffers[cb::SKINNING] = {};
+    }
 }
 
 inline auto MaterialPipeline(const RenderPassContext& ctx, const renderer::RenderMaterial& material)
@@ -203,7 +212,10 @@ inline DrawCall ForwardDrawWithBindings(RenderPassContext& ctx, const RenderObje
     draw.layer = IsOpaqueBlend(material.capabilities.blend)
         ? RenderLayer::OPAQUE_LAYER : RenderLayer::TRANSPARENT_LAYER;
     draw.constantBuffers[cb::MATERIAL] = material.paramsBuffer;
-    if (object.skinned) { draw.constantBuffers[cb::SKINNING] = object.skinningPalette; BindGpuBonePalette(draw, object); }
+    if (object.skinned) {
+        draw.constantBuffers[cb::SKINNING] = object.skinningPalette;
+        BindGpuBonePalette(draw, object);
+    }
     for (size_t i = 0; i < material.textures.size(); ++i) {
         draw.textures[i] = material.textures[i];
     }

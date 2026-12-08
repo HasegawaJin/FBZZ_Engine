@@ -41,8 +41,18 @@ public:
     OpData(std::string value)   : m_type(Type::String), m_string(std::move(value)) {}
     OpData(math::Vector3 value) : m_type(Type::Vec3),   m_vec3(value) {}
 
-    static OpData MakeArray()  { OpData d; d.m_type = Type::Array;  return d; }
-    static OpData MakeObject() { OpData d; d.m_type = Type::Object; return d; }
+    static OpData MakeArray()
+    {
+        OpData d;
+        d.m_type = Type::Array;
+        return d;
+    }
+    static OpData MakeObject()
+    {
+        OpData d;
+        d.m_type = Type::Object;
+        return d;
+    }
 
     [[nodiscard]] Type GetType() const { return m_type; }
     [[nodiscard]] bool IsNull()   const { return m_type == Type::Null; }

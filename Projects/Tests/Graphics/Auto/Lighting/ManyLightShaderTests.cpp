@@ -70,14 +70,24 @@ protected:
     }
     void TearDown() override
     {
-        if (m_open) m_bundle.renderer->EndFrame();
-        if (m_resources) m_resources->Lifetime().Reset();
+        if (m_open) {
+            m_bundle.renderer->EndFrame();
+        }
+        if (m_resources) {
+            m_resources->Lifetime().Reset();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         renderer::SetShaderPathResolver(nullptr);
         Fixture::TearDown();
     }
@@ -116,7 +126,8 @@ protected:
         resources.Update(m_advanced, &advanced, sizeof(advanced));
         resources.Update(m_point, &point, sizeof(point));
         resources.Lifetime().AdvanceFrame();
-        m_bundle.renderer->BeginFrame(); m_open = true;
+        m_bundle.renderer->BeginFrame();
+        m_open = true;
         if (renderer::UsesClusterLightIndices(mode)) {
             renderer::ComputeCall call;
             call.shader = m_cull;
@@ -130,13 +141,20 @@ protected:
         m_bundle.renderer->SetRenderTarget(m_target, resources);
         m_bundle.renderer->Clear({0, 0, 0, 0});
         renderer::DrawCall draw;
-        draw.shader = m_probe; draw.pipelineState = m_state; draw.vertexCount = 3;
-        draw.constantBuffers[0] = m_frame; draw.constantBuffers[3] = m_light;
-        draw.constantBuffers[8] = m_advanced; draw.constantBuffers[9] = m_cluster;
-        draw.constantBuffers[12] = m_shadow; draw.constantBuffers[13] = m_point;
-        draw.psBuffers[0] = buffer; draw.psBuffers[1] = m_indices;
+        draw.shader = m_probe;
+        draw.pipelineState = m_state;
+        draw.vertexCount = 3;
+        draw.constantBuffers[0] = m_frame;
+        draw.constantBuffers[3] = m_light;
+        draw.constantBuffers[8] = m_advanced;
+        draw.constantBuffers[9] = m_cluster;
+        draw.constantBuffers[12] = m_shadow;
+        draw.constantBuffers[13] = m_point;
+        draw.psBuffers[0] = buffer;
+        draw.psBuffers[1] = m_indices;
         m_bundle.renderer->Submit(draw, resources);
-        m_bundle.renderer->EndFrame(); m_open = false;
+        m_bundle.renderer->EndFrame();
+        m_open = false;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_target, resources, m_pixels, width, height));
         EXPECT_EQ(width, 64u);
@@ -167,8 +185,10 @@ protected:
     static renderer::PunctualLightGPU Point(float intensity = 1)
     {
         renderer::PunctualLightGPU light{};
-        light.position = {0, 2, 2}; light.range = 20;
-        light.color = {0.5f, 0.7f, 1}; light.intensity = intensity;
+        light.position = {0, 2, 2};
+        light.range = 20;
+        light.color = {0.5f, 0.7f, 1};
+        light.intensity = intensity;
         light.shadowIndex = light.cookieIndex = -1;
         return light;
     }
@@ -180,7 +200,9 @@ protected:
     renderer::ResourceHandle<renderer::ConstantBufferTag> m_frame, m_cluster, m_light, m_shadow, m_advanced, m_point;
     renderer::ResourceHandle<renderer::StructuredBufferTag> m_indices;
     std::vector<float> m_pixels;
-    HWND m_window = nullptr; HRESULT m_com = E_FAIL; bool m_open = false;
+    HWND m_window = nullptr;
+    HRESULT m_com = E_FAIL;
+    bool m_open = false;
 };
 
 /// @brief Small light sets match exact lighting.

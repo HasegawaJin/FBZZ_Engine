@@ -15,7 +15,11 @@ constinit thread_local AiWorldMathWorkspace g_aiWorldMath;
 namespace {
 struct OwnedAiWorldMath {
     std::vector<AiWorldMathEntry> rows;
-    ~OwnedAiWorldMath() { g_aiWorldMath.rows = nullptr; g_aiWorldMath.count = 0; }
+    ~OwnedAiWorldMath()
+    {
+        g_aiWorldMath.rows = nullptr;
+        g_aiWorldMath.count = 0;
+    }
 };
 thread_local OwnedAiWorldMath s_ownedAiWorldMath;
 }
@@ -41,7 +45,8 @@ void ReserveAiWorldMath(std::size_t slots)
     if (rows.size() < count) {
         rows.resize(count);
     }
-    g_aiWorldMath.rows = rows.data(); g_aiWorldMath.count = rows.size();
+    g_aiWorldMath.rows = rows.data();
+    g_aiWorldMath.count = rows.size();
     PrepareAiWorldMath();
 }
 

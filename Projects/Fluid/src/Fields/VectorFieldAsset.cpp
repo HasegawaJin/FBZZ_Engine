@@ -21,11 +21,16 @@ math::Vector3 LerpV(const math::Vector3& a, const math::Vector3& b, float t)
 const char* VectorFieldRecipeName(VectorFieldRecipe recipe)
 {
     switch (recipe) {
-    case VectorFieldRecipe::Curl:       return "Curl";
-    case VectorFieldRecipe::Vortex:     return "Vortex";
-    case VectorFieldRecipe::Tornado:    return "Tornado";
-    case VectorFieldRecipe::Sphere:     return "Sphere";
-    case VectorFieldRecipe::Turbulence: return "Turbulence";
+    case VectorFieldRecipe::Curl:
+        return "Curl";
+    case VectorFieldRecipe::Vortex:
+        return "Vortex";
+    case VectorFieldRecipe::Tornado:
+        return "Tornado";
+    case VectorFieldRecipe::Sphere:
+        return "Sphere";
+    case VectorFieldRecipe::Turbulence:
+        return "Turbulence";
     }
     return "Curl";
 }

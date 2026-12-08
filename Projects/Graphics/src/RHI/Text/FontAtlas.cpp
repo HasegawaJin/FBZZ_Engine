@@ -470,7 +470,10 @@ bool FontAtlas::ParseLegacy(const std::string& fntText,
     // そのまま各グリフの width / height として展開する。
     float cellW = 0.0f;
 
-    struct LegacyGlyph { char32_t code; FontGlyph glyph; };
+    struct LegacyGlyph {
+        char32_t code;
+        FontGlyph glyph;
+    };
     std::vector<LegacyGlyph> pending;
 
     std::istringstream stream(fntText);

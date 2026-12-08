@@ -186,7 +186,10 @@ MeshletGeometryCache& BufferStore::Meshlets()
     return *m_registry.m_meshletGeometryCache;
 }
 
-bool BufferStore::DefersResourceUpdates() const { return !m_registry.m_renderer.IsRenderThread(); }
+bool BufferStore::DefersResourceUpdates() const
+{
+    return !m_registry.m_renderer.IsRenderThread();
+}
 
 void BufferStore::UpdateConstantBuffers(std::shared_ptr<const ConstantBufferUpdateBatch> batch)
 {

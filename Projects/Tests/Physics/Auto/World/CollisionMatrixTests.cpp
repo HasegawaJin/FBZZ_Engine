@@ -49,14 +49,22 @@ constexpr bool IsSurface(Shape shape)
 const char* ShapeName(Shape shape)
 {
     switch (shape) {
-    case Shape::Sphere:      return "Sphere";
-    case Shape::Box:         return "Box";
-    case Shape::OrientedBox: return "OrientedBox";
-    case Shape::Capsule:     return "Capsule";
-    case Shape::Cylinder:    return "Cylinder";
-    case Shape::Hull:        return "Hull";
-    case Shape::Mesh:        return "Mesh";
-    case Shape::Field:       return "Field";
+    case Shape::Sphere:
+        return "Sphere";
+    case Shape::Box:
+        return "Box";
+    case Shape::OrientedBox:
+        return "OrientedBox";
+    case Shape::Capsule:
+        return "Capsule";
+    case Shape::Cylinder:
+        return "Cylinder";
+    case Shape::Hull:
+        return "Hull";
+    case Shape::Mesh:
+        return "Mesh";
+    case Shape::Field:
+        return "Field";
     }
     return "Unknown";
 }
@@ -153,7 +161,7 @@ public:
     Actor& operator=(const Actor&) = delete;
 
     const physics::ColliderInstance& Instance() const { return m_instance; }
-    physics::ColliderInstance&       Instance() { return m_instance; }
+    physics::ColliderInstance& Instance() { return m_instance; }
 
 private:
     std::unique_ptr<physics::Collider> m_collider;

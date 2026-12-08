@@ -423,10 +423,18 @@ inline void CountPotential(Row& row, const Result& result)
     }
     else if (result.cameraEvaluated) {
         switch (result.cameraResult) {
-        case renderer::VisibilityResult::VISIBLE: ++row.cameraVisibleItems; break;
-        case renderer::VisibilityResult::DISTANCE_CULLED: ++row.cameraDistanceRejectedItems; break;
-        case renderer::VisibilityResult::SMALL_OBJECT_CULLED: ++row.cameraSmallRejectedItems; break;
-        case renderer::VisibilityResult::FRUSTUM_CULLED: ++row.cameraFrustumRejectedItems; break;
+        case renderer::VisibilityResult::VISIBLE:
+            ++row.cameraVisibleItems;
+            break;
+        case renderer::VisibilityResult::DISTANCE_CULLED:
+            ++row.cameraDistanceRejectedItems;
+            break;
+        case renderer::VisibilityResult::SMALL_OBJECT_CULLED:
+            ++row.cameraSmallRejectedItems;
+            break;
+        case renderer::VisibilityResult::FRUSTUM_CULLED:
+            ++row.cameraFrustumRejectedItems;
+            break;
         }
     }
 }

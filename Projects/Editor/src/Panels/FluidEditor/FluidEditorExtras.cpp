@@ -368,27 +368,47 @@ private:
 const char* FluidExtrasPresetDescription(asset::FluidPreset preset)
 {
     switch (preset) {
-    case asset::FluidPreset::Smoke:       return "One puff that spreads and fades. Lifetime playback.";
-    case asset::FluidPreset::Fire:        return "Fuel burns into heat and soot. Loops.";
-    case asset::FluidPreset::Explosion:   return "A burst of heat and expansion, then a rolling cloud.";
-    case asset::FluidPreset::Steam:       return "Thin hot vapour rising in a column. Loops.";
-    case asset::FluidPreset::DustBurst:   return "Heavy ground dust pushed outwards along a floor.";
-    case asset::FluidPreset::Ink:         return "Dense fluid curling in still water.";
-    case asset::FluidPreset::MagicWisp:   return "Glowing haze drifting on noise. Additive, loops.";
-    case asset::FluidPreset::HeatHaze:    return "Velocity as a distortion map (no colour). Loops.";
-    case asset::FluidPreset::WaterSplash: return "Droplets thrown up and falling back to the floor.";
-    case asset::FluidPreset::WaterJet:    return "A continuous jet of particles. Loops.";
-    case asset::FluidPreset::BloodBurst:  return "Thick cohesive droplets, short and heavy.";
-    case asset::FluidPreset::LavaBlob:    return "Viscous glowing liquid that slumps and sticks.";
-    case asset::FluidPreset::PlasmaBurst: return "The air an arc blows apart: a blue-white ball, gone in a breath.";
-    case asset::FluidPreset::ArcHaze:     return "What an arc leaves behind: thin blue haze drifting on noise. Loops.";
-    case asset::FluidPreset::GroundRing:  return "A spreading dust ring for landings and ground impacts.";
-    case asset::FluidPreset::ColdMist:    return "Low blue-white mist for frost, ice breaks and cold exhaust.";
-    case asset::FluidPreset::ChargeVortex:return "A luminous spiral gathering into the centre before release.";
-    case asset::FluidPreset::EmberBurst:  return "Five hot wisps thrown upwards, then fading.";
-    case asset::FluidPreset::SigilFlare:  return "Two luminous seals igniting in sequence and fraying outwards.";
+    case asset::FluidPreset::Smoke:
+        return "One puff that spreads and fades. Lifetime playback.";
+    case asset::FluidPreset::Fire:
+        return "Fuel burns into heat and soot. Loops.";
+    case asset::FluidPreset::Explosion:
+        return "A burst of heat and expansion, then a rolling cloud.";
+    case asset::FluidPreset::Steam:
+        return "Thin hot vapour rising in a column. Loops.";
+    case asset::FluidPreset::DustBurst:
+        return "Heavy ground dust pushed outwards along a floor.";
+    case asset::FluidPreset::Ink:
+        return "Dense fluid curling in still water.";
+    case asset::FluidPreset::MagicWisp:
+        return "Glowing haze drifting on noise. Additive, loops.";
+    case asset::FluidPreset::HeatHaze:
+        return "Velocity as a distortion map (no colour). Loops.";
+    case asset::FluidPreset::WaterSplash:
+        return "Droplets thrown up and falling back to the floor.";
+    case asset::FluidPreset::WaterJet:
+        return "A continuous jet of particles. Loops.";
+    case asset::FluidPreset::BloodBurst:
+        return "Thick cohesive droplets, short and heavy.";
+    case asset::FluidPreset::LavaBlob:
+        return "Viscous glowing liquid that slumps and sticks.";
+    case asset::FluidPreset::PlasmaBurst:
+        return "The air an arc blows apart: a blue-white ball, gone in a breath.";
+    case asset::FluidPreset::ArcHaze:
+        return "What an arc leaves behind: thin blue haze drifting on noise. Loops.";
+    case asset::FluidPreset::GroundRing:
+        return "A spreading dust ring for landings and ground impacts.";
+    case asset::FluidPreset::ColdMist:
+        return "Low blue-white mist for frost, ice breaks and cold exhaust.";
+    case asset::FluidPreset::ChargeVortex:
+        return "A luminous spiral gathering into the centre before release.";
+    case asset::FluidPreset::EmberBurst:
+        return "Five hot wisps thrown upwards, then fading.";
+    case asset::FluidPreset::SigilFlare:
+        return "Two luminous seals igniting in sequence and fraying outwards.";
     case asset::FluidPreset::Count:
-    default:                              return "";
+    default:
+        return "";
     }
 }
 
@@ -398,12 +418,17 @@ ImU32 FluidExtrasFallbackColor(const FluidGalleryEntry& entry)
         return IM_COL32(120, 56, 48, 255);
     }
     switch (entry.shading) {
-    case fluid::FluidShading::Fire:       return IM_COL32(152, 82, 36, 255);
-    case fluid::FluidShading::Glow:       return IM_COL32(92, 74, 150, 255);
-    case fluid::FluidShading::Distortion: return IM_COL32(58, 108, 110, 255);
-    case fluid::FluidShading::Liquid:     return IM_COL32(52, 84, 130, 255);
+    case fluid::FluidShading::Fire:
+        return IM_COL32(152, 82, 36, 255);
+    case fluid::FluidShading::Glow:
+        return IM_COL32(92, 74, 150, 255);
+    case fluid::FluidShading::Distortion:
+        return IM_COL32(58, 108, 110, 255);
+    case fluid::FluidShading::Liquid:
+        return IM_COL32(52, 84, 130, 255);
     case fluid::FluidShading::Smoke:
-    default:                              return IM_COL32(84, 84, 90, 255);
+    default:
+        return IM_COL32(84, 84, 90, 255);
     }
 }
 
@@ -673,10 +698,13 @@ std::string FluidExtrasCreateFromEntry(EditorContext& ctx, FluidGalleryState& ga
 const char* FluidExtrasSectionTitle(FluidGallerySection section)
 {
     switch (section) {
-    case FluidGallerySection::Gas:    return "Gas presets";
-    case FluidGallerySection::Liquid: return "Liquid presets";
+    case FluidGallerySection::Gas:
+        return "Gas presets";
+    case FluidGallerySection::Liquid:
+        return "Liquid presets";
     case FluidGallerySection::User:
-    default:                          return "Project templates (Assets/Templates/Fluid)";
+    default:
+        return "Project templates (Assets/Templates/Fluid)";
     }
 }
 
@@ -1337,7 +1365,11 @@ bool FluidExtrasAnalyzeAppearance(const std::filesystem::path& base, const std::
                 const float nextV = v - dv * (1.0f - blend);
                 const auto mixed = [&](const FluidExtrasImage& map, bool srgb) {
                     auto a = sample(map, frame, currentU, currentV);
-                    if (srgb) for (int c = 0; c < 3; ++c) a[c] = std::pow(a[c], 2.2f);
+                    if (srgb) {
+                        for (int c = 0; c < 3; ++c) {
+                            a[c] = std::pow(a[c], 2.2f);
+                        }
+                    }
                     if (blend <= 0.0f) {
                         return a;
                     }
@@ -1441,10 +1473,17 @@ template <typename Fn>
 bool FluidExtrasVisitPartVector(const fluid::FluidRecipe& recipe, FluidSelectionKind list, Fn&& fn)
 {
     switch (list) {
-    case FluidSelectionKind::Source:   fn(recipe.sources); return true;
-    case FluidSelectionKind::Force:    fn(recipe.forces); return true;
-    case FluidSelectionKind::Collider: fn(recipe.colliders); return true;
-    default:                           return false;
+    case FluidSelectionKind::Source:
+        fn(recipe.sources);
+        return true;
+    case FluidSelectionKind::Force:
+        fn(recipe.forces);
+        return true;
+    case FluidSelectionKind::Collider:
+        fn(recipe.colliders);
+        return true;
+    default:
+        return false;
     }
 }
 

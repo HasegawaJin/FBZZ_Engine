@@ -50,7 +50,8 @@ bool MeshInstanceDefinitionsEqual(const InstanceSetAsset& first, const InstanceS
         return false;
     }
     for (size_t i = 0; i < first.Parts().size(); ++i) {
-        const auto& a = first.Parts()[i]; const auto& b = second.Parts()[i];
+        const auto& a = first.Parts()[i];
+        const auto& b = second.Parts()[i];
         if (a.meshPath != b.meshPath || a.materialPath != b.materialPath || a.lod != b.lod) {
             return false;
         }
@@ -63,7 +64,8 @@ bool MeshInstanceDefinitionsEqual(const InstanceSetAsset& first, const InstanceS
         return false;
     }
     for (size_t i = 0; i < a->placements.size(); ++i) {
-        const auto& x = a->placements[i]; const auto& y = b->placements[i];
+        const auto& x = a->placements[i];
+        const auto& y = b->placements[i];
         if (x.id != y.id || x.position != y.position || x.eulerRadians != y.eulerRadians || x.scale != y.scale || x.active != y.active) {
             return false;
         }
@@ -122,7 +124,8 @@ bool DeserializeMeshInstancesAsset(std::string_view text, std::string_view sourc
             || !ReadVector((*scales)[i], value.scale)) {
             return false;
         }
-        value.id = static_cast<uint32_t>(*id); value.active = true;
+        value.id = static_cast<uint32_t>(*id);
+        value.active = true;
         values.push_back(value);
     }
     if (!candidate.instances.Replace(parts, heights, values)) {

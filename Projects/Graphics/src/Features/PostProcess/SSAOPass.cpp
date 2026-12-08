@@ -69,7 +69,10 @@ void ExecuteSSAOPass(RenderPassContext& ctx)
 }
 
 
-std::string_view SSAOPass::Name() const { return "SSAO"; }
+std::string_view SSAOPass::Name() const
+{
+    return "SSAO";
+}
 
 void SSAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

@@ -91,7 +91,7 @@ void RegisterAudioControlOperators(OperatorRegistry& registry)
         OpResult result;
         result.command = std::make_unique<LambdaCommand>(
             HistoryLabel(context, "Audio Control"),
-            [request, action]()     { request(action); },
+            [request, action]() { request(action); },
             [request, undoAction]() { request(undoAction); });
         result.commandApplied = false;
         return result;

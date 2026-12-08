@@ -41,7 +41,9 @@ bool RasterTerrainKernel(RenderPassContext& ctx, const RenderTerrainPatch& patch
     if (!HasFullTerrainTopology(*patch.occlusion, grid, indices)) {
         return false;
     }
-    struct Point { double x, y; };
+    struct Point {
+        double x, y;
+    };
     // CPU 作業領域は容量だけを再利用し、ビューや LOD の投影結果は毎回捨てる。
     thread_local std::vector<Point> points;
     thread_local std::vector<uint8_t> projected;

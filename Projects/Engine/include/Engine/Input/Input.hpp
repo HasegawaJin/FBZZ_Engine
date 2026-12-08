@@ -14,7 +14,10 @@
 #include <string>
 #include <string_view>
 
-namespace fbzz::core { struct Cursor; class Window; }
+namespace fbzz::core {
+struct Cursor;
+class Window;
+}
 namespace fbzz::scene { struct ScriptInputProxy; }
 namespace fbzz::input::input_detail { struct GameInputAccess; }
 

@@ -51,7 +51,9 @@ protected:
     }
     void TearDown() override
     {
-        if (Context().activeScene) scene::ClearWaterInteractions(*Context().activeScene);
+        if (Context().activeScene) {
+            scene::ClearWaterInteractions(*Context().activeScene);
+        }
         m_panel.OnShutdown();
         m_play.Cancel();
         Context().playMode = nullptr;
@@ -91,8 +93,9 @@ protected:
         ImGui::Begin("Water runtime inspector test", nullptr,
             ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
         ImGuiID activate = 0;
-        if (action && popupWindow) activate = popupWindow->GetID(action);
-        else if (action) {
+        if (action && popupWindow) {
+            activate = popupWindow->GetID(action);
+        } else if (action) {
             ImGui::PushID("Water");
             ImGui::PushID("Water");
             activate = ImGui::GetID(action);

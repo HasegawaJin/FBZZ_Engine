@@ -53,12 +53,18 @@ int ScaledFontHeight(HWND console, int baseHeight)
     int dpi = 96;
     if (console) {
         const UINT queried = GetDpiForWindow(console);
-        if (queried > 0) dpi = static_cast<int>(queried);
+        if (queried > 0) {
+            dpi = static_cast<int>(queried);
+        }
     }
 
     int height = MulDiv(baseHeight, dpi, 96);
-    if (height < 14) height = 14;
-    if (height > 48) height = 48;
+    if (height < 14) {
+        height = 14;
+    }
+    if (height > 48) {
+        height = 48;
+    }
     return height;
 }
 

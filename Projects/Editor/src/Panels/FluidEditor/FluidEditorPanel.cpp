@@ -254,8 +254,7 @@ void FluidEditorPanel::RequestOpen(EditorContext& ctx, const std::string& absPat
         const std::string target = absPath;
         ModalDialog::OpenUnsavedChanges(
             "Fluid Editor - Unsaved Changes",
-            "\"" + util::path_util::GetFilename(document.Path()) + "\" に未保存の変更があります。\n"
-                + util::path_util::GetFilename(target) + " を開く前に保存しますか?",
+            "\"" + util::path_util::GetFilename(document.Path()) + "\" に未保存の変更があります。\n" + util::path_util::GetFilename(target) + " を開く前に保存しますか?",
             [this, context, target]() {
                 if (!SaveDocument(*context)) {
                     return false;

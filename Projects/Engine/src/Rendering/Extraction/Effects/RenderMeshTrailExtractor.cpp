@@ -92,8 +92,11 @@ void HistoricalSkinBounds(const MeshTrailSample& sample, const renderer::Mesh& m
         };
         const math::Vector3 origin{center.x, center.y, center.z}, extents{extent(0), extent(1), extent(2)};
         const auto a = origin - extents, b = origin + extents;
-        if (first) { low = a; high = b; first = false; }
-        else {
+        if (first) {
+            low = a;
+            high = b;
+            first = false;
+        } else {
             low = {std::min(low.x, a.x), std::min(low.y, a.y), std::min(low.z, a.z)};
             high = {std::max(high.x, b.x), std::max(high.y, b.y), std::max(high.z, b.z)};
         }
@@ -116,14 +119,19 @@ void ExtractStaticSample(MeshTrailComponent& trail, MeshTrailSample& sample, Mes
     input.object.world = sample.world;
     input.object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(sample.world);
     input.color = SampleColor(trail, sample, currentTime);
-    input.vertices = meshRenderer.mesh->vertexBuffer; input.indices = meshRenderer.mesh->indexBuffer;
-    input.indexCount = meshRenderer.mesh->indexCount; input.vertexCount = meshRenderer.mesh->vertexCount;
+    input.vertices = meshRenderer.mesh->vertexBuffer;
+    input.indices = meshRenderer.mesh->indexBuffer;
+    input.indexCount = meshRenderer.mesh->indexCount;
+    input.vertexCount = meshRenderer.mesh->vertexCount;
     ApplyMeshTrailMaterial(material, false, input);
     if (!input.shader.IsValid() && meshRenderer.mesh->morphTargets.empty()) {
         const auto bounds = ComputeWorldBounds(sample.world, ComputeWorldBoundsScale(sample.world), *meshRenderer.mesh);
-        input.boundsCenter = bounds.center; input.boundsRadius = bounds.radius;
+        input.boundsCenter = bounds.center;
+        input.boundsRadius = bounds.radius;
     }
-    input.doubleSided = trail.doubleSided; input.colorBuffer = trail.meshTrailCB; input.texture = trail.texture;
+    input.doubleSided = trail.doubleSided;
+    input.colorBuffer = trail.meshTrailCB;
+    input.texture = trail.texture;
     output.meshTrails.push_back(std::move(input));
 }
 void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, SkinnedMeshRenderer& skinnedRenderer,
@@ -142,15 +150,21 @@ void ExtractSkinnedSample(MeshTrailComponent& trail, MeshTrailSample& sample, Sk
             continue;
         }
         renderer::RenderMeshTrailInput input;
-        input.layer = layer; input.skinned = true; input.skin = skin;
+        input.layer = layer;
+        input.skinned = true;
+        input.skin = skin;
         input.object.world = sample.world;
         input.object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(sample.world);
         input.color = SampleColor(trail, sample, currentTime);
-        input.vertices = skinnedRenderer.ResolveSlotVertexBuffer(meshIndex, mesh->vertexBuffer); input.indices = mesh->indexBuffer;
-        input.indexCount = mesh->indexCount; input.vertexCount = mesh->vertexCount;
+        input.vertices = skinnedRenderer.ResolveSlotVertexBuffer(meshIndex, mesh->vertexBuffer);
+        input.indices = mesh->indexBuffer;
+        input.indexCount = mesh->indexCount;
+        input.vertexCount = mesh->vertexCount;
         ApplyMeshTrailMaterial(material, true, input);
         HistoricalSkinBounds(sample, *mesh, input);
-        input.doubleSided = trail.doubleSided; input.colorBuffer = trail.meshTrailCB; input.texture = trail.texture;
+        input.doubleSided = trail.doubleSided;
+        input.colorBuffer = trail.meshTrailCB;
+        input.texture = trail.texture;
         output.meshTrails.push_back(std::move(input));
     }
 }

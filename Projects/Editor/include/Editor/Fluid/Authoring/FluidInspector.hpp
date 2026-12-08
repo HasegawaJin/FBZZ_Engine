@@ -7,7 +7,10 @@
 
 #include <string>
 
-namespace fbzz::renderer { class ResourceManager; class IImGuiRenderer; }
+namespace fbzz::renderer {
+class ResourceManager;
+class IImGuiRenderer;
+}
 
 namespace fbzz::editor {
 

@@ -355,14 +355,16 @@ TEST_F(ProfilerTest, AppliesFilterOnlyAtFrameBoundaryAndDoesNotChangeExistingTok
     const auto parent = Profiler::BeginScope(ProfilerMarker("parent", "Physics"));
     ASSERT_TRUE(Profiler::RequestCaptureFilter({"Rendering", ""}));
     Profiler::PushMarker(ProfilerMarker("still current", "Physics"));
-    Profiler::EndScope(parent); Profiler::EndFrame();
+    Profiler::EndScope(parent);
+    Profiler::EndFrame();
     const auto session = Profiler::GetSnapshot().captureSessionId;
     EXPECT_EQ(Profiler::GetSnapshot().samples.size(), 2u);
     EXPECT_TRUE(Profiler::GetSnapshot().captureFilter.category.empty());
     Profiler::BeginFrame();
     Profiler::PushMarker(ProfilerMarker("ignored", "Physics"));
     Profiler::PushMarker(ProfilerMarker("selected", "Rendering"));
-    Profiler::EndScope(parent); Profiler::EndFrame();
+    Profiler::EndScope(parent);
+    Profiler::EndFrame();
     EXPECT_GT(Profiler::GetSnapshot().captureSessionId, session);
     EXPECT_EQ(Profiler::GetSnapshot().samples.size(), 1u);
     EXPECT_TRUE(Profiler::GetSnapshot().complete);
@@ -381,11 +383,14 @@ TEST_F(ProfilerTest, SharesCollectionFilterAcrossThreadsWhileKeepingStacksAndSna
         const auto wrapper = Profiler::BeginScope(ProfilerMarker("wrapper", "Scripts"));
         const auto sample = Profiler::BeginScope(ProfilerMarker("selected", "Rendering"));
         recorderIds[index] = sample.recorderId;
-        Profiler::EndScope(sample); Profiler::EndScope(wrapper); Profiler::EndFrame();
+        Profiler::EndScope(sample);
+        Profiler::EndScope(wrapper);
+        Profiler::EndFrame();
         snapshots[index] = Profiler::GetSnapshot();
     };
     std::thread first(collect, 0), second(collect, 1);
-    first.join(); second.join();
+    first.join();
+    second.join();
     EXPECT_NE(recorderIds[0], recorderIds[1]);
     for (size_t i = 0; i < snapshots.size(); ++i) {
         ASSERT_EQ(snapshots[i].samples.size(), 1u);
@@ -405,7 +410,9 @@ TEST_F(ProfilerTest, KeepsThousandsOfBoundaryFramesConsistentAcrossReadsClearRec
         const bool filtered = (serial / 128) % 2 != 0;
         ASSERT_TRUE(Profiler::RequestCaptureFilter({{}, filtered ? "AnimationPass" : ""}));
         Profiler::RequestRecording(recording);
-        if (serial % 251 == 0) Profiler::RequestClear();
+        if (serial % 251 == 0) {
+            Profiler::RequestClear();
+        }
         Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
         const auto before = Profiler::GetSnapshot();
         const auto previousCount = Profiler::GetLastFrameRecords().size();
@@ -431,7 +438,9 @@ TEST_F(ProfilerTest, KeepsThousandsOfBoundaryFramesConsistentAcrossReadsClearRec
         EXPECT_EQ(snapshot.droppedSampleCount, 0u);
         ASSERT_EQ(Profiler::GetLastFrameRecords().size(), filtered ? 1u : 3u);
         EXPECT_DOUBLE_EQ(Profiler::GetLastFrameRecords()[0].elapsedMs, 5.0);
-        if (!filtered) EXPECT_DOUBLE_EQ(Profiler::GetLastFrameRecords()[1].elapsedMs, 0.0);
+        if (!filtered) {
+            EXPECT_DOUBLE_EQ(Profiler::GetLastFrameRecords()[1].elapsedMs, 0.0);
+        }
         EXPECT_EQ(Profiler::GetSnapshot().recordedSampleCount, snapshot.recordedSampleCount);
     }
 }
@@ -476,73 +485,123 @@ profiler::detail::ApplicationFrameElapsedModeWitness PassiveOffMode()
 /// @brief Passive observer applies arm and stop at boundaries without inactive publication.
 TEST_F(ProfilerTest, PassiveObserverAppliesArmAndStopAtBoundariesWithoutInactivePublication)
 {
-    PassiveObserver observer; const auto mode = PassiveOffMode();
-    observer.Begin(1, 10.0, mode); observer.End(15.0, mode);
-    EXPECT_FALSE(observer.NeedsEndClock()); EXPECT_FALSE(observer.Read().available);
-    const auto session = observer.Arm(); EXPECT_TRUE(observer.WillObserveNextBegin());
-    EXPECT_FALSE(observer.Read().available); EXPECT_FALSE(observer.NeedsEndClock());
-    observer.Begin(2, 20.0, mode); EXPECT_TRUE(observer.NeedsEndClock()); observer.End(28.0, mode);
-    ASSERT_TRUE(observer.Read().available); EXPECT_EQ(observer.Read().observerSessionId, session);
-    EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 8.0); EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
-    observer.RequestStop(); EXPECT_FALSE(observer.WillObserveNextBegin());
-    observer.Begin(3, 30.0, mode); observer.End(38.0, mode);
-    EXPECT_FALSE(observer.NeedsEndClock()); EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
-    const auto restarted = observer.Arm(); ASSERT_GT(restarted, session);
-    observer.Begin(4, 40.0, mode); observer.End(45.0, mode);
-    EXPECT_EQ(observer.Read().observerSessionId, restarted); EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
+    PassiveObserver observer;
+    const auto mode = PassiveOffMode();
+    observer.Begin(1, 10.0, mode);
+    observer.End(15.0, mode);
+    EXPECT_FALSE(observer.NeedsEndClock());
+    EXPECT_FALSE(observer.Read().available);
+    const auto session = observer.Arm();
+    EXPECT_TRUE(observer.WillObserveNextBegin());
+    EXPECT_FALSE(observer.Read().available);
+    EXPECT_FALSE(observer.NeedsEndClock());
+    observer.Begin(2, 20.0, mode);
+    EXPECT_TRUE(observer.NeedsEndClock());
+    observer.End(28.0, mode);
+    ASSERT_TRUE(observer.Read().available);
+    EXPECT_EQ(observer.Read().observerSessionId, session);
+    EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 8.0);
+    EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
+    observer.RequestStop();
+    EXPECT_FALSE(observer.WillObserveNextBegin());
+    observer.Begin(3, 30.0, mode);
+    observer.End(38.0, mode);
+    EXPECT_FALSE(observer.NeedsEndClock());
+    EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
+    const auto restarted = observer.Arm();
+    ASSERT_GT(restarted, session);
+    observer.Begin(4, 40.0, mode);
+    observer.End(45.0, mode);
+    EXPECT_EQ(observer.Read().observerSessionId, restarted);
+    EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
     EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
 }
 /// @brief Passive observer distinguishes measured zero from first wall and tracks real begin intervals.
 TEST_F(ProfilerTest, PassiveObserverDistinguishesMeasuredZeroFromFirstWallAndTracksRealBeginIntervals)
 {
-    PassiveObserver observer; const auto mode = PassiveOffMode(); ASSERT_NE(observer.Arm(), 0u);
-    observer.Begin(1, 10.0, mode); observer.End(10.0, mode);
-    EXPECT_TRUE(observer.Read().cpuFrameElapsedAvailable); EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 0.0);
+    PassiveObserver observer;
+    const auto mode = PassiveOffMode();
+    ASSERT_NE(observer.Arm(), 0u);
+    observer.Begin(1, 10.0, mode);
+    observer.End(10.0, mode);
+    EXPECT_TRUE(observer.Read().cpuFrameElapsedAvailable);
+    EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 0.0);
     EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
-    observer.Begin(2, 10.0, mode); observer.End(10.0, mode);
-    EXPECT_TRUE(observer.Read().wallFrameIntervalAvailable); EXPECT_DOUBLE_EQ(observer.Read().wallFrameIntervalMs, 0.0);
-    observer.Begin(3, 26.0, mode); observer.End(31.0, mode);
-    EXPECT_DOUBLE_EQ(observer.Read().wallFrameIntervalMs, 16.0); EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 5.0);
+    observer.Begin(2, 10.0, mode);
+    observer.End(10.0, mode);
+    EXPECT_TRUE(observer.Read().wallFrameIntervalAvailable);
+    EXPECT_DOUBLE_EQ(observer.Read().wallFrameIntervalMs, 0.0);
+    observer.Begin(3, 26.0, mode);
+    observer.End(31.0, mode);
+    EXPECT_DOUBLE_EQ(observer.Read().wallFrameIntervalMs, 16.0);
+    EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 5.0);
 }
 /// @brief Passive observer rejects nonfinite negative and backward clock without clamping to zero.
 TEST_F(ProfilerTest, PassiveObserverRejectsNonfiniteNegativeAndBackwardClockWithoutClampingToZero)
 {
-    PassiveObserver observer; const auto mode = PassiveOffMode(); ASSERT_NE(observer.Arm(), 0u);
-    observer.Begin(1, std::numeric_limits<double>::quiet_NaN(), mode); observer.End(5.0, mode);
-    EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable); EXPECT_FALSE(observer.Read().complete);
+    PassiveObserver observer;
+    const auto mode = PassiveOffMode();
+    ASSERT_NE(observer.Arm(), 0u);
+    observer.Begin(1, std::numeric_limits<double>::quiet_NaN(), mode);
+    observer.End(5.0, mode);
+    EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable);
+    EXPECT_FALSE(observer.Read().complete);
     EXPECT_EQ(observer.Read().boundary, PassiveBoundary::INVALID_CLOCK);
-    observer.Begin(2, 10.0, mode); observer.End(9.0, mode);
-    EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable); EXPECT_FALSE(observer.Read().complete);
-    observer.Begin(3, 20.0, mode); observer.End(21.0, mode);
-    EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable); EXPECT_TRUE(observer.Read().complete);
-    observer.Begin(4, 19.0, mode); observer.End(20.0, mode);
-    EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable); EXPECT_FALSE(observer.Read().complete);
+    observer.Begin(2, 10.0, mode);
+    observer.End(9.0, mode);
+    EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable);
+    EXPECT_FALSE(observer.Read().complete);
+    observer.Begin(3, 20.0, mode);
+    observer.End(21.0, mode);
+    EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
+    EXPECT_TRUE(observer.Read().complete);
+    observer.Begin(4, 19.0, mode);
+    observer.End(20.0, mode);
+    EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
+    EXPECT_FALSE(observer.Read().complete);
     EXPECT_EQ(observer.Read().boundary, PassiveBoundary::INVALID_CLOCK);
-    observer.Begin(5, 30.0, mode); observer.End(std::numeric_limits<double>::infinity(), mode);
+    observer.Begin(5, 30.0, mode);
+    observer.End(std::numeric_limits<double>::infinity(), mode);
     EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable);
 }
 /// @brief Passive observer retains aborted scalar and does not publish unmatched or double end.
 TEST_F(ProfilerTest, PassiveObserverRetainsAbortedScalarAndDoesNotPublishUnmatchedOrDoubleEnd)
 {
-    PassiveObserver observer; const auto mode = PassiveOffMode(); ASSERT_NE(observer.Arm(), 0u);
-    observer.End(10.0, mode); EXPECT_FALSE(observer.Read().available);
-    observer.Begin(1, 10.0, mode); observer.MarkAborted(); observer.End(14.0, mode);
-    EXPECT_TRUE(observer.Read().cpuFrameElapsedAvailable); EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 4.0);
-    EXPECT_FALSE(observer.Read().complete); EXPECT_EQ(observer.Read().boundary, PassiveBoundary::WINDOW_CLOSE);
-    observer.End(19.0, mode); EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
-    observer.Begin(2, 26.0, mode); observer.End(27.0, mode);
+    PassiveObserver observer;
+    const auto mode = PassiveOffMode();
+    ASSERT_NE(observer.Arm(), 0u);
+    observer.End(10.0, mode);
+    EXPECT_FALSE(observer.Read().available);
+    observer.Begin(1, 10.0, mode);
+    observer.MarkAborted();
+    observer.End(14.0, mode);
+    EXPECT_TRUE(observer.Read().cpuFrameElapsedAvailable);
+    EXPECT_DOUBLE_EQ(observer.Read().cpuFrameElapsedMs, 4.0);
+    EXPECT_FALSE(observer.Read().complete);
+    EXPECT_EQ(observer.Read().boundary, PassiveBoundary::WINDOW_CLOSE);
+    observer.End(19.0, mode);
+    EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
+    observer.Begin(2, 26.0, mode);
+    observer.End(27.0, mode);
     EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
 }
 /// @brief Passive observer explains replaced begin without fabricating end witness or wall continuity.
 TEST_F(ProfilerTest, PassiveObserverExplainsReplacedBeginWithoutFabricatingEndWitnessOrWallContinuity)
 {
-    PassiveObserver observer; const auto mode = PassiveOffMode(); ASSERT_NE(observer.Arm(), 0u);
-    observer.Begin(1, 10.0, mode); observer.Begin(2, 26.0, mode);
+    PassiveObserver observer;
+    const auto mode = PassiveOffMode();
+    ASSERT_NE(observer.Arm(), 0u);
+    observer.Begin(1, 10.0, mode);
+    observer.Begin(2, 26.0, mode);
     EXPECT_EQ(observer.Read().boundary, PassiveBoundary::REPLACED_BEGIN);
-    EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable); EXPECT_FALSE(observer.Read().endModeAvailable);
-    EXPECT_FALSE(observer.Read().complete); EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
-    observer.End(30.0, mode); EXPECT_EQ(observer.Read().publicationOrdinal, 2u);
-    EXPECT_EQ(observer.Read().applicationFrameSerial, 2u); EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
+    EXPECT_FALSE(observer.Read().cpuFrameElapsedAvailable);
+    EXPECT_FALSE(observer.Read().endModeAvailable);
+    EXPECT_FALSE(observer.Read().complete);
+    EXPECT_EQ(observer.Read().publicationOrdinal, 1u);
+    observer.End(30.0, mode);
+    EXPECT_EQ(observer.Read().publicationOrdinal, 2u);
+    EXPECT_EQ(observer.Read().applicationFrameSerial, 2u);
+    EXPECT_FALSE(observer.Read().wallFrameIntervalAvailable);
 }
 /// @brief Passive common boundary publishes fresh off frames without updating stopped native snapshot.
 TEST_F(ProfilerTest, PassiveCommonBoundaryPublishesFreshOffFramesWithoutUpdatingStoppedNativeSnapshot)
@@ -552,42 +611,61 @@ TEST_F(ProfilerTest, PassiveCommonBoundaryPublishesFreshOffFramesWithoutUpdating
         ~RestoreBoundary() {
             profiler::detail::RequestStopApplicationFrameElapsedObserver();
             scene::ScriptProfiler::RequestRecording(script);
-            profiler::BeginApplicationProfileFrame(); profiler::EndApplicationProfileFrame();
+            profiler::BeginApplicationProfileFrame();
+            profiler::EndApplicationProfileFrame();
         }
     } restore;
-    Profiler::SetEnabled(false); scene::ScriptProfiler::RequestRecording(false);
-    profiler::BeginApplicationProfileFrame(); profiler::EndApplicationProfileFrame();
+    Profiler::SetEnabled(false);
+    scene::ScriptProfiler::RequestRecording(false);
+    profiler::BeginApplicationProfileFrame();
+    profiler::EndApplicationProfileFrame();
     const uint64_t nativeIndex = Profiler::GetLastFrameIndex();
-    const auto session = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_NE(session, 0u);
-    profiler::BeginApplicationProfileFrame(); profiler::EndApplicationProfileFrame();
+    const auto session = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_NE(session, 0u);
+    profiler::BeginApplicationProfileFrame();
+    profiler::EndApplicationProfileFrame();
     const auto first = profiler::detail::ReadApplicationFrameElapsedObserver();
-    ASSERT_TRUE(first.available); EXPECT_EQ(first.observerSessionId, session); EXPECT_EQ(first.publicationOrdinal, 1u);
-    EXPECT_TRUE(first.beginMode.IsOff()); EXPECT_TRUE(first.endMode.IsOff()); EXPECT_TRUE(first.cpuFrameElapsedAvailable);
-    EXPECT_FALSE(first.wallFrameIntervalAvailable); EXPECT_FALSE(Profiler::GetSnapshot().available);
-    EXPECT_TRUE(Profiler::GetSnapshot().samples.empty()); EXPECT_EQ(Profiler::GetLastFrameIndex(), nativeIndex);
-    profiler::BeginApplicationProfileFrame(); profiler::EndApplicationProfileFrame();
+    ASSERT_TRUE(first.available);
+    EXPECT_EQ(first.observerSessionId, session);
+    EXPECT_EQ(first.publicationOrdinal, 1u);
+    EXPECT_TRUE(first.beginMode.IsOff());
+    EXPECT_TRUE(first.endMode.IsOff());
+    EXPECT_TRUE(first.cpuFrameElapsedAvailable);
+    EXPECT_FALSE(first.wallFrameIntervalAvailable);
+    EXPECT_FALSE(Profiler::GetSnapshot().available);
+    EXPECT_TRUE(Profiler::GetSnapshot().samples.empty());
+    EXPECT_EQ(Profiler::GetLastFrameIndex(), nativeIndex);
+    profiler::BeginApplicationProfileFrame();
+    profiler::EndApplicationProfileFrame();
     const auto second = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(second.publicationOrdinal, 2u); EXPECT_GT(second.applicationFrameSerial, first.applicationFrameSerial);
-    EXPECT_TRUE(second.wallFrameIntervalAvailable); EXPECT_EQ(Profiler::GetLastFrameIndex(), nativeIndex);
+    EXPECT_EQ(second.publicationOrdinal, 2u);
+    EXPECT_GT(second.applicationFrameSerial, first.applicationFrameSerial);
+    EXPECT_TRUE(second.wallFrameIntervalAvailable);
+    EXPECT_EQ(Profiler::GetLastFrameIndex(), nativeIndex);
 }
 
 
 namespace {
 void PassiveReviewBeginCommonFrame()
 {
-    if (auto* resources = renderer::ResourceManager::Active()) resources->Lifetime().AdvanceFrame();
+    if (auto* resources = renderer::ResourceManager::Active()) {
+        resources->Lifetime().AdvanceFrame();
+    }
     profiler::BeginApplicationProfileFrame();
 }
 struct PassiveReviewBoundaryGuard {
     bool script = scene::ScriptProfiler::IsRecording();
     PassiveReviewBoundaryGuard() {
-        Profiler::SetEnabled(false); scene::ScriptProfiler::RequestRecording(false);
-        PassiveReviewBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+        Profiler::SetEnabled(false);
+        scene::ScriptProfiler::RequestRecording(false);
+        PassiveReviewBeginCommonFrame();
+        profiler::EndApplicationProfileFrame();
     }
     ~PassiveReviewBoundaryGuard() {
         profiler::detail::RequestStopApplicationFrameElapsedObserver();
         scene::ScriptProfiler::RequestRecording(script);
-        PassiveReviewBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+        PassiveReviewBeginCommonFrame();
+        profiler::EndApplicationProfileFrame();
     }
 };
 } /// @note namespace
@@ -596,47 +674,68 @@ struct PassiveReviewBoundaryGuard {
 TEST_F(ProfilerTest, PassivePendingArmKeepsOpenFrameAndOldLatestUntilNextCommonBegin)
 {
     PassiveReviewBoundaryGuard restore;
-    const auto firstSession = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_NE(firstSession, 0u);
-    PassiveReviewBeginCommonFrame(); profiler::EndApplicationProfileFrame();
-    const auto first = profiler::detail::ReadApplicationFrameElapsedObserver(); ASSERT_EQ(first.observerSessionId, firstSession);
+    const auto firstSession = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_NE(firstSession, 0u);
     PassiveReviewBeginCommonFrame();
-    const auto nextSession = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_GT(nextSession, firstSession);
+    profiler::EndApplicationProfileFrame();
+    const auto first = profiler::detail::ReadApplicationFrameElapsedObserver();
+    ASSERT_EQ(first.observerSessionId, firstSession);
+    PassiveReviewBeginCommonFrame();
+    const auto nextSession = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_GT(nextSession, firstSession);
     EXPECT_EQ(profiler::detail::ReadApplicationFrameElapsedObserver().observerSessionId, firstSession);
     EXPECT_EQ(profiler::detail::ReadApplicationFrameElapsedObserver().publicationOrdinal, 1u);
     profiler::EndApplicationProfileFrame();
     const auto oldCompleted = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(oldCompleted.observerSessionId, firstSession); EXPECT_EQ(oldCompleted.publicationOrdinal, 2u);
-    EXPECT_TRUE(oldCompleted.beginMode.IsOff()); EXPECT_TRUE(oldCompleted.endMode.IsOff());
-    PassiveReviewBeginCommonFrame(); EXPECT_FALSE(profiler::detail::ReadApplicationFrameElapsedObserver().available);
+    EXPECT_EQ(oldCompleted.observerSessionId, firstSession);
+    EXPECT_EQ(oldCompleted.publicationOrdinal, 2u);
+    EXPECT_TRUE(oldCompleted.beginMode.IsOff());
+    EXPECT_TRUE(oldCompleted.endMode.IsOff());
+    PassiveReviewBeginCommonFrame();
+    EXPECT_FALSE(profiler::detail::ReadApplicationFrameElapsedObserver().available);
     profiler::EndApplicationProfileFrame();
     const auto restarted = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(restarted.observerSessionId, nextSession); EXPECT_EQ(restarted.publicationOrdinal, 1u);
+    EXPECT_EQ(restarted.observerSessionId, nextSession);
+    EXPECT_EQ(restarted.publicationOrdinal, 1u);
     EXPECT_GT(restarted.applicationFrameSerial, oldCompleted.applicationFrameSerial);
-    EXPECT_TRUE(restarted.cpuFrameElapsedAvailable); EXPECT_FALSE(restarted.wallFrameIntervalAvailable);
-    EXPECT_FALSE(Profiler::GetSnapshot().available); EXPECT_TRUE(Profiler::GetSnapshot().samples.empty());
+    EXPECT_TRUE(restarted.cpuFrameElapsedAvailable);
+    EXPECT_FALSE(restarted.wallFrameIntervalAvailable);
+    EXPECT_FALSE(Profiler::GetSnapshot().available);
+    EXPECT_TRUE(Profiler::GetSnapshot().samples.empty());
 }
 /// @brief Passive pending stop closes open frame then leaves latest unchanged while inactive.
 TEST_F(ProfilerTest, PassivePendingStopClosesOpenFrameThenLeavesLatestUnchangedWhileInactive)
 {
     PassiveReviewBoundaryGuard restore;
-    const auto session = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_NE(session, 0u);
-    PassiveReviewBeginCommonFrame(); profiler::EndApplicationProfileFrame();
-    PassiveReviewBeginCommonFrame(); profiler::detail::RequestStopApplicationFrameElapsedObserver();
+    const auto session = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_NE(session, 0u);
+    PassiveReviewBeginCommonFrame();
+    profiler::EndApplicationProfileFrame();
+    PassiveReviewBeginCommonFrame();
+    profiler::detail::RequestStopApplicationFrameElapsedObserver();
     EXPECT_EQ(profiler::detail::ReadApplicationFrameElapsedObserver().publicationOrdinal, 1u);
     profiler::EndApplicationProfileFrame();
     const auto finalOpenFrame = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(finalOpenFrame.observerSessionId, session); EXPECT_EQ(finalOpenFrame.publicationOrdinal, 2u);
-    EXPECT_TRUE(finalOpenFrame.complete); EXPECT_TRUE(finalOpenFrame.endMode.IsOff());
-    PassiveReviewBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+    EXPECT_EQ(finalOpenFrame.observerSessionId, session);
+    EXPECT_EQ(finalOpenFrame.publicationOrdinal, 2u);
+    EXPECT_TRUE(finalOpenFrame.complete);
+    EXPECT_TRUE(finalOpenFrame.endMode.IsOff());
+    PassiveReviewBeginCommonFrame();
+    profiler::EndApplicationProfileFrame();
     const auto stopped = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(stopped.observerSessionId, session); EXPECT_EQ(stopped.publicationOrdinal, 2u);
+    EXPECT_EQ(stopped.observerSessionId, session);
+    EXPECT_EQ(stopped.publicationOrdinal, 2u);
     EXPECT_EQ(stopped.applicationFrameSerial, finalOpenFrame.applicationFrameSerial);
-    const auto restartedSession = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_GT(restartedSession, session);
+    const auto restartedSession = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_GT(restartedSession, session);
     EXPECT_EQ(profiler::detail::ReadApplicationFrameElapsedObserver().observerSessionId, session);
-    PassiveReviewBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+    PassiveReviewBeginCommonFrame();
+    profiler::EndApplicationProfileFrame();
     const auto restarted = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(restarted.observerSessionId, restartedSession); EXPECT_EQ(restarted.publicationOrdinal, 1u);
-    EXPECT_FALSE(restarted.wallFrameIntervalAvailable); EXPECT_FALSE(Profiler::GetSnapshot().recording);
+    EXPECT_EQ(restarted.observerSessionId, restartedSession);
+    EXPECT_EQ(restarted.publicationOrdinal, 1u);
+    EXPECT_FALSE(restarted.wallFrameIntervalAvailable);
+    EXPECT_FALSE(Profiler::GetSnapshot().recording);
 }
 
 } /// @note namespace fbzz::tests

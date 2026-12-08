@@ -8,7 +8,10 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::scene { class Scene; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class GameObject;
+}
 namespace fbzz::editor {
 class OperatorRegistry;
 

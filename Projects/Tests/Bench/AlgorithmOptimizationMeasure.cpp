@@ -90,7 +90,9 @@ double Us(Clock::time_point begin, Clock::time_point end)
 {
     return std::chrono::duration<double, std::micro>(end - begin).count();
 }
-struct Memory { size_t working = 0, commit = 0; };
+struct Memory {
+    size_t working = 0, commit = 0;
+};
 Memory ReadMemory()
 {
     PROCESS_MEMORY_COUNTERS counters{};
@@ -114,21 +116,43 @@ uint64_t GeometryHash(const renderer::RenderInputs& value)
     const auto word = [&](uint32_t item) { hash = (hash ^ item) * 1099511628211ULL; };
     const auto scalar = [&](float item) { word(std::bit_cast<uint32_t>(item)); };
     for (const auto& object : value.Objects()) {
-        word(object.sourceIndex); word(object.sourceGeneration); word(object.layer);
-        word(object.firstItem); word(object.itemCount); word(object.colorEligible); word(object.skinned);
-        word(object.castShadows); word(object.lodVisible); scalar(object.lodDither);
+        word(object.sourceIndex);
+        word(object.sourceGeneration);
+        word(object.layer);
+        word(object.firstItem);
+        word(object.itemCount);
+        word(object.colorEligible);
+        word(object.skinned);
+        word(object.castShadows);
+        word(object.lodVisible);
+        scalar(object.lodDither);
         for (const auto* matrix : {&object.world, &object.worldInvTranspose, &object.previousWorld})
             for (const auto& row : matrix->m) for (float entry : row) scalar(entry);
         for (const auto& position : {object.sortPosition, object.boundsCenter}) {
-            scalar(position.x); scalar(position.y); scalar(position.z);
+            scalar(position.x);
+            scalar(position.y);
+            scalar(position.z);
         }
         scalar(object.boundsRadius);
     }
     for (const auto& item : value.items) {
-        word(item.Geometry().objectIndex); word(item.Geometry().materialSlot); word(item.Geometry().sourceSubmesh); word(item.visible); word(item.slotVisible);
-        word(item.Geometry().vertexBuffer.id); word(item.Geometry().vertexBuffer.gen); word(item.Geometry().indexBuffer.id); word(item.Geometry().indexBuffer.gen);
-        word(item.Geometry().vertexCount); word(item.Geometry().indexCount); word(item.Geometry().vertexStride); word(item.Geometry().vertexPositionOffset);
-        scalar(item.Geometry().boundsCenter.x); scalar(item.Geometry().boundsCenter.y); scalar(item.Geometry().boundsCenter.z); scalar(item.Geometry().boundsRadius);
+        word(item.Geometry().objectIndex);
+        word(item.Geometry().materialSlot);
+        word(item.Geometry().sourceSubmesh);
+        word(item.visible);
+        word(item.slotVisible);
+        word(item.Geometry().vertexBuffer.id);
+        word(item.Geometry().vertexBuffer.gen);
+        word(item.Geometry().indexBuffer.id);
+        word(item.Geometry().indexBuffer.gen);
+        word(item.Geometry().vertexCount);
+        word(item.Geometry().indexCount);
+        word(item.Geometry().vertexStride);
+        word(item.Geometry().vertexPositionOffset);
+        scalar(item.Geometry().boundsCenter.x);
+        scalar(item.Geometry().boundsCenter.y);
+        scalar(item.Geometry().boundsCenter.z);
+        scalar(item.Geometry().boundsRadius);
     }
     return hash;
 }
@@ -137,11 +161,15 @@ void Append(Result& result, int iteration, int warmup, double total, double firs
     if (iteration < warmup) {
         return;
     }
-    result.total.push_back(total); result.first.push_back(first); result.later.push_back(later);
+    result.total.push_back(total);
+    result.first.push_back(first);
+    result.later.push_back(later);
 }
 void Reserve(Result& result, int samples)
 {
-    result.total.reserve(samples); result.first.reserve(samples); result.later.reserve(samples);
+    result.total.reserve(samples);
+    result.first.reserve(samples);
+    result.later.reserve(samples);
 }
 
 /// @note This CPU-only renderer creates no native graphics resources and never acquires a window or cursor.
@@ -177,7 +205,8 @@ private:
 
 Result ProfilerCase(const std::string& name, int count, int warmup, int samples)
 {
-    Result result; Reserve(result, samples);
+    Result result;
+    Reserve(result, samples);
     profiler::Profiler::SetEnabled(false);
     profiler::Profiler::SetEnabled(name != "disabled");
     const int depth = name == "nested" ? 129 : 0;
@@ -211,17 +240,28 @@ Result ProfilerCase(const std::string& name, int count, int warmup, int samples)
         const auto end = Clock::now();
         Append(result, iteration, warmup, Us(begin, end), Us(begin, published), Us(published, end));
         const auto& snapshot = profiler::Profiler::GetSnapshot();
-        result.recorded = snapshot.recordedSampleCount; result.dropped = snapshot.droppedSampleCount;
+        result.recorded = snapshot.recordedSampleCount;
+        result.dropped = snapshot.droppedSampleCount;
         result.descriptorCount = snapshot.descriptors.size();
         result.checksum += legacyCount + snapshot.recordedSampleCount + snapshot.droppedSampleCount;
-        if (name == "cap" && (snapshot.recordedSampleCount != 8192 || snapshot.droppedSampleCount == 0)) result.valid = false;
-        if (name == "nested" && (snapshot.depthDroppedSampleCount == 0 || snapshot.capacityDroppedSampleCount != 0)) result.valid = false;
-        if (name == "disabled" && snapshot.recordedSampleCount != 0) result.valid = false;
+        if (name == "cap" && (snapshot.recordedSampleCount != 8192 || snapshot.droppedSampleCount == 0)) {
+            result.valid = false;
+        }
+        if (name == "nested" && (snapshot.depthDroppedSampleCount == 0 || snapshot.capacityDroppedSampleCount != 0)) {
+            result.valid = false;
+        }
+        if (name == "disabled" && snapshot.recordedSampleCount != 0) {
+            result.valid = false;
+        }
         if (name != "disabled" && name != "cap" && name != "nested"
             && (snapshot.recordedSampleCount != static_cast<uint32_t>(scopes) || snapshot.droppedSampleCount != 0)) result.valid = false;
-        if (reads != 0 && name != "disabled" && legacyCount != static_cast<size_t>(scopes * reads)) result.valid = false;
+        if (reads != 0 && name != "disabled" && legacyCount != static_cast<size_t>(scopes * reads)) {
+            result.valid = false;
+        }
     }
-    result.warm = ReadMemory(); profiler::Profiler::SetEnabled(false); result.retired = ReadMemory();
+    result.warm = ReadMemory();
+    profiler::Profiler::SetEnabled(false);
+    result.retired = ReadMemory();
     return result;
 }
 
@@ -237,33 +277,47 @@ bool CanvasBefore(scene::Scene& scene, Probe&& probe)
         }
         std::vector<scene::GameObject*> pending{root};
         while (!pending.empty()) {
-            auto* object = pending.back(); pending.pop_back();
+            auto* object = pending.back();
+            pending.pop_back();
             if (probe(*object)) {
                 return false;
             }
             for (int index = 0; index < object->GetChildCount(); ++index)
-                if (auto* child = object->GetChild(index)) pending.push_back(child);
+                if (auto* child = object->GetChild(index)) {
+                    pending.push_back(child);
+                }
         }
     }
     return true;
 }
 Result CanvasCase(const std::string& name, bool before, int count, int warmup, int samples)
 {
-    Result result; Reserve(result, samples); scene::Scene scene;
+    Result result;
+    Reserve(result, samples);
+    scene::Scene scene;
     auto& root = scene.CreateGameObject("CanvasRoot");
-    if (name != "none") root.AddComponent<scene::UICanvas>();
+    if (name != "none") {
+        root.AddComponent<scene::UICanvas>();
+    }
     auto* tail = &root;
     if (name.starts_with("nested")) {
         for (int index = 1; index < 64; ++index) {
-            auto& child = scene.CreateGameObject("NestedCanvas"); child.SetParent(tail);
-            child.AddComponent<scene::UICanvas>(); tail = &child;
+            auto& child = scene.CreateGameObject("NestedCanvas");
+            child.SetParent(tail);
+            child.AddComponent<scene::UICanvas>();
+            tail = &child;
         }
     }
     for (int index = 0; index < count; ++index) {
-        auto& child = scene.CreateGameObject("CanvasLeaf"); child.SetParent(tail);
-        if (index == 0 && name == "nested-leaf") child.AddComponent<scene::MeshRenderer>();
+        auto& child = scene.CreateGameObject("CanvasLeaf");
+        child.SetParent(tail);
+        if (index == 0 && name == "nested-leaf") {
+            child.AddComponent<scene::MeshRenderer>();
+        }
     }
-    if (name == "single-root") root.AddComponent<scene::MeshRenderer>();
+    if (name == "single-root") {
+        root.AddComponent<scene::MeshRenderer>();
+    }
     const auto probe = [](scene::GameObject& object) {
         return object.GetComponent<scene::MeshRenderer>() || object.GetComponent<scene::SkinnedMeshRenderer>();
     };
@@ -288,15 +342,28 @@ Result CanvasCase(const std::string& name, bool before, int count, int warmup, i
         result.valid = result.valid && actual == expected;
         Append(result, iteration, warmup, Us(begin, end) / batch);
     }
-    result.warm = ReadMemory(); scene.Clear(); result.retired = ReadMemory(); return result;
+    result.warm = ReadMemory();
+    scene.Clear();
+    result.retired = ReadMemory();
+    return result;
 }
 
 Result GeometryCase(const std::string& name, int count, int warmup, int samples)
 {
-    Result result; Reserve(result, samples); scene::Scene scene; renderer::Mesh mesh; asset::Model model;
-    CpuRenderer backend; renderer::ResourceManager resources(backend);
-    mesh.EditGeometry().vertexBuffer = {11, 2}; mesh.EditGeometry().indexBuffer = {12, 3}; mesh.EditGeometry().vertexCount = 24; mesh.EditGeometry().indexCount = 36;
-    mesh.EditGeometry().boundsCenter = {}; mesh.EditGeometry().boundsRadius = 1; mesh.boundsExtents = {1, 1, 1};
+    Result result;
+    Reserve(result, samples);
+    scene::Scene scene;
+    renderer::Mesh mesh;
+    asset::Model model;
+    CpuRenderer backend;
+    renderer::ResourceManager resources(backend);
+    mesh.EditGeometry().vertexBuffer = {11, 2};
+    mesh.EditGeometry().indexBuffer = {12, 3};
+    mesh.EditGeometry().vertexCount = 24;
+    mesh.EditGeometry().indexCount = 36;
+    mesh.EditGeometry().boundsCenter = {};
+    mesh.EditGeometry().boundsRadius = 1;
+    mesh.boundsExtents = {1, 1, 1};
     for (int index = 0; index < count; ++index) {
         auto& object = scene.CreateGameObject("MeasuredStatic");
         object.AddComponent<scene::MeshRenderer>().mesh = &mesh;
@@ -305,8 +372,12 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     }
     if (name == "mixed2") {
         auto submesh = std::make_unique<renderer::Mesh>();
-        submesh->vertexBuffer = {21, 2}; submesh->indexBuffer = {22, 3}; submesh->vertexCount = 24; submesh->indexCount = 36;
-        submesh->boundsRadius = 1; model.meshes.push_back(std::move(submesh));
+        submesh->vertexBuffer = {21, 2};
+        submesh->indexBuffer = {22, 3};
+        submesh->vertexCount = 24;
+        submesh->indexCount = 36;
+        submesh->boundsRadius = 1;
+        model.meshes.push_back(std::move(submesh));
         auto& object = scene.CreateGameObject("MeasuredSkinned");
         object.AddComponent<scene::SkinnedMeshRenderer>().model = &model;
         object.AddComponent<scene::MaterialComponent>().enabled = false;
@@ -314,24 +385,36 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     const bool retireFirst = name == "static4-retired";
     const int views = name == "static1" ? 1 : (name == "static4" || retireFirst) ? 4 : 2;
     const bool ray = name == "ray2";
-    renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
-    if (ray) settings.modeRequest.mode = renderer::RenderMode::HYBRID;
+    renderer::Camera camera;
+    renderer::RenderSettings settings;
+    renderer::RenderPassHandles handles;
+    if (ray) {
+        settings.modeRequest.mode = renderer::RenderMode::HYBRID;
+    }
     scene::RenderFrameGeometryCache cache;
     std::array<std::shared_ptr<const renderer::RenderInputs>, 4> held;
     result.cold = ReadMemory();
     for (int iteration = 0; iteration < warmup + samples; ++iteration) {
         const auto begin = Clock::now();
-        ++Time::frameCount; cache = {};
+        ++Time::frameCount;
+        cache = {};
         double first = 0, later = 0;
         for (int view = 0; view < views; ++view) {
             const auto viewBegin = Clock::now();
             scene::RenderPassContext context(scene, backend, resources, camera, settings, {}, UINT32_MAX, handles);
             context.experimentalFeaturesEnabled = ray;
             context.frameCount = Time::frameCount;
-            scene::PrepareViewRenderInputs(context, &cache); held[view] = std::move(context.renderInputs);
-            if (retireFirst && view == 0) held[view].reset();
+            scene::PrepareViewRenderInputs(context, &cache);
+            held[view] = std::move(context.renderInputs);
+            if (retireFirst && view == 0) {
+                held[view].reset();
+            }
             const auto viewEnd = Clock::now();
-            if (view == 0) first = Us(viewBegin, viewEnd); else later += Us(viewBegin, viewEnd);
+            if (view == 0) {
+                first = Us(viewBegin, viewEnd);
+            } else {
+                later += Us(viewBegin, viewEnd);
+            }
         }
         const auto end = Clock::now();
         Append(result, iteration, warmup, Us(begin, end), first, later);
@@ -341,7 +424,9 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
                 continue;
             }
             result.valid = result.valid && value && value->Objects().size() == static_cast<size_t>(count + (name == "mixed2"));
-            if (value) result.checksum += value->items.size();
+            if (value) {
+                result.checksum += value->items.size();
+            }
         }
     }
     // ハッシュは計測区間の外で求める。寿命と再入は専用の回帰テストで検証する。
@@ -352,17 +437,26 @@ Result GeometryCase(const std::string& name, int count, int warmup, int samples)
     result.retainedBytes = cache.itemGeometry.capacity() * sizeof(cache.itemGeometry.front());
     result.probes = sizeof(renderer::RenderMeshItem);
     result.candidates = sizeof(renderer::RenderMeshGeometry);
-    result.warm = ReadMemory(); held = {}; cache = {}; scene.Clear(); result.retired = ReadMemory(); return result;
+    result.warm = ReadMemory();
+    held = {};
+    cache = {};
+    scene.Clear();
+    result.retired = ReadMemory();
+    return result;
 }
 
 Result BvhCase(const std::string& name, int count, int warmup, int samples)
 {
     using namespace renderer::spatial_detail;
-    Result result; Reserve(result, samples);
+    Result result;
+    Reserve(result, samples);
     const size_t split = name.find('-');
     const int volumeCount = std::atoi(name.substr(1, split - 1).c_str());
     const std::string layout = name.substr(split + 1);
-    if (volumeCount <= 0 || volumeCount > 128) { result.valid = false; return result; }
+    if (volumeCount <= 0 || volumeCount > 128) {
+        result.valid = false;
+        return result;
+    }
     std::vector<MeshSource> sources;
     const bool separated = layout == "separated" || layout == "moving";
     for (int index = 0; index < count; ++index) {
@@ -380,11 +474,16 @@ Result BvhCase(const std::string& name, int count, int warmup, int samples)
     }
     std::vector<const math::Frustum*> volumes;
     for (const auto& value : values) volumes.push_back(&value);
-    IndexOptions options; options.mode = QueryMode::BVH; options.minimumTreeItems = 1;
-    options.updateMode = UpdateMode::STABLE; options.denseUpdate = DenseUpdate::REFIT;
-    RenderMeshSpatialIndex index; const auto initial = index.Refresh(1, sources, options);
+    IndexOptions options;
+    options.mode = QueryMode::BVH;
+    options.minimumTreeItems = 1;
+    options.updateMode = UpdateMode::STABLE;
+    options.denseUpdate = DenseUpdate::REFIT;
+    RenderMeshSpatialIndex index;
+    const auto initial = index.Refresh(1, sources, options);
     result.retainedBytes = initial.retainedBytes;
-    QueryDiagnostics diagnostics; std::vector<uint32_t> expected, actual;
+    QueryDiagnostics diagnostics;
+    std::vector<uint32_t> expected, actual;
     RenderMeshFrustumQuery(index).QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
     RenderMeshFrustumQuery(index).QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
     result.valid = expected == actual;
@@ -400,12 +499,17 @@ Result BvhCase(const std::string& name, int count, int warmup, int samples)
         RenderMeshFrustumQuery(index).QueryUnion(volumes, actual, diagnostics, QueryMode::BVH);
         const auto end = Clock::now();
         Append(result, iteration, warmup, Us(begin, end), Us(begin, updated), Us(updated, end));
-        result.candidates = actual.size(); result.visitedNodes = diagnostics.visitedNodes; result.testedLeaves = diagnostics.testedLeaves;
+        result.candidates = actual.size();
+        result.visitedNodes = diagnostics.visitedNodes;
+        result.testedLeaves = diagnostics.testedLeaves;
         result.checksum += actual.size();
     }
     RenderMeshFrustumQuery(index).QueryUnion(volumes, expected, diagnostics, QueryMode::LINEAR);
     result.valid = result.valid && expected == actual;
-    result.warm = ReadMemory(); index = {}; result.retired = ReadMemory(); return result;
+    result.warm = ReadMemory();
+    index = {};
+    result.retired = ReadMemory();
+    return result;
 }
 
 void HashWord(uint64_t& hash, uint32_t word)
@@ -433,7 +537,10 @@ Result WaterSplineCase(const std::string& scenario, int count, int warmup, int s
     const bool steady = scenario == "river-steady";
     const bool river = scenario == "river" || scenario == "river-edit" || steady;
     const bool lake = scenario == "lake" || scenario == "lake-edit";
-    if ((!river && !lake) || count < 8 || count > 256) { result.valid = false; return result; }
+    if ((!river && !lake) || count < 8 || count > 256) {
+        result.valid = false;
+        return result;
+    }
     const bool edit = scenario.ends_with("-edit");
     const auto shape = river ? scene::WaterSurfaceShape::SPLINE_RIVER : scene::WaterSurfaceShape::SPLINE_LAKE;
     std::vector<scene::WaterSplinePoint> points;
@@ -455,11 +562,16 @@ Result WaterSplineCase(const std::string& scenario, int count, int warmup, int s
         water.splinePoints = points;
         water.splineSamplesPerSegment = 1;
         water.splineMeshCellSize = 100000.0f;
-        if (!scene::PrepareWaterSplineSnapshot(water, transform)) { result.valid = false; return result; }
+        if (!scene::PrepareWaterSplineSnapshot(water, transform)) {
+            result.valid = false;
+            return result;
+        }
     }
     Reserve(result, samples);
     for (int i = 0; i < warmup + samples; ++i) {
-        if (edit) points[count / 2].localPosition.z = originalZ + (i % 2 == 0 ? 0.25f : -0.25f);
+        if (edit) {
+            points[count / 2].localPosition.z = originalZ + (i % 2 == 0 ? 0.25f : -0.25f);
+        }
         scene::WaterSplineSnapshot mesh;
         const auto begin = Clock::now();
         for (int repetition = 0; repetition < repetitions && result.valid; ++repetition) {
@@ -471,7 +583,9 @@ Result WaterSplineCase(const std::string& scenario, int count, int warmup, int s
             return result;
         }
         Append(result, i, warmup, Us(begin, end) / repetitions);
-        if (i >= warmup) result.checksum += WaterMeshHash(steady ? *water.splineSnapshot : mesh);
+        if (i >= warmup) {
+            result.checksum += WaterMeshHash(steady ? *water.splineSnapshot : mesh);
+        }
     }
     return result;
 }
@@ -549,7 +663,10 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
             for (int owner = 0; owner + 1 < count; owner += 2)
                 world.GetComponent<scene::WaterZoneComponent>(owners[owner])->enabled = false;
             const auto independent = extract();
-            if (independent.size() != static_cast<size_t>(count)) { result.valid = false; return result; }
+            if (independent.size() != static_cast<size_t>(count)) {
+                result.valid = false;
+                return result;
+            }
             for (size_t member = 1; member < independent.size(); member += 2)
                 releasedBuffers.push_back(independent[member].patches.front().vertexBuffer);
             for (int owner = 0; owner + 1 < count; owner += 2)
@@ -561,7 +678,10 @@ Result WaterCacheCase(const std::string& scenario, int count, int warmup, int sa
         if (water.size() != static_cast<size_t>(grouped ? (count + 1) / 2 : count) ||
             !std::all_of(releasedBuffers.begin(), releasedBuffers.end(), [&](const auto buffer) {
                 return buffer.IsValid() && resources.Get(buffer) == nullptr;
-            })) { result.valid = false; return result; }
+            })) {
+            result.valid = false;
+            return result;
+        }
         Append(result, i, warmup, Us(begin, end));
         if (i >= warmup) {
             uint64_t hash = 14695981039346656037ull;
@@ -660,20 +780,29 @@ Result StateTrackerCase(const std::string& scenario, int count, int warmup, int 
     ComPtr<ID3D12GraphicsCommandList> commands;
     if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) ||
         FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&commands))) ||
-        FAILED(commands->Close())) { result.valid = false; return result; }
+        FAILED(commands->Close())) {
+        result.valid = false;
+        return result;
+    }
 
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = 256; desc.Height = 1; desc.DepthOrArraySize = 1; desc.MipLevels = 1;
+    desc.Width = 256;
+    desc.Height = 1;
+    desc.DepthOrArraySize = 1;
+    desc.MipLevels = 1;
     desc.SampleDesc.Count = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     std::vector<ComPtr<ID3D12Resource>> resources(count);
     for (int i = 0; i < count; ++i) {
         const auto initial = pending && i % 4 == 0 ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
         if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, initial, nullptr,
-                IID_PPV_ARGS(&resources[i])))) { result.valid = false; return result; }
+                IID_PPV_ARGS(&resources[i])))) {
+            result.valid = false;
+            return result;
+        }
     }
     renderer::DX12StateTracker tracker;
     Reserve(result, samples);
@@ -687,13 +816,18 @@ Result StateTrackerCase(const std::string& scenario, int count, int warmup, int 
             auto* resource = resources[index].Get();
             const auto initial = pending && index % 4 == 0 ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
             tracker.Register(resource, initial);
-            if (pending && index % 2 == 0) tracker.QueueTransition(resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            if (pending && index % 2 == 0) {
+                tracker.QueueTransition(resource, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            }
         }
         const auto begin = Clock::now();
         tracker.QueueTransitionAllToCommon();
         const auto end = Clock::now();
         tracker.FlushBarriers(commands.Get());
-        if (FAILED(commands->Close())) { result.valid = false; return result; }
+        if (FAILED(commands->Close())) {
+            result.valid = false;
+            return result;
+        }
         Append(result, i, warmup, Us(begin, end));
     }
     return result;
@@ -909,7 +1043,9 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         const auto mesh = LandscapeQuad(resources);
         AddLandscapeInstances(*snapshot, mesh, shadow ? count : 1, shadow ? (replace ? 8 : 64) : count);
     } else if (grass) AddLandscapeGrass(*snapshot, resources, count);
-    else AddLandscapeTerrain(*snapshot, resources, count);
+    else {
+        AddLandscapeTerrain(*snapshot, resources, count);
+    }
     std::shared_ptr<renderer::RenderInputs> prior;
     // The same resource frame sees two immutable snapshots whose instance identities match.
     if (replace) {
@@ -947,11 +1083,15 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
             ctx.resourceRegistry.BindTarget("ShadowMap", target);
             ConfigureLandscapeShadows(ctx, offset);
         }
-        if (grass) ctx.resourceRegistry.BindTarget("GBuffer", target);
+        if (grass) {
+            ctx.resourceRegistry.BindTarget("GBuffer", target);
+        }
         if (prior) {
             ctx.renderInputs = prior;
             renderer::ExecuteShadowPass(ctx);
-            if (ctx.statsShadowDrawCalls == 0) result.valid = false;
+            if (ctx.statsShadowDrawCalls == 0) {
+                result.valid = false;
+            }
             ctx.statsShadowDrawCalls = 0;
             ctx.statsShadowTriangleCount = 0;
             ctx.renderInputs = snapshot;
@@ -965,12 +1105,22 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         renderer::PassResources passResources(ctx.resourceRegistry, accesses, terrainPass.Name());
         const auto begin = Clock::now();
         switch (pass) {
-        case LandscapePass::VEGETATION: renderer::ExecuteInstanceGBuffer(ctx); break;
-        case LandscapePass::GRASS: renderer::ExecuteFiberGBufferPass(ctx); break;
-        case LandscapePass::TERRAIN: terrainPass.Execute(passResources, ctx); break;
-        case LandscapePass::TERRAIN_OCCLUSION: renderer::RasterTerrainOccluders(ctx); break;
+        case LandscapePass::VEGETATION:
+            renderer::ExecuteInstanceGBuffer(ctx);
+            break;
+        case LandscapePass::GRASS:
+            renderer::ExecuteFiberGBufferPass(ctx);
+            break;
+        case LandscapePass::TERRAIN:
+            terrainPass.Execute(passResources, ctx);
+            break;
+        case LandscapePass::TERRAIN_OCCLUSION:
+            renderer::RasterTerrainOccluders(ctx);
+            break;
         case LandscapePass::TERRAIN_SHADOW:
-        case LandscapePass::SHADOW: renderer::ExecuteShadowPass(ctx); break;
+        case LandscapePass::SHADOW:
+            renderer::ExecuteShadowPass(ctx);
+            break;
         }
         const auto end = Clock::now();
         if (sample < 0) {
@@ -992,7 +1142,9 @@ Result LandscapeCase(LandscapePass pass, const std::string& scenario, uint32_t c
         for (const int stat : {draws, triangles, ctx.statsTotalObjects, ctx.statsFrustumCulled, ctx.statsDistanceCulled})
             hash(static_cast<uint32_t>(stat));
     }
-    if (occlusion) result.valid = result.recorded == static_cast<uint64_t>(samples);
+    if (occlusion) {
+        result.valid = result.recorded == static_cast<uint64_t>(samples);
+    }
     return result;
 }
 
@@ -1075,7 +1227,10 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
     const std::filesystem::path& reportPath)
 {
     Result result;
-    if (scenario != "resident") { result.valid = false; return result; }
+    if (scenario != "resident") {
+        result.valid = false;
+        return result;
+    }
     testkit::ResourceTrackingRenderer device;
     renderer::ResourceManager resources(device);
     scene::Scene scene;
@@ -1144,13 +1299,22 @@ Result RayGrassCase(const std::string& scenario, uint32_t count, int warmup, int
 void Array(std::ostream& output, const std::vector<double>& values)
 {
     output << '[';
-    for (size_t index = 0; index < values.size(); ++index) { if (index) output << ','; output << values[index]; }
+    for (size_t index = 0; index < values.size(); ++index) {
+        if (index) {
+            output << ',';
+        }
+        output << values[index];
+    }
     output << ']';
 }
 void Write(std::ostream& output, const Result& value)
 {
-    output << "{\"valid\":" << (value.valid ? "true" : "false") << ",\"totalUs\":"; Array(output, value.total);
-    output << ",\"firstUs\":"; Array(output, value.first); output << ",\"laterUs\":"; Array(output, value.later);
+    output << "{\"valid\":" << (value.valid ? "true" : "false") << ",\"totalUs\":";
+    Array(output, value.total);
+    output << ",\"firstUs\":";
+    Array(output, value.first);
+    output << ",\"laterUs\":";
+    Array(output, value.later);
     output << ",\"checksum\":" << value.checksum << ",\"probes\":" << value.probes
         << ",\"candidates\":" << value.candidates << ",\"visitedNodes\":" << value.visitedNodes
         << ",\"testedLeaves\":" << value.testedLeaves << ",\"retainedBytes\":" << value.retainedBytes
@@ -1175,39 +1339,54 @@ int Measure(int argc, char** argv)
         return 2;
     }
 
-    profiler::Profiler::RequestCaptureFilter({}); profiler::Profiler::SetEnabled(false);
+    profiler::Profiler::RequestCaptureFilter({});
+    profiler::Profiler::SetEnabled(false);
     std::vector<Result> results;
     const auto begin = Clock::now();
     if (family == "profiler" && scenario == "tls2") {
         results.resize(2);
         std::thread first([&] { results[0] = ProfilerCase("repeated", count, warmup, samples); });
         std::thread second([&] { results[1] = ProfilerCase("repeated", count, warmup, samples); });
-        first.join(); second.join();
+        first.join();
+        second.join();
     } else if (family == "profiler") results.push_back(ProfilerCase(scenario, count, warmup, samples));
-    else if (family == "canvas") results.push_back(CanvasCase(scenario, label == "before", count, warmup, samples));
-    else if (family == "geometry") results.push_back(GeometryCase(scenario, count, warmup, samples));
-    else if (family == "bvh") results.push_back(BvhCase(scenario, count, warmup, samples));
-    else if (family == "water-spline") results.push_back(WaterSplineCase(scenario, count, warmup, samples));
-    else if (family == "water-cache") {
+    else if (family == "canvas") {
+        results.push_back(CanvasCase(scenario, label == "before", count, warmup, samples));
+    } else if (family == "geometry") {
+        results.push_back(GeometryCase(scenario, count, warmup, samples));
+    } else if (family == "bvh") {
+        results.push_back(BvhCase(scenario, count, warmup, samples));
+    } else if (family == "water-spline") {
+        results.push_back(WaterSplineCase(scenario, count, warmup, samples));
+    } else if (family == "water-cache") {
         // The CPU backend reports missing dynamic-texture support. Keep console I/O outside the measured function.
         core::Logger::SetMinLevel(core::LogLevel::LOG_ERROR);
         results.push_back(WaterCacheCase(scenario, count, warmup, samples));
         core::Logger::SetMinLevel(core::LogLevel::INFO);
-    }
-    else if (family == "water-medium") results.push_back(WaterMediumCase(scenario, count, warmup, samples));
-    else if (family == "dx12-common") results.push_back(StateTrackerCase(scenario, count, warmup, samples));
-    else if (family == "vegetation") results.push_back(LandscapeCase(LandscapePass::VEGETATION, scenario, count, warmup, samples));
-    else if (family == "grass") results.push_back(LandscapeCase(LandscapePass::GRASS, scenario, count, warmup, samples));
-    else if (family == "grass-ray") results.push_back(RayGrassCase(scenario, count, warmup, samples,
-        std::filesystem::absolute(argv[7])));
-    else if (family == "terrain") results.push_back(LandscapeCase(LandscapePass::TERRAIN, scenario, count, warmup, samples));
-    else if (family == "terrain-extract") results.push_back(TerrainExtractionCase(scenario, count, warmup, samples));
-    else if (family == "terrain-occlusion")
+    } else if (family == "water-medium") {
+        results.push_back(WaterMediumCase(scenario, count, warmup, samples));
+    } else if (family == "dx12-common") {
+        results.push_back(StateTrackerCase(scenario, count, warmup, samples));
+    } else if (family == "vegetation") {
+        results.push_back(LandscapeCase(LandscapePass::VEGETATION, scenario, count, warmup, samples));
+    } else if (family == "grass") {
+        results.push_back(LandscapeCase(LandscapePass::GRASS, scenario, count, warmup, samples));
+    } else if (family == "grass-ray") {
+        results.push_back(RayGrassCase(scenario, count, warmup, samples,
+            std::filesystem::absolute(argv[7])));
+    } else if (family == "terrain") {
+        results.push_back(LandscapeCase(LandscapePass::TERRAIN, scenario, count, warmup, samples));
+    } else if (family == "terrain-extract") {
+        results.push_back(TerrainExtractionCase(scenario, count, warmup, samples));
+    } else if (family == "terrain-occlusion") {
         results.push_back(LandscapeCase(LandscapePass::TERRAIN_OCCLUSION, scenario, count, warmup, samples));
-    else if (family == "terrain-shadow")
+    } else if (family == "terrain-shadow") {
         results.push_back(LandscapeCase(LandscapePass::TERRAIN_SHADOW, scenario, count, warmup, samples));
-    else if (family == "shadow") results.push_back(LandscapeCase(LandscapePass::SHADOW, scenario, count, warmup, samples));
-    else return 2;
+    } else if (family == "shadow") {
+        results.push_back(LandscapeCase(LandscapePass::SHADOW, scenario, count, warmup, samples));
+    } else {
+        return 2;
+    }
     const auto end = Clock::now();
     std::ofstream output(argv[7], std::ios::binary);
     if (!output) {
@@ -1225,16 +1404,29 @@ int Measure(int argc, char** argv)
         std::array<char, MAX_PATH> buffer{};
         const auto module = GetModuleHandleA(moduleName);
         const DWORD length = module ? GetModuleFileNameA(module, buffer.data(), static_cast<DWORD>(buffer.size())) : 0;
-        if (length == 0 || length >= buffer.size()) { moduleValid = false; continue; }
-        std::string path(buffer.data(), length); std::replace(path.begin(), path.end(), '\\', '/');
-        if (!moduleFirst) output << ',';
+        if (length == 0 || length >= buffer.size()) {
+            moduleValid = false;
+            continue;
+        }
+        std::string path(buffer.data(), length);
+        std::replace(path.begin(), path.end(), '\\', '/');
+        if (!moduleFirst) {
+            output << ',';
+        }
         moduleFirst = false;
         output << "{\"name\":\"" << moduleName << "\",\"path\":\"" << path << "\"}";
     }
     output << "],\"workers\":[";
     bool valid = true;
-    for (size_t index = 0; index < results.size(); ++index) { if (index) output << ','; Write(output, results[index]); valid = valid && results[index].valid; }
-    output << "]}"; output.flush();
+    for (size_t index = 0; index < results.size(); ++index) {
+        if (index) {
+            output << ',';
+        }
+        Write(output, results[index]);
+        valid = valid && results[index].valid;
+    }
+    output << "]}";
+    output.flush();
     std::printf("ALGORITHM_MEASURE valid=%d family=%s scenario=%s workers=%zu samples=%d\n", valid, family.c_str(), scenario.c_str(), results.size(), samples);
     return valid && moduleValid && output.good() ? 0 : 1;
 }

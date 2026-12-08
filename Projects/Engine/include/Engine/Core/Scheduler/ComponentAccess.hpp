@@ -13,13 +13,25 @@ struct ComponentAccess {
     std::vector<std::type_index> writes;
     bool                         unrestricted = false;
 
-    template<typename... Ts>
-    ComponentAccess& Reads()        { (reads.push_back(typeid(Ts)),  ...); return *this; }
+    template <typename... Ts>
+    ComponentAccess& Reads()
+    {
+        (reads.push_back(typeid(Ts)), ...);
+        return *this;
+    }
 
-    template<typename... Ts>
-    ComponentAccess& Writes()       { (writes.push_back(typeid(Ts)), ...); return *this; }
+    template <typename... Ts>
+    ComponentAccess& Writes()
+    {
+        (writes.push_back(typeid(Ts)), ...);
+        return *this;
+    }
 
-    ComponentAccess& Unrestricted() { unrestricted = true; return *this; }
+    ComponentAccess& Unrestricted()
+    {
+        unrestricted = true;
+        return *this;
+    }
 };
 
 } // namespace fbzz

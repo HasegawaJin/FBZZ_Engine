@@ -186,7 +186,9 @@ inline std::shared_ptr<const renderer::FiberAppearance> FiberAppearanceFor(const
         state.mismatchWarnings |= mask;
         if (mode == renderer::FiberRenderMode::HYBRID)
             FBZZ_LOG_WARN("Fiber appearance: Hybrid requires a Shell primary and a complete matching StemFin static/skinned family with identical material layout; using built-in geometry and appearance");
-        else FBZZ_LOG_WARN("Fiber appearance: component mode does not match the project's declared family; using built-in geometry and appearance");
+        else {
+            FBZZ_LOG_WARN("Fiber appearance: component mode does not match the project's declared family; using built-in geometry and appearance");
+        }
     }
     return {};
 }

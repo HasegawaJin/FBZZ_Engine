@@ -168,8 +168,16 @@ public:
           m_terrainLifetime(m_scene->GetComponentLifetime<scene::TerrainComponent>(object.GetID())),
           m_fiberLifetime(m_scene->GetComponentLifetime<scene::FiberComponent>(object.GetID())) {}
 
-    void Execute() override { std::string reason; (void)TryExecute(reason); }
-    void Undo() override { std::string reason; (void)TryUndo(reason); }
+    void Execute() override
+    {
+        std::string reason;
+        (void)TryExecute(reason);
+    }
+    void Undo() override
+    {
+        std::string reason;
+        (void)TryUndo(reason);
+    }
     std::string GetDescription() const override { return "Set Up Terrain Grass"; }
     bool SupportsLegacyComposition() const override { return false; }
     bool TryExecute(std::string& reason) override { return Apply(true, reason); }

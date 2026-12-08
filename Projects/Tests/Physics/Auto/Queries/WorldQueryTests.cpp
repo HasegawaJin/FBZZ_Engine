@@ -43,8 +43,16 @@ public:
         return instance;
     }
 
-    Probe& OnLayer(int layer) { m_layer = layer;     return *this; }
-    Probe& AsTrigger()        { m_trigger = true;    return *this; }
+    Probe& OnLayer(int layer)
+    {
+        m_layer = layer;
+        return *this;
+    }
+    Probe& AsTrigger()
+    {
+        m_trigger = true;
+        return *this;
+    }
 
     [[nodiscard]] const physics::Collider* Collider() const { return m_collider.get(); }
 
@@ -176,7 +184,7 @@ TEST_F(WorldQueryTest, RaycastSkipsWhatTheFilterRejects)
 
     physics::RaycastHit hit;
     ASSERT_TRUE(world.Query().Raycast(math::Vector3::ZERO, math::Vector3::FORWARD, 100.0f, hit,
-                              [](const physics::ColliderInstance& i) { return i.layer != 2; }));
+        [](const physics::ColliderInstance& i) { return i.layer != 2; }));
 
     EXPECT_EQ(hit.collider, wanted.Collider());
 }
@@ -248,7 +256,7 @@ TEST_F(WorldQueryTest, SphereCastSkipsWhatTheFilterRejects)
 
     physics::RaycastHit hit;
     EXPECT_FALSE(world.Query().SphereCast(math::Vector3::ZERO, 1.0f, math::Vector3::FORWARD, 100.0f, hit,
-                                  [](const physics::ColliderInstance& i) { return !i.isTrigger; }));
+        [](const physics::ColliderInstance& i) { return !i.isTrigger; }));
 }
 
 TEST_F(WorldQueryTest, SphereCastReportsSweptCenterNormalAndOwner)

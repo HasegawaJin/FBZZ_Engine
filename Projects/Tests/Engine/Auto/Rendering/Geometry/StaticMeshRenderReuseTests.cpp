@@ -43,7 +43,8 @@ TEST_F(StaticMeshRenderReuseTest, SceneBoundsObserveTypeMembershipAndDirectTerra
 {
     const auto bounds = [&] { return scene::shadow_preparation_detail::ResolveSceneBounds(m_scene, Layer::Everything); };
     EXPECT_FALSE(bounds().valid);
-    m_mesh.boundsCenter = {0.5f, 0, 0.5f}; m_mesh.boundsRadius = 1;
+    m_mesh.boundsCenter = {0.5f, 0, 0.5f};
+    m_mesh.boundsRadius = 1;
     auto& object = Object(m_scene);
     object.transform.worldPosition = {-0.5f, 0, -0.5f};
     const auto staticOnly = bounds();
@@ -51,11 +52,14 @@ TEST_F(StaticMeshRenderReuseTest, SceneBoundsObserveTypeMembershipAndDirectTerra
     EXPECT_VEC3_NEAR(staticOnly.center, math::Vector3::ZERO, testkit::kTolerance);
     EXPECT_FLOAT_EQ(staticOnly.radius, 1);
     auto& terrain = object.AddComponent<scene::TerrainComponent>();
-    terrain.columns = terrain.rows = 3; terrain.cellSize = 0.5f; terrain.maxHeight = 2;
+    terrain.columns = terrain.rows = 3;
+    terrain.cellSize = 0.5f;
+    terrain.maxHeight = 2;
     terrain.heightData.assign(terrain.VertexCount(), 0.0f);
     EXPECT_FLOAT_EQ(bounds().radius, 1);
     const auto revision = terrain.surfaceRevision;
-    terrain.heightData.front() = -1; terrain.heightData.back() = 1;
+    terrain.heightData.front() = -1;
+    terrain.heightData.back() = 1;
     const auto edited = bounds();
     EXPECT_EQ(terrain.surfaceRevision, revision);
     ASSERT_TRUE(edited.valid);
@@ -139,11 +143,14 @@ TEST_F(StaticMeshRenderReuseTest, ShadowBoundsInvalidateWhenMeshInputChanges)
 /// @brief 異なる描画種別が混在しても、Scene 順で境界を合成する。
 TEST_F(StaticMeshRenderReuseTest, SceneBoundsKeepMixedRendererSceneOrder)
 {
-    m_mesh.boundsCenter = math::Vector3::ZERO; m_mesh.boundsRadius = 1;
+    m_mesh.boundsCenter = math::Vector3::ZERO;
+    m_mesh.boundsRadius = 1;
     Object(m_scene);
     auto& terrainObject = m_scene.CreateGameObject("Middle terrain");
     auto& terrain = terrainObject.AddComponent<scene::TerrainComponent>();
-    terrain.columns = terrain.rows = 2; terrain.cellSize = std::sqrt(2.0f); terrain.maxHeight = 1;
+    terrain.columns = terrain.rows = 2;
+    terrain.cellSize = std::sqrt(2.0f);
+    terrain.maxHeight = 1;
     terrain.heightData = {0, 0, 0, 0};
     terrainObject.transform.worldPosition = {4 - terrain.cellSize * 0.5f, 0, -terrain.cellSize * 0.5f};
     Object(m_scene).transform.worldPosition = {0, 4, 0};
@@ -285,7 +292,9 @@ TEST_F(StaticMeshRenderReuseTest, ObservesRawPoseMeshAndPresentationWritesWithou
     object.transform.worldScale = {-2, 3, 1};
     object.layer = 7;
     auto& mesh = *object.GetComponent<scene::MeshRenderer>();
-    mesh.castShadows = false; mesh.lodVisible = false; mesh.lodDither = 0.25f;
+    mesh.castShadows = false;
+    mesh.lodVisible = false;
+    mesh.lodDither = 0.25f;
     const auto moved = Extract(11);
     ASSERT_EQ(moved.Objects().size(), 1u);
     const auto& value = moved.Objects()[0];
@@ -295,20 +304,28 @@ TEST_F(StaticMeshRenderReuseTest, ObservesRawPoseMeshAndPresentationWritesWithou
     EXPECT_FLOAT_EQ(value.worldInvTranspose.m[0][0], -0.5f);
     EXPECT_NEAR(value.worldInvTranspose.m[1][1], 1.0f / 3, testkit::kTolerance);
     EXPECT_VEC3_NEAR(value.sortPosition, (math::Vector3{90, 0, 0}), testkit::kTolerance);
-    EXPECT_EQ(value.layer, 7u); EXPECT_FALSE(value.castShadows); EXPECT_FALSE(value.lodVisible);
+    EXPECT_EQ(value.layer, 7u);
+    EXPECT_FALSE(value.castShadows);
+    EXPECT_FALSE(value.lodVisible);
     EXPECT_FLOAT_EQ(value.lodDither, 0.25f);
     EXPECT_VEC3_NEAR(original.items[0].Geometry().boundsCenter, (math::Vector3{1, 0, 0}), testkit::kTolerance);
 
-    m_mesh.vertexBuffer.gen = 9; m_mesh.indexBuffer = {52, 7};
-    m_mesh.vertexCount = 10; m_mesh.indexCount = 12;
-    m_mesh.boundsCenter = {0, 1, 0}; m_mesh.boundsRadius = 4; m_mesh.boundsExtents = {0.01f, 4, 4};
+    m_mesh.vertexBuffer.gen = 9;
+    m_mesh.indexBuffer = {52, 7};
+    m_mesh.vertexCount = 10;
+    m_mesh.indexCount = 12;
+    m_mesh.boundsCenter = {0, 1, 0};
+    m_mesh.boundsRadius = 4;
+    m_mesh.boundsExtents = {0.01f, 4, 4};
     const auto edited = Extract(12);
     EXPECT_EQ(Rebuilds(), 1u);
     EXPECT_EQ(edited.items[0].Geometry().vertexBuffer, m_mesh.vertexBuffer);
     EXPECT_EQ(edited.items[0].Geometry().indexBuffer, m_mesh.indexBuffer);
-    EXPECT_EQ(edited.items[0].Geometry().vertexCount, 10u); EXPECT_EQ(edited.items[0].Geometry().indexCount, 12u);
+    EXPECT_EQ(edited.items[0].Geometry().vertexCount, 10u);
+    EXPECT_EQ(edited.items[0].Geometry().indexCount, 12u);
     EXPECT_VEC3_NEAR(edited.items[0].Geometry().boundsCenter, (math::Vector3{3, 7, 5}), testkit::kTolerance);
-    EXPECT_FLOAT_EQ(edited.items[0].Geometry().boundsRadius, 12); EXPECT_FALSE(edited.items[0].Geometry().reliableOccluder);
+    EXPECT_FLOAT_EQ(edited.items[0].Geometry().boundsRadius, 12);
+    EXPECT_FALSE(edited.items[0].Geometry().reliableOccluder);
     EXPECT_TRUE(original.items[0].Geometry().reliableOccluder);
 }
 
@@ -448,7 +465,8 @@ TEST_F(StaticMeshRenderReuseTest, RevalidatesAfterBoundedSceneEvictionAndRendere
     (void)Extract(1);
     std::array<std::unique_ptr<scene::Scene>, 5> others;
     for (auto& owner : others) {
-        owner = std::make_unique<scene::Scene>(); Object(*owner);
+        owner = std::make_unique<scene::Scene>();
+        Object(*owner);
         (void)CollectSceneMeshInputs(*owner, 1);
     }
     (void)Extract(2);

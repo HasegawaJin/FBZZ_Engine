@@ -377,8 +377,14 @@ TEST_F(EditorIdleWorkTest, DependencyViewPublishesOnlyTheLatestSelection)
     const auto assets = ProjectRoot() / "Assets";
     const auto first = util::path_util::ToUtf8(assets / "first.mat");
     const auto second = util::path_util::ToUtf8(assets / "second.mat");
-    { std::ofstream output(assets / "FirstOwner.scene"); output << "ref = 'Assets/first.mat'"; }
-    { std::ofstream output(assets / "SecondOwner.scene"); output << "ref = 'Assets/second.mat'"; }
+    {
+        std::ofstream output(assets / "FirstOwner.scene");
+        output << "ref = 'Assets/first.mat'";
+    }
+    {
+        std::ofstream output(assets / "SecondOwner.scene");
+        output << "ref = 'Assets/second.mat'";
+    }
     context.projectRoot = util::path_util::ToUtf8(ProjectRoot());
     asset::AssetDatabase::Init(util::path_util::ToUtf8(assets));
     TaskSystem::Init(1);
@@ -451,7 +457,10 @@ TEST_F(EditorIdleWorkTest, AssetMetadataRemainsCachedUntilRefreshAndThenUpdates)
     const auto directory = File("Assets");
     std::filesystem::create_directories(directory);
     const auto asset = directory / "Idle.txt";
-    { std::ofstream output(asset); output << "abc"; }
+    {
+        std::ofstream output(asset);
+        output << "abc";
+    }
     const auto root = util::path_util::ToUtf8(directory);
     IdleAssetBrowser browser(root);
     editor::EditorSettings settings;
@@ -462,11 +471,17 @@ TEST_F(EditorIdleWorkTest, AssetMetadataRemainsCachedUntilRefreshAndThenUpdates)
     const auto draw = [&] { browser.Draw(Context()); };
     Frame(draw);
     EXPECT_NE(Frame(draw).find("3 B"), std::string::npos);
-    { std::ofstream output(asset); output << "abcdef"; }
+    {
+        std::ofstream output(asset);
+        output << "abcdef";
+    }
     EXPECT_NE(Frame(draw).find("3 B"), std::string::npos);
     ++Context().assetBrowserMetadataGeneration;
     EXPECT_NE(Frame(draw).find("6 B"), std::string::npos);
-    { std::ofstream output(directory / "New.txt"); output << "new"; }
+    {
+        std::ofstream output(directory / "New.txt");
+        output << "new";
+    }
     Context().requests.Post(editor::request::RefreshAssetBrowser{});
     EXPECT_NE(Frame(draw).find("New.txt"), std::string::npos);
 }

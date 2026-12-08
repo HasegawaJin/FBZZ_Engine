@@ -70,12 +70,12 @@ namespace {
 const char* TerrainToolStrokeLabel(const TerrainToolState& state)
 {
     switch (state.mode) {
-        case TerrainToolMode::Sculpt:
-            return "Sculpt Terrain";
-        case TerrainToolMode::Paint:
-            return state.IsGrassPaint() ? "Paint Terrain Grass" : "Paint Terrain";
-        case TerrainToolMode::Hole:
-            return "Edit Terrain Holes";
+    case TerrainToolMode::Sculpt:
+        return "Sculpt Terrain";
+    case TerrainToolMode::Paint:
+        return state.IsGrassPaint() ? "Paint Terrain Grass" : "Paint Terrain";
+    case TerrainToolMode::Hole:
+        return "Edit Terrain Holes";
     }
     return "Edit Terrain";
 }
@@ -128,9 +128,12 @@ TerrainInstancePaint& TerrainTool::InstancePaint()
 std::string TerrainTool::StatusLabel() const
 {
     switch (m_state.mode) {
-        case Mode::Sculpt: return m_sculpt->StatusLabel();
-        case Mode::Paint:  return m_paint->StatusLabel();
-        case Mode::Hole:   return m_hole->StatusLabel();
+    case Mode::Sculpt:
+        return m_sculpt->StatusLabel();
+    case Mode::Paint:
+        return m_paint->StatusLabel();
+    case Mode::Hole:
+        return m_hole->StatusLabel();
     }
     return {};
 }
@@ -295,15 +298,15 @@ void TerrainTool::Update(
         // ブラシ範囲に重なる全 Terrain を編集する (モードごとの ApplyDab が列挙する)。
         bool changed = false;
         switch (m_state.mode) {
-            case Mode::Sculpt:
-                changed = m_sculpt->ApplyDab(dab);
-                break;
-            case Mode::Paint:
-                changed = grassPaint ? m_paint->ApplyGrassDab(dab, grassLayer) : m_paint->ApplyMaterialDab(dab);
-                break;
-            case Mode::Hole:
-                changed = m_hole->ApplyDab(dab);
-                break;
+        case Mode::Sculpt:
+            changed = m_sculpt->ApplyDab(dab);
+            break;
+        case Mode::Paint:
+            changed = grassPaint ? m_paint->ApplyGrassDab(dab, grassLayer) : m_paint->ApplyMaterialDab(dab);
+            break;
+        case Mode::Hole:
+            changed = m_hole->ApplyDab(dab);
+            break;
         }
         m_stroke.AdvanceStep();
         if (changed && markDirty) {
@@ -540,7 +543,11 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
     }
 
     {
-        struct ModeButton { TerrainToolMode mode; const char* label; ThemeColor color; };
+        struct ModeButton {
+            TerrainToolMode mode;
+            const char* label;
+            ThemeColor color;
+        };
         constexpr ModeButton kModes[] = {
             { TerrainToolMode::Sculpt, "Sculpt", ThemeColor::Success },
             { TerrainToolMode::Paint,  "Paint",  ThemeColor::AccentActive },
@@ -567,9 +574,15 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
     ImGui::Spacing();
 
     switch (m_state.mode) {
-        case Mode::Sculpt: DrawSculptContent(); break;
-        case Mode::Paint:  DrawPaintContent(context); break;
-        case Mode::Hole:   DrawHoleContent(scene);   break;
+    case Mode::Sculpt:
+        DrawSculptContent();
+        break;
+    case Mode::Paint:
+        DrawPaintContent(context);
+        break;
+    case Mode::Hole:
+        DrawHoleContent(scene);
+        break;
     }
 
     DrawBrushSettings();
@@ -577,7 +590,9 @@ void TerrainTool::OnEditorGUI(EditorContext& context)
     if (!m_state.active) {
         ImGui::EndDisabled();
     }
-    ImGui::Spacing(); ImGui::Separator(); ImGui::Spacing();
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
     DrawAuthoringSection(context);
     ImGui::End();
 }

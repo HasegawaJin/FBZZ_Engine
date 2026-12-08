@@ -13,7 +13,10 @@
 #include <vector>
 
 namespace fbzz::editor { struct EditorContext; }
-namespace fbzz::editor::ai::bus { class BusHandlerTable; struct BusState; }
+namespace fbzz::editor::ai::bus {
+class BusHandlerTable;
+struct BusState;
+}
 
 namespace fbzz::editor::ai {
 

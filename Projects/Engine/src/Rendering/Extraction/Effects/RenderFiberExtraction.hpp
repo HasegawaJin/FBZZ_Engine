@@ -28,7 +28,12 @@
 #include <unordered_map>
 #include <vector>
 
-namespace fbzz::scene { class Scene; class GameObject; struct FiberComponent; struct RenderPassContext; }
+namespace fbzz::scene {
+class Scene;
+class GameObject;
+struct FiberComponent;
+struct RenderPassContext;
+}
 
 namespace fbzz::scene::fiber_extraction_detail {
 

@@ -30,7 +30,10 @@ constexpr size_t MAX_CANDIDATES = 8192;
 constexpr size_t MAX_EVIDENCE = 4096;
 constexpr size_t MAX_NODES = 65536;
 
-struct Parts { std::string base; std::string suffix; };
+struct Parts {
+    std::string base;
+    std::string suffix;
+};
 
 /// @note GuidRefCodec と同じ sprite / 数字 submesh 接尾辞だけを認める。
 Parts Split(std::string value)
@@ -167,8 +170,7 @@ bool ValidSuffix(std::string_view suffix)
     if (suffix.starts_with("::sprite::")) {
         return suffix.size() > std::string_view("::sprite::").size();
     }
-    return suffix.size() > 1 && suffix.front() == ':'
-        && std::all_of(suffix.begin() + 1, suffix.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
+    return suffix.size() > 1 && suffix.front() == ':' && std::all_of(suffix.begin() + 1, suffix.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
 struct GuidReference {

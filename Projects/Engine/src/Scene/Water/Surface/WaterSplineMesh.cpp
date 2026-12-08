@@ -96,7 +96,10 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
             if (const auto found = midpoints.find(key); found != midpoints.end()) {
                 return found->second;
             }
-            if (vertices.size() >= WATER_SPLINE_MAX_VERTICES) { overBudget = true; return uint32_t{0}; }
+            if (vertices.size() >= WATER_SPLINE_MAX_VERTICES) {
+                overBudget = true;
+                return uint32_t{0};
+            }
             const auto index = static_cast<uint32_t>(vertices.size());
             vertices.push_back(Midpoint(snapshot.vertices[a], snapshot.vertices[b]));
             midpoints.emplace(key, index);
@@ -112,7 +115,10 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
                 split[edge] = EdgeLengthSquared(a, b) > limitSquared;
                 splitCount += split[edge] ? 1u : 0u;
             }
-            if (triangles.size() + splitCount + 1 > MAX_TRIANGLES) { overBudget = true; break; }
+            if (triangles.size() + splitCount + 1 > MAX_TRIANGLES) {
+                overBudget = true;
+                break;
+            }
             if (splitCount == 0) {
                 triangles.push_back(source);
                 continue;
@@ -160,11 +166,17 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
                 emit(ab, bc, ca);
             }
         }
-        if (overBudget) { snapshot.meshQualityLimited = true; break; }
+        if (overBudget) {
+            snapshot.meshQualityLimited = true;
+            break;
+        }
         // 大きなworld原点で中点が端点へ丸められる場合は、最後の可逆な全段階を保持する。
         bool validLevel = true;
         for (auto& triangle : triangles) {
-            if (!ValidTriangle(vertices, triangle)) { validLevel = false; break; }
+            if (!ValidTriangle(vertices, triangle)) {
+                validLevel = false;
+                break;
+            }
         }
         if (!validLevel) {
             snapshot.meshQualityLimited = true;

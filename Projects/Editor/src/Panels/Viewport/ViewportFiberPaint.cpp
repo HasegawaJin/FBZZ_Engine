@@ -24,7 +24,7 @@ std::vector<std::string> TargetIds(EditorContext& ctx, bool all)
 uint64_t TargetSignature(EditorContext& ctx, bool all)
 {
     uint64_t value = 1469598103934665603ull;
-    const auto hash = [&value](uint64_t part) { value = (value^part)*1099511628211ull; };
+    const auto hash = [&value](uint64_t part) { value = (value ^ part) * 1099511628211ull; };
     for (auto* go : FiberPaintTargets(ctx,all)) {
         const auto* fiber = go->GetComponent<scene::FiberComponent>();
         const auto* mesh = go->GetComponent<scene::MeshRenderer>()->mesh;
@@ -135,7 +135,8 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         tool.diagnostic = result.message;
     }
     ImGui::EndDisabled();
-    ImGui::SameLine(); ImGui::Checkbox("Start empty",&tool.startEmpty);
+    ImGui::SameLine();
+    ImGui::Checkbox("Start empty", &tool.startEmpty);
     ImGui::SameLine();
     ImGui::BeginDisabled(!ctx.fiberPainting && FiberPaintTargets(ctx,false).empty());
     if (ImGui::SmallButton(ctx.fiberPainting ? "Finish" : "Paint Grass")) {
@@ -149,16 +150,19 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
     if (ctx.fiberPainting) {
         ImGui::SetNextItemWidth(120);
         ImGui::Combo("Brush",&tool.mode,"Density\0Height\0Smooth\0");
-        ImGui::SameLine(); ImGui::SetNextItemWidth(100);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100);
         ImGui::DragFloat("Size (m)",&tool.radius,0.05f,0.1f,32,"%.2f",ImGuiSliderFlags_AlwaysClamp);
         if (tool.mode != 2) {
             ImGui::SetNextItemWidth(150);
             ImGui::SliderFloat(tool.mode == 1 ? "Height" : "Density",tool.mode == 1 ? &tool.length : &tool.density,0,1,"%.2f");
             ImGui::SameLine();
         }
-        ImGui::SetNextItemWidth(100); ImGui::SliderFloat("Softness",&tool.softness,0,1,"%.2f");
+        ImGui::SetNextItemWidth(100);
+        ImGui::SliderFloat("Softness", &tool.softness, 0, 1, "%.2f");
         ImGui::Checkbox("All registered meshes",&tool.allRegistered);
-        ImGui::SameLine(); ImGui::Checkbox("Visible surface only",&tool.visibleOnly);
+        ImGui::SameLine();
+        ImGui::Checkbox("Visible surface only", &tool.visibleOnly);
         for (const auto& entry : {std::pair<const char*,float>{"Fill",1.0f},{"Clear",0.0f}}) {
             if (ImGui::SmallButton(entry.first)) {
                 OpArgs args;
@@ -190,7 +194,8 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
     }
     ImGui::EndGroup();
     const bool controlsHovered = ImGui::IsItemHovered();
-    ImGui::PopID(); ImGui::SetCursorScreenPos(cursor);
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos(cursor);
     if (!ctx.fiberPainting) {
         ClearStroke(tool);
         return controlsHovered;
@@ -250,15 +255,21 @@ bool DrawFiberPaintTool(EditorContext& ctx, FiberPaintTool& tool, const ImVec2& 
         if (hit) {
             const auto point = ray.origin+ray.direction*distance;
             const auto color = (tool.dragging ? tool.erase : io.KeyShift) ? IM_COL32(255,110,100,230) : IM_COL32(90,240,130,230);
-            auto* draw = ImGui::GetWindowDrawList(); draw->PushClipRect(min,{min.x+size.x,min.y+size.y},true);
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->PushClipRect(min, {min.x + size.x, min.y + size.y}, true);
             ImVec2 previous{};
             bool hasPrevious = false;
             for (int i = 0; i <= 48; ++i) {
                 const float angle = static_cast<float>(i)*6.283185307179586f/48;
                 const auto world = point+math::Vector3{std::cos(angle)*tool.radius,0,std::sin(angle)*tool.radius};
                 ImVec2 screen;
-                if (WorldToScreen(world,ctx,min,size,screen)) { if (hasPrevious) draw->AddLine(previous,screen,color,2); previous = screen; hasPrevious = true; }
-                else {
+                if (WorldToScreen(world, ctx, min, size, screen)) {
+                    if (hasPrevious) {
+                        draw->AddLine(previous, screen, color, 2);
+                    }
+                    previous = screen;
+                    hasPrevious = true;
+                } else {
                     hasPrevious = false;
                 }
             }

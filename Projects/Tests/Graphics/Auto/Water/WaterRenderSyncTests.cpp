@@ -145,13 +145,19 @@ protected:
     void TearDown() override
     {
         m_resources.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.imguiRenderer.reset();
         m_bundle.renderer.reset();
         renderer::SetShaderPathResolver(nullptr);
         renderer::SetAssetPathService(EngineAssetPaths());
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         EngineFixture::TearDown();
     }
 
@@ -258,7 +264,8 @@ protected:
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(m_probeTarget, resources, pixels, width, height));
-        EXPECT_EQ(width, PROBES); EXPECT_EQ(height, 2u);
+        EXPECT_EQ(width, PROBES);
+        EXPECT_EQ(height, 2u);
         resources.Release(buffer);
         return pixels;
     }
@@ -297,19 +304,24 @@ protected:
         resources.Update(m_shadowCB, &shadow, sizeof(shadow));
         resources.Update(m_advancedCB, &advanced, sizeof(advanced));
         resources.Update(m_rasterOptionsCB, &rasterOptions, sizeof(rasterOptions));
-        device.SetRenderTarget(m_shadowTarget, resources); device.ClearDepth();
+        device.SetRenderTarget(m_shadowTarget, resources);
+        device.ClearDepth();
         device.SetRenderTarget(m_rasterTarget, resources);
-        device.Clear({0, 0, 0, 0}); device.ClearDepth();
+        device.Clear({0, 0, 0, 0});
+        device.ClearDepth();
         renderer::WaterRenderPass pass;
         auto passResources = context.Res();
         pass.Execute(passResources, context);
         EXPECT_GT(context.statsDrawCalls, 0);
-        device.SetRenderTarget({}, resources); device.EndFrame();
+        device.SetRenderTarget({}, resources);
+        device.EndFrame();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(m_rasterTarget, resources, pixels, width, height));
-        EXPECT_EQ(width, EXTENT); EXPECT_EQ(height, EXTENT);
-        sceneColor.Release(resources); sceneDepth.Release(resources);
+        EXPECT_EQ(width, EXTENT);
+        EXPECT_EQ(height, EXTENT);
+        sceneColor.Release(resources);
+        sceneDepth.Release(resources);
         m_handles.waterSceneColorRT = m_handles.waterSceneDepthRT = nullptr;
         return pixels;
     }
@@ -321,7 +333,9 @@ protected:
         camera.m_rotation = math::Quaternion::FromAxisAngle(math::Vector3::RIGHT, math::PI * 0.5f);
         camera.m_projection = renderer::ProjectionMode::Orthographic;
         camera.m_orthoHeight = extent;
-        camera.m_aspect = 1.0f; camera.m_near = 0.1f; camera.m_far = 64.0f;
+        camera.m_aspect = 1.0f;
+        camera.m_near = 0.1f;
+        camera.m_far = 64.0f;
         return camera;
     }
 
@@ -351,7 +365,9 @@ TEST_F(WaterRenderSyncTest, DynamicProductionVertexMatchesWorldQueriesAtMovingSh
         scene::Scene source;
         const auto id = AddWater(source, horizon, parented);
         auto& water = *source.GetComponent<scene::WaterComponent>(id);
-        if (horizon) water.waveAuthoring.speedMultiplier = 0.65f;
+        if (horizon) {
+            water.waveAuthoring.speedMultiplier = 0.65f;
+        }
         const auto& pose = source.GetGameObject(id)->transform;
         const auto camera = DownCamera(pose.worldPosition);
         std::array<float, PROBES> previous{};
@@ -371,7 +387,9 @@ TEST_F(WaterRenderSyncTest, DynamicProductionVertexMatchesWorldQueriesAtMovingSh
                     0, static_cast<float>(hull / 4) - 0.5f + std::sin(time) * 0.3f};
                 points[i].x += arm == 0 ? 0.3f : arm == 1 ? -0.3f : 0.0f;
                 points[i].z += arm == 2 ? 0.3f : arm == 3 ? -0.3f : 0.0f;
-                if (horizon) points[i].z += 80.0f;
+                if (horizon) {
+                    points[i].z += 80.0f;
+                }
             }
             const auto input = Extract(source, camera, time);
             const auto pixels = Probe(input, camera, points);
@@ -379,7 +397,8 @@ TEST_F(WaterRenderSyncTest, DynamicProductionVertexMatchesWorldQueriesAtMovingSh
             for (size_t i = 0; i < PROBES; ++i) {
                 const size_t p = i * 4, n = (PROBES + i) * 4;
                 for (size_t c = 0; c < 4; ++c) {
-                    ASSERT_TRUE(std::isfinite(pixels[p + c])); ASSERT_TRUE(std::isfinite(pixels[n + c]));
+                    ASSERT_TRUE(std::isfinite(pixels[p + c]));
+                    ASSERT_TRUE(std::isfinite(pixels[n + c]));
                 }
                 ASSERT_NEAR(pixels[p + 3], 1.0f, 0.0001f);
                 const math::Vector3 displayed{pixels[p], pose.worldPosition.y + pixels[p + 2], pixels[p + 1]};
@@ -393,7 +412,9 @@ TEST_F(WaterRenderSyncTest, DynamicProductionVertexMatchesWorldQueriesAtMovingSh
                 const auto horizontal = water.HorizontalDisplacementAt({base.x, base.z}, time, scene::WaterSurfaceReadView::SIMULATION);
                 EXPECT_NEAR(displayed.x, base.x + horizontal.x, 0.001f);
                 EXPECT_NEAR(displayed.z, base.z + horizontal.y, 0.001f);
-                if (time > 0.0f) maximumChange = (std::max)(maximumChange, std::abs(pixels[p + 2] - previous[i]));
+                if (time > 0.0f) {
+                    maximumChange = (std::max)(maximumChange, std::abs(pixels[p + 2] - previous[i]));
+                }
                 previous[i] = pixels[p + 2];
             }
 
@@ -415,15 +436,17 @@ TEST_F(WaterRenderSyncTest, DynamicProductionVertexMatchesWorldQueriesAtMovingSh
                 const float driftX = std::abs(temporalPixels[p] - fixedWorld[i].x);
                 const float driftZ = std::abs(temporalPixels[p + 1] - fixedWorld[i].z);
                 maximumSentinelDrift = (std::max)({maximumSentinelDrift, driftX, driftZ});
-                EXPECT_LE(driftX, 0.001f); EXPECT_LE(driftZ, 0.001f);
+                EXPECT_LE(driftX, 0.001f);
+                EXPECT_LE(driftZ, 0.001f);
                 scene::WaterSurfaceHeightSample sample;
                 ASSERT_TRUE(scene::TrySampleWaterSurfaceHeightWorld(water, pose, fixedWorld[i], time, sample,
                     scene::WaterSurfaceReadView::SIMULATION));
                 EXPECT_TRUE(sample.insideSurface);
                 const float height = temporalPixels[p + 2];
                 EXPECT_NEAR(height, sample.displacement, 0.003f);
-                if (time == TIMES.front()) temporalMinimum[i] = temporalMaximum[i] = height;
-                else {
+                if (time == TIMES.front()) {
+                    temporalMinimum[i] = temporalMaximum[i] = height;
+                } else {
                     temporalMinimum[i] = (std::min)(temporalMinimum[i], height);
                     temporalMaximum[i] = (std::max)(temporalMaximum[i], height);
                 }
@@ -547,10 +570,12 @@ TEST_F(WaterRenderSyncTest, ProductionHorizonRasterTracksNearShipHeightAndReport
                 EXPECT_EQ(actualHorizon, horizon);
                 horizonSamples[configuration] += actualHorizon ? 1u : 0u;
                 const float cellX = lodPixels[offset + 1], cellZ = lodPixels[offset + 2];
-                EXPECT_GT(cellX, 0.0f); EXPECT_GT(cellZ, 0.0f);
+                EXPECT_GT(cellX, 0.0f);
+                EXPECT_GT(cellZ, 0.0f);
                 maximumCells[configuration] = (std::max)({maximumCells[configuration], cellX, cellZ});
                 if (!coarse) {
-                    EXPECT_LE(cellX, 0.1251f); EXPECT_LE(cellZ, 0.1251f);
+                    EXPECT_LE(cellX, 0.1251f);
+                    EXPECT_LE(cellZ, 0.1251f);
                 }
                 const float worldX = center.x + ((static_cast<float>(x) + 0.5f) / EXTENT - 0.5f) * camera.m_orthoHeight;
                 const float worldZ = center.z - ((static_cast<float>(y) + 0.5f) / EXTENT - 0.5f) * camera.m_orthoHeight;

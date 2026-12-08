@@ -443,7 +443,9 @@ void ScriptAudioProxy::PlayAtPoint(std::string_view clipPath, const math::Vector
     audio::AudioManager::PositionalRequest request;
     request.path   = std::string(clipPath);
     request.volume = (std::max)(volume, 0.0f);
-    request.x = position.x; request.y = position.y; request.z = position.z;
+    request.x = position.x;
+    request.y = position.y;
+    request.z = position.z;
     // 自 GameObject に AudioSource があれば、その 3D 設定を引き継ぐ (無ければ既定値)。
     // «同じ銃の弾着音» を発生源の減衰カーブと揃えたい場合が普通なので設定を流用する。
     if (const auto* source = SelfComponent<AudioSourceComponent>(script)) {
@@ -479,7 +481,9 @@ void ScriptAudioProxy::PlayClipAtPoint(SynthClip clip, const math::Vector3& posi
     audio::AudioManager::PositionalRequest request;
     request.clip   = clip.id;
     request.volume = (std::max)(volume, 0.0f);
-    request.x = position.x; request.y = position.y; request.z = position.z;
+    request.x = position.x;
+    request.y = position.y;
+    request.z = position.z;
     if (const auto* source = SelfComponent<AudioSourceComponent>(script)) {
         request.minDistance   = source->minDistance;
         request.maxDistance   = source->maxDistance;

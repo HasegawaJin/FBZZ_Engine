@@ -24,7 +24,11 @@ public:
     FBZZ_ENGINE_API void Update(SystemContext& ctx) override;
 private:
     /// @note Scene から消えた音源の voice を次の Update で退役させる。生存 voice だけを保持する。
-    struct OwnedVoice { EntityID owner; uint32_t voiceId; bool oneShot; };
+    struct OwnedVoice {
+        EntityID owner;
+        uint32_t voiceId;
+        bool oneShot;
+    };
     std::vector<OwnedVoice> m_ownedVoices;
     uint64_t m_sceneGeneration = 0;
 };

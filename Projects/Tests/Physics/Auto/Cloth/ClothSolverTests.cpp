@@ -61,7 +61,9 @@ protected:
         physics::ClothSettings settings;
         settings.gravity = {0, gravity, 0};
         settings.dragCoefficient = 0.0f;
-        if (!dropEdge) settings.stretchCompliance = settings.bendCompliance = 1000000.0f;
+        if (!dropEdge) {
+            settings.stretchCompliance = settings.bendCompliance = 1000000.0f;
+        }
         settings.selfCollisionDistance = 0.05f;
         settings.selfCollisionFaces = faces;
         settings.continuousCollision = continuous;
@@ -352,8 +354,11 @@ TEST_F(ClothSolverTest, ContinuousCollisionStopsTunnelingThroughTriangleAndEdge)
             ASSERT_TRUE(m_solver.Step(1.0f / 60.0f));
             const float height = edge ? 0.5f * (m_solver.Positions()[3].y + m_solver.Positions()[4].y)
                                       : m_solver.Positions()[3].y;
-            if (continuous) EXPECT_GE(height, 0.05f - 2.0e-3f) << "edge=" << edge;
-            else EXPECT_LT(height, 0.0f) << "edge=" << edge;
+            if (continuous) {
+                EXPECT_GE(height, 0.05f - 2.0e-3f) << "edge=" << edge;
+            } else {
+                EXPECT_LT(height, 0.0f) << "edge=" << edge;
+            }
         }
     }
 }

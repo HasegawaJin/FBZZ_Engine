@@ -49,8 +49,11 @@ public:
         if (std::string_view(name) != "name") {
             return;
         }
-        if (m_index == renamedIndex) value = renamedName;
-        else if (value.empty()) value = newEntryName;
+        if (m_index == renamedIndex) {
+            value = renamedName;
+        } else if (value.empty()) {
+            value = newEntryName;
+        }
     }
     void BeginObjectElement(size_t index) override { m_index = index; }
     size_t BeginObjectList(const char* name, size_t count) override
@@ -152,7 +155,9 @@ protected:
         value.clustered.manyLightSamples = 16;
         value.particleBudgetEnabled = false;
         value.particleBudget = -1;
-        value.froxelFog.gridX = 32; value.froxelFog.gridY = 24; value.froxelFog.gridZ = 16;
+        value.froxelFog.gridX = 32;
+        value.froxelFog.gridY = 24;
+        value.froxelFog.gridZ = 16;
         value.schedulePolicy = renderer::RenderGraphSchedulePolicy::MinimizeLifetimes;
         value.passOverrides = {{"DeferredLighting", false, false, {"SceneDepth", "GBuffer0"}}};
         return value;
@@ -210,8 +215,11 @@ protected:
         for (const char* expected : values) {
             const auto* entry = (*entries)[index++].as_table();
             ASSERT_NE(entry, nullptr);
-            if (expected) EXPECT_EQ((*entry)["future"].value<std::string>(), std::string(expected));
-            else EXPECT_FALSE(entry->contains("future"));
+            if (expected) {
+                EXPECT_EQ((*entry)["future"].value<std::string>(), std::string(expected));
+            } else {
+                EXPECT_FALSE(entry->contains("future"));
+            }
         }
     }
     testkit::TempDir m_temp{"RenderPipelineAsset"};
@@ -249,10 +257,15 @@ TEST_F(RenderPipelineAssetTest, CapturesPersistentFieldsWithoutOverwritingTransi
     asset::RenderPipelineAsset pipeline;
     ASSERT_TRUE(pipeline.Capture(source));
     renderer::RenderSettings target;
-    target.userBrightness = 0.5f; target.renderScale = 0.75f; target.userBloomScale = 0.25f;
-    target.ibl.intensity = 9; target.postProcess.exposure = 3;
-    target.taa.enabled = true; target.froxelFog.density = 0.125f;
-    target.clustered.forceAllLights = true; target.shadow.debugVisualizeCascades = true;
+    target.userBrightness = 0.5f;
+    target.renderScale = 0.75f;
+    target.userBloomScale = 0.25f;
+    target.ibl.intensity = 9;
+    target.postProcess.exposure = 3;
+    target.taa.enabled = true;
+    target.froxelFog.density = 0.125f;
+    target.clustered.forceAllLights = true;
+    target.shadow.debugVisualizeCascades = true;
     target.selectedObjects = {{3, 7}};
     pipeline.ApplyTo(target);
     ExpectOwned(target, source);
@@ -465,7 +478,8 @@ TEST_F(RenderPipelineAssetTest, CopyingEditorDiagnosticsPreservesRuntimeOwnedAnd
 TEST_F(RenderPipelineAssetTest, EmptyOrMissingAssignmentReturnsTheUnchangedInlineFallback)
 {
     auto fallback = Distinct();
-    fallback.particleOverdrawView = true; fallback.userBrightness = 0.75f;
+    fallback.particleOverdrawView = true;
+    fallback.userBrightness = 0.75f;
     renderer::RenderSettings resolved;
     EXPECT_FALSE(asset::ResolveRenderPipelineSettings(fallback, {}, resolved));
     ExpectOwned(resolved, fallback);

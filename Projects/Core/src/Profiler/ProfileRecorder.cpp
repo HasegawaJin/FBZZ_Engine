@@ -28,13 +28,19 @@ double ProfileRecorder::NowMs()
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-double ProfileRecorder::ReadClock() const { return m_clock(); }
+double ProfileRecorder::ReadClock() const
+{
+    return m_clock();
+}
 void ProfileRecorder::RequestRecording(bool recording)
 {
     m_pendingRecording = recording;
     m_hasPendingRecording = true;
 }
-void ProfileRecorder::RequestClear() { m_pendingClear = true; }
+void ProfileRecorder::RequestClear()
+{
+    m_pendingClear = true;
+}
 
 void ProfileRecorder::Reset()
 {
@@ -54,7 +60,9 @@ void ProfileRecorder::Reset()
 
 void ProfileRecorder::SetRecordingImmediate(bool recording)
 {
-    if (m_recording != recording) ++m_captureSessionId;
+    if (m_recording != recording) {
+        ++m_captureSessionId;
+    }
     m_recording = recording;
     m_hasPendingRecording = false;
     Reset();

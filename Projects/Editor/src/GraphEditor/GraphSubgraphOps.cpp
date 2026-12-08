@@ -138,12 +138,24 @@ std::unordered_map<int, ImVec2> AlignNodes(const std::unordered_map<int, ImVec2>
     for (const auto& [nodeId, position] : known) {
         ImVec2 target = position;
         switch (mode) {
-        case GraphAlignMode::Left:             target.x = minX;    break;
-        case GraphAlignMode::HorizontalCenter: target.x = centerX; break;
-        case GraphAlignMode::Right:            target.x = maxX;    break;
-        case GraphAlignMode::Top:              target.y = minY;    break;
-        case GraphAlignMode::VerticalCenter:   target.y = centerY; break;
-        case GraphAlignMode::Bottom:           target.y = maxY;    break;
+        case GraphAlignMode::Left:
+            target.x = minX;
+            break;
+        case GraphAlignMode::HorizontalCenter:
+            target.x = centerX;
+            break;
+        case GraphAlignMode::Right:
+            target.x = maxX;
+            break;
+        case GraphAlignMode::Top:
+            target.y = minY;
+            break;
+        case GraphAlignMode::VerticalCenter:
+            target.y = centerY;
+            break;
+        case GraphAlignMode::Bottom:
+            target.y = maxY;
+            break;
         }
         if (target.x != position.x || target.y != position.y) {
             changed[nodeId] = target;

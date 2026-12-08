@@ -67,19 +67,32 @@ bool CanUseGpuSimulation(const ParticleEmitterSettings& emitter,
 const char* ParticleGpuFallbackFieldName(ParticleGpuFallbackReason reason)
 {
     switch (reason) {
-    case ParticleGpuFallbackReason::None:                  return "";
-    case ParticleGpuFallbackReason::NotRequested:          return "simulationMode";
-    case ParticleGpuFallbackReason::LocalSpace:            return "simulationSpace";
-    case ParticleGpuFallbackReason::Collision:             return "collisionMode";
-    case ParticleGpuFallbackReason::Prewarm:               return "prewarm";
-    case ParticleGpuFallbackReason::FlipbookFrameBlending: return "flipbookFrameBlending";
-    case ParticleGpuFallbackReason::MotionVectorFlipbook:  return "motionVectorFlipbook";
-    case ParticleGpuFallbackReason::Trail:                 return "trailEnabled";
-    case ParticleGpuFallbackReason::SubEmitter:            return "subEmitter";
-    case ParticleGpuFallbackReason::SelfShadow:            return "selfShadowStrength";
-    case ParticleGpuFallbackReason::SpeedModule:           return "useSpeedSizeCurve";
-    case ParticleGpuFallbackReason::ReservedVectorField:   return "";
-    case ParticleGpuFallbackReason::Light:                 return "lightEnabled";
+    case ParticleGpuFallbackReason::None:
+        return "";
+    case ParticleGpuFallbackReason::NotRequested:
+        return "simulationMode";
+    case ParticleGpuFallbackReason::LocalSpace:
+        return "simulationSpace";
+    case ParticleGpuFallbackReason::Collision:
+        return "collisionMode";
+    case ParticleGpuFallbackReason::Prewarm:
+        return "prewarm";
+    case ParticleGpuFallbackReason::FlipbookFrameBlending:
+        return "flipbookFrameBlending";
+    case ParticleGpuFallbackReason::MotionVectorFlipbook:
+        return "motionVectorFlipbook";
+    case ParticleGpuFallbackReason::Trail:
+        return "trailEnabled";
+    case ParticleGpuFallbackReason::SubEmitter:
+        return "subEmitter";
+    case ParticleGpuFallbackReason::SelfShadow:
+        return "selfShadowStrength";
+    case ParticleGpuFallbackReason::SpeedModule:
+        return "useSpeedSizeCurve";
+    case ParticleGpuFallbackReason::ReservedVectorField:
+        return "";
+    case ParticleGpuFallbackReason::Light:
+        return "lightEnabled";
     }
     return "";
 }

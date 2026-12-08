@@ -81,8 +81,12 @@ protected:
         dispatcher.SetSceneViewportRT(Context().viewportCaptureFrames[0].target);
         auto payload = editor::ai::JsonValue::MakeObject();
         payload.Set("t", editor::ai::JsonValue(type));
-        if (width) payload.Set("w", editor::ai::JsonValue(width));
-        if (height) payload.Set("h", editor::ai::JsonValue(height));
+        if (width) {
+            payload.Set("w", editor::ai::JsonValue(width));
+        }
+        if (height) {
+            payload.Set("h", editor::ai::JsonValue(height));
+        }
         auto root = editor::ai::JsonValue::MakeObject();
         root.Set("protocol", editor::ai::JsonValue(editor::ai::kEditorProtocol));
         root.Set("id", editor::ai::JsonValue("capture"));

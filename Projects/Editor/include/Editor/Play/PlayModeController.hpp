@@ -10,8 +10,16 @@
 #include <utility>
 #include <vector>
 struct HWND__;
-namespace fbzz::scene { class Scene; class ProjectRuntime; struct DebugViewSettings; }
-namespace fbzz::renderer { class ResourceManager; class IRenderer; struct RenderSettings; }
+namespace fbzz::scene {
+class Scene;
+class ProjectRuntime;
+struct DebugViewSettings;
+}
+namespace fbzz::renderer {
+class ResourceManager;
+class IRenderer;
+struct RenderSettings;
+}
 namespace fbzz::editor {
 class UndoStack;
 class IPanel;
@@ -117,7 +125,11 @@ public:
         }
     }
     bool ConsumeStep() {
-        if (!m_stepRequested) return false; m_stepRequested = false; return true;
+        if (!m_stepRequested) {
+            return false;
+        }
+        m_stepRequested = false;
+        return true;
     }
     PlayState GetState() const { return m_state; }
     bool IsPlaying() const { return m_state == PlayState::Playing; }

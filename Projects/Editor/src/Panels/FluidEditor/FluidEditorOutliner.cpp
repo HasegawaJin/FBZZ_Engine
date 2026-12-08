@@ -337,10 +337,14 @@ void ApplyRowAction(EditorContext& ctx, State& state, FluidSelectionKind list, c
 bool AddMenuItems(FluidSelectionKind list, fluid::FluidRecipe& recipe, int& outNewIndex)
 {
     switch (list) {
-    case FluidSelectionKind::Source:   return fluidui::AddSourceMenuItems(recipe, outNewIndex);
-    case FluidSelectionKind::Force:    return fluidui::AddForceMenuItems(recipe, outNewIndex);
-    case FluidSelectionKind::Collider: return fluidui::AddColliderMenuItems(recipe, outNewIndex);
-    default:                           return false;
+    case FluidSelectionKind::Source:
+        return fluidui::AddSourceMenuItems(recipe, outNewIndex);
+    case FluidSelectionKind::Force:
+        return fluidui::AddForceMenuItems(recipe, outNewIndex);
+    case FluidSelectionKind::Collider:
+        return fluidui::AddColliderMenuItems(recipe, outNewIndex);
+    default:
+        return false;
     }
 }
 

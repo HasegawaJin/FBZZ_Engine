@@ -17,8 +17,10 @@ namespace fbzz::math {
 /// @brief 整数ハッシュ (PCG 系)。格子点から再現可能な擬似乱数を作る。
 inline uint32_t PcgHash(uint32_t x)
 {
-    x ^= x >> 16; x *= 0x7feb352du;
-    x ^= x >> 15; x *= 0x846ca68bu;
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
     x ^= x >> 16;
     return x;
 }

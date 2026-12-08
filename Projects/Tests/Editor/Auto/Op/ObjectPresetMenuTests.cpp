@@ -151,18 +151,23 @@ TEST_F(ObjectPresetMenuTest, PrimitiveCreationAndDefaultsUseTheirExplicitResourc
     auto& target = AttachScene();
     testkit::ResourceTrackingRenderer device, otherDevice;
     renderer::ResourceManager resources(device), other(otherDevice);
-    Context().resources = &resources; target.SetResourceManager(&resources);
-    const auto* preset = editor::FindObjectPreset("3d.cube"); ASSERT_NE(preset, nullptr);
-    auto* object = preset->create(Context()); ASSERT_NE(object, nullptr);
+    Context().resources = &resources;
+    target.SetResourceManager(&resources);
+    const auto* preset = editor::FindObjectPreset("3d.cube");
+    ASSERT_NE(preset, nullptr);
+    auto* object = preset->create(Context());
+    ASSERT_NE(object, nullptr);
     const auto* rendered = object->GetComponent<scene::MeshRenderer>();
-    ASSERT_NE(rendered, nullptr); ASSERT_NE(rendered->mesh, nullptr);
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_NE(rendered->mesh, nullptr);
     EXPECT_EQ(rendered->mesh->vertexBuffer.owner, resources.GetInstanceId());
     auto& defaultsOwner = target.CreateGameObject("Default mesh");
     const auto defaults = editor::MakeDefaultComponent<scene::MeshRenderer>(defaultsOwner);
     ASSERT_NE(defaults.mesh, nullptr);
     EXPECT_EQ(defaults.mesh->vertexBuffer.owner, resources.GetInstanceId());
     EXPECT_EQ(otherDevice.m_buffersAlive, 0u);
-    Context().resources = nullptr; target.Clear();
+    Context().resources = nullptr;
+    target.Clear();
 }
 
 /// @brief Scene reload resolves meshes through the scenes bound manager.
@@ -177,9 +182,11 @@ TEST_F(ObjectPresetMenuTest, SceneReloadResolvesMeshesThroughTheScenesBoundManag
     const auto path = File("resources.scene").generic_string();
     ASSERT_TRUE(editor::SceneIO::Save(target, path));
     ASSERT_TRUE(editor::SceneIO::Load(target, path));
-    auto* loaded = target.Find("Reloaded cube"); ASSERT_NE(loaded, nullptr);
+    auto* loaded = target.Find("Reloaded cube");
+    ASSERT_NE(loaded, nullptr);
     const auto* rendered = loaded->GetComponent<scene::MeshRenderer>();
-    ASSERT_NE(rendered, nullptr); ASSERT_NE(rendered->mesh, nullptr);
+    ASSERT_NE(rendered, nullptr);
+    ASSERT_NE(rendered->mesh, nullptr);
     EXPECT_EQ(rendered->mesh->vertexBuffer.owner, resources.GetInstanceId());
     EXPECT_EQ(target.GetResourceManager(), &resources);
     EXPECT_EQ(otherDevice.m_buffersAlive, 0u);

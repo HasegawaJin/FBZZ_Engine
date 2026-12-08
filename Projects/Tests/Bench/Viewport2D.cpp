@@ -26,7 +26,9 @@ void Viewport2D::Begin(const char* id, const ImVec2& size)
 
 void Viewport2D::End()
 {
-    if (m_drawList) m_drawList->PopClipRect();
+    if (m_drawList) {
+        m_drawList->PopClipRect();
+    }
     m_drawList = nullptr;
     ImGui::EndChild();
 }
@@ -154,8 +156,11 @@ void Viewport2D::DrawCircle(const math::Vector3& center, float radiusMeters, ImU
 
     const ImVec2 screen = ToScreen(center);
     const float  radius = ToPixels(radiusMeters);
-    if (filled) m_drawList->AddCircleFilled(screen, radius, color, 32);
-    else        m_drawList->AddCircle(screen, radius, color, 32, thickness);
+    if (filled) {
+        m_drawList->AddCircleFilled(screen, radius, color, 32);
+    } else {
+        m_drawList->AddCircle(screen, radius, color, 32, thickness);
+    }
 }
 
 void Viewport2D::DrawBox(const math::Vector3& center, const math::Vector3& halfExtents,
@@ -170,8 +175,11 @@ void Viewport2D::DrawBox(const math::Vector3& center, const math::Vector3& halfE
     const ImVec2 upperLeft{(std::min)(minCorner.x, maxCorner.x), (std::min)(minCorner.y, maxCorner.y)};
     const ImVec2 lowerRight{(std::max)(minCorner.x, maxCorner.x), (std::max)(minCorner.y, maxCorner.y)};
 
-    if (filled) m_drawList->AddRectFilled(upperLeft, lowerRight, color);
-    else        m_drawList->AddRect(upperLeft, lowerRight, color, 0.0f, 0, thickness);
+    if (filled) {
+        m_drawList->AddRectFilled(upperLeft, lowerRight, color);
+    } else {
+        m_drawList->AddRect(upperLeft, lowerRight, color, 0.0f, 0, thickness);
+    }
 }
 
 void Viewport2D::DrawPoint(const math::Vector3& position, ImU32 color, float radiusPixels)

@@ -154,18 +154,27 @@ void ScriptProfilerPanel::OnRenderContent(EditorContext& ctx)
     const char* groupNames[] = {"Type", "Callback", "Instance"};
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
     ImGui::Combo("Group", &m_group, groupNames, 3);
-    ImGui::SameLine(); ImGui::Checkbox("Call Tree", &m_callTree);
-    ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
+    ImGui::SameLine();
+    ImGui::Checkbox("Call Tree", &m_callTree);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10.0f);
     ImGui::SliderInt("Range", &m_range, 1, 240, "%d frames");
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
     ImGui::InputTextWithHint("##ScriptSearch", "Name...", m_name, sizeof(m_name));
     ImGui::SameLine();
     const char* modeNames[] = {"All modes", "edit", "play"};
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f); ImGui::Combo("Mode", &m_mode, modeNames, 3);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f); ImGui::InputText("Type", m_type, sizeof(m_type));
-    ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f); ImGui::InputText("Callback", m_callback, sizeof(m_callback));
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f); ImGui::InputText("Instance", m_instance, sizeof(m_instance));
-    ImGui::SameLine(); ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f); ImGui::InputText("Scene generation", m_scene, sizeof(m_scene));
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    ImGui::Combo("Mode", &m_mode, modeNames, 3);
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    ImGui::InputText("Type", m_type, sizeof(m_type));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    ImGui::InputText("Callback", m_callback, sizeof(m_callback));
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+    ImGui::InputText("Instance", m_instance, sizeof(m_instance));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
+    ImGui::InputText("Scene generation", m_scene, sizeof(m_scene));
     ScriptProfileFilter filter;
     filter.name = m_name;
     filter.type = m_type;
@@ -227,29 +236,44 @@ void ScriptProfilerPanel::OnRenderContent(EditorContext& ctx)
         const auto& row = rows[i];
         const auto& descriptor = row.descriptor;
         ImGui::PushID(static_cast<int>(i));
-        ImGui::TableNextRow(); ImGui::TableNextColumn();
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
         const std::string displayName = scene::ScriptFactory::DisplayName(descriptor.typeName);
         const std::string label = renderedGroup == 0 ? displayName : renderedGroup == 1 ? displayName + " :: " + DisplayCallback(descriptor) : descriptor.objectName + " :: " + DisplayCallback(descriptor);
         if (ImGui::Selectable(label.c_str())) {
-            if (renderedGroup != 2) { SetBuffer(m_type, sizeof(m_type), displayName); if (renderedGroup == 1) SetBuffer(m_callback, sizeof(m_callback), scene::ScriptProfiler::GetCallbackName(descriptor.callbackKind)); m_group = 2; }
-            else if (ctx.activeScene != nullptr && scene::ScriptProfiler::ResolveTarget(*ctx.activeScene, descriptor, row.context)) {
+            if (renderedGroup != 2) {
+                SetBuffer(m_type, sizeof(m_type), displayName);
+                if (renderedGroup == 1) {
+                    SetBuffer(m_callback, sizeof(m_callback), scene::ScriptProfiler::GetCallbackName(descriptor.callbackKind));
+                }
+                m_group = 2;
+            } else if (ctx.activeScene != nullptr && scene::ScriptProfiler::ResolveTarget(*ctx.activeScene, descriptor, row.context)) {
                 SelectEntity(ctx, descriptor.objectEntity);
             }
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s\nInstance %s\nScript %s\nFault/aborted elapsed %.3f ms", descriptor.objectName.c_str(), descriptor.instanceId.c_str(), descriptor.inspectionId.c_str(), row.faultElapsedMs);
         }
-        ImGui::TableNextColumn(); ImGui::Text("%s / epoch %llu / DLL %llu / scene %llu", scene::ScriptProfiler::GetModeName(row.context.mode), static_cast<unsigned long long>(row.context.runtimeEpoch), static_cast<unsigned long long>(row.context.dllGeneration), static_cast<unsigned long long>(row.context.sceneGeneration));
+        ImGui::TableNextColumn();
+        ImGui::Text("%s / epoch %llu / DLL %llu / scene %llu", scene::ScriptProfiler::GetModeName(row.context.mode), static_cast<unsigned long long>(row.context.runtimeEpoch), static_cast<unsigned long long>(row.context.dllGeneration), static_cast<unsigned long long>(row.context.sceneGeneration));
         CellMs(row.inclusiveMs, row.completedCalls != 0);
         CellMs(row.selfMs, row.selfAvailable && row.completedCalls != 0);
-        ImGui::TableNextColumn(); ImGui::Text("%llu", static_cast<unsigned long long>(row.calls));
-        ImGui::TableNextColumn(); ImGui::Text("%llu", static_cast<unsigned long long>(row.faults));
+        ImGui::TableNextColumn();
+        ImGui::Text("%llu", static_cast<unsigned long long>(row.calls));
+        ImGui::TableNextColumn();
+        ImGui::Text("%llu", static_cast<unsigned long long>(row.faults));
         CellMs(row.avgPerCallMs, row.completedCalls != 0);
         CellMs(row.avgPerFrameMs, row.validFrames != 0);
         CellMs(row.maxCallMs, row.completedCalls != 0);
         CellMs(row.peakFrameMs, row.validFrames != 0);
-        ImGui::TableNextColumn(); if (row.shareAvailable) ImGui::Text("%.1f%%", row.share * 100.0); else ImGui::TextDisabled("unavailable");
-        ImGui::TableNextColumn(); ImGui::Text("%llu / %llu", static_cast<unsigned long long>(row.validFrames), static_cast<unsigned long long>(row.excludedFrames));
+        ImGui::TableNextColumn();
+        if (row.shareAvailable) {
+            ImGui::Text("%.1f%%", row.share * 100.0);
+        } else {
+            ImGui::TextDisabled("unavailable");
+        }
+        ImGui::TableNextColumn();
+        ImGui::Text("%llu / %llu", static_cast<unsigned long long>(row.validFrames), static_cast<unsigned long long>(row.excludedFrames));
         ImGui::PopID();
     }
     ImGui::EndTable();

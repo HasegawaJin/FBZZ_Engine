@@ -219,7 +219,10 @@ void ScriptGraphicsProxy::SetSSR(bool enabled) const
 }
 
 
-bool ScriptGraphicsProxy::GetSSR() const { return RenderSettingsForRead().ssr.enabled; }
+bool ScriptGraphicsProxy::GetSSR() const
+{
+    return RenderSettingsForRead().ssr.enabled;
+}
 
 
 void ScriptGraphicsProxy::SetGTAO(bool enabled) const
@@ -237,7 +240,10 @@ void ScriptGraphicsProxy::SetGTAO(bool enabled) const
 }
 
 
-bool ScriptGraphicsProxy::GetGTAO() const { return RenderSettingsForRead().gtao.enabled; }
+bool ScriptGraphicsProxy::GetGTAO() const
+{
+    return RenderSettingsForRead().gtao.enabled;
+}
 
 
 void ScriptGraphicsProxy::SetSSAO(bool enabled) const
@@ -274,7 +280,10 @@ void ScriptGraphicsProxy::SetTAA(bool enabled) const
 }
 
 
-bool ScriptGraphicsProxy::GetTAA() const { return RenderSettingsForRead().taa.enabled; }
+bool ScriptGraphicsProxy::GetTAA() const
+{
+    return RenderSettingsForRead().taa.enabled;
+}
 
 
 void ScriptGraphicsProxy::SetFXAA(bool enabled) const

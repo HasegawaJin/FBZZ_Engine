@@ -341,9 +341,7 @@ void RegisterMaterialSetShader(OperatorRegistry& registry)
             asset::AssetManager::ReloadPath(file.generic_string());
             context->requests.Post(request::RefreshAssetBrowser{});
         };
-        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Material Shader"),
-            [applyToDisk, materialFile, newAsset]() { applyToDisk(materialFile, newAsset); },
-            [applyToDisk, materialFile, oldAsset]() { applyToDisk(materialFile, oldAsset); }));
+        return DeferredResult(std::make_unique<LambdaCommand>(HistoryLabel(c, "Set Material Shader"), [applyToDisk, materialFile, newAsset]() { applyToDisk(materialFile, newAsset); }, [applyToDisk, materialFile, oldAsset]() { applyToDisk(materialFile, oldAsset); }));
     };
     registry.Register(std::move(op));
 }

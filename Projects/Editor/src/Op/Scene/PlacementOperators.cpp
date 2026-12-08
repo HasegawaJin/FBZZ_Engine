@@ -486,9 +486,7 @@ void RegisterPlacementOperators(OperatorRegistry& registry)
                 return OpResult::Err("PLACEMENT_CONFLICT", std::move(reason));
             }
             auto* editorContext = &c.ctx;
-            result.command = std::make_unique<CheckedLambdaCommand>("Authoring Placement",
-                [editorContext, plan](std::string& error) { return ApplyPlacement(*editorContext, *plan, true, error); },
-                [editorContext, plan](std::string& error) { return ApplyPlacement(*editorContext, *plan, false, error); });
+            result.command = std::make_unique<CheckedLambdaCommand>("Authoring Placement", [editorContext, plan](std::string& error) { return ApplyPlacement(*editorContext, *plan, true, error); }, [editorContext, plan](std::string& error) { return ApplyPlacement(*editorContext, *plan, false, error); });
             return result;
         };
         registry.Register(std::move(op));

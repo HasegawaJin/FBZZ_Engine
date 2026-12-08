@@ -39,17 +39,30 @@ public:
     {
         ++m_observation->starts;
         m_observation->request = request;
-        if (!m_observation->canStart) diagnostic = "CreateProcess rejected the executable.";
+        if (!m_observation->canStart) {
+            diagnostic = "CreateProcess rejected the executable.";
+        }
         return m_observation->canStart;
     }
     PollResult Poll(uint32_t& exitCode, std::string& diagnostic) override
     {
         exitCode = m_observation->exitCode;
-        if (m_observation->result == PollResult::FAILED) diagnostic = "Process handle poll failed.";
+        if (m_observation->result == PollResult::FAILED) {
+            diagnostic = "Process handle poll failed.";
+        }
         return m_observation->result;
     }
-    bool RequestStop(std::string&) override { ++m_observation->stops; return true; }
-    bool Terminate(std::string&) override { ++m_observation->terminations; return true; }
+    bool RequestStop(std::string&) override
+    {
+        ++m_observation->stops;
+        return true;
+    }
+    bool Terminate(std::string&) override
+    {
+        ++m_observation->terminations;
+        return true;
+    }
+
 private:
     std::shared_ptr<ProcessObservation> m_observation;
 };

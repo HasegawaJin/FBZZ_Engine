@@ -224,7 +224,11 @@ struct TerrainComponent {
             RequestSurfacePreview({cells.minX, cells.minZ, cells.maxX + 1, cells.maxZ + 1}, false, true);
         }
     }
-    void RequestSplatRebuild() { splatDirty = true; splatPreview = {}; }
+    void RequestSplatRebuild()
+    {
+        splatDirty = true;
+        splatPreview = {};
+    }
     /// @note 両端を含む頂点 XZ 矩形。プレビューとの統合を含め、格子全体を更新する場合は RequestSplatRebuild を使う。
     void RequestSplatPreview(const TerrainHeightRegion& region)
     {

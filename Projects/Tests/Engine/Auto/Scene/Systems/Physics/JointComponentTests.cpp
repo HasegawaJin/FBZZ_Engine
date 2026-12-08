@@ -433,7 +433,9 @@ TEST_F(JointComponentTest, ChainRecipeSurvivesSaveAndPendingBodyRemovalReleasesI
     scene::JointComponent recipe{};
     recipe.type = scene::JointType::Chain;
     recipe.chainBodies = {scene::EntityRef{mid.GetID()}, scene::EntityRef{tail.GetID()}};
-    recipe.autoDistance = false; recipe.distance = 1.25f; recipe.solverIterations = 9;
+    recipe.autoDistance = false;
+    recipe.distance = 1.25f;
+    recipe.solverIterations = 9;
     head.AddComponent<scene::JointComponent>(recipe);
     StepPhysics(scene, world);
     ASSERT_EQ(world.Registry().GetConstraints().size(), 1u);
@@ -443,10 +445,15 @@ TEST_F(JointComponentTest, ChainRecipeSurvivesSaveAndPendingBodyRemovalReleasesI
     ASSERT_FALSE(saved.empty());
     const std::unique_ptr<scene::Scene> loaded = scene::SceneSerializer::LoadDataFromText(saved, "");
     ASSERT_NE(loaded, nullptr);
-    scene::GameObject* restoredHead = FindObject(*loaded, "Head"); ASSERT_NE(restoredHead, nullptr);
-    const auto* restored = restoredHead->GetComponent<scene::JointComponent>(); ASSERT_NE(restored, nullptr);
-    ASSERT_EQ(restored->chainBodies.size(), 2u); EXPECT_EQ(restored->solverIterations, 9); EXPECT_FLOAT_EQ(restored->distance, 1.25f);
-    ASSERT_NE(restored->chainBodies[0].Resolve(*loaded), nullptr); ASSERT_NE(restored->chainBodies[1].Resolve(*loaded), nullptr);
+    scene::GameObject* restoredHead = FindObject(*loaded, "Head");
+    ASSERT_NE(restoredHead, nullptr);
+    const auto* restored = restoredHead->GetComponent<scene::JointComponent>();
+    ASSERT_NE(restored, nullptr);
+    ASSERT_EQ(restored->chainBodies.size(), 2u);
+    EXPECT_EQ(restored->solverIterations, 9);
+    EXPECT_FLOAT_EQ(restored->distance, 1.25f);
+    ASSERT_NE(restored->chainBodies[0].Resolve(*loaded), nullptr);
+    ASSERT_NE(restored->chainBodies[1].Resolve(*loaded), nullptr);
     EXPECT_EQ(restored->chainBodies[0].Resolve(*loaded)->name, "Mid");
     EXPECT_EQ(restored->chainBodies[1].Resolve(*loaded)->name, "Tail");
 

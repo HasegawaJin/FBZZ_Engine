@@ -29,7 +29,9 @@ void CompositeCommand::Add(std::unique_ptr<ICommand> command) {
     }
 }
 bool CompositeCommand::SupportsLegacyComposition() const
-{ return std::all_of(m_commands.begin(), m_commands.end(), [](const auto& command) { return command->SupportsLegacyComposition(); }); }
+{
+    return std::all_of(m_commands.begin(), m_commands.end(), [](const auto& command) { return command->SupportsLegacyComposition(); });
+}
 bool CompositeCommand::ValidateHistory(std::string& reason) const
 {
     if (!SupportsLegacyComposition()) {
@@ -74,7 +76,10 @@ void CompositeCommand::Undo()
         FBZZ_LOG_WARN("Composite Undo rejected: %s", reason.c_str());
     }
 }
-void UndoStack::SetRecordingEnabled(bool enabled) { m_recordingEnabled = enabled; }
+void UndoStack::SetRecordingEnabled(bool enabled)
+{
+    m_recordingEnabled = enabled;
+}
 bool UndoStack::Failed()
 {
     if (m_lastDiagnostic.empty()) {
@@ -172,8 +177,14 @@ bool UndoStack::Redo()
     m_lastDiagnostic.clear();
     return true;
 }
-bool UndoStack::CanUndo() const { return !m_isApplyingCommand && m_recordingEnabled && m_cursor > 0 && m_cursor <= m_history.size(); }
-bool UndoStack::CanRedo() const { return !m_isApplyingCommand && m_recordingEnabled && m_cursor < m_history.size(); }
+bool UndoStack::CanUndo() const
+{
+    return !m_isApplyingCommand && m_recordingEnabled && m_cursor > 0 && m_cursor <= m_history.size();
+}
+bool UndoStack::CanRedo() const
+{
+    return !m_isApplyingCommand && m_recordingEnabled && m_cursor < m_history.size();
+}
 void UndoStack::Clear()
 {
     if (m_isApplyingCommand) {

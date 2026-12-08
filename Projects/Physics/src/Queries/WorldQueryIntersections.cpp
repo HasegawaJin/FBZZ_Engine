@@ -25,8 +25,7 @@ namespace fbzz::physics::world_query_detail
 
         switch (collider.GetType())
         {
-        case ColliderType::SPHERE:
-        {
+        case ColliderType::SPHERE: {
             const auto& sphere = static_cast<const SphereCollider&>(collider);
             return RaySphere(origin, unitDirection, maxDistance, sphere.GetAABB().Center(), sphere.m_radius,
                              hitDistance, hitNormal);

@@ -9,7 +9,10 @@
 #include <Graphics/RHI/Resources/ResourceHandle.hpp>
 #include <string_view>
 
-namespace fbzz::asset { struct MaterialAsset; struct MaterialAssetAuthoring; }
+namespace fbzz::asset {
+struct MaterialAsset;
+struct MaterialAssetAuthoring;
+}
 namespace fbzz::renderer { class ResourceManager; }
 
 namespace fbzz::scene {

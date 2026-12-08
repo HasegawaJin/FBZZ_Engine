@@ -25,9 +25,12 @@ protected:
         ASSERT_TRUE(m_solvers[0].Initialize(m_floor,indices,a));
         ASSERT_TRUE(m_solvers[1].Initialize(top,indices,b));
         physics::ClothSettings settings;
-        settings.gravity = {}; settings.damping = 0; settings.dragCoefficient = 0;
+        settings.gravity = {};
+        settings.damping = 0;
+        settings.dragCoefficient = 0;
         settings.stretchCompliance = settings.bendCompliance = 1.0e8f;
-        settings.substeps = substeps; settings.iterations = 1;
+        settings.substeps = substeps;
+        settings.iterations = 1;
         ASSERT_TRUE(m_solvers[0].SetSettings(settings));
         settings.gravity = {0,gravity,0};
         ASSERT_TRUE(m_solvers[1].SetSettings(settings));
@@ -52,8 +55,11 @@ TEST_F(ClothInterCollisionTest, FacesAndEdgesFillGapsBetweenParticleSpheres)
         Prepare(edge,0.02f,0,faces,false);
         Step();
         ASSERT_TRUE(physics::ClothSolver::SolveInterCollision(m_group,DT));
-        if (faces) EXPECT_GE(Height(edge),0.0499f);
-        else EXPECT_NEAR(Height(edge),0.02f,1.0e-6f);
+        if (faces) {
+            EXPECT_GE(Height(edge), 0.0499f);
+        } else {
+            EXPECT_NEAR(Height(edge), 0.02f, 1.0e-6f);
+        }
         for (size_t i = 0; i < 3; ++i) EXPECT_VEC3_NEAR(m_solvers[0].Positions()[i],m_floor[i],1.0e-6f);
     }
 }
@@ -65,8 +71,11 @@ TEST_F(ClothInterCollisionTest, ContinuousContactsStopFastPointAndEdgeTunneling)
         Step();
         ASSERT_LT(Height(edge),0);
         ASSERT_TRUE(physics::ClothSolver::SolveInterCollision(m_group,DT));
-        if (continuous) EXPECT_GE(Height(edge),0.0499f);
-        else EXPECT_LT(Height(edge),0);
+        if (continuous) {
+            EXPECT_GE(Height(edge), 0.0499f);
+        } else {
+            EXPECT_LT(Height(edge), 0);
+        }
     }
 }
 /// @brief CCD uses whole fixed step and implies face contacts.
@@ -93,8 +102,11 @@ TEST_F(ClothInterCollisionTest, MasksAndZeroDistanceExcludePrimitiveCcd)
 {
     for (bool zeroDistance : {false,true}) {
         Prepare(false,0.2f,-2000,true,true);
-        if (zeroDistance) m_group[0].distance = 0;
-        else m_group[0].mask = 0;
+        if (zeroDistance) {
+            m_group[0].distance = 0;
+        } else {
+            m_group[0].mask = 0;
+        }
         Step();
         const auto before = m_solvers[1].Positions();
         ASSERT_TRUE(physics::ClothSolver::SolveInterCollision(m_group,DT));
@@ -145,7 +157,8 @@ TEST_F(ClothInterCollisionTest, CoplanarMotionCannotEnterTriangleThroughItsBound
     const std::array<uint32_t,3> indices{0,1,2};
     const std::array<float,3> masses{1,0,0};
     ASSERT_TRUE(m_solvers[1].Initialize(p,indices,masses));
-    auto settings = m_solvers[1].Settings(); settings.gravity = {-5000,0,0};
+    auto settings = m_solvers[1].Settings();
+    settings.gravity = {-5000, 0, 0};
     ASSERT_TRUE(m_solvers[1].SetSettings(settings));
     Step();
     ASSERT_TRUE(physics::ClothSolver::SolveInterCollision(m_group,DT));

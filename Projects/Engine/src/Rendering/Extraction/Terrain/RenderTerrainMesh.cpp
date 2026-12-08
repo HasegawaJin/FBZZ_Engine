@@ -230,7 +230,8 @@ TerrainChunk& EnsureSurfaceChunk(TerrainGpuState& gpu, const TerrainComponent& t
     }
     const auto surfacePatch = BuildTerrainSurfacePatch(terrain, firstIndex);
     TerrainChunk chunk;
-    chunk.aabbMin = surfacePatch.aabbMin; chunk.aabbMax = surfacePatch.aabbMax;
+    chunk.aabbMin = surfacePatch.aabbMin;
+    chunk.aabbMax = surfacePatch.aabbMax;
     chunk.vertexBuffer = resources.Buffers().CreateVertex(surfacePatch.vertices.data(), surfacePatch.vertices.size() * sizeof(TerrainVertex), sizeof(TerrainVertex));
     for (size_t lodIndex = 0; lodIndex < renderer::TERRAIN_FAR_LOD_INDEX; ++lodIndex) {
         chunk.indexCountLOD[lodIndex] = static_cast<uint32_t>(surfacePatch.indices.size());
@@ -278,11 +279,13 @@ void ExtractTerrainSurface(TerrainRenderCache& cache, const TerrainComponent& te
         return;
     }
     renderer::RenderTerrainInput surface;
-    surface.layer = base.layer; surface.selected = base.selected;
+    surface.layer = base.layer;
+    surface.selected = base.selected;
     surface.chunkWorldSize = base.chunkWorldSize;
     surface.constants = base.constants;
     surface.constants.grassGroundColor = {};
-    surface.splatIndices = base.splatIndices; surface.splatWeights = base.splatWeights;
+    surface.splatIndices = base.splatIndices;
+    surface.splatWeights = base.splatWeights;
     if (!terrain.surfaceMaterial.empty() && !ApplyTerrainSurfaceMaterial(cache, terrain, gpu, surface, resources)) {
         return;
     }

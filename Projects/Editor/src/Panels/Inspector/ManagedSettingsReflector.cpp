@@ -34,7 +34,10 @@ std::string Text(const OpData& value, std::string_view name)
     const OpData* field = value.Find(name);
     return field && field->IsString() ? field->AsString() : std::string{};
 }
-float Number(const OpData& value) { return value.IsInt() ? static_cast<float>(value.AsInt64()) : static_cast<float>(value.AsDouble()); }
+float Number(const OpData& value)
+{
+    return value.IsInt() ? static_cast<float>(value.AsInt64()) : static_cast<float>(value.AsDouble());
+}
 bool Boolean(const OpData& value, std::string_view name, bool fallback = false)
 {
     const OpData* field = value.Find(name);
@@ -54,10 +57,12 @@ void CloseDraftSession(ManagedSettingsDraft& draft)
     if (!draft.editSession) {
         return;
     }
-    scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT;
+    scene::ManagedBridgeRequest request;
+    request.op = scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT;
     request.generation = draft.target.generation;
     request.integer = static_cast<int64_t>(draft.editSession);
-    scene::ManagedBridgeReply reply; (void)scene::ManagedScriptRuntime::Instance().Dispatch(request, reply);
+    scene::ManagedBridgeReply reply;
+    (void)scene::ManagedScriptRuntime::Instance().Dispatch(request, reply);
     draft.editSession = 0;
 }
 
@@ -354,10 +359,12 @@ ManagedSettingsDraft::~ManagedSettingsDraft()
     if (!editSession) {
         return;
     }
-    scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT;
+    scene::ManagedBridgeRequest request;
+    request.op = scene::ManagedBridgeOp::CLOSE_SETTINGS_EDIT;
     request.generation = target.generation;
     request.integer = static_cast<int64_t>(editSession);
-    scene::ManagedBridgeReply reply; (void)scene::ManagedScriptRuntime::Instance().Dispatch(request, reply);
+    scene::ManagedBridgeReply reply;
+    (void)scene::ManagedScriptRuntime::Instance().Dispatch(request, reply);
 }
 const OpData* ManagedSettingsReflector::ReadPage(std::string_view path, uint64_t start, uint32_t count)
 {
@@ -365,7 +372,8 @@ const OpData* ManagedSettingsReflector::ReadPage(std::string_view path, uint64_t
     if (const auto found = m_draft->pages.find(key); found != m_draft->pages.end()) {
         return &found->second;
     }
-    std::string json; OpData page;
+    std::string json;
+    OpData page;
     if (!m_adapter->ReadSettingsPage(path, start, count, json) || !ReadManagedSettingsJson(json, page)) {
         m_draft->diagnostic = scene::ManagedScriptRuntime::Instance().LastDiagnostic();
         return nullptr;
@@ -526,13 +534,16 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
         Tooltip("この設定を保持し、Stop 後に編集時の値へ採用するか確認します。");
     }
     if (const OpData* diagnostic = summary.Find("diagnostic"); diagnostic && diagnostic->IsString()) {
-        ImGui::TextWrapped("%s: %s", name, diagnostic->AsString().c_str()); ImGui::PopID(); return;
+        ImGui::TextWrapped("%s: %s", name, diagnostic->AsString().c_str());
+        ImGui::PopID();
+        return;
     }
     const bool deferred = summary.Find("$deferred") != nullptr;
     if (summary.IsNull() && kind == "object") {
         ImGui::Text("%s: (null)", name);
         if (setting) {
-            ImGui::SameLine(); ImGui::BeginDisabled(!editable);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!editable);
             if (ImGui::SmallButton("作成")) {
                 OpData patch = OpData::MakeObject();
                 patch.Set("path", currentPath);
@@ -541,20 +552,23 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             }
             ImGui::EndDisabled();
         }
-        ImGui::PopID(); return;
+        ImGui::PopID();
+        return;
     }
     if (deferred && (kind == "list" || kind == "object" || Text(summary, "kind") == "text")) {
         const int64_t total = summary.Find("total") ? summary.Find("total")->AsInt64() : 0;
         const std::string title = std::string(name) + " (" + std::to_string(total) + ")";
         if (ImGuiReflector::SubHeader(title.c_str())) {
-            ImGui::Indent(); constexpr uint32_t pageSize = 64;
+            ImGui::Indent();
+            constexpr uint32_t pageSize = 64;
             ManagedSettingsPageCursor& cursor = m_draft->pageCursors[currentPath];
             const OpData* packet = ReadPage(path, cursor.Start(), pageSize);
             ImGui::BeginDisabled(cursor.PageNumber() <= 1);
             if (ImGui::SmallButton("前へ") && cursor.Back()) {
                 packet = ReadPage(path, cursor.Start(), pageSize);
             }
-            ImGui::EndDisabled(); ImGui::SameLine();
+            ImGui::EndDisabled();
+            ImGui::SameLine();
             ImGui::BeginDisabled(!packet || !cursor.CanAdvance(*packet));
             if (ImGui::SmallButton("次へ") && packet && cursor.Advance(*packet)) {
                 packet = ReadPage(path, cursor.Start(), pageSize);
@@ -575,7 +589,9 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                     if (const auto draft = m_draft->values.find(textDraftKey); draft != m_draft->values.end()) {
                         value = draft->second.AsString();
                     }
-                    ImGui::BeginDisabled(!editable); const bool previous = m_changed; m_changed = false;
+                    ImGui::BeginDisabled(!editable);
+                    const bool previous = m_changed;
+                    m_changed = false;
                     Field(name, value);
                     const bool changed = m_changed;
                     m_changed |= previous;
@@ -605,12 +621,24 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                             key = Text(item, "name");
                             value = item.Find("value");
                             if (const OpData* fields = schema.Find("fields"); fields && fields->IsArray())
-                                for (const OpData& member : fields->AsArray()) if (Text(member, "name") == key) { description = &member; break; }
+                                for (const OpData& member : fields->AsArray()) {
+                                    if (Text(member, "name") == key) {
+                                        description = &member;
+                                        break;
+                                    }
+                                }
                             if (description && !Boolean(*description, "visible", true)) {
                                 continue;
                             }
                             const std::string group = description ? Text(*description, "group") : std::string{};
-                            if (group != memberGroup) { if (group.empty()) m_groupOpen = true; else Group(group.c_str()); memberGroup = group; }
+                            if (group != memberGroup) {
+                                if (group.empty()) {
+                                    m_groupOpen = true;
+                                } else {
+                                    Group(group.c_str());
+                                }
+                                memberGroup = group;
+                            }
                             if (!m_groupOpen) {
                                 continue;
                             }
@@ -640,7 +668,14 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                         BeginField(key.c_str(), label.c_str());
                         SetFieldReadOnly(!setting);
                         const OpData* range = description ? description : &schema;
-                        if (kind == "list") { if (inheritedMinimum) SetFieldMin(inheritedMin); if (inheritedMaximum) SetFieldMax(inheritedMax); }
+                        if (kind == "list") {
+                            if (inheritedMinimum) {
+                                SetFieldMin(inheritedMin);
+                            }
+                            if (inheritedMaximum) {
+                                SetFieldMax(inheritedMax);
+                            }
+                        }
                         if (const OpData* minimum = range->Find("minimum"); minimum && (minimum->IsInt() || minimum->IsFloat())) {
                             SetFieldMin(Number(*minimum));
                         }
@@ -653,7 +688,8 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                         }
                         EndField();
                         if (setting && kind == "list") {
-                            ImGui::BeginDisabled(!editable); ImGui::PushID(static_cast<int>(index));
+                            ImGui::BeginDisabled(!editable);
+                            ImGui::PushID(static_cast<int>(index));
                             const auto queue = [&](const char* action, int64_t destination) {
                                 OpData patch = OpData::MakeObject();
                                 patch.Set("path", currentPath);
@@ -682,7 +718,8 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
                             if (buttons.moveDown) {
                                 queue("move", position + 1);
                             }
-                            ImGui::PopID(); ImGui::EndDisabled();
+                            ImGui::PopID();
+                            ImGui::EndDisabled();
                         }
                         EndVisiblePath(childPath, childY, childActive);
                     }
@@ -710,7 +747,8 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             }
             ImGui::Unindent();
         }
-        ImGui::PopID(); return;
+        ImGui::PopID();
+        return;
     }
     OpData value = summary;
     if (const auto draft = m_draft->values.find(currentPath); draft != m_draft->values.end()) {
@@ -736,7 +774,14 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             }
         }
         ui.ObjectReferenceField(name, reference);
-        if (ui.m_changed) { value = {}; if (!reference.guid.empty()) { value = OpData::MakeObject(); value.Set("$go", reference.guid); m_draft->rebindReferences.insert(currentPath); } }
+        if (ui.m_changed) {
+            value = {};
+            if (!reference.guid.empty()) {
+                value = OpData::MakeObject();
+                value.Set("$go", reference.guid);
+                m_draft->rebindReferences.insert(currentPath);
+            }
+        }
     } else if (kind == "componentRef") {
         if (DrawComponentReference(ui, name, schema, value)) {
             ui.m_changed = true;
@@ -749,15 +794,31 @@ void ManagedSettingsReflector::DrawPath(std::string_view path, const char* name,
             ui.m_changed = true;
         }
     } else if (type.starts_with("Fbzz.DataAssetRef`1")) {
-        scene::DataAssetRef reference{value.IsString() ? value.AsString() : ""}; ui.Field(name, reference); if (ui.m_changed) value = OpData(reference.path);
+        scene::DataAssetRef reference{value.IsString() ? value.AsString() : ""};
+        ui.Field(name, reference);
+        if (ui.m_changed) {
+            value = OpData(reference.path);
+        }
     } else if (DrawManagedPrimitive(ui, name, schema, value)) {
     } else if ((kind == "vector2" || kind == "vector3" || kind == "vector4" || kind == "quaternion") && value.IsArray()) {
         float numbers[4]{};
         const size_t count = value.AsArray().size();
-        if (count >= 2 && count <= 4) { for (size_t index = 0; index < count; ++index) numbers[index] = Number(value.AsArray()[index]);
+        if (count >= 2 && count <= 4) {
+            for (size_t index = 0; index < count; ++index) {
+                numbers[index] = Number(value.AsArray()[index]);
+            }
             if (ui.BeginRow(name)) { const bool changed = widgets::DragAxes("##v", numbers,
                     static_cast<int>(count), 0.01f, 0.0f, 0.0f, "%.3f", ui.m_mixedValue ? 0xfu : 0u);
-                if (changed) { value = OpData::MakeArray(); for (size_t index = 0; index < count; ++index) value.Push(numbers[index]); ui.m_changed = true; } ui.EndRow(); } }
+                if (changed) {
+                    value = OpData::MakeArray();
+                    for (size_t index = 0; index < count; ++index) {
+                        value.Push(numbers[index]);
+                    }
+                    ui.m_changed = true;
+                }
+                ui.EndRow();
+            }
+        }
     } else if (value.IsBool()) {
         bool number = value.AsBool();
         ui.Field(name, number);
@@ -876,7 +937,10 @@ bool ManagedSettingsReflector::DrawComponentReference(ImGuiReflector& ui, const 
                 if (entry.m_pendingRemoval || !entry.script) {
                     continue;
                 }
-                auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get()); if (!adapter) continue;
+                auto* adapter = scene::ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
+                if (!adapter) {
+                    continue;
+                }
                 OpData catalog;
                 if (!ReadManagedSettingsJson(scene::ManagedScriptRuntime::Instance().GetTypeSchemaJson(adapter->GetTypeName()), catalog)) {
                     continue;
@@ -1096,7 +1160,14 @@ void ManagedSettingsReflector::DrawFields(bool settings)
             continue;
         }
         const std::string group = Text(description->second, "group");
-        if (group != m_group) { if (group.empty()) m_groupOpen = true; else Group(group.c_str()); m_group = group; }
+        if (group != m_group) {
+            if (group.empty()) {
+                m_groupOpen = true;
+            } else {
+                Group(group.c_str());
+            }
+            m_group = group;
+        }
         if (!m_groupOpen) {
             continue;
         }
@@ -1115,7 +1186,14 @@ void ManagedSettingsReflector::DrawFields(bool settings)
         OpData summary;
         if (value) {
             summary = *value;
-        } else { summary = OpData::MakeObject(); summary.Set("$deferred", root); summary.Set("kind", Text(*packet, "kind")); if (const OpData* total = packet->Find("total")) summary.Set("total", *total); }
+        } else {
+            summary = OpData::MakeObject();
+            summary.Set("$deferred", root);
+            summary.Set("kind", Text(*packet, "kind"));
+            if (const OpData* total = packet->Find("total")) {
+                summary.Set("total", *total);
+            }
+        }
         const OpData* schema = description->second.Find("value");
         if (!schema) {
             continue;
@@ -1144,7 +1222,8 @@ void ManagedSettingsReflector::Finish()
     const bool canCommitCreation = hasPendingCreation
         && (m_draft->activeId == 0 || ImGui::GetActiveID() != m_draft->activeId);
     if (canCommitCreation && (m_draft->editSession != 0 || BeginEdit())) {
-        std::vector<std::string> rebind(m_draft->rebindReferences.begin(), m_draft->rebindReferences.end()); std::sort(rebind.begin(), rebind.end());
+        std::vector<std::string> rebind(m_draft->rebindReferences.begin(), m_draft->rebindReferences.end());
+        std::sort(rebind.begin(), rebind.end());
         std::vector<ManagedSettingsEdit> edits;
         std::vector<const OpData*> textPatches;
         for (const OpData& patch : m_draft->createPatches.AsArray())
@@ -1213,7 +1292,8 @@ void ManagedSettingsReflector::Finish()
         ImGui::TextDisabled("保持する設定を選択 (%zu 項目)", m_draft->adoptionPaths.size());
         ImGui::BeginDisabled(m_draft->editSession != 0 || m_draft->adoptionPaths.empty());
         if (ImGui::Button("選択した Play 設定を保持")) {
-            std::vector<std::string> selected(m_draft->adoptionPaths.begin(), m_draft->adoptionPaths.end()); std::sort(selected.begin(), selected.end());
+            std::vector<std::string> selected(m_draft->adoptionPaths.begin(), m_draft->adoptionPaths.end());
+            std::sort(selected.begin(), selected.end());
             OpData paths = OpData::MakeArray();
             for (const auto& path : selected) {
                 paths.Push(path);

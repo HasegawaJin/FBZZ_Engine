@@ -233,7 +233,10 @@ void ExecuteGBufferPass(RenderPassContext& ctx)
                 }
                 dc.constantBuffers[cb::MATERIAL] = parameterBuffer;
             }
-            if (vertexSkinning) { dc.constantBuffers[cb::SKINNING] = entry.object->skinningPalette; BindGpuBonePalette(dc, *entry.object); }
+            if (vertexSkinning) {
+                dc.constantBuffers[cb::SKINNING] = entry.object->skinningPalette;
+                BindGpuBonePalette(dc, *entry.object);
+            }
             if (entry.object->leafWindBoundsPadding > 0.0f) {
                 dc.constantBuffers[cb::POSTPROC] = MeshletWindFrame(ctx);
             }

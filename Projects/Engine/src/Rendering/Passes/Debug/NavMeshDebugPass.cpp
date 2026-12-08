@@ -24,7 +24,10 @@
 
 namespace fbzz::scene {
 
-std::string_view NavMeshDebugPass::Name() const { return "NavMeshDebug"; }
+std::string_view NavMeshDebugPass::Name() const
+{
+    return "NavMeshDebug";
+}
 
 void NavMeshDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
 {
@@ -66,12 +69,18 @@ constexpr math::Vector4 kAreaFill[8] = {
 math::Vector4 VoxelColor(NavMeshBakeCell cell)
 {
     switch (cell) {
-    case NavMeshBakeCell::Walkable:    return { 0.20f, 0.75f, 0.35f, 0.40f };
-    case NavMeshBakeCell::TooSteep:    return { 0.95f, 0.60f, 0.10f, 0.40f };
-    case NavMeshBakeCell::TooHighStep: return { 0.90f, 0.35f, 0.85f, 0.45f };
-    case NavMeshBakeCell::Obstructed:  return { 0.92f, 0.18f, 0.18f, 0.45f };
-    case NavMeshBakeCell::Eroded:      return { 0.25f, 0.55f, 0.95f, 0.45f };
-    default:                           return { 0.0f, 0.0f, 0.0f, 0.0f };
+    case NavMeshBakeCell::Walkable:
+        return {0.20f, 0.75f, 0.35f, 0.40f};
+    case NavMeshBakeCell::TooSteep:
+        return {0.95f, 0.60f, 0.10f, 0.40f};
+    case NavMeshBakeCell::TooHighStep:
+        return {0.90f, 0.35f, 0.85f, 0.45f};
+    case NavMeshBakeCell::Obstructed:
+        return {0.92f, 0.18f, 0.18f, 0.45f};
+    case NavMeshBakeCell::Eroded:
+        return {0.25f, 0.55f, 0.95f, 0.45f};
+    default:
+        return {0.0f, 0.0f, 0.0f, 0.0f};
     }
 }
 
@@ -179,8 +188,9 @@ void DrawSurfacePlaceholder(RenderPassContext& ctx, EntityID eid,
     math::Vector4 color = { 1.0f, 0.55f, 0.05f, 0.85f };
     if (surface.bakeState == NavMeshBakeState::Baking) {
         color = { 0.20f, 0.85f, 1.00f, 0.85f };
+    } else if (!surface.bakeStats.failReason.empty()) {
+        color = {1.00f, 0.20f, 0.20f, 0.90f};
     }
-    else if (!surface.bakeStats.failReason.empty())         color = { 1.00f, 0.20f, 0.20f, 0.90f };
 
     if (surface.collectObjects == NavMeshCollectObjects::ThisObject) {
         if (auto* tc = ctx.scene.GetComponent<TerrainComponent>(eid)) {

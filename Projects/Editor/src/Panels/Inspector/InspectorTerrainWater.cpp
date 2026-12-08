@@ -200,9 +200,7 @@ std::unique_ptr<ICommand> MakeTerrainInspectorCommand(scene::GameObject& owner, 
         reason.clear();
         return true;
     };
-    return std::make_unique<CheckedLambdaCommand>("Change Terrain",
-        [apply, snapshots](std::string& reason) { return apply(snapshots->second, snapshots->first, reason); },
-        [apply, snapshots](std::string& reason) { return apply(snapshots->first, snapshots->second, reason); });
+    return std::make_unique<CheckedLambdaCommand>("Change Terrain", [apply, snapshots](std::string& reason) { return apply(snapshots->second, snapshots->first, reason); }, [apply, snapshots](std::string& reason) { return apply(snapshots->first, snapshots->second, reason); });
 }
 
 /// @note Terrain の配列は最初の変更直前だけ保存し、ドラッグ終了まで同じ Undo 操作にまとめる。

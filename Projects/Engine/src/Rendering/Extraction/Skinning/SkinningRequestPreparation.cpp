@@ -85,7 +85,8 @@ void DispatchSkinningRequests(SkinningPassState& pass)
         skinView.applicationFrameSerial = resources.Lifetime().FrameStamp();
         skinView.sceneGeneration = inputs.scene.GetRenderSceneGeneration();
         skinView.resourceEpoch = resources.Lifetime().CurrentEpoch().GetGeneration(); // 診断表示用の値。照合には使わない。
-        skinView.width = inputs.renderer.GetWidth(); skinView.height = inputs.renderer.GetHeight();
+        skinView.width = inputs.renderer.GetWidth();
+        skinView.height = inputs.renderer.GetHeight();
         const uint64_t profilerSyncStart = skinCpu.Mark();
         const bool skinProfile = inputs.renderer.GpuProfRecordView(skinView);
         skinCpu.row.profilerSyncNs += skinCpu.Elapsed(profilerSyncStart);

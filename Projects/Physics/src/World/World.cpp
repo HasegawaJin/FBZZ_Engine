@@ -480,8 +480,17 @@ void World::ClassifyCollisions()
     m_prevEvents = std::move(currentEvents);
 }
 
-const std::vector<CollisionEvent>& World::GetEnterEvents() const { return m_enterEvents; }
-const std::vector<CollisionEvent>& World::GetStayEvents()  const { return m_stayEvents;  }
-const std::vector<CollisionEvent>& World::GetExitEvents()  const { return m_exitEvents;  }
+const std::vector<CollisionEvent>& World::GetEnterEvents() const
+{
+    return m_enterEvents;
+}
+const std::vector<CollisionEvent>& World::GetStayEvents() const
+{
+    return m_stayEvents;
+}
+const std::vector<CollisionEvent>& World::GetExitEvents() const
+{
+    return m_exitEvents;
+}
 
 } /// @note namespace fbzz::physics

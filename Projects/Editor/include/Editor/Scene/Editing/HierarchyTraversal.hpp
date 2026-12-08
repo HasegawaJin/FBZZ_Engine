@@ -10,7 +10,10 @@
 #include <unordered_set>
 #include <vector>
 
-namespace fbzz::scene { class GameObject; class Scene; }
+namespace fbzz::scene {
+class GameObject;
+class Scene;
+}
 
 namespace fbzz::editor {
 

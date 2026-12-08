@@ -22,7 +22,10 @@
 namespace fbzz::editor {
 namespace {
 
-struct PlacementField { const char* name; float asset::TerrainPaintPlacement::* value; };
+struct PlacementField {
+    const char* name;
+    float asset::TerrainPaintPlacement::* value;
+};
 constexpr PlacementField PLACEMENT_FIELDS[]{
     {"spacing", &asset::TerrainPaintPlacement::spacing}, {"density", &asset::TerrainPaintPlacement::density},
     {"minScale", &asset::TerrainPaintPlacement::minScale}, {"maxScale", &asset::TerrainPaintPlacement::maxScale},
@@ -166,9 +169,7 @@ OpResult WriteAsset(OpContext& context, const OpArgs& args, bool create)
             reason.clear();
             return true;
         };
-        result.command = std::make_unique<CheckedLambdaCommand>("Edit Terrain Paint Asset",
-            [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-            [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+        result.command = std::make_unique<CheckedLambdaCommand>("Edit Terrain Paint Asset", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
     }
     return result;
 }

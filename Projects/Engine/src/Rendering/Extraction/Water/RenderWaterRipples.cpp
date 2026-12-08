@@ -40,11 +40,17 @@ uint64_t ComputeRippleInputSignature(const WaterComponent& water, const math::Ma
         signature *= 1099511628211ull;
     };
     for (const auto& row : surfaceToWorld.m) for (float value : row) mix(value);
-    mix(localExtent.x); mix(localExtent.y);
-    signature ^= water.ripples.size(); signature *= 1099511628211ull;
+    mix(localExtent.x);
+    mix(localExtent.y);
+    signature ^= water.ripples.size();
+    signature *= 1099511628211ull;
     for (const auto& ripple : water.ripples) {
-        mix(ripple.center.x); mix(ripple.center.y); mix(ripple.radius);
-        mix(ripple.width); mix(ripple.amplitude); mix(ripple.meshFade);
+        mix(ripple.center.x);
+        mix(ripple.center.y);
+        mix(ripple.radius);
+        mix(ripple.width);
+        mix(ripple.amplitude);
+        mix(ripple.meshFade);
     }
     return signature;
 }
@@ -178,8 +184,10 @@ void BakeRipplePixels(WaterRippleState& state, const WaterComponent& water, cons
                 bool finiteCorners = true;
                 for (const auto& corner : corners) {
                     finiteCorners = finiteCorners && std::isfinite(corner.x) && std::isfinite(corner.y);
-                    tileMinimum.x = (std::min)(tileMinimum.x, corner.x); tileMinimum.y = (std::min)(tileMinimum.y, corner.y);
-                    tileMaximum.x = (std::max)(tileMaximum.x, corner.x); tileMaximum.y = (std::max)(tileMaximum.y, corner.y);
+                    tileMinimum.x = (std::min)(tileMinimum.x, corner.x);
+                    tileMinimum.y = (std::min)(tileMinimum.y, corner.y);
+                    tileMaximum.x = (std::max)(tileMaximum.x, corner.x);
+                    tileMaximum.y = (std::max)(tileMaximum.y, corner.y);
                 }
                 tileMinimum.x = std::nextafter(tileMinimum.x - roundingError.x, -std::numeric_limits<float>::infinity());
                 tileMinimum.y = std::nextafter(tileMinimum.y - roundingError.y, -std::numeric_limits<float>::infinity());

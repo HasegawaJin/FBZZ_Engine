@@ -54,7 +54,10 @@ const char* MenuIcon(std::string_view operatorId)
     if (!icons::Available()) {
         return nullptr;
     }
-    struct Entry { std::string_view id; const icons::detail::Glyph& glyph; };
+    struct Entry {
+        std::string_view id;
+        const icons::detail::Glyph& glyph;
+    };
     static constexpr Entry entries[] = {
         {"scene.new", icons::kDocument}, {"scene.open", icons::kFolder}, {"scene.save", icons::kSave},
         {"scene.save_as", icons::kSaveAs}, {"asset.save_all", icons::kSave}, {"edit.undo", icons::kUndo},
@@ -654,7 +657,8 @@ void EditorApp::BuildPlayToolbar(EditorContext& ctx)
                 : "Shader reload failed";
             reloadColor = { 1.0f, 0.35f, 0.35f, 1.0f };
             break;
-        default: break;
+        default:
+            break;
         }
 
         // PLAYING / PAUSED ラベル
@@ -879,7 +883,7 @@ void EditorApp::RegisterDefaultHotkeys()
 
         const std::string id = op->id;
         hk.callback = [this, id]() { InvokeOperator(id); };
-        hk.enabled  = [this, id]() { return CanInvokeOperator(id); };
+        hk.enabled = [this, id]() { return CanInvokeOperator(id); };
 
         m_hotkeys.Register(std::move(hk));
     };

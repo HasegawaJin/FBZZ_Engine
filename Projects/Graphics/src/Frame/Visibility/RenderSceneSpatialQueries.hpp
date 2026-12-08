@@ -172,7 +172,10 @@ public:
                     && journal->version > journal->baseVersion && slot.geometryVersion == journal->baseVersion;
                 if (canApply) {
                     for (uint32_t ordinal : journal->changedObjectOrdinals) {
-                        if (ordinal >= objects.size()) { canApply = false; break; }
+                        if (ordinal >= objects.size()) {
+                            canApply = false;
+                            break;
+                        }
                     }
                 }
                 if (canApply) {
@@ -289,7 +292,10 @@ private:
             }
         }
         for (auto& slot : m_slots) {
-            if (slot.generation == 0) { slot.generation = generation; return slot; }
+            if (slot.generation == 0) {
+                slot.generation = generation;
+                return slot;
+            }
         }
         auto& slot = m_slots[m_nextSlot];
         m_nextSlot = (m_nextSlot + 1) % m_slots.size();

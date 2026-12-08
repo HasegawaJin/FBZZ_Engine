@@ -43,7 +43,10 @@ void ExecuteContactShadowsPass(RenderPassContext& ctx)
 }
 
 
-std::string_view ContactShadowsPass::Name() const { return "ContactShadows"; }
+std::string_view ContactShadowsPass::Name() const
+{
+    return "ContactShadows";
+}
 
 void ContactShadowsPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

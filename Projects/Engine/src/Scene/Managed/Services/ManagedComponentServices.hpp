@@ -7,7 +7,11 @@
 #include <Engine/Scene/ManagedBridgeAbi.hpp>
 #include <span>
 #include <string>
-namespace fbzz::scene { class Scene; class Script; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class Script;
+class GameObject;
+}
 namespace fbzz::scene::managed_detail {
 struct ManagedServiceResult;
 /// @pre 呼出元と exact row birth は Runtime が検証し、view は target に同期 bind する。

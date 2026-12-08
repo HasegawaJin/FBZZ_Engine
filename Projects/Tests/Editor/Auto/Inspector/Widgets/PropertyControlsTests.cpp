@@ -43,7 +43,9 @@ float RenderedValueRightEdge(const ImDrawList& drawList, int firstVertex)
     float rightmost = 0.0f;
     for (int i = firstVertex; i < drawList.VtxBuffer.Size; ++i) {
         const auto& vertex = drawList.VtxBuffer[i];
-        if (vertex.col == VALUE_COLOR) rightmost = (std::max)(rightmost, vertex.pos.x);
+        if (vertex.col == VALUE_COLOR) {
+            rightmost = (std::max)(rightmost, vertex.pos.x);
+        }
     }
     return rightmost;
 }

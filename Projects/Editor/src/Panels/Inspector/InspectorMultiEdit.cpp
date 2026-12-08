@@ -378,7 +378,7 @@ void PushBulkTransformUndo(EditorContext& ctx,
     };
     ctx.undoStack->Push(std::make_unique<LambdaCommand>(
         description,
-        [applyAll, after]()  { applyAll(after); },
+        [applyAll, after]() { applyAll(after); },
         [applyAll, before]() { applyAll(before); }));
 }
 
@@ -573,14 +573,14 @@ struct CaptureFieldsReflector final : scene::IReflector {
     using Change = MultiEditReflector::Change;
     std::vector<Change> changes;
 
-    void Field(const char* name, float& v) override            { Record(name, Change::Kind::Float).f = v; }
-    void Field(const char* name, int& v) override              { Record(name, Change::Kind::Int).i = v; }
-    void Field(const char* name, bool& v) override             { Record(name, Change::Kind::Bool).b = v; }
-    void Field(const char* name, math::Vector2& v) override    { Record(name, Change::Kind::Vec2).v2 = v; }
-    void Field(const char* name, math::Vector3& v) override    { Record(name, Change::Kind::Vec3).v3 = v; }
-    void Field(const char* name, math::Vector4& v) override    { Record(name, Change::Kind::Vec4).v4 = v; }
+    void Field(const char* name, float& v) override { Record(name, Change::Kind::Float).f = v; }
+    void Field(const char* name, int& v) override { Record(name, Change::Kind::Int).i = v; }
+    void Field(const char* name, bool& v) override { Record(name, Change::Kind::Bool).b = v; }
+    void Field(const char* name, math::Vector2& v) override { Record(name, Change::Kind::Vec2).v2 = v; }
+    void Field(const char* name, math::Vector3& v) override { Record(name, Change::Kind::Vec3).v3 = v; }
+    void Field(const char* name, math::Vector4& v) override { Record(name, Change::Kind::Vec4).v4 = v; }
     void Field(const char* name, math::Quaternion& v) override { Record(name, Change::Kind::Quat).q = v; }
-    void Field(const char* name, std::string& v) override      { Record(name, Change::Kind::String).s = v; }
+    void Field(const char* name, std::string& v) override { Record(name, Change::Kind::String).s = v; }
     void AssetField(const char* name,
                     scene::ScriptAssetReference& value,
                     scene::ScriptAssetType) override
@@ -607,9 +607,7 @@ void DrawRemoveFromAllSelectedButton(EditorContext& ctx,
                                      const char* label)
 {
     constexpr bool copyable   = std::is_copy_constructible_v<T>;
-    constexpr bool restorable = copyable
-        || (std::is_default_constructible_v<T>
-            && requires(T& c, scene::IReflector& r) { c.Reflect(r); });
+    constexpr bool restorable = copyable || (std::is_default_constructible_v<T> && requires(T& c, scene::IReflector& r) { c.Reflect(r); });
     if constexpr (!restorable) {
         return;
     } else {
@@ -829,7 +827,7 @@ void DrawSharedComponentSection(EditorContext& ctx,
             };
             ctx.undoStack->Push(std::make_unique<LambdaCommand>(
                 std::string("Edit ") + label + " (Multi)",
-                [applyAll, after]()  { applyAll(after); },
+                [applyAll, after]() { applyAll(after); },
                 [applyAll, before]() { applyAll(before); }));
 
             edit.active = false;

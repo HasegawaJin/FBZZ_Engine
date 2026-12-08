@@ -65,7 +65,10 @@ void DrawLodBounds(RenderPassContext& ctx)
 
 } // namespace
 
-std::string_view BoundsDebugPass::Name() const { return "BoundsDebug"; }
+std::string_view BoundsDebugPass::Name() const
+{
+    return "BoundsDebug";
+}
 
 bool BoundsDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

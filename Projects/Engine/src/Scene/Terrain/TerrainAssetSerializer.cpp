@@ -214,7 +214,8 @@ bool ReadTerrainData(const toml::table& terrainTbl, TerrainComponent& tc, bool s
     }
 
     ReadHoles(terrainTbl, tc);
-    tc.surfacePositions.clear(); tc.surfaceIndices.clear();
+    tc.surfacePositions.clear();
+    tc.surfaceIndices.clear();
     tc.surfaceMaterial = terrainTbl["surfaceMaterial"].value_or(std::string{});
     const auto* positions = terrainTbl["surfacePositions"].as_array();
     const auto* indices = terrainTbl["surfaceIndices"].as_array();

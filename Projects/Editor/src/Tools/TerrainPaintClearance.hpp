@@ -7,7 +7,9 @@
 #include <unordered_map>
 namespace fbzz::scene { struct WaterComponent; }
 namespace fbzz::editor {
-struct TerrainPaintEdge { math::Vector3 a, b; };
+struct TerrainPaintEdge {
+    math::Vector3 a, b;
+};
 struct TerrainPaintEdgeIndex {
     float cellSize = 4;
     int minX = 0, minZ = 0, maxX = -1, maxZ = -1;

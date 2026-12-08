@@ -31,16 +31,24 @@ void Mix(uint64_t& hash, uint64_t value)
         hash *= 1099511628211ull;
     }
 }
-void MixFloat(uint64_t& hash, float value) { Mix(hash, std::bit_cast<uint32_t>(value)); }
+void MixFloat(uint64_t& hash, float value)
+{
+    Mix(hash, std::bit_cast<uint32_t>(value));
+}
 void MixVector(uint64_t& hash, const math::Vector3& value)
 {
-    MixFloat(hash, value.x); MixFloat(hash, value.y); MixFloat(hash, value.z);
+    MixFloat(hash, value.x);
+    MixFloat(hash, value.y);
+    MixFloat(hash, value.z);
 }
 void MixTransform(uint64_t& hash, const Transform& transform)
 {
-    MixVector(hash, transform.worldPosition); MixVector(hash, transform.worldScale);
-    MixFloat(hash, transform.worldRotation.x); MixFloat(hash, transform.worldRotation.y);
-    MixFloat(hash, transform.worldRotation.z); MixFloat(hash, transform.worldRotation.w);
+    MixVector(hash, transform.worldPosition);
+    MixVector(hash, transform.worldScale);
+    MixFloat(hash, transform.worldRotation.x);
+    MixFloat(hash, transform.worldRotation.y);
+    MixFloat(hash, transform.worldRotation.z);
+    MixFloat(hash, transform.worldRotation.w);
 }
 bool ValidParameters(float waterY, float depthLimit, float threshold, float fade)
 {
@@ -63,15 +71,19 @@ bool ValidTerrainShape(const TerrainComponent& terrain, const Transform& transfo
 }
 void MixTerrainLayout(uint64_t& hash, const TerrainComponent& terrain)
 {
-    Mix(hash, static_cast<uint64_t>(terrain.columns)); Mix(hash, static_cast<uint64_t>(terrain.rows));
-    MixFloat(hash, terrain.cellSize); MixFloat(hash, terrain.maxHeight);
+    Mix(hash, static_cast<uint64_t>(terrain.columns));
+    Mix(hash, static_cast<uint64_t>(terrain.rows));
+    MixFloat(hash, terrain.cellSize);
+    MixFloat(hash, terrain.maxHeight);
     Mix(hash, terrain.heightData.size());
-    Mix(hash, terrain.surfacePositions.size()); Mix(hash, terrain.surfaceIndices.size());
+    Mix(hash, terrain.surfacePositions.size());
+    Mix(hash, terrain.surfaceIndices.size());
 }
 uint64_t ContentSignature(const TerrainComponent& terrain)
 {
     uint64_t hash = HASH_BASIS;
-    Mix(hash, terrain.surfaceRevision); Mix(hash, terrain.heightDirty);
+    Mix(hash, terrain.surfaceRevision);
+    Mix(hash, terrain.heightDirty);
     MixTerrainLayout(hash, terrain);
     Mix(hash, terrain.holeData.size());
     return hash;
@@ -109,8 +121,10 @@ bool SourceBounds(WaterTerrainSource& source, float minHeight, float maxHeight)
         if (!math::IsFinite(world)) {
             return false;
         }
-        if (first) { source.boundsMin = source.boundsMax = world; first = false; }
-        else {
+        if (first) {
+            source.boundsMin = source.boundsMax = world;
+            first = false;
+        } else {
             source.boundsMin = {(std::min)(source.boundsMin.x, world.x), (std::min)(source.boundsMin.y, world.y), (std::min)(source.boundsMin.z, world.z)};
             source.boundsMax = {(std::max)(source.boundsMax.x, world.x), (std::max)(source.boundsMax.y, world.y), (std::max)(source.boundsMax.z, world.z)};
         }
@@ -130,8 +144,10 @@ bool SourceBounds(WaterTerrainSource& source, float minHeight, float maxHeight)
         * (std::max)(std::abs(source.boundsMin.x), std::abs(source.boundsMax.x)));
     const float marginZ = (std::max)(0.0001f, 8.0f * std::numeric_limits<float>::epsilon()
         * (std::max)(std::abs(source.boundsMin.z), std::abs(source.boundsMax.z)));
-    source.boundsMin.x -= marginX; source.boundsMax.x += marginX;
-    source.boundsMin.z -= marginZ; source.boundsMax.z += marginZ;
+    source.boundsMin.x -= marginX;
+    source.boundsMax.x += marginX;
+    source.boundsMin.z -= marginZ;
+    source.boundsMax.z += marginZ;
     return math::IsFinite(source.boundsMin) && math::IsFinite(source.boundsMax);
 }
 float ShoreFoam(double depth, float threshold, float fade)
@@ -216,7 +232,10 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
             const auto validate = [&](std::span<const float> values) {
                 for (const float value : values) {
                     const float height = value * terrain->maxHeight;
-                    if (!std::isfinite(height)) { validation.valid = false; return; }
+                    if (!std::isfinite(height)) {
+                        validation.valid = false;
+                        return;
+                    }
                     validation.minHeight = (std::min)(validation.minHeight, height);
                     validation.maxHeight = (std::max)(validation.maxHeight, height);
                 }
@@ -251,8 +270,10 @@ bool WaterTerrainInfoCache::TryCollect(const Scene& scene, WaterTerrainInfoInput
             return false;
         }
         inputs.terrains.push_back(source);
-        Mix(inputs.signature, entityKey); Mix(inputs.signature, key);
-        Mix(inputs.signature, content); MixTransform(inputs.signature, source.transform);
+        Mix(inputs.signature, entityKey);
+        Mix(inputs.signature, key);
+        Mix(inputs.signature, content);
+        MixTransform(inputs.signature, source.transform);
     }
     std::erase_if(m_validations, [&live](const auto& entry) { return !live.contains(entry.first); });
     out = std::move(inputs);
@@ -322,16 +343,20 @@ bool TryWaterTerrainSignature(uint64_t sourceSignature, const WaterComponent& wa
     // ベイク結果に影響する水面形状、焼き込み範囲、設定を署名に含める。
     uint64_t signature = sourceSignature;
     MixTransform(signature, transform);
-    MixFloat(signature, water.extentX); MixFloat(signature, water.extentZ); MixFloat(signature, water.buoyancyDepth);
+    MixFloat(signature, water.extentX);
+    MixFloat(signature, water.extentZ);
+    MixFloat(signature, water.buoyancyDepth);
     MixFloat(signature, attenuationDepth);
     Mix(signature, horizon);
     Mix(signature, static_cast<uint64_t>(WaterSurfaceEffectiveShape(water, view)));
     if (const WaterSplineSnapshot* geometry = WaterSurfaceGeometry(water, view)) {
         Mix(signature, geometry->signature);
     }
-    MixFloat(signature, settings.foamThreshold); MixFloat(signature, settings.foamFade);
+    MixFloat(signature, settings.foamThreshold);
+    MixFloat(signature, settings.foamFade);
     MixFloat(signature, settings.depthRange);
-    Mix(signature, settings.width); Mix(signature, settings.height);
+    Mix(signature, settings.width);
+    Mix(signature, settings.height);
     out = signature;
     return true;
 }
@@ -348,7 +373,8 @@ bool PrepareWaterTerrainAtlas(const WaterTerrainInfoInputs& inputs, const WaterC
     if (!TryWaterTerrainSignature(inputs.signature, water, transform, settings, atlas.signature, view)) {
         return false;
     }
-    atlas.width = settings.width; atlas.height = settings.height;
+    atlas.width = settings.width;
+    atlas.height = settings.height;
     atlas.depthRange = settings.depthRange == 0.0f ? water.buoyancyDepth : settings.depthRange;
     mapping.extent = WaterSurfaceLocalExtent(water, view);
     if (WaterSurfaceUsesHorizon(water, view) && !inputs.terrains.empty()) {
@@ -518,8 +544,10 @@ uint64_t SourceLayout(const WaterTerrainSource& source)
     Mix(layout, source.lifetime);
     MixTerrainLayout(layout, *source.terrain);
     MixTransform(layout, source.transform);
-    MixFloat(layout, source.boundsMin.x); MixFloat(layout, source.boundsMin.z);
-    MixFloat(layout, source.boundsMax.x); MixFloat(layout, source.boundsMax.z);
+    MixFloat(layout, source.boundsMin.x);
+    MixFloat(layout, source.boundsMin.z);
+    MixFloat(layout, source.boundsMax.x);
+    MixFloat(layout, source.boundsMax.z);
     return layout;
 }
 

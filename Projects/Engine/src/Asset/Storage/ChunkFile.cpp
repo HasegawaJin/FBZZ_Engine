@@ -191,7 +191,10 @@ void ChunkFileWriter::AddChunk(uint32_t id, std::vector<uint8_t> bytes)
 bool ChunkFileWriter::WriteAtomically(const std::string& path, uint32_t contentKind, uint64_t sourceStamp) const
 {
     FzChunkFileHeader header{};
-    header.magic[0] = 'F'; header.magic[1] = 'Z'; header.magic[2] = 'C'; header.magic[3] = 'K';
+    header.magic[0] = 'F';
+    header.magic[1] = 'Z';
+    header.magic[2] = 'C';
+    header.magic[3] = 'K';
     header.version = FZCHUNK_VERSION;
     header.chunkCount = static_cast<uint32_t>(m_chunks.size());
     header.contentKind = contentKind;
@@ -256,9 +259,15 @@ bool BinaryReader::OpenReplaceableChunkStream(const std::string& path)
         _close(descriptor);
         return false;
     }
-    if (_fseeki64(m_file, 0, SEEK_END) != 0) { Close(); return false; }
+    if (_fseeki64(m_file, 0, SEEK_END) != 0) {
+        Close();
+        return false;
+    }
     const long long size = _ftelli64(m_file);
-    if (size < 0 || _fseeki64(m_file, 0, SEEK_SET) != 0) { Close(); return false; }
+    if (size < 0 || _fseeki64(m_file, 0, SEEK_SET) != 0) {
+        Close();
+        return false;
+    }
     m_fileSize = static_cast<uint64_t>(size);
     return true;
 }

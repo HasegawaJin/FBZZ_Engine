@@ -100,10 +100,18 @@ TEST_F(GeometryPipelineTest, EveryScreenSpaceConsumerRequestsTheForwardPrepass)
         auto settings = SettingsWithoutScreenSpaceEffects();
         settings.pipeline = RenderingPipeline::Forward;
         switch (effect) {
-        case 0: settings.postProcess.ambientOcclusion.enabled = true; break;
-        case 1: settings.gtao.enabled = true; break;
-        case 2: settings.contactShadow.enabled = true; break;
-        case 3: settings.ssr.enabled = true; break;
+        case 0:
+            settings.postProcess.ambientOcclusion.enabled = true;
+            break;
+        case 1:
+            settings.gtao.enabled = true;
+            break;
+        case 2:
+            settings.contactShadow.enabled = true;
+            break;
+        case 3:
+            settings.ssr.enabled = true;
+            break;
         }
         EXPECT_EQ(ResolveOpaqueRenderPlan(settings, { true, false, false }).path,
                   OpaqueRenderPath::FORWARD_DEPTH_NORMAL);

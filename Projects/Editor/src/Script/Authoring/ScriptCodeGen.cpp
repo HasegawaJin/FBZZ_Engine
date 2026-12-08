@@ -359,9 +359,12 @@ std::string ScriptCodeGen::CreateCSharpClass(const std::string& name,
 
     const std::string source = [&] {
         switch (kind) {
-        case CSharpKind::Script:    return BuildCSharpScriptTemplate(className);
-        case CSharpKind::Helper:    return BuildCSharpHelperTemplate(className);
-        case CSharpKind::DataAsset: return BuildCSharpDataAssetTemplate(className);
+        case CSharpKind::Script:
+            return BuildCSharpScriptTemplate(className);
+        case CSharpKind::Helper:
+            return BuildCSharpHelperTemplate(className);
+        case CSharpKind::DataAsset:
+            return BuildCSharpDataAssetTemplate(className);
         }
         return std::string{};
     }();

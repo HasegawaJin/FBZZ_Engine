@@ -44,7 +44,9 @@ void ExpectSameOrientedFaceOrder(const std::vector<uint32_t>& list, const std::v
             continue;
         }
         std::array<uint32_t, 3> triangle{strip[index - 2u], strip[index - 1u], strip[index]};
-        if (runLength % 2u == 0) std::swap(triangle[0], triangle[1]);
+        if (runLength % 2u == 0) {
+            std::swap(triangle[0], triangle[1]);
+        }
         actual.push_back(CanonicalOrientedTriangle(triangle));
     }
     EXPECT_GE(runLength, 3u);
@@ -297,8 +299,12 @@ TEST_F(SurfacePatchLodTest, AllStitchMasksKeepPositiveAreaAndAManifoldRectangula
             }
             for (uint32_t index : indices) {
                 const uint32_t x = index % columns, z = index / columns;
-                if ((x == 0 && (mask & 1u)) || (x == cells && (mask & 2u))) EXPECT_EQ(z % 2u, 0u);
-                if ((z == 0 && (mask & 4u)) || (z == cells && (mask & 8u))) EXPECT_EQ(x % 2u, 0u);
+                if ((x == 0 && (mask & 1u)) || (x == cells && (mask & 2u))) {
+                    EXPECT_EQ(z % 2u, 0u);
+                }
+                if ((z == 0 && (mask & 4u)) || (z == cells && (mask & 8u))) {
+                    EXPECT_EQ(x % 2u, 0u);
+                }
             }
         }
     }
@@ -451,7 +457,8 @@ TEST_F(SurfacePatchLodTest, OwnedSelectionsSurviveReplacementEvictionAndClearWit
 {
     const auto surface = WideSurface();
     renderer::SurfacePatchLodSettings settings;
-    settings.maxDepth = 0; settings.maxPatches = 1;
+    settings.maxDepth = 0;
+    settings.maxPatches = 1;
     auto view = LocalView();
     renderer::SurfacePatchSelectionCache cache;
     auto owned = StoreSelected(cache, surface, settings, view);
@@ -462,7 +469,8 @@ TEST_F(SurfacePatchLodTest, OwnedSelectionsSurviveReplacementEvictionAndClearWit
     EXPECT_EQ(cache.FindOwned(surface, settings, view), owned);
 
     for (uint32_t index = 1; index <= 8; ++index) {
-        auto alternate = view; alternate.cameraPosition.x += static_cast<float>(index);
+        auto alternate = view;
+        alternate.cameraPosition.x += static_cast<float>(index);
         ASSERT_NE(StoreSelected(cache, surface, settings, alternate), nullptr);
     }
 
@@ -481,9 +489,11 @@ TEST_F(SurfacePatchLodTest, ReplacementAndOversizedCapacityRespectTheRetainedPat
 {
     const auto surface = WideSurface();
     renderer::SurfacePatchLodSettings settings;
-    settings.maxDepth = 0; settings.maxPatches = 1;
+    settings.maxDepth = 0;
+    settings.maxPatches = 1;
     const auto view = LocalView();
-    auto alternate = view; alternate.cameraPosition.x += 1.0f;
+    auto alternate = view;
+    alternate.cameraPosition.x += 1.0f;
     renderer::SurfacePatchSelectionCache cache;
     ASSERT_NE(StoreSelected(cache, surface, settings, view), nullptr);
     ASSERT_NE(StoreSelected(cache, surface, settings, alternate), nullptr);
@@ -510,7 +520,8 @@ TEST_F(SurfacePatchLodTest, InvalidPersistentInputsClearTheCacheAndPreservePinne
 {
     auto surface = WideSurface();
     renderer::SurfacePatchLodSettings settings;
-    settings.maxDepth = 0; settings.maxPatches = 1;
+    settings.maxDepth = 0;
+    settings.maxPatches = 1;
     const auto view = LocalView();
     renderer::SurfacePatchSelectionCache cache;
     const auto pinned = StoreSelected(cache, surface, settings, view);
@@ -533,12 +544,17 @@ TEST_F(SurfacePatchLodTest, PersistentKeysDistinguishRoundingAndDenormalControls
     struct RestoreFp {
         int rounding = std::fegetround();
         unsigned int csr = _mm_getcsr();
-        ~RestoreFp() { (void)std::fesetround(rounding); _mm_setcsr(csr); }
+        ~RestoreFp()
+        {
+            (void)std::fesetround(rounding);
+            _mm_setcsr(csr);
+        }
     } restore;
     ASSERT_EQ(std::fesetround(FE_TONEAREST), 0);
     const auto surface = WideSurface();
     renderer::SurfacePatchLodSettings settings;
-    settings.maxDepth = 0; settings.maxPatches = 1;
+    settings.maxDepth = 0;
+    settings.maxPatches = 1;
     const auto view = LocalView();
     renderer::SurfacePatchSelectionCache cache;
     const auto pinned = StoreSelected(cache, surface, settings, view);
@@ -563,13 +579,18 @@ TEST_F(SurfacePatchLodTest, ViewOwnerRetainsSceneAndGameKeysAcrossInvocationsAnd
 {
     const auto surface = WideSurface();
     renderer::SurfacePatchLodSettings settings;
-    settings.maxDepth = 0; settings.maxPatches = 1;
+    settings.maxDepth = 0;
+    settings.maxPatches = 1;
     const auto view = LocalView();
-    auto gameView = view; gameView.cameraPosition.x += 100.0f;
+    auto gameView = view;
+    gameView.cameraPosition.x += 100.0f;
     renderer::SurfacePatchSelectionCacheOwner owner;
     renderer::SurfacePatchSelectionCache execution;
     renderer::SurfacePatchSelectionCacheOwner::ViewKey sceneKey{1, renderer::ResourceEpoch(1, 1), 10, 1, 20, 1};
-    auto gameKey = sceneKey; gameKey.view = 2; gameKey.outputId = 21; gameKey.sceneGeneration = 11;
+    auto gameKey = sceneKey;
+    gameKey.view = 2;
+    gameKey.outputId = 21;
+    gameKey.sceneGeneration = 11;
     std::shared_ptr<const renderer::SurfacePatchSelection> scenePlan, gamePlan;
     {
         const auto lease = owner.Borrow(sceneKey, execution);
@@ -617,7 +638,8 @@ TEST_F(SurfacePatchLodTest, ActiveViewLeasesSurviveNestedCallsClearAndOwnerEvict
 {
     const auto surface = WideSurface();
     renderer::SurfacePatchLodSettings settings;
-    settings.maxDepth = 0; settings.maxPatches = 1;
+    settings.maxDepth = 0;
+    settings.maxPatches = 1;
     const auto view = LocalView();
     renderer::SurfacePatchSelectionCacheOwner owner;
     renderer::SurfacePatchSelectionCache execution, nested;
@@ -630,7 +652,8 @@ TEST_F(SurfacePatchLodTest, ActiveViewLeasesSurviveNestedCallsClearAndOwnerEvict
         {
             const auto nestedLease = owner.Borrow(key, nested);
             EXPECT_EQ(nested.FindOwned(surface, settings, view), nullptr);
-            auto other = view; other.cameraPosition.x += 1.0f;
+            auto other = view;
+            other.cameraPosition.x += 1.0f;
             ASSERT_NE(StoreSelected(nested, surface, settings, other), nullptr);
         }
         EXPECT_EQ(execution.FindOwned(surface, settings, view), pinned);
@@ -649,7 +672,9 @@ TEST_F(SurfacePatchLodTest, ActiveViewLeasesSurviveNestedCallsClearAndOwnerEvict
     const std::weak_ptr<const renderer::SurfacePatchSelection> retired = pinned;
     pinned.reset();
     EXPECT_TRUE(retired.expired());
-    auto alternate = key; ++alternate.view; ++alternate.outputId;
+    auto alternate = key;
+    ++alternate.view;
+    ++alternate.outputId;
     {
         const auto lease = owner.Borrow(key, execution);
         ASSERT_NE(StoreSelected(execution, surface, settings, view), nullptr);
@@ -658,7 +683,9 @@ TEST_F(SurfacePatchLodTest, ActiveViewLeasesSurviveNestedCallsClearAndOwnerEvict
         const auto lease = owner.Borrow(alternate, execution);
         ASSERT_NE(StoreSelected(execution, surface, settings, view), nullptr);
     }
-    auto third = key; third.view += 2; third.outputId += 2;
+    auto third = key;
+    third.view += 2;
+    third.outputId += 2;
     {
         const auto lease = owner.Borrow(third, execution);
         EXPECT_EQ(execution.FindOwned(surface, settings, view), nullptr);
@@ -847,7 +874,9 @@ TEST_F(SurfacePatchLodTest, IncludingCulledLeavesKeepsTheSameVisibleTopologyAndB
     EXPECT_EQ(all.qualityLimited, visible.qualityLimited);
     std::vector<const renderer::SurfacePatch*> visibleFromAll;
     for (const auto& patch : all.patches)
-        if (renderer::IsSurfacePatchVisible(surface, patch, view)) visibleFromAll.push_back(&patch);
+        if (renderer::IsSurfacePatchVisible(surface, patch, view)) {
+            visibleFromAll.push_back(&patch);
+        }
     ASSERT_EQ(visibleFromAll.size(), visible.patches.size());
     const auto expectVec2Equal = [](const math::Vector2& expected, const math::Vector2& actual) {
         EXPECT_FLOAT_EQ(expected.x, actual.x);

@@ -266,7 +266,7 @@ void RenderSystem(Scene& scene,
     passCtx.staticShadowCache = shadowPreparation.cache;
     renderer::PrepareViewPassContext(passCtx, viewTargets);
     const bool previewSelection = uiOptions && std::any_of(uiOptions->instancePreviews.begin(), uiOptions->instancePreviews.end(),
-        [](const auto& preview) { return preview.erase && preview.data && !preview.data->placements.empty(); });
+                                                   [](const auto& preview) { return preview.erase && preview.data && !preview.data->placements.empty(); });
     const auto screenEffects = renderer::PrepareScreenSpaceViewEffects(passCtx, viewTargets, previewSelection, frameCount);
     const char* objectMaskOffReason = screenEffects.objectMaskDisabledReason;
     {

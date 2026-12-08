@@ -14,7 +14,10 @@ namespace fbzz::scene {
 namespace {
 
 constexpr float kDegreesToRadians = math::PI / 180.0f;
-constexpr float Degrees(float value) { return value * kDegreesToRadians; }
+constexpr float Degrees(float value)
+{
+    return value * kDegreesToRadians;
+}
 
 bool ContainsIgnoreCase(std::string_view haystack, std::string_view needle)
 {

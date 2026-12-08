@@ -54,10 +54,10 @@ public:
         body.ApplyForceNoWake(force);
     }
 
-    float GetTimeScale()     const override { return timeScale; }
-    bool  OverridesGravity() const override { return overridesGravity; }
-    bool  IsExpired()        const override { return expired; }
-    void  Tick(float) override { ++tickCount; }
+    float GetTimeScale() const override { return timeScale; }
+    bool OverridesGravity() const override { return overridesGravity; }
+    bool IsExpired() const override { return expired; }
+    void Tick(float) override { ++tickCount; }
 };
 
 /// 効果を «足していない» Volume。基底の既定実装だけで成り立つことを確かめるため、

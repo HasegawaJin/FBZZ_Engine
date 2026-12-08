@@ -21,7 +21,10 @@ constexpr float MAX_TEMPERATURE = 64.0f;
 /// @brief 鍵 = 色の量 / max(密度, これ)。GPU (FluidGpuCommon の写し) と同じ値にしておかないと焼き分けで色が変わる。
 constexpr float COLOR_DENSITY_EPSILON   = 1.0e-6f;
 
-[[nodiscard]] float ColorKeyOf(float mass, float density) { return math::Clamp01(mass / (std::max)(density, COLOR_DENSITY_EPSILON)); }
+[[nodiscard]] float ColorKeyOf(float mass, float density)
+{
+    return math::Clamp01(mass / (std::max)(density, COLOR_DENSITY_EPSILON));
+}
 
 /// @brief 注入で走査するセルの範囲 (形を外から包む箱)。FluidSourceWeight と同じく minSize まで広げた寸法で包む。
 void SourceBounds(const FluidSource& source, const math::Vector3& center, float minimumSize,

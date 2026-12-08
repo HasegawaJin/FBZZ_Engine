@@ -43,7 +43,10 @@ bool XAudio2Stream::Start(IXAudio2& device, IXAudio2Voice* destination, const st
     return m_started;
 }
 
-void XAudio2Stream::OnBufferEnd(void*) { SetEvent(m_wake); }
+void XAudio2Stream::OnBufferEnd(void*)
+{
+    SetEvent(m_wake);
+}
 void XAudio2Stream::OnVoiceError(void*, HRESULT)
 {
     m_failed.store(true);
@@ -55,7 +58,10 @@ void XAudio2Stream::Run(IXAudio2& device, IXAudio2Voice* destination, const std:
 {
     TaskSystem::ExternalWorkerScope workerScope(TaskSystem::ExternalWorkerCategory::Audio);
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    if (FAILED(com)) { SetEvent(m_ready); return; }
+    if (FAILED(com)) {
+        SetEvent(m_ready);
+        return;
+    }
     {
         AudioStreamReader reader;
         const auto pump = [&]() {
@@ -86,7 +92,10 @@ void XAudio2Stream::Run(IXAudio2& device, IXAudio2Voice* destination, const std:
                 }
                 auto& pcm = m_buffers[index];
                 if (m_started) {
-                    if (!reader.Read(pcm)) { FBZZ_LOG_ERROR("Audio stream decode failed: %s", path.c_str()); break; }
+                    if (!reader.Read(pcm)) {
+                        FBZZ_LOG_ERROR("Audio stream decode failed: %s", path.c_str());
+                        break;
+                    }
                     if (pcm.empty()) {
                         if (!loop) {
                             break;

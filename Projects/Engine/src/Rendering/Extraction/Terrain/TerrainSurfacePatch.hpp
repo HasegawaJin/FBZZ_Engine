@@ -28,8 +28,10 @@ inline TerrainSurfacePatchData BuildTerrainSurfacePatch(const TerrainComponent& 
 {
     TerrainSurfacePatchData result;
     const size_t end = (std::min)(first + TERRAIN_SURFACE_PATCH_INDICES, terrain.surfaceIndices.size());
-    result.vertices.reserve(end - first); result.indices.reserve(end - first);
-    result.aabbMin = {1e30f,1e30f,1e30f}; result.aabbMax = {-1e30f,-1e30f,-1e30f};
+    result.vertices.reserve(end - first);
+    result.indices.reserve(end - first);
+    result.aabbMin = {1e30f, 1e30f, 1e30f};
+    result.aabbMax = {-1e30f, -1e30f, -1e30f};
     for (size_t i = first; i < end; i += 3) {
         const auto a = terrain.surfacePositions[terrain.surfaceIndices[i]];
         const auto b = terrain.surfacePositions[terrain.surfaceIndices[i + 1]];

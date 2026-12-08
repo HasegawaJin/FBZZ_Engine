@@ -335,7 +335,12 @@ OpResult DoBehaviorTreeGuide()
 {
     // lintCode は bt.lint の issue code。空文字は「検査できないが守るべき
     // 設計原則」で、AI 側の判断に委ねる部分を明示する。
-    struct Rule { const char* topic; const char* rule; const char* why; const char* lintCode; };
+    struct Rule {
+        const char* topic;
+        const char* rule;
+        const char* why;
+        const char* lintCode;
+    };
     static constexpr Rule kRules[] = {
         { "structure",
           "Selector の子は「やりたいことの優先順位」で並べる。order が小さいほど先に試される。"
@@ -386,7 +391,10 @@ OpResult DoBehaviorTreeGuide()
     };
 
     // 代表的な骨格。ゼロから積むより、この形に沿わせたほうが確実に動く。
-    struct Recipe { const char* name; const char* layers; };
+    struct Recipe {
+        const char* name;
+        const char* layers;
+    };
     static constexpr Recipe kRecipes[] = {
         { "Guard",
           "Selector[ Sequence(HasTarget[abort=lowerPriority], Selector(Sequence(IsTargetInRange, LookAt, PlayAnimation), MoveTo)), "

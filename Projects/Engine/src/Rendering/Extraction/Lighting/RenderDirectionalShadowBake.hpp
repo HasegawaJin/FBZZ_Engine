@@ -7,7 +7,10 @@
 #include <Engine/Reflection/References/Entity.hpp>
 #include <Math/LinearAlgebra/Vector3.hpp>
 
-namespace fbzz::renderer { struct ShadowBounds; struct PreparedShadows; }
+namespace fbzz::renderer {
+struct ShadowBounds;
+struct PreparedShadows;
+}
 namespace fbzz::scene {
 struct RenderPassContext;
 

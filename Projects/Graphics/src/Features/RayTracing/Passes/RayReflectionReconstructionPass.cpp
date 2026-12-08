@@ -42,11 +42,15 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
         state.temporalSucceeded = false;
         context.handles.rayReflectionResult = m_state.output;
     };
-    if (!state.prepared || !state.rawSucceeded || !resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED)
-        || !context.resources.Get(m_shader) || !context.resources.Get(state.constants)
-        || (m_spatial && !state.temporalSucceeded)) { reject(); return; }
+    if (!state.prepared || !state.rawSucceeded || !resources.Blackboard(bbkey::RAY_REFLECTION_DISPATCHED) || !context.resources.Get(m_shader) || !context.resources.Get(state.constants) || (m_spatial && !state.temporalSucceeded)) {
+        reject();
+        return;
+    }
     auto constants = state.constantsData;
-    if (constants.width != context.width || constants.height != context.height) { reject(); return; }
+    if (constants.width != context.width || constants.height != context.height) {
+        reject();
+        return;
+    }
     constants.stage = m_spatial ? 1u : 0u;
     ComputeCall call;
     call.shader = m_shader;
@@ -55,11 +59,10 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
     if (constants.resolutionDivisor == 2) {
         call.srvInputs[srv::REFLECTION_RAW_HALF] = resources.Texture(resname::RAY_REFLECTION_HALF_RAW);
         const auto* halfRaw = context.resources.Get(call.srvInputs[srv::REFLECTION_RAW_HALF]);
-        if (!halfRaw || !constants.hasGBuffer
-            || constants.traceWidth != context.width / 2 + context.width % 2
-            || constants.traceHeight != context.height / 2 + context.height % 2
-            || halfRaw->GetWidth() != constants.traceWidth || halfRaw->GetHeight() != constants.traceHeight
-            || halfRaw->GetBindlessIndex() == INVALID_BINDLESS_INDEX) { reject(); return; }
+        if (!halfRaw || !constants.hasGBuffer || constants.traceWidth != context.width / 2 + context.width % 2 || constants.traceHeight != context.height / 2 + context.height % 2 || halfRaw->GetWidth() != constants.traceWidth || halfRaw->GetHeight() != constants.traceHeight || halfRaw->GetBindlessIndex() == INVALID_BINDLESS_INDEX) {
+            reject();
+            return;
+        }
     }
     const auto surfaceSlot = m_spatial ? srv::REFLECTION_SPATIAL_HISTORY : srv::REFLECTION_RECON_SURFACE;
     const auto previousSlot = m_spatial ? srv::REFLECTION_SPATIAL_SURFACE : srv::REFLECTION_RECON_PREVIOUS_SURFACE;
@@ -68,7 +71,10 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
     if (constants.hasGBuffer) {
         call.srvInputs[srv::REFLECTION_RECON_ALBEDO] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 0);
         call.srvInputs[srv::REFLECTION_RECON_NORMAL] = context.resources.RenderTargets().GetColorTexture(resources.Target(resname::GBUFFER), 1);
-        if (!context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_ALBEDO]) || !context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_NORMAL])) { reject(); return; }
+        if (!context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_ALBEDO]) || !context.resources.Get(call.srvInputs[srv::REFLECTION_RECON_NORMAL])) {
+            reject();
+            return;
+        }
     }
     if (m_spatial) {
         call.uavOutputs[uav::RAY_RESULT] = resources.Texture(resname::EXTERNAL_REFLECTION_RESULT);
@@ -80,14 +86,18 @@ void RayReflectionReconstructionPass::Execute(PassResources& resources, RenderPa
         || !context.resources.Get(call.srvBuffers[previousSlot])
         || (m_spatial ? !context.resources.Get(call.uavOutputs[uav::RAY_RESULT])
             : !context.resources.Get(call.uavBuffers[StructuredUavIndex(uav::REFLECTION_RECON_HISTORY)]) || !context.resources.Get(call.srvBuffers[srv::REFLECTION_RECON_HISTORY]))) {
-        reject(); return;
+        reject();
+        return;
     }
     // Distinct previous/current history resources prevent inter-pixel reprojection races; spatial reads only after backend UAV ordering.
     // Update supplies an immutable submission snapshot: stage1 cannot mutate stage0's in-flight constants.
     context.resources.Update(state.constants, &constants, sizeof(constants));
     call.dispatchX = (context.width + 7) / 8;
     call.dispatchY = (context.height + 7) / 8;
-    if (!context.commands.TryDispatch(call, context.resources)) { reject(); return; }
+    if (!context.commands.TryDispatch(call, context.resources)) {
+        reject();
+        return;
+    }
     if (!m_spatial) {
         state.temporalSucceeded = true;
     }

@@ -156,7 +156,12 @@ struct AabbColliderComponent : public ColliderComponent {
     AabbColliderComponent(const AabbColliderComponent& o) : ColliderComponent(o), size(o.size)
         { collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
     AabbColliderComponent& operator=(const AabbColliderComponent& o)
-        { ColliderComponent::operator=(o); size = o.size; collider = std::make_unique<physics::AABBCollider>(size * 0.5f); return *this; }
+    {
+        ColliderComponent::operator=(o);
+        size = o.size;
+        collider = std::make_unique<physics::AABBCollider>(size * 0.5f);
+        return *this;
+    }
     AabbColliderComponent(AabbColliderComponent&&)            = default;
     AabbColliderComponent& operator=(AabbColliderComponent&&) = default;
 
@@ -166,7 +171,11 @@ struct AabbColliderComponent : public ColliderComponent {
         ColliderComponent::Reflect(r);
         SpecField(r, "size", size, FieldSpec{}.Label("Size").Step(0.01f).Range(0.001f, 1000.0f));
     }
-    void SetSize(const math::Vector3& v) { size = v; collider = std::make_unique<physics::AABBCollider>(size * 0.5f); }
+    void SetSize(const math::Vector3& v)
+    {
+        size = v;
+        collider = std::make_unique<physics::AABBCollider>(size * 0.5f);
+    }
 };
 
 struct BoxColliderComponent : public ColliderComponent {
@@ -176,7 +185,12 @@ struct BoxColliderComponent : public ColliderComponent {
     BoxColliderComponent(const BoxColliderComponent& o) : ColliderComponent(o), size(o.size)
         { collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
     BoxColliderComponent& operator=(const BoxColliderComponent& o)
-        { ColliderComponent::operator=(o); size = o.size; collider = std::make_unique<physics::OBBCollider>(size * 0.5f); return *this; }
+    {
+        ColliderComponent::operator=(o);
+        size = o.size;
+        collider = std::make_unique<physics::OBBCollider>(size * 0.5f);
+        return *this;
+    }
     BoxColliderComponent(BoxColliderComponent&&)            = default;
     BoxColliderComponent& operator=(BoxColliderComponent&&) = default;
 
@@ -186,7 +200,11 @@ struct BoxColliderComponent : public ColliderComponent {
         ColliderComponent::Reflect(r);
         SpecField(r, "size", size, FieldSpec{}.Label("Size").Step(0.01f).Range(0.001f, 1000.0f));
     }
-    void SetSize(const math::Vector3& v) { size = v; collider = std::make_unique<physics::OBBCollider>(size * 0.5f); }
+    void SetSize(const math::Vector3& v)
+    {
+        size = v;
+        collider = std::make_unique<physics::OBBCollider>(size * 0.5f);
+    }
 };
 
 struct SphereColliderComponent : public ColliderComponent {
@@ -196,7 +214,12 @@ struct SphereColliderComponent : public ColliderComponent {
     SphereColliderComponent(const SphereColliderComponent& o) : ColliderComponent(o), radius(o.radius)
         { collider = std::make_unique<physics::SphereCollider>(radius); }
     SphereColliderComponent& operator=(const SphereColliderComponent& o)
-        { ColliderComponent::operator=(o); radius = o.radius; collider = std::make_unique<physics::SphereCollider>(radius); return *this; }
+    {
+        ColliderComponent::operator=(o);
+        radius = o.radius;
+        collider = std::make_unique<physics::SphereCollider>(radius);
+        return *this;
+    }
     SphereColliderComponent(SphereColliderComponent&&)            = default;
     SphereColliderComponent& operator=(SphereColliderComponent&&) = default;
 
@@ -206,7 +229,11 @@ struct SphereColliderComponent : public ColliderComponent {
         ColliderComponent::Reflect(r);
         SpecField(r, "radius", radius, FieldSpec{}.Label("Radius").Step(0.01f).Range(0.001f, 1000.0f));
     }
-    void SetRadius(float v) { radius = v; collider = std::make_unique<physics::SphereCollider>(radius); }
+    void SetRadius(float v)
+    {
+        radius = v;
+        collider = std::make_unique<physics::SphereCollider>(radius);
+    }
 };
 
 struct CapsuleColliderComponent : public ColliderComponent {
@@ -217,7 +244,13 @@ struct CapsuleColliderComponent : public ColliderComponent {
     CapsuleColliderComponent(const CapsuleColliderComponent& o) : ColliderComponent(o), radius(o.radius), halfHeight(o.halfHeight)
         { collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight); }
     CapsuleColliderComponent& operator=(const CapsuleColliderComponent& o)
-        { ColliderComponent::operator=(o); radius = o.radius; halfHeight = o.halfHeight; collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight); return *this; }
+    {
+        ColliderComponent::operator=(o);
+        radius = o.radius;
+        halfHeight = o.halfHeight;
+        collider = std::make_unique<physics::CapsuleCollider>(radius, halfHeight);
+        return *this;
+    }
     CapsuleColliderComponent(CapsuleColliderComponent&&)            = default;
     CapsuleColliderComponent& operator=(CapsuleColliderComponent&&) = default;
 
@@ -245,7 +278,13 @@ struct CylinderColliderComponent : public ColliderComponent {
     CylinderColliderComponent(const CylinderColliderComponent& o) : ColliderComponent(o), radius(o.radius), halfHeight(o.halfHeight)
         { collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight); }
     CylinderColliderComponent& operator=(const CylinderColliderComponent& o)
-        { ColliderComponent::operator=(o); radius = o.radius; halfHeight = o.halfHeight; collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight); return *this; }
+    {
+        ColliderComponent::operator=(o);
+        radius = o.radius;
+        halfHeight = o.halfHeight;
+        collider = std::make_unique<physics::CylinderCollider>(radius, halfHeight);
+        return *this;
+    }
     CylinderColliderComponent(CylinderColliderComponent&&)            = default;
     CylinderColliderComponent& operator=(CylinderColliderComponent&&) = default;
 
@@ -313,7 +352,10 @@ struct TerrainColliderComponent : public ColliderComponent {
     TerrainColliderComponent() = default;
     TerrainColliderComponent(const TerrainColliderComponent& o) : ColliderComponent(o) {}
     TerrainColliderComponent& operator=(const TerrainColliderComponent& o)
-        { ColliderComponent::operator=(o); return *this; }
+    {
+        ColliderComponent::operator=(o);
+        return *this;
+    }
     TerrainColliderComponent(TerrainColliderComponent&&)            = default;
     TerrainColliderComponent& operator=(TerrainColliderComponent&&) = default;
 

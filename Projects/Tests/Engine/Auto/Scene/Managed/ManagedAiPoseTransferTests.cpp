@@ -53,10 +53,20 @@ protected:
     void Add(scene::GameObject* object, const math::Vector3& position = math::Vector3::ZERO,
         const math::Quaternion& rotation = math::Quaternion::Identity(), uint64_t token = 0, uint64_t lifetime = 0)
     {
-        if (object) { m_objects.push_back(object); token = m_objects.size(); lifetime = m_scene.GetRenderSceneGeneration(); }
-        AppendPoseValue(m_input, token); AppendPoseValue(m_input, lifetime);
-        AppendPoseValue(m_input, position.x); AppendPoseValue(m_input, position.y); AppendPoseValue(m_input, position.z);
-        AppendPoseValue(m_input, rotation.x); AppendPoseValue(m_input, rotation.y); AppendPoseValue(m_input, rotation.z); AppendPoseValue(m_input, rotation.w);
+        if (object) {
+            m_objects.push_back(object);
+            token = m_objects.size();
+            lifetime = m_scene.GetRenderSceneGeneration();
+        }
+        AppendPoseValue(m_input, token);
+        AppendPoseValue(m_input, lifetime);
+        AppendPoseValue(m_input, position.x);
+        AppendPoseValue(m_input, position.y);
+        AppendPoseValue(m_input, position.z);
+        AppendPoseValue(m_input, rotation.x);
+        AppendPoseValue(m_input, rotation.y);
+        AppendPoseValue(m_input, rotation.z);
+        AppendPoseValue(m_input, rotation.w);
         ++m_count;
         std::memcpy(m_input.data(), &m_count, 4);
     }
@@ -85,7 +95,10 @@ protected:
         std::memcpy(&value, m_output.data() + index * 4, 4);
         return static_cast<scene::ManagedObjectStatus>(value);
     }
-    void ExpectUnpublished() { EXPECT_TRUE(std::all_of(m_output.begin(), m_output.end(), [](char byte) { return byte == '\x7f'; })); }
+    void ExpectUnpublished()
+    {
+        EXPECT_TRUE(std::all_of(m_output.begin(), m_output.end(), [](char byte) { return byte == '\x7f'; }));
+    }
 };
 
 /// @brief Commits thousand independent poses and retains caller tail.
@@ -101,7 +114,9 @@ TEST_F(ManagedAiPoseTransferTest, CommitsThousandIndependentPosesAndRetainsCalle
     }
     Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(m_reply.index, 1000u); EXPECT_EQ(m_reply.flags, 0u); EXPECT_EQ(m_reply.outputBytes, 4000u);
+    EXPECT_EQ(m_reply.index, 1000u);
+    EXPECT_EQ(m_reply.flags, 0u);
+    EXPECT_EQ(m_reply.outputBytes, 4000u);
     for (uint32_t index = 0; index < 1000; ++index) {
         EXPECT_VEC3_NEAR(objects[index]->transform.worldPosition, (math::Vector3{static_cast<float>(index), 2, 3}), testkit::kTolerance);
         EXPECT_QUAT_NEAR(objects[index]->transform.worldRotation, math::Quaternion::Identity(), testkit::kTolerance);
@@ -115,15 +130,20 @@ TEST_F(ManagedAiPoseTransferTest, CommitsThousandIndependentPosesAndRetainsCalle
 TEST_F(ManagedAiPoseTransferTest, PreservesOrderedDuplicatesAndSkipsUnsetAndExpiredSlots)
 {
     auto& object = m_scene.CreateGameObject("Fish");
-    Begin(); Add(&object, {1, 2, 3}); Add(nullptr, {std::numeric_limits<float>::quiet_NaN(), 0, 0}, {0, 0, 0, 0});
+    Begin();
+    Add(&object, {1, 2, 3});
+    Add(nullptr, {std::numeric_limits<float>::quiet_NaN(), 0, 0}, {0, 0, 0, 0});
     Add(nullptr, {}, {}, 0, m_scene.GetRenderSceneGeneration());
     Add(nullptr, {}, {}, 999, m_scene.GetRenderSceneGeneration());
     Add(&object, {5, 6, 7}, math::Quaternion::FromEuler({0.2f, 0.3f, 0.4f}));
     Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(m_reply.index, 2u); EXPECT_EQ(m_reply.flags, 3u);
-    EXPECT_EQ(Status(0), scene::ManagedObjectStatus::VALID); EXPECT_EQ(Status(1), scene::ManagedObjectStatus::UNSET);
-    EXPECT_EQ(Status(2), scene::ManagedObjectStatus::EXPIRED); EXPECT_EQ(Status(3), scene::ManagedObjectStatus::EXPIRED);
+    EXPECT_EQ(m_reply.index, 2u);
+    EXPECT_EQ(m_reply.flags, 3u);
+    EXPECT_EQ(Status(0), scene::ManagedObjectStatus::VALID);
+    EXPECT_EQ(Status(1), scene::ManagedObjectStatus::UNSET);
+    EXPECT_EQ(Status(2), scene::ManagedObjectStatus::EXPIRED);
+    EXPECT_EQ(Status(3), scene::ManagedObjectStatus::EXPIRED);
     EXPECT_VEC3_NEAR(object.transform.worldPosition, (math::Vector3{5, 6, 7}), testkit::kTolerance);
     EXPECT_QUAT_NEAR(object.transform.worldRotation, math::Quaternion::FromEuler({0.2f, 0.3f, 0.4f}), testkit::kTolerance);
 }
@@ -134,12 +154,18 @@ TEST_F(ManagedAiPoseTransferTest, SynchronizesRotatedScaledParentAndInactiveDesc
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& fish = m_scene.CreateGameObject("Fish");
     auto& child = m_scene.CreateGameObject("InactiveChild");
-    ASSERT_TRUE(fish.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&fish)); child.SetActive(false);
-    parent.transform.position = {10, 20, 30}; parent.transform.scale = {-2, 3, 4};
+    ASSERT_TRUE(fish.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&fish));
+    child.SetActive(false);
+    parent.transform.position = {10, 20, 30};
+    parent.transform.scale = {-2, 3, 4};
     parent.transform.rotation = math::Quaternion::FromEuler({0.2f, -0.4f, 0.3f});
-    fish.transform.scale = {1.5f, 2, 0.5f}; child.transform.position = {1, 0, 2};
+    fish.transform.scale = {1.5f, 2, 0.5f};
+    child.transform.position = {1, 0, 2};
     const math::Quaternion rotation = math::Quaternion::FromEuler({-0.3f, 0.5f, 0.1f});
-    Begin(); Add(&fish, {17, 26, 35}, rotation); Prepare();
+    Begin();
+    Add(&fish, {17, 26, 35}, rotation);
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(fish.transform.worldPosition, (math::Vector3{17, 26, 35}), testkit::kTolerance);
     EXPECT_QUAT_NEAR(fish.transform.worldRotation, rotation, testkit::kTolerance);
@@ -152,12 +178,17 @@ TEST_F(ManagedAiPoseTransferTest, SynchronizesRotatedScaledParentAndInactiveDesc
 /// @brief Rejects ancestor descendant pairs in either order without mutation.
 TEST_F(ManagedAiPoseTransferTest, RejectsAncestorDescendantPairsInEitherOrderWithoutMutation)
 {
-    auto& parent = m_scene.CreateGameObject("Parent"); auto& child = m_scene.CreateGameObject("Child");
+    auto& parent = m_scene.CreateGameObject("Parent");
+    auto& child = m_scene.CreateGameObject("Child");
     ASSERT_TRUE(child.SetParent(&parent));
     const scene::Transform beforeParent = parent.transform, beforeChild = child.transform;
     for (bool reverse : {false, true}) {
-        Begin(); Add(reverse ? &child : &parent, {10, 20, 30}); Add(reverse ? &parent : &child, {40, 50, 60}); Prepare();
-        EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+        Begin();
+        Add(reverse ? &child : &parent, {10, 20, 30});
+        Add(reverse ? &parent : &child, {40, 50, 60});
+        Prepare();
+        EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+        ExpectUnpublished();
         EXPECT_VEC3_NEAR(parent.transform.position, beforeParent.position, testkit::kTolerance);
         EXPECT_VEC3_NEAR(child.transform.position, beforeChild.position, testkit::kTolerance);
     }
@@ -166,36 +197,62 @@ TEST_F(ManagedAiPoseTransferTest, RejectsAncestorDescendantPairsInEitherOrderWit
 /// @brief Rejects late invalid quaternion foreign scene and live physics body.
 TEST_F(ManagedAiPoseTransferTest, RejectsLateInvalidQuaternionForeignSceneAndLivePhysicsBody)
 {
-    auto& first = m_scene.CreateGameObject("First"); auto& second = m_scene.CreateGameObject("Second");
-    Begin(); Add(&first, {5, 0, 0}); Add(&second, {6, 0, 0}, {0, 0, 0, 0}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    auto& first = m_scene.CreateGameObject("First");
+    auto& second = m_scene.CreateGameObject("Second");
+    Begin();
+    Add(&first, {5, 0, 0});
+    Add(&second, {6, 0, 0}, {0, 0, 0, 0});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(first.transform.position, math::Vector3::ZERO, testkit::kTolerance);
-    Begin(); Add(&first, {5, 0, 0}); Add(nullptr, {}, {}, 999, m_scene.GetRenderSceneGeneration() + 1); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::SCENE_MISMATCH); ExpectUnpublished();
+    Begin();
+    Add(&first, {5, 0, 0});
+    Add(nullptr, {}, {}, 999, m_scene.GetRenderSceneGeneration() + 1);
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::SCENE_MISMATCH);
+    ExpectUnpublished();
     auto& body = second.AddComponent<scene::RigidBodyComponent>();
     // An enabled native body is protected before any transform math; no physics world or simulation is required.
     body.rigidBody = std::make_unique<physics::RigidBody>();
-    Begin(); Add(&first, {5, 0, 0}); Add(&second, {6, 0, 0}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::PHYSICS_BODY); ExpectUnpublished();
+    Begin();
+    Add(&first, {5, 0, 0});
+    Add(&second, {6, 0, 0});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::PHYSICS_BODY);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(first.transform.position, math::Vector3::ZERO, testkit::kTolerance);
     body.enabled = false;
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
-    scene::Scene foreign; auto& other = foreign.CreateGameObject("Other");
-    Begin(); Add(&first, {20, 0, 0}); Add(&other, {30, 0, 0}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::SCENE_MISMATCH); ExpectUnpublished();
+    scene::Scene foreign;
+    auto& other = foreign.CreateGameObject("Other");
+    Begin();
+    Add(&first, {20, 0, 0});
+    Add(&other, {30, 0, 0});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::SCENE_MISMATCH);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(first.transform.position, (math::Vector3{5, 0, 0}), testkit::kTolerance);
 }
 
 /// @brief Rejects descendant overflow without repairing ancestor caches.
 TEST_F(ManagedAiPoseTransferTest, RejectsDescendantOverflowWithoutRepairingAncestorCaches)
 {
-    auto& ancestor = m_scene.CreateGameObject("Ancestor"); auto& target = m_scene.CreateGameObject("Target");
-    auto& child = m_scene.CreateGameObject("Child"); ASSERT_TRUE(target.SetParent(&ancestor)); ASSERT_TRUE(child.SetParent(&target));
-    ancestor.transform.position = {10, 0, 0}; ancestor.transform.scale = {2, 1, 1};
-    child.transform.position = {std::numeric_limits<float>::max(), 0, 0}; target.transform.worldPosition = {99, 0, 0};
+    auto& ancestor = m_scene.CreateGameObject("Ancestor");
+    auto& target = m_scene.CreateGameObject("Target");
+    auto& child = m_scene.CreateGameObject("Child");
+    ASSERT_TRUE(target.SetParent(&ancestor));
+    ASSERT_TRUE(child.SetParent(&target));
+    ancestor.transform.position = {10, 0, 0};
+    ancestor.transform.scale = {2, 1, 1};
+    child.transform.position = {std::numeric_limits<float>::max(), 0, 0};
+    target.transform.worldPosition = {99, 0, 0};
     const scene::Transform beforeAncestor = ancestor.transform, beforeTarget = target.transform, beforeChild = child.transform;
-    Begin(); Add(&target, {15, 0, 0}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    Begin();
+    Add(&target, {15, 0, 0});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(ancestor.transform.worldPosition, beforeAncestor.worldPosition, testkit::kTolerance);
     EXPECT_VEC3_NEAR(target.transform.worldPosition, beforeTarget.worldPosition, testkit::kTolerance);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, beforeChild.worldPosition, testkit::kTolerance);
@@ -205,41 +262,68 @@ TEST_F(ManagedAiPoseTransferTest, RejectsDescendantOverflowWithoutRepairingAnces
 TEST_F(ManagedAiPoseTransferTest, RejectsInsufficientCapacityBeforeComputationAndMalformedPackets)
 {
     auto& object = m_scene.CreateGameObject("Fish");
-    Begin(); Add(&object, {5, 6, 7}); Prepare(); m_request.outputCapacity = 3;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::BUFFER_TOO_SMALL); EXPECT_EQ(m_reply.outputBytes, 4u); ExpectUnpublished();
+    Begin();
+    Add(&object, {5, 6, 7});
+    Prepare();
+    m_request.outputCapacity = 3;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::BUFFER_TOO_SMALL);
+    EXPECT_EQ(m_reply.outputBytes, 4u);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(object.transform.position, math::Vector3::ZERO, testkit::kTolerance);
-    m_request.outputCapacity = 4; m_request.integer = 2;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.integer = 1; m_request.flags = 1;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.flags = 0; m_request.index = 0;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.index = 1; m_request.integer = 4097;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    m_request.outputCapacity = 4;
+    m_request.integer = 2;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.integer = 1;
+    m_request.flags = 1;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.flags = 0;
+    m_request.index = 0;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.index = 1;
+    m_request.integer = 4097;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
 }
 
 /// @brief Rejects unused request fields and overlapping packets.
 TEST_F(ManagedAiPoseTransferTest, RejectsUnusedRequestFieldsAndOverlappingPackets)
 {
     auto& object = m_scene.CreateGameObject("Fish");
-    Begin(); Add(&object, {5, 6, 7}); Prepare();
+    Begin();
+    Add(&object, {5, 6, 7});
+    Prepare();
     m_request.reserved0 = 1;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.reserved0 = 0; m_request.reserved1 = 1;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.reserved1 = 0; m_request.x = std::numeric_limits<float>::quiet_NaN();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.x = 0; m_request.y = 1;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.y = 0; m_request.z = 1;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
-    m_request.z = 0; m_request.w = 1;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.reserved0 = 0;
+    m_request.reserved1 = 1;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.reserved1 = 0;
+    m_request.x = std::numeric_limits<float>::quiet_NaN();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.x = 0;
+    m_request.y = 1;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.y = 0;
+    m_request.z = 1;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
+    m_request.z = 0;
+    m_request.w = 1;
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     m_request.w = 0;
     const std::string inputSnapshot = m_input;
     m_request.output = m_input.data() + 4;
     EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    EXPECT_EQ(m_input, inputSnapshot); ExpectUnpublished();
+    EXPECT_EQ(m_input, inputSnapshot);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(object.transform.position, math::Vector3::ZERO, testkit::kTolerance);
 }
 
@@ -255,7 +339,9 @@ TEST_F(ManagedAiPoseTransferTest, StaticPoseDrivenBodyKeepsAiAuthorityAndConfirm
     physics::World world;
     scene::PhysicsSystem system;
     SystemContext context{m_scene, world, nullptr, nullptr, 1.0f / 60, 1.0f / 60, true, true};
-    Begin(); Add(&object, {3, 4, 5}); Prepare();
+    Begin();
+    Add(&object, {3, 4, 5});
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(object.transform.worldPosition, (math::Vector3{3, 4, 5}), testkit::kTolerance);
     system.Update(context);
@@ -264,7 +350,9 @@ TEST_F(ManagedAiPoseTransferTest, StaticPoseDrivenBodyKeepsAiAuthorityAndConfirm
     physics::RaycastHit hit;
     ASSERT_TRUE(world.Query().Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
     EXPECT_NEAR(hit.distance, 2.5f, 1.0e-4f);
-    Begin(); Add(&object, {6, 7, 8}); Prepare();
+    Begin();
+    Add(&object, {6, 7, 8});
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     // Late AI publication does not mutate the already confirmed Physics query state.
     ASSERT_TRUE(world.Query().Raycast({3, 4, 8}, {0, 0, -1}, 10, hit));
@@ -283,11 +371,16 @@ TEST_F(ManagedAiPoseTransferTest, PoseDrivenRequiresStaticOptInAndRetainsFailure
     auto& body = second.AddComponent<scene::RigidBodyComponent>();
     body.rigidBody = std::make_unique<physics::RigidBody>();
     body.rigidBody->m_isStatic = true;
-    Begin(); Add(&first, {1, 2, 3}); Add(&second, {4, 5, 6}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::PHYSICS_BODY); ExpectUnpublished();
+    Begin();
+    Add(&first, {1, 2, 3});
+    Add(&second, {4, 5, 6});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::PHYSICS_BODY);
+    ExpectUnpublished();
     body.poseDriven = true;
     body.rigidBody->m_isStatic = false;
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::PHYSICS_BODY); ExpectUnpublished();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::PHYSICS_BODY);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(first.transform.position, math::Vector3::ZERO, testkit::kTolerance);
     body.rigidBody->m_isStatic = true;
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
@@ -359,19 +452,31 @@ TEST_F(ManagedAiPoseTransferTest, SharedAncestorsPreserveInterleavedDuplicatesAn
     auto& first = m_scene.CreateGameObject("First");
     auto& second = m_scene.CreateGameObject("Second");
     auto& child = m_scene.CreateGameObject("InactiveChild");
-    ASSERT_TRUE(middle.SetParent(&root)); ASSERT_TRUE(parent.SetParent(&middle));
-    ASSERT_TRUE(first.SetParent(&parent)); ASSERT_TRUE(second.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&first));
+    ASSERT_TRUE(middle.SetParent(&root));
+    ASSERT_TRUE(parent.SetParent(&middle));
+    ASSERT_TRUE(first.SetParent(&parent));
+    ASSERT_TRUE(second.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&first));
     child.SetActive(false);
-    root.transform.position = {10, 3, -2}; root.transform.rotation = {0, 0, 0, 2};
-    middle.transform.position = {1, 2, 3}; middle.transform.scale = {-2, 3, 4};
+    root.transform.position = {10, 3, -2};
+    root.transform.rotation = {0, 0, 0, 2};
+    middle.transform.position = {1, 2, 3};
+    middle.transform.scale = {-2, 3, 4};
     middle.transform.rotation = math::Quaternion::FromEuler({0.2f, -0.4f, 0.3f});
-    parent.transform.position = {2, 1, -1}; parent.transform.rotation = math::Quaternion::FromEuler({-0.1f, 0.3f, 0.2f});
-    first.transform.scale = {1.5f, 2, 0.5f}; child.transform.position = {1, 0, 2};
+    parent.transform.position = {2, 1, -1};
+    parent.transform.rotation = math::Quaternion::FromEuler({-0.1f, 0.3f, 0.2f});
+    first.transform.scale = {1.5f, 2, 0.5f};
+    child.transform.position = {1, 0, 2};
     const math::Quaternion firstRotation = math::Quaternion::FromEuler({0.3f, -0.2f, 0.1f});
     const math::Quaternion secondRotation = math::Quaternion::FromEuler({-0.2f, 0.5f, 0.4f});
-    Begin(); Add(&first, {12, 15, 7}); Add(&second, {-4, 6, 2}, secondRotation); Add(&first, {3, 5, 11}, firstRotation); Prepare();
+    Begin();
+    Add(&first, {12, 15, 7});
+    Add(&second, {-4, 6, 2}, secondRotation);
+    Add(&first, {3, 5, 11}, firstRotation);
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(m_reply.index, 3u); EXPECT_EQ(m_reply.flags, 0u);
+    EXPECT_EQ(m_reply.index, 3u);
+    EXPECT_EQ(m_reply.flags, 0u);
     EXPECT_VEC3_NEAR(first.transform.worldPosition, (math::Vector3{3, 5, 11}), testkit::kTolerance);
     EXPECT_QUAT_NEAR(first.transform.worldRotation, firstRotation, testkit::kTolerance);
     EXPECT_VEC3_NEAR(second.transform.worldPosition, (math::Vector3{-4, 6, 2}), testkit::kTolerance);
@@ -392,26 +497,41 @@ TEST_F(ManagedAiPoseTransferTest, SharedAncestorArithmeticExpiresAfterFailedPack
     auto& first = m_scene.CreateGameObject("First");
     auto& second = m_scene.CreateGameObject("Second");
     auto& child = m_scene.CreateGameObject("OverflowChild");
-    ASSERT_TRUE(first.SetParent(&parent)); ASSERT_TRUE(second.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&second));
-    parent.transform.position = {10, 0, 0}; parent.transform.scale = {2, 1, 1};
+    ASSERT_TRUE(first.SetParent(&parent));
+    ASSERT_TRUE(second.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&second));
+    parent.transform.position = {10, 0, 0};
+    parent.transform.scale = {2, 1, 1};
     child.transform.position = {std::numeric_limits<float>::max(), 0, 0};
-    parent.transform.worldPosition = {99, 0, 0}; first.transform.worldPosition = {98, 0, 0}; second.transform.worldPosition = {97, 0, 0};
+    parent.transform.worldPosition = {99, 0, 0};
+    first.transform.worldPosition = {98, 0, 0};
+    second.transform.worldPosition = {97, 0, 0};
     const scene::Transform beforeParent = parent.transform, beforeFirst = first.transform, beforeSecond = second.transform, beforeChild = child.transform;
-    Begin(); Add(&first, {15, 0, 0}); Add(&second, {20, 0, 0}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    Begin();
+    Add(&first, {15, 0, 0});
+    Add(&second, {20, 0, 0});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(parent.transform.worldPosition, beforeParent.worldPosition, testkit::kTolerance);
     EXPECT_VEC3_NEAR(first.transform.worldPosition, beforeFirst.worldPosition, testkit::kTolerance);
     EXPECT_VEC3_NEAR(second.transform.worldPosition, beforeSecond.worldPosition, testkit::kTolerance);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, beforeChild.worldPosition, testkit::kTolerance);
-    parent.transform.position = {30, 4, 5}; parent.transform.scale = {2, 3, 4}; child.transform.position = {1, 0, 0};
-    Begin(); Add(&first, {50, 10, 17}); Add(&second, {60, 10, 17}); Prepare();
+    parent.transform.position = {30, 4, 5};
+    parent.transform.scale = {2, 3, 4};
+    child.transform.position = {1, 0, 0};
+    Begin();
+    Add(&first, {50, 10, 17});
+    Add(&second, {60, 10, 17});
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(parent.transform.worldPosition, (math::Vector3{30, 4, 5}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(parent.transform.worldScale, (math::Vector3{2, 3, 4}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(first.transform.position, (math::Vector3{10, 2, 3}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(second.transform.position, (math::Vector3{15, 2, 3}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{62, 10, 17}), testkit::kTolerance);
-    EXPECT_EQ(Status(0), scene::ManagedObjectStatus::VALID); EXPECT_EQ(Status(1), scene::ManagedObjectStatus::VALID);
+    EXPECT_EQ(Status(0), scene::ManagedObjectStatus::VALID);
+    EXPECT_EQ(Status(1), scene::ManagedObjectStatus::VALID);
 }
 
 /// @brief Shared ancestor arithmetic does not cross scenes with matching entity slots.
@@ -420,23 +540,32 @@ TEST_F(ManagedAiPoseTransferTest, SharedAncestorArithmeticDoesNotCrossScenesWith
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& first = m_scene.CreateGameObject("First");
     auto& second = m_scene.CreateGameObject("Second");
-    ASSERT_TRUE(first.SetParent(&parent)); ASSERT_TRUE(second.SetParent(&parent));
-    parent.transform.position = {100, 0, 0}; parent.transform.scale = {2, 3, 4};
-    Begin(); Add(&first, {110, 6, 12}); Add(&second, {120, 9, 16}); Prepare();
+    ASSERT_TRUE(first.SetParent(&parent));
+    ASSERT_TRUE(second.SetParent(&parent));
+    parent.transform.position = {100, 0, 0};
+    parent.transform.scale = {2, 3, 4};
+    Begin();
+    Add(&first, {110, 6, 12});
+    Add(&second, {120, 9, 16});
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     scene::Scene other;
     auto& otherParent = other.CreateGameObject("OtherParent");
     auto& otherFirst = other.CreateGameObject("OtherFirst");
     auto& otherSecond = other.CreateGameObject("OtherSecond");
-    ASSERT_TRUE(otherFirst.SetParent(&otherParent)); ASSERT_TRUE(otherSecond.SetParent(&otherParent));
+    ASSERT_TRUE(otherFirst.SetParent(&otherParent));
+    ASSERT_TRUE(otherSecond.SetParent(&otherParent));
     ASSERT_EQ(otherParent.GetID().index, parent.GetID().index);
     ASSERT_EQ(otherFirst.GetID().index, first.GetID().index);
     ASSERT_EQ(otherSecond.GetID().index, second.GetID().index);
-    otherParent.transform.position = {-20, 1, 5}; otherParent.transform.scale = {-2, 4, 0};
+    otherParent.transform.position = {-20, 1, 5};
+    otherParent.transform.scale = {-2, 4, 0};
     otherFirst.transform.scale = {1.5f, 2, 0.5f};
     std::vector<scene::GameObject*> objects{&otherFirst, &otherSecond};
-    Begin(); Add(nullptr, {-10, 9, 5}, math::Quaternion::Identity(), 1, other.GetRenderSceneGeneration());
-    Add(nullptr, {-4, 13, 5}, math::Quaternion::Identity(), 2, other.GetRenderSceneGeneration()); Prepare();
+    Begin();
+    Add(nullptr, {-10, 9, 5}, math::Quaternion::Identity(), 1, other.GetRenderSceneGeneration());
+    Add(nullptr, {-4, 13, 5}, math::Quaternion::Identity(), 2, other.GetRenderSceneGeneration());
+    Prepare();
     ASSERT_EQ(m_transfer.Run(other, m_request, m_reply, [](void* state, uint64_t token, scene::GameObject*& object) {
         const auto& targets = *static_cast<const std::vector<scene::GameObject*>*>(state);
         object = token && token <= targets.size() ? targets[static_cast<size_t>(token - 1)] : nullptr;
@@ -448,7 +577,8 @@ TEST_F(ManagedAiPoseTransferTest, SharedAncestorArithmeticDoesNotCrossScenesWith
     EXPECT_VEC3_NEAR(otherSecond.transform.worldPosition, (math::Vector3{-4, 13, 5}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(otherFirst.transform.scale, (math::Vector3{1.5f, 2, 0.5f}), testkit::kTolerance);
     EXPECT_VEC3_NEAR(parent.transform.worldPosition, (math::Vector3{100, 0, 0}), testkit::kTolerance);
-    EXPECT_EQ(Status(0), scene::ManagedObjectStatus::VALID); EXPECT_EQ(Status(1), scene::ManagedObjectStatus::VALID);
+    EXPECT_EQ(Status(0), scene::ManagedObjectStatus::VALID);
+    EXPECT_EQ(Status(1), scene::ManagedObjectStatus::VALID);
     EXPECT_EQ(m_output.back(), '\x7f');
 }
 /// @brief Warm world reuse repairs world caches and observes direct local and parent edits.
@@ -457,20 +587,34 @@ TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseRepairsWorldCachesAndObservesDir
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& target = m_scene.CreateGameObject("Fish");
     auto& child = m_scene.CreateGameObject("Bone");
-    ASSERT_TRUE(target.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&target));
-    parent.transform.scale = {-2, 3, 4}; child.transform.position = {1, 2, 3};
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    ASSERT_TRUE(target.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&target));
+    parent.transform.scale = {-2, 3, 4};
+    child.transform.position = {1, 2, 3};
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const scene::Transform expected = child.transform;
     parent.transform.SetWorldPosition({std::numeric_limits<float>::quiet_NaN(), parent.transform.worldPosition.y, parent.transform.worldPosition.z});
     target.transform.SetWorldScale({std::numeric_limits<float>::quiet_NaN(), target.transform.worldScale.y, target.transform.worldScale.z});
     child.transform.SetWorldRotation({child.transform.worldRotation.x, child.transform.worldRotation.y, child.transform.worldRotation.z, std::numeric_limits<float>::quiet_NaN()});
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, expected.worldPosition, testkit::kTolerance);
     EXPECT_QUAT_NEAR(child.transform.worldRotation, expected.worldRotation, testkit::kTolerance);
-    parent.transform.position = {20, 10, 5}; parent.transform.scale = {0, -2, 3};
-    child.transform.position = {-4, 2, 1}; child.transform.rotation = math::Quaternion::FromEuler({0.2f, 0.3f, 0.1f});
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
-    scene::Transform next = child.transform; scene::UpdateWorldTransform(next, &target.transform);
+    parent.transform.position = {20, 10, 5};
+    parent.transform.scale = {0, -2, 3};
+    child.transform.position = {-4, 2, 1};
+    child.transform.rotation = math::Quaternion::FromEuler({0.2f, 0.3f, 0.1f});
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    scene::Transform next = child.transform;
+    scene::UpdateWorldTransform(next, &target.transform);
     EXPECT_VEC3_NEAR(parent.transform.worldPosition, parent.transform.position, testkit::kTolerance);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, next.worldPosition, testkit::kTolerance);
     EXPECT_QUAT_NEAR(child.transform.worldRotation, next.worldRotation, testkit::kTolerance);
@@ -481,18 +625,35 @@ TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseRepairsWorldCachesAndObservesDir
 TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseDoesNotPublishAfterInvalidDescendantOrOverflow)
 {
     auto& target = m_scene.CreateGameObject("Fish");
-    auto& child = m_scene.CreateGameObject("Bone"); ASSERT_TRUE(child.SetParent(&target));
-    target.transform.scale = {2, 1, 1}; child.transform.position = {1, 2, 3};
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    auto& child = m_scene.CreateGameObject("Bone");
+    ASSERT_TRUE(child.SetParent(&target));
+    target.transform.scale = {2, 1, 1};
+    child.transform.position = {1, 2, 3};
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const scene::Transform before = target.transform;
     child.transform.rotation = {0, 0, 0, 0};
-    Begin(); Add(&target, {10, 20, 30}); Prepare(); EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    Begin();
+    Add(&target, {10, 20, 30});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(target.transform.position, before.position, testkit::kTolerance);
-    child.transform.rotation = math::Quaternion::Identity(); child.transform.position.x = std::numeric_limits<float>::max();
-    Begin(); Add(&target, {10, 20, 30}); Prepare(); EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    child.transform.rotation = math::Quaternion::Identity();
+    child.transform.position.x = std::numeric_limits<float>::max();
+    Begin();
+    Add(&target, {10, 20, 30});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(target.transform.worldPosition, before.worldPosition, testkit::kTolerance);
     child.transform.position = {1, 2, 3};
-    Begin(); Add(&target, {10, 20, 30}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {10, 20, 30});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{12, 22, 33}), testkit::kTolerance);
 }
 
@@ -500,13 +661,21 @@ TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseDoesNotPublishAfterInvalidDescen
 TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseDistinguishesRootAndIdentityParentForNonunitRotation)
 {
     auto& ancestor = m_scene.CreateGameObject("Ancestor");
-    auto& target = m_scene.CreateGameObject("Fish"); ASSERT_TRUE(target.SetParent(&ancestor));
+    auto& target = m_scene.CreateGameObject("Fish");
+    ASSERT_TRUE(target.SetParent(&ancestor));
     ancestor.transform.rotation = {0, 0, 0, 2};
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_FLOAT_EQ(ancestor.transform.worldRotation.w, 2.0f);
-    auto& outer = m_scene.CreateGameObject("IdentityParent"); ASSERT_TRUE(ancestor.SetParent(&outer));
+    auto& outer = m_scene.CreateGameObject("IdentityParent");
+    ASSERT_TRUE(ancestor.SetParent(&outer));
     ancestor.transform.rotation = {0, 0, 0, 2};
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_FLOAT_EQ(ancestor.transform.worldRotation.w, 1.0f);
     EXPECT_VEC3_NEAR(target.transform.worldPosition, (math::Vector3{4, 5, 6}), testkit::kTolerance);
 }
@@ -515,17 +684,28 @@ TEST_F(ManagedAiPoseTransferTest, WarmWorldReuseDistinguishesRootAndIdentityPare
 TEST_F(ManagedAiPoseTransferTest, StagedDescendantOverflowAfterMovementRemainsAtomicWithWarmTraversal)
 {
     auto& target = m_scene.CreateGameObject("Fish");
-    auto& child = m_scene.CreateGameObject("Bone"); ASSERT_TRUE(child.SetParent(&target));
+    auto& child = m_scene.CreateGameObject("Bone");
+    ASSERT_TRUE(child.SetParent(&target));
     child.transform.position = {1, 2, 3};
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const scene::Transform before = target.transform;
     const float large = std::numeric_limits<float>::max() * 0.75f;
     child.transform.position = {large, 0, 0};
-    Begin(); Add(&target, {large, 0, 0}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    Begin();
+    Add(&target, {large, 0, 0});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     EXPECT_VEC3_NEAR(target.transform.worldPosition, before.worldPosition, testkit::kTolerance);
-    child.transform.position = {1, 2, 3}; child.SetActive(false);
-    Begin(); Add(&target, {10, 20, 30}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    child.transform.position = {1, 2, 3};
+    child.SetActive(false);
+    Begin();
+    Add(&target, {10, 20, 30});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{11, 22, 33}), testkit::kTolerance);
 }
 
@@ -535,17 +715,26 @@ TEST_F(ManagedAiPoseTransferTest, SceneFlushUsesAiWorldMathWithoutIgnoringEdited
     auto& parent = m_scene.CreateGameObject("Parent");
     auto& target = m_scene.CreateGameObject("Fish");
     auto& child = m_scene.CreateGameObject("Bone");
-    ASSERT_TRUE(target.SetParent(&parent)); ASSERT_TRUE(child.SetParent(&target));
+    ASSERT_TRUE(target.SetParent(&parent));
+    ASSERT_TRUE(child.SetParent(&target));
     child.transform.position = {1, 2, 3};
-    Begin(); Add(&target, {4, 5, 6}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {4, 5, 6});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     child.transform.worldPosition = {99, 98, 97};
     scene::FlushWorldTransforms(m_scene);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{5, 7, 9}), testkit::kTolerance);
-    child.transform.position = {2, 3, 4}; parent.transform.position = {10, 0, 0};
+    child.transform.position = {2, 3, 4};
+    parent.transform.position = {10, 0, 0};
     scene::FlushWorldTransforms(m_scene);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{16, 8, 10}), testkit::kTolerance);
-    Begin(); Add(&target, {30, 40, 50}); Add(&parent, {1, 2, 3}); Prepare();
-    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT); ExpectUnpublished();
+    Begin();
+    Add(&target, {30, 40, 50});
+    Add(&parent, {1, 2, 3});
+    Prepare();
+    EXPECT_EQ(Run(), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
+    ExpectUnpublished();
     scene::FlushWorldTransforms(m_scene);
     EXPECT_VEC3_NEAR(child.transform.worldPosition, (math::Vector3{16, 8, 10}), testkit::kTolerance);
 }
@@ -554,12 +743,19 @@ TEST_F(ManagedAiPoseTransferTest, SceneFlushUsesAiWorldMathWithoutIgnoringEdited
 TEST_F(ManagedAiPoseTransferTest, SceneFlushDoesNotReuseWorldMathAcrossChangedRoundingControl)
 {
     const uint32_t saved = _mm_getcsr();
-    struct RestoreControl { uint32_t value; ~RestoreControl() { _mm_setcsr(value); } } restore{saved};
+    struct RestoreControl {
+        uint32_t value;
+        ~RestoreControl() { _mm_setcsr(value); }
+    } restore{saved};
     _mm_setcsr((saved & ~_MM_ROUND_MASK) | _MM_ROUND_NEAREST);
     auto& target = m_scene.CreateGameObject("Fish");
-    auto& child = m_scene.CreateGameObject("Bone"); ASSERT_TRUE(child.SetParent(&target));
+    auto& child = m_scene.CreateGameObject("Bone");
+    ASSERT_TRUE(child.SetParent(&target));
     child.transform.position = {0.00000001f, 0, 0};
-    Begin(); Add(&target, {1, 0, 0}); Prepare(); ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
+    Begin();
+    Add(&target, {1, 0, 0});
+    Prepare();
+    ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const float oldX = child.transform.worldPosition.x;
     _mm_setcsr((saved & ~_MM_ROUND_MASK) | _MM_ROUND_UP);
     scene::Transform expected = child.transform;
@@ -579,7 +775,9 @@ TEST_F(ManagedAiPoseTransferTest, ValidatedArithmeticReuseRepairsWorldWritesAndO
     parent.transform.scale = {-2, 0, 3};
     child.transform.position = {1, 2, 3};
     scene::FlushWorldTransforms(m_scene);
-    Begin(); Add(&parent, parent.transform.position, parent.transform.rotation); Prepare();
+    Begin();
+    Add(&parent, parent.transform.position, parent.transform.rotation);
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const auto expected = child.transform;
     child.transform.worldPosition = {-99, 99, 99};
@@ -609,7 +807,9 @@ TEST_F(ManagedAiPoseTransferTest, ArithmeticReuseInvalidatesForFloatingPointCont
     parent.transform.rotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, 0.31f);
     child.transform.position = {1.1f, 2.2f, 3.3f};
     scene::FlushWorldTransforms(m_scene);
-    Begin(); Add(&parent, parent.transform.position, parent.transform.rotation); Prepare();
+    Begin();
+    Add(&parent, parent.transform.position, parent.transform.rotation);
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     const unsigned original = _mm_getcsr();
     _mm_setcsr((original & ~0x6000u) | 0x4000u);
@@ -753,7 +953,9 @@ TEST_F(ManagedAiPoseTransferTest, RepeatedTargetStillRejectsIntermediateDescenda
     EXPECT_EQ(std::memcmp(&beforeParent, &parent.transform, sizeof(scene::Transform)), 0);
     EXPECT_EQ(std::memcmp(&beforeTarget, &target.transform, sizeof(scene::Transform)), 0);
     EXPECT_EQ(std::memcmp(&beforeChild, &child.transform, sizeof(scene::Transform)), 0);
-    Begin(); Add(&target, {0, 0, 0}); Prepare();
+    Begin();
+    Add(&target, {0, 0, 0});
+    Prepare();
     ASSERT_EQ(Run(), scene::ManagedBridgeStatus::OK);
     EXPECT_FLOAT_EQ(child.transform.worldPosition.x, large);
 }
@@ -772,7 +974,10 @@ TEST_F(ManagedAiPoseTransferTest, TopologyBuildObservesLateResolverHierarchyAndR
     oldParent.transform.position = {10, 0, 0};
     const auto oldParentBefore = oldParent.transform;
     child.transform.position = {1, 2, 3};
-    Begin(); Add(&first, {20, 30, 40}); Add(&second, {50, 60, 70}); Prepare();
+    Begin();
+    Add(&first, {20, 30, 40});
+    Add(&second, {50, 60, 70});
+    Prepare();
     struct ResolutionState {
         scene::GameObject* first;
         scene::GameObject* second;
@@ -825,7 +1030,9 @@ TEST_F(ManagedAiPoseTransferTest, ValidatedPoseFactorsMatchSetWorldPoseBitwise)
             scene::UpdateWorldTransform(parentExpected, nullptr);
         }
         auto& target = m_scene.CreateGameObject("Target");
-        if (parent) ASSERT_TRUE(target.SetParent(parent));
+        if (parent) {
+            ASSERT_TRUE(target.SetParent(parent));
+        }
         target.transform.position = {value * 0.1f, -value * 0.3f, value * 0.7f};
         target.transform.rotation = {value * 0.13f, -value * 0.27f, value * 0.39f, 1.75f};
         target.transform.scale = {1.25f, -0.0f, 0.75f};
@@ -852,7 +1059,10 @@ TEST_F(ManagedAiPoseTransferTest, ValidatedPoseFactorsMatchSetWorldPoseBitwise)
 TEST_F(ManagedAiPoseTransferTest, QuaternionFactorsDoNotCrossResolverFloatingPointControlChanges)
 {
     const uint32_t saved = _mm_getcsr();
-    struct RestoreControl { uint32_t value; ~RestoreControl() { _mm_setcsr(value); } } restore{saved};
+    struct RestoreControl {
+        uint32_t value;
+        ~RestoreControl() { _mm_setcsr(value); }
+    } restore{saved};
     _mm_setcsr((saved & ~_MM_ROUND_MASK) | _MM_ROUND_NEAREST);
     auto& first = m_scene.CreateGameObject("First");
     auto& second = m_scene.CreateGameObject("Second");
@@ -860,12 +1070,21 @@ TEST_F(ManagedAiPoseTransferTest, QuaternionFactorsDoNotCrossResolverFloatingPoi
     const math::Quaternion secondInput{-0.17f, 0.31f, 0.11f, 2.3f};
     const auto firstParsed = firstInput.Normalized();
     const auto firstBefore = first.transform, secondBefore = second.transform;
-    Begin(); Add(&first, {1.1f, 2.2f, 3.3f}, firstInput); Add(&second, {4.4f, 5.5f, 6.6f}, secondInput); Prepare();
-    struct ResolutionState { scene::GameObject* first; scene::GameObject* second; uint32_t control; } state{&first, &second, saved};
+    Begin();
+    Add(&first, {1.1f, 2.2f, 3.3f}, firstInput);
+    Add(&second, {4.4f, 5.5f, 6.6f}, secondInput);
+    Prepare();
+    struct ResolutionState {
+        scene::GameObject* first;
+        scene::GameObject* second;
+        uint32_t control;
+    } state{&first, &second, saved};
     ASSERT_EQ(m_transfer.Run(m_scene, m_request, m_reply,
         [](void* raw, uint64_t token, scene::GameObject*& object) {
             const auto& state = *static_cast<const ResolutionState*>(raw);
-            if (token == 2) _mm_setcsr((state.control & ~_MM_ROUND_MASK) | _MM_ROUND_UP);
+            if (token == 2) {
+                _mm_setcsr((state.control & ~_MM_ROUND_MASK) | _MM_ROUND_UP);
+            }
             object = token == 1 ? state.first : token == 2 ? state.second : nullptr;
             return scene::ManagedBridgeStatus::OK;
         }, &state), scene::ManagedBridgeStatus::OK);

@@ -31,7 +31,10 @@ struct CanvasEntry {
     UICanvas* canvas = nullptr;
     std::optional<asset::UIThemeStyle> theme;
 };
-struct Rect { math::Vector2 pos; math::Vector2 size; };
+struct Rect {
+    math::Vector2 pos;
+    math::Vector2 size;
+};
 /// @note この要素がクリップを張るか。Mask と Scroll View のどちらも中身を枠で切る。
 /// @note Scroll View も切るのは、切らないと枠の外へはみ出したぶんが見えてしまうため。
 inline bool ElementClipsChildren(GameObject& go)

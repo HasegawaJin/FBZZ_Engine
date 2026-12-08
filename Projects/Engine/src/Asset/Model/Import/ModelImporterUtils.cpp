@@ -71,10 +71,22 @@ math::Quaternion ToQuaternion(const aiQuaternion& q)
 math::Matrix4 ToMatrix4(const aiMatrix4x4& m, float unitScale)
 {
     math::Matrix4 result;
-    result.m[0][0] = m.a1; result.m[0][1] = m.a2; result.m[0][2] = m.a3; result.m[0][3] = m.a4 * unitScale;
-    result.m[1][0] = m.b1; result.m[1][1] = m.b2; result.m[1][2] = m.b3; result.m[1][3] = m.b4 * unitScale;
-    result.m[2][0] = m.c1; result.m[2][1] = m.c2; result.m[2][2] = m.c3; result.m[2][3] = m.c4 * unitScale;
-    result.m[3][0] = m.d1; result.m[3][1] = m.d2; result.m[3][2] = m.d3; result.m[3][3] = m.d4;
+    result.m[0][0] = m.a1;
+    result.m[0][1] = m.a2;
+    result.m[0][2] = m.a3;
+    result.m[0][3] = m.a4 * unitScale;
+    result.m[1][0] = m.b1;
+    result.m[1][1] = m.b2;
+    result.m[1][2] = m.b3;
+    result.m[1][3] = m.b4 * unitScale;
+    result.m[2][0] = m.c1;
+    result.m[2][1] = m.c2;
+    result.m[2][2] = m.c3;
+    result.m[2][3] = m.c4 * unitScale;
+    result.m[3][0] = m.d1;
+    result.m[3][1] = m.d2;
+    result.m[3][2] = m.d3;
+    result.m[3][3] = m.d4;
     return result;
 }
 

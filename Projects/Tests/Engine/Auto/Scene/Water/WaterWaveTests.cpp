@@ -37,14 +37,14 @@ asset::MaterialAsset SingleWaveMaterial(math::Vector2 direction, float amplitude
 {
     asset::MaterialAsset mat;
     for (int i = 0; i < 4; ++i)
-        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveAmplitude[i]] = { 0.0f }; });
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveDirection[0]] = { direction.x, direction.y }; });
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveAmplitude[0]] = { amplitude }; });
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveWavelength[0]] = { wavelength }; });
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveSteepness[0]] = { steepness }; });
+        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveAmplitude[i]] = {0.0f}; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveDirection[0]] = {direction.x, direction.y}; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveAmplitude[0]] = {amplitude}; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveWavelength[0]] = {wavelength}; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveSteepness[0]] = {steepness}; });
     // 位相と逆写像だけを見たいので «群» と «方向広がり» は切る。既定では 0.45 / 0.35 が入る。
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveGrouping]      = { 0.0f }; });
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveSpread]        = { 0.0f }; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveGrouping] = {0.0f}; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveSpread] = {0.0f}; });
     return mat;
 }
 
@@ -73,7 +73,7 @@ TEST(WaterWaves, AmplitudeScaleAndDisableApplyOnTopOfTheMaterial)
 TEST(WaterWaves, LegacyWindResponseDoesNotChangeAuthoredWaves)
 {
     asset::MaterialAsset mat = SingleWaveMaterial({ 1.0f, 0.0f }, 0.4f, 10.0f);
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWindResponse] = { 1.0f }; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWindResponse] = {1.0f}; });
     scene::WaterComponent water;
 
     scene::ResolveWaterWaves(water, &mat, { true, { 1.0f, 0.0f, 0.0f }, 10.0f });
@@ -106,7 +106,7 @@ TEST(WaterWaves, WindDoesNotRotateWaveDirections)
 {
     // 向きを回すと、原点から遠い点ほど位相が跳んで遠景の波が走る。
     asset::MaterialAsset mat = SingleWaveMaterial({ 1.0f, 0.0f }, 0.4f, 10.0f);
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWindResponse] = { 1.0f }; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWindResponse] = {1.0f}; });
     scene::WaterComponent water;
     scene::ResolveWaterWaves(water, &mat, { true, { 0.0f, 0.0f, 1.0f }, 10.0f });
     EXPECT_FLOAT_EQ(water.waves[0].direction.x, 1.0f);
@@ -119,8 +119,8 @@ TEST(WaterWaves, WindDoesNotRotateWaveDirections)
 TEST(WaterWaves, CurrentFollowsFlowDirectionAtCurrentSpeed)
 {
     asset::MaterialAsset mat;
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kFlowDirection] = { 0.0f, 2.0f }; });
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kCurrentSpeed]  = { 1.5f }; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kFlowDirection] = {0.0f, 2.0f}; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kCurrentSpeed] = {1.5f}; });
     scene::WaterComponent water;
     scene::ResolveWaterWaves(water, &mat, {});
     EXPECT_NEAR(water.current.x, 0.0f, 1.0e-6f);
@@ -132,7 +132,7 @@ TEST(WaterWaves, NoCurrentWithoutCurrentSpeed)
 {
     // flowDirection は見た目 (さざ波の流れ) にも使う。速さを入れない限り物体は押さない。
     asset::MaterialAsset mat;
-    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kFlowDirection] = { 1.0f, 0.0f }; });
+    EditMaterialAuthoring(mat, [&](auto& values) { values.params[kFlowDirection] = {1.0f, 0.0f}; });
     scene::WaterComponent water;
     scene::ResolveWaterWaves(water, &mat, {});
     EXPECT_FLOAT_EQ(water.current.Length(), 0.0f);
@@ -192,10 +192,10 @@ TEST(WaterWaves, SteepWavesStayBoundedWhenTheInverseIsNotUnique)
         { 0.27f, 0.10f }, { -0.13f, 0.45f }, { 0.29f, -0.70f }, { -0.66f, 0.27f }
     };
     for (int i = 0; i < 4; ++i) {
-        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveDirection[i]] = { dirs[i].x, dirs[i].y }; });
-        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveAmplitude[i]] = { amplitudes[i] }; });
-        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveWavelength[i]] = { wavelengths[i] }; });
-        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveSteepness[i]] = { steepness[i] }; });
+        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveDirection[i]] = {dirs[i].x, dirs[i].y}; });
+        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveAmplitude[i]] = {amplitudes[i]}; });
+        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveWavelength[i]] = {wavelengths[i]}; });
+        EditMaterialAuthoring(mat, [&](auto& values) { values.params[kWaveSteepness[i]] = {steepness[i]}; });
     }
     scene::WaterComponent water;
     scene::ResolveWaterWaves(water, &mat, {});

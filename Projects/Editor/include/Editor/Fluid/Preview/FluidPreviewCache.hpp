@@ -13,7 +13,10 @@
 #include <cstdint>
 #include <memory>
 
-namespace fbzz::renderer { class ResourceManager; class IImGuiRenderer; }
+namespace fbzz::renderer {
+class ResourceManager;
+class IImGuiRenderer;
+}
 namespace fbzz::asset { struct FluidFrameImage; }
 
 namespace fbzz::editor {

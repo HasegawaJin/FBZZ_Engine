@@ -254,9 +254,7 @@ void ReflectRender(scene::IReflector& r, ProjectSettings& settings)
     renderer::RenderSettings& render = settings.render;
     r.BeginObject("render");
 
-    util::NamedEnumField(r, "pipeline", render.pipeline,
-        [](renderer::RenderingPipeline value) { return renderer::RENDERING_PIPELINE_TABLE.ToCString(value, "Forward"); },
-        [&render](std::string_view text) { return renderer::RENDERING_PIPELINE_TABLE.FromStringOr(text, render.pipeline); });
+    util::NamedEnumField(r, "pipeline", render.pipeline, [](renderer::RenderingPipeline value) { return renderer::RENDERING_PIPELINE_TABLE.ToCString(value, "Forward"); }, [&render](std::string_view text) { return renderer::RENDERING_PIPELINE_TABLE.FromStringOr(text, render.pipeline); });
     util::NamedEnumField(r, "mode", render.modeRequest.mode, RenderModeToString, RenderModeFromString);
     util::NamedEnumField(r, "pathProfile", render.modeRequest.pathProfile, PathProfileToString, PathProfileFromString);
     r.Field(KEY_RAY_SHADOW, render.modeRequest.rayShadow);

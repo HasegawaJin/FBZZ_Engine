@@ -11,7 +11,10 @@
 
 namespace fbzz::renderer {
 
-std::string_view MeshTrailRenderPass::Name() const { return "MeshTrail"; }
+std::string_view MeshTrailRenderPass::Name() const
+{
+    return "MeshTrail";
+}
 
 void MeshTrailRenderPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

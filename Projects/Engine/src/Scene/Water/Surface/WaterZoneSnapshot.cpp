@@ -446,8 +446,7 @@ bool SubtractByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangl
     current.swap(fragments);
     for (const Polygon2& polygon : current) {
         std::vector<std::uint32_t> candidates;
-        if (!index.Query(Bounds(polygon), epsilon,
-                [&](std::uint32_t i) { candidates.push_back(i); return true; }, work)) {
+        if (!index.Query(Bounds(polygon), epsilon, [&](std::uint32_t i) { candidates.push_back(i); return true; }, work)) {
             return false;
         }
         std::sort(candidates.begin(), candidates.end());
@@ -489,8 +488,7 @@ bool SplitByIndex(std::vector<Polygon2>& fragments, const std::vector<Triangle2>
     current.swap(fragments);
     for (const Polygon2& polygon : current) {
         std::vector<std::uint32_t> candidates;
-        if (!index.Query(Bounds(polygon), epsilon,
-                [&](std::uint32_t i) { candidates.push_back(i); return true; }, work)) {
+        if (!index.Query(Bounds(polygon), epsilon, [&](std::uint32_t i) { candidates.push_back(i); return true; }, work)) {
             return false;
         }
         std::sort(candidates.begin(), candidates.end());
@@ -1246,7 +1244,7 @@ bool BuildWaterZoneSnapshot(std::span<const WaterZoneSource> sources,
     const double epsilon = (std::max)(1.0e-12,
         coordinateScale * std::numeric_limits<double>::epsilon() * 64.0);
     const bool followsRiver = !mouths.empty() && std::all_of(mouths.begin(), mouths.end(),
-        [](const WaterZoneMouthInput& mouth) { return mouth.riverEndpointDistance >= 0.0f; });
+                                                     [](const WaterZoneMouthInput& mouth) { return mouth.riverEndpointDistance >= 0.0f; });
     std::size_t work = 0;
     std::vector<TriangleIndex> sourceIndices(sources.size());
     for (std::size_t sourceIndex = 0; sourceIndex < sources.size(); ++sourceIndex)

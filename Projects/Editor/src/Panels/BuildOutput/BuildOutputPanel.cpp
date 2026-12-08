@@ -40,10 +40,18 @@ std::string RecordLabel(const BuildRecord& rec)
 {
     const char* mark = "...";
     switch (rec.result) {
-        case BuildRecord::Result::Success:   mark = "OK";     break;
-        case BuildRecord::Result::Failed:    mark = "FAIL";   break;
-        case BuildRecord::Result::Cancelled: mark = "CANCEL"; break;
-        case BuildRecord::Result::Building:  mark = "...";    break;
+    case BuildRecord::Result::Success:
+        mark = "OK";
+        break;
+    case BuildRecord::Result::Failed:
+        mark = "FAIL";
+        break;
+    case BuildRecord::Result::Cancelled:
+        mark = "CANCEL";
+        break;
+    case BuildRecord::Result::Building:
+        mark = "...";
+        break;
     }
     char buf[128];
     std::snprintf(buf, sizeof(buf), "%s  %-6s  %s  %dE %dW  (%.1fs)",
@@ -94,9 +102,15 @@ void BuildOutputPanel::SyncDiagnostics(const BuildRecord* rec)
     }
 
     switch (rec->result) {
-        case BuildRecord::Result::Building: m_diagView.SetEmptyText("No diagnostics yet."); break;
-        case BuildRecord::Result::Success:  m_diagView.SetEmptyText("Build succeeded - no diagnostics."); break;
-        default:                            m_diagView.SetEmptyText("No diagnostics."); break;
+    case BuildRecord::Result::Building:
+        m_diagView.SetEmptyText("No diagnostics yet.");
+        break;
+    case BuildRecord::Result::Success:
+        m_diagView.SetEmptyText("Build succeeded - no diagnostics.");
+        break;
+    default:
+        m_diagView.SetEmptyText("No diagnostics.");
+        break;
     }
 
     if (rec->diagnostics.size() == m_diagCount) {
@@ -287,12 +301,14 @@ void BuildOutputPanel::DrawManagedBuildStatus(EditorContext& ctx)
     if (ImGui::SmallButton("前の診断")) {
         --m_managedDiagnosticPage;
     }
-    ImGui::EndDisabled(); ImGui::SameLine();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
     ImGui::BeginDisabled(m_managedDiagnosticPage + 1 >= pageCount);
     if (ImGui::SmallButton("次の診断")) {
         ++m_managedDiagnosticPage;
     }
-    ImGui::EndDisabled(); ImGui::SameLine();
+    ImGui::EndDisabled();
+    ImGui::SameLine();
     const std::size_t firstDiagnostic = m_managedDiagnosticPage * diagnosticPageSize;
     const std::size_t lastDiagnostic = std::min(request.diagnostics.size(), firstDiagnostic + diagnosticPageSize);
     ImGui::Text("%zu / %zu", m_managedDiagnosticPage + 1, pageCount);

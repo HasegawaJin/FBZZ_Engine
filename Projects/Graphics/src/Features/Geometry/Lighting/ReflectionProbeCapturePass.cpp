@@ -357,7 +357,9 @@ bool CaptureReflectionProbe(RenderPassContext& ctx, const RenderReflectionProbeI
         return false;
     }
     resources.Update(h.lightCB, &ctx.Lighting().lightData, sizeof(ctx.Lighting().lightData));
-    PostProcCB post{}; post.exposure = 1; post.time = ctx.time;
+    PostProcCB post{};
+    post.exposure = 1;
+    post.time = ctx.time;
     resources.Update(h.postprocCB, &post, sizeof(post));
     resources.Update(h.atmosphereCB, &input.atmosphere, sizeof(input.atmosphere));
     const auto projection = math::Matrix4::Perspective(

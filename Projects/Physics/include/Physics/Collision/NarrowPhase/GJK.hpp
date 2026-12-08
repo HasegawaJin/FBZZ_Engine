@@ -33,19 +33,29 @@ namespace fbzz::physics
 
         void Set(const Vertex& a)
         {
-            verts[0] = a; size = 1;
+            verts[0] = a;
+            size = 1;
         }
         void Set(const Vertex& a, const Vertex& b)
         {
-            verts[0] = a; verts[1] = b; size = 2;
+            verts[0] = a;
+            verts[1] = b;
+            size = 2;
         }
         void Set(const Vertex& a, const Vertex& b, const Vertex& c)
         {
-            verts[0] = a; verts[1] = b; verts[2] = c; size = 3;
+            verts[0] = a;
+            verts[1] = b;
+            verts[2] = c;
+            size = 3;
         }
         void Set(const Vertex& a, const Vertex& b, const Vertex& c, const Vertex& d)
         {
-            verts[0] = a; verts[1] = b; verts[2] = c; verts[3] = d; size = 4;
+            verts[0] = a;
+            verts[1] = b;
+            verts[2] = c;
+            verts[3] = d;
+            size = 4;
         }
     };
 

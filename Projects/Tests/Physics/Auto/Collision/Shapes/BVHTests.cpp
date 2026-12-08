@@ -58,7 +58,9 @@ std::set<uint32_t> BruteForceQuery(const std::vector<physics::Triangle>& triangl
 {
     std::set<uint32_t> hits;
     for (const physics::Triangle& tri : triangles) {
-        if (BoundsOf(tri).Overlaps(query)) hits.insert(tri.index);
+        if (BoundsOf(tri).Overlaps(query)) {
+            hits.insert(tri.index);
+        }
     }
     return hits;
 }

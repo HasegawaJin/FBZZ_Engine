@@ -22,7 +22,10 @@
 namespace fbzz::renderer {
 class IRenderer;
 class ResourceManager;
-namespace prepared_skinning_detail { class NativeWork; struct TicketFactory; }
+namespace prepared_skinning_detail {
+class NativeWork;
+struct TicketFactory;
+}
 
 /// @note source は元の SkinnedVertex バッファ。output は空を渡し、内部 pool の専用 Vertex 出力を取得する。
 /// @note sourceVersion は native 内容版であり、CPU 転送要求の受理版ではない。

@@ -129,7 +129,10 @@ bool BakeDistributionTexture(const std::string& sourcePath, std::string& outErro
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
     const auto time = error ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(path, error);
-    if (error) { outError = error.message(); return false; }
+    if (error) {
+        outError = error.message();
+        return false;
+    }
     renderer::DecodedTextureRGBA8 decoded;
     const auto settings = renderer::ResolveTextureMipSettings(settingsSourcePath.empty() ? sourcePath : settingsSourcePath);
     if (!renderer::DecodeTextureFileRGBA8(sourcePath, decoded, &outError)

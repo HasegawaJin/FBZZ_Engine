@@ -31,18 +31,23 @@ protected:
         m_scene.GetGameObject(m_ids[0])->AddComponent<scene::SpriteRendererComponent>().materialPath.clear();
         m_ids[1] = m_scene.CreateGameObject("Line").GetID();
         auto& line = m_scene.GetGameObject(m_ids[1])->AddComponent<scene::LineRendererComponent>();
-        line.points = {{0,0,0},{1,0,0}}; line.billboard = false; line.materialPath.clear();
+        line.points = {{0, 0, 0}, {1, 0, 0}};
+        line.billboard = false;
+        line.materialPath.clear();
         m_ids[2] = m_scene.CreateGameObject("Procedural").GetID();
         auto& procedural = m_scene.GetGameObject(m_ids[2])->AddComponent<scene::ProceduralMeshComponent>();
         procedural.builder.AddQuad(math::Vector3::ZERO, math::Vector3::RIGHT, math::Vector3::UP);
-        procedural.dirty = scene::MeshDirty::All; procedural.materialPath.clear();
+        procedural.dirty = scene::MeshDirty::All;
+        procedural.materialPath.clear();
         m_ids[3] = m_scene.CreateGameObject("Cloth").GetID();
         auto& cloth = m_scene.GetGameObject(m_ids[3])->AddComponent<scene::ClothComponent>();
-        cloth.segments = 2; cloth.materialPath.clear();
+        cloth.segments = 2;
+        cloth.materialPath.clear();
     }
     void TearDown() override
     {
-        m_scene.Clear(); m_resources.reset();
+        m_scene.Clear();
+        m_resources.reset();
         EXPECT_EQ(m_device.m_buffersAlive, 0u);
         EngineFixture::TearDown();
     }
@@ -63,14 +68,17 @@ protected:
     {
         for (const auto id : m_ids) {
             const auto* view = m_scene.GetComponent<scene::MeshRenderer>(id);
-            ASSERT_NE(view, nullptr); ASSERT_NE(view->mesh, nullptr);
+            ASSERT_NE(view, nullptr);
+            ASSERT_NE(view->mesh, nullptr);
             const auto& mesh = *view->mesh;
-            ASSERT_GT(mesh.vertexCount, 0u); ASSERT_GT(mesh.indexCount, 0u);
+            ASSERT_GT(mesh.vertexCount, 0u);
+            ASSERT_GT(mesh.indexCount, 0u);
             EXPECT_EQ(mesh.vertexBuffer.owner, resources.GetInstanceId());
             EXPECT_EQ(mesh.indexBuffer.owner, resources.GetInstanceId());
             const auto* vertices = resources.Get(mesh.vertexBuffer);
             const auto* indices = resources.Get(mesh.indexBuffer);
-            ASSERT_NE(vertices, nullptr); ASSERT_NE(indices, nullptr);
+            ASSERT_NE(vertices, nullptr);
+            ASSERT_NE(indices, nullptr);
             std::vector<uint32_t> transferred(mesh.indexCount);
             ASSERT_TRUE(indices->CopyData(0, transferred.size() * sizeof(uint32_t), transferred.data()));
             EXPECT_EQ(transferred, mesh.cpuIndices);
@@ -89,7 +97,9 @@ protected:
 /// @brief Rebuilds all mesh kinds after reset without authoring changes.
 TEST_F(RuntimeMeshOwnershipTest, RebuildsAllMeshKindsAfterResetWithoutAuthoringChanges)
 {
-    Tick(*m_resources); ChangeGeometry(); Tick(*m_resources);
+    Tick(*m_resources);
+    ChangeGeometry();
+    Tick(*m_resources);
     ASSERT_EQ(m_device.m_buffersAlive, 16u);
     m_resources->Lifetime().Reset();
     EXPECT_EQ(m_device.m_buffersAlive, 0u);
@@ -102,13 +112,17 @@ TEST_F(RuntimeMeshOwnershipTest, RebuildsAllMeshKindsAfterResetWithoutAuthoringC
 /// @brief Returns both slots to previous manager when switching back and forth.
 TEST_F(RuntimeMeshOwnershipTest, ReturnsBothSlotsToPreviousManagerWhenSwitchingBackAndForth)
 {
-    Tick(*m_resources); ChangeGeometry(); Tick(*m_resources);
+    Tick(*m_resources);
+    ChangeGeometry();
+    Tick(*m_resources);
     testkit::ResourceTrackingRenderer otherDevice;
     renderer::ResourceManager other(otherDevice);
     Tick(other);
-    EXPECT_EQ(m_device.m_buffersAlive, 0u); ExpectPublishedMeshes(other);
+    EXPECT_EQ(m_device.m_buffersAlive, 0u);
+    ExpectPublishedMeshes(other);
     Tick(*m_resources);
-    EXPECT_EQ(otherDevice.m_buffersAlive, 0u); ExpectPublishedMeshes(*m_resources);
+    EXPECT_EQ(otherDevice.m_buffersAlive, 0u);
+    ExpectPublishedMeshes(*m_resources);
 }
 
 /// @brief Rebuilds when previous manager has already ended.
@@ -118,7 +132,8 @@ TEST_F(RuntimeMeshOwnershipTest, RebuildsWhenPreviousManagerHasAlreadyEnded)
     m_resources.reset();
     testkit::ResourceTrackingRenderer otherDevice;
     renderer::ResourceManager other(otherDevice);
-    Tick(other); ExpectPublishedMeshes(other);
+    Tick(other);
+    ExpectPublishedMeshes(other);
     m_scene.Clear();
     EXPECT_EQ(otherDevice.m_buffersAlive, 0u);
 }
@@ -139,13 +154,15 @@ TEST_F(RuntimeMeshOwnershipTest, RebuildsReleasedBuffersEvenWithoutAManagerReset
 TEST_F(RuntimeMeshOwnershipTest, RetriesFailedAllocationWithoutPublishingPartialMeshes)
 {
     Tick(*m_resources);
-    m_resources->Lifetime().Reset(); m_device.m_failIndexAfter = 0;
+    m_resources->Lifetime().Reset();
+    m_device.m_failIndexAfter = 0;
     Tick(*m_resources);
     EXPECT_EQ(m_device.m_buffersAlive, 0u);
     for (const auto id : m_ids) EXPECT_EQ(m_scene.GetComponent<scene::MeshRenderer>(id)->mesh, nullptr);
     EXPECT_NE(m_scene.GetComponent<scene::ProceduralMeshComponent>(m_ids[2])->dirty, scene::MeshDirty::None);
     m_device.m_failIndexAfter = -1;
-    Tick(*m_resources); ExpectPublishedMeshes(*m_resources);
+    Tick(*m_resources);
+    ExpectPublishedMeshes(*m_resources);
     EXPECT_EQ(m_device.m_buffersAlive, 8u);
 }
 
@@ -155,12 +172,14 @@ TEST_F(RuntimeMeshOwnershipTest, PreservesPreviousPublishedSlotUntilReplacementA
     Tick(*m_resources);
     std::array<const renderer::Mesh*,4> previous;
     for (size_t i = 0; i < m_ids.size(); ++i) previous[i] = m_scene.GetComponent<scene::MeshRenderer>(m_ids[i])->mesh;
-    ChangeGeometry(); m_device.m_failVertexAfter = 0;
+    ChangeGeometry();
+    m_device.m_failVertexAfter = 0;
     Tick(*m_resources);
     for (size_t i = 0; i < m_ids.size(); ++i) EXPECT_EQ(m_scene.GetComponent<scene::MeshRenderer>(m_ids[i])->mesh, previous[i]);
     EXPECT_EQ(m_device.m_buffersAlive, 8u);
     m_device.m_failVertexAfter = -1;
-    Tick(*m_resources); ExpectPublishedMeshes(*m_resources);
+    Tick(*m_resources);
+    ExpectPublishedMeshes(*m_resources);
     for (size_t i = 0; i < m_ids.size(); ++i) EXPECT_NE(m_scene.GetComponent<scene::MeshRenderer>(m_ids[i])->mesh, previous[i]);
 }
 
@@ -171,8 +190,10 @@ TEST_F(RuntimeMeshOwnershipTest, KeepsClothSimulationStateWhenOnlyGpuOwnershipCh
     auto* cloth = m_scene.GetComponent<scene::ClothComponent>(m_ids[3]);
     const auto before = cloth->runtime.solver.Positions();
     ASSERT_TRUE(cloth->runtime.initialized);
-    m_resources->Lifetime().Reset(); Tick(*m_resources);
-    ASSERT_TRUE(cloth->runtime.initialized); EXPECT_FALSE(cloth->runtime.failed);
+    m_resources->Lifetime().Reset();
+    Tick(*m_resources);
+    ASSERT_TRUE(cloth->runtime.initialized);
+    EXPECT_FALSE(cloth->runtime.failed);
     const auto& after = cloth->runtime.solver.Positions();
     ASSERT_EQ(after.size(), before.size());
     for (size_t i = 0; i < after.size(); ++i) EXPECT_VEC3_NEAR(after[i], before[i], testkit::kTolerance);

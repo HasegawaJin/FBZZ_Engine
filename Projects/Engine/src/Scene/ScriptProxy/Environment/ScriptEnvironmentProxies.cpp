@@ -195,7 +195,8 @@ bool ScriptTerrainProxy::TryGetFloorWorld(const math::Vector3& reference, float 
     if (!TrySampleTerrainFloorWorld(*terrain, script->m_gameObject->transform, reference, maxDistance, sample)) {
         return false;
     }
-    position = sample.position; normal = sample.normal;
+    position = sample.position;
+    normal = sample.normal;
     return true;
 }
 
@@ -210,7 +211,8 @@ bool ScriptTerrainProxy::TryGetCeilingWorld(const math::Vector3& reference, floa
     if (!TrySampleTerrainCeilingWorld(*terrain, script->m_gameObject->transform, reference, maxDistance, sample)) {
         return false;
     }
-    position = sample.position; normal = sample.normal;
+    position = sample.position;
+    normal = sample.normal;
     return true;
 }
 

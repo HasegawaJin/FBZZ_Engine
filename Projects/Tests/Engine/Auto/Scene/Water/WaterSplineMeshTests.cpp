@@ -83,7 +83,9 @@ TEST_F(WaterSplineMeshTest, LongReachDoesNotSubdivideAlreadyDenseUpstreamTriangl
     EXPECT_LE(mesh.maximumWorldEdgeLength, 5.0f);
     size_t upstreamVertices = 0;
     for (const auto& vertex : mesh.vertices) {
-        if (vertex.worldPosition.x < 4.0f) ++upstreamVertices;
+        if (vertex.worldPosition.x < 4.0f) {
+            ++upstreamVertices;
+        }
     }
     EXPECT_EQ(upstreamVertices, 4u);
 }

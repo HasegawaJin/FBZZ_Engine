@@ -475,8 +475,10 @@ std::shared_ptr<const renderer::RenderInputs> PublishCompletedSkinningOutputs(Re
     for (uint32_t itemIndex : preparedItemIndices) {
         const auto& item = context.renderInputs->items[itemIndex];
         const auto write = findCurrentWrite(item);
-        if (item.Geometry().deformedVertexBuffer != (write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{})
-            || item.Geometry().deformedContentVersion != (write.recorded ? write.resultingVersion : 0)) { hasChangedOutput = true; break; }
+        if (item.Geometry().deformedVertexBuffer != (write.recorded ? write.output : renderer::ResourceHandle<renderer::BufferTag>{}) || item.Geometry().deformedContentVersion != (write.recorded ? write.resultingVersion : 0)) {
+            hasChangedOutput = true;
+            break;
+        }
     }
     if (!hasChangedOutput) {
         return {};

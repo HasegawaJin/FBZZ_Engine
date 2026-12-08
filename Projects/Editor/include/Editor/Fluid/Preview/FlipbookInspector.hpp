@@ -10,7 +10,10 @@
 #include <vector>
 
 namespace fbzz::asset { struct MaterialAssetAuthoring; }
-namespace fbzz::renderer { class ResourceManager; class IImGuiRenderer; }
+namespace fbzz::renderer {
+class ResourceManager;
+class IImGuiRenderer;
+}
 
 namespace fbzz::editor {
 

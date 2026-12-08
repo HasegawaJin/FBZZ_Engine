@@ -88,7 +88,9 @@ TEST(FluidLiquid3DTest, PackedVolumeMarksLiquidOnlyWhereParticlesAre)
     int liquidCells = 0;
     bool consistent = true;
     for (const auto& cell : volume.medium) {
-        if (cell.w == 1.0f) ++liquidCells;
+        if (cell.w == 1.0f) {
+            ++liquidCells;
+        }
         consistent &= (cell.w == 1.0f) == (cell.x > 0.0f);
     }
     EXPECT_GT(liquidCells, 0);
@@ -115,8 +117,11 @@ TEST(FluidLiquid3DTest, ParticlesCarryTheirSourceColorKeyIntoTheVolume)
     ASSERT_FALSE(solver.Particles().empty());
     std::size_t keyedParticles = 0;
     for (const auto& particle : solver.Particles()) {
-        if (particle.colorKey == 1.0f) ++keyedParticles;
-        else EXPECT_EQ(particle.colorKey, 0.0f);
+        if (particle.colorKey == 1.0f) {
+            ++keyedParticles;
+        } else {
+            EXPECT_EQ(particle.colorKey, 0.0f);
+        }
     }
     EXPECT_GT(keyedParticles, 0u);
     EXPECT_LT(keyedParticles, solver.Particles().size());

@@ -60,13 +60,20 @@ bool IsTextureCategory(ImportCategory category)
 const char* ImportCategoryLabel(ImportCategory category)
 {
     switch (category) {
-    case ImportCategory::None:            return "Unknown";
-    case ImportCategory::Model:           return "Model";
-    case ImportCategory::Texture:         return "Texture";
-    case ImportCategory::TextureHdr:      return "Texture (HDR)";
-    case ImportCategory::TexturePrebaked: return "Texture (Prebaked DDS)";
-    case ImportCategory::Audio:           return "Audio";
-    case ImportCategory::Native:          return "Asset";
+    case ImportCategory::None:
+        return "Unknown";
+    case ImportCategory::Model:
+        return "Model";
+    case ImportCategory::Texture:
+        return "Texture";
+    case ImportCategory::TextureHdr:
+        return "Texture (HDR)";
+    case ImportCategory::TexturePrebaked:
+        return "Texture (Prebaked DDS)";
+    case ImportCategory::Audio:
+        return "Audio";
+    case ImportCategory::Native:
+        return "Asset";
     }
     return "Unknown";
 }

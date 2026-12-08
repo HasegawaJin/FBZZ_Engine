@@ -133,7 +133,10 @@ struct AnimationMaskDefinition {
 
 };
 
-struct AnimationSlotDefinition { float fadeInDuration = 0.15f; float fadeOutDuration = 0.15f; };
+struct AnimationSlotDefinition {
+    float fadeInDuration = 0.15f;
+    float fadeOutDuration = 0.15f;
+};
 
 struct AnimationStateDefinition {
     std::string                      name; ///< 同じレイヤー内で遷移先を照合する状態名。

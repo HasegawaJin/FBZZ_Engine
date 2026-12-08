@@ -27,33 +27,68 @@ namespace {
 /// @note 既存 IAudioDevice 境界だけを記録する。減衰・voice 選択・fade は製品の処理を使う。
 class SourceRecordingDevice final : public audio::IAudioDevice {
 public:
-    struct Voice { bool playing = true, paused = false, loop = false; float volume = 1, pitch = 1, pan = 0, cutoff = 1; };
+    struct Voice {
+        bool playing = true, paused = false, loop = false;
+        float volume = 1, pitch = 1, pan = 0, cutoff = 1;
+    };
     std::unordered_map<uint32_t, Voice> voices;
     uint32_t next = 1;
     size_t invalidOperations = 0, busVolumeWrites = 0, busFilterWrites = 0;
     bool Init() override { return true; }
     void Shutdown() override { voices.clear(); }
-    bool RebuildBuses(const audio::BusDesc*, size_t) override { voices.clear(); return true; }
+    bool RebuildBuses(const audio::BusDesc*, size_t) override
+    {
+        voices.clear();
+        return true;
+    }
     void SetBusVolume(audio::BusIndex, float) override { ++busVolumeWrites; }
     void SetBusLowPass(audio::BusIndex, float) override { ++busFilterWrites; }
     void SetBusReverb(audio::BusIndex, float, float, float) override {}
     uint32_t PlayBuffer(const void*, size_t, const audio::WaveFormat&, bool loop, audio::BusIndex) override {
-        const uint32_t id = next++; voices[id].loop = loop; return id;
+        const uint32_t id = next++;
+        voices[id].loop = loop;
+        return id;
     }
     uint32_t PlayStream(const std::string&, bool loop, audio::BusIndex bus) override { return PlayBuffer(nullptr, 0, {}, loop, bus); }
     void StopBuffer(uint32_t id) override { voices.erase(id); }
     template<typename F> void Edit(uint32_t id, F edit) {
-        const auto it = voices.find(id); if (it != voices.end()) edit(it->second); else ++invalidOperations;
+        const auto it = voices.find(id);
+        if (it != voices.end()) {
+            edit(it->second);
+        } else {
+            ++invalidOperations;
+        }
     }
-    void PauseBuffer(uint32_t id) override { Edit(id, [](Voice& v) { v.paused = true; }); }
-    void ResumeBuffer(uint32_t id) override { Edit(id, [](Voice& v) { v.paused = false; }); }
-    void SetVolume(uint32_t id, float v) override { Edit(id, [v](Voice& x) { x.volume = v; }); }
-    void SetPitch(uint32_t id, float v) override { Edit(id, [v](Voice& x) { x.pitch = v; }); }
-    void SetPan(uint32_t id, float v) override { Edit(id, [v](Voice& x) { x.pan = v; }); }
-    void SetLowPass(uint32_t id, float v) override { Edit(id, [v](Voice& x) { x.cutoff = v; }); }
+    void PauseBuffer(uint32_t id) override
+    {
+        Edit(id, [](Voice& v) { v.paused = true; });
+    }
+    void ResumeBuffer(uint32_t id) override
+    {
+        Edit(id, [](Voice& v) { v.paused = false; });
+    }
+    void SetVolume(uint32_t id, float v) override
+    {
+        Edit(id, [v](Voice& x) { x.volume = v; });
+    }
+    void SetPitch(uint32_t id, float v) override
+    {
+        Edit(id, [v](Voice& x) { x.pitch = v; });
+    }
+    void SetPan(uint32_t id, float v) override
+    {
+        Edit(id, [v](Voice& x) { x.pan = v; });
+    }
+    void SetLowPass(uint32_t id, float v) override
+    {
+        Edit(id, [v](Voice& x) { x.cutoff = v; });
+    }
     void SetSend(uint32_t id, audio::BusIndex, float) override { Edit(id, [](Voice&) {}); }
     bool IsPlaying(uint32_t id) const override {
-        const auto it = voices.find(id); if (it == voices.end()) return false;
+        const auto it = voices.find(id);
+        if (it == voices.end()) {
+            return false;
+        }
         return it->second.playing;
     }
     void PruneFinishedVoices() override {
@@ -70,24 +105,38 @@ public:
 class AudioSourceTest : public testkit::EngineFixture {
 protected:
     void SetUp() override {
-        EngineFixture::SetUp(); m_previousPlay = scene::Script::IsInPlayMode(); scene::Script::SetInPlayMode(true);
-        ASSERT_TRUE(m_audio.Init()); m_object = &m_scene.CreateGameObject("Source");
+        EngineFixture::SetUp();
+        m_previousPlay = scene::Script::IsInPlayMode();
+        scene::Script::SetInPlayMode(true);
+        ASSERT_TRUE(m_audio.Init());
+        m_object = &m_scene.CreateGameObject("Source");
         m_object->AddComponent<scene::AudioSourceComponent>().streaming = true;
         m_view.SetContext(&m_scene, m_object);
     }
     void TearDown() override {
-        m_view.SetContext(nullptr, nullptr); m_scene.Clear(); m_audio.Shutdown();
-        scene::Script::SetInPlayMode(m_previousPlay); EngineFixture::TearDown();
+        m_view.SetContext(nullptr, nullptr);
+        m_scene.Clear();
+        m_audio.Shutdown();
+        scene::Script::SetInPlayMode(m_previousPlay);
+        EngineFixture::TearDown();
     }
     void Tick(float dt = 0.01f) {
-        SystemContext ctx{m_scene, m_world, nullptr, &m_audio, dt, dt, true, true}; m_system.Update(ctx);
+        SystemContext ctx{m_scene, m_world, nullptr, &m_audio, dt, dt, true, true};
+        m_system.Update(ctx);
     }
     scene::AudioSourceComponent& Source() { return *m_object->GetComponent<scene::AudioSourceComponent>(); }
-    scene::GameObject& Listener() { auto& go = m_scene.CreateGameObject("Listener"); go.AddComponent<scene::AudioListenerComponent>(); return go; }
+    scene::GameObject& Listener()
+    {
+        auto& go = m_scene.CreateGameObject("Listener");
+        go.AddComponent<scene::AudioListenerComponent>();
+        return go;
+    }
     scene::ManagedBridgeStatus Settings(uint32_t index, bool read, int64_t integer = 0,
         std::span<const float> values = {}, uint64_t related = 0) {
-        scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::SERVICE_AUDIO;
-        request.index = index; request.flags = read ? 1 : 0;
+        scene::ManagedBridgeRequest request;
+        request.op = scene::ManagedBridgeOp::SERVICE_AUDIO;
+        request.index = index;
+        request.flags = read ? 1 : 0;
         return scene::managed_detail::RunAudioSourceSettings(*m_object, request, integer, values, {}, related, m_result);
     }
     testkit::TempDir m_temp{"AudioSource"};
@@ -104,14 +153,20 @@ protected:
 /// @brief One shot tracks moving source and listener without restart.
 TEST_F(AudioSourceTest, OneShotTracksMovingSourceAndListenerWithoutRestart)
 {
-    auto& listener = Listener(); Source().spatialBlend = 1; Source().minDistance = 0; Source().maxDistance = 10;
-    Source().volume = 0.8f; Source().airAbsorption = 0.4f; Source().SetLowPassCutoff(0.6f);
+    auto& listener = Listener();
+    Source().spatialBlend = 1;
+    Source().minDistance = 0;
+    Source().maxDistance = 10;
+    Source().volume = 0.8f;
+    Source().airAbsorption = 0.4f;
+    Source().SetLowPassCutoff(0.6f);
     m_object->transform.worldPosition = {5, 0, 0};
 
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav", 0.5f);
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
+    ASSERT_EQ(m_device.voices.size(), 1U);
+    const auto id = m_device.voices.begin()->first;
     EXPECT_NEAR(m_device.voices.at(id).volume, 0.2f, testkit::kTolerance);
 
     EXPECT_NEAR(m_device.voices.at(id).pan, 1, testkit::kTolerance);
@@ -137,7 +192,8 @@ TEST_F(AudioSourceTest, MissingListenerPreserves2DAndSuppresses3DContribution)
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
+    ASSERT_EQ(m_device.voices.size(), 1U);
+    const auto id = m_device.voices.begin()->first;
 
     EXPECT_NEAR(m_device.voices.at(id).volume, 0.8f, testkit::kTolerance);
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).SetSpatialBlend(0.25f);
@@ -160,7 +216,8 @@ TEST_F(AudioSourceTest, PauseResumeAndStopControlOwnedOneShotsWithoutRestart)
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
+    ASSERT_EQ(m_device.voices.size(), 1U);
+    const auto id = m_device.voices.begin()->first;
 
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Pause();
     Tick();
@@ -175,7 +232,8 @@ TEST_F(AudioSourceTest, PauseResumeAndStopControlOwnedOneShotsWithoutRestart)
     EXPECT_EQ(m_device.next, 2U);
 
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Stop();
-    Tick(); m_audio.Update(0.02f);
+    Tick();
+    m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty());
     Tick();
@@ -220,10 +278,13 @@ TEST_F(AudioSourceTest, DisabledSourceDiscardsQueuedSoundsAndStopsExistingVoices
 
     ASSERT_EQ(m_device.voices.size(), 2U);
 
-    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("queued.wav"); Source().enabled = false;
-    Tick(); m_audio.Update(0.02f);
+    scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("queued.wav");
+    Source().enabled = false;
+    Tick();
+    m_audio.Update(0.02f);
 
-    EXPECT_TRUE(m_device.voices.empty()); Source().enabled = true;
+    EXPECT_TRUE(m_device.voices.empty());
+    Source().enabled = true;
     Tick();
 
     EXPECT_TRUE(m_device.voices.empty());
@@ -232,7 +293,8 @@ TEST_F(AudioSourceTest, DisabledSourceDiscardsQueuedSoundsAndStopsExistingVoices
 /// @brief Explicit stop before first update cancels play on awake and queued effects.
 TEST_F(AudioSourceTest, ExplicitStopBeforeFirstUpdateCancelsPlayOnAwakeAndQueuedEffects)
 {
-    Source().playOnAwake = true; Source().clipPath = "effect.wav";
+    Source().playOnAwake = true;
+    Source().clipPath = "effect.wav";
 
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("queued.wav");
 
@@ -260,7 +322,8 @@ TEST_F(AudioSourceTest, RemovedSourceAndDestroyedOwnerRetireTheirLoopAndOneShots
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
     m_object->RemoveComponent<scene::AudioSourceComponent>();
-    Tick(); m_audio.Update(0.02f);
+    Tick();
+    m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty());
     m_object->AddComponent<scene::AudioSourceComponent>().streaming = true;
@@ -273,8 +336,10 @@ TEST_F(AudioSourceTest, RemovedSourceAndDestroyedOwnerRetireTheirLoopAndOneShots
     m_view.SetContext(nullptr, nullptr);
 
     ASSERT_TRUE(m_scene.DestroyGameObject(m_object->GetID()));
-    m_scene.FlushDestroyQueue(0); m_object = nullptr;
-    Tick(); m_audio.Update(0.02f);
+    m_scene.FlushDestroyQueue(0);
+    m_object = nullptr;
+    Tick();
+    m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty());
 }
@@ -287,11 +352,13 @@ TEST_F(AudioSourceTest, OneShotBurstRemainsBoundedAndFinishedVoiceMakesRoom)
 
         ASSERT_LE(m_device.voices.size(), 16U);
     }
-    EXPECT_EQ(m_device.next, 17U); const auto expired = m_device.voices.begin()->first;
+    EXPECT_EQ(m_device.next, 17U);
+    const auto expired = m_device.voices.begin()->first;
     m_device.voices.at(expired).playing = false;
 
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("next.wav");
-    Tick(); m_audio.Update(0.02f);
+    Tick();
+    m_audio.Update(0.02f);
 
     EXPECT_EQ(m_device.next, 18U);
     EXPECT_EQ(m_device.voices.size(), 16U);
@@ -301,13 +368,19 @@ TEST_F(AudioSourceTest, OneShotBurstRemainsBoundedAndFinishedVoiceMakesRoom)
 /// @brief Global priority budget keeps loops and ignores stolen handles.
 TEST_F(AudioSourceTest, GlobalPriorityBudgetKeepsLoopsAndIgnoresStolenHandles)
 {
-    m_audio.SetVoiceLimit(4); audio::AudioManager::PlayParams params; params.streaming = true;
-    params.priority = -100; const auto loop = m_audio.PlayVoice("loop.wav", true, 0, params);
-    params.priority = 20; const auto important = m_audio.PlayVoice("important.wav", false, 0, params);
-    params.priority = 0; const auto oldest = m_audio.PlayVoice("old.wav", false, 0, params);
+    m_audio.SetVoiceLimit(4);
+    audio::AudioManager::PlayParams params;
+    params.streaming = true;
+    params.priority = -100;
+    const auto loop = m_audio.PlayVoice("loop.wav", true, 0, params);
+    params.priority = 20;
+    const auto important = m_audio.PlayVoice("important.wav", false, 0, params);
+    params.priority = 0;
+    const auto oldest = m_audio.PlayVoice("old.wav", false, 0, params);
     const auto other = m_audio.PlayVoice("other.wav", false, 0, params);
 
-    ASSERT_NE(other, 0U); params.priority = -1;
+    ASSERT_NE(other, 0U);
+    params.priority = -1;
     EXPECT_EQ(m_audio.PlayVoice("rejected.wav", false, 0, params), 0U);
     params.priority = 10;
 
@@ -317,8 +390,13 @@ TEST_F(AudioSourceTest, GlobalPriorityBudgetKeepsLoopsAndIgnoresStolenHandles)
     EXPECT_EQ(m_device.voices.count(loop), 1U);
 
     EXPECT_EQ(m_device.voices.count(important), 1U);
-    m_audio.SetVoiceVolume(oldest, 1); m_audio.SetVoicePitch(oldest, 1); m_audio.SetVoicePan(oldest, 0);
-    m_audio.SetVoiceLowPass(oldest, 1); m_audio.SetVoiceSend(oldest, "SE", 1); m_audio.PauseVoice(oldest); m_audio.ResumeVoice(oldest);
+    m_audio.SetVoiceVolume(oldest, 1);
+    m_audio.SetVoicePitch(oldest, 1);
+    m_audio.SetVoicePan(oldest, 0);
+    m_audio.SetVoiceLowPass(oldest, 1);
+    m_audio.SetVoiceSend(oldest, "SE", 1);
+    m_audio.PauseVoice(oldest);
+    m_audio.ResumeVoice(oldest);
 
     EXPECT_EQ(m_device.voices.size(), 4U);
     EXPECT_EQ(m_device.invalidOperations, 0U);
@@ -330,9 +408,13 @@ TEST_F(AudioSourceTest, NonfiniteVoiceParametersAreIgnoredAndDopplerPitchKeepsBa
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("effect.wav");
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
+    ASSERT_EQ(m_device.voices.size(), 1U);
+    const auto id = m_device.voices.begin()->first;
     const float nan = (std::numeric_limits<float>::quiet_NaN)();
-    m_audio.SetVoiceVolume(id, nan); m_audio.SetVoicePitch(id, nan); m_audio.SetVoicePan(id, nan); m_audio.SetVoiceLowPass(id, nan);
+    m_audio.SetVoiceVolume(id, nan);
+    m_audio.SetVoicePitch(id, nan);
+    m_audio.SetVoicePan(id, nan);
+    m_audio.SetVoiceLowPass(id, nan);
 
     EXPECT_NEAR(m_device.voices.at(id).volume, 1, testkit::kTolerance);
     EXPECT_NEAR(m_device.voices.at(id).pitch, 1, testkit::kTolerance);
@@ -355,10 +437,14 @@ TEST_F(AudioSourceTest, NewSceneGenerationRetiresOldVoicesWithoutReusingOwner)
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).PlayOneShot("effect.wav");
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 2U); m_view.SetContext(nullptr, nullptr); m_scene.Clear();
-    m_object = &m_scene.CreateGameObject("New source"); m_object->AddComponent<scene::AudioSourceComponent>().streaming = true;
+    ASSERT_EQ(m_device.voices.size(), 2U);
+    m_view.SetContext(nullptr, nullptr);
+    m_scene.Clear();
+    m_object = &m_scene.CreateGameObject("New source");
+    m_object->AddComponent<scene::AudioSourceComponent>().streaming = true;
     m_view.SetContext(&m_scene, m_object);
-    Tick(); m_audio.Update(0.02f);
+    Tick();
+    m_audio.Update(0.02f);
 
     EXPECT_TRUE(m_device.voices.empty());
 
@@ -377,16 +463,20 @@ TEST_F(AudioSourceTest, FilterFadeIsLocalAndVolumeFadeRemainsIndependent)
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("loop.wav");
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
+    ASSERT_EQ(m_device.voices.size(), 1U);
+    const auto id = m_device.voices.begin()->first;
     const auto volumeWrites = m_device.busVolumeWrites, filterWrites = m_device.busFilterWrites;
 
-    ASSERT_TRUE(Source().FadeLowPassTo(0.2f, 1)); m_audio.FadeVoice(id, 0, 1);
-    Tick(0.5f); m_audio.Update(0.5f);
+    ASSERT_TRUE(Source().FadeLowPassTo(0.2f, 1));
+    m_audio.FadeVoice(id, 0, 1);
+    Tick(0.5f);
+    m_audio.Update(0.5f);
 
     EXPECT_NEAR(m_device.voices.at(id).cutoff, 0.6f, testkit::kTolerance);
     EXPECT_NEAR(m_device.voices.at(id).volume, 0.4f, testkit::kTolerance);
     Source().volume = 0.4f;
-    Tick(0.5f); m_audio.Update(0.5f);
+    Tick(0.5f);
+    m_audio.Update(0.5f);
 
     EXPECT_NEAR(m_device.voices.at(id).cutoff, 0.2f, testkit::kTolerance);
     EXPECT_NEAR(m_device.voices.at(id).volume, 0, testkit::kTolerance);
@@ -405,7 +495,8 @@ TEST_F(AudioSourceTest, FilterFadeIsLocalAndVolumeFadeRemainsIndependent)
 /// @brief Audio settings validate packet and scope before mutation.
 TEST_F(AudioSourceTest, AudioSettingsValidatePacketAndScopeBeforeMutation)
 {
-    using Status = scene::ManagedBridgeStatus; const std::array<float, 1> valid{0.3f}, invalid{1.1f}, nan{(std::numeric_limits<float>::quiet_NaN)()};
+    using Status = scene::ManagedBridgeStatus;
+    const std::array<float, 1> valid{0.3f}, invalid{1.1f}, nan{(std::numeric_limits<float>::quiet_NaN)()};
     m_result.integer = 99;
 
     EXPECT_EQ(Settings(55, false, 0, invalid), Status::INVALID_ARGUMENT);
@@ -472,7 +563,8 @@ TEST_F(AudioSourceTest, RejectedFilterChangesPreserveAnInProgressFade)
     scene::ScriptProxyFor<scene::ScriptAudioProxy>(m_view).Play("effect.wav");
     Tick();
 
-    ASSERT_EQ(m_device.voices.size(), 1U); const auto id = m_device.voices.begin()->first;
+    ASSERT_EQ(m_device.voices.size(), 1U);
+    const auto id = m_device.voices.begin()->first;
 
     ASSERT_TRUE(Source().FadeLowPassTo(0.2f, 1));
     Tick(0.25f);
@@ -493,7 +585,9 @@ TEST_F(AudioSourceTest, RejectedFilterChangesPreserveAnInProgressFade)
 /// @brief Filter round-trips and old scene defaults to unfiltered.
 TEST_F(AudioSourceTest, FilterRoundTripsAndOldSceneDefaultsToUnfiltered)
 {
-    Source().priority = 30; Source().SetLowPassCutoff(0.3f); Source().FadeLowPassTo(0.8f, 2);
+    Source().priority = 30;
+    Source().SetLowPassCutoff(0.3f);
+    Source().FadeLowPassTo(0.8f, 2);
     const auto path = m_temp.File("audio.scene").generic_string();
 
     ASSERT_TRUE(scene::SceneSerializer::Save(m_scene, path));
@@ -507,9 +601,15 @@ TEST_F(AudioSourceTest, FilterRoundTripsAndOldSceneDefaultsToUnfiltered)
 
     EXPECT_NEAR(source->lowPassCutoff, 0.3f, testkit::kTolerance);
     EXPECT_EQ(source->priority, 30);
-    std::ifstream input(path); std::string old, line;
-    while (std::getline(input, line)) if (line.find("lowPassCutoff") == std::string::npos) old += line + "\n";
-    std::ofstream(path, std::ios::trunc) << old; loaded = scene::SceneSerializer::Load(path, nullptr);
+    std::ifstream input(path);
+    std::string old, line;
+    while (std::getline(input, line)) {
+        if (line.find("lowPassCutoff") == std::string::npos) {
+            old += line + "\n";
+        }
+    }
+    std::ofstream(path, std::ios::trunc) << old;
+    loaded = scene::SceneSerializer::Load(path, nullptr);
 
     ASSERT_NE(loaded, nullptr);
     entities = loaded->GetEntities<scene::AudioSourceComponent>();
@@ -523,18 +623,28 @@ TEST_F(AudioSourceTest, FilterRoundTripsAndOldSceneDefaultsToUnfiltered)
 TEST_F(AudioSourceTest, BridgeRoutesNewAudioSettingsWithoutChangingOldSelectors)
 {
     scene::managed_detail::ManagedServicesBridge bridge;
-    std::array<char, 28> packet{}; const uint32_t count = 1; const float cutoff = 0.4f;
-    std::memcpy(packet.data() + 16, &count, sizeof(count)); std::memcpy(packet.data() + 24, &cutoff, sizeof(cutoff));
-    scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::SERVICE_AUDIO;
-    request.index = 55; request.input = packet.data(); request.inputBytes = static_cast<uint32_t>(packet.size());
+    std::array<char, 28> packet{};
+    const uint32_t count = 1;
+    const float cutoff = 0.4f;
+    std::memcpy(packet.data() + 16, &count, sizeof(count));
+    std::memcpy(packet.data() + 24, &cutoff, sizeof(cutoff));
+    scene::ManagedBridgeRequest request;
+    request.op = scene::ManagedBridgeOp::SERVICE_AUDIO;
+    request.index = 55;
+    request.input = packet.data();
+    request.inputBytes = static_cast<uint32_t>(packet.size());
 
     ASSERT_EQ(bridge.Run(m_scene, m_view, *m_object, nullptr, request, m_result, false), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(Source().lowPassCutoff, 0.4f, testkit::kTolerance);
-    packet.fill(0); request.inputBytes = 24; request.index = 54; request.flags = 1;
+    packet.fill(0);
+    request.inputBytes = 24;
+    request.index = 54;
+    request.flags = 1;
 
     ASSERT_EQ(bridge.Run(m_scene, m_view, *m_object, nullptr, request, m_result, false), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(m_result.values[0], 0.4f, testkit::kTolerance);
-    Source().volume = 0.7f; request.index = 5;
+    Source().volume = 0.7f;
+    request.index = 5;
 
     ASSERT_EQ(bridge.Run(m_scene, m_view, *m_object, nullptr, request, m_result, false), scene::ManagedBridgeStatus::OK);
     EXPECT_NEAR(m_result.values[0], 0.7f, testkit::kTolerance);

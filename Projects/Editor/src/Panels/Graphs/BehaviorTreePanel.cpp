@@ -106,22 +106,30 @@ ImU32 StatusBackgroundOf(std::uint8_t status)
 {
     switch (status) {
     // Success
-    case 1:  return IM_COL32(34, 74, 48, 255);
+    case 1:
+        return IM_COL32(34, 74, 48, 255);
     // Failure
-    case 2:  return IM_COL32(78, 40, 40, 255);
+    case 2:
+        return IM_COL32(78, 40, 40, 255);
     // Running
-    case 3:  return IM_COL32(30, 66, 96, 255);
-    default: return 0;
+    case 3:
+        return IM_COL32(30, 66, 96, 255);
+    default:
+        return 0;
     }
 }
 
 const char* AbortModeName(fbzz::ai::AbortMode mode)
 {
     switch (mode) {
-    case fbzz::ai::AbortMode::None:          return "None";
-    case fbzz::ai::AbortMode::Self:          return "Self";
-    case fbzz::ai::AbortMode::LowerPriority: return "Lower Priority";
-    case fbzz::ai::AbortMode::Both:          return "Both";
+    case fbzz::ai::AbortMode::None:
+        return "None";
+    case fbzz::ai::AbortMode::Self:
+        return "Self";
+    case fbzz::ai::AbortMode::LowerPriority:
+        return "Lower Priority";
+    case fbzz::ai::AbortMode::Both:
+        return "Both";
     }
     return "None";
 }
@@ -129,13 +137,19 @@ const char* AbortModeName(fbzz::ai::AbortMode mode)
 }
 
 
-void BehaviorTreePanel::OnInit(EditorContext&) { m_graphCanvas.CreateContexts(); }
+void BehaviorTreePanel::OnInit(EditorContext&)
+{
+    m_graphCanvas.CreateContexts();
+}
 
 void BehaviorTreePanel::OnRegisterOperators(OperatorRegistry& registry)
 {
     m_graphCanvas.RegisterViewOperators(registry, "behavior_tree.view");
 }
-void BehaviorTreePanel::OnShutdown() { m_graphCanvas.DestroyContexts(); }
+void BehaviorTreePanel::OnShutdown()
+{
+    m_graphCanvas.DestroyContexts();
+}
 
 
 bool BehaviorTreePanel::LoadTree(const std::string& path)
@@ -171,10 +185,8 @@ void BehaviorTreePanel::RequestLoadTree(const std::string& path)
         (void)LoadTree(path);
         return;
     }
-    ModalDialog::OpenUnsavedChanges(LOCT("Unsaved Behavior Tree"),
-        m_path + "\n" + LOCT("Save changes before continuing?"),
-        [this, path, expected = m_path] { return m_path == expected && SaveTree() && LoadTree(path); },
-        [this, path, expected = m_path] { if (m_path == expected) (void)LoadTree(path); });
+    ModalDialog::OpenUnsavedChanges(LOCT("Unsaved Behavior Tree"), m_path + "\n" + LOCT("Save changes before continuing?"), [this, path, expected = m_path] { return m_path == expected && SaveTree() && LoadTree(path); }, [this, path, expected = m_path] { if (m_path == expected){ (void)LoadTree(path);
+} });
 }
 
 
@@ -621,7 +633,10 @@ void BehaviorTreePanel::ApplyInteraction(EditorContext& ctx, const GraphInteract
 
 void BehaviorTreePanel::DrawNodePalette(float gridX, float gridY, int parentId)
 {
-    struct Entry { fbzz::ai::BTNodeType type; const char* hint; };
+    struct Entry {
+        fbzz::ai::BTNodeType type;
+        const char* hint;
+    };
     static constexpr Entry kComposites[] = {
         { fbzz::ai::BTNodeType::Sequence, "全子が Success で Success (AND)" },
         { fbzz::ai::BTNodeType::Selector, "1 つでも Success で Success (OR)" },

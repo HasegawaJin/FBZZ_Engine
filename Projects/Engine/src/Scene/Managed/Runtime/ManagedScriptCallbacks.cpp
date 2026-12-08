@@ -91,8 +91,14 @@ bool ManagedScriptRuntime::Resume(ManagedScriptAdapter& adapter, bool enabled)
     ScriptEntry* entry = nullptr;
     if (component)
         for (auto& item : component->scripts)
-            if (item.script.get() == &adapter && !item.m_pendingRemoval) { entry = &item; break; }
-    if (!entry) { m_impl->diagnostic = "The Script entry is no longer attached to its owner."; return fail(); }
+            if (item.script.get() == &adapter && !item.m_pendingRemoval) {
+                entry = &item;
+                break;
+            }
+    if (!entry) {
+        m_impl->diagnostic = "The Script entry is no longer attached to its owner.";
+        return fail();
+    }
     std::vector<ScriptRequirementIssue> issues;
     CollectScriptRequirementIssues(*adapter.m_gameObject, adapter, issues);
     m_impl->diagnostic.clear();
@@ -148,9 +154,13 @@ bool ManagedScriptRuntime::InvokeOwned(ManagedScriptAdapter& adapter, ManagedCal
     m_impl->calls.scope = {adapter.Generation(), adapter.InstanceId(), adapter.OwnerId(), call, callback};
     auto request = InstanceRequest(callback == ManagedCallback::EVENT ? ManagedBridgeOp::INVOKE_EVENT : ManagedBridgeOp::INVOKE_JOB,
         adapter.Generation(), adapter.InstanceId(), adapter.OwnerId());
-    request.callId = call; request.integer = std::bit_cast<int64_t>(token);
-    request.x = progress; request.flags = nativeSequence ? 2U : completed ? 1U : 0U;
-    request.input = payload.data(); request.inputBytes = static_cast<uint32_t>(payload.size());
+    request.callId = call;
+    request.integer = std::bit_cast<int64_t>(token);
+    request.x = progress;
+    request.flags = nativeSequence ? 2U : completed ? 1U
+                                                    : 0U;
+    request.input = payload.data();
+    request.inputBytes = static_cast<uint32_t>(payload.size());
     ManagedBridgeReply reply;
     const bool success = Dispatch(request, reply);
     m_impl->EndCallback(call, previous);
@@ -357,10 +367,13 @@ bool ManagedScriptRuntime::CaptureGizmos(ManagedScriptAdapter& adapter, bool sel
     const uint64_t call = m_impl->calls.nextCall++;
     m_impl->calls.scope = {adapter.Generation(), adapter.InstanceId(), adapter.OwnerId(), call, callback};
     auto request = InstanceRequest(ManagedBridgeOp::DRAW_GIZMOS_QUERY, adapter.Generation(), adapter.InstanceId(), adapter.OwnerId());
-    request.callId = call; request.index = static_cast<uint32_t>(callback); request.flags = capacity;
+    request.callId = call;
+    request.index = static_cast<uint32_t>(callback);
+    request.flags = capacity;
     // 最大 command byte 数を先に確保し、作者 draw callback を容量不足で再実行しない。
     std::vector<char> output(4U + static_cast<size_t>(capacity) * 52U);
-    request.output = output.data(); request.outputCapacity = static_cast<uint32_t>(output.size());
+    request.output = output.data();
+    request.outputCapacity = static_cast<uint32_t>(output.size());
     ManagedBridgeReply reply;
     const auto status = static_cast<ManagedBridgeStatus>(m_impl->loader.dispatch(&request, &reply));
     m_impl->calls.scope = previous;
@@ -370,7 +383,8 @@ bool ManagedScriptRuntime::CaptureGizmos(ManagedScriptAdapter& adapter, bool sel
         return false;
     }
     std::string_view bytes(output.data(), reply.outputBytes);
-    size_t offset = 0; uint32_t count = 0;
+    size_t offset = 0;
+    uint32_t count = 0;
     if (!managed_detail::Read(bytes, offset, count) || count > capacity || bytes.size() != 4U + static_cast<size_t>(count) * 52U) {
         return false;
     }

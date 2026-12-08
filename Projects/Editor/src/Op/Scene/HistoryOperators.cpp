@@ -60,7 +60,8 @@ void RegisterHistoryOperators(OperatorRegistry& registry)
             data.Set("cursor", OpData(static_cast<std::int64_t>(history.GetCursor())));
             data.Set("revision", OpData(static_cast<std::int64_t>(history.GetRevision())));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

@@ -77,7 +77,10 @@ public:
                        BTInstanceState& state,
                        BTTickContext& ctx)
     {
-        (void)tree; (void)node; (void)state; (void)ctx;
+        (void)tree;
+        (void)node;
+        (void)state;
+        (void)ctx;
     }
 
     /// @brief Scene に触らない純粋条件のうち知覚結果を必要とするもの (HasTarget / IsTargetInRange / IsHealthBelow / HasLineOfSight) を評価する。
@@ -87,7 +90,10 @@ public:
                                                  const Blackboard& blackboard,
                                                  const BTTickContext& ctx) const
     {
-        (void)tree; (void)node; (void)blackboard; (void)ctx;
+        (void)tree;
+        (void)node;
+        (void)blackboard;
+        (void)ctx;
         return false;
     }
 };

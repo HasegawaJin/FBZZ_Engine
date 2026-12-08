@@ -260,9 +260,12 @@ bool TerrainFlowSection::Draw(EditorContext& context, scene::GameObject* target,
         }
         ImGui::EndDisabled();
         if (m_flowBuildWater && !m_flowExpected.empty()) {
-            ImGui::TextColored({1, 0.4f, 0.33f, 1}, "Cut"); ImGui::SameLine();
-            ImGui::TextColored({0.39f, 0.86f, 0.46f, 1}, "Deposit"); ImGui::SameLine();
-            ImGui::TextColored({1, 0.79f, 0.29f, 1}, "Protected"); ImGui::SameLine();
+            ImGui::TextColored({1, 0.4f, 0.33f, 1}, "Cut");
+            ImGui::SameLine();
+            ImGui::TextColored({0.39f, 0.86f, 0.46f, 1}, "Deposit");
+            ImGui::SameLine();
+            ImGui::TextColored({1, 0.79f, 0.29f, 1}, "Protected");
+            ImGui::SameLine();
             ImGui::TextColored({0.36f, 0.75f, 1, 1}, "Water");
             if (m_flowBuildWaterfalls) {
                 ImGui::SameLine();

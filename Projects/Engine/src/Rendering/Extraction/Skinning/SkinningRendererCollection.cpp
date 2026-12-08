@@ -56,7 +56,9 @@ void PrepareViewSkinning(Scene& scene, renderer::IRenderer& renderer, renderer::
 void PrepareReferencePoseBuffers(Scene& scene, renderer::ResourceManager& resources)
 {
     FBZZ_PROFILE_SCOPE("RenderSystem::ReferencePoseBuffers");
-    struct ReferencePoseData { math::Matrix4 bones[asset::MAX_SKINNING_BONES]; };
+    struct ReferencePoseData {
+        math::Matrix4 bones[asset::MAX_SKINNING_BONES];
+    };
 
     // シェーダー読込後に候補を取り直し、資源確保をまたいで Component 配列を借用しない。
     const auto candidates = scene.AcquireRendererCandidates(Scene::RendererEntitySet::SKINNED);
@@ -193,7 +195,8 @@ StageResult BeginRenderer(SkinningPassState& pass, RendererStep& step)
     }
 
     if(trace) {
-        ++trace->renderersEligible;++trace->legacyEnteredRenderers;
+        ++trace->renderersEligible;
+        ++trace->legacyEnteredRenderers;
         const auto observation=skinning_demand_detail::ObserveRendererDemand(inputs.legacyContext,go,*smr,demand);
         ++trace->demandObservedRenderers;
         if(observation.provisionalColorExcluded) {
@@ -340,7 +343,10 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
     if (!go.activeInHierarchy() || !smr->enabled || (!smr->lodVisible && !rayDemand) || !smr->model) {
         return StageResult::DONE;
     }
-    if (smr->model->meshes.size() != meshCount) { InvalidatePublication(*smr); return StageResult::DONE; }
+    if (smr->model->meshes.size() != meshCount) {
+        InvalidatePublication(*smr);
+        return StageResult::DONE;
+    }
     // コンポーネントやモデルの寿命が変わらなくても、待機中に出力スロットが削除される場合がある。
     if (smr->skinnedVertexBuffers.size() < meshCount) {
         smr->skinnedVertexBuffers.resize(meshCount);
@@ -369,7 +375,10 @@ StageResult ResumeAfterBufferRead(SkinningPassState& pass, RendererStep& step)
     matrices = anim && !anim->boneMatrices.empty() ? &anim->boneMatrices
         : smr->model->skeleton && !smr->model->skeleton->referencePose.empty()
             ? &smr->model->skeleton->referencePose : nullptr;
-    if (!matrices) { InvalidatePublication(*smr); return StageResult::DONE; }
+    if (!matrices) {
+        InvalidatePublication(*smr);
+        return StageResult::DONE;
+    }
     return StageResult::NEXT;
 }
 

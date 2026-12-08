@@ -66,7 +66,10 @@ bool FzTerrainSerializer::Save(const TerrainAsset& asset, const std::string& abs
     const std::vector<uint32_t> holes = SanitizeHoles(asset.holeCells, CellCountOf(asset.columns, asset.rows));
 
     FzTerrainHeader hdr{};
-    hdr.magic[0] = 'F'; hdr.magic[1] = 'Z'; hdr.magic[2] = 'T'; hdr.magic[3] = 'N';
+    hdr.magic[0] = 'F';
+    hdr.magic[1] = 'Z';
+    hdr.magic[2] = 'T';
+    hdr.magic[3] = 'N';
     hdr.version          = FZTERRAIN_VERSION;
     hdr.columns          = asset.columns;
     hdr.rows             = asset.rows;

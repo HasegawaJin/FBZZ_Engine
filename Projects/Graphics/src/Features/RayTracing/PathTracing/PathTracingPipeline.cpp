@@ -102,7 +102,8 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
     }
     if (!resources.Get(game.transport) || !resources.Get(game.surface)
         || !resources.Get(game.reconstructionHistory[0]) || !resources.Get(game.reconstructionHistory[1])) {
-        resources.Release(game.transport); resources.Release(game.surface);
+        resources.Release(game.transport);
+        resources.Release(game.surface);
         for (const auto history : game.reconstructionHistory) {
             resources.Release(history);
         }
@@ -149,20 +150,28 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
         const auto& object = context.renderInputs->Objects()[item.Geometry().objectIndex];
         const auto& geometry = state.scene.geometries[instance.geometryIndex].key;
         AppendGameWords(content, instance.objectId.sceneGeneration);
-        AppendGameWords(content, instance.objectId.index); AppendGameWords(content, instance.objectId.generation);
-        AppendGameWords(content, geometry.vertices.id); AppendGameWords(content, geometry.vertices.gen);
-        AppendGameWords(content, geometry.indices.id); AppendGameWords(content, geometry.indices.gen);
+        AppendGameWords(content, instance.objectId.index);
+        AppendGameWords(content, instance.objectId.generation);
+        AppendGameWords(content, geometry.vertices.id);
+        AppendGameWords(content, geometry.vertices.gen);
+        AppendGameWords(content, geometry.indices.id);
+        AppendGameWords(content, geometry.indices.gen);
         if (!object.skinned) {
             AppendGameWords(content, geometry.vertexContentVersion);
         }
         AppendGameWords(content, geometry.indexContentVersion);
-        AppendGameWords(content, geometry.vertexCount); AppendGameWords(content, geometry.indexCount);
-        AppendGameWords(content, geometry.vertexStride); AppendGameWords(content, geometry.positionOffset);
-        AppendGameWords(content, geometry.firstVertex); AppendGameWords(content, geometry.firstIndex);
-        AppendGameWords(content, instance.sourceSubmesh); AppendGameWords(content, instance.materialSlot);
+        AppendGameWords(content, geometry.vertexCount);
+        AppendGameWords(content, geometry.indexCount);
+        AppendGameWords(content, geometry.vertexStride);
+        AppendGameWords(content, geometry.positionOffset);
+        AppendGameWords(content, geometry.firstVertex);
+        AppendGameWords(content, geometry.firstIndex);
+        AppendGameWords(content, instance.sourceSubmesh);
+        AppendGameWords(content, instance.materialSlot);
         AppendGameWords(content, MakeRaySurfaceRecord(instance.surface));
         for (const auto& binding : instance.surface.textures) {
-            AppendGameWords(content, binding.texture.id); AppendGameWords(content, binding.texture.gen);
+            AppendGameWords(content, binding.texture.id);
+            AppendGameWords(content, binding.texture.gen);
             AppendGameWords(content, binding.contentVersion);
         }
         RayGameMotionRecord record;
@@ -189,7 +198,8 @@ bool PrepareGameResources(RenderPassContext& context, RenderViewResources& view,
     game.reconstructionData.previousCameraUp = previous.cameraUp;
     game.reconstructionData.previousCameraForward = previous.cameraForward;
     game.reconstructionData.previousOrthographic = previous.orthographic;
-    game.reconstructionData.width = context.width; game.reconstructionData.height = context.height;
+    game.reconstructionData.width = context.width;
+    game.reconstructionData.height = context.height;
     game.reconstructionData.resetHistory = reset;
     resources.Release(game.motionInstances);
     game.motionInstances = {};
@@ -345,11 +355,13 @@ bool PrepareRayPathView(RenderPassContext& context, RenderViewResources& view, C
         resources.Release(state.firstGeometry);
         resources.Release(state.historyBuffer);
         resources.Release(state.idsBuffer);
-        resources.Release(state.game.transport); resources.Release(state.game.surface);
+        resources.Release(state.game.transport);
+        resources.Release(state.game.surface);
         for (const auto history : state.game.reconstructionHistory) {
             resources.Release(history);
         }
-        resources.Release(state.game.motionInstances); resources.Release(state.game.traceConstants);
+        resources.Release(state.game.motionInstances);
+        resources.Release(state.game.traceConstants);
         resources.Release(state.game.reconstructionConstants);
         state.game = {};
         state.output = resources.RenderTargets().CreateComputeTexture(context.width, context.height);

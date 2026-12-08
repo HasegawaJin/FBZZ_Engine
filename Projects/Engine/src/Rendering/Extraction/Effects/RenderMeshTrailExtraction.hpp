@@ -9,7 +9,10 @@
 #include <string>
 
 namespace fbzz::renderer { class ResourceManager; }
-namespace fbzz::scene { class Scene; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class GameObject;
+}
 
 namespace fbzz::scene::mesh_trail_extraction_detail {
 

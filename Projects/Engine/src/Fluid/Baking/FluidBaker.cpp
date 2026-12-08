@@ -51,8 +51,14 @@ constexpr int kMaxInternalFrameSize = 1024;
     return t * t * (3.0f - 2.0f * t);
 }
 
-[[nodiscard]] float ToLinear(float srgb) { return scene::ParticleSrgbToLinear(math::Clamp01(srgb)); }
-[[nodiscard]] float ToSrgb(float linear) { return scene::ParticleLinearToSrgb(math::Clamp01(linear)); }
+[[nodiscard]] float ToLinear(float srgb)
+{
+    return scene::ParticleSrgbToLinear(math::Clamp01(srgb));
+}
+[[nodiscard]] float ToSrgb(float linear)
+{
+    return scene::ParticleLinearToSrgb(math::Clamp01(linear));
+}
 
 struct Rgb {
     float r = 0.0f;
@@ -134,8 +140,13 @@ std::vector<float> ComputeLightTransmittance(const fluid::FluidGasSolver& solver
     float lx = look.lightDirection.x;
     float ly = look.lightDirection.y;
     const float length = std::sqrt(lx * lx + ly * ly);
-    if (length < 1.0e-5f) { lx = 0.0f; ly = 1.0f; }
-    else                  { lx /= length; ly /= length; }
+    if (length < 1.0e-5f) {
+        lx = 0.0f;
+        ly = 1.0f;
+    } else {
+        lx /= length;
+        ly /= length;
+    }
 
     std::vector<float> projection(count);
     std::vector<int> order(count);
@@ -594,11 +605,15 @@ void RenderFluidLiquidFrame(const fluid::FluidLiquidSolver& solver, const fluid:
     float ly = look.lightDirection.y;
     float lz = 0.7f;
     const float lightLength = std::sqrt(lx * lx + ly * ly + lz * lz);
-    lx /= lightLength; ly /= lightLength; lz /= lightLength;
+    lx /= lightLength;
+    ly /= lightLength;
+    lz /= lightLength;
     // ハーフベクトル (視線は画面の手前 (0,0,1))。
     float hx = lx, hy = ly, hz = lz + 1.0f;
     const float halfLength = std::sqrt(hx * hx + hy * hy + hz * hz);
-    hx /= halfLength; hy /= halfLength; hz /= halfLength;
+    hx /= halfLength;
+    hy /= halfLength;
+    hz /= halfLength;
     const float threshold = (std::max)(look.liquidThreshold, 0.01f);
     const auto fieldAt = [&](int x, int y) {
         x = std::clamp(x, 0, size - 1);
@@ -624,7 +639,9 @@ void RenderFluidLiquidFrame(const fluid::FluidLiquidSolver& solver, const fluid:
             float ny = -gradientY * radiusPixels;
             float nz = 1.0f;
             const float normalLength = std::sqrt(nx * nx + ny * ny + nz * nz);
-            nx /= normalLength; ny /= normalLength; nz /= normalLength;
+            nx /= normalLength;
+            ny /= normalLength;
+            nz /= normalLength;
 
             const float diffuse  = (std::max)(nx * lx + ny * ly + nz * lz, 0.0f);
             const float specular = std::pow((std::max)(nx * hx + ny * hy + nz * hz, 0.0f), 48.0f)

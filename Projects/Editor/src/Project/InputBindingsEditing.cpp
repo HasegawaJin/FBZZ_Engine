@@ -45,9 +45,7 @@ std::unique_ptr<ICommand> CommitInputBindingsEdit(EditorContext& context,
         ApplyBindings(next);
         return true;
     };
-    auto command = std::make_unique<CheckedLambdaCommand>("Edit Input Bindings",
-        [apply, before, after](std::string& reason) { return apply(before, after, reason); },
-        [apply, before, after](std::string& reason) { return apply(after, before, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Edit Input Bindings", [apply, before, after](std::string& reason) { return apply(before, after, reason); }, [apply, before, after](std::string& reason) { return apply(after, before, reason); });
     ApplyBindings(after);
     return command;
 }

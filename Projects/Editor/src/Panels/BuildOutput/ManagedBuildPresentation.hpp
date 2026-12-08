@@ -11,17 +11,28 @@ namespace fbzz::editor {
 inline const char* ManagedBuildStateLabel(ManagedBuildState state)
 {
     switch (state) {
-    case ManagedBuildState::SCANNING:   return LOCT("Checking sources");
-    case ManagedBuildState::QUEUED:     return LOCT("Queued");
-    case ManagedBuildState::COMPILING:  return LOCT("Compiling");
-    case ManagedBuildState::VALIDATING: return LOCT("Validating");
-    case ManagedBuildState::COMPILED:   return LOCT("Compiled");
-    case ManagedBuildState::APPLYING:   return LOCT("Applying");
-    case ManagedBuildState::APPLIED:    return LOCT("Applied");
-    case ManagedBuildState::FAILED:     return LOCT("Failed");
-    case ManagedBuildState::DEFERRED:   return LOCT("Deferred");
-    case ManagedBuildState::SUPERSEDED: return LOCT("Superseded");
-    default:                            return LOCT("Unknown");
+    case ManagedBuildState::SCANNING:
+        return LOCT("Checking sources");
+    case ManagedBuildState::QUEUED:
+        return LOCT("Queued");
+    case ManagedBuildState::COMPILING:
+        return LOCT("Compiling");
+    case ManagedBuildState::VALIDATING:
+        return LOCT("Validating");
+    case ManagedBuildState::COMPILED:
+        return LOCT("Compiled");
+    case ManagedBuildState::APPLYING:
+        return LOCT("Applying");
+    case ManagedBuildState::APPLIED:
+        return LOCT("Applied");
+    case ManagedBuildState::FAILED:
+        return LOCT("Failed");
+    case ManagedBuildState::DEFERRED:
+        return LOCT("Deferred");
+    case ManagedBuildState::SUPERSEDED:
+        return LOCT("Superseded");
+    default:
+        return LOCT("Unknown");
     }
 }
 

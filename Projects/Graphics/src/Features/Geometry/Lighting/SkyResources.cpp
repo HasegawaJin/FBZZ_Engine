@@ -52,8 +52,12 @@ std::unique_ptr<Mesh> CreateSkyMesh(ResourceManager& resources)
         for (int s = 0; s < segments; ++s) {
             uint32_t a = r       * (segments + 1) + s;
             uint32_t b = (r + 1) * (segments + 1) + s;
-            idx.push_back(a); idx.push_back(a + 1); idx.push_back(b);
-            idx.push_back(b); idx.push_back(a + 1); idx.push_back(b + 1);
+            idx.push_back(a);
+            idx.push_back(a + 1);
+            idx.push_back(b);
+            idx.push_back(b);
+            idx.push_back(a + 1);
+            idx.push_back(b + 1);
         }
     }
 

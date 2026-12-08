@@ -17,7 +17,10 @@
 #include <vector>
 
 namespace fbzz::asset { struct MaterialAssetAuthoring; }
-namespace fbzz::renderer { class IRenderResourceFactory; class ResourceManager; }
+namespace fbzz::renderer {
+class IRenderResourceFactory;
+class ResourceManager;
+}
 
 namespace fbzz::scene::water_render_detail {
 

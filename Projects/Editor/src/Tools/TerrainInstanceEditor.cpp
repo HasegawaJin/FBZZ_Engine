@@ -64,14 +64,23 @@ bool RayBox(const math::Vector3& origin,const math::Vector3& direction,const mat
 {
     const float p[]{origin.x-center.x,origin.y-center.y,origin.z-center.z},d[]{direction.x,direction.y,direction.z},e[]{extents.x,extents.y,extents.z};
     float low=0,high=near;
-    for(int i=0;i<3;++i){if(std::abs(d[i])<0.0000001f){if(std::abs(p[i])>e[i])return false;continue;}
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(d[i]) < 0.0000001f) {
+            if (std::abs(p[i]) > e[i]) {
+                return false;
+            }
+            continue;
+        }
         float a=(-e[i]-p[i])/d[i],b=(e[i]-p[i])/d[i];
         if(a>b) {
             std::swap(a,b);
         }
         low=std::max(low,a);
         high=std::min(high,b);
-        if(low>high)return false;}
+        if (low > high) {
+            return false;
+        }
+    }
     near=low;
     return true;
 }
@@ -143,7 +152,7 @@ void TerrainInstanceEditor::RefreshSelection(EditorContext& context)
     if(snapshot->revision==m_instanceRevision) {
         return;
     }
-    const auto found=std::find_if(snapshot->placements.begin(),snapshot->placements.end(),[&](const auto& p){return p.id==m_instanceId&&p.active;});
+    const auto found = std::find_if(snapshot->placements.begin(), snapshot->placements.end(), [&](const auto& p) { return p.id == m_instanceId && p.active; });
     if(found==snapshot->placements.end()) {
         m_instanceOwner.clear();
         m_instanceId=0;
@@ -166,7 +175,7 @@ void TerrainInstanceEditor::PublishPreview(EditorContext& context)
     if(!component||!m_instanceId) {
         return;
     }
-    const auto finite=[](const math::Vector3& p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
+    const auto finite = [](const math::Vector3& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); };
     if(!finite(m_instanceDraft.position)||!finite(m_instanceDraft.eulerRadians)||!finite(m_instanceDraft.scale)
         ||std::abs(m_instanceDraft.scale.x)<0.00001f||std::abs(m_instanceDraft.scale.y)<0.00001f||std::abs(m_instanceDraft.scale.z)<0.00001f) {
         return;
@@ -258,7 +267,10 @@ void TerrainInstanceEditor::DrawSelectionControls(EditorContext& context)
     if(ImGui::Button("Apply Transform")) {
         ApplyAdjustment(context,"transform");
     }
-    ImGui::SameLine();if(ImGui::Button("Reset Preview"))m_instanceDraft=m_instanceOriginal;
+    ImGui::SameLine();
+    if (ImGui::Button("Reset Preview")) {
+        m_instanceDraft = m_instanceOriginal;
+    }
     if(ImGui::Button("Delete Object")) {
         const float previous=m_editKeep;
         m_editKeep=0;
@@ -266,7 +278,14 @@ void TerrainInstanceEditor::DrawSelectionControls(EditorContext& context)
         m_editKeep=previous;
     }
     const char* gizmos[]{"Move","Rotate","Scale"};
-    for(int i=0;i<3;++i){if(i)ImGui::SameLine();if(ImGui::RadioButton(gizmos[i],m_instanceGizmo==i))m_instanceGizmo=i;}
+    for (int i = 0; i < 3; ++i) {
+        if (i) {
+            ImGui::SameLine();
+        }
+        if (ImGui::RadioButton(gizmos[i], m_instanceGizmo == i)) {
+            m_instanceGizmo = i;
+        }
+    }
     PublishPreview(context);
     if(m_paint.m_paintPalette.empty()) {
         DrawAdjustments(context);
@@ -311,7 +330,8 @@ void TerrainInstanceEditor::DrawAdjustments(EditorContext& context)
 void TerrainInstanceEditor::UpdateSelection(EditorContext& context,const renderer::Camera& camera,const ImVec2& origin,const ImVec2& size,bool hovered)
 {
     using namespace terrain_instance_editor_math;
-    scene::FlushWorldTransforms(*context.activeScene);RefreshSelection(context);
+    scene::FlushWorldTransforms(*context.activeScene);
+    RefreshSelection(context);
     if(hovered&&!ImGui::GetIO().WantTextInput&&!ImGui::IsMouseDown(ImGuiMouseButton_Right)){
         if(ImGui::IsKeyPressed(ImGuiKey_W)) {
             m_instanceGizmo=0;
@@ -330,14 +350,28 @@ void TerrainInstanceEditor::UpdateSelection(EditorContext& context,const rendere
         if(!other){
             auto view=math::Matrix4::Transpose(camera.GetViewMatrix()),projection=math::Matrix4::Transpose(camera.GetProjectionMatrix());
             auto matrix=math::Matrix4::Transpose(owner->transform.GetWorldMatrix()*math::Matrix4::TRS(m_instanceDraft.position,math::Quaternion::FromEuler(m_instanceDraft.eulerRadians),m_instanceDraft.scale));
-            ImGuizmo::SetDrawlist();ImGuizmo::SetOrthographic(IsOrthographicProjection(camera.m_projection));ImGuizmo::SetRect(origin.x,origin.y,size.x,size.y);
+            ImGuizmo::SetDrawlist();
+            ImGuizmo::SetOrthographic(IsOrthographicProjection(camera.m_projection));
+            ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
             const ImGuizmo::OPERATION ops[]{ImGuizmo::TRANSLATE,ImGuizmo::ROTATE,ImGuizmo::SCALE};
             ImGuizmo::Manipulate(&view.m[0][0],&projection.m[0][0],ops[m_instanceGizmo],m_instanceGizmo==0?ImGuizmo::WORLD:ImGuizmo::LOCAL,&matrix.m[0][0]);
             over=ImGuizmo::IsOver();
             const bool usingGizmo=ImGuizmo::IsUsing();
-            if(usingGizmo){auto candidate=m_instanceDraft;const auto local=math::Matrix4::Inverse(owner->transform.GetWorldMatrix())*math::Matrix4::Transpose(matrix);
-                if(DecomposeTerrainPlacement(local,candidate))m_instanceDraft=candidate;}
-            if(m_instanceDragging&&!usingGizmo){m_instanceDragging=false;if(ImGui::IsMouseReleased(ImGuiMouseButton_Left))ApplyAdjustment(context,"transform");else m_instanceDraft=m_instanceOriginal;}
+            if (usingGizmo) {
+                auto candidate = m_instanceDraft;
+                const auto local = math::Matrix4::Inverse(owner->transform.GetWorldMatrix()) * math::Matrix4::Transpose(matrix);
+                if (DecomposeTerrainPlacement(local, candidate)) {
+                    m_instanceDraft = candidate;
+                }
+            }
+            if (m_instanceDragging && !usingGizmo) {
+                m_instanceDragging = false;
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+                    ApplyAdjustment(context, "transform");
+                } else {
+                    m_instanceDraft = m_instanceOriginal;
+                }
+            }
             m_instanceDragging=usingGizmo;
         }ImGuizmo::PopID();
     }
@@ -371,7 +405,7 @@ void TerrainInstanceEditor::UpdateSelection(EditorContext& context,const rendere
                 if(!candidate) {
                     continue;
                 }
-                eligible=eligible||std::all_of(definition->Parts().begin(),definition->Parts().end(),[&](const auto& p){return std::any_of(candidate->Parts().begin(),candidate->Parts().end(),[&](const auto& q){return p.meshPath==q.meshPath&&p.materialPath==q.materialPath;});});
+                eligible = eligible || std::all_of(definition->Parts().begin(), definition->Parts().end(), [&](const auto& p) { return std::any_of(candidate->Parts().begin(), candidate->Parts().end(), [&](const auto& q) { return p.meshPath == q.meshPath && p.materialPath == q.materialPath; }); });
             }if(!eligible) {
                 continue;
             }

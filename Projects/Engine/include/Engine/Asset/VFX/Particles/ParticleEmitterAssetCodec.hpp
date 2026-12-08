@@ -7,7 +7,10 @@
 
 #include <toml++/toml.hpp>
 
-namespace fbzz::renderer { struct ParticleCurve; struct ParticleGradient; }
+namespace fbzz::renderer {
+struct ParticleCurve;
+struct ParticleGradient;
+}
 namespace fbzz::scene {
 struct ParticleEmitterSettings;
 }

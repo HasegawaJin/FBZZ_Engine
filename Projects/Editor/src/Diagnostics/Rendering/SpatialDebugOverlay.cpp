@@ -98,13 +98,20 @@ const char* Availability(renderer::RenderBvhDebugAvailability value)
 {
     using A = renderer::RenderBvhDebugAvailability;
     switch (value) {
-    case A::LINEAR_MODE: return "BVH unavailable: linear production mode. Set FBZZ_MESH_SPATIAL_MODE=bvh/auto/validate before launch";
-    case A::NO_CURRENT_TREE: return "No current production BVH";
-    case A::NO_SHADOW_VOLUMES: return "No shadow query / light volumes in this view";
-    case A::NUMERIC_FALLBACK: return "Numeric fallback: production BVH observation unavailable";
-    case A::VALIDATION_FAILED: return "Production BVH validation failed";
-    case A::WAITING: return "Waiting for enabled shadow light / completed shadow query";
-    case A::READY: return "Ready";
+    case A::LINEAR_MODE:
+        return "BVH unavailable: linear production mode. Set FBZZ_MESH_SPATIAL_MODE=bvh/auto/validate before launch";
+    case A::NO_CURRENT_TREE:
+        return "No current production BVH";
+    case A::NO_SHADOW_VOLUMES:
+        return "No shadow query / light volumes in this view";
+    case A::NUMERIC_FALLBACK:
+        return "Numeric fallback: production BVH observation unavailable";
+    case A::VALIDATION_FAILED:
+        return "Production BVH validation failed";
+    case A::WAITING:
+        return "Waiting for enabled shadow light / completed shadow query";
+    case A::READY:
+        return "Ready";
     }
     return "Unknown snapshot availability";
 }
@@ -140,7 +147,8 @@ SpatialDebugOverlayResult BuildRenderBvhDebugCommands(const renderer::RenderBvhD
     }
     if (settings.selectedOnly && !snapshot.selectedFound) {
         result.status = snapshot.selectedLookupTruncated ? "Selected lookup budget reached"
-            : "Selected object has no current Render BVH leaf"; return result;
+                                                         : "Selected object has no current Render BVH leaf";
+        return result;
     }
     result.snapshotAccepted = true;
     result.traversalStatusAvailable = true;
@@ -161,10 +169,17 @@ SpatialDebugOverlayResult BuildRenderBvhDebugCommands(const renderer::RenderBvhD
         isStatic ? ++staticNodes : ++dynamicNodes;
         math::Vector4 color = isStatic ? STATIC_COLOR : DYNAMIC_COLOR;
         switch (node.state) {
-        case renderer::RenderBvhDebugState::VISITED: color = {0.25f, 1.0f, 0.4f, 1.0f}; break;
-        case renderer::RenderBvhDebugState::REJECTED: color = {1.0f, 0.3f, 0.3f, 1.0f}; break;
-        case renderer::RenderBvhDebugState::CANDIDATE: color = CANDIDATE_COLOR; break;
-        case renderer::RenderBvhDebugState::UNOBSERVED: break;
+        case renderer::RenderBvhDebugState::VISITED:
+            color = {0.25f, 1.0f, 0.4f, 1.0f};
+            break;
+        case renderer::RenderBvhDebugState::REJECTED:
+            color = {1.0f, 0.3f, 0.3f, 1.0f};
+            break;
+        case renderer::RenderBvhDebugState::CANDIDATE:
+            color = CANDIDATE_COLOR;
+            break;
+        case renderer::RenderBvhDebugState::UNOBSERVED:
+            break;
         }
         sink.Box(node.low, node.high, color);
     }
@@ -200,7 +215,8 @@ SpatialDebugOverlayResult BuildPhysicsSpatialDebugCommands(const scene::PhysicsS
     }
     if (settings.selectedOnly && !broadphase.selectionValid) {
         result.status = broadphase.workLimitReached ? "Selected collider lookup budget reached"
-            : "Selected object has no enabled Physics collider"; return result;
+                                                    : "Selected object has no enabled Physics collider";
+        return result;
     }
     result.snapshotAccepted = true;
     result.status = "Final substep pre-NarrowPhase/Resolve | step sequence " + std::to_string(broadphase.sequence)

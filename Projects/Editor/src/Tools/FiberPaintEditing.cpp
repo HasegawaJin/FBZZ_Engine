@@ -17,7 +17,11 @@
 
 namespace fbzz::editor {
 namespace {
-std::vector<std::string>& DraftPaths() { static std::vector<std::string> paths; return paths; }
+std::vector<std::string>& DraftPaths()
+{
+    static std::vector<std::string> paths;
+    return paths;
+}
 asset::FiberPaintAsset* Resolve(const std::string& path)
 {
     return asset::AssetManager::Get(asset::AssetManager::Load<asset::FiberPaintAsset>(path));
@@ -69,13 +73,22 @@ bool ValidateEdits(EditorContext& ctx, const FiberPaintTransaction& transaction,
 class FiberPaintCommand final : public ICommand {
 public:
     FiberPaintCommand(EditorContext& ctx, FiberPaintTransaction transaction) : m_context(&ctx), m_transaction(std::move(transaction)) {}
-    void Execute() override { std::string reason; (void)TryExecute(reason); }
-    void Undo() override { std::string reason; (void)TryUndo(reason); }
+    void Execute() override
+    {
+        std::string reason;
+        (void)TryExecute(reason);
+    }
+    void Undo() override
+    {
+        std::string reason;
+        (void)TryUndo(reason);
+    }
     std::string GetDescription() const override { return "Paint Grass"; }
     bool SupportsLegacyComposition() const override { return false; }
-    bool ValidateHistory(std::string& reason) const override { return ValidateEdits(*m_context,m_transaction,m_applied,reason); }
-    bool TryExecute(std::string& reason) override { return Apply(true,reason); }
-    bool TryUndo(std::string& reason) override { return Apply(false,reason); }
+    bool ValidateHistory(std::string& reason) const override { return ValidateEdits(*m_context, m_transaction, m_applied, reason); }
+    bool TryExecute(std::string& reason) override { return Apply(true, reason); }
+    bool TryUndo(std::string& reason) override { return Apply(false, reason); }
+
 private:
     bool Apply(bool after, std::string& reason)
     {
@@ -139,8 +152,11 @@ std::vector<scene::GameObject*> FiberPaintTargets(EditorContext& ctx, bool allRe
         }
         result.push_back(&go);
     };
-    if (allRegistered) { for (auto& go : ctx.activeScene->GameObjects()) add(go); }
-    else {
+    if (allRegistered) {
+        for (auto& go : ctx.activeScene->GameObjects()) {
+            add(go);
+        }
+    } else {
         const auto visit = [&](auto&& self, scene::GameObject& go) -> void {
             add(go);
             for (int i = 0; i < go.GetChildCount(); ++i) if (auto* child = go.GetChild(i)) self(self,*child);

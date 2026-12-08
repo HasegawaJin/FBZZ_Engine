@@ -94,7 +94,9 @@ protected:
     scene::ManagedScriptAdapter* Attach(scene::GameObject& object)
     {
         auto* component = object.GetComponent<scene::ScriptComponent>();
-        if (!component) component = &object.AddComponent<scene::ScriptComponent>();
+        if (!component) {
+            component = &object.AddComponent<scene::ScriptComponent>();
+        }
         auto& entry = component->scripts.emplace_back();
     entry.script = scene::ScriptFactory::Create("cs-internal:ManagedFixtures.CollisionComponent", entry.savedScriptId);
         if (!entry.script) {
@@ -119,14 +121,21 @@ protected:
         return reply;
     }
     int Count(scene::ManagedScriptAdapter& adapter, std::string_view field)
-    { return static_cast<int>(Read(adapter, field).integer); }
+    {
+        return static_cast<int>(Read(adapter, field).integer);
+    }
     math::Vector3 Vector(scene::ManagedScriptAdapter& adapter, std::string_view field)
-    { const auto value = Read(adapter, field); return {value.x, value.y, value.z}; }
+    {
+        const auto value = Read(adapter, field);
+        return {value.x, value.y, value.z};
+    }
     void Tick(bool simulating)
     { m_scheduler.Update(SystemContext{m_scene, m_world, nullptr, nullptr, 0.02f, 0.02f, simulating, simulating}); }
     bool Call(void (scene::Script::*callback)(const scene::CollisionInfo&), const scene::CollisionInfo& collision,
               scene::ScriptCallbackKind kind)
-    { return m_adapter->ExecuteProfiledCallback(callback, collision, kind, "managed collision"); }
+    {
+        return m_adapter->ExecuteProfiledCallback(callback, collision, kind, "managed collision");
+    }
     scene::CollisionInfo Snapshot()
     {
         scene::CollisionInfo collision;

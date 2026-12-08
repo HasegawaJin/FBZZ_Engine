@@ -308,5 +308,8 @@ void BakeLightProbe(RenderPassContext& ctx, const RenderLightProbeInput& input, 
     RequestProbeCapturePipelines(ctx, input, items);
     BakeProbe(ctx, input, index, probeInput, items);
 }
-void DilateLightProbeVolume(RenderPassContext& ctx, const RenderLightProbeInput& input) { DilateVolume(ctx, input); }
+void DilateLightProbeVolume(RenderPassContext& ctx, const RenderLightProbeInput& input)
+{
+    DilateVolume(ctx, input);
+}
 }

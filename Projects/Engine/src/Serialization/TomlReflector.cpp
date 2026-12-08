@@ -19,8 +19,14 @@ namespace {
 /// @note double だけを見ると SetFloat(1.0f) → GetFloat() が既定値へ落ちる。
 [[nodiscard]] bool ReadNumber(const toml::node& node, double& out)
 {
-    if (const auto asDouble = node.value<double>()) { out = *asDouble; return true; }
-    if (const auto asInt = node.value<int64_t>())   { out = static_cast<double>(*asInt); return true; }
+    if (const auto asDouble = node.value<double>()) {
+        out = *asDouble;
+        return true;
+    }
+    if (const auto asInt = node.value<int64_t>()) {
+        out = static_cast<double>(*asInt);
+        return true;
+    }
     return false;
 }
 
@@ -203,7 +209,10 @@ void TomlReadReflector::AssetListField(const char* name, std::vector<scene::Scri
             value.guid = (*table)["guid"].value_or(std::string{});
             value.path = (*table)["path"].value_or(std::string{});
         } else if (const auto path = node.value<std::string>()) value.SetPath(*path);
-        else { FBZZ_LOG_WARN("Invalid asset reference list: %s", name); return; }
+        else {
+            FBZZ_LOG_WARN("Invalid asset reference list: %s", name);
+            return;
+        }
         result.push_back(std::move(value));
     }
     values = std::move(result);
@@ -396,7 +405,10 @@ void TomlWriteReflector::BeginObjectElement(std::size_t index)
 {
     (void)index;
     toml::array* array = m_listStack.empty() ? nullptr : m_listStack.back();
-    if (!array) { m_stack.push_back(&Current()); return; }
+    if (!array) {
+        m_stack.push_back(&Current());
+        return;
+    }
 
     array->push_back(toml::table{});
     toml::table* element = array->back().as_table();
@@ -711,7 +723,10 @@ void TomlReadReflector::BeginObjectElement(std::size_t index)
     const std::string element = (m_listNames.empty() ? std::string{} : m_listNames.back())
         + "[" + std::to_string(index) + "]";
     m_path.push_back(element);
-    if (!array || index >= array->size()) { m_stack.push_back(nullptr); return; }
+    if (!array || index >= array->size()) {
+        m_stack.push_back(nullptr);
+        return;
+    }
     const toml::table* table = array->at(index).as_table();
     if (table == nullptr) {
         NoteMismatch("", "table");

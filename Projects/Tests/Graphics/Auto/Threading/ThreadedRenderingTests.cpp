@@ -32,7 +32,12 @@ void PumpGpuWaitMessages()
 }
 
 struct GuiContextDeleter {
-    void operator()(ImGuiContext* context) const { if (context) ImGui::DestroyContext(context); }
+    void operator()(ImGuiContext* context) const
+    {
+        if (context) {
+            ImGui::DestroyContext(context);
+        }
+    }
 };
 
 class ThreadedRenderingTest : public testkit::Fixture {
@@ -57,17 +62,27 @@ protected:
     void TearDown() override
     {
         if (m_bundle.renderer) {
-            if (m_open) m_bundle.renderer->EndFrame();
+            if (m_open) {
+                m_bundle.renderer->EndFrame();
+            }
             m_bundle.renderer->WaitForCpuFrame();
         }
-        if (m_bundle.imguiRenderer) m_bundle.imguiRenderer->ImGuiShutdown();
+        if (m_bundle.imguiRenderer) {
+            m_bundle.imguiRenderer->ImGuiShutdown();
+        }
         m_context.reset();
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
     void Begin(uint64_t serial)
@@ -79,13 +94,19 @@ protected:
         m_bundle.renderer->Clear({0, 0, 0, 1});
         m_open = true;
     }
-    void End() { m_bundle.renderer->EndFrame(); m_open = false; }
+    void End()
+    {
+        m_bundle.renderer->EndFrame();
+        m_open = false;
+    }
     math::Vector4 Read()
     {
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
-        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_output, *m_resources, pixels, width, height)
-            || width != 16 || height != 16) { ADD_FAILURE() << "Threaded readback failed"; return {}; }
+        if (!m_bundle.renderer->CaptureRenderTargetToLinearRGBA(m_output, *m_resources, pixels, width, height) || width != 16 || height != 16) {
+            ADD_FAILURE() << "Threaded readback failed";
+            return {};
+        }
         const size_t index = (8 * 16 + 8) * 4;
         return {pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3]};
     }
@@ -116,9 +137,13 @@ TEST_F(ThreadedRenderingTest, RecordsRealDrawAndKeepsSubmittedConstantBytes)
     const std::array<math::Matrix4, 3> camera{math::Matrix4::Identity(), math::Matrix4::Identity(), math::Matrix4::Identity()};
     auto world = math::Matrix4::Identity();
     renderer::DrawCall call;
-    call.shader = material->shader; call.pipelineState = state;
-    call.vertexBuffer = vertex; call.indexBuffer = index; call.indexCount = 3;
-    call.constantBuffers[0] = cameraBuffer; call.constantBuffers[1] = objectBuffer;
+    call.shader = material->shader;
+    call.pipelineState = state;
+    call.vertexBuffer = vertex;
+    call.indexBuffer = index;
+    call.indexCount = 3;
+    call.constantBuffers[0] = cameraBuffer;
+    call.constantBuffers[1] = objectBuffer;
     Begin(1);
     m_resources->Update(cameraBuffer, camera.data(), sizeof(camera));
     m_resources->Update(objectBuffer, &world, sizeof(world));
@@ -175,7 +200,9 @@ cbuffer Input : register(b5) { float4 tint; };
     compute.uavOutputs[0] = texture;
     compute.dispatchX = compute.dispatchY = 2;
     renderer::DrawCall draw;
-    draw.shader = copyShader; draw.pipelineState = state; draw.vertexCount = 3;
+    draw.shader = copyShader;
+    draw.pipelineState = state;
+    draw.vertexCount = 3;
     draw.textures[5] = texture;
     for (uint64_t frame = 1; frame <= 3; ++frame) {
         SCOPED_TRACE(frame);
@@ -230,19 +257,24 @@ TEST_F(ThreadedRenderingTest, ColorAttachmentsPreserveSelectionAfterRejectionAnd
     r.SetRenderTarget({}, resources);
     End();
     const auto selectedColor = Read();
-    EXPECT_NEAR(selectedColor.x, 0, 0.002f); EXPECT_NEAR(selectedColor.y, 1, 0.002f);
+    EXPECT_NEAR(selectedColor.x, 0, 0.002f);
+    EXPECT_NEAR(selectedColor.y, 1, 0.002f);
     std::vector<float> untouched;
     uint32_t width = 0, height = 0;
     ASSERT_TRUE(r.CaptureRenderTargetToLinearRGBA(other, resources, untouched, width, height));
-    ASSERT_EQ(width, 16u); ASSERT_EQ(height, 16u);
+    ASSERT_EQ(width, 16u);
+    ASSERT_EQ(height, 16u);
     const auto center = (8u * width + 8u) * 4u;
-    EXPECT_NEAR(untouched[center + 1], 0, 0.002f); EXPECT_NEAR(untouched[center + 2], 1, 0.002f);
+    EXPECT_NEAR(untouched[center + 1], 0, 0.002f);
+    EXPECT_NEAR(untouched[center + 2], 1, 0.002f);
     const auto copy = resources.Shaders().Load(std::string(FBZZ_GRAPHICS_SHADER_ROOT) + "/PostProcess/Color/CopyColor.hlsl");
     const auto state = resources.Pipelines().Create({renderer::RasterizerMode::SOLID_NOCULL,
         renderer::BlendMode::OPAQUE_BLEND, renderer::DepthMode::DEPTH_OFF});
     ASSERT_TRUE(copy && state);
     renderer::DrawCall draw;
-    draw.shader = copy; draw.pipelineState = state; draw.vertexCount = 3;
+    draw.shader = copy;
+    draw.pipelineState = state;
+    draw.vertexCount = 3;
     draw.textures[5] = resources.RenderTargets().GetColorTexture(other, 1);
     Begin(2);
     r.Submit(draw, resources);
@@ -259,7 +291,8 @@ TEST_F(ThreadedRenderingTest, ColorAttachmentsPreserveSelectionAfterRejectionAnd
     r.Submit(draw, resources);
     End();
     const auto retainedColor = Read();
-    EXPECT_NEAR(retainedColor.x, 1, 0.002f); EXPECT_NEAR(retainedColor.z, 0, 0.002f);
+    EXPECT_NEAR(retainedColor.x, 1, 0.002f);
+    EXPECT_NEAR(retainedColor.z, 0, 0.002f);
 }
 
 /// @brief Recorded profiler views keep pixels and rejected view out of completed snapshot.
@@ -273,21 +306,31 @@ TEST_F(ThreadedRenderingTest, RecordedProfilerViewsKeepPixelsAndRejectedViewOutO
         metadata.sceneGeneration = 9;
         metadata.planGeneration = 3;
         metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
-        metadata.outputId = m_output.id; metadata.outputGeneration = m_output.gen;
-        metadata.viewId = 101; metadata.width = metadata.height = 16;
+        metadata.outputId = m_output.id;
+        metadata.outputGeneration = m_output.gen;
+        metadata.viewId = 101;
+        metadata.width = metadata.height = 16;
 
         ASSERT_TRUE(r.GpuProfRecordView(metadata));
         metadata.viewId = 999;
-        r.GpuProfBeginPass("first"); r.Clear({0.25f, 0.5f, 0.75f, 1}); r.GpuProfEndPass("first");
+        r.GpuProfBeginPass("first");
+        r.Clear({0.25f, 0.5f, 0.75f, 1});
+        r.GpuProfEndPass("first");
         r.GpuProfEndRecordedView();
         metadata.width = 0;
         ASSERT_TRUE(r.GpuProfRecordView(metadata));
-        r.GpuProfBeginPass("rejected"); r.Clear({0, 0, 0, 1}); r.GpuProfEndPass("rejected");
+        r.GpuProfBeginPass("rejected");
+        r.Clear({0, 0, 0, 1});
+        r.GpuProfEndPass("rejected");
         r.GpuProfEndRecordedView();
-        metadata.viewId = 102; metadata.width = 16;
+        metadata.viewId = 102;
+        metadata.width = 16;
         ASSERT_TRUE(r.GpuProfRecordView(metadata));
-        r.GpuProfBeginPass("second"); r.Clear({0.75f, 0.5f, 0.25f, 1}); r.GpuProfEndPass("second");
-        r.GpuProfEndRecordedView(); End();
+        r.GpuProfBeginPass("second");
+        r.Clear({0.75f, 0.5f, 0.25f, 1});
+        r.GpuProfEndPass("second");
+        r.GpuProfEndRecordedView();
+        End();
 
         const auto pixel = Read();
         EXPECT_VEC3_NEAR(math::Vector3(pixel.x, pixel.y, pixel.z), math::Vector3(0.75f, 0.5f, 0.25f), 0.01f);
@@ -295,11 +338,14 @@ TEST_F(ThreadedRenderingTest, RecordedProfilerViewsKeepPixelsAndRejectedViewOutO
             const auto snapshot = r.GpuProfGetSnapshot();
             ASSERT_TRUE(snapshot.available && snapshot.complete);
             ASSERT_EQ(snapshot.passes.size(), 2u);
-            EXPECT_EQ(snapshot.passes[0].name, "first"); EXPECT_EQ(snapshot.passes[0].metadata.viewId, 101u);
-            EXPECT_EQ(snapshot.passes[1].name, "second"); EXPECT_EQ(snapshot.passes[1].metadata.viewId, 102u);
+            EXPECT_EQ(snapshot.passes[0].name, "first");
+            EXPECT_EQ(snapshot.passes[0].metadata.viewId, 101u);
+            EXPECT_EQ(snapshot.passes[1].name, "second");
+            EXPECT_EQ(snapshot.passes[1].metadata.viewId, 102u);
             for (const auto& pass : snapshot.passes) {
                 EXPECT_TRUE(pass.available);
-                EXPECT_EQ(pass.metadata.sceneGeneration, 9u); EXPECT_EQ(pass.metadata.planGeneration, 3u);
+                EXPECT_EQ(pass.metadata.sceneGeneration, 9u);
+                EXPECT_EQ(pass.metadata.planGeneration, 3u);
                 EXPECT_EQ(pass.metadata.outputGeneration, m_output.gen);
             }
         }
@@ -366,7 +412,9 @@ TEST_F(ThreadedRenderingTest, AdditionalNativeWindowCanRenderResizeAndClose)
         ImGui::Render();
         m_bundle.imguiRenderer->ImGuiRenderDrawData();
         m_bundle.imguiRenderer->ImGuiRenderPlatformWindows();
-        if (frame == 2) EXPECT_GT(ImGui::GetPlatformIO().Viewports.Size, 1);
+        if (frame == 2) {
+            EXPECT_GT(ImGui::GetPlatformIO().Viewports.Size, 1);
+        }
         End();
     }
     m_bundle.renderer->WaitForCpuFrame();

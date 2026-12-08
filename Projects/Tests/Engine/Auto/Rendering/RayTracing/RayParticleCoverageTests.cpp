@@ -165,8 +165,16 @@ public:
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string&) override { return {}; }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t) override { return {}; }
-    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override { ++bufferCreations; return {}; }
-    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override { ++bufferCreations; return {}; }
+    std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t, uint32_t) override
+    {
+        ++bufferCreations;
+        return {};
+    }
+    std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t) override
+    {
+        ++bufferCreations;
+        return {};
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t, uint32_t) override { return std::make_unique<CoverageCpuTexture>(); }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t, uint32_t, uint32_t) override { return {}; }
@@ -174,8 +182,16 @@ public:
     std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc&) override { return {}; }
     std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t, uint32_t, const renderer::RenderTargetDesc&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t, uint32_t) override { return {}; }
-    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t, uint32_t) override { ++bufferCreations; return {}; }
-    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override { ++bufferCreations; return {}; }
+    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t, uint32_t) override
+    {
+        ++bufferCreations;
+        return {};
+    }
+    std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t, uint32_t) override
+    {
+        ++bufferCreations;
+        return {};
+    }
 };
 
 /// @note Exercises actual environment/particle output using the existing CPU resource adapter.
@@ -209,7 +225,9 @@ protected:
     void TearDown() override
     {
         m_scene.Clear();
-        if (m_assetInitialized) asset::AssetManager::UnloadAll();
+        if (m_assetInitialized) {
+            asset::AssetManager::UnloadAll();
+        }
         testkit::EngineFixture::TearDown();
     }
 
@@ -222,8 +240,12 @@ protected:
     {
         auto& go = m_scene.CreateGameObject("Environment owner");
         go.layer = layer;
-        if (skyValue > 0.0f) go.AddComponent<scene::SkyRenderer>().skyScatterIntensity = skyValue;
-        if (sunValue > 0.0f) go.AddComponent<scene::SunMoonRenderer>().sunDiskIntensity = sunValue;
+        if (skyValue > 0.0f) {
+            go.AddComponent<scene::SkyRenderer>().skyScatterIntensity = skyValue;
+        }
+        if (sunValue > 0.0f) {
+            go.AddComponent<scene::SunMoonRenderer>().sunDiskIntensity = sunValue;
+        }
         return go.GetID();
     }
 
@@ -445,7 +467,8 @@ protected:
         ASSERT_TRUE(asset::SaveMaterialAssetToFile(m_materialPath, material));
         asset::AssetManager::Init(m_resources, m_temp.Path().generic_string() + "/");
         m_assetInitialized = true;
-        m_mesh.vertexBuffer = {11, 2}; m_mesh.indexBuffer = {12, 3};
+        m_mesh.vertexBuffer = {11, 2};
+        m_mesh.indexBuffer = {12, 3};
         m_mesh.vertexCount = m_mesh.indexCount = 3;
         m_mesh.cpuVertices.resize(3);
         m_mesh.cpuVertices[0].position = {0, 0, 0};
@@ -457,7 +480,9 @@ protected:
     void TearDown() override
     {
         m_scene.Clear();
-        if (m_assetInitialized) asset::AssetManager::UnloadAll();
+        if (m_assetInitialized) {
+            asset::AssetManager::UnloadAll();
+        }
         testkit::EngineFixture::TearDown();
     }
     scene::EntityID AddFiber()

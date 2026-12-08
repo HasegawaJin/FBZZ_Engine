@@ -138,10 +138,16 @@ TEST_F(ManagedInputBridgeTest, InvalidQueriesLeaveOutputsUnchanged)
 /// @brief Catalog retains all names beyond former total and single name limits.
 TEST_F(ManagedInputBridgeTest, CatalogRetainsAllNamesBeyondFormerTotalAndSingleNameLimits)
 {
-    const std::string giant(1024 * 1024 + 23, 'x'); AddButton("First"); AddButton(giant); AddButton("Last");
-    scene::ManagedBridgeReply reply; std::string names;
+    const std::string giant(1024 * 1024 + 23, 'x');
+    AddButton("First");
+    AddButton(giant);
+    AddButton("Last");
+    scene::ManagedBridgeReply reply;
+    std::string names;
     ASSERT_EQ(Bridge::Query("", static_cast<uint32_t>(Query::BUTTON_NAMES), reply, names), Status::OK);
-    EXPECT_GT(names.size(), 1024U * 1024U); EXPECT_EQ(reply.index, 3U); ExpectNames(names, {"First", giant, "Last"});
+    EXPECT_GT(names.size(), 1024U * 1024U);
+    EXPECT_EQ(reply.index, 3U);
+    ExpectNames(names, {"First", giant, "Last"});
 }
 
 } /// @note namespace fbzz::tests

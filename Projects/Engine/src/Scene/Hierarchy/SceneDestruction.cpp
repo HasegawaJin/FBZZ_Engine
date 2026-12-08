@@ -136,7 +136,10 @@ bool Scene::DestroyImmediate(EntityID id, const std::vector<EntityID>* ownership
     if (!isOriginalObject()) {
         return false;
     }
-    if (!childrenOwned()) { go->m_destroying = false; return false; }
+    if (!childrenOwned()) {
+        go->m_destroying = false;
+        return false;
+    }
 
     // 通常は通知前に親から切り離す。所有付き破棄では通知による子の変更を再検査してから切り離す。
     if (!ownership && detachFromParent()) {
@@ -146,7 +149,10 @@ bool Scene::DestroyImmediate(EntityID id, const std::vector<EntityID>* ownership
     if (!isOriginalObject()) {
         return false;
     }
-    if (!childrenOwned()) { go->m_destroying = false; return false; }
+    if (!childrenOwned()) {
+        go->m_destroying = false;
+        return false;
+    }
     if (ownership) {
         (void)detachFromParent();
     }

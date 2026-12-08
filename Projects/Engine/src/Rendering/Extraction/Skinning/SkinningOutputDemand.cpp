@@ -58,7 +58,11 @@ bool StoredPoseBounds(GameObject& object,const SkinnedMeshRenderer& skin,rendere
     const AnimatorComponent* animator=nullptr;
     GameObject* owner=nullptr;
     for(GameObject* current=&object;current;current=current->GetParent()) {
-        if(const auto* candidate=current->GetComponent<AnimatorComponent>()) { animator=candidate;owner=current;break; }
+        if (const auto* candidate = current->GetComponent<AnimatorComponent>()) {
+            animator = candidate;
+            owner = current;
+            break;
+        }
     }
     // 暫定診断でも、バインド姿勢の境界だけでは現在の CPU 姿勢が存在するとは判断できない。
     if(!animator || !owner || !IsFinite(animator->skinnedBoundsCenter)
@@ -94,8 +98,9 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
         for(const auto& entry:map) {
             if(!std::isfinite(entry.second)) {
                 flags|=InputBit(nonfinite);
+            } else if (entry.second != 0.0f) {
+                flags |= InputBit(nonzero);
             }
-            else if(entry.second!=0.0f)flags|=InputBit(nonzero);
         }
     };
     weights(skin.morphWeights,InputFlag::WEIGHT_FINITE_NONZERO,InputFlag::WEIGHT_NONFINITE);
@@ -107,14 +112,18 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
     if(!bitwiseDiffer)for(const auto& entry:skin.morphWeights) {
         const auto found=skin.appliedMorphWeights.find(entry.first);
         if(found==skin.appliedMorphWeights.end() || std::bit_cast<uint32_t>(entry.second)!=std::bit_cast<uint32_t>(found->second)) {
-            bitwiseDiffer=true;break;
+            bitwiseDiffer = true;
+            break;
         }
     }
     if(bitwiseDiffer) {
         flags|=InputBit(InputFlag::REQUESTED_APPLIED_BITWISE_DIFFER);
     }
     for(const auto& handle:skin.morphVertexBuffers)
-        if(handle.IsValid()) {flags|=InputBit(InputFlag::LOGICAL_BUFFER_HANDLE_PRESENT);break;}
+        if (handle.IsValid()) {
+            flags |= InputBit(InputFlag::LOGICAL_BUFFER_HANDLE_PRESENT);
+            break;
+        }
     for(size_t slot=0;slot<skin.SubmeshCount();++slot) {
         const auto* mesh=skin.SubmeshMesh(slot);
         if(!mesh) {
@@ -138,8 +147,9 @@ uint32_t ObserveMorphContainersAndSelection(const SkinnedMeshRenderer& skin)
                 }
                 if(!std::isfinite(found->second)) {
                     flags|=InputBit(nonfinite);
+                } else if (found->second != 0.0f) {
+                    flags |= InputBit(nonzero);
                 }
-                else if(found->second!=0.0f)flags|=InputBit(nonzero);
             };
             classify(skin.morphWeights,InputFlag::SELECTED_TARGET_REQUESTED_NONZERO,InputFlag::SELECTED_TARGET_REQUESTED_NONFINITE);
             classify(skin.appliedMorphWeights,InputFlag::SELECTED_TARGET_APPLIED_NONZERO,InputFlag::SELECTED_TARGET_APPLIED_NONFINITE);
@@ -179,11 +189,13 @@ bool FiniteCullingView(const RenderPassContext& context)
 }
 OutputDemandScope::OutputDemandScope(const RenderPassContext& context):m_previous(s_demandContext)
 {
-    s_demandContext=&context;++s_demandDepth;
+    s_demandContext = &context;
+    ++s_demandDepth;
 }
 OutputDemandScope::~OutputDemandScope()
 {
-    s_demandContext=m_previous;--s_demandDepth;
+    s_demandContext = m_previous;
+    --s_demandDepth;
 }
 bool IsOutputDemandScoped(const RenderPassContext& context)
 {
@@ -210,7 +222,8 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
         result.globalReasons|=Bit(Reason::OBJECT_MASK);
     }
     for(EntityID id:scene.GetEntities<ReflectionProbeComponent>()) {
-        const auto* object=scene.GetGameObject(id);const auto* probe=scene.GetComponent<ReflectionProbeComponent>(id);
+        const auto* object = scene.GetGameObject(id);
+        const auto* probe = scene.GetComponent<ReflectionProbeComponent>(id);
         if(object && object->activeInHierarchy() && probe && probe->enabled) {
             ++result.activeReflectionProbes;
             if(probe->captureMode==ReflectionProbeCaptureMode::DynamicScene) {
@@ -221,7 +234,8 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
     const bool canBake=context.handles.lightProbeProjectCS.IsValid() && context.handles.lightProbeProjectCB.IsValid()
         && context.handles.lightProbeCaptureFrameCB.IsValid() && context.handles.lightProbeCaptureAdvancedCB.IsValid();
     for(EntityID id:scene.GetEntities<LightProbeVolumeComponent>()) {
-        const auto* object=scene.GetGameObject(id);const auto* volume=scene.GetComponent<LightProbeVolumeComponent>(id);
+        const auto* object = scene.GetGameObject(id);
+        const auto* volume = scene.GetComponent<LightProbeVolumeComponent>(id);
         if(object && object->activeInHierarchy() && volume && volume->enabled) {
             ++result.activeLightProbeVolumes;
             if(canBake) {
@@ -233,14 +247,16 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
         result.globalReasons|=Bit(Reason::PROBE_GI);
     }
     for(EntityID id:scene.GetEntities<InstancedMeshComponent>()) {
-        const auto* object=scene.GetGameObject(id);const auto* instances=scene.GetComponent<InstancedMeshComponent>(id);
+        const auto* object = scene.GetGameObject(id);
+        const auto* instances = scene.GetComponent<InstancedMeshComponent>(id);
         if(object && object->activeInHierarchy() && instances && instances->m_enabled) {
             ++result.activeInstancedComponents;
         }
     }
     // 静的インスタンスの抽出はスキンドメッシュが所有する変形バッファを解決しないため、シーン内の存在と実際の需要を区別する。
     for(EntityID id:scene.GetEntities<ScriptComponent>()) {
-        const auto* object=scene.GetGameObject(id);const auto* scripts=scene.GetComponent<ScriptComponent>(id);
+        const auto* object = scene.GetGameObject(id);
+        const auto* scripts = scene.GetComponent<ScriptComponent>(id);
         if(!object || !object->activeInHierarchy() || !scripts) {
             continue;
         }
@@ -258,7 +274,8 @@ SceneDemandSnapshot ObserveSceneDemand(const RenderPassContext& context)
 Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& object,
     const SkinnedMeshRenderer& skin,const SceneDemandSnapshot& scene)
 {
-    Observation result;result.reasons=scene.globalReasons;
+    Observation result;
+    result.reasons = scene.globalReasons;
     if(scene.shadowRequested && skin.castShadows) {
         result.reasons|=Bit(Reason::SHADOW);
     }
@@ -299,7 +316,8 @@ Observation ObserveRendererDemand(const RenderPassContext& context,GameObject& o
     bool visibleSlot=false;
     for(size_t slot=0;slot<skin.SubmeshCount();++slot)
         if(skin.SubmeshMesh(slot) && (!materials || (materials->enabled && materials->SlotAt(slot).visible))) {
-            visibleSlot=true;break;
+            visibleSlot = true;
+            break;
         }
     color &= visibleSlot;
     if(color) {

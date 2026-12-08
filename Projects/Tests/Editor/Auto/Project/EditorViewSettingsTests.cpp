@@ -146,9 +146,13 @@ TEST_F(EditorViewSettingsTest, FluidDisplayControlsRoundTripThroughPersonalSetti
     for (const auto& [key, value] : settings.AsObject()) {
         const auto* actual = playback->Find(key);
         ASSERT_NE(actual, nullptr) << key;
-        if (value.IsBool()) EXPECT_EQ(actual->AsBool(), value.AsBool()) << key;
-        else if (value.IsInt()) EXPECT_EQ(actual->AsInt64(), value.AsInt64()) << key;
-        else EXPECT_DOUBLE_EQ(actual->AsDouble(), value.AsDouble()) << key;
+        if (value.IsBool()) {
+            EXPECT_EQ(actual->AsBool(), value.AsBool()) << key;
+        } else if (value.IsInt()) {
+            EXPECT_EQ(actual->AsInt64(), value.AsInt64()) << key;
+        } else {
+            EXPECT_DOUBLE_EQ(actual->AsDouble(), value.AsDouble()) << key;
+        }
     }
     editor::EditorSettings saved;
     m_fluid.OnSaveSettings(saved);
@@ -167,9 +171,13 @@ TEST_F(EditorViewSettingsTest, FluidDisplayControlsRoundTripThroughPersonalSetti
     for (const auto& [key, value] : settings.AsObject()) {
         const auto* actual = playback->Find(key);
         ASSERT_NE(actual, nullptr) << key;
-        if (value.IsBool()) EXPECT_EQ(actual->AsBool(), value.AsBool()) << key;
-        else if (value.IsInt()) EXPECT_EQ(actual->AsInt64(), value.AsInt64()) << key;
-        else EXPECT_DOUBLE_EQ(actual->AsDouble(), value.AsDouble()) << key;
+        if (value.IsBool()) {
+            EXPECT_EQ(actual->AsBool(), value.AsBool()) << key;
+        } else if (value.IsInt()) {
+            EXPECT_EQ(actual->AsInt64(), value.AsInt64()) << key;
+        } else {
+            EXPECT_DOUBLE_EQ(actual->AsDouble(), value.AsDouble()) << key;
+        }
     }
     std::string shared, local;
     saved.SerializeToml(shared, local, Context().projectRoot);

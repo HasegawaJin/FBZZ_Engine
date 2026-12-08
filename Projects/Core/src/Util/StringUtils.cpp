@@ -107,7 +107,9 @@ std::string StringUtils::TruncateUtf8(const std::string& s, std::size_t maxBytes
 
     // 継続バイト (0b10xxxxxx) は文字の途中。境界まで戻してから切る。
     std::size_t cut = budget;
-    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) {
+        --cut;
+    }
     return s.substr(0, cut) + ellipsis;
 }
 

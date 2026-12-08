@@ -459,9 +459,15 @@ fluid::FluidSource MakeDefaultSource(FluidKind kind, fluid::FluidSourceShape sha
     }
     const float base = liquid ? 0.08f : 0.18f;
     switch (shape) {
-    case Shape::Sphere: source.size = { base, base, base }; break;
-    case Shape::Box:    source.size = { base * 1.5f, base * 0.5f, base * 1.5f }; break;
-    case Shape::Cone:   source.size = { base, base * 3.0f, base }; break;
+    case Shape::Sphere:
+        source.size = {base, base, base};
+        break;
+    case Shape::Box:
+        source.size = {base * 1.5f, base * 0.5f, base * 1.5f};
+        break;
+    case Shape::Cone:
+        source.size = {base, base * 3.0f, base};
+        break;
     case Shape::Ring:
         // 2D は奥行きを見ないので、法線を奥へ向けておくと画面でもそのまま輪に見える。
         source.size = { base * 2.0f, base * 0.35f, base * 0.35f };
@@ -525,12 +531,29 @@ fluid::FluidForce MakeDefaultForce(fluid::FluidForceType type)
     fluid::FluidForce force;
     force.type = type;
     switch (type) {
-    case Type::Wind:    force.direction = { 1.0f, 0.0f, 0.0f }; force.strength = 2.0f; break;
-    case Type::Attract: force.strength = 3.0f; force.radius = 0.8f; break;
-    case Type::Repulse: force.strength = 3.0f; force.radius = 0.5f; break;
-    case Type::Vortex:  force.direction = { 0.0f, 0.0f, 1.0f }; force.strength = 3.0f; force.radius = 0.8f; break;
-    case Type::Noise:   force.strength = 2.0f; break;
-    case Type::Drag:    force.strength = 1.5f; break;
+    case Type::Wind:
+        force.direction = {1.0f, 0.0f, 0.0f};
+        force.strength = 2.0f;
+        break;
+    case Type::Attract:
+        force.strength = 3.0f;
+        force.radius = 0.8f;
+        break;
+    case Type::Repulse:
+        force.strength = 3.0f;
+        force.radius = 0.5f;
+        break;
+    case Type::Vortex:
+        force.direction = {0.0f, 0.0f, 1.0f};
+        force.strength = 3.0f;
+        force.radius = 0.8f;
+        break;
+    case Type::Noise:
+        force.strength = 2.0f;
+        break;
+    case Type::Drag:
+        force.strength = 1.5f;
+        break;
     }
     return force;
 }
@@ -1405,10 +1428,14 @@ bool* PartEnabled(fluid::FluidRecipe& recipe, FluidSelectionKind list, int index
     }
     const auto at = static_cast<std::size_t>(index);
     switch (list) {
-    case FluidSelectionKind::Source:   return at < recipe.sources.size() ? &recipe.sources[at].enabled : nullptr;
-    case FluidSelectionKind::Force:    return at < recipe.forces.size() ? &recipe.forces[at].enabled : nullptr;
-    case FluidSelectionKind::Collider: return at < recipe.colliders.size() ? &recipe.colliders[at].enabled : nullptr;
-    default:                           return nullptr;
+    case FluidSelectionKind::Source:
+        return at < recipe.sources.size() ? &recipe.sources[at].enabled : nullptr;
+    case FluidSelectionKind::Force:
+        return at < recipe.forces.size() ? &recipe.forces[at].enabled : nullptr;
+    case FluidSelectionKind::Collider:
+        return at < recipe.colliders.size() ? &recipe.colliders[at].enabled : nullptr;
+    default:
+        return nullptr;
     }
 }
 

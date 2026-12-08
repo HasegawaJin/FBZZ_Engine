@@ -11,7 +11,10 @@
 #include <vector>
 #include <Graphics/RHI/IRenderResourceFactory.hpp>
 
-namespace fbzz::scene { struct RenderPassContext; struct TerrainGridComponent; }
+namespace fbzz::scene {
+struct RenderPassContext;
+struct TerrainGridComponent;
+}
 
 namespace fbzz::scene::terrain_extraction_detail {
 

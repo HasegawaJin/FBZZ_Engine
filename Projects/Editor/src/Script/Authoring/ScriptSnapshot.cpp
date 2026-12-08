@@ -17,11 +17,18 @@ namespace {
 
 toml::array Vec2ToArr(const math::Vector2& v)
 {
-    toml::array a; a.push_back((double)v.x); a.push_back((double)v.y); return a;
+    toml::array a;
+    a.push_back((double)v.x);
+    a.push_back((double)v.y);
+    return a;
 }
 toml::array Vec3ToArr(const math::Vector3& v)
 {
-    toml::array a; a.push_back((double)v.x); a.push_back((double)v.y); a.push_back((double)v.z); return a;
+    toml::array a;
+    a.push_back((double)v.x);
+    a.push_back((double)v.y);
+    a.push_back((double)v.z);
+    return a;
 }
 toml::array Vec4ToArr(const math::Vector4& v)
 {
@@ -58,13 +65,13 @@ class SnapshotWriter final : public scene::IReflector {
 public:
     explicit SnapshotWriter(toml::table& table) { m_stack.push_back(&table); }
 
-    void Field(const char* name, float& v) override         { Current().insert_or_assign(PersistentKey(name), (double)v); }
-    void Field(const char* name, int& v) override           { Current().insert_or_assign(PersistentKey(name), (int64_t)v); }
-    void Field(const char* name, bool& v) override          { Current().insert_or_assign(PersistentKey(name), v); }
+    void Field(const char* name, float& v) override { Current().insert_or_assign(PersistentKey(name), (double)v); }
+    void Field(const char* name, int& v) override { Current().insert_or_assign(PersistentKey(name), (int64_t)v); }
+    void Field(const char* name, bool& v) override { Current().insert_or_assign(PersistentKey(name), v); }
     void Field(const char* name, math::Vector2& v) override { Current().insert_or_assign(PersistentKey(name), Vec2ToArr(v)); }
     void Field(const char* name, math::Vector3& v) override { Current().insert_or_assign(PersistentKey(name), Vec3ToArr(v)); }
     void Field(const char* name, math::Vector4& v) override { Current().insert_or_assign(PersistentKey(name), Vec4ToArr(v)); }
-    void Field(const char* name, std::string& v) override   { Current().insert_or_assign(PersistentKey(name), v); }
+    void Field(const char* name, std::string& v) override { Current().insert_or_assign(PersistentKey(name), v); }
     void Field(const char* name, math::Quaternion& v) override { Current().insert_or_assign(PersistentKey(name), QuatToArr(v)); }
 
     /// @note Undo はこのスナップショットの差分で戻すため必須。落とすとカーブだけ

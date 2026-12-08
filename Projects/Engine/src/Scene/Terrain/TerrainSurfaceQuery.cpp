@@ -57,7 +57,8 @@ bool ClipAxis(double origin, double direction, double upper, double& entry, doub
     if (first > last) {
         std::swap(first, last);
     }
-    entry = (std::max)(entry, first); exit = (std::min)(exit, last);
+    entry = (std::max)(entry, first);
+    exit = (std::min)(exit, last);
     return entry <= exit;
 }
 bool Finish(const TerrainComponent& terrain, const Transform& transform, const math::Vector3& local,
@@ -204,9 +205,9 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
     int z = cellAt((std::clamp)(origin.z + direction.z * entry, 0.0, depth), terrain.rows - 1);
     const int stepX = direction.x > 0 ? 1 : -1, stepZ = direction.z > 0 ? 1 : -1;
     const auto nextX = [&] { return direction.x == 0 ? std::numeric_limits<double>::infinity()
-        : ((x + (stepX > 0 ? 1 : 0)) * static_cast<double>(terrain.cellSize) - origin.x) / direction.x; };
+                                                     : ((x + (stepX > 0 ? 1 : 0)) * static_cast<double>(terrain.cellSize) - origin.x) / direction.x; };
     const auto nextZ = [&] { return direction.z == 0 ? std::numeric_limits<double>::infinity()
-        : ((z + (stepZ > 0 ? 1 : 0)) * static_cast<double>(terrain.cellSize) - origin.z) / direction.z; };
+                                                     : ((z + (stepZ > 0 ? 1 : 0)) * static_cast<double>(terrain.cellSize) - origin.z) / direction.z; };
     double current = entry;
     // 2D格子の次境界だけを更新するDDA。全頂点ではなく通過cellを順に検査し、最初の交点を最上面にする。
     /// @see https://www.eecs.yorku.ca/~amana/research/ Amanatides/Woo, A Fast Voxel Traversal Algorithm for Ray Tracing (1987)。
@@ -241,7 +242,8 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
                     }
                 }
             };
-            triangle(v00, v01, v10); triangle(v10, v01, v11);
+            triangle(v00, v01, v10);
+            triangle(v10, v01, v11);
         };
         visit(x, z);
         if (direction.x == 0 && edge(origin.x)) {
@@ -250,7 +252,10 @@ static bool TrySampleHeightfieldWorld(const TerrainComponent& terrain, const Tra
         if (direction.z == 0 && edge(origin.z)) {
             visit(x, z - 1);
         }
-        if (crossX == crossZ && crossX <= exit) { visit(x + stepX, z); visit(x, z + stepZ); }
+        if (crossX == crossZ && crossX <= exit) {
+            visit(x + stepX, z);
+            visit(x, z + stepZ);
+        }
         if (std::isfinite(nearest)) {
             const math::Vector3 local{static_cast<float>((std::clamp)(origin.x + direction.x * nearest, 0.0, width)),
                 static_cast<float>(origin.y + direction.y * nearest), static_cast<float>((std::clamp)(origin.z + direction.z * nearest, 0.0, depth))};
@@ -310,6 +315,7 @@ public:
     SurfaceVertexScratchLease(const SurfaceVertexScratchLease&) = delete;
     SurfaceVertexScratchLease& operator=(const SurfaceVertexScratchLease&) = delete;
     SurfaceVertexScratch* Get() const { return m_scratch; }
+
 private:
     SurfaceVertexScratch* m_scratch = nullptr;
 };
@@ -423,7 +429,10 @@ struct SurfaceProjectionBlock {
             std::abs(projection.bx), std::abs(projection.bz)});
         // |det|>=1e-6*edge^2 では、倍精度評価の誤差は半径 8*edge に含めた余裕より十分小さい。
         /// @see Docs/design/script-dispatch-workspaces.md Projected-surface conservative rejection.
-        if (std::abs(projection.determinant) < 1e-6 * edge * edge) { bounded = false; return; }
+        if (std::abs(projection.determinant) < 1e-6 * edge * edge) {
+            bounded = false;
+            return;
+        }
         const double radius = 8 * edge;
         minimumX = (std::min)(minimumX, std::nextafter(projection.origin.x - radius, -std::numeric_limits<double>::infinity()));
         maximumX = (std::max)(maximumX, std::nextafter(projection.origin.x + radius, std::numeric_limits<double>::infinity()));
@@ -459,10 +468,16 @@ public:
         entry.busy = true;
         m_entry = &entry;
     }
-    ~PreparedSurfaceLease() { if (m_entry) m_entry->busy = false; }
+    ~PreparedSurfaceLease()
+    {
+        if (m_entry) {
+            m_entry->busy = false;
+        }
+    }
     PreparedSurfaceLease(const PreparedSurfaceLease&) = delete;
     PreparedSurfaceLease& operator=(const PreparedSurfaceLease&) = delete;
     PreparedSurfaceEntry* Get() const { return m_entry; }
+
 private:
     PreparedSurfaceEntry* m_entry = nullptr;
 };
@@ -580,7 +595,10 @@ bool SampleSurface(const TerrainComponent& terrain, const Transform& transform, 
             return;
         }
         const bool nearer = selection == SurfaceSelection::CEILING ? sample.position.y < best.position.y : sample.position.y > best.position.y;
-        if (!found || nearer) { best = sample; found = true; }
+        if (!found || nearer) {
+            best = sample;
+            found = true;
+        }
     };
     {
         FBZZ_PROFILE_SCOPE("TerrainSurfaceQuery::Heightfield");
@@ -596,7 +614,7 @@ bool SampleSurface(const TerrainComponent& terrain, const Transform& transform, 
             && (terrain.holeData.empty() || terrain.holeData.size() == terrain.CellCount())) {
             // 回転した高さ場ではワールドの鉛直線と複数回交差し得る。床と天井を選べるよう、候補を全て調べる。
             const auto vertex = [&](int x, int z) { return math::Vector3{x * terrain.cellSize,
-                terrain.heightData[static_cast<size_t>(z) * terrain.columns + x] * terrain.maxHeight, z * terrain.cellSize}; };
+                                                        terrain.heightData[static_cast<size_t>(z) * terrain.columns + x] * terrain.maxHeight, z * terrain.cellSize}; };
             for (int z = 0; z < terrain.rows - 1; ++z) for (int x = 0; x < terrain.columns - 1; ++x) {
                 if (terrain.IsHoleCell(x, z)) {
                     continue;

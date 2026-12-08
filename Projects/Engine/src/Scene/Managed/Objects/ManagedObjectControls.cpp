@@ -51,7 +51,10 @@
 
 namespace fbzz::scene::managed_detail {
 namespace {
-bool Text(std::string_view value) { return !value.empty() && value.size() <= 1024U * 1024U && value.find('\0') == std::string_view::npos; }
+bool Text(std::string_view value)
+{
+    return !value.empty() && value.size() <= 1024U * 1024U && value.find('\0') == std::string_view::npos;
+}
 template<typename T>
 ManagedBridgeStatus ComponentAccess(GameObject& target, ManagedBridgeOp op, bool& exists, uint64_t* lifetime)
 {
@@ -130,12 +133,23 @@ ManagedBridgeStatus ManagedObjectControls::Read(GameObject& target, uint32_t sel
 {
     text.clear();
     switch (selector) {
-    case 0: reply.integer = target.activeSelf(); break;
-    case 1: reply.integer = target.activeInHierarchy(); break;
-    case 2: reply.integer = target.layer; break;
-    case 3: text = target.name; break;
-    case 4: text = target.tag; break;
-    default: return ManagedBridgeStatus::INVALID_ARGUMENT;
+    case 0:
+        reply.integer = target.activeSelf();
+        break;
+    case 1:
+        reply.integer = target.activeInHierarchy();
+        break;
+    case 2:
+        reply.integer = target.layer;
+        break;
+    case 3:
+        text = target.name;
+        break;
+    case 4:
+        text = target.tag;
+        break;
+    default:
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     return ManagedBridgeStatus::OK;
 }
@@ -147,23 +161,28 @@ ManagedBridgeStatus ManagedObjectControls::Write(GameObject& target, uint32_t se
         if (value != 0 && value != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        target.SetActive(value != 0); break;
+        target.SetActive(value != 0);
+        break;
     case 2:
         if (value < 0 || value >= 32) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        target.layer = static_cast<int>(value); break;
+        target.layer = static_cast<int>(value);
+        break;
     case 3:
         if (!Text(text)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        target.name.assign(text); break;
+        target.name.assign(text);
+        break;
     case 4:
         if (!Text(text)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        target.tag.assign(text); break;
-    default: return ManagedBridgeStatus::INVALID_ARGUMENT;
+        target.tag.assign(text);
+        break;
+    default:
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     return ManagedBridgeStatus::OK;
 }
@@ -211,11 +230,13 @@ ManagedBridgeStatus ManagedObjectControls::Component(GameObject& target, uint32_
             || target.GetComponent<UISlider>() || target.GetComponent<UIToggle>() || target.GetComponent<UIScrollView>()
             || target.GetComponent<UIInputField>() || target.GetComponent<UICanvasGroup>() || target.GetComponent<UIDragSource>() || target.GetComponent<UIDropTarget>();
         return op == ManagedBridgeOp::COMPONENT_READ ? ManagedBridgeStatus::OK : ManagedBridgeStatus::UNSUPPORTED;
-#define FBZZ_MANAGED_COMPONENT_KIND(Kind, Type, CsType) \
-    case static_cast<uint32_t>(ManagedNativeComponentKind::Kind): return ComponentAccess<Type>(target, op, exists, lifetime);
+#define FBZZ_MANAGED_COMPONENT_KIND(Kind, Type, CsType)           \
+    case static_cast<uint32_t>(ManagedNativeComponentKind::Kind): \
+        return ComponentAccess<Type>(target, op, exists, lifetime);
 #include "ManagedNativeComponentKinds.inl"
 #undef FBZZ_MANAGED_COMPONENT_KIND
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
 }
 
@@ -245,7 +266,11 @@ bool ManagedObjectControls::SetParent(GameObject& target, GameObject* parent)
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w)
             && std::isfinite(length) && length >= 1e-6f;
     };
-    struct Prepared { GameObject* object; Transform transform; size_t parentIndex; };
+    struct Prepared {
+        GameObject* object;
+        Transform transform;
+        size_t parentIndex;
+    };
     std::vector<Prepared> prepared{{&target, target.transform, EntityID::INVALID_INDEX}};
     std::vector<bool> seen(slots);
     for (size_t index = 0; index < prepared.size(); ++index) {
@@ -344,7 +369,11 @@ ManagedBridgeStatus ManagedObjectControls::Query(Scene& scene, GameObject* root,
     if (root && root->GetScene() != &scene) {
         return ManagedBridgeStatus::SCENE_MISMATCH;
     }
-    struct Node { GameObject* object; bool active; uint32_t depth; };
+    struct Node {
+        GameObject* object;
+        bool active;
+        uint32_t depth;
+    };
     std::vector<Node> stack;
     std::vector<GameObject*> roots;
     if (scope == 0) {
@@ -360,13 +389,15 @@ ManagedBridgeStatus ManagedObjectControls::Query(Scene& scene, GameObject* root,
     std::vector<GameObject*> prepared;
     size_t visited = 0;
     while (!stack.empty()) {
-        Node node = stack.back(); stack.pop_back();
+        Node node = stack.back();
+        stack.pop_back();
         GameObject* object = node.object;
         if (!object || object->GetScene() != &scene || object->GetID().index >= slots
             || scene.GetGameObject(object->GetID()) != object || seen[object->GetID().index]) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        seen[object->GetID().index] = true; ++visited;
+        seen[object->GetID().index] = true;
+        ++visited;
         const bool active = node.active && object->activeSelf();
         const bool inScope = scope == 0 || (scope == 1 && node.depth == 1) || (scope == 2 && node.depth != 0) || scope == 3;
         if (inScope && (includeInactive || active) && (name.empty() || object->name == name)

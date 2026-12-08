@@ -9,7 +9,10 @@
 #include <Graphics/Frame/RenderData/Effects/RenderWaterInput.hpp>
 #include <span>
 
-namespace fbzz::renderer { class ResourceManager; struct WaterDetailNoise; }
+namespace fbzz::renderer {
+class ResourceManager;
+struct WaterDetailNoise;
+}
 
 namespace fbzz::scene {
 class Scene;

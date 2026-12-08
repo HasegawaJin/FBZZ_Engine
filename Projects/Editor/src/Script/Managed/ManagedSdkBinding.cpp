@@ -17,11 +17,22 @@
 #include <bcrypt.h>
 namespace fbzz::editor {
 namespace {
-bool Fail(std::string& reason, std::string value) { reason = std::move(value); return false; }
+bool Fail(std::string& reason, std::string value)
+{
+    reason = std::move(value);
+    return false;
+}
 bool Regular(const std::filesystem::path& path)
-{ std::error_code error; return std::filesystem::is_regular_file(path, error) && !error; }
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file(path, error) && !error;
+}
 std::filesystem::path Canonical(const std::filesystem::path& path)
-{ std::error_code error; auto result = std::filesystem::weakly_canonical(path, error); return error ? std::filesystem::path{} : result; }
+{
+    std::error_code error;
+    auto result = std::filesystem::weakly_canonical(path, error);
+    return error ? std::filesystem::path{} : result;
+}
 bool Equal(const std::filesystem::path& left, const std::filesystem::path& right)
 {
     return !left.empty() && !right.empty() && CompareStringOrdinal(left.c_str(), static_cast<int>(left.native().size()),
@@ -50,22 +61,41 @@ std::filesystem::path Repository(std::filesystem::path root)
 /// @see https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/nf-bcrypt-bcryptcreatehash BCryptCreateHash buffer ownership。
 bool Hash(const std::filesystem::path& path, std::string& out)
 {
-    struct Handles { BCRYPT_ALG_HANDLE algorithm = nullptr; BCRYPT_HASH_HANDLE hash = nullptr;
+    struct Handles {
+        BCRYPT_ALG_HANDLE algorithm = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
         ~Handles() {
-            if (hash) BCryptDestroyHash(hash); if (algorithm) BCryptCloseAlgorithmProvider(algorithm, 0);
-        } } handles;
+            if (hash) {
+                BCryptDestroyHash(hash);
+            }
+            if (algorithm) {
+                BCryptCloseAlgorithmProvider(algorithm, 0);
+            }
+        }
+    } handles;
     if (BCryptOpenAlgorithmProvider(&handles.algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) < 0
         || BCryptCreateHash(handles.algorithm, &handles.hash, nullptr, 0, nullptr, 0, 0) < 0) {
         return false;
     }
-    std::ifstream file(path, std::ios::binary); if (!file) return false;
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return false;
+    }
     std::array<unsigned char, 65536> bytes{};
-    while (file) { file.read(static_cast<char*>(static_cast<void*>(bytes.data())), static_cast<std::streamsize>(bytes.size())); const auto count = file.gcount();
-        if (count && BCryptHashData(handles.hash, bytes.data(), static_cast<ULONG>(count), 0) < 0) return false; }
+    while (file) {
+        file.read(static_cast<char*>(static_cast<void*>(bytes.data())), static_cast<std::streamsize>(bytes.size()));
+        const auto count = file.gcount();
+        if (count && BCryptHashData(handles.hash, bytes.data(), static_cast<ULONG>(count), 0) < 0) {
+            return false;
+        }
+    }
     if (!file.eof()) {
         return false;
     }
-    std::array<unsigned char, 32> digest{}; if (BCryptFinishHash(handles.hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0) return false;
+    std::array<unsigned char, 32> digest{};
+    if (BCryptFinishHash(handles.hash, digest.data(), static_cast<ULONG>(digest.size()), 0) < 0) {
+        return false;
+    }
     constexpr char hex[] = "0123456789abcdef";
     out.clear();
     out.reserve(64);
@@ -75,10 +105,13 @@ bool Hash(const std::filesystem::path& path, std::string& out)
     } return true;
 }
 bool ValidHash(const std::string& hash)
-{ return hash.size() == 64 && std::all_of(hash.begin(), hash.end(), [](char value) { return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f'); }); }
+{
+    return hash.size() == 64 && std::all_of(hash.begin(), hash.end(), [](char value) { return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f'); });
+}
 bool ValidateSdk(const ManagedSdkBinding& binding, const std::filesystem::path& executable, std::string& reason)
 {
-    std::string text; const auto path = binding.root / "fbzz-sdk.toml";
+    std::string text;
+    const auto path = binding.root / "fbzz-sdk.toml";
     if (!util::file_io::ReadText(path, text)) {
         return Fail(reason, "SDK manifest unavailable: " + util::path_util::ToUtf8(path));
     }

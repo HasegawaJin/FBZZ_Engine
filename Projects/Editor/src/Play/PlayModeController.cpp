@@ -28,7 +28,11 @@ PlayModeController::PlayModeController()
     , m_runDebugView(std::make_unique<scene::DebugViewSettings>())
 {
 }
-PlayModeController::~PlayModeController() { Cancel(); m_adoptionDrafts.clear(); }
+PlayModeController::~PlayModeController()
+{
+    Cancel();
+    m_adoptionDrafts.clear();
+}
 void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath, renderer::ResourceManager* resources)
 {
     if (m_state != PlayState::Editor || m_restorePending) {
@@ -50,7 +54,8 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
         return;
     }
     struct ParkGuard {
-        scene::Scene& scene; bool transferred = false;
+        scene::Scene& scene;
+        bool transferred = false;
         ~ParkGuard() {
             if (!transferred) {
                 scene.SetExecutionParked(false);
@@ -122,7 +127,9 @@ void PlayModeController::Play(scene::Scene& scene, const std::string& sourcePath
     m_temporarySettingsChanged = false;
     m_parkedGeneration = generation;
     m_state = PlayState::Playing;
-    scene::ScriptProfiler::SetExecutionMode(true); input::Input::Reset(); input::InputActionMap::SetEnabled(true);
+    scene::ScriptProfiler::SetExecutionMode(true);
+    input::Input::Reset();
+    input::InputActionMap::SetEnabled(true);
 }
 void PlayModeController::Pause()
 {
@@ -166,7 +173,9 @@ void PlayModeController::Stop(scene::Scene& scene)
     if (m_state == PlayState::Editor) {
         return;
     }
-    core::Cursor::ResetForEditor(); input::InputActionMap::SetEnabled(false); m_restorePending = true;
+    core::Cursor::ResetForEditor();
+    input::InputActionMap::SetEnabled(false);
+    m_restorePending = true;
 }
 bool PlayModeController::ApplyPendingRestore(scene::Scene& scene)
 {
@@ -219,6 +228,8 @@ void PlayModeController::Cancel()
         managed.ReleaseRetainedGeneration(m_parkedGeneration);
         m_parkedGeneration = 0;
     }
-    scene::ScriptProfiler::SetExecutionMode(false); input::Input::Reset(); core::Cursor::ResetForEditor();
+    scene::ScriptProfiler::SetExecutionMode(false);
+    input::Input::Reset();
+    core::Cursor::ResetForEditor();
 }
 } // namespace fbzz::editor

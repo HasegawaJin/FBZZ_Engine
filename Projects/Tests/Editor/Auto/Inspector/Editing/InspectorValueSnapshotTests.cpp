@@ -47,7 +47,9 @@ struct AuthoredState {
             reflector.EndObjectElement();
         }
         (void)reflector.EndObjectList();
-        if (reflector.BeginObservation("runtime", "int")) ++observationCalls;
+        if (reflector.BeginObservation("runtime", "int")) {
+            ++observationCalls;
+        }
     }
 };
 
@@ -79,13 +81,18 @@ TEST_F(InspectorValueSnapshotTest, ReusedCaptureKeepsExactFloatBitsAndNewExterna
 {
     editor::InspectorValueSnapshot snapshot;
     AuthoredState state;
-    snapshot.BeginCapture(); state.Reflect(snapshot.Reflector()); snapshot.EndCapture();
+    snapshot.BeginCapture();
+    state.Reflect(snapshot.Reflector());
+    snapshot.EndCapture();
     state.value = std::bit_cast<float>(uint32_t{0x3F800001});
     state.names[0] = "external";
-    snapshot.BeginCapture(); state.Reflect(snapshot.Reflector()); snapshot.EndCapture();
+    snapshot.BeginCapture();
+    state.Reflect(snapshot.Reflector());
+    snapshot.EndCapture();
     state.value = 42;
     state.names[0] = "edited";
-    snapshot.BeginApply(); state.Reflect(snapshot.Reflector());
+    snapshot.BeginApply();
+    state.Reflect(snapshot.Reflector());
     EXPECT_EQ(std::bit_cast<uint32_t>(state.value), uint32_t{0x3F800001});
     EXPECT_EQ(state.names[0], "external");
 }
@@ -424,50 +431,63 @@ class InspectorUndoStartTest : public testkit::EditorFixture {
 protected:
     void SetUp() override
     {
-        EditorFixture::SetUp(); AttachScene();
+        EditorFixture::SetUp();
+        AttachScene();
         Context().undoStack = &m_undo;
         m_previous = ImGui::GetCurrentContext();
         m_gui = ImGui::CreateContext();
         ImGui::SetCurrentContext(m_gui);
         auto& io = ImGui::GetIO();
-        io.IniFilename = nullptr; io.DisplaySize = {800, 600}; io.DeltaTime = 1.0f / 60;
-        unsigned char* pixels = nullptr; int width = 0, height = 0;
+        io.IniFilename = nullptr;
+        io.DisplaySize = {800, 600};
+        io.DeltaTime = 1.0f / 60;
+        unsigned char* pixels = nullptr;
+        int width = 0, height = 0;
         io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     }
     void TearDown() override
     {
         Context().undoStack = nullptr;
-        ImGui::DestroyContext(m_gui); ImGui::SetCurrentContext(m_previous);
+        ImGui::DestroyContext(m_gui);
+        ImGui::SetCurrentContext(m_previous);
         EditorFixture::TearDown();
     }
     void Frame(scene::GameObject& object, bool change, bool end)
     {
-        ImGui::NewFrame(); ImGui::Begin("Undo start test");
+        ImGui::NewFrame();
+        ImGui::Begin("Undo start test");
         auto draw = [change, end](scene::LightComponent& light, editor::EditorContext&) {
             if (change) {
                 ImGui::SetActiveID(ImGui::GetID("ValueEdit"), ImGui::GetCurrentWindow());
                 light.intensity = 7.5f;
             }
-            if (end) ImGui::ClearActiveID();
+            if (end) {
+                ImGui::ClearActiveID();
+            }
         };
         editor::DrawGenericUndoableComponentBody(object, Context(), "Light", *object.GetComponent<scene::LightComponent>(),
             &editor::InvokeComponentDraw<scene::LightComponent, decltype(draw)>, &draw);
-        ImGui::End(); ImGui::EndFrame();
+        ImGui::End();
+        ImGui::EndFrame();
     }
     template<typename T, typename ChangeFn>
     void SpecializedFrame(scene::GameObject& object, const char* label,
                           bool change, bool end, ChangeFn changeFn)
     {
-        ImGui::NewFrame(); ImGui::Begin("Undo specialized test");
+        ImGui::NewFrame();
+        ImGui::Begin("Undo specialized test");
         auto draw = [change, end, changeFn](T& component, editor::EditorContext&) {
             if (change) {
                 ImGui::SetActiveID(ImGui::GetID("ValueEdit"), ImGui::GetCurrentWindow());
                 changeFn(component);
             }
-            if (end) ImGui::ClearActiveID();
+            if (end) {
+                ImGui::ClearActiveID();
+            }
         };
         editor::DrawUndoableComponentBody(object, Context(), label, *object.GetComponent<T>(), draw);
-        ImGui::End(); ImGui::EndFrame();
+        ImGui::End();
+        ImGui::EndFrame();
     }
     editor::UndoStack m_undo;
     ImGuiContext* m_previous = nullptr;

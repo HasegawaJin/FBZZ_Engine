@@ -57,7 +57,12 @@ public:
             }
         }
         GameObject& operator*() const { return **it; }
-        Iterator& operator++() { ++it; Advance(); return *this; }
+        Iterator& operator++()
+        {
+            ++it;
+            Advance();
+            return *this;
+        }
         bool operator!=(const Iterator& other) const { return it != other.it; }
     };
     Iterator begin() { return {m_begin, m_end}; }
@@ -316,7 +321,12 @@ public:
             return std::tuple<Ts&...>(GetRef<Ts>(*m_scene, id)...);
         }
 
-        Iterator& operator++() { ++m_index; Advance(); return *this; }
+        Iterator& operator++()
+        {
+            ++m_index;
+            Advance();
+            return *this;
+        }
         bool operator!=(const Iterator& o) const { return m_index != o.m_index; }
 
     private:

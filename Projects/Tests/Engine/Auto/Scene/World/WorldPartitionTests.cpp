@@ -23,7 +23,9 @@
 
 namespace fbzz::tests {
 namespace {
-struct WorldOwnershipProbe { uint32_t value = 1; };
+struct WorldOwnershipProbe {
+    uint32_t value = 1;
+};
 struct WorldOwnershipDecoded final : asset::IDecodedAsset {
     std::unique_ptr<WorldOwnershipProbe> value;
     [[nodiscard]] std::size_t CpuBytes() const override { return sizeof(WorldOwnershipProbe); }
@@ -578,7 +580,11 @@ TEST_F(WorldPartitionTest, ForeignDescendantsBlockUnloadAndKeepCellLeasesUntilDe
         m_jobs.push_back(std::move(job));
     }, &streamer);
     ASSERT_TRUE(Configure()) << m_diagnostic;
-    for (int step = 0; step < 12; ++step) { streamer.Pump(); m_runtime->Update(m_near); RunQueued(); }
+    for (int step = 0; step < 12; ++step) {
+        streamer.Pump();
+        m_runtime->Update(m_near);
+        RunQueued();
+    }
     m_runtime->Update(m_near);
     auto* root = m_scene.FindByGuid("near-root");
     ASSERT_NE(root, nullptr);

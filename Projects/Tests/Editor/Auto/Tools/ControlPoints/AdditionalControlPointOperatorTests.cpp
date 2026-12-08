@@ -50,7 +50,9 @@ protected:
     {
         editor::OpContext context{Context(), m_undo};
         auto result = editor::InvokeAdditionalControlPointOperation(context, id, args);
-        if (result.ok && result.command) EXPECT_TRUE(m_undo.Push(std::move(result.command)));
+        if (result.ok && result.command) {
+            EXPECT_TRUE(m_undo.Push(std::move(result.command)));
+        }
         return result;
     }
 };
@@ -72,7 +74,8 @@ TEST_F(AdditionalControlPointOperatorTest, PatrolConversionUsesWorldPositionsAnd
         scene::ControlPointRuntimeMode::LIVE);
     ASSERT_TRUE(original.valid);
     const size_t beforeCount = World().GameObjectCount();
-    auto args = OwnerArgs(owner.GetID(), "patrol"); args.Set("source", std::string("POINT_OBJECTS"));
+    auto args = OwnerArgs(owner.GetID(), "patrol");
+    args.Set("source", std::string("POINT_OBJECTS"));
 
     const auto converted = Invoke("control_points.convert", args);
 
@@ -123,13 +126,16 @@ TEST_F(AdditionalControlPointOperatorTest, PatrolAttributeEditAndRemovalAreUndoa
     auto& owner = World().CreateGameObject("Patrol");
     auto& patrol = owner.AddComponent<scene::NavMeshPatrolComponent>();
     patrol.waypoints = {{1.0f, 0.0f, 0.0f}, {2.0f, 0.0f, 0.0f}};
-    auto convert = OwnerArgs(owner.GetID(), "patrol"); convert.Set("source", std::string("POINT_OBJECTS"));
+    auto convert = OwnerArgs(owner.GetID(), "patrol");
+    convert.Set("source", std::string("POINT_OBJECTS"));
     ASSERT_TRUE(Invoke("control_points.convert", convert).ok);
     m_undo.Clear();
     const std::string targetGuid = patrol.waypointBindings.front().target.guid;
     const auto id = patrol.waypointBindings.front().id;
     auto attributes = OwnerArgs(owner.GetID(), "patrol");
-    attributes.Set("id", static_cast<int>(id)); attributes.Set("waitTime", 3.0f); attributes.Set("speed", 6.0f);
+    attributes.Set("id", static_cast<int>(id));
+    attributes.Set("waitTime", 3.0f);
+    attributes.Set("speed", 6.0f);
 
     ASSERT_TRUE(Invoke("control_points.set_patrol_attributes", attributes).ok);
 
@@ -138,7 +144,8 @@ TEST_F(AdditionalControlPointOperatorTest, PatrolAttributeEditAndRemovalAreUndoa
     ASSERT_TRUE(m_undo.Undo());
     EXPECT_FLOAT_EQ(patrol.waypointBindings.front().waitTime, patrol.waitTime);
     EXPECT_FLOAT_EQ(patrol.waypointBindings.front().speed, 0.0f);
-    auto remove = OwnerArgs(owner.GetID(), "patrol"); remove.Set("id", static_cast<int>(id));
+    auto remove = OwnerArgs(owner.GetID(), "patrol");
+    remove.Set("id", static_cast<int>(id));
     ASSERT_TRUE(Invoke("control_points.remove", remove).ok);
     EXPECT_EQ(patrol.waypointBindings.size(), 1u);
     EXPECT_NE(World().FindByGuid(targetGuid), nullptr);
@@ -160,14 +167,17 @@ TEST_F(AdditionalControlPointOperatorTest, PatrolAddUsesWorldPositionAndDoesNotF
     const math::Vector3 expectedWorld = owner.transform.worldPosition
         + owner.transform.worldRotation * math::Vector3{4.0f, 3.0f, -1.5f};
     auto add = OwnerArgs(owner.GetID(), "patrol");
-    add.Set("worldPosition", expectedWorld); add.Set("waitTime", 0.25f); add.Set("speed", 2.0f);
+    add.Set("worldPosition", expectedWorld);
+    add.Set("waitTime", 0.25f);
+    add.Set("speed", 2.0f);
 
     const auto added = Invoke("control_points.add", add);
 
     ASSERT_TRUE(added.ok) << added.message;
     const auto first = scene::ResolveNavMeshPatrolPointAuthoring(World(), owner.GetID(), patrol,
         scene::ControlPointRuntimeMode::LIVE);
-    ASSERT_TRUE(first.valid); ASSERT_EQ(first.points.size(), 1u);
+    ASSERT_TRUE(first.valid);
+    ASSERT_EQ(first.points.size(), 1u);
     EXPECT_VEC3_NEAR(first.points[0].worldPosition, expectedWorld, testkit::kTolerance);
     auto* firstTarget = World().FindByGuid(patrol.waypointBindings[0].target.guid);
     ASSERT_NE(firstTarget, nullptr);
@@ -182,7 +192,8 @@ TEST_F(AdditionalControlPointOperatorTest, PatrolAddUsesWorldPositionAndDoesNotF
             localInput.z * owner.transform.worldScale.z};
     auto addSecond = OwnerArgs(owner.GetID(), "patrol");
     addSecond.Set("localPosition", localInput);
-    addSecond.Set("waitTime", 0.0f); addSecond.Set("speed", 1.0f);
+    addSecond.Set("waitTime", 0.0f);
+    addSecond.Set("speed", 1.0f);
     ASSERT_TRUE(Invoke("control_points.add", addSecond).ok);
     EXPECT_EQ(World().GameObjectCount(), countBeforeSecondAdd + 1);
     auto* secondTarget = World().FindByGuid(patrol.waypointBindings[1].target.guid);
@@ -247,13 +258,15 @@ TEST_F(AdditionalControlPointOperatorTest, LineWorldConversionAndStaticBakeKeepT
     const auto before = scene::ResolveLineControlPointAuthoring(World(), owner.GetID(), line,
         scene::ControlPointRuntimeMode::LIVE);
     ASSERT_TRUE(before.valid);
-    auto convert = OwnerArgs(owner.GetID(), "line"); convert.Set("source", std::string("POINT_OBJECTS"));
+    auto convert = OwnerArgs(owner.GetID(), "line");
+    convert.Set("source", std::string("POINT_OBJECTS"));
 
     ASSERT_TRUE(Invoke("control_points.convert", convert).ok);
 
     const auto resolved = scene::ResolveLineControlPointAuthoring(World(), owner.GetID(), line,
         scene::ControlPointRuntimeMode::LIVE);
-    ASSERT_TRUE(resolved.valid); ASSERT_EQ(resolved.points.size(), before.points.size());
+    ASSERT_TRUE(resolved.valid);
+    ASSERT_EQ(resolved.points.size(), before.points.size());
     for (std::size_t index = 0; index < before.points.size(); ++index)
         EXPECT_VEC3_NEAR(resolved.points[index], before.points[index], testkit::kTolerance);
     const math::Vector3 ownerPosition = owner.transform.position;
@@ -275,11 +288,13 @@ TEST_F(AdditionalControlPointOperatorTest, LineWorldConversionAndStaticBakeKeepT
     scene::FlushWorldTransforms(World());
     const auto runtime = scene::ResolveLineControlPoints(World(), owner.GetID(), line,
         scene::ControlPointReadContext::RUNTIME);
-    ASSERT_TRUE(runtime.valid); EXPECT_EQ(runtime.space, scene::LineSpace::World);
+    ASSERT_TRUE(runtime.valid);
+    EXPECT_EQ(runtime.space, scene::LineSpace::World);
     EXPECT_VEC3_NEAR(runtime.points[1], line.bakedPoints[1].position, testkit::kTolerance);
     const auto authoring = scene::ResolveLineControlPoints(World(), owner.GetID(), line,
         scene::ControlPointReadContext::AUTHORING);
-    ASSERT_TRUE(authoring.valid); EXPECT_TRUE(authoring.bakeStale);
+    ASSERT_TRUE(authoring.valid);
+    EXPECT_TRUE(authoring.bakeStale);
 }
 
 /// @brief Off-mesh link converts both world endpoints and retains shared targets on undo conflict.
@@ -290,9 +305,11 @@ TEST_F(AdditionalControlPointOperatorTest, OffMeshLinkConvertsBothWorldEndpoints
     owner.transform.rotation = math::Quaternion::FromEuler({0.15f, -0.3f, 0.2f});
     owner.transform.scale = {-1.5f, 2.0f, 0.8f};
     auto& link = owner.AddComponent<scene::NavMeshOffMeshLinkComponent>();
-    link.startPoint = {21.0f, 3.0f, -1.0f}; link.endPoint = {31.0f, 8.0f, 7.0f};
+    link.startPoint = {21.0f, 3.0f, -1.0f};
+    link.endPoint = {31.0f, 8.0f, 7.0f};
     scene::FlushWorldTransforms(World());
-    auto convert = OwnerArgs(owner.GetID(), "nav_link"); convert.Set("source", std::string("POINT_OBJECTS"));
+    auto convert = OwnerArgs(owner.GetID(), "nav_link");
+    convert.Set("source", std::string("POINT_OBJECTS"));
 
     const auto converted = Invoke("control_points.convert", convert);
 
@@ -316,7 +333,8 @@ TEST_F(AdditionalControlPointOperatorTest, OffMeshLinkConvertsBothWorldEndpoints
     auto& patrol = other.AddComponent<scene::NavMeshPatrolComponent>();
     patrol.pointSourceMode = scene::ControlPointSourceMode::POINT_OBJECTS;
     scene::NavMeshPatrolWaypointBinding row;
-    row.id = 1; row.target.guid = shared->instanceId;
+    row.id = 1;
+    row.target.guid = shared->instanceId;
     patrol.waypointBindings.push_back(row);
     const size_t cursor = m_undo.GetCursor();
 
@@ -420,7 +438,8 @@ TEST_F(AdditionalControlPointOperatorTest, NavLinkAddCreatesOneAbsoluteEndpointA
     scene::FlushWorldTransforms(World());
     const math::Vector3 worldPosition{20.0f, 7.0f, 3.0f};
     auto add = OwnerArgs(owner.GetID(), "nav_link");
-    add.Set("id", 1); add.Set("worldPosition", worldPosition);
+    add.Set("id", 1);
+    add.Set("worldPosition", worldPosition);
 
     ASSERT_TRUE(Invoke("control_points.add", add).ok);
 
@@ -436,7 +455,8 @@ TEST_F(AdditionalControlPointOperatorTest, NavLinkAddCreatesOneAbsoluteEndpointA
     EXPECT_VEC3_NEAR(target->transform.worldPosition, worldPosition, testkit::kTolerance);
 
     const std::string targetGuid = target->instanceId;
-    auto unbind = OwnerArgs(owner.GetID(), "nav_link"); unbind.Set("id", 1);
+    auto unbind = OwnerArgs(owner.GetID(), "nav_link");
+    unbind.Set("id", 1);
     ASSERT_TRUE(Invoke("control_points.unbind", unbind).ok);
     EXPECT_TRUE(link.startTarget.guid.empty());
     EXPECT_NE(World().FindByGuid(targetGuid), nullptr);

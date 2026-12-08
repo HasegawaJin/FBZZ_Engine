@@ -228,7 +228,10 @@ renderer::ResourceHandle<renderer::StructuredBufferTag> AcquireBonePalette(
         resources, count, static_cast<uint32_t>(sizeof(math::Matrix4)));
     if (handle.IsValid()) {
         resources.Update(handle, matrices.data(), count * sizeof(math::Matrix4));
-        if(trace){++trace->requests.bonePaletteUploadCalls;trace->requests.bonePaletteUploadBytes+=count*sizeof(math::Matrix4);}
+        if (trace) {
+            ++trace->requests.bonePaletteUploadCalls;
+            trace->requests.bonePaletteUploadBytes += count * sizeof(math::Matrix4);
+        }
     }
     system.m_framePalettes[animatorEntity] = handle;
     return handle;

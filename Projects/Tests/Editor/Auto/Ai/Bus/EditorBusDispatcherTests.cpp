@@ -364,7 +364,9 @@ JsonValue FluidPayload(const std::string& type, const std::string& path)
 {
     JsonValue payload = JsonValue::MakeObject();
     payload.Set("t", JsonValue(type));
-    if (!path.empty()) payload.Set("path", JsonValue(path));
+    if (!path.empty()) {
+        payload.Set("path", JsonValue(path));
+    }
     return payload;
 }
 
@@ -979,7 +981,9 @@ TEST_F(EditorBusFluidTest, TextureSourceWithAMissingImageIsWrittenWithAWarning)
 
     // 置いた画像を指せば warnings は出ない (中身は見ず、在るかだけを見る)。
     std::filesystem::create_directories(File("Assets/Textures"));
-    { std::ofstream(File("Assets/Textures/Logo.png"), std::ios::binary) << "png"; }
+    {
+        std::ofstream(File("Assets/Textures/Logo.png"), std::ios::binary) << "png";
+    }
     JsonValue found = JsonValue::MakeObject();
     found.Set("source." + std::to_string(index) + ".texture", JsonValue("Assets/Textures/Logo.png"));
     JsonValue set = FluidPayload("fluid.set", kSmokePath);
@@ -1108,7 +1112,9 @@ protected:
     {
         m_dispatcher.reset();
         Context().playMode = nullptr;
-        if (m_playMode) m_playMode->Cancel();
+        if (m_playMode) {
+            m_playMode->Cancel();
+        }
         m_playMode.reset();
         Context().undoStack = nullptr;
         Context().markSceneDirty = {};
@@ -1186,7 +1192,9 @@ protected:
                 return false;
             }
             Context().currentScenePath = path;
-            if (m_clearDirtyAfterSave) Context().sceneDirty = false;
+            if (m_clearDirtyAfterSave) {
+                Context().sceneDirty = false;
+            }
             return true;
         };
         Context().openScenePathImmediate = [this](const std::string& path) {
@@ -1195,7 +1203,9 @@ protected:
                 return false;
             }
             if (m_changeReloadedName) {
-                if (auto* node = Context().editScene->FindByGuid(m_reloadNode)) node->name = "Changed by host";
+                if (auto* node = Context().editScene->FindByGuid(m_reloadNode)) {
+                    node->name = "Changed by host";
+                }
             }
             Context().currentScenePath = path;
             Context().sceneDirty = false;
@@ -1709,7 +1719,9 @@ TEST_F(EditorBusReliabilityTest, RollsBackItsOwnBatchWhenNativeReadbackDiffersFr
     // 正当な入力の適用後に host callback が値を変えても、読み返しで検出し batch 全体を戻す。
     Context().markSceneDirty = [this, &node]() {
         Context().sceneDirty = true;
-        if (node.name == "Partial") node.name = "Changed by host";
+        if (node.name == "Partial") {
+            node.name = "Changed by host";
+        }
     };
 
     const JsonValue response = Send(Checked(CurrentGuard(), { RenamePayload(node.instanceId, "Partial"), layer }));
@@ -1982,7 +1994,8 @@ TEST_F(EditorBusProfilerSnapshotTest, VisibleObjectCountIncludesDistanceAndSmall
     renderer::RenderDebugOverlay::UpdateSnapshot(rendering,false);
     const auto response=Snapshot();
     ASSERT_TRUE(IsOk(response)) << SerializeJson(response);
-    const auto* result=response.Find("result"); ASSERT_NE(result,nullptr);
+    const auto* result = response.Find("result");
+    ASSERT_NE(result, nullptr);
     ASSERT_NE(result->Find("visibleObjects"),nullptr);
     EXPECT_DOUBLE_EQ(result->Find("visibleObjects")->AsNumber(),50);
     ASSERT_NE(result->Find("knownVisibleObjects"),nullptr);
@@ -2005,7 +2018,8 @@ TEST_F(EditorBusProfilerSnapshotTest, GpuVisibilityIsUnknownInsteadOfReportingCa
     renderer::RenderDebugOverlay::UpdateSnapshot(rendering,false);
     const auto response=Snapshot();
     ASSERT_TRUE(IsOk(response)) << SerializeJson(response);
-    const auto* result=response.Find("result"); ASSERT_NE(result,nullptr);
+    const auto* result = response.Find("result");
+    ASSERT_NE(result, nullptr);
     ASSERT_NE(result->Find("visibleObjects"),nullptr);
     EXPECT_TRUE(result->Find("visibleObjects")->IsNull());
     ASSERT_NE(result->Find("knownVisibleObjects"),nullptr);

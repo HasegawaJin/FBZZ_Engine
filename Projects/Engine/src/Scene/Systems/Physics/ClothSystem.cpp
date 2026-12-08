@@ -43,7 +43,9 @@ Vector3 ToLocal(const Transform& t, const Vector3& p)
 }
 void Fail(ClothComponent& cloth)
 {
-    if (!cloth.runtime.failed) FBZZ_LOG_ERROR("Cloth: invalid settings, topology, attachment target or non-finite simulation; check Cloth fields and Transform scale.");
+    if (!cloth.runtime.failed) {
+        FBZZ_LOG_ERROR("Cloth: invalid settings, topology, attachment target or non-finite simulation; check Cloth fields and Transform scale.");
+    }
     cloth.runtime.failed = true;
 }
 /// @brief 設定・姿勢を検証し、形状・アセット・ピンが変わったときだけ実行時の格子を作り直す。
@@ -58,12 +60,25 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     auto& state = cloth.runtime;
     const auto& q = t.worldRotation;
     const float poseValues[]{t.worldPosition.x, t.worldPosition.y, t.worldPosition.z, q.x, q.y, q.z, q.w};
-    for (float v : poseValues) if (!std::isfinite(v)) { Fail(cloth); return false; }
-    if (std::abs(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w - 1.0f) > 0.01f) { Fail(cloth); return false; }
+    for (float v : poseValues) {
+        if (!std::isfinite(v)) {
+            Fail(cloth);
+            return false;
+        }
+    }
+    if (std::abs(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w - 1.0f) > 0.01f) {
+        Fail(cloth);
+        return false;
+    }
     const std::array<float, 9> shape{cloth.width, cloth.height, static_cast<float>(cloth.segments),
         cloth.surfaceDensity, static_cast<float>((cloth.pinTop ? 1 : 0) | (cloth.pinLeft ? 2 : 0)),
         t.worldScale.x, t.worldScale.y, t.worldScale.z, cloth.teleportDistance};
-    for (float v : shape) if (!std::isfinite(v)) { Fail(cloth); return false; }
+    for (float v : shape) {
+        if (!std::isfinite(v)) {
+            Fail(cloth);
+            return false;
+        }
+    }
     // メッシュを生成する寸法・分割数と、粒子の質量に使う面密度を確認する。
     if (cloth.width < 0.01f || cloth.height < 0.01f || cloth.width > 100.0f || cloth.height > 100.0f
         || cloth.segments < 2 || cloth.segments > 64 || cloth.surfaceDensity < 0.001f || cloth.surfaceDensity > 100.0f) {
@@ -78,11 +93,18 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
         return false;
     }
 
-    if (!state.solver.SetSettings(cloth.settings)) { Fail(cloth); return false; }
+    if (!state.solver.SetSettings(cloth.settings)) {
+        Fail(cloth);
+        return false;
+    }
     const asset::ClothAsset* source = nullptr;
     if (!cloth.clothAssetPath.empty()) {
         source = asset::AssetManager::Get(asset::AssetManager::Load<asset::ClothAsset>(cloth.clothAssetPath));
-        if (!source) { state.initialized = false; Fail(cloth); return false; }
+        if (!source) {
+            state.initialized = false;
+            Fail(cloth);
+            return false;
+        }
     }
     const uint64_t revision = source ? source->revision : 0;
     if (outSource) {
@@ -114,8 +136,11 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
         }
         if (!source->renderBindings.empty()) {
             indices = source->simulationIndices;
+        } else {
+            for (uint32_t index : source->indices) {
+                indices.push_back(source->renderToParticle[index]);
+            }
         }
-        else for (uint32_t index : source->indices) indices.push_back(source->renderToParticle[index]);
     } else {
         for (int y = 0; y < row; ++y) {
             for (int x = 0; x < row; ++x) {
@@ -146,7 +171,9 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
         state.pins.clear();
         for (int pin : cloth.pinnedParticles) {
             if (pin < 0 || static_cast<size_t>(pin) >= positions.size()) {
-                state.initialized = false; Fail(cloth); return false;
+                state.initialized = false;
+                Fail(cloth);
+                return false;
             }
             state.pins.push_back(static_cast<uint32_t>(pin));
         }
@@ -157,7 +184,9 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     for (size_t i = 0; i < indices.size(); i += 3) {
         const uint32_t a = indices[i], b = indices[i + 1], c = indices[i + 2];
         const float mass = Vector3::Cross(positions[b] - positions[a], positions[c] - positions[a]).Length() * cloth.surfaceDensity / 6.0f;
-        masses[a] += mass; masses[b] += mass; masses[c] += mass;
+        masses[a] += mass;
+        masses[b] += mass;
+        masses[c] += mass;
     }
     for (float& mass : masses) {
         mass = mass > 0.0f ? 1.0f / mass : 0.0f;
@@ -165,7 +194,11 @@ bool SyncClothRuntime(ClothComponent& cloth, const Transform& t, bool force, con
     for (uint32_t pin : state.pins) {
         masses[pin] = 0.0f;
     }
-    if (!state.solver.Initialize(positions, indices, masses)) { state.initialized = false; Fail(cloth); return false; }
+    if (!state.solver.Initialize(positions, indices, masses)) {
+        state.initialized = false;
+        Fail(cloth);
+        return false;
+    }
     state.previous = positions;
     state.appliedAttachments.clear();
     state.attachmentCenters.clear();
@@ -377,7 +410,10 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
         if (!body && attachToParentBody)
             for (auto* parent = go.GetParent(); parent; parent = parent->GetParent()) {
                 const auto* rb = parent->GetComponent<RigidBodyComponent>();
-                if (rb && rb->enabled && rb->rigidBody) { body = rb->rigidBody.get(); break; }
+                if (rb && rb->enabled && rb->rigidBody) {
+                    body = rb->rigidBody.get();
+                    break;
+                }
             }
         contact.rotationCenter = go.transform.worldPosition;
         if (body && !body->IsStatic()) {
@@ -394,13 +430,18 @@ ClothContacts Contacts(Scene& scene, const ClothComponent& cloth, EntityID owner
                 }
             }
         } else {
-            const auto previous = std::find_if(cloth.runtime.colliderPoses.begin(),cloth.runtime.colliderPoses.end(),
+            const auto previous = std::find_if(cloth.runtime.colliderPoses.begin(), cloth.runtime.colliderPoses.end(),
                 [&](const auto& pose) { return pose.entity == go.GetID(); });
             if (previous != cloth.runtime.colliderPoses.end()
                 && (contact.rotationCenter-previous->position).Length() <= cloth.teleportDistance) {
                 contact.velocity = (contact.rotationCenter-previous->position)/dt;
                 auto rotation = go.transform.worldRotation*previous->rotation.Inverse();
-                if (rotation.w < 0) { rotation.x = -rotation.x; rotation.y = -rotation.y; rotation.z = -rotation.z; rotation.w = -rotation.w; }
+                if (rotation.w < 0) {
+                    rotation.x = -rotation.x;
+                    rotation.y = -rotation.y;
+                    rotation.z = -rotation.z;
+                    rotation.w = -rotation.w;
+                }
                 const Vector3 axis{rotation.x,rotation.y,rotation.z};
                 const float length = axis.Length();
                 if (length > 1.0e-6f) {
@@ -479,9 +520,10 @@ void ClothSystem::Update(SystemContext& ctx)
         if (!go || !go->activeInHierarchy() || !cloth->enabled) {
             continue;
         }
-        if (go->layer < 0 || go->layer >= 32 || !std::isfinite(cloth->interCollisionDistance)
-            || cloth->interCollisionDistance < 0 || cloth->interCollisionDistance > 100
-            || (cloth->interCollisionDistance > 0 && cloth->interCollisionDistance < 1.0e-6f)) { Fail(*cloth); continue; }
+        if (go->layer < 0 || go->layer >= 32 || !std::isfinite(cloth->interCollisionDistance) || cloth->interCollisionDistance < 0 || cloth->interCollisionDistance > 100 || (cloth->interCollisionDistance > 0 && cloth->interCollisionDistance < 1.0e-6f)) {
+            Fail(*cloth);
+            continue;
+        }
         const asset::ClothAsset* source = nullptr;
         if (!SyncClothRuntime(*cloth, go->transform, false, &source)) {
             continue;
@@ -491,7 +533,10 @@ void ClothSystem::Update(SystemContext& ctx)
         state.ownerScene = &ctx.scene;
         std::vector<physics::ClothMotionConstraint> motion;
         std::vector<Vector3> skinCenters;
-        if (!MotionConstraints(ctx.scene, *cloth, motion, skinCenters, source)) { Fail(*cloth); continue; }
+        if (!MotionConstraints(ctx.scene, *cloth, motion, skinCenters, source)) {
+            Fail(*cloth);
+            continue;
+        }
         state.previous = state.solver.Positions();
         for (uint32_t pin : state.pins)
             if (!state.solver.SetPinTarget(pin, ToWorld(go->transform, state.restLocal[pin]))) {
@@ -587,7 +632,10 @@ void ClothRenderSystem::Update(SystemContext& ctx)
             for (size_t i = 0; i < local.size(); ++i) {
                 local[i] = ToLocal(go->transform,Vector3::Lerp(state.previous[i],positions[i],alpha));
             }
-            if (!asset::EvaluateClothRenderBindings(state.renderBindings,state.restLocal,local,rendered)) { Fail(*cloth); continue; }
+            if (!asset::EvaluateClothRenderBindings(state.renderBindings, state.restLocal, local, rendered)) {
+                Fail(*cloth);
+                continue;
+            }
             for (size_t i = 0; i < rendered.size(); ++i) {
                 state.mesh.Vertices()[i].position = rendered[i];
             }

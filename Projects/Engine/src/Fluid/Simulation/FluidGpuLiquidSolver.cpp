@@ -69,15 +69,38 @@ constexpr const char* kKernelPaths[] = {
 
 /// @note LiquidCommon.hlsli の cbuffer LiquidStepConstants (b0) と 1:1。
 struct alignas(16) LiquidStepConstants {
-    float time;              float dt;             float gravity;       float cohesion;
-    float viscosity;         float radius;         float h;             float h2;
-    float poly6;             float spikyGradient;  float inverseRest;   float relaxation;
-    float tensileReference;  float tensileScale;   float maxCorrection; float lifetime;
-    std::uint32_t floorEnabled; float floorHeight; float floorKeep;     std::uint32_t particleCount;
-    std::uint32_t cellsX;    std::uint32_t cellsY; std::uint32_t cellsZ; std::uint32_t sortCount;
-    float boundsMin[3];                                                 float cellSize;
-    float boundsMax[3];                                                 std::uint32_t forceCount;
-    std::uint32_t colliderCount; std::uint32_t resolution; float splatRadius; float cellsPerUnit;
+    float time;
+    float dt;
+    float gravity;
+    float cohesion;
+    float viscosity;
+    float radius;
+    float h;
+    float h2;
+    float poly6;
+    float spikyGradient;
+    float inverseRest;
+    float relaxation;
+    float tensileReference;
+    float tensileScale;
+    float maxCorrection;
+    float lifetime;
+    std::uint32_t floorEnabled;
+    float floorHeight;
+    float floorKeep;
+    std::uint32_t particleCount;
+    std::uint32_t cellsX;
+    std::uint32_t cellsY;
+    std::uint32_t cellsZ;
+    std::uint32_t sortCount;
+    float boundsMin[3];
+    float cellSize;
+    float boundsMax[3];
+    std::uint32_t forceCount;
+    std::uint32_t colliderCount;
+    std::uint32_t resolution;
+    float splatRadius;
+    float cellsPerUnit;
     fluid::FluidGpuForce forces[fluid::kMaxFluidGpuForces];
     fluid::FluidGpuCollider colliders[fluid::kMaxFluidGpuColliders];
 };
@@ -803,9 +826,18 @@ void FluidGpuLiquidSolver::Release(renderer::ResourceManager& resources)
     s.ready = false;
 }
 
-bool FluidGpuLiquidSolver::IsReady() const { return m_impl->ready; }
-int FluidGpuLiquidSolver::Resolution() const { return m_impl->resolution; }
-int FluidGpuLiquidSolver::SolvedFrame() const { return m_impl->steppedFrames - m_impl->warmupFrames - 1; }
+bool FluidGpuLiquidSolver::IsReady() const
+{
+    return m_impl->ready;
+}
+int FluidGpuLiquidSolver::Resolution() const
+{
+    return m_impl->resolution;
+}
+int FluidGpuLiquidSolver::SolvedFrame() const
+{
+    return m_impl->steppedFrames - m_impl->warmupFrames - 1;
+}
 
 void FluidGpuLiquidSolver::Restart()
 {

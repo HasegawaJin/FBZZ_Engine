@@ -54,9 +54,13 @@ protected:
     static profiler::PerformanceSnapshot Frame(uint64_t serial, double elapsed = 1.0, uint64_t session = 7)
     {
         profiler::PerformanceSnapshot snapshot;
-        snapshot.available = true; snapshot.recording = true; snapshot.complete = true;
-        snapshot.captureSessionId = session; snapshot.applicationFrameSerial = serial;
-        snapshot.cpuFrameElapsedMs = elapsed; snapshot.wallFrameIntervalAvailable = true;
+        snapshot.available = true;
+        snapshot.recording = true;
+        snapshot.complete = true;
+        snapshot.captureSessionId = session;
+        snapshot.applicationFrameSerial = serial;
+        snapshot.cpuFrameElapsedMs = elapsed;
+        snapshot.wallFrameIntervalAvailable = true;
         snapshot.wallFrameIntervalMs = elapsed * 2;
         return snapshot;
     }
@@ -67,18 +71,30 @@ protected:
         snapshot.scopeRootSumMs = 20.0;
         const uint64_t rootKey = serial * 2 + 1;
         profiler::PerformanceDescriptor rootDescriptor;
-        rootDescriptor.sampleKey = rootKey; rootDescriptor.name = "Root"; rootDescriptor.category = "Animation";
+        rootDescriptor.sampleKey = rootKey;
+        rootDescriptor.name = "Root";
+        rootDescriptor.category = "Animation";
         profiler::PerformanceDescriptor childDescriptor;
-        childDescriptor.sampleKey = rootKey + 1; childDescriptor.name = "AnimationPass"; childDescriptor.category = "Animation";
-        snapshot.descriptors.push_back(std::move(rootDescriptor)); snapshot.descriptors.push_back(std::move(childDescriptor));
+        childDescriptor.sampleKey = rootKey + 1;
+        childDescriptor.name = "AnimationPass";
+        childDescriptor.category = "Animation";
+        snapshot.descriptors.push_back(std::move(rootDescriptor));
+        snapshot.descriptors.push_back(std::move(childDescriptor));
         snapshot.samples.reserve(childCalls + 1);
         profiler::ProfileSample root;
-        root.sampleId = 1; root.sampleKey = rootKey; root.inclusiveMs = 20.0; root.selfMs = childCalls == 0 ? 20.0 : 15.0;
+        root.sampleId = 1;
+        root.sampleKey = rootKey;
+        root.inclusiveMs = 20.0;
+        root.selfMs = childCalls == 0 ? 20.0 : 15.0;
         snapshot.samples.push_back(root);
         for (size_t index = 0; index < childCalls; ++index) {
             profiler::ProfileSample child;
-            child.sampleId = index + 2; child.parentSampleId = 1; child.sampleKey = rootKey + 1; child.depth = 1;
-            child.inclusiveMs = 5.0 / static_cast<double>(childCalls); child.selfMs = child.inclusiveMs;
+            child.sampleId = index + 2;
+            child.parentSampleId = 1;
+            child.sampleKey = rootKey + 1;
+            child.depth = 1;
+            child.inclusiveMs = 5.0 / static_cast<double>(childCalls);
+            child.selfMs = child.inclusiveMs;
             snapshot.samples.push_back(child);
         }
         snapshot.recordedSampleCount = static_cast<uint32_t>(snapshot.samples.size());
@@ -89,7 +105,8 @@ protected:
     {
         renderer::RenderDebugOverlay::Snapshot rendering;
         rendering.gpuCurrentView.applicationFrameSerial = serial;
-        rendering.renderStats.drawCalls = 23; rendering.renderStats.triangleCount = 450;
+        rendering.renderStats.drawCalls = 23;
+        rendering.renderStats.triangleCount = 450;
         return rendering;
     }
 
@@ -99,11 +116,16 @@ protected:
         profiler::ProfileSampleKind kind = profiler::ProfileSampleKind::TIMED_SCOPE)
     {
         profiler::PerformanceDescriptor descriptor;
-        descriptor.sampleKey = id; descriptor.name = name;
+        descriptor.sampleKey = id;
+        descriptor.name = name;
         snapshot.descriptors.push_back(std::move(descriptor));
         profiler::ProfileSample sample;
-        sample.sampleId = id; sample.parentSampleId = parent; sample.sampleKey = id;
-        sample.inclusiveMs = elapsed; sample.status = status; sample.sampleKind = kind;
+        sample.sampleId = id;
+        sample.parentSampleId = parent;
+        sample.sampleKey = id;
+        sample.inclusiveMs = elapsed;
+        sample.status = status;
+        sample.sampleKind = kind;
         snapshot.samples.push_back(sample);
     }
 };
@@ -158,9 +180,16 @@ TEST_F(ProfilerBenchmarkTest, PreservesIncompleteAndUnavailableMetadataWithoutFa
     ASSERT_TRUE(m_capture.Start("metadata", 0, 100, {}));
     for (uint64_t index = 0; index < 100; ++index) {
         auto snapshot = Frame(index + 1, static_cast<double>(100 - index));
-        if (index == 0) snapshot.wallFrameIntervalAvailable = false;
-        if (index == 1) snapshot.wallFrameIntervalMs = (std::numeric_limits<double>::quiet_NaN)();
-        if (index == 5) { snapshot.complete = false; snapshot.droppedSampleCount = 7; }
+        if (index == 0) {
+            snapshot.wallFrameIntervalAvailable = false;
+        }
+        if (index == 1) {
+            snapshot.wallFrameIntervalMs = (std::numeric_limits<double>::quiet_NaN)();
+        }
+        if (index == 5) {
+            snapshot.complete = false;
+            snapshot.droppedSampleCount = 7;
+        }
         m_capture.Feed(snapshot, Rendering(index));
     }
     EXPECT_EQ(m_capture.Status().incompleteFrames, 1u);
@@ -210,14 +239,16 @@ TEST_F(ProfilerBenchmarkTest, PhysicsCountsWorldStepsAndOnlyOutermostSystemScope
     EXPECT_EQ(system.calls, 2u);
     EXPECT_DOUBLE_EQ(system.totalMs, 17);
     const auto& world = physics.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::WORLD_STEP)];
-    EXPECT_EQ(world.calls, 2u); EXPECT_DOUBLE_EQ(world.totalMs, 5);
+    EXPECT_EQ(world.calls, 2u);
+    EXPECT_DOUBLE_EQ(world.totalMs, 5);
     EXPECT_DOUBLE_EQ(physics.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::SYNC_RIGID_BODIES)].totalMs, 0.5);
     EXPECT_DOUBLE_EQ(physics.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::SYNC_COLLIDERS)].totalMs, 0.8);
     EXPECT_DOUBLE_EQ(physics.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::SUBMIT_SCENE_STATE)].totalMs, 0.2);
     EXPECT_DOUBLE_EQ(physics.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::DISPATCH_COLLISION_EVENTS)].totalMs, 0.4);
     EXPECT_DOUBLE_EQ(physics.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::WRITE_BACK_TRANSFORMS)].totalMs, 0.6);
     const auto& summary = m_capture.PhysicsSummary();
-    EXPECT_EQ(summary.stepCount, 2u); EXPECT_EQ(summary.multiStepFrames, 1u);
+    EXPECT_EQ(summary.stepCount, 2u);
+    EXPECT_EQ(summary.multiStepFrames, 1u);
     EXPECT_DOUBLE_EQ(summary.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::WORLD_STEP)].msPerStep.p50Ms, 2.5);
 }
 
@@ -234,14 +265,20 @@ TEST_F(ProfilerBenchmarkTest, PhysicsIncludesZeroStepFramesButNormalizesOnlyFram
     AddScope(multiple, 2, 0, "physics::World::Step", 5);
     m_capture.Feed(multiple, Rendering(3));
     const auto& summary = m_capture.PhysicsSummary();
-    EXPECT_EQ(summary.validFrames, 3u); EXPECT_EQ(summary.excludedFrames, 0u);
-    EXPECT_EQ(summary.stepCount, 3u); EXPECT_EQ(summary.observedStepCount, 3u);
-    EXPECT_EQ(summary.zeroStepFrames, 1u); EXPECT_EQ(summary.multiStepFrames, 1u);
+    EXPECT_EQ(summary.validFrames, 3u);
+    EXPECT_EQ(summary.excludedFrames, 0u);
+    EXPECT_EQ(summary.stepCount, 3u);
+    EXPECT_EQ(summary.observedStepCount, 3u);
+    EXPECT_EQ(summary.zeroStepFrames, 1u);
+    EXPECT_EQ(summary.multiStepFrames, 1u);
     const auto& world = summary.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::WORLD_STEP)];
-    EXPECT_EQ(world.calls, 3u); EXPECT_DOUBLE_EQ(world.totalMs, 10);
-    EXPECT_EQ(world.frameMs.count, 3u); EXPECT_DOUBLE_EQ(world.frameMs.p50Ms, 4);
+    EXPECT_EQ(world.calls, 3u);
+    EXPECT_DOUBLE_EQ(world.totalMs, 10);
+    EXPECT_EQ(world.frameMs.count, 3u);
+    EXPECT_DOUBLE_EQ(world.frameMs.p50Ms, 4);
     EXPECT_DOUBLE_EQ(world.frameMs.p95Ms, 6);
-    EXPECT_EQ(world.msPerStep.count, 2u); EXPECT_DOUBLE_EQ(world.msPerStep.p50Ms, 3);
+    EXPECT_EQ(world.msPerStep.count, 2u);
+    EXPECT_DOUBLE_EQ(world.msPerStep.p50Ms, 3);
     EXPECT_DOUBLE_EQ(world.msPerStep.p95Ms, 4);
     EXPECT_EQ(m_capture.Rows().front().physics.stepCount, 0u);
     ASSERT_TRUE(m_capture.Start("physics_reset", 0, 1, {}));
@@ -258,10 +295,12 @@ TEST_F(ProfilerBenchmarkTest, PhysicsRetainsFaultCountersAndExcludesPartialOrInv
     auto valid = Frame(1);
     AddScope(valid, 1, 0, "physics::World::Step", 0.5);
     m_capture.Feed(valid, Rendering(1));
-    auto incomplete = Frame(2); incomplete.complete = false;
+    auto incomplete = Frame(2);
+    incomplete.complete = false;
     AddScope(incomplete, 1, 0, "physics::World::Step", 0.4);
     m_capture.Feed(incomplete, Rendering(2));
-    auto dropped = Frame(3); dropped.droppedSampleCount = 1;
+    auto dropped = Frame(3);
+    dropped.droppedSampleCount = 1;
     AddScope(dropped, 1, 0, "physics::World::Step", 0.3);
     m_capture.Feed(dropped, Rendering(3));
     auto faulted = Frame(4);
@@ -281,12 +320,16 @@ TEST_F(ProfilerBenchmarkTest, PhysicsRetainsFaultCountersAndExcludesPartialOrInv
     AddScope(missingParent, 1, 17, "PhysicsSystem", 1);
     m_capture.Feed(missingParent, Rendering(8));
     const auto& summary = m_capture.PhysicsSummary();
-    EXPECT_EQ(summary.validFrames, 1u); EXPECT_EQ(summary.excludedFrames, 7u);
-    EXPECT_EQ(summary.observedStepCount, 3u); EXPECT_EQ(summary.stepCount, 1u);
-    EXPECT_EQ(summary.faultedScopeCount, 1u); EXPECT_EQ(summary.abortedScopeCount, 1u);
+    EXPECT_EQ(summary.validFrames, 1u);
+    EXPECT_EQ(summary.excludedFrames, 7u);
+    EXPECT_EQ(summary.observedStepCount, 3u);
+    EXPECT_EQ(summary.stepCount, 1u);
+    EXPECT_EQ(summary.faultedScopeCount, 1u);
+    EXPECT_EQ(summary.abortedScopeCount, 1u);
     EXPECT_EQ(summary.invalidScopeCount, 3u);
     const auto& world = summary.scopes[static_cast<size_t>(editor::PhysicsBenchmarkScope::WORLD_STEP)];
-    EXPECT_EQ(world.frameMs.count, 1u); EXPECT_DOUBLE_EQ(world.frameMs.maxMs, 0.5);
+    EXPECT_EQ(world.frameMs.count, 1u);
+    EXPECT_DOUBLE_EQ(world.frameMs.maxMs, 0.5);
     EXPECT_EQ(m_capture.CpuSummary().count, 8u);
     EXPECT_EQ(m_capture.Rows()[1].physics.stepCount, 1u);
     EXPECT_FALSE(m_capture.Rows()[1].physics.complete);
@@ -315,7 +358,8 @@ TEST_F(ProfilerBenchmarkTest, RejectsOverlapsAndNeverMixesCaptureSessionsOrRewou
     EXPECT_EQ(m_capture.Status().failure, editor::PerformanceBenchmarkFailure::FRAME_ORDER_CHANGED);
     ASSERT_TRUE(m_capture.Start("stopped", 0, 2, {}));
     m_capture.Feed(Frame(6), Rendering(6));
-    auto stopped = Frame(7); stopped.recording = false;
+    auto stopped = Frame(7);
+    stopped.recording = false;
     m_capture.Feed(stopped, Rendering(7));
     EXPECT_EQ(m_capture.Status().failure, editor::PerformanceBenchmarkFailure::RECORDING_STOPPED);
     ASSERT_TRUE(m_capture.Start("cancel", 0, 2, {}));
@@ -327,12 +371,15 @@ TEST_F(ProfilerBenchmarkTest, RejectsOverlapsAndNeverMixesCaptureSessionsOrRewou
 /// @brief Waits for disabled baseline then samples exactly one hundred twenty frames after warmup.
 TEST_F(ProfilerBenchmarkTest, WaitsForDisabledBaselineThenSamplesExactlyOneHundredTwentyFramesAfterWarmup)
 {
-    auto baseline = Frame(10); baseline.recording = false; baseline.available = false;
+    auto baseline = Frame(10);
+    baseline.recording = false;
+    baseline.available = false;
     ASSERT_TRUE(m_capture.Start("disabled", 2, 120, baseline));
     m_capture.Feed(baseline, Rendering(10));
     EXPECT_TRUE(m_capture.IsActive());
     EXPECT_EQ(m_capture.Status().warmedFrames, 0u);
-    auto opening = Frame(0, 0, 8); opening.available = false;
+    auto opening = Frame(0, 0, 8);
+    opening.available = false;
     m_capture.Feed(opening, Rendering(0));
     EXPECT_EQ(m_capture.Status().warmedFrames, 0u);
     for (uint64_t serial = 11; serial <= 133; ++serial) {
@@ -353,12 +400,15 @@ TEST_F(ProfilerBenchmarkTest, StoppingBeforeTheFirstAcceptedFrameNeverLeavesAWai
 {
     const auto baseline = Frame(10);
     ASSERT_TRUE(m_capture.Start("stopped_frame", 0, 120, baseline));
-    auto stopped = Frame(11); stopped.recording = false;
+    auto stopped = Frame(11);
+    stopped.recording = false;
     m_capture.Feed(stopped, Rendering(11));
     EXPECT_EQ(m_capture.Status().failure, editor::PerformanceBenchmarkFailure::RECORDING_STOPPED);
     EXPECT_FALSE(m_capture.IsActive());
     ASSERT_TRUE(m_capture.Start("stopped_session", 0, 120, baseline));
-    stopped = Frame(0, 0, 8); stopped.recording = false; stopped.available = false;
+    stopped = Frame(0, 0, 8);
+    stopped.recording = false;
+    stopped.available = false;
     m_capture.Feed(stopped, Rendering(0));
     EXPECT_EQ(m_capture.Status().failure, editor::PerformanceBenchmarkFailure::RECORDING_STOPPED);
     EXPECT_FALSE(m_capture.IsActive());
@@ -373,12 +423,14 @@ TEST_F(ProfilerBenchmarkTest, StoppingBeforeTheFirstAcceptedFrameNeverLeavesAWai
 TEST_F(ProfilerBenchmarkTest, ConsecutiveCapturesOverridePendingStopsAndRestoreThePriorRequestedState)
 {
     profiler::Profiler::SetEnabled(true);
-    editor::OpArgs recording; recording.Set("recording", false);
+    editor::OpArgs recording;
+    recording.Set("recording", false);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.performance.set_recording", recording).ok);
     EXPECT_TRUE(profiler::Profiler::IsEnabled());
     EXPECT_FALSE(profiler::Profiler::IsRecordingRequested());
     editor::OpArgs start;
-    start.Set("label", std::string("cancelled_a")); start.Set("sampleFrames", 1);
+    start.Set("label", std::string("cancelled_a"));
+    start.Set("sampleFrames", 1);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).ok);
     EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
     ASSERT_TRUE(m_history.CancelBenchmark());
@@ -413,7 +465,9 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeCheapStatusAndPaginatedRowsOnlyAfte
     EXPECT_EQ(m_registry.Find("profiler.benchmark.status")->kind, editor::OpKind::Query);
     EXPECT_EQ(m_registry.Find("profiler.benchmark.result")->kind, editor::OpKind::Query);
     editor::OpArgs start;
-    start.Set("label", std::string("operators")); start.Set("warmupFrames", -1); start.Set("sampleFrames", 3);
+    start.Set("label", std::string("operators"));
+    start.Set("warmupFrames", -1);
+    start.Set("sampleFrames", 3);
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).errorCode, "BAD_ARG");
     start.Set("warmupFrames", 0);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).ok);
@@ -433,7 +487,9 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeCheapStatusAndPaginatedRowsOnlyAfte
         }
         capture.Feed(frame, Rendering(serial + index));
     }
-    editor::OpArgs page; page.Set("offset", 1); page.Set("count", 1);
+    editor::OpArgs page;
+    page.Set("offset", 1);
+    page.Set("count", 1);
     const auto result = editor::InvokeOperator(Context(), "profiler.benchmark.result", page);
     ASSERT_TRUE(result.ok);
     EXPECT_EQ(result.data.Find("count")->AsInt(), 1);
@@ -478,21 +534,30 @@ TEST_F(ProfilerBenchmarkTest, ComparesOnlyCompletedCapturesWithMatchingDeclaredA
     EXPECT_TRUE(comparison.warnings.empty());
     EXPECT_DOUBLE_EQ(comparison.cpuP50DeltaMs, -1);
     EXPECT_DOUBLE_EQ(comparison.cpuP95DeltaMs, -1);
-    auto changed = after; changed.captureFilter.scope = "Extract";
+    auto changed = after;
+    changed.captureFilter.scope = "Extract";
     EXPECT_FALSE(editor::ComparePerformanceBenchmarks(before, changed).comparable);
-    changed = after; changed.conditions.configuration = "seed=43";
+    changed = after;
+    changed.conditions.configuration = "seed=43";
     EXPECT_FALSE(editor::ComparePerformanceBenchmarks(before, changed).comparable);
-    changed = after; changed.status.sampleFrames = 3;
+    changed = after;
+    changed.status.sampleFrames = 3;
     EXPECT_FALSE(editor::ComparePerformanceBenchmarks(before, changed).comparable);
-    changed = after; changed.status.missingFrameCount = 1;
+    changed = after;
+    changed.status.missingFrameCount = 1;
     EXPECT_FALSE(editor::ComparePerformanceBenchmarks(before, changed).comparable);
-    changed = after; changed.status.incompleteFrames = 1; changed.status.droppedSampleCount = 7;
+    changed = after;
+    changed.status.incompleteFrames = 1;
+    changed.status.droppedSampleCount = 7;
     const auto partial = editor::ComparePerformanceBenchmarks(before, changed);
-    EXPECT_FALSE(partial.comparable); EXPECT_FALSE(partial.warnings.empty());
+    EXPECT_FALSE(partial.comparable);
+    EXPECT_FALSE(partial.warnings.empty());
     EXPECT_DOUBLE_EQ(partial.cpuP50DeltaMs, 0);
-    changed = after; changed.conditions = {};
+    changed = after;
+    changed.conditions = {};
     EXPECT_FALSE(editor::ComparePerformanceBenchmarks(before, changed).comparable);
-    changed = after; changed.width = 2048;
+    changed = after;
+    changed.width = 2048;
     EXPECT_FALSE(editor::ComparePerformanceBenchmarks(before, changed).comparable);
 }
 
@@ -502,11 +567,15 @@ TEST_F(ProfilerBenchmarkTest, DetectsObservedViewportChangesAndDoesNotFabricateF
     profiler::PerformanceSnapshot baseline;
     baseline.captureFilter = {"Rendering", "Extract"};
     ASSERT_TRUE(m_capture.Start("filtered", 0, 2, baseline, {"scene", "camera", "fixed"}));
-    auto frame = Frame(1); frame.captureFilter = baseline.captureFilter;
-    auto rendering = Rendering(1); rendering.gpuCurrentView.width = 1920;
+    auto frame = Frame(1);
+    frame.captureFilter = baseline.captureFilter;
+    auto rendering = Rendering(1);
+    rendering.gpuCurrentView.width = 1920;
     m_capture.Feed(frame, rendering);
-    frame = Frame(2); frame.captureFilter = baseline.captureFilter;
-    rendering = Rendering(2); rendering.gpuCurrentView.width = 1280;
+    frame = Frame(2);
+    frame.captureFilter = baseline.captureFilter;
+    rendering = Rendering(2);
+    rendering.gpuCurrentView.width = 1280;
     m_capture.Feed(frame, rendering);
     EXPECT_TRUE(m_capture.Report().renderingConditionsChanged);
     EXPECT_EQ(m_capture.PhysicsSummary().validFrames, 0u);
@@ -520,7 +589,9 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeLossReasonsCollectionRangeAndIncomp
 {
     profiler::Profiler::SetEnabled(false);
     profiler::Profiler::SetEnabled(true);
-    editor::OpArgs filter; filter.Set("category", std::string("Rendering")); filter.Set("scope", std::string("Extract"));
+    editor::OpArgs filter;
+    filter.Set("category", std::string("Rendering"));
+    filter.Set("scope", std::string("Extract"));
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.performance.set_capture_filter", filter).ok);
     profiler::Profiler::BeginFrame();
     for (size_t i = 0; i < profiler::ProfileRecorder::MAX_SAMPLES + 5; ++i)
@@ -534,8 +605,13 @@ TEST_F(ProfilerBenchmarkTest, OperatorsExposeLossReasonsCollectionRangeAndIncomp
     EXPECT_EQ(snapshot.data.Find("filteredSampleCount")->AsInt(), 1);
     EXPECT_FALSE(snapshot.data.Find("warning")->AsString().empty());
     EXPECT_EQ(snapshot.data.Find("captureFilter")->Find("scope")->AsString(), "Extract");
-    editor::OpArgs start; start.Set("label", std::string("partial")); start.Set("warmupFrames", 0); start.Set("sampleFrames", 1);
-    start.Set("scenario", std::string("scene")); start.Set("camera", std::string("camera")); start.Set("configuration", std::string("dt=1/60 seed=42"));
+    editor::OpArgs start;
+    start.Set("label", std::string("partial"));
+    start.Set("warmupFrames", 0);
+    start.Set("sampleFrames", 1);
+    start.Set("scenario", std::string("scene"));
+    start.Set("camera", std::string("camera"));
+    start.Set("configuration", std::string("dt=1/60 seed=42"));
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).ok);
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.performance.set_capture_filter", filter).errorCode, "BENCHMARK_ACTIVE");
     auto frame = profiler::Profiler::GetSnapshot();
@@ -582,23 +658,29 @@ TEST_F(ProfilerBenchmarkTest, KeepsMergedCpuSeriesAcrossThousandsOfFramesDescrip
         static_cast<profiler::PerformanceSnapshot&>(*frame) = RepeatedCpuFrame(serial,
             serial % 17 == 0 ? profiler::ProfileRecorder::MAX_SAMPLES - 1 : 1);
         frame->captureSessionId = serial <= 1024 ? 7 : 8;
-        if (serial % 127 == 0) { frame->complete = false; frame->droppedSampleCount = 1; }
+        if (serial % 127 == 0) {
+            frame->complete = false;
+            frame->droppedSampleCount = 1;
+        }
         captures.frames.push_back(frame);
-        while (captures.frames.size() > 240) captures.frames.pop_front();
+        while (captures.frames.size() > 240) {
+            captures.frames.pop_front();
+        }
         captures.frozen = serial % 257 < 17;
-        if (!captures.frozen || !captures.selected) captures.selected = frame;
+        if (!captures.frozen || !captures.selected) {
+            captures.selected = frame;
+        }
         if (serial % 23 != 0 && serial != 2048) {
             continue;
         }
-        editor::detail::ProjectSelectedHistory(captures, projected.cursor, size_t{60},
-            [&](const editor::PerformanceCapture& capture) {
+        editor::detail::ProjectSelectedHistory(captures, projected.cursor, size_t{60}, [&](const editor::PerformanceCapture& capture) {
                 const auto tree = editor::detail::BuildRecordedProfTree(capture);
                 ASSERT_EQ(tree.complete, capture.complete);
                 ASSERT_EQ(tree.flat.size(), 2u);
-                if (key.empty()) key = tree.flat[1].key;
+                if (key.empty()){ key = tree.flat[1].key;
+}
                 EXPECT_EQ(tree.flat[1].key, key);
-                editor::detail::PushAnalysisProfHistory(projected, tree, capture.cpuFrameElapsedMs, 60);
-            }, [&] { projected = {}; });
+                editor::detail::PushAnalysisProfHistory(projected, tree, capture.cpuFrameElapsedMs, 60); }, [&] { projected = {}; });
         editor::detail::UpdateAnalysisProfStats(projected);
         ASSERT_LE(projected.frames.size(), 60u);
         ASSERT_TRUE(projected.stats.contains(key));
@@ -607,11 +689,13 @@ TEST_F(ProfilerBenchmarkTest, KeepsMergedCpuSeriesAcrossThousandsOfFramesDescrip
         const auto values = editor::detail::AnalysisProfSeriesValues(projected, key);
         ASSERT_EQ(values.size(), projected.frames.size());
         for (size_t index = 0; index < values.size(); ++index) {
-            if (projected.completeFrames[index]) EXPECT_FLOAT_EQ(values[index], 5.0f);
-            else EXPECT_TRUE(std::isnan(values[index]));
+            if (projected.completeFrames[index]) {
+                EXPECT_FLOAT_EQ(values[index], 5.0f);
+            } else {
+                EXPECT_TRUE(std::isnan(values[index]));
+            }
         }
-        EXPECT_FALSE(editor::detail::ProjectSelectedHistory(captures, projected.cursor, size_t{60},
-            [](const auto&) { ADD_FAILURE() << "Duplicate completed frame projection"; }, [] {}));
+        EXPECT_FALSE(editor::detail::ProjectSelectedHistory(captures, projected.cursor, size_t{60}, [](const auto&) { ADD_FAILURE() << "Duplicate completed frame projection"; }, [] {}));
     }
     EXPECT_EQ(projected.cursor.session, 8u);
     EXPECT_EQ(projected.cursor.serial, captures.selected->applicationFrameSerial);
@@ -628,7 +712,9 @@ TEST_F(ProfilerBenchmarkTest, DistinguishesMeasuredZeroAbsentCompleteScopeMissin
     const auto totalKey = normal.nodes[1].key;
     editor::detail::PushAnalysisProfHistory(history, normal, 10.0, 60);
     auto zero = RepeatedCpuFrame(2, 1);
-    zero.samples[0].selfMs = 20.0; zero.samples[1].inclusiveMs = 0.0; zero.samples[1].selfMs = 0.0;
+    zero.samples[0].selfMs = 20.0;
+    zero.samples[1].inclusiveMs = 0.0;
+    zero.samples[1].selfMs = 0.0;
     const auto zeroTree = editor::detail::BuildRecordedProfTree(zero);
     ASSERT_TRUE(zeroTree.complete);
     EXPECT_TRUE(zeroTree.flat[1].totalAvailable);
@@ -670,10 +756,15 @@ TEST_F(ProfilerBenchmarkTest, PreservesPartialScopeRowsAndReliableFrameScalarWhe
     snapshot.samples.reserve(profiler::ProfileRecorder::MAX_SAMPLES);
     for (uint64_t id = 1; id <= profiler::ProfileRecorder::MAX_SAMPLES; ++id) {
         profiler::PerformanceDescriptor descriptor;
-        descriptor.sampleKey = id; descriptor.name = "Unique_" + std::to_string(id); descriptor.category = "Animation";
+        descriptor.sampleKey = id;
+        descriptor.name = "Unique_" + std::to_string(id);
+        descriptor.category = "Animation";
         snapshot.descriptors.push_back(std::move(descriptor));
         profiler::ProfileSample sample;
-        sample.sampleId = id; sample.sampleKey = id; sample.inclusiveMs = 0.001; sample.selfMs = 0.001;
+        sample.sampleId = id;
+        sample.sampleKey = id;
+        sample.inclusiveMs = 0.001;
+        sample.selfMs = 0.001;
         snapshot.samples.push_back(sample);
     }
     const auto tree = editor::detail::BuildRecordedProfTree(snapshot);
@@ -692,13 +783,16 @@ TEST_F(ProfilerBenchmarkTest, PreservesPartialScopeRowsAndReliableFrameScalarWhe
 /// @brief Updates owned CPU history throughout benchmark warmup and sampling without duplicate frames.
 TEST_F(ProfilerBenchmarkTest, UpdatesOwnedCpuHistoryThroughoutBenchmarkWarmupAndSamplingWithoutDuplicateFrames)
 {
-    profiler::Profiler::SetEnabled(false); profiler::Profiler::SetEnabled(true);
+    profiler::Profiler::SetEnabled(false);
+    profiler::Profiler::SetEnabled(true);
     profiler::Profiler::BeginFrame(9000, profiler::ProfileRecorder::NowMs());
     profiler::Profiler::PushSample(profiler::ProfilerMarker("AnimationPass", "Animation"), 5.0);
     profiler::Profiler::EndFrame();
     m_history.Tick(Context());
     editor::OpArgs args;
-    args.Set("label", std::string("live cpu")); args.Set("warmupFrames", 2); args.Set("sampleFrames", 64);
+    args.Set("label", std::string("live cpu"));
+    args.Set("warmupFrames", 2);
+    args.Set("sampleFrames", 64);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", args).ok);
     for (uint64_t serial = 9001; serial <= 9066; ++serial) {
         profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
@@ -723,7 +817,9 @@ TEST_F(ProfilerBenchmarkTest, KeepsTemporaryRecordingEnabledThroughSamplingThenR
 {
     profiler::Profiler::SetEnabled(false);
     editor::OpArgs args;
-    args.Set("label", std::string("temporary live cpu")); args.Set("warmupFrames", 2); args.Set("sampleFrames", 8);
+    args.Set("label", std::string("temporary live cpu"));
+    args.Set("warmupFrames", 2);
+    args.Set("sampleFrames", 8);
     ASSERT_TRUE(editor::InvokeOperator(Context(), "profiler.benchmark.start", args).ok);
     for (uint64_t serial = 10000; serial < 10010; ++serial) {
         profiler::Profiler::BeginFrame(serial, profiler::ProfileRecorder::NowMs());
@@ -733,7 +829,9 @@ TEST_F(ProfilerBenchmarkTest, KeepsTemporaryRecordingEnabledThroughSamplingThenR
         ASSERT_TRUE(profiler::Profiler::GetSnapshot().recording);
         ASSERT_NE(m_history.Performance().selected, nullptr);
         EXPECT_EQ(m_history.Performance().selected->applicationFrameSerial, serial);
-        if (serial < 10009) EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
+        if (serial < 10009) {
+            EXPECT_TRUE(profiler::Profiler::IsRecordingRequested());
+        }
     }
     EXPECT_EQ(m_history.Benchmark().Status().state, editor::PerformanceBenchmarkState::COMPLETE);
     EXPECT_EQ(m_history.Benchmark().Status().capturedFrames, 8u);
@@ -755,7 +853,8 @@ TEST_F(ProfilerBenchmarkTest, DistinguishesSameNameNestedInclusiveFromElapsedAnd
     AddScope(legacy, 1, 0, "LateScriptSystem", 150.0);
     AddScope(legacy, 2, 1, "LateScriptSystem", 149.0);
     legacy.samples[0].selfMs = 1.0;
-    legacy.samples[1].selfMs = 149.0; legacy.samples[1].depth = 1;
+    legacy.samples[1].selfMs = 149.0;
+    legacy.samples[1].depth = 1;
     legacy.recordedSampleCount = 2;
     const auto merged = editor::detail::BuildRecordedProfTree(legacy);
     ASSERT_TRUE(merged.complete);
@@ -776,7 +875,8 @@ TEST_F(ProfilerBenchmarkTest, DistinguishesSameNameNestedInclusiveFromElapsedAnd
     ASSERT_EQ(separated.flat.size(), 2u);
     EXPECT_EQ(std::string(separated.flat[0].name), "LateScriptSystem");
     EXPECT_EQ(std::string(separated.flat[1].name), "LateScriptSystem::Dispatch");
-    EXPECT_EQ(separated.flat[0].calls, 1); EXPECT_EQ(separated.flat[1].calls, 1);
+    EXPECT_EQ(separated.flat[0].calls, 1);
+    EXPECT_EQ(separated.flat[1].calls, 1);
     EXPECT_DOUBLE_EQ(separated.flat[0].totalMs, 150.0);
     EXPECT_DOUBLE_EQ(separated.flat[1].totalMs, 149.0);
     EXPECT_DOUBLE_EQ(separated.flat[0].selfMs + separated.flat[1].selfMs, 150.0);
@@ -797,128 +897,206 @@ editor::PassiveFrameElapsedConditions PassiveConditions()
 profiler::detail::ApplicationFrameElapsedSnapshot PassiveFrame(uint64_t serial, uint64_t ordinal, uint64_t session = 17, double cpu = 2.0, double wall = 16.0)
 {
     profiler::detail::ApplicationFrameElapsedSnapshot frame;
-    frame.available = true; frame.complete = true; frame.observerSessionId = session;
-    frame.applicationFrameSerial = serial; frame.publicationOrdinal = ordinal;
-    frame.beginMode = PassiveMode(); frame.endMode = PassiveMode(); frame.endModeAvailable = true;
-    frame.cpuFrameElapsedAvailable = true; frame.wallFrameIntervalAvailable = true;
-    frame.cpuFrameElapsedMs = cpu; frame.wallFrameIntervalMs = wall; return frame;
+    frame.available = true;
+    frame.complete = true;
+    frame.observerSessionId = session;
+    frame.applicationFrameSerial = serial;
+    frame.publicationOrdinal = ordinal;
+    frame.beginMode = PassiveMode();
+    frame.endMode = PassiveMode();
+    frame.endModeAvailable = true;
+    frame.cpuFrameElapsedAvailable = true;
+    frame.wallFrameIntervalAvailable = true;
+    frame.cpuFrameElapsedMs = cpu;
+    frame.wallFrameIntervalMs = wall;
+    return frame;
 }
 renderer::RenderDebugOverlay::Snapshot PassiveRendering(uint64_t serial)
 {
     renderer::RenderDebugOverlay::Snapshot rendering;
     rendering.gpuCurrentView = {serial, 2, 4, 3, 6, 1904, 871, 10, 1};
-    rendering.renderStats.drawCalls = 23; rendering.renderStats.triangleCount = 450; return rendering;
+    rendering.renderStats.drawCalls = 23;
+    rendering.renderStats.triangleCount = 450;
+    return rendering;
 }
 } /// @note namespace
 
 /// @brief Passive capture retains exact warmup 120 and 300 distinct frames with nearest rank.
 TEST_F(ProfilerBenchmarkTest, PassiveCaptureRetainsExactWarmup120And300DistinctFramesWithNearestRank)
 {
-    profiler::detail::ApplicationFrameElapsedObserver observer; const auto session = observer.Arm();
-    editor::PassiveFrameElapsedCapture capture; ASSERT_TRUE(capture.Start("passive", 120, 300, session, PassiveMode(), PassiveConditions()));
+    profiler::detail::ApplicationFrameElapsedObserver observer;
+    const auto session = observer.Arm();
+    editor::PassiveFrameElapsedCapture capture;
+    ASSERT_TRUE(capture.Start("passive", 120, 300, session, PassiveMode(), PassiveConditions()));
     for (uint64_t serial = 1; serial <= 420; ++serial) {
         const double start = static_cast<double>(serial * 16);
         const double cpu = serial <= 120 ? 1.0 : static_cast<double>(serial - 120) / 128.0;
-        observer.Begin(serial, start, PassiveMode()); observer.End(start + cpu, PassiveMode());
-        const auto frame = observer.Read(); capture.Feed(frame, PassiveRendering(serial)); capture.Feed(frame, PassiveRendering(serial));
+        observer.Begin(serial, start, PassiveMode());
+        observer.End(start + cpu, PassiveMode());
+        const auto frame = observer.Read();
+        capture.Feed(frame, PassiveRendering(serial));
+        capture.Feed(frame, PassiveRendering(serial));
     }
-    EXPECT_EQ(capture.Status().warmedFrames, 120u); ASSERT_EQ(capture.Rows().size(), 300u);
-    EXPECT_EQ(capture.Rows().front().elapsed.applicationFrameSerial, 121u); EXPECT_EQ(capture.Rows().back().elapsed.applicationFrameSerial, 420u);
-    EXPECT_EQ(capture.Report().cpu.count, 300u); EXPECT_EQ(capture.Report().wall.count, 300u);
-    EXPECT_DOUBLE_EQ(capture.Report().cpu.p50Ms, 150.0 / 128.0); EXPECT_DOUBLE_EQ(capture.Report().cpu.p95Ms, 285.0 / 128.0);
-    EXPECT_DOUBLE_EQ(capture.Report().cpu.p99Ms, 297.0 / 128.0); EXPECT_DOUBLE_EQ(capture.Report().wall.p50Ms, 16.0);
+    EXPECT_EQ(capture.Status().warmedFrames, 120u);
+    ASSERT_EQ(capture.Rows().size(), 300u);
+    EXPECT_EQ(capture.Rows().front().elapsed.applicationFrameSerial, 121u);
+    EXPECT_EQ(capture.Rows().back().elapsed.applicationFrameSerial, 420u);
+    EXPECT_EQ(capture.Report().cpu.count, 300u);
+    EXPECT_EQ(capture.Report().wall.count, 300u);
+    EXPECT_DOUBLE_EQ(capture.Report().cpu.p50Ms, 150.0 / 128.0);
+    EXPECT_DOUBLE_EQ(capture.Report().cpu.p95Ms, 285.0 / 128.0);
+    EXPECT_DOUBLE_EQ(capture.Report().cpu.p99Ms, 297.0 / 128.0);
+    EXPECT_DOUBLE_EQ(capture.Report().wall.p50Ms, 16.0);
     EXPECT_TRUE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
 }
 /// @brief Passive capture rejects recording session runtime and dll changes at either boundary.
 TEST_F(ProfilerBenchmarkTest, PassiveCaptureRejectsRecordingSessionRuntimeAndDllChangesAtEitherBoundary)
 {
     for (int change = 0; change < 8; ++change) {
-        editor::PassiveFrameElapsedCapture capture; ASSERT_TRUE(capture.Start("change", 0, 2, 17, PassiveMode(), PassiveConditions()));
+        editor::PassiveFrameElapsedCapture capture;
+        ASSERT_TRUE(capture.Start("change", 0, 2, 17, PassiveMode(), PassiveConditions()));
         auto frame = PassiveFrame(1, 1);
-        if (change == 0) frame.beginMode.nativeRecording = true;
-        if (change == 1) frame.beginMode.nativeRecordingRequested = true;
-        if (change == 2) frame.endMode.scriptRecording = true;
-        if (change == 3) ++frame.beginMode.nativeSession;
-        if (change == 4) ++frame.endMode.scriptSession;
-        if (change == 5) ++frame.beginMode.runtimeEpoch;
-        if (change == 6) ++frame.endMode.dllGeneration;
-        if (change == 7) ++frame.observerSessionId;
+        if (change == 0) {
+            frame.beginMode.nativeRecording = true;
+        }
+        if (change == 1) {
+            frame.beginMode.nativeRecordingRequested = true;
+        }
+        if (change == 2) {
+            frame.endMode.scriptRecording = true;
+        }
+        if (change == 3) {
+            ++frame.beginMode.nativeSession;
+        }
+        if (change == 4) {
+            ++frame.endMode.scriptSession;
+        }
+        if (change == 5) {
+            ++frame.beginMode.runtimeEpoch;
+        }
+        if (change == 6) {
+            ++frame.endMode.dllGeneration;
+        }
+        if (change == 7) {
+            ++frame.observerSessionId;
+        }
         capture.Feed(frame, PassiveRendering(1));
         EXPECT_EQ(capture.Status().state, editor::PerformanceBenchmarkState::FAILED);
         EXPECT_EQ(capture.Status().failure, change < 3 ? editor::PassiveFrameElapsedFailure::MODE_CHANGED : editor::PassiveFrameElapsedFailure::SESSION_CHANGED);
-        EXPECT_TRUE(capture.Report().failureFrameAvailable); EXPECT_TRUE(capture.Rows().empty());
+        EXPECT_TRUE(capture.Report().failureFrameAvailable);
+        EXPECT_TRUE(capture.Rows().empty());
     }
 }
 /// @brief Passive capture counts publication and serial gaps and rejects rewind.
 TEST_F(ProfilerBenchmarkTest, PassiveCaptureCountsPublicationAndSerialGapsAndRejectsRewind)
 {
-    editor::PassiveFrameElapsedCapture capture; ASSERT_TRUE(capture.Start("gaps", 0, 2, 17, PassiveMode(), PassiveConditions()));
-    capture.Feed(PassiveFrame(30, 1, 16), PassiveRendering(30)); EXPECT_TRUE(capture.Rows().empty());
-    capture.Feed(PassiveFrame(50, 3), PassiveRendering(50)); capture.Feed(PassiveFrame(50, 3), PassiveRendering(50));
+    editor::PassiveFrameElapsedCapture capture;
+    ASSERT_TRUE(capture.Start("gaps", 0, 2, 17, PassiveMode(), PassiveConditions()));
+    capture.Feed(PassiveFrame(30, 1, 16), PassiveRendering(30));
+    EXPECT_TRUE(capture.Rows().empty());
+    capture.Feed(PassiveFrame(50, 3), PassiveRendering(50));
+    capture.Feed(PassiveFrame(50, 3), PassiveRendering(50));
     capture.Feed(PassiveFrame(53, 5), PassiveRendering(53));
-    EXPECT_EQ(capture.Status().missingPublicationCount, 3u); EXPECT_EQ(capture.Status().missingFrameCount, 2u);
-    EXPECT_EQ(capture.Rows().size(), 2u); EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
+    EXPECT_EQ(capture.Status().missingPublicationCount, 3u);
+    EXPECT_EQ(capture.Status().missingFrameCount, 2u);
+    EXPECT_EQ(capture.Rows().size(), 2u);
+    EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
     ASSERT_TRUE(capture.Start("rewind", 0, 3, 18, PassiveMode(), PassiveConditions()));
-    capture.Feed(PassiveFrame(5, 1, 18), PassiveRendering(5)); capture.Feed(PassiveFrame(4, 2, 18), PassiveRendering(4));
+    capture.Feed(PassiveFrame(5, 1, 18), PassiveRendering(5));
+    capture.Feed(PassiveFrame(4, 2, 18), PassiveRendering(4));
     EXPECT_EQ(capture.Status().failure, editor::PassiveFrameElapsedFailure::FRAME_ORDER_CHANGED);
 }
 /// @brief Passive capture retains aborted timing and leaves stale or changed rendering unavailable.
 TEST_F(ProfilerBenchmarkTest, PassiveCaptureRetainsAbortedTimingAndLeavesStaleOrChangedRenderingUnavailable)
 {
-    editor::PassiveFrameElapsedCapture capture; ASSERT_TRUE(capture.Start("aborted", 0, 1, 17, PassiveMode(), PassiveConditions()));
-    auto aborted = PassiveFrame(1, 1); aborted.complete = false; aborted.boundary = profiler::detail::ApplicationFrameElapsedBoundary::WINDOW_CLOSE;
+    editor::PassiveFrameElapsedCapture capture;
+    ASSERT_TRUE(capture.Start("aborted", 0, 1, 17, PassiveMode(), PassiveConditions()));
+    auto aborted = PassiveFrame(1, 1);
+    aborted.complete = false;
+    aborted.boundary = profiler::detail::ApplicationFrameElapsedBoundary::WINDOW_CLOSE;
     capture.Feed(aborted, PassiveRendering(0));
-    EXPECT_EQ(capture.Report().cpu.count, 1u); EXPECT_EQ(capture.Status().incompleteFrames, 1u);
-    EXPECT_EQ(capture.Status().missingRenderingMetadataFrames, 1u); EXPECT_FALSE(capture.Rows().front().renderingAvailable);
+    EXPECT_EQ(capture.Report().cpu.count, 1u);
+    EXPECT_EQ(capture.Status().incompleteFrames, 1u);
+    EXPECT_EQ(capture.Status().missingRenderingMetadataFrames, 1u);
+    EXPECT_FALSE(capture.Rows().front().renderingAvailable);
     EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
     ASSERT_TRUE(capture.Start("changed", 0, 2, 18, PassiveMode(), PassiveConditions()));
     capture.Feed(PassiveFrame(1, 1, 18), PassiveRendering(1));
-    auto changed = PassiveRendering(2); ++changed.gpuCurrentView.width;
+    auto changed = PassiveRendering(2);
+    ++changed.gpuCurrentView.width;
     capture.Feed(PassiveFrame(2, 2, 18), changed);
-    EXPECT_TRUE(capture.Report().renderingConditionsChanged); EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
+    EXPECT_TRUE(capture.Report().renderingConditionsChanged);
+    EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
     ASSERT_TRUE(capture.Start("warmup-change", 2, 1, 19, PassiveMode(), PassiveConditions()));
     capture.Feed(PassiveFrame(1, 1, 19), PassiveRendering(1));
-    capture.Feed(PassiveFrame(2, 2, 19), changed); capture.Feed(PassiveFrame(3, 3, 19), PassiveRendering(3));
-    EXPECT_TRUE(capture.Report().renderingConditionsChanged); EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
+    capture.Feed(PassiveFrame(2, 2, 19), changed);
+    capture.Feed(PassiveFrame(3, 3, 19), PassiveRendering(3));
+    EXPECT_TRUE(capture.Report().renderingConditionsChanged);
+    EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
     ASSERT_TRUE(capture.Start("warmup-missing", 1, 1, 20, PassiveMode(), PassiveConditions()));
-    capture.Feed(PassiveFrame(1, 1, 20), PassiveRendering(0)); capture.Feed(PassiveFrame(2, 2, 20), PassiveRendering(2));
-    EXPECT_EQ(capture.Status().missingWarmupRenderingMetadataFrames, 1u); EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
+    capture.Feed(PassiveFrame(1, 1, 20), PassiveRendering(0));
+    capture.Feed(PassiveFrame(2, 2, 20), PassiveRendering(2));
+    EXPECT_EQ(capture.Status().missingWarmupRenderingMetadataFrames, 1u);
+    EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(capture.Report()));
 }
 /// @brief Checks passive operators paginate actual zero and null missing values without scope or physics zeros.
 TEST_F(ProfilerBenchmarkTest, PassiveOperatorsPaginateActualZeroAndNullMissingValuesWithoutScopeOrPhysicsZeros)
 {
-    auto& capture = m_history.PassiveCapture(); ASSERT_TRUE(capture.Start("ops", 0, 2, 17, PassiveMode(), PassiveConditions()));
+    auto& capture = m_history.PassiveCapture();
+    ASSERT_TRUE(capture.Start("ops", 0, 2, 17, PassiveMode(), PassiveConditions()));
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.result").errorCode, "NOT_COMPLETE");
-    const auto status = editor::InvokeOperator(Context(), "profiler.frame_elapsed.status"); ASSERT_TRUE(status.ok);
-    EXPECT_EQ(status.data.Find("rows"), nullptr); EXPECT_EQ(status.data.Find("instrumentationMode")->AsString(), editor::PASSIVE_FRAME_ELAPSED_MODE);
+    const auto status = editor::InvokeOperator(Context(), "profiler.frame_elapsed.status");
+    ASSERT_TRUE(status.ok);
+    EXPECT_EQ(status.data.Find("rows"), nullptr);
+    EXPECT_EQ(status.data.Find("instrumentationMode")->AsString(), editor::PASSIVE_FRAME_ELAPSED_MODE);
     capture.Feed(PassiveFrame(1, 1, 17, 0.0, 0.0), PassiveRendering(1));
-    auto missing = PassiveFrame(2, 2); missing.cpuFrameElapsedMs = std::numeric_limits<double>::quiet_NaN(); missing.wallFrameIntervalMs = -1.0;
+    auto missing = PassiveFrame(2, 2);
+    missing.cpuFrameElapsedMs = std::numeric_limits<double>::quiet_NaN();
+    missing.wallFrameIntervalMs = -1.0;
     capture.Feed(missing, PassiveRendering(1));
-    editor::OpArgs page; page.Set("count", 1);
-    auto first = editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page); ASSERT_TRUE(first.ok);
+    editor::OpArgs page;
+    page.Set("count", 1);
+    auto first = editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page);
+    ASSERT_TRUE(first.ok);
     EXPECT_DOUBLE_EQ(first.data.Find("rows")->AsArray().front().Find("cpuFrameElapsedMs")->AsDouble(), 0.0);
-    EXPECT_TRUE(first.data.Find("hasMore")->AsBool()); EXPECT_EQ(first.data.Find("physics")->Find("stepCount")->IsNull(), true);
-    EXPECT_TRUE(first.data.Find("scopeMeasurement")->Find("recordedSampleCount")->IsNull()); EXPECT_TRUE(first.data.Find("gpu")->Find("totalGpuMs")->IsNull());
-    page.Set("offset", 1); auto second = editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page); ASSERT_TRUE(second.ok);
+    EXPECT_TRUE(first.data.Find("hasMore")->AsBool());
+    EXPECT_EQ(first.data.Find("physics")->Find("stepCount")->IsNull(), true);
+    EXPECT_TRUE(first.data.Find("scopeMeasurement")->Find("recordedSampleCount")->IsNull());
+    EXPECT_TRUE(first.data.Find("gpu")->Find("totalGpuMs")->IsNull());
+    page.Set("offset", 1);
+    auto second = editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page);
+    ASSERT_TRUE(second.ok);
     const auto& row = second.data.Find("rows")->AsArray().front();
-    EXPECT_TRUE(row.Find("cpuFrameElapsedMs")->IsNull()); EXPECT_TRUE(row.Find("wallFrameIntervalMs")->IsNull());
-    EXPECT_TRUE(row.Find("drawCalls")->IsNull()); EXPECT_TRUE(row.Find("renderingMetadata")->IsNull());
+    EXPECT_TRUE(row.Find("cpuFrameElapsedMs")->IsNull());
+    EXPECT_TRUE(row.Find("wallFrameIntervalMs")->IsNull());
+    EXPECT_TRUE(row.Find("drawCalls")->IsNull());
+    EXPECT_TRUE(row.Find("renderingMetadata")->IsNull());
     EXPECT_FALSE(second.data.Find("comparison")->Find("eligible")->AsBool());
-    page.Set("offset", 3); EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page).errorCode, "BAD_ARG");
-    page.Set("offset", 0); page.Set("count", 257); EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page).errorCode, "BAD_ARG");
+    page.Set("offset", 3);
+    EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page).errorCode, "BAD_ARG");
+    page.Set("offset", 0);
+    page.Set("count", 257);
+    EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.result", page).errorCode, "BAD_ARG");
 }
 /// @brief Passive capture bounds requests and rejects incomplete references and stopped play.
 TEST_F(ProfilerBenchmarkTest, PassiveCaptureBoundsRequestsAndRejectsIncompleteReferencesAndStoppedPlay)
 {
     editor::PassiveFrameElapsedCapture capture;
     EXPECT_TRUE(capture.CanStart("limits", 60000, 60000, PassiveConditions()));
-    EXPECT_FALSE(capture.CanStart("limits", 60001, 1, PassiveConditions())); EXPECT_FALSE(capture.CanStart("limits", 0, 60001, PassiveConditions()));
-    auto invalid = PassiveConditions(); invalid.runtimeHash = "not-a-hash";
-    EXPECT_FALSE(capture.CanStart("limits", 0, 1, invalid)); EXPECT_FALSE(capture.Start("zero-session", 0, 1, 0, PassiveMode()));
-    ASSERT_TRUE(capture.Start("play", 0, 1, 17, PassiveMode(), PassiveConditions())); capture.Feed(PassiveFrame(1, 1), PassiveRendering(1), false);
+    EXPECT_FALSE(capture.CanStart("limits", 60001, 1, PassiveConditions()));
+    EXPECT_FALSE(capture.CanStart("limits", 0, 60001, PassiveConditions()));
+    auto invalid = PassiveConditions();
+    invalid.runtimeHash = "not-a-hash";
+    EXPECT_FALSE(capture.CanStart("limits", 0, 1, invalid));
+    EXPECT_FALSE(capture.Start("zero-session", 0, 1, 0, PassiveMode()));
+    ASSERT_TRUE(capture.Start("play", 0, 1, 17, PassiveMode(), PassiveConditions()));
+    capture.Feed(PassiveFrame(1, 1), PassiveRendering(1), false);
     EXPECT_EQ(capture.Status().failure, editor::PassiveFrameElapsedFailure::PLAY_CHANGED);
     EXPECT_FALSE(m_history.SetPassiveReference());
-    editor::OpArgs start; start.Set("label", std::string("ordinary")); start.Set("warmupFrames", 0); start.Set("sampleFrames", 1);
+    editor::OpArgs start;
+    start.Set("label", std::string("ordinary"));
+    start.Set("warmupFrames", 0);
+    start.Set("sampleFrames", 1);
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.start", start).errorCode, "OFF_PLAY_REQUIRED");
 }
 /// @brief Passive comparison requires observed conditions and allows recorded build hash to differ.
@@ -926,53 +1104,72 @@ TEST_F(ProfilerBenchmarkTest, PassiveComparisonRequiresObservedConditionsAndAllo
 {
     static_assert(!std::is_convertible_v<editor::PerformanceBenchmarkReport, editor::PassiveFrameElapsedReport>);
     editor::PassiveFrameElapsedCapture before, after;
-    auto candidateConditions = PassiveConditions(); candidateConditions.runtimeHash = std::string(64, 'B');
+    auto candidateConditions = PassiveConditions();
+    candidateConditions.runtimeHash = std::string(64, 'B');
     ASSERT_TRUE(before.Start("before", 0, 1, 17, PassiveMode(), PassiveConditions()));
     ASSERT_TRUE(after.Start("after", 0, 1, 18, PassiveMode(), candidateConditions));
-    before.Feed(PassiveFrame(1, 1), PassiveRendering(1)); after.Feed(PassiveFrame(2, 1, 18), PassiveRendering(2));
+    before.Feed(PassiveFrame(1, 1), PassiveRendering(1));
+    after.Feed(PassiveFrame(2, 1, 18), PassiveRendering(2));
     EXPECT_TRUE(editor::ArePassiveFrameElapsedComparable(before.Report(), after.Report()));
-    auto changed = after.Report(); changed.conditions.configuration += " quality=changed";
+    auto changed = after.Report();
+    changed.conditions.configuration += " quality=changed";
     EXPECT_FALSE(editor::ArePassiveFrameElapsedComparable(before.Report(), changed));
-    changed = after.Report(); changed.conditions.scenarioHash = std::string(64, '2');
+    changed = after.Report();
+    changed.conditions.scenarioHash = std::string(64, '2');
     EXPECT_FALSE(editor::ArePassiveFrameElapsedComparable(before.Report(), changed));
-    changed = after.Report(); ++changed.rendering.resourceEpoch;
+    changed = after.Report();
+    ++changed.rendering.resourceEpoch;
     EXPECT_FALSE(editor::ArePassiveFrameElapsedComparable(before.Report(), changed));
 }
 /// @brief Passive cancel and overlap never force or restore collector recording.
 TEST_F(ProfilerBenchmarkTest, PassiveCancelAndOverlapNeverForceOrRestoreCollectorRecording)
 {
     const bool native = profiler::Profiler::IsEnabled(), requested = profiler::Profiler::IsRecordingRequested();
-    const bool script = scene::ScriptProfiler::IsRecording(); const auto filter = profiler::Profiler::GetRequestedCaptureFilter();
-    auto& capture = m_history.PassiveCapture(); ASSERT_TRUE(capture.Start("overlap", 0, 1, 17, PassiveMode(), PassiveConditions()));
+    const bool script = scene::ScriptProfiler::IsRecording();
+    const auto filter = profiler::Profiler::GetRequestedCaptureFilter();
+    auto& capture = m_history.PassiveCapture();
+    ASSERT_TRUE(capture.Start("overlap", 0, 1, 17, PassiveMode(), PassiveConditions()));
     EXPECT_FALSE(m_history.StartBenchmark("legacy", 0, 1));
-    editor::OpArgs start; start.Set("label", std::string("next")); start.Set("warmupFrames", 0); start.Set("sampleFrames", 1);
+    editor::OpArgs start;
+    start.Set("label", std::string("next"));
+    start.Set("warmupFrames", 0);
+    start.Set("sampleFrames", 1);
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.benchmark.start", start).errorCode, "BENCHMARK_ACTIVE");
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.start", start).errorCode, "BENCHMARK_ACTIVE");
-    EXPECT_TRUE(m_history.CancelPassive()); EXPECT_FALSE(capture.IsActive());
-    EXPECT_EQ(profiler::Profiler::IsEnabled(), native); EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested);
-    EXPECT_EQ(scene::ScriptProfiler::IsRecording(), script); EXPECT_EQ(profiler::Profiler::GetRequestedCaptureFilter(), filter);
+    EXPECT_TRUE(m_history.CancelPassive());
+    EXPECT_FALSE(capture.IsActive());
+    EXPECT_EQ(profiler::Profiler::IsEnabled(), native);
+    EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested);
+    EXPECT_EQ(scene::ScriptProfiler::IsRecording(), script);
+    EXPECT_EQ(profiler::Profiler::GetRequestedCaptureFilter(), filter);
     ASSERT_TRUE(m_history.Benchmark().Start("legacy-pure", 0, 1, {}));
     EXPECT_EQ(editor::InvokeOperator(Context(), "profiler.frame_elapsed.start", start).errorCode, "BENCHMARK_ACTIVE");
-    EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested); EXPECT_TRUE(m_history.CancelBenchmark());
+    EXPECT_EQ(profiler::Profiler::IsRecordingRequested(), requested);
+    EXPECT_TRUE(m_history.CancelBenchmark());
 }
 
 
 namespace {
 void PassiveReviewEditorBeginCommonFrame()
 {
-    if (auto* resources = renderer::ResourceManager::Active()) resources->Lifetime().AdvanceFrame();
+    if (auto* resources = renderer::ResourceManager::Active()) {
+        resources->Lifetime().AdvanceFrame();
+    }
     profiler::BeginApplicationProfileFrame();
 }
 struct PassiveReviewBoundaryGuard {
     bool script = scene::ScriptProfiler::IsRecording();
     PassiveReviewBoundaryGuard() {
-        profiler::Profiler::SetEnabled(false); scene::ScriptProfiler::RequestRecording(false);
-        PassiveReviewEditorBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+        profiler::Profiler::SetEnabled(false);
+        scene::ScriptProfiler::RequestRecording(false);
+        PassiveReviewEditorBeginCommonFrame();
+        profiler::EndApplicationProfileFrame();
     }
     ~PassiveReviewBoundaryGuard() {
         profiler::detail::RequestStopApplicationFrameElapsedObserver();
         scene::ScriptProfiler::RequestRecording(script);
-        PassiveReviewEditorBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+        PassiveReviewEditorBeginCommonFrame();
+        profiler::EndApplicationProfileFrame();
     }
 };
 } /// @note namespace
@@ -983,69 +1180,103 @@ TEST_F(ProfilerBenchmarkTest, PassiveEligibilityRejectsInvalidOutputAndModifiedM
     editor::PassiveFrameElapsedCapture valid;
     ASSERT_TRUE(valid.Start("valid-report", 0, 1, 17, PassiveMode(), PassiveConditions()));
     valid.Feed(PassiveFrame(1, 1), PassiveRendering(1));
-    ASSERT_TRUE(valid.Report().cpu.available); ASSERT_TRUE(valid.Report().wall.available);
+    ASSERT_TRUE(valid.Report().cpu.available);
+    ASSERT_TRUE(valid.Report().wall.available);
     ASSERT_TRUE(editor::IsPassiveFrameElapsedEligible(valid.Report()));
     for (int alteration = 0; alteration < 5; ++alteration) {
         auto changed = valid.Report();
-        if (alteration == 0) changed.baselineMode.nativeRecording = true;
-        if (alteration == 1) changed.baselineMode.nativeRecordingRequested = true;
-        if (alteration == 2) changed.baselineMode.scriptRecording = true;
-        if (alteration == 3) changed.cpu.available = false;
-        if (alteration == 4) changed.wall.available = false;
-        EXPECT_EQ(changed.cpu.count, 1u); EXPECT_EQ(changed.wall.count, 1u);
+        if (alteration == 0) {
+            changed.baselineMode.nativeRecording = true;
+        }
+        if (alteration == 1) {
+            changed.baselineMode.nativeRecordingRequested = true;
+        }
+        if (alteration == 2) {
+            changed.baselineMode.scriptRecording = true;
+        }
+        if (alteration == 3) {
+            changed.cpu.available = false;
+        }
+        if (alteration == 4) {
+            changed.wall.available = false;
+        }
+        EXPECT_EQ(changed.cpu.count, 1u);
+        EXPECT_EQ(changed.wall.count, 1u);
         EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(changed));
         EXPECT_FALSE(editor::ArePassiveFrameElapsedComparable(valid.Report(), changed));
     }
     editor::PassiveFrameElapsedCapture invalidOutput;
     ASSERT_TRUE(invalidOutput.Start("invalid-output", 0, 1, 18, PassiveMode(), PassiveConditions()));
-    auto rendering = PassiveRendering(2); rendering.gpuCurrentView.outputId = 0; rendering.gpuCurrentView.outputGeneration = 1;
+    auto rendering = PassiveRendering(2);
+    rendering.gpuCurrentView.outputId = 0;
+    rendering.gpuCurrentView.outputGeneration = 1;
     invalidOutput.Feed(PassiveFrame(2, 1, 18), rendering);
     EXPECT_EQ(invalidOutput.Status().missingRenderingMetadataFrames, 1u);
-    ASSERT_EQ(invalidOutput.Rows().size(), 1u); EXPECT_FALSE(invalidOutput.Rows().front().renderingAvailable);
+    ASSERT_EQ(invalidOutput.Rows().size(), 1u);
+    EXPECT_FALSE(invalidOutput.Rows().front().renderingAvailable);
     EXPECT_FALSE(invalidOutput.Report().renderingMetadataAvailable);
-    EXPECT_TRUE(invalidOutput.Report().cpu.available); EXPECT_TRUE(invalidOutput.Report().wall.available);
+    EXPECT_TRUE(invalidOutput.Report().cpu.available);
+    EXPECT_TRUE(invalidOutput.Report().wall.available);
     EXPECT_FALSE(editor::IsPassiveFrameElapsedEligible(invalidOutput.Report()));
 }
 /// @brief Passive capture ignores old latest and open frame completion across stop and rearm.
 TEST_F(ProfilerBenchmarkTest, PassiveCaptureIgnoresOldLatestAndOpenFrameCompletionAcrossStopAndRearm)
 {
     PassiveReviewBoundaryGuard restore;
-    const auto oldSession = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_NE(oldSession, 0u);
-    PassiveReviewEditorBeginCommonFrame(); profiler::EndApplicationProfileFrame();
-    const auto oldLatest = profiler::detail::ReadApplicationFrameElapsedObserver(); ASSERT_TRUE(oldLatest.available);
-    const auto newSession = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_GT(newSession, oldSession);
+    const auto oldSession = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_NE(oldSession, 0u);
+    PassiveReviewEditorBeginCommonFrame();
+    profiler::EndApplicationProfileFrame();
+    const auto oldLatest = profiler::detail::ReadApplicationFrameElapsedObserver();
+    ASSERT_TRUE(oldLatest.available);
+    const auto newSession = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_GT(newSession, oldSession);
     editor::PassiveFrameElapsedCapture first;
     ASSERT_TRUE(first.Start("first-rearm", 1, 1, newSession, oldLatest.beginMode, PassiveConditions()));
     first.Feed(oldLatest, PassiveRendering(oldLatest.applicationFrameSerial));
-    EXPECT_EQ(first.Status().warmedFrames, 0u); EXPECT_EQ(first.Status().capturedFrames, 0u);
-    PassiveReviewEditorBeginCommonFrame(); EXPECT_FALSE(profiler::detail::ReadApplicationFrameElapsedObserver().available);
+    EXPECT_EQ(first.Status().warmedFrames, 0u);
+    EXPECT_EQ(first.Status().capturedFrames, 0u);
+    PassiveReviewEditorBeginCommonFrame();
+    EXPECT_FALSE(profiler::detail::ReadApplicationFrameElapsedObserver().available);
     profiler::EndApplicationProfileFrame();
     const auto newLatest = profiler::detail::ReadApplicationFrameElapsedObserver();
-    first.Feed(newLatest, PassiveRendering(newLatest.applicationFrameSerial)); EXPECT_EQ(first.Status().warmedFrames, 1u);
-    PassiveReviewEditorBeginCommonFrame(); profiler::detail::RequestStopApplicationFrameElapsedObserver();
-    const auto finalSession = profiler::detail::ArmApplicationFrameElapsedObserver(); ASSERT_GT(finalSession, newSession);
+    first.Feed(newLatest, PassiveRendering(newLatest.applicationFrameSerial));
+    EXPECT_EQ(first.Status().warmedFrames, 1u);
+    PassiveReviewEditorBeginCommonFrame();
+    profiler::detail::RequestStopApplicationFrameElapsedObserver();
+    const auto finalSession = profiler::detail::ArmApplicationFrameElapsedObserver();
+    ASSERT_GT(finalSession, newSession);
     editor::PassiveFrameElapsedCapture final;
     ASSERT_TRUE(final.Start("stop-rearm", 1, 1, finalSession, newLatest.beginMode, PassiveConditions()));
     final.Feed(profiler::detail::ReadApplicationFrameElapsedObserver(), PassiveRendering(newLatest.applicationFrameSerial));
     profiler::EndApplicationProfileFrame();
     const auto completedOld = profiler::detail::ReadApplicationFrameElapsedObserver();
-    EXPECT_EQ(completedOld.observerSessionId, newSession); EXPECT_EQ(completedOld.publicationOrdinal, 2u);
+    EXPECT_EQ(completedOld.observerSessionId, newSession);
+    EXPECT_EQ(completedOld.publicationOrdinal, 2u);
     final.Feed(completedOld, PassiveRendering(completedOld.applicationFrameSerial));
-    EXPECT_EQ(final.Status().warmedFrames, 0u); EXPECT_TRUE(final.Rows().empty());
-    PassiveReviewEditorBeginCommonFrame(); final.Feed(profiler::detail::ReadApplicationFrameElapsedObserver(), {});
-    EXPECT_EQ(final.Status().warmedFrames, 0u); profiler::EndApplicationProfileFrame();
+    EXPECT_EQ(final.Status().warmedFrames, 0u);
+    EXPECT_TRUE(final.Rows().empty());
+    PassiveReviewEditorBeginCommonFrame();
+    final.Feed(profiler::detail::ReadApplicationFrameElapsedObserver(), {});
+    EXPECT_EQ(final.Status().warmedFrames, 0u);
+    profiler::EndApplicationProfileFrame();
     const auto firstFinal = profiler::detail::ReadApplicationFrameElapsedObserver();
-    ASSERT_EQ(firstFinal.observerSessionId, finalSession); ASSERT_EQ(firstFinal.publicationOrdinal, 1u);
+    ASSERT_EQ(firstFinal.observerSessionId, finalSession);
+    ASSERT_EQ(firstFinal.publicationOrdinal, 1u);
     EXPECT_FALSE(firstFinal.wallFrameIntervalAvailable);
     first.Feed(firstFinal, PassiveRendering(firstFinal.applicationFrameSerial));
     EXPECT_EQ(first.Status().failure, editor::PassiveFrameElapsedFailure::SESSION_CHANGED);
-    final.Feed(firstFinal, PassiveRendering(firstFinal.applicationFrameSerial)); EXPECT_EQ(final.Status().warmedFrames, 1u);
-    PassiveReviewEditorBeginCommonFrame(); profiler::EndApplicationProfileFrame();
+    final.Feed(firstFinal, PassiveRendering(firstFinal.applicationFrameSerial));
+    EXPECT_EQ(final.Status().warmedFrames, 1u);
+    PassiveReviewEditorBeginCommonFrame();
+    profiler::EndApplicationProfileFrame();
     const auto secondFinal = profiler::detail::ReadApplicationFrameElapsedObserver();
     final.Feed(secondFinal, PassiveRendering(secondFinal.applicationFrameSerial));
     EXPECT_EQ(final.Status().state, editor::PerformanceBenchmarkState::COMPLETE);
-    ASSERT_EQ(final.Rows().size(), 1u); EXPECT_EQ(final.Rows().front().elapsed.observerSessionId, finalSession);
-    EXPECT_EQ(final.Rows().front().elapsed.publicationOrdinal, 2u); EXPECT_TRUE(final.Report().wall.available);
+    ASSERT_EQ(final.Rows().size(), 1u);
+    EXPECT_EQ(final.Rows().front().elapsed.observerSessionId, finalSession);
+    EXPECT_EQ(final.Rows().front().elapsed.publicationOrdinal, 2u);
+    EXPECT_TRUE(final.Report().wall.available);
     EXPECT_FALSE(profiler::Profiler::GetSnapshot().available);
 }
 

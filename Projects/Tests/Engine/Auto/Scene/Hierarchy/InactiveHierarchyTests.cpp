@@ -104,7 +104,9 @@ TEST_F(InactiveHierarchyTest, RenderWeatherPreservesSceneOrderAndCurrentHierarch
     auto& parent = m_scene.CreateGameObject("WeatherParent");
     second.AddComponent<scene::WeatherComponent>().wetness = 0.25f;
     scene::WeatherComponent initial;
-    initial.wetness = 2; initial.darkening = -1; initial.puddleAmount = 3;
+    initial.wetness = 2;
+    initial.darkening = -1;
+    initial.puddleAmount = 3;
     first.AddComponent<scene::WeatherComponent>(initial);
     first.SetParent(parent);
 

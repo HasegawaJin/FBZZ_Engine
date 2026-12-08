@@ -59,7 +59,8 @@ void RegisterTerrainPaintMixOperators(OperatorRegistry& registry)
                 if (asset::AssetDatabase::GuidFromPath(absolute).empty()) {
                     return OpResult::Err("META_FAILED", "配合の .meta を作成できませんでした。");
                 }
-                AssetSearch::Rebuild(); ctx.requests.Post(request::RefreshAssetBrowser{});
+                AssetSearch::Rebuild();
+                ctx.requests.Post(request::RefreshAssetBrowser{});
             } else {
                 TerrainPaintMix mix;
                 if (!LoadTerrainPaintMix(absolute, mix)) {

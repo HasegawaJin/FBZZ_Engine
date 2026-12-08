@@ -33,6 +33,7 @@ class TransportSynchronousScope final {
 public:
     explicit TransportSynchronousScope(bool& active) : m_active(active), m_previous(std::exchange(active, true)) {}
     ~TransportSynchronousScope() { m_active = m_previous; }
+
 private:
     bool& m_active; ///< 旗の実体。
     bool m_previous; ///< 入る前の値。

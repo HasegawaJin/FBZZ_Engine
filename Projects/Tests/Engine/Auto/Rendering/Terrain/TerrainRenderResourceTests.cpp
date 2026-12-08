@@ -28,10 +28,19 @@ class TerrainCpuBuffer final : public renderer::IBuffer {
 public:
     TerrainCpuBuffer(const void* data, size_t bytes, uint32_t stride, size_t& alive)
         : m_bytes(bytes), m_stride(stride), m_alive(alive)
-    { if (data) std::memcpy(m_bytes.data(), data, bytes); ++m_alive; }
+    {
+        if (data) {
+            std::memcpy(m_bytes.data(), data, bytes);
+        }
+        ++m_alive;
+    }
     ~TerrainCpuBuffer() override { --m_alive; }
     void Update(const void* data, size_t bytes) override
-    { if (data && bytes <= m_bytes.size()) std::memcpy(m_bytes.data(), data, bytes); }
+    {
+        if (data && bytes <= m_bytes.size()) {
+            std::memcpy(m_bytes.data(), data, bytes);
+        }
+    }
     size_t GetSize() const override { return m_bytes.size(); }
     uint32_t GetStride() const override { return m_stride; }
     bool CopyData(size_t offset, size_t bytes, void* output) const override
@@ -39,7 +48,8 @@ public:
         if (!output || offset > m_bytes.size() || bytes > m_bytes.size() - offset) {
             return false;
         }
-        std::memcpy(output, m_bytes.data() + offset, bytes); return true;
+        std::memcpy(output, m_bytes.data() + offset, bytes);
+        return true;
     }
 private:
     std::vector<uint8_t> m_bytes;
@@ -62,7 +72,9 @@ public:
         if (!m_uploads || *m_failAfter == 0 || m_stride != sizeof(float)) {
             return false;
         }
-        if (*m_failAfter > 0) --*m_failAfter;
+        if (*m_failAfter > 0) {
+            --*m_failAfter;
+        }
         const auto* first = static_cast<const float*>(data);
         HeightUpload upload{offset / sizeof(float), {}};
         upload.samples.assign(first, first + bytes / sizeof(float));
@@ -73,6 +85,7 @@ public:
     uint32_t GetStride() const override { return m_stride; }
     size_t GetSize() const override { return static_cast<size_t>(m_count) * m_stride; }
     uint32_t GetBindlessIndex() const override { return 1; }
+
 private:
     uint32_t m_count, m_stride;
     size_t& m_alive;
@@ -88,7 +101,9 @@ public:
     TerrainCpuTexture(uint32_t width, uint32_t height, size_t& alive, std::vector<SplatUpload>* uploads = nullptr,
         int* failUploadAfter = nullptr)
         : m_width(width), m_height(height), m_alive(alive), m_uploads(uploads), m_failUploadAfter(failUploadAfter)
-    { ++m_alive; }
+    {
+        ++m_alive;
+    }
     ~TerrainCpuTexture() override { --m_alive; }
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
@@ -99,7 +114,9 @@ public:
         if (!m_uploads || *m_failUploadAfter == 0) {
             return false;
         }
-        if (*m_failUploadAfter > 0) --*m_failUploadAfter;
+        if (*m_failUploadAfter > 0) {
+            --*m_failUploadAfter;
+        }
         SplatUpload upload{x, z, width, height, rowPitch, {}};
         const auto* source = static_cast<const uint8_t*>(pixels);
         for (uint32_t row = 0; row < height; ++row)
@@ -139,19 +156,33 @@ public:
     void ClearDepth() override {}
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
     void ExecuteResourceOperation(const std::function<void()>& operation) override
-    { ++resourceOperations; operation(); }
+    {
+        ++resourceOperations;
+        operation();
+    }
+
 private:
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void* data, size_t bytes, uint32_t stride) override
-    { ++buffersCreated; return std::make_unique<TerrainCpuBuffer>(data, bytes, stride, buffersAlive); }
+    {
+        ++buffersCreated;
+        return std::make_unique<TerrainCpuBuffer>(data, bytes, stride, buffersAlive);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void* data, uint32_t count) override
     {
-        if (failIndexCreationAfter == 0) { failIndexCreationAfter = -1; return {}; }
-        if (failIndexCreationAfter > 0) --failIndexCreationAfter;
+        if (failIndexCreationAfter == 0) {
+            failIndexCreationAfter = -1;
+            return {};
+        }
+        if (failIndexCreationAfter > 0) {
+            --failIndexCreationAfter;
+        }
         ++buffersCreated;
         return std::make_unique<TerrainCpuBuffer>(data, count * sizeof(uint32_t), 0, buffersAlive);
     }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override
-    { return std::make_unique<TerrainCpuTexture>(width, height, texturesAlive); }
+    {
+        return std::make_unique<TerrainCpuTexture>(width, height, texturesAlive);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeDynamicTexture(
         uint32_t width, uint32_t height, renderer::DynamicTextureFormat format) override
     {
@@ -161,7 +192,10 @@ private:
         return std::make_unique<TerrainCpuTexture>(width, height, texturesAlive, &splatUploads, &failSplatUploadAfter);
     }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
-    { ++buffersCreated; return std::make_unique<TerrainCpuStructuredBuffer>(count, stride, buffersAlive); }
+    {
+        ++buffersCreated;
+        return std::make_unique<TerrainCpuStructuredBuffer>(count, stride, buffersAlive);
+    }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
     {
         if (!dynamicHeightSupported) {
@@ -188,7 +222,9 @@ protected:
     {
         auto& object = scene.CreateGameObject("Terrain");
         auto& terrain = object.AddComponent<scene::TerrainComponent>();
-        terrain.columns = terrain.rows = 3; terrain.chunkSize = 2; terrain.maxHeight = 10;
+        terrain.columns = terrain.rows = 3;
+        terrain.chunkSize = 2;
+        terrain.maxHeight = 10;
         terrain.InitFlat(height);
         return object.GetID();
     }
@@ -368,7 +404,8 @@ TEST_F(TerrainRenderResourceTest, SeparatesScenesWithIdenticalEntityIdsAndPreser
     const auto secondInput = Extract(second, device, resources);
     const auto repeated = Extract(first, device, resources);
 
-    ASSERT_EQ(firstInput.patches.size(), 1u); ASSERT_EQ(secondInput.patches.size(), 1u);
+    ASSERT_EQ(firstInput.patches.size(), 1u);
+    ASSERT_EQ(secondInput.patches.size(), 1u);
     EXPECT_FLOAT_EQ(firstInput.patches[0].aabbMin.y, 2);
     EXPECT_FLOAT_EQ(secondInput.patches[0].aabbMin.y, 7);
     EXPECT_NE(firstInput.patches[0].vertexBuffer, secondInput.patches[0].vertexBuffer);
@@ -376,7 +413,8 @@ TEST_F(TerrainRenderResourceTest, SeparatesScenesWithIdenticalEntityIdsAndPreser
     first.Clear();
     EXPECT_NE(resources.Get(secondInput.patches[0].vertexBuffer), nullptr);
     second.Clear();
-    EXPECT_EQ(device.buffersAlive, 0u); EXPECT_EQ(device.texturesAlive, 0u);
+    EXPECT_EQ(device.buffersAlive, 0u);
+    EXPECT_EQ(device.texturesAlive, 0u);
 }
 
 /// @brief Far LOD opt in rebuilds geometry and preserves legacy indices.
@@ -428,7 +466,8 @@ TEST_F(TerrainRenderResourceTest, ReusesEachCreationOwnerAndReturnsAllResourcesO
 {
     TerrainCpuRenderer firstDevice, secondDevice;
     renderer::ResourceManager first(firstDevice), second(secondDevice);
-    scene::Scene scene; AddTerrain(scene, 2);
+    scene::Scene scene;
+    AddTerrain(scene, 2);
     const auto initial = Extract(scene, firstDevice, first);
     const auto other = Extract(scene, secondDevice, second);
     const auto firstCreated = firstDevice.buffersCreated, secondCreated = secondDevice.buffersCreated;
@@ -438,11 +477,14 @@ TEST_F(TerrainRenderResourceTest, ReusesEachCreationOwnerAndReturnsAllResourcesO
         EXPECT_EQ(a.patches[0].vertexBuffer, initial.patches[0].vertexBuffer);
         EXPECT_EQ(b.patches[0].vertexBuffer, other.patches[0].vertexBuffer);
     }
-    EXPECT_EQ(firstDevice.buffersCreated, firstCreated); EXPECT_EQ(secondDevice.buffersCreated, secondCreated);
+    EXPECT_EQ(firstDevice.buffersCreated, firstCreated);
+    EXPECT_EQ(secondDevice.buffersCreated, secondCreated);
     scene.Clear();
 
-    EXPECT_EQ(firstDevice.buffersAlive, 0u); EXPECT_EQ(firstDevice.texturesAlive, 0u);
-    EXPECT_EQ(secondDevice.buffersAlive, 0u); EXPECT_EQ(secondDevice.texturesAlive, 0u);
+    EXPECT_EQ(firstDevice.buffersAlive, 0u);
+    EXPECT_EQ(firstDevice.texturesAlive, 0u);
+    EXPECT_EQ(secondDevice.buffersAlive, 0u);
+    EXPECT_EQ(secondDevice.texturesAlive, 0u);
 }
 
 /// @brief Rebuilds every owner after an edit consumed by the first extraction.
@@ -450,14 +492,19 @@ TEST_F(TerrainRenderResourceTest, RebuildsEveryOwnerAfterAnEditConsumedByTheFirs
 {
     TerrainCpuRenderer firstDevice, secondDevice;
     renderer::ResourceManager first(firstDevice), second(secondDevice);
-    scene::Scene scene; const auto id = AddTerrain(scene, 2);
-    Extract(scene, firstDevice, first); Extract(scene, secondDevice, second);
+    scene::Scene scene;
+    const auto id = AddTerrain(scene, 2);
+    Extract(scene, firstDevice, first);
+    Extract(scene, secondDevice, second);
     auto* terrain = scene.GetComponent<scene::TerrainComponent>(id);
-    terrain->InitFlat(6); terrain->RequestHeightRebuild(); terrain->RequestSplatRebuild();
+    terrain->InitFlat(6);
+    terrain->RequestHeightRebuild();
+    terrain->RequestSplatRebuild();
 
     const auto a = Extract(scene, firstDevice, first), b = Extract(scene, secondDevice, second);
 
-    EXPECT_FLOAT_EQ(a.patches[0].aabbMin.y, 6); EXPECT_FLOAT_EQ(b.patches[0].aabbMin.y, 6);
+    EXPECT_FLOAT_EQ(a.patches[0].aabbMin.y, 6);
+    EXPECT_FLOAT_EQ(b.patches[0].aabbMin.y, 6);
 }
 
 /// @brief Height preview rebuilds only affected patches for each owner.
@@ -740,7 +787,8 @@ TEST_F(TerrainRenderResourceTest, RemovingAComponentReturnsItsResourcesBeforeRea
 {
     TerrainCpuRenderer device;
     renderer::ResourceManager resources(device);
-    scene::Scene scene; const auto id = AddTerrain(scene, 2);
+    scene::Scene scene;
+    const auto id = AddTerrain(scene, 2);
     const auto previous = Extract(scene, device, resources);
 
     scene.RemoveComponent<scene::TerrainComponent>(id);
@@ -748,7 +796,10 @@ TEST_F(TerrainRenderResourceTest, RemovingAComponentReturnsItsResourcesBeforeRea
     EXPECT_EQ(resources.Get(previous.patches[0].vertexBuffer), nullptr);
     EXPECT_EQ(device.buffersAlive, 0u);
     auto& terrain = scene.GetGameObject(id)->AddComponent<scene::TerrainComponent>();
-    terrain.columns = terrain.rows = 3; terrain.chunkSize = 2; terrain.maxHeight = 10; terrain.InitFlat(8);
+    terrain.columns = terrain.rows = 3;
+    terrain.chunkSize = 2;
+    terrain.maxHeight = 10;
+    terrain.InitFlat(8);
     const auto replacement = Extract(scene, device, resources);
     EXPECT_FLOAT_EQ(replacement.patches[0].aabbMin.y, 8);
 }
@@ -758,7 +809,8 @@ TEST_F(TerrainRenderResourceTest, DestroyingAnEntityReleasesItsTerrainBuffers)
 {
     TerrainCpuRenderer device;
     renderer::ResourceManager resources(device);
-    scene::Scene scene; const auto id = AddTerrain(scene, 2);
+    scene::Scene scene;
+    const auto id = AddTerrain(scene, 2);
     const auto input = Extract(scene, device, resources);
 
     ASSERT_TRUE(scene.DestroyGameObject(id));
@@ -772,12 +824,14 @@ TEST_F(TerrainRenderResourceTest, ClearAndRecreationCannotReuseThePreviousSceneC
 {
     TerrainCpuRenderer device;
     renderer::ResourceManager resources(device);
-    scene::Scene scene; const auto id = AddTerrain(scene, 2);
+    scene::Scene scene;
+    const auto id = AddTerrain(scene, 2);
     Extract(scene, device, resources);
 
     scene.Clear();
 
-    EXPECT_EQ(device.buffersAlive, 0u); EXPECT_EQ(device.texturesAlive, 0u);
+    EXPECT_EQ(device.buffersAlive, 0u);
+    EXPECT_EQ(device.texturesAlive, 0u);
     EXPECT_EQ(AddTerrain(scene, 9), id);
     const auto input = Extract(scene, device, resources);
     EXPECT_FLOAT_EQ(input.patches[0].aabbMin.y, 9);
@@ -788,10 +842,12 @@ TEST_F(TerrainRenderResourceTest, ResetAndEarlyOwnerDestructionDoNotReleaseIntoA
 {
     TerrainCpuRenderer firstDevice, secondDevice;
     auto first = std::make_unique<renderer::ResourceManager>(firstDevice);
-    scene::Scene scene; AddTerrain(scene, 2);
+    scene::Scene scene;
+    AddTerrain(scene, 2);
     Extract(scene, firstDevice, *first);
     first->Lifetime().Reset();
-    EXPECT_EQ(firstDevice.buffersAlive, 0u); EXPECT_EQ(firstDevice.texturesAlive, 0u);
+    EXPECT_EQ(firstDevice.buffersAlive, 0u);
+    EXPECT_EQ(firstDevice.texturesAlive, 0u);
     Extract(scene, firstDevice, *first);
     renderer::ResourceManager second(secondDevice);
     const auto input = Extract(scene, secondDevice, second);
@@ -799,9 +855,11 @@ TEST_F(TerrainRenderResourceTest, ResetAndEarlyOwnerDestructionDoNotReleaseIntoA
     first.reset();
     const auto repeated = Extract(scene, secondDevice, second);
 
-    EXPECT_EQ(firstDevice.buffersAlive, 0u); EXPECT_EQ(firstDevice.texturesAlive, 0u);
+    EXPECT_EQ(firstDevice.buffersAlive, 0u);
+    EXPECT_EQ(firstDevice.texturesAlive, 0u);
     EXPECT_EQ(input.patches[0].vertexBuffer, repeated.patches[0].vertexBuffer);
     scene.Clear();
-    EXPECT_EQ(secondDevice.buffersAlive, 0u); EXPECT_EQ(secondDevice.texturesAlive, 0u);
+    EXPECT_EQ(secondDevice.buffersAlive, 0u);
+    EXPECT_EQ(secondDevice.texturesAlive, 0u);
 }
 } /// @note namespace fbzz::tests

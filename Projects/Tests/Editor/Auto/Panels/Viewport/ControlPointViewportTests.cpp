@@ -172,7 +172,9 @@ protected:
 
     bool ClickMarkerAt(scene::GameObject& object, float mouseX, float mouseY, bool clearSelection = true)
     {
-        if (clearSelection) Context().selectedEntities.clear();
+        if (clearSelection) {
+            Context().selectedEntities.clear();
+        }
         const bool claimed = Frame(mouseX, mouseY, true);
         Frame(mouseX, mouseY, false);
         return claimed && Context().selectedEntities == std::vector<scene::EntityID>{object.GetID()};

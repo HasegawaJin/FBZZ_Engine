@@ -46,9 +46,12 @@ using namespace particle_runtime_detail;
 ParticleBlendMode ParticleBlendFromMaterial(renderer::BlendMode blend)
 {
     switch (blend) {
-    case renderer::BlendMode::ALPHA_BLEND:   return ParticleBlendMode::Alpha;
-    case renderer::BlendMode::PREMULTIPLIED: return ParticleBlendMode::Premultiplied;
-    default:                                 return ParticleBlendMode::Additive;
+    case renderer::BlendMode::ALPHA_BLEND:
+        return ParticleBlendMode::Alpha;
+    case renderer::BlendMode::PREMULTIPLIED:
+        return ParticleBlendMode::Premultiplied;
+    default:
+        return ParticleBlendMode::Additive;
     }
 }
 
@@ -336,7 +339,10 @@ void SyncMeshShapePoints(ParticleEmitter& emitter)
             bool inRange = true;
             for (int corner = 0; corner < 3; ++corner) {
                 const uint32_t localIndex = mesh.cpuIndices[i + corner];
-                if (localIndex >= appended) { inRange = false; break; }
+                if (localIndex >= appended) {
+                    inRange = false;
+                    break;
+                }
                 triangle.indices[corner] = vertexBase + localIndex;
             }
             // 壊れたインデックス 1 本で形状全体を捨てるより、その面だけ落として続ける。
@@ -1222,7 +1228,10 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
             if (particle.size <= 0.0f || particle.color.w <= 0.01f) {
                 continue;
             }
-            if (frameCoverage.empty()) { visible = true; break; }
+            if (frameCoverage.empty()) {
+                visible = true;
+                break;
+            }
             const auto coverageOf = [&](const math::Vector4& uvRect) {
                 const int column = std::clamp(static_cast<int>(std::lround(uvRect.x * columns)), 0, columns - 1);
                 const int row = std::clamp(static_cast<int>(std::lround(uvRect.y * rows)), 0, rows - 1);
@@ -1231,7 +1240,10 @@ bool InspectParticleEmitterLoop(Scene& scene, physics::World& world,
             };
             const float coverage = coverageOf(particle.uvRect) * (1.0f - particle.spriteBlend)
                 + coverageOf(particle.nextUvRect) * particle.spriteBlend;
-            if (coverage * particle.color.w > 0.001f) { visible = true; break; }
+            if (coverage * particle.color.w > 0.001f) {
+                visible = true;
+                break;
+            }
         }
         ++out.sampledFrames;
         if (visible) {

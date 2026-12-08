@@ -66,10 +66,13 @@ MeshType MeshTypeFromString(std::string_view value)
 const char* MeshTypeToString(MeshType mt)
 {
     switch (mt) {
-    case MeshType::Surface: return "surface";
-    case MeshType::Skinned: return "skinned";
+    case MeshType::Surface:
+        return "surface";
+    case MeshType::Skinned:
+        return "skinned";
     case MeshType::Any:
-    default:                return "any";
+    default:
+        return "any";
     }
 }
 

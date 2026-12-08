@@ -28,9 +28,12 @@ protected:
         auto& go = m_scene.CreateGameObject("Cloth");
         m_cloth = go.GetID();
         auto& cloth = go.AddComponent<scene::ClothComponent>();
-        cloth.segments = 2; cloth.pinTop = false;
-        cloth.settings.gravity = {}; cloth.settings.damping = 0;
-        cloth.settings.substeps = 1; cloth.settings.iterations = 1;
+        cloth.segments = 2;
+        cloth.pinTop = false;
+        cloth.settings.gravity = {};
+        cloth.settings.damping = 0;
+        cloth.settings.substeps = 1;
+        cloth.settings.iterations = 1;
         cloth.settings.stretchCompliance = cloth.settings.bendCompliance = 1.0e8f;
     }
     scene::ClothComponent& Cloth() { return *m_scene.GetComponent<scene::ClothComponent>(m_cloth); }
@@ -39,7 +42,10 @@ protected:
         auto& go = m_scene.CreateGameObject("Flow");
         go.transform.position = go.transform.worldPosition = center;
         scene::FlowFieldSettings field;
-        field.direction = {0,0,1}; field.strength = speed; field.radius = radius; field.channels = channels;
+        field.direction = {0, 0, 1};
+        field.strength = speed;
+        field.radius = radius;
+        field.channels = channels;
         go.AddComponent<scene::FlowField>().forces = {field};
         m_scene.InvalidateFlowFrame();
         return go;
@@ -100,7 +106,10 @@ TEST_F(ClothFlowFieldTest, AmbientWindIsIncludedExactlyOnceAndInactiveFieldsAreI
     auto& fieldGo = AddFlow(20);
     fieldGo.SetActive(false);
     auto& environment = m_scene.Environment();
-    environment.enabled = true; environment.direction = {0,0,1}; environment.speed = 3; environment.turbulence = 0;
+    environment.enabled = true;
+    environment.direction = {0, 0, 1};
+    environment.speed = 3;
+    environment.turbulence = 0;
     m_scene.InvalidateFlowFrame();
     Cloth().settings.windVelocity = {0,0,3};
     Tick();
@@ -139,7 +148,10 @@ TEST_F(ClothFlowFieldTest, SharedReceiverMatchesWaterAndParticleAndPreservesSnap
 {
     AddFlow(3, 0x80000000u);
     auto& environment = m_scene.Environment();
-    environment.enabled = true; environment.direction = {0,0,1}; environment.speed = 2; environment.turbulence = 0;
+    environment.enabled = true;
+    environment.direction = {0, 0, 1};
+    environment.speed = 2;
+    environment.turbulence = 0;
     m_scene.InvalidateFlowFrame();
     const auto& frame = m_scene.FlowFrame();
     const auto sampler = scene::MakeFlowSampler(frame, {}, 0);

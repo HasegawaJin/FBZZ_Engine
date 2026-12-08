@@ -55,21 +55,34 @@ public:
     CpuTexture(uint32_t width, uint32_t height) : m_width(width), m_height(height) {}
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
+
 private:
     uint32_t m_width, m_height;
 };
 class CpuMaterialShader final : public renderer::IShader {
 public:
     explicit CpuMaterialShader(std::string path) : m_path(std::move(path)) {
-        renderer::ShaderVarDesc values; values.name = "values"; values.varClass = renderer::ShaderVarClass::Vector;
-        values.varType = renderer::ShaderVarType::UInt; values.columns = 4; values.elements = 2251;
-        values.arrayStride = 16; values.size = 9004 * 4;
-        renderer::ShaderVarDesc matrix; matrix.name = "matrix"; matrix.varClass = renderer::ShaderVarClass::Matrix;
-        matrix.rows = matrix.columns = 4; matrix.rowMajor = true; matrix.offset = values.size; matrix.size = 64;
-        m_descriptor.vars = {values, matrix}; m_descriptor.cbufferSize = values.size + 64;
+        renderer::ShaderVarDesc values;
+        values.name = "values";
+        values.varClass = renderer::ShaderVarClass::Vector;
+        values.varType = renderer::ShaderVarType::UInt;
+        values.columns = 4;
+        values.elements = 2251;
+        values.arrayStride = 16;
+        values.size = 9004 * 4;
+        renderer::ShaderVarDesc matrix;
+        matrix.name = "matrix";
+        matrix.varClass = renderer::ShaderVarClass::Matrix;
+        matrix.rows = matrix.columns = 4;
+        matrix.rowMajor = true;
+        matrix.offset = values.size;
+        matrix.size = 64;
+        m_descriptor.vars = {values, matrix};
+        m_descriptor.cbufferSize = values.size + 64;
     }
     const std::string& GetPath() const override { return m_path; }
     const renderer::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+
 private:
     std::string m_path;
     renderer::ShaderDescriptor m_descriptor;
@@ -80,21 +93,32 @@ public:
     CpuPathMaterialShader(std::string path, std::function<void()>& callback):m_path(std::move(path)),m_callback(callback)
     {
         renderer::ShaderVarDesc albedo;
-        albedo.name="albedo";albedo.varClass=renderer::ShaderVarClass::Vector;albedo.columns=4;albedo.size=16;
+        albedo.name = "albedo";
+        albedo.varClass = renderer::ShaderVarClass::Vector;
+        albedo.columns = 4;
+        albedo.size = 16;
         renderer::ShaderVarDesc tiling;
-        tiling.name="uvTiling";tiling.varClass=renderer::ShaderVarClass::Vector;tiling.columns=2;tiling.offset=16;tiling.size=8;
+        tiling.name = "uvTiling";
+        tiling.varClass = renderer::ShaderVarClass::Vector;
+        tiling.columns = 2;
+        tiling.offset = 16;
+        tiling.size = 8;
         renderer::ShaderVarDesc offset=tiling;
-        offset.name="uvOffset";offset.offset=24;
+        offset.name = "uvOffset";
+        offset.offset = 24;
         m_descriptor.vars={albedo,tiling,offset};
-        m_descriptor.textureMaskOffset=32;m_descriptor.cbufferSize=80;
+        m_descriptor.textureMaskOffset = 32;
+        m_descriptor.cbufferSize = 80;
         for(uint32_t index=0;index<renderer::kMaterialTextureSlotCount;++index)
             m_descriptor.textures.push_back({renderer::kMaterialTextureSlots[index].field,index,36+index*4});
     }
-    const std::string& GetPath() const override {return m_path;}
+    const std::string& GetPath() const override { return m_path; }
     const renderer::ShaderDescriptor& GetDescriptor() const override
     {
         auto callback = std::move(m_callback);
-        if (callback) callback();
+        if (callback) {
+            callback();
+        }
         return m_descriptor;
     }
 private:
@@ -105,12 +129,14 @@ private:
 class CpuPathMaterialBuffer final : public renderer::IConstantBuffer {
 public:
     CpuPathMaterialBuffer(size_t size,std::vector<uint8_t>& uploaded):m_size(size),m_uploaded(uploaded){}
-    size_t GetSize() const override {return m_size;}
+    size_t GetSize() const override { return m_size; }
     void Update(const void* data,size_t size) override
     {
         ASSERT_LE(size,m_size);
         m_uploaded.resize(size);
-        if(size!=0)std::memcpy(m_uploaded.data(),data,size);
+        if (size != 0) {
+            std::memcpy(m_uploaded.data(), data, size);
+        }
     }
 private:
     size_t m_size;
@@ -128,7 +154,9 @@ public:
     void RunTextureCallback()
     {
         auto callback=std::move(beforeTextureCreate);
-        if(callback)callback();
+        if (callback) {
+            callback();
+        }
     }
     void Shutdown() override {}
     void BeginFrame() override {}
@@ -158,8 +186,18 @@ public:
     { return {}; }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t count) override
     { return {}; }
-    std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { RunTextureCallback(); ++fileLoads; return std::make_unique<CpuTexture>(16, 16); }
-    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override { RunTextureCallback(); ++memoryLoads; return std::make_unique<CpuTexture>(width, height); }
+    std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override
+    {
+        RunTextureCallback();
+        ++fileLoads;
+        return std::make_unique<CpuTexture>(16, 16);
+    }
+    std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override
+    {
+        RunTextureCallback();
+        ++memoryLoads;
+        return std::make_unique<CpuTexture>(width, height);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData* mips, uint32_t count) override {
         if (!mips || count == 0) {
             return {};
@@ -256,7 +294,9 @@ protected:
     uint32_t TextureMask(const renderer::Material& material)
     {
         uint32_t result=0;
-        if(material.paramData.size()>=36)std::memcpy(&result,material.paramData.data()+32,4);
+        if (material.paramData.size() >= 36) {
+            std::memcpy(&result, material.paramData.data() + 32, 4);
+        }
         return result;
     }
 private:
@@ -271,7 +311,9 @@ public:
     std::unique_ptr<asset::MaterialAsset> Import(const std::string&, renderer::ResourceManager*) override
     {
         auto callback = std::move(beforeImport);
-        if (callback) callback();
+        if (callback) {
+            callback();
+        }
         asset::MaterialAssetAuthoring values;
         values.shaderPath = m_shaderPath;
         values.params["albedo"] = {0.2f, 0.3f, 0.4f, 1.0f};
@@ -307,7 +349,8 @@ TEST_F(MaterialPathScratchTest, MaterialLoadReacquiresRelocatedAndReplacedSelect
     // 材質資産の同期 (読み込み) は準備の前の同期段で行う。読み込み中にスロットが移動しても、番号で取り直す。
     ASSERT_TRUE(component.SyncRawMaterialAsset(1));
     const auto* first = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 200, nullptr);
-    ASSERT_NE(first, nullptr); ASSERT_TRUE(moved);
+    ASSERT_NE(first, nullptr);
+    ASSERT_TRUE(moved);
     EXPECT_GT(component.extraSlots.capacity(), previousCapacity);
     EXPECT_EQ(component.RawSlotAt(1).ReadAuthoring(), movedSnapshot);
     EXPECT_TRUE(component.RawSlotAt(1).GetMaterialAsset().IsValid());
@@ -330,7 +373,8 @@ TEST_F(MaterialPathScratchTest, MaterialLoadReacquiresRelocatedAndReplacedSelect
     (void)component.SyncRawMaterialAsset(1);
     ASSERT_TRUE(component.SyncRawMaterialAsset(1));
     const auto* current = scene::SyncMaterialSlotPrepared(component, 1, m_resources, false, 75, nullptr);
-    ASSERT_NE(current, nullptr); ASSERT_TRUE(replaced);
+    ASSERT_NE(current, nullptr);
+    ASSERT_TRUE(replaced);
     EXPECT_NE(component.RawSlotAt(1).ReadAuthoring()->OwnerToken(), replacedSnapshot->OwnerToken());
     EXPECT_EQ(component.RawSlotAt(1).GetMaterialPath(), replacementPath);
     EXPECT_EQ(component.RawSlotAt(1).GetMaterialAsset(), asset::AssetManager::Load<asset::MaterialAsset>(replacementPath));
@@ -357,11 +401,16 @@ TEST_F(MaterialPathScratchTest, ManagedTransferReacquiresLoadOwnersAndHonorsRefl
     auto& component = target.AddComponent<scene::MaterialComponent>();
     component.ResizeSlots(2);
     component.RawSlotAt(1).SetMaterialPath(m_temp.File("TransferMove.mat").generic_string());
-    scene::Script caller; caller.SetContext(&testScene, &target);
+    scene::Script caller;
+    caller.SetContext(&testScene, &target);
     scene::managed_detail::ManagedMaterialTransfers transfers;
     scene::ManagedBridgeRequest request;
-    request.index = 30; request.flags = 1; request.callId = 13;
-    request.ownerId = 9; request.instanceId = 11; request.generation = 7;
+    request.index = 30;
+    request.flags = 1;
+    request.callId = 13;
+    request.ownerId = 9;
+    request.instanceId = 11;
+    request.generation = 7;
     scene::managed_detail::ManagedServiceResult result;
     const std::array<std::string, 1> property = {"albedo"};
     const auto initial = component.RawSlotAt(1).ReadAuthoring();
@@ -371,7 +420,8 @@ TEST_F(MaterialPathScratchTest, ManagedTransferReacquiresLoadOwnersAndHonorsRefl
     ASSERT_EQ(transfers.Open(testScene, target, caller, request, 1, {}, property, result), scene::ManagedBridgeStatus::OK);
     ASSERT_TRUE(moved);
     EXPECT_GT(component.extraSlots.capacity(), capacity);
-    EXPECT_GT(result.integer, 0); EXPECT_EQ(result.text, std::vector<std::string>{"4"});
+    EXPECT_GT(result.integer, 0);
+    EXPECT_EQ(result.text, std::vector<std::string>{"4"});
     EXPECT_EQ(component.RawSlotAt(1).ReadAuthoring(), initial);
 
     const auto replacementPath = m_temp.File("TransferReplacement.mat").generic_string();
@@ -390,10 +440,16 @@ TEST_F(MaterialPathScratchTest, ManagedTransferReacquiresLoadOwnersAndHonorsRefl
         bytes.append(std::bit_cast<const char*>(&value), sizeof(T));
     };
     std::string packet;
-    append(packet, token); append(packet, uint64_t{0}); append(packet, uint32_t{4}); append(packet, uint32_t{0});
+    append(packet, token);
+    append(packet, uint64_t{0});
+    append(packet, uint32_t{4});
+    append(packet, uint32_t{0});
     std::array<double, 4> output = {-7.0, -7.0, -7.0, -7.0};
-    request.index = 31; request.input = packet.data(); request.inputBytes = static_cast<uint32_t>(packet.size());
-    request.output = static_cast<char*>(static_cast<void*>(output.data())); request.outputCapacity = static_cast<uint32_t>(sizeof(output));
+    request.index = 31;
+    request.input = packet.data();
+    request.inputBytes = static_cast<uint32_t>(packet.size());
+    request.output = static_cast<char*>(static_cast<void*>(output.data()));
+    request.outputCapacity = static_cast<uint32_t>(sizeof(output));
     scene::ManagedBridgeReply reply;
     bool cancelled = false;
     m_renderer.beforeMaterialDescriptor = [&] { cancelled = true; transfers.EndCall(request.callId); };
@@ -417,11 +473,15 @@ TEST_F(MaterialPathScratchTest, ManagedNumericWriteResolvesLazyMaterialBeforeIts
         auto& component = target.AddComponent<scene::MaterialComponent>();
         component.SetMaterialPath(m_temp.File("LazyWrite" + std::to_string(count) + ".mat").generic_string());
         ASSERT_FALSE(component.GetMaterialAsset().IsValid());
-        scene::Script caller; caller.SetContext(&testScene, &target);
+        scene::Script caller;
+        caller.SetContext(&testScene, &target);
         scene::managed_detail::ManagedMaterialTransfers transfers;
         scene::ManagedBridgeRequest request;
-        request.index = 32; request.callId = 13;
-        request.ownerId = 9; request.instanceId = 11; request.generation = 7;
+        request.index = 32;
+        request.callId = 13;
+        request.ownerId = 9;
+        request.instanceId = 11;
+        request.generation = 7;
         scene::managed_detail::ManagedServiceResult result;
         const std::array<std::string, 2> property{"albedo", std::to_string(count)};
         ASSERT_EQ(transfers.Open(testScene, target, caller, request, 0, {}, property, result), scene::ManagedBridgeStatus::OK);
@@ -431,12 +491,19 @@ TEST_F(MaterialPathScratchTest, ManagedNumericWriteResolvesLazyMaterialBeforeIts
             bytes.append(static_cast<const char*>(static_cast<const void*>(&value)), sizeof(T));
         };
         std::string packet;
-        append(packet, reception); append(packet, uint64_t{0}); append(packet, count); append(packet, uint32_t{0});
+        append(packet, reception);
+        append(packet, uint64_t{0});
+        append(packet, count);
+        append(packet, uint32_t{0});
         for (uint32_t index = 0; index < count; ++index) append(packet, double{0.75});
-        request.index = 33; request.input = packet.data(); request.inputBytes = static_cast<uint32_t>(packet.size());
+        request.index = 33;
+        request.input = packet.data();
+        request.inputBytes = static_cast<uint32_t>(packet.size());
         ASSERT_EQ(transfers.Run(testScene, target, caller, request, result), scene::ManagedBridgeStatus::OK);
         packet.resize(sizeof(reception));
-        request.index = 34; request.input = packet.data(); request.inputBytes = static_cast<uint32_t>(packet.size());
+        request.index = 34;
+        request.input = packet.data();
+        request.inputBytes = static_cast<uint32_t>(packet.size());
 
         EXPECT_EQ(transfers.Run(testScene, target, caller, request, result), scene::ManagedBridgeStatus::OK);
 
@@ -468,11 +535,15 @@ TEST_F(MaterialPathScratchTest, ManagedNumericWriteRejectsOwnerReplacementDuring
     const auto path = m_temp.File("ReplacedNumericWrite.mat").generic_string();
     component.RawSlotAt(1).SetMaterialPath(path);
     const auto previous = component.RawSlotAt(1).ReadAuthoring();
-    scene::Script caller; caller.SetContext(&testScene, &target);
+    scene::Script caller;
+    caller.SetContext(&testScene, &target);
     scene::managed_detail::ManagedMaterialTransfers transfers;
     scene::ManagedBridgeRequest request;
-    request.index = 32; request.callId = 13;
-    request.ownerId = 9; request.instanceId = 11; request.generation = 7;
+    request.index = 32;
+    request.callId = 13;
+    request.ownerId = 9;
+    request.instanceId = 11;
+    request.generation = 7;
     const std::array<std::string, 2> property{"albedo", "4"};
     scene::managed_detail::ManagedServiceResult result;
     bool replaced = false;
@@ -504,19 +575,20 @@ TEST_F(MaterialPathScratchTest, TextureBackendCallbackPreservesOuterSnapshotAcro
     ASSERT_TRUE(handle.IsValid());
     auto* source=asset::AssetManager::Get<asset::MaterialAsset>(handle);
     ASSERT_NE(source,nullptr);
-    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"]=first; });
-    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"]=previous; });
+    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"] = first; });
+    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"] = previous; });
     scene::MaterialComponent outer,inner;
-    testkit::BindMaterialAsset(outer, handle); testkit::BindMaterialAsset(inner, handle);
-    EditMaterialAuthoring(outer, [&](auto& values) { values.presentationTextureDefaults["albedo"]=previous; });
-    EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["albedo"]=first; });
-    EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["metallic"]=previous; });
+    testkit::BindMaterialAsset(outer, handle);
+    testkit::BindMaterialAsset(inner, handle);
+    EditMaterialAuthoring(outer, [&](auto& values) { values.presentationTextureDefaults["albedo"] = previous; });
+    EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["albedo"] = first; });
+    EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["metallic"] = previous; });
     bool callbackRan=false;
     m_renderer.beforeTextureCreate=[&]{
         callbackRan=true;
-        EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"]=changed; });
-        EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["metallic"]=changed; });
-        EditMaterialAuthoring(outer, [&](auto& values) { values.paramOverrides["albedo"]={0.9f,0.8f,0.7f,1.0f}; });
+        EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"] = changed; });
+        EditMaterialAuthoring(outer, [&](auto& values) { values.textureOverrides["metallic"] = changed; });
+        EditMaterialAuthoring(outer, [&](auto& values) { values.paramOverrides["albedo"] = {0.9f, 0.8f, 0.7f, 1.0f}; });
         for(const auto* name:asset::kMaterialTextureSlotNames)EditMaterialAuthoring(inner, [&](auto& values) { values.textureOverrides[name]=""; });
         auto* nested=scene::SyncMaterialSlotPrepared(inner, 0, m_resources, false, 50, nullptr);
         ASSERT_NE(nested,nullptr);
@@ -610,7 +682,8 @@ TEST_F(MaterialPathScratchTest, ShortEmptyAndOversizedReferencesKeepIndependentB
     ASSERT_TRUE(handle.IsValid());
     auto* source=asset::AssetManager::Get<asset::MaterialAsset>(handle);
     ASSERT_NE(source,nullptr);
-    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"]=longPath; });EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"]=shortPath; });
+    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["albedo"] = longPath; });
+    EditMaterialAuthoring(*source, [&](auto& values) { values.textures["normal"] = shortPath; });
     scene::MaterialComponent component;
     testkit::BindMaterialAsset(component, handle);
     auto* material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
@@ -618,13 +691,14 @@ TEST_F(MaterialPathScratchTest, ShortEmptyAndOversizedReferencesKeepIndependentB
     auto& resolver=asset::StreamedTextureResolver::Engine();
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,longPath));
     EXPECT_EQ(material->textures[1],resolver.ResolveGpu(m_resources,shortPath));
-    EditMaterialAuthoring(*source, [&](auto& values) { values.textures.erase("normal"); });EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=shortPath; });
+    EditMaterialAuthoring(*source, [&](auto& values) { values.textures.erase("normal"); });
+    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"] = shortPath; });
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,shortPath));
     EXPECT_FALSE(material->textures[1].IsValid());
     EXPECT_EQ(TextureMask(*material),1u);
-    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=""; });
+    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"] = ""; });
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
@@ -633,17 +707,18 @@ TEST_F(MaterialPathScratchTest, ShortEmptyAndOversizedReferencesKeepIndependentB
     resolver.SetMissPolicy(asset::StreamedTextureResolver::MissPolicy::Placeholder);
     const size_t heldBefore=resolver.HeldCount();
     const std::string oversized="Textures/"+std::string(5000,'x');
-    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=oversized+"A.tga"; });
+    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"] = oversized + "A.tga"; });
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,oversized+"A.tga"));
     EXPECT_EQ(resolver.HeldCount(),heldBefore+1);
-    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"]=oversized+"B.tga"; });
+    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides["albedo"] = oversized + "B.tga"; });
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(material->textures[0],resolver.ResolveGpu(m_resources,oversized+"B.tga"));
     EXPECT_EQ(resolver.HeldCount(),heldBefore+2);
-    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides.clear(); });EditMaterialAuthoring(*source, [&](auto& values) { values.textures.clear(); });
+    EditMaterialAuthoring(component, [&](auto& values) { values.textureOverrides.clear(); });
+    EditMaterialAuthoring(*source, [&](auto& values) { values.textures.clear(); });
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
     EXPECT_EQ(TextureMask(*material),0u);
@@ -661,7 +736,8 @@ TEST_F(MaterialPathScratchTest, ShaderReleaseAndResourceResetDoNotReuseRetiredBi
     ASSERT_NE(material,nullptr);
     const auto shader=material->shader;
     const auto buffer=material->paramsBuffer;
-    ASSERT_TRUE(shader.IsValid());ASSERT_TRUE(buffer.IsValid());
+    ASSERT_TRUE(shader.IsValid());
+    ASSERT_TRUE(buffer.IsValid());
     m_resources.Release(shader);
     material=scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 0.0f, nullptr);
     ASSERT_NE(material,nullptr);
@@ -726,7 +802,9 @@ TEST_F(AssetStreamingIntegrationTest, CachePublicationFailureStillUploadsAndPubl
     EXPECT_EQ(preserved, "keep");
     std::size_t temporaries = 0;
     for (const auto& entry : std::filesystem::directory_iterator(cachePath.parent_path()))
-        if (entry.path().wstring().find(L".tmp") != std::wstring::npos) ++temporaries;
+        if (entry.path().wstring().find(L".tmp") != std::wstring::npos) {
+            ++temporaries;
+        }
     EXPECT_EQ(temporaries, 0u);
 }
 
@@ -775,7 +853,8 @@ TEST_F(AssetStreamingIntegrationTest, ConsumerLeasePreventsEvictionAndReloadsAft
     uint32_t width = 0, height = 0;
     const auto pending = resolver.ResolveGpuWithSourceSize(m_resources, path, width, height);
     EXPECT_EQ(pending, white);
-    EXPECT_EQ(width, 1u); EXPECT_EQ(height, 1u);
+    EXPECT_EQ(width, 1u);
+    EXPECT_EQ(height, 1u);
     EXPECT_EQ(m_renderer.fileLoads, 0);
     EXPECT_EQ(m_renderer.memoryLoads, 1);
     // Complete a temporary typed request explicitly; its lease ends before retention is tested, leaving only the Resolver consumer.
@@ -790,7 +869,8 @@ TEST_F(AssetStreamingIntegrationTest, ConsumerLeasePreventsEvictionAndReloadsAft
     const auto handle = resolver.ResolveGpuWithSourceSize(m_resources, path, width, height);
     ASSERT_TRUE(handle.IsValid());
     EXPECT_NE(handle, white);
-    EXPECT_EQ(width, 16u); EXPECT_EQ(height, 16u);
+    EXPECT_EQ(width, 16u);
+    EXPECT_EQ(height, 16u);
     EXPECT_EQ(m_renderer.fileLoads, 0);
     EXPECT_EQ(m_renderer.memoryLoads, 2);
     for (unsigned i = 0; i < 5; ++i) {
@@ -808,13 +888,15 @@ TEST_F(AssetStreamingIntegrationTest, ConsumerLeasePreventsEvictionAndReloadsAft
     EXPECT_NE(m_resources.Get(white), nullptr);
     const auto reloadPending = resolver.ResolveGpuWithSourceSize(m_resources, path, width, height);
     EXPECT_EQ(reloadPending, white);
-    EXPECT_EQ(width, 1u); EXPECT_EQ(height, 1u);
+    EXPECT_EQ(width, 1u);
+    EXPECT_EQ(height, 1u);
     ASSERT_TRUE(completeReady());
     const auto reloaded = resolver.ResolveGpuWithSourceSize(m_resources, path, width, height);
     EXPECT_TRUE(reloaded.IsValid());
     EXPECT_NE(reloaded, white);
     EXPECT_NE(reloaded, handle);
-    EXPECT_EQ(width, 16u); EXPECT_EQ(height, 16u);
+    EXPECT_EQ(width, 16u);
+    EXPECT_EQ(height, 16u);
     EXPECT_NE(m_resources.Get(reloaded), nullptr);
     EXPECT_EQ(m_resources.Get(handle), nullptr);
     EXPECT_EQ(m_renderer.fileLoads, 0);
@@ -846,59 +928,137 @@ TEST_F(AssetStreamingIntegrationTest, PendingTextureUsesPlaceholderWithoutSynchr
 /// @brief Managed material numeric pages validate real property shape and publish one candidate.
 TEST_F(AssetStreamingIntegrationTest, ManagedMaterialNumericPagesValidateRealPropertyShapeAndPublishOneCandidate)
 {
-    asset::MaterialAssetAuthoring shared; shared.shaderPath = "ManagedMaterialFixture.hlsl";
-    shared.blendMode = renderer::BlendMode::ALPHA_BLEND; shared.doubleSided = true; shared.renderQueue = 2450;
-    shared.integerParams["values"].resize(9004, 17); shared.integerParams["values"].back() = UINT32_MAX;
+    asset::MaterialAssetAuthoring shared;
+    shared.shaderPath = "ManagedMaterialFixture.hlsl";
+    shared.blendMode = renderer::BlendMode::ALPHA_BLEND;
+    shared.doubleSided = true;
+    shared.renderQueue = 2450;
+    shared.integerParams["values"].resize(9004, 17);
+    shared.integerParams["values"].back() = UINT32_MAX;
     const std::string materialPath = m_temp.File("fixture.mat").generic_string();
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(materialPath, shared));
-    scene::Scene scene; scene.SetResourceManager(&m_resources);
-    auto& target = scene.CreateGameObject("Material"); auto& component = target.AddComponent<scene::MaterialComponent>();
-    component.SetMaterialPath(materialPath); scene::Script caller; caller.SetContext(&scene, &target);
-    scene::managed_detail::ManagedServicesBridge services; scene::managed_detail::ManagedServiceResult result;
+    scene::Scene scene;
+    scene.SetResourceManager(&m_resources);
+    auto& target = scene.CreateGameObject("Material");
+    auto& component = target.AddComponent<scene::MaterialComponent>();
+    component.SetMaterialPath(materialPath);
+    scene::Script caller;
+    caller.SetContext(&scene, &target);
+    scene::managed_detail::ManagedServicesBridge services;
+    scene::managed_detail::ManagedServiceResult result;
     const auto append = []<typename T>(std::string& bytes, const T& value) { bytes.append(std::bit_cast<const char*>(&value), sizeof(T)); };
     const auto request = [&](uint32_t index, bool read, const std::string& input) {
-        scene::ManagedBridgeRequest value; value.op = scene::ManagedBridgeOp::SERVICE_MATERIAL; value.index = index; value.flags = read ? 1u : 0u;
-        value.ownerId = 9; value.instanceId = 11; value.generation = 7; value.callId = 13; value.input = input.data(); value.inputBytes = static_cast<uint32_t>(input.size()); return value;
+        scene::ManagedBridgeRequest value;
+        value.op = scene::ManagedBridgeOp::SERVICE_MATERIAL;
+        value.index = index;
+        value.flags = read ? 1u : 0u;
+        value.ownerId = 9;
+        value.instanceId = 11;
+        value.generation = 7;
+        value.callId = 13;
+        value.input = input.data();
+        value.inputBytes = static_cast<uint32_t>(input.size());
+        return value;
     };
     const auto run = [&](uint32_t index, bool read, std::initializer_list<std::string> texts) {
-        std::string input; append(input, uint64_t{0}); append(input, int64_t{0}); append(input, uint32_t{0}); append(input, static_cast<uint32_t>(texts.size()));
-        for (const auto& text : texts) { append(input, static_cast<uint32_t>(text.size())); input += text; }
+        std::string input;
+        append(input, uint64_t{0});
+        append(input, int64_t{0});
+        append(input, uint32_t{0});
+        append(input, static_cast<uint32_t>(texts.size()));
+        for (const auto& text : texts) {
+            append(input, static_cast<uint32_t>(text.size()));
+            input += text;
+        }
         return services.Run(scene, caller, target, nullptr, request(index, read, input), result, false);
     };
-    ASSERT_EQ(run(37, true, {}), scene::ManagedBridgeStatus::OK); EXPECT_EQ(result.integer, 1);
-    ASSERT_EQ(run(39, true, {}), scene::ManagedBridgeStatus::OK); EXPECT_EQ(result.integer, 1);
-    ASSERT_EQ(run(41, true, {}), scene::ManagedBridgeStatus::OK); EXPECT_EQ(result.integer, 2450);
-    size_t count = 73; ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().TryGetValueCount(scene::MaterialPropertyId("values"), count)); EXPECT_EQ(count, 9004u);
-    ASSERT_EQ(run(30, true, {"values"}), scene::ManagedBridgeStatus::OK); const auto token = static_cast<uint64_t>(result.integer);
-    ASSERT_GT(token, 0u); ASSERT_EQ(result.text.size(), 1u); EXPECT_EQ(result.text[0], "9004");
-    std::string packet; append(packet, token); append(packet, uint64_t{0}); append(packet, uint32_t{8189}); append(packet, uint32_t{0});
-    std::array<double, 8189> page; page.fill(-77); auto read = request(31, true, packet); read.output = std::bit_cast<char*>(page.data()); read.outputCapacity = 8;
+    ASSERT_EQ(run(37, true, {}), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(result.integer, 1);
+    ASSERT_EQ(run(39, true, {}), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(result.integer, 1);
+    ASSERT_EQ(run(41, true, {}), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(result.integer, 2450);
+    size_t count = 73;
+    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().TryGetValueCount(scene::MaterialPropertyId("values"), count));
+    EXPECT_EQ(count, 9004u);
+    ASSERT_EQ(run(30, true, {"values"}), scene::ManagedBridgeStatus::OK);
+    const auto token = static_cast<uint64_t>(result.integer);
+    ASSERT_GT(token, 0u);
+    ASSERT_EQ(result.text.size(), 1u);
+    EXPECT_EQ(result.text[0], "9004");
+    std::string packet;
+    append(packet, token);
+    append(packet, uint64_t{0});
+    append(packet, uint32_t{8189});
+    append(packet, uint32_t{0});
+    std::array<double, 8189> page;
+    page.fill(-77);
+    auto read = request(31, true, packet);
+    read.output = std::bit_cast<char*>(page.data());
+    read.outputCapacity = 8;
     scene::ManagedBridgeReply reply;
     EXPECT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::BUFFER_TOO_SMALL);
-    EXPECT_EQ(reply.outputBytes, 8189u * 8u); EXPECT_EQ(page.front(), -77); EXPECT_EQ(page.back(), -77);
-    read.outputCapacity = static_cast<uint32_t>(sizeof(page)); ASSERT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(page.front(), 17); EXPECT_EQ(page.back(), 17);
-    packet.clear(); append(packet, token); append(packet, uint64_t{8189}); append(packet, uint32_t{815}); append(packet, uint32_t{0});
-    read = request(31, true, packet); read.output = std::bit_cast<char*>(page.data()); read.outputCapacity = static_cast<uint32_t>(sizeof(page));
-    ASSERT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::OK); EXPECT_EQ(page[814], UINT32_MAX);
-    packet.clear(); append(packet, token); ASSERT_EQ(services.Run(scene, caller, target, nullptr, request(35, true, packet), result, false), scene::ManagedBridgeStatus::OK);
-    ASSERT_EQ(run(32, false, {"values", "9004"}), scene::ManagedBridgeStatus::OK); const auto writeToken = static_cast<uint64_t>(result.integer);
+    EXPECT_EQ(reply.outputBytes, 8189u * 8u);
+    EXPECT_EQ(page.front(), -77);
+    EXPECT_EQ(page.back(), -77);
+    read.outputCapacity = static_cast<uint32_t>(sizeof(page));
+    ASSERT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(page.front(), 17);
+    EXPECT_EQ(page.back(), 17);
+    packet.clear();
+    append(packet, token);
+    append(packet, uint64_t{8189});
+    append(packet, uint32_t{815});
+    append(packet, uint32_t{0});
+    read = request(31, true, packet);
+    read.output = std::bit_cast<char*>(page.data());
+    read.outputCapacity = static_cast<uint32_t>(sizeof(page));
+    ASSERT_EQ(services.ReadMaterialPacket(scene, caller, target, read, reply), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(page[814], UINT32_MAX);
+    packet.clear();
+    append(packet, token);
+    ASSERT_EQ(services.Run(scene, caller, target, nullptr, request(35, true, packet), result, false), scene::ManagedBridgeStatus::OK);
+    ASSERT_EQ(run(32, false, {"values", "9004"}), scene::ManagedBridgeStatus::OK);
+    const auto writeToken = static_cast<uint64_t>(result.integer);
     const auto stage = [&](uint64_t offset, uint32_t size, double last) {
-        std::string bytes; append(bytes, writeToken); append(bytes, offset); append(bytes, size); append(bytes, uint32_t{0});
-        for (uint32_t index = 0; index < size; ++index) append(bytes, index + 1 == size ? last : 42.0);
+        std::string bytes;
+        append(bytes, writeToken);
+        append(bytes, offset);
+        append(bytes, size);
+        append(bytes, uint32_t{0});
+        for (uint32_t index = 0; index < size; ++index) {
+            append(bytes, index + 1 == size ? last : 42.0);
+        }
         return services.Run(scene, caller, target, nullptr, request(33, false, bytes), result, false);
     };
-    ASSERT_EQ(stage(0, 8189, 42), scene::ManagedBridgeStatus::OK); EXPECT_TRUE(component.Authoring().integerParamOverrides.empty());
-    ASSERT_EQ(stage(8189, 815, UINT32_MAX), scene::ManagedBridgeStatus::OK); EXPECT_TRUE(component.Authoring().integerParamOverrides.empty());
-    packet.clear(); append(packet, writeToken); ASSERT_EQ(services.Run(scene, caller, target, nullptr, request(34, false, packet), result, false), scene::ManagedBridgeStatus::OK);
-    EXPECT_EQ(result.integer, 1); ASSERT_EQ(component.Authoring().integerParamOverrides.at("values").size(), 9004u); EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
-    ASSERT_EQ(run(32, false, {"values", "9004"}), scene::ManagedBridgeStatus::OK); const auto invalidToken = static_cast<uint64_t>(result.integer);
-    std::string invalid; append(invalid, invalidToken); append(invalid, uint64_t{0}); append(invalid, uint32_t{2}); append(invalid, uint32_t{0}); append(invalid, 1.0); append(invalid, std::numeric_limits<double>::quiet_NaN());
+    ASSERT_EQ(stage(0, 8189, 42), scene::ManagedBridgeStatus::OK);
+    EXPECT_TRUE(component.Authoring().integerParamOverrides.empty());
+    ASSERT_EQ(stage(8189, 815, UINT32_MAX), scene::ManagedBridgeStatus::OK);
+    EXPECT_TRUE(component.Authoring().integerParamOverrides.empty());
+    packet.clear();
+    append(packet, writeToken);
+    ASSERT_EQ(services.Run(scene, caller, target, nullptr, request(34, false, packet), result, false), scene::ManagedBridgeStatus::OK);
+    EXPECT_EQ(result.integer, 1);
+    ASSERT_EQ(component.Authoring().integerParamOverrides.at("values").size(), 9004u);
+    EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
+    ASSERT_EQ(run(32, false, {"values", "9004"}), scene::ManagedBridgeStatus::OK);
+    const auto invalidToken = static_cast<uint64_t>(result.integer);
+    std::string invalid;
+    append(invalid, invalidToken);
+    append(invalid, uint64_t{0});
+    append(invalid, uint32_t{2});
+    append(invalid, uint32_t{0});
+    append(invalid, 1.0);
+    append(invalid, std::numeric_limits<double>::quiet_NaN());
     EXPECT_EQ(services.Run(scene, caller, target, nullptr, request(33, false, invalid), result, false), scene::ManagedBridgeStatus::INVALID_ARGUMENT);
-    EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").front(), 42); EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
+    EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").front(), 42);
+    EXPECT_EQ(component.Authoring().integerParamOverrides.at("values").back(), UINT32_MAX);
     math::Matrix4 matrix; for (unsigned row = 0; row < 4; ++row) for (unsigned column = 0; column < 4; ++column) matrix.m[row][column] = static_cast<float>(row * 4 + column);
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().SetMatrix(scene::MaterialPropertyId("matrix"), matrix)); math::Matrix4 copied;
-    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().TryGetMatrix(scene::MaterialPropertyId("matrix"), copied)); EXPECT_EQ(copied.m[2][3], 11); EXPECT_EQ(copied.m[3][3], 15);
+    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().SetMatrix(scene::MaterialPropertyId("matrix"), matrix));
+    math::Matrix4 copied;
+    ASSERT_TRUE(scene::ScriptProxyFor<scene::ScriptMaterialProxy>(caller).Instance().TryGetMatrix(scene::MaterialPropertyId("matrix"), copied));
+    EXPECT_EQ(copied.m[2][3], 11);
+    EXPECT_EQ(copied.m[3][3], 15);
 }
 
 /// @brief Managed asset leases bind to caller and cancel before owner retirement.
@@ -911,23 +1071,42 @@ TEST_F(AssetStreamingIntegrationTest, ManagedAssetLeasesBindToCallerAndCancelBef
     ASSERT_FALSE(guid.empty());
     scene::Scene testScene;
     auto& target = testScene.CreateGameObject("AssetOwner");
-    scene::Script caller; caller.SetContext(&testScene, &target);
-    scene::Script foreign; foreign.SetContext(&testScene, &target);
-    struct RestorePlayMode final { bool previous; ~RestorePlayMode() { scene::Script::SetInPlayMode(previous); } } restore{scene::Script::IsInPlayMode()};
+    scene::Script caller;
+    caller.SetContext(&testScene, &target);
+    scene::Script foreign;
+    foreign.SetContext(&testScene, &target);
+    struct RestorePlayMode final {
+        bool previous;
+        ~RestorePlayMode() { scene::Script::SetInPlayMode(previous); }
+    } restore{scene::Script::IsInPlayMode()};
     scene::Script::SetInPlayMode(true);
     scene::managed_detail::ManagedServicesBridge services;
     scene::managed_detail::ManagedServiceResult result;
     const auto append = []<typename T>(std::string& bytes, const T& value) { bytes.append(std::bit_cast<const char*>(&value), sizeof(T)); };
     const auto invoke = [&](scene::Script& script, uint32_t index, bool readOnly, int64_t integer,
-        std::initializer_list<float> values = {}, std::initializer_list<std::string> text = {}) {
-        std::string input; append(input, uint64_t{0}); append(input, integer);
-        append(input, static_cast<uint32_t>(values.size())); append(input, static_cast<uint32_t>(text.size()));
-        for (float value : values) append(input, value);
-        for (const std::string& value : text) { append(input, static_cast<uint32_t>(value.size())); input += value; }
-        scene::ManagedBridgeRequest request; request.op = scene::ManagedBridgeOp::SERVICE_ASSETS;
-        request.index = index; request.flags = readOnly ? 1u : 0u; request.generation = 7;
-        request.ownerId = 9; request.instanceId = 11; request.callId = 13;
-        request.input = input.data(); request.inputBytes = static_cast<uint32_t>(input.size());
+                            std::initializer_list<float> values = {}, std::initializer_list<std::string> text = {}) {
+        std::string input;
+        append(input, uint64_t{0});
+        append(input, integer);
+        append(input, static_cast<uint32_t>(values.size()));
+        append(input, static_cast<uint32_t>(text.size()));
+        for (float value : values) {
+            append(input, value);
+        }
+        for (const std::string& value : text) {
+            append(input, static_cast<uint32_t>(value.size()));
+            input += value;
+        }
+        scene::ManagedBridgeRequest request;
+        request.op = scene::ManagedBridgeOp::SERVICE_ASSETS;
+        request.index = index;
+        request.flags = readOnly ? 1u : 0u;
+        request.generation = 7;
+        request.ownerId = 9;
+        request.instanceId = 11;
+        request.callId = 13;
+        request.input = input.data();
+        request.inputBytes = static_cast<uint32_t>(input.size());
         return services.Run(testScene, script, target, nullptr, request, result, false);
     };
     ASSERT_EQ(invoke(caller, 0, false, 0, {0}, {"guid:" + guid}), scene::ManagedBridgeStatus::OK);
@@ -960,9 +1139,11 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
     auto* source = asset::AssetManager::Get<asset::MaterialAsset>(handle);
     ASSERT_NE(source, nullptr);
     EditMaterialAuthoring(*source, [&](auto& values) { values.shaderPath = shaderPath; });
-    scene::MaterialComponent component; testkit::BindMaterialAsset(component, handle);
+    scene::MaterialComponent component;
+    testkit::BindMaterialAsset(component, handle);
     EditMaterialAuthoring(component, [&](auto& values) {
-        values.textureOverrides["albedo"] = first; values.textureOverrides["metallic"] = previous;
+        values.textureOverrides["albedo"] = first;
+        values.textureOverrides["metallic"] = previous;
     });
     const auto outerSnapshot = component.ReadAuthoring();
     bool nestedRan = false;
@@ -973,19 +1154,25 @@ TEST_F(MaterialPathScratchTest, NestedSameSlotSyncKeepsCurrentPublicationAndOute
             values.paramOverrides["albedo"] = {0.9f, 0.8f, 0.7f, 1.0f};
         });
         const auto* nested = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 50, nullptr);
-        ASSERT_NE(nested, nullptr); EXPECT_EQ(TextureMask(*nested), 0u);
+        ASSERT_NE(nested, nullptr);
+        EXPECT_EQ(TextureMask(*nested), 0u);
     };
     const auto* outer = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 200, nullptr);
-    ASSERT_NE(outer, nullptr); ASSERT_TRUE(nestedRan);
+    ASSERT_NE(outer, nullptr);
+    ASSERT_TRUE(nestedRan);
     EXPECT_EQ(m_resources.Shaders().GetCapabilities(outer->shader).vertex, renderer::ShaderVertexContract::STANDARD_SURFACE);
     EXPECT_EQ(TextureMask(*outer), 5u);
-    float color = 0; std::memcpy(&color, outer->paramData.data(), sizeof(color)); EXPECT_FLOAT_EQ(color, 0.2f);
+    float color = 0;
+    std::memcpy(&color, outer->paramData.data(), sizeof(color));
+    EXPECT_FLOAT_EQ(color, 0.2f);
     EXPECT_EQ(outerSnapshot->Data().textureOverrides.at("albedo"), first);
     ASSERT_NE(component.ReadAuthoring(), outerSnapshot);
     std::fill(component.material->paramData.begin(), component.material->paramData.end(), uint8_t{0xCD});
     const auto* current = scene::SyncMaterialSlotPrepared(component, 0, m_resources, false, 75, nullptr);
-    ASSERT_NE(current, nullptr); EXPECT_EQ(TextureMask(*current), 0u);
-    std::memcpy(&color, current->paramData.data(), sizeof(color)); EXPECT_FLOAT_EQ(color, 0.9f);
+    ASSERT_NE(current, nullptr);
+    EXPECT_EQ(TextureMask(*current), 0u);
+    std::memcpy(&color, current->paramData.data(), sizeof(color));
+    EXPECT_FLOAT_EQ(color, 0.9f);
     EXPECT_EQ(m_renderer.materialUpload, current->paramData);
 }
 

@@ -12,7 +12,9 @@
 namespace fbzz::renderer {
 namespace {
 
-struct ProjectedPoint { double x, y, z; };
+struct ProjectedPoint {
+    double x, y, z;
+};
 struct ProjectedBounds {
     double minX, minY, maxX, maxY, nearest;
 };
@@ -245,8 +247,10 @@ bool OcclusionCuller::TestAabb(const math::Vector3& low, const math::Vector3& hi
     constexpr std::array<size_t,7> REMAINING_CORNERS{0,1,2,4,5,7,6};
     for (size_t i : REMAINING_CORNERS) {
         const auto& point = points[i];
-        bounds.minX = std::min(bounds.minX, point.x); bounds.maxX = std::max(bounds.maxX, point.x);
-        bounds.minY = std::min(bounds.minY, point.y); bounds.maxY = std::max(bounds.maxY, point.y);
+        bounds.minX = std::min(bounds.minX, point.x);
+        bounds.maxX = std::max(bounds.maxX, point.x);
+        bounds.minY = std::min(bounds.minY, point.y);
+        bounds.maxY = std::max(bounds.maxY, point.y);
         bounds.nearest = std::min(bounds.nearest, point.z);
     }
     return TestProjectedBounds(bounds, m_nearZ, m_farZ, m_depth);
@@ -328,12 +332,16 @@ bool RasterProjectedPolygon(const std::array<ProjectedPoint, COUNT>& points, flo
     constexpr size_t count = COUNT;
     double left = points[0].x, right = left, top = points[0].y, bottom = top, farthest = points[0].z;
     for (size_t i = 1; i < count; ++i) {
-        left = std::min(left, points[i].x); right = std::max(right, points[i].x);
-        top = std::min(top, points[i].y); bottom = std::max(bottom, points[i].y);
+        left = std::min(left, points[i].x);
+        right = std::max(right, points[i].x);
+        top = std::min(top, points[i].y);
+        bottom = std::max(bottom, points[i].y);
         farthest = std::max(farthest, points[i].z);
     }
-    left = std::max(left, 0.0); right = std::min(right, double(kWidth));
-    top = std::max(top, 0.0); bottom = std::min(bottom, double(kHeight));
+    left = std::max(left, 0.0);
+    right = std::min(right, double(kWidth));
+    top = std::max(top, 0.0);
+    bottom = std::min(bottom, double(kHeight));
     if (right - left < 1 || bottom - top < 1) {
         return true;
     }
@@ -358,10 +366,13 @@ bool RasterProjectedPolygon(const std::array<ProjectedPoint, COUNT>& points, flo
     const float depth = std::nextafter(float(std::clamp(
         (farthest - nearZ) / (farZ - nearZ), 0.0, 1.0)),
         std::numeric_limits<float>::infinity());
-    struct CoverageEdge { double x, y, constant, inset, deltaY, cornerX, cornerY; };
+    struct CoverageEdge {
+        double x, y, constant, inset, deltaY, cornerX, cornerY;
+    };
     std::array<CoverageEdge,COUNT> edges{};
     for (size_t e = 0; e < count; ++e) {
-        const auto& p = points[e]; const auto& q = points[(e + 1) % count];
+        const auto& p = points[e];
+        const auto& q = points[(e + 1) % count];
         const double nx = p.y - q.y, ny = q.x - p.x;
         const double inset = margin * (std::abs(nx) + std::abs(ny));
         edges[e] = {nx,ny,-nx * p.x - ny * p.y + std::min(nx,0.0) + std::min(ny,0.0) - inset,inset,
@@ -474,8 +485,10 @@ void OcclusionCuller::RasterBox(const math::Vector3& low, const math::Vector3& h
             constexpr std::array<size_t,8> CORNERS{0,1,3,2,4,5,7,6};
             for (size_t index : CORNERS) {
                 const auto& point = points[index];
-                bounds.minX = std::min(bounds.minX, point.x); bounds.maxX = std::max(bounds.maxX, point.x);
-                bounds.minY = std::min(bounds.minY, point.y); bounds.maxY = std::max(bounds.maxY, point.y);
+                bounds.minX = std::min(bounds.minX, point.x);
+                bounds.maxX = std::max(bounds.maxX, point.x);
+                bounds.minY = std::min(bounds.minY, point.y);
+                bounds.maxY = std::max(bounds.maxY, point.y);
                 bounds.nearest = std::min(bounds.nearest, point.z);
             }
             // 面は投影済み 8 頂点の部分集合。箱に完全なセルがなければ、どの面も深度を書かない。
@@ -578,8 +591,10 @@ bool OcclusionCuller::TestAndRaster(const math::Vector3& worldCenter, float worl
             if (!std::isfinite(b) || !std::isfinite(c)) {
                 return true;
             }
-            minX = std::min({minX,a,b}); maxX = std::max({maxX,a,b});
-            minY = std::min({minY,c,d}); maxY = std::max({maxY,c,d});
+            minX = std::min({minX, a, b});
+            maxX = std::max({maxX, a, b});
+            minY = std::min({minY, c, d});
+            maxY = std::max({maxY, c, d});
         }
     } else {
         for (int corner = 0; corner < 8; ++corner) {
@@ -588,13 +603,17 @@ bool OcclusionCuller::TestAndRaster(const math::Vector3& worldCenter, float worl
                 cz + ((corner & 4) ? radius : -radius), sx, sy)) {
                 return true;
             }
-            minX = (std::min)(minX, sx); maxX = (std::max)(maxX, sx);
-            minY = (std::min)(minY, sy); maxY = (std::max)(maxY, sy);
+            minX = (std::min)(minX, sx);
+            maxX = (std::max)(maxX, sx);
+            minY = (std::min)(minY, sy);
+            maxY = (std::max)(maxY, sy);
         }
     }
     constexpr double PIXEL_MARGIN = 0.001;
-    minX -= PIXEL_MARGIN; minY -= PIXEL_MARGIN;
-    maxX += PIXEL_MARGIN; maxY += PIXEL_MARGIN;
+    minX -= PIXEL_MARGIN;
+    minY -= PIXEL_MARGIN;
+    maxX += PIXEL_MARGIN;
+    maxY += PIXEL_MARGIN;
     if (minX >= kWidth || minY >= kHeight || maxX < 0 || maxY < 0) {
         return true;
     }
@@ -633,8 +652,10 @@ bool OcclusionCuller::TestAndRaster(const math::Vector3& worldCenter, float worl
     const float farDepth = std::nextafter(static_cast<float>(std::clamp(
         (cz + radius - m_nearZ)/(double(m_farZ) - m_nearZ), 0.0, 1.0)), std::numeric_limits<float>::infinity());
     for (int y = oy0; y <= oy1; ++y) {
-        for (int x = ox0; x <= ox1; ++x)
-            { m_depth[y*kWidth + x] = (std::min)(m_depth[y*kWidth + x], farDepth); m_hasDepth = true; }
+        for (int x = ox0; x <= ox1; ++x) {
+            m_depth[y * kWidth + x] = (std::min)(m_depth[y * kWidth + x], farDepth);
+            m_hasDepth = true;
+        }
     }
     return true;
 }

@@ -278,7 +278,10 @@ void ForEachImageCell(const UIImage& image, const math::Vector2& size,
                     if (cell.size.x <= 0.0f || cell.size.y <= 0.0f) {
                         continue;
                     }
-                    if (!tiled) { emit(cell); continue; }
+                    if (!tiled) {
+                        emit(cell);
+                        continue;
+                    }
                     // 四隅は原寸のまま。伸びる方向だけをタイルへ置き換える。
                     EmitTiledRegion(cell,
                                     column == 1 ? centerStepX : 0.0f,
@@ -317,10 +320,18 @@ bool ClipCellToEdgeFill(ImageCell& cell, const math::Vector2& elementSize,
     float keepLeft = 0.0f, keepTop = 0.0f;
     float keepRight = elementSize.x, keepBottom = elementSize.y;
     switch (origin) {
-    case UIImageFillOrigin::Left:   keepRight  = elementSize.x * fillFraction;          break;
-    case UIImageFillOrigin::Right:  keepLeft   = elementSize.x * (1.0f - fillFraction); break;
-    case UIImageFillOrigin::Bottom: keepTop    = elementSize.y * (1.0f - fillFraction); break;
-    case UIImageFillOrigin::Top:    keepBottom = elementSize.y * fillFraction;          break;
+    case UIImageFillOrigin::Left:
+        keepRight = elementSize.x * fillFraction;
+        break;
+    case UIImageFillOrigin::Right:
+        keepLeft = elementSize.x * (1.0f - fillFraction);
+        break;
+    case UIImageFillOrigin::Bottom:
+        keepTop = elementSize.y * (1.0f - fillFraction);
+        break;
+    case UIImageFillOrigin::Top:
+        keepBottom = elementSize.y * fillFraction;
+        break;
     }
 
     const float clippedLeft = std::max(cell.pos.x, keepLeft);
@@ -354,11 +365,16 @@ bool ClipCellToEdgeFill(ImageCell& cell, const math::Vector2& elementSize,
 float FillOriginAngle(UIImageFillOrigin origin)
 {
     switch (origin) {
-    case UIImageFillOrigin::Right:  return 0.0f;
-    case UIImageFillOrigin::Bottom: return RADIAL_PI * 0.5f;
-    case UIImageFillOrigin::Left:   return RADIAL_PI;
-    case UIImageFillOrigin::Top:    return -RADIAL_PI * 0.5f;
-    default: break;
+    case UIImageFillOrigin::Right:
+        return 0.0f;
+    case UIImageFillOrigin::Bottom:
+        return RADIAL_PI * 0.5f;
+    case UIImageFillOrigin::Left:
+        return RADIAL_PI;
+    case UIImageFillOrigin::Top:
+        return -RADIAL_PI * 0.5f;
+    default:
+        break;
     }
     return 0.0f;
 }
@@ -382,13 +398,20 @@ RadialSector BuildRadialSector(UIImageFillMethod method, UIImageFillOrigin origi
     switch (method) {
     case UIImageFillMethod::Radial90: {
         // 角を軸に、そこから伸びる 2 辺の間を四半周する。
-        struct Corner { math::Vector2 apex; float baseAngle; };
+        struct Corner {
+            math::Vector2 apex;
+            float baseAngle;
+        };
         const Corner corner = [&]() -> Corner {
             switch (resolved) {
-            case UIImageFillOrigin::TopLeft:     return { { 0.0f,   0.0f   },  0.0f };
-            case UIImageFillOrigin::TopRight:    return { { size.x, 0.0f   },  RADIAL_PI * 0.5f };
-            case UIImageFillOrigin::BottomRight: return { { size.x, size.y },  RADIAL_PI };
-            default:                             return { { 0.0f,   size.y }, -RADIAL_PI * 0.5f };
+            case UIImageFillOrigin::TopLeft:
+                return {{0.0f, 0.0f}, 0.0f};
+            case UIImageFillOrigin::TopRight:
+                return {{size.x, 0.0f}, RADIAL_PI * 0.5f};
+            case UIImageFillOrigin::BottomRight:
+                return {{size.x, size.y}, RADIAL_PI};
+            default:
+                return {{0.0f, size.y}, -RADIAL_PI * 0.5f};
             }
         }();
         sector.apex = corner.apex;
@@ -399,13 +422,20 @@ RadialSector BuildRadialSector(UIImageFillMethod method, UIImageFillOrigin origi
     }
     case UIImageFillMethod::Radial180: {
         // 辺の中点を軸に、その辺に沿って半周する。内側へ向かう法線を必ず通る。
-        struct Edge { math::Vector2 apex; float inwardAngle; };
+        struct Edge {
+            math::Vector2 apex;
+            float inwardAngle;
+        };
         const Edge edge = [&]() -> Edge {
             switch (resolved) {
-            case UIImageFillOrigin::Top:    return { { size.x * 0.5f, 0.0f   },  RADIAL_PI * 0.5f };
-            case UIImageFillOrigin::Left:   return { { 0.0f,   size.y * 0.5f },  0.0f };
-            case UIImageFillOrigin::Right:  return { { size.x, size.y * 0.5f },  RADIAL_PI };
-            default:                        return { { size.x * 0.5f, size.y }, -RADIAL_PI * 0.5f };
+            case UIImageFillOrigin::Top:
+                return {{size.x * 0.5f, 0.0f}, RADIAL_PI * 0.5f};
+            case UIImageFillOrigin::Left:
+                return {{0.0f, size.y * 0.5f}, 0.0f};
+            case UIImageFillOrigin::Right:
+                return {{size.x, size.y * 0.5f}, RADIAL_PI};
+            default:
+                return {{size.x * 0.5f, size.y}, -RADIAL_PI * 0.5f};
             }
         }();
         sector.apex = edge.apex;
@@ -500,8 +530,9 @@ void ApplyButtonSpriteSwap(UIImage& image, const UIButton* button)
         if (!button->enabled || !button->isInteractable) {
             if (!button->disabledSprite.empty()) {
                 spriteOverride = &button->disabledSprite;
+            } else if (!button->normalSprite.empty()) {
+                spriteOverride = &button->normalSprite;
             }
-            else if (!button->normalSprite.empty()) spriteOverride = &button->normalSprite;
         } else if (button->state == UIButtonState::PRESSED && !button->pressedSprite.empty()) {
             spriteOverride = &button->pressedSprite;
         } else if (button->state == UIButtonState::HOVERED && !button->hoveredSprite.empty()) {

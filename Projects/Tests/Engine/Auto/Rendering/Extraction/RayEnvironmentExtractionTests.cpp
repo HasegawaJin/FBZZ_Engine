@@ -66,11 +66,17 @@ protected:
         }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::EngineFixture::TearDown();
     }
     /// @note DX10 RGBA32F、+X,-X,+Y,-Y,+Z,-Z の各面 mip0。値は全て 1 を超え、UNORM 化を検出する。
@@ -78,11 +84,20 @@ protected:
     static bool WriteCube(const std::filesystem::path& path, float scale)
     {
         std::array<uint32_t, 37> header{};
-        header[0] = 0x20534444; header[1] = 124; header[2] = 0x100F;
-        header[3] = header[4] = header[7] = 1; header[5] = 16;
-        header[19] = 32; header[20] = 4; header[21] = 0x30315844;
-        header[27] = 0x1008; header[28] = 0xFE00;
-        header[32] = 2; header[33] = 3; header[34] = 4; header[35] = 1;
+        header[0] = 0x20534444;
+        header[1] = 124;
+        header[2] = 0x100F;
+        header[3] = header[4] = header[7] = 1;
+        header[5] = 16;
+        header[19] = 32;
+        header[20] = 4;
+        header[21] = 0x30315844;
+        header[27] = 0x1008;
+        header[28] = 0xFE00;
+        header[32] = 2;
+        header[33] = 3;
+        header[34] = 4;
+        header[35] = 1;
         std::array<float, 24> pixels{};
         for (uint32_t face = 0; face < 6; ++face) {
             pixels[4 * face] = scale * static_cast<float>(face + 1);

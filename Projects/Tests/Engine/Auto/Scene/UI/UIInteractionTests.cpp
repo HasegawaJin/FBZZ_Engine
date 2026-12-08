@@ -46,7 +46,9 @@ protected:
     void TearDown() override
     {
         scene::UIPointer::Clear();
-        if (m_pointerActive) scene::UIPointer::Set(m_pointer, m_pressed);
+        if (m_pointerActive) {
+            scene::UIPointer::Set(m_pointer, m_pressed);
+        }
         EngineFixture::TearDown();
     }
     void Step(bool pressed)
@@ -90,7 +92,10 @@ TEST_F(UIInteractionTest, TextMetricsResolveWithoutPageTexturesAndDefineTheInter
         "char id=65 x=0 y=0 width=8 height=10 xoffset=0 yoffset=0 xadvance=8 page=0 chnl=15\n"
         "char id=32 x=0 y=0 width=0 height=0 xoffset=0 yoffset=0 xadvance=4 page=0 chnl=15\n"));
     auto& text = m_buttonObject->AddComponent<scene::UIText>();
-    text.fontPath = base; text.fontSize = 20.0f; text.letterSpacing = 0.0f; text.text = "A A";
+    text.fontPath = base;
+    text.fontSize = 20.0f;
+    text.letterSpacing = 0.0f;
+    text.text = "A A";
     Step(true);
     EXPECT_VEC2_NEAR(text.resolvedSize, (math::Vector2{20, 20}), testkit::kTolerance);
     Step(false);
@@ -286,7 +291,9 @@ TEST_F(UIInteractionTest, ReusingContextForAnotherSceneInTheSameFrameProcessesTh
     canvas.canvasWidth = canvas.canvasHeight = 100;
     canvas.navigationEnabled = false;
     auto& object = other.CreateGameObject("Button");
-    object.SetParent(root); object.transform.position = {10, 10, 0}; object.transform.scale = {40, 30, 1};
+    object.SetParent(root);
+    object.transform.position = {10, 10, 0};
+    object.transform.scale = {40, 30, 1};
     auto& button = object.AddComponent<scene::UIButton>();
     scene::UpdateUIInteraction(other, m_context, m_view, true);
     EXPECT_EQ(button.state, scene::UIButtonState::PRESSED);

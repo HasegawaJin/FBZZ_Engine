@@ -12,7 +12,10 @@
 
 namespace fbzz::scene {
 
-std::string_view DecalDebugPass::Name() const { return "DebugDecalBounds"; }
+std::string_view DecalDebugPass::Name() const
+{
+    return "DebugDecalBounds";
+}
 
 bool DecalDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

@@ -139,8 +139,8 @@ void SceneDocumentService::ProcessDiskReload()
         ModalDialog::OpenUnsavedChanges(
             "Scene changed on disk",
             name + " was modified outside the editor after you opened it.\n\n"
-            "Save    - overwrite the file with the version in the editor\n"
-            "Discard - throw away the changes here and load the file from disk",
+                   "Save    - overwrite the file with the version in the editor\n"
+                   "Discard - throw away the changes here and load the file from disk",
             [this] {
                 // 上書きを選んだ = ディスクの版は捨ててよい。基準時刻を今の値へ
                 // 進めてから保存し直し、同じ確認を繰り返さないようにする。

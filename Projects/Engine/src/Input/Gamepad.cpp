@@ -334,36 +334,60 @@ void Gamepad::StopAllVibration()
 const char* ToString(GamepadButton button) noexcept
 {
     switch (button) {
-    case GamepadButton::A:              return "A";
-    case GamepadButton::B:              return "B";
-    case GamepadButton::X:              return "X";
-    case GamepadButton::Y:              return "Y";
-    case GamepadButton::DPAD_UP:        return "DPadUp";
-    case GamepadButton::DPAD_DOWN:      return "DPadDown";
-    case GamepadButton::DPAD_LEFT:      return "DPadLeft";
-    case GamepadButton::DPAD_RIGHT:     return "DPadRight";
-    case GamepadButton::LEFT_SHOULDER:  return "LeftShoulder";
-    case GamepadButton::RIGHT_SHOULDER: return "RightShoulder";
-    case GamepadButton::LEFT_STICK:     return "LeftStick";
-    case GamepadButton::RIGHT_STICK:    return "RightStick";
-    case GamepadButton::START:          return "Start";
-    case GamepadButton::BACK:           return "Back";
-    case GamepadButton::LEFT_TRIGGER:   return "LeftTrigger";
-    case GamepadButton::RIGHT_TRIGGER:  return "RightTrigger";
-    default:                            return "None";
+    case GamepadButton::A:
+        return "A";
+    case GamepadButton::B:
+        return "B";
+    case GamepadButton::X:
+        return "X";
+    case GamepadButton::Y:
+        return "Y";
+    case GamepadButton::DPAD_UP:
+        return "DPadUp";
+    case GamepadButton::DPAD_DOWN:
+        return "DPadDown";
+    case GamepadButton::DPAD_LEFT:
+        return "DPadLeft";
+    case GamepadButton::DPAD_RIGHT:
+        return "DPadRight";
+    case GamepadButton::LEFT_SHOULDER:
+        return "LeftShoulder";
+    case GamepadButton::RIGHT_SHOULDER:
+        return "RightShoulder";
+    case GamepadButton::LEFT_STICK:
+        return "LeftStick";
+    case GamepadButton::RIGHT_STICK:
+        return "RightStick";
+    case GamepadButton::START:
+        return "Start";
+    case GamepadButton::BACK:
+        return "Back";
+    case GamepadButton::LEFT_TRIGGER:
+        return "LeftTrigger";
+    case GamepadButton::RIGHT_TRIGGER:
+        return "RightTrigger";
+    default:
+        return "None";
     }
 }
 
 const char* ToString(GamepadAxis axis) noexcept
 {
     switch (axis) {
-    case GamepadAxis::LEFT_STICK_X:  return "LeftStickX";
-    case GamepadAxis::LEFT_STICK_Y:  return "LeftStickY";
-    case GamepadAxis::RIGHT_STICK_X: return "RightStickX";
-    case GamepadAxis::RIGHT_STICK_Y: return "RightStickY";
-    case GamepadAxis::LEFT_TRIGGER:  return "LeftTrigger";
-    case GamepadAxis::RIGHT_TRIGGER: return "RightTrigger";
-    default:                         return "None";
+    case GamepadAxis::LEFT_STICK_X:
+        return "LeftStickX";
+    case GamepadAxis::LEFT_STICK_Y:
+        return "LeftStickY";
+    case GamepadAxis::RIGHT_STICK_X:
+        return "RightStickX";
+    case GamepadAxis::RIGHT_STICK_Y:
+        return "RightStickY";
+    case GamepadAxis::LEFT_TRIGGER:
+        return "LeftTrigger";
+    case GamepadAxis::RIGHT_TRIGGER:
+        return "RightTrigger";
+    default:
+        return "None";
     }
 }
 

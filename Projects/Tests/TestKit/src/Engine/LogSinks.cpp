@@ -20,7 +20,9 @@ std::size_t RecordingLogSink::CountOf(core::LogLevel level) const
 {
     std::size_t count = 0;
     for (const core::LogEntry& entry : entries) {
-        if (entry.level == level) ++count;
+        if (entry.level == level) {
+            ++count;
+        }
     }
     return count;
 }

@@ -38,20 +38,26 @@ std::size_t LogListSeverityIndex(LogListSeverity severity)
 ImVec4 LogListSeverityColor(LogListSeverity severity)
 {
     switch (severity) {
-    case LogListSeverity::Warning: return EditorTheme::Color(ThemeColor::Warning);
-    case LogListSeverity::Error:   return EditorTheme::Color(ThemeColor::Danger);
+    case LogListSeverity::Warning:
+        return EditorTheme::Color(ThemeColor::Warning);
+    case LogListSeverity::Error:
+        return EditorTheme::Color(ThemeColor::Danger);
     case LogListSeverity::Info:
-    default:                       return EditorTheme::Color(ThemeColor::TextFaint);
+    default:
+        return EditorTheme::Color(ThemeColor::TextFaint);
     }
 }
 
 ImVec4 LogListTextColor(LogListSeverity severity)
 {
     switch (severity) {
-    case LogListSeverity::Warning: return EditorTheme::Color(ThemeColor::Warning);
-    case LogListSeverity::Error:   return EditorTheme::Color(ThemeColor::Danger);
+    case LogListSeverity::Warning:
+        return EditorTheme::Color(ThemeColor::Warning);
+    case LogListSeverity::Error:
+        return EditorTheme::Color(ThemeColor::Danger);
     case LogListSeverity::Info:
-    default:                       return EditorTheme::Color(ThemeColor::Text);
+    default:
+        return EditorTheme::Color(ThemeColor::Text);
     }
 }
 
@@ -61,19 +67,25 @@ ImU32 LogListRowTint(LogListSeverity severity, bool selected)
         return 0;
     }
     switch (severity) {
-    case LogListSeverity::Warning: return EditorTheme::ColorU32(ThemeColor::Warning, 0.10f);
-    case LogListSeverity::Error:   return EditorTheme::ColorU32(ThemeColor::Danger,  0.14f);
-    default:                       return 0;
+    case LogListSeverity::Warning:
+        return EditorTheme::ColorU32(ThemeColor::Warning, 0.10f);
+    case LogListSeverity::Error:
+        return EditorTheme::ColorU32(ThemeColor::Danger, 0.14f);
+    default:
+        return 0;
     }
 }
 
 const char* LogListBadge(LogListSeverity severity)
 {
     switch (severity) {
-    case LogListSeverity::Warning: return "W";
-    case LogListSeverity::Error:   return "E";
+    case LogListSeverity::Warning:
+        return "W";
+    case LogListSeverity::Error:
+        return "E";
     case LogListSeverity::Info:
-    default:                       return "I";
+    default:
+        return "I";
     }
 }
 

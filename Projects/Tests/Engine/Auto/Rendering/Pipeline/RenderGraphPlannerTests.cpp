@@ -44,8 +44,8 @@ class RenderGraphPlannerTest : public testkit::Fixture {};
 TEST_F(RenderGraphPlannerTest, OrdersByDependencyWithoutRunningPasses)
 {
     RenderGraphDeclaration declaration;
-    declaration.AddPass("Consumer", { "HDR" }, { "Out" }, [] { ADD_FAILURE(); });
-    declaration.AddPass("Producer", {}, { "HDR" }, [] { ADD_FAILURE(); });
+    declaration.AddPass("Consumer", {"HDR"}, {"Out"}, [] { ADD_FAILURE(); });
+    declaration.AddPass("Producer", {}, {"HDR"}, [] { ADD_FAILURE(); });
     declaration.SetOutputs({ "Out" });
 
     RenderGraphPlanner planner;

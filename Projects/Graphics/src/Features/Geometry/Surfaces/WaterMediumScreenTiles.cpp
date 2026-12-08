@@ -31,7 +31,9 @@ namespace {
             }
         }
     };
-    struct ClipCorner { double x, y, w; };
+    struct ClipCorner {
+        double x, y, w;
+    };
     std::array<ClipCorner, 8> corners;
     for (uint32_t i = 0; i < corners.size(); ++i) {
         const double x = (i & 1u) ? bounds.maximum.x : bounds.minimum.x;

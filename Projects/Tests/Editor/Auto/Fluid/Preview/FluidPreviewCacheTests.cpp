@@ -329,7 +329,9 @@ TEST(FluidPreviewCache, PartEditResumesInsteadOfSolvingFromTheStart)
     bool bandHeld = true;
     const bool finished = TickUntil(cache, [&] {
         // 続きから解く間も、残した帯は縮まない。
-        if (cache.SolvedUntil() + 1.0e-5f < 0.5f) bandHeld = false;
+        if (cache.SolvedUntil() + 1.0e-5f < 0.5f) {
+            bandHeld = false;
+        }
         return !cache.IsSolving();
     }, budget);
     EXPECT_TRUE(bandHeld);

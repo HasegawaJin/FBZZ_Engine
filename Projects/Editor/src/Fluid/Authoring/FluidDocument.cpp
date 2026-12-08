@@ -33,10 +33,14 @@ namespace fbzz::editor {
 int CountFluidParts(const fluid::FluidRecipe& recipe, FluidSelectionKind list)
 {
     switch (list) {
-    case FluidSelectionKind::Source: return static_cast<int>(recipe.sources.size());
-    case FluidSelectionKind::Force: return static_cast<int>(recipe.forces.size());
-    case FluidSelectionKind::Collider: return static_cast<int>(recipe.colliders.size());
-    default: return 0;
+    case FluidSelectionKind::Source:
+        return static_cast<int>(recipe.sources.size());
+    case FluidSelectionKind::Force:
+        return static_cast<int>(recipe.forces.size());
+    case FluidSelectionKind::Collider:
+        return static_cast<int>(recipe.colliders.size());
+    default:
+        return 0;
     }
 }
 

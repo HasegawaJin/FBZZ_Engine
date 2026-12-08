@@ -162,7 +162,10 @@ public:
             std::wstring name = part.wstring();
             std::transform(name.begin(), name.end(), name.begin(),
                 [](wchar_t value) { return static_cast<wchar_t>(std::towlower(value)); });
-            if (!shaderRelative && name == L"shaders") { shaderRelative = true; continue; }
+            if (!shaderRelative && name == L"shaders") {
+                shaderRelative = true;
+                continue;
+            }
             if (shaderRelative) {
                 logical /= part;
             }
@@ -474,18 +477,36 @@ void AppendReflectedVariables(ID3D12ShaderReflectionType* type, const std::strin
     value.arrayStride = desc.Elements ? (ReflectedExtent(type, false) + 15u) & ~15u : 0u;
     value.rowMajor = desc.Class == D3D_SVC_MATRIX_ROWS;
     switch (desc.Class) {
-    case D3D_SVC_SCALAR: value.varClass = ShaderVarClass::Scalar; break;
-    case D3D_SVC_VECTOR: value.varClass = ShaderVarClass::Vector; break;
+    case D3D_SVC_SCALAR:
+        value.varClass = ShaderVarClass::Scalar;
+        break;
+    case D3D_SVC_VECTOR:
+        value.varClass = ShaderVarClass::Vector;
+        break;
     case D3D_SVC_MATRIX_ROWS:
-    case D3D_SVC_MATRIX_COLUMNS: value.varClass = ShaderVarClass::Matrix; break;
-    default: value.varClass = ShaderVarClass::UNSUPPORTED; break;
+    case D3D_SVC_MATRIX_COLUMNS:
+        value.varClass = ShaderVarClass::Matrix;
+        break;
+    default:
+        value.varClass = ShaderVarClass::UNSUPPORTED;
+        break;
     }
     switch (desc.Type) {
-    case D3D_SVT_FLOAT: value.varType = ShaderVarType::Float; break;
-    case D3D_SVT_INT: value.varType = ShaderVarType::Int; break;
-    case D3D_SVT_UINT: value.varType = ShaderVarType::UInt; break;
-    case D3D_SVT_BOOL: value.varType = ShaderVarType::Bool; break;
-    default: value.varType = ShaderVarType::UNSUPPORTED; break;
+    case D3D_SVT_FLOAT:
+        value.varType = ShaderVarType::Float;
+        break;
+    case D3D_SVT_INT:
+        value.varType = ShaderVarType::Int;
+        break;
+    case D3D_SVT_UINT:
+        value.varType = ShaderVarType::UInt;
+        break;
+    case D3D_SVT_BOOL:
+        value.varType = ShaderVarType::Bool;
+        break;
+    default:
+        value.varType = ShaderVarType::UNSUPPORTED;
+        break;
     }
     if (!value.IsWritable()) {
         value.unsupportedReason = "Only 32-bit float/int/uint/bool scalar, vector and matrix leaves are writable";
@@ -746,10 +767,19 @@ bool DX12Shader::ReflectVertexInput()
         element.AlignedByteOffset = byteOffset;
         element.InputSlotClass = D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
         const bool isUInt = parameter.ComponentType == D3D_REGISTER_COMPONENT_UINT32;
-        if (parameter.Mask <= 0x1) { element.Format = isUInt ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R32_FLOAT; byteOffset += 4; }
-        else if (parameter.Mask <= 0x3) { element.Format = isUInt ? DXGI_FORMAT_R32G32_UINT : DXGI_FORMAT_R32G32_FLOAT; byteOffset += 8; }
-        else if (parameter.Mask <= 0x7) { element.Format = isUInt ? DXGI_FORMAT_R32G32B32_UINT : DXGI_FORMAT_R32G32B32_FLOAT; byteOffset += 12; }
-        else { element.Format = isUInt ? DXGI_FORMAT_R32G32B32A32_UINT : DXGI_FORMAT_R32G32B32A32_FLOAT; byteOffset += 16; }
+        if (parameter.Mask <= 0x1) {
+            element.Format = isUInt ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R32_FLOAT;
+            byteOffset += 4;
+        } else if (parameter.Mask <= 0x3) {
+            element.Format = isUInt ? DXGI_FORMAT_R32G32_UINT : DXGI_FORMAT_R32G32_FLOAT;
+            byteOffset += 8;
+        } else if (parameter.Mask <= 0x7) {
+            element.Format = isUInt ? DXGI_FORMAT_R32G32B32_UINT : DXGI_FORMAT_R32G32B32_FLOAT;
+            byteOffset += 12;
+        } else {
+            element.Format = isUInt ? DXGI_FORMAT_R32G32B32A32_UINT : DXGI_FORMAT_R32G32B32A32_FLOAT;
+            byteOffset += 16;
+        }
         m_inputElements.push_back(element);
         // 診断: リフレクションが決めた各要素のオフセットを残す。実バッファのレイアウトと
         // ずれていた場合 (パディングや宣言順の差)、ここのログが照合の起点になる。

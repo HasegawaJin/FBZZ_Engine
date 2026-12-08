@@ -257,9 +257,7 @@ void PrepareViewPunctualShadowCache(RenderPassContext& context, RenderViewResour
     auto& atlas = view.staticPunctualShadowAtlas;
     const auto& lighting = context.Lighting();
     const auto shadows = std::span{lighting.punctualShadowViews}.first(lighting.punctualShadowViewCount);
-    const bool useCache = context.info.GetCapabilities().depthRegionClear
-        && context.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER
-        && std::any_of(shadows.begin(), shadows.end(), [](const auto& shadow) { return shadow.cacheStaticDepth; });
+    const bool useCache = context.info.GetCapabilities().depthRegionClear && context.settings.geometryDrawMode != GeometryDrawMode::MESH_SHADER && std::any_of(shadows.begin(), shadows.end(), [](const auto& shadow) { return shadow.cacheStaticDepth; });
     if (useCache) {
         const uint32_t size = lighting.punctualShadowResolution;
         if (atlas.Ensure(context.resources, size, size, 0)) {

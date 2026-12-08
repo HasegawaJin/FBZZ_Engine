@@ -79,12 +79,18 @@ static_assert(sizeof(math::Vector4) == 16, "VolumeUpload.cs.hlsl は float4 の 
 
 /// @note VolumeRaymarch.hlsl の cbuffer と 1:1。
 struct alignas(16) RaymarchConstants {
-    float camRight[3];   float halfExtent;
-    float camUp[3];      std::uint32_t tileSize;
-    float camForward[3]; std::uint32_t raySteps;
-    float toLight[3];    std::uint32_t shadowSteps;
-    float lightColor[3]; float extinction;
-    float ambient[3];    float emissionIntensity;
+    float camRight[3];
+    float halfExtent;
+    float camUp[3];
+    std::uint32_t tileSize;
+    float camForward[3];
+    std::uint32_t raySteps;
+    float toLight[3];
+    std::uint32_t shadowSteps;
+    float lightColor[3];
+    float extinction;
+    float ambient[3];
+    float emissionIntensity;
     std::uint32_t displayMode;
     float anisotropy;
     float previewMotionScale;

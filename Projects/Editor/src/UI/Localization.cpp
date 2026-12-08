@@ -119,7 +119,10 @@ void SetLanguage(Language language)
     BuildTable(language);
 }
 
-Language GetLanguage() { return s_language; }
+Language GetLanguage()
+{
+    return s_language;
+}
 
 const char* Text(const char* english)
 {
@@ -163,8 +166,14 @@ const char* Label(const char* english)
     return it->second.label.c_str();
 }
 
-int TranslationCount() { return static_cast<int>(s_table.size()); }
+int TranslationCount()
+{
+    return static_cast<int>(s_table.size());
+}
 
-const std::vector<std::string>& MissingKeys() { return s_missing; }
+const std::vector<std::string>& MissingKeys()
+{
+    return s_missing;
+}
 
 } // namespace fbzz::editor::loc

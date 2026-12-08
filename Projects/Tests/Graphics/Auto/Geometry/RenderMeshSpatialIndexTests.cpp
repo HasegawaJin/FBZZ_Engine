@@ -424,7 +424,10 @@ TEST_F(RenderMeshSpatialIndexTest, DegenerateFiniteProjectionFallsBackToAllCurre
 TEST_F(RenderMeshSpatialIndexTest, OffscreenSubtreesSkipLeafPredicates)
 {
     auto sources = Sources(1024);
-    for (auto& source : sources) { source.center.x += 10000; source.dynamic = false; }
+    for (auto& source : sources) {
+        source.center.x += 10000;
+        source.dynamic = false;
+    }
     RenderMeshSpatialIndex index;
     (void)index.Refresh(18, sources, options);
     const auto view = View({0, 0, 0});
@@ -789,7 +792,9 @@ TEST_F(RenderMeshSpatialIndexTest, SelectedEntityPathKeepsGenerationAndPartition
         EXPECT_TRUE(node.selectedPath);
         EXPECT_EQ(node.partition, renderer::RenderBvhDebugPartition::DYNAMIC);
         EXPECT_EQ(node.depth, position);
-        if (position != 0) EXPECT_EQ(node.parentIndex, capture.nodes[position - 1].nodeIndex);
+        if (position != 0) {
+            EXPECT_EQ(node.parentIndex, capture.nodes[position - 1].nodeIndex);
+        }
     }
     ++request.sourceGeneration;
     RenderMeshFrustumQuery(index).QueryUnion(views, candidates, stats, QueryMode::BVH, &request, &capture);

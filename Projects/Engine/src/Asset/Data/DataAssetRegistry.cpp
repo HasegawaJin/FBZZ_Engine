@@ -109,7 +109,8 @@ struct LoadedGuidKeys {
         if (revision == current) {
             return;
         }
-        keys.clear(); revision = current;
+        keys.clear();
+        revision = current;
     }
 };
 LoadedGuidKeys& GuidKeys()

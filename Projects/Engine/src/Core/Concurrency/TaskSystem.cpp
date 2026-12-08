@@ -51,7 +51,7 @@ class ThreadPool {
             QueuedTask queued;
             {
                 std::unique_lock lk(m_mutex);
-                m_cv.wait(lk, [this]{ return m_stop.load() || !m_queue.empty(); });
+                m_cv.wait(lk, [this] { return m_stop.load() || !m_queue.empty(); });
                 if (m_stop.load() && m_queue.empty()) {
                     return;
                 }
@@ -81,7 +81,7 @@ public:
     explicit ThreadPool(int n) {
         m_workers.reserve(static_cast<size_t>(n));
         for (int i = 0; i < n; ++i) {
-            m_workers.emplace_back([this]{ WorkerLoop(); });
+            m_workers.emplace_back([this] { WorkerLoop(); });
         }
     }
 
@@ -161,8 +161,14 @@ void TaskSystem::SubmitRaw(std::function<void()> task) {
     s_pool->Submit(std::move(task));
 }
 
-int TaskSystem::WorkerCount() { return s_pool ? s_pool->WorkerCount() : 0; }
-int TaskSystem::PendingCount() { return s_pool ? s_pool->PendingCount() : 0; }
+int TaskSystem::WorkerCount()
+{
+    return s_pool ? s_pool->WorkerCount() : 0;
+}
+int TaskSystem::PendingCount()
+{
+    return s_pool ? s_pool->PendingCount() : 0;
+}
 
 TaskSystem::Stats TaskSystem::GetStats()
 {

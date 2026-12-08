@@ -8,7 +8,10 @@
 #include <memory>
 #include <vector>
 
-namespace fbzz::scene { class Scene; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class GameObject;
+}
 
 struct ImVec2;
 

@@ -62,7 +62,9 @@ private:
         if (type == "fake.counter") {
             result.Set("n", JsonValue(++counter));
         } else if (type == "fake.echo") {
-            if (const JsonValue* value = payload.Find("value")) result.Set("value", *value);
+            if (const JsonValue* value = payload.Find("value")) {
+                result.Set("value", *value);
+            }
         } else if (type == "fake.fail") {
             return SerializeJson(editor::ai::MakeErrorResponse(id, "BOOM", "失敗させた"));
         } else if (type == "editor.state") {

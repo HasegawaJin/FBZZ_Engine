@@ -46,7 +46,10 @@ TEST_F(TempDirTest, SameLabelInAnotherProcessPreservesTheParentFiles)
 
     testkit::TempDir parent("ProcessIsolation");
     ASSERT_TRUE(parent.IsValid());
-    { std::ofstream sentinel(parent.File("sentinel.txt")); sentinel << "parent"; }
+    {
+        std::ofstream sentinel(parent.File("sentinel.txt"));
+        sentinel << "parent";
+    }
     wchar_t executable[32768]{};
     const DWORD length = GetModuleFileNameW(nullptr, executable, static_cast<DWORD>(std::size(executable)));
     ASSERT_GT(length, 0u);

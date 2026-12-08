@@ -39,7 +39,9 @@ TEST_F(TerrainPatchLodTest, GridStripReconstructsTheOriginalOrientedLod0Triangle
             }
             auto first = strip[index - 2];
             auto second = strip[index - 1];
-            if ((index - start) % 2 != 0) std::swap(first, second);
+            if ((index - start) % 2 != 0) {
+                std::swap(first, second);
+            }
             decoded.insert(decoded.end(), {first, second, strip[index]});
         }
         EXPECT_EQ(decoded, list);
@@ -106,11 +108,16 @@ TEST_F(TerrainPatchLodTest, AllLodsShareUnitBorderSegmentsIncludingPartialPatche
 /// @brief Coarse LODs cover every solid cell center and leave hole centers empty.
 TEST_F(TerrainPatchLodTest, CoarseLodsCoverEverySolidCellCenterAndLeaveHoleCentersEmpty)
 {
-    scene::TerrainComponent terrain;terrain.columns=18;terrain.rows=14;terrain.InitFlat();
-    ASSERT_TRUE(terrain.SetHoleCell(5,6,true));ASSERT_TRUE(terrain.SetHoleCell(12,8,true));
+    scene::TerrainComponent terrain;
+    terrain.columns = 18;
+    terrain.rows = 14;
+    terrain.InitFlat();
+    ASSERT_TRUE(terrain.SetHoleCell(5, 6, true));
+    ASSERT_TRUE(terrain.SetHoleCell(12, 8, true));
     constexpr int WIDTH=17,HEIGHT=13,STRIDE=18;
     for (int step : {1,2,4,8}) {
-        std::vector<uint32_t> indices;scene::BuildTerrainPatchLodIndices(terrain,0,0,WIDTH,HEIGHT,step,indices);
+        std::vector<uint32_t> indices;
+        scene::BuildTerrainPatchLodIndices(terrain, 0, 0, WIDTH, HEIGHT, step, indices);
         for (int z=0;z<HEIGHT;++z) for (int x=0;x<WIDTH;++x) {
             bool covered=false;
             for (size_t t=0;t<indices.size() && !covered;t+=3) {
@@ -118,7 +125,9 @@ TEST_F(TerrainPatchLodTest, CoarseLodsCoverEverySolidCellCenterAndLeaveHoleCente
                 for (size_t v=0;v<3;++v) {
                     const auto a=indices[t+v],b=indices[t+(v+1)%3];
                     const float ax=static_cast<float>(a%STRIDE),az=static_cast<float>(a/STRIDE),bx=static_cast<float>(b%STRIDE),bz=static_cast<float>(b/STRIDE);
-                    if ((bz-az)*(static_cast<float>(x)+0.5f-ax)-(bx-ax)*(static_cast<float>(z)+0.5f-az)<-0.00001f) inside=false;
+                    if ((bz - az) * (static_cast<float>(x) + 0.5f - ax) - (bx - ax) * (static_cast<float>(z) + 0.5f - az) < -0.00001f) {
+                        inside = false;
+                    }
                 }
                 covered=inside;
             }

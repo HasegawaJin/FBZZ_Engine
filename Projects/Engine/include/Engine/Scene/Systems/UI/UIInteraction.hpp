@@ -16,7 +16,10 @@
 #include <unordered_map>
 #include <vector>
 namespace fbzz::scene {
-class Scene; class GameObject; struct UICanvas; struct UINavigation;
+class Scene;
+class GameObject;
+struct UICanvas;
+struct UINavigation;
 /// @note 描画と同じ規則で求める Canvas 全体の寸法。safeArea を差し引く前の Canvas 単位。
 [[nodiscard]] FBZZ_ENGINE_API math::Vector2 GetCanvasRectSize(const UICanvas& canvas,
     float viewportWidth, float viewportHeight);
@@ -78,7 +81,11 @@ struct UIInteractionContext {
     std::uint64_t sceneGeneration = 0, lastInputFrame = ~std::uint64_t{0};
     math::Vector2 navHeldDirection{};
     float navRepeatTimer = 0.0f;
-    struct DragFrame { GameObject* hoveredTarget = nullptr; GameObject* releasedSource = nullptr; GameObject* activeSource = nullptr; } dragFrame;
+    struct DragFrame {
+        GameObject* hoveredTarget = nullptr;
+        GameObject* releasedSource = nullptr;
+        GameObject* activeSource = nullptr;
+    } dragFrame;
 };
 /// @note フォント計測とレイアウトだけを更新し、クリックとフォーカスは変更しない。
 FBZZ_ENGINE_API void UpdateUILayout(Scene& scene, UIInteractionContext& context, float width, float height);

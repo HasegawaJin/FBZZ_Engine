@@ -91,14 +91,22 @@ renderer::Mesh* PrimitiveMeshFor(PrimitiveKind kind, renderer::ResourceManager* 
         return nullptr;
     }
     switch (kind) {
-    case PrimitiveKind::Cube:     return renderer::PrimitiveMesh::Cube(*resources);
-    case PrimitiveKind::Sphere:   return renderer::PrimitiveMesh::Sphere(*resources);
-    case PrimitiveKind::Plane:    return renderer::PrimitiveMesh::Plane(*resources);
-    case PrimitiveKind::Quad:     return renderer::PrimitiveMesh::Quad(*resources);
-    case PrimitiveKind::Cylinder: return renderer::PrimitiveMesh::Cylinder(*resources);
-    case PrimitiveKind::Cone:     return renderer::PrimitiveMesh::Cone(*resources);
-    case PrimitiveKind::Torus:    return renderer::PrimitiveMesh::Torus(*resources);
-    case PrimitiveKind::Capsule:  return renderer::PrimitiveMesh::Capsule(*resources);
+    case PrimitiveKind::Cube:
+        return renderer::PrimitiveMesh::Cube(*resources);
+    case PrimitiveKind::Sphere:
+        return renderer::PrimitiveMesh::Sphere(*resources);
+    case PrimitiveKind::Plane:
+        return renderer::PrimitiveMesh::Plane(*resources);
+    case PrimitiveKind::Quad:
+        return renderer::PrimitiveMesh::Quad(*resources);
+    case PrimitiveKind::Cylinder:
+        return renderer::PrimitiveMesh::Cylinder(*resources);
+    case PrimitiveKind::Cone:
+        return renderer::PrimitiveMesh::Cone(*resources);
+    case PrimitiveKind::Torus:
+        return renderer::PrimitiveMesh::Torus(*resources);
+    case PrimitiveKind::Capsule:
+        return renderer::PrimitiveMesh::Capsule(*resources);
     }
     return nullptr;
 }
@@ -106,14 +114,22 @@ renderer::Mesh* PrimitiveMeshFor(PrimitiveKind kind, renderer::ResourceManager* 
 const char* PrimitiveMeshPath(PrimitiveKind kind)
 {
     switch (kind) {
-    case PrimitiveKind::Cube:     return "primitive:cube";
-    case PrimitiveKind::Sphere:   return "primitive:sphere";
-    case PrimitiveKind::Plane:    return "primitive:plane";
-    case PrimitiveKind::Quad:     return "primitive:quad";
-    case PrimitiveKind::Cylinder: return "primitive:cylinder";
-    case PrimitiveKind::Cone:     return "primitive:cone";
-    case PrimitiveKind::Torus:    return "primitive:torus";
-    case PrimitiveKind::Capsule:  return "primitive:capsule";
+    case PrimitiveKind::Cube:
+        return "primitive:cube";
+    case PrimitiveKind::Sphere:
+        return "primitive:sphere";
+    case PrimitiveKind::Plane:
+        return "primitive:plane";
+    case PrimitiveKind::Quad:
+        return "primitive:quad";
+    case PrimitiveKind::Cylinder:
+        return "primitive:cylinder";
+    case PrimitiveKind::Cone:
+        return "primitive:cone";
+    case PrimitiveKind::Torus:
+        return "primitive:torus";
+    case PrimitiveKind::Capsule:
+        return "primitive:capsule";
     }
     return "";
 }
@@ -205,13 +221,34 @@ scene::GameObject* MakeTargetPoint(EditorContext& ctx)
     return point;
 }
 
-scene::GameObject* MakeCube(EditorContext& ctx)     { return NewPrimitive(ctx, "Cube", PrimitiveKind::Cube); }
-scene::GameObject* MakeSphere(EditorContext& ctx)   { return NewPrimitive(ctx, "Sphere", PrimitiveKind::Sphere); }
-scene::GameObject* MakePlane(EditorContext& ctx)    { return NewPrimitive(ctx, "Plane", PrimitiveKind::Plane); }
-scene::GameObject* MakeCylinder(EditorContext& ctx) { return NewPrimitive(ctx, "Cylinder", PrimitiveKind::Cylinder); }
-scene::GameObject* MakeCone(EditorContext& ctx)     { return NewPrimitive(ctx, "Cone", PrimitiveKind::Cone); }
-scene::GameObject* MakeTorus(EditorContext& ctx)    { return NewPrimitive(ctx, "Torus", PrimitiveKind::Torus); }
-scene::GameObject* MakeCapsule(EditorContext& ctx)  { return NewPrimitive(ctx, "Capsule", PrimitiveKind::Capsule); }
+scene::GameObject* MakeCube(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Cube", PrimitiveKind::Cube);
+}
+scene::GameObject* MakeSphere(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Sphere", PrimitiveKind::Sphere);
+}
+scene::GameObject* MakePlane(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Plane", PrimitiveKind::Plane);
+}
+scene::GameObject* MakeCylinder(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Cylinder", PrimitiveKind::Cylinder);
+}
+scene::GameObject* MakeCone(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Cone", PrimitiveKind::Cone);
+}
+scene::GameObject* MakeTorus(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Torus", PrimitiveKind::Torus);
+}
+scene::GameObject* MakeCapsule(EditorContext& ctx)
+{
+    return NewPrimitive(ctx, "Capsule", PrimitiveKind::Capsule);
+}
 
 scene::GameObject* MakeQuad(EditorContext& ctx)
 {
@@ -269,12 +306,30 @@ scene::GameObject* MakeLight(EditorContext& ctx, const char* name, scene::LightC
     return &go;
 }
 
-scene::GameObject* MakeDirectionalLight(EditorContext& ctx) { return MakeLight(ctx, "Directional Light", scene::LightComponent::Type::Directional); }
-scene::GameObject* MakePointLight(EditorContext& ctx)       { return MakeLight(ctx, "Point Light", scene::LightComponent::Type::Point); }
-scene::GameObject* MakeSpotLight(EditorContext& ctx)        { return MakeLight(ctx, "Spot Light", scene::LightComponent::Type::Spot); }
-scene::GameObject* MakeAreaLight(EditorContext& ctx)        { return MakeLight(ctx, "Area Light", scene::LightComponent::Type::Area); }
-scene::GameObject* MakeSphereLight(EditorContext& ctx)      { return MakeLight(ctx, "Sphere Light", scene::LightComponent::Type::Sphere); }
-scene::GameObject* MakeTubeLight(EditorContext& ctx)        { return MakeLight(ctx, "Tube Light", scene::LightComponent::Type::Tube); }
+scene::GameObject* MakeDirectionalLight(EditorContext& ctx)
+{
+    return MakeLight(ctx, "Directional Light", scene::LightComponent::Type::Directional);
+}
+scene::GameObject* MakePointLight(EditorContext& ctx)
+{
+    return MakeLight(ctx, "Point Light", scene::LightComponent::Type::Point);
+}
+scene::GameObject* MakeSpotLight(EditorContext& ctx)
+{
+    return MakeLight(ctx, "Spot Light", scene::LightComponent::Type::Spot);
+}
+scene::GameObject* MakeAreaLight(EditorContext& ctx)
+{
+    return MakeLight(ctx, "Area Light", scene::LightComponent::Type::Area);
+}
+scene::GameObject* MakeSphereLight(EditorContext& ctx)
+{
+    return MakeLight(ctx, "Sphere Light", scene::LightComponent::Type::Sphere);
+}
+scene::GameObject* MakeTubeLight(EditorContext& ctx)
+{
+    return MakeLight(ctx, "Tube Light", scene::LightComponent::Type::Tube);
+}
 
 /// @note AudioListener も付ける。Listener が無いシーンでは 3D 音の減衰が黙って効かない。
 scene::GameObject* MakeCamera(EditorContext& ctx)
@@ -957,11 +1012,26 @@ scene::GameObject* MakeVFXLine(EditorContext& ctx, scene::VFXLinePreset preset, 
     return &go;
 }
 
-scene::GameObject* MakeVFXLightning(EditorContext& ctx)   { return MakeVFXLine(ctx, scene::VFXLinePreset::Lightning, "Lightning"); }
-scene::GameObject* MakeVFXElectricArc(EditorContext& ctx) { return MakeVFXLine(ctx, scene::VFXLinePreset::ElectricArc, "Electric Arc"); }
-scene::GameObject* MakeVFXLaser(EditorContext& ctx)       { return MakeVFXLine(ctx, scene::VFXLinePreset::Laser, "Laser"); }
-scene::GameObject* MakeVFXEnergyBeam(EditorContext& ctx)  { return MakeVFXLine(ctx, scene::VFXLinePreset::EnergyBeam, "Energy Beam"); }
-scene::GameObject* MakeVFXTether(EditorContext& ctx)      { return MakeVFXLine(ctx, scene::VFXLinePreset::Tether, "Tether"); }
+scene::GameObject* MakeVFXLightning(EditorContext& ctx)
+{
+    return MakeVFXLine(ctx, scene::VFXLinePreset::Lightning, "Lightning");
+}
+scene::GameObject* MakeVFXElectricArc(EditorContext& ctx)
+{
+    return MakeVFXLine(ctx, scene::VFXLinePreset::ElectricArc, "Electric Arc");
+}
+scene::GameObject* MakeVFXLaser(EditorContext& ctx)
+{
+    return MakeVFXLine(ctx, scene::VFXLinePreset::Laser, "Laser");
+}
+scene::GameObject* MakeVFXEnergyBeam(EditorContext& ctx)
+{
+    return MakeVFXLine(ctx, scene::VFXLinePreset::EnergyBeam, "Energy Beam");
+}
+scene::GameObject* MakeVFXTether(EditorContext& ctx)
+{
+    return MakeVFXLine(ctx, scene::VFXLinePreset::Tether, "Tether");
+}
 
 scene::GameObject* MakeVFXDecal(EditorContext& ctx)
 {
@@ -993,9 +1063,18 @@ scene::GameObject* MakeDecal(EditorContext& ctx, const char* name, float sizeXZ,
     return &go;
 }
 
-scene::GameObject* MakeDecalMedium(EditorContext& ctx) { return MakeDecal(ctx, "Decal", 2.0f, 0.5f); }
-scene::GameObject* MakeDecalSmall(EditorContext& ctx)  { return MakeDecal(ctx, "Decal (Small)", 1.0f, 0.3f); }
-scene::GameObject* MakeDecalLarge(EditorContext& ctx)  { return MakeDecal(ctx, "Decal (Large)", 5.0f, 1.0f); }
+scene::GameObject* MakeDecalMedium(EditorContext& ctx)
+{
+    return MakeDecal(ctx, "Decal", 2.0f, 0.5f);
+}
+scene::GameObject* MakeDecalSmall(EditorContext& ctx)
+{
+    return MakeDecal(ctx, "Decal (Small)", 1.0f, 0.3f);
+}
+scene::GameObject* MakeDecalLarge(EditorContext& ctx)
+{
+    return MakeDecal(ctx, "Decal (Large)", 5.0f, 1.0f);
+}
 
 /// @name Physics
 

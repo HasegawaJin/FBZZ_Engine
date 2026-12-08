@@ -127,7 +127,10 @@ void ExecuteSSRPass(RenderPassContext& ctx)
 }
 
 
-std::string_view SSRPass::Name() const { return "SSR"; }
+std::string_view SSRPass::Name() const
+{
+    return "SSR";
+}
 
 void SSRPass::Setup(PassBuilder& builder, const RenderPassContext& ctx) const
 {
@@ -166,7 +169,10 @@ void SSRPass::Execute(PassResources& resources, RenderPassContext& ctx)
     ExecuteSSRPass(ctx);
 }
 
-std::string_view SSRResolvePass::Name() const { return "SSRResolve"; }
+std::string_view SSRResolvePass::Name() const
+{
+    return "SSRResolve";
+}
 void SSRResolvePass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {
     builder.Read(resname::SSR_RESULT).ReadWrite(resname::HDR)

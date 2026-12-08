@@ -20,7 +20,10 @@
 #include <functional>
 #include <unordered_set>
 
-namespace fbzz::renderer { class ResourceManager; class IImGuiRenderer; }
+namespace fbzz::renderer {
+class ResourceManager;
+class IImGuiRenderer;
+}
 
 namespace fbzz::editor::widgets {
 

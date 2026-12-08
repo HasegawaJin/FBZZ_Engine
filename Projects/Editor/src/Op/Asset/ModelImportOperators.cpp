@@ -152,11 +152,23 @@ bool PatchOptions(const OpData& data, FbxImportOptions& options)
     }
     FbxImportOptions staged = options;
     for (const auto& [key, value] : data.AsObject()) {
-        if (key == "sourceDcc") { if (!ReadEnum(value, staged.sourceDcc, SOURCE_DCC)) return false; }
-        else if (key == "upAxis") { if (!ReadEnum(value, staged.upAxis, UP_AXIS)) return false; }
-        else if (key == "normalMapConvention") { if (!ReadEnum(value, staged.normalMapConvention, NORMAL_CONVENTION)) return false; }
-        else if (key == "defaultCompression") { if (!ReadEnum(value, staged.defaultCompression, COMPRESSION)) return false; }
-        else if (key == "unitScaleMultiplier") {
+        if (key == "sourceDcc") {
+            if (!ReadEnum(value, staged.sourceDcc, SOURCE_DCC)) {
+                return false;
+            }
+        } else if (key == "upAxis") {
+            if (!ReadEnum(value, staged.upAxis, UP_AXIS)) {
+                return false;
+            }
+        } else if (key == "normalMapConvention") {
+            if (!ReadEnum(value, staged.normalMapConvention, NORMAL_CONVENTION)) {
+                return false;
+            }
+        } else if (key == "defaultCompression") {
+            if (!ReadEnum(value, staged.defaultCompression, COMPRESSION)) {
+                return false;
+            }
+        } else if (key == "unitScaleMultiplier") {
             double scale = 0.0;
             if (!ReadNumber(value, scale) || scale <= 0.0 || scale > 10000.0) {
                 return false;
@@ -178,10 +190,19 @@ bool PatchOptions(const OpData& data, FbxImportOptions& options)
                 return false;
             }
             staged.rootMotionNodeName = value.AsString();
-        } else if (key == "selectedMeshNames") { if (!ReadStrings(value, staged.selectedMeshNames)) return false; }
-        else if (key == "selectedAnimNames") { if (!ReadStrings(value, staged.selectedAnimNames)) return false; }
-        else if (key == "clipSettings") { if (!ReadClips(value, staged.clipSettings)) return false; }
-        else {
+        } else if (key == "selectedMeshNames") {
+            if (!ReadStrings(value, staged.selectedMeshNames)) {
+                return false;
+            }
+        } else if (key == "selectedAnimNames") {
+            if (!ReadStrings(value, staged.selectedAnimNames)) {
+                return false;
+            }
+        } else if (key == "clipSettings") {
+            if (!ReadClips(value, staged.clipSettings)) {
+                return false;
+            }
+        } else {
             return false;
         }
     }

@@ -174,14 +174,22 @@ namespace fbzz::physics
         {
             switch (type)
             {
-            case ColliderType::SPHERE: return 0;
-            case ColliderType::AABB: return 1;
-            case ColliderType::OBB: return 2;
-            case ColliderType::CAPSULE: return 3;
-            case ColliderType::CYLINDER: return 4;
-            case ColliderType::CONVEX_HULL: return 5;
-            case ColliderType::TRIANGLE_MESH: return 6;
-            case ColliderType::HEIGHT_FIELD: return 7;
+            case ColliderType::SPHERE:
+                return 0;
+            case ColliderType::AABB:
+                return 1;
+            case ColliderType::OBB:
+                return 2;
+            case ColliderType::CAPSULE:
+                return 3;
+            case ColliderType::CYLINDER:
+                return 4;
+            case ColliderType::CONVEX_HULL:
+                return 5;
+            case ColliderType::TRIANGLE_MESH:
+                return 6;
+            case ColliderType::HEIGHT_FIELD:
+                return 7;
             }
             return 8;
         }

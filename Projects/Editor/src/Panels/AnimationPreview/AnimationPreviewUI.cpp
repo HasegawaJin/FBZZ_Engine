@@ -344,7 +344,11 @@ void DrawViewPopup(AnimationPreviewContext& pv)
 
     ImGui::Spacing();
     constexpr float HALF_PI = 1.57079632679f;
-    struct CameraPreset { const char* label; float yaw; float pitch; };
+    struct CameraPreset {
+        const char* label;
+        float yaw;
+        float pitch;
+    };
     static constexpr CameraPreset kPresets[] = {
         { "Front", 0.0f,           0.0f  },
         { "Back",  3.14159265f,    0.0f  },
@@ -388,7 +392,11 @@ void DrawAxisGizmo(AnimationPreviewContext& pv, const OverlayContext& ctx)
     const ImVec2 center(ctx.maxCorner.x - radius - 14.0f, ctx.maxCorner.y - radius - 14.0f);
     ctx.drawList->AddCircleFilled(center, radius + 5.0f, IM_COL32(16, 18, 23, 150));
 
-    struct Axis { math::Vector3 dir; ImU32 color; const char* label; };
+    struct Axis {
+        math::Vector3 dir;
+        ImU32 color;
+        const char* label;
+    };
     const Axis axes[3] = {
         { { 1.0f, 0.0f, 0.0f }, IM_COL32(232, 92, 96, 255),  "X" },
         { { 0.0f, 1.0f, 0.0f }, IM_COL32(126, 218, 120, 255), "Y" },
@@ -784,10 +792,13 @@ void DrawCurveGraph(AnimationPreviewContext& pv, const char* title,
 {
     ImGui::TextDisabled("%s", title);
     // 系列の凡例。色だけだと «どれが X か» を毎回思い出す必要がある。
-    const struct { const char* label; ImU32 color; } legend[3] = {
-        { "X", IM_COL32(235,  96,  96, 255) },
-        { "Y", IM_COL32(120, 224, 120, 255) },
-        { "Z", IM_COL32(110, 170, 255, 255) },
+    const struct {
+        const char* label;
+        ImU32 color;
+    } legend[3] = {
+        {"X", IM_COL32(235, 96, 96, 255)},
+        {"Y", IM_COL32(120, 224, 120, 255)},
+        {"Z", IM_COL32(110, 170, 255, 255)},
     };
     for (const auto& entry : legend) {
         ImGui::SameLine(0.0f, 8.0f);
@@ -1275,7 +1286,11 @@ void DrawSourceRow(AnimationPreviewContext& pv, bool hasGeometry)
 /// @note オーバーレイのトグル帯。幅を等分し、切り替えても «列» がずれないようにする。
 void DrawOverlayToggleRow(AnimationPreviewContext& pv)
 {
-    struct Toggle { const char* label; bool* value; const char* tooltip; };
+    struct Toggle {
+        const char* label;
+        bool* value;
+        const char* tooltip;
+    };
     const Toggle toggles[] = {
         { "Mesh",   &pv.state.showMesh,      "Toggle mesh rendering (Off = skeleton only)" },
         { "Bones",  &pv.state.showBones,

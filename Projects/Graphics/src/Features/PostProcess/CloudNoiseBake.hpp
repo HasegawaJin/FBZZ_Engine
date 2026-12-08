@@ -41,7 +41,9 @@ inline void HashPoint(int x, int y, int z, int period, float& ox, float& oy, flo
 /// @note タイラブル Worley (cellular)。戻り値 = 1 - minDist（セル中心が明るい blob になる反転版）。
 inline float Worley(float px, float py, float pz, int cells)
 {
-    px *= cells; py *= cells; pz *= cells;
+    px *= cells;
+    py *= cells;
+    pz *= cells;
     int bx = (int)std::floor(px), by = (int)std::floor(py), bz = (int)std::floor(pz);
     float fx = px - bx, fy = py - by, fz = pz - bz;
     float minD = 1e9f;
@@ -74,10 +76,12 @@ inline float WorleyFbm(float x, float y, float z, int baseCells, int octaves)
 /// @note タイラブル value noise（簡易 Perlin 近似）。
 inline float ValueNoise(float x, float y, float z, int cells)
 {
-    x *= cells; y *= cells; z *= cells;
+    x *= cells;
+    y *= cells;
+    z *= cells;
     int x0 = (int)std::floor(x), y0 = (int)std::floor(y), z0 = (int)std::floor(z);
     float fx = x - x0, fy = y - y0, fz = z - z0;
-    auto sm = [](float t){ return t * t * (3.0f - 2.0f * t); };
+    auto sm = [](float t) { return t * t * (3.0f - 2.0f * t); };
     float ux = sm(fx), uy = sm(fy), uz = sm(fz);
     auto H = [&](int dx, int dy, int dz) {
         int wx = ((x0 + dx) % cells + cells) % cells;

@@ -161,7 +161,7 @@ PreparedInstanceShadowBatch PrepareInstanceShadowBatch(RenderPassContext& ctx,st
     for (const auto& view : views) {
         state.views.push_back({view,{}});
     }
-    const bool hasHiZ=std::any_of(views.begin(),views.end(),[](const auto& view) { return view.hierarchy.depths.IsValid(); });
+    const bool hasHiZ = std::any_of(views.begin(), views.end(), [](const auto& view) { return view.hierarchy.depths.IsValid(); });
     const size_t firstCommand=commands.size();
     cache.UpdateWindFrame(ctx);
     instancing::InstanceGpuCuller gpuCuller(ctx,cache);

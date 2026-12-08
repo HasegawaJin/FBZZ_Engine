@@ -339,17 +339,21 @@ TEST_F(ManagedScriptBuildTest, EvaluatedGraphExpansionPreservesRootInputVersionB
     const auto manifest = File("inputs.txt");
     ASSERT_TRUE(util::file_io::WriteText(project, "<Project />"));
     ASSERT_TRUE(util::file_io::WriteText(source, "class Probe { int first; }"));
-    testkit::TempDir external{"managed-cold-dependency"}; ASSERT_TRUE(external.IsValid());
+    testkit::TempDir external{"managed-cold-dependency"};
+    ASSERT_TRUE(external.IsValid());
     const auto referenced = external.File("Dependency.csproj");
     const auto referencedSource = external.File("Dependency.cs");
     ASSERT_TRUE(util::file_io::WriteText(referenced, "<Project />"));
     ASSERT_TRUE(util::file_io::WriteText(referencedSource, "class Dependency { int first; }"));
     editor::ManagedSourceSnapshot cold;
-    ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, cold)); EXPECT_FALSE(cold.hasInputManifest);
+    ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, cold));
+    EXPECT_FALSE(cold.hasInputManifest);
     ASSERT_TRUE(util::file_io::WriteText(manifest, "P|" + util::path_util::ToUtf8(project) + "\nP|" + util::path_util::ToUtf8(referenced) + "\n"));
     editor::ManagedSourceSnapshot graph;
-    ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, graph)); EXPECT_TRUE(graph.hasInputManifest);
-    EXPECT_NE(graph.fingerprint, cold.fingerprint); EXPECT_EQ(graph.rootInputFingerprint, cold.rootInputFingerprint);
+    ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, graph));
+    EXPECT_TRUE(graph.hasInputManifest);
+    EXPECT_NE(graph.fingerprint, cold.fingerprint);
+    EXPECT_EQ(graph.rootInputFingerprint, cold.rootInputFingerprint);
     const auto referencedTime = std::filesystem::last_write_time(referencedSource);
     ASSERT_TRUE(util::file_io::WriteText(referencedSource, "class Dependency { int other; }"));
     std::filesystem::last_write_time(referencedSource, referencedTime);
@@ -364,7 +368,9 @@ TEST_F(ManagedScriptBuildTest, EvaluatedGraphExpansionPreservesRootInputVersionB
     ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, rootChanged));
     EXPECT_NE(rootChanged.rootInputFingerprint, graph.rootInputFingerprint);
     EXPECT_NE(rootChanged.fingerprint, dependencyChanged.fingerprint);
-    std::error_code error; ASSERT_TRUE(std::filesystem::remove(source, error)); ASSERT_FALSE(error);
+    std::error_code error;
+    ASSERT_TRUE(std::filesystem::remove(source, error));
+    ASSERT_FALSE(error);
     editor::ManagedSourceSnapshot deleted;
     ASSERT_TRUE(editor::ComputeManagedSourceSnapshot(project, manifest, deleted));
     EXPECT_NE(deleted.rootInputFingerprint, rootChanged.rootInputFingerprint);
@@ -375,9 +381,12 @@ TEST_F(ManagedScriptBuildTest, ColdDependencyDiscoveryRetriesTheOriginalRequestE
 {
     editor::ManagedBuildHistory history;
     editor::ManagedSourceSnapshot captured;
-    captured.valid = true; captured.fingerprint = 10; captured.rootInputFingerprint = 20;
+    captured.valid = true;
+    captured.fingerprint = 10;
+    captured.rootInputFingerprint = 20;
     editor::ManagedSourceSnapshot evaluated = captured;
-    evaluated.hasInputManifest = true; evaluated.fingerprint = 30;
+    evaluated.hasInputManifest = true;
+    evaluated.fingerprint = 30;
     const auto request = history.Queue(captured.fingerprint, false, 7);
     const auto queuedAt = history.Find(request)->queuedAt;
     history.BeginCompile(request, "generation-discovery");
@@ -389,8 +398,10 @@ TEST_F(ManagedScriptBuildTest, ColdDependencyDiscoveryRetriesTheOriginalRequestE
     EXPECT_EQ(retried->queuedAt, queuedAt);
     EXPECT_EQ(retried->errorCode, "INPUT_GRAPH_DISCOVERED");
     EXPECT_EQ(retried->inputDiscoveryRetries, 1U);
-    EXPECT_EQ(retried->sourceFingerprint, 10U); EXPECT_EQ(retried->effectiveSourceFingerprint, 30U);
-    EXPECT_TRUE(retried->candidateId.empty()); EXPECT_EQ(retried->appliedGeneration, 0U);
+    EXPECT_EQ(retried->sourceFingerprint, 10U);
+    EXPECT_EQ(retried->effectiveSourceFingerprint, 30U);
+    EXPECT_TRUE(retried->candidateId.empty());
+    EXPECT_EQ(retried->appliedGeneration, 0U);
     EXPECT_EQ(history.Queue(30, true, 7), request);
     EXPECT_FALSE(history.CanRetryDiscoveredGraph(request, captured, evaluated));
     history.BeginCompile(request, "generation-full-graph");
@@ -405,15 +416,21 @@ TEST_F(ManagedScriptBuildTest, ColdGraphDiscoveryCannotHideKnownRootEditsOrFaile
 {
     editor::ManagedBuildHistory history;
     editor::ManagedSourceSnapshot captured;
-    captured.valid = true; captured.fingerprint = 10; captured.rootInputFingerprint = 20;
+    captured.valid = true;
+    captured.fingerprint = 10;
+    captured.rootInputFingerprint = 20;
     editor::ManagedSourceSnapshot changed = captured;
-    changed.hasInputManifest = true; changed.fingerprint = 30; changed.rootInputFingerprint = 21;
-    const auto request = history.Queue(10, false, 7); history.BeginCompile(request, "generation-discovery");
+    changed.hasInputManifest = true;
+    changed.fingerprint = 30;
+    changed.rootInputFingerprint = 21;
+    const auto request = history.Queue(10, false, 7);
+    history.BeginCompile(request, "generation-discovery");
     EXPECT_FALSE(history.CanRetryDiscoveredGraph(request, captured, changed));
     EXPECT_FALSE(history.RetryDiscoveredGraph(request, captured, changed, true, true, 0, "RESULT success\n"));
     EXPECT_FALSE(history.CompleteCompile(request, changed.fingerprint, true, true, 0, "RESULT success\n"));
     EXPECT_EQ(history.Find(request)->state, editor::ManagedBuildState::SUPERSEDED);
-    const auto next = history.Queue(40, false, 7); captured.fingerprint = 40;
+    const auto next = history.Queue(40, false, 7);
+    captured.fingerprint = 40;
     changed.rootInputFingerprint = captured.rootInputFingerprint;
     EXPECT_FALSE(history.RetryDiscoveredGraph(next, captured, changed, false, true, 1, "ERROR managed FBZZ0102 changed\n"));
     EXPECT_EQ(history.Find(next)->inputDiscoveryRetries, 0U);
@@ -426,10 +443,14 @@ TEST_F(ManagedScriptBuildTest, ADiscoveredGraphStillRejectsLaterDependencyChange
 {
     editor::ManagedBuildHistory history;
     editor::ManagedSourceSnapshot captured;
-    captured.valid = true; captured.fingerprint = 10; captured.rootInputFingerprint = 20;
+    captured.valid = true;
+    captured.fingerprint = 10;
+    captured.rootInputFingerprint = 20;
     editor::ManagedSourceSnapshot evaluated = captured;
-    evaluated.hasInputManifest = true; evaluated.fingerprint = 30;
-    const auto request = history.Queue(10, false, 7); history.BeginCompile(request, "generation-discovery");
+    evaluated.hasInputManifest = true;
+    evaluated.fingerprint = 30;
+    const auto request = history.Queue(10, false, 7);
+    history.BeginCompile(request, "generation-discovery");
     ASSERT_TRUE(history.RetryDiscoveredGraph(request, captured, evaluated, true, true, 0, "RESULT success\n"));
     history.BeginCompile(request, "generation-full-graph");
     EXPECT_FALSE(history.CompleteCompile(request, 31, true, true, 0, "RESULT success\n"));
@@ -591,7 +612,9 @@ TEST_F(ManagedScriptBuildTest, StopRequiresExplicitEditApplyForScanningAndQueued
         service.BeginPlaySession();
         std::string request;
         ASSERT_TRUE(service.RequestBuild(request));
-        if (queued) service.Tick(nullptr, false, 0.0f, true);
+        if (queued) {
+            service.Tick(nullptr, false, 0.0f, true);
+        }
         ASSERT_EQ(service.Builds().Find(request)->state,
             queued ? editor::ManagedBuildState::QUEUED : editor::ManagedBuildState::SCANNING);
         control->hold = true;

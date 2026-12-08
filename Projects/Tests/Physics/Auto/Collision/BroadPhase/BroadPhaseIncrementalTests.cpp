@@ -65,7 +65,9 @@ std::vector<Pair> Expected(const std::vector<physics::ColliderInstance>& input,
             if (!a.isTrigger && !b.isTrigger && inactive(a) && inactive(b)) {
                 continue;
             }
-            if (a.collider->GetAABB().Overlaps(b.collider->GetAABB())) expected.emplace_back(first, second);
+            if (a.collider->GetAABB().Overlaps(b.collider->GetAABB())) {
+                expected.emplace_back(first, second);
+            }
         }
     }
     return expected;

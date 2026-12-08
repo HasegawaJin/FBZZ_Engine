@@ -36,7 +36,13 @@ bool ValidDocument(const OpData& data, const std::string& key = {})
         }
         for (const auto& value : data.AsArray()) if (!ValidDocument(value)) return false;
     }
-    if (data.IsObject()) for (const auto& [name, value] : data.AsObject()) if (!ValidDocument(value, name)) return false;
+    if (data.IsObject()) {
+        for (const auto& [name, value] : data.AsObject()) {
+            if (!ValidDocument(value, name)) {
+                return false;
+            }
+        }
+    }
     return true;
 }
 std::string ResolveSequence(EditorContext& ctx, const std::string& input)
@@ -251,9 +257,17 @@ void SequencePanel::OnRegisterOperators(OperatorRegistry& registry)
                 }
             } else if (name == "close") {
                 CloseDocument(ctx);
-            } else if (name == "undo") { if (m_undoStack.empty()) return OpResult::Err("NO_HISTORY", "Undo履歴がありません。"); Undo(); }
-            else if (name == "redo") { if (m_redoStack.empty()) return OpResult::Err("NO_HISTORY", "Redo履歴がありません。"); Redo(); }
-            else if (name == "control") {
+            } else if (name == "undo") {
+                if (m_undoStack.empty()) {
+                    return OpResult::Err("NO_HISTORY", "Undo履歴がありません。");
+                }
+                Undo();
+            } else if (name == "redo") {
+                if (m_redoStack.empty()) {
+                    return OpResult::Err("NO_HISTORY", "Redo履歴がありません。");
+                }
+                Redo();
+            } else if (name == "control") {
                 const std::string action = args.GetString("action");
                 scene::EntityID target = m_pinnedEntity;
                 if (args.Has("target")) {

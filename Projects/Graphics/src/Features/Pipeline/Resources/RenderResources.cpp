@@ -349,7 +349,10 @@ void RenderResources::SetExperimentalFeaturesEnabled(bool enabled)
         common->extensionState.ReleaseAll(Manager());
     }
 }
-RenderViewResources& RenderResources::View(uint32_t key) { return m_views[key]; }
+RenderViewResources& RenderResources::View(uint32_t key)
+{
+    return m_views[key];
+}
 bool RenderResources::PrepareView(RenderViewResources& view, const IRendererInfo& info,
     ResourceHandle<RenderTargetTag> outputRT, const RenderSettings& settings, bool needsStencil)
 {

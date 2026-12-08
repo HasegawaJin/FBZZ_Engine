@@ -234,8 +234,7 @@ using scene_codec::TomlTableToString;
 void WriteAutomaticComponents(GameObject& go, toml::table& gameObjectTable, const Scene* scene)
 {
     ForEachRegisteredComponent([&]<typename T, typename Registration>() {
-        if constexpr (Registration::serializationMode == ComponentSerializationMode::Automatic
-                      && requires(T& component, IReflector& reflector) { component.Reflect(reflector); }) {
+        if constexpr (Registration::serializationMode == ComponentSerializationMode::Automatic && requires(T& component, IReflector& reflector) { component.Reflect(reflector); }) {
             if (T* component = go.GetComponent<T>()) {
                 toml::table componentTable;
                 SceneWriteReflector reflector(componentTable, scene);
@@ -250,8 +249,7 @@ void WriteAutomaticComponents(GameObject& go, toml::table& gameObjectTable, cons
 void ReadAutomaticComponents(GameObject& go, const toml::table& gameObjectTable)
 {
     ForEachRegisteredComponent([&]<typename T, typename Registration>() {
-        if constexpr (Registration::serializationMode == ComponentSerializationMode::Automatic
-                      && requires(T& component, IReflector& reflector) { component.Reflect(reflector); }) {
+        if constexpr (Registration::serializationMode == ComponentSerializationMode::Automatic && requires(T& component, IReflector& reflector) { component.Reflect(reflector); }) {
             if (const toml::table* componentTable =
                     gameObjectTable[Registration::serializedName].as_table()) {
                 T component{};
@@ -270,8 +268,7 @@ void ResolveEntityReferences(GameObject& go,
                              const GuidIndex& guids)
 {
     ForEachRegisteredComponent([&]<typename T, typename Registration>() {
-        if constexpr (Registration::serializationMode == ComponentSerializationMode::Automatic
-                      && requires(T& component, IReflector& reflector) { component.Reflect(reflector); }) {
+        if constexpr (Registration::serializationMode == ComponentSerializationMode::Automatic && requires(T& component, IReflector& reflector) { component.Reflect(reflector); }) {
             if (const toml::table* componentTable =
                     gameObjectTable[Registration::serializedName].as_table()) {
                 if (T* component = go.GetComponent<T>()) {
@@ -1061,8 +1058,9 @@ int SceneSerializer::ResolveMeshes(Scene& scene, renderer::ResourceManager& reso
         mr->mesh = ResolveMesh(mr->meshPath, &resources);
         if (mr->mesh) {
             ++resolved;
+        } else {
+            FBZZ_LOG_WARN("SceneSerializer: failed to resolve mesh '%s'", mr->meshPath.c_str());
         }
-        else FBZZ_LOG_WARN("SceneSerializer: failed to resolve mesh '%s'", mr->meshPath.c_str());
     }
     return resolved;
 }

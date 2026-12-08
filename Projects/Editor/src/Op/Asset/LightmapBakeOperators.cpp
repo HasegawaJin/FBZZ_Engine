@@ -52,12 +52,18 @@ struct LightmapJob {
 const char* StatusName(asset::LightmapBakeStatus status)
 {
     switch (status) {
-    case asset::LightmapBakeStatus::COMPLETE: return "complete";
-    case asset::LightmapBakeStatus::INVALID_INPUT: return "invalidInput";
-    case asset::LightmapBakeStatus::INVALID_UV2: return "invalidUv2";
-    case asset::LightmapBakeStatus::OVERLAPPING_UV2: return "overlappingUv2";
-    case asset::LightmapBakeStatus::INSUFFICIENT_PADDING: return "insufficientPadding";
-    case asset::LightmapBakeStatus::CANCELLED: return "cancelled";
+    case asset::LightmapBakeStatus::COMPLETE:
+        return "complete";
+    case asset::LightmapBakeStatus::INVALID_INPUT:
+        return "invalidInput";
+    case asset::LightmapBakeStatus::INVALID_UV2:
+        return "invalidUv2";
+    case asset::LightmapBakeStatus::OVERLAPPING_UV2:
+        return "overlappingUv2";
+    case asset::LightmapBakeStatus::INSUFFICIENT_PADDING:
+        return "insufficientPadding";
+    case asset::LightmapBakeStatus::CANCELLED:
+        return "cancelled";
     }
     return "invalidInput";
 }

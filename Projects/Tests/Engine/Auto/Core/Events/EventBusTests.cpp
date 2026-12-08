@@ -47,7 +47,9 @@ TEST_F(ScriptEventBusTest, ReentrantGrowthKeepsMutableHandlerState)
         seen.push_back(++count);
         if (count == 1)
             for (int i = 0; i < 64; ++i) scene::ScriptEventBus::SubscribeRaw(nullptr, "state", [](const void*) {});
-        if (payload) scene::ScriptEventBus::PublishRaw("state", nullptr);
+        if (payload) {
+            scene::ScriptEventBus::PublishRaw("state", nullptr);
+        }
     });
 
     const int event = 1;

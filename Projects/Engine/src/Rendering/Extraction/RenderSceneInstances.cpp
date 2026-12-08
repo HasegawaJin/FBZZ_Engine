@@ -69,8 +69,10 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
         snapshotTimer.Finish();
         detail::RenderPhaseTimer<> ownerStateTimer(ownerNs, collectInstancePhases);
         input.identity = {context.scene.GetRenderSceneGeneration(), (static_cast<uint64_t>(entity.generation) << 32) | entity.index};
-        input.world = owner->transform.GetWorldMatrix(); input.layer = static_cast<uint32_t>(owner->layer);
-        input.selected = selection.Contains(owner->GetID()); input.castShadows = component->m_castShadows;
+        input.world = owner->transform.GetWorldMatrix();
+        input.layer = static_cast<uint32_t>(owner->layer);
+        input.selected = selection.Contains(owner->GetID());
+        input.castShadows = component->m_castShadows;
         input.maxDistance = component->m_maxDistance;
         const auto& budget = component->m_vegetationBudget;
         input.vegetationBudget = {budget.enabled,
@@ -85,9 +87,12 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
             continue;
         }
         renderer::RenderInstanceInput input;
-        input.data = preview.data; input.world = preview.world;
+        input.data = preview.data;
+        input.world = preview.world;
         input.identity = {context.scene.GetRenderSceneGeneration() ^ (1ull << 63), preview.identity};
-        input.selected = preview.erase || preview.highlight; input.selectionOnly = preview.erase; input.castShadows = false;
+        input.selected = preview.erase || preview.highlight;
+        input.selectionOnly = preview.erase;
+        input.castShadows = false;
         sources.push_back({definition, std::move(input)});
     }
     for (auto& sourceView : sources) {
@@ -99,12 +104,16 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
         }
         input.lodCount = static_cast<uint32_t>(definition.LodHeights().size());
         std::copy(definition.LodHeights().begin(), definition.LodHeights().end(), input.lodHeights.begin());
-        math::Vector3 boundsCenter{}; float boundsRadius=-1, windBounds=0;
+        math::Vector3 boundsCenter{};
+        float boundsRadius = -1, windBounds = 0;
         setSnapshotTimer.Finish();
         for (const auto& sourcePart : definition.Parts()) {
             detail::RenderPhaseTimer<> meshTimer(meshAndBoundsNs, collectInstancePhases);
             auto* mesh=ResolveMeshPath(sourcePart.meshPath,context.resources);
-            if (!mesh || mesh->isSkinned || mesh->indexCount==0) { input.parts.clear(); break; }
+            if (!mesh || mesh->isSkinned || mesh->indexCount == 0) {
+                input.parts.clear();
+                break;
+            }
             renderer::RenderInstancePart part;
             part.mesh = sourceView.owner ? ExtractMesh(*sourceView.owner, *mesh)
                 : ExtractMesh(input.world, ComputeWorldBoundsScale(input.world), *mesh);
@@ -124,16 +133,24 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
                 CopyResolvedMaterial(material,synchronizedMaterial,context.resources,partMaterialComponent,materialResolver);
                 materialResolver.RememberSynchronized(partMaterialComponent,context.resources,false,0,material,true);
             }
-            float windStrength = 0; std::memcpy(&windStrength, material.gbufferParams.data() + 68, sizeof(windStrength));
+            float windStrength = 0;
+            std::memcpy(&windStrength, material.gbufferParams.data() + 68, sizeof(windStrength));
             windBounds = std::max(windBounds, std::abs(windStrength) * 2.0f);
             materialTimer.Finish();
-            if (!material.valid || !IsOpaqueBlend(material.capabilities.blend)) { input.parts.clear(); break; }
+            if (!material.valid || !IsOpaqueBlend(material.capabilities.blend)) {
+                input.parts.clear();
+                break;
+            }
             detail::RenderPhaseTimer<> boundsTimer(meshAndBoundsNs, collectInstancePhases);
-            const auto partBoundsCenter=mesh->boundsCenter; const float partBoundsRadius=mesh->boundsRadius;
-            const auto centerOffset=partBoundsCenter-boundsCenter; const float centerDistance=centerOffset.Length();
+            const auto partBoundsCenter = mesh->boundsCenter;
+            const float partBoundsRadius = mesh->boundsRadius;
+            const auto centerOffset = partBoundsCenter - boundsCenter;
+            const float centerDistance = centerOffset.Length();
             // 包囲球を箱へ変換せずに合成し、過大な境界で LOD の簡略化が遅れるのを防ぐ。
-            if (boundsRadius<0 || partBoundsRadius>=centerDistance+boundsRadius) { boundsCenter=partBoundsCenter; boundsRadius=partBoundsRadius; }
-            else if (centerDistance+partBoundsRadius>boundsRadius) {
+            if (boundsRadius < 0 || partBoundsRadius >= centerDistance + boundsRadius) {
+                boundsCenter = partBoundsCenter;
+                boundsRadius = partBoundsRadius;
+            } else if (centerDistance + partBoundsRadius > boundsRadius) {
                 const float mergedRadius=(boundsRadius+centerDistance+partBoundsRadius)*0.5f;
                 if (centerDistance>0.00001f) {
                     boundsCenter+=centerOffset*((mergedRadius-boundsRadius)/centerDistance);
@@ -148,7 +165,8 @@ void CollectViewInstanceInputs(RenderPassContext& context, renderer::MeshViewInp
         if (sourceView.owner) {
             input.world = sourceView.owner->transform.GetWorldMatrix();
         }
-        input.localBoundsCenter=boundsCenter; input.localBoundsRadius=boundsRadius + windBounds;
+        input.localBoundsCenter = boundsCenter;
+        input.localBoundsRadius = boundsRadius + windBounds;
         snapshot.instances.push_back(std::move(input));
     }
     if (collectInstancePhases) {

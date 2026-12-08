@@ -128,8 +128,11 @@ TEST_F(ClothContactSystemTest, InterClothCcdReachesSolverWithoutEnablingSelfColl
         Tick();
         ASSERT_FALSE(Cloth(b).runtime.failed);
         const float z = Cloth(b).runtime.solver.Positions()[4].z;
-        if (continuous) EXPECT_GE(z,0.0499f);
-        else EXPECT_LT(z,0);
+        if (continuous) {
+            EXPECT_GE(z, 0.0499f);
+        } else {
+            EXPECT_LT(z, 0);
+        }
         EXPECT_FLOAT_EQ(Cloth(b).settings.selfCollisionDistance,0);
     }
 }

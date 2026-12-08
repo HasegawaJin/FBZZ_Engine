@@ -26,12 +26,18 @@ namespace {
 math::Vector4 FlowFieldColor(FlowFieldType type)
 {
     switch (type) {
-    case FlowFieldType::Uniform:    return { 0.35f, 0.85f, 1.00f, 1.0f };
-    case FlowFieldType::Sink:       return { 0.45f, 1.00f, 0.55f, 1.0f };
-    case FlowFieldType::Source:     return { 1.00f, 0.55f, 0.35f, 1.0f };
-    case FlowFieldType::Vortex:     return { 0.80f, 0.55f, 1.00f, 1.0f };
-    case FlowFieldType::Curl:       return { 1.00f, 0.85f, 0.35f, 1.0f };
-    case FlowFieldType::Baked:      return { 0.35f, 1.00f, 0.90f, 1.0f };
+    case FlowFieldType::Uniform:
+        return {0.35f, 0.85f, 1.00f, 1.0f};
+    case FlowFieldType::Sink:
+        return {0.45f, 1.00f, 0.55f, 1.0f};
+    case FlowFieldType::Source:
+        return {1.00f, 0.55f, 0.35f, 1.0f};
+    case FlowFieldType::Vortex:
+        return {0.80f, 0.55f, 1.00f, 1.0f};
+    case FlowFieldType::Curl:
+        return {1.00f, 0.85f, 0.35f, 1.0f};
+    case FlowFieldType::Baked:
+        return {0.35f, 1.00f, 0.90f, 1.0f};
     }
     return { 1.0f, 1.0f, 1.0f, 1.0f };
 }
@@ -161,7 +167,10 @@ void DrawField(renderer::DebugDraw& draw, const ActiveFlowField& field, const ma
 
 } // namespace
 
-std::string_view FlowFieldDebugPass::Name() const { return "FlowFieldDebug"; }
+std::string_view FlowFieldDebugPass::Name() const
+{
+    return "FlowFieldDebug";
+}
 
 bool FlowFieldDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

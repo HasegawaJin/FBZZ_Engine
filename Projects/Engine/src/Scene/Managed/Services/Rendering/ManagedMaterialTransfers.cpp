@@ -25,7 +25,10 @@ template<typename T> bool Read(std::string_view bytes, size_t& position, T& valu
 struct ManagedMaterialTransfers::Impl {
     struct Record {
         uint64_t owner, instance, generation, call, scene, birth;
-        EntityID entity; uint32_t slot; bool read; uint64_t expected;
+        EntityID entity;
+        uint32_t slot;
+        bool read;
+        uint64_t expected;
         std::string property, material, shader;
         std::vector<double> values;
         bool captured = false;
@@ -54,7 +57,8 @@ struct ManagedMaterialTransfers::Impl {
         }
         return ManagedBridgeStatus::OK;
     }
-    uint64_t next = 1; std::unordered_map<uint64_t, Record> records;
+    uint64_t next = 1;
+    std::unordered_map<uint64_t, Record> records;
 };
 ManagedMaterialTransfers::ManagedMaterialTransfers() : m_impl(std::make_unique<Impl>()) {}
 ManagedMaterialTransfers::~ManagedMaterialTransfers() = default;
@@ -91,7 +95,8 @@ ManagedBridgeStatus ManagedMaterialTransfers::Open(Scene& scene, GameObject& tar
             return status;
         }
         if (!available) {
-            result = {}; return ManagedBridgeStatus::OK;
+            result = {};
+            return ManagedBridgeStatus::OK;
         }
         record.expected = count;
         const auto& row = material->RawSlotAt(record.slot);
@@ -114,8 +119,12 @@ ManagedBridgeStatus ManagedMaterialTransfers::Open(Scene& scene, GameObject& tar
     if (m_impl->records.size() >= 32 || m_impl->next > static_cast<uint64_t>(INT64_MAX)) {
         return ManagedBridgeStatus::PENDING_LIMIT;
     }
-    const auto token = m_impl->next++; const auto count = record.expected;
-    m_impl->records.emplace(token, std::move(record)); result = {}; result.integer = static_cast<int64_t>(token); result.text = {std::to_string(count)};
+    const auto token = m_impl->next++;
+    const auto count = record.expected;
+    m_impl->records.emplace(token, std::move(record));
+    result = {};
+    result.integer = static_cast<int64_t>(token);
+    result.text = {std::to_string(count)};
     return ManagedBridgeStatus::OK;
 }
 ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& target, Script& proxy,
@@ -124,11 +133,16 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
     if (!request.input || request.inputBytes < 8) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    const std::string_view bytes(request.input, request.inputBytes); size_t position = 0; uint64_t token = 0;
+    const std::string_view bytes(request.input, request.inputBytes);
+    size_t position = 0;
+    uint64_t token = 0;
     if (!Read(bytes, position, token)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    const auto found = m_impl->records.find(token); if (found == m_impl->records.end()) return ManagedBridgeStatus::NOT_FOUND;
+    const auto found = m_impl->records.find(token);
+    if (found == m_impl->records.end()) {
+        return ManagedBridgeStatus::NOT_FOUND;
+    }
     auto& record = found->second;
     if (record.owner != request.ownerId || record.instance != request.instanceId || record.generation != request.generation || record.call != request.callId
         || record.scene != scene.GetRenderSceneGeneration() || record.entity != target.GetID() || request.flags != (record.read ? 1U : 0U)) {
@@ -136,10 +150,21 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
     }
     MaterialComponent* material = nullptr;
     const auto ownerStatus = Impl::ValidateOwner(scene, record, material);
-    if (ownerStatus != ManagedBridgeStatus::OK) { m_impl->records.erase(found); return ownerStatus; }
-    if (request.index == 35) { if (bytes.size() != 8) return ManagedBridgeStatus::INVALID_ARGUMENT; m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK; }
+    if (ownerStatus != ManagedBridgeStatus::OK) {
+        m_impl->records.erase(found);
+        return ownerStatus;
+    }
+    if (request.index == 35) {
+        if (bytes.size() != 8) {
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        m_impl->records.erase(found);
+        result = {};
+        return ManagedBridgeStatus::OK;
+    }
     if (request.index == 31 || request.index == 33) {
-        uint64_t offset = 0; uint32_t count = 0, reserved = 0;
+        uint64_t offset = 0;
+        uint32_t count = 0, reserved = 0;
         if (!Read(bytes, position, offset) || !Read(bytes, position, count) || !Read(bytes, position, reserved) || reserved
             || count > (65536U - 24U) / sizeof(double) || offset > record.expected || count > record.expected - offset) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -149,7 +174,10 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
             const uint32_t needed = count * static_cast<uint32_t>(sizeof(double));
-            if (request.outputCapacity < needed) { rawReply->outputBytes = needed; return ManagedBridgeStatus::BUFFER_TOO_SMALL; }
+            if (request.outputCapacity < needed) {
+                rawReply->outputBytes = needed;
+                return ManagedBridgeStatus::BUFFER_TOO_SMALL;
+            }
             // ネイティブのコールバックをまたぐリフレクション入力は所有する。件数だけを取得して開いた場合も、最初のページまで変換を遅らせる。
             if (needed && !record.captured) {
                 const auto ownedRecord = record;
@@ -160,32 +188,59 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
                     return ManagedBridgeStatus::NOT_FOUND;
                 }
                 const auto status = Impl::ValidateOwner(scene, ownedRecord, material);
-                if (status != ManagedBridgeStatus::OK) { m_impl->records.erase(current); return status; }
+                if (status != ManagedBridgeStatus::OK) {
+                    m_impl->records.erase(current);
+                    return status;
+                }
                 if (!available || capturedValues.size() != ownedRecord.expected) {
-                    m_impl->records.erase(current); return ManagedBridgeStatus::INVALID_ARGUMENT;
+                    m_impl->records.erase(current);
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
                 auto& freshRecord = current->second;
-                if (!freshRecord.captured) { freshRecord.values = std::move(capturedValues); freshRecord.captured = true; }
+                if (!freshRecord.captured) {
+                    freshRecord.values = std::move(capturedValues);
+                    freshRecord.captured = true;
+                }
                 std::memcpy(request.output, freshRecord.values.data() + static_cast<size_t>(offset), needed);
-                rawReply->outputBytes = needed; rawReply->integer = static_cast<int64_t>(count); rawReply->callId = freshRecord.scene;
+                rawReply->outputBytes = needed;
+                rawReply->integer = static_cast<int64_t>(count);
+                rawReply->callId = freshRecord.scene;
                 return ManagedBridgeStatus::OK;
             }
             if (needed) {
                 std::memcpy(request.output, record.values.data() + static_cast<size_t>(offset), needed);
             }
-            rawReply->outputBytes = needed; rawReply->integer = static_cast<int64_t>(count); rawReply->callId = record.scene;
+            rawReply->outputBytes = needed;
+            rawReply->integer = static_cast<int64_t>(count);
+            rawReply->callId = record.scene;
             return ManagedBridgeStatus::OK;
         }
-        if (record.read || !count || offset != record.values.size() || bytes.size() - position != count * sizeof(double)) { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; }
+        if (record.read || !count || offset != record.values.size() || bytes.size() - position != count * sizeof(double)) {
+            m_impl->records.erase(found);
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
         const size_t start = position;
         for (uint32_t index = 0; index < count; ++index) {
-            double value = 0; if (!Read(bytes, position, value) || !std::isfinite(value)) { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; }
+            double value = 0;
+            if (!Read(bytes, position, value) || !std::isfinite(value)) {
+                m_impl->records.erase(found);
+                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            }
         }
         position = start;
-        for (uint32_t index = 0; index < count; ++index) { double value = 0; (void)Read(bytes, position, value); record.values.push_back(value); }
-        result = {}; result.integer = static_cast<int64_t>(record.values.size()); return ManagedBridgeStatus::OK;
+        for (uint32_t index = 0; index < count; ++index) {
+            double value = 0;
+            (void)Read(bytes, position, value);
+            record.values.push_back(value);
+        }
+        result = {};
+        result.integer = static_cast<int64_t>(record.values.size());
+        return ManagedBridgeStatus::OK;
     }
-    if (request.index != 34 || record.read || bytes.size() != 8 || record.values.size() != record.expected) { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; }
+    if (request.index != 34 || record.read || bytes.size() != 8 || record.values.size() != record.expected) {
+        m_impl->records.erase(found);
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
+    }
     const auto ownedRecord = record;
     const bool written = ScriptProxyFor<ScriptMaterialProxy>(proxy).Instance(ownedRecord.slot).SetValues(MaterialPropertyId(ownedRecord.property), ownedRecord.values);
     const auto current = m_impl->records.find(token);
@@ -197,9 +252,20 @@ ManagedBridgeStatus ManagedMaterialTransfers::Run(Scene& scene, GameObject& targ
     if (status != ManagedBridgeStatus::OK) {
         return status;
     }
-    result = {}; result.integer = written; return ManagedBridgeStatus::OK;
+    result = {};
+    result.integer = written;
+    return ManagedBridgeStatus::OK;
 }
-void ManagedMaterialTransfers::CancelOwner(uint64_t owner) { std::erase_if(m_impl->records, [owner](const auto& pair) { return pair.second.owner == owner; }); }
-void ManagedMaterialTransfers::RetireGeneration(uint64_t generation) { std::erase_if(m_impl->records, [generation](const auto& pair) { return pair.second.generation == generation; }); }
-void ManagedMaterialTransfers::EndCall(uint64_t call) { std::erase_if(m_impl->records, [call](const auto& pair) { return pair.second.call == call; }); }
+void ManagedMaterialTransfers::CancelOwner(uint64_t owner)
+{
+    std::erase_if(m_impl->records, [owner](const auto& pair) { return pair.second.owner == owner; });
+}
+void ManagedMaterialTransfers::RetireGeneration(uint64_t generation)
+{
+    std::erase_if(m_impl->records, [generation](const auto& pair) { return pair.second.generation == generation; });
+}
+void ManagedMaterialTransfers::EndCall(uint64_t call)
+{
+    std::erase_if(m_impl->records, [call](const auto& pair) { return pair.second.call == call; });
+}
 }

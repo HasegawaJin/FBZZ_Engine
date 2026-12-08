@@ -60,7 +60,9 @@ TEST_F(FluidEffectTemplateTest, EveryTemplateCreatesIndependentRecipesAndReserve
             EXPECT_GT(recipe.output.duration, 0.0f);
             EXPECT_FALSE(recipe.sources.empty());
             EXPECT_TRUE(service.IsBusy(util::path_util::ToUtf8(path)));
-            if (j > 0) EXPECT_GT(layers[j].startDelay, layers[j - 1].startDelay);
+            if (j > 0) {
+                EXPECT_GT(layers[j].startDelay, layers[j - 1].startDelay);
+            }
         }
         EXPECT_TRUE(service.Cancel(id));
         EXPECT_EQ(service.Find(id)->state, editor::FluidJobState::Cancelled);

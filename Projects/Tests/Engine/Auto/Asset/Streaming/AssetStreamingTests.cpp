@@ -78,7 +78,9 @@ public:
             return false;
         }
         const bool evicted = asset::AssetStreamChannel<StreamTestAsset>::Evict(handle, key);
-        if (evicted) ++evictions;
+        if (evicted) {
+            ++evictions;
+        }
         return evicted;
     }
 
@@ -128,7 +130,9 @@ public:
         candidate->asset->value = static_cast<StreamTestDecoded&>(decoded).value;
         candidate->asset->quality = static_cast<StreamTestDecoded&>(decoded).quality;
         outToken = asyncUpload ? static_cast<std::uint64_t>(++uploads) : 0;
-        if (!asyncUpload) ++uploads;
+        if (!asyncUpload) {
+            ++uploads;
+        }
         return candidate;
     }
 
@@ -148,7 +152,9 @@ public:
     void Discard(asset::IAssetCandidate&, bool deviceStillValid) override
     {
         ++discards;
-        if (!deviceStillValid) ++discardsAfterDeviceLoss;
+        if (!deviceStillValid) {
+            ++discardsAfterDeviceLoss;
+        }
     }
 };
 
@@ -211,7 +217,10 @@ protected:
 
     void PumpTimes(int count)
     {
-        for (int i = 0; i < count; ++i) { m_streamer->Pump(); RunAllJobs(); }
+        for (int i = 0; i < count; ++i) {
+            m_streamer->Pump();
+            RunAllJobs();
+        }
     }
 
     std::shared_ptr<ScriptedChannel>     m_channel;
@@ -489,7 +498,10 @@ TEST_F(AssetStreamingTest, RequiredDependencyFailureFailsTheParent)
     m_channel->scripts["Parent"].dependencies = { { type, "Child", true } };
     m_channel->scripts["Child"].fail = true;
     const auto parent = m_streamer->Request<StreamTestAsset>("Parent");
-    for (int i = 0; i < 3; ++i) { m_streamer->Pump(); RunAllJobs(); }
+    for (int i = 0; i < 3; ++i) {
+        m_streamer->Pump();
+        RunAllJobs();
+    }
     m_streamer->Pump();
 
     EXPECT_EQ(StateOf(parent), AssetLoadState::Failed);
@@ -503,7 +515,10 @@ TEST_F(AssetStreamingTest, OptionalDependencyFailureDoesNotBlockTheParent)
     m_channel->scripts["Parent"].dependencies = { { type, "Child", false } };
     m_channel->scripts["Child"].fail = true;
     const auto parent = m_streamer->Request<StreamTestAsset>("Parent");
-    for (int i = 0; i < 3; ++i) { m_streamer->Pump(); RunAllJobs(); }
+    for (int i = 0; i < 3; ++i) {
+        m_streamer->Pump();
+        RunAllJobs();
+    }
     m_streamer->Pump();
 
     EXPECT_EQ(StateOf(parent), AssetLoadState::Ready);
@@ -516,7 +531,10 @@ TEST_F(AssetStreamingTest, RequiredDependencyCycleFailsWithoutDeadlock)
     m_channel->scripts["A"].dependencies = { { type, "B", true } };
     m_channel->scripts["B"].dependencies = { { type, "A", true } };
     const auto a = m_streamer->Request<StreamTestAsset>("A");
-    for (int i = 0; i < 4; ++i) { m_streamer->Pump(); RunAllJobs(); }
+    for (int i = 0; i < 4; ++i) {
+        m_streamer->Pump();
+        RunAllJobs();
+    }
     m_streamer->Pump();
 
     EXPECT_EQ(StateOf(a), AssetLoadState::Failed);

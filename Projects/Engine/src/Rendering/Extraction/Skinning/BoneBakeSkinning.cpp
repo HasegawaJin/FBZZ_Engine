@@ -85,7 +85,10 @@ bool BoneBakeLodCompatible(BoneBakeSkinOwner& owner, const BoneBakeSkinRequest& 
     }
     bool compatible = asset::BoneBakeSkeletonFingerprint(*request.model->skeleton) == source.skeletonFingerprint;
     for (const auto& mesh : request.model->meshes) {
-        if (!mesh || mesh->cpuSkinnedVertices.empty()) { compatible = false; break; }
+        if (!mesh || mesh->cpuSkinnedVertices.empty()) {
+            compatible = false;
+            break;
+        }
         for (const auto& vertex : mesh->cpuSkinnedVertices) {
             const auto radius = vertex.position.Length();
             if (!std::isfinite(radius) || radius > source.sourceMeshRadius) {
@@ -104,7 +107,8 @@ bool BoneBakeLodCompatible(BoneBakeSkinOwner& owner, const BoneBakeSkinRequest& 
             }
         }
     }
-    owner.lodCompatibility.emplace(key, compatible); return compatible;
+    owner.lodCompatibility.emplace(key, compatible);
+    return compatible;
 }
 
 std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& ctx, const BoneBakePoseState& runtime)
@@ -121,7 +125,9 @@ std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& c
     const int creationGeneration = asset::AssetManager::GetAssetGeneration();
     const uint64_t creationResetCount = owner.resetCount;
     auto samples = runtime.source->samples;
-    auto entry = std::make_shared<BoneBakeSkinPairAsset>(); entry->source = runtime.source; entry->target = runtime.target;
+    auto entry = std::make_shared<BoneBakeSkinPairAsset>();
+    entry->source = runtime.source;
+    entry->target = runtime.target;
     if (runtime.target) {
         if (samples.size() > UINT32_MAX || runtime.target->samples.size() > UINT32_MAX - samples.size()) {
             return nullptr;
@@ -156,7 +162,8 @@ std::shared_ptr<BoneBakeSkinPairAsset> GetBoneBakeSkinAsset(RenderPassContext& c
     owner.residentBytes += entry->gpu->residentBytes;
     ctx.statsSkinningPaletteUploadBytes += entry->gpu->residentBytes;
     ctx.statsSkinningPaletteUploads += 3;
-    owner.assets.emplace(key, entry); return entry;
+    owner.assets.emplace(key, entry);
+    return entry;
 }
 renderer::BoneReplayRow MakeBoneBakeSkinRow(const BoneBakePoseState& runtime, const BoneBakeSkinPairAsset& asset)
 {
@@ -181,7 +188,11 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     }
     const int generation = asset::AssetManager::GetAssetGeneration();
     SkinOwner(context.resources).Refresh(generation);
-    struct RuntimeWitness { EntityID entity; uint64_t lifetime; BoneBakePoseState pose; };
+    struct RuntimeWitness {
+        EntityID entity;
+        uint64_t lifetime;
+        BoneBakePoseState pose;
+    };
     std::map<BoneBakeRuntime*, RuntimeWitness> witnesses;
     const auto sceneGeneration = context.scene.GetRenderSceneGeneration();
     const auto owner = context.resources.GetInstanceId();
@@ -219,7 +230,11 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         return &live;
     };
 
-    struct PoseInput { BoneBakeRuntime* runtime; bool previous; BoneBakePoseState pose; };
+    struct PoseInput {
+        BoneBakeRuntime* runtime;
+        bool previous;
+        BoneBakePoseState pose;
+    };
     std::map<BoneBakeSkinPairKey, std::vector<PoseInput>> groups;
     std::map<BoneBakeRuntime*, bool> eligible;
     for (const auto& request : requests) {
@@ -236,7 +251,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         }
     }
     for (const auto& [runtime, compatible] : eligible) {
-        runtime->gpuPalette = {}; runtime->gpuPreviousPalette = {};
+        runtime->gpuPalette = {};
+        runtime->gpuPreviousPalette = {};
         runtime->gpuOwner = context.resources.GetInstanceId();
         runtime->gpuEpoch = context.resources.Lifetime().CurrentEpoch();
         runtime->gpuFrame = context.resources.Lifetime().FrameStamp();
@@ -246,9 +262,14 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         }
         const auto add = [&](bool previous, const auto& source, const auto& target,
                              const auto& frame, const auto& targetFrame, float blend) {
-            PoseInput row; row.runtime = runtime; row.previous = previous;
-            row.pose.source = source; row.pose.target = target; row.pose.frame = frame;
-            row.pose.targetFrame = targetFrame; row.pose.blendWeight = blend;
+            PoseInput row;
+            row.runtime = runtime;
+            row.previous = previous;
+            row.pose.source = source;
+            row.pose.target = target;
+            row.pose.frame = frame;
+            row.pose.targetFrame = targetFrame;
+            row.pose.blendWeight = blend;
             groups[{source.get(), target.get()}].push_back(std::move(row));
         };
         add(false, runtime->source, runtime->target, runtime->frame, runtime->targetFrame, runtime->blendWeight);
@@ -269,7 +290,14 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
     replayJobs.reserve(groups.size());
     for (auto& [key, group] : groups) {
         const auto asset = GetBoneBakeSkinAsset(context, group.front().pose);
-        if (!asset) { for (auto& input : group) if (auto* live = resolve(input.runtime)) live->fallback = BoneBakeFallback::GPU_RESOURCE; continue; }
+        if (!asset) {
+            for (auto& input : group) {
+                if (auto* live = resolve(input.runtime)) {
+                    live->fallback = BoneBakeFallback::GPU_RESOURCE;
+                }
+            }
+            continue;
+        }
         std::map<std::array<uint32_t,8>,uint32_t> poseIndices;
         std::vector<uint32_t> rowIndices;
         std::vector<renderer::BoneReplayRow> rows;
@@ -302,7 +330,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             continue;
         }
         context.statsSkinningPaletteUploadBytes += replay.rowUploadBytes;
-        ++context.statsSkinningPaletteUploads; context.statsSkinningDispatchCount += replay.dispatchCount;
+        ++context.statsSkinningPaletteUploads;
+        context.statsSkinningDispatchCount += replay.dispatchCount;
         for (size_t index = 0; index < group.size(); ++index) {
             auto& input = group[index];
             auto* live = resolve(input.runtime);
@@ -311,8 +340,13 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             }
             auto& runtime = *live;
             const uint32_t offset = rowIndices[index] * asset->gpu->boneCount;
-            if (input.previous) { runtime.gpuPreviousPalette = replay.palette; runtime.gpuPreviousOffset = offset; }
-            else { runtime.gpuPalette = replay.palette; runtime.gpuOffset = offset; }
+            if (input.previous) {
+                runtime.gpuPreviousPalette = replay.palette;
+                runtime.gpuPreviousOffset = offset;
+            } else {
+                runtime.gpuPalette = replay.palette;
+                runtime.gpuOffset = offset;
+            }
         }
     }
     for (const auto& [identity, compatible] : eligible) {
@@ -336,7 +370,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
         if (!runtime) {
             continue;
         }
-        runtime->gpuPalette = {}; runtime->gpuPreviousPalette = {};
+        runtime->gpuPalette = {};
+        runtime->gpuPreviousPalette = {};
         // CPU のパック範囲は再生前に確定済みなので、フォールバックを既存のバッチが読む前に補正する。
         for (const auto& request : requests) {
             if (request.runtime != runtime || request.requestIndex >= context.skinningRequests.size()) {
@@ -360,8 +395,10 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             continue;
         }
         auto& input = context.skinningRequests[request.requestIndex];
-        input.bonePalette = runtime->gpuPalette; input.boneOffset = runtime->gpuOffset;
-        input.boneCount = static_cast<uint32_t>(runtime->source->bones.size()); input.gpuBonePalette = true;
+        input.bonePalette = runtime->gpuPalette;
+        input.boneOffset = runtime->gpuOffset;
+        input.boneCount = static_cast<uint32_t>(runtime->source->bones.size());
+        input.gpuBonePalette = true;
     }
 
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> offsets;
@@ -385,7 +422,8 @@ void PrepareBakedSkinningRequests(RenderPassContext& context, std::span<const Bo
             if (remaining.size() > UINT32_MAX - input.boneCount) {
                 return;
             }
-            const auto offset = static_cast<uint32_t>(remaining.size()); offsets.emplace(range, offset);
+            const auto offset = static_cast<uint32_t>(remaining.size());
+            offsets.emplace(range, offset);
             rewrites.emplace_back(index, offset);
             remaining.insert(remaining.end(), context.skinningMatrices.begin() + old, context.skinningMatrices.begin() + old + input.boneCount);
         }

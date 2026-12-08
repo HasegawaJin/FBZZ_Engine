@@ -39,17 +39,23 @@ protected:
     editor::OpData ActionPatch(int code)
     {
         auto binding = editor::OpData::MakeObject();
-        binding.Set("source", editor::OpData("Key")); binding.Set("code", editor::OpData(code));
-        auto bindings = editor::OpData::MakeArray(); bindings.Push(binding);
+        binding.Set("source", editor::OpData("Key"));
+        binding.Set("code", editor::OpData(code));
+        auto bindings = editor::OpData::MakeArray();
+        bindings.Push(binding);
         auto action = editor::OpData::MakeObject();
-        action.Set("name", editor::OpData("TestAction")); action.Set("bindings", bindings);
-        auto actions = editor::OpData::MakeArray(); actions.Push(action);
-        auto patch = editor::OpData::MakeObject(); patch.Set("action", actions);
+        action.Set("name", editor::OpData("TestAction"));
+        action.Set("bindings", bindings);
+        auto actions = editor::OpData::MakeArray();
+        actions.Push(action);
+        auto patch = editor::OpData::MakeObject();
+        patch.Set("action", actions);
         return patch;
     }
     editor::OpResult Configure(const editor::OpData& patch)
     {
-        editor::OpArgs args; args.Set("settings", patch);
+        editor::OpArgs args;
+        args.Set("settings", patch);
         return Invoke("input.bindings.configure", args);
     }
     editor::OperatorRegistry m_registry;
@@ -105,12 +111,15 @@ TEST_F(InputBindingOperatorTest, UnknownNestedFieldsRejectTheWholeEdit)
 TEST_F(InputBindingOperatorTest, EmptyArraysAndExplicitDefaultValuesCanBeAuthored)
 {
     auto axis = editor::OpData::MakeObject();
-    axis.Set("name", editor::OpData("TestAxis")); axis.Set("raw", editor::OpData(false));
+    axis.Set("name", editor::OpData("TestAxis"));
+    axis.Set("raw", editor::OpData(false));
     axis.Set("analog", editor::OpData::MakeArray());
     axis.Set("positive", editor::OpData::MakeArray());
     axis.Set("negative", editor::OpData::MakeArray());
-    auto axes = editor::OpData::MakeArray(); axes.Push(axis);
-    auto patch = editor::OpData::MakeObject(); patch.Set("axis", axes);
+    auto axes = editor::OpData::MakeArray();
+    axes.Push(axis);
+    auto patch = editor::OpData::MakeObject();
+    patch.Set("axis", axes);
 
     const auto result = Configure(patch);
 
@@ -144,7 +153,8 @@ TEST_F(InputBindingOperatorTest, PendingRebindCanBeInspectedCancelledAndCannotBe
 {
     ASSERT_TRUE(Configure(ActionPatch(74)).ok);
     editor::OpArgs args;
-    args.Set("kind", std::string("action")); args.Set("name", std::string("TestAction"));
+    args.Set("kind", std::string("action"));
+    args.Set("name", std::string("TestAction"));
     ASSERT_TRUE(Invoke("input.bindings.rebind", args).ok);
 
     const auto inspected = Invoke("input.bindings.inspect");
@@ -163,7 +173,8 @@ TEST_F(InputBindingOperatorTest, PendingRebindCanBeInspectedCancelledAndCannotBe
 TEST_F(InputBindingOperatorTest, OutOfBandBindingEditPreventsUndoFromReplacingIt)
 {
     ASSERT_TRUE(Configure(ActionPatch(74)).ok);
-    input::InputAction external; external.name = "External";
+    input::InputAction external;
+    external.name = "External";
     ASSERT_TRUE(input::InputActionMap::AddAction(external));
 
     EXPECT_FALSE(m_undo.Undo());

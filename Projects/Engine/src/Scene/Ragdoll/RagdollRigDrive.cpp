@@ -18,8 +18,7 @@ bool ValidBodyDrive(const RagdollBodyDrive& settings)
 {
     const float values[] = {settings.linearFrequency, settings.angularFrequency, settings.linearDampingRatio,
         settings.angularDampingRatio, settings.maxForce, settings.maxTorque, settings.targetVelocityMultiplier};
-    return (settings.space == RagdollDriveSpace::PARENT || settings.space == RagdollDriveSpace::WORLD)
-        && std::all_of(std::begin(values), std::end(values), [](float value) { return std::isfinite(value) && value >= 0.0f; });
+    return (settings.space == RagdollDriveSpace::PARENT || settings.space == RagdollDriveSpace::WORLD) && std::all_of(std::begin(values), std::end(values), [](float value) { return std::isfinite(value) && value >= 0.0f; });
 }
 
 RagdollBodyDrive ResolveDrivePatch(const RagdollBodyDrive& base, const RagdollBodyDrivePatch& patch)

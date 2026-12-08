@@ -162,8 +162,14 @@ void SubmitTextWithAtlas(const CanvasDrawContext& draw,
             }
             // 行末がタグで終わっていると、走査はタグを食べたあと次の行の 1 文字目まで
             // 読み進んでしまう。見た目の変化は残したまま、字だけをここで止める。
-            if (characterStart >= line.end) { cursor = characterStart; break; }
-            if (visibleLimit >= 0 && drawnCharacters >= visibleLimit) { truncatedHere = true; break; }
+            if (characterStart >= line.end) {
+                cursor = characterStart;
+                break;
+            }
+            if (visibleLimit >= 0 && drawnCharacters >= visibleLimit) {
+                truncatedHere = true;
+                break;
+            }
 
             const float glyphScale = baseScale * style.scale;
             if (previousCodePoint != 0) {

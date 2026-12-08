@@ -109,7 +109,10 @@ bool AppendTaaDepthMaterial(std::vector<uint64_t>& witness, const RenderMaterial
     AppendTaaFloat(witness, material.alphaCutoff);
     for (const auto handle : material.textures) {
         AppendTaaHandle(witness, handle);
-        if (!handle.IsValid()) { witness.push_back(0u); continue; }
+        if (!handle.IsValid()) {
+            witness.push_back(0u);
+            continue;
+        }
         const auto* texture = resources.Get(handle);
         if (!texture) {
             return false;
@@ -737,9 +740,15 @@ void PrepareCustomPostProcessing(ResourceManager& resources,
             continue;
         }
         switch (custom.stage) {
-        case CustomPassStage::AfterOpaque: options.customAfterOpaqueIndices.push_back(i); break;
-        case CustomPassStage::SceneHDR:    options.customSceneHdrIndices.push_back(i);    break;
-        case CustomPassStage::PostProcess: options.customPostProcessIndices.push_back(i); break;
+        case CustomPassStage::AfterOpaque:
+            options.customAfterOpaqueIndices.push_back(i);
+            break;
+        case CustomPassStage::SceneHDR:
+            options.customSceneHdrIndices.push_back(i);
+            break;
+        case CustomPassStage::PostProcess:
+            options.customPostProcessIndices.push_back(i);
+            break;
         }
     }
     // マスクの読み取りパスがない場合、RenderGraph はマスク生成を省く。

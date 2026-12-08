@@ -123,7 +123,12 @@ private:
 /// @note Values remain instantaneous; only display rank changes are limited to 10 Hz. Header edits apply immediately.
 class ProfilerDisplayOrder {
 public:
-    void Clear() { m_keys.clear(); m_nextRefreshMs = 0.0; m_signature = -1; }
+    void Clear()
+    {
+        m_keys.clear();
+        m_nextRefreshMs = 0.0;
+        m_signature = -1;
+    }
 
     template<class Row, class Key, class Less>
     void Apply(std::vector<Row>& rows, Key key, Less less, int signature, double nowMs, bool changed = false)

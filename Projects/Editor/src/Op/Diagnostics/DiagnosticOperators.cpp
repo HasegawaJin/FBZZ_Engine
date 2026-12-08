@@ -57,7 +57,8 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                 data.Set("launched", OpData(true));
             }
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     {
         EditorOperator op;
@@ -125,7 +126,8 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
             data.Set("cycleCount", OpData(diff.GetCycleCount()));
             data.Set("text", OpData(FormatMemoryReport(*ctx.resources, diff)));
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
     for (const bool save : {false, true}) {
         EditorOperator op;
@@ -156,7 +158,13 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                     return OpResult::Err("BAD_ARG", "session/serialの組を指定してください。");
                 }
                 bool found = false;
-                for (const auto& frame : context.ctx.profilerHistory->Performance().frames) if (frame->captureSessionId == session && frame->applicationFrameSerial == serial) { text = frame->rendering.planDescription; found = true; break; }
+                for (const auto& frame : context.ctx.profilerHistory->Performance().frames) {
+                    if (frame->captureSessionId == session && frame->applicationFrameSerial == serial) {
+                        text = frame->rendering.planDescription;
+                        found = true;
+                        break;
+                    }
+                }
                 if (!found) {
                     return OpResult::Err("FRAME_NOT_FOUND", "保持されたフレームがありません。");
                 }
@@ -180,7 +188,8 @@ void RegisterDiagnosticOperators(OperatorRegistry& registry)
                 data.Set("path", OpData(util::path_util::ToUtf8(path)));
             }
             return OpResult::Data(std::move(data));
-        }; registry.Register(std::move(op));
+        };
+        registry.Register(std::move(op));
     }
 }
 } // namespace fbzz::editor

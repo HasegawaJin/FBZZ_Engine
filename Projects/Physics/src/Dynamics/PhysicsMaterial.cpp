@@ -12,11 +12,16 @@ namespace fbzz::physics
     float PhysicsMaterial::Combine(PhysicsMaterialCombine mode, float a, float b)
     {
         switch (mode) {
-        case PhysicsMaterialCombine::Average:       return (a + b) * 0.5f;
-        case PhysicsMaterialCombine::GeometricMean: return std::sqrt(a * b);
-        case PhysicsMaterialCombine::Minimum:       return std::min(a, b);
-        case PhysicsMaterialCombine::Multiply:      return a * b;
-        case PhysicsMaterialCombine::Maximum:       return std::max(a, b);
+        case PhysicsMaterialCombine::Average:
+            return (a + b) * 0.5f;
+        case PhysicsMaterialCombine::GeometricMean:
+            return std::sqrt(a * b);
+        case PhysicsMaterialCombine::Minimum:
+            return std::min(a, b);
+        case PhysicsMaterialCombine::Multiply:
+            return a * b;
+        case PhysicsMaterialCombine::Maximum:
+            return std::max(a, b);
         }
         return (a + b) * 0.5f;
     }

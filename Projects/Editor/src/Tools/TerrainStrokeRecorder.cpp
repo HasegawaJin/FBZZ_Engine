@@ -235,10 +235,18 @@ void TerrainStrokeRecorder::Snapshot::Include(const scene::TerrainHeightRegion& 
     }
     edited.Include(region);
     switch (channel) {
-        case TerrainStrokeRecorder::Channel::HEIGHT: heightRegion.Include(region); break;
-        case TerrainStrokeRecorder::Channel::SPLAT: splatRegion.Include(region); break;
-        case TerrainStrokeRecorder::Channel::HOLES: holeRegion.Include(region); break;
-        case TerrainStrokeRecorder::Channel::COUNT: assert(false); return;
+    case TerrainStrokeRecorder::Channel::HEIGHT:
+        heightRegion.Include(region);
+        break;
+    case TerrainStrokeRecorder::Channel::SPLAT:
+        splatRegion.Include(region);
+        break;
+    case TerrainStrokeRecorder::Channel::HOLES:
+        holeRegion.Include(region);
+        break;
+    case TerrainStrokeRecorder::Channel::COUNT:
+        assert(false);
+        return;
     }
     auto& changedRows = rows[static_cast<std::size_t>(channel)];
     if (changedRows.size() <= static_cast<std::size_t>(region.maxZ)) {

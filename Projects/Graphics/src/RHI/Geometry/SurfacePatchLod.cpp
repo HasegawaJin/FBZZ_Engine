@@ -379,10 +379,14 @@ const Node* Neighbor(const LeafMap& leaves, uint32_t maxDepth, const Node& node,
     const int middleX = beginX + span / 2;
     const int middleZ = beginZ + span / 2;
     switch (edge) {
-    case 0: return FindLeaf(leaves, maxDepth, beginX - 1, middleZ);
-    case 1: return FindLeaf(leaves, maxDepth, beginX + span, middleZ);
-    case 2: return FindLeaf(leaves, maxDepth, middleX, beginZ - 1);
-    default: return FindLeaf(leaves, maxDepth, middleX, beginZ + span);
+    case 0:
+        return FindLeaf(leaves, maxDepth, beginX - 1, middleZ);
+    case 1:
+        return FindLeaf(leaves, maxDepth, beginX + span, middleZ);
+    case 2:
+        return FindLeaf(leaves, maxDepth, middleX, beginZ - 1);
+    default:
+        return FindLeaf(leaves, maxDepth, middleX, beginZ + span);
     }
 }
 
@@ -489,7 +493,10 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
         if (score <= 1.0) {
             return true;
         }
-        if (node.depth >= settings.maxDepth) { result.qualityLimited = true; return true; }
+        if (node.depth >= settings.maxDepth) {
+            result.qualityLimited = true;
+            return true;
+        }
         candidates.push({ score, NodeKey(node) });
         return true;
     };
@@ -574,7 +581,10 @@ void SurfacePatchSelectionCache::Store(const SurfacePatchSurface& surface,
     const SurfacePatchLodSettings& settings, const SurfacePatchView& view,
     const SurfacePatchSelection& selection)
 {
-    if (!CacheableInput(surface, settings, view)) { Clear(); return; }
+    if (!CacheableInput(surface, settings, view)) {
+        Clear();
+        return;
+    }
     if (selection.patches.size() > MAX_CACHED_PATCHES) {
         return;
     }
@@ -645,8 +655,10 @@ SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& o
             || (sameView && slot.key.sceneGeneration != key.sceneGeneration))) {
             if (slot.inUse) {
                 slot.discardOnReturn = true;
+            } else {
+                slot.cache.Clear();
+                slot.occupied = false;
             }
-            else { slot.cache.Clear(); slot.occupied = false; }
         }
         if (sameView && slot.inUse) {
             busyView = true;
@@ -660,7 +672,10 @@ SurfacePatchSelectionCacheOwner::Lease::Lease(SurfacePatchSelectionCacheOwner& o
         if (slot.inUse) {
             continue;
         }
-        if (slot.occupied && slot.key == key) { chosen = &slot; break; }
+        if (slot.occupied && slot.key == key) {
+            chosen = &slot;
+            break;
+        }
         if (!chosen || (!slot.occupied && chosen->occupied)
             || (slot.occupied == chosen->occupied && slot.lastUse < chosen->lastUse)) {
             chosen = &slot;
@@ -704,7 +719,10 @@ SurfacePatchSelectionCacheOwner::Lease SurfacePatchSelectionCacheOwner::Borrow(
 void SurfacePatchSelectionCacheOwner::Clear()
 {
     for (auto& slot : m_slots) {
-        if (slot.inUse) { slot.discardOnReturn = true; continue; }
+        if (slot.inUse) {
+            slot.discardOnReturn = true;
+            continue;
+        }
         slot.cache.Clear();
         slot.occupied = false;
     }

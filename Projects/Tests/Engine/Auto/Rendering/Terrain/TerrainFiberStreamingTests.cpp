@@ -161,7 +161,9 @@ protected:
         auto& device = otherRenderer ? *otherRenderer : m_renderer;
         if (advance) {
             resources.Lifetime().AdvanceFrame();
-            if (advanceSimulationTime) ++m_frame;
+            if (advanceSimulationTime) {
+                ++m_frame;
+            }
         }
         renderer::Camera camera;
         camera.m_position = {cameraX, 3.0f, cameraZ};
@@ -169,9 +171,14 @@ protected:
         camera.LookAt({cameraX, 0, cameraZ + 40.0f});
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.time = m_time; context.deltaTime = m_deltaTime;
+        scene::RenderPassContext context(m_scene, device, resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
+        context.time = m_time;
+        context.deltaTime = m_deltaTime;
         m_output = {};
-        if (extractTerrain) scene::CollectTerrainInputs(context, m_output);
+        if (extractTerrain) {
+            scene::CollectTerrainInputs(context, m_output);
+        }
         scene::CollectFiberInputs(context, m_output);
     }
 
@@ -237,7 +244,10 @@ protected:
         camera.LookAt({cameraX, 0, cameraZ + 40.0f});
         renderer::RenderSettings settings;
         renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.time = m_time; context.deltaTime = m_deltaTime;
+        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
+        context.time = m_time;
+        context.deltaTime = m_deltaTime;
         m_output = {};
         TerrainFiberMeasurement result;
         const auto terrainStart = std::chrono::steady_clock::now();
@@ -256,7 +266,9 @@ protected:
         result.patches = m_output.fibers.size();
         for (const auto& input : m_output.fibers) {
             result.roots += input.blades.m_bladeCount;
-            if (const auto* buffer = m_resources->Get(input.blades.m_blades)) result.rootBufferBytes += buffer->GetSize();
+            if (const auto* buffer = m_resources->Get(input.blades.m_blades)) {
+                result.rootBufferBytes += buffer->GetSize();
+            }
         }
         result.liveBuffers = m_renderer.m_buffersAlive;
         result.liveStructured = m_renderer.m_structuredAlive;
@@ -330,7 +342,9 @@ protected:
 
         std::vector<renderer::ResourceHandle<renderer::StructuredBufferTag>> firstView;
         for (const auto& input : m_output.fibers)
-            if (input.blades.m_blades.IsValid()) firstView.push_back(input.blades.m_blades);
+            if (input.blades.m_blades.IsValid()) {
+                firstView.push_back(input.blades.m_blades);
+            }
         const auto secondView = Extract(1536, 1536, false);
         ASSERT_GT(secondView.roots, 0u);
         for (const auto handle : firstView) EXPECT_NE(m_resources->Get(handle), nullptr);
@@ -390,14 +404,18 @@ TEST_F(TerrainFiberStreamingTest, CapsuleContactsUseColliderCenterRotationAndNon
     actor.transform.rotation = math::Quaternion::FromAxisAngle(math::Vector3::FORWARD, 1.57079632679f);
     actor.AddComponent<scene::FiberInteractorComponent>();
     auto& capsule = actor.AddComponent<scene::CapsuleColliderComponent>();
-    capsule.center = {1, 0, 0}; capsule.radius = 0.5f; capsule.halfHeight = 0.4f;
+    capsule.center = {1, 0, 0};
+    capsule.radius = 0.5f;
+    capsule.halfHeight = 0.4f;
     scene::FlushWorldTransforms(m_scene);
     ExtractContractFrame(16, 16);
     size_t found = 0;
     for (const auto& input : m_output.fibers) for (uint32_t i = 0; i < input.contacts.m_count; ++i) {
         const auto& center = input.contacts.m_centers[i];
-        EXPECT_NEAR(center.x, 16, 1.0e-4f); EXPECT_NEAR(center.y, -2, 1.0e-4f);
-        EXPECT_NEAR(center.z, 16, 1.0e-4f); EXPECT_FLOAT_EQ(center.w, 1);
+        EXPECT_NEAR(center.x, 16, 1.0e-4f);
+        EXPECT_NEAR(center.y, -2, 1.0e-4f);
+        EXPECT_NEAR(center.z, 16, 1.0e-4f);
+        EXPECT_FLOAT_EQ(center.w, 1);
         EXPECT_FLOAT_EQ(input.contacts.m_times[i].w, 1);
         EXPECT_NEAR(input.contacts.m_extents[i].x, -1.2f, 1.0e-4f);
         EXPECT_NEAR(input.contacts.m_extents[i].y, 0, 1.0e-4f);
@@ -411,11 +429,13 @@ TEST_F(TerrainFiberStreamingTest, BoxContactsKeepOrientedDimensionsAndColliderCe
 {
     CreateTerrain(65, 0.2f);
     auto& actor = m_scene.CreateGameObject("Oriented box contact");
-    actor.transform.position = {16, 1, 16}; actor.transform.scale = {2, 3, 4};
+    actor.transform.position = {16, 1, 16};
+    actor.transform.scale = {2, 3, 4};
     actor.transform.rotation = math::Quaternion::FromAxisAngle(math::Vector3::UP, 1.57079632679f);
     actor.AddComponent<scene::FiberInteractorComponent>();
     auto& box = actor.AddComponent<scene::BoxColliderComponent>();
-    box.size = {2, 4, 6}; box.center = {1, 0, 0};
+    box.size = {2, 4, 6};
+    box.center = {1, 0, 0};
     scene::FlushWorldTransforms(m_scene);
     ExtractContractFrame(16, 16);
     size_t found = 0;
@@ -445,15 +465,20 @@ TEST_F(TerrainFiberStreamingTest, DistantActorsCannotEvictNearbyContactsAndEmpty
     ExtractContractFrame(16, 16);
     size_t nearby = 0, empty = 0;
     for (const auto& input : m_output.fibers) {
-        if (input.contacts.m_count == 0) ++empty;
+        if (input.contacts.m_count == 0) {
+            ++empty;
+        }
         for (uint32_t i = 0; i < input.contacts.m_count; ++i) {
             const auto& center = input.contacts.m_centers[i];
-            if (center.x == 16) ++nearby;
+            if (center.x == 16) {
+                ++nearby;
+            }
             const math::Vector3 position{center.x, center.y, center.z};
             EXPECT_LE((position - input.boundsCenter).Length(), input.boundsRadius + center.w + 0.001f);
         }
     }
-    EXPECT_GT(nearby, 0u); EXPECT_GT(empty, 0u);
+    EXPECT_GT(nearby, 0u);
+    EXPECT_GT(empty, 0u);
 }
 
 /// @brief Contacts above the grass do not leak across heights.
@@ -467,7 +492,8 @@ TEST_F(TerrainFiberStreamingTest, ContactsAboveTheGrassDoNotLeakAcrossHeights)
     ExtractContractFrame(16, 16);
     ASSERT_FALSE(m_output.fibers.empty());
     for (const auto& input : m_output.fibers) {
-        EXPECT_EQ(input.contacts.m_count, 0u); EXPECT_EQ(input.contacts.m_previousCount, 0u);
+        EXPECT_EQ(input.contacts.m_count, 0u);
+        EXPECT_EQ(input.contacts.m_previousCount, 0u);
     }
 }
 
@@ -512,10 +538,16 @@ TEST_F(TerrainFiberStreamingTest, ContactSnapshotsAreSharedAcrossViewsAndRecover
     m_time = 1.1f;
     ExtractContractFrame(16, 16);
     size_t previous = 0;
-    for (const auto& input : m_output.fibers) { EXPECT_EQ(input.contacts.m_count, 0u); previous += input.contacts.m_previousCount; }
+    for (const auto& input : m_output.fibers) {
+        EXPECT_EQ(input.contacts.m_count, 0u);
+        previous += input.contacts.m_previousCount;
+    }
     EXPECT_GT(previous, 0u);
     ExtractContractFrame(16, 16);
-    for (const auto& input : m_output.fibers) { EXPECT_EQ(input.contacts.m_count, 0u); EXPECT_EQ(input.contacts.m_previousCount, 0u); }
+    for (const auto& input : m_output.fibers) {
+        EXPECT_EQ(input.contacts.m_count, 0u);
+        EXPECT_EQ(input.contacts.m_previousCount, 0u);
+    }
 }
 
 /// @brief Checks fast motion stamps intermediate contacts without regenerating grass roots.
@@ -580,7 +612,8 @@ TEST_F(TerrainFiberStreamingTest, StationaryRotatedBoxDoesNotAccumulateDuplicate
     for (int frame = 0; frame < 200; ++frame) ExtractContractFrame(16, 16);
     size_t count = 0;
     for (const auto& input : m_output.fibers) {
-        EXPECT_LE(input.contacts.m_count, 1u); count += input.contacts.m_count;
+        EXPECT_LE(input.contacts.m_count, 1u);
+        count += input.contacts.m_count;
     }
     EXPECT_GT(count, 0u);
 }
@@ -896,7 +929,9 @@ TEST_F(TerrainFiberStreamingTest, MirroredNonuniformTerrainUsesExactWorldSpaceLo
         const int worldZ = 512 + (z + 4) * 2;
         const float distanceSquared = static_cast<float>((worldX - 512) * (worldX - 512)
             + (worldZ - 640) * (worldZ - 640) + 9);
-        if (distanceSquared < 80.0f * 80.0f) expected.emplace(worldX, worldZ);
+        if (distanceSquared < 80.0f * 80.0f) {
+            expected.emplace(worldX, worldZ);
+        }
     }
     const auto actual = Snapshot();
     ASSERT_FALSE(expected.empty());
@@ -943,7 +978,11 @@ TEST_F(TerrainFiberStreamingTest, AlpineNativeMeshesAndPlacementTemplatesLoadThr
     ASSERT_FALSE(error) << error.message();
     asset::AssetManager::UnloadAll();
     asset::AssetManager::Init(*m_resources, assets.generic_string() + "/");
-    struct ExpectedMesh { const char* name; uint32_t vertices; float minimumHeight, maximumHeight; };
+    struct ExpectedMesh {
+        const char* name;
+        uint32_t vertices;
+        float minimumHeight, maximumHeight;
+    };
     const ExpectedMesh expected[] = {
         {"AlpinePineTrunk.mesh", 432, 5.0f, 8.9f},
         {"AlpinePineNeedles.mesh", 3024, 8.8f, 9.0f},
@@ -1074,8 +1113,10 @@ TEST_F(TerrainFiberStreamingTest, IndexedRuntimePlacementsObserveEditsReloadUnlo
     const auto guid = asset::AssetDatabase::GuidFromPath(disk);
     const auto reference = asset::DecodeGuidRef("guid:" + guid);
     ASSERT_EQ(reference, "Assets/Trees.meshinstances");
-    const auto* first = asset::ResolveMeshInstanceDefinition(reference); ASSERT_NE(first, nullptr);
-    const auto retained = first->Snapshot(); ASSERT_NE(retained, nullptr);
+    const auto* first = asset::ResolveMeshInstanceDefinition(reference);
+    ASSERT_NE(first, nullptr);
+    const auto retained = first->Snapshot();
+    ASSERT_NE(retained, nullptr);
     EXPECT_EQ(asset::ResolveMeshInstanceDefinition(reference)->Snapshot(), retained);
     std::string resolved;
     auto* loaded = asset::LoadMeshInstancesReference(reference, &resolved);
@@ -1096,8 +1137,10 @@ TEST_F(TerrainFiberStreamingTest, IndexedRuntimePlacementsObserveEditsReloadUnlo
     EXPECT_FLOAT_EQ(asset::ResolveMeshInstanceDefinition("Assets/./Trees.meshinstances")->Snapshot()->placements[0].position.x, 9);
     const auto moved = m_temp.File("Assets/Moved.meshinstances").generic_string();
     std::error_code error;
-    std::filesystem::rename(disk, moved, error); ASSERT_FALSE(error);
-    std::filesystem::rename(disk + ".meta", moved + ".meta", error); ASSERT_FALSE(error);
+    std::filesystem::rename(disk, moved, error);
+    ASSERT_FALSE(error);
+    std::filesystem::rename(disk + ".meta", moved + ".meta", error);
+    ASSERT_FALSE(error);
     asset::AssetDatabase::OnAssetMoved(disk, moved);
     ASSERT_NE(asset::ResolveMeshInstanceDefinition(reference), nullptr);
     EXPECT_FLOAT_EQ(asset::ResolveMeshInstanceDefinition("guid:" + guid)->Snapshot()->placements[0].position.x, 9);
@@ -1122,10 +1165,14 @@ TEST_F(TerrainFiberStreamingTest, RuntimePlacementCacheSeparatesProjectsAndFaile
         const auto disk = m_temp.File(std::string(project) + "/Assets/Trees.meshinstances").generic_string();
         ASSERT_TRUE(authored.instances.Replace(parts, heights, placements));
         ASSERT_TRUE(asset::SaveMeshInstancesAsset(disk, authored));
-        asset::AssetManager::UnloadAll(); asset::AssetManager::Init(*m_resources, directory);
-        const auto* current = asset::ResolveMeshInstanceDefinition("Assets/Trees.meshinstances"); ASSERT_NE(current, nullptr);
+        asset::AssetManager::UnloadAll();
+        asset::AssetManager::Init(*m_resources, directory);
+        const auto* current = asset::ResolveMeshInstanceDefinition("Assets/Trees.meshinstances");
+        ASSERT_NE(current, nullptr);
         EXPECT_FLOAT_EQ(current->Snapshot()->placements[0].position.x, placements[0].position.x);
-        if (!retained) retained = current->Snapshot();
+        if (!retained) {
+            retained = current->Snapshot();
+        }
         placements[0].position.x = 8;
     }
     EXPECT_FLOAT_EQ(retained->placements[0].position.x, 2);
@@ -1140,36 +1187,54 @@ TEST_F(TerrainFiberStreamingTest, TerrainRuntimeMaterialHandlesKeepCurrentAuthor
 {
     m_renderer.m_captureStructuredBytes = true;
     const auto disk = m_temp.File("First/Assets/Ground.mat").generic_string();
-    asset::MaterialAssetAuthoring authored; authored.params["roughness"] = {0.7f};
+    asset::MaterialAssetAuthoring authored;
+    authored.params["roughness"] = {0.7f};
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(disk, authored));
     asset::AssetManager::UnloadAll();
     asset::AssetManager::Init(*m_resources, m_temp.File("First/Assets").generic_string());
     CreateTerrain(3, 0);
-    auto* terrain = m_scene.GetComponent<scene::TerrainComponent>(m_terrainId); ASSERT_NE(terrain, nullptr);
+    auto* terrain = m_scene.GetComponent<scene::TerrainComponent>(m_terrainId);
+    ASSERT_NE(terrain, nullptr);
     terrain->layerMaterials = {"Assets/Ground.mat", "Assets/Ground.mat"};
     const auto readRoughness = [&] {
-        renderer::Camera camera; renderer::RenderSettings settings; renderer::RenderPassHandles handles;
-        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles); context.frameCount = m_frame; context.time = m_time; context.deltaTime = m_deltaTime;
-        renderer::EffectRenderInputs output; scene::CollectTerrainInputs(context, output);
+        renderer::Camera camera;
+        renderer::RenderSettings settings;
+        renderer::RenderPassHandles handles;
+        scene::RenderPassContext context(m_scene, m_renderer, *m_resources, camera, settings, {}, UINT32_MAX, handles);
+        context.frameCount = m_frame;
+        context.time = m_time;
+        context.deltaTime = m_deltaTime;
+        renderer::EffectRenderInputs output;
+        scene::CollectTerrainInputs(context, output);
         EXPECT_EQ(output.terrains.size(), 1u);
         for (const auto& [buffer, bytes] : m_renderer.m_structuredBytes) {
             if (buffer->GetStride() != sizeof(renderer::TerrainLayerGpu) || buffer->GetElementCount() != 2) {
                 continue;
             }
-            renderer::TerrainLayerGpu layer{}; std::memcpy(&layer, bytes.data(), sizeof(layer)); return layer.roughness;
+            renderer::TerrainLayerGpu layer{};
+            std::memcpy(&layer, bytes.data(), sizeof(layer));
+            return layer.roughness;
         }
-        ADD_FAILURE() << "Terrain layer GPU payload is missing"; return -1.0f;
+        ADD_FAILURE() << "Terrain layer GPU payload is missing";
+        return -1.0f;
     };
-    EXPECT_FLOAT_EQ(readRoughness(), 0.7f); EXPECT_FLOAT_EQ(readRoughness(), 0.7f);
-    auto* loaded = asset::AssetManager::LoadAndGet<asset::MaterialAsset>("Assets/Ground.mat"); ASSERT_NE(loaded, nullptr);
+    EXPECT_FLOAT_EQ(readRoughness(), 0.7f);
+    EXPECT_FLOAT_EQ(readRoughness(), 0.7f);
+    auto* loaded = asset::AssetManager::LoadAndGet<asset::MaterialAsset>("Assets/Ground.mat");
+    ASSERT_NE(loaded, nullptr);
     const auto retained = loaded->ReadAuthoring();
-    authored.params["roughness"] = {0.2f}; loaded->ReplaceAuthoring(authored);
+    authored.params["roughness"] = {0.2f};
+    loaded->ReplaceAuthoring(authored);
     EXPECT_FLOAT_EQ(readRoughness(), 0.2f);
     EXPECT_FLOAT_EQ(retained->Data().params.at("roughness")[0], 0.7f);
-    authored.params["roughness"] = {0.4f}; ASSERT_TRUE(asset::SaveMaterialAssetToFile(disk, authored));
-    ASSERT_GT(asset::AssetManager::ReloadPath(disk), 0); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
-    asset::AssetManager::Unload<asset::MaterialAsset>("Assets/Ground.mat"); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
-    m_resources->Lifetime().Reset(); EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
+    authored.params["roughness"] = {0.4f};
+    ASSERT_TRUE(asset::SaveMaterialAssetToFile(disk, authored));
+    ASSERT_GT(asset::AssetManager::ReloadPath(disk), 0);
+    EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
+    asset::AssetManager::Unload<asset::MaterialAsset>("Assets/Ground.mat");
+    EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
+    m_resources->Lifetime().Reset();
+    EXPECT_FLOAT_EQ(readRoughness(), 0.4f);
     authored.params["roughness"] = {0.9f};
     ASSERT_TRUE(asset::SaveMaterialAssetToFile(m_temp.File("Second/Assets/Ground.mat").generic_string(), authored));
     asset::AssetManager::UnloadAll();

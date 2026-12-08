@@ -58,11 +58,17 @@ public:
         // この長さで表せる最小値を下回るコードポイントは、冗長符号化として扱う。
         char32_t    minimum = 0;
         if (lead < 0xE0u) {
-            length = 2; result = lead & 0x1Fu; minimum = 0x80u;
+            length = 2;
+            result = lead & 0x1Fu;
+            minimum = 0x80u;
         } else if (lead < 0xF0u) {
-            length = 3; result = lead & 0x0Fu; minimum = 0x800u;
+            length = 3;
+            result = lead & 0x0Fu;
+            minimum = 0x800u;
         } else if (lead < 0xF8u) {
-            length = 4; result = lead & 0x07u; minimum = 0x10000u;
+            length = 4;
+            result = lead & 0x07u;
+            minimum = 0x10000u;
         } else {
             ++offset;
             return UTF8_REPLACEMENT_CHAR;

@@ -95,7 +95,10 @@ TEST_F(RayLightExtractionTest, RayInputPreservesRawAreaValuesAndDeclaredCookieBe
     auto& light = go.AddComponent<scene::LightComponent>();
     light.type = scene::LightComponent::Type::Area;
     light.castShadows = false;
-    light.areaWidth = -2; light.areaHeight = 0; light.range = -1; light.intensity = -3;
+    light.areaWidth = -2;
+    light.areaHeight = 0;
+    light.range = -1;
+    light.intensity = -3;
     light.cookiePath = "unready-cookie.png";
     go.layer = -1;
     renderer::Camera camera;

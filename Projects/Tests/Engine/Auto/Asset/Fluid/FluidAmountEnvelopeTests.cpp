@@ -32,7 +32,10 @@ using fluid::FluidForce;
 using fluid::FluidForceType;
 using fluid::FluidSource;
 
-float Length(const math::Vector3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+float Length(const math::Vector3& v)
+{
+    return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+}
 
 fluid::FluidAmount Envelope(std::vector<FluidAmountKey> keys)
 {

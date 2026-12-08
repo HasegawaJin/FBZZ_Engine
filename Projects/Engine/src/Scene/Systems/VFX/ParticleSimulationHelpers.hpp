@@ -5,7 +5,11 @@
 #pragma once
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
 #include <Engine/Scene/Components/Particles/ParticleGpuSimulation.hpp>
-namespace fbzz::scene { class GameObject; struct AnimatorComponent; struct Transform; }
+namespace fbzz::scene {
+class GameObject;
+struct AnimatorComponent;
+struct Transform;
+}
 namespace fbzz::scene::particle_simulation_detail {
 /// @brief 粒子の設定値の下限丸めと、材質 (.mat) の CPU 設定の取り込みを行う。GPU を確保せず時刻を進めない。
 /// @param[in,out] emitter 同期するエミッター。settings は丸めるだけで、.mat の内容は runtime へ書く。

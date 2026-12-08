@@ -27,11 +27,15 @@ namespace {
 float ApplyEasing(float t, UIEasingType easing)
 {
     switch (easing) {
-    case UIEasingType::EaseIn:    return t * t;
-    case UIEasingType::EaseOut:   return 1.0f - (1.0f - t) * (1.0f - t);
-    case UIEasingType::EaseInOut: return t < 0.5f ? 2.0f * t * t : 1.0f - 2.0f * (1.0f - t) * (1.0f - t);
+    case UIEasingType::EaseIn:
+        return t * t;
+    case UIEasingType::EaseOut:
+        return 1.0f - (1.0f - t) * (1.0f - t);
+    case UIEasingType::EaseInOut:
+        return t < 0.5f ? 2.0f * t * t : 1.0f - 2.0f * (1.0f - t) * (1.0f - t);
     // 線形
-    default: return t;
+    default:
+        return t;
     }
 }
 

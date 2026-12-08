@@ -7,7 +7,10 @@
 #include <Engine/Scene/Components/VFX/TrailComponent.hpp>
 #include <cstdint>
 
-namespace fbzz::scene { class Scene; class GameObject; }
+namespace fbzz::scene {
+class Scene;
+class GameObject;
+}
 
 namespace fbzz::scene::trail_extraction_detail {
 

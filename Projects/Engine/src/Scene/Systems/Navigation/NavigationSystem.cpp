@@ -82,7 +82,10 @@ PathWithLinks BuildPathWithLinks(
 
         bool hasPortal = false;
         for (const auto& p : navMesh.Polygons()[static_cast<size_t>(fromPoly)].portals)
-            if (p.neighbor == toPoly) { hasPortal = true; break; }
+            if (p.neighbor == toPoly) {
+                hasPortal = true;
+                break;
+            }
         if (hasPortal) {
             continue;
         }
@@ -555,7 +558,8 @@ void NavigationSystem::Update(SystemContext& ctx)
 
             ++agent->currentWaypoint;
             target = agent->path[agent->currentWaypoint];
-            toTarget = target - pos; toTarget.y = 0.0f;
+            toTarget = target - pos;
+            toTarget.y = 0.0f;
             distance = toTarget.Length();
         }
 
@@ -590,8 +594,9 @@ void NavigationSystem::Update(SystemContext& ctx)
                     float weight = 1.0f;
                     if (other->avoidancePriority > agent->avoidancePriority) {
                         weight = 1.5f;
+                    } else if (other->avoidancePriority < agent->avoidancePriority) {
+                        weight = 0.5f;
                     }
-                    else if (other->avoidancePriority < agent->avoidancePriority) weight = 0.5f;
                     avoidance += diff * (((minDist - d) / d) * weight);
                 }
             }

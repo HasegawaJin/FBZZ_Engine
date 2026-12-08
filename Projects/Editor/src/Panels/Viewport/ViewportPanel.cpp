@@ -351,10 +351,14 @@ void DrawGameViewportAspectControl(EditorContext& ctx)
 const char* GetPlayFocusModeLabel(EditorContext::PlayFocusMode mode)
 {
     switch (mode) {
-    case EditorContext::PlayFocusMode::Focused:   return "Play Focused";
-    case EditorContext::PlayFocusMode::Maximized: return "Play Maximized";
-    case EditorContext::PlayFocusMode::Unfocused: return "Play Unfocused";
-    default:                                      return "Play Maximized";
+    case EditorContext::PlayFocusMode::Focused:
+        return "Play Focused";
+    case EditorContext::PlayFocusMode::Maximized:
+        return "Play Maximized";
+    case EditorContext::PlayFocusMode::Unfocused:
+        return "Play Unfocused";
+    default:
+        return "Play Maximized";
     }
 }
 

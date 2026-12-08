@@ -30,7 +30,10 @@ bool IsTransferScopeAllowed(const ManagedBridgeRequest& request)
 }
 
 util::SaveStore& Store(ManagedBridgeOp operation)
-{ auto& app = core::Application::Get(); return operation == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore(); }
+{
+    auto& app = core::Application::Get();
+    return operation == ManagedBridgeOp::SERVICE_CONFIG ? app.GetConfigStore() : app.GetSaveStore();
+}
 } // namespace
 struct ManagedStoreTransfers::Impl {
     struct Reception {
@@ -72,7 +75,8 @@ ManagedBridgeStatus ManagedStoreTransfers::Begin(Scene& scene, GameObject& targe
     reception.bytes.reserve(static_cast<size_t>(reception.expected));
     const uint64_t token = m_impl->next++;
     m_impl->receptions.emplace(token, std::move(reception));
-    result = {}; result.integer = static_cast<int64_t>(token);
+    result = {};
+    result.integer = static_cast<int64_t>(token);
     return ManagedBridgeStatus::OK;
 }
 ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target, const ManagedBridgeRequest& request, ManagedServiceResult& result)
@@ -80,7 +84,9 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
     if (!IsTransferScopeAllowed(request) || request.flags || !request.input || request.inputBytes < 8) {
         return ManagedBridgeStatus::INVALID_SCOPE;
     }
-    std::string_view bytes(request.input, request.inputBytes); size_t position = 0; uint64_t token = 0;
+    std::string_view bytes(request.input, request.inputBytes);
+    size_t position = 0;
+    uint64_t token = 0;
     if (!ReadManagedValue(bytes, position, token)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -96,31 +102,43 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
     }
     auto& store = Store(request.op);
     if (store.GetRevision() != reception.revision || store.GetPath() != reception.path) {
-        m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT;
+        m_impl->receptions.erase(found);
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (request.index == SelectorNumber(StoreSelector::CANCEL_TRANSFER)) {
         if (bytes.size() != 8) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        m_impl->receptions.erase(found); result = {}; return ManagedBridgeStatus::OK;
+        m_impl->receptions.erase(found);
+        result = {};
+        return ManagedBridgeStatus::OK;
     }
     if (request.index == SelectorNumber(StoreSelector::SEND_TRANSFER_CHUNK)) {
-        uint64_t offset = 0; uint32_t count = 0, reserved = 0;
+        uint64_t offset = 0;
+        uint32_t count = 0, reserved = 0;
         if (!ReadManagedValue(bytes, position, offset) || !ReadManagedValue(bytes, position, count) || !ReadManagedValue(bytes, position, reserved)
             || reserved || !count || count > 65536U - 24U || bytes.size() - position != count || offset != reception.bytes.size()
             || offset > reception.expected || count > reception.expected - offset) {
-            m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT;
+            m_impl->receptions.erase(found);
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         auto next = reception.utf8;
-        if (!next.Push(bytes.substr(position))) { m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; }
-        reception.bytes.append(bytes.substr(position)); reception.utf8 = next;
-        result = {}; result.integer = static_cast<int64_t>(reception.bytes.size()); return ManagedBridgeStatus::OK;
+        if (!next.Push(bytes.substr(position))) {
+            m_impl->receptions.erase(found);
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
+        }
+        reception.bytes.append(bytes.substr(position));
+        reception.utf8 = next;
+        result = {};
+        result.integer = static_cast<int64_t>(reception.bytes.size());
+        return ManagedBridgeStatus::OK;
     }
     if (request.index != SelectorNumber(StoreSelector::COMMIT_TRANSFER) || bytes.size() != 8) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (reception.bytes.size() != reception.expected || !reception.utf8.IsComplete()) {
-        m_impl->receptions.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT;
+        m_impl->receptions.erase(found);
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     const bool committed = reception.type.empty()
         ? store.CommitString(reception.key, std::move(reception.bytes), reception.revision, reception.path)
@@ -129,12 +147,20 @@ ManagedBridgeStatus ManagedStoreTransfers::Run(Scene& scene, GameObject& target,
     if (!committed) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    result = {}; result.integer = 1; return ManagedBridgeStatus::OK;
+    result = {};
+    result.integer = 1;
+    return ManagedBridgeStatus::OK;
 }
 void ManagedStoreTransfers::CancelOwner(uint64_t owner)
-{ std::erase_if(m_impl->receptions, [owner](const auto& entry) { return entry.second.owner == owner; }); }
+{
+    std::erase_if(m_impl->receptions, [owner](const auto& entry) { return entry.second.owner == owner; });
+}
 void ManagedStoreTransfers::RetireGeneration(uint64_t generation)
-{ std::erase_if(m_impl->receptions, [generation](const auto& entry) { return entry.second.generation == generation; }); }
+{
+    std::erase_if(m_impl->receptions, [generation](const auto& entry) { return entry.second.generation == generation; });
+}
 void ManagedStoreTransfers::EndCall(uint64_t call)
-{ std::erase_if(m_impl->receptions, [call](const auto& entry) { return entry.second.call == call; }); }
+{
+    std::erase_if(m_impl->receptions, [call](const auto& entry) { return entry.second.call == call; });
+}
 } // namespace fbzz::scene::managed_detail

@@ -363,7 +363,7 @@ void PushSnapUndo(EditorContext& ctx, const char* description)
     };
     ctx.undoStack->Push(std::make_unique<LambdaCommand>(
         description,
-        [applyAll, after]()  { applyAll(after); },
+        [applyAll, after]() { applyAll(after); },
         [applyAll, before]() { applyAll(before); }));
     if (markDirty) {
         markDirty();

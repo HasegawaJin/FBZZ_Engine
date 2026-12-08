@@ -59,9 +59,12 @@ std::string_view StripSubmeshSuffix(std::string_view value)
 std::string_view StreamTypeNameOf(SceneAssetKind kind)
 {
     switch (kind) {
-    case SceneAssetKind::Texture:  return asset::AssetStreamTypeName<asset::TextureAsset>();
-    case SceneAssetKind::Model:    return asset::AssetStreamTypeName<asset::Model>();
-    case SceneAssetKind::Material: return asset::AssetStreamTypeName<asset::MaterialAsset>();
+    case SceneAssetKind::Texture:
+        return asset::AssetStreamTypeName<asset::TextureAsset>();
+    case SceneAssetKind::Model:
+        return asset::AssetStreamTypeName<asset::Model>();
+    case SceneAssetKind::Material:
+        return asset::AssetStreamTypeName<asset::MaterialAsset>();
     }
     return {};
 }
@@ -89,8 +92,9 @@ std::optional<SceneAssetReference> ClassifySceneAssetReference(
         const std::string_view stripped = StripSubmeshSuffix(hint);
         if (!stripped.empty()) {
             kind = KindOfPath(stripped);
+        } else if (pathOfGuid) {
+            kind = KindOfPath(pathOfGuid(guidPart));
         }
-        else if (pathOfGuid) kind = KindOfPath(pathOfGuid(guidPart));
         reference = std::string(guidPart);
         if (!stripped.empty()) {
             reference += "|" + std::string(stripped);
@@ -120,7 +124,10 @@ std::vector<SceneAssetReference> CollectSceneAssetReferences(
             i = end == std::string_view::npos ? sceneText.size() : end + 1;
             continue;
         }
-        if (quote != '"' && quote != '\'') { ++i; continue; }
+        if (quote != '"' && quote != '\'') {
+            ++i;
+            continue;
+        }
         std::string value;
         std::size_t j = i + 1;
         for (; j < sceneText.size() && sceneText[j] != quote && sceneText[j] != '\n'; ++j) {

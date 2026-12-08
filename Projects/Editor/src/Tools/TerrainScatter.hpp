@@ -12,7 +12,10 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::scene { struct TerrainComponent; struct Transform; }
+namespace fbzz::scene {
+struct TerrainComponent;
+struct Transform;
+}
 namespace fbzz::editor {
 class OperatorRegistry;
 class OpArgs;
@@ -57,7 +60,10 @@ struct TerrainScatterBrush {
 };
 
 enum class TerrainPaintReason { ACCEPTED, DENSITY, HOLE, HEIGHT, SLOPE, LAYER, WATER, PATH, OBSTACLE, SPACING, OCCUPIED, CELL_BUDGET, COUNT };
-struct TerrainPaintDiagnosticPoint { math::Vector3 position; TerrainPaintReason reason; };
+struct TerrainPaintDiagnosticPoint {
+    math::Vector3 position;
+    TerrainPaintReason reason;
+};
 struct TerrainPaintDiagnostics {
     std::array<size_t, static_cast<size_t>(TerrainPaintReason::COUNT)> counts{};
     std::array<size_t, TERRAIN_SCATTER_PALETTE_LIMIT> sources{};

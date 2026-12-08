@@ -13,8 +13,18 @@
 namespace fbzz::tests {
 class VelocityFieldAtlasOwnershipTest : public testkit::EngineFixture {
 protected:
-    void SetUp() override { EngineFixture::SetUp(); m_frame = Time::frameCount; asset::VelocityFieldAtlas::Reset(); }
-    void TearDown() override { asset::VelocityFieldAtlas::Reset(); Time::frameCount = m_frame; EngineFixture::TearDown(); }
+    void SetUp() override
+    {
+        EngineFixture::SetUp();
+        m_frame = Time::frameCount;
+        asset::VelocityFieldAtlas::Reset();
+    }
+    void TearDown() override
+    {
+        asset::VelocityFieldAtlas::Reset();
+        Time::frameCount = m_frame;
+        EngineFixture::TearDown();
+    }
     fluid::VectorFieldAsset MakeField()
     {
         fluid::VectorFieldAsset field;

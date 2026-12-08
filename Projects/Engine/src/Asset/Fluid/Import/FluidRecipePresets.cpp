@@ -1191,27 +1191,47 @@ void FluidPresetBuilder::ConfigureSigilFlare()
 const char* FluidPresetName(FluidPreset preset)
 {
     switch (preset) {
-    case FluidPreset::Smoke:       return "Smoke Puff";
-    case FluidPreset::Fire:        return "Fire (loop)";
-    case FluidPreset::Explosion:   return "Explosion";
-    case FluidPreset::Steam:       return "Steam (loop)";
-    case FluidPreset::DustBurst:   return "Dust Burst";
-    case FluidPreset::Ink:         return "Ink Swirl";
-    case FluidPreset::MagicWisp:   return "Magic Wisp (loop)";
-    case FluidPreset::HeatHaze:    return "Heat Haze (loop)";
-    case FluidPreset::WaterSplash: return "Water Splash";
-    case FluidPreset::WaterJet:    return "Water Jet (loop)";
-    case FluidPreset::BloodBurst:  return "Blood Burst";
-    case FluidPreset::LavaBlob:    return "Lava Blob";
-    case FluidPreset::PlasmaBurst: return "Plasma Burst";
-    case FluidPreset::ArcHaze:     return "Arc Haze (loop)";
-    case FluidPreset::GroundRing:  return "Ground Shock Ring";
-    case FluidPreset::ColdMist:    return "Cold Mist";
-    case FluidPreset::ChargeVortex: return "Charge Vortex";
-    case FluidPreset::EmberBurst:  return "Ember Burst";
-    case FluidPreset::SigilFlare:  return "Sigil Flare";
+    case FluidPreset::Smoke:
+        return "Smoke Puff";
+    case FluidPreset::Fire:
+        return "Fire (loop)";
+    case FluidPreset::Explosion:
+        return "Explosion";
+    case FluidPreset::Steam:
+        return "Steam (loop)";
+    case FluidPreset::DustBurst:
+        return "Dust Burst";
+    case FluidPreset::Ink:
+        return "Ink Swirl";
+    case FluidPreset::MagicWisp:
+        return "Magic Wisp (loop)";
+    case FluidPreset::HeatHaze:
+        return "Heat Haze (loop)";
+    case FluidPreset::WaterSplash:
+        return "Water Splash";
+    case FluidPreset::WaterJet:
+        return "Water Jet (loop)";
+    case FluidPreset::BloodBurst:
+        return "Blood Burst";
+    case FluidPreset::LavaBlob:
+        return "Lava Blob";
+    case FluidPreset::PlasmaBurst:
+        return "Plasma Burst";
+    case FluidPreset::ArcHaze:
+        return "Arc Haze (loop)";
+    case FluidPreset::GroundRing:
+        return "Ground Shock Ring";
+    case FluidPreset::ColdMist:
+        return "Cold Mist";
+    case FluidPreset::ChargeVortex:
+        return "Charge Vortex";
+    case FluidPreset::EmberBurst:
+        return "Ember Burst";
+    case FluidPreset::SigilFlare:
+        return "Sigil Flare";
     case FluidPreset::Count:
-    default:                       return "Unknown";
+    default:
+        return "Unknown";
     }
 }
 

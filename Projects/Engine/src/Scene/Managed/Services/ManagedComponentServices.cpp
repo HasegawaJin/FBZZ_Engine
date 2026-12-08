@@ -572,7 +572,7 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             }
             output.integer=row->runtime.rig && row->runtime.rig->ClearBodyDrive(text[0]);
             if (output.integer) {
-                std::erase_if(row->runtime.driveOverrides,[&](const auto& d){return d.bone==text[0];});
+                std::erase_if(row->runtime.driveOverrides, [&](const auto& d) { return d.bone == text[0]; });
             }
             break;
         }
@@ -1162,51 +1162,51 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
                 return ManagedBridgeStatus::UNSUPPORTED;
             }
         } else switch (selector) {
-        case FlowFieldSelector::SET_ENABLED:
-            if (!args(0, 0, IntegerMode::FLAG)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
+            case FlowFieldSelector::SET_ENABLED:
+                if (!args(0, 0, IntegerMode::FLAG)) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetEnabled(integer != 0);
+                break;
+            case FlowFieldSelector::SET_TYPE:
+                if (!args(0, 0, IntegerMode::INDEX) || integer > 4) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetType(static_cast<ScriptFlowFieldType>(integer));
+                break;
+            case FlowFieldSelector::SET_SPEED:
+                if (!args(1)) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetSpeed(values[0]);
+                break;
+            case FlowFieldSelector::SET_RADIUS:
+                if (!args(2)) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetRadius(values[0], values[1]);
+                break;
+            case FlowFieldSelector::SET_DIRECTION:
+                if (!args(3)) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetDirection(v3());
+                break;
+            case FlowFieldSelector::SET_TURBULENCE:
+                if (!args(2)) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetTurbulence(values[0], values[1]);
+                break;
+            case FlowFieldSelector::SET_CHANNELS:
+                if (!args(0, 0, IntegerMode::MASK)) {
+                    return ManagedBridgeStatus::INVALID_ARGUMENT;
+                }
+                ScriptProxyFor<ScriptFlowFieldProxy>(view).SetChannels(static_cast<uint32_t>(integer));
+                break;
+            default:
+                return ManagedBridgeStatus::UNSUPPORTED;
             }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetEnabled(integer != 0);
-            break;
-        case FlowFieldSelector::SET_TYPE:
-            if (!args(0, 0, IntegerMode::INDEX) || integer > 4) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetType(static_cast<ScriptFlowFieldType>(integer));
-            break;
-        case FlowFieldSelector::SET_SPEED:
-            if (!args(1)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetSpeed(values[0]);
-            break;
-        case FlowFieldSelector::SET_RADIUS:
-            if (!args(2)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetRadius(values[0], values[1]);
-            break;
-        case FlowFieldSelector::SET_DIRECTION:
-            if (!args(3)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetDirection(v3());
-            break;
-        case FlowFieldSelector::SET_TURBULENCE:
-            if (!args(2)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetTurbulence(values[0], values[1]);
-            break;
-        case FlowFieldSelector::SET_CHANNELS:
-            if (!args(0, 0, IntegerMode::MASK)) {
-                return ManagedBridgeStatus::INVALID_ARGUMENT;
-            }
-            ScriptProxyFor<ScriptFlowFieldProxy>(view).SetChannels(static_cast<uint32_t>(integer));
-            break;
-        default:
-            return ManagedBridgeStatus::UNSUPPORTED;
-        }
         break;
     }
     default:

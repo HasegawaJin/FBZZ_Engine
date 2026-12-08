@@ -41,24 +41,54 @@ public:
     void ListField(const char* name, std::vector<math::Vector4>& values) override { m_owner.Value(name, values); }
     void ListField(const char* name, std::vector<scene::EntityRef>& values) override { m_owner.Value(name, values); }
     void AssetField(const char* name, scene::ScriptAssetReference& value, scene::ScriptAssetType) override
-    { m_owner.Value(name, value); }
+    {
+        m_owner.Value(name, value);
+    }
     void AssetListField(const char* name, std::vector<scene::ScriptAssetReference>& values, scene::ScriptAssetType) override
-    { m_owner.Value(name, values); }
+    {
+        m_owner.Value(name, values);
+    }
     void ObjectReferenceField(const char* name, scene::ScriptObjectReference& value) override { m_owner.Value(name, value); }
     void ObjectReferenceListField(const char* name, std::vector<scene::ScriptObjectReference>& values) override
-    { m_owner.Value(name, values); }
-    size_t BeginObjectList(const char* name, size_t count) override { m_owner.Value(name, count); return count; }
+    {
+        m_owner.Value(name, values);
+    }
+    size_t BeginObjectList(const char* name, size_t count) override
+    {
+        m_owner.Value(name, count);
+        return count;
+    }
+
 private:
     InspectorValueSnapshot& m_owner;
 };
 
 InspectorValueSnapshot::InspectorValueSnapshot() : m_reflector(std::make_unique<ValueReflector>(*this)) {}
 InspectorValueSnapshot::~InspectorValueSnapshot() = default;
-void InspectorValueSnapshot::BeginCapture() { m_cursor = 0; m_applying = false; }
-void InspectorValueSnapshot::EndCapture() { m_entries.resize(m_cursor); }
-void InspectorValueSnapshot::BeginApply() { m_cursor = 0; m_applying = true; }
-void InspectorValueSnapshot::Clear() { m_entries.clear(); m_cursor = 0; m_applying = false; }
-scene::IReflector& InspectorValueSnapshot::Reflector() { return *m_reflector; }
+void InspectorValueSnapshot::BeginCapture()
+{
+    m_cursor = 0;
+    m_applying = false;
+}
+void InspectorValueSnapshot::EndCapture()
+{
+    m_entries.resize(m_cursor);
+}
+void InspectorValueSnapshot::BeginApply()
+{
+    m_cursor = 0;
+    m_applying = true;
+}
+void InspectorValueSnapshot::Clear()
+{
+    m_entries.clear();
+    m_cursor = 0;
+    m_applying = false;
+}
+scene::IReflector& InspectorValueSnapshot::Reflector()
+{
+    return *m_reflector;
+}
 
 void ProjectInspectorUndoValues(scene::SpringBoneComponent& component, InspectorValueSnapshot& values)
 {

@@ -52,7 +52,8 @@ InstanceView MakeInstanceView(const RenderPassContext& ctx,const RenderInstanceI
     result.heights={input.lodHeights[0],input.lodHeights[1],input.lodHeights[2],input.lodHeights[3]};
     result.counts={static_cast<uint32_t>(input.data->placements.size()),input.lodCount,static_cast<uint32_t>(input.parts.size()),shadow||ctx.frustumCullingEnabled ? 1u : 0u};
     result.firstParts.fill(UINT32_MAX);
-    const auto forward=ctx.camera.GetForward(); result.forward={forward.x,forward.y,forward.z,0};
+    const auto forward = ctx.camera.GetForward();
+    result.forward = {forward.x, forward.y, forward.z, 0};
     result.culling={std::max(ctx.cullingBoundsPadding,0.0f),shadow ? 0.0f : ctx.smallObjectScreenHeight,ctx.cullDistanceSpherical ? 0.0f : 1.0f,
         !shadow && IsViewOcclusionCurrent(ctx) ? 1.0f : 0.0f};
     if (input.vegetationBudget.enabled) {

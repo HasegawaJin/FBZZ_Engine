@@ -88,7 +88,9 @@ public:
         dirty |= ImGui::SliderInt("列", &m_columns, 1, 24);
         dirty |= ImGui::SliderInt("行", &m_rows, 1, 24);
         dirty |= ImGui::SliderInt("葉あたりの三角形数", &m_maxLeafTris, 1, 16);
-        if (dirty) Rebuild();
+        if (dirty) {
+            Rebuild();
+        }
 
         ImGui::Separator();
         float center[2]{m_queryCenter.x, m_queryCenter.z};
@@ -96,7 +98,9 @@ public:
             m_queryCenter = {center[0], 0.0f, center[1]};
             RunQuery();
         }
-        if (ImGui::SliderFloat("問い合わせ半径", &m_queryHalf, 0.1f, 8.0f, "%.2f")) RunQuery();
+        if (ImGui::SliderFloat("問い合わせ半径", &m_queryHalf, 0.1f, 8.0f, "%.2f")) {
+            RunQuery();
+        }
 
         ImGui::Separator();
         ImGui::Checkbox("葉だけ表示", &m_leafOnly);
@@ -204,7 +208,9 @@ private:
         // 件数は一致したまま中身が入れ替わる。
         m_bruteForce.clear();
         for (const physics::Triangle& tri : m_tree.triangles)
-            if (TriangleBounds(tri).Overlaps(query)) m_bruteForce.insert(tri.index);
+            if (TriangleBounds(tri).Overlaps(query)) {
+                m_bruteForce.insert(tri.index);
+            }
     }
 
     static physics::AABB TriangleBounds(const physics::Triangle& tri)
@@ -238,6 +244,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<BenchScene> MakeBVHQueryScene() { return std::make_unique<BVHQueryScene>(); }
+std::unique_ptr<BenchScene> MakeBVHQueryScene()
+{
+    return std::make_unique<BVHQueryScene>();
+}
 
 } // namespace fbzz::bench

@@ -171,8 +171,7 @@ void ToggleEditorHiding(EditorContext& ctx, scene::EntityID id)
         }
     };
     if (ctx.undoStack)
-        ctx.undoStack->Execute(std::make_unique<LambdaCommand>("Toggle Editor Visibility",
-            [apply, hide] { apply(hide); }, [apply, hide] { apply(!hide); }));
+        ctx.undoStack->Execute(std::make_unique<LambdaCommand>("Toggle Editor Visibility", [apply, hide] { apply(hide); }, [apply, hide] { apply(!hide); }));
     else {
         apply(hide);
     }
@@ -347,7 +346,7 @@ void SaveSelectedAsAsset(EditorContext& ctx, const std::string& objectName,
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Link Prefab Instance",
             [applyLink, relPath]() { applyLink(relPath); },
-            [applyLink]()          { applyLink({}); }));
+            [applyLink]() { applyLink({}); }));
     }
     if (ctx.markSceneDirty) {
         ctx.markSceneDirty();
@@ -1308,8 +1307,9 @@ void SceneHierarchyPanel::HandleKeyboardNavigation(EditorContext& ctx)
         next = last;
     }
     // 選択が無い / 畳まれて消えた
-    else if (index < 0)  next = (step > 0) ? 0 : last;
-    else {
+    else if (index < 0) {
+        next = (step > 0) ? 0 : last;
+    } else {
         next = std::clamp(index + step, 0, last);
     }
 

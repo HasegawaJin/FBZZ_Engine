@@ -56,25 +56,38 @@ public:
         m_stopPending = false;
         return m_pendingSession;
     }
-    void RequestStop() { m_pendingSession = 0; m_stopPending = true; }
+    void RequestStop()
+    {
+        m_pendingSession = 0;
+        m_stopPending = true;
+    }
     [[nodiscard]] bool WillObserveNextBegin() const { return m_pendingSession != 0 || (m_active && !m_stopPending); }
     [[nodiscard]] bool NeedsEndClock() const { return m_open; }
     [[nodiscard]] ApplicationFrameElapsedSnapshot Read() const { return m_latest; }
     void Begin(uint64_t serial, double startMs, ApplicationFrameElapsedModeWitness mode)
     {
         if (m_stopPending) {
-            m_active = false; m_open = false; m_havePrevious = false; m_stopPending = false;
+            m_active = false;
+            m_open = false;
+            m_havePrevious = false;
+            m_stopPending = false;
         }
         if (m_pendingSession != 0) {
-            m_session = m_pendingSession; m_pendingSession = 0;
-            m_active = true; m_open = false; m_havePrevious = false; m_ordinal = 0; m_latest = {};
+            m_session = m_pendingSession;
+            m_pendingSession = 0;
+            m_active = true;
+            m_open = false;
+            m_havePrevious = false;
+            m_ordinal = 0;
+            m_latest = {};
         }
         if (!m_active) {
             return;
         }
         if (m_open) {
             m_current.boundary = ApplicationFrameElapsedBoundary::REPLACED_BEGIN;
-            Publish(); m_havePrevious = false;
+            Publish();
+            m_havePrevious = false;
         }
         m_current = {};
         m_current.observerSessionId = m_session;
@@ -95,7 +108,8 @@ public:
             }
         }
         m_havePrevious = std::isfinite(startMs);
-        m_previousStartMs = startMs; m_previousSerial = serial;
+        m_previousStartMs = startMs;
+        m_previousSerial = serial;
         m_open = true;
     }
     void MarkAborted() { if (m_open) m_current.boundary = ApplicationFrameElapsedBoundary::WINDOW_CLOSE; }
@@ -104,7 +118,8 @@ public:
         if (!m_open) {
             return;
         }
-        m_current.endMode = mode; m_current.endModeAvailable = true;
+        m_current.endMode = mode;
+        m_current.endModeAvailable = true;
         const double elapsed = endMs - m_startMs;
         m_current.cpuFrameElapsedAvailable = std::isfinite(m_startMs) && std::isfinite(endMs)
             && std::isfinite(elapsed) && elapsed >= 0.0;

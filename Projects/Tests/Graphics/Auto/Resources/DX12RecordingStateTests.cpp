@@ -16,9 +16,18 @@ namespace {
 using renderer::DX12RecordingState;
 
 /// @brief ポインタ比較にだけ使う偽の PSO / ルートシグネチャ / ヒープの番地。
-ID3D12PipelineState* FakePso(uintptr_t value) { return std::bit_cast<ID3D12PipelineState*>(value); }
-ID3D12RootSignature* FakeRoot(uintptr_t value) { return std::bit_cast<ID3D12RootSignature*>(value); }
-ID3D12DescriptorHeap* FakeHeap(uintptr_t value) { return std::bit_cast<ID3D12DescriptorHeap*>(value); }
+ID3D12PipelineState* FakePso(uintptr_t value)
+{
+    return std::bit_cast<ID3D12PipelineState*>(value);
+}
+ID3D12RootSignature* FakeRoot(uintptr_t value)
+{
+    return std::bit_cast<ID3D12RootSignature*>(value);
+}
+ID3D12DescriptorHeap* FakeHeap(uintptr_t value)
+{
+    return std::bit_cast<ID3D12DescriptorHeap*>(value);
+}
 
 class DX12RecordingStateTest : public testkit::Fixture {
 protected:

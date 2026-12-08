@@ -9,7 +9,10 @@
 #pragma once
 #include <Engine/Api.hpp>
 
-namespace fbzz::physics { class World; class RigidBody; }
+namespace fbzz::physics {
+class World;
+class RigidBody;
+}
 
 namespace fbzz::scene {
 

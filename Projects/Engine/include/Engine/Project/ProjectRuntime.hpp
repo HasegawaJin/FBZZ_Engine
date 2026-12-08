@@ -16,7 +16,10 @@
 #include <string>
 #include <array>
 
-namespace fbzz::renderer { class IRenderer; class ResourceManager; }
+namespace fbzz::renderer {
+class IRenderer;
+class ResourceManager;
+}
 
 namespace fbzz::scene {
 struct UISystemContext;
@@ -91,7 +94,11 @@ public:
     [[nodiscard]] Scene* GetActiveScene() { return m_sceneManager.GetActive(); }
 
 private:
-    struct DisplayIntent { uint64_t scene = 0; uint32_t first = 0, second = 0; bool pending = false; };
+    struct DisplayIntent {
+        uint64_t scene = 0;
+        uint32_t first = 0, second = 0;
+        bool pending = false;
+    };
     /// @note callback の同期処理中には Window/renderer を resize しない。次 frame に exact Scene を再照合する。
     FBZZ_ENGINE_API void ApplyDisplayIntents();
     FBZZ_ENGINE_API void BindDisplayHandler();

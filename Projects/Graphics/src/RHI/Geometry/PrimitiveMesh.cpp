@@ -211,8 +211,12 @@ Mesh* PrimitiveMesh::Sphere(ResourceManager& resources, int segments)
         for (int s = 0; s < segments; ++s) {
             uint32_t a = r       * (segments + 1) + s;
             uint32_t b = (r + 1) * (segments + 1) + s;
-            idx.push_back(a); idx.push_back(a + 1); idx.push_back(b);
-            idx.push_back(b); idx.push_back(a + 1); idx.push_back(b + 1);
+            idx.push_back(a);
+            idx.push_back(a + 1);
+            idx.push_back(b);
+            idx.push_back(b);
+            idx.push_back(a + 1);
+            idx.push_back(b + 1);
         }
     }
 
@@ -319,8 +323,12 @@ Mesh* PrimitiveMesh::Cylinder(ResourceManager& resources, int segments)
     for (int s = 0; s < segments; ++s) {
         uint32_t T0 = sideTop + s, T1 = sideTop + s + 1;
         uint32_t B0 = sideBot + s, B1 = sideBot + s + 1;
-        idx.push_back(T0); idx.push_back(B1); idx.push_back(B0);
-        idx.push_back(T0); idx.push_back(T1); idx.push_back(B1);
+        idx.push_back(T0);
+        idx.push_back(B1);
+        idx.push_back(B0);
+        idx.push_back(T0);
+        idx.push_back(T1);
+        idx.push_back(B1);
     }
 
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
@@ -362,7 +370,9 @@ Mesh* PrimitiveMesh::Cone(ResourceManager& resources, int segments)
         verts.push_back({ .position={ std::cos(t1)*r, -0.5f, std::sin(t1)*r }, .normal=n1,
                           .tangent={ -std::sin(t1), 0, std::cos(t1) }, .uv={ t1 / math::TWO_PI, 1.0f }});
 
-        idx.push_back(base); idx.push_back(base + 2); idx.push_back(base + 1);
+        idx.push_back(base);
+        idx.push_back(base + 2);
+        idx.push_back(base + 1);
     }
 
     // Bottom cap (normal (0,-1,0))
@@ -427,8 +437,12 @@ Mesh* PrimitiveMesh::Torus(ResourceManager& resources, int segments)
         for (int m = 0; m < M; ++m) {
             uint32_t a  =  n      * (M + 1) + m;
             uint32_t b  = (n + 1) * (M + 1) + m;
-            idx.push_back(a);   idx.push_back(a + 1); idx.push_back(b);
-            idx.push_back(b);   idx.push_back(a + 1); idx.push_back(b + 1);
+            idx.push_back(a);
+            idx.push_back(a + 1);
+            idx.push_back(b);
+            idx.push_back(b);
+            idx.push_back(a + 1);
+            idx.push_back(b + 1);
         }
     }
 
@@ -522,8 +536,12 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
         for (int s = 0; s < N; ++s) {
             uint32_t a = topHStart + r * (N + 1) + s;
             uint32_t b = topHStart + (r + 1) * (N + 1) + s;
-            idx.push_back(a); idx.push_back(a + 1); idx.push_back(b);
-            idx.push_back(b); idx.push_back(a + 1); idx.push_back(b + 1);
+            idx.push_back(a);
+            idx.push_back(a + 1);
+            idx.push_back(b);
+            idx.push_back(b);
+            idx.push_back(a + 1);
+            idx.push_back(b + 1);
         }
     }
 
@@ -535,8 +553,12 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
             uint32_t a = botHStart + r * (N + 1) + s;
             uint32_t b = botHStart + (r + 1) * (N + 1) + s;
             // reversed order
-            idx.push_back(b); idx.push_back(a + 1); idx.push_back(a);
-            idx.push_back(b + 1); idx.push_back(a + 1); idx.push_back(b);
+            idx.push_back(b);
+            idx.push_back(a + 1);
+            idx.push_back(a);
+            idx.push_back(b + 1);
+            idx.push_back(a + 1);
+            idx.push_back(b);
         }
     }
 
@@ -545,16 +567,24 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
     for (int s = 0; s < N; ++s) {
         uint32_t a = topEquator + s;
         uint32_t b = cylTopStart + s;
-        idx.push_back(a); idx.push_back(a + 1); idx.push_back(b);
-        idx.push_back(b); idx.push_back(a + 1); idx.push_back(b + 1);
+        idx.push_back(a);
+        idx.push_back(a + 1);
+        idx.push_back(b);
+        idx.push_back(b);
+        idx.push_back(a + 1);
+        idx.push_back(b + 1);
     }
 
     // cylinder sides
     for (int s = 0; s < N; ++s) {
         uint32_t T0 = cylTopStart + s, T1 = cylTopStart + s + 1;
         uint32_t B0 = cylBotStart + s, B1 = cylBotStart + s + 1;
-        idx.push_back(T0); idx.push_back(B1); idx.push_back(B0);
-        idx.push_back(T0); idx.push_back(T1); idx.push_back(B1);
+        idx.push_back(T0);
+        idx.push_back(B1);
+        idx.push_back(B0);
+        idx.push_back(T0);
+        idx.push_back(T1);
+        idx.push_back(B1);
     }
 
     // connect cylinder bottom to bottom hemisphere equator
@@ -563,8 +593,12 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
         uint32_t a = cylBotStart + s;
         uint32_t b = botEquator + s;
         // match winding with bottom hemisphere (reverse)
-        idx.push_back(b + 1); idx.push_back(a + 1); idx.push_back(a);
-        idx.push_back(b);     idx.push_back(b + 1); idx.push_back(a);
+        idx.push_back(b + 1);
+        idx.push_back(a + 1);
+        idx.push_back(a);
+        idx.push_back(b);
+        idx.push_back(b + 1);
+        idx.push_back(a);
     }
 
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);

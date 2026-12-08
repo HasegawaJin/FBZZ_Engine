@@ -170,10 +170,16 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
                       const std::atomic<bool>* cancel)
 {
     const auto cancelled = [cancel]() { return cancel && cancel->load(std::memory_order_relaxed); };
-    if (cancelled()) { outError = "キャンセルしました"; return false; }
+    if (cancelled()) {
+        outError = "キャンセルしました";
+        return false;
+    }
     const std::vector<FlipbookMipLevel> levels =
         BuildFlipbookMips(pixels, width, height, tileWidth, tileHeight, content);
-    if (cancelled()) { outError = "キャンセルしました"; return false; }
+    if (cancelled()) {
+        outError = "キャンセルしました";
+        return false;
+    }
     if (levels.empty()) {
         outError = "DDS へ書く画素が足りません: " + path.string();
         return false;
@@ -184,7 +190,10 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
         return false;
     }
     for (std::size_t level = 0; level < levels.size(); ++level) {
-        if (cancelled()) { outError = "キャンセルしました"; return false; }
+        if (cancelled()) {
+            outError = "キャンセルしました";
+            return false;
+        }
         const DirectX::Image* image = chain.GetImage(level, 0, 0);
         const FlipbookMipLevel& source = levels[level];
         const std::size_t sourcePitch = static_cast<std::size_t>(source.width) * 4;
@@ -225,7 +234,10 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
                 const std::uint32_t mipTileHeight = tileHeight >> level;
                 for (std::uint32_t y = 0; y < source->height; y += mipTileHeight) {
                     for (std::uint32_t x = 0; x < source->width; x += mipTileWidth) {
-                        if (cancelled()) { outError = "キャンセルしました"; return false; }
+                        if (cancelled()) {
+                            outError = "キャンセルしました";
+                            return false;
+                        }
                         DirectX::Image tileImage{};
                         tileImage.width = mipTileWidth;
                         tileImage.height = mipTileHeight;
@@ -253,7 +265,10 @@ bool SaveFlipbookDds(const std::filesystem::path& path, std::uint32_t width, std
         }
         output = &compressed;
     }
-    if (cancelled()) { outError = "キャンセルしました"; return false; }
+    if (cancelled()) {
+        outError = "キャンセルしました";
+        return false;
+    }
     if (FAILED(DirectX::SaveToDDSFile(output->GetImages(), output->GetImageCount(), output->GetMetadata(),
                                       DirectX::DDS_FLAGS_NONE, path.wstring().c_str()))) {
         outError = "DDS を書き出せません: " + path.string();

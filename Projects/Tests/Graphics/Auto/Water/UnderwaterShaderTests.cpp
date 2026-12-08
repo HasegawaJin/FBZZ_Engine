@@ -151,13 +151,19 @@ protected:
     void TearDown() override
     {
         m_resources.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.imguiRenderer.reset();
         m_bundle.renderer.reset();
         renderer::SetShaderPathResolver(nullptr);
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         testkit::Fixture::TearDown();
     }
 
@@ -332,7 +338,9 @@ protected:
         std::vector<math::Vector4> rows(candidateStart + 1u);
         rows[0] = {22349, 1, static_cast<float>(bodyCount), static_cast<float>(rows.size())};
         rows[1] = medium.boundsXZ;
-        if (medium.looseUnionBounds) rows[1] = {-100, -100, 100, 100};
+        if (medium.looseUnionBounds) {
+            rows[1] = {-100, -100, 100, 100};
+        }
         rows[2] = {16, 16, static_cast<float>(gridStart), medium.conservativeVerticalBounds ? 1.0f : 0.0f};
         rows[3] = {static_cast<float>(medium.exclusions.size()), static_cast<float>(exclusionStart),
             static_cast<float>(plumeStart), static_cast<float>(candidateStart)};
@@ -379,9 +387,15 @@ protected:
                 rows.begin() + plumeStart + index * 2u);
         for (uint32_t cell = 0; cell < 16u * 16u; ++cell) rows[gridStart + cell] = {0, 1, 0, 0};
         rows[candidateStart] = {};
-        if (m_mediumTable.IsValid()) resources.Release(m_mediumTable);
-        if (m_punctualLights.IsValid()) resources.Release(m_punctualLights);
-        if (m_clusterIndices.IsValid()) resources.Release(m_clusterIndices);
+        if (m_mediumTable.IsValid()) {
+            resources.Release(m_mediumTable);
+        }
+        if (m_punctualLights.IsValid()) {
+            resources.Release(m_punctualLights);
+        }
+        if (m_clusterIndices.IsValid()) {
+            resources.Release(m_clusterIndices);
+        }
         m_mediumTable = resources.Buffers().CreateStructured(rows.data(), static_cast<uint32_t>(rows.size()), sizeof(math::Vector4));
         resources.Release(m_mediumAtlas);
         m_mediumAtlas = resources.RenderTargets().Create(atlasWidth, 1,
@@ -417,7 +431,9 @@ protected:
 
         renderer::ClusterConstantsCB cluster{};
         cluster.clusterLightMode = static_cast<uint32_t>(mode);
-        if (mode == renderer::ClusterLightMode::SAMPLED) cluster.manyLightControl = 8u;
+        if (mode == renderer::ClusterLightMode::SAMPLED) {
+            cluster.manyLightControl = 8u;
+        }
         cluster.punctualLightCount = static_cast<uint32_t>(lights.size());
         cluster.clusterTilePx[0] = static_cast<float>(m_width) / renderer::kClusterGridX;
         cluster.clusterTilePx[1] = static_cast<float>(m_height) / renderer::kClusterGridY;
@@ -489,7 +505,9 @@ protected:
         integrate.constantBuffers[5] = m_postCB;
         integrate.constantBuffers[8] = m_advancedCB;
         integrate.srvInputs[7] = resources.RenderTargets().GetDepthTexture(m_sceneDepth);
-        if (bindDirectionalShadow) integrate.srvInputs[8] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
+        if (bindDirectionalShadow) {
+            integrate.srvInputs[8] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
+        }
         integrate.srvInputs[26] = m_zero3d;
         if (m_localLightingReady) {
             integrate.constantBuffers[9] = m_clusterCB;
@@ -499,7 +517,9 @@ protected:
             integrate.srvInputs[13] = resources.RenderTargets().GetColorTexture(m_interface);
             integrate.srvBuffers[29] = m_punctualLights;
             integrate.srvBuffers[30] = m_clusterIndices;
-            if (bindLocalShadow) integrate.srvInputs[28] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
+            if (bindLocalShadow) {
+                integrate.srvInputs[28] = resources.RenderTargets().GetDepthTexture(m_shadowTarget);
+            }
             integrate.srvInputs[31] = m_localCookie;
         }
         integrate.uavOutputs[4] = m_raw;
@@ -626,7 +646,9 @@ protected:
         const SharedMediumInputs* shared = nullptr, bool sharedReady = true)
     {
         Begin(camera, post, light, receiverDistance, {}, mask);
-        if (shared) SetLocalLighting(post, {}, renderer::ClusterLightMode::Linear, false, false, shared);
+        if (shared) {
+            SetLocalLighting(post, {}, renderer::ClusterLightMode::Linear, false, false, shared);
+        }
         auto& resources = *m_resources;
         m_bundle.renderer->SetRenderTarget(m_output, resources);
         m_bundle.renderer->Clear({0, 0, 0, 0});
@@ -737,7 +759,10 @@ private:
     void DrawVisualQuad(const renderer::Camera& camera, const std::array<math::Vector3, 4>& corners,
         math::Vector3 color)
     {
-        struct ColorVertex { math::Vector3 position; math::Vector4 color; };
+        struct ColorVertex {
+            math::Vector3 position;
+            math::Vector4 color;
+        };
         const math::Vector4 rgba{color, 1};
         const ColorVertex vertices[] = {
             {corners[0], rgba}, {corners[1], rgba}, {corners[2], rgba},
@@ -841,7 +866,9 @@ TEST_F(UnderwaterShaderTest, SharedWaterPreservesBothAirFogModesForDryCameraView
         for (int location = 0; location < 3; ++location) {
             auto camera = Camera(orthographic);
             camera.m_position.y = location == 0 ? 2.0f : -1.0f;
-            if (location == 1) camera.m_position.x = 100;
+            if (location == 1) {
+                camera.m_position.x = 100;
+            }
             auto water = Water();
             water.underwaterDepth = 0;
             water.fogDensity = froxel ? 0.0f : 0.2f;
@@ -854,7 +881,9 @@ TEST_F(UnderwaterShaderTest, SharedWaterPreservesBothAirFogModesForDryCameraView
             auto air = water;
             air.underwaterOpticalMode = air.underwaterStrength = 0;
             Begin(camera, air, Dark(), 10, {1, 1, 1});
-            if (froxel) EnableFroxelFog();
+            if (froxel) {
+                EnableFroxelFog();
+            }
             const auto expected = FinishComposite();
             auto clear = air;
             clear.fogDensity = 0;
@@ -866,11 +895,16 @@ TEST_F(UnderwaterShaderTest, SharedWaterPreservesBothAirFogModesForDryCameraView
                 SCOPED_TRACE(location);
                 SCOPED_TRACE(variant);
                 water.underwaterOpticalMode = variant == 1 ? 2.25f : 2.0f;
-                if (variant == 1) water.waterOpticalDryTiles.fill(0xffffffffu);
-                else water.waterOpticalDryTiles.fill(0u);
+                if (variant == 1) {
+                    water.waterOpticalDryTiles.fill(0xffffffffu);
+                } else {
+                    water.waterOpticalDryTiles.fill(0u);
+                }
                 Begin(camera, water, Dark(), 10, {1, 1, 1});
                 SetLocalLighting(water, {}, renderer::ClusterLightMode::Linear, false, false, &medium);
-                if (froxel) EnableFroxelFog();
+                if (froxel) {
+                    EnableFroxelFog();
+                }
                 ExpectSame(FinishComposite(true, variant == 2), expected, 0.003f);
             }
         }
@@ -896,13 +930,17 @@ TEST_F(UnderwaterShaderTest, AirFogTerminatesAtTheNearestWaterInterfaceOrOpaqueS
             medium.interfaceDistance = 5;
             Begin(camera, water, Dark(), opaqueDistance, {1, 1, 1});
             SetLocalLighting(water, {}, renderer::ClusterLightMode::Linear, false, false, &medium);
-            if (froxel) EnableFroxelFog();
+            if (froxel) {
+                EnableFroxelFog();
+            }
             const auto actual = FinishComposite();
             auto air = water;
             air.underwaterOpticalMode = air.underwaterStrength = 0;
             const float distance = opaqueDistance > 0 ? (std::min)(opaqueDistance, 5.0f) : 5.0f;
             Begin(camera, air, Dark(), distance, {1, 1, 1});
-            if (froxel) EnableFroxelFog();
+            if (froxel) {
+                EnableFroxelFog();
+            }
             ExpectSame(actual, FinishComposite(), 0.003f);
         }
     }
@@ -919,8 +957,12 @@ TEST_F(UnderwaterShaderTest, WetCameraStillSuppressesBothAirFogModes)
             auto post = water;
             post.fogDensity = fog ? 0.2f : 0.0f;
             Begin(Camera(orthographic), post, Dark(), 10, {1, 1, 1});
-            if (shared) SetLocalLighting(post, {});
-            if (fog) EnableFroxelFog();
+            if (shared) {
+                SetLocalLighting(post, {});
+            }
+            if (fog) {
+                EnableFroxelFog();
+            }
             return FinishComposite();
         };
         const auto expected = draw(false);
@@ -1000,8 +1042,11 @@ TEST_F(UnderwaterShaderTest, ConservativeRayBoundsPreserveWetCellsAndRejectEntir
         DispatchShafts();
         const auto bounded = FinishShafts();
         ExpectSame(bounded, reference, 0.0001f);
-        if (mode == 2) ExpectBlack(bounded);
-        else EXPECT_GT(Mean(bounded)[0], 0.001);
+        if (mode == 2) {
+            ExpectBlack(bounded);
+        } else {
+            EXPECT_GT(Mean(bounded)[0], 0.001);
+        }
     }
 }
 
@@ -1437,7 +1482,8 @@ TEST_F(UnderwaterShaderTest, OddHalfResolutionExtentsKeepTheFinalRowAndColumnLit
 TEST_F(UnderwaterShaderTest, OddQuarterResolutionExtentsKeepTheFinalRowAndColumnLit)
 {
     ASSERT_TRUE(SetExtent(127, 65, 4u));
-    auto camera = Camera(); camera.m_orthoHeight = 0.1f;
+    auto camera = Camera();
+    camera.m_orthoHeight = 0.1f;
     auto water = Water();
     for (float& sigma : water.underwaterScattering) sigma = 0.04f;
     const auto pixels = Shafts(camera, water, Sun(), 5);
@@ -1578,7 +1624,9 @@ TEST_F(UnderwaterShaderTest, CertifiedNightViewRetainsGeneralIntegrationAtUnprov
         medium.varyingDepth = variant == 0;
         if (variant == 1) medium.plumes.push_back({math::Vector4{0, -1, 3, 2},
             math::Vector4{0.3f, 0.2f, 0.1f, 1}});
-        if (variant == 2) medium.relativeSurfaceY = -0.5f;
+        if (variant == 2) {
+            medium.relativeSurfaceY = -0.5f;
+        }
         Begin(Camera(), water, Dark(), 8, {1, 1, 1});
         SetLocalLighting(water, {}, renderer::ClusterLightMode::Linear, false, false, &medium);
         const auto actual = FinishComposite();
@@ -1647,10 +1695,15 @@ TEST_F(UnderwaterShaderTest, SingleDryIntervalMatchesTheGeneralUnionAcrossTransf
 /// @brief Cached night owner retains the authored source distance cap.
 TEST_F(UnderwaterShaderTest, CachedNightOwnerRetainsTheAuthoredSourceDistanceCap)
 {
-    auto water = LocalWater(); water.underwaterOpticalMode = 2; water.underwaterMaxDistance = 1;
-    auto camera = Camera(); camera.m_position.y = -6;
-    auto ambient = Dark(); ambient.ambientColor = {0.3f, 0.2f, 0.1f};
-    SharedMediumInputs medium; medium.certifiedDisplacement = 0.25f;
+    auto water = LocalWater();
+    water.underwaterOpticalMode = 2;
+    water.underwaterMaxDistance = 1;
+    auto camera = Camera();
+    camera.m_position.y = -6;
+    auto ambient = Dark();
+    ambient.ambientColor = {0.3f, 0.2f, 0.1f};
+    SharedMediumInputs medium;
+    medium.certifiedDisplacement = 0.25f;
     Begin(camera, water, ambient, 10, {0.3f, 0.5f, 0.7f});
     SetLocalLighting(water, {}, renderer::ClusterLightMode::Linear, false, false, &medium);
     const auto actual = FinishComposite();

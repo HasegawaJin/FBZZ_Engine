@@ -42,7 +42,12 @@ public:
 
     /// 通知バッファが溢れてイベントを取りこぼしたか。true なら 1 回だけ返して印を消す。
     /// @note オーバーフロー時は個々のイベントで追従できないため、呼び出し側は一覧とキャッシュを丸ごと作り直す。
-    [[nodiscard]] bool ConsumeOverflow() { const bool o = m_overflowed; m_overflowed = false; return o; }
+    [[nodiscard]] bool ConsumeOverflow()
+    {
+        const bool o = m_overflowed;
+        m_overflowed = false;
+        return o;
+    }
 
 private:
     struct NativeWatch;

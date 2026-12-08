@@ -41,7 +41,9 @@ int main(int argc, char** argv)
 
     if (!app.Init(config, fbzz::renderer::RendererBackend::DX12)) {
         std::printf("\nApplication::Init に失敗しました。上のログを確認してください。\n");
-        if (ownsConsole) fbzz::testkit::WaitForKey();
+        if (ownsConsole) {
+            fbzz::testkit::WaitForKey();
+        }
         return 1;
     }
 
@@ -49,6 +51,8 @@ int main(int argc, char** argv)
     app.Run(bench);
     app.Shutdown();
 
-    if (ownsConsole) fbzz::testkit::WaitForKey();
+    if (ownsConsole) {
+        fbzz::testkit::WaitForKey();
+    }
     return 0;
 }

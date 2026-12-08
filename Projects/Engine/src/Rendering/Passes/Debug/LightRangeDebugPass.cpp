@@ -12,7 +12,10 @@
 
 namespace fbzz::scene {
 
-std::string_view LightRangeDebugPass::Name() const { return "LightRangeDebug"; }
+std::string_view LightRangeDebugPass::Name() const
+{
+    return "LightRangeDebug";
+}
 
 bool LightRangeDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

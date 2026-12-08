@@ -24,9 +24,11 @@ void ReleaseComponentGpuResources(T& component)
 {
     if constexpr (requires { component.ResetGpuRuntime(); }) {
         component.ResetGpuRuntime();
+    } else if constexpr (requires { component.runtime.ResetGpuRuntime(); }) {
+        component.runtime.ResetGpuRuntime();
+    } else if constexpr (requires { component.runtimeMesh.Reset(); }) {
+        component.runtimeMesh.Reset();
     }
-    else if constexpr (requires { component.runtime.ResetGpuRuntime(); }) component.runtime.ResetGpuRuntime();
-    else if constexpr (requires { component.runtimeMesh.Reset(); }) component.runtimeMesh.Reset();
 }
 template<class T>
 void ReleaseComponentGpuResources(Scene& scene, EntityID id, T& component)

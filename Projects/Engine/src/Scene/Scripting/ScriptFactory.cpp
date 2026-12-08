@@ -23,7 +23,9 @@ std::unordered_map<std::string, Registration>& Registry()
     return registry;
 }
 
-struct Alias { std::string typeKey; };
+struct Alias {
+    std::string typeKey;
+};
 std::unordered_map<std::string, Alias>& Aliases()
 {
     static std::unordered_map<std::string, Alias> aliases;

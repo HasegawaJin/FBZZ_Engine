@@ -16,7 +16,12 @@
 #include <Engine/Scene/Rendering/CameraCullingSettings.hpp>
 #include <Engine/Rendering/UI/UISystem.hpp>
 
-namespace fbzz::scene    { class Scene; struct RenderFrameGeometryCache; struct ScriptDebugDrawCommand; struct DebugViewSettings; }
+namespace fbzz::scene {
+class Scene;
+struct RenderFrameGeometryCache;
+struct ScriptDebugDrawCommand;
+struct DebugViewSettings;
+}
 namespace fbzz::physics  { class World; }
 namespace fbzz::renderer {
     class IRenderer;

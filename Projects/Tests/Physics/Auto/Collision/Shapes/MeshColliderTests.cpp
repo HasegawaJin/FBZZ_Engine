@@ -360,11 +360,11 @@ TEST_F(HeightFieldColliderTest, BVHNodesAndBoundsFollowTheMoveToo)
     // BroadPhase が候補を返さず «すり抜ける床» になる。GetAABB() は World のブロードフェーズが
     // 読む値で、こちらがずれると同じ症状が出るため Query まで見る。
     int atOldPlace = 0;
-    field.GetBVH().Query(physics::AABB{ { -3.0f, -3.0f, -3.0f }, { 1.0f, 3.0f, 3.0f } },
-                         [&](const physics::Triangle&) { ++atOldPlace; });
+    field.GetBVH().Query(physics::AABB{{-3.0f, -3.0f, -3.0f}, {1.0f, 3.0f, 3.0f}},
+        [&](const physics::Triangle&) { ++atOldPlace; });
     int atNewPlace = 0;
-    field.GetBVH().Query(physics::AABB{ { 99.0f, -3.0f, -3.0f }, { 103.0f, 3.0f, 3.0f } },
-                         [&](const physics::Triangle&) { ++atNewPlace; });
+    field.GetBVH().Query(physics::AABB{{99.0f, -3.0f, -3.0f}, {103.0f, 3.0f, 3.0f}},
+        [&](const physics::Triangle&) { ++atNewPlace; });
 
     EXPECT_EQ(atOldPlace, 0);
     // 2x2 セル
@@ -413,11 +413,11 @@ TEST_F(HeightFieldColliderTest, RefitAfterMoveKeepsHoleCellsEmpty)
     field.Update({ 100.0f, 0.0f, 0.0f }, math::Quaternion::Identity());
 
     int inHole = 0;
-    field.GetBVH().Query(physics::AABB{ { 100.1f, -1.0f, 0.1f }, { 100.9f, 1.0f, 0.9f } },
-                         [&](const physics::Triangle&) { ++inHole; });
+    field.GetBVH().Query(physics::AABB{{100.1f, -1.0f, 0.1f}, {100.9f, 1.0f, 0.9f}},
+        [&](const physics::Triangle&) { ++inHole; });
     int inNeighbor = 0;
-    field.GetBVH().Query(physics::AABB{ { 101.1f, -1.0f, 0.1f }, { 101.9f, 1.0f, 0.9f } },
-                         [&](const physics::Triangle&) { ++inNeighbor; });
+    field.GetBVH().Query(physics::AABB{{101.1f, -1.0f, 0.1f}, {101.9f, 1.0f, 0.9f}},
+        [&](const physics::Triangle&) { ++inNeighbor; });
 
     EXPECT_EQ(inHole, 0);
     EXPECT_EQ(inNeighbor, 2);

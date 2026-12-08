@@ -210,8 +210,12 @@ TEST_F(RagdollRigTest, DebugBodyWireUsesCurrentBodyPose)
     for (const auto& line : lines) {
         EXPECT_EQ(line.kind, scene::RagdollDebugLine::Kind::Body);
         for (const auto& point : { line.from, line.to }) {
-            if (point.y < lowest.y) lowest = point;
-            if (point.y > highest.y) highest = point;
+            if (point.y < lowest.y) {
+                lowest = point;
+            }
+            if (point.y > highest.y) {
+                highest = point;
+            }
         }
     }
     EXPECT_VEC3_NEAR(lowest, solvedCenter - math::Vector3::UP * 0.5f, testkit::kTolerance);
@@ -633,7 +637,9 @@ TEST_F(RagdollRigTest, PassiveSettlesOnHeightFieldWithoutGroundPlane)
         rig.RefreshContacts(&world);
         rig.Step(1.0f / 60.0f);
         rig.ApplyContactReactions();
-        if (frame == 539) rig.WritePose(bones, settledPositions, rotations);
+        if (frame == 539) {
+            rig.WritePose(bones, settledPositions, rotations);
+        }
     }
     rig.WritePose(bones, positions, rotations);
 

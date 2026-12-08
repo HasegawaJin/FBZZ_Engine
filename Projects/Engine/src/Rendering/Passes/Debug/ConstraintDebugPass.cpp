@@ -145,7 +145,10 @@ void DrawAuthoredJoint(RenderPassContext& ctx, GameObject& go, const JointCompon
 
 } // namespace
 
-std::string_view ConstraintDebugPass::Name() const { return "ConstraintDebug"; }
+std::string_view ConstraintDebugPass::Name() const
+{
+    return "ConstraintDebug";
+}
 
 bool ConstraintDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

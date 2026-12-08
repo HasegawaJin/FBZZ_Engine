@@ -23,7 +23,9 @@ TEST_F(XPBDBodyDriveTest, HoldsGravityAtSameDeflectionAcrossMassAndSubsteps)
         solver.AddBody(&body);
         auto drive=std::make_unique<physics::XPBDBodyDrive>(&body);
         physics::XPBDBodyDriveSettings settings;
-        settings.enabled=true; settings.linearFrequency=4; settings.maxForce=10000;
+        settings.enabled = true;
+        settings.linearFrequency = 4;
+        settings.maxForce = 10000;
         drive->SetSettings(settings);
         drive->SetTarget({0,1,0},math::Quaternion::Identity());
         solver.AddConstraint(std::move(drive));
@@ -41,11 +43,15 @@ TEST_F(XPBDBodyDriveTest, ForceAndTorqueIncludeDampingWithinSingleBudget)
     physics::RigidBody body;
     body.SetMass(2);
     ASSERT_TRUE(body.SetInertiaDiagonal({2,2,2}));
-    body.SetVelocity({5,0,0}); body.SetAngularVelocity({0,4,0});
+    body.SetVelocity({5, 0, 0});
+    body.SetAngularVelocity({0, 4, 0});
     physics::XPBDBodyDrive drive(&body);
     physics::XPBDBodyDriveSettings settings;
-    settings.enabled=true; settings.linearFrequency=10; settings.angularFrequency=10;
-    settings.maxForce=3; settings.maxTorque=4;
+    settings.enabled = true;
+    settings.linearFrequency = 10;
+    settings.angularFrequency = 10;
+    settings.maxForce = 3;
+    settings.maxTorque = 4;
     drive.SetSettings(settings);
     drive.SetTarget({-100,0,0},math::Quaternion::FromAxisAngle(math::Vector3::UP,-2));
     const float h=1.0f/120;
@@ -58,12 +64,16 @@ TEST_F(XPBDBodyDriveTest, ForceAndTorqueIncludeDampingWithinSingleBudget)
 TEST_F(XPBDBodyDriveTest, ParentDriveConservesMomentumAndLeavesUncontrolledAxesFree)
 {
     physics::RigidBody child,parent;
-    child.SetMass(2); parent.SetMass(3);
+    child.SetMass(2);
+    parent.SetMass(3);
     child.SetPosition({2,0,0});
     physics::XPBDBodyDrive drive(&child);
     drive.SetReference(&parent);
     physics::XPBDBodyDriveSettings settings;
-    settings.enabled=true; settings.linearFrequency=5; settings.maxForce=1000; settings.maxTorque=0;
+    settings.enabled = true;
+    settings.linearFrequency = 5;
+    settings.maxForce = 1000;
+    settings.maxTorque = 0;
     drive.SetSettings(settings);
     drive.SetTarget({1,0,0},math::Quaternion::FromAxisAngle(math::Vector3::UP,1));
     drive.SolvePosition(0.01f);
@@ -72,7 +82,8 @@ TEST_F(XPBDBodyDriveTest, ParentDriveConservesMomentumAndLeavesUncontrolledAxesF
     EXPECT_NEAR(2*child.GetPosition().x+3*parent.GetPosition().x,4,1.0e-6f);
     EXPECT_VEC3_NEAR(physics::RotationVector(child.GetRotation()),math::Vector3::ZERO,1.0e-6f);
     settings.maxForce=0;
-    drive.SetSettings(settings); drive.ResetLambda();
+    drive.SetSettings(settings);
+    drive.ResetLambda();
     const auto p=child.GetPosition();
     drive.SolvePosition(0.01f);
     EXPECT_VEC3_NEAR(child.GetPosition(),p,1.0e-6f);
@@ -82,10 +93,13 @@ TEST_F(XPBDBodyDriveTest, ParentDriveConservesMomentumAndLeavesUncontrolledAxesF
 TEST_F(XPBDBodyDriveTest, MatchingTargetVelocityAvoidsDragOnAnimation)
 {
     physics::RigidBody body;
-    body.SetVelocity({1,0,0}); body.SetAngularVelocity({0,1,0});
+    body.SetVelocity({1, 0, 0});
+    body.SetAngularVelocity({0, 1, 0});
     physics::XPBDBodyDrive drive(&body);
     physics::XPBDBodyDriveSettings settings;
-    settings.enabled=true; settings.linearFrequency=5; settings.maxForce=1000;
+    settings.enabled = true;
+    settings.linearFrequency = 5;
+    settings.maxForce = 1000;
     drive.SetSettings(settings);
     drive.SetTarget(math::Vector3::ZERO,math::Quaternion::Identity(),{1,0,0},{0,1,0});
     drive.SolvePosition(0.01f);

@@ -870,7 +870,8 @@ ManagedBridgeStatus RunManagedUiService(Script& view, GameObject& target, const 
         target.GetComponent<UICanvas>()->surfaceOffset = values[0];
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     return ManagedBridgeStatus::OK;
 }

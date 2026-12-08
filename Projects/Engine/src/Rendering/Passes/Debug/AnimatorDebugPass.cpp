@@ -91,7 +91,10 @@ bool ResolveNodeGlobals(const asset::Skeleton& skeleton,
 
 } // namespace
 
-std::string_view AnimatorDebugPass::Name() const { return "AnimatorDebug"; }
+std::string_view AnimatorDebugPass::Name() const
+{
+    return "AnimatorDebug";
+}
 
 bool AnimatorDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

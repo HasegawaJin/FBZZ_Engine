@@ -87,7 +87,10 @@ void ExecuteGTAOPass(RenderPassContext& ctx)
 }
 
 
-std::string_view GTAOPass::Name() const { return "GTAO"; }
+std::string_view GTAOPass::Name() const
+{
+    return "GTAO";
+}
 
 void GTAOPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

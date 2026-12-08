@@ -20,7 +20,11 @@
 #include <string_view>
 #include <vector>
 
-namespace fbzz::math { struct Vector3; struct Quaternion; struct Matrix4; }
+namespace fbzz::math {
+struct Vector3;
+struct Quaternion;
+struct Matrix4;
+}
 namespace fbzz::editor { class PlayModeController; }
 
 namespace fbzz::editor::ai::bus {

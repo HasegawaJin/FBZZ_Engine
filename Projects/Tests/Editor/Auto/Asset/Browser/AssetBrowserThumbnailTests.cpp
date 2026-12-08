@@ -50,17 +50,29 @@ TEST_F(AssetBrowserThumbnailTest, ShrinksSourceWithoutLosingSourceAspectAndAlpha
 {
     // 無圧縮 RGBA の TGA を固定データで作り、GPU や外部ファイルに依存せずデコーダーを検証する。
     std::vector<uint8_t> bytes(18 + 512 * 128 * 4, 0);
-    bytes[2] = 2; bytes[12] = 0; bytes[13] = 2; bytes[14] = 128; bytes[16] = 32; bytes[17] = 0x28;
+    bytes[2] = 2;
+    bytes[12] = 0;
+    bytes[13] = 2;
+    bytes[14] = 128;
+    bytes[16] = 32;
+    bytes[17] = 0x28;
     for (size_t index = 18; index < bytes.size(); index += 4) {
-        bytes[index] = 20; bytes[index + 1] = 80; bytes[index + 2] = 200; bytes[index + 3] = 128;
+        bytes[index] = 20;
+        bytes[index + 1] = 80;
+        bytes[index + 2] = 200;
+        bytes[index + 3] = 128;
     }
     const auto image = editor::assetthumbnail::Decode(Write("image.tga", bytes));
     ASSERT_EQ(image.state, editor::assetthumbnail::State::READY);
-    EXPECT_EQ(image.width, 256u); EXPECT_EQ(image.height, 64u);
-    EXPECT_EQ(image.sourceWidth, 512u); EXPECT_EQ(image.sourceHeight, 128u);
+    EXPECT_EQ(image.width, 256u);
+    EXPECT_EQ(image.height, 64u);
+    EXPECT_EQ(image.sourceWidth, 512u);
+    EXPECT_EQ(image.sourceHeight, 128u);
     ASSERT_EQ(image.rgba.size(), 256 * 64 * 4);
-    EXPECT_EQ(image.rgba[0], 200); EXPECT_EQ(image.rgba[1], 80);
-    EXPECT_EQ(image.rgba[2], 20); EXPECT_EQ(image.rgba[3], 128);
+    EXPECT_EQ(image.rgba[0], 200);
+    EXPECT_EQ(image.rgba[1], 80);
+    EXPECT_EQ(image.rgba[2], 20);
+    EXPECT_EQ(image.rgba[3], 128);
 }
 
 /// @brief Distinguishes missing corrupt unsupported and large files.
@@ -83,8 +95,12 @@ TEST_F(AssetBrowserThumbnailTest, DistinguishesMissingCorruptUnsupportedAndLarge
 TEST_F(AssetBrowserThumbnailTest, RejectsHugeImageHeaderBeforePixelAllocation)
 {
     std::vector<uint8_t> bytes(18, 0);
-    bytes[2] = 2; bytes[12] = 0xff; bytes[13] = 0x7f;
-    bytes[14] = 0xff; bytes[15] = 0x7f; bytes[16] = 32;
+    bytes[2] = 2;
+    bytes[12] = 0xff;
+    bytes[13] = 0x7f;
+    bytes[14] = 0xff;
+    bytes[15] = 0x7f;
+    bytes[16] = 32;
     const auto image = editor::assetthumbnail::Decode(Write("huge.tga", bytes));
     EXPECT_EQ(image.state, editor::assetthumbnail::State::UNSUPPORTED);
     EXPECT_TRUE(image.rgba.empty());

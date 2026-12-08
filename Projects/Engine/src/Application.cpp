@@ -74,7 +74,8 @@ renderer::RendererBackend SelectRendererBackend(renderer::RendererBackend fallba
 const wchar_t* BackendTitleTag(renderer::RendererBackend backend)
 {
     switch (backend) {
-    case renderer::RendererBackend::DX12: return L" [DirectX 12]";
+    case renderer::RendererBackend::DX12:
+        return L" [DirectX 12]";
     }
     return L" [Unknown Renderer]";
 }

@@ -265,16 +265,26 @@ std::vector<AvatarMaskMatch> MatchAvatarMaskEntries(
 const char* HumanoidBodyPartName(HumanoidBodyPart part)
 {
     switch (part) {
-    case HumanoidBodyPart::Root:      return "Root";
-    case HumanoidBodyPart::Body:      return "Body";
-    case HumanoidBodyPart::Head:      return "Head";
-    case HumanoidBodyPart::LeftArm:   return "Left Arm";
-    case HumanoidBodyPart::RightArm:  return "Right Arm";
-    case HumanoidBodyPart::LeftHand:  return "Left Hand";
-    case HumanoidBodyPart::RightHand: return "Right Hand";
-    case HumanoidBodyPart::LeftLeg:   return "Left Leg";
-    case HumanoidBodyPart::RightLeg:  return "Right Leg";
-    case HumanoidBodyPart::Count:     break;
+    case HumanoidBodyPart::Root:
+        return "Root";
+    case HumanoidBodyPart::Body:
+        return "Body";
+    case HumanoidBodyPart::Head:
+        return "Head";
+    case HumanoidBodyPart::LeftArm:
+        return "Left Arm";
+    case HumanoidBodyPart::RightArm:
+        return "Right Arm";
+    case HumanoidBodyPart::LeftHand:
+        return "Left Hand";
+    case HumanoidBodyPart::RightHand:
+        return "Right Hand";
+    case HumanoidBodyPart::LeftLeg:
+        return "Left Leg";
+    case HumanoidBodyPart::RightLeg:
+        return "Right Leg";
+    case HumanoidBodyPart::Count:
+        break;
     }
     return "Unknown";
 }

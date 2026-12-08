@@ -150,11 +150,16 @@ void LoadIfNeeded(const std::string& absPath)
         return "Liquid";
     }
     switch (recipe.render.shading) {
-    case FluidShading::Smoke:      return "Smoke";
-    case FluidShading::Fire:       return "Fire";
-    case FluidShading::Glow:       return "Glow";
-    case FluidShading::Distortion: return "Distortion";
-    case FluidShading::Liquid:     return "Smoke";
+    case FluidShading::Smoke:
+        return "Smoke";
+    case FluidShading::Fire:
+        return "Fire";
+    case FluidShading::Glow:
+        return "Glow";
+    case FluidShading::Distortion:
+        return "Distortion";
+    case FluidShading::Liquid:
+        return "Smoke";
     }
     return "?";
 }

@@ -136,7 +136,9 @@ public:
         rebuild |= ImGui::SliderFloat("減衰", &m_damping, 0.0f, 8.0f, "%.2f");
         rebuild |= ImGui::SliderFloat("重力", &m_gravity, -30.0f, 0.0f, "%.2f");
 
-        if (ImGui::SliderInt("substeps", &m_substeps, 1, 64)) m_solver.SetSubsteps(m_substeps);
+        if (ImGui::SliderInt("substeps", &m_substeps, 1, 64)) {
+            m_solver.SetSubsteps(m_substeps);
+        }
 
         ImGui::SeparatorText("可動域");
         bool jointDirty = false;
@@ -151,7 +153,9 @@ public:
         if (jointDirty) {
             for (physics::XPBDJoint* joint : m_joints) ApplyJointSettings(*joint);
         }
-        if (rebuild) Reset();
+        if (rebuild) {
+            Reset();
+        }
 
         ImGui::Separator();
         ImGui::Text("経過 %.2f 秒 / 関節 %zu 本", m_elapsed, m_joints.size());

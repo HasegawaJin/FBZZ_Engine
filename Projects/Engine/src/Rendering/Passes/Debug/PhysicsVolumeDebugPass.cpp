@@ -30,11 +30,16 @@ constexpr float         kTwoPi = 6.28318530f;
 math::Vector4 VolumeColor(physics::VolumeType type)
 {
     switch (type) {
-    case physics::VolumeType::Gravity:      return { 0.40f, 0.65f, 1.00f, 1.0f };
-    case physics::VolumeType::Vortex:       return { 0.80f, 0.50f, 1.00f, 1.0f };
-    case physics::VolumeType::Explosion:    return { 1.00f, 0.55f, 0.20f, 1.0f };
-    case physics::VolumeType::TimeDilation: return { 0.70f, 1.00f, 0.40f, 1.0f };
-    case physics::VolumeType::Magnetic:     return { 1.00f, 0.35f, 0.65f, 1.0f };
+    case physics::VolumeType::Gravity:
+        return {0.40f, 0.65f, 1.00f, 1.0f};
+    case physics::VolumeType::Vortex:
+        return {0.80f, 0.50f, 1.00f, 1.0f};
+    case physics::VolumeType::Explosion:
+        return {1.00f, 0.55f, 0.20f, 1.0f};
+    case physics::VolumeType::TimeDilation:
+        return {0.70f, 1.00f, 0.40f, 1.0f};
+    case physics::VolumeType::Magnetic:
+        return {1.00f, 0.35f, 0.65f, 1.0f};
     }
     return { 1.0f, 1.0f, 1.0f, 1.0f };
 }
@@ -228,7 +233,10 @@ void DrawEffect(renderer::DebugDraw& draw, const VolumeComponent& volume, const 
 
 } // namespace
 
-std::string_view PhysicsVolumeDebugPass::Name() const { return "PhysicsVolumeDebug"; }
+std::string_view PhysicsVolumeDebugPass::Name() const
+{
+    return "PhysicsVolumeDebug";
+}
 
 bool PhysicsVolumeDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

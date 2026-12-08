@@ -36,7 +36,13 @@ bool UIPointer::IsActive()
     return now <= s_frame + 1;
 }
 
-math::Vector2 UIPointer::Position() { return s_position; }
-bool          UIPointer::Pressed()  { return s_pressed; }
+math::Vector2 UIPointer::Position()
+{
+    return s_position;
+}
+bool UIPointer::Pressed()
+{
+    return s_pressed;
+}
 
 } // namespace fbzz::scene

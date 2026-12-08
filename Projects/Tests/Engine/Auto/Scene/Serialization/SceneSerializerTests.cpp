@@ -414,7 +414,9 @@ TEST_F(SceneSerializerTest, KeepsVegetationCellBudgetsInTheSceneAndPlayClone)
     std::istringstream lines(cloneText);
     std::string legacy, line;
     while (std::getline(lines, line)) {
-        if (line.find("vegetation") == std::string::npos) legacy += line + '\n';
+        if (line.find("vegetation") == std::string::npos) {
+            legacy += line + '\n';
+        }
     }
     auto old = scene::SceneSerializer::LoadDataFromText(legacy, ScenePath());
     ASSERT_NE(old, nullptr);
@@ -439,15 +441,22 @@ TEST_F(SceneSerializerTest, KeepsAnimatorPoseLodAcrossSaveAndPassivePlayCloneAnd
         EXPECT_NEAR(value->poseLodFarInterval, 1.0f / 15, 1.0e-6f);
     };
     auto saved = RoundTrip(source);
-    ASSERT_NE(saved, nullptr); check(*saved);
+    ASSERT_NE(saved, nullptr);
+    check(*saved);
     std::string diagnostic;
     const auto cloneText = scene::SceneSerializer::CapturePassiveClone(source, diagnostic);
-    ASSERT_FALSE(cloneText.empty()); EXPECT_TRUE(diagnostic.empty());
+    ASSERT_FALSE(cloneText.empty());
+    EXPECT_TRUE(diagnostic.empty());
     auto cloned = scene::SceneSerializer::LoadDataFromText(cloneText, ScenePath());
-    ASSERT_NE(cloned, nullptr); check(*cloned);
+    ASSERT_NE(cloned, nullptr);
+    check(*cloned);
     std::istringstream lines(cloneText);
     std::string legacy, line;
-    while (std::getline(lines, line)) if (line.find("poseLod") == std::string::npos) legacy += line + '\n';
+    while (std::getline(lines, line)) {
+        if (line.find("poseLod") == std::string::npos) {
+            legacy += line + '\n';
+        }
+    }
     auto old = scene::SceneSerializer::LoadDataFromText(legacy, ScenePath());
     ASSERT_NE(old, nullptr);
     const auto* oldAnimator = old->Find("Crowd")->GetComponent<scene::AnimatorComponent>();

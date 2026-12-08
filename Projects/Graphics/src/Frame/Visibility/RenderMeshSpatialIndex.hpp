@@ -174,7 +174,10 @@ public:
         }
         const double ratio = sources.empty() ? 0.0 : static_cast<double>(update.changedBounds) / sources.size();
         const bool dense = ratio > (std::max)(0.0, static_cast<double>(options.denseChangeRatio));
-        if (dense && options.denseUpdate == DenseUpdate::REBUILD) { m_changes.clear(); return false; }
+        if (dense && options.denseUpdate == DenseUpdate::REBUILD) {
+            m_changes.clear();
+            return false;
+        }
         for (const auto& change : m_changes) {
             m_entries[change.key].source = sources[change.key];
         }
@@ -217,7 +220,10 @@ private:
     void Rebuild(Tree& tree, bool dynamic)
     {
         FBZZ_PROFILE_SCOPE("RenderMeshSpatial::Rebuild");
-        tree.nodes.clear(); tree.order.clear(); tree.dirty.clear(); tree.dirtyStamps.clear();
+        tree.nodes.clear();
+        tree.order.clear();
+        tree.dirty.clear();
+        tree.dirtyStamps.clear();
         if (!dynamic) {
             m_unbounded.clear();
         }
@@ -288,7 +294,10 @@ private:
         }
         FBZZ_PROFILE_SCOPE("RenderMeshSpatial::Refit");
         tree.dirty.clear();
-        if (++tree.stamp == 0) { std::fill(tree.dirtyStamps.begin(), tree.dirtyStamps.end(), 0); ++tree.stamp; }
+        if (++tree.stamp == 0) {
+            std::fill(tree.dirtyStamps.begin(), tree.dirtyStamps.end(), 0);
+            ++tree.stamp;
+        }
         size_t leafCount = 0;
         for (const auto& change : m_changes) {
             if (change.reasons == 0 || change.key >= m_entries.size()) {

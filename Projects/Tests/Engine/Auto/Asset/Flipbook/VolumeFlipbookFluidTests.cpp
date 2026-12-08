@@ -182,7 +182,9 @@ TEST(VolumeFlipbookFluidTest, CancelKeepsWorkerOwnedSolverAliveUntilCompletionIs
     asset::PackedFluidVolume discarded;
     for (int attempt = 0; stream.Busy() && attempt < 4000; ++attempt) {
         (void)stream.Poll(discarded);
-        if (stream.Busy()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        if (stream.Busy()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
     }
     EXPECT_FALSE(stream.Busy());
     EXPECT_TRUE(stream.IsOpen());

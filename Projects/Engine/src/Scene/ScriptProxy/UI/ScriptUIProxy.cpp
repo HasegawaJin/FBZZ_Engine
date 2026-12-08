@@ -40,9 +40,12 @@ UIButtonPhase ToButtonPhase(const UIButton* button)
         return UIButtonPhase::Disabled;
     }
     switch (button->state) {
-    case UIButtonState::HOVERED: return UIButtonPhase::Hovered;
-    case UIButtonState::PRESSED: return UIButtonPhase::Pressed;
-    default:                     return UIButtonPhase::Normal;
+    case UIButtonState::HOVERED:
+        return UIButtonPhase::Hovered;
+    case UIButtonState::PRESSED:
+        return UIButtonPhase::Pressed;
+    default:
+        return UIButtonPhase::Normal;
     }
 }
 

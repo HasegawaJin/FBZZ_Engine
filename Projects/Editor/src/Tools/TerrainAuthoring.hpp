@@ -17,7 +17,11 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::scene { class GameObject; class Scene; struct WaterSplineSnapshot; }
+namespace fbzz::scene {
+class GameObject;
+class Scene;
+struct WaterSplineSnapshot;
+}
 
 namespace fbzz::editor {
 

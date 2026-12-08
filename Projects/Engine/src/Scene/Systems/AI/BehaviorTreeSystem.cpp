@@ -96,17 +96,24 @@ public:
         const ai::BTNodeParams& params = tree.params[tree.nodes[node].paramIndex];
 
         switch (tree.nodes[node].type) {
-        case ai::BTNodeType::MoveTo:      return ExecuteMoveTo(params, *self, ctx, blackboard, state, node);
-        case ai::BTNodeType::Patrol:      return ExecutePatrol(*self, ctx);
-        case ai::BTNodeType::LookAt:      return ExecuteLookAt(params, *self, ctx, blackboard);
-        case ai::BTNodeType::PlayAnimation: return ExecutePlayAnimation(params, *self, ctx);
-        case ai::BTNodeType::PlayAudio:   return ExecutePlaySound(params, *self, ctx);
+        case ai::BTNodeType::MoveTo:
+            return ExecuteMoveTo(params, *self, ctx, blackboard, state, node);
+        case ai::BTNodeType::Patrol:
+            return ExecutePatrol(*self, ctx);
+        case ai::BTNodeType::LookAt:
+            return ExecuteLookAt(params, *self, ctx, blackboard);
+        case ai::BTNodeType::PlayAnimation:
+            return ExecutePlayAnimation(params, *self, ctx);
+        case ai::BTNodeType::PlayAudio:
+            return ExecutePlaySound(params, *self, ctx);
 
         // 段階 7 で FBZZ_BT_ACTION + ScriptCodeGen により実装する。Success を返すと
         // 未実装の枝が黙って通過するため Failure を返す。
-        case ai::BTNodeType::RunScript:   return ai::BTStatus::Failure;
+        case ai::BTNodeType::RunScript:
+            return ai::BTStatus::Failure;
 
-        default: return ai::BTStatus::Failure;
+        default:
+            return ai::BTStatus::Failure;
         }
     }
 
@@ -469,14 +476,18 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
                 return;
             }
             ai::BTTickContext abortCtx;
-            abortCtx.scene = &scene; abortCtx.world = &ctx.world;
-            abortCtx.self = eid; abortCtx.actions = &actions;
+            abortCtx.scene = &scene;
+            abortCtx.world = &ctx.world;
+            abortCtx.self = eid;
+            abortCtx.actions = &actions;
             ai::AbortBehaviorTree(*bt->runtime, bt->state, abortCtx);
             bt->lastRootStatus = ai::BTStatus::Failure;
             std::fill(bt->lastNodeStatus.begin(), bt->lastNodeStatus.end(), static_cast<std::uint8_t>(0));
         };
         if (!go->activeInHierarchy() || !bt->enabled) {
-            abort(); bt->tickElapsed = 0; continue;
+            abort();
+            bt->tickElapsed = 0;
+            continue;
         }
 
         float tickRate = bt->tickRate;
@@ -539,7 +550,11 @@ void BehaviorTreeSystem::Update(SystemContext& ctx)
         if (!bt->runtime) {
             continue;
         }
-        if (bt->startPaused) { abort(); bt->tickElapsed = 0; continue; }
+        if (bt->startPaused) {
+            abort();
+            bt->tickElapsed = 0;
+            continue;
+        }
 
         if (bt->restartRequested) {
             abort();

@@ -61,7 +61,10 @@ void DrawRect(renderer::DebugDraw& draw, const math::Vector3& center, float half
 
 } // namespace
 
-std::string_view WaterFlowDebugPass::Name() const { return "WaterFlowDebug"; }
+std::string_view WaterFlowDebugPass::Name() const
+{
+    return "WaterFlowDebug";
+}
 
 bool WaterFlowDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

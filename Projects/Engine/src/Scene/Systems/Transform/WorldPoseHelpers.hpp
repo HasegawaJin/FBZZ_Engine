@@ -33,7 +33,11 @@ struct AiWorldMathEntry {
     bool valid = false, hasParent = false;
 };
 /// @note 借用ビューを定数初期化し、ボーンの照会ごとの動的なスレッドローカル初期化確認を省く。
-struct AiWorldMathWorkspace { AiWorldMathEntry* rows = nullptr; std::size_t count = 0; uint32_t control = UINT32_MAX; };
+struct AiWorldMathWorkspace {
+    AiWorldMathEntry* rows = nullptr;
+    std::size_t count = 0;
+    uint32_t control = UINT32_MAX;
+};
 extern constinit thread_local AiWorldMathWorkspace g_aiWorldMath;
 
 /// @note 作業領域は 65536 エンティティ（8 MiB 未満）まで拡張し、それを超える添字は通常の演算を使う。
@@ -69,7 +73,8 @@ inline void RememberAiWorldMath(uint32_t slot, const Transform& value, const Tra
         return;
     }
     auto& cached = g_aiWorldMath.rows[slot];
-    cached.value = value; cached.hasParent = parent != nullptr;
+    cached.value = value;
+    cached.hasParent = parent != nullptr;
     if (parent) {
         cached.parentPosition = parent->worldPosition;
         cached.parentRotation = parent->worldRotation;

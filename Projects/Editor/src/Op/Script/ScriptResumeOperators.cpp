@@ -213,7 +213,8 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
     enabledStatus.kind = OpKind::Query;
     enabledStatus.params = enabledTargets;
     enabledStatus.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
-        std::vector<EnabledTarget> targets; std::string reason;
+        std::vector<EnabledTarget> targets;
+        std::string reason;
         if (!ReadEnabledTargets(context.ctx, args, targets, reason)) {
             return OpResult::Err("STALE_TARGET", reason);
         }
@@ -239,16 +240,19 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
     enabled.params = enabledTargets;
     enabled.params.push_back({"enabled", OpParamType::Bool, "Script の有効状態"});
     enabled.poll = [](const OpContext& context, const OpArgs& args) {
-        std::vector<EnabledTarget> targets; std::string reason;
+        std::vector<EnabledTarget> targets;
+        std::string reason;
         return ReadEnabledTargets(context.ctx, args, targets, reason) && EnabledTargetReason(context.ctx, targets, args.GetBool("enabled")).empty();
     };
     enabled.checked = [](const OpContext& context, const OpArgs& args) {
-        std::vector<EnabledTarget> targets; std::string reason;
+        std::vector<EnabledTarget> targets;
+        std::string reason;
         return ReadEnabledTargets(context.ctx, args, targets, reason) &&
-            std::all_of(targets.begin(), targets.end(), [](const auto& target) { return target.before; });
+               std::all_of(targets.begin(), targets.end(), [](const auto& target) { return target.before; });
     };
     enabled.exec = [](OpContext& context, const OpArgs& args) -> OpResult {
-        std::vector<EnabledTarget> targets; std::string reason;
+        std::vector<EnabledTarget> targets;
+        std::string reason;
         if (!ReadEnabledTargets(context.ctx, args, targets, reason)) {
             return OpResult::Err("STALE_TARGET", reason);
         }
@@ -269,9 +273,7 @@ void RegisterScriptResumeOperators(OperatorRegistry& registry)
         if (!apply(false, reason)) {
             return OpResult::Err("ENABLED_CONFLICT", reason);
         }
-        result.command = std::make_unique<CheckedLambdaCommand>("Change Script Enabled",
-            [apply](std::string& reason) { return apply(false, reason); },
-            [apply](std::string& reason) { return apply(true, reason); });
+        result.command = std::make_unique<CheckedLambdaCommand>("Change Script Enabled", [apply](std::string& reason) { return apply(false, reason); }, [apply](std::string& reason) { return apply(true, reason); });
         return result;
     };
     registry.Register(std::move(enabled));

@@ -48,10 +48,15 @@ TEST_F(UIRectTest, CanvasWorklistFollowsRootSiblingAndParentChanges)
     scene::Scene world;
     auto& first = world.CreateGameObject("first");
     auto& second = world.CreateGameObject("second");
-    auto& a = world.CreateGameObject("a"); a.SetParent(first);
-    auto& b = world.CreateGameObject("b"); b.SetParent(first);
-    auto& c = world.CreateGameObject("c"); c.SetParent(second);
-    b.AddComponent<scene::UICanvas>(); c.AddComponent<scene::UICanvas>(); a.AddComponent<scene::UICanvas>();
+    auto& a = world.CreateGameObject("a");
+    a.SetParent(first);
+    auto& b = world.CreateGameObject("b");
+    b.SetParent(first);
+    auto& c = world.CreateGameObject("c");
+    c.SetParent(second);
+    b.AddComponent<scene::UICanvas>();
+    c.AddComponent<scene::UICanvas>();
+    a.AddComponent<scene::UICanvas>();
     b.SetSiblingIndex(0);
     EXPECT_EQ(scene::ui_detail::CollectCanvasEntities(world),
         (std::vector<scene::EntityID>{b.GetID(), a.GetID(), c.GetID()}));
@@ -68,7 +73,8 @@ TEST_F(UIRectTest, CanvasWorklistReevaluatesEmptySingleDisabledAndNewMembers)
 {
     scene::Scene world;
     auto& root = world.CreateGameObject("root");
-    auto& child = world.CreateGameObject("child"); child.SetParent(root);
+    auto& child = world.CreateGameObject("child");
+    child.SetParent(root);
     auto& other = world.CreateGameObject("other");
     EXPECT_TRUE(scene::ui_detail::CollectCanvasEntities(world).empty());
     child.AddComponent<scene::UICanvas>();

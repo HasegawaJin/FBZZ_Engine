@@ -308,12 +308,9 @@ TEST_F(BlackboardTest, RevisesTypedValueChangesWhileSameValueWritesRefreshOnlyHi
     verify(kBool, [&] { return board.SetBool(kBool, true); }, [&] { return board.SetBool(kBool, false); });
     verify(kInt, [&] { return board.SetInt(kInt, 3); }, [&] { return board.SetInt(kInt, 4); });
     verify(kFloat, [&] { return board.SetFloat(kFloat, 1.0f); }, [&] { return board.SetFloat(kFloat, 2.0f); });
-    verify(kVector, [&] { return board.SetVector3(kVector, { 1, 2, 3 }); },
-        [&] { return board.SetVector3(kVector, { 1, 2, 4 }); });
-    verify(kEntity, [&] { return board.SetEntity(kEntity, { 7, 2 }); },
-        [&] { return board.SetEntity(kEntity, { 7, 3 }); });
-    verify(kString, [&] { return board.SetString(kString, "calm"); },
-        [&] { return board.SetString(kString, "alert"); });
+    verify(kVector, [&] { return board.SetVector3(kVector, {1, 2, 3}); }, [&] { return board.SetVector3(kVector, {1, 2, 4}); });
+    verify(kEntity, [&] { return board.SetEntity(kEntity, {7, 2}); }, [&] { return board.SetEntity(kEntity, {7, 3}); });
+    verify(kString, [&] { return board.SetString(kString, "calm"); }, [&] { return board.SetString(kString, "alert"); });
 }
 
 /// @brief Leaves revision and write history unchanged for reads and rejected writes.

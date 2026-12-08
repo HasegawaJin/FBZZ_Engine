@@ -106,7 +106,10 @@ protected:
     }
     void Drive()
     {
-        for (int step = 0; step < 12; ++step) { m_streamer->Pump(); RunQueued(); }
+        for (int step = 0; step < 12; ++step) {
+            m_streamer->Pump();
+            RunQueued();
+        }
         m_streamer->Pump();
     }
     bool Evict() { return m_streamer->EvictUnusedRaw(asset::AssetStreamTypeName<asset::MeshInstancesAsset>(), Path()); }

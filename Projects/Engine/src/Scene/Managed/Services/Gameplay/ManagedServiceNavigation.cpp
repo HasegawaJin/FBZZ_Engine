@@ -231,7 +231,8 @@ ManagedBridgeStatus RunManagedNavigationService(ManagedPhysicsBridge& physics, S
         output.object = ScriptProxyFor<ScriptNavigationProxy>(view).GetDetectedTarget();
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     return ManagedBridgeStatus::OK;
 }

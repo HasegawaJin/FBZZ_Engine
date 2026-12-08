@@ -36,9 +36,13 @@ void UnlinkRuntimeMesh(Scene& scene, EntityID id, const DoubleBufferedMesh& mesh
         }
 }
 void ReleaseComponentGpuResources(Scene& scene, EntityID id, TerrainComponent&)
-{ SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), id, SceneGpuEntityKind::TERRAIN); }
+{
+    SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), id, SceneGpuEntityKind::TERRAIN);
+}
 void ReleaseComponentGpuResources(Scene& scene, EntityID id, WaterComponent&)
-{ SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), id, SceneGpuEntityKind::WATER); }
+{
+    SceneReleaseNotifier::NotifyEntityReleased(scene.GetRenderSceneGeneration(), id, SceneGpuEntityKind::WATER);
+}
 
 void ReleaseSceneOwnedGpuResources(Scene& scene)
 {

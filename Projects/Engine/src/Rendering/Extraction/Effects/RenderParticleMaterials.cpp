@@ -122,7 +122,11 @@ renderer::ResourceHandle<renderer::ConstantBufferTag> ResolveParticleMaterialPar
     }
     // MaterialConstants を宣言していないシェーダーは cbufferSize が 0 (= IsValid() が false)。
     // その場合 b2 は何も束縛しない — 組み込み Particle.hlsl がこれに当たる。
-    if (!binding.descriptor.IsValid()) { binding.paramsCB.Reset(); binding.paramsCBSize = 0; return {}; }
+    if (!binding.descriptor.IsValid()) {
+        binding.paramsCB.Reset();
+        binding.paramsCBSize = 0;
+        return {};
+    }
 
     binding.paramData.assign(binding.descriptor.cbufferSize, uint8_t{ 0 });
     asset::InitDefaultMaterialParams(binding.descriptor, binding.paramData);

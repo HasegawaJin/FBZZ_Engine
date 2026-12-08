@@ -15,7 +15,11 @@
 
 namespace fbzz::editor {
 namespace terrain_paint_mix_detail {
-struct FloatField { const char* name; float TerrainScatterSettings::* member; float low, high; };
+struct FloatField {
+    const char* name;
+    float TerrainScatterSettings::* member;
+    float low, high;
+};
 constexpr FloatField FIELDS[]{
     {"spacing", &TerrainScatterSettings::spacing, 0.25f, 10000}, {"density", &TerrainScatterSettings::density, 0, 1},
     {"minHeight", &TerrainScatterSettings::minHeight, -100000, 100000}, {"maxHeight", &TerrainScatterSettings::maxHeight, -100000, 100000},
@@ -95,7 +99,8 @@ bool SaveTerrainPaintMix(const std::string& path, const TerrainPaintMix& mix)
         settings.insert(field.name, p.*field.member);
     }
     table.insert("settings", std::move(settings));
-    std::ostringstream text; text << table;
+    std::ostringstream text;
+    text << table;
     return util::file_io::WriteTextAtomic(path, text.str());
 }
 
@@ -146,7 +151,13 @@ bool LoadTerrainPaintMix(const std::string& path, TerrainPaintMix& out)
             return false;
         }
         candidate.feather=*fade;
-        for(const auto& ref:*excluded){const auto text=ref.value<std::string>();if(!text)return false;candidate.excludedMaterials.push_back(*text);}
+        for (const auto& ref : *excluded) {
+            const auto text = ref.value<std::string>();
+            if (!text) {
+                return false;
+            }
+            candidate.excludedMaterials.push_back(*text);
+        }
     }
     for (const auto& item : *sources) {
         const auto* row = item.as_table();

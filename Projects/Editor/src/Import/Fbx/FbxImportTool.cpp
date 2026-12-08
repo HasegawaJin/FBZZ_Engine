@@ -467,7 +467,10 @@ bool FbxImportTool::Import(const std::string& fbxPath,
             util::dir_util::RemoveAll(manifestDir);
         }
     };
-    struct Guard { std::function<void()> fn; ~Guard() { fn(); } } guard{ cleanup };
+    struct Guard {
+        std::function<void()> fn;
+        ~Guard() { fn(); }
+    } guard{cleanup};
 
     // コンテキスト構築
     ctx.scene                   = scene;

@@ -297,7 +297,11 @@ public:
     /// @note 編集中に積んだ OnEnable 済みフラグを Play へ持ち越すと、Play 開始直後に「前のセッションの続き」が発火する。
     FBZZ_ENGINE_API void ResetLifecycleState();
     /// @note 必須設定不足の停止は enabled を戻すだけでは解除しない。再生し直して検証する。
-    void BlockForMissingRequirements() { m_requirementsBlocked = true; enabled = false; }
+    void BlockForMissingRequirements()
+    {
+        m_requirementsBlocked = true;
+        enabled = false;
+    }
     [[nodiscard]] bool RequirementsBlocked() const { return m_requirementsBlocked; }
     FBZZ_ENGINE_API static void SetPhysicsWorld(physics::World* world);
     /// @note 実行主体が設定した非所有参照。Play の物理 World が未接続なら nullptr。

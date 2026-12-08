@@ -10,7 +10,10 @@
 
 namespace fbzz::scene {
 
-std::string_view GridDebugPass::Name() const { return "GridDebug"; }
+std::string_view GridDebugPass::Name() const
+{
+    return "GridDebug";
+}
 
 void GridDebugPass::Setup(renderer::PassBuilder& builder, const RenderPassContext&) const
 {

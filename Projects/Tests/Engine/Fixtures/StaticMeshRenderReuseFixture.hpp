@@ -33,11 +33,17 @@ protected:
         m_enabled = profiler::Profiler::IsEnabled();
         m_recording = profiler::Profiler::IsRecordingRequested();
         m_filter = profiler::Profiler::GetRequestedCaptureFilter();
-        profiler::Profiler::SetEnabled(false); profiler::Profiler::SetEnabled(true);
-        profiler::Profiler::RequestRecording(true); profiler::Profiler::RequestCaptureFilter({});
-        m_mesh.vertexBuffer = {11, 2}; m_mesh.indexBuffer = {12, 3};
-        m_mesh.vertexCount = 24; m_mesh.indexCount = 36;
-        m_mesh.boundsCenter = {1, 0, 0}; m_mesh.boundsRadius = 2; m_mesh.boundsExtents = {1, 1, 1};
+        profiler::Profiler::SetEnabled(false);
+        profiler::Profiler::SetEnabled(true);
+        profiler::Profiler::RequestRecording(true);
+        profiler::Profiler::RequestCaptureFilter({});
+        m_mesh.vertexBuffer = {11, 2};
+        m_mesh.indexBuffer = {12, 3};
+        m_mesh.vertexCount = 24;
+        m_mesh.indexCount = 36;
+        m_mesh.boundsCenter = {1, 0, 0};
+        m_mesh.boundsRadius = 2;
+        m_mesh.boundsExtents = {1, 1, 1};
         profiler::Profiler::BeginFrame();
         (void)CollectSceneMeshInputs(m_scene, 0);
         profiler::Profiler::EndFrame();
@@ -48,7 +54,8 @@ protected:
         scene::Script::SetInPlayMode(m_playing);
         profiler::Profiler::RequestCaptureFilter(m_filter);
         profiler::Profiler::RequestRecording(m_recording);
-        profiler::Profiler::SetEnabled(false); profiler::Profiler::SetEnabled(m_enabled);
+        profiler::Profiler::SetEnabled(false);
+        profiler::Profiler::SetEnabled(m_enabled);
         EngineFixture::TearDown();
     }
     scene::GameObject& Object(scene::Scene& owner)

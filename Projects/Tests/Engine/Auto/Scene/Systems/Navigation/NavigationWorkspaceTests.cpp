@@ -66,7 +66,9 @@ public:
             agent.acceleration = 10;
             agent.updateRotation = false;
             agent.autoBraking = false;
-            if (i == 0) m_created = object.GetID();
+            if (i == 0) {
+                m_created = object.GetID();
+            }
         }
     }
 private:
@@ -87,8 +89,10 @@ TEST_F(NavigationWorkspaceTest, RebuildsOccupiedBucketsAfterAgentsMoveBetweenFra
     second.transform.position = {20, 0, 0};
     auto& firstAgent = *first.GetComponent<scene::NavMeshAgentComponent>();
     auto& secondAgent = *second.GetComponent<scene::NavMeshAgentComponent>();
-    firstAgent.SetDestination({-20, 0, 10}); firstAgent.path = {firstAgent.destination};
-    secondAgent.SetDestination({20, 0, 10}); secondAgent.path = {secondAgent.destination};
+    firstAgent.SetDestination({-20, 0, 10});
+    firstAgent.path = {firstAgent.destination};
+    secondAgent.SetDestination({20, 0, 10});
+    secondAgent.path = {secondAgent.destination};
     Update(m_scene);
     EXPECT_NEAR(firstAgent.velocity.x, 0, testkit::kTolerance);
     EXPECT_NEAR(secondAgent.velocity.x, 0, testkit::kTolerance);
@@ -174,8 +178,11 @@ TEST_F(NavigationWorkspaceTest, PreservesTheFirstValidSurfaceForEachTypeAndReche
     auto& secondObject = Agent(m_scene, {5, 0, 0});
     auto& firstAgent = *firstObject.GetComponent<scene::NavMeshAgentComponent>();
     auto& secondAgent = *secondObject.GetComponent<scene::NavMeshAgentComponent>();
-    firstAgent.Stop(); firstAgent.snapToNavMesh = true;
-    secondAgent.Stop(); secondAgent.snapToNavMesh = true; secondAgent.agentTypeId = 8;
+    firstAgent.Stop();
+    firstAgent.snapToNavMesh = true;
+    secondAgent.Stop();
+    secondAgent.snapToNavMesh = true;
+    secondAgent.agentTypeId = 8;
     Update(m_scene);
     EXPECT_FLOAT_EQ(firstObject.transform.worldPosition.y, 0);
     EXPECT_FLOAT_EQ(secondObject.transform.worldPosition.y, 20);
@@ -191,7 +198,8 @@ TEST_F(NavigationWorkspaceTest, DefersAgentsAddedByAnArrivalNotificationUntilThe
     Surface(m_scene);
     auto& arriving = Agent(m_scene, {});
     auto& agent = *arriving.GetComponent<scene::NavMeshAgentComponent>();
-    agent.SetDestination({}); agent.path = {{}};
+    agent.SetDestination({});
+    agent.path = {{}};
     scene::EntityID created = scene::EntityID::INVALID;
     arriving.AddComponent<scene::ScriptComponent>().scripts.emplace_back().script =
         std::make_unique<AppendAgentOnArrival>(m_scene, created);

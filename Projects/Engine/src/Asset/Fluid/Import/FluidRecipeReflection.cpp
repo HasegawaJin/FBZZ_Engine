@@ -167,8 +167,9 @@ void ReflectSource(FluidSource& source, bool isLiquid, scene::IReflector& reflec
         source.shape == FluidSourceShape::Capsule || source.shape == FluidSourceShape::Cylinder;
     if (isTextured) {
         reflector.Tooltip("size.x / size.y = 板の半幅 / 半高さ、size.z = 板の厚みの半分");
+    } else if (isSegmentShape) {
+        reflector.Tooltip("size.x = 半径、size.y = 軸方向の長さの半分 (size.z は見ない)");
     }
-    else if (isSegmentShape) reflector.Tooltip("size.x = 半径、size.y = 軸方向の長さの半分 (size.z は見ない)");
     const bool hasDirection = source.shape == FluidSourceShape::Cone || source.shape == FluidSourceShape::Ring
         || isTextured || isSegmentShape;
     reflector.FieldIf("direction", source.direction, hasDirection,

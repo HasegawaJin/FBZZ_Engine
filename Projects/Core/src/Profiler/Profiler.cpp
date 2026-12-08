@@ -73,10 +73,22 @@ void Profiler::SetEnabled(bool enabled)
     }
 }
 
-bool Profiler::IsEnabled() { return CurrentThreadState().m_recorder.IsRecording(); }
-bool Profiler::IsRecordingRequested() { return CurrentThreadState().m_recorder.IsRecordingRequested(); }
-void Profiler::RequestRecording(bool recording) { CurrentThreadState().m_recorder.RequestRecording(recording); }
-void Profiler::RequestClear() { CurrentThreadState().m_recorder.RequestClear(); }
+bool Profiler::IsEnabled()
+{
+    return CurrentThreadState().m_recorder.IsRecording();
+}
+bool Profiler::IsRecordingRequested()
+{
+    return CurrentThreadState().m_recorder.IsRecordingRequested();
+}
+void Profiler::RequestRecording(bool recording)
+{
+    CurrentThreadState().m_recorder.RequestRecording(recording);
+}
+void Profiler::RequestClear()
+{
+    CurrentThreadState().m_recorder.RequestClear();
+}
 
 bool Profiler::RequestCaptureFilter(PerformanceCaptureFilter filter)
 {
@@ -94,7 +106,10 @@ bool Profiler::RequestCaptureFilter(PerformanceCaptureFilter filter)
     return true;
 }
 
-PerformanceCaptureFilter Profiler::GetRequestedCaptureFilter() { return *s_requestedFilter.load(); }
+PerformanceCaptureFilter Profiler::GetRequestedCaptureFilter()
+{
+    return *s_requestedFilter.load();
+}
 
 void Profiler::BeginFrame()
 {

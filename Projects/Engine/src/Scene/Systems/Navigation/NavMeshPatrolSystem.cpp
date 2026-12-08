@@ -34,8 +34,9 @@ void AdvanceWaypoint(NavMeshPatrolComponent& patrol, std::size_t count)
 
     if (patrol.currentIndex == 0) {
         patrol.direction = 1;
+    } else if (patrol.currentIndex == count - 1) {
+        patrol.direction = -1;
     }
-    else if (patrol.currentIndex == count - 1) patrol.direction = -1;
     patrol.currentIndex = static_cast<std::size_t>(
         static_cast<int>(patrol.currentIndex) + patrol.direction);
 }

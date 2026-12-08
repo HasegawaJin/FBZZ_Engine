@@ -23,7 +23,12 @@ public:
     void OnRegisterOperators(OperatorRegistry& registry) override;
 
     /// @note 外部 (通知バー / StatusBar クリック) から呼ばれ、パネルを開いて最初のエラーへスクロールさせる。
-    void RequestFocusFirstError() { visible = true; m_focusFirstError = true; m_selectedBuild = 0; }
+    void RequestFocusFirstError()
+    {
+        visible = true;
+        m_focusFirstError = true;
+        m_selectedBuild = 0;
+    }
 
 private:
     void DrawManagedBuildStatus(EditorContext& ctx);

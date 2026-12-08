@@ -16,9 +16,15 @@
 #include <cstdint>
 #include <memory>
 
-namespace fbzz::audio { class AudioManager; class IAudioDevice; }
+namespace fbzz::audio {
+class AudioManager;
+class IAudioDevice;
+}
 namespace fbzz::util { class SaveStore; }
-namespace fbzz::renderer { struct RenderSettings; class ResourceManager; }
+namespace fbzz::renderer {
+struct RenderSettings;
+class ResourceManager;
+}
 
 namespace fbzz::core {
 

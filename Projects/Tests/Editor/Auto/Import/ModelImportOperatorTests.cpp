@@ -134,8 +134,10 @@ TEST_F(ModelImportOperatorTest, RejectsUnknownClipSelectionBeforeChangingSetting
     const std::string before = Read(File("Assets/Triangle.obj.meta"));
     auto args = Args();
     auto options = editor::OpData::MakeObject();
-    auto names = editor::OpData::MakeArray(); names.Push(editor::OpData("Missing"));
-    options.Set("selectedAnimNames", names); args.Set("options", options);
+    auto names = editor::OpData::MakeArray();
+    names.Push(editor::OpData("Missing"));
+    options.Set("selectedAnimNames", names);
+    args.Set("options", options);
 
     const auto result = Invoke("asset.model.import", args);
 

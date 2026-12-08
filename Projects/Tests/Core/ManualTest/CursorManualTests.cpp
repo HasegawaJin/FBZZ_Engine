@@ -209,8 +209,12 @@ TEST_F(CursorManualTest, CustomShapePreservesWindowClassAndFallbackCursor)
         ICONINFO info{};
         ~CursorBitmaps()
         {
-            if (info.hbmColor) DeleteObject(info.hbmColor);
-            if (info.hbmMask) DeleteObject(info.hbmMask);
+            if (info.hbmColor) {
+                DeleteObject(info.hbmColor);
+            }
+            if (info.hbmMask) {
+                DeleteObject(info.hbmMask);
+            }
         }
     } cursorBitmaps;
     ASSERT_TRUE(GetIconInfo(custom, &cursorBitmaps.info));

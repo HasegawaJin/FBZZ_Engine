@@ -278,7 +278,11 @@ namespace {
 class DenseGeometryBatch {
 public:
     DenseGeometryBatch(renderer::RenderInputs& output, size_t hint) : m_output(output)
-    { m_output.geometry.EditObjects().reserve(hint); m_output.items.reserve(hint); m_meshes.reserve(32); }
+    {
+        m_output.geometry.EditObjects().reserve(hint);
+        m_output.items.reserve(hint);
+        m_meshes.reserve(32);
+    }
     void MarkMovingGeometry()
     {
         if (m_movingSeen) {
@@ -296,15 +300,19 @@ public:
             if (inserted) m_meshes.push_back({mesh.vertexBuffer, mesh.indexBuffer, mesh.vertexCount, mesh.indexCount,
                 mesh.isSkinned ? sizeof(renderer::SkinnedVertex) : sizeof(renderer::Vertex),
                 mesh.boundsCenter, mesh.boundsRadius, mesh.occlusionRadius, IsReliableOccluder(mesh), mesh.ClusterLod()});
-            m_lastMesh = &mesh; m_lastIndex = found->second;
+            m_lastMesh = &mesh;
+            m_lastIndex = found->second;
         }
         const auto& shared = m_meshes[m_lastIndex];
         auto& item = AppendGeometry();
-        item.vertexBuffer = shared.vertices; item.indexBuffer = shared.indices;
+        item.vertexBuffer = shared.vertices;
+        item.indexBuffer = shared.indices;
         item.skinningVertexBuffer = shared.vertices;
-        item.vertexCount = shared.vertexCount; item.indexCount = shared.indexCount;
+        item.vertexCount = shared.vertexCount;
+        item.indexCount = shared.indexCount;
         item.clusterLod = shared.clusterLod;
-        item.vertexStride = static_cast<uint32_t>(shared.stride); item.reliableOccluder = shared.reliable;
+        item.vertexStride = static_cast<uint32_t>(shared.stride);
+        item.reliableOccluder = shared.reliable;
         const auto& c = shared.center;
         item.boundsCenter = {
             world.m[0][0]*c.x + world.m[0][1]*c.y + world.m[0][2]*c.z + world.m[0][3],
@@ -361,12 +369,14 @@ __forceinline renderer::RenderObject ExtractUncachedStaticObject(GameObject& own
     object.leafWindBoundsPadding = windPadding;
     if (windPadding < 0.0f) {
         item.boundsRadius = 0.0f;
+    } else if (item.boundsRadius > 0.0f) {
+        item.boundsRadius += windPadding;
     }
-    else if (item.boundsRadius > 0.0f) item.boundsRadius += windPadding;
     if (windPadding != 0.0f) {
         item.occluderRadius = 0.0f;
     }
-    object.boundsCenter = item.boundsCenter; object.boundsRadius = item.boundsRadius;
+    object.boundsCenter = item.boundsCenter;
+    object.boundsRadius = item.boundsRadius;
     object.itemCount = 1;
     item.objectIndex = static_cast<uint32_t>(output.Objects().size());
     return object;
@@ -394,15 +404,18 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
     cachedGeometry.lastExtractFrame = frameStamp;
     if (sameMeshComponent && poseChanged && firstExtractionThisFrame && frameStamp > 0 && cachedGeometry.lastPoseChangeFrame == frameStamp - 1) {
         boundsChanged = true;
-        cachedGeometry.pose = poseInputs; cachedGeometry.lastPoseChangeFrame = frameStamp; cachedGeometry.valid = false;
+        cachedGeometry.pose = poseInputs;
+        cachedGeometry.lastPoseChangeFrame = frameStamp;
+        cachedGeometry.valid = false;
         denseGeometry.MarkExistingChange();
         denseGeometry.MarkMovingGeometry();
         return ExtractUncachedStaticObject(owner, component, frameStamp, output, denseGeometry);
     }
     if (!sameMeshComponent) {
         cachedGeometry.lastPoseChangeFrame = UINT64_MAX;
+    } else if (poseChanged) {
+        cachedGeometry.lastPoseChangeFrame = frameStamp;
     }
-    else if (poseChanged) cachedGeometry.lastPoseChangeFrame = frameStamp;
     const auto meshInputs = StaticMeshInputs(*component.mesh);
     const float windPadding = ComputeLeafWindBoundsPadding(owner, 1);
     const bool reusableBounds = cachedGeometry.valid && sameMeshComponent && !poseChanged
@@ -415,8 +428,12 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
         std::optional<profiler::ProfileScope> rebuildProfile;
         if (profiler::Profiler::IsEnabled()) rebuildProfile.emplace(
             profiler::ProfilerMarker("RenderSceneExtractor::StaticGeometryRebuild"));
-        cachedGeometry.entity = entity; cachedGeometry.lifetime = componentLifetime; cachedGeometry.mesh = component.mesh;
-        cachedGeometry.pose = poseInputs; cachedGeometry.meshInputs = meshInputs; cachedGeometry.windPadding = windPadding;
+        cachedGeometry.entity = entity;
+        cachedGeometry.lifetime = componentLifetime;
+        cachedGeometry.mesh = component.mesh;
+        cachedGeometry.pose = poseInputs;
+        cachedGeometry.meshInputs = meshInputs;
+        cachedGeometry.windPadding = windPadding;
         cachedGeometry.world = owner.transform.GetWorldMatrix();
         cachedGeometry.inverseTranspose = math::Matrix4::InverseTransposeAffine(cachedGeometry.world);
         const auto bounds = ComputeWorldBounds(cachedGeometry.world, ComputeWorldBoundsScale(cachedGeometry.world), *component.mesh);
@@ -427,17 +444,22 @@ renderer::RenderObject ExtractStaticObject(const Scene::RegisteredMeshRenderer& 
         cachedGeometry.valid = true;
     }
     auto object = ExtractObject(owner, component, frameStamp, cachedGeometry.world, cachedGeometry.inverseTranspose);
-    object.firstItem = static_cast<uint32_t>(output.items.size()); object.itemCount = 1;
-    object.boundsCenter = cachedGeometry.center; object.boundsRadius = cachedGeometry.radius;
+    object.firstItem = static_cast<uint32_t>(output.items.size());
+    object.itemCount = 1;
+    object.boundsCenter = cachedGeometry.center;
+    object.boundsRadius = cachedGeometry.radius;
     object.leafWindBoundsPadding = cachedGeometry.windPadding;
     auto& item = denseGeometry.AppendGeometry();
     item.objectIndex = static_cast<uint32_t>(output.Objects().size());
     item.vertexBuffer = item.skinningVertexBuffer = component.mesh->vertexBuffer;
     item.indexBuffer = component.mesh->indexBuffer;
-    item.vertexCount = component.mesh->vertexCount; item.indexCount = component.mesh->indexCount;
+    item.vertexCount = component.mesh->vertexCount;
+    item.indexCount = component.mesh->indexCount;
     item.clusterLod = component.mesh->ClusterLod();
     item.vertexStride = sizeof(renderer::Vertex);
-    item.boundsCenter = cachedGeometry.center; item.boundsRadius = cachedGeometry.radius; item.reliableOccluder = cachedGeometry.reliable;
+    item.boundsCenter = cachedGeometry.center;
+    item.boundsRadius = cachedGeometry.radius;
+    item.reliableOccluder = cachedGeometry.reliable;
     item.occluderRadius = cachedGeometry.occluderRadius;
     return object;
 }

@@ -71,7 +71,8 @@ bool ValidateValues(const renderer::ShaderVarDesc& variable, std::span<const T> 
                 return false;
             }
             break;
-        default: return false;
+        default:
+            return false;
         }
     }
     return true;
@@ -176,11 +177,15 @@ const std::vector<float>* FindMaterialParam(const MaterialAssetAuthoring& asset,
     // snake_case 別名 (手書き .mat 向け)
     if (shaderVarName == "normalStrength") {
         it = asset.params.find("normal_strength");
+    } else if (shaderVarName == "emissiveColor") {
+        it = asset.params.find("emissive_color");
+    } else if (shaderVarName == "emissiveScale") {
+        it = asset.params.find("emissive_scale");
+    } else if (shaderVarName == "clearcoatRoughness") {
+        it = asset.params.find("clearcoat_roughness");
+    } else if (shaderVarName == "sheenColor") {
+        it = asset.params.find("sheen_color");
     }
-    else if (shaderVarName == "emissiveColor")  it = asset.params.find("emissive_color");
-    else if (shaderVarName == "emissiveScale")  it = asset.params.find("emissive_scale");
-    else if (shaderVarName == "clearcoatRoughness") it = asset.params.find("clearcoat_roughness");
-    else if (shaderVarName == "sheenColor") it = asset.params.find("sheen_color");
 
     return it != asset.params.end() ? &it->second : nullptr;
 }

@@ -177,7 +177,7 @@ void InspectorPanel::DrawPhysicsMaterialAssetInspector(EditorContext& ctx, const
         };
         ctx.undoStack->Push(std::make_unique<LambdaCommand>(
             "Edit Physics Material",
-            [apply, after]()  { apply(after); },
+            [apply, after]() { apply(after); },
             [apply, before]() { apply(before); }));
     };
 

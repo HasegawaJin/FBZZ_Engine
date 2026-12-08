@@ -13,11 +13,36 @@
 namespace fbzz::tests {
 class RecordedGpuProfilerViewTest : public testkit::Fixture {
 protected:
-    void SetUp() override { testkit::Fixture::SetUp(); m_bundle = MakeProfilerRecordingProbe(m_result); }
-    void TearDown() override { m_bundle.renderer->WaitForCpuFrame(); m_bundle.imguiRenderer.reset(); m_bundle.renderer.reset(); testkit::Fixture::TearDown(); }
-    renderer::GpuProfilerViewMetadata View(uint64_t id = 7) { renderer::GpuProfilerViewMetadata view; view.viewId = id; view.width = view.height = 32; return view; }
-    void Pass(const char* name = "work") { m_bundle.renderer->GpuProfBeginPass(name); m_bundle.renderer->Clear({}); m_bundle.renderer->GpuProfEndPass(name); }
-    void Finish() { m_bundle.renderer->EndFrame(); m_bundle.renderer->WaitForCpuFrame(); }
+    void SetUp() override
+    {
+        testkit::Fixture::SetUp();
+        m_bundle = MakeProfilerRecordingProbe(m_result);
+    }
+    void TearDown() override
+    {
+        m_bundle.renderer->WaitForCpuFrame();
+        m_bundle.imguiRenderer.reset();
+        m_bundle.renderer.reset();
+        testkit::Fixture::TearDown();
+    }
+    renderer::GpuProfilerViewMetadata View(uint64_t id = 7)
+    {
+        renderer::GpuProfilerViewMetadata view;
+        view.viewId = id;
+        view.width = view.height = 32;
+        return view;
+    }
+    void Pass(const char* name = "work")
+    {
+        m_bundle.renderer->GpuProfBeginPass(name);
+        m_bundle.renderer->Clear({});
+        m_bundle.renderer->GpuProfEndPass(name);
+    }
+    void Finish()
+    {
+        m_bundle.renderer->EndFrame();
+        m_bundle.renderer->WaitForCpuFrame();
+    }
     ProfilerRecordingResult m_result;
     renderer::RendererBundle m_bundle;
 };
@@ -26,13 +51,16 @@ protected:
 TEST_F(RecordedGpuProfilerViewTest, OwnsMetadataAndNamesUntilWorkerExecutesInOrder)
 {
     auto& r = *m_bundle.renderer;
-    r.BeginCpuFrame(1); r.BeginFrame();
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
     auto view = View();
     ASSERT_TRUE(r.GpuProfRecordView(view));
     view.viewId = 99;
     std::string name = "owned";
-    Pass(name.c_str()); name = "changed";
-    r.GpuProfEndRecordedView(); Finish();
+    Pass(name.c_str());
+    name = "changed";
+    r.GpuProfEndRecordedView();
+    Finish();
     ASSERT_EQ(m_result.views.size(), 1u);
     EXPECT_EQ(m_result.views.front().viewId, 7u);
     EXPECT_EQ(m_result.events, (std::vector<std::string>{"frame", "begin:7", "pass:owned", "draw", "end-pass:owned", "end", "end-frame"}));
@@ -43,20 +71,34 @@ TEST_F(RecordedGpuProfilerViewTest, RejectsNativeViewWithoutDroppingDrawsOrEndin
 {
     m_result.reject = true;
     auto& r = *m_bundle.renderer;
-    r.BeginCpuFrame(1); r.BeginFrame();
-    ASSERT_TRUE(r.GpuProfRecordView(View())); Pass(); r.GpuProfEndRecordedView(); Finish();
-    EXPECT_EQ(m_result.clears, 1u); EXPECT_EQ(m_result.passes, 0u); EXPECT_EQ(m_result.ends, 0u);
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    ASSERT_TRUE(r.GpuProfRecordView(View()));
+    Pass();
+    r.GpuProfEndRecordedView();
+    Finish();
+    EXPECT_EQ(m_result.clears, 1u);
+    EXPECT_EQ(m_result.passes, 0u);
+    EXPECT_EQ(m_result.ends, 0u);
 }
 
 /// @brief Suppresses rejected nested scope and restores parent markers.
 TEST_F(RecordedGpuProfilerViewTest, SuppressesRejectedNestedScopeAndRestoresParentMarkers)
 {
     auto& r = *m_bundle.renderer;
-    r.BeginCpuFrame(1); r.BeginFrame();
-    ASSERT_TRUE(r.GpuProfRecordView(View(1))); Pass("before");
-    ASSERT_TRUE(r.GpuProfRecordView(View(2))); Pass("nested"); r.GpuProfEndRecordedView();
-    Pass("after"); r.GpuProfEndRecordedView(); Finish();
-    EXPECT_EQ(m_result.clears, 3u); EXPECT_EQ(m_result.passes, 2u); EXPECT_EQ(m_result.ends, 1u);
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    ASSERT_TRUE(r.GpuProfRecordView(View(1)));
+    Pass("before");
+    ASSERT_TRUE(r.GpuProfRecordView(View(2)));
+    Pass("nested");
+    r.GpuProfEndRecordedView();
+    Pass("after");
+    r.GpuProfEndRecordedView();
+    Finish();
+    EXPECT_EQ(m_result.clears, 3u);
+    EXPECT_EQ(m_result.passes, 2u);
+    EXPECT_EQ(m_result.ends, 1u);
     EXPECT_EQ(m_result.events, (std::vector<std::string>{"frame", "begin:1", "pass:before", "draw", "end-pass:before", "begin:2", "draw", "pass:after", "draw", "end-pass:after", "end", "end-frame"}));
 }
 
@@ -65,10 +107,17 @@ TEST_F(RecordedGpuProfilerViewTest, PreservesRealDispatchReceiptAcrossPacketSpli
 {
     auto& r = *m_bundle.renderer;
     renderer::ResourceManager resources(r);
-    r.BeginCpuFrame(1); r.BeginFrame(); ASSERT_TRUE(r.GpuProfRecordView(View())); Pass("before");
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    ASSERT_TRUE(r.GpuProfRecordView(View()));
+    Pass("before");
     EXPECT_FALSE(r.TryDispatch({}, resources));
-    Pass("after"); r.GpuProfEndRecordedView(); Finish();
-    EXPECT_EQ(m_result.begins, 1u); EXPECT_EQ(m_result.ends, 1u); EXPECT_EQ(m_result.passes, 2u);
+    Pass("after");
+    r.GpuProfEndRecordedView();
+    Finish();
+    EXPECT_EQ(m_result.begins, 1u);
+    EXPECT_EQ(m_result.ends, 1u);
+    EXPECT_EQ(m_result.passes, 2u);
     ASSERT_GT(m_result.events.size(), 5u);
     EXPECT_EQ(m_result.events[5], "dispatch-receipt");
 }
@@ -77,18 +126,34 @@ TEST_F(RecordedGpuProfilerViewTest, PreservesRealDispatchReceiptAcrossPacketSpli
 TEST_F(RecordedGpuProfilerViewTest, CancelsUnsubmittedScopeWithoutNativeSideEffects)
 {
     auto& r = *m_bundle.renderer;
-    r.BeginCpuFrame(1); r.BeginFrame(); ASSERT_TRUE(r.GpuProfRecordView(View())); Pass(); r.GpuProfEndRecordedView();
-    r.CancelCpuFrame(); r.WaitForCpuFrame(); EXPECT_TRUE(m_result.events.empty());
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    ASSERT_TRUE(r.GpuProfRecordView(View()));
+    Pass();
+    r.GpuProfEndRecordedView();
+    r.CancelCpuFrame();
+    r.WaitForCpuFrame();
+    EXPECT_TRUE(m_result.events.empty());
 }
 
 /// @brief Closes scope whose pending end was cancelled after synchronous split.
 TEST_F(RecordedGpuProfilerViewTest, ClosesScopeWhosePendingEndWasCancelledAfterSynchronousSplit)
 {
     auto& r = *m_bundle.renderer;
-    r.BeginCpuFrame(1); r.BeginFrame(); ASSERT_TRUE(r.GpuProfRecordView(View(1)));
-    r.ExecuteResourceOperation([] {}); r.GpuProfEndRecordedView(); r.CancelCpuFrame();
-    r.BeginCpuFrame(2); r.BeginFrame(); ASSERT_TRUE(r.GpuProfRecordView(View(2))); Pass(); r.GpuProfEndRecordedView(); Finish();
-    EXPECT_EQ(m_result.ends, 2u); EXPECT_EQ(m_result.passes, 1u);
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    ASSERT_TRUE(r.GpuProfRecordView(View(1)));
+    r.ExecuteResourceOperation([] {});
+    r.GpuProfEndRecordedView();
+    r.CancelCpuFrame();
+    r.BeginCpuFrame(2);
+    r.BeginFrame();
+    ASSERT_TRUE(r.GpuProfRecordView(View(2)));
+    Pass();
+    r.GpuProfEndRecordedView();
+    Finish();
+    EXPECT_EQ(m_result.ends, 2u);
+    EXPECT_EQ(m_result.passes, 1u);
     EXPECT_EQ(m_result.events, (std::vector<std::string>{"frame", "begin:1", "end", "frame", "begin:2", "pass:work", "draw", "end-pass:work", "end", "end-frame"}));
 }
 
@@ -97,11 +162,22 @@ TEST_F(RecordedGpuProfilerViewTest, RecordsNextViewWhilePreviousPacketIsStillExe
 {
     auto& r = *m_bundle.renderer;
     m_result.blockClear = true;
-    r.BeginCpuFrame(1); r.BeginFrame(); r.Clear({}); r.EndFrame(); m_result.entered.acquire();
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    r.Clear({});
+    r.EndFrame();
+    m_result.entered.acquire();
     // 生成側が次の計測区間を最後まで記録して解放するまで、ワーカーは先へ進めない。
-    r.BeginCpuFrame(2); r.BeginFrame(); const bool accepted = r.GpuProfRecordView(View()); Pass(); r.GpuProfEndRecordedView();
+    r.BeginCpuFrame(2);
+    r.BeginFrame();
+    const bool accepted = r.GpuProfRecordView(View());
+    Pass();
+    r.GpuProfEndRecordedView();
     m_result.resume.release();
-    EXPECT_TRUE(accepted); Finish(); EXPECT_EQ(m_result.ends, 1u); EXPECT_EQ(m_result.clears, 2u);
+    EXPECT_TRUE(accepted);
+    Finish();
+    EXPECT_EQ(m_result.ends, 1u);
+    EXPECT_EQ(m_result.clears, 2u);
 }
 
 /// @brief Keeps synchronous begin result and native fallback contract.
@@ -112,7 +188,8 @@ TEST_F(RecordedGpuProfilerViewTest, KeepsSynchronousBeginResultAndNativeFallback
     ProfilerRecordingProbe native(m_result);
     EXPECT_FALSE(native.GpuProfRecordView(View()));
     m_result.reject = false;
-    ASSERT_TRUE(native.GpuProfRecordView(View())); native.GpuProfEndRecordedView();
+    ASSERT_TRUE(native.GpuProfRecordView(View()));
+    native.GpuProfEndRecordedView();
     EXPECT_EQ(m_result.ends, 1u);
 }
 
@@ -132,14 +209,22 @@ TEST_F(RecordedGpuProfilerViewTest, PipelineRecordsViewAndGraphHooksWhilePreviou
     pipeline.SetGpuProfilerHooks([&](std::string_view name) { r.GpuProfBeginPass(name.data()); },
         [&](std::string_view name) { r.GpuProfEndPass(name.data()); });
     m_result.blockClear = true;
-    r.BeginCpuFrame(1); r.BeginFrame(); r.Clear({}); r.EndFrame(); m_result.entered.acquire();
+    r.BeginCpuFrame(1);
+    r.BeginFrame();
+    r.Clear({});
+    r.EndFrame();
+    m_result.entered.acquire();
 
-    r.BeginCpuFrame(2); r.BeginFrame();
+    r.BeginCpuFrame(2);
+    r.BeginFrame();
     const renderer::GpuViewRecording recording{r, view, plan};
     const bool executed = pipeline.Execute(context, nullptr, &recording);
-    m_result.resume.release(); Finish();
+    m_result.resume.release();
+    Finish();
 
-    EXPECT_TRUE(executed); EXPECT_EQ(m_result.passes, 1u); EXPECT_EQ(m_result.ends, 1u);
+    EXPECT_TRUE(executed);
+    EXPECT_EQ(m_result.passes, 1u);
+    EXPECT_EQ(m_result.ends, 1u);
     EXPECT_EQ(m_result.events, (std::vector<std::string>{"frame", "draw", "end-frame", "frame", "begin:7", "pass:pipeline", "draw", "end-pass:pipeline", "end", "end-frame"}));
 }
 }

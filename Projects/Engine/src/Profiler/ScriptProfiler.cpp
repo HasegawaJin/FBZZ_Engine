@@ -147,17 +147,41 @@ void Retire()
             ++it;
         }
     }
-    for (const auto& [key, id] : s_typeIds) { (void)id; s_stringBytes += key.second.capacity() + 1; }
+    for (const auto& [key, id] : s_typeIds) {
+        (void)id;
+        s_stringBytes += key.second.capacity() + 1;
+    }
 }
 } // namespace
 
-bool ScriptProfiler::IsRecording() { return s_recorder.IsRecording(); }
-void ScriptProfiler::RequestRecording(bool recording) { s_recorder.RequestRecording(recording); }
-void ScriptProfiler::RequestClear() { s_recorder.RequestClear(); }
-const ScriptProfileSnapshot& ScriptProfiler::GetSnapshot() { return s_snapshot; }
-uint64_t ScriptProfiler::GetRuntimeEpoch() { return s_runtimeEpoch; }
-uint64_t ScriptProfiler::GetDllGeneration() { return s_dllGeneration; }
-const char* ScriptProfiler::GetModeName(ScriptProfileMode mode) { return mode == ScriptProfileMode::PLAY ? "play" : "edit"; }
+bool ScriptProfiler::IsRecording()
+{
+    return s_recorder.IsRecording();
+}
+void ScriptProfiler::RequestRecording(bool recording)
+{
+    s_recorder.RequestRecording(recording);
+}
+void ScriptProfiler::RequestClear()
+{
+    s_recorder.RequestClear();
+}
+const ScriptProfileSnapshot& ScriptProfiler::GetSnapshot()
+{
+    return s_snapshot;
+}
+uint64_t ScriptProfiler::GetRuntimeEpoch()
+{
+    return s_runtimeEpoch;
+}
+uint64_t ScriptProfiler::GetDllGeneration()
+{
+    return s_dllGeneration;
+}
+const char* ScriptProfiler::GetModeName(ScriptProfileMode mode)
+{
+    return mode == ScriptProfileMode::PLAY ? "play" : "edit";
+}
 
 const char* ScriptProfiler::GetCallbackName(ScriptCallbackKind kind)
 {

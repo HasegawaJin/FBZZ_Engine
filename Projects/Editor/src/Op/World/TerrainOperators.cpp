@@ -988,7 +988,10 @@ bool ResolveMapSurfaces(scene::Scene& world, const scene::GameObject& owner, con
         return false;
     }
     std::vector<TerrainSeamTile> connected{first};
-    struct Candidate { TerrainSeamTile tile; const scene::Transform* pose; };
+    struct Candidate {
+        TerrainSeamTile tile;
+        const scene::Transform* pose;
+    };
     std::vector<Candidate> candidates;
     for (const auto id : world.GetEntities<scene::TerrainComponent>()) {
         const auto* node = world.GetGameObject(id);
@@ -1064,7 +1067,9 @@ float HabitatTransition(float value, float low, float high, float fade)
 {
     const float edge = (std::min)(low > 0.0f ? value - low : std::numeric_limits<float>::infinity(),
         high > 0.0f ? high - value : std::numeric_limits<float>::infinity());
-    if (fade == 0.0f) return edge >= 0.0f ? 1.0f : 0.0f;
+    if (fade == 0.0f) {
+        return edge >= 0.0f ? 1.0f : 0.0f;
+    }
     const float t = std::clamp(edge / fade, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
@@ -2196,9 +2201,7 @@ OpResult RunTerrainFlowNetwork(OpContext& context, const OpArgs& args, bool prev
         waterfallIds.Push(visual.guid);
     }
     data.Set("waterfallVisuals", std::move(waterfallIds));
-    auto command = std::make_unique<CheckedLambdaCommand>("Build Terrain Flow Network",
-        [batch](std::string& reason) { return ApplyTerrainNetworkBatch(*batch, true, reason); },
-        [batch](std::string& reason) { return ApplyTerrainNetworkBatch(*batch, false, reason); });
+    auto command = std::make_unique<CheckedLambdaCommand>("Build Terrain Flow Network", [batch](std::string& reason) { return ApplyTerrainNetworkBatch(*batch, true, reason); }, [batch](std::string& reason) { return ApplyTerrainNetworkBatch(*batch, false, reason); });
     if (!command->TryExecute(diagnostic)) {
         return OpResult::Err("FLOW_NETWORK_CONFLICT", diagnostic);
     }
@@ -2241,10 +2244,14 @@ bool WriteTerrainRecipeValue(Container& target, std::string_view key, const OpDa
         return true;
     };
     switch (source.GetType()) {
-    case OpData::Type::Bool: return add(source.AsBool());
-    case OpData::Type::Int: return add(source.AsInt64());
-    case OpData::Type::Float: return std::isfinite(source.AsDouble()) && add(source.AsDouble());
-    case OpData::Type::String: return source.AsString().size() < 512 && add(source.AsString());
+    case OpData::Type::Bool:
+        return add(source.AsBool());
+    case OpData::Type::Int:
+        return add(source.AsInt64());
+    case OpData::Type::Float:
+        return std::isfinite(source.AsDouble()) && add(source.AsDouble());
+    case OpData::Type::String:
+        return source.AsString().size() < 512 && add(source.AsString());
     case OpData::Type::Array: {
         toml::array values;
         for (const auto& value : source.AsArray()) if (!WriteTerrainRecipeValue(values, {}, value, depth + 1)) return false;
@@ -2255,7 +2262,8 @@ bool WriteTerrainRecipeValue(Container& target, std::string_view key, const OpDa
         for (const auto& [name, value] : source.AsObject()) if (!WriteTerrainRecipeValue(values, name, value, depth + 1)) return false;
         return add(std::move(values));
     }
-    default: return false;
+    default:
+        return false;
     }
 }
 

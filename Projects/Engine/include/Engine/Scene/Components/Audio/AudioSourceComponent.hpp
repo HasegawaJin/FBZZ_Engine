@@ -104,7 +104,10 @@ struct AudioSourceComponent {
     /// @note 誰も引き取らないまま積み続けても膨らまないように蓋をする。
     static constexpr size_t MAX_PENDING_ONE_SHOTS = 16;
     /// @note 再生中の OneShot も所有音源を追従する。ハンドルと倍率のみを保持し PCM は保持しない。
-    struct ActiveOneShot { uint32_t voiceId = 0; float volumeScale = 1.0f; };
+    struct ActiveOneShot {
+        uint32_t voiceId = 0;
+        float volumeScale = 1.0f;
+    };
     std::vector<ActiveOneShot> m_activeOneShots;
     static constexpr size_t MAX_ACTIVE_ONE_SHOTS = 16; ///< 上限に達した音源の追加要求は捨てる。既存 voice を再起動しない。
 

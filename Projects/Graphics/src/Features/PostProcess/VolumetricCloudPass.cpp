@@ -116,7 +116,10 @@ void ExecuteVolumetricCloudPass(RenderPassContext& ctx)
 }
 
 
-std::string_view VolumetricCloudPass::Name() const { return "VolumetricCloud"; }
+std::string_view VolumetricCloudPass::Name() const
+{
+    return "VolumetricCloud";
+}
 
 void VolumetricCloudPass::Setup(PassBuilder& builder, const RenderPassContext&) const
 {

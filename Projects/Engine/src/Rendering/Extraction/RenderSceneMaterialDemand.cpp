@@ -43,10 +43,14 @@ BindingDemandWitness CaptureBindingDemandWitness(const View& view)
     size_t offset = 0;
     const auto put = [&](float value) { result[offset++] = std::bit_cast<uint32_t>(value); };
     for (const auto& vector : {view.culling.position, view.culling.forward}) {
-        put(vector.x); put(vector.y); put(vector.z);
+        put(vector.x);
+        put(vector.y);
+        put(vector.z);
     }
-    put(view.culling.projectionScaleY); put(view.culling.smallObjectScreenHeight);
-    put(view.maxDistance); put(view.boundsPadding);
+    put(view.culling.projectionScaleY);
+    put(view.culling.smallObjectScreenHeight);
+    put(view.maxDistance);
+    put(view.boundsPadding);
     for (float distance : view.layerDistances) {
         put(distance);
     }
@@ -66,7 +70,10 @@ BindingDemandWitness CaptureBindingDemandWitness(const View& view)
     if (view.culling.frustum) {
         for (int index = 0; index < math::Frustum::PLANE_COUNT; ++index) {
             const auto plane = view.culling.frustum->GetPlane(index);
-            put(plane.normal.x); put(plane.normal.y); put(plane.normal.z); put(plane.distance);
+            put(plane.normal.x);
+            put(plane.normal.y);
+            put(plane.normal.z);
+            put(plane.distance);
         }
     }
     return result;
@@ -98,8 +105,14 @@ BindingDemandScope::~BindingDemandScope()
     --s_bindingDemandDepth;
 }
 
-ExtractionDepthScope::ExtractionDepthScope() { ++s_extractionDepth; }
-ExtractionDepthScope::~ExtractionDepthScope() { --s_extractionDepth; }
+ExtractionDepthScope::ExtractionDepthScope()
+{
+    ++s_extractionDepth;
+}
+ExtractionDepthScope::~ExtractionDepthScope()
+{
+    --s_extractionDepth;
+}
 
 /// @note 補完中の資源コールバックから再入した抽出を全同期へ戻す。
 class CompletionDepthScope {

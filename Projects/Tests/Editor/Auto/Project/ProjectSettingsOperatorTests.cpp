@@ -36,7 +36,8 @@ protected:
     }
     editor::OpResult Configure(const editor::OpData& patch)
     {
-        editor::OpArgs args; args.Set("settings", patch);
+        editor::OpArgs args;
+        args.Set("settings", patch);
         editor::OpContext context{Context(), m_undo};
         return m_registry.Invoke("project.settings.configure", context, args);
     }
@@ -44,7 +45,8 @@ protected:
     {
         auto patch = editor::OpData::MakeObject();
         auto physics = editor::OpData::MakeObject();
-        physics.Set("hz", editor::OpData(hz)); patch.Set("physics", physics);
+        physics.Set("hz", editor::OpData(hz));
+        patch.Set("physics", physics);
         return patch;
     }
     editor::OperatorRegistry m_registry;
@@ -77,7 +79,8 @@ TEST_F(ProjectSettingsOperatorTest, UnknownNestedKeyRejectsTheWholePatch)
     const std::string before = Context().projectSettings.ToToml();
     auto patch = PhysicsPatch(120);
     auto invalid = editor::OpData::MakeObject();
-    invalid.Set("doesNotExist", editor::OpData(true)); patch.Set("render", invalid);
+    invalid.Set("doesNotExist", editor::OpData(true));
+    patch.Set("render", invalid);
 
     const auto result = Configure(patch);
 
@@ -103,7 +106,8 @@ TEST_F(ProjectSettingsOperatorTest, WrongScalarTypeIsRejectedWithoutChanges)
 {
     const std::string before = Context().projectSettings.ToToml();
     auto patch = editor::OpData::MakeObject();
-    auto physics = editor::OpData::MakeObject(); physics.Set("hz", editor::OpData("120"));
+    auto physics = editor::OpData::MakeObject();
+    physics.Set("hz", editor::OpData("120"));
     patch.Set("physics", physics);
 
     const auto result = Configure(patch);
@@ -117,9 +121,13 @@ TEST_F(ProjectSettingsOperatorTest, NewlyAuthoredCollisionPairsAreValidatedAndSa
 {
     auto patch = editor::OpData::MakeObject();
     auto physics = editor::OpData::MakeObject();
-    auto pairs = editor::OpData::MakeArray(); auto pair = editor::OpData::MakeArray();
-    pair.Push(editor::OpData(1)); pair.Push(editor::OpData(2)); pairs.Push(pair);
-    physics.Set("ignoreCollisions", pairs); patch.Set("physics", physics);
+    auto pairs = editor::OpData::MakeArray();
+    auto pair = editor::OpData::MakeArray();
+    pair.Push(editor::OpData(1));
+    pair.Push(editor::OpData(2));
+    pairs.Push(pair);
+    physics.Set("ignoreCollisions", pairs);
+    patch.Set("physics", physics);
 
     const auto result = Configure(patch);
 
@@ -144,7 +152,8 @@ TEST_F(ProjectSettingsOperatorTest, UndoConflictKeepsSubsequentSettingsAndTheHis
 /// @brief Parsing settings values does not reload or clear input bindings.
 TEST_F(ProjectSettingsOperatorTest, ParsingSettingsValuesDoesNotReloadOrClearInputBindings)
 {
-    input::InputAction sentinel; sentinel.name = "McpSettingsIsolation";
+    input::InputAction sentinel;
+    sentinel.name = "McpSettingsIsolation";
     sentinel.bindings.push_back({input::BindingSource::KEY, 74});
     ASSERT_TRUE(input::InputActionMap::AddAction(sentinel));
     const auto actions = input::InputActionMap::GetActions();

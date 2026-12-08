@@ -314,7 +314,8 @@ ManagedBridgeStatus RunManagedCameraService(Script& view, GameObject& target, co
         output.integer = static_cast<int64_t>(ScriptProxyFor<ScriptCameraProxy>(view).IsMain());
         break;
     }
-    default: return ManagedBridgeStatus::UNSUPPORTED;
+    default:
+        return ManagedBridgeStatus::UNSUPPORTED;
     }
     return ManagedBridgeStatus::OK;
 }

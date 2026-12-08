@@ -38,7 +38,9 @@ constexpr std::array<std::pair<int, int>, 6> TERRAIN_NEIGHBORS{{{1,0}, {-1,0}, {
 
 float Transition(float value, float center, float width)
 {
-    if (width == 0.0f) return value >= center ? 1.0f : 0.0f;
+    if (width == 0.0f) {
+        return value >= center ? 1.0f : 0.0f;
+    }
     const float t = std::clamp((value - center) / width + 0.5f, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
@@ -506,7 +508,12 @@ bool PlanTerrainRiverCarve(const scene::TerrainComponent& terrain, const scene::
     }
     std::fill(reachEnds.begin() + reachStart, reachEnds.end(), sections.size() - 1);
 
-    struct Target { float cutHeight, depositHeight, bankWeight; int bankLayer; double waterOffset; bool protectedVertex; };
+    struct Target {
+        float cutHeight, depositHeight, bankWeight;
+        int bankLayer;
+        double waterOffset;
+        bool protectedVertex;
+    };
     std::map<std::size_t, Target> targets;
     std::size_t visits = 0;
     const auto matrix = pose.GetWorldMatrix();
@@ -757,7 +764,11 @@ bool TraceTerrainShore(std::span<const TerrainAnalysisSurface> surfaces,
         }
     }
 
-    struct ShoreVertex { math::Vector3 position; std::array<int, 2> links{}; std::size_t degree = 0; };
+    struct ShoreVertex {
+        math::Vector3 position;
+        std::array<int, 2> links{};
+        std::size_t degree = 0;
+    };
     std::vector<ShoreVertex> vertices;
     std::map<std::pair<int, int>, int> edgeVertices;
     const auto crossing = [&](int a, int b) {
@@ -1613,8 +1624,10 @@ bool BuildTerrainFlowSections(std::span<const MapSurface> surfaces, MapFlow& coa
 
     std::vector<std::optional<float>> outletLevels(nodes.size());
     const auto sourceLevels = FindLakeFedNodes(flow, next, sourceLakes, outletLevels);
-    if (sourceOutletCount) *sourceOutletCount = static_cast<int>(std::count_if(outletLevels.begin(), outletLevels.end(),
-        [](const auto& level) { return level.has_value(); }));
+    if (sourceOutletCount) {
+        *sourceOutletCount = static_cast<int>(std::count_if(outletLevels.begin(), outletLevels.end(),
+            [](const auto& level) { return level.has_value(); }));
+    }
     for (const int receiver : next)
         if (receiver >= 0) {
             ++incoming[receiver];
@@ -2128,10 +2141,17 @@ bool PlanTerrainHeightStamp(const scene::TerrainComponent& terrain, const scene:
             const double current = static_cast<double>(before) * terrain.maxHeight;
             double target = value;
             switch (settings.blend) {
-                case TerrainHeightStampBlend::ADD: target = current + value; break;
-                case TerrainHeightStampBlend::REPLACE: break;
-                case TerrainHeightStampBlend::MAXIMUM: target = std::max(current, value); break;
-                case TerrainHeightStampBlend::MINIMUM: target = std::min(current, value); break;
+            case TerrainHeightStampBlend::ADD:
+                target = current + value;
+                break;
+            case TerrainHeightStampBlend::REPLACE:
+                break;
+            case TerrainHeightStampBlend::MAXIMUM:
+                target = std::max(current, value);
+                break;
+            case TerrainHeightStampBlend::MINIMUM:
+                target = std::min(current, value);
+                break;
             }
             const double edge = std::min({u, 1.0 - u, v, 1.0 - v});
             const double fade = settings.edgeFade > 0.0f ? std::clamp(edge / settings.edgeFade, 0.0, 1.0) : 1.0;

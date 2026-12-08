@@ -18,7 +18,10 @@ struct Scene::ComponentStorage {
     void MoveFrom(ComponentStorage& source) noexcept;
 
     template<typename Tuple> struct Arrays;
-    template<typename... Ts> struct Arrays<std::tuple<Ts...>> { using Type = std::tuple<ComponentArray<Ts>...>; };
+    template <typename... Ts>
+    struct Arrays<std::tuple<Ts...>> {
+        using Type = std::tuple<ComponentArray<Ts>...>;
+    };
     typename Arrays<ComponentList>::Type m_arrays;
 };
 

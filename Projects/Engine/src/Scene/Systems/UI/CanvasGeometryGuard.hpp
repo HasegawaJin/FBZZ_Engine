@@ -38,7 +38,10 @@ template<typename GeometryProbe>
         bool covered = false;
         if (!provenRoots.empty()) {
             for (auto* ancestor = root; ancestor; ancestor = ancestor->GetParent()) {
-                if (provenRoots.contains(key(*ancestor))) { covered = true; break; }
+                if (provenRoots.contains(key(*ancestor))) {
+                    covered = true;
+                    break;
+                }
             }
         }
         if (covered) {

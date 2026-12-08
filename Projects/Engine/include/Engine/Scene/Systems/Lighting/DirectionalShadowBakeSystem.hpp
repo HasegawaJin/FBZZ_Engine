@@ -7,7 +7,11 @@
 #include <cstdint>
 #include <filesystem>
 
-namespace fbzz::renderer { class IRenderer; class ResourceManager; struct RenderSettings; }
+namespace fbzz::renderer {
+class IRenderer;
+class ResourceManager;
+struct RenderSettings;
+}
 
 namespace fbzz::scene {
 class Scene;

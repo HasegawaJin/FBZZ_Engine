@@ -661,7 +661,8 @@ bool ControlPointViewportTool::Update(EditorContext& ctx, const ImVec2& min, con
         auto view = ToColumnMajor(ctx.editorCamera->GetViewMatrix() * math::Matrix4::Translate(state.origin));
         auto projection = ToColumnMajor(ctx.editorCamera->GetProjectionMatrix());
         auto gizmo = ToColumnMajor(state.gizmo);
-        ImGuizmo::SetDrawlist(); ImGuizmo::SetOrthographic(IsOrthographicProjection(ctx.editorCamera->m_projection));
+        ImGuizmo::SetDrawlist();
+        ImGuizmo::SetOrthographic(IsOrthographicProjection(ctx.editorCamera->m_projection));
         ImGuizmo::SetRect(min.x, min.y, size.x, size.y);
         const bool enable = !otherClaim && (!ImGuizmo::IsUsingAny() || ImGuizmo::IsUsing())
             && (state.move.Active() || canStart);

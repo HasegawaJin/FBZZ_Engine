@@ -107,17 +107,21 @@ bool ValidateObjectFields(const toml::table& table, std::string& error)
             || name == "parentInstanceId" || name == "prefabAssetPath" || name == "prefabSourceId"
             || name == "prefabSourceSnapshot") {
             valid = value.is_string();
-        }
-        else if (name == "layer") valid = value.is_integer();
-        else if (name == "active") valid = value.is_boolean();
-        else if (name == "ScriptComponents") {
+        } else if (name == "layer") {
+            valid = value.is_integer();
+        } else if (name == "active") {
+            valid = value.is_boolean();
+        } else if (name == "ScriptComponents") {
             if (const auto* scripts = value.as_array()) {
                 valid = true;
                 std::unordered_set<std::string> identities;
                 for (const auto& script : *scripts) {
                     const auto* fields = script.as_table();
                     const auto type = fields ? (*fields)["type"].value<std::string>() : std::nullopt;
-                    if (!type || type->empty()) { valid = false; break; }
+                    if (!type || type->empty()) {
+                        valid = false;
+                        break;
+                    }
                     if (const auto* enabled = fields->get("enabled"); enabled && !enabled->is_boolean()) {
                         valid = false;
                     }

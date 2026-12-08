@@ -42,8 +42,15 @@ class ManagedServiceScriptView final : public Script {
 public:
     /// @note callback を駆動しない facade 専用文脈。Profiler 登録や作者 lifecycle は発生させない。
     void Bind(Scene& scene, GameObject& target)
-    { m_scene = &scene; m_gameObject = &target; }
-    void Clear() { m_scene = nullptr; m_gameObject = nullptr; }
+    {
+        m_scene = &scene;
+        m_gameObject = &target;
+    }
+    void Clear()
+    {
+        m_scene = nullptr;
+        m_gameObject = nullptr;
+    }
 };
 
 /// @brief ManagedServiceScriptView へ Scene と対象を借りる間だけ結び付ける RAII。
@@ -88,7 +95,8 @@ bool Parse(const ManagedBridgeRequest& request, ManagedServiceArguments& argumen
         if (!ReadManagedValue(bytes, offset, length) || length > bytes.size() - offset) {
             return false;
         }
-        arguments.text.emplace_back(bytes.substr(offset, length)); offset += length;
+        arguments.text.emplace_back(bytes.substr(offset, length));
+        offset += length;
     }
     return offset == bytes.size();
 }
@@ -111,7 +119,10 @@ struct ManagedServicesBridge::Impl {
 ManagedServicesBridge::ManagedServicesBridge() : m_impl(std::make_unique<Impl>()) { }
 ManagedServicesBridge::~ManagedServicesBridge() = default;
 
-void ManagedServicesBridge::CancelCursorOwner(uint64_t ownerId) { m_impl->runtimeServices.CancelOwner(ownerId); }
+void ManagedServicesBridge::CancelCursorOwner(uint64_t ownerId)
+{
+    m_impl->runtimeServices.CancelOwner(ownerId);
+}
 
 bool ManagedServicesBridge::CursorOwner(const ManagedBridgeRequest& request, uint64_t& ownerId)
 {
@@ -288,10 +299,18 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
     // 所有者サービスも予約除去中の row を proxy 経由で読まない。global/2D 操作は row を要求しない。
     uint32_t componentKind = 0;
     switch (request.op) {
-    case ManagedBridgeOp::SERVICE_ANIMATOR: componentKind = 5; break;
-    case ManagedBridgeOp::SERVICE_CAMERA: componentKind = 8; break;
-    case ManagedBridgeOp::SERVICE_NAVIGATION: componentKind = 9; break;
-    case ManagedBridgeOp::SERVICE_CHARACTER: componentKind = 10; break;
+    case ManagedBridgeOp::SERVICE_ANIMATOR:
+        componentKind = 5;
+        break;
+    case ManagedBridgeOp::SERVICE_CAMERA:
+        componentKind = 8;
+        break;
+    case ManagedBridgeOp::SERVICE_NAVIGATION:
+        componentKind = 9;
+        break;
+    case ManagedBridgeOp::SERVICE_CHARACTER:
+        componentKind = 10;
+        break;
     case ManagedBridgeOp::COLLIDER_READ:
     case ManagedBridgeOp::COLLIDER_WRITE:
     case ManagedBridgeOp::COLLIDER_COMMAND:
@@ -300,7 +319,9 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         }
         break;
     case ManagedBridgeOp::PHYSICS_BODY_READ_ROTATION:
-    case ManagedBridgeOp::PHYSICS_BODY_WRITE_ROTATION: componentKind = 1; break;
+    case ManagedBridgeOp::PHYSICS_BODY_WRITE_ROTATION:
+        componentKind = 1;
+        break;
     case ManagedBridgeOp::SERVICE_AUDIO:
         if (IsAudioSourceSelector(request.index)) {
             componentKind = static_cast<uint32_t>(ManagedNativeComponentKind::AUDIO_SOURCE);
@@ -311,7 +332,8 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
             return ManagedBridgeStatus::NOT_FOUND;
         }
         break;
-    default: break;
+    default:
+        break;
     }
     if (componentKind && ManagedObjectControls::IsPendingComponentRemoval(target, componentKind)) {
         return ManagedBridgeStatus::NOT_FOUND;
@@ -366,7 +388,8 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
         case ManagedBridgeOp::SERVICE_CHARACTER:
             status = RunManagedCharacterService(target, request, arguments, output, fixedUpdate, collisionCallback);
             break;
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         if (status != ManagedBridgeStatus::OK) {
             return status;
@@ -381,8 +404,11 @@ ManagedBridgeStatus ManagedServicesBridge::Run(Scene& scene, Script& caller, Gam
 }
 void ManagedServicesBridge::EndCall(uint64_t call)
 {
-    m_impl->storeTransfers.EndCall(call); m_impl->materialTransfers.EndCall(call); m_impl->jointTransfers.EndCall(call);
-    m_impl->ragdollTransfers.EndCall(call); m_impl->renderTransfers.EndCall(call);
+    m_impl->storeTransfers.EndCall(call);
+    m_impl->materialTransfers.EndCall(call);
+    m_impl->jointTransfers.EndCall(call);
+    m_impl->ragdollTransfers.EndCall(call);
+    m_impl->renderTransfers.EndCall(call);
     m_impl->assetServices.EndCall(call);
 }
 ManagedBridgeStatus ManagedServicesBridge::ReadMaterialPacket(Scene& scene, Script& caller, GameObject& target,
@@ -395,5 +421,7 @@ ManagedBridgeStatus ManagedServicesBridge::ReadMaterialPacket(Scene& scene, Scri
 
 ManagedBridgeStatus ManagedServicesBridge::RunJointPacket(Scene& scene, GameObject& target, const ManagedBridgeRequest& request,
     ManagedServiceResult& result, ManagedBridgeStatus (*resolver)(void*, uint64_t, GameObject*&), void* context, bool fixed)
-{ return m_impl->jointTransfers.Run(scene, target, request, result, resolver, context, fixed); }
+{
+    return m_impl->jointTransfers.Run(scene, target, request, result, resolver, context, fixed);
+}
 }

@@ -35,10 +35,18 @@ public:
         const std::lock_guard lock(m_mutex);
         const char* level = "INFO";
         switch (entry.level) {
-        case core::LogLevel::DEBUG: level = "DEBUG"; break;
-        case core::LogLevel::INFO: level = "INFO"; break;
-        case core::LogLevel::WARNING: level = "WARN"; break;
-        case core::LogLevel::LOG_ERROR: level = "ERROR"; break;
+        case core::LogLevel::DEBUG:
+            level = "DEBUG";
+            break;
+        case core::LogLevel::INFO:
+            level = "INFO";
+            break;
+        case core::LogLevel::WARNING:
+            level = "WARN";
+            break;
+        case core::LogLevel::LOG_ERROR:
+            level = "ERROR";
+            break;
         }
 
         // 親 Editor が起動失敗直前の診断も読めるよう、ログを一行ずつフラッシュする。

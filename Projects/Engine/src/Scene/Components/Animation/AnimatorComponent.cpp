@@ -123,29 +123,37 @@ void AnimatorComponent::Reflect(IReflector& r)
 void AnimatorComponent::SetFloat(std::string_view name, float v)
 {
     for (auto& p : parameters)
-        if (p.name == name && p.type == ParamType::Float)
-            { p.floatValue = v; return; }
+        if (p.name == name && p.type == ParamType::Float) {
+            p.floatValue = v;
+            return;
+        }
 }
 
 void AnimatorComponent::SetInt(std::string_view name, int v)
 {
     for (auto& p : parameters)
-        if (p.name == name && p.type == ParamType::Int)
-            { p.intValue = v; return; }
+        if (p.name == name && p.type == ParamType::Int) {
+            p.intValue = v;
+            return;
+        }
 }
 
 void AnimatorComponent::SetBool(std::string_view name, bool v)
 {
     for (auto& p : parameters)
-        if (p.name == name && p.type == ParamType::Bool)
-            { p.boolValue = v; return; }
+        if (p.name == name && p.type == ParamType::Bool) {
+            p.boolValue = v;
+            return;
+        }
 }
 
 void AnimatorComponent::SetTrigger(std::string_view name)
 {
     for (auto& p : parameters)
-        if (p.name == name && p.type == ParamType::Trigger)
-            { p.boolValue = true; return; }
+        if (p.name == name && p.type == ParamType::Trigger) {
+            p.boolValue = true;
+            return;
+        }
 }
 
 float AnimatorComponent::GetFloat(std::string_view name) const
@@ -179,7 +187,10 @@ bool AnimatorComponent::GetBool(std::string_view name) const
 void AnimatorComponent::SetLayerWeight(std::string_view layerName, float w)
 {
     AnimationLayer* l = FindLayer(layerName);
-    if (!l) { ReportUnknownAnimationLayer("SetLayerWeight", layerName, layers); return; }
+    if (!l) {
+        ReportUnknownAnimationLayer("SetLayerWeight", layerName, layers);
+        return;
+    }
     l->weight = std::clamp(w, 0.0f, MAX_LAYER_WEIGHT);
 }
 
@@ -195,7 +206,10 @@ std::string AnimatorComponent::GetLayerState(std::string_view layerName) const
 void AnimatorComponent::PlayLayerState(std::string_view layerName, std::string_view stateName)
 {
     AnimationLayer* l = FindLayer(layerName);
-    if (!l) { ReportUnknownAnimationLayer("PlayLayerState", layerName, layers); return; }
+    if (!l) {
+        ReportUnknownAnimationLayer("PlayLayerState", layerName, layers);
+        return;
+    }
     // Controller 初回ロード前でも要求をランタイム状態へ保持する。Script は
     // AnimatorSystem より先に実行されるため、states がまだ空だと無言で消えうる。
     // ApplyAnimatorControllerAsset が同名 Layer の runtime を引き継ぎ、ロード後に実行する。
@@ -217,7 +231,10 @@ void AnimatorComponent::PlaySlot(std::string_view layerName,
                                  bool  slotLoop)
 {
     AnimationLayer* l = FindLayer(layerName);
-    if (!l) { ReportUnknownAnimationLayer("PlaySlot", layerName, layers); return; }
+    if (!l) {
+        ReportUnknownAnimationLayer("PlaySlot", layerName, layers);
+        return;
+    }
     l->slot.sourcePath      = std::string(sourcePath);
     l->slot.clipName        = std::string(clipName);
     l->slot.fadeInDuration  = (std::max)(fadeIn, 0.0f);
@@ -232,7 +249,10 @@ void AnimatorComponent::PlaySlot(std::string_view layerName,
 void AnimatorComponent::StopSlot(std::string_view layerName, float fadeOut)
 {
     AnimationLayer* l = FindLayer(layerName);
-    if (!l) { ReportUnknownAnimationLayer("StopSlot", layerName, layers); return; }
+    if (!l) {
+        ReportUnknownAnimationLayer("StopSlot", layerName, layers);
+        return;
+    }
     // 鳴っていない Slot を止めるのは通常の使い方であり、報告対象の異常ではない。
     if (!l->slot.active) {
         return;
@@ -260,7 +280,10 @@ float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, fl
     }
     const AnimationState* st = nullptr;
     for (const auto& s : states)
-        if (s.name == stateName) { st = &s; break; }
+        if (s.name == stateName) {
+            st = &s;
+            break;
+        }
     if (!st) {
         return 0.0f;
     }
@@ -288,7 +311,10 @@ float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, fl
     }
     if (!clip && !st->clipName.empty()) {
         for (const auto& c : Clips())
-            if (c.name == st->clipName) { clip = &c; break; }
+            if (c.name == st->clipName) {
+                clip = &c;
+                break;
+            }
     }
     if (!clip && !st->clipName.empty()) {
         auto toLower = [](std::string value) {
@@ -300,8 +326,10 @@ float AnimatorComponent::NormalizedTimeForState(const std::string& stateName, fl
         };
         const std::string target = toLower(st->clipName);
         for (const auto& c : Clips())
-            if (toLower(c.name).find(target) != std::string::npos)
-                { clip = &c; break; }
+            if (toLower(c.name).find(target) != std::string::npos) {
+                clip = &c;
+                break;
+            }
     }
     if (!clip && st->clipIndex >= 0 &&
         st->clipIndex < static_cast<int>(ClipCount())) {

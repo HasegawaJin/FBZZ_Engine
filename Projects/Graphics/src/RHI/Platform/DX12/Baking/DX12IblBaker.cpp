@@ -33,10 +33,19 @@ struct DX12IblBaker::CubeOutput {
 };
 
 namespace {
-struct alignas(16) FaceConstants { uint32_t face; uint32_t size; uint32_t phiSteps; uint32_t thetaSteps; };
+struct alignas(16) FaceConstants {
+    uint32_t face;
+    uint32_t size;
+    uint32_t phiSteps;
+    uint32_t thetaSteps;
+};
 struct alignas(16) PrefilterConstants {
-    uint32_t face; uint32_t size; float roughness; uint32_t sampleCount;
-    uint32_t envMipCount; uint32_t padding[3];
+    uint32_t face;
+    uint32_t size;
+    float roughness;
+    uint32_t sampleCount;
+    uint32_t envMipCount;
+    uint32_t padding[3];
 };
 }
 

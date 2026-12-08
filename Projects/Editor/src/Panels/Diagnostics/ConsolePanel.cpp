@@ -32,11 +32,16 @@ namespace {
 ImVec4 LogLevelColor(core::LogLevel level)
 {
     switch (level) {
-    case core::LogLevel::DEBUG:     return EditorTheme::Color(ThemeColor::TextFaint);
-    case core::LogLevel::INFO:      return EditorTheme::Color(ThemeColor::Info);
-    case core::LogLevel::WARNING:   return EditorTheme::Color(ThemeColor::Warning);
-    case core::LogLevel::LOG_ERROR: return EditorTheme::Color(ThemeColor::Danger);
-    default:                        return ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    case core::LogLevel::DEBUG:
+        return EditorTheme::Color(ThemeColor::TextFaint);
+    case core::LogLevel::INFO:
+        return EditorTheme::Color(ThemeColor::Info);
+    case core::LogLevel::WARNING:
+        return EditorTheme::Color(ThemeColor::Warning);
+    case core::LogLevel::LOG_ERROR:
+        return EditorTheme::Color(ThemeColor::Danger);
+    default:
+        return ImGui::GetStyleColorVec4(ImGuiCol_Text);
     }
 }
 
@@ -45,11 +50,15 @@ ImVec4 LogLevelColor(core::LogLevel level)
 ImVec4 LogMessageColor(core::LogLevel level)
 {
     switch (level) {
-    case core::LogLevel::DEBUG:     return EditorTheme::Color(ThemeColor::TextMuted);
-    case core::LogLevel::WARNING:   return EditorTheme::Color(ThemeColor::Warning);
-    case core::LogLevel::LOG_ERROR: return EditorTheme::Color(ThemeColor::Danger);
+    case core::LogLevel::DEBUG:
+        return EditorTheme::Color(ThemeColor::TextMuted);
+    case core::LogLevel::WARNING:
+        return EditorTheme::Color(ThemeColor::Warning);
+    case core::LogLevel::LOG_ERROR:
+        return EditorTheme::Color(ThemeColor::Danger);
     case core::LogLevel::INFO:
-    default:                        return EditorTheme::Color(ThemeColor::Text);
+    default:
+        return EditorTheme::Color(ThemeColor::Text);
     }
 }
 
@@ -62,9 +71,12 @@ ImU32 LogRowTint(core::LogLevel level, bool selected)
         return 0;
     }
     switch (level) {
-    case core::LogLevel::WARNING:   return EditorTheme::ColorU32(ThemeColor::Warning, 0.10f);
-    case core::LogLevel::LOG_ERROR: return EditorTheme::ColorU32(ThemeColor::Danger,  0.14f);
-    default:                        return 0;
+    case core::LogLevel::WARNING:
+        return EditorTheme::ColorU32(ThemeColor::Warning, 0.10f);
+    case core::LogLevel::LOG_ERROR:
+        return EditorTheme::ColorU32(ThemeColor::Danger, 0.14f);
+    default:
+        return 0;
     }
 }
 
@@ -81,11 +93,16 @@ float ConsoleRowHeight()
 const char* LogLevelBadge(core::LogLevel level)
 {
     switch (level) {
-    case core::LogLevel::DEBUG:     return icons::Or(icons::kDetail,  "D");
-    case core::LogLevel::INFO:      return icons::Or(icons::kInfo,    "I");
-    case core::LogLevel::WARNING:   return icons::Or(icons::kWarning, "W");
-    case core::LogLevel::LOG_ERROR: return icons::Or(icons::kError,   "E");
-    default:                        return "?";
+    case core::LogLevel::DEBUG:
+        return icons::Or(icons::kDetail, "D");
+    case core::LogLevel::INFO:
+        return icons::Or(icons::kInfo, "I");
+    case core::LogLevel::WARNING:
+        return icons::Or(icons::kWarning, "W");
+    case core::LogLevel::LOG_ERROR:
+        return icons::Or(icons::kError, "E");
+    default:
+        return "?";
     }
 }
 

@@ -42,10 +42,18 @@
 
 struct HWND__;
 struct ImPlotContext;
-namespace fbzz::renderer { class IImGuiRenderer; class IRenderer; class ResourceManager; class SurfacePatchSelectionCacheOwner; }
+namespace fbzz::renderer {
+class IImGuiRenderer;
+class IRenderer;
+class ResourceManager;
+class SurfacePatchSelectionCacheOwner;
+}
 namespace fbzz::scene { struct RenderFrameGeometryCache; }
 namespace fbzz::core     { class Window; }
-namespace fbzz::editor::ai { class EditorBusDispatcher; class NamedPipeServer; }
+namespace fbzz::editor::ai {
+class EditorBusDispatcher;
+class NamedPipeServer;
+}
 
 namespace fbzz::editor {
 

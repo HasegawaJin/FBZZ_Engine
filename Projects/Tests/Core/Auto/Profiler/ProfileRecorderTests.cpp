@@ -13,12 +13,21 @@ namespace fbzz::tests {
 namespace {
 double s_profileTimeMs = 0.0;
 size_t s_profileClockReads = 0;
-double ReadProfileTime() { ++s_profileClockReads; return s_profileTimeMs; }
+double ReadProfileTime()
+{
+    ++s_profileClockReads;
+    return s_profileTimeMs;
+}
 } /// @note namespace
 
 class ProfileRecorderTest : public testkit::EngineFixture {
 protected:
-    void SetUp() override { EngineFixture::SetUp(); s_profileTimeMs = 0.0; s_profileClockReads = 0; }
+    void SetUp() override
+    {
+        EngineFixture::SetUp();
+        s_profileTimeMs = 0.0;
+        s_profileClockReads = 0;
+    }
 };
 
 /// @brief Computes self and parent links without double counting.
@@ -490,7 +499,9 @@ TEST_F(ProfileRecorderTest, BoundsOwnedStringCapacitiesAndRetiresUnusedMarkerStr
         std::string name(129, 'n');
         const auto suffix = std::to_string(i);
         name.replace(0, suffix.size(), suffix);
-        if (i == 0) first = name;
+        if (i == 0) {
+            first = name;
+        }
         profiler::Profiler::PushMarker(profiler::ProfilerMarker(name.c_str(), category.c_str()));
     }
     profiler::Profiler::EndFrame();
@@ -572,7 +583,8 @@ TEST_F(ProfileRecorderTest, ExplainsCapacityDepthDescriptorAndUnclosedScopeLossA
     EXPECT_EQ(recorder.GetSnapshot().abortedSampleCount, 1u);
     EXPECT_EQ(recorder.GetSnapshot().droppedSampleCount, 0u);
     EXPECT_FALSE(recorder.GetSnapshot().complete);
-    recorder.BeginFrame(3, 0); recorder.EndFrame();
+    recorder.BeginFrame(3, 0);
+    recorder.EndFrame();
     EXPECT_EQ(recorder.GetSnapshot().filteredSampleCount, 0u);
     EXPECT_EQ(recorder.GetSnapshot().abortedSampleCount, 0u);
     EXPECT_TRUE(recorder.GetSnapshot().complete);
@@ -587,15 +599,19 @@ TEST_F(ProfileRecorderTest, KeepsThousandsOfFramesBoundedAndDistinguishesZeroFro
         const bool filteredParent = serial % 19 == 0;
         const bool overflow = serial % 127 == 0;
         const bool unclosed = serial % 181 == 0;
-        if (serial % 113 == 0) recorder.RequestClear();
+        if (serial % 113 == 0) {
+            recorder.RequestClear();
+        }
         s_profileTimeMs = start;
         recorder.BeginFrame(serial, start);
         const auto outer = recorder.Begin(1, !filteredParent);
         s_profileTimeMs = start + 1.0;
         const auto child = recorder.Begin(2);
         if (!unclosed) {
-            s_profileTimeMs = start + 6.0; recorder.End(child);
-            s_profileTimeMs = start + 7.0; recorder.End(outer);
+            s_profileTimeMs = start + 6.0;
+            recorder.End(child);
+            s_profileTimeMs = start + 7.0;
+            recorder.End(outer);
         }
         if (overflow) {
             const size_t existing = filteredParent ? 1 : 2;
@@ -635,10 +651,14 @@ TEST_F(ProfileRecorderTest, NestedInclusiveSumIsNotTheFrameElapsed)
     profiler::ProfileRecorder recorder(true, ReadProfileTime);
     recorder.BeginFrame(1, 0.0);
     const auto parent = recorder.Begin(1);
-    s_profileTimeMs = 1.0; const auto child = recorder.Begin(2);
-    s_profileTimeMs = 3.0; recorder.End(child);
-    s_profileTimeMs = 5.0; recorder.End(parent);
-    s_profileTimeMs = 10.0; recorder.EndFrame();
+    s_profileTimeMs = 1.0;
+    const auto child = recorder.Begin(2);
+    s_profileTimeMs = 3.0;
+    recorder.End(child);
+    s_profileTimeMs = 5.0;
+    recorder.End(parent);
+    s_profileTimeMs = 10.0;
+    recorder.EndFrame();
     const auto& frame = recorder.GetSnapshot();
     ASSERT_EQ(frame.samples.size(), 2u);
     EXPECT_TRUE(frame.complete);
@@ -657,7 +677,8 @@ TEST_F(ProfileRecorderTest, ParallelExecutionAndQueueWaitSumsCanExceedFrameElaps
         recorder.Push(task, 50.0, profiler::ProfileSampleKind::EXTERNAL_DURATION);
     recorder.Push(5, 25.0, profiler::ProfileSampleKind::EXTERNAL_DURATION);
     recorder.Push(6, 25.0, profiler::ProfileSampleKind::EXTERNAL_DURATION);
-    s_profileTimeMs = 50.0; recorder.EndFrame();
+    s_profileTimeMs = 50.0;
+    recorder.EndFrame();
     const auto& frame = recorder.GetSnapshot();
     EXPECT_DOUBLE_EQ(frame.cpuFrameElapsedMs, 50.0);
     EXPECT_DOUBLE_EQ(frame.scopeRootSumMs, 250.0);

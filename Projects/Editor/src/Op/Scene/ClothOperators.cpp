@@ -226,8 +226,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
         };
         apply(true, after);
         OpResult result;
-        result.command = std::make_unique<LambdaCommand>("Paint Cloth Pins",
-            [apply, after] { apply(true, after); }, [apply, beforeOverride, before] { apply(beforeOverride, before); });
+        result.command = std::make_unique<LambdaCommand>("Paint Cloth Pins", [apply, after] { apply(true, after); }, [apply, beforeOverride, before] { apply(beforeOverride, before); });
         return result;
     };
     registry.Register(std::move(paint));
@@ -317,8 +316,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
         };
         apply(after);
         OpResult result;
-        result.command = std::make_unique<LambdaCommand>("Paint Cloth Max Distance",
-            [apply,after] { apply(after); }, [apply,before] { apply(before); });
+        result.command = std::make_unique<LambdaCommand>("Paint Cloth Max Distance", [apply, after] { apply(after); }, [apply, before] { apply(before); });
         return result;
     };
     registry.Register(std::move(distancePaint));
@@ -424,9 +422,7 @@ void RegisterClothOperators(OperatorRegistry& registry)
             }
             return true;
         };
-        auto command = std::make_unique<CheckedLambdaCommand>("Adjust Cloth Motion",
-            [apply, after](std::string& reason) { return apply(after, reason); },
-            [apply, before](std::string& reason) { return apply(before, reason); });
+        auto command = std::make_unique<CheckedLambdaCommand>("Adjust Cloth Motion", [apply, after](std::string& reason) { return apply(after, reason); }, [apply, before](std::string& reason) { return apply(before, reason); });
         std::string reason;
         if (!command->TryExecute(reason)) {
             return OpResult::Err("CONFLICT", std::move(reason));

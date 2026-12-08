@@ -28,7 +28,9 @@ protected:
     const math::Vector2 m_size{100.0f, 40.0f};
     const math::Vector2 m_inside{50.0f, 20.0f};
     void Update(math::Vector2 pointer, bool pressed)
-    { scene::ui_detail::UpdateButton(m_button, m_position, m_size, pointer, pressed); }
+    {
+        scene::ui_detail::UpdateButton(m_button, m_position, m_size, pointer, pressed);
+    }
 };
 
 /// @brief Owned pointer click still uses the production button handler.
@@ -170,7 +172,9 @@ protected:
         Time::frameCount = m_frame;
         scene::ScriptRuntime::Override(m_override);
         scene::UIPointer::Clear();
-        if (m_pointerActive) scene::UIPointer::Set(m_pointerPosition, m_pointerPressed);
+        if (m_pointerActive) {
+            scene::UIPointer::Set(m_pointerPosition, m_pointerPressed);
+        }
         EngineFixture::TearDown();
     }
     uint64_t m_frame = 0;

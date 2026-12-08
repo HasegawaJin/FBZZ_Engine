@@ -77,7 +77,9 @@ struct ScriptSnapshot : ScriptSnapshotStorage {
     }
     ~ScriptSnapshot()
     {
-        entities.clear(); targets.clear(); identities.clear();
+        entities.clear();
+        targets.clear();
+        identities.clear();
         if (entities.capacity() > m_idle->entities.capacity()) {
             entities.swap(m_idle->entities);
         }

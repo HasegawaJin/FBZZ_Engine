@@ -194,7 +194,9 @@ protected:
         std::array<uint8_t, 4u * 4u * 4u> checker{};
         for (uint32_t y = 0; y < 4; ++y) for (uint32_t x = 0; x < 4; ++x) {
             const size_t offset = (y * 4u + x) * 4u;
-            checker[offset] = 180; checker[offset + 1u] = 220; checker[offset + 2u] = 255;
+            checker[offset] = 180;
+            checker[offset + 1u] = 220;
+            checker[offset + 2u] = 255;
             checker[offset + 3u] = (x + y) % 2u ? 255 : 0;
         }
         m_checker = resources.Textures().Create(checker.data(), 4, 4);
@@ -206,15 +208,23 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) End();
+        if (m_frameOpen) {
+            End();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         r::SetShaderPathResolver(nullptr);
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_com)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_com)) {
+            CoUninitialize();
+        }
         EXPECT_EQ(m_validationFailures, 0u);
         testkit::Fixture::TearDown();
     }
@@ -229,7 +239,9 @@ protected:
             const float v = static_cast<float>(y) / cells;
             r::Vertex vertex;
             vertex.position = {(u - 0.5f) * span, (v - 0.5f) * span, (x % 2u ? relief : -relief)};
-            vertex.normal = {0, 0, -1}; vertex.tangent = {1, 0, 0}; vertex.uv = {u, v};
+            vertex.normal = {0, 0, -1};
+            vertex.tangent = {1, 0, 0};
+            vertex.uv = {u, v};
             grid.vertices.push_back(vertex);
         }
         for (uint32_t y = 0; y < cells; ++y) for (uint32_t x = 0; x < cells; ++x) {
@@ -282,20 +294,24 @@ protected:
         camera.m_projection = r::ProjectionMode::Orthographic;
         camera.m_orthoHeight = orthoHeight;
         camera.m_aspect = 1;
-        camera.m_near = 0.1f; camera.m_far = 20;
+        camera.m_near = 0.1f;
+        camera.m_far = 20;
         camera.LookAt({0, 0, 1});
         return camera;
     }
 
     void Begin()
     {
-        m_resources->Lifetime().AdvanceFrame(); m_bundle.renderer->BeginFrame(); m_frameOpen = true;
+        m_resources->Lifetime().AdvanceFrame();
+        m_bundle.renderer->BeginFrame();
+        m_frameOpen = true;
     }
 
     void End()
     {
         m_bundle.renderer->SetRenderTarget({}, *m_resources);
-        m_bundle.renderer->EndFrame(); m_frameOpen = false;
+        m_bundle.renderer->EndFrame();
+        m_frameOpen = false;
     }
 
     bool DrawGeometry(const MeshletTestGrid& grid, bool mesh, bool shadow, const r::Camera& camera,
@@ -312,10 +328,13 @@ protected:
         frame.projection = shadow ? camera.GetProjectionMatrix() : camera.GetGpuProjectionMatrix();
         frame.viewProjection = frame.projection * frame.view;
         frame.invViewProjection = math::Matrix4::Inverse(frame.viewProjection);
-        frame.cameraPos = camera.m_position; frame.nearZ = camera.m_near; frame.farZ = camera.m_far;
+        frame.cameraPos = camera.m_position;
+        frame.nearZ = camera.m_near;
+        frame.farZ = camera.m_far;
         frame.isOrthographic = camera.m_projection == r::ProjectionMode::Orthographic ? 1.0f : 0.0f;
         r::PerObjectCB object{};
-        object.world = world; object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
+        object.world = world;
+        object.worldInvTranspose = math::Matrix4::InverseTransposeAffine(world);
         MeshletTestMaterial material;
         material.alphaCutoff = cutout ? 0.5f : 0.0f;
         material.textureMask = cutout ? 1u : 0u;
@@ -325,13 +344,16 @@ protected:
         resources.Update(m_materialCB, &material, sizeof(material));
         resources.Update(m_advancedCB, &advanced, sizeof(advanced));
         r::DrawCall draw;
-        draw.vertexBuffer = grid.vertexBuffer; draw.indexBuffer = grid.indexBuffer;
+        draw.vertexBuffer = grid.vertexBuffer;
+        draw.indexBuffer = grid.indexBuffer;
         draw.indexCount = static_cast<uint32_t>(grid.indices.size());
         draw.vertexCount = static_cast<uint32_t>(grid.vertices.size());
         draw.shader = shadow ? m_shadowShader : m_gbufferShader;
         draw.pipelineState = m_geometryState;
-        draw.constantBuffers[0] = m_frameCB; draw.constantBuffers[1] = m_objectCB;
-        draw.constantBuffers[2] = m_materialCB; draw.constantBuffers[8] = m_advancedCB;
+        draw.constantBuffers[0] = m_frameCB;
+        draw.constantBuffers[1] = m_objectCB;
+        draw.constantBuffers[2] = m_materialCB;
+        draw.constantBuffers[8] = m_advancedCB;
         draw.textures[0] = m_checker;
         if (mesh) {
             if (productionAdapter) {
@@ -355,21 +377,30 @@ protected:
                     const auto plane = frustum.GetPlane(planeIndex);
                     constants.planes[planeIndex] = {plane.normal, plane.distance};
                 }
-                if (rejectPlanes) constants.planes[0] = {1, 0, 0, -1000};
+                if (rejectPlanes) {
+                    constants.planes[0] = {1, 0, 0, -1000};
+                }
                 resources.Update(m_meshletCB, &constants, sizeof(constants));
                 draw.shader = shadow ? m_shadowMeshShader : m_gbufferMeshShader;
-                draw.vertexBuffer = {}; draw.indexBuffer = {};
+                draw.vertexBuffer = {};
+                draw.indexBuffer = {};
                 draw.meshGroupCountX = geometry.meshletCount;
                 draw.meshGroupCountY = draw.meshGroupCountZ = 1;
                 draw.constantBuffers[13] = m_meshletCB;
-                draw.vsRawBuffers[0] = grid.vertexBuffer; draw.vsRawBuffers[1] = geometry.blob;
+                draw.vsRawBuffers[0] = grid.vertexBuffer;
+                draw.vsRawBuffers[1] = geometry.blob;
             }
         }
-        if (preparedDraw) *preparedDraw = draw;
+        if (preparedDraw) {
+            *preparedDraw = draw;
+        }
         // キャッシュヒットと CPU のメタデータ準備は GPU 計測の前に行い、呼び出し側の CPU 送信時間には含める。
-        if (profile) device.GpuProfBeginPass("MeshletFrame");
+        if (profile) {
+            device.GpuProfBeginPass("MeshletFrame");
+        }
         device.SetRenderTarget(target, resources);
-        device.Clear({0, 0, 0, 0}); device.ClearDepth();
+        device.Clear({0, 0, 0, 0});
+        device.ClearDepth();
         if (compact) {
             r::RenderSettings settings;
             r::RenderPassHandles handles;
@@ -390,14 +421,16 @@ protected:
         device.SetRenderTarget(m_readback, *m_resources);
         r::DrawCall copy;
         copy.shader = depth ? m_depthReadShader : m_copyShader;
-        copy.pipelineState = m_copyState; copy.vertexCount = 3;
+        copy.pipelineState = m_copyState;
+        copy.vertexCount = 3;
         copy.textures[depth ? 7u : 5u] = texture;
         device.Submit(copy, *m_resources);
         End();
         std::vector<float> pixels;
         uint32_t width = 0, height = 0;
         EXPECT_TRUE(device.CaptureRenderTargetToLinearRGBA(m_readback, *m_resources, pixels, width, height));
-        EXPECT_EQ(width, EXTENT); EXPECT_EQ(height, EXTENT);
+        EXPECT_EQ(width, EXTENT);
+        EXPECT_EQ(height, EXTENT);
         return pixels;
     }
 
@@ -444,8 +477,11 @@ protected:
                 const uint32_t b = a + 1;
                 const uint32_t c = a + rowStride;
                 const uint32_t d = c + 1;
-                if (side == 0) indices.insert(indices.end(), {a, c, b, b, c, d});
-                else indices.insert(indices.end(), {a, b, c, b, d, c});
+                if (side == 0) {
+                    indices.insert(indices.end(), {a, c, b, b, c, d});
+                } else {
+                    indices.insert(indices.end(), {a, b, c, b, d, c});
+                }
             }
         }
 
@@ -656,15 +692,20 @@ protected:
             const auto frameStart = Clock::now();
             Begin();
             if (measured) {
-                if (firstMeasuredSerial == 0) firstMeasuredSerial = m_resources->Lifetime().FrameStamp();
+                if (firstMeasuredSerial == 0) {
+                    firstMeasuredSerial = m_resources->Lifetime().FrameStamp();
+                }
                 lastMeasuredSerial = m_resources->Lifetime().FrameStamp();
             }
             collect();
             r::GpuProfilerViewMetadata metadata;
             metadata.applicationFrameSerial = m_resources->Lifetime().FrameStamp();
-            metadata.viewId = runId; metadata.sceneGeneration = 1; metadata.planGeneration = 1;
+            metadata.viewId = runId;
+            metadata.sceneGeneration = 1;
+            metadata.planGeneration = 1;
             metadata.resourceEpoch = m_resources->Lifetime().CurrentEpoch().GetGeneration();
-            metadata.outputId = target.id; metadata.outputGeneration = target.gen;
+            metadata.outputId = target.id;
+            metadata.outputGeneration = target.gen;
             metadata.width = metadata.height = extent;
             if (!m_bundle.renderer->GpuProfBeginView(metadata)) {
                 End();
@@ -702,8 +743,11 @@ protected:
         if (!Prepare(grid, geometry)) {
             return false;
         }
-        result.cells = cells; result.visibleDenominator = visibleDenominator;
-        result.shadow = shadow; result.mesh = mesh; result.meshletCount = geometry.meshletCount;
+        result.cells = cells;
+        result.visibleDenominator = visibleDenominator;
+        result.shadow = shadow;
+        result.mesh = mesh;
+        result.meshletCount = geometry.meshletCount;
         const auto camera = Camera(32.0f / std::sqrt(static_cast<float>(visibleDenominator)));
         const auto world = math::Matrix4::TRS({0, 0, 5}, math::Quaternion::Identity(), {1, 1, 1});
         const auto target = shadow ? m_shadowDepthOnly : m_gbufferDepthOnly;
@@ -739,7 +783,9 @@ protected:
         const auto path = configuredPath && configuredPath[0] != '\0'
             ? std::filesystem::path(configuredPath) : repository / "Scratch/MeshletGeometryBenchmark.json";
         std::error_code error;
-        if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), error);
+        if (!path.parent_path().empty()) {
+            std::filesystem::create_directories(path.parent_path(), error);
+        }
         if (error) {
             return false;
         }
@@ -809,7 +855,9 @@ protected:
 /// @brief Production draw adapter preserves counts bindings and pixels.
 TEST_F(MeshletGeometryShaderTest, ProductionDrawAdapterPreservesCountsBindingsAndPixels)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     const auto grid = Grid(64, 4);
     ASSERT_EQ(grid.indices.size() / 3u, 8192u);
     const auto camera = Camera();
@@ -879,7 +927,9 @@ TEST_F(MeshletGeometryShaderTest, ProductionDrawAdapterPreservesCountsBindingsAn
 /// @brief Checks cluster LOD changes depth without opening coverage.
 TEST_F(MeshletGeometryShaderTest, ClusterLodChangesDepthWithoutOpeningCoverage)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     auto grid = Grid(64, 4, 0.02f);
     r::MeshletClusterData packed;
     ASSERT_TRUE(r::MeshletGeometryBuilder::BuildClusters(grid.vertices, grid.indices, packed));
@@ -906,7 +956,9 @@ TEST_F(MeshletGeometryShaderTest, ClusterLodChangesDepthWithoutOpeningCoverage)
         for (size_t i = 0; i < coarse.depth.size(); i += 4) {
             const auto covered = [shadow](float depth) { return shadow ? depth < 1.0f : depth > 0.0f; };
             EXPECT_EQ(covered(coarse.depth[i]), covered(fine.depth[i]));
-            if (std::abs(coarse.depth[i] - fine.depth[i]) > 1.0e-5f) ++differentDepths;
+            if (std::abs(coarse.depth[i] - fine.depth[i]) > 1.0e-5f) {
+                ++differentDepths;
+            }
         }
         EXPECT_GT(differentDepths, 0u);
     }
@@ -915,7 +967,9 @@ TEST_F(MeshletGeometryShaderTest, ClusterLodChangesDepthWithoutOpeningCoverage)
 /// @brief Clustered g buffer rejects only occluded meshlets.
 TEST_F(MeshletGeometryShaderTest, ClusteredGBufferRejectsOnlyOccludedMeshlets)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     auto grid = Grid(64, 4, 0.02f);
     r::MeshletClusterData packed;
     ASSERT_TRUE(r::MeshletGeometryBuilder::BuildClusters(grid.vertices, grid.indices, packed));
@@ -938,9 +992,13 @@ TEST_F(MeshletGeometryShaderTest, ClusteredGBufferRejectsOnlyOccludedMeshlets)
             SCOPED_TRACE(compact);
             const auto candidate = Render(grid, true, false, camera, world, false, true, false, true,
                 nullptr, nullptr, false, &view, &hierarchy, compact);
-            if (value == 0.0f) ExpectSame(reference, candidate, false);
-            else for (size_t i = 0; i < candidate.depth.size(); i += 4)
-                EXPECT_FLOAT_EQ(candidate.depth[i], 0.0f);
+            if (value == 0.0f) {
+                ExpectSame(reference, candidate, false);
+            } else {
+                for (size_t i = 0; i < candidate.depth.size(); i += 4) {
+                    EXPECT_FLOAT_EQ(candidate.depth[i], 0.0f);
+                }
+            }
         }
         m_resources->Release(buffer);
     }
@@ -949,7 +1007,9 @@ TEST_F(MeshletGeometryShaderTest, ClusteredGBufferRejectsOnlyOccludedMeshlets)
 /// @brief Streamed clusters keep coverage before fine pages are resident.
 TEST_F(MeshletGeometryShaderTest, StreamedClustersKeepCoverageBeforeFinePagesAreResident)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     auto grid = Grid(128, 4, 0.02f);
     r::MeshletClusterData packed;
     ASSERT_TRUE(r::MeshletGeometryBuilder::BuildClusters(grid.vertices, grid.indices, packed));
@@ -986,7 +1046,9 @@ TEST_F(MeshletGeometryShaderTest, StreamedClustersKeepCoverageBeforeFinePagesAre
 /// @brief Skinned clusters use the current bone palette.
 TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     auto grid = Grid(32, 4, 0.02f);
     std::vector<r::SkinnedVertex> vertices;
     vertices.reserve(grid.vertices.size());
@@ -1047,7 +1109,9 @@ TEST_F(MeshletGeometryShaderTest, SkinnedClustersUseTheCurrentBonePalette)
 /// @brief Production adapter uses meshlets only for meaningful clipping.
 TEST_F(MeshletGeometryShaderTest, ProductionAdapterUsesMeshletsOnlyForMeaningfulClipping)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     const auto grid = Grid(64, 4);
     const auto camera = Camera();
     const std::array<math::Matrix4, 3> worlds{{
@@ -1087,7 +1151,9 @@ TEST_F(MeshletGeometryShaderTest, ProductionAdapterUsesMeshletsOnlyForMeaningful
 /// @brief Production meshlet cache recovers after release and reset.
 TEST_F(MeshletGeometryShaderTest, ProductionMeshletCacheRecoversAfterReleaseAndReset)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     auto grid = Grid(16, 4);
     r::MeshletGeometry initial;
     ASSERT_TRUE(Prepare(grid, initial));
@@ -1116,7 +1182,9 @@ TEST_F(MeshletGeometryShaderTest, ProductionMeshletCacheRecoversAfterReleaseAndR
 /// @brief Production meshlets preserve opaque and cutout g buffer attachments.
 TEST_F(MeshletGeometryShaderTest, ProductionMeshletsPreserveOpaqueAndCutoutGBufferAttachments)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     const auto grid = Grid(32, 4);
     const auto camera = Camera();
     std::array<math::Matrix4, 5> transforms{{
@@ -1139,7 +1207,9 @@ TEST_F(MeshletGeometryShaderTest, ProductionMeshletsPreserveOpaqueAndCutoutGBuff
 /// @brief Production shadow meshlets preserve depth at transformed frustum boundaries.
 TEST_F(MeshletGeometryShaderTest, ProductionShadowMeshletsPreserveDepthAtTransformedFrustumBoundaries)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     const auto grid = Grid(32, 4);
     const auto camera = Camera();
     for (float offset : {-2.01f, 0.0f, 2.01f}) {
@@ -1154,7 +1224,9 @@ TEST_F(MeshletGeometryShaderTest, ProductionShadowMeshletsPreserveDepthAtTransfo
 /// @brief Disabled frustum culling ignores otherwise rejecting planes.
 TEST_F(MeshletGeometryShaderTest, DisabledFrustumCullingIgnoresOtherwiseRejectingPlanes)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     const auto grid = Grid(16, 4);
     const auto camera = Camera();
     const auto world = math::Matrix4::TRS({0, 0, 5}, math::Quaternion::Identity(), {-1.2f, 0.8f, 1});
@@ -1168,7 +1240,9 @@ TEST_F(MeshletGeometryShaderTest, DisabledFrustumCullingIgnoresOtherwiseRejectin
 /// @brief Updating source buffers rebuilds the production meshlet image.
 TEST_F(MeshletGeometryShaderTest, UpdatingSourceBuffersRebuildsTheProductionMeshletImage)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     auto grid = Grid(16, 4);
     r::MeshletGeometry original;
     ASSERT_TRUE(Prepare(grid, original));
@@ -1227,7 +1301,9 @@ TEST_F(MeshletGeometryShaderTest, InvalidMeshletRangePreservesTheCallerIndexedFa
 /// @brief Terrain meshlets preserve grazing mirrored and shadow coverage.
 TEST_F(MeshletGeometryShaderTest, TerrainMeshletsPreserveGrazingMirroredAndShadowCoverage)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "DX12 Mesh Shader support required";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "DX12 Mesh Shader support required";
+    }
     const bool profilerWasEnabled = profiler::Profiler::IsEnabled();
     const auto previousFilter = profiler::Profiler::GetRequestedCaptureFilter();
     profiler::Profiler::RequestCaptureFilter({});
@@ -1243,7 +1319,9 @@ TEST_F(MeshletGeometryShaderTest, TerrainMeshletsPreserveGrazingMirroredAndShado
         const auto reference = RenderTerrain(scene, view, false, light);
         EXPECT_EQ(meshSubmissions(), 0);
         const auto actual = RenderTerrain(scene, view, true, light);
-        if (requireMesh) EXPECT_EQ(meshSubmissions(), 1);
+        if (requireMesh) {
+            EXPECT_EQ(meshSubmissions(), 1);
+        }
         ExpectSame(reference, actual, light != nullptr);
     };
     const auto scene = TerrainScene(math::Matrix4::Identity());
@@ -1795,7 +1873,9 @@ TEST_F(MeshletGeometryShaderTest, TerrainNormalConeOnlyRejectsProvenBackFaces)
 /// @brief Checks steady high density geometry comparison.
 TEST_F(MeshletGeometryShaderTest, DISABLED_SteadyHighDensityGeometryComparison)
 {
-    if (!m_bundle.renderer->SupportsMeshShaders()) GTEST_SKIP() << "Mesh shaders unavailable";
+    if (!m_bundle.renderer->SupportsMeshShaders()) {
+        GTEST_SKIP() << "Mesh shaders unavailable";
+    }
     std::vector<MeshletBenchmarkResult> results;
     uint64_t runId = 0;
     for (uint32_t cells : {256u, 512u}) {

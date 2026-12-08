@@ -143,9 +143,7 @@ void PollWaterfallFluidBake(EditorContext& ctx)
     };
     const auto previous = waterfall->fluidClip;
     if (ctx.undoStack) {
-        auto command = std::make_unique<CheckedLambdaCommand>("Assign 3D Waterfall Fluid",
-            [assign, next](std::string& reason) { return assign(next, reason); },
-            [assign, previous](std::string& reason) { return assign(previous, reason); });
+        auto command = std::make_unique<CheckedLambdaCommand>("Assign 3D Waterfall Fluid", [assign, next](std::string& reason) { return assign(next, reason); }, [assign, previous](std::string& reason) { return assign(previous, reason); });
         if (!ctx.undoStack->Execute(std::move(command))) {
             g_bake.status = "The asset was saved. Assign it in Fluid Clip.";
             return;

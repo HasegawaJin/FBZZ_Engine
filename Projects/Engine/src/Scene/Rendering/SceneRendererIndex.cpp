@@ -26,9 +26,12 @@ enum class RendererWorksetMode { LEGACY, REVISION, VALIDATE };
 const char* RendererWorksetModeName(RendererWorksetMode mode)
 {
     switch (mode) {
-    case RendererWorksetMode::LEGACY: return "legacy";
-    case RendererWorksetMode::REVISION: return "revision";
-    case RendererWorksetMode::VALIDATE: return "validate";
+    case RendererWorksetMode::LEGACY:
+        return "legacy";
+    case RendererWorksetMode::REVISION:
+        return "revision";
+    case RendererWorksetMode::VALIDATE:
+        return "validate";
     }
     return "legacy";
 }

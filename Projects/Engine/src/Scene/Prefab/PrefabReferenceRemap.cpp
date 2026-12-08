@@ -87,8 +87,9 @@ public:
         const auto found = m_entityMap.find(Key(value));
         if (found != m_entityMap.end()) {
             value = found->second;
+        } else if (m_clearExternalReferences) {
+            value = EntityID::INVALID;
         }
-        else if (m_clearExternalReferences) value = EntityID::INVALID;
     }
 
     void Remap(ObjectReference& value) const
@@ -154,7 +155,11 @@ public:
                 value.guid = original->instanceId;
             }
         }
-        if (value.guid.empty()) { Remap(value.id); value.sceneGeneration = 0; return; }
+        if (value.guid.empty()) {
+            Remap(value.id);
+            value.sceneGeneration = 0;
+            return;
+        }
         ObjectReference reference{value.guid, value.id, value.sceneGeneration};
         Remap(reference);
         value.guid = std::move(reference.guid);
@@ -164,9 +169,12 @@ public:
 
     void RemapIKChain(IKChain& chain) const
     {
-        Remap(chain.targetReference); Remap(chain.poleReference);
-        chain.targetEntity = chain.targetReference.id; chain.targetGuid = chain.targetReference.guid;
-        chain.poleEntity = chain.poleReference.id; chain.poleGuid = chain.poleReference.guid;
+        Remap(chain.targetReference);
+        Remap(chain.poleReference);
+        chain.targetEntity = chain.targetReference.id;
+        chain.targetGuid = chain.targetReference.guid;
+        chain.poleEntity = chain.poleReference.id;
+        chain.poleGuid = chain.poleReference.guid;
     }
 
 private:

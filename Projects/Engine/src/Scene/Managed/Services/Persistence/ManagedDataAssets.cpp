@@ -41,7 +41,8 @@ ManagedBridgeStatus ReadDataAsset(std::string_view reference, std::string& json)
         if (!value) {
             return ManagedBridgeStatus::LOAD_FAILED;
         }
-        json = *value; return ManagedBridgeStatus::OK;
+        json = *value;
+        return ManagedBridgeStatus::OK;
     }
     std::ostringstream output;
     output << toml::json_formatter(parsed.table());

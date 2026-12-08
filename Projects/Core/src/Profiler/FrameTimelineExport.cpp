@@ -43,9 +43,12 @@ void WriteContextColumns(std::ostream& output, const Context& context)
 const char* EdgeName(Edge edge)
 {
     switch (edge) {
-    case Edge::BEGIN: return "begin";
-    case Edge::END: return "end";
-    case Edge::INSTANT: return "instant";
+    case Edge::BEGIN:
+        return "begin";
+    case Edge::END:
+        return "end";
+    case Edge::INSTANT:
+        return "instant";
     }
     return "instant";
 }

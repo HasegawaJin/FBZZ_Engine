@@ -413,13 +413,23 @@ TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRe
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"Embedded error shaders", WS_POPUP,
             0, 0, 32, 32, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 32, 32);
@@ -467,7 +477,9 @@ TEST_F(GraphicsStandaloneTest, EmbeddedErrorShadersDrawWithoutExternalFilesAndRe
             std::array<math::Matrix4, 128> palette;
             palette.fill(math::Matrix4::Identity());
             // 変形後の全頂点を画面外へ送り、スキニングを無視した診断 shader を検出する。
-            if (variant == 2) palette[0].m[0][3] = 4;
+            if (variant == 2) {
+                palette[0].m[0][3] = 4;
+            }
             resources.Lifetime().AdvanceFrame();
             device.BeginFrame();
             device.SetRenderTarget(output, resources);
@@ -508,13 +520,23 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"GPU profiler provenance", WS_POPUP,
             0, 0, 32, 32, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 32, 32);
@@ -567,10 +589,18 @@ TEST_F(GraphicsStandaloneTest, GpuProfilerKeepsPhysicalSubmissionAndViewPlanProv
             const renderer::GpuViewRecording firstRecording{device, view, plan};
             ASSERT_TRUE(first.Execute(context, &capture, &firstRecording));
             const auto firstSource = first.LastGpuProfilerView();
-            if (frame == 0) firstGeneration = firstSource.planGeneration;
-            if (frame == 1) EXPECT_EQ(firstSource.planGeneration, firstGeneration);
-            if (frame == 2) EXPECT_GT(firstSource.planGeneration, firstGeneration);
-            if (frame == 3) EXPECT_GT(firstSource.planGeneration, firstGeneration + 1);
+            if (frame == 0) {
+                firstGeneration = firstSource.planGeneration;
+            }
+            if (frame == 1) {
+                EXPECT_EQ(firstSource.planGeneration, firstGeneration);
+            }
+            if (frame == 2) {
+                EXPECT_GT(firstSource.planGeneration, firstGeneration);
+            }
+            if (frame == 3) {
+                EXPECT_GT(firstSource.planGeneration, firstGeneration + 1);
+            }
             // 従来のビュー呼び出しや2つ目のビューが、記録中のクエリ範囲をリセットまたは公開しないことを確認する。
             device.GpuProfEndFrame();
             device.GpuProfCollect();
@@ -627,7 +657,12 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct DiagnosticSink : core::ILogSink {
@@ -649,7 +684,12 @@ TEST_F(GraphicsStandaloneTest, CubeFacesKeepDepthAcrossRebindsAndClearEachSelect
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"Cube depth regression", WS_POPUP,
             0, 0, 32, 32, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 32, 32);
@@ -758,7 +798,12 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
 {
     struct ComScope {
         HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+        ~ComScope()
+        {
+            if (SUCCEEDED(result)) {
+                CoUninitialize();
+            }
+        }
     } com;
     ASSERT_TRUE(SUCCEEDED(com.result));
     struct DiagnosticSink : core::ILogSink {
@@ -772,7 +817,12 @@ TEST_F(GraphicsStandaloneTest, DrawsAndReadsBackWithoutEngine)
     struct HiddenWindow {
         HWND handle = CreateWindowExW(0, L"STATIC", L"Graphics standalone test", WS_POPUP,
                                       0, 0, 64, 64, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ~HiddenWindow() { if (handle) DestroyWindow(handle); }
+        ~HiddenWindow()
+        {
+            if (handle) {
+                DestroyWindow(handle);
+            }
+        }
     } window;
     ASSERT_NE(window.handle, nullptr);
     auto bundle = renderer::CreateRenderer(renderer::RendererBackend::DX12, window.handle, 64, 64);

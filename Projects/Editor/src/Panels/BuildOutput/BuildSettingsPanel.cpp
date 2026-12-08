@@ -622,7 +622,7 @@ void BuildSettingsPanel::DrawProgressAndActions(EditorContext& ctx)
 
     const bool isPlaying  = ctx.playMode && ctx.playMode->IsPlaying();
     const bool isBuilding = m_pipeline.GetState() == BuildPipeline::State::Running;
-    const bool hasError   = std::any_of(m_checks.begin(), m_checks.end(),
+    const bool hasError = std::any_of(m_checks.begin(), m_checks.end(),
         [](const Check& c) { return c.level == Check::Level::FAILED; });
 
     if (isPlaying) {

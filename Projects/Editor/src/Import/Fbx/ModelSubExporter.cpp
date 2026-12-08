@@ -213,8 +213,11 @@ struct Influence {
         for (float f : wgt) {
             sum += f;
         }
-        if (sum > 0.0f) for (float& f : wgt) f /= sum;
-        else {
+        if (sum > 0.0f) {
+            for (float& f : wgt) {
+                f /= sum;
+            }
+        } else {
             wgt[0] = 1.0f;
         }
     }

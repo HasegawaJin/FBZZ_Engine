@@ -610,7 +610,10 @@ float RagdollRig::LowestContactHeight(const std::vector<RagdollBonePose>& bones)
                          position, rotation);
 
         const float y = link.Bottom(position,rotation);
-        if (!found || y < lowest) { lowest=y; found=true; }
+        if (!found || y < lowest) {
+            lowest = y;
+            found = true;
+        }
     }
     return lowest;
 }
@@ -806,7 +809,10 @@ void RagdollRig::UpdateRest(float dt)
             continue;
         }
         const auto* other = ownA >= 0 ? contact.GetOther() : contact.GetBody();
-        if (other && !other->IsStatic()) { dynamicContact = true; continue; }
+        if (other && !other->IsStatic()) {
+            dynamicContact = true;
+            continue;
+        }
         const auto normal = ownA >= 0 ? contact.GetNormal() : -contact.GetNormal();
         supported = supported || math::Vector3::Dot(normal, up) > 0.25f;
     }

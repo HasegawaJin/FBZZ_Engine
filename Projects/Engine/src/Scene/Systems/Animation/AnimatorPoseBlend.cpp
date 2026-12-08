@@ -218,7 +218,10 @@ void UploadBindPose(AnimatorComponent& animator,
     }
 
     // 既存 API の呼び出し回数と引数のバイト数だけを数え、GPU 転送量は推定しない。
-    if (auto* row = CurrentAnimationWorkRow()) { ++row->bindPaletteUpdateCalls; row->bindPaletteApiBytes += sizeof(SkinningCB); }
+    if (auto* row = CurrentAnimationWorkRow()) {
+        ++row->bindPaletteUpdateCalls;
+        row->bindPaletteApiBytes += sizeof(SkinningCB);
+    }
     BoneCbBatch::BeforeBoneHierarchy(resources);
     resources.Update(animator.skinningBuffer.Get(), &cb, sizeof(SkinningCB));
 }
@@ -229,18 +232,26 @@ void SnapshotPreviousBonePalette(AnimatorComponent& animator,
                                  renderer::ResourceManager& resources)
 {
     if(auto* observation=CurrentAnimationActorRow()) {
-        observation->snapshotObserved=true; observation->previousValidBeforeSnapshot=animator.prevBoneMatricesValid;
-        observation->currentCountBeforeSnapshot=animator.boneMatrices.size(); observation->previousCountBeforeSnapshot=animator.prevBoneMatrices.size();
-        observation->key.previousHandleId=animator.prevSkinningBuffer.Get().id; observation->key.previousHandleGeneration=animator.prevSkinningBuffer.Get().gen;
+        observation->snapshotObserved = true;
+        observation->previousValidBeforeSnapshot = animator.prevBoneMatricesValid;
+        observation->currentCountBeforeSnapshot = animator.boneMatrices.size();
+        observation->previousCountBeforeSnapshot = animator.prevBoneMatrices.size();
+        observation->key.previousHandleId = animator.prevSkinningBuffer.Get().id;
+        observation->key.previousHandleGeneration = animator.prevSkinningBuffer.Get().gen;
     }
     auto& bake = animator.boneBake;
     bake.previousPoseValid = bake.active && bake.source && !bake.invalidateHistory;
     bake.previous = bake.previousPoseValid
         ? BoneBakePoseState{bake.source, bake.target, bake.frame, bake.targetFrame, bake.blendWeight} : BoneBakePoseState{};
-    bake.gpuPalette = {}; bake.gpuPreviousPalette = {}; bake.gpuFrame = UINT64_MAX;
+    bake.gpuPalette = {};
+    bake.gpuPreviousPalette = {};
+    bake.gpuFrame = UINT64_MAX;
     bake.gpuReady &= bake.gpuOwner == resources.GetInstanceId() && bake.gpuEpoch.IsCurrent(resources);
     bake.previousCpuDeferred = bake.cpuDeferred;
-    if (bake.cpuDeferred) { animator.prevBoneMatricesValid = bake.previousPoseValid; return; }
+    if (bake.cpuDeferred) {
+        animator.prevBoneMatricesValid = bake.previousPoseValid;
+        return;
+    }
     if (animator.boneMatrices.empty() || !animator.prevSkinningBuffer.IsValid()) {
         animator.prevBoneMatricesValid = false;
         return;
@@ -248,7 +259,8 @@ void SnapshotPreviousBonePalette(AnimatorComponent& animator,
 
     if(auto* observation=CurrentAnimationActorRow()) {
         static_assert(asset::MAX_SKINNING_BONES==128);
-        observation->snapshotObserved=true; observation->snapshotGuardPassed=true;
+        observation->snapshotObserved = true;
+        observation->snapshotGuardPassed = true;
         observation->previousValidBeforeSnapshot=animator.prevBoneMatricesValid;
         observation->currentCountBeforeSnapshot=animator.boneMatrices.size();
         observation->previousCountBeforeSnapshot=animator.prevBoneMatrices.size();
@@ -258,7 +270,8 @@ void SnapshotPreviousBonePalette(AnimatorComponent& animator,
         observation->previousClampedCount=static_cast<uint32_t>((std::min)(animator.prevBoneMatrices.size(),size_t{128}));
         if(animator.prevBoneMatricesValid) {
             const auto equality=animation_actor_detail::CompareEffectivePalettes(animator.boneMatrices,animator.prevBoneMatrices);
-            observation->desiredEqualityAvailable=true; observation->desiredEqual=equality.equal;
+            observation->desiredEqualityAvailable = true;
+            observation->desiredEqual = equality.equal;
             observation->compareArgumentBytes=equality.compareArgumentBytes;
         }
     }
@@ -266,7 +279,8 @@ void SnapshotPreviousBonePalette(AnimatorComponent& animator,
     animator.prevBoneMatrices = animator.boneMatrices;
 
     if (auto* row = CurrentAnimationWorkRow()) {
-        ++row->previousPaletteUpdateCalls; row->previousPaletteApiBytes += asset::MAX_SKINNING_BONES * sizeof(math::Matrix4);
+        ++row->previousPaletteUpdateCalls;
+        row->previousPaletteApiBytes += asset::MAX_SKINNING_BONES * sizeof(math::Matrix4);
     }
     BoneCbBatch::UpdatePalette(resources,animator.prevSkinningBuffer,animator.prevBoneMatrices);
     animator.prevBoneMatricesValid = true;

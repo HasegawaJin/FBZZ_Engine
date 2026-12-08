@@ -97,7 +97,9 @@ public:
         for (Column& column : m_columns) {
             column.solver.Step(dt);
             const float height = column.body->GetPosition().y;
-            if (height < column.deepest) column.deepest = height;
+            if (height < column.deepest) {
+                column.deepest = height;
+            }
         }
     }
 
@@ -154,10 +156,14 @@ public:
             for (const Column& column : m_columns) {
                 const float height = column.body->GetPosition().y;
                 ImGui::TableNextRow();
-                ImGui::TableNextColumn(); ImGui::Text("%d", column.substeps);
-                ImGui::TableNextColumn(); ImGui::Text("%.5f", height);
-                ImGui::TableNextColumn(); ImGui::Text("%.5f", column.deepest);
-                ImGui::TableNextColumn(); ImGui::Text("%+.5f", height - kRadius);
+                ImGui::TableNextColumn();
+                ImGui::Text("%d", column.substeps);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.5f", height);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.5f", column.deepest);
+                ImGui::TableNextColumn();
+                ImGui::Text("%+.5f", height - kRadius);
             }
             ImGui::EndTable();
         }

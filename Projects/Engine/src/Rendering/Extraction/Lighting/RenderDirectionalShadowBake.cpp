@@ -289,8 +289,9 @@ bool SunStationary(uint64_t sceneGeneration, EntityID light, const math::Vector3
     }
     if (!SameDirection(motion->direction, direction)) {
         motion->stationary = false;
+    } else if (frame != motion->frame) {
+        motion->stationary = frame > 0 && motion->frame == frame - 1;
     }
-    else if (frame != motion->frame) motion->stationary = frame > 0 && motion->frame == frame - 1;
     motion->frame = frame;
     motion->direction = direction;
     return motion->stationary;

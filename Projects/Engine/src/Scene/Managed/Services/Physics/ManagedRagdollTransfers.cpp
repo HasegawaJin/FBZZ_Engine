@@ -85,8 +85,11 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
             scene.GetComponentLifetime<RagdollComponent>(target.GetID()), count, target.GetID(), exclusions, static_cast<int>(integer), row->maxDepth,
             row->rootBoneName, {}, exclusions ? row->excludedRootBones : row->extraRootBones, {}};
         record.names.reserve(static_cast<size_t>(count));
-        const uint64_t token = m_impl->next++; m_impl->records.emplace(token, std::move(record));
-        result = {}; result.integer = static_cast<int64_t>(token); return ManagedBridgeStatus::OK;
+        const uint64_t token = m_impl->next++;
+        m_impl->records.emplace(token, std::move(record));
+        result = {};
+        result.integer = static_cast<int64_t>(token);
+        return ManagedBridgeStatus::OK;
     }
     if (integer <= 0) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -103,14 +106,17 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
     const bool sameRecipe = record.exclusions ? row->excludedRootBones == record.previousNames
         : row->rootBoneName == record.previousRoot && row->extraRootBones == record.previousNames && row->maxDepth == record.previousDepth;
     if (scene.GetComponentLifetime<RagdollComponent>(target.GetID()) != record.birth || !sameRecipe) {
-        m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_SCOPE;
+        m_impl->records.erase(found);
+        return ManagedBridgeStatus::INVALID_SCOPE;
     }
     const auto invalid = [&]() { m_impl->records.erase(found); return ManagedBridgeStatus::INVALID_ARGUMENT; };
     if (selector == RagdollSelector::ABORT_ROOT_TRANSFER) {
         if (!values.empty() || !text.empty()) {
             return invalid();
         }
-        m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK;
+        m_impl->records.erase(found);
+        result = {};
+        return ManagedBridgeStatus::OK;
     }
     if (selector == RagdollSelector::APPEND_ROOT_NAME_CHUNK) {
         uint64_t index = 0, offset = 0;
@@ -135,22 +141,34 @@ ManagedBridgeStatus ManagedRagdollTransfers::Run(Scene& scene, GameObject& targe
         row->excludedRootBones = std::move(record.names);
     }
     else {
-        std::string root; std::vector<std::string> extra;
+        std::string root;
+        std::vector<std::string> extra;
         if (!record.names.empty()) {
-            root = std::move(record.names.front()); extra.reserve(record.names.size() - 1);
+            root = std::move(record.names.front());
+            extra.reserve(record.names.size() - 1);
             for (size_t index = 1; index < record.names.size(); ++index) {
                 extra.push_back(std::move(record.names[index]));
             }
         }
         // 全 allocation を済ませてから recipe だけを移し、稼働中 rig の所有状態は複製しない。
-        row->rootBoneName = std::move(root); row->extraRootBones = std::move(extra); row->maxDepth = record.depth;
+        row->rootBoneName = std::move(root);
+        row->extraRootBones = std::move(extra);
+        row->maxDepth = record.depth;
     }
-    m_impl->records.erase(found); result = {}; return ManagedBridgeStatus::OK;
+    m_impl->records.erase(found);
+    result = {};
+    return ManagedBridgeStatus::OK;
 }
 void ManagedRagdollTransfers::EndCall(uint64_t call)
-{ std::erase_if(m_impl->records, [call](const auto& item) { return item.second.call == call; }); }
+{
+    std::erase_if(m_impl->records, [call](const auto& item) { return item.second.call == call; });
+}
 void ManagedRagdollTransfers::CancelOwner(uint64_t owner)
-{ std::erase_if(m_impl->records, [owner](const auto& item) { return item.second.owner == owner; }); }
+{
+    std::erase_if(m_impl->records, [owner](const auto& item) { return item.second.owner == owner; });
+}
 void ManagedRagdollTransfers::RetireGeneration(uint64_t generation)
-{ std::erase_if(m_impl->records, [generation](const auto& item) { return item.second.generation == generation; }); }
+{
+    std::erase_if(m_impl->records, [generation](const auto& item) { return item.second.generation == generation; });
+}
 } // namespace fbzz::scene::managed_detail

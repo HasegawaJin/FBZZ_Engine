@@ -92,9 +92,15 @@ VolumeFlipbookBakeSettings MakeVolumeBakeSettings(const fluid::FluidRecipe& reci
     settings.fluidRecipePath = fluidRecipePath;
     settings.fluidDensityScale = bake.densityScale;
     switch (bake.solver) {
-    case fluid::FluidBakeSolver::Cpu: settings.fluidSolver = VolumeFluidSolver::Cpu; break;
-    case fluid::FluidBakeSolver::Gpu: settings.fluidSolver = VolumeFluidSolver::Gpu; break;
-    default:                   settings.fluidSolver = VolumeFluidSolver::Auto; break;
+    case fluid::FluidBakeSolver::Cpu:
+        settings.fluidSolver = VolumeFluidSolver::Cpu;
+        break;
+    case fluid::FluidBakeSolver::Gpu:
+        settings.fluidSolver = VolumeFluidSolver::Gpu;
+        break;
+    default:
+        settings.fluidSolver = VolumeFluidSolver::Auto;
+        break;
     }
 
     settings.volumeResolution = bake.volumeResolution;

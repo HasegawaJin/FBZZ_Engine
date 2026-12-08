@@ -192,9 +192,15 @@ void IblBakePanel::OnRenderContent(EditorContext& ctx)
         const ImVec4 green = ImVec4(0.3f, 1.0f, 0.3f, 1.0f);
         const ImVec4 red   = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
         switch (m_status) {
-        case Status::Done:   ImGui::TextColored(green, "%s", m_statusMsg.c_str()); break;
-        case Status::Error:  ImGui::TextColored(red,   "%s", m_statusMsg.c_str()); break;
-        default:             ImGui::TextDisabled("%s", m_statusMsg.c_str());       break;
+        case Status::Done:
+            ImGui::TextColored(green, "%s", m_statusMsg.c_str());
+            break;
+        case Status::Error:
+            ImGui::TextColored(red, "%s", m_statusMsg.c_str());
+            break;
+        default:
+            ImGui::TextDisabled("%s", m_statusMsg.c_str());
+            break;
         }
     }
 }

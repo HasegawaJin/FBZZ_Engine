@@ -397,7 +397,10 @@ void RagdollContacts::MakeContacts()
                 worldPoint=math::Vector3::ZERO;
                 int count=0;
                 for (const auto& corner:corners) {
-                    if (math::Vector3::Dot(corner,normal)<=lowest+0.001f) { worldPoint+=corner; ++count; }
+                    if (math::Vector3::Dot(corner, normal) <= lowest + 0.001f) {
+                        worldPoint += corner;
+                        ++count;
+                    }
                 }
                 if (count>0) {
                     worldPoint=worldPoint*(1.0f/static_cast<float>(count));
@@ -460,9 +463,15 @@ void RagdollContacts::MakeContacts()
             }
             const float distance=(old.localPoint-cached.localPoint).LengthSq()
                 +(old.otherPoint-cached.otherPoint).LengthSq();
-            if (distance<nearest) { nearest=distance; match=&old; }
+            if (distance < nearest) {
+                nearest = distance;
+                match = &old;
+            }
         }
-        if (match) { contact.ContinueFrictionFrom(match->contact); match->used=true; }
+        if (match) {
+            contact.ContinueFrictionFrom(match->contact);
+            match->used = true;
+        }
         cached.contact=contact;
         m_contactCache.push_back(std::move(cached));
     }

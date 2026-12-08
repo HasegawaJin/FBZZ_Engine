@@ -94,8 +94,12 @@ template<typename Callback>
 bool GuardedInvoke(const Callback& callback)
 {
 #if defined(_MSC_VER)
-    __try { callback(); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    __try {
+        callback();
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 #else
     callback();
     return true;

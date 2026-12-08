@@ -113,7 +113,10 @@ math::Vector4 SpeedColor(float speed)
 
 } // namespace
 
-std::string_view FlowSampleDebugPass::Name() const { return "FlowSampleDebug"; }
+std::string_view FlowSampleDebugPass::Name() const
+{
+    return "FlowSampleDebug";
+}
 
 bool FlowSampleDebugPass::IsEnabled(const RenderPassContext& ctx) const
 {

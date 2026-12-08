@@ -94,7 +94,9 @@ protected:
     scene::ManagedScriptAdapter* Attach(scene::GameObject& object, const char* type)
     {
         auto* component = object.GetComponent<scene::ScriptComponent>();
-        if (!component) component = &object.AddComponent<scene::ScriptComponent>();
+        if (!component) {
+            component = &object.AddComponent<scene::ScriptComponent>();
+        }
         auto& entry = component->scripts.emplace_back();
         entry.script = scene::ScriptFactory::Create(type, entry.savedScriptId);
         if (!entry.script) {
@@ -115,12 +117,15 @@ TEST_F(ManagedScriptRuntimeTest, PreservesInheritedUpdatesAndCleanupWithKnownAbs
     auto& owner = m_scene.CreateGameObject("LifecyclePresence");
     auto* adapter = Attach(owner, "cs-internal:ManagedFixtures.LifecyclePresenceComponent");
     ASSERT_NE(adapter, nullptr);
-    adapter->OnUpdate(); adapter->OnFixedUpdate(); adapter->OnLateUpdate();
+    adapter->OnUpdate();
+    adapter->OnFixedUpdate();
+    adapter->OnLateUpdate();
     EXPECT_FALSE(adapter->IsRuntimeFaulted());
     EXPECT_EQ(Fields(*adapter)["updateCount"].value_or(int64_t{}), 1);
     EXPECT_EQ(Fields(*adapter)["fixedCount"].value_or(int64_t{}), 0);
     EXPECT_EQ(Fields(*adapter)["lateCount"].value_or(int64_t{}), 0);
-    adapter->OnDisable(); adapter->OnDestroy();
+    adapter->OnDisable();
+    adapter->OnDestroy();
     EXPECT_EQ(Fields(*adapter)["disableCount"].value_or(int64_t{}), 1);
     EXPECT_EQ(Fields(*adapter)["destroyCount"].value_or(int64_t{}), 1);
 
@@ -128,13 +133,17 @@ TEST_F(ManagedScriptRuntimeTest, PreservesInheritedUpdatesAndCleanupWithKnownAbs
         auto& inheritedOwner = m_scene.CreateGameObject(type);
         auto* inherited = Attach(inheritedOwner, type);
         ASSERT_NE(inherited, nullptr);
-        inherited->OnUpdate(); inherited->OnFixedUpdate(); inherited->OnLateUpdate();
+        inherited->OnUpdate();
+        inherited->OnFixedUpdate();
+        inherited->OnLateUpdate();
         EXPECT_FALSE(inherited->IsRuntimeFaulted());
         scene::ManagedBridgeRequest request;
         request.op = scene::ManagedBridgeOp::READ_FIELD;
-        request.generation = inherited->Generation(); request.instanceId = inherited->InstanceId();
+        request.generation = inherited->Generation();
+        request.instanceId = inherited->InstanceId();
         const std::string field = std::string(type).find("InheritedOnly") != std::string::npos ? "ManagedFixtures.BaseCallbackComponent.baseCalls" : "ManagedFixtures.InheritedCallbackComponent.derivedCalls";
-        request.input = field.data(); request.inputBytes = static_cast<uint32_t>(field.size());
+        request.input = field.data();
+        request.inputBytes = static_cast<uint32_t>(field.size());
         scene::ManagedBridgeReply reply;
         ASSERT_TRUE(runtime.Dispatch(request, reply)) << runtime.LastDiagnostic();
         EXPECT_EQ(reply.integer, 1);
@@ -202,7 +211,8 @@ TEST_F(ManagedScriptRuntimeTest, DoesNotHideHostOnlyFaultsBehindAnAbsentUpdateAf
     auto& healthyOwner = m_scene.CreateGameObject("HealthySibling");
     auto* adapter = Attach(owner, "cs-internal:ManagedFixtures.LifecyclePresenceComponent");
     auto* healthy = Attach(healthyOwner, "cs-internal:ManagedFixtures.HealthComponent");
-    ASSERT_NE(adapter, nullptr); ASSERT_NE(healthy, nullptr);
+    ASSERT_NE(adapter, nullptr);
+    ASSERT_NE(healthy, nullptr);
     ASSERT_TRUE(testkit::WriteManagedSettings(*adapter, "{\"failAwake\":true}"));
     EXPECT_FALSE(runtime.Invoke(*adapter, scene::ManagedCallback::AWAKE));
     EXPECT_FALSE(adapter->IsRuntimeFaulted());
@@ -243,7 +253,9 @@ TEST_F(ManagedScriptRuntimeTest, MissingUpdatesStillRejectDetachedOwnersWorkerTh
     ASSERT_TRUE(runtime.Invoke(*adapter, scene::ManagedCallback::LATE_UPDATE));
     scene::ManagedBridgeRequest request;
     request.op = scene::ManagedBridgeOp::RELEASE_INSTANCE;
-    request.generation = adapter->Generation(); request.instanceId = adapter->InstanceId(); request.ownerId = adapter->OwnerId();
+    request.generation = adapter->Generation();
+    request.instanceId = adapter->InstanceId();
+    request.ownerId = adapter->OwnerId();
     scene::ManagedBridgeReply reply;
     ASSERT_TRUE(runtime.Dispatch(request, reply));
     EXPECT_FALSE(runtime.Invoke(*adapter, scene::ManagedCallback::UPDATE));
@@ -259,14 +271,16 @@ TEST_F(ManagedScriptRuntimeTest, RejectsInvalidSaveFieldsWithoutChangingEarlierS
     auto& secondOwner = m_scene.CreateGameObject("LaterInvalid");
     auto* first = Attach(firstOwner, "cs-internal:ManagedFixtures.SaveFailureComponent");
     auto* second = Attach(secondOwner, "cs-internal:ManagedFixtures.SaveFailureComponent");
-    ASSERT_NE(first, nullptr); ASSERT_NE(second, nullptr);
+    ASSERT_NE(first, nullptr);
+    ASSERT_NE(second, nullptr);
     auto& firstEntry = firstOwner.GetComponent<scene::ScriptComponent>()->scripts.front();
     auto& secondEntry = secondOwner.GetComponent<scene::ScriptComponent>()->scripts.front();
     firstEntry.serialized = std::make_unique<scene::SerializedScriptData>(scene::SerializedScriptData{
         first->GetTypeName(), "futureSetting = [10, 20]\n", true});
     const auto path = m_temp.File("preserved.scene").generic_string();
     ASSERT_TRUE(scene::SceneSerializer::Save(m_scene, path));
-    ASSERT_NE(firstEntry.serialized, nullptr); ASSERT_NE(secondEntry.serialized, nullptr);
+    ASSERT_NE(firstEntry.serialized, nullptr);
+    ASSERT_NE(secondEntry.serialized, nullptr);
     const std::string firstSaved = firstEntry.serialized->fieldsToml;
     const std::string secondSaved = secondEntry.serialized->fieldsToml;
     ASSERT_NE(firstSaved.find("futureSetting"), std::string::npos);
@@ -658,7 +672,9 @@ TEST_F(ManagedScriptRuntimeTest, PreservesReferenceSlotsAndArraysAndRejectsStale
         auto& child = m_scene.CreateGameObject(name);
         ASSERT_TRUE(child.SetParent(leaf));
         leaf = &child;
-        if (index) segments += ',';
+        if (index) {
+            segments += ',';
+        }
         segments += '"' + name + '"';
     }
     segments += ']';

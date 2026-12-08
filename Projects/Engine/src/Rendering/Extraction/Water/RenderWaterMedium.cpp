@@ -65,9 +65,12 @@ renderer::WaterMediumInput BuildMediumInput(const WaterComponent& water, const T
         };
         const auto worldCorner = transform.worldPosition + transform.worldRotation * math::Vector3{
             localCorner.x * transform.worldScale.x, localCorner.y * transform.worldScale.y, localCorner.z * transform.worldScale.z};
-        minimumX = (std::min)(minimumX, worldCorner.x); minimumZ = (std::min)(minimumZ, worldCorner.z);
-        maximumX = (std::max)(maximumX, worldCorner.x); maximumZ = (std::max)(maximumZ, worldCorner.z);
-        minimumY = (std::min)(minimumY, worldCorner.y); maximumY = (std::max)(maximumY, worldCorner.y);
+        minimumX = (std::min)(minimumX, worldCorner.x);
+        minimumZ = (std::min)(minimumZ, worldCorner.z);
+        maximumX = (std::max)(maximumX, worldCorner.x);
+        maximumZ = (std::max)(maximumZ, worldCorner.z);
+        minimumY = (std::min)(minimumY, worldCorner.y);
+        maximumY = (std::max)(maximumY, worldCorner.y);
     }
     medium.worldBoundsXZ = {minimumX - margin.horizontal, minimumZ - margin.horizontal,
                            maximumX + margin.horizontal, maximumZ + margin.horizontal};

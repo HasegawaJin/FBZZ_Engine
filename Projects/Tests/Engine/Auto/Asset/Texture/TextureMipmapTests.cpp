@@ -115,6 +115,7 @@ public:
     MipmapTexture(uint32_t width, uint32_t height) : m_width(width), m_height(height) {}
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
+
 private:
     uint32_t m_width;
     uint32_t m_height;
@@ -239,7 +240,9 @@ protected:
         renderer::ResourceHandle<renderer::TextureTag> result;
         for (unsigned i = 0; i < frames; ++i) {
             result = resolver.ResolveGpu(m_resources, path, pixels);
-            if (secondView) (void)resolver.ResolveGpu(m_resources, path, *secondView);
+            if (secondView) {
+                (void)resolver.ResolveGpu(m_resources, path, *secondView);
+            }
             resolver.EndFrame();
             streamer.Pump();
         }

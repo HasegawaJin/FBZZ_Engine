@@ -15,17 +15,27 @@ namespace fbzz::scene {
 namespace {
 constexpr std::size_t MAX_PENDING_FORCES = 1024;
 
-struct Point {float x,y;};
-float Cross(Point a,Point b,Point c) {return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);}
+struct Point {
+    float x, y;
+};
+float Cross(Point a, Point b, Point c)
+{
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
 float Margin(std::vector<Point> points,Point p,float padding)
 {
-    std::sort(points.begin(),points.end(),[](Point a,Point b){return a.x<b.x || (a.x==b.x&&a.y<b.y);});
-    points.erase(std::unique(points.begin(),points.end(),[](Point a,Point b){return a.x==b.x&&a.y==b.y;}),points.end());
+    std::sort(points.begin(), points.end(), [](Point a, Point b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    points.erase(std::unique(points.begin(), points.end(), [](Point a, Point b) { return a.x == b.x && a.y == b.y; }), points.end());
     if (points.empty()) {
         return 0;
     }
     std::vector<Point> hull;
-    for (auto v:points) {while(hull.size()>1&&Cross(hull[hull.size()-2],hull.back(),v)<=0) hull.pop_back(); hull.push_back(v);}
+    for (auto v : points) {
+        while (hull.size() > 1 && Cross(hull[hull.size() - 2], hull.back(), v) <= 0) {
+            hull.pop_back();
+        }
+        hull.push_back(v);
+    }
     const auto lower=hull.size();
     for (std::size_t i=points.size()-1;i>0;--i) {
         auto v=points[i-1];
@@ -55,13 +65,29 @@ float Margin(std::vector<Point> points,Point p,float padding)
 struct RagdollControls::Impl {
     explicit Impl(RagdollRig& value):rig(value) {}
     RagdollRig& rig;
-    struct Target {std::string bone; RagdollBodyTarget value;};
-    struct Force {int body; math::Vector3 value,point; float remaining; bool torque,atPoint;};
-    struct Grip {int body; physics::RigidBody* target; std::weak_ptr<const void> targetLifetime; std::unique_ptr<physics::XPBDGrip> value;};
+    struct Target {
+        std::string bone;
+        RagdollBodyTarget value;
+    };
+    struct Force {
+        int body;
+        math::Vector3 value, point;
+        float remaining;
+        bool torque, atPoint;
+    };
+    struct Grip {
+        int body;
+        physics::RigidBody* target;
+        std::weak_ptr<const void> targetLifetime;
+        std::unique_ptr<physics::XPBDGrip> value;
+    };
     std::vector<Target> targets;
     std::vector<Force> forces;
     std::vector<Grip> grips;
-    struct Exclusion {physics::RigidBody* body;std::weak_ptr<const void> lifetime;};
+    struct Exclusion {
+        physics::RigidBody* body;
+        std::weak_ptr<const void> lifetime;
+    };
     std::vector<Exclusion> exclusions;
     int Find(std::string_view bone) const {
         for(std::size_t i=0;i<rig.m_bodies.size();++i) if(rig.m_bodies[i].name==bone) return static_cast<int>(i);
@@ -70,7 +96,13 @@ struct RagdollControls::Impl {
 };
 RagdollControls::RagdollControls(RagdollRig& rig):m_impl(std::make_unique<Impl>(rig)) {}
 RagdollControls::~RagdollControls()=default;
-void RagdollControls::Reset() {m_impl->targets.clear();m_impl->forces.clear();m_impl->grips.clear();m_impl->exclusions.clear();}
+void RagdollControls::Reset()
+{
+    m_impl->targets.clear();
+    m_impl->forces.clear();
+    m_impl->grips.clear();
+    m_impl->exclusions.clear();
+}
 std::string RagdollControls::BodyName(int index) const
 {return index>=0&&index<static_cast<int>(m_impl->rig.m_bodies.size()) ? m_impl->rig.m_bodies[static_cast<std::size_t>(index)].name : std::string{};}
 RagdollBodyContact RagdollControls::Contact(std::string_view bone,int index) const
@@ -103,8 +135,11 @@ RagdollBodyContact RagdollControls::Contact(std::string_view bone,int index) con
         }
         auto* other = requestedIsBody ? c.GetOther() : c.GetBody();
         const int own=rig.OwnBodyIndex(other);
-        out.valid=true;out.self=own>=0;out.dynamic=other&&!other->IsStatic();
-        out.point=c.ContactPointWorld();out.normal=requestedIsBody ? c.GetNormal() : -c.GetNormal();
+        out.valid = true;
+        out.self = own >= 0;
+        out.dynamic = other && !other->IsStatic();
+        out.point = c.ContactPointWorld();
+        out.normal = requestedIsBody ? c.GetNormal() : -c.GetNormal();
         out.penetration=c.GetPenetration();
         if(other) {
             out.otherVelocity=other->GetVelocity()+math::Vector3::Cross(other->GetAngularVelocity(),out.point-other->GetPosition());
@@ -126,17 +161,42 @@ RagdollBodyState RagdollControls::BodyState(std::string_view bone) const
     }
     const auto& link=rig.m_bodies[static_cast<std::size_t>(index)];
     const auto& body=*link.body;
-    out.valid=true;out.mass=body.GetMass();out.position=body.GetPosition();out.rotation=body.GetRotation();
-    out.velocity=body.GetVelocity();out.angularVelocity=body.GetAngularVelocity();
+    out.valid = true;
+    out.mass = body.GetMass();
+    out.position = body.GetPosition();
+    out.rotation = body.GetRotation();
+    out.velocity = body.GetVelocity();
+    out.angularVelocity = body.GetAngularVelocity();
     const auto up=-rig.m_solver.GetGravity().NormalizedOr(-math::Vector3::UP);
-    for(int i=0;;++i) {auto c=Contact(bone,i);if(!c.valid) break; ++out.contacts;out.supported=out.supported||(!c.self&&math::Vector3::Dot(c.normal,up)>=0.5f);}
+    for (int i = 0;; ++i) {
+        auto c = Contact(bone, i);
+        if (!c.valid) {
+            break;
+        }
+        ++out.contacts;
+        out.supported = out.supported || (!c.self && math::Vector3::Dot(c.normal, up) >= 0.5f);
+    }
     out.supported=out.supported || (rig.m_groundHeight>-5.0e8f&&link.Bottom(out.position,out.rotation)<=rig.m_groundHeight+0.002f);
     return out;
 }
 bool RagdollControls::BodyDrive(std::string_view bone,RagdollBodyDrive& out) const
-{const int i=m_impl->Find(bone);if(i<0)return false;out=m_impl->rig.m_bodies[static_cast<std::size_t>(i)].activeDrive;return true;}
+{
+    const int i = m_impl->Find(bone);
+    if (i < 0) {
+        return false;
+    }
+    out = m_impl->rig.m_bodies[static_cast<std::size_t>(i)].activeDrive;
+    return true;
+}
 RagdollDriveSpace RagdollControls::Space(std::string_view bone,RagdollDriveSpace fallback) const
-{for(const auto& t:m_impl->targets)if(t.bone==bone)return t.value.space;return fallback;}
+{
+    for (const auto& t : m_impl->targets) {
+        if (t.bone == bone) {
+            return t.value.space;
+        }
+    }
+    return fallback;
+}
 bool RagdollControls::SetTarget(std::string_view bone,const RagdollBodyTarget& target)
 {
     const int bodyIndex = m_impl->Find(bone);
@@ -188,18 +248,32 @@ bool RagdollControls::SetTarget(std::string_view bone,const RagdollBodyTarget& t
 }
 bool RagdollControls::ClearTarget(std::string_view bone)
 {
-    const int i=m_impl->Find(bone);if(i<0)return false;
-    std::erase_if(m_impl->targets,[&](const auto& t){return t.bone==bone;});
-    m_impl->rig.m_bodies[static_cast<std::size_t>(i)].targetHistory=false;m_impl->rig.ApplyDrive();return true;
+    const int i = m_impl->Find(bone);
+    if (i < 0) {
+        return false;
+    }
+    std::erase_if(m_impl->targets, [&](const auto& t) { return t.bone == bone; });
+    m_impl->rig.m_bodies[static_cast<std::size_t>(i)].targetHistory = false;
+    m_impl->rig.ApplyDrive();
+    return true;
 }
 void RagdollControls::ClearTargets()
-{m_impl->targets.clear();for(auto& b:m_impl->rig.m_bodies)b.targetHistory=false;m_impl->rig.ApplyDrive();}
+{
+    m_impl->targets.clear();
+    for (auto& b : m_impl->rig.m_bodies) {
+        b.targetHistory = false;
+    }
+    m_impl->rig.ApplyDrive();
+}
 void RagdollControls::BlendTarget(std::string_view bone,math::Vector3& p,math::Quaternion& q,math::Vector3& v,math::Vector3& w) const
 {
     for(const auto& t:m_impl->targets)if(t.bone==bone) {
         const auto& a=t.value;
-        p=p+(a.position-p)*a.positionWeight;q=math::Quaternion::Slerp(q,a.rotation,a.rotationWeight);
-        v=v+(a.velocity-v)*a.positionWeight;w=w+(a.angularVelocity-w)*a.rotationWeight;return;
+        p = p + (a.position - p) * a.positionWeight;
+        q = math::Quaternion::Slerp(q, a.rotation, a.rotationWeight);
+        v = v + (a.velocity - v) * a.positionWeight;
+        w = w + (a.angularVelocity - w) * a.rotationWeight;
+        return;
     }
 }
 bool RagdollControls::Impulse(std::string_view bone,const math::Vector3& value,const math::Vector3* point)
@@ -281,7 +355,7 @@ void RagdollControls::IntegrateForces(float h)
         body.SetRotation(physics::IntegrateRotation(body.GetRotation(), angularDelta, h));
         force.remaining -= appliedSeconds;
     }
-    std::erase_if(m_impl->forces,[](const auto& f){return f.remaining<=0;});
+    std::erase_if(m_impl->forces, [](const auto& f) { return f.remaining <= 0; });
 }
 bool RagdollControls::Grab(std::string_view bone, physics::RigidBody* other, const math::Vector3& point,
                            const physics::XPBDGripSettings& settings)
@@ -331,12 +405,35 @@ bool RagdollControls::Grab(std::string_view bone, physics::RigidBody* other, con
     return true;
 }
 bool RagdollControls::Release(std::string_view bone)
-{const int i=m_impl->Find(bone);if(i<0)return false;for(auto& g:m_impl->grips)if(g.body==i)g.value->Release();return true;}
-void RagdollControls::ReleaseAll() {for(auto& g:m_impl->grips)g.value->Release();}
+{
+    const int i = m_impl->Find(bone);
+    if (i < 0) {
+        return false;
+    }
+    for (auto& g : m_impl->grips) {
+        if (g.body == i) {
+            g.value->Release();
+        }
+    }
+    return true;
+}
+void RagdollControls::ReleaseAll()
+{
+    for (auto& g : m_impl->grips) {
+        g.value->Release();
+    }
+}
 RagdollGrabState RagdollControls::GrabState(std::string_view bone) const
 {const int i=m_impl->Find(bone);for(const auto& g:m_impl->grips)if(g.body==i)return {g.value->Status(),g.value->Anchor(),g.value->Target(),g.value->Force()};return {};}
 bool RagdollControls::HasGrabs() const
-{for(const auto& g:m_impl->grips)if(g.value->Status()==physics::XPBDGripStatus::HOLDING)return true;return false;}
+{
+    for (const auto& g : m_impl->grips) {
+        if (g.value->Status() == physics::XPBDGripStatus::HOLDING) {
+            return true;
+        }
+    }
+    return false;
+}
 bool RagdollControls::IgnoresContactsWith(const physics::RigidBody* body) const
 {
     if(!body) {
@@ -431,38 +528,54 @@ RagdollBalanceState RagdollControls::Balance(float padding,float minSupportDot) 
     for(const auto& link:rig.m_bodies) {
         const auto& b=*link.body;
         const float mass=std::max(0.0f,b.GetMass());
-        out.mass+=mass;out.center+=b.GetPosition()*mass;out.velocity+=b.GetVelocity()*mass;
+        out.mass += mass;
+        out.center += b.GetPosition() * mass;
+        out.velocity += b.GetVelocity() * mass;
         for(int i=0;;++i) {
-            auto c=Contact(link.name,i);if(!c.valid)break;
+            auto c = Contact(link.name, i);
+            if (!c.valid) {
+                break;
+            }
             if(c.self||math::Vector3::Dot(c.normal,up)<minSupportDot) {
                 continue;
             }
-            support.push_back(c.point);out.supportPoint+=c.point;out.supportNormal+=c.normal;out.supportVelocity+=c.otherVelocity;
+            support.push_back(c.point);
+            out.supportPoint += c.point;
+            out.supportNormal += c.normal;
+            out.supportVelocity += c.otherVelocity;
         }
         if(rig.m_groundHeight>-5.0e8f&&link.Bottom(b.GetPosition(),b.GetRotation())<=rig.m_groundHeight+0.002f
             &&math::Vector3::Dot(math::Vector3::UP,up)>=minSupportDot) {
             const math::Vector3 p{b.GetPosition().x,rig.m_groundHeight,b.GetPosition().z};
-            support.push_back(p);out.supportPoint+=p;out.supportNormal+=math::Vector3::UP;
+            support.push_back(p);
+            out.supportPoint += p;
+            out.supportNormal += math::Vector3::UP;
         }
     }
     if(out.mass<=0) {
         return out;
     }
-    out.valid=true;out.center=out.center/out.mass;out.velocity=out.velocity/out.mass;
-    out.contacts=static_cast<int>(support.size());if(support.empty())return out;
+    out.valid = true;
+    out.center = out.center / out.mass;
+    out.velocity = out.velocity / out.mass;
+    out.contacts = static_cast<int>(support.size());
+    if (support.empty()) {
+        return out;
+    }
     out.hasSupport=true;
     out.supportPoint=out.supportPoint/static_cast<float>(support.size());
     out.supportVelocity=out.supportVelocity/static_cast<float>(support.size());
     out.supportNormal=out.supportNormal.NormalizedOr(up);
     out.height=math::Vector3::Dot(out.center-out.supportPoint,up);
-    const auto project=[&](const math::Vector3& v){return Point{math::Vector3::Dot(v-out.supportPoint,tangent),math::Vector3::Dot(v-out.supportPoint,bitangent)};};
+    const auto project = [&](const math::Vector3& v) { return Point{math::Vector3::Dot(v - out.supportPoint, tangent), math::Vector3::Dot(v - out.supportPoint, bitangent)}; };
     std::vector<Point> points;for(auto v:support)points.push_back(project(v));
     out.centerMargin=Margin(points,project(out.center),padding);
     if(out.gravity>1.0e-5f&&out.height>0.05f) {
         const auto velocity=out.velocity-out.supportVelocity;
         /// @see https://www.cs.cmu.edu/~cga/legs/Pratt_Goswami_Humanoids2006.pdf Capture Point, §V-C・式(10) の一定重心高さ近似。
         out.capturePoint=out.center-up*out.height+(velocity-up*math::Vector3::Dot(velocity,up))*std::sqrt(out.height/out.gravity);
-        out.captureValid=true;out.captureMargin=Margin(points,project(out.capturePoint),padding);
+        out.captureValid = true;
+        out.captureMargin = Margin(points, project(out.capturePoint), padding);
     }
     return out;
 }

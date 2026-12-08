@@ -326,7 +326,8 @@ OpResult BuildRemoveState(const OpContext& context, const OpArgs& args, GraphEdi
             const GraphView graph = ViewGraph(a, layerName);
             auto& states = *graph.states;
             states.erase(std::remove_if(states.begin(), states.end(),
-                [&](const scene::AnimationState& s) { return s.name == stateName; }), states.end());
+                             [&](const scene::AnimationState& s) { return s.name == stateName; }),
+                states.end());
             for (auto& s : states) {
                 s.transitions.erase(
                     std::remove_if(s.transitions.begin(), s.transitions.end(),
@@ -335,7 +336,8 @@ OpResult BuildRemoveState(const OpContext& context, const OpArgs& args, GraphEdi
             }
             auto& any = *graph.anyState;
             any.erase(std::remove_if(any.begin(), any.end(),
-                [&](const scene::AnimationTransition& t) { return t.toStateName == stateName; }), any.end());
+                          [&](const scene::AnimationTransition& t) { return t.toStateName == stateName; }),
+                any.end());
             if (*graph.defaultState == stateName) {
                 *graph.defaultState = states.empty() ? std::string{} : states.front().name;
             }

@@ -451,15 +451,23 @@ bool UploadPreviewMesh(renderer::ResourceManager& resources, renderer::Mesh& mes
 renderer::Mesh* PrimitiveSourceFor(renderer::ResourceManager& resources, Shape shape)
 {
     switch (shape) {
-        case Shape::Cube:     return renderer::PrimitiveMesh::Cube(resources);
-        case Shape::Plane:    return renderer::PrimitiveMesh::Plane(resources);
-        case Shape::Quad:     return renderer::PrimitiveMesh::Quad(resources);
-        case Shape::Cylinder: return renderer::PrimitiveMesh::Cylinder(resources, 48);
-        case Shape::Cone:     return renderer::PrimitiveMesh::Cone(resources, 48);
-        case Shape::Torus:    return renderer::PrimitiveMesh::Torus(resources, 48);
-        case Shape::Capsule:  return renderer::PrimitiveMesh::Capsule(resources, 32);
-        case Shape::Sphere:
-        default:              return renderer::PrimitiveMesh::Sphere(resources, 64);
+    case Shape::Cube:
+        return renderer::PrimitiveMesh::Cube(resources);
+    case Shape::Plane:
+        return renderer::PrimitiveMesh::Plane(resources);
+    case Shape::Quad:
+        return renderer::PrimitiveMesh::Quad(resources);
+    case Shape::Cylinder:
+        return renderer::PrimitiveMesh::Cylinder(resources, 48);
+    case Shape::Cone:
+        return renderer::PrimitiveMesh::Cone(resources, 48);
+    case Shape::Torus:
+        return renderer::PrimitiveMesh::Torus(resources, 48);
+    case Shape::Capsule:
+        return renderer::PrimitiveMesh::Capsule(resources, 32);
+    case Shape::Sphere:
+    default:
+        return renderer::PrimitiveMesh::Sphere(resources, 64);
     }
 }
 
@@ -626,9 +634,14 @@ math::Vector3 BoundsCenter(const renderer::Mesh& mesh)
         minP = { std::min(minP.x, p.x), std::min(minP.y, p.y), std::min(minP.z, p.z) };
         maxP = { std::max(maxP.x, p.x), std::max(maxP.y, p.y), std::max(maxP.z, p.z) };
     };
-    if (mesh.isSkinned) for (const auto& v : mesh.cpuSkinnedVertices) visit(v.position);
-    else                for (const auto& v : mesh.cpuVertices) {
-        visit(v.position);
+    if (mesh.isSkinned) {
+        for (const auto& v : mesh.cpuSkinnedVertices) {
+            visit(v.position);
+        }
+    } else {
+        for (const auto& v : mesh.cpuVertices) {
+            visit(v.position);
+        }
     }
     if (minP.x > maxP.x) {
         return {};
@@ -646,9 +659,14 @@ float BoundsRadius(const renderer::Mesh& mesh, const math::Vector3& center)
     const auto visit = [&](const math::Vector3& p) {
         radiusSq = std::max(radiusSq, (p - center).LengthSq());
     };
-    if (mesh.isSkinned) for (const auto& v : mesh.cpuSkinnedVertices) visit(v.position);
-    else                for (const auto& v : mesh.cpuVertices) {
-        visit(v.position);
+    if (mesh.isSkinned) {
+        for (const auto& v : mesh.cpuSkinnedVertices) {
+            visit(v.position);
+        }
+    } else {
+        for (const auto& v : mesh.cpuVertices) {
+            visit(v.position);
+        }
     }
     return std::sqrt(std::max(radiusSq, 0.0001f));
 }
@@ -668,20 +686,16 @@ struct RigProfile {
 RigProfile ProfileFor(LightPreset preset)
 {
     switch (preset) {
-        case LightPreset::Outdoor:
-            return { { 1.0f, 0.95f, 0.84f }, 3.1f, { 0.16f, 0.20f, 0.28f },
-                     { 0.45f, 0.62f, 1.0f }, 0.8f, { 1.0f, 0.98f, 0.92f }, 0.7f };
-        case LightPreset::Night:
-            return { { 0.55f, 0.66f, 1.0f }, 0.5f, { 0.03f, 0.035f, 0.05f },
-                     { 0.30f, 0.40f, 0.80f }, 0.2f, { 0.70f, 0.90f, 1.0f }, 1.8f };
-        case LightPreset::Flat:
-            // 陰影をほぼ消してテクスチャの絵柄だけを読ませる。リムは輪郭を歪めるので切る。
-            return { { 1.0f, 1.0f, 1.0f }, 0.8f, { 0.55f, 0.55f, 0.58f },
-                     { 1.0f, 1.0f, 1.0f }, 0.35f, { 1.0f, 1.0f, 1.0f }, 0.0f };
-        case LightPreset::Studio:
-        default:
-            return { { 1.0f, 0.96f, 0.90f }, 1.8f, { 0.10f, 0.11f, 0.14f },
-                     { 0.55f, 0.65f, 1.0f }, 0.4f, { 1.0f, 1.0f, 1.0f }, 1.1f };
+    case LightPreset::Outdoor:
+        return {{1.0f, 0.95f, 0.84f}, 3.1f, {0.16f, 0.20f, 0.28f}, {0.45f, 0.62f, 1.0f}, 0.8f, {1.0f, 0.98f, 0.92f}, 0.7f};
+    case LightPreset::Night:
+        return {{0.55f, 0.66f, 1.0f}, 0.5f, {0.03f, 0.035f, 0.05f}, {0.30f, 0.40f, 0.80f}, 0.2f, {0.70f, 0.90f, 1.0f}, 1.8f};
+    case LightPreset::Flat:
+        // 陰影をほぼ消してテクスチャの絵柄だけを読ませる。リムは輪郭を歪めるので切る。
+        return {{1.0f, 1.0f, 1.0f}, 0.8f, {0.55f, 0.55f, 0.58f}, {1.0f, 1.0f, 1.0f}, 0.35f, {1.0f, 1.0f, 1.0f}, 0.0f};
+    case LightPreset::Studio:
+    default:
+        return {{1.0f, 0.96f, 0.90f}, 1.8f, {0.10f, 0.11f, 0.14f}, {0.55f, 0.65f, 1.0f}, 0.4f, {1.0f, 1.0f, 1.0f}, 1.1f};
     }
 }
 
@@ -974,15 +988,23 @@ renderer::WaterCB BuildWaterCB(const asset::MaterialAssetAuthoring* material,
 std::uint32_t ChannelModeValue(Channel channel)
 {
     switch (channel) {
-        case Channel::Normal:    return 1;
-        case Channel::Roughness: return 2;
-        case Channel::Metallic:  return 3;
-        case Channel::Occlusion: return 4;
-        case Channel::Emissive:  return 5;
-        case Channel::Uv:        return 6;
-        case Channel::HeightMap: return 7;
-        case Channel::Albedo:
-        default:                 return 0;
+    case Channel::Normal:
+        return 1;
+    case Channel::Roughness:
+        return 2;
+    case Channel::Metallic:
+        return 3;
+    case Channel::Occlusion:
+        return 4;
+    case Channel::Emissive:
+        return 5;
+    case Channel::Uv:
+        return 6;
+    case Channel::HeightMap:
+        return 7;
+    case Channel::Albedo:
+    default:
+        return 0;
     }
 }
 
@@ -1182,12 +1204,12 @@ renderer::ResourceHandle<renderer::PipelineStateTag> BlendPso(
         return slot;
     };
     switch (blend) {
-        case renderer::BlendMode::ADDITIVE:
-            return make(owner.shared.additivePso, renderer::BlendMode::ADDITIVE);
-        case renderer::BlendMode::PREMULTIPLIED:
-            return make(owner.shared.premultipliedPso, renderer::BlendMode::PREMULTIPLIED);
-        default:
-            return make(owner.shared.alphaPso, renderer::BlendMode::ALPHA_BLEND);
+    case renderer::BlendMode::ADDITIVE:
+        return make(owner.shared.additivePso, renderer::BlendMode::ADDITIVE);
+    case renderer::BlendMode::PREMULTIPLIED:
+        return make(owner.shared.premultipliedPso, renderer::BlendMode::PREMULTIPLIED);
+    default:
+        return make(owner.shared.alphaPso, renderer::BlendMode::ALPHA_BLEND);
     }
 }
 
@@ -2072,27 +2094,44 @@ Flavor DetectFlavor(const asset::MaterialAssetAuthoring& material)
 
     // 専用の render_path は材質が選んだ入力であり、標準メッシュ用の球へ流さない。
     switch (material.renderPath) {
-        case asset::RenderPath::UI:          return Flavor::Ui;
-        case asset::RenderPath::Particle:    return Flavor::Particle;
-        case asset::RenderPath::Trail:       return Flavor::Trail;
-        case asset::RenderPath::Decal:       return Flavor::Decal;
-        case asset::RenderPath::PostProcess: return Flavor::PostProcess;
-        default: break;
+    case asset::RenderPath::UI:
+        return Flavor::Ui;
+    case asset::RenderPath::Particle:
+        return Flavor::Particle;
+    case asset::RenderPath::Trail:
+        return Flavor::Trail;
+    case asset::RenderPath::Decal:
+        return Flavor::Decal;
+    case asset::RenderPath::PostProcess:
+        return Flavor::PostProcess;
+    default:
+        break;
     }
     switch (preview) {
-        case ShaderPreviewKind::SURFACE:      return Flavor::Surface;
-        case ShaderPreviewKind::SKINNED:      return Flavor::Skinned;
-        case ShaderPreviewKind::WATER:        return Flavor::Water;
-        case ShaderPreviewKind::TERRAIN:      return Flavor::Terrain;
-        case ShaderPreviewKind::UI:           return Flavor::Ui;
-        case ShaderPreviewKind::PARTICLE:     return Flavor::Particle;
-        case ShaderPreviewKind::TRAIL:        return Flavor::Trail;
-        case ShaderPreviewKind::DECAL:        return Flavor::Decal;
-        case ShaderPreviewKind::POST_PROCESS: return Flavor::PostProcess;
-        case ShaderPreviewKind::FIBER_SHELL:
-        case ShaderPreviewKind::FIBER_FIN:
-        case ShaderPreviewKind::FIBER_BLADE:   return Flavor::Fiber;
-        default:                             return Flavor::Unsupported;
+    case ShaderPreviewKind::SURFACE:
+        return Flavor::Surface;
+    case ShaderPreviewKind::SKINNED:
+        return Flavor::Skinned;
+    case ShaderPreviewKind::WATER:
+        return Flavor::Water;
+    case ShaderPreviewKind::TERRAIN:
+        return Flavor::Terrain;
+    case ShaderPreviewKind::UI:
+        return Flavor::Ui;
+    case ShaderPreviewKind::PARTICLE:
+        return Flavor::Particle;
+    case ShaderPreviewKind::TRAIL:
+        return Flavor::Trail;
+    case ShaderPreviewKind::DECAL:
+        return Flavor::Decal;
+    case ShaderPreviewKind::POST_PROCESS:
+        return Flavor::PostProcess;
+    case ShaderPreviewKind::FIBER_SHELL:
+    case ShaderPreviewKind::FIBER_FIN:
+    case ShaderPreviewKind::FIBER_BLADE:
+        return Flavor::Fiber;
+    default:
+        return Flavor::Unsupported;
     }
 }
 
@@ -2107,20 +2146,32 @@ const char* UnsupportedBadge(const asset::MaterialAssetAuthoring& material)
         return "PARTICLE";
     }
     switch (material.renderPath) {
-        case asset::RenderPath::Particle:    return "PARTICLE";
-        case asset::RenderPath::Trail:       return "TRAIL";
-        case asset::RenderPath::UI:          return "UI";
-        case asset::RenderPath::Decal:       return "DECAL";
-        case asset::RenderPath::PostProcess: return "POST";
-        default: break;
+    case asset::RenderPath::Particle:
+        return "PARTICLE";
+    case asset::RenderPath::Trail:
+        return "TRAIL";
+    case asset::RenderPath::UI:
+        return "UI";
+    case asset::RenderPath::Decal:
+        return "DECAL";
+    case asset::RenderPath::PostProcess:
+        return "POST";
+    default:
+        break;
     }
     switch (preview) {
-        case ShaderPreviewKind::DECAL:        return "DECAL";
-        case ShaderPreviewKind::TRAIL:        return "TRAIL";
-        case ShaderPreviewKind::PARTICLE:     return "PARTICLE";
-        case ShaderPreviewKind::UI:           return "UI";
-        case ShaderPreviewKind::POST_PROCESS: return "POST";
-        default:                             return "FX";
+    case ShaderPreviewKind::DECAL:
+        return "DECAL";
+    case ShaderPreviewKind::TRAIL:
+        return "TRAIL";
+    case ShaderPreviewKind::PARTICLE:
+        return "PARTICLE";
+    case ShaderPreviewKind::UI:
+        return "UI";
+    case ShaderPreviewKind::POST_PROCESS:
+        return "POST";
+    default:
+        return "FX";
     }
 }
 
@@ -2214,35 +2265,50 @@ std::string TextureLoadPath(const std::string& path, std::string_view projectRoo
 const char* ShapeLabel(Shape shape)
 {
     switch (shape) {
-        case Shape::Cube:     return "Cube";
-        case Shape::Plane:    return "Plane";
-        case Shape::Quad:     return "Quad";
-        case Shape::Cylinder: return "Cylinder";
-        case Shape::Cone:     return "Cone";
-        case Shape::Torus:    return "Torus";
-        case Shape::Capsule:  return "Capsule";
-        case Shape::Sphere:
-        default:              return "Sphere";
+    case Shape::Cube:
+        return "Cube";
+    case Shape::Plane:
+        return "Plane";
+    case Shape::Quad:
+        return "Quad";
+    case Shape::Cylinder:
+        return "Cylinder";
+    case Shape::Cone:
+        return "Cone";
+    case Shape::Torus:
+        return "Torus";
+    case Shape::Capsule:
+        return "Capsule";
+    case Shape::Sphere:
+    default:
+        return "Sphere";
     }
 }
 
 const char* FiberModeLabel(FiberMode mode)
 {
     switch (mode) {
-        case FiberMode::Fin:    return "Fin";
-        case FiberMode::Hybrid: return "Hybrid";
-        case FiberMode::Blade:  return "Blade";
-        case FiberMode::Shell:
-        default:                return "Shell";
+    case FiberMode::Fin:
+        return "Fin";
+    case FiberMode::Hybrid:
+        return "Hybrid";
+    case FiberMode::Blade:
+        return "Blade";
+    case FiberMode::Shell:
+    default:
+        return "Shell";
     }
 }
 
 FiberMode DefaultFiberMode(const asset::MaterialAssetAuthoring& material)
 {
     switch (asset::ResolveShaderCapabilities(material.shaderPath).preview) {
-        case renderer::ShaderPreviewKind::FIBER_FIN:   return FiberMode::Fin;
-        case renderer::ShaderPreviewKind::FIBER_BLADE: return FiberMode::Blade;
-        default:                                      return FiberMode::Shell;
+    case renderer::ShaderPreviewKind::FIBER_FIN:
+        return FiberMode::Fin;
+    case renderer::ShaderPreviewKind::FIBER_BLADE:
+        return FiberMode::Blade;
+    default:
+        return FiberMode::Shell;
     }
 }
 
@@ -2261,28 +2327,42 @@ Shape ThumbnailShape(const asset::MaterialAssetAuthoring& material, Flavor flavo
 const char* ChannelLabel(Channel channel)
 {
     switch (channel) {
-        case Channel::Albedo:    return "Albedo";
-        case Channel::Normal:    return "Normal";
-        case Channel::Roughness: return "Roughness";
-        case Channel::Metallic:  return "Metallic";
-        case Channel::Occlusion: return "Occlusion";
-        case Channel::Emissive:  return "Emissive";
-        case Channel::Uv:        return "UV Checker";
-        case Channel::HeightMap: return "Height Map";
-        case Channel::Wireframe: return "Wireframe";
-        case Channel::Shaded:
-        default:                 return "Shaded";
+    case Channel::Albedo:
+        return "Albedo";
+    case Channel::Normal:
+        return "Normal";
+    case Channel::Roughness:
+        return "Roughness";
+    case Channel::Metallic:
+        return "Metallic";
+    case Channel::Occlusion:
+        return "Occlusion";
+    case Channel::Emissive:
+        return "Emissive";
+    case Channel::Uv:
+        return "UV Checker";
+    case Channel::HeightMap:
+        return "Height Map";
+    case Channel::Wireframe:
+        return "Wireframe";
+    case Channel::Shaded:
+    default:
+        return "Shaded";
     }
 }
 
 const char* LightPresetLabel(LightPreset preset)
 {
     switch (preset) {
-        case LightPreset::Outdoor: return "Outdoor";
-        case LightPreset::Night:   return "Night";
-        case LightPreset::Flat:    return "Flat";
-        case LightPreset::Studio:
-        default:                   return "Studio";
+    case LightPreset::Outdoor:
+        return "Outdoor";
+    case LightPreset::Night:
+        return "Night";
+    case LightPreset::Flat:
+        return "Flat";
+    case LightPreset::Studio:
+    default:
+        return "Studio";
     }
 }
 
@@ -2308,26 +2388,32 @@ bool ChannelSupported(Flavor flavor, Channel channel)
 bool UsesOwnGeometry(Flavor flavor)
 {
     switch (flavor) {
-        case Flavor::Ui:
-        case Flavor::Particle:
-        case Flavor::Trail:
-        case Flavor::Decal:
-        case Flavor::PostProcess: return true;
-        default:                  return false;
+    case Flavor::Ui:
+    case Flavor::Particle:
+    case Flavor::Trail:
+    case Flavor::Decal:
+    case Flavor::PostProcess:
+        return true;
+    default:
+        return false;
     }
 }
 
 renderer::Mesh* ShapeMesh(renderer::ResourceManager& resources, Shape shape, Flavor flavor)
 {
     switch (flavor) {
-        case Flavor::Skinned: return SkinnedCopy(resources, shape);
-        // Terrain / Water は «地面» と «水面» なので形状指定を無視して平面へ焼く。
-        case Flavor::Water:   return WaterGrid(resources, 64);
-        case Flavor::Terrain: return GridMesh(resources, 32);
-        case Flavor::Unsupported: return nullptr;
-        // 矩形・ビルボード・リボン・全画面は Render が自前で持つ。
-        default:
-            return UsesOwnGeometry(flavor) ? nullptr : PrimitiveFor(resources, shape);
+    case Flavor::Skinned:
+        return SkinnedCopy(resources, shape);
+    // Terrain / Water は «地面» と «水面» なので形状指定を無視して平面へ焼く。
+    case Flavor::Water:
+        return WaterGrid(resources, 64);
+    case Flavor::Terrain:
+        return GridMesh(resources, 32);
+    case Flavor::Unsupported:
+        return nullptr;
+    // 矩形・ビルボード・リボン・全画面は Render が自前で持つ。
+    default:
+        return UsesOwnGeometry(flavor) ? nullptr : PrimitiveFor(resources, shape);
     }
 }
 
@@ -2498,14 +2584,22 @@ bool Render(renderer::IRenderer& renderer, renderer::ResourceManager& resources,
     }
     // 自前の形を持つ経路は先に分岐させる。ここから下はメッシュ 1 枚の描画に閉じる。
     switch (desc.flavor) {
-        case Flavor::Ui:          return RenderUi(renderer, resources, desc);
-        case Flavor::Particle:    return RenderParticle(renderer, resources, desc);
-        case Flavor::Trail:       return RenderTrail(renderer, resources, desc);
-        case Flavor::Decal:       return RenderDecal(renderer, resources, desc);
-        case Flavor::PostProcess: return RenderPostProcess(renderer, resources, desc);
-        case Flavor::Fiber:       return RenderFiber(renderer, resources, desc);
-        case Flavor::Unsupported: return false;
-        default: break;
+    case Flavor::Ui:
+        return RenderUi(renderer, resources, desc);
+    case Flavor::Particle:
+        return RenderParticle(renderer, resources, desc);
+    case Flavor::Trail:
+        return RenderTrail(renderer, resources, desc);
+    case Flavor::Decal:
+        return RenderDecal(renderer, resources, desc);
+    case Flavor::PostProcess:
+        return RenderPostProcess(renderer, resources, desc);
+    case Flavor::Fiber:
+        return RenderFiber(renderer, resources, desc);
+    case Flavor::Unsupported:
+        return false;
+    default:
+        break;
     }
     if (!desc.mesh) {
         return false;

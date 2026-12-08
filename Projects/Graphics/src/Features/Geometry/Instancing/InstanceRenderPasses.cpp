@@ -52,9 +52,12 @@ void ExecuteInstanceCapture(RenderPassContext& ctx,const Camera& camera,uint32_t
                             uint32_t excludedGeneration, std::span<const uint32_t> excludedIndices)
 {
     RenderPassContext capture{{ctx.lighting},{ctx,camera,ctx.settings,ctx.outputRT,ctx.cullingMask,ctx.handles}};
-    capture.renderInputs=ctx.renderInputs;capture.resourceRegistry=ctx.resourceRegistry;capture.height=resolution;
+    capture.renderInputs = ctx.renderInputs;
+    capture.resourceRegistry = ctx.resourceRegistry;
+    capture.height = resolution;
     capture.width = static_cast<uint32_t>(std::max(1.0f, std::round(camera.m_aspect * static_cast<float>(resolution))));
-    capture.time=ctx.time;capture.frameStamp=ctx.frameStamp;
+    capture.time = ctx.time;
+    capture.frameStamp = ctx.frameStamp;
     const auto owner = (static_cast<uint64_t>(excludedGeneration) << 32) | excludedIndex;
     instancing::InstancePassExecutor(capture, {.pass = instancing::InstancePass::CAPTURE, .acceptInput = instancing::InstancePassPlan::OutsideCaptureOwner,
                       .excludedOwner = owner, .excludedIndices = excludedIndices}).Run();

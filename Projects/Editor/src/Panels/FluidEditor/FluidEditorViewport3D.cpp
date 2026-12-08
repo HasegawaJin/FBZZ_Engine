@@ -283,9 +283,12 @@ void DrawVolumeSpatialGuides(ImDrawList* drawList, const VolumeGizmoCamera& came
 const char* VolumeCenterPlaneLabel(VolumeCenterPlane plane)
 {
     switch (plane) {
-    case VolumeCenterPlane::XY: return "XY (Z=0)";
-    case VolumeCenterPlane::XZ: return "XZ (Y=0)";
-    case VolumeCenterPlane::YZ: return "YZ (X=0)";
+    case VolumeCenterPlane::XY:
+        return "XY (Z=0)";
+    case VolumeCenterPlane::XZ:
+        return "XZ (Y=0)";
+    case VolumeCenterPlane::YZ:
+        return "YZ (X=0)";
     }
     return "XY (Z=0)";
 }
@@ -308,9 +311,12 @@ void DrawVolumeCenterPlaneGuide(ImDrawList* drawList, const VolumeGizmoCamera& c
     }
     const auto pointOnPlane = [plane](float u, float v) {
         switch (plane) {
-        case VolumeCenterPlane::XY: return math::Vector3{ u, v, 0.0f };
-        case VolumeCenterPlane::XZ: return math::Vector3{ u, 0.0f, v };
-        case VolumeCenterPlane::YZ: return math::Vector3{ 0.0f, u, v };
+        case VolumeCenterPlane::XY:
+            return math::Vector3{u, v, 0.0f};
+        case VolumeCenterPlane::XZ:
+            return math::Vector3{u, 0.0f, v};
+        case VolumeCenterPlane::YZ:
+            return math::Vector3{0.0f, u, v};
         }
         return math::Vector3{ u, v, 0.0f };
     };
@@ -621,9 +627,12 @@ void ApplyGizmoEdit(fluid::FluidRecipe& recipe, const FluidSelection& selection,
 const char* GizmoUndoLabel(GizmoOp op)
 {
     switch (op) {
-    case GizmoOp::Translate: return "Move Fluid Part";
-    case GizmoOp::Rotate:    return "Rotate Fluid Part";
-    case GizmoOp::Scale:     return "Resize Fluid Part";
+    case GizmoOp::Translate:
+        return "Move Fluid Part";
+    case GizmoOp::Rotate:
+        return "Rotate Fluid Part";
+    case GizmoOp::Scale:
+        return "Resize Fluid Part";
     }
     return "Move Fluid Part";
 }

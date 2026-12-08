@@ -419,7 +419,11 @@ void SnapshotTrack(const asset::SequenceTrack& track,
 /// @note 復帰はアセットを一切見ない。runtime に撮ってある「元の値」と「戻す先」だけで完結する。
 void RestoreTrack(SequenceTrackRuntime& runtime, GameObject* target)
 {
-    if (!target) { runtime.slotActive = false; runtime.loopingClip = -1; return; }
+    if (!target) {
+        runtime.slotActive = false;
+        runtime.loopingClip = -1;
+        return;
+    }
 
     switch (runtime.type) {
     case asset::SequenceTrackType::Animation:
@@ -587,7 +591,10 @@ void EvaluateContinuous(PlayerContext& pc, double t, bool scrubbing)
             // 状態なので tPrev を見ない。区間に入っていれば表示、外れていれば非表示。
             bool inside = false;
             for (const auto& range : track.ranges) {
-                if (t >= range.start && t < range.end) { inside = true; break; }
+                if (t >= range.start && t < range.end) {
+                    inside = true;
+                    break;
+                }
             }
             if (target->activeSelf() != inside) {
                 target->SetActive(inside);

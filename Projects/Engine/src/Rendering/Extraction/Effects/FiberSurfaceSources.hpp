@@ -118,7 +118,8 @@ inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, int x, int z,
     for (const auto value : metadata) {
         add(value);
     }
-    add(static_cast<uint32_t>(x)); add(static_cast<uint32_t>(z));
+    add(static_cast<uint32_t>(x));
+    add(static_cast<uint32_t>(z));
     float minHeight = std::numeric_limits<float>::max(), maxHeight = -std::numeric_limits<float>::max();
     for (int gz = std::max(0, z - 1); gz <= std::min(terrain.rows - 1, z + nz + 1); ++gz) {
         for (int gx = std::max(0, x - 1); gx <= std::min(terrain.columns - 1, x + nx + 1); ++gx) {
@@ -128,7 +129,8 @@ inline bool ReadFiberTerrainPatch(const TerrainComponent& terrain, int x, int z,
             }
             add(std::bit_cast<uint32_t>(height));
             if (gx >= x && gx <= x + nx && gz >= z && gz <= z + nz) {
-                minHeight = std::min(minHeight, height); maxHeight = std::max(maxHeight, height);
+                minHeight = std::min(minHeight, height);
+                maxHeight = std::max(maxHeight, height);
                 if (layer >= 0) {
                     add(std::bit_cast<uint32_t>(terrain.GetLayerWeightAtGrid(gx, gz, layer)));
                 }
@@ -211,7 +213,10 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
     const std::array<uint32_t, 7> metadata{static_cast<uint32_t>(terrain.columns), static_cast<uint32_t>(terrain.rows),
         static_cast<uint32_t>(patch), static_cast<uint32_t>(layer), std::bit_cast<uint32_t>(terrain.cellSize),
         std::bit_cast<uint32_t>(terrain.maxHeight), std::bit_cast<uint32_t>(threshold)};
-    if (metadata != cache.m_metadata) { cache.m_metadata = metadata; ++cache.m_metadataRevision; }
+    if (metadata != cache.m_metadata) {
+        cache.m_metadata = metadata;
+        ++cache.m_metadataRevision;
+    }
     std::array<int, 4> window{0, (terrain.columns - 2) / patch, 0, (terrain.rows - 2) / patch};
     if (distanceLod) {
         if (!std::isfinite(nearDistance) || !std::isfinite(farDistance)) {
@@ -257,9 +262,13 @@ inline void UpdateFiberTerrain(FiberTerrainCache& cache, const TerrainComponent&
                 entry.m_mesh = {};
                 entry.m_generated = false;
             }
-            entry.m_signature = signature; entry.m_center = center; entry.m_valid = valid;
-            entry.m_checkedFrame = frame; entry.m_metadataRevision = cache.m_metadataRevision;
-            entry.m_surfaceRevision = terrain.surfaceRevision; entry.m_vegetationRevision = terrain.vegetationRevision;
+            entry.m_signature = signature;
+            entry.m_center = center;
+            entry.m_valid = valid;
+            entry.m_checkedFrame = frame;
+            entry.m_metadataRevision = cache.m_metadataRevision;
+            entry.m_surfaceRevision = terrain.surfaceRevision;
+            entry.m_vegetationRevision = terrain.vegetationRevision;
         } else {
             if (heightOutside) {
                 entry.m_surfaceRevision = terrain.surfaceRevision;

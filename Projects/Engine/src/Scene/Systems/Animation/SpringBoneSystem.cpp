@@ -134,7 +134,11 @@ void BuildChain(SpringBoneChain& chain,
         return;
     }
 
-    struct Pending { int node; int parentState; int depth; };
+    struct Pending {
+        int node;
+        int parentState;
+        int depth;
+    };
     std::vector<Pending> queue;
     queue.push_back({ rootNode, -1, 0 });
 
@@ -485,7 +489,10 @@ void SpringBoneSystem::Update(SystemContext& ctx)
             bool resolved = true;
             for (std::size_t i = 0; i < chain.nodes.size(); ++i) {
                 GameObject* bone = bone_pose_detail::BoneObject(scene, *smr, chain.nodes[i].nodeIndex);
-                if (!bone) { resolved = false; break; }
+                if (!bone) {
+                    resolved = false;
+                    break;
+                }
                 fk[i].position = bone->transform.worldPosition;
                 fk[i].rotation = bone->transform.worldRotation;
                 fk[i].scale    = bone->transform.worldScale;

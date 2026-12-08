@@ -19,7 +19,11 @@ public:
     /// ログ内容をコピーせず、MCP等の差分購読に使える単調増加カーソルを返す。
     std::uint64_t GetOldestSequence() const { return m_entries.empty() ? m_nextSequence : m_nextSequence - m_entries.size(); }
     std::uint64_t GetLatestSequence() const { return m_nextSequence - 1; }
-    void Clear() { m_entries.clear(); ++m_revision; }
+    void Clear()
+    {
+        m_entries.clear();
+        ++m_revision;
+    }
 
     /// バッファ内容が変化するたびに増える世代番号。
     /// @note ConsolePanel はフィルタ結果 (Collapse 集約含む) をキャッシュし、変わったかだけを

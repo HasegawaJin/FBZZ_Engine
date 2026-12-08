@@ -13,7 +13,9 @@ namespace fbzz::scene::skinning_signature_detail {
 namespace {
 
 /// @note プールの所有ポインター配列が再確保されても、入れ子で借りた数値バッファ自身は移動しない。
-struct SignatureScratchStorage {std::vector<uint32_t> words;};
+struct SignatureScratchStorage {
+    std::vector<uint32_t> words;
+};
 struct SignatureScratchPool {
     std::vector<std::unique_ptr<SignatureScratchStorage>> entries;
     size_t depth=0;

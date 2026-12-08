@@ -105,7 +105,11 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
             const AnimatorComponent* owner; ///< 反復中にクリップを解決する Animator の非所有参照。
             std::size_t index; ///< 現在のクリップを ClipAt で取得するための添字。
             const asset::AnimationClip& operator*() const { return owner->ClipAt(index); }
-            Iterator& operator++() { ++index; return *this; }
+            Iterator& operator++()
+            {
+                ++index;
+                return *this;
+            }
             bool operator==(const Iterator&) const = default;
         };
         Iterator begin() const { return {owner, 0}; }

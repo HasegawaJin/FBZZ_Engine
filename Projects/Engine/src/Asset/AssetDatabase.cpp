@@ -43,7 +43,10 @@ AssetDatabaseState& GetAssetDatabaseState() noexcept
 namespace {
 
 /// @brief 全状態への短縮入口。状態の実体と各フィールドの意味は AssetDatabaseState.hpp にある。
-inline detail::AssetDatabaseState& Db() noexcept { return detail::GetAssetDatabaseState(); }
+inline detail::AssetDatabaseState& Db() noexcept
+{
+    return detail::GetAssetDatabaseState();
+}
 
 /// @pre 呼び出し側が 状態の mutex を保持していること。
 void SetMappingLocked(std::unordered_map<std::string, std::string>& index,
@@ -480,9 +483,16 @@ std::string AssetDatabase::DeriveGuid(std::string_view sourceGuid, std::string_v
     // 実装の妥当性を読み手が確かめやすい。
     constexpr uint64_t kPrime = 1099511628211ull;
     auto fold = [&](uint64_t hash) {
-        for (const char c : sourceGuid) { hash ^= static_cast<unsigned char>(c); hash *= kPrime; }
-        hash ^= '/'; hash *= kPrime;
-        for (const char c : subKey)     { hash ^= static_cast<unsigned char>(c); hash *= kPrime; }
+        for (const char c : sourceGuid) {
+            hash ^= static_cast<unsigned char>(c);
+            hash *= kPrime;
+        }
+        hash ^= '/';
+        hash *= kPrime;
+        for (const char c : subKey) {
+            hash ^= static_cast<unsigned char>(c);
+            hash *= kPrime;
+        }
         return hash;
     };
     const uint64_t hi = fold(14695981039346656037ull);

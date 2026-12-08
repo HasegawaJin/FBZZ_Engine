@@ -91,14 +91,22 @@ protected:
 
     void TearDown() override
     {
-        if (m_frameOpen) m_bundle.renderer->EndFrame();
+        if (m_frameOpen) {
+            m_bundle.renderer->EndFrame();
+        }
         m_resources.reset();
         m_bundle.imguiRenderer.reset();
-        if (m_bundle.renderer) m_bundle.renderer->Shutdown();
+        if (m_bundle.renderer) {
+            m_bundle.renderer->Shutdown();
+        }
         m_bundle.renderer.reset();
         core::Logger::RemoveSink(this);
-        if (m_window) DestroyWindow(m_window);
-        if (SUCCEEDED(m_comResult)) CoUninitialize();
+        if (m_window) {
+            DestroyWindow(m_window);
+        }
+        if (SUCCEEDED(m_comResult)) {
+            CoUninitialize();
+        }
         EXPECT_EQ(m_validationFailures, 0u);
         testkit::Fixture::TearDown();
     }
@@ -231,7 +239,8 @@ protected:
         data.cameraRight = {1, 0, 0, 2.5f};
         data.cameraUp = {0, 1, 0, 2.5f};
         data.cameraForward = {0, 0, 1, 0};
-        data.nearDistance = 0.1f; data.farDistance = 20;
+        data.nearDistance = 0.1f;
+        data.farDistance = 20;
         data.constantEnvironmentRadiance = {0, 0, 0, 1};
         data.cameraMotion = view.reconstruction.historyValid && committed.cameraPosition.x != cameraX ? 1u : 0u;
     }
@@ -273,7 +282,9 @@ protected:
         data.traceWidth = data.traceHeight = halfRawValues ? kHalfExtent : kExtent;
         data.resolutionDivisor = halfRawValues ? 2u : 1u;
         Begin(pixels);
-        if (halfRawValues) FillRaw(m_halfRaw, halfRawValues->data(), kHalfExtent);
+        if (halfRawValues) {
+            FillRaw(m_halfRaw, halfRawValues->data(), kHalfExtent);
+        }
         if (gbufferValues) {
             auto& device = *m_bundle.renderer;
             device.SetRenderTarget(m_gbuffer, *m_resources);
@@ -329,8 +340,11 @@ protected:
         execute(temporal);
         execute(spatial);
         EXPECT_TRUE(context.Res().Blackboard(fbzz::renderer::bbkey::RAY_REFLECTION_DISPATCHED));
-        if (failure != StageFailure::NONE) EXPECT_EQ(m_handles.rayReflectionResult, view.output);
-        else EXPECT_EQ(m_handles.rayReflectionResult, reconstruction.output);
+        if (failure != StageFailure::NONE) {
+            EXPECT_EQ(m_handles.rayReflectionResult, view.output);
+        } else {
+            EXPECT_EQ(m_handles.rayReflectionResult, reconstruction.output);
+        }
         return Finish(m_handles.rayReflectionResult, captureResult);
     }
 
@@ -378,7 +392,9 @@ TEST_F(RayReflectionReconstructionTest, StationaryMirrorArithmeticMeanPreservesH
             raw[pixel] = ((pixel + frame) & 1u) ? math::Vector4{4, 12, 28, 1} : math::Vector4{12, 4, 4, 1};
         result = Reconstruct(view, raw, surfaces);
         EXPECT_TRUE(view.reconstruction.historyValid);
-        if (frame == 0) EXPECT_GT(Variance(result), 15);
+        if (frame == 0) {
+            EXPECT_GT(Variance(result), 15);
+        }
         if ((frame & 1u) != 0)
             for (const auto& pixel : result) ExpectColor(pixel, {8, 8, 16, 1});
     }
@@ -417,17 +433,30 @@ TEST_F(RayReflectionReconstructionTest, HalfTransportRejectsWholeCellsWithDiffer
         auto surfaces = Surfaces();
         auto gbuffer = Uniform({0.8f, 0, 0, 0});
         auto& different = surfaces[18];
-        if (mismatch == 0) ++different.objectMaterialValid[0];
-        else if (mismatch == 1) ++different.objectMaterialValid[1];
-        else if (mismatch == 2) ++different.objectMaterialValid[2];
-        else if (mismatch == 3) different.objectMaterialValid[3] = 2;
-        else if (mismatch == 4) different.normalRoughness = {1, 0, 0, 0.8f};
-        else if (mismatch == 5) different.geometricNormalOffset = {1, 0, 0, 0.0001f};
-        else if (mismatch == 6) { different.positionDepth.z += 1; different.positionDepth.w += 1; }
-        else if (mismatch == 7) different.normalRoughness.w = 0.1f;
-        else if (mismatch == 8) different.objectMaterialValid[3] = 0;
-        else if (mismatch == 9) gbuffer[18].x = 0.3f;
-        else gbuffer[18].y = 1;
+        if (mismatch == 0) {
+            ++different.objectMaterialValid[0];
+        } else if (mismatch == 1) {
+            ++different.objectMaterialValid[1];
+        } else if (mismatch == 2) {
+            ++different.objectMaterialValid[2];
+        } else if (mismatch == 3) {
+            different.objectMaterialValid[3] = 2;
+        } else if (mismatch == 4) {
+            different.normalRoughness = {1, 0, 0, 0.8f};
+        } else if (mismatch == 5) {
+            different.geometricNormalOffset = {1, 0, 0, 0.0001f};
+        } else if (mismatch == 6) {
+            different.positionDepth.z += 1;
+            different.positionDepth.w += 1;
+        } else if (mismatch == 7) {
+            different.normalRoughness.w = 0.1f;
+        } else if (mismatch == 8) {
+            different.objectMaterialValid[3] = 0;
+        } else if (mismatch == 9) {
+            gbuffer[18].x = 0.3f;
+        } else {
+            gbuffer[18].y = 1;
+        }
         const auto result = Reconstruct(view, Uniform({}), surfaces, false, true,
             StageFailure::NONE, &gbuffer, true, false, &half);
         ASSERT_TRUE(view.reconstruction.historyValid);
@@ -538,7 +567,9 @@ TEST_F(RayReflectionReconstructionTest, StaticGlassUsesThirtyTwoArithmeticSample
             raw[pixel] = ((pixel + frame) & 1u) ? math::Vector4{4, 12, 28, 2} : math::Vector4{12, 4, 4, 2};
         result = Reconstruct(view, raw, surfaces);
         EXPECT_TRUE(view.reconstruction.historyValid);
-        if (frame == 0) EXPECT_GT(Variance(result), 15);
+        if (frame == 0) {
+            EXPECT_GT(Variance(result), 15);
+        }
         if ((frame & 1u) != 0)
             for (const auto& pixel : result) ExpectColor(pixel, {8, 8, 16, 2});
     }
@@ -563,7 +594,9 @@ TEST_F(RayReflectionReconstructionTest, GlassRejectsInvalidCurrentSamplesKindMis
     const auto reappeared = Reconstruct(view, raw, surfaces);
     ExpectColor(reappeared[kCenter], raw[kCenter]);
     for (uint32_t pixel = 0; pixel < kPixelCount; ++pixel)
-        if (pixel != kCenter) ExpectColor(reappeared[pixel], {});
+        if (pixel != kCenter) {
+            ExpectColor(reappeared[pixel], {});
+        }
     // A raw kind1 with kind2 metadata must clear the history, not become a dielectric temporal sample.
     Reconstruct(view, Uniform({64, 32, 16, 1}), surfaces);
     const auto matched = Reconstruct(view, Uniform({32, 16, 8, 2}), surfaces);
@@ -577,14 +610,20 @@ TEST_F(RayReflectionReconstructionTest, GlassRejectsInvalidCurrentSamplesKindMis
 /// @brief Checks hybrid glass subset prepares typed graph and rejects unsupported or unrecorded results.
 TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRejectsUnsupportedOrUnrecordedResults)
 {
-    if (!m_bundle.renderer->GetCapabilities().inlineRayQuery) GTEST_SKIP();
+    if (!m_bundle.renderer->GetCapabilities().inlineRayQuery) {
+        GTEST_SKIP();
+    }
     auto scene = std::make_shared<renderer::RenderInputs>();
     scene->sceneGeneration = 77;
     renderer::RenderObject object;
-    object.sourceIndex = 7; object.sourceGeneration = 9; object.itemCount = 1;
+    object.sourceIndex = 7;
+    object.sourceGeneration = 9;
+    object.itemCount = 1;
     scene->geometry.EditObjects().push_back(object);
     std::array<renderer::Vertex, 3> vertices{};
-    vertices[0].position = {-1, -1, 3}; vertices[1].position = {0, 1, 3}; vertices[2].position = {1, -1, 3};
+    vertices[0].position = {-1, -1, 3};
+    vertices[1].position = {0, 1, 3};
+    vertices[2].position = {1, -1, 3};
     for (auto& vertex : vertices) { vertex.normal = {0, 0, -1}; vertex.tangent = {1, 0, 0}; }
     const std::array<uint32_t, 3> indices{0, 1, 2};
     renderer::RenderMeshItem item;
@@ -594,7 +633,8 @@ TEST_F(RayReflectionReconstructionTest, HybridGlassSubsetPreparesTypedGraphAndRe
     ASSERT_NE(m_resources->Get(item.Geometry().indexBuffer), nullptr);
     item.EditGeometry().vertexContentVersion = m_resources->Get(item.Geometry().vertexBuffer)->GetContentVersion();
     item.EditGeometry().indexContentVersion = m_resources->Get(item.Geometry().indexBuffer)->GetContentVersion();
-    item.EditGeometry().vertexCount = item.EditGeometry().indexCount = 3; item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
+    item.EditGeometry().vertexCount = item.EditGeometry().indexCount = 3;
+    item.EditGeometry().vertexStride = sizeof(renderer::Vertex);
     item.material.valid = true;
     item.material.capabilities.gbufferEquivalentShader = true;
     renderer::EditRayMaterial(item.material).capabilities = {true, renderer::RayOpacity::OPAQUE_SURFACE};
@@ -775,7 +815,11 @@ TEST_F(RayReflectionReconstructionTest, SpatialFilteringReducesRoughNoiseButDoes
     }
     const auto continued = Reconstruct(view, Uniform({0, 0, 0, 1}), Surfaces(0.8f));
     auto rawMean = raw;
-    for (auto& pixel : rawMean) { pixel.x /= 2; pixel.y /= 2; pixel.z /= 2; }
+    for (auto& pixel : rawMean) {
+        pixel.x /= 2;
+        pixel.y /= 2;
+        pixel.z /= 2;
+    }
     renderer::RayReflectionViewResources reference;
     const auto expected = Reconstruct(reference, rawMean, Surfaces(0.8f), true);
     // Spatial radiance is an output only; the next Temporal mean must use the unfiltered per-pixel history.
@@ -796,13 +840,28 @@ TEST_F(RayReflectionReconstructionTest, SpatialFilterStopsAtFullOwnerMaterialNor
             }
             auto& surface = surfaces[pixel];
             switch (boundary) {
-            case 0: ++surface.objectMaterialValid[0]; break;
-            case 1: ++surface.objectMaterialValid[1]; break;
-            case 2: ++surface.objectMaterialValid[2]; break;
-            case 3: surface.normalRoughness = {1, 0, 0, 0.8f}; break;
-            case 4: surface.normalRoughness.w = 0.4f; break;
-            case 5: surface.positionDepth.z += 1; surface.positionDepth.w += 1; break;
-            default: surface.geometricNormalOffset = {1, 0, 0, 0.0001f}; break;
+            case 0:
+                ++surface.objectMaterialValid[0];
+                break;
+            case 1:
+                ++surface.objectMaterialValid[1];
+                break;
+            case 2:
+                ++surface.objectMaterialValid[2];
+                break;
+            case 3:
+                surface.normalRoughness = {1, 0, 0, 0.8f};
+                break;
+            case 4:
+                surface.normalRoughness.w = 0.4f;
+                break;
+            case 5:
+                surface.positionDepth.z += 1;
+                surface.positionDepth.w += 1;
+                break;
+            default:
+                surface.geometricNormalOffset = {1, 0, 0, 0.0001f};
+                break;
             }
         }
         SCOPED_TRACE(boundary);
@@ -826,12 +885,16 @@ TEST_F(RayReflectionReconstructionTest, InvalidAlphaPixelsAreNeverFilledFromHist
     const auto reappeared = Reconstruct(view, raw, surfaces);
     ExpectColor(reappeared[kCenter], raw[kCenter]);
     for (uint32_t pixel = 0; pixel < kPixelCount; ++pixel)
-        if (pixel != kCenter) ExpectColor(reappeared[pixel], {});
+        if (pixel != kCenter) {
+            ExpectColor(reappeared[pixel], {});
+        }
     raw[kCenter] = {64, 32, 16, 1};
     const auto isolated = Reconstruct(view, raw, surfaces, true);
     ExpectColor(isolated[kCenter], raw[kCenter]);
     for (uint32_t pixel = 0; pixel < kPixelCount; ++pixel)
-        if (pixel != kCenter) ExpectColor(isolated[pixel], {});
+        if (pixel != kCenter) {
+            ExpectColor(isolated[pixel], {});
+        }
 }
 
 /// @brief Raster roughness and metallic boundaries stop same material spatial reuse.
@@ -863,12 +926,25 @@ TEST_F(RayReflectionReconstructionTest, ChangedSurfaceAndExplicitResetUseOnlyCur
         auto changed = initial;
         for (auto& surface : changed) {
             switch (boundary) {
-            case 0: ++surface.objectMaterialValid[0]; break;
-            case 1: ++surface.objectMaterialValid[1]; break;
-            case 2: ++surface.objectMaterialValid[2]; break;
-            case 3: surface.normalRoughness = {1, 0, 0, 0.045f}; break;
-            case 4: surface.normalRoughness.w = 0.3f; break;
-            default: surface.positionDepth.z += 1; surface.positionDepth.w += 1; break;
+            case 0:
+                ++surface.objectMaterialValid[0];
+                break;
+            case 1:
+                ++surface.objectMaterialValid[1];
+                break;
+            case 2:
+                ++surface.objectMaterialValid[2];
+                break;
+            case 3:
+                surface.normalRoughness = {1, 0, 0, 0.045f};
+                break;
+            case 4:
+                surface.normalRoughness.w = 0.3f;
+                break;
+            default:
+                surface.positionDepth.z += 1;
+                surface.positionDepth.w += 1;
+                break;
             }
         }
         SCOPED_TRACE(boundary);
@@ -1143,11 +1219,21 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
         state.historyValid = true;
         state.lastFrameStamp = context.frameStamp++;
         switch (change) {
-        case 0: ++renderer::RayTracingView(view).reflection.scene.sceneGeneration; break;
-        case 1: ++renderer::RayTracingView(view).reflection.pathScene.contentRevision; break;
-        case 2: context.cullingMask ^= 1u; break;
-        case 3: m_camera.m_position.x += 0.25f; break;
-        case 4: m_camera.m_orthoHeight += 0.5f; break;
+        case 0:
+            ++renderer::RayTracingView(view).reflection.scene.sceneGeneration;
+            break;
+        case 1:
+            ++renderer::RayTracingView(view).reflection.pathScene.contentRevision;
+            break;
+        case 2:
+            context.cullingMask ^= 1u;
+            break;
+        case 3:
+            m_camera.m_position.x += 0.25f;
+            break;
+        case 4:
+            m_camera.m_orthoHeight += 0.5f;
+            break;
         default:
             renderer::RayTracingView(view).reflection.constantEnvironmentKnown = true;
             renderer::RayTracingView(view).reflection.constantEnvironmentRadiance = {};
@@ -1217,9 +1303,15 @@ TEST_F(RayReflectionReconstructionTest, PreparationRejectsChangedContentFrameGap
             view.advancedGraphicsSnapshot.iblSpecularScale = 8;
             view.advancedGraphicsSnapshot.iblMaxMipLevel = 4;
             break;
-        case 1: context.Lighting().lightData.ambientColor = {3, 4, 5}; break;
-        case 2: m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(unrelatedCube); break;
-        default: view.advancedGraphicsSnapshotValid = false; break;
+        case 1:
+            context.Lighting().lightData.ambientColor = {3, 4, 5};
+            break;
+        case 2:
+            m_handles.iblPrefilter = m_resources->RenderTargets().GetCubemapTexture(unrelatedCube);
+            break;
+        default:
+            view.advancedGraphicsSnapshotValid = false;
+            break;
         }
         SCOPED_TRACE(change);
         ASSERT_TRUE(renderer::PrepareRayReflectionReconstruction(context, view, shared));
@@ -1284,12 +1376,24 @@ TEST_F(RayReflectionReconstructionTest, MovingHistoryRejectsChangedTerminalAndUn
         auto changed = MotionSurfaces(thin, 1);
         for (auto& surface : changed) {
             switch (change) {
-            case 0: ++surface.motion.objectPrimitiveKind[0]; break;
-            case 1: ++surface.motion.objectPrimitiveKind[1]; break;
-            case 2: ++surface.motion.objectPrimitiveKind[2]; break;
-            case 3: surface.motion.objectPrimitiveKind[3] = 0; break;
-            case 4: surface.positionDepth.z += 0.1f; break;
-            default: surface.objectMaterialValid[3] = 0; break;
+            case 0:
+                ++surface.motion.objectPrimitiveKind[0];
+                break;
+            case 1:
+                ++surface.motion.objectPrimitiveKind[1];
+                break;
+            case 2:
+                ++surface.motion.objectPrimitiveKind[2];
+                break;
+            case 3:
+                surface.motion.objectPrimitiveKind[3] = 0;
+                break;
+            case 4:
+                surface.positionDepth.z += 0.1f;
+                break;
+            default:
+                surface.objectMaterialValid[3] = 0;
+                break;
             }
         }
         MotionCamera(view, 1);
@@ -1359,7 +1463,9 @@ TEST_F(RayReflectionReconstructionTest, HistoryBudgetRetiresAnAllocatedGroupAndQ
     const auto oldSurfaces = state.surfaces;
     const auto oldHistories = state.histories;
     const auto oldOutput = state.output;
-    state.historyValid = true; state.lastFrameStamp = 1; state.committedCamera = state.constantsData;
+    state.historyValid = true;
+    state.lastFrameStamp = 1;
+    state.committedCamera = state.constantsData;
     context.frameStamp = 2;
     m_settings.hybridQuality.historyLimit = 16;
     m_settings.hybridQuality.spatialRadius = 2;

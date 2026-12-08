@@ -38,6 +38,7 @@ class ResourceSubmitScope final {
 public:
     explicit ResourceSubmitScope(bool& active) : m_active(active), m_previous(std::exchange(active, true)) {}
     ~ResourceSubmitScope() { m_active = m_previous; }
+
 private:
     bool& m_active; ///< 旗の実体。
     bool m_previous; ///< 入る前の値。
@@ -164,7 +165,10 @@ bool prepared_skinning_detail::SupportsViaFacade(const IRenderer& facade) noexce
 
 CpuShadowTransferScope::CpuShadowTransferScope(IRenderer& renderer) noexcept
     : m_previous(std::exchange(s_cpuShadowTransfer, &renderer)) {}
-CpuShadowTransferScope::~CpuShadowTransferScope() { s_cpuShadowTransfer = m_previous; }
+CpuShadowTransferScope::~CpuShadowTransferScope()
+{
+    s_cpuShadowTransfer = m_previous;
+}
 
 bool TrySubmitPendingResourceUpdates(IRenderer& renderer)
 {

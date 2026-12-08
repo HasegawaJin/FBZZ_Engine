@@ -73,20 +73,27 @@ public:
     {
         auto& storage = MaterialParameterScratch();
         if (!storage.borrowed && values.size() <= MATERIAL_PARAMETER_SCRATCH_MAX_CAPACITY) {
-            storage.borrowed = true; m_storage = &storage; m_bytes = &storage.bytes;
+            storage.borrowed = true;
+            m_storage = &storage;
+            m_bytes = &storage.bytes;
         }
         m_bytes->assign(values.begin(), values.end());
         if (m_storage && m_bytes->capacity() > MATERIAL_PARAMETER_SCRATCH_MAX_CAPACITY) {
-            m_local.swap(*m_bytes); m_bytes = &m_local;
+            m_local.swap(*m_bytes);
+            m_bytes = &m_local;
         }
     }
     ~OwnedMaterialParameterSnapshot()
     {
-        if (m_storage) { m_storage->bytes.clear(); m_storage->borrowed = false; }
+        if (m_storage) {
+            m_storage->bytes.clear();
+            m_storage->borrowed = false;
+        }
     }
     OwnedMaterialParameterSnapshot(const OwnedMaterialParameterSnapshot&) = delete;
     OwnedMaterialParameterSnapshot& operator=(const OwnedMaterialParameterSnapshot&) = delete;
     std::vector<uint8_t>& Bytes() { return *m_bytes; }
+
 private:
     std::vector<uint8_t> m_local;
     std::vector<uint8_t>* m_bytes = &m_local;
@@ -288,7 +295,8 @@ bool MaterialShaderLayoutEqual(const renderer::ShaderDescriptor& lhs, const rend
     }
     const auto varsEqual = [](const auto& a, const auto& b) {
         for (size_t i = 0; i < a.size(); ++i) {
-            const auto& x = a[i]; const auto& y = b[i];
+            const auto& x = a[i];
+            const auto& y = b[i];
             if (x.name != y.name || x.offset != y.offset || x.size != y.size || x.rows != y.rows
                 || x.columns != y.columns || x.varClass != y.varClass || x.varType != y.varType
                 || x.elements != y.elements || x.arrayStride != y.arrayStride || x.matrixStride != y.matrixStride
@@ -302,7 +310,8 @@ bool MaterialShaderLayoutEqual(const renderer::ShaderDescriptor& lhs, const rend
         return false;
     }
     for (size_t i = 0; i < lhs.textures.size(); ++i) {
-        const auto& a = lhs.textures[i]; const auto& b = rhs.textures[i];
+        const auto& a = lhs.textures[i];
+        const auto& b = rhs.textures[i];
         if (a.name != b.name || a.slot != b.slot || a.constantOffset != b.constantOffset) {
             return false;
         }
@@ -375,7 +384,8 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         if (!slotSnapshot || !assetSnapshot) {
             return useErrorMaterial("material load failed");
         }
-        const auto& slotData = slotSnapshot->Data(); const auto& assetData = assetSnapshot->Data();
+        const auto& slotData = slotSnapshot->Data();
+        const auto& assetData = assetSnapshot->Data();
         if (assetData.shaderPath.empty()) {
             return useErrorMaterial("empty shader path");
         }
@@ -386,7 +396,8 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             return useErrorMaterial("skinned material assigned to a static mesh");
         }
         if (preferSkinnedFallback && assetData.meshType == asset::MeshType::Surface) {
-            LogSkinnedSurfaceFallbackWarningOnce(assetData.shaderPath); return resources.Shaders().GetErrorMaterial(true);
+            LogSkinnedSurfaceFallbackWarningOnce(assetData.shaderPath);
+            return resources.Shaders().GetErrorMaterial(true);
         }
 
         const uint64_t owner = resources.GetInstanceId();
@@ -434,11 +445,16 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
         }
         else {
             material_detail::EffectiveMaterialTemplate derived;
-            derived.slot = slotSnapshot; derived.asset = assetSnapshot; derived.assetHandle = handle;
+            derived.slot = slotSnapshot;
+            derived.asset = assetSnapshot;
+            derived.assetHandle = handle;
             derived.resourceOwner = owner;
             derived.resourceEpoch = epoch;
             derived.shaderVersion = shaderVersion;
-            derived.shader = shaderHandle; derived.descriptor = std::move(descriptor); derived.skinned = preferSkinnedFallback; derived.vertex = vertex;
+            derived.shader = shaderHandle;
+            derived.descriptor = std::move(descriptor);
+            derived.skinned = preferSkinnedFallback;
+            derived.vertex = vertex;
             if (preparationMatches && MaterialShaderLayoutEqual(*prepared->descriptor, *derived.descriptor)
                 && prepared->bytes.size() == derived.descriptor->cbufferSize) {
                 derived.bytes = prepared->bytes;
@@ -516,8 +532,10 @@ static renderer::Material* SyncMaterialSlotImpl(MaterialComponent& component, si
             target = std::make_unique<renderer::Material>();
         }
         auto* material = target.get();
-        material->shaderPath = assetData.shaderPath; material->dielectric = assetData.dielectric;
-        material->shader = shaderHandle; material->paramData.assign(viewBytes.begin(), viewBytes.end());
+        material->shaderPath = assetData.shaderPath;
+        material->dielectric = assetData.dielectric;
+        material->shader = shaderHandle;
+        material->paramData.assign(viewBytes.begin(), viewBytes.end());
         material->textures.assign(viewTextures.begin(), viewTextures.end());
         if (!EffectiveMaterialLayoutCurrent(*effective, resources)) {
             continue;
@@ -761,7 +779,10 @@ bool ComputeSkinnedWorldBounds(const GameObject& go,
         if (!meshPtr || meshPtr->boundsRadius <= 0.0f) {
             continue;
         }
-        if (!hasBounds) { world = tf.GetWorldMatrix(); maximumScale = ComputeWorldBoundsScale(world); }
+        if (!hasBounds) {
+            world = tf.GetWorldMatrix();
+            maximumScale = ComputeWorldBoundsScale(world);
+        }
         const renderer::WorldBounds bounds = ComputeWorldBounds(world, maximumScale, *meshPtr);
         const float weight = (std::max)(bounds.radius, 0.001f);
         weightedCenter = weightedCenter + bounds.center * weight;

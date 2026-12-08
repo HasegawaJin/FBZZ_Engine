@@ -31,10 +31,13 @@ namespace {
 bool ResolveAxis(RootMotionAxisOverride axisOverride, bool clipValue)
 {
     switch (axisOverride) {
-    case RootMotionAxisOverride::Disabled: return false;
-    case RootMotionAxisOverride::Enabled:  return true;
+    case RootMotionAxisOverride::Disabled:
+        return false;
+    case RootMotionAxisOverride::Enabled:
+        return true;
     case RootMotionAxisOverride::UseClip:
-    default:                               return clipValue;
+    default:
+        return clipValue;
     }
 }
 
@@ -206,7 +209,10 @@ GameObject& ResolveRootMotionTarget(GameObject& owner, const std::string& path)
         GameObject* next = nullptr;
         for (int i = 0; i < current->GetChildCount(); ++i) {
             GameObject* child = current->GetChild(i);
-            if (child && child->name == part) { next = child; break; }
+            if (child && child->name == part) {
+                next = child;
+                break;
+            }
         }
         if (!next) {
             return owner;

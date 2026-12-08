@@ -61,6 +61,7 @@ public:
     void Update(const void*, size_t) override {}
     size_t GetSize() const override { return m_size; }
     uint32_t GetStride() const override { return m_stride; }
+
 private:
     size_t m_size;
     uint32_t m_stride;
@@ -75,6 +76,7 @@ public:
     uint32_t GetStride() const override { return m_stride; }
     size_t GetSize() const override { return static_cast<size_t>(m_count) * m_stride; }
     uint32_t GetBindlessUavIndex() const override { return m_writable ? 0u : renderer::INVALID_BINDLESS_INDEX; }
+
 private:
     uint32_t m_count, m_stride;
     bool m_writable;
@@ -85,7 +87,9 @@ public:
     explicit FarPassConstants(size_t size) : m_size(size) {}
     void Update(const void* data, size_t size) override
     {
-        if (data && size == sizeof(renderer::WaterCB)) std::memcpy(&water, data, size);
+        if (data && size == sizeof(renderer::WaterCB)) {
+            std::memcpy(&water, data, size);
+        }
         if (data && size == sizeof(renderer::PostProcCB)) {
             std::memcpy(&postproc, data, size);
             hasPostproc = true;
@@ -112,6 +116,7 @@ public:
     uint32_t GetWidth() const override { return m_width; }
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetDepth() const override { return m_depth; }
+
 private:
     uint32_t m_width, m_height, m_depth;
 };
@@ -123,6 +128,7 @@ public:
     uint32_t GetHeight() const override { return m_height; }
     uint32_t GetColorCount() const override { return 1; }
     void* GetNativeSRV(int) const override { return nullptr; }
+
 private:
     uint32_t m_width, m_height;
 };
@@ -132,6 +138,7 @@ public:
     explicit FarPassShader(std::string path) : m_path(std::move(path)) {}
     const std::string& GetPath() const override { return m_path; }
     const renderer::ShaderDescriptor& GetDescriptor() const override { return m_descriptor; }
+
 private:
     std::string m_path;
     renderer::ShaderDescriptor m_descriptor{};
@@ -141,6 +148,7 @@ class FarPassState final : public renderer::IPipelineState {
 public:
     explicit FarPassState(const renderer::PipelineStateDesc& description) : m_description(description) {}
     const renderer::PipelineStateDesc& GetDesc() const override { return m_description; }
+
 private:
     renderer::PipelineStateDesc m_description;
 };
@@ -191,13 +199,19 @@ public:
     bool supportsIndirect = false;
     bool supportsWritableBuffers = false;
     bool SupportsIndirectDraw() const override { return supportsIndirect; }
-    bool IsRenderThread() const override { ++threadChecks; return renderThread; }
+    bool IsRenderThread() const override
+    {
+        ++threadChecks;
+        return renderThread;
+    }
     void Shutdown() override {}
     void BeginFrame() override {}
     void WaitForCpuFrame() override
     {
         ++cpuFrameWaits;
-        if (afterCpuFrameWait) afterCpuFrameWait();
+        if (afterCpuFrameWait) {
+            afterCpuFrameWait();
+        }
     }
     void EndFrame() override {}
     void Clear(const math::Vector4&) override {}
@@ -207,10 +221,14 @@ public:
         if (draw.vertexBuffer == watchedVertices) {
             const auto* buffer = resources.Get(draw.constantBuffers[1]);
             const auto found = constants.find(buffer);
-            if (found != constants.end()) draws.push_back(found->second->water);
+            if (found != constants.end()) {
+                draws.push_back(found->second->water);
+            }
         }
         FarPassDrawSnapshot snapshot;
-        if (const auto* shader = resources.Get(draw.shader)) snapshot.shaderPath = shader->GetPath();
+        if (const auto* shader = resources.Get(draw.shader)) {
+            snapshot.shaderPath = shader->GetPath();
+        }
         if (const auto* buffer = resources.Get(draw.constantBuffers[5])) {
             const auto found = constants.find(buffer);
             if (found != constants.end() && found->second->hasPostproc) {
@@ -235,7 +253,9 @@ public:
         snapshot.indirectArguments = draw.indirectArguments;
         snapshot.meshGroupCountX = draw.meshGroupCountX;
         drawSnapshots.push_back(std::move(snapshot));
-        if (afterSubmit) afterSubmit();
+        if (afterSubmit) {
+            afterSubmit();
+        }
     }
     void Dispatch(const renderer::ComputeCall&, renderer::ResourceManager&) override { ++legacyDispatchCount; }
     void ExecuteResourceOperation(const std::function<void()>& operation) override
@@ -247,7 +267,9 @@ public:
     bool TryDispatch(const renderer::ComputeCall& call, renderer::ResourceManager& resources) override
     {
         FarPassDispatchSnapshot snapshot;
-        if (const auto* shader = resources.Get(call.shader)) snapshot.shaderPath = shader->GetPath();
+        if (const auto* shader = resources.Get(call.shader)) {
+            snapshot.shaderPath = shader->GetPath();
+        }
         if (const auto* buffer = resources.Get(call.constantBuffers[5])) {
             const auto found = constants.find(buffer);
             if (found != constants.end() && found->second->hasPostproc) {
@@ -268,9 +290,13 @@ public:
     void SetViewport(uint32_t, uint32_t, uint32_t, uint32_t) override {}
 private:
     std::unique_ptr<renderer::IBuffer> CreateNativeVertexBuffer(const void*, size_t size, uint32_t stride) override
-    { return std::make_unique<FarPassBuffer>(size, stride); }
+    {
+        return std::make_unique<FarPassBuffer>(size, stride);
+    }
     std::unique_ptr<renderer::IBuffer> CreateNativeIndexBuffer(const void*, uint32_t count) override
-    { return std::make_unique<FarPassBuffer>(static_cast<size_t>(count) * sizeof(uint32_t), 0); }
+    {
+        return std::make_unique<FarPassBuffer>(static_cast<size_t>(count) * sizeof(uint32_t), 0);
+    }
     std::unique_ptr<renderer::IConstantBuffer> CreateNativeConstantBuffer(size_t size) override
     {
         auto buffer = std::make_unique<FarPassConstants>(size);
@@ -278,26 +304,46 @@ private:
         return buffer;
     }
     std::unique_ptr<renderer::IShader> CreateNativeShader(const std::string& path) override
-    { return std::make_unique<FarPassShader>(path); }
+    {
+        return std::make_unique<FarPassShader>(path);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture(const std::string&) override { return {}; }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromData(const uint8_t*, uint32_t width, uint32_t height) override
-    { return std::make_unique<FarPassTexture>(width, height); }
+    {
+        return std::make_unique<FarPassTexture>(width, height);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromDataMips(const renderer::TextureMipData* mips, uint32_t count) override
-    { return mips && count ? std::make_unique<FarPassTexture>(mips[0].width, mips[0].height) : nullptr; }
+    {
+        return mips && count ? std::make_unique<FarPassTexture>(mips[0].width, mips[0].height) : nullptr;
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTexture3DFromData(const uint8_t*, uint32_t width, uint32_t height, uint32_t depth) override
-    { return std::make_unique<FarPassTexture>(width, height, depth); }
+    {
+        return std::make_unique<FarPassTexture>(width, height, depth);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeTextureFromRenderTarget(renderer::IRenderTarget& target, uint32_t, renderer::RenderTargetTextureKind) override
-    { return std::make_unique<FarPassTexture>(target.GetWidth(), target.GetHeight()); }
+    {
+        return std::make_unique<FarPassTexture>(target.GetWidth(), target.GetHeight());
+    }
     std::unique_ptr<renderer::IPipelineState> CreateNativePipelineState(const renderer::PipelineStateDesc& description) override
-    { return std::make_unique<FarPassState>(description); }
+    {
+        return std::make_unique<FarPassState>(description);
+    }
     std::unique_ptr<renderer::IRenderTarget> CreateNativeRenderTarget(uint32_t width, uint32_t height, const renderer::RenderTargetDesc&) override
-    { return std::make_unique<FarPassTarget>(width, height); }
+    {
+        return std::make_unique<FarPassTarget>(width, height);
+    }
     std::unique_ptr<renderer::ITexture> CreateNativeComputeTexture(uint32_t width, uint32_t height) override
-    { return std::make_unique<FarPassTexture>(width, height); }
+    {
+        return std::make_unique<FarPassTexture>(width, height);
+    }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
-    { return std::make_unique<FarPassStructuredBuffer>(count, stride); }
+    {
+        return std::make_unique<FarPassStructuredBuffer>(count, stride);
+    }
     std::unique_ptr<renderer::IStructuredBuffer> CreateNativeRWStructuredBuffer(const void*, uint32_t count, uint32_t stride) override
-    { return supportsWritableBuffers ? std::make_unique<FarPassStructuredBuffer>(count, stride, true) : nullptr; }
+    {
+        return supportsWritableBuffers ? std::make_unique<FarPassStructuredBuffer>(count, stride, true) : nullptr;
+    }
 };
 
 /// @note GraphicsAuto has no Engine asset registration; this host supplies known explicit declarations and restores its empty service.
@@ -369,17 +415,22 @@ protected:
             renderer::RenderObject object;
             object.sourceIndex = static_cast<uint32_t>(result->Objects().size());
             object.firstItem = static_cast<uint32_t>(result->items.size());
-            object.itemCount = 1; object.colorEligible = true; object.skinned = spec.skinned;
+            object.itemCount = 1;
+            object.colorEligible = true;
+            object.skinned = spec.skinned;
             object.sortPosition = m_camera.m_position + math::Vector3{0, 0, spec.distance};
             renderer::RenderMeshItem item;
-            item.EditGeometry().vertexBuffer = item.EditGeometry().skinningVertexBuffer = m_vertex; item.EditGeometry().indexBuffer = m_index;
+            item.EditGeometry().vertexBuffer = item.EditGeometry().skinningVertexBuffer = m_vertex;
+            item.EditGeometry().indexBuffer = m_index;
             item.EditGeometry().indexCount = item.EditGeometry().vertexCount = 3;
             item.material.renderQueue = spec.queue;
             item.material.capabilities.blend = spec.transparent
                 ? renderer::BlendMode::ALPHA_BLEND : renderer::BlendMode::OPAQUE_BLEND;
-            item.material.valid = true; item.material.shader = m_shader;
+            item.material.valid = true;
+            item.material.shader = m_shader;
             item.material.paramsBuffer = m_resources.Buffers().CreateConstant(64);
-            result->geometry.EditObjects().push_back(object); result->items.push_back(item);
+            result->geometry.EditObjects().push_back(object);
+            result->items.push_back(item);
         }
         return result;
     }
@@ -387,7 +438,8 @@ protected:
     void Draw(std::shared_ptr<const renderer::RenderInputs> scene)
     {
         renderer::RenderPassContext context{{}, {m_backend, m_resources, m_camera, m_settings, m_output, ~0u, m_handles}};
-        context.renderInputs = std::move(scene); context.frustumCullingEnabled = false;
+        context.renderInputs = std::move(scene);
+        context.frustumCullingEnabled = false;
         context.resourceRegistry.BindTarget("HDR", m_output);
         renderer::ExecuteForwardPasses(context);
         renderer::ExecuteForwardTransparentPass(context);
@@ -458,7 +510,8 @@ TEST_F(ForwardScratchPassTest, KeepsSnapshotAliveWhenSubmitReplacesTheSameContex
             expected.push_back(original->items[index].material.paramsBuffer);
         const auto replacement = Scene({});
         renderer::RenderPassContext context{{}, {m_backend, m_resources, m_camera, m_settings, m_output, ~0u, m_handles}};
-        context.renderInputs = original; context.frustumCullingEnabled = false;
+        context.renderInputs = original;
+        context.frustumCullingEnabled = false;
         context.resourceRegistry.BindTarget("HDR", m_output);
         bool replaced = false;
         size_t observed = 0;
@@ -472,8 +525,11 @@ TEST_F(ForwardScratchPassTest, KeepsSnapshotAliveWhenSubmitReplacesTheSameContex
             ++observed;
         };
 
-        if (transparent) renderer::ExecuteForwardTransparentPass(context);
-        else renderer::ExecuteForwardPasses(context);
+        if (transparent) {
+            renderer::ExecuteForwardTransparentPass(context);
+        } else {
+            renderer::ExecuteForwardPasses(context);
+        }
         m_backend.afterSubmit = {};
 
         EXPECT_TRUE(replaced);
@@ -551,9 +607,13 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
     const auto materialBuffer = resources.Buffers().CreateConstant(96);
     ASSERT_TRUE(vertexBuffer && indexBuffer && handles.gbufferShader && materialBuffer);
     renderer::Camera camera;
-    camera.m_position = {}; camera.LookAt({0,0,1});
+    camera.m_position = {};
+    camera.LookAt({0, 0, 1});
     camera.m_projection = renderer::ProjectionMode::Orthographic;
-    camera.m_orthoHeight = 8; camera.m_aspect = 1; camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_orthoHeight = 8;
+    camera.m_aspect = 1;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     const auto frustum = math::Frustum::FromViewProjection(camera.GetViewProjection());
     renderer::OcclusionPasses passes;
     passes.terrainGBuffer = passes.terrainForward = false;
@@ -574,14 +634,19 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
         renderer::RenderSettings settings;
         auto snapshot = std::make_shared<renderer::RenderInputs>();
         renderer::RenderObject object;
-        object.itemCount = 1; object.colorEligible = true;
-        object.boundsCenter = object.sortPosition = {0,0,10}; object.boundsRadius = 2;
+        object.itemCount = 1;
+        object.colorEligible = true;
+        object.boundsCenter = object.sortPosition = {0, 0, 10};
+        object.boundsRadius = 2;
         object.world.m[2][3] = 10;
         renderer::RenderMeshItem item;
-        item.EditGeometry().vertexBuffer = vertexBuffer; item.EditGeometry().indexBuffer = indexBuffer;
-        item.EditGeometry().indexCount = uint32_t(std::size(indices)); item.EditGeometry().vertexCount = uint32_t(vertices.size());
+        item.EditGeometry().vertexBuffer = vertexBuffer;
+        item.EditGeometry().indexBuffer = indexBuffer;
+        item.EditGeometry().indexCount = uint32_t(std::size(indices));
+        item.EditGeometry().vertexCount = uint32_t(vertices.size());
         item.EditGeometry().occluderRadius = 1;
-        item.material.valid = true; item.material.shader = handles.gbufferShader;
+        item.material.valid = true;
+        item.material.shader = handles.gbufferShader;
         item.material.paramsBuffer = materialBuffer;
         item.material.capabilities.gbufferEquivalentShader = true;
         item.material.shaderCapabilities = {renderer::ShaderVertexContract::STANDARD_SURFACE,
@@ -592,35 +657,66 @@ TEST_F(WaterFarRenderPassTest, RejectsUnprovenOccludersBeforeResolvingNativeMesh
         };
         set(12, 1);
         switch (index) {
-        case 1: item.EditGeometry().occluderRadius = 0; break;
-        case 2: set(68, 0.2f); break;
-        case 3: object.skinned = true; break;
-        case 4: set(64, 0.5f); break;
+        case 1:
+            item.EditGeometry().occluderRadius = 0;
+            break;
+        case 2:
+            set(68, 0.2f);
+            break;
+        case 3:
+            object.skinned = true;
+            break;
+        case 4:
+            set(64, 0.5f);
+            break;
         case 5: {
             const uint32_t albedoBit = 1;
             std::memcpy(item.material.gbufferParams.data() + 80, &albedoBit, sizeof(albedoBit));
             break;
         }
-        case 6: item.material.shaderCapabilities.vertex = renderer::ShaderVertexContract::UNKNOWN; break;
-        case 7: item.material.shaderCapabilities.opacity = renderer::ShaderOpacityContract::UNKNOWN; break;
-        case 8: item.material.valid = false; break;
-        case 9: object.lodDither = 0.5f; break;
-        case 10: item.material.depthBias = 1; break;
-        case 11: item.material.capabilities.blend = renderer::BlendMode::ALPHA_BLEND; break;
-        case 13: object.boundsCenter.x = object.sortPosition.x = object.world.m[0][3] = 100; break;
-        case 15: item.visible = false; break;
-        default: break;
+        case 6:
+            item.material.shaderCapabilities.vertex = renderer::ShaderVertexContract::UNKNOWN;
+            break;
+        case 7:
+            item.material.shaderCapabilities.opacity = renderer::ShaderOpacityContract::UNKNOWN;
+            break;
+        case 8:
+            item.material.valid = false;
+            break;
+        case 9:
+            object.lodDither = 0.5f;
+            break;
+        case 10:
+            item.material.depthBias = 1;
+            break;
+        case 11:
+            item.material.capabilities.blend = renderer::BlendMode::ALPHA_BLEND;
+            break;
+        case 13:
+            object.boundsCenter.x = object.sortPosition.x = object.world.m[0][3] = 100;
+            break;
+        case 15:
+            item.visible = false;
+            break;
+        default:
+            break;
         }
-        snapshot->geometry.EditObjects().push_back(object); snapshot->items.push_back(item);
+        snapshot->geometry.EditObjects().push_back(object);
+        snapshot->items.push_back(item);
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
         auto culler = std::make_unique<renderer::OcclusionCuller>();
-        context.renderInputs = snapshot; context.occlusionCuller = culler.get();
-        context.occlusionCullingEnabled = true; context.isDeferred = deferred;
+        context.renderInputs = snapshot;
+        context.occlusionCuller = culler.get();
+        context.occlusionCullingEnabled = true;
+        context.isDeferred = deferred;
         context.width = context.height = 128;
-        context.cameraFrustum = &frustum; context.frustumCullingEnabled = index == 13;
+        context.cameraFrustum = &frustum;
+        context.frustumCullingEnabled = index == 13;
         context.cullMaxDistance = index == 12 ? 5.0f : 0.0f;
         auto activePasses = passes;
-        if (index == 14) activePasses.meshGBuffer = activePasses.meshForward = false;
+        if (index == 14) {
+            activePasses.meshGBuffer = activePasses.meshForward = false;
+        }
         backend.cpuFrameWaits = backend.threadChecks = 0;
 
         renderer::PrepareViewOcclusion(context, activePasses);
@@ -657,43 +753,65 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
     handles.gbufferShader = resources.Shaders().Load("Assets/Shaders/Pipeline/Deferred/GBuffer.hlsl");
     ASSERT_TRUE(vertexBuffer && indexBuffer && materialBuffer && handles.gbufferShader);
     renderer::Camera camera;
-    camera.m_position = {}; camera.LookAt({0,0,1}); camera.m_projection = renderer::ProjectionMode::Orthographic;
-    camera.m_orthoHeight = 8; camera.m_aspect = 1; camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_position = {};
+    camera.LookAt({0, 0, 1});
+    camera.m_projection = renderer::ProjectionMode::Orthographic;
+    camera.m_orthoHeight = 8;
+    camera.m_aspect = 1;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::OcclusionPasses passes;
     passes.terrainGBuffer = passes.terrainForward = false;
     auto warmupCuller = std::make_unique<renderer::OcclusionCuller>();
     renderer::RenderPassContext warmup{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    warmup.renderInputs = std::make_shared<renderer::RenderInputs>(); warmup.occlusionCuller = warmupCuller.get();
+    warmup.renderInputs = std::make_shared<renderer::RenderInputs>();
+    warmup.occlusionCuller = warmupCuller.get();
     warmup.occlusionCullingEnabled = true;
     renderer::PrepareViewOcclusion(warmup, passes);
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     renderer::RenderObject object;
-    object.itemCount = 1; object.colorEligible = true;
-    object.boundsCenter = object.sortPosition = {3,0,10}; object.boundsRadius = 0.5f;
-    object.world.m[0][3] = 3; object.world.m[2][3] = 10;
+    object.itemCount = 1;
+    object.colorEligible = true;
+    object.boundsCenter = object.sortPosition = {3, 0, 10};
+    object.boundsRadius = 0.5f;
+    object.world.m[0][3] = 3;
+    object.world.m[2][3] = 10;
     renderer::RenderMeshItem item;
-    item.EditGeometry().vertexBuffer = vertexBuffer; item.EditGeometry().indexBuffer = indexBuffer;
-    item.EditGeometry().vertexCount = uint32_t(vertices.size()); item.EditGeometry().indexCount = uint32_t(std::size(indices)); item.EditGeometry().occluderRadius = 0.2f;
-    item.material.valid = true; item.material.shader = handles.gbufferShader; item.material.paramsBuffer = materialBuffer;
+    item.EditGeometry().vertexBuffer = vertexBuffer;
+    item.EditGeometry().indexBuffer = indexBuffer;
+    item.EditGeometry().vertexCount = uint32_t(vertices.size());
+    item.EditGeometry().indexCount = uint32_t(std::size(indices));
+    item.EditGeometry().occluderRadius = 0.2f;
+    item.material.valid = true;
+    item.material.shader = handles.gbufferShader;
+    item.material.paramsBuffer = materialBuffer;
     item.material.capabilities.gbufferEquivalentShader = true;
     item.material.shaderCapabilities = {renderer::ShaderVertexContract::STANDARD_SURFACE,
         renderer::ShaderSurfaceContract::STANDARD_PBR, renderer::ShaderOpacityContract::ALPHA_CLIP,
         renderer::ShaderVariantSet::STANDARD_SURFACE};
-    const float alpha = 1; std::memcpy(item.material.gbufferParams.data() + 12, &alpha, sizeof(alpha));
-    snapshot->geometry.EditObjects().push_back(object); snapshot->items.push_back(item);
+    const float alpha = 1;
+    std::memcpy(item.material.gbufferParams.data() + 12, &alpha, sizeof(alpha));
+    snapshot->geometry.EditObjects().push_back(object);
+    snapshot->items.push_back(item);
     for (bool deferred : {false, true}) {
         SCOPED_TRACE(deferred);
         auto original = std::make_unique<renderer::OcclusionCuller>();
         auto replacement = std::make_unique<renderer::OcclusionCuller>();
-        auto otherCamera = camera; otherCamera.m_position.x = 1; otherCamera.LookAt({1,0,1});
+        auto otherCamera = camera;
+        otherCamera.m_position.x = 1;
+        otherCamera.LookAt({1, 0, 1});
         replacement->Reset(otherCamera);
         replacement->TestAndRaster({0,0,5}, 2, 1);
         ASSERT_FALSE(replacement->TestAndRaster({0,0,20}, 0.01f));
         ASSERT_TRUE(replacement->TestAndRaster({3,0,20}, 0.01f));
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-        context.renderInputs = snapshot; context.occlusionCuller = original.get(); context.isDeferred = deferred;
-        context.occlusionCullingEnabled = true; context.frustumCullingEnabled = false; context.width = context.height = 128;
+        context.renderInputs = snapshot;
+        context.occlusionCuller = original.get();
+        context.isDeferred = deferred;
+        context.occlusionCullingEnabled = true;
+        context.frustumCullingEnabled = false;
+        context.width = context.height = 128;
         bool replaced = false;
         backend.renderThread = false;
         backend.afterCpuFrameWait = [&] {
@@ -707,7 +825,8 @@ TEST_F(WaterFarRenderPassTest, RejectsSameVersionCullerReplacementDuringNativePr
 
         renderer::PrepareViewOcclusion(context, passes);
 
-        backend.afterCpuFrameWait = {}; backend.renderThread = true;
+        backend.afterCpuFrameWait = {};
+        backend.renderThread = true;
         ASSERT_TRUE(replaced);
         EXPECT_FALSE(renderer::IsViewOcclusionCurrent(context));
         EXPECT_FALSE(renderer::IsViewOccluded(context, {0,0,20}, 0.01f));
@@ -829,23 +948,29 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     renderer::Camera camera;
-    camera.m_position = {0, 5, -20}; camera.LookAt({0, 0, 0}); camera.m_far = 200;
+    camera.m_position = {0, 5, -20};
+    camera.LookAt({0, 0, 0});
+    camera.m_far = 200;
     renderer::RenderSettings settings;
     settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy; handles.waterSceneDepthRT = &depthCopy;
+    handles.waterSceneColorRT = &colorCopy;
+    handles.waterSceneDepthRT = &depthCopy;
     auto scene = std::make_shared<renderer::RenderInputs>();
     scene->sceneGeneration = 7;
     renderer::RenderWaterInput water;
-    water.aabbMin = {-50, 0, -50}; water.aabbMax = {50, 0, 50};
+    water.aabbMin = {-50, 0, -50};
+    water.aabbMax = {50, 0, 50};
     water.constants.worldMatrix = math::Matrix4::Identity();
     water.constants.normalParams = {100, 100, 1, 1};
     water.constants.surfaceParams = {0.85f, 0.5f, 0.02f, 5};
     water.constants.timeParams = {1, 1, 1, 2};
     water.adaptivePatchLod = water.farOceanEnabled = true;
     // Seven leaves force mixed stitch groups so the first Submit runs during traversal.
-    water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 2; water.patchLod.maxPatches = 7;
+    water.patchLod.cellsPerPatch = 4;
+    water.patchLod.maxDepth = 2;
+    water.patchLod.maxPatches = 7;
     std::array<renderer::WaterVertex, 25> vertices{};
     for (uint32_t z = 0; z <= 4; ++z)
         for (uint32_t x = 0; x <= 4; ++x) {
@@ -862,21 +987,27 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
     }
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    context.renderInputs = scene; context.width = context.height = 64; context.frustumCullingEnabled = false;
+    context.renderInputs = scene;
+    context.width = context.height = 64;
+    context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     renderer::SurfacePatchSurface surface;
-    surface.minHeight = -water.margin.vertical; surface.maxHeight = water.margin.vertical;
+    surface.minHeight = -water.margin.vertical;
+    surface.maxHeight = water.margin.vertical;
     surface.horizontalDisplacement = water.margin.horizontal;
     renderer::SurfacePatchView view;
-    view.cameraPosition = camera.m_position; view.cameraForward = camera.GetForward().Normalized();
+    view.cameraPosition = camera.m_position;
+    view.cameraForward = camera.GetForward().Normalized();
     view.projectionScalePixels = std::abs(camera.GetProjectionMatrix().m[1][1]) * context.height * 0.5f;
-    view.viewportHeight = context.height; view.minProjectionDistance = (std::max)(camera.m_near, 0.001f);
+    view.viewportHeight = context.height;
+    view.minProjectionDistance = (std::max)(camera.m_near, 0.001f);
     view.orthographic = camera.m_projection == renderer::ProjectionMode::Orthographic;
     view.includeCulledPatches = true;
     renderer::SurfacePatchSelectionCacheOwner owner;
@@ -897,7 +1028,8 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
         nearPlan = selected;
     }
     scene->EditView().water.front().constants.timeParams.w = 7;
-    backend.draws.clear(); backend.submittedCalls.clear();
+    backend.draws.clear();
+    backend.submittedCalls.clear();
     bool evicted = false;
     const std::weak_ptr<const renderer::RenderInputs> replacedScene = scene;
     backend.afterSubmit = [&] {
@@ -940,15 +1072,18 @@ TEST_F(WaterFarRenderPassTest, PersistentHorizonPlanKeepsFreshTimeAndSurvivesSam
         ASSERT_NE(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
     const std::weak_ptr<const renderer::RenderInputs> retiredScene = scene;
-    context.renderInputs.reset(); scene.reset();
+    context.renderInputs.reset();
+    scene.reset();
     EXPECT_TRUE(retiredScene.expired());
     ++key.sceneGeneration;
     {
         const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
         EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
     }
-    colorCopy.Release(resources); depthCopy.Release(resources);
-    resources.Lifetime().Reset(); key.resourceEpoch = resources.Lifetime().CurrentEpoch();
+    colorCopy.Release(resources);
+    depthCopy.Release(resources);
+    resources.Lifetime().Reset();
+    key.resourceEpoch = resources.Lifetime().CurrentEpoch();
     {
         const auto lease = owner.Borrow(key, context.surfacePatchSelectionCache);
         EXPECT_EQ(context.surfacePatchSelectionCache.FindOwned(surface, water.patchLod, view), nullptr);
@@ -963,7 +1098,9 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         FarPassRenderer backend;
         renderer::ResourceManager resources(backend);
         renderer::Camera camera;
-        camera.m_position = {0, 5, -20}; camera.LookAt({0, 0, 0}); camera.m_far = 200;
+        camera.m_position = {0, 5, -20};
+        camera.LookAt({0, 0, 0});
+        camera.m_far = 200;
         renderer::RenderSettings settings;
         settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
         renderer::RenderPassHandles handles;
@@ -971,7 +1108,8 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         (void)atlas.Ensure(resources, 64, 64, renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, true, true});
         (void)interfaceMask.Ensure(resources, 64, 64, renderer::RenderTargetDesc{1, renderer::Format::RGBA32F, true, true});
         ASSERT_TRUE(atlas.IsValid() && interfaceMask.IsValid());
-        handles.waterMediumAtlasRT = &atlas; handles.waterInterfaceRT = &interfaceMask;
+        handles.waterMediumAtlasRT = &atlas;
+        handles.waterInterfaceRT = &interfaceMask;
         handles.waterMediumBodies = {{0, 0, 0, {-50, -50, 50, 50}}, {1, 0, 0, {-50, -50, 50, 50}}};
         handles.waterMediumTileResolution = 32;
         handles.waterMediumBodyCount = 2;
@@ -982,11 +1120,14 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         ASSERT_TRUE(handles.waterMediumTable.IsValid() && handles.selectionMaskPSO.IsValid());
         auto scene = std::make_shared<renderer::RenderInputs>();
         renderer::RenderWaterInput water;
-        water.aabbMin = {-50, 0, -50}; water.aabbMax = {50, 0, 50};
+        water.aabbMin = {-50, 0, -50};
+        water.aabbMax = {50, 0, 50};
         water.constants.worldMatrix = math::Matrix4::Identity();
         water.constants.timeParams.w = 13;
         water.selected = water.adaptivePatchLod = true;
-        water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 0; water.patchLod.maxPatches = 1;
+        water.patchLod.cellsPerPatch = 4;
+        water.patchLod.maxDepth = 0;
+        water.patchLod.maxPatches = 1;
         std::array<renderer::WaterVertex, 25> vertices{};
         water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
         backend.watchedVertices = water.patchVertexBuffer;
@@ -996,7 +1137,8 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         water.patchIndexCounts[0] = static_cast<uint32_t>(indices.size());
         scene->EditView().water = {water, water};
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-        context.renderInputs = scene; context.width = context.height = 64;
+        context.renderInputs = scene;
+        context.width = context.height = 64;
         context.frustumCullingEnabled = false;
         context.waterMediumPlanned = context.waterInterfacePlanned = context.selectionOutlineEnabled = true;
         const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
@@ -1018,27 +1160,41 @@ TEST_F(WaterFarRenderPassTest, AuxiliaryPassesPinTheirWaterInputsAcrossSnapshotR
         renderer::PassBuilder builder;
         renderer::WaterMediumAtlasPass atlasPass;
         renderer::WaterInterfacePass interfacePass;
-        if (mode == 0) atlasPass.Setup(builder, context);
-        if (mode == 1) interfacePass.Setup(builder, context);
-        if (mode == 2) builder.Read("WaterMediumAtlas");
+        if (mode == 0) {
+            atlasPass.Setup(builder, context);
+        }
+        if (mode == 1) {
+            interfacePass.Setup(builder, context);
+        }
+        if (mode == 2) {
+            builder.Read("WaterMediumAtlas");
+        }
         renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), "WaterSnapshotLifetime", &context.outsideGraphBlackboard);
         context.passResources = &passResources;
-        if (mode == 0) atlasPass.Execute(passResources, context);
-        if (mode == 1) interfacePass.Execute(passResources, context);
-        if (mode == 2) renderer::WaterSelectionMaskSystem(context);
+        if (mode == 0) {
+            atlasPass.Execute(passResources, context);
+        }
+        if (mode == 1) {
+            interfacePass.Execute(passResources, context);
+        }
+        if (mode == 2) {
+            renderer::WaterSelectionMaskSystem(context);
+        }
         backend.afterSubmit = {};
         EXPECT_TRUE(replaced);
         EXPECT_TRUE(retired.expired());
         ASSERT_EQ(backend.draws.size(), 2u);
         for (const auto& draw : backend.draws) EXPECT_FLOAT_EQ(draw.timeParams.w, 13);
-        atlas.Release(resources); interfaceMask.Release(resources);
+        atlas.Release(resources);
+        interfaceMask.Release(resources);
     }
 }
 
 /// @brief Continuous height field columns cull across tiles without closing holes or underground views.
 TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithoutClosingHolesOrUndergroundViews)
 {
-    FarPassRenderer backend; renderer::ResourceManager resources(backend);
+    FarPassRenderer backend;
+    renderer::ResourceManager resources(backend);
     const auto makeTile = [&](bool mountain) {
         renderer::RenderTerrainInput terrain;
         auto geometry = std::make_shared<renderer::TerrainOcclusionGeometry>();
@@ -1046,7 +1202,9 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
         for (uint32_t z = 0; z < 5; ++z) for (uint32_t x = 0; x < 5; ++x) {
             const float height = mountain ? float(z * 2) : 0;
             geometry->heights.push_back(height);
-            renderer::Vertex vertex; vertex.position = {float(x * 2),height,float(z * 2)}; vertices.push_back(vertex);
+            renderer::Vertex vertex;
+            vertex.position = {float(x * 2), height, float(z * 2)};
+            vertices.push_back(vertex);
         }
         for (uint16_t z = 0; z < 4; ++z) for (uint16_t x = 0; x < 4; ++x) {
             const uint16_t a = z * 5 + x, b = a + 5, c = a + 1, d = b + 1;
@@ -1055,42 +1213,61 @@ TEST_F(WaterFarRenderPassTest, ContinuousHeightFieldColumnsCullAcrossTilesWithou
         geometry->indices[1] = geometry->indices[2] = geometry->indices[0];
         geometry->columns.push_back({{0,mountain ? 4.0f : 0.0f,8,8},mountain ? 4.0f : 0.0f});
         renderer::RenderTerrainPatch patch;
-        patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMax = {8,mountain ? 8.0f : 0.0f,8}; patch.occlusion = geometry;
+        patch.gpuPatch = {0, 0, 5, 5, 5, 5, 2, 0};
+        patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
+        patch.occlusion = geometry;
         patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),vertices.size() * sizeof(renderer::Vertex),sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < 3; ++lod) {
             const std::vector<uint32_t> indices(geometry->indices[lod].begin(),geometry->indices[lod].end());
             patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(),uint32_t(indices.size()));
             patch.indexCountLOD[lod] = uint32_t(indices.size());
         }
-        terrain.chunkWorldSize = 8; terrain.constants.worldMatrix = math::Matrix4::Identity();
-        terrain.constants.worldMatrix.m[0][3] = -4; terrain.constants.worldMatrix.m[2][3] = mountain ? 0.0f : -8.0f;
+        terrain.chunkWorldSize = 8;
+        terrain.constants.worldMatrix = math::Matrix4::Identity();
+        terrain.constants.worldMatrix.m[0][3] = -4;
+        terrain.constants.worldMatrix.m[2][3] = mountain ? 0.0f : -8.0f;
         terrain.patches.push_back(patch);
         return std::pair{terrain,geometry};
     };
     auto foreground = makeTile(false), mountain = makeTile(true);
-    auto scene = std::make_shared<renderer::RenderInputs>(); scene->EditView().terrains = {foreground.first,mountain.first};
-    renderer::Camera camera; camera.m_position = {0,2,-4}; camera.LookAt({0,2,10});
-    camera.m_projection = renderer::ProjectionMode::Perspective; camera.m_orthoHeight = 20; camera.m_far = 100;
-    renderer::RenderSettings settings; renderer::RenderPassHandles handles;
+    auto scene = std::make_shared<renderer::RenderInputs>();
+    scene->EditView().terrains = {foreground.first, mountain.first};
+    renderer::Camera camera;
+    camera.m_position = {0, 2, -4};
+    camera.LookAt({0, 2, 10});
+    camera.m_projection = renderer::ProjectionMode::Perspective;
+    camera.m_orthoHeight = 20;
+    camera.m_far = 100;
+    renderer::RenderSettings settings;
+    renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{},{backend,resources,camera,settings,{},UINT32_MAX,handles}};
-    context.renderInputs = scene; context.occlusionCullingEnabled = true;
-    renderer::OcclusionCuller culler; context.occlusionCuller = &culler;
+    context.renderInputs = scene;
+    context.occlusionCullingEnabled = true;
+    renderer::OcclusionCuller culler;
+    context.occlusionCuller = &culler;
     backend.cpuFrameWaits = 0;
-    culler.Reset(camera); renderer::RasterTerrainOccluders(context);
+    culler.Reset(camera);
+    renderer::RasterTerrainOccluders(context);
     EXPECT_EQ(backend.cpuFrameWaits, 0u);
     EXPECT_FALSE(culler.TestAndRaster({-1,3,20},0.05f));
     EXPECT_TRUE(culler.TestAndRaster({-1,10,20},0.05f));
-    camera.m_position.y = -1; camera.LookAt({0,-1,10});
-    culler.Reset(camera); renderer::RasterTerrainOccluders(context);
+    camera.m_position.y = -1;
+    camera.LookAt({0, -1, 10});
+    culler.Reset(camera);
+    renderer::RasterTerrainOccluders(context);
     EXPECT_TRUE(culler.TestAndRaster({-1,3,20},0.05f));
-    camera.m_position.y = 2; camera.LookAt({0,2,10});
+    camera.m_position.y = 2;
+    camera.LookAt({0, 2, 10});
     for (size_t lod = 0; lod < 3; ++lod) {
-        auto& indices = mountain.second->indices[lod]; indices.erase(indices.begin() + 30,indices.begin() + 36);
-        auto& patch = scene->EditView().terrains[1].patches[0]; patch.indexCountLOD[lod] = uint32_t(indices.size());
+        auto& indices = mountain.second->indices[lod];
+        indices.erase(indices.begin() + 30, indices.begin() + 36);
+        auto& patch = scene->EditView().terrains[1].patches[0];
+        patch.indexCountLOD[lod] = uint32_t(indices.size());
         const std::vector<uint32_t> gpu(indices.begin(),indices.end());
         patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(gpu.data(),uint32_t(gpu.size()));
     }
-    culler.Reset(camera); renderer::RasterTerrainOccluders(context);
+    culler.Reset(camera);
+    renderer::RasterTerrainOccluders(context);
     EXPECT_TRUE(culler.TestAndRaster({-1,3,20},0.05f));
     // 視点を平地に置き、遠景の二本の遮蔽列の間から見える配置を確認する。
     auto distantScene = std::make_shared<renderer::RenderInputs>();
@@ -1128,7 +1305,8 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
         }
     } restore;
     ASSERT_TRUE(profiler::Profiler::RequestCaptureFilter({"General", "ViewOcclusion::Terrain"}));
-    profiler::Profiler::SetEnabled(false); profiler::Profiler::SetEnabled(true);
+    profiler::Profiler::SetEnabled(false);
+    profiler::Profiler::SetEnabled(true);
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     const auto makeTile = [&](bool mountain) {
@@ -1138,7 +1316,8 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
         for (uint32_t z = 0; z < 5; ++z) for (uint32_t x = 0; x < 5; ++x) {
             const float height = mountain ? float(z * 2) : 0;
             geometry->heights.push_back(height);
-            renderer::Vertex vertex; vertex.position = {float(x * 2), height, float(z * 2)};
+            renderer::Vertex vertex;
+            vertex.position = {float(x * 2), height, float(z * 2)};
             vertices.push_back(vertex);
         }
         for (uint16_t z = 0; z < 4; ++z) for (uint16_t x = 0; x < 4; ++x) {
@@ -1148,7 +1327,8 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
         geometry->indices[1] = geometry->indices[2] = geometry->indices[0];
         geometry->columns.assign(5, {{0, mountain ? 4.0f : 0.0f, 8, 8}, mountain ? 4.0f : 0.0f});
         renderer::RenderTerrainPatch patch;
-        patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
+        patch.gpuPatch = {0, 0, 5, 5, 5, 5, 2, 0};
+        patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
         patch.occlusion = geometry;
         patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
         for (size_t lod = 0; lod < 3; ++lod) {
@@ -1156,22 +1336,31 @@ TEST_F(WaterFarRenderPassTest, ReusesImmutableHeightFieldProofAcrossViewMasksAnd
             patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
             patch.indexCountLOD[lod] = uint32_t(indices.size());
         }
-        terrain.chunkWorldSize = 8; terrain.constants.worldMatrix = math::Matrix4::Identity();
-        terrain.constants.worldMatrix.m[0][3] = -4; terrain.constants.worldMatrix.m[2][3] = mountain ? 0.0f : -8.0f;
+        terrain.chunkWorldSize = 8;
+        terrain.constants.worldMatrix = math::Matrix4::Identity();
+        terrain.constants.worldMatrix.m[0][3] = -4;
+        terrain.constants.worldMatrix.m[2][3] = mountain ? 0.0f : -8.0f;
         terrain.patches.push_back(patch);
         return terrain;
     };
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     snapshot->EditView().terrains = {makeTile(false), makeTile(true)};
-    renderer::Camera camera; camera.m_position = {0,2,-4}; camera.LookAt({0,2,10}); camera.m_far = 100;
-    renderer::RenderSettings settings; renderer::RenderPassHandles handles;
+    renderer::Camera camera;
+    camera.m_position = {0, 2, -4};
+    camera.LookAt({0, 2, 10});
+    camera.m_far = 100;
+    renderer::RenderSettings settings;
+    renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::OcclusionCuller culler;
-    context.renderInputs = snapshot; context.occlusionCuller = &culler; context.occlusionCullingEnabled = true;
+    context.renderInputs = snapshot;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
     const auto capture = [&](uint32_t mask, float chunkSize) {
         context.cullingMask = mask;
         for (auto& terrain : snapshot->EditView().terrains) terrain.chunkWorldSize = chunkSize;
-        resources.Lifetime().AdvanceFrame(); culler.Reset(camera);
+        resources.Lifetime().AdvanceFrame();
+        culler.Reset(camera);
         profiler::Profiler::BeginFrame();
         renderer::RasterTerrainOccluders(context);
         profiler::Profiler::EndFrame();
@@ -1242,7 +1431,10 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::Camera camera;
-    camera.m_fovY = 60; camera.m_aspect = 1; camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_fovY = 60;
+    camera.m_aspect = 1;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     auto actual = std::make_unique<renderer::OcclusionCuller>();
     auto reference = std::make_unique<renderer::OcclusionCuller>();
     std::vector<math::Vector4> actualRows(renderer::OcclusionCuller::kGpuRows);
@@ -1292,8 +1484,10 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
         auto snapshot = std::make_shared<renderer::RenderInputs>();
         snapshot->EditView().terrains = {makeTile(false), makeTile(true)};
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-        context.renderInputs = snapshot; context.occlusionCuller = actual.get();
-        context.occlusionCullingEnabled = true; context.frustumCullingEnabled = false;
+        context.renderInputs = snapshot;
+        context.occlusionCuller = actual.get();
+        context.occlusionCullingEnabled = true;
+        context.frustumCullingEnabled = false;
         context.width = context.height = 128;
         const math::Vector3 low{offset - 2, 0, offset + 4}, high{offset + 2, 4.0f - 0.01f, offset + 6};
         const math::Vector3 center{offset, high.y * 0.5f, offset + 5};
@@ -1311,13 +1505,16 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
                 SCOPED_TRACE("eye side=" + std::to_string(side));
                 camera.m_position = eyes[plane];
                 float& coordinate = plane < 2 ? camera.m_position.x : plane < 4 ? camera.m_position.z : camera.m_position.y;
-                if (side) coordinate = std::nextafter(coordinate, side < 0 ? -POSITIVE_INFINITY : POSITIVE_INFINITY);
+                if (side) {
+                    coordinate = std::nextafter(coordinate, side < 0 ? -POSITIVE_INFINITY : POSITIVE_INFINITY);
+                }
                 camera.LookAt(center);
                 // Every eye stays inside the continuous tile footprint and above its near-plane surface, so no outside-camera column clipping is needed.
                 const auto hidden = camera.m_position + (center - camera.m_position) * 3.0f;
                 for (size_t jitter = 0; jitter < JITTERS.size(); ++jitter) {
                     SCOPED_TRACE("jitter=" + std::to_string(jitter));
-                    context.taaJitterNdcX = JITTERS[jitter].x; context.taaJitterNdcY = JITTERS[jitter].y;
+                    context.taaJitterNdcX = JITTERS[jitter].x;
+                    context.taaJitterNdcY = JITTERS[jitter].y;
                     renderer::PrepareViewOcclusion(context);
                     ASSERT_TRUE(renderer::IsViewOcclusionCurrent(context));
                     reference->Reset(camera, context.taaJitterNdcX, context.taaJitterNdcY);
@@ -1326,7 +1523,8 @@ TEST_F(WaterFarRenderPassTest, HeightFieldBoxFacesPreserveTheSixFaceDepthReferen
                         reference->RasterQuad(vertices[face[0]], vertices[face[1]], vertices[face[2]], vertices[face[3]]);
                     ASSERT_FALSE(reference->TestAndRaster(hidden, 0.01f));
                     EXPECT_FALSE(actual->TestAndRaster(hidden, 0.01f));
-                    actual->CopyGpuRows(actualRows); reference->CopyGpuRows(referenceRows);
+                    actual->CopyGpuRows(actualRows);
+                    reference->CopyGpuRows(referenceRows);
                     // Compare the GPU payload bitwise so even one altered depth cell fails the reference contract.
                     const auto mismatch = std::mismatch(actualRows.begin() + 9, actualRows.end(), referenceRows.begin() + 9,
                         [](const math::Vector4& current, const math::Vector4& expected) {
@@ -1350,7 +1548,10 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::Camera camera;
-    camera.m_fovY = 60; camera.m_aspect = 1; camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_fovY = 60;
+    camera.m_aspect = 1;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     auto actual = std::make_unique<renderer::OcclusionCuller>();
     auto reference = std::make_unique<renderer::OcclusionCuller>();
     std::vector<math::Vector4> actualRows(renderer::OcclusionCuller::kGpuRows);
@@ -1378,10 +1579,14 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
                 geometry->indices[0].insert(geometry->indices[0].end(),{a,b,c,c,b,d});
             }
             geometry->indices[1] = geometry->indices[2] = geometry->indices[0];
-            if (mountain) geometry->columns.assign(columns.begin(),columns.end());
-            else geometry->columns.push_back({{0,0,8,8},0});
+            if (mountain) {
+                geometry->columns.assign(columns.begin(), columns.end());
+            } else {
+                geometry->columns.push_back({{0, 0, 8, 8}, 0});
+            }
             renderer::RenderTerrainPatch patch;
-            patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMax = {8,mountain ? 8.0f : 0.0f,8};
+            patch.gpuPatch = {0, 0, 5, 5, 5, 5, 2, 0};
+            patch.aabbMax = {8, mountain ? 8.0f : 0.0f, 8};
             patch.occlusion = geometry;
             patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(),vertices.size() * sizeof(renderer::Vertex),sizeof(renderer::Vertex));
             for (size_t lod = 0; lod < 3; ++lod) {
@@ -1389,7 +1594,8 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
                 patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(),uint32_t(indices.size()));
                 patch.indexCountLOD[lod] = uint32_t(indices.size());
             }
-            terrain.chunkWorldSize = 8; terrain.constants.worldMatrix = math::Matrix4::Identity();
+            terrain.chunkWorldSize = 8;
+            terrain.constants.worldMatrix = math::Matrix4::Identity();
             terrain.constants.worldMatrix.m[0][3] = offset - 4;
             terrain.constants.worldMatrix.m[2][3] = offset + (mountain ? 0.0f : -8.0f);
             terrain.patches.push_back(patch);
@@ -1398,8 +1604,10 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
         auto snapshot = std::make_shared<renderer::RenderInputs>();
         snapshot->EditView().terrains = {makeTile(false),makeTile(true)};
         renderer::RenderPassContext context{{},{backend,resources,camera,settings,{},UINT32_MAX,handles}};
-        context.renderInputs = snapshot; context.occlusionCuller = actual.get();
-        context.occlusionCullingEnabled = true; context.frustumCullingEnabled = false;
+        context.renderInputs = snapshot;
+        context.occlusionCuller = actual.get();
+        context.occlusionCullingEnabled = true;
+        context.frustumCullingEnabled = false;
         context.width = context.height = 128;
         // Four columns fit in one unsplit BVH leaf; both rear columns stay below the sloped surface and behind the first column.
         for (float eyeShift : {-0.25f,0.0f,0.25f}) {
@@ -1408,7 +1616,8 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
             camera.LookAt({offset,2,offset + 5});
             for (const auto jitter : JITTERS) {
                 SCOPED_TRACE("jitter=" + std::to_string(jitter.x) + "," + std::to_string(jitter.y));
-                context.taaJitterNdcX = jitter.x; context.taaJitterNdcY = jitter.y;
+                context.taaJitterNdcX = jitter.x;
+                context.taaJitterNdcY = jitter.y;
                 renderer::PrepareViewOcclusion(context);
                 ASSERT_TRUE(renderer::IsViewOcclusionCurrent(context));
                 reference->Reset(camera,jitter.x,jitter.y);
@@ -1417,7 +1626,9 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
                     const auto& item = columns[column];
                     const math::Vector3 low{item.rectangle.x + offset - 4,0,item.rectangle.y + offset};
                     const math::Vector3 high{item.rectangle.z + offset - 4,item.minimumHeight - 0.01f,item.rectangle.w + offset};
-                    if (column != 0) ASSERT_FALSE(reference->TestAabb(low,high));
+                    if (column != 0) {
+                        ASSERT_FALSE(reference->TestAabb(low, high));
+                    }
                     const std::array<math::Vector3,8> vertices{{{low.x,low.y,low.z}, {high.x,low.y,low.z},
                         {high.x,high.y,low.z}, {low.x,high.y,low.z}, {low.x,low.y,high.z},
                         {high.x,low.y,high.z}, {high.x,high.y,high.z}, {low.x,high.y,high.z}}};
@@ -1428,7 +1639,8 @@ TEST_F(WaterFarRenderPassTest, OverlappingHeightFieldColumnsPreserveTheSixFaceDe
                 ASSERT_FALSE(reference->TestAndRaster({offset,2,offset + 20},0.05f));
                 EXPECT_FALSE(actual->TestAndRaster({offset,2,offset + 20},0.05f));
                 EXPECT_TRUE(actual->TestAndRaster({offset,12,offset + 20},0.05f));
-                actual->CopyGpuRows(actualRows); reference->CopyGpuRows(referenceRows);
+                actual->CopyGpuRows(actualRows);
+                reference->CopyGpuRows(referenceRows);
                 const auto mismatch = std::mismatch(actualRows.begin() + 9,actualRows.end(),referenceRows.begin() + 9,
                     [](const math::Vector4& current,const math::Vector4& expected) {
                         return std::memcmp(&current,&expected,sizeof(current)) == 0;
@@ -1483,12 +1695,17 @@ TEST_F(WaterFarRenderPassTest, HeightFieldCacheRejectsInternalChunkCracksAndReco
     }
     snapshot->EditView().terrains.push_back(std::move(terrain));
     renderer::Camera camera;
-    camera.m_position = {2,4,2}; camera.LookAt({12,4,2}); camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_position = {2, 4, 2};
+    camera.LookAt({12, 4, 2});
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::OcclusionCuller culler;
-    context.renderInputs = snapshot; context.occlusionCuller = &culler; context.occlusionCullingEnabled = true;
+    context.renderInputs = snapshot;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
     const auto visible = [&] {
         culler.Reset(camera);
         renderer::RasterTerrainOccluders(context);
@@ -1560,12 +1777,16 @@ TEST_F(WaterFarRenderPassTest, HeightFieldColumnsRespectSelectedLodDrawCountsAnd
     auto snapshot = std::make_shared<renderer::RenderInputs>();
     snapshot->EditView().terrains = {foreground.first, mountain.first};
     renderer::Camera camera;
-    camera.m_position = {0,2,-4}; camera.LookAt({0,2,10}); camera.m_far = 100;
+    camera.m_position = {0, 2, -4};
+    camera.LookAt({0, 2, 10});
+    camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::OcclusionCuller culler;
-    context.renderInputs = snapshot; context.occlusionCuller = &culler; context.occlusionCullingEnabled = true;
+    context.renderInputs = snapshot;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
     const auto visible = [&] {
         culler.Reset(camera);
         renderer::RasterTerrainOccluders(context);
@@ -1654,7 +1875,9 @@ TEST_F(WaterFarRenderPassTest, OrthographicParallelRaysDoNotUsePerspectiveHeight
     geometry->columns.push_back({{0,12,4,36},1});
     renderer::RenderTerrainPatch patch;
     patch.gpuPatch = {0,0,COLUMNS,ROWS,COLUMNS,ROWS,1,0};
-    patch.aabbMin = {}; patch.aabbMax = {4,1,48}; patch.occlusion = geometry;
+    patch.aabbMin = {};
+    patch.aabbMax = {4, 1, 48};
+    patch.occlusion = geometry;
     patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), vertices.size() * sizeof(renderer::Vertex), sizeof(renderer::Vertex));
     for (size_t lod = 0; lod < 3; ++lod) {
         const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
@@ -1664,18 +1887,25 @@ TEST_F(WaterFarRenderPassTest, OrthographicParallelRaysDoNotUsePerspectiveHeight
     terrain.patches.push_back(patch);
     snapshot->EditView().terrains.push_back(std::move(terrain));
     renderer::Camera camera;
-    camera.m_position = {2,2,-16}; camera.LookAt({2,1.75f,-6});
+    camera.m_position = {2, 2, -16};
+    camera.LookAt({2, 1.75f, -6});
     camera.m_projection = renderer::ProjectionMode::Orthographic;
-    camera.m_orthoHeight = 1.6f; camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_orthoHeight = 1.6f;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     const math::Vector3 visible{2,0.5f,16};
     const auto clip = camera.GetViewProjection() * math::Vector4{visible,1};
-    ASSERT_GT(clip.x / clip.w, -1.0f); ASSERT_LT(clip.x / clip.w, 1.0f);
-    ASSERT_GT(clip.y / clip.w, -1.0f); ASSERT_LT(clip.y / clip.w, 1.0f);
+    ASSERT_GT(clip.x / clip.w, -1.0f);
+    ASSERT_LT(clip.x / clip.w, 1.0f);
+    ASSERT_GT(clip.y / clip.w, -1.0f);
+    ASSERT_LT(clip.y / clip.w, 1.0f);
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
     renderer::OcclusionCuller culler;
-    context.renderInputs = snapshot; context.occlusionCuller = &culler; context.occlusionCullingEnabled = true;
+    context.renderInputs = snapshot;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
 
     culler.Reset(camera);
     renderer::RasterTerrainOccluders(context);
@@ -1690,9 +1920,12 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     renderer::Camera camera;
-    camera.m_position = {0, 2, -10}; camera.LookAt({0, 2, 10});
+    camera.m_position = {0, 2, -10};
+    camera.LookAt({0, 2, 10});
     camera.m_projection = renderer::ProjectionMode::Orthographic;
-    camera.m_orthoHeight = 20; camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_orthoHeight = 20;
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     auto scene = std::make_shared<renderer::RenderInputs>();
@@ -1707,8 +1940,11 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
     }
     geometry->indices[1] = geometry->indices[2] = geometry->indices[0];
     renderer::RenderTerrainPatch patch;
-    patch.gpuPatch = {0,0,5,5,5,5,2,0}; patch.aabbMin = {}; patch.aabbMax = {8,8,8};
-    patch.occlusion = geometry; patch.indexCountLOD.fill(uint32_t(geometry->indices[0].size()));
+    patch.gpuPatch = {0, 0, 5, 5, 5, 5, 2, 0};
+    patch.aabbMin = {};
+    patch.aabbMax = {8, 8, 8};
+    patch.occlusion = geometry;
+    patch.indexCountLOD.fill(uint32_t(geometry->indices[0].size()));
     std::vector<renderer::Vertex> vertices;
     for (uint32_t z = 0; z < 5; ++z) {
         for (uint32_t x = 0; x < 5; ++x) {
@@ -1722,27 +1958,38 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
         const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
         patch.indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
     }
-    renderer::RenderTerrainInput terrain; terrain.constants.worldMatrix = math::Matrix4::Identity();
-    terrain.constants.worldMatrix.m[0][3] = -4; terrain.chunkWorldSize = 8;
-    terrain.patches.push_back(patch); scene->EditView().terrains.push_back(terrain);
+    renderer::RenderTerrainInput terrain;
+    terrain.constants.worldMatrix = math::Matrix4::Identity();
+    terrain.constants.worldMatrix.m[0][3] = -4;
+    terrain.chunkWorldSize = 8;
+    terrain.patches.push_back(patch);
+    scene->EditView().terrains.push_back(terrain);
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    context.renderInputs = scene; renderer::OcclusionCuller culler; context.occlusionCuller = &culler;
+    context.renderInputs = scene;
+    renderer::OcclusionCuller culler;
+    context.occlusionCuller = &culler;
     context.occlusionCullingEnabled = true;
-    culler.Reset(camera); renderer::RasterTerrainOccluders(context);
+    culler.Reset(camera);
+    renderer::RasterTerrainOccluders(context);
     EXPECT_FALSE(culler.TestAndRaster({-1,3,40},0.05f));
     EXPECT_TRUE(culler.TestAndRaster({-1,12,40},0.05f));
     EXPECT_TRUE(culler.TestAndRaster({-1,3,-2},0.05f));
     const auto savedCamera = camera;
     const auto savedWorld = scene->EditView().terrains[0].constants.worldMatrix;
     camera.m_projection = renderer::ProjectionMode::Perspective;
-    camera.m_position = {0,2,0}; camera.LookAt({0,2,10}); camera.m_far = 16000;
+    camera.m_position = {0, 2, 0};
+    camera.LookAt({0, 2, 10});
+    camera.m_far = 16000;
     auto& world = scene->EditView().terrains[0].constants.worldMatrix;
     world.m[0][0] = world.m[1][1] = world.m[2][2] = 128;
-    world.m[0][3] = -512; world.m[2][3] = 3000;
-    culler.Reset(camera); renderer::RasterTerrainOccluders(context);
+    world.m[0][3] = -512;
+    world.m[2][3] = 3000;
+    culler.Reset(camera);
+    renderer::RasterTerrainOccluders(context);
     EXPECT_FALSE(culler.TestAndRaster({0,450,6000},3));
     EXPECT_TRUE(culler.TestAndRaster({0,2000,6000},3));
-    camera = savedCamera; world = savedWorld;
+    camera = savedCamera;
+    world = savedWorld;
     for (size_t lod = 0; lod < terrain.LODCount(); ++lod) {
         auto& indices = geometry->indices[lod];
         indices.erase(indices.begin() + 30, indices.begin() + 36);
@@ -1752,7 +1999,8 @@ TEST_F(WaterFarRenderPassTest, TerrainOcclusionBridgesInternalTessellationButPre
         const std::vector<uint32_t> indices(geometry->indices[lod].begin(), geometry->indices[lod].end());
         scene->EditView().terrains[0].patches[0].indexBufferLOD[lod] = resources.Buffers().CreateIndex(indices.data(), uint32_t(indices.size()));
     }
-    culler.Reset(camera); renderer::RasterTerrainOccluders(context);
+    culler.Reset(camera);
+    renderer::RasterTerrainOccluders(context);
     EXPECT_TRUE(culler.TestAndRaster({-1,3,40},0.05f));
 }
 
@@ -1773,10 +2021,12 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
     patch.indexBuffer = resources.Buffers().CreateIndex(indices.data(), static_cast<uint32_t>(indices.size()));
     patch.indexCount = static_cast<uint32_t>(indices.size());
-    patch.aabbMin = {-2.0f, 0.0f, 2.0f}; patch.aabbMax = {2.0f, 0.0f, 6.0f};
+    patch.aabbMin = {-2.0f, 0.0f, 2.0f};
+    patch.aabbMax = {2.0f, 0.0f, 6.0f};
     backend.watchedVertices = patch.vertexBuffer;
     renderer::RenderWaterInput river;
-    river.aabbMin = patch.aabbMin; river.aabbMax = patch.aabbMax;
+    river.aabbMin = patch.aabbMin;
+    river.aabbMax = patch.aabbMax;
     river.constants.worldMatrix = math::Matrix4::Identity();
     river.constants.normalParams = {4.0f, 4.0f, 1.0f, 1.0f};
     river.constants.riverHorizonCaps[0] = {0.0f, 4.0f, 12.0f, 0.0f};
@@ -1789,10 +2039,12 @@ TEST_F(WaterFarRenderPassTest, RiverHandoffUsesTheOceanOnlyWhenItsViewDrawsIt)
     auto scene = std::make_shared<renderer::RenderInputs>();
     scene->EditView().water = {river, sea};
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    context.renderInputs = scene; context.width = context.height = 64;
+    context.renderInputs = scene;
+    context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
     renderer::PassBuilder builder;
     pass.Setup(builder, context);
@@ -1817,15 +2069,19 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     FarPassRenderer backend;
     renderer::ResourceManager resources(backend);
     renderer::Camera camera;
-    camera.m_position = {0, 1, 0}; camera.LookAt({0, 1, 10});
-    camera.m_near = 0.1f; camera.m_far = 100;
+    camera.m_position = {0, 1, 0};
+    camera.LookAt({0, 1, 10});
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
     renderer::RenderSettings settings;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy; handles.waterSceneDepthRT = &depthCopy;
+    handles.waterSceneColorRT = &colorCopy;
+    handles.waterSceneDepthRT = &depthCopy;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
-    water.aabbMin = {-1, 0, 10}; water.aabbMax = {1, 0, 12};
+    water.aabbMin = {-1, 0, 10};
+    water.aabbMax = {1, 0, 12};
     water.constants.worldMatrix = math::Matrix4::Identity();
     water.constants.normalParams = {2, 2, 1, 1};
     water.constants.surfaceParams = {0.85f, 0.5f, 0.02f, 5};
@@ -1833,51 +2089,73 @@ TEST_F(WaterFarRenderPassTest, OccludedRiverPatchesSkipSubmissionAndKeepDisplace
     const std::array<uint32_t, 6> indices{0, 2, 1, 1, 2, 3};
     renderer::RenderWaterPatch patch;
     patch.vertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
-    patch.indexBuffer = resources.Buffers().CreateIndex(indices.data(), 6); patch.indexCount = 6;
-    patch.aabbMin = water.aabbMin; patch.aabbMax = water.aabbMax;
+    patch.indexBuffer = resources.Buffers().CreateIndex(indices.data(), 6);
+    patch.indexCount = 6;
+    patch.aabbMin = water.aabbMin;
+    patch.aabbMax = water.aabbMax;
     backend.watchedVertices = patch.vertexBuffer;
-    water.patches.push_back(patch); scene->EditView().water.push_back(water);
+    water.patches.push_back(patch);
+    scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
-    context.renderInputs = scene; context.width = context.height = 64;
+    context.renderInputs = scene;
+    context.width = context.height = 64;
     context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
-    renderer::PassBuilder builder; pass.Setup(builder, context);
+    renderer::PassBuilder builder;
+    pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
     ASSERT_FALSE(backend.draws.empty());
     renderer::OcclusionCuller culler;
-    context.occlusionCuller = &culler; context.occlusionCullingEnabled = true;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
     renderer::PrepareViewOcclusion(context);
     culler.RasterQuad({-10, -10, 2}, {-10, 10, 2}, {10, 10, 2}, {10, -10, 2});
-    backend.draws.clear(); pass.Execute(passResources, context);
-    EXPECT_TRUE(backend.draws.empty()); EXPECT_EQ(context.statsOcclusionCulled, 1);
+    backend.draws.clear();
+    pass.Execute(passResources, context);
+    EXPECT_TRUE(backend.draws.empty());
+    EXPECT_EQ(context.statsOcclusionCulled, 1);
     scene->EditView().water.front().margin.vertical = 20;
     pass.Execute(passResources, context);
     EXPECT_FALSE(backend.draws.empty());
     scene->EditView().water.front().margin = {};
-    backend.draws.clear(); culler.Reset(camera); pass.Execute(passResources, context);
+    backend.draws.clear();
+    culler.Reset(camera);
+    pass.Execute(passResources, context);
     EXPECT_FALSE(backend.draws.empty());
 }
 
 /// @brief Adaptive ocean and horizon patches use occlusion and reappear for the next view.
 TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReappearForTheNextView)
 {
-    FarPassRenderer backend; renderer::ResourceManager resources(backend);
+    FarPassRenderer backend;
+    renderer::ResourceManager resources(backend);
     renderer::Camera camera;
-    camera.m_position = {0,1,0}; camera.LookAt({0,1,10}); camera.m_near = 0.1f; camera.m_far = 100;
-    renderer::RenderSettings settings; settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
-    renderer::RenderPassHandles handles; renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy; handles.waterSceneDepthRT = &depthCopy;
+    camera.m_position = {0, 1, 0};
+    camera.LookAt({0, 1, 10});
+    camera.m_near = 0.1f;
+    camera.m_far = 100;
+    renderer::RenderSettings settings;
+    settings.geometryDrawMode = renderer::GeometryDrawMode::CPU;
+    renderer::RenderPassHandles handles;
+    renderer::SizedRenderTarget colorCopy, depthCopy;
+    handles.waterSceneColorRT = &colorCopy;
+    handles.waterSceneDepthRT = &depthCopy;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
-    water.aabbMin = {-1,0,10}; water.aabbMax = {1,0,12};
+    water.aabbMin = {-1, 0, 10};
+    water.aabbMax = {1, 0, 12};
     water.constants.worldMatrix = math::Matrix4::Identity();
-    water.constants.normalParams = {2,2,1,1}; water.constants.surfaceParams = {0.85f,0.5f,0.02f,5};
+    water.constants.normalParams = {2, 2, 1, 1};
+    water.constants.surfaceParams = {0.85f, 0.5f, 0.02f, 5};
     water.adaptivePatchLod = true;
-    water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 4; water.patchLod.maxPatches = 64;
+    water.patchLod.cellsPerPatch = 4;
+    water.patchLod.maxDepth = 4;
+    water.patchLod.maxPatches = 64;
     const std::array<renderer::WaterVertex,25> vertices{};
     water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
@@ -1889,31 +2167,43 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
     }
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{},{backend,resources,camera,settings,{},UINT32_MAX,handles}};
-    context.renderInputs = scene; context.width = context.height = 64; context.frustumCullingEnabled = false;
+    context.renderInputs = scene;
+    context.width = context.height = 64;
+    context.frustumCullingEnabled = false;
     const auto hdr = resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR",hdr); context.resourceRegistry.BindTarget("ShadowMap",hdr);
-    renderer::WaterRenderPass pass; renderer::PassBuilder builder; pass.Setup(builder,context);
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    renderer::WaterRenderPass pass;
+    renderer::PassBuilder builder;
+    pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
-    renderer::OcclusionCuller culler; context.occlusionCuller = &culler;
+    renderer::OcclusionCuller culler;
+    context.occlusionCuller = &culler;
     for (bool farOcean : {false,true}) {
         SCOPED_TRACE(farOcean);
         scene->EditView().water.front().farOceanEnabled = farOcean;
-        context.occlusionCullingEnabled = false; backend.draws.clear(); backend.drawSnapshots.clear();
+        context.occlusionCullingEnabled = false;
+        backend.draws.clear();
+        backend.drawSnapshots.clear();
         pass.Execute(passResources,context);
         const auto candidates = context.statsTotalObjects;
         ASSERT_GT(candidates,0);
         if (farOcean) {
-            ASSERT_TRUE(std::any_of(backend.draws.begin(),backend.draws.end(),[](const auto& cb) { return cb.farOceanParams.y > 0.5f; }));
+            ASSERT_TRUE(std::any_of(backend.draws.begin(), backend.draws.end(), [](const auto& cb) { return cb.farOceanParams.y > 0.5f; }));
         }
         context.occlusionCullingEnabled = true;
         renderer::PrepareViewOcclusion(context);
         culler.RasterQuad({-10000,-10000,2},{-10000,10000,2},{10000,10000,2},{10000,-10000,2});
         context.statsTotalObjects = context.statsOcclusionCulled = 0;
-        backend.draws.clear(); pass.Execute(passResources,context);
+        backend.draws.clear();
+        pass.Execute(passResources, context);
         EXPECT_GT(context.statsOcclusionCulled, 0);
-        if (!farOcean) EXPECT_TRUE(backend.draws.empty());
-        culler.Reset(camera); context.statsTotalObjects = context.statsOcclusionCulled = 0;
+        if (!farOcean) {
+            EXPECT_TRUE(backend.draws.empty());
+        }
+        culler.Reset(camera);
+        context.statsTotalObjects = context.statsOcclusionCulled = 0;
         pass.Execute(passResources,context);
         EXPECT_EQ(context.statsOcclusionCulled,0);
         EXPECT_EQ(context.statsTotalObjects,candidates);
@@ -1924,39 +2214,54 @@ TEST_F(WaterFarRenderPassTest, AdaptiveOceanAndHorizonPatchesUseOcclusionAndReap
 /// @brief GPU candidates outside the CPU view do not increase occlusion statistics.
 TEST_F(WaterFarRenderPassTest, GpuCandidatesOutsideTheCpuViewDoNotIncreaseOcclusionStatistics)
 {
-    FarPassRenderer backend; backend.supportsIndirect=true;
+    FarPassRenderer backend;
+    backend.supportsIndirect = true;
     renderer::ResourceManager resources(backend);
     renderer::Camera camera;
-    camera.m_position={0,1,0}; camera.LookAt({0,1,10}); camera.m_near=0.1f; camera.m_far=10;
-    renderer::RenderSettings settings; settings.geometryDrawMode=renderer::GeometryDrawMode::GPU_INDIRECT;
+    camera.m_position = {0, 1, 0};
+    camera.LookAt({0, 1, 10});
+    camera.m_near = 0.1f;
+    camera.m_far = 10;
+    renderer::RenderSettings settings;
+    settings.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy,depthCopy;
-    handles.waterSceneColorRT=&colorCopy; handles.waterSceneDepthRT=&depthCopy;
+    handles.waterSceneColorRT = &colorCopy;
+    handles.waterSceneDepthRT = &depthCopy;
     auto scene=std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
-    water.aabbMin={-1,0,20}; water.aabbMax={1,0,22};
+    water.aabbMin = {-1, 0, 20};
+    water.aabbMax = {1, 0, 22};
     water.constants.worldMatrix=math::Matrix4::Identity();
-    water.constants.normalParams={2,2,1,1}; water.constants.surfaceParams={0.85f,0.5f,0.02f,5};
+    water.constants.normalParams = {2, 2, 1, 1};
+    water.constants.surfaceParams = {0.85f, 0.5f, 0.02f, 5};
     water.adaptivePatchLod=true;
-    water.patchLod.cellsPerPatch=4; water.patchLod.maxDepth=0; water.patchLod.maxPatches=1;
+    water.patchLod.cellsPerPatch = 4;
+    water.patchLod.maxDepth = 0;
+    water.patchLod.maxPatches = 1;
     std::array<renderer::WaterVertex,25> vertices{};
     water.patchVertexBuffer=resources.Buffers().CreateVertex(vertices.data(),sizeof(vertices),sizeof(renderer::WaterVertex));
     backend.watchedVertices=water.patchVertexBuffer;
-    std::vector<uint32_t> indices; ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4,0,indices));
+    std::vector<uint32_t> indices;
+    ASSERT_TRUE(renderer::BuildSurfacePatchIndices(4, 0, indices));
     water.patchIndexBuffers[0]=resources.Buffers().CreateIndex(indices.data(),static_cast<uint32_t>(indices.size()));
     water.patchIndexCounts[0]=static_cast<uint32_t>(indices.size());
     scene->EditView().water.push_back(water);
     renderer::RenderPassContext context{{},{backend,resources,camera,settings,{},~0u,handles}};
-    context.renderInputs=scene; context.width=context.height=64;
+    context.renderInputs = scene;
+    context.width = context.height = 64;
     const auto hdr=resources.RenderTargets().Create(64,64,renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR",hdr); context.resourceRegistry.BindTarget("ShadowMap",hdr);
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::OcclusionCuller culler;
-    context.occlusionCuller=&culler; context.occlusionCullingEnabled=true;
+    context.occlusionCuller = &culler;
+    context.occlusionCullingEnabled = true;
     renderer::PrepareViewOcclusion(context);
     culler.RasterQuad({-10,-10,2},{-10,10,2},{10,10,2},{10,-10,2});
     ASSERT_FALSE(culler.TestAabb(water.aabbMin,water.aabbMax));
     renderer::WaterRenderPass pass;
-    renderer::PassBuilder builder; pass.Setup(builder,context);
+    renderer::PassBuilder builder;
+    pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry,builder.Accesses(),pass.Name(), &context.outsideGraphBlackboard);
     context.passResources=&passResources;
     pass.Execute(passResources,context);
@@ -1974,20 +2279,26 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     backend.failDispatchIndex = 0;
     renderer::ResourceManager resources(backend);
     renderer::Camera camera;
-    camera.m_position = {0, 5, -5}; camera.LookAt({0, 0, 5}); camera.m_far = 100;
+    camera.m_position = {0, 5, -5};
+    camera.LookAt({0, 0, 5});
+    camera.m_far = 100;
     renderer::RenderSettings settings;
     settings.geometryDrawMode = renderer::GeometryDrawMode::GPU_INDIRECT;
     renderer::RenderPassHandles handles;
     renderer::SizedRenderTarget colorCopy, depthCopy;
-    handles.waterSceneColorRT = &colorCopy; handles.waterSceneDepthRT = &depthCopy;
+    handles.waterSceneColorRT = &colorCopy;
+    handles.waterSceneDepthRT = &depthCopy;
     auto scene = std::make_shared<renderer::RenderInputs>();
     renderer::RenderWaterInput water;
-    water.aabbMin = {-1, 0, 4}; water.aabbMax = {1, 0, 6};
+    water.aabbMin = {-1, 0, 4};
+    water.aabbMax = {1, 0, 6};
     water.constants.worldMatrix = math::Matrix4::Identity();
     water.constants.normalParams = {2, 2, 1, 1};
     water.constants.surfaceParams = {0.85f, 0.5f, 0.02f, 5};
     water.adaptivePatchLod = true;
-    water.patchLod.cellsPerPatch = 4; water.patchLod.maxDepth = 0; water.patchLod.maxPatches = 1;
+    water.patchLod.cellsPerPatch = 4;
+    water.patchLod.maxDepth = 0;
+    water.patchLod.maxPatches = 1;
     std::array<renderer::WaterVertex, 25> vertices{};
     water.patchVertexBuffer = resources.Buffers().CreateVertex(vertices.data(), sizeof(vertices), sizeof(renderer::WaterVertex));
     backend.watchedVertices = water.patchVertexBuffer;
@@ -2000,11 +2311,14 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
         scene->EditView().water.push_back(water);
     }
     renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, ~0u, handles}};
-    context.renderInputs = scene; context.width = context.height = 64;
+    context.renderInputs = scene;
+    context.width = context.height = 64;
     const auto hdr = resources.RenderTargets().Create(64, 64, renderer::CameraDepthTargetDesc(1));
-    context.resourceRegistry.BindTarget("HDR", hdr); context.resourceRegistry.BindTarget("ShadowMap", hdr);
+    context.resourceRegistry.BindTarget("HDR", hdr);
+    context.resourceRegistry.BindTarget("ShadowMap", hdr);
     renderer::WaterRenderPass pass;
-    renderer::PassBuilder builder; pass.Setup(builder, context);
+    renderer::PassBuilder builder;
+    pass.Setup(builder, context);
     renderer::PassResources passResources(context.resourceRegistry, builder.Accesses(), pass.Name(), &context.outsideGraphBlackboard);
     context.passResources = &passResources;
     pass.Execute(passResources, context);
@@ -2017,7 +2331,9 @@ TEST_F(WaterFarRenderPassTest, RejectedWaterCullDrawKeepsTheOriginalDrawAndFollo
     EXPECT_FLOAT_EQ(backend.draws[1].timeParams.w, 2.0f);
     std::vector<renderer::DrawCall> waterDraws;
     for (const auto& draw : backend.submittedCalls)
-        if (draw.vertexBuffer == water.patchVertexBuffer) waterDraws.push_back(draw);
+        if (draw.vertexBuffer == water.patchVertexBuffer) {
+            waterDraws.push_back(draw);
+        }
     ASSERT_EQ(waterDraws.size(), 2u);
     EXPECT_FALSE(waterDraws[0].indirectArguments.IsValid());
     EXPECT_TRUE(waterDraws[1].indirectArguments.IsValid());
@@ -2355,7 +2671,9 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
         pass.Execute(passResources, context);
         std::vector<std::pair<uint32_t, uint32_t>> ranges;
         for (const auto& draw : backend.submittedCalls)
-            if (draw.shader == water.shader) ranges.emplace_back(draw.startIndex, draw.indexCount);
+            if (draw.shader == water.shader) {
+                ranges.emplace_back(draw.startIndex, draw.indexCount);
+            }
         return ranges;
     };
     const std::vector<std::pair<uint32_t, uint32_t>> full{{0u, static_cast<uint32_t>(indices.size())}};
@@ -2372,7 +2690,9 @@ TEST_F(WaterFarRenderPassTest, SplineClustersReduceDistantTrianglesAndMatchTheSe
     renderer::WaterSelectionMaskSystem(context);
     std::vector<std::pair<uint32_t, uint32_t>> selection;
     for (const auto& draw : backend.submittedCalls)
-        if (draw.indexBuffer == water.surfaceClusterIndices) selection.emplace_back(draw.startIndex, draw.indexCount);
+        if (draw.indexBuffer == water.surfaceClusterIndices) {
+            selection.emplace_back(draw.startIndex, draw.indexCount);
+        }
     EXPECT_EQ(selection, distant);
     // スプラインに用意した LOD は通常のインデックス描画でも同じ範囲を選ぶ。
     settings.geometryDrawMode = renderer::GeometryDrawMode{};
@@ -2535,16 +2855,35 @@ TEST_F(WaterFarRenderPassTest, RectangleCompositeSpecializationRequiresTheCurren
         handles.waterMediumBodies = {{0, 0, 0, {-20, -20, 20, 20}}};
         auto& input = scene->EditView().water.front();
         switch (condition) {
-        case 1: camera.m_projection = renderer::ProjectionMode::Orthographic; break;
-        case 2: camera.m_position.y = -0.25f; break;
-        case 3: camera.m_position.y = -9.75f; break;
-        case 4: camera.m_position.x = 9.75f; break;
-        case 5: input.constants.terrainInfoParams.x = 1; break;
-        case 6: input.medium.exclusions.push_back({}); break;
-        case 7: input.medium.plumes.push_back({}); break;
-        case 8: handles.waterMediumBodies.push_back(handles.waterMediumBodies.front()); break;
-        case 9: input.medium.analyticRectangle = false; break;
-        default: break;
+        case 1:
+            camera.m_projection = renderer::ProjectionMode::Orthographic;
+            break;
+        case 2:
+            camera.m_position.y = -0.25f;
+            break;
+        case 3:
+            camera.m_position.y = -9.75f;
+            break;
+        case 4:
+            camera.m_position.x = 9.75f;
+            break;
+        case 5:
+            input.constants.terrainInfoParams.x = 1;
+            break;
+        case 6:
+            input.medium.exclusions.push_back({});
+            break;
+        case 7:
+            input.medium.plumes.push_back({});
+            break;
+        case 8:
+            handles.waterMediumBodies.push_back(handles.waterMediumBodies.front());
+            break;
+        case 9:
+            input.medium.analyticRectangle = false;
+            break;
+        default:
+            break;
         }
         backend.drawSnapshots.clear();
         ExecuteUnderwaterComposite(resources, context);
@@ -2552,7 +2891,9 @@ TEST_F(WaterFarRenderPassTest, RectangleCompositeSpecializationRequiresTheCurren
         ASSERT_EQ(backend.drawSnapshots.size(), expectedSpecialization ? 2u : 1u);
         const bool specialized = backend.drawSnapshots.front().shaderPath.find("CompositeWaterRectangle.hlsl") != std::string::npos;
         EXPECT_EQ(specialized, expectedSpecialization);
-        if (expectedSpecialization) EXPECT_FLOAT_EQ(backend.drawSnapshots.back().postproc.underwaterOpticalMode, 3);
+        if (expectedSpecialization) {
+            EXPECT_FLOAT_EQ(backend.drawSnapshots.back().postproc.underwaterOpticalMode, 3);
+        }
     }
 }
 
@@ -2756,7 +3097,9 @@ TEST_F(WaterFarRenderPassTest, CompositeOmitsOpticalVolumeReadWhenPostProcessOrI
         renderer::ResourceManager resources(backend);
         renderer::RenderSettings settings;
         settings.volumetricLight.enabled = overrideOff;
-        if (overrideOff) settings.passOverrides.push_back({ "VolumetricLight", false });
+        if (overrideOff) {
+            settings.passOverrides.push_back({"VolumetricLight", false});
+        }
         renderer::Camera camera;
         renderer::RenderPassHandles handles;
 
@@ -2939,12 +3282,24 @@ TEST_F(WaterFarRenderPassTest, EmptyOrInvalidPostProcessBudgetsNeverDispatchOrPu
         renderer::Camera camera;
         renderer::RenderSettings settings;
         settings.volumetricLight.enabled = true;
-        if (mode == 0) settings.volumetricLight.intensity = 0;
-        if (mode == 1) settings.volumetricLight.steps = 0;
-        if (mode == 2) settings.volumetricLight.maxDist = 0;
-        if (mode == 3) settings.volumetricLight.intensity = std::numeric_limits<float>::quiet_NaN();
-        if (mode == 4) settings.volumetricLight.maxDist = std::numeric_limits<float>::infinity();
-        if (mode == 5) settings.passOverrides.push_back({"VolumetricLight", false});
+        if (mode == 0) {
+            settings.volumetricLight.intensity = 0;
+        }
+        if (mode == 1) {
+            settings.volumetricLight.steps = 0;
+        }
+        if (mode == 2) {
+            settings.volumetricLight.maxDist = 0;
+        }
+        if (mode == 3) {
+            settings.volumetricLight.intensity = std::numeric_limits<float>::quiet_NaN();
+        }
+        if (mode == 4) {
+            settings.volumetricLight.maxDist = std::numeric_limits<float>::infinity();
+        }
+        if (mode == 5) {
+            settings.passOverrides.push_back({"VolumetricLight", false});
+        }
         renderer::RenderPassHandles handles;
         renderer::RenderPassContext context{{}, {backend, resources, camera, settings, {}, UINT32_MAX, handles}};
         ConfigureUnderwaterPassContext(resources, context, true, 1);

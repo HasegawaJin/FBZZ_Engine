@@ -171,7 +171,10 @@ private:
 
 StandalonePlaySession::StandalonePlaySession() : StandalonePlaySession(std::make_unique<OwnedStandaloneProcess>()) {}
 StandalonePlaySession::StandalonePlaySession(std::unique_ptr<IStandalonePlayProcess> process) : m_process(std::move(process)) {}
-StandalonePlaySession::~StandalonePlaySession() { Shutdown(); }
+StandalonePlaySession::~StandalonePlaySession()
+{
+    Shutdown();
+}
 
 void RegisterStandalonePlayOperators(OperatorRegistry& registry)
 {

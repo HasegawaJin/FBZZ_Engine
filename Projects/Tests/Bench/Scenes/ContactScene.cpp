@@ -48,14 +48,20 @@ std::vector<math::Vector3> CubePoints()
 std::unique_ptr<physics::Collider> MakeCollider(ShapeKind kind)
 {
     switch (kind) {
-    case ShapeKind::Sphere:      return std::make_unique<physics::SphereCollider>(1.0f);
-    case ShapeKind::Box:         return std::make_unique<physics::AABBCollider>(
-                                            math::Vector3(1.0f, 1.0f, 1.0f));
-    case ShapeKind::OrientedBox: return std::make_unique<physics::OBBCollider>(
-                                            math::Vector3(1.0f, 1.0f, 1.0f));
-    case ShapeKind::Capsule:     return std::make_unique<physics::CapsuleCollider>(0.5f, 1.0f);
-    case ShapeKind::Cylinder:    return std::make_unique<physics::CylinderCollider>(1.0f, 1.0f);
-    case ShapeKind::Hull:        return std::make_unique<physics::ConvexHullCollider>(CubePoints());
+    case ShapeKind::Sphere:
+        return std::make_unique<physics::SphereCollider>(1.0f);
+    case ShapeKind::Box:
+        return std::make_unique<physics::AABBCollider>(
+            math::Vector3(1.0f, 1.0f, 1.0f));
+    case ShapeKind::OrientedBox:
+        return std::make_unique<physics::OBBCollider>(
+            math::Vector3(1.0f, 1.0f, 1.0f));
+    case ShapeKind::Capsule:
+        return std::make_unique<physics::CapsuleCollider>(0.5f, 1.0f);
+    case ShapeKind::Cylinder:
+        return std::make_unique<physics::CylinderCollider>(1.0f, 1.0f);
+    case ShapeKind::Hull:
+        return std::make_unique<physics::ConvexHullCollider>(CubePoints());
     }
     return nullptr;
 }
@@ -216,7 +222,9 @@ public:
 
         // 触った結果をこのフレームのうちに反映する。次フレームまで待つと、
         // スライダーを動かしている間だけ «1 つ前の答え» を見ることになる。
-        if (dirty) Sync();
+        if (dirty) {
+            Sync();
+        }
 
         ImGui::Separator();
         const bool boundsOverlap = m_a.collider->GetAABB().Overlaps(m_b.collider->GetAABB());
@@ -254,8 +262,11 @@ public:
                 ImGui::TableNextColumn();
                 // 押し出す向きが «B から A» を向いているか。数値で見えないと判断できない。
                 const float agreement = math::Vector3::Dot(contact.normal, bToA);
-                if (agreement >= 0.0f) ImGui::TextUnformatted("B→A");
-                else ImGui::TextColored({ 1.0f, 0.36f, 0.41f, 1.0f }, "逆向き");
+                if (agreement >= 0.0f) {
+                    ImGui::TextUnformatted("B→A");
+                } else {
+                    ImGui::TextColored({1.0f, 0.36f, 0.41f, 1.0f}, "逆向き");
+                }
             }
             ImGui::EndTable();
         }
@@ -375,6 +386,9 @@ private:
 
 } // namespace
 
-std::unique_ptr<BenchScene> MakeContactScene() { return std::make_unique<ContactScene>(); }
+std::unique_ptr<BenchScene> MakeContactScene()
+{
+    return std::make_unique<ContactScene>();
+}
 
 } // namespace fbzz::bench

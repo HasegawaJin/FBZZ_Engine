@@ -19,24 +19,38 @@ namespace fbzz::editor {
 namespace {
 using scene::ManagedScriptAdapter;
 using scene::ManagedScriptRuntime;
-std::string Text(const OpData& data, std::string_view key) { const auto* value = data.Find(key); return value && value->IsString() ? value->AsString() : std::string{}; }
+std::string Text(const OpData& data, std::string_view key)
+{
+    const auto* value = data.Find(key);
+    return value && value->IsString() ? value->AsString() : std::string{};
+}
 bool Number(std::string_view text, uint64_t& value) {
     return util::ParseInteger(text, value);
 }
 ManagedScriptAdapter* Find(scene::Scene& source, const std::string& guid, const std::string& saved) {
     auto* owner = source.FindByGuid(guid);
     auto* scripts = owner ? owner->GetComponent<scene::ScriptComponent>() : nullptr;
-    if (scripts) for (auto& entry : scripts->scripts) if (entry.savedScriptId == saved && !entry.m_pendingRemoval) return ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
+    if (scripts) {
+        for (auto& entry : scripts->scripts) {
+            if (entry.savedScriptId == saved && !entry.m_pendingRemoval) {
+                return ManagedScriptRuntime::Instance().FindAdapter(entry.script.get());
+            }
+        }
+    }
     return nullptr;
 }
 bool Host(scene::ManagedBridgeOp op, uint64_t generation, uint64_t instance, uint64_t token, std::string_view input,
     OpData* output = nullptr, uint64_t* resultToken = nullptr, const std::vector<ManagedScriptAdapter*>* adapters = nullptr)
 {
-    scene::ManagedBridgeRequest request; request.op = op; request.generation = generation; request.instanceId = instance;
+    scene::ManagedBridgeRequest request;
+    request.op = op;
+    request.generation = generation;
+    request.instanceId = instance;
     request.integer = static_cast<int64_t>(token);
     request.input = input.data();
     request.inputBytes = static_cast<uint32_t>(input.size());
-    scene::ManagedBridgeReply reply; std::string encoded;
+    scene::ManagedBridgeReply reply;
+    std::string encoded;
     const bool ok = adapters ? ManagedScriptRuntime::Instance().DispatchPreparedSettings(*adapters, request, reply) : ManagedScriptRuntime::Instance().Dispatch(request, reply, output ? &encoded : nullptr);
     if (!ok || reply.status != scene::ManagedBridgeStatus::OK) {
         return false;
@@ -77,8 +91,11 @@ void DrawValue(const OpData& value, int depth = 0) {
         ImGui::Text("%.9g", value.AsDouble());
     } else if (value.IsString()) {
         ImGui::TextWrapped("%s", value.AsString().c_str());
-    } else if (value.IsArray()) { for (const auto& item : value.AsArray()) DrawValue(item, depth + 1); }
-    else if (value.IsObject()) {
+    } else if (value.IsArray()) {
+        for (const auto& item : value.AsArray()) {
+            DrawValue(item, depth + 1);
+        }
+    } else if (value.IsObject()) {
         if (value.Find("$deferred")) {
             ImGui::TextDisabled("大きな値 / ページで確認できます");
         } else if (const auto* reference = value.Find("$go")) {
@@ -107,10 +124,13 @@ void DrawPage(const OpData& page) {
     }
 }
 int64_t ReviewOffset() {
-    auto* storage = ImGui::GetStateStorage(); const uint64_t low = static_cast<uint32_t>(storage->GetInt(ImGui::GetID("offset.low")));
+    auto* storage = ImGui::GetStateStorage();
+    const uint64_t low = static_cast<uint32_t>(storage->GetInt(ImGui::GetID("offset.low")));
     const uint64_t high = static_cast<uint32_t>(storage->GetInt(ImGui::GetID("offset.high")));
     int64_t offset = static_cast<int64_t>(low | (high << 32));
-    ImGui::SetNextItemWidth(180.0f); ImGui::InputScalar("開始位置", ImGuiDataType_S64, &offset); return std::max<int64_t>(0, offset);
+    ImGui::SetNextItemWidth(180.0f);
+    ImGui::InputScalar("開始位置", ImGuiDataType_S64, &offset);
+    return std::max<int64_t>(0, offset);
 }
 void StoreReviewOffset(int64_t offset) {
     const uint64_t value = static_cast<uint64_t>(std::max<int64_t>(0, offset));
@@ -125,8 +145,18 @@ void ReviewNavigation(const OpData& page, int64_t offset, const char* nextKey = 
     if (more) {
         next = marker->AsInt64();
     }
-    ImGui::BeginDisabled(offset == 0); if (ImGui::SmallButton("前の16件")) offset = std::max<int64_t>(0, offset - 16); ImGui::EndDisabled(); ImGui::SameLine();
-    ImGui::BeginDisabled(!more); if (ImGui::SmallButton("次のページ")) offset = next; ImGui::EndDisabled(); StoreReviewOffset(offset);
+    ImGui::BeginDisabled(offset == 0);
+    if (ImGui::SmallButton("前の16件")) {
+        offset = std::max<int64_t>(0, offset - 16);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!more);
+    if (ImGui::SmallButton("次のページ")) {
+        offset = next;
+    }
+    ImGui::EndDisabled();
+    StoreReviewOffset(offset);
 }
 OpResult Capture(OpContext& c, const OpData& selection) {
     auto* play = c.ctx.playMode;
@@ -195,7 +225,13 @@ OpResult Capture(OpContext& c, const OpData& selection) {
                 return OpResult::Err("BAD_CAPTURE_PAGE", "参照 page が進みませんでした");
             }
             OpData references = OpData::MakeObject();
-            for (const auto& item : items->AsArray()) { const auto* identity = item.Find("identity"); if (!identity) return OpResult::Err("BAD_CAPTURE_PAGE", "参照 identity がありません"); references.Set(Text(item, "path"), *identity); }
+            for (const auto& item : items->AsArray()) {
+                const auto* identity = item.Find("identity");
+                if (!identity) {
+                    return OpResult::Err("BAD_CAPTURE_PAGE", "参照 identity がありません");
+                }
+                references.Set(Text(item, "path"), *identity);
+            }
             OpData mappings;
             if (!draft->births->MapReferences(*play->ParkedEditScene(), *c.ctx.activeScene, references, mappings, diagnostic)) {
                 draft->diagnostic = diagnostic;
@@ -261,7 +297,8 @@ OpResult Prepare(OpContext& c, PlaySettingsAdoptionDraft& draft) {
         Host(scene::ManagedBridgeOp::DISCARD_SETTINGS, draft.preparedGeneration, 0, draft.preparedHostToken, {});
         draft.preparedHostToken = 0;
     }
-    std::vector<ManagedScriptAdapter*> adapters; OpData targets = OpData::MakeArray(), addresses = OpData::MakeArray();
+    std::vector<ManagedScriptAdapter*> adapters;
+    OpData targets = OpData::MakeArray(), addresses = OpData::MakeArray();
     for (const auto& target : draft.targets) {
         ManagedScriptAdapter* adapter = nullptr;
         std::string diagnostic;
@@ -309,13 +346,21 @@ OpResult Prepare(OpContext& c, PlaySettingsAdoptionDraft& draft) {
     return InvokeOperator(c.ctx, "script.configure.import_prepared", args);
 }
 } // namespace
-PlaySettingsAdoptionDraft::~PlaySettingsAdoptionDraft() { Consume(); }
+PlaySettingsAdoptionDraft::~PlaySettingsAdoptionDraft()
+{
+    Consume();
+}
 void PlaySettingsAdoptionDraft::Consume() {
     if (preparedHostToken) {
         Host(scene::ManagedBridgeOp::DISCARD_SETTINGS, preparedGeneration, 0, preparedHostToken, {});
         preparedHostToken = 0;
     }
-    for (auto& target : targets) if (target.captureId) { Host(scene::ManagedBridgeOp::MANAGE_SETTINGS_ADOPTION, 0, 0, target.captureId, R"({"action":"discard"})"); target.captureId = 0; }
+    for (auto& target : targets) {
+        if (target.captureId) {
+            Host(scene::ManagedBridgeOp::MANAGE_SETTINGS_ADOPTION, 0, 0, target.captureId, R"({"action":"discard"})");
+            target.captureId = 0;
+        }
+    }
     consumed = true;
 }
 void RegisterPlaySettingsAdoptionOperators(OperatorRegistry& registry) {
@@ -362,20 +407,30 @@ void RegisterPlaySettingsAdoptionOperators(OperatorRegistry& registry) {
             return OpResult::Err("BAD_REVIEW", "targetIndex が範囲外です");
         }
         OpData request = OpData::MakeObject();
-        for (const auto& [key, value] : options->AsObject()) if (key != "targetIndex") request.Set(key, value);
-        std::string input; if (!WriteOpDataJson(request, input)) return OpResult::Err("BAD_REVIEW", "Review 指定を変換できません"); OpData output;
+        for (const auto& [key, value] : options->AsObject()) {
+            if (key != "targetIndex") {
+                request.Set(key, value);
+            }
+        }
+        std::string input;
+        if (!WriteOpDataJson(request, input)) {
+            return OpResult::Err("BAD_REVIEW", "Review 指定を変換できません");
+        }
+        OpData output;
         if (!Host(scene::ManagedBridgeOp::MANAGE_SETTINGS_ADOPTION, 0, 0, draft->targets[index].captureId, input, &output)) {
             return OpResult::Err("REVIEW_FAILED", ManagedScriptRuntime::Instance().LastDiagnostic());
         }
         return OpResult::Data(std::move(output));
-    }; registry.Register(std::move(review));
+    };
+    registry.Register(std::move(review));
     EditorOperator prepare;
     prepare.id = "script.play_changes.prepare";
     prepare.label = "Prepare Captured Play Settings";
     prepare.category = "Script";
     prepare.kind = OpKind::Action;
     prepare.params = {{"adoptionId", OpParamType::String, "保持した候補 ID", true}};
-    prepare.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode) return OpResult::Err("BAD_ADOPTION", "候補 ID が不正です"); auto draft = c.ctx.playMode->FindAdoptionDraft(id); return draft ? Prepare(c, *draft) : OpResult::Err("EXPIRED_ADOPTION", "候補が破棄されています"); };
+    prepare.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode){ return OpResult::Err("BAD_ADOPTION", "候補 ID が不正です");
+} auto draft = c.ctx.playMode->FindAdoptionDraft(id); return draft ? Prepare(c, *draft) : OpResult::Err("EXPIRED_ADOPTION", "候補が破棄されています"); };
     registry.Register(std::move(prepare));
     EditorOperator discard;
     discard.id = "script.play_changes.discard";
@@ -383,7 +438,8 @@ void RegisterPlaySettingsAdoptionOperators(OperatorRegistry& registry) {
     discard.category = "Script";
     discard.kind = OpKind::Action;
     discard.params = {{"adoptionId", OpParamType::String, "保持した候補 ID", true}};
-    discard.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode) return OpResult::Err("BAD_ADOPTION", "候補 ID が不正です"); c.ctx.playMode->DiscardAdoptionDraft(id); return OpResult::Ok(); };
+    discard.exec = [](OpContext& c, const OpArgs& args) { uint64_t id = 0; if (!Number(args.GetString("adoptionId"), id) || !c.ctx.playMode){ return OpResult::Err("BAD_ADOPTION", "候補 ID が不正です");
+} c.ctx.playMode->DiscardAdoptionDraft(id); return OpResult::Ok(); };
     registry.Register(std::move(discard));
 }
 void DrawPlaySettingsAdoptionReview(EditorContext& context) {
@@ -394,18 +450,38 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
     ImGui::SeparatorText("保持した Play 設定");
     uint64_t discard = 0;
     for (const auto& draft : context.playMode->AdoptionDrafts()) {
-        ImGui::PushID(std::to_string(draft->id).c_str()); ImGui::Text("候補 %llu / %zu Script%s", static_cast<unsigned long long>(draft->id), draft->targets.size(), draft->consumed ? " / 採用済み" : "");
+        ImGui::PushID(std::to_string(draft->id).c_str());
+        ImGui::Text("候補 %llu / %zu Script%s", static_cast<unsigned long long>(draft->id), draft->targets.size(), draft->consumed ? " / 採用済み" : "");
         if (!draft->diagnostic.empty()) {
             ImGui::TextWrapped("%s", draft->diagnostic.c_str());
         }
         ImGui::BeginDisabled(!context.playMode->IsInEditor() || draft->consumed || !draft->referenceProofReady);
-        if (ImGui::Button("確認・正規化")) { OpArgs args; args.Set("adoptionId", std::to_string(draft->id)); auto result = InvokeOperator(context, "script.play_changes.prepare", args); draft->diagnostic = result.ok ? "" : result.message; }
-        ImGui::SameLine(); ImGui::BeginDisabled(draft->plan.empty());
-        if (ImGui::Button("元の Edit へ採用")) { OpArgs args; args.Set("plan", draft->plan); auto result = InvokeOperator(context, "script.configure.apply", args); if (!result.ok) draft->diagnostic = result.message; }
-        ImGui::EndDisabled(); ImGui::EndDisabled(); ImGui::SameLine(); if (ImGui::Button("破棄")) discard = draft->id;
+        if (ImGui::Button("確認・正規化")) {
+            OpArgs args;
+            args.Set("adoptionId", std::to_string(draft->id));
+            auto result = InvokeOperator(context, "script.play_changes.prepare", args);
+            draft->diagnostic = result.ok ? "" : result.message;
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(draft->plan.empty());
+        if (ImGui::Button("元の Edit へ採用")) {
+            OpArgs args;
+            args.Set("plan", draft->plan);
+            auto result = InvokeOperator(context, "script.configure.apply", args);
+            if (!result.ok) {
+                draft->diagnostic = result.message;
+            }
+        }
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("破棄")) {
+            discard = draft->id;
+        }
         if (!draft->consumed && ImGui::TreeNode("保持値を確認")) {
             for (size_t target = 0; target < draft->targets.size(); ++target) {
-                ImGui::PushID(static_cast<int>(target)); const int64_t pathOffset = ReviewOffset();
+                ImGui::PushID(static_cast<int>(target));
+                const int64_t pathOffset = ReviewOffset();
                 OpData options = OpData::MakeObject();
                 options.Set("targetIndex", static_cast<int64_t>(target));
                 options.Set("action", "paths");
@@ -447,7 +523,8 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
         }
         if (!draft->plan.empty() && !draft->consumed && ImGui::TreeNode("補正後の変更を確認")) {
             for (size_t targetIndex = 0; targetIndex < draft->targets.size(); targetIndex++) {
-                ImGui::PushID(static_cast<int>(targetIndex)); const int64_t offset = ReviewOffset();
+                ImGui::PushID(static_cast<int>(targetIndex));
+                const int64_t offset = ReviewOffset();
                 OpData options = OpData::MakeObject();
                 options.Set("mode", "changes");
                 options.Set("targetIndex", static_cast<int64_t>(targetIndex));
@@ -473,7 +550,12 @@ void DrawPlaySettingsAdoptionReview(EditorContext& context) {
                             options.Set("wireBytes", 8192);
                             query.Set("options", options);
                             const auto value = InvokeOperator(context, "script.configure.review", query);
-                            if (value.ok) if (const auto* page = value.data.Find("page")) { DrawPage(*page); ReviewNavigation(*page, valueOffset); }
+                            if (value.ok) {
+                                if (const auto* page = value.data.Find("page")) {
+                                    DrawPage(*page);
+                                    ReviewNavigation(*page, valueOffset);
+                                }
+                            }
                             if (!value.ok) {
                                 ImGui::TextWrapped("%s", value.message.c_str());
                             }

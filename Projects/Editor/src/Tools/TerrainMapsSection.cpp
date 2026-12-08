@@ -147,7 +147,8 @@ void TerrainMapsSection::Draw(EditorContext& context, scene::GameObject* target,
     }
     if (m_mapOverlay != MapOverlay::OFF) {
         ImGui::TextColored({0.27f, 0.57f, 1.0f, 1.0f}, "0   Low");
-        ImGui::SameLine(); ImGui::TextColored({1.0f, 0.86f, 0.27f, 1.0f}, "High   1");
+        ImGui::SameLine();
+        ImGui::TextColored({1.0f, 0.86f, 0.27f, 1.0f}, "High   1");
     }
     ImGui::TextWrapped("Preview how terrain shape controls ground materials and placement density.");
     bool changed = ImGui::Combo("Map", &m_mapChannel, TERRAIN_MAP_NAMES.data(), static_cast<int>(TERRAIN_MAP_NAMES.size()));

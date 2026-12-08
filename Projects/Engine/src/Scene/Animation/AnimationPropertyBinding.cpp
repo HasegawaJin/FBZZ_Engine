@@ -348,8 +348,10 @@ void RestoreMaterialProperty(GameObject& target,
     // 演出が付けた override は、演出が終わったら跡形もなく消えるのが正しい。
     if (!hadOverride) {
         overrides.erase(track.propertyName);
+    } else {
+        overrides[track.propertyName] = values;
     }
-    else              overrides[track.propertyName] = values;
+
     if (edit.Commit(slot) == asset::detail::MaterialAuthoringCommitResult::CONFLICT)
         FBZZ_LOG_WARN("Animation material restoration conflicted with a newer edit: %s", track.propertyName.c_str());
 }

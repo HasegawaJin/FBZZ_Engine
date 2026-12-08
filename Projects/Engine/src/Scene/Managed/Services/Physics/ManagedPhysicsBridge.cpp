@@ -26,7 +26,10 @@ namespace {
 static_assert(sizeof(math::Vector3) == 12);
 
 bool Normalizable(const math::Quaternion& value)
-{ const float length = value.Length(); return IsFinite(value) && std::isfinite(length) && !math::NearlyZero(length); }
+{
+    const float length = value.Length();
+    return IsFinite(value) && std::isfinite(length) && !math::NearlyZero(length);
+}
 
 bool Invertible(const math::Quaternion& value)
 {
@@ -41,10 +44,14 @@ bool IsFinite(const Transform& value)
 }
 
 bool Near(float actual, float expected)
-{ return std::abs(actual - expected) <= math::EPSILON * std::max(1.0f, std::abs(expected)); }
+{
+    return std::abs(actual - expected) <= math::EPSILON * std::max(1.0f, std::abs(expected));
+}
 
 bool Near(const math::Vector3& actual, const math::Vector3& expected)
-{ return Near(actual.x, expected.x) && Near(actual.y, expected.y) && Near(actual.z, expected.z); }
+{
+    return Near(actual.x, expected.x) && Near(actual.y, expected.y) && Near(actual.z, expected.z);
+}
 
 math::Vector3 Vector(const ManagedBridgeRequest& request) { return {request.x, request.y, request.z}; }
 
@@ -61,7 +68,9 @@ ManagedBridgeStatus ReplyVector(ManagedBridgeReply& reply, const math::Vector3& 
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     reply.valueKind = ManagedValueKind::VECTOR3;
-    reply.x = value.x; reply.y = value.y; reply.z = value.z;
+    reply.x = value.x;
+    reply.y = value.y;
+    reply.z = value.z;
     return ManagedBridgeStatus::OK;
 }
 
@@ -70,13 +79,15 @@ ManagedBridgeStatus ReplyScalar(ManagedBridgeReply& reply, float value)
     if (!std::isfinite(value)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    reply.valueKind = ManagedValueKind::FLOAT; reply.x = value;
+    reply.valueKind = ManagedValueKind::FLOAT;
+    reply.x = value;
     return ManagedBridgeStatus::OK;
 }
 
 ManagedBridgeStatus ReplyFlag(ManagedBridgeReply& reply, bool value)
 {
-    reply.valueKind = ManagedValueKind::BOOL; reply.integer = value ? 1 : 0;
+    reply.valueKind = ManagedValueKind::BOOL;
+    reply.integer = value ? 1 : 0;
     return ManagedBridgeStatus::OK;
 }
 
@@ -87,28 +98,34 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
         if (!IsFinite(Vector(request))) {
             return false;
         }
-        body.SetVelocity(Vector(request)); return true;
+        body.SetVelocity(Vector(request));
+        return true;
     case ManagedPhysicsBodyValue::ANGULAR_VELOCITY:
         if (!IsFinite(Vector(request))) {
             return false;
         }
-        body.SetAngularVelocity(Vector(request)); return true;
+        body.SetAngularVelocity(Vector(request));
+        return true;
     case ManagedPhysicsBodyValue::MASS:
         if (!std::isfinite(request.x) || request.x < 0.0f
             || (request.x > 0.0f && !std::isfinite(1.0f / request.x))) {
             return false;
         }
-        body.SetMass(request.x); return true;
+        body.SetMass(request.x);
+        return true;
     case ManagedPhysicsBodyValue::GRAVITY_SCALE:
         if (!std::isfinite(request.x)) {
             return false;
         }
-        body.m_gravityScale = request.x; return true;
+        body.m_gravityScale = request.x;
+        return true;
     case ManagedPhysicsBodyValue::IS_STATIC:
         if (request.x != 0.0f && request.x != 1.0f) {
             return false;
         }
-        body.m_isStatic = request.x == 1.0f; body.SetMass(body.GetMass()); return true;
+        body.m_isStatic = request.x == 1.0f;
+        body.SetMass(body.GetMass());
+        return true;
     case ManagedPhysicsBodyValue::LINEAR_DRAG:
     case ManagedPhysicsBodyValue::ANGULAR_DRAG:
     case ManagedPhysicsBodyValue::CCD_RADIUS:
@@ -118,10 +135,11 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
         }
         if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::LINEAR_DRAG)) {
             body.m_linearDrag = request.x;
-        }
-        else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::ANGULAR_DRAG)) body.m_angularDrag = request.x;
-        else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::CCD_RADIUS)) body.m_ccdRadius = request.x;
-        else {
+        } else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::ANGULAR_DRAG)) {
+            body.m_angularDrag = request.x;
+        } else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::CCD_RADIUS)) {
+            body.m_ccdRadius = request.x;
+        } else {
             body.SetFlowCoupling(request.x);
         }
         return true;
@@ -129,7 +147,8 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
         if (!std::isfinite(request.x) || request.x < 0.0f || request.x > 8.0f) {
             return false;
         }
-        body.m_timeScale = request.x; return true;
+        body.m_timeScale = request.x;
+        return true;
     case ManagedPhysicsBodyValue::USE_CCD:
     case ManagedPhysicsBodyValue::USE_GRAVITY:
     case ManagedPhysicsBodyValue::ALLOW_SLEEPING:
@@ -138,11 +157,17 @@ bool ApplyWrite(physics::RigidBody& body, const ManagedBridgeRequest& request)
         }
         if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::USE_CCD)) {
             body.m_useCCD = request.x == 1.0f;
+        } else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::USE_GRAVITY)) {
+            body.m_useGravity = request.x == 1.0f;
+        } else {
+            body.m_allowSleeping = request.x == 1.0f;
+            if (!body.m_allowSleeping) {
+                body.WakeUp();
+            }
         }
-        else if (request.index == static_cast<uint32_t>(ManagedPhysicsBodyValue::USE_GRAVITY)) body.m_useGravity = request.x == 1.0f;
-        else { body.m_allowSleeping = request.x == 1.0f; if (!body.m_allowSleeping) body.WakeUp(); }
         return true;
-    default: return false;
+    default:
+        return false;
     }
 }
 
@@ -153,30 +178,51 @@ bool ApplyCommand(physics::RigidBody& body, const ManagedBridgeRequest& request)
     }
     const physics::AxisLock axes{(request.flags & 1u) != 0, (request.flags & 2u) != 0, (request.flags & 4u) != 0};
     switch (static_cast<ManagedPhysicsBodyCommand>(request.index)) {
-    case ManagedPhysicsBodyCommand::FORCE: body.ApplyForce(Vector(request)); return true;
-    case ManagedPhysicsBodyCommand::IMPULSE: body.ApplyImpulse(Vector(request)); return true;
-    case ManagedPhysicsBodyCommand::TORQUE: body.ApplyTorque(Vector(request)); return true;
-    case ManagedPhysicsBodyCommand::ANGULAR_IMPULSE: body.ApplyAngularImpulse(Vector(request)); return true;
+    case ManagedPhysicsBodyCommand::FORCE:
+        body.ApplyForce(Vector(request));
+        return true;
+    case ManagedPhysicsBodyCommand::IMPULSE:
+        body.ApplyImpulse(Vector(request));
+        return true;
+    case ManagedPhysicsBodyCommand::TORQUE:
+        body.ApplyTorque(Vector(request));
+        return true;
+    case ManagedPhysicsBodyCommand::ANGULAR_IMPULSE:
+        body.ApplyAngularImpulse(Vector(request));
+        return true;
     case ManagedPhysicsBodyCommand::FORCE_AT_POINT: {
         const math::Vector3 point = InputVector(request);
         if (!IsFinite(point)) {
             return false;
         }
-        body.ApplyForceAtPoint(Vector(request), point); return true;
+        body.ApplyForceAtPoint(Vector(request), point);
+        return true;
     }
     case ManagedPhysicsBodyCommand::POINT_IMPULSE: {
         const math::Vector3 point = InputVector(request);
         if (!IsFinite(point)) {
             return false;
         }
-        body.ApplyImpulseAtPoint(Vector(request), point); return true;
+        body.ApplyImpulseAtPoint(Vector(request), point);
+        return true;
     }
-    case ManagedPhysicsBodyCommand::WAKE: body.WakeUp(); return true;
-    case ManagedPhysicsBodyCommand::SLEEP: body.Sleep(); return true;
-    case ManagedPhysicsBodyCommand::FREEZE_POSITION: body.SetFreezePosition(axes); return true;
-    case ManagedPhysicsBodyCommand::FREEZE_ROTATION: body.SetFreezeRotation(axes); return true;
-    case ManagedPhysicsBodyCommand::TELEPORT: body.SetPosition(Vector(request)); return true;
-    default: return false;
+    case ManagedPhysicsBodyCommand::WAKE:
+        body.WakeUp();
+        return true;
+    case ManagedPhysicsBodyCommand::SLEEP:
+        body.Sleep();
+        return true;
+    case ManagedPhysicsBodyCommand::FREEZE_POSITION:
+        body.SetFreezePosition(axes);
+        return true;
+    case ManagedPhysicsBodyCommand::FREEZE_ROTATION:
+        body.SetFreezeRotation(axes);
+        return true;
+    case ManagedPhysicsBodyCommand::TELEPORT:
+        body.SetPosition(Vector(request));
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -241,10 +287,14 @@ void CollectColliderOwners(Scene& scene, ColliderOwners& owners)
 void CollectQueryColliderOwners(Scene& scene, ColliderOwners& owners)
 {
     const profiler::ProfileScope ownersBuildScope(profiler::ProfilerMarker{"ManagedPhysicsBridge::Query.OwnersBuild", "PhysicsQuery"});
-    CollectColliderOwners<AabbColliderComponent>(scene,owners); CollectColliderOwners<BoxColliderComponent>(scene,owners);
-    CollectColliderOwners<SphereColliderComponent>(scene,owners); CollectColliderOwners<CapsuleColliderComponent>(scene,owners);
-    CollectColliderOwners<CylinderColliderComponent>(scene,owners); CollectColliderOwners<MeshColliderComponent>(scene,owners);
-    CollectColliderOwners<ConvexHullColliderComponent>(scene,owners); CollectColliderOwners<TerrainColliderComponent>(scene,owners);
+    CollectColliderOwners<AabbColliderComponent>(scene, owners);
+    CollectColliderOwners<BoxColliderComponent>(scene, owners);
+    CollectColliderOwners<SphereColliderComponent>(scene, owners);
+    CollectColliderOwners<CapsuleColliderComponent>(scene, owners);
+    CollectColliderOwners<CylinderColliderComponent>(scene, owners);
+    CollectColliderOwners<MeshColliderComponent>(scene, owners);
+    CollectColliderOwners<ConvexHullColliderComponent>(scene, owners);
+    CollectColliderOwners<TerrainColliderComponent>(scene, owners);
 }
 
 template<typename T>
@@ -286,15 +336,24 @@ void ReleaseInertiaSource(GameObject& target, const physics::Collider* source)
 ColliderComponent* SelectCollider(GameObject& target, uint32_t kind)
 {
     switch (kind) {
-    case 2: return target.GetComponent<BoxColliderComponent>();
-    case 3: return target.GetComponent<SphereColliderComponent>();
-    case 4: return target.GetComponent<CapsuleColliderComponent>();
-    case 15: return target.GetComponent<CylinderColliderComponent>();
-    case 16: return target.GetComponent<AabbColliderComponent>();
-    case 17: return target.GetComponent<MeshColliderComponent>();
-    case 18: return target.GetComponent<ConvexHullColliderComponent>();
-    case 19: return target.GetComponent<TerrainColliderComponent>();
-    default: return nullptr;
+    case 2:
+        return target.GetComponent<BoxColliderComponent>();
+    case 3:
+        return target.GetComponent<SphereColliderComponent>();
+    case 4:
+        return target.GetComponent<CapsuleColliderComponent>();
+    case 15:
+        return target.GetComponent<CylinderColliderComponent>();
+    case 16:
+        return target.GetComponent<AabbColliderComponent>();
+    case 17:
+        return target.GetComponent<MeshColliderComponent>();
+    case 18:
+        return target.GetComponent<ConvexHullColliderComponent>();
+    case 19:
+        return target.GetComponent<TerrainColliderComponent>();
+    default:
+        return nullptr;
     }
 }
 
@@ -316,7 +375,10 @@ Transform* ManagedPhysicsBridge::Shadow(GameObject& target)
     if (index >= m_shadow.size()) {
         return nullptr;
     }
-    if (m_epochs[index] != m_epoch) { m_shadow[index] = target.transform; m_epochs[index] = m_epoch; }
+    if (m_epochs[index] != m_epoch) {
+        m_shadow[index] = target.transform;
+        m_epochs[index] = m_epoch;
+    }
     return &m_shadow[index];
 }
 
@@ -356,7 +418,8 @@ bool ManagedPhysicsBridge::Synchronize(GameObject& target)
         if (!Update(**it)) {
             return false;
         }
-    m_queue.clear(); m_queue.push_back(&target);
+    m_queue.clear();
+    m_queue.push_back(&target);
     for (size_t index = 0; index < m_queue.size(); ++index) {
         GameObject& object = *m_queue[index];
         if (object.GetScene() != scene || scene->GetGameObject(object.GetID()) != &object || !Update(object)) {
@@ -380,9 +443,13 @@ bool ManagedPhysicsBridge::PrepareTeleport(GameObject& target, const math::Vecto
     }
     const size_t slots = target.GetScene()->EntitySlotCount();
     if (m_shadow.size() != slots) {
-        m_shadow.resize(slots); m_epochs.resize(slots);
+        m_shadow.resize(slots);
+        m_epochs.resize(slots);
     }
-    if (++m_epoch == 0) { std::fill(m_epochs.begin(), m_epochs.end(), 0); m_epoch = 1; }
+    if (++m_epoch == 0) {
+        std::fill(m_epochs.begin(), m_epochs.end(), 0);
+        m_epoch = 1;
+    }
     if (!Synchronize(target)) {
         return false;
     }
@@ -468,22 +535,38 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
             return ManagedBridgeStatus::NOT_FOUND;
         }
         switch (selector) {
-        case ManagedPhysicsBodyValue::VELOCITY: return ReplyVector(reply, body->GetVelocity());
-        case ManagedPhysicsBodyValue::ANGULAR_VELOCITY: return ReplyVector(reply, body->GetAngularVelocity());
-        case ManagedPhysicsBodyValue::POSITION: return ReplyVector(reply, body->GetPosition());
-        case ManagedPhysicsBodyValue::MASS: return ReplyScalar(reply, body->GetMass());
-        case ManagedPhysicsBodyValue::GRAVITY_SCALE: return ReplyScalar(reply, body->m_gravityScale);
-        case ManagedPhysicsBodyValue::IS_STATIC: return ReplyFlag(reply, body->IsStatic());
-        case ManagedPhysicsBodyValue::IS_SLEEPING: return ReplyFlag(reply, body->IsSleeping());
-        case ManagedPhysicsBodyValue::LINEAR_DRAG: return ReplyScalar(reply, body->m_linearDrag);
-        case ManagedPhysicsBodyValue::ANGULAR_DRAG: return ReplyScalar(reply, body->m_angularDrag);
-        case ManagedPhysicsBodyValue::CCD_RADIUS: return ReplyScalar(reply, body->m_ccdRadius);
-        case ManagedPhysicsBodyValue::LOCAL_TIME_SCALE: return ReplyScalar(reply, body->m_timeScale);
-        case ManagedPhysicsBodyValue::FLOW_COUPLING: return ReplyScalar(reply, component->flowCoupling);
-        case ManagedPhysicsBodyValue::USE_CCD: return ReplyFlag(reply, body->m_useCCD);
-        case ManagedPhysicsBodyValue::USE_GRAVITY: return ReplyFlag(reply, body->m_useGravity);
-        case ManagedPhysicsBodyValue::ALLOW_SLEEPING: return ReplyFlag(reply, body->m_allowSleeping);
-        default: return ManagedBridgeStatus::INVALID_ARGUMENT;
+        case ManagedPhysicsBodyValue::VELOCITY:
+            return ReplyVector(reply, body->GetVelocity());
+        case ManagedPhysicsBodyValue::ANGULAR_VELOCITY:
+            return ReplyVector(reply, body->GetAngularVelocity());
+        case ManagedPhysicsBodyValue::POSITION:
+            return ReplyVector(reply, body->GetPosition());
+        case ManagedPhysicsBodyValue::MASS:
+            return ReplyScalar(reply, body->GetMass());
+        case ManagedPhysicsBodyValue::GRAVITY_SCALE:
+            return ReplyScalar(reply, body->m_gravityScale);
+        case ManagedPhysicsBodyValue::IS_STATIC:
+            return ReplyFlag(reply, body->IsStatic());
+        case ManagedPhysicsBodyValue::IS_SLEEPING:
+            return ReplyFlag(reply, body->IsSleeping());
+        case ManagedPhysicsBodyValue::LINEAR_DRAG:
+            return ReplyScalar(reply, body->m_linearDrag);
+        case ManagedPhysicsBodyValue::ANGULAR_DRAG:
+            return ReplyScalar(reply, body->m_angularDrag);
+        case ManagedPhysicsBodyValue::CCD_RADIUS:
+            return ReplyScalar(reply, body->m_ccdRadius);
+        case ManagedPhysicsBodyValue::LOCAL_TIME_SCALE:
+            return ReplyScalar(reply, body->m_timeScale);
+        case ManagedPhysicsBodyValue::FLOW_COUPLING:
+            return ReplyScalar(reply, component->flowCoupling);
+        case ManagedPhysicsBodyValue::USE_CCD:
+            return ReplyFlag(reply, body->m_useCCD);
+        case ManagedPhysicsBodyValue::USE_GRAVITY:
+            return ReplyFlag(reply, body->m_useGravity);
+        case ManagedPhysicsBodyValue::ALLOW_SLEEPING:
+            return ReplyFlag(reply, body->m_allowSleeping);
+        default:
+            return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
     }
     if (!fixedUpdate) {
@@ -511,7 +594,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
         if (!candidate.IsFiniteState()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        body->SetPosition(candidate.GetPosition()); body->SetRotation(value->worldRotation);
+        body->SetPosition(candidate.GetPosition());
+        body->SetRotation(value->worldRotation);
         CommitTransforms();
         component->ResetPhysicsSyncState(target.transform.worldPosition, body->GetRotation());
         return ManagedBridgeStatus::OK;
@@ -539,14 +623,16 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunWorld(const physics::World& world,
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     switch (static_cast<ManagedPhysicsWorldValue>(request.index)) {
-    case ManagedPhysicsWorldValue::GRAVITY: return ReplyVector(reply, world.GetGravity());
+    case ManagedPhysicsWorldValue::GRAVITY:
+        return ReplyVector(reply, world.GetGravity());
     case ManagedPhysicsWorldValue::LAYERS_COLLIDE:
         if (!std::isfinite(request.x) || !std::isfinite(request.y) || request.x < 0 || request.x > 31
             || request.y < 0 || request.y > 31 || std::floor(request.x) != request.x || std::floor(request.y) != request.y) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         return ReplyFlag(reply, world.LayersCollide(static_cast<int>(request.x), static_cast<int>(request.y)));
-    default: return ManagedBridgeStatus::INVALID_ARGUMENT;
+    default:
+        return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
 }
 
@@ -566,7 +652,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunRotation(GameObject& target, bool w
         if (!IsFinite(rotation)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        result.values = {rotation.x, rotation.y, rotation.z, rotation.w}; return ManagedBridgeStatus::OK;
+        result.values = {rotation.x, rotation.y, rotation.z, rotation.w};
+        return ManagedBridgeStatus::OK;
     }
     if (!fixedUpdate) {
         return ManagedBridgeStatus::INVALID_SCOPE;
@@ -671,26 +758,48 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         switch (property) {
-        case 0: result.integer = component->enabled ? 1 : 0; break;
-        case 1: result.integer = component->isTrigger ? 1 : 0; break;
-        case 2: result.values = {component->center.x, component->center.y, component->center.z}; break;
+        case 0:
+            result.integer = component->enabled ? 1 : 0;
+            break;
+        case 1:
+            result.integer = component->isTrigger ? 1 : 0;
+            break;
+        case 2:
+            result.values = {component->center.x, component->center.y, component->center.z};
+            break;
         case 3:
             if (kind == 2 || kind == 16) {
                 const auto size = kind == 2 ? target.GetComponent<BoxColliderComponent>()->size : target.GetComponent<AabbColliderComponent>()->size;
                 result.values = {size.x, size.y, size.z};
             } else if (kind == 3) result.values = {target.GetComponent<SphereColliderComponent>()->radius};
-            else if (kind == 4) { const auto& shape = *target.GetComponent<CapsuleColliderComponent>(); result.values = {shape.radius, shape.halfHeight}; }
-            else if (kind == 15) { const auto& shape = *target.GetComponent<CylinderColliderComponent>(); result.values = {shape.radius, shape.halfHeight}; }
-            else {
+            else if (kind == 4) {
+                const auto& shape = *target.GetComponent<CapsuleColliderComponent>();
+                result.values = {shape.radius, shape.halfHeight};
+            } else if (kind == 15) {
+                const auto& shape = *target.GetComponent<CylinderColliderComponent>();
+                result.values = {shape.radius, shape.halfHeight};
+            } else {
                 return ManagedBridgeStatus::UNSUPPORTED;
             }
             break;
-        case 4: result.values = {component->material.staticFriction}; break;
-        case 5: result.values = {component->material.dynamicFriction}; break;
-        case 6: result.values = {component->material.restitution}; break;
-        case 7: result.values = {component->material.density}; break;
-        case 8: result.text = {component->physicsMaterialPath}; break;
-        case 9: result.integer = component->attachToParentBody ? 1 : 0; break;
+        case 4:
+            result.values = {component->material.staticFriction};
+            break;
+        case 5:
+            result.values = {component->material.dynamicFriction};
+            break;
+        case 6:
+            result.values = {component->material.restitution};
+            break;
+        case 7:
+            result.values = {component->material.density};
+            break;
+        case 8:
+            result.text = {component->physicsMaterialPath};
+            break;
+        case 9:
+            result.integer = component->attachToParentBody ? 1 : 0;
+            break;
         case 10: {
             math::Vector3 min, max;
             result.integer = ScriptColliderProxy::TryGetPrimitiveWorldBounds(&target, min, max) ? 1 : 0;
@@ -699,9 +808,15 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
             }
             break;
         }
-        case 11: result.integer = static_cast<int64_t>(component->material.restitutionCombine); break;
-        case 12: result.integer = static_cast<int64_t>(component->material.frictionCombine); break;
-        case 13: case 14: case 15: {
+        case 11:
+            result.integer = static_cast<int64_t>(component->material.restitutionCombine);
+            break;
+        case 12:
+            result.integer = static_cast<int64_t>(component->material.frictionCombine);
+            break;
+        case 13:
+        case 14:
+        case 15: {
             if (kind != 17 && kind != 18) {
                 return ManagedBridgeStatus::UNSUPPORTED;
             }
@@ -709,14 +824,15 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
             const auto* hull = kind == 18 ? target.GetComponent<ConvexHullColliderComponent>() : nullptr;
             if (property == 13) {
                 result.text = {mesh ? mesh->meshPath : hull->meshPath};
-            }
-            else if (property == 14) result.integer = mesh ? mesh->meshIndex : hull->meshIndex;
-            else {
+            } else if (property == 14) {
+                result.integer = mesh ? mesh->meshIndex : hull->meshIndex;
+            } else {
                 result.integer = (mesh ? mesh->useTransformScale : hull->useTransformScale) ? 1 : 0;
             }
             break;
         }
-        default: return ManagedBridgeStatus::UNSUPPORTED;
+        default:
+            return ManagedBridgeStatus::UNSUPPORTED;
         }
         return ManagedBridgeStatus::OK;
     }
@@ -728,7 +844,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
         if (!values.empty() || text.size() != 1) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        component->SetPhysicsMaterialPath(text[0]); return ManagedBridgeStatus::OK;
+        component->SetPhysicsMaterialPath(text[0]);
+        return ManagedBridgeStatus::OK;
     }
     if (!text.empty()) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -787,7 +904,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
             + target.transform.worldRotation * scaledCenter)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
-        component->SetCenter({values[0], values[1], values[2]}); return ManagedBridgeStatus::OK;
+        component->SetCenter({values[0], values[1], values[2]});
+        return ManagedBridgeStatus::OK;
     }
     if (values.size() != 1) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
@@ -804,7 +922,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
         else {
             material.frictionCombine = static_cast<physics::PhysicsMaterialCombine>(static_cast<uint32_t>(value));
         }
-        component->SetMaterial(material); return ManagedBridgeStatus::OK;
+        component->SetMaterial(material);
+        return ManagedBridgeStatus::OK;
     }
     if (property == 15) {
         if ((kind != 17 && kind != 18) || (value != 0 && value != 1)) {
@@ -824,9 +943,9 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
         }
         if (property == 0) {
             component->SetEnabled(value == 1);
-        }
-        else if (property == 1) component->SetTrigger(value == 1);
-        else {
+        } else if (property == 1) {
+            component->SetTrigger(value == 1);
+        } else {
             component->attachToParentBody = value == 1;
         }
         return ManagedBridgeStatus::OK;
@@ -847,7 +966,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunCollider(GameObject& target, uint32
     if (property == 7) {
         material.density = value;
     }
-    component->SetMaterial(material); return ManagedBridgeStatus::OK;
+    component->SetMaterial(material);
+    return ManagedBridgeStatus::OK;
 }
 
 ManagedBridgeStatus ManagedPhysicsBridge::RunColliderCommand(GameObject& target, uint32_t kind, uint32_t command,
@@ -898,15 +1018,20 @@ ManagedBridgeStatus ManagedPhysicsBridge::MoveWorld(GameObject& target, const ma
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
     if (auto* component = target.GetComponent<RigidBodyComponent>(); component && component->enabled && component->rigidBody) {
-        ManagedBridgeRequest request{}; ManagedBridgeReply reply{};
-        request.op = ManagedBridgeOp::PHYSICS_BODY_COMMAND; request.index = static_cast<uint32_t>(ManagedPhysicsBodyCommand::TELEPORT);
-        request.x = position.x; request.y = position.y; request.z = position.z;
+        ManagedBridgeRequest request{};
+        ManagedBridgeReply reply{};
+        request.op = ManagedBridgeOp::PHYSICS_BODY_COMMAND;
+        request.index = static_cast<uint32_t>(ManagedPhysicsBodyCommand::TELEPORT);
+        request.x = position.x;
+        request.y = position.y;
+        request.z = position.z;
         return RunBody(target, request, reply, fixedUpdate);
     }
     if (!PrepareTeleport(target, position)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
-    CommitTransforms(); return ManagedBridgeStatus::OK;
+    CommitTransforms();
+    return ManagedBridgeStatus::OK;
 }
 
 ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::World& world,
@@ -965,7 +1090,8 @@ ManagedBridgeStatus ManagedPhysicsBridge::Query(Scene& scene, const physics::Wor
             return found->second;
         }
         if (!completeOwners && ++directOwners >= DIRECT_OWNER_LIMIT) {
-            CollectQueryColliderOwners(scene,owners); completeOwners = true;
+            CollectQueryColliderOwners(scene, owners);
+            completeOwners = true;
         }
         if (completeOwners) {
             const auto found = owners.find(source);

@@ -83,14 +83,20 @@ TEST_F(RaySceneBuilderTest, KeepsOffscreenAndRasterInvisibleCandidatesButFilters
 /// @brief Resident instances diagnose exact owner and respect layers and inactive placements.
 TEST_F(RaySceneBuilderTest, ResidentInstancesDiagnoseExactOwnerAndRespectLayersAndInactivePlacements)
 {
-    auto data=std::make_shared<renderer::InstanceSetData>();data->placements.push_back({1,{},{},{1,1,1},true});
-    renderer::RenderInstanceInput input;input.identity={17,(uint64_t{3}<<32)|12};input.layer=7;input.data=data;
+    auto data = std::make_shared<renderer::InstanceSetData>();
+    data->placements.push_back({1, {}, {}, {1, 1, 1}, true});
+    renderer::RenderInstanceInput input;
+    input.identity = {17, (uint64_t{3} << 32) | 12};
+    input.layer = 7;
+    input.data = data;
     m_scene.EditView().instances.push_back(input);
-    const auto result=renderer::BuildRayScene(m_scene,{1u<<7});ASSERT_EQ(result.diagnostics.size(),1u);
+    const auto result = renderer::BuildRayScene(m_scene, {1u << 7});
+    ASSERT_EQ(result.diagnostics.size(), 1u);
     EXPECT_EQ(result.diagnostics[0].objectId,(renderer::RayObjectId{17,12,3}));
     EXPECT_EQ(result.diagnostics[0].issue,renderer::RaySceneIssue::NONMESH_GEOMETRY_UNSUPPORTED);
     EXPECT_TRUE(renderer::BuildRayScene(m_scene,{1u<<6}).diagnostics.empty());
-    data->placements[0].active=false;EXPECT_TRUE(renderer::BuildRayScene(m_scene,{1u<<7}).diagnostics.empty());
+    data->placements[0].active = false;
+    EXPECT_TRUE(renderer::BuildRayScene(m_scene, {1u << 7}).diagnostics.empty());
 }
 
 /// @brief Reads shared geometry after the original view retires.
@@ -173,7 +179,9 @@ TEST_F(RaySceneBuilderTest, ResolvedFiberCountsProveEmptinessWithoutUsingCameraO
 {
     auto& fiber = m_scene.EditView().fibers.emplace_back();
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).diagnostics.empty());
-    fiber.vertices = {11, 2}; fiber.indices = {12, 2}; fiber.indexCount = 3;
+    fiber.vertices = {11, 2};
+    fiber.indices = {12, 2};
+    fiber.indexCount = 3;
     fiber.frame.m_lod = {0, 0, 0, 0};
     fiber.boundsRadius = 0;
     fiber.lodCenter = {10000, 0, 0};
@@ -181,12 +189,15 @@ TEST_F(RaySceneBuilderTest, ResolvedFiberCountsProveEmptinessWithoutUsingCameraO
     fiber.indexCount = 0;
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).diagnostics.empty());
     fiber.settings.m_mode = renderer::FiberRenderMode::FIN;
-    fiber.fins.m_vertices = {13, 2}; fiber.fins.m_indices = {14, 2}; fiber.fins.m_indexCount = 6;
+    fiber.fins.m_vertices = {13, 2};
+    fiber.fins.m_indices = {14, 2};
+    fiber.fins.m_indexCount = 6;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).diagnostics.size(), 1u);
     fiber.fins.m_indexCount = 0;
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).diagnostics.empty());
     fiber.settings.m_mode = renderer::FiberRenderMode::BLADE;
-    fiber.blades.m_blades = {15, 2}; fiber.blades.m_bladeCount = 1;
+    fiber.blades.m_blades = {15, 2};
+    fiber.blades.m_bladeCount = 1;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).diagnostics.size(), 1u);
     fiber.skinned = true;
     EXPECT_TRUE(renderer::BuildRayScene(m_scene).diagnostics.empty());
@@ -415,9 +426,16 @@ TEST_F(RaySceneBuilderTest, ProvesOpaqueOnlyForKnownConstantAlphaAndKeepsEmptyCo
 TEST_F(RaySceneBuilderTest, ResolvesLinearConstantPbrIntoDenseInstanceSurfaceRecords)
 {
     AddObject();
-    SetSurfaceConstant(0, 0.25f); SetSurfaceConstant(4, 0.5f); SetSurfaceConstant(8, 0.75f);
-    SetSurfaceConstant(12, 1); SetSurfaceConstant(16, 0.7f); SetSurfaceConstant(20, 0);
-    SetSurfaceConstant(32, 2); SetSurfaceConstant(36, 3); SetSurfaceConstant(40, 4); SetSurfaceConstant(44, 2);
+    SetSurfaceConstant(0, 0.25f);
+    SetSurfaceConstant(4, 0.5f);
+    SetSurfaceConstant(8, 0.75f);
+    SetSurfaceConstant(12, 1);
+    SetSurfaceConstant(16, 0.7f);
+    SetSurfaceConstant(20, 0);
+    SetSurfaceConstant(32, 2);
+    SetSurfaceConstant(36, 3);
+    SetSurfaceConstant(40, 4);
+    SetSurfaceConstant(44, 2);
     renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface();
     const auto result = renderer::BuildRayScene(m_scene);
     ASSERT_EQ(result.instances.size(), 1u);
@@ -468,7 +486,8 @@ TEST_F(RaySceneBuilderTest, DetectsExactSurfaceChangesWithoutUsingFrameOrSnapsho
     SetSurfaceConstant(0, 1);
     renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface();
     const auto initial = renderer::BuildRayScene(m_scene);
-    ++m_scene.snapshotSerial; ++m_scene.frameStamp;
+    ++m_scene.snapshotSerial;
+    ++m_scene.frameStamp;
     EXPECT_EQ(renderer::BuildRayScene(m_scene).instances[0].surface, initial.instances[0].surface);
     SetSurfaceConstant(0, std::nextafter(1.0f, 2.0f));
     renderer::EditRayMaterial(m_scene.items[0].material).surface = ResolveSurface();
@@ -491,7 +510,8 @@ TEST_F(RaySceneBuilderTest, RejectsNonfiniteAndOverflowedEmissionBeforeGpuPackin
     EXPECT_EQ(safe.supported, 0u);
     EXPECT_TRUE(std::isfinite(safe.baseColor[0]));
     SetSurfaceConstant(0, 1);
-    SetSurfaceConstant(32, std::numeric_limits<float>::max()); SetSurfaceConstant(44, 2);
+    SetSurfaceConstant(32, std::numeric_limits<float>::max());
+    SetSurfaceConstant(44, 2);
     EXPECT_EQ(ResolveSurface().issue, renderer::SurfaceMaterialIssue::INVALID_CONSTANTS);
     EXPECT_TRUE(std::isfinite(renderer::MakeRaySurfaceRecord(ResolveSurface()).emission[0]));
     SetSurfaceConstant(44, -1);
@@ -502,7 +522,10 @@ TEST_F(RaySceneBuilderTest, RejectsNonfiniteAndOverflowedEmissionBeforeGpuPackin
 TEST_F(RaySceneBuilderTest, CollectsSmoothSolidDielectricOnlyWithPathOptIn)
 {
     AddObject();
-    SetSurfaceConstant(0, 1); SetSurfaceConstant(4, 1); SetSurfaceConstant(8, 1); SetSurfaceConstant(12, 1);
+    SetSurfaceConstant(0, 1);
+    SetSurfaceConstant(4, 1);
+    SetSurfaceConstant(8, 1);
+    SetSurfaceConstant(12, 1);
     renderer::SolidDielectricSettings glass;
     glass.transmission = 1;
     glass.ior = 1.6f;
@@ -656,7 +679,9 @@ TEST_F(RaySceneBuilderTest, AcceptsRoughSolidAndSmoothThinButRejectsPartialMetal
     for (const uint32_t offset : {12u, 16u, 32u}) {
         const float original = offset == 12 ? 1.0f : 0.0f;
         SetSurfaceConstant(offset, offset == 12 ? 0.5f : 0.1f);
-        if (offset == 32) SetSurfaceConstant(44, 1);
+        if (offset == 32) {
+            SetSurfaceConstant(44, 1);
+        }
         const auto invalid = ResolveSurface(true, false, false, glass);
         EXPECT_EQ(invalid.issue, renderer::SurfaceMaterialIssue::SOLID_DIELECTRIC_UNSUPPORTED);
         EXPECT_FALSE(invalid.solidDielectricSupported);
@@ -733,12 +758,24 @@ TEST_F(RaySceneBuilderTest, HybridOptInAcceptsRoughSolidsAndMarksEveryAuthoredDi
         SCOPED_TRACE(unsupported);
         auto candidate = ResolveSurface(true, false, false, glass);
         switch (unsupported) {
-        case 0: candidate.dielectric.transmission = 0.5f; break;
-        case 1: candidate.metallic = 0.1f; break;
-        case 2: candidate.baseColor.w = 0.5f; break;
-        case 3: candidate.emission.x = 1; break;
-        case 4: candidate.textureMask = 1; break;
-        default: candidate.dielectric.ior = std::numeric_limits<float>::quiet_NaN(); break;
+        case 0:
+            candidate.dielectric.transmission = 0.5f;
+            break;
+        case 1:
+            candidate.metallic = 0.1f;
+            break;
+        case 2:
+            candidate.baseColor.w = 0.5f;
+            break;
+        case 3:
+            candidate.emission.x = 1;
+            break;
+        case 4:
+            candidate.textureMask = 1;
+            break;
+        default:
+            candidate.dielectric.ior = std::numeric_limits<float>::quiet_NaN();
+            break;
         }
         EXPECT_FALSE(renderer::IsHybridRayDielectricSupported(candidate));
         EXPECT_FLOAT_EQ(renderer::ResolveHybridRaySurfaceMarker(candidate), 2);
@@ -756,13 +793,17 @@ TEST_F(RaySceneBuilderTest, CanonicalDrawMarkerDoesNotMutateMaterialBytesOrLeakB
     glass.transmission = 1;
     for (uint32_t kind = 0; kind < 3; ++kind) {
         auto surface = ResolveSurface(true, false, false, kind ? glass : renderer::SolidDielectricSettings{});
-        if (kind == 2) surface.dielectric.transmission = 0.5f;
+        if (kind == 2) {
+            surface.dielectric.transmission = 0.5f;
+        }
         const auto packed = renderer::MakeHybridGBufferParams(original, surface);
         float marker = -1;
         std::memcpy(&marker, packed.data() + 84, sizeof(marker));
         EXPECT_FLOAT_EQ(marker, static_cast<float>(kind));
         for (uint32_t byte = 0; byte < original.size(); ++byte)
-            if (byte < 84 || byte >= 88) EXPECT_EQ(packed[byte], original[byte]);
+            if (byte < 84 || byte >= 88) {
+                EXPECT_EQ(packed[byte], original[byte]);
+            }
         EXPECT_EQ(m_scene.items[0].material.gbufferParams, original);
     }
 }

@@ -13,7 +13,11 @@
 #include <string>
 #include <vector>
 
-namespace fbzz::scene { class GameObject; class Scene; struct VFXComponent; }
+namespace fbzz::scene {
+class GameObject;
+class Scene;
+struct VFXComponent;
+}
 
 namespace fbzz::editor {
 

@@ -26,7 +26,10 @@
 
 namespace fbzz::editor {
 namespace terrain_instance_editing {
-bool ValidScale(const math::Vector3& p) { return math::IsFinite(p)&&std::abs(p.x)>=0.00001f&&std::abs(p.y)>=0.00001f&&std::abs(p.z)>=0.00001f; }
+bool ValidScale(const math::Vector3& p)
+{
+    return math::IsFinite(p) && std::abs(p.x) >= 0.00001f && std::abs(p.y) >= 0.00001f && std::abs(p.z) >= 0.00001f;
+}
 math::Vector3 Euler(const math::Quaternion& rotation)
 {
     const auto m=math::Matrix4::Rotate(rotation);
@@ -34,7 +37,14 @@ math::Vector3 Euler(const math::Quaternion& rotation)
     return std::abs(std::cos(pitch))<0.000001f ? math::Vector3{pitch,std::atan2(-m.m[2][0],m.m[0][0]),0}
         : math::Vector3{pitch,std::atan2(m.m[0][2],m.m[2][2]),std::atan2(m.m[1][0],m.m[1][1])};
 }
-uint32_t Hash(uint32_t x) { x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;return x^(x>>16); }
+uint32_t Hash(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    return x ^ (x >> 16);
+}
 bool Matches(const asset::InstanceSetAsset& definition, const std::string& provenance, const OpData* sources)
 {
     if (!sources || !sources->IsArray() || sources->AsArray().empty()) {
@@ -77,7 +87,14 @@ bool Vector(const OpData* value,math::Vector3& out)
         return false;
     }
     float* fields[]{&out.x,&out.y,&out.z};
-    for(size_t i=0;i<3;++i){const auto& n=value->AsArray()[i];if(n.IsInt())*fields[i]=static_cast<float>(n.AsInt64());else if(!n.TryGetFloat(*fields[i]))return false;}
+    for (size_t i = 0; i < 3; ++i) {
+        const auto& n = value->AsArray()[i];
+        if (n.IsInt()) {
+            *fields[i] = static_cast<float>(n.AsInt64());
+        } else if (!n.TryGetFloat(*fields[i])) {
+            return false;
+        }
+    }
     return math::IsFinite(out);
 }
 struct LinkedGroup {
@@ -98,7 +115,7 @@ LinkedGroups GroupRows(scene::Scene& scene,const scene::TerrainComponent& terrai
     LinkedGroups result;
     using CellKey=std::tuple<std::string,int,int,int>;
     std::map<CellKey,std::vector<size_t>> cells;
-    const auto cell=[](float v){return static_cast<int>(std::clamp(std::floor(static_cast<double>(v)/0.75),-1000000000.0,1000000000.0));};
+    const auto cell = [](float v) { return static_cast<int>(std::clamp(std::floor(static_cast<double>(v) / 0.75), -1000000000.0, 1000000000.0)); };
     const auto groundInverse=math::Matrix4::Inverse(ground.GetWorldMatrix());
     for(auto entity:scene.GetEntities<scene::InstancedMeshComponent>()){
         auto* owner=scene.GetGameObject(entity);
@@ -150,8 +167,7 @@ LinkedGroups GroupRows(scene::Scene& scene,const scene::TerrainComponent& terrai
                     if((candidate.root-root).LengthSq()>0.5625f||std::find(candidate.owners.begin(),candidate.owners.end(),owner->instanceId)!=candidate.owners.end()) {
                         continue;
                     }
-                    const bool shared=std::any_of(candidate.definitions.begin(),candidate.definitions.end(),[&](const auto* other){
-                        return std::any_of(definition->Parts().begin(),definition->Parts().end(),[&](const auto& a){return std::any_of(other->Parts().begin(),other->Parts().end(),[&](const auto& b){return a.meshPath==b.meshPath&&a.lod==b.lod;});});});
+                    const bool shared = std::any_of(candidate.definitions.begin(), candidate.definitions.end(), [&](const auto* other) { return std::any_of(definition->Parts().begin(), definition->Parts().end(), [&](const auto& a) { return std::any_of(other->Parts().begin(), other->Parts().end(), [&](const auto& b) { return a.meshPath == b.meshPath && a.lod == b.lod; }); }); });
                     if(!shared) {
                         group=index;
                         break;
@@ -168,13 +184,15 @@ LinkedGroups GroupRows(scene::Scene& scene,const scene::TerrainComponent& terrai
                 cells[{source,cx,cy,cz}].push_back(group);
             }
             auto& linked=result.groups[group];
-            linked.rank=std::min(linked.rank,p.id);linked.definitions.push_back(definition);linked.owners.push_back(owner->instanceId);
+            linked.rank = std::min(linked.rank, p.id);
+            linked.definitions.push_back(definition);
+            linked.owners.push_back(owner->instanceId);
             result.rows[owner->instanceId][p.id]=group;
         }
     }
     std::vector<size_t> order(result.groups.size());for(size_t i=0;i<order.size();++i)order[i]=i;
-    std::sort(order.begin(),order.end(),[&](size_t a,size_t b){const auto& x=result.groups[a];const auto& y=result.groups[b];const auto hx=Hash(x.rank^seed),hy=Hash(y.rank^seed);
-        return hx==hy?std::tie(x.source,x.root.x,x.root.y,x.root.z,x.owner,x.id)<std::tie(y.source,y.root.x,y.root.y,y.root.z,y.owner,y.id):hx<hy;});
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {const auto& x=result.groups[a];const auto& y=result.groups[b];const auto hx=Hash(x.rank^seed),hy=Hash(y.rank^seed);
+        return hx==hy?std::tie(x.source,x.root.x,x.root.y,x.root.z,x.owner,x.id)<std::tie(y.source,y.root.x,y.root.y,y.root.z,y.owner,y.id):hx<hy; });
     const auto remove=static_cast<size_t>(std::floor(order.size()*(1.0-static_cast<double>(keep))+0.5));
     for(size_t i=0;i<remove;++i) {
         result.groups[order[i]].remove=true;
@@ -264,12 +282,18 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         return OpResult::Err("NO_TEMPLATE","置換先の素材を選んでください。");
     }
     auto replacementReference=replacement;
-    if(replacementDefinition){auto guid=asset::AssetDatabase::GuidFromRef(replacement);if(guid.empty())guid=asset::AssetDatabase::GuidFromPath(asset::AssetManager::ResolveAssetPath(replacement));
+    if (replacementDefinition) {
+        auto guid = asset::AssetDatabase::GuidFromRef(replacement);
+        if (guid.empty()) {
+            guid = asset::AssetDatabase::GuidFromPath(asset::AssetManager::ResolveAssetPath(replacement));
+        }
         if(guid.empty()) {
             return OpResult::Err("META_FAILED","置換先の素材を登録できません。");
         }
-        replacementReference="guid:"+guid;}
-    math::Vector3 primaryRoot;math::Matrix4 delta=math::Matrix4::Identity();
+        replacementReference = "guid:" + guid;
+    }
+    math::Vector3 primaryRoot;
+    math::Matrix4 delta = math::Matrix4::Identity();
     const asset::InstanceSetAsset* primaryDefinition=nullptr;
     OpData linkedSources=OpData::MakeArray();
     if(individual){
@@ -282,7 +306,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         if(!ValidScale(owner->transform.worldScale)) {
             return OpResult::Err("INVALID_TRANSFORM","配置先の変換が無効です。");
         }
-        const auto found=std::find_if(snapshot->placements.begin(),snapshot->placements.end(),[&](const auto& p){return p.active&&p.id==static_cast<uint32_t>(args.GetInt("instanceId"));});
+        const auto found = std::find_if(snapshot->placements.begin(), snapshot->placements.end(), [&](const auto& p) { return p.active && p.id == static_cast<uint32_t>(args.GetInt("instanceId")); });
         if(found==snapshot->placements.end()) {
             return OpResult::Err("NO_TARGET","選択した個体がありません。");
         }
@@ -334,10 +358,13 @@ OpResult Edit(OpContext& context,const OpArgs& args)
     replaced.definition=replacementReference;
     replaced.provenance=replacementReference;
     replaced.newName="Replaced Terrain Objects";
-    std::unordered_set<uint32_t> replacementIds; uint32_t nextId=1;
+    std::unordered_set<uint32_t> replacementIds;
+    uint32_t nextId = 1;
     const auto linked= !individual&&(action=="thin"||action=="replace")
         ? GroupRows(scene,*terrain,ground->transform,args.GetData("sources"),centers.empty()?nullptr:&brush,keep,static_cast<uint32_t>(args.GetInt("seed",1))) : LinkedGroups{};
-    std::vector<TerrainInstanceEdit> edits; size_t affected=0; bool found=false;
+    std::vector<TerrainInstanceEdit> edits;
+    size_t affected = 0;
+    bool found = false;
     for(auto id:scene.GetEntities<scene::InstancedMeshComponent>()) {
         auto* owner=scene.GetGameObject(id);
         const auto* component=scene.GetComponent<scene::InstancedMeshComponent>(id);
@@ -354,7 +381,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             if(linkedSources.AsArray().empty()||!Matches(*definition,"",&linkedSources)) {
                 continue;
             }
-            const bool sharedPart=std::any_of(definition->Parts().begin(),definition->Parts().end(),[&](const auto& p){return std::any_of(primaryDefinition->Parts().begin(),primaryDefinition->Parts().end(),[&](const auto& q){return p.meshPath==q.meshPath&&p.lod==q.lod;});});
+            const bool sharedPart = std::any_of(definition->Parts().begin(), definition->Parts().end(), [&](const auto& p) { return std::any_of(primaryDefinition->Parts().begin(), primaryDefinition->Parts().end(), [&](const auto& q) { return p.meshPath == q.meshPath && p.lod == q.lod; }); });
             if(sharedPart) {
                 continue;
             }
@@ -404,11 +431,16 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         }
         std::unordered_set<size_t> remove;
         if(action=="thin") {
-            if(individual){if(keep<=0.5f)remove.insert(eligible.begin(),eligible.end());}
-            else if(const auto rows=linked.rows.find(owner->instanceId);rows!=linked.rows.end())for(size_t slot:eligible){
-                const auto group=rows->second.find(edit.placements[slot].id);
-                if(group!=rows->second.end()&&linked.groups[group->second].remove) {
-                    remove.insert(slot);
+            if (individual) {
+                if (keep <= 0.5f) {
+                    remove.insert(eligible.begin(), eligible.end());
+                }
+            } else if (const auto rows = linked.rows.find(owner->instanceId); rows != linked.rows.end()) {
+                for (size_t slot : eligible) {
+                    const auto group = rows->second.find(edit.placements[slot].id);
+                    if (group != rows->second.end() && linked.groups[group->second].remove) {
+                        remove.insert(slot);
+                    }
                 }
             }
         }
@@ -416,23 +448,46 @@ OpResult Edit(OpContext& context,const OpArgs& args)
         for(size_t slot:eligible) {
             auto& p=edit.placements[slot];
             const auto before=p;
-            if(action=="thin") { if(remove.contains(slot)){p.active=false;++changed;} continue; }
+            if (action == "thin") {
+                if (remove.contains(slot)) {
+                    p.active = false;
+                    ++changed;
+                }
+                continue;
+            }
             if(action=="replace") {
-                if(!individual){const auto rows=linked.rows.find(owner->instanceId);if(rows==linked.rows.end())continue;const auto index=rows->second.find(p.id);if(index==rows->second.end())continue;
+                if (!individual) {
+                    const auto rows = linked.rows.find(owner->instanceId);
+                    if (rows == linked.rows.end()) {
+                        continue;
+                    }
+                    const auto index = rows->second.find(p.id);
+                    if (index == rows->second.end()) {
+                        continue;
+                    }
                     const auto& group=linked.groups[index->second];
                     if(group.owner!=owner->instanceId||group.id!=p.id) {
                         p.active=false;
                         ++changed;
                         continue;
-                    }}
+                    }
+                }
                 auto item=p;
                 if(!DecomposeTerrainPlacement(world*math::Matrix4::TRS(p.position,math::Quaternion::FromEuler(p.eulerRadians),p.scale),item)) {
                     return OpResult::Err("INVALID_TRANSFORM","置換する配置に歪んだ変換があります。");
                 }
                 if(!companion){
-                    if(!replacementIds.insert(item.id).second){while(!replacementIds.insert(nextId).second)++nextId;item.id=nextId++;}
+                    if (!replacementIds.insert(item.id).second) {
+                        while (!replacementIds.insert(nextId).second) {
+                            ++nextId;
+                        }
+                        item.id = nextId++;
+                    }
                     replaced.placements.push_back(item);
-                }p.active=false;++changed;continue;
+                }
+                p.active = false;
+                ++changed;
+                continue;
             }
             if(individual&&(action=="transform"||action=="scale")){
                 if(!DecomposeTerrainPlacement(inverse*delta*world*math::Matrix4::TRS(p.position,math::Quaternion::FromEuler(p.eulerRadians),p.scale),p)) {
@@ -460,7 +515,12 @@ OpResult Edit(OpContext& context,const OpArgs& args)
                 p.position={point.x,point.y,point.z};
                 if(paint&&(paint->placement.alignToNormal||paint->placement.alignDownslope)&&ownerScale.x>0&&std::abs(ownerScale.x-ownerScale.y)<0.00001f&&std::abs(ownerScale.x-ownerScale.z)<0.00001f){
                     auto forward=owner->transform.worldRotation*(math::Quaternion::FromEuler(p.eulerRadians)*math::Vector3::FORWARD);
-                    if(paint->placement.alignDownslope){const auto downhill=sample.normal*sample.normal.y-math::Vector3::UP;if(downhill.LengthSq()>0.000001f)forward=downhill;}
+                    if (paint->placement.alignDownslope) {
+                        const auto downhill = sample.normal * sample.normal.y - math::Vector3::UP;
+                        if (downhill.LengthSq() > 0.000001f) {
+                            forward = downhill;
+                        }
+                    }
                     forward=forward-sample.normal*math::Vector3::Dot(forward,sample.normal);
                     if(forward.LengthSq()>0.000001f) {
                         p.eulerRadians=Euler((owner->transform.worldRotation.Inverse()*math::Quaternion::LookRotation(forward.Normalized(),sample.normal)).Normalized());
@@ -472,7 +532,7 @@ OpResult Edit(OpContext& context,const OpArgs& args)
             }
         }
         if(changed) {
-            std::erase_if(edit.placements,[](const auto& p){return !p.active;});
+            std::erase_if(edit.placements, [](const auto& p) { return !p.active; });
             affected+=changed;
             edits.push_back(std::move(edit));
         }
@@ -524,13 +584,13 @@ void RegisterTerrainInstanceEditingOperators(OperatorRegistry& registry)
     op.category="Terrain";
     op.kind=OpKind::Mutation;
     op.undoLabel="Edit Terrain Objects";
-    const auto param=[](const char* name,OpParamType type,OpValue value={}){OpParam p;p.name=name;p.type=type;p.required=false;p.defaultValue=std::move(value);return p;};
+    const auto param = [](const char* name, OpParamType type, OpValue value = {}) {OpParam p;p.name=name;p.type=type;p.required=false;p.defaultValue=std::move(value);return p; };
     op.params={param("terrain",OpParamType::NodeId),param("owner",OpParamType::NodeId,std::string{}),param("action",OpParamType::String,std::string{"reground"}),
         param("sources",OpParamType::Data),param("stroke",OpParamType::Data),param("brushRadius",OpParamType::Float,5.0f),param("polygon",OpParamType::Bool,false),param("feather",OpParamType::Float,0.0f),
         param("keep",OpParamType::Float,0.7f),param("scaleFactor",OpParamType::Float,1.0f),param("heightFactor",OpParamType::Float,1.0f),param("seed",OpParamType::Int,1),
         param("instanceId",OpParamType::Int,0),param("expectedRevision",OpParamType::String,std::string{}),param("position",OpParamType::Data),param("rotation",OpParamType::Data),param("scale",OpParamType::Data),param("replacement",OpParamType::String,std::string{})};
     op.params[0].required=true;
-    op.poll=[](const OpContext& c,const OpArgs&){return c.ctx.activeScene&&(!c.ctx.playMode||c.ctx.playMode->IsInEditor());};
+    op.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.activeScene && (!c.ctx.playMode || c.ctx.playMode->IsInEditor()); };
     op.exec=terrain_instance_editing::Edit;
     registry.Register(std::move(op));
 }

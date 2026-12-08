@@ -27,7 +27,9 @@ float MaskWeightOf(const LayerInfo& layer,
 {
     // AnimatorSystem::LayerBoneWeight と同じ規則。マスクを «指定した» のに読めない間は
     // 全身ではなく 0 として扱う。ここが食い違うと、監査だけが «効いている» と答える。
-    if (!layer.mask) return layer.maskLoadFailed ? 0.0f : 1.0f;
+    if (!layer.mask) {
+        return layer.maskLoadFailed ? 0.0f : 1.0f;
+    }
     return asset::EvaluateAvatarMaskWeight(*layer.mask, bonePath, boneName);
 }
 

@@ -27,14 +27,16 @@ thread_local AnimationWorkRow* s_animationWorkRow = nullptr;
 std::string ReadAnimationTraceEnv(const char* name)
 {
 #ifdef _MSC_VER
-    char* raw = nullptr; size_t length = 0;
+    char* raw = nullptr;
+    size_t length = 0;
     if (_dupenv_s(&raw, &length, name) != 0 || !raw) {
         return {};
     }
     const std::unique_ptr<char, decltype(&std::free)> value(raw, &std::free);
     return value.get();
 #else
-    const char* value = std::getenv(name); return value ? value : "";
+    const char* value = std::getenv(name);
+    return value ? value : "";
 #endif
 }
 uint32_t ReadAnimationTraceCount(const char* name, uint32_t fallback, uint32_t maximum)
@@ -102,19 +104,34 @@ void WriteAnimationCpuCapture(AnimationWorkCapture& capture)
              << ',' << row.sourceIdentityFinalized << ',' << row.HasCompleteSourceIdentity()
              << ',' << row.beginResourceFrame << ',' << row.beginSceneGeneration << ',' << row.beginResourceEpoch;
         for (const uint64_t value : {row.endResourceFrame, row.endSceneGeneration, row.endResourceEpoch}) {
-            text << ','; if (row.sourceIdentityFinalized) text << value;
+            text << ',';
+            if (row.sourceIdentityFinalized) {
+                text << value;
+            }
         }
         for (const uint64_t value : {row.posePathActors, row.poseLodGatePassed, row.poseReducedIntervalActors,
                 row.poseRefreshEntered, row.poseHeld, row.poseLegacyFkCalls, row.poseBakedSuccesses,
                 row.poseBindFallbackActors, row.poseOtherRefreshActors}) {
-            text << ','; if (row.poseCountersAvailable) text << value;
+            text << ',';
+            if (row.poseCountersAvailable) {
+                text << value;
+            }
         }
-        text << ','; if (row.legacyBoneWritesAvailable) text << row.legacyEvaluatedBoneWrites;
+        text << ',';
+        if (row.legacyBoneWritesAvailable) {
+            text << row.legacyEvaluatedBoneWrites;
+        }
         for (const uint64_t value : {row.previousPaletteUpdateCalls, row.previousPaletteApiBytes,
                 row.currentPaletteUpdateCalls, row.currentPaletteApiBytes, row.bindPaletteUpdateCalls, row.bindPaletteApiBytes}) {
-            text << ','; if (row.paletteApiCountersAvailable) text << value;
+            text << ',';
+            if (row.paletteApiCountersAvailable) {
+                text << value;
+            }
         }
-        text << ','; if (row.poseCountersAvailable) text << row.heldCurrentPaletteUpdates;
+        text << ',';
+        if (row.poseCountersAvailable) {
+            text << row.heldCurrentPaletteUpdates;
+        }
         // CPU 側の計測であり、GPU 転送バイト数やベイク・キャッシュ再生で評価されたボーン数は含めない。
         text << ",0,,0,\n";
     }
@@ -160,21 +177,31 @@ void WriteAnimationGpuCapture(AnimationWorkCapture& capture)
 
 namespace animation_phase_detail {
 struct Ledger::Entry {
-    Key key; Source source;
+    Key key;
+    Source source;
     float interval=0,credit=0;
     uint64_t version=0,rejectionEpoch=0;
     bool issued=false;
 };
 namespace {
 struct Lease {
-    std::atomic_flag& flag; bool claimed;
+    std::atomic_flag& flag;
+    bool claimed;
     explicit Lease(std::atomic_flag& f):flag(f),claimed(!f.test_and_set(std::memory_order_acquire)) {}
-    ~Lease(){if(claimed)flag.clear(std::memory_order_release);}
+    ~Lease()
+    {
+        if (claimed) {
+            flag.clear(std::memory_order_release);
+        }
+    }
 };
 uint64_t Mix(uint64_t value)
 {
-    value^=value>>30;value*=UINT64_C(0xbf58476d1ce4e5b9);
-    value^=value>>27;value*=UINT64_C(0x94d049bb133111eb);return value^(value>>31);
+    value ^= value >> 30;
+    value *= UINT64_C(0xbf58476d1ce4e5b9);
+    value ^= value >> 27;
+    value *= UINT64_C(0x94d049bb133111eb);
+    return value ^ (value >> 31);
 }
 bool Next(const Source& previous,const Source& current)
 {
@@ -182,7 +209,9 @@ bool Next(const Source& previous,const Source& current)
         || previous.resourceFrame+1!=current.resourceFrame || previous.timeFrame+1!=current.timeFrame) {
         return false;
     }
-    auto adjusted=previous;adjusted.resourceFrame=current.resourceFrame;adjusted.timeFrame=current.timeFrame;
+    auto adjusted = previous;
+    adjusted.resourceFrame = current.resourceFrame;
+    adjusted.timeFrame = current.timeFrame;
     return adjusted==current;
 }
 }
@@ -209,13 +238,19 @@ Ledger::Ledger(uint32_t capacity)
     if(!capacity || capacity>CAPACITY) {
         return;
     }
-    uint32_t slots=1;while(slots<capacity*2)slots*=2;
+    uint32_t slots = 1;
+    while (slots < capacity * 2) {
+        slots *= 2;
+    }
     auto entries=std::unique_ptr<Entry[]>(new(std::nothrow)Entry[capacity]);
     auto table=std::unique_ptr<uint32_t[]>(new(std::nothrow)uint32_t[slots]{});
     if(!entries || !table) {
         return;
     }
-    m_entries=std::move(entries);m_slots=std::move(table);m_capacity=capacity;m_slotCount=slots;
+    m_entries = std::move(entries);
+    m_slots = std::move(table);
+    m_capacity = capacity;
+    m_slotCount = slots;
 }
 Ledger::~Ledger()=default;
 uint32_t Ledger::Find(const Key& key) const
@@ -225,7 +260,10 @@ uint32_t Ledger::Find(const Key& key) const
     }
     uint32_t slot=static_cast<uint32_t>(HashKey(key))&(m_slotCount-1);
     for(uint32_t probe=0;probe<m_slotCount;++probe,slot=(slot+1)&(m_slotCount-1)) {
-        const uint32_t stored=m_slots[slot];if(!stored)return NO_ENTRY;
+        const uint32_t stored = m_slots[slot];
+        if (!stored) {
+            return NO_ENTRY;
+        }
         if(m_entries[stored-1].key==key) {
             return stored-1;
         }
@@ -234,37 +272,72 @@ uint32_t Ledger::Find(const Key& key) const
 }
 Ticket Ledger::Prepare(const Key& key,const Source& source,float interval,bool eligible)
 {
-    Ticket ticket;ticket.key=key;ticket.source=source;ticket.interval=interval;
+    Ticket ticket;
+    ticket.key = key;
+    ticket.source = source;
+    ticket.interval = interval;
     eligible=eligible && key.componentLifetime!=0 && std::isfinite(interval) && interval>math::EPSILON && interval<=1.0f;
-    Lease lease(m_owned);if(!lease.claimed){m_rejectionEpoch.fetch_add(1,std::memory_order_acq_rel);return ticket;}
+    Lease lease(m_owned);
+    if (!lease.claimed) {
+        m_rejectionEpoch.fetch_add(1, std::memory_order_acq_rel);
+        return ticket;
+    }
     uint32_t index=Find(key);
     if(index==NO_ENTRY) {
         if(!eligible) {
             return ticket;
         }
-        if(m_count>=m_capacity){ticket.capacityRejected=true;return ticket;}
-        index=m_count++;auto& entry=m_entries[index];entry.key=key;entry.source=source;entry.interval=interval;
+        if (m_count >= m_capacity) {
+            ticket.capacityRejected = true;
+            return ticket;
+        }
+        index = m_count++;
+        auto& entry = m_entries[index];
+        entry.key = key;
+        entry.source = source;
+        entry.interval = interval;
         uint32_t slot=static_cast<uint32_t>(HashKey(key))&(m_slotCount-1);
-        while(m_slots[slot])slot=(slot+1)&(m_slotCount-1);m_slots[slot]=index+1;
+        while (m_slots[slot]) {
+            slot = (slot + 1) & (m_slotCount - 1);
+        }
+        m_slots[slot] = index + 1;
     } else {
         auto& entry=m_entries[index];
         if(!eligible || interval!=entry.interval || !Next(entry.source,source)
             || entry.rejectionEpoch!=m_rejectionEpoch.load(std::memory_order_acquire)) {
             entry.credit=0;
         }
-        entry.source=source;entry.interval=interval;
+        entry.source = source;
+        entry.interval = interval;
     }
     auto& entry=m_entries[index];
-    if(entry.version==UINT64_MAX){entry.credit=0;entry.issued=true;return ticket;}
-    ++entry.version;entry.rejectionEpoch=m_rejectionEpoch.load(std::memory_order_acquire);
-    ticket.index=index;ticket.version=entry.version;ticket.rejectionEpoch=entry.rejectionEpoch;
-    ticket.tracked=true;ticket.eligible=eligible;ticket.canSeed=eligible&&!entry.issued;
-    ticket.credit=eligible?entry.credit:0;return ticket;
+    if (entry.version == UINT64_MAX) {
+        entry.credit = 0;
+        entry.issued = true;
+        return ticket;
+    }
+    ++entry.version;
+    entry.rejectionEpoch = m_rejectionEpoch.load(std::memory_order_acquire);
+    ticket.index = index;
+    ticket.version = entry.version;
+    ticket.rejectionEpoch = entry.rejectionEpoch;
+    ticket.tracked = true;
+    ticket.eligible = eligible;
+    ticket.canSeed = eligible && !entry.issued;
+    ticket.credit = eligible ? entry.credit : 0;
+    return ticket;
 }
 bool Ledger::Complete(const Ticket& ticket,const RefreshOutcome& outcome,bool coherentEligible,float& seededCredit)
 {
-    seededCredit=0;if(!ticket.tracked)return false;
-    Lease lease(m_owned);if(!lease.claimed){m_rejectionEpoch.fetch_add(1,std::memory_order_acq_rel);return false;}
+    seededCredit = 0;
+    if (!ticket.tracked) {
+        return false;
+    }
+    Lease lease(m_owned);
+    if (!lease.claimed) {
+        m_rejectionEpoch.fetch_add(1, std::memory_order_acq_rel);
+        return false;
+    }
     if(ticket.index>=m_count) {
         return false;
     }
@@ -273,7 +346,8 @@ bool Ledger::Complete(const Ticket& ticket,const RefreshOutcome& outcome,bool co
         return false;
     }
     if(!coherentEligible || !ticket.eligible || ticket.rejectionEpoch!=m_rejectionEpoch.load(std::memory_order_acquire)) {
-        entry.credit=0;return false;
+        entry.credit = 0;
+        return false;
     }
     if(outcome.refreshEntered) {
         entry.credit=0;
@@ -281,13 +355,23 @@ bool Ledger::Complete(const Ticket& ticket,const RefreshOutcome& outcome,bool co
     if(!outcome.refreshEntered || !outcome.successfulLegacy || entry.issued) {
         return false;
     }
-    entry.issued=true;entry.credit=seededCredit=InitialCredit(entry.key,ticket.interval);return true;
+    entry.issued = true;
+    entry.credit = seededCredit = InitialCredit(entry.key, ticket.interval);
+    return true;
 }
 void Ledger::Cancel(const Key& key)
 {
-    Lease lease(m_owned);if(!lease.claimed){m_rejectionEpoch.fetch_add(1,std::memory_order_acq_rel);return;}
-    const uint32_t index=Find(key);if(index==NO_ENTRY)return;
-    auto& entry=m_entries[index];entry.credit=0;
+    Lease lease(m_owned);
+    if (!lease.claimed) {
+        m_rejectionEpoch.fetch_add(1, std::memory_order_acq_rel);
+        return;
+    }
+    const uint32_t index = Find(key);
+    if (index == NO_ENTRY) {
+        return;
+    }
+    auto& entry = m_entries[index];
+    entry.credit = 0;
     if(entry.version!=UINT64_MAX) {
         ++entry.version;
     } else entry.issued=true;
@@ -301,7 +385,11 @@ struct PhaseState {
     std::atomic_flag modeLogged=ATOMIC_FLAG_INIT,seedLogged=ATOMIC_FLAG_INIT;
     std::atomic<uint64_t> seeds{0},creditDues{0},sampledCreditDues{0},capacityRejects{0};
 };
-PhaseState& Phase(){static PhaseState state;return state;}
+PhaseState& Phase()
+{
+    static PhaseState state;
+    return state;
+}
 }
 bool BeginAnimationPhaseDistribution(uint64_t resourceFrame,uint64_t timeFrame,uint64_t sceneGeneration)
 {
@@ -311,22 +399,39 @@ bool BeginAnimationPhaseDistribution(uint64_t resourceFrame,uint64_t timeFrame,u
             state.requested?1u:0u,static_cast<unsigned long long>(resourceFrame),static_cast<unsigned long long>(timeFrame),static_cast<unsigned long long>(sceneGeneration));
     return state.requested && state.ledger!=nullptr;
 }
-bool AnimationPhaseDistributionEnabled(){auto& state=Phase();return state.requested && state.ledger!=nullptr;}
+bool AnimationPhaseDistributionEnabled()
+{
+    auto& state = Phase();
+    return state.requested && state.ledger != nullptr;
+}
 animation_phase_detail::Ticket PrepareAnimationPhaseDistribution(const animation_phase_detail::Key& key,
     const animation_phase_detail::Source& source,float interval,bool eligible)
 {
-    auto& state=Phase();if(!state.ledger)return {};
+    auto& state = Phase();
+    if (!state.ledger) {
+        return {};
+    }
     auto ticket=state.ledger->Prepare(key,source,interval,eligible);
-    if(ticket.capacityRejected)state.capacityRejects.fetch_add(1,std::memory_order_relaxed);return ticket;
+    if (ticket.capacityRejected) {
+        state.capacityRejects.fetch_add(1, std::memory_order_relaxed);
+    }
+    return ticket;
 }
 void CancelAnimationPhaseDistribution(const animation_phase_detail::Key& key)
 {
-    auto& state=Phase();if(state.ledger)state.ledger->Cancel(key);
+    auto& state = Phase();
+    if (state.ledger) {
+        state.ledger->Cancel(key);
+    }
 }
 void CompleteAnimationPhaseDistribution(const animation_phase_detail::Ticket& ticket,
     const animation_phase_detail::RefreshOutcome& outcome,bool coherentEligible)
 {
-    auto& state=Phase();if(!state.ledger)return;float credit=0;
+    auto& state = Phase();
+    if (!state.ledger) {
+        return;
+    }
+    float credit = 0;
     if(!state.ledger->Complete(ticket,outcome,coherentEligible,credit)) {
         return;
     }
@@ -338,25 +443,40 @@ void CompleteAnimationPhaseDistribution(const animation_phase_detail::Ticket& ti
 }
 void CountAnimationPhaseCreditDue()
 {
-    auto& state=Phase();state.creditDues.fetch_add(1,std::memory_order_relaxed);
+    auto& state = Phase();
+    state.creditDues.fetch_add(1, std::memory_order_relaxed);
     if(CurrentAnimationWorkRow()) {
         state.sampledCreditDues.fetch_add(1,std::memory_order_relaxed);
     }
 }
 std::string AnimationPhaseDistributionConditions()
 {
-    auto& state=Phase();std::ostringstream text;
-    text<<"phaseDistributionRequested="<<state.requested<<"\nphaseSeeds="<<state.seeds.load(std::memory_order_relaxed)
-        <<"\nphaseCreditDue="<<state.creditDues.load(std::memory_order_relaxed)
-        <<"\nphaseCreditDueInCpuTraceSamples="<<state.sampledCreditDues.load(std::memory_order_relaxed)
-        <<"\nphaseCapacityRejects="<<state.capacityRejects.load(std::memory_order_relaxed)
-        <<"\nphaseLedgerCapacity=8192\nphaseSemantics=one_early_next_refresh_then_original_reset_zero\n";return text.str();
+    auto& state = Phase();
+    std::ostringstream text;
+    text << "phaseDistributionRequested=" << state.requested << "\nphaseSeeds=" << state.seeds.load(std::memory_order_relaxed)
+         << "\nphaseCreditDue=" << state.creditDues.load(std::memory_order_relaxed)
+         << "\nphaseCreditDueInCpuTraceSamples=" << state.sampledCreditDues.load(std::memory_order_relaxed)
+         << "\nphaseCapacityRejects=" << state.capacityRejects.load(std::memory_order_relaxed)
+         << "\nphaseLedgerCapacity=8192\nphaseSemantics=one_early_next_refresh_then_original_reset_zero\n";
+    return text.str();
 }
 
-AnimationWorkRow* CurrentAnimationWorkRow() { return s_animationWorkRow; }
-uint32_t AnimationPoseShareRate() { return Capture().shareRate; }
-bool AnimationCompatibilityBatchRequested() { return Capture().batchCompatibility; }
-bool AnimationGpuTraceRequested() { return !Capture().path.empty(); }
+AnimationWorkRow* CurrentAnimationWorkRow()
+{
+    return s_animationWorkRow;
+}
+uint32_t AnimationPoseShareRate()
+{
+    return Capture().shareRate;
+}
+bool AnimationCompatibilityBatchRequested()
+{
+    return Capture().batchCompatibility;
+}
+bool AnimationGpuTraceRequested()
+{
+    return !Capture().path.empty();
+}
 void AssignAnimationSkinningPassOrdinal(AnimationSkinningCpuRow& row)
 {
     auto& capture=Capture();
@@ -376,12 +496,18 @@ void AssignAnimationSkinningPassOrdinal(AnimationSkinningCpuRow& row)
 
 void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
 {
-    auto& capture=Capture();if(capture.path.empty())return;
+    auto& capture = Capture();
+    if (capture.path.empty()) {
+        return;
+    }
     std::lock_guard lock(capture.mutex);
     bool found=false;
     for(uint32_t index=0;index<capture.cpuCount;++index) {
         const auto& cpu=capture.cpu[index];
-        if(cpu.MatchesCompleteSource(row.resourceFrame,row.sceneGeneration,row.resourceEpoch)){found=true;break;}
+        if (cpu.MatchesCompleteSource(row.resourceFrame, row.sceneGeneration, row.resourceEpoch)) {
+            found = true;
+            break;
+        }
     }
     if(!found || capture.skinCount>=capture.skin.size()) {
         return;
@@ -453,7 +579,9 @@ void CaptureAnimationSkinningCpuWork(const AnimationSkinningCpuRow& row)
         text<<','<<entry.sourceObservedSlots<<','<<entry.sourceBasePathSlots<<','<<entry.sourceMorphPathSlots<<','<<entry.sourceDiffersFromBaseSlots
             <<','<<entry.sourceLookupNonNullBasePathSlots<<','<<entry.sourceLookupNonNullMorphPathSlots<<','<<entry.sourceLookupNullSlots
             <<','<<entry.sourceNativeVersionZeroSlots<<','<<entry.boneBakeQueuedReplayRows<<'\n';}
-    if(!util::file_io::WriteTextAtomic(capture.path+".skin-cpu.csv",text.str()))FBZZ_LOG_WARN("AnimationWorkTrace: unable to save skinning CPU capture");
+    if (!util::file_io::WriteTextAtomic(capture.path + ".skin-cpu.csv", text.str())) {
+        FBZZ_LOG_WARN("AnimationWorkTrace: unable to save skinning CPU capture");
+    }
 }
 namespace animation_actor_detail {
 struct ActorFrameRow {
@@ -466,7 +594,12 @@ struct ActorFrameRow {
     uint64_t consecutiveHeldAvailable=0,consecutiveHeldActors=0,heldSameDesiredActors=0,compareArgumentBytes=0;
     bool sourceFinalized=false,sourceComplete=false;
 };
-struct HistoryEntry { ActorKey key; HeldHistory history; uint64_t pendingOrdinal=0; uint32_t pendingIndex=0; };
+struct HistoryEntry {
+    ActorKey key;
+    HeldHistory history;
+    uint64_t pendingOrdinal = 0;
+    uint32_t pendingIndex = 0;
+};
 struct ActorCapture {
     static constexpr uint32_t HASH_CAPACITY=HISTORY_CAPACITY*2;
     std::atomic_flag owned=ATOMIC_FLAG_INIT;
@@ -486,13 +619,19 @@ struct ActorCapture {
     std::array<ActorFrameRow,FRAME_CAPACITY> frames{};
     std::array<HistoryEntry,HISTORY_CAPACITY> histories{};
     std::array<uint32_t,HASH_CAPACITY> slots{};
-    void CutHistory() { slots.fill(0); historyCount=0; }
+    void CutHistory()
+    {
+        slots.fill(0);
+        historyCount = 0;
+    }
     uint32_t FindHistory(ActorRow& row)
     {
         const auto& k=row.key;
         uint64_t hash=k.componentLifetime ^ (uint64_t{k.entityIndex}<<32) ^ k.entityGeneration;
         hash ^= k.sceneGeneration*0x9e3779b97f4a7c15ULL ^ k.resourceInstance ^ k.resourceEpoch;
-        hash ^= hash>>33; hash*=0xff51afd7ed558ccdULL; hash^=hash>>33;
+        hash ^= hash >> 33;
+        hash *= 0xff51afd7ed558ccdULL;
+        hash ^= hash >> 33;
         uint32_t slot=static_cast<uint32_t>(hash)&(HASH_CAPACITY-1);
         for(uint32_t probe=0;probe<HASH_CAPACITY;++probe,slot=(slot+1)&(HASH_CAPACITY-1)) {
             const uint32_t entry=slots[slot];
@@ -501,12 +640,19 @@ struct ActorCapture {
             }
             if(!entry) {
                 uint32_t index=0;
-                if(!ClaimBoundedSlot(historyCount,HISTORY_CAPACITY,index)) { ++historyOverflow; return NO_HISTORY; }
-                histories[index]={}; histories[index].key=k; slots[slot]=index+1;
-                historyHighWater=(std::max)(historyHighWater,historyCount); return index;
+                if (!ClaimBoundedSlot(historyCount, HISTORY_CAPACITY, index)) {
+                    ++historyOverflow;
+                    return NO_HISTORY;
+                }
+                histories[index] = {};
+                histories[index].key = k;
+                slots[slot] = index + 1;
+                historyHighWater = (std::max)(historyHighWater, historyCount);
+                return index;
             }
         }
-        ++historyOverflow; return NO_HISTORY;
+        ++historyOverflow;
+        return NO_HISTORY;
     }
 };
 }
@@ -528,9 +674,18 @@ struct ActorCaptureLease {
     animation_actor_detail::ActorCapture& capture;
     bool acquired;
     explicit ActorCaptureLease(animation_actor_detail::ActorCapture& c):capture(c),acquired(animation_actor_detail::TryClaimCapture(c.owned)) {}
-    ~ActorCaptureLease() { if(acquired)animation_actor_detail::ReleaseCapture(capture.owned); }
+    ~ActorCaptureLease()
+    {
+        if (acquired) {
+            animation_actor_detail::ReleaseCapture(capture.owned);
+        }
+    }
 };
-ActorCaptureConfig& ActorConfig() { static ActorCaptureConfig config; return config; }
+ActorCaptureConfig& ActorConfig()
+{
+    static ActorCaptureConfig config;
+    return config;
+}
 animation_actor_detail::ActorCapture& ActorCaptureStorage()
 {
     static auto capture=std::make_unique<animation_actor_detail::ActorCapture>();
@@ -539,10 +694,12 @@ animation_actor_detail::ActorCapture& ActorCaptureStorage()
 void WriteActorCapture(animation_actor_detail::ActorCapture& c)
 {
     using namespace animation_actor_detail;
-    std::ostringstream actors; actors.precision(9);
+    std::ostringstream actors;
+    actors.precision(9);
     actors << "schema,resourceFrame,sceneGeneration,resourceEpoch,resourceInstance,timeFrame,updateOrdinal,entityIndex,entityGeneration,componentLifetime,previousHandleId,previousHandleGeneration,ctxDt,timeDelta,unscaledDelta,effectiveScale,timeScale,vfxScale,localScale,clampedLocalScale,actorDt,snapshotObserved,snapshotGuardPassed,previousValidBeforeSnapshot,currentCountBeforeSnapshot,previousCountBeforeSnapshot,currentClampedCount,previousClampedCount,desiredEqualityAvailable,desiredEqual,compareArgumentBytes,lodDecisionAvailable,safeLod,effectiveInterval,elapsedBeforeAdd,elapsedAtDecision,dueArgument,dueReasons,actualDecisionAvailable,actualRefresh,forceReasonsAvailable,forceReasons,afterRunObserved,afterRunIdentityValid,elapsedAfterRun,frameEndIdentityValid,sourceComplete,duplicateActor,actorComplete,previousObservationContinuous,previousHeldAvailable,previousHeld,heldSuffixLowerBound,heldStreakExactAvailable,consecutiveHeldAtLeast2Available,consecutiveHeldAtLeast2,cpuSameDesiredPotentialAvailable,cpuSameDesiredPotential,previousHistoryInvalidatedAfterSnapshot,lodBandAvailable,selectedLodBand,nearestCameraDistanceSquared,posePathStatus,actualNativeSkipAvailable,actualNativeSkip,nativePublicationProofAvailable\n";
     for(uint32_t index=0;index<c.actorCount;++index) {
-        const auto& r=c.actors[index]; const auto& k=r.key;
+        const auto& r = c.actors[index];
+        const auto& k = r.key;
         actors<<1<<','<<r.resourceFrame<<','<<k.sceneGeneration<<','<<k.resourceEpoch<<','<<k.resourceInstance<<','<<r.timeFrame<<','<<r.updateOrdinal
             <<','<<k.entityIndex<<','<<k.entityGeneration<<','<<k.componentLifetime<<','<<k.previousHandleId<<','<<k.previousHandleGeneration
             <<','<<r.ctxDt<<','<<r.timeDelta<<','<<r.unscaledDelta<<','<<r.effectiveScale<<','<<r.timeScale<<','<<r.vfxScale
@@ -591,16 +748,30 @@ void WriteActorCapture(animation_actor_detail::ActorCapture& c)
     c.written=true;
 }
 }
-bool AnimationActorTraceRequested() { const auto& c=ActorConfig(); return !c.path.empty() && c.samples!=0; }
-animation_actor_detail::ActorRow* CurrentAnimationActorRow() { return s_animationActorRow; }
+bool AnimationActorTraceRequested()
+{
+    const auto& c = ActorConfig();
+    return !c.path.empty() && c.samples != 0;
+}
+animation_actor_detail::ActorRow* CurrentAnimationActorRow()
+{
+    return s_animationActorRow;
+}
 AnimationActorScope::AnimationActorScope(animation_actor_detail::ActorRow* row)
 {
     if(!row && !s_animationActorRow) {
         return;
     }
-    m_previous=s_animationActorRow; s_animationActorRow=row; m_active=true;
+    m_previous = s_animationActorRow;
+    s_animationActorRow = row;
+    m_active = true;
 }
-AnimationActorScope::~AnimationActorScope() { if(m_active)s_animationActorRow=m_previous; }
+AnimationActorScope::~AnimationActorScope()
+{
+    if (m_active) {
+        s_animationActorRow = m_previous;
+    }
+}
 AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance,
                                           uint64_t timeFrame,float timeDelta,float unscaledDelta)
     : m_timeDelta(timeDelta), m_unscaledDelta(unscaledDelta)
@@ -608,46 +779,100 @@ AnimationActorFrame::AnimationActorFrame(bool simulating,uint64_t frame,uint64_t
     if(!simulating || !AnimationActorTraceRequested()) {
         return;
     }
-    auto& c=ActorCaptureStorage(); ActorCaptureLease lease(c);
-    if(!lease.acquired) { c.rejectedOverlapFrames.fetch_add(1); return; }
+    auto& c = ActorCaptureStorage();
+    ActorCaptureLease lease(c);
+    if (!lease.acquired) {
+        c.rejectedOverlapFrames.fetch_add(1);
+        return;
+    }
     const auto& config=ActorConfig();
     if(c.written || c.sampleCount>=config.samples) {
         return;
     }
-    if(c.frameOpen) { ++c.duplicateFrames; c.CutHistory(); return; }
-    c.path=config.path; c.warmup=config.warmup; c.samples=config.samples;
+    if (c.frameOpen) {
+        ++c.duplicateFrames;
+        c.CutHistory();
+        return;
+    }
+    c.path = config.path;
+    c.warmup = config.warmup;
+    c.samples = config.samples;
     if(c.lastFrame==frame && c.lastScene==generation && c.lastEpoch==epoch && c.lastInstance==instance) {
-        ++c.duplicateFrames; c.CutHistory(); return;
+        ++c.duplicateFrames;
+        c.CutHistory();
+        return;
     }
-    if(c.ordinal && (c.lastScene!=generation || c.lastEpoch!=epoch || c.lastInstance!=instance)) { ++c.sourceDiscontinuities; c.CutHistory(); }
-    else if(c.ordinal && (c.lastFrame==UINT64_MAX || c.lastTimeFrame==UINT64_MAX || frame!=c.lastFrame+1 || timeFrame!=c.lastTimeFrame+1)) {
-        ++c.frameGaps; c.CutHistory();
+    if (c.ordinal && (c.lastScene != generation || c.lastEpoch != epoch || c.lastInstance != instance)) {
+        ++c.sourceDiscontinuities;
+        c.CutHistory();
+    } else if (c.ordinal && (c.lastFrame == UINT64_MAX || c.lastTimeFrame == UINT64_MAX || frame != c.lastFrame + 1 || timeFrame != c.lastTimeFrame + 1)) {
+        ++c.frameGaps;
+        c.CutHistory();
     }
-    c.lastFrame=frame; c.lastScene=generation; c.lastEpoch=epoch; c.lastInstance=instance; c.lastTimeFrame=timeFrame;
-    ++c.ordinal; c.overlapAtBegin=c.rejectedOverlapFrames.load(); c.pendingCount=0; c.current={}; c.current.resourceFrame=frame; c.current.sceneGeneration=generation;
-    c.current.resourceEpoch=epoch; c.current.resourceInstance=instance; c.current.timeFrame=timeFrame; c.current.updateOrdinal=c.ordinal;
-    c.sampled=c.warmed>=c.warmup; c.frameOpen=true; m_capture=&c; lease.acquired=false;
+    c.lastFrame = frame;
+    c.lastScene = generation;
+    c.lastEpoch = epoch;
+    c.lastInstance = instance;
+    c.lastTimeFrame = timeFrame;
+    ++c.ordinal;
+    c.overlapAtBegin = c.rejectedOverlapFrames.load();
+    c.pendingCount = 0;
+    c.current = {};
+    c.current.resourceFrame = frame;
+    c.current.sceneGeneration = generation;
+    c.current.resourceEpoch = epoch;
+    c.current.resourceInstance = instance;
+    c.current.timeFrame = timeFrame;
+    c.current.updateOrdinal = c.ordinal;
+    c.sampled = c.warmed >= c.warmup;
+    c.frameOpen = true;
+    m_capture = &c;
+    lease.acquired = false;
 }
-void AnimationActorFrame::SetPopulation(uint64_t population) { if(m_capture)m_capture->current.animatorEntityPopulation=population; }
-void AnimationActorFrame::CountExcluded(uint32_t reason) { if(m_capture && reason<4)++m_capture->current.excludedActors[reason]; }
+void AnimationActorFrame::SetPopulation(uint64_t population)
+{
+    if (m_capture) {
+        m_capture->current.animatorEntityPopulation = population;
+    }
+}
+void AnimationActorFrame::CountExcluded(uint32_t reason)
+{
+    if (m_capture && reason < 4) {
+        ++m_capture->current.excludedActors[reason];
+    }
+}
 animation_actor_detail::ActorRow* AnimationActorFrame::BeginActor(uint32_t entityIndex,uint32_t entityGeneration,uint64_t lifetime,float ctxDt,float localScale)
 {
     using namespace animation_actor_detail;
     if(!m_capture) {
         return nullptr;
     }
-    auto& c=*m_capture; ++c.current.observedActors;
+    auto& c = *m_capture;
+    ++c.current.observedActors;
     if(c.sampled) {
         ++c.sampledObservedActors;
     } else ++c.warmObservedActors;
     uint32_t slot=0;
-    if(!ClaimBoundedSlot(c.pendingCount,HISTORY_CAPACITY,slot)) { ++c.pendingOverflow; return nullptr; }
+    if (!ClaimBoundedSlot(c.pendingCount, HISTORY_CAPACITY, slot)) {
+        ++c.pendingOverflow;
+        return nullptr;
+    }
     c.pendingHighWater=(std::max)(c.pendingHighWater,c.pendingCount);
-    auto& r=c.pending[slot]; r={}; r.key={c.current.sceneGeneration,c.current.resourceEpoch,c.current.resourceInstance,lifetime,entityIndex,entityGeneration,0,0};
-    r.resourceFrame=c.current.resourceFrame; r.timeFrame=c.current.timeFrame; r.updateOrdinal=c.ordinal;
-    r.ctxDt=ctxDt; r.timeDelta=m_timeDelta; r.unscaledDelta=m_unscaledDelta; r.effectiveScale=Time::GetEffectiveTimeScale();
-    r.timeScale=Time::timeScale; r.vfxScale=Time::vfxTimeScale; r.localScale=localScale;
-    r.clampedLocalScale=std::clamp(localScale,0.0f,8.0f); r.actorDt=ctxDt*r.clampedLocalScale;
+    auto& r = c.pending[slot];
+    r = {};
+    r.key = {c.current.sceneGeneration, c.current.resourceEpoch, c.current.resourceInstance, lifetime, entityIndex, entityGeneration, 0, 0};
+    r.resourceFrame = c.current.resourceFrame;
+    r.timeFrame = c.current.timeFrame;
+    r.updateOrdinal = c.ordinal;
+    r.ctxDt = ctxDt;
+    r.timeDelta = m_timeDelta;
+    r.unscaledDelta = m_unscaledDelta;
+    r.effectiveScale = Time::GetEffectiveTimeScale();
+    r.timeScale = Time::timeScale;
+    r.vfxScale = Time::vfxTimeScale;
+    r.localScale = localScale;
+    r.clampedLocalScale = std::clamp(localScale, 0.0f, 8.0f);
+    r.actorDt = ctxDt * r.clampedLocalScale;
     return &r;
 }
 void AnimationActorFrame::FinishActor(animation_actor_detail::ActorRow* row,Scene& scene,uint64_t frame,uint64_t generation,uint64_t epoch,uint64_t instance)
@@ -655,7 +880,8 @@ void AnimationActorFrame::FinishActor(animation_actor_detail::ActorRow* row,Scen
     if(!m_capture || !row) {
         return;
     }
-    auto& r=*row; r.afterRunObserved=true;
+    auto& r = *row;
+    r.afterRunObserved = true;
     if(frame!=r.resourceFrame || generation!=r.key.sceneGeneration || epoch!=r.key.resourceEpoch || instance!=r.key.resourceInstance) {
         return;
     }
@@ -667,7 +893,8 @@ void AnimationActorFrame::FinishActor(animation_actor_detail::ActorRow* row,Scen
     if(!current) {
         return;
     }
-    r.afterRunIdentityValid=true; r.elapsedAfterRun=current->poseUpdateElapsed;
+    r.afterRunIdentityValid = true;
+    r.elapsedAfterRun = current->poseUpdateElapsed;
     if(r.actualDecisionAvailable && r.actualRefresh!=current->poseEvaluatedThisFrame) {
         r.afterRunIdentityValid=false;
     }
@@ -677,14 +904,20 @@ void AnimationActorFrame::FinalizeSource(Scene& scene,uint64_t frame,uint64_t ge
     if(!m_capture) {
         return;
     }
-    auto& c=*m_capture; auto& f=c.current;
+    auto& c = *m_capture;
+    auto& f = c.current;
     const bool finalizedBefore=f.sourceFinalized;
     const bool matching=f.resourceFrame==frame && f.sceneGeneration==generation && f.resourceEpoch==epoch && f.resourceInstance==instance
         && c.rejectedOverlapFrames.load()==c.overlapAtBegin;
-    f.sourceComplete=matching && (!finalizedBefore || f.sourceComplete); f.sourceFinalized=true;
-    f.endResourceFrame=frame; f.endSceneGeneration=generation; f.endResourceEpoch=epoch; f.endResourceInstance=instance;
+    f.sourceComplete = matching && (!finalizedBefore || f.sourceComplete);
+    f.sourceFinalized = true;
+    f.endResourceFrame = frame;
+    f.endSceneGeneration = generation;
+    f.endResourceEpoch = epoch;
+    f.endResourceInstance = instance;
     for(uint32_t index=0;index<c.pendingCount;++index) {
-        auto& r=c.pending[index]; r.sourceComplete=f.sourceComplete;
+        auto& r = c.pending[index];
+        r.sourceComplete = f.sourceComplete;
         const EntityID entity{r.key.entityIndex,r.key.entityGeneration};
         const bool valid=f.sourceComplete && r.key.componentLifetime!=0 && scene.GetComponentLifetime<AnimatorComponent>(entity)==r.key.componentLifetime;
         r.frameEndIdentityValid=valid && (!finalizedBefore || r.frameEndIdentityValid);
@@ -696,7 +929,8 @@ AnimationActorFrame::~AnimationActorFrame()
     if(!m_capture) {
         return;
     }
-    auto& c=*m_capture; auto& f=c.current;
+    auto& c = *m_capture;
+    auto& f = c.current;
     if(c.rejectedOverlapFrames.load()!=c.overlapAtBegin) {
         f.sourceComplete=false;
         for(uint32_t index=0;index<c.pendingCount;++index) {
@@ -710,8 +944,13 @@ AnimationActorFrame::~AnimationActorFrame()
         if(r.historyIndex!=NO_HISTORY) {
             auto& h=c.histories[r.historyIndex];
             if(h.pendingOrdinal==c.ordinal) {
-                r.duplicateActor=true; c.pending[h.pendingIndex].duplicateActor=true; h.history.valid=false;
-            } else { h.pendingOrdinal=c.ordinal; h.pendingIndex=index; }
+                r.duplicateActor = true;
+                c.pending[h.pendingIndex].duplicateActor = true;
+                h.history.valid = false;
+            } else {
+                h.pendingOrdinal = c.ordinal;
+                h.pendingIndex = index;
+            }
         }
     }
     for(uint32_t index=0;index<c.pendingCount;++index) {
@@ -721,28 +960,56 @@ AnimationActorFrame::~AnimationActorFrame()
         }
         if(r.Complete()) {
             ++f.completeActors;
+        } else {
+            ++c.incompleteActors;
+            if (!r.afterRunObserved || !r.afterRunIdentityValid) {
+                ++f.missingAfterRun;
+            }
+            if (!r.frameEndIdentityValid) {
+                ++f.missingAtFrameEnd;
+            }
         }
-        else { ++c.incompleteActors; if(!r.afterRunObserved || !r.afterRunIdentityValid)++f.missingAfterRun; if(!r.frameEndIdentityValid)++f.missingAtFrameEnd; }
         if(r.duplicateActor) {
             ++f.duplicateActors;
         }
-        if(r.Complete() && r.actualDecisionAvailable) { if(r.actualRefresh)++f.refreshActors; else ++f.heldActors; }
+        if (r.Complete() && r.actualDecisionAvailable) {
+            if (r.actualRefresh) {
+                ++f.refreshActors;
+            } else {
+                ++f.heldActors;
+            }
+        }
         if(r.Complete() && r.lodDecisionAvailable && r.dueArgument) {
             ++f.dueActors;
         }
         if(r.Complete() && r.actualRefresh && r.forceReasonsAvailable && r.forceReasons) {
             ++f.forcedRefreshActors;
         }
-        if(r.cpuSameDesiredPotentialAvailable) { ++f.sameDesiredAvailable; if(r.cpuSameDesiredPotential)++f.sameDesiredActors; }
-        if(r.consecutiveHeldAtLeast2Available) { ++f.consecutiveHeldAvailable; if(r.consecutiveHeldAtLeast2)++f.consecutiveHeldActors; }
+        if (r.cpuSameDesiredPotentialAvailable) {
+            ++f.sameDesiredAvailable;
+            if (r.cpuSameDesiredPotential) {
+                ++f.sameDesiredActors;
+            }
+        }
+        if (r.consecutiveHeldAtLeast2Available) {
+            ++f.consecutiveHeldAvailable;
+            if (r.consecutiveHeldAtLeast2) {
+                ++f.consecutiveHeldActors;
+            }
+        }
         if(r.consecutiveHeldAtLeast2 && r.cpuSameDesiredPotential) {
             ++f.heldSameDesiredActors;
         }
         f.compareArgumentBytes+=r.compareArgumentBytes;
         if(c.sampled) {
             uint32_t slot=0;
-            if(ClaimBoundedSlot(c.actorCount,ACTOR_CAPACITY,slot)) { c.actors[slot]=r; ++f.storedActors; }
-            else { ++c.actorOverflow; ++f.actorRowsDropped; }
+            if (ClaimBoundedSlot(c.actorCount, ACTOR_CAPACITY, slot)) {
+                c.actors[slot] = r;
+                ++f.storedActors;
+            } else {
+                ++c.actorOverflow;
+                ++f.actorRowsDropped;
+            }
         }
     }
     c.actorHighWater=(std::max)(c.actorHighWater,c.actorCount);
@@ -762,7 +1029,10 @@ AnimationActorFrame::~AnimationActorFrame()
 
 void CountAnimationCompatibilityUpdate(uint64_t bytes)
 {
-    if (auto* row = CurrentAnimationWorkRow()) { ++row->cbUpdates; row->cbApiBytes += bytes; }
+    if (auto* row = CurrentAnimationWorkRow()) {
+        ++row->cbUpdates;
+        row->cbApiBytes += bytes;
+    }
 }
 AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t resourceFrame, uint64_t sceneGeneration, uint64_t resourceEpoch)
 {
@@ -774,17 +1044,29 @@ AnimationWorkFrame::AnimationWorkFrame(bool simulating, uint64_t resourceFrame, 
     if (capture.cpuCount >= capture.samples) {
         return;
     }
-    if (capture.lastStartedFrame == resourceFrame) { ++capture.duplicateCpuFrames; return; }
+    if (capture.lastStartedFrame == resourceFrame) {
+        ++capture.duplicateCpuFrames;
+        return;
+    }
     capture.lastStartedFrame = resourceFrame;
     // 連続する別々のアニメーション更新開始間の実時間を測り、スコープの累計や固定ステップ時間は使わない。
     const uint64_t beginNs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
     const uint64_t intervalNs = capture.lastBeginNs && capture.lastBeginGeneration == sceneGeneration && capture.lastBeginEpoch == resourceEpoch ? beginNs-capture.lastBeginNs : 0;
-    capture.lastBeginNs = beginNs; capture.lastBeginGeneration = sceneGeneration; capture.lastBeginEpoch = resourceEpoch;
-    if (capture.warmed < capture.warmup) { ++capture.warmed; return; }
+    capture.lastBeginNs = beginNs;
+    capture.lastBeginGeneration = sceneGeneration;
+    capture.lastBeginEpoch = resourceEpoch;
+    if (capture.warmed < capture.warmup) {
+        ++capture.warmed;
+        return;
+    }
     m_row.BeginSource(resourceFrame, sceneGeneration, resourceEpoch);
-    m_row.poseCountersAvailable = true; m_row.legacyBoneWritesAvailable = true; m_row.paletteApiCountersAvailable = true;
+    m_row.poseCountersAvailable = true;
+    m_row.legacyBoneWritesAvailable = true;
+    m_row.paletteApiCountersAvailable = true;
     m_row.wallBeginIntervalNs = intervalNs;
-    m_previous = s_animationWorkRow; s_animationWorkRow = &m_row; m_active = true;
+    m_previous = s_animationWorkRow;
+    s_animationWorkRow = &m_row;
+    m_active = true;
 }
 AnimationWorkFrame::~AnimationWorkFrame()
 {
@@ -792,7 +1074,8 @@ AnimationWorkFrame::~AnimationWorkFrame()
         return;
     }
     s_animationWorkRow = m_previous;
-    auto& capture = Capture(); std::lock_guard lock(capture.mutex);
+    auto& capture = Capture();
+    std::lock_guard lock(capture.mutex);
     if (capture.cpuCount < capture.samples) {
         capture.cpu[capture.cpuCount++] = m_row;
     }
@@ -822,9 +1105,11 @@ void CaptureAnimationGpuWork(const renderer::GpuProfilerSnapshot& snapshot)
         uint32_t part = 0;
         if (pass.name == "BakedBoneReplay") {
             part = 1;
+        } else if (pass.name == "VertexSkinningCompute") {
+            part = 2;
+        } else if (pass.name != "AnimationSkinningCompute") {
+            continue;
         }
-        else if (pass.name == "VertexSkinningCompute") part = 2;
-        else if (pass.name != "AnimationSkinningCompute") continue;
         if (!pass.available || !std::isfinite(pass.gpuMs) || pass.gpuMs < 0.0) {
             continue;
         }
@@ -832,7 +1117,10 @@ void CaptureAnimationGpuWork(const renderer::GpuProfilerSnapshot& snapshot)
         bool cpuFrameFound = false;
         for (uint32_t index = 0; index < capture.cpuCount; ++index) {
             const auto& cpu = capture.cpu[index];
-            if (cpu.MatchesCompleteSource(source.applicationFrameSerial, source.sceneGeneration, source.resourceEpoch)) { cpuFrameFound = true; break; }
+            if (cpu.MatchesCompleteSource(source.applicationFrameSerial, source.sceneGeneration, source.resourceEpoch)) {
+                cpuFrameFound = true;
+                break;
+            }
         }
         if (!cpuFrameFound) {
             continue;
@@ -840,9 +1128,10 @@ void CaptureAnimationGpuWork(const renderer::GpuProfilerSnapshot& snapshot)
         bool duplicate = false;
         for (uint32_t index = 0; index < capture.gpuCount; ++index) {
             const auto& row = capture.gpu[index];
-            if (row.physicalFrame == pass.physicalFrameSerial && row.deviceEpoch == pass.deviceEpoch
-                && row.resourceFrame == source.applicationFrameSerial && row.sourceScene == source.sceneGeneration
-                && row.viewId == source.viewId && row.part == part) { duplicate = true; break; }
+            if (row.physicalFrame == pass.physicalFrameSerial && row.deviceEpoch == pass.deviceEpoch && row.resourceFrame == source.applicationFrameSerial && row.sourceScene == source.sceneGeneration && row.viewId == source.viewId && row.part == part) {
+                duplicate = true;
+                break;
+            }
         }
         if (duplicate || capture.gpuCount >= capture.samples * 3) {
             continue;
