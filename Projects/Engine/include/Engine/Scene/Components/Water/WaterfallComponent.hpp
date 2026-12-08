@@ -59,7 +59,10 @@ struct WaterfallComponent : TransientGpuState<WaterfallRuntime> {
     int fluidFrames = 48; ///< 24 fps の着水部クリップに記録するフレーム数。
     std::vector<EntityRef> fluidRocks; ///< 着水部の流体計算で障害物として使うオブジェクトの参照列。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Waterfall"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -35,7 +35,10 @@ struct WeatherComponent {
     /// @note «だんだん弱くなる雨» になる。正本をここ 1 か所にすれば同じ値へ落ち着く。
     float rainEmitRate = 4000.0f;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Weather"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -32,8 +32,11 @@ struct EnvironmentLightComponent {
     std::string rawEnvironmentPath; ///< Ray transport の未畳み込み線形 HDR DDS cube。irradiance/prefilter を代用しない。
     float rotationY = 0.0f; ///< Raw cube の右手系 Y 回転 [deg]。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "EnvironmentLight"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",        enabled);

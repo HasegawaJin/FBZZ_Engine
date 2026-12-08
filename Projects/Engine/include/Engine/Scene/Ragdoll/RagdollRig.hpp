@@ -61,24 +61,24 @@ struct RagdollDebugLine {
         Contact,         ///< @note 接触点と押し返す向き
     };
 
-    math::Vector3 from;
-    math::Vector3 to;
-    Kind          kind = Kind::Body;
+    math::Vector3 from; ///< 線分の始点 [world m]。
+    math::Vector3 to; ///< 線分の終点 [world m]。
+    Kind          kind = Kind::Body; ///< 線の種類。色は描き手がここから決める。
 };
 
 /// @note 骨 1 本のワールド姿勢。**親は必ず子より前に並んでいること。**
 struct RagdollBonePose {
     int              parent = -1; ///< 同じ配列内の親の添字。-1 なら根。
-    std::string      name;
-    math::Vector3    position = math::Vector3::ZERO;
-    math::Quaternion rotation = math::Quaternion::Identity();
-    math::Vector3 scale = math::Vector3::ONE;
+    std::string      name; ///< 骨の名前。プロファイルの規則と個別ドライブの指定先を引く鍵。
+    math::Vector3    position = math::Vector3::ZERO; ///< 骨原点のワールド位置 [m]。
+    math::Quaternion rotation = math::Quaternion::Identity(); ///< 骨のワールド回転 (単位 Quaternion)。
+    math::Vector3 scale = math::Vector3::ONE; ///< 骨のワールドスケール。
 };
 
 /// @note Guardで運ぶ所有者のworld姿勢。位置はm、回転は単位Quaternionで、骨アニメーションを含めない。
 struct RagdollOwnerPose {
-    math::Vector3 position = math::Vector3::ZERO;
-    math::Quaternion rotation = math::Quaternion::Identity();
+    math::Vector3 position = math::Vector3::ZERO; ///< 所有者のワールド位置 [m]。
+    math::Quaternion rotation = math::Quaternion::Identity(); ///< 所有者のワールド回転 (単位 Quaternion)。
 };
 
 /// @note 剛体・コライダー・関節を所有し、ソルバへ載せる。
@@ -89,7 +89,9 @@ struct RagdollOwnerPose {
 class RagdollRig {
 public:
     FBZZ_ENGINE_API RagdollRig();
+    /// @brief 掴み・外力などの操作口を返す。寿命は RagdollRig と同じ。
     [[nodiscard]] RagdollControls& Controls() { return *m_controls; }
+    /// @brief 掴み・外力などの操作口を返す (const 版)。
     [[nodiscard]] const RagdollControls& Controls() const { return *m_controls; }
     FBZZ_ENGINE_API ~RagdollRig();
 
@@ -101,6 +103,7 @@ public:
     /// @note 骨の並びから剛体と関節を組む。**この姿勢が «たわみ 0» の基準になる**ので、
     /// @note 可動域はここからの角度で測られる。バインドポーズ相当で呼ぶのが望ましい。
     FBZZ_ENGINE_API void Build(const std::vector<RagdollBonePose>& bones, const RagdollProfile& profile);
+    /// @brief 剛体・関節・接触・休止状態を破棄して Build 前に戻す。
     FBZZ_ENGINE_API void Clear();
 
     /// @note 剛体を今の骨の姿勢へ置き直し、速度を 0 に戻す。物理へ渡す境目。
@@ -148,6 +151,8 @@ public:
     /// @param[in] tilt 上限のトルクを出し切るまでに傾く角 [rad]。
     FBZZ_ENGINE_API void SetRootAnchor(float scale, float sag, float tilt);
 
+    /// @brief 接触の作り方を差し替える。
+    /// @param[in] settings 世界・剛体・自己衝突の有効化と探索余裕。
     FBZZ_ENGINE_API void SetContactSettings(const RagdollContactSettings& settings);
 
     /// @note このフレームの接触を作り直す。**Step の前に毎フレーム呼ぶ。**
@@ -163,7 +168,10 @@ public:
     /// @note 当てないコライダー。自分の GameObject が持っているものを渡す ─
     /// @note «倒れたラグドールが自分の当たり判定と押し合う» を防ぐ。
     FBZZ_ENGINE_API void SetIgnoredColliders(std::vector<const physics::Collider*> colliders);
+    /// @brief 接触の相手から除外する剛体。自分の GameObject の剛体を渡す。
+    /// @param[in] body 除外する剛体。非所有で、null なら除外しない。
     FBZZ_ENGINE_API void SetIgnoredBody(physics::RigidBody* body);
+    /// @brief 直近の RefreshContacts が作った接触の数。
     [[nodiscard]] FBZZ_ENGINE_API int GetContactCount() const;
 
     /// @note 接地面 [m] と摩擦係数。世界にコライダーが無い場所での抜け止め。
@@ -186,6 +194,8 @@ public:
 
     /// @note 重力を変えるとサーボの実トルクも変わる ─ トルクは «自重を支えられるか» で
     /// @note 決めているので、重力が 2 倍になれば必要トルクも 2 倍になる。
+    /// @brief 重力加速度 [m/s^2] を設定し、トルク上限を作り直す。
+    /// @param[in] gravity ワールド空間の重力加速度 [m/s^2]。値が変わると休止状態を解除する。
     void SetGravity(const math::Vector3& gravity)
     {
         if ((m_solver.GetGravity() - gravity).LengthSq() > 0.0f) {
@@ -194,10 +204,14 @@ public:
         m_solver.SetGravity(gravity);
         ApplyDrive();
     }
+    /// @brief ソルバの 1 Step あたりの substep 数を設定する。
+    /// @param[in] substeps substep 数。多いほど硬い拘束が安定するが重くなる。
     void SetSubsteps(int substeps) { m_solver.SetSubsteps(substeps); }
     /// @note 速度の減衰 [1/s]。空気抵抗ではなく «関節のこすれ» の代用。
     FBZZ_ENGINE_API void SetDrag(float linear, float angular);
 
+    /// @brief 剛体を dt [s] 進める。非有限または 0 以下の dt では何もしない。
+    /// @param[in] dt 固定物理時間 [s]。
     FBZZ_ENGINE_API void Step(float dt);
     /// @note アニメーションの根位置と骨長を保持する立位制限。距離は m、角度は rad。
     FBZZ_ENGINE_API void SetStandingGuard(bool enabled, float maxDistance, float maxRadians);
@@ -228,8 +242,11 @@ public:
         return m_unmatchedBones;
     }
 
+    /// @brief Build 済みで剛体を 1 個以上持つか。
     [[nodiscard]] bool IsBuilt() const { return !m_bodies.empty(); }
+    /// @brief 剛体の数。
     [[nodiscard]] int  GetBodyCount()  const { return static_cast<int>(m_bodies.size()); }
+    /// @brief 関節の数。
     [[nodiscard]] int  GetJointCount() const { return static_cast<int>(m_joints.size()); }
     /// @note 骨の添字 → 剛体の添字。-1 なら剛体を持たない骨。
     [[nodiscard]] FBZZ_ENGINE_API int  BodyIndexOfBone(int boneIndex) const;
@@ -240,6 +257,7 @@ public:
     /// @note 止める方が素直に書ける。
     [[nodiscard]] FBZZ_ENGINE_API physics::RigidBody* GetBody(int bodyIndex) const;
 
+    /// @brief 内部の XPBD ソルバを返す。拘束の所有は RagdollRig。
     [[nodiscard]] physics::XPBDSolver& Solver() { return m_solver; }
 
     /// @note 剛体・可動域・接触をワイヤーで書き出す。
@@ -253,54 +271,54 @@ private:
     std::unique_ptr<RagdollControls> m_controls;
     std::unique_ptr<RagdollContacts> m_contact; ///< 接触の探索・生成と反作用。状態はすべてここが持つ。
     std::unique_ptr<RagdollStandingControl> m_standing; ///< 立位制限。目標姿勢と所有者姿勢の記憶はここが持つ。
-    float m_controlSubstep = 0.0f;
+    float m_controlSubstep = 0.0f; ///< 1 substep の時間 [s]。Step が dt / substep 数で更新し、準備コールバックで使う。
     /// @note 剛体 1 個と、それが代表する骨との対応。
     struct BodyLink {
-        int                                      boneIndex = -1;
-        std::unique_ptr<physics::RigidBody>      body;
-        std::unique_ptr<physics::Collider> collider;
-        RagdollBodyShape shape = RagdollBodyShape::CAPSULE;
-        float radius = 0.0f;
-        float halfHeight = 0.0f;
-        math::Vector3 halfExtents = math::Vector3::ZERO;
-        std::size_t instanceIndex = 0;
+        int                                      boneIndex = -1; ///< 対応する骨の添字。
+        std::unique_ptr<physics::RigidBody>      body; ///< この骨を代表する剛体。
+        std::unique_ptr<physics::Collider> collider; ///< 剛体に付けるカプセル/ボックス等の形状。
+        RagdollBodyShape shape = RagdollBodyShape::CAPSULE; ///< 剛体の形状種別。
+        float radius = 0.0f; ///< カプセルの半径 [m]。
+        float halfHeight = 0.0f; ///< カプセルの円柱部の半長 [m]。
+        math::Vector3 halfExtents = math::Vector3::ZERO; ///< ボックス形状の半寸法 [m]。
+        std::size_t instanceIndex = 0; ///< 接触探索用の形状インスタンス配列での添字。
         /// @brief カプセル両端の球。
         /// @note NarrowPhase が返す接触点は形状の組ごとに 1 個で、寝かせた胴が «1 点で床に触れている» 状態になりそこを軸にくるくる回るため、両端でも取って 3 点で押さえる。球はカプセルの内側にあるので、カプセルより深い接触を報告することはない。
         std::unique_ptr<physics::SphereCollider> caps[2];
         int                                      parentBody = -1; ///< 親の剛体。自己衝突の «関節グラフ上の距離» を測るのに使う。-1 で根。
         math::Vector3    boneOffset = math::Vector3::ZERO; ///< 骨 = 剛体 × これ。捕獲と書き戻しはこの 2 つで往復する。
-        math::Quaternion boneRotation = math::Quaternion::Identity();
-        math::Vector3    previousPosition = math::Vector3::ZERO;
-        math::Quaternion previousRotation = math::Quaternion::Identity();
-        float            mass = 1.0f;
-        std::string name;
-        physics::XPBDBodyDrive* drive = nullptr;
-        bool authoredDrive = false;
-        bool customDrive = false;
-        RagdollBodyDrive baseDrive;
-        RagdollBodyDrive activeDrive;
-        std::optional<RagdollBodyDrive> profileDrive;
-        bool targetHistory = false;
+        math::Quaternion boneRotation = math::Quaternion::Identity(); ///< 剛体 → 骨の回転オフセット。boneOffset と対で往復に使う。
+        math::Vector3    previousPosition = math::Vector3::ZERO; ///< Step 開始時の剛体位置 [m]。休止判定の移動量に使う。
+        math::Quaternion previousRotation = math::Quaternion::Identity(); ///< Step 開始時の剛体回転。
+        float            mass = 1.0f; ///< 剛体質量 [kg]。
+        std::string name; ///< 骨の名前。
+        physics::XPBDBodyDrive* drive = nullptr; ///< この剛体へ付けた姿勢ドライブ。所有は m_solver 側。
+        bool authoredDrive = false; ///< 骨格定義が個別のドライブを与えているか。true ならルート繋ぎ止めを無効にする。
+        bool customDrive = false; ///< SetBodyDrive による個別上書きか。true の間はプロファイル更新で上書きしない。
+        RagdollBodyDrive baseDrive; ///< 上書き前の基準ドライブ設定。
+        RagdollBodyDrive activeDrive; ///< 現在ソルバへ反映している有効なドライブ設定。
+        std::optional<RagdollBodyDrive> profileDrive; ///< ApplyDriveProfile が与えた設定。未指定なら通常駆動。
+        bool targetHistory = false; ///< ドライブ目標の履歴を持つか。false の間は速度を区間微分で求めない。
         [[nodiscard]] float Reach() const { return shape == RagdollBodyShape::BOX ? halfExtents.Length() : halfHeight + radius; }
         [[nodiscard]] float Bottom(const math::Vector3& p, const math::Quaternion& q) const;
     };
 
     struct DriveProfileTransition {
-        std::size_t bodyIndex;
-        RagdollBodyDrive from;
-        std::optional<RagdollBodyDrive> to;
+        std::size_t bodyIndex; ///< 対象剛体の m_bodies の添字。
+        RagdollBodyDrive from; ///< 遷移開始時のドライブ設定。
+        std::optional<RagdollBodyDrive> to; ///< 遷移先の設定。未指定なら通常駆動へ戻す。
     };
-    std::vector<DriveProfileTransition> m_driveProfileTransitions;
-    double m_driveProfileElapsed = 0.0;
-    double m_driveProfileDuration = 0.0;
+    std::vector<DriveProfileTransition> m_driveProfileTransitions; ///< 進行中のプロファイル遷移。
+    double m_driveProfileElapsed = 0.0; ///< 遷移の経過時間 [s]。
+    double m_driveProfileDuration = 0.0; ///< 遷移の所要時間 [s]。0 なら即時。
     static void SetEffectiveDrive(BodyLink& link, const RagdollBodyDrive& settings);
     void AdvanceDriveProfile(float dt);
 
     /// @note 関節と、それが繋いでいる剛体の添字。所有は m_solver 側。
     struct JointLink {
-        physics::XPBDJoint* joint      = nullptr;
-        int                 parentBody = -1;
-        int                 childBody  = -1;
+        physics::XPBDJoint* joint      = nullptr; ///< 関節本体。所有は m_solver 側。
+        int                 parentBody = -1; ///< 親側の剛体の m_bodies の添字。
+        int                 childBody  = -1; ///< 子側の剛体の m_bodies の添字。
         int                 depth      = 0; ///< 根から何関節目か。ドライブの落とし方に使う。
         /// @note プロファイルが与えた素の設定。倍率はここへ掛ける ─ 現在値へ掛け続けると
         /// @note 毎フレーム縮んでいき、力み具合が «時間とともに» 変わってしまう。
@@ -394,9 +412,9 @@ private:
     void ApplyRootAnchorTargets(const std::vector<RagdollBonePose>& bones);
     void ApplyJointDriveTargets(const std::vector<RagdollBonePose>& bones);
 
-    DriveTargetHistory m_driveTargetHistory;
-    double m_simulationTime = 0.0;
-    double m_substepTargetTime = 0.0;
+    DriveTargetHistory m_driveTargetHistory; ///< 描画サンプルを保持し、substep 時刻へ補間する履歴。
+    double m_simulationTime = 0.0; ///< これまで Step で進めた物理時間 [s]。
+    double m_substepTargetTime = 0.0; ///< 現在の substep が目標姿勢を取る物理時間 [s]。
     /// @note この剛体は自分のものか。NarrowPhase が返した接触の «どちら側» かを判定する。
     [[nodiscard]] FBZZ_ENGINE_API int OwnBodyIndex(const physics::RigidBody* body) const;
     FBZZ_ENGINE_API void CaptureContactPoses();

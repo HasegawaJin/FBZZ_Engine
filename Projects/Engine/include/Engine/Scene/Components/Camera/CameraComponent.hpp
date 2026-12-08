@@ -68,7 +68,10 @@ struct CameraComponent {
     /// @note LOD 未設定アセットが遠景で 1 ピクセル未満の DrawCall を出し続けるのを止める。
     float smallObjectScreenHeight = 0.0f;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Camera"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

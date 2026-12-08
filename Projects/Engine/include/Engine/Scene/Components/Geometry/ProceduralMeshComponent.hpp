@@ -34,6 +34,7 @@ struct ProceduralMeshComponent : TransientGpuState<ProceduralMeshComponentGpuSta
     /// @note 毎フレーム剥がれる。差分を持ち «materialPath を変えたときだけ» 反映する。
     std::string appliedMaterialPath;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Procedural Mesh"; }
 };
 

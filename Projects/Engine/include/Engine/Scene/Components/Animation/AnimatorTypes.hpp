@@ -148,7 +148,7 @@ struct AnimatorStateMachineRuntime {
 };
 
 
-/// @brief レイヤーへ一時的に差し込むワンショット再生 (Unreal の Montage/Slot 相当)。
+/// @brief レイヤーへ一時的に差し込むワンショット再生 (ステートマシンの外から差し込むスロット再生)。
 /// @note ステートマシンに専用ステートと復帰遷移を足さずに、スクリプトから1行で
 /// @note       差し込み・復帰を済ませるための機構。
 struct AnimationSlotPlayback {

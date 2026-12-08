@@ -56,8 +56,11 @@ struct BehaviorTreeComponent {
     /// @note 0 = 未評価 / 1 = Success / 2 = Failure / 3 = Running
     std::vector<std::uint8_t> lastNodeStatus;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Behavior Tree"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

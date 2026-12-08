@@ -54,7 +54,7 @@ FBZZ_COMPONENT_ENTRY(struct, EnvironmentLightComponent, FBZZ_CUSTOM_COMPONENT(En
 FBZZ_COMPONENT_ENTRY(struct, ReflectionProbeComponent, FBZZ_CUSTOM_COMPONENT(ReflectionProbeComponent, Environment, "Reflection Probe"))
 FBZZ_COMPONENT_ENTRY(struct, PostProcessVolumeComponent, FBZZ_CUSTOM_COMPONENT(PostProcessVolumeComponent, Environment, "Post Process Volume"))
     /// @note 新規型は Scene の SoA tuple 順を保つため既存順を崩さず末尾へ追加する。
-    /// @note VFXScreenEffect はかつて VFXGraphSystem が生成するだけの内部型だったが、.vfx がプレハブになった以上「シーンに置いて保存できる」必要がある (置けなければ変換で消える)。weight は VFXElement が毎フレーム書くランタイム値なので Reflect には含めない。
+    /// @note VFXScreenEffect は .vfx がプレハブであるため、「シーンに置いて保存できる」必要がある (置けなければ変換で消える)。weight は VFXElement が毎フレーム書くランタイム値なので Reflect には含めない。
 FBZZ_COMPONENT_ENTRY(struct, VFXScreenEffect, FBZZ_COMPONENT(VFXScreenEffect, Effects, "VFX Screen Effect"))
 FBZZ_COMPONENT_ENTRY(struct, VFXCameraShake, FBZZ_COMPONENT(VFXCameraShake, Effects, "VFX Camera Shake"))
 FBZZ_COMPONENT_ENTRY(struct, VFXTimeScale, FBZZ_COMPONENT(VFXTimeScale, Effects, "VFX Time Scale"))

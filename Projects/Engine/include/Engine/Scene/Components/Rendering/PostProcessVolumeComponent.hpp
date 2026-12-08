@@ -4,7 +4,7 @@
 /// @date    2026-06-23
 ///
 /// @note ルック設定は「その場所でどう見えるか」なので、屋外・洞窟・カットシーンのように場所ごとに
-/// @note 切り替えられる必要がある。Unity の Volume と同じく GameObject にプロファイルを
+/// @note 切り替えられる必要がある。GameObject にプロファイルを
 /// @note アサインする形にし、シーンを見れば効き方が分かるようにする。
 ///
 /// @note 適用の仕組み (RenderSystem が毎フレーム合成する):
@@ -41,8 +41,11 @@ struct PostProcessVolumeComponent {
     /// @note 半径の内外で 0/1 に切り替わると、境界をまたいだ瞬間にルックが飛んで見える。
     float blendDistance = 2.0f; ///< 球の境界から内側へ影響が強くなる距離（ワールド m）。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "PostProcessVolume"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -80,8 +80,11 @@ struct VFXElement {
     /// @note ループする窓は active のままなので、SetActive の切り替わりに頼ると一度も頭出しされない。
     float lastLocalTime = -1.0f; ///< ループの折り返し検出に使う前フレームの生存窓内時刻（秒）。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Element"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -120,8 +123,11 @@ struct VFXLightEnvelope {
     };
     VFXCaptured<Base> base; ///< 光源の元の強度と色を取得して復元するための状態。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Light Envelope"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -151,8 +157,11 @@ struct VFXTransformEnvelope {
     /// @note 書き換える前の localScale。
     VFXCaptured<math::Vector3> base; ///< ローカルスケールの元の値を取得して復元するための状態。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Transform Envelope"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -194,8 +203,11 @@ struct VFXMaterialEnvelope {
     std::string writtenColorParam; ///< 復元時に解放する、この処理が上書きした色パラメータのキー。
     std::string writtenParam; ///< 復元時に解放する、この処理が上書きしたスカラーパラメータのキー。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Material Envelope"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -229,8 +241,11 @@ struct VFXDecalEnvelope {
     /// @note 書き換える前の emissiveScale。
     VFXCaptured<float> base;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Decal Envelope"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

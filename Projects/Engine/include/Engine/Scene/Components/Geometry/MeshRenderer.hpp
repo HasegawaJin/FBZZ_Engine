@@ -63,7 +63,10 @@ struct MeshRenderer {
     math::Matrix4 worldMatrixSnapshot = math::Matrix4::Identity(); ///< 次フレームの prevWorldMatrix
     std::uint64_t prevWorldFrame      = (std::numeric_limits<std::uint64_t>::max)();
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Mesh Renderer"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         bool enabledValue = enabled;

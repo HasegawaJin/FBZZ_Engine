@@ -281,6 +281,7 @@ struct RagdollComponent {
     RagdollStatus runtimeStatus     = RagdollStatus::Idle; ///< 構築や起動の結果を Inspector に表示する診断ステータス。
     float         runtimeDeviation  = 0.0f; ///< アニメーション姿勢から一番離れた剛体の距離 [m]。collapseDistance の判定値。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Ragdoll"; }
 
     [[nodiscard]] bool IsActive() const { return phase != RagdollPhase::Idle; }
@@ -296,6 +297,8 @@ struct RagdollComponent {
                                                        : RagdollProfile::Mech();
     }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",          enabled);

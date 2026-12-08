@@ -17,7 +17,10 @@ struct BoneComponent {
     EntityID skinnedMeshEntity = EntityID::INVALID; ///< このボーンを利用するスキンドメッシュのエンティティ ID。
     bool generated = true; ///< モデルから自動生成されたボーンのエンティティかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Bone"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("boneName", boneName);

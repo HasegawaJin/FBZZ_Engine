@@ -326,7 +326,7 @@ void Script::ResetLifecycleState()
 
 
 
-/// @name Unity の Object.Destroy に対応する破棄処理
+/// @name 破棄処理
 
 
 /// @name Animator ショートハンド

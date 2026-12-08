@@ -31,8 +31,7 @@ struct VolumetricCloudComponent {
     /// @name 形状
     /// @{
     /// @note すべて「ワールド単位の大きさ [m]」で持つ。シェーダーへ渡すときに逆数へ変換する。
-    /// @note 以前は world→noise UV のスケール (0.0009 等) を直接公開しており、ドラッグで
-    /// @note 0.000063 のような読めない値になり意図と数字が結びつかなかった。
+    /// @note noise UV のスケール (0.0009 等) ではなくメートルで持つのは、値と雲の見た目の大きさを直接結びつけるため。
     /// @note cloudSize は Shape ボリューム (タイラブルな 3D テクスチャ) の周期そのもの。
     /// @note 小さくすると雲は細かくなるが視界内の繰り返しが目立つ。
     float cloudSize   = 1100.0f; ///< 雲塊 1 周期の大きさ [m]
@@ -100,8 +99,11 @@ struct VolumetricCloudComponent {
     int   lightStepCount = 4; ///< 太陽方向ライトマーチ (セルフシャドウ) のステップ数
     bool  halfResolution = false; ///< 半解像度でレイマーチしてから拡大合成する。描画ピクセルが 1/4 になる代わりに輪郭が甘くなる。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Volumetric Cloud"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

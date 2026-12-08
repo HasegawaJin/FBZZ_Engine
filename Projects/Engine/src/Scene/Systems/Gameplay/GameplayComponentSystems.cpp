@@ -625,6 +625,7 @@ void SplineSystem::Update(SystemContext& ctx)
 void CameraRigSystem::Update(SystemContext& ctx)
 {
     WorldTransformSynchronization transforms(ctx.scene);
+    // 段階 1: 有効な仮想カメラのうち priority 最大の 1 台を選ぶ。
     GameObject* selected = nullptr;
     int selectedPriority = -2147483647;
     for (EntityID id : ctx.scene.GetEntities<VirtualCameraComponent>()) {
@@ -641,6 +642,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
             selectedPriority = virtualCamera->priority;
         }
     }
+    // 段階 2: 選ばれた仮想カメラだけを main にし、画角を反映する。
     if (selected) {
         if (auto* state = selected->GetComponent<VirtualCameraComponent>()) {
             state->active = true;
@@ -657,6 +659,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
             }
         }
     }
+    // 段階 3: 追従カメラを指数平滑で対象の位置と向きへ寄せる。
     for (EntityID id : ctx.scene.GetEntities<CameraFollowComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* follow = ctx.scene.GetComponent<CameraFollowComponent>(id);
@@ -703,6 +706,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
             transforms.MarkChanged(SetWorldRotation(*go, nextRotation));
         }
     }
+    // 段階 4: ブレンド中のカメラを from と to の姿勢・画角の補間で動かす。
     for (EntityID id : ctx.scene.GetEntities<CameraBlendComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* blend = ctx.scene.GetComponent<CameraBlendComponent>(id);
@@ -733,6 +737,7 @@ void CameraRigSystem::Update(SystemContext& ctx)
             blend->playing = false;
         }
     }
+    // 段階 5: 前フレームの揺れを戻してから、減衰したノイズで新しい揺れを足す。
     for (EntityID id : ctx.scene.GetEntities<CameraShakeComponent>()) {
         GameObject* go = ctx.scene.GetGameObject(id);
         auto* shake = ctx.scene.GetComponent<CameraShakeComponent>(id);

@@ -122,6 +122,8 @@ struct TerrainComponent {
     /// @name Reflection (Inspector / Serializer 対応)
     /// @{
     const char* GetTypeName() const { return "Terrain"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",    enabled);

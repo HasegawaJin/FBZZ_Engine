@@ -86,7 +86,10 @@ struct ColliderComponent {
     ColliderComponent(ColliderComponent&&)            = default;
     ColliderComponent& operator=(ColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -165,7 +168,10 @@ struct AabbColliderComponent : public ColliderComponent {
     AabbColliderComponent(AabbColliderComponent&&)            = default;
     AabbColliderComponent& operator=(AabbColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "AABB Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -194,7 +200,10 @@ struct BoxColliderComponent : public ColliderComponent {
     BoxColliderComponent(BoxColliderComponent&&)            = default;
     BoxColliderComponent& operator=(BoxColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Box Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -223,7 +232,10 @@ struct SphereColliderComponent : public ColliderComponent {
     SphereColliderComponent(SphereColliderComponent&&)            = default;
     SphereColliderComponent& operator=(SphereColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Sphere Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -254,7 +266,10 @@ struct CapsuleColliderComponent : public ColliderComponent {
     CapsuleColliderComponent(CapsuleColliderComponent&&)            = default;
     CapsuleColliderComponent& operator=(CapsuleColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Capsule Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -288,7 +303,10 @@ struct CylinderColliderComponent : public ColliderComponent {
     CylinderColliderComponent(CylinderColliderComponent&&)            = default;
     CylinderColliderComponent& operator=(CylinderColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Cylinder Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -308,7 +326,10 @@ struct MeshColliderComponent : public ColliderComponent {
     int  meshIndex         = 0; ///< 三角形の衝突形状に使うモデルのサブメッシュ添字。
     bool useTransformScale = true; ///< 当たり判定にオブジェクトの Transform のスケールを反映する。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Mesh Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -329,7 +350,10 @@ struct ConvexHullColliderComponent : public ColliderComponent {
     int  meshIndex         = 0; ///< 凸包を生成する元のモデルのサブメッシュ添字。
     bool useTransformScale = true; ///< 凸包の寸法にオブジェクトの Transform のスケールを反映する。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Convex Hull Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         ColliderComponent::Reflect(r);
@@ -359,7 +383,10 @@ struct TerrainColliderComponent : public ColliderComponent {
     TerrainColliderComponent(TerrainColliderComponent&&)            = default;
     TerrainColliderComponent& operator=(TerrainColliderComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Terrain Collider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r) { ColliderComponent::Reflect(r); }
 };
 

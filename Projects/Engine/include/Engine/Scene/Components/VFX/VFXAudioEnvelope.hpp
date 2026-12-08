@@ -40,8 +40,11 @@ struct VFXAudioEnvelope {
     };
     VFXCaptured<Base> base; ///< 初回の音源設定を保持して、エンベロープの積み重ねを防ぐ。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Audio Envelope"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

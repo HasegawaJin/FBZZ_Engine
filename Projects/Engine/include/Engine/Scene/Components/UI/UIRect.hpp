@@ -68,6 +68,8 @@ struct UIAnchor {
     /// @note 無いと画面幅いっぱいの帯しか作れず、「左右 40px を空けた帯」等が表現できない。
     math::Vector2 offsetMax = math::Vector2::ZERO; ///< 右下アンカーの基準位置から矩形の右下端までのオフセット。
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("anchor", anchor);

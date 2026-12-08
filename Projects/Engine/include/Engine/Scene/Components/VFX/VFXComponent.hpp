@@ -3,8 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-08-26
 
-/// @note 旧 VFXGraphComponent は graphPath から DAG を読みノードごとに GameObject を生成していたが、
-/// @note 生成物は普通のコンポーネントなので階層をアセット化すれば生成段が不要になる。時刻を進めて
+/// @note VFX は普通のコンポーネントの階層としてアセット化されるため、生成段を持たない。時刻を進めて
 /// @note 配下へ配るだけで、何が置かれているかは知らない。
 /// @see Docs/design/vfx-prefab.md
 #pragma once
@@ -51,8 +50,11 @@ struct VFXComponent {
     std::uint64_t editorScrubFrame = 0;
     int nestingDepth = 0; ///< 入れ子 VFX の再帰ガード。ルートは 0、子ルートは親 + 1。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

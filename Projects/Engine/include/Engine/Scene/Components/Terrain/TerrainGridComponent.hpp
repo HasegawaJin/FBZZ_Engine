@@ -36,8 +36,11 @@ struct TerrainGridComponent {
 
     std::vector<std::string> cellInstanceIds; ///< 保存/復元用 GUID 配列。SceneSerializer が読み書きし、Load 後に ResolveFromScene() で解決する。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "TerrainGrid"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r) {
         r.Field("cellCountX",       cellCountX);
         r.Field("cellCountZ",       cellCountZ);

@@ -61,8 +61,11 @@ struct MotionWarpComponent {
     float         runtimeRemainingDistance = 0.0f; ///< ワープの目標位置までの残り距離 [m]。
     std::uint64_t runtimeWarpCount         = 0; ///< ワープの適用回数を数える実行時の診断値。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Motion Warp"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -48,7 +48,10 @@ struct SocketAttachmentComponent {
     std::string blendFromSocketName; ///< 補間元のソケット名。空なら補間せずスナップする。
     float       blendRemaining = 0.0f; ///< 旧ソケットと新ソケットの補間を終えるまでの残り時間（秒）。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Socket Attachment"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -82,7 +85,10 @@ struct TransformConstraintComponent {
     math::Vector3 upAxis = math::Vector3::UP; ///< Aim または LookAt でねじれを決める自分のローカル上向き軸。
     bool maintainOffset = true; ///< 位置・回転のオフセットとスケール倍率を目標姿勢に適用する。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Transform Constraint"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

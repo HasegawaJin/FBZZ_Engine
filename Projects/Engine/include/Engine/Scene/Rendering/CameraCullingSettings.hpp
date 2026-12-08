@@ -28,7 +28,7 @@ struct CameraCullingSettings {
     float maxDrawDistance = 0.0f; ///< 描画距離 [m]。0 以下で無効。
 
     /// @brief レイヤーごとの距離上書き [m]。0 以下の要素は maxDrawDistance にフォールバックする。
-    /// @note 「小物は 30m で消したいが建物は 500m まで残したい」という距離カリングの実用形をレイヤー粒度で表す (オブジェクト個別設定は現実的でない)。Unity の Camera.layerCullDistances と同じ考え方。
+    /// @note 「小物は 30m で消したいが建物は 500m まで残したい」という距離カリングの実用形をレイヤー粒度で表す (オブジェクト個別設定は現実的でない)。
     float layerCullDistances[kCullLayerCount] = {};
 
     /// @brief true = カメラ位置からの球距離、false = 視線方向の深度距離。

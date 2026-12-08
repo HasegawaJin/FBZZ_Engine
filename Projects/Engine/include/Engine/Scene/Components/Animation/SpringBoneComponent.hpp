@@ -93,6 +93,7 @@ struct SpringBoneComponent {
     int           runtimeSimulatedBoneCount = 0; ///< 今回の更新で揺れを積分したボーン数。
     int           runtimeActiveColliderCount = 0; ///< 今回の更新で衝突に使った有効な形状数。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Spring Bone"; }
 
     /// @note chains / colliders は可変長配列のため Reflect では出さない。IKSolverComponent と

@@ -47,7 +47,7 @@ renderer::DrawCall MakeParticleMaskDraw(const ParticleEmitter& emitter, const re
 }
 
 /// @brief 選択された ParticleEmitter の現在形状を、テクスチャ Alpha 込みで Selection Mask へ描く。
-/// @note GameObject の Bounds 矩形では炎・煙の透明部分まで囲まれ、Unity 型のシルエット輪郭にならない。
+/// @note GameObject の Bounds 矩形では炎・煙の透明部分まで囲まれ、シルエット輪郭にならない。
 void DrawCpuParticleMask(const GameObject& go, const ParticleEmitter& emitter, RenderPassContext& ctx)
 {
     auto& h = ctx.handles;

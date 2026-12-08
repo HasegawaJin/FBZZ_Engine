@@ -23,6 +23,8 @@ inline constexpr std::size_t WATER_ZONE_MAX_MOUTHS = 32;
 struct WaterZoneMember {
     EntityRef water; ///< この Zone の共有水面に追加する WaterComponent の参照。
     int priority = 0; ///< 水面が重なる箇所でこの水面を選ぶための優先順位。
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] reflector 項目を登録する Reflector。
     void Reflect(IReflector& reflector)
     {
         reflector.RefField("water", water, "WaterComponent");
@@ -35,6 +37,8 @@ struct WaterZoneRiverMouth {
     bool atStart = false; ///< 接続する川の端点を先頭にする。false は末尾。
     float blendLength = 20.0f; ///< 接続端点から川の内側へ向かう距離 [world m]。
     EntityRef receiver; ///< 未指定は Zone の親水域。支流では同じ Zone の下流側の水域を指定できる。
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] reflector 項目を登録する Reflector。
     void Reflect(IReflector& reflector)
     {
         reflector.RefField("river", river, "WaterComponent");
@@ -76,7 +80,10 @@ struct WaterZoneComponent {
         diagnostic.clear();
     }
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Water Zone"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] reflector 項目を登録する Reflector。
     void Reflect(IReflector& reflector)
     {
         reflector.Field("enabled", enabled);

@@ -15,7 +15,6 @@
 namespace fbzz::scene {
 
 /// @note 複数行の行揃え。
-/// @note 以前は position がテキストのどこを指すかも兼ね、Center で文字が左へ半分ずれた。
 /// @note 位置の基準は UIAnchor が持ち、align は矩形内で行をどちらへ寄せるかだけを決める。
 enum class TextAlign { Left, Center, Right };
 
@@ -102,7 +101,10 @@ struct UIText {
     bool overrideThemeFont = false; ///< テーマフォントの代わりにこのテキストのフォントを使うかどうか。
     bool overrideThemeTypography = false; ///< テーマの文字サイズ・間隔の代わりにこのテキストの設定を使うかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UIText"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",       enabled);

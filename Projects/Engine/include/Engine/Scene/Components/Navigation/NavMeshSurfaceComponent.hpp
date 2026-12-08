@@ -206,7 +206,7 @@ struct NavMeshSurfaceComponent {
     float maxClimb         = 0.4f; ///< 歩いて昇降できると判定する最大段差 [m]。
 
     /// @note Agent Type ID: NavMeshAgentComponent::agentTypeId と一致する Agent だけがこの Surface を使う。
-    /// @note 0 = デフォルト（Unity の Humanoid 相当）。複数 Surface を使う場合に区別する。
+    /// @note 0 = デフォルトのエージェント種別。複数 Surface を使う場合に区別する。
     int agentTypeId = 0; ///< このサーフェスのベイク設定が対象にするエージェント種別番号。
 
     /// @note エリアタイプ別のコスト乗数。A* の移動コストに掛け算する (1.0 = 標準, 2.0 = 2 倍重い, 等)。
@@ -242,7 +242,10 @@ struct NavMeshSurfaceComponent {
     /// @note HashNavMeshBakeSources() の現在値と食い違えば、その NavMesh は古い。
     uint64_t bakedSourceHash = 0; ///< 再ベイクの必要性を判定する、前回のベイク元の署名。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "NavMesh Surface"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",          enabled);

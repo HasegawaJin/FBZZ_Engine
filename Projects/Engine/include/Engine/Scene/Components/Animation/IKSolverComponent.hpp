@@ -131,6 +131,7 @@ struct IKSolverComponent {
     float runtimeFullBodyError = 0.0f; ///< 今回の全身 IK の目標位置に対する残差 [m]。
     bool runtimeFullBodyConverged = false; ///< 今回の全身 IK の残差が収束条件を満たしたかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "IK Solver"; }
 
     /// @note IKChain は可変長配列なので Inspector 側で型別に直接描画する。

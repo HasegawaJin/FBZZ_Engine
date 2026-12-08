@@ -64,8 +64,11 @@ struct FiberComponent {
     std::vector<renderer::FiberMotionHistory> m_motionHistories; ///< 時間方向の描画で前フレームと比較するための、ビューごとの変形履歴。
     std::string m_materialPath = "guid:0c678cd29e1841f1b98bd553e2d8c013|Assets/Materials/Fiber/Fur.mat"; ///< Fiber の描画に使う表面材質とは別の専用 .mat 参照。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Fiber"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", m_enabled);

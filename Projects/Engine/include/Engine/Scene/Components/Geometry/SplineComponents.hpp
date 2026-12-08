@@ -26,7 +26,10 @@ struct SplineComponent {
     bool bakeValid = false;
     bool closed = false;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Spline"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -59,7 +62,10 @@ struct SplineFollowerComponent {
     bool playing = true;
     bool reverse = false;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Spline Follower"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

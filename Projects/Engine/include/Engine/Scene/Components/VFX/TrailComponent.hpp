@@ -107,6 +107,7 @@ struct TrailComponent : TransientGpuState<TrailComponentGpuState> {
     float lastSampleTime = -1.0f; ///< 前回の軌跡サンプルを取得した時刻（秒）。負値は未取得。
     uint64_t lastExtractionFrame = UINT64_MAX; ///< 履歴を最後に更新したリソースフレームの番号。UINT64_MAX は未抽出。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Trail"; }
 
     /// @brief Inspector / Serializer から編集・保存する公開パラメータ。

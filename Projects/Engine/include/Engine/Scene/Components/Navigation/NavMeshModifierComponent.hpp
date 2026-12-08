@@ -24,7 +24,10 @@ struct NavMeshModifierComponent {
     int areaType = 0; ///< 歩行可能ポリゴンに割り当てるエリア識別番号。
     bool                enabled = true; ///< NavMesh のベイク対象にこの修飾を含めるかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "NavMesh Modifier"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

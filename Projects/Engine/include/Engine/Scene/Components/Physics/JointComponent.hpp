@@ -94,6 +94,7 @@ struct JointComponent {
     JointComponent(JointComponent&&)            = default;
     JointComponent& operator=(JointComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Joint"; }
 
     /// @note 相手を 1 体だけ取る種別か (Chain は連なりで受ける)。
@@ -110,6 +111,8 @@ struct JointComponent {
         return type == JointType::Hinge || type == JointType::Slider;
     }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -30,7 +30,10 @@ struct VolumeComponent {
     float duration  = -1.0f; ///< 負値は無限継続。正値は秒単位の有効期間
     float elapsed   = 0.0f; ///< 経過時間。duration >= 0 のときだけ PhysicsSystem が加算する
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Volume"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         // VolumeType を int 経由で反映する (LightComponent と同じパターン)。

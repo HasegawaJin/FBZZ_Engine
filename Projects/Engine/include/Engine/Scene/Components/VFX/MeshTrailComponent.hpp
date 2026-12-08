@@ -77,6 +77,7 @@ struct MeshTrailComponent : TransientGpuState<MeshTrailComponentGpuState> {
     /// @note 顔や素体を除外し、武器・甲冑など演出対象だけにメッシュ残像を限定できるようにする。
     std::vector<int> excludedMeshIndices; ///< 残像を描画しないスキンドモデル内のサブメッシュの添字列。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Mesh Trail"; }
 
     /// @note Reflect — Editor / Script から編集する外観とサンプリング設定。

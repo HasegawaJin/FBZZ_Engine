@@ -24,7 +24,7 @@ struct EntityRef;
 struct ScriptSceneProxy {
     Script* script = nullptr; ///< シーン操作で実行スコープを照合する、非所有の Script 参照。
 
-    /// @name 検索 (Unity の FindObjectsOfType と同じ規則)
+    /// @name 検索
     /// @note 既定では親ごと無効化された GameObject を返さない。無効にしておいて後で有効化する物 (HUD・ポーズ画面など) を探すときは includeInactive = true を渡す。
     /// @{
     template<typename T> GameObject* FindObjectOfType(bool includeInactive = false) const;

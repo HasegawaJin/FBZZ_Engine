@@ -72,7 +72,10 @@ struct UICanvas {
 
     DataAssetRef theme = { {}, "UIThemeAsset" }; ///< 未割り当てや解決不能の場合は従来の外観を維持する。GUID またはパスで画面間の参照を共有する。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UICanvas"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",      enabled);

@@ -26,7 +26,10 @@ public:
     float m_maxDistance=0;
     DataAssetRef m_instanceSetRef{"", "InstanceSetAsset"};
     VegetationBudget m_vegetationBudget;
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Instanced Mesh"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", m_enabled);

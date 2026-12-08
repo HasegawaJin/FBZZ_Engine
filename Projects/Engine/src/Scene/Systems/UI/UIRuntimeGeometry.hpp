@@ -220,7 +220,7 @@ inline bool IsScreenSpaceRenderMode(UIRenderMode mode)
 
 inline float ResolveCanvasScale(const UICanvas& canvas, float viewportWidth, float viewportHeight)
 {
-    // Unity の Canvas Scaler と同じ考え方。基準解像度と現在 Viewport の差を
+    // 基準解像度と現在 Viewport の差を
     // UI 座標変換に集約する。
     if (canvas.scaleMode != UICanvasScaleMode::ScaleWithScreenSize) {
         return 1.0f;

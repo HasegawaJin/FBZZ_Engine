@@ -13,7 +13,10 @@ struct WorldHlodSourceComponent {
     bool includeHlod = true; ///< このオブジェクトをセルの遠景 HLOD のベイク対象に含める。
     bool farOnlyMesh = false; ///< このメッシュを遠景用の代替形状にし、近景ロードでは非表示にする。
     bool omitTerrainCollisionInHlod = false; ///< 遠景 HLOD の地形データから当たり判定を省く。
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "WorldHlodSource"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("includeHlod", includeHlod);
@@ -30,7 +33,10 @@ struct WorldBiomeVolumeComponent {
     math::Vector3 boundsMax{256,100000,256}; ///< バイオームの適用範囲の最大ワールド座標。
     float density = 1.0f; ///< このバイオーム領域内で生成密度に掛ける倍率。
     int priority = 0; ///< 複数のバイオームが重なる箇所で採用する領域を決める優先度。
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "WorldBiomeVolume"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -51,7 +57,10 @@ struct WorldPcgVolumeComponent {
     bool overrideSeed = false; ///< 生成プロファイルの乱数シードを seed で上書きする。
     int seed = 1; ///< 領域を再生成する際の決定論的な乱数シードの上書き値。
     bool protectManual = true; ///< 明示的に手動編集として保護した生成物を再生成で上書きしない。
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "WorldPcgVolume"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -73,7 +82,10 @@ struct WorldPcgGeneratedComponent {
     int cellZ = 0; ///< このオブジェクトの生成先セルの Z 添字。
     bool manualOverride = false; ///< 保護された生成物は、所有者を再生成する前に明示的に切り離す。
     bool includeHlod = true; ///< 生成したオブジェクトをセルの遠景 HLOD に含める。
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "WorldPcgGenerated"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("volumeId", volumeId);

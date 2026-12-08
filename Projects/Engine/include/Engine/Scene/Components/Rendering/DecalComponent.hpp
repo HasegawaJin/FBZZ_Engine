@@ -121,7 +121,10 @@ struct DecalComponent {
     std::unordered_map<std::string, std::vector<float>> materialParamOverrides; ///< このデカールだけで上書きする材質パラメータ名と数値列。
     std::unordered_map<std::string, std::string>        materialTextureOverrides; ///< このデカールだけで上書きするテクスチャスロット名とアセット参照。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Decal"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         // 画面の並び (節・表示条件・値で変わる書式) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。

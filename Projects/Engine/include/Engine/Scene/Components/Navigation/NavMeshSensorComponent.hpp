@@ -39,7 +39,10 @@ struct NavMeshSensorComponent {
     float memoryTimer = 0.0f; ///< 見失い後の残り記憶時間 [s]
     float scanTimer   = 0.0f; ///< 次のスキャンまでの残り時間 [s]
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "NavMesh Sensor"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

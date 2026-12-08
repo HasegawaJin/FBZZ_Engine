@@ -96,8 +96,11 @@ struct VFXLineComponent {
     float strikeClock = 0.0f; ///< 今の形を打ってからの経過 [秒]。
     std::uint32_t strikeIndex = 0; ///< 雷を打ち直すたびに進む形状の連番。乱数入力の一部。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Line"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         // Group / 表示条件は Inspector だけの話で、保存キーは常に同じ (モードを戻しても値は残る)。

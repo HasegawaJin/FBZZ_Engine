@@ -1,5 +1,5 @@
 /// @file    GameObject.hpp
-/// @brief   Unity ライクな OOP ラッパー。
+/// @brief   EntityID を包み、コンポーネント・階層・検索・遅延破棄を提供する OOP ラッパー。
 /// @author  Hasegawa Jin
 /// @date    2026-05-21
 /// @note  Scene が unique_ptr で所有し、ComponentArray への入口を提供する。
@@ -41,19 +41,19 @@ public:
 
     Transform transform; ///< 個体が直接所有する位置・回転・スケール。階層同期に使う。
 
-    /// @note  Unity で対応する API は SetActive、activeSelf、activeInHierarchy。
+    /// @note  自身の有効状態 (activeSelf) と、親の無効化を含めた実効状態 (activeInHierarchy) を扱う。
     FBZZ_ENGINE_API void SetActive(bool active);
     FBZZ_ENGINE_API bool activeSelf()        const;
     FBZZ_ENGINE_API bool activeInHierarchy() const;
 
-    /// @note  Unity で対応する API は AddComponent<T> と GetComponent<T>。
+    /// @note  コンポーネントの追加・取得・削除と、同じ GameObject のスクリプトの取得。
     /// @note  template 本体は Scene.hpp の末尾で定義する (Scene が完全型である必要があるため)
     template<typename T> T& AddComponent(T component = {});
     template<typename T> T* GetComponent();
     template<typename T> void RemoveComponent();
     template<typename T> T* GetScript();
 
-    /// @note  Unity で対応する API は transform.SetParent、childCount、GetChild。
+    /// @note  親子関係の設定と、子の個数・添字による取得。
     FBZZ_ENGINE_API void        SetParent(GameObject& parent);
     FBZZ_ENGINE_API bool        SetParent(GameObject* parent);
     FBZZ_ENGINE_API bool        ClearParent();
@@ -66,19 +66,19 @@ public:
     /// @note  同名は最初の1件、未検出は nullptr。戻り値は Scene が所有する非所有参照。
     [[nodiscard]] FBZZ_ENGINE_API GameObject* FindInSubtree(std::string_view objectName);
 
-    /// @brief Unity の transform.GetSiblingIndex と SetSiblingIndex に対応する。
+    /// @brief 兄弟内の並び順の取得と設定。
     /// @note 兄弟内の表示順 (Hierarchy の並び)。親がいない場合はルート同士の並び順を指す。Hierarchy パネルのドラッグ並べ替え (挿入ライン) に使う。
     FBZZ_ENGINE_API int  GetSiblingIndex() const;
     FBZZ_ENGINE_API bool SetSiblingIndex(int index);
 
-    /// @note  Unity で対応する静的 API は GameObject.Find、FindWithTag、FindObjectsOfType。
-    /// @note Unity と同じく既定では親ごと無効化された GameObject を返さない。FindByGuid は参照解決用なので無効な物も返す。
+    /// @note  名前・GUID・型による検索。
+    /// @note 既定では親ごと無効化された GameObject を返さない。FindByGuid は参照解決用なので無効な物も返す。
     FBZZ_ENGINE_API static GameObject*              Find(const std::string& n, bool includeInactive = false);
     FBZZ_ENGINE_API static GameObject*              FindByGuid(const std::string& guid);
     template<typename T>
     static std::vector<GameObject*> FindObjectsOfType();
 
-    /// @note  Unity の Object.Destroy(go, delay) に対応する。
+    /// @note  遅延破棄を予約する。
     /// @note  delay=0 → 次フレーム末尾で削除 / delay>0 → 毎フレーム減算後に削除
     FBZZ_ENGINE_API static void Destroy(GameObject& go, float delay = 0.0f);
 

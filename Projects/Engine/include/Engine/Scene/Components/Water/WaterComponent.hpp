@@ -324,6 +324,7 @@ struct WaterComponent {
     /// @brief このコンポーネントを他のシーンにコピーした後、設定に含まれない形状とハンドルを破棄する。
     FBZZ_ENGINE_API void ResetSurfaceRuntimeState();
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Water"; }
 
     /// @brief 頂点グリッドで «刻めない» 波を寝かせる係数 [0,1]。Water.hlsl の WaveMeshFade と同じ式。

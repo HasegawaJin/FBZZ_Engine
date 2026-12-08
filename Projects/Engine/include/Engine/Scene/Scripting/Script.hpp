@@ -145,7 +145,9 @@ struct RootMotionInfo {
 
 /// @brief オブジェクトの生存期間だけ有効な観測 ID。コピー先には新しい ID を発行する。
 struct ScriptInspectionIdentity {
+    /// @brief 新しい観測 ID を発行する。
     FBZZ_ENGINE_API ScriptInspectionIdentity();
+    /// @brief コピー先には元の ID を引き継がず、新しい ID を発行する。
     FBZZ_ENGINE_API ScriptInspectionIdentity(const ScriptInspectionIdentity&);
     ScriptInspectionIdentity& operator=(const ScriptInspectionIdentity&) { return *this; }
     std::string value; ///< この Script 個体の生存期間にだけ有効な観測識別子。
@@ -153,31 +155,62 @@ struct ScriptInspectionIdentity {
 
 class Script {
 public:
+    /// @brief Inspector や診断が Script 個体を識別する観測 ID。個体の生存期間だけ有効。
     [[nodiscard]] const std::string& InspectionId() const { return m_inspectionIdentity.value; }
+    /// @brief 実行中の障害で停止された Script か。
     [[nodiscard]] bool IsRuntimeFaulted() const { return m_runtimeFaulted; }
+    /// @brief 仮想デストラクター。
     FBZZ_ENGINE_API virtual ~Script();
 
+    /// @brief 同じ GameObject から T 型のコンポーネントを取得する。
+    /// @return 無ければ nullptr。
     template<typename T>
     T* GetComponent() const;
 
+    /// @brief 最初の実行可能な更新で 1 回だけ、OnStart より先に呼ばれる。
     virtual void OnAwake() {}
+    /// @brief 全スクリプトの OnAwake の後、最初の更新の前に 1 回だけ呼ばれる。
     virtual void OnStart() {}
+    /// @brief 実効的に有効になった (Script と GameObject の階層が共に有効) ときに呼ばれる。
     virtual void OnEnable() {}
+    /// @brief 実効的に無効になったときに呼ばれる。
     virtual void OnDisable() {}
+    /// @brief 描画フレームごと (可変 dt) に呼ばれる。
     virtual void OnUpdate() {}
+    /// @brief OnUpdate の後、同じフレーム内で呼ばれる。
     virtual void OnLateUpdate() {}
+    /// @brief Script が破棄されるときに呼ばれる。
     virtual void OnDestroy() {}
+    /// @brief Scene View のギズモ描画時に呼ばれる。描画は gizmo 経由で行う。
     virtual void OnDrawGizmos() {}
+    /// @brief 衝突が始まったフレームに呼ばれる。
+    /// @param[in] info 衝突の相手と接触点。
     virtual void OnCollisionEnter(const CollisionInfo&) {}
+    /// @brief 衝突が続いている間、呼ばれる。
+    /// @param[in] info 衝突の相手と接触点。
     virtual void OnCollisionStay(const CollisionInfo&) {}
+    /// @brief 衝突が終わったフレームに呼ばれる。
+    /// @param[in] info 衝突の相手と接触点。
     virtual void OnCollisionExit(const CollisionInfo&) {}
+    /// @brief トリガーへの侵入が始まったフレームに呼ばれる。
+    /// @param[in] info トリガーの相手と接触点。
     virtual void OnTriggerEnter(const CollisionInfo&) {}
+    /// @brief トリガー内にいる間、呼ばれる。
+    /// @param[in] info トリガーの相手と接触点。
     virtual void OnTriggerStay(const CollisionInfo&) {}
+    /// @brief トリガーから出たフレームに呼ばれる。
+    /// @param[in] info トリガーの相手と接触点。
     virtual void OnTriggerExit(const CollisionInfo&) {}
+    /// @brief NavMeshAgentComponent が目的地に到達したときに呼ばれる。
     virtual void OnNavMeshDestinationReached() {} ///< @note NavMeshAgentComponent が目的地に到達したとき
+    /// @brief 目的地までのパスが見つからなかったときに呼ばれる。
     virtual void OnNavMeshPathFailed() {}          ///< @note 目的地までのパスが見つからなかったとき
+    /// @brief NavMeshSensorComponent が対象を視界内に検知したときに呼ばれる。
     virtual void OnNavMeshTargetSpotted() {}       ///< @note NavMeshSensorComponent が対象を視界内に検知したとき
+    /// @brief 検知していた対象を見失ったときに呼ばれる。
     virtual void OnNavMeshTargetLost() {}          ///< @note 検知していた対象を見失ったとき
+    /// @brief AnimationClip の Event Track のイベントが発火したときに呼ばれる。
+    /// @param[in] info イベント名・パラメーター・クリップ内の時刻。
     virtual void OnAnimationEvent(const AnimationEventInfo&) {}
     /// @note AnimatorComponent がルートモーションを抽出した直後に、同じフレーム内で呼ばれる。
     /// @note rootMotion.mode が None 以外なら毎フレーム発火する (delta がゼロでも呼ばれる)。
@@ -186,11 +219,15 @@ public:
     /// @name エディター編集とシリアライズのコールバック
     /// @{
     virtual void Reset() {}
+    /// @brief エディターで値が変更されたときに呼ばれる。
     virtual void OnValidate() {}
+    /// @brief シリアライズの直前に呼ばれる。
     virtual void OnBeforeSerialize() {}
+    /// @brief デシリアライズの直後に呼ばれる。
     virtual void OnAfterDeserialize() {}
     /// @}
     virtual void Reflect(IReflector&) {}
+    /// @brief スクリプトの型名を返す。
     virtual const char* GetTypeName() const { return "Script"; }
 
     /// @note 型名から、その型の部分オブジェクトを指すポインタを返す。無ければ nullptr。
@@ -225,6 +262,8 @@ public:
     /// @note ManagedScriptAdapter が managed `RequireComponentAttribute` の型名を返す。
     /// @note 返す名前は ComponentRegistry の serializedName (= 型名そのもの) と同じ綴り。
 
+    /// @brief 同じ GameObject に必要なコンポーネント型名の一覧。
+    /// @return ComponentRegistry の serializedName と同じ綴り。既定は空。
     virtual std::span<const std::string> RequiredComponents() const { return {}; }
 
     /// @note true を返すと Play 中でなくても ScriptSystem が回す。ManagedScriptAdapter が managed `ExecuteAlwaysAttribute` を反映する。
@@ -238,6 +277,8 @@ public:
     /// @note EventTrack のキーを跨いだフレームで、時刻昇順に呼ばれる。逆再生と
     /// @note エディタのスクラブでは発火しない (演出の合図は巻き戻せないため)。
 
+    /// @brief EventTrack のキーを跨いだときに呼ばれる。
+    /// @param[in] info イベント名・パラメーター・シーケンスの時刻。
     virtual void OnSequenceEvent(const SequenceEventInfo&) {}
     /// @note wrapMode が Once のシーケンスが終端へ達し、復帰まで終えた直後に呼ばれる。
     virtual void OnSequenceFinished(const char*) {}
@@ -270,26 +311,82 @@ public:
     /// @brief Script 内の空参照によるアクセス違反を Editor プロセスへ伝播させない共通入口。
     /// @note C++ の nullptr 参照は例外ではなく通常の try/catch では保護できない。すべての実行時コールバックをここへ通し、問題の Script だけを停止する。
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(), const char* callbackName);
+    /// @brief 衝突情報を渡す callback を、障害を捕捉して実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡す衝突情報。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。障害が起きたら false で、この Script だけを停止する。
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(const CollisionInfo&),
                          const CollisionInfo& info,
                          const char* callbackName);
+    /// @brief アニメーションイベントを渡す callback を、障害を捕捉して実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡すイベント情報。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(const AnimationEventInfo&),
                          const AnimationEventInfo& info);
+    /// @brief ルートモーションを渡す callback を、障害を捕捉して実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡す移動量。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(const RootMotionInfo&),
                          const RootMotionInfo& info);
+    /// @brief シーケンスイベントを渡す callback を、障害を捕捉して実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡すイベント情報。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(const SequenceEventInfo&),
                          const SequenceEventInfo& info);
+    /// @brief 文字列引数を渡す callback を、障害を捕捉して実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] argument callback へ渡す文字列。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteCallback(void (Script::*callback)(const char*),
                          const char* argument,
                          const char* callbackName);
+    /// @brief 任意の関数を、障害を捕捉して実行する。
+    /// @param[in] function 実行する関数。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteCallback(const std::function<void()>& function, const char* callbackName);
     /// @note 既知 callback は明示 kind を渡す。互換入口は UNKNOWN として記録する。
     /// @see https://eel.is/c++draft/expr.eq#5.3 仮想メンバー関数ポインターの等値比較は unspecified。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(), ScriptCallbackKind kind, const char* callbackName);
+    /// @brief 衝突情報を渡す callback を、計測しながら実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡す衝突情報。
+    /// @param[in] kind 計測の種別。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const CollisionInfo&), const CollisionInfo& info, ScriptCallbackKind kind, const char* callbackName);
+    /// @brief アニメーションイベントを渡す callback を、計測しながら実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡すイベント情報。
+    /// @param[in] kind 計測の種別。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const AnimationEventInfo&), const AnimationEventInfo& info, ScriptCallbackKind kind, const char* callbackName);
+    /// @brief シーケンスイベントを渡す callback を、計測しながら実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡すイベント情報。
+    /// @param[in] kind 計測の種別。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const SequenceEventInfo&), const SequenceEventInfo& info, ScriptCallbackKind kind, const char* callbackName);
+    /// @brief 文字列引数を渡す callback を、計測しながら実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] argument callback へ渡す文字列。
+    /// @param[in] kind 計測の種別。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const char*), const char* argument, ScriptCallbackKind kind, const char* callbackName);
+    /// @brief ルートモーションを渡す callback を、計測しながら実行する。
+    /// @param[in] callback 実行する Script のメンバー関数。
+    /// @param[in] info callback へ渡す移動量。
+    /// @param[in] kind 計測の種別。
+    /// @param[in] callbackName 診断に使う callback 名。
+    /// @return 正常に完了したら true。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(void (Script::*callback)(const RootMotionInfo&), const RootMotionInfo& info, ScriptCallbackKind kind, const char* callbackName);
     /// @note 明示した種別を一度だけ計測し、障害を受信側 Script に帰属させる。
     FBZZ_ENGINE_API bool ExecuteProfiledCallback(const std::function<void()>& function, ScriptCallbackKind kind, const char* callbackName);
@@ -302,19 +399,30 @@ public:
         m_requirementsBlocked = true;
         enabled = false;
     }
+    /// @brief 必須設定の不足で停止されているか。
     [[nodiscard]] bool RequirementsBlocked() const { return m_requirementsBlocked; }
+    /// @brief 物理 World への非所有参照を設定する。GetPhysicsWorld が返す。
+    /// @param[in] world 非所有。Play の物理 World が無ければ nullptr。
     FBZZ_ENGINE_API static void SetPhysicsWorld(physics::World* world);
     /// @note 実行主体が設定した非所有参照。Play の物理 World が未接続なら nullptr。
     [[nodiscard]] FBZZ_ENGINE_API static physics::World* GetPhysicsWorld();
     /// @brief 今のスクリプト実行が Play セッション中か。`app.IsPlaying()` の実体。
     /// @note 静的なのは、編集中も走るスクリプトは自分がどちらのモードに居るか知る必要があるが Script は SceneManager を知らないため。実行主体である ScriptSystem が毎フレーム書く。
     FBZZ_ENGINE_API static void SetInPlayMode(bool inPlayMode);
+    /// @brief 今のスクリプト実行が Play セッション中か。
     [[nodiscard]] FBZZ_ENGINE_API static bool IsInPlayMode();
 
     using PrefabInstantiateFn = std::function<bool(Scene&, const std::string&, std::vector<EntityID>&)>;
+    /// @brief Prefab 生成を実装へ橋渡しするコールバックを登録する。
+    /// @param[in] fn 登録する関数。
     FBZZ_ENGINE_API static void SetPrefabInstantiationCallback(PrefabInstantiateFn fn);
     /// @note 注入経路の任意の Scene 変更を、連続生成の索引再利用から保護するための判定。
     [[nodiscard]] FBZZ_ENGINE_API static bool HasPrefabInstantiationCallback();
+    /// @brief Prefab を Scene へ生成する。
+    /// @param[in] scene 生成先の Scene。
+    /// @param[in] path Prefab のパス。
+    /// @param[out] roots 生成された根 Entity。
+    /// @return 生成に成功したら true。
     FBZZ_ENGINE_API static bool InstantiatePrefab(Scene& scene, const std::string& path, std::vector<EntityID>& roots);
     /// @}
 

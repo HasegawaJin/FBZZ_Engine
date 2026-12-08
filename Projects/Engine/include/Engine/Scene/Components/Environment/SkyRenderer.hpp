@@ -76,7 +76,10 @@ struct SkyRenderer {
     float         cloudShadowSpeed    = 1.0f; ///< 流れる速さ
     /// @}
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Sky Renderer"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

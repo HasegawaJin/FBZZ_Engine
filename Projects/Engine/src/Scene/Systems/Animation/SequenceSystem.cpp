@@ -963,7 +963,7 @@ void SequenceSystem::Update(SystemContext& ctx)
 
     for (const EntityID id : owners) {
         GameObject* owner = ctx.scene.GetGameObject(id);
-        // 親ごと無効化されたプレイヤーは止める (Unity の activeInHierarchy と同じ)。回し続けると対象の表示・音・VFX を裏で切り替え続ける。
+        // 親ごと無効化されたプレイヤーは止める (activeInHierarchy で判定する)。回し続けると対象の表示・音・VFX を裏で切り替え続ける。
         if (!owner || !owner->activeInHierarchy()) {
             continue;
         }

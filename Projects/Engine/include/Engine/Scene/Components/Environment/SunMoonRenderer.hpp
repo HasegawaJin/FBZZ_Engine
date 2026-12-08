@@ -19,7 +19,10 @@ struct SunMoonRenderer {
     math::Vector3 moonColor    = { 0.85f, 0.9f, 1.0f };
     float         starBrightness = 0.0f; ///< 夜空の星の輝度倍率。0 は星を描かない。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Sun Moon Renderer"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

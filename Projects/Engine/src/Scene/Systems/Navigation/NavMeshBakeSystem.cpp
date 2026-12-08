@@ -1153,7 +1153,7 @@ void NavMeshBakeSystem::Update(SystemContext& ctx)
     for (EntityID eid : scene.GetEntities<NavMeshSurfaceComponent>()) {
         auto* surface = scene.GetComponent<NavMeshSurfaceComponent>(eid);
         auto* go      = scene.GetGameObject(eid);
-        // 親ごと無効化された Surface は焼かない (Unity と同じく、無効な物はベイクの入力にも出力先にもならない)。
+        // 親ごと無効化された Surface は焼かない (無効な物はベイクの入力にも出力先にもならない)。
         if (!surface || !go || !surface->needsBake || !go->activeInHierarchy()) {
             continue;
         }

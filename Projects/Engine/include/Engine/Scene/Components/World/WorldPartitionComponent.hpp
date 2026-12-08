@@ -25,7 +25,10 @@ struct WorldPartitionComponent {
     int maxResidentCells = 256; ///< 同時にシーンへ公開して保持するセル数の上限。
     int maxCellMegabytes = 16; ///< 1 セルの読み込みに許すサイズの上限（MiB）。
     int maxResidentMegabytes = 512; ///< シーンへ保持するセルの合計サイズの上限（MiB）。
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "World Partition"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -132,7 +132,10 @@ struct LightComponent {
     float flickerTime          = 0.0f;
     bool  flickerCaptured      = false;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Light"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         // 画面の並び (節・補足・種類ごとの表示条件と範囲) は Inspector が宣言から描く。保存キーと呼び出し順は変えない。

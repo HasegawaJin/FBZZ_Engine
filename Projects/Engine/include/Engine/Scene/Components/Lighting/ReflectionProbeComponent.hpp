@@ -51,6 +51,7 @@ struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuS
     bool          boxInfluence    = false; ///< true のときボックス影響範囲
     math::Vector3 boxExtents      = { 1.0f, 1.0f, 1.0f }; ///< ボックス半径 [m]
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "ReflectionProbe"; }
 
     /// @return 所有メッシュへ補助ビューの HDR を渡すモードなら true。
@@ -66,6 +67,8 @@ struct ReflectionProbeComponent : TransientGpuState<ReflectionProbeComponentGpuS
         return captureMode == ReflectionProbeCaptureMode::DynamicScene || IsSurfaceCamera();
     }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",         enabled);

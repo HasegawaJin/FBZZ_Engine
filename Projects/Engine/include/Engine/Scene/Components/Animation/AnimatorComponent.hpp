@@ -202,6 +202,7 @@ struct AnimatorComponent : TransientGpuState<AnimatorComponentGpuState> {
 
     std::vector<FiredAnimationEvent> firedEvents; ///< このアニメーション更新で発火したイベントの一覧。購読処理へ渡す。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Animator"; }
 
     /// @note states/parameters は vector のため SceneSerializer が直接変換する。

@@ -13,7 +13,10 @@ struct LifetimeComponent {
     float remaining = 5.0f;
     bool  enabled   = true;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Lifetime"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] reflector 項目を登録する Reflector。
     void Reflect(IReflector& reflector)
     {
         reflector.Field("enabled", enabled);

@@ -44,11 +44,15 @@ class GameObjectRange {
     VecT::iterator m_begin; ///< Scene の個体所有配列を借用する走査範囲の先頭。
     VecT::iterator m_end; ///< Scene の個体所有配列を借用する走査範囲の末尾の次。
 public:
+    /// @brief 所有配列の範囲を借用して走査する範囲を作る。
+    /// @param[in] b 範囲の先頭。
+    /// @param[in] e 範囲の末尾の次。
     GameObjectRange(VecT::iterator b, VecT::iterator e) : m_begin(b), m_end(e) {}
     struct Iterator {
         VecT::iterator it; ///< Scene の個体所有配列内で現在参照できる個体の位置。
         VecT::iterator end; ///< 走査範囲の末尾の次。ここに達したら読み出しを終える。
         Iterator(VecT::iterator current, VecT::iterator last) : it(current), end(last) { Advance(); }
+        /// @brief 空スロットを飛ばして次の生存個体へ進む。
         void Advance()
         {
             // 破棄後に詰め直す前の空スロットを通過して、生きた個体へ進む。
@@ -65,7 +69,9 @@ public:
         }
         bool operator!=(const Iterator& other) const { return it != other.it; }
     };
+    /// @brief 走査の先頭。空スロットは飛ばす。
     Iterator begin() { return {m_begin, m_end}; }
+    /// @brief 走査の終端。
     Iterator end() { return {m_end, m_end}; }
 };
 
@@ -73,6 +79,7 @@ class Scene {
 public:
     static constexpr uint32_t MAX_ENTITIES = EntityID::INVALID_INDEX; ///< EntityID の数値表現限界。保存領域は実際の slot 数に応じて拡張する。
 
+    /// @brief 空の Scene を作る。
     FBZZ_ENGINE_API Scene();
     /// @note Component が個体ごとに確保した GPU リソースは ResourceManager 側の実体のため、Component 破棄だけでは返らない。畳むときに必ず返す口をここに置く。
     FBZZ_ENGINE_API ~Scene();
@@ -90,12 +97,16 @@ public:
     /// @brief 描画側へ渡す実行時状態 (後処理の上書き・診断描画・静的な影の変更番号)。常に有効で、移動後も null にならない。
     /// @note 保存・Prefab・個体複製の対象外。SceneRenderState.hpp を読み込んで使う。
     [[nodiscard]] FBZZ_ENGINE_API SceneRenderState& RenderState();
+    /// @brief 描画側へ渡す実行時状態 (const 版)。
     [[nodiscard]] FBZZ_ENGINE_API const SceneRenderState& RenderState() const;
     /// @note ホストの実行資源を寿命 ID で借用する。保存・個体複製の対象外で、Clear 後も同じホストへ接続する。
     FBZZ_ENGINE_API void SetResourceManager(renderer::ResourceManager* resources);
+    /// @brief SetResourceManager で接続されたホストの資源管理を返す。
+    /// @return 未接続、または所有者が終了していれば nullptr。
     [[nodiscard]] FBZZ_ENGINE_API renderer::ResourceManager* GetResourceManager() const;
     /// @note 待機化は制作時の active/enabled やキャッシュ済みランタイム個体を保ち、所有するイベントの配送を中断する。
     void SetExecutionParked(bool parked) { m_executionParked = parked; }
+    /// @brief 実行が待機化されているか。
     [[nodiscard]] bool IsExecutionParked() const { return m_executionParked; }
 
     /// @return EntityID の数値表現限界なら nullptr。既存の割り当て状態は変更しない。
@@ -106,6 +117,7 @@ public:
     /// @note 外部入力や実行中の生成には TryCreateGameObject を使う。
     FBZZ_ENGINE_API GameObject& CreateGameObject(const std::string& name = "GameObject");
 
+    /// @brief 作成できる GameObject の残り数。EntityID の数値表現限界までの余裕。
     [[nodiscard]] FBZZ_ENGINE_API size_t RemainingEntityCapacity() const;
     /// @note 削除済みを含む index 領域の実際の長さ。Entity index を添字にする作業領域へ使う。
     [[nodiscard]] size_t EntitySlotCount() const { return m_nextIndex; }
@@ -114,13 +126,19 @@ public:
 
     /// @note ここは参照解決 (保存・プレハブ・エディター) 用で、無効な GameObject も返す。ゲームスクリプトは ScriptSceneProxy の Find 系 (既定で有効な物だけ) を使う。
     FBZZ_ENGINE_API GameObject*              Find(const std::string& name)     const;
+    /// @brief GUID が一致する GameObject を返す。
+    /// @param[in] guid 検索する GUID。
+    /// @return 無ければ nullptr。
     FBZZ_ENGINE_API GameObject*              FindByGuid(const std::string& guid) const;
     template<typename T>
     std::vector<GameObject*> FindObjectsOfType()               const;
 
+    /// @brief 親を持たない GameObject を所有配列の順で返す。
     FBZZ_ENGINE_API std::vector<GameObject*> GetRootGameObjects() const;
 
+    /// @brief 生存している GameObject の走査範囲を返す。空スロットは飛ばす。
     FBZZ_ENGINE_API GameObjectRange GameObjects();
+    /// @brief 生存している GameObject の数。
     size_t GameObjectCount() const { return m_gameObjectCount; }
 
     /// @note 保存・Undo のフラット順を維持する階層操作。
@@ -133,6 +151,10 @@ public:
     /// @note 所有する子を親より先に退役させる。破棄コールバックで付いたものも含め、所有外の子孫は拒否する。
     /// @return false のときも所有外の個体はすべて保持される。コールバックで一部の所有する子が退役済みの場合がある。
     [[nodiscard]] FBZZ_ENGINE_API bool DestroyOwnedGameObjects(std::span<const EntityID> ids);
+    /// @brief GameObject を保存順 (フラット配列) の newIndex 位置へ移動する。
+    /// @param[in] id 移動する GameObject。
+    /// @param[in] newIndex 移動先の位置。
+    /// @return 移動できたら true。
     FBZZ_ENGINE_API bool MoveGameObjectToIndex(EntityID id, size_t newIndex);
     /// @brief ルート GO をルート同士の並び順で newRootIndex 位置へ移動する。Hierarchy のドラッグ並べ替え用。
     /// @note ルートの表示順はフラット配列の出現順で決まるため、子 GO の SetSiblingIndex とは別に Scene 側で並べ替える。
@@ -144,11 +166,14 @@ public:
     template<typename... Ts>
     SceneView<Ts...> View();
 
+    /// @brief id が現在も生存している個体を指すか。世代の一致と個体の存在で判定する。
+    /// @param[in] id 確認する EntityID。
     FBZZ_ENGINE_API bool IsValid(EntityID id) const;
 
     /// @note フレーム末尾で呼び、走査中の Component 参照を無効化しない。
     FBZZ_ENGINE_API void FlushDestroyQueue(float dt);
 
+    /// @brief 全 GameObject とコンポーネントを破棄し、Scene を空に戻す。環境設定も既定値へ戻す。
     FBZZ_ENGINE_API void Clear();
 
     /// @note SceneSerializer の [environment] に保存する。同一フレーム内の変更は InvalidateFlowFrame が必要。
@@ -157,6 +182,7 @@ public:
 
     /// @note スケジューラを回さない preview でも使えるよう、古いフレームは遅延収集する。
     [[nodiscard]] FBZZ_ENGINE_API FlowFieldFrame& FlowFrame();
+    /// @brief 流れ場フレームを失効させ、次の FlowFrame で再収集させる。
     FBZZ_ENGINE_API void InvalidateFlowFrame();
 
     /// @name GameObject と SceneView のテンプレート用内部 API
@@ -164,13 +190,18 @@ public:
 
     /// @note 追加は既存コンポーネントのアドレスを保つ。Entity の走査用 span は追加で失効し得る。
     template<typename T> T&   AddComponent(EntityID id, T component);
+    /// @brief id の T コンポーネントを返す。
+    /// @return 無ければ nullptr。
     template<typename T> T*   GetComponent(EntityID id);
     /// @return コンポーネントの追加時に割り当てた寿命 ID。コンポーネントが存在しないか、Entity が失効していれば 0。
     template<typename T> [[nodiscard]] uint64_t GetComponentLifetime(EntityID id) const { return GetArray<T>().GetLifetime(id); }
+    /// @brief id が T コンポーネントを持つか。
     template<typename T> bool HasComponent(EntityID id) const;
     /// @note 未存在の Component と失効・無効な Entity の除去は何も変更しない。
     template<typename T> void RemoveComponent(EntityID id);
+    /// @brief T コンポーネントを全て返す。
     template<typename T> std::vector<T*> GetComponents();
+    /// @brief T コンポーネントを全て返す (const 版)。
     template<typename T> std::vector<const T*> GetComponents() const;
 
     /// @brief コンポーネントを受動的に複製する。スクリプトの実体化は複製対象の階層が揃うまで遅らせる。
@@ -195,6 +226,8 @@ public:
     template<typename T, typename Fn>
     void ForEachComponentChunk(Fn&& callback) const { GetArray<T>().ForEachChunk(std::forward<Fn>(callback)); }
 
+    /// @brief id に対応する GameObject を返す。
+    /// @return 無ければ nullptr。
     FBZZ_ENGINE_API GameObject* GetGameObject(EntityID id) const;
     /// @note GameObjects と同じ相対順に並べ、重複は保持する。失効 ID は末尾へ index・generation 順に置く。
     /// @pre 並べ替え中に Scene の生成・破棄・所有順の変更を行わないこと。

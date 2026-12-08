@@ -47,6 +47,7 @@ struct ParticleEmitter {
 
     FBZZ_ENGINE_API void ClearParticles();
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Particle Emitter"; }
 
     /// @brief 設定へ転送する。保存対象は settings の中身と一致するので、正本は 1 つで済む。

@@ -1,5 +1,5 @@
 /// @file    ScriptNavigationProxy.hpp
-/// @brief   Script から NavMeshAgentComponent へ転送するショートハンド (Unity の NavMeshAgent 相当)。
+/// @brief   Script から NavMeshAgentComponent へ転送するショートハンド。
 /// @author  Hasegawa Jin
 /// @date    2026-06-17
 #pragma once

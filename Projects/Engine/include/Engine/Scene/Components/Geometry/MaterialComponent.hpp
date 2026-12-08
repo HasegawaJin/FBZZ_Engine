@@ -27,23 +27,23 @@ namespace fbzz::scene {
 
 /// @brief 編集中の可変データを、公開済みの不変スロットスナップショットから独立して所有する。
 struct MaterialSlotAuthoring {
-    asset::AssetHandle<asset::MaterialAsset> materialAsset;
-    std::string materialPath;
-    std::unordered_map<std::string, std::vector<float>> paramOverrides;
-    std::unordered_map<std::string, std::vector<int64_t>> integerParamOverrides;
-    std::unordered_map<std::string, std::string> textureOverrides;
-    bool hasBlendModeOverride = false;
-    renderer::BlendMode blendModeOverride = renderer::BlendMode::OPAQUE_BLEND;
-    bool hasDoubleSidedOverride = false;
-    bool doubleSidedOverride = false;
-    bool hasRenderQueueOverride = false;
-    int32_t renderQueueOverride = renderer::RenderQueue::GEOMETRY;
-    bool hasPresentationDefaults = false;
-    bool hasPresentationMaterialOverride = false;
-    std::unordered_map<std::string, std::vector<float>> presentationParamDefaults;
-    std::unordered_map<std::string, std::string> presentationTextureDefaults;
-    bool presentationDoubleSided = true;
-    int32_t presentationRenderQueue = renderer::RenderQueue::TRANSPARENT_QUEUE;
+    asset::AssetHandle<asset::MaterialAsset> materialAsset; ///< 明示的に割り当てた MaterialAsset。有効なら materialPath の解決結果より優先する。
+    std::string materialPath; ///< 材質 (.mat) のパス。
+    std::unordered_map<std::string, std::vector<float>> paramOverrides; ///< パラメーター名ごとの float 上書き値。共有の .mat は変えない。
+    std::unordered_map<std::string, std::vector<int64_t>> integerParamOverrides; ///< パラメーター名ごとの整数の上書き値。
+    std::unordered_map<std::string, std::string> textureOverrides; ///< テクスチャスロット名ごとの上書きパス。
+    bool hasBlendModeOverride = false; ///< blendModeOverride を使うか。
+    renderer::BlendMode blendModeOverride = renderer::BlendMode::OPAQUE_BLEND; ///< .mat のブレンドモードに代えて使う値。
+    bool hasDoubleSidedOverride = false; ///< doubleSidedOverride を使うか。
+    bool doubleSidedOverride = false; ///< .mat の両面描画に代えて使う値。
+    bool hasRenderQueueOverride = false; ///< renderQueueOverride を使うか。
+    int32_t renderQueueOverride = renderer::RenderQueue::GEOMETRY; ///< .mat のレンダーキューに代えて使う値。
+    bool hasPresentationDefaults = false; ///< Sprite / Line などの描画用の既定値を持つか。
+    bool hasPresentationMaterialOverride = false; ///< .mat を明示的に割り当て済みか。true の間は描画用の既定値の更新で materialPath を書き換えない。
+    std::unordered_map<std::string, std::vector<float>> presentationParamDefaults; ///< 描画用に与える既定のパラメーター値。
+    std::unordered_map<std::string, std::string> presentationTextureDefaults; ///< 描画用に与える既定のテクスチャパス。
+    bool presentationDoubleSided = true; ///< 描画用の既定の両面描画。
+    int32_t presentationRenderQueue = renderer::RenderQueue::TRANSPARENT_QUEUE; ///< 描画用の既定のレンダーキュー。
     /// @note = default にしない。float を持つ辞書は std::vector<float> の == ではなくビット単位の MaterialAuthoringFloatMapsEqual で比べ、ゼロの符号や NaN ペイロードも区別する。
     bool operator==(const MaterialSlotAuthoring& other) const
     {
@@ -68,9 +68,9 @@ class EffectiveMaterialCache;
 
 /// @note 一時バインディングは設定スナップショットやシーンの複製に含めない。資源 ID でリセットとハンドル再利用を識別する。
 struct RuntimeMaterialTexture {
-    renderer::ResourceHandle<renderer::TextureTag> texture;
+    renderer::ResourceHandle<renderer::TextureTag> texture; ///< 割り当てた実行時テクスチャ。
     renderer::ResourceEpoch resourceEpoch; ///< 割り当て時の ResourceManager と世代。
-    std::string propertyName;
+    std::string propertyName; ///< 割り当て先のマテリアルプロパティ名。
 };
 
 /// @note スロット設定は非公開。実行時の Material は単独所有し、同期のたびに更新する。
@@ -81,11 +81,11 @@ public:
     using AuthoringSnapshotPtr = AuthoringState::SnapshotPtr;
     using AuthoringEdit = AuthoringState::Edit;
     bool visible = true; ///< 現在の選択と有効条件は Sync や SlotAt ごとに評価するため、実効 CPU テンプレートには含めない。
-    std::unique_ptr<renderer::Material> material;
-    std::unordered_map<std::string, RuntimeMaterialTexture> runtimeTextureOverrides;
-    std::unordered_map<uint64_t, std::string> propertyNameCache;
-    std::unordered_map<uint64_t, uint8_t> propertyValidationCache;
-    const void* propertyValidationDescriptor = nullptr;
+    std::unique_ptr<renderer::Material> material; ///< 実行時の Material。スロットが単独で所有し、同期のたびに更新する。
+    std::unordered_map<std::string, RuntimeMaterialTexture> runtimeTextureOverrides; ///< プロパティ名ごとの実行時テクスチャの上書き。設定スナップショットやシーンの複製に含めない。
+    std::unordered_map<uint64_t, std::string> propertyNameCache; ///< プロパティ名のハッシュから名前を引くキャッシュ。
+    std::unordered_map<uint64_t, uint8_t> propertyValidationCache; ///< プロパティ名のハッシュごとの検証結果のキャッシュ。
+    const void* propertyValidationDescriptor = nullptr; ///< propertyValidationCache を作った時点のシェーダー記述子。変わると破棄する。非所有。
 
     MaterialSlot() = default;
     ~MaterialSlot() = default;
@@ -367,7 +367,10 @@ public:
             RawSlotAt(slot).SetVisible(index < 0 || static_cast<size_t>(index) == slot);
         }
     }
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Material"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] reflector 項目を登録する Reflector。
     void Reflect(IReflector& reflector)
     {
         std::string path = GetMaterialPath();

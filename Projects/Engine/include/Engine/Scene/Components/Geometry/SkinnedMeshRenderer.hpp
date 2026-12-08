@@ -62,7 +62,7 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
     /// @brief この Renderer が描く submesh の添字列 (model->meshes の添字)。空ならモデル全体を描く。
     /// @note ローカルスロット i (= MaterialComponent のスロット i) が submeshIndices[i] を描く。
     /// @note Assimp は 1 DCC メッシュをマテリアルごとに分割するため、配列にして「1 ノード =
-    /// @note 1 GameObject、マテリアルはスロット配列」という Unity と同じ対応にしている。
+    /// @note 1 GameObject、マテリアルはスロット配列」という対応にしている。
     /// @note 配置時に決まる構造的な値。Inspector には出さず、Serializer と配置コードだけが書き込む。
     std::vector<uint32_t> submeshIndices;
 
@@ -171,7 +171,10 @@ struct SkinnedMeshRenderer : TransientGpuState<SkinnedMeshRendererGpuState> {
     }
     /// @}
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Skinned Mesh Renderer"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",     enabled);

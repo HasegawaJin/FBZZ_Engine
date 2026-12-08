@@ -80,6 +80,7 @@ struct RigidBodyComponent {
     RigidBodyComponent(RigidBodyComponent&&)            = default;
     RigidBodyComponent& operator=(RigidBodyComponent&&) = default;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Rigid Body"; }
 
     /// @brief 生成・複製・テレポート後の物理同期基準を現在姿勢へ揃える。
@@ -117,6 +118,8 @@ struct RigidBodyComponent {
         hasPhysicsPoseHistory = true;
     }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

@@ -4,7 +4,7 @@
 /// @date    2026-05-31
 ///
 /// @note 接地判定・速度安定化・タイマー管理を Script 側に書くと全キャラクターで重複実装になるため
-/// @note 物理隣接の汎用処理としてここに集約する。Unity の CharacterController 相当だが、内部は
+/// @note 物理隣接の汎用処理としてここに集約する。キャラクター移動用の部品で、内部は
 /// @note RigidBody ベースの velocity 操作で実装する。
 ///
 /// @note 使い方:
@@ -65,8 +65,11 @@ struct CharacterControllerComponent {
     float verticalSpeed     = 0.0f;
     math::Vector3 groundNormal = math::Vector3::UP; ///< 最後に検出した歩行可能面の法線。坂に応じた姿勢制御など、接地方向を必要とする処理で参照する。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Character Controller"; }
 
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         // 保存キーは .scene 上のフィールド名 (jumpMinAirTime 等) に揃え、表示名は別に持つ。

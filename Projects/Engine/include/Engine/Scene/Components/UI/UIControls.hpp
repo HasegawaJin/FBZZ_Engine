@@ -24,7 +24,10 @@ struct UISlider {
     bool runtimeDragging = false; ///< ポインター操作でスライダーをドラッグ中かどうか。
     bool runtimeLastMouse = false; ///< スライダーの押下と解放の判定に使う前回のマウスボタン状態。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Slider"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -45,7 +48,10 @@ struct UIToggle {
     bool runtimePressedHere = false; ///< 押してから離した操作を判定するため、押下がこのトグルで始まったかを保持する。
     bool runtimeLastMouse = false; ///< トグルの押下と解放の判定に使う前回のマウスボタン状態。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Toggle"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -66,7 +72,10 @@ struct UIScrollView {
     math::Vector2 velocity = math::Vector2::ZERO; ///< 慣性スクロールで次の入力更新へ持ち越す X、Y の速度。
     bool onValueChanged = false; ///< 今回の入力処理でスクロール位置が変わったかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Scroll View"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -85,7 +94,10 @@ struct UIMask {
     bool showMaskGraphic = true; ///< 子をクリップするマスク自身のグラフィックも描画するかどうか。
     bool affectChildren = true; ///< 子孫へマスクのクリップ領域を適用するかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Mask"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -109,7 +121,10 @@ struct UIInputField {
     bool onSubmit = false; ///< 今回の入力処理で確定操作が発生したかどうか。
     std::size_t caretPosition = 0; ///< UTF-8 の text で次に編集する位置を示すバイトオフセット。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Input Field"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -149,7 +164,10 @@ struct UINavigation {
 
     bool focused = false; ///< ランタイム専用: いまフォーカスが乗っているか。見た目を変えたい側が読む。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Navigation"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -186,7 +204,10 @@ struct UIDragSource {
     math::Vector2 grabOffset = math::Vector2::ZERO; ///< ポインターに対して要素のどこをつかんだかを表すオフセット。
     bool runtimeLastMouse = false; ///< ドラッグの開始と終了を判定するための前回のマウスボタン状態。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Drag Source"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -211,7 +232,10 @@ struct UIDropTarget {
     EntityRef receivedFrom{}; ///< 直近に受け入れたドロップのドラッグ元の参照。
     std::string receivedPayload; ///< 直近に受け入れたドロップから受け取った文字列データ。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Drop Target"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -238,7 +262,10 @@ struct UIEventTrigger {
     bool runtimeLastMouse = false; ///< 押下と解放の検出に使う前回のマウスボタン状態。
     math::Vector2 runtimeLastPointer = math::Vector2::ZERO; ///< 移動差分を求めるために保存した前回のキャンバス空間のポインター位置。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Event Trigger"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r) { r.Field("enabled", enabled); }
 };
 

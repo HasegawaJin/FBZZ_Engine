@@ -14,7 +14,10 @@ struct FiberInteractorComponent {
     float m_radius = 0.5f; ///< コライダーの代わりに球で接触を与える場合の半径（m）。
     float m_strength = 1.0f; ///< 草や毛を押し曲げる強さ。
     float m_recoverySeconds = 2.0f; ///< 接触が外れた後に変形が戻るまでの時間（秒）。
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "Fiber Interactor"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", m_enabled);

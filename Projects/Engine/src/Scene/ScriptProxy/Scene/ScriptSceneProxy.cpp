@@ -68,7 +68,7 @@ GameObject* ScriptSceneProxy::GetMainCameraObject() const
 
 bool ScriptSceneProxy::IsActiveAndEnabled() const
 {
-    // Unity の isActiveAndEnabled と同じく、親 GameObject の無効化も実効状態へ反映する。
+    // 親 GameObject の無効化も実効状態へ反映する。
     return script && script->m_scene && !script->m_scene->IsExecutionParked() && script->m_gameObject && script->m_gameObject->activeInHierarchy()
         && script->IsContextEnabled();
 }

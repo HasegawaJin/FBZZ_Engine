@@ -137,7 +137,7 @@ void DebugCamera::Update(float dt, bool viewportHovered) {
         return;
     }
 
-    // Alt + 左ドラッグ : オービット回転 (Unity 互換)
+    // Alt + 左ドラッグ : オービット回転
     if (altHeld && lmb) {
         m_yaw   += mouseDelta.x * mouseSens;
         m_pitch += mouseDelta.y * mouseSens;

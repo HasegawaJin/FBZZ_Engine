@@ -55,7 +55,10 @@ struct VFXScreenEffect {
     float saturationOffset = 0.0f; ///< colorGrading.saturation へ加算 (1=素、0=無彩色)
     float contrastOffset = 0.0f; ///< colorGrading.contrast へ加算 (0=素)
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Screen Effect"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -92,7 +95,10 @@ struct VFXCameraShake {
     float kick = 0.0f; ///< 揺れとは別の、一方向へ弾く成分。着弾の «押し返し» を振動ではなく変位で出す。
     math::Vector3 kickDirection = math::Vector3::ZERO; ///< 振動と別にカメラを押し出すワールド方向。ゼロベクトルでは方向指定なし。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Camera Shake"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);
@@ -114,7 +120,10 @@ struct VFXTimeScale {
     float weight = 0.0f; ///< 0..1 のブレンド量
     float timeScale = 0.15f; ///< weight=1 のときの目標倍率
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "VFX Time Scale"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

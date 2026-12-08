@@ -27,7 +27,7 @@ struct LODLevel {
     std::vector<LODRendererReference> renderers;
 };
 
-/// @note LODGroupComponent — Unity の LODGroup に相当する切り替え単位。
+/// @note LODGroupComponent — 画面上の大きさに応じて LOD を切り替える単位。
 struct LODGroupComponent {
     bool enabled = true;
     float size = 1.0f;
@@ -49,7 +49,10 @@ struct LODGroupComponent {
     bool runtimeCenterValid = true;
     std::string runtimeCenterDiagnosticGuid;
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "LOD Group"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

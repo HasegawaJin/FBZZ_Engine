@@ -46,7 +46,10 @@ struct UILayoutGroup {
     bool overrideThemeSpacing = false; ///< 子の間隔にテーマの値の代わりにグループの設定を使うかどうか。
     bool overrideThemePadding = false; ///< 内側余白にテーマの値の代わりにグループの設定を使うかどうか。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UILayoutGroup"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled",      enabled);
@@ -110,7 +113,10 @@ struct UIContentSizeFitter {
     math::Vector2 minSize = { 0.0f, 0.0f }; ///< 縮みすぎ・伸びすぎの歯止め。0 で無制限。
     math::Vector2 maxSize = { 0.0f, 0.0f }; ///< 自動フィット時に許す幅と高さの上限。0 の軸は制限しない。
 
+    /// @brief コンポーネントの表示名を返す。
     const char* GetTypeName() const { return "UI Content Size Fitter"; }
+    /// @brief フィールドを Reflector へ登録する。保存と Inspector 表示はこの宣言に従う。
+    /// @param[in,out] r 項目を登録する Reflector。
     void Reflect(IReflector& r)
     {
         r.Field("enabled", enabled);

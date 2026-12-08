@@ -35,30 +35,59 @@ struct ScriptUIProxy {
     /// @note まで保持されるため、取りこぼしも二重発火も起きない。
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API bool WasClicked() const;
+    /// @brief 自 GO の UIButton にホバーが入ったフレームか。
     [[nodiscard]] FBZZ_ENGINE_API bool WasHoverEnter() const;
+    /// @brief 自 GO の UIButton からホバーが出たフレームか。
     [[nodiscard]] FBZZ_ENGINE_API bool WasHoverExit() const;
+    /// @brief 自 GO の UIButton にカーソルが乗っているか。
     [[nodiscard]] FBZZ_ENGINE_API bool IsHovered() const;
+    /// @brief 自 GO の UIButton が押下中か。
     [[nodiscard]] FBZZ_ENGINE_API bool IsPressed() const;
+    /// @brief 自 GO の UIButton が操作可能か。
     [[nodiscard]] FBZZ_ENGINE_API bool IsInteractable() const;
+    /// @brief 自 GO の UIButton の当たり状態。UIButton が無いか無効なら Disabled。
     [[nodiscard]] FBZZ_ENGINE_API UIButtonPhase GetButtonPhase() const;
 
     /// @note GameObject ターゲット版。ボタンが子要素や別 Canvas にある構成 (メニュー画面を
     /// @note 1 つのスクリプトで捌く場合) はこちらを使う。
     [[nodiscard]] FBZZ_ENGINE_API bool WasClicked(GameObject* go) const;
+    /// @brief 指定 GO の UIButton にホバーが入ったフレームか。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool WasHoverEnter(GameObject* go) const;
+    /// @brief 指定 GO の UIButton からホバーが出たフレームか。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool WasHoverExit(GameObject* go) const;
+    /// @brief 指定 GO の UIButton にカーソルが乗っているか。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsHovered(GameObject* go) const;
+    /// @brief 指定 GO の UIButton が押下中か。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsPressed(GameObject* go) const;
+    /// @brief 指定 GO の UIButton が操作可能か。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsInteractable(GameObject* go) const;
+    /// @brief 指定 GO の UIButton の当たり状態。UIButton が無いか無効なら Disabled。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API UIButtonPhase GetButtonPhase(GameObject* go) const;
 
+    /// @brief 自 GO の UIButton の操作可否を設定する。
+    /// @param[in] v true で操作可能。
     FBZZ_ENGINE_API void SetButtonInteractable(bool v) const;
+    /// @brief 指定 GO の UIButton の操作可否を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] v true で操作可能。
     FBZZ_ENGINE_API void SetButtonInteractable(GameObject* go, bool v) const;
+    /// @brief 自 GO の UIImage の色を設定する。
+    /// @param[in] color RGBA。
     FBZZ_ENGINE_API void SetImageColor(const math::Vector4& color) const;
+    /// @brief 自 GO の UIText の文字列を設定する。
+    /// @param[in] text 表示する文字列。
     FBZZ_ENGINE_API void SetText(std::string_view text) const;
     /// @note UIText の色。SetImageColor は UIImage しか触らないため、文字だけを
     /// @note 状態に応じて明滅させたい HUD には別の入口が要る。
     FBZZ_ENGINE_API void SetTextColor(const math::Vector4& color) const;
+    /// @brief 自 GO の UICanvas の描画順を設定する。
+    /// @param[in] order 大きいほど手前。
     FBZZ_ENGINE_API void SetCanvasSortOrder(int order) const;
 
     /// @brief 直近のフレームで UI が解決したマウス位置 (Canvas 空間、原点は左上)。
@@ -81,7 +110,9 @@ struct ScriptUIProxy {
     /// @note 残り、UI が触れない状態の原因が追えなくなる。
     /// @{
     FBZZ_ENGINE_API void SetPointer(const math::Vector2& canvasPosition, bool pressed) const;
+    /// @brief ポインターの差し替えを解除し、OS のマウスへ戻す。
     FBZZ_ENGINE_API void ClearPointer() const;
+    /// @brief ポインターが SetPointer で差し替えられているか。
     [[nodiscard]] FBZZ_ENGINE_API bool IsPointerOverridden() const;
     /// @}
     /// @note スプライトシートのピクセル矩形 (x,y,w,h) をテクスチャサイズ (texW,texH) で正規化し
@@ -100,28 +131,63 @@ struct ScriptUIProxy {
     /// @note 体力バーのように UI が別 GO (HUD キャンバスや子要素) にある場合、
     /// @note スクリプトが保持する GameObject* を直接指定して UI を更新する。
     FBZZ_ENGINE_API void SetImageColor(GameObject* go, const math::Vector4& color) const;
+    /// @brief 指定 GO の UIImage の塗り潰し量を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] amount 塗り潰し量。[0,1] に丸める。
     FBZZ_ENGINE_API void SetImageFillAmount(GameObject* go, float amount) const;
+    /// @brief 指定 GO の UIImage の画像を差し替える。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] path 画像パスまたは Sprite サブアセット参照。
     FBZZ_ENGINE_API void SetImageTexture(GameObject* go, std::string_view path) const;
+    /// @brief 指定 GO の UIText の文字列を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] text 表示する文字列。
     FBZZ_ENGINE_API void SetText(GameObject* go, std::string_view text) const;
+    /// @brief 指定 GO の UIText の色を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] color RGBA。
     FBZZ_ENGINE_API void SetTextColor(GameObject* go, const math::Vector4& color) const;
+    /// @brief 指定 GO の UIImage の有効・無効を切り替える。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] enabled true で有効。
     FBZZ_ENGINE_API void SetImageEnabled(GameObject* go, bool enabled) const;
+    /// @brief 指定 GO の UIText の有効・無効を切り替える。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] enabled true で有効。
     FBZZ_ENGINE_API void SetTextEnabled(GameObject* go, bool enabled) const;
 
     /// @note 現在値の読み取り。ゲージを「今の値から目標値へ」補間する、点滅の基準色を
     /// @note オーサリング値のまま使う、といった演出は、Script 側に控えを持たずここから読む。
     /// @note 対象コンポーネントが無い場合は 0 / 白 / 空文字列 / false を返す。
     [[nodiscard]] FBZZ_ENGINE_API float         GetImageFillAmount() const;
+    /// @brief 自 GO の UIImage の色。UIImage が無ければ白。
     [[nodiscard]] FBZZ_ENGINE_API math::Vector4 GetImageColor() const;
+    /// @brief 自 GO の UIText の文字列。UIText が無ければ空。
     [[nodiscard]] FBZZ_ENGINE_API std::string   GetText() const;
+    /// @brief 自 GO の UIText の色。UIText が無ければ白。
     [[nodiscard]] FBZZ_ENGINE_API math::Vector4 GetTextColor() const;
+    /// @brief 自 GO の UIImage が有効か。
     [[nodiscard]] FBZZ_ENGINE_API bool          IsImageEnabled() const;
+    /// @brief 自 GO の UIText が有効か。
     [[nodiscard]] FBZZ_ENGINE_API bool          IsTextEnabled() const;
 
+    /// @brief 指定 GO の UIImage の塗り潰し量。UIImage が無ければ 0。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API float         GetImageFillAmount(GameObject* go) const;
+    /// @brief 指定 GO の UIImage の色。UIImage が無ければ白。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API math::Vector4 GetImageColor(GameObject* go) const;
+    /// @brief 指定 GO の UIText の文字列。UIText が無ければ空。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API std::string   GetText(GameObject* go) const;
+    /// @brief 指定 GO の UIText の色。UIText が無ければ白。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API math::Vector4 GetTextColor(GameObject* go) const;
+    /// @brief 指定 GO の UIImage が有効か。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool          IsImageEnabled(GameObject* go) const;
+    /// @brief 指定 GO の UIText が有効か。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool          IsTextEnabled(GameObject* go) const;
     /// @}
 
@@ -148,37 +214,73 @@ struct ScriptUIProxy {
     /// @name スライダー
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API float GetSliderValue(GameObject* go) const;
+    /// @brief スライダーの値を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] value 設定する値。
     FBZZ_ENGINE_API void SetSliderValue(GameObject* go, float value) const;
     /// @note 直近のフレームで値が動いたか (1 フレーム限定)。
     [[nodiscard]] FBZZ_ENGINE_API bool WasSliderChanged(GameObject* go) const;
+    /// @brief スライダーの下限と上限を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] minimum 下限。
+    /// @param[in] maximum 上限。
     FBZZ_ENGINE_API void SetSliderRange(GameObject* go, float minimum, float maximum) const;
+    /// @brief スライダーの操作可否を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] interactable true で操作可能。
     FBZZ_ENGINE_API void SetSliderInteractable(GameObject* go, bool interactable) const;
     /// @}
 
     /// @name トグル
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API bool IsToggleOn(GameObject* go) const;
+    /// @brief トグルの ON/OFF を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] isOn true で ON。
     FBZZ_ENGINE_API void SetToggleOn(GameObject* go, bool isOn) const;
+    /// @brief 直近のフレームでトグルが切り替わったか (1 フレーム限定)。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool WasToggleChanged(GameObject* go) const;
+    /// @brief トグルの操作可否を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] interactable true で操作可能。
     FBZZ_ENGINE_API void SetToggleInteractable(GameObject* go, bool interactable) const;
     /// @}
 
     /// @name スクロールビュー
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API math::Vector2 GetScrollPosition(GameObject* go) const;
+    /// @brief スクロールビューのスクロール位置を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] position スクロール位置。
     FBZZ_ENGINE_API void SetScrollPosition(GameObject* go, const math::Vector2& position) const;
+    /// @brief スクロールビューの内容の大きさを設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] size 内容の寸法。
     FBZZ_ENGINE_API void SetScrollContentSize(GameObject* go, const math::Vector2& size) const;
+    /// @brief 直近のフレームでスクロール位置が動いたか (1 フレーム限定)。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool WasScrollChanged(GameObject* go) const;
     /// @}
 
     /// @name 入力欄
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API std::string GetFieldText(GameObject* go) const;
+    /// @brief 入力欄の文字列を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] text 設定する文字列。
     FBZZ_ENGINE_API void SetFieldText(GameObject* go, std::string_view text) const;
+    /// @brief 直近のフレームで入力欄の内容が変わったか (1 フレーム限定)。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool WasFieldChanged(GameObject* go) const;
     /// @note Enter が押された (multiline では立たない)。
     [[nodiscard]] FBZZ_ENGINE_API bool WasSubmitted(GameObject* go) const;
+    /// @brief 入力欄にフォーカスがあるか。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsFieldFocused(GameObject* go) const;
+    /// @brief 入力欄のフォーカスを設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] focused true でフォーカスを与える。
     FBZZ_ENGINE_API void SetFieldFocused(GameObject* go, bool focused) const;
     /// @}
 
@@ -186,8 +288,17 @@ struct ScriptUIProxy {
     /// @note 画面まるごとのフェードと入力の遮断。要素ごとに色を書いて回らずに済む。
     /// @{
     [[nodiscard]] FBZZ_ENGINE_API float GetGroupAlpha(GameObject* go) const;
+    /// @brief キャンバスグループの透明度を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] alpha 透明度。[0,1] に丸める。
     FBZZ_ENGINE_API void SetGroupAlpha(GameObject* go, float alpha) const;
+    /// @brief キャンバスグループの操作可否を設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] interactable false で配下の入力を遮断する。
     FBZZ_ENGINE_API void SetGroupInteractable(GameObject* go, bool interactable) const;
+    /// @brief キャンバスグループがレイキャストを受けるかを設定する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] blocks false で配下を当たり判定から外す。
     FBZZ_ENGINE_API void SetGroupBlocksRaycasts(GameObject* go, bool blocks) const;
     /// @}
 
@@ -198,7 +309,11 @@ struct ScriptUIProxy {
     FBZZ_ENGINE_API void SetFocus(GameObject* go) const;
     /// @note シーンで最初に見つかった Canvas のフォーカス。無ければ nullptr。
     [[nodiscard]] FBZZ_ENGINE_API GameObject* GetFocus() const;
+    /// @brief go の UINavigation がフォーカスを持つか。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsFocused(GameObject* go) const;
+    /// @brief go が属する Canvas のフォーカスを外す。go が無効なら何もしない。
+    /// @param[in] go 対象の GameObject。
     FBZZ_ENGINE_API void ClearFocus(GameObject* go) const;
     /// @}
 
@@ -211,8 +326,14 @@ struct ScriptUIProxy {
     [[nodiscard]] FBZZ_ENGINE_API GameObject* GetDropTarget(GameObject* go) const;
     /// @note 受け皿がこのフレームに受け取ったか (1 フレーム限定)。
     [[nodiscard]] FBZZ_ENGINE_API bool WasReceived(GameObject* go) const;
+    /// @brief 受け皿が受け取った相手 (ドラッグ元)。無ければ nullptr。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API GameObject* GetReceivedFrom(GameObject* go) const;
+    /// @brief 受け皿が受け取った相手の payload 文字列。無ければ空。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API std::string GetReceivedPayload(GameObject* go) const;
+    /// @brief ドラッグ中の要素が受け皿の上にあるか。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API bool IsDropHovered(GameObject* go) const;
     /// @}
 
@@ -220,16 +341,38 @@ struct ScriptUIProxy {
     /// @{
     /// @note 描く文字数。-1 で全部。リッチテキストのタグは数に入らない。
     FBZZ_ENGINE_API void SetVisibleCharacters(GameObject* go, int count) const;
+    /// @brief 描画する文字数を返す。-1 は全て。UIText が無ければ -1。
+    /// @param[in] go 対象の GameObject。コンポーネントが無ければ既定値 (false / 0 / 空) を返す。
     [[nodiscard]] FBZZ_ENGINE_API int  GetVisibleCharacters(GameObject* go) const;
     /// @note この文字列の総文字数 (タグを除く)。送り切ったかの判定に使う。
     [[nodiscard]] FBZZ_ENGINE_API int  GetCharacterCount(GameObject* go) const;
     /// @}
 
+    /// @brief UIImage のマテリアルを差し替える。別のマテリアルへ移ると上書きは全て破棄する。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] materialPath .mat のパス。
     FBZZ_ENGINE_API void SetMaterial(GameObject* go, std::string_view materialPath) const;
+    /// @brief UIImage のマテリアルパラメーターを float で上書きする。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] param シェーダーの変数名。
+    /// @param[in] value 上書きする値。
     FBZZ_ENGINE_API void SetMaterialFloat(GameObject* go, std::string_view param, float value) const;
+    /// @brief UIImage のマテリアルパラメーターを 2 要素で上書きする。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] param シェーダーの変数名。
+    /// @param[in] x 第 1 要素。
+    /// @param[in] y 第 2 要素。
     FBZZ_ENGINE_API void SetMaterialVector2(GameObject* go, std::string_view param, float x, float y) const;
+    /// @brief UIImage のマテリアルパラメーターを 4 要素で上書きする。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] param シェーダーの変数名。
+    /// @param[in] value 上書きする値。
     FBZZ_ENGINE_API void SetMaterialVector4(GameObject* go, std::string_view param,
                             const math::Vector4& value) const;
+    /// @brief UIImage のマテリアルの色パラメーターを上書きする。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければ何もしない (取得系は既定値を返す)。
+    /// @param[in] param シェーダーの変数名。
+    /// @param[in] color 上書きする RGBA。
     FBZZ_ENGINE_API void SetMaterialColor(GameObject* go, std::string_view param,
                           const math::Vector4& color) const;
     /// @note スロット名は "albedo" / "normal" / "tex5" 等 (.mat の [textures] と同じ)。
@@ -239,6 +382,9 @@ struct ScriptUIProxy {
     FBZZ_ENGINE_API void ClearMaterialOverride(GameObject* go, std::string_view param) const;
     /// @note この要素の上書きを全て捨て、共有 .mat そのままの見た目へ戻す。
     FBZZ_ENGINE_API void ClearMaterialOverrides(GameObject* go) const;
+    /// @brief 指定パラメーターの上書きがあるか。
+    /// @param[in] go 対象の GameObject。対象のコンポーネントが無ければfalse を返す。
+    /// @param[in] param シェーダーの変数名。
     [[nodiscard]] FBZZ_ENGINE_API bool HasMaterialOverride(GameObject* go, std::string_view param) const;
     /// @}
 };
