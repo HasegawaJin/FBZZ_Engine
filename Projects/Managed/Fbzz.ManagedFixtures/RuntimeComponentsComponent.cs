@@ -85,7 +85,7 @@ public sealed class RuntimeComponentsComponent : Script
             spline!.BindSpline(splineObject); spline.Reverse = true; spline.WrapMode = SplineWrapMode.PING_PONG; spline.Speed = 2.5f;
             spline.OrientToPath = false; spline.Play(true); spline.NormalizedPosition = 0.4f; observedSplinePosition = spline.NormalizedPosition;
             shake!.Configure(2.5f, 12, 3); shake.Play(0.3f, 0.7f, int.MinValue); observedShakeSeed = shake.Seed;
-            camera!.Priority = int.MaxValue; camera.FieldOfView = 200; camera.BlendInTime = -1; observedCameraPriority = camera.Priority;
+            camera!.Priority = int.MaxValue; camera.FieldOfView = 200; observedCameraPriority = camera.Priority;
             audio!.Set("SE", 2); observedAudioLevel = audio.Level;
             flow!.Type = FlowFieldType.VORTEX; flow.Speed = 4.5f; flow.SetRadius(2, 0); flow.Direction = new(0, 0, 1);
             flow.SetTurbulence(0.7f, -2); flow.Channels = 0x80000001; observedFlowChannels = unchecked((int)flow.Channels);

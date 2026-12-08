@@ -164,7 +164,6 @@ TEST_F(ManagedComponentServicesRuntimeTest, ActualClrRuntimeFacadesChangeRowsAnd
     const auto* camera = m_owner->GetComponent<scene::VirtualCameraComponent>();
     ASSERT_NE(camera, nullptr);
     EXPECT_FLOAT_EQ(camera->fovY, 179);
-    EXPECT_FLOAT_EQ(camera->blendInTime, 0);
     const auto* shake = m_owner->GetComponent<scene::CameraShakeComponent>();
     ASSERT_NE(shake, nullptr);
     EXPECT_TRUE(shake->playing);

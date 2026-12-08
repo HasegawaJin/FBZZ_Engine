@@ -50,7 +50,7 @@ UIAnimator は color/position/scale/rotation/fill/material の全 Tween を既�
 
 NavMeshPatrol の waypoint は world m。個別 wait は負で共通 wait、speed は非正で Agent の既定値を使う。未存在 index の TryGet は false と default position、Set は false と旧 row。SplineFollower は実 Spline row を持つ GameObject を同じ Scene で Bind し、null で解除する。速度は native の概算長で進捗へ変換する m/s、進捗は0..1、Restart は Reverse に応じて0/1から始める。WrapMode は Once/Loop/PingPong。
 
-CameraShake は native deterministic seed を int32 のまま扱い、開始で elapsed を0へ戻す。位置振幅は m、回転振幅は degree、frequency は1/s。Stop/Disabled の以前の pose offset は既存 CameraRigSystem が次更新で戻す。VirtualCamera の priority は exact int32、FOV は1..179 degree、blend は非負 s。active は CameraRigSystem が決める readonly 値。
+CameraShake は native deterministic seed を int32 のまま扱い、開始で elapsed を0へ戻す。位置振幅は m、回転振幅は degree、frequency は1/s。Stop/Disabled の以前の pose offset は既存 CameraRigSystem が次更新で戻す。VirtualCamera の priority は exact int32、FOV は1..179 degree。selector 7・8 (旧 blend-in 時間) は欠番。active は CameraRigSystem が決める readonly 値。
 
 AudioMixerSend は補助 bus と sendLevel を同時に変更し、0..1へ native clamp する。主 AudioSource の出力・音量を変えない。未知 bus を実際に送るかは既存 AudioSystem の契約に従う。
 

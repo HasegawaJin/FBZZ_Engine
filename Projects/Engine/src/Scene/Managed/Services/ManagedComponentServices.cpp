@@ -1020,7 +1020,6 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
         case VirtualCameraSelector::GET_IS_ACTIVE:
         case VirtualCameraSelector::GET_PRIORITY:
         case VirtualCameraSelector::GET_FIELD_OF_VIEW:
-        case VirtualCameraSelector::GET_BLEND_IN_TIME:
             if (!args(0)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
@@ -1036,9 +1035,6 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             if (selector == VirtualCameraSelector::GET_FIELD_OF_VIEW) {
                 output.values = {row->fovY};
             }
-            if (selector == VirtualCameraSelector::GET_BLEND_IN_TIME) {
-                output.values = {row->blendInTime};
-            }
             break;
         case VirtualCameraSelector::SET_ENABLED:
             if (!args(0, 0, IntegerMode::FLAG)) {
@@ -1053,15 +1049,10 @@ ManagedBridgeStatus RunComponentServices(Scene& scene, Script& view, GameObject&
             output.integer = ScriptProxyFor<ScriptGameplayProxy>(view).SetVirtualCameraPriority(static_cast<int>(integer));
             break;
         case VirtualCameraSelector::SET_FIELD_OF_VIEW:
-        case VirtualCameraSelector::SET_BLEND_IN_TIME:
             if (!args(1)) {
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
-            if (selector == VirtualCameraSelector::SET_FIELD_OF_VIEW) {
-                row->fovY = std::clamp(values[0], 1.0f, 179.0f);
-            } else {
-                row->blendInTime = (std::max)(0.0f, values[0]);
-            }
+            row->fovY = std::clamp(values[0], 1.0f, 179.0f);
             break;
         default:
             return ManagedBridgeStatus::UNSUPPORTED;

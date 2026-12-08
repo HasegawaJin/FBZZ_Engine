@@ -324,7 +324,7 @@ static_assert(SelectorNumber(UIAnimatorSelector::STOP_CHANNEL) == 11);
 static_assert(SelectorNumber(NavMeshPatrolSelector::GET_WAYPOINT) == 12);
 static_assert(SelectorNumber(SplineFollowerSelector::BIND_SPLINE) == 16);
 static_assert(SelectorNumber(CameraShakeSelector::GET_SEED) == 8);
-static_assert(SelectorNumber(VirtualCameraSelector::SET_BLEND_IN_TIME) == 8);
+static_assert(SelectorNumber(VirtualCameraSelector::SET_FIELD_OF_VIEW) == 6);
 static_assert(SelectorNumber(AudioMixerSendSelector::SET_SEND) == 4);
 static_assert(SelectorNumber(FlowFieldSelector::GET_FORCE_COUNT) == 16);
 static_assert(SelectorNumber(LineRendererSelector::GET_POSITION_PAGE) == 54);
@@ -396,8 +396,9 @@ TEST(ManagedServiceSelectorsTest, DeclaredAccessMatchesLegacyReadTable)
     }
 }
 
-/// @brief 移行前に読み取りと判定された selector は、FlowField の 14 (操作が無い番号) を除いて全て宣言されている。
-TEST(ManagedServiceSelectorsTest, EveryLegacyReadSelectorIsDeclaredExceptTheUnusedFlowFieldNumber)
+/// @brief 移行前に読み取りと判定された selector は、欠番を除いて全て宣言されている。
+/// @note 欠番は FlowField の 14 (操作が無い番号) と、VirtualCamera の 7 (BlendInTime を削除した旧 GET_BLEND_IN_TIME)。
+TEST(ManagedServiceSelectorsTest, EveryLegacyReadSelectorIsDeclaredExceptRetiredNumbers)
 {
     std::set<std::pair<uint32_t, uint32_t>> missing;
     for (const ManagedBridgeOp operation : MIGRATED_SERVICES) {
@@ -407,7 +408,10 @@ TEST(ManagedServiceSelectorsTest, EveryLegacyReadSelectorIsDeclaredExceptTheUnus
             }
         }
     }
-    const std::set<std::pair<uint32_t, uint32_t>> expected{{static_cast<uint32_t>(ManagedBridgeOp::SERVICE_FLOW_FIELD), 14}};
+    const std::set<std::pair<uint32_t, uint32_t>> expected{
+        {static_cast<uint32_t>(ManagedBridgeOp::SERVICE_VIRTUAL_CAMERA), 7},
+        {static_cast<uint32_t>(ManagedBridgeOp::SERVICE_FLOW_FIELD), 14},
+    };
     EXPECT_EQ(missing, expected);
 }
 

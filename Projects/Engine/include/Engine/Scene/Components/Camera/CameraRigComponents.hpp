@@ -16,7 +16,6 @@ struct VirtualCameraComponent {
     bool enabled = true; ///< false なら選択の対象から外す。
     int priority = 0; ///< 大きいほど優先して選ばれる。
     float fovY = 60.0f; ///< 選ばれたときにカメラへ反映する縦画角 [度]。
-    float blendInTime = 0.35f; ///< 選択時のブレンド時間 [s]。CameraRigSystem は参照せず、保持と Managed からの読み書きだけを行う。
     bool active = false; ///< 現在選ばれているか。システムが毎フレーム書き込む。
 
     /// @brief コンポーネントの表示名を返す。
@@ -28,7 +27,6 @@ struct VirtualCameraComponent {
         r.Field("enabled", enabled);
         r.Field("priority", priority);
         r.FloatRange("fovY", fovY, 1.0f, 179.0f);
-        r.Field("blendInTime", blendInTime);
         r.Readonly("active", active);
     }
 };

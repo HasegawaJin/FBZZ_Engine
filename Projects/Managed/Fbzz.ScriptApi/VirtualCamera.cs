@@ -22,6 +22,4 @@ public sealed class VirtualCamera : NativeComponent
     public int Priority { get => Invoke(VirtualCameraSelector.GET_PRIORITY).Int32; set => Invoke(VirtualCameraSelector.SET_PRIORITY, value); }
     [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live", Units = "degree", Summary = "Vertical field of view, clamped to 1 through 179 degrees.")]
     public float FieldOfView { get => Invoke(VirtualCameraSelector.GET_FIELD_OF_VIEW).Scalar; set => Invoke(VirtualCameraSelector.SET_FIELD_OF_VIEW, values: [value]); }
-    [ApiContract(RunModes = new[] { "Edit", "Play" }, Read = "query", Write = "live", Units = "s")]
-    public float BlendInTime { get => Invoke(VirtualCameraSelector.GET_BLEND_IN_TIME).Scalar; set => Invoke(VirtualCameraSelector.SET_BLEND_IN_TIME, values: [value]); }
 }
