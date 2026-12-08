@@ -2,6 +2,7 @@
 /// @brief   連番アトラスと手続きVFX画像を生成して材質へ適用する。
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
+#include "MotionVectorOperatorsInternal.hpp"
 #include <Editor/Op/EditorOperator.hpp>
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
@@ -45,6 +46,7 @@ std::string Path(const EditorContext& ctx, std::string value, const char* extens
 } // namespace
 void RegisterFlipbookBakeOperators(OperatorRegistry& registry)
 {
+    RegisterMotionVectorOperators(registry);
     for (const char* action : {"scan_sequence", "bake_atlas", "generate"}) {
         EditorOperator op;
         const std::string name = action;

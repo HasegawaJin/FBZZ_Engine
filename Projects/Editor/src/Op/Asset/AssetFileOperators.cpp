@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
 #define WIN32_LEAN_AND_MEAN
+#include "AssetImportOperatorsInternal.hpp"
 #include <Windows.h>
 #include <Editor/Op/OperatorGroups.hpp>
 #include <Editor/EditorContext.hpp>
@@ -407,6 +408,7 @@ void RegisterAssetMoveBatch(OperatorRegistry& registry)
 } // namespace
 void RegisterAssetFileOperators(OperatorRegistry& registry)
 {
+    RegisterAssetImportOperators(registry);
     RegisterAssetMoveBatch(registry);
     {
         EditorOperator op;

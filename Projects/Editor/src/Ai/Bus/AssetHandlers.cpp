@@ -3,6 +3,11 @@
 /// @author  Hasegawa Jin
 /// @date    2026-09-17
 #include "BusInternal.hpp"
+#include "OperatorBacked.hpp"
+#include "PayloadArgs.hpp"
+#include "Op/Asset/AssetImportOperatorsInternal.hpp"
+#include "Op/Asset/SpriteMetaOperatorsInternal.hpp"
+#include "Op/Effects/MotionVectorOperatorsInternal.hpp"
 
 #include <Editor/Diagnostics/Logging/BuildConsole.hpp>
 #include <Editor/Asset/Authoring/SpriteSlicer.hpp>
@@ -322,20 +327,9 @@ bool LoadSpriteSettings(editor::EditorContext& ctx, const JsonValue& payload,
                         std::filesystem::path& outFile, std::string& outRelative,
                         asset::TextureImportSettings& outSettings, OpResult& err)
 {
-    std::error_code ec;
-    if (!ResolveProjectFile(ctx, StringField(payload, "path"), outFile, outRelative)
-        || !std::filesystem::is_regular_file(outFile, ec)) {
-        err = OpResult::Err("ASSET_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
-        return false;
-    }
-    if (!asset::GetCachedTextureImportSettings(outFile.generic_string(), outSettings)) {
-        err = OpResult::Err("NO_SPRITE_META",
-            "この画像に .meta がありません。Inspector で Texture Type を Sprite にしてください");
-        return false;
-    }
-    if (outSettings.type != asset::TextureType::Sprite) {
-        err = OpResult::Err("NOT_A_SPRITE",
-            "Texture Type が Sprite ではありません: " + outRelative);
+    OpResult loaded = LoadSpriteTextureSettings(ctx, StringField(payload, "path"), outFile, outRelative, outSettings);
+    if (!loaded.ok) {
+        err = std::move(loaded);
         return false;
     }
     return true;
@@ -488,302 +482,67 @@ OpResult DoSpriteThumbnail(editor::EditorContext& ctx, const JsonValue& payload)
     return OkJson(std::move(result));
 }
 
-/// @brief `sprite.rename` / `sprite.slice`: `.meta` の `[texture].sprites` を書き換える。
-/// @note ID はこの Sprite への参照そのもの。名前だけ変えて ID まで振り直すと `.scene` の参照がアトラス全面に化ける。
-/// @note slice も重なりで ID を引き継ぐ (Sprite Editor の Smart と同じ規則)。
-std::unique_ptr<ICommand> BuildSpriteCommand(editor::EditorContext& ctx,
-                                             const std::string& type,
-                                             const JsonValue& payload,
-                                             OpResult& err,
-                                             JsonValue* detailSink)
+/// @name Operator へ委ねる型
+/// @note 編集の実体 (検証・command の組み立て・コピー) は Operator にある。ここは payload の値を引数へ写す対応だけを持つ。
+
+bool ReadSpriteRenameArguments([[maybe_unused]] const editor::EditorContext& ctx, [[maybe_unused]] const EditorOperator& op,
+                               const JsonValue& payload, OpArgs& args, [[maybe_unused]] OpResult& err)
 {
-    namespace fs = std::filesystem;
-    fs::path absolute;
-    std::string relative;
-    asset::TextureImportSettings settings;
-    if (!LoadSpriteSettings(ctx, payload, absolute, relative, settings, err)) {
-        return nullptr;
-    }
-
-    const std::string metaPath = asset::MetaSidecarPath(absolute.generic_string());
-    const asset::TextureImportSettings before = settings;
-
-    if (type == "sprite.rename") {
-        const std::string token = StringField(payload, "sprite");
-        const std::string newName = StringField(payload, "name");
-        if (token.empty() || newName.empty()) {
-            err = OpResult::Err("BAD_ARG", "sprite (ID または名前) と name が必要です");
-            return nullptr;
-        }
-        const asset::SpriteRect* target = asset::FindSprite(settings, token);
-        if (target == nullptr) {
-            err = OpResult::Err("SPRITE_NOT_FOUND", "この ID / 名前の Sprite がありません: " + token);
-            return nullptr;
-        }
-        // 添字で指す。ID が空の (移行前の) `.meta` でも 1 件だけ確実に書き換えるため。
-        const std::size_t targetIndex =
-            static_cast<std::size_t>(target - settings.sprites.data());
-        const std::string targetId = target->id;
-        for (std::size_t i = 0; i < settings.sprites.size(); ++i) {
-            if (i != targetIndex && settings.sprites[i].name == newName) {
-                err = OpResult::Err("DUPLICATE_NAME",
-                    "同じ名前の Sprite が既にあります: " + newName
-                    + " (名前は参照キーを兼ねるのでテクスチャ内で一意である必要があります)");
-                return nullptr;
-            }
-        }
-        settings.sprites[targetIndex].name = newName;
-
-        if (detailSink != nullptr) {
-            detailSink->Set("path", JsonValue(relative));
-            detailSink->Set("id", JsonValue(targetId));
-            detailSink->Set("name", JsonValue(newName));
-            detailSink->Set("reference",
-                JsonValue(asset::MakeSpriteReference(relative, newName)));
-        }
-    } else if (type == "sprite.slice") {
-        // 生成も畳み込みも Sprite Editor と同じ実装を通す (`Editor/Asset/Authoring/SpriteSlicer.hpp`)。
-        const std::string imagePath = util::FileSystem::PathToUtf8(absolute);
-        const auto intField = [&payload](const char* key, int fallback) {
-            const JsonValue* value = payload.Find(key);
-            return value != nullptr ? value->AsInt(fallback) : fallback;
-        };
-        const auto floatField = [&payload](const char* key, float fallback) {
-            const JsonValue* value = payload.Find(key);
-            return value != nullptr
-                ? static_cast<float>(value->AsNumber(static_cast<double>(fallback)))
-                : fallback;
-        };
-        const std::string modeName = StringField(payload, "mode");
-        const spriteslice::ExistingMode mode =
-            modeName == "replace" ? spriteslice::ExistingMode::DeleteExisting
-          : modeName == "safe"    ? spriteslice::ExistingMode::Safe
-                                  : spriteslice::ExistingMode::Smart;
-        const std::string prefix = StringField(payload, "prefix").empty()
-            ? util::FileSystem::PathToUtf8(absolute.stem()) + "_"
-            : StringField(payload, "prefix");
-
-        spriteslice::Result generated;
-        if (StringField(payload, "type") == "automatic") {
-            spriteslice::AutoTrimParams params;
-            params.pivotX   = floatField("pivotX", 0.5f);
-            params.pivotY   = floatField("pivotY", 0.5f);
-            params.baseName = prefix;
-            generated = spriteslice::GenerateAutoTrim(imagePath, params);
-        } else {
-            int imageWidth = 0;
-            int imageHeight = 0;
-            if (!stbi_info(imagePath.c_str(), &imageWidth, &imageHeight, nullptr)
-                || imageWidth <= 0 || imageHeight <= 0) {
-                err = OpResult::Err("DECODE_FAILED", "画像の寸法を取得できません: " + relative);
-                return nullptr;
-            }
-            spriteslice::GridParams params;
-            params.columns        = intField("columns", 0);
-            params.rows           = intField("rows", 0);
-            params.cellWidth      = intField("cellWidth", 0);
-            params.cellHeight     = intField("cellHeight", 0);
-            params.byCellCount    = params.columns > 0 || params.rows > 0;
-            if (!params.byCellCount && (params.cellWidth <= 0 || params.cellHeight <= 0)) {
-                err = OpResult::Err("BAD_ARG",
-                    "columns/rows か cellWidth/cellHeight のどちらかを指定してください "
-                    "(type=automatic なら不要です)");
-                return nullptr;
-            }
-            if (params.byCellCount) {
-                params.columns = std::max(1, params.columns);
-                params.rows    = std::max(1, params.rows);
-            }
-            params.offsetX        = intField("offsetX", 0);
-            params.offsetY        = intField("offsetY", 0);
-            params.paddingX       = intField("paddingX", 0);
-            params.paddingY       = intField("paddingY", 0);
-            params.pivotX         = floatField("pivotX", 0.5f);
-            params.pivotY         = floatField("pivotY", 0.5f);
-            params.keepEmptyRects = payload.Find("keepEmptyRects") != nullptr
-                ? payload.Find("keepEmptyRects")->AsBool() : true;
-            params.baseName       = prefix;
-            generated = spriteslice::GenerateGrid(
-                imagePath, static_cast<uint32_t>(imageWidth),
-                static_cast<uint32_t>(imageHeight), params);
-        }
-        if (!generated.error.empty()) {
-            err = OpResult::Err("EMPTY_SLICE", generated.error);
-            return nullptr;
-        }
-
-        int reused = 0;
-        settings.sprites = spriteslice::MergeIntoExisting(
-            before.sprites, std::move(generated.sprites), mode, &reused);
-        settings.spriteMode = asset::SpriteMode::Multiple;
-
-        if (detailSink != nullptr) {
-            detailSink->Set("path", JsonValue(relative));
-            detailSink->Set("count", JsonValue(static_cast<int>(settings.sprites.size())));
-            detailSink->Set("reusedIds", JsonValue(reused));
-            // replace 以外は既存の矩形を消さないため、参照が切れるのは replace のときだけ。
-            detailSink->Set("brokenReferences",
-                JsonValue(mode == spriteslice::ExistingMode::DeleteExisting
-                          ? static_cast<int>(before.sprites.size()) : 0));
-        }
-    } else {
-        err = OpResult::Err("UNKNOWN_TYPE", "未対応の sprite 操作です: " + type);
-        return nullptr;
-    }
-
-    const auto write = [metaPath, absolute](const asset::TextureImportSettings& value) {
-        asset::TextureAsset asset;
-        asset.sourcePath = absolute.generic_string();
-        asset.settings = value;
-        const asset::TexDescSerializer serializer;
-        (void)serializer.Save(asset, metaPath);
-    };
-    editor::EditorContext* context = &ctx;
-    const asset::TextureImportSettings after = settings;
-    return std::make_unique<LambdaCommand>("AI: " + type,
-        [write, after, context]() {
-            write(after);
-            context->requests.Post(request::RefreshAssetBrowser{});
-        },
-        [write, before, context]() {
-            write(before);
-            context->requests.Post(request::RefreshAssetBrowser{});
-        });
+    CopyString(payload, "path", args, "path");
+    CopyString(payload, "sprite", args, "sprite");
+    CopyString(payload, "name", args, "name");
+    return true;
 }
 
-std::unique_ptr<ICommand> BuildGenerateMotionVectorsCommand([[maybe_unused]] editor::EditorContext& ctx, [[maybe_unused]] const std::string& type,
-    [[maybe_unused]] const JsonValue& payload, [[maybe_unused]] OpResult& err,
-    [[maybe_unused]] std::shared_ptr<std::string> createdSink, [[maybe_unused]] JsonValue* detailSink)
+bool ReadSpriteSliceArguments([[maybe_unused]] const editor::EditorContext& ctx, [[maybe_unused]] const EditorOperator& op,
+                              const JsonValue& payload, OpArgs& args, [[maybe_unused]] OpResult& err)
 {
-    // モーションベクター生成はテクスチャファイルだけを扱い Scene を必要としない。
-    // Scene 必須チェックより前に置くこと (独立 VFX Editor にはゲーム Scene が無い)。
-    if (type == "vfx.generateMotionVectors") {
-        namespace fs = std::filesystem;
-        fs::path textureFile;
-        std::string texturePath;
-        if (!ResolveProjectFile(ctx, StringField(payload, "texturePath"), textureFile, texturePath)
-            || !fs::is_regular_file(textureFile)) {
-            err = OpResult::Err("TEXTURE_NOT_FOUND", "projectRoot 配下のテクスチャを指定してください");
-            return nullptr;
-        }
-        asset::FlipbookMotionVectorSettings settings;
-        settings.columns = payload.Find("columns") != nullptr ? payload.Find("columns")->AsInt() : 1;
-        settings.rows = payload.Find("rows") != nullptr ? payload.Find("rows")->AsInt() : 1;
-        if (const JsonValue* radius = payload.Find("searchRadius"); radius != nullptr) {
-            settings.searchRadius = radius->AsInt();
-        }
-        if (const JsonValue* loopValue = payload.Find("loop"); loopValue != nullptr) {
-            settings.loop = loopValue->AsBool();
-        }
-        if (const JsonValue* rowValue = payload.Find("rowSequences"); rowValue != nullptr) {
-            settings.rowSequences = rowValue->AsBool();
-        }
-
-        // 任意で生成した MV と推奨 strength を `.mat` へ書き込む。strength は生成結果 (最大移動量) でしか決まらないため。
-        // 生成は dryRun でもファイルを書かないよう Lambda 内で行うため、適用も同じ場所で行う。
-        fs::path materialFile;
-        std::string materialPath;
-        asset::MaterialAssetAuthoring oldMaterial;
-        const bool applyToMaterial = !StringField(payload, "materialPath").empty();
-        if (applyToMaterial) {
-            if (!ResolveProjectFile(ctx, StringField(payload, "materialPath"), materialFile, materialPath)
-                || asset::ClassifyAssetExtension(util::FileSystem::PathToUtf8(materialFile.extension())) != asset::AssetKind::Material
-                || !fs::is_regular_file(materialFile)) {
-                err = OpResult::Err("MATERIAL_NOT_FOUND", "projectRoot 配下の .mat を指定してください");
-                return nullptr;
-            }
-            if (!asset::LoadMaterialAssetFromFile(materialFile.generic_string(), oldMaterial)) {
-                err = OpResult::Err("MATERIAL_READ_FAILED", "MaterialAsset を読み取れません: " + materialPath);
-                return nullptr;
-            }
-        }
-        fs::path motionRelative(texturePath);
-        motionRelative.replace_extension();
-        motionRelative += "_mv.png";
-
-        // MV の生成は新規ファイルを足すだけなので Undo で消さない。同名の MV が既にあった場合、
-        // ユーザーが手で用意したアトラスを破壊しうるため、生成物の削除は AssetBrowser から明示的に行わせる。
-        // `.mat` を書き換えた場合だけ、その書き換えを Undo で元に戻す。
-        editor::EditorContext* context = &ctx;
-        const std::string resolved = textureFile.generic_string();
-        const std::string motionPath = motionRelative.generic_string();
-        return std::make_unique<LambdaCommand>("AI: Generate Motion Vectors",
-            [context, resolved, settings, applyToMaterial, materialFile, oldMaterial, motionPath]() {
-                const auto result = asset::GenerateFlipbookMotionVectors(resolved, settings);
-                if (!result.success) {
-                    return;
-                }
-                context->requests.Post(request::RefreshAssetBrowser{});
-                if (!applyToMaterial) {
-                    return;
-                }
-                asset::MaterialAssetAuthoring updated = oldMaterial;
-                updated.textures["tex5"] = motionPath;
-                updated.particle.flipbook.motionVectorFlipbook = true;
-                updated.particle.flipbook.motionVectorStrength = result.recommendedStrength;
-                updated.particle.flipbook.flipbookFrameBlending = true;
-                if (asset::SaveMaterialAssetToFile(materialFile.generic_string(), updated)) {
-                    asset::AssetManager::ReloadPath(materialFile.generic_string());
-                }
-            },
-            [context, applyToMaterial, materialFile, oldMaterial]() {
-                if (!applyToMaterial) {
-                    return;
-                }
-                if (asset::SaveMaterialAssetToFile(materialFile.generic_string(), oldMaterial)) {
-                    asset::AssetManager::ReloadPath(materialFile.generic_string());
-                }
-                context->requests.Post(request::RefreshAssetBrowser{});
-            });
+    CopyString(payload, "path", args, "path");
+    CopyString(payload, "type", args, "sliceType");
+    CopyString(payload, "mode", args, "mode");
+    CopyString(payload, "prefix", args, "prefix");
+    for (const char* key : {"columns", "rows", "cellWidth", "cellHeight", "offsetX", "offsetY", "paddingX", "paddingY"}) {
+        CopyIntIfPresent(payload, key, args, key);
     }
-
-    err = OpResult::Err("UNSUPPORTED", "この Command は transaction 内で使用できません: " + type);
-    return nullptr;
+    CopyFloat(payload, "pivotX", args, "pivotX");
+    CopyFloat(payload, "pivotY", args, "pivotY");
+    CopyBoolIfPresent(payload, "keepEmptyRects", args, "keepEmptyRects");
+    return true;
 }
 
-OpResult DoAssetImport(editor::EditorContext& ctx, const JsonValue& payload, bool dryRun)
+bool ReadMotionVectorArguments([[maybe_unused]] const editor::EditorContext& ctx, [[maybe_unused]] const EditorOperator& op,
+                               const JsonValue& payload, OpArgs& args, [[maybe_unused]] OpResult& err)
 {
-    namespace fs = std::filesystem;
-    if (ctx.projectRoot.empty()) {
-        return OpResult::Err("NO_PROJECT", "projectRoot が未設定です");
+    CopyString(payload, "texturePath", args, "texturePath");
+    CopyString(payload, "materialPath", args, "materialPath");
+    for (const char* key : {"columns", "rows", "searchRadius"}) {
+        CopyIntIfPresent(payload, key, args, key);
     }
-    const std::string src = StringField(payload, "src");
-    const std::string dst = StringField(payload, "dst");
-    if (src.empty() || dst.empty()) {
-        return OpResult::Err("BAD_ARG", "src / dst が必要です");
-    }
-    std::error_code ec;
-    const fs::path srcPath = fs::weakly_canonical(fs::path(src), ec);
-    const fs::path dstPath = fs::weakly_canonical(fs::path(ctx.projectRoot) / fs::path(dst), ec);
-    const fs::path rootPath = fs::weakly_canonical(fs::path(ctx.projectRoot), ec);
-    if (ec) {
-        return OpResult::Err("BAD_PATH", "パス解決に失敗しました");
-    }
-    // 取り込み先は projectRoot 配下限定 (取り込み元は任意許可)。
-    if (dstPath.generic_string().rfind(rootPath.generic_string(), 0) != 0) {
-        return OpResult::Err("BAD_PATH", "dst は projectRoot の外です");
-    }
-    if (!fs::exists(srcPath, ec) || fs::is_directory(srcPath, ec)) {
-        return OpResult::Err("SRC_NOT_FOUND", "src ファイルがありません: " + src);
-    }
-    if (dryRun) {
-        JsonValue result = JsonValue::MakeObject();
-        result.Set("dryRun", JsonValue(true));
-        result.Set("would", JsonValue("asset.import"));
-        result.Set("dst", JsonValue(dstPath.generic_string()));
-        return OkJson(std::move(result));
-    }
-    fs::create_directories(dstPath.parent_path(), ec);
-    fs::copy_file(srcPath, dstPath, fs::copy_options::overwrite_existing, ec);
-    if (ec) {
-        return OpResult::Err("IMPORT_FAILED", "コピーに失敗しました: " + ec.message());
-    }
-    // 取り込み後に AssetBrowser を更新させる。
-    ctx.requests.Post(request::RefreshAssetBrowser{});
-    JsonValue result = JsonValue::MakeObject();
-    result.Set("imported", JsonValue(dst));
-    return OkJson(std::move(result));
+    CopyBoolIfPresent(payload, "loop", args, "loop");
+    CopyBoolIfPresent(payload, "rowSequences", args, "rowSequences");
+    return true;
 }
+
+/// @brief asset.import の payload を引数へ写す。検証は Operator が行う (dryRun は Operator の dryRun 引数が担う)。
+bool ReadAssetImportArguments([[maybe_unused]] const editor::EditorContext& ctx, [[maybe_unused]] const EditorOperator& op,
+                              const JsonValue& payload, OpArgs& args, [[maybe_unused]] OpResult& err)
+{
+    CopyString(payload, "src", args, "src");
+    CopyString(payload, "dst", args, "dst");
+    return true;
+}
+
+/// @brief Undo 可能な型。Sprite の編集は .meta の中で完結し Scene を要らない (Sprite Editor と同じ)。VFX のモーションベクター生成も Scene を要らない。
+constexpr OperatorBinding ASSET_OPERATOR_BINDINGS[] = {
+    {"sprite.rename",              "sprite.rename",              {}, &RegisterSpriteMetaOperators,   nullptr, nullptr, &ReadSpriteRenameArguments},
+    {"sprite.slice",               "sprite.slice",               {}, &RegisterSpriteMetaOperators,   nullptr, nullptr, &ReadSpriteSliceArguments},
+    {"vfx.generateMotionVectors",  "vfx.generate_motion_vectors", {}, &RegisterMotionVectorOperators, nullptr, nullptr, &ReadMotionVectorArguments},
+};
+
+/// @brief 直接実行の型。ファイルのコピーは Undo に載せない。
+constexpr OperatorBinding ASSET_COMMAND_BINDINGS[] = {
+    {"asset.import", "asset.import", {}, &RegisterAssetImportOperators, nullptr, nullptr, &ReadAssetImportArguments},
+};
 }
 
 void RegisterAssetHandlers(BusHandlerTable& table)
@@ -795,16 +554,8 @@ void RegisterAssetHandlers(BusHandlerTable& table)
     table.AddQuery("sprite.list", [](BusCall& call) { return DoSpriteList(call.ctx, call.payload); });
     table.AddQuery("sprite.thumbnail", [](BusCall& call) { return DoSpriteThumbnail(call.ctx, call.payload); });
 
-    table.AddCommand("asset.import", [](BusCall& call) { return DoAssetImport(call.ctx, call.payload, call.dryRun); });
-
-    // Sprite の編集は .meta の中で完結し Scene を要らない (Sprite Editor と同じ)。
-    const BuilderFn sprite = [](editor::EditorContext& ctx, const std::string& type, const JsonValue& payload,
-                                OpResult& err, std::shared_ptr<std::string>, JsonValue* detailSink) {
-        return BuildSpriteCommand(ctx, type, payload, err, detailSink);
-    };
-    table.AddBuilder("sprite.rename", sprite);
-    table.AddBuilder("sprite.slice", sprite);
-    table.AddBuilder("vfx.generateMotionVectors", BuildGenerateMotionVectorsCommand);
+    AddOperatorCommands(table, ASSET_COMMAND_BINDINGS);
+    AddOperatorBuilders(table, ASSET_OPERATOR_BINDINGS);
 }
 
 }

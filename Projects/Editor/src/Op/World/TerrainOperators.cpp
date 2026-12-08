@@ -5,6 +5,7 @@
 /// @note Terrain の columns/rows は heightData / splatIndices / splatWeights / holeData のサイズと一体で、数値だけ変えると TerrainRenderPass/PhysicsSystem が不整合な配列を読む。Inspector と同じく TerrainComponent::Resize() を通し、変更前後を丸ごと Undo へ保持する。
 /// @see Docs/design/editor-operator-model.md
 #include <Editor/Op/OperatorGroups.hpp>
+#include "TerrainBrushOperatorsInternal.hpp"
 
 #include <Editor/EditorContext.hpp>
 #include <Editor/Play/PlayModeController.hpp>
@@ -3226,6 +3227,7 @@ void RegisterTerrainAuthoringOperators(OperatorRegistry& registry)
 
 void RegisterTerrainOperators(OperatorRegistry& registry)
 {
+    RegisterTerrainBrushOperators(registry);
     EditorOperator drainage;
     drainage.id = "terrain.drainage.inspect";
     drainage.label = "Inspect Terrain Drainage";

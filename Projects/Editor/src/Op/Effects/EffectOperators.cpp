@@ -8,6 +8,7 @@
 /// @note 再生状態はランタイム操作なので Undo には載せない。
 #include <Engine/Scene/Components/VFX/VFXElement.hpp>
 #include <Editor/Op/OperatorGroups.hpp>
+#include "AudioControlOperatorsInternal.hpp"
 
 #include <Editor/EditorContext.hpp>
 #include <Engine/Scene/Components/Particles/ParticleEmitter.hpp>
@@ -49,6 +50,8 @@ bool IsVFXAction(const std::string& action)
 
 void RegisterEffectOperators(OperatorRegistry& registry)
 {
+    RegisterAudioControlOperators(registry);
+
     EditorOperator op;
     op.id        = "effects.control";
     op.label     = "Control Effect";

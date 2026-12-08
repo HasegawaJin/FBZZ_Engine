@@ -3,6 +3,7 @@
 /// @author  Hasegawa Jin
 /// @date    2026-11-04
 #include <Editor/Op/OperatorGroups.hpp>
+#include "SpriteMetaOperatorsInternal.hpp"
 #include <Editor/EditorContext.hpp>
 #include <Editor/Import/Settings/ImportSettingsSchema.hpp>
 #include <Editor/Panels/Tools/SpriteEditorPanel.hpp>
@@ -336,6 +337,7 @@ void SpriteEditorPanel::OnRegisterOperators(OperatorRegistry& registry)
 
 void RegisterTextureImportOperators(OperatorRegistry& registry)
 {
+    RegisterSpriteMetaOperators(registry);
     for (const char* action : {"inspect", "configure", "reset", "import", "trim"}) {
         EditorOperator op;
         const std::string name = action;

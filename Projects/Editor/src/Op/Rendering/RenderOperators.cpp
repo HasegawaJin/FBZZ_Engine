@@ -25,6 +25,10 @@
 #include <Graphics/Frame/View/RenderSettings.hpp>
 #include <Engine/Scene/Scene.hpp>
 #include <Engine/Scene/Components/Navigation/NavMeshSurfaceComponent.hpp>
+#include <Editor/Scene/Editing/UndoStack.hpp>
+#include <Engine/Scene/GameObject.hpp>
+#include <memory>
+#include <vector>
 
 #include <string>
 #include <string_view>
@@ -956,35 +960,82 @@ void RegisterRenderOperators(OperatorRegistry& registry)
     }
 
     // NavMesh のベイクは描画ではないが、登録先を分けると専用グループと EditorApp 登録列の二重管理が要る。debug.hot_reload と同じく category だけ Tools に寄せる。
+    // 地形を彫った直後の NavMesh は古い形のままで、経路を引くと壁を通り抜ける経路が返る。sculpt の後は必ずこれを通す運用にする。
     {
         EditorOperator op;
         op.id       = "navmesh.bake_all";
         op.label    = "Bake All NavMesh";
         op.category = "Tools";
-        op.desc     = "シーン内の有効な NavMesh Surface をすべて再ベイクする。"
+        op.desc     = "シーン内の有効な NavMesh Surface を再ベイクする。surface を指定するとその Surface だけ (無効でも)。"
                       "地形を彫った後・コライダーを動かした後は、古い NavMesh のまま経路が引かれる。"
                       "ベイクはバックグラウンドで走るため、この操作の完了は開始の完了でしかない。";
-        op.kind     = OpKind::Action;
+        op.kind          = OpKind::Action;
+        op.deferredApply = true;
+
+        OpParam surfaceParam;
+        surfaceParam.name     = "surface";
+        surfaceParam.type     = OpParamType::String;
+        surfaceParam.desc     = "ベイクする NavMeshSurface を持つ GameObject の instanceId。省略するとシーン内の有効な Surface すべて";
+        surfaceParam.required = false;
+        op.params = { surfaceParam };
         op.poll = [](const OpContext& c, const OpArgs&) { return c.ctx.activeScene != nullptr; };
-        op.exec = [](OpContext& c, const OpArgs&) -> OpResult {
+
+        op.exec = [](OpContext& c, const OpArgs& args) -> OpResult {
             scene::Scene* activeScene = c.ctx.activeScene;
             if (!activeScene) {
                 return OpResult::Err("NO_SCENE", "シーンが開かれていません");
             }
-            int queued = 0;
+            const std::string id = args.GetString("surface");
+            std::vector<std::string> targets;
             for (scene::EntityID eid : activeScene->GetEntities<scene::NavMeshSurfaceComponent>()) {
+                scene::GameObject* surfaceGo = activeScene->GetGameObject(eid);
                 auto* surface = activeScene->GetComponent<scene::NavMeshSurfaceComponent>(eid);
-                if (!surface || !surface->enabled) {
+                if (surfaceGo == nullptr || surface == nullptr) {
                     continue;
                 }
-                surface->needsBake = true;
-                ++queued;
+                if (!id.empty() && surfaceGo->instanceId != id) {
+                    continue;
+                }
+                if (id.empty() && !surface->enabled) {
+                    continue;
+                }
+                targets.push_back(surfaceGo->instanceId);
             }
-            if (queued == 0)
-                return OpResult::Err("NO_NAVMESH_SURFACE",
-                                     "有効な NavMesh Surface がシーンにありません");
+            if (targets.empty()) {
+                return OpResult::Err("NO_NAVMESH_SURFACE", id.empty()
+                    ? "有効な NavMesh Surface がシーンにありません"
+                    : "NavMeshSurfaceComponent が見つかりません: " + id);
+            }
+
+            OpData surfaceIds = OpData::MakeArray();
+            for (const std::string& target : targets) {
+                surfaceIds.Push(OpData(target));
+            }
+            OpData detail = OpData::MakeObject();
+            detail.Set("surfaces", std::move(surfaceIds));
+            // ベイクはバックグラウンドスレッドで走る。完了は navmesh_get_state で確認させる。
+            detail.Set("async", OpData(true));
+            detail.Set("poll", OpData("navmesh_get_state で bakeState=done を確認してください"));
+
+            // Undo はベイク要求を取り消せない (結果は Terrain/Collider から再生成されるキャッシュでシーンにも保存されない)。履歴に残すのは AI が操作列を追えるようにするため。
+            const auto targetsShared = std::make_shared<std::vector<std::string>>(std::move(targets));
+            const auto request = [activeScene, targetsShared]() {
+                for (const std::string& target : *targetsShared) {
+                    if (scene::GameObject* g = activeScene->FindByGuid(target)) {
+                        if (auto* surface = g->GetComponent<scene::NavMeshSurfaceComponent>()) {
+                            surface->needsBake = true;
+                        }
+                    }
+                }
+            };
             OpResult result;
-            result.message = std::to_string(queued) + " 個の Surface のベイクを開始しました";
+            result.message = std::to_string(targetsShared->size()) + " 個の Surface のベイクを開始しました";
+            result.command = std::make_unique<LambdaCommand>(
+                c.source == OpInvocationSource::AUTOMATION ? "AI: Bake NavMesh" : "Bake NavMesh", request, request);
+            result.commandApplied = false;
+            OpData data = OpData::MakeObject();
+            data.Set("detail", std::move(detail));
+            result.data = std::move(data);
             return result;
         };
         registry.Register(std::move(op));

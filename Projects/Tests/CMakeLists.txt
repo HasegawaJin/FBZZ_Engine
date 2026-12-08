@@ -505,6 +505,7 @@ fbzz_add_test_suite(EditorAuto
     Editor/Auto/Ai/Bus/OperatorBackedBusTests.cpp
     Editor/Auto/Ai/Bus/AnimationOperatorBusTests.cpp
     Editor/Auto/Ai/Bus/BehaviorTreeBusTests.cpp
+    Editor/Auto/Ai/Bus/WorldAssetOperatorBackedBusTests.cpp
     Editor/Auto/Ai/Bus/SceneOperatorBackedBusTests.cpp
     Editor/Auto/Ai/Bus/EditorBusDispatcherTests.cpp
     Editor/Auto/Ai/Bus/EditorBusProtocolTests.cpp
