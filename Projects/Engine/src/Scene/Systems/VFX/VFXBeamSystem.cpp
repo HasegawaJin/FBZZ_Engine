@@ -89,11 +89,13 @@ void VFXBeamSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // 無効なビームは、点列を空にして次へ進む。
         if (!beam.enabled) {
             trail->beamPoints.clear();
             continue;
         }
 
+        // 両端の位置を解決する。端が見つからず、無効化が指定されていれば、トレイルを止める。
         bool missing = false;
         const math::Vector3 from =
             ResolveEndpoint(ctx.scene, beam.fromEntity, beam.fromPoint, beam.fromOffset, missing);
@@ -106,6 +108,7 @@ void VFXBeamSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // トレイルをビームモードへ切り替え、始点から終点への向きと、揺らぎの基底を求める。
         trail->beamMode = true;
         trail->beamWorldSpace = true;
         trail->enabled = true;
@@ -122,6 +125,7 @@ void VFXBeamSystem::Update(SystemContext& ctx)
         math::Vector3 right{}, up{};
         BuildBasis(direction, right, up);
 
+        // 揺らぎの位相を進め、線分ごとの点を作り直す。
         beam.phase += ctx.deltaTime * beam.jitterFrequency;
 
         trail->beamPoints.clear();

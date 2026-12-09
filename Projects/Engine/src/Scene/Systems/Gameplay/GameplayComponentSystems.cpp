@@ -876,6 +876,7 @@ void PresentationSystem::Update(SystemContext& ctx)
         if (!go || !sprite) {
             continue;
         }
+        // スプライトの参照を解決し、ネイティブサイズの指定があれば大きさと軸を更新する。
         (void)PrepareRuntimeMesh(ctx.scene, id, sprite->runtimeMesh, resources);
         asset::ResolvedSprite resolved;
         resolved.texturePath = sprite->spritePath;
@@ -892,10 +893,12 @@ void PresentationSystem::Update(SystemContext& ctx)
                 sprite->pivot = resolved.pivot;
             }
         }
+        // タイルでは UV の範囲を大きさに合わせ、メッシュの入力を取る。
         if (sprite->drawMode == SpriteDrawMode::Tiled && !resolved.isSpriteReference) {
             resolved.uvMax = sprite->size;
         }
         CaptureSpriteGeometryInputs(*sprite, resolved, sprite->runtimeMesh.candidateInputs);
+        // 入力が変わったときだけ、メッシュを作り直してアップロードする。
         if (!sprite->runtimeMesh.HasMesh() || sprite->runtimeMesh.geometryInputs != sprite->runtimeMesh.candidateInputs) {
             std::vector<renderer::Vertex> vertices;
             std::vector<uint32_t> indices;
@@ -906,6 +909,7 @@ void PresentationSystem::Update(SystemContext& ctx)
             sprite->runtimeMesh.geometryValid = valid;
             sprite->runtimeMesh.geometryInputs = sprite->runtimeMesh.candidateInputs;
         }
+        // MeshRenderer へメッシュとマテリアル、並び順を反映する。
         auto* meshRenderer = go->GetComponent<MeshRenderer>();
         if (!meshRenderer) {
             meshRenderer = &go->AddComponent<MeshRenderer>();

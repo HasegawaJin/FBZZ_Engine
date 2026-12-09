@@ -683,6 +683,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
                 }
                 continue;
             }
+            // 構造体に含まれるオブジェクト参照の識別子を、マネージド側へ問い合わせる。
             request.flags = 1;
             ManagedBridgeReply identitiesReply;
             std::string identities;
@@ -695,6 +696,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
                 }
                 continue;
             }
+            // 識別子を解決して、編集中の構造体へ結び付ける。
             for (size_t index = 0; index < objectIds.size(); ++index) {
                 m_runtime.ResolveObjectId(*this, objectIds[index], edited.objectReferences[index]);
             }
@@ -710,6 +712,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             text = std::move(edited.json);
             break;
         }
+        // アセット参照は、パスの文字列として反射する。
         case ManagedValueKind::ASSET_REFERENCE: {
             DataAssetRef reference{text};
             reflector.Field(field.name.c_str(), reference);
@@ -717,6 +720,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             text = std::move(reference.path);
             break;
         }
+        // GameObject 参照は、識別子を解決して GUID として反射する。必須なら、未設定を報告する。
         case ManagedValueKind::GAME_OBJECT: {
             ScriptObjectReference reference{text, EntityID::INVALID};
             m_runtime.ResolveObjectId(*this, std::bit_cast<uint64_t>(value.integer), reference);
@@ -730,6 +734,7 @@ bool ManagedScriptAdapter::ReflectFields(IReflector& reflector, bool write, std:
             }
             break;
         }
+        // 配列は、要素の種類に合わせて反射する。
         case ManagedValueKind::FLOAT_ARRAY:
         case ManagedValueKind::INT_ARRAY:
         case ManagedValueKind::BOOL_ARRAY:

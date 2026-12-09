@@ -617,7 +617,9 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
     }
     math::Vector3 shapeVelocity = math::Vector3::ZERO;
 
+    // 発生形状ごとに、粒子の発生位置と、形状が与える初速を決める。
     switch (emitter.settings.shape) {
+    // 球: 球内の一様な位置と、中心から外へ向かう速度。
     case ParticleEmitterShape::Sphere: {
         const math::Vector3 dir = RandomUnitVector(emitter);
         const float radius = (std::max)(emitter.settings.sphereRadius, 0.0f) * std::cbrt(Random01(emitter));
@@ -625,6 +627,7 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
         shapeVelocity = transformVector(dir * emitter.settings.velocitySpread);
         break;
     }
+    // 円錐: 底面の円盤上の位置と、開き角の内側へ向かう速度。
     case ParticleEmitterShape::Cone: {
         constexpr float DEG_TO_RAD = 3.14159265358979323846f / 180.0f;
         const float angle = (std::max)(emitter.settings.coneAngleDegrees, 0.0f) * DEG_TO_RAD;
@@ -645,6 +648,7 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
         shapeVelocity = transformVector(localShapeVelocity);
         break;
     }
+    // 箱: 範囲内の一様な位置。
     case ParticleEmitterShape::Box: {
         const math::Vector3 localOffset = {
             RandomSigned01(emitter) * emitter.settings.boxExtents.x,
@@ -654,6 +658,7 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
         p.position = p.position + transformVector(localOffset);
         break;
     }
+    // メッシュ表面: 表面上の点と、法線方向の速度。
     case ParticleEmitterShape::MeshSurface: {
         math::Vector3 meshPoint;
         math::Vector3 meshNormal;
@@ -696,6 +701,7 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
         p.velocity = p.velocity
             + (localSpace ? InverseTransformEmitterVector(transform, inherited) : inherited);
     }
+    // 色・大きさ・回転・寿命など、粒子の初期値を設定する。
     p.color = emitter.settings.colorStart;
     p.size  = emitter.settings.sizeStart;
     p.age   = 0.0f;
@@ -714,6 +720,7 @@ void SpawnParticle(ParticleEmitter& emitter, const Transform& transform,
     p.endColor = emitter.settings.colorEnd;
     p.colorScale = NextColorVariation(emitter);
     p.color = EvaluateParticleColorLinear(emitter, p, 0.0f);
+    // 初期の年齢が付いているなら、その年齢までの位置・速度・色・大きさを解析的に進める。
     p.age = (std::max)(0.0f, (std::min)(initialAge, p.lifetime * 0.999f));
     if (p.age > 0.0f) {
         // Prewarmは開始時点の寿命分布を作る。逐次更新を避け、重力下の解析解で初期状態を近似する。
@@ -745,6 +752,7 @@ void InitGpuSpawnEntry(GpuSpawnEntry& entry, ParticleEmitter& emitter, const Tra
     entry.position = TransformEmitterPoint(transform, emitter.settings.emitPosition);
     math::Vector3 shapeVelocity = math::Vector3::ZERO;
 
+    // CPU 経路と同じ式で、発生形状ごとの位置と初速を決める。
     switch (emitter.settings.shape) {
     case ParticleEmitterShape::Sphere: {
         const math::Vector3 dir = RandomUnitVector(emitter);
@@ -814,6 +822,7 @@ void InitGpuSpawnEntry(GpuSpawnEntry& entry, ParticleEmitter& emitter, const Tra
         && emitter.settings.simulationSpace == ParticleSimulationSpace::World) {
         entry.velocity = entry.velocity + emitter.runtime.emitterVelocity * Clamp01(emitter.settings.inheritVelocity);
     }
+    // 寿命・大きさ・色・回転など、GPU へ渡す粒子の初期値を設定する。
     entry.lifetime        = (std::max)(0.001f, emitter.settings.lifetime
         * (1.0f + RandomSigned01(emitter) * Clamp01(emitter.settings.lifetimeRandom)));
     entry.size            = emitter.settings.sizeStart;
@@ -1011,6 +1020,7 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
         // ループ中に injectedSpawns から消さない: SpawnParticle → queueBirth が自分自身を
         // birthSubEmitter として積み返すことがあり、走査中の push_back で参照が無効化
         // されるため、添字で回して最後にまとめて消す。
+        // 外から注入された粒子を、容量の範囲で発生させる。
         for (std::size_t index = 0; index < emitter.runtime.injectedSpawns.size(); ++index) {
             const ParticleInjectedSpawn injected = emitter.runtime.injectedSpawns[index];
             for (int spawn = 0; spawn < injected.count
@@ -1021,6 +1031,7 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
         }
         emitter.runtime.injectedSpawns.clear();
 
+        // 保留中のバーストを発生させる。プリウォーム中なら、ランダムな年齢を付ける。
         const int burstCount = (std::max)(emitter.runtime.burstPending, 0);
         for (int index = 0; index < burstCount
              && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity; ++index) {
@@ -1037,12 +1048,14 @@ void SimulateCpuEmitter(ParticleEmitter& emitter, const Transform& tf,
         }
         emitter.runtime.burstPending = 0;
 
+        // 容量が空いていれば、発生率と時間から端数を貯める。
         if (static_cast<int>(emitter.runtime.particles.size()) >= particleCapacity) {
             emitter.runtime.emitAccum = 0.0f;
         } else if (canEmit) {
             emitter.runtime.emitAccum += emitter.settings.emitRate * emitter.runtime.lodRateScale
                 * EmitRateCurveScale(emitter) * dt;
         }
+        // 貯まった端数が 1 を超えるたびに、粒子を 1 つ発生させる。
         while (emitter.runtime.emitAccum >= 1.0f
                && static_cast<int>(emitter.runtime.particles.size()) < particleCapacity) {
             emitter.runtime.emitAccum -= 1.0f;

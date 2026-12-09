@@ -281,6 +281,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
         }
         // レイヤー (名前・重み・モード・マスク・加算の基準・リターゲットの対応) を読む。
         if (const auto* layersArr = (*animTbl)["layers"].as_array()) {
+            // レイヤーを 1 つずつ読む。名前・重み・モード・マスクを読み、足し算の基準も読む。
             for (const auto& layerElem : *layersArr) {
                 const auto* layerTbl = layerElem.as_table();
                 if (!layerTbl) {
@@ -300,6 +301,7 @@ void ReadAnimatorComponent(GameObject& go, const toml::table& object)
                     layer.additiveReference.time =
                         (float)(*additiveRef)["time"].value_or(0.0);
                 }
+                // リターゲットのボーン対応を読む。
                 if (const auto* mappings = (*layerTbl)["retargetMappings"].as_array()) {
                     for (const auto& mappingElem : *mappings) {
                         const auto* mappingTbl = mappingElem.as_table();

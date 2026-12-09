@@ -321,21 +321,25 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
             continue;
         }
 
+        // 骨の長さを、子ボーンまでの距離から求める。短すぎる骨は、定義が無ければ飛ばす。
         const math::Vector3 segment = child >= 0 ? bones[static_cast<std::size_t>(child)].position - bones[i].position : bones[i].rotation * math::Vector3::UP * 0.1f;
         const float length = segment.Length();
         if (length <= kMinBoneLength && !definition) {
             continue;
         }
 
+        // 骨の名前から、プロファイルの設定を引く。合わなければ、未対応の骨として記録する。
         bool matched = false;
         const RagdollBoneSettings& settings = profile.Resolve(bones[i].name, &matched);
         if (!matched) {
             m_unmatchedBones.push_back(bones[i].name);
         }
+        // 骨の長さから、カプセルの半径と半分の高さを決める。
         const float radius = std::max({ length * settings.radiusRatio,
                                         settings.radiusMin, kMinBoneLength });
         const float halfHeight = std::max(length * 0.5f - radius, kMinBoneLength);
 
+        // ボディのリンクを作り、定義があればその形状と大きさ (骨のスケール込み) で上書きする。
         BodyLink link;
         link.boneIndex = static_cast<int>(i);
         link.name = bones[i].name;
@@ -353,6 +357,7 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
             link.halfHeight = definition->halfHeight * scale;
             link.halfExtents = definition->halfExtents * scale;
         }
+        // 形状に合うコライダーを作る。
         if (link.shape == RagdollBodyShape::BOX) {
             link.collider = std::make_unique<RagdollBoxCollider>(link.halfExtents);
         }
@@ -364,6 +369,7 @@ void RagdollRig::Build(const std::vector<RagdollBonePose>& bones, const RagdollP
             link.caps[0] = std::make_unique<physics::SphereCollider>(link.radius);
             link.caps[1] = std::make_unique<physics::SphereCollider>(link.radius);
         }
+        // 剛体を作る。
         link.body      = std::make_unique<physics::RigidBody>();
 
         // CapsuleCollider の中心線はローカル Y。剛体の Y を骨の向きへ合わせる。

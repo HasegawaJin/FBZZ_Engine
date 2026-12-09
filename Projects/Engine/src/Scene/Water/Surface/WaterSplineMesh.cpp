@@ -125,6 +125,7 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
             }
 
             // 分割辺の並びが AB、BC、CA の順になるよう、頂点インデックスを巡回させる。
+            // 分割する辺が AB、BC、CA の順になるよう、最初の頂点を決める。
             size_t first = 0;
             if (splitCount == 1) {
                 while (!split[first]) {
@@ -135,6 +136,7 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
                     ++first;
                 }
             }
+            // 各辺の中点の頂点を求める。数が上限を超えたら打ち切る。
             const uint32_t a = source.indices[first];
             const uint32_t b = source.indices[(first + 1) % 3];
             const uint32_t c = source.indices[(first + 2) % 3];
@@ -144,6 +146,7 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
             if (overBudget) {
                 break;
             }
+            // 分割する辺の数に応じて、三角形を作り直す。
             const auto emit = [&](uint32_t x, uint32_t y, uint32_t z) {
                 triangles.push_back({{x, y, z}, source.baseHeightGradient});
             };
@@ -166,6 +169,7 @@ void RefineWaterSplineMesh(WaterSplineSnapshot& snapshot, float maximumWorldCell
                 emit(ab, bc, ca);
             }
         }
+        // 上限を超えたら品質を制限した印を付けて終わる。
         if (overBudget) {
             snapshot.meshQualityLimited = true;
             break;

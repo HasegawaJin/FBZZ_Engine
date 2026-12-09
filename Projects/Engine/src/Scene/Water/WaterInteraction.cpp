@@ -632,6 +632,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
         // 保留していた発生要求を、許可されたものだけ有効な相互作用として登録する。
         // あわせて波紋と粒子 (上限を超えない範囲) を出す。コンポーネントは途中で変わり得るので毎回取り直す。
         for (const auto& impulse : pending) {
+            // コンポーネントがまだ生きているか確かめ、許可された衝撃だけを扱う。
             water = scene.GetComponent<WaterComponent>(owner.id);
             object = scene.GetGameObject(owner.id);
             if (!water || !object || scene.GetComponentLifetime<WaterComponent>(owner.id) != owner.lifetime) {
@@ -641,6 +642,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
                 continue;
             }
             const bool sediment = impulse.kind == WaterInteractionKind::SEDIMENT;
+            // 有効な相互作用の一覧へ追加する。上限を超えたら、古いものから捨てる。
             {
                 auto& active = water->interactionRuntime.active;
                 if (active.size() >= WATER_INTERACTION_MAX_ACTIVE) {
@@ -650,9 +652,11 @@ void WaterInteractionSystem::Update(SystemContext& context)
                     sediment ? water->interactionSettings.sedimentScattering : math::Vector3{},
                     impulse.radius, impulse.strength, 0, impulse.lifetime});
             }
+            // 水面の泡なら波紋を出す。
             if (impulse.kind == WaterInteractionKind::SURFACE_FOAM && impulse.emitSurfaceRipple) {
                 EmitWaterRipple(*water, object->transform, impulse.worldPosition, impulse.strength);
             }
+            // 粒子のエミッターを用意し、空きがある範囲で、速度を付けた粒子を出す。
             ParticleEmitter* emitter = SyncInteractionEmitter(scene, owner.id, sediment ? 1u : 0u);
             water = scene.GetComponent<WaterComponent>(owner.id);
             if (!emitter || !water) {
@@ -672,6 +676,7 @@ void WaterInteractionSystem::Update(SystemContext& context)
                 + (sediment || impulse.kind == WaterInteractionKind::SURFACE_FOAM ? math::Vector3{} : math::Vector3{0, 0.4f, 0});
             emitter->runtime.injectedSpawns.push_back({impulse.worldPosition, velocity, count, impulse.lifetime});
         }
+        // 変更があれば、相互作用の状態を公開する。
         water = scene.GetComponent<WaterComponent>(owner.id);
         if (water && changed) {
             Publish(water->interactionRuntime);

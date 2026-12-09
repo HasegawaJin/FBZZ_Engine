@@ -189,6 +189,7 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
 
     // 漏斗法で、ポータルの左右の端点を絞り込みながら、最短の折れ線の角を求める。
     /// @see http://digestingduck.blogspot.com/2010/03/simple-stupid-funnel-algorithm.html Mikko Mononen, "Simple Stupid Funnel Algorithm"
+    // 頂点・左端・右端の初期値を、最初の通路から取る。
     math::Vector3 apex  = channel[0].left;
     math::Vector3 left  = channel[0].left;
     math::Vector3 right = channel[0].right;
@@ -198,6 +199,7 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
         const math::Vector3& cl = channel[i].left;
         const math::Vector3& cr = channel[i].right;
 
+        // 右の端を狭められるなら更新する。左の端と交差したら、左を経路の点にして、そこからやり直す。
         if (TriArea2(apex, right, cr) <= 0.0f) {
             if (NearlyEqualXZ(apex, right) || TriArea2(apex, left, cr) > 0.0f) {
                 right = cr;
@@ -215,6 +217,7 @@ std::vector<math::Vector3> BuildFunnelPath(const NavMesh& navMesh, const std::ve
             }
         }
 
+        // 左の端も同じように狭める。右の端と交差したら、右を経路の点にして、そこからやり直す。
         if (TriArea2(apex, left, cl) >= 0.0f) {
             if (NearlyEqualXZ(apex, left) || TriArea2(apex, right, cl) < 0.0f) {
                 left = cl;

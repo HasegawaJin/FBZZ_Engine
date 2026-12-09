@@ -135,12 +135,14 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
     }
     // BEGIN: 転送の記録を作る。
     if (step == TransferStep::BEGIN) {
+        // 引数を検査し、保留中の記録の上限を確かめる。
         if (values.size() != 1 || (values[0] != 0 && values[0] != 1) || !text.empty()) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
         if (m_impl->records.size() >= 32 || m_impl->next > static_cast<uint64_t>(INT64_MAX)) {
             return ManagedBridgeStatus::PENDING_LIMIT;
         }
+        // 頂点数と添字数を、線なら整数から、メッシュなら 64 ビットの組から読む。
         uint32_t vertices = 0, indices = 0;
         if (line) {
             if (integer < 0 || static_cast<uint64_t>(integer) > MAX_CONTROL_POINT_BINDINGS) {
@@ -155,11 +157,13 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
                 return ManagedBridgeStatus::INVALID_ARGUMENT;
             }
         }
+        // 頂点だけの更新なら、既存のメッシュの頂点数が合うことを確かめる。
         const bool verticesOnly = !line && values[0] == 1;
         const auto* procedural = target.GetComponent<ProceduralMeshComponent>();
         if (verticesOnly && (!procedural || procedural->builder.VertexCount() != vertices)) {
             return ManagedBridgeStatus::INVALID_ARGUMENT;
         }
+        // 記録を作り、線かメッシュかに応じて必要な領域を確保する。
         Impl::Record record{request.op, request.ownerId, request.instanceId, request.generation, request.callId,
             scene.GetRenderSceneGeneration(), std::bit_cast<uint64_t>(request.integer), birth,
             verticesOnly ? scene.GetComponentLifetime<ProceduralMeshComponent>(target.GetID()) : 0,
@@ -176,6 +180,7 @@ ManagedBridgeStatus ManagedRenderTransfers::Run(Scene& scene, GameObject& target
             record.vertices.reserve(vertices);
             record.indices.reserve(indices);
         }
+        // トークンを割り当てて記録を保存し、呼び出し元へ返す。
         const uint64_t token = m_impl->next++;
         m_impl->records.emplace(token, std::move(record));
         result = {};

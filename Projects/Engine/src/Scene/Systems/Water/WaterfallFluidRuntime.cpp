@@ -330,6 +330,7 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
         if (waterfall.fluidFrameJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             return;
         }
+        // 読み込みが終わったフレームを受け取る。壊れていれば非表示にして失敗を記録する。
         const auto frame = waterfall.fluidFrameJob.get();
         if (frame.frame < 0) {
             hide();
@@ -337,6 +338,7 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
             waterfall.fluidStatus = "3D fluid clip is missing, invalid, or out of date. Bake it again.";
             return;
         }
+        // 液面のメッシュ用のパーツを用意する。シーンの空きが無ければ状態に記録する。
         if (!part) {
             part = MakeFluidPart(scene, owner, waterfall, origin);
         }
@@ -344,6 +346,7 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
             waterfall.fluidStatus = "Insufficient scene capacity for the 3D liquid surface.";
             return;
         }
+        // パーツを配置し、フレームの頂点と添字をメッシュへ書き込む。
         part->SetActive(true);
         part->layer = owner.layer;
         SetWorldPose(*part, origin, math::Quaternion::Identity(), Vector3::ONE);
@@ -357,11 +360,13 @@ void UpdateWaterfallFluid(Scene& scene, GameObject& owner, WaterfallComponent& w
         mesh.builder.Indices().assign(frame.indices.begin(), frame.indices.end());
         mesh.dirty = MeshDirty::All;
         part->GetComponent<WaterfallPart>()->pendingFarIndexStart = std::numeric_limits<std::uint32_t>::max();
+        // 再生中のフレームの情報を記録する。
         waterfall.fluidFrame = frame.frame;
         waterfall.fluidFrameCount = frame.frameCount;
         waterfall.fluidFps = frame.framesPerSecond;
         waterfall.fluidStatus = "Playing baked 3D fluid";
     }
+    // 経過時間から次に読むフレームを決め、変わっていれば非同期で読み込む。
     const int request = waterfall.fluidFrameCount > 0
         ? (std::min)(static_cast<int>(waterfall.fluidTime * waterfall.fluidFps), waterfall.fluidFrameCount - 1) : 0;
     if (request == waterfall.fluidFrame) {

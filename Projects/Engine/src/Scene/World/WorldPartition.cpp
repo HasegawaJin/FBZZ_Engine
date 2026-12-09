@@ -735,11 +735,13 @@ struct WorldPartitionRuntime::Impl {
             // ソースの事前確認が終わったとき: 退役させるソースの閉包と ID の衝突を確かめ、問題が無ければ破棄する。
             if (result.sourcePreflight) {
                 sourcePending = false;
+                // 古い、または取り消された事前確認の結果は捨てる。
                 if (!sourceTicket || sourceTicket->canceled.load(std::memory_order_relaxed)) {
                     ++stale;
                     continue;
                 }
                 sourceTicket.reset();
+                // 診断があれば記録して止まる。なければ、ソースの閉包を確かめる。
                 if (!result.diagnostic.empty()) {
                     diagnostic = std::move(result.diagnostic);
                     continue;
@@ -747,6 +749,7 @@ struct WorldPartitionRuntime::Impl {
                 if (!SourceClosure(diagnostic)) {
                     continue;
                 }
+                // 退役させるソース以外の永続オブジェクトと、セルの ID が衝突しないか確かめる。
                 std::unordered_set<std::string> allowed(manifest.sourceInstanceIds.begin(), manifest.sourceInstanceIds.end());
                 bool collision = false;
                 std::unordered_set<std::string_view> persistentIds;
@@ -764,6 +767,7 @@ struct WorldPartitionRuntime::Impl {
                 if (collision) {
                     continue;
                 }
+                // 退役させるソースのうち、親が退役対象でないものをルートとして集めて破棄する。
                 std::vector<EntityID> roots;
                 for (const auto& [id, entity] : sourcesToRetire) {
                     auto* object = scene->GetGameObject(entity);
@@ -845,11 +849,13 @@ struct WorldPartitionRuntime::Impl {
         }
 
         // 置換先の検証と追加が完了するまで元の表現を保持する。再利用する保存済み ID を隠すのはこの処理中だけ。
+        // 置き換える旧セルのオブジェクトを、仮の ID へ退避して、新しい内容の ID と衝突しないようにする。
         std::vector<std::pair<EntityID, std::string>> hidden;
         for (const auto id : cell.entities) if (auto* object = scene->GetGameObject(id)) {
             hidden.emplace_back(id, object->instanceId);
             object->instanceId = "__world_partition_retiring_" + std::to_string(epoch) + "_" + std::to_string(cell.attempt) + "_" + std::to_string(id.index);
         }
+        // 新しい内容を読み込んで追加する。失敗したら、退避した ID を戻して終わる。
         std::vector<EntityID> roots, entities;
         std::string error;
         const bool appended = AppendSceneForest(*scene, cell.pendingText, cell.pendingPath, nullptr, roots, entities, error);
@@ -864,6 +870,7 @@ struct WorldPartitionRuntime::Impl {
             Fail(cell, error.empty() ? "Scene changed while publishing a cell" : std::move(error));
             return false;
         }
+        // 旧セルのオブジェクトを破棄する。失敗したら、新しい内容を取り消して元へ戻す。
         if (!scene->DestroyOwnedGameObjects(cell.entities)) {
             if (!Live()) {
                 Fail(cell, "Scene retired during cell replacement");
@@ -887,6 +894,7 @@ struct WorldPartitionRuntime::Impl {
             }
             return false;
         }
+        // シーンが退役済みなら、何もせず終わる。
         if (!Live()) {
             return false;
         }

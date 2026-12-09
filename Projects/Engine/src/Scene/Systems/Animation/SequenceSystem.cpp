@@ -264,6 +264,7 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
         return;
     }
 
+    // 現在の時刻を含むクリップの区間を探す。
     int active = -1;
     double regionStart = 0.0;
     double regionEnd   = 0.0;
@@ -284,6 +285,7 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
         break;
     }
 
+    // 区間に入っているクリップが無ければ、スロットを解放する。
     if (active < 0) {
         if (runtime.slotActive) {
             ReleaseSlot(*animator, track.layerName, runtime, false);
@@ -291,6 +293,7 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
         return;
     }
 
+    // クリップが切り替わったら、レイヤーのスロットへ設定を写す。
     const auto& clip = track.animationClips[static_cast<size_t>(active)];
     if (runtime.activeClip != active) {
         layer->slot.sourcePath      = clip.sourcePath;
@@ -308,6 +311,7 @@ void ApplyAnimationTrack(const asset::SequenceTrack& track,
     // 時刻とフェードは演出が持つ。Animator に進めさせない。
     layer->slot.driven = true;
 
+    // 区間内の時刻から、クリップ内の時刻を求めて、スロットへ書く。
     double local = (t - regionStart) * static_cast<double>(clip.speed) + clip.clipIn;
     if (clipLength > 0.0) {
         if (clip.loop) {

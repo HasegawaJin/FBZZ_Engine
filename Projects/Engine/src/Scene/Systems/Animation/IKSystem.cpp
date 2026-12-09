@@ -1175,6 +1175,7 @@ void IKSystem::Update(SystemContext& ctx)
     if (!ctx.resources) {
         return;
     }
+    // シーンと物理ワールドを取り出し、IK ソルバーを持つエンティティの一覧を複製する。
     Scene& scene = ctx.scene;
     physics::World& world = ctx.world;
     renderer::ResourceManager& resources = *ctx.resources;
@@ -1182,6 +1183,7 @@ void IKSystem::Update(SystemContext& ctx)
     const auto span     = scene.GetEntities<IKSolverComponent>();
     const auto entities = std::vector<EntityID>(span.begin(), span.end());
 
+    // IK ソルバーごとに、有効かを確かめて対象のコンポーネントを集める。
     for (EntityID id : entities) {
         GameObject* go = scene.GetGameObject(id);
         if (!go || !go->activeInHierarchy()) {
@@ -1194,6 +1196,7 @@ void IKSystem::Update(SystemContext& ctx)
         if (!ik) {
             continue;
         }
+        // 目標の参照を解決し、ランタイムの診断値を初期化する。
         ResolveIKTargetReferences(scene, *ik);
         ++ik->runtimeUpdateCount;
         ik->runtimeSolvedChainCount = 0;
@@ -1205,6 +1208,7 @@ void IKSystem::Update(SystemContext& ctx)
         ik->runtimeFullBodyIterations = 0;
         ik->runtimeFullBodyError = 0.0f;
         ik->runtimeFullBodyConverged = false;
+        // チェーンごとの診断値を初期化し、無効なチェーンは平滑化の状態を戻す。
         for (auto& chain : ik->chains) {
             chain.runtimeHipTarget = chain.runtimeAppliedHip = 0.0f;
             chain.runtimePhysicsFootShape = false;
@@ -1216,6 +1220,7 @@ void IKSystem::Update(SystemContext& ctx)
                 chain.smoothedLeftSoleNormal=chain.smoothedRightSoleNormal=math::Vector3::UP;
             }
         }
+        // 有効なアニメーターとスケルトンが揃っていなければ、この対象は解かない。
         if (!ik->enabled || !animator || !smr) {
             continue;
         }
@@ -1223,6 +1228,7 @@ void IKSystem::Update(SystemContext& ctx)
             continue;
         }
 
+        // スケルトンと持ち主の逆行列を用意する。
         const asset::Skeleton& skeleton = *smr->model->skeleton;
         const math::Matrix4 ownerInv =
             math::Matrix4::Inverse(go->transform.GetWorldMatrix());
@@ -1614,10 +1620,12 @@ void IKSystem::Update(SystemContext& ctx)
             // 反復ごとの角度上限で目標から外れる場合も、位置を同じ回転から組み直して骨長を維持する。
             pB_final = pA + deltaA * (pBSource - pA);
             pC_final = pB_final + deltaB * (pCSource - pBSource);
+            // 付け根と中間関節の最終回転を求める。
             const math::Quaternion rotA_final =
                 (deltaA * rotA_fk).Normalized();
             const math::Quaternion rotB_final =
                 (deltaB * rotB_fk).Normalized();
+            // 先端の回転を決める。HandPlace なら、目標の回転へ重みで寄せる。
             const math::Quaternion rotC_fk = bodyState.hasSolvedPose[nC]
                 ? bodyState.solvedRotations[nC] : boneGoC->transform.worldRotation;
             math::Quaternion rotC_final = rotC_fk;
@@ -1629,6 +1637,7 @@ void IKSystem::Update(SystemContext& ctx)
                 rotC_final = math::Quaternion::Slerp(
                     rotC_fk, targetRotation, rotationWeight);
             }
+            // 3 つの骨の解いたポーズを書き込む。
             WriteSolvedPose(skeleton, *smr, scene, *animator, ownerInv,
                             nodeA, pA, rotA_final, bodyState);
             WriteSolvedPose(skeleton, *smr, scene, *animator, ownerInv,
@@ -1636,6 +1645,7 @@ void IKSystem::Update(SystemContext& ctx)
             WriteSolvedPose(skeleton, *smr, scene, *animator, ownerInv,
                             nodeC, pC_final, rotC_final, bodyState);
 
+            // 先端の動きを、子孫の骨へそのまま伝える。
             const math::Quaternion tipRotationDelta = chain.type == IKSolverType::HandPlace
                 ? (rotC_final * rotC_fk.Inverse()).Normalized()
                 : math::Quaternion::Identity();

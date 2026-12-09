@@ -786,6 +786,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
 
         // 対象の Animator を取り、バッチ評価に載せられるかを判定する。
         auto* animator = go.GetComponent<AnimatorComponent>();
+        // Animator が無い、または無効なら、除外として数えて次へ進む。
         if (!animator || !animator->enabled) {
             if(actorFrame.Active()) {
                 actorFrame.CountExcluded(animator?3u:2u);
@@ -795,6 +796,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             }
             continue;
         }
+        // 一時停止中は、前の姿勢を保って次へ進む。
         if (!ctx.simulating && ctx.playing) {
             if (AnimationPhaseDistributionEnabled()) {
                 CancelAnimationPhaseDistribution(PhaseKey(scene, id));
@@ -802,6 +804,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             HoldPausedPose(*animator, resources, ctx.frameCount);
             continue;
         }
+        // このアクターの観測を始める。ボーンベイクのフォールバックが変わったら、ログへ出す。
         auto* actorObservation=actorFrame.Active()?actorFrame.BeginActor(id.index,id.generation,
             scene.GetComponentLifetime<AnimatorComponent>(id),ctx.dt,animator->localTimeScale):nullptr;
         AnimationActorScope actorScope(actorObservation);
@@ -811,6 +814,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
                 BoneBakeFallbackName(animator->boneBake.fallback), static_cast<int>(animator->boneBake.bakeStatus));
             animator->boneBake.reportedFallback = animator->boneBake.fallback;
         }
+        // レイヤー・マスク・ルートモーション・イベントなどが無ければ、バッチ評価に載せられる。
         bool canBatch = animator->boneBakeMode != static_cast<int>(BoneBakeMode::LEGACY)
             && !animator->boneBakeRequireCpuBones && !animator->externalPose && animator->layers.empty()
             && animator->baseLayerMask.path.empty() && animator->clipsLoaded
@@ -823,6 +827,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
         for (const auto& state : animator->states) {
             canBatch &= state.mode == AnimationStateMode::Clip;
         }
+        // GPU の姿勢が準備でき、他の IK 系システムが無ければ、自動バッチの対象にする。
         EntityID batchRendererId = EntityID::INVALID;
         const auto* batchRenderer = automaticBatch ? LivePhaseRenderer(go, batchRendererId) : nullptr;
         const bool preparedActor = automaticBatch && animator->skinningBuffer.IsValid() && animator->prevSkinningBuffer.IsValid()
@@ -835,6 +840,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             && batchRenderer->morphWeights == batchRenderer->appliedMorphWeights
             && batchRenderer->morphVertexBuffers.size() == batchRenderer->model->meshes.size()
             && AreBoneBakeAssetsPrepared(*animator, *batchRenderer->model);
+        // バッチの対象かを記録し、このフレームの時間の進みを決める。
         compatibilityBatch.SetActorEligible(canBatch && ((requestedBatch && animator->boneBake.active) || preparedActor));
         const float dt = ctx.dt * std::clamp(animator->localTimeScale, 0.0f, 8.0f);
         // このフレームのイベントと姿勢の評価状態を初期化する。
@@ -928,6 +934,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
 
         // LOD が飛ばせるのは姿勢評価だけ。ルートモーションや補正が必要な Actor は毎回評価する。
         // 姿勢の LOD (評価の間引き) を決め、このフレームで姿勢を評価するかを判定する。
+        // クリップがプロパティトラックを持たず、LOD に安全な条件が揃っているかを調べる。
         float interval = 0.0f;
         const AnimationState* lodState = FindState(animator->states, animator->currentStateName);
         bool poseOnlyClips = animator->ClipCount() != 0;
@@ -939,6 +946,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             && animator->blendToState.empty() && !animator->externalPose
             && !animator->rootMotion.Extracts() && animator->layers.empty()
             && !HasRigControl(go) && !cameraPositions.empty();
+        // 最も近いカメラとの距離から、評価の間隔を近・中・遠の 3 段階で決める。
         if (safeLod) {
             const float nearestSq = FindNearestCameraDistanceSquared(cameraPositions, go.transform.worldPosition);
             const float nearDistance = (std::max)(0.0f, animator->poseLodNearDistance);
@@ -958,6 +966,7 @@ void AnimatorSystem::Update(SystemContext& ctx)
             }
             interval = std::clamp(interval, 0.0f, 1.0f);
         }
+        // LOD の判断を観測へ記録する。
         if(actorObservation) {
             actorObservation->posePathStatus = 1;
             actorObservation->lodDecisionAvailable = true;
@@ -965,9 +974,11 @@ void AnimatorSystem::Update(SystemContext& ctx)
             actorObservation->effectiveInterval = interval;
             actorObservation->elapsedBeforeAdd = animator->poseUpdateElapsed;
         }
+        // 経過時間を足して、今フレームで姿勢を評価するかを決める。
         animator->poseUpdateElapsed += (std::max)(0.0f, ctx.dt);
         const bool evaluatePose = interval == 0.0f || animator->poseSkeleton != skeleton || animator->boneMatrices.empty()
             || animator->poseUpdateElapsed + math::EPSILON >= interval;
+        // 評価する理由を、ビットの組として観測へ記録する。
         if(actorObservation) {
             actorObservation->elapsedAtDecision = animator->poseUpdateElapsed;
             actorObservation->dueArgument = evaluatePose;

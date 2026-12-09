@@ -528,15 +528,18 @@ ManagedBridgeStatus ManagedPhysicsBridge::RunBody(GameObject& target, const Mana
     // 読み取りは、ボディの値を結果へ詰める。
     if (reading) {
         const auto selector = static_cast<ManagedPhysicsBodyValue>(request.index);
+        // ボディの有無と有効状態は、ボディが無くても答える。
         if (selector == ManagedPhysicsBodyValue::EXISTS) {
             return ReplyFlag(reply, body != nullptr);
         }
         if (selector == ManagedPhysicsBodyValue::ENABLED) {
             return ReplyFlag(reply, body && component->enabled);
         }
+        // ボディが無い、または無効なら、それ以外の値は読めない。
         if (!body || !component->enabled) {
             return ManagedBridgeStatus::NOT_FOUND;
         }
+        // 値の種類ごとに、ボディから読み取って返す。
         switch (selector) {
         case ManagedPhysicsBodyValue::VELOCITY:
             return ReplyVector(reply, body->GetVelocity());

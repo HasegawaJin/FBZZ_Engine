@@ -413,6 +413,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
         } else {
             // 書き込み: 再生・停止・有効化・バースト・クリア・放出レートの設定。
             switch (selector) {
+            // 再生・停止・有効化は、整数の引数だけを受け付ける。
             case ParticleSelector::PLAY:
             case ParticleSelector::STOP:
             case ParticleSelector::SET_ENABLED:
@@ -427,6 +428,7 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
                     particle->settings.enabled = integer != 0;
                 }
                 break;
+            // バーストは、保留数が溢れないことを確かめてから指示する。
             case ParticleSelector::BURST:
                 if (!p.empty() || integer < 0 || integer > std::numeric_limits<int>::max()
                     || particle->runtime.burstPending < 0 || integer > std::numeric_limits<int>::max() - particle->runtime.burstPending) {
@@ -434,12 +436,14 @@ ManagedBridgeStatus ManagedRuntimeServices::Run(Scene& scene, Script& caller, Ga
                 }
                 particle->Burst(static_cast<int>(integer));
                 break;
+            // 粒子をすべて消す。
             case ParticleSelector::CLEAR:
                 if (!p.empty() || integer) {
                     return ManagedBridgeStatus::INVALID_ARGUMENT;
                 }
                 particle->ClearParticles();
                 break;
+            // 放出レートと寿命は、非負の数 1 つを受け付ける。
             case ParticleSelector::SET_EMISSION_RATE:
             case ParticleSelector::SET_LIFETIME:
                 if (integer || p.size() != 1 || !Nonnegative(p[0]) || (selector == ParticleSelector::SET_LIFETIME && p[0] < 0.01f)) {

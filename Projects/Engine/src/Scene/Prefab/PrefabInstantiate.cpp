@@ -423,12 +423,14 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
 
     // 取り置きは «読むだけ»。振り直しはすべて下の copied 側で行うので共有して問題ない。
     uint64_t revision = 0;
+    // プレハブの文書を、レビュー済みのものか、キャッシュから取り出す。
     const toml::table* prefabDoc = reviewedDocument ? reviewedDocument : CachedPrefabDoc(diskPath, &revision);
     if (!prefabDoc) {
         FBZZ_LOG_ERROR("Prefab load failed: %s", diskPath.c_str());
         return false;
     }
 
+    // 同じシーンへのバッチ生成なら、前に準備した文書を使い回す。
     PrefabInstantiationContext* batch = s_prefabBatch && s_prefabBatch->scene == &scene
         && !overrides && !preserveGuids && !reviewedDocument && !replacingRoot.IsValid() ? s_prefabBatch : nullptr;
     toml::table localPrepared;
@@ -437,6 +439,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
     if (batch && batch->diskPath == diskPath && batch->revision == revision) {
         preparedDoc = &batch->prepared->document;
     } else {
+        // 使い回せなければ、文書を複製して階層を整え、元の文書のスナップショットを作る。
         localPrepared = *prefabDoc;
         auto* objects = localPrepared["gameobjects"].as_array();
         if (!objects || !PreparePrefabObjects(*objects)) {
@@ -449,6 +452,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
         if (reviewedSourceSnapshot) {
             localSnapshot = *reviewedSourceSnapshot;
         }
+        // バッチなら、準備した定義を保存して次回以降に使えるようにする。
         if (batch) {
             batch->scenePrepared = false;
             batch->nextSuffixes.clear();
@@ -788,6 +792,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
                 continue;
             }
 
+            // ボーンのオブジェクトを、GUID か名前から探す。
             const std::string boneGuid = (*objectTable)["instanceId"].value_or(std::string{});
             const std::string boneName = (*objectTable)["name"].value_or(std::string{});
             GameObject* boneObject = !boneGuid.empty() ? scene.FindByGuid(boneGuid) : nullptr;
@@ -803,6 +808,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
                 continue;
             }
 
+            // スキンメッシュの持ち主を、GUID か名前から探して、ボーンへ結び付ける。
             const std::string ownerGuid = (*boneTable)["skinnedMeshOwnerGuid"].value_or(std::string{});
             const std::string ownerName = (*boneTable)["skinnedMeshOwner"].value_or(std::string{});
             GameObject* owner = !ownerGuid.empty() ? scene.FindByGuid(ownerGuid) : nullptr;
@@ -815,6 +821,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
         }
     }
 
+    // 生成したルートへ、元のプレハブのパスとスナップショットを記録する。
     const std::string sourceReference = CanonicalPrefabAssetRef(diskPath);
     for (const EntityID id : outRootEntities) {
         if (auto* gameObject = scene.GetGameObject(id)) {
@@ -832,6 +839,7 @@ bool InstantiatePrefabAssetImpl(Scene& scene,
         }
     }
 
+    // 置き換えでは、旧エンティティへの参照を、新しいエンティティへ付け替える。
     if (replacingRoot.IsValid()) {
         std::vector<std::pair<EntityID, EntityID>> remappedEntities;
         for (const auto& identity : replacedIdentities)

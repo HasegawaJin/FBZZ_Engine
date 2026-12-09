@@ -188,6 +188,7 @@ bool BuildWaterfallGeometry(const WaterfallGeometry& geometry,
                 lift = (std::max)({lift, ground(lower) - lower.y, ground(upper) - upper.y});
             }
             // 落ち口での浅い交差は上流の水面帯に覆われる場合がある。
+            // 岩に沿わない水が地形より上に出たら失敗とし、岩に沿う水は岩の上へ持ち上げる。
             const float clearance = std::lerp(0.28f, 0.10f, envelope);
             if (lift > clearance && !geometry.rockAttached) {
                 return false;
@@ -200,9 +201,11 @@ bool BuildWaterfallGeometry(const WaterfallGeometry& geometry,
             }
             previousY = center.y;
         }
+        // 中央の輪の位置を覚え、輪ごとに断面の頂点を並べる。
         if (ring == rings / 2) {
             middle = center;
         }
+        // 断面の頂点の位置・法線・UV を求め、上流と下流の端は、それぞれの縁へ合わせる。
         for (int side = 0; side <= sides; ++side) {
             const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(side) / static_cast<float>(sides);
             const float across = std::cos(angle), around = std::sin(angle);
@@ -216,6 +219,7 @@ bool BuildWaterfallGeometry(const WaterfallGeometry& geometry,
             const float band = ring < 0 || ring > rings ? 0.0f : 1.0f;
             const auto index = candidate.AddVertex(position - start, normal, {u, t}, {travel * t, breakup, band, 0.0f});
             candidate.Vertices()[index].tangent = {animationAmplitude, 0.0f, 0.0f};
+            // 隣り合う頂点から四角形を張る。
             if (ring >= 0 && side > 0) {
                 const auto stride = static_cast<std::uint32_t>(sides + 1);
                 candidate.AddQuad(index - stride - 1u, index - 1u, index, index - stride);
@@ -223,6 +227,7 @@ bool BuildWaterfallGeometry(const WaterfallGeometry& geometry,
         }
     }
 
+    // 落下の勢いから、着水点の泡の強さと長さを求めて、泡の四角形を足す。
     const float flowSpeed = std::clamp(receiver.velocity.Length(), 0.25f, 25.0f);
     const float impact = std::sqrt(entrySpeed * entrySpeed + 2.0f * FALL_GRAVITY * height);
     const float foamLength = (InnerCenter(receiver) - end).Length();

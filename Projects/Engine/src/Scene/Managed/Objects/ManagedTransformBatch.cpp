@@ -341,6 +341,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPosition(GameObject& target,
 ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
     const ManagedBridgeRequest& request, ManagedBridgeReply& reply)
 {
+    // 姿勢の操作は、フラグと入力バイトを持たない要求だけを受け付ける。
     if (request.flags || request.inputBytes) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -351,6 +352,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
         reply.z = value.z;
         return ManagedBridgeStatus::OK;
     };
+    // 読み取りの操作は、ここで値を返す。書き込みの操作は、後の共通処理へ進む。
     switch (request.op) {
     case ManagedBridgeOp::TRANSFORM_READ_ROTATION: {
         if (request.index > 1) {
@@ -383,6 +385,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
     default:
         return ManagedBridgeStatus::UNSUPPORTED;
     }
+    // 書き込みの操作は、物理ボディのある対象を拒否し、入力が有限であることを確かめる。
     if (request.index) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
@@ -394,6 +397,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunPose(GameObject& target,
     if (!IsFinite(value)) {
         return ManagedBridgeStatus::INVALID_ARGUMENT;
     }
+    // 各操作を、ローカル回転・ワールド回転・拡大・回転の加算・注視へ振り分けて適用する。
     if (request.op == ManagedBridgeOp::TRANSFORM_ROTATE) {
         const float lengthSq = value.LengthSq();
         if (!std::isfinite(request.w) || !std::isfinite(lengthSq)) {
@@ -528,12 +532,14 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
     for (uint32_t i = 0; i < request.index; ++i) {
         Entry& entry = m_entries[i];
         entry = Entry{};
+        // 入力の行から、オブジェクトのトークンと寿命を読む。空の行は飛ばす。
         const char* row = input.data() + static_cast<size_t>(i) * inputStride;
         const uint64_t objectId = Read<uint64_t>(row);
         const uint64_t rowLifetime = Read<uint64_t>(row + sizeof(uint64_t));
         if (!objectId && !rowLifetime) {
             continue;
         }
+        // 別のシーンの行は拒否する。
         if (rowLifetime != lifetime) {
             return ManagedBridgeStatus::SCENE_MISMATCH;
         }
@@ -541,6 +547,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         if (!objectId) {
             continue;
         }
+        // トークンからオブジェクトを解決し、非アクティブなものと物理ボディを持つものを除く。
         const auto status = resolver(resolverState, objectId, entry.object);
         if (status != ManagedBridgeStatus::OK) {
             return status;
@@ -560,6 +567,7 @@ ManagedBridgeStatus ManagedTransformBatch::RunAggregate(Scene& scene, const Mana
         entry.status = ManagedObjectStatus::VALID;
         entry.apply = true;
         ++applied;
+        // 読み取りは現在のワールド位置を、書き込みは入力の位置を、有限かを確かめて保持する。
         if (read) {
             entry.position = entry.object->transform.worldPosition;
             if (!IsFinite(entry.position)) {

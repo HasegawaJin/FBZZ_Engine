@@ -628,6 +628,7 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
         if ((reply.flags & TYPE_LIFECYCLE_METADATA_FLAG) != 0) {
             m_impl->loader.candidate.lifecycleCallbacks.emplace(type, reply.flags & (TYPE_LIFECYCLE_METADATA_FLAG | LIFECYCLE_CALLBACK_MASK));
         }
+        // 型ごとに、ソース名・ソース・スキーマ・要件を順に問い合わせて、候補へ保存する。
         const uint32_t count = reply.index;
         request.flags = 1;
         std::string sourceName;
@@ -650,6 +651,7 @@ bool ManagedScriptRuntime::LoadCandidate(const std::filesystem::path& path, uint
             return false;
         }
         m_impl->loader.candidate.schemas.emplace(type, std::move(schemaJson));
+        // 要件から、実行順と必須のコンポーネントの一覧を取り出す。
         request.flags = 4;
         std::string requirements;
         if (!Dispatch(request, reply, &requirements) || reply.index != declaredTypes || reply.integer < std::numeric_limits<int>::min() || reply.integer > std::numeric_limits<int>::max()) {
