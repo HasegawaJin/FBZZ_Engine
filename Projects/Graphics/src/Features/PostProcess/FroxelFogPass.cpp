@@ -38,66 +38,42 @@ float HaltonBase2(uint32_t index)
     }
     return result;
 }
-} // namespace
 
-void ExecuteFroxelFogPass(const RenderViewInputs& ctx)
+// 霧を計算できる条件をまとめて判定する。
+bool CanRunFroxelFog(const RenderViewInputs& ctx)
 {
-    // フロクセル霧 (ボリューメトリックフォグ) パスの本体。カメラの視錐台を 3D の格子 (フロクセル = 画面の XY と奥行き Z の小さなブロック) に分け、
-    // 各ブロックの霧の濃さと光の当たり方を計算して、カメラ側から奥へ足し合わせる。
-    // 画面にどう効くか: 霧の中を光が通って見える (光の筋、遠くほど濃くかすむ空気) 立体的な霧になる。
-    // 読むもの: カメラ・ライト・影 (カスケードシャドウ、点光源・スポットの影、ライトクッキー) の各テクスチャ、前フレームの霧の結果 (履歴)。
-    // 書くもの: froxelScatter (各ブロックの散乱光) と froxelIntegrated (奥へ積分した結果)。Composite が深度から該当の奥行きを引いて使う。
-    // 呼ばれる時期: シャドウマップが出来たあと、Composite より前。
-    // 2 回の Compute Shader: (1) Inject: 各ブロックに霧の密度と光を書き込む、(2) Integrate: 奥行き方向へ足し合わせる。
-    // 別名。renderer: GPU 命令の記録先、resources: GPU 資源の管理、h: 共有ハンドル表、fog: 霧の設定。
-    auto& renderer  = ctx.commands;
-    auto& resources = ctx.resources;
-    auto& h         = ctx.handles;
+    const auto& h = ctx.handles;
     const auto& fog = ctx.settings.froxelFog;
-
-    // 走れない条件では霧を切った状態を b13 へ明示的に書いてから帰る。定数バッファの
-    // 束縛はドローをまたいで残るため、何も書かず帰ると Composite が前フレームの b13
-    // (gridZ != 0) を読んだまま未束縛の t23 をサンプルし、透過率 0 で画面全体が真っ黒
-    // になる (3D コンピュートテクスチャ未対応バックエンドも同じ経路)。froxelFogState
-    // が無いフレームもここを通す必要があるため、null 判定は早期 return でなく canRun に畳む。
-    // 霧を計算できる条件をまとめて判定する。
-    const bool canRun =
-        fog.enabled
+    return fog.enabled
         // 光学水中では水媒体が視界を担当し、粒子を含め空気の霧を重ねない。
         && !UsesOpticalUnderwater(ctx.Environment().underwater)
         && ctx.froxelFogState != nullptr
         && h.froxelInjectCS.IsValid() && h.froxelIntegrateCS.IsValid()
         && h.froxelScatter.IsValid()  && h.froxelIntegrated.IsValid();
+}
 
-    // 計算できない場合の後始末。
-    if (!canRun) {
-        if (h.froxelFogCB.IsValid()) {
-            // gridZ = 0 が「無効」の印
-            const FroxelFogCB disabled{};
-            // 定数を定数バッファ (CPU から GPU へ値を渡す領域) に書き込む。
-            resources.Update(h.froxelFogCB, &disabled, sizeof(FroxelFogCB));
-        }
-        // 走らなかったフレームのぶん履歴が途切れる。次に有効化されたとき
-        // 古いボリュームを混ぜないよう、ここで無効化しておく。
-        if (ctx.froxelFogState) {
-            ctx.froxelFogState->grid[0] = ctx.froxelFogState->grid[1]
-                                        = ctx.froxelFogState->grid[2] = 0u;
-        }
-        return;
+// 霧を計算できない場合の後始末。霧を切った状態 (gridZ = 0) を定数バッファへ書き、履歴を無効にする。
+void DisableFroxelFog(const RenderViewInputs& ctx)
+{
+    const auto& h = ctx.handles;
+    if (h.froxelFogCB.IsValid()) {
+        // gridZ = 0 が「無効」の印
+        const FroxelFogCB disabled{};
+        // 定数を定数バッファ (CPU から GPU へ値を渡す領域) に書き込む。
+        ctx.resources.Update(h.froxelFogCB, &disabled, sizeof(FroxelFogCB));
     }
-    if (!h.froxelFogCB.IsValid()) {
-        return;
+    // 走らなかったフレームのぶん履歴が途切れる。次に有効化されたとき
+    // 古いボリュームを混ぜないよう、ここで無効化しておく。
+    if (ctx.froxelFogState) {
+        ctx.froxelFogState->grid[0] = ctx.froxelFogState->grid[1]
+                                    = ctx.froxelFogState->grid[2] = 0u;
     }
+}
 
-    // ここから霧を計算する。ビューごとの状態 (前フレームの行列・格子の大きさ・ジッター番号) を取り出す。
-    // 履歴の引き直しに使う前フレームの行列とグリッド寸法。グリッドが変わった/霧を
-    // 切って入れ直したフレームは前の中身が今のグリッドと対応しないため履歴を捨てる
-    // (寸法を 0 にするのが無効の印)。static で持てないのはフロクセルのグリッドが
-    // カメラの視錐台に貼り付いているため。SceneView と GameView が 1 組を共有すると
-    // 相手のカメラ行列で履歴を引き直し、相手が今フレーム書いたボリュームを前フレーム
-    // として読み、霧が視界の中でとぎれとぎれに明滅する。状態はビューが持つ。
-    auto& state = *ctx.froxelFogState;
-
+// ビューごとの状態 (前フレームの行列・格子の大きさ・ジッター番号) を更新しながら、シェーダーへ渡す霧の定数を作る。
+FroxelFogCB BuildFroxelFogConstants(const RenderViewInputs& ctx, const FroxelFogSettings& fog,
+                                    FroxelFogViewState& state)
+{
     // 格子の大きさ (画面 X・画面 Y・奥行き Z の分割数)。0 だと確保や割り算が壊れるので最小 1 にする。
     const uint32_t gridX = (std::max)(fog.gridX, 1u);
     const uint32_t gridY = (std::max)(fog.gridY, 1u);
@@ -154,10 +130,14 @@ void ExecuteFroxelFogPass(const RenderViewInputs& ctx)
     data.ambient       = (std::max)(fog.ambient, 0.0f);
     data.lightScattering = std::isfinite(fog.lightScattering)
         ? std::clamp(fog.lightScattering, 0.0f, 8.0f) : 1.0f;
-    resources.Update(h.froxelFogCB, &data, sizeof(FroxelFogCB));
+    return data;
+}
 
-    // 1 回目 (Inject): 格子の各ブロックについて、霧の密度とライトからの散乱光を計算し、froxelScatter (3D の UAV = GPU から書けるテクスチャ) に書く。
-    // 1. Inject
+// 1 回目 (Inject): 格子の各ブロックについて、霧の密度とライトからの散乱光を計算し、froxelScatter (3D の UAV = GPU から書けるテクスチャ) に書く。
+void DispatchFroxelInject(const RenderViewInputs& ctx, const FroxelFogCB& data)
+{
+    auto& resources = ctx.resources;
+    auto& h         = ctx.handles;
     // 設定: 定数バッファ (b)・読み取りテクスチャ (t)・書き込み先 (u) の番号は、シェーダー側の宣言と一致させる。
     renderer::ComputeCall inject;
     inject.shader              = h.froxelInjectCS;
@@ -201,14 +181,17 @@ void ExecuteFroxelFogPass(const RenderViewInputs& ctx)
     // u0
     inject.uavOutputs[uav::FROXEL_SCATTER]       = h.froxelScatter;
     // 格子全体を 8x8x1 のスレッドグループで覆う数 (Z は 1 ブロックずつ)。(n + 7) / 8 は切り上げ割り算。
-    inject.dispatchX           = (gridX + 7) / 8;
-    inject.dispatchY           = (gridY + 7) / 8;
-    inject.dispatchZ           = gridZ;
+    inject.dispatchX           = (data.gridX + 7) / 8;
+    inject.dispatchY           = (data.gridY + 7) / 8;
+    inject.dispatchZ           = data.gridZ;
     // Inject を GPU に実行させる。
-    renderer.Dispatch(inject, resources);
+    ctx.commands.Dispatch(inject, resources);
+}
 
-    // 2 回目 (Integrate): 各 XY 位置について、手前から奥へブロックを順にたどり、霧の見え方 (散乱光の合計と光の透過率) を足し合わせて froxelIntegrated へ書く。
-    // 2. Integrate
+// 2 回目 (Integrate): 各 XY 位置について、手前から奥へブロックを順にたどり、霧の見え方 (散乱光の合計と光の透過率) を足し合わせて froxelIntegrated へ書く。
+void DispatchFroxelIntegrate(const RenderViewInputs& ctx, const FroxelFogCB& data)
+{
+    auto& h = ctx.handles;
     // Z 列ごとに直列積分するので dispatchZ は 1。
     renderer::ComputeCall integrate;
     integrate.shader              = h.froxelIntegrateCS;
@@ -217,11 +200,54 @@ void ExecuteFroxelFogPass(const RenderViewInputs& ctx)
     integrate.srvInputs[srv::FROXEL_SCATTER]       = h.froxelScatter;
     // u1
     integrate.uavOutputs[uav::FROXEL_INTEGRATED]       = h.froxelIntegrated;
-    integrate.dispatchX           = (gridX + 7) / 8;
-    integrate.dispatchY           = (gridY + 7) / 8;
+    integrate.dispatchX           = (data.gridX + 7) / 8;
+    integrate.dispatchY           = (data.gridY + 7) / 8;
     integrate.dispatchZ           = 1;
     // Integrate を GPU に実行させる。
-    renderer.Dispatch(integrate, resources);
+    ctx.commands.Dispatch(integrate, ctx.resources);
+}
+
+} // namespace
+
+void ExecuteFroxelFogPass(const RenderViewInputs& ctx)
+{
+    // フロクセル霧 (ボリューメトリックフォグ) パスの本体。カメラの視錐台を 3D の格子 (フロクセル = 画面の XY と奥行き Z の小さなブロック) に分け、
+    // 各ブロックの霧の濃さと光の当たり方を計算して、カメラ側から奥へ足し合わせる。
+    // 画面にどう効くか: 霧の中を光が通って見える (光の筋、遠くほど濃くかすむ空気) 立体的な霧になる。
+    // 読むもの: カメラ・ライト・影 (カスケードシャドウ、点光源・スポットの影、ライトクッキー) の各テクスチャ、前フレームの霧の結果 (履歴)。
+    // 書くもの: froxelScatter (各ブロックの散乱光) と froxelIntegrated (奥へ積分した結果)。Composite が深度から該当の奥行きを引いて使う。
+    // 呼ばれる時期: シャドウマップが出来たあと、Composite より前。
+    // 2 回の Compute Shader: (1) Inject: 各ブロックに霧の密度と光を書き込む、(2) Integrate: 奥行き方向へ足し合わせる。
+    const auto& h   = ctx.handles;
+    const auto& fog = ctx.settings.froxelFog;
+
+    // 走れない条件では霧を切った状態を b13 へ明示的に書いてから帰る。定数バッファの
+    // 束縛はドローをまたいで残るため、何も書かず帰ると Composite が前フレームの b13
+    // (gridZ != 0) を読んだまま未束縛の t23 をサンプルし、透過率 0 で画面全体が真っ黒
+    // になる (3D コンピュートテクスチャ未対応バックエンドも同じ経路)。froxelFogState
+    // が無いフレームもここを通す必要があるため、null 判定は早期 return でなく canRun に畳む。
+    if (!CanRunFroxelFog(ctx)) {
+        DisableFroxelFog(ctx);
+        return;
+    }
+    if (!h.froxelFogCB.IsValid()) {
+        return;
+    }
+
+    // ここから霧を計算する。ビューごとの状態 (前フレームの行列・格子の大きさ・ジッター番号) を取り出す。
+    // 履歴の引き直しに使う前フレームの行列とグリッド寸法。グリッドが変わった/霧を
+    // 切って入れ直したフレームは前の中身が今のグリッドと対応しないため履歴を捨てる
+    // (寸法を 0 にするのが無効の印)。static で持てないのはフロクセルのグリッドが
+    // カメラの視錐台に貼り付いているため。SceneView と GameView が 1 組を共有すると
+    // 相手のカメラ行列で履歴を引き直し、相手が今フレーム書いたボリュームを前フレーム
+    // として読み、霧が視界の中でとぎれとぎれに明滅する。状態はビューが持つ。
+    auto& state = *ctx.froxelFogState;
+
+    const FroxelFogCB data = BuildFroxelFogConstants(ctx, fog, state);
+    ctx.resources.Update(h.froxelFogCB, &data, sizeof(FroxelFogCB));
+
+    DispatchFroxelInject(ctx, data);
+    DispatchFroxelIntegrate(ctx, data);
 }
 
 

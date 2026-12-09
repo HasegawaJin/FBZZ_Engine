@@ -201,9 +201,9 @@ void WaterPatchVisitor::Visit(const WaterPatchSink& submit)
     VisitChunks(submit);
 }
 
-bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
+void WaterPatchVisitor::SelectClusters(std::vector<const WaterSurfaceCluster*>& selected, uint32_t& selectedFineIndices)
 {
-    // クラスター (三角形のまとまりの階層) を使う方式。画面上の誤差が許容内になる最も粗いクラスターを選び、連続する範囲をまとめて sink へ渡す。使えない水面のときは偽を返す。
+    // クラスターは、子孫が親の前に並んでいる。後ろから順に見て、視錐台の外・手前の物に隠れた物は、その子孫ごと飛ばす。葉 (最も細かい) か、誤差が許容内なら、そのクラスターを選び、その子孫を飛ばす。
     const RenderWaterInput& input = m_input;
     const RenderViewInputs& ctx = m_ctx;
     RenderPassOutputs& out = m_out;
@@ -212,27 +212,10 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
     const bool frustumEnabled = m_frustumEnabled;
     const math::Frustum* frustum = m_frustum;
     const Camera& lodCamera = m_lodCamera;
-    const uint32_t lodViewportHeight = m_lodViewportHeight;
-    // クラスターの情報があり、パッチが 1 つで、画面の大きさが有効なときだけ使う。
-    const bool hasClusters = input.surfaceClusters
-        && !input.surfaceClusters->empty() && input.surfaceClusterIndices.IsValid()
-        && input.patches.size() == 1u && ctx.width > 0 && lodViewportHeight > 0;
-    if (!hasClusters) {
-        return false;
-    }
-    FBZZ_PROFILE_SCOPE("WaterRender::ClusterSelection");
-    const auto& patch = input.patches.front();
     const auto& clusters = *input.surfaceClusters;
-    const auto vertexBuffer = input.surfaceClusterVertices.IsValid()
-        ? input.surfaceClusterVertices : patch.vertexBuffer;
     const auto worldToClip = lodCamera.GetGpuViewProjection();
     const auto localToClip = worldToClip * cb.worldMatrix;
     const float waveRadius = std::hypot(input.margin.horizontal * std::sqrt(2.0f), input.margin.vertical);
-    cb.patchCellSize = {};
-    std::vector<const WaterSurfaceCluster*> selected;
-    selected.reserve(clusters.size() / 2 + 1);
-    uint32_t selectedFineIndices = 0;
-    // クラスターは、子孫が親の前に並んでいる。後ろから順に見て、視錐台の外・手前の物に隠れた物は、その子孫ごと飛ばす。葉 (最も細かい) か、誤差が許容内なら、そのクラスターを選び、その子孫を飛ばす。
     for (size_t end = clusters.size(); end > 0;) {
         const auto& cluster = clusters[end - 1];
         if (countStatistics) {
@@ -246,7 +229,7 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
         } else if (!IsOccluded(cluster.boundsMin, cluster.boundsMax, waveRadius)) {
             const bool leaf = cluster.firstDescendant == end - 1;
             if (leaf || ClusterErrorFits(
-                    cluster, {localToClip, worldToClip, ctx.width, lodViewportHeight}, input.margin,
+                    cluster, {localToClip, worldToClip, ctx.width, m_lodViewportHeight}, input.margin,
                     input.surfaceClusterErrorPixels)) {
                 selected.push_back(&cluster);
                 if (leaf) {
@@ -261,20 +244,19 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
         // 親が不採用なら、その子孫も含めて不採用 (親は子孫をすべて包んでいる)。
         end = cluster.firstDescendant;
     }
-    // 最も細かい分割がすべて選ばれたときは、元の三角形の並びのまま 1 回で描く。波で重なる水面で、描く順序を元と変えないため。
-    if (selectedFineIndices == patch.indexCount) {
-        submit(patch.vertexBuffer, WaterRasterIndices{patch.indexBuffer, patch.indexCount},
-            cb, patch.aabbMin, patch.aabbMax);
-        return true;
-    }
+}
+
+void WaterPatchVisitor::SubmitClusterRanges(const WaterPatchSink& submit,
+    std::vector<const WaterSurfaceCluster*>& selected, ResourceHandle<BufferTag> vertexBuffer, const RenderWaterPatch& patch)
+{
     // 選んだクラスターを、インデックスの位置の順に並べ、隣り合うものを 1 つの範囲にまとめて提出する。描画の回数を減らすため。
     std::sort(selected.begin(), selected.end(), [](const auto* a, const auto* b) {
         return a->startIndex < b->startIndex;
     });
-    WaterRasterIndices range{input.surfaceClusterIndices};
+    WaterRasterIndices range{m_input.surfaceClusterIndices};
     for (const auto* cluster : selected) {
         if (range.count && range.startIndex + range.count != cluster->startIndex) {
-            submit(vertexBuffer, range, cb, patch.aabbMin, patch.aabbMax);
+            submit(vertexBuffer, range, m_cb, patch.aabbMin, patch.aabbMax);
             range.count = 0;
         }
         if (!range.count) {
@@ -283,8 +265,40 @@ bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
         range.count += cluster->indexCount;
     }
     if (range.count) {
-        submit(vertexBuffer, range, cb, patch.aabbMin, patch.aabbMax);
+        submit(vertexBuffer, range, m_cb, patch.aabbMin, patch.aabbMax);
     }
+}
+
+bool WaterPatchVisitor::VisitClusters(const WaterPatchSink& submit)
+{
+    // クラスター (三角形のまとまりの階層) を使う方式。画面上の誤差が許容内になる最も粗いクラスターを選び、連続する範囲をまとめて sink へ渡す。使えない水面のときは偽を返す。
+    const RenderWaterInput& input = m_input;
+    const RenderViewInputs& ctx = m_ctx;
+    WaterCB& cb = m_cb;
+    // クラスターの情報があり、パッチが 1 つで、画面の大きさが有効なときだけ使う。
+    const bool hasClusters = input.surfaceClusters
+        && !input.surfaceClusters->empty() && input.surfaceClusterIndices.IsValid()
+        && input.patches.size() == 1u && ctx.width > 0 && m_lodViewportHeight > 0;
+    if (!hasClusters) {
+        return false;
+    }
+    FBZZ_PROFILE_SCOPE("WaterRender::ClusterSelection");
+    const auto& patch = input.patches.front();
+    const auto& clusters = *input.surfaceClusters;
+    const auto vertexBuffer = input.surfaceClusterVertices.IsValid()
+        ? input.surfaceClusterVertices : patch.vertexBuffer;
+    cb.patchCellSize = {};
+    std::vector<const WaterSurfaceCluster*> selected;
+    selected.reserve(clusters.size() / 2 + 1);
+    uint32_t selectedFineIndices = 0;
+    SelectClusters(selected, selectedFineIndices);
+    // 最も細かい分割がすべて選ばれたときは、元の三角形の並びのまま 1 回で描く。波で重なる水面で、描く順序を元と変えないため。
+    if (selectedFineIndices == patch.indexCount) {
+        submit(patch.vertexBuffer, WaterRasterIndices{patch.indexBuffer, patch.indexCount},
+            cb, patch.aabbMin, patch.aabbMax);
+        return true;
+    }
+    SubmitClusterRanges(submit, selected, vertexBuffer, patch);
     return true;
 }
 
@@ -320,75 +334,73 @@ void WriteViewConstants(WaterCB& cb, const RenderWaterInput& input, const Surfac
     cb.patchMorphMetric = {view.minProjectionDistance, patchLod.targetCellPixels,
         patchLod.nearDistance, patchLod.nearCellSize};
 }
-
-} // namespace
-
-void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
+/// @brief パッチの選択に渡す水面の情報 (ローカルの範囲・ワールド行列・高さの範囲・水平方向の変位) を作る。
+/// @param[in] input 水面入力。
+/// @param[in] world 水面のローカルからワールドへの行列。
+/// @param[out] axisScale 水面の X 軸・Z 軸のワールドでの拡大率。遠方の海の領域の計算で使う。
+SurfacePatchSurface MakeWaterPatchSurface(const RenderWaterInput& input, const math::Matrix4& world, math::Vector2& axisScale)
 {
-    // パッチ自動調整 (LOD) の方式。カメラからの距離や画面上の大きさに合わせて、パッチの細かさを決め、視錐台・遮蔽でカリングしながら、sink へ渡す。遠方の海がある場合は、その範囲も含めて選ぶ。
-    const RenderWaterInput& input = m_input;
-    const RenderViewInputs& ctx = m_ctx;
-    RenderPassOutputs& out = m_out;
-    WaterCB& cb = m_cb;
-    const bool countStatistics = m_options.countStatistics;
-    const bool allowFarOcean = m_options.allowFarOcean;
-    const bool gpuCulling = m_options.gpuCulling;
-    const bool useStrip = m_options.useStrip;
-    const Camera* lodCameraOverride = m_options.lodCameraOverride;
-    const bool frustumEnabled = m_frustumEnabled;
-    const math::Frustum* frustum = m_frustum;
-    const Camera& lodCamera = m_lodCamera;
-    const uint32_t lodViewportHeight = m_lodViewportHeight;
-    const auto projection = lodCamera.GetProjectionMatrix();
-    if (!input.patchVertexBuffer.IsValid()) {
-        return;
-    }
-    // パッチの選択に渡す、水面の情報 (ローカルの範囲・ワールド行列・高さの範囲・水平方向の変位) を作る。
     SurfacePatchSurface surface;
     surface.localMin = {input.aabbMin.x, input.aabbMin.z};
     surface.localMax = {input.aabbMax.x, input.aabbMax.z};
-    surface.worldMatrix = cb.worldMatrix;
-    const math::Vector3 axisY{cb.worldMatrix.m[0][1], cb.worldMatrix.m[1][1], cb.worldMatrix.m[2][1]};
+    surface.worldMatrix = world;
+    const math::Vector3 axisY{world.m[0][1], world.m[1][1], world.m[2][1]};
     const float inverseHeightScale = 1.0f / (std::max)(axisY.Length(), 1.0e-6f);
     surface.minHeight = -input.margin.vertical * inverseHeightScale;
     surface.maxHeight = input.margin.vertical * inverseHeightScale;
-    const math::Vector3 axisX{cb.worldMatrix.m[0][0], cb.worldMatrix.m[1][0], cb.worldMatrix.m[2][0]};
-    const math::Vector3 axisZ{cb.worldMatrix.m[0][2], cb.worldMatrix.m[1][2], cb.worldMatrix.m[2][2]};
-    const math::Vector2 axisScale{axisX.Length(), axisZ.Length()};
+    const math::Vector3 axisX{world.m[0][0], world.m[1][0], world.m[2][0]};
+    const math::Vector3 axisZ{world.m[0][2], world.m[1][2], world.m[2][2]};
+    axisScale = math::Vector2{axisX.Length(), axisZ.Length()};
     surface.horizontalDisplacement = input.margin.horizontal
         / (std::max)((std::min)(axisScale.x, axisScale.y), 1.0e-6f);
-    math::Vector2 outerMin, outerMax;
-    const bool horizon = allowFarOcean && ResolveWaterHorizonRectangle(input, lodCamera, outerMin, outerMax);
-    if (horizon && !ResolveHorizonPatchDomain(outerMin, outerMax, axisScale, surface, cb.horizonPatchDomain)) {
-        return;
-    }
-    // パッチの選択に渡す、視点の情報 (カメラの位置・向き・射影の縮尺・画面の高さ・視錐台) を作る。
+    return surface;
+}
+
+/// @brief パッチの選択に渡す視点の情報 (カメラの位置・向き・射影の縮尺・画面の高さ・視錐台) を作る。
+/// @param[in] lodCamera LOD の選択に使うカメラ。
+/// @param[in] viewportHeight LOD の計算に使う画面の高さ [px]。
+/// @param[in] frustum 使う視錐台。カリングしないときは nullptr。
+SurfacePatchView MakeLodSurfaceView(const Camera& lodCamera, uint32_t viewportHeight, const math::Frustum* frustum)
+{
+    const auto projection = lodCamera.GetProjectionMatrix();
     SurfacePatchView view;
     view.cameraPosition = lodCamera.m_position;
     view.cameraForward = lodCamera.GetForward().Normalized();
-    view.projectionScalePixels = std::abs(projection.m[1][1]) * static_cast<float>((std::max)(lodViewportHeight, 1u)) * 0.5f;
-    view.viewportHeight = lodViewportHeight;
+    view.projectionScalePixels = std::abs(projection.m[1][1]) * static_cast<float>((std::max)(viewportHeight, 1u)) * 0.5f;
+    view.viewportHeight = viewportHeight;
     view.minProjectionDistance = (std::max)(lodCamera.m_near, 0.001f);
     view.orthographic = IsOrthographicProjection(lodCamera.m_projection);
-    view.frustum = frustumEnabled ? frustum : nullptr;
-    std::optional<math::Frustum> lodFrustum;
-    const SurfacePatchView selectionView = MakeSelectionView(view, horizon && lodCameraOverride, ctx.frustumCullingEnabled,
-        lodCamera, lodFrustum);
-    SurfacePatchLodSettings patchLod = input.patchLod;
-    patchLod.morphEnabled = input.patchMorphEnabled;
-    // 選択の結果は、同じ条件のものがあれば、キャッシュから使い回す。無ければ計算して保存する。
+    view.frustum = frustum;
+    return view;
+}
+
+/// @brief パッチの選択結果を、同じ条件のものがあればキャッシュから、無ければ計算して保存して返す。選択に失敗したら nullptr。
+std::shared_ptr<const SurfacePatchSelection> ResolveSurfacePatchSelection(const RenderViewInputs& ctx,
+    const SurfacePatchSurface& surface, const SurfacePatchLodSettings& patchLod, const SurfacePatchView& selectionView)
+{
     auto selection = ctx.surfacePatchSelectionCache.FindOwned(surface, patchLod, selectionView);
-    SurfacePatchSelection computedSelection;
-    if (!selection) {
-        if (!SelectSurfacePatches(surface, patchLod, selectionView, computedSelection)) {
-            return;
-        }
-        selection = ctx.surfacePatchSelectionCache.Store(surface, patchLod, selectionView, std::move(computedSelection));
+    if (selection) {
+        return selection;
     }
-    // シェーダーに渡す定数 (遠方の海・モーフ用のカメラ情報・LOD の指標) を書く。
-    WriteViewConstants(cb, input, view, patchLod, horizon);
+    SurfacePatchSelection computedSelection;
+    if (!SelectSurfacePatches(surface, patchLod, selectionView, computedSelection)) {
+        return nullptr;
+    }
+    return ctx.surfacePatchSelectionCache.Store(surface, patchLod, selectionView, std::move(computedSelection));
+}
+} // namespace
+
+void WaterPatchVisitor::SubmitAdaptivePatches(const WaterPatchSink& submit, const SurfacePatchSelection& selection,
+    const SurfacePatchSurface& surface, const SurfacePatchView& view, const SurfacePatchLodSettings& patchLod)
+{
     // 選ばれたパッチごとに、視錐台・遮蔽で可視判定し、見えるものだけ、定数とインデックスを設定して sink へ渡す。GPU カリングの経路では、視錐台の外のパッチも、GPU が決めるので、残して渡す。
-    for (const auto& patch : selection->patches) {
+    const RenderWaterInput& input = m_input;
+    RenderPassOutputs& out = m_out;
+    WaterCB& cb = m_cb;
+    const bool countStatistics = m_options.countStatistics;
+    const bool gpuCulling = m_options.gpuCulling;
+    const bool useStrip = m_options.useStrip;
+    for (const auto& patch : selection.patches) {
         // 選択と描画は変位・モーフ込みの同じ保守的な境界を使う。
         const bool frustumRejected = !IsSurfacePatchVisible(surface, patch, view);
         const bool selected = view.includeCulledPatches || !frustumRejected;
@@ -419,6 +431,43 @@ void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
             input.patchIndexCounts[mask], input.patchStrips[mask], useStrip);
         submit(input.patchVertexBuffer, indices, cb, patch.aabbMin, patch.aabbMax);
     }
+}
+
+void WaterPatchVisitor::VisitAdaptivePatches(const WaterPatchSink& submit)
+{
+    // パッチ自動調整 (LOD) の方式。カメラからの距離や画面上の大きさに合わせて、パッチの細かさを決め、視錐台・遮蔽でカリングしながら、sink へ渡す。遠方の海がある場合は、その範囲も含めて選ぶ。
+    const RenderWaterInput& input = m_input;
+    const RenderViewInputs& ctx = m_ctx;
+    WaterCB& cb = m_cb;
+    const bool allowFarOcean = m_options.allowFarOcean;
+    const Camera* lodCameraOverride = m_options.lodCameraOverride;
+    const Camera& lodCamera = m_lodCamera;
+    if (!input.patchVertexBuffer.IsValid()) {
+        return;
+    }
+    // パッチの選択に渡す、水面の情報 (ローカルの範囲・ワールド行列・高さの範囲・水平方向の変位) を作る。
+    math::Vector2 axisScale;
+    SurfacePatchSurface surface = MakeWaterPatchSurface(input, cb.worldMatrix, axisScale);
+    math::Vector2 outerMin, outerMax;
+    const bool horizon = allowFarOcean && ResolveWaterHorizonRectangle(input, lodCamera, outerMin, outerMax);
+    if (horizon && !ResolveHorizonPatchDomain(outerMin, outerMax, axisScale, surface, cb.horizonPatchDomain)) {
+        return;
+    }
+    // パッチの選択に渡す、視点の情報 (カメラの位置・向き・射影の縮尺・画面の高さ・視錐台) を作る。
+    const SurfacePatchView view = MakeLodSurfaceView(lodCamera, m_lodViewportHeight, m_frustumEnabled ? m_frustum : nullptr);
+    std::optional<math::Frustum> lodFrustum;
+    const SurfacePatchView selectionView = MakeSelectionView(view, horizon && lodCameraOverride, ctx.frustumCullingEnabled,
+        lodCamera, lodFrustum);
+    SurfacePatchLodSettings patchLod = input.patchLod;
+    patchLod.morphEnabled = input.patchMorphEnabled;
+    // 選択の結果は、同じ条件のものがあれば、キャッシュから使い回す。無ければ計算して保存する。
+    const auto selection = ResolveSurfacePatchSelection(ctx, surface, patchLod, selectionView);
+    if (!selection) {
+        return;
+    }
+    // シェーダーに渡す定数 (遠方の海・モーフ用のカメラ情報・LOD の指標) を書く。
+    WriteViewConstants(cb, input, view, patchLod, horizon);
+    SubmitAdaptivePatches(submit, *selection, surface, view, patchLod);
 }
 
 void WaterPatchVisitor::VisitChunks(const WaterPatchSink& submit)

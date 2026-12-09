@@ -131,6 +131,108 @@ Mesh* StorePrimitiveMesh(std::unique_ptr<Mesh>& cachedMesh, ResourceManager& res
     cachedMesh = std::move(mesh);
     return cachedMesh.get();
 }
+// 人間大 (全高 2m = 半球 0.5 + 円柱 1.0 + 半球 0.5)。半球と円柱の半径 [m]。
+constexpr float CAPSULE_RADIUS = 0.5f;
+// 円柱の長さの半分 [m]。
+constexpr float CAPSULE_HALF_CYLINDER = 0.5f;
+
+/// @brief カプセルの頂点列で、各区間の先頭の頂点番号と分割数。
+struct CapsuleLayout {
+    uint32_t topHemisphereStart = 0u; ///< 上の半球の先頭の頂点番号。
+    uint32_t cylinderTopStart = 0u; ///< 円柱の上の輪の先頭の頂点番号。
+    uint32_t cylinderBottomStart = 0u; ///< 円柱の下の輪の先頭の頂点番号。
+    uint32_t bottomHemisphereStart = 0u; ///< 下の半球の先頭の頂点番号。
+    int ringCount = 1; ///< 半球の輪の数 (M)。
+    int segmentCount = 1; ///< 周方向の分割数 (N)。
+};
+
+// カプセルの半球の頂点を足す。top が true なら上の半球 (極から赤道へ)、false なら下の半球 (赤道から極へ向かう並びの、下向きの法線)。
+void AppendCapsuleHemisphere(std::vector<Vertex>& verts, int N, int M, bool top)
+{
+    for (int r = 0; r <= M; ++r) {
+        // 0 -> pi/2
+        float phi = (math::PI * 0.5f) * r / M;
+        float sinPhi = std::sin(phi);
+        float cosPhi = std::cos(phi);
+        for (int s = 0; s <= N; ++s) {
+            float theta = math::TWO_PI * s / N;
+            float cosT = std::cos(theta), sinT = std::sin(theta);
+            // 下の半球は、法線の Y が下向きになり、円柱の下端 (-h) から先へ伸びる。
+            const float normalY = top ? cosPhi : -cosPhi;
+            const float centerY = top ? CAPSULE_HALF_CYLINDER : -CAPSULE_HALF_CYLINDER;
+            math::Vector3 n = { sinPhi * cosT, normalY, sinPhi * sinT };
+            verts.push_back({
+                .position = { n.x * CAPSULE_RADIUS, n.y * CAPSULE_RADIUS + centerY, n.z * CAPSULE_RADIUS },
+                .normal   = n,
+                .tangent  = { -sinT, 0.0f, cosT },
+                .uv       = { (float)s / N, top ? 1.0f - (float)r / M * 0.5f : 1.0f }
+            });
+        }
+    }
+}
+
+// カプセルの円柱の輪 (高さ y、UV の縦 v) の頂点を、周方向 N 分割で足す。
+void AppendCapsuleCylinderRing(std::vector<Vertex>& verts, int N, float y, float v)
+{
+    for (int s = 0; s <= N; ++s) {
+        float t = math::TWO_PI * s / N;
+        float c = std::cos(t), si = std::sin(t);
+        verts.push_back({ .position={ c*CAPSULE_RADIUS, y, si*CAPSULE_RADIUS }, .normal={ c,0,si },
+                          .tangent={ -si, 0, c }, .uv={ (float)s / N, v } });
+    }
+}
+
+// カプセルの添字を足す。上の半球、下の半球 (巻き順を逆にして表向きを保つ)、円柱とのつなぎ目、円柱の側面の順。
+void AppendCapsuleIndices(std::vector<uint32_t>& idx, const CapsuleLayout& layout)
+{
+    const int M = layout.ringCount;
+    const int N = layout.segmentCount;
+    // Indices: top hemisphere
+    for (int r = 0; r < M; ++r) {
+        for (int s = 0; s < N; ++s) {
+            uint32_t a = layout.topHemisphereStart + r * (N + 1) + s;
+            uint32_t b = layout.topHemisphereStart + (r + 1) * (N + 1) + s;
+            idx.insert(idx.end(), {a, a + 1, b, b, a + 1, b + 1});
+        }
+    }
+
+    // Indices: bottom hemisphere (pole -> equator)
+    // For the bottom hemisphere the outward normal points downward, so we must
+    // invert the winding compared to the top hemisphere to keep CW front faces.
+    for (int r = 0; r < M; ++r) {
+        for (int s = 0; s < N; ++s) {
+            uint32_t a = layout.bottomHemisphereStart + r * (N + 1) + s;
+            uint32_t b = layout.bottomHemisphereStart + (r + 1) * (N + 1) + s;
+            // reversed order
+            idx.insert(idx.end(), {b, a + 1, a, b + 1, a + 1, b});
+        }
+    }
+
+    // connect top hemisphere equator to cylinder top
+    uint32_t topEquator = layout.topHemisphereStart + M * (N + 1);
+    for (int s = 0; s < N; ++s) {
+        uint32_t a = topEquator + s;
+        uint32_t b = layout.cylinderTopStart + s;
+        idx.insert(idx.end(), {a, a + 1, b, b, a + 1, b + 1});
+    }
+
+    // cylinder sides
+    for (int s = 0; s < N; ++s) {
+        uint32_t T0 = layout.cylinderTopStart + s, T1 = layout.cylinderTopStart + s + 1;
+        uint32_t B0 = layout.cylinderBottomStart + s, B1 = layout.cylinderBottomStart + s + 1;
+        idx.insert(idx.end(), {T0, B1, B0, T0, T1, B1});
+    }
+
+    // connect cylinder bottom to bottom hemisphere equator
+    uint32_t botEquator = layout.bottomHemisphereStart + M * (N + 1);
+    for (int s = 0; s < N; ++s) {
+        uint32_t a = layout.cylinderBottomStart + s;
+        uint32_t b = botEquator + s;
+        // match winding with bottom hemisphere (reverse)
+        idx.insert(idx.end(), {b + 1, a + 1, a, b, b + 1, a});
+    }
+}
+
 } // namespace
 
 
@@ -465,112 +567,19 @@ Mesh* PrimitiveMesh::Capsule(ResourceManager& resources, int segments)
     // hemisphere rings
     int M = std::max(1, rings / 2);
 
-    // 人間大 (全高 2m = 半球 0.5 + 円柱 1.0 + 半球 0.5)。
-    // radius
-    constexpr float rcap = 0.5f;
-    // half cylinder length
-    constexpr float h = 0.5f;
-
-    // Top hemisphere (from pole to equator)
-    uint32_t topHStart = (uint32_t)verts.size();
-    for (int r = 0; r <= M; ++r) {
-        // 0 -> pi/2
-        float phi = (math::PI * 0.5f) * r / M;
-        float sinPhi = std::sin(phi);
-        float cosPhi = std::cos(phi);
-        for (int s = 0; s <= N; ++s) {
-            float theta = math::TWO_PI * s / N;
-            float cosT = std::cos(theta), sinT = std::sin(theta);
-            math::Vector3 n = { sinPhi * cosT, cosPhi, sinPhi * sinT };
-            verts.push_back({
-                .position = { n.x * rcap, n.y * rcap + h, n.z * rcap },
-                .normal   = n,
-                .tangent  = { -sinT, 0.0f, cosT },
-                .uv       = { (float)s / N, 1.0f - (float)r / M * 0.5f }
-            });
-        }
-    }
-
-    // Cylinder rings (top and bottom)
-    uint32_t cylTopStart = (uint32_t)verts.size();
-    for (int s = 0; s <= N; ++s) {
-        float t = math::TWO_PI * s / N;
-        float c = std::cos(t), si = std::sin(t);
-        verts.push_back({ .position={ c*rcap, h, si*rcap }, .normal={ c,0,si },
-                          .tangent={ -si, 0, c }, .uv={ (float)s / N, 0.5f } });
-    }
-    uint32_t cylBotStart = (uint32_t)verts.size();
-    for (int s = 0; s <= N; ++s) {
-        float t = math::TWO_PI * s / N;
-        float c = std::cos(t), si = std::sin(t);
-        verts.push_back({ .position={ c*rcap, -h, si*rcap }, .normal={ c,0,si },
-                          .tangent={ -si, 0, c }, .uv={ (float)s / N, 0.5f + 0.5f } });
-    }
-
-    // Bottom hemisphere (from equator to pole)
-    uint32_t botHStart = (uint32_t)verts.size();
-    for (int r = 0; r <= M; ++r) {
-        // 0 -> pi/2
-        float phi = (math::PI * 0.5f) * r / M;
-        float sinPhi = std::sin(phi);
-        float cosPhi = std::cos(phi);
-        for (int s = 0; s <= N; ++s) {
-            float theta = math::TWO_PI * s / N;
-            float cosT = std::cos(theta), sinT = std::sin(theta);
-            math::Vector3 n = { sinPhi * cosT, -cosPhi, sinPhi * sinT };
-            verts.push_back({
-                .position = { n.x * rcap, -cosPhi * rcap - h, n.z * rcap },
-                .normal   = n,
-                .tangent  = { -sinT, 0.0f, cosT },
-                .uv       = { (float)s / N, 1.0f }
-            });
-        }
-    }
-
-    // Indices: top hemisphere
-    for (int r = 0; r < M; ++r) {
-        for (int s = 0; s < N; ++s) {
-            uint32_t a = topHStart + r * (N + 1) + s;
-            uint32_t b = topHStart + (r + 1) * (N + 1) + s;
-            idx.insert(idx.end(), {a, a + 1, b, b, a + 1, b + 1});
-        }
-    }
-
-    // Indices: bottom hemisphere (pole -> equator)
-    // For the bottom hemisphere the outward normal points downward, so we must
-    // invert the winding compared to the top hemisphere to keep CW front faces.
-    for (int r = 0; r < M; ++r) {
-        for (int s = 0; s < N; ++s) {
-            uint32_t a = botHStart + r * (N + 1) + s;
-            uint32_t b = botHStart + (r + 1) * (N + 1) + s;
-            // reversed order
-            idx.insert(idx.end(), {b, a + 1, a, b + 1, a + 1, b});
-        }
-    }
-
-    // connect top hemisphere equator to cylinder top
-    uint32_t topEquator = topHStart + M * (N + 1);
-    for (int s = 0; s < N; ++s) {
-        uint32_t a = topEquator + s;
-        uint32_t b = cylTopStart + s;
-        idx.insert(idx.end(), {a, a + 1, b, b, a + 1, b + 1});
-    }
-
-    // cylinder sides
-    for (int s = 0; s < N; ++s) {
-        uint32_t T0 = cylTopStart + s, T1 = cylTopStart + s + 1;
-        uint32_t B0 = cylBotStart + s, B1 = cylBotStart + s + 1;
-        idx.insert(idx.end(), {T0, B1, B0, T0, T1, B1});
-    }
-
-    // connect cylinder bottom to bottom hemisphere equator
-    uint32_t botEquator = botHStart + M * (N + 1);
-    for (int s = 0; s < N; ++s) {
-        uint32_t a = cylBotStart + s;
-        uint32_t b = botEquator + s;
-        // match winding with bottom hemisphere (reverse)
-        idx.insert(idx.end(), {b + 1, a + 1, a, b, b + 1, a});
-    }
+    // 頂点は、上の半球、円柱の上の輪、円柱の下の輪、下の半球の順に並べる。各区間の先頭の頂点番号を、添字の組み立てで使う。
+    CapsuleLayout layout;
+    layout.ringCount = M;
+    layout.segmentCount = N;
+    layout.topHemisphereStart = (uint32_t)verts.size();
+    AppendCapsuleHemisphere(verts, N, M, true);
+    layout.cylinderTopStart = (uint32_t)verts.size();
+    AppendCapsuleCylinderRing(verts, N, CAPSULE_HALF_CYLINDER, 0.5f);
+    layout.cylinderBottomStart = (uint32_t)verts.size();
+    AppendCapsuleCylinderRing(verts, N, -CAPSULE_HALF_CYLINDER, 0.5f + 0.5f);
+    layout.bottomHemisphereStart = (uint32_t)verts.size();
+    AppendCapsuleHemisphere(verts, N, M, false);
+    AppendCapsuleIndices(idx, layout);
 
     return StorePrimitiveMesh(cachedMesh, resources, verts, idx);
 }

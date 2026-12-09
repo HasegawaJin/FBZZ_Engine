@@ -52,6 +52,43 @@ public:
     ID3D12Resource* GetCubeResource() const { return m_cube.Get(); }
 
 private:
+    /// @brief 各ディスクリプターヒープの記述子 1 個あたりのバイト数をデバイスへ問い合わせて覚える。
+    /// @param[in] device 問い合わせ先のデバイス。
+    void QueryDescriptorIncrements(ID3D12Device* device);
+    /// @brief キューブマップ用の RTV・SRV・DSV ヒープを作る。
+    /// @param[in] device ヒープを作るデバイス。
+    /// @return 全て作れたら true。
+    bool CreateCubemapHeaps(ID3D12Device* device);
+    /// @brief キューブマップのカラー本体・面ごとの RTV・全体の SRV を作る。
+    /// @param[in] device 資源を作るデバイス。
+    /// @param[in] size 1 面の辺の長さ [px]。
+    /// @param[out] desc 作ったカラー本体の記述 (深度の作成で寸法を写す)。
+    /// @return 作れたら true。
+    bool CreateCubemapColor(ID3D12Device* device, uint32_t size, D3D12_RESOURCE_DESC& desc);
+    /// @brief キューブマップの 6 面で共有する深度バッファ・ミップごとの DSV・SRV を作る。
+    /// @param[in] device 資源を作るデバイス。
+    /// @param[in] colorDesc カラー本体の記述。
+    /// @return 作れたら true。
+    bool CreateCubemapDepth(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc);
+    /// @brief 通常の 2D ターゲットの RTV・DSV・SRV ヒープを作る。
+    /// @param[in] device ヒープを作るデバイス。
+    /// @param[in] colorCount カラー面の数。
+    /// @param[in] withDepth 深度を持つか。
+    /// @return 全て作れたら true。
+    bool CreateTargetHeaps(ID3D12Device* device, uint32_t colorCount, bool withDepth);
+    /// @brief カラー面ごとのテクスチャ・RTV・SRV を作って状態追跡へ登録する。
+    /// @param[in] device 資源を作るデバイス。
+    /// @param[in] colorDesc カラー面の記述。
+    /// @param[in] colorCount カラー面の数。
+    /// @return 作れたら true。
+    bool CreateColorTargets(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, uint32_t colorCount);
+    /// @brief 深度 (・ステンシル) バッファ・DSV・SRV を作って状態追跡へ登録する。
+    /// @param[in] device 資源を作るデバイス。
+    /// @param[in] colorDesc 寸法を写すカラー面の記述。
+    /// @param[in] desc ターゲットの設定 (Reversed-Z とステンシルの有無)。
+    /// @return 作れたら true。
+    bool CreateDepthTarget(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, const RenderTargetDesc& desc);
+
     DX12StateTracker* m_tracker = nullptr;  ///< 所有しないリソース状態トラッカー。
     DX12Context* m_context = nullptr;  ///< 所有しない DX12 コンテキスト。
     std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, MAX_COLOR> m_colors;  ///< カラー面の資源。

@@ -286,6 +286,45 @@ inline bool HasNewerInclude(std::string_view text, const std::filesystem::path& 
     return false;
 }
 
+/// @brief 1 行のディレクティブを処理した結果、呼び出し側が次にすること。
+enum class DirectiveAction {
+    NEXT_LINE, ///< 次の行へ進む。
+    STALE, ///< 対応が崩れていて解析できないので、再構築が要る。
+    CHECK_INCLUDE ///< 有効な #include なので、指すファイルの新しさを調べる。
+};
+
+/// @brief 1 つの前処理ディレクティブを処理して、条件の入れ子とマクロ表を更新する。
+/// @param[in] directive ディレクティブ名 (`#` より後ろの識別子)。
+/// @param[in] text ディレクティブ名より後ろの文字列。
+/// @param[in,out] conditionals #if の入れ子の状態。
+/// @param[in,out] state マクロ表と版。
+/// @return 呼び出し側が次にすること。
+inline DirectiveAction ApplyDirective(std::string_view directive, std::string_view text,
+    ConditionalScan& conditionals, ScanState& state)
+{
+    if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
+        conditionals.Open(directive, text, state.macros);
+        return DirectiveAction::NEXT_LINE;
+    }
+    if (directive == "else" || directive == "elif") {
+        return conditionals.Switch(directive, text) ? DirectiveAction::NEXT_LINE : DirectiveAction::STALE;
+    }
+    if (directive == "endif") {
+        return conditionals.Close() ? DirectiveAction::NEXT_LINE : DirectiveAction::STALE;
+    }
+    // Compiler-provided defines are not known here; literal includes retain the previous conservative dependency coverage.
+    // Inactive macro includes/definitions stay skipped so absent optional project hooks remain cacheable.
+    if (conditionals.active == Condition::FALSE_VALUE && (directive != "include" || text.empty()
+        || (text.front() != '"' && text.front() != '<'))) {
+        return DirectiveAction::NEXT_LINE;
+    }
+    if (directive == "define" || directive == "undef") {
+        ApplyMacroDirective(directive, text, conditionals.active, state);
+        return DirectiveAction::NEXT_LINE;
+    }
+    return directive == "include" ? DirectiveAction::CHECK_INCLUDE : DirectiveAction::NEXT_LINE;
+}
+
 /// @brief ソースとそれが include するファイルのどれかが、バイナリより新しいか (または解析できないか) を調べる。
 /// @return 再構築が要るなら true。
 inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
@@ -322,33 +361,12 @@ inline bool HasNewerDependency(const std::filesystem::path& sourcePath,
         text.remove_prefix(1);
         const auto directive = TakeIdentifier(text);
         text = Trim(text);
-        if (directive == "if" || directive == "ifdef" || directive == "ifndef") {
-            conditionals.Open(directive, text, state.macros);
-            continue;
+        const DirectiveAction action = ApplyDirective(directive, text, conditionals, state);
+        if (action == DirectiveAction::STALE) {
+            return true;
         }
-        if (directive == "else" || directive == "elif") {
-            if (!conditionals.Switch(directive, text)) {
-                return true;
-            }
-            continue;
-        }
-        if (directive == "endif") {
-            if (!conditionals.Close()) {
-                return true;
-            }
-            continue;
-        }
-        // Compiler-provided defines are not known here; literal includes retain the previous conservative dependency coverage.
-        // Inactive macro includes/definitions stay skipped so absent optional project hooks remain cacheable.
-        if (conditionals.active == Condition::FALSE_VALUE && (directive != "include" || text.empty()
-            || (text.front() != '"' && text.front() != '<'))) {
-            continue;
-        }
-        if (directive == "define" || directive == "undef") {
-            ApplyMacroDirective(directive, text, conditionals.active, state);
-            continue;
-        }
-        if (directive == "include" && HasNewerInclude(text, sourcePath, shaderRoot, binaryTime, visited, state)) {
+        if (action == DirectiveAction::CHECK_INCLUDE
+            && HasNewerInclude(text, sourcePath, shaderRoot, binaryTime, visited, state)) {
             return true;
         }
     }

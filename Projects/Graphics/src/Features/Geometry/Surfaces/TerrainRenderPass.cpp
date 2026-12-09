@@ -141,6 +141,79 @@ renderer::DrawCall MakeTerrainDrawCall(const RenderViewInputs& ctx, TerrainDrawM
     return call;
 }
 
+/// @brief 1 つの地形の区画を描くときの、地形ごとに決まる準備の結果。
+struct TerrainChunkPass {
+    const math::Frustum& frustum; ///< カメラの視錐台。
+    TerrainMeshletView& meshView; ///< メッシュシェーダー用の視点 (描画のたびに束縛する)。
+    const TerrainCallBindings& bindings; ///< 描画コールに共通で結び付ける資源。
+    TerrainDrawMode mode = TerrainDrawMode::GBuffer; ///< GBuffer へ描くか Forward で描くか。
+    bool gpu = false; ///< GPU 間接描画で描けるか。
+    GpuGeometryDispatch& gpuDispatch; ///< GPU 間接描画の引数。
+    ResourceHandle<ShaderTag> gpuShader; ///< GPU 間接描画のシェーダー。
+};
+
+// 地形の色描画で使う定数バッファ (カメラ用・オブジェクト用) が無ければ作る。
+void EnsureTerrainConstantBuffers(ResourceManager& resources, TerrainRasterResources& terrainRaster)
+{
+    if (!resources.Get(terrainRaster.terrainCameraCB)) {
+        terrainRaster.terrainCameraCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
+    }
+    if (!resources.Get(terrainRaster.terrainObjectCB)) {
+        terrainRaster.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
+    }
+}
+
+// 1 つの地形の区画を順に処理する。統計に数え、視錐台の外ならカリング、手前の物に隠れていればカリングし、残った区画の描画コールを組み立てて提出する。
+void DrawTerrainChunks(const RenderViewInputs& ctx, RenderPassOutputs& out, const TerrainChunkPass& pass, const auto& input)
+{
+    const auto& world = input.constants.worldMatrix;
+    size_t patchIndex = 0;
+    for (const auto& chunk : input.patches) {
+        const size_t currentPatch = patchIndex++;
+        // 地形チャンクはそれぞれ独立にカリングされる描画候補なので、
+        // メッシュと同じ粒度で統計に数える。
+        ++out.statsTotalObjects;
+        // カメラの Frustum Culling を切っている間はチャンクも落とさない。
+        // メッシュだけ全部出て地形だけ消えると、切り分けの道具として成立しない。
+        if (ctx.frustumCullingEnabled &&
+            !IsTerrainChunkVisible(pass.frustum, world, chunk.aabbMin, chunk.aabbMax)) {
+            ++out.statsFrustumCulled;
+            if (!pass.gpu) {
+                continue;
+            }
+        }
+
+        if (IsViewAabbOccluded(ctx, world, chunk.aabbMin, chunk.aabbMax)) {
+            ++out.statsOcclusionCulled;
+            continue;
+        }
+
+        // カメラの距離から LOD を選ぶ。選んだ LOD のインデックスが 0 本 (全セルが穴) の区画は描かない。
+        const int lod = terrain_lod_detail::SelectTerrainLOD(input, chunk, ctx.camera.m_position);
+        // 全セルが穴のチャンクはインデックスが 0 本。
+        if (chunk.indexCountLOD[lod] == 0) {
+            continue;
+        }
+
+        // 描画コールを組み立てる。頂点・インデックス・シェーダー・PSO・定数バッファ・テクスチャを設定する。
+        renderer::DrawCall call = MakeTerrainDrawCall(ctx, pass.mode, pass.bindings, input, chunk, lod);
+
+        // メッシュシェーダーで描けるなら、その描画を提出する。描けなければ、GPU 間接描画かトライアングルストリップに切り替えて提出する。
+        if (pass.meshView.Bind(ctx.resources, call)) {
+            FBZZ_PROFILE_SCOPE("TerrainMeshlet::Submit");
+            SubmitCounted(ctx, out, call);
+        } else {
+            if (pass.gpu) {
+                BindTerrainGpu(call, input, pass.gpuDispatch, currentPatch, pass.gpuShader);
+            }
+            else {
+                BindTerrainStrip(ctx, chunk, lod, call);
+            }
+            SubmitCounted(ctx, out, call);
+        }
+    }
+}
+
 } // namespace
 
 void TerrainRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
@@ -157,18 +230,12 @@ void TerrainRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Ren
     }
 
     // エイリアス: TerrainRenderSystem の旧シグネチャ変数名を ctx から引く
-    renderer::IRenderContext&  renderer            = ctx.commands;
     renderer::ResourceManager& resources           = ctx.resources;
     const renderer::Camera&    camera              = ctx.camera;
 
     auto& terrainRaster = resources.Lifetime().AcquireOwnedSystem<TerrainRasterResources>();
     PrepareTerrainColorPipelines(resources, terrainRaster);
-    if (!resources.Get(terrainRaster.terrainCameraCB)) {
-        terrainRaster.terrainCameraCB = resources.Buffers().CreateConstant(sizeof(PerFrameCB));
-    }
-    if (!resources.Get(terrainRaster.terrainObjectCB)) {
-        terrainRaster.terrainObjectCB = resources.Buffers().CreateConstant(sizeof(TerrainObjectCB));
-    }
+    EnsureTerrainConstantBuffers(resources, terrainRaster);
     // Deferred: GBuffer 書き込みシェーダ。Forward: 自前ライティングシェーダ。
     const TerrainCallBindings bindings{
         m_mode == TerrainDrawMode::GBuffer ? terrainRaster.terrainGBufferShader : terrainRaster.terrainShader,
@@ -218,52 +285,8 @@ void TerrainRenderPass::Execute(PassResources&, const RenderViewInputs& ctx, Ren
         GpuGeometryDispatch gpuDispatch;
         const bool gpu = resources.Get(gpuShader)
             && PrepareTerrainGpu(ctx, input, frustum, gpuDispatch);
-        size_t patchIndex = 0;
-        // 区画ごとに処理する。統計に数え、視錐台の外ならカリング、手前の物に隠れていればカリングする。
-        for (const auto& chunk : input.patches) {
-                const size_t currentPatch = patchIndex++;
-                // 地形チャンクはそれぞれ独立にカリングされる描画候補なので、
-                // メッシュと同じ粒度で統計に数える。
-                ++out.statsTotalObjects;
-                // カメラの Frustum Culling を切っている間はチャンクも落とさない。
-                // メッシュだけ全部出て地形だけ消えると、切り分けの道具として成立しない。
-                if (ctx.frustumCullingEnabled &&
-                    !IsTerrainChunkVisible(frustum, world, chunk.aabbMin, chunk.aabbMax)) {
-                    ++out.statsFrustumCulled;
-                    if (!gpu) {
-                        continue;
-                    }
-                }
-
-                if (IsViewAabbOccluded(ctx, world, chunk.aabbMin, chunk.aabbMax)) {
-                    ++out.statsOcclusionCulled;
-                    continue;
-                }
-
-                // カメラの距離から LOD を選ぶ。選んだ LOD のインデックスが 0 本 (全セルが穴) の区画は描かない。
-                const int lod = terrain_lod_detail::SelectTerrainLOD(input, chunk, camera.m_position);
-                // 全セルが穴のチャンクはインデックスが 0 本。
-                if (chunk.indexCountLOD[lod] == 0) {
-                    continue;
-                }
-
-                // 描画コールを組み立てる。頂点・インデックス・シェーダー・PSO・定数バッファ・テクスチャを設定する。
-                renderer::DrawCall call = MakeTerrainDrawCall(ctx, m_mode, bindings, input, chunk, lod);
-
-                // メッシュシェーダーで描けるなら、その描画を提出する。描けなければ、GPU 間接描画かトライアングルストリップに切り替えて提出する。
-                if (meshView.Bind(resources, call)) {
-                    FBZZ_PROFILE_SCOPE("TerrainMeshlet::Submit");
-                    SubmitCounted(ctx, out, call);
-                } else {
-                    if (gpu) {
-                        BindTerrainGpu(call, input, gpuDispatch, currentPatch, gpuShader);
-                    }
-                    else {
-                        BindTerrainStrip(ctx, chunk, lod, call);
-                    }
-                    SubmitCounted(ctx, out, call);
-                }
-        }
+        const TerrainChunkPass chunkPass{frustum, meshView, bindings, m_mode, gpu, gpuDispatch, gpuShader};
+        DrawTerrainChunks(ctx, out, chunkPass, input);
     }
 }
 

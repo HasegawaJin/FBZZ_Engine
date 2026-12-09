@@ -129,6 +129,107 @@ struct CausticsResources final : IGpuResourceOwner {
     }
 };
 
+// 水の媒質のどれかがコースティクスを有効にしているかを返す。水の媒質が使われていないとき、または描画入力が無いときは false。
+bool HasMediumCaustics(const RenderViewInputs& ctx)
+{
+    if (!IsWaterMediumActive(ctx) || !ctx.renderInputs) {
+        return false;
+    }
+    const auto& bodies = ctx.handles.waterMediumBodies;
+    return std::any_of(bodies.begin(), bodies.end(),
+        [&](const auto& body) {
+            return body.waterInputIndex < ctx.renderInputs->View().water.size()
+                && ctx.renderInputs->View().water[body.waterInputIndex].medium.causticsEnabled;
+        });
+}
+
+// コースティクスの設定 (強さ・繰り返し・水面の高さ・範囲・波・水中の光の吸収と散乱) を、シェーダーの定数へ詰める。光学の設定が無いときは、吸収を 0.45 の一定値にし、散乱は無しにする。
+PostProcCB BuildCausticsConstants(const RenderCausticsInput& source, float time)
+{
+    PostProcCB postData{};
+    postData.customParameters[0] = source.intensity;
+    postData.customParameters[1] = source.tiling;
+    postData.customParameters[2] = source.surfaceY;
+    postData.customParameters[3] = source.timeOffset;
+    postData.causticsCenterX = source.centerX;
+    postData.causticsCenterZ = source.centerZ;
+    postData.causticsHalfExtentX = source.halfExtentX;
+    postData.causticsHalfExtentZ = source.halfExtentZ;
+    postData.causticsWaveAmp = source.waveAmp;
+    postData.causticsWaveFreq = source.waveFreq;
+    postData.causticsWaveSpeed = source.waveSpeed;
+    postData.time = time;
+    postData.underwaterOpticalMode = source.opticalEnabled ? 1.0f : 0.0f;
+    const auto absorption = source.opticalEnabled ? source.absorption : math::Vector3{0.45f, 0.45f, 0.45f};
+    const auto scattering = source.opticalEnabled ? source.scattering : math::Vector3{};
+    postData.underwaterAbsorption[0] = absorption.x;
+    postData.underwaterAbsorption[1] = absorption.y;
+    postData.underwaterAbsorption[2] = absorption.z;
+    postData.underwaterScattering[0] = scattering.x;
+    postData.underwaterScattering[1] = scattering.y;
+    postData.underwaterScattering[2] = scattering.z;
+    postData.underwaterPhaseG = source.phaseG;
+    postData.underwaterSurfaceY = source.surfaceY;
+    postData.underwaterBottomY = -1000000.0f;
+    postData.underwaterMaxDistance = source.maxDistance;
+    postData.underwaterCenter[0] = source.centerX;
+    postData.underwaterCenter[1] = source.centerZ;
+    postData.underwaterHalfExtent[0] = source.halfExtentX;
+    postData.underwaterHalfExtent[1] = source.halfExtentZ;
+    postData.underwaterCosYaw = source.cosYaw;
+    postData.underwaterSinYaw = source.sinYaw;
+    postData.underwaterWaveAmplitude = source.waveAmp;
+    postData.underwaterWaveFrequency = source.waveFreq;
+    postData.underwaterWaveSpeed = source.waveSpeed;
+    return postData;
+}
+
+// HDR の深度を、専用のテクスチャへ複製する。ピクセルシェーダーは複製を読んで、ワールド座標を復元する。HDR を書き込み先 (加算先) にしながら、同じ深度を読むと、読み取りと書き込みが競合するため。
+void CopyDepthForCaustics(const RenderViewInputs& ctx, ResourceHandle<ShaderTag> depthCopyShader,
+                          SizedRenderTarget& causticsDepthRT)
+{
+    ctx.commands.SetRenderTarget(causticsDepthRT, ctx.resources);
+    ctx.commands.ClearDepth();
+    if (depthCopyShader.IsValid()) {
+        renderer::DrawCall depthDC;
+        depthDC.shader = depthCopyShader;
+        depthDC.pipelineState = ctx.handles.defaultPSO;
+        depthDC.vertexCount = 3;
+        depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
+        ctx.commands.Submit(depthDC, ctx.resources);
+    }
+}
+
+// 描き込み先を HDR へ戻し、コースティクスの描画コールを組み立てて提出する。カメラ・ライト・影の定数と、水の媒質・境界・模様・深度・影のテクスチャを結び付ける。
+void DrawCausticsFullscreen(const RenderViewInputs& ctx, ResourceHandle<ShaderTag> causticsShader,
+                            ResourceHandle<TextureTag> causticsTex, SizedRenderTarget& causticsDepthRT)
+{
+    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
+
+    renderer::DrawCall dc;
+    dc.shader = causticsShader;
+    dc.pipelineState = ctx.handles.causticsPSO;
+    dc.vertexCount = 3;
+    dc.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
+    dc.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
+    dc.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
+    dc.constantBuffers[cb::POSTPROC] = ctx.handles.postprocCB;
+    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
+    if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
+        && ctx.handles.waterMediumAtlasRT && ctx.handles.waterMediumAtlasRT->IsValid()) {
+        dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
+        dc.textures[srv::WATER_MEDIUM_ATLAS] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0);
+    }
+    if (IsWaterInterfaceActive(ctx) && ctx.handles.waterInterfaceRT
+        && ctx.handles.waterInterfaceRT->IsValid()) {
+        dc.textures[srv::WATER_INTERFACE] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterInterfaceRT, 0);
+    }
+    dc.textures[srv::CAUSTICS] = causticsTex;
+    dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(causticsDepthRT);
+    dc.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
+    ctx.commands.Submit(dc, ctx.resources);
+}
+
 } // namespace
 
 void ExecuteCausticsPass(const RenderViewInputs& ctx)
@@ -141,16 +242,7 @@ void ExecuteCausticsPass(const RenderViewInputs& ctx)
 
     // コースティクスが有効 (環境の設定、または水中の媒質のどちらか) でなければ、何もしない。
     const auto& source = ctx.Environment().caustics;
-    bool hasMediumCaustics = false;
-    if (IsWaterMediumActive(ctx) && ctx.renderInputs) {
-        const auto& bodies = ctx.handles.waterMediumBodies;
-        hasMediumCaustics = std::any_of(bodies.begin(), bodies.end(),
-            [&](const auto& body) {
-                return body.waterInputIndex < ctx.renderInputs->View().water.size()
-                    && ctx.renderInputs->View().water[body.waterInputIndex].medium.causticsEnabled;
-            });
-    }
-    if (!source.enabled && !hasMediumCaustics) {
+    if (!source.enabled && !HasMediumCaustics(ctx)) {
         return;
     }
 
@@ -174,81 +266,12 @@ void ExecuteCausticsPass(const RenderViewInputs& ctx)
         causticsTex = source.texture;
     }
 
-    // コースティクスの設定 (強さ・繰り返し・水面の高さ・範囲・波・水中の光の吸収と散乱) を、シェーダーの定数へ詰めて書き込む。光学の設定が無いときは、吸収を 0.45 の一定値にし、散乱は無しにする。
-    PostProcCB postData{};
-    postData.customParameters[0] = source.intensity;
-    postData.customParameters[1] = source.tiling;
-    postData.customParameters[2] = source.surfaceY;
-    postData.customParameters[3] = source.timeOffset;
-    postData.causticsCenterX = source.centerX;
-    postData.causticsCenterZ = source.centerZ;
-    postData.causticsHalfExtentX = source.halfExtentX;
-    postData.causticsHalfExtentZ = source.halfExtentZ;
-    postData.causticsWaveAmp = source.waveAmp;
-    postData.causticsWaveFreq = source.waveFreq;
-    postData.causticsWaveSpeed = source.waveSpeed;
-    postData.time = ctx.time;
-    postData.underwaterOpticalMode = source.opticalEnabled ? 1.0f : 0.0f;
-    const auto absorption = source.opticalEnabled ? source.absorption : math::Vector3{0.45f, 0.45f, 0.45f};
-    const auto scattering = source.opticalEnabled ? source.scattering : math::Vector3{};
-    postData.underwaterAbsorption[0] = absorption.x;
-    postData.underwaterAbsorption[1] = absorption.y;
-    postData.underwaterAbsorption[2] = absorption.z;
-    postData.underwaterScattering[0] = scattering.x;
-    postData.underwaterScattering[1] = scattering.y;
-    postData.underwaterScattering[2] = scattering.z;
-    postData.underwaterPhaseG = source.phaseG;
-    postData.underwaterSurfaceY = source.surfaceY;
-    postData.underwaterBottomY = -1000000.0f;
-    postData.underwaterMaxDistance = source.maxDistance;
-    postData.underwaterCenter[0] = source.centerX;
-    postData.underwaterCenter[1] = source.centerZ;
-    postData.underwaterHalfExtent[0] = source.halfExtentX;
-    postData.underwaterHalfExtent[1] = source.halfExtentZ;
-    postData.underwaterCosYaw = source.cosYaw;
-    postData.underwaterSinYaw = source.sinYaw;
-    postData.underwaterWaveAmplitude = source.waveAmp;
-    postData.underwaterWaveFrequency = source.waveFreq;
-    postData.underwaterWaveSpeed = source.waveSpeed;
+    // コースティクスの設定を、シェーダーの定数へ詰めて書き込む。
+    PostProcCB postData = BuildCausticsConstants(source, ctx.time);
     ctx.resources.Update(ctx.handles.postprocCB, &postData, sizeof(PostProcCB));
 
-    // HDR の深度を、専用のテクスチャへ複製し、ピクセルシェーダーは複製を読んで、ワールド座標を復元する。HDR を書き込み先 (加算先) にしながら、同じ深度を読むと、読み取りと書き込みが競合するため。
-    ctx.commands.SetRenderTarget(s_causticsDepthRT, ctx.resources);
-    ctx.commands.ClearDepth();
-    if (depthCopyShader.IsValid()) {
-        renderer::DrawCall depthDC;
-        depthDC.shader = depthCopyShader;
-        depthDC.pipelineState = ctx.handles.defaultPSO;
-        depthDC.vertexCount = 3;
-        depthDC.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::HDR));
-        ctx.commands.Submit(depthDC, ctx.resources);
-    }
-
-    // 描き込み先を HDR へ戻し、コースティクスの描画コールを組み立てる。カメラ・ライト・影の定数と、水の媒質・境界・模様・深度・影のテクスチャを結び付けて提出する。
-    ctx.commands.SetRenderTarget(ctx.Res().Target(resname::HDR), ctx.resources);
-
-    renderer::DrawCall dc;
-    dc.shader = owned.causticsShader;
-    dc.pipelineState = ctx.handles.causticsPSO;
-    dc.vertexCount = 3;
-    dc.constantBuffers[cb::CAMERA] = ctx.handles.frameCB;
-    dc.constantBuffers[cb::LIGHT] = ctx.handles.lightCB;
-    dc.constantBuffers[cb::SHADOW] = ctx.handles.shadowCB;
-    dc.constantBuffers[cb::POSTPROC] = ctx.handles.postprocCB;
-    dc.constantBuffers[cb::ADVANCED_GRAPHICS] = ctx.handles.advancedGraphicsCB;
-    if (IsWaterMediumActive(ctx) && ctx.handles.waterMediumTable.IsValid()
-        && ctx.handles.waterMediumAtlasRT && ctx.handles.waterMediumAtlasRT->IsValid()) {
-        dc.auxiliaryPsBuffers[AuxiliaryPixelBufferIndex(srv::WATER_MEDIUM_TABLE)] = ctx.handles.waterMediumTable;
-        dc.textures[srv::WATER_MEDIUM_ATLAS] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterMediumAtlasRT, 0);
-    }
-    if (IsWaterInterfaceActive(ctx) && ctx.handles.waterInterfaceRT
-        && ctx.handles.waterInterfaceRT->IsValid()) {
-        dc.textures[srv::WATER_INTERFACE] = ctx.resources.RenderTargets().GetColorTexture(*ctx.handles.waterInterfaceRT, 0);
-    }
-    dc.textures[srv::CAUSTICS] = causticsTex;
-    dc.textures[srv::DEPTH] = ctx.resources.RenderTargets().GetDepthTexture(s_causticsDepthRT);
-    dc.textures[srv::SHADOW] = ctx.resources.RenderTargets().GetDepthTexture(ctx.Res().Target(resname::SHADOW_MAP));
-    ctx.commands.Submit(dc, ctx.resources);
+    CopyDepthForCaustics(ctx, depthCopyShader, s_causticsDepthRT);
+    DrawCausticsFullscreen(ctx, owned.causticsShader, causticsTex, s_causticsDepthRT);
 }
 
 

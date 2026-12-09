@@ -38,6 +38,98 @@ void WaterMediumAtlasPass::RequestPipelines(PipelineRequestSink& sink, const Ren
         ctx.handles.waterMediumAtlasRT->Handle());
 }
 
+namespace {
+
+// 水域の箱の 8 つの角をワールド空間へ変換し、高さ (Y) の最小・最大を求める。アトラス用のカメラの位置と奥行きを決めるため。
+// 値が有限でない (壊れた箱) ときは false を返す。
+bool ComputeWorldHeightRange(const RenderWaterInput& input, float& worldMinY, float& worldMaxY)
+{
+    worldMinY = std::numeric_limits<float>::max();
+    worldMaxY = std::numeric_limits<float>::lowest();
+    for (uint32_t corner = 0u; corner < 8u; ++corner) {
+        const math::Vector3 local{
+            (corner & 1u) != 0u ? input.aabbMax.x : input.aabbMin.x,
+            (corner & 2u) != 0u ? input.aabbMax.y : input.aabbMin.y,
+            (corner & 4u) != 0u ? input.aabbMax.z : input.aabbMin.z
+        };
+        const math::Vector4 world = input.constants.worldMatrix * math::Vector4{local.x, local.y, local.z, 1.0f};
+        worldMinY = (std::min)(worldMinY, world.y);
+        worldMaxY = (std::max)(worldMaxY, world.y);
+    }
+    return std::isfinite(worldMinY) && std::isfinite(worldMaxY) && worldMaxY >= worldMinY;
+}
+
+// アトラス用のカメラを作る。水域の中央の、水面より少し下に置き、真上を向けた平行投影 (遠近感の無い投影) にする。水域の XZ の範囲がちょうど画面になるように、高さと縦横比を決める。
+Camera BuildAtlasCamera(const RenderPassHandles::WaterMediumViewBody& body, float verticalMargin, float worldMinY, float worldMaxY)
+{
+    const float spanX = body.worldBoundsXZ.z - body.worldBoundsXZ.x;
+    const float spanZ = body.worldBoundsXZ.w - body.worldBoundsXZ.y;
+    const float verticalPadding = (std::max)(verticalMargin, 0.0f) + 1.0f;
+    Camera atlasCamera;
+    atlasCamera.m_position = {
+        0.5f * (body.worldBoundsXZ.x + body.worldBoundsXZ.z),
+        worldMinY - verticalPadding,
+        0.5f * (body.worldBoundsXZ.y + body.worldBoundsXZ.w)
+    };
+    atlasCamera.m_rotation = math::Quaternion::LookRotation(
+        {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f});
+    atlasCamera.m_projection = ProjectionMode::Orthographic;
+    atlasCamera.m_orthoHeight = spanZ;
+    atlasCamera.m_aspect = spanX / spanZ;
+    atlasCamera.m_near = 0.01f;
+    atlasCamera.m_far = (worldMaxY - worldMinY) + verticalPadding * 2.0f + 0.1f;
+    return atlasCamera;
+}
+
+/// @brief アトラスの 1 つのタイルへ描く水域の情報。
+struct AtlasTileJob {
+    const RenderPassHandles::WaterMediumViewBody& body; ///< 描く水域 (タイルの位置と XZ の範囲)。
+    const RenderWaterInput& input; ///< 水域の描画入力。
+    uint32_t bodyIndex = 0u; ///< 媒質表での水域の番号 (0 始まり)。
+    uint32_t tileResolution = 0u; ///< タイル 1 枚の辺の長さ [px]。
+};
+
+// 1 つの水域をアトラスのタイルへ描く。アトラス用のカメラとキャプチャ設定 (水域の番号と水深の上限) を書き、描画範囲 (ビューポート) をその水域のタイルに絞って、水面のパッチを描く。
+void DrawWaterBodyTile(const RenderViewInputs& ctx, RenderPassOutputs& out, const WaterDrawResources& handles,
+                       const AtlasTileJob& job, float worldMinY, float worldMaxY)
+{
+    const auto& body = job.body;
+    const auto& input = job.input;
+    Camera atlasCamera = BuildAtlasCamera(body, input.margin.vertical, worldMinY, worldMaxY);
+    handles.UpdateCamera(ctx, &atlasCamera);
+    // アトラスの書き込みの設定 (水域の番号と、水深の上限) を定数バッファへ書き、描画範囲 (ビューポート) をその水域のタイルに絞る。
+    const math::Vector4 capture{static_cast<float>(job.bodyIndex + 1u),
+        (std::max)(input.medium.depthLimit, 0.0f), 0.0f, 0.0f};
+    ctx.resources.Update(handles.mediumCaptureCB, &capture, sizeof(capture));
+    ctx.commands.SetViewport(body.tileX * job.tileResolution, body.tileY * job.tileResolution,
+        job.tileResolution, job.tileResolution);
+
+    const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
+    // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
+    VisitWaterPatchDraws(input, ctx, out,
+        {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = ctx.height, .lodCameraOverride = &ctx.camera},
+        [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
+            ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
+            renderer::DrawCall call;
+            call.vertexBuffer = vertexBuffer;
+            indices.Apply(call);
+            call.instanceBuffer = instanceBuffer;
+            call.instanceCount = instanceCount;
+            call.shader = handles.mediumAtlasShader;
+            call.pipelineState = handles.mediumAtlasPSO;
+            call.constantBuffers[cb::CAMERA] = handles.cameraCB;
+            call.constantBuffers[cb::WATER] = handles.waterCB;
+            call.constantBuffers[cb::WATER_MEDIUM_CAPTURE] = handles.mediumCaptureCB;
+            call.textures[srv::WATER_FOAM] = input.foam;
+            call.textures[srv::WATER_DETAIL_NOISE] = input.detailNoise;
+            call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
+            call.textures[srv::VELOCITY_FIELD] = input.velocityField;
+            ctx.commands.Submit(call, ctx.resources);
+        });
+}
+
+} // namespace
+
 void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, RenderPassOutputs& out)
 {
     // 資源の取得や提出のコールバックが、描画データを差し替えることがある。この呼び出しの入力が消えないよう、持ち主を手元で握っておく。
@@ -87,68 +179,13 @@ void WaterMediumAtlasPass::Execute(PassResources&, const RenderViewInputs& ctx, 
             continue;
         }
 
-        // 水域の箱の 8 つの角をワールド空間へ変換し、高さ (Y) の最小・最大を求める。アトラス用のカメラの位置と奥行きを決めるため。
-        float worldMinY = std::numeric_limits<float>::max();
-        float worldMaxY = std::numeric_limits<float>::lowest();
-        for (uint32_t corner = 0u; corner < 8u; ++corner) {
-            const math::Vector3 local{
-                (corner & 1u) != 0u ? input.aabbMax.x : input.aabbMin.x,
-                (corner & 2u) != 0u ? input.aabbMax.y : input.aabbMin.y,
-                (corner & 4u) != 0u ? input.aabbMax.z : input.aabbMin.z
-            };
-            const math::Vector4 world = input.constants.worldMatrix * math::Vector4{local.x, local.y, local.z, 1.0f};
-            worldMinY = (std::min)(worldMinY, world.y);
-            worldMaxY = (std::max)(worldMaxY, world.y);
-        }
-        if (!std::isfinite(worldMinY) || !std::isfinite(worldMaxY) || worldMaxY < worldMinY) {
+        float worldMinY = 0.0f;
+        float worldMaxY = 0.0f;
+        if (!ComputeWorldHeightRange(input, worldMinY, worldMaxY)) {
             WaterMediumViewState(ctx).DisableExclusionOwner(body.waterInputIndex);
             continue;
         }
-        const float verticalPadding = (std::max)(input.margin.vertical, 0.0f) + 1.0f;
-        // アトラス用のカメラを作る。水域の中央の、水面より少し下に置き、真上を向けた平行投影 (遠近感の無い投影) にする。水域の XZ の範囲がちょうど画面になるように、高さと縦横比を決める。
-        Camera atlasCamera;
-        atlasCamera.m_position = {
-            0.5f * (body.worldBoundsXZ.x + body.worldBoundsXZ.z),
-            worldMinY - verticalPadding,
-            0.5f * (body.worldBoundsXZ.y + body.worldBoundsXZ.w)
-        };
-        atlasCamera.m_rotation = math::Quaternion::LookRotation(
-            {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, -1.0f});
-        atlasCamera.m_projection = ProjectionMode::Orthographic;
-        atlasCamera.m_orthoHeight = spanZ;
-        atlasCamera.m_aspect = spanX / spanZ;
-        atlasCamera.m_near = 0.01f;
-        atlasCamera.m_far = (worldMaxY - worldMinY) + verticalPadding * 2.0f + 0.1f;
-        handles.UpdateCamera(ctx, &atlasCamera);
-        // アトラスの書き込みの設定 (水域の番号と、水深の上限) を定数バッファへ書き、描画範囲 (ビューポート) をその水域のタイルに絞る。
-        const math::Vector4 capture{static_cast<float>(bodyIndex + 1u),
-            (std::max)(input.medium.depthLimit, 0.0f), 0.0f, 0.0f};
-        ctx.resources.Update(handles.mediumCaptureCB, &capture, sizeof(capture));
-        ctx.commands.SetViewport(body.tileX * tileResolution, body.tileY * tileResolution,
-            tileResolution, tileResolution);
-
-        const bool connectedOcean = input.farOceanEnabled && input.constants.horizonWaveSeams.front().w > 0.0f;
-        // 水面のパッチ (区画) ごとの描画を受け取り、描画コールを組み立てて提出する。カメラはアトラス用のものを使う。
-        VisitWaterPatchDraws(input, ctx, out,
-            {.countStatistics = connectedOcean, .cameraOverride = &atlasCamera, .viewportHeight = ctx.height, .lodCameraOverride = &ctx.camera},
-            [&](auto vertexBuffer, const WaterRasterIndices& indices, const WaterCB& cb, auto instanceBuffer, uint32_t instanceCount, const WaterGpuDraw&) {
-                ctx.resources.Update(handles.waterCB, &cb, sizeof(cb));
-                renderer::DrawCall call;
-                call.vertexBuffer = vertexBuffer;
-                indices.Apply(call);
-                call.instanceBuffer = instanceBuffer;
-                call.instanceCount = instanceCount;
-                call.shader = handles.mediumAtlasShader;
-                call.pipelineState = handles.mediumAtlasPSO;
-                call.constantBuffers[cb::CAMERA] = handles.cameraCB;
-                call.constantBuffers[cb::WATER] = handles.waterCB;
-                call.constantBuffers[cb::WATER_MEDIUM_CAPTURE] = handles.mediumCaptureCB;
-                call.textures[srv::WATER_FOAM] = input.foam;
-                call.textures[srv::WATER_DETAIL_NOISE] = input.detailNoise;
-                call.textures[srv::WATER_RIPPLE] = input.ripple.IsValid() ? input.ripple : handles.neutralRipple;
-                call.textures[srv::VELOCITY_FIELD] = input.velocityField;
-                ctx.commands.Submit(call, ctx.resources);
-            });
+        DrawWaterBodyTile(ctx, out, handles, {body, input, bodyIndex, tileResolution}, worldMinY, worldMaxY);
     }
     // ビューポートを元の画面全体へ戻す。
     ctx.commands.SetViewport(0, 0, ctx.width, ctx.height);

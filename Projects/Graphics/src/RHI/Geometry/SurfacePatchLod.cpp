@@ -484,6 +484,111 @@ struct Candidate {
     }
 };
 
+// 深度ごとのセル幅 (ワールドでの長さ。軸の拡大率を含む) を context へ求める。ルートのセル幅が有限でなければ false。
+bool FillCellSizes(SelectionContext& context)
+{
+    const auto& surface = context.surface;
+    const float cells = static_cast<float>(context.settings.cellsPerPatch);
+    const math::Vector2 rootCell{
+        context.extent.x / cells * Axis(surface.worldMatrix, 0).Length(),
+        context.extent.y / cells * Axis(surface.worldMatrix, 2).Length()
+    };
+    if (!math::IsFinite(rootCell)) {
+        return false;
+    }
+    for (uint32_t depth = 0; depth <= context.settings.maxDepth; ++depth) {
+        context.cellSizes[depth] = rootCell * (1.0f / static_cast<float>(1u << depth));
+    }
+    return true;
+}
+
+/// @brief 四分木の分割中に変わっていく状態。
+struct RefinementState {
+    SurfacePatchSelection result; ///< 出力する選択結果 (品質制限の印とパッチ列)。
+    LeafMap leaves; ///< 今の葉の表。
+    std::priority_queue<Candidate> candidates; ///< 分割の候補を、点数の高い順に取り出せる優先度つきキュー。
+};
+
+// ノードの点数を調べ、細かくする必要があれば候補に入れる。最大深度に達していたら、これ以上分けられないので品質制限の印だけ立てる。
+// 点数を求められないときは false。
+bool ScheduleRefinement(const SelectionContext& context, RefinementState& state, const Node& node)
+{
+    double score = 0.0;
+    if (!RefinementScore(context, MakePatch(context, node), score)) {
+        return false;
+    }
+    if (score <= 1.0) {
+        return true;
+    }
+    if (node.depth >= context.settings.maxDepth) {
+        state.result.qualityLimited = true;
+        return true;
+    }
+    state.candidates.push({ score, NodeKey(node) });
+    return true;
+}
+
+// 候補を点数の高い順に分割していく。バランスのために粗い隣も一緒に分けるので、予算 (パッチ数) に収まるかを先にまとめて判定する。
+// 子の点数を求められないときは false。
+bool SplitByScore(const SelectionContext& context, RefinementState& state)
+{
+    const auto& settings = context.settings;
+    auto& leaves = state.leaves;
+    std::unordered_set<uint64_t> planned;
+    std::vector<Node> parents;
+    while (!state.candidates.empty()) {
+        const Candidate candidate = state.candidates.top();
+        state.candidates.pop();
+        const auto found = leaves.find(candidate.key);
+        if (found == leaves.end()) {
+            continue;
+        }
+        planned.clear();
+        PlanBalancedSplit(leaves, settings.maxDepth, found->second, planned);
+        if (leaves.size() + planned.size() * 3u > settings.maxPatches) {
+            state.result.qualityLimited = true;
+            continue;
+        }
+        // 計画は既存 leaf だけを含む。順序に依らず同じ四分割となり、可視外の境界も維持する。
+        parents.clear();
+        parents.reserve(planned.size());
+        for (uint64_t key : planned) {
+            parents.push_back(leaves.at(key));
+        }
+        for (const Node& parent : parents) {
+            leaves.erase(NodeKey(parent));
+            for (uint32_t z = 0; z < 2; ++z) {
+                for (uint32_t x = 0; x < 2; ++x) {
+                    const Node child{ parent.depth + 1u, parent.x * 2u + x, parent.z * 2u + z };
+                    leaves.emplace(NodeKey(child), child);
+                    if (!ScheduleRefinement(context, state, child)) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// 残った葉を、見えるものだけパッチにし、境界の情報を付けて出力する。最後にキー順に並べ、毎回同じ順序にする。
+void CollectOutputPatches(const SelectionContext& context, RefinementState& state)
+{
+    auto& result = state.result;
+    result.patches.reserve(state.leaves.size());
+    for (const auto& [key, node] : state.leaves) {
+        SurfacePatch patch = MakePatch(context, node);
+        if (!context.view.includeCulledPatches && !Visible(context.surface, patch, context.view)) {
+            continue;
+        }
+        ResolveBoundaries(context, state.leaves, node, patch);
+        result.patches.push_back(std::move(patch));
+    }
+    std::sort(result.patches.begin(), result.patches.end(), [](const SurfacePatch& a, const SurfacePatch& b) {
+        return NodeKey({ a.depth, a.x, a.z }) < NodeKey({ b.depth, b.x, b.z });
+    });
+}
+
 }
 
 // パッチが視錐台に入るかを返す (外から使うための窓口)。
@@ -504,92 +609,21 @@ bool SelectSurfacePatches(const SurfacePatchSurface& surface, const SurfacePatch
     // 選択に使う値をそろえる。深度ごとのセル幅は、ワールドでの長さ (軸の拡大率を含む) で求める。
     SelectionContext context{ surface, settings, view, surface.localMax - surface.localMin,
         view.cameraForward.Normalized() };
-    const float cells = static_cast<float>(settings.cellsPerPatch);
-    const math::Vector2 rootCell{
-        context.extent.x / cells * Axis(surface.worldMatrix, 0).Length(),
-        context.extent.y / cells * Axis(surface.worldMatrix, 2).Length()
-    };
-    if (!math::IsFinite(rootCell)) {
+    if (!FillCellSizes(context)) {
         return false;
-    }
-    for (uint32_t depth = 0; depth <= settings.maxDepth; ++depth) {
-        context.cellSizes[depth] = rootCell * (1.0f / static_cast<float>(1u << depth));
     }
     const Node root{};
-    SurfacePatchSelection result;
-    LeafMap leaves;
-    leaves.reserve(settings.maxPatches);
-    leaves.emplace(NodeKey(root), root);
-    // 分割の候補を、点数の高い順に取り出せる優先度つきキューに入れる。
-    std::priority_queue<Candidate> candidates;
-    // ノードの点数を調べ、細かくする必要があれば候補に入れる。最大深度に達していたら、これ以上分けられないので品質制限の印だけ立てる。
-    auto schedule = [&](const Node& node) {
-        double score = 0.0;
-        if (!RefinementScore(context, MakePatch(context, node), score)) {
-            return false;
-        }
-        if (score <= 1.0) {
-            return true;
-        }
-        if (node.depth >= settings.maxDepth) {
-            result.qualityLimited = true;
-            return true;
-        }
-        candidates.push({ score, NodeKey(node) });
-        return true;
-    };
-    if (!schedule(root)) {
+    RefinementState state;
+    state.leaves.reserve(settings.maxPatches);
+    state.leaves.emplace(NodeKey(root), root);
+    if (!ScheduleRefinement(context, state, root)) {
         return false;
     }
-    std::unordered_set<uint64_t> planned;
-    std::vector<Node> parents;
-    // 候補を点数の高い順に分割していく。バランスのために粗い隣も一緒に分けるので、予算 (パッチ数) に収まるかを先にまとめて判定する。
-    while (!candidates.empty()) {
-        const Candidate candidate = candidates.top();
-        candidates.pop();
-        const auto found = leaves.find(candidate.key);
-        if (found == leaves.end()) {
-            continue;
-        }
-        planned.clear();
-        PlanBalancedSplit(leaves, settings.maxDepth, found->second, planned);
-        if (leaves.size() + planned.size() * 3u > settings.maxPatches) {
-            result.qualityLimited = true;
-            continue;
-        }
-        // 計画は既存 leaf だけを含む。順序に依らず同じ四分割となり、可視外の境界も維持する。
-        parents.clear();
-        parents.reserve(planned.size());
-        for (uint64_t key : planned) {
-            parents.push_back(leaves.at(key));
-        }
-        for (const Node& parent : parents) {
-            leaves.erase(NodeKey(parent));
-            for (uint32_t z = 0; z < 2; ++z) {
-                for (uint32_t x = 0; x < 2; ++x) {
-                    const Node child{ parent.depth + 1u, parent.x * 2u + x, parent.z * 2u + z };
-                    leaves.emplace(NodeKey(child), child);
-                    if (!schedule(child)) {
-                        return false;
-                    }
-                }
-            }
-        }
+    if (!SplitByScore(context, state)) {
+        return false;
     }
-    // 残った葉を、見えるものだけパッチにし、境界の情報を付けて出力する。最後にキー順に並べ、毎回同じ順序にする。
-    result.patches.reserve(leaves.size());
-    for (const auto& [key, node] : leaves) {
-        SurfacePatch patch = MakePatch(context, node);
-        if (!view.includeCulledPatches && !Visible(surface, patch, view)) {
-            continue;
-        }
-        ResolveBoundaries(context, leaves, node, patch);
-        result.patches.push_back(std::move(patch));
-    }
-    std::sort(result.patches.begin(), result.patches.end(), [](const SurfacePatch& a, const SurfacePatch& b) {
-        return NodeKey({ a.depth, a.x, a.z }) < NodeKey({ b.depth, b.x, b.z });
-    });
-    out = std::move(result);
+    CollectOutputPatches(context, state);
+    out = std::move(state.result);
     return true;
 }
 

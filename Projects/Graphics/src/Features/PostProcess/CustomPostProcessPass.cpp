@@ -303,6 +303,142 @@ void ExecuteCustomPostProcessPass(const RenderViewInputs& ctx, uint32_t customIn
     }
 }
 
+namespace {
+
+/// @brief HDR 段のカスタム効果 1 つを描くのに必要な、決定済みの入力。
+struct HdrCustomPassParams {
+    const RenderViewInputs& ctx; ///< ビューの入力 (描画命令・資源・ハンドル)。
+    const renderer::CustomPostProcessSettings& custom; ///< 描く効果の設定。
+    const ResolvedCustomPass& resolved; ///< 解決済みのシェーダーと材質。
+    renderer::ResourceHandle<renderer::RenderTargetTag> scratchA; ///< 作業用テクスチャ 1 枚目 (退避・縮小コピーの先)。
+    renderer::ResourceHandle<renderer::RenderTargetTag> scratchB; ///< 作業用テクスチャ 2 枚目 (縮小反復の相手)。
+    int iterations = 1; ///< 反復の回数 (上限と下限で挟み済み)。
+    bool replaces = false; ///< 置き換え (OPAQUE ブレンド) かどうか。
+};
+
+// 色をそのままコピーする全画面描画を送る (退避や縮小コピーに使う)。描画先は呼び出し側が先に設定しておく。
+void SubmitColorCopy(const RenderViewInputs& ctx, renderer::ResourceHandle<renderer::TextureTag> source)
+{
+    renderer::DrawCall copyDC;
+    copyDC.shader = ctx.handles.copyColorShader;
+    copyDC.pipelineState = ctx.handles.postprocPSO;
+    copyDC.vertexCount = 3;
+    copyDC.textures[srv::POST_COLOR] = source;
+    ctx.commands.Submit(copyDC, ctx.resources);
+}
+
+// 縮小しない場合: 反復の回数ぶん、実寸の HDR へ直接描く。置き換えのときは、反復ごとに今の HDR を作業用へ退避してから描き戻す。
+void ExecuteHdrPassFullSize(const HdrCustomPassParams& p)
+{
+    const RenderViewInputs& ctx = p.ctx;
+    auto& h = ctx.handles;
+    auto& r = ctx.commands;
+    auto& resources = ctx.resources;
+    for (int i = 0; i < p.iterations; ++i) {
+        const PostProcCB postData =
+            MakeCustomPostProcCB(p.custom, {ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, i, p.iterations});
+        resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
+
+        // 置き換えのときは、今の HDR を作業用テクスチャへコピーして退避し、それを読みながら HDR へ書き戻す (同じテクスチャを読みながら書けないため)。
+        // 置き換えるなら «今の HDR» を退避してから描き戻す。
+        if (p.replaces) {
+            r.SetRenderTarget(p.scratchA, resources);
+            SubmitColorCopy(ctx, resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0));
+        }
+
+        r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+        renderer::DrawCall dc;
+        dc.shader = p.resolved.shader;
+        dc.pipelineState = CustomPassPSO(ctx, p.resolved.blendMode);
+        dc.vertexCount = 3;
+        dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
+        if (p.replaces) {
+            dc.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(p.scratchA, 0);
+        }
+        BindMaterial(dc, p.resolved, resources);
+        BindDeclaredInputs(dc, ctx, p.custom.inputs, false);
+        r.Submit(dc, resources);
+    }
+}
+
+// 縮小する場合: 作業用 2 枚を透明な黒で消してから、(1) 縮小コピー、(2) 縮小した画像で反復、(3) 実寸へ拡大合成、の順に行う。
+void ExecuteHdrPassReduced(const HdrCustomPassParams& p, int downscale)
+{
+    const RenderViewInputs& ctx = p.ctx;
+    auto& h = ctx.handles;
+    auto& r = ctx.commands;
+    auto& resources = ctx.resources;
+    const auto scratchA = p.scratchA;
+    const auto scratchB = p.scratchB;
+    const int iterations = p.iterations;
+
+    // 縮小後の大きさ (最小 1)。
+    const uint32_t reducedW = (std::max)(1u, ctx.width  / static_cast<uint32_t>(downscale));
+    const uint32_t reducedH = (std::max)(1u, ctx.height / static_cast<uint32_t>(downscale));
+    // 倍率は «縮小後の画素数 / 実寸の画素数» で縦横別に出す。1/downscale だと割り切れない解像度で
+    // 有効範囲の外 (クリアした 0) まで読み、右端と下端が暗くなる。
+    // 縮小後の有効範囲の割合 (縮小した画素数 / 実寸の画素数)。縦横を別々に出す。
+    const float    uvScaleX = static_cast<float>(reducedW) / static_cast<float>((std::max)(ctx.width, 1u));
+    const float    uvScaleY = static_cast<float>(reducedH) / static_cast<float>((std::max)(ctx.height, 1u));
+
+    // 縮小して走る。入力を縮小コピー → 反復 → 実寸へ拡大合成。縮小側を先に消すのは、
+    // 加算合成で書かれていない画素は「足さない」でなければならず、前フレームの残りが
+    // 入っているとその分がそのまま光ってしまうため。
+    r.SetRenderTarget(scratchA, resources);
+    r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+    r.SetRenderTarget(scratchB, resources);
+    r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
+
+    {
+        // (1) 入力の縮小コピー。ビューポート (描画する範囲) を縮小後の大きさに設定し、全画面を読んで小さく書く。
+        // 入力の縮小コピー。UV は 0..1 のまま全画面を読み、小さいビューポートへ書く。
+        const PostProcCB postData =
+            MakeCustomPostProcCB(p.custom, {ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, 0, iterations});
+        resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
+        r.SetRenderTarget(scratchA, resources);
+        r.SetViewport(0, 0, reducedW, reducedH);
+        SubmitColorCopy(ctx, resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0));
+    }
+
+    // (2) 反復。毎回、前の結果 (source) を読み、もう片方 (target) へ書く。2 枚を交互に使う。
+    auto source = scratchA;
+    for (int i = 0; i < iterations; ++i) {
+        const auto target = (source == scratchA) ? scratchB : scratchA;
+        const PostProcCB postData =
+            MakeCustomPostProcCB(p.custom, {ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, i, iterations});
+        resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
+
+        r.SetRenderTarget(target, resources);
+        r.SetViewport(0, 0, reducedW, reducedH);
+
+        renderer::DrawCall dc;
+        dc.shader = p.resolved.shader;
+        // 縮小側は必ず置き換えで書く。加算するかどうかは最後の合成で決まる。
+        dc.pipelineState = h.postprocPSO;
+        dc.vertexCount = 3;
+        dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
+        dc.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(source, 0);
+        BindMaterial(dc, p.resolved, resources);
+        BindDeclaredInputs(dc, ctx, p.custom.inputs, false);
+        r.Submit(dc, resources);
+
+        source = target;
+    }
+
+    // (3) 実寸の HDR へ拡大して合成する。ここで初めて blendMode が効く。
+    // 実寸へ戻す。ここで初めて blendMode が効く (加算ならこの 1 枚を足す)。
+    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
+    renderer::DrawCall composeDC;
+    composeDC.shader = h.customComposeShader;
+    composeDC.pipelineState = CustomPassPSO(ctx, p.resolved.blendMode);
+    composeDC.vertexCount = 3;
+    composeDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
+    composeDC.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(source, 0);
+    r.Submit(composeDC, resources);
+}
+
+} // namespace
+
 void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
 {
     // HDR 段 (トーンマップより前) のカスタム効果を 1 つ実行する。書いた値はそのままブルームや露出に流れる。
@@ -320,9 +456,6 @@ void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
     if (!resolved.IsValid()) {
         return;
     }
-
-    auto& r = ctx.commands;
-    auto& resources = ctx.resources;
 
     // 置き換え (OPAQUE ブレンド) か、反復回数、縮小倍率を決める。上限と下限で挟んで、極端な値でも壊れないようにする。
     const bool replaces   = IsOpaqueBlend(resolved.blendMode);
@@ -344,109 +477,12 @@ void ExecuteCustomHdrPass(const RenderViewInputs& ctx, uint32_t customIndex)
         return;
     }
 
-    // 縮小後の大きさ (最小 1)。
-    const uint32_t reducedW = (std::max)(1u, ctx.width  / static_cast<uint32_t>(downscale));
-    const uint32_t reducedH = (std::max)(1u, ctx.height / static_cast<uint32_t>(downscale));
-    // 倍率は «縮小後の画素数 / 実寸の画素数» で縦横別に出す。1/downscale だと割り切れない解像度で
-    // 有効範囲の外 (クリアした 0) まで読み、右端と下端が暗くなる。
-    // 縮小後の有効範囲の割合 (縮小した画素数 / 実寸の画素数)。縦横を別々に出す。
-    const float    uvScaleX = static_cast<float>(reducedW) / static_cast<float>((std::max)(ctx.width, 1u));
-    const float    uvScaleY = static_cast<float>(reducedH) / static_cast<float>((std::max)(ctx.height, 1u));
-
-    // 色をそのままコピーする全画面描画を送るラムダ (退避や縮小コピーに使う)。
-    const auto drawCopy = [&](renderer::ResourceHandle<renderer::TextureTag> source) {
-        renderer::DrawCall copyDC;
-        copyDC.shader = h.copyColorShader;
-        copyDC.pipelineState = h.postprocPSO;
-        copyDC.vertexCount = 3;
-        copyDC.textures[srv::POST_COLOR] = source;
-        r.Submit(copyDC, resources);
-    };
-
+    const HdrCustomPassParams params{ctx, custom, resolved, scratchA, scratchB, iterations, replaces};
     if (!reduced) {
-        for (int i = 0; i < iterations; ++i) {
-            const PostProcCB postData =
-                MakeCustomPostProcCB(custom, {ctx.time, ctx.width, ctx.height, 1.0f, 1.0f, i, iterations});
-            resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
-
-            // 置き換えのときは、今の HDR を作業用テクスチャへコピーして退避し、それを読みながら HDR へ書き戻す (同じテクスチャを読みながら書けないため)。
-            // 置き換えるなら «今の HDR» を退避してから描き戻す。
-            if (replaces) {
-                r.SetRenderTarget(scratchA, resources);
-                drawCopy(resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0));
-            }
-
-            r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-            renderer::DrawCall dc;
-            dc.shader = resolved.shader;
-            dc.pipelineState = CustomPassPSO(ctx, resolved.blendMode);
-            dc.vertexCount = 3;
-            dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
-            if (replaces) {
-                dc.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(scratchA, 0);
-            }
-            BindMaterial(dc, resolved, resources);
-            BindDeclaredInputs(dc, ctx, custom.inputs, false);
-            r.Submit(dc, resources);
-        }
+        ExecuteHdrPassFullSize(params);
         return;
     }
-
-    // 縮小する場合: 作業用 2 枚を透明な黒で消してから、(1) 縮小コピー、(2) 縮小した画像で反復、(3) 実寸へ拡大合成、の順に行う。
-    // 縮小して走る。入力を縮小コピー → 反復 → 実寸へ拡大合成。縮小側を先に消すのは、
-    // 加算合成で書かれていない画素は「足さない」でなければならず、前フレームの残りが
-    // 入っているとその分がそのまま光ってしまうため。
-    r.SetRenderTarget(scratchA, resources);
-    r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
-    r.SetRenderTarget(scratchB, resources);
-    r.Clear({ 0.0f, 0.0f, 0.0f, 0.0f });
-
-    {
-        // (1) 入力の縮小コピー。ビューポート (描画する範囲) を縮小後の大きさに設定し、全画面を読んで小さく書く。
-        // 入力の縮小コピー。UV は 0..1 のまま全画面を読み、小さいビューポートへ書く。
-        const PostProcCB postData =
-            MakeCustomPostProcCB(custom, {ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, 0, iterations});
-        resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
-        r.SetRenderTarget(scratchA, resources);
-        r.SetViewport(0, 0, reducedW, reducedH);
-        drawCopy(resources.RenderTargets().GetColorTexture(ctx.Res().Target(resname::HDR), 0));
-    }
-
-    // (2) 反復。毎回、前の結果 (source) を読み、もう片方 (target) へ書く。2 枚を交互に使う。
-    auto source = scratchA;
-    for (int i = 0; i < iterations; ++i) {
-        const auto target = (source == scratchA) ? scratchB : scratchA;
-        const PostProcCB postData =
-            MakeCustomPostProcCB(custom, {ctx.time, reducedW, reducedH, uvScaleX, uvScaleY, i, iterations});
-        resources.Update(h.postprocCB, &postData, sizeof(PostProcCB));
-
-        r.SetRenderTarget(target, resources);
-        r.SetViewport(0, 0, reducedW, reducedH);
-
-        renderer::DrawCall dc;
-        dc.shader = resolved.shader;
-        // 縮小側は必ず置き換えで書く。加算するかどうかは最後の合成で決まる。
-        dc.pipelineState = h.postprocPSO;
-        dc.vertexCount = 3;
-        dc.constantBuffers[cb::POSTPROC] = h.postprocCB;
-        dc.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(source, 0);
-        BindMaterial(dc, resolved, resources);
-        BindDeclaredInputs(dc, ctx, custom.inputs, false);
-        r.Submit(dc, resources);
-
-        source = target;
-    }
-
-    // (3) 実寸の HDR へ拡大して合成する。ここで初めて blendMode が効く。
-    // 実寸へ戻す。ここで初めて blendMode が効く (加算ならこの 1 枚を足す)。
-    r.SetRenderTarget(ctx.Res().Target(resname::HDR), resources);
-    renderer::DrawCall composeDC;
-    composeDC.shader = h.customComposeShader;
-    composeDC.pipelineState = CustomPassPSO(ctx, resolved.blendMode);
-    composeDC.vertexCount = 3;
-    composeDC.constantBuffers[cb::POSTPROC] = h.postprocCB;
-    composeDC.textures[srv::POST_COLOR] = resources.RenderTargets().GetColorTexture(source, 0);
-    r.Submit(composeDC, resources);
+    ExecuteHdrPassReduced(params, downscale);
 }
 
 }

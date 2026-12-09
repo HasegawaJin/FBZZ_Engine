@@ -660,21 +660,13 @@ void RenderResources::OnRenderTargetReleased(ResourceHandle<RenderTargetTag> out
         ReleaseView(key);
     }
 }
-void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandles& handles)
-{
-    // ビューの資源と、機能ごとの持ち主 (影・ポストプロセスなど) の資源を、描画パスが使う共有ハンドル表 (RenderPassHandles) へ書き込む。
-    // パスは所有者を知らなくても、この表からテクスチャやバッファのハンドルを取り出せる。
-    // 呼ばれる時期: ビューの描画の準備で、毎フレーム。
-    auto& resources = Manager();
-    if (!resources.Get(view.gbufferMaterialCB)) {
-        view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
-    }
-    handles.gbufferMaterialCB = view.gbufferMaterialCB;
+namespace {
 
-    // 機能ごとの持ち主が持つ非所有ハンドルを、このビューの RenderPassHandles へ書く。
-    // 持ち主はここで引いた時点で資源を作る。Reset の後は持ち主が作り直しているので、世代は見ない。
+// 機能ごとの持ち主 (影・ポストプロセスなど) を引き、ハンドル表へ書かせる。持ち主は引いた時点で資源を作る。
+// Reset の後は持ち主が作り直しているので、世代は見ない。
+void BindOwnedSystemHandles(ResourceManager& resources, RenderPassHandles& handles)
+{
     ResourceLifetime& lifetime = resources.Lifetime();
-    // 各機能の持ち主を引き、ハンドル表へ書かせる。持ち主は引いた時点で資源を作る。
     lifetime.AcquireOwnedSystem<CommonRenderResources>().Bind(handles);
     lifetime.AcquireOwnedSystem<ShadowResources>().Bind(handles);
     lifetime.AcquireOwnedSystem<ProbeCaptureResources>().Bind(handles);
@@ -690,46 +682,24 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     lifetime.AcquireOwnedSystem<DecalResources>().Bind(handles);
     lifetime.AcquireOwnedSystem<ParticleResources>().Bind(handles);
     lifetime.AcquireOwnedSystem<TrailResources>().Bind(handles);
-    // 長い名前を短くするための参照 (別名)。
-    auto& hdrRT                   = view.hdr;
-    auto& ldrRT                   = view.ldr;
-    auto& selectionMaskRT         = view.selectionMask;
-    auto& outlineRT               = view.outline;
-    auto& objectMaskRT           = view.objectMask;
-    auto& customPostProcessRT     = view.customPostProcess;
-    auto& upscaleSrcRT            = view.upscaleSrc;
-    auto& gbufferRT               = view.gbuffer;
-    auto& velocityRT              = view.velocity;
-    auto& decalDepthRT            = view.decalDepth;
-    auto& decalMaskRT             = view.decalMask;
-    auto& bloomHalf               = view.bloomHalf;
-    auto& bloomFull               = view.bloomFull;
-    auto& ssaoRaw                 = view.ssaoRaw;
-    auto& ssaoBlur                = view.ssaoBlur;
-    auto& ssrResult               = view.ssrResult;
-    auto& volumetricResult        = view.volumetricResult;
-    auto& motionBlurResult        = view.motionBlurResult;
-    auto& gtaoRaw                 = view.gtaoRaw;
-    auto& gtaoBlur                = view.gtaoBlur;
-    auto& contactShadowResult     = view.contactShadowResult;
-    uint32_t& sHdrW               = view.width;
-    uint32_t& sHdrH               = view.height;
-    auto& advancedGraphicsCB = view.advancedGraphicsCB;
-    // RenderPassHandles を組み立て
+}
 
+// ビューが持つレンダーターゲット (ポストプロセス・ブルーム・水・雲・パーティクル・コースティクス) と、露出の資源のハンドルを渡す。
+void BindViewTargetHandles(RenderViewResources& view, RenderPassHandles& handles)
+{
     // selectionMaskRT / outlineRT はハンドルを配らない。
     // 名前 ("SelectionMask" / "Outline") から res.Target() で引く (登録簿を参照)。
     // ブルームのミップ連鎖の各段のハンドルと大きさ (1/2, 1/4, ... 最小 1) を渡す。
-    handles.customPostProcessRT[0] = customPostProcessRT[0];
-    handles.customPostProcessRT[1] = customPostProcessRT[1];
+    handles.customPostProcessRT[0] = view.customPostProcess[0];
+    handles.customPostProcessRT[1] = view.customPostProcess[1];
     for (uint32_t i = 0; i < kBloomMipCount; ++i) {
         handles.bloomChain[i]     = view.bloomChain[i];
         handles.bloomUpChain[i]   = view.bloomUpChain[i];
-        handles.bloomChainWidth[i]  = (std::max)(1u, sHdrW / (2u << i));
-        handles.bloomChainHeight[i] = (std::max)(1u, sHdrH / (2u << i));
+        handles.bloomChainWidth[i]  = (std::max)(1u, view.width / (2u << i));
+        handles.bloomChainHeight[i] = (std::max)(1u, view.height / (2u << i));
     }
-    handles.bloomHalf         = bloomHalf;
-    handles.ssaoRaw           = ssaoRaw;
+    handles.bloomHalf         = view.bloomHalf;
+    handles.ssaoRaw           = view.ssaoRaw;
     handles.waterMediumAtlasRT = &view.waterMediumAtlasRT;
     handles.waterInterfaceRT = &view.waterInterfaceRT;
     handles.exposureHistogram   = view.exposureHistogram;
@@ -743,7 +713,11 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     handles.particleOverdrawRT   = &view.particleOverdrawRT;
     handles.particleReactiveRT   = &view.particleReactiveRT;
     handles.causticsDepthRT      = &view.causticsDepthRT;
+}
 
+// フロクセル霧の散乱ボリュームのハンドルを渡す。
+void BindFroxelHandles(RenderViewResources& view, RenderPassHandles& handles)
+{
     // 散乱ボリュームは 2 枚をフレームごとに入れ替える。Inject が scatter へ書きながら
     // history を読むので、同じテクスチャを UAV と SRV に同時に張れない。
     // 向きもビュー別。static だと 1 フレームに 2 回反転し、互いの履歴を読み合う。
@@ -754,25 +728,49 @@ void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandl
     handles.froxelScatterHistory = view.froxelState.ping
                                      ? view.froxelScatterHistory : view.froxelScatter;
     handles.froxelIntegrated  = view.froxelIntegrated;
-    handles.decalMaskRT       = decalMaskRT;
+}
+
+// 拡張グラフィックス・SSR・体積光・モーションブラー・GTAO の資源のハンドルを渡す。TAA の履歴はそのクラスに任せる。
+void BindAdvancedGraphicsHandles(RenderViewResources& view, RenderPassHandles& handles)
+{
+    handles.decalMaskRT       = view.decalMask;
     handles.lightProbeSH[0]             = {};
     handles.lightProbeSH[1]             = {};
     handles.lightProbeVisibility[0]     = {};
     handles.lightProbeVisibility[1]     = {};
 
     // Advanced Graphics ハンドルを passHandles に束縛
-    // 拡張グラフィックス・SSR・体積光・モーションブラー・GTAO の資源のハンドルを渡す。TAA の履歴はそのクラスに任せる。
-    handles.advancedGraphicsCB   = advancedGraphicsCB;
+    handles.advancedGraphicsCB   = view.advancedGraphicsCB;
     // SSR
-    handles.ssrResult            = ssrResult;
+    handles.ssrResult            = view.ssrResult;
     // Volumetric Lighting
-    handles.volumetricResult     = volumetricResult;
+    handles.volumetricResult     = view.volumetricResult;
     // TAA (ping-pong)
     view.taa.Bind(handles);
     // Motion Blur
-    handles.motionBlurResult     = motionBlurResult;
+    handles.motionBlurResult     = view.motionBlurResult;
     // GTAO
-    handles.gtaoRaw              = gtaoRaw;
+    handles.gtaoRaw              = view.gtaoRaw;
+}
+
+} // namespace
+
+void RenderResources::BindPassHandles(RenderViewResources& view, RenderPassHandles& handles)
+{
+    // ビューの資源と、機能ごとの持ち主 (影・ポストプロセスなど) の資源を、描画パスが使う共有ハンドル表 (RenderPassHandles) へ書き込む。
+    // パスは所有者を知らなくても、この表からテクスチャやバッファのハンドルを取り出せる。
+    // 呼ばれる時期: ビューの描画の準備で、毎フレーム。
+    auto& resources = Manager();
+    if (!resources.Get(view.gbufferMaterialCB)) {
+        view.gbufferMaterialCB = resources.Buffers().CreateConstant(96);
+    }
+    handles.gbufferMaterialCB = view.gbufferMaterialCB;
+
+    // 機能ごとの持ち主が持つ非所有ハンドルを、このビューの RenderPassHandles へ書く。
+    BindOwnedSystemHandles(resources, handles);
+    BindViewTargetHandles(view, handles);
+    BindFroxelHandles(view, handles);
+    BindAdvancedGraphicsHandles(view, handles);
 }
 
 }

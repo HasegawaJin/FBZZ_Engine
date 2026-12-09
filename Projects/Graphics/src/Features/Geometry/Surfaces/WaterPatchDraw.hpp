@@ -125,6 +125,25 @@ public:
 private:
     [[nodiscard]] bool VisitClusters(const WaterPatchSink& submit);
     void VisitAdaptivePatches(const WaterPatchSink& submit);
+    /// @brief クラスターの階層を後ろから見て、描くクラスターを選ぶ (視錐台・遮蔽・誤差で飛ばす)。
+    /// @param[out] selected 選んだクラスター。
+    /// @param[out] selectedFineIndices 選んだ葉 (最も細かいクラスター) の索引数の合計。
+    void SelectClusters(std::vector<const WaterSurfaceCluster*>& selected, uint32_t& selectedFineIndices);
+    /// @brief 選んだクラスターを位置順に並べ、隣り合うものを 1 つの範囲にまとめて提出する。
+    /// @param[in] submit パッチごとのコールバック。
+    /// @param[in,out] selected 選んだクラスター (並べ替える)。
+    /// @param[in] vertexBuffer 描く頂点バッファー。
+    /// @param[in] patch 境界を渡すもとのパッチ。
+    void SubmitClusterRanges(const WaterPatchSink& submit, std::vector<const WaterSurfaceCluster*>& selected,
+        ResourceHandle<BufferTag> vertexBuffer, const RenderWaterPatch& patch);
+    /// @brief パッチ自動調整 (LOD) で選んだパッチを、可視判定しながら提出する。
+    /// @param[in] submit パッチごとのコールバック。
+    /// @param[in] selection 選択結果。
+    /// @param[in] surface 選択に使った水面の情報。
+    /// @param[in] view 可視判定に使う視点の情報。
+    /// @param[in] patchLod パッチ分割の設定。
+    void SubmitAdaptivePatches(const WaterPatchSink& submit, const SurfacePatchSelection& selection,
+        const SurfacePatchSurface& surface, const SurfacePatchView& view, const SurfacePatchLodSettings& patchLod);
     void VisitChunks(const WaterPatchSink& submit);
     [[nodiscard]] bool IsOccluded(const math::Vector3& low, const math::Vector3& high, float margin = 0.0f,
         bool includedInStatistics = true);

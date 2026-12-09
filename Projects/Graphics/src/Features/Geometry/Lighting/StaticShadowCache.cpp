@@ -100,6 +100,103 @@ std::array<uint64_t, kMaxShadowCascades> StaticShadowContentKeys(const RenderVie
     return keys;
 }
 
+// ビューごとの、静的キャスターの署名の合計と個数。署名は足し算なので、キャスターの並び順が変わっても結果は変わらない。
+struct PunctualMeshSignatures {
+    std::array<uint64_t, kMaxPunctualShadows> keys{}; ///< ビューごとの、映る静的メッシュの署名の合計。
+    std::array<uint32_t, kMaxPunctualShadows> counts{}; ///< ビューごとの、映る静的メッシュの数。
+};
+
+// 静的深度のキャッシュを作る対象のビュー (キャッシュ指定があり、タイルの大きさが 0 でないもの) を、ビットマスクにまとめる。
+uint32_t PunctualEnabledViewMask(std::span<const PunctualShadowView> views)
+{
+    uint32_t enabledMask = 0;
+    for (size_t index = 0; index < views.size(); ++index) {
+        if (views[index].cacheStaticDepth && views[index].viewportSize != 0) {
+            enabledMask |= 1u << index;
+        }
+    }
+    return enabledMask;
+}
+
+// 範囲に入った静的キャスターの署名をビューへ集約する。列挙順の変化では深度を作り直さない。
+// 内容のバージョンが 0 のバッファーを持つキャスターは、内容が確定していないので punctualCache を落とす。
+PunctualMeshSignatures CollectPunctualMeshSignatures(ResourceManager& resources, std::vector<ShadowCaster>& casters,
+                                                     uint32_t enabledMask)
+{
+    // ラスタ抽出はバッファ内容版を読まない。静的候補だけをまとめて照会し、RHI との同期を一度にする。
+    std::vector<ShadowCaster*> candidates;
+    std::vector<ResourceHandle<BufferTag>> buffers;
+    for (auto& caster : casters) {
+        if (caster.punctualCache && (caster.punctualMask & enabledMask) != 0) {
+            candidates.push_back(&caster);
+            buffers.push_back(caster.vertexBuffer);
+            buffers.push_back(caster.indexBuffer);
+        }
+    }
+    // 候補メッシュのバッファーの状態 (内容のバージョン) を、まとめて 1 回で問い合わせる。1 つずつ聞くより RHI との同期が少なくて済む。
+    std::vector<BufferResourceState> states(buffers.size());
+    resources.Buffers().GetStates(buffers, states);
+
+    PunctualMeshSignatures signatures;
+    // 候補の署名をビューごとに集計する。
+    for (size_t candidateIndex = 0; candidateIndex < candidates.size(); ++candidateIndex) {
+        auto& caster = *candidates[candidateIndex];
+        const uint64_t vertexVersion = states[candidateIndex * 2].contentVersion;
+        const uint64_t indexVersion = states[candidateIndex * 2 + 1].contentVersion;
+        // 内容のバージョンが 0 のバッファーは、内容が確定していないので、キャッシュ対象から外す。
+        if (vertexVersion == 0 || indexVersion == 0) {
+            caster.punctualCache = false;
+            continue;
+        }
+        uint32_t mask = caster.punctualMask & enabledMask;
+        const uint64_t key = StaticMeshContentKey(caster, vertexVersion, indexVersion);
+        // この caster が映る各ビューへ署名と個数を足す。署名は足し算なので、並び順が変わっても結果は変わらない。最下位の立っているビットを順に取り出して処理する。
+        while (mask != 0) {
+            const auto index = std::countr_zero(mask);
+            signatures.keys[index] += key;
+            ++signatures.counts[index];
+            mask &= mask - 1;
+        }
+    }
+    return signatures;
+}
+
+// タイルの署名。シーンの世代・シェーダーのバージョン・タイルの位置と大きさ・光の行列・映る静的メッシュの署名をすべて混ぜる。
+uint64_t PunctualTileContentKey(const RenderViewInputs& ctx, const PunctualShadowView& view,
+                                uint64_t meshKey, uint32_t meshCount)
+{
+    uint64_t key = CONTENT_HASH_OFFSET;
+    AppendContentHash(key, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0);
+    AppendContentHash(key, ctx.resources.Shaders().Version());
+    AppendContentHash(key, view.viewportX);
+    AppendContentHash(key, view.viewportY);
+    AppendContentHash(key, view.viewportSize);
+    AppendContentHash(key, std::bit_cast<uint32_t>(view.texelAngularSize));
+    AppendMatrixContentHash(key, view.viewProjection);
+    AppendContentHash(key, meshKey);
+    AppendContentHash(key, meshCount);
+    return key;
+}
+
+// 1 つのビューのタイルへ、静的な物体だけの深度を描き直す。タイルの領域だけ深度をクリアして、光のカメラ定数を書く。
+void RedrawStaticPunctualTile(const RenderViewInputs& ctx, RenderPassOutputs& out,
+                              ResourceHandle<RenderTargetTag> atlas, std::vector<ShadowCaster>& casters,
+                              const PunctualShadowView& view, size_t viewIndex)
+{
+    FBZZ_PROFILE_SCOPE("PunctualStaticShadowCache::Update");
+    auto& resources = ctx.resources;
+    ctx.commands.SetRenderTarget(atlas, resources);
+    ctx.commands.SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+    ctx.commands.ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
+    PerFrameCB lightFrame{};
+    lightFrame.viewProjection = view.viewProjection;
+    lightFrame.view = view.view;
+    lightFrame.cameraPos = view.eyePos;
+    resources.Update(ctx.handles.frameCB, &lightFrame, sizeof(lightFrame));
+    EmitShadowCasters(ctx, out, casters, {static_cast<int>(viewIndex), true, view.viewProjection, view.viewportSize,
+        ShadowCasterFilter::STATIC_ONLY});
+}
+
 }
 
 ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ctx, RenderPassOutputs& out,
@@ -122,53 +219,13 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ct
     }
 
     // 範囲に入った静的キャスターの署名をタイルへ集約する。列挙順の変化では深度を作り直さない。
-    uint32_t enabledMask = 0;
-    for (size_t index = 0; index < views.size(); ++index) {
-        if (views[index].cacheStaticDepth && views[index].viewportSize != 0) {
-            enabledMask |= 1u << index;
-        }
-    }
-    // ラスタ抽出はバッファ内容版を読まない。静的候補だけをまとめて照会し、RHI との同期を一度にする。
-    std::vector<ShadowCaster*> candidates;
-    std::vector<ResourceHandle<BufferTag>> buffers;
-    for (auto& caster : casters) {
-        if (caster.punctualCache && (caster.punctualMask & enabledMask) != 0) {
-            candidates.push_back(&caster);
-            buffers.push_back(caster.vertexBuffer);
-            buffers.push_back(caster.indexBuffer);
-        }
-    }
-    // 候補メッシュのバッファーの状態 (内容のバージョン) を、まとめて 1 回で問い合わせる。1 つずつ聞くより RHI との同期が少なくて済む。
-    std::vector<BufferResourceState> states(buffers.size());
-    resources.Buffers().GetStates(buffers, states);
-
-    std::array<uint64_t, kMaxPunctualShadows> meshKeys{};
-    std::array<uint32_t, kMaxPunctualShadows> meshCounts{};
-    // 候補の署名をビューごとに集計する。
-    for (size_t candidateIndex = 0; candidateIndex < candidates.size(); ++candidateIndex) {
-        auto& caster = *candidates[candidateIndex];
-        const uint64_t vertexVersion = states[candidateIndex * 2].contentVersion;
-        const uint64_t indexVersion = states[candidateIndex * 2 + 1].contentVersion;
-        // 内容のバージョンが 0 のバッファーは、内容が確定していないので、キャッシュ対象から外す。
-        if (vertexVersion == 0 || indexVersion == 0) {
-            caster.punctualCache = false;
-            continue;
-        }
-        uint32_t mask = caster.punctualMask & enabledMask;
-        const uint64_t key = StaticMeshContentKey(caster, vertexVersion, indexVersion);
-        // この caster が映る各ビューへ署名と個数を足す。署名は足し算なので、並び順が変わっても結果は変わらない。最下位の立っているビットを順に取り出して処理する。
-        while (mask != 0) {
-            const auto index = std::countr_zero(mask);
-            meshKeys[index] += key;
-            ++meshCounts[index];
-            mask &= mask - 1;
-        }
-    }
+    const uint32_t enabledMask = PunctualEnabledViewMask(views);
+    const PunctualMeshSignatures signatures = CollectPunctualMeshSignatures(resources, casters, enabledMask);
 
     // タイル再割当・資源の更新・キャスター変更を検知した場合は先に静的深度を描き直す。
     for (size_t index = 0; index < views.size(); ++index) {
         // 静的な物体が 1 つも映らないビューは、キャッシュを作る意味が無い。
-        if (meshCounts[index] == 0) {
+        if (signatures.counts[index] == 0) {
             continue;
         }
         const auto& view = views[index];
@@ -179,30 +236,10 @@ ResourceHandle<TextureTag> PrepareStaticPunctualDepth(const RenderViewInputs& ct
         }
         const uint32_t physicalTile = tileY * PUNCTUAL_SHADOW_TILES_PER_SIDE + tileX;
         const uint32_t tileBit = 1u << physicalTile;
-        // タイルの署名。シーンの世代・シェーダーのバージョン・タイルの位置と大きさ・光の行列・映る静的メッシュの署名をすべて混ぜる。
-        uint64_t key = CONTENT_HASH_OFFSET;
-        AppendContentHash(key, ctx.renderInputs ? ctx.renderInputs->sceneGeneration : 0);
-        AppendContentHash(key, resources.Shaders().Version());
-        AppendContentHash(key, view.viewportX);
-        AppendContentHash(key, view.viewportY);
-        AppendContentHash(key, view.viewportSize);
-        AppendContentHash(key, std::bit_cast<uint32_t>(view.texelAngularSize));
-        AppendMatrixContentHash(key, view.viewProjection);
-        AppendContentHash(key, meshKeys[index]);
-        AppendContentHash(key, meshCounts[index]);
+        const uint64_t key = PunctualTileContentKey(ctx, view, signatures.keys[index], signatures.counts[index]);
         // 前回再利用してよい状態でない、または署名が前回と違うタイルは、静的な深度を描き直す。
         if ((cache.reuseMask & tileBit) == 0 || cache.contentKeys[physicalTile] != key) {
-            FBZZ_PROFILE_SCOPE("PunctualStaticShadowCache::Update");
-            ctx.commands.SetRenderTarget(atlas, resources);
-            ctx.commands.SetViewport(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
-            ctx.commands.ClearDepthRegion(view.viewportX, view.viewportY, view.viewportSize, view.viewportSize);
-            PerFrameCB lightFrame{};
-            lightFrame.viewProjection = view.viewProjection;
-            lightFrame.view = view.view;
-            lightFrame.cameraPos = view.eyePos;
-            resources.Update(ctx.handles.frameCB, &lightFrame, sizeof(lightFrame));
-            EmitShadowCasters(ctx, out, casters, {static_cast<int>(index), true, view.viewProjection, view.viewportSize,
-                ShadowCasterFilter::STATIC_ONLY});
+            RedrawStaticPunctualTile(ctx, out, atlas, casters, view, index);
             result.updateMask |= tileBit;
             result.contentKeys[physicalTile] = key;
         }

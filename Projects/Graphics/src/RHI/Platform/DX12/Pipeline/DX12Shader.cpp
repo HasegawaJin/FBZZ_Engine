@@ -209,6 +209,96 @@ private:
     Microsoft::WRL::ComPtr<IDxcIncludeHandler> m_default;  ///< DXC の既定のインクルードハンドラー。
 };
 
+// DXC のコンパイラーメッセージ (エラーと警告) を取り出して、ログと診断へ送る。コンパイルの成否 (HRESULT) を返す。
+// エラーならエラーログと診断 (エラー扱い) へ、警告なら警告ログと診断 (警告扱い) へ出す。メッセージが空なら何も出さない。
+HRESULT ReportDxcMessages(IDxcResult* result, const std::string& path, const char* entryPoint, const char* target)
+{
+    Microsoft::WRL::ComPtr<IDxcBlobUtf8> errors;
+    result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
+    HRESULT status = E_FAIL;
+    result->GetStatus(&status);
+    if (errors && errors->GetStringLength() > 0) {
+        const std::string message(errors->GetStringPointer(), errors->GetStringLength());
+        if (FAILED(status)) {
+            FBZZ_LOG_ERROR("DX12Shader: DXC compile failed %s (%s/%s)\n%s",
+                           path.c_str(), entryPoint, target, message.c_str());
+        }
+        else {
+            FBZZ_LOG_WARN("DX12Shader: DXC compile warning %s\n%s",
+                          path.c_str(), message.c_str());
+        }
+        ReportShaderCompileDiagnostic(path, entryPoint, target, message, FAILED(status));
+    }
+    return status;
+}
+
+// 保存先の CSO のパスを決める。すでにファイルがあればその場所へ、なければ HLSL のあるシェーダーのルート配下の同じ相対位置へ作る。
+// csoSavePath は呼び出し側が渡した保存先、resolved は解決済みの HLSL のパス。
+std::filesystem::path ResolveCsoOutputPath(const std::string& csoSavePath, const std::wstring& resolved)
+{
+    std::filesystem::path output = shader_dependency::ResolveExistingPath(
+        util::StringUtils::ToWide(csoSavePath));
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(output, error)) {
+        const std::filesystem::path sourcePath(resolved);
+        const std::filesystem::path resolvedShaderRoot =
+            shader_dependency::FindShaderRoot(sourcePath);
+        std::string normalized = csoSavePath;
+        std::replace(normalized.begin(), normalized.end(), '\\', '/');
+        std::string lower = normalized;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const std::string anchor = "shaders/";
+        const size_t anchorIndex = lower.find(anchor);
+        output = anchorIndex == std::string::npos
+            ? resolvedShaderRoot / std::filesystem::path(normalized).filename()
+            : resolvedShaderRoot / util::StringUtils::ToWide(
+                normalized.substr(anchorIndex + anchor.size()));
+    }
+    return output;
+}
+
+// CSO を書き出す。書き込みが完全に成功したときだけ、コンパイラーの版を記録する .compiler ファイルも書く。途中で失敗した CSO を新しいものとして扱わないため。
+void WriteCsoFile(const std::filesystem::path& output, const std::string& csoSavePath,
+                  const char* entryPoint, const char* target, IDxcBlob* code)
+{
+    std::error_code error;
+    std::filesystem::create_directories(output.parent_path(), error);
+    std::ofstream binary(output, std::ios::binary);
+    if (binary.is_open()) {
+        binary.write(static_cast<const char*>(code->GetBufferPointer()),
+                     static_cast<std::streamsize>(code->GetBufferSize()));
+        binary.flush();
+        if (binary.good()) {
+            std::ofstream stamp(output.wstring() + L".compiler", std::ios::binary);
+            stamp << runtimecontract::DXC_SIGNATURE << '|' << entryPoint << '|' << target
+                << "|FBZZ_BACKEND_DX12=1|HV2021\n";
+#if defined(_DEBUG)
+            stamp << "-Zi -Qembed_debug -Od";
+#else
+            stamp << "-O3";
+#endif
+        }
+        FBZZ_LOG_INFO("DX12Shader: updated CSO: %s", csoSavePath.c_str());
+    } else {
+        FBZZ_LOG_WARN("DX12Shader: cannot save CSO: %s", csoSavePath.c_str());
+    }
+}
+
+// コンパイル結果を CSO ファイルへ保存して、次回起動時のコンパイルを避ける。
+// 保存先が .cso でなければ拒否して、何も書かない。
+void SaveCompiledShader(const std::string& csoSavePath, const std::wstring& resolved,
+                        const char* entryPoint, const char* target, IDxcBlob* code)
+{
+    std::filesystem::path output = ResolveCsoOutputPath(csoSavePath, resolved);
+    // リゾルバーは資産の識別子を元のソースへ戻すことがある。キャッシュの書き込み先が HLSL になってはならないので、拡張子 .cso 以外は拒否する。
+    if (output.extension() != L".cso") {
+        FBZZ_LOG_WARN("DX12Shader: rejected non-CSO cache destination: %s", csoSavePath.c_str());
+        return;
+    }
+    WriteCsoFile(output, csoSavePath, entryPoint, target, code);
+}
+
 /// @note HLSLをDX12定義付きで SM 6.8 DXIL へコンパイルし、次回起動用に保存する。
 // HLSL ソースを DXC で SM 6.8 (シェーダーモデル 6.8) の DXIL へコンパイルし、バイト列を返す。成功したら CSO ファイルへ保存して、次回起動時のコンパイルを省く。
 // 失敗したら空の配列を返し、診断を ReportShaderCompileDiagnostic へ送る。
@@ -273,23 +363,8 @@ std::vector<uint8_t> CompileShader(
         return {};
     }
 
-    // コンパイラーのメッセージ (エラーと警告) を取り出す。エラーならログと診断へ、警告ならログへ出す。
-    Microsoft::WRL::ComPtr<IDxcBlobUtf8> errors;
-    result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
-    HRESULT status = E_FAIL;
-    result->GetStatus(&status);
-    if (errors && errors->GetStringLength() > 0) {
-        const std::string message(errors->GetStringPointer(), errors->GetStringLength());
-        if (FAILED(status)) {
-            FBZZ_LOG_ERROR("DX12Shader: DXC compile failed %s (%s/%s)\n%s",
-                           path.c_str(), entryPoint, target, message.c_str());
-        }
-        else {
-            FBZZ_LOG_WARN("DX12Shader: DXC compile warning %s\n%s",
-                          path.c_str(), message.c_str());
-        }
-        ReportShaderCompileDiagnostic(path, entryPoint, target, message, FAILED(status));
-    }
+    // コンパイラーのメッセージ (エラーと警告) を、ログと診断へ出す。
+    const HRESULT status = ReportDxcMessages(result.Get(), path, entryPoint, target);
     // コンパイルが成功していれば、成果物 (DXIL のバイト列) を取り出す。
     Microsoft::WRL::ComPtr<IDxcBlob> code;
     if (FAILED(status) || FAILED(result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&code), nullptr)) || !code) {
@@ -298,54 +373,7 @@ std::vector<uint8_t> CompileShader(
 
     // 再コンパイル結果を保存し、次回起動時のコンパイルを避ける。
     if (!csoSavePath.empty()) {
-        // 保存先の CSO のパスを決める。すでにファイルがあればその場所へ、なければ HLSL のあるシェーダーのルート配下の同じ相対位置へ作る。
-        std::filesystem::path output = shader_dependency::ResolveExistingPath(
-            util::StringUtils::ToWide(csoSavePath));
-        std::error_code error;
-        if (!std::filesystem::is_regular_file(output, error)) {
-            const std::filesystem::path sourcePath(resolved);
-            const std::filesystem::path resolvedShaderRoot =
-                shader_dependency::FindShaderRoot(sourcePath);
-            std::string normalized = csoSavePath;
-            std::replace(normalized.begin(), normalized.end(), '\\', '/');
-            std::string lower = normalized;
-            std::transform(lower.begin(), lower.end(), lower.begin(),
-                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            const std::string anchor = "shaders/";
-            const size_t anchorIndex = lower.find(anchor);
-            output = anchorIndex == std::string::npos
-                ? resolvedShaderRoot / std::filesystem::path(normalized).filename()
-                : resolvedShaderRoot / util::StringUtils::ToWide(
-                    normalized.substr(anchorIndex + anchor.size()));
-        }
-        error.clear();
-        // リゾルバーは資産の識別子を元のソースへ戻すことがある。キャッシュの書き込み先が HLSL になってはならないので、拡張子 .cso 以外は拒否する。
-        if (output.extension() != L".cso") {
-            FBZZ_LOG_WARN("DX12Shader: rejected non-CSO cache destination: %s", csoSavePath.c_str());
-            const auto* begin = static_cast<const uint8_t*>(code->GetBufferPointer());
-            return {begin, begin + code->GetBufferSize()};
-        }
-        // CSO を書き出す。書き込みが完全に成功したときだけ、コンパイラーの版を記録する .compiler ファイルも書く。途中で失敗した CSO を新しいものとして扱わないため。
-        std::filesystem::create_directories(output.parent_path(), error);
-        std::ofstream binary(output, std::ios::binary);
-        if (binary.is_open()) {
-            binary.write(static_cast<const char*>(code->GetBufferPointer()),
-                         static_cast<std::streamsize>(code->GetBufferSize()));
-            binary.flush();
-            if (binary.good()) {
-                std::ofstream stamp(output.wstring() + L".compiler", std::ios::binary);
-                stamp << runtimecontract::DXC_SIGNATURE << '|' << entryPoint << '|' << target
-                    << "|FBZZ_BACKEND_DX12=1|HV2021\n";
-#if defined(_DEBUG)
-                stamp << "-Zi -Qembed_debug -Od";
-#else
-                stamp << "-O3";
-#endif
-            }
-            FBZZ_LOG_INFO("DX12Shader: updated CSO: %s", csoSavePath.c_str());
-        } else {
-            FBZZ_LOG_WARN("DX12Shader: cannot save CSO: %s", csoSavePath.c_str());
-        }
+        SaveCompiledShader(csoSavePath, resolved, entryPoint, target, code.Get());
     }
     const auto* begin = static_cast<const uint8_t*>(code->GetBufferPointer());
     return {begin, begin + code->GetBufferSize()};

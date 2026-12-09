@@ -446,6 +446,96 @@ void IntervalRows(std::ostringstream& output, const Capture& capture, const char
     write("cpu-cycles", interval.cycles, elapsed && interval.cyclesAvailable);
 }
 
+// 書き出してよい状態か。まだ書いていない、書き出し中でない、出力先がある、実行中の範囲とワーカーが無い、全スレッドが止まっている、をすべて満たすときだけ true。
+bool CanExportCapture(const Capture& capture)
+{
+    if (capture.exported || capture.exporting || capture.output.empty() || capture.activeScopes || capture.activeWorkers) {
+        return false;
+    }
+    for (const auto& entry : capture.threads) {
+        if (entry.address && !entry.stopped) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 計測フレーム数と標本数が合わない、または完了していないパケットがあれば、計測を「不完全」とする。
+void MarkIncompleteCapture(Capture& capture)
+{
+    if (capture.frames != capture.samples) {
+        capture.incomplete = true;
+    }
+    for (uint32_t i = 0; i < capture.packetCount; ++i) {
+        if (!capture.packets[i].complete) {
+            capture.incomplete = true;
+        }
+    }
+}
+
+// 最初に、設定値 (計測フレーム数・warmup・stride・時計を読んだ回数など) と、フェーズごとの区間の行を書く。
+void WriteMetaRows(std::ostringstream& output, const Global& state, const Capture& capture)
+{
+    const Context meta{};
+    Metric(output, capture, "meta", meta, {"selected-frames", capture.frames, capture.samples});
+    Metric(output, capture, "meta", meta, {"warmup", capture.warmup});
+    Metric(output, capture, "meta", meta, {"stride", capture.stride});
+    Metric(output, capture, "meta", meta, {"cpu-queries", state.cpuQueries.load(std::memory_order_relaxed)});
+    Metric(output, capture, "meta", meta, {"wall-queries", state.wallQueries.load(std::memory_order_relaxed)});
+    Metric(output, capture, "meta", meta, {"cycle-queries", state.cycleQueries.load(std::memory_order_relaxed)});
+    Metric(output, capture, "meta", meta, {"os-cpu-time-coarse", 1});
+    Metric(output, capture, "meta", meta, {"cycle-counter-raw", 1});
+    Metric(output, capture, "meta", meta, {"mutex-timing", capture.timeMutex});
+    for (uint32_t i = 0; i < capture.phaseCount; ++i) {
+        IntervalRows(output, capture, "phase", capture.phases[i].context, capture.phases[i].interval,
+            {.complete = capture.phases[i].complete});
+    }
+}
+
+// 集計ごとに、待ち・ミューテックスの待ち・カウンターの行を書く。名前は Counter 列挙の並びと同じ順。
+void WriteDomainRows(std::ostringstream& output, const Capture& capture)
+{
+    constexpr std::array counterNames{"sync-calls", "cpu-frame-wait-calls", "buffer-producer", "buffer-worker", "buffer-invalid",
+        "buffer-detached", "empty-submit", "packets", "commands", "source-operations"};
+    for (uint32_t i = 0; i < capture.domainCount; ++i) {
+        const auto& row = capture.domains[i];
+        Metric(output, capture, "wait", row.context, {"calls", row.calls, row.notReady});
+        Metric(output, capture, "wait", row.context, {"inclusive-ns", row.inclusive});
+        Metric(output, capture, "wait", row.context, {"leaf-ns", row.leaf, 0, row.leafAvailable});
+        Metric(output, capture, "wait", row.context, {"pump-ns", row.pump, row.pumpCalls});
+        Metric(output, capture, "wait", row.context, {"max-wait-depth", row.maxWaitDepth, row.reentrantWaits});
+        Metric(output, capture, "acquire", row.context, {"execution-mutex-ns", row.executionAcquire, 0, capture.timeMutex});
+        Metric(output, capture, "acquire", row.context, {"thread-mutex-ns", row.threadAcquire, 0, capture.timeMutex});
+        for (size_t counter = 0; counter < COUNTER_COUNT; ++counter) {
+            if (row.counters[counter]) {
+                Metric(output, capture, "counter", row.context, {counterNames[counter], row.counters[counter]});
+            }
+        }
+    }
+}
+
+// パケットごとの、実行と破棄の区間の行を書く。
+void WritePacketRows(std::ostringstream& output, const Capture& capture)
+{
+    for (uint32_t i = 0; i < capture.packetCount; ++i) {
+        const auto& row = capture.packets[i];
+        auto context = row.context;
+        context.worker = true;
+        IntervalRows(output, capture, "packet-execute", context, row.execute, {row.serial, row.commands, row.accepted, row.executeFinished, row.complete});
+        IntervalRows(output, capture, "packet-destroy", context, row.destroy, {row.serial, row.commands, row.accepted, row.destroyFinished, row.complete});
+    }
+}
+
+// CSV の全文 (ヘッダー行と、設定値・待ち・パケットの各行) を組み立てて返す。
+std::string BuildCsvText(const Global& state, const Capture& capture)
+{
+    std::ostringstream output;
+    output << "rowType,threadLifetimeId,applicationFrame,resourceFrame,token,viewOrdinal,parentViewOrdinal,viewId,resourceInstance,resourceEpoch,sceneGeneration,outputId,outputGeneration,role,depth,phase,source,api,waitKind,metric,value,auxiliary,available,packetSerial,commandCount,accepted,rowComplete,captureIncomplete,dropped\n";
+    WriteMetaRows(output, state, capture);
+    WriteDomainRows(output, capture);
+    WritePacketRows(output, capture);
+    return output.str();
+}
 } // namespace
 
 // 計測が有効か。
@@ -973,66 +1063,12 @@ bool WriteCsvAfterStop()
     {
         std::lock_guard lock(state.mutex);
         auto& capture = *state.capture;
-        if (capture.exported || capture.exporting || capture.output.empty() || capture.activeScopes || capture.activeWorkers) {
+        if (!CanExportCapture(capture)) {
             return false;
         }
-        for (const auto& entry : capture.threads) {
-            if (entry.address && !entry.stopped) {
-                return false;
-            }
-        }
-        if (capture.frames != capture.samples) {
-            capture.incomplete = true;
-        }
-        for (uint32_t i = 0; i < capture.packetCount; ++i) {
-            if (!capture.packets[i].complete) {
-                capture.incomplete = true;
-            }
-        }
-        std::ostringstream output;
-        output << "rowType,threadLifetimeId,applicationFrame,resourceFrame,token,viewOrdinal,parentViewOrdinal,viewId,resourceInstance,resourceEpoch,sceneGeneration,outputId,outputGeneration,role,depth,phase,source,api,waitKind,metric,value,auxiliary,available,packetSerial,commandCount,accepted,rowComplete,captureIncomplete,dropped\n";
-        // 最初に、設定値 (計測フレーム数・warmup・stride・時計を読んだ回数など) を書く。
-        const Context meta{};
-        Metric(output, capture, "meta", meta, {"selected-frames", capture.frames, capture.samples});
-        Metric(output, capture, "meta", meta, {"warmup", capture.warmup});
-        Metric(output, capture, "meta", meta, {"stride", capture.stride});
-        Metric(output, capture, "meta", meta, {"cpu-queries", state.cpuQueries.load(std::memory_order_relaxed)});
-        Metric(output, capture, "meta", meta, {"wall-queries", state.wallQueries.load(std::memory_order_relaxed)});
-        Metric(output, capture, "meta", meta, {"cycle-queries", state.cycleQueries.load(std::memory_order_relaxed)});
-        Metric(output, capture, "meta", meta, {"os-cpu-time-coarse", 1});
-        Metric(output, capture, "meta", meta, {"cycle-counter-raw", 1});
-        Metric(output, capture, "meta", meta, {"mutex-timing", capture.timeMutex});
-        for (uint32_t i = 0; i < capture.phaseCount; ++i) {
-            IntervalRows(output, capture, "phase", capture.phases[i].context, capture.phases[i].interval,
-                {.complete = capture.phases[i].complete});
-        }
-        // 集計ごとに、待ち・ミューテックスの待ち・カウンターの行を書く。名前は Counter 列挙の並びと同じ順。
-        constexpr std::array counterNames{"sync-calls", "cpu-frame-wait-calls", "buffer-producer", "buffer-worker", "buffer-invalid",
-            "buffer-detached", "empty-submit", "packets", "commands", "source-operations"};
-        for (uint32_t i = 0; i < capture.domainCount; ++i) {
-            const auto& row = capture.domains[i];
-            Metric(output, capture, "wait", row.context, {"calls", row.calls, row.notReady});
-            Metric(output, capture, "wait", row.context, {"inclusive-ns", row.inclusive});
-            Metric(output, capture, "wait", row.context, {"leaf-ns", row.leaf, 0, row.leafAvailable});
-            Metric(output, capture, "wait", row.context, {"pump-ns", row.pump, row.pumpCalls});
-            Metric(output, capture, "wait", row.context, {"max-wait-depth", row.maxWaitDepth, row.reentrantWaits});
-            Metric(output, capture, "acquire", row.context, {"execution-mutex-ns", row.executionAcquire, 0, capture.timeMutex});
-            Metric(output, capture, "acquire", row.context, {"thread-mutex-ns", row.threadAcquire, 0, capture.timeMutex});
-            for (size_t counter = 0; counter < COUNTER_COUNT; ++counter) {
-                if (row.counters[counter]) {
-                    Metric(output, capture, "counter", row.context, {counterNames[counter], row.counters[counter]});
-                }
-            }
-        }
-        for (uint32_t i = 0; i < capture.packetCount; ++i) {
-            const auto& row = capture.packets[i];
-            auto context = row.context;
-            context.worker = true;
-            IntervalRows(output, capture, "packet-execute", context, row.execute, {row.serial, row.commands, row.accepted, row.executeFinished, row.complete});
-            IntervalRows(output, capture, "packet-destroy", context, row.destroy, {row.serial, row.commands, row.accepted, row.destroyFinished, row.complete});
-        }
+        MarkIncompleteCapture(capture);
+        contents = BuildCsvText(state, capture);
         outputPath = capture.output;
-        contents = output.str();
         capture.exporting = true;
     }
     // ロックの外で、ファイルへ書く。時間がかかる処理の間に、他のスレッドを待たせないため。

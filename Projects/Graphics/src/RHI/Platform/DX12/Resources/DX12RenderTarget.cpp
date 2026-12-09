@@ -32,50 +32,55 @@ DX12RenderTarget::~DX12RenderTarget()
     }
 }
 
-// キューブマップ (立方体の 6 面を持つテクスチャ。環境マップや点光源の影に使う) のレンダーターゲットを作る。
-// 各面・各ミップへ描き込めるよう、面ごとに RTV (描き込み先ビュー) を作り、全体を SRV (読み取りビュー) としても見られるようにする。
-bool DX12RenderTarget::InitCubemap(
-    DX12Context* context, DX12StateTracker* tracker, uint32_t size, uint32_t mipCount)
+namespace {
+
+// 指定した種類のディスクリプターヒープ (ビューの記述子を置く配列) を count 個ぶん作る。作れなければ false。
+bool CreateDescriptorHeapOfType(ID3D12Device* device, D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t count,
+                                Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& heap)
 {
-    if (!context || !tracker || size == 0) {
-        return false;
-    }
-    m_tracker = tracker;
-    m_context = context;
-    m_width = m_height = size;
-    m_colorCount = 1;
-    m_mipCount = mipCount > 0 ? mipCount : 1;
-    m_isCubemap = true;
-    ID3D12Device* device = context->GetDevice();
-    // ディスクリプターヒープ (ビューの記述子を置く配列) を 3 種類作る。RTV 用は 6 面 x ミップ数ぶん必要。
-    D3D12_DESCRIPTOR_HEAP_DESC rtvHeap{};
-    rtvHeap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    rtvHeap.NumDescriptors = 6 * m_mipCount;
-    if (FAILED(device->CreateDescriptorHeap(&rtvHeap, IID_PPV_ARGS(&m_rtvHeap)))) {
-        return false;
-    }
-    // SRV 用は 2 つ。キューブマップ本体の SRV と、深度の SRV。
-    D3D12_DESCRIPTOR_HEAP_DESC srvHeap{};
-    srvHeap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    srvHeap.NumDescriptors = 2;
-    if (FAILED(device->CreateDescriptorHeap(&srvHeap, IID_PPV_ARGS(&m_srvHeap)))) {
-        return false;
-    }
-    // DSV (深度バッファへの書き込みビュー) 用はミップごとに 1 つ。
-    D3D12_DESCRIPTOR_HEAP_DESC dsvHeap{};
-    dsvHeap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-    dsvHeap.NumDescriptors = m_mipCount;
-    if (FAILED(device->CreateDescriptorHeap(&dsvHeap, IID_PPV_ARGS(&m_dsvHeap)))) {
-        return false;
-    }
-    // ヒープ内で次のディスクリプターへ進む間隔 (バイト数) はハードウェアごとに違うので、デバイスに問い合わせて覚えておく。
+    D3D12_DESCRIPTOR_HEAP_DESC desc{};
+    desc.Type = type;
+    desc.NumDescriptors = count;
+    return SUCCEEDED(device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap)));
+}
+
+} // namespace
+
+// ヒープ内で次のディスクリプターへ進む間隔 (バイト数) はハードウェアごとに違うので、デバイスに問い合わせて覚えておく。
+void DX12RenderTarget::QueryDescriptorIncrements(ID3D12Device* device)
+{
     m_rtvIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     m_dsvIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
     m_srvIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+}
+
+// キューブマップ用のディスクリプターヒープ (RTV・SRV・DSV の 3 種類) を作り、増分も覚える。
+bool DX12RenderTarget::CreateCubemapHeaps(ID3D12Device* device)
+{
+    // RTV 用は 6 面 x ミップ数ぶん必要。
+    if (!CreateDescriptorHeapOfType(device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 6 * m_mipCount, m_rtvHeap)) {
+        return false;
+    }
+    // SRV 用は 2 つ。キューブマップ本体の SRV と、深度の SRV。
+    if (!CreateDescriptorHeapOfType(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2, m_srvHeap)) {
+        return false;
+    }
+    // DSV (深度バッファへの書き込みビュー) 用はミップごとに 1 つ。
+    if (!CreateDescriptorHeapOfType(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, m_mipCount, m_dsvHeap)) {
+        return false;
+    }
+    QueryDescriptorIncrements(device);
+    return true;
+}
+
+// キューブマップのカラー本体を作り、面ごと・ミップごとの RTV と、全体を読む SRV を作って状態追跡へ登録する。
+// 深度の作成で同じ寸法を使うので、作ったリソースの記述を desc へ返す。
+bool DX12RenderTarget::CreateCubemapColor(ID3D12Device* device, uint32_t size, D3D12_RESOURCE_DESC& desc)
+{
     // GPU 専用 (DEFAULT) のメモリへ置く。描き込みと読み取りは GPU だけが行うので、これが最も速い。
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC desc{};
+    desc = {};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = size;
     desc.Height = size;
@@ -116,9 +121,17 @@ bool DX12RenderTarget::InitCubemap(
     srv.TextureCube.MipLevels = m_mipCount;
     device->CreateShaderResourceView(m_cube.Get(), &srv, GetCubeSrv());
     // 状態追跡へ登録する。以後のバリア (状態の切り替え命令) を自動で出すために、現在の状態を教えておく。
-    tracker->Register(m_cube.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    m_tracker->Register(m_cube.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    return true;
+}
+
+// キューブマップの 6 面で共有する深度バッファ (ミップ付き) と、ミップごとの DSV、読み取り用の SRV を作る。colorDesc はカラー本体の記述。
+bool DX12RenderTarget::CreateCubemapDepth(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc)
+{
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
     // A shared 2D depth mip chain matches each face RTV's dimensions without allocating six redundant depth faces.
-    D3D12_RESOURCE_DESC depthDescription = desc;
+    D3D12_RESOURCE_DESC depthDescription = colorDesc;
     depthDescription.DepthOrArraySize = 1;
     // 深度バッファは「型なし」32 ビットで作る。同じメモリを DSV (D32_FLOAT) として書き、SRV (R32_FLOAT) として読むために、型を固定しない形式が必要。
     depthDescription.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -145,66 +158,62 @@ bool DX12RenderTarget::InitCubemap(
     depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     depthSrv.Texture2D.MipLevels = m_mipCount;
     device->CreateShaderResourceView(m_depth.Get(), &depthSrv, GetDepthSrv());
-    tracker->Register(m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    m_tracker->Register(m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     return true;
 }
 
-// 通常の 2D レンダーターゲットを作る。複数のカラー面 (MRT: 1 回の描画で複数のテクスチャへ同時に出力する) と、必要なら深度 (・ステンシル) バッファを持つ。
-bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
-                            uint32_t width, uint32_t height, const RenderTargetDesc& desc)
+// キューブマップ (立方体の 6 面を持つテクスチャ。環境マップや点光源の影に使う) のレンダーターゲットを作る。
+// 各面・各ミップへ描き込めるよう、面ごとに RTV (描き込み先ビュー) を作り、全体を SRV (読み取りビュー) としても見られるようにする。
+bool DX12RenderTarget::InitCubemap(
+    DX12Context* context, DX12StateTracker* tracker, uint32_t size, uint32_t mipCount)
 {
-    // カラー面の数には上限 (MAX_COLOR) がある。カラーも深度も無いターゲットは作れない。
-    const uint32_t colorCount = desc.colorCount;
-    assert(colorCount <= MAX_COLOR);
-    assert((colorCount > 0 || desc.withDepth) && "a render target needs at least one color target or a depth buffer");
-    if (!context || !tracker || width == 0 || height == 0 || colorCount > MAX_COLOR) {
+    if (!context || !tracker || size == 0) {
         return false;
     }
     m_tracker = tracker;
     m_context = context;
-    m_width = width;
-    m_height = height;
-    m_colorCount = colorCount;
+    m_width = m_height = size;
+    m_colorCount = 1;
+    m_mipCount = mipCount > 0 ? mipCount : 1;
+    m_isCubemap = true;
     ID3D12Device* device = context->GetDevice();
-    // RTV (書き込み先)・DSV (深度書き込み先)・SRV (読み取り) の各ディスクリプターヒープを作る。カラーが 0 枚でも RTV ヒープは 1 つ確保する。SRV はカラーの数 + 深度 1 つ。
-    D3D12_DESCRIPTOR_HEAP_DESC heap{};
-    heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-    heap.NumDescriptors = colorCount > 0 ? colorCount : 1;
-    if (FAILED(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&m_rtvHeap)))) {
+    // ディスクリプターヒープを 3 種類作る。
+    if (!CreateCubemapHeaps(device)) {
         return false;
     }
-    if (desc.withDepth) {
-        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
-        heap.NumDescriptors = 1;
-        if (FAILED(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&m_dsvHeap)))) {
+    D3D12_RESOURCE_DESC colorDesc{};
+    if (!CreateCubemapColor(device, size, colorDesc)) {
+        return false;
+    }
+    return CreateCubemapDepth(device, colorDesc);
+}
+
+// 通常の 2D レンダーターゲットのディスクリプターヒープを作り、増分も覚える。
+// RTV (書き込み先)・DSV (深度書き込み先)・SRV (読み取り) の各ヒープを作る。カラーが 0 枚でも RTV ヒープは 1 つ確保する。SRV はカラーの数 + 深度 1 つ。
+bool DX12RenderTarget::CreateTargetHeaps(ID3D12Device* device, uint32_t colorCount, bool withDepth)
+{
+    if (!CreateDescriptorHeapOfType(device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, colorCount > 0 ? colorCount : 1, m_rtvHeap)) {
+        return false;
+    }
+    if (withDepth) {
+        if (!CreateDescriptorHeapOfType(device, D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, m_dsvHeap)) {
             return false;
         }
     }
-    heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-    heap.NumDescriptors = colorCount + 1;
-    if (FAILED(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&m_srvHeap)))) {
+    if (!CreateDescriptorHeapOfType(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, colorCount + 1, m_srvHeap)) {
         return false;
     }
-    m_rtvIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-    m_dsvIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
-    m_srvIncrement = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    QueryDescriptorIncrements(device);
+    return true;
+}
 
+// カラー面ごとに、テクスチャ・RTV・SRV を作って状態追跡へ登録する。
+// 初期状態は PIXEL_SHADER_RESOURCE にしておき、描き込む直前にバリアで RENDER_TARGET へ切り替える。
+bool DX12RenderTarget::CreateColorTargets(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, uint32_t colorCount)
+{
     // GPU 専用 (DEFAULT) のメモリへ置く。
     D3D12_HEAP_PROPERTIES defaultHeap{};
     defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
-    D3D12_RESOURCE_DESC colorDesc{};
-    colorDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    colorDesc.Width = width;
-    colorDesc.Height = height;
-    colorDesc.DepthOrArraySize = 1;
-    colorDesc.MipLevels = 1;
-    // カラーの形式は呼び出し側が指定する (HDR なら RGBA16F など)。
-    colorDesc.Format = ToDxgiFormat(desc.format);
-    m_colorFormat = colorDesc.Format;
-    colorDesc.SampleDesc.Count = 1;
-    colorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-    // カラー面ごとに、テクスチャ・RTV・SRV を作って状態追跡へ登録する。
-    // 初期状態は PIXEL_SHADER_RESOURCE にしておき、描き込む直前にバリアで RENDER_TARGET へ切り替える。
     for (uint32_t index = 0; index < colorCount; ++index) {
         if (FAILED(device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &colorDesc,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&m_colors[index])))) {
@@ -218,12 +227,16 @@ bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Texture2D.MipLevels = 1;
         device->CreateShaderResourceView(m_colors[index].Get(), &srv, GetColorSrv(index));
-        tracker->Register(m_colors[index].Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        m_tracker->Register(m_colors[index].Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
+    return true;
+}
 
-    if (!desc.withDepth) {
-        return true;
-    }
+// 深度 (・ステンシル) バッファと、DSV、読み取り用の SRV を作って状態追跡へ登録する。colorDesc は寸法を写すカラー面の記述。
+bool DX12RenderTarget::CreateDepthTarget(ID3D12Device* device, const D3D12_RESOURCE_DESC& colorDesc, const RenderTargetDesc& desc)
+{
+    D3D12_HEAP_PROPERTIES defaultHeap{};
+    defaultHeap.Type = D3D12_HEAP_TYPE_DEFAULT;
     // Reversed-Z (奥を 0、手前を 1 とする深度。浮動小数の精度を遠くまで保てる) かどうかを記録する。クリア値の「奥」の値が変わる。
     m_reversedZ = desc.reversedZ;
     m_withStencil = desc.withStencil;
@@ -252,8 +265,50 @@ bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
     depthSrv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
     depthSrv.Texture2D.MipLevels = 1;
     device->CreateShaderResourceView(m_depth.Get(), &depthSrv, GetDepthSrv());
-    tracker->Register(m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    m_tracker->Register(m_depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
     return true;
+}
+
+// 通常の 2D レンダーターゲットを作る。複数のカラー面 (MRT: 1 回の描画で複数のテクスチャへ同時に出力する) と、必要なら深度 (・ステンシル) バッファを持つ。
+bool DX12RenderTarget::Init(DX12Context* context, DX12StateTracker* tracker,
+                            uint32_t width, uint32_t height, const RenderTargetDesc& desc)
+{
+    // カラー面の数には上限 (MAX_COLOR) がある。カラーも深度も無いターゲットは作れない。
+    const uint32_t colorCount = desc.colorCount;
+    assert(colorCount <= MAX_COLOR);
+    assert((colorCount > 0 || desc.withDepth) && "a render target needs at least one color target or a depth buffer");
+    if (!context || !tracker || width == 0 || height == 0 || colorCount > MAX_COLOR) {
+        return false;
+    }
+    m_tracker = tracker;
+    m_context = context;
+    m_width = width;
+    m_height = height;
+    m_colorCount = colorCount;
+    ID3D12Device* device = context->GetDevice();
+    if (!CreateTargetHeaps(device, colorCount, desc.withDepth)) {
+        return false;
+    }
+
+    D3D12_RESOURCE_DESC colorDesc{};
+    colorDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    colorDesc.Width = width;
+    colorDesc.Height = height;
+    colorDesc.DepthOrArraySize = 1;
+    colorDesc.MipLevels = 1;
+    // カラーの形式は呼び出し側が指定する (HDR なら RGBA16F など)。
+    colorDesc.Format = ToDxgiFormat(desc.format);
+    m_colorFormat = colorDesc.Format;
+    colorDesc.SampleDesc.Count = 1;
+    colorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    if (!CreateColorTargets(device, colorDesc, colorCount)) {
+        return false;
+    }
+
+    if (!desc.withDepth) {
+        return true;
+    }
+    return CreateDepthTarget(device, colorDesc, desc);
 }
 
 // index 番目の RTV のハンドル (ディスクリプターヒープ内の位置) を返す。先頭から index x 増分バイト進めた位置になる。
